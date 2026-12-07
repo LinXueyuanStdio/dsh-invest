@@ -363,11 +363,12 @@ function historyKeysFor(
   symbol: string,
   timeframe: string,
   resolve: (symbol: string) => { provider: string; ticker: string } | null,
+  instrumentOf: (symbol: string) => ChartInstrument | undefined,
 ): string[] {
   const resolved = resolve(symbol);
   if (resolved === null) return [];
   const venues: Array<{ venue: string; ticker: string; market?: string }> = [];
-  const instrument = instrumentOfVelaSymbol(symbol);
+  const instrument = instrumentOf(symbol);
   if (instrument !== undefined) {
     venues.push({
       venue: instrument.venue,
@@ -391,9 +392,10 @@ function barsFromHistory(
   symbol: string,
   timeframe: string,
   resolve: (symbol: string) => { provider: string; ticker: string } | null,
+  instrumentOf: (symbol: string) => ChartInstrument | undefined,
 ): readonly IndicatorBar[] | undefined {
   const store = barsHistory();
-  for (const key of historyKeysFor(symbol, timeframe, resolve)) {
+  for (const key of historyKeysFor(symbol, timeframe, resolve, instrumentOf)) {
     const bars = store.get(key);
     if (bars !== undefined) return bars;
   }
@@ -422,9 +424,13 @@ function depthBars(
  * @param active - 活动标的的串。
  * @returns 属于活动标的时为 true。
  */
-function isActiveSymbolFailure(failed: string, active: string): boolean {
-  const a = instrumentOfVelaSymbol(failed);
-  const b = instrumentOfVelaSymbol(active);
+function isActiveSymbolFailure(
+  failed: string,
+  active: string,
+  instrumentOf: (symbol: string) => ChartInstrument | undefined,
+): boolean {
+  const a = instrumentOf(failed);
+  const b = instrumentOf(active);
   if (a === undefined || b === undefined) return true;
   return a.venue.trim().toLowerCase() === b.venue.trim().toLowerCase()
     && a.ticker.trim().toUpperCase() === b.ticker.trim().toUpperCase();
@@ -729,7 +735,59 @@ export function createVelaController(
    * @param symbol - `VENUE[:MARKET]:TICKER`。
    * @returns 结构化身份；写法不认识时 undefined。
    */
-  const instrumentOfText = (symbol: string): ChartInstrument | undefined => instrumentOfVelaSymbol(symbol);
+  /** Vela 串 → 结构：只读控制器/provider 的登记表，不拆串。 */
+  const registeredInstrumentOf = (symbol: string): ChartInstrument | undefined => {
+    const known = knownInstruments.get(symbol);
+    if (known !== undefined) return known;
+    for (const provider of HOST_PROVIDERS.values()) {
+      const registered = provider.instrumentOfSymbol?.(symbol);
+      if (registered !== undefined) {
+        knownInstruments.set(symbol, registered);
+        return registered;
+      }
+    }
+    return undefined;
+  };
+
+  /**
+   * 让 Vela 自己回答 provider/ticker，再向 provider 要市场/类型。
+   *
+   * `market:changed` / `data:unresolved` 只给字符串；这里不读那些串的语法，
+   * 用 Vela 的 `data.resolve()` 拆 provider 段，把 ticker 交给 provider 自己的
+   * 语法解释。
+   */
+  const resolvedInstrumentOf = (cell: ChartCell | undefined, symbol: string): ChartInstrument | undefined => {
+    const registered = registeredInstrumentOf(symbol);
+    if (registered !== undefined) return registered;
+    if (cell === undefined) return undefined;
+    try {
+      const resolved = cell.chart.data.resolve(symbol);
+      if (resolved === null) return undefined;
+      const provider = hostProviderFor(resolved.provider);
+      const registered = provider.instrumentOfSymbol?.(symbol);
+      const identity = provider.resolveIdentity(resolved.ticker);
+      const instrument: ChartInstrument = registered ?? {
+        venue: resolved.provider,
+        ticker: identity.ticker,
+        ...(identity.market === undefined ? {} : { market: identity.market }),
+      };
+      knownInstruments.set(symbol, instrument);
+      return instrument;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /**
+   * 旧文档/外部字符串的最后一个解析入口。
+   *
+   * 新路径（目录、搜索、动作、工作区结构）都不经过它；只有文件里只有 `symbol`、
+   * 没有 `instrument` / `workspaceInstruments` 时才需要。
+   */
+  const legacyInstrumentOf = (symbol: string): ChartInstrument | undefined => instrumentOfVelaSymbol(symbol);
+
+  const instrumentOfText = (symbol: string): ChartInstrument | undefined =>
+    registeredInstrumentOf(symbol) ?? legacyInstrumentOf(symbol);
 
   /** 把结构化标的登记给 provider（事实按 ticker 存，图标按完整 Vela 串存）。 */
   const seedInstrument = (
@@ -809,7 +867,7 @@ export function createVelaController(
    */
   function cachedBarsOf(active: ChartCell): readonly ContributionBar[] | undefined {
     const resolved = (symbol: string): { provider: string; ticker: string } | null => active.chart.data.resolve(symbol);
-    const fromHistory = barsFromHistory(active.symbol, active.timeframe, resolved);
+    const fromHistory = barsFromHistory(active.symbol, active.timeframe, resolved, instrumentOfText);
     if (fromHistory !== undefined) return depthBars(fromHistory, active.chart.market.bars);
     for (const key of barKeysFor(active.symbol, active.timeframe, resolved)) {
       const bars = sharedBarStore.get(key);
@@ -1032,7 +1090,7 @@ export function createVelaController(
           active: activeSymbol,
           providers: registered.map((one) => one.name ?? ''),
         });
-        if (isActiveSymbolFailure(symbol, activeSymbol)) emitStatus({ kind: 'unresolved', symbol });
+        if (isActiveSymbolFailure(symbol, activeSymbol, instrumentOfText)) emitStatus({ kind: 'unresolved', symbol });
       }),
     ];
     // 首次挂载可能已经错过 load:end;给一个短兜底,不把页面钉在加载中。
@@ -1445,8 +1503,10 @@ export function createVelaController(
         keybindingApi: (id) => buildApi(id, undefined),
         symbolApiFor: (symbol) => {
           const context = workspace!.context() as unknown as Record<string, unknown>;
+          const instrument = instrumentOfText(symbol);
           return {
             symbol,
+            ...(instrument === undefined ? {} : { instrument }),
             timeframe: String(context['timeframe'] ?? ''),
             live: true,
             bars: () => [],
@@ -1462,8 +1522,10 @@ export function createVelaController(
             pushData?(data: unknown): void;
             pushPending?(ranges: ReadonlyArray<readonly [number, number]>): void;
           };
+          const instrument = instrumentOfText(source.symbol);
           return {
             symbol: source.symbol,
+            ...(instrument === undefined ? {} : { instrument }),
             timeframe: source.timeframe,
             live: source.live,
             ...(source.session === 'regular' || source.session === 'extended' ? { session: source.session } : {}),
@@ -1841,8 +1903,7 @@ export function createVelaController(
           syncPredictionOverlay();
           symbolLabels?.refresh();
           notifyMarketChange();
-          const instrument = knownInstruments.get(symbol)
-            ?? instrumentOfText(symbol)
+          const instrument = resolvedInstrumentOf(activeCell, symbol)
             ?? cellInstruments.get(activeCell.id);
           if (instrument !== undefined) cellInstruments.set(activeCell.id, instrument);
           noteSymbolFacts(instrument);
@@ -2007,7 +2068,7 @@ export function createVelaController(
     getState(): ChartState {
       const active = currentCell();
       const resolve = (symbol: string): { provider: string; ticker: string } | null => active.chart.data.resolve(symbol);
-      let cached = barsFromHistory(active.symbol, active.timeframe, resolve);
+      let cached = barsFromHistory(active.symbol, active.timeframe, resolve, instrumentOfText);
       if (cached === undefined) {
         for (const key of barKeysFor(active.symbol, active.timeframe, resolve)) {
           cached = sharedBarStore.get(key);
@@ -2145,9 +2206,9 @@ export function createVelaController(
       // 空 bars 上跑脚本得到的是"所有线都是 null":那会把「数据还没到」伪装成一次
       // 成功的运行,而正确响应是等数据(ui-not-ready 可重试)。
       const resolve = (symbol: string): { provider: string; ticker: string } | null => active.chart.data.resolve(symbol);
-      let cached = barsFromHistory(active.symbol, active.timeframe, resolve);
+      let cached = barsFromHistory(active.symbol, active.timeframe, resolve, instrumentOfText);
       if (cached === undefined) {
-        for (const key of historyKeysFor(active.symbol, active.timeframe, resolve)) {
+        for (const key of historyKeysFor(active.symbol, active.timeframe, resolve, instrumentOfText)) {
           const record = await barsHistory().read(key);
           if (record !== undefined) {
             cached = record.bars;

@@ -9,7 +9,6 @@ const rows = [
 ];
 
 function apiOf(overrides: Partial<PanelApi> = {}): PanelApi {
-  const setSymbol = vi.fn();
   const setSymbolWithInstrument = vi.fn();
   const bars = vi.fn(async ({ ticker }: { ticker: string }) => [
     { time: 1, open: 0, high: 0, low: 0, close: ticker === '561974.1' ? 0.62 : 0.38 },
@@ -24,7 +23,6 @@ function apiOf(overrides: Partial<PanelApi> = {}): PanelApi {
     live: false,
     market: { bars },
     marks: { add() {}, set() {}, remove() {}, clear() {}, defineGroup() {} },
-    setSymbol,
     setSymbolWithInstrument,
     setTimeframe() {},
     setPriceStyle() {},

@@ -199,7 +199,7 @@ interface Loaded {
 async function loadOutcomes(api: PanelApi): Promise<Loaded | undefined> {
   const venue = venueOfChartSymbol(api.symbol);
   if (venue === '') return undefined;
-  const ticker = tickerOfChartSymbol(api.symbol);
+  const ticker = api.instrument?.ticker ?? tickerOfChartSymbol(api.symbol);
   const [rows, profile] = await Promise.all([
     withTimeout(loadPredictionRows(venue, ticker)),
     loadPredictionProfile(venue, ticker),
@@ -284,7 +284,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
       const locale = api.locale;
       const text = textOf(locale);
       const series = seriesNow();
-      const selectedTicker = tickerOfChartSymbol(api.symbol);
+      const selectedTicker = api.instrument?.ticker ?? tickerOfChartSymbol(api.symbol);
       const selected = last.rows.find((item) => item.outcome.ticker === selectedTicker);
       const probability = valueOf(series, selectedTicker) ?? selected?.probability;
       const delta = deltaOf(series, selectedTicker, api.timeframe);
