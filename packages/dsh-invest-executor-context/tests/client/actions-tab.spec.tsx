@@ -106,6 +106,12 @@ describe('动作页签', () => {
     expect(tree.query('[data-section="kpi"]')).not.toBeNull();
     expect(tree.queryAll('[data-section="kpi"] [data-kpi]')).toHaveLength(4);
     expect(tree.query('[data-section="stats"]')).not.toBeNull();
+    // 卡片落在 masonry 网格里：宽卡 2 列、统计/耗时是窄卡 1 列。
+    expect(tree.query('.dsh-invest-executor-context-act-masonry')).not.toBeNull();
+    expect(tree.queryAll('.dsh-invest-executor-context-act-masonry-item').map((slot) => slot.getAttribute('data-span')))
+      .toEqual(['2', '2', '1', '1', '2', 'all']);
+    expect(tree.query('[data-section="stats"]')?.closest('[data-span="1"]')).not.toBeNull();
+    expect(tree.query('[data-section="latency"]')?.closest('[data-span="1"]')).not.toBeNull();
     expect(tree.query('[data-section="actions-events"]')).not.toBeNull();
     expect(tree.query('[data-section="latency"]')).not.toBeNull();
     expect(tree.query('[data-section="trend"]')).not.toBeNull();

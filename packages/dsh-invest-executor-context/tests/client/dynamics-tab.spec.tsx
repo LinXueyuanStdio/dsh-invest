@@ -26,6 +26,8 @@ describe('交易动态页签', () => {
     expect(tree.query('[data-position] .dsh-invest-executor-context-pos-pnl')?.getAttribute('data-tone')).toBe('up');
     expect(tree.queryAll('[data-position]')).toHaveLength(1);
     expect(tree.queryAll('[data-segment]')).toHaveLength(1);
+    // 权益构成与持仓落在同一张 masonry 网格里：宽容器两列，窄容器一列。
+    expect(tree.queryAll('.dsh-invest-executor-context-grid-item')).toHaveLength(2);
     tree.unmount();
   });
 

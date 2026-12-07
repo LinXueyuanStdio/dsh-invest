@@ -93,6 +93,7 @@
     "dsh-invest": "workspace:*",
     "dsh-invest-executor-api": "workspace:*",
     "dsh-invest-executor-ui": "workspace:*",
+    "dsh-invest-ui-primitives": "workspace:*",
     "esbuild": "^0.28.2",
     "jsdom": "^26.1.0",
     "react": "^18.3.1",

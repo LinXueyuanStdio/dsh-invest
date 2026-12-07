@@ -7,6 +7,7 @@
  * @module dsh-invest-ui-primitives
  */
 
+export { MASONRY_ROW_HEIGHT, spanOf, useMasonrySpan } from './masonry.ts';
 export { Tabs, type TabItem, type TabsProps, type TabsVariant } from './tabs.tsx';
 export { TabList, type TabListItem, type TabListProps } from './tab-list.tsx';
 export { ViewPager, type ViewPagerPage, type ViewPagerProps } from './view-pager.tsx';
