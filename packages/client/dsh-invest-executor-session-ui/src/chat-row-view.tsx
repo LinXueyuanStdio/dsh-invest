@@ -51,12 +51,9 @@ const SPARK_ICON = <><path d="m12 3 1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5
 const BAN_ICON = <><circle cx="12" cy="12" r="8" /><path d="m6.5 6.5 11 11" /></>;
 const MINUS_ICON = <><path d="M5 12h14" /></>;
 
-function operatorIcon(title: string): ReactElement {
-  if (title === '停止会话') return STOP_ICON;
-  if (title === '手动接管') return HAND_ICON;
-  if (title.includes('Agent')) return SPARK_ICON;
-  if (title === '拉闸') return BAN_ICON;
-  if (title === '平仓') return MINUS_ICON;
+/* 图标按动作名选：标题已经过翻译，拿本地化文案做比较只在中文下成立。 */
+function operatorIcon(name: string | undefined): ReactElement {
+  if (name === 'session.stop') return STOP_ICON;
   return OPERATOR_ICON;
 }
 
@@ -160,7 +157,7 @@ function ApprovalAftermath({ row, approval, t, mode }: ChatRowViewProps & { read
     return (
       <div className="dsh-invest-executor-session-chat-policy-wrap">
         <div className="dsh-invest-executor-session-chat-policy" data-chat-policy data-tone="warn">
-          <span className="dsh-invest-executor-session-chat-policy-icon" aria-hidden="true">策</span>
+          <span className="dsh-invest-executor-session-chat-policy-icon" aria-hidden="true">{t('executor.chat.approval.policyBadge')}</span>
           <div className="dsh-invest-executor-session-chat-policy-copy">
             <b>{decidedByTimeout ? t('executor.chat.approval.timeoutLabel') : withdrawn ? t('executor.chat.approval.withdrawnLabel') : t('executor.chat.approval.rejected')}</b>
             <span>{target}{approval.reason === undefined ? '' : ` · ${approval.reason}`}</span>
@@ -212,7 +209,7 @@ function ChatOperator({ row, t, mode, operatorTarget }: ChatRowViewProps & { rea
         <div className="dsh-invest-executor-session-chat-operator" data-chat-operator data-tone={row.tone ?? 'info'}>
           <div className="dsh-invest-executor-session-chat-operator-head">
             <span className="dsh-invest-executor-session-chat-operator-verb">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{operatorIcon(row.title)}</svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{operatorIcon(row.actionName)}</svg>
               {row.title}
             </span>
             {target === '' ? null : <span className="dsh-invest-executor-session-chat-operator-target">{target}</span>}
