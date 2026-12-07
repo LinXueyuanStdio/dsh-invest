@@ -301,7 +301,7 @@ describe('叠加面板', () => {
     const view = makePanel({ seeded: [{ venue: 'sse', ticker: '510300', market: 'etf' }] });
     expect(view.ensured).toContain('sse');
     expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(1);
-    expect(view.body.querySelector('[data-testid="candle-overlay-row"]')?.getAttribute('data-symbol')).toBe('sse:510300');
+    expect(view.body.querySelector('[data-testid="candle-overlay-row"]')?.getAttribute('data-symbol')).toBe('sse:etf:510300');
     view.panel.destroy();
   });
 

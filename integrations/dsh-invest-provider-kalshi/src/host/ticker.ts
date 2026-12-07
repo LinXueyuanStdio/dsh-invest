@@ -41,20 +41,6 @@ export function acceptsKalshiTicker(symbol: string, context?: SymbolMatchContext
 }
 
 /**
- * 从 `<venue>:<ticker>` 或裸 ticker 里取规范 ticker。
- *
- * 报价面拿到的是 `kalshi:XXX`；只按**第一个**冒号切，ticker 里不会有冒号。
- * venue 段不是本 venue 时仍然取后面那段 —— 调用方已经按 venue 分过片，
- * 这里多挡一次只会把「主机传了裸 ticker」变成 missing。
- * @param id - instrumentId 或裸 ticker。
- * @returns 规范 ticker；写不对时 undefined。
- */
-export function tickerOfId(id: string): string | undefined {
-  const at = id.indexOf(':');
-  return parseTicker(at < 0 ? id : id.slice(at + 1));
-}
-
-/**
  * 从 market 的 `event_ticker` 推 series ticker。
  *
  * Kalshi 没有在 market 详情里给 series 字段；`event_ticker` 的第一段就是

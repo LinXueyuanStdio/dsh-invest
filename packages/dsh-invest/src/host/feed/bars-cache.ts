@@ -62,7 +62,7 @@ export interface BarsDiskCache {
   /** 写入一批 K 线：同一时刻新值赢，只保留最近 `maxBars` 根。 */
   write(key: BarsCacheKey, bars: readonly FeedBar[], at?: number): Promise<void>;
   /** 一个标的跨源、跨周期的收盘价采样，按时间升序。 */
-  marks(symbol: string): Promise<CacheMark[]>;
+  marks(key: Pick<BarsCacheKey, 'source' | 'symbol'>): Promise<CacheMark[]>;
   /** 覆盖摘要（诊断用；没有数据时 `undefined`）。 */
   info(source: string, symbol: string): Promise<BarsCacheInfo | undefined>;
   /** 缓存路径（诊断用；不创建任何东西）。 */
@@ -370,15 +370,16 @@ export function createBarsDiskCache(options: BarsDiskCacheOptions): BarsDiskCach
       }
     },
 
-    async marks(symbol): Promise<CacheMark[]> {
+    async marks(key): Promise<CacheMark[]> {
       const database = openDb();
       if (database === undefined) return [];
-      const wanted = symbolSegment(symbol);
-      if (wanted === '') return [];
+      const wanted = symbolSegment(key.symbol);
+      const source = safeSegment(key.source);
+      if (wanted === '' || source === '') return [];
       try {
         const rows = database.prepare(
-          'SELECT tf, t, close FROM bars WHERE symbol=? ORDER BY t',
-        ).all(wanted) as Row[];
+          'SELECT tf, t, close FROM bars WHERE symbol=? AND source=? ORDER BY t',
+        ).all(wanted, source) as Row[];
         const marks: CacheMark[] = [];
         for (const row of rows) {
           // 收盘价落在 bar 的收盘时刻，不是开盘时刻。

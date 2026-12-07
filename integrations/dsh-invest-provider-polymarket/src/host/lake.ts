@@ -14,6 +14,7 @@
  */
 
 import type { BarSource, BarRequest, EgressPort, InstrumentFile, Timeframe } from 'dsh-invest';
+import { instrumentSymbolOf } from 'dsh-invest/identity';
 import { MARKET_KEY, VENUE_ID } from '../shared/descriptor.ts';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { createPolymarketCatalog, type CatalogOptions } from './catalog.ts';
@@ -70,7 +71,7 @@ export function createPolymarketDriver(
       const rows = await catalog.list(MARKET_KEY, port);
       return rows.map((row) => ({
         schemaVersion: 1,
-        instrumentId: `${VENUE_ID}:${row.ticker.toUpperCase()}`,
+        instrumentId: instrumentSymbolOf({ venue: VENUE_ID, ticker: row.ticker.toUpperCase() }),
         venue: VENUE_ID,
         marketType: MARKET_KEY,
         symbol: row.ticker.toUpperCase(),

@@ -510,17 +510,6 @@ export interface ExecutionFacet {
    * `caps.modes` 会投影出点不动的执行器。
    */
   readonly modesFor?: (market: MarketKey) => readonly ExecutionMode[];
-  /**
-   * 行情面 ticker → **交易面**的 instrumentId（图表下单、风控白名单、持仓匹配用）。
-   *
-   * 行情面与交易面是两个命名空间：行情面用源自己的 ticker（`BTCUSD_PERP`、
-   * `linear-usdt:BTCUSDT`），交易面用 `BASE/QUOTE`（现货 / 线性永续）或
-   * `BASE/QUOTE:SETTLE`（结算币与计价币不同，例如反向永续 `BTC/USD:BTC`）。
-   * 这个推导是**交易所知识**，只能留在 provider 里；核心只负责把它转出去，
-   * 并在缺席时让界面回退到「按 ticker 猜」的旧行为。
-   *
-   * 纯函数、无网络：注册期数据，返回 undefined 表示这个 ticker 不属于它。
-   */
   create?(mode: ExecutionMode, scope: ExecutorScope): TradingExecutor;
   /** `perMarket: true` 时使用；market 是 caps.markets 里的规范键。 */
   createIn?(mode: ExecutionMode, market: MarketKey, scope: ExecutorScope): TradingExecutor;
@@ -534,7 +523,7 @@ export interface QuoteFacet {
    *
    * `targets` 已按 venue（与显式 market）分组，且 `ticker` 是源侧写法 —— 直接用它，
    * 不要从 `instrumentId` 里剥前缀。
-   * 未覆盖的 id 放 `missing`，不要抛整批错误；整批失败才 reject。
+   * 未覆盖的标的放 `missing`，不要抛整批错误；整批失败才 reject。
    */
   quote(targets: readonly QuoteTarget[], port: EgressPort, options?: QuoteReadOptions): Promise<QuoteBatch>;
 }

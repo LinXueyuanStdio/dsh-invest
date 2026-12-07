@@ -19,7 +19,7 @@ import type { Translate } from '../i18n.ts';
 import type { DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
 
-/** 一个标的的身份；页面键由详情层归一化时派生。 */
+/** 一个标的的身份；venue/ticker/market 就是全部字段。 */
 export interface InstrumentDetailTarget {
   /** 行情 venue；已知就填。 */
   readonly venue?: string;

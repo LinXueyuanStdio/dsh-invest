@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { fmpSymbolOf, instrumentIdOf } from '../src/host/symbol.ts';
+import { fmpSymbolOf } from '../src/host/symbol.ts';
 
 describe('fmpSymbolOf', () => {
   it('大小写不敏感,统一大写', () => {
@@ -36,11 +36,5 @@ describe('fmpSymbolOf', () => {
   it('长度上限 20', () => {
     expect(fmpSymbolOf('A'.repeat(20))).toBe('A'.repeat(20));
     expect(fmpSymbolOf('A'.repeat(21))).toBeUndefined();
-  });
-});
-
-describe('instrumentIdOf', () => {
-  it('固定写成 fmp:stock:<symbol>', () => {
-    expect(instrumentIdOf('AAPL')).toBe('fmp:stock:AAPL');
   });
 });

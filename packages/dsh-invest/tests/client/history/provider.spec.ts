@@ -84,11 +84,17 @@ describe('withHistory', () => {
     expect(store.get('fake|ABC|60')?.map((one) => one.time)).toEqual([...stale, ...fresh].map((one) => one.time));
   });
 
-  it('market 前缀写成结构化市场键，不再留在 ticker 里', async () => {
+  it('数据面给出结构化身份时，市场进键、ticker 保持裸写法', async () => {
     const store = createBarsHistory({ persistence: null, now: () => NOW });
     const bars = [bar(NOW - HOUR)];
     const { provider } = providerOf(bars);
-    const wrapped = withHistory('binance', provider, { store, now: () => NOW });
+    const wrapped = withHistory('binance', provider, {
+      store,
+      now: () => NOW,
+      identityOf: (ticker) => ticker.startsWith('linear-usdt:')
+        ? { ticker: ticker.slice('linear-usdt:'.length), market: 'linear-usdt' }
+        : { ticker },
+    });
     await wrapped.getBars('linear-usdt:BTC/USDT:USDT', '60', { limit: 5 });
     expect(store.get('binance|linear-usdt|BTC/USDT:USDT|60')).toHaveLength(1);
     expect(store.get('binance|linear-usdt:BTC/USDT:USDT|60')).toBeUndefined();

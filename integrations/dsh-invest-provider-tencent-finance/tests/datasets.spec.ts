@@ -607,6 +607,6 @@ describe('tencent QuoteFacet', () => {
     expect(batch.rows[0]).toMatchObject({
       instrumentId: 'tencent:600519', price: 1500, prevClose: 1480, pct: 1.35, chg: 20,
     });
-    expect(batch.missing).toEqual(['tencent:000001']);
+    expect(batch.missing).toEqual([{ instrumentId: 'tencent:000001', venue: 'tencent', ticker: '000001' }]);
   });
 });

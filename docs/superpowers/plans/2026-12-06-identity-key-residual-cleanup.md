@@ -481,6 +481,10 @@ git commit -m "chore(identity): 收紧残余解析门禁"
 - [x] 下单迷你图只剥执行器自己的 venue 前缀，不再用通用身份解析。
 - [x] 历史缓存包装层复用数据面的 `resolveIdentity`，不再按全局市场词表另拆一次。
 - [x] 门禁扩展：模板拼身份与 `startsWith('<venue>:')` 也纳入扫描。
+- [x] 行情缓存的 mark 收结构化 `{ source, symbol }`；NAV 与盯盘不再把组合键拆成 ticker。
+- [x] 湖的读路径只信五段身份列；索引时先落身份，`seriesKeyOf` 不再回退解析 `seriesId`。
+- [x] provider 写湖的 `instrumentId` 统一走 `instrumentSymbolOf`，删掉 fmp 的 `instrumentIdOf`。
+- [x] 叠加键不再从 ticker 剥市场前缀；paper 账本不再拆组合键兜底。
 
 ## 最终验收
 

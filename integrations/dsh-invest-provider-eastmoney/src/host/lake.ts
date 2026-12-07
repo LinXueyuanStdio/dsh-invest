@@ -24,6 +24,7 @@ import type {
   Timeframe,
   VenueErrorKind,
 } from 'dsh-invest';
+import { instrumentSymbolOf } from 'dsh-invest/identity';
 import { KLINE_BASE, KLINE_UT, SOURCE_ID, venueDeclOf } from '../shared/descriptor.ts';
 import { fetchCatalog } from './catalog.ts';
 import { A_SHARE_HOLIDAYS, parseEastmoneyKline } from './facets.ts';
@@ -147,7 +148,7 @@ export function classifyEastmoneyLakeError(error: unknown): VenueErrorKind {
 function instrumentOf(venue: string, item: { readonly code: string; readonly name: string }): InstrumentFile {
   return {
     schemaVersion: 1,
-    instrumentId: `${venue}:${lakeMarketTypeOf(venue)}:${item.code}`,
+    instrumentId: instrumentSymbolOf({ venue, market: lakeMarketTypeOf(venue), ticker: item.code }),
     venue,
     marketType: lakeMarketTypeOf(venue),
     symbol: item.code,

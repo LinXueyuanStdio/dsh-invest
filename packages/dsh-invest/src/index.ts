@@ -127,7 +127,6 @@ import type { EgressPort } from './shared/invest/manifest.ts';
 import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
 import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
-import { tickerOf } from './host/feed/live.ts';
 import {
   createInvestRuntime as createSettingsRuntime,
   type InvestRuntime as SettingsRuntime,
@@ -198,7 +197,8 @@ import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperBarQuery, type PaperFundingQuery, type PaperFundingRecord, type PaperInstrument, type PaperInstrumentQuery } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
-import type { ExecutionMode, Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
+import type { ExecutionMode, OrderInstrumentRef, Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
+import { instrumentKeyOf } from './shared/trading/index.ts';
 import {
   type ActionCall, type ActionTarget, type ClaimableAdmission, type ComposeExecutor,
   type ExecutorAccount, type ExecutorReceipt, type Executor, type InboxItem,
@@ -4105,7 +4105,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         },
         warn: (message) => log.warn(`${message}`),
         // NAV 的 mark 来自行情缓存:和 K 线是同一份事实,不再另写一份观测流水。
-        marks: (instrumentId) => barsCacheFor(root).marks(tickerOf(instrumentId)),
+        marks: (instrument) => barsCacheFor(root).marks({ source: instrument.venue, symbol: instrument.ticker }),
         /*
          * 组合/NAV/账户持仓从执行会话投影读。每次现读，不缓存整份 view：执行会话
          * 随时在追加事件，缓存会让页头与交易页看到不同的成交。
@@ -4473,7 +4473,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       persistence,
       buildExecutors,
       scheduleOf: scheduleOfHeader,
-      market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
+      market: createMarketObservationPort({ marks: (series) => barsCacheFor(root).marks({ source: series.venue, symbol: series.instrument }) }),
       subscriptions: subscriptionPortOf,
       series: (handle) => market?.seriesOf(handle.id) ?? [],
       risk,
@@ -4731,11 +4731,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (header === undefined || events.length === 0) return [];
     const executors = executorsForRoot(root);
     const barsFor = new Map<string, Promise<readonly { readonly at: number; readonly price: number }[]>>();
-    const marksOf = (instrument: string): Promise<readonly { readonly at: number; readonly price: number }[]> => {
-      const cached = barsFor.get(instrument);
+    const marksOf = (instrument: OrderInstrumentRef): Promise<readonly { readonly at: number; readonly price: number }[]> => {
+      const key = instrumentKeyOf(instrument);
+      const cached = barsFor.get(key);
       if (cached !== undefined) return cached;
-      const bars = barsCacheFor(root).marks(tickerOf(instrument)).catch(() => []);
-      barsFor.set(instrument, bars);
+      const bars = barsCacheFor(root).marks({ source: instrument.venue, symbol: instrument.ticker }).catch(() => []);
+      barsFor.set(key, bars);
       return bars;
     };
     return await buildEquityHistory({

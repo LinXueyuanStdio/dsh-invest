@@ -27,7 +27,7 @@ import { isTransientFailureCode, type AttemptEvent } from './attempts.ts';
 import type { CompletionsFile } from './completions.ts';
 import type { Intent, IntentsFile } from './intents.ts';
 import { lastClosedBar, type Market } from './market.ts';
-import { marketKeyOf, parseSeriesId } from './paths.ts';
+import { marketKeyOf } from './paths.ts';
 import type { SuppressionsFile } from './suppressions.ts';
 
 /** 与旧 `SyncStatus['state']` 同一取值集合（客户端只认这几个）。 */
@@ -186,18 +186,8 @@ function buildErrorIndex(attempts: readonly AttemptEvent[]): ErrorIndex {
      */
     const failed = event.outcome === 'error' || (event.outcome === 'empty' && event.code !== undefined);
     if (!failed) continue;
-    // 新事件自带身份；旧行没有才拆 seriesId。
-    let marketKey: string;
-    if (event.venue !== undefined && event.marketType !== undefined) {
-      marketKey = marketKeyOf(event.venue, event.marketType);
-    } else {
-      try {
-        const key = parseSeriesId(seriesId);
-        marketKey = marketKeyOf(key.venue, key.marketType);
-      } catch {
-        continue;
-      }
-    }
+    if (event.venue === undefined || event.marketType === undefined) continue;
+    const marketKey = marketKeyOf(event.venue, event.marketType);
     const previous = byMarket.get(marketKey);
     if (previous === undefined || event.at > previous.at) {
       byMarket.set(marketKey, {

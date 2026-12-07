@@ -521,8 +521,8 @@ describe('trading routes', () => {
      */
     const now = Date.now();
     const allSeries = vi.fn(() => [
-      { seriesId: 'acme:spot:BTC:trade:1d', lastTs: now },
-      { seriesId: 'acme:spot:ETH:trade:1d', lastTs: 0 },
+      { seriesId: 'acme:spot:BTC:trade:1d', venue: 'acme', marketType: 'spot', symbol: 'BTC', kind: 'trade', tf: '1d', lastTs: now },
+      { seriesId: 'acme:spot:ETH:trade:1d', venue: 'acme', marketType: 'spot', symbol: 'ETH', kind: 'trade', tf: '1d', lastTs: 0 },
     ]);
     const disposeA = runtime.executors.register({
       id: 'paper:acme:spot', modes: ['paper'], venue: 'acme', marketType: 'spot',

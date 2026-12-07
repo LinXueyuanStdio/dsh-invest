@@ -2,7 +2,7 @@ import type { MarketObservationPort, MarketSeries } from 'dsh-invest-executor-lo
 import type { CacheMark } from '../feed/bars-cache.ts';
 
 export interface MarketObservationHostOptions {
-  readonly marks: (instrument: string) => Promise<readonly CacheMark[]>;
+  readonly marks: (series: MarketSeries) => Promise<readonly CacheMark[]>;
 }
 
 export function createMarketObservationPort(options: MarketObservationHostOptions): MarketObservationPort {
@@ -11,7 +11,7 @@ export function createMarketObservationPort(options: MarketObservationHostOption
       const quotes = [];
       for (const entry of series) {
         try {
-          const marks = await options.marks(entry.instrument);
+          const marks = await options.marks(entry);
           const newest = [...marks].sort((left, right) => right.at - left.at).find((mark) => Number.isFinite(mark.price));
           if (newest !== undefined) quotes.push({ ...entry, at: newest.at, last: newest.price });
         } catch {

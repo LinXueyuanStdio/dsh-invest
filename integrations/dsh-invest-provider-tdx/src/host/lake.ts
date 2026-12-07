@@ -15,6 +15,7 @@ import type {
   InstrumentFile,
   VenueErrorKind,
 } from 'dsh-invest';
+import { instrumentSymbolOf } from 'dsh-invest/identity';
 import { equityOf, isEquityRow, LAKE_CALENDAR, TDX_FIRST_TS, TDX_MARKET, TDX_MAX_WINDOW_MS, TDX_VENUE } from '../shared/venue.ts';
 import type { TdxDays } from './days.ts';
 import { barsBetween } from './facets.ts';
@@ -53,7 +54,7 @@ export function createTdxLakeDriver(port: EgressPort, days: TdxDays): TdxLakeDri
         .filter((row) => isEquityRow(row))
         .map((row) => ({
           schemaVersion: 1 as const,
-          instrumentId: `${TDX_VENUE}:${TDX_MARKET}:${row.code}`,
+          instrumentId: instrumentSymbolOf({ venue: TDX_VENUE, market: TDX_MARKET, ticker: row.code }),
           venue: TDX_VENUE,
           marketType: TDX_MARKET,
           symbol: row.code,
