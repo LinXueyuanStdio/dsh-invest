@@ -16,6 +16,23 @@ export interface SubscriptionPort {
   close(input: { agentSessionId: string; subscriptionId: string }): Promise<boolean>;
 }
 
+/**
+ * 一种订阅通道的 key 契约。
+ *
+ * 通道的 key 形状由宿主决定（行情是结构化身份，dataset 是参数对象）；把它交给
+ * 动作面，`view_action` 才能直接给出这个 kind 该写什么，agent 不用去翻代码。
+ */
+export interface SubscriptionKeyDoc {
+  readonly kind: string;
+  /** 通道用途，一句话。 */
+  readonly title?: string;
+  /** key 的 JSON Schema。 */
+  readonly schema: Record<string, unknown>;
+  /** 一条可直接照抄的示例。 */
+  readonly example: unknown;
+}
+
+/** 没有通道文档时的兜底：至少把 kind 与 key 的形状说清楚。 */
 const SUBSCRIBE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
   type: 'object',
   required: ['kind', 'key'],
@@ -24,6 +41,30 @@ const SUBSCRIBE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
     key: {},
   },
 });
+
+/** 有通道文档时，key 用 `oneOf` 列全每一种通道，并附示例。 */
+function subscribeSchemaOf(docs: readonly SubscriptionKeyDoc[]): ActionDescriptor['inputSchema'] {
+  return {
+    type: 'object',
+    required: ['kind', 'key'],
+    properties: {
+      kind: {
+        type: 'string',
+        enum: docs.map((doc) => doc.kind),
+        description: '订阅通道；key 的形状由它决定',
+      },
+      key: {
+        description: '按 kind 选择对应的 key；每条附示例',
+        oneOf: docs.map((doc) => ({
+          ...doc.schema,
+          ...(doc.title === undefined ? {} : { description: doc.title }),
+          examples: [doc.example],
+        })),
+      },
+    },
+    examples: docs.map((doc) => ({ kind: doc.kind, key: doc.example })),
+  };
+}
 
 const UNSUBSCRIBE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
   type: 'object',
@@ -58,9 +99,14 @@ function agentGate(call: ActionCall, args: Record<string, unknown> | undefined):
   return { ok: true, agentSessionId };
 }
 
-function subscribeAction(port: SubscriptionPort): OwnAction {
+function subscribeAction(port: SubscriptionPort, docs: readonly SubscriptionKeyDoc[]): OwnAction {
   return {
-    descriptor: { name: 'subscribe', owner: 'compose', riskClass: 'write', inputSchema: SUBSCRIBE_SCHEMA },
+    descriptor: {
+      name: 'subscribe', owner: 'compose', riskClass: 'write',
+      inputSchema: docs.length === 0 ? SUBSCRIBE_SCHEMA : subscribeSchemaOf(docs),
+      returns: { type: 'object', properties: { subscriptionId: { type: 'string' } } },
+      errors: ['bad-actor', 'missing-agent-session', 'bad-args', 'unsupported'],
+    },
     async execute(call) {
       const args = plainArgs(call);
       const gate = agentGate(call, args);
@@ -77,7 +123,12 @@ function subscribeAction(port: SubscriptionPort): OwnAction {
 
 function unsubscribeAction(port: SubscriptionPort): OwnAction {
   return {
-    descriptor: { name: 'unsubscribe', owner: 'compose', riskClass: 'write', inputSchema: UNSUBSCRIBE_SCHEMA },
+    descriptor: {
+      name: 'unsubscribe', owner: 'compose', riskClass: 'write', inputSchema: UNSUBSCRIBE_SCHEMA,
+      examples: [{ subscriptionId: 'sub_1' }],
+      returns: { type: 'object', properties: { subscriptionId: { type: 'string' } } },
+      errors: ['bad-args', 'unknown-subscription'],
+    },
     async execute(call) {
       const args = plainArgs(call);
       const gate = agentGate(call, args);
@@ -93,6 +144,9 @@ function unsubscribeAction(port: SubscriptionPort): OwnAction {
   };
 }
 
-export function createSubscriptionActions(port: SubscriptionPort): OwnAction[] {
-  return [subscribeAction(port), unsubscribeAction(port)];
+export function createSubscriptionActions(
+  port: SubscriptionPort,
+  docs: readonly SubscriptionKeyDoc[] = [],
+): OwnAction[] {
+  return [subscribeAction(port, docs), unsubscribeAction(port)];
 }

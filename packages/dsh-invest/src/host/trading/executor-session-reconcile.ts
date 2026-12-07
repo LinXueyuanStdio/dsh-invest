@@ -22,6 +22,29 @@ export interface ReconcileOptions {
 /** 还算「本地有这张单」的状态；采纳过的外部单也是本地事实，不能每轮重采一次。 */
 const OPEN = new Set(['intent', 'ack', 'partial', 'adopted']);
 
+/** 一条 drift 的身份：两侧的值与标的，用来抑制重复上报。 */
+function driftKeyOf(
+  driftClass: string | undefined,
+  local: unknown,
+  venue: unknown,
+  instrument: string | undefined,
+): string {
+  return [driftClass ?? '', String(local ?? ''), String(venue ?? ''), instrument ?? ''].join('|');
+}
+
+/** 日志里某条会话最后一次落盘的执行器账本。 */
+function executorStateOf(events: readonly ExecutorEvent[], executorId: string): unknown {
+  let state: unknown;
+  for (const event of events) {
+    if (event.type !== 'plugin:executor-state') continue;
+    const data = event.data;
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+    const row = data as Record<string, unknown>;
+    if (row['executorId'] === executorId && 'state' in row) state = row['state'];
+  }
+  return state;
+}
+
 function idOf(value: unknown): string | undefined {
   if (typeof value === 'string' && value !== '') return value;
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
@@ -127,6 +150,13 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
       && typeof opened.trading.openOrders !== 'function'
       && typeof opened.trading.snapshot !== 'function') continue;
     checked += 1;
+    /*
+     * 先把这条会话的账本交回执行器：`openOrders`/`snapshot` 读的是执行器内存里的
+     * 那本账，进程重启后没有这一步就会拿一本空账去比，本地每张挂单都成了
+     * 「venue 侧缺失」。
+     */
+    const restored = executorStateOf(events, account.executorId);
+    if (restored !== undefined) opened.trading.restoreState?.(options.handle.id, restored);
     const reconcileId = `rec_${String(now())}_${account.executorId}`;
     await options.append({
       v: 2,
@@ -233,7 +263,15 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
 
     let unresolved = 0;
     let bookWritten = false;
+    /* 同一（类 + 两侧值 + 标的）在未解决期间只报一次；重复上报只会把 attention 刷满。 */
+    const reported = new Set((snapshot.reconcile ?? [])
+      .filter((row) => row.status !== 'resolved' && row.outstanding !== false)
+      .map((row) => driftKeyOf(row.class, row.local, row.venue, row.instrument)));
     for (const diff of diffs) {
+      if (reported.has(driftKeyOf(diff.driftClass, diff.local, diff.venue, diff.instrument))) {
+        unresolved += 1;
+        continue;
+      }
       drift += 1;
       const driftId = `drift_${String(now())}_${diff.field}_${String(drift)}`;
       const decision: ReconcileDecision = reconcileDecisionOf(policyId, diff.driftClass);

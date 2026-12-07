@@ -3,6 +3,7 @@ import {
   type ComposeExecutor, type Executor, type OwnAction, type PendingExecutorEvent,
   type SubscriptionPort,
 } from 'dsh-invest-executor';
+import { subscriptionKeyDocs } from '../mux/kinds/key-docs.ts';
 import { createTriggerActions, type TriggerPort } from './executor-session-triggers.ts';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
 
@@ -26,7 +27,7 @@ export interface SessionComposeOptions {
 
 export function createSessionCompose(options: SessionComposeOptions): ComposeExecutor {
   const ownActions: readonly OwnAction[] = [
-    ...(options.subscriptions === undefined ? [] : createSubscriptionActions(options.subscriptions)),
+    ...(options.subscriptions === undefined ? [] : createSubscriptionActions(options.subscriptions, subscriptionKeyDocs())),
     ...(options.triggers === undefined ? [] : createTriggerActions(options.triggers)),
   ];
   return createComposeExecutor({

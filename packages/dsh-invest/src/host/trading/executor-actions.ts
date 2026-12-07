@@ -116,17 +116,51 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
     args: {
       type: 'object', required: ['executorSessionId', 'name', 'target'],
       properties: {
-        executorSessionId: { type: 'string' },
-        actionId: { type: 'string' },
-        name: { type: 'string' },
-        target: { type: 'object' },
-        args: { type: 'object' },
-        actor: { type: 'string' },
+        executorSessionId: { type: 'string', description: '执行会话 id，例如 es_xxx；先用 executor.create 或 executor.sessions 拿。' },
+        actionId: { type: 'string', description: '幂等键；省略时由宿主生成。' },
+        name: { type: 'string', description: '要提交的 action 名；用 executor.actions 列出这条会话能用的名字。' },
+        target: {
+          type: 'object',
+          description: '执行体；用 executor.actions 里同名 action 的 target 原样抄。',
+          required: ['kind'],
+          properties: {
+            kind: { type: 'string', enum: ['executor', 'compose'], description: 'executor=账户动作，compose=会话动作（订阅/触发器）' },
+            executorId: { type: 'string', description: 'kind=executor 时必填，例如 paper:binance:linear-usdt。' },
+            accountId: { type: 'string', description: 'kind=executor 时必填，例如 paper:paper-binance-usdm-20261207f。' },
+            pluginId: { type: 'string' },
+            mode: { type: 'string' },
+            kindLabel: { type: 'string' },
+          },
+        },
+        args: { type: 'object', description: '被提交 action 自己的参数；形状看 executor.actions 里那条 action 的 inputSchema。' },
+        actor: { type: 'string', enum: ['agent', 'human', 'loop', 'automation'] },
         agentSessionId: { type: 'string' },
-        admission: { type: 'string' },
+        admission: { type: 'string', enum: ['next-step', 'immediate', 'next-turn', 'inject'] },
         rationale: { type: 'string' },
       },
     },
+    examples: [{
+      executorSessionId: 'es_xxx',
+      name: 'order.place',
+      target: {
+        kind: 'executor', executorId: 'paper:binance:linear-usdt',
+        accountId: 'paper:paper-binance-usdm-20261207f', pluginId: 'binance', mode: 'paper', kindLabel: 'perp',
+      },
+      args: {
+        instrument: { venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt' },
+        side: 'buy', type: 'limit', qty: '0.5', price: '130',
+      },
+    }],
+    returns: {
+      type: 'object',
+      description: '受理回执；真正成交与否看 executor.snapshot 的 positions / orders',
+      properties: {
+        ok: { type: 'boolean' },
+        actionId: { type: 'string' },
+        status: { type: 'string', enum: ['queued', 'accepted', 'rejected'] },
+      },
+    },
+    errors: ['bad-args', 'action-unknown', 'blocked-session', 'unknown-path', 'timeout'],
     run: async (args, context) => {
       const value = objectOf(args, 'args');
       const id = text(value['executorSessionId'], 'executorSessionId');

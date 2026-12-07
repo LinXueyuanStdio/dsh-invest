@@ -4,7 +4,7 @@ import type { ActionCall, PendingExecutorEvent } from '../src/contract.ts';
 import { createSubscriptionActions, type SubscriptionPort } from '../src/subscriptions.ts';
 import { account, call, expectValid, fakeExecutor } from './helpers/fixtures.ts';
 
-const EXEC = 'paper:binance:usdm';
+const EXEC = 'paper:binance:linear-usdt';
 const E1 = { kind: 'executor', executorId: EXEC, accountId: 'a1' } as const;
 
 function fakePort(options: {
@@ -180,4 +180,30 @@ it('lists subscribe and unsubscribe alongside the executor order actions', () =>
     expect(descriptor).toMatchObject({ owner: 'compose', riskClass: 'write', inputSchema: { type: 'object' } });
     expect(descriptor.available).toBeUndefined();
   }
+});
+
+it('把通道的 key 契约挂到 subscribe 的参数说明上', () => {
+  const docs = [
+    {
+      kind: 'bars',
+      title: 'K 线',
+      schema: { type: 'object', required: ['venue', 'symbol'], properties: { symbol: { type: 'string' } } },
+      example: { venue: 'binance', symbol: 'NVDAUSDT' },
+    },
+    { kind: 'dataset', schema: { type: 'object', required: ['dataset'] }, example: { dataset: 'x:y' } },
+  ];
+  const subscribe = createSubscriptionActions(fakePort().port, docs)
+    .find((action) => action.descriptor.name === 'subscribe')!;
+  const schema = subscribe.descriptor.inputSchema as Record<string, any>;
+  expect(schema.properties.kind.enum).toEqual(['bars', 'dataset']);
+  expect(schema.properties.key.oneOf).toHaveLength(2);
+  expect(schema.properties.key.oneOf[0].examples).toEqual([{ venue: 'binance', symbol: 'NVDAUSDT' }]);
+  expect(schema.examples).toEqual([
+    { kind: 'bars', key: { venue: 'binance', symbol: 'NVDAUSDT' } },
+    { kind: 'dataset', key: { dataset: 'x:y' } },
+  ]);
+  /* 没有通道文档时保持最简形状，不编造 key。 */
+  const bare = createSubscriptionActions(fakePort().port)
+    .find((action) => action.descriptor.name === 'subscribe')!;
+  expect((bare.descriptor.inputSchema as Record<string, any>).properties.key).toEqual({});
 });

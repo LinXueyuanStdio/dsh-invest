@@ -193,6 +193,7 @@ import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { paperLakeSymbolsOf } from './host/trading/paper-symbol.ts';
 import { mergePaperInstrument, onlinePaperBarOf, onlinePaperInstrumentOf } from './host/trading/paper-online.ts';
+import { SESSION_SIGNALS_DATASET_ID } from './shared/invest/session.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperBarQuery, type PaperFundingQuery, type PaperFundingRecord, type PaperInstrument, type PaperInstrumentQuery } from './host/trading/executors.ts';
@@ -4484,6 +4485,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           events, append, agents: () => agentsService,
         }),
       }),
+      /*
+       * 审批裁决推到这条会话的信号通道：agent 订了就能收到「批了 / 拒了」，
+       * 不用轮询 inbox 或读日志。
+       */
+      onApprovalDecided: (handle, decision) => {
+        void (async () => {
+          const agents = await host.listAgents(handle.id);
+          if (agents.length === 0) return;
+          await subscriptions.publish({
+            kind: 'dataset',
+            key: { dataset: SESSION_SIGNALS_DATASET_ID, sessionId: handle.id },
+            payload: { approval: decision },
+            meta: { asOf: Date.now() },
+            agentSessionIds: agents,
+          });
+        })().catch((error: unknown) => {
+          log.warn(`approval decision notify failed for ${handle.id}:${describeError(error)}`);
+        });
+      },
       onTriggerFired: async (handle, fire, definition) => deliverTriggerFire({
         sessionId: handle.id,
         definition,
@@ -5679,7 +5699,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const timer = setTimeout(() => {
       if (opened) return;
       log.warn(`Hub WS 握手超时(8s):${url} proxy=${proxy.enabled ? proxy.url : 'off'}`);
-      onErrorHandler?.(new Error('Hub WebSocket 握手超时'));
+      onErrorHandler?.(new Error(
+        'Hub WebSocket 握手超时：上游行情流不可达（网络或设置里的代理），HTTP 数据面（价格预警、paper 撮合、K 线拉取）不受影响',
+      ));
       try { socket.close(); } catch { /* 已关闭 */ }
     }, 8_000);
     timer.unref?.();
@@ -5739,7 +5761,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const timer = setTimeout(() => {
         if (opened) return;
         try { socket.close(); } catch { /* 已关闭 */ }
-        reject(new Error('详情推送 WebSocket 握手超时。'));
+        reject(new Error('详情推送 WebSocket 握手超时：上游行情流不可达（网络或设置里的代理）。'));
       }, 8_000);
       const bridge = {
         send: (data: string) => { socket.send(data); },

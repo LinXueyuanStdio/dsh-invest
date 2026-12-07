@@ -14,10 +14,10 @@ function apiOf() {
       calls.push(`snapshot:${id}`);
       return {
         executorSessionId: id,
-        actions: [{ name: 'order.place', owner: 'executor', actionId: 'order.place:x', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }, available: true }],
+        actions: [{ name: 'order.place', owner: 'executor', actionId: 'order.place:x', target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' }, available: true }],
         inbox: [
-          { actionId: 'act-1', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }, status: 'pending' },
-          { actionId: 'act-0', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }, status: 'settled' },
+          { actionId: 'act-1', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' }, status: 'pending' },
+          { actionId: 'act-0', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' }, status: 'settled' },
         ],
       } as never;
     },
@@ -47,7 +47,7 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
 
   await registry.get('executor.create')!.run({
     accounts: [{
-      executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper',
+      executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper',
       venue: 'binance', accountId: 'a1', accountRef: 'paper:es_1:a1',
     }],
   }, { sessionId: 'agent-1' });
@@ -59,13 +59,13 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   const submittedReply = await registry.get('executor.submit')!.run({
     executorSessionId: 'es_1',
     name: 'order.place',
-    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+    target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
     args: { instrument: 'BTCUSDT' },
   }, { sessionId: 'agent-1' });
   expect(submittedReply).toMatchObject({ ok: true, status: 'queued' });
   expect(submitted[0]).toMatchObject({
     name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step',
-    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+    target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
   });
 
   expect(await registry.get('executor.stop')!.run({ executorSessionId: 'es_1' })).toEqual({ ok: true });
@@ -184,4 +184,21 @@ it('rejects a missing target before the API is touched', async () => {
   registerExecutorBridgeActions(registry, async () => { throw new Error('should not be called'); });
   await expect(registry.get('executor.submit')!.run({ executorSessionId: 'es_1', name: 'order.place' }))
     .rejects.toThrow('target must be an object');
+});
+
+it('动作自带成功形状、示例与失败码，view_action 不用跑一次才知道', async () => {
+  const registry = createActionRegistry();
+  const { api } = apiOf();
+  const off = registerExecutorBridgeActions(registry, async () => api);
+  try {
+    const submit = registry.list().find((action) => action.name === 'executor.submit')!;
+    expect(submit.examples?.[0]).toMatchObject({ name: 'order.place' });
+    expect(submit.returns).toMatchObject({ type: 'object' });
+    expect(submit.errors).toContain('blocked-session');
+    /* 参数里的关键字段要带说明：target 与 args 是 agent 最容易猜错的两处。 */
+    const args = submit.args as Record<string, any>;
+    expect(args.properties.name.description).toBeTruthy();
+    expect(args.properties.target.properties.kind.enum).toEqual(['executor', 'compose']);
+    expect(args.properties.args.description).toBeTruthy();
+  } finally { off(); }
 });

@@ -22,6 +22,7 @@ import { createInjectionDelivery } from '../../../src/host/trading/inject-delive
 import { flush } from './helpers/executor-session.ts';
 import {
   createExecutorSessionHost,
+  type ApprovalDecision,
   type ExecutorSessionHost,
 } from '../../../src/host/trading/executor-session-host.ts';
 
@@ -169,6 +170,7 @@ async function rig(options: {
     }): Promise<number>;
   };
   subscriptions?: (executorSessionId: string) => SubscriptionPort;
+  onApprovalDecided?: (handle: ExecutorSessionHandle, decision: ApprovalDecision) => void;
 } = {}): Promise<Rig> {
   let persistence = options.persistence;
   if (persistence === undefined) {
@@ -198,6 +200,7 @@ async function rig(options: {
     ...(options.injections === undefined ? {} : { injections: options.injections }),
     ...(options.subscriptions === undefined ? {} : { subscriptions: options.subscriptions }),
     ...(options.onTriggerFired === undefined ? {} : { onTriggerFired: options.onTriggerFired }),
+    ...(options.onApprovalDecided === undefined ? {} : { onApprovalDecided: options.onApprovalDecided }),
   });
   hosts.push(host);
   return { persistence, host, built, armed: time.armed, warnings };
@@ -1130,4 +1133,24 @@ test('pumps a paper order with no market series (empty instruments)', async () =
   const events = await persistence.read(sid);
   expect(events.map((event) => event.type)).toContain('cycle/start');
   expect(events.find((event) => event.type === 'action/result')?.data).toMatchObject({ actionId: 'o1', status: 'accepted' });
+});
+
+test('审批裁决之后通知一次：approval/decided 写成功才回调', async () => {
+  const seen: Array<{ approvalId: string; outcome: string; by?: string }> = [];
+  let write: ((event: PendingExecutorEvent) => Promise<void>) | undefined;
+  const { host } = await rig({
+    build: (header, append) => {
+      write = append;
+      return [fakeExecutor().executor];
+    },
+    onApprovalDecided: (_handle, decision) => { seen.push(decision); },
+  });
+  const created = await host.create(header(), 'human');
+  await host.open(created.id);
+  expect(write).toBeDefined();
+  await write!({
+    v: 2, type: 'approval/decided',
+    data: { approvalId: 'a1', outcome: 'rejected', by: 'human', policyVersion: 1 },
+  });
+  expect(seen).toEqual([{ approvalId: 'a1', outcome: 'rejected', by: 'human' }]);
 });

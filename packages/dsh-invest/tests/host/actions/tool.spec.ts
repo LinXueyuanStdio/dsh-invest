@@ -1081,3 +1081,21 @@ describe('apply 的接线', () => {
     expect(host.routes).toHaveLength(1);
   });
 });
+
+test('补充文档只补动作没声明的字段，动作自己写的优先', async () => {
+  const { actionInfo } = await import('../../../src/shared/actions.ts');
+  const info = actionInfo({
+    name: 'executor.snapshot', side: 'host', title: '读执行会话的完整视图',
+    idempotency: 'pure', args: { type: 'object' },
+    async run() { return undefined; },
+  });
+  expect(info.returns).toBeTruthy();
+  expect(info.links).toContain('executor.actions');
+  /* 动作自己写了 examples 时不被表覆盖 */
+  const own = actionInfo({
+    name: 'executor.snapshot', side: 'host', title: 'x', idempotency: 'pure',
+    args: { type: 'object' }, examples: [{ mine: 1 }],
+    async run() { return undefined; },
+  });
+  expect(own.examples).toEqual([{ mine: 1 }]);
+});
