@@ -10,12 +10,89 @@
 
 import { randomUUID } from 'node:crypto';
 import type { ActionCall } from 'dsh-invest-executor';
-import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
+import type { ActionView, ExecutorSessionApi, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import type { ActionRunContext } from '../../shared/actions.ts';
 import { executorSessionViewOf } from './reveal.ts';
 
-export type ExecutorApiFor = (context?: ActionRunContext) => Promise<ExecutorSessionApi>;
+/**
+ * 会话的只读扩展面。不属于 wire 的 `ExecutorSessionApi`，但由同一个门面提供，
+ * agent 动作用它拿市场快照、诊断事件与会话文件路径。
+ */
+export interface ExecutorSessionReads {
+  inspectMarket?: (executorSessionId: string, input: {
+    readonly instrument: { readonly venue: string; readonly ticker: string; readonly market?: string };
+  }) => Promise<unknown>;
+  paths?: (executorSessionId: string) => Promise<unknown>;
+}
+
+export type ExecutorApiFor = (context?: ActionRunContext) => Promise<ExecutorSessionApi & ExecutorSessionReads>;
+
+/** `executor.snapshot` 默认不回的大段：要看必须显式 include。 */
+const HEAVY_VIEW_KEYS = new Set(['actions', 'activity', 'turns']);
+
+function numberInRange(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) return fallback;
+  return Math.min(Math.max(value, min), max);
+}
+
+function includeOf(value: unknown): Set<string> {
+  if (value === undefined) return new Set();
+  if (!Array.isArray(value)) throw new Error('include must be an array');
+  const allowed = new Set(['actions', 'activity', 'turns']);
+  const out = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== 'string' || !allowed.has(entry)) {
+      throw new Error(`include supports ${[...allowed].join(' / ')}`);
+    }
+    out.add(entry);
+  }
+  return out;
+}
+
+/** 渐进披露：默认把动作目录与事件窗口藏起来，订单/成交/回执只给尾页。 */
+function compactViewOf(
+  view: ExecutorSessionView,
+  include: ReadonlySet<string>,
+  limit: number,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(view) as Array<keyof ExecutorSessionView>) {
+    if (HEAVY_VIEW_KEYS.has(key) && !include.has(key)) continue;
+    out[key] = view[key];
+  }
+  for (const key of ['orders', 'fills', 'inbox'] as const) {
+    const rows = out[key];
+    if (Array.isArray(rows)) out[key] = rows.slice(-limit);
+  }
+  const countOf = (rows: unknown): number => Array.isArray(rows) ? rows.length : 0;
+  out['counts'] = {
+    orders: countOf(view.orders),
+    fills: countOf(view.fills),
+    inbox: countOf(view.inbox),
+    actions: countOf(view.actions),
+    activity: countOf(view.activity),
+  };
+  return out;
+}
+
+/** 动作目录的摘要行：够回答「有哪些动作、要哪些参数」，不带整份 schema。 */
+function compactActionOf(action: ActionView): Record<string, unknown> {
+  const schema = action.inputSchema as { properties?: Record<string, unknown>; required?: readonly string[] } | undefined;
+  const args = schema?.properties === undefined ? [] : Object.keys(schema.properties);
+  return {
+    name: action.name,
+    owner: action.owner,
+    riskClass: action.riskClass,
+    available: action.available,
+    kind: action.kind,
+    pluginId: action.pluginId,
+    mode: action.mode,
+    target: action.target,
+    ...(args.length === 0 ? {} : { args }),
+    ...(schema?.required === undefined || schema.required.length === 0 ? {} : { required: schema.required }),
+  };
+}
 
 function text(value: unknown, key: string): string {
   if (typeof value !== 'string' || value === '') throw new Error(`${key} is required`);
@@ -32,7 +109,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'executor',
-    '执行会话:executor.*;create/link 后先用 snapshot 读状态,submit 提交的是执行会话里的 action,不是直接下单;subscribe/unsubscribe 一步开/关会话订阅(kind=alerts 收预警)。',
+    '执行会话:executor.*;create/link 后先用 snapshot 读状态(默认精简,detail=full 才全量);动作 schema 用 actions(name=…),原始事件用 events,落盘路径用 paths,现价/合约规格用 market;submit 提交的是执行会话里的 action,不是直接下单;subscribe/unsubscribe 一步开/关会话订阅(kind=alerts 收预警)。',
   ));
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
@@ -44,21 +121,52 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
   });
 
   add({
-    name: 'executor.snapshot', side: 'host', title: '读执行会话的完整视图', idempotency: 'pure',
-    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    name: 'executor.snapshot', side: 'host', title: '读执行会话视图（默认精简）', idempotency: 'pure',
+    args: {
+      type: 'object', required: ['executorSessionId'],
+      properties: {
+        executorSessionId: { type: 'string' },
+        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 与旧版一致的全量视图' },
+        include: {
+          type: 'array', items: { type: 'string', enum: ['actions', 'activity', 'turns'] },
+          description: '默认不带这三段；要用 events/actions 单独读',
+        },
+        limit: { type: 'number', description: 'orders/fills/inbox 的尾页条数；缺省 20，上限 200' },
+      },
+    },
     run: async (args, context) => {
       const value = objectOf(args, 'args');
-      return (await apiFor(context)).snapshot(text(value['executorSessionId'], 'executorSessionId'));
+      const id = text(value['executorSessionId'], 'executorSessionId');
+      const view = await (await apiFor(context)).snapshot(id);
+      if (value['detail'] === 'full') return view;
+      const include = includeOf(value['include']);
+      const limit = numberInRange(value['limit'], 20, 1, 200);
+      return compactViewOf(view, include, limit);
     },
   });
 
   add({
-    name: 'executor.actions', side: 'host', title: '列出执行会话里的 action', idempotency: 'pure',
-    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    name: 'executor.actions', side: 'host', title: '列出执行会话里的 action（默认摘要）', idempotency: 'pure',
+    args: {
+      type: 'object', required: ['executorSessionId'],
+      properties: {
+        executorSessionId: { type: 'string' },
+        name: { type: 'string', description: '只读这一个动作的完整 schema' },
+        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 旧版整份 schema 数组' },
+      },
+    },
     run: async (args, context) => {
       const value = objectOf(args, 'args');
       const id = text(value['executorSessionId'], 'executorSessionId');
-      return (await (await apiFor(context)).snapshot(id)).actions;
+      const actions = (await (await apiFor(context)).snapshot(id)).actions;
+      if (value['detail'] === 'full') return actions;
+      const name = value['name'];
+      if (typeof name === 'string' && name !== '') {
+        const found = actions.find((action) => action.name === name);
+        if (found === undefined) throw new Error(`action-unknown: ${name}`);
+        return found;
+      }
+      return actions.map(compactActionOf);
     },
   });
 
@@ -70,6 +178,83 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
       const id = text(value['executorSessionId'], 'executorSessionId');
       const status = value['status'] === undefined ? 'pending' : text(value['status'], 'status');
       return (await (await apiFor(context)).snapshot(id)).inbox.filter((item) => item.status === status);
+    },
+  });
+
+  add({
+    name: 'executor.events', side: 'host', title: '读执行会话的原始事件（已脱敏）', idempotency: 'pure',
+    args: {
+      type: 'object', required: ['executorSessionId'],
+      properties: {
+        executorSessionId: { type: 'string' },
+        fromSeq: { type: 'number', description: '起点（含）；省略时取尾页' },
+        toSeq: { type: 'number', description: '终点（含）；省略时取日志末条' },
+        limit: { type: 'number', description: '最多几条；缺省 50，上限 200' },
+        types: { type: 'array', items: { type: 'string' }, description: '精确 type 或 `order/*` 前缀' },
+        includeData: { type: 'boolean', description: 'false = 只回 seq/type/time' },
+      },
+    },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      const id = text(value['executorSessionId'], 'executorSessionId');
+      const api = await apiFor(context);
+      if (api.events === undefined) throw new Error('this deployment cannot read executor events');
+      const types = Array.isArray(value['types'])
+        ? value['types'].filter((entry): entry is string => typeof entry === 'string')
+        : undefined;
+      return api.events(id, {
+        ...(typeof value['fromSeq'] === 'number' ? { fromSeq: value['fromSeq'] } : {}),
+        ...(typeof value['toSeq'] === 'number' ? { toSeq: value['toSeq'] } : {}),
+        ...(typeof value['limit'] === 'number' ? { limit: value['limit'] } : {}),
+        ...(types === undefined || types.length === 0 ? {} : { types }),
+        ...(typeof value['includeData'] === 'boolean' ? { includeData: value['includeData'] } : {}),
+      });
+    },
+  });
+
+  add({
+    name: 'executor.paths', side: 'host', title: '读执行会话的落盘路径（sqlite/锁）', idempotency: 'pure',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      const id = text(value['executorSessionId'], 'executorSessionId');
+      const api = await apiFor(context);
+      if (api.paths === undefined) throw new Error('this deployment cannot resolve executor session paths');
+      return api.paths(id);
+    },
+  });
+
+  add({
+    name: 'executor.market', side: 'host', title: '读一个标的的现价与合约规格（只读）', idempotency: 'pure',
+    args: {
+      type: 'object', required: ['executorSessionId', 'instrument'],
+      properties: {
+        executorSessionId: { type: 'string' },
+        instrument: {
+          type: 'object', required: ['venue', 'ticker'],
+          properties: {
+            venue: { type: 'string', description: '行情 venue，例如 binance' },
+            ticker: { type: 'string', description: '交易面 ticker，例如 BTC/USDT' },
+            market: { type: 'string', description: '规范市场键，例如 linear-usdt；多市场会话必填' },
+          },
+        },
+      },
+    },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      const id = text(value['executorSessionId'], 'executorSessionId');
+      const instrument = objectOf(value['instrument'], 'instrument');
+      const api = await apiFor(context);
+      if (api.inspectMarket === undefined) throw new Error('this deployment cannot read executor market data');
+      return api.inspectMarket(id, {
+        instrument: {
+          venue: text(instrument['venue'], 'instrument.venue'),
+          ticker: text(instrument['ticker'], 'instrument.ticker'),
+          ...(typeof instrument['market'] === 'string' && instrument['market'] !== ''
+            ? { market: instrument['market'] }
+            : {}),
+        },
+      });
     },
   });
 

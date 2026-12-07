@@ -280,6 +280,42 @@ export interface ActivityEventView {
   readonly data: unknown;
 }
 
+/**
+ * 诊断用的原始事件读取参数（不是 activity 那条展示通道）。
+ *
+ * 默认只回尾页；`types` 是精确名或 `order/*` 这类前缀；`includeData:false`
+ * 只回信封（seq/type/time），供先看清单再决定读哪段。
+ */
+export interface ExecutorEventRequest {
+  /** 起点（含）；省略时按 toSeq/limit 取尾页。 */
+  readonly fromSeq?: number;
+  /** 终点（含）；省略时取日志末条。 */
+  readonly toSeq?: number;
+  /** 最多几条；缺省 50，上限 200。 */
+  readonly limit?: number;
+  /** 只保留这些 type；`foo/*` 按前缀匹配。省略 = 全部。 */
+  readonly types?: readonly string[];
+  /** 是否带 `data`；缺省 true。 */
+  readonly includeData?: boolean;
+}
+
+/** 一条诊断事件；`data` 已脱敏（`action/call.args` 永远不出现）。 */
+export interface ExecutorEventView {
+  readonly seq: number;
+  readonly type: string;
+  readonly time: number;
+  readonly data?: unknown;
+}
+
+export interface ExecutorEventPage {
+  readonly executorSessionId: string;
+  /** 读这一页时的日志末条 seq。 */
+  readonly asOfSeq: number;
+  readonly firstSeq: number;
+  readonly lastSeq: number;
+  readonly events: readonly ExecutorEventView[];
+}
+
 export interface ExecutorSessionSummaryView {
   readonly executorSessionId: string;
   readonly createdAt: number;
@@ -454,7 +490,7 @@ export interface ExecutorSessionView {
 }
 
 export class ExecutorApiError extends Error {
-  constructor(readonly code: 'not-found' | 'missing-target' | 'bad-body' | 'foreign-action-target' | 'bad-from-seq', message: string) {
+  constructor(readonly code: 'not-found' | 'missing-target' | 'bad-body' | 'foreign-action-target' | 'bad-from-seq' | 'bad-to-seq', message: string) {
     super(`${code}: ${message}`);
     this.name = 'ExecutorApiError';
   }
