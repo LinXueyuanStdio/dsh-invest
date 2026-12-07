@@ -7,6 +7,27 @@
  * @module dsh-invest-watchlist/tests/client/helpers/core-client
  */
 
+import { createElement } from 'react';
+
+/**
+ * 核心 `PageHeader` 的测试替身。
+ *
+ * 真身带 Motion `layoutId` 与主题样式；页面用例只关心「返回按钮 + 标题」。
+ */
+export function PageHeader(props: {
+  readonly title: string;
+  readonly back: () => void;
+  readonly t: (key: string) => string;
+}): ReturnType<typeof createElement> {
+  return createElement('header', { className: 'dsh-invest-page-header' },
+    createElement('button', {
+      type: 'button',
+      'aria-label': props.t('pageStack.back'),
+      onClick: props.back,
+    }, '←'),
+    createElement('h2', null, props.title));
+}
+
 export { SymbolSearchPanel } from '../../../../dsh-invest/src/client/components/symbol-search-panel.tsx';
 export { loadSymbolQuotes } from '../../../../dsh-invest/src/client/symbol-catalog.ts';
 export { quoteSparkUri, sparkDataUri } from '../../../../dsh-invest/src/client/spark.ts';

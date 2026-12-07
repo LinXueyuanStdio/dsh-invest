@@ -4,13 +4,16 @@
  * 用户输入自然语言问句、选择数据源/宿主模型、是否自动更新与周期。候选池由
  * host 从标的目录 + 报价服务构建（`/dynamic/candidates`），浏览器只拿它展示
  * 计数；创建/刷新时 host 会用自己的那一份，不信任浏览器提交的标的。
- * 创建与「给已有分组重新选源」共用这一个弹窗：后者走 run，把新选源写回同一个分组。
+ * 创建与「给已有分组重新选源」共用这一份表单：后者走 run，把新选源写回同一个分组。
+ * 表单本身不知道自己在弹窗还是页面栈整页；壳由 `variant` 决定 —— 宽屏弹窗，
+ * 窄屏页面栈（见 `../dynamic-page.tsx`）。
  *
  * @module dsh-invest-watchlist/client/components/dynamic-group-dialog
  */
 
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import { PageHeader } from 'dsh-invest/client';
 import type {
   DynamicApi,
   DynamicCandidateInput,
@@ -34,6 +37,10 @@ export interface DynamicGroupDialogProps {
   readonly onCreated: (groupId: string) => void;
   readonly onUpdated?: (groupId: string) => void;
   readonly onClose: () => void;
+  /**
+   * 壳：宽屏弹窗（缺省）或窄屏页面栈整页。表单状态与提交两条壳共用。
+   */
+  readonly variant?: 'dialog' | 'page';
 }
 
 /** 编辑已有动态分组时预填的字段。 */
@@ -195,16 +202,8 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     }
   };
 
-  return (
-    <Modal
-      open
-      title={t(props.group === undefined ? 'dynamic.title' : 'dynamic.editTitle')}
-      closeLabel={t('surface.close')}
-      description={t('dynamic.hint')}
-      onClose={props.onClose}
-      className="dsh-invest-watchlist-dynamic"
-      contentClassName="dsh-invest-watchlist-dynamic-content"
-      footer={(
+  const title = t(props.group === undefined ? 'dynamic.title' : 'dynamic.editTitle');
+  const actions = (
         <>
           <button type="button" className="dsh-invest-watchlist-button" onClick={props.onClose}>
             {t('dynamic.cancel')}
@@ -214,11 +213,16 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
             disabled={busy || modelLoading || sources.length === 0
               || availableSources.length === 0 || models.length === 0}
             onClick={() => { void submit(); }}>
-            {busy ? t('dynamic.creating') : t(props.group === undefined ? 'dynamic.create' : 'dynamic.update')}
+            {busy
+              ? t('dynamic.creating')
+              : t(props.group === undefined
+                ? (props.variant === 'page' ? 'dynamic.createShort' : 'dynamic.create')
+                : 'dynamic.update')}
           </button>
         </>
-      )}
-    >
+  );
+
+  const body = (
       <div className="dsh-invest-watchlist-dynamic-body" data-testid="dynamic-dialog">
         <label className="dsh-invest-watchlist-dynamic-field">
           <span>{t('dynamic.name')}</span>
@@ -345,6 +349,37 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         )}
         {error === undefined ? null : <p className="dsh-invest-watchlist-dynamic-error" role="alert">{error}</p>}
       </div>
+  );
+
+  /*
+   * 窄屏下这一页由核心的页面栈承载（见 dynamic-page.tsx），自己不画 Modal；
+   * 宽屏仍是弹窗。两份壳共用上面的 fields 与 actions。
+   */
+  if (props.variant === 'page') {
+    return (
+      <div className="dsh-invest-watchlist-dynamic-page" data-testid="dynamic-page">
+        <PageHeader title={title} back={props.onClose} t={t} />
+        <div className="dsh-invest-watchlist-dynamic-page-body">
+          <p className="dsh-invest-watchlist-dynamic-hint">{t('dynamic.hint')}</p>
+          {body}
+          <div className="dsh-invest-watchlist-dynamic-page-actions">{actions}</div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <Modal
+      open
+      title={title}
+      closeLabel={t('surface.close')}
+      description={t('dynamic.hint')}
+      onClose={props.onClose}
+      className="dsh-invest-watchlist-dynamic"
+      contentClassName="dsh-invest-watchlist-dynamic-content"
+      footer={actions}
+    >
+      {body}
     </Modal>
   );
 }

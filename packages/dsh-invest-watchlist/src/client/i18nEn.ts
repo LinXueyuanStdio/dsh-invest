@@ -34,6 +34,8 @@ export const DICT_EN = {
   'surface.width': 'Width',
   'surface.groups': 'Groups',
   'surface.close': 'Close',
+  /* 核心 PageHeader 的无障碍文案;窄屏动态分组页复用它。 */
+  'pageStack.back': 'Back',
   'surface.selected': 'Selected {name}',
   'surface.addHint': 'Symbols are venue:code (e.g. binance:BTCUSDT); quotes come from the host provider.',
 
@@ -168,6 +170,8 @@ export const DICT_EN = {
   'dynamic.candidatesFailed': 'Candidate pool is empty; check the data source.',
   'dynamic.catalogWarming': 'The instrument catalog is still warming up; try again shortly.',
   'dynamic.create': 'Create dynamic group',
+  /* 窄屏整页的底部动作与取消等宽,用短文案避免在 320px 折成三行。 */
+  'dynamic.createShort': 'Create',
   'dynamic.creating': 'Screening…',
   'dynamic.created': 'Dynamic group created',
   'dynamic.cancel': 'Cancel',

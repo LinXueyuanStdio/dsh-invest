@@ -88,6 +88,7 @@ import {
 import type {
   InstrumentDetailInstance,
   InstrumentDetailTarget,
+  InvestPagesApi,
   InvestScope,
   InvestWorkbenchServiceLike,
   WatchlistChartTarget,
@@ -96,7 +97,8 @@ import type {
   WatchlistItem,
   WatchlistQuote,
 } from 'dsh-invest/client/service';
-import { WATCHLIST_WINDOW_ID } from '../constants.ts';
+import { WATCHLIST_DYNAMIC_PAGE, WATCHLIST_WINDOW_ID } from '../constants.ts';
+import { clearDynamicPageFace, setDynamicPageFace } from '../dynamic-page.tsx';
 
 /**
  * 行情无关的视图用这一份空表,而不是每次 `new Map()`。
@@ -208,7 +210,7 @@ import {
 } from '../table-prefs.ts';
 import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { createWatchlistResources } from '../resources.ts';
-import { DynamicGroupDialog } from './dynamic-group-dialog.tsx';
+import { DynamicGroupDialog, type DynamicGroupDialogProps, type DynamicGroupInitial } from './dynamic-group-dialog.tsx';
 import { GroupDialog } from './group-dialog.tsx';
 import { GroupManager } from './group-manager.tsx';
 import { createDynamicApi, inputFromDynamic } from '../dynamic.ts';
@@ -247,6 +249,13 @@ export interface WatchlistSurfaceProps {
    */
   readonly workspace?: string;
   readonly invest?: InvestWorkbenchServiceLike;
+  /**
+   * 核心页面栈（`ctx.invest.pages`）。
+   *
+   * 只有自选一级页会传：它和 `PageStackView` 在同一席位。窗口与 Vela 侧栏没有
+   * 页面栈，不传这个字段，窄屏动态分组便退回弹窗。
+   */
+  readonly pages?: InvestPagesApi;
   readonly localeSource: LocaleSource;
   readonly settings: WatchlistSettingsStore;
   /** 成功动作的通知出口(缺省静默)。 */
@@ -691,6 +700,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [dynamicOpen, setDynamicOpen] = useState(false);
+  /** 窄屏时表单在核心页面栈里；此时不画弹窗。 */
+  const [dynamicPageOpen, setDynamicPageOpen] = useState(false);
+  /** 压进页面栈的 entry id；用来在 Esc/系统返回已经退栈后恢复状态。 */
+  const dynamicPageId = useRef<string | undefined>(undefined);
+  /** 本表面发布给页面的表单面；表面卸载时清掉，免得页面读到死回调。 */
+  const dynamicFace = useRef<DynamicGroupDialogProps | undefined>(undefined);
   /** 打开弹窗是为了给**当前**动态分组重新选源,而不是新建。 */
   const [dynamicEditing, setDynamicEditing] = useState(false);
   const [dynamicBusy, setDynamicBusy] = useState(false);
@@ -1251,9 +1266,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const group = (document?.groups ?? []).find((one) => one.id === groupId);
     return group?.dynamic;
   }, [document, groupId]);
-  /** 给当前动态分组重新选源时,弹窗要预填的字段。 */
-  const dynamicEditGroup = useMemo(() => {
-    if (!dynamicOpen || !dynamicEditing) return undefined;
+  /** 给当前动态分组重新选源时,表单要预填的字段。 */
+  const dynamicInitialOf = useCallback((): DynamicGroupInitial | undefined => {
     const group = (document?.groups ?? []).find((one) => one.id === activeGroup);
     if (group?.dynamic === undefined) return undefined;
     return {
@@ -1266,7 +1280,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       intervalSec: group.dynamic.intervalSec,
       ...(group.dynamic.sources === undefined ? {} : { sources: group.dynamic.sources }),
     };
-  }, [activeGroup, document, dynamicEditing, dynamicOpen]);
+  }, [activeGroup, document]);
+  const dynamicEditGroup = useMemo(() => (
+    dynamicOpen && dynamicEditing ? dynamicInitialOf() : undefined
+  ), [dynamicOpen, dynamicEditing, dynamicInitialOf]);
 
   /**
    * 跑一次指定动态分组。候选池由 host 从标的目录 + 报价服务构建；浏览器只发
@@ -1481,6 +1498,75 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     return () => clearTimeout(timer);
   }, [toast]);
   const notifyFailure = (message: string): void => notify(t('notice.failed', { message }));
+
+  /** 关掉动态分组：弹窗与页面栈共用同一条状态收尾。 */
+  const closeDynamic = useCallback((): void => {
+    setDynamicOpen(false);
+    setDynamicPageOpen(false);
+    setDynamicEditing(false);
+    const id = dynamicPageId.current;
+    dynamicPageId.current = undefined;
+    if (id !== undefined && props.pages?.top()?.id === id) props.pages.back();
+  }, [props.pages]);
+
+  const finishDynamic = useCallback((groupId: string, message: string): void => {
+    closeDynamic();
+    chooseGroup(groupId);
+    notify(message);
+    void store.refresh();
+  }, [chooseGroup, closeDynamic, notify, store]);
+
+  /**
+   * 打开动态分组表单。
+   *
+   * 窄屏（面板宽度 < `SPLIT_MIN_WIDTH`）且当前席位有页面栈时压一页；否则仍用
+   * 弹窗。只有自选一级页会拿到 `pages` —— 工作台窗口与 Vela 侧栏没有页面栈，
+   * 压进去也看不见。
+   */
+  const openDynamic = useCallback((editing: boolean): void => {
+    /* Esc/系统返回退掉的页不会通知表面；下次打开前按栈顶核对一次。 */
+    if (dynamicPageId.current !== undefined && props.pages?.top()?.id !== dynamicPageId.current) {
+      dynamicPageId.current = undefined;
+      setDynamicPageOpen(false);
+      setDynamicOpen(false);
+    }
+    const narrow = panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH;
+    const edit = editing ? dynamicInitialOf() : undefined;
+    if (narrow && props.pages !== undefined) {
+      const face = {
+        t,
+        locale,
+        dynamicApi,
+        ...(edit === undefined ? {} : { group: edit }),
+        onCreated: (groupId: string) => { finishDynamic(groupId, t('dynamic.created')); },
+        onUpdated: (groupId: string) => { finishDynamic(groupId, t('dynamic.updated')); },
+        onClose: closeDynamic,
+      };
+      dynamicFace.current = face;
+      setDynamicPageFace(face);
+      try {
+        dynamicPageId.current = props.pages.open({
+          kind: WATCHLIST_DYNAMIC_PAGE,
+          params: {},
+          title: t(edit === undefined ? 'dynamic.title' : 'dynamic.editTitle'),
+        });
+        setDynamicPageOpen(true);
+        setDynamicOpen(true);
+        setDynamicEditing(editing);
+        return;
+      } catch {
+        clearDynamicPageFace(face);
+        dynamicFace.current = undefined;
+        dynamicPageId.current = undefined;
+      }
+    }
+    setDynamicPageOpen(false);
+    setDynamicOpen(true);
+    setDynamicEditing(editing);
+  }, [closeDynamic, dynamicApi, dynamicInitialOf, finishDynamic, locale, panelWidth, props.pages, t]);
+
+  useEffect(() => () => { clearDynamicPageFace(dynamicFace.current); }, []);
+
   /**
    * 导入结果:除了 toast,还写进设置弹层自己的一行。
    *
@@ -2683,11 +2769,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onSelect: (id: string) => {
         setCreateOpen(false);
         if (id === 'new') { setGroupCreateOpen(true); return; }
-        if (id === 'dynamic') {
-          setDynamicEditing(false);
-          setDynamicOpen(true);
-          return;
-        }
+        if (id === 'dynamic') { openDynamic(false); return; }
         if (id === 'import') void importDocument();
       },
       onClose: () => setCreateOpen(false),
@@ -2935,7 +3017,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       type: 'button',
       className: 'dsh-invest-watchlist-button',
       'data-testid': 'dynamic-pick-sources',
-      onClick: () => { setDynamicEditing(true); setDynamicOpen(true); },
+      onClick: () => { openDynamic(true); },
     }, t('dynamic.pickSources'))
     : null,
   createElement('button', {
@@ -3042,27 +3124,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       },
     })
     : null,
-  dynamicOpen
+  dynamicOpen && !dynamicPageOpen
     ? createElement(DynamicGroupDialog, {
       t,
       locale,
       dynamicApi,
       ...(dynamicEditGroup === undefined ? {} : { group: dynamicEditGroup }),
-      onCreated: (id) => {
-        setDynamicOpen(false);
-        setDynamicEditing(false);
-        chooseGroup(id);
-        notify(t('dynamic.created'));
-        void store.refresh();
-      },
-      onUpdated: (id) => {
-        setDynamicOpen(false);
-        setDynamicEditing(false);
-        chooseGroup(id);
-        notify(t('dynamic.updated'));
-        void store.refresh();
-      },
-      onClose: () => { setDynamicOpen(false); setDynamicEditing(false); },
+      onCreated: (id) => { finishDynamic(id, t('dynamic.created')); },
+      onUpdated: (id) => { finishDynamic(id, t('dynamic.updated')); },
+      onClose: closeDynamic,
     })
     : null,
   addDialog,

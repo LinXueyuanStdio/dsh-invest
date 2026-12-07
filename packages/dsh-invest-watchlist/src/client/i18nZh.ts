@@ -34,6 +34,8 @@ export const DICT_ZH = {
   'surface.width': '宽度',
   'surface.groups': '分组',
   'surface.close': '关闭',
+  /* 核心 PageHeader 的无障碍文案;窄屏动态分组页复用它。 */
+  'pageStack.back': '返回',
   'surface.selected': '已选中 {name}',
   'surface.addHint': '标的写成 venue:代码(如 binance:BTCUSDT);行情来自宿主真实数据源。',
 
@@ -168,6 +170,8 @@ export const DICT_ZH = {
   'dynamic.candidatesFailed': '候选池为空：请确认数据源可用。',
   'dynamic.catalogWarming': '标的目录正在建立，请稍后重试。',
   'dynamic.create': '创建动态分组',
+  /* 窄屏整页的底部动作与取消等宽,用短文案避免在 320px 折成三行。 */
+  'dynamic.createShort': '创建',
   'dynamic.creating': '正在选股…',
   'dynamic.created': '已创建动态分组',
   'dynamic.cancel': '取消',

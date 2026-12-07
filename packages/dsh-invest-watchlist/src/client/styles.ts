@@ -29,6 +29,7 @@ const CSS = `
 .dsh-invest-watchlist-root,
 .dsh-invest-watchlist-chunk,
 .dsh-invest-watchlist-dynamic,
+.dsh-invest-watchlist-dynamic-page,
 .dsh-invest-watchlist-group-dialog {
   --wl-up: #f6465d;
   --wl-down: #0ecb81;
@@ -1914,6 +1915,39 @@ const CSS = `
   min-width: 0;
 }
 
+/* 窄屏：同一份表单画在核心页面栈的整页里。 */
+.dsh-invest-watchlist-dynamic-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  color: var(--wl-text);
+}
+
+.dsh-invest-watchlist-dynamic-page-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  padding: 14px 20px max(20px, env(safe-area-inset-bottom));
+}
+
+.dsh-invest-watchlist-dynamic-page-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 12px 0 max(4px, env(safe-area-inset-bottom));
+  background: var(--wl-bg);
+}
+
+.dsh-invest-watchlist-dynamic-hint {
+  margin: 0 0 14px;
+  color: var(--wl-text-mute);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .dsh-invest-watchlist-dynamic-field {
   display: flex;
   flex: 1 1 auto;
@@ -2886,6 +2920,22 @@ const CSS = `
   }
 
   .dsh-invest-watchlist-settings-column {
+    min-height: 40px;
+  }
+
+  /* 窄屏动态分组整页:输入不触发 iOS 聚焦放大,底部两个动作等宽。 */
+  .dsh-invest-watchlist-dynamic-page-actions .dsh-invest-watchlist-button {
+    flex: 1 1 0;
+  }
+
+  .dsh-invest-watchlist-dynamic-page input:not([type='checkbox']),
+  .dsh-invest-watchlist-dynamic-page textarea,
+  .dsh-invest-watchlist-dynamic-page select {
+    min-height: 40px;
+    font-size: 16px;
+  }
+
+  .dsh-invest-watchlist-dynamic-page .dsh-invest-watchlist-dynamic-source {
     min-height: 40px;
   }
 }
