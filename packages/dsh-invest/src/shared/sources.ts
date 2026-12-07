@@ -9,7 +9,7 @@
  */
 
 import type { LocalizedText } from './locale.ts';
-import type { MarketIdentity, MarketKey } from './invest/identity.ts';
+import type { MarketIdentity } from './invest/identity.ts';
 import type { ProviderVenueCapabilities, VenueClock } from './venue-clock.ts';
 import type { VenueCaps } from './invest/projection.ts';
 
@@ -50,15 +50,12 @@ export interface ProviderVenueInfo {
   readonly requiresApiKey?: boolean;
   /** 粗粒度市场类型；Hub 推送用它选市场族（spot/perp/stock…）。 */
   readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
-  /** manifest 声明的规范市场键；多市场 venue 靠它区分，不再猜 marketType。 */
-  readonly markets?: readonly string[];
   /**
-   * 市场键 → 结构身份（family + 可选合约条款）。
+   * manifest 声明的市场：family + 可选合约条款，按声明顺序。
    *
-   * 声明方是 manifest，投影时一并带上；消费方要 family/contract 就直接读这张表，
-   * 不必再用 `marketOfKey` 把键解回来。
+   * 键（`marketKey`）只在需要比较/匹配时现算，wire 上不拿它当结构表的索引。
    */
-  readonly marketIdentities?: Readonly<Record<MarketKey, MarketIdentity>>;
+  readonly markets?: readonly MarketIdentity[];
   /** 未限定市场时的默认市场。 */
   readonly defaultMarket?: string;
   /**

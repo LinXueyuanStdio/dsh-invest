@@ -54,7 +54,7 @@ describe('叠加 K 线的兼容判据', () => {
   });
 
   it('底图是预测市场时不能叠', () => {
-    registerHostVenue({ id: 'polymarket', timeframes: [], maxLimit: 0, markets: ['prediction'] });
+    registerHostVenue({ id: 'polymarket', timeframes: [], maxLimit: 0, markets: [{ family: 'prediction' }] });
     expect(chartIsPriceCandle({ venue: 'polymarket' })).toBe(false);
     expect(chartIsPriceCandle({ venue: 'tencent' })).toBe(true);
     expect(chartIsPriceCandle({ venue: 'custom' })).toBe(true);
@@ -318,7 +318,7 @@ describe('叠加面板', () => {
   });
 
   it('底图是预测市场时添加按钮禁用', () => {
-    registerHostVenue({ id: 'polymarket', timeframes: [], maxLimit: 0, markets: ['prediction'] });
+    registerHostVenue({ id: 'polymarket', timeframes: [], maxLimit: 0, markets: [{ family: 'prediction' }] });
     const view = makePanel({ symbol: 'polymarket:561974' });
     const add = view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement;
     expect(add.disabled).toBe(true);

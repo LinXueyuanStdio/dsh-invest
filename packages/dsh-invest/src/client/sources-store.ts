@@ -22,7 +22,7 @@
 import { withSessionHeader } from './session.ts';
 import type { DefaultInstrument, PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
 import { normalizeVenueClock, type ProviderVenueCapabilities } from '../shared/venue-clock.ts';
-import { MARKET_FAMILIES, type ContractSpec, type MarketFamily, type MarketIdentity } from '../shared/invest/identity.ts';
+import { MARKET_FAMILIES, marketKey, type ContractSpec, type MarketFamily, type MarketIdentity } from '../shared/invest/identity.ts';
 import type { VenueCaps } from '../shared/invest/projection.ts';
 import type { LocalizedText } from '../shared/locale.ts';
 
@@ -135,9 +135,11 @@ export function projectSourceInfo(value: unknown): InvestSourceInfo | undefined 
   const capabilities = typeof venue?.['capabilities'] === 'object' && venue['capabilities'] !== null
     ? venue['capabilities'] as Record<string, unknown>
     : undefined;
-  const markets = Array.isArray(venue?.['markets'])
-    ? venue['markets'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
-    : [];
+  /*
+   * 窄投影只需要键（输入框按它剥市场段）；结构声明由 `venueInfoOf` 收。
+   * 键从声明现算，认不出的声明逐条丢。
+   */
+  const markets = marketKeysOf(venue?.['markets']);
   return {
     id,
     label: { zh, en },
@@ -233,16 +235,13 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
   const displayName = localizedOf(record['displayName']);
   const requiresApiKey = record['requiresApiKey'] === true ? true : undefined;
   /*
-   * 多市场 venue 的市场轴。坏项/空串逐条丢掉,但**不**因为一条坏键就丢整份 venue:
-   * 缺省的 `defaultMarket` 仍能解析出 family,丢整份会让这个源彻底不能画图。
+   * 多市场 venue 的市场声明。坏条目逐条丢,但**不**因为一条坏声明就丢整份 venue:
+   * 缺省的 `defaultMarket` 仍能匹配到其它声明,丢整份会让这个源彻底不能画图。
    */
-  const markets = Array.isArray(record['markets'])
-    ? record['markets'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
-    : [];
+  const markets = marketIdentitiesOf(record['markets']);
   const defaultMarket = typeof record['defaultMarket'] === 'string' && record['defaultMarket'].trim() !== ''
     ? record['defaultMarket'].trim()
     : undefined;
-  const marketIdentities = marketIdentitiesOf(record['marketIdentities']);
   const ticks = ticksOf(record['ticks']);
   return {
     id,
@@ -251,7 +250,6 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
     ...(displayName === undefined ? {} : { displayName }),
     ...(requiresApiKey === undefined ? {} : { requiresApiKey }),
     ...(markets.length === 0 ? {} : { markets }),
-    ...(marketIdentities === undefined ? {} : { marketIdentities }),
     ...(defaultMarket === undefined ? {} : { defaultMarket }),
     ...(ticks === undefined ? {} : { ticks }),
     ...(clock === undefined ? {} : { clock }),
@@ -281,26 +279,41 @@ function contractOf(value: unknown): ContractSpec | undefined {
 }
 
 /**
- * 市场键 → 结构身份。
+ * 一条市场声明；形状不认时 undefined。
  *
- * 表是宿主投影来的声明，形状不对的条目整条丢掉；合约段坏了也丢整条，
- * 否则「永续少了 contract」会被下游当成不带条款的市场。
+ * 合约段坏了整条丢掉：否则「永续少了 contract」会被下游当成不带条款的市场。
  */
-function marketIdentitiesOf(value: unknown): Readonly<Record<string, MarketIdentity>> | undefined {
+function marketIdentityOf(value: unknown): MarketIdentity | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const out: Record<string, MarketIdentity> = {};
-  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
-    const market = key.trim();
-    if (market === '' || typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
-    const record = raw as Record<string, unknown>;
-    const family = record['family'];
-    if (typeof family !== 'string' || !(MARKET_FAMILIES as readonly string[]).includes(family)) continue;
-    const hasContract = 'contract' in record;
-    const contract = hasContract ? contractOf(record['contract']) : undefined;
-    if (hasContract && contract === undefined) continue;
-    out[market] = { family: family as MarketFamily, ...(contract === undefined ? {} : { contract }) };
+  const record = value as Record<string, unknown>;
+  const family = record['family'];
+  if (typeof family !== 'string' || !(MARKET_FAMILIES as readonly string[]).includes(family)) return undefined;
+  const hasContract = 'contract' in record;
+  const contract = hasContract ? contractOf(record['contract']) : undefined;
+  if (hasContract && contract === undefined) return undefined;
+  return { family: family as MarketFamily, ...(contract === undefined ? {} : { contract }) };
+}
+
+/** 声明数组 → 结构身份；坏条目逐条丢。 */
+function marketIdentitiesOf(value: unknown): readonly MarketIdentity[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((one): MarketIdentity[] => {
+    const identity = marketIdentityOf(one);
+    return identity === undefined ? [] : [identity];
+  });
+}
+
+/** 声明数组 → 规范市场键；坏条目逐条丢。 */
+function marketKeysOf(value: unknown): string[] {
+  const keys: string[] = [];
+  for (const identity of marketIdentitiesOf(value)) {
+    try {
+      keys.push(marketKey(identity.family, identity.contract));
+    } catch {
+      // 合约字段缺失的声明不构成一个可寻址的市场。
+    }
   }
-  return Object.keys(out).length === 0 ? undefined : out;
+  return [...new Set(keys)];
 }
 
 /** 每市场最小变动；键必须是非空字符串，值必须是两个正数。 */

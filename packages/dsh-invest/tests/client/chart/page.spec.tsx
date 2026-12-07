@@ -373,7 +373,7 @@ describe('首帧:框架先出来', () => {
       id: 'prediction-test',
       timeframes: ['60', 'D'],
       maxLimit: 2000,
-      markets: ['prediction'],
+      markets: [{ family: 'prediction' }],
     });
     const prediction = {
       id: 'prediction-test',
@@ -383,7 +383,7 @@ describe('首帧:框架先出来', () => {
         id: 'prediction-test',
         timeframes: ['60', 'D'],
         maxLimit: 2000,
-        markets: ['prediction'],
+        markets: [{ family: 'prediction' }],
         caps: { history: { markets: ['prediction'], timeframes: ['60m', '1d'], pageSize: 2000, adjust: ['none'] } },
       },
     };
@@ -407,7 +407,7 @@ describe('首帧:框架先出来', () => {
       id: 'prediction-keep-test',
       timeframes: ['60'],
       maxLimit: 2000,
-      markets: ['prediction'],
+      markets: [{ family: 'prediction' }],
     });
     mountTestShell(
       [okDocument(documentWith('prediction-keep-test:1', {
@@ -424,7 +424,7 @@ describe('首帧:框架先出来', () => {
           id: 'prediction-keep-test',
           timeframes: ['60'],
           maxLimit: 2000,
-          markets: ['prediction'],
+          markets: [{ family: 'prediction' }],
           caps: { history: { markets: ['prediction'], timeframes: ['60m'], pageSize: 2000, adjust: ['none'] } },
         },
       }],
@@ -1808,7 +1808,7 @@ describe('标的搜索文案', () => {
 describe('旧文档身份', () => {
   const sources = [{
     id: 'tencent',
-    venue: { id: 'tencent', timeframes: ['1', '60', 'D'], markets: ['stock', 'etf'] },
+    venue: { id: 'tencent', timeframes: ['1', '60', 'D'], markets: [{ family: 'stock' }, { family: 'etf' }] },
   }];
 
   it('venue 已不在源表：卡片改成换标的，并把 ticker 预填进搜索', async () => {

@@ -91,17 +91,10 @@ function familyOfMarket(market: string | undefined): string | undefined {
 
 function familyOfVenue(info: {
   readonly marketType?: string;
-  readonly markets?: readonly string[];
-  readonly marketIdentities?: Readonly<Record<string, MarketIdentity>>;
+  readonly markets?: readonly MarketIdentity[];
 } | undefined): MarketFamily | undefined {
   if (info === undefined) return undefined;
-  const direct = marketIdentityIn(info, info.marketType)?.family;
-  if (direct !== undefined) return direct;
-  for (const market of info.markets ?? []) {
-    const family = marketIdentityIn(info, market)?.family;
-    if (family !== undefined) return family;
-  }
-  return undefined;
+  return marketIdentityIn(info, info.marketType)?.family ?? info.markets?.[0]?.family;
 }
 
 function buildMatches(

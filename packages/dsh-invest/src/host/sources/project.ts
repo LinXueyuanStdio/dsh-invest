@@ -16,7 +16,7 @@ import {
 import { normalizeVenueClock } from '../../shared/venue-clock.ts';
 import type { Venue } from '../feed/venues.ts';
 import type { VenueManifest } from '../../shared/invest/manifest.ts';
-import { marketKey, type MarketIdentity, type MarketKey } from '../../shared/invest/identity.ts';
+import type { MarketIdentity } from '../../shared/invest/identity.ts';
 import { projectVenueInfo, type VenueCaps } from '../../shared/invest/projection.ts';
 
 /**
@@ -50,13 +50,10 @@ function venueInfoOf(
   hasStream: boolean,
 ): ProviderVenueInfo {
   const clock = normalizeVenueClock(venue.clock);
-  const marketIdentities: Record<MarketKey, MarketIdentity> = {};
-  for (const market of manifest.markets) {
-    marketIdentities[marketKey(market.family, market.contract)] = {
-      family: market.family,
-      ...(market.contract === undefined ? {} : { contract: { ...market.contract } }),
-    };
-  }
+  const markets: MarketIdentity[] = manifest.markets.map((market) => ({
+    family: market.family,
+    ...(market.contract === undefined ? {} : { contract: { ...market.contract } }),
+  }));
   const enumerate = venue.symbols !== undefined
     || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);
   return {
@@ -66,8 +63,7 @@ function venueInfoOf(
     displayName: { ...manifest.display },
     ...(manifest.marketType === undefined ? {} : { marketType: manifest.marketType }),
     ...(manifest.plugin === undefined ? {} : { plugin: manifest.plugin }),
-    ...(venue.markets === undefined ? {} : { markets: [...venue.markets] }),
-    ...(Object.keys(marketIdentities).length === 0 ? {} : { marketIdentities }),
+    ...(markets.length === 0 ? {} : { markets }),
     ...(venue.defaultMarket === undefined ? {} : { defaultMarket: venue.defaultMarket }),
     ...(venue.requiresApiKey === true ? { requiresApiKey: true } : {}),
     ...(clock === undefined ? {} : { clock }),

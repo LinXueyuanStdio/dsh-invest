@@ -377,7 +377,6 @@ export function apply(ctx: ClientCtx): void {
         ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
         ...(source.venue.marketType === undefined ? {} : { marketType: source.venue.marketType }),
         ...(source.venue.markets === undefined ? {} : { markets: source.venue.markets }),
-        ...(source.venue.marketIdentities === undefined ? {} : { marketIdentities: source.venue.marketIdentities }),
       };
     },
   };

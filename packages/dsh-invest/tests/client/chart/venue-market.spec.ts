@@ -58,9 +58,7 @@ describe('marketIdentityOfKey', () => {
 
 describe('marketIdentityIn', () => {
   const info = {
-    marketIdentities: {
-      'linear-usdt': { family: 'perp' as const, contract: { margin: 'linear' as const, settle: 'USDT' } },
-    },
+    markets: [{ family: 'perp' as const, contract: { margin: 'linear' as const, settle: 'USDT' } }],
   };
 
   it('优先读 venue 投影声明给的结构身份', () => {
@@ -70,7 +68,7 @@ describe('marketIdentityIn', () => {
     });
   });
 
-  it('有声明表时不认识的键返回 undefined，没有表才退回规范键解码', () => {
+  it('投影带声明时不认识的键返回 undefined，没有声明才退回规范键解码', () => {
     expect(marketIdentityIn(info, 'spot')).toBeUndefined();
     expect(marketIdentityIn(undefined, 'linear-usdt')?.family).toBe('perp');
     expect(marketIdentityIn(info, '  ')).toBeUndefined();
@@ -79,24 +77,33 @@ describe('marketIdentityIn', () => {
 
 describe('selectedMarketOf / venueMarketOf', () => {
   it('显式选择 → defaultMarket → 声明的第一个', () => {
-    const info = { markets: ['spot', 'linear-usdt'], defaultMarket: 'linear-usdt' };
+    const info = {
+      markets: [{ family: 'spot' as const }, { family: 'perp' as const, contract: { margin: 'linear' as const, settle: 'USDT' } }],
+      defaultMarket: 'linear-usdt',
+    };
     expect(selectedMarketOf(info, 'spot')).toBe('spot');
     expect(selectedMarketOf(info)).toBe('linear-usdt');
-    expect(selectedMarketOf({ markets: ['stock', 'etf'] })).toBe('stock');
+    expect(selectedMarketOf({ markets: [{ family: 'stock' }, { family: 'etf' }] })).toBe('stock');
     expect(selectedMarketOf({})).toBeUndefined();
   });
 
   it('默认市场是 spot 时 family 就是 spot —— marketType 不参与', () => {
     // 合并 venue 的粗 marketType 可能写着 spot,真正的市场轴在 markets/defaultMarket。
-    expect(venueMarketOf({ markets: ['spot', 'linear-usdt'], defaultMarket: 'spot' }))
-      .toEqual({ family: 'spot' });
-    expect(venueMarketOf({ markets: ['spot', 'linear-usdt'], defaultMarket: 'linear-usdt' }))
+    const markets = [{ family: 'spot' as const }, { family: 'perp' as const, contract: { margin: 'linear' as const, settle: 'USDT' } }];
+    expect(venueMarketOf({ markets, defaultMarket: 'spot' })).toEqual({ family: 'spot' });
+    expect(venueMarketOf({ markets, defaultMarket: 'linear-usdt' }))
       .toEqual({ family: 'perp', contract: { margin: 'linear', settle: 'USDT' } });
   });
 
-  it('市场键去空去重保序', () => {
-    expect(marketKeysOf({ markets: [' spot ', '', 'spot', 'linear-usdt'] }))
-      .toEqual(['spot', 'linear-usdt']);
+  it('市场键从声明现算，去重保序', () => {
+    expect(marketKeysOf({
+      markets: [
+        { family: 'spot' },
+        { family: 'spot' },
+        { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
+      ],
+    })).toEqual(['spot', 'linear-usdt']);
+    expect(marketKeysOf({ markets: [] })).toEqual([]);
   });
 });
 

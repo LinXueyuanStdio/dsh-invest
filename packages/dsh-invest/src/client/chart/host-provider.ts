@@ -56,7 +56,7 @@ import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
-import { marketIdentityIn, venueMarketOf } from './venue-market.ts';
+import { marketIdentityIn, marketKeysOf, venueMarketOf } from './venue-market.ts';
 
 /** fetch 响应的最小切面。 */
 export interface FetchResponseLike {
@@ -289,11 +289,7 @@ function metaOf(venueId: string): ProviderVenueInfo | undefined {
  * @returns 声明里含 `prediction` 市场时为 true。
  */
 export function hostVenueIsPrediction(venueId: string): boolean {
-  const meta = metaOf(venueId);
-  if (meta?.marketIdentities !== undefined) {
-    return Object.values(meta.marketIdentities).some((identity) => identity.family === 'prediction');
-  }
-  return meta?.markets?.includes('prediction') === true;
+  return metaOf(venueId)?.markets?.some((market) => market.family === 'prediction') === true;
 }
 
 /**
@@ -697,8 +693,9 @@ export function createHostProvider(
   const resolveIdentity = (ticker: string): { ticker: string; market?: string } => {
     const facts = symbolFacts.get(ticker);
     const meta = symbolMeta.get(ticker);
+    const venueMeta = metaOf(venueId);
     const split = facts === undefined
-      ? splitTickerMarket(ticker, metaOf(venueId)?.markets)
+      ? splitTickerMarket(ticker, venueMeta === undefined ? undefined : marketKeysOf(venueMeta))
       : { ticker: facts.ticker, market: facts.market };
     const market = split.market ?? meta?.market;
     return {
@@ -1013,7 +1010,7 @@ export function createHostProvider(
        */
       const facts = symbolFacts.get(ticker);
       const split = facts === undefined
-        ? splitTickerMarket(ticker, meta?.markets)
+        ? splitTickerMarket(ticker, meta === undefined ? undefined : marketKeysOf(meta))
         : { ticker: facts.ticker, market: facts.market };
       const bare = split.ticker;
       /*

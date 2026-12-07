@@ -428,8 +428,7 @@ export interface InstrumentDetailTemplateProps {
 export interface VenueInfo {
   readonly assetClass?: AssetClass;
   readonly marketType?: string;
-  readonly markets?: readonly string[];
-  readonly marketIdentities?: Readonly<Record<string, MarketIdentity>>;
+  readonly markets?: readonly MarketIdentity[];
 }
 
 /** 读取 venue 投影；失败返回 undefined。 */
