@@ -269,13 +269,6 @@ export type StrategySignalView =
 /** 交易客户端。 */
 export interface TradingApi {
   readState(): Promise<TradingState>;
-  /**
-   * 行情面 ticker → 交易面 instrumentId（`BINANCE:BTCUSD_PERP` → `BTC/USD:BTC`）。
-   *
-   * 这是 provider 才知道的映射（哪个市场、quote/settle 是什么）。旧 host 没有
-   * 这条路由时返回 undefined；消费方**必须**保留自己的回退 —— 它只是让持仓与
-   * 风控白名单对齐，不是下单的前置条件。
-   */
   listBacktestEngines?(): Promise<readonly BacktestEngineInfo[]>;
   /** 把一次回测落成执行会话；旧 host 没有这条路由时消费方回退到只读结果。 */
   createExecutorBacktest?(input: {
