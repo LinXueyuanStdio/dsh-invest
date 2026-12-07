@@ -76,6 +76,36 @@ it('projects subscriptions and injects from actions and inject events', () => {
   expect(view.injects[0]).toMatchObject({ injectionId: 'inj_1', status: 'delivered', agentSeq: 2 });
 });
 
+it('同一 action 的重复审批只展示最新一条，过期请求不算待审批', () => {
+  const view = viewOf([
+    ...BASE,
+    event(10, 'action/call', {
+      actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step',
+      target: { kind: 'executor', executorId: PERP, accountId: 'a-perp' },
+      args: { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: 1, price: 50 },
+      agentSessionId: 'agent-1',
+    }),
+    event(11, 'approval/request', { approvalId: 'act-1@cy_1', actionId: 'act-1', policyId: 'human', dueAt: 1_500 }),
+    event(12, 'approval/request', { approvalId: 'act-1@cy_2', actionId: 'act-1', policyId: 'human', dueAt: 2_500 }),
+  ]);
+  expect(view.approvals).toHaveLength(1);
+  expect(view.approvals[0]).toMatchObject({ remainingMs: 500, policy: 'human' });
+  expect(view.portfolio.pendingApprovals).toBe(1);
+  expect(view.attention.filter((row) => row.kind === 'approval').map((row) => row.id)).toEqual(['act-1@cy_2']);
+
+  const expired = viewOf([
+    ...BASE,
+    event(10, 'action/call', {
+      actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step',
+      target: { kind: 'executor', executorId: PERP, accountId: 'a-perp' },
+      args: { instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy', qty: 1, price: 50 },
+    }),
+    event(11, 'approval/request', { approvalId: 'act-1@cy_1', actionId: 'act-1', policyId: 'human', dueAt: 1_500 }),
+  ]);
+  expect(expired.approvals).toEqual([]);
+  expect(expired.portfolio.pendingApprovals).toBe(0);
+});
+
 it('folds the four lifecycle states and refuses an unknown event', async () => {
   const api = apiOf([...BASE, event(10, 'session/stopped', { reason: 'user' })]);
   expect((await api.snapshot('exs_1')).status).toBe('stopped');
