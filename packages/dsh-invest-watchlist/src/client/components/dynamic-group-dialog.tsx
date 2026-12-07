@@ -129,20 +129,36 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   /** 源名按当前语言折平;形状不认识时退回 id(不显示空标签)。 */
   const labelOf = (source: DynamicSourceInfo | undefined): string =>
     source === undefined ? '' : flattenLabel(source.label, locale) || source.id;
-  const sourceCounts = useMemo(() => {
+  const selectedSet = useMemo(() => new Set(sources), [sources]);
+  const sourceGroups = useMemo(() => {
+    const byType = new Map<string, DynamicSourceInfo[]>();
+    for (const source of availableSources) {
+      const type = source.marketType?.toUpperCase() ?? '';
+      const list = byType.get(type) ?? [];
+      list.push(source);
+      byType.set(type, list);
+    }
+    const rank = (type: string): number => (type === 'SPOT' ? 0 : type === 'PERP' ? 1 : 2);
+    return [...byType.entries()]
+      .sort(([left], [right]) => rank(left) - rank(right) || left.localeCompare(right))
+      .map(([type, list]) => ({ type, sources: list }));
+  }, [availableSources]);
+  const candidateCountById = useMemo(() => {
     const counts = new Map<string, number>();
     for (const candidate of candidates) {
-      const venue = candidate.provider ?? '';
-      counts.set(venue, (counts.get(venue) ?? 0) + 1);
+      const id = candidate.provider ?? '';
+      counts.set(id, (counts.get(id) ?? 0) + 1);
     }
-    return sources.map((id) => ({
-      id,
-      label: labelOf(availableSources.find((source) => source.id === id)) || id,
-      type: sourceType(availableSources.find((source) => source.id === id)),
-      count: counts.get(id) ?? 0,
-      truncated: sourceReports.find((report) => report.id === id)?.truncated === true,
-    }));
-  }, [availableSources, candidates, sources, sourceReports, locale]);
+    return counts;
+  }, [candidates]);
+  const reportById = useMemo(
+    () => new Map(sourceReports.map((report) => [report.id, report])),
+    [sourceReports],
+  );
+  const sourceTotal = availableSources.length;
+  const selectedCount = sources.length;
+  const allSelected = sourceTotal > 0 && selectedCount === sourceTotal;
+  const noneSelected = selectedCount === 0;
 
   const grouped = useMemo(() => {
     const map = new Map<string, DynamicModelInfo[]>();
@@ -246,30 +262,95 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
           ))}
         </div>
 
-        <div className="dsh-invest-watchlist-dynamic-field">
-          <span>{t('dynamic.sources')}</span>
+        <div className="dsh-invest-watchlist-dynamic-field dsh-invest-watchlist-dynamic-sources-field">
+          <div className="dsh-invest-watchlist-dynamic-sources-head">
+            <span>{t('dynamic.sources')}</span>
+            {sourceTotal === 0 ? null : (
+              <span className="dsh-invest-watchlist-dynamic-sources-summary" data-testid="dynamic-sources-summary">
+                {t('dynamic.sourcesSelected', { n: selectedCount, total: sourceTotal })}
+              </span>
+            )}
+            <span className="dsh-invest-watchlist-dynamic-sources-actions">
+              <button type="button" className="dsh-invest-watchlist-dynamic-sources-action"
+                data-testid="dynamic-sources-all" disabled={allSelected}
+                onClick={() => {
+                  setSources(availableSources.map((source) => source.id));
+                  setError(undefined);
+                }}>
+                {t('dynamic.sourcesAll')}
+              </button>
+              <button type="button" className="dsh-invest-watchlist-dynamic-sources-action"
+                data-testid="dynamic-sources-clear" disabled={noneSelected}
+                onClick={() => {
+                  setSources([]);
+                  setError(undefined);
+                }}>
+                {t('dynamic.sourcesClear')}
+              </button>
+            </span>
+          </div>
           <div className="dsh-invest-watchlist-dynamic-sources" data-testid="dynamic-sources">
-            {availableSources.map((source) => (
-              <label key={source.id} className="dsh-invest-watchlist-dynamic-source">
-                <input
-                  type="checkbox"
-                  data-testid={`dynamic-source-${source.id}`}
-                  checked={sources.includes(source.id)}
-                  onChange={(event) => {
-                    setSources((current) => event.target.checked
-                      ? [...current, source.id]
-                      : current.filter((one) => one !== source.id));
-                    setError(undefined);
-                  }}
-                />
-                <span>{labelOf(source)}</span>
-                {source.marketType === undefined ? null : (
-                  <em className="dsh-invest-watchlist-dynamic-source-kind">{sourceType(source)}</em>
-                )}
-              </label>
+            {sourceGroups.map((group) => (
+              <div key={group.type || 'other'} className="dsh-invest-watchlist-dynamic-source-group">
+                {sourceGroups.length > 1 ? (
+                  <div className="dsh-invest-watchlist-dynamic-source-group-head">
+                    <span>{group.type === 'SPOT'
+                      ? t('filter.spot')
+                      : group.type === 'PERP' ? t('filter.perp') : t('dynamic.sourceOther')}</span>
+                    <span>
+                      {group.sources.filter((source) => selectedSet.has(source.id)).length}/{group.sources.length}
+                    </span>
+                  </div>
+                ) : null}
+                <div className="dsh-invest-watchlist-dynamic-source-grid">
+                  {group.sources.map((source) => {
+                    const checked = selectedSet.has(source.id);
+                    const report = reportById.get(source.id);
+                    const count = candidateCountById.get(source.id);
+                    return (
+                      <label key={source.id}
+                        className={`dsh-invest-watchlist-dynamic-source${checked ? ' is-selected' : ''}`}
+                        data-testid={`dynamic-source-option-${source.id}`}>
+                        <input
+                          type="checkbox"
+                          data-testid={`dynamic-source-${source.id}`}
+                          checked={checked}
+                          onChange={(event) => {
+                            setSources((current) => event.target.checked
+                              ? [...current, source.id]
+                              : current.filter((one) => one !== source.id));
+                            setError(undefined);
+                          }}
+                        />
+                        <span className="dsh-invest-watchlist-dynamic-source-text">
+                          <span className="dsh-invest-watchlist-dynamic-source-name" title={labelOf(source)}>
+                            {labelOf(source)}
+                          </span>
+                          <span className="dsh-invest-watchlist-dynamic-source-meta">
+                            {source.marketType === undefined ? null : (
+                              <em className="dsh-invest-watchlist-dynamic-source-kind">{sourceType(source)}</em>
+                            )}
+                            {report === undefined ? null : (
+                              <span className="dsh-invest-watchlist-dynamic-source-count"
+                                title={t('dynamic.sourceCandidates', { n: count ?? 0 })}>
+                                {count ?? 0}{report.truncated ? '+' : ''}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
             ))}
-            {availableSources.length === 0 && !modelLoading
+            {sourceTotal === 0 && !modelLoading
               ? <span className="dsh-invest-watchlist-dynamic-source-empty">{t('dynamic.noSources')}</span>
+              : null}
+            {sourceTotal > 0 && noneSelected && !modelLoading
+              ? <p className="dsh-invest-watchlist-dynamic-sources-required" data-testid="dynamic-sources-required">
+                {t('dynamic.sourcesRequiredShort')}
+              </p>
               : null}
           </div>
         </div>
@@ -340,13 +421,6 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
               ? t('dynamic.poolPending')
               : t('dynamic.pool', { n: candidates.length })}
         </p>
-        {candidates.length === 0 ? null : (
-          <p className="dsh-invest-watchlist-dynamic-source-counts" data-testid="dynamic-source-counts">
-            {sourceCounts.map((one) =>
-              `${one.label} ${one.type} ${one.count}${one.truncated ? '+' : ''}`.replace(/\s+/g, ' ').trim(),
-            ).join(' · ')}
-          </p>
-        )}
         {error === undefined ? null : <p className="dsh-invest-watchlist-dynamic-error" role="alert">{error}</p>}
       </div>
   );

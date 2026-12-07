@@ -134,6 +134,50 @@ describe('动态分组弹窗', () => {
     view.unmount();
   });
 
+  it('数据源多选按市场分组,有已选摘要与全选/清空', async () => {
+    const view = mount(
+      <DynamicGroupDialog
+        t={t}
+        dynamicApi={dynamicApi()}
+        onCreated={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    const summary = (): string =>
+      document.querySelector('[data-testid="dynamic-sources-summary"]')?.textContent ?? '';
+    const option = (id: string): HTMLElement | null =>
+      document.querySelector(`[data-testid="dynamic-source-option-${id}"]`);
+    const all = (): HTMLButtonElement =>
+      document.querySelector('[data-testid="dynamic-sources-all"]') as HTMLButtonElement;
+    const clear = (): HTMLButtonElement =>
+      document.querySelector('[data-testid="dynamic-sources-clear"]') as HTMLButtonElement;
+
+    expect(summary()).toBe(t('dynamic.sourcesSelected', { n: 0, total: 3 }));
+    expect(document.querySelector('[data-testid="dynamic-sources"]')?.textContent)
+      .toContain(DICT_EN['filter.spot']);
+    expect(document.querySelector('[data-testid="dynamic-sources"]')?.textContent)
+      .toContain(DICT_EN['filter.perp']);
+    expect(option('binance')?.classList.contains('is-selected')).toBe(false);
+    expect(clear().disabled).toBe(true);
+    expect(document.querySelector('[data-testid="dynamic-sources-required"]')?.textContent)
+      .toBe(DICT_EN['dynamic.sourcesRequiredShort']);
+
+    await flush(() => all().click());
+    expect(document.querySelector('[data-testid="dynamic-sources-required"]')).toBeNull();
+    expect(summary()).toBe(t('dynamic.sourcesSelected', { n: 3, total: 3 }));
+    expect(option('binance')?.classList.contains('is-selected')).toBe(true);
+    expect(all().disabled).toBe(true);
+
+    await flush(() => clear().click());
+    expect(summary()).toBe(t('dynamic.sourcesSelected', { n: 0, total: 3 }));
+    expect(option('binance')?.classList.contains('is-selected')).toBe(false);
+    expect(clear().disabled).toBe(true);
+    expect(document.querySelector('[data-testid="dynamic-sources-required"]')).not.toBeNull();
+    view.unmount();
+  });
+
   it('给已有动态分组重新选源时走 run,不新建分组', async () => {
     const run = vi.fn(async () => ({ ok: true as const, groupId: 'g-old' }));
     const updated: string[] = [];

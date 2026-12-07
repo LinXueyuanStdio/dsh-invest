@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **动态分组的数据源多选改成卡片网格**：按现货/永续分组，标题带已选计数与 `全选`/`清空`；每个源是一张可点卡片（勾选高亮、市场类型、候选数），零选时给一行校验提示；390 与 320 下两列排布，触屏卡片 40px。原来的平铺 checkbox 与单独的候选数行已移除。
+
 - **窄屏的动态分组改成页面栈整页**：面板窄于 640px 时，新建/重新选源不再弹 Modal，而是把同一份表单压进核心页面栈（`ctx.invest.pages`）—— 有页面 header 的返回、左缘右滑与浏览器返回；宽屏仍是宿主 Modal。工作台窗口与 Vela 侧栏没有页面栈，仍走弹窗。
 
 - **`watchlist.json` 升到 schema 3：条目只存结构化标的**：`venue` / `ticker`(/ `market` / `family`) 必填,`name` 在加入时从目录写进条目;不再有 `instrumentId`、`provider`、`quoteId`,也不再需要顶层 `labels` 显示缓存 —— 以前的 `labels` 是用来补 `instrumentId` 存不下名字的补丁。报价请求与推送只传/回结构化字段(回包用 `instrumentRefKey` 对齐),不再有"从标的串拆身份"的路径;TradingView 导入、`watchlist.add/remove` 动作、`ctx.invest.watchlist` 扩展面同步迁移。旧 schema 文件不再自动迁移,读取时整份报错。

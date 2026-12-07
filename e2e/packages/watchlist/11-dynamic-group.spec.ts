@@ -31,6 +31,12 @@ test.describe('US-11 动态分组入口', () => {
     await expect(binance).toHaveCount(1);
     if (!(await binance.isChecked())) await binance.check();
     await expect(binance).toBeChecked();
+    // 多选有已选摘要与全选/清空,勾选即时反映在计数与卡片状态上。
+    await expect(dialog.getByTestId('dynamic-sources-summary')).toContainText(/1\/\d+/);
+    await expect(dialog.getByTestId('dynamic-sources-all')).toBeVisible();
+    await expect(dialog.getByTestId('dynamic-sources-clear')).toBeEnabled();
+    await expect(dialog.getByTestId('dynamic-source-option-binance'))
+      .toHaveClass(/is-selected/);
     // 可见源由宿主注册表决定；只要求 Binance 在、且可以选成唯一来源。
     await expect(dialog.getByTestId('dynamic-sources').locator('input[type="checkbox"]').first())
       .toBeAttached();
@@ -62,6 +68,8 @@ test.describe('US-11 动态分组入口', () => {
       await expect(stack).toHaveAttribute('aria-label', /新建动态分组|New dynamic group/);
       await expect(page.getByTestId('dynamic-page')).toBeVisible();
       await expect(page.getByTestId('dynamic-prompt')).toBeVisible();
+      await expect(page.getByTestId('dynamic-sources-summary')).toContainText(/0\/\d+/);
+      await expect(page.getByTestId('dynamic-sources-all')).toBeVisible();
       // 窄屏不再出宿主 Modal。
       await expect(page.getByRole('dialog')).toHaveCount(0);
       // 入场动画结束再截图,否则 120ms 的淡入会把底页内容透出来。
