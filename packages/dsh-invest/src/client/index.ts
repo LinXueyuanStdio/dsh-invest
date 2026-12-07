@@ -45,6 +45,7 @@ import { ChartTabsPage } from './components/chart-tabs-page.tsx';
 import { ChartQuickSwitch } from './components/chart-quick-switch.tsx';
 import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
+import { SessionBindingChip, type SessionBindingChipProps } from './components/session-binding-chip.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { installDiagnostics, observeLongTasks } from './diagnostics.ts';
 import { installTracePropagation } from './trace-context.ts';
@@ -170,6 +171,18 @@ const BODY_SLOT = 'sidebar.right.pane.tab';
 
 /** 标题席位名。 */
 const TITLE_SLOT = 'sidebar.right.pane.tab.title';
+
+/**
+ * 聊天页 header 右上角的 utility 席位。
+ *
+ * 当前 agent session 绑定了执行会话时，这里多一个 chip；点击打开投资 tab 的那条会话。
+ * 席位名属于宿主 `ui-conversation`，`slots.inject` 会等到 header 挂上才注册。
+ */
+const SESSION_BINDING_SLOT = 'conversation.session.header.utilities';
+
+/** chip 在 utility 行里的 id 与位置：排在所有内建入口（会话面板 -10）左边。 */
+const SESSION_BINDING_ID = 'dsh-invest.session-binding';
+const SESSION_BINDING_ORDER = -20;
 
 /**
  * 左侧栏全局面板的两个席位。
@@ -698,6 +711,27 @@ export function apply(ctx: ClientCtx): void {
       log.warn(`自动展示 ${view.kind} 失败:${String(error)}`);
     }
   }), 'dsh-invest: view requests');
+
+  /*
+   * 当前 agent session ↔ 执行会话的绑定要摆到聊天页 header 上：用户在对话里
+   * 让 agent 建了一条执行会话，回头不必自己翻「策略 → 会话」才能看见它。
+   *
+   * 数据面与投资 tab 共用同一份 dataset 账本（列表推送），所以 agent 新建/加入
+   * 执行会话后 chip 会自己出现；没有 mux 时退回一次 HTTP 读取。点击走
+   * `shell.openTab` + 页面栈，和宿主推 `view` 请求的落点完全一致。
+   */
+  ctx.effect(() => {
+    // 二次挂载守卫：账本里已经坐着就不再加一份（见 services.ts 的 entrySeated）。
+    if (entrySeated(ctx, SESSION_BINDING_SLOT, SESSION_BINDING_ID)) return undefined;
+    return slots.inject(SESSION_BINDING_SLOT, () => slots.register(
+      { name: SESSION_BINDING_SLOT, id: SESSION_BINDING_ID, order: SESSION_BINDING_ORDER },
+      (props: Record<string, unknown>) => createElement(SessionBindingChip, {
+        ...(props as unknown as SessionBindingChipProps),
+        data,
+        localeSource,
+      }),
+    ));
+  }, 'dsh-invest: session binding');
 
   // 动作注册依赖 shell（actions 注册表），必须放在 mountShell 之后；effect 回调
   // 在 apply 期间就会执行，提前引用会是 TDZ 错误。

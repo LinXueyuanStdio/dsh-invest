@@ -43,6 +43,21 @@ export interface IconProps {
 }
 
 /**
+ * 宿主 `Tooltip` 的最小替身：只渲染锚点。
+ *
+ * 真身要测量锚点、portal 气泡并按视口翻转；这些在 jsdom 里都没有意义，而
+ * 产品代码只用它包一层可访问名称（`aria-label` 由锚点自己给）。
+ */
+export function Tooltip({ children }: {
+  readonly label?: string | (() => string) | undefined;
+  readonly side?: 'top' | 'bottom' | 'left' | 'right' | undefined;
+  readonly delayMs?: number | undefined;
+  readonly children?: ReactNode | undefined;
+}): ReactNode {
+  return children ?? null;
+}
+
+/**
  * 宿主 `MenuSurface` 的最小替身：一张菜单材质的卡片。
  *
  * 真身在 macOS 上还要在卡片后面铺一层不透明背衬；替身只保留 div 与 ref。

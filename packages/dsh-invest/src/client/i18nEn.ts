@@ -2001,5 +2001,7 @@ export const DICT_EN = {
   'add.reset': 'Reset all',
   'add.cancel': 'Cancel',
   'add.add': 'Add {n}',
+  'sessionBinding.open': 'Open executor session: {title}',
+  'sessionBinding.fallback': 'Executor session',
 
 } satisfies Record<DictKey, string>;

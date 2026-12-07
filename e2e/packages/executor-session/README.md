@@ -43,7 +43,16 @@
 | **US-EXEC-CONTROLS 下单票据控件都有反应** | 建 paper 执行会话（合约）→ 点保证金/持仓/可用+ → 点类型 info → 切市价/限价、开仓/平仓、杠杆 50x、最优价、50% 比例、TP/SL → 提交 | 保证金/持仓/可用+显示账户级说明；类型 info 显示对应帮助；杠杆 50x 后可开 500,000、保证金 5,000；提交的 `order.place` args 带 `leverage=50`；`29-controls.spec.ts` |
 | **US-EXEC-DOCK 下单与持仓面板** | 建 paper 执行会话（快照替身为合约）→ 展开「下单」→ 看到价格/数量/仓位比例/开仓平仓/止盈止损/盘口 → 切「持仓」→ 账户条与持仓卡（持仓数量/保证金/持仓占比 + 开仓/标记/强平价格） → 点「平仓」把只减仓市价单带回下单面板 | 价格字段在数量上方；仓位比例是五档菱形；盘口七行买卖（按 USDT 名义量）；持仓卡有开仓价格/标记价格/强平价格/市值/盈亏/持仓占比、平仓与保护单；平仓后自动切回下单并预填 `0.05`、`reduceOnly`、`卖出 / 做空 BTC/USDT`；`us-dock-order.png`、`us-dock-positions.png`、`us-dock-close-seeded.png` |
 | **US-EXEC-MISSING 被删掉的执行会话给出退路** | 种一条 Strategy/Executor Session → 让会话读取回 404 → 从策略列表点开 → 弹窗与页内都说「不存在」→ 关掉弹窗 → 点「返回」 | 会话缺失时弹窗与页内都给「返回」、不给「重试」；返回后整页退栈、策略列表仍在；`exec-missing-dialog.png`、`exec-missing-page.png`、`exec-missing-back-to-list.png` |
+| **US-43 聊天页 header 的执行会话入口** | 新会话说「先纸面盘跑一周」→ agent 建出 paper Executor Session → header 右上角出现执行会话入口 → 从自动打开的会话页返回 → 收起右侧栏 → 点入口 | 绑定前没有入口；绑定后入口只有一个 icon、可访问名称是执行方式（模拟盘/Paper）、`data-executor-session-id` 指向那条会话；侧栏收起时入口仍在；点击后侧栏重新展开并停在同一条会话整页；`us43-chip-collapsed.png`、`us43-opened.png` |
 | **US-EXEC-SCOPE 前端路径按工作区记忆** | 种一条执行会话 → 同一工作区的路径恢复整页（正控）→ 换成没有工作区的旧键与另一个工作区的键 → 重开页面 | 只有同一工作区记下的路径会恢复；旧键/别的工作区键既不开整页、也不弹「这条执行会话不存在」；`exec-scoped-path.png` |
+
+**US-43 与 US-14 一样需要「一个 agent」**：US-43 用 paper 模板的脚本化模型
+（`DSH_E2E_SCRIPTED_MODEL=1`），不需要真实凭据。
+
+```bash
+DSH_E2E_SCRIPTED_MODEL=1 \
+  DSH_E2E_PATH=e2e/packages/executor-session/35-session-binding-chip.spec.ts pnpm run e2e:run
+```
 
 **US-14 需要「一个 agent」**（[`08-agent-led-trading.spec.ts`](./08-agent-led-trading.spec.ts)），
 默认跳过。两种跑法：

@@ -180,6 +180,19 @@ describe('服务到达时序', () => {
     expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(1);
   });
 
+  test('聊天页 header 注册执行会话入口，卸载时撤掉', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const slot = 'conversation.session.header.utilities';
+    expect(ctx.slots.countOf(slot)).toBe(1);
+    const options = ctx.slots.optionsOf(slot);
+    expect(options?.id).toBe('dsh-invest.session-binding');
+    // 排在会话面板（-10）等内建 utility 左边。
+    expect(options?.order).toBe(-20);
+    ctx.disposeAll();
+    expect(ctx.slots.countOf(slot)).toBe(0);
+  });
+
   test('正文席位声明了 key 与 locale(框架据此合成 t 席位)', () => {
     const ctx = new TestCtx();
     apply(ctx);
