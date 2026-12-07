@@ -7,7 +7,7 @@
  *
  * 真实包请 `import type { HomeCardRegistration } from 'dsh-invest-home'`；模板不引入
  * 首页依赖（否则最小包要多一个包与一条 tsconfig path），所以这里只重述用到的字段。
- * 规则见 `references/provide-ui/home.md` §3。
+ * 规则见 https://docs.dsh-invest.com/page-tabs。
  */
 import type { LocalizedText } from 'dsh-invest';
 

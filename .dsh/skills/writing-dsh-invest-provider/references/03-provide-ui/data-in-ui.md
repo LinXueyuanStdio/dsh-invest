@@ -13,12 +13,10 @@
 | `invest.data` | 同上 | dataset 与 scene 的**推送** | 一次性读、分页读 |
 | 自己的 host 路由 | host 半注册前缀 + 客户端同源 `fetch` | 你自己取的任何数据 | 共享 token / 通用取数层 |
 
-**不存在 `ctx.market`**：全仓没有这个 cordis 服务。`market` 在这个仓库里是路由前缀、
+**不存在 `ctx.market`**：dsh-invest 没有这个 cordis 服务。`market` 在这里是路由前缀、
 页面名与 WS 名，不是注入面。
 
 ## 2 · `MarketApi`
-
-定义：`packages/dsh-invest/src/shared/chart-contributions/types.ts:59-95`。
 
 ```ts
 bars({ venue, ticker, timeframe, limit?, from?, to?, session? }): Promise<Bar[]>
@@ -31,7 +29,7 @@ book?(query, onBook, onError?): (() => void) | undefined
 
 两个实现**不一样**，别假设等价：
 
-| | 图表端（`packages/dsh-invest/src/client/chart/contributions/market.ts:43-71`） | 详情端（`packages/dsh-invest/src/client/instrument/market.ts:51-99`） |
+| | 图表端 | 详情端 |
 |---|---|---|
 | `bars` | 宿主 `HostProvider` | 详情页的 K 线加载器 |
 | `symbols` / `symbolInfo` / `capabilities` | 正常 | `[]` / `undefined` / 固定 `{enumerate:false,stream:true,symbolInfo:false}` |
@@ -42,8 +40,6 @@ book?(query, onBook, onError?): (() => void) | undefined
 
 ## 3 · `invest.data`（dataset / scene 推送）
 
-契约：`packages/dsh-invest/src/client/data-api.ts:39-62`。
-
 ```ts
 subscribe(datasetOrScene, params, onData, onError?, onStatus?): () => void
 refresh(datasetOrScene, params?): void
@@ -52,8 +48,7 @@ status(): StreamStatus
 ```
 
 - **只有推送，没有 `read`。** 这是刻意的：一旦暴露一次性读取，卡片就会在「等推送」与
-  「自己拉一次」之间分叉，前端轮询会以第二种形态长回来，随之而来的是第二套缓存与重试
-  （`packages/dsh-invest/src/client/data-api.ts:1-16`）。
+  「自己拉一次」之间分叉，前端轮询会以第二种形态长回来，随之而来的是第二套缓存与重试。
 - `params` 缺省 / `null` / `{}` 是**同一份身份**；键序不同也算同一份。
 - `onStatus` 注册时立即回调一次；退订幂等。
 - 帧字段：`data` / `asOf` / `stale?`（上游这次没刷新成功，这是 last-good）/
@@ -65,8 +60,6 @@ status(): StreamStatus
 
 ## 4 · `invest.quotes`
 
-契约：`packages/dsh-invest/src/client/quotes-api.ts:38-64`。
-
 ```ts
 subscribe(ids, { refreshSec? }, onQuotes, onError?, onStatus?): (() => void) | undefined
 subscribeRows?(need, handlers): (() => void) | undefined
@@ -75,31 +68,27 @@ subscribeRows?(need, handlers): (() => void) | undefined
 - **`subscribe` 返回 `undefined` = 这个部署没有订阅能力**（没有 mux 端口 / 没有 socket
   载体），不是空订阅。这时自己回退到 `GET /dsh-invest/watchlist/quotes` 防抖轮询。
 - `refreshSec` 是**下限**，宿主默认 5s；同一批 ids + 同一节奏的多订阅者共用一次上游。
-- `subscribeRows?` 按「可见行 × 可见列字段」订阅，能力名是 `quoteFields`
-  （`packages/dsh-invest/src/client/invest/service.ts:77-78`）。旧核心没有这个方法，
-  用 `typeof` 探测后退回 `subscribe`。
+- `subscribeRows?` 按「可见行 × 可见列字段」订阅，能力名是 `quoteFields`。旧核心没有这个
+  方法，用 `typeof` 探测后退回 `subscribe`。
 - 帧与 HTTP 的 `{ quotes }` 同形，订阅与轮询可以共用同一份渲染。
-- 资产页**不消费**这一面，它读自己的组合接口并保留轮询（`packages/dsh-invest-asset/src/shared/prefs.ts:7-8`）。
+- 资产页**不消费**这一面，它读自己的组合接口并保留轮询。
 
 ## 5 · 自己的 host 路由
 
-没有统一的 base path / token / fetch 封装。本仓库的约定是（Viben 是唯一完整先例）：
+没有统一的 base path / token / fetch 封装。约定是（Viben 是完整先例）：
 
-1. 前缀常量放 `shared`，客户端与 host 共用：`/dsh-invest-<plugin>`
-   （`integrations/dsh-invest-provider-viben/src/shared/descriptor.ts:12`）。
+1. 前缀常量放 `shared`，客户端与 host 共用：`/dsh-invest-<plugin>`。
 2. host 半动态注入 `webServer`，缺席只 warn；前缀路由**必须答满**，不认领的路径回 404，
-   否则连接挂住（`integrations/dsh-invest-provider-viben/src/host/routes.ts`）。
+   否则连接挂住。
 3. 本机门自己判（只允许 loopback），不要返回凭据。
 4. 客户端用**同源相对路径**、`credentials: 'same-origin'`、`AbortSignal.timeout`，结果用
    判别联合 `{ ok: true, … } | { ok: false, code, status }`（不要抛）。
-   参考 `integrations/dsh-invest-provider-viben/src/client/api.ts`。
 
 `x-dsh-invest-token` 只用于核心的 CLI `/actions` 面，**不是**插件路由的通用约定。
 
 ## 6 · 页面级五态与重试
 
-页面级订阅折出来的状态（market 的 `useDataset` 是完整先例：
-`packages/dsh-invest-market/src/client/use-dataset.ts:1-30`）：
+页面级订阅折出来的状态（market 的 `useDataset` 是完整先例）：
 
 ```ts
 type DatasetState<T> =
@@ -137,4 +126,5 @@ type DatasetState<T> =
 
 - 单测里注入**替身 data / quotes**，断言：首帧到达前是 `loading`、超时后是 `error` 且有
   `retry`、断线时旧值仍在且标 `stale`、`active=false` 后订阅被释放。
-- 真实页面走 e2e：断言**真实数字**（不是骨架）、断开上游后旧值仍在且标注更新于何时。
+- 真实页面：断言**真实数字**（不是骨架）、断开上游后旧值仍在且标注更新于何时
+  （步骤见 [`../08-testing.md`](../08-testing.md) §4）。

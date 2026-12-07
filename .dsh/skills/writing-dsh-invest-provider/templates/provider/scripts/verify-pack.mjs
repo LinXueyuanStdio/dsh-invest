@@ -1,10 +1,10 @@
 /**
  * 包清单与打包内容验证。
  *
- * 与核心 `verify-plugin.mjs` 的打包段对齐的最小版:用户从 registry 装到的是
- * tarball,而 `files` 写错时构建期判据全绿、装上也照样「什么都没发生」。
+ * 用户从 registry 装到的是 tarball，而 `files` 写错时构建期判据全绿、装上也照样
+ * 「什么都没发生」。
  *
- * 有浏览器半时,把 §「客户端半」那两组断言打开(见 ccxt 的同名脚本)。
+ * 有浏览器半时，把「客户端半」那两组断言打开。
  */
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -32,7 +32,8 @@ check(pkg.exports?.['./locale/*.json'] === './locale/*.json', 'exports["./locale
 // check(pkg.dsh?.client?.platform === 'web', 'dsh.client.platform = web');
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-provider-__slug__'), 'cordis.patch.yml 里的 insert 用完整包名');
-check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
+const coreRange = String(pkg.peerDependencies?.['dsh-invest'] ?? '');
+check(coreRange !== '' && !coreRange.startsWith('workspace:') && /[0-9]/.test(coreRange), 'peerDependencies 用 semver 范围依赖核心');
 check(pkg.dependencies === undefined, '没有运行期 dependencies');
 check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);
 
@@ -47,7 +48,7 @@ try {
   files = (pack.files ?? []).map((one) => norm(one.path));
   check(true, 'pnpm pack --dry-run --json 能跑通');
 } catch (error) {
-  check(false, 'pnpm pack --dry-run --json 能跑通', String(error).slice(0, 300));
+  check(false, 'pnpm pack --dry-run --json 能跑通（先 pnpm install）', String(error).slice(0, 300));
 }
 
 if (files !== null) {
@@ -58,8 +59,12 @@ if (files !== null) {
     (one) => one.endsWith('.map') || one.startsWith('src/') || one.startsWith('scripts/') || one.startsWith('tests/'),
   );
   check(leaked.length === 0, '包里不含 sourcemap / 源码 / 脚本 / 测试', leaked.join(', '));
-  const license = await readFile(new URL('../LICENSE', import.meta.url), 'utf8');
-  check(license.includes('MIT License'), 'LICENSE 是 MIT 全文');
+  try {
+    const license = await readFile(new URL('../LICENSE', import.meta.url), 'utf8');
+    check(license.includes('MIT License'), 'LICENSE 是 MIT 全文');
+  } catch {
+    check(false, 'LICENSE 是 MIT 全文', 'LICENSE 文件不存在');
+  }
   console.log(`  · 包内容 ${files.length} 个文件`);
 }
 

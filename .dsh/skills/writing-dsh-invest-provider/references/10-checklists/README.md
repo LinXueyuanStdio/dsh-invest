@@ -12,7 +12,7 @@
 | [`05-execution.md`](./05-execution.md) | 账户、下单、持仓、模拟盘 | 任何带 `execution` 切面的包 |
 | [`06-dataset-and-config.md`](./06-dataset-and-config.md) | dataset、providerConfig、凭据 | 榜单/资金流、要用户填 Key |
 | [`07-client-plugin.md`](./07-client-plugin.md) | 浏览器半：窗口/面板/自选/导航/详情页 | 你要在界面里加东西 |
-| [`08-packaging-and-verification.md`](./08-packaging-and-verification.md) | 包、接线、测试、e2e、发布 | 每一个包，提交前 |
+| [`08-packaging-and-verification.md`](./08-packaging-and-verification.md) | 包、装进 DSH、测试、真实页面、发布 | 每一个包，提交前 |
 
 ## 怎么用
 
@@ -22,7 +22,7 @@
 2. 挑对应分类的文件。
 3. 从上往下走。**P0 项先写测试**（配方通常就在条目里）——没有测试的清单项只是意见。
 4. 跑 [`08-packaging-and-verification.md`](./08-packaging-and-verification.md) 里的命令。
-5. code review 时用同一份清单，每条标注证据（`path:line` 或测试名）。
+5. code review 时用同一份清单，每条标注证据（测试名或真实页面截图）。
 
 ## 严重度
 

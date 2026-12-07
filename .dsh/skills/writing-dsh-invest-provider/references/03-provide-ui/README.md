@@ -23,10 +23,12 @@ dsh-invest 的界面是**拼出来的**：核心提供工作台外壳与服务�
 | 11 | 工作台窗口 / 磁贴 / 数据视图 | 工作台 | `invest.registerWindowType` / `registerWidget` / `registerDataView` | `DataViewProps` / 窗口描述符 | asset（窗口）、watchlist（窗口） | [`other-surfaces.md`](./other-surfaces.md) §1 |
 | 12 | 自选一列 / 行动作 / 详情 tab / 富面板 | 自选表与侧栏 | `invest.watchlist.register*` | `WatchlistRegistry` | watchlist 自己的列与面板 | [`other-surfaces.md`](./other-surfaces.md) §2 |
 | 13 | 图表面板 / 按钮 / 指标 / 图例 / 画法 | Vela 图内 | `invest.chart.*`（14 个接缝） | `ContributionKind` | pine（默认引擎）、ccxt（周期表） | [`other-surfaces.md`](./other-surfaces.md) §3 |
-| 14 | 执行会话一个页签 | 会话 tablist | `registerExecutorSessionTab` | `ExecutorSessionTabContribution` | `dsh-invest-executor-context` | [`other-surfaces.md`](./other-surfaces.md) §4 |
-| 15 | 宿主插件页的徽章 / 分区 / 配置区 | 设置 → 插件 → 某包 | `ctx.slots.inject` + `register({ name: 'plugins.*', … })` | 宿主 slot contract | 核心自己 | [`other-surfaces.md`](./other-surfaces.md) §5 |
-| 16 | 插件页的分类行 / chips / coverage | 设置 → 插件 → 数据源 | 静态表 `PROVIDER_CATALOG` | `ProviderCatalogEntry` | 每个 provider | [`other-surfaces.md`](./other-surfaces.md) §5.3 |
-| 17 | 行情页 / 资产页里加一块 | —— | **没有插入点位** | —— | —— | 本页 §3 |
+| 14 | 宿主插件页的徽章 / 分区 / 配置区 | 设置 → 插件 → 某包 | `ctx.slots.inject` + `register({ name: 'plugins.*', … })` | 宿主 slot contract | 核心自己 | [`other-surfaces.md`](./other-surfaces.md) §5 |
+| 15 | 插件页的分类行 / chips / coverage | 设置 → 插件 → 数据源 | 核心的静态目录（外部包通常没有行） | `ProviderCatalogEntry` | 内置 provider | [`other-surfaces.md`](./other-surfaces.md) §5.2 |
+| 16 | 行情页 / 资产页里加一块 | —— | **没有插入点位** | —— | —— | 本页 §3 |
+
+**核心私有面**：执行会话页签的注册包没有发布到 npm，外部插件装不上；需要时只能向上游
+提交贡献，或用一级页面/工作台窗口展示自己的视图。
 
 ## 2 · 选点判据
 
@@ -44,11 +46,11 @@ dsh-invest 的界面是**拼出来的**：核心提供工作台外壳与服务�
 
 ## 3 · 谁给下游开口子
 
-| 包 | 对下游开的口子 | 证据 |
-|---|---|---|
-| `dsh-invest-home` | `ctx.investHome`（登录/布局/搜索）、`ctx.investHomeCards`（宿主卡片元数据）、6 个席位（tabs / discover / cards / card-details / hotboard / hotboard.cards） | `packages/dsh-invest-home/src/client/index.tsx:284-609`、`packages/dsh-invest-home/src/index.ts:266-274` |
-| `dsh-invest-market` | **没有**。只消费核心的面（nav / pages / 详情插槽 / dataset / scene）；分类与卡片是静态表 | `packages/dsh-invest-market/src/client/index.tsx:194-271` |
-| `dsh-invest-asset` | **没有**。只注册 nav 页、窗口类型与设置页席位 | `packages/dsh-invest-asset/src/client/index.tsx:377-405` |
+| 包 | 对下游开的口子 |
+|---|---|
+| `dsh-invest-home` | `ctx.investHome`（登录/布局/搜索）、`ctx.investHomeCards`（宿主卡片元数据）、6 个席位（tabs / discover / cards / card-details / hotboard / hotboard.cards） |
+| `dsh-invest-market` | **没有**。只消费核心的面（nav / pages / 详情插槽 / dataset / scene）；分类与卡片是静态表 |
+| `dsh-invest-asset` | **没有**。只注册 nav 页、窗口类型与设置页席位 |
 
 所以「给行情页加一张卡」目前只有两条路：给**已有卡片**供数（dataset + scene binding），
 或新写一个一级页面插件。「给首页加一张卡」才是卡片注册表那条路。
@@ -70,13 +72,12 @@ dsh-invest 的界面是**拼出来的**：核心提供工作台外壳与服务�
 1. **不要自己 `fetch('/dsh-invest/data/:venue/bars')`** —— 那是核心浏览器半的门面，
    带会话头与内部校验；插件没有稳定契约。
 2. **不要为「一次读取」再造一层**：`invest.data` 故意没有 `read`，因为一旦有，卡片就会
-   在「等推送」和「自己拉一次」之间分叉，前端轮询会以第二种形态长回来
-   （`packages/dsh-invest/src/client/data-api.ts:1-16`）。
+   在「等推送」和「自己拉一次」之间分叉，前端轮询会以第二种形态长回来。
 3. **不要自己缓存行情**：`stale` / `asOf` / `cached` 的语义比缓存本身重要。
 
 ### 4.1 取数入口的方法集
 
-`MarketApi`（`packages/dsh-invest/src/shared/chart-contributions/types.ts:59-95`）：
+`MarketApi`：
 
 ```ts
 bars({ venue, ticker, timeframe, limit?, from?, to?, session? }): Promise<Bar[]>
@@ -87,11 +88,11 @@ subscribe({ venue, ticker, timeframe, session? }, onBar): () => void
 book?(query, onBook, onError?): (() => void) | undefined   // 只有详情端有
 ```
 
-`invest.data`（`packages/dsh-invest/src/client/data-api.ts:39-62`）：
+`invest.data`：
 `subscribe(datasetOrScene, params, onData, onError?, onStatus?)` / `refresh` / `peek` / `status`。
 **没有 `read`**。dataset id 与 scene id 用同一个方法订阅，Hub 先判场景。
 
-`invest.quotes`（`packages/dsh-invest/src/client/quotes-api.ts:38-64`）：
+`invest.quotes`：
 `subscribe(ids, {refreshSec?}, onQuotes, onError?, onStatus?)` 返回 `undefined` 表示这个部署
 没有订阅能力；`subscribeRows?` 按「可见行 × 可见列字段」订阅，能力名是 `quoteFields`。
 
@@ -138,8 +139,8 @@ export function apply(ctx: ClientCtx): void {
 | i18n | 装饰词进自己的 zh/en 字典；`title`/`label` 写成 thunk 才跟随语言 |
 | 可访问性 | 图标按钮要有 `aria-label`；tab 用 `role="tab"`；见技能 `dsh-client-ui-ux` |
 
-⚠️ **核心的构建期检查（类名覆盖、主题令牌）只扫核心自己的 `src/client`**。子插件各有
-自己的 `styles.spec.ts` 与构建自检，不要以为「核心会替我检查」。
+⚠️ **核心的构建期检查（类名覆盖、主题令牌）只扫核心自己的样式表**。子插件各有自己的
+`styles.spec.ts` 与构建自检，不要以为「核心会替我检查」。
 
 ## 7 · 分册
 
@@ -150,5 +151,5 @@ export function apply(ctx: ClientCtx): void {
 | 一级页面、页面栈、打开详情 | [`pages.md`](./pages.md) |
 | 工作台、自选、图表 14 接缝、执行会话页签、插件页 | [`other-surfaces.md`](./other-surfaces.md) |
 | 界面里怎么拿数据、五态与重试 | [`data-in-ui.md`](./data-in-ui.md) |
-| 客户端半的构建与打包（双入口、banner、verify-pack） | [`../04-package.md`](../04-package.md) §8 |
-| 真实浏览器验证 | 技能 `writing-e2e-ui-checks` |
+| 客户端半的构建与打包（双入口、banner、verify-pack） | [`../../templates/provider/src/client/README.md`](../../templates/provider/src/client/README.md) |
+| 真实浏览器验收 | [`../08-testing.md`](../08-testing.md) §4 |

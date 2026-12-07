@@ -1,12 +1,14 @@
 ---
 name: writing-dsh-invest-provider
-description: 'Use when adding, changing, or reviewing a dsh-invest plugin in this repo — a venue/data source (K-line history, catalog, lake, quote facet, stream channels), a detail-only feed (news/announcements/profile), a dataset or scene binding (rankings, fund flow, market-page cards), a home-page tab or card, an instrument-detail tab, an execution/broker adapter, a provider config or credential surface, an agent action, a page/panel/chart contribution, or an indicator/backtest engine — and when diagnosing one that is installed but shows nothing. Triggers: 数据源插件, 提供数据, 提供界面, provider, venue, VenueManifest, history facet, catalog facet, quote facet, 批量报价, orderbook, 盘口, detail 切面, stream 切面, dataset, provideDatasets, scene, 场景, provideSceneBinding, 首页卡片, 首页 tab, 详情页 tab, 图表贡献, 自选列, 一级页面, 页面栈, 执行会话页签, providerConfig, 凭据, 执行器, adapter, K线, K-line, 图表只有一根 K 线, 回溯分页, empty page 502, 拉不到历史, 图表没数据, 搜不到标的, 自选没有价格, 指标引擎, new exchange, 接入行情.'
+description: 'Use when adding, changing, or reviewing a dsh-invest plugin package — a venue/data source (K-line history, catalog, lake, quote facet, stream channels), a detail-only feed (news/announcements/profile), a dataset or scene binding (rankings, fund flow, market-page cards), a home-page tab or card, an instrument-detail tab, an execution/broker adapter, a provider config or credential surface, an agent action, a page/panel/chart contribution, or an indicator/backtest engine — and when diagnosing one that is installed but shows nothing. Triggers: 数据源插件, 提供数据, 提供界面, provider, venue, VenueManifest, history facet, catalog facet, quote facet, 批量报价, orderbook, 盘口, detail 切面, stream 切面, dataset, provideDatasets, scene, 场景, provideSceneBinding, 首页卡片, 首页 tab, 详情页 tab, 图表贡献, 自选列, 一级页面, 页面栈, 执行会话页签, providerConfig, 凭据, 执行器, adapter, K线, K-line, 图表只有一根 K 线, 回溯分页, empty page 502, 拉不到历史, 图表没数据, 搜不到标的, 自选没有价格, 指标引擎, new exchange, 接入行情.'
 ---
 
 # 写一个 dsh-invest 插件
 
 核心是**微内核**：只认识契约与空表。你的包把外部世界翻译成它认识的形状，并/或在它
-画好的界面里加东西。技能按**两个常用大场景**组织，其余面在路由表里。
+画好的界面里加东西。你的包是一个普通 npm 包：依赖已安装的 `dsh-invest`，不读核心源码。
+
+技能按**两个常用大场景**组织，其余面在路由表里。
 
 ## 两个大场景
 
@@ -20,22 +22,25 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin in thi
 `references/` 的编号就是阅读顺序：`00` 契约地图 → `01` 选面 → `02` 提供数据 / `03` 提供界面
 → `04`–`09` 支撑主题 → `10` 检查清单。
 
+公开文档站按主题拆得更细：<https://docs.dsh-invest.com/>。本技能讲**怎么做与哪里会错**，
+文档站讲字段、路由与页面清单；冲突时以已安装版本的类型声明与文档站为准。
+
 ## 先读（两页，十分钟）
 
-1. [`references/00-map.md`](./references/00-map.md) —— 有哪些面、每个面的契约在哪一行、
-   「代码就是这样但没人写下来」的非对称。
+1. [`references/00-map.md`](./references/00-map.md) —— 有哪些面、每个面的公开契约是哪个
+   入口、「代码就是这样但没人写下来」的非对称。
 2. [`references/01-decide.md`](./references/01-decide.md) —— 需求该落到哪个面、
    **不该用哪个面**（大多数返工是选错）。
 
-**从零建包**：抄 [`templates/provider/`](./templates/provider/)（一个能通过 `check:all` 的
-最小包）。`src/host/` 与 `src/client/` 是两种交付的样例，按需取用 —— 见
-[`templates/README.md`](./templates/README.md)。
+**从零建包**：复制 [`templates/provider/`](./templates/provider/)（一个能通过
+`pnpm run check:all` 的最小包），按 [`templates/README.md`](./templates/README.md) 改
+6 处。`src/host/` 与 `src/client/` 是两种交付的样例，按需取用。
 
 ## 路由表
 
 | 我要做的事 | 读 |
 |---|---|
-| 包骨架、tsconfig、构建自检、三处接线 | [`04-package.md`](./references/04-package.md) |
+| 包骨架、tsconfig、构建自检、装进 DSH | [`04-package.md`](./references/04-package.md) |
 | **数据整体架构**：注册、路由、缓存、谁消费 | [`02-provide-data/architecture.md`](./references/02-provide-data/architecture.md) |
 | manifest：字段、8 个切面、caps、校验全集 | [`02-provide-data/venue-manifest.md`](./references/02-provide-data/venue-manifest.md) |
 | K 线：分页、时间戳、空页、catalog、lake | [`02-provide-data/bars.md`](./references/02-provide-data/bars.md) |
@@ -52,7 +57,7 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin in thi
 | 工作台、自选、图表 14 接缝、执行会话页签、插件页 | [`03-provide-ui/other-surfaces.md`](./references/03-provide-ui/other-surfaces.md) |
 | 界面里怎么取数（bars / quotes / dataset / 自己的路由） | [`03-provide-ui/data-in-ui.md`](./references/03-provide-ui/data-in-ui.md) |
 | 指标引擎、回测引擎、风控规则 | [`07-engines.md`](./references/07-engines.md) |
-| 测试、一致性套件、e2e、发布顺序 | [`08-testing.md`](./references/08-testing.md) |
+| 测试、一致性套件、真实页面验收 | [`08-testing.md`](./references/08-testing.md) |
 | 「装了没反应 / 只有一根 K 线 / 搜不到 / 盘口空 / 卡片不出现」 | [`09-triage.md`](./references/09-triage.md) |
 | 提交前逐条过 | [`10-checklists/README.md`](./references/10-checklists/README.md) |
 
@@ -61,9 +66,9 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin in thi
 1. **注册面就三张表**：`provideVenue(s)`（venue 的切面是同一份 manifest）、
    `provideDataset(s)`（命名 JSON）、`provideScene` / `provideSceneBinding`（应用声明槽位、
    provider 自荐）。首页卡片走**首页自己的** `investHomeCards`，不要混进来。
-2. **公开契约判据**：只有 `packages/dsh-invest/src/index.ts` 的导出与 `package.json` 的
-   `exports` 子路径算契约。不在这里的符号**不许出现在你的代码里**；需要它时只能结构重述，
-   并在文档里写明「没有公开导出」。
+2. **公开契约判据**：只有 `dsh-invest` 包的 `exports` 子路径与它们的类型声明算契约。
+   不在这里的符号**不许出现在你的代码里**；需要它时只能结构重述，并在文档里写明
+   「没有公开导出」。
 3. **值导入的边界**：host 半只有 `dsh-invest/identity` 与 `dsh-invest/testing` 可以值导入，
    其余一律 `import type`；`dsh-invest/client` 是浏览器半的**运行期外部模块**（`PageHeader`
    这类组件可值导入，但构建里必须标 external，不能把核心打两份）。
@@ -89,8 +94,8 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin in thi
 11. **数据 ≠ 界面**：注册了数据不等于界面上出现。首页卡片要**两半**（host 元数据 + client
     组件）；行情页卡片要 **scene binding** 且版本相等；详情只消费 `detail` 切面。
     各自的断点见 [`02-provide-data/README.md`](./references/02-provide-data/README.md) §3。
-12. **验证到「看得见图」**：`describeVenue` → 包内 `check:all` → 真实 e2e，且 e2e 必须断言
-    真实数据（`bars.length > 1`、盘口有档、`quote.rows.length > 0`、卡片里有数）。
+12. **验证到「看得见图」**：`describeVenue` → 包内 `check:all` → 装进 profile 的真实页面，
+    且验收必须断言真实数据（`bars.length > 1`、盘口有档、`quote.rows.length > 0`、卡片里有数）。
     只断言 200 会放过「1 根 K 线」「空盘口」「自选一行价格都没有」。
 13. **新增 provider 只接官方公开接口**：发布方自己的、有文档的 API，或官网数据栏目直链、
     无鉴权、按期发布的静态文件。不做网页抓取，也不用从网页/App 里反推的无文档接口。
@@ -110,17 +115,15 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin in thi
 
 ```bash
 # 1) 一致性套件先过（不用接宿主）
-pnpm --filter dsh-invest-provider-<slug> exec vitest run tests/conformance.spec.ts
+pnpm exec vitest run tests/conformance.spec.ts
 
 # 2) 包内整链：build → typecheck → node --check → verify:pack → test
-pnpm --filter dsh-invest-provider-<slug> run check:all
+pnpm run check:all
 
-# 3) 真实页面（host 半改动必须重启 DSH；只刷新页面不生效）
-DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-<slug> pnpm run e2e
-
-# 4) 技能自身的引用校验（改了文档才需要）
-pnpm run check:skill
+# 3) 装进 profile，重启 DSH（host 半改动必须重启；只刷新页面不生效）
+dsh plugin --profile web add .
 ```
 
-发版顺序：`pnpm run release:order`（谁必须先上 registry）。详见
-[`08-testing.md`](./references/08-testing.md)。
+第 3 步之后打开真实页面，断言真实数据并截图；截图的读法见
+[`08-testing.md`](./references/08-testing.md) §4。发布到 npm 用 `npm publish`，
+通道与安装细节见 <https://docs.dsh-invest.com/publishing>。

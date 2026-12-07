@@ -4,12 +4,9 @@
 它不教你怎么写切面（那是各分册的事），只画链路与归属 —— 定位「装了没数据」时按这张图
 逐段排除。
 
-> 路径是仓库根相对；行号会漂移，它只回答「去哪找」。
-
 ## 1 · 注册：一次事务，五份投影
 
-`provideVenue(manifest)` 不是「把对象塞进数组」，而是一次事务
-（`packages/dsh-invest/src/host/invest/runtime.ts:519-660`）：
+`provideVenue(manifest)` 不是「把对象塞进数组」，而是一次事务：
 
 ```
 validateManifest(manifest)            形状不对 → 抛，什么都不留
@@ -23,8 +20,7 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
   → 提交进 entries + 宿主真实注册表（湖 / 执行器 / 适配器）
 ```
 
-失败整条回滚；`handle.replace(m)` 是唯一允许的原子换 caps 的路径，且**不能改 id**
-（`packages/dsh-invest/src/host/invest/runtime.ts:668-737`）。
+失败整条回滚；`handle.replace(m)` 是唯一允许的原子换 caps 的路径，且**不能改 id**。
 
 注册后的读回面：
 
@@ -36,13 +32,11 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 | `/provider-status` | 所有包的 venue / dataset / 配置计数与在用状态 | 插件页、投资设置 |
 
 `InvestSeam` 是**冻结的窄面**：provider 拿不到 `quoteOf` / `streamOf` / `datasetOf` /
-`stats` / `dispose`，所以「读别人的数据」不是 provider 的能力（
-`packages/dsh-invest/src/host/invest/runtime.ts:184-192`）。
+`stats` / `dispose`，所以「读别人的数据」不是 provider 的能力。
 
 ## 2 · 宿主路由：界面能读到的每一个口
 
-全部挂在**一个**前缀处理器上（`packages/dsh-invest/src/index.ts:5102-5271`），
-本机门在最前。provider 不实现这些路由，只被它们消费：
+全部挂在**一个**前缀处理器上，本机门在最前。provider 不实现这些路由，只被它们消费：
 
 | 读什么 | 路径 | 走哪一层 |
 |---|---|---|
@@ -58,24 +52,23 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 | 场景账本 | `GET /dsh-invest/scenes`、`PUT /scenes/:scene/{exclude,pin}` | 场景仲裁器 |
 | 归属 | `GET /dsh-invest/provider-status` | venues + datasets + 配置后端 |
 
-`/data/:venue/*` 与 `/router/*` 共用同一个 Router 门面
-（`packages/dsh-invest/src/index.ts:2045-2056`），所以选源、参数校验与错误码只有一份。
+`/data/:venue/*` 与 `/router/*` 共用同一个 Router 门面，所以选源、参数校验与错误码只有一份。
 
 ## 3 · 缓存、单飞、重试归谁
 
 **都不归你。** provider 的正确姿势是「每次老老实实回答当前这一页」，缓存与并发由宿主兜：
 
-| 层 | 兜什么 | 位置 |
-|---|---|---|
-| shared-feed 内存窗口 | 5s 内同窗口复用；湖热读；live 尾巴 | `packages/dsh-invest/src/host/feed/shared-feed.ts:318-538` |
-| HostFeed LRU | 形成中的 bar 只新鲜 1s；已收盘窗口永不重拉 | `packages/dsh-invest/src/host/feed/index.ts:1258-1270` |
-| bars 落盘 | `<workspace>/.dsh/invest/cache/bars.sqlite`；只在 `upstream-error`/`rate-limited` 时回退读并标 `stale` | `packages/dsh-invest/src/host/feed/index.ts:1678-1702` |
-| 负缓存 | 失败 5s 内重抛同一错误 | `packages/dsh-invest/src/host/feed/shared-feed.ts:502-507` |
-| symbols 缓存 | 1h 内存 + 落盘副本（24h） | `packages/dsh-invest/src/host/feed/index.ts:1163-1172` |
-| ticker 聚合 | 订阅首帧 1.5s 超时后走 bars 兜底 | `packages/dsh-invest/src/host/quotes/ticker-aggregator.ts:144-192` |
-| quotes 批量缓存 | `(workspace,venue,market,fields)`，TTL `max(5s, refreshSec)` | `packages/dsh-invest/src/host/quotes/service.ts:207-251` |
-| dataset 读缓存 | 5s 地板、128 条、512 KiB、8s 超时、失败 5s 内不重打 | `packages/dsh-invest/src/host/invest/datasets/read.ts:39-48`、`packages/dsh-invest/src/host/invest/datasets/registry.ts:70-109` |
-| 场景打分 | `reliability × speed × freshness`，熔断与粘滞 | `packages/dsh-invest/src/host/invest/scenes/select.ts:110-189` |
+| 层 | 兜什么 |
+|---|---|
+| shared-feed 内存窗口 | 5s 内同窗口复用；湖热读；live 尾巴 |
+| HostFeed LRU | 形成中的 bar 只新鲜 1s；已收盘窗口永不重拉 |
+| bars 落盘 | `<workspace>/.dsh/invest/cache/bars.sqlite`；只在 `upstream-error`/`rate-limited` 时回退读并标 `stale` |
+| 负缓存 | 失败 5s 内重抛同一错误 |
+| symbols 缓存 | 1h 内存 + 落盘副本（24h） |
+| ticker 聚合 | 订阅首帧 1.5s 超时后走 bars 兜底 |
+| quotes 批量缓存 | `(workspace,venue,market,fields)`，TTL `max(5s, refreshSec)` |
+| dataset 读缓存 | 5s 地板、128 条、512 KiB、8s 超时、失败 5s 内不重打 |
+| 场景打分 | `reliability × speed × freshness`，熔断与粘滞 |
 
 **例外只有凭据**：token 可以自己缓存，行情别缓存。自己缓存 bar 会丢 `asOf`、`stale`
 与 `from/to/limit` 语义，界面就会把旧数据当新数据（[`bars.md`](./bars.md) §9）。
@@ -109,8 +102,7 @@ validateManifest(manifest)            形状不对 → 抛，什么都不留
 ```
 
 **facet 抛「暂时性失败」时这组 id 不走 bars 兜底**（那是源坏了，不是没覆盖）。
-未覆盖的 id 放 `QuoteBatch.missing`，不要为它抛整批错误
-（`packages/dsh-invest/src/host/quotes/service.ts:210-288`）。
+未覆盖的 id 放 `QuoteBatch.missing`，不要为它抛整批错误。
 
 ### 4.3 详情
 
@@ -144,32 +136,30 @@ DatasetReader。所以：
 ## 5 · 归属：`plugin` 为什么必须写
 
 `/provider-status` 按三处 `plugin` 字段建表：venue manifest 顶层、`DatasetProvider.plugin`、
-`ProviderConfigBackend.plugin`（`packages/dsh-invest/src/host/invest/provider-status.ts:62-79`）。
-漏了不是报错，是**跳过** —— 数据在跑，插件页那一行却显示「未注册」。
+`ProviderConfigBackend.plugin`。漏了不是报错，是**跳过** —— 数据在跑，插件页那一行却显示
+「未注册」。
 
-插件页的分类行与行页走另一张静态表 `PROVIDER_CATALOG`
-（`packages/dsh-invest/src/client/provider-catalog.ts`），与 `plugin` 是两件事：
-前者管「分组、chips、coverage、配置齿轮」，后者管「这一刻注册了什么」。
-两处都要登记，见 [`../03-provide-ui/other-surfaces.md`](../03-provide-ui/other-surfaces.md) §5。
+插件页的分类行与行页走核心的**静态目录**，与 `plugin` 是两件事：前者管「分组、chips、
+coverage、配置齿轮」，后者管「这一刻注册了什么」。外部包不在静态目录里时没有分组行，
+数据照常工作；想有分组行，见 [`../03-provide-ui/other-surfaces.md`](../03-provide-ui/other-surfaces.md) §5。
 
 ## 6 · 链路断点清单
 
-| # | 断在哪 | 证据 |
-|---|---|---|
-| 1 | manifest / dataset 漏 `plugin` → `/provider-status` 跳过 | `packages/dsh-invest/src/host/invest/provider-status.ts:62-79` |
-| 2 | scene 没有 binding → 没有候选 → 卡片永远空 | `packages/dsh-invest/src/host/invest/scenes/registry.ts:115-133` |
-| 3 | binding 的 `sceneVersion` 与声明的 `version` 不等 → 静默退出候选 | `packages/dsh-invest/src/host/invest/scenes/registry.ts:118-120` |
-| 4 | 只 binding、没注册对应 dataset → 候选「没有 provider」并记一次失败样本 | `packages/dsh-invest/src/host/invest/scenes/runtime.ts:211-230` |
-| 5 | 没有 `catalog` → 搜不到，只能手敲 `VENUE:TICKER` | `packages/dsh-invest/src/host/invest/directory.ts:113-124` |
-| 6 | catalog 的 ticker 不被 `symbols.matches` 接受 → 目录里有、点开 `not-covered` | `packages/dsh-invest/src/host/feed/index.ts:869-883` |
-| 7 | `caps.markets` 不覆盖实际市场 → 请求在到你之前就被拒 | `packages/dsh-invest/src/host/invest/project.ts:279-291` |
-| 8 | 多市场 symbol 语法重叠且没有 `defaultMarket` → `bad-args` | `packages/dsh-invest/src/host/invest/project.ts:275-277` |
-| 9 | `quote.caps.batch` 撒谎 → 整组一次传入、整批失败转兜底 | `packages/dsh-invest/src/host/quotes/service.ts:224-240` |
-| 10 | `quote.caps.fields` 少声明 → 字段被丢弃，那一列永远空 | `packages/dsh-invest/src/host/quotes/service.ts:95-114` |
-| 11 | detail 只在标的详情页消费；没有第二次机会 | `packages/dsh-invest/src/client/detail-api.ts:110` |
-| 12 | `control: false` 的 dataset 在注册期直接抛 | `packages/dsh-invest/src/host/invest/datasets/registry.ts:144-147` |
-| 13 | `provideProviderConfig` 在没装配注册表时抛错，能打断整个 `apply` | `packages/dsh-invest/src/host/invest/runtime.ts:842-848` |
-| 14 | 首页卡片声明的 dataset 没注册 → `available:false, reason:'dataset-missing'` | `packages/dsh-invest-home/src/host/catalog.ts:176-186` |
+| # | 断在哪 |
+|---|---|
+| 1 | manifest / dataset 漏 `plugin` → `/provider-status` 跳过 |
+| 2 | scene 没有 binding → 没有候选 → 卡片永远空 |
+| 3 | binding 的 `sceneVersion` 与声明的 `version` 不等 → 静默退出候选 |
+| 4 | 只 binding、没注册对应 dataset → 候选「没有 provider」并记一次失败样本 |
+| 5 | 没有 `catalog` → 搜不到，只能手敲 `VENUE:TICKER` |
+| 6 | catalog 的 ticker 不被 `symbols.matches` 接受 → 目录里有、点开 `not-covered` |
+| 7 | `caps.markets` 不覆盖实际市场 → 请求在到你之前就被拒 |
+| 8 | 多市场 symbol 语法重叠且没有 `defaultMarket` → `bad-args` |
+| 9 | `quote.caps.batch` 撒谎 → 整组一次传入、整批失败转兜底 |
+| 10 | `quote.caps.fields` 少声明 → 字段被丢弃，那一列永远空 |
+| 11 | detail 只在标的详情页消费；没有第二次机会 |
+| 12 | `provideProviderConfig` 在没装配注册表时抛错，能打断整个 `apply` |
+| 13 | 首页卡片声明的 dataset 没注册 → `available:false, reason:'dataset-missing'` |
 
 ## 7 · 诊断顺序
 

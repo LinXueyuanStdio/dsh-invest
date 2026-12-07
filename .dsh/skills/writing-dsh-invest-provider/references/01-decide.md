@@ -1,7 +1,7 @@
 # 01 · 选面
 
 先决定「用哪个面」，再动手。**大多数返工不是写错，是选错。**
-契约位置在 [`00-map.md`](./00-map.md)；两个大场景有各自的入口：
+契约总表在 [`00-map.md`](./00-map.md)；两个大场景有各自的入口：
 [`02-provide-data/README.md`](./02-provide-data/README.md) 与
 [`03-provide-ui/README.md`](./03-provide-ui/README.md)。
 
@@ -46,8 +46,10 @@
 | 工作台窗口 / 磁贴 / 数据视图 | `registerWindowType` / `registerWidget` / `registerDataView` | [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §1 | asset / watchlist |
 | 自选一列 / 行操作 / 富面板 | `invest.watchlist.register*` | [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §2 | watchlist |
 | 图表面板 / 按钮 / 指标 / 图例 | `invest.chart.*`（14 接缝） | [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §3 | pine / ccxt |
-| 执行会话一个页签 | `registerExecutorSessionTab` | [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §4 | executor-context |
-| 宿主插件页里的一行/一段 | `plugins.*` 席位 + `PROVIDER_CATALOG` | [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §5 | 核心自己 |
+| 宿主插件页里的一行/一段 | 由核心的插件目录维护 | [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §5 | 核心自己 |
+
+**核心私有面不在外部插件的能力范围**：执行会话页签的注册包没有发布到 npm，外部包装不上；
+需要时只能向上游提交贡献，或用一级页面/工作台窗口展示自己的视图。
 
 **一个包可以同时是好几类**，这是常态而不是例外：binance = venue（多切面）+ 私有流 +
 执行器 + providerConfig；eastmoney = venue + dataset + 首页卡片 + 详情 tab；
@@ -68,7 +70,7 @@ viben = 没有 venue（宿主路由 + 首页 tab + 客户端半）。
 | 在 caps 里读设置 | 闭包 settings 进 `caps` | caps 是注册期数据；运行时可变的值放进 facet 内部读 |
 | 想拿别人的密钥 | `providerConfigs()` 里读 | 那是别人的实时后端；读自己的 `credentialStore` |
 | 想让图标可点击 | `chart.icon` | `icon` 只注册命名 SVG；点击是 `chart.action` |
-| 需要某个核心类型但没导出 | `import { … } from 'dsh-invest'`（值导入） | 结构重述（`VenueDriver` / `BacktestEngine` 就是这种） |
+| 需要某个核心类型但没导出 | 从 `dsh-invest` 值导入 | `import type` 能拿到就结构重述或本地转换（`VenueDriver` / `BacktestEngine` 就是这种） |
 | 要存用户数据 | 宿主 domain / 自己发明的缓存层 | 工作区 `.dsh/invest/` 或全局 `ctx.invest.homeDir`；行情缓存归宿主 |
 | 想给浏览器一条自己的 WS | 在插件里起 WebSocket 服务 | 浏览器只有一条 `/dsh-invest/mux`；你只写 `connect(init)` 连上游 |
 | 想让 agent 干活 | 自己写一个工具 | 注册 `investActions`；agent 只看得到 `invest_action` |
@@ -76,21 +78,25 @@ viben = 没有 venue（宿主路由 + 首页 tab + 客户端半）。
 
 ## 5 · 命名先定死（后面所有面都依赖它）
 
-| 东西 | 规则 | 出处 |
+| 东西 | 规则 | 校验 / 说明 |
 |---|---|---|
 | 包名 | `dsh-invest-provider-<slug>` | 全部 provider |
-| venue id | `/^[a-z][a-z0-9_.-]{0,31}$/`；**图表可见时只用 `[a-z0-9_.]`** —— Vela 的 provider 段只认 `[A-Za-z0-9_.]+` | `packages/dsh-invest/src/shared/invest/identity.ts:30` |
+| venue id | `/^[a-z][a-z0-9_.-]{0,31}$/`；**图表可见时只用 `[a-z0-9_.]`** —— Vela 的 provider 段只认 `[A-Za-z0-9_.]+` | 注册期校验 |
 | 聚合器 | 用点命名空间（`ccxt.coinbase`）—— 冒号已被 `VENUE:TICKER` 用掉 | 同上 |
-| dataset id / scene 候选 | `<plugin>:<local>`，两段都小写 | `packages/dsh-invest/src/shared/invest/dataset.ts:34-43` |
+| dataset id / scene 候选 | `<plugin>:<local>`，两段都小写 | 注册期校验 |
 | 贡献 id（图表/列/页面/详情 tab） | `<plugin>:<local>` | 各注册表校验 |
 | 首页 tab id | **没有命名空间校验**；建议 `<plugin>:<local>` 防撞名 | [`03-provide-ui/home.md`](./03-provide-ui/home.md) §2 |
 | 页面 kind | 核心用裸名（`instrument` / `executor-session`）；插件用 `<plugin>:<local>` | [`03-provide-ui/pages.md`](./03-provide-ui/pages.md) §2 |
 | catalog `ticker` | **用户会敲的那个字符串**：股票裸 6 位（`600519`），美股裸代码（`AAPL`） | [`02-provide-data/venue-manifest.md`](./02-provide-data/venue-manifest.md) §10 |
-| patch 行 | `id` === `name` === 包名 | `apps/dsh-invest-workbench/scripts/verify.mjs` |
+| patch 行 | `id` === `name` === 包名 | 插件的 `cordis.patch.yml` |
 
 ## 6 · 新增 provider 的准入
 
 **只接官方公开接口**：上游必须是发布方自己的、公开可访问的接口（有文档的 API，或官网
 数据栏目直链、无鉴权、按期发布的静态文件）。不做网页抓取，也不用从网页/App 里反推出来的
-无文档接口。判据只作用于新增包；既有包原地保留。逐源判定口径见
-`docs/superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md` §12。
+无文档接口。判据只作用于新增包；既有包原地保留。
+
+- 官方但不免费的接口（中债 datagate、上证所信息网络、深证信、交易所会员接口）算合规，
+  但要凭据面与合同：先确认授权再开工。
+- 第三方转载源、需要逆向签名的 App 接口、付费授权源不在准入范围。
+- 转口数据要按转口标注：东财转载别人的数据，不许写成首发源。

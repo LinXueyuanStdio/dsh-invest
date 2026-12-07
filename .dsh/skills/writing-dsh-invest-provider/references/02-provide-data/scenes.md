@@ -13,7 +13,7 @@
 
 ```ts
 // 应用插件（消费方）声明：这个槽位叫什么、载荷是什么形状、允许多少预算
-interface SceneDeclaration {           // packages/dsh-invest/src/shared/invest/scene.ts:75-96
+interface SceneDeclaration {
   readonly id: string;                 // `market:global`，与 dataset id 同形
   readonly version: number;            // 载荷版本；形状变了就 +1
   readonly title: LocalizedText;
@@ -25,7 +25,7 @@ interface SceneDeclaration {           // packages/dsh-invest/src/shared/invest/
 }
 
 // 你（provider）自荐：我能以这个版本供它
-interface SceneBinding {               // packages/dsh-invest/src/shared/invest/scene.ts:104-132
+interface SceneBinding {
   readonly scene: string;
   readonly sceneVersion: number;       // 必须等于场景的 version
   readonly source: string;             // 你的 dataset id
@@ -48,21 +48,20 @@ ctx.effect(() => ctx.invest.provideSceneBinding({
 }), 'acme:scene');
 ```
 
-规则（`packages/dsh-invest/src/host/invest/scenes/registry.ts:84-156`）：
+规则：
 
 - 同 id 场景重复声明 → 抛；`(scene, version, source)` 重复自荐 → 抛。
 - 候选 = 自荐 ∩ 场景的 `accept` 白名单；**`accept` 只能收紧**，写进名单但没有自荐的
   source 不会凭空出现。
-- `sceneVersion` 与场景 `version` 不等 → **静默退出候选**（`:118-120`）。所以别硬编码版本。
+- `sceneVersion` 与场景 `version` 不等 → **静默退出候选**。所以别硬编码版本。
 - `available()` / `supports()` 返回 false 的候选**不进选择、不记样本**。
 - 候选 `source` 必须是已注册的 dataset id；只自荐、不注册 dataset 会在读时
-  `not-covered` 并记一次失败样本（`packages/dsh-invest/src/host/invest/scenes/runtime.ts:211-230`）。
+  `not-covered` 并记一次失败样本。
 
-## 2 · 本仓库现有的场景
+## 2 · 已有的场景
 
-行情页这批由**应用插件** `dsh-invest-market` 声明（`src/shared/scenes.ts` 与
-`src/shared/board-scenes.ts`，注册在 `src/index.ts`）；首页榜单的 `home:ranking:*` 由
-`dsh-invest-home` 按榜单目录批量声明（`src/host/ranking-dataset.ts`）。provider 只自荐：
+行情页这批由**应用插件** `dsh-invest-market` 声明；首页榜单的 `home:ranking:*` 由
+`dsh-invest-home` 按榜单目录批量声明。provider 只自荐：
 
 | scene id | 载荷（`validate` 要求） | 自荐方（`source`） | 先验顺序 / 条件 |
 |---|---|---|---|
@@ -115,8 +114,7 @@ ctx.inject(['invest'], (injected) => {
 
 ## 4 · 选择、打分与失败
 
-核心侧的结论（不用背算法，但要知道后果，细节在
-`packages/dsh-invest/src/host/invest/scenes/select.ts:110-189`）：
+核心侧的结论（不用背算法，但要知道后果）：
 
 | 机制 | 后果 |
 |---|---|
@@ -128,7 +126,7 @@ ctx.inject(['invest'], (injected) => {
 | 手动 pin 的源不换 | 部署方/用户可以钉死源 |
 | `sceneSelection: 'declared'`（`cordis.yml`） | 只取 `order` 第一个、不探测、不记账 |
 
-失败码（`packages/dsh-invest/src/shared/invest/scene.ts:139-144`）：
+失败码：
 
 | 你给什么 | 语义 | 进打分吗 |
 |---|---|---|
@@ -144,17 +142,15 @@ ctx.inject(['invest'], (injected) => {
 行情页把 scene id **当 dataset id 订阅**（同一条 mux `dataset` kind）：
 
 ```ts
-// packages/dsh-invest-market/src/client/use-dataset.ts:279
 data.subscribe(SCENE_GLOBAL, {}, onData, onError, onStatus);
 ```
 
-传输入口只有一条：mux 的 `dataset` kind → `DatasetHub.subscribe` 先按场景解析
-（`packages/dsh-invest/src/host/invest/datasets/hub.ts:736-737`），没有同名场景才回落
-dataset provider。因此：
+传输入口只有一条：mux 的 `dataset` kind → `DatasetHub.subscribe` 先按场景解析，
+没有同名场景才回落 dataset provider。因此：
 
 - 订阅侧**看不出** scene 与 dataset 的区别；
 - 帧上的 `source`（实际供数的 dataset id）与 `degraded`（现场发生了回退）只有场景路径
-  才有（`packages/dsh-invest/src/shared/invest/dataset.ts:186-189`）；
+  才有；
 - **`GET /dsh-invest/datasets/:id` 读不到 scene id**（那只是 dataset 诊断口）；
 - `/datasets` 目录里没有场景；发现场景只能 `GET /dsh-invest/scenes`。
 
@@ -179,5 +175,3 @@ dataset provider。因此：
 - [ ] 没覆盖/没配好时给中性码，不给 `upstream-error`。
 - [ ] `GET /dsh-invest/scenes` 里能看到你的 dataset，`next` 或候选清单里有它。
 - [ ] 真实页面上确实是这张卡在变，而不是同页的另一个 dataset（看帧上的 `source`）。
-
-诊断口与写操作（排除/钉住某个源）见 `packages/dsh-invest/src/host/invest/scenes/routes.ts:1-14`。

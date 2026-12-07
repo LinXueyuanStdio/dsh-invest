@@ -1,13 +1,23 @@
-# 模板：一个可跑起来的 provider
+# 模板：一个能跑起来的 provider
 
-`provider/` 是**能通过 `check:all` 的最小包**，文件抄自仓库 40 个 provider 里大多数几乎
-逐字相同的那一份（`scripts/build.mjs`、`verify-pack.mjs`、`tsconfig*.json`、`vitest.config.ts`、
-`locale/*.json`、`index.ts` 骨架、`tests/conformance.spec.ts`）。
+`provider/` 是一个替换占位符后**能通过 `pnpm run check:all` 的最小包**：host 单入口、
+一份带 history 切面的 manifest、一致性用例，以及构建与打包自检。把它复制到技能目录
+之外，改成你的包：
 
 ```bash
-cp -R .dsh/skills/writing-dsh-invest-provider/templates/provider/. \
-      integrations/dsh-invest-provider-acme/
+mkdir -p ~/code/dsh-invest-provider-acme
+cp -R <这个技能目录>/templates/provider/. ~/code/dsh-invest-provider-acme/
+cd ~/code/dsh-invest-provider-acme
+pnpm install
+pnpm approve-builds   # pnpm 默认不跑依赖的安装脚本；允许 esbuild
 ```
+
+`dsh-invest` 从 npm 装（模板的 `peerDependencies` / `devDependencies` 都是 `^0.5.0`）；
+不需要核心源码 checkout，也没有 workspace 协议。`pnpm approve-builds` 只需做一次：
+没有 esbuild 的二进制，`pnpm run build` 会失败。
+
+> 如果你的包放在用 pnpm workspace 管理核心的 monorepo 里，把这两处核心版本换成
+> `workspace:^` / `workspace:*`；独立发布到 npm 的包用 semver。两者不要混。
 
 ## 1 · 复制后必须改的 6 处
 
@@ -21,7 +31,7 @@ cp -R .dsh/skills/writing-dsh-invest-provider/templates/provider/. \
 | 6 | 删掉不用的样例：`src/host/*`（quote / dataset / scene / home-card）与 `src/client/**` | `src/` |
 
 `src/shared/manifest.ts` 的 `plugin: 'dsh-invest-provider-__slug__'` 跟着 `__slug__` 一起替换，
-不用单独改；漏了它插件页那一行会显示「已关闭」（能取数，只是没有归属）。
+不用单独改；漏了它，插件页那行会显示「已关闭」（能取数，只是没有归属）。
 
 ```bash
 # 机械替换（逐处核对 diff，不要盲信）
@@ -29,7 +39,7 @@ grep -rln '__slug__\|__display_zh__\|__display_en__\|__MARKER_' . \
   | xargs sed -i '' -e 's/__slug__/acme/g' -e 's/__display_zh__/Acme 行情/g' -e 's/__display_en__/Acme quotes/g'
 ```
 
-## 2 · 还要从现有包拷四份文件
+## 2 · 还要自己写四份文件
 
 模板不放它们，因为它们是**每个包自己的事**：
 
@@ -45,11 +55,11 @@ grep -rln '__slug__\|__display_zh__\|__display_en__\|__MARKER_' . \
 
 | 文件 | 判据 |
 |---|---|
-| `package.json` | 核心是 `workspace:^` peer；无运行期 `dependencies`；`files` 不含 `*.map`/`src`/`tests`/`scripts` |
+| `package.json` | 核心是 semver 范围的 peer（`^0.5.0`，不是 `workspace:`）；无运行期 `dependencies`；`files` 不含 `*.map`/`src`/`tests`/`scripts` |
 | `cordis.patch.yml` | `id` === `name` === 包名；形状只有 `- insert:` / `- id:` / `name:` |
-| `tsconfig.json` | 三条 paths；`types: []`；`verbatimModuleSyntax` |
+| `tsconfig.json` | 类型从已安装的 `dsh-invest` 解析；`types: []`；`verbatimModuleSyntax` |
 | `tsconfig.tests.json` | 只补 `types: ["node"]` |
-| `vitest.config.ts` | `identity` 与 `testing` **两个值入口**的 alias（缺了会去读未构建的核心 `lib/*.js`） |
+| `vitest.config.ts` | node 环境；`dsh-invest/identity` 与 `dsh-invest/testing` 是允许值导入的入口 |
 | `scripts/build.mjs` | 四类自检：产物非空/包名/`.map`、无运行期核心 import（`identity` 除外）、核心标记没被打进来、`MARKERS` 全在 |
 | `scripts/verify-pack.mjs` | `pnpm pack --dry-run` 核对清单与包内容 |
 | `locale/{zh,en}.json` | `{ meta: { title, description } }` |
@@ -62,37 +72,47 @@ grep -rln '__slug__\|__display_zh__\|__display_en__\|__MARKER_' . \
 
 **模板刻意不含**：catalog、snapshot、detail、stream、lake、execution、providerConfig、
 执行会话页签、图表贡献。每一个都是「按需加」，一次给你一个八切面的空壳只会诱导你声明
-没实现的能力。规则在各分册里；执行会话页签见
-[`../references/03-provide-ui/other-surfaces.md`](../references/03-provide-ui/other-surfaces.md) §4 与
-`packages/dsh-invest-executor-context`。
+没实现的能力。规则在各分册里。执行会话页签是**核心私有面**，外部包注册不了；需要时只能向上游
+提交贡献，或用一级页面/工作台窗口展示自己的视图。
 
-## 4 · 复制之后还要接线（漏了就是「装上了像没装」）
+## 4 · 装进 DSH（外部包没有 monorepo 接线）
 
-1. 根 `package.json`：把包名加进 **`build:all` 和 `check:all` 两条**过滤链。
-2. `apps/dsh-invest-workbench`：`dependencies` 一行 + `cordis.patch.yml` 一行（双向）。
-3. `pnpm install`（更新锁文件）。
-4. 要 e2e 就再加故事 + `scripts/e2e.mjs` 里把你的包目录 `plugin add` 进隔离 profile；
-   新套件还要登记 CI 的 `SUITES`（只加故事文件不会让它在 CI 里跑，目录探测失败会 skip）。
-5. 插件页要分组行：`packages/dsh-invest/src/client/provider-catalog.ts` 的 `PROVIDER_CATALOG`
-   加一条（`manifest.plugin` 模板已带）；有配置后端的包记得 `configurable: true`。
-6. 要用首页卡片：按 `src/client/README.md` 的四步开客户端半，并给 `tsconfig` 加
-   `dsh-invest-home` 的两条 paths。
+包目录就是安装单位。DSH profile 用 pnpm 管理，`dsh plugin` 只是转发：
 
-`pnpm-workspace.yaml` 不用改：`integrations/*` 已覆盖新目录。细节与「为什么」见
-[`../references/04-package.md`](../references/04-package.md) §7。
+```bash
+# 本地开发：路径会被链接进 profile
+dsh plugin --profile web add ./dsh-invest-provider-acme
+
+# 发布到 npm 之后：按包名安装
+dsh plugin --profile web add dsh-invest-provider-acme
+```
+
+装完**必须重启 DSH**（host 半是 Node 模块），再刷新页面。确认装上：
+
+```bash
+dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'
+```
+
+`cordis.patch.yml` 会由 `dsh.bundle.patch` 自动应用；不需要改宿主的任何文件。
+插件页的源分组行由核心的静态目录维护：外部包不在目录里时，数据照常工作，只是没有
+分组行与配置齿轮。`manifest.plugin` 仍然要写，`/provider-status` 按它归属。
+
+要 e2e 或真实页面验收：打开投资面板 → 图表/自选/详情页 → 断言真实数据并截图。
+写法见 [`../references/08-testing.md`](../references/08-testing.md) §4。
 
 ## 5 · 验证顺序
 
 ```bash
-pnpm --filter dsh-invest-provider-<slug> exec vitest run tests/conformance.spec.ts
-pnpm --filter dsh-invest-provider-<slug> run check:all
-DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-<slug> pnpm run e2e   # build:all + 隔离 DSH + 真实页面
-DSH_E2E_GREP='<你的故事标题>' pnpm run e2e:run  # 已构建过，只重跑
+pnpm exec vitest run tests/conformance.spec.ts   # 1) 一致性套件，不接宿主
+pnpm run check:all                               # 2) 构建 → 类型 → 清单 → 打包 → 测试
+dsh plugin --profile web add .                   # 3) 装进 profile 后重启 DSH
 ```
 
-`DSH_E2E_PATH` 收目录或单文件，逗号可传多个；`DSH_E2E_GREP` 是 `--grep`。CI 的 push/PR
-默认只跑 `watchlist`，`providers` 套件要手动 `suites=providers` 或在 `workflow_dispatch`
-里选 `all`。
+第 1 步会先校验 venue id：`__slug__` 里含下划线，不替换成合法 slug 时**会红**，这是
+故意的。`check:all` 里的 `MARKERS` 同理：没换成真实上游标记前不通过。
+
+只有第 1、2 步全绿，第 3 步的页面才有意义。**只断言 HTTP 200 不算验收**：
+`1 根 K 线`、空盘口、自选一行价格都没有，都会返回 200。
 
 ## 6 · 一个提醒
 

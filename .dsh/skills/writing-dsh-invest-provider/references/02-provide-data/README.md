@@ -68,7 +68,7 @@ flowchart LR
 
 ## 3 · 注册了，界面却不出现
 
-按出现频率排序，每一条都有代码依据（细节见 [`architecture.md`](./architecture.md) §6）：
+按出现频率排序，每一条都能在链路里定位（细节见 [`architecture.md`](./architecture.md) §6）：
 
 | 症状 | 原因 | 怎么办 |
 |---|---|---|
@@ -86,7 +86,7 @@ flowchart LR
 
 ```bash
 # 1) 一致性套件先过（不用接宿主）
-pnpm --filter dsh-invest-provider-<slug> exec vitest run tests/conformance.spec.ts
+pnpm exec vitest run tests/conformance.spec.ts
 ```
 
 接进真实宿主后，按「数据面 → 观察点」检查：
@@ -104,7 +104,7 @@ pnpm --filter dsh-invest-provider-<slug> exec vitest run tests/conformance.spec.
 | scene | 行情页卡片 | `GET /dsh-invest/scenes` 里你的 dataset 是候选，卡片有数 |
 
 **只断言 200 不算验收**：`1 根 K 线`、`空盘口`、`自选一行价格都没有` 都会返回 200。
-e2e 的写法见 [`../08-testing.md`](../08-testing.md) §4。
+真实页面的验收写法见 [`../08-testing.md`](../08-testing.md) §4。
 
 ## 5 · 分册
 

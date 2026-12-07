@@ -28,8 +28,7 @@ export function apply(ctx: InvestHostCtx): void {
 
 **首页卡片是例外**：`investHomeCards` 是首页插件提供的服务，不在 `InvestSeam` 上，
 所以要走 `ctx.inject(['investHomeCards'], …)`。`InvestHostCtx` 上没有 `inject`，
-把 `apply` 的 ctx 类型换成一个更宽的本地 `HostCtx`（含 `inject`；先例
-`integrations/dsh-invest-provider-eastmoney/src/index.ts`），或在需要它的地方做形状再证。
+把 `apply` 的 ctx 类型换成一个更宽的本地 `HostCtx`（含 `inject`），或在需要它的地方做形状再证。
 
 四条纪律：
 
@@ -38,6 +37,5 @@ export function apply(ctx: InvestHostCtx): void {
 3. **注册放 `ctx.effect`**：HMR / 卸载时它替你撤销。
 4. **`plugin` 字段要写**：`/provider-status` 与插件页按它归属；漏了不是报错，是「未注册」。
 
-规则与先例：`references/02-provide-data/README.md`（总）、
-`references/02-provide-data/datasets.md`、`references/02-provide-data/scenes.md`、
-`references/03-provide-ui/home.md` §3。
+规则见 https://docs.dsh-invest.com/provider-catalog-history 、
+https://docs.dsh-invest.com/provider-streams 与 https://docs.dsh-invest.com/page-tabs 。

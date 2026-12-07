@@ -28,19 +28,16 @@ ctx.inject(['invest'], (injected) => {
 });
 ```
 
-- 契约：`packages/dsh-invest/src/client/invest/nav.ts:60-81`；排序 `order` 升序、缺省 0、
-  平手按注册顺序（`:146-151`）。
+- 排序 `order` 升序、缺省 0、平手按注册顺序。
 - `id` **没有命名空间校验**（核心自己就用裸 id），但它是路径，换 id 等于换入口。
-- `nav.show(id)` 在没接线或没这一项时返回 `false`（`:164-174`）。
+- `nav.show(id)` 在没接线或没这一项时返回 `false`。
 - 页面组件收到 `InvestNavPageProps`（`locale` / `sessionId` / `workspace` / `renderSlot`），
   与首页 tab 一样**不带数据端口**：取数见 [`data-in-ui.md`](./data-in-ui.md)。
 - 注册时如果工作台的壳已经挂好，会立刻 `setPage`，所以注册完就能切过去。
 
 ## 2 · 页面栈（`pages`）
 
-契约 `InvestPagesApi`：`packages/dsh-invest/src/client/invest/pages.ts:57-80`；它是 seam 的
-**可选**成员（`packages/dsh-invest/src/client/invest/types.ts:285`），能力位 `pages` 在
-`features` 里。
+契约是 `InvestPagesApi`；它是 seam 的**可选**成员，能力位 `pages` 在 `features` 里。
 
 | 方法 | 用途 |
 |---|---|
@@ -79,26 +76,23 @@ export function apply(ctx: ClientCtx): void {
 }
 ```
 
-`PageRenderProps`：`params` / `back` / `t` / `locale?` / `sessionId?` / `workspace?` / `sharedId?`
-（`packages/dsh-invest/src/client/invest/pages.ts:29-39`）。**页面自己画 header**（核心导出
-`PageHeader`，`packages/dsh-invest/src/client/index.ts:68`）。
+`PageRenderProps`：`params` / `back` / `t` / `locale?` / `sessionId?` / `workspace?` / `sharedId?`。
+**页面自己画 header**（核心导出 `PageHeader`）。
 
 ### 2.1 三条硬规则
 
 1. **栈只画在右栏 tab 席位。** `PageSeat` 有 `'tab' | 'main'`，但核心只在 tab 席位挂
-   `PageStackView`（`packages/dsh-invest/src/client/components/invest-tab.tsx:328,406-414`）。
-   从左栏全局面板压栈 = 压进一个没在渲染的栈，表现是「点了没反应」。market 的取舍写在
-   `packages/dsh-invest-market/src/client/index.tsx:140-191`：全局面板里改用窗口级浮层。
+   `PageStackView`。从左栏全局面板压栈 = 压进一个没在渲染的栈，表现是「点了没反应」。
+   全局面板里改用窗口级浮层。
 2. **老宿主没有 `pages` 时降级，不抛。** 形状再证
-   （`typeof pages?.register === 'function'`），没有就退回窗口/浮层。现成写法：
-   `packages/dsh-invest-market/src/client/services.ts:54-59` 的 `pagesOf`。
+   （`typeof pages?.register === 'function'`），没有就退回窗口/浮层。
 3. **注册在 `ctx.effect` 里并 catch。** 同 kind 冲突与未知 kind 都是抛错；一个页面注册
    不上，不该让同一个 `apply` 的其它面挂掉。
 
 ### 2.2 与 `openInstrument` 的分工
 
-`invest.openInstrument(id, template?, name?)` 内部就是 `pages.open({ kind: 'instrument', ... })`
-（`packages/dsh-invest/src/client/invest/service.ts:399-415`）。所以：
+`invest.openInstrument(id, template?, name?)` 内部就是 `pages.open({ kind: 'instrument', ... })`。
+所以：
 
 - 只是想打开某只标的 → 用 `openInstrument`，别自己注册 `instrument` 页。
 - 要打开**自己的**整页 → 自己注册 kind，再用 `pages.open`。
@@ -113,8 +107,7 @@ export function apply(ctx: ClientCtx): void {
 2. **`open` 不会静默失败**：未知 kind 直接抛，所以先 `registration(kind)` 或保证先注册。
 3. **`pages` 与 `openInstrument` 的可用性要分开探测**：`openInstrument` 返回 `false` 时
    页面栈其实可能还在（它内部的门是构造参数，不是 `invest.pages`）。
-4. **Esc / 焦点归还 / 滚动都在栈里**（`packages/dsh-invest/src/client/pages/page-stack-view.tsx:76-98`），
-   页面里不要再写一份。
+4. **Esc / 焦点归还 / 滚动都在栈里**，页面里不要再写一份。
 
 ## 4 · 验证
 
@@ -125,4 +118,5 @@ invest.nav.register({ id: 'acme', order: 40, title: () => 'Acme', component: …
 // 页面栈：register → open → 断言顶栏标题与正文；back() → 断言回退
 ```
 
-真实页面走 e2e：点开入口 → 断言整页文本 → 按 Esc/返回 → 断言回到原处。
+真实页面：点开入口 → 断言整页文本 → 按 Esc/返回 → 断言回到原处
+（步骤见 [`../08-testing.md`](../08-testing.md) §4）。

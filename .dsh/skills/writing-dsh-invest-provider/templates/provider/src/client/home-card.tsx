@@ -5,7 +5,7 @@
  * 外框（标题、点击、状态点、拖拽把手）也归容器，组件只画 body。
  * 另一半是宿主半的元数据（`src/host/home-card.ts`），两边的 id 必须逐字一致。
  *
- * 规则见 `references/provide-ui/home.md` §3。五种 `data.status` 都要画：
+ * 规则见 https://docs.dsh-invest.com/page-tabs 。五种 `data.status` 都要画：
  * `static` / `loading` / `ready` / `empty` / `error`。
  */
 import { createElement, type ReactElement } from 'react';
