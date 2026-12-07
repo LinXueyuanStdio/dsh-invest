@@ -448,11 +448,11 @@ export interface SymbolSearchPanelProps {
   /** 多选模式的添加目标分组;缺席时添加按钮禁用。 */
   readonly groupId?: string;
   /** 单选模式:选中一个标的。 */
-  readonly onPick?: (instrumentId: string, entry: SymbolSearchEntry) => void;
+  readonly onPick?: (entry: SymbolSearchEntry) => void;
   /** 打开时已经选中的标的(多选模式);可传 `venue:ticker` 或裸 ticker。 */
   readonly initialSelected?: readonly string[];
-  /** 通用多选确认;给定时不写自选,只把选中的 instrumentId 交回调用方。 */
-  readonly onConfirm?: (instrumentIds: readonly string[], entries: readonly SymbolSearchEntry[]) => void;
+  /** 通用多选确认;给定时不写自选,只把选中的目录行交回调用方。 */
+  readonly onConfirm?: (entries: readonly SymbolSearchEntry[]) => void;
   /** 通用确认按钮文案;缺省用「加入」的计数文案。 */
   readonly confirmLabel?: string;
   /**
@@ -1814,7 +1814,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   /** 单选模式:把一行交给调用方(首页打开详情,不在这里退栈/关窗)。 */
   const pickEntry = useCallback((entry: SymbolSearchEntry): void => {
-    props.onPick?.(entry.instrumentId, entry);
+    props.onPick?.(entry);
   }, [props.onPick]);
 
   useEffect(() => {
@@ -1868,7 +1868,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       byId.get(instrumentId) ?? [...byId.values()].find((entry) => entry.ticker === instrumentId);
     if (props.onConfirm !== undefined) {
       props.onConfirm(
-        [...selected],
         [...selected].flatMap((instrumentId) => {
           const entry = entryOfId(instrumentId);
           return entry === undefined ? [] : [entry];

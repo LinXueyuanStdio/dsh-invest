@@ -134,9 +134,9 @@ export function SymbolSearchPicker(props: SymbolSearchPickerProps): ReactElement
       mode="dialog"
       selection={props.multiple ? 'multiple' : 'single'}
       initialSelected={props.selected}
-      onPick={(_instrument, entry) => { props.onConfirm([pickOf(entry)]); }}
+      onPick={(entry) => { props.onConfirm([pickOf(entry)]); }}
       onConfirm={props.multiple
-        ? (_instruments, entries) => {
+        ? (entries) => {
           const seen = new Set<string>();
           const picks: SymbolSearchPick[] = [];
           for (const entry of entries) {
