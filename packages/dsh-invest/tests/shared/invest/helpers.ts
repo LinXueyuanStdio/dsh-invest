@@ -5,6 +5,8 @@ export function sampleManifest(over: Partial<VenueManifest> = {}): VenueManifest
   return {
     id: 'sse',
     display: { zh: '上交所 ETF', en: 'SSE ETFs' },
+    assetClass: 'etf',
+    marketType: 'stock',
     markets: [{
       family: 'etf',
       display: { zh: '沪市 ETF', en: 'SSE ETF' },

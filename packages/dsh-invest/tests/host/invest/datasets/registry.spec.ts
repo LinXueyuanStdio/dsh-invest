@@ -81,6 +81,19 @@ describe('dataset registry', () => {
     expect(registry.info().map((one) => one.hasSubscribe)).toEqual([false, false]);
   });
 
+  it('rejects a dataset without a bilingual title or with an unknown delivery', () => {
+    const registry = createDatasetRegistry({ warn: () => {} });
+    const brokenTitle = { id: 'x:no-title', title: { zh: '标题', en: ' ' }, read: async () => ({ rows: [] }) } as unknown as Parameters<
+      typeof registry.provide
+    >[0];
+    expect(() => registry.provide(brokenTitle)).toThrow(/title\.en/);
+    const brokenDelivery = { ...provider('x:delivery'), delivery: 'later' } as unknown as Parameters<
+      typeof registry.provide
+    >[0];
+    expect(() => registry.provide(brokenDelivery)).toThrow(/delivery/);
+    expect(registry.info()).toEqual([]);
+  });
+
   it('rejects a provider without a read function', () => {
     const registry = createDatasetRegistry({ warn: () => {} });
     // 绕过类型：provider 可能来自未经 tsconfig 检查的子插件（运行期值才是真相）。

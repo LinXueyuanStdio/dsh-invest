@@ -232,7 +232,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
         const replacement = ccxtManifests(SOURCES.filter((source) => source.id === venueId), byId, credentialStore)[0];
         if (replacement === undefined) continue;
         try {
-          handle.replace(replacement);
+          handle.replace({ ...replacement, plugin: PLUGIN_NAME });
         } catch (error) {
           warn(`${PLUGIN_NAME} curated 源 ${venueId} 的执行切面未注册:${describeError(error)}`);
         }

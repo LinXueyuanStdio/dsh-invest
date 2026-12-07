@@ -28,6 +28,7 @@ import { validateManifest, type ExistingVenue } from './shared/invest/validation
 
 export type { ExistingVenue } from './shared/invest/validation.ts';
 import { sanitizePluginIcon } from './shared/sources.ts';
+import { isAssetClass } from './shared/market/ids.ts';
 
 /** 一条一致性检查。 */
 export interface VenueCheck {
@@ -209,6 +210,19 @@ export function describeVenue(
           }
           requireText(manifest, `stream.caps.connKey(${where})`, key);
         }
+      }
+    },
+  });
+
+  checks.push({
+    name: 'assetClass / marketType 显式声明',
+    run() {
+      if (!isAssetClass(manifest.assetClass)) {
+        fail(manifest, `assetClass 必须显式声明（缺省会被当成 crypto），收到 ${JSON.stringify(manifest.assetClass)}`);
+      }
+      const marketTypes = ['spot', 'perp', 'future', 'option', 'stock', 'fx'] as const;
+      if (manifest.marketType === undefined || !(marketTypes as readonly string[]).includes(manifest.marketType)) {
+        fail(manifest, `marketType 必须显式声明，收到 ${JSON.stringify(manifest.marketType)}`);
       }
     },
   });

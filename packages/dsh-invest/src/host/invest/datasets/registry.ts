@@ -148,6 +148,22 @@ export function createDatasetRegistry(options: DatasetRegistryOptions = {}): Dat
     if (provider.plugin !== undefined && (typeof provider.plugin !== 'string' || provider.plugin.trim() === '')) {
       throw new Error(`dataset: '${provider.id}' 的 plugin 必须是非空包名`);
     }
+    const localized = (field: string, value: unknown): void => {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new Error(`dataset: '${provider.id}' 的 ${field} 必须是双语对象`);
+      }
+      for (const locale of ['zh', 'en'] as const) {
+        const text = (value as Record<string, unknown>)[locale];
+        if (typeof text !== 'string' || text.trim() === '') {
+          throw new Error(`dataset: '${provider.id}' 的 ${field}.${locale} 必须是非空字符串`);
+        }
+      }
+    };
+    localized('title', provider.title);
+    if (provider.description !== undefined) localized('description', provider.description);
+    if (provider.delivery !== undefined && provider.delivery !== 'latest' && provider.delivery !== 'journal') {
+      throw new Error(`dataset: '${provider.id}' 的 delivery 只能是 latest 或 journal`);
+    }
     // 版本声明：current 必须自洽，声明了旧版本就必须能投影（见 schema.ts）。
     assertVersionDeclaration(provider);
   };

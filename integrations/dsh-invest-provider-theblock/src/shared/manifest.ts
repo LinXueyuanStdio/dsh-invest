@@ -52,6 +52,8 @@ export function theblockManifest(options: TheBlockDetailOptions = {}): VenueMani
     id: VENUE_ID,
     display: DETAIL_LABEL,
     description: VENUE_DESCRIPTION,
+    assetClass: 'crypto',
+    marketType: 'spot',
     markets: [],
     facets: { detail: theblockDetailFacet(options) },
   };

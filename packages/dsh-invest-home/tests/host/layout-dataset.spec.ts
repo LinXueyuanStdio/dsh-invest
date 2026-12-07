@@ -147,6 +147,7 @@ describe('控制面身份与读', () => {
 
     expect(provider).toMatchObject({
       id: 'dsh-invest-home:layout',
+      plugin: 'dsh-invest-home',
       control: true,
       minIntervalMs: 0,
       cacheTtlMs: 0,

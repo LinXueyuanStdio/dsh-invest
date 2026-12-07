@@ -106,6 +106,10 @@ describe('applyWith', () => {
     }
     const gate = manifests.find((entry) => entry.id === venue('gate'))!;
     expect(gate.order).toBe(100);
+    // 发现回来后的 replace 不能把 curated 的归属丢掉：provider 状态表按它分组。
+    for (const id of CURATED_IDS) {
+      expect(manifests.find((entry) => entry.id === id)?.plugin).toBe('dsh-invest-provider-ccxt');
+    }
   });
 
 
