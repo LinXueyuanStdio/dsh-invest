@@ -523,9 +523,13 @@ export function instrumentKeyOf(instrument: OrderInstrumentRef): string {
   return `${instrument.venue.toLowerCase()}\u0000${(instrument.market ?? '').toLowerCase()}\u0000${ticker}`;
 }
 
-/** 人读的标的标签，只用于展示与诊断；拼法走 `instrumentSymbolOf`。 */
+/** 人读的标的标签，只用于展示与诊断；多市场 venue 带上市场键，否则现货与永续同名。 */
 export function instrumentLabelOf(instrument: OrderInstrumentRef): string {
-  return instrumentSymbolOf({ venue: instrument.venue, ticker: instrument.ticker });
+  return instrumentSymbolOf({
+    venue: instrument.venue,
+    ticker: instrument.ticker,
+    ...(instrument.market === undefined || instrument.market === '' ? {} : { market: instrument.market }),
+  });
 }
 
 /** 执行/风控使用的价格：限价取限价，市价取参考价。 */

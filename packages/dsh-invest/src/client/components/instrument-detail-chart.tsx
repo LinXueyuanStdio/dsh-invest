@@ -48,7 +48,6 @@ import { stripWorkspaceThemeEchoes } from '../chart/config-theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from '../chart/vela-locale.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
-import { detailTargetOfVelaSymbol } from '../chart/vela-symbol.ts';
 import { DETAIL_BARS, loadDetailBars } from '../detail-bars.ts';
 import { preloadDepthFor, visibleBarsBetween } from '../detail-preload.ts';
 import { createDetailChartStateApi, type DetailChartStateApi } from '../detail-chart-state.ts';
@@ -163,8 +162,8 @@ export interface InstrumentDetailChartProps {
    * 只用于过滤周期条:过滤后为空时保留全部档位(fail open)。
    */
   readonly supportedTimeframes?: readonly string[];
-  /** 结构化身份（venue/ticker/market/assetClass）；分时用它建 subject，不解析 symbol。 */
-  readonly target?: InstrumentDetailTarget;
+  /** 结构化身份；分时用它建 subject，不解析 symbol。 */
+  readonly target: InstrumentDetailTarget;
   /** 详情图表状态数据库客户端；缺省自建。 */
   readonly stateApi?: DetailChartStateApi;
   /** chart.* 动作换标的:由页面把 id/ticker 映射到自己的选择器。 */
@@ -222,7 +221,7 @@ function chartProviderOf(
   const startLive = (): void => {
     if (paused || live !== undefined || liveQuery === undefined) return;
     const { ticker, timeframe, onBar } = liveQuery;
-    const identity = marketOfTicker(ticker, market);
+    const identity = marketOfTicker(ticker, market, venue);
     // Hub 的 stream caps 用契约层周期（1d/60m），Vela 的 D/60 要先换算。
     const resolution = timeframeOfVela(timeframe) ?? timeframe;
     live = sharedMarketStream().subscribe({
@@ -342,8 +341,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     if (status === 'empty' || status === 'error') terminal = status;
     options.onStatus?.(status, message);
   };
-  const venue = options.venue ?? detailTargetOfVelaSymbol(options.symbol).venue ?? '';
-  if (venue === '') throw new Error(`无法解析标的:${options.symbol}`);
+  const venue = options.venue ?? '';
+  if (venue === '') throw new Error(`详情图缺少 venue:${options.symbol}`);
   const pausable = chartProviderOf(venue, options.market, (status, message) => { report(status, message); });
   /*
    * VelaWorkspace 才是图表 tab 的完整壳:多 cell 内核、topbar、画线、回放、
@@ -767,21 +766,14 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const upColor = props.upColor ?? schemeColors.up;
   const downColor = props.downColor ?? schemeColors.down;
 
-  /*
-   * 结构化身份优先（详情页的 target）；只有老调用方没给 target、或 target 缺
-   * 字段时才回退到 symbol 的解析结果。有结构就不解析串。
-   */
   const target = props.target;
-  const parsed = target?.venue === undefined || target?.ticker === undefined
-    ? detailTargetOfVelaSymbol(symbol)
-    : undefined;
-  const venue = target?.venue ?? parsed?.venue ?? '';
-  const ticker = target?.ticker ?? parsed?.ticker ?? symbol;
+  const venue = target.venue ?? '';
+  const ticker = target.ticker;
   const intradaySubject: IntradaySubject = {
     venue,
     ticker,
-    ...(target?.market === undefined ? {} : { market: target.market }),
-    ...(target?.assetClass === undefined ? {} : { type: target.assetClass }),
+    ...(target.market === undefined ? {} : { market: target.market }),
+    ...(target.assetClass === undefined ? {} : { type: target.assetClass }),
   };
 
   // 分时的 venue 元数据：时钟/通道/1m 支持；写进入口表。
@@ -814,7 +806,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     let cancelled = false;
     setStateReady(false);
     setSavedState(undefined);
-    void stateApi.load(venue, ticker, target?.market).then((state) => {
+    void stateApi.load(venue, ticker, target.market).then((state) => {
       if (!cancelled) setSavedState(state);
     }).catch(() => {
       if (!cancelled) setSavedState(undefined);
@@ -822,7 +814,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       if (!cancelled) setStateReady(true);
     });
     return () => { cancelled = true; };
-  }, [venue, ticker, target?.market, stateApi]);
+  }, [venue, ticker, target.market, stateApi]);
 
   // 周期列表:注入优先;否则按 venue 的 `/sources` 投影读一次。**读不到就放全部**,
   // 但只有真正读完了才建图 —— 否则 topbar 会先用 5 档占位、随后换一份支持列表。
@@ -915,9 +907,9 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       try {
         const chart = await create(container, {
           symbol,
-          ...(target?.venue === undefined ? {} : { venue: target.venue }),
-          ...(target?.ticker === undefined ? {} : { ticker: target.ticker }),
-          ...(target?.market === undefined ? {} : { market: target.market }),
+          venue,
+          ticker,
+          ...(target.market === undefined ? {} : { market: target.market }),
           timeframe,
           timeframes: availableTimeframes,
           favoriteTimeframes: availableTimeframes,
@@ -933,7 +925,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           },
           onStateChange: (state) => {
             if (disposed) return;
-            void stateApi.save(venue, ticker, target?.market, state).catch(() => { /* 持久化失败不挡图 */ });
+            void stateApi.save(venue, ticker, target.market, state).catch(() => { /* 持久化失败不挡图 */ });
           },
         });
         if (disposed || !mountedRef.current) {
@@ -955,7 +947,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       const current = chartRef.current;
       const state = current?.getState?.();
       if (state !== undefined) {
-        void stateApi.save(venue, ticker, target?.market, state).catch(() => { /* 持久化失败不挡图 */ });
+        void stateApi.save(venue, ticker, target.market, state).catch(() => { /* 持久化失败不挡图 */ });
       }
       current?.destroy();
       chartRef.current = undefined;
@@ -963,7 +955,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
     };
     // currentTimeframe 只作为初始周期读一次;顶栏之后自己换周期,不触发重建。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, target?.market, stateApi]);
+  }, [symbol, timeframesKey, timeframesReady, stateReady, savedState, attempt, props.mobile, props.createChart, onStatus, venue, ticker, target.market, stateApi]);
 
   /*
    * 实例的 chart port：挂载时交给 controller，卸载时收回。port 的每个方法都读

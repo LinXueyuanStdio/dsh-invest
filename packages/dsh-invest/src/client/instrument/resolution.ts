@@ -9,7 +9,8 @@
  */
 
 import type { AssetClass } from '../../shared/market/ids.ts';
-import { marketOfKey } from '../../shared/invest/identity.ts';
+import { marketOfKey, type MarketFamily, type MarketIdentity } from '../../shared/invest/identity.ts';
+import { marketIdentityIn } from '../chart/venue-market.ts';
 import { detailIdentityOf } from '../detail-model.ts';
 import type {
   CatalogPort,
@@ -88,11 +89,16 @@ function familyOfMarket(market: string | undefined): string | undefined {
   return marketOfKey(market)?.family;
 }
 
-function familyOfVenue(marketType: string | undefined, markets: readonly string[] | undefined): string | undefined {
-  const direct = familyOfMarket(marketType);
+function familyOfVenue(info: {
+  readonly marketType?: string;
+  readonly markets?: readonly string[];
+  readonly marketIdentities?: Readonly<Record<string, MarketIdentity>>;
+} | undefined): MarketFamily | undefined {
+  if (info === undefined) return undefined;
+  const direct = marketIdentityIn(info, info.marketType)?.family;
   if (direct !== undefined) return direct;
-  for (const market of markets ?? []) {
-    const family = familyOfMarket(market);
+  for (const market of info.markets ?? []) {
+    const family = marketIdentityIn(info, market)?.family;
     if (family !== undefined) return family;
   }
   return undefined;
@@ -200,9 +206,7 @@ export async function resolveTemplate(options: ResolveTemplateOptions): Promise<
     if (venueInfo !== undefined) {
       facts = {
         ...(venueInfo.assetClass === undefined ? {} : { assetClass: venueInfo.assetClass }),
-        ...(familyOfVenue(venueInfo.marketType, venueInfo.markets) === undefined
-          ? {}
-          : { family: familyOfVenue(venueInfo.marketType, venueInfo.markets)! }),
+        ...(familyOfVenue(venueInfo) === undefined ? {} : { family: familyOfVenue(venueInfo)! }),
         source: 'venue',
       };
     }

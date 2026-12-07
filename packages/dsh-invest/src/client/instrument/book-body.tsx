@@ -177,7 +177,7 @@ function bookPresentationOf(
 /** 盘口内容。 */
 export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
   const parsed = detailIdentityOf(ctx.target);
-  const market = marketOfTicker(parsed.ticker, ctx.target.market);
+  const market = marketOfTicker(parsed.ticker, ctx.target.market, parsed.venue);
   const bookMarket = bookMarketOf(ctx.target.assetClass);
   const identity = [
     parsed.venue,

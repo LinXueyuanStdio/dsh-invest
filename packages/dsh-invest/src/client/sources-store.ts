@@ -22,6 +22,7 @@
 import { withSessionHeader } from './session.ts';
 import type { DefaultInstrument, PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
 import { normalizeVenueClock, type ProviderVenueCapabilities } from '../shared/venue-clock.ts';
+import { MARKET_FAMILIES, type ContractSpec, type MarketFamily, type MarketIdentity } from '../shared/invest/identity.ts';
 import type { VenueCaps } from '../shared/invest/projection.ts';
 import type { LocalizedText } from '../shared/locale.ts';
 
@@ -241,6 +242,7 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
   const defaultMarket = typeof record['defaultMarket'] === 'string' && record['defaultMarket'].trim() !== ''
     ? record['defaultMarket'].trim()
     : undefined;
+  const marketIdentities = marketIdentitiesOf(record['marketIdentities']);
   const ticks = ticksOf(record['ticks']);
   return {
     id,
@@ -249,6 +251,7 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
     ...(displayName === undefined ? {} : { displayName }),
     ...(requiresApiKey === undefined ? {} : { requiresApiKey }),
     ...(markets.length === 0 ? {} : { markets }),
+    ...(marketIdentities === undefined ? {} : { marketIdentities }),
     ...(defaultMarket === undefined ? {} : { defaultMarket }),
     ...(ticks === undefined ? {} : { ticks }),
     ...(clock === undefined ? {} : { clock }),
@@ -256,6 +259,48 @@ function venueInfoOf(value: unknown): ProviderVenueInfo | undefined {
     ...(capabilities === undefined ? {} : { capabilities }),
     ...(caps === undefined ? {} : { caps }),
   };
+}
+
+/** 合约条款；形状不认时 undefined（由调用方决定丢整条市场声明）。 */
+function contractOf(value: unknown): ContractSpec | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const margin = record['margin'];
+  const settle = typeof record['settle'] === 'string' ? record['settle'].trim() : '';
+  if ((margin !== 'linear' && margin !== 'inverse') || settle === '') return undefined;
+  const expiry = typeof record['expiry'] === 'number' && Number.isFinite(record['expiry']) ? record['expiry'] : undefined;
+  const strike = typeof record['strike'] === 'number' && Number.isFinite(record['strike']) ? record['strike'] : undefined;
+  const right = record['right'] === 'call' || record['right'] === 'put' ? record['right'] : undefined;
+  return {
+    margin,
+    settle,
+    ...(expiry === undefined ? {} : { expiry }),
+    ...(strike === undefined ? {} : { strike }),
+    ...(right === undefined ? {} : { right }),
+  };
+}
+
+/**
+ * 市场键 → 结构身份。
+ *
+ * 表是宿主投影来的声明，形状不对的条目整条丢掉；合约段坏了也丢整条，
+ * 否则「永续少了 contract」会被下游当成不带条款的市场。
+ */
+function marketIdentitiesOf(value: unknown): Readonly<Record<string, MarketIdentity>> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const out: Record<string, MarketIdentity> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    const market = key.trim();
+    if (market === '' || typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+    const record = raw as Record<string, unknown>;
+    const family = record['family'];
+    if (typeof family !== 'string' || !(MARKET_FAMILIES as readonly string[]).includes(family)) continue;
+    const hasContract = 'contract' in record;
+    const contract = hasContract ? contractOf(record['contract']) : undefined;
+    if (hasContract && contract === undefined) continue;
+    out[market] = { family: family as MarketFamily, ...(contract === undefined ? {} : { contract }) };
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
 }
 
 /** 每市场最小变动；键必须是非空字符串，值必须是两个正数。 */

@@ -11,7 +11,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { ChartInstrument } from '../../shared/document.ts';
 import type { AssetClass } from '../../shared/market/ids.ts';
-import type { MarketFamily } from '../../shared/invest/identity.ts';
+import type { MarketFamily, MarketIdentity } from '../../shared/invest/identity.ts';
 import type { DetailSection } from '../../shared/detail.ts';
 import type { MarketApi } from '../../shared/chart-contributions/types.ts';
 import type { DetailSectionState } from '../detail-model.ts';
@@ -429,6 +429,7 @@ export interface VenueInfo {
   readonly assetClass?: AssetClass;
   readonly marketType?: string;
   readonly markets?: readonly string[];
+  readonly marketIdentities?: Readonly<Record<string, MarketIdentity>>;
 }
 
 /** 读取 venue 投影；失败返回 undefined。 */

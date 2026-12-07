@@ -56,7 +56,7 @@ import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
-import { marketIdentityOfKey, venueMarketOf } from './venue-market.ts';
+import { marketIdentityIn, venueMarketOf } from './venue-market.ts';
 
 /** fetch 响应的最小切面。 */
 export interface FetchResponseLike {
@@ -289,7 +289,11 @@ function metaOf(venueId: string): ProviderVenueInfo | undefined {
  * @returns 声明里含 `prediction` 市场时为 true。
  */
 export function hostVenueIsPrediction(venueId: string): boolean {
-  return metaOf(venueId)?.markets?.includes('prediction') === true;
+  const meta = metaOf(venueId);
+  if (meta?.marketIdentities !== undefined) {
+    return Object.values(meta.marketIdentities).some((identity) => identity.family === 'prediction');
+  }
+  return meta?.markets?.includes('prediction') === true;
 }
 
 /**
@@ -1150,7 +1154,7 @@ export function createHostProvider(
        * 按 `marketType` 取会把两者读成同一个市场。
        */
       const view = identityOf(ticker);
-      const identity = (view.market === undefined ? undefined : marketIdentityOfKey(view.market))
+      const identity = marketIdentityIn(meta, view.market)
         ?? (meta === undefined ? undefined : venueMarketOf(meta));
       const off = live.subscribe({
         venue: venueId,

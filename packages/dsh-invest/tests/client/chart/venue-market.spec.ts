@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bareTickerOf,
+  marketIdentityIn,
   marketIdentityOfKey,
   marketKeysOf,
   selectedMarketOf,
@@ -52,6 +53,27 @@ describe('marketIdentityOfKey', () => {
     for (const key of ['', '  ', 'perp', 'usdt', 'linear', 'linear-', 'future-usdt-20250101', 'option-linear-usdt']) {
       expect(marketIdentityOfKey(key), key).toBeUndefined();
     }
+  });
+});
+
+describe('marketIdentityIn', () => {
+  const info = {
+    marketIdentities: {
+      'linear-usdt': { family: 'perp' as const, contract: { margin: 'linear' as const, settle: 'USDT' } },
+    },
+  };
+
+  it('优先读 venue 投影声明给的结构身份', () => {
+    expect(marketIdentityIn(info, 'linear-usdt')).toEqual({
+      family: 'perp',
+      contract: { margin: 'linear', settle: 'USDT' },
+    });
+  });
+
+  it('有声明表时不认识的键返回 undefined，没有表才退回规范键解码', () => {
+    expect(marketIdentityIn(info, 'spot')).toBeUndefined();
+    expect(marketIdentityIn(undefined, 'linear-usdt')?.family).toBe('perp');
+    expect(marketIdentityIn(info, '  ')).toBeUndefined();
   });
 });
 

@@ -13,7 +13,7 @@
  * @module dsh-invest-watchlist/host/dynamic
  */
 
-import { instrumentRefKey } from 'dsh-invest/identity';
+import { instrumentRefKey, instrumentSymbolOf } from 'dsh-invest/identity';
 import type { DynamicSourceInfo, DynamicSourceLabel } from '../shared/dynamic.ts';
 import { compileFilter, filterCandidates } from './filter.ts';
 import type {
@@ -644,17 +644,13 @@ export async function buildCandidates(
     for (const row of visible) {
       const ticker = row.ticker.trim();
       if (ticker === '') continue;
-      const id = `${source}:${ticker}`;
-      if (!rowsById.has(id)) {
-        rowsById.set(id, {
-          source,
-          row,
-          quoteKey: instrumentRefKey({
-            venue: source,
-            ticker,
-            ...(row.market === undefined ? {} : { market: row.market }),
-          }),
-        });
+      const quoteKey = instrumentRefKey({
+        venue: source,
+        ticker,
+        ...(row.market === undefined ? {} : { market: row.market }),
+      });
+      if (!rowsById.has(quoteKey)) {
+        rowsById.set(quoteKey, { source, row, quoteKey });
       }
     }
   }
@@ -685,13 +681,17 @@ export async function buildCandidates(
   }
   const quotedBySource = new Map<string, number>();
   const candidates: DynamicCandidate[] = [];
-  for (const [id, { source, row, quoteKey }] of rowsById) {
+  for (const [, { source, row, quoteKey }] of rowsById) {
     const quote = quotes.get(quoteKey);
     if (quote === undefined) continue;
     quotedBySource.set(source, (quotedBySource.get(source) ?? 0) + 1);
     const ticker = row.ticker.trim();
     candidates.push({
-      instrumentId: id,
+      instrumentId: instrumentSymbolOf({
+        venue: source,
+        ticker,
+        ...(row.market === undefined ? {} : { market: row.market }),
+      }),
       provider: source,
       ...(row.market === undefined ? {} : { market: row.market }),
       code: ticker,

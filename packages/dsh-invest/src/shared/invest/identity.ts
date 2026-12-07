@@ -108,6 +108,17 @@ export interface SeriesKey extends InstrumentRef {
 export type MarketKey = string;
 
 /**
+ * 市场键的结构身份：family + 可选合约条款。
+ *
+ * 声明方（manifest）本来就知道这两者，wire 上直接带它们，消费方不必用
+ * {@link marketOfKey} 把键解回来。
+ */
+export interface MarketIdentity {
+  readonly family: MarketFamily;
+  readonly contract?: ContractSpec;
+}
+
+/**
  * 校验并返回一个 venue id。
  * @param raw - 原始 id。
  * @returns trim 后的 id。

@@ -84,6 +84,7 @@ describe('InstrumentDetailChart', () => {
     const view = mount(
       <InstrumentDetailChart
         symbol="binance:BTCUSDT"
+        target={{ venue: 'binance', ticker: 'BTCUSDT' }}
         locale="zh"
         supportedTimeframes={TIMEFRAMES}
         stateApi={api}
@@ -128,7 +129,7 @@ describe('InstrumentDetailChart', () => {
     const createChart = readyCreate(made.handle);
     const api = stateApi({ charts: [{ timeframe: '60' }] });
     const view = mount(
-      <InstrumentDetailChart symbol="binance:BTCUSDT" locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} createChart={createChart} />,
+      <InstrumentDetailChart symbol="binance:BTCUSDT" target={{ venue: 'binance', ticker: 'BTCUSDT' }} locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} createChart={createChart} />,
     );
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     const options = createChart.mock.calls[0]?.[1] as DetailChartOptions;
@@ -142,7 +143,7 @@ describe('InstrumentDetailChart', () => {
     const made = fakeChart();
     const createChart = readyCreate(made.handle);
     const view = mount(
-      <InstrumentDetailChart symbol="binance:BTCUSDT" locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={stateApi()} createChart={createChart} />,
+      <InstrumentDetailChart symbol="binance:BTCUSDT" target={{ venue: 'binance', ticker: 'BTCUSDT' }} locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={stateApi()} createChart={createChart} />,
     );
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     const options = createChart.mock.calls[0]?.[1] as DetailChartOptions;
@@ -157,11 +158,11 @@ describe('InstrumentDetailChart', () => {
     const createChart = readyCreate(made.handle);
     const api = stateApi();
     const view = mount(
-      <InstrumentDetailChart symbol="binance:BTCUSDT" locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} upColor="#f6465d" downColor="#0ecb81" createChart={createChart} />,
+      <InstrumentDetailChart symbol="binance:BTCUSDT" target={{ venue: 'binance', ticker: 'BTCUSDT' }} locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} upColor="#f6465d" downColor="#0ecb81" createChart={createChart} />,
     );
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     view.rerender(
-      <InstrumentDetailChart symbol="binance:BTCUSDT" locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} upColor="#0ecb81" downColor="#f6465d" createChart={createChart} />,
+      <InstrumentDetailChart symbol="binance:BTCUSDT" target={{ venue: 'binance', ticker: 'BTCUSDT' }} locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} upColor="#0ecb81" downColor="#f6465d" createChart={createChart} />,
     );
     await flush(async () => { await Promise.resolve(); });
     expect(made.setColors).toHaveBeenLastCalledWith('#0ecb81', '#f6465d');
@@ -177,7 +178,7 @@ describe('InstrumentDetailChart', () => {
         return made.handle;
       });
     const view = mount(
-      <InstrumentDetailChart symbol="binance:BTCUSDT" locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={stateApi()} createChart={createChart} />,
+      <InstrumentDetailChart symbol="binance:BTCUSDT" target={{ venue: 'binance', ticker: 'BTCUSDT' }} locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={stateApi()} createChart={createChart} />,
     );
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(view.query('[data-testid="instrument-detail-chart-error"]')?.textContent).toContain('上游不可用');
@@ -197,7 +198,7 @@ describe('InstrumentDetailChart', () => {
       return made.handle;
     });
     const view = mount(
-      <InstrumentDetailChart symbol="binance:BTCUSDT" locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={stateApi()} createChart={createChart} />,
+      <InstrumentDetailChart symbol="binance:BTCUSDT" target={{ venue: 'binance', ticker: 'BTCUSDT' }} locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={stateApi()} createChart={createChart} />,
     );
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(view.query('[data-testid="instrument-detail-chart-empty"]')?.textContent).toContain('还没有 K 线');
@@ -213,7 +214,7 @@ describe('InstrumentDetailChart', () => {
     });
     const api = stateApi();
     const view = mount(
-      <InstrumentDetailChart symbol="binance:BTCUSDT" locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} createChart={createChart} />,
+      <InstrumentDetailChart symbol="binance:BTCUSDT" target={{ venue: 'binance', ticker: 'BTCUSDT' }} locale="zh" supportedTimeframes={TIMEFRAMES} stateApi={api} createChart={createChart} />,
     );
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(api.save).toHaveBeenCalledWith('binance', 'BTCUSDT', undefined, { charts: [{ timeframe: 'D', priceStyle: 'line' }] });

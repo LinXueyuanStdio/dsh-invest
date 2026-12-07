@@ -9,6 +9,7 @@
  */
 
 import type { LocalizedText } from './locale.ts';
+import type { MarketIdentity, MarketKey } from './invest/identity.ts';
 import type { ProviderVenueCapabilities, VenueClock } from './venue-clock.ts';
 import type { VenueCaps } from './invest/projection.ts';
 
@@ -51,6 +52,13 @@ export interface ProviderVenueInfo {
   readonly marketType?: 'spot' | 'perp' | 'future' | 'option' | 'stock' | 'fx';
   /** manifest 声明的规范市场键；多市场 venue 靠它区分，不再猜 marketType。 */
   readonly markets?: readonly string[];
+  /**
+   * 市场键 → 结构身份（family + 可选合约条款）。
+   *
+   * 声明方是 manifest，投影时一并带上；消费方要 family/contract 就直接读这张表，
+   * 不必再用 `marketOfKey` 把键解回来。
+   */
+  readonly marketIdentities?: Readonly<Record<MarketKey, MarketIdentity>>;
   /** 未限定市场时的默认市场。 */
   readonly defaultMarket?: string;
   /**

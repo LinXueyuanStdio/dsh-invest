@@ -101,11 +101,11 @@ export function isPriceCandleCandidate(candidate: OverlayCandidate): boolean {
 
 /**
  * 当前图的标的能不能作为叠加的底图。
- * @param symbol - 图表标的（`venue[:market]:ticker`）。
+ * @param instrument - 图表标的的结构化身份。
  * @returns 不是预测市场时为 true。
  */
-export function chartIsPriceCandle(symbol: string): boolean {
-  return !hostVenueIsPrediction(instrumentOfVelaSymbol(symbol)?.venue ?? '');
+export function chartIsPriceCandle(instrument: { readonly venue?: string } | undefined): boolean {
+  return !hostVenueIsPrediction(instrument?.venue ?? '');
 }
 
 /** 叠加标的的结构化身份；`market` 只在确实有市场轴时出现。 */
@@ -578,7 +578,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     return out;
   };
 
-  const baseOverlayable = (): boolean => chartIsPriceCandle(context.symbol);
+  const baseOverlayable = (): boolean => chartIsPriceCandle(chartInstrument());
 
   /** 底图的结构身份；优先用登记表，旧串才走解析。 */
   const chartInstrument = (): OverlayInstrument | undefined => context.instrument ?? instrumentOfVelaSymbol(context.symbol);
