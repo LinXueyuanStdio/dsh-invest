@@ -27,7 +27,7 @@ function editorPage(api: ScheduleApi, params: ScheduleEditorPageParams = {}) {
 }
 
 function saveButton(mounted: ReturnType<typeof mount>): HTMLElement | undefined {
-  return mounted.queryAll('.dsh-invest-schedule-form button')
+  return mounted.queryAll('button')
     .find((one) => one.textContent === 'Save' || one.textContent === 'Saving…') as HTMLElement | undefined;
 }
 
@@ -40,7 +40,7 @@ describe('任务编辑器', () => {
     await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
     expect(mounted.query('.dsh-invest-schedule-form-error')?.textContent)
-      .toBe('Title, handler and timing are required.');
+      .toBe('Title and query are required.');
     mounted.unmount();
     store.dispose();
   });
@@ -288,8 +288,9 @@ describe('任务编辑器', () => {
     const { store, element } = editorPage(api, { scope: 'event-alert', handler: 'event-alert' });
     await store.refresh();
     const mounted = mount(element);
-    const chips = mounted.queryAll('[data-handler]').map((one) => one.getAttribute('data-handler'));
-    expect(chips).toEqual(['event-alert']);
+    // 只有一个可选处理器时不再画选择器。
+    expect(mounted.queryAll('[data-handler]')).toHaveLength(0);
+    expect(mounted.query('[data-field="query"]')).not.toBeNull();
     mounted.unmount();
     store.dispose();
   });
@@ -299,9 +300,9 @@ describe('任务编辑器', () => {
     const { store, element } = editorPage(api, { scope: 'schedule', handler: 'test.timing' });
     await store.refresh();
     const mounted = mount(element);
-    const chips = mounted.queryAll('[data-handler]').map((one) => one.getAttribute('data-handler'));
-    expect(chips).toEqual(['test.timing']);
+    expect(mounted.queryAll('[data-handler]')).toHaveLength(0);
     expect(mounted.query('[data-field="query"]')).toBeNull();
+    expect(mounted.queryAll('[data-kind]').length).toBeGreaterThan(0);
     mounted.unmount();
     store.dispose();
   });

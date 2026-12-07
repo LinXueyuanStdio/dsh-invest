@@ -41,6 +41,7 @@ export const SCHEDULE_CSS = `
   color: var(--sch-ink);
   background: var(--sch-bg);
   container-type: inline-size;
+  container-name: dsh-invest;
   font-size: 13px;
   line-height: 1.5;
 }
@@ -834,6 +835,7 @@ export const SCHEDULE_CSS = `
 .dsh-invest-schedule-chip:focus-visible,
 .dsh-invest-schedule-switch:focus-visible,
 .dsh-invest-schedule-link:focus-visible,
+.dsh-invest-schedule-subject-add:focus-visible,
 .dsh-invest-schedule-input:focus-visible,
 .dsh-invest-schedule-textarea:focus-visible {
   outline: 2px solid var(--sch-accent);
@@ -1125,6 +1127,28 @@ export const SCHEDULE_CSS = `
   font-size: 12px;
 }
 
+.dsh-invest-schedule-editor-footer {
+  flex: none;
+  padding: 10px 24px 14px;
+  border-top: 1px solid var(--sch-line);
+  background: var(--sch-bg);
+}
+
+.dsh-invest-schedule-editor-footer-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.dsh-invest-schedule-editor-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* ── 提示条 ─────────────────────────────────────────────── */
 
 .dsh-invest-schedule-notice {
@@ -1262,6 +1286,10 @@ export const SCHEDULE_CSS = `
     padding: 14px 14px 28px;
   }
 
+  .dsh-invest-schedule-editor-footer {
+    padding: 10px 14px 12px;
+  }
+
   .dsh-invest-schedule-field {
     grid-template-columns: 68px minmax(0, 1fr);
   }
@@ -1270,15 +1298,15 @@ export const SCHEDULE_CSS = `
 
 /* ── 事件提醒：表单与命中 ───────────────────────────────── */
 .dsh-invest-schedule-form-section {
-  margin: 4px 0 0;
-  padding-top: 10px;
+  margin: 10px 0 0;
+  padding-top: 14px;
   border-top: 1px solid var(--dsw-alias-border-l1);
 }
 
 .dsh-invest-schedule-form-section-title {
   color: var(--dsw-alias-label-primary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.02em;
 }
 
@@ -1305,6 +1333,42 @@ export const SCHEDULE_CSS = `
   min-width: 0;
 }
 
+.dsh-invest-schedule-subjects-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--sch-line);
+  border-radius: 8px;
+}
+
+.dsh-invest-schedule-subjects-hint {
+  color: var(--sch-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dsh-invest-schedule-subject-add {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px dashed var(--sch-line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sch-ink-soft);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-schedule-subject-add:hover {
+  background: var(--sch-hover);
+  color: var(--sch-ink);
+}
+
 .dsh-invest-schedule-subject {
   display: grid;
   grid-template-columns: minmax(84px, 0.7fr) minmax(0, 1.2fr) minmax(0, 0.8fr) auto auto;
@@ -1315,6 +1379,10 @@ export const SCHEDULE_CSS = `
 
 .dsh-invest-schedule-subject .dsh-invest-schedule-input {
   min-width: 0;
+}
+
+.dsh-invest-schedule-subject .dsh-invest-schedule-select {
+  min-height: 32px;
 }
 
 .dsh-invest-schedule-hits {
@@ -1408,6 +1476,10 @@ export const SCHEDULE_CSS = `
   .dsh-invest-schedule-subject .dsh-invest-schedule-select,
   .dsh-invest-schedule-subject .dsh-invest-schedule-input {
     grid-column: 1 / -1;
+  }
+
+  .dsh-invest-schedule-editor-footer-actions > .dsh-invest-schedule-button {
+    flex: 1 1 0;
   }
 
   .dsh-invest-schedule-hit {
