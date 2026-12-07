@@ -127,3 +127,33 @@ it('keeps a failed turn open without a fold control', () => {
   expect(chat.query('[data-chat-row-slot]')!.hasAttribute('hidden')).toBe(false);
   chat.unmount();
 });
+
+it('hides empty observation turns from the conversation', () => {
+  const base = sessionView();
+  const turns: ExecutorTurnView[] = [
+    {
+      turn: 1, anchorSeq: 2, turnSeq: 2, tickSeq: 2, time: 2, status: 'closed',
+      reason: 'heartbeat', steps: 1, endSeq: 3,
+    },
+    {
+      turn: 2, anchorSeq: 5, turnSeq: 5, tickSeq: 5, time: 5, status: 'closed',
+      reason: 'completed', steps: 2, endSeq: 7,
+    },
+  ];
+  const activity = [
+    { seq: 1, time: 1, type: 'scheduler/tick', data: { cause: 'push', evaluated: 3 } },
+    { seq: 2, time: 2, type: 'cycle/start', data: { turn: 1, cycleId: 'cy_1', stimulus: { kind: 'clock', cause: 'bar' } } },
+    { seq: 3, time: 3, type: 'cycle/end', data: { turn: 1, cycleId: 'cy_1', reason: 'heartbeat', counts: { steps: 1, evaluated: 3, fired: 0 } } },
+    { seq: 4, time: 4, type: 'scheduler/tick', data: { cause: 'manual', evaluated: 0 } },
+    { seq: 5, time: 5, type: 'cycle/start', data: { turn: 2, cycleId: 'cy_2', stimulus: { kind: 'clock', cause: 'push' } } },
+    { seq: 6, time: 6, type: 'action/call', data: { turn: 2, actionId: 'a1', name: 'order.place', actor: 'agent', admission: 'next-step', target: { kind: 'compose' } } },
+    { seq: 7, time: 7, type: 'cycle/end', data: { turn: 2, cycleId: 'cy_2', reason: 'completed', counts: { steps: 2, evaluated: 0, fired: 1 } } },
+  ];
+  const view = { ...base, turns, approvals: [], activity };
+  const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} conversation={conversationOf(view, turns)} />);
+  const controls = chat.queryAll('[data-chat-turn-control]');
+  expect(controls).toHaveLength(1);
+  expect(chat.query('[data-chat-row-turn="1"]')).toBeNull();
+  expect(chat.query('[data-chat-row-turn="2"]')).not.toBeNull();
+  chat.unmount();
+});

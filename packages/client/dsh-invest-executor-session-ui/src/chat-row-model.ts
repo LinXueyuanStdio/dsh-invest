@@ -895,20 +895,40 @@ export function buildChatRows(
     const accountId = text(data['accountId']) || text(data['account']) || text(target?.['accountId']);
     return accountId === '' || selectedAccountIds.includes(accountId);
   };
+  /*
+   * 空轮次的 cycle 事件不进对话；轮次本身仍留在视图里给轨迹页。
+   * 用 turnSeq/endSeq 精确匹配，避免误伤有动作的同 seq 区间。
+   */
+  const emptyTurnSeqs = new Set<number>();
+  for (const turn of view.turns ?? []) {
+    if (turn.status !== 'closed') continue;
+    if (turn.reason !== 'heartbeat' && turn.reason !== 'completed') continue;
+    if (turn.steps === undefined || turn.steps > 1) continue;
+    if (turn.anchorSeq !== undefined) emptyTurnSeqs.add(turn.anchorSeq);
+    if (turn.turnSeq !== undefined) emptyTurnSeqs.add(turn.turnSeq);
+    if (turn.endSeq !== undefined) emptyTurnSeqs.add(turn.endSeq);
+  }
+  const visibleActivity = emptyTurnSeqs.size === 0
+    ? activity
+    : activity.filter((event) => !(
+      (event.type === 'cycle/start' || event.type === 'cycle/end' || event.type === 'scheduler/tick')
+      && emptyTurnSeqs.has(event.seq)
+    ));
+
   const approvals = new Map<string, ChatRow>();
   for (const approval of view.approvals) approvals.set(approval.actionId, approvalRow(t, approval, view));
   /** 待审批的 actionId 只留审批线程；已裁决的审批还要留动作本身，才看得到谁在什么之上做的决定。 */
   const pendingApprovalIds = new Set(view.approvals.filter((approval) => approval.outcome === undefined).map((approval) => approval.actionId));
   const approvalIds = new Set(approvals.keys());
-  if (activity.length > 0) {
+  if (visibleActivity.length > 0) {
     const results = new Map<string, string>();
-    for (const event of activity) {
+    for (const event of visibleActivity) {
       if (event.type !== 'action/result') continue;
       const data = objectOf(event.data) ?? {};
       const actionId = text(data['actionId']);
       if (actionId !== '' && text(data['status']) !== '') results.set(actionId, text(data['status']));
     }
-    const rows = activity.filter(keep)
+    const rows = visibleActivity.filter(keep)
       .map((event) => activityRow(t, event, view, results))
       .filter((row): row is ChatRow => row !== undefined && (row.actionId === undefined || !pendingApprovalIds.has(row.actionId)));
     // 审批是独立事实:即使同一个 actionId 已经有动作气泡,也要画出审批线程。
