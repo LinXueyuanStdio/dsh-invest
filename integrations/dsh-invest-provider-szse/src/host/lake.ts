@@ -11,7 +11,6 @@
  */
 
 import type { Bar, BarSource, BarRequest, FetchJson, InstrumentFile, MarketCalendar, Timeframe } from 'dsh-invest';
-import { instrumentSymbolOf } from 'dsh-invest/identity';
 import { MAX_LIMIT, SITE_BASE } from '../shared/descriptor.ts';
 import { fetchCatalog } from './catalog.ts';
 import { LEGACY_A_SHARE_HOLIDAYS } from './legacy-holidays.ts';
@@ -70,7 +69,6 @@ export function createSzseEtfDriver(http: FetchJson, now: () => number = Date.no
       const instruments = await fetchCatalog(http, { base: SITE_BASE });
       return instruments.map((one) => ({
         schemaVersion: 1,
-        instrumentId: instrumentSymbolOf({ venue: 'szse', ticker: one.code }),
         venue: 'szse',
         marketType: LAKE_MARKET_TYPE,
         symbol: one.code,

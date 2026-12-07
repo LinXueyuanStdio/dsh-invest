@@ -84,7 +84,6 @@ describe('createTencentStockDriver', () => {
     expect(await driver.listInstruments()).toEqual([
       {
         schemaVersion: 1,
-        instrumentId: 'tencent:stock:600519',
         venue: 'tencent',
         marketType: 'stock',
         symbol: '600519',
@@ -95,7 +94,6 @@ describe('createTencentStockDriver', () => {
       },
       {
         schemaVersion: 1,
-        instrumentId: 'tencent:stock:000001',
         venue: 'tencent',
         marketType: 'stock',
         symbol: '000001',

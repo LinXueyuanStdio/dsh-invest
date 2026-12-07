@@ -67,7 +67,6 @@ execution: {
 - 账户不是单独注册表：一次交易所连接派生只读账户卡与数据源卡。
 - 密钥由 provider 自己写 DSH 官方凭据域；核心不保存交易所密钥，接口不返回明文。
 - 出站走 `scope.egress(connectionId)`；不要直接 `fetch`，否则会绕过代理、探针与出口 IP。
-- `instrumentIdOf(ticker)` 把行情面 ticker 映射到交易面 instrumentId；缺省时界面按 ticker 猜，容易把现货和永续搞混。
 
 ## 失败与重试
 

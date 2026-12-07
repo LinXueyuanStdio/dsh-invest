@@ -51,13 +51,6 @@
       "count": 1
     },
     {
-      "file": "integrations/dsh-invest-provider-binance/src/host/detail.ts",
-      "rule": "eslint(no-unused-vars)",
-      "hash": "5e7aefdcd22dc644",
-      "line": "function binanceSymbolOf(raw: string): string | undefined {",
-      "count": 1
-    },
-    {
       "file": "integrations/dsh-invest-provider-binance/src/host/private-stream.ts",
       "rule": "eslint(no-unused-vars)",
       "hash": "9555fb5271d6c232",

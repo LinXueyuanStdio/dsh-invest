@@ -195,7 +195,6 @@ export interface InstrumentListing {
 /** `instrument.json`。 */
 export interface InstrumentFile {
   readonly schemaVersion: 1;
-  readonly instrumentId: string;
   readonly venue: string;
   readonly marketType: string;
   readonly symbol: string;

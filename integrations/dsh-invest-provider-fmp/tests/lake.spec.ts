@@ -137,7 +137,7 @@ describe('createFmpDriver', () => {
     }
   });
 
-  it('listInstruments 从目录建 instrument.json,instrumentId 是 fmp:stock:<symbol>', async () => {
+  it('listInstruments 从目录建 instrument.json,身份是 venue/marketType/symbol', async () => {
     const fake = fakeHttp((url) => {
       if (url.endsWith('/stock-list')) {
         return { status: 200, body: [{ symbol: 'AAPL', companyName: 'Apple Inc.' }] };
@@ -147,7 +147,7 @@ describe('createFmpDriver', () => {
     });
     const driver = createFmpDriver(fake.http, { auth: fixedAuth(), now: () => NOW });
     const instruments = await driver.listInstruments();
-    expect(instruments.map((one) => one.instrumentId)).toEqual(['fmp:stock:AAPL', 'fmp:stock:VOO']);
+    expect(instruments.map((one) => [one.venue, one.marketType, one.symbol])).toEqual([['fmp', 'stock', 'AAPL'], ['fmp', 'stock', 'VOO']]);
     expect(instruments[0]).toMatchObject({
       schemaVersion: 1,
       venue: 'fmp',

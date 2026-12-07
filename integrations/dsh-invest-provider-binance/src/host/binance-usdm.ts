@@ -8,7 +8,6 @@
  */
 
 import type { BarPage, BarRequest, BarSource, DataKind, FetchJson, VenueErrorKind } from 'dsh-invest';
-import { instrumentSymbolOf } from 'dsh-invest/identity';
 import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { COINM_BASE } from '../shared/descriptor.ts';
@@ -76,7 +75,6 @@ export function fromExchangeInfo(item: unknown, marketType: DerivativeMarket = L
     : (typeof record['contractStatus'] === 'string' ? record['contractStatus'] : 'UNKNOWN');
   return instrumentFileOf({
     schemaVersion: 1,
-    instrumentId: instrumentSymbolOf({ venue: 'binance', market: marketType, ticker: symbol }),
     venue: 'binance',
     marketType,
     symbol,

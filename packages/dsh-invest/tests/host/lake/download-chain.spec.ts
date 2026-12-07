@@ -95,7 +95,6 @@ interface FakeDriverOptions {
 function fakeDriver(options: FakeDriverOptions): VenueDriver & Partial<MarketMeta> {
   const instruments: InstrumentFile[] = options.symbols.map((symbol) => ({
     schemaVersion: 1,
-    instrumentId: `fake:${options.marketType}:${symbol}`,
     venue: 'fake',
     marketType: options.marketType,
     symbol,

@@ -13,7 +13,7 @@
 
 import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { instrumentKeyOf } from './paths.ts';
+import { seriesKeyOfParts } from './paths.ts';
 import type { LakeCache, SeriesKey } from './types.ts';
 
 import type { InstrumentFile, InstrumentListing } from '../../shared/lake/driver.ts';
@@ -40,7 +40,7 @@ function optionalNumber(record: Record<string, unknown>, name: string): number |
 export function instrumentFileOf(raw: unknown): InstrumentFile | undefined {
   if (!isRecord(raw)) return undefined;
   if (raw['schemaVersion'] !== 1) return undefined;
-  for (const key of ['instrumentId', 'venue', 'marketType', 'symbol', 'status']) {
+  for (const key of ['venue', 'marketType', 'symbol', 'status']) {
     if (typeof raw[key] !== 'string' || raw[key] === '') return undefined;
   }
   if (!Array.isArray(raw['listings'])) return undefined;
@@ -64,7 +64,6 @@ export function instrumentFileOf(raw: unknown): InstrumentFile | undefined {
 
   return {
     schemaVersion: 1,
-    instrumentId: raw['instrumentId'] as string,
     venue: raw['venue'] as string,
     marketType: raw['marketType'] as string,
     symbol: raw['symbol'] as string,
@@ -79,7 +78,7 @@ export function instrumentFileOf(raw: unknown): InstrumentFile | undefined {
 }
 
 function instrumentPath(root: string, key: SeriesKey): string {
-  instrumentKeyOf(key);
+  seriesKeyOfParts(key);
   return join(root, key.venue, key.marketType, key.symbol, 'instrument.json');
 }
 

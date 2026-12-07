@@ -41,17 +41,6 @@ export interface AdaptTradingExecutorInput {
 const SECRET = /(token|api[_-]?key|secret|password|authorization|cookie)\s*[:=]\s*\S+/gi;
 
 /**
- * 订单标的的结构化身份。
- *
- * 票据给的是执行器自己的写法（`BTC/USDT`、`0700.HK`），多数是裸 ticker；只有调用方
- * 显式写了 `VENUE[:MARKET]:TICKER` 才拆。市场键前缀（`linear-usdt:`）不是这个
- * 执行器的 venue，会落到「裸 ticker」分支交给适配器自己的语法处理。
- * @param raw - 动作里的 `instrument`。
- * @param venue - 这个执行器的 venue（pluginId）。
- * @param marketType - 执行器的规范市场键；动作只给裸 ticker 时用它补市场轴。
- * @returns 结构化的标的；空串时 undefined。
- */
-/**
  * 下单参数里的结构化标的。
  *
  * `instrument` 只接受 `{ venue, ticker, market? }`：身份由调用方一路带下来，

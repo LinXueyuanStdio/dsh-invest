@@ -29,7 +29,6 @@ import { chunkRanges, fetchDailyBars } from './daily.ts';
 import { classifyFmpLakeError } from './errors.ts';
 import { bar, TF_MS, type Bar } from './lake-types.ts';
 import { US_STOCK_CALENDAR } from '../shared/calendar.ts';
-import { instrumentSymbolOf } from 'dsh-invest/identity';
 import { fmpSymbolOf } from './symbol.ts';
 import { parseIntraday } from './parse.ts';
 import { intradayUrl } from './url.ts';
@@ -90,7 +89,6 @@ const INTRADAY_TIMEFRAMES: readonly Timeframe[] = ['1m', '5m', '15m', '30m', '1h
 function instrumentOf(entry: CatalogEntry): InstrumentFile {
   return {
     schemaVersion: 1,
-    instrumentId: instrumentSymbolOf({ venue: SOURCE_ID, market: LAKE_MARKET_TYPE, ticker: entry.ticker }),
     venue: SOURCE_ID,
     marketType: LAKE_MARKET_TYPE,
     symbol: entry.ticker,

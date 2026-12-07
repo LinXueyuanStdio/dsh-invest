@@ -13,10 +13,9 @@ describe('lake types', () => {
   });
 
   it('dataFor 把 INT64 列写成 bigint', () => {
-    const cols = dataFor('trade', [bar(1_729_900_800_000, 1, 2, 0, 1.5)], 'binance:usdm:BTCUSDT');
+    const cols = dataFor('trade', [bar(1_729_900_800_000, 1, 2, 0, 1.5)]);
     const byName = new Map(cols.map((c) => [c.name, c]));
     expect(typeof byName.get('eventTime')?.data[0]).toBe('bigint');
-    expect(byName.get('instrumentId')?.data[0]).toBe('binance:usdm:BTCUSDT');
     expect(byName.get('rev')?.data[0]).toBe(-1n);
     expect(byName.get('kt')?.data[0]).toBe(-1n);
   });

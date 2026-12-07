@@ -19,7 +19,6 @@ import type {
   VenueErrorKind,
 } from 'dsh-invest';
 import type { MarketCalendar } from 'dsh-invest';
-import { instrumentSymbolOf } from 'dsh-invest/identity';
 import { DAILY_BASE_URL, SOURCE_ID } from '../shared/descriptor.ts';
 import { USER_AGENT } from '../shared/datasets.ts';
 import { fetchWithHostFallback } from './kline-hosts.ts';
@@ -102,7 +101,6 @@ function instrumentOf(instrument: TencentInstrument): InstrumentFile | undefined
   if (instrument.type !== 'equity') return undefined;
   return {
     schemaVersion: 1,
-    instrumentId: instrumentSymbolOf({ venue: SOURCE_ID, market: LAKE_MARKET_TYPE, ticker: instrument.ticker }),
     venue: SOURCE_ID,
     marketType: LAKE_MARKET_TYPE,
     symbol: instrument.ticker,

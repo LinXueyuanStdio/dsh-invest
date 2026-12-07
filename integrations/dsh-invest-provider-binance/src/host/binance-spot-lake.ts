@@ -9,7 +9,6 @@
  */
 
 import type { Bar, BarPage, BarRequest, BarSource, FetchJson, InstrumentFile } from 'dsh-invest';
-import { instrumentSymbolOf } from 'dsh-invest/identity';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
@@ -79,7 +78,6 @@ export function fromSpotExchangeInfo(item: unknown): InstrumentFile | undefined 
 
   return instrumentFileOf({
     schemaVersion: 1,
-    instrumentId: instrumentSymbolOf({ venue: 'binance', market: 'spot', ticker: symbol }),
     venue: 'binance',
     marketType: 'spot',
     symbol,

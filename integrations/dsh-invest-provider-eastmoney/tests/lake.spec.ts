@@ -70,8 +70,8 @@ describe('createEastmoneyEtfDriver', () => {
   it('同一代码在不同 venue 的 lake 身份不串', async () => {
     const sh = await createEastmoneyEtfDriver('eastmoney.sh.etf', catalogHttp(), () => NOW).listInstruments();
     const sz = await createEastmoneyEtfDriver('eastmoney.sz.etf', catalogHttp(), () => NOW).listInstruments();
-    expect(sh[0]!.instrumentId).toBe('eastmoney.sh.etf:etf:510050');
-    expect(sz[0]!.instrumentId).toBe('eastmoney.sz.etf:etf:159915');
+    expect(sh[0]).toMatchObject({ venue: 'eastmoney.sh.etf', marketType: 'etf', symbol: '510050' });
+    expect(sz[0]).toMatchObject({ venue: 'eastmoney.sz.etf', marketType: 'etf', symbol: '159915' });
     expect(sh[0]!.venue).not.toBe(sz[0]!.venue);
   });
 
@@ -80,7 +80,6 @@ describe('createEastmoneyEtfDriver', () => {
     // 单 venue 只收本市场代码；深市 159915 属于 eastmoney.sz。
     expect(files.map((one) => one.symbol)).toEqual(['510050']);
     expect(files[0]).toMatchObject({
-      instrumentId: 'eastmoney.sh.etf:etf:510050',
       venue: 'eastmoney.sh.etf',
       marketType: 'etf',
       name: '上证50ETF',
