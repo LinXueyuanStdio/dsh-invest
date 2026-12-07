@@ -443,7 +443,7 @@ describe('ExecutorSessionLauncher', () => {
     await toBacktest(view);
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     expect(readBars).toHaveBeenCalledWith(expect.objectContaining({
-      venue: 'binance', ticker: 'BTCUSDT', timeframe: '1h', limit: 1000,
+      venue: 'binance', ticker: 'BTC/USDT', timeframe: '1h', limit: 1000,
       from: expect.any(Number), to: expect.any(Number),
     }));
     expect(runBacktest).toHaveBeenCalledWith(expect.objectContaining({ sources: ['BINANCE'], initialCash: 10000 }));

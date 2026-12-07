@@ -90,9 +90,9 @@ describe('trendTickerOf', () => {
 
 describe('tickerOfTarget', () => {
   it('只读核心补齐的结构化 ticker，不再拆 instrumentId', () => {
-    expect(tickerOfTarget({ instrumentId: 'eastmoney.sh.etf:510050', ticker: '510050' })).toBe('510050');
-    expect(tickerOfTarget({ instrumentId: 'eastmoney.sh.etf:WRONG', ticker: '510050' })).toBe('510050');
-    expect(tickerOfTarget({ instrumentId: 'eastmoney.sh.etf:510050', ticker: '' })).toBeUndefined();
+    expect(tickerOfTarget({ ticker: '510050' })).toBe('510050');
+    expect(tickerOfTarget({ ticker: '510050' })).toBe('510050');
+    expect(tickerOfTarget({ ticker: '' })).toBeUndefined();
   });
 });
 

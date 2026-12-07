@@ -124,12 +124,16 @@ export interface QuoteBatchState {
   readonly code?: string;
   readonly message?: string;
   retry(): void;
+  /** 按结构化标的取一行；键的口径留在这一层，调用方不自己拼。 */
+  quoteOf(target: QuoteRowInput): WatchlistQuote | undefined;
 }
 
 function quoteBatchStateOf(
   state: NeedState<QuoteBatchValue>,
   keys: readonly string[],
 ): QuoteBatchState {
+  const quoteOf = (target: QuoteRowInput): WatchlistQuote | undefined =>
+    state.status === 'ready' ? state.value.byId.get(instrumentRefKey(target)) : undefined;
   if (state.status === 'ready') {
     return {
       status: 'ready',
@@ -137,6 +141,7 @@ function quoteBatchStateOf(
       missing: state.value.missing,
       stale: state.stale,
       retry: state.retry,
+      quoteOf,
     };
   }
   if (state.status === 'empty') {
@@ -146,6 +151,7 @@ function quoteBatchStateOf(
       missing: new Set(keys),
       stale: false,
       retry: state.retry,
+      quoteOf,
     };
   }
   if (state.status === 'error') {
@@ -157,6 +163,7 @@ function quoteBatchStateOf(
       code: state.code,
       message: state.message,
       retry: state.retry,
+      quoteOf,
     };
   }
   return {
@@ -165,6 +172,7 @@ function quoteBatchStateOf(
     missing: new Set(keys),
     stale: false,
     retry: state.retry,
+    quoteOf,
   };
 }
 
@@ -204,7 +212,7 @@ export function useQuoteBatch(
   const keys = useMemo(() => rows.map((row) => instrumentRefKey(row)), [rows]);
   return useMemo(
     () => (keys.length === 0
-      ? { status: 'empty', byId: EMPTY_QUOTE_MAP, missing: new Set<string>(), stale: false, retry: noop }
+      ? { status: 'empty', byId: EMPTY_QUOTE_MAP, missing: new Set<string>(), stale: false, retry: noop, quoteOf: () => undefined }
       : quoteBatchStateOf(state, keys)),
     [state, keys],
   );

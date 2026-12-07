@@ -40,7 +40,6 @@ function MarketLayout(
   return createElement('section', {
     className: `dsh-invest-instrument-detail is-${ctx.variant} market-detail`,
     'data-testid': 'instrument-detail-page',
-    'data-symbol': ctx.target.instrumentId,
     'data-template': ctx.template,
   },
   slots.header(),
@@ -90,7 +89,6 @@ function EtfTemplate(
   return createElement('section', {
     className: `dsh-invest-instrument-detail is-${ctx.variant} dsh-invest-market-etf-detail`,
     'data-testid': 'instrument-detail-page',
-    'data-symbol': ctx.target.instrumentId,
     'data-template': ctx.template,
   },
   slots.header(),

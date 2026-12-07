@@ -15,7 +15,7 @@
  * @module dsh-invest-provider-fmp/host/fmp-paper
  */
 
-import { instrumentKeyOf } from 'dsh-invest';
+import { instrumentKeyOf } from 'dsh-invest/identity';
 import type {
   ExecutorScope,
   HoldingView,

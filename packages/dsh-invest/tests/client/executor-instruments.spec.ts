@@ -117,7 +117,7 @@ it('出生名单排在最前：目录冷启动时票据仍默认本市场的标�
     venue: 'binance',
     rows: [],
     marketType: 'linear-usdt',
-    preferred: ['BTC/USDT'],
+    preferred: [{ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }],
   });
   expect(list.map((entry) => entry.symbol)).toEqual(['BTC/USDT']);
   expect(list[0]).toMatchObject({ venue: 'binance', market: 'linear-usdt' });
@@ -128,7 +128,7 @@ it('出生名单已在目录里时复用它那一行，不重复', () => {
     venue: 'binance',
     rows: ROWS,
     marketType: 'linear-usdt',
-    preferred: ['BTC/USDT:USDT'],
+    preferred: [{ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' }],
   });
   expect(list[0]).toMatchObject({ symbol: 'BTC/USDT:USDT', market: 'linear-usdt' });
   expect(list.filter((entry) => entry.symbol === 'BTC/USDT:USDT')).toHaveLength(1);

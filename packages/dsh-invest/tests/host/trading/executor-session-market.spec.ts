@@ -16,7 +16,7 @@ const ACCOUNT: ComposedAccount = {
   venue: 'binance',
   accountId: 'a1',
   accountRef: 'vault:a1',
-  instruments: ['BTC/USDT', 'ETH/USDT'],
+  instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }, { venue: 'binance', ticker: 'ETH/USDT' }],
 };
 
 function handleOf(id: string, accounts: readonly ComposedAccount[] = [ACCOUNT]): ExecutorSessionHandle {
@@ -29,7 +29,7 @@ function rawHandleOf(id: string, accounts: readonly ComposedAccount[]): Executor
   return {
     id,
     header: {
-      v: 3, kind: 'header', sessionId: id, seq: 0, createdAt: 1, by: 'human',
+      v: 4, kind: 'header', sessionId: id, seq: 0, createdAt: 1, by: 'human',
       timezone: 'UTC', restore: 'auto', agents: [], accounts, policies: {}, generation: 1,
     },
   } as unknown as ExecutorSessionHandle;
@@ -109,13 +109,16 @@ it('subscribes every declared instrument once and lists them through seriesOf', 
   market.dispose();
 });
 
-it('parses venue/market prefixes in header instruments once', () => {
+it('uses structured header instruments without parsing ids', () => {
   const { subscriptions, live } = fakeLive();
   const { host } = fakeHost();
   const market = createExecutorSessionMarket({ live: () => live, host });
   market.attach(handleOf('exs_prefix', [{
     ...ACCOUNT,
-    instruments: ['binance:BTCUSDT', 'linear-usdt:ETHUSDT'],
+    instruments: [
+      { venue: 'binance', ticker: 'BTCUSDT' },
+      { venue: 'binance', market: 'linear-usdt', ticker: 'ETHUSDT' },
+    ],
   }]));
 
   expect(subscriptions.map((entry) => entry.query)).toEqual([
@@ -155,7 +158,14 @@ it('skips empty instruments and unknown sessions stay unsubscribed', () => {
   const { subscriptions, live } = fakeLive();
   const { host } = fakeHost();
   const market = createExecutorSessionMarket({ live: () => live, host, timeframe: '5m' });
-  market.attach(rawHandleOf('exs_1', [{ ...ACCOUNT, instruments: ['', '///', 'BTC/USDT'] }]));
+  market.attach(rawHandleOf('exs_1', [{
+    ...ACCOUNT,
+    instruments: [
+      { venue: 'binance', ticker: '' },
+      { venue: 'binance', ticker: '///' },
+      { venue: 'binance', ticker: 'BTC/USDT' },
+    ],
+  }]));
 
   expect(subscriptions.map((entry) => entry.query)).toEqual([
     { venue: 'binance', ticker: 'BTCUSDT', timeframe: '5m' },

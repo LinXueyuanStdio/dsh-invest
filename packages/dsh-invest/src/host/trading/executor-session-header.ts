@@ -49,7 +49,7 @@ export function buildExecutorSessionHeader(
   input: ExecutorSessionHeaderInput,
 ): ExecutorSessionHeader {
   const header: ExecutorSessionHeader = {
-    v: 3,
+    v: 4,
     kind: 'header',
     sessionId: input.sessionId,
     seq: 0,

@@ -13,12 +13,12 @@ const ACCOUNT: ComposedAccount = {
   venue: 'binance',
   accountId: 'a1',
   accountRef: 'paper:a1',
-  instruments: ['BTC/USDT'],
+  instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
 };
 
 function header(policyId: string): ExecutorSessionHeader {
   return {
-    v: 3,
+    v: 4,
     kind: 'header',
     sessionId: 'exs_1',
     seq: 0,

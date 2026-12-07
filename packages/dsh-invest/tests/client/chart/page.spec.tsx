@@ -576,7 +576,7 @@ describe('文档来源与降级', () => {
   it('source=default 且没有 binance 源时改选第一个可用源的 defaultInstrument', async () => {
     const tencent = {
       id: 'tencent',
-      defaultInstrument: 'TENCENT:600519',
+      defaultInstrument: { ticker: '600519' },
       venue: {
         id: 'tencent',
         timeframes: ['D'],
@@ -597,7 +597,7 @@ describe('文档来源与降级', () => {
   it('source=default 且 binance 源在场时保留默认标的', async () => {
     const binance = {
       id: 'binance',
-      defaultInstrument: 'BINANCE:BTCUSDT',
+      defaultInstrument: { market: 'spot', ticker: 'BTC/USDT' },
       venue: {
         id: 'binance',
         timeframes: ['D'],
@@ -626,7 +626,7 @@ describe('文档来源与降级', () => {
   it('source=default 时优先选 caps 声明了 history 的源，跳过不能画图的', async () => {
     const noHistory = {
       id: 'catalog-only',
-      defaultInstrument: 'CATALOG:ONLY',
+      defaultInstrument: { ticker: 'ONLY' },
       venue: {
         id: 'catalog-only',
         timeframes: ['D'],
@@ -636,7 +636,7 @@ describe('文档来源与降级', () => {
     };
     const tencent = {
       id: 'tencent',
-      defaultInstrument: 'TENCENT:600519',
+      defaultInstrument: { ticker: '600519' },
       venue: {
         id: 'tencent',
         timeframes: ['D'],

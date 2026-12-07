@@ -50,9 +50,7 @@ export interface ConstituentListRow {
   readonly market?: string;
   /** 权重百分数（0.5 = 0.5%）。 */
   readonly weightPercent?: number;
-  /** 能打开时是 `venue:ticker`；没有映射的行保持不可点。 */
-  readonly instrumentId?: string;
-  /** 结构化身份；与 `instrumentId` 同一份，给了就不再让详情拆串。 */
+  /** 结构化身份；缺 ticker 的行保持不可点。 */
   readonly venue?: string;
   readonly ticker?: string;
 }
@@ -62,17 +60,17 @@ export interface ConstituentListProps {
   readonly rows: readonly ConstituentListRow[];
   readonly t: Translate;
   readonly locale: string;
-  /** 点行；`instrumentId` 已保证存在。 */
-  readonly onOpen?: (row: ConstituentListRow & { readonly instrumentId: string }) => void;
+  /** 点行；调用方保证 ticker 存在。 */
+  readonly onOpen?: (row: ConstituentListRow & { readonly ticker: string }) => void;
   /**
-   * 当前可见块的行情，键是 `venue:ticker`（与 `instrumentId` 同形）。
+   * 当前可见块的行情，键是腾讯代码（`sh600519`）。
    *
    * 不给就不画行情列 —— 美股 ETF 持仓暂时没有批量报价源，宁可少一列，
    * 不要摆一屏 `—`。
    */
   readonly quotes?: ReadonlyMap<string, BatchQuote>;
-  /** 当前可见块能报价的标的（`venue:ticker`）；滚动/搜索后重新上报。 */
-  readonly onSymbolsChange?: (instrumentIds: readonly string[]) => void;
+  /** 当前可见块能报价的标的；滚动/搜索后重新上报。 */
+  readonly onSymbolsChange?: (rows: readonly { readonly venue?: string; readonly ticker: string }[]) => void;
   readonly pageSize?: number;
   readonly searchThreshold?: number;
   /** 过滤后没有匹配行时的说明。 */
@@ -123,7 +121,6 @@ export function openConstituent(
   ctx: DetailContext,
   deps: DetailTabDeps,
   row: {
-    readonly instrumentId: string;
     readonly name: string;
     readonly code: string;
     readonly venue?: string;
@@ -171,8 +168,7 @@ const Row = memo(function Row(props: {
 }): ReactNode {
   const { entry, showWeight, showQuotes, maxWeight, t, locale, quote, onOpen } = props;
   const { row, rank } = entry;
-  const instrumentId = row.instrumentId;
-  const openable = instrumentId !== undefined && onOpen !== undefined;
+  const openable = row.ticker !== undefined && onOpen !== undefined;
   const tone = quote === undefined ? 'flat' : toneOf(quote.changePct);
   const content = (
     <>
@@ -225,14 +221,15 @@ const Row = memo(function Row(props: {
   );
   return (
     <li>
-      {instrumentId !== undefined && onOpen !== undefined ? (
+      {row.ticker !== undefined && onOpen !== undefined ? (
         <button
           type="button"
           className={`dsh-invest-market-constituent-row${showQuotes ? ' is-quoted' : ''}${showWeight ? ' is-weighted' : ''}`}
           data-testid="market-constituent"
-          data-instrument-id={instrumentId}
+          data-venue={row.venue ?? ''}
+          data-ticker={row.ticker}
           aria-label={t('constituents.openRow', { name: row.name, code: row.code })}
-          onClick={() => { onOpen({ ...row, instrumentId }); }}
+          onClick={() => { onOpen({ ...row, ticker: row.ticker! }); }}
         >
           {content}
         </button>
@@ -267,7 +264,7 @@ export function ConstituentList(props: ConstituentListProps): ReactNode {
   const sentinelRef = useRef<HTMLButtonElement | null>(null);
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
-  const openRow = useCallback((row: ConstituentListRow & { readonly instrumentId: string }) => {
+  const openRow = useCallback((row: ConstituentListRow & { readonly ticker: string }) => {
     openRef.current?.(row);
   }, []);
   // `useDetailLocale` 每次渲染都返回新函数；memo 行拿到稳定引用才只在行情变化时重画。
@@ -368,12 +365,16 @@ export function ConstituentList(props: ConstituentListProps): ReactNode {
   const quoteRows = showQuotes
     ? ranked.slice(activeChunk * pageSize, Math.min((activeChunk + 1) * pageSize, loadedCount))
     : [];
-  const symbolsKey = quoteRows
-    .map((entry) => entry.row.instrumentId)
-    .filter((id): id is string => id !== undefined)
+  const quoteTargets = quoteRows.flatMap(({ row }) => (
+    row.ticker === undefined
+      ? []
+      : [{ ...(row.venue === undefined ? {} : { venue: row.venue }), ticker: row.ticker }]
+  ));
+  const symbolsKey = quoteTargets
+    .map((row) => `${row.venue ?? ''}\u0000${row.ticker}`)
     .join(',');
   useEffect(() => {
-    onSymbolsChange?.(symbolsKey === '' ? [] : symbolsKey.split(','));
+    onSymbolsChange?.(quoteTargets);
     // 只认键：父组件用 useCallback 固定了回调；按回调引用比较会在每次行情帧后重报。
   }, [symbolsKey]);
 
@@ -433,7 +434,7 @@ export function ConstituentList(props: ConstituentListProps): ReactNode {
               maxWeight={maxWeight}
               t={translate}
               locale={locale}
-              quote={entry.row.instrumentId === undefined ? undefined : quotes?.get(entry.row.instrumentId)}
+              quote={entry.row.venue === 'tencent' && entry.row.ticker !== undefined ? quotes?.get(entry.row.ticker) : undefined}
               {...(onOpen === undefined ? {} : { onOpen: openRow })}
             />
           ))}

@@ -396,7 +396,6 @@ export interface InvestRouterOptions {
    */
   readonly quotes?: (
     target: {
-      readonly instrumentId: string;
       readonly venue: string;
       readonly ticker: string;
       readonly market?: string;
@@ -1050,14 +1049,12 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       }
       const symbol = ref.ticker;
       const market = ref.market;
-      const instrumentId = ref.ticker;
       /*
        * 先问 `quote` 切面：声明它的源远多于声明 `snapshot` 的源（腾讯、东财、新浪、
        * ccxt、finnhub…都只有 quote）。返回 undefined/抛错才回落到旧快照。
        */
       try {
         const viaQuote = await options.quotes?.({
-          instrumentId,
           venue: resolution.venue.id,
           ticker: symbol,
           ...(market === undefined ? {} : { market }),

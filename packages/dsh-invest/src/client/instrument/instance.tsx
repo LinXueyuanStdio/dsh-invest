@@ -33,6 +33,7 @@ import { createDetailQuoteSlot, DetailQuoteSource, useDetailQuote } from './quot
 import type { Need } from '../mux/needs.ts';
 import { reportDetailTab } from './telemetry.ts';
 import { reportToHost } from '../diagnostics.ts';
+import { detailSymbolOf } from './target.ts';
 import {
   contributionMatchesTemplate,
   type DetailChartContribution,
@@ -267,9 +268,9 @@ export function createInstrumentDetailInstance(
       className: 'dsh-invest-instrument-identity',
       'data-testid': 'instrument-detail-identity',
     },
-    createElement('strong', { className: 'dsh-invest-instrument-name' }, state.target.name ?? state.target.code ?? state.target.instrumentId),
+    createElement('strong', { className: 'dsh-invest-instrument-name' }, state.target.name ?? state.target.code ?? detailSymbolOf(state.target)),
     createElement('span', { className: 'dsh-invest-instrument-meta' },
-      createElement('span', { className: 'dsh-invest-instrument-code' }, state.target.code ?? state.target.instrumentId)));
+      createElement('span', { className: 'dsh-invest-instrument-code' }, state.target.code ?? detailSymbolOf(state.target))));
 
     const pagerButton = (side: 'prev' | 'next'): ReactNode => createElement('button', {
       type: 'button',
@@ -279,7 +280,7 @@ export function createInstrumentDetailInstance(
       title: side === 'prev' ? translate('detail.prev') : translate('detail.next'),
       disabled: state.symbols.length < 2,
       onClick: () => {
-        reportToHost('ui.instrument.pager', { direction: side, from: state.target.instrumentId });
+        reportToHost('ui.instrument.pager', { direction: side, from: detailSymbolOf(state.target) });
         controller.pager(side === 'prev' ? -1 : 1);
       },
     }, createElement(side === 'prev' ? ChevronLeft : ChevronRight, { size: 18, strokeWidth: 1.8, 'aria-hidden': true }));
@@ -329,7 +330,7 @@ export function createInstrumentDetailInstance(
           event.preventDefault();
           const next = event.key === 'Home' ? state.tabs[0] : state.tabs.at(-1);
           if (next !== undefined) {
-            reportDetailTab(state.target.instrumentId, state.tab, next.id);
+            reportDetailTab(state.target, state.tab, next.id);
             controller.setTab(next.id);
           }
           return;
@@ -339,7 +340,7 @@ export function createInstrumentDetailInstance(
         const delta = event.key === 'ArrowRight' ? 1 : -1;
         const next = state.tabs[(at + delta + state.tabs.length) % state.tabs.length];
         if (next !== undefined) {
-          reportDetailTab(state.target.instrumentId, state.tab, next.id);
+          reportDetailTab(state.target, state.tab, next.id);
           controller.setTab(next.id);
         }
       },
@@ -354,7 +355,7 @@ export function createInstrumentDetailInstance(
       'aria-controls': `dsh-invest-instrument-panel-${tab.id}`,
       tabIndex: tab.id === state.tab ? 0 : -1,
       onClick: () => {
-        reportDetailTab(state.target.instrumentId, state.tab, tab.id);
+        reportDetailTab(state.target, state.tab, tab.id);
         controller.setTab(tab.id);
       },
     }, tabLabel(tab.id, tab.title))));

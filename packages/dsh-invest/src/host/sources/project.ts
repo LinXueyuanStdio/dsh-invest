@@ -107,7 +107,7 @@ export function sourceInfoOf(
     ...(manifest.plugin === undefined ? {} : { plugin: manifest.plugin }),
     ...(manifest.order === undefined ? {} : { order: manifest.order }),
     ...(manifest.dynamicScreen === true ? { dynamicScreen: true } : {}),
-    ...(manifest.defaultInstrument === undefined ? {} : { defaultInstrument: manifest.defaultInstrument }),
+    ...(manifest.defaultInstrument === undefined ? {} : { defaultInstrument: { ...manifest.defaultInstrument } }),
     ...(manifest.aliases === undefined ? {} : { aliases: [...manifest.aliases] }),
     ...(venue === undefined || caps === undefined ? {} : { venue: venueInfoOf(venue, manifest, caps, hasStream) }),
   };

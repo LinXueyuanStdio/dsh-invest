@@ -50,7 +50,6 @@ export const PARSER_ALLOW = [
   { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'const parts = parseInstrumentRef(symbol);', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'return (parseInstrumentRef(symbol, declared)?.ticker ?? symbol).trim();', reason: 'Vela 只回传字符串' },
   { file: 'packages/dsh-invest/src/client/chart/vela-symbol.ts', text: 'const parts = parseInstrumentRef(text);', reason: 'Vela 只回传字符串' },
-  { file: 'packages/dsh-invest/src/host/trading/session-instrument.ts', text: 'const parsed = parseInstrumentRef(text);', reason: '会话 header 是持久化输入' },
   { file: 'packages/dsh-invest/src/shared/invest/identity.ts', text: 'const parsed = parseInstrument(text);', reason: '唯一语法实现' },
   { file: 'packages/dsh-invest-canvas/src/client/cards/target.ts', text: 'const ref = parseInstrumentRef(text);', reason: '画布卡片的用户手输配置边界' },
   { file: 'packages/dsh-invest-watchlist/src/client/manual.ts', text: 'const parsed = parseInstrument(text);', reason: '自选手输边界' },
@@ -243,6 +242,10 @@ export const SHAPE_RULES = [
     name: 'segment-regex',
     pattern: /\/\^\(\?:(?:sh|sz|bj)/i,
   },
+  {
+    name: 'venue-prefix-slice',
+    pattern: new RegExp(String.raw`(?:instrumentId|instrument|symbol|ticker)\s*\.\s*startsWith\(\s*['"][A-Za-z0-9_.-]+:`),
+  },
 ];
 
 /**
@@ -302,7 +305,7 @@ export async function shapeBaselineOf() {
 const TEMPLATE_BASELINE = join(ROOT, 'scripts/identity-template-baseline.json');
 
 /** 一行是否用模板拼 `instrumentId`。 */
-const TEMPLATE_ID = /instrumentId\s*[:=]\s*`[^`]*\$\{[^}]*\b(?:venue|provider|venueId)\b[^}]*\}[^`]*:[^`]*\$\{/;
+const TEMPLATE_ID = /instrumentId\s*[:=]\s*`[^`]*\$\{[^}]*\}[^`]*:[^`]*\$\{/;
 
 /**
  * 扫一遍模板拼页面键。

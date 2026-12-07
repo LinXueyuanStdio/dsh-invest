@@ -20,7 +20,7 @@
  */
 
 import { withSessionHeader } from './session.ts';
-import type { PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
+import type { DefaultInstrument, PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
 import { normalizeVenueClock, type ProviderVenueCapabilities } from '../shared/venue-clock.ts';
 import type { VenueCaps } from '../shared/invest/projection.ts';
 import type { LocalizedText } from '../shared/locale.ts';
@@ -305,6 +305,16 @@ function linksOf(value: unknown): readonly PluginLink[] | undefined {
   return links.length === 0 ? undefined : links;
 }
 
+/** `/sources` 的默认标的行 → 结构字段；坏条目丢掉。 */
+function defaultInstrumentOf(value: unknown): DefaultInstrument | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const row = value as Record<string, unknown>;
+  const ticker = typeof row['ticker'] === 'string' ? row['ticker'].trim() : '';
+  if (ticker === '') return undefined;
+  const market = typeof row['market'] === 'string' ? row['market'].trim() : '';
+  return { ticker, ...(market === '' ? {} : { market }) };
+}
+
 /**
  * 原始行 → 完整 `PluginSourceInfo`；坏条目丢掉。
  *
@@ -324,9 +334,7 @@ function projectSourceRows(rows: readonly unknown[]): readonly PluginSourceInfo[
       const description = localizedOf(value['description']);
       const icon = iconOf(value['icon']);
       const links = linksOf(value['links']);
-      const defaultInstrument = typeof value['defaultInstrument'] === 'string' && value['defaultInstrument'].trim() !== ''
-        ? value['defaultInstrument']
-        : undefined;
+      const defaultInstrument = defaultInstrumentOf(value['defaultInstrument']);
       const aliases = Array.isArray(value['aliases'])
         ? value['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
         : [];

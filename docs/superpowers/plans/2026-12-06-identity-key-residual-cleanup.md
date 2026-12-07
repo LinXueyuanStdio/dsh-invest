@@ -352,7 +352,7 @@ git commit -m "fix(trading): 下单 instrumentId 带市场"
 
 ### Task 8: 客户端 target 去掉冗余 instrumentId
 
-**Status:** 市场页的 `OpenInstrumentTarget` 已删掉 `instrumentId`；首页 `HomeOpenTarget` 与核心 `InstrumentOpenTarget` 的同类改动在共享工作区的在途迁移里，未重复修改。
+**Status:** 已完成（2026-12-07）。市场页 `OpenInstrumentTarget`、首页 `HomeCardTarget` 与核心详情 target 都不再带 `instrumentId`。
 
 **Files:**
 - Modify: `packages/dsh-invest-home/src/client/instrument-link.ts`
@@ -369,25 +369,25 @@ git commit -m "fix(trading): 下单 instrumentId 带市场"
 - `OpenInstrumentTarget` 删除 `instrumentId`；页面栈键与展示名由 `venue + ticker` 生成。
 - `HomeOpenTarget` 同上；搜索结果的 `id` 仍可作为 React key，由 `venue/ticker/market` 拼一次，不进入详情入参。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 调用方只给 `{ venue, ticker, market }` 时详情仍能打开；目标对象里没有 `instrumentId` 字段。
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `pnpm --filter dsh-invest-market exec vitest run tests/client/instrument-target.spec.ts`
 Expected: FAIL（类型/断言要求 `instrumentId`）。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 删除各 `instrumentId:` 构造；展示名用 `name ?? ticker`；页面标题用 `venue:ticker` 现拼。
 
-- [ ] **Step 4: 跑测试**
+- [x] **Step 4: 跑测试**
 
 Run: `pnpm --filter dsh-invest-market exec vitest run tests/client/instrument-target.spec.ts`
 Expected: PASS。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/dsh-invest-home/src/client/instrument-link.ts packages/dsh-invest-home/src/client/discover/search.ts packages/dsh-invest-market/src/client/instrument-target.ts packages/dsh-invest-market/src/client/tabs/market-pages.tsx packages/dsh-invest-market/src/client/tabs/global-tab.tsx packages/dsh-invest-market/src/client/tabs/a-share-tab.tsx packages/dsh-invest-market/src/client/types.ts packages/dsh-invest-home/tests/client/discover/hot-card.spec.tsx packages/dsh-invest-market/tests/client/instrument-target.spec.ts
@@ -469,6 +469,18 @@ git commit -m "chore(identity): 收紧残余解析门禁"
 ```
 
 ---
+
+## 2026-12-07 追加：持久化直接存结构
+
+- [x] 会话 header 升到 `v: 4`：`accounts[].instruments` 从 `string[]` 改为 `{ venue, ticker, market? }[]`，订阅不再解析 `venue:` / `market:` 前缀。
+- [x] 回测创建入参从 `instrumentId: string` 改为 `instrument: SessionInstrument`；执行器结果事件同形。
+- [x] manifest / `/sources` 的 `defaultInstrument` 从串改为 `{ ticker, market? }`；图表启动不再解析源声明的串。
+- [x] 核心详情 target 删除 `instrumentId`；展示/遥测串只在 `detailSymbolOf` 出口生成。
+- [x] 报价 Map 统一由 `useQuoteBatch().quoteOf(target)` 取行；东方财富卡片的 `venue:ticker` 取键 bug 修复。
+- [x] 搜索候选的 `instrumentId` 带市场轴，`spot` / `linear-usdt` 同名 ticker 不再合并。
+- [x] 下单迷你图只剥执行器自己的 venue 前缀，不再用通用身份解析。
+- [x] 历史缓存包装层复用数据面的 `resolveIdentity`，不再按全局市场词表另拆一次。
+- [x] 门禁扩展：模板拼身份与 `startsWith('<venue>:')` 也纳入扫描。
 
 ## 最终验收
 

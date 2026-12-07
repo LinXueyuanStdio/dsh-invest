@@ -9,7 +9,7 @@
  * @module dsh-invest-canvas/client/cards/target
  */
 
-import { parseInstrumentRef } from 'dsh-invest/identity';
+import { instrumentSymbolOf, parseInstrumentRef } from 'dsh-invest/identity';
 import type { CanvasKlineCardConfig, CanvasOpenTarget } from '../card-contract.ts';
 
 /**
@@ -61,9 +61,11 @@ export function openTargetOf(value: unknown): CanvasOpenTarget | undefined {
  * @returns 编辑框里的写法。
  */
 export function instrumentRefOf(target: CanvasOpenTarget): string {
-  return target.market === undefined || target.market === ''
-    ? `${target.venue}:${target.ticker}`
-    : `${target.venue}:${target.market}:${target.ticker}`;
+  return instrumentSymbolOf({
+    venue: target.venue,
+    ticker: target.ticker,
+    ...(target.market === undefined || target.market === '' ? {} : { market: target.market }),
+  });
 }
 
 /**

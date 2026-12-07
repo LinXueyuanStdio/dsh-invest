@@ -25,6 +25,7 @@
 import type { ReactNode } from 'react';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
 import { isQuoteFieldId } from '../../shared/invest/quote.ts';
+import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import type { DetailContext, DetailTabContribution, InstrumentDetailSlotRegistry } from '../instrument/types.ts';
 import {
   WATCHLIST_FEATURES,
@@ -243,7 +244,7 @@ function coreTabOf(contribution: WatchlistDetailTabContribution): DetailTabContr
     render: (ctx: DetailContext) => {
       const quote = ctx.quoteHint;
       const item = {
-        id: ctx.target.instrumentId,
+        id: instrumentRefKey({ venue: ctx.target.venue ?? ctx.target.provider ?? '', ticker: ctx.target.ticker, ...(ctx.target.market === undefined ? {} : { market: ctx.target.market }) }),
         venue: ctx.target.venue ?? ctx.target.provider ?? '',
         ticker: ctx.target.ticker,
         ...(ctx.target.market === undefined ? {} : { market: ctx.target.market }),
@@ -255,7 +256,7 @@ function coreTabOf(contribution: WatchlistDetailTabContribution): DetailTabContr
         item,
         ...(quote?.price === undefined ? {} : {
           quote: {
-            key: ctx.target.instrumentId,
+            key: instrumentRefKey({ venue: ctx.target.venue ?? ctx.target.provider ?? '', ticker: ctx.target.ticker, ...(ctx.target.market === undefined ? {} : { market: ctx.target.market }) }),
             price: quote.price,
             prevClose: quote.price,
             pct: quote.changePct ?? 0,

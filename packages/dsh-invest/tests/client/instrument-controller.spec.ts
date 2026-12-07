@@ -247,7 +247,7 @@ describe('InstrumentDetailController: data + visibility', () => {
     expect(firstSignal?.aborted).toBe(true);
     expect(api.news).toHaveBeenCalledTimes(2);
     expect(api.news.mock.calls[1]?.[0]).toMatchObject({ ticker: 'ETHUSDT' });
-    expect(controller.getSnapshot().target.instrumentId).toBe('binance:ETHUSDT');
+    expect(controller.getSnapshot().target).toMatchObject({ venue: 'binance', ticker: 'ETHUSDT' });
   });
 
   test('dispose 幂等：退订、暂停、再调不抛', async () => {
@@ -352,9 +352,9 @@ describe('InstrumentDetailController: header 与 loadMore', () => {
     controller.setTarget({ venue: 'cn', ticker: '1' }, symbols);
     await settle();
     controller.pager(-1);
-    expect(controller.getSnapshot().target.instrumentId).toBe('cn:3');
+    expect(controller.getSnapshot().target).toMatchObject({ venue: 'cn', ticker: '3' });
     controller.pager(1);
-    expect(controller.getSnapshot().target.instrumentId).toBe('cn:1');
+    expect(controller.getSnapshot().target).toMatchObject({ venue: 'cn', ticker: '1' });
     expect(onSelect).toHaveBeenCalled();
   });
 

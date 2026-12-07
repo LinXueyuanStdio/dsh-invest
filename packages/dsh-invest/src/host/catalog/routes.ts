@@ -486,11 +486,7 @@ export async function handleCatalogRoute(
       sendJson(res, 405, { code: 'method-not-allowed', message: '只接受 GET。' });
       return true;
     }
-    /*
-     * 结构化优先：`venue`+`ticker`+`market` 是调用方手里那份身份。`instrument`
-     * 只给外部调用者留的串入口，拆出来的市场段也进查询，不再把 `etf:000021`
-     * 整段当 ticker 去目录里比。
-     */
+    /* 只读 `venue`+`ticker`+`market`；市场段单独进查询，不把它当 ticker 去目录里比。 */
     const parsed = instrumentQueryOf(url.searchParams);
     if (parsed === undefined) {
       sendJson(res, 400, { code: 'bad-args', message: 'instrument 或 venue+ticker 必填。' });

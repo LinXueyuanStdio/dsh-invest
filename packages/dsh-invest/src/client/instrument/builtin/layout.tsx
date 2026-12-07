@@ -65,7 +65,6 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
   return createElement('section', {
     className: `dsh-invest-instrument-detail is-${ctx.variant}`,
     'data-testid': 'instrument-detail-page',
-    'data-symbol': ctx.target.instrumentId,
     'data-variant': ctx.variant,
     'data-tab': state.tab,
     style,

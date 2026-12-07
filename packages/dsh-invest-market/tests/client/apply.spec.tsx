@@ -301,7 +301,7 @@ describe('apply', () => {
 
     const global = all.find((one) => one.id === 'market:global-quote')!;
     expect(global.templates).toEqual(['market:quote']);
-    expect(global.when({ target: { instrumentId: 'sina-global:kospi' } })).toBe(true);
+    expect(global.when({ target: { venue: 'sina-global', ticker: 'kospi' } })).toBe(true);
 
     const related = all.find((one) => one.id === 'market:related-etfs')!;
     expect(related.templates).toEqual(['index']);

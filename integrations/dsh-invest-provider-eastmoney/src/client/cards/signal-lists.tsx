@@ -16,7 +16,7 @@ import {
   IPO_DATASET,
   MONITOR_DATASET,
 } from '../../shared/datasets.ts';
-import { instrumentIdOf, instrumentTargetOf, type InstrumentRowTarget } from '../../shared/descriptor.ts';
+import { instrumentTargetOf, type InstrumentRowTarget } from '../../shared/descriptor.ts';
 import {
   CardBody,
   DASH,

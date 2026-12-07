@@ -312,7 +312,13 @@ function cacheProviders(
 ): Record<string, () => DataProvider> {
   return Object.fromEntries(Object.entries(providers).map(([name, factory]) => [
     name,
-    () => withHistory(name, gate === undefined ? factory() : gateProvider(factory(), gate)),
+    () => {
+      const provider = gate === undefined ? factory() : gateProvider(factory(), gate);
+      const resolveIdentity = (provider as { resolveIdentity?: (ticker: string) => { readonly ticker: string; readonly market?: string } }).resolveIdentity;
+      return withHistory(name, provider, resolveIdentity === undefined
+        ? {}
+        : { identityOf: resolveIdentity.bind(provider) });
+    },
   ]));
 }
 

@@ -1,8 +1,8 @@
 /**
  * 详情目标的归一化。
  *
- * 页面键只在这里派生一次：输入是 venue / market / ticker 三个字段，不读任何
- * 标的串。旧持久化数据缺 ticker 时由 persistence 拒绝，没有拆串兜底。
+ * 身份始终是 venue / market / ticker 三个字段；展示串只在 `detailSymbolOf`
+ * 这一个出口生成。旧持久化数据缺 ticker 时由 persistence 拒绝。
  *
  * @module dsh-invest/client/instrument/target
  */
@@ -18,17 +18,37 @@ export function sameDetailTarget(left: InstrumentDetailTarget, right: Instrument
 }
 
 /**
- * 补齐页面键与规范化后的字段。
+ * 规范化身份字段。
  * @param target - 结构化目标。
- * @returns 归一化后的目标；`instrumentId` 由三个身份字段派生。
+ * @returns 去掉首尾空白的 venue / ticker / market。
  */
 export function detailTargetOf(target: InstrumentDetailTarget): DetailTarget {
   const venue = target.venue?.trim() ?? '';
   const ticker = target.ticker.trim();
+  const market = target.market?.trim();
+  const { venue: _venue, ticker: _ticker, market: _market, ...rest } = target;
   return {
-    ...target,
-    instrumentId: venue === '' ? ticker : instrumentSymbolOf({ venue, ticker, ...(target.market === undefined ? {} : { market: target.market }) }),
+    ...rest,
     ticker,
     ...(venue === '' ? {} : { venue }),
+    ...(market === undefined || market === '' ? {} : { market }),
   };
+}
+
+/**
+ * 详情目标的展示/遥测串。
+ *
+ * 只给 data 属性与 `ui.instrument.*` 的串形属性用；页面内部一律读三个结构字段。
+ * @param target - 详情目标。
+ * @returns `VENUE[:MARKET]:TICKER`；没有 venue 时只返回 ticker。
+ */
+export function detailSymbolOf(target: InstrumentDetailTarget): string {
+  const venue = target.venue?.trim() ?? '';
+  const ticker = target.ticker.trim();
+  if (venue === '') return ticker;
+  return instrumentSymbolOf({
+    venue,
+    ticker,
+    ...(target.market === undefined ? {} : { market: target.market }),
+  });
 }

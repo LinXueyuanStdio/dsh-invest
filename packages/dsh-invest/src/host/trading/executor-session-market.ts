@@ -18,7 +18,6 @@ import type { ComposedAccount } from 'dsh-invest-executor-session-format';
 import type { FeedBar } from '../feed/index.ts';
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { tickerOf } from '../feed/live.ts';
-import { sessionInstrumentOf } from './session-instrument.ts';
 
 export interface ExecutorSessionMarketOptions {
   /** 共享的实时源（与浏览器推送、盯盘共用一条上游）。 */
@@ -103,19 +102,16 @@ function seriesOfAccounts(
   for (const account of accounts) {
     if (account.venue === '') continue;
     for (const instrument of account.instruments) {
-      if (instrument === '') continue;
-      const parsed = sessionInstrumentOf(instrument, account.venue);
-      if (parsed === undefined) continue;
-      const ticker = tickerOf(parsed.ticker);
+      const ticker = tickerOf(instrument.ticker);
       if (ticker === '') continue;
-      const key = keyOf(account.venue, ticker, timeframe, parsed.market);
+      const key = keyOf(instrument.venue, ticker, timeframe, instrument.market);
       if (seen.has(key)) continue;
       seen.add(key);
       series.push({
-        venue: account.venue,
-        instrument: parsed.ticker,
+        venue: instrument.venue,
+        instrument: instrument.ticker,
         timeframe,
-        ...(parsed.market === undefined ? {} : { market: parsed.market }),
+        ...(instrument.market === undefined ? {} : { market: instrument.market }),
       });
     }
   }

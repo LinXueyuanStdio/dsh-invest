@@ -16,7 +16,7 @@ describe('strategySessionDefaults', () => {
       riskMode: undefined,
       providedPolicies: undefined,
     })).toEqual({
-      instruments: ['BTC/USDT'],
+      instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
       risk: {
         version: 1,
         value: { mode: 'human-approval', limits: LIMITS },
@@ -27,13 +27,13 @@ describe('strategySessionDefaults', () => {
   it('lets explicit account instruments, riskMode and provided policy win over the strategy', () => {
     expect(strategySessionDefaults({
       strategy: STRATEGY,
-      accountInstruments: ['SOL/USDT'],
+      accountInstruments: [{ venue: 'binance', ticker: 'SOL/USDT' }],
       riskMode: 'full-access',
       providedPolicies: {
         risk: { version: 2, value: { limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'ETH/USDT' }] } } },
       },
     })).toEqual({
-      instruments: ['SOL/USDT'],
+      instruments: [{ venue: 'binance', ticker: 'SOL/USDT' }],
       risk: {
         version: 2,
         value: { mode: 'full-access', limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'ETH/USDT' }] } },
@@ -59,7 +59,7 @@ describe('strategySessionDefaults', () => {
       accountInstruments: undefined,
       riskMode: undefined,
       providedPolicies: undefined,
-    }).instruments).toEqual(['linear-usdt:BTC/USDT']);
+    }).instruments).toEqual([{ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }]);
   });
 
   it('falls back to full-access and no limits when no strategy is given', () => {

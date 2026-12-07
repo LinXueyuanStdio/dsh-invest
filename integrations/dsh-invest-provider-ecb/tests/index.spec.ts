@@ -42,7 +42,7 @@ describe('apply', () => {
     expect(venues[0]?.assetClass).toBe('fx');
     expect(venues[0]?.facets.catalog).toBeDefined();
     expect(venues[0]?.facets.history).toBeDefined();
-    expect(venues[0]?.defaultInstrument).toBe('ecb.fx:EURUSD');
+    expect(venues[0]?.defaultInstrument).toEqual({ ticker: 'EURUSD' });
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
     expect(venues).toEqual([]);

@@ -19,7 +19,7 @@ import { flush, mount } from './helpers/kit.ts';
 function snapshot(visible: boolean): InstrumentDetailSnapshot {
   return {
     id: 'detail:1',
-    target: { instrumentId: 'binance:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' },
+    target: { venue: 'binance', ticker: 'BTCUSDT' },
     symbols: [],
     template: { id: 'stock', resolvedBy: 'default', status: 'ready' },
     tab: 'core:depth',

@@ -30,7 +30,7 @@ const order = (seq: number, executorId: string, accountId: string): ExecutorEven
 
 function header(sessionId = 's_1'): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 3,
+    v: 4,
     kind: 'header',
     sessionId,
     seq: 0,
@@ -47,7 +47,7 @@ function header(sessionId = 's_1'): ExecutorSessionHeader {
       venue: 'binance',
       accountId: 'acc-1',
       accountRef: 'vault:binance-paper-01',
-      instruments: ['BTC/USDT'],
+      instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
     }],
     policies: {},
     generation: 1,

@@ -51,7 +51,7 @@ export interface TicketInstrumentsInput {
    * 目录冷启动时 `rows` 是空的：没有这份名单，票据会默选到别的市场的标的
    * （盘口订阅首帧永远不来）。出生名单永远属于这个执行器的市场。
    */
-  readonly preferred?: readonly string[];
+  readonly preferred?: readonly TicketInstrumentRef[];
 }
 
 /** 停牌/退市的标的下不了单，也没有盘口。 */
@@ -143,17 +143,17 @@ export function ticketInstrumentsOf(input: TicketInstrumentsInput): readonly Tic
    * 出生名单排在最前：它是这个执行器保证可交易的标的，也是目录冷启动时唯一
    * 可信的「本市场」信号。目录里有这一行就用它的 label 与结构化字段。
    */
-  for (const raw of [...(input.preferred ?? [])].reverse()) {
-    const symbol = raw.trim();
-    if (symbol === '') continue;
-    const index = out.findIndex((entry) => entry.symbol === symbol);
+  for (const preferred of [...(input.preferred ?? [])].reverse()) {
+    const ticker = preferred.ticker.trim();
+    if (ticker === '') continue;
+    const index = out.findIndex((entry) => sameInstrument(entry, preferred));
     const entry = index >= 0
       ? out[index]!
       : {
-        symbol,
-        venue: input.venue,
-        ...(input.marketType === undefined || input.marketType === '' ? {} : { market: input.marketType }),
-        ticker: symbol,
+        symbol: ticker,
+        venue: preferred.venue,
+        ...(preferred.market === undefined ? {} : { market: preferred.market }),
+        ticker,
       };
     if (index >= 0) out.splice(index, 1);
     out.unshift(entry);

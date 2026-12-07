@@ -65,12 +65,12 @@ const GLOBAL_INDEX_OF_EASTMONEY: Readonly<Record<string, string>> = Object.fromE
  *
  * 三个来源：腾讯有图的六个、东财有图的四个、以及只有新浪报价的兜底。
  * 前两者带上 `venue/ticker`：详情页拿到的就是结构，不必再拆 id。兜底那支只有
- * 新浪报价，ticker 就用资产 id（它只用于 header 展示，不拿去请求）。
+ * 新浪报价，用 `sina.world-indices` 作为 detail-only venue，ticker 是资产 id。
  * @param id - `sina:world-indices` 的资产 id。
- * @returns `{ venue?, ticker, template }`；六+四之外走 quote-only。
+ * @returns `{ venue, ticker, template }`；六+四之外走 quote-only。
  */
 export function worldIndexTargetOf(id: string): {
-  readonly venue?: string;
+  readonly venue: string;
   readonly ticker: string;
   readonly template: string;
 } {
@@ -82,35 +82,26 @@ export function worldIndexTargetOf(id: string): {
   if (eastmoney !== undefined) {
     return { venue: 'eastmoney.world', ticker: eastmoney, template: 'market:index' };
   }
-  return { ticker: id, template: 'market:quote' };
+  return { venue: 'sina.world-indices', ticker: id, template: 'market:quote' };
 }
 
 /**
  * 详情 target → 全球指数 id。
  *
- * 有结构（`venue`+`ticker`）时按 venue 与反表求 id，不从 id 里拆；只有旧页面栈
- * 留下的 `{ instrumentId }` 才走字符串兜底。兜底认四种写法：`sina:world-indices:<id>`
- * （quote-only 页）、`tencent.index.world:<CODE>`、旧写法 `tencent.index:<CODE>` 与
- * `eastmoney.world:<CODE>`（有 K 线的指数页）。
- * @param target - 结构化 target 或旧的 `venue:ticker` 串。
+ * 只读结构字段：quote-only 页用 `sina.world-indices`，有 K 线的页用腾讯/东财的
+ * venue 与反表。
+ * @param target - 结构化 target。
  * @returns 全球指数 id；不是全球指数时 undefined。
  */
-export function worldIndexIdOf(target: string | InstrumentTargetLike): string | undefined {
-  const parts = typeof target === 'string' ? undefined : venueTickerOf(target);
-  if (parts !== undefined) {
-    const { venue, ticker } = parts;
-    if (venue === 'tencent.index' || venue === 'tencent.index.world') {
-      return GLOBAL_INDEX_OF_TENCENT[ticker.toUpperCase()];
-    }
-    if (venue === 'eastmoney.world') return GLOBAL_INDEX_OF_EASTMONEY[ticker.toUpperCase()];
+export function worldIndexIdOf(target: InstrumentTargetLike): string | undefined {
+  const parts = venueTickerOf(target);
+  if (parts === undefined) return undefined;
+  const { venue, ticker } = parts;
+  if (venue === 'sina.world-indices') return ticker;
+  if (venue === 'tencent.index' || venue === 'tencent.index.world') {
+    return GLOBAL_INDEX_OF_TENCENT[ticker.toUpperCase()];
   }
-  const text = typeof target === 'string' ? target.trim() : target.instrumentId.trim();
-  const direct = /^sina:world-indices:([a-z0-9-]+)$/i.exec(text);
-  if (direct?.[1] !== undefined) return direct[1];
-  const tencent = /^tencent\.index(?:\.world)?:([A-Za-z0-9.]+)$/.exec(text);
-  if (tencent?.[1] !== undefined) return GLOBAL_INDEX_OF_TENCENT[tencent[1].toUpperCase()];
-  const eastmoney = /^eastmoney\.world:([A-Za-z0-9.]+)$/.exec(text);
-  if (eastmoney?.[1] !== undefined) return GLOBAL_INDEX_OF_EASTMONEY[eastmoney[1].toUpperCase()];
+  if (venue === 'eastmoney.world') return GLOBAL_INDEX_OF_EASTMONEY[ticker.toUpperCase()];
   return undefined;
 }
 
@@ -139,13 +130,12 @@ export function etfInstrumentOf(code: string): InstrumentTargetRef | undefined {
 
 /** 详情 target 里与身份有关的最小形状。 */
 export interface InstrumentTargetLike {
-  readonly instrumentId: string;
   readonly venue?: string;
   readonly ticker?: string;
   readonly market?: string;
 }
 
-/** 结构化 venue/ticker；缺一个就 undefined，不再从 `instrumentId` 拆。 */
+/** 结构化 venue/ticker；缺一个就 undefined。 */
 function venueTickerOf(target: InstrumentTargetLike): { readonly venue: string; readonly ticker: string } | undefined {
   const venue = target.venue?.trim().toLowerCase() ?? '';
   const ticker = target.ticker?.trim() ?? '';
@@ -157,7 +147,7 @@ function venueTickerOf(target: InstrumentTargetLike): { readonly venue: string; 
  *
  * 只认显式市场前缀：`sh000001` 与 `sz399001` 的前缀是身份的一部分，裸 6 位里
  * `000001` 既可能是上证指数也可能是平安银行 —— 猜错会把指数页画成个股。
- * @param instrumentId - `venue:ticker` 或裸 ticker。
+ * @param target - 结构化目标。
  * @returns 6 位代码；不是沪深指数时 undefined。
  */
 export function indexCodeOfInstrument(target: InstrumentTargetLike): string | undefined {
@@ -172,7 +162,7 @@ export function indexCodeOfInstrument(target: InstrumentTargetLike): string | un
 
 /**
  * 板块详情 target → `BK` 代码。
- * @param instrumentId - `venue:ticker` 或裸 ticker。
+ * @param target - 结构化目标。
  * @returns `BK` 开头 4 位数字；不是板块时 undefined。
  */
 export function boardCodeOfInstrument(target: InstrumentTargetLike): string | undefined {
@@ -264,7 +254,7 @@ export interface LixingerCompanyRef {
 
 /**
  * 详情 target → 理杏仁能查的个股。
- * @param instrumentId - `venue:ticker`。
+ * @param target - 结构化目标。
  * @returns 市场与代码；不是 A 股/港股/美股个股时 undefined。
  */
 export function lixingerCompanyOf(target: InstrumentTargetLike): LixingerCompanyRef | undefined {
@@ -303,7 +293,7 @@ export interface EtfHoldingsRef {
  * 详情 target → ETF 持仓来源。
  *
  * A 股 ETF 走天天基金 F10（`eastmoney.sh.etf` / `sse` 等），美股 ETF 走 FMP。
- * @param instrumentId - `venue:ticker`。
+ * @param target - 结构化目标。
  * @returns 来源 + ticker；不是 ETF 时 undefined。
  */
 export function etfHoldingsOf(target: { readonly venue?: string; readonly ticker?: string }): EtfHoldingsRef | undefined {
@@ -333,15 +323,11 @@ export function etfHoldingsOf(target: { readonly venue?: string; readonly ticker
 /**
  * 全球资产 target → `sina:global` 的 id。
  *
- * `sina-global:<id>` 的结构形态就是 venue=`sina-global`、ticker=`<id>`，所以
- * 有结构时直接用 ticker；只有旧页面栈的 `{ instrumentId }` 才拆串。
+ * `sina-global:<id>` 的结构形态就是 venue=`sina-global`、ticker=`<id>`。
  */
-export function globalIdOf(target: string | InstrumentTargetLike): string | undefined {
-  const parts = typeof target === 'string' ? undefined : venueTickerOf(target);
-  if (parts !== undefined) return parts.venue === 'sina-global' ? parts.ticker : undefined;
-  const text = typeof target === 'string' ? target.trim() : target.instrumentId.trim();
-  const match = /^sina-global:([a-z0-9-]+)$/i.exec(text);
-  return match?.[1];
+export function globalIdOf(target: InstrumentTargetLike): string | undefined {
+  const parts = venueTickerOf(target);
+  return parts?.venue === 'sina-global' ? parts.ticker : undefined;
 }
 
 /** 新浪期权支持的 ETF 标的。 */

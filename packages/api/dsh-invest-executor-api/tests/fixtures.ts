@@ -11,7 +11,7 @@ export const PERP = 'paper:binance:usdm';
 
 export function header(sessionId = 'exs_1'): ExecutorSessionHeader {
   return {
-    v: 3,
+    v: 4,
     kind: 'header',
     sessionId,
     seq: 0,
@@ -28,7 +28,7 @@ export function header(sessionId = 'exs_1'): ExecutorSessionHeader {
       venue: 'binance',
       accountId: 'a-perp',
       accountRef: 'vault:paper',
-      instruments: ['BTCUSDT'],
+      instruments: [{ venue: 'binance', ticker: 'BTCUSDT' }],
       initialCash: 10_000,
     }],
     policies: { scheduler: { version: 1, value: { kind: 'every', everyMs: 60_000 } } },

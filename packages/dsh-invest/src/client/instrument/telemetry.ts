@@ -10,17 +10,19 @@
  */
 
 import { reportToHost } from '../diagnostics.ts';
+import { detailSymbolOf } from './target.ts';
+import type { InstrumentDetailTarget } from './types.ts';
 
 /**
  * 报一次详情内 tab 切换。
- * @param instrumentId - 当前标的(`venue:ticker`)。
+ * @param target - 当前标的。
  * @param currentTab - 切换前的 tab id。
  * @param nextTab - 目标 tab id。
  */
-export function reportDetailTab(instrumentId: string, currentTab: string, nextTab: string): void {
-  if (instrumentId === '' || nextTab === currentTab) return;
+export function reportDetailTab(target: InstrumentDetailTarget, currentTab: string, nextTab: string): void {
+  if (target.ticker === '' || nextTab === currentTab) return;
   try {
-    reportToHost('ui.instrument.tab', { instrument: instrumentId, tab: nextTab });
+    reportToHost('ui.instrument.tab', { instrument: detailSymbolOf(target), tab: nextTab });
   } catch {
     /* 观测失败不影响功能 */
   }

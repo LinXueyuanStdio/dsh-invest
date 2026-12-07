@@ -53,7 +53,7 @@ const market = {
 function context(patch: Partial<DetailContext> = {}): DetailContext {
   return {
     locale: 'zh',
-    target: { instrumentId: 'binance:linear-usdt:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
+    target: { venue: 'binance', ticker: 'BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
     symbols: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'binance', ticker: 'ETHUSDT' }],
     chrome: { back: true, search: true, pager: true, chart: true },
     colors: {},
@@ -79,8 +79,8 @@ function context(patch: Partial<DetailContext> = {}): DetailContext {
 function snapshot(patch: Partial<InstrumentDetailSnapshot> = {}): InstrumentDetailSnapshot {
   return {
     id: 'detail:1',
-    target: { instrumentId: 'binance:linear-usdt:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
-    symbols: [{ instrumentId: 'binance:linear-usdt:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT' }],
+    target: { venue: 'binance', ticker: 'BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
+    symbols: [{ venue: 'binance', ticker: 'BTCUSDT' }],
     template: { id: 'stock', resolvedBy: 'match', status: 'ready' },
     tab: 'core:depth',
     tabs: [{ id: 'core:depth', title: '盘口', order: 10, source: 'core' }],
@@ -298,7 +298,7 @@ describe('CoreChart', () => {
 
   test('图换标的时把结构交给 openSymbol', () => {
     const ctx = context({
-      target: { instrumentId: 'binance:spot:BTCUSDT', venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
+      target: { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
     });
     const view = mount(createElement('div', null, CoreChart(ctx)));
     (view.query('[data-testid="fake-change"]') as HTMLElement).click();

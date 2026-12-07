@@ -25,7 +25,7 @@ import {
 } from 'react';
 import { ArrowLeft, ChevronDown, Search, Star } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
-import { instrumentRefKey } from '../../shared/invest/identity.ts';
+import { instrumentRefKey, instrumentSymbolOf } from '../../shared/invest/identity.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
 import { MARKET_ORDER, compareSymbolSearchRows, foldSearchText, quoteRankOf, type MarketOrderKey } from '../symbol-search-order.ts';
@@ -481,7 +481,12 @@ export interface CategoryMark {
  * 与结果分页、跨源聚合同一个判据。目录里的市场键对股票一律是通用的 `stock`，
  * 直接拿它拼标记会得到「ST」（那是 A 股的特别处理标识，不是地区）。
  */
-export function categoryMarkOf(entry: SymbolSearchEntry, source?: SymbolSourceInfo): CategoryMark {
+export type CategoryMarkEntry = Pick<
+  SymbolSearchEntry,
+  'venue' | 'ticker' | 'market' | 'region' | 'type' | 'sourceAssetClass'
+>;
+
+export function categoryMarkOf(entry: CategoryMarkEntry, source?: SymbolSourceInfo): CategoryMark {
   const region = entry.region ?? regionOfEntry(entry, source);
   const mark = markOfInstrument({
     venue: entry.venue,
@@ -637,7 +642,7 @@ function regionOfTicker(ticker: string): string | undefined {
 }
 
 /** 一条候选属于哪个市场:代码前缀/后缀 → 行 market → 源文本 → 源的资产类别。 */
-function regionOfEntry(entry: SymbolSearchEntry, source: SymbolSourceInfo | undefined): string {
+function regionOfEntry(entry: CategoryMarkEntry, source: SymbolSourceInfo | undefined): string {
   // ETF / 指数 / 期货 / 加密等按资产类别分桶;股票再按代码与地区分。
   const sourceMarket = source === undefined ? undefined : marketKeyOfSource(source);
   if (sourceMarket !== undefined && !REGION_KEYS.has(sourceMarket)
@@ -714,7 +719,11 @@ function entryOf(
   const rowAssetClass = row.assetClass?.trim();
   const assetClass = rowAssetClass !== undefined && rowAssetClass !== '' ? rowAssetClass : source.assetClass;
   const entry: SymbolSearchEntry = {
-    instrumentId: `${source.id}:${row.ticker}`,
+    instrumentId: instrumentSymbolOf({
+      venue: source.id,
+      ticker: row.ticker,
+      ...(row.market === undefined || row.market.trim() === '' ? {} : { market: row.market }),
+    }),
     venue: source.id,
     provider: source.id,
     ...(row.market === undefined ? {} : { market: row.market }),

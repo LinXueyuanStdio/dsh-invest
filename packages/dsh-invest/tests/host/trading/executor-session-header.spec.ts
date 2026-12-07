@@ -17,7 +17,7 @@ const ACCOUNT: ComposedAccount = {
   venue: 'binance',
   accountId: 'acc-1',
   accountRef: 'vault:binance-paper-01',
-  instruments: ['BTC/USDT'],
+  instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
 };
 
 function input(patch: Partial<ExecutorSessionHeaderInput> = {}): ExecutorSessionHeaderInput {
@@ -39,7 +39,7 @@ function headerWithScheduler(value: unknown) {
 test('builds a minimal header with the documented defaults', () => {
   const header = buildExecutorSessionHeader(input());
 
-  expect(header.v).toBe(3);
+  expect(header.v).toBe(4);
   expect(header.kind).toBe('header');
   expect(header.sessionId).toBe('exs_header_v2');
   expect(header.seq).toBe(0);
@@ -84,12 +84,12 @@ test('carries accounts field-for-field', () => {
     mode: 'live',
     accountId: 'acc-live-2',
     accountRef: 'vault:binance-live-02',
-    instruments: ['BTCUSDT', 'ETHUSDT'],
+    instruments: [{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'binance', ticker: 'ETHUSDT' }],
   };
   const header = buildExecutorSessionHeader(input({ accounts: [ACCOUNT, live] }));
 
   expect(header.accounts).toEqual([ACCOUNT, live]);
-  expect(header.accounts[1]?.instruments).toEqual(['BTCUSDT', 'ETHUSDT']);
+  expect(header.accounts[1]?.instruments).toEqual([{ venue: 'binance', ticker: 'BTCUSDT' }, { venue: 'binance', ticker: 'ETHUSDT' }]);
   expect(Object.isFrozen(header.accounts[1])).toBe(true);
 });
 

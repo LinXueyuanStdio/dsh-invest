@@ -3,7 +3,7 @@ import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { createReadOnlySessionSource } from '../../../src/host/trading/executor-session-source.ts';
 
 const HEADER: ExecutorSessionHeader = {
-  v: 3,
+  v: 4,
   kind: 'header',
   sessionId: 'live',
   seq: 0,

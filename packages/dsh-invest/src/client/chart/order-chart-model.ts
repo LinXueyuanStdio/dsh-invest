@@ -9,7 +9,6 @@
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
 import { marketOfKey, velaSymbolOf } from '../../shared/invest/identity.ts';
-import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 
 /** 迷你图提供的周期档位（Vela 写法）。 */
 export const ORDER_CHART_TIMEFRAMES = ['15', '60', '240', 'D'] as const;
@@ -90,36 +89,41 @@ export interface OrderChartRef {
   readonly market?: string;
 }
 
-/** 只取前缀的大小写，不改写；合法性仍由 `parseInstrumentRef` 判。 */
-const VENUE_PREFIX = /^([A-Za-z][A-Za-z0-9_.-]*):/;
-
 /**
  * 交易面标的 → 结构化身份。
  *
- * `instrument` 已带 venue 时保留原写法（Vela 的 provider id 区分大小写）；
- * 否则用执行器自己的 `venue/pluginId` 与 `marketType` 拼。`BTC/USDT:USDT`
- * 的前缀含 `/`，不会被误认成 venue。
+ * venue 由执行器给出；`instrument` 只在它以同一个 venue 前缀出现时剥掉那一段。
+ * 任意 provider 的 ticker 语法（`BTC/USD:BTC`、`0700.HK`）都原样保留。
  * @param subject - 当前执行器/账户/标的。
  * @returns 结构化身份；没有 venue 或标的时 undefined。
  */
 export function orderChartRef(subject: Pick<OrderChartSubject, 'instrument' | 'pluginId' | 'venue' | 'marketType'>): OrderChartRef | undefined {
   const instrument = subject.instrument.trim();
   if (instrument === '') return undefined;
-  const parsed = instrumentOfVelaSymbol(instrument);
-  if (parsed !== undefined) {
-    const rawVenue = VENUE_PREFIX.exec(instrument)?.[1] ?? parsed.venue;
-    return {
-      venue: rawVenue,
-      ticker: parsed.ticker,
-      ...(parsed.market === undefined ? {} : { market: parsed.market }),
-    };
-  }
   const venue = (subject.venue || subject.pluginId).trim();
   if (venue === '') return undefined;
-  const market = subject.marketType?.trim().toLowerCase();
+  const prefix = `${venue.toLowerCase()}:`;
+  let resolvedVenue = venue;
+  let ticker = instrument;
+  let explicitMarket: string | undefined;
+  if (instrument.toLowerCase().startsWith(prefix)) {
+    // 只剥执行器自己的 venue 前缀（大小写原样保留）；别的 provider 语法原样当 ticker。
+    resolvedVenue = instrument.slice(0, venue.length);
+    const rest = instrument.slice(venue.length + 1).trim();
+    const colon = rest.indexOf(':');
+    const head = colon > 0 ? rest.slice(0, colon) : '';
+    if (head !== '' && marketOfKey(head) !== undefined) {
+      explicitMarket = head;
+      ticker = rest.slice(colon + 1).trim();
+    } else {
+      ticker = rest;
+    }
+  }
+  if (ticker === '') return undefined;
+  const market = explicitMarket ?? subject.marketType?.trim().toLowerCase();
   return {
-    venue,
-    ticker: instrument,
+    venue: resolvedVenue,
+    ticker,
     ...(market === undefined || market === '' || marketOfKey(market) === undefined ? {} : { market }),
   };
 }

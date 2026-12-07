@@ -76,7 +76,7 @@ function header(
   policies: Record<string, { version: number; value: unknown }> = {},
 ): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 3,
+    v: 4,
     kind: 'header',
     sessionId,
     seq: 0,
@@ -93,7 +93,7 @@ function header(
       venue: 'binance',
       accountId: ACCOUNT_ID,
       accountRef: 'paper:binance:spot',
-      instruments: ['BTC/USDT'],
+      instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
     }],
     policies,
     generation: 1,
