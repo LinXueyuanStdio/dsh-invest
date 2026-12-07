@@ -70,6 +70,8 @@ export interface ExecutorApiOptions {
   readonly pollMs?: number;
   /** 执行器 id → 自带的市场身份；视图投影时现取，不落盘。 */
   readonly executorMarketTypeOf?: (executorId: string) => string | undefined;
+  /** 执行器 id → 行情 venue；header 里缺 venue 的旧会话靠它补身份。 */
+  readonly executorVenueOf?: (executorId: string) => string | undefined;
   /** 执行器 id → 记账币；给没有 book 快照的账户兜底 currency。 */
   readonly executorSettleCurrencyOf?: (executorId: string) => string | undefined;
   /** 投影检查点；缺席时每次冷折（测试/只读导出）。 */
@@ -378,6 +380,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         now: now(),
         turns: replay.state.turns,
         ...(options.executorMarketTypeOf === undefined ? {} : { executorMarketTypeOf: options.executorMarketTypeOf }),
+        ...(options.executorVenueOf === undefined ? {} : { executorVenueOf: options.executorVenueOf }),
         ...(options.executorSettleCurrencyOf === undefined ? {} : { executorSettleCurrencyOf: options.executorSettleCurrencyOf }),
       });
       replay.viewActionsKey = actionsKey;
