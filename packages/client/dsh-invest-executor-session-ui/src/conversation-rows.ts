@@ -13,6 +13,18 @@ export interface ChatRowOfNodeOptions {
 }
 
 /**
+ * 空轮次：观察型 bar tick 只做了行情快照，没有动作、没有成交、没有审批。
+ * 这类轮次留在轨迹里（审计），但不进对话——否则多标的会话每分钟都会多出
+ * 一条「行情推送 / 已完成」的轮次头。
+ */
+export function isEmptyTurn(turn: ExecutorTurnView): boolean {
+  if (turn.status !== 'closed') return false;
+  if (turn.reason !== 'heartbeat' && turn.reason !== 'completed') return false;
+  // 没有 steps 的旧视图/测试替身无法判断空不空，按非空处理，不误删。
+  return turn.steps !== undefined && turn.steps <= 1;
+}
+
+/**
  * One Node → one ChatRow. This is the only place a Node's lifecycle events become
  * a row, so the fold model and the NodeKind renderers always agree on what a Node
  * says.
@@ -34,6 +46,10 @@ export function chatRowOfNode(options: ChatRowOfNodeOptions): ChatRow | undefine
   // 账户投影是账本卡，不是对话行；它们只喂 KPI/持仓页。
   if (node.projection?.kind === 'account') return undefined;
   if (node.events.length === 0) return undefined;
+  if (node.kind === 'clock-tick' || node.kind === 'turn-process') {
+    const turn = turns.find((entry) => entry.anchorSeq === node.anchorSeq);
+    if (turn !== undefined && isEmptyTurn(turn)) return undefined;
+  }
 
   const built = buildChatRows(view, t, selectedAccountIds, node.events);
   const candidate = node.kind === 'turn-process'
