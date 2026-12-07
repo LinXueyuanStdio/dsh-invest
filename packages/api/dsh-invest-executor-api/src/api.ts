@@ -13,6 +13,9 @@ import {
   createExecutorSessionView,
   type ActionListingWithCapabilities,
   type ActivityEventView,
+  type ExecutorEventPage,
+  type ExecutorEventRequest,
+  type ExecutorEventView,
   type ExecutorHistoryWindow,
   type ExecutorReconcileReport,
   type ExecutorSessionCreateInput,
@@ -46,6 +49,8 @@ export type ExecutorViewEvent =
 export interface ExecutorSessionApi {
   snapshot(executorSessionId: string, request?: ExecutorHistoryRequest): Promise<ExecutorSessionView>;
   history(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage>;
+  /** 诊断面：读原始事件（已脱敏），按 type 与 seq 收窄。 */
+  events?(executorSessionId: string, request?: ExecutorEventRequest): Promise<ExecutorEventPage>;
   submit(executorSessionId: string, call: ActionCall): Promise<BridgeResult>;
   eventStream(executorSessionId: string, fromSeq?: number): AsyncIterable<ExecutorViewEvent>;
   journal(executorSessionId: string, fromSeq?: number): AsyncIterable<ExecutorJournalFrame>;
@@ -278,6 +283,58 @@ function readRange(
   return work();
 }
 
+/** 诊断事件里绝不放行的键：与凭据/令牌同处的字段。 */
+const EVENT_SECRET_KEY = /^(api[-_]?key|api[-_]?secret|secret|password|passphrase|token|authorization|cookie)$/i;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** 递归脱敏：秘密键置空、Bearer 串抹掉、数组截断；深度/宽度都有上限。 */
+function redactEventValue(value: unknown, depth = 0): unknown {
+  if (depth > 6) return '[truncated]';
+  if (typeof value === 'string') {
+    return /Bearer\s+\S+/iu.test(value) ? value.replace(/Bearer\s+\S+/giu, 'Bearer ***') : value;
+  }
+  if (Array.isArray(value)) return value.slice(0, 50).map((entry) => redactEventValue(entry, depth + 1));
+  if (!isRecord(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    out[key] = EVENT_SECRET_KEY.test(key) ? '***' : redactEventValue(entry, depth + 1);
+  }
+  return out;
+}
+
+/**
+ * `action/call.args` 永远不进诊断面：创建 live 账户时它可能带密钥。
+ * 其余字段按文件里的同一套秘密键脱敏；`action/result.data` 里的 error 会保留。
+ */
+function eventDataViewOf(event: ExecutorEvent): unknown {
+  if (!isRecord(event.data)) return redactEventValue(event.data);
+  if (event.type === 'action/call') {
+    const { args: _args, ...rest } = event.data;
+    return redactEventValue(rest);
+  }
+  return redactEventValue(event.data);
+}
+
+function eventTypeMatches(type: string, filters: readonly string[] | undefined): boolean {
+  if (filters === undefined || filters.length === 0) return true;
+  return filters.some((filter) => filter.endsWith('*') ? type.startsWith(filter.slice(0, -1)) : type === filter);
+}
+
+/** 没有 `lastSeq` 的 source：末尾 seq 只能读一遍日志拿。 */
+async function lastSeqOf(record: ExecutorSessionRecord): Promise<number | undefined> {
+  let last = 0;
+  for await (const event of record.events({})) last = Math.max(last, event.seq);
+  return last === 0 ? undefined : last;
+}
+
+function eventLimit(value: unknown): number {
+  const parsed = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : 50;
+  return Math.min(Math.max(parsed, 1), 200);
+}
+
 export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorSessionApi {
   const now = options.now ?? Date.now;
   const replays = new Map<string, SessionReplay>();
@@ -472,6 +529,45 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         asOfSeq: page.asOfSeq,
         activity: page.events.map(activityOf),
         chatBaseline: await baselineAt(record, replay, page.asOfSeq),
+      };
+    },
+
+    async events(executorSessionId, request = {}): Promise<ExecutorEventPage> {
+      const record = await options.sessions.get(executorSessionId);
+      if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
+      const asOfSeq = (await record.lastSeq?.()) ?? (await lastSeqOf(record));
+      const limit = eventLimit(request.limit);
+      const toSeq = request.toSeq === undefined ? asOfSeq || undefined : request.toSeq;
+      if (toSeq !== undefined && (!Number.isSafeInteger(toSeq) || toSeq < 0)) {
+        throw new ExecutorApiError('bad-to-seq', String(toSeq));
+      }
+      const fromSeq = request.fromSeq ?? (toSeq === undefined ? undefined : Math.max(1, toSeq - limit + 1));
+      if (fromSeq !== undefined && (!Number.isSafeInteger(fromSeq) || fromSeq < 0)) {
+        throw new ExecutorApiError('bad-from-seq', String(fromSeq));
+      }
+      const events: ExecutorEventView[] = [];
+      for await (const event of record.events({
+        ...(fromSeq === undefined ? {} : { fromSeq }),
+        ...(toSeq === undefined ? {} : { toSeq }),
+        limit,
+      })) {
+        if (fromSeq !== undefined && event.seq < fromSeq) continue;
+        if (toSeq !== undefined && event.seq > toSeq) continue;
+        if (!eventTypeMatches(event.type, request.types)) continue;
+        events.push({
+          seq: event.seq,
+          type: event.type,
+          time: event.at,
+          ...(request.includeData === false ? {} : { data: eventDataViewOf(event) }),
+        });
+      }
+      const tail = events.slice(-limit);
+      return {
+        executorSessionId,
+        asOfSeq: asOfSeq ?? tail.at(-1)?.seq ?? 0,
+        firstSeq: tail[0]?.seq ?? 0,
+        lastSeq: tail.at(-1)?.seq ?? 0,
+        events: tail,
       };
     },
 

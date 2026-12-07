@@ -237,7 +237,7 @@ import {
   type ExecutorEvent,
   type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
-import { registerExecutorBridgeActions } from './host/trading/executor-actions.ts';
+import { registerExecutorBridgeActions, type ExecutorSessionReads } from './host/trading/executor-actions.ts';
 import { deliverTriggerFire } from './host/trading/executor-session-trigger-delivery.ts';
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
 import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
@@ -4198,6 +4198,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     readonly persistence: ExecutorSessionPersistence;
     readonly market: ExecutorSessionMarket;
     reconcile(executorSessionId: string): Promise<ReconcileReport>;
+    /** 用 provider 自己的 previewOrder 算一个标的的下单约束（不占额度、不落日志）。 */
+    previewConstraints(account: ComposedAccount, instrument: { readonly venue: string; readonly ticker: string; readonly market?: string }): Promise<{
+      readonly minNotional?: number;
+      readonly minQty?: number;
+      readonly stepSize?: number;
+    } | undefined>;
     /** 关掉某个 agent 的全部订阅（unlink 用）；返回关闭条数。 */
     closeAgentSubscriptions(agentSessionId: string): Promise<number>;
     dispose(): void;
@@ -4558,6 +4564,26 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       persistence,
       market,
       reconcile: reconcileOf,
+      async previewConstraints(account, instrument) {
+        const opened = await openTradingExecution(account);
+        const preview = await opened.trading.previewOrder?.({
+          clientOrderId: 'market-inspect',
+          executorSessionId: 'market-inspect',
+          accountId: account.accountId,
+          instrument: { venue: instrument.venue, ticker: instrument.ticker, ...(instrument.market === undefined ? {} : { market: instrument.market }) },
+          side: 'buy',
+          type: 'limit',
+          qty: 1,
+          limitPrice: 1,
+          basis: 'market.inspect',
+          referencePrice: 1,
+        }, opened.tradingAccount);
+        return preview === undefined ? undefined : {
+          ...(preview.minNotional === undefined ? {} : { minNotional: preview.minNotional }),
+          ...(preview.minQty === undefined ? {} : { minQty: preview.minQty }),
+          ...(preview.stepSize === undefined ? {} : { stepSize: preview.stepSize }),
+        };
+      },
       closeAgentSubscriptions,
       dispose() {
         clearInterval(reconcileTimer);
@@ -4817,7 +4843,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       hasOlder: times.length > keep.size,
     };
   };
-  const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi> => {
+  const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi & ExecutorSessionReads> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
@@ -5056,6 +5082,107 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             ? { ...frame, projections: { ...frame.projections, link: pruneLinkOf(frame.projections.link) } }
             : frame;
         }
+      },
+      async events(id, request) {
+        const api = await executorApiFor(root, id);
+        if (api.events === undefined) throw new ExecutorApiError('bad-body', 'events reader unavailable');
+        return api.events(id, request);
+      },
+      async paths(id) {
+        const directory = isLiveExecutorSession(id)
+          ? sessionDirectory(liveDataDir(), LIVE_EXECUTOR_SESSION_ID)
+          : sessionDirectory(join(investDir(root), 'executor-sessions'), id);
+        const existing = (name: string): string | undefined => {
+          const path = join(directory, name);
+          return existsSync(path) ? path : undefined;
+        };
+        const files = await readdir(directory).catch(() => [] as string[]);
+        return {
+          executorSessionId: id,
+          workspace: root,
+          directory,
+          sqlite: existing('session.sqlite'),
+          wal: existing('session.sqlite-wal'),
+          shm: existing('session.sqlite-shm'),
+          lock: existing('session.lock'),
+          files: [...files].sort(),
+          schema: {
+            tables: ['session', 'event', 'checkpoint', 'meta'],
+            event: { table: 'event', columns: ['session_id', 'seq', 'at', 'type', 'body'], body: '一行 JSON 事件' },
+            session: { table: 'session', columns: ['session_id', 'header', 'state', 'last_seq', 'title'] },
+          },
+        };
+      },
+      async inspectMarket(id, input) {
+        const stack = await stackOf(id);
+        const inspection = await stack.host.inspect(id).catch(() => undefined);
+        if (inspection === undefined) throw new ExecutorApiError('not-found', id);
+        const { venue, ticker } = input.instrument;
+        const wanted = input.instrument.market;
+        const account = inspection.header.accounts.find((entry) => {
+          if (entry.venue !== venue) return false;
+          if (wanted === undefined || wanted === '') return true;
+          const executor = executorsForRoot(root).get(entry.executorId);
+          return (executor?.marketType ?? entry.kind) === wanted;
+        });
+        if (account === undefined) {
+          throw new ExecutorApiError('bad-body', `会话没有 ${venue}${wanted === undefined ? '' : `/${wanted}`} 的账户`);
+        }
+        const executor = executorsForRoot(root).get(account.executorId);
+        const marketType = executor?.marketType ?? wanted ?? account.kind;
+        const query = { venue, marketType, exchange: account.pluginId, ticker };
+        const bar = await paperBarOf(root, query);
+        const fromMarket = await paperInstrumentOf(root, query);
+        /*
+         * 交易所过滤器（minNotional/stepSize）不在行情面里：执行器的 previewOrder
+         * 用自己 provider 的 exchangeInfo 算，能补上行情面给不了的三项。
+         */
+        let preview: { minNotional?: number; minQty?: number; stepSize?: number } | undefined;
+        try {
+          preview = await stack.previewConstraints(account, { venue, ticker, market: marketType });
+        } catch {
+          // 预览失败不影响价格/行情面规格。
+        }
+        const spec = fromMarket === undefined && preview === undefined
+          ? undefined
+          : {
+            ...(fromMarket ?? {}),
+            ...(preview?.minNotional === undefined ? {} : { minNotional: preview.minNotional }),
+            ...(preview?.minQty === undefined ? {} : { minQty: preview.minQty }),
+            ...(preview?.stepSize === undefined ? {} : { stepSize: preview.stepSize }),
+          };
+        let mark: { at: number; price: number } | undefined;
+        if (bar === undefined) {
+          for (const symbol of paperLakeSymbolsOf(query)) {
+            const marks = await barsCacheFor(root).marks({ source: venue, symbol }).catch(() => []);
+            const newest = [...marks]
+              .filter((entry) => Number.isFinite(entry.price) && entry.price > 0)
+              .sort((left, right) => right.at - left.at)[0];
+            if (newest !== undefined) {
+              mark = { at: newest.at, price: newest.price };
+              break;
+            }
+          }
+        }
+        return {
+          executorSessionId: id,
+          instrument: { venue, ticker, ...(wanted === undefined || wanted === '' ? {} : { market: wanted }) },
+          executor: {
+            executorId: account.executorId,
+            pluginId: account.pluginId,
+            kind: account.kind,
+            mode: account.mode,
+            venue: account.venue,
+            marketType,
+          },
+          price: bar !== undefined
+            ? { last: bar.close, at: bar.at, open: bar.open, high: bar.high, low: bar.low, source: 'online-bar' }
+            : mark === undefined
+              ? undefined
+              : { last: mark.price, at: mark.at, source: 'bars-cache' },
+          spec,
+          specSource: spec === undefined ? 'unavailable' : 'online-or-lake',
+        };
       },
     };
   };

@@ -62,8 +62,10 @@ paper 是默认；live 只有用户明确要求时才碰。
 - **\`executor.submit\` 的返回只是排队回执**（\`ok:true, status:"queued"\`），不是成交/拒单
   结果。真实结果读 \`executor.inbox\`（settled 行带 \`result\` 与 \`reason\`）或
   \`executor.snapshot\` 的 orders/positions；不要因为 \`ok:true\` 就宣布成交。
-- **没有全局「读现价」动作**：现价用 \`chart.bars\`（要先有图表 slug）或自己从数据源取；
-  不要为了读价去下试探单。
+- **现价/合约规格用 \`executor.market\`（只读，不入队）**：给 \`executorSessionId\` +
+  \`instrument\`，回 \`price { last, at, source }\` 与 \`spec { tickSize, stepSize, minQty,
+  minNotional, contractSize, pricePrecision, quantityPrecision, name }\`。paper 走线上 bar，
+  spec 来自线上目录 + 湖；读不到时 price/spec 明说 unavailable。不要为了读价去下试探单。
 
 ## 0. 先把面板打开（第一步就要做）
 
@@ -391,9 +393,45 @@ invest_action { "name": "executor.submit", "args": {
 
 - 只信 \`executor.snapshot\` 里的权威状态；不要从界面文案推断订单或持仓。
 
+## 8b. 大输出的读法（渐进披露）与现场诊断
+
+\`executor.snapshot\` / \`executor.actions\` 的完整输出会把工具结果撑到截断，所以默认是摘要：
+
+- \`executor.snapshot\` 默认**不带** \`actions\` / \`activity\` / \`turns\`；
+  \`orders\` / \`fills\` / \`inbox\` 只回尾页 20 条，并给 \`counts\`。
+  要看大段：\`detail:"full"\` 或 \`include:["actions"|"activity"|"turns"]\`；
+  \`limit\` 最大 200。
+- \`executor.actions\` 默认每行只给 \`name/owner/riskClass/target/args\`；
+  看某一条的完整 \`inputSchema\` 用 \`executor.actions { name:"order.place" }\`，
+  整份用 \`detail:"full"\`。
+- \`executor.inbox\` 仍是动作回执（settled 行带 \`result\` 与 \`reason\`）。
+
+原始事件（诊断拒单/注入/触发器时用）：
+
+\`\`\`
+invest_action { "name": "executor.events", "args": {
+  "executorSessionId": "es_...", "types": ["error/*", "order/*"], "limit": 30 } }
+\`\`\`
+
+- 默认只回尾页；\`fromSeq\`/\`toSeq\` 收窄，\`types\` 支持精确名与 \`order/*\` 前缀，
+  \`includeData:false\` 只回 \`seq/type/time\`。
+- \`action/call.args\` 永远不出现；其余字段按 \`apiKey/secret/token/...\` 脱敏。
+
+现场诊断：\`executor.paths { executorSessionId }\` 回会话目录与 \`session.sqlite\` /
+\`session.lock\` 的真实绝对路径。库是**只读诊断面**：
+
+- 表：\`session(session_id, header, state, last_seq, title)\`、
+  \`event(session_id, seq, at, type, body)\`、\`checkpoint(...)\`、\`meta\`。
+- \`event.body\` 是一行 JSON 事件；\`seq\` 连续。
+- 常用查询：
+  \`sqlite3 -readonly <sqlite> "select seq,type,body from event where type like 'error/%' order by seq desc limit 20"\`
+- running 会话的 WAL 可能还没合并；读前复制 \`session.sqlite*\` 或加 \`-readonly\`，
+  **不要**对活动库开写事务。
+
 ## 9. 下单
 
-先 \`executor.snapshot\` 拿到账户、executor 与 action 目录，再用 \`executor.submit\`：
+先 \`executor.snapshot\` 拿到账户/执行器/持仓（默认精简），动作 schema 用
+\`executor.actions { name:"order.place" }\`，再用 \`executor.submit\`：
 
 \`\`\`
 invest_action { "name": "executor.submit", "args": {
@@ -417,7 +455,8 @@ invest_action { "name": "executor.submit", "args": {
   （paper 没给会回 \`binance-paper-price-required\`）；\`trailingStop = { percent, activationPrice }\`。
 - \`reduceOnly\` 只减仓；\`timeInForce\` = GTC/IOC/FOK；\`postOnly\`；\`leverage\`；\`clientOrderId\`。
 - 名义必须 ≥ venue 的最小名义、数量必须落在步长上，否则 \`order-too-small\` /
-  \`qty-not-on-step\`。用实际价格 × 数量估一下，别拿 0.001 BTC 当 50 USDT。
+  \`qty-not-on-step\`。**先 \`executor.market\` 读这个标的的 \`minNotional\`/\`stepSize\`**，
+  再用实际价格 × 数量估；别拿 0.001 BTC 当 50 USDT。
 - \`ok:true, status:"queued"\` 只代表**排进队列**；没有成交记录就是**未完成**。
   成交看 \`executor.snapshot\` 的 \`orders\`（filled / partial）与 \`fills\`/\`positions\`，
   被拒看 \`executor.inbox\` 的 \`result:"rejected"\` + \`reason\`（如 \`order-too-small\` /
@@ -448,7 +487,7 @@ invest_action { "name": "executor.submit", "args": {
 
 | 码 / 现象 | 真正的原因 | 怎么修 |
 |---|---|---|
-| \`order-too-small\` | 名义 < 该 venue/标的的**最小名义**（binance 永续 BTC 50 / ETH 20 / SOL 5 USDT），不是数量或价格填错 | 加数量到最小名义以上，或换更便宜的标的 |
+| \`order-too-small\` | 名义 < 该 venue/标的的**最小名义**（binance 永续 BTC 50 / ETH 20 / SOL 5 USDT），不是数量或价格填错 | \`executor.market\` 读 \`minNotional\`/\`stepSize\` 后加数量，或换更便宜的标的 |
 | \`binance-paper-price-required\` | paper 的市价/条件单没有 \`referencePrice\`，也没有可用的已收盘 K 线 | 市价单给 \`referencePrice\`；条件单给 \`stopPrice\` + \`referencePrice\` |
 | \`paper-account-removed\` | 调了 \`account.create { mode:"paper" }\`；paper 账户属于执行会话 | 跳过 \`account.create\`，在 \`executor.create\` 的 account 项里给 \`initialCash\` |
 | \`ok:true\` 但没成交也没拒单 | \`executor.submit\` 只回排队回执，动作可能还在队列里或已挂单 | 读 \`executor.inbox\`（settled 行）与 \`executor.snapshot.orders\` |

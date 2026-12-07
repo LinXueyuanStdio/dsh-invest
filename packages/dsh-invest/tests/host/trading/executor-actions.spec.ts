@@ -14,7 +14,11 @@ function apiOf() {
       calls.push(`snapshot:${id}`);
       return {
         executorSessionId: id,
-        actions: [{ name: 'order.place', owner: 'executor', actionId: 'order.place:x', target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' }, available: true }],
+        actions: [{
+          name: 'order.place', owner: 'executor', actionId: 'order.place:x',
+          target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
+          available: true, inputSchema: { type: 'object', properties: { instrument: {}, side: {}, qty: {} } },
+        }],
         inbox: [
           { actionId: 'act-1', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' }, status: 'pending' },
           { actionId: 'act-0', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' }, status: 'settled' },
@@ -37,8 +41,9 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   const registry = createActionRegistry();
   const dispose = registerExecutorBridgeActions(registry, async () => api);
   expect(registry.list().map((action) => action.name)).toEqual([
-    'executor.sessions', 'executor.snapshot', 'executor.actions', 'executor.inbox', 'executor.create',
-    'executor.submit', 'executor.subscribe', 'executor.unsubscribe', 'executor.link', 'executor.unlink', 'executor.reconcile', 'executor.stop',
+    'executor.sessions', 'executor.snapshot', 'executor.actions', 'executor.inbox',
+    'executor.events', 'executor.paths', 'executor.market', 'executor.create', 'executor.submit',
+    'executor.subscribe', 'executor.unsubscribe', 'executor.link', 'executor.unlink', 'executor.reconcile', 'executor.stop',
   ]);
 
   expect(await registry.get('executor.sessions')!.run({})).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]);
@@ -201,4 +206,65 @@ it('动作自带成功形状、示例与失败码，view_action 不用跑一次�
     expect(args.properties.target.properties.kind.enum).toEqual(['executor', 'compose']);
     expect(args.properties.args.description).toBeTruthy();
   } finally { off(); }
+});
+
+it('默认精简视图，按 include/detail 渐进放大', async () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => api);
+
+  const compact = await registry.get('executor.snapshot')!.run({ executorSessionId: 'es_1' }) as Record<string, unknown>;
+  expect(compact.executorSessionId).toBe('es_1');
+  expect(compact.actions).toBeUndefined();
+  expect(compact.activity).toBeUndefined();
+  expect(compact.turns).toBeUndefined();
+  expect(compact.counts).toMatchObject({ actions: 1, inbox: 2 });
+
+  const withActions = await registry.get('executor.snapshot')!.run({
+    executorSessionId: 'es_1', include: ['actions'],
+  }) as Record<string, unknown>;
+  expect(withActions.actions).toHaveLength(1);
+
+  const full = await registry.get('executor.snapshot')!.run({
+    executorSessionId: 'es_1', detail: 'full',
+  }) as Record<string, unknown>;
+  expect(full.actions).toHaveLength(1);
+
+  const list = await registry.get('executor.actions')!.run({ executorSessionId: 'es_1' }) as Array<Record<string, unknown>>;
+  expect(list[0]).toMatchObject({ name: 'order.place', owner: 'executor' });
+  expect(list[0]).not.toHaveProperty('inputSchema');
+
+  const one = await registry.get('executor.actions')!.run({ executorSessionId: 'es_1', name: 'order.place' }) as Record<string, unknown>;
+  expect(one).toHaveProperty('inputSchema');
+});
+
+it('读诊断事件、落盘路径与市场规格', async () => {
+  const { api } = apiOf();
+  const seen: unknown[] = [];
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => ({
+    ...api,
+    async events(id: string, request: unknown) { seen.push({ id, request }); return { executorSessionId: id, events: [] }; },
+    async paths(id: string) { return { executorSessionId: id, sqlite: `/tmp/${id}/session.sqlite` }; },
+    async inspectMarket(id: string, input: unknown) { return { executorSessionId: id, price: { last: 47_000 }, spec: { minNotional: 50 }, input }; },
+  }));
+
+  await registry.get('executor.events')!.run({
+    executorSessionId: 'es_1', limit: 20, types: ['order/*', 7], includeData: false,
+  });
+  expect(seen[0]).toMatchObject({
+    id: 'es_1',
+    request: { limit: 20, types: ['order/*'], includeData: false },
+  });
+
+  expect(await registry.get('executor.paths')!.run({ executorSessionId: 'es_1' }))
+    .toMatchObject({ sqlite: '/tmp/es_1/session.sqlite' });
+
+  expect(await registry.get('executor.market')!.run({
+    executorSessionId: 'es_1',
+    instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+  })).toMatchObject({ price: { last: 47_000 }, spec: { minNotional: 50 } });
+  await expect(registry.get('executor.market')!.run({
+    executorSessionId: 'es_1', instrument: { venue: 'binance' },
+  })).rejects.toThrow('instrument.ticker');
 });
