@@ -67,7 +67,7 @@ const bridge = createExecutorBridge(compose);
 
 const actions = bridge.listActions();
 // 同一 action 的两个 variant 都在，target 各指自己的 executor/account：
-// executor:order.place:paper:binance:usdm:a1
+// executor:order.place:paper:binance:linear-usdt:a1
 // executor:order.place:paper:binance:spot:a2
 
 const result = await bridge.submit({
@@ -75,7 +75,7 @@ const result = await bridge.submit({
   name: 'order.place',
   actor: 'human',
   admission: 'next-step',
-  target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+  target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
   args: {},
 });
 // { ok: true, actionId: 'a1', status: 'queued' }

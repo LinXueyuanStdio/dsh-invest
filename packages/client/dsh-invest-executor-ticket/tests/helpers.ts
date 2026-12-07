@@ -5,8 +5,8 @@ import type { ActionView } from 'dsh-invest-executor-api';
 export function actionView(overrides: Partial<ActionView> = {}): ActionView {
   return {
     actionId: 'act-1', name: 'order.place', owner: 'executor', inputSchema: { type: 'object' }, riskClass: 'write',
-    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a-perp' },
-    executorId: 'paper:binance:usdm', accountId: 'a-perp',
+    target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a-perp' },
+    executorId: 'paper:binance:linear-usdt', accountId: 'a-perp',
     available: true, kind: 'perp', pluginId: 'binance', mode: 'paper',
     capabilities: { instruments: [{ symbol: 'BTCUSDT', label: 'BTC 永续' }] },
     ...overrides,

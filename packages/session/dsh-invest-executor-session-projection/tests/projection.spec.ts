@@ -60,7 +60,7 @@ const FULL_LOG: readonly ExecutorEvent[] = [
   ev(13, 'order/intent', {
     clientOrderId: 'c1',
     status: 'intent',
-    executorId: 'paper:binance:usdm',
+    executorId: 'paper:binance:linear-usdt',
     accountId: 'a1',
     mode: 'paper',
     instrument: 'BTCUSDT',
@@ -74,7 +74,7 @@ const FULL_LOG: readonly ExecutorEvent[] = [
   ev(16, 'order/filled', { clientOrderId: 'c1', status: 'filled', filledQty: 1 }),
   ev(17, 'fill/fill', { fillId: 'f1', orderId: 'c1', qty: 1, price: 100, source: 'session', fee: 0.1 }),
   ev(18, 'book/snapshot', {
-    executorId: 'paper:binance:usdm',
+    executorId: 'paper:binance:linear-usdt',
     accountId: 'a1',
     source: 'venue',
     positions: { BTCUSDT: 1 },
@@ -318,7 +318,7 @@ describe('projectExecutorSession', () => {
     expect(snapshot.orders.c1).toMatchObject({
       clientOrderId: 'c1',
       status: 'filled',
-      executorId: 'paper:binance:usdm',
+      executorId: 'paper:binance:linear-usdt',
       accountId: 'a1',
       mode: 'paper',
       instrument: 'BTCUSDT',

@@ -28,7 +28,7 @@ const t: Translate = (key, params) => interpolate(DICT_ZH[key as keyof typeof DI
 const ROW: InstallationView = {
   id: 'binance:usdm', venue: 'binance', marketType: 'usdm', state: 'incomplete', coveragePct: 50,
   symbolsTotal: 2, symbolsDone: 1, seriesTotal: 4, seriesDone: 2, bytes: 1024,
-  intentCount: 1, paperExecutorId: 'paper:binance:usdm', updatedAt: 1,
+  intentCount: 1, paperExecutorId: 'paper:binance:linear-usdt', updatedAt: 1,
 };
 
 const MARKET: MarketView = {
@@ -42,7 +42,7 @@ const MARKET: MarketView = {
 };
 
 const EXECUTORS: readonly ExecutorInfo[] = [
-  { id: 'paper:binance:usdm', modes: ['paper'], venue: 'binance', marketType: 'usdm' },
+  { id: 'paper:binance:linear-usdt', modes: ['paper'], venue: 'binance', marketType: 'usdm' },
 ];
 
 function series(overrides: Partial<SeriesView>): SeriesView {

@@ -149,7 +149,7 @@ const submitted = await routes({
   path: '/dsh-invest/executor-sessions/es_1/actions',
   body: {
     name: 'order.place',
-    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a-perp' },
+    target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a-perp' },
     args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
     rationale: 'top up manually',
   },

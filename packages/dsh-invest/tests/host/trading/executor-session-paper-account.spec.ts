@@ -6,7 +6,7 @@ import {
 } from '../../../src/host/trading/executor-session-paper-account.ts';
 
 const ACCOUNT: ComposedAccount = {
-  executorId: 'paper:binance:usdm',
+  executorId: 'paper:binance:linear-usdt',
   pluginId: 'binance',
   kind: 'perp',
   mode: 'paper',
@@ -22,7 +22,7 @@ test('takes the paper birth facts from the header account', () => {
   expect(account).toMatchObject({
     id: 'paper:es_1:usdm',
     label: 'binance/perp paper',
-    executorId: 'paper:binance:usdm',
+    executorId: 'paper:binance:linear-usdt',
     mode: 'paper',
     defaultRiskRuleId: 'full-access',
     balance: 2500,

@@ -248,7 +248,7 @@ it('展开行显示完整字段并可复制单号', async () => {
   const detail = first.querySelector('[data-record-detail]');
   expect(detail).not.toBeNull();
   expect(detail?.textContent).toContain('c003');
-  expect(detail?.textContent).toContain('paper:binance:usdm · USDT');
+  expect(detail?.textContent).toContain('paper:binance:linear-usdt · USDT');
   expect(detail?.textContent).toContain('BTCUSDT');
   await flush(() => { (detail?.querySelector('[data-record-copy]') as HTMLButtonElement).click(); });
   expect(clipboard.writeText).toHaveBeenCalledWith('c003');

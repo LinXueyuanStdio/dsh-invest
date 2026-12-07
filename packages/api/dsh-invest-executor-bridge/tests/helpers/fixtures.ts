@@ -23,14 +23,14 @@ export function call(overrides: Partial<ActionCall> = {}): ActionCall {
     name: 'order.place',
     actor: 'human',
     admission: 'next-step',
-    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+    target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
     args: {},
     ...overrides,
   };
 }
 
 export function inboxItem(actionId: string, overrides: Partial<InboxItem> = {}): InboxItem {
-  const target = overrides.target ?? { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' };
+  const target = overrides.target ?? { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' };
   return {
     actionId,
     name: 'order.place',

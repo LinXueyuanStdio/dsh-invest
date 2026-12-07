@@ -206,7 +206,7 @@ const header = parseExecutorSessionHeader({
   origin: 'human',
   clock: { schedule: { kind: 'every', everyMs: 60_000 } },
   compose: { executors: [{
-    executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper',
+    executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper',
     accountId: 'a1', venue: 'binance', accountRef: 'vault:binance-paper-01',
   }] },
   risk: { mode: 'human-approval', limits: {} },

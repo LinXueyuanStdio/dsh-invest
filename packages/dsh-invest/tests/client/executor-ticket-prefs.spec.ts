@@ -6,20 +6,20 @@ beforeEach(() => {
 });
 
 it('按 agent session 分开记住标的', () => {
-  rememberTicketInstrument('session-a', '/ws', 'es_1', 'paper:binance:usdm', { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' });
-  rememberTicketInstrument('session-b', '/ws', 'es_1', 'paper:binance:usdm', { venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' });
+  rememberTicketInstrument('session-a', '/ws', 'es_1', 'paper:binance:linear-usdt', { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' });
+  rememberTicketInstrument('session-b', '/ws', 'es_1', 'paper:binance:linear-usdt', { venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' });
 
-  expect(readTicketInstrument('session-a', '/ws', 'es_1', 'paper:binance:usdm')).toEqual({ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' });
-  expect(readTicketInstrument('session-b', '/ws', 'es_1', 'paper:binance:usdm')).toEqual({ venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' });
-  expect(readTicketInstrument('session-c', '/ws', 'es_1', 'paper:binance:usdm')).toBeUndefined();
+  expect(readTicketInstrument('session-a', '/ws', 'es_1', 'paper:binance:linear-usdt')).toEqual({ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' });
+  expect(readTicketInstrument('session-b', '/ws', 'es_1', 'paper:binance:linear-usdt')).toEqual({ venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' });
+  expect(readTicketInstrument('session-c', '/ws', 'es_1', 'paper:binance:linear-usdt')).toBeUndefined();
 });
 
 it('同一 agent session 里按执行器分开，互不覆盖', () => {
   rememberTicketInstrument('session-a', '/ws', 'es_1', 'paper:binance:spot', { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
-  rememberTicketInstrument('session-a', '/ws', 'es_1', 'paper:binance:usdm', { venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' });
+  rememberTicketInstrument('session-a', '/ws', 'es_1', 'paper:binance:linear-usdt', { venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' });
 
   expect(readTicketInstrument('session-a', '/ws', 'es_1', 'paper:binance:spot')).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
-  expect(readTicketInstrument('session-a', '/ws', 'es_1', 'paper:binance:usdm')).toEqual({ venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' });
+  expect(readTicketInstrument('session-a', '/ws', 'es_1', 'paper:binance:linear-usdt')).toEqual({ venue: 'binance', market: 'linear-usdt', ticker: 'ETH/USDT:USDT' });
 });
 
 it('工作区进键：同名执行会话不串', () => {

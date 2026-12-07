@@ -32,19 +32,19 @@ it('没有显式市场时不从 id 猜 kind', () => {
 });
 
 it('matches kinds by explicit plugin and market', () => {
-  expect(kindOfExecution(legacyFactory('paper:binance:usdm', 'binance', 'paper', 'usdm'), rules)).toBe('perp');
+  expect(kindOfExecution(legacyFactory('paper:binance:linear-usdt', 'binance', 'paper', 'usdm'), rules)).toBe('perp');
   expect(kindOfExecution(legacyFactory('live:binance:spot', 'binance', 'live', 'spot'), rules)).toBe('spot');
   expect(kindOfExecution(legacyFactory('paper:mystery:thing', 'mystery', 'paper', 'thing'), rules)).toBe('thing');
 });
 
 it('picks the factory by explicit id first, then by plugin/kind/mode', () => {
-  const paper = legacyFactory('paper:binance:usdm', 'binance', 'paper', 'usdm');
-  const live = legacyFactory('live:binance:usdm', 'binance', 'live', 'usdm');
-  const testnet = legacyFactory('testnet:binance:usdm', 'binance', 'testnet', 'usdm');
+  const paper = legacyFactory('paper:binance:linear-usdt', 'binance', 'paper', 'usdm');
+  const live = legacyFactory('live:binance:linear-usdt', 'binance', 'live', 'usdm');
+  const testnet = legacyFactory('testnet:binance:linear-usdt', 'binance', 'testnet', 'usdm');
   expect(legacyFactoryOf([paper, live, testnet], rules, { pluginId: 'binance', kind: 'perp', mode: 'live' })?.id)
-    .toBe('live:binance:usdm');
+    .toBe('live:binance:linear-usdt');
   expect(legacyFactoryOf([paper, testnet], rules, { pluginId: 'binance', kind: 'perp', mode: 'testnet' })?.id)
-    .toBe('testnet:binance:usdm');
+    .toBe('testnet:binance:linear-usdt');
   expect(legacyFactoryOf([paper, testnet], rules, { pluginId: 'binance', kind: 'perp', mode: 'live' })).toBeUndefined();
 });
 

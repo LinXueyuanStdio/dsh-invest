@@ -19,11 +19,11 @@ import type { TradingExecutor } from '../../../src/host/trading/executors.ts';
 
 const NOW = 1;
 const account: TradingAccount = {
-  id: 'acc-1', label: 'Paper', executorId: 'paper:binance:usdm', mode: 'paper',
+  id: 'acc-1', label: 'Paper', executorId: 'paper:binance:linear-usdt', mode: 'paper',
   defaultRiskRuleId: 'full-access', createdAt: 0, updatedAt: 0,
 };
 const executorAccount: ExecutorAccount = { accountId: 'acc-1', mode: 'paper', venue: 'binance', accountRef: 'vault:binance-paper' };
-const TARGET = { kind: 'executor' as const, executorId: 'paper:binance:usdm', accountId: 'acc-1' };
+const TARGET = { kind: 'executor' as const, executorId: 'paper:binance:linear-usdt', accountId: 'acc-1' };
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -34,7 +34,7 @@ afterEach(async () => {
 const V1_ONLY_TYPES = ['order/submitted', 'account/snapshot', 'position/snapshot', 'error/error'];
 
 function legacy(overrides: Partial<TradingExecutor> = {}): TradingExecutor {
-  return { id: 'paper:binance:usdm', modes: ['paper'], place: async () => ({ orderId: 'o-1' }), ...overrides } as TradingExecutor;
+  return { id: 'paper:binance:linear-usdt', modes: ['paper'], place: async () => ({ orderId: 'o-1' }), ...overrides } as TradingExecutor;
 }
 
 function call(name: string, args: unknown, target = TARGET): ActionCall {
@@ -67,7 +67,7 @@ function adapt(
   } = {},
 ) {
   return adaptTradingExecutor({
-    executorId: 'paper:binance:usdm', executorSessionId: 'es_1', pluginId: 'binance', kind: 'perp',
+    executorId: 'paper:binance:linear-usdt', executorSessionId: 'es_1', pluginId: 'binance', kind: 'perp',
     mode: options.mode ?? 'paper', account: executorAccount, tradingAccount: account, trading,
     ...(options.append === undefined ? {} : { append: options.append }),
     ...(options.onClose === undefined ? {} : { onClose: options.onClose }),
@@ -230,9 +230,9 @@ test('writes only current events for an immediately filled limit order (submitte
     'venue/call', 'order/intent', 'order/ack', 'order/filled', 'fill/fill', 'venue/result',
   ]);
   expectOnly(sink.events);
-  expect(sink.events[0]?.data).toMatchObject({ executorId: 'paper:binance:usdm', method: 'order.place' });
+  expect(sink.events[0]?.data).toMatchObject({ executorId: 'paper:binance:linear-usdt', method: 'order.place' });
   expect(sink.events[1]?.data).toEqual({
-    executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper',
+    executorId: 'paper:binance:linear-usdt', accountId: 'acc-1', mode: 'paper',
     clientOrderId: 'es_1-act-1', status: 'intent', source: 'session',
     qty: 1, price: 1, instrument: 'binance:BTCUSDT', side: 'buy', orderType: 'limit',
     instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' },
@@ -244,10 +244,10 @@ test('writes only current events for an immediately filled limit order (submitte
   });
   expect(sink.events[4]?.data).toEqual({
     fillId: 'es_1-act-1:1:1', orderId: 'o-1', clientOrderId: 'es_1-act-1',
-    instrument: 'binance:BTCUSDT', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' }, executorId: 'paper:binance:usdm',
+    instrument: 'binance:BTCUSDT', instrumentRef: { venue: 'binance', ticker: 'BTCUSDT' }, executorId: 'paper:binance:linear-usdt',
     accountId: 'acc-1', mode: 'paper', qty: 1, price: 1, fee: 0, source: 'session',
   });
-  expect(sink.events[5]?.data).toMatchObject({ executorId: 'paper:binance:usdm', method: 'order.place', ok: true });
+  expect(sink.events[5]?.data).toMatchObject({ executorId: 'paper:binance:linear-usdt', method: 'order.place', ok: true });
 });
 
 test('maps a limit place to OrderIntent and a resting return to a second ack carrying the venue order id', async () => {
@@ -298,7 +298,7 @@ test('maps a resting partial fill to order/partial, fill/fill and one book snaps
   expect(sink.events[5]?.data).toMatchObject({ status: 'partial', orderId: 'v-9', filledQty: 1 });
   expect(sink.events[6]?.data).toMatchObject({ orderId: 'v-9', qty: 1, price: 10, fee: 0.1 });
   expect(sink.events[4]?.data).toEqual({
-    executorId: 'paper:binance:usdm',
+    executorId: 'paper:binance:linear-usdt',
     state: { cash: 90, positions: { BTCUSDT: 1 } },
   });
 });
@@ -327,7 +327,7 @@ test('collapses account and position snapshots into one book/snapshot', async ()
   ]);
   expectOnly(sink.events);
   expect(sink.events[5]?.data).toEqual({
-    executorId: 'paper:binance:usdm',
+    executorId: 'paper:binance:linear-usdt',
     accountId: 'acc-1',
     source: 'venue',
     positions: [
@@ -412,7 +412,7 @@ test('cancels through order/canceled and answers false without inventing an orde
   expect(typesOf(sink.events)).toEqual(['venue/call', 'order/canceled', 'plugin:executor-state', 'venue/result']);
   expectOnly(sink.events);
   expect(sink.events[1]?.data).toEqual({
-    executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper',
+    executorId: 'paper:binance:linear-usdt', accountId: 'acc-1', mode: 'paper',
     clientOrderId: 'c-1', status: 'canceled', source: 'session',
   });
 
@@ -463,7 +463,7 @@ test('records action/result through compose on the real service', async () => {
       v: 4, kind: 'header', sessionId: 'es_1', seq: 0, createdAt: 0, by: 'human',
       timezone: 'UTC', restore: 'auto', agents: [], policies: {}, generation: 1,
       accounts: [{
-        executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper',
+        executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper',
         venue: 'binance', accountId: 'acc-1', accountRef: 'vault:binance-paper', instruments: [],
       }],
     }));
@@ -516,8 +516,8 @@ test('drains venue open orders by cancelling each and writing order/canceled', a
   expect(cancelled).toEqual(['c1', 'c2']);
   expect(events.filter((event) => event.type === 'order/canceled').map((event) => event.data))
     .toEqual([
-      { executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper', clientOrderId: 'c1', status: 'canceled', source: 'session' },
-      { executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper', clientOrderId: 'c2', status: 'canceled', source: 'session' },
+      { executorId: 'paper:binance:linear-usdt', accountId: 'acc-1', mode: 'paper', clientOrderId: 'c1', status: 'canceled', source: 'session' },
+      { executorId: 'paper:binance:linear-usdt', accountId: 'acc-1', mode: 'paper', clientOrderId: 'c2', status: 'canceled', source: 'session' },
     ]);
 });
 

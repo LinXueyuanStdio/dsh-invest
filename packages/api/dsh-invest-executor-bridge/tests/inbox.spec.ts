@@ -3,7 +3,7 @@ import { createExecutorBridge } from '../src/bridge.ts';
 import { fakeCompose } from './helpers/fake-compose.ts';
 import { inboxItem } from './helpers/fixtures.ts';
 
-const EXEC = 'paper:binance:usdm';
+const EXEC = 'paper:binance:linear-usdt';
 
 it('returns a frozen snapshot with pending and claimed items across owners', () => {
   const compose = fakeCompose({

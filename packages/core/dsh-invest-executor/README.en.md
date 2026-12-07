@@ -114,7 +114,7 @@ const events: PendingExecutorEvent[] = [];
 const append = async (event: PendingExecutorEvent): Promise<void> => { events.push(event); };
 
 const executor = createExecutorWorker({
-  executorId: 'paper:binance:usdm',
+  executorId: 'paper:binance:linear-usdt',
   pluginId: 'binance',
   kind: 'perp',
   account,
@@ -135,14 +135,14 @@ const compose = createComposeExecutor({
 // 1. Queue only: the venue has not been called, and the executor inbox holds one pending item
 await compose.submit({
   actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step',
-  target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+  target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
   args: { symbol: 'BTCUSDT', side: 'buy', qty: '0.02' },
 });
 // → { actionId: 'a1', status: 'queued' }
 
 // 2. The only execution path; deny and ask never touch the venue
 const receipt = await executor.pumpOne(() => ({ outcome: 'allow' }));
-// → { requestId: 'req-paper:binance:usdm-a1', actionId: 'a1', status: 'accepted', data: {…} }
+// → { requestId: 'req-paper:binance:linear-usdt-a1', actionId: 'a1', status: 'accepted', data: {…} }
 
 // 3. Exactly one result per actionId
 await compose.recordResult('a1', receipt!);

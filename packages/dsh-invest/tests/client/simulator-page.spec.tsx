@@ -19,7 +19,7 @@ function row(overrides: Partial<InstallationView>): InstallationView {
   return {
     id: 'binance:usdm', venue: 'binance', marketType: 'linear-usdt', state: 'installed', coveragePct: 100,
     symbolsTotal: 287, symbolsDone: 287, seriesTotal: 6, seriesDone: 6, bytes: 42_600_000_000,
-    intentCount: 1, paperExecutorId: 'paper:binance:usdm', updatedAt: 1, ...overrides,
+    intentCount: 1, paperExecutorId: 'paper:binance:linear-usdt', updatedAt: 1, ...overrides,
   };
 }
 
@@ -74,7 +74,7 @@ describe('SimulatorPage', () => {
     expect(text).toContain('2 / 2');
     expect(text).toContain('U 本位合约');
     expect(text).toContain('现货');
-    expect(text).toContain('paper:binance:usdm');
+    expect(text).toContain('paper:binance:linear-usdt');
     expect(text).toContain('可模拟');
     expect(text).toContain('需准备');
     expect(container.querySelectorAll('[data-installation]')).toHaveLength(2);
@@ -91,7 +91,7 @@ describe('SimulatorPage', () => {
     const actions = container.querySelectorAll<HTMLButtonElement>('[data-action="open-data"]');
     expect(actions).toHaveLength(2);
     await flush(() => { actions[0]!.click(); });
-    expect(onOpenData).toHaveBeenCalledWith(expect.objectContaining({ paperExecutorId: 'paper:binance:usdm' }));
+    expect(onOpenData).toHaveBeenCalledWith(expect.objectContaining({ paperExecutorId: 'paper:binance:linear-usdt' }));
   });
 
   it('filters by search and by state', async () => {
@@ -105,7 +105,7 @@ describe('SimulatorPage', () => {
     const filter = container.querySelector('select') as HTMLSelectElement;
     await flush(() => { setSelectValue(filter, 'ready'); });
     expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
-    expect(container.textContent).toContain('paper:binance:usdm');
+    expect(container.textContent).toContain('paper:binance:linear-usdt');
     await flush(() => { setSelectValue(filter, 'needs'); });
     expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
     expect(container.textContent).toContain('paper:binance:spot');
@@ -138,9 +138,9 @@ describe('SimulatorPage', () => {
   it('lists never-downloaded executors and filters them', async () => {
     const executors: readonly ExecutorInfo[] = [
       // 已有安装行：不应重复。
-      { id: 'paper:binance:usdm', modes: ['paper'], venue: 'binance', marketType: 'linear-usdt' },
+      { id: 'paper:binance:linear-usdt', modes: ['paper'], venue: 'binance', marketType: 'linear-usdt' },
       // 从没下过数据：补成 state=new 空行。
-      { id: 'paper:binance:coinm', modes: ['paper'], venue: 'binance', marketType: 'coinm' },
+      { id: 'paper:binance:inverse-btc', modes: ['paper'], venue: 'binance', marketType: 'coinm' },
     ] as readonly ExecutorInfo[];
     const { container } = await mountPage([READY, NEEDS], vi.fn(), executors);
     const text = container.textContent ?? '';

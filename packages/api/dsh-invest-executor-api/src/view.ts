@@ -31,8 +31,7 @@ export interface ExecutorView {
   /**
    * 执行器自带的市场身份（`TradingExecutor.marketType`：`spot` / `linear-usdt`…）。
    *
-   * 读视图时从注册表注入；注册表查不到（执行器改名/旧会话）时退回账户出生名单里
-   * 唯一的结构化市场，见 {@link marketOfInstruments}。
+   * 读视图时从注册表注入；执行器不在注册表时缺席，票据因此不订盘口。
    */
   readonly marketType?: string;
 }
@@ -531,32 +530,11 @@ function accountRefOf(
     entry.executorId === target.executorId && entry.accountId === target.accountId);
 }
 
-/**
- * 出生名单里唯一的结构化市场键。
- *
- * 执行器 id 会随注册表改名（`paper:binance:usdm` → `paper:binance:linear-usdt`），
- * 旧会话的 id 查不到注册表时视图就没有市场身份，票据与盘口都不订。账户出生名单在
- * header 里一直带着 `market`，只要它们同属一个市场，它就是执行器的市场；混市场或
- * 有缺席时**不猜**。
- * @param instruments - header 里的账户出生名单。
- * @returns 唯一市场键；不唯一或为空时 undefined。
- */
-function marketOfInstruments(instruments: readonly SessionInstrument[] | undefined): string | undefined {
-  let found: string | undefined;
-  for (const instrument of instruments ?? []) {
-    const market = instrument.market?.trim() ?? '';
-    if (market === '') return undefined;
-    if (found === undefined) found = market;
-    else if (found !== market) return undefined;
-  }
-  return found;
-}
-
 function accountOf(
   entry: ComposedAccount,
   marketTypeOf: ((executorId: string) => string | undefined) | undefined,
 ): ExecutorView {
-  const marketType = marketTypeOf?.(entry.executorId) ?? marketOfInstruments(entry.instruments);
+  const marketType = marketTypeOf?.(entry.executorId);
   return {
     executorId: entry.executorId,
     pluginId: entry.pluginId,

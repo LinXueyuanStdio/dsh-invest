@@ -5,7 +5,7 @@ import { translatorFor } from '../src/i18n.ts';
 const t = translatorFor('zh');
 const target = (patch: Record<string, string> = {}) => ({
   kind: 'executor' as const,
-  executorId: 'paper:binance:usdm',
+  executorId: 'paper:binance:linear-usdt',
   accountId: 'a-perp',
   ...patch,
 });

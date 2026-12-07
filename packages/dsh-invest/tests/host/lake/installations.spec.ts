@@ -8,7 +8,7 @@ import type { Intent } from '../../../src/host/lake/intents.ts';
 const NOW = Date.UTC(2026, 10, 7, 4, 0, 0);
 const HOUR = 60 * 60 * 1_000;
 
-function intent(id: string, venue = 'binance', marketType = 'usdm'): Intent {
+function intent(id: string, venue = 'binance', marketType = 'linear-usdt'): Intent {
   return {
     id, venue, marketType, kinds: ['trade'], tfs: ['1h'],
     selector: { kind: 'all' }, target: { kind: 'latest', tfs: ['1h'] },
@@ -31,22 +31,22 @@ describe('安装状态读模型', () => {
     const rows = listInstallations({
       cache: {
         allSeries: () => [
-          state('binance:usdm:BTCUSDT:trade:1h', NOW - HOUR),
-          state('binance:usdm:ETHUSDT:trade:1h', NOW - 5 * 24 * HOUR),
-          state('binance:usdm:SOLUSDT:trade:1h', NOW - HOUR),
+          state('binance:linear-usdt:BTCUSDT:trade:1h', NOW - HOUR),
+          state('binance:linear-usdt:ETHUSDT:trade:1h', NOW - 5 * 24 * HOUR),
+          state('binance:linear-usdt:SOLUSDT:trade:1h', NOW - HOUR),
           state('binance:spot:BTCUSDT:trade:1h', NOW - HOUR),
         ],
-        instrumentMarkets: () => [{ venue: 'binance', marketType: 'usdm', count: 3 }],
+        instrumentMarkets: () => [{ venue: 'binance', marketType: 'linear-usdt', count: 3 }],
       } as never,
       market: () => ({ kinds: ['trade'], timeframes: ['1h'] } as never),
     }, { version: 1, revision: 1, intents: [intent('i1')] }, new Set(), NOW);
     expect(rows).toHaveLength(1);
-    const usdm = rows.find((row) => row.id === 'binance:usdm')!;
-    expect(usdm).toMatchObject({
+    const linear = rows.find((row) => row.id === 'binance:linear-usdt')!;
+    expect(linear).toMatchObject({
       state: 'installing', symbolsTotal: 3, symbolsDone: 2, coveragePct: 66,
-      seriesTotal: 3, seriesDone: 2, bytes: 300, paperExecutorId: 'paper:binance:usdm',
+      seriesTotal: 3, seriesDone: 2, bytes: 300, paperExecutorId: 'paper:binance:linear-usdt',
     });
-    expect(usdm.latestAt).toBe(NOW - HOUR);
+    expect(linear.latestAt).toBe(NOW - HOUR);
   });
 
   it('模拟执行器 id 由宿主解析，不用市场键硬拼', () => {
@@ -57,8 +57,8 @@ describe('安装状态读模型', () => {
     const deps = { cache, market: () => ({ kinds: ['trade'], timeframes: ['1h'] } as never) };
     const intents = { version: 1 as const, revision: 1, intents: [intent('i1', 'binance', 'linear-usdt')] };
     const resolved = listInstallations(deps, intents, new Set(), NOW, undefined,
-      (venue, marketType) => venue === 'binance' && marketType === 'linear-usdt' ? 'paper:binance:usdm' : undefined);
-    expect(resolved[0]?.paperExecutorId).toBe('paper:binance:usdm');
+      (venue, marketType) => venue === 'binance' && marketType === 'linear-usdt' ? 'paper:binance:linear-usdt' : undefined);
+    expect(resolved[0]?.paperExecutorId).toBe('paper:binance:linear-usdt');
     // 宿主没解析到（执行器没注册）：退回按市场键拼，调用方只能当提示用。
     expect(listInstallations(deps, intents, new Set(), NOW)[0]?.paperExecutorId).toBe('paper:binance:linear-usdt');
   });

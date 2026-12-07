@@ -71,11 +71,11 @@ return (
 `createSessionUiState` 要求至少一个执行器（空数组直接 `throw`），所以先拿到 view 再建状态。纯状态也能单独用，不必渲染：
 
 ```ts
-let s = createSessionUiState({ executorIds: ['paper:binance:usdm', 'live:binance:spot'] });
-s = reduceSessionUi(s, { type: 'toggle-executor', id: 'paper:binance:usdm' });
-s.selectedExecutorIds; // ['paper:binance:usdm'] —— 最后一项不能取消
+let s = createSessionUiState({ executorIds: ['paper:binance:linear-usdt', 'live:binance:spot'] });
+s = reduceSessionUi(s, { type: 'toggle-executor', id: 'paper:binance:linear-usdt' });
+s.selectedExecutorIds; // ['paper:binance:linear-usdt'] —— 最后一项不能取消
 s = reduceSessionUi(s, { type: 'clear-all-executors' });
-s.selectedExecutorIds; // ['paper:binance:usdm'] —— 回到声明的第一个，不是空
+s.selectedExecutorIds; // ['paper:binance:linear-usdt'] —— 回到声明的第一个，不是空
 ```
 
 ## 页签注入

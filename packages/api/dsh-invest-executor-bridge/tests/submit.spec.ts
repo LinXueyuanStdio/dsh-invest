@@ -3,7 +3,7 @@ import { createExecutorBridge } from '../src/bridge.ts';
 import { fakeCompose } from './helpers/fake-compose.ts';
 import { call } from './helpers/fixtures.ts';
 
-const EXEC = 'paper:binance:usdm';
+const EXEC = 'paper:binance:linear-usdt';
 
 it('rejects a missing target without calling compose.submit', async () => {
   const compose = fakeCompose();

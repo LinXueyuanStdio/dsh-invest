@@ -6,10 +6,10 @@ import { FillCardFrame } from '../src/fill-card-frame.tsx';
 import { FILL_CARD_CSS } from '../src/fill-card-frame-styles.ts';
 
 const account: AccountView = {
-  accountId: 'a1', executorId: 'paper:binance:usdm', label: 'Binance', mode: 'paper', venue: 'binance', equity: '10000', currency: 'USDT',
+  accountId: 'a1', executorId: 'paper:binance:linear-usdt', label: 'Binance', mode: 'paper', venue: 'binance', equity: '10000', currency: 'USDT',
 };
 const fill: FillView = {
-  fillId: 'f1', orderId: 'c1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper',
+  fillId: 'f1', orderId: 'c1', executorId: 'paper:binance:linear-usdt', accountId: 'a1', mode: 'paper',
   qty: '0.05', price: '68418', fee: '1.71', instrument: 'BTCUSDT', side: 'buy', source: 'session', time: 1_790_000_000_000,
 };
 const venue = { mark: 'B', accent: '#f0b90b', name: 'Binance' };

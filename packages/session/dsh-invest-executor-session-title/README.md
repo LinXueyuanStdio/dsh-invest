@@ -129,7 +129,7 @@ const header: ExecutorSessionHeader = {
   clock: { schedule: { kind: 'every', everyMs: 60_000 } },
   compose: {
     executors: [{
-      executorId: 'paper:binance:usdm',
+      executorId: 'paper:binance:linear-usdt',
       pluginId: 'binance',
       kind: 'perp',
       mode: 'paper',

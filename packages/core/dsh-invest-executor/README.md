@@ -108,7 +108,7 @@ const events: PendingExecutorEvent[] = [];
 const append = async (event: PendingExecutorEvent): Promise<void> => { events.push(event); };
 
 const executor = createExecutorWorker({
-  executorId: 'paper:binance:usdm',
+  executorId: 'paper:binance:linear-usdt',
   pluginId: 'binance',
   kind: 'perp',
   account,
@@ -129,14 +129,14 @@ const compose = createComposeExecutor({
 // 1. 只入队：venue 还没被调用，executor inbox 里多一条 pending
 await compose.submit({
   actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step',
-  target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+  target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a1' },
   args: { symbol: 'BTCUSDT', side: 'buy', qty: '0.02' },
 });
 // → { actionId: 'a1', status: 'queued' }
 
 // 2. 唯一执行路径；deny / ask 都不会碰 venue
 const receipt = await executor.pumpOne(() => ({ outcome: 'allow' }));
-// → { requestId: 'req-paper:binance:usdm-a1', actionId: 'a1', status: 'accepted', data: {…} }
+// → { requestId: 'req-paper:binance:linear-usdt-a1', actionId: 'a1', status: 'accepted', data: {…} }
 
 // 3. 每个 actionId 只记一次结果
 await compose.recordResult('a1', receipt!);

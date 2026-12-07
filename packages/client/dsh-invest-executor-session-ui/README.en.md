@@ -71,11 +71,11 @@ return (
 `createSessionUiState` requires at least one executor (an empty array throws), so build the state after the view arrives. The reducer is usable on its own without rendering:
 
 ```ts
-let s = createSessionUiState({ executorIds: ['paper:binance:usdm', 'live:binance:spot'] });
-s = reduceSessionUi(s, { type: 'toggle-executor', id: 'paper:binance:usdm' });
-s.selectedExecutorIds; // ['paper:binance:usdm'] — the last one cannot be unchecked
+let s = createSessionUiState({ executorIds: ['paper:binance:linear-usdt', 'live:binance:spot'] });
+s = reduceSessionUi(s, { type: 'toggle-executor', id: 'paper:binance:linear-usdt' });
+s.selectedExecutorIds; // ['paper:binance:linear-usdt'] — the last one cannot be unchecked
 s = reduceSessionUi(s, { type: 'clear-all-executors' });
-s.selectedExecutorIds; // ['paper:binance:usdm'] — back to the declared first, never empty
+s.selectedExecutorIds; // ['paper:binance:linear-usdt'] — back to the declared first, never empty
 ```
 
 ## Injecting a session tab

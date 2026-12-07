@@ -2,7 +2,7 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { ApprovalView, InboxView, ReconcileView } from 'dsh-invest-executor-api';
 
-export const PERP = 'paper:binance:usdm';
+export const PERP = 'paper:binance:linear-usdt';
 export const HK = 'live:longbridge:stock';
 
 export function inbox(overrides: Partial<InboxView> = {}): InboxView {

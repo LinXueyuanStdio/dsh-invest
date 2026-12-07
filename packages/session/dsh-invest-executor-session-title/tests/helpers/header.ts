@@ -1,7 +1,7 @@
 import type { ComposedAccount, ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 
 export const PAPER_PERP: ComposedAccount = {
-  executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', accountRef: 'vault:paper', instruments: [],
+  executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', accountRef: 'vault:paper', instruments: [],
 };
 
 export const LIVE_HK: ComposedAccount = {

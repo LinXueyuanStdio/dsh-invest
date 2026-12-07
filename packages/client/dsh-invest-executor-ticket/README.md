@@ -110,7 +110,7 @@ validateTicket(model, { instrument: '600519.SH', side: 'buy', type: 'limit', qty
 ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', qty: '2', price: '1698' }, 'act-1');
 // { ok: true, call: {
 //     actionId: 'act-1', name: 'order.place', actor: 'human', admission: 'next-step',
-//     target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a-perp' },
+//     target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a-perp' },
 //     args: { instrument: '600519.SH', side: 'buy', type: 'limit', qty: '2', price: '1698' },
 // } }
 ```

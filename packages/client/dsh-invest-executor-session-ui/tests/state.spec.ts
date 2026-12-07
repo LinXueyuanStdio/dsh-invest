@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { createSessionUiState, executorPickerState, reduceSessionUi, visibleAccountIds } from '../src/state.ts';
 import type { ExecutorView } from 'dsh-invest-executor-api';
 
-const HM = 'paper:binance:usdm';
+const HM = 'paper:binance:linear-usdt';
 const SPOT = 'live:binance:spot';
 const HK = 'live:longbridge:stock';
 const executors: ExecutorView[] = [

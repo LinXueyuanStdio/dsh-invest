@@ -3,7 +3,7 @@ import type { PendingExecutorEvent } from '../src/contract.ts';
 import { nextInboxItem, ownerOf, restoreInboxItems } from '../src/executor-inbox.ts';
 import { account, call, expectValid, fakeExecutor, item, projected } from './helpers/fixtures.ts';
 
-const EXEC = 'paper:binance:usdm';
+const EXEC = 'paper:binance:linear-usdt';
 const E1 = { kind: 'executor', executorId: EXEC, accountId: 'a1' } as const;
 const E2 = { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'a2' } as const;
 

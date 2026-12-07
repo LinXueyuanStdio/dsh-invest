@@ -7,7 +7,7 @@ import {
 } from './helpers/log.ts';
 
 const SCHEDULE = { kind: 'every', everyMs: 60_000 } as const;
-const EXEC1 = 'paper:binance:usdm';
+const EXEC1 = 'paper:binance:linear-usdt';
 const EXEC2 = 'paper:binance:spot';
 const E1 = targetOf(EXEC1, 'a1');
 const E2 = targetOf(EXEC2, 'a2');

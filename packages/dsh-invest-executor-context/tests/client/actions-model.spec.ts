@@ -29,7 +29,7 @@ const entries = [
 describe('actions model', () => {
   test('compose groups follow executor order and put compose last', () => {
     const groups = composeActionGroups(sessionView());
-    expect(groups.map((group) => group.id)).toEqual(['paper:binance:usdm', 'live:longbridge:stock', 'compose']);
+    expect(groups.map((group) => group.id)).toEqual(['paper:binance:linear-usdt', 'live:longbridge:stock', 'compose']);
     expect(groups[0]).toMatchObject({ label: 'Binance Perp', mode: 'paper', total: 1, available: 1 });
     expect(groups[2]?.rows[0]?.name).toBe('session.status');
   });

@@ -29,7 +29,7 @@ function orderLog(count: number, status = 'filled'): ReturnType<typeof event>[] 
     events.push(event(seq, `order/${status === 'filled' ? 'filled' : 'ack'}`, {
       clientOrderId: `c${seq}`,
       status,
-      executorId: 'paper:binance:usdm',
+      executorId: 'paper:binance:linear-usdt',
       accountId: 'a-perp',
       instrument: 'BTCUSDT',
       side: 'buy',
@@ -67,7 +67,7 @@ it('reuses a checkpoint and reads only the tail', async () => {
   expect(port.rows.get('exs_1')?.at(-1)?.asOfSeq).toBe(events.at(-1)?.seq);
 
   const grown = [...events, event(700, 'order/filled', {
-    clientOrderId: 'c700', status: 'filled', executorId: 'paper:binance:usdm', accountId: 'a-perp',
+    clientOrderId: 'c700', status: 'filled', executorId: 'paper:binance:linear-usdt', accountId: 'a-perp',
     instrument: 'BTCUSDT', side: 'buy', qty: 1, price: 50,
   })];
   const counter = { value: 0 };
@@ -120,7 +120,7 @@ it('keeps live projections bounded while strategy keeps every order', async () =
     now: () => 2_000,
   });
   const liveEvents = events.map((entry) => entry.type.startsWith('order/')
-    ? { ...entry, data: { ...(entry.data as object), accountId: 'a-live', executorId: 'live:binance:usdm', mode: 'live' } }
+    ? { ...entry, data: { ...(entry.data as object), accountId: 'a-live', executorId: 'live:binance:linear-usdt', mode: 'live' } }
     : entry);
   const live = createExecutorSessionApi({
     bridge: bridgeOf([]),
@@ -141,7 +141,7 @@ it('folds a tail onto a checkpoint to the same state as a cold fold', async () =
     event(501, 'cycle/start', { cycleId: 'c1', stimulus: { kind: 'schedule' } }),
     event(502, 'action/call', {
       actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step',
-      target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a-perp' },
+      target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a-perp' },
       args: {}, agentSessionId: 'agent-1',
     }),
     event(503, 'cycle/end', { cycleId: 'c1', reason: 'completed' }),
@@ -187,7 +187,7 @@ it('gives the same view from a cold fold and a checkpoint', async () => {
     event(401, 'cycle/start', { cycleId: 'c1' }),
     event(402, 'action/call', {
       actionId: 'act-live', name: 'order.place', actor: 'agent', admission: 'next-step',
-      target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a-perp' },
+      target: { kind: 'executor', executorId: 'paper:binance:linear-usdt', accountId: 'a-perp' },
       args: {}, agentSessionId: 'agent-1',
     }),
     event(403, 'cycle/end', { cycleId: 'c1', reason: 'completed' }),

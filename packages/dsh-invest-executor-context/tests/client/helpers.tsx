@@ -11,7 +11,7 @@ import type {
 } from 'dsh-invest-executor-api';
 import type { LocaleFace } from '../../src/client/types.ts';
 
-const HM = 'paper:binance:usdm';
+const HM = 'paper:binance:linear-usdt';
 const HK = 'live:longbridge:stock';
 const T0 = Date.UTC(2026, 10, 21, 6, 30, 0);
 

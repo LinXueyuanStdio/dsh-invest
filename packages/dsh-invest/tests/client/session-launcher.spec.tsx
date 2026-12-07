@@ -175,7 +175,7 @@ describe('ExecutorSessionLauncher', () => {
   test('starts a paper executorSession from a paper executor without a confirmation', async () => {
     const onStarted = vi.fn();
     const listExecutors = vi.fn(async () => ([
-      { id: 'paper:binance:usdm', kind: 'perp', modes: ['paper'], mode: 'paper', market: 'perp', venue: 'binance' },
+      { id: 'paper:binance:linear-usdt', kind: 'perp', modes: ['paper'], mode: 'paper', market: 'perp', venue: 'binance' },
     ]));
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutors })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
@@ -186,11 +186,11 @@ describe('ExecutorSessionLauncher', () => {
     expect(view.query('[data-check="engine"]')).toBeNull();
     expect(view.query('.dsh-invest-session-receipt')?.textContent).toContain('trading.session.symbols');
 
-    await togglePaper(view, 'paper:binance:usdm');
+    await togglePaper(view, 'paper:binance:linear-usdt');
     expect(view.query('[data-testid="session-paper-cash"]')).not.toBeNull();
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     expect(lastBody().accounts).toEqual([
-      expect.objectContaining({ executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper', initialCash: 10000 }),
+      expect.objectContaining({ executorId: 'paper:binance:linear-usdt', pluginId: 'binance', kind: 'perp', mode: 'paper', initialCash: 10000 }),
     ]);
     expect(lastBody().riskMode).toBe('full-access');
     expect(onStarted).toHaveBeenCalledWith(expect.stringMatching(/^es_/));
@@ -223,12 +223,12 @@ describe('ExecutorSessionLauncher', () => {
   test('selects multiple paper markets and sends one executor list', async () => {
     const listExecutors = vi.fn(async () => [
       { id: 'paper:binance:spot', kind: 'spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance' },
-      { id: 'paper:binance:usdm', kind: 'perp', modes: ['paper'], mode: 'paper', market: 'perp', venue: 'binance' },
+      { id: 'paper:binance:linear-usdt', kind: 'perp', modes: ['paper'], mode: 'paper', market: 'perp', venue: 'binance' },
     ]);
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutors })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     await togglePaper(view, 'paper:binance:spot');
-    await togglePaper(view, 'paper:binance:usdm');
+    await togglePaper(view, 'paper:binance:linear-usdt');
     await flush(() => { setInput(view.query('[data-testid="session-paper-cash"]') as HTMLInputElement, '2500'); setInput(view.query('[data-testid="session-paper-leverage"]') as HTMLInputElement, '3'); });
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     const executors = lastBody().accounts;
@@ -570,7 +570,7 @@ describe('ExecutorSessionLauncher', () => {
 });
 
 const PAPER_EXECUTOR = {
-  id: 'paper:binance:usdm', modes: ['paper'], mode: 'paper', market: 'perp', orderTypes: ['market'],
+  id: 'paper:binance:linear-usdt', modes: ['paper'], mode: 'paper', market: 'perp', orderTypes: ['market'],
   venue: 'binance', marketType: 'linear-usdt',
 };
 const PAPER_INSTALL: InstallationView = {
@@ -602,12 +602,12 @@ describe('ExecutorSessionLauncher / 本地模拟执行器', () => {
     await flush(async () => { await Promise.resolve(); });
     const rows = view.queryAll('[data-testid="session-paper"] [data-paper-executor]');
     // 执行器列表用 /executors 全量：没有安装/湖的执行器也要列出来。
-    expect(rows.map((entry) => entry.getAttribute('data-paper-executor'))).toStrictEqual(['paper:binance:usdm', 'paper:binance:spot']);
+    expect(rows.map((entry) => entry.getAttribute('data-paper-executor'))).toStrictEqual(['paper:binance:linear-usdt', 'paper:binance:spot']);
     expect(rows[0]?.textContent).toContain('Binance');
     expect(rows[0]?.textContent).toContain('simulator.marketType.linear');
-    await togglePaper(view, 'paper:binance:usdm');
+    await togglePaper(view, 'paper:binance:linear-usdt');
     // 选中的目标进「本次运行」收据:目标、标的都来自这次选择,不是另一次查询。
-    expect(view.query('[data-paper-executor="paper:binance:usdm"]')?.getAttribute('data-active')).toBe('true');
+    expect(view.query('[data-paper-executor="paper:binance:linear-usdt"]')?.getAttribute('data-active')).toBe('true');
     expect(view.query('.dsh-invest-session-receipt')?.textContent).toContain('BTC/USDT');
     view.unmount();
   });

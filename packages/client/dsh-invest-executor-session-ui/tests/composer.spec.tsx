@@ -4,7 +4,7 @@ import { ExecutorPicker } from '../src/ExecutorPicker.tsx';
 import { createSessionUiState } from '../src/state.ts';
 import { executor, flush, mount } from './helpers.ts';
 
-const HM = 'paper:binance:usdm';
+const HM = 'paper:binance:linear-usdt';
 const SPOT = 'live:binance:spot';
 const HK = 'live:longbridge:stock';
 const executors = [executor(HM, 'binance', 'perp', 'a1'), executor(SPOT, 'binance', 'spot', 'a2'), executor(HK, 'longbridge', 'hk', 'a3')];
