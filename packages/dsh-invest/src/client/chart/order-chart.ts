@@ -12,6 +12,8 @@ import type { Vela } from '@luxalgo/vela';
 import type { OrderChartAnnotations } from './order-chart-model.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
 import { withHistory } from '../history/provider.ts';
+import { observePanelVisibility } from '../panel-visibility.ts';
+import { createLiveGate, gateProvider, type LiveGate } from './live-gate.ts';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
 
 /** 初始深度；与图表 tab 的 INITIAL_BARS 一致。 */
@@ -93,6 +95,7 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
   let annotations = options.annotations;
   let destroyed = false;
   let chart: Vela | undefined;
+  let liveGate: LiveGate | undefined;
   let offs: (() => void)[] = [];
   let depth = ORDER_CHART_INITIAL_BARS;
   let deepening = false;
@@ -138,6 +141,12 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
       status({ kind: 'unresolved' });
       return placeholder;
     }
+    /*
+     * 右侧面板收起时是 `translateX` + `visibility:hidden`，尺寸不变，
+     * ResizeObserver 看不出来。按元素可见性退订，收起期间不再发 REST/WS。
+     */
+    const gate = createLiveGate(observePanelVisibility(() => container));
+    liveGate = gate;
     localeModule.ensureVelaLocales();
     chart = new VelaClass(container, {
       symbol,
@@ -154,10 +163,12 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
     });
     const resolved = provider();
     const resolveIdentity = (resolved as { resolveIdentity?: (ticker: string) => { readonly ticker: string; readonly market?: string } }).resolveIdentity;
-    chart.data.registerProvider(venue, withHistory(venue, resolved, resolveIdentity === undefined
+    chart.data.registerProvider(venue, withHistory(venue, gateProvider(resolved, gate), resolveIdentity === undefined
       ? {}
       : { identityOf: resolveIdentity.bind(resolved) }));
   } catch (caught) {
+    liveGate?.dispose();
+    liveGate = undefined;
     status({ kind: 'error', message: caught instanceof Error ? caught.message : String(caught) });
     return placeholder;
   }
@@ -348,6 +359,8 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
       for (const stop of offs.splice(0)) { try { stop(); } catch { /* 已拆 */ } }
       try { chart?.destroy(); } catch { /* 已拆 */ }
       chart = undefined;
+      liveGate?.dispose();
+      liveGate = undefined;
     },
   };
 }
