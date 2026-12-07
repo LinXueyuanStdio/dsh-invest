@@ -29,6 +29,8 @@ import type { LocalizedText } from '../shared/locale.ts';
 export interface InvestSourceInfo {
   readonly id: string;
   readonly label: { readonly zh: string; readonly en: string };
+  /** 一句话说明；展示名认不出市场时（如 `通达信盘后包`）搜索面板靠它兜底。 */
+  readonly description?: { readonly zh: string; readonly en: string };
   readonly assetClass?: string;
   readonly marketType?: string;
   readonly order?: number;
@@ -118,6 +120,11 @@ export function projectSourceInfo(value: unknown): InvestSourceInfo | undefined 
     : undefined;
   const zh = typeof label?.['zh'] === 'string' && label['zh'] !== '' ? label['zh'] : id;
   const en = typeof label?.['en'] === 'string' && label['en'] !== '' ? label['en'] : id;
+  const description = typeof row['description'] === 'object' && row['description'] !== null
+    ? row['description'] as Record<string, unknown>
+    : undefined;
+  const descriptionZh = typeof description?.['zh'] === 'string' ? description['zh'].trim() : '';
+  const descriptionEn = typeof description?.['en'] === 'string' ? description['en'].trim() : '';
   const aliases = Array.isArray(row['aliases'])
     ? row['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
     : [];
@@ -133,6 +140,9 @@ export function projectSourceInfo(value: unknown): InvestSourceInfo | undefined 
   return {
     id,
     label: { zh, en },
+    ...(descriptionZh === '' && descriptionEn === ''
+      ? {}
+      : { description: { zh: descriptionZh === '' ? descriptionEn : descriptionZh, en: descriptionEn === '' ? descriptionZh : descriptionEn } }),
     ...(typeof row['assetClass'] === 'string' ? { assetClass: row['assetClass'] } : {}),
     ...(typeof row['marketType'] === 'string' ? { marketType: row['marketType'] } : {}),
     ...(typeof row['order'] === 'number' && Number.isFinite(row['order']) ? { order: row['order'] } : {}),

@@ -2,8 +2,10 @@
  * 标的搜索的跨交易所排序。
  *
  * 结果先按查询相关度分档（exact ticker/代码 > 前缀 > 包含 > 名称 > 场馆），
- * 同档再按人类习惯排：股票市场优先、加密里的主流币优先，最后才是名称与源顺序。
- * 只做展示排序，不改变分组身份或候选字段。
+ * 同档再按人类习惯排：股票市场优先、加密里的主流币优先。
+ * 股票按交易所代码顺序浏览（A 股沪深、港股蓝筹的代码都从 1 开始），
+ * 特别处理/退市整理的 A 股（`*ST` / `ST` / `PT` / `退`）一律垫到同档最后，
+ * 默认列表不该以这类名字开场。只做展示排序，不改变分组身份或候选字段。
  *
  * @module dsh-invest/client/symbol-search-order
  */
@@ -84,6 +86,24 @@ function displayNameOf(row: SymbolOrderRow): string {
   return row.eventTitle ?? row.name ?? row.base;
 }
 
+/** 有代码概念的股票地区：这些行按代码顺序浏览，不按名称拼音。 */
+const STOCK_REGIONS: ReadonlySet<string> = new Set([
+  'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg', 'equity',
+]);
+
+/** A 股的特别处理/退市整理前缀；港股与美股的同名公司前缀（如 STMicroelectronics）不在此列。 */
+const SPECIAL_TREATMENT = /^(?:\*?ST|S\*?ST|PT|退市|退)/u;
+
+function isStockRow(row: SymbolOrderRow): boolean {
+  return STOCK_REGIONS.has((primaryOf(row)?.region ?? '').trim());
+}
+
+/** 特别处理名次：只对 A 股生效，0 在前、1 垫底。 */
+function specialTreatmentRankOf(row: SymbolOrderRow): number {
+  if ((primaryOf(row)?.region ?? '').trim() !== 'cn') return 0;
+  return SPECIAL_TREATMENT.test((row.name ?? '').trim()) ? 1 : 0;
+}
+
 /**
  * 查询相关度档位。
  *
@@ -121,6 +141,12 @@ export function compareSymbolSearchRows(query: string, left: SymbolOrderRow, rig
   if (region !== 0) return region;
   const major = majorRankOf(left) - majorRankOf(right);
   if (major !== 0) return major;
+  if (isStockRow(left) && isStockRow(right)) {
+    const special = specialTreatmentRankOf(left) - specialTreatmentRankOf(right);
+    if (special !== 0) return special;
+    const byCode = left.base.localeCompare(right.base, undefined, { numeric: true, sensitivity: 'base' });
+    if (byCode !== 0) return byCode;
+  }
   const byName = displayNameOf(left).localeCompare(displayNameOf(right), undefined, { numeric: true });
   if (byName !== 0) return byName;
   return sourceRankOf(left) - sourceRankOf(right);
