@@ -13,8 +13,6 @@
 
 import { createHmac } from 'node:crypto';
 import type { OrderStatusView, TradingAccount } from 'dsh-invest';
-import { parseExecutorId } from 'dsh-invest/identity';
-import { INVERSE_MARKET, LINEAR_MARKET } from '../shared/market.ts';
 import { executionError, type ExecutionErrorCode } from './execution-error.ts';
 
 /** 最小 fetch 面,便于测试注入。 */
@@ -294,19 +292,19 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
   }
 
   /** 读一次服务器时间,得到「本机 → 交易所」的偏移。失败时 0(退回本机时钟)。 */
-  async function timeOffsetFor(account: TradingAccount): Promise<number> {
+  async function timeOffsetFor(account: TradingAccount, requestPath: string): Promise<number> {
     const origin = options.baseUrlOf(account);
     const cached = timeOffsets.get(origin);
     if (cached !== undefined && now() - cached.at < TIME_CACHE_MS) return cached.offset;
     /*
-     * COIN-M 与 USDⓈ-M 共用 testnet 主机,只看 origin 分不出来;执行器 id 的市场段
-     * 与 live 的 `dapi` origin 都能指认它。时间端点的路径前缀必须跟着市场走,
-     * 否则 -1021 重试会打到不存在的 `/api/v3/time`。
+     * COIN-M 与 USDⓈ-M 共用 testnet 主机,只看 origin 分不出来。时间端点跟着
+     * 刚才失败的那条请求的 API 前缀走,那比从账户 id 里读市场更直接。
      */
-    const market = parseExecutorId(account.executorId).marketType ?? '';
-    const coinm = market === INVERSE_MARKET || origin.includes('dapi');
-    const futures = market === LINEAR_MARKET || origin.includes('fapi');
-    const timePath = coinm ? '/dapi/v1/time' : futures ? '/fapi/v1/time' : '/api/v3/time';
+    const timePath = requestPath.startsWith('/dapi')
+      ? '/dapi/v1/time'
+      : requestPath.startsWith('/fapi')
+        ? '/fapi/v1/time'
+        : '/api/v3/time';
     try {
       const response = await (await fetchFor(account))(`${origin}${timePath}`, {
         method: 'GET',
@@ -354,7 +352,7 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
         // -1021 = timestamp 落在 recvWindow 之外。丢缓存、重新对时,只重试一次。
         if (code === -1021 && credentials !== undefined && attempt === 0) {
           timeOffsets.delete(options.baseUrlOf(account));
-          await timeOffsetFor(account);
+          await timeOffsetFor(account, path);
           continue;
         }
         throw executionError(executionCodeOf(code), `binance-error-${code}: ${message}`);

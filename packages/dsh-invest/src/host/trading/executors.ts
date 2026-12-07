@@ -16,7 +16,6 @@ import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch } from '../feed/egress.ts';
 
 /* 执行器 id 的构造与解析只有一份实现，host 半与浏览器半共用。 */
-export { executorIdOf, modeOfExecutorId } from '../../shared/trading/executor-id.ts';
 
 /**
  * 执行器自己完成、但**不是用户动作**引起的账户事件。
@@ -57,7 +56,7 @@ export interface TradingExecutor {
   readonly id: string;
   /** 这个执行器支持哪些执行模式；新 id 只支持一个 mode。 */
   readonly modes: readonly ExecutionMode[];
-  /** 与 id 前缀一致的执行模式；旧执行器可省略。 */
+  /** 执行模式；与 id 前缀一致，但读它，不从 id 推。 */
   readonly mode?: ExecutionMode;
   /** 这个执行器支持的订单类型；缺省只有 limit，旧插件不受影响。 */
   readonly orderTypes?: readonly OrderType[];
@@ -86,9 +85,8 @@ export interface TradingExecutor {
    * 这个执行器交易的**规范市场键**（湖的身份：`spot` / `linear-usdt` / `inverse-btc` / `stock` / `etf` …）。
    *
    * 自定义 id 不一定是 `<mode>:<venue>:<marketType>`：例如日线变体是
-   * `paper:tencent:stock:1d`。**执行器应当自带它**；只有旧插件（id 恰好三段）
-   * 才允许 `/executors` 回退到 id 推导。四段以上的 id 不推导 —— 否则会得到
-   * `stock:1d` 这类不存在的市场。
+   * `paper:tencent:stock:1d`，id 里切不出可靠的市场段。执行器与工厂都自带它，
+   * 不从 id 推导。
    */
   readonly marketType?: string;
   /**
@@ -494,7 +492,7 @@ export interface ExecutorFactory {
    * 这个工厂交易的规范市场键；见 {@link TradingExecutor.marketType}。
    *
    * id 里的市场段不一定读得回来（日线变体是 `paper:binance:spot:1d`），所以工厂要
-   * 自带它；缺席才回退到 id 推导。
+   * 自带它；不从 id 推导。
    */
   readonly marketType?: string;
   create(scope: ExecutorScope): TradingExecutor;

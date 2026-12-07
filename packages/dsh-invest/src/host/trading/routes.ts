@@ -10,7 +10,6 @@ import { kindOfExecutor } from './execution-kind.ts';
 
 import { normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, type Allocation, type TradingAccount } from '../../shared/trading/index.ts';
 import { ORDER_ENTRY_TYPES } from '../../shared/trading/index.ts';
-import { modeOfExecutorId } from './executors.ts';
 import { RECONCILE_POLICIES } from './reconcile-policy.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { LOCALE_HEADER } from '../../shared/session.ts';

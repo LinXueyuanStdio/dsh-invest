@@ -95,14 +95,14 @@ describe('Binance REST 公共层', () => {
       baseUrlOf: () => 'https://rest.test',
       credentialPrefixOf: () => 'BINANCE_REST_TEST',
     });
-    await expect(rest.request(account(), 'GET', '/account', {}, { key: 'k', secret: 's' }))
+    await expect(rest.request(account(), 'GET', '/fapi/v1/account', {}, { key: 'k', secret: 's' }))
       .resolves.toEqual({ ok: true });
     expect(urls.some((url) => new URL(url).pathname === '/fapi/v1/time')).toBe(true);
-    const retried = urls.filter((url) => new URL(url).pathname === '/account').at(-1)!;
+    const retried = urls.filter((url) => new URL(url).pathname === '/fapi/v1/account').at(-1)!;
     expect(new URL(retried).searchParams.get('timestamp')).toBe('9000');
   });
 
-  it('COIN-M 的时对走 dapi 路径（testnet 共用主机，按执行器 id 的市场段认）', async () => {
+  it('COIN-M 的时对走 dapi 路径（testnet 共用主机，按请求的 dapi 前缀认）', async () => {
     let accountCalls = 0;
     const urls: string[] = [];
     const rest = createBinanceRest({
@@ -118,7 +118,7 @@ describe('Binance REST 公共层', () => {
       baseUrlOf: () => 'https://rest.test',
       credentialPrefixOf: () => 'BINANCE_REST_TEST',
     });
-    await expect(rest.request(account('testnet', undefined, 'testnet:binance:inverse-btc'), 'GET', '/account', {}, { key: 'k', secret: 's' }))
+    await expect(rest.request(account('testnet', undefined, 'testnet:binance:inverse-btc'), 'GET', '/dapi/v1/account', {}, { key: 'k', secret: 's' }))
       .resolves.toEqual({ ok: true });
     expect(urls.some((url) => new URL(url).pathname === '/dapi/v1/time')).toBe(true);
   });

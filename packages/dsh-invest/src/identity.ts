@@ -12,10 +12,7 @@ export {
   EXECUTION_MODES,
   executorIdOf,
   isExecutionMode,
-  modeOfExecutorId,
-  parseExecutorId,
 } from './shared/trading/executor-id.ts';
-export type { ExecutorIdParts } from './shared/trading/executor-id.ts';
 export { instrumentKeyOf } from './shared/trading/types.ts';
 export {
   MARKET_FAMILIES,
