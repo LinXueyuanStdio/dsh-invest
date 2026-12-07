@@ -4824,14 +4824,18 @@ describe('自选分组 tablist 与管理', () => {
     view.unmount();
   });
 
-  it('创建分组菜单展开输入框', async () => {
+  it('创建分组菜单打开宿主弹窗', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'group-create'));
     expect(part(view, 'group-create-menu')).not.toBeUndefined();
     await click(menuItemByText(view, 'group-create-menu', DICT_EN['group.new']));
-    expect(part(view, 'group-draft-input')).not.toBeUndefined();
+    const dialog = document.querySelector('[data-testid="group-dialog-input"]')?.closest('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute('aria-label')).toBe(DICT_EN['group.new']);
+    // tab 栏里不再就地展开输入行。
+    expect(part(view, 'group-draft-input')).toBeUndefined();
     view.unmount();
   });
 });

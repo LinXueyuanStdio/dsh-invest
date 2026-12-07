@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import type {
   DynamicApi,
   DynamicCandidateInput,
@@ -74,14 +75,6 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<'idle' | 'loading' | 'generating' | 'done'>('idle');
   const [error, setError] = useState<string | undefined>(undefined);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') props.onClose();
-    };
-    globalThis.addEventListener?.('keydown', onKey);
-    return () => { globalThis.removeEventListener?.('keydown', onKey); };
-  }, [props.onClose]);
 
   /*
    * 只认分组的**身份**:文档在后台刷新会换一个新对象,按对象重跑会把用户刚勾的
@@ -203,17 +196,30 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   };
 
   return (
-    <div className="dsh-invest-watchlist-menu dsh-invest-watchlist-dynamic-backdrop"
-      onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose(); }}>
-      <div className="dsh-invest-watchlist-dynamic" role="dialog" aria-modal="true"
-        aria-label={t('dynamic.title')} data-testid="dynamic-dialog">
-        <header className="dsh-invest-watchlist-dynamic-head">
-          <h3>{t(props.group === undefined ? 'dynamic.title' : 'dynamic.editTitle')}</h3>
-          <button type="button" className="dsh-invest-watchlist-settings-close"
-            aria-label={t('tableSettings.close')} onClick={props.onClose}>×</button>
-        </header>
-        <p className="dsh-invest-watchlist-dynamic-hint">{t('dynamic.hint')}</p>
-
+    <Modal
+      open
+      title={t(props.group === undefined ? 'dynamic.title' : 'dynamic.editTitle')}
+      closeLabel={t('surface.close')}
+      description={t('dynamic.hint')}
+      onClose={props.onClose}
+      className="dsh-invest-watchlist-dynamic"
+      contentClassName="dsh-invest-watchlist-dynamic-content"
+      footer={(
+        <>
+          <button type="button" className="dsh-invest-watchlist-button" onClick={props.onClose}>
+            {t('dynamic.cancel')}
+          </button>
+          <button type="button" className="dsh-invest-watchlist-button is-primary"
+            data-testid="dynamic-create"
+            disabled={busy || modelLoading || sources.length === 0
+              || availableSources.length === 0 || models.length === 0}
+            onClick={() => { void submit(); }}>
+            {busy ? t('dynamic.creating') : t(props.group === undefined ? 'dynamic.create' : 'dynamic.update')}
+          </button>
+        </>
+      )}
+    >
+      <div className="dsh-invest-watchlist-dynamic-body" data-testid="dynamic-dialog">
         <label className="dsh-invest-watchlist-dynamic-field">
           <span>{t('dynamic.name')}</span>
           <input data-testid="dynamic-name" value={name} placeholder={t('dynamic.namePlaceholder')}
@@ -338,20 +344,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
           </p>
         )}
         {error === undefined ? null : <p className="dsh-invest-watchlist-dynamic-error" role="alert">{error}</p>}
-
-        <footer className="dsh-invest-watchlist-dynamic-actions">
-          <button type="button" className="dsh-invest-watchlist-button" onClick={props.onClose}>
-            {t('dynamic.cancel')}
-          </button>
-          <button type="button" className="dsh-invest-watchlist-button is-primary"
-            data-testid="dynamic-create"
-            disabled={busy || modelLoading || sources.length === 0
-              || availableSources.length === 0 || models.length === 0}
-            onClick={() => { void submit(); }}>
-            {busy ? t('dynamic.creating') : t(props.group === undefined ? 'dynamic.create' : 'dynamic.update')}
-          </button>
-        </footer>
       </div>
-    </div>
+    </Modal>
   );
 }

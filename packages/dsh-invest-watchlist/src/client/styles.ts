@@ -22,12 +22,14 @@ const gridCss = typeof __GRID_CSS__ === 'string' ? __GRID_CSS__ : '';
 
 const CSS = `
 /*
- * 设计令牌挂在面板根**与** portal 到 body 的行菜单上。
- * 菜单是 fixed 定位、必须脱离 container-type 包含块,所以它不在根里,拿不到根上的
- * 自定义属性 —— 不挂一份的话菜单背景/边框/文字全会失效。
+ * 设计令牌挂在面板根、portal 到 body 的行菜单,以及两个宿主 Modal 卡片上。
+ * 菜单与弹窗是 fixed 定位、必须脱离 container-type 包含块,所以它们不在根里,拿不到
+ * 根上的自定义属性 —— 不挂一份的话菜单背景/边框/文字全会失效。
  */
 .dsh-invest-watchlist-root,
-.dsh-invest-watchlist-chunk {
+.dsh-invest-watchlist-chunk,
+.dsh-invest-watchlist-dynamic,
+.dsh-invest-watchlist-group-dialog {
   --wl-up: #f6465d;
   --wl-down: #0ecb81;
   --wl-flat: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -1892,50 +1894,24 @@ const CSS = `
 }
 
 
-/* 动态分组：新建弹窗与列表上方的更新时间条。 */
-.dsh-invest-watchlist-dynamic-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1300;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.62);
+/* 动态分组:宿主 Modal 卡片。正文交给 content 区滚动,页脚固定。 */
+.dsh-invest-watchlist-dynamic {
+  width: min(640px, 100%);
+  max-height: min(760px, 100%);
+  overflow: hidden;
+  color: var(--wl-text);
 }
 
-.dsh-invest-watchlist-dynamic {
+.dsh-invest-watchlist-dynamic-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dsh-invest-watchlist-dynamic-body {
   display: flex;
   flex-direction: column;
-  width: min(640px, calc(100vw - 48px));
-  max-height: min(760px, calc(100vh - 48px));
-  overflow: auto;
-  padding: 20px 22px;
-  color: var(--wl-text);
-  background: var(--wl-bg-soft);
-  border: 1px solid var(--wl-border);
-  border-radius: 12px;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
-}
-
-.dsh-invest-watchlist-dynamic-head {
-  position: relative;
-  display: flex;
-  align-items: center;
-  padding-right: 28px;
-}
-
-.dsh-invest-watchlist-dynamic-head h3 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 650;
-}
-
-.dsh-invest-watchlist-dynamic-hint {
-  margin: 6px 0 14px;
-  color: var(--wl-text-mute);
-  font-size: 12px;
-  line-height: 1.5;
+  min-width: 0;
 }
 
 .dsh-invest-watchlist-dynamic-field {
@@ -2104,13 +2080,6 @@ const CSS = `
   margin: 0 0 10px;
   color: var(--wl-down);
   font-size: 12px;
-}
-
-.dsh-invest-watchlist-dynamic-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
 }
 
 .dsh-invest-watchlist-dynamic-bar {
@@ -2756,29 +2725,30 @@ const CSS = `
 .dsh-invest-watchlist-group-tabs-end {
   position: relative;
 }
-.dsh-invest-watchlist-group-draft {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--wl-border);
-}
-
-.dsh-invest-watchlist-group-draft input {
-  min-width: 0;
-  flex: 1 1 auto;
-  height: 24px;
-  padding: 0 7px;
-  border: 1px solid var(--wl-border);
-  border-radius: 5px;
-  background: var(--wl-bg-soft);
+/* 新建分组:宿主 Modal 卡片。 */
+.dsh-invest-watchlist-group-dialog {
+  width: min(420px, 100%);
   color: var(--wl-text);
-  font-size: 11px;
 }
 
-.dsh-invest-watchlist-group-draft .dsh-invest-watchlist-manager-primary {
-  height: 24px;
-  font-size: 10px;
+.dsh-invest-watchlist-group-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--wl-text-soft);
+  font-size: 12px;
+}
+
+.dsh-invest-watchlist-group-dialog-field input {
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--wl-text);
+  background: var(--wl-bg);
+  border: 1px solid var(--wl-border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /*

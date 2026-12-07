@@ -22,15 +22,18 @@ export interface StubModalProps {
   readonly title: string;
   readonly headless?: boolean;
   readonly closeLabel?: string;
+  readonly description?: string;
+  readonly footer?: ReactNode;
   readonly className?: string;
+  readonly contentClassName?: string;
   readonly children?: ReactNode;
 }
 
 /**
- * 宿主 `Modal` 的最小替身:portal 到 body、`role="dialog"`、Esc 关闭。
+ * 宿主 `Modal` 的最小替身:portal 到 body、`role="dialog"`、标题/说明/页脚、Esc 关闭。
  *
  * 焦点陷阱、焦点归还与遮罩材质是原语自己的测试面,这里不复制;本插件只依赖
- * 「卡片挂在 body 上、标题进了 aria-label、Esc 走 onClose」这三条。
+ * 「卡片挂在 body 上、标题进了 aria-label、Esc 走 onClose、页脚按钮可点」这几条。
  */
 export function Modal(props: StubModalProps): ReactNode {
   const { open, onClose } = props;
@@ -48,7 +51,17 @@ export function Modal(props: StubModalProps): ReactNode {
     role: 'dialog',
     'aria-modal': 'true',
     'aria-label': props.title,
-  }, props.children), document.body);
+  },
+  props.headless
+    ? props.children
+    : createElement('div', { className: props.contentClassName },
+      createElement('h2', null, props.title),
+      props.closeLabel === undefined
+        ? null
+        : createElement('button', { type: 'button', 'aria-label': props.closeLabel, onClick: onClose }, '×'),
+      props.description === undefined ? null : createElement('p', null, props.description),
+      props.children),
+  props.footer === undefined ? null : createElement('div', null, props.footer)), document.body);
 }
 
 /** 菜单项(只覆盖本插件用到的字段)。 */
