@@ -103,6 +103,6 @@ export const MOVERS_SCENES: readonly SceneDeclaration[] = [
     version: MOVERS_SCENE_VERSION,
     title: scenePath('a-share', { zh: '个股涨跌与资金榜', en: 'Stock movers and fund flows' }),
     validate: validateMoversPayload,
-    order: ['eastmoney:movers', 'sina:a-share-movers'],
+    order: ['eastmoney:a-share-movers', 'sina:a-share-movers'],
   },
 ];

@@ -119,7 +119,7 @@ describe('apply', () => {
 
     expect(host.datasets.map((one) => one.id)).toEqual([
       'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
-      'eastmoney:breadth', 'eastmoney:index-quotes', 'eastmoney:movers', 'eastmoney:hotspots',
+      'eastmoney:breadth', 'eastmoney:index-quotes', 'eastmoney:a-share-movers', 'eastmoney:hotspots',
       'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
       'eastmoney:headlines', 'eastmoney:flash', 'eastmoney:trends',
       'eastmoney:symbol-trends',

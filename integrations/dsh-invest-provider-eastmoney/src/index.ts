@@ -321,7 +321,7 @@ export function apply(ctx: HostCtx): void {
           const moversDispose = invest.provideSceneBinding!({
             scene: 'market:a-share-movers',
             sceneVersion: 1,
-            source: 'eastmoney:movers',
+            source: 'eastmoney:a-share-movers',
             plugin: name,
           });
           // 首页「人气」榜原源是同花顺；东财人气榜是第二家，行形状不同，走 adapt。

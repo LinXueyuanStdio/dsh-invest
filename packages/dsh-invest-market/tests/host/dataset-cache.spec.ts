@@ -79,14 +79,14 @@ describe('缺失与写入', () => {
     let now = 1_000;
     const db = open(path, { now: () => now });
     await db.write([{
-      dataset: 'eastmoney:movers',
+      dataset: 'eastmoney:a-share-movers',
       params: { limit: 5, market: 'cn' },
       data: { gainers: [{ ticker: 'a' }] },
       asOf: 1,
     }]);
     now = 2_000;
     await db.write([{
-      dataset: 'eastmoney:movers',
+      dataset: 'eastmoney:a-share-movers',
       params: { market: 'cn', limit: 5 },
       data: { gainers: [{ ticker: 'b' }] },
       asOf: 2,

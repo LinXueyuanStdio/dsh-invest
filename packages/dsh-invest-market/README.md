@@ -50,7 +50,7 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
 | 涨跌家数 | `eastmoney:breadth` | `dsh-invest-provider-eastmoney` |
 | 两市成交额 | `tencent:turnover` | `dsh-invest-provider-tencent-finance` |
 | 指数分时（画进指数卡） | `eastmoney:trends` | `dsh-invest-provider-eastmoney` |
-| 个股排行 | `eastmoney:movers` | `dsh-invest-provider-eastmoney` |
+| 个股排行 | `eastmoney:a-share-movers` | `dsh-invest-provider-eastmoney` |
 | 板块热点 / 热门板块 | `eastmoney:hotspots` / `hot-sectors` | `dsh-invest-provider-eastmoney` |
 | 主力资金 / 涨停池 | `eastmoney:capital-flow` / `limit-up` | `dsh-invest-provider-eastmoney` |
 | 两融（沪市官方，多源契约） | `market:a-share-margin` 场景：`sse:margin-trading` | `dsh-invest-provider-sse` |

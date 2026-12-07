@@ -151,7 +151,7 @@ export interface LimitUpPayload {
 export const BREADTH_DATASET = 'eastmoney:breadth';
 
 /** 个股排行（涨幅/跌幅/净流入/净流出）。 */
-export const MOVERS_DATASET = 'eastmoney:movers';
+export const MOVERS_DATASET = 'eastmoney:a-share-movers';
 
 /** 板块热点（行业/概念）。 */
 export const HOTSPOTS_DATASET = 'eastmoney:hotspots';
@@ -242,7 +242,7 @@ export const MOVER_SECTIONS = ['gainers', 'losers', 'netInflow', 'netOutflow'] a
 /** 一个个股榜单。 */
 export type MoverSection = typeof MOVER_SECTIONS[number];
 
-/** `eastmoney:movers` 的载荷。 */
+/** `eastmoney:a-share-movers` 的载荷。 */
 export interface MoversPayload {
   readonly gainers: readonly MoverRow[];
   readonly losers: readonly MoverRow[];

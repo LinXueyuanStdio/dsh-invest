@@ -93,7 +93,7 @@ history-only venue `sina.futures`（期货/贵金属日/周/月，给详情页�
 |---|---|---|---|
 | A 股 venue | `catalog` + `history` | 实际 id 是 `eastmoney.sh.stock` / `.sz.stock` / `.bj.stock`；周期 `1m`~`60m` + `1d`/`1w`/`1M`，`adjust: ['qfq']`（`none` 仍未声明） | ✅ |
 | `eastmoney:breadth` | `dataset` | 指数 `f104/f105/f106` 一次请求拿到涨/平/跌家数 | ✅ |
-| `eastmoney:movers` | `dataset` | 涨幅/跌幅/净流入/净流出四张榜，缺一张回 `unavailable` | ✅ |
+| `eastmoney:a-share-movers` | `dataset` | 涨幅/跌幅/净流入/净流出四张榜，缺一张回 `unavailable` | ✅ |
 | `eastmoney:hotspots` | `dataset` | 行业/概念两组 | ✅ |
 | `eastmoney:headlines` / `flash` | `dataset` | 要闻 / 7×24 快讯；60s 级轮询 | ✅ |
 | `eastmoney:capital-flow` | `dataset` | host dataset + 首页「主力资金」卡 | ✅ |

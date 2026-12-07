@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`eastmoney:movers` 更名为 `eastmoney:a-share-movers`**：四张 A 股个股榜的 id 与新浪同义源 `sina:a-share-movers` 对齐；场景 `market:a-share-movers` 的候选顺序不变。
+
 - **新增 `eastmoney:pledge`**：中国结算周度股权质押统计（东财转口）。两个入口：
   `ticker` 读该股历次统计，`date` 读该统计日全市场（缺省最近一期，按质押比例降序取前 N）。
   `ticker` 与 `date` 同时给是 `bad-args`；北交所不在中国结算统计里 → `not-covered`；
