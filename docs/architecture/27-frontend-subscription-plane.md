@@ -454,3 +454,22 @@ agent 自己的工作痕迹，回灌后仍可能形成「做事 → 看见自己
 **后果**：agent 的 journal 订阅不再看到自己的 action/venue/turn 轨迹；需要这些轨迹时
 读 `executor.snapshot` / 页面。页面仍走 mux 连接，不受影响。新增事件组、kind 或
 dataset 时必须先在 `wake-policy.ts` 表态，并想清楚它是不是「投递自己写下的」。
+
+### D-78 · agent 不订高频行情：盘口 / 逐笔 / 报价一律拒绝
+
+**决定**：`wake-policy.ts` 的 `agentDenyOf` 拒绝 `orderbook` / `ticker` / `trades` /
+`markPrice` / `fundingRate` / `liquidations` / `bidsAsks` / `quotes`；`subscribe` 动作的
+`kind` 枚举同步过滤，被拒的通道连选项都不出现。行情只留 `bars`（按根推送）。
+
+**为什么**：订阅是「持续叫醒」：每帧一条 inject 加一次 `followup`，等于一帧一轮模型调用。
+上游每秒多次，agent 一轮要几十秒到几分钟，频率差两个数量级。2026-12-07 桌面版就崩在一条
+订阅了 binance NVDAUSDT 盘口的 agent 会话上：agent 追不上，两万多条消息排在内存里，
+host 的 JS heap 到 3.9GB 后 OOM，renderer 随后也崩。投递端再怎么合并，都改变不了
+「agent 订了一个它消费不了的东西」这个前提。
+
+**否决**：投递端合并 / 限速（agent 仍会被行情持续叫醒，只是每次看到的是合并后的帧）；
+连 `bars` 一起禁（按根推送正是 agent 能消费的粒度，信号脚本也靠它）。
+
+**后果**：agent 只能订 `bars` 与事件/状态面（dataset、alerts、positions 等）；盘口与逐笔
+由页面/图表消费。旧日志里已经存在的高频订阅在恢复时会被拒，不会再重开。新增行情 kind
+必须先在 `AGENT_DENIED_MARKET_KINDS` 表态——`tests/host/trading/wake-policy.spec.ts` 逐个比对。

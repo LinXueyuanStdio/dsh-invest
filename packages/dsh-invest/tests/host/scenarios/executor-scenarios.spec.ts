@@ -891,6 +891,25 @@ test('F6 agent 订整本日志被拒：会话事件不能借订阅日志推给 a
   expect(h.requests).toHaveLength(0);
   expect(h.followups).toEqual([]);
 });
+
+test('F7 agent 订高频行情被拒：盘口一帧都不投，也不开上游', async () => {
+  const h = await harness();
+  const request = call('subscribe', {
+    kind: 'orderbook',
+    key: { venue: 'binance', family: 'perp', symbol: 'NVDAUSDT', timeframe: '1m', contract: { settle: 'USDT', margin: 'linear' } },
+  }, COMPOSE);
+  await h.submit(request);
+  await h.tick();
+  const events = await h.waitFor((list) => list.some((event) =>
+    event.type === 'action/result' && (event.data as { actionId?: string }).actionId === request.actionId));
+  const result = events.find((event) => event.type === 'action/result'
+    && (event.data as { actionId?: string }).actionId === request.actionId);
+  expect(result?.data).toMatchObject({ status: 'rejected' });
+  expect(String((result?.data as { data?: { error?: string } }).data?.error)).toContain('bars');
+  expect(h.requests).toHaveLength(0);
+  expect(h.followups).toEqual([]);
+});
+
 function executionProvider(h: Harness): ReturnType<typeof createExecutorDatasets>[number] {
   const provider = createExecutorDatasets({
     sessionsFor: async () => { throw new Error('execution-events 不使用 API 读面'); },

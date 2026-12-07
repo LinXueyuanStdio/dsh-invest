@@ -4,6 +4,8 @@ import {
   type SubscriptionPort,
 } from 'dsh-invest-executor';
 import { subscriptionKeyDocs } from '../mux/kinds/key-docs.ts';
+import { isKindId } from '../../shared/mux/wire.ts';
+import { agentKindAllowed } from './wake-policy.ts';
 import { createTriggerActions, type TriggerPort } from './executor-session-triggers.ts';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
 
@@ -26,8 +28,10 @@ export interface SessionComposeOptions {
 }
 
 export function createSessionCompose(options: SessionComposeOptions): ComposeExecutor {
+  // 动作面只列 agent 真能订的通道：被准入拒掉的 kind 不该出现在 subscribe 的参数说明里。
+  const keyDocs = subscriptionKeyDocs().filter((doc) => !isKindId(doc.kind) || agentKindAllowed(doc.kind));
   const ownActions: readonly OwnAction[] = [
-    ...(options.subscriptions === undefined ? [] : createSubscriptionActions(options.subscriptions, subscriptionKeyDocs())),
+    ...(options.subscriptions === undefined ? [] : createSubscriptionActions(options.subscriptions, keyDocs)),
     ...(options.triggers === undefined ? [] : createTriggerActions(options.triggers)),
   ];
   return createComposeExecutor({

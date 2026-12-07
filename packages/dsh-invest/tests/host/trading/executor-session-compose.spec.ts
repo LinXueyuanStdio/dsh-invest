@@ -202,6 +202,22 @@ test('rejects an agent call without agentSessionId before it reaches the executo
   ]);
 });
 
+test('the subscribe action only lists channels an agent may open', async () => {
+  const { port } = fakePort();
+  const { compose } = await rig({ subscriptions: port });
+  const subscribe = compose.ownActions().find((action) => action.name === 'subscribe')!;
+  const kinds = (subscribe.inputSchema as {
+    properties: { kind: { enum: string[] } };
+  }).properties.kind.enum;
+
+  expect(kinds).toContain('bars');
+  expect(kinds).toContain('dataset');
+  expect(kinds).not.toContain('orderbook');
+  expect(kinds).not.toContain('ticker');
+  expect(kinds).not.toContain('quotes');
+  expect(kinds).not.toContain('exec-journal');
+});
+
 test('exposes no own actions without a subscription port and both with one', async () => {
   const bare = await rig();
   expect(bare.compose.ownActions()).toEqual([]);

@@ -297,7 +297,8 @@ invest_action { "name": "executor.create", "args": {
 
 先读 \`executor.actions { executorSessionId }\` 看这条会话暴露了哪些 action、参数 schema 与 target。
 
-- 订阅行情/动作：\`executor.submit\` 提交 \`subscribe\`，退订提交 \`unsubscribe\`。
+- 订阅行情/动作：\`executor.submit\` 提交 \`subscribe\`，退订提交 \`unsubscribe\`。行情只能订 \`bars\`（按根推送）；
+  盘口/逐笔/报价是每秒多次的推送，agent 消费不过来，订阅会被拒。信号与成交提示走 \`dataset\`。
 - 只信 \`executor.snapshot\` 里的权威状态；不要从界面文案推断订单或持仓。
 - 触发器和定时由执行会话自己管理；没有 \`trigger.observe\` 这类由 agent 手喂的动作。
 
