@@ -276,6 +276,57 @@ it('header 里缺 venue/pluginId 的旧会话从执行器注册表补身份', ()
   expect(view.actions[0]).toMatchObject({ pluginId: 'ccxt.okx' });
 });
 
+it('执行器改名后不在注册表时，用账户出生名单的唯一市场补市场身份', () => {
+  const born = header();
+  const renamed = {
+    ...born,
+    accounts: born.accounts.map((account) => ({
+      ...account,
+      instruments: [
+        { venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt' },
+        { venue: 'binance', ticker: 'SOXLUSDT', market: 'linear-usdt' },
+      ],
+    })),
+  };
+  const events = [...BASE];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: renamed,
+    snapshot: projectExecutorSession(events, { agents: renamed.agents }),
+    events,
+    actions: [listing()],
+    now: 2_000,
+    executorMarketTypeOf: () => undefined,
+  });
+  expect(view.executors[0]).toMatchObject({ marketType: 'linear-usdt' });
+  expect(view.accounts[0]).toMatchObject({ executorId: PERP });
+});
+
+it('出生标的跨市场或缺 market 时不替执行器猜市场', () => {
+  const born = header();
+  const mixed = {
+    ...born,
+    accounts: born.accounts.map((account) => ({
+      ...account,
+      instruments: [
+        { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
+        { venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt' },
+      ],
+    })),
+  };
+  const events = [...BASE];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: mixed,
+    snapshot: projectExecutorSession(events, { agents: mixed.agents }),
+    events,
+    actions: [listing()],
+    now: 2_000,
+    executorMarketTypeOf: () => undefined,
+  });
+  expect(view.executors[0]?.marketType).toBeUndefined();
+});
+
 it('account/config 事件覆盖出生事实里的保证金/持仓模式', () => {
   const logs = [
     ...BASE,
