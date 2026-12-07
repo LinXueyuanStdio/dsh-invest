@@ -351,6 +351,9 @@ invest_action { "name": "executor.create", "args": {
 | \`order.place\` / \`order.cancel\` / \`order.sync\` | executor | 下单、撤单、把已成交/已撤收口 |
 | \`account.setMarginMode\` / \`account.setPositionMode\` | executor | 逐标的改全仓/逐仓、单向/双向 |
 
+\`executor.market\`（现价/合约规格）、\`executor.events\`（原始事件）、\`executor.paths\`
+（落盘路径）是**宿主级只读动作**，不在 \`executor.actions\` 的会话清单里，直接调即可。
+
 **订阅通道与节奏**（kind 是白名单；不在表里的会被拒）：
 
 - \`bars\`：**一根 K 线只投一条**。订阅后不会立刻刷屏：要等这一根收盘（流式源的
