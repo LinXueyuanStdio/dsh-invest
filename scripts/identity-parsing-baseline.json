@@ -3,30 +3,12 @@
     "file": "packages/dsh-invest-watchlist/src/client/tradingview.ts",
     "line": 179,
     "text": "const colon = symbol.indexOf(':');",
-    "reason": "第三方导出文本的导入边界"
+    "reason": "TradingView 导出是用户粘贴的文本，前缀语法由导入方解释"
   },
   {
     "file": "packages/dsh-invest/src/shared/invest/catalog.ts",
-    "line": 426,
+    "line": 446,
     "text": "const prefix = code.lastIndexOf(':');",
-    "reason": "provider 未给 base/quote 时的目录归一化兜底"
-  },
-  {
-    "file": "packages/dsh-invest/src/shared/invest/identity.ts",
-    "line": 214,
-    "text": "const colon = ticker.indexOf(':');",
-    "reason": "唯一语法实现"
-  },
-  {
-    "file": "packages/dsh-invest/src/shared/invest/identity.ts",
-    "line": 234,
-    "text": "const colon = ticker.indexOf(':');",
-    "reason": "唯一语法实现"
-  },
-  {
-    "file": "packages/dsh-invest/src/shared/invest/identity.ts",
-    "line": 271,
-    "text": "return { ticker: ticker.slice(ticker.indexOf(':') + 1).trim(), market };",
-    "reason": "唯一语法实现"
+    "reason": "provider 自己的交易对语法（ccxt 结算段）"
   }
 ]

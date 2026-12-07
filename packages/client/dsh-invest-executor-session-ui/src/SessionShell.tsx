@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorSessionView, InstrumentRef, PositionView } from 'dsh-invest-executor-api';
 import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { TicketFundingRate, TicketMarkPrice, TicketTicker } from 'dsh-invest-executor-ui';
 import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
@@ -80,7 +80,7 @@ export interface SessionShellProps {
   /** 选中执行器的标的清单还在读取；dock 先给一句「正在读取」，不挂空标的的票。 */
   readonly instrumentsLoading?: boolean;
   /** 票据当前标的变了；核心据此按 agent session 记住选择。 */
-  onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string }): void;
+  onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string; readonly instrumentRef?: InstrumentRef }): void;
 }
 
 export function SessionShell(props: SessionShellProps): ReactElement {
@@ -90,7 +90,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const [orderFilters, setOrderFilters] = useState<RecordFilters>({});
   const [fillFilters, setFillFilters] = useState<RecordFilters>({});
   const [ticketSeed, setTicketSeed] = useState<TicketSeed | undefined>(undefined);
-  const [orderInstrument, setOrderInstrument] = useState<{ readonly executorId: string; readonly instrument: string } | undefined>(undefined);
+  const [orderInstrument, setOrderInstrument] = useState<{ readonly executorId: string; readonly instrument: string; readonly instrumentRef?: InstrumentRef } | undefined>(undefined);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const seatRef = useRef<HTMLDivElement | null>(null);
   const orderWideRef = useRef<HTMLDivElement | null>(null);
@@ -116,7 +116,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     onUi({ type: 'select-tab', tab: 'order' });
     setTicketSeed({
       executorId: position.executorId,
-      instrument: position.instrument,
+      instrument: position.instrumentRef?.ticker ?? position.instrument,
       side: Number(position.qty) > 0 ? 'sell' : 'buy',
       type: action === 'close' ? 'market' : 'limit',
       qty: String(qty),
@@ -158,7 +158,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       onUi({ type: 'select-tab', tab: 'order' });
       setTicketSeed({
         executorId: order.executorId,
-        instrument: order.instrument ?? '',
+        instrument: order.instrumentRef?.ticker ?? order.instrument ?? '',
         side,
         type: 'limit',
         qty: order.qty,
@@ -167,7 +167,13 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       });
     },
     onOrderInstrumentChange: (next) => {
-      setOrderInstrument((current) => current?.executorId === next.executorId && current.instrument === next.instrument ? current : next);
+      setOrderInstrument((current) => current?.executorId === next.executorId
+        && current.instrument === next.instrument
+        && current.instrumentRef?.venue === next.instrumentRef?.venue
+        && current.instrumentRef?.market === next.instrumentRef?.market
+        && current.instrumentRef?.ticker === next.instrumentRef?.ticker
+        ? current
+        : next);
       props.onOrderInstrumentChange?.(next);
     },
     ...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument }),
@@ -243,14 +249,21 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       <PluginTab view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} />
     </div>
   );
-  const chartSubject: OrderChartSubject | undefined = dock.orderSubject === undefined
-    ? undefined
-    : {
-      ...dock.orderSubject,
-      instrument: orderInstrument?.executorId === dock.orderSubject.executorId
-        ? orderInstrument.instrument
-        : dock.orderSubject.instrument,
+  const chartSubject: OrderChartSubject | undefined = (() => {
+    const base = dock.orderSubject;
+    if (base === undefined) return undefined;
+    const selected = orderInstrument?.executorId === base.executorId ? orderInstrument : undefined;
+    const instrumentRef = selected === undefined ? base.instrumentRef : selected.instrumentRef;
+    return {
+      executorId: base.executorId,
+      accountId: base.accountId,
+      instrument: selected?.instrument ?? base.instrument,
+      pluginId: base.pluginId,
+      venue: base.venue,
+      ...(base.marketType === undefined ? {} : { marketType: base.marketType }),
+      ...(instrumentRef === undefined ? {} : { instrumentRef }),
     };
+  })();
   /*
    * 收起 dock、切到别的 dock tab、审批接管 composer 时都不留图：图槽不在 DOM，
    * 核心的 bars 订阅也就跟着退掉。

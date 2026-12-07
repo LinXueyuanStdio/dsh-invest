@@ -3,6 +3,8 @@
  * @module dsh-invest/shared/trading/types
  */
 
+import { instrumentSymbolOf } from '../invest/identity.ts';
+
 /** 执行模式。 */
 export type ExecutionMode = 'paper' | 'testnet' | 'live';
 
@@ -521,9 +523,9 @@ export function instrumentKeyOf(instrument: OrderInstrumentRef): string {
   return `${instrument.venue.toLowerCase()}\u0000${(instrument.market ?? '').toLowerCase()}\u0000${ticker}`;
 }
 
-/** 人读的标的标签，只用于展示与诊断。 */
+/** 人读的标的标签，只用于展示与诊断；拼法走 `instrumentSymbolOf`。 */
 export function instrumentLabelOf(instrument: OrderInstrumentRef): string {
-  return `${instrument.venue}:${instrument.ticker}`;
+  return instrumentSymbolOf({ venue: instrument.venue, ticker: instrument.ticker });
 }
 
 /** 执行/风控使用的价格：限价取限价，市价取参考价。 */

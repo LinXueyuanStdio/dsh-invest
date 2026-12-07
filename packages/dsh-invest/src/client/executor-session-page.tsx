@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorSessionView, ExecutorView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorSessionView, ExecutorView, InstrumentRef } from 'dsh-invest-executor-api';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
 import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, linkedAgentSessionIds, reduceSessionUi, type ApprovalDecisionError, type OrderChartSubject, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
@@ -629,21 +629,27 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
    * 票据报回的是串；清单里能对上就记它的结构化身份，对不上（图表种子/手输）
    * 就用执行器自己的 venue 与市场补一份，不从串里反解。
    */
-  const rememberInstrument = (next: { readonly executorId: string; readonly instrument: string }): void => {
+  const rememberInstrument = (next: { readonly executorId: string; readonly instrument: string; readonly instrumentRef?: InstrumentRef }): void => {
     const executor = view.executors.find((entry) => entry.executorId === next.executorId);
     if (executor === undefined || next.instrument.trim() === '') return;
     const entry = instrumentListOf(executor)?.find((instrument) => instrument.symbol === next.instrument);
-    const instrument: TicketInstrumentRef = entry === undefined
+    const instrument: TicketInstrumentRef = next.instrumentRef !== undefined
       ? {
-        venue: executor.pluginId,
-        ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
-        ticker: next.instrument,
+        venue: next.instrumentRef.venue,
+        ...(next.instrumentRef.market === undefined ? {} : { market: next.instrumentRef.market }),
+        ticker: next.instrumentRef.ticker,
       }
-      : {
-        venue: entry.venue,
-        ...(entry.market === undefined ? {} : { market: entry.market }),
-        ticker: entry.ticker,
-      };
+      : entry === undefined
+        ? {
+          venue: executor.pluginId,
+          ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
+          ticker: next.instrument,
+        }
+        : {
+          venue: entry.venue,
+          ...(entry.market === undefined ? {} : { market: entry.market }),
+          ticker: entry.ticker,
+        };
     rememberTicketInstrument(currentSessionId, workspace, executorSessionId, executor.executorId, instrument);
   };
   const selectedExecutor = ui.selectedExecutorIds.length === 1

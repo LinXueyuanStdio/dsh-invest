@@ -13,6 +13,7 @@ import {
   type CandleOverlayPickRequest,
 } from '../../../src/client/chart/candle-overlay.ts';
 import { registerHostVenue } from '../../../src/client/chart/host-provider.ts';
+import { instrumentRefKey } from '../../../src/shared/invest/identity.ts';
 
 const BAR = (time: number, close: number) => ({ time, open: close, high: close, low: close, close });
 
@@ -33,10 +34,14 @@ describe('叠加 K 线的兼容判据', () => {
   });
 
   it('规范键直接由结构字段生成：venue 小写、ticker 大写', () => {
-    expect(overlayInstrumentKey({ venue: 'Tencent', ticker: '600519' })).toBe('tencent:600519');
-    expect(overlayInstrumentKey({ venue: ' tencent ', ticker: '510300', market: 'stock' })).toBe('tencent:stock:510300');
-    expect(overlayInstrumentKey({ venue: 'BINANCE', ticker: 'BTC/USDT', market: 'spot' })).toBe('binance:spot:BTC/USDT');
-    expect(overlayInstrumentKey({ venue: 'ccxt.binance', ticker: 'BTC/USDT:USDT' })).toBe('ccxt.binance:BTC/USDT:USDT');
+    expect(overlayInstrumentKey({ venue: 'Tencent', ticker: '600519' }))
+      .toBe(instrumentRefKey({ venue: 'tencent', ticker: '600519' }));
+    expect(overlayInstrumentKey({ venue: ' tencent ', ticker: '510300', market: 'stock' }))
+      .toBe(instrumentRefKey({ venue: 'tencent', market: 'stock', ticker: '510300' }));
+    expect(overlayInstrumentKey({ venue: 'BINANCE', ticker: 'BTC/USDT', market: 'spot' }))
+      .toBe(instrumentRefKey({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }));
+    expect(overlayInstrumentKey({ venue: 'ccxt.binance', ticker: 'BTC/USDT:USDT' }))
+      .toBe(instrumentRefKey({ venue: 'ccxt.binance', ticker: 'BTC/USDT:USDT' }));
     expect(overlayInstrumentKey({ venue: '', ticker: '600519' })).toBe('');
     expect(overlayInstrumentKey({ venue: 'tencent', ticker: '   ' })).toBe('');
   });

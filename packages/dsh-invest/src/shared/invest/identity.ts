@@ -175,6 +175,14 @@ export function marketKey(family: MarketFamily, contract?: ContractSpec): Market
   return `option-${contract.margin}-${settle}-${day}-${contract.strike}-${right}`;
 }
 
+/** 第一次出现的冒号；`VENUE:TICKER` 这一族语法只在这里定位冒号。 */
+function colonSplit(text: string): { readonly head: string; readonly rest: string } | undefined {
+  const value = text.trim();
+  const colon = value.indexOf(':');
+  if (colon <= 0) return undefined;
+  return { head: value.slice(0, colon).trim(), rest: value.slice(colon + 1).trim() };
+}
+
 /**
  * 把旧的 `VENUE:TICKER` 拆成 `{ venue, symbol }`。
  *
@@ -185,13 +193,10 @@ export function marketKey(family: MarketFamily, contract?: ContractSpec): Market
  * @returns 拆出的两段，或 undefined。
  */
 export function parseInstrument(text: string): { venue: VenueId; symbol: string } | undefined {
-  const value = text.trim();
-  const colon = value.indexOf(':');
-  if (colon <= 0 || colon === value.length - 1) return undefined;
-  const symbol = value.slice(colon + 1).trim();
-  if (symbol === '') return undefined;
+  const split = colonSplit(text);
+  if (split === undefined || split.rest === '') return undefined;
   try {
-    return { venue: venueId(value.slice(0, colon).trim().toLowerCase()), symbol };
+    return { venue: venueId(split.head.toLowerCase()), symbol: split.rest };
   } catch {
     return undefined;
   }
@@ -211,13 +216,10 @@ export function splitTickerMarket(
   ticker: string,
   declared: readonly string[] | undefined,
 ): { readonly ticker: string; readonly market?: MarketKey } {
-  const colon = ticker.indexOf(':');
-  if (colon <= 0) return { ticker };
-  const head = ticker.slice(0, colon).trim();
-  const rest = ticker.slice(colon + 1).trim();
-  if (head === '' || rest === '') return { ticker };
-  const market = declared?.find((key) => key.toLowerCase() === head.toLowerCase());
-  return market === undefined ? { ticker } : { ticker: rest, market };
+  const split = colonSplit(ticker);
+  if (split === undefined || split.head === '' || split.rest === '') return { ticker };
+  const market = declared?.find((key) => key.toLowerCase() === split.head.toLowerCase());
+  return market === undefined ? { ticker } : { ticker: split.rest, market };
 }
 
 /**
@@ -227,14 +229,6 @@ export interface InstrumentParts {
   readonly venue: VenueId;
   readonly market?: MarketKey;
   readonly ticker: string;
-}
-
-/** ticker 最前面那一段是不是规范市场键（没有声明表时用全局词表判定）。 */
-function marketPrefixOf(ticker: string): MarketKey | undefined {
-  const colon = ticker.indexOf(':');
-  if (colon <= 0) return undefined;
-  const head = ticker.slice(0, colon).trim();
-  return marketOfKey(head) === undefined ? undefined : head;
 }
 
 /**
@@ -266,9 +260,9 @@ export function parseInstrumentRef(text: string, declared?: readonly string[]): 
  * @returns 裸 ticker 与识别出的市场键。
  */
 export function splitTickerMarketGlobal(ticker: string): { readonly ticker: string; readonly market?: MarketKey } {
-  const market = marketPrefixOf(ticker);
-  if (market === undefined) return { ticker };
-  return { ticker: ticker.slice(ticker.indexOf(':') + 1).trim(), market };
+  const split = colonSplit(ticker);
+  if (split === undefined || split.head === '' || split.rest === '') return { ticker };
+  return marketOfKey(split.head) === undefined ? { ticker } : { ticker: split.rest, market: split.head };
 }
 
 /**
@@ -280,9 +274,7 @@ export function splitTickerMarketGlobal(ticker: string): { readonly ticker: stri
  * @returns provider 段；没有冒号时返回原串。
  */
 export function providerOfSymbol(symbol: string): string {
-  const value = symbol.trim();
-  const at = value.indexOf(':');
-  return at > 0 ? value.slice(0, at).trim() : value;
+  return colonSplit(symbol)?.head ?? symbol.trim();
 }
 
 /**

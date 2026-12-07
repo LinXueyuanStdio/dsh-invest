@@ -38,6 +38,7 @@ import { describeError } from '../../shared/errors.ts';
 import { createFlightLedger } from '../feed/flight.ts';
 import type { InvestDirectory } from './directory.ts';
 import {
+  instrumentSymbolOf,
   marketOfKey,
   splitTickerMarket,
   type ContractSpec,
@@ -155,10 +156,7 @@ function structuredRefOf(target: SeriesTarget): {
 
 /** 诊断/主题用的可读标签。 */
 function labelOf(target: { readonly venue: string; readonly ticker: string; readonly market?: string }): string {
-  const venue = target.venue.trim().toLowerCase();
-  return target.market === undefined || target.market === ''
-    ? `${venue}:${target.ticker}`
-    : `${venue}:${target.market}:${target.ticker}`;
+  return instrumentSymbolOf({ ...target, venue: target.venue.trim().toLowerCase() });
 }
 
 function resolveSeriesCandidates(

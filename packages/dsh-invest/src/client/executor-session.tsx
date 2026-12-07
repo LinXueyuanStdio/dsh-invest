@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorSessionView, InstrumentRef } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
 import { ensureSessionUiStyles, SessionShell, type AgentSessionLink, type ApprovalDecisionError, type OrderChartSubject, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { ensureTicketStyles, type OrderBookLevel } from 'dsh-invest-executor-ticket';
@@ -59,7 +59,7 @@ export interface ExecutorSessionSurfaceProps {
   /** 选中执行器的标的清单还在读取。 */
   readonly instrumentsLoading?: boolean;
   /** 票据当前标的变了；页面按 agent session 记住它。 */
-  onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string }): void;
+  onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string; readonly instrumentRef?: InstrumentRef }): void;
 }
 
 let stylesReady = false;

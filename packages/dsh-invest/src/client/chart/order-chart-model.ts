@@ -79,7 +79,7 @@ function positive(value: string | number | undefined): number | undefined {
   return parsed !== undefined && parsed > 0 ? parsed : undefined;
 }
 
-/** 交易面标的的结构化拆法；`symbol` 只在「已经是完整标的串」时保留原写法。 */
+/** 交易面标的的结构化拆法。 */
 export interface OrderChartRef {
   /** Vela 的 provider 段；已带前缀时保留原大小写。 */
   readonly venue: string;
@@ -92,38 +92,32 @@ export interface OrderChartRef {
 /**
  * 交易面标的 → 结构化身份。
  *
- * venue 由执行器给出；`instrument` 只在它以同一个 venue 前缀出现时剥掉那一段。
- * 任意 provider 的 ticker 语法（`BTC/USD:BTC`、`0700.HK`）都原样保留。
+ * 票据/持仓带结构时直接用；没有结构的调用方只给裸 ticker 与执行器的
+ * `venue` / `marketType`。这里不再从 `venue:ticker` 串里拆前缀或市场段。
  * @param subject - 当前执行器/账户/标的。
  * @returns 结构化身份；没有 venue 或标的时 undefined。
  */
-export function orderChartRef(subject: Pick<OrderChartSubject, 'instrument' | 'pluginId' | 'venue' | 'marketType'>): OrderChartRef | undefined {
+export function orderChartRef(subject: Pick<OrderChartSubject, 'instrument' | 'instrumentRef' | 'pluginId' | 'venue' | 'marketType'>): OrderChartRef | undefined {
+  const ref = subject.instrumentRef;
+  if (ref !== undefined) {
+    const venue = ref.venue.trim();
+    const ticker = ref.ticker.trim();
+    if (venue === '' || ticker === '') return undefined;
+    const market = ref.market?.trim();
+    return {
+      venue,
+      ticker,
+      ...(market === undefined || market === '' ? {} : { market }),
+    };
+  }
   const instrument = subject.instrument.trim();
   if (instrument === '') return undefined;
   const venue = (subject.venue || subject.pluginId).trim();
   if (venue === '') return undefined;
-  const prefix = `${venue.toLowerCase()}:`;
-  let resolvedVenue = venue;
-  let ticker = instrument;
-  let explicitMarket: string | undefined;
-  if (instrument.toLowerCase().startsWith(prefix)) {
-    // 只剥执行器自己的 venue 前缀（大小写原样保留）；别的 provider 语法原样当 ticker。
-    resolvedVenue = instrument.slice(0, venue.length);
-    const rest = instrument.slice(venue.length + 1).trim();
-    const colon = rest.indexOf(':');
-    const head = colon > 0 ? rest.slice(0, colon) : '';
-    if (head !== '' && marketOfKey(head) !== undefined) {
-      explicitMarket = head;
-      ticker = rest.slice(colon + 1).trim();
-    } else {
-      ticker = rest;
-    }
-  }
-  if (ticker === '') return undefined;
-  const market = explicitMarket ?? subject.marketType?.trim().toLowerCase();
+  const market = subject.marketType?.trim().toLowerCase();
   return {
-    venue: resolvedVenue,
-    ticker,
+    venue,
+    ticker: instrument,
     ...(market === undefined || market === '' || marketOfKey(market) === undefined ? {} : { market }),
   };
 }
@@ -133,7 +127,7 @@ export function orderChartRef(subject: Pick<OrderChartSubject, 'instrument' | 'p
  * @param subject - 当前执行器/账户/标的。
  * @returns 图表 symbol；没有 venue 或标的时 undefined。
  */
-export function orderChartSymbol(subject: Pick<OrderChartSubject, 'instrument' | 'pluginId' | 'venue' | 'marketType'>): string | undefined {
+export function orderChartSymbol(subject: Pick<OrderChartSubject, 'instrument' | 'instrumentRef' | 'pluginId' | 'venue' | 'marketType'>): string | undefined {
   const ref = orderChartRef(subject);
   if (ref === undefined) return undefined;
   return velaSymbolOf(ref);
@@ -144,7 +138,7 @@ export function orderChartSymbol(subject: Pick<OrderChartSubject, 'instrument' |
  * @param subject - 当前标的。
  * @returns provider 段；没有 symbol 时 undefined。
  */
-export function orderChartProviderKey(subject: Pick<OrderChartSubject, 'instrument' | 'pluginId' | 'venue' | 'marketType'>): string | undefined {
+export function orderChartProviderKey(subject: Pick<OrderChartSubject, 'instrument' | 'instrumentRef' | 'pluginId' | 'venue' | 'marketType'>): string | undefined {
   return orderChartRef(subject)?.venue;
 }
 
