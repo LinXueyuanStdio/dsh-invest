@@ -15,6 +15,7 @@ import {
   createElement,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useSyncExternalStore,
   type ReactElement,
@@ -26,6 +27,7 @@ import type { HTMLMotionProps, Variants } from 'motion/react';
 import { AnimatePresence, motion, useReducedMotion } from './motion.ts';
 import { useBackSwipe } from './back-swipe.ts';
 import { leavePageStackToHome } from './leave-home.ts';
+import { PageExitContext } from './page-exit.ts';
 import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import type { Translate } from '../i18n.ts';
 
@@ -55,6 +57,7 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
   const registration = top === undefined ? undefined : pages.registration(top.kind);
   const back = useCallback(() => { pages.back(); }, [pages]);
   const home = useCallback(() => { leavePageStackToHome(pages); }, [pages]);
+  const exit = useMemo(() => ({ back, home }), [back, home]);
   const sectionRef = useRef<HTMLElement | null>(null);
   const sheetRef = useRef<HTMLElement | null>(null);
   /*
@@ -140,6 +143,7 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
       onBack: back,
       onHome: home,
     }, body);
+    const withExit = createElement(PageExitContext.Provider, { value: exit }, guarded);
     page = createElement(
       motion.section,
       {
@@ -161,7 +165,7 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
       createElement(
         'div',
         { ref: retainSheet, className: 'dsh-invest-page-stack-sheet' },
-        createElement('div', { className: 'dsh-invest-page-stack-body' }, guarded),
+        createElement('div', { className: 'dsh-invest-page-stack-body' }, withExit),
       ),
     );
   }
