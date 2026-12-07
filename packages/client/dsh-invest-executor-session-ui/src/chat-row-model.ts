@@ -74,6 +74,8 @@ export interface ChatRow {
   readonly title: string;
   readonly body?: string;
   readonly actionId?: string;
+  /** 动作名（`session.stop` 这类机器名）；图标按它选，不按翻译后的标题。 */
+  readonly actionName?: string;
   /** 气泡左上角的那行等宽元信息（执行器、准入、动作 id……）。 */
   readonly event?: string;
   readonly status?: { readonly label: string; readonly tone: ChatTone };
@@ -577,6 +579,7 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
         ...(text(data['rationale']) === '' ? {} : { body: text(data['rationale']) }),
         fields: actionFields(t, flatArgs),
         actionId,
+        ...(name === '' ? {} : { actionName: name }),
       };
     }
     /*
@@ -592,13 +595,15 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       });
       const callData = call === undefined ? undefined : objectOf(call.data);
       const actor = text(callData?.['actor']);
+      const name = text(callData?.['name']);
       return {
         ...base, priority: 'high', kind: actor === 'agent' ? 'agent' : actor === 'human' ? 'user' : 'executor',
-        title: t('executor.chat.action.rejectedTitle', { action: actionName(t, text(callData?.['name'])) }),
+        title: t('executor.chat.action.rejectedTitle', { action: actionName(t, name) }),
         event: t('executor.chat.event.action'), tone: 'bad',
         status: { label: t('executor.chat.action.rejectedStatus'), tone: 'bad' },
         ...(text(data['reason']) === '' ? {} : { body: text(data['reason']) }),
         actionId,
+        ...(name === '' ? {} : { actionName: name }),
       };
     }
     // 动作结果并回 action/call 的状态,不再单独占一张“动作已受理”卡片。
@@ -924,6 +929,7 @@ export function buildChatRows(
       ]),
       ...(item.rationale === undefined ? {} : { body: item.rationale }),
       actionId: item.actionId,
+      ...(item.name === '' ? {} : { actionName: item.name }),
     });
   }
   for (const fill of view.fills) {

@@ -563,6 +563,7 @@ export const DICT_EN = {
   'executor.chat.approval.overdue': 'Past the deadline',
   'executor.chat.approval.timeoutLabel': 'Approval timed out · auto-rejected',
   'executor.chat.approval.withdrawnLabel': 'Approval withdrawn · session stopped',
+  'executor.chat.approval.policyBadge': 'P',
   'executor.chat.approval.approvedVerb': 'Approve',
   'executor.chat.approval.rejectedVerb': 'Reject',
   'executor.chat.field.approval': 'Approval',

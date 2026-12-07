@@ -575,6 +575,7 @@ export const DICT_ZH = {
   'executor.chat.approval.overdue': '已超过截止时间',
   'executor.chat.approval.timeoutLabel': '审批超时 · 自动拒绝',
   'executor.chat.approval.withdrawnLabel': '审批撤回 · 会话停止',
+  'executor.chat.approval.policyBadge': '策',
   'executor.chat.approval.approvedVerb': '批准',
   'executor.chat.approval.rejectedVerb': '拒绝',
   'executor.chat.field.approval': '审批',
