@@ -119,6 +119,7 @@ describe('内置事件源', () => {
     const cninfo = sources.find((source) => source.id === 'cninfo:announcement-search');
     const found = await cninfo!.search({ spec: spec(), since: '2026-11-01T00:00:00.000Z', signal: new AbortController().signal });
     expect(found.map((one) => one.id)).toEqual(['1']);
+    expect(found[0]?.subjects).toEqual([{ venue: 'tencent', ticker: '600519' }]);
   });
 
   it('东财业绩预告只保留 subjects 里的代码', async () => {
@@ -134,5 +135,22 @@ describe('内置事件源', () => {
     const found = await eastmoney!.search({ spec: spec(), since: '2026-11-01T00:00:00.000Z', signal: new AbortController().signal });
     expect(found.some((one) => one.title.includes('600519'))).toBe(true);
     expect(found.some((one) => one.title.includes('000001'))).toBe(false);
+    expect(found[0]?.subjects).toEqual([{ venue: 'tencent', ticker: '600519' }]);
+  });
+
+  it('全市场订阅的业绩预告不带来源标的', async () => {
+    const sources = builtinEventSources(() => readsOf({
+      'eastmoney:earnings-forecast': {
+        rows: [{ ticker: '600519', name: '贵州茅台', noticeDate: '2026-11-02', forecastType: '预增', indicator: '净利润' }],
+      },
+    }));
+    const eastmoney = sources.find((source) => source.id === 'eastmoney:events');
+    const found = await eastmoney!.search({
+      spec: spec({ subjects: undefined }),
+      since: '2026-11-01T00:00:00.000Z',
+      signal: new AbortController().signal,
+    });
+    expect(found).toHaveLength(1);
+    expect(found[0]?.subjects).toBeUndefined();
   });
 });
