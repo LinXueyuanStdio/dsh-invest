@@ -64,7 +64,7 @@ describe('Binance 私有流', () => {
     });
     socket.open();
     await driver.ready;
-    expect(seen[0]).toBe('wss://fstream.binance.com/ws/LISTEN');
+    expect(seen[0]).toBe('wss://fstream.binance.com/private/ws/LISTEN');
     const iterator = driver.frames[Symbol.asyncIterator]();
 
     socket.message({

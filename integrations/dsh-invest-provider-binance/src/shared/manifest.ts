@@ -403,12 +403,25 @@ function mergedStream(privateFacet?: StreamFacet): StreamFacet {
       timeframes: sharedResolutions([SPOT_VENUE, FUTURES_VENUE, COINM_VENUE]),
       unwatch: true,
       push: true,
-      // 按 ticker 而不是 family:客户端订阅只带 venue 级 marketType，市场键前缀是它
-      // 唯一能表达「USDⓈ-M」的信号。同一市场的 spec 才共享一条物理连接。
-      connKey: (spec) => `${SOURCE_IDS.main}:${marketOfSeries(spec.series)}#public`,
+      /*
+       * 同市场才共享一条物理连接；USDⓈ-M 还要再按上游分流路径拆开 ——
+       * 未指定 /public 或 /market 的连接只收 Public 类数据，K 线/报价/逐笔
+       * 会静默无帧（2026-04 的分流迁移）。
+       */
+      connKey: (spec) => {
+        const market = marketOfSeries(spec.series);
+        const tier = market !== LINEAR_MARKET
+          ? 'all'
+          : spec.channel === 'orderbook' || spec.channel === 'bidsAsks' ? 'public' : 'market';
+        return `${SOURCE_IDS.main}:${market}#${tier}`;
+      },
     },
     connect: connectBinanceMarkets(
-      { [SPOT_MARKET]: STREAMS.spot, [LINEAR_MARKET]: STREAMS.futures, [INVERSE_MARKET]: STREAMS.coinm },
+      {
+        [SPOT_MARKET]: STREAMS.spot,
+        [LINEAR_MARKET]: { public: STREAMS.futuresPublic, market: STREAMS.futures },
+        [INVERSE_MARKET]: STREAMS.coinm,
+      },
       velaOf,
       // 币本位的深度/最优买卖档是「张」，要靠合约面值折成「币」。
       { loadContractSizes: (port) => coinmContractSizes(port) },

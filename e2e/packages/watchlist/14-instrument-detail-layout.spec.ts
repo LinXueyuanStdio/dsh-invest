@@ -8,7 +8,8 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { addSymbol, clickRow, clickRowIn, dataRowCount, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
+import { addSymbol, clickRow, clickRowIn, dataRowCount, openWatchlist, resetWatchlist, seedWatchlist, surface } from '../../support/watchlist.ts';
+import { openChart } from '../../support/trading.ts';
 
 /** 在最后一个自选面里执行添加（工作台窗口打开时它会排在 tab 后面）。 */
 async function addInLastSurface(page: Page, symbol: string): Promise<void> {
@@ -26,6 +27,11 @@ test.describe('US-14 标的详情主从布局', () => {
     const detail = page.getByTestId('instrument-detail-page').last();
     await expect(detail).toHaveAttribute('data-variant', 'pane');
     await expect(page.getByTestId('watchlist-splitter').last()).toBeVisible();
+    // 宽屏分栏的出口是「关闭详情」的 X，不是被隐藏的返回箭头。
+    const close = page.getByTestId('instrument-detail-back').last();
+    await expect(close).toBeVisible();
+    await expect(close).toHaveAttribute('data-back-style', 'close');
+    await expect(close).toHaveAttribute('aria-label', /关闭详情|Close details/);
     // Vela 真的画出来了(不是一块空容器)。
     const chart = page.getByTestId('instrument-detail-chart').last();
     await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
@@ -75,6 +81,9 @@ test.describe('US-14 标的详情主从布局', () => {
     await page.screenshot({ path: testInfo.outputPath('us14-dark-chart.png'), fullPage: true });
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
 
+    // 关闭详情栏后列表占满，详情 pane 消失。
+    await close.click();
+    await expect(page.getByTestId('watchlist-detail-pane')).toHaveCount(0);
   });
 
   test('工作台窗口：分隔条拖动改变宽度', async ({ page }, testInfo) => {
@@ -114,17 +123,24 @@ test.describe('US-14 标的详情主从布局', () => {
 
   test('窄面：点行开整页详情，header 切标的、tab 条吸附、可返回', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await openChart(page);
+    await seedWatchlist(page, {
+      groups: [{ id: 'g-core', name: '核心', parentId: null, order: 0 }],
+      items: [
+        { id: 'i-btc', venue: 'binance', market: 'spot', ticker: 'BTC/USDT', family: 'spot', groupId: 'g-core', order: 0, addedAt: 1 },
+        { id: 'i-eth', venue: 'binance', market: 'spot', ticker: 'ETH/USDT', family: 'spot', groupId: 'g-core', order: 1, addedAt: 1 },
+      ],
+    });
     await openWatchlist(page);
-    await resetWatchlist(page);
-    await addSymbol(page, 'BTCUSDT');
-    await addSymbol(page, 'ETHUSDT');
 
     await expect(page.getByTestId('watchlist-detail-pane')).toHaveCount(0);
-    await clickRow(page, 'BTCUSDT');
+    await clickRow(page, 'BTC/USDT');
 
     const detail = page.getByTestId('instrument-detail-page').last();
     await expect(detail).toHaveAttribute('data-variant', 'pane', { timeout: 25_000 });
-    await expect(page.getByTestId('instrument-detail-back').last()).toBeVisible();
+    const back = page.getByTestId('instrument-detail-back').last();
+    await expect(back).toBeVisible();
+    await expect(back).toHaveAttribute('data-back-style', 'back');
     await expect(page.getByTestId('instrument-detail-search').last()).toBeVisible();
     const tabs = page.getByTestId('instrument-detail-tabs').last();
     await expect(tabs.getByRole('tab').nth(0)).toHaveText(/盘口|Depth/);
@@ -158,13 +174,34 @@ test.describe('US-14 标的详情主从布局', () => {
       element.dispatchEvent(new Event('scroll', { bubbles: true }));
     });
 
-    // tab 内容横向 swipe:不只是点 tab。
-    const bodyBox = await page.getByTestId('instrument-detail-body').last().boundingBox();
+    // 鼠标划词不能触发切 tab:横向拖动是选区手势。
+    const body = page.getByTestId('instrument-detail-body').last();
+    const bodyBox = await body.boundingBox();
     expect(bodyBox).not.toBeNull();
     await page.mouse.move(bodyBox!.x + bodyBox!.width * 0.8, bodyBox!.y + 80);
     await page.mouse.down();
     await page.mouse.move(bodyBox!.x + bodyBox!.width * 0.2, bodyBox!.y + 82, { steps: 8 });
     await page.mouse.up();
+    await expect(page.getByTestId('instrument-detail-page').last()).toHaveAttribute('data-tab', 'core:depth');
+    expect(await page.evaluate(() => (globalThis.getSelection()?.toString() ?? '').length)).toBeGreaterThan(0);
+
+    // tab 内容横向 swipe 只认触屏/手写笔:鼠标拖动留给选字。
+    await body.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const fire = (type: string, x: number, y: number): void => {
+        element.dispatchEvent(new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerType: 'touch',
+          pointerId: 1,
+          isPrimary: true,
+          clientX: x,
+          clientY: y,
+        }));
+      };
+      fire('pointerdown', rect.left + rect.width * 0.8, rect.top + 80);
+      fire('pointerup', rect.left + rect.width * 0.2, rect.top + 82);
+    });
     await expect(page.getByTestId('instrument-detail-page').last()).toHaveAttribute('data-tab', 'core:news', { timeout: 10_000 });
     await page.screenshot({ path: testInfo.outputPath('us14-mobile-swipe-news.png'), fullPage: true });
 

@@ -19,7 +19,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { ArrowLeft, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import { observePanelVisibility } from '../panel-visibility.ts';
@@ -123,6 +123,7 @@ export function createInstrumentDetailInstance(
 
   const initialChrome: InstrumentDetailChrome = {
     back: options.chrome?.back ?? options.onBack !== undefined,
+    ...(options.chrome?.backStyle === undefined ? {} : { backStyle: options.chrome.backStyle }),
     search: options.chrome?.search ?? options.onSearch !== undefined,
     pager: options.chrome?.pager ?? true,
     chart: options.chrome?.chart ?? true,
@@ -286,15 +287,20 @@ export function createInstrumentDetailInstance(
     }, createElement(side === 'prev' ? ChevronLeft : ChevronRight, { size: 18, strokeWidth: 1.8, 'aria-hidden': true }));
 
     const parts: DetailHeaderParts = {
-      back: () => createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-instrument-icon-button',
-        'data-testid': 'instrument-detail-back',
-        'aria-label': translate('detail.back'),
-        title: translate('detail.back'),
-        ...(options.modal === true ? { 'data-modal-autofocus': true } : {}),
-        onClick: () => { controller.back(); },
-      }, createElement(ArrowLeft, { size: 18, strokeWidth: 1.8, 'aria-hidden': true })),
+      back: () => {
+        const close = chrome.backStyle === 'close';
+        const label = translate(close ? 'detail.close' : 'detail.back');
+        return createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-instrument-icon-button',
+          'data-testid': 'instrument-detail-back',
+          'data-back-style': close ? 'close' : 'back',
+          'aria-label': label,
+          title: label,
+          ...(options.modal === true ? { 'data-modal-autofocus': true } : {}),
+          onClick: () => { controller.back(); },
+        }, createElement(close ? X : ArrowLeft, { size: 18, strokeWidth: 1.8, 'aria-hidden': true }));
+      },
       identity,
       price: () => createElement(HeaderQuote, { ctx }),
       pager: pagerButton,

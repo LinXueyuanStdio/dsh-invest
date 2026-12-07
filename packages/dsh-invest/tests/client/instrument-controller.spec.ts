@@ -373,6 +373,20 @@ describe('InstrumentDetailController: header 与 loadMore', () => {
     off();
   });
 
+  test('setChrome 的 backStyle 跟着分栏语义走', () => {
+    const { controller } = setup();
+    const listener = vi.fn();
+    const off = controller.subscribe(listener);
+    controller.setChrome({ backStyle: 'close' });
+    expect(controller.getSnapshot().chrome).toMatchObject({ backStyle: 'close' });
+    expect(listener).toHaveBeenCalledTimes(1);
+    controller.setChrome({ backStyle: 'close' });
+    expect(listener).toHaveBeenCalledTimes(1);
+    controller.setChrome({ backStyle: 'back' });
+    expect(controller.getSnapshot().chrome).toMatchObject({ backStyle: 'back' });
+    off();
+  });
+
   test('back/search 转发宿主回调', () => {
     const onBack = vi.fn();
     const onSearch = vi.fn();

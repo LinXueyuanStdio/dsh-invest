@@ -54,22 +54,31 @@ async function nextFrame(iterator: AsyncIterator<unknown>): Promise<unknown> {
 }
 
 describe('Binance 公开行情通道', () => {
-  it('一条合并流按 channel 拼 URL，并把 markPrice/fundingRate 收在同一条上游频道', async () => {
-    const socket = new FakeSocket();
-    const seen: string[] = [];
+  it('USDⓈ-M 按分流路径拼 URL：常规行情走 /market，高频盘口走 /public', async () => {
+    const marketSocket = new FakeSocket();
+    const marketUrls: string[] = [];
     await connectBinanceMarketStream(binanceStreams().futures, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]))({
       ...init([
         spec('bars', 'BTCUSDT'),
         spec('ticker', 'BTCUSDT'),
         spec('trades', 'BTCUSDT'),
-        spec('orderbook', 'BTCUSDT', { depth: 10 }),
         spec('markPrice', 'BTCUSDT'),
         spec('fundingRate', 'BTCUSDT'),
-        spec('bidsAsks', 'BTCUSDT'),
-      ], socket),
-      openSocket: async (next) => { seen.push(next); return socket; },
+      ], marketSocket),
+      openSocket: async (next) => { marketUrls.push(next); return marketSocket; },
     });
-    expect(seen[0]).toBe('wss://fstream.binance.com/stream?streams=btcusdt@kline_1m/btcusdt@ticker/btcusdt@aggTrade/btcusdt@depth10@500ms/btcusdt@markPrice@1s/btcusdt@bookTicker');
+    expect(marketUrls[0]).toBe('wss://fstream.binance.com/market/stream?streams=btcusdt@kline_1m/btcusdt@ticker/btcusdt@aggTrade/btcusdt@markPrice@1s');
+
+    const publicSocket = new FakeSocket();
+    const publicUrls: string[] = [];
+    await connectBinanceMarketStream(binanceStreams().futuresPublic, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]))({
+      ...init([
+        spec('orderbook', 'BTCUSDT', { depth: 10 }),
+        spec('bidsAsks', 'BTCUSDT'),
+      ], publicSocket),
+      openSocket: async (next) => { publicUrls.push(next); return publicSocket; },
+    });
+    expect(publicUrls[0]).toBe('wss://fstream.binance.com/public/stream?streams=btcusdt@depth10@500ms/btcusdt@bookTicker');
   });
 
   it('规范永续 ticker（ANT/USDT:USDT）走期货上游，不改写斜杠', async () => {
@@ -80,12 +89,12 @@ describe('Binance 公开行情通道', () => {
      */
     const socket = new FakeSocket();
     const seen: string[] = [];
-    const markets = { spot: binanceStreams().spot, 'linear-usdt': binanceStreams().futures, 'inverse-btc': binanceStreams().coinm };
+    const markets = { spot: binanceStreams().spot, 'linear-usdt': { public: binanceStreams().futuresPublic, market: binanceStreams().futures }, 'inverse-btc': binanceStreams().coinm };
     await connectBinanceMarkets(markets, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]))({
       ...init([spec('orderbook', 'ANT/USDT:USDT')], socket),
       openSocket: async (next) => { seen.push(next); return socket; },
     });
-    expect(seen[0]).toBe('wss://fstream.binance.com/stream?streams=antusdt@depth5@500ms');
+    expect(seen[0]).toBe('wss://fstream.binance.com/public/stream?streams=antusdt@depth5@500ms');
   });
 
   it('部分档位流的更新速度按市场：现货 1000ms，期货 500ms', async () => {
@@ -103,18 +112,18 @@ describe('Binance 公开行情通道', () => {
 
     const futuresSocket = new FakeSocket();
     const futuresSeen: string[] = [];
-    await connectBinanceMarketStream(binanceStreams().futures, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]))({
+    await connectBinanceMarketStream(binanceStreams().futuresPublic, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]))({
       ...init([spec('orderbook', 'BTCUSDT')], futuresSocket),
       openSocket: async (next) => { futuresSeen.push(next); return futuresSocket; },
     });
-    expect(futuresSeen[0]).toBe('wss://fstream.binance.com/stream?streams=btcusdt@depth5@500ms');
+    expect(futuresSeen[0]).toBe('wss://fstream.binance.com/public/stream?streams=btcusdt@depth5@500ms');
   });
 
   it('盘口档位两种帧形状都认：现货 bids/asks、期货 b/a', async () => {
     const vela = (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]);
 
     const futuresSocket = new FakeSocket();
-    const futuresDriver = await connectBinanceMarketStream(binanceStreams().futures, vela)(init([spec('orderbook', 'BTCUSDT')], futuresSocket));
+    const futuresDriver = await connectBinanceMarketStream(binanceStreams().futuresPublic, vela)(init([spec('orderbook', 'BTCUSDT')], futuresSocket));
     futuresSocket.open();
     await futuresDriver.ready;
     const futuresFrames = futuresDriver.frames[Symbol.asyncIterator]();
@@ -187,7 +196,7 @@ describe('Binance 公开行情通道', () => {
       ...spec('orderbook', 'BTC/USD:BTC'),
       series: { venue: 'binance', family: 'perp' as const, contract: { margin: 'inverse' as const, settle: 'BTC' }, symbol: 'BTC/USD:BTC', timeframe: '1m' as const },
     };
-    const markets = { spot: binanceStreams().spot, 'linear-usdt': binanceStreams().futures, 'inverse-btc': binanceStreams().coinm };
+    const markets = { spot: binanceStreams().spot, 'linear-usdt': { public: binanceStreams().futuresPublic, market: binanceStreams().futures }, 'inverse-btc': binanceStreams().coinm };
 
     const inverseLoad = vi.fn(async () => new Map([['BTCUSD_PERP', 100]]));
     const inverseSocket = new FakeSocket();
@@ -214,23 +223,22 @@ describe('Binance 公开行情通道', () => {
   });
 
   it('ticker/trades/orderbook/bidsAsks 的帧映射', async () => {
-    const socket = new FakeSocket();
-    const specs = [
+    const vela = (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]);
+
+    const marketSocket = new FakeSocket();
+    const marketDriver = await connectBinanceMarketStream(binanceStreams().futures, vela)(init([
       spec('ticker', 'BTCUSDT'),
       spec('trades', 'BTCUSDT'),
-      spec('orderbook', 'BTCUSDT', { depth: 2 }),
-      spec('bidsAsks', 'BTCUSDT'),
-    ];
-    const driver = await connectBinanceMarketStream(binanceStreams().futures, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]))(init(specs, socket));
-    socket.open();
-    await driver.ready;
-    const iterator = driver.frames[Symbol.asyncIterator]();
+    ], marketSocket));
+    marketSocket.open();
+    await marketDriver.ready;
+    const marketFrames = marketDriver.frames[Symbol.asyncIterator]();
 
-    socket.message('btcusdt@ticker', {
+    marketSocket.message('btcusdt@ticker', {
       e: '24hrTicker', c: '100', b: '99', a: '101', o: '95', h: '102', l: '94',
       P: '2.5', v: '10', q: '1000', E: 1,
     });
-    expect(await nextFrame(iterator)).toMatchObject({
+    expect(await nextFrame(marketFrames)).toMatchObject({
       key: 'ticker:BTCUSDT',
       payload: {
         last: 100, bid: 99, ask: 101, open: 95, high: 102, low: 94,
@@ -238,26 +246,36 @@ describe('Binance 公开行情通道', () => {
       },
     });
 
-    socket.message('btcusdt@aggTrade', { a: 7, p: '100', q: '2', T: 2, m: true });
-    expect(await nextFrame(iterator)).toMatchObject({
+    marketSocket.message('btcusdt@aggTrade', { a: 7, p: '100', q: '2', T: 2, m: true });
+    expect(await nextFrame(marketFrames)).toMatchObject({
       key: 'trades:BTCUSDT',
       payload: { id: '7', price: 100, amount: 2, side: 'sell', timestamp: 2 },
     });
+    await marketDriver.close();
 
-    socket.message('btcusdt@depth5@500ms', {
+    const publicSocket = new FakeSocket();
+    const publicDriver = await connectBinanceMarketStream(binanceStreams().futuresPublic, vela)(init([
+      spec('orderbook', 'BTCUSDT', { depth: 2 }),
+      spec('bidsAsks', 'BTCUSDT'),
+    ], publicSocket));
+    publicSocket.open();
+    await publicDriver.ready;
+    const publicFrames = publicDriver.frames[Symbol.asyncIterator]();
+
+    publicSocket.message('btcusdt@depth5@500ms', {
       e: 'depthUpdate', U: 1, u: 2, b: [['100', '1'], ['99', '2']], a: [['101', '1']], E: 3,
     });
-    expect(await nextFrame(iterator)).toMatchObject({
+    expect(await nextFrame(publicFrames)).toMatchObject({
       key: 'orderbook:BTCUSDT',
       payload: { bids: [{ price: 100, volume: 1 }, { price: 99, volume: 2 }], asks: [{ price: 101, volume: 1 }], asOf: 3 },
     });
 
-    socket.message('btcusdt@bookTicker', { u: 1, s: 'BTCUSDT', b: '99', B: '3', a: '101', A: '4' });
-    expect(await nextFrame(iterator)).toMatchObject({
+    publicSocket.message('btcusdt@bookTicker', { u: 1, s: 'BTCUSDT', b: '99', B: '3', a: '101', A: '4' });
+    expect(await nextFrame(publicFrames)).toMatchObject({
       key: 'bidsAsks:BTCUSDT',
       payload: { bid: 99, bidVolume: 3, ask: 101, askVolume: 4 },
     });
-    await driver.close();
+    await publicDriver.close();
   });
 
   it('markPrice 与 fundingRate 从同一条 markPrice 帧各取一份', async () => {

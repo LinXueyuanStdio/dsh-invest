@@ -328,7 +328,7 @@ export function connectBinanceMarketStream(
     }
 
     const channels = [...byChannel.keys()];
-    const url = `${stream.origin}/stream?streams=${channels.join('/')}`;
+    const url = `${stream.origin}${stream.route}/stream?streams=${channels.join('/')}`;
     const socket = await init.openSocket(url);
 
     const queue: StreamFrame[] = [];

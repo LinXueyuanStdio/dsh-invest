@@ -44,6 +44,17 @@ function QuoteBlock(props: { readonly ctx: DetailContext; readonly facts: ReactN
       facts));
 }
 
+/** 触屏/手写笔的滑动才算手势；鼠标拖动留给文本选择。 */
+function isSwipePointer(pointerType: string): boolean {
+  return pointerType === 'touch' || pointerType === 'pen';
+}
+
+/** 当前有没有非空选区；有就不把这次拖动当手势。 */
+function hasTextSelection(): boolean {
+  if (typeof globalThis.getSelection !== 'function') return false;
+  return globalThis.getSelection()?.isCollapsed === false;
+}
+
 /**
  * 标准布局。
  * @param props - 模板入参（ctx / state / slots）。
@@ -51,7 +62,7 @@ function QuoteBlock(props: { readonly ctx: DetailContext; readonly facts: ReactN
  */
 export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode {
   const { ctx, state, slots } = props;
-  const swipe = useRef<{ x: number; y: number } | undefined>(undefined);
+  const swipe = useRef<{ x: number; y: number; selected: boolean } | undefined>(undefined);
   const [slide, setSlide] = useState<'left' | 'right' | undefined>(undefined);
   useEffect(() => {
     if (slide === undefined) return undefined;
@@ -88,12 +99,19 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
     'data-testid': 'instrument-detail-body',
     ...(slide === undefined ? {} : { 'data-slide': slide }),
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
-      swipe.current = { x: event.clientX, y: event.clientY };
+      /*
+       * 只有触屏/手写笔的横向滑动才切 tab。鼠标按住拖动是**选文字**：
+       * 在 tab 正文里划词会先经过这里，之前会把一次选区变成一次切页。
+       */
+      swipe.current = isSwipePointer(event.pointerType)
+        ? { x: event.clientX, y: event.clientY, selected: hasTextSelection() }
+        : undefined;
     },
     onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => {
       const origin = swipe.current;
       swipe.current = undefined;
       if (origin === undefined || state.tabs.length === 0) return;
+      if (!origin.selected && hasTextSelection()) return;
       const dx = event.clientX - origin.x;
       const dy = event.clientY - origin.y;
       if (Math.abs(dx) < 44 || Math.abs(dx) <= Math.abs(dy)) return;

@@ -12,9 +12,16 @@ import { upstreamSymbolOf } from '../shared/market.ts';
 /** Binance 自己的频道描述（本包的建连素材）。 */
 export interface BinanceStream {
   readonly id: string;
-  /** WebSocket origin（不含 `/stream`）。 */
+  /** WebSocket origin（不含分流路径与 `/stream`）。 */
   readonly origin: string;
-  /** 频道路径前缀；现货/永续都是 `/ws`。 */
+  /**
+   * 上游分流路径：USDⓈ-M 把公开行情拆成 `/public` 与 `/market`，旧上游为空串。
+   *
+   * 未指定分流路径的连接只收 Public 类数据；`/market` 的频道（K 线、报价、
+   * 归集成交、标记价）会静默无帧 —— 必须按 tier 分开建连。
+   */
+  readonly route: '' | '/public' | '/market';
+  /** 单流路径前缀；现货/永续都是 `/ws`。 */
   readonly path: string;
   /** kline 帧里成交量字段：COIN-M 是 `q`，其余是 `v`。 */
   readonly volumeField: 'v' | 'q';
@@ -111,8 +118,11 @@ export function parseBinanceFrame(payload: unknown, volumeField: 'v' | 'q' = 'v'
 /**
  * 造一个 Binance 现货/永续的推送描述。
  * @param id - venue id。
- * @param origin - WebSocket origin(不含 `/ws`)。
- * @param path - 频道路径前缀;现货与永续都是 `/ws`。
+ * @param origin - WebSocket origin(不含分流路径与 `/ws`)。
+ * @param path - 单流路径前缀;现货与永续都是 `/ws`。
+ * @param channelTicker - ticker → 上游频道里的 symbol。
+ * @param volumeField - kline 帧里哪一列是币量。
+ * @param route - USDⓈ-M 的分流路径；旧上游为空串。
  */
 export function binanceStream(
   id: string,
@@ -120,6 +130,7 @@ export function binanceStream(
   path = '/ws',
   channelTicker: (ticker: string) => string = channelTickerOf,
   volumeField: 'v' | 'q' = 'v',
+  route: '' | '/public' | '/market' = '',
 ): BinanceStream {
   /** 一条 kline 频道的名字(不含 URL);周期不支持时 undefined。 */
   const klineChannel = (query: { readonly ticker: string; readonly timeframe: string }): string | undefined => {
@@ -130,12 +141,13 @@ export function binanceStream(
   return {
     id,
     origin,
+    route,
     path,
     volumeField,
     url(query) {
       const channel = klineChannel(query);
       if (channel === undefined) return undefined;
-      return `${origin}${path}/${channel}`;
+      return `${origin}${route}${path}/${channel}`;
     },
     parse: (payload) => parseBinanceFrame(payload, volumeField),
     /*
@@ -147,7 +159,7 @@ export function binanceStream(
       channel: klineChannel,
       url(channels) {
         if (channels.length === 0) return undefined;
-        return `${origin}/stream?streams=${channels.join('/')}`;
+        return `${origin}${route}/stream?streams=${channels.join('/')}`;
       },
       subscribe(channels) {
         return { method: 'SUBSCRIBE', params: channels, id: nextControlId() };
@@ -183,12 +195,14 @@ function nextControlId(): number {
 export function binanceStreams(): {
   readonly spot: BinanceStream;
   readonly futures: BinanceStream;
+  readonly futuresPublic: BinanceStream;
   readonly coinm: BinanceStream;
   readonly testnet: BinanceStream;
 } {
   return {
     spot: binanceStream('binance', 'wss://data-stream.binance.vision'),
-    futures: binanceStream('binance-usdm', 'wss://fstream.binance.com'),
+    futures: binanceStream('binance-usdm', 'wss://fstream.binance.com', '/ws', channelTickerOf, 'v', '/market'),
+    futuresPublic: binanceStream('binance-usdm-public', 'wss://fstream.binance.com', '/ws', channelTickerOf, 'v', '/public'),
     /*
      * COIN-M 的 kline 帧里 `v` 是**张数**、`q` 才是币量（与 REST 的第 6/8 列同义）。
      * 用 `v` 会让最新一根的 volume 比历史大三个数量级，而界面只表现为「成交量跳变」。
