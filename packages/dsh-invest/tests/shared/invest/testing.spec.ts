@@ -5,7 +5,7 @@ import { sampleManifest } from './helpers.ts';
 describe('describeVenue', () => {
   it('示例 manifest 全部通过', () => {
     const checks = describeVenue(sampleManifest());
-    expect(checks).toHaveLength(13);
+    expect(checks).toHaveLength(14);
     for (const check of checks) expect(() => check.run(), check.name).not.toThrow();
   });
 

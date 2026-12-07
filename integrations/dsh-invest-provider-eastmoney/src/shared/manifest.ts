@@ -72,7 +72,7 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
     display: venue.display,
     description: venue.description,
     assetClass: venue.marketType === 'etf' ? 'etf' : 'equity',
-    ...(venue.marketType === 'stock' ? { marketType: 'stock' } : {}),
+    marketType: 'stock',
     order: 20 + index,
     markets: eastmoneyMarkets(venue.id),
     facets: {

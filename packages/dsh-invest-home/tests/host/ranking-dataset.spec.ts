@@ -39,6 +39,7 @@ describe('榜单控制 dataset 与场景声明', () => {
     };
     const provider = createRankingDataset(service);
     expect(provider.id).toBe(RANKING_DATASET_ID);
+    expect(provider.plugin).toBe('dsh-invest-home');
     expect(provider.control).toBe(true);
     expect(await provider.read!({ params: {} } as never)).toEqual({ entries: [] });
   });

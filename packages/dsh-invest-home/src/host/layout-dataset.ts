@@ -43,6 +43,7 @@ function boardOf(params: Readonly<Record<string, unknown>> | undefined): HomeBoa
 export function createLayoutDataset(service: InvestHomeCardsService): DatasetProvider {
   return {
     id: LAYOUT_DATASET_ID,
+    plugin: 'dsh-invest-home',
     title: { zh: '首页布局', en: 'Home layout' },
     description: {
       zh: '卡片的顺序、启停与跨度(params.board = discover);控制数据,随写路径推送',

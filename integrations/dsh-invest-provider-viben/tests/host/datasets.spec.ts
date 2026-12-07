@@ -107,6 +107,7 @@ describe('viben:today dataset', () => {
   it('id / 双语标题 / 5s 地板之上的轮询节奏都声明了', () => {
     const provider = todayProvider();
     expect(provider.id).toBe('viben:today');
+    expect(provider.plugin).toBe('dsh-invest-provider-viben');
     expect(provider.title.zh).toBe('今天炒什么');
     expect(provider.title.en).toBe("What's hot today");
     expect(provider.description?.zh).toContain('社区');

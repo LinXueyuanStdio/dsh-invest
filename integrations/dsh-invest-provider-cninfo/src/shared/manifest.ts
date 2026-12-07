@@ -41,6 +41,8 @@ export function cninfoManifest(options: CninfoDetailOptions = {}): VenueManifest
     id: VENUE_ID,
     display: DETAIL_LABEL,
     description: VENUE_DESCRIPTION,
+    assetClass: 'equity',
+    marketType: 'stock',
     markets: [],
     facets: { detail: cninfoDetailFacet(options) },
   };

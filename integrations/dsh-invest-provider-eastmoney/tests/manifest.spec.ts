@@ -11,7 +11,8 @@ describe('manifests', () => {
     expect(listed.map((m) => m.id)).toEqual(VENUES.map((v) => v.id));
     for (const manifest of listed) {
       const venue = VENUES.find((v) => v.id === manifest.id)!;
-      expect(manifest.marketType).toBe(venue.marketType === 'stock' ? 'stock' : undefined);
+      // ETF 的粗粒度市场仍是股票市场；品种类别由 assetClass 表达。
+      expect(manifest.marketType).toBe('stock');
       expect(manifest.assetClass).toBe(venue.marketType === 'etf' ? 'etf' : 'equity');
       expect(manifest.markets.map((m) => m.family)).toEqual([venue.marketType]);
     }

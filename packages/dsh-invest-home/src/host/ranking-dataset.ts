@@ -53,6 +53,7 @@ function rowsAt(value: unknown, path: string): unknown {
 export function createRankingDataset(service: InvestHomeRankingsService): DatasetProvider {
   return {
     id: RANKING_DATASET_ID,
+    plugin: 'dsh-invest-home',
     title: { zh: '榜单目录', en: 'Ranking catalog' },
     description: {
       zh: '榜单的解析后订阅身份、可用性与刷新下限；控制数据',

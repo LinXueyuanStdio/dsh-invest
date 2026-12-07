@@ -37,6 +37,7 @@ import {
   type TodayPayload,
   type TodayRow,
 } from '../shared/datasets.ts';
+import { PLUGIN_NAME } from '../shared/descriptor.ts';
 import type { VibenFeedPayload } from '../shared/wire.ts';
 import { createVibenClient, type FetchLike } from './viben.ts';
 
@@ -193,6 +194,7 @@ export interface VibenDatasetOptions {
 export function createVibenDatasetProviders(options: VibenDatasetOptions): readonly DatasetProvider[] {
   const today: DatasetProvider = {
     id: TODAY_DATASET,
+    plugin: PLUGIN_NAME,
     title: { zh: '今天炒什么', en: "What's hot today" },
     description: {
       zh: '社区热议与今日话题(Viben 动态流)',

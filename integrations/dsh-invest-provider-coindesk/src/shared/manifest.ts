@@ -52,6 +52,8 @@ export function coindeskManifest(options: CoinDeskDetailOptions = {}): VenueMani
     id: VENUE_ID,
     display: DETAIL_LABEL,
     description: VENUE_DESCRIPTION,
+    assetClass: 'crypto',
+    marketType: 'spot',
     markets: [],
     facets: { detail: coindeskDetailFacet(options) },
   };
