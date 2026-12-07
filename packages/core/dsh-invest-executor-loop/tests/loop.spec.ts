@@ -446,6 +446,11 @@ it('keeps the item claimed while approval is pending, then dispatches once', asy
     { cycleId: 'cy_1', reason: 'blocked', counts: { steps: 2, evaluated: 0, fired: 1 } },
   ]);
 
+  // 再 tick 一次：同一张单已经有一条在等裁决，不能再挂第二张审批卡。
+  await clock.emit({ at: 1_001, scheduledAt: 1_001, cause: 'schedule' });
+  await flush();
+  expect(dataOf(appended, 'approval/request')).toHaveLength(1);
+
   release(APPROVED);
   await flush();
   expect(dataOf(appended, 'approval/decided')).toEqual([
