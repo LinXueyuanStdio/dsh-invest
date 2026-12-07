@@ -1903,8 +1903,7 @@ export function createVelaController(
           syncPredictionOverlay();
           symbolLabels?.refresh();
           notifyMarketChange();
-          const instrument = resolvedInstrumentOf(activeCell, symbol)
-            ?? cellInstruments.get(activeCell.id);
+          const instrument = resolvedInstrumentOf(activeCell, symbol);
           if (instrument !== undefined) cellInstruments.set(activeCell.id, instrument);
           noteSymbolFacts(instrument);
           options.onMarketChange?.(symbol, timeframe, instrument);
