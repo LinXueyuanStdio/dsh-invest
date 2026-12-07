@@ -613,7 +613,7 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           <tbody>
             <tr><td><code>dsh-invest:detail</code></td>
               <td><code>ctx.investReads.detail('announcements' | 'news', …)</code></td>
-              <td>按结构化标的读公告与资讯；源不覆盖的标的记 <code>not-covered</code>。</td></tr>
+              <td>按结构化标的读公告与资讯；没有 <code>subjects</code> 的全市场订阅不参与这个源，不记 <code>not-covered</code>；源不覆盖的标的记 <code>not-covered</code>。</td></tr>
             <tr><td><code>cninfo:announcement-search</code></td>
               <td><code>ctx.investReads.dataset('cninfo:announcement-search', { keyword })</code></td>
               <td>巨潮公告全文检索；跨标的，按披露日回看。</td></tr>

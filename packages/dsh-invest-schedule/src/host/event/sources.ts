@@ -125,14 +125,12 @@ export function builtinEventSources(reads: () => InvestReadsService | undefined)
     title: { zh: '标的公告与资讯', en: 'Instrument filings and news' },
     windowMs: 7 * DAY_MS,
     async search({ spec, since, signal, workspace, note = () => {} }) {
+      const subjects = spec.subjects ?? [];
+      // 全市场订阅只给 query：这个源不适用，不算「未覆盖」。
+      if (subjects.length === 0) return [];
       const service = reads();
       if (service === undefined) {
         note('unavailable: 只读取数面未就绪');
-        return [];
-      }
-      const subjects = spec.subjects ?? [];
-      if (subjects.length === 0) {
-        note('not-covered: 这个源需要结构化标的');
         return [];
       }
       const sinceMs = Date.parse(since);

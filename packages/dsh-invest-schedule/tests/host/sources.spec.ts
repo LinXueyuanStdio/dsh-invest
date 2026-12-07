@@ -33,6 +33,27 @@ function spec(overrides: Partial<EventWatchSpec> = {}): EventWatchSpec {
 }
 
 describe('内置事件源', () => {
+  it('没有结构化标的时 detail 源不适用，不报 not-covered', async () => {
+    const calls: string[] = [];
+    const reads: InvestReadsService = {
+      async dataset() { return { ok: true, data: { rows: [] } }; },
+      async detail(section) { calls.push(section); return { ok: true, data: { items: [] } }; },
+      hasDataset: () => false,
+      hasDetail: () => true,
+    };
+    const detail = builtinEventSources(() => reads).find((source) => source.id === 'dsh-invest:detail');
+    const notes: string[] = [];
+    const found = await detail!.search({
+      spec: spec({ subjects: undefined }),
+      since: '2026-11-01T00:00:00.000Z',
+      signal: new AbortController().signal,
+      note: (message) => { notes.push(message); },
+    });
+    expect(found).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(notes).toEqual([]);
+  });
+
   it('detail 源按 spec.locale 取数', async () => {
     const seen: Array<string | undefined> = [];
     const reads: InvestReadsService = {
