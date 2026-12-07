@@ -48,4 +48,38 @@ test.describe('US-11 动态分组入口', () => {
       .toContainText(/创建时拉取|loaded when you create/);
     await page.screenshot({ path: testInfo.outputPath('us11-dynamic-dialog.png') });
   });
+
+  test.describe('390 窄屏', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('新建动态分组是页面栈的一页,返回后退回自选', async ({ page }, testInfo) => {
+      const surface = page.getByTestId('watchlist-surface').last();
+      await surface.getByTestId('group-create').click();
+      await page.getByRole('menuitem', { name: /动态|dynamic/i }).click();
+
+      const stack = page.locator('[data-dsh-invest-page-stack]');
+      await expect(stack).toBeVisible();
+      await expect(stack).toHaveAttribute('aria-label', /新建动态分组|New dynamic group/);
+      await expect(page.getByTestId('dynamic-page')).toBeVisible();
+      await expect(page.getByTestId('dynamic-prompt')).toBeVisible();
+      // 窄屏不再出宿主 Modal。
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      // 入场动画结束再截图,否则 120ms 的淡入会把底页内容透出来。
+      await expect(stack).toHaveCSS('opacity', '1');
+      await page.screenshot({ path: testInfo.outputPath('us11-dynamic-page-390.png'), fullPage: true });
+
+      // 320 回归档:同一页不横向溢出,底部主操作仍在视口里。
+      await page.setViewportSize({ width: 320, height: 568 });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+        .toBe(0);
+      await expect(page.getByTestId('dynamic-create')).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath('us11-dynamic-page-320.png'), fullPage: true });
+
+      await page.getByRole('button', { name: /返回|Back/ }).click();
+      await expect(page.getByTestId('dynamic-page')).toHaveCount(0);
+      await expect(stack).toHaveCount(0);
+      await expect(surface.getByTestId('group-create')).toBeVisible();
+    });
+  });
 });

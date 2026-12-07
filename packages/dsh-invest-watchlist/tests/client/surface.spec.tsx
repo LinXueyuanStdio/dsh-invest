@@ -13,6 +13,8 @@ import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
 import { watchlistCache } from '../../src/client/cache.ts';
 import { INVEST_SOURCES_STORAGE_KEY, resetSourcesStore } from 'dsh-invest/client';
 import { GROUP_ALL, GROUP_POSITIONS } from '../../src/client/query.ts';
+import { WATCHLIST_DYNAMIC_PAGE } from '../../src/client/constants.ts';
+import { clearDynamicPageFace, dynamicPageFace, WatchlistDynamicPage } from '../../src/client/dynamic-page.tsx';
 import {
   DEFAULT_TABLE_PREFS,
   TABLE_PREFS_STORAGE_KEY,
@@ -2068,26 +2070,26 @@ describe('更多交互', () => {
   });
 });
 
-describe('窄表面的列与横向滚动', () => {
-  /** 可手动触发 resize 的 ResizeObserver 替身。 */
-  function stubResizeObserver() {
-    let notify: ((width: number) => void) | undefined;
-    class TestResizeObserver {
-      constructor(callback: ResizeObserverCallback) {
-        notify = (width) => {
-          callback([{ contentRect: { width } } as ResizeObserverEntry], this as never);
-        };
-      }
-      observe(): void { /* jsdom 没有布局 */ }
-      unobserve(): void { /* noop */ }
-      disconnect(): void { /* noop */ }
+/** 可手动触发 resize 的 ResizeObserver 替身。 */
+function stubResizeObserver() {
+  let notify: ((width: number) => void) | undefined;
+  class TestResizeObserver {
+    constructor(callback: ResizeObserverCallback) {
+      notify = (width) => {
+        callback([{ contentRect: { width } } as ResizeObserverEntry], this as never);
+      };
     }
-    vi.stubGlobal('ResizeObserver', TestResizeObserver);
-    return {
-      resize(width: number): void { notify?.(width); },
-    };
+    observe(): void { /* jsdom 没有布局 */ }
+    unobserve(): void { /* noop */ }
+    disconnect(): void { /* noop */ }
   }
+  vi.stubGlobal('ResizeObserver', TestResizeObserver);
+  return {
+    resize(width: number): void { notify?.(width); },
+  };
+}
 
+describe('窄表面的列与横向滚动', () => {
   /** 表格实际收到的列 id。 */
   function columnIds(view: ReturnType<typeof mount>): string[] {
     const text = view.query('[data-testid="column-ids"]')?.textContent ?? '';
@@ -5058,6 +5060,45 @@ describe('持仓页签', () => {
     expect(view.queryAll('[data-testid="group-tabs"] [role="tab"]').map((one) => one.getAttribute('data-group-id')))
       .not.toContain(GROUP_POSITIONS);
     view.unmount();
+  });
+});
+
+describe('窄屏动态分组', () => {
+  it('面板 < 640 时压进核心页面栈,不画弹窗', async () => {
+    makeFetch();
+    const resize = stubResizeObserver();
+    const opened: Array<{ kind: string }> = [];
+    const back = vi.fn();
+    const pages = {
+      open: vi.fn((args: { kind: string }) => {
+        opened.push(args);
+        return 'page:1';
+      }),
+      top: vi.fn(() => ({ id: 'page:1', kind: WATCHLIST_DYNAMIC_PAGE, params: {}, title: '动态分组' })),
+      back,
+    } as never;
+    const { view } = render({ pages });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(390); });
+    await click(part(view, 'group-create'));
+    await click(menuItemByText(view, 'group-create-menu', DICT_EN['group.createDynamic']));
+
+    expect(opened.map((one) => one.kind)).toEqual([WATCHLIST_DYNAMIC_PAGE]);
+    // 弹窗不画；表单面已交给页面栈。
+    expect(view.query('[data-testid="dynamic-dialog"]')).toBeNull();
+    expect(dynamicPageFace()).toBeDefined();
+
+    const page = mount(createElement(WatchlistDynamicPage));
+    expect(page.query('[data-testid="dynamic-page"]')).not.toBeNull();
+    expect(page.text()).toContain(DICT_EN['dynamic.title']);
+    await flush(() => {
+      [...(page.queryAll('button'))]
+        .find((one) => one.textContent === DICT_EN['dynamic.cancel'])?.click();
+    });
+    expect(back).toHaveBeenCalled();
+    page.unmount();
+    view.unmount();
+    clearDynamicPageFace(dynamicPageFace());
   });
 });
 

@@ -29,9 +29,11 @@ import type {
 import {
   NAMESPACE,
   SETTINGS_SLOT,
+  WATCHLIST_DYNAMIC_PAGE,
   WATCHLIST_NAV_ID,
   WATCHLIST_WINDOW_ID,
 } from './constants.ts';
+import { WatchlistDynamicPage } from './dynamic-page.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { LazyWatchlistSurface } from './lazy-watchlist-surface.tsx';
 import { makeWatchlistWindow } from './window.tsx';
@@ -283,6 +285,7 @@ export function apply(ctx: ClientCtx): void {
       // 请求带上它,Host 才能在会话服务给不出 cwd 时仍选中本工作区。
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
       ...(invest === undefined ? {} : { invest }),
+      ...(invest?.pages === undefined ? {} : { pages: invest.pages }),
       positionsService: positionsHolder,
       onNotify: (message) => {
         try {
@@ -572,6 +575,20 @@ export function apply(ctx: ClientCtx): void {
       }
     } else {
       log.warn('核心没有 nav 能力面:自选页挂不进导航组。');
+    }
+    /*
+     * 窄屏动态分组：注册成核心页面栈的一页。表面只在自选一级页（同一席位挂着
+     * `PageStackView`）里把 `pages` 传下去；窗口/Vela 侧栏没有页面栈，仍用弹窗。
+     */
+    if (invest.pages !== undefined) {
+      try {
+        disposers.push(invest.pages.register({
+          kind: WATCHLIST_DYNAMIC_PAGE,
+          component: WatchlistDynamicPage,
+        }));
+      } catch (error) {
+        log.warn(`动态分组页面注册被拒:${String(error)}`);
+      }
     }
     return () => {
       setWatchlistHistory(undefined);

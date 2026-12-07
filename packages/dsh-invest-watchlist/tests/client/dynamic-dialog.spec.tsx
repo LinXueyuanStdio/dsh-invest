@@ -108,6 +108,32 @@ describe('动态分组弹窗', () => {
     view.unmount();
   });
 
+  it('窄屏页面壳不画 Modal,标题与返回走页面 header', async () => {
+    const closed: string[] = [];
+    const view = mount(
+      <DynamicGroupDialog
+        t={t}
+        dynamicApi={dynamicApi()}
+        variant="page"
+        onCreated={() => {}}
+        onClose={() => closed.push('close')}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const page = document.querySelector('[data-testid="dynamic-page"]');
+    expect(page).not.toBeNull();
+    expect(page?.textContent).toContain(DICT_EN['dynamic.title']);
+    expect(page?.querySelector('[data-testid="dynamic-prompt"]')).not.toBeNull();
+    expect(page?.querySelector('[data-testid="dynamic-create"]')).not.toBeNull();
+    const back = [...(page?.querySelectorAll('button') ?? [])]
+      .find((one) => one.getAttribute('aria-label') === DICT_EN['pageStack.back']);
+    expect(back).not.toBeUndefined();
+    await flush(() => back?.click());
+    expect(closed).toEqual(['close']);
+    view.unmount();
+  });
+
   it('给已有动态分组重新选源时走 run,不新建分组', async () => {
     const run = vi.fn(async () => ({ ok: true as const, groupId: 'g-old' }));
     const updated: string[] = [];

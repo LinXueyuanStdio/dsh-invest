@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **窄屏的动态分组改成页面栈整页**：面板窄于 640px 时，新建/重新选源不再弹 Modal，而是把同一份表单压进核心页面栈（`ctx.invest.pages`）—— 有页面 header 的返回、左缘右滑与浏览器返回；宽屏仍是宿主 Modal。工作台窗口与 Vela 侧栏没有页面栈，仍走弹窗。
+
 - **`watchlist.json` 升到 schema 3：条目只存结构化标的**：`venue` / `ticker`(/ `market` / `family`) 必填,`name` 在加入时从目录写进条目;不再有 `instrumentId`、`provider`、`quoteId`,也不再需要顶层 `labels` 显示缓存 —— 以前的 `labels` 是用来补 `instrumentId` 存不下名字的补丁。报价请求与推送只传/回结构化字段(回包用 `instrumentRefKey` 对齐),不再有"从标的串拆身份"的路径;TradingView 导入、`watchlist.add/remove` 动作、`ctx.invest.watchlist` 扩展面同步迁移。旧 schema 文件不再自动迁移,读取时整份报错。
 
 - **列设置弹层不再被工具栏裁掉**:它原先绝对定位在工具栏里,而工具栏的 `overflow: hidden`(窄屏收起图标用)把它裁成一条缝。现在 portal 到 body 并按触发器量落点 —— 贴右缘,右边放不下整卡时改贴左缘,下方放不下时向上翻;卡片上挂一份 `--wl-*` 令牌(portal 出去继承不到面板根)。
