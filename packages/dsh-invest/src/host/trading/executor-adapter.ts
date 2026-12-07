@@ -802,6 +802,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       else if (view.status === 'expired') await writeOrder(id, 'rejected', extra);
       else if (view.status === 'rejected') await writeOrder(id, 'rejected', extra);
       else await writeOrder(id, 'unknown');
+      /* 成交/终态之后必须落一次执行器账本：少了它，重启恢复的是成交前的仓位与挂单。 */
+      if (view.status !== 'open') await writeState();
     }
   }
 
