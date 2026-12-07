@@ -44,6 +44,14 @@ export function chatRowOfNode(options: ChatRowOfNodeOptions): ChatRow | undefine
   if (candidate === undefined) return undefined;
 
   let row: ChatRow = { ...candidate, ...(node.turn === undefined ? {} : { turnKey: String(node.turn) }) };
+  /*
+   * 曾经作为异常卡出现过的差异，结算后仍是那张卡：状态变成已处理、动作消失。
+   * 自动采纳/忽略的差异从未成卡，继续留在系统过程里，不要凭空冒出一张卡。
+   */
+  if (node.kind === 'reconcile' && node.events.at(-1)?.type === 'reconcile/resolved'
+    && row.kind === 'system' && wasAttentionDrift(node)) {
+    row = { ...row, kind: 'reconcile', priority: 'high', tone: 'ok', service: false };
+  }
   if (node.kind === 'clock-tick') {
     const turn = turns.find((entry) => entry.anchorSeq === node.anchorSeq);
     if (turn !== undefined) {
@@ -68,6 +76,17 @@ export function chatRowOfNode(options: ChatRowOfNodeOptions): ChatRow | undefine
 
 function lastOf(rows: readonly ChatRow[]): ChatRow | undefined {
   return rows.length === 0 ? undefined : rows[rows.length - 1];
+}
+
+/** 这条差异是否曾经需要人/Agent 处理（因此画成过异常卡）。 */
+function wasAttentionDrift(node: ExecutorChatNode): boolean {
+  return node.events.some((event) => {
+    if (event.type !== 'reconcile/drift') return false;
+    const data = event.data;
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) return false;
+    const decision = (data as Record<string, unknown>)['decision'];
+    return decision !== 'adopt' && decision !== 'ignore';
+  });
 }
 
 /** Rows owned by the session projection rather than by one activity Node. */

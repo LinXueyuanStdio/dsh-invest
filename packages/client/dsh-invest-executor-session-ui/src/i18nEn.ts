@@ -579,6 +579,7 @@ export const DICT_EN = {
   'executor.chat.reconcile.offlineState': 'Needs your decision',
   'executor.chat.reconcile.retryState': 'System retrying',
   'executor.chat.reconcile.manualState': 'Needs your decision',
+  'executor.chat.reconcile.doneState': 'Handled',
 
   'executor.chat.status.running': 'Executor session running',
   'executor.chat.status.stopped': 'Executor session stopped',
