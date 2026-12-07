@@ -485,6 +485,7 @@ git commit -m "chore(identity): 收紧残余解析门禁"
 - [x] 湖的读路径只信五段身份列；索引时先落身份，`seriesKeyOf` 不再回退解析 `seriesId`。
 - [x] provider 写湖的 `instrumentId` 统一走 `instrumentSymbolOf`，删掉 fmp 的 `instrumentIdOf`。
 - [x] 叠加键不再从 ticker 剥市场前缀；paper 账本不再拆组合键兜底。
+- [x] 执行器 kind/venue 只读显式字段，`executorId` 不再被反解成市场；湖回填 API 收五段结构。
 
 ## 最终验收
 
