@@ -115,7 +115,7 @@ export const TOOL_NAME = 'invest_action';
 export const TOOL_DESCRIPTION =
   '调用 dsh-invest 的一个动作或元操作。参数只有 name 与 args。\n'
   + '1) 元操作(只发现,不执行):\n'
-  + '· list_actions —— 发现动作。不带 query 时只回索引(动作名按前缀分组,不含参数 schema);args.query 是不区分大小写的正则,匹配动作名与标题,命中项带完整参数 schema(如 {"query":"executor|会话"})。args.auto_open_path 把面板停在 chart / watchlist / strategy 或插件页。没有页面时也返回索引,并在 reminder 里说明原因;客户端动作只在画着本会话的页面 ready 后出现。\n'
+  + '· list_actions —— 发现动作。不带 query 时只回索引(动作名按前缀分组,不含参数 schema);args.query 是不区分大小写的正则,匹配动作名与标题,命中项带完整参数 schema(如 {"query":"executor|会话"})。只有显式给的 args.auto_open_path 才会动窗口,把面板停在 chart / watchlist / strategy 或插件页;不带它只读清单,不打开面板。客户端动作只在画着本会话的页面 ready 后出现,需要它们时带 auto_open_path。\n'
   + '· view_action —— 读一个动作的完整参数 schema、示例与副作用;args.name 是动作名(如 chart.run_script)。索引里看不出参数时用它,不要猜参数名。\n'
   + '2) 其余 name 都是正常动作调用:args 按该动作的 schema 填;先 list_actions / view_action 查清楚,不要猜参数名。\n'
   + '· 每个动作带 returns(成功结果形状)、examples(可照抄的参数)、links(联动:下一步常接哪个动作);错误码在 errors 里。\n'
@@ -152,6 +152,24 @@ const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
   'not-implemented': '这个动作尚未实现,不要重试',
   'read-only': '行情湖以只读模式打开(另一个实例正在写);读可以,写不行,不要重试',
 };
+
+/**
+ * 没给 `auto_open_path` 时,本会话没有就绪页面的那句提醒。
+ *
+ * 发现默认只读:动窗口必须由调用方显式要求。客户端动作只在页面 ready 之后才进清单,
+ * 所以这里补一句「清单里少的是哪一块、要它该怎么做」;不写就成了「没列出来 = 没有
+ * 这个能力」,agent 会绕开能力或干脆说做不到。
+ * @param manifest - 本次清单。
+ * @returns 一句可读的提醒;页面已就绪时 undefined。
+ */
+function closedPanelReminder(manifest: ActionManifest): string | undefined {
+  if (manifest.client.path !== undefined) return undefined;
+  return '本会话没有就绪的 dsh-invest 页面,客户端动作(截图这类 render 动作)不在清单里。'
+    + '需要它们时再调一次 list_actions 并带 auto_open_path(例如 {"auto_open_path":"chart"}),'
+    + '只有那一步才会打开右侧栏。'
+    + '宿主动作(账户/策略/执行会话/图表文档与脚本/下单/设置/行情读取)照常可用,不需要页面,'
+    + '也不要据此判断「这台机器不能交易」。';
+}
 
 /**
  * 面板没打开时附在清单后面的那句提醒。
@@ -229,14 +247,14 @@ export async function invoke(
   }
   if (input.name === 'list_actions') {
     /*
-     * 起手式:先把面板摆到位,再回答清单。
+     * 发现默认是**只读**的:只有显式给了 `auto_open_path` 才动窗口。
      *
-     * 这不是「顺手打开一个页面」:面板没开时客户端动作**根本不在清单里**
-     * (清单来自页面 ready 的 self-report),agent 会据此以为这台机器没有图表能力。
+     * 用户只是想看看有哪些能力时,右侧栏不该跟着每次调用弹出来。这也把「打开面板」
+     * 变成调用方的一次明确选择,而不是发现的副作用。
      *
-     * 打开**失败**也不能让发现失败 —— 侧栏开不出来时账户/策略/Executor Session/下单全都照常,
-     * 而一次失败会把 agent 逼到「交易做不了」的错误结论上。所以把失败写成
-     * `reminder`:清单还是那份清单,只是多了一句「面板没开」。
+     * 动窗口那一步**失败**也不能让发现失败 —— 侧栏开不出来时账户/策略/Executor
+     * Session/下单全都照常,而一次失败会把 agent 逼到「交易做不了」的错误结论上。
+     * 所以把失败写成 `reminder`:清单还是那份清单,只是多了一句「面板没开」。
      * 打开成功时不写 `reminder` —— 没有提醒本身就是「一切正常」。
      */
     const autoOpenPath = args?.auto_open_path;
@@ -257,9 +275,6 @@ export async function invoke(
         );
       }
     }
-    const ensured = await broker.ensurePage(target, context);
-    // 清单在**摆好之后**取:页面刚 ready 时它就是新页面的自报,agent 不必再猜。
-    const manifest = broker.manifest(context);
     /*
      * 两层披露:
      *  · 裸调用只回**索引**(动作名按前缀分组),不带参数 schema —— 动作数已过百,
@@ -267,9 +282,18 @@ export async function invoke(
      *  · 带 query 才回命中动作的完整 schema:query 是正则,同时匹配名字与标题,
      *    agent 既能按域缩窄,也能用中文标题找能力。
      */
-    const body: Record<string, unknown> = matcher === undefined
+    const manifestBody = (manifest: ActionManifest): Record<string, unknown> => (matcher === undefined
       ? indexManifest(manifest)
-      : boundedManifest(queryManifest(manifest, matcher, query), query);
+      : boundedManifest(queryManifest(manifest, matcher, query), query));
+    if (target === undefined) {
+      const manifest = broker.manifest(context);
+      const body = manifestBody(manifest);
+      const reminder = broker.hasClient() ? closedPanelReminder(manifest) : undefined;
+      return { ok: true, result: reminder === undefined ? body : { reminder, ...body } };
+    }
+    const ensured = await broker.ensurePage(target, context);
+    // 清单在**摆好之后**取:页面刚 ready 时它就是新页面的自报,agent 不必再猜。
+    const body = manifestBody(broker.manifest(context));
     if (ensured.opened) return { ok: true, result: body };
     /*
      * `reminder` 必须排在正文 **前面**:渲染层按预算截断(普通结果 4000;
@@ -688,7 +712,7 @@ export function registerInvestActionTool(
           properties: {
             auto_open_path: {
               type: 'string',
-              description: '仅 list_actions:把面板停在哪个页面(chart = 图表, watchlist = 自选, strategy = 策略;插件页用自己的 id);缺省 = 打开面板即可',
+              description: '仅 list_actions:显式要求时才打开右侧栏,并停在 chart = 图表 / watchlist = 自选 / strategy = 策略(插件页用自己的 id);缺省 = 只读清单,不打开面板',
             },
             query: {
               type: 'string',

@@ -128,6 +128,13 @@ export interface Broker {
    */
   manifest(context?: ActionRunContext): ActionManifest;
   /**
+   * 这个部署有没有客户端半。
+   *
+   * `manifest.client.connected` 为 false 有两种原因:根本没有页面半,或者页面没为
+   * 本会话连上。前者不该建议「带 auto_open_path 打开面板」—— 那儿没有面板可开。
+   */
+  hasClient(): boolean;
+  /**
    * 按名字执行一次动作。
    * @param name - 动作名。
    * @param args - 参数(省略视为空对象)。
@@ -255,6 +262,8 @@ export function createBroker(deps: BrokerDeps): Broker {
   };
 
   return {
+    hasClient: () => client !== undefined,
+
     manifest(context) {
       const sessionId = context?.sessionId;
       const readyPath = client?.readyPath(sessionId);

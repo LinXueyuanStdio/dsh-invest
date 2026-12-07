@@ -784,7 +784,7 @@ describe('ensurePage(把面板摆到位的那一步)', () => {
         shellRequestAny: async () => failure('blocked-session', '这一页现在画的是会话 B,不是 A'),
       }),
     });
-    const result = await invoke(broker, { name: 'list_actions' }, { sessionId: 'sess-a' });
+    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } }, { sessionId: 'sess-a' });
     // 发现调用照常成功:清单是清单,提醒只是提醒。
     expect(result.ok).toBe(true);
     const reminder = (resultOf(result) as { reminder?: string }).reminder ?? '';
@@ -853,12 +853,34 @@ describe('list_actions 的 auto_open_path', () => {
     expect(shellRequest).toHaveBeenCalledWith(ENSURE_UI_ACTION, { path: 'chart' }, expect.any(Number), undefined);
   });
 
-  test('不带 auto_open_path 也会打开面板(发现之前先把面板摆出来)', async () => {
+  test('不带 auto_open_path 时不碰窗口:发现默认只读', async () => {
     const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: { path: 'chart', readyExpected: true } }));
     const broker = makeBroker({ face: face({ shellRequest }) });
     const result = await invoke(broker, { name: 'list_actions' });
     expect(result.ok).toBe(true);
-    expect(shellRequest).toHaveBeenCalledWith(ENSURE_UI_ACTION, {}, expect.any(Number), undefined);
+    expect(shellRequest).not.toHaveBeenCalled();
+  });
+
+  test('不带 auto_open_path 且本会话没有就绪页面:提醒说清客户端动作不在清单里', async () => {
+    const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: {} }));
+    const broker = makeBroker({
+      face: face({ paths: () => [], readyPath: () => undefined, shellRequest }),
+    });
+    const result = await invoke(broker, { name: 'list_actions' });
+    const body = resultOf(result) as { groups: unknown[]; reminder?: string };
+    expect(shellRequest).not.toHaveBeenCalled();
+    expect(Array.isArray(body.groups)).toBe(true);
+    const reminder = body.reminder ?? '';
+    expect(reminder).toContain('auto_open_path');
+    expect(reminder).toContain('客户端动作');
+    // 提醒与正文的先后同样重要:排在末尾会被清单预算截掉。
+    expect(Object.keys(body)[0]).toBe('reminder');
+  });
+
+  test('没有客户端半时不附 reminder(没有面板可开)', async () => {
+    const broker = makeBroker();
+    const body = resultOf(await invoke(broker, { name: 'list_actions' })) as { reminder?: string };
+    expect(body.reminder).toBeUndefined();
   });
 
   test('没有客户端时照样返回清单,不是失败', async () => {
@@ -877,7 +899,7 @@ describe('list_actions 的 auto_open_path', () => {
     const broker = makeBroker({
       face: face({ connected: () => false, pageSessions: () => ['sess-a'] }),
     });
-    const result = await invoke(broker, { name: 'list_actions' }, { sessionId: 'sess-b' });
+    const result = await invoke(broker, { name: 'list_actions', args: { auto_open_path: 'chart' } }, { sessionId: 'sess-b' });
     const reminder = (resultOf(result) as { reminder?: string }).reminder ?? '';
     expect(reminder).toContain('sess-a');
     expect(reminder).toContain('切窗口');
@@ -922,11 +944,11 @@ describe('list_actions 的 auto_open_path', () => {
     expect(body.reminder).toBeUndefined();
   });
 
-  test('auto_open_path 不是字符串时忽略(但面板照常打开)', async () => {
+  test('auto_open_path 不是字符串时当作没给:不动窗口', async () => {
     const shellRequest = vi.fn(async (): Promise<ActionResult> => ({ ok: true, result: { path: 'chart', readyExpected: true } }));
     const broker = makeBroker({ face: face({ shellRequest }) });
     await invoke(broker, { name: 'list_actions', args: { auto_open_path: 42 } });
-    expect(shellRequest).toHaveBeenCalledWith(ENSURE_UI_ACTION, {}, expect.any(Number), undefined);
+    expect(shellRequest).not.toHaveBeenCalled();
   });
 
   test('工具 schema 声明了 nested auto_open_path', () => {
