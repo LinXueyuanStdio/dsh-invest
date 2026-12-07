@@ -161,6 +161,24 @@ describe('任务编辑器', () => {
     store.dispose();
   });
 
+  it('标的行缺少代码时拦下，不提交', async () => {
+    const { api, created } = fakeApi([]);
+    const { store, element } = editorPage(api);
+    await store.refresh();
+    const mounted = mount(element);
+    await flush(() => { setInput(mounted.query('[data-field="title"]'), 'Filings watch'); });
+    await flush(() => { setInput(mounted.query('[data-field="query"]'), '公告'); });
+    const add = mounted.queryAll('button').find((one) => one.textContent === 'Add subject');
+    await flush(() => { add?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(created).toHaveLength(0);
+    expect(mounted.query('.dsh-invest-schedule-form-error')?.textContent).toContain('Subject 1');
+    mounted.unmount();
+    store.dispose();
+  });
+
   it('事件参数不合法时指出字段，不提交', async () => {
     const { api, created } = fakeApi([]);
     const { store, element } = editorPage(api);

@@ -57,7 +57,7 @@ import {
   type HostScheduleLike,
 } from './host/event/runtime.ts';
 import type { EventSource } from './host/event/sources.ts';
-import { sourceInfo } from './host/event/sources.ts';
+import { DETAIL_SOURCE_ID, sourceInfo } from './host/event/sources.ts';
 
 export { Config } from './config.ts';
 
@@ -252,6 +252,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (parsed.data.spec.delivery === 'host') {
       if (!hostPage()) return 'payload.spec.delivery: 宿主投递已在插件设置里关闭(hostPage=false)';
       if (hostSchedule === undefined) return 'payload.spec.delivery: 宿主没有装配 ctx.schedule，不能创建宿主投递任务';
+    }
+    // 这个源只认结构化标的；只选它又没有标的，建出来只会空转。
+    const sources = parsed.data.spec.sources ?? [];
+    if (sources.length === 1 && sources[0] === DETAIL_SOURCE_ID && (parsed.data.spec.subjects ?? []).length === 0) {
+      return 'payload.spec.subjects: 只订阅标的公告与资讯时至少需要一个标的';
     }
     return undefined;
   };

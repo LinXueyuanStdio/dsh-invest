@@ -153,6 +153,7 @@ export const DICT_EN = {
   'form.event.subject.remove': 'Remove',
   'form.event.subject.venue': 'Venue',
   'form.event.subject.ticker': 'Ticker',
+  'form.event.subject.ticker.missing': 'Subject {row} is missing a ticker',
   'form.event.subject.market': 'Market key (optional)',
   'form.event.subject.empty': 'No subjects; market-wide searches may omit them',
   'form.event.keywords': 'Judge keywords',
