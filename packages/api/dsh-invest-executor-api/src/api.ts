@@ -131,6 +131,17 @@ function activityData(data: unknown): unknown {
    * 而 journal 的 args 是完整对象。只把交易面上要展示的标量放行，整包透传会把
    * provider 私有字段也带出去。
    */
+  /*
+   * action/result 的失败原因在 `data.error` 里。它不是调用参数（不会带凭据），
+   * 只放行三个可读字段，免得 agent 只能去翻会话事件才知道为什么被拒。
+   */
+  const result = source['data'];
+  if (result !== null && typeof result === 'object' && !Array.isArray(result)) {
+    const row = result as Record<string, unknown>;
+    for (const key of ['error', 'code', 'message'] as const) {
+      if (typeof row[key] === 'string') out[key] = row[key];
+    }
+  }
   const args = source['args'];
   if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
     const row = args as Record<string, unknown>;

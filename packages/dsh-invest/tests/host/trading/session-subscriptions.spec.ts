@@ -40,6 +40,7 @@ function portOf(options: {
   deliver?: (input: MuxSubscriptionDelivery) => Promise<{ messageId?: string; agentSeq?: number }>;
   agentDeny?: (kind: string, key: unknown) => string | undefined;
   warn?: (message: string) => void;
+  maxPending?: number;
 }) {
   return createMuxSessionSubscriptions({
     broker: options.broker,
@@ -47,6 +48,7 @@ function portOf(options: {
     deliver: options.deliver ?? (async () => ({ messageId: 'msg_1', agentSeq: 1 })),
     ...(options.agentDeny === undefined ? {} : { agentDeny: options.agentDeny }),
     ...(options.warn === undefined ? {} : { warn: options.warn }),
+    ...(options.maxPending === undefined ? {} : { maxPending: options.maxPending }),
   });
 }
 
@@ -174,8 +176,114 @@ describe('拒绝的 open', () => {
   });
 });
 
-describe('sink → deliver', () => {
-  it('delivers payloads in arrival order and passes meta', async () => {
+describe('背压：K 线与最新值', () => {
+  it('一根 K 线只投一次，投的是这根的最后快照', async () => {
+    const fake = fakeBroker();
+    const delivered: MuxSubscriptionDelivery[] = [];
+    const port = portOf({ broker: fake.broker, deliver: async (input) => { delivered.push(input); return {}; } });
+    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    const sink = fake.requests[0]!.sink;
+
+    // 同一根里的密集更新：攒着，不立刻叫醒 agent。
+    sink.push({ time: 1_000, close: 1 });
+    sink.push({ time: 1_000, close: 2 });
+    sink.push({ time: 1_000, close: 3 });
+    await flush();
+    expect(delivered).toEqual([]);
+
+    // 下一根到来 = 上一根已完整：只投上一根的最后快照。
+    sink.push({ time: 2_000, close: 4 });
+    await flush();
+    await flush();
+    expect(delivered.map((entry) => entry.payload)).toEqual([{ time: 1_000, close: 3 }]);
+
+    // 同一根继续更新不产生第二条。
+    sink.push({ time: 2_000, close: 5 });
+    await flush();
+    expect(delivered).toHaveLength(1);
+    expect(port.stats()[0]).toMatchObject({ delivered: 1, pending: 1 });
+    expect(port.stats()[0]!.coalesced).toBeGreaterThanOrEqual(3);
+  });
+
+  it('收盘帧立刻投，之后同一根的更新不再投', async () => {
+    const fake = fakeBroker();
+    const delivered: MuxSubscriptionDelivery[] = [];
+    const port = portOf({ broker: fake.broker, deliver: async (input) => { delivered.push(input); return {}; } });
+    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    const sink = fake.requests[0]!.sink;
+
+    sink.push({ time: 1_000, close: 1 }, { closed: true });
+    await flush();
+    expect(delivered.map((entry) => entry.payload)).toEqual([{ time: 1_000, close: 1 }]);
+    expect(delivered[0]!.meta).toEqual({ closed: true });
+
+    sink.push({ time: 1_000, close: 2 });
+    await flush();
+    expect(delivered).toHaveLength(1);
+    expect(port.stats()[0]!.coalesced).toBeGreaterThanOrEqual(1);
+  });
+
+  it('最新值语义的 kind 在投递慢时只留最后一帧', async () => {
+    const fake = fakeBroker();
+    const delivered: unknown[] = [];
+    let release: (() => void) | undefined;
+    const port = portOf({
+      broker: fake.broker,
+      deliver: async (input) => {
+        delivered.push(input.payload);
+        if (delivered.length === 1) await new Promise<void>((resolve) => { release = resolve; });
+        return {};
+      },
+    });
+    await port.open({ agentSessionId: 's1', kind: 'ticker', key: KEY });
+    const sink = fake.requests[0]!.sink;
+
+    sink.push({ n: 1 });
+    sink.push({ n: 2 });
+    sink.push({ n: 3 });
+    await flush();
+    expect(delivered).toEqual([{ n: 1 }]);
+
+    release!();
+    await flush();
+    await flush();
+    expect(delivered).toEqual([{ n: 1 }, { n: 3 }]);
+    expect(port.stats()[0]).toMatchObject({ delivered: 2, pending: 0 });
+    expect(port.stats()[0]!.coalesced).toBe(1);
+  });
+
+  it('不可合并的队列溢出时丢最旧的并计数', async () => {
+    const fake = fakeBroker();
+    const delivered: unknown[] = [];
+    let release: (() => void) | undefined;
+    const port = portOf({
+      broker: fake.broker,
+      maxPending: 2,
+      deliver: async (input) => {
+        delivered.push(input.payload);
+        if (delivered.length === 1) await new Promise<void>((resolve) => { release = resolve; });
+        return {};
+      },
+    });
+    await port.open({ agentSessionId: 's1', kind: 'dataset', key: KEY });
+    const sink = fake.requests[0]!.sink;
+
+    sink.push({ n: 1 });
+    sink.push({ n: 2 });
+    sink.push({ n: 3 });
+    sink.push({ n: 4 });
+    await flush();
+    expect(delivered).toEqual([{ n: 1 }]);
+
+    release!();
+    await flush();
+    await flush();
+    expect(delivered).toEqual([{ n: 1 }, { n: 3 }, { n: 4 }]);
+    expect(port.stats()[0]).toMatchObject({ dropped: 1, pending: 0 });
+  });
+});
+
+describe('sink → deliver', () => {  it('delivers payloads in arrival order and passes meta', async () => {
     const fake = fakeBroker();
     const delivered: MuxSubscriptionDelivery[] = [];
     const port = portOf({ broker: fake.broker, deliver: async (input) => { delivered.push(input); return { messageId: 'msg_1' }; } });
