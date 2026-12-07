@@ -24,10 +24,12 @@ const vela = vi.hoisted(() => ({
   /** 共享 bar 缓存的 `get`;缺省返回 undefined。 */
   storeGet: vi.fn(),
   /** `chart.data.resolve` 的返回值;缺省是 binance 的 BTCUSDT。 */
-  resolve: (symbol: string): { provider: string; ticker: string } | null => ({
-    provider: 'binance',
-    ticker: symbol.replace(/^[A-Z]+:/, ''),
-  }),
+  resolve: (symbol: string): { provider: string; ticker: string } | null => (symbol.startsWith('UNKNOWN:')
+    ? null
+    : {
+      provider: 'binance',
+      ticker: symbol.replace(/^[A-Z]+:/, ''),
+    }),
   /** 运行时登记的 provider(`data.registerProvider` 的记账)。 */
   registered: [] as Array<{ name: string; provider: unknown }>,
 }));
@@ -1196,6 +1198,13 @@ describe('市场变更', () => {
     expect(report).toHaveBeenCalledWith('COINBASE:BTC-USD', 'D', {
       venue: 'COINBASE', market: 'spot', ticker: 'BTC-USD', type: 'crypto',
     });
+    vela.resolve = () => null;
+    workspace().cellObject.chart.emit('market:changed', {
+      symbol: 'UNKNOWN:???',
+      timeframe: '1',
+      prev: { symbol: 'COINBASE:BTC-USD', timeframe: 'D' },
+    });
+    expect(report).toHaveBeenLastCalledWith('UNKNOWN:???', '1', undefined);
     controller.destroy();
   });
 
