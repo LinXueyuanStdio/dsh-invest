@@ -165,7 +165,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
       properties: {
         title: { type: 'string', description: 'Task title (1..120 chars)' },
         workspace: { type: 'string', description: 'Absolute workspace path' },
-        payload: { type: 'object', description: 'Event subscription: { spec: { title, query, every, lookbackMs, delivery, subjects?, sources?, judge? } }' },
+        payload: { type: 'object', description: 'Event subscription: { spec: { title, query, every, lookbackMs, delivery, subjects?, sources?, judge? } }; subjects = [{ venue, ticker, market?, assetClass?, family? }]' },
         timing: {
           type: 'object',
           description: 'cron | rrule | once | every | daily | weekly; omitted when payload.spec.every is present',
@@ -209,7 +209,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
         id: { type: 'string', description: 'Task id' },
         expectedUpdatedAt: { type: 'string', description: 'Last observed updatedAt for optimistic concurrency' },
         title: { type: 'string' },
-        payload: { type: 'object', description: 'Event subscription: { spec }' },
+        payload: { type: 'object', description: 'Event subscription: { spec }; subjects = [{ venue, ticker, market?, assetClass?, family? }]' },
         timing: { type: 'object' },
         workspace: { type: ['string', 'null'], description: 'Absolute path; null clears to global' },
       },
