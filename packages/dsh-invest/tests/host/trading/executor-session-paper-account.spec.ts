@@ -11,8 +11,8 @@ const ACCOUNT: ComposedAccount = {
   kind: 'perp',
   mode: 'paper',
   venue: 'binance',
-  accountId: 'paper:es_1:usdm',
-  accountRef: 'paper:es_1:usdm',
+  accountId: 'paper:es_1:linear-usdt',
+  accountRef: 'paper:es_1:linear-usdt',
   instruments: [],
 };
 
@@ -20,7 +20,7 @@ test('takes the paper birth facts from the header account', () => {
   const account = paperTradingAccountOf({ ...ACCOUNT, initialCash: 2500, leverage: 3 });
 
   expect(account).toMatchObject({
-    id: 'paper:es_1:usdm',
+    id: 'paper:es_1:linear-usdt',
     label: 'binance/perp paper',
     executorId: 'paper:binance:linear-usdt',
     mode: 'paper',

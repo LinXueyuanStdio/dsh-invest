@@ -5,6 +5,10 @@
  * `inverse-btc`；旧会话的 header、事件与检查点里可能还写着 `usdm` / `coinm`，
  * 这个脚本把它们全部改掉，改完就不再需要任何按旧 id 兜底的代码。
  *
+ * 模拟盘账户的 id 由建会话的一方命名，名字里常带着创建时的市场键
+ * （`paper:paper-binance-usdm-20261207f`）。它与执行器 id 出自同一次改名，所以
+ * 一起换掉：账户名也是会话列里会显示的字面量，留着旧市场键等于旧名字没迁完。
+ *
  * 用法：
  *   node packages/dsh-invest/scripts/migrate-executor-session-id.mjs <workspace...> [--live] [--write]
  *
@@ -19,7 +23,12 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-/** 旧执行器 id → 规范市场键。只改完整 id 片段，不碰 provider 内部的 `kind: 'usdm'`。 */
+/**
+ * 旧字面量 → 规范市场键。
+ *
+ * 前六条是执行器 id，只改完整片段，不碰 provider 内部的 `kind: 'usdm'`；后两条是
+ * 账户名里的市场段（`paper:paper-binance-usdm-20261207f` → `...-linear-usdt-...`）。
+ */
 const RENAMES = [
   ['paper:binance:usdm', 'paper:binance:linear-usdt'],
   ['testnet:binance:usdm', 'testnet:binance:linear-usdt'],
@@ -27,6 +36,8 @@ const RENAMES = [
   ['paper:binance:coinm', 'paper:binance:inverse-btc'],
   ['testnet:binance:coinm', 'testnet:binance:inverse-btc'],
   ['live:binance:coinm', 'live:binance:inverse-btc'],
+  ['paper-binance-usdm', 'paper-binance-linear-usdt'],
+  ['paper-binance-coinm', 'paper-binance-inverse-btc'],
 ];
 
 /** 字符串里的旧 id → 新 id；其它内容原样保留。 */
