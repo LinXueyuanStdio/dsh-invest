@@ -5097,6 +5097,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           return existsSync(path) ? path : undefined;
         };
         const files = await readdir(directory).catch(() => [] as string[]);
+        if (files.length === 0) throw new ExecutorApiError('not-found', id);
         return {
           executorSessionId: id,
           workspace: root,
