@@ -580,6 +580,17 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         ensureColumn(database, table, 'volume', 'REAL');
         ensureColumn(database, table, 'change_pct', 'REAL');
       }
+      if (version === 5) {
+        /*
+         * v5 的目录行没有这些列，升级后旧行全是 NULL，排序只能一路降级到代码。
+         * 让在市的股票/ETF 目录在本次启动后排一次队，把新列补上；只做一次，
+         * 之后仍按各自的日更/间隔节奏刷新。失败/暂停的 slot 不碰。
+         */
+        database.exec(`
+          UPDATE slot SET next_refresh_at = 0
+           WHERE state = 'active' AND generation > 0 AND market IN ('stock', 'etf')
+        `);
+      }
       /*
        * v4 以前把配置类错误当成 30 分钟重试。迁移时直接暂停这些 slot：
        * 缺 token / 无权限不会自己好，等用户改配置或手动刷新。
