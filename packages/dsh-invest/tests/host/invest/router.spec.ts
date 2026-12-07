@@ -443,7 +443,7 @@ describe('router.quote', () => {
       data: { venue: 'sse', ticker: { ticker: 'BTCUSDT', price: 100, changePct: 1.5, quoteVolume: 9 } },
     });
     expect(quotes).toHaveBeenCalledWith(
-      { instrumentId: 'BTCUSDT', venue: 'sse', ticker: 'BTCUSDT', market: 'spot' },
+      { venue: 'sse', ticker: 'BTCUSDT', market: 'spot' },
       undefined,
     );
   });

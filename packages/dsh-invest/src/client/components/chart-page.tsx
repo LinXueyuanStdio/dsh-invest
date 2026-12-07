@@ -124,8 +124,8 @@ function dshExtensionsOf(document: ChartDocument): DshInvestExtensions {
 
 /** 两个结构化标的是否同一个身份（venue + market + ticker）。 */
 function sameInstrument(left: ChartInstrument, right: ChartInstrument): boolean {
-  return left.venue === right.venue
-    && left.market === right.market
+  return left.venue.trim().toLowerCase() === right.venue.trim().toLowerCase()
+    && (left.market ?? '').trim().toLowerCase() === (right.market ?? '').trim().toLowerCase()
     && left.ticker === right.ticker;
 }
 

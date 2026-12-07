@@ -848,7 +848,7 @@ describe('报告追加', () => {
 
     const loaded = await store.load();
     if (!loaded.ok) throw new Error(loaded.message);
-    expect(loaded.doc.schemaVersion).toBe(1);
+    expect(loaded.doc.schemaVersion).toBe(2);
     expect(loaded.doc.revision).toBe(1);
     expect(loaded.doc.reports).toHaveLength(1);
     const report = loaded.doc.reports[0]!;
