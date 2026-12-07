@@ -346,7 +346,7 @@ export function apply(ctx: ClientCtx): void {
     const pages: PagesFace | undefined = pagesOf(injected.get('invest'));
     const alertsFace = (injected.get('invest') as { readonly alerts?: InvestAlertsApi } | undefined)?.alerts;
     const disconnectAlerts = priceAlertStore.connect(alertsFace);
-    const stopAlertOutbox = startAlertOutbox(alertsFace, { localeSource });
+    const stopAlertOutbox = startAlertOutbox(alertsFace, { localeSource, store: priceAlertStore });
     if (pages === undefined) {
       return () => {
         disconnectAlerts();
