@@ -65,6 +65,8 @@ export interface MuxSessionSubscriptions extends SubscriptionPort {
   closeAll(agentSessionId: string): Promise<number>;
   /** 停掉全部订阅（宿主关机）；幂等。 */
   dispose(): Promise<void>;
+  /** 每条订阅的背压读数（只读快照）。 */
+  stats(): readonly MuxSubscriptionStats[];
 }
 
 /** 构造参数。 */
@@ -83,6 +85,19 @@ export interface MuxSessionSubscriptionsOptions {
   readonly agentDeny?: (kind: KindId, key: unknown) => string | undefined;
   /** 非致命失败的出口（停上游失败、投递失败）。 */
   readonly warn?: (message: string) => void;
+  /**
+   * 每条订阅最多攒多少帧。投递慢于上游时，超出的帧丢最旧的；缺省 8。
+   * 最新值语义的 kind 实际只会留 1 帧（见 `LATEST_KINDS`）。
+   */
+  readonly maxPending?: number;
+}
+
+/** 一条待投递的帧。 */
+interface PendingFrame {
+  readonly payload: unknown;
+  readonly meta?: SubscriptionFrameMeta;
+  /** 同一条订阅里可以互相替换的帧（最新值胜出）；undefined = 不可合并。 */
+  readonly coalesceKey?: string;
 }
 
 /** 一条 agent 订阅的登记。 */
@@ -92,10 +107,41 @@ interface Subscription {
   readonly kind: KindId;
   readonly key: unknown;
   readonly abort: AbortController;
-  /** 投递链：链尾永远是最后一次投递。 */
-  chain: Promise<void>;
+  /** 有界待投递队列：投递慢时只保留有限的帧，溢出丢最旧的。 */
+  pending: PendingFrame[];
+  /** 单飞标记：同一时刻只有一条投递链在跑。 */
+  pumping: boolean;
+  /** K 线的跨帧状态：只投「已收盘/已被下一根替换」的那一根。 */
+  bar?: { lastTime?: number; pending?: { time: number; frame: PendingFrame } };
+  delivered: number;
+  coalesced: number;
+  dropped: number;
   stopped: boolean;
   handle?: MuxHandle;
+}
+
+/** 背压读数；给诊断与测试看，不参与投递判定。 */
+export interface MuxSubscriptionStats {
+  readonly subscriptionId: string;
+  readonly kind: KindId;
+  readonly pending: number;
+  readonly delivered: number;
+  readonly coalesced: number;
+  readonly dropped: number;
+}
+
+/** 最新值语义的 kind：只保留最后一帧。 */
+const LATEST_KINDS: ReadonlySet<string> = new Set([
+  'ticker', 'orderbook', 'markPrice', 'bidsAsks',
+  'balance', 'portfolios', 'positions', 'orders',
+  'catalog', 'watchlist', 'detail',
+]);
+
+/** 读 K 线帧的 bar time；不是 K 线帧就返回 undefined。 */
+function barTimeOf(payload: unknown): number | undefined {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
+  const time = (payload as { time?: unknown }).time;
+  return typeof time === 'number' && Number.isFinite(time) ? time : undefined;
 }
 
 /** 失败消息的文本投影。 */
@@ -110,6 +156,7 @@ function messageOf(error: unknown): string {
  */
 export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOptions): MuxSessionSubscriptions {
   const warn = options.warn ?? ((): void => {});
+  const maxPending = Number.isSafeInteger(options.maxPending) && (options.maxPending ?? 0) > 0 ? options.maxPending! : 8;
   const records = new Map<string, Subscription>();
   let seq = 0;
 
@@ -126,21 +173,107 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
     }
   }
 
-  /** 投一帧；失败只记账，链继续往下走。 */
-  async function flush(record: Subscription, payload: unknown, meta?: SubscriptionFrameMeta): Promise<void> {
-    if (record.stopped) return;
+  /** 投一帧；失败只记账，队列继续往下走。返回是否投递成功。 */
+  async function flush(record: Subscription, frame: PendingFrame): Promise<boolean> {
+    if (record.stopped) return false;
     try {
       await options.deliver({
         agentSessionId: record.owner,
         subscriptionId: record.subscriptionId,
         kind: record.kind,
         key: record.key,
-        payload,
-        ...(meta === undefined ? {} : { meta }),
+        payload: frame.payload,
+        ...(frame.meta === undefined ? {} : { meta: frame.meta }),
       });
+      record.delivered += 1;
+      return true;
     } catch (error) {
       report(record.subscriptionId, 'deliver-failed', messageOf(error));
+      return false;
     }
+  }
+
+  /** 帧的合并键：最新值语义的 kind 同一时刻只留最后一帧。 */
+  function coalesceKeyOf(kind: KindId, payload: unknown): string | undefined {
+    return LATEST_KINDS.has(kind) ? 'latest' : undefined;
+  }
+
+  /** 单飞投递：一帧投完再投下一帧，保证到达顺序即投递顺序。 */
+  function pump(record: Subscription): void {
+    if (record.pumping || record.stopped) return;
+    record.pumping = true;
+    void (async () => {
+      try {
+        while (!record.stopped) {
+          const frame = record.pending.shift();
+          if (frame === undefined) break;
+          await flush(record, frame);
+        }
+      } finally {
+        record.pumping = false;
+        // 退出循环与置位之间没有 await，但 push 可能在最后一次 await 之后到达；
+        // 补一次调度，避免留下一帧永远不投。
+        if (!record.stopped && record.pending.length > 0) pump(record);
+      }
+    })();
+  }
+
+  /** 入队；同键替换、超限丢最旧，都在这里记账。 */
+  function enqueue(record: Subscription, frame: PendingFrame): void {
+    if (record.stopped) return;
+    if (frame.coalesceKey !== undefined) {
+      const index = record.pending.findIndex((entry) => entry.coalesceKey === frame.coalesceKey);
+      if (index >= 0) {
+        record.pending[index] = frame;
+        record.coalesced += 1;
+        pump(record);
+        return;
+      }
+    }
+    if (record.pending.length >= maxPending) {
+      record.pending.shift();
+      record.dropped += 1;
+    }
+    record.pending.push(frame);
+    pump(record);
+  }
+
+  /**
+   * K 线面向 agent 的背压：一根 bar 只投一次。
+   *
+   * - 带 `closed` 的帧（流式源收盘）立刻投，后续同一根的更新丢掉；
+   * - 没有 `closed` 的源（HTTP 轮询）攒着当前根，等下一根到来时投上一根的最后快照；
+   * - 同一根里的更新只保留最后一帧，计入 coalesced。
+   *
+   * 这样 1m 订阅每分钟最多一条，不会把每个 tick 都塞进 agent 的消息队列。
+   */
+  function enqueueBar(record: Subscription, frame: PendingFrame, time: number): void {
+    const slot = record.bar ?? (record.bar = {});
+    if (slot.lastTime !== undefined && time <= slot.lastTime) {
+      // 已经投过更晚的根：迟到的旧帧只记账，不再投。
+      record.coalesced += 1;
+      return;
+    }
+    if (frame.meta?.closed === true) {
+      slot.lastTime = time;
+      slot.pending = undefined;
+      enqueue(record, frame);
+      return;
+    }
+    if (slot.pending === undefined) {
+      slot.pending = { time, frame };
+      return;
+    }
+    if (time > slot.pending.time) {
+      const previous = slot.pending.frame;
+      slot.lastTime = slot.pending.time;
+      slot.pending = { time, frame };
+      enqueue(record, previous);
+      return;
+    }
+    // 同一根：最新快照胜出。
+    slot.pending = { time, frame };
+    record.coalesced += 1;
   }
 
   /** 稳定序列化：kind 的 key 是小对象，顺序不同不该算不同订阅。 */
@@ -152,12 +285,21 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
     return JSON.stringify(entries);
   }
 
-  /** 这条订阅的接收端：同步入链，保证到达顺序就是投递顺序。 */
+  /** 这条订阅的接收端：同步入队，按顺序单飞投递。 */
   function createSink(record: Subscription): MuxSink {
     return {
       push(payload, meta) {
         if (record.stopped) return false;
-        record.chain = record.chain.then(() => flush(record, payload, meta));
+        const time = barTimeOf(payload);
+        if (record.kind === 'bars' && time !== undefined) {
+          enqueueBar(record, { payload, ...(meta === undefined ? {} : { meta }) }, time);
+          return true;
+        }
+        enqueue(record, {
+          payload,
+          ...(meta === undefined ? {} : { meta }),
+          ...(coalesceKeyOf(record.kind, payload) === undefined ? {} : { coalesceKey: 'latest' }),
+        });
         return true;
       },
       status() {
@@ -196,6 +338,16 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
   }
 
   return {
+    stats() {
+      return [...records.values()].map((record) => ({
+        subscriptionId: record.subscriptionId,
+        kind: record.kind,
+        pending: record.pending.length + (record.bar?.pending === undefined ? 0 : 1),
+        delivered: record.delivered,
+        coalesced: record.coalesced,
+        dropped: record.dropped,
+      }));
+    },
     async publish(frame) {
       const allowed = new Set(frame.agentSessionIds);
       if (allowed.size === 0) return 0;
@@ -204,7 +356,10 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
       for (const record of [...records.values()]) {
         if (record.stopped || record.kind !== frame.kind || !allowed.has(record.owner)) continue;
         if (stableKey(record.key) !== wanted) continue;
-        record.chain = record.chain.then(() => flush(record, frame.payload, frame.meta));
+        enqueue(record, {
+          payload: frame.payload,
+          ...(frame.meta === undefined ? {} : { meta: frame.meta }),
+        });
         delivered += 1;
       }
       return delivered;
@@ -243,7 +398,11 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
         kind,
         key,
         abort: new AbortController(),
-        chain: Promise.resolve(),
+        pending: [],
+        pumping: false,
+        delivered: 0,
+        coalesced: 0,
+        dropped: 0,
         stopped: false,
       };
       const sink = createSink(record);

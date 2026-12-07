@@ -189,6 +189,16 @@ function payloadOf(frame: unknown): unknown {
 }
 
 /**
+ * `closed` 只给 agent 订阅面用：K 线订阅靠它把「已收盘」和盘中更新分开，
+ * 浏览器线的帧结构不变（写帧时只认已知 meta 字段）。
+ */
+function closedMetaOf(frame: unknown): { closed: true } | undefined {
+  return typeof frame === 'object' && frame !== null && (frame as { readonly closed?: unknown }).closed === true
+    ? { closed: true }
+    : undefined;
+}
+
+/**
  * 造四个行情 kind 的规划器。
  * @param options - Hub 与工作区解析。
  * @returns kind → 规划器。
@@ -234,7 +244,10 @@ async function openMarket(
     ? { delivery: 'journal' as const, maxQueue: 64, overflow: 'reset' as const }
     : undefined;
   const subscription = await hub.subscribe(key.venue, request, {
-    push: (frame) => sink.push(payloadOf(frame)),
+    push: (frame) => {
+      const meta = closedMetaOf(frame);
+      return meta === undefined ? sink.push(payloadOf(frame)) : sink.push(payloadOf(frame), meta);
+    },
     status: (state) => sink.status(state),
     error: (failure) => sink.error(failure.code, failure.message),
   }, topic);
