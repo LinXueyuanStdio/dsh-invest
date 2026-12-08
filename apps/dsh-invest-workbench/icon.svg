@@ -5,14 +5,12 @@
       <stop offset="0.55" stop-color="#e2ebff"/>
       <stop offset="1" stop-color="#e6e1ff"/>
     </linearGradient>
-    <linearGradient id="line" x1="25" y1="98" x2="102" y2="42" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#1d4ed8"/>
-      <stop offset="1" stop-color="#6d5df6"/>
-    </linearGradient>
   </defs>
-  <!-- 核心图标的亮色版:平滑走势线,回调加深;箭头 45° 贴住末段切线。 -->
+  <!-- 直接复用 lucide 的 TrendingUp:与左栏入口同形,放在亮色底上。 -->
   <rect width="128" height="128" rx="28" fill="url(#tile)"/>
   <rect x="1" y="1" width="126" height="126" rx="27" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="2"/>
-  <path d="M25 98C33.3 85.7 41.8 62.3 50 61C58.2 59.7 65.3 93.2 74 90C82.7 86.8 92.8 51.2 102 42" fill="none" stroke="url(#line)" stroke-width="10" stroke-linecap="round"/>
-  <path d="M115.4 28.6 108.7 48.7 95.3 35.3Z" fill="#7c3aed" stroke="#7c3aed" stroke-width="5" stroke-linejoin="round"/>
+  <g transform="translate(-0.8 -0.8) scale(5.4)" fill="none" stroke="#1d4ed8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/>
+    <polyline points="16 7 22 7 22 13"/>
+  </g>
 </svg>
