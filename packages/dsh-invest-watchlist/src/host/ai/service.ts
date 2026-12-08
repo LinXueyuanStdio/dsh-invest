@@ -262,11 +262,15 @@ export function createAiService(deps: AiServiceDeps): AiService {
           ticker: item.ticker,
           ...(item.market === undefined ? {} : { market: item.market }),
         }));
-        const quoteFields = ['open', 'high', 'low', 'volume', 'amount', 'turnover', 'vr', 'funding'];
+        /*
+         * 只读基础字段(price/prev-close/pct/chg/amount/volume)。AI 刷新和表格的
+         * 报价订阅共用同一个上游;额外字段会换一条缓存键、多打一次腾讯,正好撞在
+         * 表格换列/换组重订报价的那一刻(线上出现过「所有报价源都没有返回这批标的」)。
+         */
         let quotes: ReadonlyMap<string, WatchlistQuote> = new Map();
         let quoteDegraded = false;
         if (targets.length > 0) {
-          const result = await deps.service.getQuotes(scope, targets, quoteFields);
+          const result = await deps.service.getQuotes(scope, targets);
           if (result.ok) {
             quotes = new Map(result.quotes.map((quote) => [quote.key, quote]));
           } else {
