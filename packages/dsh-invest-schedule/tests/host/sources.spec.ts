@@ -27,7 +27,7 @@ function spec(overrides: Partial<EventWatchSpec> = {}): EventWatchSpec {
     subjects: [{ venue: 'tencent', ticker: '600519' }],
     every: 60_000,
     lookbackMs: 86_400_000,
-    delivery: 'inbox',
+    agentSessionIds: [],
     ...overrides,
   };
 }

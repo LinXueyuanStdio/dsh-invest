@@ -35,7 +35,11 @@ function setup() {
   const service = new PriceAlertService({
     domain: new FakeDomain() as unknown as Domain<ScheduleDomain>,
     marketWatch: () => watch(),
-    hostSchedule: () => undefined,
+    delivery: {
+      agents: () => ({ get: () => undefined }),
+      sessions: () => undefined,
+      archived: () => [],
+    },
     now: () => clock.now,
     timers: clock.timersPort,
     randomId: (() => { let next = 0; return () => `id-${String(++next)}`; })(),
@@ -64,11 +68,11 @@ describe('me.schedule.price-alert.*', () => {
   it('创建 / 列表 / 详情 / 暂停 / 恢复 / 删除', async () => {
     const { service, actions, dispose } = setup();
     const created = await actions.get('me.schedule.price-alert.create')?.run(
-      { title: 'BTC 上破', rule: RULE, delivery: 'inbox' },
+      { title: 'BTC 上破', rule: RULE },
       { sessionId: 'sess-1' },
-    ) as { record: { id: string; enabled: boolean; sessionId?: string; rule: { assetClass?: string; marketType?: string; venueLabel?: { zh: string; en: string } } } };
+    ) as { record: { id: string; enabled: boolean; agentSessionIds?: readonly string[]; rule: { assetClass?: string; marketType?: string; venueLabel?: { zh: string; en: string } } } };
     expect(created.record.enabled).toBe(true);
-    expect(created.record.sessionId).toBe('sess-1');
+    expect(created.record.agentSessionIds).toEqual(['sess-1']);
     expect(created.record.rule).toMatchObject({ assetClass: 'crypto', marketType: 'spot', venueLabel: { zh: '币安', en: 'Binance' } });
 
     const list = await actions.get('me.schedule.price-alert.list')?.run({ status: 'active' }) as { alerts: Array<{ record: { id: string } }> };

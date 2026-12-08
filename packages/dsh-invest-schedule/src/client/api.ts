@@ -17,6 +17,7 @@ import type {
   UpdateSchedulePatch,
 } from '../shared/schedule.ts';
 import type { EventHit, EventSourceInfo } from '../shared/event-alert.ts';
+import type { AgentSessionInfo } from '../shared/session-targets.ts';
 import type { DeclaredScheduleDetail, DeclaredScheduleSummary } from '../shared/declared.ts';
 
 /** 失败。`code` 是服务端码,或客户端补的 `network` / `bad-response`。 */
@@ -118,6 +119,14 @@ async function request<T>(
     return { ok: false, code: 'bad-response', message: '响应缺少 ok/value' };
   }
   return failureOf(payload, response.status);
+}
+
+/**
+ * 读可绑定会话清单与在线/归档状态。
+ * @returns 会话清单；失败时带可重试的错误说明。
+ */
+export function listAgentSessions(): Promise<ApiResult<{ readonly sessions: readonly AgentSessionInfo[] }>> {
+  return request('/agent-sessions');
 }
 
 /** 造一个客户端。 */

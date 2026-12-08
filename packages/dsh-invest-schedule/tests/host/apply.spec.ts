@@ -144,7 +144,7 @@ describe('host apply', () => {
       title: '可暂停',
       handler: 'event-alert',
       workspace: '/tmp/ws',
-      payload: { spec: { title: '可暂停', query: '测试', every: 60_000, lookbackMs: 3_600_000, delivery: 'inbox' } },
+      payload: { spec: { title: '可暂停', query: '测试', every: 60_000, lookbackMs: 3_600_000, agentSessionIds: [] } },
       timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
     });
     if (!created.ok || created.value === undefined) throw new Error('create failed');
@@ -174,7 +174,7 @@ describe('host apply', () => {
       title: '桥接',
       handler: 'event-alert',
       workspace: '/tmp/ws',
-      payload: { spec: { title: '桥接', query: '测试', every: 60_000, lookbackMs: 3_600_000, delivery: 'inbox' } },
+      payload: { spec: { title: '桥接', query: '测试', every: 60_000, lookbackMs: 3_600_000, agentSessionIds: [] } },
       timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
     });
     if (!created.ok || created.value === undefined) throw new Error('create failed');

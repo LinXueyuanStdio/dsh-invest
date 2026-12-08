@@ -90,6 +90,23 @@ export async function back(page: Page): Promise<void> {
 }
 
 /**
+ * 按故事的需要落投递目标：绑一个在线会话，或清空成只记录。
+ * @param editor - 编辑器页根节点。
+ * @param mode - `live` 或 `none`。
+ */
+async function applyTargets(editor: Locator, mode: 'live' | 'none'): Promise<void> {
+  const removes = editor.locator('.dsh-invest-schedule-target-remove');
+  for (let index = await removes.count(); index > 0; index -= 1) {
+    await removes.first().click();
+  }
+  if (mode === 'none') return;
+  await editor.getByTestId('session-targets-add').click();
+  const option = editor.locator('[data-testid^="session-option-"][data-state="online"]').first();
+  await expect(option).toBeVisible({ timeout: 10_000 });
+  await option.click();
+}
+
+/**
  * 填完编辑器表单并保存,等回到上一页。
  *
  * 事件订阅是目前唯一有内置表单的处理器；传 `query` 时按事件表单保存，
@@ -109,7 +126,8 @@ export async function saveTask(
     readonly sources?: readonly string[];
     readonly keywords?: string;
     readonly prompt?: string;
-    readonly delivery?: 'inbox' | 'host';
+    /** `live` 绑一个在线会话；`none` 清空目标只记录。 */
+    readonly targets?: 'live' | 'none';
   },
 ): Promise<void> {
   const editor = editorSurface(page);
@@ -135,9 +153,7 @@ export async function saveTask(
     if (options.prompt !== undefined) {
       await editor.locator('[data-field="judge-prompt"]').fill(options.prompt);
     }
-    if (options.delivery !== undefined) {
-      await editor.locator(`[data-delivery="${options.delivery}"]`).click();
-    }
+    await applyTargets(editor, options.targets ?? 'live');
   } else if (options.expression !== undefined) {
     await editor.locator('[data-field="expression"]').fill(options.expression);
   }
@@ -204,7 +220,7 @@ export async function savePriceAlert(
     readonly ticker: string;
     readonly level: string;
     readonly timeframe?: string;
-    readonly delivery?: 'inbox' | 'host';
+    readonly targets?: 'live' | 'none';
   },
 ): Promise<void> {
   const editor = priceAlertEditorSurface(page);
@@ -213,7 +229,7 @@ export async function savePriceAlert(
   await editor.locator('[data-field="ticker"]').fill(options.ticker);
   await editor.locator('[data-field="level"]').fill(options.level);
   if (options.timeframe !== undefined) await editor.locator(`[data-timeframe="${options.timeframe}"]`).click();
-  if (options.delivery !== undefined) await editor.locator(`[data-delivery="${options.delivery}"]`).click();
+  await applyTargets(editor, options.targets ?? 'none');
   await editor.getByTestId('price-alert-save').click();
   await expect(editor).toHaveCount(0, { timeout: 20_000 });
 }

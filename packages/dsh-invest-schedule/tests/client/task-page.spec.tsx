@@ -5,8 +5,8 @@ import { ScheduleTaskPage, type ScheduleTaskPageParams } from '../../src/client/
 import { createLocaleSource } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
 import type { ScheduleTaskView } from '../../src/shared/schedule.ts';
-import { ACTIVE, DAILY, DECLARED, HITS, RUNS, fakeApi } from './fixtures.ts';
-import { flush, mount, settle } from './kit.ts';
+import { ACTIVE, DAILY, DECLARED, HITS, RUNS, fakeApi, fakeSessionCatalog } from './fixtures.ts';
+import { flush, mount, settle, stubRoster } from './kit.ts';
 
 function taskPage(api: ScheduleApi, params: ScheduleTaskPageParams) {
   const store = new ScheduleStore(api);
@@ -24,6 +24,7 @@ function taskPage(api: ScheduleApi, params: ScheduleTaskPageParams) {
       store,
       api,
       localeSource,
+      sessionCatalog: fakeSessionCatalog({ 'sess-1': { displayTitle: 'Session one' } }),
       onEdit: (task) => { edits.push(task.id); },
     }),
   };
@@ -71,7 +72,7 @@ describe('任务详情页', () => {
     const withNotes = {
       ...ACTIVE,
       payload: {
-        spec: { title: 'Open check', query: '业绩预增', every: 3_600_000, lookbackMs: 86_400_000, delivery: 'inbox' as const },
+        spec: { title: 'Open check', query: '业绩预增', every: 3_600_000, lookbackMs: 86_400_000, agentSessionIds: [] },
         state: { cursor: '2026-11-29T00:00:00.000Z', notCovered: ['not-covered: tencent:600519 没有 announcements 覆盖'] },
       },
     };
@@ -245,6 +246,37 @@ describe('任务详情页', () => {
     await settle();
     expect(mounted.text()).toContain('offline');
     expect(mounted.queryAll('button').some((one) => one.textContent === 'Retry')).toBe(true);
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('事件提醒详情列出投递目标并标注离线/已归档', async () => {
+    stubRoster([
+      { id: 'sess-1', live: true, status: 'idle', archived: false, subagent: false },
+      { id: 'sess-2', live: false, archived: false, subagent: false },
+      { id: 'sess-3', live: false, archived: true, subagent: true },
+    ]);
+    const task: ScheduleTaskView = {
+      ...ACTIVE,
+      payload: {
+        spec: {
+          title: 'Open check',
+          query: '业绩预增',
+          every: 3_600_000,
+          lookbackMs: 86_400_000,
+          agentSessionIds: ['sess-1', 'sess-2', 'sess-3'],
+        },
+      },
+    };
+    const { api } = fakeApi([task]);
+    const { store, element } = taskPage(api, { taskId: task.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    expect(mounted.query('[data-testid="session-target-sess-1"]')).not.toBeNull();
+    expect(mounted.query('[data-testid="session-target-sess-2"]')?.textContent).toContain('Offline');
+    expect(mounted.query('[data-testid="session-target-sess-3"]')?.textContent).toContain('Archived');
+    expect(mounted.query('[data-testid="session-target-sess-3"]')?.textContent).toContain('Sub-agent');
     mounted.unmount();
     store.dispose();
   });

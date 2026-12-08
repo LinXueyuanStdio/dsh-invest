@@ -67,7 +67,7 @@ function make() {
   const service = new PriceAlertService({
     domain: domain as unknown as Domain<ScheduleDomain>,
     marketWatch: () => watch(),
-    hostSchedule: () => undefined,
+    delivery: { agents: () => ({ get: () => undefined }), sessions: () => undefined, archived: () => [] },
     now: () => clock.now,
     timers: clock.timersPort,
     randomId: (() => { let next = 0; return () => `id-${String(++next)}`; })(),
@@ -95,7 +95,7 @@ const CREATE = {
     marketType: 'spot',
     venueLabel: { zh: '币安', en: 'Binance' },
   },
-  delivery: 'inbox',
+  agentSessionIds: [],
 };
 
 describe('价格预警路由', () => {
@@ -104,8 +104,9 @@ describe('价格预警路由', () => {
     const created = response();
     await handleScheduleRoute(request('POST', `${base}/alerts`, CREATE), created, deps(service));
     expect(created.status).toBe(201);
-    const body = JSON.parse(created.body) as { value: { record: { id: string; updatedAt: string } } };
+    const body = JSON.parse(created.body) as { value: { record: { id: string; updatedAt: string; agentSessionIds?: readonly string[] } } };
     const id = body.value.record.id;
+    expect(body.value.record.agentSessionIds).toEqual([]);
 
     const list = response();
     await handleScheduleRoute(request('GET', `${base}/alerts?status=active`), list, deps(service));

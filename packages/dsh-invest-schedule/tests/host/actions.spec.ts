@@ -41,14 +41,22 @@ describe('me.schedule.event-alert.* 动作', () => {
     void service.dispose();
   });
 
-  it('create 记录动作上下文的 sessionId，workspace 可省', async () => {
+  it('create 用动作上下文作默认投递目标；显式空数组只记录', async () => {
     const { service, actions, dispose } = setup();
     const created = await actions.get('me.schedule.event-alert.create')?.run(
-      { title: '全局', payload: { spec: { title: '全局', query: '测试', every: 60_000, lookbackMs: 3_600_000, delivery: 'inbox' } } },
+      { title: '全局', payload: { spec: { title: '全局', query: '测试', every: 60_000, lookbackMs: 3_600_000 } } },
       { sessionId: 'sess-1' },
-    ) as { id: string; sessionId?: string; workspace?: string };
+    ) as { id: string; sessionId?: string; workspace?: string; payload: { spec: { agentSessionIds?: readonly string[] } } };
     expect(created.sessionId).toBe('sess-1');
+    expect(created.payload.spec.agentSessionIds).toEqual(['sess-1']);
     expect(created.workspace).toBeUndefined();
+
+    const explicit = await actions.get('me.schedule.event-alert.create')?.run(
+      { title: '只记录', payload: { spec: { title: '只记录', query: '测试', every: 60_000, lookbackMs: 3_600_000, agentSessionIds: [] } } },
+      { sessionId: 'sess-1' },
+    ) as { payload: { spec: { agentSessionIds?: readonly string[] } } };
+    expect(explicit.payload.spec.agentSessionIds).toEqual([]);
+
     const updated = await actions.get('me.schedule.event-alert.update')?.run({ id: created.id, workspace: null }) as { workspace?: string };
     expect(updated.workspace).toBeUndefined();
     dispose();
@@ -58,7 +66,7 @@ describe('me.schedule.event-alert.* 动作', () => {
   it('event-alert 可由 payload.spec.every 推出 timing', async () => {
     const { service, actions, dispose } = setup();
     const spec = (every: number) => ({
-      title: '事件', query: '业绩预增', every, lookbackMs: 86_400_000, delivery: 'inbox',
+      title: '事件', query: '业绩预增', every, lookbackMs: 86_400_000, agentSessionIds: [],
     });
     const created = await actions.get('me.schedule.event-alert.create')?.run({
       title: '事件', payload: { spec: spec(120_000) },
@@ -80,7 +88,7 @@ describe('me.schedule.event-alert.* 动作', () => {
     const other = await service.create({ title: '其它任务', handler: 'test.timing', timing: CRON, payload: {} });
     expect(other.ok).toBe(true);
     await actions.get('me.schedule.event-alert.create')?.run({
-      title: '事件', payload: { spec: { title: '事件', query: '业绩预增', every: 60_000, lookbackMs: 86_400_000, delivery: 'inbox' } },
+      title: '事件', payload: { spec: { title: '事件', query: '业绩预增', every: 60_000, lookbackMs: 86_400_000, agentSessionIds: [] } },
     }, {});
     const list = await actions.get('me.schedule.event-alert.list')?.run({}) as { tasks: Array<{ handler: string }> };
     expect(list.tasks.map((task) => task.handler)).toEqual(['event-alert']);

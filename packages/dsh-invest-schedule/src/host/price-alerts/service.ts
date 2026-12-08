@@ -1,5 +1,5 @@
 /**
- * 价格预警运行时：长驻行情订阅、收盘穿线、命中落盘与两种投递。
+ * 价格预警运行时：长驻行情订阅、收盘穿线、命中落盘与直接投递。
  *
  * 与 `ScheduleService` 并列，不占用 tasks/runs：定义与 `enabled` 落 `alerts`，
  * 命中落 `price_hits`，`lastBarAt/lastClose/lastError/attempts/retryAt/transport`
@@ -13,11 +13,13 @@ import { randomUUID } from 'node:crypto';
 import type { Domain, KvTable } from '@deepseek-ai/dsh-storage-domain';
 import type { InvestAlertEventType, InvestAlertStream, InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent, InvestMarketWatchSubject } from 'dsh-invest';
 import type { ScheduleDomain } from '../domain.ts';
-import { deliverHostAlert, type HostScheduleLike } from '../alert-delivery.ts';
+import { deliverToAgentSessions, type SessionDeliveryDeps } from '../session-delivery.ts';
+import { normalizeAgentSessionIds } from '../../shared/delivery.ts';
 import type { ScheduleTimers } from '../service.ts';
 import {
   priceAlertSpecSchema,
   priceHitSchema,
+  priceTargetsOf,
   type CreatePriceAlertInput,
   type PriceAlertDetail,
   type PriceAlertFilter,
@@ -57,7 +59,8 @@ export type PriceAlertResult<T> =
 export interface PriceAlertServiceOptions {
   readonly domain: Domain<ScheduleDomain>;
   readonly marketWatch: () => InvestMarketWatch | undefined;
-  readonly hostSchedule: () => HostScheduleLike | undefined;
+  /** 直接投递面；惰性服务，晚到时不用重建服务。 */
+  readonly delivery: SessionDeliveryDeps;
   readonly now?: () => number;
   readonly timers?: ScheduleTimers;
   readonly randomId?: () => string;
@@ -115,13 +118,18 @@ function timeframeMs(timeframe: string): number {
   return (Number.isFinite(minutes) && minutes > 0 ? minutes : 1) * 60_000;
 }
 
+/** 只保留新字段的记录；旧记录的 delivery/sessionId 归一成 agentSessionIds。 */
+function cleanRecordOf(record: PriceAlertRecord): PriceAlertRecord {
+  const { delivery: _delivery, sessionId: _sessionId, ...rest } = record;
+  return { ...rest, agentSessionIds: priceTargetsOf(record) };
+}
+
 function specOf(record: PriceAlertRecord): PriceAlertSpec {
   return {
     title: record.title,
     rule: record.rule,
-    delivery: record.delivery,
+    agentSessionIds: priceTargetsOf(record),
     ...(record.workspace === undefined ? {} : { workspace: record.workspace }),
-    ...(record.sessionId === undefined ? {} : { sessionId: record.sessionId }),
     ...(record.locale === undefined ? {} : { locale: record.locale }),
   };
 }
@@ -230,7 +238,11 @@ export class PriceAlertService {
     const { enabled = true, ...raw } = input;
     const parsed = priceAlertSpecSchema.safeParse(raw);
     if (!parsed.success) return invalidOf(parsed.error);
-    const spec = parsed.data;
+    const { delivery: _legacyDelivery, sessionId: _legacySession, ...newSpec } = parsed.data;
+    const spec: PriceAlertSpec = {
+      ...newSpec,
+      agentSessionIds: normalizeAgentSessionIds(parsed.data.agentSessionIds),
+    };
     const problem = this.validate(spec);
     if (problem !== undefined) return problem;
     const id = `alert-${this.randomId()}`;
@@ -259,12 +271,13 @@ export class PriceAlertService {
       return { ok: false, code: 'schedule_conflict', message: '预警已在别处更新' };
     }
     const merged: PriceAlertRecord = {
-      ...current,
+      ...cleanRecordOf(current),
       ...(patch.title === undefined ? {} : { title: patch.title }),
       ...(patch.rule === undefined ? {} : { rule: patch.rule }),
-      ...(patch.delivery === undefined ? {} : { delivery: patch.delivery }),
+      ...(patch.agentSessionIds === undefined
+        ? {}
+        : { agentSessionIds: normalizeAgentSessionIds(patch.agentSessionIds ?? []) }),
       ...(patch.workspace === undefined ? {} : { workspace: patch.workspace ?? undefined }),
-      ...(patch.sessionId === undefined ? {} : { sessionId: patch.sessionId ?? undefined }),
       ...(patch.locale === undefined ? {} : { locale: patch.locale ?? undefined }),
     };
     const parsed = priceAlertSpecSchema.safeParse(specOf(merged));
@@ -373,11 +386,6 @@ export class PriceAlertService {
   }
 
   private validate(spec: PriceAlertSpec): { ok: false; code: PriceAlertErrorCode; message: string } | undefined {
-    if (spec.delivery === 'host') {
-      if (this.options.hostSchedule() === undefined) {
-        return { ok: false, code: 'invalid-input', message: 'delivery: 宿主没有装配 ctx.schedule' };
-      }
-    }
     if (spec.workspace !== undefined && this.options.isWorkspaceAvailable?.(spec.workspace) === false) {
       return { ok: false, code: 'workspace-missing', message: `workspace: ${spec.workspace} 不存在` };
     }
@@ -393,7 +401,7 @@ export class PriceAlertService {
     const rt = this.runtime.get(id) ?? { state: 'starting' as const, attempts: 0 };
     const lastEvent = rt.lastEvent ?? this.latestHit(id);
     return {
-      record,
+      record: cleanRecordOf(record),
       status: this.statusView(record, rt),
       ...(lastEvent === undefined ? {} : { lastEvent }),
     };
@@ -645,19 +653,18 @@ export class PriceAlertService {
     if (!crossed) return;
     const occurrenceKey = `${record.id}:${bar.time}`;
     if (this.hasHit(id, occurrenceKey)) return;
-    const delivery = record.delivery === 'host'
-      ? await deliverHostAlert({
-        title: record.title,
-        prompt: promptOf(record, bar),
-        ...(record.sessionId === undefined ? {} : { sessionId: record.sessionId }),
-        at: isoOf(bar.time),
-      }, {
-        hostSchedule: this.options.hostSchedule,
-        now: this.now,
-      })
-      : { delivery: 'inbox' as const };
+    const hitId = `hit-${this.randomId()}`;
+    const deliveries = await deliverToAgentSessions({
+      targets: priceTargetsOf(record),
+      message: (_agentSessionId, messageId) => ({
+        id: messageId,
+        role: 'user',
+        content: [{ type: 'text', text: promptOf(record, bar) }],
+        source: { kind: 'dsh-invest.price-alert', alertId: id },
+      }),
+    }, this.options.delivery);
     const hit: PriceHit = priceHitSchema.parse({
-      id: `hit-${this.randomId()}`,
+      id: hitId,
       alertId: id,
       occurrenceKey,
       barAt: isoOf(bar.time),
@@ -665,9 +672,7 @@ export class PriceAlertService {
       level,
       direction: record.rule.direction,
       timeframe: record.rule.timeframe,
-      delivery: delivery.delivery,
-      ...(delivery.delivery === 'host' && delivery.deliveryRef !== undefined ? { deliveryRef: delivery.deliveryRef } : {}),
-      ...(delivery.delivery === 'failed' ? { deliveryError: delivery.deliveryError } : {}),
+      deliveries,
       createdAt: isoOf(this.now()),
     });
     try {

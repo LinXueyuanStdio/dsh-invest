@@ -10,11 +10,14 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { PageHeader } from 'dsh-invest/client';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
-import type { PriceAlertDetail, PriceAlertRecord, PriceAlertView, PriceHit } from '../../shared/price-alert.ts';
+import { priceTargetsOf, type PriceAlertDetail, type PriceAlertRecord, type PriceAlertView, type PriceHit } from '../../shared/price-alert.ts';
 import type { PriceAlertApi } from '../price-alert-api.ts';
 import type { PriceAlertStore } from '../price-alert-store.ts';
 import { boundTranslate, localeIdOf, type LocaleSource } from '../i18n.ts';
 import { formatDateTime, formatRelative } from '../format.ts';
+import type { SessionCatalog } from '../session-catalog.ts';
+import { SessionTargets } from './session-targets.tsx';
+import { hitDeliveryView } from '../delivery-view.ts';
 
 /** 入口参数。 */
 export interface PriceAlertDetailPageParams {
@@ -26,6 +29,7 @@ export interface PriceAlertDetailPageInjected {
   readonly store: PriceAlertStore;
   readonly api: PriceAlertApi;
   readonly localeSource: LocaleSource;
+  readonly sessionCatalog: SessionCatalog;
   onEdit(alert: PriceAlertRecord): void;
 }
 
@@ -37,16 +41,11 @@ function statusOf(view: PriceAlertView): string {
   return view.status.state;
 }
 
-function hitDelivery(hit: PriceHit, t: (key: string, params?: Record<string, string | number>) => string): string {
-  if (hit.delivery === 'inbox') return t('priceAlert.delivery.inbox');
-  if (hit.delivery === 'host') return hit.deliveryRef === undefined ? t('priceAlert.delivery.host') : `${t('priceAlert.delivery.host')} · ${hit.deliveryRef}`;
-  return t('priceAlert.delivery.failed');
-}
-
 /**
  * 详情页。
  */
 export function PriceAlertDetailPage(props: PriceAlertDetailPageProps): ReactElement {
+  const { sessionCatalog } = props;
   const localeFace = useSyncExternalStore(props.localeSource.subscribe, props.localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
   const locale = localeIdOf(localeFace);
@@ -171,7 +170,13 @@ export function PriceAlertDetailPage(props: PriceAlertDetailPageProps): ReactEle
             <div className="dsh-invest-schedule-facts">
               <div className="dsh-invest-schedule-field">
                 <span className="dsh-invest-schedule-field-label">{t('priceAlert.detail.delivery')}</span>
-                <span className="dsh-invest-schedule-field-value">{t(`priceAlert.delivery.${record.delivery}`)}</span>
+                <SessionTargets
+                  ids={priceTargetsOf(record)}
+                  catalog={sessionCatalog}
+                  t={t}
+                  readOnly
+                  compact
+                />
               </div>
               <div className="dsh-invest-schedule-field">
                 <span className="dsh-invest-schedule-field-label">{t('priceAlert.detail.workspace')}</span>
@@ -218,8 +223,10 @@ export function PriceAlertDetailPage(props: PriceAlertDetailPageProps): ReactEle
                         </span>
                       </div>
                       <div className="dsh-invest-schedule-hit-tail">
-                        <span className="dsh-invest-schedule-hit-ref">{hitDelivery(hit, t)}</span>
-                        {hit.deliveryError !== undefined && <span className="dsh-invest-schedule-hit-reason">{hit.deliveryError}</span>}
+                        <span className="dsh-invest-schedule-hit-ref">{hitDeliveryView(hit, t).label}</span>
+                        {hitDeliveryView(hit, t).detail !== undefined && (
+                          <span className="dsh-invest-schedule-hit-reason">{hitDeliveryView(hit, t).detail}</span>
+                        )}
                       </div>
                     </div>
                   ))}

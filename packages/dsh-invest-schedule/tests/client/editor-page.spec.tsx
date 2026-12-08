@@ -4,10 +4,17 @@ import type { ScheduleApi } from '../../src/client/api.ts';
 import { ScheduleEditorPage, type ScheduleEditorPageParams } from '../../src/client/components/editor-page.tsx';
 import { createLocaleSource } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
-import { ACTIVE, fakeApi, setInput } from './fixtures.ts';
-import { flush, mount, settle } from './kit.ts';
+import { ACTIVE, fakeApi, fakeSessionCatalog, setInput } from './fixtures.ts';
+import { flush, mount, settle, stubRoster } from './kit.ts';
 
-function editorPage(api: ScheduleApi, params: ScheduleEditorPageParams = {}) {
+function editorPage(
+  api: ScheduleApi,
+  params: ScheduleEditorPageParams = {},
+  options: {
+    readonly sessionId?: string;
+    readonly catalog?: ReturnType<typeof fakeSessionCatalog>;
+  } = {},
+) {
   const store = new ScheduleStore(api);
   const localeSource = createLocaleSource();
   const backs: string[] = [];
@@ -17,11 +24,14 @@ function editorPage(api: ScheduleApi, params: ScheduleEditorPageParams = {}) {
     element: createElement(ScheduleEditorPage, {
       params,
       workspace: '/tmp/ws',
+      ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
       back: () => { backs.push('back'); },
       t: (key: string) => key,
       store,
       api,
       localeSource,
+      sessionCatalog: options.catalog
+        ?? fakeSessionCatalog({ 'sess-1': { displayTitle: 'Session one' } }),
     }),
   };
 }
@@ -204,7 +214,6 @@ describe('任务编辑器', () => {
           query: '业绩预增',
           every: 3_600_000,
           lookbackMs: 86_400_000,
-          delivery: 'inbox' as const,
           subjects: [{ venue: 'longbridge', ticker: 'BTCUSDT', assetClass: 'crypto', family: 'spot' }],
         },
       },
@@ -227,7 +236,7 @@ describe('任务编辑器', () => {
     const withState = {
       ...ACTIVE,
       payload: {
-        spec: { title: 'Open check', query: '业绩预增', every: 3_600_000, lookbackMs: 86_400_000, delivery: 'inbox' as const },
+        spec: { title: 'Open check', query: '业绩预增', every: 3_600_000, lookbackMs: 86_400_000, agentSessionIds: [] },
         state: { cursor: '2026-11-29T00:00:00.000Z', recent: ['e2e:fake:hit-1'] },
       },
     };
@@ -276,7 +285,7 @@ describe('任务编辑器', () => {
     await settle();
     expect(created[0]?.handler).toBe('event-alert');
     expect(created[0]?.payload).toMatchObject({
-      spec: { title: 'Earnings watch', query: '业绩预增', every: 3_600_000, delivery: 'inbox' },
+      spec: { title: 'Earnings watch', query: '业绩预增', every: 3_600_000, agentSessionIds: [] },
     });
     expect(created[0]?.timing).toMatchObject({ kind: 'every', everyMs: 3_600_000 });
     mounted.unmount();
@@ -303,6 +312,62 @@ describe('任务编辑器', () => {
     expect(mounted.queryAll('[data-handler]')).toHaveLength(0);
     expect(mounted.query('[data-field="query"]')).toBeNull();
     expect(mounted.queryAll('[data-kind]').length).toBeGreaterThan(0);
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('投递目标可多选、可清空；新建默认带上当前会话', async () => {
+    stubRoster([
+      { id: 'sess-1', live: true, status: 'idle', archived: false, subagent: false },
+      { id: 'sess-2', live: false, archived: false, subagent: false },
+      { id: 'sess-3', live: false, archived: true, subagent: true },
+    ]);
+    const { api, created } = fakeApi([]);
+    const catalog = fakeSessionCatalog({
+      'sess-1': { displayTitle: 'Session one' },
+      'sess-2': { displayTitle: 'Session two' },
+      'sess-3': { displayTitle: 'Session three' },
+    });
+    const { store, element } = editorPage(api, {}, { sessionId: 'sess-1', catalog });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    expect(mounted.query('[data-testid="session-target-sess-1"]')?.textContent).toContain('Session one');
+
+    await flush(() => { mounted.query('[data-testid="session-targets-add"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(mounted.query('[data-testid="session-option-sess-2"]')?.textContent).toContain('Offline');
+    expect(mounted.query('[data-testid="session-option-sess-3"]')?.textContent).toContain('Archived');
+    await flush(() => { mounted.query('[data-testid="session-option-sess-2"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(mounted.query('[data-testid="session-target-sess-2"]')).not.toBeNull();
+
+    await flush(() => { setInput(mounted.query('[data-field="title"]'), '多目标'); });
+    await flush(() => { setInput(mounted.query('[data-field="query"]'), '业绩预增'); });
+    await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect((created[0]?.payload as { spec?: { agentSessionIds?: readonly string[] } }).spec?.agentSessionIds)
+      .toEqual(['sess-1', 'sess-2']);
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('清空投递目标后保存空数组', async () => {
+    const { api, created } = fakeApi([]);
+    const { store, element } = editorPage(api, {}, { sessionId: 'sess-1' });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    const remove = mounted.query('[data-testid="session-target-sess-1"] .dsh-invest-schedule-target-remove');
+    await flush(() => { remove?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(mounted.query('[data-testid="session-targets-empty"]')).not.toBeNull();
+    await flush(() => { setInput(mounted.query('[data-field="title"]'), '只记录'); });
+    await flush(() => { setInput(mounted.query('[data-field="query"]'), '业绩预增'); });
+    await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect((created[0]?.payload as { spec?: { agentSessionIds?: readonly string[] } }).spec?.agentSessionIds)
+      .toEqual([]);
     mounted.unmount();
     store.dispose();
   });

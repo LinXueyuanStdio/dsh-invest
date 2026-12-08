@@ -9,7 +9,8 @@
  *  · `investActions`  —— agent 的 `me.schedule.event-alert.*` / `me.schedule.price-alert.*`。
  *
  * 另外把任务面提供为 `ctx.investScheduleTasks`,给功能包注册处理器;调度与内置投影
- * 由 core 的 `ctx.investSchedule` 提供。它**不**提供对话投递:那件事归宿主 `ctx.schedule`。
+ * 由 core 的 `ctx.investSchedule` 提供。命中投递由本包的 `ctx.agents` 直接写进
+ * 绑定的 agent 会话。
  *
  * @module dsh-invest-schedule
  */
@@ -53,8 +54,12 @@ import {
   EventWatchError,
   EventWatchRuntime,
   type EventLlmLike,
-  type HostScheduleLike,
 } from './host/event/runtime.ts';
+import {
+  archivedSessionIdsOf,
+  listAgentSessions,
+  type SessionDeliveryDeps,
+} from './host/session-delivery.ts';
 import type { EventSource } from './host/event/sources.ts';
 import { sourceInfo } from './host/event/sources.ts';
 
@@ -115,12 +120,12 @@ export interface InvestEventWatchSeam {
   /**
    * 建一条订阅（落成 handler=event-alert 的任务）。
    * @param spec - 订阅。
-   * @param options - 绑定的会话（宿主投递的目标）与工作区。
-   * @returns 句柄；`delivery:'host'` 在宿主没装配 `ctx.schedule` 时拒绝。
+   * @param options - 默认投递目标与工作区；spec 里已给目标时以 spec 为准。
+   * @returns 句柄；持久化结果走 `ready`。
    */
   subscribe(
     spec: EventWatchSpec,
-    options?: { readonly sessionId?: string; readonly workspace?: string },
+    options?: { readonly agentSessionIds?: readonly string[]; readonly workspace?: string },
   ): EventWatchHandle;
   /** 全部事件订阅。 */
   list(): readonly EventWatchInfo[];
@@ -221,7 +226,15 @@ export function apply(ctx: HostCtx): void {
   let coreScheduler: InvestScheduleService | undefined;
   let reads: InvestReadsService | undefined;
   let llm: EventLlmLike | undefined;
-  let hostSchedule: HostScheduleLike | undefined;
+  let agentsService: unknown;
+  let sessionsService: unknown;
+  let persistenceService: unknown;
+  /** 直接投递面：agents / sessions 晚到时按调用时点现取。 */
+  const deliveryDeps: SessionDeliveryDeps = {
+    agents: () => agentsService,
+    sessions: () => sessionsService,
+    archived: () => archivedSessionIdsOf(ctx.get?.('workspaceRegistry')),
+  };
   let investMarketWatch: InvestMarketWatch | undefined;
   let investAlertStream: InvestAlertStream | undefined;
   let disposeActions: (() => void) | undefined;
@@ -240,9 +253,6 @@ export function apply(ctx: HostCtx): void {
       const issue = parsed.error.issues[0];
       const field = issue === undefined ? 'payload' : `payload.${issue.path.map((part) => String(part)).join('.')}`;
       return `${field}: ${issue?.message ?? '参数不合法'}`;
-    }
-    if (parsed.data.spec.delivery === 'host') {
-      if (hostSchedule === undefined) return 'payload.spec.delivery: 宿主没有装配 ctx.schedule，不能创建宿主投递任务';
     }
     return undefined;
   };
@@ -328,7 +338,7 @@ export function apply(ctx: HostCtx): void {
         service: created,
         reads: () => reads,
         llm: () => llm,
-        hostSchedule: () => hostSchedule,
+        delivery: deliveryDeps,
         warn,
         // 先不传源：下面的 register 会返回撤销器，预注册的源在服务打开后仍可撤销。
       });
@@ -366,7 +376,7 @@ export function apply(ctx: HostCtx): void {
         marketWatch: process.env.DSH_E2E_PRICE_ALERT === '1'
           ? () => createE2eMarketWatch()
           : () => investMarketWatch,
-        hostSchedule: () => hostSchedule,
+        delivery: deliveryDeps,
         alertStream: () => investAlertStream,
         warn,
         isWorkspaceAvailable: workspaceAvailable,
@@ -497,7 +507,7 @@ export function apply(ctx: HostCtx): void {
   // 事件订阅面：接口现在就在，存储没打开时明确报 storage-unavailable。
   try {
     ctx.provide?.('investEventWatch', {
-      subscribe(spec: EventWatchSpec, options?: { readonly sessionId?: string; readonly workspace?: string }): EventWatchHandle {
+      subscribe(spec: EventWatchSpec, options?: { readonly agentSessionIds?: readonly string[]; readonly workspace?: string }): EventWatchHandle {
         if (eventRuntime === undefined) {
           throw new EventWatchError('storage-unavailable', '事件提醒存储尚未就绪');
         }
@@ -582,11 +592,21 @@ export function apply(ctx: HostCtx): void {
     return () => { llm = undefined; };
   });
 
-  // 宿主投递面：`ctx.schedule.create`。缺席时 `delivery:'host'` 在创建时就拒绝。
-  ctx.inject(['schedule'], (injected) => {
-    hostSchedule = injected.get('schedule') as HostScheduleLike | undefined;
-    if (hostSchedule === undefined) warn('ctx.schedule 未就绪：delivery=host 的订阅会被拒绝。');
-    return () => { hostSchedule = undefined; };
+  // 直接投递面：`ctx.agents` 与 `ctx.sessions`。缺席时命中只落库，不假装投递成功。
+  ctx.inject(['agents'], (injected) => {
+    agentsService = injected.get('agents');
+    return () => { agentsService = undefined; };
+  });
+
+  ctx.inject(['sessions'], (injected) => {
+    sessionsService = injected.get('sessions');
+    return () => { sessionsService = undefined; };
+  });
+
+  // 会话清单的只读元数据；缺席时清单只列在线会话。
+  ctx.inject(['sessionPersistence'], (injected) => {
+    persistenceService = injected.get('sessionPersistence');
+    return () => { persistenceService = undefined; };
   });
 
   // 宿主 domain 变更:重算 timer,并把变更推给 SSE 订阅者。
@@ -620,6 +640,11 @@ export function apply(ctx: HostCtx): void {
             declaredDetail: (id) => coreScheduler?.detail(id),
             hits: (id, limit) => service?.hitsOf(id, limit) ?? [],
             priceAlerts: () => priceAlerts,
+            agentSessions: () => listAgentSessions({
+              agents: () => agentsService,
+              persistence: () => persistenceService,
+              archived: () => archivedSessionIdsOf(ctx.get?.('workspaceRegistry')),
+            }),
             sources: () => eventRuntime?.sourceInfos() ?? [],
             subscribeChanged: (listener) => {
               changeListeners.add(listener);
@@ -680,7 +705,6 @@ export type {
 export type {
   EventAlertPayload,
   EventCandidate,
-  EventDeliveryReceipt,
   EventHit,
   EventSourceInfo,
   EventVerdict,
@@ -690,4 +714,6 @@ export type {
   EventWatchState,
 } from './shared/event-alert.ts';
 export type { EventSource, EventSourceSearchInput } from './host/event/sources.ts';
-export type { EventLlmLike, HostScheduleLike } from './host/event/runtime.ts';
+export type { EventLlmLike } from './host/event/runtime.ts';
+export type { AgentSessionInfo, AgentSessionRoster } from './shared/session-targets.ts';
+export type { DeliveryTargetResult } from './shared/delivery.ts';

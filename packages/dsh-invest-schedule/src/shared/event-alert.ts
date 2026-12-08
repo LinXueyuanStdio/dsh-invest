@@ -10,6 +10,12 @@
 
 import { z } from 'zod';
 import { INSTANT_RE } from './schedule.ts';
+import {
+  agentSessionIdsSchema,
+  deliveryTargetResultSchema,
+  legacyDeliverySchema,
+  normalizeAgentSessionIds,
+} from './delivery.ts';
 
 /** 处理器 id。旧任务里的兼容 id 不再注册，见 `RETIRED_HANDLERS`。 */
 export const EVENT_ALERT_HANDLER = 'event-alert';
@@ -64,12 +70,30 @@ export const eventWatchSpecSchema = z.object({
     prompt: text(4_000).optional(),
     model: z.object({ provider: text(64), model: text(128) }).strict().optional(),
   }).strict().optional(),
-  /** 投递方式：只落 hits/runs，或命中时建一条宿主一次性任务。 */
-  delivery: z.enum(['inbox', 'host']),
+  /** 投递目标；空数组表示只记录命中，供用户在页面里查看。 */
+  agentSessionIds: agentSessionIdsSchema.optional(),
+  /** 仅用于解码旧 payload；新写入只产生 agentSessionIds。 */
+  delivery: z.enum(['inbox', 'host']).optional(),
 }).strict();
 
 /** 一条订阅。 */
 export type EventWatchSpec = z.infer<typeof eventWatchSpecSchema>;
+
+/**
+ * 订阅的投递目标。
+ *
+ * 旧 payload 没有 `agentSessionIds`：`delivery: 'host'` 用任务上那个创建者会话
+ * 作为唯一目标，`inbox` 没有目标。新 payload 直接读列表。
+ * @param spec - 订阅。
+ * @param taskSessionId - 任务上记录的创建者会话。
+ * @returns 去重后的目标列表。
+ */
+export function eventTargetsOf(spec: EventWatchSpec, taskSessionId?: string): string[] {
+  if (spec.agentSessionIds !== undefined) return normalizeAgentSessionIds(spec.agentSessionIds);
+  return spec.delivery === 'host' && taskSessionId !== undefined && taskSessionId !== ''
+    ? [taskSessionId]
+    : [];
+}
 
 /** 源产出的候选；`id` 只需在源内稳定。 */
 export const eventCandidateSchema = z.object({
@@ -90,12 +114,6 @@ export const eventVerdictSchema = z.enum(['keyword', 'llm', 'unknown']);
 /** 判定结果。 */
 export type EventVerdict = z.infer<typeof eventVerdictSchema>;
 
-/** 投递回执。 */
-export const eventDeliveryReceiptSchema = z.enum(['inbox', 'host', 'failed']);
-
-/** 投递回执。 */
-export type EventDeliveryReceipt = z.infer<typeof eventDeliveryReceiptSchema>;
-
 /** 命中记录。 */
 export const eventHitSchema = z.object({
   id: text(256),
@@ -111,10 +129,11 @@ export const eventHitSchema = z.object({
   verdict: eventVerdictSchema,
   /** 模型给的一句理由；关键词命中时是命中的关键词。 */
   reason: z.string().max(2_000).optional(),
-  delivery: eventDeliveryReceiptSchema,
-  /** 宿主任务 id（delivery='host' 时）。 */
+  /** 每个目标会话的投递结果；空数组表示只记录命中。 */
+  deliveries: z.array(deliveryTargetResultSchema).max(16).optional(),
+  /** 旧命中记录的解码字段；新命中只写 deliveries。 */
+  delivery: legacyDeliverySchema.optional(),
   deliveryRef: z.string().max(256).optional(),
-  /** 投递失败的原因。 */
   deliveryError: z.string().max(2_000).optional(),
   createdAt: instant,
 }).strict();

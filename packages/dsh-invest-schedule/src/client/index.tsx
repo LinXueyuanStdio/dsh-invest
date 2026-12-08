@@ -34,8 +34,9 @@ import {
 } from './i18n.ts';
 import { formatDateTime, localized } from './format.ts';
 import { ScheduleStore, type ScheduleSnapshot } from './store.ts';
+import { createSessionCatalog } from './session-catalog.ts';
 import { ensureScheduleStyles } from './styles.ts';
-import { localeFaceOf, pagesOf, slotsOf } from './services.ts';
+import { localeFaceOf, pagesOf, sessionsFaceOf, slotsOf } from './services.ts';
 import type { ClientCtx, PagesFace, SlotsLike } from './types.ts';
 
 /** 插件名。 */
@@ -151,6 +152,7 @@ export function apply(ctx: ClientCtx): void {
   ensureScheduleStyles();
 
   const localeSource = createLocaleSource();
+  const sessionCatalog = createSessionCatalog();
   const api = createScheduleApi();
   const store = new ScheduleStore(api);
   const priceAlertStore = new PriceAlertStore(createPriceAlertApi());
@@ -173,6 +175,13 @@ export function apply(ctx: ClientCtx): void {
   } catch {
     /* 没有 effect 的替身宿主:不影响页面注册 */
   }
+
+  // 会话目录只用来显示投递目标的标题；服务缺席时按 id 显示。
+  ctx.inject?.(['sessions'], (injected) => {
+    const face = sessionsFaceOf(injected.get('sessions'));
+    if (face === undefined) return;
+    return sessionCatalog.attach(face);
+  });
 
   // 语言面可能晚到;先注册字典再持有它。
   ctx.inject?.(['locale'], (injected) => {
@@ -368,6 +377,7 @@ export function apply(ctx: ClientCtx): void {
         ...props,
         store,
         localeSource,
+        sessionCatalog,
         onOpenTask: openTask,
         onOpenDeclared: openDeclared,
         onNewTask: (handler) => { openEditor({ handler, scope: 'schedule' }); },
@@ -381,6 +391,7 @@ export function apply(ctx: ClientCtx): void {
         store,
         api,
         localeSource,
+        sessionCatalog,
         onEdit: (task) => { openEditor({ taskId: task.id }); },
       }),
     );
@@ -391,6 +402,7 @@ export function apply(ctx: ClientCtx): void {
         store,
         api,
         localeSource,
+        sessionCatalog,
       }),
     );
 
@@ -401,6 +413,7 @@ export function apply(ctx: ClientCtx): void {
         scope: 'event-alert',
         store,
         localeSource,
+        sessionCatalog,
         onOpenTask: openTask,
         onOpenDeclared: openDeclared,
         onNewTask: () => { openEditor({ handler: EVENT_ALERT_HANDLER, scope: 'event-alert' }); },
@@ -414,6 +427,7 @@ export function apply(ctx: ClientCtx): void {
         ...props,
         store: priceAlertStore,
         localeSource,
+        sessionCatalog,
         onOpen: openPriceAlert,
         onNew: () => { openPriceAlertEditor({}); },
       }),
@@ -425,6 +439,7 @@ export function apply(ctx: ClientCtx): void {
         store: priceAlertStore,
         api: createPriceAlertApi(),
         localeSource,
+        sessionCatalog,
       }),
     );
     register<PriceAlertDetailPageParams>(
@@ -434,6 +449,7 @@ export function apply(ctx: ClientCtx): void {
         store: priceAlertStore,
         api: createPriceAlertApi(),
         localeSource,
+        sessionCatalog,
         onEdit: (record) => { openPriceAlertEditor({ alertId: record.id }); },
       }),
     );

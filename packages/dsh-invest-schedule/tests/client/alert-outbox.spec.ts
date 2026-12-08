@@ -38,7 +38,7 @@ const HIT = {
       marketType: 'spot',
       venueLabel: { zh: '币安', en: 'Binance' },
     },
-    hit: { id: 'hit-1', alertId: 'alert-1', occurrenceKey: 'alert-1:1', barAt: '2026-12-06T10:00:00.000Z', price: 101, level: 100, direction: 'above', timeframe: '1m', delivery: 'inbox', createdAt: '2026-12-06T10:00:00.000Z' },
+    hit: { id: 'hit-1', alertId: 'alert-1', occurrenceKey: 'alert-1:1', barAt: '2026-12-06T10:00:00.000Z', price: 101, level: 100, direction: 'above', timeframe: '1m', deliveries: [], createdAt: '2026-12-06T10:00:00.000Z' },
   },
 };
 
@@ -96,7 +96,7 @@ describe('startAlertOutbox', () => {
       level: 100,
       direction: 'above',
       timeframe: '1m',
-      delivery: 'inbox',
+      deliveries: [],
       createdAt,
     };
     const view: PriceAlertView = {
@@ -104,7 +104,7 @@ describe('startAlertOutbox', () => {
         id: 'alert-1',
         title: 'BTC 上破',
         rule: { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m', direction: 'above', level: 100 },
-        delivery: 'inbox',
+        deliveries: [],
         enabled: true,
         createdAt,
         updatedAt: createdAt,

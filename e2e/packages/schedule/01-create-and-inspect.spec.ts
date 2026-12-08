@@ -20,7 +20,7 @@ import {
 } from './helpers.ts';
 
 test.describe('US-92 事件提醒:建一条、看详情、跑一次', () => {
-  test('空态 → 建事件订阅 → 详情页执行一次 → 命中与宿主投递 → 暂停', async ({ page }, testInfo) => {
+  test('空态 → 建事件订阅 → 详情页执行一次 → 命中并投递到会话 → 暂停', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openEventAlerts(page);
     await resetOwnTasks(page);
@@ -38,7 +38,7 @@ test.describe('US-92 事件提醒:建一条、看详情、跑一次', () => {
       query: '业绩预增',
       sources: ['e2e:fake'],
       keywords: '业绩预增',
-      delivery: 'host',
+      targets: 'live',
     });
 
     const row = page.locator('.dsh-invest-schedule-row[data-own="true"]', { hasText: title });
@@ -57,9 +57,9 @@ test.describe('US-92 事件提醒:建一条、看详情、跑一次', () => {
     await expect(task.locator('.dsh-invest-schedule-run')).toHaveCount(1);
     const hit = task.locator('.dsh-invest-schedule-hit').first();
     await expect(hit).toBeVisible({ timeout: 20_000 });
-    await expect(hit).toHaveAttribute('data-delivery', 'host');
+    await expect(hit).toHaveAttribute('data-delivery', 'targets');
     await expect(hit).toContainText(/Delivered|已投递/);
-    // 投递回执里带真实宿主任务 id；它是「命中建了宿主任务」的证据。
+    // 投递回执里带消息 id；它是「命中直接写进了 agent 会话」的证据。
     await expect(hit.locator('.dsh-invest-schedule-hit-ref')).not.toHaveText('');
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('schedule-detail.png'), fullPage: true });

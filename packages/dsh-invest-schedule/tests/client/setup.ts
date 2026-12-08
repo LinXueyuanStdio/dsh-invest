@@ -10,6 +10,17 @@ if (typeof Element !== 'undefined' && typeof Element.prototype.scrollIntoView !=
   };
 }
 
+/*
+ * 投递目标组件会读一次宿主的会话清单；jsdom 里没有后端，统一回空表。
+ * 需要断言请求本身的用例自己 stub fetch。
+ */
+if (typeof globalThis.fetch === 'function') {
+  globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, value: { sessions: [] } }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })) as typeof fetch;
+}
+
 if (typeof globalThis.ResizeObserver === 'undefined') {
   class FakeResizeObserver {
     observe(): void { /* noop */ }

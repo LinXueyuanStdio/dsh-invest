@@ -1010,6 +1010,7 @@ export const SCHEDULE_CSS = `
 .dsh-invest-schedule-form > .dsh-invest-schedule-form-row:has(textarea),
 .dsh-invest-schedule-form > .dsh-invest-schedule-form-row:has(.dsh-invest-schedule-chips),
 .dsh-invest-schedule-form > .dsh-invest-schedule-form-row:has(.dsh-invest-schedule-subjects),
+.dsh-invest-schedule-form > .dsh-invest-schedule-targets,
 .dsh-invest-schedule-form > .dsh-invest-schedule-form-section,
 .dsh-invest-schedule-form > .dsh-invest-schedule-form-error,
 .dsh-invest-schedule-form > .dsh-invest-schedule-actions {
@@ -1101,6 +1102,129 @@ export const SCHEDULE_CSS = `
   border-color: var(--sch-ink);
   background: var(--sch-surface-2);
   color: var(--sch-ink);
+}
+
+.dsh-invest-schedule-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-schedule-targets-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsh-invest-schedule-target-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dsh-invest-schedule-target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--sch-line);
+  border-radius: 999px;
+  background: var(--sch-surface-2);
+  font-size: 12px;
+}
+
+.dsh-invest-schedule-target-chip[data-state="offline"],
+.dsh-invest-schedule-target-chip[data-state="archived"] {
+  border-style: dashed;
+  color: var(--sch-muted);
+}
+
+.dsh-invest-schedule-target-title {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-schedule-target-id {
+  color: var(--sch-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-schedule-target-tag {
+  padding: 0 5px;
+  border: 1px solid var(--sch-line);
+  border-radius: 999px;
+  color: var(--sch-muted);
+  font-size: 10.5px;
+}
+
+.dsh-invest-schedule-target-tag[data-tone="warn"] {
+  border-color: var(--sch-warn);
+  color: var(--sch-warn);
+}
+
+.dsh-invest-schedule-target-remove {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sch-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dsh-invest-schedule-target-remove:hover {
+  color: var(--sch-danger);
+}
+
+.dsh-invest-schedule-target-picker {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--sch-line);
+  border-radius: 8px;
+}
+
+.dsh-invest-schedule-target-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--sch-line);
+  background: transparent;
+  color: var(--sch-ink);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-schedule-target-option:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-schedule-target-option:hover {
+  background: var(--sch-hover);
+}
+
+.dsh-invest-schedule-target-option[aria-pressed="true"] {
+  background: var(--sch-surface-2);
+}
+
+.dsh-invest-schedule-target-option[data-state="offline"] .dsh-invest-schedule-target-title,
+.dsh-invest-schedule-target-option[data-state="archived"] .dsh-invest-schedule-target-title {
+  color: var(--sch-muted);
 }
 
 .dsh-invest-schedule-form-inline {
@@ -1478,6 +1602,15 @@ export const SCHEDULE_CSS = `
   .dsh-invest-schedule-input,
   .dsh-invest-schedule-search {
     min-height: 40px;
+  }
+
+  .dsh-invest-schedule-target-option {
+    min-height: 40px;
+  }
+
+  .dsh-invest-schedule-target-remove {
+    min-width: 28px;
+    min-height: 28px;
   }
 }
 `;

@@ -5,7 +5,7 @@ import { SchedulePage } from '../../src/client/components/schedule-page.tsx';
 import { createLocaleSource, DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
 import type { ScheduleTaskView } from '../../src/shared/schedule.ts';
-import { ACTIVE, DECLARED, PAUSED_TIMING, TIMING, fakeApi, setInput } from './fixtures.ts';
+import { ACTIVE, DECLARED, PAUSED_TIMING, TIMING, fakeApi, fakeSessionCatalog, setInput } from './fixtures.ts';
 import { flush, mount, settle } from './kit.ts';
 
 function page(api: ScheduleApi, scope: 'schedule' | 'event-alert' = 'schedule') {
@@ -24,6 +24,7 @@ function page(api: ScheduleApi, scope: 'schedule' | 'event-alert' = 'schedule') 
       t: (key: string) => key,
       store,
       localeSource,
+      sessionCatalog: fakeSessionCatalog({ 'sess-1': { displayTitle: 'Session one' } }),
       onOpenTask: (task) => { opened.push(`task:${task.id}`); },
       onOpenDeclared: (one) => { opened.push(`declared:${one.id}`); },
       onNewTask: (handler) => { news.push(handler ?? ''); },

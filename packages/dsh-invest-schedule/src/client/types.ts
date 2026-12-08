@@ -45,6 +45,26 @@ export interface PagesFace {
   open<P>(args: { kind: string; params: P; title?: string; sharedId?: string }): string;
 }
 
+/** 会话摘要的最小面。 */
+export interface SessionSummaryFace {
+  readonly displayTitle?: string;
+  readonly title?: string;
+  readonly parentId?: string;
+  readonly origin?: string;
+  readonly running?: boolean;
+}
+
+/** `ctx.sessions.list` 的最小面。 */
+export interface SessionListFace {
+  getSnapshot?(): { readonly byId?: Readonly<Record<string, SessionSummaryFace>> };
+  subscribe?(listener: () => void): () => void;
+}
+
+/** `ctx.sessions` 服务面。 */
+export interface SessionsFace {
+  readonly list?: SessionListFace;
+}
+
 /** 浏览器插件 context 的最小切面。 */
 export interface ClientCtx {
   effect(fn: () => (() => void) | void, label?: string): void;
@@ -56,6 +76,7 @@ export interface ClientCtx {
   ): { dispose?: () => void } | void;
   slots?: SlotsLike;
   locale?: LocaleFace;
+  sessions?: SessionsFace;
   logger?: unknown;
 }
 
