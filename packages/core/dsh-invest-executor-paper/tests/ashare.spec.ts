@@ -12,6 +12,7 @@ describe('A 股通用规则', () => {
   it('科创板 200 股起、1 股递增，创业板仍是 100 股整手', () => {
     expect(isStarMarket('688001')).toBe(true);
     expect(isStarMarket('689009')).toBe(true);
+    expect(isStarMarket('688001.SH')).toBe(true);
     expect(isChiNext('300750')).toBe(true);
     expect(starQuantityRuleOf('688001')).toEqual({ minQty: 200, stepSize: 1 });
     expect(starQuantityRuleOf('300750')).toBeUndefined();
