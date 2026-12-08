@@ -42,8 +42,9 @@ A 股模拟盘已经有板块涨跌停、100 股整手、T+1、佣金/过户费/
 - `maxPositionNotional = max(配置值, maxOrderNotional)`
 - `maxDailyNotional = max(配置值, maxOrderNotional)`
 
-这条约束覆盖策略创建/读取、会话冻结策略与 `executor.create` 的显式 policies。
-它修掉的是「单笔 10 万、持仓 300」这种自相矛盾的配置，不改变上限的方向。
+这条约束落在策略的创建/更新/读取规整上，也落在 `paperRiskLimitsOf` 的推导上；
+**已冻结的会话策略不在读时放宽** —— 冻结就是冻结，要改上限就新建会话。它修掉的是
+「单笔 10 万、持仓 300」这种自相矛盾的配置，不改变上限的方向。
 
 ### 3.2 模拟会话的默认上限
 
