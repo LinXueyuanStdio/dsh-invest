@@ -247,7 +247,6 @@
         <span class="chip ok">新包 <b>dsh-invest-schedule</b></span>
         <span class="chip">宿主参照 <b>deepseek-harness 0.2.2-rc.3</b></span>
         <span class="chip">domain <b>dsh_invest_schedule</b></span>
-        <span class="chip warn">宿主页开关：实验</span>
       </div>
 
       <section id="boundary">
@@ -551,9 +550,8 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
         </table>
         <div class="note warn">
           <b>所以本卡不做投影：</b>有 slot 才投影，没有就只让<b>命中去建宿主任务</b>
-          （<code>delivery: 'host'</code>）。全局开关 <code>hostPage</code> 已从 localStorage 移进
-          插件配置（host 侧可读的 volatile 字段）：它现在管的是“允许不允许宿主投递”，
-          而不是一个画不出来的宿主页行。旧开关只影响展示的说法随之作废。
+          （<code>delivery: 'host'</code>）。宿主投递没有全局开关，唯一前提是宿主装配了
+          <code>ctx.schedule</code>。
         </div>
         <p>
           不采用“注册 <code>main/schedules</code> 抢占宿主页面”的做法：那会替换掉宿主的任务管理页，
@@ -653,7 +651,7 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           </tbody>
         </table>
         <div class="note warn">
-          宿主没装配 <code>ctx.schedule</code>，或全局 <code>hostPage</code> 关闭时，
+          宿主没装配 <code>ctx.schedule</code> 时，
           <code>delivery: 'host'</code> 在<b>创建时</b>就拒绝并说明，不静默降级成 inbox。
           宿主投递必须是真实任务；invest 任务不会被投影成宿主任务。
         </div>
@@ -734,9 +732,9 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
         <h3>界面与动作</h3>
         <p>
           「我的 → 价格预警」独立二级页：列表/状态、编辑器、详情（最近命中）。
-          投递沿用 <code>inbox | host</code> 与 <code>hostPage</code>；host 是真实的
+          投递沿用 <code>inbox | host</code>；host 是真实的
           <code>ctx.schedule.create</code> 任务。动作是
-          <code>me.schedule.alert.*</code>，路由是
+          <code>me.schedule.price-alert.*</code>，路由是
           <code>/dsh-invest-schedule/alerts</code>。
         </p>
 
@@ -774,7 +772,6 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
                   <span class="s">连续失败 5 次 · event-alert</span><span class="s">3 小时前</span>
                 </div>
               </div>
-              <p class="small">宿主投递开关在「自动化任务」页；事件提醒与价格预警共用它。</p>
             </div>
             <div class="demo-detail">
               <div class="demo-head"><h4>业绩预告</h4><span class="badge ok">已开启</span></div>

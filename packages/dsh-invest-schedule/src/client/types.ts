@@ -61,23 +61,3 @@ export interface ClientCtx {
 
 /** 页面 props 的再导出。 */
 export type SchedulePageProps<P = unknown> = PageRenderProps<P>;
-
-/** `configForms` 快照。 */
-export interface SettingsSnapshot {
-  readonly status?: string;
-  readonly value?: unknown;
-  readonly writable?: boolean;
-}
-
-/** 绑定到某个设置命名空间的表单。 */
-export interface SettingsScopeLike {
-  getSnapshot(): SettingsSnapshot;
-  subscribe(listener: () => void): () => void;
-  set(field: string, value: unknown): Promise<unknown>;
-}
-
-/** `ctx.configForms` 服务面。 */
-export interface ConfigFormsFace {
-  get(namespace: string): SettingsScopeLike;
-  whileServed(namespaces: readonly string[], register: () => () => void): () => void;
-}

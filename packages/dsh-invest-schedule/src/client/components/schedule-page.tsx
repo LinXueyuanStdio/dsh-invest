@@ -12,7 +12,6 @@ import { PageHeader } from 'dsh-invest/client';
 import { Plus } from 'lucide-react';
 import type { ScheduleFilter, ScheduleStatus, ScheduleTaskView } from '../../shared/schedule.ts';
 import { EVENT_ALERT_HANDLER, eventAlertPayloadSchema } from '../../shared/event-alert.ts';
-import { useHostPageSettings, type HostPageSettingsStore } from '../settings.ts';
 import type { DeclaredScheduleStatus, DeclaredScheduleSummary } from '../../shared/declared.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import {
@@ -37,7 +36,6 @@ import type { ScheduleStore } from '../store.ts';
 /** 页面注入。 */
 export interface SchedulePageInjected {
   readonly store: ScheduleStore;
-  readonly settings: HostPageSettingsStore;
   readonly localeSource: LocaleSource;
   /** 事件提醒页只列 event-alert；自动化任务页排除它。 */
   readonly scope?: 'schedule' | 'event-alert';
@@ -98,7 +96,7 @@ function railOf(iso: string | undefined, now: number, locale: string | undefined
  * @returns 页面元素。
  */
 export function SchedulePage(props: SchedulePageProps): ReactElement {
-  const { store, settings, localeSource, onOpenTask, onOpenDeclared, onNewTask } = props;
+  const { store, localeSource, onOpenTask, onOpenDeclared, onNewTask } = props;
   const isEventScope = props.scope === 'event-alert';
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const localeFace = useSyncExternalStore(localeSource.subscribe, localeSource.getSnapshot);
@@ -118,7 +116,6 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
 
   const [filter, setFilter] = useState<ScheduleFilter>('active');
   const [search, setSearch] = useState('');
-  const hostPage = useHostPageSettings(settings);
   const [now, setNow] = useState(() => Date.now());
 
   // 打开页面时补一次目录读取：初始请求可能早于宿主路由就绪。
@@ -207,10 +204,6 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
       }))
       .filter((group) => group.tasks.length > 0);
   }, [ordered, filter]);
-
-  const toggleHostPage = (): void => {
-    void settings.setHostPage(!hostPage.hostPage);
-  };
 
   const searchActive = search.trim() !== '';
   const noOwnTasks = ownTasks.length === 0;
@@ -355,25 +348,6 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
         )}
 
         </div>
-
-        {!isEventScope && <div className="dsh-invest-schedule-settings" data-testid="schedule-settings">
-          <span className="dsh-invest-schedule-settings-label">{t('settings.hostPage')}</span>
-          {hostPage.status === 'unavailable' && (
-            <span className="dsh-invest-schedule-note" data-tone="warn">{t('settings.unavailable')}</span>
-          )}
-          {hostPage.status !== 'unavailable' && (
-            <span className="dsh-invest-schedule-note">{t('settings.hostPage.hint')}</span>
-          )}
-          <button
-            type="button"
-            role="switch"
-            aria-checked={hostPage.status === 'ready' && hostPage.hostPage}
-            aria-label={t('settings.hostPage')}
-            className="dsh-invest-schedule-switch"
-            disabled={hostPage.status !== 'ready' || !hostPage.writable}
-            onClick={toggleHostPage}
-          />
-        </div>}
       </div>
     </div>
   );

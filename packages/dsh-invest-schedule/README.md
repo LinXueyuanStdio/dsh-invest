@@ -203,7 +203,7 @@ mux 端口比 invest 服务晚到时会短暂重试。这个 toast 是**页面�
   点一行进**任务详情页**：下次触发、倒计时、规则原文、执行/暂停/删除、执行历史与命中；
   新建/编辑走事件编辑器（标的 symbol picker、查询、节奏、来源、关键词/prompt、投递）。
 - **自动化任务（schedule）**：只列非 `event-alert` 的任务与只读的「应用内置」；
-  宿主页开关留在这页。没有可新建的非事件处理器时不显示「新建」。
+  没有可新建的非事件处理器时不显示「新建」。
 - **价格预警（price-alerts）**：状态徽章、最近收盘/最近触发、筛选与搜索；详情列规则、
   运行时状态与最近命中；编辑器填标的、方向、价位、周期、投递与工作区。
 
@@ -217,7 +217,7 @@ mux 端口比 invest 服务晚到时会短暂重试。这个 toast 是**页面�
 `list` 只列事件提醒。动作只操作持久任务，不暴露 `declare` / `define`。
 
 价格预警一组 `me.schedule.price-alert.{list,create,update,pause,resume,remove,lastEvent}`；
-`create` 的 `delivery: 'host'` 在写入前检查 `hostPage` 与 `ctx.schedule`。
+`create` 的 `delivery: 'host'` 在写入前检查 `ctx.schedule`。
 
 ## 路由
 
@@ -228,8 +228,6 @@ mux 端口比 invest 服务晚到时会短暂重试。这个 toast 是**页面�
 ## 已知限制
 
 - 任务与运行记录分两条写；崩在中间会重跑同一个发生时点。处理器必须幂等。
-- 宿主页开关目前不会在宿主页产生行：`ui-schedule` 的 `main/schedules` 是整页注册，
-  没有行级 slot 或外部投影服务。
 - 运行记录每个任务保留最近 50 条。
 - 价格预警一条规则、周期不含日线、不补发停机期间错过的穿线；运行时状态不落盘，
   重启后从最后一根已收盘 bar 重新播种。

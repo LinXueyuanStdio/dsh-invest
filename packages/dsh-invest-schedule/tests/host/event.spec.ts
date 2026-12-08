@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
 import { ScheduleService } from '../../src/host/service.ts';
 import {
-  EventWatchError,
   EventWatchRuntime,
   parseVerdicts,
   type EventLlmLike,
@@ -47,7 +46,6 @@ function harness(options: {
   readonly sources?: readonly EventSource[];
   readonly llm?: EventLlmLike;
   readonly host?: HostScheduleLike;
-  readonly hostPage?: boolean;
   readonly clock?: FakeClock;
 } = {}): Harness {
   const clock = options.clock ?? new FakeClock(Date.parse(AT));
@@ -71,7 +69,6 @@ function harness(options: {
     reads: () => undefined,
     llm: () => options.llm,
     hostSchedule: () => host,
-    hostPage: () => options.hostPage ?? true,
     now: () => clock.now,
     randomId: (() => { let next = 0; return () => `r-${String(++next)}`; })(),
     warn: () => {},
@@ -279,7 +276,6 @@ describe('事件提醒运行时', () => {
     ];
     const test = harness({
       sources: [sourceOf('fake:news', candidates, calls)],
-      hostPage: true,
     });
     const watch = spec({ delivery: 'host', judge: { keywords: ['预增'] } });
     const task = await createTask(test, watch);
@@ -304,29 +300,17 @@ describe('事件提醒运行时', () => {
     expect(bound.hostCalls[0]?.['target']).toEqual({ kind: 'session', sessionId: 'sess-1' });
   });
 
-  it('delivery=host：宿主没装配 ctx.schedule 或全局关闭时，subscribe 直接拒绝', async () => {
+  it('delivery=host：宿主没装配 ctx.schedule 时 subscribe 直接拒绝', async () => {
     const noHost = harness();
     const runtime = new EventWatchRuntime({
       service: noHost.service,
       reads: () => undefined,
       llm: () => undefined,
       hostSchedule: () => undefined,
-      hostPage: () => true,
       now: () => noHost.clock.now,
       warn: () => {},
     });
-    expect(() => runtime.subscribe(spec({ delivery: 'host' }))).toThrow(EventWatchError);
-
-    const off = new EventWatchRuntime({
-      service: noHost.service,
-      reads: () => undefined,
-      llm: () => undefined,
-      hostSchedule: () => ({ async create() { return { id: 'x' }; } }),
-      hostPage: () => false,
-      now: () => noHost.clock.now,
-      warn: () => {},
-    });
-    expect(() => off.subscribe(spec({ delivery: 'host' }))).toThrow(expect.objectContaining({ code: 'host-disabled' }));
+    expect(() => runtime.subscribe(spec({ delivery: 'host' }))).toThrow(expect.objectContaining({ code: 'host-unavailable' }));
   });
 
   it('subscribe 落成 handler=event-alert 的任务，list 读回 spec', async () => {

@@ -60,21 +60,20 @@ function make(options: {
   readonly seed?: readonly InvestMarketWatchBar[];
   readonly support?: MarketWatchSupport;
   readonly readError?: Error;
-  readonly host?: { create(request: unknown): Promise<unknown> } | undefined;
-  readonly hostPage?: boolean;
+  readonly host?: { create(request: unknown): Promise<unknown> };
+  readonly noHost?: boolean;
 } = {}) {
   const clock = new FakeClock(options.now ?? BASE);
   const domain = new FakeDomain();
   const watch = watchOf(options);
   const hostCalls: unknown[] = [];
-  const host = options.host ?? {
+  const host = options.noHost === true ? undefined : options.host ?? {
     async create(request) { hostCalls.push(request); return { id: 'host-1' }; },
   };
   const service = new PriceAlertService({
     domain: domain as unknown as Domain<ScheduleDomain>,
     marketWatch: () => watch,
     hostSchedule: () => host,
-    hostPage: () => options.hostPage ?? true,
     now: () => clock.now,
     timers: clock.timersPort,
     randomId: (() => { let next = 0; return () => `id-${String(++next)}`; })(),
@@ -164,7 +163,7 @@ describe('PriceAlertService', () => {
     service.dispose();
   });
 
-  it('delivery=host 建真实宿主任务；hostPage=false 创建时拒绝', async () => {
+  it('delivery=host 建真实宿主任务；没有 ctx.schedule 创建时拒绝', async () => {
     const { service, watch, hostCalls } = make({ seed: [bar(BASE - 2 * MINUTE, 98), bar(BASE - MINUTE, 99)] });
     const created = await service.create(input({ delivery: 'host', sessionId: 'sess-1' }));
     if (!created.ok) throw new Error('create failed');
@@ -174,7 +173,7 @@ describe('PriceAlertService', () => {
     expect(service.view(created.value.record.id)?.hits[0]).toMatchObject({ delivery: 'host', deliveryRef: 'host-1' });
     service.dispose();
 
-    const off = make({ hostPage: false });
+    const off = make({ noHost: true });
     const rejected = await off.service.create(input({ delivery: 'host' }));
     expect(rejected).toMatchObject({ ok: false, code: 'invalid-input' });
     off.service.dispose();

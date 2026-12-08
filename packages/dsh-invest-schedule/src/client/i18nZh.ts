@@ -134,10 +134,6 @@ export const DICT_ZH = {
   'storage.unavailable': '任务存储还没就绪，暂时不能新建或修改任务。',
   'error.load': '读取失败：{message}',
 
-  'settings.hostPage': '允许宿主投递',
-  'settings.hostPage.hint': '全局开关；关闭后 delivery=host 的订阅在创建时被拒绝。',
-  'settings.unavailable': '宿主没有提供这个插件的设置（不能读也不能改）。',
-
   'form.event.section': '事件订阅',
   'form.event.judge.section': '判定',
   'form.event.delivery.section': '投递',
@@ -165,7 +161,6 @@ export const DICT_ZH = {
   'form.event.delivery.inbox': '只记录（inbox）',
   'form.event.delivery.host': '发到会话（host）',
   'form.event.invalid': '事件订阅参数不合法',
-  'form.event.hostDisabled': '宿主投递已被全局关闭，或宿主没有装配 ctx.schedule',
 
   'hits.title': '命中',
   'hits.summary': '最近 {count} 条',

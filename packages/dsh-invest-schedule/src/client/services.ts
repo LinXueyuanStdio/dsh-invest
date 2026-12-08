@@ -6,7 +6,7 @@
  * @module dsh-invest-schedule/client/services
  */
 
-import type { ClientCtx, ConfigFormsFace, LocaleFace, PagesFace, SlotsLike } from './types.ts';
+import type { ClientCtx, LocaleFace, PagesFace, SlotsLike } from './types.ts';
 
 /** 把未知值收窄成普通对象(数组不算)。 */
 export function asRecord(value: unknown): Record<string, unknown> | null {
@@ -42,12 +42,4 @@ export function pagesOf(value: unknown): PagesFace | undefined {
   if (typeof pages['register'] !== 'function') return undefined;
   if (typeof pages['open'] !== 'function') return undefined;
   return pages as unknown as PagesFace;
-}
-
-/** `ctx.configForms`。 */
-export function configFormsFaceOf(value: unknown): ConfigFormsFace | undefined {
-  const face = asRecord(value);
-  if (face === null) return undefined;
-  if (typeof face['get'] !== 'function' || typeof face['whileServed'] !== 'function') return undefined;
-  return value as ConfigFormsFace;
 }

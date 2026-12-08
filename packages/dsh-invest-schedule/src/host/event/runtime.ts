@@ -48,8 +48,6 @@ export interface EventWatchRuntimeOptions {
   readonly reads: () => InvestReadsService | undefined;
   readonly llm: () => EventLlmLike | undefined;
   readonly hostSchedule: () => HostScheduleLike | undefined;
-  /** 插件配置里的全局宿主投递开关。 */
-  readonly hostPage: () => boolean;
   readonly now?: () => number;
   readonly randomId?: () => string;
   readonly warn?: (message: string) => void;
@@ -61,7 +59,7 @@ export interface EventWatchRuntimeOptions {
 /** 订阅失败。 */
 export class EventWatchError extends Error {
   constructor(
-    readonly code: 'bad-args' | 'host-unavailable' | 'host-disabled' | 'storage-unavailable' | 'conflict',
+    readonly code: 'bad-args' | 'host-unavailable' | 'storage-unavailable' | 'conflict',
     message: string,
   ) {
     super(message);
@@ -166,9 +164,6 @@ export class EventWatchRuntime {
     if (!parsed.success) throw new EventWatchError('bad-args', fieldMessage(parsed.error));
     const value = parsed.data;
     if (value.delivery === 'host') {
-      if (!this.options.hostPage()) {
-        throw new EventWatchError('host-disabled', '宿主投递已在插件设置里关闭(hostPage=false)');
-      }
       if (this.options.hostSchedule() === undefined) {
         throw new EventWatchError('host-unavailable', '宿主没有装配 ctx.schedule，不能创建宿主投递任务');
       }
@@ -522,7 +517,6 @@ export class EventWatchRuntime {
       at: candidate.at,
     }, {
       hostSchedule: this.options.hostSchedule,
-      hostPage: this.options.hostPage,
       now: this.now,
     });
   }

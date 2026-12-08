@@ -58,7 +58,6 @@ export interface PriceAlertServiceOptions {
   readonly domain: Domain<ScheduleDomain>;
   readonly marketWatch: () => InvestMarketWatch | undefined;
   readonly hostSchedule: () => HostScheduleLike | undefined;
-  readonly hostPage: () => boolean;
   readonly now?: () => number;
   readonly timers?: ScheduleTimers;
   readonly randomId?: () => string;
@@ -375,9 +374,6 @@ export class PriceAlertService {
 
   private validate(spec: PriceAlertSpec): { ok: false; code: PriceAlertErrorCode; message: string } | undefined {
     if (spec.delivery === 'host') {
-      if (!this.options.hostPage()) {
-        return { ok: false, code: 'invalid-input', message: 'delivery: 宿主投递已在插件设置里关闭(hostPage=false)' };
-      }
       if (this.options.hostSchedule() === undefined) {
         return { ok: false, code: 'invalid-input', message: 'delivery: 宿主没有装配 ctx.schedule' };
       }
@@ -657,7 +653,6 @@ export class PriceAlertService {
         at: isoOf(bar.time),
       }, {
         hostSchedule: this.options.hostSchedule,
-        hostPage: this.options.hostPage,
         now: this.now,
       })
       : { delivery: 'inbox' as const };
