@@ -77,6 +77,7 @@ function keyText(key: unknown): string {
 
 /** 订阅帧 → 给 agent 的一条 user message；只带这一帧，不拼完整日志。 */
 export function injectionBodyOf(delivery: MuxSubscriptionDelivery): string {
+  if (delivery.text !== undefined) return bodyOf(delivery.text);
   const at = delivery.meta === undefined || delivery.meta.asOf === undefined
     ? ''
     : ` @ ${new Date(delivery.meta.asOf).toISOString()}`;

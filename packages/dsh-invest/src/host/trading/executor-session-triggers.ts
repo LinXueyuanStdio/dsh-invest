@@ -17,6 +17,8 @@ export interface TriggerFire {
   readonly occurrenceKey: string;
   readonly at: number;
   readonly generation: number;
+  /** 世界说过什么（穿价时的收盘价等）；投递要把它带给 agent。 */
+  readonly evidence?: Readonly<Record<string, unknown>>;
 }
 
 export interface TriggerState {
