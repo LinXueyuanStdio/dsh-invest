@@ -158,6 +158,19 @@ function addUsage(total: AiUsage, next: AiUsage | undefined): AiUsage {
   return sum;
 }
 
+/**
+ * 一次调用的输出预算。
+ *
+ * 模型先写一段推理再给 JSON;固定的 400 在 each 模式下会把部分回复截断在
+ * 收尾括号之前(实测 15 个标的的「涨/跌」两列各有 3 行 not-json)。按模式与
+ * 标的数给足,group 模式再随行数线性加。
+ */
+function maxTokensOf(metric: WatchlistAiMetric, itemCount: number): number {
+  return metric.mode === 'group'
+    ? Math.min(6_000, AI_LIMITS.maxTokens + itemCount * 80)
+    : AI_LIMITS.maxTokens;
+}
+
 /** 一次纯文本调用。 */
 async function callText(
   options: AiComputeOptions,
@@ -165,6 +178,7 @@ async function callText(
   user: string,
   tools: boolean,
   signal: AbortSignal,
+  maxTokens: number,
 ): Promise<ModelCall> {
   let text = '';
   let usage: AiUsage = { inputTokens: 0, outputTokens: 0 };
@@ -175,7 +189,7 @@ async function callText(
     messages: [{ role: 'user', content: [{ type: 'text', text: user }] }],
     ...(tools ? { tools: WEB_TOOL_SCHEMAS } : {}),
     temperature: 0.2,
-    maxTokens: AI_LIMITS.maxTokens,
+    maxTokens,
     signal,
   })) {
     const type = chunk['type'];
@@ -217,7 +231,7 @@ async function callWithWeb(
       messages,
       tools: WEB_TOOL_SCHEMAS,
       temperature: 0.2,
-      maxTokens: AI_LIMITS.maxTokens,
+      maxTokens: maxTokensOf(options.metric, options.items.length),
       signal,
     })) {
       const type = chunk['type'];
@@ -297,6 +311,41 @@ function jsonOf(text: string): unknown {
   const end = text.lastIndexOf('}');
   if (start < 0 || end <= start) throw new Error('not-json');
   return JSON.parse(text.slice(start, end + 1));
+}
+
+/** 从回复里取值:先按 JSON 契约,失败时容忍裸数字/裸文本。 */
+function valueOfReply(text: string, kind: WatchlistAiMetric['kind']): unknown {
+  try {
+    const parsed = jsonOf(text);
+    if (isRecord(parsed) && 'value' in parsed) return parsed['value'];
+  } catch {
+    /* 落到下面的宽容路径 */
+  }
+  const trimmed = text.trim();
+  if (kind === 'number') {
+    // 只接受「整段就是一个数」的裸回复;散文里的数字可能是涨跌幅,猜错比报错更糟。
+    const match = /^-?\d+(?:\.\d+)?\s*%?$/.exec(trimmed);
+    if (match !== null) return Number(match[0].replace('%', '').trim());
+    return undefined;
+  }
+  return [...trimmed].length <= AI_TEXT_MAX ? trimmed : undefined;
+}
+
+/** group 模式的回复:JSON 对象里的 values,或一个裸数组。 */
+function valuesOfReply(text: string): unknown {
+  try {
+    const parsed = jsonOf(text);
+    if (isRecord(parsed)) return parsed['values'];
+  } catch {
+    /* 落到裸数组 */
+  }
+  try {
+    const parsed: unknown = JSON.parse(text.trim());
+    if (Array.isArray(parsed)) return parsed;
+  } catch {
+    /* 保持 undefined */
+  }
+  return undefined;
 }
 
 function errorText(error: unknown): string {
@@ -409,12 +458,10 @@ async function computeEach(options: AiComputeOptions, signal: AbortSignal): Prom
       try {
         const result = options.metric.web === true
           ? await callWithWeb({ ...options, items: [item] }, call.signal)
-          : await callText(options, SYSTEM_PROMPT, userPrompt(options.metric, [item], options.locale), false, call.signal);
+          : await callText(options, SYSTEM_PROMPT, userPrompt(options.metric, [item], options.locale), false, call.signal, maxTokensOf(options.metric, 1));
         usage = addUsage(usage, result.usage);
         calls += result.calls;
-        const parsed = jsonOf(result.text);
-        const raw = isRecord(parsed) ? parsed['value'] : undefined;
-        const value = textValue(raw, options.metric.kind);
+        const value = textValue(valueOfReply(result.text, options.metric.kind), options.metric.kind);
         values.push({ membershipId: item.membershipId, ...value });
         if (value.error !== undefined) errors.push(value.error);
       } catch (error) {
@@ -442,9 +489,8 @@ async function computeGroup(options: AiComputeOptions, signal: AbortSignal): Pro
   try {
     const result = options.metric.web === true
       ? await callWithWeb(options, call.signal)
-      : await callText(options, SYSTEM_PROMPT, userPrompt(options.metric, options.items, options.locale), false, call.signal);
-    const parsed = jsonOf(result.text);
-    const raw = isRecord(parsed) ? parsed['values'] : undefined;
+      : await callText(options, SYSTEM_PROMPT, userPrompt(options.metric, options.items, options.locale), false, call.signal, maxTokensOf(options.metric, options.items.length));
+    const raw = valuesOfReply(result.text);
     if (!Array.isArray(raw)) throw new Error('missing-values');
     const aligned = alignGroup(raw, options.items, options.metric.kind);
     const values: AiComputedValue[] = options.items.map((item) => {

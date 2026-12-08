@@ -166,7 +166,9 @@ export function createAiService(deps: AiServiceDeps): AiService {
     for (const column of columns) {
       const hashes = column.metrics.map((metric) => aiDefinitionHash(metric));
       const values = byColumn.get(column.id) ?? [];
-      if (values.some((value) => hashes[value.metricIndex] !== undefined && value.definitionHash !== hashes[value.metricIndex])) {
+      if (values.some((value) => (value.status !== 'error' || value.computedAt > 0)
+        && hashes[value.metricIndex] !== undefined
+        && value.definitionHash !== hashes[value.metricIndex])) {
         stale.push(column.id);
       }
     }
