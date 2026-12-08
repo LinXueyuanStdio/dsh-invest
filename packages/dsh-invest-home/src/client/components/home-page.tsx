@@ -32,7 +32,6 @@ import {
   type UIEvent as ReactUIEvent,
 } from 'react';
 import { Bell, Search } from 'lucide-react';
-import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   readAccountSnapshot,
   subscribeAccount,
@@ -41,7 +40,7 @@ import {
   type InvestHomeRegistry,
 } from '../account.ts';
 import type { InvestPagesApi, RenderSlot } from 'dsh-invest/client/service';
-import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle } from 'dsh-invest/client';
+import { OutboxDialog, openSymbolSearchSurface, useOutboxUnread, type SymbolSearchSurfaceHandle } from 'dsh-invest/client';
 import { HOME_TABS_SLOT } from '../constants.ts';
 import { HomeSymbolSearch } from '../discover/symbol-search.tsx';
 import { translateWith, type LocaleSource, type Translate } from '../i18n.ts';
@@ -131,6 +130,7 @@ function domId(base: string, part: string): string {
 export function HomePage(props: HomePageProps): ReactElement {
   const { registry } = props;
   const t: Translate = (key, params) => translateWith(props.localeSource, key, params);
+  const unread = useOutboxUnread();
   const rootRef = useRef<HTMLDivElement | null>(null);
   /** 页头内容:视差只写它,不写滚动容器(自定义属性会继承给整页)。 */
   const heroRef = useRef<HTMLDivElement | null>(null);
@@ -348,7 +348,12 @@ export function HomePage(props: HomePageProps): ReactElement {
         'aria-label': t('messages.open'),
         'aria-expanded': disclosure === 'messages',
         onClick: () => { toggle('messages'); },
-      }, createElement(Bell, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })))),
+      },
+      createElement(Bell, { size: 17, strokeWidth: 1.75, 'aria-hidden': true }),
+      unread > 0
+        ? createElement('span', { className: 'dsh-invest-home-icon-badge', 'aria-hidden': true },
+          unread > 99 ? '99+' : String(unread))
+        : null))),
 
   update === undefined ? null : createElement(UpdateBanner, { update, t }),
 
@@ -365,15 +370,12 @@ export function HomePage(props: HomePageProps): ReactElement {
     })
     : null,
 
-  disclosure === 'messages'
-    ? createElement(Modal, {
-      open: true,
-      title: t('messages.title'),
-      closeLabel: t('messages.close'),
-      onClose: () => { setDisclosure(null); },
-      className: 'dsh-invest-home-messages-dialog',
-    }, createElement('div', { className: 'dsh-invest-home-messages-empty' }, t('messages.empty')))
-    : null,
+  createElement(OutboxDialog, {
+    open: disclosure === 'messages',
+    t: props.symbolT,
+    ...(props.locale === 'zh' || props.locale === 'en' ? { locale: props.locale } : {}),
+    onClose: () => { setDisclosure(null); },
+  }),
 
   hasTabs
     ? createElement(TabStrip, {

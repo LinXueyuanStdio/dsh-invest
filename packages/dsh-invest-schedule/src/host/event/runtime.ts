@@ -7,7 +7,7 @@
  * @module dsh-invest-schedule/host/event/runtime
  */
 
-import type { InvestReadsService } from 'dsh-invest';
+import type { InvestOutboxService, InvestReadsService } from 'dsh-invest';
 import type { ScheduleHandlerInput, ScheduleService } from '../service.ts';
 import {
   deliverToAgentSessions,
@@ -57,6 +57,8 @@ export interface EventWatchRuntimeOptions {
   readonly randomId?: () => string;
   readonly warn?: (message: string) => void;
   readonly judgeTimeoutMs?: number;
+  /** 消息中心；缺席时命中只落 hits，界面靠详情页回看。 */
+  readonly outbox?: () => InvestOutboxService | undefined;
   /** 额外的事件源（例如测试替身）；内置三个始终先注册。 */
   readonly sources?: readonly EventSource[];
 }
@@ -505,6 +507,37 @@ export class EventWatchRuntime {
       : [];
     const hit: EventHit = eventHitSchema.parse({ ...base, deliveries });
     await this.options.service.recordHit(hit);
+    const outbox = this.options.outbox?.();
+    if (outbox !== undefined) {
+      const zh = spec.locale !== 'en';
+      const subject = spec.subjects?.[0];
+      const summary = one.candidate.summary?.trim() ?? '';
+      try {
+        outbox.push({
+          kind: 'event-alert',
+          severity: 'warning',
+          title: one.candidate.title,
+          body: [`${zh ? '订阅' : 'Watch'} ${spec.title}`, summary.length > 120 ? `${summary.slice(0, 119)}…` : summary]
+            .filter((part) => part !== '')
+            .join(' · '),
+          at: hit.at,
+          source: 'dsh-invest-schedule',
+          dedupeKey: `event-hit:${hit.id}`,
+          refs: {
+            taskId,
+            hitId: hit.id,
+            ...(subject === undefined ? {} : {
+              venue: subject.venue,
+              ticker: subject.ticker,
+              ...(subject.market === undefined ? {} : { market: subject.market }),
+            }),
+            ...(one.candidate.url === undefined ? {} : { url: one.candidate.url }),
+          },
+        });
+      } catch (error) {
+        this.warn(`event alert ${taskId} outbox push failed: ${describeError(error)}`);
+      }
+    }
     return hit;
   }
 

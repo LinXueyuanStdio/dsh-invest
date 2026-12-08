@@ -11,7 +11,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Domain, KvTable } from '@deepseek-ai/dsh-storage-domain';
-import type { InvestAlertEventType, InvestAlertStream, InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent, InvestMarketWatchSubject } from 'dsh-invest';
+import type { InvestAlertEventType, InvestAlertStream, InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent, InvestMarketWatchSubject, InvestOutboxService } from 'dsh-invest';
 import type { ScheduleDomain } from '../domain.ts';
 import { deliverToAgentSessions, type SessionDeliveryDeps } from '../session-delivery.ts';
 import { normalizeAgentSessionIds } from '../../shared/delivery.ts';
@@ -68,6 +68,8 @@ export interface PriceAlertServiceOptions {
   readonly isWorkspaceAvailable?: (workspace: string) => boolean | undefined;
   /** 预警事件流；缺席时界面只有首读。 */
   readonly alertStream?: () => InvestAlertStream | undefined;
+  /** 消息中心；缺席时命中只落 price_hits，界面靠轮询历史。 */
+  readonly outbox?: () => InvestOutboxService | undefined;
 }
 
 /** 运行时状态。 */
@@ -683,6 +685,34 @@ export class PriceAlertService {
     }
     rt.lastEvent = hit;
     this.publish('hit', id, { title: record.title, rule: record.rule, hit });
+    const outbox = this.options.outbox?.();
+    if (outbox !== undefined) {
+      const zh = record.locale !== 'en';
+      const direction = record.rule.direction === 'above'
+        ? (zh ? '上穿' : 'above')
+        : (zh ? '下穿' : 'below');
+      try {
+        outbox.push({
+          kind: 'price-alert',
+          severity: 'warning',
+          title: record.title,
+          body: `${record.rule.ticker} ${direction} ${String(level)} · ${record.rule.timeframe} ${zh ? '收盘' : 'close'} ${String(bar.close)}`,
+          at: hit.createdAt,
+          source: 'dsh-invest-schedule',
+          dedupeKey: `price-hit:${hit.id}`,
+          refs: {
+            venue: record.rule.venue,
+            ticker: record.rule.ticker,
+            ...(record.rule.marketType === undefined ? {} : { market: record.rule.marketType }),
+            alertId: id,
+            hitId: hit.id,
+            name: record.title,
+          },
+        });
+      } catch (error) {
+        this.warn(`price alert ${id} outbox push failed: ${errorOf(error)}`);
+      }
+    }
   }
 
   /** 发一条预警事件；没有事件流时静默。 */

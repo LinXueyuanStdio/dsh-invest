@@ -42,9 +42,6 @@ export const DICT_ZH = {
   'search.unavailableHint': '还没有可用的搜索来源。',
 
   'messages.open': '消息',
-  'messages.title': '消息',
-  'messages.empty': '没有新的消息',
-  'messages.close': '关闭消息',
 
   'tabs.label': '首页内容标签',
   'tabs.empty': '还没有内容来源',

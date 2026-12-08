@@ -27,6 +27,7 @@ const SCAN = [
   { file: 'src/host/trading/routes.ts', prefix: '/trading' },
   { file: 'src/host/lake/routes.ts', prefix: '' },
   { file: 'src/host/watchlist/routes.ts', prefix: '' },
+  { file: 'src/host/outbox/routes.ts', prefix: '' },
   { file: 'src/host/catalog/routes.ts', prefix: '' },
   { file: 'src/host/detail/routes.ts', prefix: '' },
   { file: 'src/host/invest/datasets/routes.ts', prefix: '' },

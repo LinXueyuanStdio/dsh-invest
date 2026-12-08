@@ -76,6 +76,10 @@ export const HTTP_ROUTES = [
   { methods: ['POST'], path: '/watchlist/quotes', group: 'watchlist' },
   { methods: ['GET'], path: '/watchlist/fields', group: 'watchlist' },
 
+  // ── outbox（消息中心） ────────────────────────────────────────────────
+  { methods: ['GET', 'POST'], path: '/outbox', group: 'outbox' },
+  { methods: ['POST'], path: '/outbox/read', group: 'outbox' },
+
   // ── dataset / 场景 ────────────────────────────────────────────────────
   { methods: ['GET'], path: '/datasets', group: 'datasets' },
   { methods: ['GET'], path: '/datasets/:id', group: 'datasets' },

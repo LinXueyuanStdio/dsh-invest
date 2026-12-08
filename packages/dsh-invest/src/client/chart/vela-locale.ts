@@ -43,6 +43,7 @@ export function velaLocaleOf(locale: LocaleId): string {
  */
 export const VELA_MESSAGES = {
   layout: msg('dsh-invest.vela.layout', DICT_EN['vela.action.layout']),
+  outbox: msg('dsh-invest.vela.outbox', DICT_EN['vela.action.outbox']),
   replay: msg('dsh-invest.vela.replay', DICT_EN['vela.action.replay']),
   replayFromHere: msg('dsh-invest.vela.replayFromHere', DICT_EN['vela.action.replayFromHere']),
   more: msg('dsh-invest.vela.more', DICT_EN['vela.action.more']),
@@ -67,6 +68,7 @@ export const VELA_MESSAGES = {
 /** 我们的消息的中文译文;英文就是每个 `msg()` 的 defaultMessage。 */
 const ZH: Readonly<Record<string, string>> = {
   'dsh-invest.vela.layout': DICT_ZH['vela.action.layout'],
+  'dsh-invest.vela.outbox': DICT_ZH['vela.action.outbox'],
   'dsh-invest.vela.replay': DICT_ZH['vela.action.replay'],
   'dsh-invest.vela.replayFromHere': DICT_ZH['vela.action.replayFromHere'],
   'dsh-invest.vela.more': DICT_ZH['vela.action.more'],

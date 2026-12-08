@@ -57,6 +57,7 @@ import type { QuotesDeltaFrame, QuotesRowsNeed } from '../quotes-api.ts';
 import type { WatchlistFieldDecl } from '../../shared/watchlist-fields.ts';
 import type { MuxClient, MuxFrameMeta, MuxNeed, MuxStreamStatus, MuxSubscription } from './client.ts';
 import type { InvestAlertEvent } from '../../shared/invest/alerts.ts';
+import { isOutboxMessage, type OutboxEvent } from '../../shared/invest/outbox.ts';
 import type { InvestAlertsHandlers } from '../invest/types.ts';
 
 /** `MarketStream` 消费方需要的六个成员。 */
@@ -1149,4 +1150,64 @@ export function installMuxWatchlistPort(port: WatchlistDocumentPort | undefined)
 /** 取页面级自选文档端口；没有 mux 时 undefined。 */
 export function muxWatchlistPort(): WatchlistDocumentPort | undefined {
   return installedWatchlist;
+}
+
+/** outbox 实时事件订阅面（mux `outbox` kind）。 */
+export interface OutboxPort {
+  subscribe(handlers: {
+    readonly onEvent: (event: OutboxEvent) => void;
+    readonly onStatus?: (connected: boolean) => void;
+  }): () => void;
+}
+
+/** 用 mux 连接订阅消息中心事件。 */
+export function createMuxOutboxPort(client: MuxClient): OutboxPort {
+  return {
+    subscribe(handlers) {
+      const sub = client.subscribe({ kind: 'outbox', key: {} }, {
+        onFrame(payload) {
+          const record = recordOf(payload);
+          if (record === undefined) return;
+          if (record['type'] === 'message') {
+            if (!isOutboxMessage(record['message'])) return;
+            handlers.onEvent({ type: 'message', message: record['message'] });
+            return;
+          }
+          if (record['type'] !== 'read') return;
+          const ids = Array.isArray(record['ids'])
+            ? record['ids'].filter((id): id is string => typeof id === 'string' && id !== '')
+            : undefined;
+          if (typeof record['readAt'] !== 'string') return;
+          handlers.onEvent({
+            type: 'read',
+            ...(ids === undefined ? {} : { ids }),
+            ...(record['all'] === true ? { all: true } : {}),
+            readAt: record['readAt'],
+          });
+        },
+        ...(handlers.onStatus === undefined ? {} : { onStatus: (status) => { handlers.onStatus?.(status === 'live'); } }),
+      });
+      return () => { sub.stop(); };
+    },
+  };
+}
+
+/** 页面级 outbox 端口单例。 */
+let installedOutbox: OutboxPort | undefined;
+
+/**
+ * 装上/卸下页面级 outbox 端口。
+ * @param port - 端口；undefined 表示卸下。
+ * @returns 幂等撤销（只摘自己装的那一个）。
+ */
+export function installMuxOutboxPort(port: OutboxPort | undefined): () => void {
+  installedOutbox = port;
+  return () => {
+    if (installedOutbox === port) installedOutbox = undefined;
+  };
+}
+
+/** 取页面级 outbox 端口；没有 mux 时 undefined（列表只剩本地缓存）。 */
+export function muxOutboxPort(): OutboxPort | undefined {
+  return installedOutbox;
 }

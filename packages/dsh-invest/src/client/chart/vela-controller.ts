@@ -97,6 +97,7 @@ import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
 import { createLiveGate, gateProvider, type LiveGate } from './live-gate.ts';
 import { observePanelVisibility } from '../panel-visibility.ts';
 import { createSymbolLabels, type SymbolLabels } from './symbol-labels.ts';
+import { publishChartAlert } from '../outbox/publish.ts';
 import { bareTickerOf } from './venue-market.ts';
 import { createChartSymbolSearchPanel, type ChartSymbolSearchPanelHandle, type ChartSymbolSearchPick } from './symbol-search/panel.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
@@ -528,6 +529,8 @@ export interface VelaControllerOptions {
   readonly workspaceInstruments?: Readonly<Record<string, ChartInstrument>>;
   /** 初始周期。 */
   readonly timeframe: string;
+  /** 图表 slug；脚本提醒的 refs 用它回到这张图。 */
+  readonly chartSlug?: string;
   /** 挂载时铺到图上的画线(刷新恢复)。 */
   readonly drawings?: Drawing[];
   /** 挂载时铺到图上的脚本指标(刷新恢复)。 */
@@ -642,6 +645,10 @@ export function createVelaController(
   let unsubscribeColorScheme: (() => void) | undefined;
   /** 顶栏/状态栏的显示名适配器(没给解析器时 undefined)。 */
   let symbolLabels: SymbolLabels | undefined;
+  /** 每个 cell 的脚本 alert 订阅，以及 cell 增删的接线。 */
+  const alertCellOffs = new Map<string, () => void>();
+  let offCellCreated: (() => void) | undefined;
+  let offCellDestroyed: (() => void) | undefined;
   /** 标的搜索弹窗(首次打开时惰性创建)。 */
   let symbolSearch: ChartSymbolSearchPanelHandle | undefined;
   /** 弹窗压着的 `dialog` 键位作用域;关闭时弹出。 */
@@ -1272,7 +1279,7 @@ export function createVelaController(
         // 预设的菜单,避免两个布局入口。
         topbar: {
           left: ['symbol', 'timeframes', 'dsh-invest.intraday', 'style', 'dsh-invest.layout', 'indicators', 'actions', 'undo-redo'],
-          right: ['actions', 'alerts', 'panels', 'screenshot', drawToolsActionId],
+          right: ['actions', 'dsh-invest.outbox', 'panels', 'screenshot', drawToolsActionId],
         },
         ...(storage === undefined
           ? {}
@@ -1359,6 +1366,41 @@ export function createVelaController(
         },
       });
       symbolLabels.refresh();
+      /*
+       * 脚本 alert 进入 outbox：每个 cell 一条订阅，cell 增删时重挂。Vela 自带的
+       * 顶栏铃铛只留详情图；主图页的「提醒」按钮由 outbox 接管，这一层保证换入口
+       * 不丢脚本提醒。
+       */
+      const attachCellAlerts = (): void => {
+        if (destroyed || workspace === undefined) return;
+        const live = new Set(workspace.cells().map((each) => each.id));
+        for (const [id, off] of alertCellOffs) {
+          if (live.has(id)) continue;
+          try { off(); } catch { /* cell 已随旧图销毁 */ }
+          alertCellOffs.delete(id);
+        }
+        for (const each of workspace.cells()) {
+          if (alertCellOffs.has(each.id)) continue;
+          const off = each.chart.on('alert', (alert) => {
+            const instrument = cellInstruments.get(each.id) ?? resolvedInstrumentOf(each, each.symbol);
+            publishChartAlert({
+              ...(alert.id === undefined ? {} : { id: alert.id }),
+              message: alert.message,
+              ...(alert.title === undefined ? {} : { title: alert.title }),
+              ...(alert.indicator === undefined ? {} : { indicator: alert.indicator }),
+              ...(instrument === undefined ? {} : { instrument }),
+              symbol: each.symbol,
+              timeframe: each.timeframe,
+              ...(options.chartSlug === undefined ? {} : { chartSlug: options.chartSlug }),
+              at: alert.time,
+            });
+          });
+          alertCellOffs.set(each.id, off);
+        }
+      };
+      attachCellAlerts();
+      offCellCreated = workspace.on('cell:created', () => { attachCellAlerts(); });
+      offCellDestroyed = workspace.on('cell:destroyed', () => { attachCellAlerts(); });
       mounted = true;
       /*
        * 插件贡献：注册表里的东西在这里接上 Vela，之后表变了就增量同步并重投影。
@@ -2050,6 +2092,14 @@ export function createVelaController(
       root = undefined;
       unsubscribeColorScheme?.();
       unsubscribeColorScheme = undefined;
+      offCellCreated?.();
+      offCellCreated = undefined;
+      offCellDestroyed?.();
+      offCellDestroyed = undefined;
+      for (const off of alertCellOffs.values()) {
+        try { off(); } catch { /* 图已销毁 */ }
+      }
+      alertCellOffs.clear();
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;

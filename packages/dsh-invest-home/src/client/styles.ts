@@ -176,6 +176,7 @@ export const HOME_CSS = `
 }
 
 .dsh-invest-home-icon {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -188,6 +189,24 @@ export const HOME_CSS = `
   color: var(--home-text-soft);
   background: transparent;
   cursor: pointer;
+}
+
+.dsh-invest-home-icon-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 15px;
+  height: 15px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--home-accent);
+  color: var(--dsw-alias-label-on-color, #fff);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-home-icon[aria-expanded='true'] {
@@ -1524,12 +1543,6 @@ export const HOME_CSS = `
 .dsh-invest-home-search-retry {
   align-self: flex-start;
   margin-top: 8px;
-}
-
-.dsh-invest-home-messages-empty {
-  padding: 6px 0 12px;
-  color: var(--home-text-soft);
-  font-size: 13px;
 }
 
 .dsh-invest-home-empty {

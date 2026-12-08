@@ -52,6 +52,7 @@ import { installTracePropagation } from './trace-context.ts';
 import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
 import { InvestToastHost } from './components/toast-host.tsx';
+import { outboxStore, startOutbox } from './outbox/singleton.ts';
 import { showDetailToast } from './notifications.ts';
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
@@ -114,6 +115,7 @@ import {
   createMuxDetailPort,
   createMuxExecutorPort,
   createMuxMarketPort,
+  createMuxOutboxPort,
   createMuxPortfoliosPort,
   createMuxQuotesPort,
   createMuxWatchlistPort,
@@ -122,9 +124,11 @@ import {
   installMuxDetailPort,
   installMuxExecutorPort,
   installMuxMarketPort,
+  installMuxOutboxPort,
   installMuxPortfoliosPort,
   installMuxQuotesPort,
   installMuxWatchlistPort,
+  muxOutboxPort,
   muxAlertsPort,
   muxDatasetPort,
   muxPortfoliosPort,
@@ -278,6 +282,12 @@ export function apply(ctx: ClientCtx): void {
     log.warn('ctx.inject 不可用,右侧栏 tab 未注册。');
     return;
   }
+
+  /*
+   * 消息中心：与外壳无关，先于页面挂载启动。第一次同步把 IndexedDB 里的缓存
+   * 立刻放进 store，之后由 mux `outbox` 实时合并。
+   */
+  ctx.effect(() => startOutbox({ warn: (message) => { log.warn(message); } }), 'dsh-invest: outbox');
 
   /*
    * 页面级外壳:连接、路径路由与 ready 握手都建在 `apply`(不是 tab 组件里),
@@ -672,6 +682,11 @@ export function apply(ctx: ClientCtx): void {
       const removeAlertsPort = mux === undefined
         ? undefined
         : installMuxAlertsPort(createMuxAlertsPort(mux));
+      // 消息中心：mux `outbox` kind；没有端口时列表只剩 IndexedDB 缓存。
+      const removeOutboxPort = mux === undefined
+        ? undefined
+        : installMuxOutboxPort(createMuxOutboxPort(mux));
+      if (removeOutboxPort !== undefined) outboxStore().setPort(muxOutboxPort());
       /*
        * 页面可见性只在这一处判定（§18 / D-65）：隐藏时告诉宿主停止投递，
        * 恢复时让它补一帧 `replay`。由每个消费方自己实现的话，漏一处就漏一条上游。
@@ -687,6 +702,8 @@ export function apply(ctx: ClientCtx): void {
         removePortfoliosPort?.();
         removeWatchlistPort?.();
         removeAlertsPort?.();
+        if (removeOutboxPort !== undefined) outboxStore().setPort(undefined);
+        removeOutboxPort?.();
         removeExecutorPort?.();
         removeDetailPort?.();
         removeDatasetPort?.();
@@ -1323,6 +1340,18 @@ export type {
  */
 export { dismissToast, showDetailToast, showToast, subscribeToasts, currentToasts } from './notifications.ts';
 export type { ToastItem, ToastKind, ToastRequest } from './notifications.ts';
+
+/*
+ * 消息中心：首页右上角与图表页顶栏共用同一个弹窗与 store。子插件也可以从这里
+ * 取 `outboxStore()` 订阅未读，但发布消息应走 `ctx.investOutbox`（宿主半）。
+ */
+export { OutboxDialog } from './outbox/dialog.tsx';
+export type { OutboxDialogProps } from './outbox/dialog.tsx';
+export { OutboxPanel } from './outbox/panel.tsx';
+export type { OutboxFilter, OutboxPanelProps } from './outbox/panel.tsx';
+export { outboxStore, startOutbox } from './outbox/singleton.ts';
+export { useOutbox, useOutboxUnread } from './outbox/hooks.ts';
+export type { OutboxSnapshot } from './outbox/store.ts';
 export { subscribeCatalogEvents } from './catalog-events.ts';
 export type { CatalogEvent } from '../shared/invest/catalog.ts';
 

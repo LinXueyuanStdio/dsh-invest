@@ -44,6 +44,7 @@ import {
   currentVelaExtensionsBridge,
   OPEN_CHART_SETTINGS_EVENT,
   OPEN_LAYOUT_EVENT,
+  OPEN_OUTBOX_EVENT,
   OPEN_TRADING_SETTINGS_EVENT,
   type DshInvestExtensions,
 } from '../chart/extensions.ts';
@@ -64,6 +65,7 @@ import { registerChartActions } from '../chart/actions.ts';
 import { reportBatched, reportToHost } from '../diagnostics.ts';
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
+import { OutboxDialog } from '../outbox/dialog.tsx';
 import { dismissToast, showToast } from '../notifications.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { ChartEmptyState } from './chart-empty-state.tsx';
@@ -582,6 +584,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'general' | 'trading'>('general');
   const [layoutOpen, setLayoutOpen] = useState(false);
+  const [outboxOpen, setOutboxOpen] = useState(false);
   const layoutOpenRef = useRef(false);
   const [layoutPosition, setLayoutPosition] = useState<{ left: number; top: number } | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1509,6 +1512,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           instrument,
           workspaceInstruments: prepared.instruments,
           timeframe: document.timeframe,
+          chartSlug: props.slug,
           ...(hasWorkspace
             ? {}
             : {
@@ -1982,6 +1986,13 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     return () => { window.removeEventListener(OPEN_LAYOUT_EVENT, open); };
   }, []);
 
+  // 顶栏「提醒」按钮由 extensions 注册，图表页只负责打开同一个消息弹窗。
+  useEffect(() => {
+    const open = (): void => { setOutboxOpen(true); };
+    window.addEventListener(OPEN_OUTBOX_EVENT, open);
+    return () => { window.removeEventListener(OPEN_OUTBOX_EVENT, open); };
+  }, []);
+
   useEffect(() => {
     const openTrading = (): void => {
       setSettingsTab('trading');
@@ -2114,6 +2125,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           build={BUILD_STAMP}
         />
       ) : null}
+      <OutboxDialog
+        open={outboxOpen}
+        t={t}
+        {...(pageLocale === undefined ? {} : { locale: pageLocale })}
+        onClose={() => { setOutboxOpen(false); }}
+      />
     </div>
   );
 }
