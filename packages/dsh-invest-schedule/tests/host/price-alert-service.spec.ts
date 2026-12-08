@@ -149,8 +149,8 @@ describe('PriceAlertService', () => {
     expect(pushes[0]).toMatchObject({
       kind: 'price-alert',
       severity: 'warning',
-      title: 'BTC 上破',
-      body: expect.stringContaining('BTCUSDT 上穿 100'),
+      title: 'BTCUSDT 上穿 100',
+      body: expect.stringContaining('1m 收盘 101'),
       refs: { venue: 'binance', ticker: 'BTCUSDT', alertId: created.value.record.id },
     });
     service.dispose();

@@ -69,8 +69,10 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
      */
     await expect(row).toContainText(/(Last hit|最近触发)\s*101/, { timeout: 5_000 });
     // 命中写进 outbox；核心浏览器半在右下角弹 toast。
-    const toast = page.locator('.dsh-invest-toast').filter({ hasText: /BTCUSDT|Cross above|向上突破/ }).first();
+    const toast = page.locator('.dsh-invest-toast').filter({ hasText: /BTCUSDT|Cross above|上穿/ }).first();
     await expect(toast).toBeVisible({ timeout: 5_000 });
+    // 通知展示行情事实，不展示可自动生成的规则标题（Price alert-…）。
+    await expect(toast).not.toContainText(title);
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('price-alert-list.png'), fullPage: true });
     await page.screenshot({ path: testInfo.outputPath('price-alert-toast.png'), fullPage: true });
@@ -85,8 +87,9 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
     const outbox = page.getByTestId('outbox-page');
     await expect(outbox).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('.dsh-invest-page-stack')).toBeVisible();
-    await expect(outbox).toContainText(title, { timeout: 10_000 });
-    await expect(outbox.locator('.dsh-invest-outbox-row').first()).toContainText(/BTCUSDT|Break|突破/);
+    await expect(outbox).toContainText(/BTCUSDT.*(上穿|above)/, { timeout: 10_000 });
+    await expect(outbox.locator('.dsh-invest-outbox-row').first()).toContainText(/BTCUSDT|Break|上穿/);
+    await expect(outbox).not.toContainText(title);
 
     // 第二级缓存确实写进了 IndexedDB：断开宿主后列表还能先出内容。
     const cachedTitles = await page.evaluate(async () => {
@@ -104,7 +107,8 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
       db.close();
       return rows.map((row) => (row as { message?: { title?: string } }).message?.title ?? '');
     });
-    expect(cachedTitles).toContain(title);
+    expect(cachedTitles.some((one) => /BTCUSDT.*(上穿|above)/.test(one))).toBe(true);
+    expect(cachedTitles).not.toContain(title);
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('outbox-list.png'), fullPage: true });
 

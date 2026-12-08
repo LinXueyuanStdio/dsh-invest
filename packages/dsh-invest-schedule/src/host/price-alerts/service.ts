@@ -689,14 +689,19 @@ export class PriceAlertService {
     if (outbox !== undefined) {
       const zh = record.locale !== 'en';
       const direction = record.rule.direction === 'above'
-        ? (zh ? '上穿' : 'above')
-        : (zh ? '下穿' : 'below');
+        ? (zh ? '上穿' : 'crossed above')
+        : (zh ? '下穿' : 'crossed below');
+      const sourceName = record.rule.venueLabel === undefined
+        ? record.rule.venue
+        : (zh ? record.rule.venueLabel.zh : record.rule.venueLabel.en);
       try {
         outbox.push({
           kind: 'price-alert',
           severity: 'warning',
-          title: record.title,
-          body: `${record.rule.ticker} ${direction} ${String(level)} · ${record.rule.timeframe} ${zh ? '收盘' : 'close'} ${String(bar.close)}`,
+          title: `${record.rule.ticker} ${direction} ${String(level)}`,
+          body: [sourceName, `${record.rule.timeframe} ${zh ? '收盘' : 'close'} ${String(bar.close)}`]
+            .filter((part) => part !== '')
+            .join(' · '),
           at: hit.createdAt,
           source: 'dsh-invest-schedule',
           dedupeKey: `price-hit:${hit.id}`,
