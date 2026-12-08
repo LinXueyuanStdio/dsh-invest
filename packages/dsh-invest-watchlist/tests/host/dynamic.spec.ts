@@ -14,6 +14,7 @@ import {
   type LlmLike,
 } from '../../src/host/dynamic.ts';
 import * as dynamicRoute from '../../src/host/dynamic.ts';
+import { createDynamicActions } from '../../src/host/dynamic-actions.ts';
 import type { WatchlistDocument, WatchlistHostService } from 'dsh-invest/client/service';
 
 const DOC: WatchlistDocument = {
@@ -438,5 +439,73 @@ describe('动态路由', () => {
     );
     expect(res.captured.status).toBe(400);
     expect(res.captured.body).toMatchObject({ code: 'bad-args' });
+  });
+});
+
+describe('watchlist.dynamic 宿主动作', () => {
+  it('create 用当前模型建组，run 复用已存 SQL 不调模型', async () => {
+    const { service, current } = fakeService();
+    const catalog = fakeCatalog();
+    const { llm, calls } = fakeLlm([reply(), JSON.stringify({ name: '动作组', reason: '结果正确' })]);
+    const actions = createDynamicActions({
+      deps: { service, llm, catalog: () => catalog },
+      defaultModel: () => ({ provider: 'deepseek-account', model: 'deepseek-flash' }),
+    });
+    const create = actions.find((action) => action.name === 'watchlist.dynamic.create');
+    const run = actions.find((action) => action.name === 'watchlist.dynamic.run');
+    expect(create).toBeDefined();
+    expect(run).toBeDefined();
+
+    const created = await create!.run(
+      { prompt: '成交额前 2 的标的', name: '动作组' },
+      { cwd: '/w' },
+    ) as {
+      ok: boolean; groupId: string; name: string; sql: string; rowCount: number;
+      truncated: boolean; itemCount: number;
+    };
+    expect(created).toMatchObject({
+      ok: true,
+      name: '动作组',
+      sql: SQL,
+      rowCount: 2,
+      truncated: false,
+      itemCount: 2,
+    });
+    expect(calls).toHaveLength(2);
+    const group = current().groups.find((one) => one.id === created.groupId);
+    expect(group?.dynamic?.prompt).toBe('成交额前 2 的标的');
+
+    const before = calls.length;
+    const refreshed = await run!.run({ groupId: created.groupId }, { cwd: '/w' }) as {
+      groupId: string; rowCount: number; itemCount: number;
+    };
+    expect(refreshed).toMatchObject({ groupId: created.groupId, rowCount: 2, itemCount: 2 });
+    expect(calls).toHaveLength(before);
+    expect(catalog.screen).toHaveBeenCalledTimes(2);
+  });
+
+  it('没有默认模型且未传 provider/model 时拒绝', async () => {
+    const { service } = fakeService();
+    const catalog = fakeCatalog();
+    const { llm } = fakeLlm([reply()]);
+    const actions = createDynamicActions({
+      deps: { service, llm, catalog: () => catalog },
+      defaultModel: () => undefined,
+    });
+    const create = actions.find((action) => action.name === 'watchlist.dynamic.create')!;
+    await expect(create.run({ prompt: '成交额前 2 的标的' }, { cwd: '/w' })).rejects.toMatchObject({
+      code: 'bad-args',
+    });
+  });
+
+  it('run 拒绝非动态分组', async () => {
+    const { service } = fakeService();
+    const catalog = fakeCatalog();
+    const { llm } = fakeLlm([reply()]);
+    const actions = createDynamicActions({ deps: { service, llm, catalog: () => catalog } });
+    const run = actions.find((action) => action.name === 'watchlist.dynamic.run')!;
+    await expect(run.run({ groupId: 'g-default' }, { cwd: '/w' })).rejects.toMatchObject({
+      code: 'bad-args',
+    });
   });
 });
