@@ -71,7 +71,7 @@ function EtfHoldingsBody(props: {
   const fmp = holding.market === 'us';
   const state = useDetailDataset<EtfHoldingsPayload>(
     props.deps.data,
-    props.deps.cache,
+    
     {
       id: SCENE_ETF_HOLDINGS,
       params: {

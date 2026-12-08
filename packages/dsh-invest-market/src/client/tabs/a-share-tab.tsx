@@ -107,7 +107,7 @@ const SEGMENTS: readonly { readonly id: AShareSegment; readonly titleKey: DictKe
  * @returns 页面内容。
  */
 export function AShareTab(props: MarketTabProps): ReactNode {
-  const { data, cache, nonce, localeSource } = props;
+  const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const now = props.now ?? (() => Date.now());
   const [segment, setSegment] = useState<AShareSegment>('market');
@@ -115,26 +115,26 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const sectorPrefs = useModulePrefs('a-share/sectors');
   const stockPrefs = useModulePrefs('a-share/stocks');
 
-  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.indices'), scene: true });
-  const trends = useDataset<TrendsPayload>(data, 'eastmoney:trends', undefined, nonce, cache, { enabled: marketPrefs.enabled('a.indices'), history: TRENDS_HISTORY });
-  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
-  const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
-  const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.capital'), scene: true });
-  const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.margin'), scene: true });
-  const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, cache, { enabled: stockPrefs.enabled('a.limit-up'), scene: true });
-  const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, cache, { enabled: stockPrefs.enabled('a.lhb'), scene: true });
-  const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, cache, { enabled: stockPrefs.enabled('a.movers'), scene: true });
-  const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, cache, { enabled: sectorPrefs.enabled('a.hotspots'), scene: true });
-  const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, cache, { enabled: sectorPrefs.enabled('a.hot-sectors'), scene: true });
+  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, { enabled: marketPrefs.enabled('a.indices'), scene: true });
+  const trends = useDataset<TrendsPayload>(data, 'eastmoney:trends', undefined, nonce, { enabled: marketPrefs.enabled('a.indices'), history: TRENDS_HISTORY });
+  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
+  const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
+  const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, { enabled: marketPrefs.enabled('a.capital'), scene: true });
+  const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: marketPrefs.enabled('a.margin'), scene: true });
+  const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stockPrefs.enabled('a.limit-up'), scene: true });
+  const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: stockPrefs.enabled('a.lhb'), scene: true });
+  const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stockPrefs.enabled('a.movers'), scene: true });
+  const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.hotspots'), scene: true });
+  const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.hot-sectors'), scene: true });
   const valuationEnabled = marketPrefs.enabled('a.valuation');
   const valuation300 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000300' }, nonce, cache, { enabled: valuationEnabled, scene: true },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000300' }, nonce, { enabled: valuationEnabled, scene: true },
   );
   const valuation50 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000016' }, nonce, cache, { enabled: valuationEnabled, scene: true },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000016' }, nonce, { enabled: valuationEnabled, scene: true },
   );
   const valuation500 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000905' }, nonce, cache, { enabled: valuationEnabled, scene: true },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000905' }, nonce, { enabled: valuationEnabled, scene: true },
   );
 
   const states = [

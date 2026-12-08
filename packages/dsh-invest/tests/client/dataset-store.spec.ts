@@ -11,6 +11,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDatasetStore } from '../../src/client/dataset-store.ts';
+import type { FramePersistence, FrameRecord } from '../../src/client/frame-persistence.ts';
 import type { DatasetStreamHandle, StreamStatus } from '../../src/client/stream-types.ts';
 import type { DatasetEvent } from '../../src/shared/invest/dataset.ts';
 import type { DataError } from '../../src/shared/market/result.ts';
@@ -343,7 +344,7 @@ describe('dataset store', () => {
 
   it('reconnect 按当前载体重开句柄，帧继续到达；旧值留着', async () => {
     const stream = fakeStream();
-    const store = createDatasetStore({ stream, storage: null });
+    const store = createDatasetStore({ stream, persistence: null });
     const seen: number[] = [];
     store.subscribe('x:y', {}, (event) => { seen.push(event.asOf); });
     stream.emit(0, eventOf(1));
@@ -361,7 +362,7 @@ describe('dataset store', () => {
   it('reconnect 之后的旧首帧计时器不再误报（只剩新句柄那一次）', async () => {
     vi.useFakeTimers();
     const stream = fakeStream();
-    const store = createDatasetStore({ stream, storage: null });
+    const store = createDatasetStore({ stream, persistence: null });
     const errors: string[] = [];
     store.subscribe('x:y', {}, () => {}, (error) => { errors.push(error.message); });
 
@@ -404,63 +405,103 @@ describe('dataset store', () => {
   });
 });
 
-/** 内存 localStorage 替身。 */
-class MemoryStorage {
-  private readonly map = new Map<string, string>();
-  get length(): number { return this.map.size; }
-  key(index: number): string | null { return [...this.map.keys()][index] ?? null; }
-  getItem(key: string): string | null { return this.map.get(key) ?? null; }
-  setItem(key: string, value: string): void { this.map.set(key, value); }
-  removeItem(key: string): void { this.map.delete(key); }
+/** 内存持久层替身：与 IndexedDB 的实现同一份 `FramePersistence` 契约。 */
+class MemoryFrames implements FramePersistence {
+  readonly rows = new Map<string, FrameRecord>();
+  readonly removed: string[] = [];
+
+  async load(): Promise<readonly FrameRecord[]> {
+    return [...this.rows.values()].sort((left, right) => right.savedAt - left.savedAt);
+  }
+
+  async write(records: readonly FrameRecord[]): Promise<void> {
+    for (const record of records) this.rows.set(record.key, record);
+  }
+
+  async remove(keys: readonly string[]): Promise<void> {
+    this.removed.push(...keys);
+    for (const key of keys) this.rows.delete(key);
+  }
+
+  async clear(): Promise<void> {
+    this.rows.clear();
+  }
 }
 
-describe('dataset 快照缓存', () => {
-  it('页面重建后 peek 能先拿到最后一帧', async () => {
-    const storage = new MemoryStorage();
+describe('dataset 帧持久层', () => {
+  it('页面重建后 ready 完成即可 peek 到最后一帧', async () => {
+    const persistence = new MemoryFrames();
     const firstStream = fakeStream();
-    const first = createDatasetStore({ stream: firstStream, storage, snapshotDelayMs: 0 });
-    const off = first.subscribe('x:y', {}, () => {});
+    const first = createDatasetStore({ stream: firstStream, persistence, persistenceDelayMs: 0 });
+    first.subscribe('x:y', {}, () => {});
     firstStream.emit(0, { data: { rows: [1] }, asOf: 123 });
     await new Promise((resolve) => { setTimeout(resolve, 5); });
-    off();
     first.dispose();
 
-    const second = createDatasetStore({ stream: fakeStream(), storage });
+    const second = createDatasetStore({ stream: fakeStream(), persistence });
+    await second.ready();
     expect(second.peek('x:y', {})).toMatchObject({ data: { rows: [1] }, asOf: 123, stale: true });
     second.dispose();
   });
 
-  it('键数上限装得下整个榜单页 + 卡片：先看过的榜不会被挤掉', async () => {
-    const storage = new MemoryStorage();
+  it('ready 之前 peek 不阻塞，hydrate 之后旧帧才出现', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const record: FrameRecord = {
+      key: 'dataset\u0000x:y\u0000{}',
+      via: 'dataset',
+      dataset: 'x:y',
+      params: {},
+      data: { rows: [7] },
+      asOf: 77,
+      savedAt: 1_000,
+    };
+    const persistence: FramePersistence = {
+      load: async () => { await gate; return [record]; },
+      write: async () => {},
+      remove: async () => {},
+      clear: async () => {},
+    };
+    const store = createDatasetStore({ stream: fakeStream(), persistence });
+    expect(store.peek('x:y', {})).toBeUndefined();
+    release();
+    await store.ready();
+    expect(store.peek('x:y', {})).toMatchObject({ data: { rows: [7] }, asOf: 77, stale: true });
+    store.dispose();
+  });
+
+  it('整页 60+ 条 key 都进持久层：先看过的榜不会被挤掉', async () => {
+    const persistence = new MemoryFrames();
     const stream = fakeStream();
-    const first = createDatasetStore({ stream, storage, snapshotDelayMs: 0, now: () => 1_000 });
+    const first = createDatasetStore({ stream, persistence, persistenceDelayMs: 0, now: () => 1_000 });
     for (let index = 0; index < 62; index += 1) first.subscribe(`x:${index}`, {}, () => {});
-    for (let index = 0; index < 61; index += 1) {
+    for (let index = 0; index < 62; index += 1) {
       stream.emit(index, { data: { index }, asOf: 1_000 });
     }
     await new Promise((resolve) => { setTimeout(resolve, 5); });
-    // 第二次落盘才会走到裁剪：上一次写进去的 61 条要经得起它。
-    stream.emit(61, { data: { index: 61 }, asOf: 1_001 });
-    await new Promise((resolve) => { setTimeout(resolve, 5); });
     first.dispose();
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
 
-    const second = createDatasetStore({ stream: fakeStream(), storage, now: () => 1_000 });
+    const second = createDatasetStore({ stream: fakeStream(), persistence, now: () => 1_000 });
+    await second.ready();
     expect(second.peek('x:0', {})).toMatchObject({ data: { index: 0 }, stale: true });
     expect(second.peek('x:60', {})).toMatchObject({ data: { index: 60 }, stale: true });
     second.dispose();
   });
 
-  it('快照 transform 只落盘转换后的数据', async () => {
-    const storage = new MemoryStorage();
+  it('transform 只落盘转换后的数据', async () => {
+    const persistence = new MemoryFrames();
     const firstStream = fakeStream();
-    const first = createDatasetStore({ stream: firstStream, storage, snapshotDelayMs: 0 });
+    const first = createDatasetStore({ stream: firstStream, persistence, persistenceDelayMs: 0 });
     first.setSnapshotTransform?.('x:y', (data) => ({ ...(data as object), history: [] }));
     first.subscribe('x:y', {}, () => {});
     firstStream.emit(0, { data: { rows: [1], history: [1, 2] }, asOf: 123 });
     await new Promise((resolve) => { setTimeout(resolve, 5); });
     first.dispose();
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
 
-    const second = createDatasetStore({ stream: fakeStream(), storage });
+    const second = createDatasetStore({ stream: fakeStream(), persistence });
+    await second.ready();
     expect(second.peek('x:y', {})).toMatchObject({
       data: { rows: [1], history: [] },
       stale: true,
@@ -468,18 +509,33 @@ describe('dataset 快照缓存', () => {
     second.dispose();
   });
 
-  it('超过 TTL 的快照当作没有', async () => {
-    const storage = new MemoryStorage();
+  it('首帧版本与旧帧不同：丢掉持久层的旧形状', async () => {
+    const persistence = new MemoryFrames();
     const firstStream = fakeStream();
-    const first = createDatasetStore({ stream: firstStream, storage, now: () => 1_000, snapshotDelayMs: 0 });
+    const first = createDatasetStore({ stream: firstStream, persistence, persistenceDelayMs: 0 });
     first.subscribe('x:y', {}, () => {});
-    firstStream.emit(0, { data: { rows: [] }, asOf: 1 });
+    firstStream.emit(0, { data: { old: true }, asOf: 1, version: 1 });
     await new Promise((resolve) => { setTimeout(resolve, 5); });
     first.dispose();
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
 
-    const second = createDatasetStore({ stream: fakeStream(), storage, now: () => 1_000 + 25 * 60 * 60 * 1000 });
-    expect(second.peek('x:y', {})).toBeUndefined();
+    const secondStream = fakeStream();
+    const second = createDatasetStore({ stream: secondStream, persistence });
+    await second.ready();
+    expect(second.peek('x:y', {})).toMatchObject({ data: { old: true } });
+    second.subscribe('x:y', {}, () => {});
+    secondStream.emit(0, { data: { fresh: true }, asOf: 2, version: 2 });
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    expect(second.peek('x:y', {})).toMatchObject({ data: { fresh: true }, version: 2 });
+    expect(persistence.removed).toContain('dataset\u0000x:y\u0000{}');
     second.dispose();
+  });
+
+  it('persistence 为 null 时退回纯内存', async () => {
+    const store = createDatasetStore({ stream: fakeStream(), persistence: null });
+    await store.ready();
+    expect(store.peek('x:y', {})).toBeUndefined();
+    store.dispose();
   });
 });
 

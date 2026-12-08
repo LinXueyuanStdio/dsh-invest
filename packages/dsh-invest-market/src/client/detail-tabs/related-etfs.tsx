@@ -24,7 +24,7 @@ function RelatedBody(props: {
   const { t, index } = props;
   const state = useDetailDataset<RelatedEtfsPayload>(
     props.deps.data,
-    props.deps.cache,
+    
     { id: 'lixinger:tracking-fund', params: { index } },
   );
   const rows = state.status === 'ready' ? state.value.rows : [];

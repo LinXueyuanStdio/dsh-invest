@@ -336,6 +336,8 @@ export function createMuxDatasetPort(client: MuxClient): DatasetPort {
   return {
     subscribeDataset(dataset, params, via, onData, onError) {
       let current: StreamStatus = 'retrying';
+      /** 宿主实际服务的载荷版本；浏览器快照据此丢弃升版前的帧。 */
+      let version: number | undefined;
       const listeners = new Set<(status: StreamStatus) => void>();
       const sub = client.subscribe(
         {
@@ -354,8 +356,12 @@ export function createMuxDatasetPort(client: MuxClient): DatasetPort {
               ...(meta.stale === true ? { stale: true as const } : {}),
               ...(meta.source === undefined ? {} : { source: meta.source }),
               ...(meta.degraded === true ? { degraded: true as const } : {}),
+              ...(version === undefined ? {} : { version }),
             };
             onData(event);
+          },
+          onAck(ack) {
+            version = ack.version;
           },
           onStatus(status) {
             current = status;

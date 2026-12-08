@@ -206,19 +206,29 @@ test.describe('US-2 首页发现卡片', () => {
     await expect.poll(async () => today.locator('[data-today-index]').count(), { timeout: 30_000 })
       .toBeGreaterThan(0);
     /*
-     * 快照缓存真的写进了宿主 SQLite:卡片的帧会被批量 PUT 到
-     * `/dsh-invest-home/cards/cache`,下一轮页面启动用同一张表先出数据。
-     * 这里只断言「这条 dataset 在表里」,不绑定载荷内容。
+     * 帧缓存真的写进了浏览器 IndexedDB(`dsh-invest:frames`):卡片的帧由核心
+     * 批量落盘,下一轮页面启动用同一份先出数据。这里只断言这条 dataset 在表里,
+     * 不绑定载荷内容。
      */
-    await expect.poll(async () => {
-      const payload = await page.evaluate(async () => {
-        const response = await fetch('/dsh-invest-home/cards/cache');
-        return { status: response.status, body: await response.json() as unknown };
+    await expect.poll(async () => page.evaluate(async () => {
+      const open = new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('dsh-invest:frames');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
       });
-      if (payload.status !== 200) return 0;
-      const entries = (payload.body as { data?: { entries?: { dataset?: string }[] } }).data?.entries ?? [];
-      return entries.some((entry) => entry.dataset === 'eastmoney:headlines') ? 1 : 0;
-    }, { timeout: 20_000 }).toBe(1);
+      const db = await open;
+      if (!db.objectStoreNames.contains('frames')) {
+        db.close();
+        return 0;
+      }
+      const rows = await new Promise<unknown[]>((resolve, reject) => {
+        const request = db.transaction('frames', 'readonly').objectStore('frames').getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      db.close();
+      return rows.some((row) => (row as { dataset?: string }).dataset === 'eastmoney:headlines') ? 1 : 0;
+    }), { timeout: 20_000 }).toBe(1);
     await expect(today).toHaveAttribute('data-card-state', 'ready');
     /*
      * 标题本身就是原文链接:点标题直接开新标签页,不压开详情栈。上游每条要闻都带

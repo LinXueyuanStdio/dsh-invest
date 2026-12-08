@@ -37,7 +37,7 @@ function WorldBody(props: {
   const { deps, id, hasChart, t } = props;
   const state = useDetailDataset<OverseasPayload>(
     deps.data,
-    deps.cache,
+    
     { id: SCENE_WORLD_INDICES, params: {}, scene: true },
   );
   const quote: OverseasQuote | undefined = state.status === 'ready'

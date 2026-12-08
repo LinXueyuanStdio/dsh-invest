@@ -85,7 +85,7 @@ function ValuationBody(props: {
     SCENE_INDEX_VALUATION,
     { market: 'cn', index },
     0,
-    deps.cache,
+    
     { scene: true },
   );
   return (

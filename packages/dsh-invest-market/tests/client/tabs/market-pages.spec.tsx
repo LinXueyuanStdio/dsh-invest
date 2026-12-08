@@ -8,20 +8,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { HkTab, UsTab } from '../../../src/client/tabs/market-pages.tsx';
 import { createLocaleSource } from '../../../src/client/i18n.ts';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { CATEGORY_META } from '../../../src/client/category-meta.ts';
 import type { MarketCategory, MarketTabProps, OpenInstrumentTarget } from '../../../src/client/types.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 import { framesData, silentData } from '../helpers/data.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 const CATEGORIES: readonly MarketCategory[] = CATEGORY_META.map((meta) => ({
@@ -57,7 +53,6 @@ function mountPage(component: typeof HkTab, options: {
   readonly data?: MarketTabProps['data'];
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): Mounted {
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const props: MarketTabProps = {
     data: options.data ?? framesData({
       'market:hk-quotes': HK_FRAME,
@@ -67,7 +62,6 @@ function mountPage(component: typeof HkTab, options: {
       ...(options.withValuation === false ? {} : { 'market:index-valuation': VALUATION }),
     }).api,
     localeSource: createLocaleSource(),
-    cache,
     nonce: 0,
     active: true,
     activeId: 'hk',

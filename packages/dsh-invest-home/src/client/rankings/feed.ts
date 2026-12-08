@@ -10,10 +10,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { DatasetVia, InvestDataApi } from 'dsh-invest/client/service';
-import { cardCacheKeyOf } from '../../shared/card-cache.ts';
 import type { HomeRankingView } from '../../shared/rankings.ts';
-import { staleAfterMs } from '../discover/use-card-data.ts';
-import { defaultCardCache, type CardCache } from '../discover/cache.ts';
+import { canonicalDatasetKey, staleAfterMs } from '../discover/use-card-data.ts';
 import { asRecord } from '../services.ts';
 import { rowsOf } from './rows.ts';
 import type { RankingEntry, RankingFeedState, RankingRow } from './types.ts';
@@ -29,8 +27,6 @@ export interface RankingFeedInput {
   readonly locale?: string;
   /** 宿主解析后的订阅身份；缺席时退回描述符里的 dataset。 */
   readonly view?: HomeRankingView;
-  /** 快照缓存；缺省用页面级单例（测试注入替身）。 */
-  readonly cache?: CardCache;
 }
 
 /** hook 返回值。 */
@@ -140,7 +136,11 @@ function peekState(
   const asOf = typeof record['asOf'] === 'number' && Number.isFinite(record['asOf'])
     ? record['asOf']
     : Date.now();
-  return stateOf(value, asOf, entry, record['stale'] === true);
+  const seeded = stateOf(value, asOf, entry, record['stale'] === true);
+  return {
+    ...seeded,
+    state: seeded.state.status === 'ready' ? { ...seeded.state, cached: true } : seeded.state,
+  };
 }
 
 /**
@@ -150,7 +150,6 @@ function peekState(
  */
 export function useRankingFeed(input: RankingFeedInput): RankingFeed {
   const { data, entry, active, locale, view } = input;
-  const cache = input.cache ?? defaultCardCache;
   const entryRef = useRef(entry);
   entryRef.current = entry;
   const entryKey = `${entry.id}\u0000${entry.itemsPath}\u0000${entry.unavailablePath ?? ''}\u0000${entry.section ?? ''}`;
@@ -166,9 +165,9 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
   const fallback = view?.resolved === undefined
     ? undefined
     : { id: entry.dataset.id, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }) };
-  const fallbackKey = fallback === undefined ? '' : cardCacheKeyOf(fallback.id, fallback.params ?? {});
+  const fallbackKey = fallback === undefined ? '' : canonicalDatasetKey(fallback);
   const via: DatasetVia = target?.via ?? 'dataset';
-  const targetKey = target === undefined ? '' : cardCacheKeyOf(target.id, target.params ?? {});
+  const targetKey = target === undefined ? '' : canonicalDatasetKey(target);
   const renderKey = `${via}\u0000${targetKey}\u0000${fallbackKey}\u0000${entryKey}`;
   const staleAfter = staleAfterMs(view?.minIntervalMs);
 
@@ -294,9 +293,6 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
           }
           const next = rowsOf(event.data, entryRef.current);
           setRows(next);
-          if (next.length > 0) {
-            cache.save({ dataset: target.id, ...(target.params === undefined ? {} : { params: target.params }), data: event.data, asOf: event.asOf });
-          }
           setState(next.length === 0
             ? { status: 'empty' }
             : {
@@ -337,23 +333,27 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       finish();
       stop();
     };
-  }, [data, via, entryKey, targetKey, active, docVisible, locale, attempt, cache]);
+  }, [data, via, entryKey, targetKey, active, docVisible, locale, attempt]);
 
   useEffect(() => {
     if (target === undefined || data === undefined) return undefined;
     let cancelled = false;
-    void cache.load().then(() => {
+    const apply = (): void => {
       if (cancelled) return;
-      const hit = cache.read(target.id, target.params ?? {})
-        ?? (fallback === undefined ? undefined : cache.read(fallback.id, fallback.params ?? {}));
+      const hit = (target.via === 'scene' ? data.scene.peek(target.id, target.params ?? {}) : data.peek(target.id, target.params ?? {}))
+        ?? (fallback === undefined
+          ? undefined
+          : data.peek(fallback.id, fallback.params ?? {}));
       if (hit === undefined) return;
       setState((current) => (current.status === 'ready' || current.status === 'empty'
         ? current
         : { status: 'ready', asOf: hit.asOf, cached: true, stale: true }));
       setRows((current) => (current.length > 0 ? current : rowsOf(hit.data, entryRef.current)));
-    }).catch(() => undefined);
+    };
+    if (typeof data.ready === 'function') void data.ready().then(apply, apply);
+    else apply();
     return () => { cancelled = true; };
-  }, [cache, targetKey, fallbackKey, entryKey, data]);
+  }, [targetKey, fallbackKey, entryKey, data]);
 
   return {
     state,

@@ -67,7 +67,6 @@ function QuoteWithValuations(props: {
         kind={movers.kind}
         emptyHintKey={movers.emptyHintKey}
         data={page.data}
-        cache={page.cache}
         nonce={page.nonce}
         localeSource={page.localeSource}
         {...(page.onOpenInstrument === undefined ? {} : { onOpenInstrument: page.onOpenInstrument })}
@@ -80,7 +79,6 @@ function QuoteWithValuations(props: {
         <IndexValuationPair
           specs={valuations as unknown as [ValuationSpec, ValuationSpec]}
           data={page.data}
-          cache={page.cache}
           nonce={page.nonce}
           localeSource={page.localeSource}
         />

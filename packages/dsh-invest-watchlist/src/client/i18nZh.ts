@@ -176,6 +176,7 @@ export const DICT_ZH = {
   'dynamic.failed': '更新失败',
   'dynamic.rationale': '选股理由',
   'dynamic.new': '新建动态分组',
+  'dynamic.settings': '动态分组设置',
   'dynamic.editTitle': '更新动态分组',
   'dynamic.update': '保存并刷新',
   'dynamic.updated': '动态分组已更新',

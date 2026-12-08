@@ -6,18 +6,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
 import { GlobalQuoteTab } from '../../../src/client/detail-tabs/global-quote.tsx';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
 import { mount, settle, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 function fakeData(payload: unknown) {
@@ -43,10 +39,9 @@ function fakeData(payload: unknown) {
 }
 
 function tab(data: InvestDataApi) {
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(GlobalQuoteTab, {
     ctx: { target: { venue: 'sina-global', ticker: 'kospi' } } as unknown as DetailContext,
-    deps: { data, cache, localeSource: createLocaleSource() },
+    deps: { data, localeSource: createLocaleSource() },
   });
 }
 

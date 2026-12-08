@@ -14,7 +14,6 @@ import {
 } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeRankingView } from '../../shared/rankings.ts';
-import type { CardCache } from '../discover/cache.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 import { SurfaceBoundary } from '../surface-boundary.tsx';
@@ -35,7 +34,6 @@ export interface RankingPanelHostProps {
   readonly pageActive: boolean;
   readonly categoryActive: boolean;
   readonly view?: HomeRankingView;
-  readonly cache?: CardCache;
   readonly locale?: string;
   readonly data?: InvestDataApi;
   readonly openInstrument: (target: HomeOpenTarget, template?: string, name?: string) => void;
@@ -180,7 +178,7 @@ function DefaultRows(props: {
 
 /** 一条榜的面板。 */
 export function RankingPanel(props: RankingPanelHostProps): ReactElement {
-  const { entry, component, pageActive, categoryActive, view, cache, locale, data, openInstrument } = props;
+  const { entry, component, pageActive, categoryActive, view, locale, data, openInstrument } = props;
   const t = (key: DictKey, params?: Record<string, string | number>): string => {
     const template = dictOf(locale)[key];
     return params === undefined ? template : interp(template, params);
@@ -191,7 +189,6 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
     entry,
     active: pageActive && categoryActive,
     ...(view === undefined ? {} : { view }),
-    ...(cache === undefined ? {} : { cache }),
     ...(locale === undefined ? {} : { locale }),
   });
   const [revealed, setRevealed] = useState(step);

@@ -26,6 +26,8 @@ export interface SceneReadOptions {
 export interface SceneReadPort {
   /** 这个 id 现在是不是已注册的场景。 */
   has(sceneId: string): boolean;
+  /** 场景声明的载荷版本；没注册时 undefined（快照按同一版回放）。 */
+  version?(sceneId: string): number | undefined;
   /** 场景的轮询下限（毫秒）。 */
   floorMs(sceneId: string): number;
   /** 读一次；失败是返回值，永不 reject。 */

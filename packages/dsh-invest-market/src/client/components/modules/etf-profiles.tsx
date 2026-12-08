@@ -17,7 +17,6 @@
 
 import type { ReactNode } from 'react';
 import type { DictKey, LocaleSource, Translate } from '../../i18n.ts';
-import type { DatasetCache } from '../../dataset-cache.ts';
 import type { FundNetValuePayload, FundProfilePayload } from '../../market-data.ts';
 import type { MarketTabProps } from '../../types.ts';
 import { useDataset } from '../../use-dataset.ts';
@@ -82,17 +81,16 @@ function ProfileRow(props: {
  */
 export function EtfProfiles(props: {
   readonly data: MarketTabProps['data'];
-  readonly cache: DatasetCache;
   readonly nonce: number;
   readonly localeSource: LocaleSource;
 }): ReactNode {
-  const { data, cache, nonce, localeSource } = props;
-  const p300 = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: '510300' }, nonce, cache);
-  const n300 = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: '510300', days: 1 }, nonce, cache);
-  const p588 = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: '588000' }, nonce, cache);
-  const n588 = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: '588000', days: 1 }, nonce, cache);
-  const p518 = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: '518880' }, nonce, cache);
-  const n518 = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: '518880', days: 1 }, nonce, cache);
+  const { data, nonce, localeSource } = props;
+  const p300 = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: '510300' }, nonce);
+  const n300 = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: '510300', days: 1 }, nonce);
+  const p588 = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: '588000' }, nonce);
+  const n588 = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: '588000', days: 1 }, nonce);
+  const p518 = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: '518880' }, nonce);
+  const n518 = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: '518880', days: 1 }, nonce);
   const { t, locale } = useLocale(localeSource);
 
   const states = [p300, n300, p588, n588, p518, n518] as const;

@@ -8,20 +8,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { QuoteTab, FUTURES_QUOTE_CONFIG, HK_QUOTE_CONFIG } from '../../../src/client/tabs/quote-tab.tsx';
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { CATEGORY_META } from '../../../src/client/category-meta.ts';
 import type { MarketCategory, MarketCategoryId, MarketTabProps, OpenInstrumentTarget } from '../../../src/client/types.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 import { framesData, type FakeData } from '../helpers/data.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 /** 真实注册表（本页只读 meta）。 */
@@ -52,11 +48,9 @@ function mountQuote(activeId: MarketCategoryId, config: typeof HK_QUOTE_CONFIG, 
   readonly fake?: FakeData;
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): Mounted {
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const props: MarketTabProps = {
     data: (options.fake ?? framesData({ 'market:hk-quotes': HK_FRAME, 'sina:futures': FUTURES_FRAME })).api,
     localeSource: createLocaleSource(),
-    cache,
     nonce: 0,
     active: true,
     activeId,

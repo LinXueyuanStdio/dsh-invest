@@ -54,12 +54,12 @@ function laneSpecsOf(t: Translate): readonly {
  * @returns 页面内容。
  */
 export function EtfTab(props: MarketTabProps): ReactNode {
-  const { data, cache, nonce, localeSource } = props;
+  const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('etf');
-  const amount = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_AMOUNT_PARAMS, nonce, cache, { enabled: prefs.enabled('e.amount'), scene: true });
-  const gainers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_GAINERS_PARAMS, nonce, cache, { enabled: prefs.enabled('e.gainers'), scene: true });
-  const losers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_LOSERS_PARAMS, nonce, cache, { enabled: prefs.enabled('e.losers'), scene: true });
+  const amount = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('e.amount'), scene: true });
+  const gainers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('e.gainers'), scene: true });
+  const losers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('e.losers'), scene: true });
   const states = [amount, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
@@ -103,7 +103,7 @@ export function EtfTab(props: MarketTabProps): ReactNode {
       )}
 
       <ModuleSlot prefs={prefs} id="e.profiles">
-        <EtfProfiles data={data} cache={cache} nonce={nonce} localeSource={localeSource} />
+        <EtfProfiles data={data} nonce={nonce} localeSource={localeSource} />
       </ModuleSlot>
     </div>
   );

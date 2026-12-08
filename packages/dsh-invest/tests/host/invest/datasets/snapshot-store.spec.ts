@@ -73,6 +73,36 @@ describe('dataset 快照落盘', () => {
     });
   });
 
+  it('版本不符的帧当作没有', () => {
+    const store = open(file());
+    store.put('k', { data: { v: 1 }, asOf: 1 }, 2);
+    store.flush();
+    expect(store.get('k', 2)).toBeDefined();
+    expect(store.get('k', 1)).toBeUndefined();
+  });
+
+  it('版本缺省按 1 往返', () => {
+    const store = open(file());
+    store.put('k', { data: { v: 1 }, asOf: 1 });
+    store.flush();
+    expect(store.get('k', 1)).toBeDefined();
+  });
+
+  it('旧库没有 version 列：读按未命中，写后补列', () => {
+    const path = file('old');
+    const old = new DatabaseSync(path);
+    old.exec('CREATE TABLE dataset_snapshot (key TEXT PRIMARY KEY, payload TEXT NOT NULL, as_of INTEGER NOT NULL, saved_at INTEGER NOT NULL)');
+    old.prepare('INSERT INTO dataset_snapshot (key, payload, as_of, saved_at) VALUES (?, ?, ?, ?)')
+      .run('k', JSON.stringify({ data: { v: 1 }, asOf: 1 }), 1, 1_700_000_000_000);
+    old.close();
+
+    const store = open(path);
+    expect(store.get('k', 1)).toBeUndefined();
+    store.put('k', { data: { v: 2 }, asOf: 2 }, 1);
+    store.flush();
+    expect(store.get('k', 1)).toMatchObject({ data: { v: 2 } });
+  });
+
   it('超过年龄上限的帧当作没有', () => {
     let at = 1_000_000;
     const store = open(file(), { now: () => at, maxAgeMs: 60_000 });

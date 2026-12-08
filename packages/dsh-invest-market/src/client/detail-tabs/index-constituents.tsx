@@ -72,7 +72,7 @@ function ConstituentsBody(props: {
 }): ReactNode {
   const { index, board, ctx, deps, t, locale } = props;
   const source = useMemo(() => sourceOf(index, board), [index, board]);
-  const state = useDetailDataset<ConstituentsValue>(deps.data, deps.cache, source);
+  const state = useDetailDataset<ConstituentsValue>(deps.data, source);
   const { quotes, onSymbolsChange, feed } = useConstituentQuotes(deps.data);
 
   const rows = state.status === 'ready' && Array.isArray(state.value.rows)

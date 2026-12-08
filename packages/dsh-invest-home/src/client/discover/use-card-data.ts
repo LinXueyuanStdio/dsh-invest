@@ -16,21 +16,19 @@
  * 5. **旧数据要自己说出来。** 订阅 `retrying`/`down` 之后画面保留,但同时标
  *    `stale`;没有任何状态帧时,`asOf` 超过 {@link staleAfterMs} 也由本地定时器
  *    翻成 `stale`。别把「断线前最后一帧」冒充成刚取到的行情(spec §8.7/§9.2)。
- * 6. **先吃快照,再等推送。** 页面重开时订阅要从 300ms 防抖之后才开始,而宿主
- *    SQLite 里存着上次看到的那一帧;先把它画出来(标 `cached`/`stale`),第一帧
- *    到了就覆盖。缓存不是第二条读路径:读的只是一次整表快照,取数仍然只有推送。
+ * 6. **先吃快照,再等推送。** 页面重开时订阅要从 300ms 防抖之后才开始,而核心的
+ *    帧缓存里存着上次看到的那一帧;`ready` 之后先把它画出来(标 `cached`/`stale`),
+ *    第一帧到了就覆盖。缓存不是第二条读路径:取数仍然只有推送。
  *
- * 这里不轮询、不直接向上游取数;唯一的 HTTP 是宿主自己写下的快照缓存。
+ * 这里不轮询、不直接向上游取数。
  *
  * @module dsh-invest-home/client/discover/use-card-data
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import { cardCacheKeyOf } from '../../shared/card-cache.ts';
 import type { HomeCardData, HomeCardDatasetRef, HomeCardResolved } from '../../shared/cards.ts';
 import type { DatasetVia } from 'dsh-invest/client/service';
-import { defaultCardCache, type CardCache } from './cache.ts';
 
 /** 挂载防抖:首屏一屏内的卡不必在同一毫秒一起订阅。 */
 export const SUBSCRIBE_DEBOUNCE_MS = 300;
@@ -92,11 +90,6 @@ export interface UseCardDataOptions {
    * 也就是 {@link STALE_FLOOR_MS} 的旧值阈值。
    */
   readonly minIntervalMs?: number;
-  /**
-   * 卡片快照缓存;缺省用页面级单例。测试可以注入一份内存替身,
-   * 不注入时在 vitest 里也会自动禁用(不碰网络)。
-   */
-  readonly cache?: CardCache;
 }
 
 /**
@@ -105,9 +98,25 @@ export interface UseCardDataOptions {
  * @returns 稳定的键。
  */
 export function canonicalDatasetKey(dataset: HomeCardDatasetRef | HomeCardResolved): string {
-  // 键的规范化只在 `shared/card-cache` 存一份:宿主 SQLite 主键与浏览器 Map 必须
-  // 逐字相同,各写一份迟早会在「同一个 dataset,参数键序不同」上演成两套缓存。
-  return cardCacheKeyOf(dataset.id, dataset.params ?? {});
+  return `${dataset.id}\u0000${canonicalParamsOf(dataset.params ?? {})}`;
+}
+
+/** 参数的稳定文本：键排序、丢 `undefined`，非法值折成 null（只用于身份比较）。 */
+function canonicalValueOf(value: unknown): string {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'null';
+  if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((one) => canonicalValueOf(one)).join(',')}]`;
+  if (typeof value === 'object') {
+    const record = value as Readonly<Record<string, unknown>>;
+    const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalValueOf(record[key])}`).join(',')}}`;
+  }
+  return 'null';
+}
+
+function canonicalParamsOf(params: unknown): string {
+  return canonicalValueOf(params === undefined || params === null ? {} : params);
 }
 
 /** 把一帧折成 ready/empty。 */
@@ -154,13 +163,15 @@ function seedOf(
   if (typeof event !== 'object' || event === null) return undefined;
   const record = event as Readonly<Record<string, unknown>>;
   if (!('data' in record)) return undefined;
-  return cardDataOf({
+  const seeded = cardDataOf({
     data: record['data'],
     asOf: typeof record['asOf'] === 'number' && Number.isFinite(record['asOf']) ? record['asOf'] : Date.now(),
     ...(record['stale'] === true ? { stale: true as const } : {}),
     ...(typeof record['source'] === 'string' ? { source: record['source'] } : {}),
     ...(record['degraded'] === true ? { degraded: true as const } : {}),
   });
+  // 挂载时 peek 到的只能是别的时刻留下的帧，不是这一轮订阅取到的。
+  return seeded.status === 'ready' ? { ...seeded, cached: true } : seeded;
 }
 
 /** 把任意失败折成可读的 code/message。 */
@@ -209,7 +220,6 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
   const target = options.resolved ?? dataset;
   /** 目标由宿主解析:场景走 `data.scene`,dataset 走 `data`。 */
   const via: DatasetVia = options.resolved?.via ?? 'dataset';
-  const cache = options.cache ?? defaultCardCache;
   const key = target === undefined ? '' : `${via}\u0000${canonicalDatasetKey(target)}`;
   const fallbackKey = dataset === undefined || options.resolved === undefined ? '' : canonicalDatasetKey(dataset);
   const staleAfter = staleAfterMs(minIntervalMs);
@@ -241,38 +251,26 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
   }
 
   /*
-   * 先吃缓存再等推送。`load()` 是全页共享的一次 GET;命中后只在「还没有任何数据」
-   * (loading / error)时落到 state —— 已经在画的实时帧优先,绝不用更旧的快照覆盖它。
-   *
-   * 缓存命中同时带 `stale` 与 `cached`:前者让现有卡片 body 的「旧值」提示照常工作,
-   * 后者让外框能说清「这是上次看到的」,第一帧推送到达后两者一起消失。
+   * 先吃持久层的上一帧，再等推送。页面账本从 IndexedDB 读旧帧是异步的；
+   * `ready` 完成后 `peek` 才有种子。已经在画的实时帧优先，绝不用更旧的快照覆盖它。
    */
   useEffect(() => {
-    const current = target;
-    if (current === undefined || cache === undefined) return undefined;
+    if (target === undefined) return undefined;
     let cancelled = false;
     const apply = (): void => {
       if (cancelled) return;
-      // resolved 优先；迁移期再读一次兜底 dataset 的快照，避免第一帧前整排空卡。
-      const fallback = fallbackRef.current;
-      const hit = cache.read(current.id, current.params ?? {})
-        ?? (fallback === undefined ? undefined : cache.read(fallback.id, fallback.params ?? {}));
-      if (hit === undefined) return;
-      const state = stateRef.current;
-      if (state.status === 'ready' || state.status === 'empty') return;
-      const next: HomeCardData = {
-        status: 'ready',
-        value: hit.data,
-        asOf: hit.asOf,
-        stale: true,
-        cached: true,
-      };
-      stateRef.current = next;
-      setState(next);
+      const current = stateRef.current;
+      if (current.status === 'ready' || current.status === 'empty') return;
+      const seed = seedCard();
+      if (seed === undefined) return;
+      stateRef.current = seed;
+      setState(seed);
     };
-    void cache.load().then(apply, apply);
+    // 旧宿主没有持久层：直接按「已就绪」画当前能拿到的种子。
+    if (typeof data.ready === 'function') void data.ready().then(apply, apply);
+    else apply();
     return () => { cancelled = true; };
-  }, [cache, key, fallbackKey]);
+  }, [data, key, fallbackKey]);
 
   // 每个 commit 同步一次 ref。放在所有其它 effect 之前:订阅 effect 与 retry 在
   // 同一次 commit 里读到的都是刚提交的值,而不是尚未生效的下一次渲染。
@@ -433,18 +431,6 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
             const next = cardDataOf(frame);
             stateRef.current = next;
             setState(next);
-            /*
-             * 只缓存真正有载荷的帧:null/undefined 是「这次没有数据」,把它写进去会
-             * 让下一次打开先闪一张空卡,再被真正的空态覆盖。
-             */
-            if (next.status === 'ready') {
-              cache?.save({
-                dataset: current.id,
-                params: current.params ?? {},
-                data: next.value,
-                asOf: next.asOf,
-              });
-            }
           },
           (error: unknown) => {
             const detail = asErrorDetail(error);
@@ -481,7 +467,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
       clearWatchdog();
       off?.();
     };
-  }, [data, key, active, visible, docVisible, retry, cache]);
+  }, [data, key, active, visible, docVisible, retry]);
 
   return state;
 }

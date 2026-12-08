@@ -22,7 +22,7 @@ function ResearchBody(props: {
   const { t } = props;
   const state = useDetailDataset<StockResearchPayload>(
     props.deps.data,
-    props.deps.cache,
+    
     { id: 'eastmoney:stock-research', params: { venue: props.stock.venue, ticker: props.stock.ticker, limit: 20 } },
   );
   const empty = state.status === 'ready' && state.value.items.length === 0;

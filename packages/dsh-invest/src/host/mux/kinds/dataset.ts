@@ -35,7 +35,7 @@ export interface DatasetPlannerOptions {
   /** 按 id 取 provider；被撤销后返回 undefined。 */
   readonly providerOf: (id: string) => DatasetProvider | undefined;
   /** 场景读端口：key 显式声明 `scene: true` 时用它解析。 */
-  readonly scenes?: Pick<SceneReadPort, 'has' | 'floorMs'>;
+  readonly scenes?: Pick<SceneReadPort, 'has' | 'floorMs' | 'version'>;
   readonly workspaceOf?: (sessionId?: string) => Promise<string | undefined> | string | undefined;
 }
 
@@ -98,7 +98,12 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
     const provider = isScene ? undefined : options.providerOf(key.dataset);
 
     const workspace = await resolveWorkspace(request, options.workspaceOf);
-    const identity = datasetTopicKey(workspace, key.dataset, key.params);
+    const identity = datasetTopicKey(
+      workspace,
+      key.dataset,
+      key.params,
+      isScene ? 'scene' : 'dataset',
+    );
 
     /*
      * 场景是「虚拟 dataset」，但解析是显式的：只有 `scene: true` 的 key 才查场景表。
@@ -109,8 +114,10 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
         throw Object.assign(new Error(`没有注册场景 '${key.dataset}'`), { code: 'not-covered' });
       }
       const floorMs = options.scenes.floorMs(key.dataset);
+      const sceneVersion = options.scenes.version?.(key.dataset);
       return {
         identity,
+        ...(sceneVersion === undefined ? {} : { version: sceneVersion }),
         open: async (sink) => {
           const subscription = await options.hub.subscribe(key.dataset, key.params ?? {}, workspace, {
             push(event) {

@@ -86,12 +86,12 @@ function ConvertibleRows(props: {
  * @returns 页面内容。
  */
 export function ConvertibleTab(props: MarketTabProps): ReactNode {
-  const { data, cache, nonce, localeSource } = props;
+  const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('convertible');
-  const amount = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_AMOUNT_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.amount'), scene: true });
-  const gainers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_GAINERS_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.gainers'), scene: true });
-  const losers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_LOSERS_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.losers'), scene: true });
+  const amount = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('cb.amount'), scene: true });
+  const gainers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('cb.gainers'), scene: true });
+  const losers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('cb.losers'), scene: true });
   const states = [amount, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 

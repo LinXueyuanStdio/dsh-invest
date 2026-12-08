@@ -8,19 +8,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createElement, type ReactNode } from 'react';
 import { registerMarketTemplates } from '../../src/client/instrument-templates.tsx';
 import { createLocaleSource } from '../../src/client/i18n.ts';
-import { createDatasetCacheClient, type DatasetCache } from '../../src/client/dataset-cache.ts';
 import type { InstrumentDetailTemplate } from 'dsh-invest/client/service';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 import { framesData } from './helpers/data.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 const ROW = {
@@ -81,7 +77,6 @@ describe('market:etf 模板', () => {
     const { table, registry } = templateTable();
     registerMarketTemplates(registry as never, createLocaleSource(), {
       data: framesData().api,
-      cache: createDatasetCacheClient({ storage: null, flushMs: 60_000 }),
     });
     const etf = table.get('market:etf');
     expect(etf).toBeDefined();
@@ -92,14 +87,13 @@ describe('market:etf 模板', () => {
   });
 
   it('画基金身份、净值折溢价、当日区间与 facts', async () => {
-    cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
     const fake = framesData({
       'market:etf-ranking': { rows: [ROW] },
       'lixinger:fund-profile': PROFILE,
       'lixinger:fund-net-value': NAV,
     });
     const { table, registry } = templateTable();
-    registerMarketTemplates(registry as never, createLocaleSource(), { data: fake.api, cache });
+    registerMarketTemplates(registry as never, createLocaleSource(), { data: fake.api });
     const etf = table.get('market:etf');
     expect(etf).toBeDefined();
     const ctx = {
@@ -136,11 +130,9 @@ describe('market:etf 模板', () => {
   });
 
   it('没有榜单行与理杏仁数据时只画价格，不画空的净值 / 区间', async () => {
-    cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
     const { table, registry } = templateTable();
     registerMarketTemplates(registry as never, createLocaleSource(), {
       data: framesData({ 'market:etf-ranking': { rows: [] } }).api,
-      cache,
     });
     const etf = table.get('market:etf');
     const props = {

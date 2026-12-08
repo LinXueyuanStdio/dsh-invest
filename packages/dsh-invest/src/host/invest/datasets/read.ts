@@ -181,8 +181,8 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
 
   const generationOf = (id: string): number => generations.get(id) ?? 0;
 
-  /** 缓存键的第二段就是 dataset id（见 shared 的 `datasetTopicKey` 拼法）。 */
-  const datasetOfKey = (key: string): string | undefined => key.split('\u0000')[1];
+  /** 缓存键的第三段就是 dataset id（见 shared 的 `datasetTopicKey` 拼法）。 */
+  const datasetOfKey = (key: string): string | undefined => key.split('\u0000')[2];
 
   /** 键的单一拼法：`workspace + dataset + canonicalParams`（见 shared 的 `datasetTopicKey`）。 */
   const keyFor = (

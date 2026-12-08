@@ -22,7 +22,7 @@ function OptionsBody(props: {
   const { t, underlying } = props;
   const state = useDetailDataset<OptionChainPayload>(
     props.deps.data,
-    props.deps.cache,
+    
     { id: 'sina:option-chain', params: { underlying } },
   );
   const rows = state.status === 'ready' ? state.value.rows : [];

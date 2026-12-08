@@ -135,9 +135,9 @@ export function QuoteTab(props: MarketTabProps & {
   /** 模块被设置隐藏时置 false：不订阅。 */
   readonly enabled?: boolean;
 }): ReactNode {
-  const { data, cache, nonce, localeSource, config, enabled = true } = props;
+  const { data, nonce, localeSource, config, enabled = true } = props;
   const { t, locale } = useLocale(localeSource);
-  const state = useDataset<OverseasPayload>(data, config.sceneId ?? config.datasetId, undefined, nonce, cache, { enabled, scene: config.sceneId !== undefined });
+  const state = useDataset<OverseasPayload>(data, config.sceneId ?? config.datasetId, undefined, nonce, { enabled, scene: config.sceneId !== undefined });
   useReportDataTime([state], props.onDataTime);
 
   return (

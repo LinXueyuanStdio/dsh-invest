@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, type ReactElement } from 'react';
-import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { DatasetEvent, InvestDataApi } from 'dsh-invest/client/service';
 import { RankingPanel } from '../../../src/client/rankings/panel.tsx';
 import type { RankingEntry, RankingPanelComponent, RankingPanelProps } from '../../../src/client/rankings/types.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
-import type { CardCache } from '../../../src/client/discover/cache.ts';
 import type { HomeRankingView } from '../../../src/shared/rankings.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
@@ -55,7 +54,10 @@ interface Fake {
   fail(error: unknown): void;
 }
 
-function makeData(): Fake {
+function makeData(options: {
+  readonly peek?: (dataset: string, params: unknown) => DatasetEvent | undefined;
+  readonly peekScene?: (dataset: string, params: unknown) => DatasetEvent | undefined;
+} = {}): Fake {
   let onData: ((event: { data: unknown; asOf: number }) => void) | undefined;
   let onError: ((error: unknown) => void) | undefined;
   const off = vi.fn();
@@ -71,11 +73,12 @@ function makeData(): Fake {
     api: {
       subscribe: subscribe as unknown as InvestDataApi['subscribe'],
       refresh: vi.fn(),
-      peek: vi.fn(),
+      peek: vi.fn(options.peek ?? (() => undefined)),
+      ready: async (): Promise<void> => {},
       scene: {
         subscribe: subscribeScene as unknown as InvestDataApi['subscribe'],
         refresh: vi.fn(),
-        peek: vi.fn(),
+        peek: vi.fn(options.peekScene ?? (() => undefined)),
       },
       status: () => 'live' as const,
     },
@@ -91,7 +94,6 @@ function render(fake: Fake, options: {
   readonly entry?: RankingEntry;
   readonly component?: RankingPanelComponent;
   readonly openInstrument?: (id: string, template?: string, name?: string) => void;
-  readonly cache?: CardCache;
   readonly view?: HomeRankingView;
 } = {}): Mounted {
   return mount(createElement(RankingPanel, {
@@ -101,7 +103,6 @@ function render(fake: Fake, options: {
     categoryActive: true,
     locale: 'zh',
     data: fake.api,
-    ...(options.cache === undefined ? {} : { cache: options.cache }),
     ...(options.view === undefined ? {} : { view: options.view }),
     openInstrument: (options.openInstrument ?? (() => undefined)) as never,
   }));
@@ -203,44 +204,34 @@ describe('榜单面板', () => {
     expect(mounted.text()).toContain(DICT_ZH['ranking.allLoaded'].replace('{count}', '25'));
   });
 
-  it('先吃缓存，再用第一帧覆盖并写回', async () => {
-    const fake = makeData();
-    const cache: CardCache = {
-      load: vi.fn(async () => undefined),
-      read: vi.fn(() => ({
+  it('先吃持久层的旧帧，再被第一帧覆盖', async () => {
+    const fake = makeData({
+      peek: () => ({
         data: { items: [{ id: 'cached', name: '缓存行', changePct: 1.2 }] },
         // 本地墙钟时间：`clockOf` 按 getHours/getMinutes 渲染，写死 +08:00 的瞬间会在
         // UTC runner 上显示成 06:00。
         asOf: new Date(2026, 10, 28, 14, 0, 0).getTime(),
-        cachedAt: Date.now(),
-      })),
-      save: vi.fn(),
-      flush: vi.fn(async () => undefined),
-      dispose: vi.fn(),
-    };
-    mounted = render(fake, { cache });
+        stale: true,
+      }),
+    });
+    mounted = render(fake);
     await flush(() => undefined);
     expect(mounted.text()).toContain('缓存行');
     expect(mounted.text()).toContain(DICT_ZH['ranking.cachedAt'].replace('{time}', '14:00'));
     await flush(() => { fake.emit({ items: [{ id: 'live', name: '实时行', changePct: 2 }] }); });
-    expect(cache.save).toHaveBeenCalledWith(expect.objectContaining({ dataset: 'demo:rows' }));
     expect(mounted.text()).toContain('实时行');
   });
 
-  it('场景身份没命中缓存时，读兜底 dataset 身份的缓存', async () => {
-    const fake = makeData();
-    const hit = {
-      data: { items: [{ id: 'fallback', name: '兜底缓存行', changePct: 0.8 }] },
-      asOf: Date.parse('2026-11-28T13:20:00+08:00'),
-      cachedAt: Date.now(),
-    };
-    const cache: CardCache = {
-      load: vi.fn(async () => undefined),
-      read: vi.fn((dataset: string) => (dataset === 'demo:rows' ? hit : undefined)),
-      save: vi.fn(),
-      flush: vi.fn(async () => undefined),
-      dispose: vi.fn(),
-    };
+  it('场景身份没有旧帧时，读兜底 dataset 身份的旧帧', async () => {
+    const fake = makeData({
+      peek: (dataset) => (dataset === 'demo:rows'
+        ? {
+          data: { items: [{ id: 'fallback', name: '兜底缓存行', changePct: 0.8 }] },
+          asOf: Date.parse('2026-11-28T13:20:00+08:00'),
+          stale: true,
+        }
+        : undefined),
+    });
     const view: HomeRankingView = {
       id: 'demo:rows',
       category: 'a-share',
@@ -251,10 +242,10 @@ describe('榜单面板', () => {
       available: true,
       resolved: { id: 'home:ranking:demo.rows', params: { limit: 5 }, via: 'scene' },
     };
-    mounted = render(fake, { cache, view });
+    mounted = render(fake, { view });
     await flush(() => undefined);
-    expect(cache.read).toHaveBeenCalledWith('home:ranking:demo.rows', { limit: 5 });
-    expect(cache.read).toHaveBeenCalledWith('demo:rows', {});
+    expect(fake.api.scene.peek).toHaveBeenCalledWith('home:ranking:demo.rows', { limit: 5 });
+    expect(fake.api.peek).toHaveBeenCalledWith('demo:rows', {});
     expect(mounted.text()).toContain('兜底缓存行');
   });
 
@@ -279,15 +270,8 @@ describe('榜单面板', () => {
     expect(row.map((one) => one.getAttribute('data-col'))).toEqual(['netAmount', 'changePct']);
   });
 
-  it('宿主视图把订阅与缓存键切到场景身份', async () => {
+  it('宿主视图把订阅切到场景身份', async () => {
     const fake = makeData();
-    const cache: CardCache = {
-      load: vi.fn(async () => undefined),
-      read: vi.fn(() => undefined),
-      save: vi.fn(),
-      flush: vi.fn(async () => undefined),
-      dispose: vi.fn(),
-    };
     const view: HomeRankingView = {
       id: 'demo:rows',
       category: 'a-share',
@@ -298,13 +282,10 @@ describe('榜单面板', () => {
       available: true,
       resolved: { id: 'home:ranking:demo.rows', params: { limit: 5 }, via: 'scene' },
     };
-    mounted = render(fake, { cache, view });
+    mounted = render(fake, { view });
     expect(fake.subscribeScene).toHaveBeenCalledWith('home:ranking:demo.rows', { limit: 5 }, expect.any(Function), expect.any(Function), expect.any(Function));
     expect(fake.subscribe).not.toHaveBeenCalled();
     await flush(() => { fake.emit({ items: [{ id: 'a', name: 'A', changePct: 1 }] }); });
-    expect(cache.save).toHaveBeenCalledWith(expect.objectContaining({
-      dataset: 'home:ranking:demo.rows',
-      params: { limit: 5 },
-    }));
+    expect(mounted.text()).toContain('A');
   });
 });
