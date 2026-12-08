@@ -27,7 +27,7 @@ import {
   normalizeAiColumns,
   type AiValueCell,
 } from '../../shared/ai.ts';
-import { describeGroup, scopeOfContext } from '../actions.ts';
+import { scopeOfContext } from '../actions.ts';
 import { planColumnRemove, planColumnWrite, type AiService } from './service.ts';
 
 /** 动作依赖。 */
@@ -671,8 +671,10 @@ function isRejected(value: unknown): value is { readonly ok: false; readonly cod
 export function registerAiActions(registry: ActionRegistry, deps: AiActionDeps): () => void {
   const disposers: Array<() => void> = [];
   try {
-    const hint = describeGroup(registry, 'watchlist', '自选:watchlist.*;AI 列用 watchlist.ai_columns.*。');
-    if (hint !== undefined) disposers.push(hint);
+    /*
+     * 不在这里 describe('watchlist')：基础动作组已经登记了同一个 id。重复登记会让
+     * 基础动作整组注册失败，AI 动作反而成了唯一能用的那几条。
+     */
     for (const action of createAiActions(deps)) disposers.push(registry.register(action));
   } catch (error) {
     for (const dispose of disposers.reverse()) {
