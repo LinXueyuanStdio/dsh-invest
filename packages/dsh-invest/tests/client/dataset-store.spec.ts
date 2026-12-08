@@ -11,7 +11,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDatasetStore } from '../../src/client/dataset-store.ts';
-import type { FramePersistence, FrameRecord } from '../../src/client/frame-persistence.ts';
+import type { DatasetCachePersistence, DatasetCacheRecord } from '../../src/client/dataset-cache-persistence.ts';
 import type { DatasetStreamHandle, StreamStatus } from '../../src/client/stream-types.ts';
 import type { DatasetEvent } from '../../src/shared/invest/dataset.ts';
 import type { DataError } from '../../src/shared/market/result.ts';
@@ -49,7 +49,7 @@ class FakeHandle implements DatasetStreamHandle {
  * 一条替身 stream。
  *
  * `handles` / `calls` 按创建顺序对齐；`emit(index, …)` 只投给对应句柄，已 stop 的
- * 句柄按真实现那样丢弃帧（否则「隐藏/宽限之后不再收数据」就没法断言）。
+ * 句柄按真实现那样丢弃数据（否则「隐藏/宽限之后不再收数据」就没法断言）。
  */
 function fakeStream() {
   const handles: FakeHandle[] = [];
@@ -243,7 +243,7 @@ describe('dataset store', () => {
     store.dispose();
   });
 
-  it('首帧超过 12s：给一次可重试的失败，但订阅不拆；来帧之后不再报', async () => {
+  it('首数据超过 12s：给一次可重试的失败，但订阅不拆；来数据之后不再报', async () => {
     vi.useFakeTimers();
     const stream = fakeStream();
     const store = createDatasetStore({ stream });
@@ -263,7 +263,7 @@ describe('dataset store', () => {
     expect(errors[0]?.retryable).toBe(true);
     expect(stream.calls).toHaveLength(1);
 
-    // 帧到了：数据照常交付，而且不会再补一条超时。
+    // 数据到了：数据照常交付，而且不会再补一条超时。
     stream.emit(0, eventOf(1));
     await vi.advanceTimersByTimeAsync(20_000);
     expect(frames).toHaveLength(1);
@@ -271,7 +271,7 @@ describe('dataset store', () => {
     store.dispose();
   });
 
-  it('首帧在 12s 内到达：一次失败都不报', async () => {
+  it('首数据在 12s 内到达：一次失败都不报', async () => {
     vi.useFakeTimers();
     const stream = fakeStream();
     const store = createDatasetStore({ stream });
@@ -323,7 +323,7 @@ describe('dataset store', () => {
     store.dispose();
   });
 
-  it('一个 listener 抛错不会让同 key 的其它 listener 丢帧', () => {
+  it('一个 listener 抛错不会让同 key 的其它 listener 丢数据', () => {
     const stream = fakeStream();
     const store = createDatasetStore({ stream });
 
@@ -342,7 +342,7 @@ describe('dataset store', () => {
     store.dispose();
   });
 
-  it('reconnect 按当前载体重开句柄，帧继续到达；旧值留着', async () => {
+  it('reconnect 按当前载体重开句柄，数据继续到达；旧值留着', async () => {
     const stream = fakeStream();
     const store = createDatasetStore({ stream, persistence: null });
     const seen: number[] = [];
@@ -359,7 +359,7 @@ describe('dataset store', () => {
     expect(store.peek('x:y', {})?.asOf).toBe(2);
   });
 
-  it('reconnect 之后的旧首帧计时器不再误报（只剩新句柄那一次）', async () => {
+  it('reconnect 之后的旧首数据计时器不再误报（只剩新句柄那一次）', async () => {
     vi.useFakeTimers();
     const stream = fakeStream();
     const store = createDatasetStore({ stream, persistence: null });
@@ -387,7 +387,7 @@ describe('dataset store', () => {
     expect(stream.handles[0]!.stop).toHaveBeenCalledTimes(1);
     expect(store.peek('x:y', {})).toBeUndefined();
 
-    // 销毁后的需求不再建句柄，迟到的帧也不投递；并且明确报一次可重试失败 ——
+    // 销毁后的需求不再建句柄，迟到的数据也不投递；并且明确报一次可重试失败 ——
     // 静默返回空退订只会让界面以为是「上游慢」，12s 后才画成不可用。
     const lateError = vi.fn();
     const lateStatus = vi.fn();
@@ -405,16 +405,16 @@ describe('dataset store', () => {
   });
 });
 
-/** 内存持久层替身：与 IndexedDB 的实现同一份 `FramePersistence` 契约。 */
-class MemoryFrames implements FramePersistence {
-  readonly rows = new Map<string, FrameRecord>();
+/** 内存持久层替身：与 IndexedDB 的实现同一份 `DatasetCachePersistence` 契约。 */
+class MemoryRecords implements DatasetCachePersistence {
+  readonly rows = new Map<string, DatasetCacheRecord>();
   readonly removed: string[] = [];
 
-  async load(): Promise<readonly FrameRecord[]> {
+  async load(): Promise<readonly DatasetCacheRecord[]> {
     return [...this.rows.values()].sort((left, right) => right.savedAt - left.savedAt);
   }
 
-  async write(records: readonly FrameRecord[]): Promise<void> {
+  async write(records: readonly DatasetCacheRecord[]): Promise<void> {
     for (const record of records) this.rows.set(record.key, record);
   }
 
@@ -428,9 +428,9 @@ class MemoryFrames implements FramePersistence {
   }
 }
 
-describe('dataset 帧持久层', () => {
-  it('页面重建后 ready 完成即可 peek 到最后一帧', async () => {
-    const persistence = new MemoryFrames();
+describe('dataset 缓存持久层', () => {
+  it('页面重建后 ready 完成即可 peek 到最近一条数据', async () => {
+    const persistence = new MemoryRecords();
     const firstStream = fakeStream();
     const first = createDatasetStore({ stream: firstStream, persistence, persistenceDelayMs: 0 });
     first.subscribe('x:y', {}, () => {});
@@ -444,10 +444,10 @@ describe('dataset 帧持久层', () => {
     second.dispose();
   });
 
-  it('ready 之前 peek 不阻塞，hydrate 之后旧帧才出现', async () => {
+  it('ready 之前 peek 不阻塞，hydrate 之后旧数据才出现', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const record: FrameRecord = {
+    const record: DatasetCacheRecord = {
       key: 'dataset\u0000x:y\u0000{}',
       via: 'dataset',
       dataset: 'x:y',
@@ -456,7 +456,7 @@ describe('dataset 帧持久层', () => {
       asOf: 77,
       savedAt: 1_000,
     };
-    const persistence: FramePersistence = {
+    const persistence: DatasetCachePersistence = {
       load: async () => { await gate; return [record]; },
       write: async () => {},
       remove: async () => {},
@@ -471,7 +471,7 @@ describe('dataset 帧持久层', () => {
   });
 
   it('整页 60+ 条 key 都进持久层：先看过的榜不会被挤掉', async () => {
-    const persistence = new MemoryFrames();
+    const persistence = new MemoryRecords();
     const stream = fakeStream();
     const first = createDatasetStore({ stream, persistence, persistenceDelayMs: 0, now: () => 1_000 });
     for (let index = 0; index < 62; index += 1) first.subscribe(`x:${index}`, {}, () => {});
@@ -490,7 +490,7 @@ describe('dataset 帧持久层', () => {
   });
 
   it('transform 只落盘转换后的数据', async () => {
-    const persistence = new MemoryFrames();
+    const persistence = new MemoryRecords();
     const firstStream = fakeStream();
     const first = createDatasetStore({ stream: firstStream, persistence, persistenceDelayMs: 0 });
     first.setSnapshotTransform?.('x:y', (data) => ({ ...(data as object), history: [] }));
@@ -509,8 +509,8 @@ describe('dataset 帧持久层', () => {
     second.dispose();
   });
 
-  it('首帧版本与旧帧不同：丢掉持久层的旧形状', async () => {
-    const persistence = new MemoryFrames();
+  it('首数据版本与旧数据不同：丢掉持久层的旧形状', async () => {
+    const persistence = new MemoryRecords();
     const firstStream = fakeStream();
     const first = createDatasetStore({ stream: firstStream, persistence, persistenceDelayMs: 0 });
     first.subscribe('x:y', {}, () => {});
@@ -550,7 +550,7 @@ describe('dataset store 场景身份', () => {
     store.dispose();
   });
 
-  it('peek 与 peekScene 各认各的帧', () => {
+  it('peek 与 peekScene 各认各的数据', () => {
     const stream = fakeStream();
     const store = createDatasetStore({ stream });
     store.subscribeScene('home:ranking:x', { limit: 3 }, () => {});

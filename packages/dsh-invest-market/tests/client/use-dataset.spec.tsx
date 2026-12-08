@@ -1,5 +1,5 @@
 /**
- * dataset hook：订阅/退订、四态、重试与旧帧。
+ * dataset hook：订阅/退订、四态、重试与旧数据。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -130,7 +130,7 @@ describe('useDataset', () => {
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('empty');
   });
 
-  it('peek 有旧帧时首帧就是 ready，不闪加载', () => {
+  it('peek 有旧数据时首帧就是 ready，不闪加载', () => {
     const fake = fakeData({ data: { n: 3 }, asOf: 99 });
     mounted = mount(createElement(Probe, { data: fake.api }));
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
@@ -163,7 +163,7 @@ describe('useDataset', () => {
     expect(fake.closed()).toBe(1);
   });
 
-  it('peek 有旧帧时首次渲染就是 ready，并标 cached/stale', () => {
+  it('peek 有旧数据时首次渲染就是 ready，并标 cached/stale', () => {
     const fake = fakeData({ data: { n: 11 }, asOf: 88, stale: true });
     mounted = mount(createElement(Probe, { data: fake.api }));
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
@@ -180,7 +180,7 @@ describe('useDataset', () => {
     expect(mounted.query('[data-testid="flags"]')?.textContent).toBe('live:stale');
   });
 
-  it('新帧到达后旧帧被覆盖为实时帧', async () => {
+  it('新帧到达后旧数据被覆盖为实时帧', async () => {
     const fake = fakeData({ data: { n: 1 }, asOf: 1, stale: true });
     mounted = mount(createElement(Probe, { data: fake.api }));
     expect(mounted.query('[data-testid="flags"]')?.textContent).toBe('cached:stale');

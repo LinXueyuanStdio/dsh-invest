@@ -382,11 +382,11 @@ interface VenueManifest {
   只有 `RouterStats` 一处能回答。
 - **分级载体**：HostFeed 内存 LRU（热，进程内）→ 行情湖 Parquet（温，盘上、可回填）
   → `bars.sqlite`（滚动 20 000 根/序列，只在上游失败时读、不回填）→ 远端（冷）。
-- **dataset / scene 的分级载体**：浏览器 IndexedDB（`dsh-invest:frames`，页面重开先画
-  上次的帧）→ reader 正缓存（内存，TTL = provider 的 `cacheTtlMs`，≥5s）→
-  hub 的 `last`（内存，30s）→ `datasets.sqlite`（盘上，最后一次成功投递的帧，按
+- **dataset / scene 的分级载体**：浏览器 IndexedDB（`dsh-invest:datasets`，页面重开先画
+  上次的数据）→ reader 正缓存（内存，TTL = provider 的 `cacheTtlMs`，≥5s）→
+  hub 的 `last`（内存，30s）→ `datasets.sqlite`（盘上，最后一次成功投递的数据，按
   `workspace + via + dataset + params` 与载荷版本存）→ 上游。
-  新 topic 的第一个 sink 先拿到盘上那一帧（标 `stale`），上游首帧到了覆盖 —— 进程重启、
+  新 topic 的第一个 sink 先拿到盘上那一份（标 `stale`），上游首份数据到了覆盖 —— 进程重启、
   换浏览器、上游退避时页面不再从骨架开始，也不会把旧值冒充成新值。
 - **新鲜度信封**：成功是 `{ ok: true, data, asOf, stale? }`，失败是
   `{ ok: false, code, message }`（`DataResult`）。界面据此说"延迟/缓存于几分钟前"，

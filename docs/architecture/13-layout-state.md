@@ -12,16 +12,17 @@
 |---|---|---|---|
 | `dsh-invest:nav:v1` | 全局一份 | 一级导航的顺序与显隐 | 读不到按注册顺序显示；写不进去时编辑器显示"不可用" |
 | `dsh-invest:path:v1:<agent session>` | 按 agent session | 该会话上次停在哪个一级页面（无会话时退回无后缀的 `dsh-invest:path:v1`） | 读不到回到导航第一项；写失败不打断切页 |
-| `dsh-invest:dataset:v1:<dataset>` | 按 dataset | 订阅数据的首帧快照；24h TTL、250ms 延迟写、全局最多 120 键 / 单值 256KB / 总量 2M 字符 | 读写静默失败；命中只影响首帧，真实请求随后覆盖 |
 | `dsh-invest:watchlist:doc:v1:workspace:<path>` | 按工作区路径 | 自选文档的首帧缓存（`revision` + `source`） | 读写静默失败 |
 | `dsh-invest:watchlist:fields:v1` | 全局一份 | 自选字段目录缓存 | 同上 |
 | `dsh-invest-watchlist:row-view` | 全局一份 | 自选表的行模式 | 同上 |
 | `dsh-invest-watchlist:split:v1` | 全局一份 | 自选页分栏比例 | 同上 |
 | `dsh-invest-market:modules:v1` | 全局一份 | 行情页模块的显隐 | 同上 |
-| `dsh-invest-market:datasets:v1` | 全局一份 | 行情 dataset 的首帧缓存 | 同上 |
 | `dsh-invest-home:rankings:display:v1` | 全局一份 | 首页榜单的显隐 | 同上 |
 | `dsh-invest:detail:{tab,last}:…:<agent session>` | 按 agent session | 详情浮层停的 tab / 最后一只标的（无会话时退回无后缀键） | 读写静默失败 |
 | `dsh-invest:chart-executor-session:<agent session>␀<workspace>␀<executor>:<account>` | 按 agent session + 工作区 | 图表下单面板复用的手动执行会话 id；执行会话是工作区文件，不能跨工作区复用 | 读写静默失败 |
+
+dataset / scene 的缓存不在 `localStorage`：宿主回放与浏览器 IndexedDB 的分层见
+[15 的 A.3.1](./15-cache-and-architecture.md#a31-四层表)。
 
 共同约定：
 
@@ -41,7 +42,7 @@
 | 自选文档、策略文档 | 工作区文件 | 由文件恢复；浏览器缓存只服务首帧 |
 
 因此今天没有"恢复上次的工作台"：窗口不会回来，页面栈里的深层页面也不会；
-只有一级页面路径、导航顺序和首帧缓存会保留。
+只有一级页面路径、导航顺序和 dataset 缓存会保留。
 
 ## 3. 与宿主 storage domain 的边界
 

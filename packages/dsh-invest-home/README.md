@@ -113,8 +113,8 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
   无读缓存），不 GET、不轮询；写只有一次 `PUT /dsh-invest-home/layout`，
   `POST /dsh-invest-home/reset` 恢复默认。`GET /dsh-invest-home/layout` 与
   `/health` 只给诊断/curl；
-- 卡片**数据快照**走核心的帧缓存：宿主 `$DSH_HOME/invest/cache/datasets.sqlite`
-  与浏览器 IndexedDB `dsh-invest:frames`。页面启动时先画出上次那一帧（带
+- 卡片**数据快照**走核心的 dataset 缓存：宿主 `$DSH_HOME/invest/cache/datasets.sqlite`
+  与浏览器 IndexedDB `dsh-invest:datasets`。页面启动时先画出上次那一份（带
   `cached`/`stale`），WS 首帧到了就地覆盖；读不到只是晚一拍出数，不影响订阅；
 - **拖拽**走卡片把手（pointer 手势），保存时把可见卡的新顺序摊回完整目录顺序；
   禁用卡没参与拖拽，占住原位置。把手的键盘等价物是「打开自定义弹窗」。

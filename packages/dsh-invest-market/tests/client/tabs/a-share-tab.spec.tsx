@@ -264,7 +264,7 @@ describe('AShareTab', () => {
     expect(mounted.queryAll('.dsh-invest-market-section-head .dsh-invest-market-chip.is-closed')).toHaveLength(0);
   });
 
-  it('旧帧上有重试，点了只重订阅这一条 dataset', async () => {
+  it('旧数据上有重试，点了只重订阅这一条 dataset', async () => {
     // 数据面不推新帧：能画出来的只可能来自上一次留下的帧。
     const fake = framesData({}, { silent: true });
     (fake.api as unknown as { scene: { peek: unknown } }).scene.peek = (

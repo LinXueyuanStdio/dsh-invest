@@ -2,7 +2,7 @@
  * host 半入口：场景声明与数据面接线。
  *
  * 页面数据全部来自 `ctx.invest.data` 的 dataset 推送（新浪 / 腾讯 / 东财 provider）；
- * host 半**不取数、不调度、不缓存**。帧缓存归核心（`datasets.sqlite` 与浏览器
+ * host 半**不取数、不调度、不缓存**。缓存归核心（`datasets.sqlite` 与浏览器
  * IndexedDB），这里只把行情页的场景声明交给核心。
  *
  * `invest` 不在时只 warn，绝不让插件 pending —— 行情页的主体在浏览器半。

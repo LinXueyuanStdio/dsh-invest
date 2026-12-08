@@ -1,22 +1,22 @@
 /**
- * dataset / scene 最后一帧的 IndexedDB 持久面。
+ * dataset / scene 最近一份数据的 IndexedDB 持久面。
  *
  * 与行情历史的 IndexedDB 分开：历史库存不可变的已收盘序列，这里存「上一次页面看到
- * 的那一帧」。两者都按缓存语义处理 —— 删库、配额满、隐私模式只让下一次重取。
+ * 的那份数据」。两者都按缓存语义处理 —— 删库、配额满、隐私模式只让下一次重取。
  *
  * 两个 object store：
- *  - `frames`：完整帧（含载荷），键是缓存键；
+ *  - `records`：完整记录（含载荷），键是缓存键；
  *  - `meta`：键、字节数与写入时刻。裁剪只读它，不必把几十 MB 载荷全拉进内存。
  *
  * 上限按「条数 + 单条字节 + 总额 + 年龄」四条守，超限淘汰 `savedAt` 最旧的。
  *
- * @module dsh-invest/client/frame-persistence
+ * @module dsh-invest/client/dataset-cache-persistence
  */
 
 import type { DatasetVia } from '../shared/invest/dataset.ts';
 
-/** 一条落盘帧。 */
-export interface FrameRecord {
+/** 一条落盘记录。 */
+export interface DatasetCacheRecord {
   /** 缓存键：`via + dataset + canonicalParams`（与订阅身份同一份）。 */
   readonly key: string;
   readonly via: DatasetVia;
@@ -24,7 +24,7 @@ export interface FrameRecord {
   readonly params: unknown;
   readonly data: unknown;
   readonly asOf: number;
-  /** 宿主实际服务的载荷版本；升版前的帧不再回放。 */
+  /** 宿主实际服务的载荷版本；升版前的数据不再回放。 */
   readonly version?: number;
   readonly source?: string;
   readonly degraded?: true;
@@ -33,11 +33,11 @@ export interface FrameRecord {
 }
 
 /** 持久面；读失败返回空表，写失败静默。 */
-export interface FramePersistence {
-  /** 读进上限内的帧（新的在前）；失败返回空表。 */
-  load(): Promise<readonly FrameRecord[]>;
+export interface DatasetCachePersistence {
+  /** 读进上限内的记录（新的在前）；失败返回空表。 */
+  load(): Promise<readonly DatasetCacheRecord[]>;
   /** 写入/覆盖一批；越界条目丢弃，随后按上限裁剪。 */
-  write(records: readonly FrameRecord[]): Promise<void>;
+  write(records: readonly DatasetCacheRecord[]): Promise<void>;
   /** 删掉指定键；失败静默。 */
   remove(keys: readonly string[]): Promise<void>;
   /** 清空整库；失败静默。 */
@@ -45,7 +45,7 @@ export interface FramePersistence {
 }
 
 /** 构造参数。 */
-export interface IdbFramePersistenceOptions {
+export interface IdbDatasetCachePersistenceOptions {
   /** 数据库名；测试可换。 */
   readonly name?: string;
   /** 时钟（测试注入）。 */
@@ -55,21 +55,21 @@ export interface IdbFramePersistenceOptions {
 }
 
 /** 单条载荷上限；与核心 dataset 的单份载荷上限同值。 */
-export const FRAME_DB_MAX_ENTRY_BYTES = 512 * 1024;
+export const DATASET_CACHE_MAX_ENTRY_BYTES = 512 * 1024;
 /** 最多保留多少条。 */
-export const FRAME_DB_MAX_ENTRIES = 512;
+export const DATASET_CACHE_MAX_ENTRIES = 512;
 /** 整库上限。 */
-export const FRAME_DB_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+export const DATASET_CACHE_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 /** 一条最多能用多久。 */
-export const FRAME_DB_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+export const DATASET_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-const DEFAULT_DB_NAME = 'dsh-invest:frames';
+const DEFAULT_DB_NAME = 'dsh-invest:datasets';
 const DB_VERSION = 1;
-const FRAMES_STORE = 'frames';
+const RECORDS_STORE = 'records';
 const META_STORE = 'meta';
 
 /** 落盘的元数据。 */
-interface FrameMetaRow {
+interface CacheMetaRow {
   readonly key: string;
   readonly bytes: number;
   readonly savedAt: number;
@@ -103,7 +103,7 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
 }
 
 /** 一条记录占的字节数；按 JSON 的 UTF-8 近似（载荷上限用同一把尺）。 */
-function bytesOf(record: FrameRecord): number {
+function bytesOf(record: DatasetCacheRecord): number {
   try {
     return JSON.stringify(record).length;
   } catch {
@@ -112,7 +112,7 @@ function bytesOf(record: FrameRecord): number {
 }
 
 /** 形状检查：不认的行跳过，不连坐整张缓存。 */
-function recordOf(row: unknown): FrameRecord | undefined {
+function recordOf(row: unknown): DatasetCacheRecord | undefined {
   if (typeof row !== 'object' || row === null) return undefined;
   const value = row as Record<string, unknown>;
   if (typeof value['key'] !== 'string' || value['key'] === '') return undefined;
@@ -138,13 +138,13 @@ function recordOf(row: unknown): FrameRecord | undefined {
 }
 
 /**
- * 造一个 IndexedDB 帧持久面。
+ * 造一个 IndexedDB 缓存持久面。
  * @param options - 库名、时钟与诊断出口。
  * @returns 持久面；环境没有 IndexedDB 时 undefined。
  */
-export function createIdbFramePersistence(
-  options: IdbFramePersistenceOptions = {},
-): FramePersistence | undefined {
+export function createIdbDatasetCachePersistence(
+  options: IdbDatasetCachePersistenceOptions = {},
+): DatasetCachePersistence | undefined {
   const factory = idbOf();
   if (factory === undefined) return undefined;
   const name = options.name ?? DEFAULT_DB_NAME;
@@ -162,14 +162,14 @@ export function createIdbFramePersistence(
         request = factory.open(name, DB_VERSION);
       } catch (error) {
         broken = true;
-        warn(`帧缓存打开失败：${String(error)}`);
+        warn(`dataset 缓存打开失败：${String(error)}`);
         resolve(undefined);
         return;
       }
       request.onupgradeneeded = () => {
         const db = request.result;
-        if (!db.objectStoreNames.contains(FRAMES_STORE)) {
-          db.createObjectStore(FRAMES_STORE, { keyPath: 'key' });
+        if (!db.objectStoreNames.contains(RECORDS_STORE)) {
+          db.createObjectStore(RECORDS_STORE, { keyPath: 'key' });
         }
         if (!db.objectStoreNames.contains(META_STORE)) {
           const meta = db.createObjectStore(META_STORE, { keyPath: 'key' });
@@ -178,12 +178,12 @@ export function createIdbFramePersistence(
       };
       request.onerror = () => {
         broken = true;
-        warn(`帧缓存打开失败：${request.error?.message ?? 'unknown'}`);
+        warn(`dataset 缓存打开失败：${request.error?.message ?? 'unknown'}`);
         resolve(undefined);
       };
       request.onblocked = () => {
         broken = true;
-        warn('帧缓存被另一个页面阻塞；本次只用内存。');
+        warn('dataset 缓存被另一个页面阻塞；本次只用内存。');
         resolve(undefined);
       };
       request.onsuccess = () => {
@@ -201,15 +201,15 @@ export function createIdbFramePersistence(
     try {
       return await work(db);
     } catch (error) {
-      warn(`帧缓存读写失败：${error instanceof Error ? error.message : String(error)}`);
+      warn(`dataset 缓存读写失败：${error instanceof Error ? error.message : String(error)}`);
       return fallback;
     }
   };
 
   /** 读全部元数据；坏了按空表。 */
-  const metasOf = async (db: IDBDatabase): Promise<FrameMetaRow[]> => {
+  const metasOf = async (db: IDBDatabase): Promise<CacheMetaRow[]> => {
     const rows = await requestOf<unknown[]>(() => db.transaction(META_STORE, 'readonly').objectStore(META_STORE).getAll());
-    const metas: FrameMetaRow[] = [];
+    const metas: CacheMetaRow[] = [];
     for (const row of rows) {
       if (typeof row !== 'object' || row === null) continue;
       const value = row as Record<string, unknown>;
@@ -225,13 +225,13 @@ export function createIdbFramePersistence(
   const prune = async (db: IDBDatabase): Promise<Set<string>> => {
     const metas = await metasOf(db);
     const at = now();
-    const kept: FrameMetaRow[] = [];
+    const kept: CacheMetaRow[] = [];
     const dropped: string[] = [];
     let total = 0;
     for (const meta of metas.sort((left, right) => right.savedAt - left.savedAt)) {
-      const dead = at - meta.savedAt > FRAME_DB_MAX_AGE_MS
-        || kept.length >= FRAME_DB_MAX_ENTRIES
-        || total + meta.bytes > FRAME_DB_MAX_TOTAL_BYTES;
+      const dead = at - meta.savedAt > DATASET_CACHE_MAX_AGE_MS
+        || kept.length >= DATASET_CACHE_MAX_ENTRIES
+        || total + meta.bytes > DATASET_CACHE_MAX_TOTAL_BYTES;
       if (dead) {
         dropped.push(meta.key);
         continue;
@@ -240,9 +240,9 @@ export function createIdbFramePersistence(
       total += meta.bytes;
     }
     if (dropped.length > 0) {
-      const tx = db.transaction([FRAMES_STORE, META_STORE], 'readwrite');
+      const tx = db.transaction([RECORDS_STORE, META_STORE], 'readwrite');
       for (const key of dropped) {
-        tx.objectStore(FRAMES_STORE).delete(key);
+        tx.objectStore(RECORDS_STORE).delete(key);
         tx.objectStore(META_STORE).delete(key);
       }
       await transactionDone(tx);
@@ -254,10 +254,10 @@ export function createIdbFramePersistence(
     async load() {
       return run(async (db) => {
         const keep = await prune(db);
-        if (keep.size === 0) return [] as readonly FrameRecord[];
-        const tx = db.transaction([FRAMES_STORE, META_STORE], 'readonly');
-        const rows = await requestOf<unknown[]>(() => tx.objectStore(FRAMES_STORE).getAll());
-        const records: FrameRecord[] = [];
+        if (keep.size === 0) return [] as readonly DatasetCacheRecord[];
+        const tx = db.transaction([RECORDS_STORE, META_STORE], 'readonly');
+        const rows = await requestOf<unknown[]>(() => tx.objectStore(RECORDS_STORE).getAll());
+        const records: DatasetCacheRecord[] = [];
         for (const row of rows) {
           const record = recordOf(row);
           if (record === undefined || !keep.has(record.key)) continue;
@@ -265,20 +265,20 @@ export function createIdbFramePersistence(
         }
         records.sort((left, right) => right.savedAt - left.savedAt);
         return records;
-      }, [] as readonly FrameRecord[]);
+      }, [] as readonly DatasetCacheRecord[]);
     },
 
     async write(records) {
       if (records.length === 0) return;
       await run(async (db) => {
-        const tx = db.transaction([FRAMES_STORE, META_STORE], 'readwrite');
-        const frames = tx.objectStore(FRAMES_STORE);
+        const tx = db.transaction([RECORDS_STORE, META_STORE], 'readwrite');
+        const store = tx.objectStore(RECORDS_STORE);
         const metas = tx.objectStore(META_STORE);
         for (const record of records) {
           const bytes = bytesOf(record);
-          if (bytes > FRAME_DB_MAX_ENTRY_BYTES) continue;
-          frames.put(record);
-          metas.put({ key: record.key, bytes, savedAt: record.savedAt } satisfies FrameMetaRow);
+          if (bytes > DATASET_CACHE_MAX_ENTRY_BYTES) continue;
+          store.put(record);
+          metas.put({ key: record.key, bytes, savedAt: record.savedAt } satisfies CacheMetaRow);
         }
         await transactionDone(tx);
         await prune(db);
@@ -289,9 +289,9 @@ export function createIdbFramePersistence(
     async remove(keys) {
       if (keys.length === 0) return;
       await run(async (db) => {
-        const tx = db.transaction([FRAMES_STORE, META_STORE], 'readwrite');
+        const tx = db.transaction([RECORDS_STORE, META_STORE], 'readwrite');
         for (const key of keys) {
-          tx.objectStore(FRAMES_STORE).delete(key);
+          tx.objectStore(RECORDS_STORE).delete(key);
           tx.objectStore(META_STORE).delete(key);
         }
         await transactionDone(tx);
@@ -301,8 +301,8 @@ export function createIdbFramePersistence(
 
     async clear() {
       await run(async (db) => {
-        const tx = db.transaction([FRAMES_STORE, META_STORE], 'readwrite');
-        tx.objectStore(FRAMES_STORE).clear();
+        const tx = db.transaction([RECORDS_STORE, META_STORE], 'readwrite');
+        tx.objectStore(RECORDS_STORE).clear();
         tx.objectStore(META_STORE).clear();
         await transactionDone(tx);
         return undefined;
