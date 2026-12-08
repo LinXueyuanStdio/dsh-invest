@@ -28,7 +28,7 @@ import { sessionIdOf } from './session.ts';
 export const USAGE = `用法: dsh-invest <command> [options]
 
   dsh-invest [list] [--group <组>]      按组列出可用动作（没有宿主就起一个）
-  dsh-invest help [组 [子命令]]         单条动作的参数、必填、枚举、幂等、超时
+  dsh-invest help [组 [子命令]]         单条动作的完整说明：参数、返回、示例、失败码、联动
   dsh-invest <组> <子命令> [参数]       等价于 call <组>.<子命令>
   dsh-invest call <name> --args <json>  逃生门：任何宿主动作
   dsh-invest doctor                     连的是谁、哪个工作区、插件位、湖锁
@@ -482,6 +482,8 @@ function actionHelp(action: InvestActionInfo): string {
     helpRow('idempotency', action.idempotency),
     helpRow('timeoutMs', action.timeoutMs === undefined ? '（默认）' : String(action.timeoutMs)),
   ];
+  if (action.class !== undefined) lines.push(helpRow('class', action.class));
+  if (action.displayAt !== undefined) lines.push(helpRow('displayAt', action.displayAt));
   if (required.length > 0) lines.push(helpRow('required', required.map(renderFlag).join('、')));
 
   if (specs.length === 0) {
@@ -497,7 +499,66 @@ function actionHelp(action: InvestActionInfo): string {
     }
   }
 
+  const returns = returnsOf(action.returns);
+  if (returns !== undefined) {
+    lines.push(returns.description === undefined ? 'returns' : helpRow('returns', returns.description));
+    lines.push(...returns.rows);
+  }
+  if (action.examples !== undefined && action.examples.length > 0) {
+    lines.push('examples');
+    for (const example of action.examples) lines.push(`  ${JSON.stringify(example) ?? String(example)}`);
+  }
+  if (action.errors !== undefined && action.errors.length > 0) {
+    lines.push(helpRow('errors', action.errors.join('、')));
+  }
+  if (action.links !== undefined && action.links.length > 0) {
+    lines.push(helpRow('links', action.links.join('、')));
+  }
+
   return lines.map((line) => line.trimEnd()).join('\n');
+}
+
+/** `returns` 的文本面：一句话描述 + 每个顶层字段一行。行已经带缩进。 */
+interface ReturnsHelp {
+  readonly description?: string;
+  readonly rows: readonly string[];
+}
+
+/**
+ * `returns` 是 JSON-Schema 子集，不是任意 JSON：只展开一层 `properties`，
+ * 嵌套对象留在类型列里。再深一层就会让一页帮助变成半张 schema 树，而终端里
+ * 真正要回答的是「成功会拿到哪几个字段」。
+ */
+function returnsOf(schema: unknown): ReturnsHelp | undefined {
+  if (!isRecord(schema)) return undefined;
+  const description = typeof schema['description'] === 'string' ? schema['description'] : undefined;
+  const properties = isRecord(schema['properties']) ? Object.entries(schema['properties']) : [];
+  if (properties.length === 0) {
+    const type = schemaTypeOf(schema) ?? JSON.stringify(schema);
+    if (type === undefined) return undefined;
+    return { description: description === undefined ? type : `${type}  ${description}`, rows: [] };
+  }
+
+  const fields = properties.map(([name, raw]) => {
+    const property = isRecord(raw) ? raw : {};
+    const note = typeof property['description'] === 'string' ? `  ${property['description']}` : '';
+    return { name, text: `${schemaTypeOf(property) ?? 'any'}${note}` };
+  });
+  const width = Math.max(...fields.map((field) => field.name.length));
+  return {
+    ...(description === undefined ? {} : { description }),
+    rows: fields.map((field) => `  ${field.name.padEnd(width)}  ${field.text}`),
+  };
+}
+
+/** 类型列：`array<object>` 比 `array` 多回答一个问题；枚举跟在同一行。 */
+function schemaTypeOf(schema: Record<string, unknown>): string | undefined {
+  const type = schema['type'];
+  if (typeof type !== 'string') return undefined;
+  const itemType = isRecord(schema['items']) ? schema['items']['type'] : undefined;
+  const base = type === 'array' && typeof itemType === 'string' ? `array<${itemType}>` : type;
+  const values = Array.isArray(schema['enum']) ? schema['enum'] : undefined;
+  return values === undefined ? base : `${base}  enum: ${values.join('、')}`;
 }
 
 function helpRow(label: string, value: string): string {
