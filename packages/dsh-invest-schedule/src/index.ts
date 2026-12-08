@@ -49,7 +49,6 @@ import {
   type EventWatchInfo,
   type EventWatchSpec,
 } from './shared/event-alert.ts';
-import { resolveConfig, type ConfigInput } from './config.ts';
 import {
   EventWatchError,
   EventWatchRuntime,
@@ -58,8 +57,6 @@ import {
 } from './host/event/runtime.ts';
 import type { EventSource } from './host/event/sources.ts';
 import { sourceInfo } from './host/event/sources.ts';
-
-export { Config } from './config.ts';
 
 /** 插件名(loader 诊断、路由前缀与动作归因)。 */
 export const name = 'dsh-invest-schedule';
@@ -119,7 +116,7 @@ export interface InvestEventWatchSeam {
    * 建一条订阅（落成 handler=event-alert 的任务）。
    * @param spec - 订阅。
    * @param options - 绑定的会话（宿主投递的目标）与工作区。
-   * @returns 句柄；`delivery:'host'` 在宿主没装配 `ctx.schedule` 或全局关闭时拒绝。
+   * @returns 句柄；`delivery:'host'` 在宿主没装配 `ctx.schedule` 时拒绝。
    */
   subscribe(
     spec: EventWatchSpec,
@@ -213,13 +210,8 @@ interface WorkspaceRegistryLike {
  * 插件入口。
  * @param ctx - 宿主上下文。
  */
-export function apply(ctx: HostCtx, config?: ConfigInput): void {
+export function apply(ctx: HostCtx): void {
   const log = loggerOf(ctx);
-  /*
-   * volatile 字段是 cosmokit 的引用：每次写/读都要 `get()` 当前值。
-   * 在 apply 时只取一次会把在线开关冻在启动那一刻。
-   */
-  const hostPage = (): boolean => resolveConfig(config).hostPage;
   let service: ScheduleService | undefined;
   let eventRuntime: EventWatchRuntime | undefined;
   let priceAlerts: PriceAlertService | undefined;
@@ -250,7 +242,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return `${field}: ${issue?.message ?? '参数不合法'}`;
     }
     if (parsed.data.spec.delivery === 'host') {
-      if (!hostPage()) return 'payload.spec.delivery: 宿主投递已在插件设置里关闭(hostPage=false)';
       if (hostSchedule === undefined) return 'payload.spec.delivery: 宿主没有装配 ctx.schedule，不能创建宿主投递任务';
     }
     return undefined;
@@ -338,7 +329,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         reads: () => reads,
         llm: () => llm,
         hostSchedule: () => hostSchedule,
-        hostPage,
         warn,
         // 先不传源：下面的 register 会返回撤销器，预注册的源在服务打开后仍可撤销。
       });
@@ -377,7 +367,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           ? () => createE2eMarketWatch()
           : () => investMarketWatch,
         hostSchedule: () => hostSchedule,
-        hostPage,
         alertStream: () => investAlertStream,
         warn,
         isWorkspaceAvailable: workspaceAvailable,
@@ -702,4 +691,3 @@ export type {
 } from './shared/event-alert.ts';
 export type { EventSource, EventSourceSearchInput } from './host/event/sources.ts';
 export type { EventLlmLike, HostScheduleLike } from './host/event/runtime.ts';
-export type { ConfigInput, ScheduleConfig } from './config.ts';

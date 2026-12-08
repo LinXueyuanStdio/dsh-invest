@@ -47,7 +47,6 @@ describe('price alert event publish', () => {
       domain: new FakeDomain() as unknown as Domain<ScheduleDomain>,
       marketWatch: () => watch(),
       hostSchedule: () => undefined,
-      hostPage: () => true,
       now: () => clock.now,
       timers: clock.timersPort,
       randomId: (() => { let next = 0; return () => `id-${String(++next)}`; })(),

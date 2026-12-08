@@ -833,7 +833,6 @@ export const SCHEDULE_CSS = `
 .dsh-invest-schedule-header-action:focus-visible,
 .dsh-invest-schedule-filter:focus-visible,
 .dsh-invest-schedule-chip:focus-visible,
-.dsh-invest-schedule-switch:focus-visible,
 .dsh-invest-schedule-link:focus-visible,
 .dsh-invest-schedule-subject-add:focus-visible,
 .dsh-invest-schedule-input:focus-visible,
@@ -1168,59 +1167,6 @@ export const SCHEDULE_CSS = `
   color: var(--sch-danger);
 }
 
-/* ── 设置 ───────────────────────────────────────────────── */
-
-.dsh-invest-schedule-settings {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  max-width: 520px;
-  margin-top: 30px;
-  padding-top: 12px;
-  border-top: 1px solid var(--sch-line);
-}
-
-.dsh-invest-schedule-settings-label {
-  font-size: 12.5px;
-}
-
-.dsh-invest-schedule-switch {
-  position: relative;
-  flex: none;
-  width: 34px;
-  height: 20px;
-  margin-left: auto;
-  padding: 0;
-  border: 1px solid var(--sch-line-strong);
-  border-radius: 999px;
-  background: var(--sch-surface-2);
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
-}
-
-.dsh-invest-schedule-switch::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--sch-ink-soft);
-  transition: left 0.14s ease, background 0.14s ease;
-}
-
-.dsh-invest-schedule-switch[aria-checked="true"] {
-  border-color: var(--sch-ink);
-  background: var(--sch-ink);
-}
-
-.dsh-invest-schedule-switch[aria-checked="true"]::after {
-  left: 16px;
-  background: var(--sch-on-primary);
-}
-
 @container (max-width: 540px) {
   .dsh-invest-schedule-body {
     padding: 12px 14px 24px;
@@ -1492,13 +1438,6 @@ export const SCHEDULE_CSS = `
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .dsh-invest-schedule-switch,
-  .dsh-invest-schedule-switch::after {
-    transition: none;
-  }
-}
-
 @media (pointer: coarse) {
   .dsh-invest-schedule-root {
     font-size: 15px;
@@ -1539,23 +1478,6 @@ export const SCHEDULE_CSS = `
   .dsh-invest-schedule-input,
   .dsh-invest-schedule-search {
     min-height: 40px;
-  }
-
-  .dsh-invest-schedule-switch {
-    width: 52px;
-    height: 40px;
-  }
-
-  .dsh-invest-schedule-switch::after {
-    top: 4px;
-    left: 4px;
-    width: 32px;
-    height: 30px;
-    border-radius: 999px;
-  }
-
-  .dsh-invest-schedule-switch[aria-checked="true"]::after {
-    left: 18px;
   }
 }
 `;

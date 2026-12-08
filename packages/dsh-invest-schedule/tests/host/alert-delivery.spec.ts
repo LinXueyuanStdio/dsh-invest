@@ -23,7 +23,7 @@ describe('deliverHostAlert', () => {
     const fake = host();
     const result = await deliverHostAlert(
       { title: 'BTC 上破', prompt: 'prompt', sessionId: 'sess-1', at: '2026-12-06T00:00:00.000Z' },
-      { hostSchedule: () => fake.schedule, hostPage: () => true, now: () => Date.parse('2026-12-06T00:00:10.000Z') },
+      { hostSchedule: () => fake.schedule, now: () => Date.parse('2026-12-06T00:00:10.000Z') },
     );
     expect(result).toEqual({ delivery: 'host', deliveryRef: 'host-1' });
     expect(fake.calls[0]).toMatchObject({
@@ -38,28 +38,24 @@ describe('deliverHostAlert', () => {
     const fake = host();
     await deliverHostAlert(
       { title: 'x', prompt: 'p', at: '2026-12-06T00:00:00.000Z' },
-      { hostSchedule: () => fake.schedule, hostPage: () => true, now: () => Date.parse('2026-12-06T00:00:00.000Z') },
+      { hostSchedule: () => fake.schedule, now: () => Date.parse('2026-12-06T00:00:00.000Z') },
     );
     expect((fake.calls[0] as { target?: unknown }).target).toEqual({ kind: 'new_once' });
   });
 
-  it('hostPage 关闭 / 没有 ctx.schedule / create 抛错都折成 failed', async () => {
+  it('没有 ctx.schedule / create 抛错都折成 failed', async () => {
     const fake = host();
     expect(await deliverHostAlert(
       { title: 'x', prompt: 'p', at: '2026-12-06T00:00:00.000Z' },
-      { hostSchedule: () => fake.schedule, hostPage: () => false, now: () => 0 },
-    )).toMatchObject({ delivery: 'failed' });
-    expect(await deliverHostAlert(
-      { title: 'x', prompt: 'p', at: '2026-12-06T00:00:00.000Z' },
-      { hostSchedule: () => undefined, hostPage: () => true, now: () => 0 },
+      { hostSchedule: () => undefined, now: () => 0 },
     )).toMatchObject({ delivery: 'failed' });
     expect(await deliverHostAlert(
       { title: 'x', prompt: 'p', at: '2026-12-06T00:00:00.000Z' },
       {
         hostSchedule: () => ({ async create() { throw new Error('boom'); } }),
-        hostPage: () => true,
         now: () => 0,
       },
     )).toMatchObject({ delivery: 'failed', deliveryError: 'boom' });
+    expect(fake.calls).toHaveLength(0);
   });
 });

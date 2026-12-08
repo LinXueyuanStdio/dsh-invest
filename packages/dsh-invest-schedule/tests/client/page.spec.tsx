@@ -4,7 +4,6 @@ import type { ScheduleApi } from '../../src/client/api.ts';
 import { SchedulePage } from '../../src/client/components/schedule-page.tsx';
 import { createLocaleSource, DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
-import { createHostPageSettings } from '../../src/client/settings.ts';
 import type { ScheduleTaskView } from '../../src/shared/schedule.ts';
 import { ACTIVE, DECLARED, PAUSED_TIMING, TIMING, fakeApi, setInput } from './fixtures.ts';
 import { flush, mount, settle } from './kit.ts';
@@ -13,12 +12,10 @@ function page(api: ScheduleApi, scope: 'schedule' | 'event-alert' = 'schedule') 
   const store = new ScheduleStore(api);
   const localeSource = createLocaleSource();
   const opened: string[] = [];
-  const settings = createHostPageSettings();
   const news: string[] = [];
   return {
     store,
     opened,
-    settings,
     news,
     element: createElement(SchedulePage, {
       params: {},
@@ -26,7 +23,6 @@ function page(api: ScheduleApi, scope: 'schedule' | 'event-alert' = 'schedule') 
       back: () => undefined,
       t: (key: string) => key,
       store,
-      settings,
       localeSource,
       onOpenTask: (task) => { opened.push(`task:${task.id}`); },
       onOpenDeclared: (one) => { opened.push(`declared:${one.id}`); },
@@ -96,7 +92,7 @@ describe('自动化任务列表页', () => {
     store.dispose();
   });
 
-  it('列表显示状态、下次触发与宿主页实验开关', async () => {
+  it('列表显示状态与下次触发', async () => {
     const { api } = fakeApi([TIMING, PAUSED_TIMING]);
     const { store, element } = page(api);
     await store.refresh();
@@ -105,10 +101,6 @@ describe('自动化任务列表页', () => {
     expect(text).toContain('Daily sync');
     expect(text).toContain('Active');
     expect(text).toContain('09:20');
-    expect(text).toContain('Allow host delivery');
-    expect(text).toContain('Global switch; when off, delivery=host subscriptions are rejected at creation.');
-    const toggle = mounted.query('[role="switch"]');
-    expect(toggle?.getAttribute('aria-checked')).toBe('false');
     mounted.unmount();
     store.dispose();
   });
@@ -210,13 +202,12 @@ describe('自动化任务列表页', () => {
     store.dispose();
   });
 
-  it('事件提醒页没有内置任务节与宿主页开关', async () => {
+  it('事件提醒页没有内置任务节', async () => {
     const { api } = fakeApi([ACTIVE], { declared: [DECLARED] });
     const { store, element } = page(api, 'event-alert');
     await store.refresh();
     const mounted = mount(element);
     expect(mounted.text()).not.toContain('Built in');
-    expect(mounted.query('[data-testid="schedule-settings"]')).toBeNull();
     mounted.unmount();
     store.dispose();
   });

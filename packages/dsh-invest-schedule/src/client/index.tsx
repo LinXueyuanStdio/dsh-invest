@@ -35,8 +35,7 @@ import {
 import { formatDateTime, localized } from './format.ts';
 import { ScheduleStore, type ScheduleSnapshot } from './store.ts';
 import { ensureScheduleStyles } from './styles.ts';
-import { createHostPageSettings } from './settings.ts';
-import { configFormsFaceOf, localeFaceOf, pagesOf, slotsOf } from './services.ts';
+import { localeFaceOf, pagesOf, slotsOf } from './services.ts';
 import type { ClientCtx, PagesFace, SlotsLike } from './types.ts';
 
 /** 插件名。 */
@@ -155,7 +154,6 @@ export function apply(ctx: ClientCtx): void {
   const api = createScheduleApi();
   const store = new ScheduleStore(api);
   const priceAlertStore = new PriceAlertStore(createPriceAlertApi());
-  const settings = createHostPageSettings();
   store.start();
   priceAlertStore.start();
   const slots = slotsOf(ctx);
@@ -175,38 +173,6 @@ export function apply(ctx: ClientCtx): void {
   } catch {
     /* 没有 effect 的替身宿主:不影响页面注册 */
   }
-
-  /*
-   * 宿主页开关的真源在 host 的 `Config`。`configForms` 缺席时明确降级为
-   * unavailable，页面把开关禁用并说明，不画一个假的当前值。
-   */
-  const attachConfig = (): void => {
-    settings.markUnavailable('configForms 未就绪');
-  };
-  ctx.inject?.(['configForms'], (injected) => {
-    const face = configFormsFaceOf(injected.get('configForms'));
-    if (face === undefined) {
-      attachConfig();
-      return;
-    }
-    let detach: (() => void) | undefined;
-    const stop = face.whileServed([NAMESPACE], () => {
-      detach = settings.attach(face.get(NAMESPACE));
-      return () => {
-        detach?.();
-        detach = undefined;
-      };
-    });
-    return () => {
-      try {
-        stop();
-      } catch {
-        /* 已清理 */
-      }
-      detach?.();
-      detach = undefined;
-    };
-  });
 
   // 语言面可能晚到;先注册字典再持有它。
   ctx.inject?.(['locale'], (injected) => {
@@ -401,7 +367,6 @@ export function apply(ctx: ClientCtx): void {
       (props) => createElement(SchedulePage, {
         ...props,
         store,
-        settings,
         localeSource,
         onOpenTask: openTask,
         onOpenDeclared: openDeclared,
@@ -435,7 +400,6 @@ export function apply(ctx: ClientCtx): void {
         ...props,
         scope: 'event-alert',
         store,
-        settings,
         localeSource,
         onOpenTask: openTask,
         onOpenDeclared: openDeclared,

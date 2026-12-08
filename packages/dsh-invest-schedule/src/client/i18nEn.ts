@@ -137,10 +137,6 @@ export const DICT_EN = {
   'storage.unavailable': 'Task storage is not ready; you cannot create or edit tasks yet.',
   'error.load': 'Could not load: {message}',
 
-  'settings.hostPage': 'Allow host delivery',
-  'settings.hostPage.hint': 'Global switch; when off, delivery=host subscriptions are rejected at creation.',
-  'settings.unavailable': 'The Host exposes no settings namespace for this plugin (read/write unavailable).',
-
   'form.event.section': 'Event subscription',
   'form.event.judge.section': 'Judgment',
   'form.event.delivery.section': 'Delivery',
@@ -168,7 +164,6 @@ export const DICT_EN = {
   'form.event.delivery.inbox': 'Record only (inbox)',
   'form.event.delivery.host': 'Send to a session (host)',
   'form.event.invalid': 'Invalid event subscription',
-  'form.event.hostDisabled': 'Host delivery is globally off, or the Host has no ctx.schedule',
 
   'hits.title': 'Hits',
   'hits.summary': 'Latest {count}',
