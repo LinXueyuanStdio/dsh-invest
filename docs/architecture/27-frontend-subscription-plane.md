@@ -473,3 +473,25 @@ host 的 JS heap 到 3.9GB 后 OOM，renderer 随后也崩。投递端再怎么�
 **后果**：agent 只能订 `bars` 与事件/状态面（dataset、alerts、positions 等）；盘口与逐笔
 由页面/图表消费。旧日志里已经存在的高频订阅在恢复时会被拒，不会再重开。新增行情 kind
 必须先在 `AGENT_DENIED_MARKET_KINDS` 表态——`tests/host/trading/wake-policy.spec.ts` 逐个比对。
+
+### D-79 · 自选 AI 列：定义随文档、值走 SQLite + IndexedDB、计算直调模型
+
+**决定**：自选 AI 列的定义（列名、1–2 个指标、提示词、模式、类型、模型）进
+`watchlist.json` 的 `group.aiColumns`；刷新出来的值进每个作用域一份的
+`watchlist-ai.sqlite`，前端 IndexedDB 只做首屏缓存；计算由宿主直调
+`ctx.llm.stream`，不创建 agent 会话。
+
+**为什么**：定义是用户意图，要跟着分组走——导出/导入、删组、改名、多窗口同步都复用
+现有文档帧；值是可重算的快照，写进文档会让每次刷新都撞 CAS 与 revision，也越过
+「自选文档只存用户意图、不存行情」的边界。按标的建一次性 agent 会话会让一次刷新
+产生几十个会话（会话列表、工具面收敛、成本与超时都不可控）；表格单元格需要的是一次
+受控的模型调用。
+
+**否决**：定义也进数据库（导出丢 AI 列，客户端还要多一次请求才能画出列）；
+值写进 `watchlist.json`（revision 抖动、导入导出变成数据文件搬运）；每个指标起一个
+`ctx.agents.create` 会话（会话列表污染、工具面无法收敛、成本与超时上限都随标的数放大）。
+
+**后果**：AI 值有了自己的存储与清理路径——删分组/删列后按当前文档懒清理，DB 坏掉
+直接重建（值可重算）；`definition_hash` 区分「值来自旧定义」，导入同名 id 的列不会
+把旧值当成新值；IndexedDB 缺席或配额满只影响首屏速度。新增列/值 kind 时必须同步
+`ai_values` 的列、动作面与前端归一化三处，缺一处就会「界面上有、动作里没有」。

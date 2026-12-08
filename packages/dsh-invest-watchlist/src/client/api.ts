@@ -247,7 +247,7 @@ function revisionOf(payload: unknown): number | undefined {
 }
 
 /** 与核心 `shared/session.ts` 的 `enc:` 前缀一致:请求头只接受 ISO-8859-1。 */
-function workspaceHeader(value: string): string {
+export function workspaceHeader(value: string): string {
   return /^[\x20-\x7E]*$/.test(value) ? value : `enc:${encodeURIComponent(value)}`;
 }
 

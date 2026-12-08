@@ -17,6 +17,9 @@ import {
 } from './host/actions.ts';
 import type { WebLike } from './host/web-tools.ts';
 import { registerDynamicActions } from './host/dynamic-actions.ts';
+import { registerAiActions } from './host/ai/actions.ts';
+import { AI_PREFIX, handleAiRoute } from './host/ai/routes.ts';
+import { createAiService, type AiService } from './host/ai/service.ts';
 import {
   DYNAMIC_PREFIX,
   handleDynamicRoute,
@@ -99,6 +102,45 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return () => { webRef = undefined; };
   });
 
+  /*
+   * AI 列:定义走 watchlist 文档,值走作用域的 SQLite。服务只造一次 —— 路由与动作
+   * 共用同一份单飞/限流;模型与联网面都在调用时现取,晚到也能用。
+   */
+  let aiRef: AiService | undefined;
+  const ensureAi = (): AiService | undefined => {
+    if (aiRef !== undefined) return aiRef;
+    if (typeof ctx.get !== 'function') return undefined;
+    const service = watchlistServiceOf(ctx.get('investWatchlists'));
+    const homeDir = (ctx.get('invest') as { homeDir?: unknown } | undefined)?.homeDir;
+    if (service === undefined || typeof homeDir !== 'string' || homeDir === '') return undefined;
+    aiRef = createAiService({
+      service,
+      homeDir,
+      llm: () => ctx.get?.('llm') as LlmLike | undefined,
+      web: () => webRef,
+      warn: (message) => { log.warn(message); },
+    });
+    return aiRef;
+  };
+  ctx.effect(() => () => {
+    aiRef?.close();
+    aiRef = undefined;
+  }, 'dsh-invest-watchlist: ai store');
+
+  /** 宿主的默认模型;设置/动作没给 provider/model 时用它。 */
+  const defaultModelOf = (): { provider: string; model: string } | undefined => {
+    try {
+      const selection = (ctx.get?.('agentDefaultModel') as {
+        currentSelection?: () => { provider?: unknown; model?: unknown };
+      } | undefined)?.currentSelection?.();
+      return typeof selection?.provider === 'string' && typeof selection.model === 'string'
+        ? { provider: selection.provider, model: selection.model }
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
   /** 动态选股需要的宿主服务；路由与后台排期共用同一份收窄。 */
   const runDepsOf = (
     injected: { get(name: string): unknown },
@@ -157,6 +199,52 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       handler: (req, res) => handleDynamicRoute(req, res, deps),
     });
     log.info(`已注册 ${DYNAMIC_PREFIX}/dynamic/*`);
+    return typeof dispose === 'function' ? dispose : undefined;
+  });
+
+  ctx.inject(['investWatchlists', 'investActions', 'invest'], (injected) => {
+    const registry = actionRegistryOf(injected.get('investActions'));
+    const ai = ensureAi();
+    const watchlist = watchlistServiceOf(injected.get('investWatchlists'));
+    if (registry === undefined || ai === undefined || watchlist === undefined) {
+      log.info('investWatchlists/investActions/invest 未就绪,watchlist.ai_columns.* 动作未注册。');
+      return;
+    }
+    try {
+      const dispose = registerAiActions(registry, {
+        ai,
+        service: watchlist,
+        defaultModel: defaultModelOf,
+      });
+      log.info('已注册 watchlist.ai_columns.list/values/set/remove/refresh 宿主动作');
+      return dispose;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log.warn(`watchlist.ai_columns.* 动作注册失败(可能已被注册):${message}`);
+      return;
+    }
+  });
+
+  ctx.inject(['webServer', 'investWatchlists', 'invest', 'sessions'], (injected) => {
+    const webServer = injected.get('webServer') as {
+      register?: (route: {
+        kind: 'prefix';
+        path: string;
+        handler: (req: DynamicRequestLike, res: DynamicResponseLike) => Promise<boolean>;
+      }) => (() => void) | void;
+    } | undefined;
+    const ai = ensureAi();
+    if (webServer === undefined || typeof webServer.register !== 'function' || ai === undefined) {
+      log.info('webServer/invest 未就绪,AI 列路由未注册。');
+      return;
+    }
+    const sessions = injected.get('sessions') as SessionsLike | undefined;
+    const dispose = webServer.register({
+      kind: 'prefix',
+      path: AI_PREFIX,
+      handler: (req, res) => handleAiRoute(req, res, { service: ai, ...(sessions === undefined ? {} : { sessions }) }),
+    });
+    log.info(`已注册 ${AI_PREFIX}/values 与 /refresh`);
     return typeof dispose === 'function' ? dispose : undefined;
   });
 

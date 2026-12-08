@@ -10,7 +10,7 @@
 import type { WatchlistColumnContribution } from 'dsh-invest/client/service';
 
 /** 设置面板的分组。 */
-export type ColumnCategory = 'symbol' | 'price' | 'volume' | 'trend' | 'status' | 'other';
+export type ColumnCategory = 'symbol' | 'price' | 'volume' | 'trend' | 'status' | 'ai' | 'other';
 
 /** 行情字段 → 分类；没有列出的字段落 `other`。 */
 const CATEGORY_BY_FIELD: Readonly<Record<string, ColumnCategory>> = {

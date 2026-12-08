@@ -33,7 +33,9 @@ export interface PayloadColumn {
     style?: (this: { value: unknown; row: { data: Record<string, unknown>; index: number } }) => Record<string, string>;
   };
 }
+import { isAiColumnId } from '../shared/ai.ts';
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
+import type { AiCellLine } from './ai-columns.ts';
 import type { Translate } from './i18n.ts';
 import type { WatchlistRowKey } from './store.ts';
 import {
@@ -49,6 +51,14 @@ export const DEFAULT_ROW_HEIGHT = 34;
 
 /** 可见窗口前后多取的缓冲行。 */
 export const VISIBLE_BUFFER = 8;
+
+/** AI 列的表头与单元格输入。 */
+export interface AiGridInput {
+  /** 合成列 id → 表头(标签数量决定单元格行数)。 */
+  readonly headers: ReadonlyMap<string, { readonly columnId: string; readonly labels: readonly string[] }>;
+  /** 合成列 id → membership id → 行。 */
+  readonly cells: ReadonlyMap<string, ReadonlyMap<string, readonly AiCellLine[]>>;
+}
 
 /** 一张表要交给 Grid 的数据与列。 */
 export interface GridPayload {
@@ -582,6 +592,15 @@ function gridColumnOf(
     sorting: { enabled: false },
     cells: {},
   };
+  if (isAiColumnId(id)) {
+    return {
+      ...base,
+      cells: {
+        formatter() { return ''; },
+        style() { return {}; },
+      },
+    };
+  }
   if (kind === 'spark') {
     return {
       ...base,
@@ -750,6 +769,7 @@ export function buildGridPayload(
   now: number = Date.now(),
   venueCounts?: ReadonlyMap<string, number>,
   presentation: GridPresentation = DEFAULT_GRID_PRESENTATION,
+  ai?: AiGridInput,
 ): GridPayload {
   const visible = columns.filter((column) => column.visible);
   const kindOf = (id: string): string => (isBuiltInColumnId(id) ? columnKind(id) : '');
@@ -799,7 +819,11 @@ export function buildGridPayload(
       const list = data[id];
       if (list === undefined) continue;
       const kind = kindOf(id);
-      if (kind === 'name') {
+      if (isAiColumnId(id)) {
+        const lines = ai?.cells.get(id)?.get(item.id);
+        const count = ai?.headers.get(id)?.labels.length ?? 0;
+        list.push(lines ?? Array.from({ length: count }, () => ({ text: '—', tone: 'none' as const })));
+      } else if (kind === 'name') {
         const fields = [display.name, display.code, display.market ?? '', status];
         // 第五段只在聚合时出现:平表的名字数据形状与引入分组之前完全一样。
         if (venues !== undefined) fields.push(String(venues));

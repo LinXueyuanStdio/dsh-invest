@@ -125,6 +125,58 @@ export interface WatchlistDynamicGroup {
   readonly rationale?: string;
 }
 
+/** AI 指标的调用模式。 */
+export type WatchlistAiMetricMode = 'each' | 'group';
+
+/** AI 指标的值类型。 */
+export type WatchlistAiMetricKind = 'number' | 'text';
+
+/**
+ * 数值指标的正负怎么映射到涨跌色。
+ *
+ * `higher-is-up` 是默认:正数用「涨」色,负数用「跌」色。`lower-is-up` 用于
+ * 「越低越好」的指标(估值分、风险分)。`none` 不上色。
+ */
+export type WatchlistAiDirection = 'higher-is-up' | 'lower-is-up' | 'none';
+
+/**
+ * AI 列里的一个指标。
+ *
+ * 一个指标就是一次模型计算(或每组一次);列里的 1–2 个指标决定单元格有几行。
+ * 定义属于**用户意图**,随分组存进 `watchlist.json`;算出来的值不在这里。
+ */
+export interface WatchlistAiMetric {
+  /** 稳定 id;同一列内唯一。 */
+  readonly id: string;
+  /** 短标签;2 个指标时必填,表头第二行用它。 */
+  readonly label?: string;
+  /** 给模型的指令。 */
+  readonly prompt: string;
+  /** `each` 每个标的一次调用;`group` 整组一次调用。 */
+  readonly mode: WatchlistAiMetricMode;
+  readonly kind: WatchlistAiMetricKind;
+  /** 数值指标的小数位。 */
+  readonly decimals?: 0 | 1 | 2 | 3;
+  /** 数值指标的后缀(`%` / `分` / `x`);空串表示不写。 */
+  readonly suffix?: string;
+  /** 数值指标的正负方向。 */
+  readonly direction?: WatchlistAiDirection;
+  readonly provider: string;
+  readonly model: string;
+  /** 允许联网检索。 */
+  readonly web?: boolean;
+}
+
+/** 自选表里的一列 AI 指标组。 */
+export interface WatchlistAiColumn {
+  /** 稳定 id;同一分组内唯一。 */
+  readonly id: string;
+  /** 表头主标题。 */
+  readonly name: string;
+  /** 1–2 个指标,顺序即单元格行序。 */
+  readonly metrics: readonly WatchlistAiMetric[];
+}
+
 /** 一个分组。最多两级;`parentId` 必须指向同文件的另一个分组。 */
 export interface WatchlistGroup {
   /** 稳定 id,不可复用。 */
@@ -148,6 +200,8 @@ export interface WatchlistGroup {
   readonly views?: Readonly<Record<string, number>>;
   /** 动态分组定义;普通分组没有。 */
   readonly dynamic?: WatchlistDynamicGroup;
+  /** AI 列(0–20 个);定义随分组保存,值不在这里。 */
+  readonly aiColumns?: readonly WatchlistAiColumn[];
 }
 
 /** membership id。React key / remove / move 都用它。 */

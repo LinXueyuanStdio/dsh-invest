@@ -18,12 +18,14 @@ import {
   type GridCell,
   drawTextCell,
 } from '@glideapps/glide-data-grid';
+import { isAiColumnId } from '../shared/ai.ts';
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
+import type { AiCellLine } from './ai-columns.ts';
 import { formatCompact, formatPrice, formatSigned, isSectionRow } from './grid.ts';
 
 /** 一格的绘制数据。 */
 export interface WatchlistCustomData {
-  readonly kind: 'name' | 'spark' | 'section' | 'quote';
+  readonly kind: 'name' | 'spark' | 'section' | 'quote' | 'ai';
   /** 主文案(name / 分组标题)。 */
   readonly text: string;
   /** 次文案(代码·市场 / 场所数)。 */
@@ -34,6 +36,10 @@ export interface WatchlistCustomData {
   readonly average?: readonly number[];
   /** 涨跌方向:决定 spark 的线色。 */
   readonly up: boolean;
+  /** AI 列的两行值。 */
+  readonly lines?: readonly AiCellLine[];
+  /** AI 列的对齐(整列由指标类型决定)。 */
+  readonly aiAlign?: 'left' | 'right';
 }
 
 /** Glide 的自定义 cell。 */
@@ -198,6 +204,24 @@ export function cellOf(
       copyData: text,
     } satisfies WatchlistCustomCell;
   }
+  if (isAiColumnId(id)) {
+    const lines = (Array.isArray(value) ? value : []) as readonly AiCellLine[];
+    const padded: readonly AiCellLine[] = lines.length === 0 ? [{ text: '—', tone: 'none' }] : lines;
+    return {
+      kind: GridCellKind.Custom,
+      allowOverlay: false,
+      data: {
+        kind: 'ai',
+        text: padded.map((line) => line.text).join(' / '),
+        sub: '',
+        values: [],
+        up: true,
+        lines: padded,
+        aiAlign: column.contribution.align === 'left' ? 'left' : 'right',
+      },
+      copyData: padded.map((line) => line.text).join(' '),
+    } satisfies WatchlistCustomCell;
+  }
   if (kind === 'name') {
     const raw = typeof value === 'string' ? value : '';
     const [name = '', code = '', market = '', , , tradeType = ''] = raw.split('\u0000');
@@ -308,7 +332,11 @@ export function cellOf(
 /** 用格子的纯文本兜底给读屏/复制。 */
 export function plainTextOf(cell: GridCell): string {
   if (cell.kind === GridCellKind.Text || cell.kind === GridCellKind.Number) return cell.displayData;
-  if (cell.kind === GridCellKind.Custom) return String((cell.data as WatchlistCustomData).text ?? '');
+  if (cell.kind === GridCellKind.Custom) {
+    const data = cell.data as WatchlistCustomData;
+    if (data.kind === 'ai' && data.lines !== undefined) return data.lines.map((line) => line.text).join(' ');
+    return String(data.text ?? '');
+  }
   return '';
 }
 
@@ -448,8 +476,47 @@ export const quoteRenderer: CustomRenderer<WatchlistCustomCell> = {
   measure: () => 96,
 };
 
+/** AI 列:一行或上下两行;数值按涨跌色。 */
+export const aiRenderer: CustomRenderer<WatchlistCustomCell> = {
+  kind: GridCellKind.Custom,
+  isMatch: (cell): cell is WatchlistCustomCell => (cell.data as WatchlistCustomData)?.kind === 'ai',
+  draw: (args, cell) => {
+    const { ctx, rect, theme } = args;
+    const lines = cell.data.lines ?? [];
+    if (lines.length === 0) return;
+    const palette = theme as unknown as { watchlistUp?: string; watchlistDown?: string };
+    const pad = 8;
+    const right = cell.data.aiAlign !== 'left';
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.width, rect.height);
+    ctx.clip();
+    ctx.textAlign = right ? 'right' : 'left';
+    ctx.textBaseline = 'middle';
+    const x = right ? rect.x + rect.width - pad : rect.x + pad;
+    const maxWidth = Math.max(0, rect.width - pad * 2);
+    const paint = (line: AiCellLine, y: number, primary: boolean): void => {
+      ctx.fillStyle = line.tone === 'up'
+        ? palette.watchlistUp ?? '#0ecb81'
+        : line.tone === 'down'
+          ? palette.watchlistDown ?? '#f6465d'
+          : primary ? theme.textDark : theme.textLight;
+      ctx.font = primary ? '600 12px ' + theme.fontFamily : '500 10px ' + theme.fontFamily;
+      ctx.fillText(line.text, x, y, maxWidth);
+    };
+    if (lines.length === 1) {
+      paint(lines[0]!, rect.y + rect.height / 2, true);
+    } else {
+      paint(lines[0]!, rect.y + rect.height / 2 - 7, true);
+      paint(lines[1]!, rect.y + rect.height / 2 + 7, false);
+    }
+    ctx.restore();
+  },
+  measure: () => 96,
+};
+
 /** canvas 渲染器。 */
-export const watchlistRenderers = [nameRenderer, sparkRenderer, sectionRenderer, quoteRenderer];
+export const watchlistRenderers = [nameRenderer, sparkRenderer, sectionRenderer, quoteRenderer, aiRenderer];
 
 /** 画单元格时取色(custom cell 不带 theme 字段,靠这个映射)。 */
 export function paletteTheme(palette: WatchlistPalette): Record<string, string> {

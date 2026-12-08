@@ -46,6 +46,7 @@ import {
 import type { Translate } from '../i18n.ts';
 import { cellOf, paletteFrom, samePalette, watchlistRenderers, type WatchlistPalette } from '../grid-render.ts';
 import { readTablePrefs, writeTablePrefs } from '../table-prefs.ts';
+import type { AiCellLine, AiColumnState, AiHeaderInfo } from '../ai-columns.ts';
 import { observeThemeChange } from '../theme-observer.ts';
 
 /** 表格的内边距(名字列左对齐用)。 */
@@ -98,6 +99,13 @@ export interface GridTableProps {
   onKeyDown?(event: KeyboardEvent, item: WatchlistItem | undefined): void;
   /** 表头点击排序(参数是列的短名,例如 `pct`)。 */
   onSort?(kind: string): void;
+  /** AI 列:表头、状态、单元格与刷新。 */
+  readonly ai?: {
+    readonly headers: ReadonlyMap<string, AiHeaderInfo>;
+    readonly states: ReadonlyMap<string, AiColumnState>;
+    readonly cells: ReadonlyMap<string, ReadonlyMap<string, readonly AiCellLine[]>>;
+    onRefresh(columnId: string): void;
+  };
 }
 
 /**
@@ -299,7 +307,9 @@ export function GridTable(props: GridTableProps): ReactElement {
     Date.now(),
     props.venueCounts,
     presentation,
-  ), [props.rows, props.quotes, props.columns, props.t, props.locale, props.venueCounts, presentation]);
+    props.ai === undefined ? undefined : { headers: props.ai.headers, cells: props.ai.cells },
+  ), [props.rows, props.quotes, props.columns, props.t, props.locale, props.venueCounts, presentation,
+    props.ai?.headers, props.ai?.cells]);
 
   /** 列的 formatter/style 按 id 取:payload 的列含被宽度裁掉的列,下标与 `visible` 不一一对应。 */
   const cellsById = useMemo(() => {
@@ -355,13 +365,16 @@ export function GridTable(props: GridTableProps): ReactElement {
   const gridColumns: GridColumn[] = useMemo(() => visible.map((column) => {
     const id = column.contribution.id;
     const title = typeof column.contribution.title === 'function' ? column.contribution.title() : column.contribution.title;
-    const kind = isBuiltInColumnId(id) ? columnKind(id) : '';
+    const aiHeader = props.ai?.headers.get(id);
+    const titleText = aiHeader === undefined
+      ? title
+      : aiHeader.labels.length >= 2 ? `${aiHeader.name}: ${aiHeader.labels.join(' / ')}` : aiHeader.name;
     return {
       id,
-      title,
+      title: titleText,
       width: widths[id] ?? Math.max(columnMinWidth(id), column.width ?? 0),
     };
-  }), [visible, widths]);
+  }), [visible, widths, props.ai?.headers]);
 
   /** 把列宽写回偏好(防抖)。 */
   const persistWidths = useCallback((next: Record<string, number>) => {
@@ -494,8 +507,48 @@ export function GridTable(props: GridTableProps): ReactElement {
     rect: { x: number; y: number; width: number; height: number };
     theme: { textHeader: string; fontFamily: string };
   }, drawContent: () => void) => {
-    drawContent();
     const id = args.column.id;
+    const aiHeader = id === undefined ? undefined : props.ai?.headers.get(id);
+    if (aiHeader !== undefined) {
+      const ctx = args.ctx;
+      const state = props.ai?.states.get(id ?? '');
+      const two = aiHeader.labels.length >= 2;
+      const textWidth = Math.max(0, args.rect.width - 26 - 8);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(args.rect.x, args.rect.y, args.rect.width, args.rect.height);
+      ctx.clip();
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = args.theme.textHeader;
+      ctx.font = '500 11px ' + args.theme.fontFamily;
+      ctx.fillText(aiHeader.name, args.rect.x + 8, args.rect.y + (two ? 11 : args.rect.height / 2), textWidth);
+      if (two) {
+        ctx.globalAlpha = 0.72;
+        ctx.font = '9px ' + args.theme.fontFamily;
+        ctx.fillText(aiHeader.labels.join(' · '), args.rect.x + 8, args.rect.y + 23, textWidth);
+        ctx.globalAlpha = 1;
+      }
+      const gx = args.rect.x + args.rect.width - 14;
+      ctx.textAlign = 'center';
+      ctx.font = '13px ' + args.theme.fontFamily;
+      ctx.fillStyle = state?.status === 'refreshing' ? palette.accent : args.theme.textHeader;
+      ctx.fillText('↻', gx, args.rect.y + args.rect.height / 2);
+      if (state?.status === 'error' || state?.status === 'partial') {
+        ctx.fillStyle = palette.down;
+        ctx.beginPath();
+        ctx.arc(gx + 10, args.rect.y + 7, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (state?.stale === true) {
+        ctx.fillStyle = '#e0a33a';
+        ctx.beginPath();
+        ctx.arc(gx + 10, args.rect.y + 7, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+    drawContent();
     if (id === undefined) return;
     const kind = isBuiltInColumnId(id) ? columnKind(id) : '';
     if (sortKind === '' || kind !== sortKind) return;
@@ -504,7 +557,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     args.ctx.font = '10px ' + args.theme.fontFamily;
     args.ctx.textAlign = 'left';
     args.ctx.fillText(arrow, args.rect.x + args.rect.width - 14, args.rect.y + args.rect.height / 2 + 3);
-  }, [sortKind, props.sort?.dir]);
+  }, [sortKind, props.sort?.dir, props.ai?.headers, props.ai?.states, palette]);
 
   const theme: Partial<Theme> = useMemo(() => ({
     accentColor: palette.accent,
@@ -594,9 +647,15 @@ export function GridTable(props: GridTableProps): ReactElement {
         props.onContextMenu(item, event.bounds.x, event.bounds.y + event.bounds.height);
       }
     },
-    onHeaderClicked: (colIndex: number) => {
+    onHeaderClicked: (colIndex: number, event: { localEventX: number; bounds: { width: number } }) => {
       const column = visible[colIndex];
       if (column === undefined) return;
+      const aiHeader = props.ai?.headers.get(column.contribution.id);
+      if (aiHeader !== undefined) {
+        // 表头右侧 26px 是刷新命中区;其余点击不排序(AI 列没有排序语义)。
+        if (event.localEventX >= event.bounds.width - 26) props.ai?.onRefresh(aiHeader.columnId);
+        return;
+      }
       const kind = columnKind(column.contribution.id);
       if (isSortableKind(kind)) props.onSort?.(kind);
     },

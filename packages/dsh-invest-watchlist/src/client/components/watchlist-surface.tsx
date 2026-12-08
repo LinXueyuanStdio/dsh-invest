@@ -95,6 +95,7 @@ import type {
   InvestWorkbenchServiceLike,
   WatchlistChartTarget,
   WatchlistFieldDecl,
+  WatchlistAiColumn,
   WatchlistGroup,
   WatchlistItem,
   WatchlistQuote,
@@ -133,6 +134,19 @@ const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
 
 import { instrumentRefKey } from 'dsh-invest/identity';
 import { createWatchlistApi, type FetchLike, type WatchlistApi, type WatchlistSourceInfo } from '../api.ts';
+import { createAiApi } from '../ai.ts';
+import { useAiValues } from '../ai-values.ts';
+import {
+  aiCellLines,
+  aiColumnStates,
+  aiColumnsOf,
+  aiContributions,
+  aiHeaders,
+  withAiColumnView,
+  withoutAiColumnView,
+} from '../ai-columns.ts';
+import { normalizeAiColumns } from '../../shared/ai.ts';
+import { AiRefreshAllDialog } from './ai-refresh-all.tsx';
 
 
 import { observePanelVisibility } from '../visibility.ts';
@@ -691,6 +705,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [rowView, setRowViewState] = useState<RowView>(() => readRowView());
   const [rowModeOpen, setRowModeOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** 批量刷新 AI 列的确认/进度弹窗。 */
+  const [aiRefreshAllOpen, setAiRefreshAllOpen] = useState(false);
   const [dynamicOpen, setDynamicOpen] = useState(false);
   /** 窄屏时表单在核心页面栈里；此时不画弹窗。 */
   const [dynamicPageOpen, setDynamicPageOpen] = useState(false);
@@ -1116,6 +1132,35 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       : groupId === GROUP_ALL || groups.some((group) => group.id === groupId)
         ? groupId
         : GROUP_ALL;
+  /*
+   * AI 列:定义挂在分组上,「全部」与持仓视图没有单一分组上下文,不合成列。
+   * 值走自己的 store(IndexedDB 先画 + 宿主快照),与行情、文档帧分开。
+   */
+  const aiGroupId = activeGroup === GROUP_ALL || activeGroup === GROUP_POSITIONS ? undefined : activeGroup;
+  const aiGroup = useMemo(
+    () => (document?.groups ?? []).find((group) => group.id === aiGroupId),
+    [document, aiGroupId],
+  );
+  const aiColumns = useMemo(() => aiColumnsOf(aiGroup), [aiGroup]);
+  /** 当前分组视图的标的数(父 + 子);批量刷新按它估调用数。 */
+  const aiRowCount = useMemo(() => {
+    if (aiGroupId === undefined || document === undefined) return 0;
+    const childIds = new Set(document.groups.filter((group) => group.parentId === aiGroupId).map((group) => group.id));
+    return document.items.filter((item) => item.groupId === aiGroupId || childIds.has(item.groupId)).length;
+  }, [document, aiGroupId]);
+  const aiApi = useMemo(() => createAiApi({
+    fetcher: browserFetch,
+    sessionId: () => props.sessionId,
+    workspace: () => props.workspace,
+    scope: props.scope.kind === 'global' ? 'global' : 'workspace',
+  }), [props.sessionId, props.workspace, props.scope.kind]);
+  const ai = useAiValues({
+    api: aiApi,
+    scopeKey: cacheKey,
+    groupId: aiGroupId,
+    active: aiColumns.length > 0 && props.visible && panelVisible,
+    locale: locale === 'en' ? 'en' : 'zh',
+  });
   const positionsMode = activeGroup === GROUP_POSITIONS;
   const positionRead = usePositions(positionsSource, positionsMode, {
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
@@ -1251,8 +1296,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const byId = new Map(builtIns.map((column) => [column.id, column]));
     for (const column of registry?.snapshot().columns ?? []) byId.set(column.id, column);
     const existing = [...byId.values()];
-    return [...existing, ...fieldCatalogColumns(fieldCatalog, existing, () => t, locale)];
-  }, [registry, registryVersion, t, fieldCatalog, locale]);
+    const withAi = aiColumns.length === 0 ? existing : [...existing, ...aiContributions(aiColumns)];
+    return [...withAi, ...fieldCatalogColumns(fieldCatalog, withAi, () => t, locale)];
+  }, [registry, registryVersion, t, fieldCatalog, locale, aiColumns]);
   const columns = useMemo(() => resolveColumns(contributions, view), [contributions, view]);
   /*
    * 行情订阅只按可见列收集字段。价格列在 `data` 里声明了 pct(涨幅合并在主行),
@@ -1447,6 +1493,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 与 Vela 详情条各读自己的 `var(--wl-up)`/`var(--wl-down)`,只给表挂类会出现同一
    * 屏两套涨跌色。弹层详情页与图表不在这个范围里(它们没有自己的那一份类)。
    */
+  const aiHeaderMap = useMemo(() => aiHeaders(aiColumns), [aiColumns]);
+  const aiStates = useMemo(
+    () => aiColumnStates(aiColumns, ai.snapshot, ai.refreshing),
+    [aiColumns, ai.snapshot, ai.refreshing],
+  );
+  const aiCells = useMemo(
+    () => aiCellLines(aiColumns, ai.snapshot, presentation, locale),
+    [aiColumns, ai.snapshot, presentation, locale],
+  );
   const candleClass = presentationClass(presentation);
 
   const selectedItem = state.selected === null
@@ -1559,6 +1614,58 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     return () => clearTimeout(timer);
   }, [toast]);
   const notifyFailure = (message: string): void => notify(t('notice.failed', { message }));
+
+  /** 写回一个 AI 列定义;新建时同时把合成列补进 view。 */
+  const saveAiColumn = useCallback(async (
+    column: WatchlistAiColumn,
+    refresh: boolean,
+  ): Promise<{ ok: boolean; message?: string }> => {
+    if (aiGroupId === undefined) return { ok: false, message: t('aiColumn.groupRequired') };
+    const ok = await store.patch((current) => {
+      const group = current.groups.find((one) => one.id === aiGroupId);
+      if (group === undefined) return undefined;
+      const columns = normalizeAiColumns(group.aiColumns);
+      const nextColumns = columns.some((one) => one.id === column.id)
+        ? columns.map((one) => one.id === column.id ? column : one)
+        : [...columns, column];
+      return {
+        groups: current.groups.map((one) => one.id === aiGroupId ? { ...one, aiColumns: nextColumns } : one),
+        view: withAiColumnView(current.view, column.id),
+      };
+    });
+    if (!ok) return { ok: false, message: t('aiColumn.saveFailed') };
+    if (!refresh) return { ok: true };
+    const result = await ai.refresh(column.id);
+    return result.ok ? { ok: true } : { ok: true, message: result.error ?? t('aiColumn.refreshFailed') };
+  }, [ai, aiGroupId, store, t]);
+
+  /** 删除一个 AI 列:定义、表格列与本地列宽一起收掉。 */
+  const deleteAiColumn = useCallback(async (columnId: string): Promise<{ ok: boolean; message?: string }> => {
+    if (aiGroupId === undefined) return { ok: false, message: t('aiColumn.groupRequired') };
+    const ok = await store.patch((current) => {
+      const group = current.groups.find((one) => one.id === aiGroupId);
+      if (group === undefined) return undefined;
+      const next = normalizeAiColumns(group.aiColumns).filter((one) => one.id !== columnId);
+      const view = withoutAiColumnView(current.view, columnId);
+      return {
+        groups: current.groups.map((one) => one.id === aiGroupId ? { ...one, aiColumns: next } : one),
+        ...(view === undefined ? {} : { view }),
+      };
+    });
+    if (!ok) return { ok: false, message: t('aiColumn.deleteFailed') };
+    ai.forget(columnId);
+    const widths = { ...tablePrefs.columnWidths };
+    delete widths[`dsh-invest-watchlist:ai.${columnId}`];
+    setTablePrefs({ columnWidths: widths });
+    return { ok: true };
+  }, [ai, aiGroupId, store, t, tablePrefs.columnWidths]);
+
+  /** 表头 ↻ 的入口;失败只提示,表头自己进入 error 态。 */
+  const refreshAiColumn = useCallback(async (columnId: string): Promise<{ ok: boolean; error?: string }> => {
+    const result = await ai.refresh(columnId);
+    if (!result.ok) notifyFailure(result.error ?? t('aiColumn.refreshFailed'));
+    return result;
+  }, [ai, notifyFailure, t]);
 
   /** 关掉动态分组：弹窗与页面栈共用同一条状态收尾。 */
   const closeDynamic = useCallback((): void => {
@@ -2365,6 +2472,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ? [{ id: 'open-window', label: t('chrome.openWindow') }]
       : []),
     { id: 'columns', label: t('chrome.columns') },
+    ...(aiColumns.length === 0 ? [] : [{ id: 'ai-refresh-all', label: t('aiRefresh.menu') }]),
     { id: 'rowmode', label: t('rowMode.rowMode'), submenu: rowModeMenuEntries },
     { id: 'filter', label: t('filter.title'), submenu: filterMenuEntries },
     { id: 'import', label: t('chrome.import') },
@@ -2375,6 +2483,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setMoreOpen(false);
     if (id === 'open-window') { openWorkbench(); return; }
     if (id === 'columns') { openSettings(); return; }
+    if (id === 'ai-refresh-all') { setAiRefreshAllOpen(true); return; }
     // 子菜单的行模式/筛选选项(数据菜单不持有回调,统一在这里分派)。
     if (id.startsWith('mode:')) { setRowView({ mode: id.slice('mode:'.length) as RowMode }); return; }
     if (id === 'clear-group') { setRowView({ group: 'none' }); return; }
@@ -3047,6 +3156,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             presentation,
             resizable,
             sort,
+            ...(aiColumns.length === 0 ? {} : {
+              ai: {
+                headers: aiHeaderMap,
+                states: aiStates,
+                cells: aiCells,
+                onRefresh: (columnId: string) => { void refreshAiColumn(columnId); },
+              },
+            }),
             onSort: handleSort,
             onSelect: (item: { id: string }) => {
               // 点行 = 看这只票的详情;只报点击,方向键移动不报。
@@ -3120,6 +3237,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onClose: closeDynamic,
     })
     : null,
+  aiRefreshAllOpen && aiGroupId !== undefined
+    ? createElement(AiRefreshAllDialog, {
+      t,
+      columns: aiColumns,
+      rowCount: aiRowCount,
+      onClose: () => setAiRefreshAllOpen(false),
+      onCancelRun: ai.cancelAll,
+      onRun: (onProgress) => ai.refreshAll(aiColumns.map((column) => column.id), onProgress),
+      onDone: (result) => {
+        notify(t('aiRefresh.done', { refreshed: result.refreshed, failed: result.failed }));
+      },
+    })
+    : null,
   settingsOpen
     ? createElement(TableSettings, {
       t,
@@ -3139,6 +3269,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onSetView: (next) => { void store.setView(next); },
       onResetColumns: () => { void store.setView({ sort, columns: [] }); },
       onCreateGroup: (name) => { void store.createGroup(name); },
+      ai: {
+        groupId: aiGroupId,
+        columns: aiColumns,
+        states: aiStates,
+        errors: ai.errors,
+        models: () => dynamicApi.models(),
+        onSave: saveAiColumn,
+        onDelete: deleteAiColumn,
+        onRefresh: refreshAiColumn,
+      },
       onReorderGroups: reorderGroups,
       onClose: () => {
         setSettingsOpen(false);
