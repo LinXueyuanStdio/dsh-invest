@@ -392,7 +392,7 @@ paper 不可用、长桥的 balance/positions 是 30s 快照），在浏览器�
 | 数据面做成 Typert Remote 的 domain | 5 秒级推送伪装成 RPC；描述符与 codegen 的版本耦合换不到能力 |
 | 三套 socket 直接 attach 到一条上 | 三套语法互判畸形（hub 回 `bad-args`、动作通道计 `malformed`、详情静默丢） |
 | shadow 双发过渡 | 两套 fan-out 同时维护，正是要消灭的重复 |
-| provider 自带 socket / 协议 | 绕开 broker 的引用计数与背压；审计与限速无处可放 |
+| provider 自带 socket / 协议 | 绕开 broker 的引用计数与背压；限速无处可放 |
 | 版本写进订阅身份 | 「升级一个消费者」会变成「多打一次上游」 |
 | 客户端做 schema 降级 | 客户端不知道新字段语义，只能丢字段、不能回填 |
 | 惰性连接 | 省一条 idle socket，换来 agent 推不到用户眼前 |
