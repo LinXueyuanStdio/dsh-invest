@@ -1720,7 +1720,6 @@ export const DICT_EN = {
   'pluginPage.openInvest': 'Open invest',
   'pluginPage.retry': 'Retry',
   'pluginPage.providersFailed': 'Could not read the source configuration: {message}',
-  'pluginPage.sourcesHint': 'Manage sources under Invest → Settings → Provider configuration.',
   'providerPage.loading': 'Reading configuration…',
   'providerPage.retry': 'Retry',
   'providerPage.error': 'Could not read the configuration: {message}',

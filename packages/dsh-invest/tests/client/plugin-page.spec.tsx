@@ -579,7 +579,6 @@ describe('workbench 总览', () => {
       expect(view.query('[data-group="workbench"]')?.textContent).toContain(copy('pluginPage.componentsRowMeta'));
       expect(view.text()).toContain(copy('pluginPage.componentsRowTitle'));
       expect(view.text()).toContain(copy('pluginPage.groupCount', { count: 6 }));
-      expect(view.text()).toContain(copy('pluginPage.sourcesHint'));
     });
   });
 
