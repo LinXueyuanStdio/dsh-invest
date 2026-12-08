@@ -15,6 +15,7 @@ import {
 } from '../../src/host/dynamic.ts';
 import * as dynamicRoute from '../../src/host/dynamic.ts';
 import { createDynamicActions } from '../../src/host/dynamic-actions.ts';
+import type { WebLike } from '../../src/host/web-tools.ts';
 import type { WatchlistDocument, WatchlistHostService } from 'dsh-invest/client/service';
 
 const DOC: WatchlistDocument = {
@@ -507,5 +508,67 @@ describe('watchlist.dynamic 宿主动作', () => {
     await expect(run.run({ groupId: 'g-default' }, { cwd: '/w' })).rejects.toMatchObject({
       code: 'bad-args',
     });
+  });
+});
+
+describe('web 工具循环', () => {
+  it('先调用 web_search，把结果回填后再生成 SQL', async () => {
+    const { service } = fakeService();
+    const catalog = fakeCatalog();
+    const streamCalls: Array<Record<string, unknown>> = [];
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      stream: (options) => {
+        streamCalls.push(options);
+        const index = streamCalls.length;
+        return (async function* () {
+          if (index === 1) {
+            yield {
+              type: 'tool-call-delta', index: 0, id: 'call-1', name: 'web_search',
+              argumentsDelta: '{"queries":["A股 市盈率"]}',
+            };
+            yield {
+              type: 'block-end', index: 0,
+              block: { type: 'tool-call', id: 'call-1', name: 'web_search', arguments: '{"queries":["A股 市盈率"]}' },
+            };
+            yield { type: 'finish', reason: { kind: 'tool-calls' } };
+            return;
+          }
+          if (index === 2) {
+            yield { type: 'text-delta', index: 0, text: reply() };
+            yield { type: 'finish', reason: { kind: 'stop' } };
+            return;
+          }
+          yield { type: 'text-delta', index: 0, text: JSON.stringify({ name: '网页辅助', reason: '用网页名单' }) };
+          yield { type: 'finish', reason: { kind: 'stop' } };
+        })();
+      },
+    };
+    const web: WebLike = {
+      search: vi.fn(async () => ({
+        content: '低市盈率名单',
+        sources: [{ url: 'https://a.test/pe', title: 'PE 榜单', summary: '600519 等' }],
+        truncated: false,
+      })),
+      fetch: vi.fn(),
+    };
+    const result = await runDynamic(
+      { service, llm, catalog: () => catalog, web },
+      { kind: 'workspace', workspace: '/w' },
+      input,
+    );
+    expect(web.search).toHaveBeenCalledWith(
+      { query: 'A股 市盈率', maxResults: 5, llmProvider: 'deepseek-account' },
+      undefined,
+    );
+    expect(streamCalls).toHaveLength(3);
+    const second = streamCalls[1]!;
+    expect((second['tools'] as Array<{ name: string }>).map((one) => one.name)).toEqual(['web_search', 'web_fetch']);
+    const messages = second['messages'] as Array<{ role: string }>;
+    expect(messages.some((message) => message.role === 'tool')).toBe(true);
+    expect(JSON.stringify(messages)).toContain('https://a.test/pe');
+    const group = result.document.groups.find((one) => one.id === result.groupId);
+    expect(group?.dynamic?.sql).toBe(SQL);
   });
 });

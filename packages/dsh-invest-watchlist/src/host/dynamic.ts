@@ -11,9 +11,11 @@
  * @module dsh-invest-watchlist/host/dynamic
  */
 
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { WEB_PROMPT, WEB_TOOL_SCHEMAS, runWebTool, type WebLike } from './web-tools.ts';
 import type {
   WatchlistDocument,
   WatchlistDynamicGroup,
@@ -108,6 +110,8 @@ export interface DynamicHostDeps {
   readonly defaultModel?: { readonly provider: string; readonly model: string };
   /** 标的目录读面；目录服务晚于 `investMarket` 就绪，所以是 getter。 */
   readonly catalog?: () => CatalogLike | undefined;
+  /** harness 的 web 服务；缺席时模型不配备 web 工具。 */
+  readonly web?: WebLike;
   readonly warn?: (message: string) => void;
 }
 
@@ -495,7 +499,10 @@ function runSql(catalog: CatalogLike, sql: string): SqlOutcome {
 function jsonOf(text: string): Record<string, unknown> {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('模型没有返回 JSON');
+  if (start < 0 || end <= start) {
+    const preview = text.replace(/\s+/gu, ' ').trim().slice(0, 500);
+    throw new Error(preview === '' ? '模型没有返回 JSON' : `模型没有返回 JSON：${preview}`);
+  }
   try {
     return JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
   } catch {
@@ -539,24 +546,132 @@ function reviewOf(text: string): { name?: string; rationale?: string; sql?: stri
   };
 }
 
+/** 结构判据。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 带 `web_search`/`web_fetch` 的模型调用。
+ *
+ * 每个工具轮次把 assistant 的 tool-call 和 tool 结果按 harness 的消息形状回填，
+ * 最多 4 轮；模型不再调用工具时的文本就是答案。web 缺席时退回纯文本调用。
+ */
+async function chatWithWeb(
+  llm: LlmLike,
+  input: DynamicRunInput,
+  system: string,
+  user: string,
+  web: WebLike | undefined,
+  warn?: (message: string) => void,
+): Promise<string> {
+  if (web === undefined) return chatText(llm, input, system, user);
+  const messages: Array<Record<string, unknown>> = [{
+    role: 'user',
+    content: [{ type: 'text', text: user }],
+  }];
+  for (let round = 0; round < 4; round += 1) {
+    let text = '';
+    const calls = new Map<number, { id: string; name: string; arguments: string }>();
+    for await (const chunk of llm.stream({
+      provider: input.provider,
+      model: input.model,
+      system,
+      messages,
+      tools: WEB_TOOL_SCHEMAS,
+      temperature: 0.2,
+      maxTokens: 1_600,
+    })) {
+      const type = chunk['type'];
+      if (type === 'text-delta') text += String(chunk['text'] ?? '');
+      if (type === 'tool-call-delta') {
+        const index = Number(chunk['index']);
+        const call = calls.get(index) ?? { id: '', name: '', arguments: '' };
+        call.id = String(chunk['id'] ?? call.id);
+        if (typeof chunk['name'] === 'string' && chunk['name'] !== '') call.name = chunk['name'];
+        call.arguments += String(chunk['argumentsDelta'] ?? '');
+        calls.set(index, call);
+      }
+      if (type === 'block-end') {
+        const block = chunk['block'];
+        if (isRecord(block) && block['type'] === 'tool-call') {
+          calls.set(Number(chunk['index']), {
+            id: String(block['id'] ?? ''),
+            name: String(block['name'] ?? ''),
+            arguments: String(block['arguments'] ?? ''),
+          });
+        }
+      }
+      if (type === 'finish') {
+        const reason = chunk['reason'];
+        if (isRecord(reason) && (reason['kind'] === 'error' || reason['kind'] === 'aborted')) {
+          const failure = isRecord(reason['failure']) ? String(reason['failure']['message'] ?? '') : '';
+          throw new Error(failure === '' ? `模型结束:${String(reason['kind'])}` : failure);
+        }
+      }
+    }
+    const list = [...calls.values()].filter((call) => call.id !== '' && call.name !== '');
+    if (list.length === 0) return text;
+    messages.push({
+      role: 'assistant',
+      id: randomUUID(),
+      content: [
+        ...(text.trim() === '' ? [] : [{ type: 'text', text }]),
+        ...list.map((call) => ({ type: 'tool-call', id: call.id, name: call.name, arguments: call.arguments })),
+      ],
+      source: { kind: 'model', provider: input.provider, model: input.model },
+    });
+    for (const call of list) {
+      let args: Record<string, unknown> = {};
+      try {
+        const parsed: unknown = JSON.parse(call.arguments);
+        if (isRecord(parsed)) args = parsed;
+      } catch {
+        // 参数不是 JSON：交给 runWebTool 返回可读失败。
+      }
+      const result = await runWebTool(web, call.name, args, input.provider);
+      if (result.isError) warn?.(`web 工具 ${call.name} 失败：${result.text}`);
+      messages.push({
+        role: 'tool',
+        id: randomUUID(),
+        toolCallId: call.id,
+        content: [{ type: 'text', text: result.text }],
+        source: { kind: 'tool', callId: call.id },
+        ...(result.isError ? { isError: true } : {}),
+      });
+    }
+    messages.push({
+      role: 'user',
+      content: [{
+        type: 'text',
+        text: '工具结果已返回。现在只输出最终 JSON：{"name":"...","sql":"SELECT ...","reason":"..."}。优先用 ticker IN (...) 或 name IN (...) 把网页里的代码名单映射到 screen_instrument；不要输出散文。',
+      }],
+    });
+  }
+  throw new Error('web 工具循环超过 4 轮');
+}
+
 /** 生成阶段：模型偶尔会回非 JSON（带散文/代码围栏/截断），重试一次再放弃。 */
 async function planWithRetry(
   llm: LlmLike,
   input: DynamicRunInput,
   system: string,
   user: string,
+  web: WebLike | undefined,
   warn?: (message: string) => void,
 ): Promise<{ name?: string; sql: string; rationale?: string }> {
   try {
-    return planOf(await chatText(llm, input, system, user));
+    return planOf(await chatWithWeb(llm, input, system, user, web, warn));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     warn?.(`模型第一版回复无法解析，重试一次：${message}`);
-    return planOf(await chatText(
+    return planOf(await chatWithWeb(
       llm,
       input,
       system,
       `${user}\n\nPREVIOUS RESPONSE WAS NOT VALID JSON: ${message}\nReturn ONLY one JSON object with keys name, sql, reason.`,
+      web,
+      warn,
     ));
   }
 }
@@ -571,6 +686,7 @@ async function generateAndRun(
   llm: LlmLike,
   input: DynamicRunInput,
   catalog: CatalogLike,
+  web: WebLike | undefined,
   persist: boolean,
   warn?: (message: string) => void,
 ): Promise<{
@@ -579,20 +695,23 @@ async function generateAndRun(
   truncated: boolean;
   outcome: DynamicOutcome;
 }> {
-  const system = `${SYSTEM_PROMPT}\n\nMARKETS (venue | market | asset_class | rows | state | title):\n${marketSummary(catalog)}`;
+  const webPrompt = web === undefined ? '' : `\n${WEB_PROMPT}`;
+  const system = `${SYSTEM_PROMPT}${webPrompt}\n\nMARKETS (venue | market | asset_class | rows | state | title):\n${marketSummary(catalog)}`;
   const user = `USER QUERY:\n${input.prompt}`;
-  let plan = await planWithRetry(llm, input, system, user, warn);
+  let plan = await planWithRetry(llm, input, system, user, web, warn);
   let outcome: SqlOutcome;
   try {
     outcome = runSql(catalog, plan.sql);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const corrected = planOf(await chatText(
+    const corrected = await planWithRetry(
       llm,
       input,
       system,
       `${user}\n\nPREVIOUS SQL FAILED:\n${message}\nPREVIOUS SQL:\n${plan.sql}\nReturn corrected JSON.`,
-    ));
+      web,
+      warn,
+    );
     try {
       outcome = runSql(catalog, corrected.sql);
       plan = corrected;
@@ -603,11 +722,13 @@ async function generateAndRun(
   }
   const firstView = await resultForModel(outcome, persist, warn);
   try {
-    const review = reviewOf(await chatText(
+    const review = reviewOf(await chatWithWeb(
       llm,
       input,
-      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","reason":"..."}. If the result is empty, check for NULL-dropping predicates (status <> 'delisted', comparisons on nullable numerics) and return a corrected SQL instead of accepting it. If the sample rows have the ranking column all NULL, or the rationale admits the ranking is arbitrary, treat the result as wrong: return a corrected SQL that yields 0 rows with the reason (or a different active slot). Do not accept mixed-venue filling or proxies for missing fields. If the rows were long, the full result was saved to the csvPath in RESULT; cite that path in the reason when useful. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
+      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","reason":"..."}. If the result is empty, check for NULL-dropping predicates (status <> 'delisted', comparisons on nullable numerics) and return a corrected SQL instead of accepting it. If the sample rows have the ranking column all NULL, or the rationale admits the ranking is arbitrary, treat the result as wrong: return a corrected SQL that yields 0 rows with the reason (or a different active slot). Do not accept mixed-venue filling or proxies for missing fields. If the result is a web-sourced membership list for a missing field, accept it even though the SQL cannot order by that field; check the cited source URLs instead of rejecting it for lacking that column. If the rows were long, the full result was saved to the csvPath in RESULT; cite that path in the reason when useful. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
       `${user}\n\nSQL:\n${plan.sql}\n\nRESULT:\n${JSON.stringify(firstView.summary)}`,
+      web,
+      warn,
     ));
     if (review !== undefined) {
       let finalSql = plan.sql;
@@ -745,7 +866,7 @@ export async function runDynamic(
     }
     if (rows === undefined || sql === undefined) {
       if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
-      const generated = await generateAndRun(deps.llm, input, catalog, persistResult, deps.warn);
+      const generated = await generateAndRun(deps.llm, input, catalog, deps.web, persistResult, deps.warn);
       rows = generated.rows;
       sql = generated.plan.sql;
       generatedName = generated.plan.name;

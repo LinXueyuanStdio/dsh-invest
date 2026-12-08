@@ -17,6 +17,7 @@ import {
   watchlistServiceOf,
 } from './host/actions.ts';
 import { driveDynamicGroups } from './host/dynamic-schedule.ts';
+import type { WebLike } from './host/web-tools.ts';
 import { registerDynamicActions } from './host/dynamic-actions.ts';
 import {
   DYNAMIC_PREFIX,
@@ -83,6 +84,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const prefs: WatchlistPrefs = resolvePrefs(config);
   /** 动态分组排期在宿主半；路由发现新工作区时把作用域补给它。 */
   let trackDynamicScope: ((scope: WatchlistScope) => void) | undefined;
+  /** harness 的 web 服务；晚到/缺席都不影响动态分组本身，只少 web 工具。 */
+  let webRef: WebLike | undefined;
   // host 半目前只持有偏好;effect 先立住「卸载时清干净」的形状,后面往里加东西
   // 不必改生命周期。
   ctx.effect(() => () => {
@@ -97,6 +100,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return;
   }
 
+  ctx.inject(['web'], (injected) => {
+    webRef = injected.get('web') as WebLike | undefined;
+    return () => { webRef = undefined; };
+  });
+
   /** 动态选股需要的宿主服务；路由与后台排期共用同一份收窄。 */
   const runDepsOf = (
     injected: { get(name: string): unknown },
@@ -107,6 +115,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       service,
       llm: injected.get('llm') as LlmLike | undefined,
       catalog: () => market()?.catalog?.(),
+      get web() { return webRef; },
       warn: (message) => { log.warn(`${message}`); },
     };
   };
@@ -115,20 +124,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const routeDepsOf = (
     injected: { get(name: string): unknown },
     service: WatchlistHostService,
-  ): DynamicHostDeps => ({
-    ...runDepsOf(injected, service),
-    sessions: injected.get('sessions') as SessionsLike | undefined,
-    defaultModel: (() => {
-      try {
-        const selection = (injected.get('agentDefaultModel') as {
-          currentSelection?: () => { provider?: unknown; model?: unknown };
-        } | undefined)?.currentSelection?.();
-        return typeof selection?.provider === 'string' && typeof selection.model === 'string'
-          ? { provider: selection.provider, model: selection.model }
-          : undefined;
-      } catch { return undefined; }
-    })(),
-  });
+  ): DynamicHostDeps => {
+    const base = runDepsOf(injected, service);
+    return {
+      ...base,
+      sessions: injected.get('sessions') as SessionsLike | undefined,
+      defaultModel: (() => {
+        try {
+          const selection = (injected.get('agentDefaultModel') as {
+            currentSelection?: () => { provider?: unknown; model?: unknown };
+          } | undefined)?.currentSelection?.();
+          return typeof selection?.provider === 'string' && typeof selection.model === 'string'
+            ? { provider: selection.provider, model: selection.model }
+            : undefined;
+        } catch { return undefined; }
+      })(),
+      get web() { return base.web; },
+    };
+  };
 
   ctx.inject(['webServer', 'investWatchlists', 'llm', 'sessions', 'investMarket', 'agentDefaultModel'], (injected) => {
     const webServer = injected.get('webServer') as {
