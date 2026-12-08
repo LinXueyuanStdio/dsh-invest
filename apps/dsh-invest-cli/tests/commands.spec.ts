@@ -53,6 +53,26 @@ const ACTIONS: readonly InvestActionInfo[] = [
     args: { type: 'object', required: ['symbol'], properties: { symbol: { type: 'string' } } },
     idempotency: 'mutable',
   },
+  {
+    name: 'canvas.get',
+    side: 'host',
+    class: 'display',
+    title: '读一份画布文档',
+    args: { type: 'object', required: ['canvas'], properties: { canvas: { type: 'string' } } },
+    displayAt: 'canvas',
+    idempotency: 'pure',
+    returns: {
+      type: 'object',
+      description: '画布文档',
+      properties: {
+        revision: { type: 'integer', description: '写入后的 revision' },
+        cards: { type: 'array', items: { type: 'object' } },
+      },
+    },
+    examples: [{ canvas: 'main' }],
+    errors: ['bad-args', 'unknown-path'],
+    links: ['canvas.list'],
+  },
 ];
 
 let home = '';
@@ -156,7 +176,9 @@ it('list：按组输出「组标题 + 一行一个动作」', async () => {
       '  start  启动 Executor Session\n' +
       '  unknown.resolve  解析未知订单\n' +
       'trade\n' +
-      '  place  下单\n',
+      '  place  下单\n' +
+      'canvas\n' +
+      '  get  读一份画布文档\n',
   );
 });
 
@@ -271,7 +293,27 @@ it('help <组> <动作>：title、idempotency、timeoutMs、必填、每个参�
   expect(text).toContain('--json（请用 --args 传）  boolean');
   // 保留名绝不能印成可用开关：`--json` 后面必须紧跟那句说明。
   expect(text).not.toMatch(/--json(?!（)/);
+  // 没声明自描述字段的动作不凭空多出一栏。
+  expect(text).not.toContain('returns');
   expect(spawned).toBe(0);
+});
+
+it('help 印全动作的自描述：class、displayAt、returns、examples、errors、links', async () => {
+  const { io, out, err } = capture();
+
+  expect(await main(['help', 'canvas', 'get'], io)).toBe(0);
+
+  expect(err).toEqual([]);
+  const text = out.join('');
+  expect(text).toContain('class        display');
+  expect(text).toContain('displayAt    canvas');
+  expect(text).toContain('returns      画布文档');
+  expect(text).toContain('  revision  integer  写入后的 revision');
+  expect(text).toContain('  cards     array<object>');
+  expect(text).toContain('examples');
+  expect(text).toContain('  {"canvas":"main"}');
+  expect(text).toContain('errors       bad-args、unknown-path');
+  expect(text).toContain('links        canvas.list');
 });
 
 it('help 只给组：只列这一组的动作', async () => {
@@ -352,7 +394,7 @@ it('doctor 打印 mode/origin/workspace/lake/actions/plugins/session/token 八�
   expect(text).toMatch(new RegExp(`^origin\\s+http://127\\.0\\.0\\.1:43120 \\(pid ${process.pid}, 0\\.2\\.0/test, apiVersion 1\\)$`, 'm'));
   expect(text).toContain(`workspace  ${workspace}`);
   expect(text).toContain('lake       /tmp/lake (readOnly: true, writerPid: 4321)');
-  expect(text).toContain('4 host (3 groups: account 1、session 2、trade 1)');
+  expect(text).toContain('5 host (4 groups: account 1、session 2、trade 1、canvas 1)');
   expect(text).toContain('plugins    source 3、executor 1');
   expect(text).toContain('session    session-1');
   expect(text).toContain('token      端点记录');

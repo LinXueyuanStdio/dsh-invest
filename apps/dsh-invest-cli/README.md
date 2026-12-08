@@ -41,7 +41,7 @@
 | 命令 | 连宿主 | 允许 spawn | 作用 |
 |---|---|---|---|
 | `dsh-invest` / `dsh-invest list [--group <组>]` | 是 | 是 | 按组列出可用动作；`--json` 打原始 manifest |
-| `dsh-invest help [组 [子命令]]` | 是 | **否** | 单个动作的 title、幂等、超时、必填参数、每个参数的类型/枚举 |
+| `dsh-invest help [组 [子命令]]` | 是 | **否** | 单个动作的完整说明：参数、返回形状、示例、失败码、联动 |
 | `dsh-invest <组> <子命令> [--开关]` | 是 | 是 | 等价于 `call <组>.<子命令>` |
 | `dsh-invest call <name> --args '<json>'` | 是 | 是 | 逃生门：任何宿主动作，含没有干净投影的 |
 | `dsh-invest doctor` | 是 | 是 | mode / origin / workspace / lake / actions / plugins / session / token |
@@ -49,10 +49,14 @@
 | `dsh-invest --help` / `-h` | **否** | 否 | 静态用法 |
 
 命令面就是投影规则：动作名在**第一个** `.` 处切开，左边是组，右边原样是子命令。
-`session.unknown.resolve` 的命令就是 `dsh-invest session unknown.resolve`；没有 `.` 的动作只能走 `call`。
+`me.schedule.event-alert.list` 的命令就是 `dsh-invest me schedule.event-alert.list`；没有 `.` 的动作只能走 `call`。
 
 `help` **从不 spawn**：打印帮助不该拿一把湖写锁。没有宿主时它只回一句「先跑 `list`」并退出 5。
-带 `--help` 的动作命令（`dsh-invest run start --help`）走同一条「不 spawn」的路。
+带 `--help` 的动作命令（`dsh-invest executor create --help`）走同一条「不 spawn」的路。
+
+帮助是动作自描述面的投影，不是手写文档：`class` / `displayAt` 只在动作声明时出现；
+`returns` 展开一层字段（名字、类型、枚举、说明）；`examples` 每条是一份可直接喂给
+`--args` 的参数 JSON；`errors` 与 `links` 来自动作自己声明的失败码与联动。
 
 参数来自动作的 `args` schema（`camelCase` → `--kebab-case`）；`required`、`enum`、
 `boolean`（`--flag` / `--no-flag` / `--flag=false`）、`array`、`object`（内联 JSON 或 `@file`）
