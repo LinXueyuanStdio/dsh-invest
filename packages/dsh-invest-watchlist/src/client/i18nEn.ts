@@ -189,7 +189,6 @@ export const DICT_EN = {
   'positions.unavailable': 'This deployment has no portfolio subscription.',
   'positions.errorHint': 'Could not read positions. Check the trading account, then retry.',
 
-  'chrome.waiting': 'Waiting for quotes',
   'chrome.avg': 'Avg {pct}',
   'chrome.more': 'More',
   'chrome.openWindow': 'Open in invest workbench',

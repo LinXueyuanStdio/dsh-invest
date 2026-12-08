@@ -822,10 +822,10 @@ describe('顶栏', () => {
     await flush(async () => { await Promise.resolve(); });
     expect(view.queryAll('[data-testid="group-tabs"] [role="tab"]').map((one) => one.textContent))
       .toEqual([
-        `${DICT_EN['group.all']}2`,
-        `核心1`,
-        `└ 半导体0`,
-        `科技1`,
+        DICT_EN['group.all'],
+        '核心',
+        '└ 半导体',
+        '科技',
       ]);
     await chooseGroup(view, 'g2');
     expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
@@ -842,7 +842,7 @@ describe('顶栏', () => {
     await flush(async () => { await Promise.resolve(); });
     const rows = view.queryAll('[data-testid="group-tabs"] [role="tab"]');
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.textContent).toContain('核心');
+    expect(rows[0]?.textContent).toBe('核心');
     expect(rows[0]?.getAttribute('aria-selected')).toBe('true');
     expect(view.text()).not.toContain(DICT_EN['group.all']);
     view.unmount();
@@ -850,41 +850,37 @@ describe('顶栏', () => {
 });
 
 describe('状态行', () => {
-  it('没有行情:等待行情;没有均值与来源', async () => {
+  it('没有行情:只数与时间;没有均值', async () => {
     makeFetch(baseDocument(), { noQuotes: true });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    expect(metaText(view)).toContain(DICT_EN['chrome.waiting']);
+    expect(metaText(view)).toContain(interpolate(DICT_EN['summary.rows'], { n: 2 }));
     expect(part(view, 'meta-avg')).toBeUndefined();
-    expect(part(view, 'meta-venue')).toBeUndefined();
     expect(metaText(view)).toMatch(/\d{2}:\d{2}:\d{2}$/);
     view.unmount();
   });
 
-  it('有行情:状态与汇总合并成一行(实时/行数/均涨跌/来源/时间)', async () => {
+  it('有行情:行数/均涨跌/时间在同一行', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
     const text = metaText(view);
-    expect(text.startsWith(`● ${DICT_EN['status.live']} · `)).toBe(true);
     expect(text).toContain(interpolate(DICT_EN['summary.rows'], { n: 2 }));
     expect(text).toContain('+1.00%');
-    expect(text).toContain('FEED');
     expect(text).toMatch(/\d{2}:\d{2}:\d{2}$/);
     expect(part(view, 'summary-row')?.textContent)
       .toContain(interpolate(DICT_EN['summary.rows'], { n: 2 }));
     view.unmount();
   });
 
-  it('均值为负:带符号并染跌色;market 优先作为来源', async () => {
+  it('均值为负:带符号并染跌色', async () => {
     makeFetch(baseDocument(), { quote: { pct: -2, market: 'binance' } });
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await settleQuotes();
     expect(part(view, 'summary-row')?.textContent).toContain('-2.00%');
     expect(part(view, 'summary-row')?.querySelector('.is-down')).not.toBeNull();
-    expect(part(view, 'meta-venue')?.textContent).toBe('BINANCE');
     view.unmount();
   });
 
@@ -901,91 +897,6 @@ describe('状态行', () => {
     // 筛选后:只剩 cn:1 → -3.00%;只数同时变成 1
     expect(part(view, 'summary-row')?.textContent).toContain(interpolate(DICT_EN['summary.row'], { n: 1 }));
     expect(part(view, 'summary-row')?.textContent).toContain('-3.00%');
-    view.unmount();
-  });
-
-  it('行情年龄决定状态词:过期 / 延迟 / 模拟', async () => {
-    makeFetch(baseDocument(), { quote: { asOf: Date.now() - 31 * 60_000 } });
-    const stale = render();
-    await flush(async () => { await Promise.resolve(); });
-    await settleQuotes();
-    expect(metaText(stale.view)).toContain(DICT_EN['status.stale']);
-    expect(part(stale.view, 'watchlist-meta')?.querySelector('.dsh-invest-watchlist-meta-dot')
-      ?.className).toContain('is-warn');
-    stale.view.unmount();
-
-    makeFetch(baseDocument(), { quote: { asOf: Date.now() - 10 * 60_000 } });
-    const delayed = render();
-    await flush(async () => { await Promise.resolve(); });
-    await settleQuotes();
-    expect(metaText(delayed.view)).toContain(DICT_EN['status.delayed']);
-    delayed.view.unmount();
-
-    makeFetch(baseDocument(), { quote: { providerId: 'dsh-invest:simulated' } });
-    const simulated = render();
-    await flush(async () => { await Promise.resolve(); });
-    await settleQuotes();
-    expect(metaText(simulated.view)).toContain(DICT_EN['status.simulated']);
-    simulated.view.unmount();
-  });
-
-  it('状态取最差的一只:一只延迟 + 一只实时 → 延迟', async () => {
-    makeFetch(baseDocument(), {
-      quoteById: {
-        'cn:0': { asOf: Date.now() - 10 * 60_000 },
-        'cn:1': { asOf: Date.now() },
-      },
-    });
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await settleQuotes();
-    expect(metaText(view)).toContain(DICT_EN['status.delayed']);
-    view.unmount();
-  });
-
-  it('状态只看当前视图的行:被筛掉的过期行情不拖累别的行', async () => {
-    // cn:0(g1)已过期,cn:1(g2)实时。行情 Map 只增不删,所以筛选之后 cn:0 仍在里面。
-    makeFetch(baseDocument(), {
-      quoteById: {
-        'cn:0': { asOf: Date.now() - 31 * 60_000 },
-        'cn:1': { asOf: Date.now() },
-      },
-    });
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await settleQuotes();
-    // 全部:两行都在视图里 → 最旧的那只说过期。
-    expect(metaText(view)).toContain(DICT_EN['status.stale']);
-
-    await chooseGroup(view, 'g2');
-    // 只剩实时那行 → 状态行不能还挂着那个已经不在表里的过期。
-    expect(metaText(view)).toContain(DICT_EN['status.live']);
-    expect(metaText(view)).not.toContain(DICT_EN['status.stale']);
-    view.unmount();
-  });
-
-  it('删掉过期行之后,状态行回到实时', async () => {
-    // 过期那行排第一:Delete 键删的是选中行。
-    makeFetch(baseDocument(), {
-      quoteById: {
-        'cn:0': { asOf: Date.now() - 31 * 60_000 },
-        'cn:1': { asOf: Date.now() },
-      },
-    });
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    await settleQuotes();
-    expect(metaText(view)).toContain(DICT_EN['status.stale']);
-
-    await click(part(view, 'select-first'));
-    await click(part(view, 'key-delete'));
-    await answerRemove(view);
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 140); }); });
-    await flush(async () => { await Promise.resolve(); });
-    expect(view.query('[data-testid="rows"]')?.textContent).toBe('1');
-    // Store 的行情 Map 仍留着被删那行的行情(它只增不删)—— 状态行不该再读它。
-    expect(metaText(view)).toContain(DICT_EN['status.live']);
-    expect(metaText(view)).not.toContain(DICT_EN['status.stale']);
     view.unmount();
   });
 
@@ -4829,22 +4740,6 @@ describe('自选分组 tablist 与管理', () => {
     view.unmount();
   });
 
-  it('分组页签的计数含直接子分组', async () => {
-    // g2 是 g1 的子分组,各自一条 membership → g1 显示 2。
-    makeFetch(orderingDocument());
-    const { view } = render();
-    await flush(async () => { await Promise.resolve(); });
-    /** 某个分组页签上的计数。 */
-    const countOf = (id: string): string => part(view, `group-tab-${id}`)
-      ?.querySelector('.dsh-invest-watchlist-group-tab-count')?.textContent ?? '';
-    expect(countOf('g1')).toBe('2');
-    expect(countOf('g2')).toBe('1');
-    expect(countOf('g3')).toBe('1');
-    expect(part(view, 'group-tab-all')?.querySelector('.dsh-invest-watchlist-group-tab-count')?.textContent)
-      .toBe('3');
-    view.unmount();
-  });
-
   it('点分组 tab 记录当天的浏览计数并写回 hosts 文档', async () => {
     const fake = makeFetch();
     const { view } = render();
@@ -4934,15 +4829,6 @@ describe('行情窗口接线', () => {
     expect(window.rows.map((row) => `${row.venue}:${row.ticker}`)).toEqual(['cn:0', 'cn:1']);
     expect(window.fields).toEqual(['amount', 'pct', 'price', 'spark']);
   });
-});
-
-it('空表不显示「等待行情」:没有标的可等', async () => {
-  makeFetch({ ...baseDocument(), groups: [], items: [] });
-  const { view } = render();
-  await flush(async () => { await Promise.resolve(); });
-  expect(metaText(view)).not.toContain(DICT_EN['chrome.waiting']);
-  expect(view.query('.dsh-invest-watchlist-meta-dot')).toBeNull();
-  view.unmount();
 });
 
 describe('持仓页签', () => {

@@ -438,36 +438,12 @@ const CSS = `
   text-overflow: ellipsis;
 }
 
-.dsh-invest-watchlist-meta-dot {
-  color: var(--wl-text-mute);
-  font-size: 9px;
-  vertical-align: 1px;
-}
-
-.dsh-invest-watchlist-meta-dot.is-live {
-  color: var(--wl-live);
-}
-
-.dsh-invest-watchlist-meta-dot.is-warn {
-  color: var(--wl-warn);
-}
-
-.dsh-invest-watchlist-meta-state {
-  color: var(--wl-text-soft);
-  font-weight: 500;
-}
-
 .dsh-invest-watchlist-meta-avg.is-up {
   color: var(--wl-up);
 }
 
 .dsh-invest-watchlist-meta-avg.is-down {
   color: var(--wl-down);
-}
-
-.dsh-invest-watchlist-meta-venue {
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .dsh-invest-watchlist-meta-time {
@@ -2807,16 +2783,11 @@ const CSS = `
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
   flex: none;
   height: 100%;
   padding: 0 6px;
   border-bottom: 2px solid transparent;
   color: var(--wl-text-mute);
-  /*
-   * 行高与计数徽标统一成 16px:两者行盒一样高,gap 里才是一条基线;继承来的
-   * 行高会让 12px 的字比徽标偏上/偏下。
-   */
   font-size: 12px;
   line-height: 16px;
   cursor: pointer;
@@ -2846,16 +2817,6 @@ const CSS = `
 
 .dsh-invest-watchlist-group-tab.is-dynamic {
   color: var(--wl-accent);
-}
-
-.dsh-invest-watchlist-group-tab-count {
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--wl-bg-soft);
-  color: var(--wl-text-mute);
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 16px;
 }
 
 .dsh-invest-watchlist-group-tabs-end {

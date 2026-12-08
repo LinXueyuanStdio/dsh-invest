@@ -134,13 +134,6 @@ export function positionItemsOf(portfolios: readonly InvestAssetPortfolio[]): Wa
   return items;
 }
 
-/** 全部持仓的行数（同一标的跨组合重复计数）。 */
-export function positionCountOf(portfolios: readonly InvestAssetPortfolio[]): number {
-  let count = 0;
-  for (const portfolio of portfolios) count += portfolio.positions.length;
-  return count;
-}
-
 /**
  * 搜索过滤：命中范围与自选的搜索一致（名称/代码/场所）。
  * @param items - 持仓行。
