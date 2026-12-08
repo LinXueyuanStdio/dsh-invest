@@ -334,11 +334,6 @@ const CSS = `
   color: var(--wl-accent);
 }
 
-/* 行模式按钮:比单图标宽一点,给 2×2 网格 + 展开箭头留位置。 */
-.dsh-invest-watchlist-icon-button.is-rowmode {
-  width: 42px;
-  gap: 2px;
-}
 .dsh-invest-watchlist-group-new {
   height: 28px;
   margin: 2px 4px;
@@ -2949,11 +2944,6 @@ const CSS = `
     width: 40px;
     height: 40px;
     border-radius: 8px;
-  }
-
-  /* 行模式按钮本来比单图标宽一档,触屏按同样的比例放大。 */
-  .dsh-invest-watchlist-icon-button.is-rowmode {
-    width: 56px;
   }
 
   .dsh-invest-watchlist-icon {

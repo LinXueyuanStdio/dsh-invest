@@ -4119,7 +4119,7 @@ describe('动态分组', () => {
     view.unmount();
   });
 
-  it('动态分组:tablist 末尾的 + 换成设置按钮,点开带预填的编辑表单', async () => {
+  it('动态分组:工具栏的 + 换成设置按钮,点开带预填的编辑表单', async () => {
     const base = baseDocument();
     const doc = {
       ...base,
@@ -4151,8 +4151,10 @@ describe('动态分组', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await chooseGroup(view, 'g1');
-    // 这个 + 只会开「新建分组」菜单,在动态分组里没有意义。
-    expect(part(view, 'group-create')).toBeUndefined();
+    // 分组栏末尾的 + 管的是新建分组,动态分组里照样留着。
+    expect(part(view, 'group-create')).not.toBeUndefined();
+    // 工具栏的 + 管的是手动加票,动态分组里换成这组定义的编辑入口。
+    expect(part(view, 'batch-add-button')).toBeUndefined();
     const settings = part(view, 'dynamic-settings');
     expect(settings?.getAttribute('aria-label')).toBe(DICT_EN['dynamic.settings']);
 

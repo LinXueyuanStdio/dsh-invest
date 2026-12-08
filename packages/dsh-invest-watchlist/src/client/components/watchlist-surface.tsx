@@ -601,7 +601,7 @@ function FilterGlyph(): ReactElement {
 }
 
 /** 行模式:网格视图。 */
-function RowModeGlyph(_props: { open: boolean }): ReactElement {
+function RowModeGlyph(): ReactElement {
   return createElement(LayoutGrid, {
     className: 'dsh-invest-watchlist-icon',
     size: GLYPH_SIZE,
@@ -2639,13 +2639,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         portal: true,
         anchor: createElement('button', {
           type: 'button',
-          className: `dsh-invest-watchlist-icon-button is-rowmode${rowModeOpen ? ' is-open' : ''}`,
+          className: `dsh-invest-watchlist-icon-button${rowModeOpen ? ' is-open' : ''}`,
           'data-testid': 'rowmode-button',
           'aria-label': t('rowMode.title'),
           title: t('rowMode.title'),
           'aria-expanded': rowModeOpen,
           onClick: toggleRowMode,
-        }, createElement(RowModeGlyph, { open: rowModeOpen })),
+        }, createElement(RowModeGlyph)),
         items: rowModeMenuEntries,
         selectedIds: [`mode:${rowView.mode}`, `group:${rowView.group}`],
         listClassName: 'dsh-invest-watchlist-rowmodemenu',
@@ -2695,22 +2695,29 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   };
   /*
    * 添加/设置/更多不是「这一屏怎么排」的可重排项,但设置必须紧挨在更多左边。
-   * 动态分组不允许手动加票:这一格不画,设置入口在 tablist 末尾。
+   * 动态分组不允许手动加票:同一个 + 位置换成这组定义的编辑入口。
    */
-  const batchAddButton = activeDynamic === undefined
-    ? createElement('div', {
-      key: 'batch-add',
-      className: 'dsh-invest-watchlist-toolbar-anchor is-add-anchor',
-    },
-    createElement('button', {
+  const batchAddButton = createElement('div', {
+    key: 'batch-add',
+    className: 'dsh-invest-watchlist-toolbar-anchor is-add-anchor',
+  },
+  activeDynamic === undefined
+    ? createElement('button', {
       type: 'button',
       className: 'dsh-invest-watchlist-icon-button',
       'data-testid': 'batch-add-button',
       'aria-label': t('batch.open'),
       title: t('batch.open'),
       onClick: () => { openAddDialogRef.current(); },
-    }, createElement(Plus, { className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true' })))
-    : null;
+    }, createElement(Plus, { className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true' }))
+    : createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-watchlist-icon-button',
+      'data-testid': 'dynamic-settings',
+      'aria-label': t('dynamic.settings'),
+      title: t('dynamic.settings'),
+      onClick: () => { openDynamic(true); },
+    }, createElement(SlidersHorizontal, { className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true' })));
   const settingsButton = createElement('div', {
     key: 'settings',
     className: 'dsh-invest-watchlist-toolbar-anchor is-settings-anchor',
@@ -2808,48 +2815,35 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       title: t('group.manage'),
       onClick: () => { setManagerOpen(true); setCreateOpen(false); },
     }, createElement(Settings2, { size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })),
-    /*
-     * 动态分组里这个位置属于「这组怎么选」:手动加票与新建分组都不作用于它。
-     * 所以同一个席位换成打开既有定义的编辑表单,不再留一个点了只开分组菜单的 +。
-     */
-    activeDynamic === undefined
-      ? createElement(Menu, {
-        open: createOpen,
-        portal: true,
-        align: 'end',
-        anchor: createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-watchlist-group-add',
-          'data-testid': 'group-create',
-          'aria-label': t('group.create'),
-          'aria-haspopup': 'menu',
-          'aria-expanded': createOpen,
-          title: t('group.create'),
-          onClick: () => setCreateOpen((open) => !open),
-        }, createElement(Plus, { size: 15, strokeWidth: 1.9, 'aria-hidden': 'true' }),
-        createElement(ChevronDown, { size: 11, strokeWidth: 1.8, 'aria-hidden': 'true' })),
-        items: [
-          { id: 'new', label: t('group.new'), icon: createElement(Plus, { size: 14, 'aria-hidden': 'true' }) },
-          { id: 'dynamic', label: t('group.createDynamic'), icon: createElement(Plus, { size: 14, 'aria-hidden': 'true' }) },
-          { id: 'import', label: t('group.import') },
-        ],
-        listClassName: 'dsh-invest-watchlist-grouptabsmenu',
-        onSelect: (id: string) => {
-          setCreateOpen(false);
-          if (id === 'new') { setGroupCreateOpen(true); return; }
-          if (id === 'dynamic') { openDynamic(false); return; }
-          if (id === 'import') void importDocument();
-        },
-        onClose: () => setCreateOpen(false),
-      })
-      : createElement('button', {
+    createElement(Menu, {
+      open: createOpen,
+      portal: true,
+      align: 'end',
+      anchor: createElement('button', {
         type: 'button',
-        className: 'dsh-invest-watchlist-icon-button',
-        'data-testid': 'dynamic-settings',
-        'aria-label': t('dynamic.settings'),
-        title: t('dynamic.settings'),
-        onClick: () => { setCreateOpen(false); openDynamic(true); },
-      }, createElement(SlidersHorizontal, { size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' }))));
+        className: 'dsh-invest-watchlist-group-add',
+        'data-testid': 'group-create',
+        'aria-label': t('group.create'),
+        'aria-haspopup': 'menu',
+        'aria-expanded': createOpen,
+        title: t('group.create'),
+        onClick: () => setCreateOpen((open) => !open),
+      }, createElement(Plus, { size: 15, strokeWidth: 1.9, 'aria-hidden': 'true' }),
+      createElement(ChevronDown, { size: 11, strokeWidth: 1.8, 'aria-hidden': 'true' })),
+      items: [
+        { id: 'new', label: t('group.new'), icon: createElement(Plus, { size: 14, 'aria-hidden': 'true' }) },
+        { id: 'dynamic', label: t('group.createDynamic'), icon: createElement(Plus, { size: 14, 'aria-hidden': 'true' }) },
+        { id: 'import', label: t('group.import') },
+      ],
+      listClassName: 'dsh-invest-watchlist-grouptabsmenu',
+      onSelect: (id: string) => {
+        setCreateOpen(false);
+        if (id === 'new') { setGroupCreateOpen(true); return; }
+        if (id === 'dynamic') { openDynamic(false); return; }
+        if (id === 'import') void importDocument();
+      },
+      onClose: () => setCreateOpen(false),
+    })));
   const head = createElement('div', { className: 'dsh-invest-watchlist-head' }, groupTabs, toolbar);
 
   /*
