@@ -7,7 +7,18 @@ import { executorLabel, executorName, kindLabel, modeLabel, orderStatusLabel } f
 import type { SessionUiState } from './state.ts';
 
 export type DockOrderKind = 'ticket' | 'prompt' | 'hidden';
-export type DockPromptReason = 'multi-executor' | 'no-executor' | 'no-ticket' | 'loading-instruments';
+export type DockPromptReason =
+  | 'multi-executor'
+  | 'no-executor'
+  /** 会话已停止/失败：执行器不再接入，没有可提交的动作。 */
+  | 'stopped'
+  /** 会话还没启动：执行器尚未接入。 */
+  | 'created'
+  /** 运行中但动作目录还没到（会话恢复在途）；页面会在目录到达时重画。 */
+  | 'restoring'
+  /** 动作在，但票据建不起来（执行器没给出可用的下单参数）。 */
+  | 'ticket-unavailable'
+  | 'loading-instruments';
 
 export interface DockViews {
   readonly orderKind: DockOrderKind;
@@ -115,6 +126,16 @@ function accountNameOf(t: Translate, executor: { readonly pluginId: string; read
     : executorName(executor.pluginId);
 }
 
+/**
+ * 这个账户报过 book 快照没有。
+ *
+ * 只有 `book/snapshot` 才带现金/可用资金字段；`equity` 会在没有快照时回落到
+ * 会话出生时的 `initialCash`，不能拿它判断「执行器回报过持仓」。
+ */
+function bookReported(account: AccountView | undefined): boolean {
+  return account !== undefined && (account.cash !== undefined || account.availableCash !== undefined);
+}
+
 function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onPositionAction?: (position: PositionView, action: 'close' | 'protect') => void): ReactNode {
   /* 持仓页的账户过滤在 dock 顶部的卡片行里；缺省（undefined）表示不过滤。 */
   const visibleAccounts = ui.positionAccountIds ?? view.accounts.map((account) => account.accountId);
@@ -126,7 +147,12 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
       </div>
     );
   }
-  if (view.positions.length === 0) {
+  /*
+   * `positions` 为空有两种事实：执行器还没回报过快照，或快照说「没有持仓」。
+   * 后者不该再说「执行器回报持仓后」—— 现金账户刚开出来就是后一种。
+   */
+  const reported = view.accounts.some((account) => visibleAccounts.includes(account.accountId) && bookReported(account));
+  if (view.positions.length === 0 && !reported) {
     return (
       <div className="dsh-invest-executor-session-pos-empty-block" data-pos-empty>
         <b>{t('executor.positions.emptyNoSnapshotTitle')}</b>
@@ -191,7 +217,9 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
               </div>
             </div>
             {rows.length === 0 ? (
-              <p className="dsh-invest-executor-session-pos-empty">{t('executor.positions.emptyForExecutor')}</p>
+              <p className="dsh-invest-executor-session-pos-empty" data-pos-group-empty>
+                {bookReported(account) ? t('executor.positions.emptyForExecutor') : t('executor.positions.emptyAccountNoSnapshot')}
+              </p>
             ) : rows.map((position) => {
               const orderAction = view.actions.find((action) => action.name === 'order.place'
                 && action.available
@@ -271,10 +299,16 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
     );
   }
   if (rows.length === 0) {
+    /* 会话结束后不会再有新委托；「暂无挂单」要说明是收口后的空，不是没上报。 */
+    const settled = view.status === 'stopped' || view.status === 'failed';
     return (
-      <div className="dsh-invest-executor-session-dock-empty" data-orders-empty>
+      <div className="dsh-invest-executor-session-dock-empty" data-orders-empty data-orders-empty-status={view.status}>
         <b>{t('executor.orders.emptyTitle')}</b>
-        <span>{t('executor.orders.emptyBody')}</span>
+        <span>{settled
+          ? t('executor.orders.emptyStoppedBody')
+          : view.status === 'created'
+            ? t('executor.orders.emptyCreatedBody')
+            : t('executor.orders.emptyBody')}</span>
       </div>
     );
   }
@@ -365,13 +399,31 @@ function promptOf(t: Translate, reason: DockPromptReason): ReactNode {
       ? { title: t('executor.prompt.multiExecutor.title'), sub: t('executor.prompt.multiExecutor.sub') }
       : reason === 'loading-instruments'
         ? { title: t('executor.prompt.loadingInstruments.title'), sub: t('executor.prompt.loadingInstruments.sub') }
-        : { title: t('executor.prompt.noTicket.title'), sub: t('executor.prompt.noTicket.sub') };
+        : reason === 'stopped'
+          ? { title: t('executor.prompt.stopped.title'), sub: t('executor.prompt.stopped.sub') }
+          : reason === 'created'
+            ? { title: t('executor.prompt.created.title'), sub: t('executor.prompt.created.sub') }
+            : reason === 'ticket-unavailable'
+              ? { title: t('executor.prompt.ticketUnavailable.title'), sub: t('executor.prompt.ticketUnavailable.sub') }
+              : { title: t('executor.prompt.restoring.title'), sub: t('executor.prompt.restoring.sub') };
   return (
-    <div className="dsh-invest-executor-session-order-prompt" data-dock-prompt>
+    <div className="dsh-invest-executor-session-order-prompt" data-dock-prompt data-dock-prompt-reason={reason}>
       <b>{copy.title}</b>
       <span>{copy.sub}</span>
     </div>
   );
+}
+
+/**
+ * 会停在哪一档没有下单动作的提示。
+ *
+ * 会话停止/未启动时执行器**本来就没有动作**，那不是「执行器不支持下单」；
+ * 运行中缺动作只能是接入还没完成，页面会在动作目录到达时重画。
+ */
+function unavailablePromptOf(view: ExecutorSessionView): DockPromptReason {
+  if (view.status === 'stopped' || view.status === 'failed') return 'stopped';
+  if (view.status === 'created') return 'created';
+  return 'restoring';
 }
 
 export function buildDockViews(input: {
@@ -414,8 +466,9 @@ export function buildDockViews(input: {
     const action = view.actions.find((entry) => entry.name === 'order.place' && entry.available
       && entry.target.kind === 'executor' && entry.target.executorId === executorId);
     if (action === undefined) {
-      orderKind = 'prompt'; orderPrompt = 'no-ticket';
-      order = promptOf(t, 'no-ticket');
+      const reason = unavailablePromptOf(view);
+      orderKind = 'prompt'; orderPrompt = reason;
+      order = promptOf(t, reason);
     } else if (input.instrumentsLoading === true) {
       orderKind = 'prompt'; orderPrompt = 'loading-instruments';
       order = promptOf(t, 'loading-instruments');
@@ -552,8 +605,8 @@ export function buildDockViews(input: {
             />
           );
         } catch {
-          orderKind = 'prompt'; orderPrompt = 'no-ticket';
-          order = promptOf(t, 'no-ticket');
+          orderKind = 'prompt'; orderPrompt = 'ticket-unavailable';
+          order = promptOf(t, 'ticket-unavailable');
         }
       }
     }

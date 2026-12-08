@@ -176,6 +176,13 @@ export interface Executor {
   claim(admission: ClaimableAdmission): readonly InboxItem[];
   submit(call: ActionCall): Promise<ExecutorReceipt>;
   pumpOne(authorize?: PumpAuthorize): Promise<ExecutorReceipt | undefined>;
+  /**
+   * 接入时先报一次账户快照。
+   *
+   * 账本在执行器手里时（paper），不主动报就没有持仓/余额事实：读数面只能等第一次
+   * 下单或下一拍 tick，界面在那之前一直显示「还没有持仓快照」。
+   */
+  prime?(): Promise<void>;
   /** stop 收口：撤掉本执行器知道的 open orders；没有可撤的什么都不做。 */
   drain?(): Promise<void>;
   /** 恢复：按 clientOrderId 回查交易所并补 ack/fill/unknown；绝不重新下单。 */

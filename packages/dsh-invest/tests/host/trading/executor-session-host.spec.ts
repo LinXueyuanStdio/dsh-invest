@@ -1282,3 +1282,17 @@ test('create seeds the strategy signal script as a birth fact', async () => {
   expect((list.data as { scripts: { scriptId: string; origin: string; strategyId?: string }[] }).scripts)
     .toMatchObject([{ scriptId: 'strategy-signal', origin: 'strategy', strategyId: 'strat_1' }]);
 });
+
+test('接入时先让每个执行器公布一次账户快照', async () => {
+  const primed: string[] = [];
+  const { host } = await rig({
+    build: () => [{
+      ...fakeExecutor().executor,
+      async prime() { primed.push('prime'); },
+    }],
+  });
+
+  await host.create(header(), 'human:lxy');
+
+  expect(primed).toEqual(['prime']);
+});

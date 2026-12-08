@@ -510,3 +510,25 @@ it('实盘账户还没有 book 时不把未知敞口写成 0', () => {
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'live', currency: 'USDT', unrealizedPnl: '', exposure: '' });
   expect(view.portfolio).toMatchObject({ unrealizedPnl: '', exposure: '' });
 });
+
+it('没有新事件也会在动作目录变化时补一帧（会话接入后才有 order.place）', async () => {
+  const actions = [] as ReturnType<typeof listing>[];
+  const record = recordOf([...BASE]);
+  const api = createExecutorSessionApi({
+    bridge: bridgeOf(actions),
+    sessions: { get: async () => record },
+    now: () => 2_000,
+    live: true,
+    pollMs: 1,
+  });
+  const iterator = api.eventStream('exs_1')[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  expect((first.value as { view: { actions: readonly unknown[] } }).view.actions).toEqual([]);
+
+  actions.push(listing());
+  const second = await iterator.next();
+  const frame = second.value as { type: string; patch?: { actions?: readonly unknown[] } };
+  expect(frame.type).toBe('view/patch');
+  expect(frame.patch?.actions).toHaveLength(1);
+  await iterator.return?.();
+});

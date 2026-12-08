@@ -574,3 +574,23 @@ test('writes order/rejected when the venue explicitly rejects the order', async 
   expect((rejected!.data as { clientOrderId?: string }).clientOrderId).toContain('act-1');
   expect(events.some((event) => event.type === 'order/unknown')).toBe(false);
 });
+
+test('prime 接入时先公布一次账户快照', async () => {
+  const { append, events } = collector();
+  const executor = adapt(legacy({
+    settleCurrency: 'USDT',
+    async snapshot() {
+      return { cash: 10_000, positions: [] };
+    },
+  }), { append });
+
+  await executor.prime?.();
+
+  expect(typesOf(events)).toEqual(['book/snapshot']);
+  expect(events[0]?.data).toMatchObject({
+    accountId: 'acc-1',
+    source: 'venue',
+    positions: [],
+    balances: { currency: 'USDT', cash: 10_000, equity: 10_000 },
+  });
+});

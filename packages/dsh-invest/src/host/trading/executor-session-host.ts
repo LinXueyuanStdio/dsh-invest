@@ -544,6 +544,15 @@ export function createExecutorSessionHost(
     };
     const promise = (async (): Promise<ComposeExecutor> => {
       const executors = await options.buildExecutors(handle.header, append);
+      /*
+       * 接入即公布一次账户快照。paper 的账本只在执行器手里，不主动报的话，持仓页要
+       * 等到第一次下单或下一拍 tick 才有事实 —— 新会话看起来像「执行器不回报持仓」。
+       * 失败只吞掉（市场/凭据不可用时本来就没快照），不能因此拒绝接入。
+       */
+      for (const executor of executors) {
+        if (executor.prime === undefined) continue;
+        await executor.prime().catch(() => undefined);
+      }
       const compose = createSessionCompose({
         executors,
         ...(options.subscriptions === undefined

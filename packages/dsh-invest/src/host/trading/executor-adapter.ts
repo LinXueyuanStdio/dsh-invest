@@ -1085,6 +1085,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     claim: (admission) => worker.claim(admission),
     submit: (call) => worker.submit(call),
     pumpOne: (authorize) => worker.pumpOne(authorize),
+    // 接入即公布一次账户事实：账本在执行器手里时，不报就没有持仓/余额可读。
+    prime: () => writeSnapshot(),
     drain: () => worker.drain?.() ?? Promise.resolve(),
     recover: (input) => worker.recover?.(input) ?? Promise.resolve(),
     syncOrders: (input) => worker.syncOrders?.(input) ?? Promise.resolve(),
