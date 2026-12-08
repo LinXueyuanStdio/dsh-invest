@@ -2688,6 +2688,158 @@ export const HOME_CSS = `
   }
 }
 
+/* ── 今天炒什么(首页卡片与详情) ───────────────────────────────────── */
+
+.dsh-invest-home-today-summary-bar {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 2px;
+  padding: 0 0 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--home-border) 60%, transparent);
+  color: var(--home-muted);
+  font-size: 10px;
+}
+
+.dsh-invest-home-today-count {
+  color: var(--home-text);
+  font-weight: 500;
+}
+
+.dsh-invest-home-today-latest {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-home-today-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-home-today-row {
+  display: grid;
+  grid-template-columns: 3.6em minmax(0, 1fr);
+  gap: 7px;
+  padding: 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--home-border) 45%, transparent);
+}
+
+.dsh-invest-home-today-row:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-home-today-row[data-lead='true'] {
+  padding: 3px 0 8px;
+}
+
+.dsh-invest-home-today-time {
+  padding-top: 1px;
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-today-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dsh-invest-home-today-title {
+  margin: 0;
+  color: var(--home-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-today-row[data-lead='true'] .dsh-invest-home-today-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.dsh-invest-home-today-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .dsh-invest-home-today-title a:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
+.dsh-invest-home-today-summary {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--home-text-soft);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.dsh-invest-home-today-state {
+  margin: 0;
+  color: var(--home-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-home-today-detail-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.dsh-invest-home-today-caption {
+  margin: 0 0 6px;
+  color: var(--home-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-home-today-detail-row {
+  display: grid;
+  grid-template-columns: 3.8em minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--home-border) 45%, transparent);
+}
+
+.dsh-invest-home-today-detail-row:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-home-today-detail-time {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.dsh-invest-home-today-detail-clock {
+  color: var(--home-text-soft);
+}
+
+.dsh-invest-home-today-detail-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
 `;
 
 /** 样式表元素的 id(重复挂载时按它去重)。 */

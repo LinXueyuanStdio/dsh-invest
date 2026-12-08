@@ -2,15 +2,8 @@
 
 **Viben 社区**接进 [`dsh-invest-home`](../../packages/dsh-invest-home) 首页的应用插件。
 
-它向首页注入两样东西：
-
-1. **两个社交 tab**（`dsh-invest-home.tabs` 席位）——**关注（order 10）/ 推荐（20）**；
-   发现（30）与热榜（40）由首页内建。热榜的卡片与整页也归首页
-   （`dsh-invest-home.hotboard.cards`），本插件不再提供热榜面板；
-2. **「今天炒什么」卡**（`viben:today` dataset + `dsh-invest-home.cards` /
-   `dsh-invest-home.card-details` 席位）——6–8 条社区动态（标题 / 作者 / 点赞热度 /
-   6 位 A 股代码 chip），详情是同一份数据的完整列表；整卡点击进详情，代码 chip 进
-   东财标的详情。上游仍是 `/api/moments/feed?feed_type=latest`，60s 轮询/缓存。
+它向首页注入**两个社交 tab**（`dsh-invest-home.tabs` 席位）——关注（order 10）/
+推荐（20）；发现（30）、热榜（40）与「今天炒什么」卡都由首页内建。
 
 首页账号由 **`dsh-invest-ai`** 提供;本包不再注册登录协议,也不再画登录/注册面板。
 host 侧的 OAuth、session 与邮箱登录路由仍保留给 host 级调用(见下表),浏览器半不调用它们。
@@ -47,13 +40,6 @@ pnpm --filter dsh-invest-provider-viben run check:all
 | `/dsh-invest-viben/feed?feed=following / latest / recommended` | GET | 一条动态流（`latest` 就是首页的「发现」）；60s 内直接回本地缓存 |
 | `/dsh-invest-viben/hot` | GET | 排名快照 `published_page`；没有快照时退回 `/api/search/hot`；同样有缓存 |
 
-首页的「今天炒什么」卡**不走**上面这些 HTTP 路由：它由 host 半直接注册成核心的
-`viben:today` dataset（`ctx.invest.provideDatasets`），复用同一个 feed 客户端读
-`/api/moments/feed?feed_type=latest`；载荷是
-`{ rows: [{ id, title, summary?, tickers?, author?, heat?, createdAt?, href? }] }`
-（`title` 是正文首行、`summary` 是其余行、`tickers` 是话题里的 6 位 A 股代码、
-`heat` 是点赞数）。429 折 `rate-limited`，空流是 `{ rows: [] }`。
-
 旧的 `POST /login` 与 `POST /register` 仍保留给 host 级调用/测试，但浏览器面板已经不再用邮箱密码。
 
 边界：
@@ -73,8 +59,8 @@ pnpm --filter dsh-invest-provider-viben run check:all
 
 ### 浏览器半：注入首页
 
-- **不注册登录协议**:首页头像与账号弹层由 `dsh-invest-ai` 提供。本包只注册两个 tab、
-  「今天炒什么」卡,并用 `ctx.investHome.setDefaultTab('discover')` 提名默认落点。
+- **不注册登录协议**:首页头像与账号弹层由 `dsh-invest-ai` 提供。本包只注册两个 tab,
+  并用 `ctx.investHome.setDefaultTab('discover')` 提名默认落点。
 - 两个 tab 的面板都在第一次可见时取数；浏览器侧另有一套 15s 短缓存与并发去重，
   插件启动时还会 `preload()` 推荐并预热发现流缓存。
 - 宿主在启动 250ms 后后台预热本地缓存（发现流 / 推荐；有旧会话时加关注流），

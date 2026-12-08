@@ -18,7 +18,7 @@ import { createLayoutDb, type LayoutDb } from '../../src/host/layout-db.ts';
 
 const DEFAULT_ROWS: readonly LayoutRow[] = [
   { local: 'hot-stocks', selected: 'dsh-invest-provider-eastmoney:hot-stocks', enabled: true, span: 2 },
-  { local: 'today', selected: 'dsh-invest-provider-eastmoney:today', enabled: false, span: 1 },
+  { local: 'today', selected: 'dsh-invest-home:today', enabled: false, span: 1 },
 ];
 
 const OTHER_ROWS: readonly LayoutRow[] = [

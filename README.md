@@ -251,7 +251,7 @@ Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `cc
 | [CoinDesk](https://www.coindesk.com) | [dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk) | 免费 | 加密资讯 |
 | [The Block](https://www.theblock.co) | [dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock) | 免费 | 加密资讯 |
 | [CoinGecko](https://www.coingecko.com) | [dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko) | 免费 | 币种资料、市场数据、相关链接、市值榜与全局统计 |
-| [Viben](https://viben.com) | [dsh-invest-provider-viben](./integrations/dsh-invest-provider-viben) | 免费 | 首页关注与推荐、今天炒什么;匿名可读 |
+| [Viben](https://viben.com) | [dsh-invest-provider-viben](./integrations/dsh-invest-provider-viben) | 免费 | 首页关注与推荐;匿名可读 |
 
 ### 🪙 加密货币
 

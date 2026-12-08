@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-viben",
-  "description": "Viben 社区的关注、推荐与热榜以及「今天炒什么」，匿名可读；无需 API Key；可选。 | Viben community following, recommendations, trending and the daily pick, readable anonymously; no API key needed; optional.",
+  "description": "Viben 社区的关注与推荐，匿名可读；无需 API Key；可选。 | Viben community following and recommendations, readable anonymously; no API key needed; optional.",
   "version": "0.4.0",
   "type": "module",
   "license": "MIT",

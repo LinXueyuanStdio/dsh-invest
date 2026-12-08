@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **「今天炒什么」卡迁到 `dsh-invest-home`**：卡片/详情、文案与样式由首页拥有；本包只保留
+  `eastmoney:headlines` 数据与 `home:today` 场景绑定，`eastmoney:today` 卡片不再注册。
+
 - **`eastmoney:movers` 更名为 `eastmoney:a-share-movers`**：四张 A 股个股榜的 id 与新浪同义源 `sina:a-share-movers` 对齐；场景 `market:a-share-movers` 的候选顺序不变。
 
 - **新增 `eastmoney:pledge`**：中国结算周度股权质押统计（东财转口）。两个入口：

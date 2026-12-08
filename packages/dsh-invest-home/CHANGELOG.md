@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- 「今天炒什么」卡片与详情迁入首页：数据仍订阅 `home:today` 场景（东财要闻主源、新浪快讯第二源），
+  卡片 id 为 `dsh-invest-home:today`；旧 `eastmoney:today` 与 viben 的残留实现删除。
 - 右上角「消息」接核心 outbox：未读徽标 + `invest:outbox` 页面栈消息页
   （宿主持久化、IndexedDB 缓存）；原来的空态弹窗删除。
 - 热榜类目扩到指数 / 加密 / 黄金商品 / 全球，并把 A 股跌幅 / 主力净流出与板块主力资金接进目录。

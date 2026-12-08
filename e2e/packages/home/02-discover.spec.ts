@@ -5,7 +5,7 @@
  * **形状、顺序与可读文案**上,不绑定某一刻的行情数字。
  *
  * 四条轨迹:
- *  1. 进入发现页 → 10 张真卡(7 张东财 + 今天炒什么 + 成交趋势 + 全球机会)取到数据、
+ *  1. 进入发现页 → 10 张真卡(今天炒什么 + 7 张东财 + 成交趋势 + 全球机会)取到数据、
  *     没有非真卡位置 → masonry 容器与末尾「自定义首页」→ 点开卡片详情 → Esc 返回;
  *  2. 自定义首页:关掉一张卡、把热门股票下移 → 保存 → 网格立刻变 → 刷新后仍是新布局
  *     → 恢复默认(把工作区还给下一条故事);
@@ -23,9 +23,9 @@ import { dismissStartupGates } from '../../support/chart.ts';
 import { openDiscover } from '../../support/home.ts';
 
 /**
- * 十张已随本版发布真数据的卡片:今天炒什么(Viben)+ 七张东财(最后一张是没有
- * dataset 的静态入口)+ 成交趋势(腾讯)+ 全球机会(卡片在腾讯包,数据来自新浪)。
- * 顺序按默认布局。
+ * 十张已随本版发布真数据的卡片:今天炒什么(首页内建,数据来自东财)+ 七张东财
+ * (最后一张是没有 dataset 的静态入口)+ 成交趋势(腾讯)+ 全球机会(卡片在腾讯包,
+ * 数据来自新浪)。顺序按默认布局。
  */
 const REAL = [
   'today',
@@ -42,6 +42,7 @@ const REAL = [
 
 /** local 对应的完整卡 id（详情页的 data-card-id 用完整 id）。 */
 function fullOf(local: string): string {
+  if (local === 'today') return 'dsh-invest-home:today';
   const owner = local === 'turnover' || local === 'global'
     ? 'dsh-invest-provider-tencent-finance'
     : 'dsh-invest-provider-eastmoney';
@@ -56,11 +57,11 @@ const CORE = ['today', 'hot-stocks', 'turnover', 'global', 'data-center'] as con
 /**
  * 每张真卡 body 根上的「客户端组件已挂载」标记。
  *
- * 各 provider 的标记前缀不同(东财统一 `data-eastmoney-card`,Viben 是
- * `data-viben-card`),所以按 id 取;缺省是东财的那条。
+ * 各注册方的标记前缀不同(东财统一 `data-eastmoney-card`,首页是 `data-home-card`),
+ * 所以按 id 取;缺省是东财的那条。
  */
 const CARD_MARKERS: Record<string, string> = {
-  today: '[data-eastmoney-card="today"]',
+  today: '[data-home-card="today"]',
   turnover: '[data-tencent-card="turnover"]',
   global: '[data-tencent-card="global"]',
 };
@@ -189,20 +190,20 @@ test.describe('US-2 首页发现卡片', () => {
       timeout: 60_000,
     }).toBeGreaterThan(0);
     /*
-     * 第一张 ready 卡现在通常是「今天炒什么」(默认布局的第 1 位,上游是本地 mock),
+     * 第一张 ready 卡现在通常是「今天炒什么」(默认布局的第 1 位,上游是东财要闻),
      * 所以词表里既有东财榜单的列名,也有社区动态的热度;这样无论哪张先就绪都能判。
      */
     await expect(page.locator('.dsh-invest-home-masonry-item[data-card-state="ready"]').first())
       .toContainText(/赞|likes|涨跌幅|Change|首封|First seal|涨停数|Limits|重要度|High|Medium|Low|实际|Previous|Forecast|进展|Progress|成交额|Turnover|stories|Latest|要闻/);
 
     /*
-     * ── 今天炒什么:东财要闻头条(金融 provider,不再走 Viben)──────────
+     * ── 今天炒什么:首页内建卡,数据订阅 home:today(东财要闻主源)──────────
      * 上游是东财公开接口,标题随时间变化;这里只断言结构(6 条要闻)与详情入口,
      * 不绑定某一刻的新闻内容。
      */
     const today = slot(page, 'today');
     await expect(today).toHaveAttribute('data-card-state', 'ready', { timeout: 30_000 });
-    await expect(today.locator('[data-eastmoney-card="today"]')).toBeVisible();
+    await expect(today.locator('[data-home-card="today"]')).toBeVisible();
     await expect.poll(async () => today.locator('[data-today-index]').count(), { timeout: 30_000 })
       .toBeGreaterThan(0);
     /*
@@ -217,24 +218,25 @@ test.describe('US-2 首页发现卡片', () => {
         request.onerror = () => reject(request.error);
       });
       const db = await open;
-      if (!db.objectStoreNames.contains('frames')) {
+      if (!db.objectStoreNames.contains('records')) {
         db.close();
         return 0;
       }
       const rows = await new Promise<unknown[]>((resolve, reject) => {
-        const request = db.transaction('frames', 'readonly').objectStore('frames').getAll();
+        const request = db.transaction('records', 'readonly').objectStore('records').getAll();
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
       db.close();
-      return rows.some((row) => (row as { dataset?: string }).dataset === 'eastmoney:headlines') ? 1 : 0;
+      // 卡片订阅的是场景 `home:today`；落到盘上的身份也是它，`source` 才是主源 id。
+      return rows.some((row) => (row as { dataset?: string }).dataset === 'home:today') ? 1 : 0;
     }), { timeout: 20_000 }).toBe(1);
     await expect(today).toHaveAttribute('data-card-state', 'ready');
     /*
      * 标题本身就是原文链接:点标题直接开新标签页,不压开详情栈。上游每条要闻都带
      * `url_unique`,所以「标题里有链接」可以断言,但同样不绑定具体新闻。
      */
-    const leadLink = today.locator('[data-today-index] .dsh-invest-eastmoney-today-title a').first();
+    const leadLink = today.locator('[data-today-index] .dsh-invest-home-today-title a').first();
     await expect(leadLink).toHaveAttribute('href', /^https?:\/\//);
     await expect(leadLink).toHaveAttribute('target', '_blank');
     const [article] = await Promise.all([
@@ -245,7 +247,7 @@ test.describe('US-2 首页发现卡片', () => {
     await article.close();
     await today.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
-    await shot(page, testInfo, 'us2-viben-today');
+    await shot(page, testInfo, 'us2-today');
 
     /*
      * 详情是同一份数据的完整列表,并多出原文入口。点标题进栈、Esc 回网格。
@@ -253,11 +255,11 @@ test.describe('US-2 首页发现卡片', () => {
     await today.locator('.dsh-invest-home-card-title').click();
     const todayDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('today')}"]`);
     await expect(todayDetail).toBeVisible({ timeout: 15_000 });
-    await expect(todayDetail.locator('[data-eastmoney-detail="today"]')).toBeVisible();
+    await expect(todayDetail.locator('[data-home-card-detail="today"]')).toBeVisible();
     await expect.poll(async () => todayDetail.locator('[data-today-index]').count(), { timeout: 15_000 })
       .toBeGreaterThan(0);
     await expect(todayDetail).toContainText(/今日要闻|Today’s stories/);
-    await shot(page, testInfo, 'us2-viben-detail');
+    await shot(page, testInfo, 'us2-today-detail');
     await page.keyboard.press('Escape');
     await expect(todayDetail).toBeHidden({ timeout: 15_000 });
 

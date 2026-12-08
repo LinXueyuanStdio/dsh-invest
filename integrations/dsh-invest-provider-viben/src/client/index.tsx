@@ -1,10 +1,6 @@
 /**
- * 浏览器半入口:向 dsh-invest **首页**注入两样东西。
- *
- *  1. **两个社交 tab**(`dsh-invest-home.tabs` 席位)—— 关注(order 10)/ 推荐(20);
- *     发现与热榜由首页内建(30 / 40),本包不再注册它们。
- *  2. **卡片与详情**(`dsh-invest-home.cards` / `dsh-invest-home.card-details`)——
- *     「今天炒什么」(dataset `viben:today`)。
+ * 浏览器半入口:向 dsh-invest **首页**注入两个社交 tab(`dsh-invest-home.tabs` 席位)
+ * —— 关注(order 10)/ 推荐(20);发现、热榜、今天炒什么与卡片详情都由首页内建。
  *
  * 首页账号由 `dsh-invest-ai` 提供,本包不再注册登录协议;`/dsh-invest-viben/*`
  * 的 OAuth 与 session 路由仍留给 host 级调用。

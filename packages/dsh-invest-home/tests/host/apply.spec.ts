@@ -28,7 +28,7 @@ const HOME_CARD_LOCALS: readonly string[] = [
   'hot',
 ];
 const HOME_CARD_IDS: readonly string[] = [
-  ...HOME_CARD_SEED.map((one) => fullCardId(one.provider, one.local)),
+  ...HOME_CARD_SEED.map((one) => fullCardId(one.local === 'today' ? 'dsh-invest-home' : one.provider, one.local)),
   'dsh-invest-home:hot',
 ];
 import { apply, name } from '../../src/index.ts';
@@ -424,6 +424,7 @@ describe('host 入口', () => {
     expect(reset.cards).toEqual([
       ...HOME_CARD_SEED.map((one) => ({
         local: one.local,
+        ...(one.local === 'today' ? { selected: 'dsh-invest-home:today' } : {}),
         enabled: true,
         span: one.defaultSpan,
       })),

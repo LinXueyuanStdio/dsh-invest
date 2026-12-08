@@ -102,7 +102,7 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
 | `tiingo` | 美股分钟线 | 1 份 history-only venue | `TIINGO_API_KEY`（只读启动环境） |
 | `futu` | 港股 / 美股 / 沪深股（本机 FutuOpenD） | 4 份 history-only venue（`futu.hk` / `.us` / `.sh` / `.sz`），经 `openWebSocket` | 免（需本机 OpenD） |
 | `infoway` | 美 / 港 / A / 日 / 印 / 韩 / 台 / 加密 / 外汇 | 9 份 venue（catalog·history·stream·execution）+ provider 配置卡片 | `INFOWAY_API_KEY` |
-| `viben` | 社区动态流 | 1 个 dataset（`viben:today`）+ 自己的 `/dsh-invest-viben/*` 路由 + 首页 tab，不注册 invest 数据面 | 可选（登录走 OAuth） |
+| `viben` | 社区动态流 | 0 个 dataset：自己的 `/dsh-invest-viben/*` 路由 + 首页关注/推荐 tab，不注册 invest 数据面 | 可选（登录走 OAuth） |
 
 **2026-11-28 ~ 12-05 新增的 28 个包**（上表之后的第二批，仍然一个源一个包）：
 

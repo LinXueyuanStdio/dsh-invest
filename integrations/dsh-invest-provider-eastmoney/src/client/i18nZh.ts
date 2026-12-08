@@ -147,11 +147,7 @@ export const DICT_ZH = {
   'dc.newsHint': '要闻与 7×24 快讯',
   'dc.note': '入口打开行情页；公告/研报在标的详情查看',
 
-  'today.count': '{count} 条',
-  'today.latest': '最近 {time}',
-  'today.open': '查看原文',
 
-  'detail.today': '今日要闻',
   'detail.stocks': '全部热门股票',
   'detail.sectors': '全部热门板块',
   'detail.limitUp': '全部涨停',

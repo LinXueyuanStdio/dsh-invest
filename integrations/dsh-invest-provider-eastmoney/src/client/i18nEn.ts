@@ -148,11 +148,7 @@ export const DICT_EN = {
   'dc.newsHint': 'Headlines and 7×24 flashes',
   'dc.note': 'Opens the market page; announcements/research live in instrument details',
 
-  'today.count': '{count} stories',
-  'today.latest': 'Latest {time}',
-  'today.open': 'Open story',
 
-  'detail.today': 'Today’s stories',
   'detail.stocks': 'All hot stocks',
   'detail.sectors': 'All hot sectors',
   'detail.limitUp': 'All limit-ups',

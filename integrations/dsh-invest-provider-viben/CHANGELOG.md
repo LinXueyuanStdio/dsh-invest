@@ -10,6 +10,9 @@
 
 ## Unreleased
 
+- **移除「今天炒什么」的残留实现**：卡片、详情、`viben:today` dataset 与对应测试都已经
+  没有注册入口；功能迁到 `dsh-invest-home`，本包只保留关注 / 推荐两个 tab。
+
 - **云 trace 的 OTel 依赖改成可选依赖**：`@opentelemetry/*` 由包管理器随包安装、兼容版本
   复用，装不上只降级（云 trace 默认仍可用）。`@opentelemetry/api` 兼容 `1.9.x` 与 `1.10.x`
   （`>=1.9.1 <1.11.0`；SDK 2.12 的 peer 元数据还写着 `<1.10`，运行时已验证 1.10 可用）。

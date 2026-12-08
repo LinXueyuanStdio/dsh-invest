@@ -72,7 +72,6 @@ import {
   DATA_CENTER_PAGE_ID,
   FLASH_DATASET,
   HEADLINES_DATASET,
-  TODAY_CARD,
   HK_MOVERS_DATASET,
   US_MOVERS_DATASET,
   HOT_SECTORS_DATASET,
@@ -4603,18 +4602,10 @@ function rankQuery(limit: number, sort: string, fs: string): string {
  *
  * 名字/说明/跨度与首页 seed（`dsh-invest-home` 的期望目录）一致：注册只补 seed 没有
  * 的东西（`target`），不一致会让默认布局里的卡与注册后的卡看起来是两张。
- * @returns 七张卡的 `HomeCardRegistration`。
+ * @returns 卡片的 `HomeCardRegistration`。
  */
 export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
   return [
-    {
-      local: 'today',
-      name: { zh: '今天炒什么', en: "What's hot today" },
-      description: { zh: '今日要闻与市场热点', en: "Today's headlines and market talking points" },
-      defaultSpan: 2,
-      dataset: { id: HEADLINES_DATASET, scene: 'home:today', params: { limit: DEFAULT_HEADLINES_LIMIT } },
-      target: { kind: 'detail' },
-    },
     {
       local: 'hot-stocks',
       name: { zh: '热门股票', en: 'Hot stocks' },

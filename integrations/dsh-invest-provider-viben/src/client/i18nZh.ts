@@ -35,13 +35,6 @@ export const DICT_ZH = {
   'hot.source.hotSearch': '榜单快照还没生成,当前显示的是热门搜索',
   'hot.open': '打开',
 
-  'today.empty': '今天还没有讨论',
-  'today.summary.count': '{count} 条',
-  'today.summary.likes': '共 {count} 赞',
-  'today.likes': '{count} 赞',
-  'today.caption': '社区热议',
-  'today.open': '打开原文',
-  'today.stale': '显示的是缓存数据',
 
 
   'error.network': '网络不可达,检查 Viben 部署的地址',

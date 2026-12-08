@@ -45,7 +45,6 @@ import {
   LOCKUP_DATASET,
   MA_DATASET,
   ST_RISK_DATASET,
-  TODAY_CARD,
 } from '../shared/datasets.ts';
 import { CalendarCard, CalendarDetail } from './cards/calendar.tsx';
 import { CapitalFlowCard, CapitalFlowDetail } from './cards/capital-flow.tsx';
@@ -63,7 +62,6 @@ import {
 } from './cards/name-lists.tsx';
 import { SignalCard, SignalDetail } from './cards/signal-lists.tsx';
 import { MaCard, MaDetail } from './cards/ma.tsx';
-import { TodayCard, TodayDetail } from './cards/today.tsx';
 import { ensureStyles } from './styles.ts';
 
 /** Cordis 插件名(= 包名,也是 ModuleLoader id)。 */
@@ -123,9 +121,8 @@ interface ComponentSpec<P> {
   readonly Component: ComponentType<P>;
 }
 
-/** 七张卡(顺序只影响注册顺序,显示顺序由首页布局决定)。 */
+/** 卡片(顺序只影响注册顺序,显示顺序由首页布局决定)。 */
 const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
-  { local: 'today', Component: TodayCard },
   { local: 'hot-stocks', Component: HotStocksCard },
   { local: 'hot-sectors', Component: HotSectorsCard },
   { local: 'limit-up', Component: LimitUpCard },
@@ -144,9 +141,8 @@ const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
 ];
 
 
-/** 六个详情,与卡片同 id 对齐。 */
+/** 详情,与卡片同 id 对齐。 */
 const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
-  { local: 'today', Component: TodayDetail },
   { local: 'hot-stocks', Component: HotStocksDetail },
   { local: 'hot-sectors', Component: HotSectorsDetail },
   { local: 'limit-up', Component: LimitUpDetail },

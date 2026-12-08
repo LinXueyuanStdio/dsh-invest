@@ -52,7 +52,7 @@
 | `polymarket` | 预测市场（事件合约） | 1 份 venue：catalog·history·snapshot·detail·lake·stream·quote + **paper** execution | 只读行情；模拟盘无真实下单 |
 | `coindesk` / `theblock` | 加密 RSS | 各 1 份 detail-only venue（`news`） | 免 Key |
 | `coingecko` | 币种资料 / 市值榜 / 全局统计 | 1 份 detail-only venue（`profile`）+ 2 个 dataset + 配置卡片 | 可选 Key |
-| `viben` | 社区动态流 | 1 个 dataset（`viben:today`）+ 自己的 `/dsh-invest-viben/*` 路由 + 首页 tab | 不注册 invest 数据面 |
+| `viben` | 社区动态流 | 0 个 dataset：自己的 `/dsh-invest-viben/*` 路由 + 首页关注/推荐 tab | 不注册 invest 数据面 |
 
 **2026-12-05 新增的 9 个包**（全部只注册 dataset、免 Key）：
 
@@ -117,22 +117,20 @@
 | `cnindex` | `csi-constituents` / `cni-constituents` / `index-valuation`（3） |
 | `coingecko` | `top-coins` / `global-stats`（2） |
 | `fmp` | `index-constituents` / `etf-holdings`（2） |
-| `viben` | `today`（1） |
 
 （表中的 id 都省略了 `<plugin>:` 前缀；`eastmoney:data-center` **没有 dataset**，是静态
 入口卡，不占 dataset 面。）
 
-首页的 seed 目录仍是 **10 张卡**
-（[catalog.ts](../../packages/dsh-invest-home/src/shared/catalog.ts)）：
-东财 8 张（`today` / `hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow` / `ma` /
-`calendar` + 无 dataset 的 `data-center`，整卡与四个入口都切到行情页 nav `market`）+
-腾讯 2 张（`turnover` 两市成交额逐日趋势；`global`「全球机会」的卡片与详情在腾讯包里，
-dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，**数据来自新浪、不是腾讯**，
-且不带 seed 的 `{ limit: 20 }`）。
-东财注册的 `eastmoney:today`（dataset `eastmoney:headlines`）与 seed 的 `today` 对齐。
-**Viben 的 `viben:today` 不在 seed 里**，由 `ctx.investHomeCards` 注册、
-`createHomeCardRegistry().defaults()` 追加到布局尾部 —— 所以默认布局实际是 **11 张卡**
-（10 张 seed + 1 张追加），不是 seed 的 10 张。
+首页的 seed 目录是 **10 张卡**
+（[catalog.ts](../../packages/dsh-invest-home/src/shared/catalog.ts)）：首页自己的
+`today`（数据订阅 `home:today` 场景，主源 `eastmoney:headlines`、第二源
+`sina:news-roll`）+ 东财 7 张（`hot-stocks` / `hot-sectors` / `limit-up` /
+`capital-flow` / `ma` / `calendar` + 无 dataset 的 `data-center`，整卡与四个入口都切到
+行情页 nav `market`）+ 腾讯 2 张（`turnover` 两市成交额逐日趋势；`global`「全球机会」
+的卡片与详情在腾讯包里，dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，
+**数据来自新浪、不是腾讯**，且不带 seed 的 `{ limit: 20 }`）。
+首页自己还注册一张 `hot`（appended 到默认布局末尾），所以默认布局实际是 **11 张卡**
+（10 张 seed + 1 张追加）。
 
 > **这就是最短路径**：不加包、不改契约，把这些 dataset 的 `read()` 写出来
 > —— 这一轮已经走完，剩下的是 §3 里还没有落点的层。

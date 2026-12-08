@@ -48,7 +48,7 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 ├─ dsh-invest-provider-theblock          The Block 加密资讯
 ├─ dsh-invest-provider-coingecko         CoinGecko 币种资料
 ├─ dsh-invest-provider-longbridge        长桥(行情 + 交易执行器)
-└─ dsh-invest-provider-viben             Viben 社区(首页关注/推荐/热榜与「今天炒什么」;匿名可读)
+└─ dsh-invest-provider-viben             Viben 社区(首页关注/推荐;匿名可读)
 ```
 
 装它**等价于**把上面列出的这些包逐个装上 —— 不是另写一套实现,也不是把它们编译进一个文件。

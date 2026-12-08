@@ -100,6 +100,10 @@ export const DICT_ZH = {
   'feed.error': '信息流读取失败',
   'feed.retry': '重试',
 
+  'today.count': '{count} 条',
+  'today.latest': '最近 {time}',
+  'detail.today': '今日要闻',
+
   'detail.back': '返回',
 
   'update.available': '新版本',
