@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { binanceManifests } from '../src/shared/manifest.ts';
 import {
   BINANCE_INTERVALS,
   binanceCoinmBars,
@@ -35,11 +36,11 @@ describe('Binance venue 元数据', () => {
     expect(BINANCE.timeframes).toContain('D');
   });
 
-  it('声明加密标的图标模板', () => {
+  it('manifest 声明加密标的图标模板', () => {
     const icon = 'https://crypto-icons.ledger.com/{base}.png';
-    expect(BINANCE.symbolIcon).toBe(icon);
-    expect(BINANCE_FUTURES.symbolIcon).toBe(icon);
-    expect(binanceTestnetVenue('https://testnet.binance.vision').symbolIcon).toBe(icon);
+    const [main, testnet] = binanceManifests();
+    expect(main!.symbolIcon).toBe(icon);
+    expect(testnet!.symbolIcon).toBe(icon);
   });
 });
 

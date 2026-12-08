@@ -243,6 +243,8 @@ export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[]
     // 读不到时 provider 自己回退配置明文 / 凭据域 / 启动环境。
     requiresApiKey: true,
     assetClass: 'equity',
+    // FMP 的 official 股票 logo；模板过 `/sources`，客户端逐标的渲染。
+    symbolIcon: 'https://financialmodelingprep.com/image-stock/{ticker}.png',
     marketType: 'stock',
     order: 14,
     markets: [market],

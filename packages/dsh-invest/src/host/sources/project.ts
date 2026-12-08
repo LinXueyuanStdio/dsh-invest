@@ -67,9 +67,9 @@ function venueInfoOf(
     ...(venue.defaultMarket === undefined ? {} : { defaultMarket: venue.defaultMarket }),
     ...(venue.requiresApiKey === true ? { requiresApiKey: true } : {}),
     ...(clock === undefined ? {} : { clock }),
-    ...(venue.symbolIcon === undefined || venue.symbolIcon.trim() === ''
+    ...(manifest.symbolIcon === undefined || manifest.symbolIcon.trim() === ''
       ? {}
-      : { symbolIcon: venue.symbolIcon }),
+      : { symbolIcon: manifest.symbolIcon }),
     /*
      * `symbolInfo` 不能只看目录:长桥没有目录,但 `clockOf` 能回答「这个标的的
      * 时区/时段」,而 Vela 的 session 功能只认 `getSymbolInfo()` 的返回值。

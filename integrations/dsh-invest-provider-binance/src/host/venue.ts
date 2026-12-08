@@ -162,7 +162,6 @@ export function binanceVenue(baseUrl: string): Venue {
     provider: 'binance',
     timeframes: Object.keys(BINANCE_INTERVALS),
     maxLimit: 1000,
-    symbolIcon: 'https://crypto-icons.ledger.com/{base}.png',
     // 共享行情面据此把读翻成湖里的序列键(见 host/feed/shared-feed.ts)。
     lake: SPOT_LAKE,
     // 参数已校验;Binance 对不认识的 symbol 可能回 400,也可能回 404。
@@ -380,7 +379,6 @@ export function binanceCoinmVenue(baseUrl: string): Venue {
     provider: 'binance',
     timeframes: Object.keys(BINANCE_INTERVALS),
     maxLimit: 1500,
-    symbolIcon: 'https://crypto-icons.ledger.com/{base}.png',
     notCoveredStatus: [400, 404],
 
     request(query) {

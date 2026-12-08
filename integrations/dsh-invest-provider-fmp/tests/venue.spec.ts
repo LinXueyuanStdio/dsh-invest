@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { createFmpVenue } from '../src/host/venue.ts';
 import { classifyFmpError } from '../src/host/errors.ts';
 import { API_BASE } from '../src/shared/descriptor.ts';
+import { fmpManifests } from '../src/shared/manifest.ts';
 import { eodRow, fakeHttp, fixedAuth, intradayRow } from './helpers.ts';
 
 /** 一次日线查询。 */
@@ -57,7 +58,11 @@ describe('createFmpVenue 的静态面', () => {
     expect(venue.clock?.extended).toBeUndefined();
     expect(venue.clock?.holidays).toContain('2026-12-25');
     expect(venue.requiresApiKey).toBe(true);
-    expect(venue.symbolIcon).toBe('https://financialmodelingprep.com/image-stock/{ticker}.png');
+  });
+
+  it('manifest 声明美股 logo 模板', () => {
+    expect(fmpManifests({ auth: fixedAuth(), intraday: false })[0]!.symbolIcon)
+      .toBe('https://financialmodelingprep.com/image-stock/{ticker}.png');
   });
 
   it('accepts 只认 FMP 代码形状', () => {

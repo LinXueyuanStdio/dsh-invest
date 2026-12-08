@@ -708,7 +708,6 @@ export function ccxtVenue(options: CcxtVenueOptions): Venue {
     timeframes: options.timeframes ?? Object.keys(CCXT_TIMEFRAMES),
     // ccxt 统一层不声明单页上限;各源可以覆盖(Coinbase 300 / Hyperliquid 5000)。
     maxLimit: options.maxLimit ?? 1000,
-    symbolIcon: 'https://crypto-icons.ledger.com/{base}.png',
     notCoveredStatus: [],
     /*
      * 湖映射:读会先查盘(K 线历史),盘上没有才回源。

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FetchJson } from 'dsh-invest';
 import { CCXT_TIMEFRAMES, ccxtVenue, marketTypeOf, type CcxtExchangeLike, type CcxtMarket } from '../src/host/venue.ts';
 import { coinbaseTicker, hyperliquidTicker } from '../src/host/ticker.ts';
+import { ccxtManifests } from '../src/shared/manifest.ts';
 
 /** 一个假的 ccxt 客户端:只记调用、回固定数据。 */
 function fakeExchange(overrides: Partial<CcxtExchangeLike> = {}): CcxtExchangeLike & {
@@ -495,8 +496,8 @@ describe('湖映射', () => {
 });
 
 describe('标的图标', () => {
-  it('声明加密图标模板', () => {
-    expect(ccxtVenue({ id: 'kucoin' }).symbolIcon)
-      .toBe('https://crypto-icons.ledger.com/{base}.png');
+  it('manifest 声明加密图标模板', () => {
+    const icon = 'https://crypto-icons.ledger.com/{base}.png';
+    for (const manifest of ccxtManifests()) expect(manifest.symbolIcon).toBe(icon);
   });
 });
