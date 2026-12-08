@@ -73,7 +73,7 @@ function GlobalBody(props: {
   const { t, id } = props;
   const state = useDetailDataset<GlobalPayload>(
     props.deps.data,
-    props.deps.cache,
+    
     { id: SCENE_GLOBAL, params: {}, scene: true },
   );
   const quote = state.status === 'ready'

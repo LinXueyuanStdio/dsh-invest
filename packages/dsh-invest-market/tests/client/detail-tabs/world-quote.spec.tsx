@@ -8,18 +8,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
 import { WorldQuoteTab } from '../../../src/client/detail-tabs/world-quote.tsx';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
 import { mount, settle, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 /** 固定载荷的 data 替身，分别记录 dataset 与场景订阅。 */
@@ -56,10 +52,9 @@ function fakeData(payload: unknown): {
 
 /** 挂 tab。 */
 function tab(data: InvestDataApi, target: { readonly venue: string; readonly ticker: string }, template: string): ReturnType<typeof createElement> {
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(WorldQuoteTab, {
     ctx: { target, template } as unknown as DetailContext,
-    deps: { data, cache, localeSource: createLocaleSource() },
+    deps: { data, localeSource: createLocaleSource() },
   });
 }
 

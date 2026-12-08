@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
 import { IndexFacts } from '../../../src/client/detail-tabs/index-facts.tsx';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
@@ -20,13 +19,10 @@ function targetOf(instrumentId: string) {
 
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 const PAYLOAD = {
@@ -55,11 +51,9 @@ function facts(instrumentId: string, template = 'index'): { view: Mounted; calls
     status: () => 'live',
     scene: { subscribe, refresh: vi.fn(), peek: () => undefined },
   } as unknown as InvestDataApi;
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const view = mount(createElement(IndexFacts, {
     ctx: { target: targetOf(instrumentId), template } as unknown as DetailContext,
     data: api,
-    cache,
     localeSource: createLocaleSource(),
   }));
   return { view, calls };

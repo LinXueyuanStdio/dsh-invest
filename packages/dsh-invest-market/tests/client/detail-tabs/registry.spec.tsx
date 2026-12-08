@@ -22,7 +22,6 @@ describe('registerDetailTabs', () => {
     const registerTab = vi.fn((_spec: unknown) => () => {});
     const dispose = registerDetailTabs(detailWith(registerTab), {
       data: {} as never,
-      cache: {} as never,
       localeSource: createLocaleSource(),
     });
     expect(registerTab).toHaveBeenCalledTimes(DETAIL_TABS.length);
@@ -39,7 +38,6 @@ describe('registerDetailTabs', () => {
     const registerTab = vi.fn((_spec: unknown) => () => {});
     const dispose = registerDetailTabs(detailWith(registerTab), {
       data: {} as never,
-      cache: {} as never,
       localeSource: createLocaleSource(),
     });
     const spec = registerTab.mock.calls[0]?.[0] as { render: (ctx: unknown) => { type: unknown; props: { value: unknown } } };
@@ -68,8 +66,7 @@ describe('registerDetailTabs', () => {
     try {
       const dispose = registerDetailTabs(detailWith(registerTab), {
         data: {} as never,
-        cache: {} as never,
-        localeSource: createLocaleSource(),
+          localeSource: createLocaleSource(),
       }, { warn });
       expect(warn).toHaveBeenCalledTimes(1);
       dispose();

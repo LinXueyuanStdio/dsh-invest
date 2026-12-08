@@ -15,7 +15,6 @@ import type {
   InvestNavEntry,
   InvestPagesApi,
 } from 'dsh-invest/client/service';
-import type { DatasetCache } from './dataset-cache.ts';
 import type { DictKey, LocaleSource } from './i18n.ts';
 
 /** 语言快照。 */
@@ -113,7 +112,6 @@ export interface CategoryMeta {
 export interface MarketTabProps {
   readonly data: InvestDataApi;
   readonly localeSource: LocaleSource;
-  readonly cache: DatasetCache;
   /** 一键刷新的 nonce：变化时每页重新订阅自己的 dataset。 */
   readonly nonce: number;
   /** 本页是否正在显示（相邻页会挂载但 active=false）。 */

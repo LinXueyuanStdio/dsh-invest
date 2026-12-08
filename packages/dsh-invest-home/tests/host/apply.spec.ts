@@ -289,10 +289,6 @@ describe('host 入口', () => {
           { board: 'discover', revision: 0, cards: HOME_CARD_IDS.length, status: 'ready' },
         ],
         controlDataset: true,
-        cardCache: {
-          file: join(dir, 'invest', 'home', 'card-cache.sqlite'),
-          exists: false,
-        },
       },
     });
   });

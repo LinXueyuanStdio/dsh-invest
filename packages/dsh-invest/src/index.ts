@@ -3476,8 +3476,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     },
     warn: (message) => log.warn(`${message}`),
   });
-  datasetRemoval.hook = (dataset) => { datasetHub.drop(dataset); };
-  sceneRemoval.hook = (scene) => { datasetHub.drop(scene); };
+  datasetRemoval.hook = (dataset) => { datasetHub.drop(dataset, 'dataset'); };
+  sceneRemoval.hook = (scene) => { datasetHub.drop(scene, 'scene'); };
   ctx.effect(() => () => { datasetHub.dispose(); datasetSnapshots.dispose(); datasetReader.dispose(); }, 'invest:dataset-hub');
   ctx.effect(() => {
     // 批量落盘：5s 一次，卸载时 dispose 会再 flush 一次。node:sqlite 是同步 API，

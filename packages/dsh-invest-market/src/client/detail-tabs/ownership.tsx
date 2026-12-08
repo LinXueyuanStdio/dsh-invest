@@ -66,12 +66,12 @@ function OwnershipBody(props: {
   const { t } = props;
   const state = useDetailDataset<StockOwnershipPayload>(
     props.deps.data,
-    props.deps.cache,
+    
     { id: 'eastmoney:stock-ownership', params: { market: 'cn', venue: props.stock.venue, ticker: props.stock.ticker } },
   );
   const holders = useDetailDataset<ShareholderCountPayload>(
     props.deps.data,
-    props.deps.cache,
+    
     { id: SCENE_SHAREHOLDER_COUNT, params: { market: 'cn', venue: props.stock.venue, ticker: props.stock.ticker }, scene: true },
   );
   const sections = state.status === 'ready' ? state.value.sections : undefined;

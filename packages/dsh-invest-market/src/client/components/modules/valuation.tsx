@@ -13,7 +13,6 @@ import { formatCount, formatPct } from '../../format.ts';
 import type { DictKey, Translate } from '../../i18n.ts';
 import type { LocaleSource } from '../../i18n.ts';
 import type { IndexFundamentalPayload } from '../../market-data.ts';
-import type { DatasetCache } from '../../dataset-cache.ts';
 import type { MarketTabProps } from '../../types.ts';
 import { useDataset, type DatasetState } from '../../use-dataset.ts';
 import { SCENE_INDEX_VALUATION } from '../../../shared/scenes.ts';
@@ -168,16 +167,15 @@ export function ValuationSection(props: {
 export function IndexValuationPair(props: {
   readonly specs: readonly [ValuationSpec, ValuationSpec];
   readonly data: MarketTabProps['data'];
-  readonly cache: DatasetCache;
   readonly nonce: number;
   readonly localeSource: LocaleSource;
 }): ReactNode {
-  const { specs, data, cache, nonce, localeSource } = props;
+  const { specs, data, nonce, localeSource } = props;
   const first = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: specs[0].market, index: specs[0].index }, nonce, cache, { scene: true },
+    data, SCENE_INDEX_VALUATION, { market: specs[0].market, index: specs[0].index }, nonce, { scene: true },
   );
   const second = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: specs[1].market, index: specs[1].index }, nonce, cache, { scene: true },
+    data, SCENE_INDEX_VALUATION, { market: specs[1].market, index: specs[1].index }, nonce, { scene: true },
   );
   const { t, locale } = useLocale(localeSource);
   return (

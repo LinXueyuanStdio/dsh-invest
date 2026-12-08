@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
 import { ConstituentsTab } from '../../../src/client/detail-tabs/index-constituents.tsx';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
 import { flush, mount, settle, type Mounted } from '../helpers/kit.ts';
 
@@ -19,19 +18,11 @@ function targetOf(instrumentId: string) {
 
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
-
-function freshCache(): DatasetCache {
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
-  return cache;
-}
 
 const CSI = {
   index: '000300',
@@ -94,7 +85,7 @@ function context(instrumentId: string) {
 function tab(data: InvestDataApi, instrumentId: string, open = vi.fn()) {
   return createElement(ConstituentsTab, {
     ctx: { target: targetOf(instrumentId), openSymbol: open } as unknown as DetailContext,
-    deps: { data, cache: freshCache(), localeSource: createLocaleSource() },
+    deps: { data, localeSource: createLocaleSource() },
   });
 }
 
@@ -352,14 +343,13 @@ describe('market:constituents', () => {
     });
     const open = vi.fn();
     const openInstrument = vi.fn();
-    cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
     mounted = mount(createElement(ConstituentsTab, {
       ctx: {
         target: targetOf('eastmoney.index:000300'),
         variant: 'page',
         openSymbol: open,
       } as unknown as DetailContext,
-      deps: { data: fake.api, cache, localeSource: createLocaleSource(), openInstrument },
+      deps: { data: fake.api, localeSource: createLocaleSource(), openInstrument },
     }));
     await settle();
     await flush(() => {
@@ -381,14 +371,13 @@ describe('market:constituents', () => {
     });
     const open = vi.fn();
     const openInstrument = vi.fn();
-    cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
     mounted = mount(createElement(ConstituentsTab, {
       ctx: {
         target: targetOf('eastmoney.index:000300'),
         variant: 'pane',
         openSymbol: open,
       } as unknown as DetailContext,
-      deps: { data: fake.api, cache, localeSource: createLocaleSource(), openInstrument },
+      deps: { data: fake.api, localeSource: createLocaleSource(), openInstrument },
     }));
     await settle();
     await flush(() => {

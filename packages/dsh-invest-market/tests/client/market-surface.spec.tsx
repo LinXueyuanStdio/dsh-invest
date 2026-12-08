@@ -11,19 +11,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { MarketSurface } from '../../src/client/components/market-surface.tsx';
 import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
-import { createDatasetCacheClient, type DatasetCache } from '../../src/client/dataset-cache.ts';
 import { MARKET_CATEGORY_IDS } from '../../src/client/category-meta.ts';
 import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
 import { framesData, silentData, type FakeData } from './helpers/data.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
   delete (document as unknown as Record<string, unknown>)['visibilityState'];
 });
 
@@ -78,12 +74,10 @@ function mountSurface(options: {
   readonly onRestartGuide?: () => void;
   readonly now?: () => number;
 } = {}): Mounted {
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const fake = options.fake ?? framesData(FRAMES);
   return mount(createElement(MarketSurface, {
     data: options.data ?? fake.api,
     localeSource: createLocaleSource(),
-    cache,
     ...(options.onOpenInstrument === undefined ? {} : { onOpenInstrument: options.onOpenInstrument }),
     ...(options.onRestartGuide === undefined ? {} : { onRestartGuide: options.onRestartGuide }),
     ...(options.now === undefined ? {} : { now: options.now }),

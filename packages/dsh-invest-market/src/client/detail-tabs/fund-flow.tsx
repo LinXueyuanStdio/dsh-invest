@@ -31,7 +31,7 @@ function FundFlowBody(props: {
   const { t } = props;
   const state = useDetailDataset<FundFlowPayload>(
     props.deps.data,
-    props.deps.cache,
+    
     { id: 'eastmoney:stock-fund-flow', params: { venue: props.stock.venue, ticker: props.stock.ticker, days: 20 } },
   );
   return (

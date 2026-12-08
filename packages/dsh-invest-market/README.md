@@ -137,22 +137,18 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
 
 每个分类页第一次挂载都会订阅自己的 dataset，但**第一次渲染不等网络**：
 
-1. **浏览器同步镜像**（`localStorage`，键 `dsh-invest-market:datasets:v1`）在模块加载时
-   就同步读进内存，所以重开页面（含整页刷新）的第一帧直接是上次的数据。
-2. **宿主 SQLite**（`$DSH_HOME/invest/market/datasets.sqlite`）是跨浏览器/profile 的
-   持久缓存；`GET /dsh-invest-market/cache` 只在镜像缺席时补一次整表读。
-3. 收到新帧后按 `dataset + 规范化参数` 合并，800ms 批量 `PUT` 回宿主；页面
-   `pagehide`/`visibilitychange` 时同步刷镜像并带 `keepalive` 写回。
-4. **终态也缓存**：上次是空态或失败（15s 无帧/断线）时，缓存存一个终态标记；重开
-   直接画「暂无数据」或可重试的失败说明，不重新空等 12 秒。下一次成功帧会覆盖它。
+1. **浏览器 IndexedDB**（`dsh-invest:frames`，核心的帧缓存）在页面启动时读进内存，
+   重开页面（含整页刷新）先画上一次的数据。
+2. **宿主 SQLite**（`$DSH_HOME/invest/cache/datasets.sqlite`）在冷订阅时回放一帧
+   `stale`，进程重启、换浏览器后仍有旧值可画。
+3. 收到新帧后按 `dataset + 规范化参数 + via + 版本` 合并；版本不符的旧帧直接丢弃。
+4. 缓存只存成功帧；上次是空态/失败时重开重新等第一帧，不再缓存终态标记。
 
 缓存只回答「上次看到的那一帧是什么」，**不**替代订阅、不轮询、不参与上游调度：
-读不到缓存只是分区晚一点出数；写不进去只是下一次再带上。单条 256 KiB、整表 2 MiB、
-最多 32 条、最长 7 天；provider 改载荷形状时把 `shared/dataset-cache.ts` 的
-`MARKET_CACHE_VERSION` +1，旧行自然失效。
+读不到缓存只是分区晚一点出数；写不进去只是下一次再带上。上限与版本判据在核心的
+`frame-persistence.ts` 与 `snapshot-store.ts`；provider 升版后旧帧按版本丢弃。
 
-没有宿主缓存路由（旧宿主）时，浏览器镜像仍然工作；没有 `localStorage` 时退回
-「等推送」，页面其余行为不变。
+没有 IndexedDB 或宿主缓存时退回「等推送」，页面其余行为不变。
 
 ## 点击与详情
 

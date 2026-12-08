@@ -5,15 +5,14 @@
  *
  * 1. **只订阅一次**：`data.subscribe` 返回的句柄在卸载时调用；`retry` 换一个
  *    nonce 重新订阅，而不是在旧句柄上反复 `refresh`（down 之后刷新不一定能复活）。
- * 2. **先吃快照**：先看 store 里这一帧（同一会话里另一张卡刚收到的），再看宿主
- *    SQLite / 浏览器镜像里的上一帧 —— 重开页面时**第一次渲染**就要有数据，不能
+ * 2. **先吃快照**：先看 store 里这一帧（同一会话里另一张卡刚收到的），再看核心
+ *    帧缓存（IndexedDB）里的上一帧 —— 重开页面时**第一次渲染**就要有数据，不能
  *    先闪骨架。缓存帧标 `cached + stale`，第一帧推送到了就覆盖。
  * 3. **没有帧要说出来**：12s 没收到第一帧就转 error 并给 `retry`；订阅**不**拆，
  *    下一帧到达时自己恢复。
  * 4. **旧数据不抹掉**：已经有数据时断线/上游失败只把画面标旧（`stale`），
  *    不把「上次看到的值」换成一张错误卡；重试入口仍然在。
- * 5. **不自己轮询、不读 HTTP 取数**：数据只有推送；唯一的 HTTP 是缓存快照的
- *    读写（`dataset-cache`），它不参与上游调度。
+ * 5. **不自己轮询、不读 HTTP 取数**：数据只有推送。
  * 6. **不可见就退订**：分类页被留在树上但不在视野里时（壳给的 context 为 false），
  *    订阅拆掉、最后一帧留着；可见后重新订阅。隐藏页不跟着推帧重渲染。
  *
@@ -23,14 +22,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { MarketVisibilityContext } from './visibility.ts';
-import {
-  emptyCacheMarker,
-  errorCacheMarker,
-  isCacheMarker,
-  MARKET_CACHE_MARKER_KEY,
-  type CachedMarketFrame,
-  type DatasetCache,
-} from './dataset-cache.ts';
 
 /** 第一帧的等待上限。 */
 export const FIRST_FRAME_TIMEOUT_MS = 12_000;
@@ -133,38 +124,15 @@ function paramsKey(params: Readonly<Record<string, unknown>> | undefined): strin
 }
 
 /**
- * 缓存命中的那一帧 → 可画的状态。
- *
- * 缓存里除了载荷还可能有**终态标记**：上次就是空态/失败时，重开也直接画那个结果，
- * 不先闪 12s 骨架。
- * @param hit - 缓存命中。
- * @returns 数据态。
- */
-function cacheStateOf<T>(hit: CachedMarketFrame): InnerState<T> {
-  if (isCacheMarker(hit.data)) {
-    if (hit.data[MARKET_CACHE_MARKER_KEY] === 'empty') return { status: 'empty' };
-    const code = typeof hit.data.code === 'string' && hit.data.code !== '' ? hit.data.code : 'unknown';
-    if (code === 'unconfigured') return { status: 'unconfigured' };
-    const message = typeof hit.data.message === 'string' && hit.data.message !== ''
-      ? hit.data.message
-      : code;
-    return { status: 'error', code, message };
-  }
-  return { status: 'ready', value: hit.data as T, asOf: hit.asOf, stale: true, cached: true };
-}
-
-/**
- * 立刻可渲染的种子：先 store 的上一帧（同一会话里最新），再缓存里的上一帧。
+ * 立刻可渲染的种子：store 里的上一帧（会话内最新，或刚 hydrate 进来的持久帧）。
  * @param data - 浏览器数据面。
- * @param cache - 缓存面（可缺席）。
  * @param id - dataset id 或场景 id。
  * @param params - 参数。
  * @param scene - id 是场景时走 `data.scene` 的旧值。
- * @returns 可直接画的数据态；两者都没有时 undefined。
+ * @returns 可直接画的数据态；没有旧帧时 undefined。
  */
 function seedOf<T>(
   data: InvestDataApi,
-  cache: DatasetCache | undefined,
   id: string,
   params: Readonly<Record<string, unknown>> | undefined,
   scene: boolean,
@@ -176,14 +144,12 @@ function seedOf<T>(
         data: event.data,
         asOf: event.asOf,
         ...(event.stale === true ? { stale: true as const } : {}),
-      }, false);
+      }, true);
     }
   } catch {
     /* peek 是缓存读；失败只当没有旧帧 */
   }
-  if (cache === undefined) return undefined;
-  const hit = cache.read(id, params ?? {});
-  return hit === undefined ? undefined : cacheStateOf<T>(hit);
+  return undefined;
 }
 
 /**
@@ -192,8 +158,7 @@ function seedOf<T>(
  * @param id - `<plugin>:<local>` 的 dataset id。
  * @param params - 参数；缺省 `{}`。
  * @param nonce - 外部刷新信号；变化时重新订阅。
- * @param cache - 缓存面；缺省不读写缓存（测试/没有宿主缓存时）。
- * @param options - `enabled: false` 时**不订阅、不读缓存**（模块被设置隐藏）；
+ * @param options - `enabled: false` 时**不订阅、不读旧帧**（模块被设置隐藏）；
  *   `visible: false` 时暂停订阅但保留画面（分类页不可见）；`scene: true` 表示
  *   id 是场景，走 `data.scene`。
  * @returns 数据态 + `retry`。
@@ -203,7 +168,6 @@ export function useDataset<T>(
   id: string,
   params?: Readonly<Record<string, unknown>>,
   nonce = 0,
-  cache?: DatasetCache,
   options: {
     readonly enabled?: boolean;
     readonly visible?: boolean;
@@ -221,7 +185,7 @@ export function useDataset<T>(
   const identity = `${scene ? 'scene' : 'dataset'}\u0000${id}\u0000${key}`;
   const loadingState: InnerState<T> = { status: 'loading' };
   const [state, setState] = useState<InnerState<T>>(() =>
-    enabled ? seedOf<T>(data, cache, id, params, scene) ?? loadingState : loadingState);
+    enabled ? seedOf<T>(data, id, params, scene) ?? loadingState : loadingState);
   /** 回调里要判断「现在到底有没有数据」，不能读渲染期闭包里的旧 state。 */
   const stateRef = useRef(state);
   /*
@@ -231,7 +195,7 @@ export function useDataset<T>(
   const [renderedIdentity, setRenderedIdentity] = useState(identity);
   if (renderedIdentity !== identity) {
     setRenderedIdentity(identity);
-    const next = enabled ? seedOf<T>(data, cache, id, params, scene) ?? loadingState : loadingState;
+    const next = enabled ? seedOf<T>(data, id, params, scene) ?? loadingState : loadingState;
     stateRef.current = next;
     setState(next);
   }
@@ -303,16 +267,16 @@ export function useDataset<T>(
       setState(next);
     };
 
-    /** 把一帧/一个终态写进缓存：重开时直接画这个结果，不重新空转。 */
-    const remember = (data: unknown, asOf: number = Date.now()): void => {
+    /** 历史数组写历史库；标量帧由核心帧缓存自己落盘。 */
+    const remember = (data: unknown): void => {
       options.history?.write(data);
-      cache?.save({ dataset: id, params: params ?? {}, data: options.history?.strip(data) ?? data, asOf });
     };
 
     // 先吃 store/缓存里已有的那一帧；没有才进入 loading。
-    const seeded = seedOf<T>(data, cache, id, params, scene);
+    const seeded = seedOf<T>(data, id, params, scene);
     if (seeded !== undefined) {
-      settle(seeded);
+      // 已经在画的帧（或刚 hydrate 的帧）不比这一份旧，别用同一帧把它重置回去。
+      if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'empty') settle(seeded);
     } else if (stateRef.current.status !== 'ready') {
       // 已经有画面（从不可见恢复、或点了重试）时不退回骨架：等下一帧覆盖。
       stateRef.current = { status: 'loading' };
@@ -322,19 +286,18 @@ export function useDataset<T>(
         // 订阅不拆：下一帧到达时 onData 会覆盖这个 error。
         if (stateRef.current.status !== 'loading') return;
         const next = errorState({ code: 'timeout', message: 'dataset 在 12s 内没有发出第一帧' });
-        if (next.status === 'error') remember(errorCacheMarker(next.code, next.message));
         settle(next);
       }, FIRST_FRAME_TIMEOUT_MS);
     }
 
-    // 宿主 SQLite 里的整表读是异步的；只补还停在 loading/error 的分区，
-    // 已经在画的实时帧 / 镜像帧优先，绝不用更旧的数据覆盖。
-    if (cache !== undefined && seeded === undefined) {
-      void cache.load().then(() => {
+    // IndexedDB 的整表读是异步的；只补还停在 loading/error 的分区，
+    // 已经在画的实时帧优先，绝不用更旧的数据覆盖。
+    if (seeded === undefined && typeof data.ready === 'function') {
+      void data.ready().then(() => {
         if (closed) return;
         if (stateRef.current.status !== 'loading' && stateRef.current.status !== 'error') return;
-        const hit = cache.read(id, params ?? {});
-        if (hit !== undefined) settle(cacheStateOf<T>(hit));
+        const hit = seedOf<T>(data, id, params, scene);
+        if (hit !== undefined) settle(hit);
       });
     }
 
@@ -349,11 +312,8 @@ export function useDataset<T>(
         clearRetry();
         const next = frameState<T>(frame, false);
         settle(next);
-        // 空帧也是「这次的结果」：缓存它，重开时先画空态而不是骨架。
         if (next.status === 'ready') {
-          remember(next.value, next.asOf);
-        } else if (next.status === 'empty') {
-          remember(emptyCacheMarker());
+          remember(next.value);
         }
       },
       (error) => {
@@ -373,7 +333,6 @@ export function useDataset<T>(
           return;
         }
         clearRetry();
-        remember(errorCacheMarker(failure.code, failure.message));
         settle(failure);
       },
       (status) => {
@@ -387,7 +346,6 @@ export function useDataset<T>(
           // 一次都还没收到就断了：这才是真正的失败，要给出可重试的说明。
           if (status === 'down' && prev.status === 'loading') {
             const failure = errorState({ code: 'down', message: 'dataset 订阅已断开' });
-            if (failure.status === 'error') remember(errorCacheMarker(failure.code, failure.message));
             settle(failure);
           }
         }
@@ -401,7 +359,7 @@ export function useDataset<T>(
       off();
     };
     // `key` 覆盖 params 的内容；params 对象本身不参与依赖，避免每次渲染重订阅。
-  }, [data, identity, nonce, generation, retry, cache, enabled, scene, live]);
+  }, [data, identity, nonce, generation, retry, enabled, scene, live]);
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，而不只是 error。

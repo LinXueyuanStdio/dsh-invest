@@ -18,7 +18,6 @@ import type { DetailContext } from 'dsh-invest/client/service';
 import { useDataset } from '../use-dataset.ts';
 import { ETF_AMOUNT_PARAMS } from '../dataset-params.ts';
 import { etfHoldingsOf } from '../instrument-link.ts';
-import type { DatasetCache } from '../dataset-cache.ts';
 import type { LocaleSource } from '../i18n.ts';
 import type { MarketTabProps } from '../types.ts';
 import type {
@@ -60,15 +59,14 @@ function NavInfo(props: {
   readonly code: string | undefined;
   readonly price: number | undefined;
   readonly data: MarketTabProps['data'];
-  readonly cache: DatasetCache;
   readonly locale: string;
   readonly t: ReturnType<typeof useLocale>['t'];
 }): ReactNode {
-  const { code, price, data, cache, locale, t } = props;
+  const { code, price, data, locale, t } = props;
   const enabled = code !== undefined;
   const key = code ?? '';
-  const profile = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: key }, 0, cache, { enabled });
-  const nav = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: key, days: 1 }, 0, cache, { enabled });
+  const profile = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: key }, 0, { enabled });
+  const nav = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: key, days: 1 }, 0, { enabled });
   const latest = nav.status === 'ready' ? listOf(nav.value.rows).at(-1) : undefined;
   const fund = profile.status === 'ready' ? profile.value : undefined;
   const type = fundTypeLabel(t, fund?.fundType);
@@ -108,10 +106,9 @@ export function EtfDetailHero(props: {
   readonly ctx: DetailContext;
   readonly facts?: ReactNode;
   readonly data: MarketTabProps['data'];
-  readonly cache: DatasetCache;
   readonly localeSource: LocaleSource;
 }): ReactNode {
-  const { ctx, facts, data, cache, localeSource } = props;
+  const { ctx, facts, data, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const holding = etfHoldingsOf(ctx.target);
   const code = holding?.ticker;
@@ -121,7 +118,6 @@ export function EtfDetailHero(props: {
     SCENE_ETF_RANKING,
     ETF_AMOUNT_PARAMS,
     0,
-    cache,
     { enabled: code !== undefined, scene: true },
   );
   const row = amount.status !== 'ready' || code === undefined
@@ -165,7 +161,7 @@ export function EtfDetailHero(props: {
             <span className="dsh-invest-market-etf-tag">{exchangeLabel(t, exchange)}</span>
           )}
           <span className="dsh-invest-market-etf-tag">{t('etf.detail.kind')}</span>
-          <NavInfo code={code} price={price} data={data} cache={cache} locale={locale} t={t} />
+          <NavInfo code={code} price={price} data={data} locale={locale} t={t} />
         </div>
       </div>
       {range === undefined ? null : (

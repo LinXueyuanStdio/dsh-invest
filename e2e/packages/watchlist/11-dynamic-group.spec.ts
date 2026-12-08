@@ -6,8 +6,49 @@
  * `12-dynamic-model-cycle`（需要真实凭据）覆盖。
  */
 
-import { expect, test } from '@playwright/test';
-import { openWatchlist } from '../../support/watchlist.ts';
+import { expect, test, type Page } from '@playwright/test';
+import { openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
+
+/**
+ * 「普通分组 + 动态分组」的共享夹具。动态分组只读本地文档,不需要模型凭据。
+ * 故事之间共用一份工作区,所以写入前先记下原文档,结束后还原。
+ */
+const DYNAMIC_DOC = {
+  groups: [
+    { id: 'g-default', name: '自选', parentId: null, order: 0 },
+    {
+      id: 'g-dyn', name: '成交额前 5', parentId: null, order: 1,
+      dynamic: {
+        prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
+        autoRefresh: false, intervalSec: 3600,
+      },
+    },
+  ],
+  items: [],
+};
+
+async function seedDynamicGroup(page: Page): Promise<() => Promise<void>> {
+  const workspace = process.env.DSH_E2E_WORKSPACE ?? '';
+  const before = await page.evaluate(async (workspaceId) => {
+    const headers: Record<string, string> = workspaceId === '' ? {} : { 'x-dsh-invest-workspace': workspaceId };
+    const response = await fetch('/dsh-invest/watchlist', { headers });
+    const payload = await response.json() as { document?: { groups?: unknown[]; items?: unknown[] } };
+    return { groups: payload.document?.groups ?? [], items: payload.document?.items ?? [] };
+  }, workspace);
+  await seedWatchlist(page, DYNAMIC_DOC);
+  await page.reload();
+  return async () => {
+    await seedWatchlist(page, before);
+    await page.reload();
+  };
+}
+
+async function openDynamicGroup(page: Page) {
+  const panel = await openWatchlist(page);
+  await panel.locator('[data-group-id="g-dyn"]').click();
+  await expect(panel.getByTestId('dynamic-bar')).toBeVisible();
+  return panel;
+}
 
 test.describe('US-11 动态分组入口', () => {
   test.beforeEach(async ({ page }) => {
@@ -88,6 +129,32 @@ test.describe('US-11 动态分组入口', () => {
       await expect(stack).toHaveCount(0);
       await expect(surface.getByTestId('group-create')).toBeVisible();
     });
+
+    test('动态分组里右上角是设置,点开是编辑整页', async ({ page }, testInfo) => {
+      const restore = await seedDynamicGroup(page);
+      try {
+        const panel = await openDynamicGroup(page);
+        await expect(panel.getByTestId('batch-add-button')).toHaveCount(0);
+        await expect(panel.getByTestId('group-create')).toHaveCount(0);
+        const settings = panel.getByTestId('dynamic-settings');
+        await expect(settings).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath('us11-dynamic-toolbar-390.png') });
+
+        await settings.click();
+        const stack = page.locator('[data-dsh-invest-page-stack]');
+        await expect(stack).toHaveAttribute('aria-label', /更新动态分组|Update dynamic group/);
+        await expect(page.getByTestId('dynamic-page')).toBeVisible();
+        await expect(page.getByTestId('dynamic-prompt')).toHaveValue('成交额前 5');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(stack).toHaveCSS('opacity', '1');
+        await page.screenshot({ path: testInfo.outputPath('us11-dynamic-settings-390.png') });
+
+        await page.getByRole('button', { name: /返回|Back/ }).click();
+        await expect(page.getByTestId('dynamic-page')).toHaveCount(0);
+      } finally {
+        await restore();
+      }
+    });
   });
 
   test.describe('深色', () => {
@@ -109,5 +176,30 @@ test.describe('US-11 动态分组入口', () => {
         await page.emulateMedia({ colorScheme: 'light' });
       }
     });
+  });
+
+  test('动态分组里 tablist 末尾的 + 换成动态分组设置', async ({ page }, testInfo) => {
+    const restore = await seedDynamicGroup(page);
+    try {
+      const panel = await openDynamicGroup(page);
+      // 手动加票与新建分组都不作用于这一组:留着 + 只会让人以为能加票。
+      await expect(panel.getByTestId('batch-add-button')).toHaveCount(0);
+      await expect(panel.getByTestId('group-create')).toHaveCount(0);
+      const settings = panel.getByTestId('dynamic-settings');
+      await expect(settings).toBeVisible();
+      await expect(settings).toHaveAccessibleName(/动态分组设置|Dynamic group settings/);
+      await page.screenshot({ path: testInfo.outputPath('us11-dynamic-toolbar.png') });
+
+      await settings.click();
+      const dialog = page.getByRole('dialog', { name: /更新动态分组|Update dynamic group/ });
+      await expect(dialog).toBeVisible();
+      // 等宿主的 120ms 淡入结束再截图,否则拍成半透明。
+      await expect(dialog).toHaveCSS('opacity', '1');
+      await expect(dialog.getByTestId('dynamic-prompt')).toHaveValue('成交额前 5');
+      await page.screenshot({ path: testInfo.outputPath('us11-dynamic-settings.png') });
+      await dialog.getByRole('button', { name: /取消|Cancel/ }).click();
+    } finally {
+      await restore();
+    }
   });
 });

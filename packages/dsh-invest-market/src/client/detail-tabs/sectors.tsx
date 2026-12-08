@@ -28,7 +28,7 @@ function SectorsBody(props: {
   const { t } = props;
   const state = useDetailDataset<StockSectorsPayload>(
     props.deps.data,
-    props.deps.cache,
+    
     { id: 'eastmoney:stock-sectors', params: { venue: props.stock.venue, ticker: props.stock.ticker } },
   );
   return (

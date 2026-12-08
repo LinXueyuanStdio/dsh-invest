@@ -86,3 +86,54 @@ describe('hub × 落盘快照', () => {
     expect(errors[0]?.code).toBe('rate-limited');
   });
 });
+
+describe('hub × 快照的 dataset / scene 身份', () => {
+  it('同名 dataset 与 scene 各回放自己那一帧', async () => {
+    const file = join(dir, 'identity.sqlite');
+    const sceneFrames: DatasetEvent[] = [];
+    const datasetFrames: DatasetEvent[] = [];
+    const scenePort = {
+      has: (id: string) => id === 'market:global',
+      version: () => 2,
+      floorMs: () => 5_000,
+      read: async () => ({ ok: true as const, data: { kind: 'scene' }, asOf: 2_000 }),
+    };
+    const firstStore = track(createDatasetSnapshotStore({ file, flushMs: 0 }));
+    const firstHub = track(createDatasetHub({
+      providerOf: () => provider,
+      scenes: scenePort,
+      reader: readerOf({ ok: true, data: { kind: 'dataset' }, asOf: 1_000 }),
+      schedule,
+      snapshots: firstStore,
+    }));
+    await firstHub.subscribe('market:global', {}, undefined, {
+      push: (frame: DatasetEvent) => { datasetFrames.push(frame); return true; },
+    });
+    await firstHub.subscribe('market:global', {}, undefined, {
+      push: (frame: DatasetEvent) => { sceneFrames.push(frame); return true; },
+    }, 'scene');
+    expect(datasetFrames[0]?.data).toEqual({ kind: 'dataset' });
+    expect(sceneFrames[0]?.data).toEqual({ kind: 'scene' });
+    firstHub.dispose();
+    firstStore.flush();
+
+    const secondStore = track(createDatasetSnapshotStore({ file }));
+    const secondHub = track(createDatasetHub({
+      providerOf: () => provider,
+      scenes: scenePort,
+      reader: readerOf({ ok: false, error: { code: 'rate-limited', message: 'slow', retryable: true } }),
+      schedule,
+      snapshots: secondStore,
+    }));
+    const replayedScene: DatasetEvent[] = [];
+    const replayedDataset: DatasetEvent[] = [];
+    await secondHub.subscribe('market:global', {}, undefined, {
+      push: (frame: DatasetEvent) => { replayedScene.push(frame); return true; },
+    }, 'scene');
+    await secondHub.subscribe('market:global', {}, undefined, {
+      push: (frame: DatasetEvent) => { replayedDataset.push(frame); return true; },
+    });
+    expect(replayedScene[0]).toEqual({ data: { kind: 'scene' }, asOf: 2_000, stale: true });
+    expect(replayedDataset[0]).toEqual({ data: { kind: 'dataset' }, asOf: 1_000, stale: true });
+  });
+});

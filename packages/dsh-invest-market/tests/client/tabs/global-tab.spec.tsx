@@ -8,20 +8,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { GlobalTab } from '../../../src/client/tabs/global-tab.tsx';
 import { createLocaleSource } from '../../../src/client/i18n.ts';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { MARKET_CATEGORY_IDS } from '../../../src/client/category-meta.ts';
 import type { MarketCategory, MarketTabProps, OpenInstrumentTarget } from '../../../src/client/types.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 import { framesData, silentData, type FakeData } from '../helpers/data.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 /** 九格指数的一帧。 */
@@ -100,7 +96,6 @@ function mountGlobal(options: {
   readonly onRestartGuide?: () => void;
   readonly onDataTime?: (asOf: number | undefined) => void;
 } = {}): Mounted {
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const props: MarketTabProps = {
     data: options.data ?? framesData({
       'market:world-indices': worldFrame(),
@@ -111,7 +106,6 @@ function mountGlobal(options: {
       'eastmoney:flash': newsFrame(),
     }).api,
     localeSource: createLocaleSource(),
-    cache,
     nonce: 0,
     active: true,
     activeId: 'global',

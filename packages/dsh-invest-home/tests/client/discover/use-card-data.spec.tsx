@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, useRef, type ReactElement } from 'react';
-import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { DatasetEvent, InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeCardData, HomeCardDatasetRef, HomeCardResolved } from '../../../src/shared/cards.ts';
 import {
   canonicalDatasetKey,
@@ -16,8 +16,6 @@ import {
   useCardData,
 } from '../../../src/client/discover/use-card-data.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
-import type { CardCache, CachedCardFrame } from '../../../src/client/discover/cache.ts';
-import { cardCacheKeyOf, type CardCacheWrite } from '../../../src/shared/card-cache.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 interface FakeSubscription {
@@ -42,7 +40,11 @@ interface FakeData {
 }
 
 /** 一份只有推送的数据面替身:记录订阅,允许手动推帧/报错/报状态。 */
-function makeData(): FakeData {
+function makeData(options: {
+  readonly peek?: (dataset: string, params: unknown) => DatasetEvent | undefined;
+  readonly peekScene?: (scene: string, params: unknown) => DatasetEvent | undefined;
+  readonly ready?: Promise<void>;
+} = {}): FakeData {
   const subs: FakeSubscription[] = [];
   /** 记一条订阅；dataset 与场景各用一个 mock，测试才能断言走了哪个入口。 */
   const recorder = () => vi.fn((
@@ -73,11 +75,14 @@ function makeData(): FakeData {
     api: {
       subscribe: subscribe as unknown as InvestDataApi['subscribe'],
       refresh: refresh as unknown as InvestDataApi['refresh'],
-      peek: vi.fn(),
+      peek: vi.fn(options.peek ?? (() => undefined)),
+      ...(options.ready === undefined
+        ? { ready: async (): Promise<void> => {} }
+        : { ready: () => options.ready! }),
       scene: {
         subscribe: subscribeScene as unknown as InvestDataApi['subscribe'],
         refresh: refreshScene as unknown as InvestDataApi['refresh'],
-        peek: vi.fn(),
+        peek: vi.fn(options.peekScene ?? (() => undefined)),
       },
       status: () => 'live' as const,
     },
@@ -125,7 +130,6 @@ interface ProbeProps {
   readonly resolved?: HomeCardResolved;
   readonly active: boolean;
   readonly minIntervalMs?: number;
-  readonly cache?: CardCache;
 }
 
 /** 直接用 hook 的探针。 */
@@ -135,7 +139,6 @@ function Probe(props: ProbeProps): ReactElement {
     ...(props.dataset === undefined ? {} : { dataset: props.dataset }),
     ...(props.resolved === undefined ? {} : { resolved: props.resolved }),
     ...(props.minIntervalMs === undefined ? {} : { minIntervalMs: props.minIntervalMs }),
-    ...(props.cache === undefined ? {} : { cache: props.cache }),
     active: props.active,
   });
   return createElement('div', { 'data-status': card.status }, stateBody(card));
@@ -150,7 +153,6 @@ function ObservedProbe(props: ProbeProps): ReactElement {
     ...(props.resolved === undefined ? {} : { resolved: props.resolved }),
     active: props.active,
     targetRef: ref,
-    ...(props.cache === undefined ? {} : { cache: props.cache }),
   });
   return createElement('div', { ref, 'data-status': card.status }, stateBody(card));
 }
@@ -602,31 +604,6 @@ describe('useCardData', () => {
 });
 
 
-/** 一份内存缓存替身:load 由 `loadGate` 控制,记录 save。 */
-function makeCache(options: {
-  readonly hits?: ReadonlyMap<string, CachedCardFrame>;
-  readonly loadGate?: Promise<void>;
-} = {}): {
-  readonly cache: CardCache;
-  readonly saves: CardCacheWrite[];
-  readonly load: ReturnType<typeof vi.fn>;
-} {
-  const hits = options.hits ?? new Map();
-  const saves: CardCacheWrite[] = [];
-  const load = vi.fn(async () => { await options.loadGate; });
-  return {
-    load,
-    saves,
-    cache: {
-      load,
-      read: (dataset, params) => hits.get(cardCacheKeyOf(dataset, params)) as CachedCardFrame | undefined,
-      save: (entry) => { saves.push(entry); },
-      flush: async () => {},
-      dispose: () => {},
-    },
-  };
-}
-
 describe('场景解析', () => {
   it('subscribes the resolved scene id and params instead of the fallback dataset', async () => {
     vi.useFakeTimers();
@@ -662,20 +639,18 @@ describe('场景解析', () => {
     expect(mounted.text()).toBe('ready:{"n":1}:7:source=sina:global:degraded');
   });
 
-  it('seeds from the fallback dataset cache when the scene cache is cold', async () => {
+  it('seeds from the fallback dataset frame when the scene has none', async () => {
     vi.useFakeTimers();
-    const data = makeData();
-    const hits = new Map<string, CachedCardFrame>([[
-      cardCacheKeyOf('sina:global', {}),
-      { data: { n: 0 }, asOf: 1, cachedAt: 2 },
-    ]]);
-    const fake = makeCache({ hits });
+    const data = makeData({
+      peek: (dataset) => (dataset === 'sina:global'
+        ? { data: { n: 0 }, asOf: 1, stale: true }
+        : undefined),
+    });
     mounted = mount(createElement(Probe, {
       data: data.api,
       dataset: { id: 'sina:global' },
       resolved: { id: 'market:global', via: 'scene' },
       active: true,
-      cache: fake.cache,
     }));
 
     await flush();
@@ -684,7 +659,6 @@ describe('场景解析', () => {
     await advance(300);
     await flush(() => { data.emit('market:global', { data: { n: 1 }, asOf: 5 }); });
     expect(mounted.text()).toBe('ready:{"n":1}:5');
-    expect(fake.saves[0]?.dataset).toBe('market:global');
   });
 
   it('retries through the resolved identity', async () => {
@@ -706,19 +680,17 @@ describe('场景解析', () => {
 });
 
 describe('缓存', () => {
-  it('先渲染缓存(带 cached/stale),推送到达后覆盖并写回', async () => {
+  it('先渲染持久层的旧帧(带 stale),推送到达后覆盖', async () => {
     vi.useFakeTimers();
-    const data = makeData();
-    const hits = new Map<string, CachedCardFrame>([[
-      cardCacheKeyOf('x:y', { limit: 20 }),
-      { data: { n: 0 }, asOf: 1, cachedAt: 2 },
-    ]]);
-    const fake = makeCache({ hits });
+    const data = makeData({
+      peek: (dataset) => (dataset === 'x:y'
+        ? { data: { n: 0 }, asOf: 1, stale: true }
+        : undefined),
+    });
     mounted = mount(createElement(Probe, {
       data: data.api,
       dataset: { id: 'x:y', params: { limit: 20 } },
       active: true,
-      cache: fake.cache,
     }));
 
     await flush();
@@ -728,27 +700,17 @@ describe('缓存', () => {
     await advance(300);
     await flush(() => { data.emit('x:y', { data: { n: 1 }, asOf: 5 }); });
     expect(mounted.text()).toBe('ready:{"n":1}:5');
-    expect(fake.saves).toEqual([{
-      dataset: 'x:y',
-      params: { limit: 20 },
-      data: { n: 1 },
-      asOf: 5,
-    }]);
   });
 
-  it('订阅报错不抹掉已经画出来的缓存,只把它标旧', async () => {
+  it('订阅报错不抹掉已经画出来的旧帧,只把它标旧', async () => {
     vi.useFakeTimers();
-    const data = makeData();
-    const hits = new Map<string, CachedCardFrame>([[
-      cardCacheKeyOf('x:y', {}),
-      { data: { n: 0 }, asOf: 1, cachedAt: 2 },
-    ]]);
-    const fake = makeCache({ hits });
+    const data = makeData({
+      peek: () => ({ data: { n: 0 }, asOf: 1, stale: true }),
+    });
     mounted = mount(createElement(Probe, {
       data: data.api,
       dataset: { id: 'x:y' },
       active: true,
-      cache: fake.cache,
     }));
     await flush();
     expect(mounted.query('[data-status="ready"]')).not.toBeNull();
@@ -759,21 +721,18 @@ describe('缓存', () => {
     expect(mounted.text()).toBe('ready:{"n":0}:1:stale:cached');
   });
 
-  it('实时帧先到时不回退到更旧的缓存', async () => {
+  it('实时帧先到时，迟到的旧帧不覆盖它', async () => {
     vi.useFakeTimers();
-    const data = makeData();
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const hits = new Map<string, CachedCardFrame>([[
-      cardCacheKeyOf('x:y', {}),
-      { data: { n: 0 }, asOf: 1, cachedAt: 2 },
-    ]]);
-    const fake = makeCache({ hits, loadGate: gate });
+    const data = makeData({
+      peek: () => ({ data: { n: 0 }, asOf: 1, stale: true }),
+      ready: gate,
+    });
     mounted = mount(createElement(Probe, {
       data: data.api,
       dataset: { id: 'x:y' },
       active: true,
-      cache: fake.cache,
     }));
 
     await advance(300);

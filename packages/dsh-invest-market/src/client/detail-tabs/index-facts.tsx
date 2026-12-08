@@ -10,7 +10,6 @@
 
 import type { ReactNode } from 'react';
 import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
-import type { DatasetCache } from '../dataset-cache.ts';
 import { formatAmount, formatPrice } from '../format.ts';
 import { indexCodeOfInstrument } from '../instrument-link.ts';
 import { SCENE_A_SHARE_INDICES } from '../../shared/scenes.ts';
@@ -27,13 +26,12 @@ import { useDataset } from '../use-dataset.ts';
 export function IndexFacts(props: {
   readonly ctx: DetailContext;
   readonly data: InvestDataApi;
-  readonly cache?: DatasetCache;
   readonly localeSource: LocaleSource;
 }): ReactNode {
-  const { ctx, data, cache, localeSource } = props;
+  const { ctx, data, localeSource } = props;
   const code = ctx.template === 'index' ? indexCodeOfInstrument(ctx.target) : undefined;
   const { t, locale } = useLocale(localeSource);
-  const state = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, 0, cache, {
+  const state = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, 0, {
     enabled: code !== undefined,
     scene: true,
   });

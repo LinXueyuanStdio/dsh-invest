@@ -8,20 +8,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { AShareTab } from '../../../src/client/tabs/a-share-tab.tsx';
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { MARKET_CATEGORY_IDS } from '../../../src/client/category-meta.ts';
 import type { MarketCategory, MarketTabProps, OpenInstrumentTarget } from '../../../src/client/types.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 import { framesData, silentData, type FakeData } from '../helpers/data.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 /** A 股六条 dataset 的一帧。 */
@@ -128,13 +124,10 @@ function mountAShare(options: {
   readonly onRestartGuide?: () => void;
   readonly onDataTime?: (asOf: number | undefined) => void;
   readonly now?: () => number;
-  readonly sharedCache?: DatasetCache;
 } = {}): Mounted {
-  cache = options.sharedCache ?? createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const props: MarketTabProps = {
     data: options.data ?? options.fake?.api ?? framesData(frames()).api,
     localeSource: createLocaleSource(),
-    cache,
     nonce: 0,
     active: true,
     activeId: 'a-share',
@@ -271,16 +264,15 @@ describe('AShareTab', () => {
     expect(mounted.queryAll('.dsh-invest-market-section-head .dsh-invest-market-chip.is-closed')).toHaveLength(0);
   });
 
-  it('缓存帧上有重试，点了只重订阅这一条 dataset', async () => {
-    const shared = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
-    shared.save({
-      dataset: 'market:a-share-indices',
-      data: frames()['market:a-share-indices'],
-      asOf: Date.now(),
-    });
-    // 数据面不推新帧：能画出来的只可能来自缓存。
+  it('旧帧上有重试，点了只重订阅这一条 dataset', async () => {
+    // 数据面不推新帧：能画出来的只可能来自上一次留下的帧。
     const fake = framesData({}, { silent: true });
-    mounted = mountAShare({ data: fake.api, sharedCache: shared });
+    (fake.api as unknown as { scene: { peek: unknown } }).scene.peek = (
+      id: string,
+    ) => (id === 'market:a-share-indices'
+      ? { data: frames()['market:a-share-indices'], asOf: Date.now(), stale: true }
+      : undefined);
+    mounted = mountAShare({ data: fake.api });
     await flush();
     expect(mounted.text()).toContain(DICT_EN['state.cached']);
     const before = fake.callsOf('market:a-share-indices');
@@ -290,7 +282,6 @@ describe('AShareTab', () => {
     expect(fake.callsOf('market:a-share-indices')).toBe(before + 1);
     // 其它 dataset 没有被这条重试带走。
     expect(fake.callsOf('market:breadth')).toBe(1);
-    shared.dispose();
   });
 
   it('点指数卡打开 tencent.index 详情', async () => {

@@ -140,7 +140,7 @@ describe('HomeCardPage', () => {
     });
     mounted = mount(createElement(page, { params: { cardId: card.id, card }, back: () => undefined, t }));
     const chip = mounted.query('.dsh-invest-home-card-chip');
-    expect(chip?.textContent).toBe('可能过期');
+    expect(chip?.textContent).toBe('缓存');
     expect(chip?.getAttribute('role')).toBe('status');
     expect(mounted.query('.dsh-invest-page-actions')?.contains(chip ?? null)).toBe(true);
   });

@@ -128,14 +128,14 @@ function StatsStrip(props: {
  * @returns 页面内容。
  */
 export function CryptoTab(props: MarketTabProps): ReactNode {
-  const { data, cache, nonce, localeSource } = props;
+  const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('crypto');
-  const stats = useDataset<GlobalStatsPayload>(data, 'coingecko:global-stats', undefined, nonce, cache, { enabled: prefs.enabled('c.stats') });
-  const cap = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_MARKET_CAP_PARAMS, nonce, cache, { enabled: prefs.enabled('c.cap'), scene: true });
-  const volume = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_VOLUME_PARAMS, nonce, cache, { enabled: prefs.enabled('c.volume'), scene: true });
-  const gainers = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_GAINERS_PARAMS, nonce, cache, { enabled: prefs.enabled('c.gainers'), scene: true });
-  const losers = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_LOSERS_PARAMS, nonce, cache, { enabled: prefs.enabled('c.losers'), scene: true });
+  const stats = useDataset<GlobalStatsPayload>(data, 'coingecko:global-stats', undefined, nonce, { enabled: prefs.enabled('c.stats') });
+  const cap = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_MARKET_CAP_PARAMS, nonce, { enabled: prefs.enabled('c.cap'), scene: true });
+  const volume = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_VOLUME_PARAMS, nonce, { enabled: prefs.enabled('c.volume'), scene: true });
+  const gainers = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('c.gainers'), scene: true });
+  const losers = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('c.losers'), scene: true });
   const states = [stats, cap, volume, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 

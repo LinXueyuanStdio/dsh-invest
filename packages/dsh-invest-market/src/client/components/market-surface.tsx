@@ -39,7 +39,6 @@ import { RefreshCw, Settings } from 'lucide-react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { MARKET_CATEGORIES } from '../categories.tsx';
 import { DEFAULT_CATEGORY_ID } from '../category-meta.ts';
-import { defaultDatasetCache, type DatasetCache } from '../dataset-cache.ts';
 import { formatClock } from '../format.ts';
 import type { LocaleSource } from '../i18n.ts';
 import type { IndexQuotesPayload } from '../market-data.ts';
@@ -69,7 +68,6 @@ export interface MarketSurfaceProps {
   /** 整页都没有数据时的「让引导看看数据源」。 */
   readonly onRestartGuide?: () => void;
   /** 快照缓存；缺省用页面级单例，测试注入内存替身。 */
-  readonly cache?: DatasetCache;
   /** 时钟（测试注入）；缺省 `Date.now`。 */
   readonly now?: () => number;
   /** 打开标的详情；缺省时卡片/行不可点（没有详情能力的旧宿主）。 */
@@ -96,7 +94,7 @@ function samePanel(prev: PanelProps, next: PanelProps): boolean {
   if (prev.category !== next.category || prev.visible !== next.visible) return false;
   const a = prev.page;
   const b = next.page;
-  if (a.data !== b.data || a.localeSource !== b.localeSource || a.cache !== b.cache) return false;
+  if (a.data !== b.data || a.localeSource !== b.localeSource) return false;
   if (!prev.visible) return true;
   return a.nonce === b.nonce
     && a.activeId === b.activeId
@@ -125,7 +123,6 @@ const CategoryPanel = memo(function CategoryPanel(props: PanelProps): ReactEleme
  */
 export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   const { data, localeSource } = props;
-  const cache = props.cache ?? defaultDatasetCache;
   const now = props.now ?? (() => Date.now());
   const { t, locale } = useLocale(localeSource);
   const rootRef = useRef<HTMLElement | null>(null);
@@ -154,7 +151,6 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
     SCENE_A_SHARE_INDICES,
     undefined,
     nonce,
-    cache,
     { scene: true, visible: pageVisible },
   );
   const reported = indices.status === 'ready' ? indices.value.marketStatus : undefined;
@@ -285,7 +281,6 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
           const pageProps: MarketTabProps = {
             data,
             localeSource,
-            cache,
             nonce,
             active: current,
             activeId,

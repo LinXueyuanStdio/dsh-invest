@@ -97,6 +97,13 @@ export interface InvestDataApi {
   setSnapshotTransform?(dataset: string, transform: ((data: unknown) => unknown) | undefined): void;
   /** 页面/market 连接状态;dataset 订阅自己的状态在 `subscribe` 的 `onStatus` 上。 */
   status(): StreamStatus;
+  /**
+   * 持久层的旧帧读进内存的那一次。
+   *
+   * 要吃上次页面留下的帧（首页卡片、行情分区），先等它；`peek` 不阻塞。
+   * 没有页面账本或没有持久层时立即 resolve。旧宿主没有这个方法，调用方按「已就绪」处理。
+   */
+  ready?(): Promise<void>;
   /** 场景(虚拟 dataset)订阅面;dataset 与场景的身份、校验都分开。 */
   readonly scene: InvestSceneApi;
 }
@@ -180,6 +187,7 @@ export function createInvestDataApi(options: {
       storeOf()?.setSnapshotTransform?.(dataset, transform);
     },
     status: () => storeOf()?.status() ?? 'retrying',
+    ready: () => storeOf()?.ready() ?? Promise.resolve(),
     scene: {
       subscribe: (scene, params, onData, onError, onStatus) =>
         subscribeOf('scene', scene, params, onData, onError, onStatus),

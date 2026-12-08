@@ -6,19 +6,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
 import { EtfHoldingsTab } from '../../../src/client/detail-tabs/etf-holdings.tsx';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
 import { etfHoldingsOf } from '../../../src/client/instrument-link.ts';
 import { flush, mount, settle, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 function fakeData(payload: unknown) {
@@ -49,7 +45,6 @@ function fakeData(payload: unknown) {
 }
 
 function tab(data: InvestDataApi, instrumentId: string, open = vi.fn()) {
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(EtfHoldingsTab, {
     ctx: {
       target: (() => {
@@ -58,7 +53,7 @@ function tab(data: InvestDataApi, instrumentId: string, open = vi.fn()) {
       })(),
       openSymbol: open,
     } as unknown as DetailContext,
-    deps: { data, cache, localeSource: createLocaleSource() },
+    deps: { data, localeSource: createLocaleSource() },
   });
 }
 

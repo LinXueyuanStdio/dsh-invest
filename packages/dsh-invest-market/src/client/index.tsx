@@ -21,7 +21,6 @@ import { createElement, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
 import type { InvestNavPageProps } from 'dsh-invest/client/service';
 import { LazyMarketSurface } from './lazy-market-surface.tsx';
-import { defaultDatasetCache } from './dataset-cache.ts';
 import { indexCodeOfInstrument } from './instrument-link.ts';
 import { registerDetailTabs } from './detail-tabs/registry.ts';
 import { IndexFacts } from './detail-tabs/index-facts.tsx';
@@ -211,7 +210,6 @@ export function apply(ctx: ClientCtx): void {
             return createElement(LazyMarketSurface, {
               data: invest.data,
               localeSource,
-              cache: defaultDatasetCache,
               onOpenInstrument: (target) => { openInstrument(target, navProps.seat); },
               onRestartGuide: () => {
                 const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;
@@ -240,7 +238,6 @@ export function apply(ctx: ClientCtx): void {
       try {
         detailDisposers.push(registerMarketTemplates(detail.templates, localeSource, {
           data: invest.data,
-          cache: defaultDatasetCache,
         }));
       } catch (error) {
         log.warn?.(`行情模板注册被拒：${error instanceof Error ? error.message : String(error)}`);
@@ -251,7 +248,6 @@ export function apply(ctx: ClientCtx): void {
           detail,
           {
             data: invest.data,
-            cache: defaultDatasetCache,
             localeSource,
             // 详情 tab 里点成分股/持仓：压进同一页面栈，返回回到指数/ETF 页。
             openInstrument: (target) => { openInstrument(target); },
@@ -265,7 +261,6 @@ export function apply(ctx: ClientCtx): void {
             render: (ctx) => createElement(IndexFacts, {
               ctx,
               data: invest.data,
-              cache: defaultDatasetCache,
               localeSource,
             }),
           }));

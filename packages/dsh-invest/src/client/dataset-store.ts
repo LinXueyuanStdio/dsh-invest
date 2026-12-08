@@ -23,6 +23,11 @@
 
 import { canonicalParams, type DatasetEvent, type DatasetVia } from '../shared/invest/dataset.ts';
 import type { DataError } from '../shared/market/result.ts';
+import {
+  createIdbFramePersistence,
+  type FramePersistence,
+  type FrameRecord,
+} from './frame-persistence.ts';
 import type {
   DataStream,
   DatasetDataHandler,
@@ -49,12 +54,14 @@ export interface DatasetStoreOptions {
   readonly lastTtlMs?: number;
   /** 旧值最多保留多少个 key；缺省 50。 */
   readonly maxKeys?: number;
-  /** 浏览器快照存储；缺省 localStorage，`null` 关闭（测试/隐私模式）。 */
-  readonly storage?: DatasetSnapshotStorage | null;
-  /** 快照写回延迟（毫秒）；缺省 250，测试可设 0。 */
-  readonly snapshotDelayMs?: number;
-  /** 快照 TTL；缺省 24h。 */
-  readonly snapshotTtlMs?: number;
+  /**
+   * 帧持久面；缺省 IndexedDB，`null` 关闭（测试/隐私模式）。
+   *
+   * 它只做「页面重开先有东西可画」：读不到就退回内存，不参与订阅与重试。
+   */
+  readonly persistence?: FramePersistence | null;
+  /** 持久化写回延迟（毫秒）；缺省 250，测试可设 0。 */
+  readonly persistenceDelayMs?: number;
   /** 时钟（测试注入）；缺省 `Date.now`。 */
   readonly now?: () => number;
 }
@@ -105,6 +112,12 @@ export interface DatasetStore {
   /** 页面/market 连接状态；dataset 订阅自己的状态在 `subscribe` 的 `onStatus` 上。 */
   status(): StreamStatus;
   /**
+   * 持久层的旧帧读进内存的那一次；要吃上次页面留下的帧，先等它。
+   *
+   * `peek` 不阻塞，只返回此刻已经到内存的帧。没有持久层时立即 resolve。
+   */
+  ready(): Promise<void>;
+  /**
    * 数据面载体换了（mux 端口刚到位或被重装）：停掉现有句柄，按当前 stream 重开。
    *
    * 订阅比载体先建立时，句柄会落在一个永远断开的端口上；不重开就只能等满 12s
@@ -112,7 +125,7 @@ export interface DatasetStore {
    */
   reconnect(): void;
   /**
-   * 注册一份 dataset 的**快照转换**：落 localStorage 前把历史数组摘掉/替换。
+   * 注册一份 dataset 的**快照转换**：落盘前把历史数组摘掉/替换。
    *
    * 只影响快照，不改内存里的帧；传 `undefined` 撤销。子插件用它把 spark/trends
    * 的持久副本收进历史库，而不是在快照里再留一份。
@@ -168,51 +181,6 @@ function keyOf(via: DatasetVia, id: string, params: unknown): string {
 }
 
 /**
- * 造一份浏览器侧账本。
- * @param options - 推送面、宽限/旧值参数与时钟。
- * @returns 订阅面。
- */
-/**
- * 浏览器侧 dataset 快照缓存的上限。
- *
- * 行情页/首页的卡片在页面刷新后要等 WS 首帧；首页卡片走的是宿主缓存，dataset 没有。
- * 这里把最后一帧写进 localStorage，`peek` 先给旧值，首帧到了再覆盖。缓存是加速层：
- * 读/写失败都静默，不改变 store 的任何语义。
- */
-const SNAPSHOT_PREFIX = 'dsh-invest:dataset:v1:';
-const SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
-const SNAPSHOT_MAX_BYTES = 256 * 1024;
-/*
- * 键数上限要装得下「首页 29 条榜 + 十几张卡 + 行情页分区」。40 只够一个页面：
- * 打开热榜轮完几个类目，先看过的榜就被挤掉，回到那一页又变成骨架。
- * 总额按 UTF-16 长度估，留出 localStorage 配额（通常 5 MiB）的余量。
- */
-const SNAPSHOT_MAX_KEYS = 120;
-const SNAPSHOT_MAX_TOTAL_CHARS = 2 * 1024 * 1024;
-const SNAPSHOT_DELAY_MS = 250;
-
-/** localStorage 的最小面（测试注入用）。 */
-export interface DatasetSnapshotStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-  readonly length: number;
-  key(index: number): string | null;
-}
-
-/** 默认不碰 localStorage：测试/无 DOM 环境返回 undefined。 */
-function defaultSnapshotStorage(): DatasetSnapshotStorage | undefined {
-  try {
-    const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
-    if (env?.['VITEST'] === 'true') return undefined;
-    const storage = (globalThis as { localStorage?: DatasetSnapshotStorage }).localStorage;
-    return storage === undefined ? undefined : storage;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
  * 首帧等待上限（规格 §7.2）：超过它就先给一次可重试的失败，订阅不拆。
  *
  * 12s 的来源：宿主侧上游的默认超时是 5–10s，再叠一次重试；比 12s 更短会把「慢但能成」
@@ -220,20 +188,39 @@ function defaultSnapshotStorage(): DatasetSnapshotStorage | undefined {
  */
 const FIRST_FRAME_TIMEOUT_MS = 12_000;
 
+/** 持久化写回延迟：一屏卡片几乎同时出帧时只写一次。 */
+const PERSIST_DELAY_MS = 250;
+
+/** 一份已读进内存的旧帧。 */
+interface CachedFrame {
+  readonly event: DatasetEvent;
+  readonly savedAt: number;
+  readonly version?: number;
+}
+
+/**
+ * 造一份浏览器侧账本。
+ * @param options - 推送面、宽限/旧值参数与时钟。
+ * @returns 订阅面。
+ */
 export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   const stream = options.stream;
   const graceMs = options.graceMs ?? 1_000;
   const lastTtlMs = options.lastTtlMs ?? 30_000;
   const maxKeys = options.maxKeys ?? 50;
   const now = options.now ?? (() => Date.now());
-  const storage = options.storage === null ? undefined : (options.storage ?? defaultSnapshotStorage());
+  const persistence = options.persistence === null
+    ? undefined
+    : (options.persistence ?? createIdbFramePersistence());
 
   const entries = new Map<string, Entry>();
+  /** 持久层读进内存的旧帧；`peek` 的第二次机会。 */
+  const cached = new Map<string, CachedFrame>();
   let disposed = false;
-  const pendingSnapshots = new Map<string, { dataset: string; event: DatasetEvent; savedAt: number }>();
+  const pendingFrames = new Map<string, FrameRecord>();
+  let flushTimer: ReturnType<typeof setTimeout> | undefined;
   /** dataset id → 落盘前转换（不常驻，按需注册；见 `setSnapshotTransform`）。 */
   const snapshotTransforms = new Map<string, (data: unknown) => unknown>();
-  let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** 停宽限计时器（幂等）。 */
   const cancelRelease = (entry: Entry): void => {
@@ -244,119 +231,71 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   /** 没有需求（listener）也没有句柄的条目。 */
   const idle = (entry: Entry): boolean => entry.consumers.size === 0 && entry.handle === undefined;
 
-  /** 读一份快照；过期、坏形状、超限都按没有处理。 */
-  const readSnapshot = (key: string): { event: DatasetEvent; savedAt: number } | undefined => {
-    if (storage === undefined) return undefined;
-    let raw: string | null;
-    try {
-      raw = storage.getItem(`${SNAPSHOT_PREFIX}${key}`);
-    } catch {
-      return undefined;
-    }
-    if (raw === null) return undefined;
-    try {
-      const parsed = JSON.parse(raw) as {
-        data?: unknown;
-        asOf?: unknown;
-        savedAt?: unknown;
-        stale?: unknown;
-        source?: unknown;
-        degraded?: unknown;
-      };
-      if (typeof parsed.savedAt !== 'number' || !Number.isFinite(parsed.savedAt)) return undefined;
-      const ttl = options.snapshotTtlMs ?? SNAPSHOT_TTL_MS;
-      if (now() - parsed.savedAt >= ttl) {
-        try { storage.removeItem(`${SNAPSHOT_PREFIX}${key}`); } catch { /* ignore */ }
-        return undefined;
-      }
-      if (typeof parsed.asOf !== 'number' || !Number.isFinite(parsed.asOf)) return undefined;
-      if (!('data' in parsed) || parsed.data === undefined) return undefined;
-      return {
-        event: {
-          data: parsed.data,
-          asOf: parsed.asOf,
-          // 盘上那份不是「刚推来的」：即使保存时是新鲜的，现在也已经旧了。
-          stale: true,
-          ...(typeof parsed.source === 'string' ? { source: parsed.source } : {}),
-          ...(parsed.degraded === true ? { degraded: true as const } : {}),
-        },
-        savedAt: parsed.savedAt,
-      };
-    } catch {
-      return undefined;
-    }
-  };
+  /** 一条持久记录 → 投递帧；盘上那份一律标旧。 */
+  const eventOf = (record: FrameRecord): DatasetEvent => ({
+    data: record.data,
+    asOf: record.asOf,
+    stale: true,
+    ...(record.source === undefined ? {} : { source: record.source }),
+    ...(record.degraded === true ? { degraded: true as const } : {}),
+    ...(record.version === undefined ? {} : { version: record.version }),
+  });
 
-  /**
-   * 清掉过期/超额的快照，给新条目腾位置。
-   * @param reserve - 这一批将要写入几条；键数上限要给它们留出位置。
-   */
-  const pruneSnapshots = (reserve: number): void => {
-    if (storage === undefined) return;
-    const ttl = options.snapshotTtlMs ?? SNAPSHOT_TTL_MS;
-    const max = Math.max(1, SNAPSHOT_MAX_KEYS);
-    const rows: Array<{ key: string; savedAt: number; chars: number }> = [];
+  /** 把持久层的旧帧读进内存；失败只当没有缓存。 */
+  const hydrate = async (): Promise<void> => {
+    if (persistence === undefined) return;
+    let loaded: readonly FrameRecord[];
     try {
-      for (let index = 0; index < storage.length; index += 1) {
-        const key = storage.key(index);
-        if (key === null || !key.startsWith(SNAPSHOT_PREFIX)) continue;
-        const raw = storage.getItem(key) ?? '';
-        let savedAt = 0;
-        try {
-          const parsed = JSON.parse(raw) as { savedAt?: unknown };
-          savedAt = typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : 0;
-        } catch { /* 坏条目按最旧处理 */ }
-        if (savedAt > 0 && now() - savedAt >= ttl) {
-          storage.removeItem(key);
-          index -= 1;
-          continue;
-        }
-        rows.push({ key, savedAt, chars: raw.length });
-      }
-      rows.sort((left, right) => left.savedAt - right.savedAt);
-      let total = rows.reduce((sum, row) => sum + row.chars, 0);
-      while (rows.length + Math.max(0, reserve) > max || total > SNAPSHOT_MAX_TOTAL_CHARS) {
-        const oldest = rows.shift();
-        if (oldest === undefined) break;
-        total -= oldest.chars;
-        storage.removeItem(oldest.key);
-      }
+      loaded = await persistence.load();
     } catch {
-      /* 存储不可用：缓存关闭，不影响读 */
+      return;
     }
-  };
-
-  const flushSnapshots = (): void => {
-    snapshotTimer = undefined;
-    if (storage === undefined || pendingSnapshots.size === 0) return;
-    const batch = [...pendingSnapshots.entries()];
-    pendingSnapshots.clear();
-    pruneSnapshots(batch.length);
-    for (const [key, entry] of batch) {
-      const transform = snapshotTransforms.get(entry.dataset);
-      const data = transform === undefined ? entry.event.data : transform(entry.event.data);
-      const payload = JSON.stringify({
-        data,
-        asOf: entry.event.asOf,
-        ...(entry.event.stale === true ? { stale: true } : {}),
-        ...(entry.event.source === undefined ? {} : { source: entry.event.source }),
-        ...(entry.event.degraded === true ? { degraded: true } : {}),
-        savedAt: entry.savedAt,
+    if (disposed) return;
+    for (const record of loaded) {
+      const previous = cached.get(record.key);
+      if (previous !== undefined && previous.savedAt >= record.savedAt) continue;
+      cached.set(record.key, {
+        event: eventOf(record),
+        savedAt: record.savedAt,
+        ...(record.version === undefined ? {} : { version: record.version }),
       });
-      if (payload.length > SNAPSHOT_MAX_BYTES) continue;
-      try {
-        storage.setItem(`${SNAPSHOT_PREFIX}${key}`, payload);
-      } catch {
-        try { storage.removeItem(`${SNAPSHOT_PREFIX}${key}`); } catch { /* ignore */ }
-      }
     }
   };
+  /** 构造即开始读；消费方在第一次种子前等 {@link DatasetStore.ready}。 */
+  const readyPromise = hydrate();
 
-  const scheduleSnapshot = (dataset: string, key: string, event: DatasetEvent): void => {
-    if (storage === undefined || disposed) return;
-    pendingSnapshots.set(key, { dataset, event, savedAt: now() });
-    if (snapshotTimer !== undefined) return;
-    snapshotTimer = setTimeout(flushSnapshots, options.snapshotDelayMs ?? SNAPSHOT_DELAY_MS);
+  /** 写回一批；失败静默（缓存是可丢的加速层）。 */
+  const flushFrames = (): void => {
+    flushTimer = undefined;
+    if (persistence === undefined || pendingFrames.size === 0) return;
+    const batch = [...pendingFrames.values()];
+    pendingFrames.clear();
+    void persistence.write(batch).catch(() => undefined);
+  };
+
+  const scheduleFlush = (): void => {
+    if (persistence === undefined || disposed || flushTimer !== undefined) return;
+    flushTimer = setTimeout(flushFrames, options.persistenceDelayMs ?? PERSIST_DELAY_MS);
+  };
+
+  /** 记一帧到持久层；落盘前应用注册过的转换。 */
+  const persist = (key: string, entry: Entry, event: DatasetEvent): void => {
+    if (persistence === undefined || disposed) return;
+    const transform = snapshotTransforms.get(entry.dataset);
+    const data = transform === undefined ? event.data : transform(event.data);
+    pendingFrames.set(key, {
+      key,
+      via: entry.via,
+      dataset: entry.dataset,
+      params: entry.params,
+      data,
+      asOf: event.asOf,
+      savedAt: now(),
+      ...(event.version === undefined ? {} : { version: event.version }),
+      ...(event.source === undefined ? {} : { source: event.source }),
+      ...(event.degraded === true ? { degraded: true as const } : {}),
+    });
+    scheduleFlush();
   };
 
   /** 旧值缺失或已过 `lastTtlMs`。 */
@@ -401,10 +340,27 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
    * 永远不超过 `maxKeys`，内存不会随「看过多少张卡」增长。
    */
   const remember = (key: string, entry: Entry, event: DatasetEvent): void => {
+    const previous = cached.get(key);
+    /*
+     * provider / 场景升版后，旧形状的帧不能再回放：首帧带着新版本到达时，
+     * 把内存与持久层里的旧帧一起丢掉。版本缺席（老宿主）时不做判断。
+     */
+    if (event.version !== undefined && previous?.version !== undefined && previous.version !== event.version) {
+      cached.delete(key);
+      void persistence?.remove([key]).catch(() => undefined);
+    }
+    // 只刷新已经在镜像里的 key：新 key 的旧值由 `last` 提供，别让镜像无限长大。
+    if (previous !== undefined) {
+      cached.set(key, {
+        event,
+        savedAt: now(),
+        ...(event.version === undefined ? {} : { version: event.version }),
+      });
+    }
+    persist(key, entry, event);
     if (maxKeys <= 0 || lastTtlMs <= 0) return;
     entry.last = event;
     entry.lastAt = now();
-    scheduleSnapshot(entry.dataset, key, event);
 
     // 先清过期的，再按数量淘汰最旧的：两个上限各自记账会让「过期但没被 peek」的
     // 条目永久占住 maxKeys 的名额。
@@ -577,14 +533,6 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     entry.consumers.add(consumer);
     // 宽限内回来：撤掉退订计时器，继续用原句柄。
     cancelRelease(entry);
-    if (entry.last === undefined) {
-      const cached = readSnapshot(key);
-      if (cached !== undefined) {
-        entry.last = cached.event;
-        // 内存里保留一段以旧值兜底；新鲜度由事件自己的 stale 表达，不靠 lastAt。
-        entry.lastAt = now();
-      }
-    }
     if (entry.handle === undefined) {
       openHandle(key, entry);
     } else if (onStatus !== undefined) {
@@ -607,24 +555,17 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     if (disposed) return undefined;
     const key = keyOf(via, id, normalizeParams(params));
     const entry = entries.get(key);
-    if (entry === undefined) {
-      return readSnapshot(key)?.event;
-    }
-    if (entry.last === undefined) {
-      const cached = readSnapshot(key);
-      if (cached === undefined) return undefined;
-      entry.last = cached.event;
-      entry.lastAt = now();
-      return cached.event;
-    }
-    if (expired(entry)) {
-      dropLast(key, entry);
-      return undefined;
-    }
-    return entry.last;
+    if (entry !== undefined && entry.last !== undefined && expired(entry)) dropLast(key, entry);
+    const live = entries.get(key)?.last;
+    if (live !== undefined) return live;
+    return cached.get(key)?.event;
   }
 
   return {
+    ready() {
+      return readyPromise;
+    },
+
     subscribe(dataset, params, onData, onError, onStatus) {
       return subscribeAt('dataset', dataset, params, onData, onError, onStatus);
     },
@@ -678,9 +619,9 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     dispose() {
       if (disposed) return;
       disposed = true;
-      if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
-      snapshotTimer = undefined;
-      flushSnapshots();
+      if (flushTimer !== undefined) clearTimeout(flushTimer);
+      flushTimer = undefined;
+      flushFrames();
       for (const entry of entries.values()) {
         cancelRelease(entry);
         stopHandle(entry);

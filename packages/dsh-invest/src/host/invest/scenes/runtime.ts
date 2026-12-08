@@ -323,6 +323,8 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
   return {
     has: (sceneId) => registry.scene(sceneId) !== undefined,
 
+    version: (sceneId) => registry.scene(sceneId)?.version,
+
     floorMs(sceneId) {
       return sceneFloorMs(
         registry.scene(sceneId),

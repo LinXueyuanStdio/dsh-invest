@@ -12,7 +12,6 @@ import type {
   InstrumentDetailTemplateRegistry,
 } from 'dsh-invest/client/service';
 import type { LocaleSource } from './i18n.ts';
-import type { DatasetCache } from './dataset-cache.ts';
 import type { MarketTabProps } from './types.ts';
 import { EtfDetailHero } from './components/etf-detail-hero.tsx';
 
@@ -69,7 +68,6 @@ function MarketLayout(
 /** ETF 模板用到的那几个面（与页面共用同一份数据面与缓存）。 */
 export interface MarketTemplateDeps {
   readonly data: MarketTabProps['data'];
-  readonly cache: DatasetCache;
 }
 
 /**
@@ -97,8 +95,7 @@ function EtfTemplate(
       ctx,
       facts: slots.facts(),
       data: deps.data,
-      cache: deps.cache,
-      localeSource,
+            localeSource,
     }),
     createElement('div', { className: 'dsh-invest-instrument-chart-block' },
       createElement('div', { className: 'dsh-invest-instrument-chart-stage-wrap' },

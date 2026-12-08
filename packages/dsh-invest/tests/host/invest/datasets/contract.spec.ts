@@ -19,7 +19,11 @@ describe('dataset contract', () => {
   });
   it('builds the topic key', () => {
     expect(datasetTopicKey('ws', 'eastmoney:hot-stocks', { b: 1, a: 2 }))
-      .toBe('ws\u0000eastmoney:hot-stocks\u0000{"a":2,"b":1}');
+      .toBe('ws\u0000dataset\u0000eastmoney:hot-stocks\u0000{"a":2,"b":1}');
+  });
+  it('keeps dataset and scene identities apart', () => {
+    expect(datasetTopicKey('ws', 'market:global', {}, 'dataset'))
+      .not.toBe(datasetTopicKey('ws', 'market:global', {}, 'scene'));
   });
   it('validates namespaced ids', () => {
     expect(isDatasetId('eastmoney:hot-stocks')).toBe(true);

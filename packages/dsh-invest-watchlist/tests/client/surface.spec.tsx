@@ -4119,6 +4119,53 @@ describe('动态分组', () => {
     view.unmount();
   });
 
+  it('动态分组:tablist 末尾的 + 换成设置按钮,点开带预填的编辑表单', async () => {
+    const base = baseDocument();
+    const doc = {
+      ...base,
+      groups: [{
+        ...base.groups[0]!,
+        name: '成交额前 5',
+        dynamic: {
+          prompt: '成交额前 5',
+          provider: 'deepseek-account',
+          model: 'deepseek-flash',
+          autoRefresh: false,
+          intervalSec: 3600,
+          lastStatus: 'ok' as const,
+        },
+      }, ...base.groups.slice(1)],
+    };
+    const mock = makeFetch(doc);
+    const baseFetch = mock.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.includes('/dynamic/models')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ models: [{ provider: 'deepseek-account', id: 'deepseek-flash', name: 'Flash' }] }),
+        };
+      }
+      return baseFetch(url, init);
+    }));
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await chooseGroup(view, 'g1');
+    // 这个 + 只会开「新建分组」菜单,在动态分组里没有意义。
+    expect(part(view, 'group-create')).toBeUndefined();
+    const settings = part(view, 'dynamic-settings');
+    expect(settings?.getAttribute('aria-label')).toBe(DICT_EN['dynamic.settings']);
+
+    await click(settings);
+    await flush(async () => { await Promise.resolve(); });
+    const dialog = document.querySelector('[data-testid="dynamic-dialog"]')?.closest('[role="dialog"]');
+    expect(dialog?.getAttribute('aria-label')).toBe(DICT_EN['dynamic.editTitle']);
+    expect((document.querySelector('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement | null)?.value)
+      .toBe('成交额前 5');
+    expect(document.querySelector('[data-testid="dynamic-create"]')?.textContent).toBe(DICT_EN['dynamic.update']);
+    view.unmount();
+  });
+
   it('动态分组不再要求先选数据源,刷新按钮始终可用', async () => {
     const base = baseDocument();
     const doc = {

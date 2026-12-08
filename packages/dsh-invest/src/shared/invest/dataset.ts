@@ -187,6 +187,12 @@ export interface DatasetEvent {
   readonly source?: string;
   /** 发生了现场回退（场景选择层写入）。 */
   readonly degraded?: true;
+  /**
+   * 实际供数的载荷版本（mux `ack.version`；浏览器缓存据此丢弃升版前的帧）。
+   *
+   * 宿主回放落盘帧时不带它 —— 回放走的是宿主的版本校验，不需要把版本送到页面。
+   */
+  readonly version?: number;
 }
 
 /**
@@ -221,19 +227,22 @@ export function canonicalParams(value: unknown): string | undefined {
 }
 
 /**
- * dataset 的 topic 键：`workspace\0dataset\0canonicalParams`。
+ * dataset 的 topic 键：`workspace\0via\0dataset\0canonicalParams`。
  *
  * 与 `stream.ts` 的 `streamTopicKey` 同一条纪律：页面 id、WS 请求 id 都不进键，
- * 两个卡片要同一份数据就必须命中同一个 topic。
+ * 两个卡片要同一份数据就必须命中同一个 topic。`via` 必须进键：scene id 允许两段，
+ * 与 dataset id 同形，`market:global` 的同名两者不能共用一条上游或一行快照。
  * @param workspace - 工作区；缺省 = 全局（空串段，与市场 topic 的拼法一致）。
- * @param dataset - dataset id。
+ * @param dataset - dataset id，或（`via` 为 scene 时）场景 id。
  * @param params - 参数；非法时用哨兵段，绝不与空参数落成同一个键。
+ * @param via - 来源；缺省 `dataset`。
  * @returns 稳定的 topic 键。
  */
 export function datasetTopicKey(
   workspace: string | undefined,
   dataset: string,
   params: unknown,
+  via: DatasetVia = 'dataset',
 ): string {
   /*
    * 「没传参数」有三种写法（缺省 / null / {}）：topic 键是**合并身份**，它们必须是同一个
@@ -244,7 +253,7 @@ export function datasetTopicKey(
    * （同 streamTopicKey 的 incomplete 段）。
    */
   const normalized = params === undefined || params === null ? {} : params;
-  return [workspace ?? '', dataset, canonicalParams(normalized) ?? '\u0001invalid'].join('\u0000');
+  return [workspace ?? '', via, dataset, canonicalParams(normalized) ?? '\u0001invalid'].join('\u0000');
 }
 
 /**

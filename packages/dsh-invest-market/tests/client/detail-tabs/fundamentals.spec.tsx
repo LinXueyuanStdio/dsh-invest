@@ -8,18 +8,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
 import { FundamentalsTab } from '../../../src/client/detail-tabs/fundamentals.tsx';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { createLocaleSource } from '../../../src/client/i18n.ts';
 import { mount, settle, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 /** 造一个按 id 回一帧的数据面；`extras` 按 dataset id 覆盖默认载荷。 */
@@ -51,7 +47,6 @@ function fakeData(payload: unknown, extras: Record<string, unknown> = {}) {
 
 /** 挂 tab；`instrumentId` 默认是一只有效的 A 股个股。 */
 function tab(data: InvestDataApi, instrumentId = 'tencent:600519') {
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   return createElement(FundamentalsTab, {
     ctx: {
       target: (() => {
@@ -59,7 +54,7 @@ function tab(data: InvestDataApi, instrumentId = 'tencent:600519') {
         return { instrumentId, venue: at < 0 ? '' : instrumentId.slice(0, at), ticker: at < 0 ? instrumentId : instrumentId.slice(at + 1) };
       })(),
     } as unknown as DetailContext,
-    deps: { data, cache, localeSource: createLocaleSource() },
+    deps: { data, localeSource: createLocaleSource() },
   });
 }
 

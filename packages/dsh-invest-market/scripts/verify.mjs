@@ -45,10 +45,6 @@ check(clientJs.includes('market:global') && clientJs.includes('tencent:index-quo
 check(clientJs.includes('eastmoney:index-constituents'), '产物里带成分股 dataset');
 check(clientJs.includes('market:constituents'), '产物里带成分股 tab id');
 check(clientJs.includes('tencent:quotes'), '产物里带可见块批量行情 dataset');
-check(indexJs.includes('/dsh-invest-market/cache'), 'host 产物里带缓存路由');
-check(clientJs.includes('/dsh-invest-market/cache'), 'client 产物里带缓存路由');
-check(indexJs.includes('dataset_cache'), 'host 产物里带 SQLite 表名');
-check(clientJs.includes('dsh-invest-market:datasets:v1'), 'client 产物里带同步镜像键');
 check(clientJs.includes('state.closed') || clientJs.includes('休市'), 'client 产物里带休市文案');
 check(!/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs), '运行时零 CDN');
 

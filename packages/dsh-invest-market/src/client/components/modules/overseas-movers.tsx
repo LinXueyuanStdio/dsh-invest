@@ -15,7 +15,6 @@ import type { DictKey, LocaleSource, Translate } from '../../i18n.ts';
 import type { OverseasMoverRow, OverseasMoversPayload } from '../../market-data.ts';
 import type { MarketTabProps, OpenInstrumentTarget } from '../../types.ts';
 import { useDataset, type DatasetState } from '../../use-dataset.ts';
-import type { DatasetCache } from '../../dataset-cache.ts';
 import {
   Card,
   Row,
@@ -76,7 +75,6 @@ export function OverseasMoversBoard(props: {
   readonly kind: string;
   readonly emptyHintKey: DictKey;
   readonly data: MarketTabProps['data'];
-  readonly cache: DatasetCache;
   readonly nonce: number;
   readonly localeSource: LocaleSource;
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
@@ -85,10 +83,10 @@ export function OverseasMoversBoard(props: {
   readonly template?: string;
 }): ReactNode {
   const {
-    datasetId, params, titleKey, kind, emptyHintKey, data, cache, nonce, localeSource,
+    datasetId, params, titleKey, kind, emptyHintKey, data, nonce, localeSource,
     onOpenInstrument, targetOf, template = 'market:quote',
   } = props;
-  const state = useDataset<OverseasMoversPayload>(data, datasetId, params, nonce, cache);
+  const state = useDataset<OverseasMoversPayload>(data, datasetId, params, nonce);
   const { t, locale } = useLocale(localeSource);
 
   const rowsWithTarget = (rows: readonly OverseasMoverRow[]) => rows.map((row) => ({

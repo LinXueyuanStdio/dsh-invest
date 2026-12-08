@@ -10,7 +10,6 @@
 import type { ReactNode } from 'react';
 import type { DetailContext } from 'dsh-invest/client/service';
 import type { DictKey } from '../i18n.ts';
-import type { DatasetCache } from '../dataset-cache.ts';
 import type { LocaleSource } from '../i18n.ts';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 
@@ -33,7 +32,6 @@ export interface DetailOpenTarget {
 /** tab 渲染拿到的依赖。 */
 export interface DetailTabDeps {
   readonly data: InvestDataApi;
-  readonly cache: DatasetCache;
   readonly localeSource: LocaleSource;
   /**
    * 把标的压进页面栈（整页详情里才有）。

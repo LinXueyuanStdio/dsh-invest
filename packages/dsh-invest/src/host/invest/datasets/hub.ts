@@ -169,8 +169,8 @@ export interface DatasetHub {
   refresh(key: string): void;
   /** 配置变化后重读所有活着的场景 topic；普通 dataset 不动。 */
   refreshScenes(): void;
-  /** provider 撤销：停掉该 dataset 的全部 source（含只剩 last 的 key），并给 sink 发 `down`。 */
-  drop(dataset: string): void;
+  /** provider/场景撤销：停掉该 id 的全部 source（含只剩 last 的 key），并给 sink 发 `down`。 */
+  drop(dataset: string, via?: DatasetVia): void;
   /** 当前统计。 */
   stats(): DatasetHubStats;
   /** 释放全部 source 与定时器。 */
@@ -184,6 +184,10 @@ type SourceMode = 'poll' | 'push' | 'control' | 'scene';
 interface Source {
   readonly key: string;
   readonly dataset: string;
+  /** 这条 source 是 provider 还是场景；与 key 的第二段同义。 */
+  readonly via: DatasetVia;
+  /** 载荷版本；快照回放只认同一版。 */
+  readonly version: number;
   /** 直连 dataset 的 provider；scene 模式下为 undefined。 */
   readonly provider?: DatasetProvider;
   /** scene 模式下的选择层；直连 dataset 时为 undefined。 */
@@ -237,6 +241,7 @@ interface Source {
 interface KnownKey {
   readonly key: string;
   readonly dataset: string;
+  readonly via: DatasetVia;
   mode: SourceMode;
   /** 变成“没有 source”的时刻；有活 source 时为 undefined。 */
   retiredAt?: number;
@@ -298,13 +303,14 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   /**
    * 登记一个 key；如果是「只剩 last」的 key 又被订阅了，取消它的到期清理。
    * @param key - topic 键。
-   * @param dataset - provider id。
+   * @param dataset - provider id 或场景 id。
+   * @param via - provider 还是场景。
    * @param mode - 这个 key 的驱动方式。
    */
-  const rememberKey = (key: string, dataset: string, mode: SourceMode): void => {
+  const rememberKey = (key: string, dataset: string, via: DatasetVia, mode: SourceMode): void => {
     const existing = known.get(key);
     if (existing === undefined) {
-      known.set(key, { key, dataset, mode });
+      known.set(key, { key, dataset, via, mode });
       return;
     }
     existing.mode = mode;
@@ -350,9 +356,11 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     pool.publish(source.key, event);
     /*
      * control 的载荷由自己的写路径驱动（布局每次都能从文件重建），落盘没有意义；
-     * 其余数据帧都记一份，下一次订阅先有东西可画。
+     * journal 是事件序列，回放最后一帧只会让订阅者从中间续读。其余数据帧都记一份。
      */
-    if (source.mode !== 'control') options.snapshots?.put(source.key, event);
+    if (source.mode !== 'control' && source.delivery !== 'journal') {
+      options.snapshots?.put(source.key, event, source.version);
+    }
     if (!source.closed && !disposed && liveSinks(source.key) === 0) armGrace(source);
   };
 
@@ -765,7 +773,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         throw new FeedError('bad-args', `dataset '${dataset}' 的参数不是合法的 JSON 对象`);
       }
       const checked = normalized as Readonly<Record<string, unknown>>;
-      const key = datasetTopicKey(workspace, dataset, checked);
+      const key = datasetTopicKey(workspace, dataset, checked, scenery ? 'scene' : 'dataset');
 
       /*
        * 场景的「配置快照」：在挂 source 之前先问一次可用性（凭据 + 覆盖范围）。
@@ -821,11 +829,14 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         throw new FeedError('rate-limited', `dataset hub 的轮询上游已达上限 ${maxPollers}`);
       }
       // 新登记，或把「只剩 last」的 key 复活（取消它的到期清理）。
-      rememberKey(key, dataset, mode);
+      rememberKey(key, dataset, scenery ? 'scene' : 'dataset', mode);
 
+      const version = scenery ? (scene?.version?.(dataset) ?? 1) : (provider?.current ?? 1);
       const source: Source = {
         key,
         dataset,
+        via: scenery ? 'scene' : 'dataset',
+        version,
         ...(provider === undefined ? {} : { provider }),
         ...(scene === undefined ? {} : { scene }),
         params: checked,
@@ -847,7 +858,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
        * 只在没有内存 `last` 时补：内存那份比盘上的新，覆盖它等于让数据倒退。
        */
       if (delivery !== 'journal' && !pool.hasLast(key)) {
-        const restored = options.snapshots?.get(key);
+        const restored = options.snapshots?.get(key, version);
         /*
          * 落盘的那一帧一律标旧：缓存层自己会标，但「旧值不许冒充新值」是投递面
          * 的责任，不该依赖某个 store 实现记得这一条。
@@ -896,9 +907,11 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       }
     },
 
-    drop(dataset) {
+    drop(dataset, via) {
       for (const source of [...sources.values()]) {
-        if (source.dataset === dataset) stopSource(source);
+        if (source.dataset !== dataset) continue;
+        if (via !== undefined && source.via !== via) continue;
+        stopSource(source);
       }
       /*
        * 只剩 last、已经没有 source 的 key 也要摘：provider 撤销后它们不该再给
@@ -907,6 +920,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       const keys: string[] = [];
       for (const record of [...known.values()]) {
         if (record.dataset !== dataset) continue;
+        if (via !== undefined && record.via !== via) continue;
         keys.push(record.key);
         forgetKey(record.key);
       }

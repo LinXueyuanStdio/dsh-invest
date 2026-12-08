@@ -42,10 +42,10 @@ export const DATASET_SNAPSHOT_FLUSH_MS = 500;
 
 /** 落盘快照面。 */
 export interface DatasetSnapshotStore {
-  /** 读一条；文件不存在、过期、坏行都返回 undefined。 */
-  get(key: string): DatasetEvent | undefined;
+  /** 读一条；文件不存在、过期、版本不符、坏行都返回 undefined。 */
+  get(key: string, version?: number): DatasetEvent | undefined;
   /** 记下这一帧并安排写回；同一 key 后写覆盖先写。 */
-  put(key: string, event: DatasetEvent): void;
+  put(key: string, event: DatasetEvent, version?: number): void;
   /** 立刻写回待发条目；失败丢掉这一批。 */
   flush(): void;
   /** 写回并关连接；幂等。 */
@@ -77,23 +77,29 @@ interface PendingWrite {
   readonly payload: string;
   readonly asOf: number;
   readonly savedAt: number;
+  readonly version: number;
 }
 
 const DDL = `CREATE TABLE IF NOT EXISTS dataset_snapshot (
   key      TEXT    PRIMARY KEY,
   payload  TEXT    NOT NULL,
   as_of    INTEGER NOT NULL,
-  saved_at INTEGER NOT NULL
+  saved_at INTEGER NOT NULL,
+  version  INTEGER NOT NULL DEFAULT 0
 )`;
+
+/** 旧库补列；列已存在时 SQLite 抛错，忽略即可。 */
+const DDL_MIGRATE = 'ALTER TABLE dataset_snapshot ADD COLUMN version INTEGER NOT NULL DEFAULT 0';
 
 const DDL_INDEX = 'CREATE INDEX IF NOT EXISTS dataset_snapshot_saved_at ON dataset_snapshot (saved_at)';
 
-const UPSERT = 'INSERT INTO dataset_snapshot (key, payload, as_of, saved_at)'
-  + ' VALUES (?, ?, ?, ?)'
+const UPSERT = 'INSERT INTO dataset_snapshot (key, payload, as_of, saved_at, version)'
+  + ' VALUES (?, ?, ?, ?, ?)'
   + ' ON CONFLICT(key) DO UPDATE SET'
-  + ' payload = excluded.payload, as_of = excluded.as_of, saved_at = excluded.saved_at';
+  + ' payload = excluded.payload, as_of = excluded.as_of,'
+  + ' saved_at = excluded.saved_at, version = excluded.version';
 
-const SELECT_ONE = 'SELECT payload, saved_at FROM dataset_snapshot WHERE key = ?';
+const SELECT_ONE = 'SELECT payload, saved_at, version FROM dataset_snapshot WHERE key = ?';
 
 const PRAGMAS = 'PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000;';
 
@@ -208,6 +214,12 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
 
   const ensureSchema = (database: DatabaseSync): void => {
     database.exec(DDL);
+    // 旧库没有 version 列；补列失败只说明已经有它。
+    try {
+      database.exec(DDL_MIGRATE);
+    } catch {
+      // 列已存在。
+    }
     database.exec(DDL_INDEX);
   };
 
@@ -223,7 +235,7 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
       database.exec('BEGIN IMMEDIATE');
       const statement = database.prepare(UPSERT);
       for (const [key, entry] of batch) {
-        statement.run(key, entry.payload, entry.asOf, entry.savedAt);
+        statement.run(key, entry.payload, entry.asOf, entry.savedAt, entry.version);
       }
       database.prepare('DELETE FROM dataset_snapshot WHERE saved_at < ?').run(at - maxAgeMs);
       const count = Number((database.prepare('SELECT COUNT(*) AS n FROM dataset_snapshot').get() as { n?: number } | undefined)?.n ?? 0);
@@ -266,23 +278,27 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
   };
 
   return {
-    get(key) {
+    get(key, version) {
       if (disposed) return undefined;
       const database = open(false);
       if (database === undefined) return undefined;
-      let row: { payload?: unknown; saved_at?: unknown } | undefined;
+      let row: { payload?: unknown; saved_at?: unknown; version?: unknown } | undefined;
       try {
-        row = database.prepare(SELECT_ONE).get(key) as { payload?: unknown; saved_at?: unknown } | undefined;
+        row = database.prepare(SELECT_ONE).get(key) as
+          | { payload?: unknown; saved_at?: unknown; version?: unknown }
+          | undefined;
       } catch {
+        // 旧库没有 version 列：缓存按未命中处理，下一次写会补列。
         return undefined;
       }
       if (row === undefined || typeof row.payload !== 'string') return undefined;
       const savedAt = Number(row.saved_at);
       if (!Number.isFinite(savedAt) || now() - savedAt > maxAgeMs) return undefined;
+      if (version !== undefined && Number(row.version) !== version) return undefined;
       return eventOf(row.payload);
     },
 
-    put(key, event) {
+    put(key, event, version) {
       if (disposed) return;
       let payload: string;
       try {
@@ -296,7 +312,7 @@ export function createDatasetSnapshotStore(options: DatasetSnapshotStoreOptions)
       // 按 UTF-8 字节算，和 SQL 侧的整表预算同一把尺。
       const bytes = Buffer.byteLength(payload, 'utf8');
       if (bytes > maxEntryBytes) return;
-      pending.set(key, { payload, asOf: event.asOf, savedAt: now() });
+      pending.set(key, { payload, asOf: event.asOf, savedAt: now(), version: version ?? 1 });
       if (timer !== undefined) return;
       timer = setTimeout(() => {
         timer = undefined;

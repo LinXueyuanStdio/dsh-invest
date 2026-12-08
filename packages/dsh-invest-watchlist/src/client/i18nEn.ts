@@ -176,6 +176,7 @@ export const DICT_EN = {
   'dynamic.failed': 'Update failed',
   'dynamic.rationale': 'Why',
   'dynamic.new': 'New dynamic group',
+  'dynamic.settings': 'Dynamic group settings',
   'dynamic.editTitle': 'Update dynamic group',
   'dynamic.update': 'Save and refresh',
   'dynamic.updated': 'Dynamic group updated',

@@ -382,8 +382,10 @@ interface VenueManifest {
   只有 `RouterStats` 一处能回答。
 - **分级载体**：HostFeed 内存 LRU（热，进程内）→ 行情湖 Parquet（温，盘上、可回填）
   → `bars.sqlite`（滚动 20 000 根/序列，只在上游失败时读、不回填）→ 远端（冷）。
-- **dataset 的分级载体**：reader 正缓存（内存，TTL = provider 的 `cacheTtlMs`，≥5s）→
-  hub 的 `last`（内存，30s）→ `datasets.sqlite`（盘上，最后一次成功投递的帧）→ 上游。
+- **dataset / scene 的分级载体**：浏览器 IndexedDB（`dsh-invest:frames`，页面重开先画
+  上次的帧）→ reader 正缓存（内存，TTL = provider 的 `cacheTtlMs`，≥5s）→
+  hub 的 `last`（内存，30s）→ `datasets.sqlite`（盘上，最后一次成功投递的帧，按
+  `workspace + via + dataset + params` 与载荷版本存）→ 上游。
   新 topic 的第一个 sink 先拿到盘上那一帧（标 `stale`），上游首帧到了覆盖 —— 进程重启、
   换浏览器、上游退避时页面不再从骨架开始，也不会把旧值冒充成新值。
 - **新鲜度信封**：成功是 `{ ok: true, data, asOf, stale? }`，失败是
@@ -535,7 +537,7 @@ A 工作区的自建源可能指向 `~/a/bars.csv`，B 工作区指向 `~/b/bars
 | 层 | 分区方式 | 代码 |
 |---|---|---|
 | 行情推送（mux） | 身份里含 `workspace` | `host/mux/kinds/market.ts` 的 `marketIdentity` |
-| dataset 推送 | topic 键 `workspace\0dataset\0canonicalParams` | `shared/invest/dataset.ts` 的 `datasetTopicKey` |
+| dataset / scene 推送 | topic 键 `workspace\0via\0dataset\0canonicalParams` | `shared/invest/dataset.ts` 的 `datasetTopicKey` |
 | 实时订阅注册表 | 键含 `root` | `host/feed/live-registry.ts` 的 `LiveKey` |
 | 盘上缓存 | 按 `<workspace>/.dsh/invest/cache` 分实例 | `src/index.ts` 的 `barsCacheFor` |
 

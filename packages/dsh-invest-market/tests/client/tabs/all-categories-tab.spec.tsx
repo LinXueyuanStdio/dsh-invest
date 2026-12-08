@@ -8,20 +8,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { AllCategoriesTab } from '../../../src/client/tabs/all-categories-tab.tsx';
 import { createLocaleSource } from '../../../src/client/i18n.ts';
-import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { CATEGORY_META } from '../../../src/client/category-meta.ts';
 import type { MarketCategory, MarketTabProps } from '../../../src/client/types.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 import { framesData } from '../helpers/data.ts';
 
 let mounted: Mounted | undefined;
-let cache: DatasetCache | undefined;
 
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
-  cache?.dispose();
-  cache = undefined;
 });
 
 /** 真实注册表（icon 给一个可断言的占位节点）。 */
@@ -36,13 +32,11 @@ function mountAll(options: {
   readonly activeId?: MarketTabProps['activeId'];
   readonly onRestartGuide?: () => void;
 } = {}): { view: Mounted; calls: () => number; selectTab: ReturnType<typeof vi.fn> } {
-  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const fake = framesData({});
   const selectTab = vi.fn();
   const props: MarketTabProps = {
     data: fake.api,
     localeSource: createLocaleSource(),
-    cache,
     nonce: 0,
     active: true,
     activeId: options.activeId ?? 'all',
