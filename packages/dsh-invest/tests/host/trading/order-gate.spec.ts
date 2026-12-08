@@ -166,8 +166,6 @@ describe('order gate', () => {
     // 人批之后同一单可以执行（clientOrderId 换一个，避免重复命中）。
     await expect(askGate.place({ config: CONFIG, account: account(), executorSession: executorSession(), intent: intent({ clientOrderId: 'c-human' }), approval: 'allowed-once' }))
       .resolves.toMatchObject({ ok: true });
-    const audit = await journal.read('audit');
-    expect(audit.records.some((record) => record.type === 'approval_rejected')).toBe(true);
   });
 
   it('fails closed when human approval is unavailable or rejected', async () => {
@@ -240,7 +238,6 @@ describe('order gate', () => {
     expect(first).toMatchObject({ ok: false, code: 'order-unknown' });
     const transactions = await journal.read('transactions');
     expect(transactions.records.some((record) => record.type === 'order-unknown')).toBe(true);
-    expect((await journal.read('audit')).records.some((record) => record.type === 'order_unknown')).toBe(true);
     await expect(flaky.place({ config: CONFIG, account: account(), executorSession: executorSession(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect((await journal.read('transactions')).records.filter((record) => record.type === 'order-unknown')).toHaveLength(1);
 
@@ -259,12 +256,10 @@ describe('order gate', () => {
     await expect(gate.place({ config: CONFIG, account: account(), executorSession: executorSession(), intent: intent(), approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'execution-failed' });
   });
 
-  it('maps executor rejection to a failure and audits it', async () => {
+  it('maps executor rejection to a failure', async () => {
     const oversized = intent({ qty: 1 });
     const result = await gate.place({ config: CONFIG, account: account(), executorSession: executorSession(), intent: oversized, approval: 'allowed-once' });
     expect(result).toMatchObject({ ok: false, code: 'insufficient-funds' });
-    const audit = await journal.read('audit');
-    expect(audit.records.some((record) => record.type === 'order_rejected')).toBe(true);
   });
   function gateWith(executor: { place: () => Promise<unknown>; orderTypes?: readonly ('limit' | 'market')[]; orderEntryTypes?: readonly string[]; timeInForces?: readonly ('GTC' | 'IOC' | 'FOK')[]; postOnly?: boolean }): ReturnType<typeof createOrderGate> {
     return createOrderGate({
@@ -342,7 +337,6 @@ describe('order gate', () => {
     const transactions = await journal.read('transactions');
     expect(transactions.records.some((record) => record.type === 'order-accepted')).toBe(true);
     expect(transactions.records.some((record) => record.type === 'fill')).toBe(false);
-    expect((await journal.read('audit')).records.some((record) => record.type === 'order_accepted')).toBe(true);
 
     const second = await gate2.place({ config: CONFIG, account: account(), executorSession: executorSession(), intent: intent(), approval: 'allowed-once' });
     expect(second).toMatchObject({ ok: true, duplicate: true, order: { clientOrderId: 'c1' } });

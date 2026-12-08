@@ -2,8 +2,7 @@
  * 订单门：Executor Session 前置 → 风控 → 审批 → intent 落盘 → 执行器 → 成交落盘。
  *
  * 它不关心执行器是 paper 还是 testnet/live，只认 `place(intent, account)`。
- * 风控/审批拒绝写 audit，不写 transactions；只有批准的 intent 才落盘，随后才
- * 允许执行器看到它。
+ * 只有批准的 intent 才落盘，随后才允许执行器看到它。
  *
  * @module dsh-invest/host/trading/order-gate
  */
@@ -148,15 +147,6 @@ export function createOrderGate(deps: OrderGateDeps) {
     };
   }
 
-  async function audit(type: string, input: PlaceOrderInput, verdict?: RiskVerdict): Promise<void> {
-    await deps.journal.append('audit', {
-      type,
-      clientOrderId: input.intent.clientOrderId,
-      executorSessionId: input.executorSession.id,
-      ...(verdict === undefined ? {} : { verdict }),
-    });
-  }
-
   return {
     resolveUnknown(clientOrderId: string): boolean {
       if (resolved.has(clientOrderId)) return false;
@@ -238,7 +228,6 @@ export function createOrderGate(deps: OrderGateDeps) {
         ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }),
       });
       if (verdict.decision === 'deny') {
-        await audit('risk_rejected', input, verdict);
         return failure(verdict.code, verdict.detail);
       }
       if (input.dryRun === true) {
@@ -255,7 +244,6 @@ export function createOrderGate(deps: OrderGateDeps) {
             verdict = { decision: 'allow', code: 'ok', detail: 'legacy approval' };
           } else {
             const code = legacy === 'rejected' ? 'approval-rejected' : 'approval-unavailable';
-            await audit('approval_rejected', input, verdict);
             return failure(code, `approval is ${legacy}`);
           }
         } else try {
@@ -263,11 +251,9 @@ export function createOrderGate(deps: OrderGateDeps) {
           if (resolved.decision === 'allow') {
             verdict = resolved;
           } else {
-            await audit('approval_rejected', input, resolved);
             return failure(resolved.code, resolved.detail);
           }
         } catch (error) {
-          await audit('approval_rejected', input, verdict);
           return failure('approval-unavailable', error instanceof Error ? error.message : 'approval failed');
         }
       }
@@ -293,10 +279,8 @@ export function createOrderGate(deps: OrderGateDeps) {
         if (/fetch failed|network|timeout|timed out|econn|etimedout|aborted|socket/i.test(message)) {
           await deps.journal.append('transactions', { type: 'order-unknown', intent: input.intent, error: message });
           unknowns.add(input.intent.clientOrderId);
-          await audit('order_unknown', input, verdict);
           return failure('order-unknown', message);
         }
-        await audit('order_rejected', input, verdict);
         return failure(closed ?? message, message);
       }
       const resting = restingOrderOf(outcome);
@@ -304,7 +288,6 @@ export function createOrderGate(deps: OrderGateDeps) {
         const partial = fillOfResting(resting);
         if (partial !== undefined) await deps.journal.append('transactions', { type: 'fill', fill: partial });
         await deps.journal.append('transactions', { type: 'order-accepted', intent: input.intent, order: resting });
-        await audit('order_accepted', input, verdict);
         outcomes.set(resting.clientOrderId, { order: resting });
         return { ok: true, order: resting, duplicate: false };
       }

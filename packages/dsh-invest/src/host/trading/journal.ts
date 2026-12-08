@@ -1,7 +1,7 @@
 /**
  * Executor Session 目录的 journal profile。
  *
- * `events` / `audit` 是 append-only JSONL；`transactions` / `positions` 是
+ * `events` 是 append-only JSONL；`transactions` / `positions` 是
  * 人读 CSV(订单行重写、持仓快照追加)。两种写都经过 `FileStore` 的 fsync/原子
  * 替换,所以订单门仍把它当成发单前的屏障。
  *
@@ -12,8 +12,8 @@ import type { FileStore } from './file-store.ts';
 import { createOrderLedger, type OrderLedger } from './order-ledger.ts';
 import { createPositionLedger, type PositionLedger, type PositionSnapshot } from './position-ledger.ts';
 
-/** 四类事实流水。 */
-export type JournalKind = 'events' | 'transactions' | 'positions' | 'audit';
+/** 三类事实流水。 */
+export type JournalKind = 'events' | 'transactions' | 'positions';
 
 /** 快照名字。 */
 export type SnapshotName = 'checkpoint.json' | 'result.json';
@@ -28,7 +28,7 @@ export interface JournalRead {
 
 /** Executor Session journal。 */
 export interface ExecutorSessionJournal {
-  /** 建齐 journal 文件(events/audit 空文件 + 两张 CSV 表头)。 */
+  /** 建齐 journal 文件(events 空文件 + 两张 CSV 表头)。 */
   initialize(): Promise<void>;
   /** 追加一条事实；transactions/positions 走 CSV 台账，其余走 JSONL。 */
   append(kind: JournalKind, record: Record<string, unknown>): Promise<number>;
@@ -173,9 +173,7 @@ export function createExecutorSessionJournal(options: ExecutorSessionJournalOpti
   return {
     initialize() {
       return enqueue(async () => {
-        for (const kind of ['events', 'audit'] as const) {
-          if (await textOf(pathOf(kind)) === undefined) await store.append(pathOf(kind), '');
-        }
+        if (await textOf(pathOf('events')) === undefined) await store.append(pathOf('events'), '');
         await orders.initialize();
         await positions.initialize();
       });
