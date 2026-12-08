@@ -678,7 +678,7 @@ export interface TraceSdk {
     shutdown(): Promise<void>;
   };
   readonly BatchSpanProcessor: new (exporter: unknown, options?: unknown) => unknown;
-  readonly OTLPTraceExporter: new (options: { url: string; headers?: Record<string, string> }) => unknown;
+  readonly OTLPTraceExporter: new (options: { url: string; headers?: Record<string, string>; keepAlive?: boolean }) => unknown;
   readonly TraceIdRatioBasedSampler: new (ratio: number) => unknown;
   readonly ParentBasedSampler: new (options: { root: unknown }) => unknown;
   readonly resourceFromAttributes: (attributes: Record<string, string>) => unknown;
@@ -760,7 +760,8 @@ export interface StartTraceOptions {
 function createExporter(sdk: TraceSdk, destination: TraceDestination): unknown {
   switch (destination.protocol) {
     case 'otlp-http-protobuf':
-      return new sdk.OTLPTraceExporter({ url: destination.endpoint, headers: destination.headers });
+      // 默认 keepAlive agent 在某些 Node/代理环境里会挂住;关掉后每次新建连接,导出更稳。
+      return new sdk.OTLPTraceExporter({ url: destination.endpoint, headers: destination.headers, keepAlive: false });
   }
 }
 
