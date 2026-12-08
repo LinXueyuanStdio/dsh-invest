@@ -696,6 +696,16 @@ export const DICT_EN = {
   'trading.workspace.manage': 'Manage workspace',
   'trading.workspace.backToStrategies': 'Back to strategies',
 
+  'trading.manage.manual': 'Manual setup',
+  'trading.manage.allowlist': 'Symbol allowlist',
+  'trading.manage.target': 'Target',
+  'trading.manage.newSession': 'New executor session',
+  'trading.manage.attached': 'Attached',
+  'trading.manage.strategyCount.one': '{count} strategy',
+  'trading.manage.strategyCount.other': '{count} strategies',
+  'trading.manage.noTarget': 'No execution target available.',
+  'trading.manage.noAccount': 'No trading account yet. Add one in Settings → Trading accounts.',
+
   'trading.workspace.editStrategy': 'Edit strategy',
   'trading.workspace.runStrategy': 'Start new instance',
   'trading.workspace.switchStrategy': 'Switch strategy',

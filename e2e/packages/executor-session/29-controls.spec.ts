@@ -15,7 +15,8 @@ test('perp ticket controls react', async ({ page }) => {
   const id = await createStrategy(page, unique('e2e-ctl'), 'E2E Controls');
   await attachStrategy(page, id);
   await page.getByTestId('session-strategy').selectOption(id);
-  await page.getByTestId('session-paper-executor').selectOption('paper:binance:linear-usdt');
+  await page.locator('#manage-target-paper').click();
+  await page.getByTestId('session-paper-executor-paper:binance:linear-usdt').check();
   await page.getByTestId('session-paper-cash').fill('10000');
   const leverage = page.getByTestId('session-paper-leverage');
   if (await leverage.count() > 0) await leverage.fill('20');
