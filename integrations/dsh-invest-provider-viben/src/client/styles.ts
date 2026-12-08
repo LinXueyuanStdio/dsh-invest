@@ -12,8 +12,7 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-feed,
 .dsh-invest-viben-hot,
 .dsh-invest-viben-today,
-.dsh-invest-viben-today-detail,
-.dsh-invest-viben-auth {
+.dsh-invest-viben-today-detail {
   --viben-muted: var(--dsw-alias-label-tertiary, #8a8f98);
   --viben-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --viben-text: var(--dsw-alias-label-primary, #e6e8eb);
@@ -236,40 +235,6 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-button.is-primary {
   border-color: color-mix(in srgb, var(--viben-accent) 60%, var(--viben-border));
   background: color-mix(in srgb, var(--viben-accent) 16%, transparent);
-}
-
-.dsh-invest-viben-auth {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  max-width: 340px;
-  margin: 2px auto 0;
-}
-
-.dsh-invest-viben-auth-hint {
-  margin: 0;
-  color: var(--viben-soft);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.dsh-invest-viben-auth-wait {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 4px;
-}
-
-.dsh-invest-viben-auth-wait-text {
-  color: var(--viben-soft);
-  font-size: 12px;
-}
-
-.dsh-invest-viben-error-text {
-  color: var(--dsw-alias-state-error-primary, #f6465d);
-  font-size: 12px;
-  overflow-wrap: anywhere;
 }
 
 .dsh-invest-viben-skeleton-list {
@@ -766,10 +731,6 @@ export const VIBEN_CSS = `
 }
 
 @container (max-width: 340px) {
-  .dsh-invest-viben-auth {
-    max-width: none;
-  }
-
   .dsh-invest-viben-card {
     padding: 8px 10px;
   }

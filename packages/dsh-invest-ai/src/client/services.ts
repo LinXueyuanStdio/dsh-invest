@@ -6,6 +6,7 @@
  * @module dsh-invest-ai/client/services
  */
 
+import type { InvestHomeRegistry } from 'dsh-invest-home/client/service';
 import type { ClientCtx, LocaleFace, PagesFace, SlotsLike } from './types.ts';
 
 /** 把未知值收窄成普通对象(数组不算)。 */
@@ -42,4 +43,11 @@ export function pagesOf(value: unknown): PagesFace | undefined {
   if (typeof pages['register'] !== 'function') return undefined;
   if (typeof pages['open'] !== 'function') return undefined;
   return pages as unknown as PagesFace;
+}
+
+/** `ctx.investHome`:只认登录协议注册面。 */
+export function investHomeOf(value: unknown): InvestHomeRegistry | undefined {
+  const face = asRecord(value);
+  if (face === null || typeof face['registerAccount'] !== 'function') return undefined;
+  return value as InvestHomeRegistry;
 }

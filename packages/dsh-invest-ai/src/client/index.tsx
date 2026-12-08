@@ -11,6 +11,7 @@ import { createElement, type ComponentType, type ReactNode } from 'react';
 import { KeyRound } from 'lucide-react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import { createTokenPlanPage } from './components/page.tsx';
+import { createTokenPlanAccount } from './account.tsx';
 import { createTokenPlanApi } from './api.ts';
 import {
   DICT_EN,
@@ -24,7 +25,7 @@ import {
 import { effectiveRemaining, failureText, formatQuota } from './format.ts';
 import { TokenPlanStore, type TokenPlanSnapshot } from './store.ts';
 import { ensureAiStyles } from './styles.ts';
-import { localeFaceOf, pagesOf, slotsOf } from './services.ts';
+import { investHomeOf, localeFaceOf, pagesOf, slotsOf } from './services.ts';
 import type { ClientCtx, PagesFace, SlotsLike } from './types.ts';
 
 /** 插件名。 */
@@ -141,6 +142,28 @@ export function apply(ctx: ClientCtx): void {
   } catch {
     /* 没有 effect 的替身宿主:不影响页面注册 */
   }
+
+  /*
+   * 首页账号:本包提供登录协议,首页只画头像与账号弹层。
+   * 首页缺席时只是少这一个入口,页面与「我的」行照常。
+   */
+  ctx.inject?.(['investHome'], (injected) => {
+    const registry = investHomeOf(injected.get('investHome'));
+    if (registry === undefined) return;
+    let dispose: (() => void) | undefined;
+    try {
+      dispose = registry.registerAccount(createTokenPlanAccount({ store, localeSource }));
+    } catch {
+      return;
+    }
+    return () => {
+      try {
+        dispose?.();
+      } catch {
+        /* 已清理 */
+      }
+    };
+  });
 
   // 语言面可能晚到;先注册字典再持有它。
   ctx.inject?.(['locale'], (injected) => {

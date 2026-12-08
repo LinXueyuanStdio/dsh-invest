@@ -16,11 +16,13 @@ function makeHost(): {
   slots: SlotsLike;
   registrations: Registration[];
   pages: Array<{ kind: string; component: unknown; title?: unknown }>;
+  accounts: string[];
   injections: Array<{ deps: readonly string[]; run: (injected: { get(name: string): unknown }) => (() => void) | void }>;
   effects: Array<() => void>;
 } {
   const registrations: Registration[] = [];
   const pages: Array<{ kind: string; component: unknown; title?: unknown }> = [];
+  const accounts: string[] = [];
   const injections: Array<{ deps: readonly string[]; run: (injected: { get(name: string): unknown }) => (() => void) | void }> = [];
   const effects: Array<() => void> = [];
   const slots: SlotsLike = {
@@ -42,7 +44,7 @@ function makeHost(): {
     },
     inject(deps, fn) { injections.push({ deps, run: fn }); },
   };
-  return { ctx, slots, registrations, pages, injections, effects };
+  return { ctx, slots, registrations, pages, accounts, injections, effects };
 }
 
 /** 语言面。 */
@@ -74,6 +76,16 @@ describe('client apply', () => {
 
     for (const injection of host.injections) {
       if (injection.deps.includes('locale')) injection.run({ get: (name) => (name === 'locale' ? fakeLocale() : undefined) });
+      if (injection.deps.includes('investHome')) {
+        injection.run({
+          get: (name) => (name === 'investHome' ? {
+            registerAccount(protocol: { id: string }) {
+              host.accounts.push(protocol.id);
+              return () => undefined;
+            },
+          } : undefined),
+        });
+      }
       if (injection.deps.includes('invest')) {
         injection.run({
           get: (name) => (name === 'invest' ? {
@@ -91,6 +103,7 @@ describe('client apply', () => {
     }
 
     expect(host.pages.map((page) => page.kind)).toEqual([TOKEN_PLAN_PAGE_KIND]);
+    expect(host.accounts).toEqual(['dsh-invest-ai']);
     const entry = host.registrations.find((one) => one.spec['name'] === 'dsh-invest-me.items');
     expect(entry).toBeDefined();
     expect(entry?.spec['id']).toBe('token-plan');

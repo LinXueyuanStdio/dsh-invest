@@ -20,7 +20,7 @@ import {
   type ReactElement,
 } from 'react';
 import { ExternalLink, RefreshCw } from 'lucide-react';
-import type { InvestHomeAccountProtocol, InvestHomeTabProps } from 'dsh-invest-home/client/service';
+import type { InvestHomeTabProps } from 'dsh-invest-home/client/service';
 import type { VibenFeedItem, VibenFeedKind } from '../shared/wire.ts';
 import type { VibenApi } from './api.ts';
 import { errorText } from './errors.ts';
@@ -34,13 +34,6 @@ export interface FeedPanelDeps {
   readonly api: VibenApi;
   readonly kind: VibenFeedKind;
   readonly localeSource: LocaleSource;
-  /**
-   * 登录态(关注流要跟着它重取)。
-   *
-   * 没有这个订阅,用户登录后「关注」会一直停在「登录后查看关注」—— 那个面板在
-   * 未登录时就已经取过一次数,而首页不会重新挂载它。
-   */
-  readonly auth?: InvestHomeAccountProtocol;
   /** 空闲调度（测试可注入同步实现）。只在 `warm` 且还没取过数时用。 */
   readonly idle?: (fn: () => void) => () => void;
 }
@@ -76,8 +69,6 @@ export function makeFeedPanel(deps: FeedPanelDeps): ComponentType<InvestHomeTabP
     const [more, setMore] = useState(false);
     const [moreError, setMoreError] = useState<string | undefined>(undefined);
     const loaded = useRef(false);
-    /** 账号状态变了、而本 tab 不在前台:回到前台时补一次取数。 */
-    const stale = useRef(false);
 
     const textOf = useCallback(
       (code: string): string => errorText(boundTranslate(deps.localeSource.getSnapshot()), code),
@@ -114,21 +105,14 @@ export function makeFeedPanel(deps: FeedPanelDeps): ComponentType<InvestHomeTabP
 
     useEffect(() => {
       if (!props.active) return;
-      if (!loaded.current) {
-        loaded.current = true;
-        void load();
-        return;
-      }
-      // 账号在别处登录/退出过:回到前台补一次。
-      if (stale.current) {
-        stale.current = false;
-        void load();
-      }
+      if (loaded.current) return;
+      loaded.current = true;
+      void load();
     }, [load, props.active]);
 
     /*
      * 相邻页的预热：`warm` 且还没取过数时，让出去空闲再取。独立的 effect，不合并进
-     * 上面那条 —— 前台重取的语义（stale 补一次）不该被预热改写。
+     * 上面那条 —— 首屏取数的语义不该被预热改写。
      */
     useEffect(() => {
       if (props.active === true || props.warm !== true || loaded.current) return undefined;
@@ -138,28 +122,6 @@ export function makeFeedPanel(deps: FeedPanelDeps): ComponentType<InvestHomeTabP
         void load();
       });
     }, [deps.idle, load, props.active, props.warm]);
-
-    /*
-     * 登录/退出/失效之后重取一次。`loaded` 那一步已经覆盖首屏,这里只处理
-     * 「面板已经挂载,账号状态后来变了」。
-     *
-     * ⚠️ 订阅**不能**只在 active 时挂:登录常常发生在别的 tab 上(例如登录后
-     * 回到「关注」)。前台重取的时机由 active 那个 effect 负责,这里只记账。
-     */
-    useEffect(() => {
-      const auth = deps.auth;
-      if (auth === undefined) return undefined;
-      return auth.subscribe(() => {
-        if (!loaded.current) return;
-        try {
-          if (auth.getSnapshot().status === 'loading') return;
-        } catch {
-          return;
-        }
-        if (props.active) void load();
-        else stale.current = true;
-      });
-    }, [deps.auth, load, props.active]);
 
     const loadMore = useCallback((): void => {
       if (state.status !== 'ready' || state.hasMore !== true || state.cursor === undefined || more) return;

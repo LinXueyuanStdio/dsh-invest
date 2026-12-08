@@ -31,6 +31,9 @@
       name: dsh-invest-me
     - id: dsh-invest-ai
       name: dsh-invest-ai
+    # 云 trace:核心只落本地,provider 的请求链路由这个独立插件送 OTLP。
+    - id: dsh-invest-telemetry
+      name: dsh-invest-telemetry
     # 自动化任务:宿主存储上的定时处理器;入口在「我的」条目。
     - id: dsh-invest-schedule
       name: dsh-invest-schedule

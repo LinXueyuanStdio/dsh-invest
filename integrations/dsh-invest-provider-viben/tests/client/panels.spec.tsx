@@ -8,8 +8,8 @@ import { makeFeedPanel } from '../../src/client/feed-panel.tsx';
 import { makeHotPanel } from '../../src/client/hot-panel.tsx';
 import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
 import type { VibenApi, ApiResult } from '../../src/client/api.ts';
-import type { VibenFeedPayload, VibenHotPayload, VibenOAuthStartPayload, VibenSessionPayload } from '../../src/shared/wire.ts';
-import type { InvestHomeAccountProtocol, InvestHomeTabProps } from 'dsh-invest-home/client/service';
+import type { VibenFeedPayload, VibenHotPayload } from '../../src/shared/wire.ts';
+import type { InvestHomeTabProps } from 'dsh-invest-home/client/service';
 import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -52,39 +52,10 @@ function feedPage(items: VibenFeedPayload['items'], options: { nextCursor?: stri
 function fakeApi(overrides: Partial<VibenApi> = {}): VibenApi {
   const notFound = async (): Promise<never> => { throw new Error('unexpected call'); };
   return {
-    session: notFound as unknown as VibenApi['session'],
-    login: notFound as unknown as VibenApi['login'],
-    register: notFound as unknown as VibenApi['register'],
-    oauthStart: notFound as unknown as VibenApi['oauthStart'],
-    oauthStatus: notFound as unknown as VibenApi['oauthStatus'],
-    oauthCancel: notFound as unknown as VibenApi['oauthCancel'],
-    logout: notFound as unknown as VibenApi['logout'],
     feed: notFound as unknown as VibenApi['feed'],
     hot: notFound as unknown as VibenApi['hot'],
     preload: () => undefined,
-    invalidate: () => undefined,
     ...overrides,
-  };
-}
-
-/** 一个可切换登录态的协议替身。 */
-function fakeAuth(): { protocol: InvestHomeAccountProtocol; signIn(): void } {
-  let snapshot: { status: 'anonymous' | 'authenticated' } = { status: 'anonymous' };
-  const listeners = new Set<() => void>();
-  return {
-    protocol: {
-      id: 'test-auth',
-      label: () => 'test',
-      getSnapshot: () => snapshot,
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => { listeners.delete(listener); };
-      },
-    },
-    signIn() {
-      snapshot = { status: 'authenticated' };
-      for (const listener of [...listeners]) listener();
-    },
   };
 }
 
@@ -198,36 +169,6 @@ describe('动态流面板', () => {
     expect(view.queryAll('.dsh-invest-viben-card')).toHaveLength(2);
   });
 
-  it('在别的 tab 上登录后,回到关注会补一次取数', async () => {
-    let calls = 0;
-    const api = fakeApi({
-      feed: async () => {
-        calls += 1;
-        return calls === 1
-          ? { ok: false, code: 'login-required', status: 401 }
-          : feedPage([item('m1', '[关注] hello')]);
-      },
-    });
-    const auth = fakeAuth();
-    const Panel = makeFeedPanel({ api, kind: 'following', localeSource: createLocaleSource(), auth: auth.protocol });
-    const view = render(Panel);
-    await settle();
-    expect(view.text()).toContain(DICT_EN['feed.loginRequired']);
-    expect(calls).toBe(1);
-
-    // 切到别的 tab 时登录(面板不在前台,不能立刻请求)。
-    view.rerender(createElement(Panel, { active: false, search: '', locale: 'en' }));
-    await flush(() => { auth.signIn(); });
-    await settle();
-    expect(calls).toBe(1);
-
-    // 回到关注:补一次,拿到关注流。
-    view.rerender(createElement(Panel, { active: true, search: '', locale: 'en' }));
-    await settle();
-    expect(calls).toBe(2);
-    expect(view.text()).toContain('[关注] hello');
-  });
-
   it('非当前 tab 不取数;切回来才取', async () => {
     let calls = 0;
     const api = fakeApi({ feed: async () => { calls += 1; return feedPage([item('m1', 'x')]); } });
@@ -285,163 +226,6 @@ describe('热榜面板', () => {
     await settle();
     expect(view.text()).toContain(DICT_EN['hot.error']);
     expect(view.text()).toContain(DICT_EN['error.network']);
-  });
-});
-
-describe('浏览器登录', () => {
-  /** 挂载认证面板。 */
-  function mountAuth(account: ReturnType<typeof import('../../src/client/account.tsx')['createVibenAccount']>): { panel: Mounted; onSignedIn: ReturnType<typeof vi.fn> } {
-    const AuthPanel = account.protocol.AuthPanel;
-    expect(AuthPanel).toBeDefined();
-    const onSignedIn = vi.fn();
-    const panel = mount(createElement(AuthPanel!, { onSignedIn }));
-    mounted = panel;
-    return { panel, onSignedIn };
-  }
-
-  /** 按文案点一个按钮。 */
-  async function clickButton(panel: Mounted, text: string): Promise<void> {
-    const button = [...panel.queryAll('button')]
-      .find((node) => node.textContent?.includes(text));
-    expect(button).toBeDefined();
-    await flush(() => { (button as HTMLElement).click(); });
-  }
-
-  /** host 打开默认浏览器成功 / 失败时的 start 响应。 */
-  const started = (opened: boolean): ApiResult<VibenOAuthStartPayload> => ({
-    ok: true,
-    value: {
-      url: 'http://viben.test/oauth',
-      tabUrl: 'http://viben.test/oauth?mode=tab',
-      state: 's1',
-      opened,
-      expiresAt: Date.now() + 60_000,
-    },
-  });
-
-  it('点 GitHub:host 打开默认浏览器,轮询到 done 后刷新会话并关闭面板', async () => {
-    const { createVibenAccount } = await import('../../src/client/account.tsx');
-    const oauthStart = vi.fn(async (): Promise<ApiResult<VibenOAuthStartPayload>> => started(true));
-    let signed = false;
-    const oauthStatus = vi.fn(async (): Promise<ApiResult<{ status: 'done' }>> => {
-      signed = true;
-      return { ok: true, value: { status: 'done' } };
-    });
-    const session = vi.fn(async (): Promise<ApiResult<VibenSessionPayload>> => ({
-      ok: true,
-      value: signed
-        ? { status: 'authenticated', user: { id: 'u1', name: '兮尘', handle: 'xichen' } }
-        : { status: 'anonymous' },
-    }));
-    const invalidate = vi.fn();
-    const api = fakeApi({
-      session,
-      oauthStart,
-      oauthStatus,
-      oauthCancel: async () => ({ ok: true, value: {} }),
-      invalidate,
-    });
-    const account = createVibenAccount({ api, localeSource: createLocaleSource() });
-    await settle();
-    expect(account.protocol.getSnapshot().status).toBe('anonymous');
-
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const { panel, onSignedIn } = mountAuth(account);
-    await clickButton(panel, DICT_EN['auth.continueWithGithub']);
-    await settle();
-
-    expect(oauthStart).toHaveBeenCalledWith('github', window.location.href);
-    expect(oauthStatus).toHaveBeenCalledWith('s1');
-    expect(invalidate).toHaveBeenCalled();
-    expect(onSignedIn).toHaveBeenCalledTimes(1);
-    expect(account.protocol.getSnapshot()).toMatchObject({
-      status: 'authenticated',
-      user: { id: 'u1', name: '兮尘' },
-    });
-    open.mockRestore();
-    account.dispose();
-  });
-
-  it('host 已打开默认浏览器时不依赖弹窗,只显示等待', async () => {
-    const { createVibenAccount } = await import('../../src/client/account.tsx');
-    const api = fakeApi({
-      session: async () => ({ ok: true, value: { status: 'anonymous' } }),
-      oauthStart: async () => started(true),
-      oauthStatus: async () => ({ ok: true, value: { status: 'pending' } }),
-      oauthCancel: async () => ({ ok: true, value: {} }),
-    });
-    const account = createVibenAccount({ api, localeSource: createLocaleSource() });
-    await settle();
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const { panel } = mountAuth(account);
-    await clickButton(panel, DICT_EN['auth.continueWithGoogle']);
-    await settle();
-
-    expect(panel.text()).toContain(DICT_EN['auth.waiting']);
-    expect(panel.text()).not.toContain(DICT_EN['auth.openBrowser']);
-    open.mockRestore();
-    account.dispose();
-  });
-
-  it('授权失败给可读错误', async () => {
-    const { createVibenAccount } = await import('../../src/client/account.tsx');
-    const api = fakeApi({
-      session: async () => ({ ok: true, value: { status: 'anonymous' } }),
-      oauthStart: async () => ({ ok: false, code: 'oauth-unavailable', status: 503 }),
-      oauthCancel: async () => ({ ok: true, value: {} }),
-    });
-    const account = createVibenAccount({ api, localeSource: createLocaleSource() });
-    await settle();
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const { panel } = mountAuth(account);
-    await clickButton(panel, DICT_EN['auth.continueWithGithub']);
-    await settle();
-    expect(panel.text()).toContain(DICT_EN['auth.oauthFailed']);
-    open.mockRestore();
-    account.dispose();
-  });
-
-  it('授权过期给可读错误并可重试', async () => {
-    const { createVibenAccount } = await import('../../src/client/account.tsx');
-    const api = fakeApi({
-      session: async () => ({ ok: true, value: { status: 'anonymous' } }),
-      oauthStart: async () => started(true),
-      oauthStatus: async () => ({ ok: true, value: { status: 'expired' } }),
-      oauthCancel: async () => ({ ok: true, value: {} }),
-    });
-    const account = createVibenAccount({ api, localeSource: createLocaleSource() });
-    await settle();
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const { panel } = mountAuth(account);
-    await clickButton(panel, DICT_EN['auth.continueWithGithub']);
-    await settle();
-    expect(panel.text()).toContain(DICT_EN['auth.oauthExpired']);
-    open.mockRestore();
-    account.dispose();
-  });
-
-  it('取消会通知 host 收掉临时回调', async () => {
-    const { createVibenAccount } = await import('../../src/client/account.tsx');
-    const oauthCancel = vi.fn(async () => ({ ok: true as const, value: {} }));
-    const api = fakeApi({
-      session: async () => ({ ok: true, value: { status: 'anonymous' } }),
-      oauthStart: async () => started(true),
-      oauthStatus: async () => ({ ok: true, value: { status: 'pending' } }),
-      oauthCancel,
-    });
-    const account = createVibenAccount({ api, localeSource: createLocaleSource() });
-    await settle();
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const { panel } = mountAuth(account);
-    await clickButton(panel, DICT_EN['auth.continueWithGithub']);
-    await settle();
-    expect(panel.text()).toContain(DICT_EN['auth.waiting']);
-    await clickButton(panel, DICT_EN['auth.cancel']);
-    await settle();
-    expect(oauthCancel).toHaveBeenCalledWith('s1');
-    expect(panel.text()).not.toContain(DICT_EN['auth.waiting']);
-    open.mockRestore();
-    account.dispose();
   });
 });
 

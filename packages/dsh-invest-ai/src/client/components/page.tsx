@@ -9,17 +9,14 @@
 
 import {
   useEffect,
-  useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
-  type FormEvent,
   type ReactElement,
 } from 'react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
-import { ArrowLeft, ExternalLink, Eye, EyeOff, LogIn, RefreshCw, TriangleAlert } from 'lucide-react';
-import type { AiPlan, AiStatus, AiTurnstileChallenge } from '../../shared/wire.ts';
+import { ArrowLeft, ExternalLink, RefreshCw, TriangleAlert } from 'lucide-react';
+import type { AiPlan, AiStatus } from '../../shared/wire.ts';
 import {
   boundTranslate,
   localeIdOf,
@@ -36,7 +33,8 @@ import {
   formatUnitRate,
   subscriptionRatio,
 } from '../format.ts';
-import type { LoginResult, TokenPlanSnapshot, TokenPlanStore } from '../store.ts';
+import type { TokenPlanSnapshot, TokenPlanStore } from '../store.ts';
+import { LoginForm } from './login-form.tsx';
 
 /** 页面注入。 */
 export interface TokenPlanPageInjected {
@@ -386,32 +384,6 @@ function CredentialFoot(props: { readonly t: Translate; readonly status: AiStatu
   );
 }
 
-/** 登录结果 → 页面状态。 */
-function applyLoginResult(
-  result: LoginResult,
-  setError: (code: string | undefined) => void,
-  setTwoFactor: (value: { flowToken: string; methods: readonly string[] } | null) => void,
-  setTurnstile: (value: AiTurnstileChallenge | null) => void,
-  store: TokenPlanStore,
-): void {
-  if (!result.ok) {
-    setError(result.code);
-    return;
-  }
-  if ('turnstile' in result) {
-    setTurnstile(result.turnstile);
-    return;
-  }
-  if ('twoFactor' in result) {
-    setTwoFactor(result.twoFactor);
-    return;
-  }
-  setError(undefined);
-  setTwoFactor(null);
-  setTurnstile(null);
-  void store.loadModels();
-}
-
 /** 未登录封面:登录入口与网页注册。 */
 function SignedOut(props: {
   readonly t: Translate;
@@ -444,10 +416,9 @@ function SignedOut(props: {
 }
 
 /**
- * 登录弹窗。
+ * 登录弹窗:只负责宿主 `Modal`,表单由 {@link LoginForm} 提供。
  *
- * 注册只在站点完成:弹窗里只有登录,底部给「在网页注册」。宿主 `Modal` 负责
- * portal、遮罩、Esc、焦点与关闭按钮;2FA 与浏览器 OAuth 仍落在同一弹窗。
+ * 注册只在站点完成:弹窗里只有登录,底部给「在网页注册」。
  */
 function AuthDialog(props: {
   readonly t: Translate;
@@ -457,306 +428,15 @@ function AuthDialog(props: {
   readonly onClose: () => void;
 }): ReactElement {
   const { t, status, store, open, onClose } = props;
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [twoFactor, setTwoFactor] = useState<{ flowToken: string; methods: readonly string[] } | null>(null);
-  const [twoFactorCode, setTwoFactorCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [oauth, setOauth] = useState<{ state: string; url: string } | null>(null);
-  const [turnstile, setTurnstile] = useState<AiTurnstileChallenge | null>(null);
-  const startedAt = useRef(0);
-
-  // 每次重新打开都清掉上一次的临时状态;用户名保留,密码在关闭时清空。
-  useEffect(() => {
-    if (!open) {
-      setOauth(null);
-      setTwoFactor(null);
-      setPassword('');
-      setTwoFactorCode('');
-      setError(undefined);
-      setShowPassword(false);
-      return;
-    }
-    setError(undefined);
-    setTwoFactor(null);
-    setOauth(null);
-    setTurnstile(null);
-    setShowPassword(false);
-  }, [open]);
-
-  // 关掉弹窗时取消还在等的挑战;回调服务器随即关闭。
-  useEffect(() => {
-    if (open || turnstile === null) return;
-    void store.turnstileCancel(turnstile.state);
-    setTurnstile(null);
-  }, [open, turnstile, store]);
-
-  // 挑战页回调后轮询结果;拿到 status/2FA/错误就收尾。
-  useEffect(() => {
-    if (turnstile === null) return undefined;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async (): Promise<void> => {
-      if (stopped) return;
-      const poll = await store.turnstilePoll(turnstile.state);
-      if (stopped) return;
-      if (poll === undefined) {
-        setError('network');
-        setTurnstile(null);
-        return;
-      }
-      if (poll.status === 'pending') {
-        timer = setTimeout(() => { void tick(); }, 1_000);
-        return;
-      }
-      if (poll.status === 'expired') {
-        setError('turnstile');
-        setTurnstile(null);
-        return;
-      }
-      if (poll.status === 'error') {
-        setError(poll.code);
-        setTurnstile(null);
-        return;
-      }
-      setTurnstile(null);
-      applyLoginResult(store.applyTurnstile(poll.result), setError, setTwoFactor, setTurnstile, store);
-    };
-    timer = setTimeout(() => { void tick(); }, 800);
-    return () => {
-      stopped = true;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [turnstile, store]);
-
-  useEffect(() => {
-    if (oauth === null) return undefined;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    startedAt.current = Date.now();
-    const poll = async (): Promise<void> => {
-      if (stopped) return;
-      if (Date.now() - startedAt.current > 5 * 60_000) {
-        setError('oauth-failed');
-        setOauth(null);
-        return;
-      }
-      const result = await store.oauthPoll(oauth.state);
-      if (stopped) return;
-      if (result === undefined) {
-        timer = setTimeout(() => { void poll(); }, 1_500);
-        return;
-      }
-      if (result.status === 'pending') {
-        timer = setTimeout(() => { void poll(); }, 1_000);
-        return;
-      }
-      if (result.status === 'done') {
-        setOauth(null);
-        await store.refresh(true);
-        return;
-      }
-      setError(result.code ?? 'oauth-failed');
-      setOauth(null);
-    };
-    timer = setTimeout(() => { void poll(); }, 800);
-    return () => {
-      stopped = true;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [oauth, store]);
-
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setError(undefined);
-    if (twoFactor !== null) {
-      if (twoFactorCode.trim() === '') {
-        setBusy(false);
-        setError('bad-args');
-        return;
-      }
-      const result = await store.login2fa(twoFactor.flowToken, twoFactorCode);
-      setBusy(false);
-      applyLoginResult(result, setError, setTwoFactor, setTurnstile, store);
-      return;
-    }
-    if (username.trim() === '' || password === '') {
-      setBusy(false);
-      setError('bad-args');
-      return;
-    }
-    const result = await store.login(username, password);
-    setBusy(false);
-    applyLoginResult(result, setError, setTwoFactor, setTurnstile, store);
-  };
-
-  const startOauth = async (provider: string): Promise<void> => {
-    if (busy) return;
-    setBusy(true);
-    setError(undefined);
-    const result = await store.oauthStart(provider);
-    setBusy(false);
-    if (!result.ok || result.value === undefined) {
-      setError(result.code ?? 'oauth-failed');
-      return;
-    }
-    if (result.value.opened === false && result.value.url !== '') {
-      try {
-        window.open(result.value.url, '_blank', 'noopener');
-      } catch {
-        /* 被拦截时下面的链接仍可用 */
-      }
-    }
-    setOauth({ state: result.value.state, url: result.value.url });
-  };
-
-  const title = twoFactor !== null ? t('login.twoFactor') : t('login.dialog.login');
-  const site = status.endpoints.siteUrl;
-  const webRegister = site === '' ? undefined : `${site}/sign-up`;
-  const isLogin = twoFactor === null;
-
   return (
     <Modal
       open={open}
-      title={title}
+      title={t('login.dialog.login')}
       closeLabel={t('login.close')}
       onClose={onClose}
       className="dsh-invest-ai-dialog"
     >
-      <div className="dsh-invest-ai-dialog-body" data-testid="token-plan-auth">
-        {turnstile !== null
-          ? (
-            <div className="dsh-invest-ai-turnstile" data-testid="token-plan-turnstile">
-              <p className="dsh-invest-ai-note" role="status">{t('login.turnstileWaiting')}</p>
-              <a
-                className="dsh-invest-ai-button primary dsh-invest-ai-turnstile-open"
-                href={turnstile.url}
-                target="_blank"
-                rel="noreferrer"
-                data-testid="token-plan-turnstile-open"
-              >
-                {t('login.turnstileOpen')}
-                <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
-              </a>
-              <button
-                type="button"
-                className="dsh-invest-ai-text-button"
-                onClick={() => { void store.turnstileCancel(turnstile.state); setTurnstile(null); }}
-              >
-                {t('login.turnstileCancel')}
-              </button>
-            </div>
-          )
-          : twoFactor === null
-          ? (
-            <form onSubmit={(event) => { void submit(event); }}>
-              <div className="dsh-invest-ai-field">
-                <label htmlFor="dsh-invest-ai-username">{t('login.username')}</label>
-                <input
-                  id="dsh-invest-ai-username"
-                  className="dsh-invest-ai-input"
-                  type="text"
-                  autoComplete="username"
-                  data-modal-autofocus
-                  value={username}
-                  onChange={(event) => { setUsername(event.target.value); }}
-                />
-              </div>
-              <div className="dsh-invest-ai-field">
-                <label htmlFor="dsh-invest-ai-password">{t('login.password')}</label>
-                <div className="dsh-invest-ai-password">
-                  <input
-                    id="dsh-invest-ai-password"
-                    className="dsh-invest-ai-input"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(event) => { setPassword(event.target.value); }}
-                  />
-                  <button
-                    type="button"
-                    className="dsh-invest-ai-password-toggle"
-                    aria-label={showPassword ? t('login.hidePassword') : t('login.showPassword')}
-                    title={showPassword ? t('login.hidePassword') : t('login.showPassword')}
-                    onClick={() => { setShowPassword((visible) => !visible); }}
-                  >
-                    {showPassword
-                      ? <EyeOff size={15} strokeWidth={1.7} aria-hidden="true" />
-                      : <Eye size={15} strokeWidth={1.7} aria-hidden="true" />}
-                  </button>
-                </div>
-              </div>
-              <button type="submit" className="dsh-invest-ai-button primary dsh-invest-ai-dialog-submit" disabled={busy} aria-busy={busy}>
-                {busy ? t('login.busy') : t('login.submit')}
-              </button>
-            </form>
-          )
-          : (
-            <form onSubmit={(event) => { void submit(event); }}>
-              <div className="dsh-invest-ai-field">
-                <label htmlFor="dsh-invest-ai-2fa">{t('login.code')}</label>
-                <input
-                  id="dsh-invest-ai-2fa"
-                  className="dsh-invest-ai-input"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  data-modal-autofocus
-                  value={twoFactorCode}
-                  onChange={(event) => { setTwoFactorCode(event.target.value); }}
-                />
-              </div>
-              <button type="submit" className="dsh-invest-ai-button primary dsh-invest-ai-dialog-submit" disabled={busy} aria-busy={busy}>
-                {busy ? t('login.busy') : t('login.twoFactorSubmit')}
-              </button>
-            </form>
-          )}
-        {error === undefined ? null : <Notice text={failureText(t, error)} tone="bad" />}
-        {isLogin && turnstile === null && webRegister !== undefined
-          ? (
-            <div className="dsh-invest-ai-dialog-register">
-              {webRegister === undefined
-                ? null
-                : (
-                  <p>
-                    {t('login.noAccount')}{' '}
-                    <a className="dsh-invest-ai-link" data-testid="token-plan-dialog-web-register" href={webRegister} target="_blank" rel="noreferrer">
-                      {t('login.webRegister')}
-                      <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
-                    </a>
-                  </p>
-                )}
-            </div>
-          )
-          : null}
-        {isLogin && turnstile === null && status.oauth.length > 0
-          ? (
-            <div className="dsh-invest-ai-dialog-alt">
-              <span className="dsh-invest-ai-dialog-or">{t('login.or')}</span>
-              <div className="dsh-invest-ai-oauth">
-                {status.oauth.map((provider) => (
-                  <button key={provider} type="button" className="dsh-invest-ai-button" disabled={busy} onClick={() => { void startOauth(provider); }}>
-                    <LogIn size={13} strokeWidth={1.7} aria-hidden="true" />
-                    {t('login.oauth')} · {provider}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )
-          : null}
-        {oauth === null
-          ? null
-          : (
-            <p className="dsh-invest-ai-note" role="status">
-              {t('login.oauthPending')}
-              {oauth.url === '' ? null : <a className="dsh-invest-ai-link" href={oauth.url} target="_blank" rel="noreferrer">{t('login.oauth')}</a>}
-            </p>
-          )}
-      </div>
+      <LoginForm t={t} status={status} store={store} open={open} />
     </Modal>
   );
 }

@@ -25,7 +25,8 @@
 
     "paths": {
       "dsh-invest": ["../dsh-invest/src/index.ts"],
-      "dsh-invest/client/service": ["../dsh-invest/src/client/service.ts"]
+      "dsh-invest/client/service": ["../dsh-invest/src/client/service.ts"],
+      "dsh-invest-home/client/service": ["../dsh-invest-home/src/client/service.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.d.ts"]

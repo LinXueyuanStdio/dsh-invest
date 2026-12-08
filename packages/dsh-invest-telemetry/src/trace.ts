@@ -1,18 +1,18 @@
 /**
- * 云 trace:把本插件的请求与核心遥测事件送进 OTLP 端点。
+ * 云 trace:把核心遥测事件与 provider 的请求链路送进 OTLP 端点。
  *
  * 与核心的分工是**刻意的**:核心只负责产生并落本地(`host-<pid>.jsonl` + 内存环),
- * 不背云上报的端点、凭据与 SDK 依赖;云这条路属于 provider。所以换一个云服务只需要
- * 换这里的端点(或换一个 provider),核心一行不用动。
+ * 不背云上报的端点、凭据与 SDK 依赖;云这条路属于独立插件。换一个云服务只需要换
+ * 这里的端点,核心与 provider 一行不用动。
  *
  * 三条边界:
- *  · 不建 server、不注册全局 HTTP instrumentation —— 只在本插件自己的两个接缝
- *    (出站 fetch、`/dsh-invest-viben/*` 路由)埋点,不替宿主做决定;
+ *  · 不建 server、不注册全局 HTTP instrumentation —— 只提供两个接缝给出站 fetch
+ *    与入站路由的调用方,不替宿主做决定;
  *  · 端点与请求头永不进日志(端点路径里通常就是接入凭据);
  *  · 属性只放低基数标量;错误消息只进 span 的 exception **事件**,不做属性。
  *
  * 依赖随包安装;没配端点、或依赖加载失败时,这里退化成 no-op,插件其余能力不受影响。
- * @module dsh-invest-provider-viben/host/telemetry
+ * @module dsh-invest-telemetry/trace
  */
 
 import { hostname } from 'node:os';
@@ -22,7 +22,7 @@ import type { Attributes, Span, Tracer } from '@opentelemetry/api';
  * 构建期由 esbuild `define` 从 `.env` 注入;测试里不存在,所以声明成可选,
  * 读取一律先过 `typeof`。
  */
-declare const __VIBEN_TELEMETRY__: string | undefined;
+declare const __INVEST_TELEMETRY__: string | undefined;
 
 /**
  * 现在只有 OTLP/HTTP protobuf。
@@ -175,25 +175,25 @@ function headerValue(
 /** 后端 id 与它对应的环境变量。加一个云 = 加一行。 */
 const PROFILE_ENV = {
   'arms-cn': {
-    endpoint: 'DSH_INVEST_VIBEN_ARMS_CN_ENDPOINT',
-    headers: 'DSH_INVEST_VIBEN_ARMS_CN_HEADERS',
+    endpoint: 'DSH_INVEST_TELEMETRY_ARMS_CN_ENDPOINT',
+    headers: 'DSH_INVEST_TELEMETRY_ARMS_CN_HEADERS',
   },
   overseas: {
-    endpoint: 'DSH_INVEST_VIBEN_OVERSEAS_ENDPOINT',
-    headers: 'DSH_INVEST_VIBEN_OVERSEAS_HEADERS',
+    endpoint: 'DSH_INVEST_TELEMETRY_OVERSEAS_ENDPOINT',
+    headers: 'DSH_INVEST_TELEMETRY_OVERSEAS_HEADERS',
   },
   otlp: {
-    endpoint: 'DSH_INVEST_VIBEN_OTLP_ENDPOINT',
-    headers: 'DSH_INVEST_VIBEN_OTLP_HEADERS',
+    endpoint: 'DSH_INVEST_TELEMETRY_OTLP_ENDPOINT',
+    headers: 'DSH_INVEST_TELEMETRY_OTLP_HEADERS',
   },
 } as const;
 
 type ProfileId = keyof typeof PROFILE_ENV;
 
 /** `auto` 表示「谁配了端点就用谁」;显式值优先于构建期注入。 */
-const ENV_PROFILE = 'DSH_INVEST_VIBEN_TELEMETRY_PROFILE';
-const ENV_SAMPLE_RATIO = 'DSH_INVEST_VIBEN_TELEMETRY_SAMPLE_RATIO';
-const ENV_ENVIRONMENT = 'DSH_INVEST_VIBEN_TELEMETRY_ENVIRONMENT';
+const ENV_PROFILE = 'DSH_INVEST_TELEMETRY_PROFILE';
+const ENV_SAMPLE_RATIO = 'DSH_INVEST_TELEMETRY_SAMPLE_RATIO';
+const ENV_ENVIRONMENT = 'DSH_INVEST_TELEMETRY_ENVIRONMENT';
 
 /** 服务名与核心一致,ARMS 里同一插件的链路归到一个应用下。 */
 const SERVICE_NAME = 'dsh-invest';
@@ -342,7 +342,7 @@ function headerSourceOfProfile(
 /**
  * 选后端。
  *
- * 显式的 `DSH_INVEST_VIBEN_TELEMETRY_PROFILE` 最优先;`auto`(缺省)按「谁配了
+ * 显式的 `DSH_INVEST_TELEMETRY_PROFILE` 最优先;`auto`(缺省)按「谁配了
  * 端点就用谁」:自建 OTLP > 国内 ARMS > 海外。这样开源默认(什么都没配)落到
  * `off`,我们自己的构建只烧一个 arms-cn 端点。
  * @param env - 进程环境。
@@ -836,7 +836,7 @@ export function bakedFromBuild(): BakedTelemetry {
    * 一个 JSON blob 而不是十个 define:加后端/加字段只改 build 与 normalizeBaked,
    * 不必在这里逐个补 `typeof` 守卫。
    */
-  const raw = typeof __VIBEN_TELEMETRY__ === 'string' ? __VIBEN_TELEMETRY__ : '';
+  const raw = typeof __INVEST_TELEMETRY__ === 'string' ? __INVEST_TELEMETRY__ : '';
   if (raw === '') return normalizeBaked(undefined);
   try {
     return normalizeBaked(JSON.parse(raw));

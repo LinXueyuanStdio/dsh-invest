@@ -28,7 +28,7 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest', '@deepseek-ai/*'],
+  external: ['dsh-invest', 'dsh-invest-home', '@deepseek-ai/*'],
   charset: 'utf8',
   define: { __PLUGIN_VERSION__: JSON.stringify(pkg.version) },
 });
@@ -42,7 +42,7 @@ await build({
   platform: 'browser',
   target: ['es2022'],
   jsx: 'automatic',
-  external: [...CLIENT_EXTERNAL, 'dsh-invest/client'],
+  external: [...CLIENT_EXTERNAL, 'dsh-invest/client', 'dsh-invest-home/client'],
   mainFields: ['browser', 'module', 'main'],
   sourcemap: true,
   charset: 'utf8',
@@ -67,9 +67,9 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
 }
 
 // 核心只允许 import type:产物里出现运行期 import 就是把核心打了两份。
-const DEP_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
+const DEP_IMPORT = /(?:from\s+|require\(\s*|import\s+)["'](?:dsh-invest|dsh-invest-home)(?:\/[^"']*)?["']/;
 for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
-  if (DEP_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`import type\`。`);
+  if (DEP_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心/首页 —— 只允许 \`import type\`。`);
 }
 
 // 核心浏览器半被打进来的证据(说明符随 bundle 消失,所以查运行期字符串)。
@@ -83,7 +83,7 @@ for (const marker of ['dsh-invest/client', 'dsh-invest.windows', 'dsh-invest-roo
 for (const marker of ['/dsh-invest-ai', 'dsh-invest-ai', 'me.token_plan.', 'registerAdapter']) {
   if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有稳定标记「${marker}」`);
 }
-for (const marker of ['dsh-invest-me.items', 'me:token-plan', 'dsh-invest-ai']) {
+for (const marker of ['dsh-invest-me.items', 'me:token-plan', 'dsh-invest-ai', 'investHome']) {
   if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有稳定标记「${marker}」`);
 }
 
