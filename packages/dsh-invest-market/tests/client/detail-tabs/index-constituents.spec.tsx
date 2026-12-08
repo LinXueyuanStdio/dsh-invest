@@ -82,9 +82,9 @@ function context(instrumentId: string) {
   return { ctx, openSymbol };
 }
 
-function tab(data: InvestDataApi, instrumentId: string, open = vi.fn()) {
+function tab(data: InvestDataApi, instrumentId: string, open = vi.fn(), warm = false) {
   return createElement(ConstituentsTab, {
-    ctx: { target: targetOf(instrumentId), openSymbol: open } as unknown as DetailContext,
+    ctx: { target: targetOf(instrumentId), openSymbol: open, warm } as unknown as DetailContext,
     deps: { data, localeSource: createLocaleSource() },
   });
 }
@@ -281,6 +281,22 @@ describe('market:constituents', () => {
     expect(mounted.text()).toContain('1,500.00');
     expect(mounted.text()).toContain('+0.67%');
     expect(fake.paramsOf('tencent:quotes')).toEqual([{ symbols: 'sh600519,sz000001' }]);
+    expect(fake.calls('tencent:quotes')).toBe(1);
+  });
+
+  it('预热（warm）只取名单，不订可见块的批量报价；切过去后才挂报价', async () => {
+    const fake = fakeData({
+      'instrument:index-constituents': { kind: 'ready', data: CSI },
+      'tencent:quotes': { kind: 'ready', data: { quotes: [], unavailable: [] } },
+    });
+    mounted = mount(tab(fake.api, 'eastmoney.index:000300', vi.fn(), true));
+    await settle();
+    expect(fake.calls('instrument:index-constituents')).toBe(1);
+    expect(fake.calls('tencent:quotes')).toBe(0);
+
+    // 变成当前 tab：报价这一层才挂上。
+    mounted.rerender(tab(fake.api, 'eastmoney.index:000300', vi.fn(), false));
+    await settle();
     expect(fake.calls('tencent:quotes')).toBe(1);
   });
 

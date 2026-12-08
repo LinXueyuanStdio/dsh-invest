@@ -75,9 +75,11 @@ function sameSymbols(left: readonly string[], right: readonly string[]): boolean
  * 调用方把 `quotes` 交给名单、把 `feed` 渲染在树里；`symbols` 不含腾讯之外的
  * 标的，所以 FMP 持仓不会误订阅。
  * @param data - 浏览器数据面。
+ * @param enabled - 这一块是不是真的被看着。预热（相邻 tab 的离屏正文）里传 false：
+ *   名单可以先取回来，但 100 只一批的报价轮询等真正切过去再挂。
  * @returns 行情映射、当前代码、代码上报回调与订阅节点。
  */
-export function useConstituentQuotes(data: InvestDataApi): {
+export function useConstituentQuotes(data: InvestDataApi, enabled = true): {
   readonly quotes: ReadonlyMap<string, BatchQuote>;
   readonly onSymbolsChange: (rows: readonly { readonly venue?: string; readonly ticker: string }[]) => void;
   readonly feed: ReactNode;
@@ -86,13 +88,14 @@ export function useConstituentQuotes(data: InvestDataApi): {
   const [quotes, setQuotes] = useState<ReadonlyMap<string, BatchQuote>>(() => new Map());
 
   const onSymbolsChange = useCallback((rows: readonly { readonly venue?: string; readonly ticker: string }[]) => {
+    if (!enabled) return;
     const next = [...new Set(rows
       .filter((row) => row.venue === 'tencent')
       .map((row) => row.ticker)
       .filter((ticker) => ticker !== ''))]
       .slice(0, CONSTITUENT_QUOTES_MAX);
     setSymbols((previous) => (sameSymbols(previous, next) ? previous : next));
-  }, []);
+  }, [enabled]);
 
   const onQuotes = useCallback((incoming: readonly BatchQuote[], requested: readonly string[]) => {
     setQuotes((previous) => {
@@ -115,7 +118,7 @@ export function useConstituentQuotes(data: InvestDataApi): {
 
   const quoteMap = useMemo(() => new Map(quotes), [quotes]);
 
-  const feed = symbols.length === 0
+  const feed = !enabled || symbols.length === 0
     ? null
     : <ConstituentQuoteFeed data={data} symbols={symbols} onQuotes={onQuotes} />;
 

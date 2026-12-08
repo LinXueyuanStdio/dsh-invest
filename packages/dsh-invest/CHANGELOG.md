@@ -7,6 +7,11 @@
 
 ### Added
 
+- **标的详情 tablist 的相邻 tab 预加载**：当前 tab 稳定 500ms 后把左右相邻 tab 的
+  正文预挂到离屏宿主（不进页面 DOM，正文里的测试 id 不会重复），插件 tab 的首屏数据
+  与核心 section 的 HTTP 预取因此在用户点过去之前就取回来；切页按 tab 次序做方向
+  动画，`prefers-reduced-motion: reduce` 下不动。预挂正文的 `ctx.warm === true`。
+
 - **消息中心（outbox）**：宿主 SQLite 落消息、浏览器 IndexedDB 镜像、mux `outbox`
   实时推送；首页右上角「消息」与图表页顶栏「提醒」都压入同一个 `invest:outbox`
   页面栈消息页。价格预警、事件提醒与图表脚本 `alert` 都写入这里。设计见

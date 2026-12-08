@@ -43,6 +43,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | US-18 | 详情页「分时」tab（昨收居中 + 量柱 + 刻度） | 600519 → 点「分时」 | 左轴中点 = 昨收、右轴中点 `+0.00%`；5 条网格；价格线 240 个点、240 根量柱；时间刻度 09:31–15:00；最新/涨跌/均价/昨收取自替身导出（`TREND_FIXTURE`，只伪造 `secid=1.600519`） | `us18-intraday`、`us18-intraday-panel` |
 | US-17 | 各面板的窄档底部抽屉 | 右侧栏逐个开订单/Pine/详情 → 全屏 → 900 / 390 视口 | 每个面板贴画布下沿、全宽、≤六成高、body 不越出面板；宽容器回右栏；详情 header ≤44px、tab 24–32px | `s17-narrow-sheet`、`s17-orders-sheet`、`s17-pine-sheet`、`s17-wide-column`、`s17-900-sheet`、`s17-phone-sheet` |
 | US-19 | 中等宽度下导航不被抽屉盖住 | 全屏侧栏 → 视口 800 → 聚焦导航 | 图表容器 ≤860（抽屉）、应用 >720（左侧竖栏）；两者相交处命中导航，不是抽屉 | `s19-nav-over-drawer` |
+| US-20 | 相邻 tab 的延迟预加载与切页动画 | 资讯停留 → 切盘口 → 切回资讯 | 相邻 tab 按钮出现 `data-warm`；页面 DOM 只有当前 tab 一个 panel（预热正文在离屏宿主）；panel 的 `data-enter` 方向与 tab 次序一致；`reduce` 下 `animationName` 为 `none` | `us20-warm`、`us20-depth`、`us20-news` |
 
 ## 测试数据策略
 

@@ -7,7 +7,7 @@
  * @module dsh-invest/client/instrument/builtin/layout
  */
 
-import { createElement, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createElement, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { copy } from '../../detail-model.ts';
 import { formatAmount, formatPercent, formatPrice, formatVolume } from '../../detail-format.ts';
 import { useDetailQuote } from '../quote-source.tsx';
@@ -63,12 +63,6 @@ function hasTextSelection(): boolean {
 export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode {
   const { ctx, state, slots } = props;
   const swipe = useRef<{ x: number; y: number; selected: boolean } | undefined>(undefined);
-  const [slide, setSlide] = useState<'left' | 'right' | undefined>(undefined);
-  useEffect(() => {
-    if (slide === undefined) return undefined;
-    const timer = setTimeout(() => { setSlide(undefined); }, 220);
-    return () => { clearTimeout(timer); };
-  }, [slide]);
   const style = {
     ...(ctx.colors.up === undefined ? {} : { '--dsh-detail-up': ctx.colors.up }),
     ...(ctx.colors.down === undefined ? {} : { '--dsh-detail-down': ctx.colors.down }),
@@ -97,7 +91,6 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
   createElement('div', {
     className: 'dsh-invest-instrument-body',
     'data-testid': 'instrument-detail-body',
-    ...(slide === undefined ? {} : { 'data-slide': slide }),
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
       /*
        * 只有触屏/手写笔的横向滑动才切 tab。鼠标按住拖动是**选文字**：
@@ -120,7 +113,6 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
       const delta = dx < 0 ? 1 : -1;
       const next = state.tabs[(index + delta + state.tabs.length) % state.tabs.length];
       if (next === undefined) return;
-      setSlide(dx < 0 ? 'left' : 'right');
       ctx.setTab(next.id);
     },
     onPointerCancel: () => { swipe.current = undefined; },

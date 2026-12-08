@@ -38,6 +38,7 @@ function fakeController(): InstrumentDetailController {
     setTarget: vi.fn((target: InstrumentDetailSnapshot['target']) => { state = { ...state, target }; }),
     setQuoteHint: vi.fn(),
     setTab: vi.fn(() => true),
+    prefetchTabs: vi.fn(),
     back: vi.fn(),
     search: vi.fn(),
     pager: vi.fn(),

@@ -548,6 +548,20 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       if (visible) ensureData();
       return true;
     },
+    prefetchTabs(tabIds) {
+      if (disposed || !visible || snapshot.template.status !== 'ready') return;
+      const active = sectionOfActive();
+      for (const tabId of tabIds) {
+        const section = sectionOfTab(tabId);
+        if (section === undefined || section === active) continue;
+        if (!due(section) || flights.has(section)) continue;
+        /*
+         * quiet:预取不能把用户当前看的画面换掉；相邻 tab 里已有旧数据时也保留到
+         * 新数据到达，切过去不会先闪一帧骨架再换内容。
+         */
+        void loadSection(section, true);
+      }
+    },
     back() {
       if (!disposed) deps.onBack?.();
     },

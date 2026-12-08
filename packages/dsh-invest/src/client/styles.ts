@@ -17443,26 +17443,40 @@ const CSS = `
 .dsh-invest-instrument-body {
   padding: 10px 12px 20px;
   touch-action: pan-y;
-  transition: transform 160ms ease-out;
 }
 
-/* 横向 swipe 切 tab:内容按手势方向滑入,不阻断纵向滚动。 */
-.dsh-invest-instrument-body[data-slide='left'] {
-  animation: dsh-invest-detail-slide-left 200ms ease-out;
+/*
+ * 一块 tab 正文。点击 / 键盘 / 横滑都走同一条方向动画:靠右边的 tab 从右边滑入,
+ * 靠左边的反向。方向由核心按 tab 次序算好写在 data-enter 上,模板不用管。
+ */
+.dsh-invest-instrument-tabpanel {
+  min-width: 0;
 }
 
-.dsh-invest-instrument-body[data-slide='right'] {
-  animation: dsh-invest-detail-slide-right 200ms ease-out;
+.dsh-invest-instrument-tabpanel[data-enter='forward'] {
+  animation: dsh-invest-detail-tabpanel-forward 180ms ease-out;
 }
 
-@keyframes dsh-invest-detail-slide-left {
-  from { opacity: 0.55; transform: translateX(18px); }
+.dsh-invest-instrument-tabpanel[data-enter='backward'] {
+  animation: dsh-invest-detail-tabpanel-backward 180ms ease-out;
+}
+
+@keyframes dsh-invest-detail-tabpanel-forward {
+  from { opacity: 0.6; transform: translateX(14px); }
   to { opacity: 1; transform: translateX(0); }
 }
 
-@keyframes dsh-invest-detail-slide-right {
-  from { opacity: 0.55; transform: translateX(-18px); }
+@keyframes dsh-invest-detail-tabpanel-backward {
+  from { opacity: 0.6; transform: translateX(-14px); }
   to { opacity: 1; transform: translateX(0); }
+}
+
+/* 用户关了动效就不位移:tab 仍立刻切换。 */
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-instrument-tabpanel[data-enter='forward'],
+  .dsh-invest-instrument-tabpanel[data-enter='backward'] {
+    animation: none;
+  }
 }
 
 /*

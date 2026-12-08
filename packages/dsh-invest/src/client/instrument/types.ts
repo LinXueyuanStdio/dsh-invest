@@ -187,6 +187,12 @@ export interface InstrumentDetailController {
   setQuoteHint(hint: QuoteHint | undefined): void;
   /** 未知 tab 返回 false，不改变状态。 */
   setTab(tabId: string): boolean;
+  /**
+   * 预取这些 tab 的数据（只有核心 section tab 有可预取的 HTTP 数据）。
+   *
+   * 不切 tab、不建立流订阅；正在飞或 TTL 内的 section 跳过。页面隐藏时无操作。
+   */
+  prefetchTabs(tabIds: readonly string[]): void;
   /** 返回（整页/浮层）；由宿主提供的 onBack 执行。 */
   back(): void;
   /** 搜索；由宿主提供的 onSearch 执行。 */
@@ -274,6 +280,13 @@ export interface DetailContext {
   readonly variant: InstrumentDetailVariant;
   /** 当前可见性；隐藏时插件应暂停自己的订阅。 */
   readonly visible: boolean;
+  /**
+   * 这一块正文是为相邻 tab 预挂载的（不在页面上）。
+   *
+   * `visible` 仍表示实例可见：预热就是要取数，不能按不可见处理。只有「被看见才需要」
+   * 的重活（批量报价、滚动测量、动画）才该按它停掉。
+   */
+  readonly warm?: boolean;
   readonly tab: string;
   readonly sections: Readonly<Record<DetailSection, DetailSectionState>>;
   /** 与图表贡献同一个只读行情端口；插件不必自己解析 venue。 */
@@ -418,6 +431,12 @@ export interface InstrumentDetailTemplateSlots {
   chartOverlay(): ReactNode;
   chartToolbar(): ReactNode;
   tabs(): ReactNode;
+  /**
+   * 当前 tab 的正文；无参时还会把相邻 tab 的正文预挂到离屏宿主里（不会进页面
+   * DOM，所以正文里的测试 id 不会重复）。
+   *
+   * 传了 tabId 就只渲染那一个（旧模板的用法），不做预热。
+   */
   tabBody(tabId?: string): ReactNode;
 }
 

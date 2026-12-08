@@ -10,14 +10,18 @@
 import { detailTargetOf } from './target.ts';
 import {
   createElement,
+  Fragment,
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type ComponentType,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
@@ -30,6 +34,7 @@ import { createInstrumentDetailController } from './controller.ts';
 import { createDetailMarketApi, marketOfTicker } from './market.ts';
 import { detailQuoteOf } from './quote.ts';
 import { createDetailQuoteSlot, DetailQuoteSource, useDetailQuote } from './quote-source.tsx';
+import { adjacentTabIds, DETAIL_TAB_WARM_DELAY_MS } from './preload.ts';
 import type { Need } from '../mux/needs.ts';
 import { reportDetailTab } from './telemetry.ts';
 import { reportToHost } from '../diagnostics.ts';
@@ -147,6 +152,53 @@ export function createInstrumentDetailInstance(
       const off = visibility.subscribe((visible) => { controller.setEnvironmentVisible(visible); });
       return () => { off(); visibility.dispose(); };
     }, []);
+
+    /*
+     * 预热：当前 tab 稳定下来之后再挂左右两个相邻 tab 的正文，插件 tab 的数据
+     * 订阅（以及核心 section 的 prefetch）就在用户点过去之前跑起来。
+     *
+     * 预热正文挂在一个离屏宿主里而不是页面 DOM：这些 tab 的正文会渲染出和当前
+     * tab 同名的测试 id / 交互元素，放进页面会让选择器命中两份，也会被读屏念到。
+     */
+    const [warm, setWarm] = useState<readonly string[]>([]);
+    const [enter, setEnter] = useState<{ readonly tab: string; readonly direction: 'forward' | 'backward' } | undefined>(undefined);
+    const previousTab = useRef(state.tab);
+    const warmHost = useRef<HTMLDivElement | null>(null);
+    if (warmHost.current === null && typeof document !== 'undefined') warmHost.current = document.createElement('div');
+
+    /*
+     * 切 tab 的方向动画：在 layout effect 里定方向，React 会在绘制前把这一次
+     * 更新冲刷掉，正文第一帧就带着动画，不会先闪一下再从头滑。
+     */
+    useLayoutEffect(() => {
+      const departed = previousTab.current;
+      if (departed === state.tab) return;
+      previousTab.current = state.tab;
+      const from = state.tabs.findIndex((tab) => tab.id === departed);
+      const to = state.tabs.findIndex((tab) => tab.id === state.tab);
+      if (from >= 0 && to >= 0 && from !== to) {
+        setEnter({ tab: state.tab, direction: to < from ? 'backward' : 'forward' });
+      }
+    }, [state.tab, state.tabs]);
+
+    useEffect(() => {
+      if (!state.visible || state.template.status !== 'ready') return undefined;
+      const timer = setTimeout(() => {
+        const adjacent = adjacentTabIds(state.tabs, state.tab);
+        setWarm(adjacent);
+        controller.prefetchTabs(adjacent);
+      }, DETAIL_TAB_WARM_DELAY_MS);
+      return () => { clearTimeout(timer); };
+    }, [
+      state.tab,
+      state.tabs,
+      state.visible,
+      state.template.status,
+      state.target.venue,
+      state.target.ticker,
+      state.target.market,
+      controller,
+    ]);
 
     const parsed = detailIdentityOf(state.target);
     const tickerMarket = marketOfTicker(parsed.ticker, state.target.market, parsed.venue);
@@ -325,6 +377,8 @@ export function createInstrumentDetailInstance(
       }
     };
 
+    const warmSet = new Set(warm.filter((id) => id !== state.tab));
+
     const tabs = (): ReactNode => createElement('div', {
       className: 'dsh-invest-instrument-tabs',
       role: 'tablist',
@@ -360,22 +414,62 @@ export function createInstrumentDetailInstance(
       'aria-selected': tab.id === state.tab ? 'true' : 'false',
       'aria-controls': `dsh-invest-instrument-panel-${tab.id}`,
       tabIndex: tab.id === state.tab ? 0 : -1,
+      ...(warmSet.has(tab.id) ? { 'data-warm': '1' } : {}),
       onClick: () => {
         reportDetailTab(state.target, state.tab, tab.id);
         controller.setTab(tab.id);
       },
     }, tabLabel(tab.id, tab.title))));
 
-    const tabBody = (): ReactNode => {
-      const contribution = deps.slots.snapshot().tabs.find((tab) => tab.id === state.tab);
-      if (contribution === undefined) return null;
-      if (!allowed(contribution)) return null;
+    const contributionOf = (tabId: string): DetailTabContribution | undefined =>
+      deps.slots.snapshot().tabs.find((tab) => tab.id === tabId);
+
+    const bodyOf = (contribution: DetailTabContribution, bodyCtx: DetailContext): ReactNode => {
       try {
-        const node = contribution.render(ctx);
+        const node = contribution.render(bodyCtx);
         return node === null || node === undefined ? null : safe(contribution.id, node);
       } catch (error) {
         return inlineError(contribution.id, error);
       }
+    };
+
+    const tabBody = (tabId?: string): ReactNode => {
+      if (tabId !== undefined) {
+        const contribution = contributionOf(tabId);
+        if (contribution === undefined || !allowed(contribution)) return null;
+        return bodyOf(contribution, ctx);
+      }
+      const active = contributionOf(state.tab);
+      const panel = active === undefined || !allowed(active) ? null : createElement('div', {
+        key: active.id,
+        className: 'dsh-invest-instrument-tabpanel',
+        role: 'tabpanel',
+        id: `dsh-invest-instrument-panel-${active.id}`,
+        'aria-labelledby': `dsh-invest-instrument-tab-${active.id}`,
+        'data-testid': `instrument-detail-panel-${active.id}`,
+        'data-tab': active.id,
+        'data-active': '1',
+        ...(enter?.tab === active.id ? { 'data-enter': enter.direction } : {}),
+      }, bodyOf(active, ctx));
+
+      const host = warmHost.current;
+      if (host === null) return panel;
+      const warmCtx: DetailContext = { ...ctx, warm: true };
+      const hidden: ReactNode[] = [];
+      for (const id of warm) {
+        if (id === state.tab) continue;
+        const contribution = contributionOf(id);
+        if (contribution === undefined || !allowed(contribution)) continue;
+        hidden.push(createElement('div', {
+          key: id,
+          className: 'dsh-invest-instrument-tabpanel',
+          'data-tab': id,
+          'data-warm': '1',
+        }, bodyOf(contribution, warmCtx)));
+      }
+      return createElement(Fragment, null,
+        panel,
+        hidden.length === 0 ? null : createPortal(hidden, host));
     };
 
     const chartOverlay = (): ReactNode => list(

@@ -321,6 +321,88 @@ describe('createInstrumentDetailInstance', () => {
     view.unmount();
     instance.dispose();
   });
+
+  test('相邻 tab 延迟预挂：正文进离屏宿主，页面 DOM 只有当前 tab 的一份', async () => {
+    vi.useFakeTimers();
+    try {
+      const { deps: d } = deps();
+      const renderSide = vi.fn(() => createElement('div', { 'data-testid': 'body-side' }, 'side'));
+      d.slots.registerTab({ id: 'demo:side', title: 'Side', order: 30, render: renderSide });
+      const instance = createInstrumentDetailInstance(d, {
+        target: { venue: 'binance', ticker: 'BTCUSDT' },
+        visible: true,
+      });
+      const view = render(instance);
+      await flush(async () => { await Promise.resolve(); });
+
+      // 首帧不付相邻 tab 的渲染：延迟没到之前什么都不挂。
+      expect(renderSide).not.toHaveBeenCalled();
+      expect(view.query('[data-testid="instrument-detail-tab-demo:side"]')?.getAttribute('data-warm')).toBeNull();
+
+      await flush(() => { vi.advanceTimersByTime(600); });
+
+      // 延迟到点：tab 条上标出预热，正文确实渲染过（在离屏宿主里）。
+      expect(renderSide).toHaveBeenCalledTimes(1);
+      expect(view.query('[data-testid="instrument-detail-tab-demo:side"]')?.getAttribute('data-warm')).toBe('1');
+      expect(view.query('[data-testid="body-side"]')).toBeNull();
+      expect(view.queryAll('[data-testid^="instrument-detail-panel-"]')).toHaveLength(1);
+
+      const active = view.query('[data-testid="instrument-detail-panel-core:depth"]');
+      expect(active?.getAttribute('role')).toBe('tabpanel');
+      expect(active?.id).toBe('dsh-invest-instrument-panel-core:depth');
+
+      // 点过去：正文出现，方向来自 tab 次序（depth → side 是向后）。
+      await flush(() => {
+        (view.query('[data-testid="instrument-detail-tab-demo:side"]') as HTMLElement).click();
+      });
+      expect(view.query('[data-testid="body-side"]')).not.toBeNull();
+      expect(view.query('[data-testid="instrument-detail-panel-demo:side"]')?.getAttribute('data-enter'))
+        .toBe('forward');
+      expect(view.query('[data-testid="instrument-detail-tab-demo:side"]')?.getAttribute('data-warm')).toBeNull();
+      // 预热正文是从离屏宿主换到页面里的：重挂一次，但数据已经在缓存里。
+      expect(renderSide.mock.calls.length).toBeGreaterThan(1);
+
+      // 新 tab 稳定后再按它的左右邻居重排预热表。
+      await flush(() => { vi.advanceTimersByTime(600); });
+      expect(view.query('[data-testid="instrument-detail-tab-core:depth"]')?.getAttribute('data-warm')).toBe('1');
+      expect(view.query('[data-testid="instrument-detail-tab-core:news"]')?.getAttribute('data-warm')).toBe('1');
+
+      view.unmount();
+      instance.dispose();
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  test('详情不可见时不预热，可见之后才排延迟', async () => {
+    vi.useFakeTimers();
+    try {
+      const { deps: d } = deps();
+      const renderSide = vi.fn(() => createElement('div', { 'data-testid': 'body-side' }, 'side'));
+      d.slots.registerTab({ id: 'demo:side', title: 'Side', order: 30, render: renderSide });
+      const instance = createInstrumentDetailInstance(d, {
+        target: { venue: 'binance', ticker: 'BTCUSDT' },
+        visible: false,
+      });
+      const view = render(instance);
+      await flush(async () => { await Promise.resolve(); });
+
+      await flush(() => { vi.advanceTimersByTime(1_000); });
+      expect(renderSide).not.toHaveBeenCalled();
+
+      await flush(() => { instance.controller.setVisible(true); });
+      await flush(() => { vi.advanceTimersByTime(600); });
+      expect(renderSide).toHaveBeenCalledTimes(1);
+      expect(view.query('[data-testid="instrument-detail-tab-demo:side"]')?.getAttribute('data-warm')).toBe('1');
+
+      view.unmount();
+      instance.dispose();
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
 });
 
 // 让 TypeScript 知道这些类型在测试里被使用（契约的编译面）。
