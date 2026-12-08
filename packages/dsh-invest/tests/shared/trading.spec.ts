@@ -66,6 +66,18 @@ describe('trading contracts', () => {
     expect(parseStrategy({ id: 'pf_1', name: 'x', slug: 'A' }).ok).toBe(false);
   });
 
+  it('keeps the strategy → executor session index, deduped and in creation order', () => {
+    const ok = parseStrategy({
+      id: 'pf_runs', name: 'Runs', slug: 'runs',
+      executorSessionIds: ['es_a', 'es_a', ' ', 'es_b'],
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.value.executorSessionIds).toEqual(['es_a', 'es_b']);
+    // 没记过会话的策略不该多出一个空数组。
+    const empty = parseStrategy({ id: 'pf_runs', name: 'Runs', slug: 'runs' });
+    expect(empty.ok && Object.hasOwn(empty.value, 'executorSessionIds')).toBe(false);
+  });
+
   it('slugs names deterministically', () => {
     expect(slugOf('BTC 突破 · 10月18日')).toBe('btc-10-18');
     expect(() => slugOf('  ')).toThrow();

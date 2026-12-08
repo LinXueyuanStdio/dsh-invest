@@ -223,6 +223,7 @@ import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trad
 import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
 import { strategySessionDefaults } from './host/trading/executor-session-create.ts';
+import { recordStrategySession } from './host/trading/strategy-sessions.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
 import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
@@ -4843,6 +4844,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       hasOlder: times.length > keep.size,
     };
   };
+  /**
+   * 把新会话记到策略上（`strategies.json` 的正向索引）；失败只告警。
+   *
+   * 会话已经落盘，关系在 header 里也有权威副本；`strategies.json` 读不动/写不动
+   * 不该让创建请求失败，把已经建好的会话说成没建成。
+   */
+  const rememberStrategySession = async (root: string, strategyId: string, executorSessionId: string): Promise<void> => {
+    try {
+      await recordStrategySession(
+        tradingRuntimeFor(root).strategies,
+        strategyId,
+        executorSessionId,
+        (message) => { log.warn(message); },
+      );
+    } catch (error) {
+      log.warn(`[dsh-invest] 记录策略与会话关系失败:${describeError(error)}`);
+    }
+  };
   const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi & ExecutorSessionReads> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
@@ -4954,6 +4973,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           title: input.name,
           events,
         });
+        if (input.strategyId !== undefined) {
+          await rememberStrategySession(root, input.strategyId, handle.id);
+        }
         return (await executorApiFor(root, handle.id)).snapshot(handle.id);
       },
       async create(input) {
@@ -5040,6 +5062,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             },
           });
           const handle = await host.create(header, input.by ?? 'human');
+          /*
+           * 会话 header 已经记了 strategy.strategyId（那是列表反查的权威来源）；
+           * 这里再往 strategies.json 记一份正向索引，重启后策略仍能答出自己的会话。
+           */
+          if (input.strategyId !== undefined) {
+            await rememberStrategySession(root, input.strategyId, handle.id);
+          }
           return (await executorApiFor(root, handle.id)).snapshot(handle.id);
         } catch (error) {
           throw new ExecutorApiError('bad-body', error instanceof Error ? error.message : String(error));
