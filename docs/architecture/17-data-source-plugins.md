@@ -414,8 +414,7 @@ registry）与 `host/service/**` 仍在代码里，但**没有任何外部引用
 
 1. **值只在调用点存在**，不落任何字段、不进日志、不进 `descriptor` —— 照
    web-search-deepseek `:170-171` 逐字 *"without retaining a credential on the provider"*；
-2. **审计记"这次出站用了哪个 ref"，不记值** —— 照 [07 §4](./07-trust-and-roadmap.md)
-   的审计形状（`{ at, kind, actor, target, params, basis, result }` 里没有值的位置）；
+2. **值不进任何记录**：日志、错误、descriptor 与执行会话事件都不带值（[07 §4](./07-trust-and-roadmap.md)）；
 3. **缺值 = `*_CREDENTIAL_MISSING` 的可重试失败说明**，不是异常 —— 照 [AGENTS.md](../../AGENTS.md) 的数据态约定
    与先例 `:204`。
 

@@ -203,7 +203,7 @@ provider 可注册自己的 `paper` / `testnet` / `live`，如 Binance 的 venue
 |---|---|---|
 | **验证**它生成的策略 | 核心的 `backtest.run` / `investBacktestEngines` | 自己再实现一遍评估 —— 那是最容易做错、也最不该有第二份实现的东西 |
 | **执行**它批准的意图 | 核心的执行器（`paper` / `testnet` / `live` 三选一） | 自己造一套撮合规则 ⇒ 与回测结果不可比，整个"先回测再上实盘"的链条断掉 |
-| **取数** | 核心的注册面 / 取数（venue manifest、湖、缓存） | 绕过服务面直连数据源 ⇒ 缓存/限速/as-of/审计五个正确性一起失效（[06 §5 红线 2](./06-plugin-contract.md)） |
+| **取数** | 核心的注册面 / 取数（venue manifest、湖、缓存） | 绕过服务面直连数据源 ⇒ 缓存/限速/as-of/凭据边界四个正确性一起失效（[06 §5 红线 2](./06-plugin-contract.md)） |
 
 策略的载体是**数据**（`strategy.md` + `signal.pine` / `signal.json`），所以 AI 生成的是
 **文件**，不需要新插件（[U-19](#u-19) 已按这个方向落地）。这条约束同时解释了 §7 的路线图：

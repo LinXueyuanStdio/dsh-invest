@@ -1038,7 +1038,7 @@ describe('apply 的接线', () => {
       'account.list', 'account.status', 'account.create', 'strategy.list', 'strategy.status',
       'strategy.create', 'strategy.update', 'strategy.attach', 'strategy.detach',
       'executor.list', 'risk.list', 'reconcile.list', 'portfolio.list', 'portfolio.status',
-      'allocation.list', 'allocation.replace', 'audit.list', 'network.egress_ip', 'backtest.run',
+      'allocation.list', 'allocation.replace', 'network.egress_ip', 'backtest.run',
       'detail.read', 'detail.providers',
     ]));
     expect(index.client).toEqual({ connected: false, paths: [] });

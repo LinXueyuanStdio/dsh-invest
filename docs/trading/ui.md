@@ -420,7 +420,7 @@ strategies/<strategy-slug>/sessions/<slug>/
   `只减仓`/`成交时间` 是机器恢复要用的列，人读时也可以直接核对。所有数值列按
   double 的最短可回读表示写全精度，不按 2/4 位舍入。
   文件是 `checkpoint.json`、`result.json`、`transaction.csv`、`position.csv`、
-  `events.jsonl`、`audit.jsonl`、`protective-orders.json`、`approvals.json`、
+  `events.jsonl`、`protective-orders.json`、`approvals.json`、
   `README.md`、`session.log` 这类。
   `checkpoint.json` 是**当前状态**（paper 的现金/持仓/总市值），两张 CSV 是**历史**。
   它们全部属于**这一次 Executor Session**：工作区根没有 `paper.json` / `protective-orders.json` /

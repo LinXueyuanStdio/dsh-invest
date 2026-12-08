@@ -96,7 +96,7 @@ const items: ActionThreadItem[] = [
 
 - **一个审批只有一条线程**。`collapseThread` 按 `actionId` 合并：位置保留在首次出现处，内容被最后一条覆盖。待审批与它的结果必须渲染成同一条，决定后不能多出一个 decision 气泡。
 - **订单展示交给 executor**：`ApprovalRequest` / `ApprovalThread` 接受 `orderCard` slot；传入时不再自绘 `order` 字符串/字段，未传入才回退旧字符串。
-- **决定面只有一个**。`ApprovalThread` 在任何密度下都不渲染按钮；`ApprovalRequest` 独占拒绝/批准本次（`busy` 或 `view.outcome` 已存在时禁用或移除）。在聊天线程里加第二个决定入口会让审计出现两条决定路径。
+- **决定面只有一个**。`ApprovalThread` 在任何密度下都不渲染按钮；`ApprovalRequest` 独占拒绝/批准本次（`busy` 或 `view.outcome` 已存在时禁用或移除）。在聊天线程里加第二个决定入口会让同一张单出现两条决定路径。
 - **动作卡不泄漏原始事件名**。`balanced` / `compact` 不出现 `action.name`；只有 `detailed` 把它放进 `<details>`。结果文案优先级是 `pending` → 待处理、`claimed` → 处理中、`result` 的 accepted/rejected/unknown，最后才是已结算。
 - **对账不重写历史**。`resolved` / `failed` 仍保留原来的 diff 表；`diff` 为空时显示「无差异」；只有 `source === 'external'` 才标「外部成交」。
 - **可选字段缺失就省略**。`ApprovalView.order` / `notional` / `reason` 为空或未定义时不渲染对应行，也不补默认金额。

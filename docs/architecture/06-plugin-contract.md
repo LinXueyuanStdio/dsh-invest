@@ -246,7 +246,7 @@ if (!invest.features.includes('windowGeometry')) return;   // 核心太老
    （esbuild 的包名 external 连子路径一起外部化）。
 2. **不许绕过服务面直接取数**（直接 `fetch` / 读文件 / 起子进程）。
    不是为了管制，是因为绕过之后：缓存失效、as-of 失效、限速失效、
-   审计失效、凭据边界失效——五个正确性问题一次全中。
+   凭据边界失效——四个正确性问题一次全中。
 3. **用户数据走核心的文件存储与服务面，不许自己另起一套路径。**
    自选由核心持有（`<workspace>/.dsh/invest/watchlist.json` 与全局同名文件，
    原子写 + revision CAS + 坏文件不覆盖），插件只通过 `ctx.invest.watchlist` 加列/动作/详情页；
@@ -611,7 +611,7 @@ OTLP 开关见 [`20-observability.md`](./20-observability.md)。
 ## 7 · 裁决与现状
 
 1. <a id="u-12"></a>**子插件是否必须走核心取数**（红线 2）。**已裁决（2026-11-05）：是，走宿主契约（方案 A）。**
-   允许自己 fetch 的代价（缓存/限速/审计失效）仍然成立。⚠️ **但代码里留了一条出口**：
+   允许自己 fetch 的代价（缓存/限速/凭据边界失效）仍然成立。⚠️ **但代码里留了一条出口**：
    `ctx.invest.charts.register` 的 `create` 仍是**可选**字段，且一旦给了就**优先于**宿主适配器
    （`client/chart/vela-controller.ts` 的 `providerFactoryOf`、`client/detail-bars.ts` 的
    `detailProviderOf`）。核实时点**没有任何现存 provider 注册 `create`**（ccxt / longbridge

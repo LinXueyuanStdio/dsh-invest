@@ -19,7 +19,7 @@ describe('approval queue', () => {
     expect(queue.consume(entry.id)).toBeUndefined();
   });
 
-  it('audits expiry when a stale entry is pruned', () => {
+  it('emits an event when a stale entry is pruned', () => {
     let at = 1000;
     const events: string[] = [];
     const queue = createApprovalQueue({ now: () => at, ttlMs: 10, onEvent: (event) => { events.push(event.type); } });
@@ -43,13 +43,13 @@ describe('approval queue', () => {
     expect(queue.decide('missing', 'allowed-once')).toBeUndefined();
   });
 
-  it('emits audit events and survives an audit failure', () => {
+  it('emits approval events and survives a listener failure', () => {
     const events: string[] = [];
     const queue = createApprovalQueue({ now: () => 1, onEvent: (event) => { events.push(event.type); } });
     const entry = queue.open({ executorSessionId: 'r', summary: 'x', order });
     queue.decide(entry.id, 'rejected');
     expect(events).toEqual(['approval.opened', 'approval.decided']);
-    const broken = createApprovalQueue({ now: () => 1, onEvent: () => { throw new Error('audit'); } });
+    const broken = createApprovalQueue({ now: () => 1, onEvent: () => { throw new Error('listener-threw'); } });
     expect(broken.open({ executorSessionId: 'r', summary: 'y', order }).status).toBe('pending');
   });
 

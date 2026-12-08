@@ -93,8 +93,7 @@ ctx.inject(['investExchanges'], (injected) => {
 - 密钥：由执行器/适配器自己写入 DSH 官方凭据域（默认 `~/.dsh/.credentials.yaml`，`0600`）；核心不保存密钥
   - 账户密钥按账户 id 存；
   - 交易所连接密钥按 `exchange:<connectionId>` 存，用于重新探针。
-- 账户文件、数据源卡、journal、审计、`/trading/state` 都**不含**密钥；凭据更新只
-  审计字段名。
+- 账户文件、数据源卡、journal、`/trading/state` 都**不含**密钥；凭据更新不写值。
 - 环境变量仍是 fallback：`BINANCE_API_KEY` / `BINANCE_API_SECRET`。
 
 威胁模型：这是**本地文件**，不是系统钥匙串。能读工作区文件的人就能读它；UI 明确

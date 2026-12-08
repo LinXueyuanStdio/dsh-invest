@@ -2,7 +2,7 @@
  * `user.action` 白名单与包装:哪些写操作算「用户关键动作」,以及状态/耗时怎么落。
  *
  * 白名单本身就是契约:新增端点不会自动获得埋点 —— 所以这里把「埋」与「不埋」
- * 都钉住,尤其是**自动保存**与**下单**这两个高频/有权威审计记录的例外。
+ * 都钉住,尤其是**自动保存**与**下单**这两个高频/有权威记录的例外。
  * @module tests/host/observability/actions
  */
 
@@ -52,7 +52,7 @@ describe('动作白名单', () => {
     expect(actionOf('HEAD', '/watchlist')).toBeUndefined();
     // 图表文档自动保存:跟着每一次编辑发生。
     expect(actionOf('POST', '/charts/abc')).toBeUndefined();
-    // 下单:交易审计里已有权威记录。
+    // 下单:交易流水里已有权威记录。
     expect(actionOf('POST', '/trading/orders')).toBeUndefined();
     expect(actionOf('DELETE', '/trading/protective-orders/1')).toBeUndefined();
   });

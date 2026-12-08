@@ -1134,7 +1134,7 @@ nautilus 的 tie-break 是**三层**，逐层给证据：
 > | 路径 | 落哪 | 内容 |
 > |---|---|---|
 > | 工作区文件回测（`backtest.run`） | `<workspace>/backtest/<name>/result.json` | `{name, source, scriptHash, metrics, equity, trades}`；并尽力把摘要追加进 `chart.json.reports[]`（`host/backtest/index.ts:821-839`） |
-> | 回测执行会话 | `<workspace>/.dsh/invest/strategies/<slug>/sessions/<session>/` | `result.json`（`schemaVersion: 1`、`data` 数据窗口、`metrics` 指标、`lastTransactionSeq`，`runtime.ts:374-400`）+ `transaction.csv` / `position.csv` / `events.jsonl`（`journal.ts` 的 `JournalKind` 三类）。另有工作区级 `<workspace>/.dsh/invest/audit.jsonl` 记账户/策略/凭据事件（`runtime.ts:1615-1719`） |
+> | 回测执行会话 | `<workspace>/.dsh/invest/strategies/<slug>/sessions/<session>/` | `result.json`（`schemaVersion: 1`、`data` 数据窗口、`metrics` 指标、`lastTransactionSeq`，`runtime.ts:374-400`）+ `transaction.csv` / `position.csv` / `events.jsonl`（`journal.ts` 的 `JournalKind` 三类） |
 >
 > 两条路都**不写** `fills` / `holdings` 表 —— 与 §9.4 的结论一致，但**不是**靠
 > `backtestRuns.results.fills` 实现的（那张表不存在）。
@@ -1725,7 +1725,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 |---|---|---|
 | **BU-1** | **列表页在 `main`（全局、不需要 owner，它只读历史）；"跑一次"与"详情"留在会话作用域的席位**（那里有 `sessionId`，作业 owner = 该会话） | 这是 §10.3 的候选 **(b) + 第四条推断**。它同时满足两个约束：**全局回测历史**（跨会话可比）与**作业必须属于某个会话**（否则按 owner 分账的 `ctx.jobs` 无法启动、也没人能取消）。被排除的：全塞进右侧栏（做不出三栏并排）；只挂 `main` 且由 host 凭空决定 owner（宿主**没有**"当前会话"服务面 —— §10.3 已逐字段核过 `SessionListState`）。⚠️ 与我早前"最省"的建议（全部放会话席位）相比，这一条**更好**：它不牺牲全局历史。 |
 | **BU-2** | **已消解，不需要决定** —— 见 [§16](#16--追加2026-10结果存储改为插件化bu-2-因此消解) | 用户裁定"这部分也应该插件化，默认提供基于本地文件的存储"。于是核心 domain 只装**索引**，大块产物走**可插拔存储端口** ⇒ "一条记录会不会撑爆"这个问题不再存在。`backtestFills` 表**不建**。 |
-| **BU-3** | **回测引擎自带 `backtest` + `paper`；`live` 独立成插件** | 前两者共用同一个撮合实现、同一条数据路径（nautilus 的 `sandbox` 与 `backtest` **共用 `OrderMatchingEngine`** 但各自持有场地对象），差别只在"数据从历史来还是从实时来"；而 `live` 多出的是**凭据、审计、T3 授权**——那是量级不同的东西，不该与模拟执行器同包。 |
+| **BU-3** | **回测引擎自带 `backtest` + `paper`；`live` 独立成插件** | 前两者共用同一个撮合实现、同一条数据路径（nautilus 的 `sandbox` 与 `backtest` **共用 `OrderMatchingEngine`** 但各自持有场地对象），差别只在"数据从历史来还是从实时来"；而 `live` 多出的是**凭据、T3 授权**——那是量级不同的东西，不该与模拟执行器同包。 |
 | **BU-4** | **做成注册面，不是闭集枚举** | `queue_position`（`nt/backtest-config.rs:510-513`）证明"更细的保真档"是**真实需求**而不是理论需求。闭集意味着第三方插件想加 "L2 + 队列位置" 必须改我们；注册面则照 §5 的 `systemPrompt.section` 模式（内置档给**中央优先级表**，第三方按名字扩展）。 |
 | **BU-5** | **终局必须有定时器**（原倾向"不进 v1"**作废**） | 用户已定"**先不考虑 v1/v2，等把最终目标定下来再拆分**"。而"策略无法在两根 bar 之间醒来"会让**网格/挂单类策略根本表达不出来** —— 那是能力缺失，不是排期问题。分期时再决定它排在哪一批，但**架构上必须留位**。 |
 | **BU-6** | **`randomSeed` 可空，但 `null` 必须在界面上说出来** | 多数策略不需要它；但**悄悄给默认值会让"逐位复现"变成一句空话** —— 用户以为可复现，实际每次不同（不设种子时 nautilus 走 **OS 熵**，见 §8.2）。所以：字段可空 + 界面上显式标注"本次结果不可逐位复现"。 |

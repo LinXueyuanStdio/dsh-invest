@@ -911,7 +911,6 @@ export const DICT_EN = {
   'trading.account.testFailed': 'Connection test failed.',
 
   'activity.refresh': 'Refresh',
-  'activity.audit': 'Audit',
   'activity.empty': 'No records yet.',
 
 
@@ -1160,7 +1159,7 @@ export const DICT_EN = {
   'trading.account.edit': 'Edit account',
   'trading.account.credentialsSaved': 'Saved; leave blank to keep',
   'trading.account.envDefault': 'Leave blank to read environment variable {env}',
-  'trading.account.secretsNote': 'Secrets are owned by the executor\'s credential store (the official DSH store, or an environment/record chosen by the provider) and never enter account files, journals, or audits.',
+  'trading.account.secretsNote': 'Secrets are owned by the executor\'s credential store (the official DSH store, or an environment/record chosen by the provider) and never enter account files or journals.',
   'trading.account.idRequired': 'Account name is required.',
   'trading.account.noExecutor': 'No executor supports this mode.',
 

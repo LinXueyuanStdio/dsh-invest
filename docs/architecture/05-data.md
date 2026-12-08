@@ -480,7 +480,7 @@ Router、湖或 mux。所以上面三条保证今天靠的是"用户给的输入
 | `<workspace>/.dsh/invest/settings.json` | 只留 proxy；首次读取时把旧的整份文件拆到全局 | ❌ |
 | `<workspace>/.dsh/invest/charts/<slug>/chart.json` | 图库：一份图一个目录；`charts/index.json` 是可重建的索引 | ❌（索引 ✅） |
 | `$DSH_HOME/invest/accounts.json` | 全机共享的账户集合（受管账户按 `connectionId` 指向全局连接） | ❌ |
-| `<workspace>/.dsh/invest/{strategies,allocations}.json`、`audit.jsonl` | 策略、分配；工作区级审计流水（追加） | ❌ |
+| `<workspace>/.dsh/invest/{strategies,allocations}.json` | 策略、分配 | ❌ |
 | `<workspace>/.dsh/invest/executor-sessions/<id>/` | 每个执行会话：`session.sqlite`、`checkpoint.json`、`result.json`、`position.csv`、`transaction.csv`、`events.jsonl`、`session.log` 等 | ❌ |
 | `$DSH_HOME/invest/cache/bars.sqlite` | 行情滚动缓存（全局一份）：按 `(symbol,source,tf,t)` 保留最近 20 000 根。**写者是 live recorder，读路径只读、不回填**（I-09） | ✅（上游重拉） |
 | `$DSH_HOME/invest/lake/` | 行情湖（全局一份）：`part-*.parquet` + `_state/invest.sqlite`（权威状态）+ `_cache/`（可重建索引/热表） | ⚠️ `_cache` ✅；part 可删但重建很贵；`_state` ❌ |

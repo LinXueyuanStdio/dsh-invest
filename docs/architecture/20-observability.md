@@ -11,7 +11,7 @@
 | **遥测事件** | 结构化、低基数的运行事实(`action.run` / `feed.request` / `client.ws.*`) | 机器读、`/telemetry` |
 | **读取面** | `GET /dsh-invest/telemetry` + `$DSH_HOME/invest/logs/*.jsonl` | 用户、CLI、agent |
 
-**不是**交易审计。`session.log` / `events.jsonl` / `session.sqlite` 仍是领域记录的权威,
+**不是**交易事实的载体。`session.log` / `events.jsonl` / `session.sqlite` 仍是领域记录的权威,
 观测层不替换它们,也不从它们派生。
 
 ## 2 · 复用参照实现(版本 `0.2.2-rc.3`)
@@ -168,7 +168,7 @@ tracer,但 `user.action` 事件会带上入站 `traceparent`,provider 拿它当 
 - `writeClientLog` 是唯一的例外:它是 HTTP 请求的落盘动作,**失败会抛**(路由折成 500)
   —— 一个说谎的诊断口比没有更糟。
 
-## 8 · 与交易审计的边界
+## 8 · 与交易事实的边界
 
 观测层记的是**运行诊断**:动作跑了多久、行情请求打到哪、WS 何时断。
 交易事实仍只写 `transaction.csv` / `events.jsonl` / `session.sqlite`。

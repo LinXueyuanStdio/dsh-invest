@@ -814,7 +814,6 @@ export const DICT_ZH = {
   'trading.account.testFailed': '测试连接失败。',
 
   'activity.refresh': '刷新',
-  'activity.audit': '审计',
   'activity.empty': '还没有记录。',
 
 
@@ -1063,7 +1062,7 @@ export const DICT_ZH = {
   'trading.account.edit': '编辑账户',
   'trading.account.credentialsSaved': '已保存；留空表示不修改',
   'trading.account.envDefault': '留空则读环境变量 {env}',
-  'trading.account.secretsNote': '密钥由执行器自己的凭据存储保管（DSH 官方凭据域，或 provider 选择的环境/记录），不进入账户文件、journal 或审计。',
+  'trading.account.secretsNote': '密钥由执行器自己的凭据存储保管（DSH 官方凭据域，或 provider 选择的环境/记录），不进入账户文件或 journal。',
   'trading.account.idRequired': '请填写账户名称。',
   'trading.account.noExecutor': '当前模式没有可用的执行器。',
 

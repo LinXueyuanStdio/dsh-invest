@@ -2007,7 +2007,7 @@ if (created) await fs.writeFile(path.join(root, '.gitignore'), '*\n', { flag: 'w
 
 | 项 | 内容 | 为什么它必须先做 |
 |---|---|---|
-| **出站 HTTP 围栏** | provider 只能经由注入的出站端口发请求（不许 `fetch` 直连） | 否则"换数据源"会绕过超时/重试/审计 |
+| **出站 HTTP 围栏** | provider 只能经由注入的出站端口发请求（不许 `fetch` 直连） | 否则"换数据源"会绕过超时/重试/凭据 |
 | **本地文件读围栏** | 现有 `ProviderPorts` 的读路径：词法 → `isFile` → `realpath` → 分隔符感知比较 | 用户文件 provider 的越权读全靠它 |
 | **本地文件写/列举/删** | **新增 `FileStorePorts`**（**独立于 `ProviderPorts`**，见 §4 [U-28](#u-28) 的裁决） | provider 只读；写能力只给文件存储 |
 | **原子写 + fsync** | rename 档 / fsync 档**分开声明**（§8.6） | 交易日志与产物的耐久要求不同 |

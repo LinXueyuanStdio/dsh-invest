@@ -7,7 +7,7 @@
 
 > 投资插件天生靠近三样危险物：**钱、凭据、外部命令**。
 > 0.1.0 的立场是"三样都不碰"。到 2026-11，**交易能力已经落进核心**
-> （执行器注册表、风控规则、审批、订单/持仓台账、执行会话、工作区审计），
+> （执行器注册表、风控规则、审批、订单/持仓台账、执行会话），
 > 所以这个立场被重新表述了一次：见 §1 的两条约束。
 > 仍然成立的是边界本身 —— **核心不存明文凭据、不实现券商协议、不 spawn 进程**；
 > 不成立的是那句太好用的概括："核心不下单"。
@@ -24,7 +24,7 @@
 | **T0** | 读公开数据 | 行情、交易日历、标的主数据 | ✅ 开 | 核心只认 manifest 契约；协议在 provider 插件（`integrations/*`） |
 | **T1** | 读用户本地数据 | 自选、设置、策略与执行会话文件 | ✅ 开 | 核心（工作区 / 全局文件；`host/storage/` 的 domain 仍在代码里，但 D-17 已决定退役） |
 | **T2** | 读用户的**凭据**或私有数据源 | 券商持仓同步、需 API key 的数据源 | ⛔ 关，需用户填/选引用 | 核心只给**接缝**；值的读写由 provider 实现（`host/trading/credentials.ts`） |
-| **T3** | **写**：下单、撤单、转账 | 券商适配器、AI 交易 | ⛔ 关，需执行会话 + 风控 + 审批 | 核心给流程（注册表/订单门/风控/审批/台账/审计）；**真实下单**在 provider 的 `execution` 切面，核心内置只有 `paper` |
+| **T3** | **写**：下单、撤单、转账 | 券商适配器、AI 交易 | ⛔ 关，需执行会话 + 风控 + 审批 | 核心给流程（注册表/订单门/风控/审批/台账）；**真实下单**在 provider 的 `execution` 切面，核心内置只有 `paper` |
 
 由此仍然成立两条约束，但措辞要按现状重写：
 
@@ -36,7 +36,7 @@
      核心把切面投影成执行器工厂（`host/invest/execution.ts:22-52`）；
      核心内置的执行器只有 paper（`host/trading/executors.ts:1-8`）。
    - ⚠️ **但"核心不下单"这句话已经不成立**：订单门、风控、审批、订单与持仓台账、
-     执行会话、审计都在核心（§4、[19](./19-risk-rules.md)）。准确的说法是
+     执行会话都在核心（[19](./19-risk-rules.md)）。准确的说法是
      "**核心不碰密钥与交易所协议**"，而不是"核心不碰订单"。
    - ⚠️ 这**不是"这个产品不做 T2/T3"** —— 能力全都要有，只是分工如上。
      留位清单见 [01 §4](./01-scope.md)：每一条能力都必须在插件架构里有位子，
@@ -142,23 +142,11 @@ provider 的 execution 实现（paper 是核心内置的模拟；testnet/live �
 
 ## 4 · 审计
 
-**这一节已经落地**（2026-11）：审计只有**工作区级**一份，append-only ——
-`<workspace>/.dsh/invest/audit.jsonl`，记**不属于任何执行会话**的事件：账户创建/修改、
-凭据更新、策略创建/删除/信号脚本变更/挂载
-（`store.append('audit.jsonl', …)`，`host/trading/runtime.ts`）。
-这些记录字段因事件而异（`account.created` / `strategy.signal.set` …），
-共同点是 `{ type, at }` + 该事件的 id。
-
-执行会话自己的订单、风控、审批与 kill switch **不在这里**：它们是执行会话事件流里的
-事件（`risk/assess`、`approval/request`、`approval/decided`、`order/*` …），
-权威存储是 `session.sqlite`。
-
-- **用户可读**，因为它是复盘的原始材料（[01 §1-C](./01-scope.md)：复盘是用户的一类任务，不是阶段）。
-  执行会话目录里的 `transaction.csv` / `position.csv` 就是给人看的台账
-  （`order-ledger.ts` 的订单行重写、`position-ledger.ts` 的持仓快照追加）。
-- **没有删除/改写 API**：审计只有 append 一条入口，核心不存在"清空审计"的路由
-  （`DELETE` 只出现在账户、策略、保护单上）。清理只能由用户显式操作文件。
-- 审计记录**不进** `tab.meta`、不进布局文档——它们是数据，不是界面状态。
+2026-12 起不再有审计文件。执行会话的订单、风控、审批与 kill switch 是 `session.sqlite`
+里的事件（`risk/assess`、`approval/request`、`approval/decided`、`order/*` …）；
+账户、策略、凭据的变更没有另存流水。复盘材料是执行会话目录里的
+`transaction.csv` / `position.csv` 与 `session.log`
+（`order-ledger.ts` 的订单行重写、`position-ledger.ts` 的持仓快照追加）。
 
 ## 5 · 版本策略
 
@@ -302,7 +290,7 @@ provider 的 execution 实现（paper 是核心内置的模拟；testnet/live �
   `full-access` / `human-approval`）、审批桥（`approval.ts` 走 `userQuestions` 优先、
   `approval` 兜底，`executor-approval-broker.ts` 支持 `auto-reject` / `auto-accept` /
   `agent` 三种超时策略）、订单/持仓台账、执行会话（`paper` / `testnet` / `live` 三种
-  `ExecutionMode`，外加 `backtest` 这一种执行会话 `kind`）、工作区审计 `audit.jsonl`。
+  `ExecutionMode`，外加 `backtest` 这一种执行会话 `kind`）。
 - ⚠️ 原文验收"**核心代码里搜不到任何下单相关符号**"**不再成立，也不该成立**。
   替代判据（可 grep）：真实券商协议与凭据读写只出现在 provider 的 `execution`
   实现里；核心内置的执行器只有 paper（`executors.ts:1-8`）。
@@ -327,12 +315,9 @@ provider 的 execution 实现（paper 是核心内置的模拟；testnet/live �
    的权威（[15 D-17](./15-cache-and-architecture.md#d-17)），所以它不再是"用户数据不丢"
    的唯一保障；② "esbuild 不做类型检查"那半件事现在由 `pnpm run typecheck`（tsc）覆盖，
    不靠这条门禁。
-2. <a id="u-14"></a>**审计的存处 → 独立 append-only 文件，不进 storage domain。**
-   审计只有工作区级一份：`<workspace>/.dsh/invest/audit.jsonl`，只放不属于任何执行会话的
-   账户/策略/凭据事件。执行会话的订单与风控事实是 `session.sqlite` 里的事件，不另写审计文件。
-
-   完整性处理：坏的**尾行**容忍（`badTail`）、中间损坏抛错（`journal.ts` 的 `parse`）。
-   ⚠️ **轮转没有实现**（没有 rotation 代码）——这是当时预判的代价，今天仍在。
+2. <a id="u-14"></a>**审计文件 → 已移除（2026-12）。**
+   执行会话的订单与风控事实是 `session.sqlite` 里的事件；账户/策略/凭据变更不再落审计流水。
+   journal 读取仍按「坏的尾行容忍、中间损坏抛错」处理（`journal.ts` 的 `parse`）。
 3. **T3 的确认粒度 → 两者都要，默认逐次。**
    `human-approval` 规则把**每一单**变成 `ask`（`host/trading/risk.ts:237-267`），
    `full-access` 规则不 ask（`:225-230`）；规则与硬上限在**执行会话创建时冻结**

@@ -200,7 +200,7 @@ request = (instrument, resolution, asOf, fields)
 
 | 能力 | 该由谁做 | 架构里留的位子 | 状态 |
 |---|---|---|---|
-| **下单 / 实盘执行** | broker 适配插件（T3） | `ProviderKind` 已含 `broker`；manifest 的 `execution` 切面 + [11 §2](./11-layering.md) 的执行器契约；[07 §1.1](./07-trust-and-roadmap.md) 的人机回环 + 审计；订单状态机与审计 replay（[10 §3.6](./10-reference-review.md)） | ✅ 核心 host 已有订单门 / 账本 / 风控 / 审批 / 对账 / 审计（[`host/trading`](../../packages/dsh-invest/src/host/trading/)）；真实下单在 provider 执行器里 |
+| **下单 / 实盘执行** | broker 适配插件（T3） | `ProviderKind` 已含 `broker`；manifest 的 `execution` 切面 + [11 §2](./11-layering.md) 的执行器契约；[07 §1.1](./07-trust-and-roadmap.md) 的人机回环；订单状态机与 replay（[10 §3.6](./10-reference-review.md)） | ✅ 核心 host 已有订单门 / 账本 / 风控 / 审批 / 对账（[`host/trading`](../../packages/dsh-invest/src/host/trading/)）；真实下单在 provider 执行器里 |
 | **模拟盘（paper）** | 核心 host 的第二种执行方式 | 同一套策略 / `ExecutorSession` / 账本；实时侧的 `TradingExecutor`（`paper` / `testnet` / `live`）与历史侧的 `BacktestEngine` 分开（[11 §2](./11-layering.md)） | ✅ 核心内置 paper（`host/trading/executors.ts`），执行会话 `kind: 'paper'` |
 | **回测** | **核心 host**（不是插件包） | [`host/backtest`](../../packages/dsh-invest/src/host/backtest/) 的 `backtest.run` / `backtest.engines` / `backtest.estimate` host 动作 + `ctx.investBacktestEngines` 注册面 | ✅ 已落地：工作区 CSV/JSONL 进、确定性 `result.json` 出；内置引擎覆盖已注册 venue |
 | **AI 交易 / 策略生成** | **没有独立包**；若做，是消费核心服务面的策略生成插件 | 策略是**文件**：`strategies/<slug>/strategy.md` + `signal.pine` / `signal.json`（`host/trading/`）；验证走 `backtest.*`，执行走执行器 | ⚠️ 位子在，无实现（数据形态的策略已落地；代码形态是超集，见 [11 §8](./11-layering.md)） |
@@ -217,7 +217,7 @@ request = (instrument, resolution, asOf, fields)
 **只有两条是真的不变量** —— 而它们不是"非目标"，是**信任模型本身**：
 
 1. **核心不落盘 provider 明文密钥、不直接向交易所发单。** T2/T3 的真实下单在 provider
-   执行器里，且必须走凭据服务 + 显式授权 + 审计；**护栏（风控规则、审批、账本、对账）
+   执行器里，且必须走凭据服务 + 显式授权；**护栏（风控规则、审批、账本、对账）
    在核心 host**。**架构为它们留了完整位子**，核心缺的从来不是能力而是"该由谁做"。
 2. **核心不执行外部命令。** 需要执行外部程序的插件自己走宿主能力，核心不为它代劳。
 

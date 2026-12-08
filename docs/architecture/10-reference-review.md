@@ -289,8 +289,8 @@ interface Evidence {
 3. **`DataSource` 的形状**（`infra/data/market.ts:13-17`）+ 秒→毫秒归一 —— 比 `if` 链好一个量级。
    **抄形状，但必须补** `Instrument`/`Listing`/`Resolution`/`asOf` 与**声明式 capability**
    （用能力查询表达"不支持"，而不是抛错）。
-4. **订单状态机 + 审计事件 + replay**（`infra/oms/lifecycle.ts`）→ 执行子插件的正确内核，
-   天然可审计可测。进 [11 §2](./11-layering.md) 的账本与 [07 §4](./07-trust-and-roadmap.md) 的审计。
+4. **订单状态机 + 事件 + replay**（`infra/oms/lifecycle.ts`）→ 执行子插件的正确内核，
+   天然可测。进 [11 §2](./11-layering.md) 的账本与 [07](./07-trust-and-roadmap.md) 的执行会话。
 5. **`RiskRule` 组合 + 单一闸门** → 换成核心服务面的 `register(rule)`。
 6. **把契约写成可被模型加载的 skill**（它的 `skill/quant-research/SKILL.md` 里写着
    无未来函数 / 等长对齐 / 禁止随机 K 折 / Deflated Sharpe）。

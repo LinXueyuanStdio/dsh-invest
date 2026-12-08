@@ -10,7 +10,7 @@ executor 会话的只读展示层：`dsh-invest-executor-session-ui` 的对话/�
 
 ## 不变量
 
-- `ApprovalThread` 永远没有按钮；聊天里出现第二个决定入口会让审计出现两条路径。`ApprovalRequest` 的按钮在 `busy` 或 `view.outcome` 之后禁用或消失。这两条分别由 `tests/approval-thread.spec.tsx` 与 `tests/approval-request.spec.tsx` 钉住。
+- `ApprovalThread` 永远没有按钮；聊天里出现第二个决定入口会让同一张单出现两条决定路径。`ApprovalRequest` 的按钮在 `busy` 或 `view.outcome` 之后禁用或消失。这两条分别由 `tests/approval-thread.spec.tsx` 与 `tests/approval-request.spec.tsx` 钉住。
 - `collapseThread` 的语义是「位置取首次出现，内容取最后一条」（`out[index] = item`）。别改成过滤旧条目或重新排序；`tests/thread.spec.tsx` 只断言审批数量与种类顺序，位置语义只由这段实现保证。
 - 结果文案的优先级（`pending` / `claimed` 先于 `result`）只在 `ActionCard.resultLine` 里；status 与 result 同时存在时以 status 为准。测试只钉了 pending 与 rejected 两态。
 - `ACTION_LABELS` 是跨包出口：`dsh-invest-executor-session-ui` 的 `ChatView` 直接以 `ACTION_LABELS[name] ?? '交易动作'` 取标题。删 key 或改中文会同时改掉对话气泡，且不会在本包测试里报错。

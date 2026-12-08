@@ -28,7 +28,7 @@
         │  · venue manifest 七切面注册面         · 窗口管理器             │
         │  · dataset / scene / providerConfig    · nav 一级页面 / 页面栈   │
         │  · 选源路由 + 行情湖 + bars.sqlite      · 图表接缝 + 标的详情     │
-        │  · 交易 / 回测 / 风控 / 审批 / 审计      · 外壳：右栏 tab + 左栏面板 │
+        │  · 交易 / 回测 / 风控 / 审批            · 外壳：右栏 tab + 左栏面板 │
         │  · `/dsh-invest/*` HTTP + `/mux` WS    · `shell.overlay` 窗口层  │
         └──────────────────────────────────────────────────────────────┘
                     ▲                                     ▲
@@ -67,7 +67,7 @@
    [`shared/market/series.ts`](../../packages/dsh-invest/src/shared/market/series.ts)）。
 10. **核心不发单、不落盘 provider 密钥**：真实下单在执行器里（核心内置通用 `paper`，
     provider 还可注册自己的 `paper` / `testnet` / `live`），密钥由 provider 自己的凭据面
-    读写；但 T3 的护栏——风控规则、审批、账本、对账与审计——在核心 host（[07](./07-trust-and-roadmap.md)）。
+    读写；但 T3 的护栏——风控规则、审批、账本与对账——在核心 host（[07](./07-trust-and-roadmap.md)）。
 
 ## 文档地图
 
@@ -79,7 +79,7 @@
 | 04 | [窗口管理器](04-window-manager.md) | 窗口模型、承载面与层叠、帧坐标与 clamp、交互写法、持久化现状、画布、非目标与未做 |
 | 05 | [数据基础架构](05-data.md) | **分层目标与当前五块**、标识模型、Parquet 湖与滚动缓存、venue manifest 契约、归一化四条铁律 |
 | 06 | [子插件契约](06-plugin-contract.md) | 注册面（window / widget / dataView / nav / pages / instrumentDetail / chart 14 接缝）、描述符、数据声明、六条红线、两种真实插件形状 |
-| 07 | [信任与路线图](07-trust-and-roadmap.md) | T0–T3 信任等级**与现在的落点**、凭据与密钥纪律、审计、版本策略、M0–M7（已落地 / 剩余） |
+| 07 | [信任与路线图](07-trust-and-roadmap.md) | T0–T3 信任等级**与现在的落点**、凭据与密钥纪律、审计文件的移除、版本策略、M0–M7（已落地 / 剩余） |
 | 08 | [工程约定](08-engineering.md) | 从参照项目**抄什么、不抄什么**，以及门禁链与反模式清单 |
 | 10 | [参照项目评审](10-reference-review.md) | 第二轮：OpenTerminal / stock-research-system / dsh-quant / nautilus_trader |
 | 11 | [层级与架构](11-layering.md) | **三段生命周期**、交易的「一套策略 × 三种执行器」、**插件层级**（核心 → 平级应用/数据源插件；回测与交易执行在核心 host） |
@@ -90,7 +90,7 @@
 | 16 | [存储证据与决策](16-storage-evidence.md) | **只记证据、不写结论**的四份调研汇总（nautilus / dsh-git / better-sidebar / stock-research-system）：容器与作用域、失败通道、密钥纪律、版本与迁移的逐条行号证据；裁决已写回 [15 §8](15-cache-and-architecture.md) |
 | 17 | [全市场数据供应：插件化与候选源](17-data-source-plugins.md) | **数据源全部插件化**（26 个已接入，一个源一个包）+ **候选包清单**（2026-11-27 复核：版本 / 许可 / 下载量 / ★ **transport 可注入**，并标"代码 / README 声称 / 未查"三档核实等级）+ **三道闸**（transport 可注入 / 依赖重量 / 许可与 ToS）+ ★ **允许插件声明需要 API_KEY 的数据源**：落点是 config 的 `role('credential-ref')` **引用名字段** + 宿主**已有的凭据缝**（`@deepseek-ai/dsh-credentials` / `-local`：`resolve` 拿值 / `describe` 永不返回值 / `<owner>/<id>` 记录，含两条必须照抄的诚实条款）+ **值与出站的关系**（核心**不可能**统一注入鉴权：POST / HMAC 签名 / socket 三类反例 ⇒ 推荐"调用点解析" + 三条先例约束）+ 现状六条缺口与接入顺序 |
 | 18 | [领域关系](18-domain-relations.md) | **策略 / 运行 / 账户 / 投资组合 / 数据源 / provider / engine 的关系**：四个平面、基数、五条不变量；**组合是账本切片的函数，不是实体**（含对账残差与敞口）；迁移对照与明确不做 |
-| 19 | [风控规则](19-risk-rules.md) | 下单风控：规则拥有硬上限与审批收口、`RiskRule` 组合、订单门与审计语义 |
+| 19 | [风控规则](19-risk-rules.md) | 下单风控：规则拥有硬上限与审批收口、`RiskRule` 组合、订单门语义 |
 | 20 | [日志与遥测](20-observability.md) | **复用宿主 `ctx.logger` 与可选 `ctx.otel`**：三层（logger / 结构化事件 / 只读快照）、文件与保留、`ctx.investTelemetry` 窄面、脱敏边界、失败纪律，以及与 `session.log` / `session.sqlite` 的分工 |
 | 21 | [预测市场数据源怎么接入](21-prediction-venues.md) | **预测市场 = `prediction` 家族 + `prediction` 资产类别**,数据面沿用 `catalog`/`history`/`snapshot`/`detail`（实现里另有 `stream`/`lake`/`quote` 与只含 paper 的 `execution`）;outcome 身份与概率语义、catalog 的 top-N、fidelity 必须细于周期、结算只做展示数据;★ **聚合器命名空间**:ccxt 注册的 venue 一律 `ccxt.<exchange>`,venue id 是公共身份、上游 id 只在 provider 内部 |
 | 22 | [A 股数据覆盖与 provider 路线图](22-data-coverage-roadmap.md) | **面够用、缺的是补宏观/期货/研报与身份模型**:26 个 provider 的现状矩阵、七个数据面 + `quote`、15 层覆盖对照、按改动半径分的 A/B/C/D 四档、provider 短名单与负清单、落地批次（2026-11-27：26 provider / 69 dataset） |

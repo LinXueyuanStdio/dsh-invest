@@ -474,7 +474,6 @@ losing them only resets a default, never loses data.)
       │  ├─ index.json            ← open tabs and the active one
       │  └─ <slug>/chart.json     ← chart document (next to chart.json.bak)
       ├─ watchlist.json           ← this workspace's watchlist (next to .bak)
-      ├─ audit.jsonl              ← workspace-level audit (account/strategy/credential changes; append-only)
       ├─ cache/                   ← on-disk market cache (delete freely; refetched upstream)
       │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
       │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
@@ -495,9 +494,7 @@ losing them only resets a default, never loses data.)
 `position.csv`. Protective orders and pending approvals also stay under
 `sessions/<slug>/`. A paper account belongs to its Executor Session: one account per Executor
 Session, created with the Executor Session, so cash/positions never leak across Executor Sessions.
-The audit trail is workspace-level only: account, strategy and credential changes go to
-`audit.jsonl` at the root, while an Executor Session's orders, risk decisions and approvals are
-events in `session.sqlite`.
+An Executor Session's orders, risk decisions and approvals are events in `session.sqlite`.
 
 **Shared across workspaces, under your home directory:**
 

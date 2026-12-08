@@ -464,7 +464,6 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
       │  ├─ index.json            ← 开着哪些 tab、当前是哪张
       │  └─ <slug>/chart.json     ← 图文档（旁边是 chart.json.bak）
       ├─ watchlist.json           ← 这个工作区的自选（旁边是 .bak）
-      ├─ audit.jsonl              ← 工作区级审计（账户/策略/凭据变更；只追加）
       ├─ cache/                   ← 行情落盘缓存（可随手删，上游重拉）
       │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
       │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
@@ -484,7 +483,6 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 `checkpoint.json`，订单与持仓的**历史**在 `transaction.csv` / `position.csv`；
 保护单与待审批也在 `sessions/<slug>/` 里。paper 账户跟着 Executor Session 走：
 一个 Executor Session 一个纸面账户（创建 Executor Session 时生成），所以每条 Executor Session 的现金/持仓都独立，互不继承。
-审计只有工作区级一份：账户、策略、凭据这类变更写在根目录的 `audit.jsonl`；
 执行会话的订单、风控与审批是 `session.sqlite` 里的事件。
 
 **跨工作区共用的在 home 下：**

@@ -42,7 +42,7 @@ tests/                    describeVenue + 假端口的行为用例
 两条先记住的边界：
 
 1. **provider 不 value-import 核心**（`dsh-invest/identity` 是唯一值例外）。两份核心会各持一份注册表，症状是「注册成功但界面没有」。
-2. **出站只走宿主给的端口**（`EgressPort` / `ExecutorScope.egress` / `ports.fetchJson`）。自己 `fetch` 会绕过代理、缓存、限流与审计。
+2. **出站只走宿主给的端口**（`EgressPort` / `ExecutorScope.egress` / `ports.fetchJson`）。自己 `fetch` 会绕过代理、缓存与限流。
 
 注册一律挂在 `ctx.effect` 的 disposer 上；HMR 后第二次激活不能抛 `already registered`。
 

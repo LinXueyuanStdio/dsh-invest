@@ -23,7 +23,6 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `account.update` | host | display | mutable | 改一个交易账户 |
 | `allocation.list` | host | display | pure | 读归因表 |
 | `allocation.replace` | host | display | mutable | 整表替换归因 |
-| `audit.list` | host | headless | pure | 读审计流水 |
 | `backtest.engines` | host | headless | pure | 列出已注册的回测引擎（含它们覆盖的数据源） |
 | `backtest.estimate` | host | headless | pure | 估算一组数据源的回测成本（费用/滑点） |
 | `backtest.run` | host | headless | mutable | 在工作区文件上跑一次回测,写出 result.json 并把报告追加进指定图的 chart.json（缺省是当前图） |
