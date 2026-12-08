@@ -206,13 +206,13 @@ test.describe('US-2 首页发现卡片', () => {
     await expect.poll(async () => today.locator('[data-today-index]').count(), { timeout: 30_000 })
       .toBeGreaterThan(0);
     /*
-     * 帧缓存真的写进了浏览器 IndexedDB(`dsh-invest:frames`):卡片的帧由核心
+     * 缓存真的写进了浏览器 IndexedDB(`dsh-invest:datasets`):卡片的数据由核心
      * 批量落盘,下一轮页面启动用同一份先出数据。这里只断言这条 dataset 在表里,
      * 不绑定载荷内容。
      */
     await expect.poll(async () => page.evaluate(async () => {
       const open = new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('dsh-invest:frames');
+        const request = indexedDB.open('dsh-invest:datasets');
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });

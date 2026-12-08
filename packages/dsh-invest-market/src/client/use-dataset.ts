@@ -6,7 +6,7 @@
  * 1. **只订阅一次**：`data.subscribe` 返回的句柄在卸载时调用；`retry` 换一个
  *    nonce 重新订阅，而不是在旧句柄上反复 `refresh`（down 之后刷新不一定能复活）。
  * 2. **先吃快照**：先看 store 里这一帧（同一会话里另一张卡刚收到的），再看核心
- *    帧缓存（IndexedDB）里的上一帧 —— 重开页面时**第一次渲染**就要有数据，不能
+ *    缓存（IndexedDB）里的上一份数据 —— 重开页面时**第一次渲染**就要有数据，不能
  *    先闪骨架。缓存帧标 `cached + stale`，第一帧推送到了就覆盖。
  * 3. **没有帧要说出来**：12s 没收到第一帧就转 error 并给 `retry`；订阅**不**拆，
  *    下一帧到达时自己恢复。
@@ -129,7 +129,7 @@ function paramsKey(params: Readonly<Record<string, unknown>> | undefined): strin
  * @param id - dataset id 或场景 id。
  * @param params - 参数。
  * @param scene - id 是场景时走 `data.scene` 的旧值。
- * @returns 可直接画的数据态；没有旧帧时 undefined。
+ * @returns 可直接画的数据态；没有旧数据时 undefined。
  */
 function seedOf<T>(
   data: InvestDataApi,
@@ -147,7 +147,7 @@ function seedOf<T>(
       }, true);
     }
   } catch {
-    /* peek 是缓存读；失败只当没有旧帧 */
+    /* peek 是缓存读；失败只当没有旧数据 */
   }
   return undefined;
 }
@@ -158,7 +158,7 @@ function seedOf<T>(
  * @param id - `<plugin>:<local>` 的 dataset id。
  * @param params - 参数；缺省 `{}`。
  * @param nonce - 外部刷新信号；变化时重新订阅。
- * @param options - `enabled: false` 时**不订阅、不读旧帧**（模块被设置隐藏）；
+ * @param options - `enabled: false` 时**不订阅、不读旧数据**（模块被设置隐藏）；
  *   `visible: false` 时暂停订阅但保留画面（分类页不可见）；`scene: true` 表示
  *   id 是场景，走 `data.scene`。
  * @returns 数据态 + `retry`。
@@ -267,7 +267,7 @@ export function useDataset<T>(
       setState(next);
     };
 
-    /** 历史数组写历史库；标量帧由核心帧缓存自己落盘。 */
+    /** 历史数组写历史库；标量数据由核心缓存自己落盘。 */
     const remember = (data: unknown): void => {
       options.history?.write(data);
     };

@@ -204,7 +204,7 @@ describe('榜单面板', () => {
     expect(mounted.text()).toContain(DICT_ZH['ranking.allLoaded'].replace('{count}', '25'));
   });
 
-  it('先吃持久层的旧帧，再被第一帧覆盖', async () => {
+  it('先吃持久层的旧数据，再被第一帧覆盖', async () => {
     const fake = makeData({
       peek: () => ({
         data: { items: [{ id: 'cached', name: '缓存行', changePct: 1.2 }] },
@@ -222,7 +222,7 @@ describe('榜单面板', () => {
     expect(mounted.text()).toContain('实时行');
   });
 
-  it('场景身份没有旧帧时，读兜底 dataset 身份的旧帧', async () => {
+  it('场景身份没有旧数据时，读兜底 dataset 身份的旧数据', async () => {
     const fake = makeData({
       peek: (dataset) => (dataset === 'demo:rows'
         ? {

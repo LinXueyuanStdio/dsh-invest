@@ -680,7 +680,7 @@ describe('场景解析', () => {
 });
 
 describe('缓存', () => {
-  it('先渲染持久层的旧帧(带 stale),推送到达后覆盖', async () => {
+  it('先渲染持久层的旧数据(带 stale),推送到达后覆盖', async () => {
     vi.useFakeTimers();
     const data = makeData({
       peek: (dataset) => (dataset === 'x:y'
@@ -702,7 +702,7 @@ describe('缓存', () => {
     expect(mounted.text()).toBe('ready:{"n":1}:5');
   });
 
-  it('订阅报错不抹掉已经画出来的旧帧,只把它标旧', async () => {
+  it('订阅报错不抹掉已经画出来的旧数据,只把它标旧', async () => {
     vi.useFakeTimers();
     const data = makeData({
       peek: () => ({ data: { n: 0 }, asOf: 1, stale: true }),
@@ -721,7 +721,7 @@ describe('缓存', () => {
     expect(mounted.text()).toBe('ready:{"n":0}:1:stale:cached');
   });
 
-  it('实时帧先到时，迟到的旧帧不覆盖它', async () => {
+  it('实时帧先到时，迟到的旧数据不覆盖它', async () => {
     vi.useFakeTimers();
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });

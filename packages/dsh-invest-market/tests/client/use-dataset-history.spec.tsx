@@ -41,7 +41,7 @@ function Probe(props: { data: InvestDataApi; history: DatasetHistory }) {
 }
 
 describe('useDataset history', () => {
-  it('旧帧先画，hydrate 后替换', async () => {
+  it('旧数据先画，hydrate 后替换', async () => {
     const history: DatasetHistory = {
       strip: (data) => data,
       hydrate: vi.fn(async () => ({ n: 2 })),

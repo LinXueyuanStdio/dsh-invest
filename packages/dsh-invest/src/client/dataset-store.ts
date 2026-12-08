@@ -24,10 +24,10 @@
 import { canonicalParams, type DatasetEvent, type DatasetVia } from '../shared/invest/dataset.ts';
 import type { DataError } from '../shared/market/result.ts';
 import {
-  createIdbFramePersistence,
-  type FramePersistence,
-  type FrameRecord,
-} from './frame-persistence.ts';
+  createIdbDatasetCachePersistence,
+  type DatasetCachePersistence,
+  type DatasetCacheRecord,
+} from './dataset-cache-persistence.ts';
 import type {
   DataStream,
   DatasetDataHandler,
@@ -55,12 +55,12 @@ export interface DatasetStoreOptions {
   /** 旧值最多保留多少个 key；缺省 50。 */
   readonly maxKeys?: number;
   /**
-   * 帧持久面；缺省 IndexedDB，`null` 关闭（测试/隐私模式）。
+   * 缓存持久面；缺省 IndexedDB，`null` 关闭（测试/隐私模式）。
    *
    * 它只做「页面重开先有东西可画」：读不到就退回内存，不参与订阅与重试。
    */
-  readonly persistence?: FramePersistence | null;
-  /** 持久化写回延迟（毫秒）；缺省 250，测试可设 0。 */
+  readonly persistence?: DatasetCachePersistence | null;
+  /** 缓存写回延迟（毫秒）；缺省 250，测试可设 0。 */
   readonly persistenceDelayMs?: number;
   /** 时钟（测试注入）；缺省 `Date.now`。 */
   readonly now?: () => number;
@@ -112,7 +112,7 @@ export interface DatasetStore {
   /** 页面/market 连接状态；dataset 订阅自己的状态在 `subscribe` 的 `onStatus` 上。 */
   status(): StreamStatus;
   /**
-   * 持久层的旧帧读进内存的那一次；要吃上次页面留下的帧，先等它。
+   * 缓存里的旧数据读进内存的那一次；要吃上次页面留下的数据，先等它。
    *
    * `peek` 不阻塞，只返回此刻已经到内存的帧。没有持久层时立即 resolve。
    */
@@ -188,11 +188,11 @@ function keyOf(via: DatasetVia, id: string, params: unknown): string {
  */
 const FIRST_FRAME_TIMEOUT_MS = 12_000;
 
-/** 持久化写回延迟：一屏卡片几乎同时出帧时只写一次。 */
+/** 缓存写回延迟：一屏卡片几乎同时出数据时只写一次。 */
 const PERSIST_DELAY_MS = 250;
 
-/** 一份已读进内存的旧帧。 */
-interface CachedFrame {
+/** 一份已读进内存的旧数据。 */
+interface CachedDataset {
   readonly event: DatasetEvent;
   readonly savedAt: number;
   readonly version?: number;
@@ -211,13 +211,13 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   const now = options.now ?? (() => Date.now());
   const persistence = options.persistence === null
     ? undefined
-    : (options.persistence ?? createIdbFramePersistence());
+    : (options.persistence ?? createIdbDatasetCachePersistence());
 
   const entries = new Map<string, Entry>();
-  /** 持久层读进内存的旧帧；`peek` 的第二次机会。 */
-  const cached = new Map<string, CachedFrame>();
+  /** 缓存读进内存的旧数据；`peek` 的第二次机会。 */
+  const cached = new Map<string, CachedDataset>();
   let disposed = false;
-  const pendingFrames = new Map<string, FrameRecord>();
+  const pendingRecords = new Map<string, DatasetCacheRecord>();
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   /** dataset id → 落盘前转换（不常驻，按需注册；见 `setSnapshotTransform`）。 */
   const snapshotTransforms = new Map<string, (data: unknown) => unknown>();
@@ -231,8 +231,8 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   /** 没有需求（listener）也没有句柄的条目。 */
   const idle = (entry: Entry): boolean => entry.consumers.size === 0 && entry.handle === undefined;
 
-  /** 一条持久记录 → 投递帧；盘上那份一律标旧。 */
-  const eventOf = (record: FrameRecord): DatasetEvent => ({
+  /** 一条持久记录 → 投递数据；盘上那份一律标旧。 */
+  const eventOf = (record: DatasetCacheRecord): DatasetEvent => ({
     data: record.data,
     asOf: record.asOf,
     stale: true,
@@ -241,10 +241,10 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     ...(record.version === undefined ? {} : { version: record.version }),
   });
 
-  /** 把持久层的旧帧读进内存；失败只当没有缓存。 */
+  /** 把缓存里的旧数据读进内存；失败只当没有缓存。 */
   const hydrate = async (): Promise<void> => {
     if (persistence === undefined) return;
-    let loaded: readonly FrameRecord[];
+    let loaded: readonly DatasetCacheRecord[];
     try {
       loaded = await persistence.load();
     } catch {
@@ -265,25 +265,25 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   const readyPromise = hydrate();
 
   /** 写回一批；失败静默（缓存是可丢的加速层）。 */
-  const flushFrames = (): void => {
+  const flushRecords = (): void => {
     flushTimer = undefined;
-    if (persistence === undefined || pendingFrames.size === 0) return;
-    const batch = [...pendingFrames.values()];
-    pendingFrames.clear();
+    if (persistence === undefined || pendingRecords.size === 0) return;
+    const batch = [...pendingRecords.values()];
+    pendingRecords.clear();
     void persistence.write(batch).catch(() => undefined);
   };
 
   const scheduleFlush = (): void => {
     if (persistence === undefined || disposed || flushTimer !== undefined) return;
-    flushTimer = setTimeout(flushFrames, options.persistenceDelayMs ?? PERSIST_DELAY_MS);
+    flushTimer = setTimeout(flushRecords, options.persistenceDelayMs ?? PERSIST_DELAY_MS);
   };
 
-  /** 记一帧到持久层；落盘前应用注册过的转换。 */
+  /** 记一条到缓存；落盘前应用注册过的转换。 */
   const persist = (key: string, entry: Entry, event: DatasetEvent): void => {
     if (persistence === undefined || disposed) return;
     const transform = snapshotTransforms.get(entry.dataset);
     const data = transform === undefined ? event.data : transform(event.data);
-    pendingFrames.set(key, {
+    pendingRecords.set(key, {
       key,
       via: entry.via,
       dataset: entry.dataset,
@@ -334,16 +334,16 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   };
 
   /**
-   * 记下这一 key 的最新一帧，并按上限裁旧值。
+   * 记下这一 key 的最新数据，并按上限裁旧值。
    *
-   * 裁剪是惰性的（只在有帧/被 `peek` 时做），所以这里没有清理定时器；`last` 数量
+   * 裁剪是惰性的（只在有数据/被 `peek` 时做），所以这里没有清理定时器；`last` 数量
    * 永远不超过 `maxKeys`，内存不会随「看过多少张卡」增长。
    */
   const remember = (key: string, entry: Entry, event: DatasetEvent): void => {
     const previous = cached.get(key);
     /*
-     * provider / 场景升版后，旧形状的帧不能再回放：首帧带着新版本到达时，
-     * 把内存与持久层里的旧帧一起丢掉。版本缺席（老宿主）时不做判断。
+     * provider / 场景升版后，旧形状的数据不能再回放：首帧带着新版本到达时，
+     * 把内存与缓存里的旧数据一起丢掉。版本缺席（老宿主）时不做判断。
      */
     if (event.version !== undefined && previous?.version !== undefined && previous.version !== event.version) {
       cached.delete(key);
@@ -392,7 +392,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   /**
    * 为一份身份开一条宿主订阅。
    *
-   * 帧先记进 `last` 再分发：某个 listener 抛错不该让「这一 key 的旧值」停在上一帧。
+   * 数据先记进 `last` 再分发：某个 listener 抛错不该让「这一 key 的旧值」停在上一帧。
    */
   const openHandle = (key: string, entry: Entry): void => {
     if (disposed || entry.handle !== undefined || entry.consumers.size === 0) return;
@@ -621,7 +621,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       disposed = true;
       if (flushTimer !== undefined) clearTimeout(flushTimer);
       flushTimer = undefined;
-      flushFrames();
+      flushRecords();
       for (const entry of entries.values()) {
         cancelRelease(entry);
         stopHandle(entry);

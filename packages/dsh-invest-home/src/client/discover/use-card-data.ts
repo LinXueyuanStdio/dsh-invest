@@ -17,7 +17,7 @@
  *    `stale`;没有任何状态帧时,`asOf` 超过 {@link staleAfterMs} 也由本地定时器
  *    翻成 `stale`。别把「断线前最后一帧」冒充成刚取到的行情(spec §8.7/§9.2)。
  * 6. **先吃快照,再等推送。** 页面重开时订阅要从 300ms 防抖之后才开始,而核心的
- *    帧缓存里存着上次看到的那一帧;`ready` 之后先把它画出来(标 `cached`/`stale`),
+ *    缓存里存着上次看到的那一份数据;`ready` 之后先把它画出来(标 `cached`/`stale`),
  *    第一帧到了就覆盖。缓存不是第二条读路径:取数仍然只有推送。
  *
  * 这里不轮询、不直接向上游取数。
@@ -251,7 +251,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
   }
 
   /*
-   * 先吃持久层的上一帧，再等推送。页面账本从 IndexedDB 读旧帧是异步的；
+   * 先吃缓存里的上一份数据，再等推送。页面账本从 IndexedDB 读旧数据是异步的；
    * `ready` 完成后 `peek` 才有种子。已经在画的实时帧优先，绝不用更旧的快照覆盖它。
    */
   useEffect(() => {
