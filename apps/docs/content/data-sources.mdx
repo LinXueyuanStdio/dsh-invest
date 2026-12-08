@@ -71,3 +71,5 @@ description: 启用行情源、填凭据、设置代理，以及读不到数据�
 工作区里的投资数据都在 `<workspace>/.dsh/invest/`：设置、账户、策略（`strategies/<slug>/`）、图表（`charts/<slug>/chart.json`）、自选与客户端诊断 `client.log`。行情缓存 `cache/` 是派生文件，可以随手删。
 
 跨工作区共用的在 `~/.dsh/invest/`：自选 `watchlist.json`、行情湖 `lake/` 与诊断日志 `logs/`；工作区里已有 `.dsh/invest/lake/` 时，行情湖落在工作区。备份和迁移就是拷目录；交易所密钥在 DSH 官方凭据域，不在工作区里。
+
+上游条款、地区限制与下架方式见[数据源与合规](./compliance)。

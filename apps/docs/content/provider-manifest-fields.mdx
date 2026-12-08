@@ -29,5 +29,6 @@ description: 一份 venue manifest 的全部字段、类型与必填性。
 | `order` | `number` | 否 | — |
 | `plugin` | `string` | 否 | 提供它的 npm 包名（`dsh-invest-provider-fmp` 这类）。 |
 | `requiresApiKey` | `boolean` | 否 | 这条源是否需要宿主按工作区注入凭据（`HistoryQuery.credentials`）。 |
+| `symbolIcon` | `string` | 否 | 标的图标 URL 模板，占位符 `{ticker}` / `{base}`；缺省无图标。 |
 
 切面集合见 `Facets`：`catalog` / `history` / `snapshot` / `stream` / `detail` / `quote` / `lake` / `execution`。注册期校验规则见 `packages/dsh-invest/src/shared/invest/validation.ts`。

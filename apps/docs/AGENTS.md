@@ -4,11 +4,11 @@
 
 ## 内容是一层
 
-所有页面直接在 `content/` 下，**不建子目录、不建 tab、不建二级路由**。左侧栏是手写的四组（上手 / 使用 / 扩展 / 契约），顺序在 `blume.config.ts` 的 `navigation.sidebar`；`index.mdx` 是首页，也是快速开始。
+所有页面直接在 `content/` 下，**不建子目录、不建 tab、不建二级路由**。左侧栏是手写的五组（上手 / 使用 / 扩展 / 契约 / 关于），顺序在 `blume.config.ts` 的 `navigation.sidebar`；`index.mdx` 是首页，也是快速开始。
 
 内容只按读者分两类，不按目录分：
 
-- 用户向：`index` / `data-sources` / `charts` / `watchlist` / `trading` / `faq`。只写「装什么、点什么、看到什么、出错怎么办」。
+- 用户向：`index` / `data-sources` / `charts` / `watchlist` / `trading` / `faq` / `privacy` / `compliance`。只写「装什么、点什么、看到什么、出错怎么办」。
 - 开发者向：`extend` / `provider-*` / `chart-provider` / `page-tabs` / `testing` / `publishing`。必须能照着做：契约、字段、可复制命令、预期输出；provider 页保持五段：`## 目标` / `## 要改哪些文件` / `## 契约` / `## 失败与重试` / `## 验证`。
 
 `internal`（superpowers、mvp 设计稿）不在本站范围。

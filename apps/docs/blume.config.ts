@@ -35,6 +35,7 @@ export default defineConfig({
         label: "契约",
         items: ["/venues", "/provider-manifest-fields", "/actions", "/http-routes", "/config"],
       },
+      { label: "关于", items: ["/privacy", "/compliance"] },
     ],
   },
   deployment: {

@@ -58,7 +58,8 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 
 ## 🗺️ 代码在哪
 
-仓库里有四个包：核心 + 三个子插件（自选 / Pine / 腾讯数据源）。核心是**双半插件**：
+仓库分三类包：核心 `packages/dsh-invest`、应用子插件 `packages/dsh-invest-*` 与数据源 / 交易所
+接入 `integrations/dsh-invest-provider-*`。核心是**双半插件**：
 `src/index.ts` 是 host 半（路由、行情、存储、订单门、执行器），`src/client/index.ts` 是浏览器半（窗口、图表、工作台）。
 
 | 路径（相对 `packages/dsh-invest`） | 是什么 |
@@ -84,6 +85,7 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 - 提交信息说清**为什么**，中英文都行；只写「更新 X」等于没写。
 - PR 里附上 `pnpm run check:all` 的结果；界面改动附一张右侧栏截图，能省掉很多来回。
 - 安全漏洞走[私密报告](https://github.com/LinXueyuanStdio/dsh-invest/security/advisories/new)，不要开公开 issue。
+- **贡献许可**：提交 PR 即表示你同意该贡献按本仓库的 MIT 许可发布（`packages/dsh-invest-pine` 的改动按 AGPL-3.0-only）。不需要单独签 CLA；如果机构要求，请在 PR 里说明。
 
 ## 📦 发布
 
@@ -92,8 +94,7 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 `dsh-invest-asset`、全部 `dsh-invest-provider-*`，以及开箱装组合包
 `dsh-invest-workbench`。**顺序不是人记的,是算出来的。**
 
-一条链四步（`scripts/release.mjs`，判据抄自
-`references/deepseek-harness` 的 `scripts/release/`）：
+一条链四步（`scripts/release.mjs`；判据与用例在 `scripts/release/`，由 `release:test` 钉住）：
 
 | 命令 | 做什么 | 要什么 |
 |---|---|---|
@@ -161,6 +162,6 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 
 - [AGENTS.md](./AGENTS.md) —— 改动者的约定：验证链分工、注入判据、数据态、i18n、设置、样式
 - [COMPATIBILITY.md](./COMPATIBILITY.md) —— 兼容性决定、locale 协议、已接受的限制
-- [`docs/architecture/`](./docs/architecture/) —— 19 篇设计文档；动手前先看 09（决策）与 08（工程）
+- [`docs/architecture/`](./docs/architecture/) —— 架构设计文档；动手前先看 08（工程）与对应主题篇
 - [README.md](./README.md) / [README.en.md](./README.en.md) —— 改了功能记得同步
 - [`packages/dsh-invest/CHANGELOG.md`](./packages/dsh-invest/CHANGELOG.md) —— 已发布的版本记录

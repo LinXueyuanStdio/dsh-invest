@@ -29,8 +29,10 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `chart.add_drawing` | host | display | mutable | 加一条画线并保存(后台可执行;用户打开图表页即可看到) |
 | `chart.apply_script` | host | display | mutable | 把脚本指标加到图上并保存(后台可执行;用户打开图表页即可看到) |
 | `chart.bars` | host | headless | pure | 读最近 N 根 K 线(画线找锚点用) |
+| `chart.close_intraday` | host | display | mutable | 从分时回到进入前的画法与周期(后台可执行;用户打开图表页即可看到) |
 | `chart.get_state` | host | headless | pure | 读取图表状态(文档、revision、数据来源) |
 | `chart.list` | host | headless | pure | 列出这个工作区的所有图(含当前图与开着的标签) |
+| `chart.open_intraday` | host | display | mutable | 切到分时(1 分钟 + dsh-intraday 画法)并保存(后台可执行;用户打开图表页即可看到) |
 | `chart.remove_drawing` | host | display | mutable | 删一条画线(后台可执行;用户打开图表页即可看到) |
 | `chart.run_script` | host | headless | pure | 在当前图上运行脚本并返回投影(用宿主行情与指标引擎) |
 | `chart.screenshot` | client | render | pure | 截取当前图表(PNG,供 agent 查看) |
@@ -63,14 +65,17 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `download.storage` | host | display | pure | 行情湖存储占用、按市场与压实候选 |
 | `download.symbols` | host | display | pure | 搜索/翻页一个市场的标的 |
 | `download.wait` | host | headless | pure | 短轮询直到 Intent 达到目标状态（超时返回 reached:false） |
-| `executor.actions` | host | display | pure | 列出执行会话里的 action |
+| `executor.actions` | host | headless | pure | 列出执行会话里的 action（默认摘要） |
 | `executor.create` | host | display | mutable | 创建一个新的执行会话 |
-| `executor.inbox` | host | display | pure | 列出执行会话的待处理 action |
+| `executor.events` | host | headless | pure | 读执行会话的原始事件（已脱敏） |
+| `executor.inbox` | host | headless | pure | 列出执行会话的待处理 action |
 | `executor.link` | host | display | mutable | 把执行会话链接到 agent session |
 | `executor.list` | host | headless | pure | 列出已注册执行器（含模式与凭据字段） |
+| `executor.market` | host | headless | pure | 读一个标的的现价与合约规格（只读） |
+| `executor.paths` | host | headless | pure | 读执行会话的落盘路径（sqlite/锁） |
 | `executor.reconcile` | host | display | pure | 与 venue 对账一个执行会话 |
 | `executor.sessions` | host | headless | pure | 列出新的执行会话 |
-| `executor.snapshot` | host | headless | pure | 读执行会话的完整视图 |
+| `executor.snapshot` | host | headless | pure | 读执行会话视图（默认精简） |
 | `executor.stop` | host | display | mutable | 停止一个执行会话 |
 | `executor.submit` | host | display | mutable | 提交一个执行会话 action |
 | `executor.subscribe` | host | headless | mutable | 订阅执行会话数据 |
@@ -103,7 +108,7 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `strategy.remove` | host | display | mutable | 删一个还没有执行会话的策略 |
 | `strategy.signal.get` | host | display | pure | 读策略的 Pine 信号脚本 |
 | `strategy.signal.remove` | host | display | mutable | 删策略的 Pine 信号脚本 |
-| `strategy.signal.set` | host | display | mutable | 写策略的 Pine 信号脚本（>0 多、&lt;0 空、0 平） |
+| `strategy.signal.set` | host | display | mutable | 写策略模板的 Pine 信号脚本（只影响新建执行会话） |
 | `strategy.status` | host | display | pure | 读一个策略 |
 | `strategy.update` | host | display | mutable | 改一个策略的元数据 |
 | `update.check` | host | headless | pure | 检查投资插件（提供首页的 bundle）是否有新版本 |
