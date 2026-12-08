@@ -17,7 +17,7 @@
 | `07-review.spec.ts` | 从策略列表打开 paper 会话 → 交易详情 / 订单历史 / 成交历史 | 权益与「至少需要两个样本」的曲线说明；订单/成交空态都有下一步；不是空白表 | `journey-review-trade.png`、`journey-review-orders.png`、`journey-review-fills.png` |
 | `08-hot-list.spec.ts` | 首页「热榜」→ 快速连切到最远的类目再切回 | 只预取相邻类目时，快速切换的落点仍有行 / 可见加载标签 / 可重试失败说明之一；不是空卡，也没有「数据面未就绪」这种内部词 | `journey-ranking.png` |
 | `09-template-watch.spec.ts` | 首跑 → 选 cn/watch → 模板卡「盯住一只票」→ 发送 → 600519 日线 + MA → 我的 → 价格预警 | 图里是 600519 的 `D` 周期且至少一条指标；价格预警列表里有 600519、状态 active/starting；`onboarding.json` 的 `templates` 记住已跑过的卡（需 `DSH_E2E_SCRIPTED_MODEL=1`） | `journey-template-watch.png` |
-| `10-template-paper.spec.ts` | 首跑 → 选 crypto/paper-trade → 模板卡「先纸面盘跑一周」→ 发送 → paper 会话 | 会话运行中、交易页有权益；`sessions.sqlite` 里那条会话是 paper、绑着 agent 建的策略（需 `DSH_E2E_SCRIPTED_MODEL=1`） | `journey-template-paper.png` |
+| `10-template-paper.spec.ts` | 首跑 → 选 crypto/paper-trade → 模板卡「先纸面盘跑一周」→ 发送 → paper 会话 | 会话运行中、交易页有权益；该会话目录的 `session.sqlite` 里 header 是 paper、绑着 agent 建的策略（需 `DSH_E2E_SCRIPTED_MODEL=1`） | `journey-template-paper.png` |
 | `11-template-chart.spec.ts` | 首跑 → 选 crypto/research → 模板卡「一句话出图」→ 发送 → BB + MACD + 画线 | `chart.json` 里有两条指标与一条画线（需 `DSH_E2E_SCRIPTED_MODEL=1`） | `journey-template-chart.png` |
 | `12-paper-trading.spec.ts` | 新建策略 → 策略行的「执行会话」→ 选 Binance 现货模拟盘、起始资金 10000、完全权限 → 启动 → 票据里按市价买入 0.001 BTC/USDT → 看持仓/权益/敞口 → 用持仓的「平仓」市价卖出 → 复盘订单与成交 → 停会话 | 买入后持仓是 0.001 BTC/USDT、权益仍是 10000 附近、敞口不是 0；卖出后持仓空态、敞口 0.00%、订单与成交各两条；会话库里的头是 paper、两笔 `fill/fill` 已落盘 | `us52-holding.png`、`us52-equity.png`、`us52-orders.png`、`us52-fills.png`、`us52-stopped.png` |
 | `13-workbench-states.spec.ts` | 两条：① 两执行器会话的 dock/执行器/账户/五个视图/聊天模式；② 单执行器 perp 票据的七种订单类型、买卖、只减仓、止盈止损、校验、待审批→批准/拒绝 | 执行器 all 行的 indeterminate/checked/selectionCleared；multi-executor prompt；账户筛选的 no-account 空态；三档聊天模式与折叠时机的 localStorage；七种类型的字段与 submit 禁用/启用；审批卡 pending/approved/rejected | `us53-multi-executor.png`、`us53-perp-ticket.png`、`us53-ticket-types.png`、`us53-approval.png`、`us53-approved.png` |
@@ -32,7 +32,7 @@
 6. 持仓卡出现 `0.001 BTC/USDT` 的开仓价格/标记价格/市值/PnL；「挂单」页是空态；交易页权益仍在 10000 附近，敞口不再是 0。
 7. 在持仓卡点「平仓」，票据预填一张卖出市价单：方向 sell、数量 `0.001`；确认后提交。
 8. 持仓回到空态；订单历史两条（Buy / Sell，都是 Filled），成交历史两条（都带 Fee）；交易页敞口 `0.00%`，PnL 已结算（正负由两次成交价决定）。
-9. 停止会话；读 `sessions.sqlite`，确认 header 是 paper、两笔 `fill/fill` 已落盘，状态是 stopped。
+9. 停止会话；读 `.dsh/invest/executor-sessions/<session-id>/session.sqlite`，确认 header 是 paper、两笔 `fill/fill` 已落盘，状态是 stopped。
 
 ### US-53 的状态覆盖
 
