@@ -50,6 +50,14 @@ const EMPTY_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
 /** 涨幅只取这一个字段，别把走势也拖下来。 */
 const QUOTE_FIELDS = ['pct'] as const;
 
+/**
+ * 一次报价最多几只。
+ *
+ * 核心的 `WATCHLIST_LIMITS.quoteBatch` 是 500，超了整批 400；子插件不能 value-import
+ * 核心常量，所以在这里留同一个数并分批，别让「全部 800 只」直接没有涨幅。
+ */
+const QUOTE_BATCH = 500;
+
 const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init);
 
 /**
@@ -123,19 +131,28 @@ export function NavGroupsPopover(props: NavGroupsPopoverProps): ReactElement {
       sessionId: () => sessionId,
       workspace: () => workspace,
     });
-    void api.quotes(scope, missing.map((item) => ({
+    const targets = missing.map((item) => ({
       venue: item.venue,
       ticker: item.ticker,
       ...(item.market === undefined ? {} : { market: item.market }),
-    })), QUOTE_FIELDS).then((result) => {
-      if (!alive || !result.ok) return;
+    }));
+    void (async () => {
       const merged = new Map(seed);
-      for (const quote of result.quotes) merged.set(quote.key, quote);
+      let found = false;
+      // 串行分批：万行自选不该为一次悬停并发几十条报价请求。
+      for (let at = 0; at < targets.length; at += QUOTE_BATCH) {
+        const result = await api.quotes(scope, targets.slice(at, at + QUOTE_BATCH), QUOTE_FIELDS);
+        if (!alive) return;
+        if (!result.ok) continue;
+        found = true;
+        for (const quote of result.quotes) merged.set(quote.key, quote);
+      }
+      if (!found) return;
       // 请求回来之前页面可能已经推了更新的行情：页面那份优先。
       for (const [key, quote] of listRef.current?.quotes ?? []) merged.set(key, quote);
       groups.rememberQuotes(merged);
       setQuotes(merged);
-    }).catch(() => { /* 没有涨幅就显示 — */ });
+    })().catch(() => { /* 没有涨幅就显示 — */ });
     return () => { alive = false; };
   }, [groups, revision, scope, sessionId, workspace]);
 
