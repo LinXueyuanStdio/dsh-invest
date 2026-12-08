@@ -1,5 +1,7 @@
+import { ComposeError } from 'dsh-invest-executor';
 import type {
-  ComposeExecutor, Executor, PendingExecutorEvent, PumpAuthorize, RecoveryOrder, SubscriptionPort,
+  ComposeExecutor, Executor, PendingExecutorEvent, PumpAuthorize, RecoveryOrder,
+  ComposeErrorCode, ScriptPort, SubscriptionPort,
 } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type {
@@ -17,10 +19,17 @@ import { PersistenceError, type ExecutorSessionPersistence } from 'dsh-invest-ex
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { randomUUID } from 'node:crypto';
 import { describeError } from '../../shared/errors.ts';
+import { VELA_TIMEFRAMES } from '../../shared/invest/timeframe.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import {
-  decideFire, foldTriggers, marketWatchFires, type TriggerDefinition, type TriggerFire, type TriggerFireResult, type TriggerOutcome, type TriggerPort,
+  decideFire, foldTriggers, marketWatchFires, normalizePineParams,
+  type TriggerDefinition, type TriggerFire, type TriggerFireResult, type TriggerOutcome, type TriggerPort,
 } from './executor-session-triggers.ts';
+import {
+  DEFAULT_SESSION_SCRIPT_PLOT, DEFAULT_SESSION_SCRIPT_TIMEFRAME,
+  SESSION_SCRIPT_MAX_COUNT, checkScriptInput, foldScripts, scriptDigest, scriptMetaOf, seedScriptEvent,
+  type SeedSessionScript,
+} from './executor-session-scripts.ts';
 import { buildExecutorSessionHeader } from './executor-session-header.ts';
 import { createExecutorSessionService } from './executor-session-service.ts';
 import {
@@ -93,6 +102,17 @@ export interface ExecutorSessionHostOptions {
   readonly subscriptions?: (executorSessionId: string) => SubscriptionPort;
   /** 一个会话的时钟周期；返回 undefined 时 attach 会以硬错误拒绝。 */
   readonly scheduleOf: (header: ExecutorSessionHeader) => ClockSchedule | undefined;
+  /**
+   * 写脚本时的编译校验；缺席 = 不校验。引擎来自 `investIndicatorEngines`，
+   * 这里只拿结果，不 import Pine 实现。
+   */
+  readonly validateScript?: (input: {
+    readonly body: string;
+    readonly plot: string;
+  }) => Promise<
+    | { readonly ok: true }
+    | { readonly ok: false; readonly code: 'script-error' | 'script-no-output'; readonly message: string }
+  >;
   readonly market?: MarketObservationPort;
   readonly series?: (handle: ExecutorSessionHandle) => readonly MarketSeries[];
   readonly authorize?: PumpAuthorize;
@@ -206,6 +226,11 @@ export interface WebhookTriggerInput {
   readonly body?: unknown;
 }
 
+/** 新建会话时的初始脚本（策略种子）。 */
+export interface ExecutorSessionCreateInit {
+  readonly scripts?: readonly SeedSessionScript[];
+}
+
 export interface ExecutorSessionHostTerminalOptions {
   readonly title?: string;
   readonly events?: readonly PendingExecutorEvent[];
@@ -214,7 +239,11 @@ export interface ExecutorSessionHostTerminalOptions {
 
 export interface ExecutorSessionHost {
   /** 新建即运行：日志先写 created/started，再武装循环。 */
-  create(header: ExecutorSessionHeader, by: string): Promise<ExecutorSessionHandle>;
+  create(
+    header: ExecutorSessionHeader,
+    by: string,
+    init?: ExecutorSessionCreateInit,
+  ): Promise<ExecutorSessionHandle>;
   /**
    * 建一条直接落终态的会话（回测结果）：created/started → title → 调用方事件 → stopped。
    * 不需要驱动 loop，但 header 仍要有合法调度，否则 create 会拒绝。
@@ -385,20 +414,124 @@ export function createExecutorSessionHost(
       for await (const event of handle.events()) events.push(event);
       return events;
     };
+    /** 会话脚本存储：读整份日志 fold，写走同一条 append 链。 */
+    const scriptPort: ScriptPort = {
+      async write(input) {
+        const events = await readEvents();
+        const scripts = foldScripts(events);
+        const scriptId = input.scriptId ?? `scr_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+        const existing = scripts.get(scriptId);
+        if (existing === undefined && scripts.size >= SESSION_SCRIPT_MAX_COUNT) {
+          throw new ComposeError('too-many-scripts', `最多 ${String(SESSION_SCRIPT_MAX_COUNT)} 段脚本`);
+        }
+        const timeframe = input.timeframe ?? existing?.timeframe ?? DEFAULT_SESSION_SCRIPT_TIMEFRAME;
+        if (!VELA_TIMEFRAMES.includes(timeframe)) {
+          throw new ComposeError('bad-timeframe', `timeframe 只能是 ${VELA_TIMEFRAMES.join(' / ')}`);
+        }
+        const plot = input.plot ?? existing?.plot ?? DEFAULT_SESSION_SCRIPT_PLOT;
+        const title = input.title ?? existing?.title;
+        const problem = checkScriptInput({
+          scriptId,
+          body: input.source,
+          ...(title === undefined ? {} : { title }),
+          timeframe,
+          plot,
+        });
+        if (problem !== undefined) {
+          const code = (problem.includes(':') ? problem.slice(0, problem.indexOf(':')) : problem) as ComposeErrorCode;
+          throw new ComposeError(code, problem);
+        }
+        if (options.validateScript !== undefined) {
+          const checked = await options.validateScript({ body: input.source, plot });
+          if (!checked.ok) throw new ComposeError(checked.code, checked.message);
+        }
+        const revision = (existing?.revision ?? 0) + 1;
+        const digest = scriptDigest(input.source, timeframe, plot);
+        const origin = input.actor === 'human' ? 'human' : 'agent';
+        await append({
+          v: 2,
+          type: 'script/written',
+          data: {
+            scriptId,
+            revision,
+            ...(title === undefined ? {} : { title }),
+            body: input.source,
+            timeframe,
+            plot,
+            digest,
+            chars: input.source.length,
+            origin,
+          },
+        });
+        return {
+          scriptId,
+          ...(title === undefined ? {} : { title }),
+          revision,
+          digest,
+          timeframe,
+          plot,
+          chars: input.source.length,
+          origin,
+          updatedAt: options.now?.() ?? Date.now(),
+        };
+      },
+      async list() {
+        return [...foldScripts(await readEvents()).values()]
+          .map(scriptMetaOf)
+          .sort((left, right) => right.updatedAt - left.updatedAt || left.scriptId.localeCompare(right.scriptId));
+      },
+      async get(scriptId) {
+        const script = foldScripts(await readEvents()).get(scriptId);
+        return script === undefined ? undefined : { meta: scriptMetaOf(script), source: script.body };
+      },
+      async remove(scriptId) {
+        const events = await readEvents();
+        const scripts = foldScripts(events);
+        if (!scripts.has(scriptId)) throw new ComposeError('script-missing', scriptId);
+        const inUse = [...foldTriggers(events).values()]
+          .filter((state) => !state.closed && state.armed
+            && state.definition?.kind === 'market.pine'
+            && state.definition.params['scriptId'] === scriptId)
+          .map((state) => state.triggerId);
+        if (inUse.length > 0) throw new ComposeError('script-in-use', inUse.join(','));
+        await append({ v: 2, type: 'script/removed', data: { scriptId } });
+        return { removed: true };
+      },
+    };
     const triggerPort: TriggerPort = {
       async define(input) {
-        const states = foldTriggers(await readEvents());
+        const events = await readEvents();
+        const states = foldTriggers(events);
         const triggerId = input.triggerId ?? `trg_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
-        if (states.has(triggerId)) throw new Error(`duplicate-trigger:${triggerId}`);
+        if (states.has(triggerId)) throw new ComposeError('duplicate-trigger', triggerId);
+        let params = input.params;
+        if (input.kind === 'market.pine') {
+          const scriptId = input.params['scriptId'];
+          if (typeof scriptId !== 'string' || scriptId === '') {
+            throw new ComposeError('bad-args', 'market.pine requires scriptId');
+          }
+          const script = foldScripts(events).get(scriptId);
+          if (script === undefined) throw new ComposeError('script-missing', scriptId);
+          const normalized = normalizePineParams(input.params, script);
+          if (!normalized.ok) throw new ComposeError(normalized.code, normalized.message);
+          params = { ...normalized.params };
+        }
         await append({
           v: 2, type: 'trigger/defined',
-          data: { triggerId, definition: { kind: input.kind, params: input.params } },
+          data: { triggerId, definition: { kind: input.kind, params } },
         });
         return { triggerId };
       },
       async arm(triggerId) {
-        const state = foldTriggers(await readEvents()).get(triggerId);
+        const events = await readEvents();
+        const state = foldTriggers(events).get(triggerId);
         if (state === undefined || state.closed || state.armed) return false;
+        if (state.definition?.kind === 'market.pine') {
+          const scriptId = state.definition.params['scriptId'];
+          if (typeof scriptId !== 'string' || !foldScripts(events).has(scriptId)) {
+            throw new ComposeError('script-missing', typeof scriptId === 'string' ? scriptId : '');
+          }
+        }
         await append({ v: 2, type: 'trigger/armed', data: { triggerId } });
         return true;
       },
@@ -417,6 +550,7 @@ export function createExecutorSessionHost(
           ? {}
           : { subscriptions: options.subscriptions(handle.id) }),
         triggers: triggerPort,
+        scripts: scriptPort,
         append,
       });
       composes.set(handle.id, { handle, compose });
@@ -451,12 +585,24 @@ export function createExecutorSessionHost(
   async function createSession(
     header: ExecutorSessionHeader,
     by: string,
+    init?: ExecutorSessionCreateInit,
   ): Promise<ExecutorSessionHandle> {
     const handle = await service.create(header);
     try {
       // 先写两条生命周期事件，再建 compose 与循环。反过来会让 attach 抢在 created/started
       // 之前落盘，也让「建不起来」的会话被误以为已经跑起来了。
       await service.append(handle, { v: 2, type: 'session/created', data: { by } });
+      /*
+       * 策略种子写在 created/started 之间：它是出生事实，attach 时求值器已经能读到；
+       * 写失败不让建会话失败——一条没有初始脚本的会话仍然可用，agent 可以自己写。
+       */
+      for (const seed of init?.scripts ?? []) {
+        try {
+          await service.append(handle, seedScriptEvent(seed));
+        } catch (error) {
+          warn(`[dsh-invest] seed script failed for ${handle.id}/${seed.scriptId}:${describeError(error)}`);
+        }
+      }
       await service.append(handle, { v: 2, type: 'session/started', data: { by } });
       // 装配可能要去交易所读一次账户；await 之后 runtime.created 才一定拿到现成的 compose，
       // 失败也就落在「已 started 但没跑起来」这条可被下一次 open 接管的日志状态上。

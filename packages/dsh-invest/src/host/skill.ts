@@ -247,34 +247,54 @@ invest_action { "name": "strategy.create",
   - 插件规则（例如应用层的自动审查）各有自己的判定；\`risk.list\` 会给出 label/description。
   - 规则缺失时 \`executor.create\` 会拒绝；只有人明确同意后才能带 \`riskMode: "human-approval"\` 启动，不要自己决定。
 
-## 5b. 可选：写一段 Pine，让策略自己产生信号
+## 5b. 可选：写 Pine，把行情变成自己的信号
 
-用户想「数据到了就叫我」而不是你每次亲自读原始行情时，把处理逻辑写成 Pine 交给宿主：
+策略里的 \`signal.pine\` 只是**新建执行会话时的初始脚本**：\`executor.create\` 带 \`strategyId\`
+时会把它复制成会话内 \`scriptId:"strategy-signal"\` 的一段脚本，之后改策略文件不影响已建会话。
+
+运行中的会话里要自己写脚本、自己定信号，走 \`script.write\` + \`market.pine\` 触发器：
 
 \`\`\`
-invest_action { "name": "strategy.signal.set",
+invest_action { "name": "executor.submit", "args": {
+  "executorSessionId": "es_…", "name": "script.write",
+  "target": { "kind": "compose" },
   "args": {
-    "strategyId": "strat_…",
-    "timeframe": "1",
-    "script": "plot(close > ta.sma(close, 20) ? 1 : -1, title=\"signal\")"
-  } }
+    "scriptId": "btc-breakout",
+    "source": "plot(close > ta.sma(close, 20) ? 1 : -1, title=\"signal\")",
+    "timeframe": "60", "plot": "signal"
+  } } }
 \`\`\`
 
-宿主会按 \`timeframe\`（缺省 1 分钟）订阅行情（**WebSocket 优先，建不起来才回退 HTTP
-轮询**），每根**收盘**的 K 线跑一次脚本，读 \`plot\` 指定标题的那条线（缺省 \`signal\`）：
+1. 写脚本：\`script.write\`（可多段；同 id 覆盖会 revision+1）。
+2. 订信号通道：
+   \`executor.subscribe { kind:"dataset", key:{ dataset:"dsh-invest:session-signals", params:{ sessionId:"es_…" } } }\`。
+   已经 open 的就复用，不要重复订。
+3. 绑定触发器并 arm：
 
-- \`> 0\` 多头、\`< 0\` 空头、\`0\` 平；
-- **只在状态切换时**产生一条 \`bar.close\` 信号（一直持多不会每分钟叫你一次）；
-- 信号进准入门后以 \`[dsh-invest signal]\` 消息到达你，里面带 executorSessionId 与摘要。
+\`\`\`
+invest_action { "name": "executor.submit", "args": {
+  "executorSessionId": "es_…", "name": "trigger.define",
+  "target": { "kind": "compose" },
+  "args": { "kind": "market.pine", "params": {
+    "scriptId": "btc-breakout", "venue": "binance", "ticker": "BTC/USDT",
+    "market": "linear-usdt", "timeframe": "60", "plot": "signal"
+  } } } }
+\`\`\`
 
-约定：
+再 \`trigger.arm { triggerId }\`。
 
-- 只用 \`plot\` 输出数值线；\`plotshape\` / \`alert\` 宿主读不到。
-- 脚本需要 warmup，宿主会先补一段历史；补历史里的切换**不会**补发给你。
-- \`strategy.signal.get\` 读回，\`strategy.signal.remove\` 摘掉。改脚本不用重建策略或执行会话。
-- 没装 Pine 引擎（\`dsh-invest-pine\`）时脚本不执行，但喂价与其它动作照常；日志里会说明。
-
-写不出来就别硬写：\`strategy.md\` 仍是交易依据，信号脚本只是可选的自动化。
+- 每根**收盘** bar 跑一次；只认数值 \`plot\`：\`>0\` 多、\`<0\` 空、\`0\` 平；只在状态切换时 fire。
+  \`plotshape\` / \`alert\` 读不到。
+- \`timeframe\` 只接受 Vela 档位（1/5/15/30/60/120/240/360/480/720/D/W/M）；多市场 venue
+  必须给 \`market\`。
+- 同一 \`(venue,ticker,market,timeframe)\` 的多个脚本共用一条 feed；一个触发器只绑一个脚本与一个标的。
+- 重启/重新 arm/换脚本后从最新 bar 起算；补历史只用于 warmup，不补发历史信号。
+- 没装 Pine 引擎（\`dsh-invest-pine\`）时脚本照存但不执行；\`executor.events\` 里会有
+  \`market/watch-degraded\`。脚本报错也只记 degraded，不会反复刷屏。
+- 读回/删除：\`script.list\` / \`script.get\` / \`script.remove\`；删脚本前先 \`trigger.disarm\`
+  （被 armed 触发器引用会拒 \`script-in-use\`）。
+- 会话内改 \`strategy-signal\` 不会回写策略文件；要改模板用 \`strategy.signal.set\`，
+  只影响之后新建的会话。
 
 ## 6. 数据源（只在真的取不到行情时）
 
@@ -347,7 +367,8 @@ invest_action { "name": "executor.create", "args": {
 | 动作 | owner | 用途 |
 |---|---|---|
 | \`subscribe\` / \`unsubscribe\` | compose | 把行情/信号投给 agent；返回 \`subscriptionId\`，退订要用它 |
-| \`trigger.define\` / \`trigger.arm\` / \`trigger.disarm\` | compose | 价格穿越、外部 webhook 等触发器 |
+| \`script.write\` / \`script.list\` / \`script.get\` / \`script.remove\` | compose | 会话内 Pine 脚本；与 market.pine 触发器配合 |
+| \`trigger.define\` / \`trigger.arm\` / \`trigger.disarm\` | compose | 价格穿越、Pine 信号、外部 webhook 等触发器 |
 | \`order.place\` / \`order.cancel\` / \`order.sync\` | executor | 下单、撤单、把已成交/已撤收口 |
 | \`account.setMarginMode\` / \`account.setPositionMode\` | executor | 逐标的改全仓/逐仓、单向/双向 |
 
@@ -388,7 +409,7 @@ invest_action { "name": "executor.submit", "args": {
 \`\`\`
 
 - kind 只能是 \`market.watch\` / \`market.pine\` / \`financial.event\` / \`external.webhook\`；
-  只有 \`market.watch\` 的 \`price-cross\` 有固定参数契约（上面的例子）。
+  \`market.watch\` 的 \`price-cross\` 与 \`market.pine\` 有固定参数契约（pine 见 5b）。
 - \`external.webhook\` 定义后可以用
   \`POST /dsh-invest/executor-sessions/<id>/triggers/<triggerId>/webhook\` 触发，
   body 带 \`occurrenceKey\`（或在 params 里声明 \`dedupeHeader\` 用请求头去重）。

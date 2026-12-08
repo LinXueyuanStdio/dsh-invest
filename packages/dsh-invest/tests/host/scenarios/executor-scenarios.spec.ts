@@ -395,7 +395,7 @@ test('C1 / F3 没订阅：信号留痕为 no-agent，不创建 inject', async ()
   const h = await harness();
   const compose = h.host.composeOf(h.sessionId)!;
   const define = call('trigger.define', {
-    kind: 'market.pine',
+    kind: 'financial.event',
     params: { subscriptionKind: 'bars', subscriptionKey: { symbol: 'BTC/USDT' } },
   }, COMPOSE);
   await h.submit(define);
@@ -422,7 +422,7 @@ test('C1b 定义没点名投递目标：信号走 session-signals，订阅了才
     dataset: 'dsh-invest:session-signals', params: { sessionId: h.sessionId },
   });
   const define = call('trigger.define', {
-    kind: 'market.pine',
+    kind: 'financial.event',
     params: { channel: 'price-cross', venue: 'binance', market: 'linear-usdt', instrument: 'BTCUSDT', timeframe: '1', level: 68_000, direction: 'above' },
   }, COMPOSE);
   await h.submit(define);
@@ -446,6 +446,52 @@ test('C1b 定义没点名投递目标：信号走 session-signals，订阅了才
   expect(text).toContain('BTCUSDT 上破 68000 · 触发价 68010');
   expect(text).toContain('binance linear-usdt timeframe=1');
   expect(text).toContain(`执行会话 ${h.sessionId}`);
+  expect(text).toContain(`触发器 ${triggerId}`);
+});
+
+test('C1c market.pine 的投递带脚本、状态与触发价', async () => {
+  const h = await harness();
+  await subscribe(h, AGENT1, 'dataset', {
+    dataset: 'dsh-invest:session-signals', params: { sessionId: h.sessionId },
+  });
+  const write = call('script.write', {
+    scriptId: 'btc', title: '突破', source: 'plot(close > 100 ? 1 : -1, title="signal")',
+    timeframe: '60', plot: 'signal',
+  }, COMPOSE);
+  await h.submit(write);
+  await h.tick();
+  await h.waitFor((events) => events.some((event) =>
+    event.type === 'action/result' && (event.data as { actionId?: string }).actionId === write.actionId));
+
+  const define = call('trigger.define', {
+    kind: 'market.pine',
+    params: { scriptId: 'btc', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt', timeframe: '60', plot: 'signal' },
+  }, COMPOSE);
+  await h.submit(define);
+  await h.tick();
+  const defined = await h.waitFor((events) => events.some((event) =>
+    event.type === 'action/result' && (event.data as { actionId?: string }).actionId === define.actionId));
+  const triggerId = ((defined.find((event) => event.type === 'action/result'
+    && (event.data as { actionId?: string }).actionId === define.actionId)?.data as { data?: { triggerId?: string } })
+    .data?.triggerId) ?? '';
+  await h.submit(call('trigger.arm', { triggerId }, COMPOSE));
+  await h.tick();
+  await h.waitFor((events) => events.some((event) => event.type === 'trigger/armed'));
+
+  await h.host.fireTrigger(h.sessionId, {
+    triggerId, occurrenceKey: '240000',
+    evidence: {
+      scriptId: 'btc', scriptRevision: 1, plot: 'signal', state: 'long', value: 1,
+      close: 68_010, barTime: 240_000, timeframe: '60', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt',
+    },
+  });
+  const events = await h.waitFor((list) => list.some((event) => event.type === 'inject/delivered'));
+  expect(events.find((event) => event.type === 'trigger/closed')?.data).toMatchObject({ outcome: 'injected' });
+  const text = h.followups.at(-1)?.text ?? '';
+  expect(text).toContain('脚本 btc rev 1 转为 多');
+  expect(text).toContain('BTC/USDT');
+  expect(text).toContain('值 1');
+  expect(text).toContain('收盘 68010');
   expect(text).toContain(`触发器 ${triggerId}`);
 });
 

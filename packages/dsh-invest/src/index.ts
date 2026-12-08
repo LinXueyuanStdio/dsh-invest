@@ -225,6 +225,15 @@ import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/exe
 import { strategySessionDefaults } from './host/trading/executor-session-create.ts';
 import { recordStrategySession } from './host/trading/strategy-sessions.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
+import { createPineSignalWatch, type PineSignalWatch } from './host/trading/executor-session-pine.ts';
+import { selectSignalPlot } from './host/trading/signal-script.ts';
+import {
+  DEFAULT_SESSION_SCRIPT_TIMEFRAME,
+  SESSION_SCRIPT_MAX_CHARS,
+  scriptValidationBars,
+  type SeedSessionScript,
+} from './host/trading/executor-session-scripts.ts';
+import { VELA_TIMEFRAMES } from './shared/invest/timeframe.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
 import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
@@ -4409,8 +4418,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }
       return executors;
     };
-    /** market 在 host 之后建（host 的 series/onAttach 要引用它），所以用可空引用转发。 */
+    /** market/pine 在 host 之后建（host 的 series/onAttach 要引用它们），所以用可空引用转发。 */
     let market: ExecutorSessionMarket | undefined;
+    let pine: PineSignalWatch | undefined;
+    /** 补历史用的行情门面；同一工作区只建一次。 */
+    let pineBars: Promise<HostFeed> | undefined;
     /** subscriptionId → 发起它的会话与 agent；投递与收尾都按这张表归属。 */
     const subscriptionOwners = new Map<string, { executorSessionId: string; agentSessionId: string }>();
     let hostForSubscriptions: ExecutorSessionHost | undefined;
@@ -4491,6 +4503,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       persistence,
       buildExecutors,
       scheduleOf: scheduleOfHeader,
+      validateScript: async ({ body, plot }) => {
+        const engine = hostIndicatorEngines.get('pine');
+        if (engine === undefined) return { ok: true };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5_000);
+        try {
+          const output = await engine.run(body, scriptValidationBars(), { signal: controller.signal });
+          return selectSignalPlot(output, plot) === undefined
+            ? { ok: false, code: 'script-no-output', message: '脚本没有可读的数值 plot' }
+            : { ok: true };
+        } catch (error) {
+          return { ok: false, code: 'script-error', message: describeError(error) };
+        } finally {
+          clearTimeout(timer);
+        }
+      },
       market: createMarketObservationPort({ marks: (series) => barsCacheFor(root).marks({ source: series.venue, symbol: series.instrument }) }),
       subscriptions: subscriptionPortOf,
       series: (handle) => market?.seriesOf(handle.id) ?? [],
@@ -4546,10 +4574,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       onAttach: (handle) => {
         registerTargets(handle);
         market?.attach(handle);
+        pine?.attach(handle);
       },
       onDetach: (executorSessionId) => {
         unregisterTargets(executorSessionId);
         market?.detach(executorSessionId);
+        pine?.detach(executorSessionId);
         void closeSessionSubscriptions(executorSessionId);
       },
       now: () => Date.now(),
@@ -4563,6 +4593,44 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       journal: (executorSessionId, event) => hostForSubscriptions?.composeOf(executorSessionId)?.append(event),
       persistBars: (query, bars) => { liveBarRecorderFor(root).record(query, bars); },
       warn: (message) => log.warn(`${message}`),
+    });
+    pine = createPineSignalWatch({
+      live: () => liveSourceFor(root),
+      readBars: async (query, limit) => {
+        try {
+          pineBars ??= routerFeedFor({ cwd: root });
+          const feed = await pineBars;
+          const result = await feed.bars({
+            venue: query.venue,
+            ticker: query.ticker,
+            ...(query.market === undefined ? {} : { market: query.market }),
+            timeframe: query.timeframe,
+            limit,
+            ...(query.session === undefined ? {} : { session: query.session }),
+          });
+          return result.bars;
+        } catch (error) {
+          pineBars = undefined;
+          throw error;
+        }
+      },
+      runScript: async (script, plot, bars, signal) => {
+        const engine = hostIndicatorEngines.get('pine');
+        if (engine === undefined) return { ok: false, code: 'engine-missing' };
+        try {
+          const output = await engine.run(script.body, bars, { signal });
+          const selected = selectSignalPlot(output, plot);
+          return selected === undefined
+            ? { ok: false, code: 'script-no-output' }
+            : { ok: true, values: selected.values, plot: selected.title };
+        } catch (error) {
+          return { ok: false, code: 'script-error', message: describeError(error) };
+        }
+      },
+      fire: (executorSessionId, input) => host.fireTrigger(executorSessionId, input),
+      journal: (executorSessionId, event) => hostForSubscriptions?.composeOf(executorSessionId)?.append(event),
+      watchAppend: (executorSessionId, listener) => host.watchAppend(executorSessionId, listener),
+      warn: (message) => log.warn(message),
     });
     const reconcileTimer = setInterval(() => {
       for (const id of host.activeIds()) {
@@ -4602,6 +4670,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       closeAgentSubscriptions,
       dispose() {
         clearInterval(reconcileTimer);
+        pine.dispose();
         market.dispose();
         void subscriptions.dispose();
         void host.dispose();
@@ -5025,6 +5094,38 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             ? undefined
             : (await tradingRuntimeFor(root).strategies.read()).items
               .find((item) => item.id === input.strategyId);
+          /*
+           * 策略的 signal.pine 只作为新会话的初始脚本复制一次；之后改策略不影响
+           * 已建会话。读失败/坏值只 warn，不让建会话失败。
+           */
+          let seedScript: SeedSessionScript | undefined;
+          if (input.strategyId !== undefined && strategy !== undefined) {
+            try {
+              const signal = await tradingRuntimeFor(root).readSignalScript(input.strategyId);
+              if (signal !== undefined) {
+                if (signal.script.trim() === '' || signal.script.length > SESSION_SCRIPT_MAX_CHARS) {
+                  log.warn(`策略 ${input.strategyId} 的 signal.pine 为空或超过 ${String(SESSION_SCRIPT_MAX_CHARS)} 字符，跳过种子`);
+                } else {
+                  const timeframe = VELA_TIMEFRAMES.includes(signal.config.timeframe)
+                    ? signal.config.timeframe
+                    : DEFAULT_SESSION_SCRIPT_TIMEFRAME;
+                  if (timeframe !== signal.config.timeframe) {
+                    log.warn(`策略 ${input.strategyId} 的 signal.json 周期 ${signal.config.timeframe} 不支持，种子回退 ${timeframe}`);
+                  }
+                  seedScript = {
+                    scriptId: 'strategy-signal',
+                    title: strategy.name,
+                    body: signal.script,
+                    timeframe,
+                    plot: signal.config.plot,
+                    strategyId: input.strategyId,
+                  };
+                }
+              }
+            } catch (error) {
+              log.warn(`读取策略 ${input.strategyId} 的 signal.pine 失败，跳过种子：${describeError(error)}`);
+            }
+          }
           const providedPolicies = input.policies ?? {};
           const riskDefaults = strategySessionDefaults({
             strategy,
@@ -5075,7 +5176,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               },
             },
           });
-          const handle = await host.create(header, input.by ?? 'human');
+          const handle = await host.create(
+            header,
+            input.by ?? 'human',
+            seedScript === undefined ? undefined : { scripts: [seedScript] },
+          );
           /*
            * 会话 header 已经记了 strategy.strategyId（那是列表反查的权威来源）；
            * 这里再往 strategies.json 记一份正向索引，重启后策略仍能答出自己的会话。

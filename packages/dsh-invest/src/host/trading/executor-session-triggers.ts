@@ -1,5 +1,6 @@
 import type { ActionCall, ActionDescriptor, OwnAction, PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import { VELA_TIMEFRAMES } from '../../shared/invest/timeframe.ts';
 
 /** 规格里的四种世界源；未知 kind 在 action 层拒绝，不写 defined。 */
 export const TRIGGER_KINDS = ['market.pine', 'market.watch', 'financial.event', 'external.webhook'] as const;
@@ -9,6 +10,99 @@ export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 export interface TriggerDefinition {
   readonly kind: TriggerKind;
   readonly params: Readonly<Record<string, unknown>>;
+}
+
+/** `market.pine` 规整后的参数；timeframe/plot 已在 define 时固定。 */
+export interface PineTriggerParams {
+  readonly scriptId: string;
+  readonly title?: string;
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+  readonly timeframe: string;
+  readonly plot: string;
+  readonly session?: 'regular' | 'extended';
+  readonly subscriptionKind?: string;
+  readonly subscriptionKey?: unknown;
+  readonly cooldownMs?: number;
+  readonly maxFiresPerDay?: number;
+}
+
+export type PineParamsResult =
+  | { readonly ok: true; readonly params: PineTriggerParams }
+  | { readonly ok: false; readonly code: 'bad-args' | 'bad-timeframe' | 'bad-plot'; readonly message: string };
+
+function nonEmpty(value: unknown, max = 200): string | undefined {
+  return typeof value === 'string' && value !== '' && value.length <= max ? value : undefined;
+}
+
+function optionalNumber(value: unknown, name: string): { ok: true; value?: number } | { ok: false; message: string } {
+  if (value === undefined) return { ok: true };
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return { ok: false, message: `${name} must be a non-negative number` };
+  }
+  return { ok: true, value };
+}
+
+/**
+ * 规整 market.pine 的 params：必填身份、周期/plot 默认值、冷却/预算。
+ *
+ * 脚本存在性由 host 先查；这里只处理形状与默认值，不碰日志。
+ * @param raw - action 给的 params。
+ * @param script - 被引用的脚本（取 timeframe/plot 默认值）。
+ * @returns 规整后的参数或可读的失败码。
+ */
+export function normalizePineParams(
+  raw: Readonly<Record<string, unknown>>,
+  script: { readonly timeframe: string; readonly plot: string; readonly title?: string },
+): PineParamsResult {
+  const scriptId = nonEmpty(raw['scriptId'], 64);
+  const venue = nonEmpty(raw['venue']);
+  const ticker = nonEmpty(raw['ticker']);
+  if (scriptId === undefined || venue === undefined || ticker === undefined) {
+    return { ok: false, code: 'bad-args', message: 'market.pine requires scriptId, venue and ticker' };
+  }
+  const marketRaw = raw['market'];
+  const market = marketRaw === undefined ? undefined : nonEmpty(marketRaw);
+  if (marketRaw !== undefined && market === undefined) {
+    return { ok: false, code: 'bad-args', message: 'market must be a non-empty string' };
+  }
+  const timeframe = raw['timeframe'] === undefined ? script.timeframe : nonEmpty(raw['timeframe'], 16);
+  if (timeframe === undefined || !VELA_TIMEFRAMES.includes(timeframe)) {
+    return { ok: false, code: 'bad-timeframe', message: `timeframe 只能是 ${VELA_TIMEFRAMES.join(' / ')}` };
+  }
+  const plot = raw['plot'] === undefined ? script.plot : nonEmpty(raw['plot'], 64);
+  if (plot === undefined) return { ok: false, code: 'bad-plot', message: 'plot must be a non-empty string of at most 64 characters' };
+  const sessionRaw = raw['session'];
+  if (sessionRaw !== undefined && sessionRaw !== 'regular' && sessionRaw !== 'extended') {
+    return { ok: false, code: 'bad-args', message: 'session 只能是 regular 或 extended' };
+  }
+  const subscriptionKindRaw = raw['subscriptionKind'];
+  const subscriptionKind = subscriptionKindRaw === undefined ? undefined : nonEmpty(subscriptionKindRaw);
+  if (subscriptionKindRaw !== undefined && subscriptionKind === undefined) {
+    return { ok: false, code: 'bad-args', message: 'subscriptionKind must be a non-empty string' };
+  }
+  const cooldown = optionalNumber(raw['cooldownMs'], 'cooldownMs');
+  if (!cooldown.ok) return { ok: false, code: 'bad-args', message: cooldown.message };
+  const budget = optionalNumber(raw['maxFiresPerDay'], 'maxFiresPerDay');
+  if (!budget.ok) return { ok: false, code: 'bad-args', message: budget.message };
+  return {
+    ok: true,
+    params: {
+      scriptId,
+      ...(script.title === undefined ? {} : { title: script.title }),
+      venue,
+      ticker,
+      ...(market === undefined ? {} : { market }),
+      timeframe,
+      plot,
+      ...(sessionRaw === undefined ? {} : { session: sessionRaw as 'regular' | 'extended' }),
+      ...(subscriptionKind === undefined ? {} : { subscriptionKind }),
+      ...(raw['subscriptionKey'] === undefined ? {} : { subscriptionKey: raw['subscriptionKey'] }),
+      ...(cooldown.value === undefined ? {} : { cooldownMs: cooldown.value }),
+      ...(budget.value === undefined ? {} : { maxFiresPerDay: budget.value }),
+    },
+  };
 }
 
 export interface TriggerFire {
@@ -171,7 +265,7 @@ const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
     triggerId: { type: 'string', minLength: 1 },
     kind: { type: 'string', enum: [...TRIGGER_KINDS], description: '触发器种类；params 的形状由它决定' },
     params: {
-      description: '按 kind 选择对应的参数；market.watch 的价格穿越是唯一有固定契约的一种',
+      description: '按 kind 选择对应的参数；market.watch 与 market.pine 有固定契约',
       oneOf: [
         {
           type: 'object',
@@ -196,7 +290,29 @@ const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
             direction: 'above',
           }],
         },
-        { type: 'object', description: 'market.pine / financial.event / external.webhook：参数由对应世界源自己定义' },
+        {
+          type: 'object',
+          description: 'market.pine：在收盘 bar 上跑会话脚本，状态切换时 fire',
+          required: ['scriptId', 'venue', 'ticker'],
+          properties: {
+            scriptId: { type: 'string', description: '会话内脚本 id；先用 script.list 查' },
+            venue: { type: 'string', description: '数据源 id，例如 binance' },
+            ticker: { type: 'string', description: '行情面的 ticker，例如 BTC/USDT；不是交易所代码' },
+            market: { type: 'string', description: '多市场 venue 必填，例如 linear-usdt' },
+            timeframe: { type: 'string', enum: [...VELA_TIMEFRAMES], description: 'Vela 周期；缺省用脚本的默认周期' },
+            plot: { type: 'string', description: '取哪条 plot；缺省用脚本的默认 plot' },
+            session: { type: 'string', enum: ['regular', 'extended'] },
+            subscriptionKind: { type: 'string', description: '投递到哪条通道；缺省用会话信号通道' },
+            subscriptionKey: { description: '与 subscriptionKind 配套的 key' },
+            cooldownMs: { type: 'number', description: '两次 fire 的最小间隔（毫秒）' },
+            maxFiresPerDay: { type: 'number', description: '每天最多 fire 几次' },
+          },
+          examples: [{
+            scriptId: 'btc-breakout', venue: 'binance', ticker: 'BTC/USDT',
+            market: 'linear-usdt', timeframe: '60', plot: 'signal',
+          }],
+        },
+        { type: 'object', description: 'financial.event / external.webhook：参数由对应世界源自己定义' },
       ],
     },
   },
@@ -221,9 +337,15 @@ export function createTriggerActions(port: TriggerPort): OwnAction[] {
             instrument: 'binance:linear-usdt:NVDA/USDT:USDT',
             timeframe: '60m', level: 142.8, direction: 'above',
           },
+        }, {
+          kind: 'market.pine',
+          params: {
+            scriptId: 'btc-breakout', venue: 'binance', ticker: 'BTC/USDT',
+            market: 'linear-usdt', timeframe: '60', plot: 'signal',
+          },
         }],
         returns: { type: 'object', properties: { triggerId: { type: 'string' } } },
-        errors: ['bad-args', 'bad-kind', 'duplicate-trigger'],
+        errors: ['bad-args', 'bad-kind', 'duplicate-trigger', 'script-missing', 'bad-timeframe', 'bad-plot'],
       },
       async execute(call) {
         const args = argsOf(call);
@@ -251,7 +373,7 @@ export function createTriggerActions(port: TriggerPort): OwnAction[] {
         name: 'trigger.arm', owner: 'compose', riskClass: 'write', inputSchema: ID_SCHEMA,
         examples: [{ triggerId: 'trg_xxx' }],
         returns: { type: 'object', properties: { triggerId: { type: 'string' }, armed: { type: 'boolean' } } },
-        errors: ['bad-args', 'unknown-trigger'],
+        errors: ['bad-args', 'unknown-trigger', 'script-missing'],
       },
       async execute(call) {
         const args = argsOf(call);

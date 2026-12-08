@@ -4,3 +4,4 @@ export * from './executor-inbox.ts';
 export * from './compose.ts';
 export * from './registry.ts';
 export * from './subscriptions.ts';
+export * from './scripts.ts';

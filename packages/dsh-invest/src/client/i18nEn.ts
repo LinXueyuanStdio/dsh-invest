@@ -618,7 +618,7 @@ export const DICT_EN = {
   'trading.files.openUnavailable': 'This host cannot open files in the sidebar.',
   'trading.files.openFailed': 'Open failed: {message}',
   'trading.signal.tabs': 'Strategy files',
-  'trading.signal.empty': 'No signal.pine yet. Ask the agent to write one with strategy.signal.set; the host runs it on each closed bar.',
+  'trading.signal.empty': 'No signal.pine yet; it becomes the initial script of a new executor session.',
   'trading.signal.meta': 'timeframe {timeframe} · plot “{plot}”',
   'trading.signal.error': 'Could not read signal.pine: {message}',
   'trading.signal.unavailable': 'This host has no route for reading the signal script.',

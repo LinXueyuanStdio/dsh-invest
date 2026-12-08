@@ -900,7 +900,7 @@ test('exposes trigger actions and persists define/arm through the session log', 
   await host.create(header('exs_trig'), 'human:lxy');
   const compose = host.composeOf('exs_trig')!;
   expect(compose.ownActions().map((action) => action.name))
-    .toEqual(['trigger.define', 'trigger.arm', 'trigger.disarm']);
+    .toEqual(['trigger.define', 'trigger.arm', 'trigger.disarm', 'script.write', 'script.list', 'script.get', 'script.remove']);
 
   const target = { kind: 'compose' as const };
   const define = {
@@ -1153,4 +1153,132 @@ test('审批裁决之后通知一次：approval/decided 写成功才回调', asy
     data: { approvalId: 'a1', outcome: 'rejected', by: 'human', policyVersion: 1 },
   });
   expect(seen).toEqual([{ approvalId: 'a1', outcome: 'rejected', by: 'human' }]);
+});
+
+let ownSeq = 0;
+
+/** 跑一次 compose 自有动作；返回 runOwn 的结果（rejected 也照回，不抛）。 */
+async function own(
+  host: ExecutorSessionHost,
+  sessionId: string,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{ status: 'accepted' | 'rejected'; data?: unknown }> {
+  ownSeq += 1;
+  const call = {
+    actionId: `own_${String(ownSeq)}`, name, actor: 'human' as const, admission: 'next-step' as const,
+    target: { kind: 'compose' as const }, args,
+  };
+  const compose = host.composeOf(sessionId)!;
+  await compose.submit(call);
+  compose.claim('next-step');
+  return compose.runOwn(call);
+}
+
+test('script actions persist through the session log and bump revisions', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_script'), 'human:lxy');
+
+  const first = await own(host, 'exs_script', 'script.write', {
+    scriptId: 'btc-breakout', title: '突破', source: 'plot(close, title="signal")', timeframe: '60', plot: 'signal',
+  });
+  expect(first).toMatchObject({ status: 'accepted', data: { scriptId: 'btc-breakout', revision: 1, timeframe: '60', plot: 'signal' } });
+
+  const second = await own(host, 'exs_script', 'script.write', {
+    scriptId: 'btc-breakout', source: 'plot(open, title="signal")',
+  });
+  expect(second).toMatchObject({ status: 'accepted', data: { revision: 2, timeframe: '60', plot: 'signal' } });
+
+  const list = await own(host, 'exs_script', 'script.list', {});
+  expect(list.status).toBe('accepted');
+  expect((list.data as { scripts: { scriptId: string; revision: number; chars: number }[] }).scripts)
+    .toMatchObject([{ scriptId: 'btc-breakout', revision: 2 }]);
+
+  const got = await own(host, 'exs_script', 'script.get', { scriptId: 'btc-breakout' });
+  expect(got).toMatchObject({ status: 'accepted', data: { source: 'plot(open, title="signal")', revision: 2 } });
+
+  const events = await persistence.read('exs_script');
+  expect(events.filter((event) => event.type.startsWith('script/')).map((event) => event.type))
+    .toEqual(['script/written', 'script/written']);
+  expectGuardValid(events);
+
+  const removed = await own(host, 'exs_script', 'script.remove', { scriptId: 'btc-breakout' });
+  expect(removed).toEqual({ status: 'accepted', data: { removed: true } });
+  const missing = await own(host, 'exs_script', 'script.get', { scriptId: 'btc-breakout' });
+  expect(missing).toMatchObject({ status: 'rejected', data: { code: 'script-missing' } });
+});
+
+test('market.pine binds a session script, pins timeframe/plot, and refuses removal while armed', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_pine'), 'human:lxy');
+  await own(host, 'exs_pine', 'script.write', {
+    scriptId: 'btc-breakout', title: '突破', source: 'plot(close, title="signal")', timeframe: '60', plot: 'signal',
+  });
+
+  const defined = await own(host, 'exs_pine', 'trigger.define', {
+    kind: 'market.pine',
+    params: { scriptId: 'btc-breakout', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt' },
+  });
+  expect(defined).toMatchObject({ status: 'accepted' });
+  const triggerId = (defined.data as { triggerId: string }).triggerId;
+  const events = await persistence.read('exs_pine');
+  const definition = events.find((event) => event.type === 'trigger/defined')?.data as {
+    definition?: { params?: Record<string, unknown> };
+  };
+  expect(definition.definition?.params).toMatchObject({
+    scriptId: 'btc-breakout', title: '突破', venue: 'binance', ticker: 'BTC/USDT',
+    market: 'linear-usdt', timeframe: '60', plot: 'signal',
+  });
+
+  const armed = await own(host, 'exs_pine', 'trigger.arm', { triggerId });
+  expect(armed).toEqual({ status: 'accepted', data: { triggerId } });
+
+  const refused = await own(host, 'exs_pine', 'script.remove', { scriptId: 'btc-breakout' });
+  expect(refused).toMatchObject({ status: 'rejected', data: { code: 'script-in-use' } });
+
+  await own(host, 'exs_pine', 'trigger.disarm', { triggerId });
+  const removed = await own(host, 'exs_pine', 'script.remove', { scriptId: 'btc-breakout' });
+  expect(removed).toEqual({ status: 'accepted', data: { removed: true } });
+
+  const armMissing = await own(host, 'exs_pine', 'trigger.arm', { triggerId });
+  expect(armMissing).toMatchObject({ status: 'rejected', data: { code: 'script-missing' } });
+});
+
+test('market.pine rejects a missing script and an unsupported timeframe', async () => {
+  const { host } = await rig();
+  await host.create(header('exs_pine_bad'), 'human:lxy');
+
+  const missing = await own(host, 'exs_pine_bad', 'trigger.define', {
+    kind: 'market.pine',
+    params: { scriptId: 'nope', venue: 'binance', ticker: 'BTC/USDT' },
+  });
+  expect(missing).toMatchObject({ status: 'rejected', data: { code: 'script-missing' } });
+
+  await own(host, 'exs_pine_bad', 'script.write', {
+    scriptId: 'btc', source: 'plot(close)', timeframe: '60', plot: 'signal',
+  });
+  const badTimeframe = await own(host, 'exs_pine_bad', 'trigger.define', {
+    kind: 'market.pine',
+    params: { scriptId: 'btc', venue: 'binance', ticker: 'BTC/USDT', timeframe: '7' },
+  });
+  expect(badTimeframe).toMatchObject({ status: 'rejected', data: { code: 'bad-timeframe' } });
+});
+
+test('create seeds the strategy signal script as a birth fact', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_seed'), 'human:lxy', {
+    scripts: [{
+      scriptId: 'strategy-signal', title: '突破策略', body: 'plot(close, title="signal")',
+      timeframe: '1', plot: 'signal', strategyId: 'strat_1',
+    }],
+  });
+
+  const events = await logOf(persistence, 'exs_seed', 4);
+  expect(events.slice(0, 3).map((event) => event.type))
+    .toEqual(['session/created', 'script/written', 'session/started']);
+  expectGuardValid(events);
+
+  const list = await own(host, 'exs_seed', 'script.list', {});
+  expect((list.data as { scripts: { scriptId: string; origin: string; strategyId?: string }[] }).scripts)
+    .toMatchObject([{ scriptId: 'strategy-signal', origin: 'strategy', strategyId: 'strat_1' }]);
 });

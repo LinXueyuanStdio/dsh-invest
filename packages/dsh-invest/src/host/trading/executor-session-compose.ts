@@ -1,7 +1,7 @@
 import {
-  createComposeExecutor, createSubscriptionActions,
+  createComposeExecutor, createScriptActions, createSubscriptionActions,
   type ComposeExecutor, type Executor, type OwnAction, type PendingExecutorEvent,
-  type SubscriptionPort,
+  type ScriptPort, type SubscriptionPort,
 } from 'dsh-invest-executor';
 import { subscriptionKeyDocs } from '../mux/kinds/key-docs.ts';
 import { isKindId } from '../../shared/mux/wire.ts';
@@ -22,6 +22,8 @@ export interface SessionComposeOptions {
   readonly subscriptions?: SubscriptionPort;
   /** 缺席 = 没有触发器动作（只读回放/测试）。 */
   readonly triggers?: TriggerPort;
+  /** 缺席 = 没有会话脚本动作（只读回放/测试）。 */
+  readonly scripts?: ScriptPort;
   /** 通常写成 `(event) => service.append(handle, event)`。 */
   readonly append: (event: PendingExecutorEvent) => Promise<void>;
   readonly restore?: readonly RestoredInboxItem[];
@@ -33,6 +35,7 @@ export function createSessionCompose(options: SessionComposeOptions): ComposeExe
   const ownActions: readonly OwnAction[] = [
     ...(options.subscriptions === undefined ? [] : createSubscriptionActions(options.subscriptions, keyDocs)),
     ...(options.triggers === undefined ? [] : createTriggerActions(options.triggers)),
+    ...(options.scripts === undefined ? [] : createScriptActions(options.scripts)),
   ];
   return createComposeExecutor({
     ownActions,

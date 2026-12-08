@@ -112,6 +112,14 @@ const SAMPLES: ReadonlyArray<{
   { group: 'title', type: 'title/title', data: { title: '执行会话' }, bad: {} },
   { group: 'strategy', type: 'strategy/revision', data: { revision: 1, digest: 'd1' }, bad: {} },
   {
+    group: 'script', type: 'script/written',
+    data: {
+      scriptId: 'scr_1', revision: 1, body: 'plot(close)', timeframe: '1', plot: 'signal',
+      digest: 'd1', chars: 11, origin: 'agent',
+    },
+    bad: { scriptId: 'scr_1', revision: 1, timeframe: '1', plot: 'signal', digest: 'd1', chars: 11, origin: 'agent' },
+  },
+  {
     group: 'account', type: 'account/config',
     data: { executorId: 'e1', accountId: 'acc', marginMode: 'isolated', positionMode: 'hedge' },
     bad: { executorId: 'e1', accountId: 'acc', marginMode: 'bad' },
