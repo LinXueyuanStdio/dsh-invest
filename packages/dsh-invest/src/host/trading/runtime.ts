@@ -59,7 +59,7 @@ import { createFileStore, type FileStore } from './file-store.ts';
 import { replayFills } from './fill-replay.ts';
 import { createExecutorSessionJournal, type ExecutorSessionJournal } from './journal.ts';
 import { reduceOrderState, type OrderRecord } from './order-state.ts';
-import { createOrderGate, type ApprovalOutcome } from './order-gate.ts';
+import type { ApprovalOutcome } from './order-gate.ts';
 import { createTriggerEngine } from './triggers.ts';
 import { createProtectiveOrderStore } from './protective.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './risk.ts';
@@ -370,7 +370,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * 测试/宿主退出时 Executor Session 目录可能已经被删，这里必须吞掉，否则就是一个
        * unhandled rejection。
        */
-      void auditExecutorSession(event.executorSessionId, event).catch(() => undefined);
       void saveApprovals(event.executorSessionId).catch(() => undefined);
     },
   });
@@ -500,7 +499,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       events: await journal.lastSeq('events'),
       transactions: await journal.lastSeq('transactions'),
       positions: await journal.lastSeq('positions'),
-      audit: await journal.lastSeq('audit'),
     };
     await journal.replaceSnapshot('checkpoint.json', checkpointOf(executorSession, seqs, paperStateOf(executorSession)));
   }
@@ -549,8 +547,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       && sameInstrument(order.instrument, instrument));
     if (stale.length === 0) return;
     for (const order of stale) {
-      if (!protective.cancel(order.id)) continue;
-      await auditExecutorSession(executorSession.id, { type: 'protective.cancelled', id: order.id, reason: 'position-closed' });
+      protective.cancel(order.id);
     }
     await saveProtective(executorSession.id);
   }
@@ -1046,18 +1043,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
 
   /**
-   * Executor Session 级审计：写进这条 Executor Session 自己的 `audit.jsonl`。
-   *
-   * 工作区级 `audit.jsonl` 只留账户/策略/密钥这类不属于任何 Executor Session 的事件；
-   * `readAudit` 读取时把两边合起来，所以 inbox 仍是一份完整轨迹。
-   */
-  function auditExecutorSession(executorSessionId: string, record: Record<string, unknown>): Promise<void> {
-    const executorSession = executorSessions.get(executorSessionId);
-    if (executorSession === undefined) return Promise.resolve();
-    return journalOf(executorSession).append('audit', record).then(() => undefined);
-  }
-
-  /**
    * 一个 paper 账户的「当前账本」：优先未停止的 Executor Session，都停了就用最近创建的那条。
    *
    * paper 账本按 Executor Session 存，而账户页/组合读的是账户现状。同一账户一次只能有一条
@@ -1241,7 +1226,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           await journalOf(executorSession).append('transactions', {
             type: 'order-closed', clientOrderId: state.clientOrderId, resolution: 'rejected',
           });
-          await auditExecutorSession(executorSession.id, { type: 'paper.conditional.kill-switch', clientOrderId: state.clientOrderId });
           continue;
         }
         const intent = state.intent;
@@ -1318,17 +1302,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               source: 'session',
             },
           });
-          await auditExecutorSession(executorSession.id, {
-            type: 'paper.conditional.triggered', clientOrderId: state.clientOrderId, price: input.price,
-          });
           await save(executorSession);
-        } catch (error) {
+        } catch {
           await journalOf(executorSession).append('transactions', {
             type: 'order-closed', clientOrderId: state.clientOrderId, resolution: 'rejected',
-          });
-          await auditExecutorSession(executorSession.id, {
-            type: 'paper.conditional.failed', clientOrderId: state.clientOrderId,
-            message: error instanceof Error ? error.message : String(error),
           });
           await save(executorSession);
         }
@@ -1564,11 +1541,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async readAudit(limit = 100) {
-      /*
-       * 审计分两级落盘：Executor Session 事件在各 Executor Session 的 `audit.jsonl`，工作区事件（账户/策略/
-       * 密钥）在工作区根那一份。inbox 要的是一份完整轨迹，所以读的时候合并；
-       * 单条 Executor Session 的审计坏了只丢它，不把整份轨迹变成空。
-       */
       const entries: Array<Record<string, unknown>> = [];
       try {
         const text = await store.readText('audit.jsonl');
@@ -1582,14 +1554,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           }
         }
       } catch {
-        // 没有工作区级审计不是错误：新工作区第一次打开时它还不存在。
-      }
-      for (const executorSession of executorSessions.values()) {
-        try {
-          entries.push(...(await journalOf(executorSession).read('audit')).records);
-        } catch {
-          // 单条 Executor Session 的审计不可读只丢它。
-        }
+        // 没有审计文件不是错误：新工作区第一次打开时它还不存在。
       }
       const atOf = (entry: Record<string, unknown>): number =>
         typeof entry['at'] === 'number' && Number.isFinite(entry['at']) ? entry['at'] : 0;

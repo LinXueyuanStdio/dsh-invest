@@ -59,7 +59,7 @@ paper 不需要账户：创建执行会话时选 paper 执行器与起始资金�
 
 在策略页新建执行会话，选执行器、起始资金和风控规则，然后启动。
 
-一个执行会话就是 `sessions/<slug>/` 一个目录：`checkpoint.json` 是当前状态，`result.json` 是期末汇总，`events.jsonl` / `audit.jsonl` 只追加，`transaction.csv` / `position.csv` 是成交与持仓历史。
+一个执行会话就是一个目录：`session.sqlite` 是事件日志，`checkpoint.json` 是当前状态，`result.json` 是期末汇总，`transaction.csv` / `position.csv` 是成交与持仓历史。
 
 会话可以停止、再启动；`熔断开关` 随时拉下总闸。价格触发器（穿越某个价、涨跌幅超过多少）会在到点时叫醒会话，页面关着也生效。
 
@@ -102,4 +102,4 @@ paper 不需要账户：创建执行会话时选 paper 执行器与起始资金�
 
 paper 的现金、持仓、总市值都在会话目录里；实盘的密钥在 DSH 官方凭据域，核心不保存交易所密钥。备份工作区不会带走密钥。
 
-交易事实只写 `session.log` / `events.jsonl` / `audit.jsonl`，不进诊断日志。
+交易事实只写执行会话自己的日志（`session.log` / `events.jsonl` / `session.sqlite`），不进诊断日志。

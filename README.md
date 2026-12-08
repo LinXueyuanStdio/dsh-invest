@@ -455,7 +455,6 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
       │     ├─ checkpoint.json    ← 断点 + 当前状态（paper 的现金/持仓/总市值）
       │     ├─ result.json        ← 期末权益与汇总
       │     ├─ events.jsonl       ← 事件流水（只追加）
-      │     ├─ audit.jsonl        ← 这次 Executor Session 的审计流水（只追加）
       │     ├─ transaction.csv    ← 成交
       │     ├─ position.csv       ← 持仓
       │     ├─ protective-orders.json  ← 止盈止损
@@ -465,7 +464,7 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
       │  ├─ index.json            ← 开着哪些 tab、当前是哪张
       │  └─ <slug>/chart.json     ← 图文档（旁边是 chart.json.bak）
       ├─ watchlist.json           ← 这个工作区的自选（旁边是 .bak）
-      ├─ audit.jsonl              ← 工作区级审计（账户/策略/密钥；Executor Session 的审计在上面的 Executor Session 目录里）
+      ├─ audit.jsonl              ← 工作区级审计（账户/策略/凭据变更；只追加）
       ├─ cache/                   ← 行情落盘缓存（可随手删，上游重拉）
       │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
       │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
@@ -483,10 +482,10 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 
 **一次 Executor Session 的状态跟着 Executor Session 走。** paper 的**当前**现金/持仓/总市值在
 `checkpoint.json`，订单与持仓的**历史**在 `transaction.csv` / `position.csv`；
-保护单、待审批、审计也都在 `sessions/<slug>/` 里。paper 账户跟着 Executor Session 走：
+保护单与待审批也在 `sessions/<slug>/` 里。paper 账户跟着 Executor Session 走：
 一个 Executor Session 一个纸面账户（创建 Executor Session 时生成），所以每条 Executor Session 的现金/持仓都独立，互不继承。
-`audit.jsonl` 因此有两级：账户/策略/密钥这类不属于任何 Executor Session 的事件在工作区根，
-Executor Session 自己的事件在该 Executor Session 目录；界面上的 inbox 读取时合并两级。
+审计只有工作区级一份：账户、策略、凭据这类变更写在根目录的 `audit.jsonl`；
+执行会话的订单、风控与审批是 `session.sqlite` 里的事件。
 
 **跨工作区共用的在 home 下：**
 
@@ -548,7 +547,7 @@ curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
   `telemetry`（默认 `local`；`otlp` 才会出站）、`otlpEndpoint`。OTLP 默认关，
   宿主没有 `ctx.otel` 时自动降级为本地。
 - 结构化事件只放低基数事实（动作、venue、耗时、字节数），不放标的代码、账户 id 或金额；
-  交易事实仍只在 `session.log` / `events.jsonl` / `audit.jsonl`。
+  交易事实仍只在执行会话自己的日志里（`session.log` / `events.jsonl` / `session.sqlite`）。
 
 ## ❓ 常见问题
 

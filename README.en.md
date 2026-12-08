@@ -465,7 +465,6 @@ losing them only resets a default, never loses data.)
       │     ├─ checkpoint.json    ← checkpoint + current state (paper cash/positions/value)
       │     ├─ result.json        ← ending equity and summary
       │     ├─ events.jsonl       ← event log (append-only)
-      │     ├─ audit.jsonl        ← this Executor Session's audit trail (append-only)
       │     ├─ transaction.csv    ← fills
       │     ├─ position.csv       ← positions
       │     ├─ protective-orders.json  ← take-profit / stop-loss
@@ -475,7 +474,7 @@ losing them only resets a default, never loses data.)
       │  ├─ index.json            ← open tabs and the active one
       │  └─ <slug>/chart.json     ← chart document (next to chart.json.bak)
       ├─ watchlist.json           ← this workspace's watchlist (next to .bak)
-      ├─ audit.jsonl              ← workspace-level audit (accounts/strategies/secrets; Executor Session audits live in the Executor Session directories above)
+      ├─ audit.jsonl              ← workspace-level audit (account/strategy/credential changes; append-only)
       ├─ cache/                   ← on-disk market cache (delete freely; refetched upstream)
       │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
       │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
@@ -493,12 +492,12 @@ losing them only resets a default, never loses data.)
 
 **An Executor Session's state travels with the Executor Session.** Paper's **current** cash/positions/value live in
 `checkpoint.json`; order and position **history** live in `transaction.csv` /
-`position.csv`. Protective orders, pending approvals and the audit trail also stay under
+`position.csv`. Protective orders and pending approvals also stay under
 `sessions/<slug>/`. A paper account belongs to its Executor Session: one account per Executor
 Session, created with the Executor Session, so cash/positions never leak across Executor Sessions.
-`audit.jsonl` has two levels for the same reason: account/strategy/secret events (which belong to no
-Executor Session) stay at the workspace root, while an Executor Session's events live in that
-Executor Session's directory; the inbox merges both when it reads.
+The audit trail is workspace-level only: account, strategy and credential changes go to
+`audit.jsonl` at the root, while an Executor Session's orders, risk decisions and approvals are
+events in `session.sqlite`.
 
 **Shared across workspaces, under your home directory:**
 
@@ -566,8 +565,8 @@ curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
   `telemetry` (default `local`; only `otlp` leaves the machine), and `otlpEndpoint`. OTLP is off
   by default and degrades to local when the host has no `ctx.otel`.
 - Structured events carry low-cardinality facts only (action, venue, duration, bytes) — never
-  instrument codes, account ids, or amounts. Trading facts remain in `session.log` /
-  `events.jsonl` / `audit.jsonl`.
+  instrument codes, account ids, or amounts. Trading facts remain in the Executor Session's own
+  logs (`session.log` / `events.jsonl` / `session.sqlite`).
 
 ## ❓ FAQ
 

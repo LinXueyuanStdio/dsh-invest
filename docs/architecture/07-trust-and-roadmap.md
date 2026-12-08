@@ -7,7 +7,7 @@
 
 > 投资插件天生靠近三样危险物：**钱、凭据、外部命令**。
 > 0.1.0 的立场是"三样都不碰"。到 2026-11，**交易能力已经落进核心**
-> （执行器注册表、风控规则、审批、订单/持仓台账、执行会话、审计 journal），
+> （执行器注册表、风控规则、审批、订单/持仓台账、执行会话、工作区审计），
 > 所以这个立场被重新表述了一次：见 §1 的两条约束。
 > 仍然成立的是边界本身 —— **核心不存明文凭据、不实现券商协议、不 spawn 进程**；
 > 不成立的是那句太好用的概括："核心不下单"。
@@ -50,7 +50,7 @@
    - 风控失败**即拒绝**（fail closed，`host/trading/risk.ts:1-9`），
      `human-approval` 规则**逐单 ask**（`risk.ts:237-267`）；
    - 执行会话有**持久化的 kill switch**（`shared/trading/types.ts:321`；
-     写入审计见 `host/trading/runtime.ts:2236`）。
+     拉闸写成 `risk/kill-switch` 事件，落在自己会话的 `session.sqlite`）。
    "用户看得见自己在授权什么"这件事落在**账户/执行会话的创建界面**上，
    不在插件管理页。这条差异要保留着，别再把它写成"清单声明即授权"。
 
@@ -70,7 +70,7 @@
   ↓
 provider 的 execution 实现（paper 是核心内置的模拟；testnet/live 在整合包里）
   ↓
-写审计（`sessions/<id>/audit.jsonl`）+ `transaction.csv` / `position.csv` 人读台账
+写执行会话事件（`session.sqlite`）+ `transaction.csv` / `position.csv` 人读台账
   ↓
 熔断（风控上限触达 → deny；执行会话 kill switch 持久化；订单 unknown 拒绝重试并要求先对账）
 ```
@@ -142,27 +142,21 @@ provider 的 execution 实现（paper 是核心内置的模拟；testnet/live �
 
 ## 4 · 审计
 
-**这一节已经落地**（2026-11），按**两级**写，都是 append-only：
+**这一节已经落地**（2026-11）：审计只有**工作区级**一份，append-only ——
+`<workspace>/.dsh/invest/audit.jsonl`，记**不属于任何执行会话**的事件：账户创建/修改、
+凭据更新、策略创建/删除/信号脚本变更/挂载
+（`store.append('audit.jsonl', …)`，`host/trading/runtime.ts`）。
+这些记录字段因事件而异（`account.created` / `strategy.signal.set` …），
+共同点是 `{ type, at }` + 该事件的 id。
 
-- **执行会话级** `<workspace>/.dsh/invest/strategies/<slug>/sessions/<session>/audit.jsonl`：
-  订单/风控/审批/会话/kill switch。写入口是 `journal.append('audit', …)`
-  （`host/trading/journal.ts`；四类 journal 里 `events` / `audit` 是 JSONL，
-  `transaction` / `position` 是人读 CSV）。
-  订单类记录的形状是 `{ type, clientOrderId, executorSessionId, verdict?, at, seq }`
-  （`host/trading/order-gate.ts:147-155`；`seq` / `at` 由 append 统一盖）。
-  覆盖：`risk_rejected` / `approval_rejected` / `order_rejected` / `order_accepted` /
-  `order_unknown`、撤单、会话创建与启动、kill switch
-  （`host/trading/runtime.ts:1449,2236,2791` 等）。
-- **工作区级** `<workspace>/.dsh/invest/audit.jsonl`：**不属于任何执行会话**的事件 ——
-  账户创建/修改、凭据更新、策略创建/删除/信号脚本变更
-  （`store.append('audit.jsonl', …)`；`runtime.ts:1615-1719,2094-2096`；
-  这条分工在 `runtime.ts:1211-1213` 的注释里写明了）。
-  这些记录字段因事件而异（`account.created` / `strategy.signal.set` …），
-  共同点是 `{ type, at }` + 该事件的 id。
+执行会话自己的订单、风控、审批与 kill switch **不在这里**：它们是执行会话事件流里的
+事件（`risk/assess`、`approval/request`、`approval/decided`、`order/*` …），
+权威存储是 `session.sqlite`。
+
 - **用户可读**，因为它是复盘的原始材料（[01 §1-C](./01-scope.md)：复盘是用户的一类任务，不是阶段）。
-  同目录的 `transaction.csv` / `position.csv` 就是给人看的台账
+  执行会话目录里的 `transaction.csv` / `position.csv` 就是给人看的台账
   （`order-ledger.ts` 的订单行重写、`position-ledger.ts` 的持仓快照追加）。
-- **没有删除/改写 API**：两种入口都只有 append，核心不存在"清空审计"的路由
+- **没有删除/改写 API**：审计只有 append 一条入口，核心不存在"清空审计"的路由
   （`DELETE` 只出现在账户、策略、保护单上）。清理只能由用户显式操作文件。
 - 审计记录**不进** `tab.meta`、不进布局文档——它们是数据，不是界面状态。
 
@@ -308,7 +302,7 @@ provider 的 execution 实现（paper 是核心内置的模拟；testnet/live �
   `full-access` / `human-approval`）、审批桥（`approval.ts` 走 `userQuestions` 优先、
   `approval` 兜底，`executor-approval-broker.ts` 支持 `auto-reject` / `auto-accept` /
   `agent` 三种超时策略）、订单/持仓台账、执行会话（`paper` / `testnet` / `live` 三种
-  `ExecutionMode`，外加 `backtest` 这一种执行会话 `kind`）、审计 `audit.jsonl`。
+  `ExecutionMode`，外加 `backtest` 这一种执行会话 `kind`）、工作区审计 `audit.jsonl`。
 - ⚠️ 原文验收"**核心代码里搜不到任何下单相关符号**"**不再成立，也不该成立**。
   替代判据（可 grep）：真实券商协议与凭据读写只出现在 provider 的 `execution`
   实现里；核心内置的执行器只有 paper（`executors.ts:1-8`）。
@@ -334,11 +328,8 @@ provider 的 execution 实现（paper 是核心内置的模拟；testnet/live �
    的唯一保障；② "esbuild 不做类型检查"那半件事现在由 `pnpm run typecheck`（tsc）覆盖，
    不靠这条门禁。
 2. <a id="u-14"></a>**审计的存处 → 独立 append-only 文件，不进 storage domain。**
-   分两级（也是当时"独立文件"倾向的落地）：
-   - **执行会话级**：`sessions/<id>/audit.jsonl`（`host/trading/journal.ts` 的
-     `JournalKind`），与 `events.jsonl` 同形；`transaction` / `position` 是人读 CSV；
-   - **工作区级**：`<workspace>/.dsh/invest/audit.jsonl`，只放不属于任何执行会话的
-     账户/策略/凭据事件（`runtime.ts:1211-1213` 的注释就是这条分工）。
+   审计只有工作区级一份：`<workspace>/.dsh/invest/audit.jsonl`，只放不属于任何执行会话的
+   账户/策略/凭据事件。执行会话的订单与风控事实是 `session.sqlite` 里的事件，不另写审计文件。
 
    完整性处理：坏的**尾行**容忍（`badTail`）、中间损坏抛错（`journal.ts` 的 `parse`）。
    ⚠️ **轮转没有实现**（没有 rotation 代码）——这是当时预判的代价，今天仍在。

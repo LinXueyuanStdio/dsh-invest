@@ -29,7 +29,7 @@
 |---|---|---|
 | **自选是这件产品的重点**（你原话） | 用户的**意图** | `<workspace>/.dsh/invest/watchlist.json` 与 `$DSH_HOME/invest/watchlist.json`（同一套 store） |
 | 数据源 **C = 用户自建 HTTP/文件源**（[D-02](./05-data.md#d-02)） | 用户的**配置** | provider 自己的存储，经 `ctx.invest.provideProviderConfig` 投影；凭据在官方凭据域 / 工作区 `.env`。⚠️ C 类源本身**未落地**（[05 §4](./05-data.md#d-02)） |
-| 信任模型 **T3 才能实盘**，而实盘的前提是有一本账（[07](./07-trust-and-roadmap.md)） | 已发生的**事实** | 执行会话目录的 `transaction.csv`（一行一单）+ `events.jsonl` / `audit.jsonl`（追加） |
+| 信任模型 **T3 才能实盘**，而实盘的前提是有一本账（[07](./07-trust-and-roadmap.md)） | 已发生的**事实** | 执行会话目录的 `transaction.csv`（一行一单）+ `events.jsonl` / `session.sqlite`（追加） |
 | **持仓必须可对账**（nautilus 的实证，见 §3） | **外部世界的说法** | 对账时拉取的场所快照（`reconcile/snapshot` 事件）+ 差额报告；**不是一张独立表** |
 
 ### 四类 × 三个判据
@@ -101,9 +101,9 @@
 - **为什么必须有**：持仓与盈亏**必须是算出来的**（nautilus：`Portfolio` "Maintains
   **derived** account and position state"）。要算，就得有输入；输入就是成交。
 - **现在的载体（2026-11-27）**：执行会话目录
-  `<workspace>/.dsh/invest/executor-sessions/<id>/`，四类流水各有自己的写模式
+  `<workspace>/.dsh/invest/executor-sessions/<id>/`，三类流水各有自己的写模式
   （`host/trading/journal.ts` 的文件头逐字写了这条）：
-  - `events.jsonl` / `audit.jsonl`：**append-only**，每次追加都 fsync；
+  - `events.jsonl`：**append-only**，每次追加都 fsync；
   - `transaction.csv`：**一行一单**（订单状态变化时重写该行，而不是追加中间态）；
   - `position.csv`：持仓快照**追加**（权益由读侧按当时价格重算，不存权益曲线）。
 - **"只追加"这条硬约束现在怎么落**：事实的不可改靠**事件流 + 订单台账** ——

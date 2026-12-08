@@ -62,8 +62,8 @@
 |---|---|
 | 是什么 | 策略在一个**执行目标**上的一次运行；有开始/结束，有 journal，有结果 |
 | 引用谁 | `strategyId`（必需）、执行目标（必需）、`sessionId`、风控快照 |
-| 产出 | `events` / `transactions` / `positions` / `audit` 四本 journal + `result.json`；**当前**状态（paper 的现金/持仓/总市值）在 `checkpoint.json`，历史在两张 CSV；`protective-orders.json`、`approvals.json` 也在该 Executor Session 目录里 |
-| 目录 | `strategies/<strategySlug>/sessions/<executorSessionSlug>/` —— 一次 Executor Session 的账本、保护单、待审批、审计全部在这个目录里，工作区根没有它们 |
+| 产出 | `events` / `transactions` / `positions` 三本 journal + `result.json`；**当前**状态（paper 的现金/持仓/总市值）在 `checkpoint.json`，历史在两张 CSV；`protective-orders.json`、`approvals.json` 也在该 Executor Session 目录里 |
+| 目录 | `strategies/<strategySlug>/sessions/<executorSessionSlug>/` —— 一次 Executor Session 的账本、保护单与待审批都在这个目录里，工作区根没有它们 |
 | 不可变 | 已停止的 Executor Session 不再改；重跑 = 新建一个 Executor Session，而不是改旧的 |
 
 执行目标是 **tagged union**，不是「账户 + 模式 + 种类」三个平行字段：

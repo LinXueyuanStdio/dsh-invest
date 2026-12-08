@@ -10,7 +10,7 @@
 > | 工作区文件回测 | host 动作 `backtest.run` / `backtest.engines` / `backtest.estimate`（接线 `src/index.ts:4892-4981`）；执行体 `src/host/backtest/index.ts` 读 `<workspace>/backtest/<name>/spec.json` 与 `data/` 下的 `.csv` / `.jsonl`，调 **Pine 指标引擎**算信号，写确定性 `result.json`，并尽力把摘要追加进 `chart.json.reports[]` |
 > | 回测引擎注册面 | `ctx.investBacktestEngines`（`src/host/backtest/engines.ts` + 契约 `src/shared/backtest/engines.ts`；提供点 `src/index.ts:2776-2786`）；内置 `builtin:simple` 只覆盖**已注册的 venue** |
 > | 回测执行会话 | `execution.kind === 'backtest'`（`shared/trading/types.ts`）；`POST /trading/backtest/sessions` 把引擎结果落成一条**建出来即 `stopped`** 的 Executor Session（`host/trading/runtime.ts:1735-1796`），不占账户，账本归属 `sim:<id>` |
-> | paper / live 执行 | `host/trading/`（执行器注册表、订单门、风控、审批、订单与持仓台账、执行会话、`audit.jsonl`）+ `packages/core` / `packages/session` / `packages/api` 的执行器内核包（`packages/client` 是对应的浏览器半）+ provider 的 `execution` 切面（`shared/invest/manifest.ts:352-384`） |
+> | paper / live 执行 | `host/trading/`（执行器注册表、订单门、风控、审批、订单与持仓台账、执行会话）+ `packages/core` / `packages/session` / `packages/api` 的执行器内核包（`packages/client` 是对应的浏览器半）+ provider 的 `execution` 切面（`shared/invest/manifest.ts:352-384`） |
 >
 > 所以：
 > - **独立回测引擎包、`ctx.backtest`、§5 的 12 个注册面、§9 的 `backtestRuns` 表、§6 的 `ctx.jobs` 生命周期、§10 的席位**，全部是**设计稿**（未落地）。
@@ -181,7 +181,7 @@ CSV/JSONL（`:279-310`）。"子插件能不能只靠公开面取一段历史"�
 > `packages/core/dsh-invest-executor`，provider 通过 manifest 的 `execution` 切面
 > 注册真实执行器（`shared/invest/manifest.ts:352-384`，投影见
 > `host/invest/execution.ts:22-52`）。原因是核心还要承担订单门、风控、审批、
-> 台账与审计（`host/trading/order-gate.ts`），这些都必须认识"订单"。
+> 台账（`host/trading/order-gate.ts`），这些都必须认识"订单"。
 > 所以下面这条"契约不该进核心"的判断**没有落地**；`U-18` 也已定：
 > **paper 核心内置，testnet/live 由 provider 的 `execution` 切面提供**。
 > 本节保留，作为那条设计路线的记录。
@@ -1134,7 +1134,7 @@ nautilus 的 tie-break 是**三层**，逐层给证据：
 > | 路径 | 落哪 | 内容 |
 > |---|---|---|
 > | 工作区文件回测（`backtest.run`） | `<workspace>/backtest/<name>/result.json` | `{name, source, scriptHash, metrics, equity, trades}`；并尽力把摘要追加进 `chart.json.reports[]`（`host/backtest/index.ts:821-839`） |
-> | 回测执行会话 | `<workspace>/.dsh/invest/strategies/<slug>/sessions/<session>/` | `result.json`（`schemaVersion: 1`、`data` 数据窗口、`metrics` 指标、`lastTransactionSeq`，`runtime.ts:374-400`）+ `transaction.csv` / `position.csv` / `events.jsonl` / `audit.jsonl`（`journal.ts` 的 `JournalKind` 四类）。另有工作区级 `<workspace>/.dsh/invest/audit.jsonl` 记账户/策略/凭据事件（`runtime.ts:1615-1719`） |
+> | 回测执行会话 | `<workspace>/.dsh/invest/strategies/<slug>/sessions/<session>/` | `result.json`（`schemaVersion: 1`、`data` 数据窗口、`metrics` 指标、`lastTransactionSeq`，`runtime.ts:374-400`）+ `transaction.csv` / `position.csv` / `events.jsonl`（`journal.ts` 的 `JournalKind` 三类）。另有工作区级 `<workspace>/.dsh/invest/audit.jsonl` 记账户/策略/凭据事件（`runtime.ts:1615-1719`） |
 >
 > 两条路都**不写** `fills` / `holdings` 表 —— 与 §9.4 的结论一致，但**不是**靠
 > `backtestRuns.results.fills` 实现的（那张表不存在）。
