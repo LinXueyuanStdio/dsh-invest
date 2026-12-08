@@ -66,6 +66,15 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       .getAttribute('data-executor-session-id');
     expect(executorSessionId, '执行会话页要带 id').toBeTruthy();
 
+    await test.step('开出来就先回报持仓快照，不必等第一笔成交', async () => {
+      await openDockTab(page, 'positions');
+      // 账户卡先出现：权益来自执行器接入时公布的那份快照，而不是「还没有持仓快照」。
+      await expect(page.locator('[data-pos-group]')).toHaveCount(1, { timeout: 20_000 });
+      await expect(page.locator('[data-pos-group-empty]')).toContainText(/没有持仓|no positions/i);
+      await expect(page.locator('[data-pos-empty]')).toHaveCount(0);
+      await page.screenshot({ path: testInfo.outputPath('us52-fresh-snapshot.png'), fullPage: true });
+    });
+
     await test.step('看盘口、核对票据并市价买入', async () => {
       const ticket = await openDockTicket(page);
       await pickTicketSymbol(page, 'BTC/USDT');
@@ -130,8 +139,8 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       await expect(closeTicket).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
       await submitTicket(page);
       await openDockTab(page, 'positions');
-      await expect(page.locator('[data-pos-empty]')).toBeVisible({ timeout: 20_000 });
-      await expect(page.locator('[data-pos-row]').filter({ hasText: 'BTC/USDT' })).toHaveCount(0);
+      await expect(page.locator('[data-pos-row]').filter({ hasText: 'BTC/USDT' })).toHaveCount(0, { timeout: 20_000 });
+      await expect(page.locator('[data-pos-group-empty]')).toContainText(/没有持仓|no positions/i);
     });
 
     await test.step('复盘订单与成交', async () => {

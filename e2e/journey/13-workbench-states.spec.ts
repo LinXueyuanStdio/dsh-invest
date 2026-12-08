@@ -103,7 +103,9 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     await test.step('持仓/挂单页的账户筛选', async () => {
       await openDockTab(page, 'positions');
       await expect(page.locator('[data-dock-accounts]')).toHaveAttribute('data-dock-accounts', 'multiple');
-      await expect(page.locator('[data-pos-empty]')).toBeVisible();
+      // paper 账户接入时就报了快照：空持仓画账本，不再是「还没有持仓快照」。
+      await expect(page.locator('[data-pos-group]').first()).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator('[data-pos-group-empty]').first()).toContainText(/没有持仓|no positions/i);
       const accountIds = await page.locator('[data-dock-account]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-dock-account') ?? ''));
       for (const id of accountIds) await page.locator(`[data-dock-account="${id}"]`).click();
       await expect(page.locator('[data-pos-empty]')).toContainText(/No account selected|没有选中的账户/);

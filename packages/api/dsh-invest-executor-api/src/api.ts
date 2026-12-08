@@ -262,6 +262,22 @@ function patchOf(previous: ExecutorSessionView, next: ExecutorSessionView): Part
   return patch as Partial<ExecutorSessionView>;
 }
 
+/**
+ * 动作目录的轻量签名。
+ *
+ * 只在接入状态变化（order.place 出现/消失）时变，不比较整份 schema；
+ * `listActions` 在 compose 还没接上时返回空数组，那是这个签名最常发生的跳变。
+ */
+function actionsSignatureOf(bridge: ExecutorBridge): string {
+  try {
+    return bridge.listActions()
+      .map((action) => `${action.actionId}\u0000${String(action.available ?? true)}`)
+      .join('\u0001');
+  } catch {
+    return '';
+  }
+}
+
 const CHECKPOINT_EVERY = 200;
 
 function readRange(
@@ -646,6 +662,13 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       let replay = await replayOf(record);
       let page = await pageOf(record, replay.lastSeq);
       let view = windowViewOf(record, replay, page);
+      /*
+       * 动作目录是视图的一部分，却不来自日志：会话恢复（attach）完成后 order.place
+       * 才出现。只按 lastSeq 推进的话，这一变化要等到下一拍事件才推给页面 —— 用户
+       * 在此期间看到的是「这个执行器还没有开放下单」。所以单独盯一份轻量签名。
+       * 必须在首帧之前取：首帧与订阅建立之间的变化不能被吞掉。
+       */
+      let actionsSignature = actionsSignatureOf(options.bridge);
       yield { seq: replay.lastSeq, type: 'view/replace', view };
       if (options.live !== true) return;
       const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
@@ -657,9 +680,15 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         } catch {
           continue;
         }
-        if (next === replay) continue;
-        replay = next;
-        page = await pageOf(record, replay.lastSeq);
+        if (next === replay) {
+          const signature = actionsSignatureOf(options.bridge);
+          if (signature === actionsSignature) continue;
+          actionsSignature = signature;
+        } else {
+          replay = next;
+          page = await pageOf(record, replay.lastSeq);
+          actionsSignature = actionsSignatureOf(options.bridge);
+        }
         const nextView = windowViewOf(record, replay, page);
         const patch = patchOf(view, nextView);
         view = nextView;
