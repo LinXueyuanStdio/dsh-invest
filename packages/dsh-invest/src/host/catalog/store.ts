@@ -33,6 +33,7 @@ import type {
   CatalogSourceReport,
   CatalogContributor,
   CatalogScreenRow,
+  CatalogScreenResult,
 } from '../../shared/invest/catalog.ts';
 import {
   CATALOG_BREAKER_BASE_MS,
@@ -40,8 +41,10 @@ import {
   CATALOG_BREAKER_MAX_MS,
   isCatalogStatus,
 } from '../../shared/invest/catalog.ts';
+import { constants } from 'node:sqlite';
 import type { SceneSample } from '../../shared/invest/scene.ts';
-import { CatalogScreenError, screenRowOf, validateScreenSql } from './screen.ts';
+import { CatalogScreenError, screenRowOf } from './screen.ts';
+import { SCREEN_MAX_ROWS, SCREEN_TABLE, validateAndPrepare } from './sqlsafe.ts';
 import { scoreOf } from '../invest/scenes/score.ts';
 
 /** 热库 schema 版本。 */
@@ -68,6 +71,25 @@ export class CatalogStoreError extends Error {
     this.name = 'CatalogStoreError';
   }
 }
+
+/** `node:sqlite` 的 authorizer（Node 24+；老运行期没有就只靠双层校验）。 */
+interface AuthorizerDatabase {
+  setAuthorizer(
+    callback: ((action: number, table: unknown, column: unknown, db: unknown, trigger: unknown) => number) | null,
+  ): void;
+}
+
+/** authorizer 用到的 SQLite 动作码；`@types/node` 还没把这几个键写进 constants。 */
+interface AuthorizerConstants {
+  readonly SQLITE_OK: number;
+  readonly SQLITE_DENY: number;
+  readonly SQLITE_READ: number;
+  readonly SQLITE_SELECT: number;
+  readonly SQLITE_FUNCTION: number;
+  readonly SQLITE_RECURSIVE: number;
+}
+
+const AUTHORIZER = constants as unknown as AuthorizerConstants;
 
 /** 构造参数。 */
 export interface CatalogStoreOptions {
@@ -134,7 +156,7 @@ export interface CatalogStore {
   search(query: CatalogSearchQuery): CatalogPage;
   get(key: CatalogLookup): CatalogHit | undefined;
   /** text2sql：只读 `screen_instrument`，最多返回 `limit` 行。 */
-  screen(sql: string, limit: number): readonly CatalogScreenRow[];
+  screen(sql: string, limit: number): CatalogScreenResult;
   /** 一个 venue 下属于同一个事件的目录行(预测市场)。 */
   rowsByEvent(venue: string, eventId: string): readonly CatalogRow[];
   /** 同一个 `question · outcome` 前缀的目录行(事件字段缺席时的退路)。 */
@@ -1244,22 +1266,42 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     screen(sql, limit) {
       const database = hotDb();
       if (database === undefined) throw new CatalogScreenError('invalid-sql', '标的目录还没就绪');
-      const safe = validateScreenSql(sql);
-      const capped = Math.min(Math.max(1, Math.trunc(limit)), 200);
-      try {
-        /*
-         * 直接迭代原 SQL，而不是再包一层 SELECT：包一层会丢掉子查询的 ORDER BY
-         * 语义，而「前 N」的顺序正是模型写在 ORDER BY 里的。
-         */
-        const rows: CatalogScreenRow[] = [];
-        for (const raw of database.prepare(safe).iterate() as Iterable<Row>) {
-          rows.push(screenRowOf(raw));
-          if (rows.length >= capped) break;
+      const capped = Math.min(Math.max(1, Math.trunc(limit)), SCREEN_MAX_ROWS);
+      // 多读一行才能区分「刚好 2000 行」与「还有更多」。
+      const validation = validateAndPrepare(sql, { allowlist: [SCREEN_TABLE], maxRows: capped + 1 });
+      if (!validation.ok || validation.safeSql === undefined) {
+        throw new CatalogScreenError('invalid-sql', validation.error ?? 'SQL 未通过安全校验');
+      }
+      const authorizer = (database as unknown as Partial<AuthorizerDatabase>).setAuthorizer;
+      const enforce = (action: number, table: unknown, _column: unknown, _db: unknown, trigger: unknown): number => {
+        if (action === AUTHORIZER.SQLITE_SELECT
+          || action === AUTHORIZER.SQLITE_FUNCTION
+          || action === AUTHORIZER.SQLITE_RECURSIVE) return AUTHORIZER.SQLITE_OK;
+        if (action === AUTHORIZER.SQLITE_READ) {
+          const name = String(table ?? '').toLowerCase();
+          if (name === SCREEN_TABLE || name === 'sqlite_master' || name === 'sqlite_schema') {
+            return AUTHORIZER.SQLITE_OK;
+          }
+          if (name === 'active_instrument' && String(trigger ?? '') === SCREEN_TABLE) {
+            return AUTHORIZER.SQLITE_OK;
+          }
         }
-        return rows;
+        return AUTHORIZER.SQLITE_DENY;
+      };
+      try {
+        if (typeof authorizer === 'function') authorizer.call(database, enforce);
+        const rows: CatalogScreenRow[] = [];
+        let truncated = false;
+        for (const raw of database.prepare(validation.safeSql).iterate() as Iterable<Row>) {
+          if (rows.length >= capped) { truncated = true; break; }
+          rows.push(screenRowOf(raw));
+        }
+        return { rows, truncated };
       } catch (error) {
         if (error instanceof CatalogScreenError) throw error;
         throw new CatalogScreenError('invalid-sql', error instanceof Error ? error.message : String(error));
+      } finally {
+        if (typeof authorizer === 'function') authorizer.call(database, null);
       }
     },
     get(key) {

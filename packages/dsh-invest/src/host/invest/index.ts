@@ -11,7 +11,7 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
-import type { CatalogScreenRow, CatalogSlotSummary } from '../../shared/invest/catalog.ts';
+import type { CatalogScreenResult, CatalogSlotSummary } from '../../shared/invest/catalog.ts';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import type { InvestRuntime, InvestSeam } from './runtime.ts';
 
@@ -22,7 +22,7 @@ export interface InvestMarketCatalog {
   /** 全部 slot 的声明与状态摘要，按声明顺序。 */
   slots(): readonly CatalogSlotSummary[];
   /** text2sql：只读 `screen_instrument`，最多返回 `limit` 行。 */
-  screen(sql: string, limit: number): readonly CatalogScreenRow[];
+  screen(sql: string, limit: number): CatalogScreenResult;
 }
 
 /**

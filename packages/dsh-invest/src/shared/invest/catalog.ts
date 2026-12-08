@@ -240,6 +240,12 @@ export interface CatalogScreenRow extends CatalogRow {
   readonly venue: string;
 }
 
+/** text2sql 的一次执行结果；`truncated` 表示触到了行数上限。 */
+export interface CatalogScreenResult {
+  readonly rows: readonly CatalogScreenRow[];
+  readonly truncated: boolean;
+}
+
 /** 目录行的一次读取上下文。 */
 export interface CatalogReadContext {
   readonly slot: CatalogSlotDecl;

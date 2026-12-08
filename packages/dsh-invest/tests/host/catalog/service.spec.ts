@@ -253,11 +253,11 @@ describe('catalog service: 配置类错误', () => {
     expect(service.slotSummaries()[0]).toMatchObject({
       id: 'sse:etf', venue: 'sse', market: 'etf', title: { zh: '上交所 · ETF' },
     });
-    const rows = service.screen(
+    const result = service.screen(
       "SELECT * FROM screen_instrument WHERE venue = 'sse' AND ticker = '510050'",
       10,
     );
-    expect(rows[0]).toMatchObject({
+    expect(result.rows[0]).toMatchObject({
       venue: 'sse', ticker: '510050', market: 'etf', name: '50ETF', assetClass: 'etf',
     });
     service.close();
