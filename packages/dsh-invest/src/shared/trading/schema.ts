@@ -258,6 +258,8 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
   const description = text(value.description);
   const tags = strings(value.tags);
   const sourceIds = strings(value.sourceIds);
+  // 同一条会话可能被先后记两次（并发创建的 CAS 重试），去重但保持创建顺序。
+  const executorSessionIds = [...new Set(strings(value.executorSessionIds))];
   const riskRuleId = text(value.riskRuleId);
   // 只有真的写了对象才规整:缺省不该被默认配置「补全」成一份用户没填过的配置。
   const riskRuleConfig = parseRiskRuleConfig(value.riskRuleConfig);
@@ -285,6 +287,7 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
       ...(reconcilePolicyConfig === undefined ? {} : { reconcilePolicyConfig }),
       ...(Object.keys(symbolLeverage.value).length === 0 ? {} : { symbolLeverage: symbolLeverage.value }),
       ...(text(value.attachedSessionId) === undefined ? {} : { attachedSessionId: text(value.attachedSessionId) }),
+      ...(executorSessionIds.length === 0 ? {} : { executorSessionIds }),
     },
   };
 }

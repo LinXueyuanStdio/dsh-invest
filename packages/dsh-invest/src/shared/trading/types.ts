@@ -275,6 +275,13 @@ export interface Strategy {
   readonly symbolLeverage?: Readonly<Record<string, SymbolLeverage>>;
   /** 挂到哪个 agent 会话；这是工作区绑定，不是账户或 Executor Session 的所有权。 */
   readonly attachedSessionId?: string;
+  /**
+   * 这条策略创建过的执行会话 id，按创建顺序。
+   *
+   * 会话 header 里的 `strategy.strategyId` 是同一事实的反向读法；这里留一份正向
+   * 索引，重启后不必扫全部会话库就能答出「这条策略跑过什么」。
+   */
+  readonly executorSessionIds?: readonly string[];
   readonly createdAt: number;
   readonly updatedAt: number;
 }
