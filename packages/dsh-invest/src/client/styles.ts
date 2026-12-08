@@ -7348,16 +7348,6 @@ const CSS = `
 
 
 
-.dsh-invest-manage-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.dsh-invest-manage-bar h3 {
-  margin: 0;
-}
 
 /*
  * strategy.md 编辑器。材质仍归宿主 Modal;这里把卡片换成一张「策略纸」:
@@ -8396,42 +8386,439 @@ const CSS = `
   }
 }
 
-.dsh-invest-manage-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  align-items: center;
-}
-
-.dsh-invest-manage-form > .dsh-invest-allowlist {
-  flex-basis: 100%;
-}
-
-.dsh-invest-manage-form input,
-.dsh-invest-manage-form select {
+.dsh-invest-manage-page.dsh-invest-trade-root {
+  /* 复合选择器压过后面 .dsh-invest-trade-root 的 container 声明,否则查询名会被换掉。 */
+  container: dsh-invest-manage / inline-size;
+  display: grid;
+  gap: 10px;
+  align-content: start;
   min-width: 0;
-  height: 25px;
-  box-sizing: border-box;
+}
+
+.dsh-invest-manage-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 2px 2px 0;
+}
+
+.dsh-invest-manage-heading {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-manage-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: .01em;
+  line-height: 1.3;
+}
+
+.dsh-invest-manage-summary {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dsh-invest-manage-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-manage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+@container dsh-invest-manage (min-width: 860px) {
+  .dsh-invest-manage-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  }
+}
+
+.dsh-invest-manage-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow: hidden;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 4px;
+  border-radius: 13px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-manage-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-manage-card-head h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+
+.dsh-invest-manage-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 8%, transparent));
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-manage-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-manage-list.is-scroll {
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-invest-manage-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-manage-list > .dsh-invest-manage-item:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-manage-item-main {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.dsh-invest-manage-item-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.dsh-invest-manage-item-name-text {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-manage-item-meta {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-manage-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.dsh-invest-manage-empty {
+  margin: 0;
+  padding: 22px 12px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 11px;
+  text-align: center;
+}
+
+.dsh-invest-manage-create {
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2, currentColor) 45%, transparent);
+}
+
+.dsh-invest-manage-create-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsh-invest-manage-create-title {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dsh-invest-manage-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+
+.dsh-invest-manage-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dsh-invest-manage-field.is-wide {
+  grid-column: 1 / -1;
+}
+
+.dsh-invest-manage-field-label {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 9.5px;
+  letter-spacing: .03em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.dsh-invest-manage-hint-inline {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 9px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.dsh-invest-manage-form input:not([type='checkbox']) {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 9px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
   background: var(--dsw-alias-bg-base, transparent);
   color: var(--dsw-alias-label-primary, inherit);
   font: inherit;
-  font-size: 10px;
+  font-size: 11.5px;
 }
 
-.dsh-invest-manage-row {
+.dsh-invest-manage-form input:not([type='checkbox']):focus-visible {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
+  outline-offset: 1px;
+}
+
+.dsh-invest-manage-form input:not([type='checkbox']):disabled {
+  opacity: .6;
+  cursor: default;
+}
+
+.dsh-invest-manage-form .dsh-invest-allowlist-add button {
+  height: 30px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.dsh-invest-manage-form .dsh-invest-allowlist-add button:not(:disabled):hover {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-manage-select {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
+  height: 30px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-base, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 11.5px;
+  cursor: pointer;
 }
 
-.dsh-invest-manage-actions {
+.dsh-invest-manage-select:hover,
+.dsh-invest-manage-select:focus-within {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-manage-select:focus-within { /* dup-ok: 分组规则只给边框,这里补只在聚焦时出现的焦点环 */
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
+  outline-offset: 1px;
+}
+
+.dsh-invest-manage-select[data-empty='true'] .dsh-invest-manage-select-value {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+}
+
+.dsh-invest-manage-select-value {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-manage-select > svg {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  pointer-events: none;
+}
+
+.dsh-invest-manage-select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.dsh-invest-manage-select select:disabled {
+  cursor: default;
+}
+
+.dsh-invest-manage-segments {
+  width: 100%;
+}
+
+.dsh-invest-manage-paper-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  max-height: 190px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base, transparent);
+}
+
+.dsh-invest-manage-paper-option {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
   align-items: center;
+  gap: 7px;
+  padding: 5px 6px;
+  border-radius: 5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-manage-paper-option:hover {
+  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 7%, transparent));
+}
+
+.dsh-invest-manage-paper-option[data-active='true'] {
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, currentColor) 10%, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-manage-paper-option input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-manage-paper-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-manage-paper-copy strong {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-manage-paper-copy small {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-manage-hint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.dsh-invest-manage-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  padding-top: 1px;
+}
+
+@container dsh-invest-manage (max-width: 520px) {
+  .dsh-invest-manage-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 三格并排时 Market 的占位文案会被裁掉;收成 2×2,行高不变。 */
+  .dsh-invest-manage-form .dsh-invest-allowlist-add {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* 手机不做嵌套滚动:会话列表跟着页面一起滚。 */
+  .dsh-invest-manage-list.is-scroll {
+    max-height: none;
+    overflow-y: visible;
+    overscroll-behavior: auto;
+  }
+
+  .dsh-invest-manage-head-actions {
+    width: 100%;
+  }
+
+  .dsh-invest-manage-head-actions > * {
+    flex: 1 1 auto;
+  }
 }
 
 /* ── 状态胶囊(列表 / 详情 / Executor Session 页共用) ───────────────────────────────────

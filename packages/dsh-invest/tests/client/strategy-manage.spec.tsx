@@ -108,7 +108,8 @@ describe('StrategyManage', () => {
       />,
     );
     await flush(() => {});
-    await flush(() => { setSelect(view, 'session-paper-executor', 'paper:binance:linear-usdt'); });
+    await flush(() => { (view.query('#manage-target-paper') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="session-paper-executor-paper:binance:linear-usdt"]') as HTMLInputElement).click(); });
     expect(view.query('[data-testid="session-paper-cash"]')).not.toBeNull();
     await flush(() => { setInput(view, 'session-paper-cash', '2500'); setInput(view, 'session-paper-leverage', '3'); });
     await flush(() => { (view.query('[data-testid="session-create"]') as HTMLButtonElement).click(); });
@@ -164,7 +165,7 @@ describe('StrategyManage', () => {
     none.unmount();
     const empty = mount(<StrategyManage t={t} api={api({ async readState() { return { accounts: { revision: 0, items: [] }, strategies: { revision: 0, items: [] }, executorSessions: [] } as never; } })} onOpenExecutorSession={vi.fn()} />);
     await flush(() => {});
-    expect(empty.text()).toContain('trading.empty');
+    expect(empty.text()).toContain('trading.strategies.empty');
     empty.unmount();
   });
 

@@ -340,7 +340,7 @@ async function passStrategyDisclaimer(page: Page): Promise<void> {
 }
 
 /** 打开「管理工作区」页；策略的内联创建表单与挂载按钮都在那里。 */
-async function openManageWorkspace(page: Page): Promise<void> {
+export async function openManageWorkspace(page: Page): Promise<void> {
   if (await page.getByTestId('strategy-id').isVisible().catch(() => false)) return;
   await passStrategyDisclaimer(page);
   const wizard = page.getByTestId('strategy-wizard');
@@ -362,8 +362,42 @@ async function openManageWorkspace(page: Page): Promise<void> {
   await page.getByRole('button', { name: /New strategy|新建策略/i }).first().click({ timeout: 10_000 });
 }
 
-/** 创建一个 Strategy。 */
-export async function createStrategy(page: Page, id = unique('e2e-pf'), name = 'E2E Strategy', allowlist = 'BTC/USDT', maxOrder = '100000'): Promise<string> {
+/** 一条手工填进策略白名单的标的（结构化身份，不从字符串反解 market）。 */
+export interface StrategyAllowlistEntry {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+}
+
+/**
+ * 在管理工作区的策略表单里逐项加白名单。
+ *
+ * 白名单是 venue / ticker / market 三个字段，每条要单独 fill 再点 Add。
+ */
+export async function addStrategyAllowlist(page: Page, entries: readonly StrategyAllowlistEntry[]): Promise<void> {
+  for (const entry of entries) {
+    await page.getByTestId('strategy-allowlist-venue').fill(entry.venue);
+    await page.getByTestId('strategy-allowlist-ticker').fill(entry.ticker);
+    if (entry.market !== undefined) await page.getByTestId('strategy-allowlist-market').fill(entry.market);
+    await page.getByTestId('strategy-allowlist-add').click();
+  }
+}
+
+/**
+ * 创建一个 Strategy。
+ *
+ * @param allowlist - 逗号分隔的 ticker；它们都属于 `venue`（缺省 binance）。需要
+ * 多 venue 或带 market 时直接用 {@link addStrategyAllowlist}。
+ * @param venue - 白名单的 venue，A 股故事要显式传 tencent。
+ */
+export async function createStrategy(
+  page: Page,
+  id = unique('e2e-pf'),
+  name = 'E2E Strategy',
+  allowlist = 'BTC/USDT',
+  maxOrder = '100000',
+  venue = 'binance',
+): Promise<string> {
   await openManageWorkspace(page);
   await expect(page.getByTestId('strategy-id')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('strategy-id').fill(id);
@@ -371,7 +405,8 @@ export async function createStrategy(page: Page, id = unique('e2e-pf'), name = '
   // 单笔上限要容得下故事里的市价单（默认 100 会把 0.01 BTC 挡掉）；故事共享同一个
   // 工作区，所以用面板随手单同款的 100_000。
   await page.getByTestId('strategy-max-order').fill(maxOrder);
-  await page.getByTestId('strategy-allowlist').fill(allowlist);
+  const tickers = allowlist.split(',').map((ticker) => ticker.trim()).filter((ticker) => ticker !== '');
+  await addStrategyAllowlist(page, tickers.map((ticker) => ({ venue, ticker })));
   await page.getByTestId('strategy-create').click();
   await expect(page.locator('li.dsh-invest-trade-session').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
   return id;
@@ -413,7 +448,8 @@ export async function createExecutorSession(
 ): Promise<{ readonly executorSessionId: string; readonly accountId?: string }> {
   if (strategyId !== undefined) await page.getByTestId('session-strategy').selectOption(strategyId);
   if (paper !== undefined) {
-    await page.getByTestId('session-paper-executor').selectOption(paper.executorId);
+    await page.locator('#manage-target-paper').click();
+    await page.getByTestId(`session-paper-executor-${paper.executorId}`).check();
     await page.getByTestId('session-paper-cash').fill(paper.cash ?? '10000');
   }
   await page.getByTestId('session-risk').selectOption(riskRuleId);

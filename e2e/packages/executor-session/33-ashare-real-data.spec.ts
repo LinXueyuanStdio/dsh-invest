@@ -75,7 +75,7 @@ test.describe('A 股 paper 真实数据', () => {
     const catalogued = await warmCatalog(page);
     test.skip(!catalogued, '腾讯目录没有在 90s 内就绪');
 
-    const strategy = await createStrategy(page, unique('e2e-ashare'), 'A-share real data', '600022', '10000');
+    const strategy = await createStrategy(page, unique('e2e-ashare'), 'A-share real data', '600022', '10000', 'tencent');
     await attachStrategy(page, strategy);
     await createExecutorSession(page, 'A-share paper', 'full-access', { executorId: 'paper:tencent:stock', cash: '100000' }, strategy);
     await startExecutorSession(page);

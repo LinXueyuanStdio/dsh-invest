@@ -21,7 +21,7 @@ import net from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { dismissStartupGates, openChartTabs } from '../../../support/chart.ts';
-import { attachStrategy, createExecutorSession, enterTrading, startExecutorSession, unique } from '../../../support/trading.ts';
+import { addStrategyAllowlist, attachStrategy, createExecutorSession, enterTrading, startExecutorSession, unique } from '../../../support/trading.ts';
 
 /** 只做 CONNECT 隧道、并把目标 host 记下来的本地代理。 */
 async function startProxy(): Promise<{
@@ -138,7 +138,10 @@ test.describe('US 合并推送', () => {
       const strategyId = unique('e2e-stream');
       await page.getByTestId('strategy-id').fill(strategyId);
       await page.getByTestId('strategy-name').fill('E2E Stream');
-      await page.getByTestId('strategy-allowlist').fill('BTC/USDT, ETH/USDT');
+      await addStrategyAllowlist(page, [
+        { venue: 'binance', ticker: 'BTC/USDT' },
+        { venue: 'binance', ticker: 'ETH/USDT' },
+      ]);
       await page.getByTestId('strategy-create').click();
       await expect(page.getByTestId(`strategy-${strategyId}-attach`)).toBeVisible({ timeout: 20_000 });
 
