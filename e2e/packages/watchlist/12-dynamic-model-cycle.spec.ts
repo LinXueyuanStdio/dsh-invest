@@ -65,13 +65,21 @@ test.describe('US-12 动态分组模型与周期更新', () => {
     // e2e 用 Hyperliquid：Binance 公共端点在测试机上经常 418，换一个真实源仍走完整链路。
     await dialog.getByTestId('dynamic-source-binance').uncheck();
     await dialog.getByTestId('dynamic-source-hyperliquid').check();
-    await expect(dialog.getByTestId('dynamic-model').locator('option')).not.toHaveCount(0, { timeout: 15_000 });
-    const accountModel = dialog.getByTestId('dynamic-model').locator('option[value^="deepseek-account::"]').first();
-    if (await accountModel.count()) {
-      await dialog.getByTestId('dynamic-model').selectOption(await accountModel.getAttribute('value') as string);
+    // 模型是一个宿主 Menu:按供应商分组,优先选有凭据的 deepseek-account 那一组。
+    const model = dialog.getByTestId('dynamic-model');
+    await expect(model).toBeEnabled({ timeout: 15_000 });
+    await model.click();
+    const menu = page.getByRole('menu');
+    const accountHeading = menu.getByText('deepseek-account', { exact: true });
+    if (await accountHeading.count()) {
+      await accountHeading.locator('xpath=following-sibling::div[1]//button[@role="menuitem"]').first().click();
+    } else {
+      await menu.getByRole('menuitem').first().click();
     }
     await expect(dialog.getByTestId('dynamic-create')).toBeEnabled({ timeout: 60_000 });
-    await dialog.getByTestId('dynamic-auto').check();
+    const auto = dialog.getByRole('switch');
+    if (await auto.getAttribute('aria-checked') !== 'true') await auto.click();
+    await expect(auto).toHaveAttribute('aria-checked', 'true');
     await dialog.getByTestId('dynamic-create').click();
     await expect(dialog).toBeHidden({ timeout: 120_000 });
 

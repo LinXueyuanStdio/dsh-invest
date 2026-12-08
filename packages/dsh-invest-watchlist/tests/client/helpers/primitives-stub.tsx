@@ -64,6 +64,31 @@ export function Modal(props: StubModalProps): ReactNode {
   props.footer === undefined ? null : createElement('div', null, props.footer)), document.body);
 }
 
+/** `Switch` 的替身:真身是 `role="switch"` 的按钮,这里保持同一条语义。 */
+export interface StubSwitchProps {
+  readonly checked: boolean;
+  readonly onChange: (next: boolean) => void;
+  readonly label: string;
+  readonly disabled?: boolean;
+}
+
+/**
+ * 宿主 `Switch` 的最小替身。
+ *
+ * 视觉与动效归原语自己;本插件只依赖「按钮上带 role/aria-checked、点击回调
+ * 请求相反的状态、disabled 时不响应」这几条。
+ */
+export function Switch(props: StubSwitchProps): ReturnType<typeof createElement> {
+  return createElement('button', {
+    type: 'button',
+    role: 'switch',
+    'aria-checked': props.checked,
+    'aria-label': props.label,
+    disabled: props.disabled === true,
+    onClick: () => { props.onChange(!props.checked); },
+  });
+}
+
 /** 菜单项(只覆盖本插件用到的字段)。 */
 export interface StubMenuEntry {
   readonly id: string;
