@@ -205,7 +205,9 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       expect(fills).toHaveLength(2);
       expect(filled.map((event) => event.data?.['side']).sort()).toEqual(['buy', 'sell']);
       for (const fill of fills) {
-        expect(String(fill.data?.['instrument'])).toContain('BTC/USDT');
+        // 成交标的是结构化身份（venue/ticker/market），不是拼好的字符串。
+        const instrument = fill.data?.['instrument'] as { readonly ticker?: unknown } | undefined;
+        expect(String(instrument?.ticker)).toBe('BTC/USDT');
         expect(fill.data?.['qty']).toBeCloseTo(0.001, 8);
         expect(Number(fill.data?.['price'])).toBeGreaterThan(0);
       }
