@@ -14,6 +14,8 @@ import type {
   CatalogSearchQuery,
   CatalogSlotDecl,
   CatalogSlotState,
+  CatalogSlotSummary,
+  CatalogScreenRow,
   CatalogSnapshot,
 } from '../../shared/invest/catalog.ts';
 import type { FetchJson } from '../feed/index.ts';
@@ -58,6 +60,9 @@ export interface CatalogService {
   eventRows(venue: string, ticker: string, market?: string): readonly CatalogRow[] | undefined;
   snapshot(slot: string): CatalogSnapshot | undefined;
   snapshotFor(venue: string, market?: string): CatalogSnapshot | undefined;
+  /** text2sql：只读 `screen_instrument`。 */
+  screen(sql: string, limit: number): readonly CatalogScreenRow[];
+  /** 一个 venue 的全部目录行（跨市场）；给按 venue 展示符号表的消费方用。 */
   catalogRowsForVenue(venue: string): Promise<{ readonly rows: readonly CatalogRow[]; readonly asOf: number } | undefined>;
   ensureFresh(slot: string, options: { maxAgeMs: number; workspace?: string; signal?: AbortSignal }): Promise<CatalogSnapshot>;
   refresh(slots: readonly string[], options?: { force?: boolean; workspace?: string }): CatalogRefreshAccepted;
@@ -65,6 +70,8 @@ export interface CatalogService {
   slotDecls(): readonly CatalogSlotDecl[];
   /** 全部 slot 的持久状态；给内置任务声明读，不扫 source 账本。 */
   slots(): readonly CatalogSlotState[];
+  /** 全部 slot 的声明 + 状态摘要；消费方挑数据源用。 */
+  slotSummaries(): readonly CatalogSlotSummary[];
   /** 当前提交版本；客户端只靠它判断内容变没变。 */
   revision(): number;
   /** 协调器的队列/在途/下次到期。 */
@@ -184,10 +191,6 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       const rows: CatalogRow[] = [];
       let asOf = 0;
       for (const slot of slots) {
-        /*
-         * 只读库:没有快照就回答「没有」。刷新归协调器的后台定时任务,页面加载
-         * 不该顺带起一次上游读 —— 全量目录一次要走几十页,挂在这里会把请求拖住。
-         */
         const snapshot = store.snapshot(slot.id);
         if (snapshot === undefined) continue;
         asOf = Math.max(asOf, snapshot.asOf);
@@ -195,6 +198,7 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       }
       return rows.length === 0 ? undefined : { rows, asOf };
     },
+    screen: (sql, limit) => store.screen(sql, limit),
     ensureFresh: (slot, opts) => coordinator.ensureFresh(slot, opts),
     refresh: (slots, opts) => coordinator.refresh(slots, opts),
     slotDecls: () => registry.slots(),
@@ -202,6 +206,22 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       const decl = registry.slot(state.id);
       return decl?.assetClass === undefined ? state : { ...state, assetClass: decl.assetClass };
     }),
+    slotSummaries: () => {
+      const states = new Map(store.slots().map((state) => [state.id, state]));
+      return registry.slots().map((decl): CatalogSlotSummary => {
+        const state = states.get(decl.id);
+        return {
+          id: decl.id,
+          venue: decl.venue,
+          market: decl.market,
+          title: decl.title,
+          ...(decl.assetClass === undefined ? {} : { assetClass: decl.assetClass }),
+          rows: state?.rows ?? 0,
+          state: state?.state ?? 'idle',
+          stale: state?.stale ?? false,
+        };
+      });
+    },
     revision: () => store.revision(),
     scheduler: () => coordinator.status(),
     report: () => store.report(),

@@ -125,31 +125,10 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
   if (provider === undefined) return { error: 'dynamic.provider 必须是非空字符串' };
   const model = nonEmptyString(raw.model);
   if (model === undefined) return { error: 'dynamic.model 必须是非空字符串' };
-  let sources: string[] | undefined;
-  if (raw.sources !== undefined) {
-    if (!Array.isArray(raw.sources) || raw.sources.length === 0 || raw.sources.length > 8) {
-      return { error: 'dynamic.sources 必须是 1..8 个数据源 id' };
-    }
-    if (raw.sources.some((one) => nonEmptyString(one) === undefined)) {
-      return { error: 'dynamic.sources 只能包含非空字符串' };
-    }
-    sources = [...new Set(raw.sources as string[])];
-  }
-  const mode = raw.mode === undefined ? undefined : raw.mode === 'model' || raw.mode === 'rules'
-    ? raw.mode
-    : undefined;
-  if (raw.mode !== undefined && mode === undefined) return { error: 'dynamic.mode 必须是 model 或 rules' };
-  const filter = raw.filter === undefined ? undefined : typeof raw.filter === 'string' ? raw.filter.slice(0, 500) : undefined;
-  const screenPrompt = raw.screenPrompt === undefined
+  const sql = raw.sql === undefined
     ? undefined
-    : typeof raw.screenPrompt === 'string' ? raw.screenPrompt.slice(0, 2_000) : undefined;
-  if (raw.screenPrompt !== undefined && screenPrompt === undefined) {
-    return { error: 'dynamic.screenPrompt 必须是字符串' };
-  }
-  if (raw.filter !== undefined && filter === undefined) return { error: 'dynamic.filter 必须是字符串' };
-  if (mode === 'rules' && (filter === undefined || filter.trim() === '')) {
-    return { error: 'dynamic.mode 为 rules 时 filter 不能为空' };
-  }
+    : typeof raw.sql === 'string' ? raw.sql.trim().slice(0, DYNAMIC_TEXT_MAX) : undefined;
+  if (raw.sql !== undefined && sql === undefined) return { error: 'dynamic.sql 必须是字符串' };
   if (typeof raw.autoRefresh !== 'boolean') return { error: 'dynamic.autoRefresh 必须是布尔值' };
   const intervalSec = finite(raw.intervalSec);
   if (intervalSec === undefined || intervalSec < 60 || intervalSec > 30 * 86_400) {
@@ -176,10 +155,7 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
       prompt,
       provider,
       model,
-      ...(sources === undefined ? {} : { sources }),
-      ...(mode === undefined ? {} : { mode }),
-      ...(filter === undefined ? {} : { filter }),
-      ...(screenPrompt === undefined ? {} : { screenPrompt }),
+      ...(sql === undefined || sql === '' ? {} : { sql }),
       autoRefresh: raw.autoRefresh,
       intervalSec,
       ...(lastRunAt === undefined ? {} : { lastRunAt }),

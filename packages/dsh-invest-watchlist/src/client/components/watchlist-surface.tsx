@@ -727,7 +727,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const dynamicPageId = useRef<string | undefined>(undefined);
   /** 本表面发布给页面的表单面；表面卸载时清掉，免得页面读到死回调。 */
   const dynamicFace = useRef<DynamicGroupDialogProps | undefined>(undefined);
-  /** 打开弹窗是为了给**当前**动态分组重新选源,而不是新建。 */
+  /** 打开弹窗是为了**更新当前**动态分组,而不是新建。 */
   const [dynamicEditing, setDynamicEditing] = useState(false);
   const [dynamicBusy, setDynamicBusy] = useState(false);
   const [dynamicError, setDynamicError] = useState<string | undefined>(undefined);
@@ -1321,7 +1321,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const group = (document?.groups ?? []).find((one) => one.id === groupId);
     return group?.dynamic;
   }, [document, groupId]);
-  /** 给当前动态分组重新选源时,表单要预填的字段。 */
+  /** 编辑当前动态分组时,表单要预填的字段。 */
   const dynamicInitialOf = useCallback((): DynamicGroupInitial | undefined => {
     const group = (document?.groups ?? []).find((one) => one.id === activeGroup);
     if (group?.dynamic === undefined) return undefined;
@@ -1333,7 +1333,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       model: group.dynamic.model,
       autoRefresh: group.dynamic.autoRefresh,
       intervalSec: group.dynamic.intervalSec,
-      ...(group.dynamic.sources === undefined ? {} : { sources: group.dynamic.sources }),
     };
   }, [activeGroup, document]);
   const dynamicEditGroup = useMemo(() => (
@@ -1341,17 +1340,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   ), [dynamicOpen, dynamicEditing, dynamicInitialOf]);
 
   /**
-   * 跑一次指定动态分组。候选池由 host 从标的目录 + 报价服务构建；浏览器只发
-   * 分组定义。auto 与手动共用这一条路径。
+   * 跑一次指定动态分组。问句、模型与周期由浏览器发；SQL 在 host 侧生成/执行。
+   * auto 与手动共用这一条路径。
    */
   const runGroupDynamic = useCallback(async (group: WatchlistGroup | undefined): Promise<void> => {
     const dynamic = group?.dynamic;
     if (group === undefined || dynamic === undefined || dynamicBusy) return;
-    const selected = dynamic.sources ?? [];
-    if (selected.length === 0) {
-      setDynamicError(t('dynamic.noSources'));
-      return;
-    }
     setDynamicBusy(true);
     setDynamicError(undefined);
     try {
@@ -1590,7 +1584,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     if (narrow && props.pages !== undefined) {
       const face = {
         t,
-        locale,
         dynamicApi,
         ...(edit === undefined ? {} : { group: edit }),
         onCreated: (groupId: string) => { finishDynamic(groupId, t('dynamic.created')); },
@@ -3068,24 +3061,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error', title: activeDynamic.lastError },
       t('dynamic.failed'))
     : null,
-  (activeDynamic.sources ?? []).length === 0
-    ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error', 'data-testid': 'dynamic-no-sources' },
-      t('dynamic.noSources'))
-    : null,
   dynamicError === undefined ? null : createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error' }, dynamicError),
-  (activeDynamic.sources ?? []).length === 0
-    ? createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-watchlist-button',
-      'data-testid': 'dynamic-pick-sources',
-      onClick: () => { openDynamic(true); },
-    }, t('dynamic.pickSources'))
-    : null,
   createElement('button', {
     type: 'button',
     className: 'dsh-invest-watchlist-button',
     'data-testid': 'dynamic-refresh',
-    disabled: dynamicBusy || (activeDynamic.sources ?? []).length === 0,
+    disabled: dynamicBusy,
     onClick: () => { void refreshDynamic(); },
   }, dynamicBusy ? t('dynamic.refreshing') : t('dynamic.refresh'))),
   createElement('div', {
@@ -3188,7 +3169,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   dynamicOpen && !dynamicPageOpen
     ? createElement(DynamicGroupDialog, {
       t,
-      locale,
       dynamicApi,
       ...(dynamicEditGroup === undefined ? {} : { group: dynamicEditGroup }),
       onCreated: (id) => { finishDynamic(id, t('dynamic.created')); },

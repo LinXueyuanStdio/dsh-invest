@@ -11,7 +11,6 @@
 import type { InvestScheduleService } from 'dsh-invest';
 import type { WatchlistHostService, WatchlistScope } from 'dsh-invest/client/service';
 import { resolvePrefs, type ConfigInput, type WatchlistPrefs } from './config.ts';
-import type { DynamicSourceLabel } from './shared/dynamic.ts';
 import {
   actionRegistryOf,
   registerWatchlistActions,
@@ -29,7 +28,6 @@ import {
   type DynamicResponseLike,
   type LlmLike,
   type SessionsLike,
-  type SourcesLike,
 } from './host/dynamic.ts';
 
 export { Config } from './config.ts';
@@ -40,24 +38,12 @@ export const name = 'dsh-invest-watchlist';
 /**
  * 消费面读注册面的**过渡**窄接口。
  *
- * 这里只声明实际用到的那一件(`sources()`),不把 `invest` 的整张服务面拉进本包。
- * 消费面是 `ctx.investMarket`;注册面（`ctx.invest.provideVenue`）不在这里注入。
+ * 只声明动态选股实际用到的两件：catalog 槽位与批量报价能力。注册面
+ * （`ctx.invest.provideVenue`）不在这里注入。
  */
 interface InvestSourcesFace {
-  sources(): readonly {
-    id: string;
-    label: DynamicSourceLabel;
-    description?: DynamicSourceLabel;
-    builtin?: boolean;
-    dynamicScreen?: boolean;
-    assetClass?: string;
-    marketType?: string;
-    order?: number;
-  }[];
   /** 标的目录读面；目录服务晚到，调用时现取。 */
   catalog?(): CatalogLike | undefined;
-  /** 这个 venue 有没有批量报价切面。 */
-  quoteBatch?(venue: string): boolean;
 }
 
 /** host 半的 ctx 最小切面。 */
@@ -119,24 +105,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return {
       service,
       llm: injected.get('llm') as LlmLike | undefined,
-      sources: {
-        list: () => {
-          // 消费面只看 `ctx.investMarket`:注册面（provideVenue）不在窄面上。
-          return (market()?.sources?.() ?? []).map((source) => ({
-            id: source.id,
-            // 双语原样传下去:浏览器按当前 locale 折,而不是在这里钉成中文。
-            label: source.label,
-            ...(source.description === undefined ? {} : { description: source.description.zh }),
-            ...(source.builtin === undefined ? {} : { builtin: source.builtin }),
-            ...(source.dynamicScreen === undefined ? {} : { dynamicScreen: source.dynamicScreen }),
-            ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
-            ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
-            ...(source.order === undefined ? {} : { order: source.order }),
-          }));
-        },
-      } satisfies SourcesLike,
       catalog: () => market()?.catalog?.(),
-      quoteBatch: (venue) => market()?.quoteBatch?.(venue) === true,
       warn: (message) => { log.warn(`${message}`); },
     };
   };
@@ -256,11 +225,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             prompt: dynamic.prompt,
             provider: dynamic.provider,
             model: dynamic.model,
-            sources: dynamic.sources ?? [],
             autoRefresh: dynamic.autoRefresh,
             intervalSec: dynamic.intervalSec,
             groupId,
-            candidates: [],
           }, groupId);
         };
         const schedules = driveDynamicGroups({

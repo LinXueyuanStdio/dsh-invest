@@ -3267,7 +3267,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     sources: () => investRuntime.venues().map((venue) => venue.id),
   }));
   provideBacktestEngines(ctx, backtestEngines, log);
-  // 内置源与插件源同一份注册表:动态分组只认这里的 dynamicScreen,不再维护第二份清单。
+  // 内置源与插件源同一份注册表:全局标的搜索只认这里的 dynamicScreen。
   /*
    * 注册面:插件数据源从这里进核心。运行时直接投影出元数据、取数 venue 与
    * 能力表；`/data/*`、图表、设置页读的都是同一份 manifest，没有第二张表。
@@ -3348,14 +3348,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 请求时读到的就是已经就绪的那一份。
      */
     catalog: () => catalogService === undefined ? undefined : {
-      rowsForVenue: (venue) => catalogService!.catalogRowsForVenue(venue),
-      warm: (venues) => {
-        const wanted = new Set(venues);
-        const slots = catalogService!.slotDecls()
-          .filter((slot) => wanted.has(slot.venue))
-          .map((slot) => slot.id);
-        if (slots.length > 0) catalogService!.refresh(slots);
-      },
+      slots: () => catalogService!.slotSummaries(),
+      screen: (sql, limit) => catalogService!.screen(sql, limit),
     },
   });
   ctx.effect(() => () => { providerConfigs.dispose(); }, 'invest:provider-configs');

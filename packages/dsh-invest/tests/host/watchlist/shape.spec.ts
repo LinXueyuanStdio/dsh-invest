@@ -110,9 +110,7 @@ describe('v3 正常形状', () => {
         id: 'g-dyn', name: '成交额前 5', parentId: null, order: 0,
         dynamic: {
           prompt: '24h 成交额前 5',
-          sources: ['binance', 'coinbase'],
-          mode: 'rules',
-          filter: 'pct > 2',
+          sql: 'SELECT * FROM screen_instrument LIMIT 5',
           provider: 'deepseek-account',
           model: 'deepseek-flash',
           autoRefresh: true,
@@ -120,7 +118,6 @@ describe('v3 正常形状', () => {
           lastRunAt: 123,
           lastStatus: 'ok',
           rationale: '按成交额排序',
-          screenPrompt: 's'.repeat(2_500),
         },
       }],
       items: [{
@@ -131,15 +128,11 @@ describe('v3 正常形状', () => {
     if (!parsed.ok) return;
     expect(parsed.doc.groups[0]?.dynamic).toMatchObject({
       prompt: '24h 成交额前 5',
-      sources: ['binance', 'coinbase'],
-      mode: 'rules',
-      filter: 'pct > 2',
+      sql: 'SELECT * FROM screen_instrument LIMIT 5',
       autoRefresh: true,
       intervalSec: 3600,
       lastStatus: 'ok',
     });
-    // 过长的筛股说明截到 2 000 字符,不是拒绝整份文件。
-    expect(parsed.doc.groups[0]?.dynamic?.screenPrompt).toHaveLength(2_000);
     expect(parsed.doc.items[0]?.origin).toBe('dynamic');
   });
 
@@ -153,6 +146,7 @@ describe('v3 正常形状', () => {
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('lastRunAt');
+      expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('sql');
       expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('lastStatus');
       expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('lastError');
       expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('rationale');
@@ -170,12 +164,7 @@ describe('v3 正常形状', () => {
     expectInvalid(withDynamic({ ...base, model: '' }), 'model');
     expectInvalid(withDynamic({ ...base, autoRefresh: 'yes' }), 'autoRefresh');
     expectInvalid(withDynamic({ ...base, intervalSec: 30 }), 'intervalSec');
-    expectInvalid(withDynamic({ ...base, sources: [] }), 'sources');
-    expectInvalid(withDynamic({ ...base, mode: 'other' }), 'mode');
-    expectInvalid(withDynamic({ ...base, mode: 'rules' }), 'filter');
-    expectInvalid(withDynamic({ ...base, filter: 1 }), 'filter');
-    expectInvalid(withDynamic({ ...base, screenPrompt: 1 }), 'screenPrompt');
-    expectInvalid(withDynamic({ ...base, sources: ['binance', 1] }), 'sources');
+    expectInvalid(withDynamic({ ...base, sql: 1 }), 'sql');
     expectInvalid(withDynamic({ ...base, intervalSec: 31 * 86_400 }), 'intervalSec');
     expectInvalid(withDynamic({ ...base, lastRunAt: -1 }), 'lastRunAt');
     expectInvalid(withDynamic({ ...base, lastStatus: 'bad' }), 'lastStatus');

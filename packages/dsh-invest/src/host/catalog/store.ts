@@ -32,6 +32,7 @@ import type {
   CatalogSnapshot,
   CatalogSourceReport,
   CatalogContributor,
+  CatalogScreenRow,
 } from '../../shared/invest/catalog.ts';
 import {
   CATALOG_BREAKER_BASE_MS,
@@ -40,6 +41,7 @@ import {
   isCatalogStatus,
 } from '../../shared/invest/catalog.ts';
 import type { SceneSample } from '../../shared/invest/scene.ts';
+import { CatalogScreenError, screenRowOf, validateScreenSql } from './screen.ts';
 import { scoreOf } from '../invest/scenes/score.ts';
 
 /** 热库 schema 版本。 */
@@ -131,6 +133,8 @@ export interface CatalogStore {
   revision(): number;
   search(query: CatalogSearchQuery): CatalogPage;
   get(key: CatalogLookup): CatalogHit | undefined;
+  /** text2sql：只读 `screen_instrument`，最多返回 `limit` 行。 */
+  screen(sql: string, limit: number): readonly CatalogScreenRow[];
   /** 一个 venue 下属于同一个事件的目录行(预测市场)。 */
   rowsByEvent(venue: string, eventId: string): readonly CatalogRow[];
   /** 同一个 `question · outcome` 前缀的目录行(事件字段缺席时的退路)。 */
@@ -604,6 +608,16 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
                ('unconfigured', 'unauthorized', 'forbidden', 'not-covered', 'bad-args')
       `);
     }
+    /*
+     * text2sql 的唯一可读面：把内部列名换成对模型友好的字段。每次打开重建一次
+     * （视图很小），列集变化时不会留下旧形状。
+     */
+    database.exec(`
+      CREATE VIEW IF NOT EXISTS screen_instrument AS
+      SELECT venue, market, ticker, name, base, quote, asset_class, type, status,
+             price, change_pct, turnover, volume, market_cap, float_market_cap, as_of
+        FROM active_instrument
+    `);
     if (version !== SCHEMA_VERSION) database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     /*
      * 只在新建或刚迁移的库上做全量检查：已有库的 quick_check 会把整个文件读一遍，
@@ -1226,6 +1240,27 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         staleSlots,
         ...(typeof asOfRow?.['at'] === 'number' ? { asOf: asOfRow['at'] } : {}),
       };
+    },
+    screen(sql, limit) {
+      const database = hotDb();
+      if (database === undefined) throw new CatalogScreenError('invalid-sql', '标的目录还没就绪');
+      const safe = validateScreenSql(sql);
+      const capped = Math.min(Math.max(1, Math.trunc(limit)), 200);
+      try {
+        /*
+         * 直接迭代原 SQL，而不是再包一层 SELECT：包一层会丢掉子查询的 ORDER BY
+         * 语义，而「前 N」的顺序正是模型写在 ORDER BY 里的。
+         */
+        const rows: CatalogScreenRow[] = [];
+        for (const raw of database.prepare(safe).iterate() as Iterable<Row>) {
+          rows.push(screenRowOf(raw));
+          if (rows.length >= capped) break;
+        }
+        return rows;
+      } catch (error) {
+        if (error instanceof CatalogScreenError) throw error;
+        throw new CatalogScreenError('invalid-sql', error instanceof Error ? error.message : String(error));
+      }
     },
     get(key) {
       const database = hotDb();

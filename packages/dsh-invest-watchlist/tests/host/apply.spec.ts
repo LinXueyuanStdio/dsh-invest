@@ -112,7 +112,7 @@ describe('host 入口', () => {
     expect(() => apply(ctx as never)).not.toThrow();
   });
 
-  it('动态分组的数据源来自 ctx.invest.sources()', async () => {
+  it('动态分组路由挂在 webServer 上', async () => {
     const routes: Array<{ path: string; handler: (req: unknown, res: unknown) => Promise<boolean> }> = [];
     const service = {
       get: async () => ({ ok: true, document: {}, source: 'file' }),
@@ -126,14 +126,9 @@ describe('host 入口', () => {
         },
       },
       investWatchlists: service,
-      llm: {},
+      llm: { listProviders: () => [], listModels: async () => [], stream: () => (async function* () {})() },
       sessions: {},
-      investMarket: {
-        sources: () => [
-          { id: 'binance', label: { zh: '币安', en: 'Binance' }, dynamicScreen: true, order: 1, assetClass: 'crypto', marketType: 'spot' },
-          { id: 'news', label: { zh: '资讯', en: 'News' }, dynamicScreen: false },
-        ],
-      },
+      investMarket: { catalog: () => undefined },
       agentDefaultModel: {},
       investActions: { register: () => () => {} },
     };
@@ -156,18 +151,10 @@ describe('host 入口', () => {
       end(value?: string) { res.body = value ?? ''; },
     };
     await routes[0]!.handler(
-      { url: `${DYNAMIC_PREFIX}/dynamic/sources`, method: 'GET', socket: { remoteAddress: '127.0.0.1' } },
+      { url: `${DYNAMIC_PREFIX}/dynamic/models`, method: 'GET', socket: { remoteAddress: '127.0.0.1' } },
       res,
     );
     expect(res.statusCode).toBe(200);
-    // label 必须**双语原样**下去:折成中文会让英文界面的源名永远是中文。
-    expect(JSON.parse(res.body)).toEqual({
-      sources: [{
-        id: 'binance',
-        label: { zh: '币安', en: 'Binance' },
-        assetClass: 'crypto',
-        marketType: 'spot',
-      }],
-    });
+    expect(JSON.parse(res.body)).toEqual({ models: [] });
   });
 });

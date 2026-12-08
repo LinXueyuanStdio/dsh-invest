@@ -5,8 +5,8 @@
  *   DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 \
  *   DSH_E2E_PATH=e2e/packages/watchlist/12-dynamic-model-cycle.spec.ts pnpm run e2e:run
  *
- * 它先用真实模型创建动态分组，再把 intervalSec 改成 60、lastRunAt 拨到过期，
- * 证明自动更新真的会跑一次；然后点刷新证明手动路径也能调模型。
+ * 它先用真实模型把一个问句翻译成 SQL 并创建分组，再把 intervalSec 改成 60、
+ * lastRunAt 拨到过期，证明自动更新会重跑 SQL；手动刷新也走同一条路径。
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ interface Doc {
       intervalSec?: number;
       autoRefresh?: boolean;
       lastStatus?: string;
-      sources?: string[];
+      sql?: string;
     };
   }>;
   items: Array<{ groupId: string; venue: string; ticker: string }>;
@@ -61,10 +61,7 @@ test.describe('US-12 动态分组模型与周期更新', () => {
     const dialog = page.getByTestId('dynamic-dialog');
     await expect(dialog).toBeVisible();
 
-    await dialog.getByTestId('dynamic-prompt').fill('选出 24h 成交额前 3 的标的');
-    // e2e 用 Hyperliquid：Binance 公共端点在测试机上经常 418，换一个真实源仍走完整链路。
-    await dialog.getByTestId('dynamic-source-binance').uncheck();
-    await dialog.getByTestId('dynamic-source-hyperliquid').check();
+    await dialog.getByTestId('dynamic-prompt').fill('按成交额选出前 3 只股票');
     // 模型是一个宿主 Menu:按供应商分组,优先选有凭据的 deepseek-account 那一组。
     const model = dialog.getByTestId('dynamic-model');
     await expect(model).toBeEnabled({ timeout: 15_000 });
@@ -89,7 +86,7 @@ test.describe('US-12 动态分组模型与周期更新', () => {
     expect(group).toBeDefined();
     expect(group!.dynamic?.lastStatus).toBe('ok');
     expect(group!.name.trim().length).toBeGreaterThan(0);
-    expect(group!.dynamic?.sources?.length ?? 0).toBeGreaterThan(0);
+    expect(group!.dynamic?.sql).toContain('screen_instrument');
     expect(afterCreate.items.filter((item) => item.groupId === group!.id).length).toBeGreaterThan(0);
 
     // 2. 把周期改成 60 秒、lastRunAt 拨到 2 分钟前；打开面板时应立即自动跑一次。

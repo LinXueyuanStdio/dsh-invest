@@ -84,6 +84,28 @@ afterEach(() => {
 });
 
 describe('catalog store', () => {
+  it('screen 只读 screen_instrument,按 limit 截断并带 venue', async () => {
+    const { store } = makeStore();
+    await seed(store, [
+      row('A', { price: 2, changePct: 1.5, turnover: 100 }),
+      row('B', { price: 3, changePct: 2.5, turnover: 200 }),
+    ], clock);
+    const rows = store.screen('SELECT * FROM screen_instrument ORDER BY turnover DESC', 1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      venue: 'sse',
+      ticker: 'B',
+      market: 'etf',
+      assetClass: 'etf',
+      price: 3,
+      changePct: 2.5,
+      turnover: 200,
+    });
+    expect(() => store.screen('SELECT * FROM slot', 10)).toThrow('只能查询 screen_instrument');
+    expect(() => store.screen('DELETE FROM active_instrument', 10)).toThrow('不允许的操作');
+    expect(() => store.screen('SELECT * FROM screen_instrument; SELECT 1', 10)).toThrow('单条');
+  });
+
   it('首次提交后 active 可读', async () => {
     const { store } = makeStore();
     expect(store.available()).toBe(true);

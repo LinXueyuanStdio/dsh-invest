@@ -11,7 +11,7 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
-import type { CatalogRow } from '../../shared/invest/catalog.ts';
+import type { CatalogScreenRow, CatalogSlotSummary } from '../../shared/invest/catalog.ts';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import type { InvestRuntime, InvestSeam } from './runtime.ts';
 
@@ -19,10 +19,10 @@ export * from './runtime.ts';
 
 /** 目录读面（给自选等消费方用；目录服务晚于 `investMarket` 就绪）。 */
 export interface InvestMarketCatalog {
-  /** 一个 venue 的全部目录行；目录还没建好时 undefined。 */
-  rowsForVenue(venue: string): Promise<{ readonly rows: readonly CatalogRow[]; readonly asOf: number } | undefined>;
-  /** 目录里这些 venue 还没有行时，排一次后台刷新。 */
-  warm(venues: readonly string[]): void;
+  /** 全部 slot 的声明与状态摘要，按声明顺序。 */
+  slots(): readonly CatalogSlotSummary[];
+  /** text2sql：只读 `screen_instrument`，最多返回 `limit` 行。 */
+  screen(sql: string, limit: number): readonly CatalogScreenRow[];
 }
 
 /**

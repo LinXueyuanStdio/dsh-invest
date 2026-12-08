@@ -1939,7 +1939,7 @@ const CSS = `
   position: sticky;
   bottom: 0;
   display: flex;
-  margin: 4px -16px 0;
+  margin: auto -16px 0;
   padding: 10px 16px max(4px, env(safe-area-inset-bottom));
   background: var(--wl-bg);
   border-top: 1px solid var(--wl-border);
@@ -2046,195 +2046,8 @@ const CSS = `
   cursor: default;
 }
 
-/* 数据源多选：已选摘要 + 全选/清空 + 按市场类型分组的卡片网格。 */
-.dsh-invest-watchlist-dynamic-sources-field {
-  gap: 8px;
-}
-
-.dsh-invest-watchlist-dynamic-sources-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.dsh-invest-watchlist-dynamic-sources-summary {
-  color: var(--wl-text-mute);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-watchlist-dynamic-sources-actions {
-  display: inline-flex;
-  gap: 6px;
-  margin-left: auto;
-}
-
-.dsh-invest-watchlist-dynamic-sources-action {
-  padding: 2px 9px;
-  color: var(--wl-text-soft);
-  background: transparent;
-  border: 1px solid var(--wl-border);
-  border-radius: 999px;
-  font: inherit;
-  font-size: 11px;
-  line-height: 1.5;
-  cursor: pointer;
-  transition: color 120ms ease, border-color 120ms ease;
-}
-
-.dsh-invest-watchlist-dynamic-sources-action:hover:not(:disabled) {
-  color: var(--wl-text);
-  border-color: color-mix(in srgb, var(--wl-accent) 45%, var(--wl-border));
-}
-
-.dsh-invest-watchlist-dynamic-sources-action:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.dsh-invest-watchlist-dynamic-sources {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.dsh-invest-watchlist-dynamic-source-group {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.dsh-invest-watchlist-dynamic-source-group-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 2px;
-  color: var(--wl-text-mute);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-watchlist-dynamic-source-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
-  gap: 6px;
-}
-
-.dsh-invest-watchlist-dynamic-source {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 7px 9px;
-  color: var(--wl-text);
-  background: var(--wl-bg-soft);
-  border: 1px solid var(--wl-border);
-  border-radius: 8px;
-  font-size: 12px;
-  cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
-}
-
-.dsh-invest-watchlist-dynamic-source:hover {
-  border-color: color-mix(in srgb, var(--wl-accent) 40%, var(--wl-border));
-  background: var(--wl-bg-hover);
-}
-
-.dsh-invest-watchlist-dynamic-source.is-selected {
-  border-color: var(--wl-accent);
-  background: color-mix(in srgb, var(--wl-accent) 10%, transparent);
-}
-
-.dsh-invest-watchlist-dynamic-source input[type='checkbox']:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--wl-accent) 55%, transparent);
-  outline-offset: 2px;
-}
-
-.dsh-invest-watchlist-dynamic-source input[type='checkbox'] {
-  appearance: none;
-  -webkit-appearance: none;
-  position: relative;
-  flex: none;
-  width: 17px;
-  height: 17px;
-  margin: 0;
-  background: var(--wl-bg);
-  border: 1.5px solid color-mix(in srgb, var(--wl-text-mute) 55%, transparent);
-  border-radius: 5px;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-
-.dsh-invest-watchlist-dynamic-source input[type='checkbox']:checked {
-  background: var(--wl-accent);
-  border-color: var(--wl-accent);
-}
-
-.dsh-invest-watchlist-dynamic-source input[type='checkbox']:checked::after {
-  content: '';
-  position: absolute;
-  left: 5px;
-  top: 1.5px;
-  width: 4px;
-  height: 8px;
-  border: solid #fff;
-  border-width: 0 1.8px 1.8px 0;
-  transform: rotate(45deg);
-}
-
-.dsh-invest-watchlist-dynamic-source input[type='checkbox']:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.dsh-invest-watchlist-dynamic-source-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.dsh-invest-watchlist-dynamic-source-name {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--wl-text);
-  font-weight: 500;
-  line-height: 1.35;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.dsh-invest-watchlist-dynamic-source-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--wl-text-mute);
-  font-size: 10px;
-}
-
-.dsh-invest-watchlist-dynamic-source-count {
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-watchlist-dynamic-source-empty {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--wl-text-mute);
-  font-size: 12px;
-}
-
-.dsh-invest-watchlist-dynamic-sources-required {
-  margin: 0;
-  color: var(--wl-warn);
-  font-size: 11px;
-}
-
 /*
- * 窄档(页面栈整页与窄 Modal):同一份表单换成省纵向空间的样子。
- * 问句压到四行,示例横滑一行,数据源从卡片网格变成可换行的胶囊。
+ * 窄档(页面栈整页与窄 Modal):问句压到四行,示例横滑一行。
  */
 @container (max-width: 520px) {
   .dsh-invest-watchlist-dynamic-field textarea {
@@ -2261,30 +2074,6 @@ const CSS = `
 
   .dsh-invest-watchlist-dynamic-chips-label {
     display: none;
-  }
-
-  .dsh-invest-watchlist-dynamic-source-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .dsh-invest-watchlist-dynamic-source {
-    padding: 6px 10px;
-    border-radius: 999px;
-  }
-
-  .dsh-invest-watchlist-dynamic-source-text {
-    flex-direction: row;
-    align-items: baseline;
-    gap: 6px;
-  }
-
-  .dsh-invest-watchlist-dynamic-source-name {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .dsh-invest-watchlist-dynamic-field,
@@ -3291,16 +3080,6 @@ const CSS = `
 
   .dsh-invest-watchlist-dynamic-select {
     min-height: 40px;
-  }
-
-  .dsh-invest-watchlist-dynamic-source {
-    min-height: 40px;
-  }
-
-  .dsh-invest-watchlist-dynamic-sources-action {
-    min-height: 40px;
-    padding: 0 8px;
-    font-size: 12px;
   }
 }
 

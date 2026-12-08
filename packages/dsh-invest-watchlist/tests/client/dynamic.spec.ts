@@ -77,25 +77,6 @@ describe('动态 API', () => {
     expect(fetch.calls[0]?.url).toBe('/dsh-invest-watchlist/dynamic/models?scope=global');
   });
 
-  it('candidates 读宿主构建的池;坏形状给可读消息', async () => {
-    const fetch = fakeFetch(() => response(200, {
-      candidates: [{ instrumentId: 'binance:BTCUSDT', market: 'spot' }],
-      sources: [{ id: 'binance', rows: 1, quoted: 1, truncated: false }],
-      warming: false,
-    }));
-    const api = createDynamicApi({ fetcher: fetch.fetcher });
-    expect(await api.candidates({ sources: ['binance'] })).toMatchObject({
-      ok: true,
-      pool: { warming: false, sources: [{ id: 'binance', rows: 1, quoted: 1 }] },
-    });
-    expect(fetch.calls[0]?.url).toBe('/dsh-invest-watchlist/dynamic/candidates');
-    expect(fetch.calls[0]?.init?.body).toContain('"sources":["binance"]');
-
-    const broken = fakeFetch(() => response(200, { candidates: {} }));
-    expect(await createDynamicApi({ fetcher: broken.fetcher }).candidates({ sources: ['binance'] }))
-      .toEqual({ ok: false, message: '候选池形状不对' });
-  });
-
   it('inputFromDynamic 保留 prompt/模型/周期', () => {
     const input = inputFromDynamic({
       prompt: 'p', provider: 'a', model: 'm', autoRefresh: true, intervalSec: 900,
@@ -103,14 +84,4 @@ describe('动态 API', () => {
     expect(input).toMatchObject({ prompt: 'p', provider: 'a', model: 'm', autoRefresh: true, intervalSec: 900 });
   });
 
-  it('历史分组没有 sources 时不补默认源', () => {
-    const input = inputFromDynamic({
-      prompt: 'p', provider: 'a', model: 'm', autoRefresh: false, intervalSec: 900,
-    });
-    expect(input.sources).toEqual([]);
-    expect(inputFromDynamic({
-      prompt: 'p', provider: 'a', model: 'm', autoRefresh: false, intervalSec: 900,
-      sources: ['acme', 'acme', ''],
-    }).sources).toEqual(['acme']);
-  });
 });
