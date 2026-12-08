@@ -1914,6 +1914,7 @@ const CSS = `
   flex-direction: column;
   gap: 18px;
   min-width: 0;
+  container-type: inline-size;
 }
 
 /* 窄屏：同一份表单画在核心页面栈的整页里。 */
@@ -1929,16 +1930,17 @@ const CSS = `
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
-  padding: 16px 20px max(20px, env(safe-area-inset-bottom));
+  padding: 16px 16px max(20px, env(safe-area-inset-bottom));
 }
 
 .dsh-invest-watchlist-dynamic-page-actions {
   position: sticky;
   bottom: 0;
   display: flex;
-  margin-top: 4px;
-  padding: 12px 0 max(4px, env(safe-area-inset-bottom));
+  margin: 4px -16px 0;
+  padding: 10px 16px max(4px, env(safe-area-inset-bottom));
   background: var(--wl-bg);
+  border-top: 1px solid var(--wl-border);
 }
 
 .dsh-invest-watchlist-dynamic-field {
@@ -2142,9 +2144,9 @@ const CSS = `
   background: color-mix(in srgb, var(--wl-accent) 10%, transparent);
 }
 
-.dsh-invest-watchlist-dynamic-source:focus-within {
+.dsh-invest-watchlist-dynamic-source input[type='checkbox']:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--wl-accent) 55%, transparent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .dsh-invest-watchlist-dynamic-source input[type='checkbox'] {
@@ -2226,6 +2228,67 @@ const CSS = `
   margin: 0;
   color: var(--wl-warn);
   font-size: 11px;
+}
+
+/*
+ * 窄档(页面栈整页与窄 Modal):同一份表单换成省纵向空间的样子。
+ * 问句压到四行,示例横滑一行,数据源从卡片网格变成可换行的胶囊。
+ */
+@container (max-width: 520px) {
+  .dsh-invest-watchlist-dynamic-field textarea {
+    height: 112px;
+    min-height: 112px;
+    resize: none;
+  }
+
+  .dsh-invest-watchlist-dynamic-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .dsh-invest-watchlist-dynamic-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dsh-invest-watchlist-dynamic-chips button {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .dsh-invest-watchlist-dynamic-chips-label {
+    display: none;
+  }
+
+  .dsh-invest-watchlist-dynamic-source-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .dsh-invest-watchlist-dynamic-source {
+    padding: 7px 11px;
+    border-radius: 999px;
+  }
+
+  .dsh-invest-watchlist-dynamic-source-text {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .dsh-invest-watchlist-dynamic-source-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dsh-invest-watchlist-dynamic-field,
+  .dsh-invest-watchlist-dynamic-run {
+    scroll-margin-bottom: 96px;
+  }
 }
 
 /* 运行方式：模型与自动更新各一行,标签和控件对齐在同一条竖线上。 */
