@@ -1,21 +1,21 @@
 # Issue tracker: 本地 Markdown
 
-本仓库不用 GitHub Issues 记工作项（`gh issue list` 为空，工作落 `docs/` 与 goal）。
-spec 与 ticket 都是仓库里的文件。
+对外的问题与需求走 GitHub Issues（仓库里的模板就是给外部报告用的）。维护者自己的
+工作项仍落本地 Markdown：spec 进 `docs/superpowers/specs/`，ticket 进 `.scratch/`。
+这两个目录都不随公开仓库发布。
 
 ## 约定
 
 - 每个特性一个目录：`.scratch/<feature-slug>/`
-- **spec（定稿）**：`docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`。这是进版本库的产物，
-  与同目录既有的那几份同形；它同时是 `grill-me` / `grill-with-docs` 的收尾落点。
+- **spec（定稿）**：`docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`，本地文件，
+  不随公开仓库发布；它同时是 `grill-me` / `grill-with-docs` 的收尾落点。
 - **ticket**：`.scratch/<feature-slug>/issues/<NN>-<slug>.md`，从 `01` 按依赖顺序编号，
   一个 ticket 一个文件，永远不要合成一个 `tickets.md`。
 - **状态**：每个文件顶部一行 `Status:`，取值见 `triage-labels.md`。
 - **评论历史**：追加在文件末尾的 `## Comments` 下。
-- `.scratch/` 是过程件，已 gitignore；`docs/superpowers/specs/` 进版本库。
-- ⚠️ `.gitignore` 里的 `/docs/` 让**未跟踪**的文档默认被忽略（有意：本地草稿不入库）。
-  新写的 spec 要进版本库，得 `git add -f docs/superpowers/specs/<file>`；
-  `docs/architecture/` 下篇目同理。
+- `.scratch/` 与 `docs/superpowers/` 都是过程件，已 gitignore。
+- `.gitignore` 只发布 `docs/architecture`、`docs/agents`、`docs/home` 三卷；新写的
+  spec 留在本机，不要 `git add -f`。
 
 ## 技能说「发布到 issue tracker」时
 

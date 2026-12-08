@@ -259,9 +259,11 @@ node_modules/
 # 固定写进 e2e/**/screenshots/ 的图会在每次运行后改写工作区,旧图还会被当成
 # 本次的证据。故事一律用 testInfo.outputPath 落 artifacts/。
 /e2e/**/screenshots/
-# `/docs` 下有本地草稿不想入库。ignore 只作用于**未跟踪**文件:已跟踪的架构文档
-# 照常提交,新写的文档要进版本库得 `git add -f docs/...`。
-/docs/
+# 公开仓库只发布这三卷设计文档;其余设计稿、过程稿与原型留在本机。
+/docs/*
+!/docs/architecture/
+!/docs/agents/
+!/docs/home/
 .dsh/invest/
 .tmp/
 # 工程技能（ask-matt 那一套）的本地追踪器: spec 草稿、ticket、wayfinder map。

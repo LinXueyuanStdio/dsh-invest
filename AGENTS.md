@@ -66,6 +66,8 @@ docs/architecture/         架构文档 —— **动手前先读 08-engineering 
 docs/home/                首页(发现页/卡片/布局)的设计规格 `arch.html` —— 卡片契约、
                            布局权威、降级路径与验收清单都在这里
 docs/agents/              issue tracker / triage 标签 / 领域文档的约定
+                           (`docs/` 只发布 architecture / agents / home 三卷;其余设计稿
+                           与过程稿留在本机,`.gitignore` 已忽略)
 AGENTS.md / COMPATIBILITY.md / CONTRIBUTING.md
                            仓库级文档,不进 npm 包
 packages/dsh-invest/       ★ 核心包(微内核;npm 包名仍是 dsh-invest)
@@ -149,8 +151,8 @@ detail / execution 都是同一份 manifest 的切面;图表侧另走 `ctx.inves
   转口要按转口标注（东财转载别人的数据，不许写成首发源）。
 - 官方但不免费的接口（中债 datagate、上证所信息网络、深证信、交易所会员接口）算合规，
   但要凭据面与合同 —— 先确认授权再开工。
-- 逐源复核与判定口径（A/B/C 三档）见
-  [`docs/superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md`](docs/superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md) §12。
+- 逐源复核与判定口径（A/B/C 三档）见「CN 宏观 / 期货 / 杂项数据源盘点」§12
+  （内部设计稿，不随公开仓库发布）。
 
 **2026-12-05 修订**：判据从「只认静态数据文件」放宽到**发布方自己的官方渠道**——
 官方数据文件、官网数据接口（含表单 POST 后端）、官方发布页（文章页里的结构化数据）
@@ -480,8 +482,9 @@ dataset id，不是订阅身份。应用客户端直订 dataset 的白名单与�
 
 ## 引用参照项目的纪律（**因两次同类错误而立**）
 
-`references/` 下的十九个项目是我们的设计依据。**但"依据"必须能被追溯**，否则它会变成一种
-看起来很权威的虚构。我连续犯过两次同一类错误，所以把它写成规矩：
+`references/` 下的十九个项目是我们的设计依据,它们是开发机上的 symlink,不随公开仓库发布。
+**但"依据"必须能被追溯**，否则它会变成一种看起来很权威的虚构。公开文档里引用上游时写项目名与
+版本,`路径:行号` 只在本地可核。我连续犯过两次同一类错误，所以把它写成规矩：
 
 | # | 错误 | 真相 |
 |---|---|---|
@@ -510,8 +513,8 @@ dataset id，不是订阅身份。应用客户端直订 dataset 的白名单与�
 
 ### Issue tracker
 
-本地 Markdown：spec 进 `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`，
-ticket 进 `.scratch/<feature>/issues/`。见 `docs/agents/issue-tracker.md`。
+本地 Markdown：spec 进 `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`（该目录不随
+公开仓库发布），ticket 进 `.scratch/<feature>/issues/`。见 `docs/agents/issue-tracker.md`。
 
 ### Triage labels
 
@@ -545,8 +548,8 @@ ticket 进 `.scratch/<feature>/issues/`。见 `docs/agents/issue-tracker.md`。
 - 客户端:关于页与插件详情页「通用」分区可选 `latest` / `next`,切换落盘后强制重查一次;
   `update-check` 的缓存键含通道,正式用户看不到只存在于 `next` 的版本号。
 
-命令、目录与验收细节见 [CONTRIBUTING.md](CONTRIBUTING.md#-发布) 和
-[发布通道设计](docs/superpowers/specs/2026-11-28-release-channels-design.md)。
+命令、目录与验收细节见 [CONTRIBUTING.md](CONTRIBUTING.md#-发布) 与发布通道设计
+（内部设计稿，不随公开仓库发布）。
 
 ## push 到 github 前
 

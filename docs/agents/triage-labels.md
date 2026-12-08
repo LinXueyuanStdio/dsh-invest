@@ -11,4 +11,4 @@
 | `wontfix` | `wontfix` | 不处理 |
 
 本地 Markdown 追踪器里没有标签机制，这五个字符串写在 ticket 顶部的 `Status:` 行，
-或追加在 `docs/superpowers/specs/` 的设计文档头部。
+或追加在本地 `docs/superpowers/specs/` 的设计文档头部（该目录不随公开仓库发布）。

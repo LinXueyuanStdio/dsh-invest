@@ -9,7 +9,8 @@
   `D-xx` / `U-xx` 是跨篇锚点，裁定与待裁项就落在各自主题篇里。
 - 与你即将改动的区域相关的 `D-xx`：用 grep 追锚点，链接形如
   `[D-17](./15-cache-and-architecture.md#d-17)`。
-- **`docs/superpowers/specs/`**：已定稿的设计文档，命名 `YYYY-MM-DD-<topic>-design.md`。
+- **`docs/superpowers/specs/`**：维护者的本地设计文档，命名 `YYYY-MM-DD-<topic>-design.md`；
+  不随公开仓库发布。
 
 本仓库**没有** `GLOSSARY.md`，也不用 `docs/adr/`。**术语与裁定的真源是 `docs/architecture/`
 的编号篇**。不要因为缺 `GLOSSARY.md` 就去建一份；要新记一条裁定，就在对应主题篇里追加

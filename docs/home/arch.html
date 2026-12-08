@@ -1,0 +1,2997 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>发现页 · 卡片容器与实时数据 — dsh-invest 设计文档</title>
+<style>
+  :root,
+  [data-theme="dark"] {
+    --bg: #070b14;
+    --bg-soft: #0a1120;
+    --panel: #0e1626;
+    --panel-2: #111c2e;
+    --panel-3: #16233a;
+    --line: #1e293b;
+    --line-2: #2a3a52;
+    --text: #e6edf7;
+    --muted: #9aabc2;
+    --dim: #6b7f9c;
+    --accent: #22d3ee;
+    --accent-soft: rgba(34, 211, 238, 0.12);
+    --green: #34d399;
+    --green-soft: rgba(52, 211, 153, 0.12);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.12);
+    --rose: #fb7185;
+    --rose-soft: rgba(251, 113, 133, 0.12);
+    --violet: #a78bfa;
+    --violet-soft: rgba(167, 139, 250, 0.12);
+    --code-bg: #0a1220;
+    --code-line: #1b2940;
+    --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  }
+  [data-theme="light"] {
+    --bg: #f6f8fc;
+    --bg-soft: #eef2f9;
+    --panel: #ffffff;
+    --panel-2: #f8fafc;
+    --panel-3: #eef4fb;
+    --line: #dbe4f0;
+    --line-2: #c6d3e4;
+    --text: #0f172a;
+    --muted: #52637a;
+    --dim: #7c8ca3;
+    --accent: #0891b2;
+    --accent-soft: rgba(8, 145, 178, 0.1);
+    --green: #059669;
+    --green-soft: rgba(5, 150, 105, 0.1);
+    --amber: #b45309;
+    --amber-soft: rgba(180, 83, 9, 0.1);
+    --rose: #be123c;
+    --rose-soft: rgba(190, 18, 60, 0.08);
+    --violet: #7c3aed;
+    --violet-soft: rgba(124, 58, 237, 0.08);
+    --code-bg: #f1f5fb;
+    --code-line: #dbe4f0;
+    --shadow: 0 18px 50px rgba(15, 23, 42, 0.1);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1200px 600px at 80% -10%, var(--accent-soft), transparent 60%),
+      radial-gradient(900px 500px at -10% 20%, var(--violet-soft), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font: 15px/1.78 "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC",
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  code, pre, kbd { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+  code {
+    font-size: 0.88em;
+    background: var(--code-bg);
+    border: 1px solid var(--code-line);
+    border-radius: 5px;
+    padding: 0.1em 0.35em;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  pre {
+    margin: 14px 0 18px;
+    padding: 16px 18px;
+    background: var(--code-bg);
+    border: 1px solid var(--code-line);
+    border-radius: 10px;
+    overflow-x: auto;
+    line-height: 1.62;
+    font-size: 13px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
+  }
+  pre code { background: none; border: 0; padding: 0; font-size: inherit; overflow-wrap: normal; }
+  kbd {
+    font-size: 11px;
+    border: 1px solid var(--line-2);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    padding: 1px 5px;
+    background: var(--panel-2);
+    color: var(--muted);
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 248px minmax(0, 1fr);
+    gap: 44px;
+    max-width: 1420px;
+    margin: 0 auto;
+    padding: 34px 28px 110px;
+  }
+  .toc {
+    position: sticky;
+    top: 22px;
+    align-self: start;
+    max-height: calc(100vh - 44px);
+    overflow-y: auto;
+    padding: 16px 14px 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--panel) 82%, transparent);
+    backdrop-filter: blur(10px);
+    scrollbar-width: thin;
+  }
+  .toc-title {
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--dim);
+    margin: 0 0 10px 8px;
+  }
+  .toc ol { list-style: none; margin: 0; padding: 0; }
+  .toc li { margin: 1px 0; }
+  .toc a {
+    display: block;
+    padding: 5px 8px;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.45;
+    border-left: 2px solid transparent;
+  }
+  .toc a:hover { color: var(--text); background: var(--panel-3); text-decoration: none; }
+  .toc a.active { color: var(--accent); background: var(--accent-soft); border-left-color: var(--accent); }
+  .toc .num { display: inline-block; width: 1.9em; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .toc a.active .num { color: var(--accent); }
+  .toc .sub a { padding-left: 30px; font-size: 12.5px; }
+  .main { min-width: 0; }
+  .hero {
+    padding: 6px 0 26px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 30px;
+  }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 650;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 22px;
+    height: 1px;
+    background: var(--accent);
+    opacity: 0.8;
+  }
+  h1 {
+    font-size: clamp(30px, 4vw, 46px);
+    line-height: 1.16;
+    letter-spacing: -0.02em;
+    margin: 14px 0 12px;
+    font-weight: 750;
+  }
+  .lede {
+    max-width: 84ch;
+    color: var(--muted);
+    font-size: 17px;
+    line-height: 1.8;
+    margin: 0 0 18px;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--line-2);
+    background: var(--panel-2);
+    color: var(--muted);
+  }
+  .chip--on { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--line)); background: var(--green-soft); }
+  .chip--warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, var(--line)); background: var(--amber-soft); }
+  .meta { color: var(--dim); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .meta span { display: inline-flex; align-items: center; gap: 6px; }
+  .meta span::before { content: "·"; color: var(--line-2); }
+  .meta span:first-child::before { content: ""; }
+  section { scroll-margin-top: 20px; padding-top: 12px; }
+  section + section { margin-top: 34px; }
+  h2 {
+    font-size: 25px;
+    line-height: 1.35;
+    margin: 0 0 16px;
+    letter-spacing: -0.01em;
+    font-weight: 720;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  h2 .n {
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+    padding: 2px 7px;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+    border-radius: 6px;
+    background: var(--accent-soft);
+    flex: none;
+  }
+  h3 {
+    font-size: 17px;
+    margin: 26px 0 10px;
+    font-weight: 680;
+    letter-spacing: 0.005em;
+  }
+  h4 { font-size: 14.5px; margin: 20px 0 8px; color: var(--text); }
+  p { margin: 10px 0 14px; max-width: 92ch; }
+  ul, ol { margin: 8px 0 16px; padding-left: 22px; max-width: 92ch; }
+  li { margin: 5px 0; }
+  li > ul, li > ol { margin: 4px 0; }
+  strong { color: var(--text); font-weight: 680; }
+  em { color: var(--muted); font-style: normal; }
+  .muted { color: var(--muted); }
+  .dim { color: var(--dim); }
+  .small { font-size: 12.5px; }
+  .nowrap { white-space: nowrap; }
+  .callout {
+    margin: 16px 0 18px;
+    padding: 14px 16px 14px 18px;
+    border: 1px solid var(--line-2);
+    border-left: 3px solid var(--accent);
+    border-radius: 9px;
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .callout strong { color: var(--text); }
+  .callout--warn { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout--ok { border-left-color: var(--green); background: var(--green-soft); }
+  .callout--rose { border-left-color: var(--rose); background: var(--rose-soft); }
+  .callout p:last-child { margin-bottom: 0; }
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0 20px; }
+  .cols--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .box {
+    padding: 16px 17px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+  }
+  .box h4 { margin-top: 0; }
+  .box p:last-child, .box ul:last-child { margin-bottom: 0; }
+  .box--accent { border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); background: linear-gradient(180deg, var(--accent-soft), var(--panel)); }
+  .box--green { border-color: color-mix(in srgb, var(--green) 30%, var(--line)); background: linear-gradient(180deg, var(--green-soft), var(--panel)); }
+  .box--amber { border-color: color-mix(in srgb, var(--amber) 30%, var(--line)); background: linear-gradient(180deg, var(--amber-soft), var(--panel)); }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 14px 0 20px;
+    font-size: 13.5px;
+    line-height: 1.6;
+    display: block;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+  }
+  thead th {
+    text-align: left;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dim);
+    background: var(--panel-2);
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  td, th { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: color-mix(in srgb, var(--panel-3) 55%, transparent); }
+  td code { white-space: nowrap; }
+  .tag {
+    display: inline-block;
+    font-size: 11px;
+    line-height: 1.5;
+    padding: 1px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--line-2);
+    background: var(--panel-2);
+    color: var(--muted);
+    white-space: nowrap;
+    vertical-align: 1px;
+  }
+  .tag--on { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--line)); background: var(--green-soft); }
+  .tag--warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, var(--line)); background: var(--amber-soft); }
+  .tag--rose { color: var(--rose); border-color: color-mix(in srgb, var(--rose) 40%, var(--line)); background: var(--rose-soft); }
+  .tag--accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--accent-soft); }
+  .tag--violet { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 40%, var(--line)); background: var(--violet-soft); }
+  .decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0 22px; }
+  .decision {
+    padding: 14px 15px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    position: relative;
+  }
+  .decision .d-id {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    font-weight: 650;
+  }
+  .decision h4 { margin: 3px 0 6px; font-size: 14px; }
+  .decision p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; max-width: none; }
+  .decision .why { margin-top: 7px; color: var(--dim); font-size: 12.5px; }
+  .diagram {
+    margin: 18px 0 22px;
+    padding: 18px 18px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    overflow-x: auto;
+  }
+  .diagram svg { display: block; width: 100%; min-width: 760px; height: auto; }
+  .diagram figcaption {
+    margin-top: 10px;
+    color: var(--dim);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .svg-box { fill: var(--panel-2); stroke: var(--line-2); stroke-width: 1.2; }
+  .svg-box--frontend { fill: var(--accent-soft); stroke: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+  .svg-box--backend { fill: var(--green-soft); stroke: color-mix(in srgb, var(--green) 55%, var(--line)); }
+  .svg-box--data { fill: var(--violet-soft); stroke: color-mix(in srgb, var(--violet) 55%, var(--line)); }
+  .svg-box--warn { fill: var(--amber-soft); stroke: color-mix(in srgb, var(--amber) 55%, var(--line)); }
+  .svg-box--rose { fill: var(--rose-soft); stroke: color-mix(in srgb, var(--rose) 55%, var(--line)); }
+  .svg-zone { fill: none; stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 5 5; }
+  .svg-edge { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+  .svg-edge--accent { stroke: var(--accent); }
+  .svg-edge--green { stroke: var(--green); }
+  .svg-edge--violet { stroke: var(--violet); }
+  .svg-edge--dash { stroke-dasharray: 5 5; }
+  .svg-label { fill: var(--muted); font-size: 12px; font-family: inherit; }
+  .svg-label--strong { fill: var(--text); font-size: 13px; font-weight: 650; }
+  .svg-label--small { font-size: 10.5px; fill: var(--dim); }
+  .svg-title { fill: var(--text); font-size: 15px; font-weight: 700; }
+  .svg-sub { fill: var(--dim); font-size: 11px; }
+  .svg-dot { fill: var(--accent); }
+  .mk-muted path { fill: var(--muted); }
+  .mk-accent path { fill: var(--accent); }
+  .mk-green path { fill: var(--green); }
+  .mk-violet path { fill: var(--violet); }
+  .kbd-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 12px; }
+  .footnote { color: var(--dim); font-size: 12.5px; margin-top: 10px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 30px 0; }
+  .topbtn {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 20;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid var(--line-2);
+    background: var(--panel);
+    color: var(--muted);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    box-shadow: var(--shadow);
+  }
+  .topbtn:hover { color: var(--text); border-color: var(--accent); }
+  .themebtn {
+    position: fixed;
+    right: 22px;
+    top: 18px;
+    z-index: 20;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 11px;
+    font-size: 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line-2);
+    background: var(--panel);
+    color: var(--muted);
+    cursor: pointer;
+    box-shadow: var(--shadow);
+  }
+  .themebtn:hover { color: var(--text); border-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  @media (max-width: 1040px) {
+    .layout { grid-template-columns: 1fr; gap: 20px; padding: 20px 18px 90px; }
+    .toc { position: static; max-height: none; order: 2; }
+    .main { order: 1; }
+    .cols, .cols--3, .decisions { grid-template-columns: 1fr; }
+    .themebtn { position: static; margin: 0 0 14px; }
+  }
+  @media (max-width: 560px) {
+    body { font-size: 14px; }
+    h1 { font-size: 29px; }
+    .lede { font-size: 15.5px; }
+    .diagram { padding: 10px; }
+    .diagram svg { min-width: 640px; }
+    table { font-size: 12.5px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { transition: none !important; animation: none !important; }
+  }
+  @media print {
+    body { background: #fff; color: #111; }
+    .toc, .themebtn, .topbtn { display: none; }
+    .layout { display: block; max-width: none; padding: 0; }
+    a { color: #111; text-decoration: underline; }
+    .diagram, .box, .decision, pre, table { break-inside: avoid; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<aside class="toc" aria-label="目录">
+  <div class="toc-title">目录</div>
+  <ol>
+    <li><a href="#summary"><span class="num">0</span>摘要</a></li>
+    <li><a href="#goals"><span class="num">1</span>目标与边界</a></li>
+    <li><a href="#current"><span class="num">2</span>现状与证据</a></li>
+    <li><a href="#decisions"><span class="num">3</span>决策</a></li>
+    <li><a href="#shape"><span class="num">4</span>总体结构</a></li>
+    <li><a href="#tab"><span class="num">5</span>发现 tab 与可替换面</a></li>
+    <li><a href="#cards"><span class="num">6</span>卡片契约</a></li>
+    <li><a href="#layout"><span class="num">7</span>布局</a></li>
+    <li><a href="#data"><span class="num">8</span>数据面</a></li>
+    <li><a href="#lifecycle"><span class="num">9</span>订阅生命周期</a></li>
+    <li><a href="#detail"><span class="num">10</span>详情与搜索</a></li>
+    <li><a href="#agent"><span class="num">11</span>Agent 接口</a></li>
+    <li><a href="#failure"><span class="num">12</span>失败与数据态</a></li>
+    <li><a href="#safety"><span class="num">13</span>安全、限流与可观测</a></li>
+    <li><a href="#compat"><span class="num">14</span>兼容与迁移</a></li>
+    <li><a href="#files"><span class="num">15</span>模块落点</a></li>
+    <li><a href="#verify"><span class="num">16</span>验证矩阵</a></li>
+    <li><a href="#scope"><span class="num">17</span>首批交付与后续</a></li>
+    <li><a href="#appendix"><span class="num">A</span>附录：JSON / 帧 / 类型</a></li>
+  </ol>
+</aside>
+
+<main class="main">
+  <button class="themebtn" type="button" id="theme-toggle" aria-label="切换明暗主题">☾ 深色</button>
+
+  <header class="hero">
+    <div class="eyebrow">dsh-invest / 设计文档 · v1</div>
+    <h1>发现页 · 卡片容器与实时数据</h1>
+    <p class="lede">
+      把首页里的「发现」tab 变成一个可被下游插件整页替换的卡片容器：默认 10 张同花顺式卡片、
+      masonry 排版、5 秒级实时数据、agent 可调；卡片与数据都由插件注册，<code>dsh-invest-home</code>
+      只提供壳、契约与默认实现。
+    </p>
+    <div class="chips">
+      <span class="chip chip--on">首页内 tab</span>
+      <span class="chip">masonry 2/4/6/8 列</span>
+      <span class="chip">dataset 数据面</span>
+      <span class="chip">5s 地板</span>
+      <span class="chip">一条页面 WS</span>
+      <span class="chip">agent 可调</span>
+      <span class="chip chip--warn">首批 3 张真数据</span>
+    </div>
+    <div class="meta">
+      <span>2026-11-18</span>
+      <span>设计评审中</span>
+      <span>依据 main 当前代码</span>
+      <span>读者：实现者 / 插件作者 / 评审</span>
+    </div>
+  </header>
+
+  <!-- ============================================================= -->
+  <section id="summary">
+    <h2><span class="n">00</span>摘要</h2>
+    <p>
+      这份文档回答一个问题：<strong>怎样把发现页做成一个“别人可以整页换掉、自己又开箱可用”的容器</strong>，
+      并且让卡片里的价格在 5 秒级刷新、切页时立刻退订、后台只打一次上游。答案不是一个新的页面框架，
+      而是把已有四样东西接起来：home 的 tablist、harness slots 的席位置换、core 的广播池，
+      以及一个新的通用 <strong>dataset</strong> 数据面。
+    </p>
+
+    <div class="decisions">
+      <div class="decision">
+        <div class="d-id">D1 · 落点</div>
+        <h4>发现页 = home 里的 <code>discover</code> tab</h4>
+        <p>tablist、头部、粘滞/滑动/视差全部留在 <code>dsh-invest-home</code>；只换「发现」tab 的内容。首页与其它 tab 不动。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D2 · 替换</div>
+        <h4>发现面是一个可遮蔽的 single slot</h4>
+        <p>默认实现以兜底优先级注册；下游插件用更低优先级整页替换，卸载自动回落。与 harness slots 的语义一致。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D3 · 卡片</div>
+        <h4>宿主元数据 + 客户端组件</h4>
+        <p>host 半注册 id / name / description / 顺序 / 跨度 / dataset；client 半只注册组件与详情组件，按 id 对齐。dataset 可再声明 <code>scene</code>：宿主解析出 <code>resolved</code>（场景优先、dataset 兜底）后客户端才订阅。agent 无页面也能列出与调整。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D4 · 排版</div>
+        <h4>Masonry 按容器宽度加列，不是自由画布</h4>
+        <p>容器 ≥ 520px 两列，之后每 ~320px 一档最多到 8 列；卡片声明占 1/2 列，高度自适应；拖拽只用于排序，位置不存 x/y。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D5 · 落盘</div>
+        <h4>宿主全局 SQLite + revision</h4>
+        <p><code>$DSH_HOME/invest/home/home.sqlite</code>，单行 JSON 文档 + 事务写；用户与 agent 共用同一份，写冲突回 <code>stale-revision</code>。前端通过 WS 控制订阅收快照。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D6 · 数据</div>
+        <h4>核心新增 dataset 面</h4>
+        <p>provider 注册 <code>read</code>（可选 <code>subscribe</code>）；核心做单飞、5s 缓存、5s 地板、按 key 合并与背压；卡片只声明 dataset + params；有场景对应时再声明 <code>scene</code>，宿主优先走场景，宿主不可用时回落 dataset。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D7 · 实时</div>
+        <h4>扩现有 <code>/dsh-invest/stream</code></h4>
+        <p>同一页面 WS 加一种 <code>dataset</code> 订阅帧；Hub 的 topic / slot / 背压直接复用。不新开第二条卡片专用 WS。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D8 · 刷新</div>
+        <h4>数据 dataset 的 5s 地板；控制 dataset 0</h4>
+        <p>同 key 全局合并；只订阅视口内且 tab 活跃的卡片；卸载 1s 宽限；只留最新帧；挂载 300ms 防抖。布局是控制 dataset，不设 5s 地板、不读缓存，变更即推。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D9 · 详情</div>
+        <h4>发现页内子页面栈</h4>
+        <p>卡片与详情组件成对注册；点击 push、返回 pop；不占一级导航、不开浮窗；tab 条保持可见。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D10 · 搜索</div>
+        <h4>标的搜索，走 catalog</h4>
+        <p>头部在头像与消息之间的搜索输入框按钮：窄屏开页面栈整页、宽屏开浮层，两面共用同一份搜索面板；查 <code>/dsh-invest/catalog/search</code>，回车/点击打开标的详情；预留搜索 provider 协议给 viben 替换。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D11 · 首批</div>
+        <h4>3 张真数据 + 7 张非真卡位置</h4>
+        <p>热门股票 / 热门板块 / 涨停聚焦由东财插件提供；其余 7 个位置由 home 的期望目录占位。缺数据源时显示「待安装数据源」；东财后来补注册的 <code>eastmoney:capital-flow</code> 有宿主元数据、客户端组件未发布，按 §6.5 行 4 显示「卡片组件未加载」。</p>
+      </div>
+      <div class="decision">
+        <div class="d-id">D12 · 归属</div>
+        <h4>卡片跟着数据源插件走</h4>
+        <p>home 只持有 10 张的<strong>期望目录</strong>与默认布局；卡片的实现、dataset、详情组件都在提供数据的插件包里。</p>
+      </div>
+    </div>
+
+    <div class="callout callout--ok">
+      <p><strong>一句话验收：</strong>打开投资面板 → 首页 → 发现 tab，看到 10 张真卡 + 末尾「自定义首页」；
+      点热门股票进详情再返回；关掉一张、把另一张拖到最前、刷新后仍在；让 agent 调一次顺序，3 秒内页面跟着变；
+      切到关注 tab，1 秒后上游订阅释放；断网时卡片保留旧值并显示“数据可能已过期”，前端不轮询。</p>
+    </div>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="goals">
+    <h2><span class="n">01</span>目标与边界</h2>
+
+    <h3>1.1 目标</h3>
+    <ul>
+      <li><strong>默认可用</strong>：不装任何额外插件，只要装了 <code>dsh-invest-home</code> 与一个带卡片的数据源插件，发现 tab 就是一套可读、可滚、可点的多卡片首页。</li>
+      <li><strong>整页可换</strong>：下游插件可以注册一个新的“发现面”，把默认卡片容器整体替换掉；卸载后自动回落到默认实现，不需要改 home。</li>
+      <li><strong>卡片可注册</strong>：插件声明 <code>id / name / description / 默认顺序 / 默认跨度 / dataset / 详情组件</code>；首页不认任何具体卡片。</li>
+      <li><strong>价格实时</strong>：含价格的卡片走同一条页面 WS；后台按 dataset key 合并，5 秒地板；切页快速退订；慢消费者不堆积。</li>
+      <li><strong>数据与 UI 同包</strong>：一个插件可以同时注册 dataset provider（host 半）与卡片 UI（client 半），二者按 dataset id 对接。</li>
+      <li><strong>agent 可调</strong>：<code>invest_action</code> 能列出卡片、启用/关闭、改顺序；不需要页面在场，不依赖 localStorage。</li>
+      <li><strong>用户可调</strong>：列表末尾「自定义首页」打开管理弹窗；同时支持在卡片上拖拽排序。</li>
+    </ul>
+
+    <h3>1.2 非目标（这轮不做）</h3>
+    <ul>
+      <li><strong>不追求 10 张全部接真数据</strong>：首批只落 3 张（东财的股票/板块/涨停）；其余 7 张是占位，等对应数据源插件发布。</li>
+      <li><strong>不做绝对自由画布</strong>：不存 x/y、不做缩放、不做碰撞推挤；只做 masonry + 跨列 + 拖拽排序。</li>
+      <li><strong>不替换 tab 条</strong>：发现 tab 的标签、顺序、图标归 home；下游能替换的是 tab <em>内容</em>（发现面）。</li>
+      <li><strong>不新开卡片专用 WS</strong>：复用 <code>/dsh-invest/stream</code>；不改图表行情订阅的语义。</li>
+      <li><strong>不做跨设备 / 跨工作区同步</strong>：布局是这台机器上这份 <code>$DSH_HOME</code> 的全局偏好。</li>
+      <li><strong>不碰凭据 / 私有数据</strong>：首批 dataset 都是公开只读行情；私有流留给后续的 credential 维度。</li>
+      <li><strong>不做每卡上游 WS</strong>：dataset 契约支持 <code>subscribe</code>，但首批 3 张是宿主 5 秒轮询源；真正的上游 WS 由后续 provider 接入。</li>
+    </ul>
+
+    <h3>1.3 反目标（即使能跑也算失败）</h3>
+    <ul>
+      <li><strong>卡片在浏览器里直连上游</strong>：一旦允许，合并、限流、代理、错误态就散了；所有数据必须经 dataset provider。</li>
+      <li><strong>用假数据把 10 张填满</strong>：占位必须显示「待安装数据源」，不能编造价格或涨跌。</li>
+      <li><strong>每张卡一条 WS / 一个定时器</strong>：订阅必须有主、有停止路径；不可见的卡片不许继续打上游。</li>
+      <li><strong>静默失败</strong>：每个失败都要有可断言的文本与重试入口；不存在“转圈到底”。</li>
+      <li><strong>容器里写卡片特例</strong>：`if (id === 'hot-stocks')` 这类分支意味着契约没设计好。</li>
+      <li><strong>无界队列 / 无界缓存</strong>：慢消费者、慢上游、长时间开着的页面都不能把内存吃满。</li>
+    </ul>
+
+    <h3>1.4 术语</h3>
+    <table>
+      <thead><tr><th>词</th><th>在这份文档里的含义</th></tr></thead>
+      <tbody>
+        <tr><td><strong>发现页</strong></td><td>首页（<code>home</code> nav 页）里的 <code>discover</code> tab 的内容区域。不是整个首页，也不是左侧 <code>sidebar.panellist</code> 的独立页面。</td></tr>
+        <tr><td><strong>发现面</strong>（surface）</td><td>发现 tab 内容区的整块组件。默认实现是卡片容器；下游插件可整页替换。</td></tr>
+        <tr><td><strong>卡片</strong>（card）</td><td>一个可排序、可启停、可点进详情的单元。由宿主元数据 + 客户端组件两部分组成。</td></tr>
+        <tr><td><strong>期望目录</strong>（expected catalog）</td><td>home 内置的 10 张同花顺式卡片的 id / 名称 / 描述 / 所需 dataset / 默认顺序与跨度。它不是卡片实现，只是默认布局与占位的种子。</td></tr>
+        <tr><td><strong>dataset</strong></td><td>一个命名的、带参数的只读数据源。provider 提供 <code>read</code>（可选 <code>subscribe</code>）；核心负责缓存、单飞、合并、地板与推送。</td></tr>
+        <tr><td><strong>5s 地板</strong></td><td>同一个 dataset key 相邻两次向上游取数/向页面推送的最小间隔。不是“每 5 秒一定刷一次”。</td></tr>
+        <tr><td><strong>最新语义</strong>（latest）</td><td>同一 key 只保留最新一帧；慢消费者只留一个待发值，不排队。</td></tr>
+        <tr><td><strong>布局文档</strong></td><td>卡片顺序、启停、跨度 + revision。存在宿主全局 SQLite <code>home.sqlite</code> 的单行里；前端通过 WS 控制订阅读，不落文件。</td></tr>
+        <tr><td><strong>详情栈</strong></td><td>发现 tab 内的 push/pop 子页面栈；卡片详情不占一级导航。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="current">
+    <h2><span class="n">02</span>现状与证据</h2>
+    <p>
+      先把“已经有的”和“缺的”分开。下面每一条都指向当前 main 上的文件；设计只补缺口，
+      不重造已有的广播池、目录搜索和详情模板。
+    </p>
+
+    <div class="callout callout--warn">
+      <div class="callout-title">2026-11-28 变更（本页 2.1 第 3、5 条与 D13 的结论已被取代）</div>
+      <ul>
+        <li><strong>tab 顺序</strong>：关注 10 / 推荐 20 / <strong>发现 30</strong> / <strong>热榜 40</strong>。发现从 20 挪到 30，
+          推荐从 30 挪到 20；发现与热榜都由 home 内建（priority <code>-1</code>，viben 的同名条目在旧版里是 <code>0</code>，被遮蔽）。</li>
+        <li><strong>热榜整体移交给 home，并与发现页成为同一个「卡片面」</strong>：viben 不再注册 <code>hot</code> tab、
+          <code>viben:hot</code> 整页与热榜面板。home 把卡片模型抽成 <strong>board</strong>（<code>discover</code> / <code>hotboard</code>）：
+          期望目录 + 宿主 join（可用性/顺序/跨度）+ 布局持久化（<code>home.sqlite</code> 按 board 一行，旧单行库原地迁移）
+          + 自定义弹窗 + masonry 容器，两个面共用 <code>DiscoverShell</code> 与卡片容器；布局控制 dataset 用
+          <code>params.board</code> 分流，<code>/layout</code> 与 <code>home.cards.*</code> 动作接受 <code>board</code>。
+          热榜两个席位：<code>dsh-invest-home.hotboard</code>（single，默认面 priority <code>1000</code>）与
+          <code>dsh-invest-home.hotboard.cards</code>（list，放卡片组件；元数据由宿主 <code>investHomeCards.register</code>
+          注册，id 对齐）。默认两张卡 <code>dsh-invest-home:hot</code>（<code>ths:hot-list</code>）与
+          <code>dsh-invest-home:wire</code>（<code>eastmoney:flash</code>），「查看更多」走卡片 target
+          <code>{ kind: 'stack' }</code> → 页面栈 <code>home:hot</code>。代码在
+          <code>packages/dsh-invest-home/src/client/hotboard/</code>。</li>
+      </ul>
+    </div>
+
+    <h3>2.1 今天的首页是什么</h3>
+    <ul>
+      <li><strong>结构</strong>：<code>HomePage</code> 画一个头部（登录头像 / 横跨中间的搜索输入框 / 消息，同一行）→ 一条 <code>role="tablist"</code> 的 tab 条 → 当前 tab 的整页面板。左右滑动翻页，上下滚动时 tab 条粘滞，头部做视差。<span class="dim">（<code>packages/dsh-invest-home/src/client/components/home-page.tsx</code>）</span></li>
+      <li><strong>tab 来自席位账本</strong>：home 声明 <code>dsh-invest-home.tabs</code> 这个 list 席位（挂在 <code>shell.overlay</code> 的一个空条目上），下游插件往里注册条目；home 自己读账本、自己画 tab，不经过宿主的 Slot 渲染器。<span class="dim">（<code>src/client/slots.ts</code>、<code>src/client/index.tsx</code> 的 <code>declareTabsSlot</code>）</span></li>
+      <li><strong>页面本身不可替换</strong>：home 用 <code>ctx.invest.nav.register({ id: 'home', component: HomeNavPage })</code> 把整个页面注册给核心；核心的 nav 注册表同 id 不许重复注册，所以下游插件无法替换这个页面。<span class="dim">（<code>src/client/index.tsx:220</code>）</span></li>
+      <li><strong>host 半是空的</strong>：<code>packages/dsh-invest-home/src/index.ts</code> 只挂了一个空的生命周期；不注册路由、不写文件、不提供 host 服务。</li>
+      <li><strong>viben 现在只注册两个 tab</strong>：关注 / 推荐，order 10/20（发现与热榜由 home 内建，priority -1；见上面的 2026-11-28 变更）。<span class="dim">（<code>integrations/dsh-invest-provider-viben/src/client/index.tsx:193-197</code>）</span></li>
+    </ul>
+
+    <h3>2.2 可以直接复用的底座</h3>
+    <table>
+      <thead><tr><th>能力</th><th>现状</th><th>这次怎么用</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>广播池</strong></td>
+          <td><code>host/invest/hub/topics.ts</code>：topic 账本、latest / journal 投递、合并窗口、有界队列、溢出 reset、逐 sink 隔离；<code>slots.ts</code>：物理连接引用计数 + 宽限；<code>stream-channel.ts</code>：一条 WS 多路复用、<code>bufferedAmount</code> 高水位背压。</td>
+          <td>dataset 面复用同一套 pool 与 WS 通道；不另写扇出/背压。</td>
+        </tr>
+        <tr>
+          <td><strong>页面 WS</strong></td>
+          <td><code>client/chart/market-stream.ts</code>：一页一条 WS、断线指数退避、重连后按当前订阅集重放、<code>connected</code> 状态。</td>
+          <td>把 socket 所有权抽成通用 <code>data-stream</code>，图表与 dataset 共用一条连接。</td>
+        </tr>
+        <tr>
+          <td><strong>目录搜索</strong></td>
+          <td><code>GET /dsh-invest/catalog/search?q=&amp;limit=&amp;offset=&amp;venues=</code>，SQLite 索引，返回 venue / ticker / market / name / description 等行。<span class="dim">（<code>host/catalog/routes.ts:93</code>）</span></td>
+          <td>默认的标的搜索 provider 直接用它；不新增搜索索引。</td>
+        </tr>
+        <tr>
+          <td><strong>标的详情</strong></td>
+          <td>详情模板表 + 8 种插槽（tab / filter / header / header action / facts / chart / overlay / toolbar），插件可加 tab 与内容。<span class="dim">（<code>client/instrument/registry.ts</code>、<code>types.ts</code>）</span></td>
+          <td>卡片详情优先用自己的子页面；标的类卡片可以直接打开 <code>instrumentDetail.open</code>，复用模板体系。</td>
+        </tr>
+        <tr>
+          <td><strong>动作</strong></td>
+          <td>唯一的 <code>invest_action</code> 工具 + <code>investActions</code> host 注册表；子插件用动态注入注册宿主动作。<span class="dim">（<code>host/actions/invest-actions.ts</code>）</span></td>
+          <td><code>home.cards.list / set / reset</code> 走同一条路；不加新工具。</td>
+        </tr>
+        <tr>
+          <td><strong>宿主落盘模式</strong></td>
+          <td>自选 host 服务 + <code>webServer.register</code> 的 prefix 路由；图表/设置/湖都有自己的落盘目录与原子写。<span class="dim">（<code>packages/dsh-invest-watchlist/src/index.ts:98-111</code>）</span></td>
+          <td>home 的布局落盘照 SQLite 模式（<code>detail-chart-store</code> / 目录索引）：单行 JSON + revision + 可读失败态；读走控制 dataset，写走一次 HTTP PUT。</td>
+        </tr>
+        <tr>
+          <td><strong>偏好落盘</strong></td>
+          <td>导航顺序/显隐在 <code>localStorage</code>（<code>dsh-invest:nav:v1</code>），因为它是“我这次怎么看”。<span class="dim">（<code>client/nav-storage.ts</code>）</span></td>
+          <td>卡片布局<strong>不</strong>走这里：agent 要能在没有页面时改，所以必须宿主侧。见 §3.2 / §7。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>2.3 真正的缺口</h3>
+    <table>
+      <thead><tr><th>缺口</th><th>症状</th><th>补法</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>WS 只有 <code>bars</code></strong></td>
+          <td><code>StreamChannel</code> 类型里有 <code>ticker/orderbook/trades</code>，但现有 provider 的 <code>caps.channels</code> 只声明 <code>bars</code>；榜单 / 资金 / 日历这类非 K 线数据没有落点。</td>
+          <td>新增 dataset 面与 <code>dataset</code> 订阅帧；不把它们伪装成 K 线。</td>
+        </tr>
+        <tr>
+          <td><strong>没有卡片概念</strong></td>
+          <td>tab 是整页面板，一个 tab 一个组件；没有“可排序、可启停、可点详情”的单元。</td>
+          <td>宿主期望目录 + 宿主卡片元数据 + 客户端组件 + 详情组件。</td>
+        </tr>
+        <tr>
+          <td><strong>页面不可替换</strong></td>
+          <td>nav 注册同 id 拒绝；下游只能加 tab，不能换发现页。</td>
+          <td>发现面 single slot + 兜底优先级；默认实现也走同一注册路径。</td>
+        </tr>
+        <tr>
+          <td><strong>home 没有 host 半</strong></td>
+          <td>没有路由、没有 store、没有 host 服务；agent 无法在页面关闭时调整卡片。</td>
+          <td>host 半：期望目录、布局 DB、控制 dataset、<code>investHomeCards</code> 服务、写路由、3 个宿主动作。</td>
+        </tr>
+        <tr>
+          <td><strong>子插件拿不到客户端动作注册表</strong></td>
+          <td>客户端动作注册在核心的 <code>shell.actions</code> 里，子插件没有这个面；如果卡片调整做成 client action，agent 必须在页面在场时才能改。</td>
+          <td>卡片调整做成<strong>宿主动作</strong>，状态落宿主 DB；页面只是展示面。</td>
+        </tr>
+        <tr>
+          <td><strong>通用 dataset 契约不存在</strong></td>
+          <td><code>VenueManifest</code> 的七个切面是 catalog / history / snapshot / stream / detail / lake / execution；没有“带参数的命名数据集”。</td>
+          <td>新增 <code>DatasetProvider</code> 注册面（<code>ctx.invest.provideDatasets</code>），与 venue manifest 平级但独立。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="callout callout--warn">
+      <p><strong>一条容易走错的路：</strong>把榜单、资金流也塞进 <code>StreamRequest</code> / <code>streamTopicKey</code>。
+      那条键的身份是 <code>(workspace, venue, market, symbol, timeframe, channel, session, depth, limit)</code>，
+      每个字段都为“某只标的的某条行情序列”服务。硬塞一个 <code>dataset</code> 会让 <code>marketKey()</code>、
+      provider 的 <code>connKey()</code>、Hub 的 slot 表都出现无意义的字段。所以 dataset 用<strong>自己的键与自己的 hub</strong>，
+      只复用 pool 与 WS 通道。</p>
+    </div>
+
+    <h3>2.4 证据索引</h3>
+    <table>
+      <thead><tr><th>结论</th><th>路径</th></tr></thead>
+      <tbody>
+        <tr><td>tab 账本读取 / 去重 / 排序</td><td><code>packages/dsh-invest-home/src/client/slots.ts</code>（<code>readTabs</code> 72-93）</td></tr>
+        <tr><td>tab 席位声明（空 overlay 条目 + children）</td><td><code>packages/dsh-invest-home/src/client/index.tsx</code>（<code>declareTabsSlot</code>）</td></tr>
+        <tr><td>首页页面注册</td><td><code>packages/dsh-invest-home/src/client/index.tsx:220</code></td></tr>
+        <tr><td>home host 半为空</td><td><code>packages/dsh-invest-home/src/index.ts</code></td></tr>
+        <tr><td>viben 三个 tab</td><td><code>integrations/dsh-invest-provider-viben/src/client/index.tsx:193-197</code></td></tr>
+        <tr><td>Hub topic 投递 / 合并 / 溢出</td><td><code>packages/dsh-invest/src/host/invest/hub/topics.ts</code></td></tr>
+        <tr><td>Hub slot 引用计数 / 宽限 / 重连</td><td><code>packages/dsh-invest/src/host/invest/hub/slots.ts</code></td></tr>
+        <tr><td>浏览器 WS 协议 / 背压</td><td><code>packages/dsh-invest/src/host/invest/hub/stream-channel.ts</code></td></tr>
+        <tr><td>页面行情 WS 重连与重放</td><td><code>packages/dsh-invest/src/client/chart/market-stream.ts</code></td></tr>
+        <tr><td>目录搜索路由</td><td><code>packages/dsh-invest/src/host/catalog/routes.ts:93</code></td></tr>
+        <tr><td>host 动作注册表</td><td><code>packages/dsh-invest/src/host/actions/invest-actions.ts</code></td></tr>
+        <tr><td>详情模板 / 8 种插槽</td><td><code>packages/dsh-invest/src/client/instrument/registry.ts</code>、<code>types.ts</code></td></tr>
+        <tr><td>导航偏好 localStorage</td><td><code>packages/dsh-invest/src/client/nav-storage.ts</code></td></tr>
+        <tr><td>host prefix 路由样例</td><td><code>packages/dsh-invest-watchlist/src/index.ts:98-111</code></td></tr>
+        <tr><td>provider 注册面</td><td><code>packages/dsh-invest/src/host/invest/runtime.ts</code>（<code>InvestSeam</code> 定义）、<code>index.ts</code>（提供）</td></tr>
+      </tbody>
+    </table>
+
+    <h3>2.5 三条硬约束</h3>
+    <ol>
+      <li><strong>只换发现 tab 的内容。</strong> tab 条、头部、滑动/粘滞/视差、默认落点全部保持；下游替换的是 tab 内容（surface），不是页面壳。</li>
+      <li><strong>不重造广播池。</strong> dataset 面只新增“键 / 数据源 / 缓存 / 地板”，扇出、背压、WS 多路复用仍走现有 pool 与 <code>/dsh-invest/stream</code>。</li>
+      <li><strong>子插件不 value-import 核心或 home。</strong> 卡片 provider 只 <code>import type</code> <code>dsh-invest</code> / <code>dsh-invest-home</code>；运行期通过 <code>ctx.invest</code> / <code>ctx.investHome</code> / <code>ctx.investHomeCards</code> / <code>ctx.slots</code> 接线。</li>
+    </ol>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="decisions">
+    <h2><span class="n">03</span>决策</h2>
+    <p>
+      下面先列七个真正分叉的备选方案（为什么选、为什么不选），再给一张全量决策表。
+      标 <span class="tag tag--accent">你定</span> 的是你在本轮对话里拍板的；标
+      <span class="tag">我定</span> 的是我按仓库既有判据补的细节，读的时候可以逐条推翻。
+    </p>
+
+    <h3>3.1 七个分叉</h3>
+
+    <div class="box box--accent">
+      <h4>A. 发现页落在哪一层 <span class="tag tag--accent">你定</span></h4>
+      <p><strong>候选：</strong>① 整个首页 nav 页改成卡片容器；② 新增一个并排的「发现」一级页；③ 只换首页里「发现」tab 的内容。</p>
+      <p><strong>选 ③。</strong> ① 会丢掉现有 tablist 与 viben 的关注/推荐/热榜，破坏面太大；② 会让导航里出现两个内容重叠的一级页，且默认落点要重新争。
+      ③ 保留现有壳，把变化收在一个 tab 内；发现 tab 由 home 预留，内容可换，正好满足“发现页可被下游替换”。</p>
+    </div>
+
+    <div class="box box--accent">
+      <h4>B. 下游怎么接管发现页 <span class="tag tag--accent">你定</span></h4>
+      <p><strong>候选：</strong>① 单席位 + 优先级遮蔽（默认实现兜底）；② 用户可选发现面；③ 同 id 覆盖。</p>
+      <p><strong>选 ①。</strong> 与 harness <code>ui-slots</code> 的语义一致：同 cell 不同 priority 并存，最低 priority 渲染；默认实现用高 priority 兜底，插件用 0（或更低）接管，卸载自动回落。
+      ② 更安全但多一层用户选择；③ 不允许并存，装两个插件就会在注册期抛错。① 的代价是“装了插件就自动换”，所以留一个 URL 逃生口 <code>?dsh-invest-home=default</code>。</p>
+    </div>
+
+    <div class="box box--accent">
+      <h4>C. 排版用哪种 <span class="tag tag--accent">你定</span></h4>
+      <p><strong>候选：</strong>① 自由画布（x/y/w/h + 拖拽缩放）；② masonry 多列 + 跨列；③ 竖向整行 feed。</p>
+      <p><strong>选 ②。</strong> 卡片高度差异大（榜单、图表、日历），固定网格会留大片空洞；自由画布需要 x/y、碰撞、缩放与专门的编辑模式，和“管理弹窗 + 上下移”冲突。
+      masonry 用 DOM 顺序保证可读性，用行跨度填洞，窄容器自动塌成一列。自由画布留到后续（§17）。</p>
+    </div>
+
+    <div class="box box--accent">
+      <h4>D. 卡片数据走哪条面 <span class="tag tag--accent">你定</span></h4>
+      <p><strong>候选：</strong>① 核心新增通用 dataset 面；② 每个卡片插件自己注册 HTTP 路由；③ 只用现有行情接口。</p>
+      <p><strong>选 ①。</strong> ② 把合并、缓存、限流、错误码、WS 扇出散到每个插件里，最后一个都做不对；③ 只能覆盖 K 线/价格，榜单、资金流、日历没有位置。
+      ① 把“多个页面要同一份榜单”收成一条上游，并且让卡片只声明 <code>dataset + params</code>。</p>
+    </div>
+
+    <div class="box box--accent">
+      <h4>E. 实时订阅怎么连 <span class="tag tag--accent">你定</span></h4>
+      <p><strong>候选：</strong>① 扩现有 <code>/dsh-invest/stream</code>；② 首页单独一条 WS；③ 新建统一面板 WS。</p>
+      <p><strong>选 ①。</strong> 页面已经有一条行情 WS，再加一条卡片 WS 就是两套订阅账本、两次重连、两倍调试面。① 只需在现有帧里加 <code>kind: "dataset"</code>，背压与重放直接复用。
+      ③ 是终局，但这次要把图表/详情/动作都并进来，改动过大；① 留了向 ③ 收敛的空间。</p>
+    </div>
+
+    <div class="box box--accent">
+      <h4>F. 布局状态放哪 <span class="tag tag--accent">你定</span></h4>
+      <p><strong>候选：</strong>① 宿主全局 SQLite；② 浏览器 localStorage；③ 工作区 SQLite。</p>
+      <p><strong>选 ①。</strong> 仓库现有导航/布局偏好走 localStorage，但那是“我这次怎么看”，agent 不需要改。卡片顺序/启停要让 agent 在没有页面时也能改，
+      所以必须落在宿主侧；又因为卡片可用性随“装了哪些插件”全局变化，不按工作区分片。代价是写冲突需要 revision，见 §7。</p>
+    </div>
+
+    <div class="box box--accent">
+      <h4>G. 卡片详情放哪 <span class="tag tag--accent">你定</span></h4>
+      <p><strong>候选：</strong>① 发现页内子页面栈；② 隐藏的一级导航页；③ 只复用标的详情；④ 窗口系统。</p>
+      <p><strong>选 ①。</strong> ② 会让导航账本里多出看不见的项，还要给 nav 加 hidden 语义；③ 只覆盖能表达成 <code>venue:ticker</code> 的卡片，日历/并购没有落点；④ 浮窗与“整页详情 + 返回”的同花顺体验不一致。
+      ① 在发现 tab 内 push/pop，tab 条保持可见，滚动位置可恢复；代价是新增一个小型栈与详情组件注册面。</p>
+    </div>
+
+    <h3>3.2 全量决策表</h3>
+    <table>
+      <thead><tr><th>#</th><th>决策</th><th>裁定</th><th>理由 / 代价</th></tr></thead>
+      <tbody>
+        <tr><td>D1</td><td>发现页落点</td><td>首页里的 <code>discover</code> tab 内容 <span class="tag tag--accent">你定</span></td><td>保留 tablist 与其它 tab；发现 tab 由 home 预留。代价：发现页不是独立一级页。</td></tr>
+        <tr><td>D2</td><td>页面替换</td><td>single slot + 优先级遮蔽 <span class="tag tag--accent">你定</span></td><td>默认实现也走同一注册路径；卸载回落。代价：插件会自动接管，需要逃生口。</td></tr>
+        <tr><td>D3</td><td>卡片注册</td><td>宿主元数据 + 客户端组件 <span class="tag tag--accent">你定</span></td><td>agent 无页面可列/调；组件按 id 对齐。代价：插件要写两半。</td></tr>
+        <tr><td>D4</td><td>排版</td><td>masonry 多列（1→2→4→6→8）+ 跨度 <span class="tag tag--accent">你定</span></td><td>高度自适应、列数跟着容器宽度长、DOM 顺序可读。代价：不是任意 x/y；只加偶数列（奇数列会把跨 2 列的大卡排成每行一个洞）；4 列起靠 dense 填洞，自定义跨度多时视觉顺序可能略偏离 DOM。</td></tr>
+        <tr><td>D5</td><td>布局落盘</td><td>宿主全局 SQLite <code>home.sqlite</code> + revision <span class="tag tag--accent">你定</span></td><td>agent 无页面可改；写冲突可检测。代价：多一个 DB 与一次 HTTP 写。</td></tr>
+        <tr><td>D6</td><td>数据面</td><td>核心 dataset 注册表 + read/cache/flight + hub <span class="tag tag--accent">你定</span></td><td>合并/缓存/限流/错误态只有一处。代价：核心新增一个面。</td></tr>
+        <tr><td>D7</td><td>实时通道</td><td>扩 <code>/dsh-invest/stream</code> <span class="tag tag--accent">你定</span></td><td>一页一条 WS；背压/重放复用。代价：要改 stream-channel 与 market-stream 的内部结构。</td></tr>
+        <tr><td>D8</td><td>刷新语义</td><td>按 dataset key 的 5s 地板 + latest <span class="tag tag--accent">你定</span></td><td>同 key 合并；切页快速退订。代价：不同卡片节奏被绑在同一个地板上。</td></tr>
+        <tr><td>D9</td><td>详情承载</td><td>发现页内子页面栈 <span class="tag tag--accent">你定</span></td><td>不占一级导航、不开浮窗。代价：新增详情组件 slot 与栈。</td></tr>
+        <tr><td>D10</td><td>搜索</td><td>标的搜索 + 可选 search provider <span class="tag tag--accent">你定</span></td><td>默认查 catalog；viben 可替换结果源。代价：搜索 UI 重写，旧 tab 过滤退役。</td></tr>
+        <tr><td>D11</td><td>首批范围</td><td>3 张真数据 + 7 张非真卡位置 <span class="tag tag--accent">你定</span></td><td>先验证契约与扩展路径。代价：开箱只有 3 张有数据。</td></tr>
+        <tr><td>D12</td><td>卡片归属</td><td>实现跟着数据源插件走 <span class="tag tag--accent">你定</span></td><td>数据与 UI 同包；home 只留期望目录。代价：home 要知道 10 个外部 id 作为默认布局种子。</td></tr>
+        <tr><td>D13</td><td>viben 的角色</td><td>（已被 2026-11-28 变更取代）只留登录 + 搜索协议 + 关注/推荐/热榜 tab <span class="tag tag--accent">你定</span></td><td>tablist 布局内置到 home；发现 tab 归 home。代价：viben 的原“发现”流要迁移或下线。</td></tr>
+        <tr><td>D14</td><td>agent 动作</td><td><code>home.cards.list / set / reset</code>，宿主动作 <span class="tag">我定</span></td><td>无页面也能改；带 baseRevision；失败码复用现有封闭集合。</td></tr>
+        <tr><td>D15</td><td>卡片状态</td><td><code>loading / ready / empty / error / static</code> 五态 <span class="tag">我定</span></td><td>每态有可断言文本与重试；不存在转圈到底。</td></tr>
+        <tr><td>D16</td><td>配置同步</td><td>WS 控制 dataset 推送；前端无轮询 <span class="tag">你定</span></td><td>agent/UI 写入后立即推新快照；不新增第二条 WS。代价：布局依赖 dataset 控制面。</td></tr>
+        <tr><td>D17</td><td>逃生口</td><td><code>?dsh-invest-home=default</code> + 重置动作 <span class="tag">我定</span></td><td>插件接管后页面坏掉时能回到默认；配置损坏时能重置。</td></tr>
+        <tr><td>D18</td><td>兼容</td><td>旧 core / 旧 host 缺面时降级 <span class="tag">我定</span></td><td>数据面缺失显示“数据面不可用”；配置路由缺失用期望目录兜底。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>3.3 我代为拍板的细节</h3>
+    <p>这些不改变上面的大方向，但会出现在实现里；如果你有不同意见，直接改这一段即可。</p>
+    <ul>
+      <li><strong>头部属于 home 壳</strong>，不属于发现面：头像、搜索输入框、消息按钮始终在；插件替换的是 tab 内容。</li>
+      <li><strong>卡片 id = 完整插件名 + <code>:</code> + 语义名（local）</strong>：插件只声明 local，宿主注册时从 <code>ctx.fiber.name</code> 自动拼完整插件名；不再手写前缀。同 local 的多个插件形成 variant 组，布局存 <code>local + selected</code>，卡片右上角用宿主 <code>Menu</code> 切换。旧 <code>{ id }</code> 布局在打开时直接迁移，不留别名。与详情贡献/图表贡献的“完整 id”规则一致；<code>name</code> / <code>description</code> 用 <code>LocalizedText</code>（zh/en 都必填）。</li>
+      <li><strong>卡片默认跨度</strong>：榜单/图表/日历类 2 列，板块/涨停/数据中心 1 列；用户可以改。窄容器一律 1 列。</li>
+      <li><strong>默认 tab 是 <code>discover</code></strong>：home 自己提名；viben 的 <code>setDefaultTab('discover')</code> 仍然有效（id 没变）。</li>
+      <li><strong>5s 是地板，不是周期</strong>：provider 可以慢于 5s；核心只保证“不会更密”。首批 3 张是宿主 5s 轮询；v1 的 stale 阈值按 15s 设计，更慢的源需要后续的 <code>staleAfterMs</code>。</li>
+      <li><strong>订阅去抖</strong>：进入视口 300ms 后才订阅；离开后 1s 才释放；页面隐藏时全部暂停；重新可见时恢复。</li>
+      <li><strong>布局通过 WS 控制订阅</strong>：首帧快照，之后写入即推送；前端没有 3s 轮询、没有 HTTP 兜底。</li>
+      <li><strong>不新增快捷键</strong>：本仓库的插件一律不预占键位；管理弹窗/搜索浮层用现有 Modal 的焦点管理。</li>
+      <li><strong>不伪造数据</strong>：占位卡只显示“待安装数据源 / 组件未加载”，绝不画假价格。</li>
+      <li><strong>首批不接上游 WS</strong>：dataset 契约支持 <code>subscribe</code>，但东财 3 张先用宿主 <code>read</code> 轮询；文档里明确写“轮询在宿主”，不把 5s 地板说成 WS 推送。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="shape">
+    <h2><span class="n">04</span>总体结构</h2>
+    <p>
+      整个系统拆成五个可以独立命名的面。这样做的目的不是“分层好看”，而是让三件事互不牵连：
+      <strong>换掉发现页</strong>不影响 tab 条与头部；<strong>换掉数据源</strong>不影响卡片 UI；<strong>agent 改布局</strong>不需要页面在场。
+    </p>
+
+    <h3>4.1 五层与归属</h3>
+    <table>
+      <thead><tr><th>层</th><th>谁拥有</th><th>职责</th><th>刻意不做</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>壳层</strong></td>
+          <td><code>dsh-invest-home</code> client</td>
+          <td>头部（头像 / 搜索 / 消息）、tab 条、滑动/粘滞/视差、发现 tab 的预留、搜索浮层、详情栈外壳。</td>
+          <td>不认任何具体卡片；不取行情。</td>
+        </tr>
+        <tr>
+          <td><strong>发现面</strong></td>
+          <td>single slot；默认实现归 home，可被下游替换</td>
+          <td>发现 tab 的内容区。默认实现 = 期望目录 + 布局 + masonry 卡片容器。</td>
+          <td>不拥有 tab 条、不拥有头部、不拥有详情栈的返回按钮。</td>
+        </tr>
+        <tr>
+          <td><strong>卡片层</strong></td>
+          <td>数据源插件的 client 半</td>
+          <td>每张卡的渲染、自己的空/错/加载态、卡片内交互、详情子页面。</td>
+          <td>不直连上游、不自己开 WS、不读宿主文件。</td>
+        </tr>
+        <tr>
+          <td><strong>数据面</strong></td>
+          <td><code>dsh-invest</code> core + 数据源插件 host 半</td>
+          <td>dataset 注册表、缓存/单飞、5s 地板、按 key 合并、页面 WS、客户端 store。</td>
+          <td>不认识“卡片”；只认识 dataset id + params + 一份 JSON 载荷。</td>
+        </tr>
+        <tr>
+          <td><strong>配置面</strong></td>
+          <td><code>dsh-invest-home</code> host</td>
+          <td>期望目录、卡片注册表、布局 DB（<code>home.sqlite</code>）、revision、控制 dataset、写路由、<code>home.cards.*</code> 宿主动作。</td>
+          <td>不渲染 UI；不取数据；不存秘密。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>4.2 页面结构</h3>
+    <figure class="diagram">
+      <svg viewBox="0 0 1040 570" role="img" aria-labelledby="fig1-title fig1-desc">
+        <title id="fig1-title">发现页页面结构</title>
+        <desc id="fig1-desc">首页头部与 tab 条属于 home 壳；发现 tab 的内容是可替换的发现面；默认实现是卡片 masonry 与末尾的自定义首页按钮。</desc>
+
+        <rect x="24" y="24" width="992" height="520" rx="16" class="svg-zone"/>
+        <text x="44" y="46" class="svg-label--small">投资面板 / 首页（home nav 页）</text>
+
+        <rect x="32" y="58" width="72" height="24" rx="12" class="svg-box--frontend"/>
+        <text x="68" y="74" text-anchor="middle" class="svg-label--small">home 壳</text>
+        <line x1="104" y1="70" x2="120" y2="70" class="svg-edge--green"/>
+        <line x1="104" y1="140" x2="120" y2="140" class="svg-edge--green" opacity="0.5"/>
+
+        <!-- header -->
+        <rect x="120" y="44" width="880" height="58" rx="12" class="svg-box"/>
+        <circle cx="146" cy="73" r="14" class="svg-box--frontend"/>
+        <text x="146" y="77" text-anchor="middle" class="svg-label--small">头像</text>
+        <text x="172" y="70" class="svg-label--strong">登录 / 用户</text>
+        <text x="172" y="87" class="svg-label--small">account protocol（viben 可替换）</text>
+        <rect x="806" y="58" width="126" height="30" rx="15" class="svg-box"/>
+        <text x="869" y="77" text-anchor="middle" class="svg-label--small">搜索（标的）</text>
+        <circle cx="966" cy="73" r="14" class="svg-box"/>
+        <text x="966" y="77" text-anchor="middle" class="svg-label--small">消息</text>
+
+        <!-- tab strip -->
+        <rect x="120" y="114" width="880" height="46" rx="10" class="svg-box"/>
+        <rect x="134" y="124" width="82" height="26" rx="13" class="svg-box"/>
+        <text x="175" y="141" text-anchor="middle" class="svg-label--small">关注</text>
+        <rect x="226" y="124" width="82" height="26" rx="13" class="svg-box--frontend"/>
+        <text x="267" y="141" text-anchor="middle" class="svg-label--strong">发现</text>
+        <line x1="232" y1="154" x2="302" y2="154" class="svg-edge--accent"/>
+        <rect x="318" y="124" width="82" height="26" rx="13" class="svg-box"/>
+        <text x="359" y="141" text-anchor="middle" class="svg-label--small">推荐</text>
+        <rect x="410" y="124" width="82" height="26" rx="13" class="svg-box"/>
+        <text x="451" y="141" text-anchor="middle" class="svg-label--small">热榜</text>
+        <text x="520" y="141" class="svg-label--small">tab 条归 home；viben 只注册关注 / 推荐（热榜已移到 home）</text>
+
+        <!-- ownership pill -->
+        <rect x="32" y="176" width="72" height="24" rx="12" class="svg-box--frontend"/>
+        <text x="68" y="192" text-anchor="middle" class="svg-label--small">发现面</text>
+        <line x1="104" y1="188" x2="120" y2="188" class="svg-edge--accent"/>
+
+        <!-- content -->
+        <rect x="120" y="176" width="880" height="348" rx="12" class="svg-box--frontend" stroke-dasharray="6 4"/>
+        <text x="136" y="197" class="svg-label--strong">发现 tab 内容 = 发现面（single slot，可替换）</text>
+        <text x="136" y="214" class="svg-label--small">默认实现：期望目录 × 布局 × masonry 卡片容器</text>
+
+        <!-- cards -->
+        <rect x="136" y="228" width="416" height="46" rx="8" class="svg-box"/>
+        <text x="150" y="247" class="svg-label--strong">今天炒什么</text>
+        <text x="150" y="263" class="svg-label--small">资讯 / 题材 · span 2</text>
+
+        <rect x="136" y="282" width="416" height="46" rx="8" class="svg-box--frontend"/>
+        <text x="150" y="301" class="svg-label--strong">热门股票</text>
+        <text x="150" y="317" class="svg-label--small">榜单 + 价格 · span 2 · 点击进详情</text>
+
+        <rect x="136" y="336" width="416" height="46" rx="8" class="svg-box"/>
+        <text x="150" y="355" class="svg-label--strong">热门板块</text>
+        <text x="150" y="371" class="svg-label--small">板块涨幅 / 资金 · span 1</text>
+
+        <rect x="136" y="390" width="416" height="46" rx="8" class="svg-box"/>
+        <text x="150" y="409" class="svg-label--strong">涨停聚焦</text>
+        <text x="150" y="425" class="svg-label--small">涨停池 / 连板 · span 1</text>
+
+        <rect x="136" y="444" width="416" height="46" rx="8" class="svg-box"/>
+        <text x="150" y="463" class="svg-label--strong">财经日历</text>
+        <text x="150" y="479" class="svg-label--small">宏观事件 · span 2</text>
+
+        <rect x="568" y="228" width="416" height="46" rx="8" class="svg-box"/>
+        <text x="582" y="247" class="svg-label--strong">成交趋势</text>
+        <text x="582" y="263" class="svg-label--small">成交额 / 指数 · span 2</text>
+
+        <rect x="568" y="282" width="416" height="46" rx="8" class="svg-box"/>
+        <text x="582" y="301" class="svg-label--strong">暗盘资金</text>
+        <text x="582" y="317" class="svg-label--small">主力 / 大单 · span 2</text>
+
+        <rect x="568" y="336" width="416" height="46" rx="8" class="svg-box"/>
+        <text x="582" y="355" class="svg-label--strong">全球机会</text>
+        <text x="582" y="371" class="svg-label--small">全球指数 / 市场 · span 2</text>
+
+        <rect x="568" y="390" width="416" height="46" rx="8" class="svg-box"/>
+        <text x="582" y="409" class="svg-label--strong">并购重组</text>
+        <text x="582" y="425" class="svg-label--small">事件列表 · span 2</text>
+
+        <rect x="568" y="444" width="416" height="46" rx="8" class="svg-box"/>
+        <text x="582" y="463" class="svg-label--strong">数据中心</text>
+        <text x="582" y="479" class="svg-label--small">入口 / 静态 · span 1</text>
+
+        <rect x="136" y="500" width="848" height="14" rx="7" class="svg-box--warn" stroke-dasharray="4 3"/>
+        <text x="560" y="511" text-anchor="middle" class="svg-label--small">＋ 自定义首页（列表末尾，打开管理弹窗）</text>
+
+        <text x="120" y="545" class="svg-label--small">头部与 tab 条不随发现面替换；详情栈与搜索浮层是 home 壳的覆盖层，不改变发现面契约。</text>
+      </svg>
+      <figcaption>图 1 · 发现页的页面结构。注意“发现”仍是 tab 条里的一项：替换只发生在虚线框内。</figcaption>
+    </figure>
+
+    <h3>4.3 注册与数据的总览</h3>
+    <figure class="diagram">
+      <svg viewBox="0 0 1040 520" role="img" aria-labelledby="fig2-title fig2-desc">
+        <title id="fig2-title">宿主与浏览器的注册关系</title>
+        <desc id="fig2-desc">数据源插件的 host 半向核心注册 dataset、向 home 注册卡片元数据；浏览器半向 home 的 slot 注册组件；一条页面 WS 复用核心的 stream-channel。</desc>
+
+        <rect x="24" y="24" width="992" height="220" rx="14" class="svg-zone"/>
+        <text x="44" y="48" class="svg-label--small">宿主进程（Node）</text>
+
+        <rect x="44" y="64" width="220" height="148" rx="10" class="svg-box--backend"/>
+        <text x="58" y="86" class="svg-label--strong">数据源插件 host 半</text>
+        <text x="58" y="108" class="svg-label--small">provideDatasets([...])</text>
+        <text x="58" y="126" class="svg-label--small">investHomeCards.register(...)</text>
+        <text x="58" y="144" class="svg-label--small">read / subscribe / 限流</text>
+        <text x="58" y="166" class="svg-label--small">eastmoney · viben · …</text>
+
+        <rect x="300" y="64" width="280" height="148" rx="10" class="svg-box--backend"/>
+        <text x="314" y="86" class="svg-label--strong">dsh-invest core</text>
+        <text x="314" y="108" class="svg-label--small">dataset registry（id / read / subscribe）</text>
+        <text x="314" y="126" class="svg-label--small">read cache + single-flight</text>
+        <text x="314" y="144" class="svg-label--small">dataset hub（pool / 5s 地板 / latest）</text>
+        <text x="314" y="166" class="svg-label--small">stream-channel / health</text>
+
+        <rect x="616" y="64" width="250" height="148" rx="10" class="svg-box--backend"/>
+        <text x="630" y="86" class="svg-label--strong">dsh-invest-home host</text>
+        <text x="630" y="108" class="svg-label--small">期望目录 + 卡片注册表</text>
+        <text x="630" y="126" class="svg-label--small">home.sqlite + revision</text>
+        <text x="630" y="144" class="svg-label--small">PUT 布局 / health（loopback）</text>
+        <text x="630" y="166" class="svg-label--small">home.cards.* 宿主动作</text>
+
+        <rect x="900" y="84" width="92" height="108" rx="8" class="svg-box--data"/>
+        <text x="946" y="112" text-anchor="middle" class="svg-label--small">home</text>
+        <text x="946" y="128" text-anchor="middle" class="svg-label--small">.sqlite</text>
+        <text x="946" y="150" text-anchor="middle" class="svg-label--small">rev N</text>
+
+        <line x1="264" y1="120" x2="300" y2="120" class="svg-edge--green"/>
+        <line x1="580" y1="140" x2="616" y2="140" class="svg-edge--green"/>
+        <line x1="866" y1="130" x2="900" y2="130" class="svg-edge--violet"/>
+
+        <line x1="24" y1="262" x2="1016" y2="262" class="svg-edge--dash"/>
+        <text x="260" y="256" text-anchor="start" class="svg-label--small">只共享类型；运行期走 ctx.invest / ctx.investHome / ctx.slots</text>
+
+        <rect x="24" y="280" width="992" height="216" rx="14" class="svg-zone"/>
+        <text x="44" y="304" class="svg-label--small">浏览器（client bundle）</text>
+
+        <rect x="44" y="320" width="220" height="148" rx="10" class="svg-box--frontend"/>
+        <text x="58" y="342" class="svg-label--strong">home client 壳</text>
+        <text x="58" y="364" class="svg-label--small">header / tab strip / 搜索浮层</text>
+        <text x="58" y="382" class="svg-label--small">discover tab（预留）</text>
+        <text x="58" y="400" class="svg-label--small">详情栈外壳</text>
+        <text x="58" y="422" class="svg-label--small">account / search protocol</text>
+
+        <rect x="300" y="320" width="280" height="148" rx="10" class="svg-box--frontend"/>
+        <text x="314" y="342" class="svg-label--strong">发现面（single slot）</text>
+        <text x="314" y="364" class="svg-label--small">默认：卡片容器（priority 1000）</text>
+        <text x="314" y="382" class="svg-label--small">下游：整页替换（priority 0）</text>
+        <text x="314" y="400" class="svg-label--small">masonry / 管理弹窗 / 空态</text>
+        <text x="314" y="422" class="svg-label--small">?dsh-invest-home=default 逃生口</text>
+
+        <rect x="616" y="320" width="180" height="148" rx="10" class="svg-box--frontend"/>
+        <text x="630" y="342" class="svg-label--strong">卡片组件</text>
+        <text x="630" y="364" class="svg-label--small">cards slot</text>
+        <text x="630" y="382" class="svg-label--small">card-details slot</text>
+        <text x="630" y="400" class="svg-label--small">按 id 对齐宿主元数据</text>
+
+        <rect x="820" y="320" width="172" height="148" rx="10" class="svg-box--frontend"/>
+        <text x="834" y="342" class="svg-label--strong">data-stream + store</text>
+        <text x="834" y="364" class="svg-label--small">一页一条 WS</text>
+        <text x="834" y="382" class="svg-label--small">refcount / 1s 宽限</text>
+        <text x="834" y="400" class="svg-label--small">断线保留旧值</text>
+        <text x="834" y="422" class="svg-label--small">按 dataset key 去重</text>
+
+        <line x1="264" y1="360" x2="300" y2="360" class="svg-edge--accent"/>
+        <line x1="580" y1="360" x2="616" y2="360" class="svg-edge--accent"/>
+        <line x1="796" y1="380" x2="820" y2="380" class="svg-edge--accent"/>
+        <line x1="740" y1="212" x2="740" y2="320" class="svg-edge--dash"/>
+        <text x="732" y="240" text-anchor="end" class="svg-label--small">layout 控制订阅（经 WS）</text>
+        <line x1="880" y1="320" x2="880" y2="212" class="svg-edge--accent"/>
+        <text x="888" y="286" class="svg-label--small">WS /stream · dataset</text>
+      </svg>
+      <figcaption>图 2 · 注册关系。箭头：provider→core = 注册 dataset；core→home = 读元数据 / <code>homeDir</code>；home→DB = 事务写；home→core = 注册 <code>dsh-invest-home:layout</code> 控制 dataset；浏览器↔core = WS 数据与布局。UI 保存布局是另一次 HTTP PUT，不是轮询。</figcaption>
+    </figure>
+
+    <h3>4.4 为什么不是“一个大组件”</h3>
+    <p>
+      把发现页写成一个 <code>DiscoverPage.tsx</code> 也能跑，但它会同时拥有四种生命周期：页面生命周期（切 tab）、
+      数据订阅生命周期（视口/可见性）、配置写生命周期（revision）、插件生命周期（注册/卸载）。
+      这四种生命周期的最优解互相冲突——例如页面卸载要立刻释放订阅，但配置写失败要保留草稿并允许重试。
+      拆成五层之后，每一层只回答一个问题，测试也能分别钉住：
+    </p>
+    <ul>
+      <li><strong>壳层</strong>回答“发现 tab 在不在前台”。</li>
+      <li><strong>发现面</strong>回答“这页长什么样”。</li>
+      <li><strong>卡片层</strong>回答“这张卡怎么画”。</li>
+      <li><strong>数据面</strong>回答“这份数据现在是什么、下一次什么时候能更新”。</li>
+      <li><strong>配置面</strong>回答“哪些卡、什么顺序、谁改了、冲突了没有”。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="tab">
+    <h2><span class="n">05</span>发现 tab 与可替换面</h2>
+
+    <h3>5.1 发现 tab 由 home 预留</h3>
+    <p>
+      当前 <code>discover</code> tab 是 viben 注册的（order 20）。改造后，<strong>home 在声明 tabs 席位的同时注册一个内建
+      <code>discover</code> tab</strong>，内容是发现面外壳；viben 不再注册 discover（2026-11-28 起也不再注册热榜），只保留关注/推荐与登录协议。
+      其它 tab 的注册方式、order、label 全部不变。
+    </p>
+    <pre><code>// home client：在声明 tabs 席位的同一个 overlay 注入里注册内建 tab
+slots.register({
+  name: HOME_TABS_SLOT,
+  id: 'discover',
+  priority: -1,          // 最低优先级：任何旧版 viben 的 discover(priority 0) 都被遮蔽
+  order: 20,
+  label: () =&gt; t('tab.discover'),
+}, DiscoverTab);</code></pre>
+    <p>
+      这里有一个必须一起改的小地方：<code>readTabs</code> 现在按 <code>order</code> 排序、同 id 取账本里先出现的那一条，
+      <strong>不认识 <code>priority</code></strong>。要支持“内建 tab 兜底 + 旧版插件遮蔽”，它必须改成：
+      同 id 取 <code>priority</code> 最小的一条；priority 相同才取先注册的。改造后：
+    </p>
+    <ul>
+      <li>新版 home + 新版 viben：只有 home 的 discover（viben 不注册）。</li>
+      <li>新版 home + 旧版 viben：home 的 discover(-1) 赢，旧 viben 的 discover(0) 被静默遮蔽——<strong>不抛错</strong>，页面照常。</li>
+      <li>旧版 home + 新版 viben：没有 home 的 discover，viben 的discover(0) 就是唯一一条，行为与今天一致。</li>
+    </ul>
+    <div class="callout">
+      <p><strong>为什么不是“同 id 覆盖”：</strong>harness 的 <code>register</code> 在同一个 cell 的同一 priority 上重复注册会抛错；
+      用不同 priority 遮蔽是它唯一支持的“并存但有胜负”的写法。这样旧版插件装在同一个页面上不会把首页打挂。</p>
+    </div>
+    <p>
+      默认落点：home 在注册完内建 tab 后自己提名 <code>discover</code> 为默认 tab；viben 的
+      <code>setDefaultTab('discover')</code> 仍然有效，因为 id 没变。用户点过别的 tab 之后，用户的选择优先，不会被抢回去。
+    </p>
+
+    <h3>5.2 发现面：single slot，低优先级赢</h3>
+    <p>
+      home 在 overlay 条目的 <code>children</code> 表里再声明一个 <code>single</code> 席位
+      <code>dsh-invest-home.discover</code>。默认实现<strong>也走公开注册路径</strong>：它不是一个特例，只是 priority 1000 的兜底条目。
+    </p>
+    <pre><code>// home：声明子席位（与 tabs 同一个 children 表）
+children: {
+  'dsh-invest-home.tabs': { kind: 'list', scope: 'root' },
+  'dsh-invest-home.discover': { kind: 'single', scope: 'root' },
+  'dsh-invest-home.cards': { kind: 'list', scope: 'root' },
+  'dsh-invest-home.card-details': { kind: 'list', scope: 'root' },
+}
+
+// home：默认实现（兜底）
+ctx.slots.register({
+  name: 'dsh-invest-home.discover',
+  id: 'dsh-invest-home:cards',
+  priority: 1000,
+}, CardContainer);
+
+// 下游：整页替换（0 比 1000 低，赢）
+ctx.slots.inject('dsh-invest-home.discover', () =&gt; ctx.slots.register({
+  name: 'dsh-invest-home.discover',
+  id: 'viben:feed',
+  priority: 0,
+}, VibenDiscover));</code></pre>
+    <p>
+      优先级规则照 harness：同 cell 不同 priority 并存，最低 priority 渲染；priority 相同会在注册期抛错（两个插件抢同一个位置要显式排优先级）。
+      home 读取账本时按同一规则取最小 priority；如果有人注册了 <code>-1</code>，它会覆盖 0。
+    </p>
+    <p class="footnote">
+      规则出处：<code>references/deepseek-harness/packages/client/ui-slots/src/index.ts</code> 的 <code>register()</code>
+      （同 cell 同 priority 抛错、不同 priority 遮蔽）与 <code>entriesOfSlot</code>（最低 priority 渲染）。
+      这份文档只借用它的<strong>语义</strong>，不 value-import 它；home 的 tab/face 读取仍走自己的 <code>slots.ts</code>。
+    </p>
+
+    <h3>5.3 发现面拿到什么</h3>
+    <table>
+      <thead><tr><th>prop</th><th>类型</th><th>用途</th></tr></thead>
+      <tbody>
+        <tr><td><code>locale</code> / <code>sessionId</code> / <code>workspace</code></td><td>可选标量</td><td>本地化日期/数字、按会话/工作区取数；不要读 <code>navigator</code>。</td></tr>
+        <tr><td><code>active</code></td><td>boolean</td><td>发现 tab 是不是当前 tab。非活跃时发现面必须停掉自己的订阅/动画。</td></tr>
+        <tr><td><code>data</code></td><td><code>InvestDataApi</code></td><td>统一的 dataset 订阅口（只有 WS：subscribe/refresh/peek/status）；默认容器用它，替换面也可以自己用。</td></tr>
+        <tr><td><code>openCardDetail</code></td><td><code>(cardId) =&gt; void</code></td><td>push 卡片详情；没有详情组件时返回 false。</td></tr>
+        <tr><td><code>openInstrument</code></td><td><code>(instrumentId, template?, name?) =&gt; void</code></td><td>打开标的详情；复用核心的详情模板/插槽。<code>name</code> 只是显示名：板块这类没有目录/简况的标的靠它进 header。</td></tr>
+        <tr><td><code>openPage</code></td><td><code>(pageId) =&gt; void</code></td><td>切到一级导航页（例如数据中心、财经日历的独立页）。</td></tr>
+        <tr><td><code>config</code></td><td><code>HomeLayoutSnapshot</code></td><td>当前布局（顺序/启停/跨度/revision）；只读，写要走 <code>save</code>。</td></tr>
+      </tbody>
+    </table>
+    <p>
+      发现面<strong>不</strong>拿 <code>t</code>：它的文案属于它自己的字典（<code>ctx.locale.bind(...)</code>）。
+      发现面也<strong>不</strong>拿 <code>slots</code>：它如果要读卡片账本，用 home 给的 <code>cards</code> 视图，而不是自己解析席位。
+    </p>
+    <p class="footnote">
+      布局的读由 <code>ctx.investHome.subscribeLayout(listener)</code> 提供（内部订阅 <code>dsh-invest-home:layout</code> 控制 dataset，
+      首帧 + 变更都是 <code>HomeLayoutSnapshot</code>）；写由 <code>ctx.investHome.saveLayout(patch)</code> 发一次 HTTP <code>PUT</code>。
+      发现面拿到的 <code>config</code> 只是已订阅的快照，不自己轮询。
+    </p>
+
+    <h3>5.4 逃生口</h3>
+    <ul>
+      <li><strong>URL</strong>：<code>?dsh-invest-home=default</code> 让发现 tab 忽略所有下游发现面，强制渲染默认卡片容器。参数只在本次页面生命周期内有效，不写盘。</li>
+      <li><strong>动作</strong>：<code>home.surface.reset</code>？本轮不加；用户要回到默认，卸载插件即可，或在设置里禁用插件。URL 是给“插件坏了但页面要能用”的场景。</li>
+      <li><strong>诊断</strong>：发现面替换后在 <code>ctx.investHome</code> 的 <code>features</code> / 诊断日志里能看到当前 surface id；agent 的 <code>home.cards.list</code> 会带一句 <code>surface: 'unknown'</code>（宿主不知道客户端选了哪个面），不假装知道。</li>
+    </ul>
+
+    <h3>5.5 搜索协议（viben 可替换，老核心回退）</h3>
+    <p>
+      搜索浮层的 <strong>UI 归 home</strong>，默认结果源是核心的 catalog 搜索；结果源本身做成一个可替换协议，
+      这样 viben 可以把自己的内容搜索接进来，而 home 仍然拥有输入、键盘、状态与可达性。
+      <strong>现在这是老核心的回退路径</strong>：当前核心优先用 <code>createGlobalSymbolSearch</code>
+      （见 §10.3），只有它缺席时才打开这份自带结果面的搜索。
+    </p>
+    <pre><code>interface InvestHomeSearchProvider {
+  readonly id: string;
+  readonly order?: number;                    // 小的先赢；默认 provider 是 1000
+  label(): string;                            // 诊断 / 空态里显示
+  search(query: string, signal: AbortSignal): Promise&lt;readonly HomeSearchResult[]&gt;;
+}
+
+interface HomeSearchResult {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly icon?: ReactNode;
+  readonly disabled?: boolean;
+  open(): void;
+}</code></pre>
+    <ul>
+      <li>home 默认注册一个 instrument provider：<code>GET /dsh-invest/catalog/search?q=...&amp;limit=20</code>，选中时 <code>openInstrument(venue:ticker, template?, name?)</code>。</li>
+      <li>viben 注册 <code>order: 0</code> 的 provider，返回它自己的结果；home 不认识 viben 的内容。</li>
+      <li>provider 抛错 → 浮层显示“搜索暂时不可用”+ 重试；不把空结果伪装成“没有找到”。</li>
+      <li>provider 的 <code>search</code> 必须响应 <code>AbortSignal</code>；输入 250ms 防抖，回车打开第一个结果，Esc 关闭。</li>
+      <li><strong>本轮只换结果源，不换搜索 UI</strong>：输入、键盘、状态、可达性归 home。若 viben 需要一整套自己的搜索面板，再开一个 <code>search</code> single slot（与发现面同形）；那是后续的事，不在这一轮。</li>
+    </ul>
+
+    <h3>5.6 责任边界</h3>
+    <div class="cols">
+      <div class="box box--green">
+        <h4>替换后仍然属于 home</h4>
+        <ul>
+          <li>tab 条、头部、搜索浮层、消息弹窗。</li>
+          <li>发现 tab 的预留 id、默认落点、逃生口。</li>
+          <li>详情栈的 push/pop 外壳与返回按钮。</li>
+          <li>配置读取、卡片元数据、布局 DB、agent 动作。</li>
+        </ul>
+      </div>
+      <div class="box box--accent">
+        <h4>替换后属于发现面</h4>
+        <ul>
+          <li>内容区的版式（卡片 / 列表 / 任何东西）。</li>
+          <li>它自己的加载/空/错状态。</li>
+          <li>它自己要订阅哪些 dataset、什么时候退订。</li>
+          <li>它调不调 <code>openCardDetail</code>；不调就没有详情入口。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout callout--warn">
+      <p><strong>一个必须承认的后果：</strong>如果下游插件整页替换了发现面，home 的 10 张卡与「自定义首页」按钮就不在页面上了。
+      卡片配置仍然存在、agent 仍然能改，但用户看不到——这是“整页替换”的定义，不是 bug。诊断里会显示当前 surface id，
+      URL 逃生口能回到默认。想要“保留卡片但换外观”的插件，应该注册单卡组件，而不是替换发现面。</p>
+    </div>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="cards">
+    <h2><span class="n">06</span>卡片契约</h2>
+
+    <h3>6.1 为什么卡片要注册两次</h3>
+    <p>
+      卡片由两半组成：<strong>宿主元数据</strong>（id / name / description / dataset / 默认顺序与跨度）与
+      <strong>客户端组件</strong>（渲染、详情）。只注册客户端时，宿主看不到卡片清单：agent 无法在页面关闭时列出“有哪些卡”，
+      布局 DB 也无法知道“这张卡需要哪个 dataset”。只注册宿主时，组件无法被渲染。所以两侧都要，按 id 对齐。
+    </p>
+    <div class="callout">
+      <p>这不是“多写一次”。宿主元数据是<strong>可被 agent 与配置 DB 消费的数据</strong>；客户端组件是<strong>可被 React 渲染的代码</strong>。
+      两者生命周期不同，混在一起会让宿主不得不理解 React，或者让 agent 依赖页面。</p>
+    </div>
+
+    <h3>6.2 宿主注册面</h3>
+    <pre><code>// dsh-invest-home 的 host 服务：ctx.investHomeCards
+interface InvestHomeCardsService {
+  register(card: HomeCardRegistration): () =&gt; void;
+  cards(): readonly HomeCardView[];
+  readLayout(): Promise&lt;HomeLayoutSnapshot&gt;;
+  setLayout(input: HomeLayoutPatch): Promise&lt;HomeLayoutSnapshot&gt;;
+  resetLayout(baseRevision?: number): Promise&lt;HomeLayoutSnapshot&gt;;
+  subscribe(listener: () =&gt; void): () =&gt; void;          // 卡片注册表变化
+  subscribeLayout(listener: () =&gt; void): () =&gt; void;    // 任何会让布局快照变化的变更（DB + 注册表）
+  readonly features: readonly string[];      // ['cards','layout','actions','catalog','controlDataset']
+}
+
+interface HomeCardRegistration {
+  readonly id: string;                        // &lt;plugin&gt;:&lt;local&gt;
+  readonly name: LocalizedText;               // zh / en 都必填
+  readonly description: LocalizedText;
+  readonly defaultOrder?: number;
+  readonly defaultSpan?: 1 | 2;
+  readonly dataset?: {
+    readonly id: string;                      // 已注册的 DatasetProvider id
+    readonly params?: Readonly&lt;Record&lt;string, unknown&gt;&gt;;
+  };
+  readonly target?: HomeCardTarget;
+  // requires 能力门本轮不实现:没有卡片声明它,字段未进公开契约(见下表)。
+}
+
+type HomeCardTarget =
+  | { readonly kind: 'detail' }                                            // 有对应详情组件
+  | { readonly kind: 'instrument'; readonly instrumentId: string; readonly template?: string }
+  | { readonly kind: 'page'; readonly pageId: string };</code></pre>
+    <table>
+      <thead><tr><th>规则</th><th>行为</th></tr></thead>
+      <tbody>
+        <tr><td>id 命名空间</td><td>插件只声明 <code>local</code>；宿主用完整插件名自动拼 <code>&lt;full-plugin-name&gt;:&lt;local&gt;</code>。同 local 允许多个 variant，同 full id 重复注册才抛错。旧 id 由布局一次性迁移，不再注册。</td></tr>
+        <tr><td>重复注册</td><td>同一个 id 再注册抛错（<code>createRegistry</code> 的语义）；要替换别人的卡片，先卸载对方，或改用不同 id。</td></tr>
+        <tr><td>期望目录</td><td>seed 里的 10 个 id 可以被同 id 的注册“填充”；注册不删除 seed，只覆盖元数据并让 <code>available</code> 变真。</td></tr>
+        <tr><td><code>dataset</code></td><td>声明后宿主在 <code>cards()</code> 里检查 dataset 是否已注册；缺失时 <code>available: false</code>，原因 <code>dataset-missing</code>。</td></tr>
+        <tr><td><code>requires</code>（本轮不做）</td><td>能力清单的门：客户端容器检查 <code>ctx.invest.features</code> / <code>ctx.investHome.features</code>，不满足时渲染“当前版本不支持”。**本轮没有卡片声明它，字段未进公开契约**——一个声明了却没人读的可选字段比没有更糟；等第一个真实消费方出现时，连同两边的 <code>features</code> 门一起加回。</td></tr>
+        <tr><td>生命周期</td><td>注册返回幂等 disposer，只在“现在挂着的还是这一项”时删除；插件卸载后卡片从 <code>cards()</code> 消失，布局里的行保留（等重装复用）。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>6.3 客户端注册面</h3>
+    <pre><code>// cards 席位：只放组件，元数据在宿主侧
+const HOME_CARDS = 'dsh-invest-home.cards' as const;
+
+ctx.effect(() =&gt; ctx.slots.inject(HOME_CARDS, () =&gt; ctx.slots.register({
+  name: HOME_CARDS,
+  id: 'eastmoney:hot-stocks',
+  priority: 0,
+}, HotStocksCard)), 'eastmoney: hot-stocks card ui');
+
+// card-details 席位：可选的详情子页面
+const HOME_CARD_DETAILS = 'dsh-invest-home.card-details' as const;
+
+ctx.effect(() =&gt; ctx.slots.inject(HOME_CARD_DETAILS, () =&gt; ctx.slots.register({
+  name: HOME_CARD_DETAILS,
+  id: 'eastmoney:hot-stocks',
+  priority: 0,
+}, HotStocksDetail)), 'eastmoney: hot-stocks detail ui');</code></pre>
+    <pre><code>interface HomeCardProps {
+  readonly id: string;
+  readonly locale?: LocaleId;
+  readonly sessionId?: string;
+  readonly workspace?: string;
+  readonly active: boolean;                   // 发现 tab 是否活跃
+  readonly card: HomeCardView;                // name / description / span / available / dataset
+  readonly data: HomeCardData;                // 容器替它订阅好的数据视图
+  readonly open: () =&gt; void;                  // 打开详情（有详情组件时 push）
+  readonly openInstrument: (instrumentId: string, template?: string, name?: string) =&gt; void;
+  readonly openPage: (pageId: string) =&gt; void;
+}
+
+type HomeCardData =
+  | { readonly status: 'static' }
+  | { readonly status: 'loading' }
+  | { readonly status: 'ready'; readonly value: unknown; readonly asOf: number; readonly stale?: true }
+  | { readonly status: 'empty' }
+  | { readonly status: 'error'; readonly code: string; readonly message: string; readonly retry: () =&gt; void };</code></pre>
+    <ul>
+      <li>卡片组件<strong>不</strong>自己 <code>fetch</code> 上游；默认用 <code>data</code>。确实需要第二条 dataset 的高级卡片可以 <code>ctx.inject(['invest'])</code> 拿 <code>invest.data</code>，但仍受同一套 store/地板约束。</li>
+      <li>卡片组件<strong>不</strong>读 <code>localStorage</code> / 宿主文件 / 凭据。它的配置来自 <code>card</code> 与宿主布局。</li>
+      <li>卡片组件<strong>不</strong>拥有整张卡的外框：外框（标题、点击、状态点、拖拽把手）由容器提供，组件只画 body。这样 10 张卡的边距、焦点、hover、窄屏行为是一致的。</li>
+      <li>卡片组件的根节点不要设固定高度；高度由内容决定，masonry 会量。</li>
+    </ul>
+
+    <h3>6.4 默认期望目录（10 张）</h3>
+    <p>
+      home 内置一份<strong>期望目录</strong>：10 张同花顺式卡片的 id、名称、描述、默认跨度、所需 dataset 与提供方。
+      它不是卡片实现；它让默认布局开箱就有 10 个位置，并在数据源插件没装时显示“待安装数据源”。
+    </p>
+    <table>
+      <thead><tr><th>#</th><th>id</th><th>名称</th><th>跨度</th><th>dataset</th><th>提供方</th><th>首批</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>viben:today</code></td><td>今天炒什么</td><td>2</td><td><code>viben:today</code></td><td>viben（社区动态）</td><td><span class="tag tag--on">真数据</span></td></tr>
+        <tr><td>2</td><td><code>eastmoney:hot-stocks</code></td><td>热门股票</td><td>1</td><td><code>eastmoney:hot-stocks</code></td><td>东财</td><td><span class="tag tag--on">真数据</span></td></tr>
+        <tr><td>3</td><td><code>eastmoney:hot-sectors</code></td><td>热门板块</td><td>1</td><td><code>eastmoney:hot-sectors</code></td><td>东财</td><td><span class="tag tag--on">真数据</span></td></tr>
+        <tr><td>4</td><td><code>eastmoney:limit-up</code></td><td>涨停聚焦</td><td>1</td><td><code>eastmoney:limit-up</code></td><td>东财</td><td><span class="tag tag--on">真数据</span></td></tr>
+        <tr><td>5</td><td><code>tencent:turnover</code></td><td>成交趋势</td><td>1</td><td><code>tencent:turnover</code></td><td>腾讯财经</td><td><span class="tag tag--on">真数据</span></td></tr>
+        <tr><td>6</td><td><code>eastmoney:capital-flow</code></td><td>暗盘资金</td><td>1</td><td><code>eastmoney:capital-flow</code></td><td>东财</td><td><span class="tag tag--on">真数据</span></td></tr>
+        <tr><td>7</td><td><code>tencent:global</code></td><td>全球机会</td><td>1</td><td><code>sina:global</code></td><td>腾讯财经（卡片）/ 新浪（数据）</td><td><span class="tag tag--on">真数据</span></td></tr>
+        <tr><td>8</td><td><code>eastmoney:ma</code></td><td>并购重组</td><td>2</td><td><code>eastmoney:ma</code></td><td>东财</td><td><span class="tag tag--on">真数据</span></td></tr>
+        <tr><td>9</td><td><code>eastmoney:calendar</code></td><td>财经日历</td><td>1</td><td><code>eastmoney:calendar</code></td><td>东财（日历数据来源华尔街见闻）</td><td><span class="tag tag--on">真数据</span></td></tr>
+        <tr><td>10</td><td><code>eastmoney:data-center</code></td><td>数据中心</td><td>1</td><td>无（静态入口）</td><td>东财</td><td><span class="tag tag--on">真数据</span>（static）</td></tr>
+      </tbody>
+    </table>
+    <div class="callout callout--warn">
+      <p><strong>“期望目录”不是“卡片实现”。</strong> seed 只提供 id / 文案 / 默认跨度 / 所需 dataset / 提供方；
+      真卡的组件、dataset provider、详情组件都在数据源插件里。seed 里有、插件没装 → 占位；插件装了并注册了同 id → 覆盖为真卡。
+      home 从不 import 任何 provider 的代码。</p>
+      <p>全球卡的完整 id 是 <code>dsh-invest-provider-tencent-finance:global</code>（腾讯包是 UI owner）；
+      数据指向新浪的 <code>sina:global</code>，场景是 <code>market:global</code>，且<strong>不带参数</strong>——
+      新浪的读入口拒绝任何 <code>params</code>。卡 id 不随数据源变化。</p>
+    </div>
+
+    <h3>6.5 available / renderable 的组合</h3>
+    <table>
+      <thead><tr><th>宿主元数据</th><th>dataset</th><th>客户端组件</th><th>界面</th></tr></thead>
+      <tbody>
+        <tr><td>无（只在 seed）</td><td>—</td><td>无</td><td>占位卡：seed 的名称/描述 +「待安装数据源」+ 提供方名。</td></tr>
+        <tr><td>无（只在 seed）</td><td>—</td><td>有</td><td>占位卡 + 诊断日志「组件没有宿主元数据」；不猜 dataset。</td></tr>
+        <tr><td>有</td><td>缺失</td><td>有</td><td>占位卡：「数据源不可用」+ 缺的 dataset id（诊断用，不暴露给普通用户当主文案）。</td></tr>
+        <tr><td>有</td><td>有</td><td>无</td><td>占位卡：「组件未加载」+ 卡片 id（说明插件 client 半没装/版本不匹配）。</td></tr>
+        <tr><td>有</td><td>无（静态入口）</td><td>有</td><td>真卡：可用且恒为 <code>static</code>，不订阅 dataset、不画五态（数据中心）。</td></tr>
+        <tr><td>有</td><td>有</td><td>有</td><td>真卡：正常订阅与渲染。</td></tr>
+      </tbody>
+    </table>
+    <p>
+      宿主 <code>cards()</code> 只知道前两列（元数据 + dataset）；<code>renderable</code> 是浏览器合并 slot 账本后才知道的。
+      agent 的 <code>home.cards.list</code> 返回宿主视图（<code>available</code> 与原因），不谎报组件是否加载。
+    </p>
+
+    <h3>6.6 卡片外框与点击</h3>
+    <ul>
+      <li><strong>外框归容器</strong>：<code>&lt;article&gt;</code> + 标题 + 状态点 + 拖拽把手 + body 插槽；10 张卡的视觉一致。</li>
+      <li><strong>指针点击整卡打开</strong>：卡片内带 <code>data-card-interactive</code> 的元素（按钮、链接、滚动容器）阻止冒泡；容器不把整卡做成 <code>&lt;button&gt;</code>，避免嵌套交互元素。</li>
+      <li><strong>键盘</strong>：标题本身是一个真 <code>&lt;button&gt;</code>（有详情/目标时才可点）；聚焦环可见，Enter/Space 打开；拖拽把手可聚焦，按空格进入“移动模式”由弹窗接管（见 §7.4）。</li>
+      <li><strong>没有详情/目标</strong>：标题不是按钮，整卡不显示 pointer cursor；卡片内部的交互仍然工作。</li>
+      <li><strong>外链</strong>：卡片必须用 <code>&lt;a&gt;</code> 或明确的“打开”按钮，不靠整卡点击触发外部导航。</li>
+    </ul>
+
+    <h3>6.7 五态与文案义务</h3>
+    <table>
+      <thead><tr><th>status</th><th>什么时候</th><th>卡片必须给出的界面</th></tr></thead>
+      <tbody>
+        <tr><td><code>static</code></td><td>卡片没有 dataset</td><td>静态内容；不需要 loading/error。</td></tr>
+        <tr><td><code>loading</code></td><td>首次订阅，还没有任何帧</td><td>骨架或“正在读取…”；不得无限转圈（容器同时有 5s 超时→error 的兜底）。</td></tr>
+        <tr><td><code>ready</code></td><td>有 payload</td><td>内容；若 <code>stale</code>，显示“数据可能已过期”或一个小标记。</td></tr>
+        <tr><td><code>empty</code></td><td>payload 为 <code>null</code>/<code>undefined</code>/<code>[]</code></td><td>“暂无数据”+ 一句下一步（例如“等开盘”），不能画空白。</td></tr>
+        <tr><td><code>error</code></td><td>provider 报错、HTTP/WS 都失败</td><td>一句原因 + 重试按钮；重试走同一条 dataset key，不新开 key。</td></tr>
+      </tbody>
+    </table>
+    <p>
+      “每张卡必须有可断言的文本”是仓库的数据态约定。卡片作者可以在自己的字典里写这些文案；容器只负责把 <code>status</code> 交到手上，
+      不替卡片编内容。占位卡的文本由 home 的字典提供。
+    </p>
+    <p>
+      <strong>失败态的统一读法（2026-11-28）：</strong>状态词归外框的状态章（「读取失败」），卡片 body 只答“为什么没有数据”
+      （<code>error.message</code>，最多两行，完整文本留在 title）与一枚“重试”。配色用警告琥珀，<strong>不用涨跌红</strong>——
+      这个界面里红/绿表示涨跌方向；也不再套第二层圆角卡片框，左侧一道状态轨即可，内容贴宽（宽卡里不许拉成通栏横幅）。
+    </p>
+
+    <h3>6.8 能力与版本</h3>
+    <ul>
+      <li>home client 的 <code>ctx.investHome.features</code> 增加 <code>'cards'</code> / <code>'cardDetails'</code> / <code>'surfaces'</code> / <code>'search'</code> / <code>'layout'</code>；client 通过 <code>includes()</code> 探测，不比较版本号。</li>
+      <li>core client 的 <code>ctx.invest.features</code> 增加 <code>'datasets'</code>；home 在订阅前探测，缺了就显示“数据面不可用”，而不是静默空卡。</li>
+      <li>home host 的 <code>investHomeCards.features</code> = <code>['cards','layout','actions','catalog']</code>；provider 用它探测 <code>home.cards.*</code> 是否在。</li>
+      <li>新增字段一律可选（<code>defaultSpan</code>、<code>target</code>），旧插件不改也能工作；能力门 <code>requires</code> 本轮不发布（见 §6.2）。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="layout">
+    <h2><span class="n">07</span>布局</h2>
+
+    <h3>7.1 Masonry：按容器宽度加列、跨列、行跨度</h3>
+    <ul>
+      <li><strong>列数</strong>：默认一列，之后按容器宽度逐档加列：≥520 两列、≥1280 四列、≥1960 六列、≥2680 八列。每档的单列宽度都落在约 300px 上，不再窄 —— 卡片自己的表在 260–380px 才开始切列（各 provider 的 <code>@container</code>），把列压到 300px 以下会让十张卡一起换行。
+       <strong>只加偶数列</strong>：默认布局 10 张卡有 6 张跨 2 列，奇数列时每行必剩一个单列空档，3 列实测会让第 10 张卡跑到第 5 位（用户刚在弹窗里排好的顺序看起来就废了）；偶数列里 2 列一档正好整除，视觉顺序与 DOM 顺序一致。
+      用 <code>@container</code>（容器查询）而不是视口 media query：右侧栏与左侧全局面板的宽度不同，视口宽度在这个过程中不变。</li>
+      <li><strong>行</strong>：<code>grid-auto-rows: 8px</code>，不用 <code>row-gap</code>；每个卡槽 <code>padding-bottom</code> = 槽间距（<code>--home-masonry-gap</code>，12px，≥1280 起 16px），所以卡槽高度 = 内容高度 + 槽间距。行跨度 <code>ceil(height / 8)</code>，由 <code>ResizeObserver</code> 写入 <code>grid-row-end: span N</code>。列间距与下半留白共用同一个变量：两套口径时纵向节奏与列宽会在断点上错开。</li>
+      <li><strong>跨列</strong>：卡片声明 <code>span: 1 | 2</code>；一列时 <code>[data-span="2"] { grid-column: span 1; }</code>，不会溢出。</li>
+      <li><strong>填充</strong>：<strong>4 列起</strong>用 <code>grid-auto-flow: row dense</code> 把小卡填进大卡留下的洞。行跨度只能整段占位，不 dense 时一张高卡在某一列留下的洞没有任何后续短卡会补；多列下用稀疏排布实测会出现整列高的空白。2 列不加 dense：那里本来就没有洞，严格 DOM 顺序让拖拽插入线更好预期。DOM 顺序仍是可读顺序（屏幕阅读器按 DOM），视觉顺序可能与 DOM 略有差异，这是 masonry 的代价，不伪装成“严格网格”。</li>
+      <li><strong>高度变化</strong>：加载骨架 → 数据到达 → 内容变高；<code>ResizeObserver</code> 重新量，跨度更新。不要在卡片根节点设固定高度，否则量不准。</li>
+      <li><strong>末尾</strong>：不论有多少张卡，最后一行之后都有一个整行宽的「自定义首页」按钮（虚线卡）。全部卡片被关掉时，它是唯一可见项 + 空态。</li>
+    </ul>
+    <pre><code>.dsh-invest-home-masonry {
+  --home-masonry-gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 8px;
+  column-gap: var(--home-masonry-gap);
+  align-items: start;
+}
+.dsh-invest-home-card-slot {
+  grid-column: span 1;
+  padding-bottom: var(--home-masonry-gap);
+}
+@container (min-width: 520px) {
+  .dsh-invest-home-masonry { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dsh-invest-home-card-slot[data-span="2"] { grid-column: span 2; }
+}
+@container (min-width: 1280px) {
+  .dsh-invest-home-masonry {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    --home-masonry-gap: 16px;
+  }
+}
+@container (min-width: 1960px) {
+  .dsh-invest-home-masonry { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@container (min-width: 2680px) {
+  .dsh-invest-home-masonry { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}</code></pre>
+    <div class="callout">
+      <p><code>@container</code> 只能作用于后代，不能改容器自己：所以发现面里要有一层 <code>container-type: inline-size</code> 的包裹，
+      网格是它的后代。加全屏覆盖层（详情/搜索）时必须 portal 到 <code>document.body</code>——尺寸 containment 会让 <code>position: fixed</code>
+      以容器为包含块。这是仓库样式里的既有坑，见 <code>AGENTS.md</code> 的“样式”一节。</p>
+    </div>
+
+    <h3>7.2 布局存储：SQLite，不是文件</h3>
+    <p>
+      布局<strong>不再落 <code>layout.json</code></strong>，而是落宿主全局 SQLite：
+      <code>$DSH_HOME/invest/home/home.sqlite</code>。表只有一行，<code>cards</code> 是 JSON 文档，<code>revision</code> 与
+      <code>updated_at</code> 同一行；写入在事务里做 revision CAS。这样“文件 → 临时文件 → rename”的那套原子写整段消失，
+      也不再有半份 JSON / 两份路径规则。
+    </p>
+    <pre><code>PRAGMA journal_mode = WAL;
+PRAGMA busy_timeout = 3000;
+
+CREATE TABLE IF NOT EXISTS home_layout (
+  id        INTEGER PRIMARY KEY CHECK (id = 1),
+  revision  INTEGER NOT NULL,
+  cards     TEXT    NOT NULL,     -- JSON: [{ id, enabled, span }, ...]（数组顺序 = 显示顺序）
+  updated_at INTEGER NOT NULL
+);
+
+-- 一次写入（node:sqlite DatabaseSync）
+BEGIN IMMEDIATE;
+  SELECT revision FROM home_layout WHERE id = 1;
+  -- baseRevision 与当前值不等 → ROLLBACK，回 stale-revision
+  INSERT INTO home_layout (id, revision, cards, updated_at) VALUES (1, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      revision = excluded.revision, cards = excluded.cards, updated_at = excluded.updated_at;
+COMMIT;</code></pre>
+    <pre><code>{
+  "revision": 7,
+  "cards": [
+    { "id": "eastmoney:hot-stocks", "enabled": true, "span": 2 },
+    { "id": "eastmoney:hot-sectors", "enabled": true, "span": 1 },
+    { "id": "eastmoney:limit-up", "enabled": true, "span": 1 },
+    { "id": "viben:today", "enabled": true, "span": 2 }
+    // 数组顺序就是显示顺序；未列出的新卡在读取时追加到末尾
+  ]
+}</code></pre>
+    <p class="footnote">
+      上面是 <code>HomeLayoutSnapshot</code> 的 JSON 形状（<code>revision</code> 来自那一行、<code>cards</code> 来自列的数组）；
+      DB 里只存 <code>revision</code> 与 <code>cards</code> 列，不存整份快照。<code>catalog</code> 是读取时按注册表现算的，不落库。
+    </p>
+    <table>
+      <thead><tr><th>项</th><th>规则</th></tr></thead>
+      <tbody>
+        <tr><td>路径</td><td><code>$DSH_HOME/invest/home/home.sqlite</code>；目录不存在时按需创建。全局一份，不按工作区/会话分片。</td></tr>
+        <tr><td>引擎</td><td><code>node:sqlite</code> 的 <code>DatabaseSync</code>（与详情图表库、目录索引、行情湖同一套）；<code>WAL</code> + <code>busy_timeout=3000</code>；一个连接由 home host 持有。</td></tr>
+        <tr><td>权威</td><td>DB 行是唯一权威；内存只缓存合并后的视图。UI 的乐观更新在写失败时回滚。</td></tr>
+        <tr><td>写</td><td><code>BEGIN IMMEDIATE</code> → 读当前 revision → CAS → upsert 单行 → <code>COMMIT</code>。没有临时文件、没有 rename；失败整体回滚。</td></tr>
+        <tr><td>revision</td><td>每次成功写自增；写请求必须带 <code>baseRevision</code>，不等于当前值回 <code>stale-revision</code>（HTTP 409 / 动作码）。CAS 与写入在同一个事务里，跨进程也成立。</td></tr>
+        <tr><td>形状</td><td><code>cards</code> 是 JSON 数组，读取时用与 UI 相同的 normalizer 校验；形状不认 → 默认视图 + <code>status: 'unavailable'</code>，<strong>不覆盖</strong>原行，直到用户显式保存/重置。</td></tr>
+        <tr><td>缺失</td><td>DB 不存在 / 表不存在 / 没有 <code>id=1</code> 行 → 默认视图，<code>revision: 0</code>，<code>persisted: false</code>；第一次保存创建表并写 revision 1。</td></tr>
+        <tr><td>损坏</td><td>打不开 / <code>integrity_check</code> 失败 / JSON 坏 → 默认视图 + <code>status: 'unavailable'</code>；重置时先把旧 DB 改名为 <code>home.sqlite.corrupt-&lt;ts&gt;</code> 再重建，不静默删库。</td></tr>
+        <tr><td>迁移</td><td>DB schema 版本用 <code>PRAGMA user_version</code>；不认 → 按默认视图 + 不可用；未来升版走显式迁移，不猜旧 JSON。</td></tr>
+        <tr><td>为什么是 JSON 列</td><td>布局是一份很小的有序文档，单行 CAS 足够；拆成 <code>layout_card</code> 行只会把“顺序 + 未知 id 保留 + 一次写”变成三条 SQL。若将来要做复杂查询/按卡增量写，再拆表。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>7.3 合并规则（seed × 注册 × DB）</h3>
+    <ol>
+      <li><strong>卡片全集</strong> = 期望目录（10 张）+ 插件新注册的 id（不在 seed 里的追加）。同 id 的注册覆盖 seed 的元数据。</li>
+      <li><strong>布局行</strong> = DB 里的 <code>cards</code> 数组；顺序按数组。DB 里没有的卡片：追加到末尾，<code>enabled: true</code>，span 用默认值。</li>
+      <li><strong>DB 里未知的 id</strong>：保留在行里（等插件重装后复用），但不在界面上渲染；不算错误。</li>
+      <li><strong>禁用</strong>：行还在、顺序还在，只是不渲染；管理弹窗里仍可见、可重新打开。</li>
+      <li><strong>可用性</strong>：<code>available</code> 不写进 DB；每次读取时按当前插件/dataset 现算，所以卸载插件后占位立即可见。</li>
+      <li><strong>顺序</strong>：数组顺序；拖拽/上移下移只改数组，不改 <code>order</code> 数字（不存两套顺序）。</li>
+    </ol>
+
+    <h3>7.4 编辑：拖拽 + 管理弹窗</h3>
+    <div class="cols">
+      <div class="box">
+        <h4>拖拽排序（快捷）</h4>
+        <ul>
+          <li>每张卡外框右上角有拖拽把手（<code>data-card-interactive</code>，触屏也可点）。</li>
+          <li>按下后 120ms 或移动 5px 才进入拖拽，避免误触；拖拽期间显示插入位置线。</li>
+          <li><strong>松手才提交</strong>（不是实时重排）：计算目标 index → 本地乐观重排 → <code>PUT</code>；失败回滚并提示。</li>
+          <li>触屏：把手 <code>touch-action: none</code>；卡片其余区域仍可滚动。键盘：把手聚焦后按空格打开管理弹窗（见右）。</li>
+          <li>409 冲突：等控制 dataset 推来新快照，提示“布局已在别处修改”，放弃本次拖拽（不合并两个人的顺序）。</li>
+        </ul>
+      </div>
+      <div class="box">
+        <h4>管理弹窗（精确 + 无障碍）</h4>
+        <ul>
+          <li>列表末尾「自定义首页」或把手键盘入口打开；宿主的 <code>Modal</code> 负责焦点陷阱/Esc/焦点归还。</li>
+          <li>每行：名称 + 描述 + 可用性徽标 + 开关（<code>Switch</code>）+ 跨度（<code>Menu</code>：1 列 / 2 列）+ 上移/下移。</li>
+          <li>底部：取消 / 保存；“恢复默认”先在草稿里还原，再保存（不第二次写盘）。</li>
+          <li>保存 = 全量 order + 变更 patches + <code>baseRevision</code>；失败保留草稿，显示可重试原因。</li>
+          <li>布局快照没到（WS 断/首帧前）：列表仍显示期望目录，顶部横幅“正在等布局连接”，保存禁用（编辑面不假装成功）。</li>
+        </ul>
+      </div>
+    </div>
+    <p>
+      为什么两者都要：拖拽是“快”，弹窗是“准 + 可达”。拖拽不做实时碰撞/重排动画，避免把 masonry 的行跨度测量与拖拽变换纠缠在一起；
+      弹窗是唯一能表达“跨度 / 禁用 / 全部恢复”的地方。
+    </p>
+
+    <h3>7.5 配置怎么传播到页面：WS 控制订阅</h3>
+    <p>
+      页面<strong>不轮询布局</strong>，也不发 <code>GET /dsh-invest-home/layout</code>。布局作为一条
+      <strong>控制 dataset</strong> <code>dsh-invest-home:layout</code> 走同一条 <code>/dsh-invest/stream</code>：
+      home 挂载时订阅；第一帧就是当前快照；DB 行变化（用户保存 / agent 动作 / 卡片注册表变化）时由 host 推送新快照。
+    </p>
+    <pre><code>// host：home 注册的控制 dataset（不是行情，不设 5s 地板）
+{
+  id: 'dsh-invest-home:layout',
+  control: true,
+  minIntervalMs: 0,
+  cacheTtlMs: 0,
+  read: () =&gt; cards.readLayout(),          // HTTP 诊断/兜底快照
+  subscribe: (ctx, emit) =&gt; cards.subscribeLayout(emit),  // 注册时立即 emit 快照；DB / 注册表变化再 emit
+}
+
+// browser：只订阅，不轮询
+ctx.invest.data.subscribe('dsh-invest-home:layout', {}, onSnapshot)</code></pre>
+    <ul>
+      <li><strong>首帧</strong>：订阅时由控制 dataset 的 <code>read</code> 给出；没有“先 HTTP 再 WS”的两段式。</li>
+      <li><strong>后续</strong>：任何写入（UI 的 <code>PUT</code>、agent 的 <code>home.cards.set/reset</code>）走同一个 store；store 通知控制 provider；provider <code>emit</code>；hub 推送。页面只负责收。</li>
+      <li><strong>卡片注册/卸载</strong>也会改变 <code>catalog</code>（可用性、名称），控制 provider 同时订阅卡片注册表，所以这些变化也走同一条推送。</li>
+      <li><strong>保存页自己</strong>用 <code>PUT</code> 的响应立即更新；WS 推来的同一 revision 去重，不重渲染两遍。</li>
+      <li><strong>WS 断线</strong>：页面保留最后一帧快照并标 <code>stale</code>；不轮询、不退回 HTTP。重连后 <code>data-stream</code> 重放订阅，host 送当前快照。</li>
+      <li><strong>WS 从未连上</strong>：用期望目录 + 默认顺序（fail open），管理弹窗显示“等布局连接”并禁用保存；没有 HTTP 兜底。</li>
+      <li><strong>写仍然是一次 HTTP <code>PUT</code></strong>：用户主动保存是命令，不是轮询；读只有 WS。若以后要求写也走 WS，再加一条 command 帧，不动存储。</li>
+    </ul>
+    <div class="callout callout--ok">
+      <p><strong>为什么控制 dataset 而不是“第二个 WS / 第二次轮询”：</strong>复用同一条页面 WS、同一个 dataset store 的 refcount/重连/重放；
+      区别只在策略——<code>control: true</code> 的 dataset 不设 5s 地板、不读缓存、只做 latest + 30s last。
+      行情/榜单仍然 5s 地板；布局是用户配置，不该被行情地板拖慢。</p>
+    </div>
+    <p class="footnote">
+      控制 dataset 的 key 仍然沿用 <code>(dataset, params, workspace)</code>（与所有 dataset 一致）；provider 读的是<strong>全局</strong> DB，
+      所以多工作区只会多一条同内容的 topic，不会让布局变成“每个工作区一套”。这是有意的：布局是这台机器的全局偏好。
+    </p>
+
+    <h3>7.6 失败与逃生</h3>
+    <table>
+      <thead><tr><th>场景</th><th>行为</th></tr></thead>
+      <tbody>
+        <tr><td>控制 dataset 不可用 / WS 断</td><td>用期望目录默认布局（fail open）；管理弹窗只读；顶部状态“布局连接中断，正在重连”。</td></tr>
+        <tr><td>DB 损坏 / JSON 不认</td><td>默认布局 + 横幅；用户可“恢复默认”覆盖（重命名旧 DB 再重建）；agent 的 <code>list</code> 带 <code>status: 'unavailable'</code>。</td></tr>
+        <tr><td>写失败（权限/磁盘/锁）</td><td>弹窗保留草稿并显示原因；不回滚成“已保存”；动作回 <code>script-error</code> + 人话。</td></tr>
+        <tr><td>409 冲突</td><td>等控制 dataset 推来新快照（或重连后重放）；提示“已被别处修改”；用户在新 revision 上重做。</td></tr>
+        <tr><td>发现面坏了</td><td><code>?dsh-invest-home=default</code> 强制默认容器；卸载插件也会回落。</td></tr>
+        <tr><td>全部禁用</td><td>空态：“首页卡片都关掉了” + 「自定义首页」按钮；不显示空白页。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>7.7 响应式与可达性</h3>
+    <ul>
+      <li><strong>窄屏</strong>：< 520px 一列；卡片正文 16px 输入/正文，触控目标 ≥ 40px；把手在触屏上始终可见。</li>
+      <li><strong>宽屏</strong>：列数跟着容器宽度走（见 §7.1），全局面板或整页 2000px+ 时是 6–8 列；网格末尾的「自定义首页」与全禁用空态在宽容器里收窄到 560px 居中，不横跨整页；末尾的 7×24 信息流在 ≥900px 时按 2 列排（≥1500 三列、≥2200 四列），一条快讯不再横跨整屏。卡片最大宽度不设上限，但行内文本用 <code>text-wrap</code> 与截断。</li>
+      <li><strong>减弱动效</strong>：<code>prefers-reduced-motion</code> 下关闭插入线动画、卡片入场与拖拽变换。</li>
+      <li><strong>焦点</strong>：标题按钮、把手、弹窗控件都有可见焦点；拖拽提交后焦点回到卡片标题。</li>
+      <li><strong>打印</strong>：不是主要场景，但发现面打印时按一列输出，不裁切。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="data">
+    <h2><span class="n">08</span>数据面</h2>
+    <p>
+      数据面要回答的不是“怎么取数”，而是<strong>“同一份榜单被三张卡、两个页面同时要的时候，上游被打了多少次”</strong>。
+      答案是一个与行情序列平级的、带参数的命名数据集：<code>dataset</code>。它不试图把榜单伪装成 K 线，
+      也不让每个卡片插件自己写一套缓存/合并/重试。
+    </p>
+
+    <h3>8.1 为什么不是现有行情面</h3>
+    <table>
+      <thead><tr><th>现有面</th><th>为什么不够</th></tr></thead>
+      <tbody>
+        <tr><td><code>StreamRequest</code> / <code>streamTopicKey</code></td><td>键是 <code>(workspace, venue, market, symbol, timeframe, channel, session, depth, limit)</code>；每个字段都为“某只标的的某条序列”服务。榜单没有 symbol/timeframe，硬塞会出现无意义字段与两套 <code>marketKey()</code> 语义。</td></tr>
+        <tr><td><code>HistoryFacet</code> / <code>SnapshotFacet</code></td><td>一个是 K 线，一个是 24h tickers；都不能表达“按板块/资金/日历参数化的一份 JSON”。</td></tr>
+        <tr><td><code>DetailFacet</code></td><td>按 <code>venue + symbol</code> 认领新闻/简况/盘口；不是命名数据集。</td></tr>
+        <tr><td>每卡自己的 HTTP 路由</td><td>合并、缓存、限流、错误码、WS 扇出会散在每个插件里；最后一个都做不对，而且首页无法知道“这两张卡要的是同一份数据”。</td></tr>
+      </tbody>
+    </table>
+    <p>
+      所以新增一个<strong>与 venue manifest 平级但独立</strong>的注册面：<code>DatasetProvider</code>。
+      它的身份是 <code>dataset id + params</code>，载荷是一份 JSON；它不关心 venue、market、标的、K 线。
+    </p>
+
+    <h3>8.2 Dataset provider 契约</h3>
+    <pre><code>interface DatasetProvider {
+  readonly id: string;                       // &lt;plugin&gt;:&lt;name&gt;
+  readonly title: LocalizedText;
+  readonly description?: LocalizedText;
+  readonly params?: ActionArgsSchema;        // 只用于文档 / agent 自检；核心不解释
+  read(ctx: DatasetReadContext): Promise&lt;unknown&gt;;
+  subscribe?(
+    ctx: DatasetSubscribeContext,
+    emit: (data: unknown) =&gt; void,
+  ): DatasetSubscription;
+  classifyError?(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined;
+  readonly control?: true;                   // 布局等控制数据：无 5s 地板、无读缓存
+  readonly minIntervalMs?: number;           // 数据下限 5000；control 为 0
+  readonly cacheTtlMs?: number;              // 缺省 5000
+  readonly maxBytes?: number;                // 缺省 512 KiB
+}
+
+interface DatasetReadContext {
+  readonly params: Readonly&lt;Record&lt;string, unknown&gt;&gt;;
+  readonly port: EgressPort;                 // 出站 HTTP；代理/UA/超时归核心
+  readonly signal: AbortSignal;
+  readonly workspace?: string;               // 按工作区取设置/代理
+}
+
+interface DatasetSubscribeContext extends DatasetReadContext {
+  readonly minIntervalMs: number;            // 已经取过下限的值
+}
+
+interface DatasetSubscription { stop(): void; }</code></pre>
+    <table>
+      <thead><tr><th>规则</th><th>行为</th></tr></thead>
+      <tbody>
+        <tr><td><code>read</code></td><td><strong>必选</strong>。返回 JSON 可序列化的载荷；核心在返回后盖 <code>asOf</code>（取到它的时刻）。载荷自己带 <code>asOf</code> 也可以，卡片自行决定信哪个。</td></tr>
+        <tr><td><code>subscribe</code></td><td><strong>可选</strong>。provider 自己持有上游连接/定时器，<code>emit</code> 推数据；核心只负责在退订/卸载时 <code>stop()</code> 与 abort <code>signal</code>。provider 内部要复用连接就自己复用——这是插件的事，不是核心的槽表。</td></tr>
+        <tr><td>地板</td><td>数据 dataset：<code>minIntervalMs = max(5000, provider.minIntervalMs ?? 5000)</code>；控制 dataset（<code>control: true</code>）为 0。provider 推得再快，核心只按地板扇出；推得慢就按它自己的节奏。</td></tr>
+        <tr><td>缓存</td><td>数据 dataset：<code>cacheTtlMs = max(5000, provider.cacheTtlMs ?? 5000)</code>；控制 dataset 不缓存。宿主 read 与 hub 首帧共享同一份缓存/单飞。</td></tr>
+        <tr><td>载荷</td><td>必须是 JSON 可序列化；序列化后超过 <code>maxBytes</code> → 失败（<code>upstream-error</code> + 明确消息），不截断、不静默丢字段。</td></tr>
+        <tr><td>参数</td><td>核心只校验“是普通对象、序列化后 ≤ 2 KiB”；具体字段由 provider 自己校验。非法参数抛 <code>bad-args</code>。</td></tr>
+        <tr><td>错误</td><td>provider 抛既有的 <code>FeedError</code>（<code>bad-args / not-covered / rate-limited / upstream-error / cancelled</code>），或返回/抛自定义错误由 <code>classifyError</code> 折成三者之一；核心再映射成客户端码 <code>bad-request / not-covered / rate-limited / upstream-error</code>。未知异常按 <code>upstream-error</code>；<code>no-provider / malformed-source / storage-unavailable / not-implemented</code> 由核心在注册/解析/存储层补。</td></tr>
+        <tr><td>秘密</td><td>v1 的 dataset 只读公开数据；不注入凭据。私有/账户数据等 credential 维度落地后再开，不能靠“先塞进 dataset”绕过。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>8.3 注册表</h3>
+    <p>
+      dataset 注册面挂在核心的 <code>InvestSeam</code> 上（与 <code>provideVenues</code> 同一个服务、同一套生命周期纪律）：
+    </p>
+    <pre><code>interface InvestSeam {
+  // …已有：provideVenue(s) / venues / credentialStore / providerConfig …
+  provideDataset(provider: DatasetProvider): () =&gt; void;
+  provideDatasets(providers: readonly DatasetProvider[]): () =&gt; void;
+  datasets(): readonly DatasetInfo[];
+  readonly homeDir: string;                  // 解析后的 $DSH_HOME（只读；home 打开 home.sqlite 用）
+}
+
+interface DatasetInfo {
+  readonly id: string;
+  readonly title: LocalizedText;
+  readonly description?: LocalizedText;
+  readonly params?: ActionArgsSchema;
+  readonly control: boolean;
+  readonly minIntervalMs: number;
+  readonly hasSubscribe: boolean;
+}</code></pre>
+    <ul>
+      <li><strong>all-or-nothing</strong>：一批里有一个 id 不合法/重复，整批拒绝，不留半条注册。与 venue 注册同一条。</li>
+      <li><strong>id 规则</strong>：<code>&lt;plugin&gt;:&lt;name&gt;</code>，两段都非空；<code>createRegistry</code> 同 id 抛错；disposer 做身份检查。</li>
+      <li><strong>卸载</strong>：provider 的 disposer 触发 → 从注册表删除 → dataset hub 丢弃它的全部 topic、向 sink 发 <code>down</code>、清 <code>last</code>；页面下一轮布局/可用性读取把相关卡片标成 <code>dataset-missing</code>。</li>
+      <li><strong>revision</strong>：注册/撤销让 runtime 的 <code>revision</code> 自增；诊断与卡片可用性用它判断“表变了没有”。</li>
+      <li><strong><code>homeDir</code></strong>：核心原来在 <code>host/paths.ts</code> 里解析 <code>DSH_HOME ?? ~/.dsh</code>；把它作为只读字段暴露给插件，避免 home 再抄一份路径规则。旧核心没有这个字段时，home 退回本地解析并在日志里说一句。</li>
+    </ul>
+
+    <h3>8.4 读路径：只在宿主，缓存 + 单飞</h3>
+    <p>
+      <strong>轮询在宿主做，不在浏览器做。</strong> 对只实现 <code>read</code> 的 provider，dataset hub 在宿主侧按 key 轮询；
+      浏览器只订阅 WS、只收帧。读路径本身是宿主内部的（hub 的 poller 与 HTTP 诊断路由共用缓存/单飞），
+      前端<strong>不调用</strong>它。
+    </p>
+    <pre><code>宿主机内：hub poller → readDataset(id, params, workspace) → cache / flight → provider.read()
+诊断/CLI：GET /dsh-invest/datasets/:id?params=&lt;encodeURIComponent(JSON)&gt;
+          → { ok: true, data: &lt;payload&gt;, asOf: 1763500000000, stale?: true }
+          → { ok: false, code: 'rate-limited', message: '上游限速，5 秒后重试' }
+
+浏览器：ctx.invest.data.subscribe(dataset, params, onData)   // 只有 WS，没有 HTTP read</code></pre>
+    <table>
+      <thead><tr><th>项</th><th>规则</th></tr></thead>
+      <tbody>
+        <tr><td>谁调用</td><td>宿主 hub（轮询/首帧）与诊断/CLI；<strong>前端不调用</strong>。HTTP 路由保留是为了 curl/诊断/未来别的宿主消费者，不是页面读数的路径。</td></tr>
+        <tr><td>键</td><td><code>(dataset id, canonicalParams, workspace)</code>；<code>canonicalParams</code> 递归排序对象键、拒绝非 JSON 值、序列化 ≤ 2 KiB。同一份参数无论谁传、键序如何，都落同一个 key。</td></tr>
+        <tr><td>缓存</td><td>数据 dataset TTL = <code>cacheTtlMs</code>（默认 5s）；控制 dataset（<code>control: true</code>）不读缓存。上限 128 个 key / 单条 512 KiB，超限按 LRU 淘汰。</td></tr>
+        <tr><td>单飞</td><td>同 key 并发 read 只打一次上游；失败进 5s 负缓存（<code>rate-limited</code> 可能更短，由 provider 的 <code>classifyError</code> 决定）。</td></tr>
+        <tr><td>回退</td><td>刷新失败但手里有旧数据 → 返回旧数据 + <code>stale: true</code>，不把“旧”说成“新”；没有旧数据 → 错误。旧数据通过 WS 的 <code>last</code>/status 让卡片显示“可能已过期”。</td></tr>
+        <tr><td>取消</td><td>订阅退订 → <code>signal</code> abort；provider 的上游请求应响应它。</td></tr>
+        <tr><td>身份</td><td>工作区由 WS <code>hello</code> 的会话解析（HTTP 诊断用会话头）；没有线索时按全局（空 workspace）算，绝不拿进程 cwd。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>8.5 Dataset hub：按 key 合并、5s 地板（仅数据）、latest</h3>
+    <p>
+      hub 是<strong>内存账本</strong>：<code>key → { refs, last, sinks[] }</code>。它复用 core 的 <code>BroadcastPool</code>，
+      但<strong>不用</strong>市场 hub 的 slot 表——dataset provider 自己拥有上游连接，核心没有“按 connKey 合并物理连接”这层。
+      <strong>轮询 source 在宿主</strong>；浏览器只是 sink。
+    </p>
+    <pre><code>key = workspace + '\u0000' + datasetId + '\u0000' + canonicalParams
+
+0 → 1：建 source（全部在宿主）
+   · provider.subscribe 存在 → 调它；stop() 时 abort + stop
+   · 否则 → 立即 read()，之后每 max(floor, minIntervalMs) 在宿主轮询
+1 → 0：等 5s 宽限；期间回来复用；到点 stop source
+last：30s TTL（迟到者/翻页回来/重连先看到最后一份）
+投递：latest，一个待发位；慢消费者只留最新
+溢出：不可能无限堆；被覆盖的帧只计数 coalesced
+状态：live / retrying / down；错误不清空 last，只标记
+
+floor:
+  · 数据 dataset（默认）→ max(5000, provider.minIntervalMs ?? 5000)
+  · 控制 dataset（control: true）→ 0；不轮询；subscribe 注册时立即 emit 当前快照，之后变化再 emit
+    （read 只给 HTTP 诊断/首帧兜底，不参与主机轮询）</code></pre>
+    <table>
+      <thead><tr><th>细节</th><th>为什么</th></tr></thead>
+      <tbody>
+        <tr><td><strong>轮询在宿主</strong></td><td>浏览器不发起任何 <code>read</code>/定时器；同一 key 的所有页面共用一个宿主 poller。切页/隐藏只会减少 sink；poller 在 1→0 宽限后停。</td></tr>
+        <tr><td><strong>地板在 source 里，不在 pool 的 <code>coalesceMs</code> 里</strong></td><td>pool 的合并窗口会给<strong>首帧</strong>也加 5s 延迟；卡片的首次读必须立刻出。source 的 floor 是“首帧立即、之后至少隔 5s”，语义不同。</td></tr>
+        <tr><td><strong>控制 dataset 不设地板</strong></td><td>布局/<code>dsh-invest-home:layout</code> 是用户配置，不是行情；5s 地板只保护上游行情。控制 dataset 仍然 latest + 背压，但没有 5s 延迟、没有读缓存；<code>subscribe</code> 注册时立即给快照，避免“先 read 再订阅”的空窗。</td></tr>
+        <tr><td><strong>provider 的 <code>subscribe</code> 不经过 slot 表</strong></td><td>slot 表的单位是“一条物理连接”，市场的 <code>connKey</code> 是交易所频道；dataset 没有这个轴。provider 要复用连接就自己复用，核心只调 <code>stop()</code>。</td></tr>
+        <tr><td><strong>5s 宽限而不是 30s</strong></td><td>榜单/日历的退订比 K 线更频繁（切 tab），但重连成本也低；5s 足够吸收“切走又切回”，又不会让一个关掉的页面继续占上游。</td></tr>
+        <tr><td><strong><code>last</code> 30s</strong></td><td>与市场 hub 的 <code>lastTtlMs</code> 对齐；重连/迟到者先拿一份可显示的数据，再等下一拍。</td></tr>
+        <tr><td><strong>不缓存错误为载荷</strong></td><td>错误走 status/error 帧，<code>last</code> 保留上一份好数据；卡片可以显示“数据可能已过期”+重试。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>8.6 一条页面 WS：帧协议</h3>
+    <pre><code>// 客户端 → 服务端（数据）
+{ "op": "subscribe", "id": "ds-17", "kind": "dataset",
+  "dataset": "eastmoney:hot-stocks", "params": { "limit": 20 } }
+{ "op": "unsubscribe", "id": "ds-17" }
+{ "op": "refresh", "id": "ds-17" }                       // 用户点重试；宿主重读，不是前端轮询
+
+// 客户端 → 服务端（布局控制 dataset）
+{ "op": "subscribe", "id": "home-1", "kind": "dataset",
+  "dataset": "dsh-invest-home:layout", "params": {} }
+
+// 服务端 → 客户端
+{ "op": "subscribed", "id": "ds-17" }
+{ "op": "frame", "id": "ds-17", "payload": { "rows": [] }, "asOf": 1763500000000 }  // 可选 "stale": true（last-good 旧值）
+{ "op": "status", "id": "ds-17", "state": "live" }        // live | retrying | down
+{ "op": "error", "id": "ds-17", "code": "rate-limited", "message": "…" }</code></pre>
+    <ul>
+      <li><strong>前端只收</strong>：数据/布局都由服务端 <code>frame</code> 推来；<code>subscribe</code>/<code>unsubscribe</code>/<code>refresh</code> 是控制命令，不是轮询。</li>
+      <li><strong>向后兼容</strong>：没有 <code>kind</code> 的订阅帧一律按 <code>market</code>；旧的图表客户端不改。</li>
+      <li><strong>同一条 WS</strong>：<code>/dsh-invest/stream</code> 的 <code>stream-channel</code> 按 <code>kind</code> 分派；dataset 帧走 dataset hub，bar 帧走市场 hub。两条 hub 各自记账，但共享 socket、背压与重连。</li>
+      <li><strong>控制 dataset</strong>：<code>dsh-invest-home:layout</code> 走同一个 <code>dataset</code> 帧，但 provider 标 <code>control: true</code>，hub 不给它 5s 地板/读缓存；首帧是快照，之后每次 DB/注册表变化推一帧。</li>
+      <li><strong><code>refresh</code></strong>：卡片重试/用户强制刷新时发；宿主对这条 key 重读一次并推帧。它受 1s 去抖保护，不是前端定时器。</li>
+      <li><strong>背压</strong>：沿用 <code>stream-channel</code> 的 <code>bufferedAmount &gt; 1 MiB</code> → <code>push</code> 返回 false；dataset topic 的 latest 只留一个待发值，不排无界队列。</li>
+      <li><strong>失败是帧不是断开</strong>：坏参数/源不存在只回 <code>error</code>，连接保留；连接关闭时停掉该连接的全部订阅。</li>
+      <li><strong>重连</strong>：浏览器侧 <code>data-stream</code> 按当前订阅集重放（含 dataset/control），宿主侧订阅是连接级的，断线即拆。</li>
+      <li><strong>id 是 sink 身份</strong>：页面/卡片/请求 id 不进 dataset key；两个页面订阅同一 dataset 就是两个 sink、一条上游。</li>
+      <li><strong>“一条页面 WS”指行情/数据集推送</strong>：动作通道 <code>/dsh-invest/ws</code> 与详情 <code>/detail/ws</code> 仍是各自的 WS（现有结构）；本轮不把它们并进来。</li>
+    </ul>
+
+    <h3>8.7 浏览器侧：data-stream + store</h3>
+    <p>
+      把 <code>market-stream.ts</code> 里“谁拥有 socket”的那一半抽成 <code>data-stream.ts</code>：
+      它只做连接/重连/状态/帧分派；<code>market-stream</code> 保留现有公开 API，作为“series 订阅”的薄门面。
+      这样图表不需要改调用点，dataset 也能复用同一条连接。
+    </p>
+    <pre><code>interface InvestDataApi {
+  subscribe(
+    dataset: string,
+    params: unknown,
+    onData: (event: DatasetEvent) =&gt; void,
+    onError?: (error: DataError) =&gt; void,
+  ): () =&gt; void;
+  refresh(dataset: string, params?: DatasetParams): void;   // 用户点重试；发 WS refresh，不轮询
+  peek(dataset: string, params?: DatasetParams): DatasetEvent | undefined;
+  status(): 'live' | 'retrying' | 'down';
+}
+
+interface DatasetEvent {
+  readonly data: unknown;
+  readonly asOf: number;
+  readonly stale?: true;
+}</code></pre>
+    <p class="footnote">
+      <strong>客户端没有 <code>read</code>。</strong> 数据只从 WS 帧来；<code>refresh</code> 只是把“再读一次”的意图发给宿主，
+      由宿主重读并推帧。<code>DatasetResult</code> 是宿主读路径/诊断的类型，不在客户端 <code>DataApi</code> 上。
+    </p>
+    <table>
+      <thead><tr><th>机制</th><th>行为</th></tr></thead>
+      <tbody>
+        <tr><td>页面内合并</td><td>store 按同一个 <code>canonical(dataset, params)</code> 合并：N 张卡订阅同一 key → 1 条 WS 订阅、N 个 listener。key 的 canonical 规则与宿主共享同一份纯函数。</td></tr>
+        <tr><td>引用计数</td><td>最后一个 listener 走 → 1s 宽限后发 <code>unsubscribe</code>；1s 内回来复用，不发新帧。</td></tr>
+        <tr><td>挂载防抖</td><td>卡片进入视口/发现 tab 活跃 → 300ms 后才 <code>demand</code>；快速滚过的卡不订阅。</td></tr>
+        <tr><td>可见性</td><td><code>IntersectionObserver</code>（viewport root，不设 rootMargin）+ <code>document.visibilityState</code>；卡片可见才订阅，移出视口、tab 切走或页面隐藏即退订（1s 宽限在 store），重新可见时恢复。不可见的卡不许挂着订阅。</td></tr>
+        <tr><td>断线</td><td>保持最后一份 <code>DatasetEvent</code> + <code>stale</code>；<strong>不向上游轮询</strong>；重连后 <code>data-stream</code> 重放订阅，宿主送 <code>last</code>/新帧。</td></tr>
+        <tr><td>刷新</td><td>卡片错误态/用户重试 → <code>refresh()</code> 发一条 WS <code>refresh</code>；宿主重读并推帧。1s 去抖，不会变成前端定时器。</td></tr>
+        <tr><td>控制 dataset</td><td><code>dsh-invest-home:layout</code> 走同一个 store；<code>control: true</code> 不设地板/缓存；首帧快照，之后变更推送。</td></tr>
+        <tr><td>缓存</td><td>每个 key 保留最后一份 WS <code>DatasetEvent</code>（30s / 50 key 上限），重挂载先出旧值再等新帧；<code>asOf</code> 超过 3× 地板标记 <code>stale</code>。</td></tr>
+        <tr><td>磁盘快照</td><td>走核心的 dataset 缓存：宿主 <code>$DSH_HOME/invest/cache/datasets.sqlite</code> 与浏览器 IndexedDB <code>dsh-invest:datasets</code>。页面启动时先画上次那一份（<code>cached + stale</code>），WS 首帧到达后覆盖；读不到只降级成「等推送」。</td></tr>
+        <tr><td>背压</td><td>一个待发值；新帧覆盖未消费的旧帧；不做无界队列。卡片每帧最多一次重渲染。</td></tr>
+        <tr><td>暴露</td><td>core client 把 store 装进 <code>ctx.invest.data</code>，并在 <code>features</code> 里加 <code>'datasets'</code>；home 与卡片都通过它取数。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>8.8 首批 5 个 dataset：东财、轮询、5s</h3>
+    <table>
+      <thead><tr><th>dataset</th><th>载荷（示意）</th><th>取数</th><th>地板/缓存</th></tr></thead>
+      <tbody>
+        <tr><td><code>eastmoney:hot-stocks</code></td><td><code>{ rows: [{ ticker, name, price, changePct, turnover, reason? }] }</code></td><td>一次公开榜单 HTTP；参数 <code>{ limit }</code>。</td><td>5s / 5s</td></tr>
+        <tr><td><code>eastmoney:hot-sectors</code></td><td><code>{ rows: [{ code, name, changePct, leader?, inflow? }] }</code></td><td>板块涨幅/资金一次 HTTP；参数 <code>{ limit, sort }</code>。</td><td>5s / 5s</td></tr>
+        <tr><td><code>eastmoney:limit-up</code></td><td><code>{ count, rows: [{ ticker, name, price, changePct, streak?, time?, reason?, industry? }] }</code>（首批；<code>up/down/broken</code> 统计留到后续数据扩展）</td><td>涨停池一次 HTTP；参数 <code>{ limit }</code>。</td><td>5s / 5s</td></tr>
+        <tr><td><code>eastmoney:capital-flow</code></td><td><code>{ rows: [{ ticker, name, price, changePct, mainNet, mainPct }] }</code></td><td>主力净流入榜一次 HTTP；参数 <code>{ limit }</code>。</td><td>5s / 5s</td></tr>
+        <tr><td><code>eastmoney:calendar</code></td><td><code>{ rows: [{ date, time?, event, importance?, country?, previous?, forecast?, actual? }] }</code></td><td>全球宏观日历一次 HTTP（华尔街见闻）；参数 <code>{ limit }</code>，窗口北京时间今天起 7 天。</td><td>5s / 5s</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>首批不接上游 WS</strong>：五个 provider 只实现 <code>read</code>；<strong>宿主 hub 每 5s 轮询一次</strong>，浏览器不轮询。页面看到的仍然是同一条 WS、同一套 5s 地板。<strong>不要</strong>把这件事说成“provider 实时推送”，也不要说成“前端轮询”。</li>
+      <li><strong>限流</strong>：东财接口按 IP 可能封；provider 自己串行化（同一 dataset 一个在飞）、遵守 5s 地板、把 429/空响应折成 <code>rate-limited</code>；核心的出站代理与 UA 走 <code>EgressPort</code>。</li>
+      <li><strong>subscribe 接缝已留</strong>：如果后续某个源真的提供 WS，provider 实现 <code>subscribe</code> 即可，页面协议、store、卡片都不用改。</li>
+      <li><strong>载荷里带价格</strong>：热门股票的行里直接带 <code>price/changePct</code>，每 5s 整包刷新；不做逐单元格订阅。这是“5 秒级实时”，不是逐笔。</li>
+    </ul>
+
+    <h3>8.9 可观测</h3>
+    <ul>
+      <li>core <code>/health.datasets</code>：<code>{ providers, topics, sinks, upstreams, pollers, coalesced, dropped, cacheHits, cacheMisses, floorHolds }</code>。</li>
+      <li>home <code>GET /dsh-invest-home/health</code>：<code>{ db, exists, revision, cards, controlDataset, unavailable? }</code>。</li>
+      <li>日志命名空间：<code>dsh-invest/datasets</code>（核心）、<code>dsh-invest-home</code>（home）、<code>dsh-invest-&lt;provider&gt;</code>（数据源）。不记载荷、不记参数里的敏感值、不记 token。</li>
+      <li>低基数指标：<code>dataset/ok</code>、<code>dataset/code</code>、<code>floorHold</code>、<code>dropped</code>、<code>cacheHit</code>；不把标的代码/金额放进遥测属性。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="lifecycle">
+    <h2><span class="n">09</span>订阅生命周期</h2>
+    <p>
+      这一节把“快速切页时快速订阅和取消订阅、防抖、背压、5s 地板”落成一条可测试的时间线。
+      关键不是某个值，而是<strong>每一段延迟都有主，且都有取消路径</strong>。
+    </p>
+
+    <figure class="diagram">
+      <svg viewBox="0 0 1040 620" role="img" aria-labelledby="fig3-title fig3-desc">
+        <title id="fig3-title">dataset 订阅的完整生命周期</title>
+        <desc id="fig3-desc">卡片挂载后经 300ms 防抖向 store 要求数据；store 通过一条页面 WS 订阅；宿主 hub 按 key 合并并遵守 5s 地板；退订经 1s 客户端宽限与 5s 宿主宽限后停止上游。</desc>
+        <defs>
+          <marker id="a-muted" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+            <path class="mk-muted" d="M0,0 L9,4.5 L0,9 z"/>
+          </marker>
+          <marker id="a-accent" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+            <path class="mk-accent" d="M0,0 L9,4.5 L0,9 z"/>
+          </marker>
+          <marker id="a-green" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+            <path class="mk-green" d="M0,0 L9,4.5 L0,9 z"/>
+          </marker>
+          <marker id="a-violet" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+            <path class="mk-violet" d="M0,0 L9,4.5 L0,9 z"/>
+          </marker>
+        </defs>
+        <!-- lifelines -->
+        <g class="svg-label--small" text-anchor="middle">
+          <text x="100" y="34" class="svg-label--strong">卡片 / 容器</text>
+          <text x="300" y="34" class="svg-label--strong">store + DataApi</text>
+          <text x="500" y="34" class="svg-label--strong">WS / stream-channel</text>
+          <text x="690" y="34" class="svg-label--strong">dataset hub</text>
+          <text x="850" y="34" class="svg-label--strong">provider</text>
+          <text x="980" y="34" class="svg-label--strong">上游</text>
+        </g>
+        <line x1="100" y1="48" x2="100" y2="580" class="svg-edge--dash"/>
+        <line x1="300" y1="48" x2="300" y2="580" class="svg-edge--dash"/>
+        <line x1="500" y1="48" x2="500" y2="580" class="svg-edge--dash"/>
+        <line x1="690" y1="48" x2="690" y2="580" class="svg-edge--dash"/>
+        <line x1="850" y1="48" x2="850" y2="580" class="svg-edge--dash"/>
+        <line x1="980" y1="48" x2="980" y2="580" class="svg-edge--dash"/>
+
+        <!-- subscribe flow -->
+        <line x1="100" y1="84" x2="300" y2="84" class="svg-edge--accent" marker-end="url(#a-accent)"/>
+        <text x="108" y="78" class="svg-label--small">进入视口 + 发现 tab 活跃</text>
+        <line x1="300" y1="112" x2="500" y2="112" class="svg-edge--accent" marker-end="url(#a-accent)"/>
+        <text x="308" y="106" class="svg-label--small">300ms 防抖 → subscribe(dataset, params)</text>
+        <line x1="500" y1="140" x2="690" y2="140" class="svg-edge" marker-end="url(#a-muted)"/>
+        <text x="508" y="134" class="svg-label--small">{op:subscribe, kind:dataset}</text>
+        <line x1="690" y1="168" x2="850" y2="168" class="svg-edge--green" marker-end="url(#a-green)"/>
+        <text x="698" y="162" class="svg-label--small">0→1：read() 或 subscribe()</text>
+        <line x1="850" y1="196" x2="980" y2="196" class="svg-edge--violet" marker-end="url(#a-violet)"/>
+        <text x="858" y="190" class="svg-label--small">HTTP / 上游 WS</text>
+
+        <!-- payload back -->
+        <line x1="980" y1="232" x2="850" y2="232" class="svg-edge--violet" marker-end="url(#a-violet)"/>
+        <text x="858" y="226" class="svg-label--small">payload</text>
+        <line x1="850" y1="260" x2="690" y2="260" class="svg-edge--green" marker-end="url(#a-green)"/>
+        <text x="698" y="254" class="svg-label--small">payload</text>
+        <line x1="690" y1="288" x2="500" y2="288" class="svg-edge--accent" marker-end="url(#a-accent)"/>
+        <text x="508" y="282" class="svg-label--small">latest · 5s 地板（首帧立即）</text>
+        <line x1="500" y1="316" x2="300" y2="316" class="svg-edge--accent" marker-end="url(#a-accent)"/>
+        <text x="308" y="310" class="svg-label--small">frame {payload, asOf}</text>
+        <line x1="300" y1="344" x2="100" y2="344" class="svg-edge--green" marker-end="url(#a-green)"/>
+        <text x="108" y="338" class="svg-label--small">snapshot → ready</text>
+
+        <!-- release -->
+        <line x1="100" y1="410" x2="300" y2="410" class="svg-edge--dash" marker-end="url(#a-muted)"/>
+        <text x="108" y="404" class="svg-label--small">移出视口 / tab 切走 / 页面隐藏</text>
+        <line x1="300" y1="440" x2="500" y2="440" class="svg-edge--dash" marker-end="url(#a-muted)"/>
+        <text x="308" y="434" class="svg-label--small">1s 宽限后 unsubscribe</text>
+        <line x1="500" y1="470" x2="690" y2="470" class="svg-edge--dash" marker-end="url(#a-muted)"/>
+        <text x="508" y="464" class="svg-label--small">stop sink</text>
+        <line x1="690" y1="508" x2="850" y2="508" class="svg-edge--dash" marker-end="url(#a-muted)"/>
+        <text x="698" y="502" class="svg-label--small">1→0：等 5s 宽限</text>
+        <line x1="850" y1="536" x2="980" y2="536" class="svg-edge--dash" marker-end="url(#a-muted)"/>
+        <text x="858" y="530" class="svg-label--small">宽限到点才 stop 上游</text>
+
+        <text x="30" y="596" class="svg-label--small">同一 key 的第二张卡只加一个 sink；last 保留 30s，重连/翻页回来先看到最后一份。</text>
+      </svg>
+      <figcaption>图 3 · 订阅生命周期。实线是建立/收帧，虚线是释放；两个宽限（客户端 1s、宿主 5s）是“快速切页不抖动”的全部秘密。</figcaption>
+    </figure>
+
+    <h3>9.1 时间参数</h3>
+    <table>
+      <thead><tr><th>参数</th><th>值</th><th>在哪</th><th>为什么是这个值</th></tr></thead>
+      <tbody>
+        <tr><td>挂载防抖</td><td>300ms</td><td>容器/useCardData</td><td>快速滚过的卡不订阅；比一帧长，比人眼“卡住”短。</td></tr>
+        <tr><td>客户端退订宽限</td><td>1s</td><td>store</td><td>吸收“切走又切回”；不把一次误触变成两次往返。</td></tr>
+        <tr><td>宿主 1→0 宽限</td><td>5s</td><td>dataset hub</td><td>切 tab 的典型回访窗口；比 30s 更省上游。</td></tr>
+        <tr><td><code>last</code> TTL</td><td>30s</td><td>pool</td><td>重连/翻页先有一份可显示的数据。</td></tr>
+        <tr><td>读取缓存 TTL</td><td>5s（控制 dataset 0）</td><td>宿主 read path</td><td>与地板同量级；宿主 read 与 hub 首帧共享；浏览器不读。</td></tr>
+        <tr><td>刷新地板（数据）</td><td>5s</td><td>dataset hub，宿主</td><td>用户要求的最小刷新间隔；也是上游限流的粗粒度保护。浏览器不参与计时。</td></tr>
+        <tr><td>刷新地板（控制）</td><td>0</td><td>control dataset</td><td>布局是用户配置，不是行情；不设 5s 地板、不读缓存。</td></tr>
+        <tr><td>前端轮询</td><td>无</td><td>浏览器</td><td>数据/布局都只从 WS 帧来；没有 <code>setInterval</code> 读上游，也没有 HTTP 兜底。</td></tr>
+        <tr><td>搜索防抖</td><td>250ms</td><td>搜索浮层</td><td>输入即查但不每个键都打 catalog；搜索是一次性查询，不是轮询。</td></tr>
+        <tr><td>加载超时</td><td>10s</td><td>容器</td><td>超过就显示可重试失败，不转圈到底。</td></tr>
+        <tr><td>stale 阈值</td><td>15s（3× 地板）</td><td>store/卡片</td><td>把“旧数据”标出来，不冒充实时。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>9.2 七个场景</h3>
+    <table>
+      <thead><tr><th>场景</th><th>发生了什么</th><th>断言</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>首次进入</strong></td>
+          <td>页面启动先 GET 一次磁盘快照 → 卡片先画 <code>cached/stale</code>；进入视口 → 300ms → store 发 WS 订阅 → 宿主 ack → 首帧（宿主缓存命中则立即，否则宿主一次 <code>read</code>）→ 覆盖成实时值。</td>
+          <td>浏览器不直接向上游发起 <code>read</code>；首帧不被 5s 合并窗口延迟；10s 没帧 → 已有快照只标 stale，没有快照才 error + 重试。</td>
+        </tr>
+        <tr>
+          <td><strong>同 key 第二张卡</strong></td>
+          <td>store 已有该 key 的订阅 → 新卡直接拿 last/最新快照；宿主只有一个 sink、上游只有一条。</td>
+          <td>WS 不出现第二条 dataset 订阅；上游计数不增加。</td>
+        </tr>
+        <tr>
+          <td><strong>快速切页</strong></td>
+          <td>发现 tab 不活跃 → 卡片释放 → 1s 宽限；1s 内回来复用；超过则 unsubscribe；宿主 5s 宽限。</td>
+          <td>切走 1s 回来不产生新的上游请求；切走 10s 后上游 stop。</td>
+        </tr>
+        <tr>
+          <td><strong>页面隐藏</strong></td>
+          <td>store 暂停全部 dataset 订阅；WS 可保持（浏览器可能节流）；可见时恢复 demanded keys。</td>
+          <td>隐藏期间没有前端请求；恢复后等 WS 下一帧/重放，不主动打 HTTP。</td>
+        </tr>
+        <tr>
+          <td><strong>WS 断线</strong></td>
+          <td>status → down；store <strong>不做任何轮询</strong>，保留最后一份数据并标 stale；WS 重连 → 重放订阅集，宿主送 last/新帧。</td>
+          <td>断线期间卡片有旧值 + stale + 重试；没有 HTTP read；重连不重复订阅。</td>
+        </tr>
+        <tr>
+          <td><strong>用户重试</strong></td>
+          <td>卡片错误态点重试 → <code>refresh()</code> 发一条 WS <code>refresh</code>；宿主重读并推帧。</td>
+          <td>前端没有定时器；刷新受 1s 去抖，不形成轮询。</td>
+        </tr>
+        <tr>
+          <td><strong>provider 卸载</strong></td>
+          <td>hub drop topics、发 down；home 的卡片注册表变化 → 控制 dataset 推新快照；相关卡片标 <code>dataset-missing</code> 并变占位。</td>
+          <td>页面不白屏；旧 last 不冒充新数据；没有轮询等待。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="callout callout--ok">
+      <p><strong>背压的完整链路：</strong>provider 推得快 → hub 地板只放一帧 → pool latest 只留一个待发值 → stream-channel 在
+      <code>bufferedAmount &gt; 1 MiB</code> 时返回 false → 页面 store 只保留最新快照 → 卡片每帧最多一次渲染。
+      任何一层都不排无界队列；被覆盖的帧只进 <code>coalesced</code> 计数，不静默堆内存。</p>
+    </div>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="detail">
+    <h2><span class="n">10</span>详情与搜索</h2>
+
+    <h3>10.1 发现页内的详情栈</h3>
+    <p>
+      卡片详情不是一级导航页，也不是浮窗，而是发现 tab 内的一个 push/pop 栈：
+      点卡片 → 同一内容区换成详情 → 返回回到原来的滚动位置。tab 条保持可见，用户仍然知道自己在大盘的哪一页。
+    </p>
+    <pre><code>interface HomeCardDetailProps {
+  readonly card: HomeCardView;               // name / description / dataset
+  readonly locale?: LocaleId;
+  readonly sessionId?: string;
+  readonly workspace?: string;
+  readonly data: HomeCardData;                // 与卡片同一个 dataset 视图
+  readonly close: () =&gt; void;                 // pop；Esc/返回按钮都走它
+  readonly openInstrument: (instrumentId: string, template?: string, name?: string) =&gt; void;
+  readonly openPage: (pageId: string) =&gt; void;
+}</code></pre>
+    <ul>
+      <li><strong>注册</strong>：<code>dsh-invest-home.card-details</code> list 席位，id = 卡片 id；同一 id 不同 priority 时低者赢。没有详情组件时，按 <code>target</code> 回退。</li>
+      <li><strong>打开顺序</strong>：① 有详情组件 → push；② 没有但有 <code>target.kind === 'instrument'</code> → <code>openInstrument</code>；③ <code>target.kind === 'page'</code> → <code>openPage</code>；④ 都没有 → 不打开（标题不是按钮，卡片内部控件照常）。</li>
+      <li><strong>数据</strong>：详情打开时发现面被设为 <code>active: false</code>，卡片的订阅释放；详情用同一个 <code>HomeCardData</code> 视图（shell 为它保持一份 demand），所以不会出现“卡片有数据、详情空白”。详情要第二条 dataset 时自己 <code>ctx.invest.data.subscribe</code>。</li>
+      <li><strong>滚动</strong>：push 前记录 home 根节点的 <code>scrollTop</code>，pop 后在 <code>useLayoutEffect</code> 里恢复；避免“返回后回到顶部”。</li>
+      <li><strong>焦点</strong>：push 后焦点到返回按钮/详情标题；pop 后焦点回到打开它的卡片标题（或拖拽把手）。</li>
+      <li><strong>Esc</strong>：只关详情栈顶；不关 tab、不关宿主面板。宿主 Modal 的 Esc 语义不在这里复用（详情不是 Modal）。</li>
+      <li><strong>切 tab</strong>：发现 tab 仍挂载，详情保持；切回来还在原详情（与现有 tab 保状态一致）。切一级导航页会卸载 home，栈自然清空。</li>
+    </ul>
+
+    <h3>10.2 与标的详情的关系</h3>
+    <p>
+      标的类卡片（热门股票、自选）<strong>优先</strong>用核心的标的详情：
+      <code>ctx.invest.instrumentDetail.open({ instrumentId: 'eastmoney:600519', market: 'stock', name })</code>。
+      那条路径已经有模板 + 8 种插槽，插件可以给某个模板加 tab / 头部动作 / 事实；不需要为卡片再发明一套详情机制。
+      「全球机会」没有标的行（七个指数/商品不是可打开的标的），整卡用自己的
+      <code>card-details</code> 详情组件。
+    </p>
+    <ul>
+      <li><strong>搜索/卡片</strong>返回的结果行带 <code>venue</code> / <code>ticker</code> / <code>market</code>；打开时把 <code>market</code> 一起传，避免多市场 venue 解析歧义。</li>
+      <li><strong>没有 <code>instrumentDetail</code> 面</strong>（旧核心/精简部署）：搜索结果标 <code>disabled</code>，卡片标题不打开；不静默跳到空页。</li>
+      <li><strong>非标的详情</strong>（财经日历、并购）：用自己的 <code>card-details</code> 组件；确实需要独立一级页时，注册 nav 页并用 <code>target.kind === 'page'</code>。数据中心就是这样：它没有详情组件，整卡与四个入口都切到已注册的行情页（<code>market</code>）。</li>
+      <li><strong>不要把详情做成窗口</strong>：窗口系统是并行工作区（拖拽/层叠），与“从首页点进去再返回”的线性浏览不是一回事；两者可以共存，但卡片详情默认走栈。</li>
+    </ul>
+
+    <h3>10.3 搜索面（symbol search / 整页 / 弹窗）</h3>
+    <p>
+      头部的搜索输入框按钮夹在头像与消息之间，按<strong>视口宽度</strong>分面：宽屏（≥ 640px）开核心的
+      通用 <code>SymbolSearchPanel</code> 弹窗（与自选页「添加标的」同一份）；窄屏（&lt; 640px）压核心页面栈的
+      <code>home-search</code> 整页，正文嵌同一个面板的 <code>panel</code> 模式（无遮罩/关闭头，标题/返回由
+      <code>PageHeader</code> 画，Esc / 返回手势 / 浏览器后退退栈）。首页用<strong>单选模式</strong>：点交易所行
+      打开标的详情。目录来自核心的 <code>/sources</code>、<code>/catalog/search</code>、
+      <code>/data/:venue/symbols</code> 与 <code>/catalog/warm</code>，会话/工作区头由
+      <code>withSessionHeader()</code> 在请求时读。老的 <code>ctx.investHome.registerSearch</code> 协议保留为兼容。
+    </p>
+    <table>
+      <thead><tr><th>状态</th><th>界面</th><th>下一步</th></tr></thead>
+      <tbody>
+        <tr><td>loading</td><td>“正在读取标的目录…”；目录按 keyset 翻页</td><td>落定后一次画窗内行</td></tr>
+        <tr><td>ready</td><td>资产类别页签 + 结果行（代码 / 名称 / venue / 类型）</td><td>↑↓ 选择，Enter 打开，Esc 关闭</td></tr>
+        <tr><td>empty</td><td>“暂无可用品种。”</td><td>目录为空，不是失败</td></tr>
+        <tr><td>noMatch</td><td>“没有匹配的品种。”</td><td>继续输入或换页签</td></tr>
+        <tr><td>error</td><td>“读取标的目录失败。” + 重试</td><td>重试重新翻页</td></tr>
+        <tr><td>indexing</td><td>目录索引还在建时在列表上方提示，列表继续补全</td><td>等索引补齐</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>目录</strong>：全市场 <code>GET /dsh-invest/catalog/search</code>（keyset 游标翻页，单页 2000 行）；选中行提交 <code>venue:ticker</code>，首页用 <code>instrumentDetail.open</code> 打开详情。目录翻页失败且没有旧行时画“读取标的目录失败”+ 重试。</li>
+      <li><strong>键盘</strong>：<code>role="combobox"</code> + `aria-controls` + `aria-activedescendant`；结果区 <code>role="listbox"</code>，行 <code>role="option"</code>；页签 Home/End 跳首尾。</li>
+      <li><strong>触屏</strong>：<code>pointer: coarse</code> 时不自动聚焦输入框（避免键盘突然弹出）；用户点输入框再输。输入 16px 防止 iOS 缩放。</li>
+      <li><strong>旧行为退役</strong>：现在的“输入即过滤当前 tab”不再保留。tab 面板仍收到 <code>search</code> prop，但值恒为 <code>''</code>；这是契约变更，见 §14.3。</li>
+      <li><strong>不伪造热搜</strong>：空查询不显示“热门搜索”列表；没有数据就不编。</li>
+    </ul>
+
+    <h3>10.4 可达性清单</h3>
+    <ul>
+      <li>整卡不是 <code>&lt;button&gt;</code>；标题是按钮；卡片内控件阻止冒泡，避免嵌套交互。</li>
+      <li>拖拽把手可聚焦；按空格/Enter 打开管理弹窗，而不是只能拖。</li>
+      <li>管理弹窗由宿主 <code>Modal</code> 管焦点陷阱、Esc、焦点归还；保存/取消/重置都有明确焦点。</li>
+      <li>详情栈 push/pop 焦点转移；返回按钮有 <code>aria-label</code>；详情标题用 <code>aria-labelledby</code>。</li>
+      <li>搜索弹窗/面板 combobox/listbox 语义；结果行有可读名称，不只靠颜色。</li>
+      <li>状态文本不只靠颜色：loading / empty / error / stale 都有文字；颜色是辅助。</li>
+      <li><code>prefers-reduced-motion</code> 下关闭插入线动画与卡片入场。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="agent">
+    <h2><span class="n">11</span>Agent 接口</h2>
+    <p>
+      agent 只有一条入口：<code>invest_action({ name, args })</code>。卡片调整做成<strong>宿主动作</strong>，
+      因为布局 DB 在宿主侧、且不该要求页面在场。动作注册在 <code>investActions</code> 注册表里，
+      由 home 的 host 半在动态注入回调中注册；没有这个服务时，UI 照常工作，只是 agent 少了三条能力。
+    </p>
+
+    <h3>11.1 三条动作</h3>
+    <table>
+      <thead><tr><th>name</th><th>class / side</th><th>用途</th><th>idempotency</th></tr></thead>
+      <tbody>
+        <tr><td><code>home.cards.list</code></td><td>host / display</td><td>列出期望目录 + 已注册卡片：id / name / description / available / reason / enabled / position / span / dataset。</td><td>pure</td></tr>
+        <tr><td><code>home.cards.set</code></td><td>host / display</td><td>批量改顺序、启停、跨度；带 <code>baseRevision</code>。</td><td>mutable</td></tr>
+        <tr><td><code>home.cards.reset</code></td><td>host / display</td><td>恢复默认布局（可覆盖损坏 DB）。</td><td>mutable</td></tr>
+      </tbody>
+    </table>
+    <p>
+      <code>displayAt: 'home'</code> 只告诉 agent“做完用户可以去看首页”，不要求页面在场；动作本身不导航、不开面板。
+      三条动作的 <code>title</code> 里都带“发现页卡片”，这样 <code>list_actions {query:"卡片"}</code> 能筛出来。
+    </p>
+
+    <h3>11.2 list 的返回</h3>
+    <pre><code>{
+  "revision": 7,
+  "status": "ready",                 // ready | unavailable
+  "persisted": true,
+  "surface": "unknown",              // 宿主不知道客户端选了哪个发现面
+  "views": [
+    {
+      "id": "eastmoney:hot-stocks",
+      "name": { "zh": "热门股票", "en": "Hot stocks" },
+      "description": { "zh": "按人气排序的 A 股列表", "en": "Most-followed A-share stocks" },
+      "available": true,
+      "reason": null,
+      "provider": "eastmoney",
+      "dataset": { "id": "eastmoney:hot-stocks", "params": { "limit": 20 } },
+      "enabled": true,
+      "position": 1,
+      "span": 2,
+      "target": "detail"
+    },
+    {
+      "id": "tencent:turnover",
+      "name": { "zh": "成交趋势", "en": "Turnover" },
+      "description": { "zh": "两市成交额趋势", "en": "Market turnover trend" },
+      "available": false,
+      "reason": "no-provider",       // no-provider | dataset-missing
+      "provider": "tencent-finance",
+      "dataset": { "id": "tencent:turnover", "params": { "limit": 30 } },
+      "enabled": true,
+      "position": 4,
+      "span": 2,
+      "target": "detail"
+    }
+  ]
+}</code></pre>
+    <p>
+      <code>position</code> 是 0 基的布局位置（数组序）；<code>enabled: false</code> 的卡片仍出现在列表里，agent 可以重新打开它。
+      占位卡的 <code>available: false</code> 与 <code>reason</code> 让 agent 能说清“需要安装哪个插件”，而不是让用户去猜。
+    </p>
+    <p class="footnote">
+      list 的 <code>views</code> 是 joined 视图（布局行 + 目录 + 可用性）；HTTP <code>GET /layout</code> 的 <code>cards</code> 是纯布局行，
+      <code>catalog</code> 是 joined 目录。两个 API 刻意分开：agent 要一份可读清单，UI 写的是布局行。
+    </p>
+
+    <h3>11.3 set / reset 的参数</h3>
+    <pre><code>// home.cards.set
+{
+  "baseRevision": 7,
+  "order": ["eastmoney:hot-stocks", "eastmoney:hot-sectors", "eastmoney:limit-up", "..."],
+  "cards": {
+    "eastmoney:limit-up": { "enabled": false },
+    "eastmoney:hot-sectors": { "span": 1 }
+  }
+}
+
+// home.cards.reset
+{ "baseRevision": 7 }        // 可选；给了就做冲突检查，不给则无条件重置</code></pre>
+    <table>
+      <thead><tr><th>字段</th><th>规则</th></tr></thead>
+      <tbody>
+        <tr><td><code>baseRevision</code></td><td>可选但推荐。与当前 revision 不等 → <code>stale-revision</code>，消息里带当前 revision；agent 重读后重做。</td></tr>
+        <tr><td><code>order</code></td><td>可选。必须是<strong>当前卡片集合</strong>（期望目录 + 已注册，含禁用卡）的一个完整排列（各一次）；缺 id/多 id/重复 → <code>bad-args</code>。给了就整体替换顺序。</td></tr>
+        <tr><td><code>cards</code></td><td>可选。按 id 打补丁：<code>enabled</code> 布尔；<code>span</code> 1|2；未知 id → <code>bad-args</code>；未知字段忽略（向前兼容）。</td></tr>
+        <tr><td><code>reset</code></td><td><strong>可以覆盖损坏 DB</strong>：读不到/形状不认时也写默认布局；这是用户/agent 的逃生口。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>11.4 一次真实对话</h3>
+    <p>用户说：“把涨停聚焦关掉，热门板块放到第一，再让热门股票整行显示。”</p>
+    <pre><code>// 1. 先看现状
+invest_action { "name": "home.cards.list" }
+
+// 2. 再改：order 是完整排列；cards 是补丁
+invest_action {
+  "name": "home.cards.set",
+  "args": {
+    "baseRevision": 7,
+    "order": [
+      "eastmoney:hot-sectors",
+      "eastmoney:hot-stocks",
+      "viben:today",
+      "eastmoney:limit-up",
+      "tencent:turnover",
+      "eastmoney:capital-flow",
+      "tencent:global",
+      "eastmoney:ma",
+      "eastmoney:calendar",
+      "eastmoney:data-center"
+    ],
+    "cards": {
+      "eastmoney:limit-up": { "enabled": false },
+      "eastmoney:hot-stocks": { "span": 2 }
+    }
+  }
+}
+
+// 3. 返回 { revision: 8, views: [...] }；控制 dataset 推送新快照，页面立即重排（无轮询）</code></pre>
+
+    <h3>11.5 失败码</h3>
+    <table>
+      <thead><tr><th>码</th><th>什么时候</th><th>agent 该做什么</th></tr></thead>
+      <tbody>
+        <tr><td><code>bad-args</code></td><td>order 不是完整排列、span 不是 1/2、未知 id、enabled 不是布尔</td><td>按消息修参数；先 list。</td></tr>
+        <tr><td><code>stale-revision</code></td><td>baseRevision 落后（用户/另一个 agent/另一页刚改过）</td><td>重读 list，在新 revision 上重做；不要直接重试。</td></tr>
+        <tr><td><code>script-error</code></td><td>DB 写失败（权限/磁盘/锁/IO）</td><td>不要重试到弹窗风暴；把原因告诉用户。</td></tr>
+        <tr><td><code>ui-not-ready</code></td><td>本动作不需要页面，<strong>不应出现</strong></td><td>如果出现，说明动作被错误路由成 client；报告。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>11.6 边界</h3>
+    <ul>
+      <li><strong>全局作用域</strong>：布局是 <code>$DSH_HOME</code> 的全局 DB，动作<strong>忽略</strong> <code>context.cwd</code>（不像自选按工作区）。不要把它做成“每个会话一套首页”。</li>
+      <li><strong>不能装插件</strong>：<code>available: false</code> 只能报告原因；agent 不能凭空让一个 dataset 出现，也不能伪造数据。</li>
+      <li><strong>不能设 x/y</strong>：masonry 没有绝对坐标；agent 只能开关、顺序、跨度。</li>
+      <li><strong>不能改发现面</strong>：surface 是客户端插件注册的；host 动作不知道也不替换它。页面坏了用 URL 逃生口。</li>
+      <li><strong>无页面要求</strong>：三条动作都不需要客户端连接；<code>display</code> 只是“做完建议去看”，不是条件。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="failure">
+    <h2><span class="n">12</span>失败与数据态</h2>
+    <p>
+      仓库的约定是：<strong>展示面失败要 fail open</strong>，<strong>编辑面没读到就不画值行</strong>；
+      每个状态都要有可断言的文本，且失败要可重试、重试点跟着失败点走。发现页同时有展示面和编辑面，必须分开处理。
+    </p>
+
+    <h3>12.1 总表</h3>
+    <table>
+      <thead><tr><th>失败点</th><th>面</th><th>界面</th><th>重试 / 下一步</th></tr></thead>
+      <tbody>
+        <tr><td>控制 dataset 不可用 / WS 断</td><td>展示面</td><td>用期望目录默认布局；管理弹窗只读；顶部“布局连接中断，正在重连”</td><td>等 WS 重连/重放；没有 HTTP 兜底</td></tr>
+        <tr><td>布局 DB 损坏 / JSON 不认</td><td>展示面</td><td>默认布局 + 弹窗横幅“布局读不到，正在使用默认值”</td><td>弹窗“恢复默认”覆盖（重命名旧 DB 再重建）；agent <code>home.cards.reset</code></td></tr>
+        <tr><td>布局写失败</td><td>编辑面</td><td>保留草稿；显示原因；不关弹窗、不假装成功</td><td>重试保存；检查磁盘/权限</td></tr>
+        <tr><td>409 冲突</td><td>编辑面</td><td>“布局已在别处修改”；重新载入</td><td>重读后重做；不合并两人顺序</td></tr>
+        <tr><td>卡片无宿主元数据</td><td>展示面</td><td>seed 占位 +“待安装数据源”</td><td>装对应插件；弹窗里能看到 provider</td></tr>
+        <tr><td>dataset 缺失</td><td>展示面</td><td>“数据源不可用”占位</td><td>装/启用数据源插件</td></tr>
+        <tr><td>组件未加载</td><td>展示面</td><td>“组件未加载”占位 + 卡片 id</td><td>检查插件 client 半/版本；刷新</td></tr>
+        <tr><td>dataset 报错</td><td>卡片</td><td>一句原因 + 重试</td><td>点重试发 WS <code>refresh</code>；宿主下一轮 poller 也会再试</td></tr>
+        <tr><td>WS 断开</td><td>全局</td><td>“实时连接断开，正在重连”状态条</td><td>自动重连；不轮询；旧值标 stale</td></tr>
+        <tr><td>数据过期</td><td>卡片</td><td>“数据可能已过期”标记</td><td>等待下一帧；重试</td></tr>
+        <tr><td>搜索目录不可用</td><td>搜索</td><td>“标的库正在准备 / 搜索暂时不可用”</td><td>重试；warming 时稍等</td></tr>
+        <tr><td>全部卡片禁用</td><td>展示面</td><td>“首页卡片都关掉了” +「自定义首页」</td><td>打开弹窗恢复；<code>home.cards.reset</code></td></tr>
+        <tr><td>发现面坏了</td><td>展示面</td><td>可能白屏/异常</td><td><code>?dsh-invest-home=default</code>；卸载插件</td></tr>
+      </tbody>
+    </table>
+
+    <h3>12.2 展示面 vs 编辑面</h3>
+    <table>
+      <thead><tr><th></th><th>展示面（发现 tab）</th><th>编辑面（管理弹窗）</th></tr></thead>
+      <tbody>
+        <tr><td>布局快照没到（WS 断/首帧前）</td><td><strong>fail open</strong>：期望目录 + 默认顺序，把完整界面画出来</td><td><strong>只说“正在等布局/连接中”</strong>，不把默认值画成“当前设置”，保存禁用</td></tr>
+        <tr><td>卡片数据没到</td><td>卡片自己的 loading/empty/error；容器 10s 后给可重试失败</td><td>不涉及</td></tr>
+        <tr><td>保存失败</td><td>不假装成功；回滚乐观更新</td><td>保留草稿 + 可重试原因</td></tr>
+        <tr><td>没有登录/搜索 provider</td><td>头像/搜索仍可点，弹窗说“还没有提供方式”</td><td>不涉及</td></tr>
+      </tbody>
+    </table>
+    <p>
+      这条区分不是洁癖：把默认值画成“当前设置”会让用户以为自己保存过；把整页压成空白会让打开过程看起来像坏了。
+      参考仓库里 <code>InvestPage</code>（展示面）与 <code>makeSettingsCard</code>（编辑面）的不同处理。
+    </p>
+
+    <h3>12.3 文本义务</h3>
+    <table>
+      <thead><tr><th>状态</th><th>必须有</th><th>示例 key（home 字典）</th></tr></thead>
+      <tbody>
+        <tr><td>占位：无 provider</td><td>卡片名 + “待安装数据源” + provider 名</td><td><code>card.state.missingProvider</code></td></tr>
+        <tr><td>占位：dataset 缺失</td><td>“数据源不可用” + 原因</td><td><code>card.state.datasetMissing</code></td></tr>
+        <tr><td>占位：组件未加载</td><td>“组件未加载” + 诊断 id</td><td><code>card.state.componentMissing</code></td></tr>
+        <tr><td>loading</td><td>“正在读取…”</td><td><code>card.state.loading</code></td></tr>
+        <tr><td>empty</td><td>“暂无数据” + 下一步</td><td><code>card.state.empty</code></td></tr>
+        <tr><td>error</td><td>原因 + “重试”</td><td><code>card.state.error</code> / <code>card.retry</code></td></tr>
+        <tr><td>stale</td><td>“数据可能已过期”</td><td><code>card.state.stale</code></td></tr>
+        <tr><td>WS 断开</td><td>“实时连接断开，正在重连”</td><td><code>discover.wsDown</code></td></tr>
+        <tr><td>全部禁用</td><td>“首页卡片都关掉了” + 恢复按钮</td><td><code>discover.allHidden</code></td></tr>
+        <tr><td>配置不可用</td><td>“布局读不到，正在使用默认值”</td><td><code>discover.layoutUnavailable</code></td></tr>
+        <tr><td>空期望目录</td><td>“还没有可用的卡片” + 下一步</td><td><code>discover.empty</code></td></tr>
+      </tbody>
+    </table>
+
+    <h3>12.4 超时与“不转圈到底”</h3>
+    <ul>
+      <li>卡片首次订阅 10s 没有帧 → 容器把它标成 <code>error</code>（“还没拿到数据”+ 重试）；订阅继续在后台跑，下一帧到达自动回 <code>ready</code>。</li>
+      <li>宿主的 <code>read</code> 8s 超时（核心出站端口负责）折成 <code>upstream-error</code>，通过 <code>error</code> 帧送到卡片；浏览器不直接面对上游超时。</li>
+      <li><strong>前端没有轮询兜底</strong>：WS 断线时卡片保留旧值 + stale + 重试；宿主 poller 在 1→0 宽限后停，重连重放订阅。连续失败不递增弹窗，只在卡片上保留一个错误 + 重试。</li>
+      <li>控制订阅未到/断线不把页面压成空白；用默认布局 fail open，弹窗里说明“布局可能不是最新”，保存禁用。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="safety">
+    <h2><span class="n">13</span>安全、限流与可观测</h2>
+
+    <h3>13.1 信任边界</h3>
+    <table>
+      <thead><tr><th>边</th><th>规则</th></tr></thead>
+      <tbody>
+        <tr><td>home HTTP 路由</td><td><code>/dsh-invest-home/*</code> 只接受 loopback（与核心 <code>isLoopback</code> 同一判据：<code>127.0.0.1</code> / <code>::1</code> / <code>::ffff:127.0.0.1</code> / <code>::ffff:7f00:1</code>，读不到 remoteAddress 拒绝）。方法白名单；JSON body ≤ 64 KiB；不缓存。</td></tr>
+        <tr><td>dataset HTTP 路由</td><td><code>/dsh-invest/datasets/*</code> 走核心的 loopback 门；参数 ≤ 2 KiB；不接受任意 URL/路径。</td></tr>
+        <tr><td>动作</td><td>复用既有 <code>invest_action</code> 通道的会话/令牌门；home 不新增令牌，不暴露写任意路径的能力（布局 DB 路径由宿主固定）。</td></tr>
+        <tr><td>插件</td><td>dataset provider 与其它 provider 同一信任级：可经 <code>EgressPort</code> 出站（代理/UA/超时归核心），但没有文件端口、没有凭据（v1）。</td></tr>
+        <tr><td>卡片渲染</td><td>数据按文本/属性渲染；<code>dangerouslySetInnerHTML</code> 禁用。如果卡片要渲染富文本，必须自己 sanitize；核心不替它做。</td></tr>
+        <tr><td>配置</td><td>布局只含卡片 id / 布尔 / 1|2；不含秘密、不含路径、不含 HTML。损坏时 fail open，不执行 DB 里的任何内容。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>13.2 资源上限</h3>
+    <table>
+      <thead><tr><th>资源</th><th>上限</th><th>超限行为</th></tr></thead>
+      <tbody>
+        <tr><td>dataset params</td><td>2 KiB / 深度 8</td><td><code>bad-request</code>“参数过大/过深”</td></tr>
+        <tr><td>dataset payload</td><td>512 KiB（可被 provider 调小）</td><td><code>upstream-error</code>“载荷超过上限”；不截断</td></tr>
+        <tr><td>read 缓存</td><td>数据 dataset：128 key / 单条 512 KiB；控制 dataset 不缓存</td><td>LRU 淘汰；淘汰不报错</td></tr>
+        <tr><td><code>last</code></td><td>30s TTL / 单条 512 KiB</td><td>清理 topic；迟到者重新 read</td></tr>
+        <tr><td>dataset topic</td><td>每宿主 64 个活跃 topic</td><td>拒绝新 key（明确错误“topic 预算已满”）；这是防御性上限，正常 10 张卡远低于它</td></tr>
+        <tr><td>并发 poller</td><td>32</td><td>排队；每 key 仍 5s 节流</td></tr>
+        <tr><td>WS 帧</td><td>订阅帧 ≤ 64 KiB</td><td>协议 <code>bad-request</code>；不断连接</td></tr>
+        <tr><td>布局 DB</td><td>cards JSON ≤ 64 KiB / 200 张卡</td><td>读：默认 + 不可用；写：<code>bad-args</code></td></tr>
+      </tbody>
+    </table>
+
+    <h3>13.3 限流</h3>
+    <ul>
+      <li><strong>一个 key 一条上游</strong>：dataset hub 的引用计数保证同一 key 只有一个 source；宿主 read 与 hub 首帧共享单飞，浏览器不参与。</li>
+      <li><strong>5s 地板</strong>：无论多少页面/卡片，同一 key 的扇出最多 5s 一次；provider 自己推得更快也只放一帧。</li>
+      <li><strong>provider 内部串行</strong>：东财的三个 dataset 各自“同一时刻最多一个在飞”；429/空响应 → <code>rate-limited</code> + <code>retryAfterMs</code>（如果上游给了）。</li>
+      <li><strong>退订宽限</strong>：客户端 1s、宿主 5s；快速切页不放大请求。</li>
+      <li><strong>不做“每张卡一个定时器”</strong>：轮询在 hub 里按 key 一个，客户端兜底只有一个定时器。</li>
+    </ul>
+
+    <h3>13.4 日志与遥测</h3>
+    <ul>
+      <li>命名空间：<code>dsh-invest/datasets</code>（核心）、<code>dsh-invest-home</code>（home host/client）、<code>dsh-invest-&lt;provider&gt;</code>（数据源）。</li>
+      <li>不记：dataset 载荷、params 里的敏感值、token、cookie、URL query（沿用 <code>redactValue</code>）。</li>
+      <li>事件只放低基数标量：<code>dataset/ok</code>、<code>dataset/code</code>、<code>dataset/ms</code>、<code>floorHold</code>、<code>dropped</code>、<code>cacheHit</code>；不放标的代码/金额。</li>
+      <li>浏览器诊断走既有 <code>warn/error</code> → <code>/client-log</code>；home 新代码不新增 <code>console.*</code> 出口（沿用 <code>ctx.logger</code> 或本地 warn 端口）。</li>
+      <li>健康：<code>/health.datasets</code> 与 <code>/dsh-invest-home/health</code>；两者都只回答“开没开、写到哪、多少条”，不回答“内容是什么”。</li>
+    </ul>
+
+    <h3>13.5 隐私</h3>
+    <ul>
+      <li>v1 的 dataset 全是公开只读行情；不读账户、不读持仓、不读凭据。</li>
+      <li>布局是本地偏好，不上传、不跨设备；<code>home.sqlite</code> 只有卡片 id 与布尔/跨度。</li>
+      <li>搜索只把 query 发给本机 <code>/catalog/search</code>；不发给外部搜索服务。</li>
+      <li>占位卡只显示 provider 名，不把用户的安装失败详情上传到任何地方。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="compat">
+    <h2><span class="n">14</span>兼容与迁移</h2>
+
+    <h3>14.1 viben 的改动</h3>
+    <ul>
+      <li><strong>删除</strong> <code>TAB_SPECS</code> 里的 <code>discover</code>（order 20）；保留 <code>following</code> / <code>recommended</code> / <code>hot</code> 三条。</li>
+      <li><strong>保留</strong> <code>ctx.investHome.registerAccount</code> 的登录协议与账号面板。</li>
+      <li><strong>可选</strong>：注册一个 <code>order: 0</code> 的搜索 provider，接管头部搜索；不注册就用 home 的标的搜索。</li>
+      <li><strong>已做</strong>：把原“发现”资讯流做成了 <code>viben:today</code> 卡片——viben host 注册 dataset（复用 feed 客户端，60s 轮询）与卡片元数据，浏览器半注册卡片与详情（6–8 条动态、详情最多 20 条）。</li>
+      <li><strong>不要</strong>再注册 <code>discover</code> tab：新版 home 已经预留；旧版 viben 的 discover 会被 priority -1 静默遮蔽，不抛错。</li>
+    </ul>
+
+    <h3>14.2 旧 core / 旧 home / 旧 host</h3>
+    <table>
+      <thead><tr><th>组合</th><th>行为</th></tr></thead>
+      <tbody>
+        <tr><td>新 home + 旧 core（无 <code>datasets</code>）</td><td>发现 tab 正常画；卡片显示“数据面不可用”占位（不是空卡）；布局控制 dataset 注册不了 → 页面用 seed 默认、弹窗只读；配置/agent 动作在宿主仍可用（但没有 WS 推送给页面）。</td></tr>
+        <tr><td>新 core + 旧 home</td><td>旧 home 不认识 dataset 面；viben 的 discover 仍是旧 tab；新 dataset 面没有被消费。无破坏。</td></tr>
+        <tr><td>新 home + 旧 viben</td><td>home 的 discover(-1)/hot(-1) 遮蔽旧 viben 的 discover(0)/hot(0)；关注/推荐仍在；热榜画两份数据（同名 id 只留 priority 更低的内建那份）；不抛错。</td></tr>
+        <tr><td>旧 home + 新 viben</td><td>viben 不再注册 discover/hot：旧 home 没有内建这两个 tab，只剩关注/推荐。这是版本错配，发布顺序要先 home 后 viben。</td></tr>
+        <tr><td>新 home + 旧 host（无控制 dataset / PUT 路由）</td><td>客户端用期望目录默认布局；管理弹窗只读；agent 动作不存在；卡片数据仍走 core 的 dataset 面（WS）。布局不会轮询/HTTP 兜底。</td></tr>
+        <tr><td>新 home + 旧 <code>investHomeCards</code> 形状</td><td>动态注入 + 形状再证；缺字段按缺能力处理，不阻塞首页。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>14.3 既有契约的变化</h3>
+    <table>
+      <thead><tr><th>契约</th><th>变化</th><th>兼容策略</th></tr></thead>
+      <tbody>
+        <tr><td><code>readTabs</code></td><td>从“同 id 先到先得”改为“同 id 最低 priority 赢”</td><td>行为变化；现有 tab 的 priority 都是 0，结果不变；新增测试钉住遮蔽。</td></tr>
+        <tr><td><code>InvestHomeTabProps.search</code></td><td>恒为 <code>''</code>（旧“输入即过滤当前 tab”退役）</td><td>字段保留（不破坏类型）；文档标 deprecated；viben 面板不再依赖它。</td></tr>
+        <tr><td>默认 tab</td><td>home 提名 <code>discover</code></td><td>viben 的 <code>setDefaultTab('discover')</code> 仍有效（id 没变）；用户点过之后不被抢回。</td></tr>
+        <tr><td><code>InvestHomeRegistry</code></td><td>新增 <code>features</code>、<code>registerSearch</code></td><td>additive；旧插件不调用即可。</td></tr>
+        <tr><td><code>InvestWorkbenchServiceLike</code></td><td>新增可选 <code>data?: InvestDataApi</code>；<code>features</code> 加 <code>'datasets'</code></td><td>additive；home 用 <code>features.includes</code> 探测，不比较版本。</td></tr>
+        <tr><td><code>InvestSeam</code></td><td>新增 <code>provideDataset(s)</code> / <code>datasets()</code> / <code>homeDir</code></td><td>additive；provider 旧代码不调用即可。</td></tr>
+        <tr><td><code>InvestDataApi</code></td><td>客户端只有 <code>subscribe/refresh/peek/status</code>；<strong>没有 read</strong></td><td>新面，无旧消费者；宿主 read 路径与 HTTP 诊断仍在，页面不调用。</td></tr>
+        <tr><td>布局存储</td><td><code>layout.json</code> → SQLite <code>home.sqlite</code>；前端读走 WS 控制 dataset</td><td>新面，无旧数据迁移；首次读取给默认，首次保存写 revision 1。</td></tr>
+        <tr><td><code>market-stream</code></td><td>内部 socket 所有权抽成 <code>data-stream</code></td><td>公开 API（<code>subscribe</code> / <code>onStatus</code> / <code>connected</code> / <code>dispose</code>）保持不变；图表测试不改语义。</td></tr>
+        <tr><td>slot 名</td><td>新增 <code>discover</code> / <code>cards</code> / <code>card-details</code></td><td>旧 <code>tabs</code> 不变；新 slot 只在 home 声明后存在。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>14.4 版本与发布顺序</h3>
+    <ul>
+      <li><strong>core</strong>：minor（新增 dataset 面、<code>InvestSeam</code> 字段、<code>data</code> 能力）；不升 major，旧 provider 不改也能装。</li>
+      <li><strong>home</strong>：<code>0.2.0</code>（新增发现 tab、host 半、SQLite 布局 + 控制 dataset、slots、搜索、agent 动作；默认 tab、搜索与布局同步行为变化）。</li>
+      <li><strong>eastmoney</strong>：minor（新增 3 个 dataset + 3 张卡 + 详情组件）；peer 依赖 home ≥ 0.2、core ≥ 带 datasets 的版本。</li>
+      <li><strong>viben</strong>：minor（删除 discover/hot tab，并交付「今天炒什么」卡的 dataset + 卡片/详情；peer 依赖 home ≥ 0.2）；<strong>发布顺序：core → home → eastmoney → viben</strong>。反过来会出现“旧 home + 新 viben”没有发现/热榜 tab 的窗口。</li>
+      <li><strong>workbench</strong>：不加新包（东财、Viben、腾讯与新浪都已在 <code>apps/dsh-invest-workbench</code> 的依赖里）；只升版本。全球机会卡在腾讯包里、数据走新浪，不需要新增依赖。</li>
+    </ul>
+
+    <h3>14.5 文档更新</h3>
+    <ul>
+      <li><code>packages/dsh-invest-home/README.md</code>：新增发现 tab / slots / <code>investHomeCards</code> / <code>home.cards.*</code> / 布局 DB 与控制 dataset；旧的 tabs 章节保留。</li>
+      <li><code>packages/dsh-invest/README.md</code> + <code>COMPATIBILITY.md</code>：dataset 能力、<code>data</code> 字段、<code>InvestSeam</code> 新字段、<code>readTabs</code> 行为变化。</li>
+      <li><code>docs/architecture/06-plugin-contract.md</code>：补一节 dataset provider；<code>07-trust-and-roadmap.md</code> 的 M3 注明“发现页”是 home 内的 tab，不是新的 <code>sidebar.panellist</code> 页。</li>
+      <li><code>AGENTS.md</code>：仓库结构补 <code>docs/home/</code>；插件约定补“卡片 = 宿主元数据 + 客户端组件”。</li>
+    </ul>
+
+    <h3>14.6 回滚</h3>
+    <ul>
+      <li>发现面坏了 → <code>?dsh-invest-home=default</code>；不需要回滚版本。</li>
+      <li>东财 3 张卡出问题 → 在自定义首页里禁用它们；卸载东财则自动变占位。</li>
+      <li>dataset 面出问题 → home 显示“数据面不可用”；布局/静态卡仍可用；回滚 core 到无 dataset 的版本即可（home 会降级）。</li>
+      <li>布局 DB 坏了 → <code>home.cards.reset</code> 或弹窗“恢复默认”（重命名旧 DB 再重建）。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="files">
+    <h2><span class="n">15</span>模块落点</h2>
+    <p>
+      下面按包列“新增 / 修改 / 谁负责什么”。路径是设计落点，不是实现顺序；实现计划再拆步骤与验收。
+    </p>
+
+    <h3>15.1 core：<code>packages/dsh-invest</code></h3>
+    <table>
+      <thead><tr><th>文件</th><th>动作</th><th>职责</th></tr></thead>
+      <tbody>
+        <tr><td><code>src/shared/invest/dataset.ts</code></td><td>新增</td><td><code>DatasetProvider</code>（含 <code>control</code>）/ <code>DatasetInfo</code> / 上下文 / <code>canonicalParams</code> / 错误映射 / 常量（5s、2 KiB、512 KiB）。</td></tr>
+        <tr><td><code>src/host/invest/datasets/registry.ts</code></td><td>新增</td><td>provider 注册表：id 校验、all-or-nothing、disposer 身份、revision、撤销通知。</td></tr>
+        <tr><td><code>src/host/invest/datasets/read.ts</code></td><td>新增</td><td>read 缓存（TTL/单飞/负缓存/LRU）、<code>asOf</code>/<code>stale</code>、参数校验。</td></tr>
+        <tr><td><code>src/host/invest/datasets/hub.ts</code></td><td>新增</td><td>按 key 的 topic/sink、宿主轮询/订阅 source、5s 地板（数据）/0（控制）、5s 宽限、30s last、topic 上限、<code>refresh</code>、stats。</td></tr>
+        <tr><td><code>src/host/invest/datasets/routes.ts</code></td><td>新增</td><td><code>GET /dsh-invest/datasets/:id</code> / <code>GET /dsh-invest/datasets</code>；loopback/方法/错误映射。</td></tr>
+        <tr><td><code>src/host/invest/runtime.ts</code></td><td>修改</td><td><code>provideDataset(s)</code> / <code>datasets()</code> / <code>homeDir</code>；provider 撤销时通知 hub。</td></tr>
+        <tr><td><code>src/host/invest/index.ts</code></td><td>修改</td><td><code>InvestSeam</code> 暴露新方法；旧方法不动。</td></tr>
+        <tr><td><code>src/host/invest/hub/stream-channel.ts</code></td><td>修改</td><td><code>kind: 'dataset'</code> 分支；参数校验；dataset hub 的 sink；<code>refresh</code> 命令；错误帧。</td></tr>
+        <tr><td><code>src/index.ts</code></td><td>修改</td><td>注册 dataset 路由；health 的 datasets 段；feature <code>'datasets'</code>；<code>homeDir</code> 注入。</td></tr>
+        <tr><td><code>src/client/data-stream.ts</code></td><td>新增</td><td>页面唯一 WS 的所有者：连接/重连/状态/帧分派/重放；series 与 dataset/control 订阅；<code>refresh</code> 发送。</td></tr>
+        <tr><td><code>src/client/dataset-store.ts</code></td><td>新增</td><td>按 key 合并、refcount、1s 宽限、300ms 防抖、可见性暂停、断线保留旧值、<code>refresh</code> 命令、last 缓存、<code>useSyncExternalStore</code> 适配；<strong>无 HTTP/无轮询</strong>。</td></tr>
+        <tr><td><code>src/client/data-api.ts</code></td><td>新增</td><td><code>InvestDataApi</code>：subscribe/refresh/peek/status；canonical key；<strong>没有 read/HTTP</strong>。</td></tr>
+        <tr><td><code>src/client/chart/market-stream.ts</code></td><td>修改</td><td>改为 <code>data-stream</code> 的 series 门面；公开 API 不变；图表测试不改语义。</td></tr>
+        <tr><td><code>src/client/invest/types.ts</code> / <code>service.ts</code> / <code>index.ts</code></td><td>修改</td><td>WorkbenchService 增加 <code>data?</code>；feature <code>'datasets'</code>；type-only 出口增加 dataset/DataApi 类型。</td></tr>
+        <tr><td><code>tests/host/invest/datasets/*</code></td><td>新增</td><td>registry / read / hub / routes；地板、合并、宽限、上限、撤销。</td></tr>
+        <tr><td><code>tests/client/{data-stream,dataset-store,data-api}.spec.ts</code></td><td>新增</td><td>重连重放、refcount、防抖、可见性、断线保留旧值、无前端轮询、慢消费者。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>15.2 home：<code>packages/dsh-invest-home</code></h3>
+    <table>
+      <thead><tr><th>文件</th><th>动作</th><th>职责</th></tr></thead>
+      <tbody>
+        <tr><td><code>src/shared/catalog.ts</code></td><td>新增</td><td>期望目录 10 张（id / LocalizedText / 默认顺序与跨度 / dataset / provider）。host 与 client 共用；纯数据。</td></tr>
+        <tr><td><code>src/host/catalog.ts</code></td><td>新增</td><td>seed × 注册的合并；<code>available</code>/<code>reason</code> 计算；订阅通知。</td></tr>
+        <tr><td><code>src/host/layout-db.ts</code></td><td>新增</td><td>SQLite <code>home.sqlite</code>：单行 JSON + revision、事务 CAS、WAL/busy_timeout、损坏/缺失、重置重建。</td></tr>
+        <tr><td><code>src/host/layout-dataset.ts</code></td><td>新增</td><td><code>dsh-invest-home:layout</code> 控制 dataset：read 快照、subscribe 变更（DB + 卡片注册表）、<code>control: true</code>、无地板/缓存。</td></tr>
+        <tr><td><code>src/host/registry.ts</code></td><td>新增</td><td><code>InvestHomeCardsService</code>：register / cards / readLayout / setLayout / resetLayout / subscribe / subscribeLayout / features。</td></tr>
+        <tr><td><code>src/host/actions.ts</code></td><td>新增</td><td><code>home.cards.list/set/reset</code>；参数校验、码映射、title/args schema。</td></tr>
+        <tr><td><code>src/host/routes.ts</code></td><td>新增</td><td><code>PUT /layout</code>（UI 保存）、<code>POST /reset</code>、<code>GET /health</code>；<code>GET /layout</code> 仅诊断；loopback、body 上限、409。</td></tr>
+        <tr><td><code>src/index.ts</code></td><td>修改</td><td>host 半：建服务、provide <code>investHomeCards</code>、动态注入 webServer/investActions/invest。</td></tr>
+        <tr><td><code>src/client/slots.ts</code></td><td>修改</td><td>priority-aware <code>readTabs</code>；<code>readSurface</code> / <code>readComponents</code>；二次挂载守卫。</td></tr>
+        <tr><td><code>src/client/discover/shell.tsx</code></td><td>新增</td><td>发现面 slot 选择、详情栈、Esc/焦点/滚动、<code>?dsh-invest-home=default</code>。</td></tr>
+        <tr><td><code>src/client/discover/container.tsx</code></td><td>新增</td><td>期望目录 × 布局 × masonry；卡槽测量；末尾「自定义首页」；空态。</td></tr>
+        <tr><td><code>src/client/discover/card-frame.tsx</code></td><td>新增</td><td>标题/点击/焦点/拖拽把手/状态点；body 插槽。</td></tr>
+        <tr><td><code>src/client/discover/customize-dialog.tsx</code></td><td>新增</td><td>开关 / 上下移 / 跨度 / 恢复默认 / 保存冲突。</td></tr>
+        <tr><td><code>src/client/discover/search-overlay.tsx</code></td><td>新增</td><td>搜索浮层、combobox/listbox、默认 catalog provider、search protocol。</td></tr>
+        <tr><td><code>src/client/discover/detail-stack.tsx</code></td><td>新增</td><td>详情组件 slot、push/pop、返回、数据视图。</td></tr>
+        <tr><td><code>src/client/discover/use-card-data.ts</code></td><td>新增</td><td>300ms 防抖、IO、页面可见性、store 订阅、五态映射、10s 超时、<code>refresh</code>；无 HTTP/轮询。</td></tr>
+        <tr><td><code>src/client/discover/use-layout.ts</code></td><td>新增</td><td>订阅 <code>dsh-invest-home:layout</code> 控制 dataset；首帧快照、变更推送；无 3s 轮询/HTTP GET。</td></tr>
+        <tr><td><code>src/client/index.tsx</code></td><td>修改</td><td>声明三个新 slot；注册内建 discover tab（priority -1）与默认发现面（priority 1000）；提供 <code>investHome</code> 扩展（features/search/subscribeLayout/saveLayout）。</td></tr>
+        <tr><td><code>src/client/service.ts</code> / <code>src/index.ts</code></td><td>修改</td><td>导出卡片/发现面/搜索/host 注册类型；slot 名字面量类型；严格 type-only。</td></tr>
+        <tr><td><code>src/client/i18nZh.ts</code> / <code>i18nEn.ts</code> / <code>styles.ts</code></td><td>修改</td><td>新文案（每个状态都有）；<code>.dsh-invest-home-*</code> 类名；容器查询；减弱动效。</td></tr>
+        <tr><td><code>tests/host/{catalog,layout-db,layout-dataset,registry,actions,routes}.spec.ts</code></td><td>新增</td><td>SQLite CAS、损坏/重建、控制 dataset 推送、合并、409、loopback、动作。</td></tr>
+        <tr><td><code>tests/client/discover/*.spec.tsx</code></td><td>新增</td><td>tab 遮蔽、发现面替换、masonry、拖拽、弹窗、详情、搜索、五态、a11y。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>15.3 eastmoney：<code>integrations/dsh-invest-provider-eastmoney</code></h3>
+    <table>
+      <thead><tr><th>文件</th><th>动作</th><th>职责</th></tr></thead>
+      <tbody>
+        <tr><td><code>src/shared/datasets.ts</code></td><td>新增</td><td>3 个 dataset id、params 形状、载荷类型、展示文案。</td></tr>
+        <tr><td><code>src/host/datasets.ts</code></td><td>新增</td><td><code>read</code> 实现：HTTP、串行化、429/空响应映射、解析成稳定载荷。</td></tr>
+        <tr><td><code>src/client/cards/hot-stocks.tsx</code> 等</td><td>新增</td><td>3 张卡的 body、空/错/加载态、行点击；详情组件。</td></tr>
+        <tr><td><code>src/index.ts</code></td><td>修改</td><td>host：动态注入 <code>invest</code> → <code>provideDatasets</code>；<code>investHomeCards</code> → 注册 3 张卡。</td></tr>
+        <tr><td><code>src/client/index.tsx</code></td><td>新增</td><td>client：<code>ctx.slots.inject</code> → cards / card-details；locale 字典；样式。</td></tr>
+        <tr><td><code>tests/host/datasets.spec.ts</code> / <code>tests/client/cards.spec.tsx</code></td><td>新增</td><td>fixture 解析、五态、价格格式化、点击。</td></tr>
+      </tbody>
+    </table>
+
+    <div class="callout callout--warn">
+      <p><strong>东财目前是 host-only 插件：</strong>它只有 <code>src/index.ts</code>，<code>package.json</code> 没有 <code>dsh.client</code> /
+      <code>exports["./client"]</code>，构建也只有 host 半。要让它发卡片，必须把它升级成<strong>双半插件</strong>：
+      新增 <code>src/client/index.tsx</code>、client 构建（ModuleLoader banner/footer）、<code>dsh.client</code> 与 <code>exports["./client"]</code>、
+      <code>react</code> / <code>react-dom</code> 的 optional peer、<code>files</code> 里的 <code>lib/client.js</code>、
+      verify 的 loader id 检查。这不是“加一个文件”，是打包形态变化；也是“卡片跟着数据源插件走”的真实成本。</p>
+    </div>
+
+    <h3>15.4 viben：<code>integrations/dsh-invest-provider-viben</code></h3>
+    <table>
+      <thead><tr><th>文件</th><th>动作</th><th>职责</th></tr></thead>
+      <tbody>
+        <tr><td><code>src/client/index.tsx</code></td><td>修改</td><td>删除 discover tab；保留 account 与 3 个 tab；可选 search provider。</td></tr>
+        <tr><td><code>tests/client/apply.spec.tsx</code></td><td>修改</td><td>断言只注册 3 个 tab；登录协议仍在；旧 discover 不再注册。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>15.5 公共类型出口</h3>
+    <ul>
+      <li><code>dsh-invest-home</code>（host）：<code>HomeCardRegistration</code>、<code>HomeCardTarget</code>、<code>HomeCardView</code>、<code>HomeLayoutSnapshot</code>、<code>HomeLayoutPatch</code>、<code>InvestHomeCardsService</code>。</li>
+      <li><code>dsh-invest-home/client/service</code>（type-only）：<code>HomeCardProps</code>、<code>HomeCardData</code>、<code>HomeCardDetailProps</code>、<code>HomeCardView</code>、<code>InvestHomeSearchProvider</code>、<code>HomeSearchResult</code>、slot 名字面量类型。</li>
+      <li><code>dsh-invest</code>（host）：<code>DatasetProvider</code>、<code>DatasetInfo</code>、<code>DatasetReadContext</code>、<code>DatasetSubscribeContext</code>、<code>DatasetSubscription</code>。</li>
+      <li><code>dsh-invest/client/service</code>（type-only）：<code>InvestDataApi</code>（无 read）、<code>DatasetEvent</code>、<code>DataError</code>。<code>DatasetResult</code> 只在宿主读路径/诊断类型里。</li>
+      <li><strong>硬约束</strong>：<code>client/service</code> 里不许出现值导出；provider 产物里不许出现运行期 <code>dsh-invest</code> / <code>dsh-invest-home</code>。</li>
+      <li><strong><code>LocalizedText</code> 要先出口</strong>：它现在只在核心的 <code>shared/locale.ts</code> 里，没有从 <code>dsh-invest</code> / <code>dsh-invest/client/service</code> 导出。新契约（卡片 name/description、dataset title/description）要用它，先把 <code>export type { LocalizedText }</code> 加到核心的类型出口；home 的卡片类型 re-export 同一个类型，避免两套同形别名漂移。</li>
+    </ul>
+    <div class="callout callout--warn">
+      <p><strong>一个当前就存在的打包缺口：</strong>home 的 <code>build</code> 只跑 esbuild，产物里没有 <code>lib/client/service.d.ts</code>，
+      但 <code>package.json</code> 的 <code>exports["./client/service"].types</code> 已经指向它；根 <code>exports["."]</code> 也没有 <code>types</code>。
+      工作区里的 provider 靠 tsconfig <code>paths</code> 指向源码，所以现在不疼；一旦按 npm 包装到外部工程，新卡片/搜索类型会“声明了但解析不到”。
+      落地时照核心的 <code>scripts/build-types.mjs</code> 补一个 <code>build-types</code>，把 <code>lib/**/*.d.ts</code> 加进 <code>files</code>，
+      并给根 <code>exports["."]</code> 补 <code>types</code>。这不是本设计的产物，是实现前必须补的底座。</p>
+    </div>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="verify">
+    <h2><span class="n">16</span>验证矩阵</h2>
+    <p>
+      只跑受影响包的测试（仓库约定：不跑全量）。单元测试断言<strong>行为</strong>（返回值、注册表、渲染、状态），
+      不断言日志文本；e2e 用真实 DSH 页面并亲自看截图。
+    </p>
+
+    <h3>16.1 单元 / 集成</h3>
+    <table>
+      <thead><tr><th>层</th><th>要钉住的行为</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>core · dataset registry</td>
+          <td>id 规则；同 id 抛错；一批里一个坏 id 整批拒绝；disposer 只删自己；撤销触发 hub drop；<code>datasets()</code> 元数据稳定。</td>
+        </tr>
+        <tr>
+          <td>core · read</td>
+          <td>TTL 内只打一次；并发单飞；失败负缓存；刷新失败回旧值 + <code>stale</code>；参数 canonical（键序不同落同 key）；超 2 KiB/深 8 拒绝；载荷超限拒绝。</td>
+        </tr>
+        <tr>
+          <td>core · hub</td>
+          <td>首帧立即（不被 5s 合并延迟）；第二帧 ≥5s；同 key 一个 source；最后一个 sink 走后 5s 才 stop；5s 内回来复用；<code>last</code> 30s 后清理；provider 推快只放最新；慢 sink 不堆积；撤销发 down。</td>
+        </tr>
+        <tr>
+          <td>core · stream-channel</td>
+          <td><code>kind</code> 缺省按 market；dataset 帧 ack/frame/status/error；坏 dataset/params 只回 error 不断连接；<code>bufferedAmount</code> 高水位返回 false；socket 关闭停全部订阅。</td>
+        </tr>
+        <tr>
+          <td>core · client store</td>
+          <td>同 key 一个 WS 订阅、N listener；最后一个走后 1s 发 unsubscribe；1s 内回来复用；300ms 防抖；隐藏暂停/可见恢复；断线保留旧值、不轮询；重连重放；last 命中先出旧值；慢消费者只留最新。</td>
+        </tr>
+        <tr>
+          <td>home · host</td>
+          <td>seed × 注册合并；同 id 覆盖 seed；新卡追加；未知行保留；<code>available/reason</code>；布局读/写/重置；revision 自增；<code>baseRevision</code> 冲突；损坏不覆盖；原子写；HTTP loopback/方法/body/409；动作参数与码。</td>
+        </tr>
+        <tr>
+          <td>home · client</td>
+          <td>内建 discover(-1) 遮蔽旧 viben discover(0)；发现面 1000 兜底、0 赢、卸载回落；<code>?dsh-invest-home=default</code>；masonry 跨度测量；拖拽提交/回滚；弹窗保存/409/只读；详情 push/pop/滚动/焦点；搜索五态与键盘；五态文案；i18n 奇偶；样式命名空间。</td>
+        </tr>
+        <tr>
+          <td>eastmoney</td>
+          <td>3 个 dataset 的 fixture 解析；空/错/价格格式化；卡片五态；行点击 open；没有直连上游（用 EgressPort 替身）。</td>
+        </tr>
+        <tr>
+          <td>viben</td>
+          <td>只注册 3 个 tab；account 协议仍在；旧 discover 不再注册。</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>16.2 e2e（真实页面）</h3>
+    <ol>
+      <li>打开投资面板 → 首页 → 发现 tab：10 张真卡 +「自定义首页」，没有待安装位置；截图确认无横向溢出、窄栏一列。</li>
+      <li>点热门股票 → 详情 push；返回 → 滚动位置恢复；Esc 同样返回。</li>
+      <li>自定义首页：关掉涨停聚焦、把热门板块上移到第一、把热门股票设为 2 列；保存 → 另一个已打开页面无需刷新立即重排 → 刷新 → 仍在；<code>home.cards.list</code> 看到同样顺序与开关。</li>
+      <li>agent 调 <code>home.cards.set</code> → 控制 dataset 推送新快照，页面立即重排，无需刷新。</li>
+      <li>切到关注 tab → 1s 后 dataset 订阅释放（用 health 的 sinks 计数断言）；切回 → 5s 内复用。</li>
+      <li>停掉上游/断网 → 卡片显示旧值 + stale + 重试；WS 状态条“正在重连”；前端不发 HTTP；恢复后自动回 ready。</li>
+      <li>卸载东财 → 3 张真卡变占位，页面不白屏；重装 → 恢复。</li>
+      <li>注册一个测试发现面（priority 0）→ 内容被替换；卸载 → 回落；<code>?dsh-invest-home=default</code> 强制默认。</li>
+      <li>搜索“茅台” → 结果 → Enter 打开标的详情；Esc 关闭；目录 warming 时显示“正在准备”而不是“没有结果”。</li>
+      <li>键盘走一遍：Tab 到卡片标题 → Enter 打开；把手 → 空格打开弹窗；弹窗上下移/开关/保存。</li>
+    </ol>
+
+    <h3>16.3 性能 / 资源断言</h3>
+    <ul>
+      <li>一个页面只有一条 <code>/dsh-invest/stream</code> WS（图表 + 卡片 + 详情共享）。</li>
+      <li>同一 dataset+params 在 N 张卡上只产生 1 条 WS 订阅、1 个上游 source。</li>
+      <li>发现 tab 不活跃 / 页面隐藏时没有前端定时器或 HTTP 请求；宿主 poller 在 1→0 宽限后停；恢复后等 WS 帧/重放。</li>
+      <li>10 张卡的页面，5s 内最多 3 个上游请求（首批 3 张真卡），不是 10 个；浏览器侧 0 个 HTTP read。</li>
+      <li>慢消费者（<code>bufferedAmount</code> 高）不导致宿主内存增长；<code>dropped/coalesced</code> 有计数。</li>
+    </ul>
+
+    <h3>16.4 命令</h3>
+    <pre><code># 受影响包，逐个跑；不要从根跑全量
+pnpm --filter dsh-invest exec vitest run tests/host/invest/datasets tests/client/dataset-store.spec.ts
+pnpm --filter dsh-invest-home run check:all
+pnpm --filter dsh-invest-provider-eastmoney run check:all
+pnpm --filter dsh-invest-provider-viben run check:all
+
+# e2e：按仓库的隔离 DSH 流程，跑单条 story，不跑全量
+pnpm exec playwright test e2e/home-discover.spec.ts</code></pre>
+
+    <h3>16.5 验收清单</h3>
+    <ul>
+      <li>发现 tab 默认可见，10 个位置（9 真 + 1「待安装数据源」）与末尾按钮都在。</li>
+      <li>卡片名/描述/可用性在 <code>home.cards.list</code> 里可读；agent 能开关、排序、改跨度。</li>
+      <li>价格 5s 级刷新（宿主轮询）；切页 1s 内退订；同 key 合并；断线保留旧值 + stale + 重连重放；前端无轮询。</li>
+      <li>卡片详情 push/pop；搜索可用；键盘可达。</li>
+      <li>发现面可被下游替换；卸载回落；逃生口有效。</li>
+      <li>每个失败态有文本与重试；没有假数据、没有转圈到底。</li>
+      <li>旧 viben 的 discover 不炸；旧 core 降级为“数据面不可用”。</li>
+      <li>只跑受影响包的测试；核心不被打进 provider 产物；无 CDN。</li>
+    </ul>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="scope">
+    <h2><span class="n">17</span>首批交付与后续</h2>
+
+    <h3>17.1 首批（这轮）</h3>
+    <table>
+      <thead><tr><th>卡片</th><th>内容</th><th>详情</th><th>数据</th></tr></thead>
+      <tbody>
+        <tr><td><strong>今天炒什么</strong></td><td>最多 8 条社区动态：排名 / 标题（正文首行）+ 作者 / 点赞热度 / 代码 chip（6 位 A 股代码开东财标的详情）；整卡点击进详情。</td><td>完整列表（最多 20 条）+ 正文其余行 + 「打开原文」</td><td><code>viben:today</code>，Viben 动态流 <code>api/moments/feed?feed_type=latest</code>，60s 轮询</td></tr>
+        <tr><td><strong>热门股票</strong></td><td>8–10 行：排名 / 名称 / 代码 / 价格 / 涨跌幅 / 成交额；整卡点击进详情，行内点击进标的详情。</td><td>扩展列表 + 排序 + 点击行</td><td><code>eastmoney:hot-stocks</code>，宿主 5s 轮询</td></tr>
+        <tr><td><strong>热门板块</strong></td><td>5–6 行：板块 / 涨跌幅 / 领涨股 / 资金；点击进板块详情。</td><td>板块列表 + 成分入口（后续）</td><td><code>eastmoney:hot-sectors</code>，宿主 5s 轮询</td></tr>
+        <tr><td><strong>涨停聚焦</strong></td><td>涨停数 + 5 行涨停池（连板/时间/原因）；跌停/炸板统计留到后续数据扩展；点击进详情。</td><td>涨停池 + 连板</td><td><code>eastmoney:limit-up</code>，宿主 5s 轮询</td></tr>
+        <tr><td><strong>暗盘资金</strong></td><td>6 行，表头与数据行对齐（名称+代码 / 涨跌幅 / 主力净流入（亿/万）/ 主力净占比）；底部「查看更多」与整卡点击都进详情，行内点击进标的详情。</td><td>扩展列表 + 排序 + 点击行</td><td><code>eastmoney:capital-flow</code>，宿主 5s 轮询</td></tr>
+        <tr><td><strong>成交趋势</strong></td><td>最新两市成交额 + 日期 + 相对前一交易日变化 + 近 30 个交易日的柱状走势；整卡点击进详情。</td><td>放大走势图 + 逐日列表（日期 / 成交额 / 较前日，新在前）</td><td><code>tencent:turnover</code>，腾讯 <code>newfqkline</code> 日线（沪 + 深按日相加），60s 轮询</td></tr>
+        <tr><td><strong>全球机会</strong></td><td>七个资产（上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦特 / 纽约金）的<strong>带表头行情台账</strong>：全球指数 / 商品两组，表头 + 每行名称 + 最新价 + 涨跌额/涨跌幅（窄卡收起涨跌额）；顶部一句涨跌家数，底部「更新于 + 数据来源：新浪财经」；<strong>没有标的行</strong>（这些指数/商品不是可打开的标的），整卡点击进详情。</td><td>八列表（多出今开 / 最高 / 最低 / 行情时间；缺失画「—」）</td><td><code>sina:global</code>，新浪 <code>hq.sinajs.cn</code> 全球快照，10s 轮询；卡片在腾讯包里，dataset 不带参数</td></tr>
+        <tr><td><strong>财经日历</strong></td><td>6 个即将发布的事件：日期/时间 + 事件 + 重要度 + 地区 + 公布值/预期/前值（值已含单位）；事件有原文页（华尔街见闻 <code>uri</code>）时标题是链接，点它开新标签页，行/整卡点击仍进详情；第一条有前瞻的行画前瞻正文（<code>foresight</code>，截两行），底部的数据来源标注华尔街见闻。</td><td>近期事件表（最多 20 行，前值/预期/实际，每行带前瞻正文）</td><td><code>eastmoney:calendar</code>，华尔街见闻 <code>macrodatas</code>，60s 轮询</td></tr>
+        <tr><td><strong>并购重组</strong></td><td>6 个最近披露的并购重组事件：日期 / 交易标的 / 进展 / 金额（上游万元已换算成元，亿/万缩写）；标的下方画「上市公司 名称 代码」按钮（<code>code</code> + <code>listedName</code>），点它进该标的详情；交易标的本身不挂动作（未必上市），整卡点击进详情。</td><td>近期事件表（最多 20 行，含股票代码/买方/进展/金额）</td><td><code>eastmoney:ma</code>，东财数据中心 <code>RPTA_WEB_BGCZMX</code>，60s 轮询</td></tr>
+        <tr><td><strong>数据中心</strong></td><td><strong>静态入口</strong>（没有 dataset）：公告 / 研报 / 数据 / 资讯四个入口，每行都是原生按钮；没有标的行，整卡与入口都切到行情页（<code>market</code>）。</td><td>无（不注册详情，不走详情栈）</td><td>无（静态卡片，不订阅数据）</td></tr>
+      </tbody>
+    </table>
+    <p>
+      “10 张真数据 + 0 个占位”与“卡片跟着数据源插件走”在这里是同一件事的两面：
+      <strong>实现</strong>写 Viben 插件交付的 1 张（今天炒什么，上游是 Viben 的动态流 <code>latest</code>）、东财插件交付的 7 张（财经日历数据来源华尔街见闻，不是东财主机；数据中心是静态入口，没有 dataset）与腾讯插件交付的 2 张（成交趋势，上游是腾讯公开日线；全球机会，数据来自新浪的 <code>sina:global</code>）；<strong>布局</strong>仍按 10 个位置开箱。没有数据源插件时占位仍会显示，那是“插件没装”的降级，不是本版留了空位。
+    </p>
+
+    <h3>17.2 明确不做</h3>
+    <ul>
+      <li>不做绝对画布、缩放、碰撞、任意 x/y。</li>
+      <li>不做每卡上游 WS；首批只有宿主 5s 轮询（前端不轮询）。</li>
+      <li>不做跨设备 / 跨工作区布局同步。</li>
+      <li>不做 dataset 凭据 / 私有数据 / 账户数据。</li>
+      <li>不做用户可选发现面（只做优先级遮蔽 + URL 逃生口）。</li>
+      <li>不做卡片市场 / 卡片安装页。</li>
+      <li>不做“每张卡独立刷新间隔”（v1 统一 5s 地板）。</li>
+    </ul>
+
+    <h3>17.3 后续路线</h3>
+    <ol>
+      <li><strong>上游 WS</strong>：有真实 WS 的源实现 <code>subscribe</code>；页面协议/store/卡片不变。</li>
+      <li><strong>自由画布</strong>：在 masonry 之外加 <code>mode: 'canvas'</code>（x/y/w/h + 拖拽缩放 + 碰撞）；布局文档加版本迁移；管理弹窗保留。</li>
+      <li><strong>UI 写入也走 WS</strong>：现在保存布局是一次 HTTP <code>PUT</code>；如果要求前端完全只用 WS，加一条 <code>home.layout.set</code> command 帧，存储/控制 dataset 不动。</li>
+      <li><strong>用户可选发现面</strong>：如果“自动接管”让用户困惑，加一个 <code>surface</code> 偏好（默认 auto）。</li>
+      <li><strong>凭据维度</strong>：dataset 的私有流按 <code>(dataset, credentialId, workspace)</code> 隔离，不跨账户扇出。</li>
+      <li><strong>跨设备</strong>：只有确认需要时才做；先把本地 revision 与导出/导入做稳。</li>
+      <li><strong>卡片市场</strong>：一个“可用卡片”的发现页，复用同一份期望目录与 provider 元数据。</li>
+    </ol>
+
+    <h3>17.4 留给你的问题（不阻塞本轮）</h3>
+    <ol>
+      <li><strong>自动接管 vs 用户选择</strong>：现在装了发现面插件就自动接管。如果实际使用中觉得“太主动”，下一步加 surface 偏好，不改数据面。</li>
+      <li><strong>搜索目录范围</strong>：默认全 venue；要不要只搜“已装数据源”？现在全搜，结果里标 venue。</li>
+      <li><strong>卡片“最后更新”时间</strong>：现在只在 stale 时提示；要不要每张卡都显示 <code>asOf</code>？会增加视觉噪声。</li>
+      <li><strong>agent 是否需要 <code>home.surface.reset</code></strong>：现在只有 URL 逃生口；如果 agent 需要帮用户修“插件把首页搞坏了”，再加动作。</li>
+      <li><strong>布局写是否也走 WS</strong>：现在读走控制 dataset、写走一次 HTTP PUT；如果要求“前端只用 WS”，再加 command 帧。</li>
+      <li><strong>控制 dataset 是否独立成一种通道</strong>：现在它复用 dataset 面（<code>control: true</code>）；如果控制流变多（surface 切换、主题），再考虑独立的 control 通道。</li>
+    </ol>
+  </section>
+
+  <!-- ============================================================= -->
+  <section id="appendix">
+    <h2><span class="n">A</span>附录：JSON / 帧 / 类型</h2>
+
+    <h3>A.1 布局 DB / WS 快照 / 写命令</h3>
+    <p>
+      UI <strong>读</strong>布局：订阅 <code>dsh-invest-home:layout</code> 控制 dataset，首帧与变更都是
+      <code>HomeLayoutSnapshot</code>。<strong>写</strong>布局：用户保存发一次 <code>PUT</code>；agent 走 <code>home.cards.*</code>。
+      <code>GET /layout</code> 只留给诊断/curl，页面不调用；没有轮询。
+    </p>
+    <pre><code>-- DB（SQLite，见 §7.2）：单行 home_layout(id=1, revision, cards JSON, updated_at)
+
+-- 诊断（页面不调用）
+GET /dsh-invest-home/layout
+200 {
+  "ok": true,
+  "data": {
+    "revision": 7,
+    "persisted": true,
+    "status": "ready",                       // ready | unavailable
+    "cards": [
+      { "id": "viben:today", "enabled": true, "span": 2 },
+      { "id": "eastmoney:hot-stocks", "enabled": true, "span": 2 }
+    ],
+    "catalog": [
+      {
+        "id": "eastmoney:hot-stocks",
+        "name": { "zh": "热门股票", "en": "Hot stocks" },
+        "description": { "zh": "按人气排序的 A 股列表", "en": "Most-followed A-share stocks" },
+        "available": true,
+        "reason": null,
+        "provider": "eastmoney",
+        "dataset": { "id": "eastmoney:hot-stocks", "params": { "limit": 20 } },
+        "target": "detail"
+      }
+    ]
+  }
+}
+
+PUT /dsh-invest-home/layout
+{ "baseRevision": 7, "order": ["eastmoney:hot-stocks", "..."], "cards": { "eastmoney:limit-up": { "enabled": false } } }
+200 { "ok": true, "data": { "revision": 8, "cards": [ ... ] } }
+409 { "ok": false, "code": "stale-revision", "message": "布局已被别处修改", "revision": 8 }
+
+POST /dsh-invest-home/layout/reset
+{ "baseRevision": 8 }        // 可省略
+200 { "ok": true, "data": { "revision": 9, "cards": [ ... ] } }
+
+-- UI 读（真正的页面路径）
+WS subscribe { "kind": "dataset", "dataset": "dsh-invest-home:layout", "params": {} }
+WS frame     { "payload": &lt;HomeLayoutSnapshot&gt;, "asOf": ... }
+-- 之后每次 PUT/agent 写入、卡片注册表变化，都推一帧同形状的快照</code></pre>
+
+    <h3>A.2 WebSocket 帧</h3>
+    <pre><code>// —— 市场（现有；kind 可省略）——
+{ "op": "subscribe", "id": "bar-1", "kind": "market", "venue": "binance", "symbol": "BTCUSDT", "timeframe": "1m", "channel": "bars" }
+{ "op": "frame", "id": "bar-1", "bar": { "time": 1763500000000, "open": 1, "high": 2, "low": 0.5, "close": 1.5, "volume": 10 }, "closed": false }
+
+// —— dataset ——
+{ "op": "subscribe", "id": "ds-1", "kind": "dataset", "dataset": "eastmoney:hot-stocks", "params": { "limit": 20 } }
+{ "op": "subscribed", "id": "ds-1" }
+{ "op": "frame", "id": "ds-1", "payload": { "rows": [ ... ] }, "asOf": 1763500000000 }  // 可选 "stale": true
+{ "op": "status", "id": "ds-1", "state": "retrying" }
+{ "op": "error", "id": "ds-1", "code": "rate-limited", "message": "上游限速，5 秒后重试" }
+{ "op": "refresh", "id": "ds-1" }             // 用户点重试；宿主重读，不是前端轮询
+{ "op": "unsubscribe", "id": "ds-1" }
+
+// —— 控制 dataset：布局 ——
+{ "op": "subscribe", "id": "home-1", "kind": "dataset", "dataset": "dsh-invest-home:layout", "params": {} }
+{ "op": "subscribed", "id": "home-1" }
+{ "op": "frame", "id": "home-1", "payload": { "revision": 7, "persisted": true, "status": "ready", "cards": [ ... ], "catalog": [ ... ] }, "asOf": 1763500000000 }
+
+// —— 连接级 ——
+{ "op": "hello", "sessionId": "s-123" }       // 客户端自报会话；宿主解析工作区</code></pre>
+
+    <h3>A.3 关键类型</h3>
+    <pre><code>// —— core：dataset ——
+type DatasetErrorCode =
+  | 'bad-request' | 'no-provider' | 'not-covered' | 'rate-limited'
+  | 'upstream-error' | 'malformed-source' | 'storage-unavailable' | 'not-implemented';
+
+interface DatasetProvider {
+  readonly id: string;
+  readonly title: LocalizedText;
+  readonly description?: LocalizedText;
+  readonly params?: ActionArgsSchema;
+  read(ctx: DatasetReadContext): Promise&lt;unknown&gt;;
+  subscribe?(ctx: DatasetSubscribeContext, emit: (data: unknown) =&gt; void): DatasetSubscription;
+  classifyError?(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined;
+  readonly control?: true;                   // 布局这类控制数据：无 5s 地板、无读缓存
+  readonly minIntervalMs?: number;           // 数据 dataset 下限 5000；control 为 0
+  readonly cacheTtlMs?: number;              // 数据 dataset 默认 5000；control 为 0
+  readonly maxBytes?: number;
+}
+
+// host read path / 诊断；不是客户端 API
+type DatasetResult =
+  | { readonly ok: true; readonly value: unknown; readonly asOf: number; readonly stale?: true }
+  | { readonly ok: false; readonly error: DataError };
+
+// 客户端：只有 WS
+interface InvestDataApi {
+  subscribe(
+    dataset: string,
+    params: unknown,
+    onData: (event: DatasetEvent) =&gt; void,
+    onError?: (error: DataError) =&gt; void,
+  ): () =&gt; void;
+  refresh(dataset: string, params?: Readonly&lt;Record&lt;string, unknown&gt;&gt;): void;
+  peek(dataset: string, params?: Readonly&lt;Record&lt;string, unknown&gt;&gt;): DatasetEvent | undefined;
+  status(): 'live' | 'retrying' | 'down';
+}
+
+// —— home：卡片 ——
+interface HomeCardRegistration {
+  readonly id: string;
+  readonly name: LocalizedText;
+  readonly description: LocalizedText;
+  readonly defaultOrder?: number;
+  readonly defaultSpan?: 1 | 2;
+  readonly dataset?: { readonly id: string; readonly params?: Readonly&lt;Record&lt;string, unknown&gt;&gt; };
+  readonly target?: HomeCardTarget;
+}
+
+interface HomeCardView extends HomeCardRegistration {
+  readonly available: boolean;
+  readonly reason?: 'no-provider' | 'dataset-missing' | null;
+  readonly provider?: string;
+  readonly enabled: boolean;
+  readonly position: number;
+  readonly span: 1 | 2;
+}
+
+interface HomeLayoutSnapshot {
+  readonly revision: number;
+  readonly persisted: boolean;
+  readonly status: 'ready' | 'unavailable';
+  readonly cards: readonly { readonly id: string; readonly enabled: boolean; readonly span: 1 | 2 }[];
+  readonly catalog: readonly HomeCardView[];
+}
+
+// —— home：搜索 ——
+interface InvestHomeSearchProvider {
+  readonly id: string;
+  readonly order?: number;
+  label(): string;
+  search(query: string, signal: AbortSignal): Promise&lt;readonly HomeSearchResult[]&gt;;
+}</code></pre>
+
+    <h3>A.4 错误映射</h3>
+    <table>
+      <thead><tr><th>来源</th><th>码</th><th>HTTP / 帧</th><th>卡片</th></tr></thead>
+      <tbody>
+        <tr><td>参数坏 / 太大</td><td><code>bad-request</code></td><td>400 / <code>error</code></td><td>“参数不合法”+ 重试（通常是插件 bug）</td></tr>
+        <tr><td>dataset 未注册 / 被卸载</td><td><code>no-provider</code></td><td>503 / <code>error</code></td><td>“数据源未安装”+ 占位</td></tr>
+        <tr><td>provider 不覆盖这组参数</td><td><code>not-covered</code></td><td>404 / <code>error</code></td><td>“这个源没有这项数据”</td></tr>
+        <tr><td>上游 429</td><td><code>rate-limited</code></td><td>429 / <code>error</code></td><td>“上游限速，稍后重试”+ <code>retryAfterMs</code></td></tr>
+        <tr><td>上游 5xx / 解析失败 / 超时</td><td><code>upstream-error</code></td><td>502 / <code>error</code></td><td>“行情暂时取不到”+ 重试</td></tr>
+        <tr><td>用户文件源坏</td><td><code>malformed-source</code></td><td>502 / <code>error</code></td><td>“数据源格式不对”+ 去修配置</td></tr>
+        <tr><td>本地存储不可用</td><td><code>storage-unavailable</code></td><td>503 / <code>error</code></td><td>“本地存储不可用”+ 重试</td></tr>
+        <tr><td>实现没做</td><td><code>not-implemented</code></td><td>501 / <code>error</code></td><td>“这个源还没实现”</td></tr>
+      </tbody>
+    </table>
+
+    <h3>A.5 既有契约的差异清单</h3>
+    <table>
+      <thead><tr><th>契约</th><th>新增 / 变化</th><th>是否破坏</th></tr></thead>
+      <tbody>
+        <tr><td><code>InvestSeam</code></td><td><code>provideDataset</code> / <code>provideDatasets</code> / <code>datasets()</code> / <code>homeDir</code></td><td>否（additive）</td></tr>
+        <tr><td><code>InvestWorkbenchServiceLike</code></td><td><code>data?: InvestDataApi</code>；features 加 <code>'datasets'</code></td><td>否（可选）</td></tr>
+        <tr><td><code>InvestHomeRegistry</code></td><td><code>features</code> / <code>registerSearch</code> / <code>subscribeLayout</code> / <code>saveLayout</code></td><td>否（additive）</td></tr>
+        <tr><td><code>InvestDataApi</code></td><td>client 只有 <code>subscribe/refresh/peek/status</code>；无 <code>read</code></td><td>新面；宿主 read 路径/诊断仍在</td></tr>
+        <tr><td>布局存储</td><td><code>layout.json</code> → SQLite <code>home.sqlite</code>；读走 <code>dsh-invest-home:layout</code> 控制 dataset</td><td>新面；无旧数据迁移</td></tr>
+        <tr><td>布局同步</td><td>3s 前端轮询 → WS 控制推送；<code>GET /layout</code> 仅诊断</td><td>是（行为变化；无轮询）</td></tr>
+        <tr><td><code>readTabs</code></td><td>同 id 改按最低 priority</td><td>是（行为变化，priority 全 0 时结果不变）</td></tr>
+        <tr><td><code>InvestHomeTabProps.search</code></td><td>恒为 <code>''</code></td><td>类型不变，行为废弃</td></tr>
+        <tr><td><code>market-stream</code></td><td>内部 socket 所有权移到 <code>data-stream</code></td><td>否（公开 API 不变）</td></tr>
+        <tr><td><code>dsh-invest-home</code> slots</td><td>新增 discover / cards / card-details</td><td>否（tabs 不变）</td></tr>
+      </tbody>
+    </table>
+
+    <hr>
+    <p class="footnote">
+      这份文档是设计，不是实现合同。批准后再拆实现计划（步骤 / 验收 / 发布顺序）。
+      设计里所有“我定”的细节都可以在实现前推翻；所有“你定”的决定如果要改，会连带改 §3 / §6 / §7 / §8 的对应段落。
+    </p>
+  </section>
+
+</main>
+</div>
+<button class="topbtn" type="button" id="to-top" aria-label="回到顶部">↑</button>
+<script>
+(() => {
+  const root = document.documentElement;
+  const toggle = document.getElementById('theme-toggle');
+  const top = document.getElementById('to-top');
+  let stored = null;
+  try { stored = localStorage.getItem('dsh-home-doc-theme'); } catch { stored = null; }
+  if (stored === 'light' || stored === 'dark') root.setAttribute('data-theme', stored);
+  const label = () => {
+    if (!toggle) return;
+    const dark = root.getAttribute('data-theme') !== 'light';
+    toggle.textContent = dark ? '☾ 深色' : '☀ 浅色';
+  };
+  label();
+  toggle?.addEventListener('click', () => {
+    const next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem('dsh-home-doc-theme', next); } catch { /* 隐私模式下不记忆 */ }
+    label();
+  });
+  top?.addEventListener('click', () => { window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  const links = new Map();
+  for (const a of document.querySelectorAll('.toc a')) {
+    const id = a.getAttribute('href')?.slice(1);
+    if (id) links.set(id, a);
+  }
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        for (const a of links.values()) a.classList.remove('active');
+        links.get(entry.target.id)?.classList.add('active');
+      }
+    }, { rootMargin: '-15% 0px -70% 0px', threshold: 0 });
+    for (const section of document.querySelectorAll('section[id]')) observer.observe(section);
+  }
+})();
+</script>
+</body>
+</html>

@@ -9,6 +9,10 @@
 > 金融画布是独立页面插件 [`dsh-invest-canvas`](../../packages/dsh-invest-canvas)；画板与 dashboard 未实现，
 > 窗口层只承载浮窗（[04](./04-window-manager.md)、[11 §3](./11-layering.md)）。
 
+> 公开仓库只发布本卷、`docs/agents` 与 `docs/home` 三处设计文档。正文中指向
+> `docs/superpowers`、`docs/mvp*`、`docs/market`、`docs/provider`、`docs/websocket` 等
+> 内部设计稿的链接保留为历史记录，不再可达；相关结论以本卷正文为准。
+
 ## 一页纸
 
 ```
