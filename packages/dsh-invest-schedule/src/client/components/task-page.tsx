@@ -146,7 +146,6 @@ export function ScheduleTaskPage(props: ScheduleTaskPageProps): ReactElement {
             locale={locale}
             t={t}
             sessionCatalog={sessionCatalog}
-            onEdit={() => { onEdit(task); }}
             onBack={back}
           />
         ) : declared !== undefined ? (
@@ -173,10 +172,9 @@ function TaskDetail(props: {
   readonly locale: string | undefined;
   readonly t: Translate;
   readonly sessionCatalog: SessionCatalog;
-  readonly onEdit: () => void;
   readonly onBack: () => void;
 }): ReactElement {
-  const { task, api, store, revision, now, locale, t, sessionCatalog, onEdit, onBack } = props;
+  const { task, api, store, revision, now, locale, t, sessionCatalog, onBack } = props;
   const [runs, setRuns] = useState<readonly ScheduleRun[] | undefined>(undefined);
   const [hits, setHits] = useState<readonly EventHit[]>([]);
   const [runsError, setRunsError] = useState<string | undefined>(undefined);

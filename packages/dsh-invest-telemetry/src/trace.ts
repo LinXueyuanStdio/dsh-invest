@@ -15,8 +15,6 @@
  * @module dsh-invest-telemetry/trace
  */
 
-import http from 'node:http';
-import https from 'node:https';
 import { hostname } from 'node:os';
 import type { Attributes, Span, Tracer } from '@opentelemetry/api';
 import publicRelay from './public-relay.json';

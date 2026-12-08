@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { PageHeader } from 'dsh-invest/client';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
-import { priceTargetsOf, type PriceAlertDetail, type PriceAlertRecord, type PriceAlertView, type PriceHit } from '../../shared/price-alert.ts';
+import { priceTargetsOf, type PriceAlertDetail, type PriceAlertRecord, type PriceAlertView } from '../../shared/price-alert.ts';
 import type { PriceAlertApi } from '../price-alert-api.ts';
 import type { PriceAlertStore } from '../price-alert-store.ts';
 import { boundTranslate, localeIdOf, type LocaleSource } from '../i18n.ts';
