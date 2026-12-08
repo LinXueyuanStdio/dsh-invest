@@ -9,6 +9,8 @@ import type { DictKey } from './i18nZh.ts';
 
 export const DICT_EN = {
   'entry.title': 'Token Plan',
+  'account.label': 'Token Plan account',
+  'account.noUser': 'The account response had no user',
   'entry.loggedOut': 'Sign in to use models',
   'entry.signedIn': 'Signed in',
   'account.notSignedIn': 'Not signed in',

@@ -3,6 +3,7 @@
 把 **ai.dsh-invest.com** 的 token 额度接进 DSH：
 
 - 在「我的」里加一行 **Token Plan**，点开是一张对账单：余额、本期用量、最近一次失败、套餐与充值入口。
+- 作为 `dsh-invest-home` 首页的**账号**：左上头像、登录弹层与退出都由这里提供；收藏/关注类插件不再各带一套登录。
 - 登录后，可用模型直接进入对话框右下角的**宿主模型选择器**；本包不另画下拉。
 - 模型请求由 DSH 的 LLM adapter 直达 `ai.dsh-invest.com/v1/chat/completions`，本机 host 只代理账户类接口。
 - token 明文只落宿主凭据域，不进 workspace 配置、页面、日志或错误消息。
@@ -13,6 +14,8 @@
 
 ## 登录
 
+- **首页账号**：本包注册 `dsh-invest-home` 的登录协议（`ctx.investHome.registerAccount`），
+  账号弹层里是同一套登录表单；注册仍只在站点完成。
 - **密码登录**：`POST /api/user/login` 由本机 host 调站点，登录后自动续期 15 分钟的 access token，并用 refresh token 轮换。
 - **注册**：只在站点网页完成。未登录页与登录弹窗都只给「在网页注册」；agent 的 `me.token_plan.register` 也只打开站点注册页，不创建账号。
 - **两步验证**：登录返回挑战后，页面会要求验证码；agent 用 `me.token_plan.login_2fa` 完成。

@@ -19,7 +19,7 @@ const check = (ok, label, detail = '') => {
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
-/** 云 trace 的四个包：可选依赖（包管理器默认装，失败不阻断），本地构建另靠 devDependencies。 */
+/** 云 trace 已经搬到 `dsh-invest-telemetry`；本包不该再出现这些依赖。 */
 const OTEL_DEPS = [
   '@opentelemetry/api',
   '@opentelemetry/exporter-trace-otlp-proto',
@@ -40,10 +40,9 @@ check(patch.includes('dsh-invest-provider-viben'), 'cordis.patch.yml 里的 inse
 check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
 const runtimeDeps = Object.keys(pkg.dependencies ?? {}).sort();
 check(runtimeDeps.join(',') === 'lucide-react', `运行期依赖只有图标(实际:${runtimeDeps.join(',')})`);
-const optionalDeps = Object.keys(pkg.optionalDependencies ?? {}).sort();
-check(optionalDeps.join(',') === [...OTEL_DEPS].sort().join(','), `云 trace 的四个包在 optionalDependencies(实际:${optionalDeps.join(',')})`);
+check(pkg.optionalDependencies === undefined, '没有运行期可选依赖(云 trace 已移出)');
 for (const one of OTEL_DEPS) {
-  check(pkg.devDependencies?.[one] !== undefined, `${one} 在 devDependencies 里供本地构建`);
+  check(pkg.devDependencies?.[one] === undefined, `${one} 不在本包依赖里`);
 }
 check(String(pkg.peerDependencies?.['dsh-invest-home'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖首页');
 check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);

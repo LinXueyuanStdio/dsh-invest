@@ -1,5 +1,11 @@
 # 更新日志
 
+## 0.5.0 - 2026-12-08
+
+- **新增组件**:`dsh-invest-telemetry` 进组合,云 trace 不再挂在 viben provider 上。
+- 首页账号改由 `dsh-invest-ai` 提供;`dsh-invest-provider-viben` 只保留两个社交 tab 与
+  「今天炒什么」卡。
+
 本包的版本跟随它的组件:`dsh-invest-workbench` 的一次发版,至少意味着依赖范围里的某个
 组件发了新版。条目只写"这次装上的组合与上次有什么不同",组件自己的变更写在各自的
 `CHANGELOG.md` 里。

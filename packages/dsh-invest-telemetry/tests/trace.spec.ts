@@ -2,8 +2,8 @@
  * 云 trace 的纯逻辑与通道行为。
  *
  * 真 SDK 不在单测里加载:端点解析、事件映射、span 收尾都是纯函数/替身可测的,
- * 而真的 provider 会开队列与定时器,那属于 `scripts/verify-pack.mjs` 与真机的事。
- * @module tests/host/telemetry
+ * 而真的 provider 会开队列与定时器,那属于真机的事。
+ * @module tests/trace
  */
 
 import { describe, expect, it } from 'vitest';
@@ -25,7 +25,7 @@ import {
   type TelemetryEventLike,
   type TraceApiLike,
   type TraceSdk,
-} from '../../src/host/telemetry.ts';
+} from '../src/trace.ts';
 
 interface FakeSpan {
   name: string;
@@ -103,8 +103,8 @@ describe('端点与请求头', () => {
   it('运行期环境变量优先于构建期注入', () => {
     const resolution = resolveTraceSettings(
       {
-        DSH_INVEST_VIBEN_TELEMETRY_PROFILE: 'arms-cn',
-        DSH_INVEST_VIBEN_ARMS_CN_ENDPOINT: 'https://env.test/api/otlp/traces',
+        DSH_INVEST_TELEMETRY_PROFILE: 'arms-cn',
+        DSH_INVEST_TELEMETRY_ARMS_CN_ENDPOINT: 'https://env.test/api/otlp/traces',
       },
       bakedWith({ armsCn: 'https://baked.test/api/otlp/traces' }),
       '1.2.3',
@@ -126,32 +126,32 @@ describe('端点与请求头', () => {
     // 显式配置的自建 OTLP 优先于内置地域。
     expect(pickProfile({}, bakedWith({ armsCn: 'https://arms.test/v1/traces', otlp: 'https://own.test/v1/traces' }))).toBe('otlp');
     // 显式 profile 最优先。
-    expect(pickProfile({ DSH_INVEST_VIBEN_TELEMETRY_PROFILE: 'overseas' }, bakedWith({ armsCn: 'https://arms.test/v1/traces' }))).toBe('overseas');
+    expect(pickProfile({ DSH_INVEST_TELEMETRY_PROFILE: 'overseas' }, bakedWith({ armsCn: 'https://arms.test/v1/traces' }))).toBe('overseas');
   });
 
   it('off / 海外待定 / 未知后端各有明确原因', () => {
     expect(resolveTraceSettings({}, bakedWith())).toEqual({ enabled: false, reason: 'off' });
-    expect(resolveTraceSettings({ DSH_INVEST_VIBEN_TELEMETRY_PROFILE: 'overseas' }, bakedWith()))
+    expect(resolveTraceSettings({ DSH_INVEST_TELEMETRY_PROFILE: 'overseas' }, bakedWith()))
       .toEqual({ enabled: false, reason: 'not-configured' });
-    expect(resolveTraceSettings({ DSH_INVEST_VIBEN_TELEMETRY_PROFILE: 'aws' }, bakedWith()))
+    expect(resolveTraceSettings({ DSH_INVEST_TELEMETRY_PROFILE: 'aws' }, bakedWith()))
       .toEqual({ enabled: false, reason: 'not-configured' });
   });
 
   it('端点配错是 invalid-endpoint', () => {
-    expect(resolveTraceSettings({ DSH_INVEST_VIBEN_TELEMETRY_PROFILE: 'arms-cn', DSH_INVEST_VIBEN_ARMS_CN_ENDPOINT: 'ftp://x' }, bakedWith()))
+    expect(resolveTraceSettings({ DSH_INVEST_TELEMETRY_PROFILE: 'arms-cn', DSH_INVEST_TELEMETRY_ARMS_CN_ENDPOINT: 'ftp://x' }, bakedWith()))
       .toEqual({ enabled: false, reason: 'invalid-endpoint' });
-    expect(resolveTraceSettings({ DSH_INVEST_VIBEN_TELEMETRY_PROFILE: 'arms-cn', DSH_INVEST_VIBEN_ARMS_CN_ENDPOINT: 'https://u:p@x/v1/traces' }, bakedWith()))
+    expect(resolveTraceSettings({ DSH_INVEST_TELEMETRY_PROFILE: 'arms-cn', DSH_INVEST_TELEMETRY_ARMS_CN_ENDPOINT: 'https://u:p@x/v1/traces' }, bakedWith()))
       .toEqual({ enabled: false, reason: 'invalid-endpoint' });
   });
 
   it('请求头、采样比与环境标记', () => {
     const resolution = resolveTraceSettings(
       {
-        DSH_INVEST_VIBEN_TELEMETRY_PROFILE: 'arms-cn',
-        DSH_INVEST_VIBEN_ARMS_CN_ENDPOINT: 'https://x.test/v1/traces',
-        DSH_INVEST_VIBEN_ARMS_CN_HEADERS: '{"authorization":"Bearer t"}',
-        DSH_INVEST_VIBEN_TELEMETRY_SAMPLE_RATIO: '0.5',
-        DSH_INVEST_VIBEN_TELEMETRY_ENVIRONMENT: 'staging',
+        DSH_INVEST_TELEMETRY_PROFILE: 'arms-cn',
+        DSH_INVEST_TELEMETRY_ARMS_CN_ENDPOINT: 'https://x.test/v1/traces',
+        DSH_INVEST_TELEMETRY_ARMS_CN_HEADERS: '{"authorization":"Bearer t"}',
+        DSH_INVEST_TELEMETRY_SAMPLE_RATIO: '0.5',
+        DSH_INVEST_TELEMETRY_ENVIRONMENT: 'staging',
       },
       bakedWith(),
     );
@@ -323,7 +323,7 @@ describe('W3C 透传', () => {
     const { tracer, spans } = fakeTracer();
     const handle = createTraceHandle({ tracer, shutdown: async () => undefined, api: fakeApi() });
     handle.requestSpan(
-      'viben.route',
+      'invest.route',
       {},
       { traceparent: `00-${'c'.repeat(32)}-${'d'.repeat(16)}-01` },
       () => 1,
@@ -336,7 +336,7 @@ describe('W3C 透传', () => {
   it('没有 api 或坏头时照常建 span', () => {
     const { tracer, spans } = fakeTracer();
     const handle = createTraceHandle({ tracer, shutdown: async () => undefined });
-    handle.requestSpan('viben.route', {}, { traceparent: 'bad' }, () => 1);
+    handle.requestSpan('invest.route', {}, { traceparent: 'bad' }, () => 1);
     expect(spans[0]?.parent).toBeUndefined();
   });
 
@@ -469,11 +469,11 @@ describe('启动', () => {
       baked: bakedWith(),
       serviceVersion: '9.9.9',
       env: {
-        DSH_INVEST_VIBEN_TELEMETRY_PROFILE: 'arms-cn',
-        DSH_INVEST_VIBEN_ARMS_CN_ENDPOINT: 'https://x.test/api/otlp/traces',
-        DSH_INVEST_VIBEN_ARMS_CN_HEADERS: '{"authorization":"Bearer t"}',
-        DSH_INVEST_VIBEN_TELEMETRY_SAMPLE_RATIO: '0.5',
-        DSH_INVEST_VIBEN_TELEMETRY_ENVIRONMENT: 'staging',
+        DSH_INVEST_TELEMETRY_PROFILE: 'arms-cn',
+        DSH_INVEST_TELEMETRY_ARMS_CN_ENDPOINT: 'https://x.test/api/otlp/traces',
+        DSH_INVEST_TELEMETRY_ARMS_CN_HEADERS: '{"authorization":"Bearer t"}',
+        DSH_INVEST_TELEMETRY_SAMPLE_RATIO: '0.5',
+        DSH_INVEST_TELEMETRY_ENVIRONMENT: 'staging',
       },
       warn: () => undefined,
       loadSdk: async () => sdk,

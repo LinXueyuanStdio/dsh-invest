@@ -1,14 +1,15 @@
 /**
- * 浏览器半入口:向 dsh-invest **首页**注入三样东西。
+ * 浏览器半入口:向 dsh-invest **首页**注入两样东西。
  *
- *  1. **登录协议**(`ctx.investHome.registerAccount`)—— 浏览器 OAuth(GitHub/Google)
- *     登录、登录态、退出与重试;首页只提供头像与账号面板外壳。
- *  2. **两个社交 tab**(`dsh-invest-home.tabs` 席位)—— 关注(order 10)/ 推荐(20);
- *     发现与热榜由首页内建(20 / 40),本包不再注册它们。
- *  3. **卡片与详情**(`dsh-invest-home.cards` / `dsh-invest-home.card-details`)——
+ *  1. **两个社交 tab**(`dsh-invest-home.tabs` 席位)—— 关注(order 10)/ 推荐(20);
+ *     发现与热榜由首页内建(30 / 40),本包不再注册它们。
+ *  2. **卡片与详情**(`dsh-invest-home.cards` / `dsh-invest-home.card-details`)——
  *     「今天炒什么」(dataset `viben:today`)。
  *
- * 所有宿主服务都是动态注入:缺 `investHome` 只少登录与两个 tab,不会让插件 pending
+ * 首页账号由 `dsh-invest-ai` 提供,本包不再注册登录协议;`/dsh-invest-viben/*`
+ * 的 OAuth 与 session 路由仍留给 host 级调用。
+ *
+ * 所有宿主服务都是动态注入:缺 `investHome` 只少默认 tab 提名,不会让插件 pending
  * 挡住整条客户端启动链。静态 `inject` 只有 `slots`(外壳核心服务)。
  *
  * @module dsh-invest-provider-viben/client
@@ -17,11 +18,8 @@
 import type { ReactElement } from 'react';
 import type {
   HomeTabsSlotName,
-  InvestHomeAccountProtocol,
-  InvestHomeRegistry,
   InvestHomeTabProps,
 } from 'dsh-invest-home/client/service';
-import { createVibenAccount } from './account.tsx';
 import { createVibenApi } from './api.ts';
 import { makeFeedPanel } from './feed-panel.tsx';
 import { createLocaleSource, DICT_EN, DICT_ZH, translateWith, type LocaleSource } from './i18n.ts';
@@ -61,14 +59,16 @@ function slotsOf(ctx: ClientCtx): SlotsLike | undefined {
   return slots;
 }
 
-/** 取首页的登录协议注册表(形状再证)。 */
-function investHomeOf(value: unknown): InvestHomeRegistry | undefined {
+/** 首页「初始 tab 提名」的最小面(老首页缺席时只是退回第一项)。 */
+interface DefaultTabNominee {
+  setDefaultTab?(id: string): () => void;
+}
+
+/** 取首页的 tab 提名面。 */
+function defaultTabOf(value: unknown): DefaultTabNominee | undefined {
   const face = asRecord(value);
-  if (face === null) return undefined;
-  if (typeof face['registerAccount'] !== 'function') return undefined;
-  if (typeof face['account'] !== 'function') return undefined;
-  if (typeof face['subscribe'] !== 'function') return undefined;
-  return value as InvestHomeRegistry;
+  if (face === null || typeof face['setDefaultTab'] !== 'function') return undefined;
+  return value as DefaultTabNominee;
 }
 
 /** 两个社交 tab 的静态描述(发现 / 热榜由首页内建,不在这里注册)。 */
@@ -85,7 +85,7 @@ export function apply(ctx: ClientCtx): void {
   ensureStyles();
   const slots = slotsOf(ctx);
   if (slots === undefined) {
-    console.warn(`${LOG_PREFIX} slots 形状不符,首页 tab 与登录未注入。`);
+    console.warn(`${LOG_PREFIX} slots 形状不符,首页 tab 未注入。`);
     return;
   }
   if (mountedHosts.has(slots)) {
@@ -93,7 +93,7 @@ export function apply(ctx: ClientCtx): void {
     return;
   }
   if (typeof ctx.inject !== 'function') {
-    console.warn(`${LOG_PREFIX} ctx.inject 不可用,首页 tab 与登录未注入。`);
+    console.warn(`${LOG_PREFIX} ctx.inject 不可用,首页 tab 未注入。`);
     return;
   }
   mountedHosts.add(slots);
@@ -102,26 +102,6 @@ export function apply(ctx: ClientCtx): void {
   const localeSource: LocaleSource = createLocaleSource();
   const api = createVibenApi();
   const warn = (message: string): void => { console.warn(`${LOG_PREFIX} ${message}`); };
-  /*
-   * 浏览器行为上报经核心的 `ctx.invest.report`(本包不 value-import 核心)。
-   * 核心缺席时 `report` 一直是 undefined,登录/退出照常工作。
-   */
-  let report: ((event: string, fields: Record<string, string | number | boolean>) => void) | undefined;
-  ctx.inject(['invest'], (injected) => {
-    const face = asRecord(injected.get('invest'));
-    if (face === null || typeof face['report'] !== 'function') return;
-    report = (event, fields) => {
-      try {
-        (face['report'] as (event: string, fields: Record<string, string | number | boolean>) => void).call(face, event, fields);
-      } catch {
-        /* 观测失败不影响登录 */
-      }
-    };
-    return () => { report = undefined; };
-  });
-  // 登录协议只造一次:tab 面板要订阅它(关注流在登录后重取),注册面只是把它交给首页。
-  const account = createVibenAccount({ api, localeSource, report: (event, fields) => report?.(event, fields) });
-  ctx.effect(() => () => account.dispose(), 'dsh-invest-provider-viben: account');
 
   // 语言:注册字典 + 把服务面交给面板。缺了走本地默认语言。
   ctx.inject(['locale'], (injected) => {
@@ -148,30 +128,27 @@ export function apply(ctx: ClientCtx): void {
     };
   });
 
-  // 登录协议:首页提供头像与面板外壳,本包提供登录态与表单。
+  /*
+   * 默认落在「发现」:匿名时「关注」只有登录引导,没有一个可读的内容入口。
+   * 首页不认识 tab 名,所以由提供方提名;这个方法缺席的老首页只是退回第一项。
+   */
   ctx.inject(['investHome'], (injected) => {
-    const registry = investHomeOf(injected.get('investHome'));
-    if (registry === undefined) {
-      console.warn(`${LOG_PREFIX} investHome 形状不符,登录协议未注入(首页其余部分不受影响)。`);
+    const registry = defaultTabOf(injected.get('investHome'));
+    if (registry?.setDefaultTab === undefined) return;
+    try {
+      const dispose = registry.setDefaultTab('discover');
+      console.info(`${LOG_PREFIX} 默认 tab 提名 = discover。`);
+      return () => {
+        try {
+          dispose();
+        } catch {
+          /* 已清理 */
+        }
+      };
+    } catch (error) {
+      console.warn(`${LOG_PREFIX} 默认 tab 提名被拒:${error instanceof Error ? error.message : String(error)}`);
       return;
     }
-    let dispose: (() => void) | undefined;
-    let disposeDefault: (() => void) | undefined;
-    try {
-      dispose = registry.registerAccount(account.protocol);
-      /*
-       * 默认落在「发现」:匿名时「关注」只有登录引导,没有一个可读的内容入口。
-       * 首页不认识 tab 名,所以由提供方提名;这个方法缺席的老首页只是退回第一项。
-       */
-      disposeDefault = registry.setDefaultTab?.('discover');
-      console.info(`${LOG_PREFIX} 登录协议已注入(dsh-invest-home),默认 tab = discover。`);
-    } catch (error) {
-      console.warn(`${LOG_PREFIX} 登录协议注册被拒:${error instanceof Error ? error.message : String(error)}`);
-    }
-    return () => {
-      if (typeof disposeDefault === 'function') disposeDefault();
-      if (typeof dispose === 'function') dispose();
-    };
   });
 
   /*
@@ -181,7 +158,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.effect(() => slots.inject(HOME_TABS_SLOT, () => {
     const disposers: Array<() => void> = [];
     for (const spec of TAB_SPECS) {
-      const component = makeFeedPanel({ api, kind: spec.kind, localeSource, auth: account.protocol });
+      const component = makeFeedPanel({ api, kind: spec.kind, localeSource });
       const label = (): string => translateWith(localeSource, spec.titleKey);
       try {
         disposers.push(slots.register({
@@ -214,4 +191,4 @@ export function apply(ctx: ClientCtx): void {
   ctx.effect(() => () => clearTimeout(preloadTimer), 'dsh-invest-provider-viben: preload');
 }
 
-export type { InvestHomeAccountProtocol, InvestHomeTabProps };
+export type { InvestHomeTabProps };

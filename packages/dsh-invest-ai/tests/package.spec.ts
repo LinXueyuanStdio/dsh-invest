@@ -25,9 +25,11 @@ describe('包清单', () => {
     expect(dsh.bundle.patch).toBe('./cordis.patch.yml');
     expect(dsh.client.platform).toBe('web');
     expect(dsh.client.inject).toContain('dsh-invest');
+    expect(dsh.client.inject).toContain('dsh-invest-home');
     expect(dsh.client.inject).toContain('dsh-invest-me');
     const peers = pkg['peerDependencies'] as Record<string, string>;
     expect(peers['dsh-invest']).toMatch(/^workspace:/);
+    expect(peers['dsh-invest-home']).toMatch(/^workspace:/);
     expect(peers['dsh-invest-me']).toMatch(/^workspace:/);
   });
 

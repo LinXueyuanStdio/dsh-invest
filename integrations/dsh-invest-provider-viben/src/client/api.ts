@@ -14,11 +14,6 @@ import type {
   VibenFeedKind,
   VibenFeedPayload,
   VibenHotPayload,
-  VibenOAuthProvider,
-  VibenOAuthStartPayload,
-  VibenOAuthStatusPayload,
-  VibenRegisterInput,
-  VibenSessionPayload,
 } from '../shared/wire.ts';
 
 /** 一次请求的结果。 */
@@ -26,22 +21,12 @@ export type ApiResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly code: string; readonly status: number; readonly message?: string };
 
-/** 客户端面。 */
+/** 客户端面(登录路由仍留在 host,浏览器半不再调用)。 */
 export interface VibenApi {
-  session(): Promise<ApiResult<VibenSessionPayload>>;
-  /** 旧的邮箱登录路径(host 保留;浏览器面板已改用浏览器 OAuth)。 */
-  login(email: string, password: string): Promise<ApiResult<VibenSessionPayload>>;
-  register(input: VibenRegisterInput): Promise<ApiResult<VibenSessionPayload>>;
-  oauthStart(provider: VibenOAuthProvider, returnUrl?: string): Promise<ApiResult<VibenOAuthStartPayload>>;
-  oauthStatus(state: string): Promise<ApiResult<VibenOAuthStatusPayload>>;
-  oauthCancel(state: string): Promise<ApiResult<unknown>>;
-  logout(): Promise<ApiResult<VibenSessionPayload>>;
   feed(kind: VibenFeedKind, options?: { cursor?: string; limit?: number; refresh?: boolean }): Promise<ApiResult<VibenFeedPayload>>;
   hot(): Promise<ApiResult<VibenHotPayload>>;
   /** 预取首页默认打开的几路数据(失败不影响任何界面状态)。 */
   preload(): void;
-  /** 清掉浏览器侧的短缓存(登录/退出后必须调,别把上一个账号的数据给下一个人)。 */
-  invalidate(): void;
 }
 
 /** 把未知值收窄成普通对象(数组不算)。 */
@@ -158,15 +143,6 @@ export function createVibenApi(options: {
   const get = <T>(path: string): Promise<ApiResult<T>> =>
     call(fetcher, url(path), { method: 'GET' }).then(resultOf<T>);
 
-  const post = <T>(path: string, body?: unknown): Promise<ApiResult<T>> =>
-    call(fetcher, url(path), {
-      method: 'POST',
-      ...(body === undefined ? {} : {
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
-    }).then(resultOf<T>);
-
   /** 形状不符时归成 server:界面据此给「可重试的失败」,而不是把 undefined 当数据。 */
   const shape = <T>(result: ApiResult<unknown>, guard: (record: Record<string, unknown>) => boolean): ApiResult<T> => {
     if (!result.ok) return result;
@@ -176,31 +152,6 @@ export function createVibenApi(options: {
   };
 
   return {
-    session: async () => shape<VibenSessionPayload>(
-      await get<unknown>(ROUTES.session),
-      (record) => typeof record['status'] === 'string',
-    ),
-    login: (email, password) => post<VibenSessionPayload>(ROUTES.login, { email, password }),
-    register: async (input) => shape<VibenSessionPayload>(
-      await post<unknown>(ROUTES.register, input),
-      (record) => typeof record['status'] === 'string',
-    ),
-    oauthStart: async (provider, returnUrl) => shape<VibenOAuthStartPayload>(
-      await post<unknown>(ROUTES.oauthStart, {
-        provider,
-        ...(returnUrl === undefined ? {} : { returnUrl }),
-      }),
-      (record) => typeof record['url'] === 'string'
-        && typeof record['tabUrl'] === 'string'
-        && typeof record['state'] === 'string'
-        && typeof record['opened'] === 'boolean',
-    ),
-    oauthStatus: async (state) => shape<VibenOAuthStatusPayload>(
-      await get<unknown>(`${ROUTES.oauthPoll}?${new URLSearchParams({ state }).toString()}`),
-      (record) => typeof record['status'] === 'string',
-    ),
-    oauthCancel: (state) => post<unknown>(ROUTES.oauthCancel, { state }),
-    logout: () => post<VibenSessionPayload>(ROUTES.logout, {}),
     feed: async (kind, feedOptions = {}) => {
       const params = new URLSearchParams({
         feed: kind,
@@ -219,17 +170,11 @@ export function createVibenApi(options: {
     )),
     preload() {
       /*
-       * 首页默认打开发现;推荐 / 关注是相邻页。预取只填缓存,不 setState,任何失败
-       * 都留给对应面板在激活时给可重试的错误。
+       * 首页默认打开发现;推荐是相邻页。预取只填缓存,不 setState,任何失败都留给
+       * 对应面板在激活时给可重试的错误。
        */
-      void this.session().then((session) => {
-        void this.feed('latest');
-        void this.feed('recommended');
-        if (session.ok && session.value.status === 'authenticated') void this.feed('following');
-      }).catch(() => undefined);
-    },
-    invalidate() {
-      memo.clear();
+      void this.feed('latest').catch(() => undefined);
+      void this.feed('recommended').catch(() => undefined);
     },
   };
 }

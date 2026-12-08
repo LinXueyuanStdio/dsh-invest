@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- **登录/注册移出首页**:首页账号由 `dsh-invest-ai` 提供,本包不再注册登录协议,删除
+  浏览器半的认证面板与登录相关 i18n/样式;host 的 OAuth、session 与邮箱登录路由保留。
+- **云 trace 移到 `dsh-invest-telemetry`**:本包删除 `src/host/telemetry.ts` 与
+  `@opentelemetry/*` 依赖,改为注入 `ctx.investTrace`,只包自己的出站 fetch 与路由。
+- 首页默认 tab 提名仍为 `discover`。
+
 ## Unreleased
 
 - **云 trace 的 OTel 依赖改成可选依赖**：`@opentelemetry/*` 由包管理器随包安装、兼容版本

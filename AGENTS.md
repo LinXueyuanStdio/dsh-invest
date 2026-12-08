@@ -84,6 +84,8 @@ packages/dsh-invest-canvas/     投资逻辑画布(多画布、自由卡片、�
 packages/dsh-invest-executor-context/  执行会话的「交易动态 + 动作」页签(只注册页签,不改核心)
 packages/dsh-invest-schedule/      自动化任务:宿主存储上的定时处理器(executor tick / 预警 / 复盘 / 事件),
                                   入口在「我的」,不新建对话
+packages/dsh-invest-telemetry/     云 trace:订阅核心遥测事件送 OTLP,并提供 ctx.investTrace
+                                  给 provider 包入站路由与出站 fetch
 packages/core/                  executor 内核包组(executor / clock / loop;private,从 src/index.ts 直接导出)
 packages/session/               executor 会话包组(format / persistence / persistence-jsonl / persistence-sqlite / session / projection / title)
 packages/client/                executor 浏览器半包组(session-ui / action-ui / ticket / executor-ui / ui-primitives)

@@ -7,8 +7,10 @@
 ```
 dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / 图表 / 工作台)
 ├─ dsh-invest-home                        首页(头像/搜索/消息 + 可注入 tablist)
+├─ dsh-invest-ai                          Token Plan(首页账号 + 模型/余额/充值)
 ├─ dsh-invest-me                          「我的」收口页(插件注入条目 + 二级页)
 ├─ dsh-invest-schedule                    自动化任务(宿主存储上的定时处理器)
+├─ dsh-invest-telemetry                   云 trace(核心事件 + provider 链路送到 OTLP)
 ├─ dsh-invest-market                      行情页(全球/指数/脉搏/分时/排行/热点/资讯)
 ├─ dsh-invest-watchlist                   自选主表(右栏 tab + 工作台窗口)
 ├─ dsh-invest-asset                       资产页(账户/策略组合的持仓、敞口与盈亏)

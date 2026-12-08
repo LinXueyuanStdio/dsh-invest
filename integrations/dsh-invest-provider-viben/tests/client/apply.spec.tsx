@@ -1,23 +1,21 @@
 /**
- * 浏览器半入口:登录协议注入、两个社交 tab(关注 / 推荐)、字典与二次挂载守卫。
+ * 浏览器半入口:两个社交 tab(关注 / 推荐)、默认 tab 提名、字典与二次挂载守卫。
  *
- * 发现与热榜由首页内建,本包不再注册它们 —— 这里顺带钉住「不注册」这条边界。
+ * 发现与热榜由首页内建,本包不再注册它们;账号由 dsh-invest-ai 提供,本包不注册
+ * 登录协议 —— 这里顺带钉住这两条边界。
  */
 
 import { describe, expect, it, vi } from 'vitest';
 import { apply } from '../../src/client/index.tsx';
 import type { LocaleFace } from '../../src/client/types.ts';
-import type {
-  InvestHomeAccountProtocol,
-  InvestHomeRegistry,
-} from 'dsh-invest-home/client/service';
+import type { InvestHomeRegistry } from 'dsh-invest-home/client/service';
 
 /** 一个宿主替身。 */
 function makeHost(options: { omit?: readonly string[]; invest?: unknown } = {}) {
   const omit = new Set(options.omit ?? []);
   const services: Record<string, unknown> = {};
   const registrations: Array<{ name: string; spec: Record<string, unknown>; component: unknown }> = [];
-  const accounts: InvestHomeAccountProtocol[] = [];
+  let accounts = 0;
   const locales: Array<{ namespace: string; dicts: Record<string, Record<string, string>> }> = [];
   const cleanups: Array<() => void> = [];
 
@@ -50,15 +48,12 @@ function makeHost(options: { omit?: readonly string[]; invest?: unknown } = {}) 
       throw new Error('apply.spec 不写布局');
     },
     registerSearch: () => () => undefined,
-    registerAccount(protocol) {
-      accounts.push(protocol);
-      return () => {
-        const at = accounts.indexOf(protocol);
-        if (at >= 0) accounts.splice(at, 1);
-      };
+    registerAccount() {
+      accounts += 1;
+      return () => { accounts -= 1; };
     },
-    account: () => accounts[0],
-    accounts: () => [...accounts],
+    account: () => undefined,
+    accounts: () => [],
     setDefaultTab(id) {
       defaultTabId = id;
       return () => { if (defaultTabId === id) defaultTabId = undefined; };
@@ -113,11 +108,10 @@ describe('首页注入', () => {
     expect(tabs.every((entry) => typeof entry.component === 'function')).toBe(true);
   });
 
-  it('登录协议注入到 ctx.investHome,id 是 viben', () => {
+  it('不注册登录协议;默认 tab 提名仍然是 discover', () => {
     const host = makeHost();
     apply(host.ctx as never);
-    expect(host.accounts).toHaveLength(1);
-    expect(host.accounts[0]?.id).toBe('viben');
+    expect(host.accounts).toBe(0);
     // 匿名首屏落在「发现」,而不是只有登录引导的「关注」。
     expect(host.defaultTab()).toBe('discover');
   });
@@ -130,10 +124,10 @@ describe('首页注入', () => {
     expect(registered?.dicts['en']?.['tab.following']).toBe('Following');
   });
 
-  it('没有 investHome 时只少登录与 tab 的宿主,不抛错', () => {
+  it('没有 investHome 时只少默认 tab 提名,不抛错', () => {
     const host = makeHost({ omit: ['investHome'] });
     expect(() => apply(host.ctx as never)).not.toThrow();
-    expect(host.accounts).toHaveLength(0);
+    expect(host.defaultTab()).toBeUndefined();
     expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(2);
   });
 

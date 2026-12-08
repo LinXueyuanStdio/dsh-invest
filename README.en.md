@@ -252,7 +252,7 @@ Polymarket's **perpetuals** site is a different product: the ccxt provider expos
 | [CoinDesk](https://www.coindesk.com) | [dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk) | Free | Crypto news |
 | [The Block](https://www.theblock.co) | [dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock) | Free | Crypto news |
 | [CoinGecko](https://www.coingecko.com) | [dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko) | Free | Coin profiles, market data, links, market-cap ranking and global stats |
-| [Viben](https://viben.com) | [dsh-invest-provider-viben](./integrations/dsh-invest-provider-viben) | Free | Community account sign-in (GitHub / Google / email), home Following and Recommended, What to trade today; readable anonymously |
+| [Viben](https://viben.com) | [dsh-invest-provider-viben](./integrations/dsh-invest-provider-viben) | Free | Home Following and Recommended, What to trade today; readable anonymously |
 
 ### 🪙 Crypto
 

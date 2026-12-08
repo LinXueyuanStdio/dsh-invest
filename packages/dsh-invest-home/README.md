@@ -309,13 +309,13 @@ interface InvestHomeService extends InvestHomeAccountRegistry {
 ctx.inject(['investHome'], (injected) => {
   const home = injected.get('investHome') as InvestHomeService;
   return home.registerAccount({
-    id: 'viben',
+    id: 'dsh-invest-ai',
     label: () => t('account.label'),
     getSnapshot: () => ({ status: 'anonymous' }),   // 引用要稳定
     subscribe: (listener) => store.subscribe(listener),
-    AuthPanel: VibenAuthPanel,                      // 登录 + 注册都由它渲染
-    signOut: () => api.logout(),
-    refresh: () => store.reload(),
+    AuthPanel: TokenPlanAuthPanel,                  // 登录表单(注册跳站点网页)
+    signOut: () => store.logout(),
+    refresh: () => store.refresh(true),
   });
 });
 ```
