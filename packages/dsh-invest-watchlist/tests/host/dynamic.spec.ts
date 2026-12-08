@@ -190,60 +190,75 @@ describe('text2sql 选股', () => {
     await rm(csvPath!, { force: true });
   });
 
-  it('刷新由模型决定重跑已存的 SQL', async () => {
+  it('模型返回 refresh=prompt 时随分组保存', async () => {
+    const { service } = fakeService();
+    const catalog = fakeCatalog();
+    const { llm } = fakeLlm([
+      JSON.stringify({ name: '网页名单', sql: SQL, refresh: 'prompt', reason: '名单会过期' }),
+      JSON.stringify({ name: '网页名单', refresh: 'prompt', reason: '确认' }),
+    ]);
+    const result = await runDynamic(
+      { service, llm, catalog: () => catalog },
+      { kind: 'workspace', workspace: '/w' },
+      input,
+    );
+    const group = result.document.groups.find((one) => one.id === result.groupId);
+    expect(group?.dynamic?.refreshMode).toBe('prompt');
+  });
+
+  it('refreshMode=sql 时刷新直接重跑已存的 SQL，不再调用模型', async () => {
     const { service } = fakeService();
     const catalog = fakeCatalog();
     const { llm, calls } = fakeLlm([
       reply(),
       JSON.stringify({ name: '成交额前二', reason: '结果正确' }),
-      JSON.stringify({ use: 'sql' }),
     ]);
     const first = await runDynamic(
       { service, llm, catalog: () => catalog },
       { kind: 'workspace', workspace: '/w' },
       input,
     );
+    expect(first.document.groups.find((one) => one.id === first.groupId)?.dynamic?.refreshMode).toBe('sql');
     const second = await runDynamic(
       { service, llm, catalog: () => catalog },
       { kind: 'workspace', workspace: '/w' },
       { ...input, name: undefined, groupId: first.groupId },
       first.groupId,
     );
-    expect(calls).toHaveLength(3);
-    // 第三次是决策调用：它拿到问句与保存的 SQL，要求模型只回答 use=sql|prompt。
-    expect(JSON.stringify(calls[2])).toContain('SAVED SQL');
-    expect(JSON.stringify(calls[2])).toContain('screen_instrument');
+    expect(calls).toHaveLength(2);
     expect(catalog.screen).toHaveBeenCalledTimes(2);
     const group = second.document.groups.find((one) => one.id === first.groupId);
     expect(group?.dynamic?.sql).toBe(SQL);
     expect(group?.dynamic?.prompt).toBe(input.prompt);
+    expect(group?.dynamic?.refreshMode).toBe('sql');
   });
 
-  it('刷新时模型选择 prompt 会按问句重新生成 SQL', async () => {
+  it('refreshMode=prompt 时刷新按问句重新生成 SQL', async () => {
     const { service } = fakeService();
     const catalog = fakeCatalog();
     const regenerated = 'SELECT * FROM screen_instrument LIMIT 1';
     const { llm, calls } = fakeLlm([
       reply(),
-      JSON.stringify({ name: '成交额前二', reason: '结果正确' }),
-      JSON.stringify({ use: 'prompt' }),
+      JSON.stringify({ name: '成交额前二', refresh: 'prompt', reason: '结果正确' }),
       reply(regenerated, '重写后的分组'),
-      JSON.stringify({ name: '重写后的分组', reason: '已重写' }),
+      JSON.stringify({ name: '重写后的分组', refresh: 'prompt', reason: '已重写' }),
     ]);
     const first = await runDynamic(
       { service, llm, catalog: () => catalog },
       { kind: 'workspace', workspace: '/w' },
       input,
     );
+    expect(first.document.groups.find((one) => one.id === first.groupId)?.dynamic?.refreshMode).toBe('prompt');
     const second = await runDynamic(
       { service, llm, catalog: () => catalog },
       { kind: 'workspace', workspace: '/w' },
       { ...input, name: undefined, groupId: first.groupId },
       first.groupId,
     );
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(4);
     const group = second.document.groups.find((one) => one.id === first.groupId);
     expect(group?.dynamic?.sql).toBe(regenerated);
+    expect(group?.dynamic?.refreshMode).toBe('prompt');
   });
 
   it('问句变了会重新生成 SQL', async () => {
@@ -484,7 +499,6 @@ describe('watchlist.dynamic 宿主动作', () => {
     const { llm, calls } = fakeLlm([
       reply(),
       JSON.stringify({ name: '动作组', reason: '结果正确' }),
-      JSON.stringify({ use: 'sql' }),
     ]);
     const actions = createDynamicActions({
       deps: { service, llm, catalog: () => catalog },
@@ -518,9 +532,9 @@ describe('watchlist.dynamic 宿主动作', () => {
     const refreshed = await run!.run({ groupId: created.groupId }, { cwd: '/w' }) as {
       groupId: string; rowCount: number; itemCount: number;
     };
-    expect(refreshed).toMatchObject({ groupId: created.groupId, rowCount: 2, itemCount: 2 });
-    // 刷新多一次决策调用，SQL 仍复用。
-    expect(calls).toHaveLength(before + 1);
+    expect(refreshed).toMatchObject({ groupId: created.groupId, rowCount: 2, itemCount: 2, refreshMode: 'sql' });
+    // 模型已在创建时决定只重跑 SQL，刷新不再调用模型。
+    expect(calls).toHaveLength(before);
     expect(catalog.screen).toHaveBeenCalledTimes(2);
   });
 

@@ -1311,8 +1311,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   ), [dynamicOpen, dynamicEditing, dynamicInitialOf]);
 
   /**
-   * 跑一次指定动态分组。浏览器只发 groupId；重跑 SQL 还是按问句重写由宿主
-   * 让模型决定。进入分组与手动刷新共用这一条路径。
+   * 跑一次指定动态分组。浏览器只发 groupId；重跑 SQL 还是按问句重写由分组
+   * 保存的刷新路径决定。进入分组与手动刷新共用这一条路径。
    */
   const runGroupDynamic = useCallback(async (
     group: WatchlistGroup | undefined,

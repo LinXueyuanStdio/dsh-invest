@@ -111,6 +111,7 @@ describe('v3 正常形状', () => {
         dynamic: {
           prompt: '24h 成交额前 5',
           sql: 'SELECT * FROM screen_instrument LIMIT 5',
+          refreshMode: 'prompt',
           provider: 'deepseek-account',
           model: 'deepseek-flash',
           lastRunAt: 123,
@@ -127,6 +128,7 @@ describe('v3 正常形状', () => {
     expect(parsed.doc.groups[0]?.dynamic).toMatchObject({
       prompt: '24h 成交额前 5',
       sql: 'SELECT * FROM screen_instrument LIMIT 5',
+      refreshMode: 'prompt',
       lastStatus: 'ok',
     });
     expect(parsed.doc.items[0]?.origin).toBe('dynamic');
@@ -143,6 +145,7 @@ describe('v3 正常形状', () => {
     if (parsed.ok) {
       expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('lastRunAt');
       expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('sql');
+      expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('refreshMode');
       expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('lastStatus');
       expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('lastError');
       expect(parsed.doc.groups[0]?.dynamic).not.toHaveProperty('rationale');
@@ -159,6 +162,7 @@ describe('v3 正常形状', () => {
     expectInvalid(withDynamic({ ...base, provider: '' }), 'provider');
     expectInvalid(withDynamic({ ...base, model: '' }), 'model');
     expectInvalid(withDynamic({ ...base, sql: 1 }), 'sql');
+    expectInvalid(withDynamic({ ...base, refreshMode: 'always' }), 'refreshMode');
     expectInvalid(withDynamic({ ...base, lastRunAt: -1 }), 'lastRunAt');
     expectInvalid(withDynamic({ ...base, lastStatus: 'bad' }), 'lastStatus');
     expectInvalid(withDynamic({ ...base, lastError: 1 }), 'lastError');

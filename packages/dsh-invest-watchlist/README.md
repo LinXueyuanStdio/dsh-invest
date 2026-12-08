@@ -111,9 +111,10 @@ pnpm dev:web                                       # 重启 dsh web
   SELECT、只引用 `screen_instrument`，拒绝写操作/PRAGMA/ATTACH/参数/CTE。
 - 执行侧注入 `MAX_EXECUTION_TIME(15000)` 提示，结果按 2000 行截断；SQL 里的
   `ORDER BY` 决定写入顺序，分组最多落 60 条。
-- 问句与生成的 SQL 都随分组保存（`dynamic.prompt` / `dynamic.sql`）。每次进入这个
-  动态分组都会自动刷新一次：刷新前由模型决定直接重跑已保存的 SQL，还是按问句重新
-  生成；手动刷新走同一条路径。SQL 过期/执行失败时回退到模型重写一次。
+- 问句、生成的 SQL 与刷新路径都随分组保存（`dynamic.prompt` / `dynamic.sql` /
+  `dynamic.refreshMode`）。`refreshMode` 由模型在生成 SQL 时一并给出：`sql` 表示后续
+  刷新只重跑已保存的 SQL，`prompt` 表示每次按问句重新生成。每次进入这个动态分组都会
+  自动刷新一次，手动刷新走同一条路径。SQL 过期/执行失败时回退到模型重写一次。
 - 执行结果（行数、truncated、最多 50 行样本）会回给模型复核；复核可以只给名称/理由，
   也可以在结果明显不对时返回一条修正 SQL（仍走同一套校验）。
 - 模型会拿到 harness 的 `web_search` / `web_fetch` 工具（`ctx.web`）。缺字段（PE/EPS/行业）、

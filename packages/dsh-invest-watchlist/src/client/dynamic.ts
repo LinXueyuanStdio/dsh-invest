@@ -2,7 +2,7 @@
  * 动态分组客户端 API。
  *
  * 浏览器只发问句与模型；宿主把问句翻译成只读 SQL、执行后写回分组。刷新可以
- * 只带 groupId —— 宿主会让模型决定重跑已保存的 SQL 还是按问句重写。
+ * 只带 groupId —— 宿主按分组保存的刷新路径重跑 SQL 或按问句重写。
  *
  * @module dsh-invest-watchlist/client/dynamic
  */

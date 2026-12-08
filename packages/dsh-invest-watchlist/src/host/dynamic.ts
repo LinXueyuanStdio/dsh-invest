@@ -3,8 +3,8 @@
  *
  * 模型不再从候选池里挑标的，而是**把问句翻译成一条对 `screen_instrument` 的
  * 只读 SELECT**。宿主校验并执行这条 SQL，把结果落成 group 的 items；生成的 SQL
- * 与问句一起保存。每次进入分组刷新时，先让模型决定直接重跑已保存的 SQL，还是
- * 按问句重新生成。
+ * 与问句、刷新路径一起保存。模型在生成 SQL 时一并决定后续刷新只重跑 SQL，还是
+ * 每次按问句重新生成。
  *
  * 数据源选择这一步已经删掉：SQL 的空间就是整个 catalog，市场范围由问句与 SQL
  * 自己表达。
@@ -401,25 +401,10 @@ function marketSummary(catalog: CatalogLike): string {
   return lines.join('\n');
 }
 
-/**
- * 刷新决策的系统提示。
- *
- * 每次进入动态分组都会走到这里；决策本身不该联网、也不该重写 SQL，只回答
- * 「保存的 SQL 还能不能答这个问题」。真正需要重写时才走生成阶段。
- */
-const REFRESH_DECISION_PROMPT = [
-  'You decide how to refresh a saved watchlist screen.',
-  'You get the user screen prompt and the read-only SQL saved from the last run.',
-  'Return strictly JSON: {"use":"sql"} to re-run the saved SQL, or {"use":"prompt"} to translate the prompt into fresh SQL.',
-  'Prefer "sql": the saved SQL still answers the same prompt against the current catalog snapshot.',
-  'Choose "prompt" only when the saved SQL can no longer answer the prompt: it embeds a membership list fetched from the web, a time-sensitive selection, or anything that must be re-derived from the prompt.',
-  'Output one JSON object only, no code fences or prose.',
-].join('\n');
-
 /** text2sql 的系统提示。 */
 const SYSTEM_PROMPT = [
   'You translate a natural-language watchlist screen into ONE read-only SQLite SELECT.',
-  'Return strictly JSON: {"name":"short group name","sql":"SELECT ...","reason":"short rationale"}.',
+  'Return strictly JSON: {"name":"short group name","sql":"SELECT ...","refresh":"sql|prompt","reason":"short rationale"}.',
   'The only table is screen_instrument with columns:',
   'venue TEXT, market TEXT, ticker TEXT, name TEXT, base TEXT, quote TEXT, asset_class TEXT, type TEXT, status TEXT, price REAL, change_pct REAL (percent), turnover REAL, volume REAL, market_cap REAL, float_market_cap REAL, as_of INTEGER (epoch ms).',
   'Rules:',
@@ -444,6 +429,8 @@ const SYSTEM_PROMPT = [
 
   '- venue and market are separate columns (e.g. venue = \'binance\' AND market = \'spot\'); slot ids like \'binance:spot\' are not values in the table.',
   '- Write the group name (2-8 words) in the user language.',
+  '- refresh decides how later visits refresh this group. Use "sql" when re-running this SQL against the current snapshot always answers the prompt (pure catalog filters/rankings over the live snapshot).',
+  '- Use "prompt" when the SQL embeds a membership list fetched from the web, or the prompt must be re-derived each visit because the web/source list or the approach can go stale. Prefer "sql"; only choose "prompt" when the saved SQL alone cannot keep answering the prompt.',
 ].join('\n');
 
 /** 一次 SQL 执行结果。 */
@@ -561,59 +548,41 @@ function jsonOf(text: string): Record<string, unknown> {
   }
 }
 
-/**
- * 让模型决定刷新时重跑保存的 SQL，还是按问句重新生成。
- *
- * 模型缺席、决策调用失败或回复不是 JSON 时沿用已保存的 SQL —— 刷新是每次进入
- * 分组都会发生的事，决策失败不该把一次能跑通的刷新拖成重新生成。
- */
-async function decideRefresh(
-  llm: LlmLike | undefined,
-  previous: WatchlistDynamicGroup,
-  catalog: CatalogLike,
-  warn?: (message: string) => void,
-): Promise<'sql' | 'prompt'> {
-  const sql = previous.sql;
-  if (sql === undefined) return 'prompt';
-  if (llm === undefined) return 'sql';
-  try {
-    const text = await chatText(
-      llm,
-      { prompt: previous.prompt, provider: previous.provider, model: previous.model },
-      REFRESH_DECISION_PROMPT,
-      [
-        `PROMPT:\n${previous.prompt}`,
-        `SAVED SQL:\n${sql}`,
-        ...(previous.rationale === undefined ? [] : [`LAST RATIONALE:\n${previous.rationale}`]),
-        ...(previous.lastStatus === 'error' ? ['THE LAST RUN FAILED.'] : []),
-        `MARKETS (venue | market | asset_class | rows | state | title):\n${marketSummary(catalog)}`,
-      ].join('\n\n'),
-    );
-    const record = jsonOf(text);
-    return record['use'] === 'prompt' ? 'prompt' : 'sql';
-  } catch (error) {
-    warn?.(`刷新决策失败，沿用已保存的 SQL:${error instanceof Error ? error.message : String(error)}`);
-    return 'sql';
-  }
+/** 刷新路径的模型回复；不认识的值视为没给。 */
+function refreshOf(value: unknown): 'sql' | 'prompt' | undefined {
+  return value === 'sql' || value === 'prompt' ? value : undefined;
 }
 
 /** 生成阶段的回复。 */
-function planOf(text: string): { name?: string; sql: string; rationale?: string } {  const record = jsonOf(text);
+function planOf(text: string): {
+  name?: string;
+  sql: string;
+  rationale?: string;
+  refreshMode?: 'sql' | 'prompt';
+} {
+  const record = jsonOf(text);
   const sql = typeof record['sql'] === 'string' ? record['sql'].trim() : '';
   if (sql === '') throw new Error('模型没有返回 SQL');
   const name = typeof record['name'] === 'string'
     ? record['name'].replace(/\s+/g, ' ').trim().slice(0, 32)
     : '';
   const rationale = typeof record['reason'] === 'string' ? record['reason'].slice(0, 1_000) : undefined;
+  const refreshMode = refreshOf(record['refresh']);
   return {
     sql,
     ...(name === '' ? {} : { name }),
     ...(rationale === undefined ? {} : { rationale }),
+    ...(refreshMode === undefined ? {} : { refreshMode }),
   };
 }
 
-/** 复核阶段的回复；sql 可选。 */
-function reviewOf(text: string): { name?: string; rationale?: string; sql?: string } | undefined {
+/** 复核阶段的回复；sql/refresh 可选。 */
+function reviewOf(text: string): {
+  name?: string;
+  rationale?: string;
+  sql?: string;
+  refreshMode?: 'sql' | 'prompt';
+} | undefined {
   let record: Record<string, unknown>;
   try {
     record = jsonOf(text);
@@ -625,10 +594,12 @@ function reviewOf(text: string): { name?: string; rationale?: string; sql?: stri
     : '';
   const rationale = typeof record['reason'] === 'string' ? record['reason'].slice(0, 1_000) : undefined;
   const sql = typeof record['sql'] === 'string' ? record['sql'].trim() : '';
+  const refreshMode = refreshOf(record['refresh']);
   return {
     ...(name === '' ? {} : { name }),
     ...(rationale === undefined ? {} : { rationale }),
     ...(sql === '' ? {} : { sql }),
+    ...(refreshMode === undefined ? {} : { refreshMode }),
   };
 }
 
@@ -730,7 +701,7 @@ async function chatWithWeb(
       role: 'user',
       content: [{
         type: 'text',
-        text: '工具结果已返回。现在只输出最终 JSON：{"name":"...","sql":"SELECT ...","reason":"..."}。优先用 ticker IN (...) 或 name IN (...) 把网页里的代码名单映射到 screen_instrument；不要输出散文。',
+        text: '工具结果已返回。现在只输出最终 JSON：{"name":"...","sql":"SELECT ...","refresh":"sql|prompt","reason":"..."}。优先用 ticker IN (...) 或 name IN (...) 把网页里的代码名单映射到 screen_instrument；网页名单会过期时 refresh 用 prompt，不要输出散文。',
       }],
     });
   }
@@ -745,7 +716,7 @@ async function planWithRetry(
   user: string,
   web: WebLike | undefined,
   warn?: (message: string) => void,
-): Promise<{ name?: string; sql: string; rationale?: string }> {
+): Promise<{ name?: string; sql: string; rationale?: string; refreshMode?: 'sql' | 'prompt' }> {
   try {
     return planOf(await chatWithWeb(llm, input, system, user, web, warn));
   } catch (error) {
@@ -755,7 +726,7 @@ async function planWithRetry(
       llm,
       input,
       system,
-      `${user}\n\nPREVIOUS RESPONSE WAS NOT VALID JSON: ${message}\nReturn ONLY one JSON object with keys name, sql, reason.`,
+      `${user}\n\nPREVIOUS RESPONSE WAS NOT VALID JSON: ${message}\nReturn ONLY one JSON object with keys name, sql, refresh, reason.`,
       web,
       warn,
     ));
@@ -776,7 +747,7 @@ async function generateAndRun(
   persist: boolean,
   warn?: (message: string) => void,
 ): Promise<{
-  plan: { sql: string; name?: string; rationale?: string };
+  plan: { sql: string; name?: string; rationale?: string; refreshMode?: 'sql' | 'prompt' };
   rows: readonly CatalogScreenRowLike[];
   truncated: boolean;
   outcome: DynamicOutcome;
@@ -811,7 +782,7 @@ async function generateAndRun(
     const review = reviewOf(await chatWithWeb(
       llm,
       input,
-      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","reason":"..."}. If the result is empty, check for NULL-dropping predicates (status <> 'delisted', comparisons on nullable numerics) and return a corrected SQL instead of accepting it. If the sample rows have the ranking column all NULL, or the rationale admits the ranking is arbitrary, treat the result as wrong: return a corrected SQL that yields 0 rows with the reason (or a different active slot). Do not accept mixed-venue filling or proxies for missing fields. If the result is a web-sourced membership list for a missing field, accept it even though the SQL cannot order by that field; check the cited source URLs instead of rejecting it for lacking that column. If the rows were long, the full result was saved to the csvPath in RESULT; cite that path in the reason when useful. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
+      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","refresh":"sql|prompt","reason":"..."}; keep or correct the refresh decision — "prompt" means later visits must re-derive from the prompt (e.g. the SQL hardcodes a web-fetched list), "sql" means re-running this SQL always answers. If the result is empty, check for NULL-dropping predicates (status <> 'delisted', comparisons on nullable numerics) and return a corrected SQL instead of accepting it. If the sample rows have the ranking column all NULL, or the rationale admits the ranking is arbitrary, treat the result as wrong: return a corrected SQL that yields 0 rows with the reason (or a different active slot). Do not accept mixed-venue filling or proxies for missing fields. If the result is a web-sourced membership list for a missing field, accept it even though the SQL cannot order by that field; check the cited source URLs instead of rejecting it for lacking that column. If the rows were long, the full result was saved to the csvPath in RESULT; cite that path in the reason when useful. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
       `${user}\n\nSQL:\n${plan.sql}\n\nRESULT:\n${JSON.stringify(firstView.summary)}`,
       web,
       warn,
@@ -834,11 +805,13 @@ async function generateAndRun(
       }
       const finalName = review.name ?? plan.name;
       const finalRationale = review.rationale ?? plan.rationale;
+      const finalRefresh = review.refreshMode ?? plan.refreshMode;
       return {
         plan: {
           sql: finalSql,
           ...(finalName === undefined ? {} : { name: finalName }),
           ...(finalRationale === undefined ? {} : { rationale: finalRationale }),
+          ...(finalRefresh === undefined ? {} : { refreshMode: finalRefresh }),
         },
         rows: finalRows,
         truncated: finalTruncated,
@@ -926,27 +899,27 @@ export async function runDynamic(
     let generatedName: string | undefined;
     let rationale: string | undefined;
     let outcome: DynamicOutcome | undefined;
+    /** 创建/重写 SQL 时模型一并给出的刷新路径；缺省按只重跑 SQL。 */
+    let refreshMode: 'sql' | 'prompt' | undefined = previous?.refreshMode;
     const persistResult = options.persistResult === true;
-    if (mode === 'refresh' && previous !== undefined) {
-      const decision = await decideRefresh(deps.llm, previous, catalog, deps.warn);
-      if (decision === 'sql' && previous.sql !== undefined) {
-        try {
-          const result = catalog.screen(previous.sql, SCREEN_MAX_ROWS);
-          rows = result.rows;
-          sql = previous.sql;
-          rationale = previous.rationale;
-          if (persistResult) {
-            outcome = (await resultForModel(
-              { sql: previous.sql, rows: result.rows, truncated: result.truncated },
-              true,
-              deps.warn,
-            )).info;
-          }
-        } catch (error) {
-          // SQL 过期或目录 schema 变了：回到模型重写。
-          deps.warn?.(`已保存的 SQL 执行失败，按问句重新生成:${error instanceof Error ? error.message : String(error)}`);
-          outcome = undefined;
+    if (mode === 'refresh' && previous !== undefined
+      && refreshMode !== 'prompt' && previous.sql !== undefined) {
+      try {
+        const result = catalog.screen(previous.sql, SCREEN_MAX_ROWS);
+        rows = result.rows;
+        sql = previous.sql;
+        rationale = previous.rationale;
+        if (persistResult) {
+          outcome = (await resultForModel(
+            { sql: previous.sql, rows: result.rows, truncated: result.truncated },
+            true,
+            deps.warn,
+          )).info;
         }
+      } catch (error) {
+        // SQL 过期或目录 schema 变了：回到模型重写。
+        deps.warn?.(`已保存的 SQL 执行失败，按问句重新生成:${error instanceof Error ? error.message : String(error)}`);
+        outcome = undefined;
       }
     }
     if (rows === undefined || sql === undefined) {
@@ -956,6 +929,7 @@ export async function runDynamic(
       sql = generated.plan.sql;
       generatedName = generated.plan.name;
       rationale = generated.plan.rationale;
+      refreshMode = generated.plan.refreshMode ?? refreshMode;
       outcome = generated.outcome;
     }
     const selections = selectionsOf(rows);
@@ -971,6 +945,7 @@ export async function runDynamic(
       dynamic: {
         ...dynamicBase,
         sql,
+        refreshMode: refreshMode ?? 'sql',
         lastStatus: 'ok',
         lastRunAt: Date.now(),
         ...(rationale === undefined ? {} : { rationale }),

@@ -51,6 +51,7 @@ interface DynamicActionResult {
   readonly groupId: string;
   readonly name: string;
   readonly sql: string;
+  readonly refreshMode: 'sql' | 'prompt';
   readonly rowCount: number;
   readonly truncated: boolean;
   readonly itemCount: number;
@@ -68,6 +69,7 @@ function resultOf(
     groupId,
     name: group?.name ?? '',
     sql: group?.dynamic?.sql ?? '',
+    refreshMode: group?.dynamic?.refreshMode ?? 'sql',
     rowCount: outcome?.rowCount ?? 0,
     truncated: outcome?.truncated ?? false,
     itemCount,
@@ -78,12 +80,17 @@ function resultOf(
 /** 建组/刷新的返回形状。 */
 const RETURNS = {
   type: 'object',
-  required: ['ok', 'groupId', 'name', 'sql', 'rowCount', 'truncated', 'itemCount'],
+  required: ['ok', 'groupId', 'name', 'sql', 'refreshMode', 'rowCount', 'truncated', 'itemCount'],
   properties: {
     ok: { type: 'boolean' },
     groupId: { type: 'string', description: '新分组 id' },
     name: { type: 'string', description: '分组名' },
     sql: { type: 'string', description: '保存下来供刷新复用的 SQL' },
+    refreshMode: {
+      type: 'string',
+      enum: ['sql', 'prompt'],
+      description: '生成 SQL 时模型一并决定的刷新路径：sql 只重跑它，prompt 每次按问句重写',
+    },
     rowCount: { type: 'integer', description: 'SQL 执行返回的行数（最多 2000）' },
     truncated: { type: 'boolean', description: '是否触到 2000 行上限' },
     itemCount: { type: 'integer', description: '实际写入分组的自选条数（最多 60）' },
@@ -164,7 +171,7 @@ export function createDynamicActions(options: DynamicActionOptions): InvestActio
   const run: InvestAction = {
     name: 'watchlist.dynamic.run',
     side: 'host',
-    title: '刷新动态分组（模型决定重跑已保存的 SQL，还是按问句重新生成）',
+    title: '刷新动态分组（按分组保存的 refreshMode 重跑 SQL 或按问句重写）',
     args: {
       type: 'object',
       required: ['groupId'],
