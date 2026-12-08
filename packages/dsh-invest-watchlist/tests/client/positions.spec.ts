@@ -7,7 +7,6 @@ import {
   applyPortfolioDelta,
   filterPositionItems,
   groupPositionItems,
-  positionCountOf,
   positionItemsOf,
   positionsSourceOf,
 } from '../../src/client/positions.ts';
@@ -158,12 +157,6 @@ describe('applyPortfolioDelta', () => {
     });
     expect(next.map((one) => one.id)).toEqual(['acct:paper-main', 'strat:new']);
     expect(next[0]?.label).toBe('Paper · Renamed');
-  });
-});
-
-describe('positionCountOf', () => {
-  it('按行计数（跨组合重复也算）', () => {
-    expect(positionCountOf(PORTFOLIOS)).toBe(3);
   });
 });
 

@@ -38,8 +38,6 @@ test.describe('US-1 打开自选并浏览行情', () => {
     // 走势真的画在这一格里，不是空白 canvas。
     expect(await cellColors(page, 'dsh-invest-watchlist:spark', 0)).toBeGreaterThan(2);
 
-    await expect(panel).toContainText(/实时|Live/);
-    await expect(panel).toContainText('BINANCE');
     await expect(panel).toContainText(/2 行|2 rows/);
 
     // 点行 → 详情页显示前收/开/高/低/量/额。

@@ -10,8 +10,7 @@
  *  2. 手动输入行真的能把 A 股加入自选，行情走 HostFeed → 腾讯；
  *  3. 图表页从 `/sources` 注册了插件 venue，并能画出来。
  *
- * 价格只断言形状（真实端点在变），不断言某一刻的具体数字；A 股收盘后状态是
- * Stale，所以状态行接受 实时/Stale/延迟/过期。
+ * 价格只断言形状（真实端点在变），不断言某一刻的具体数字。
  */
 
 import { expect, test } from '@playwright/test';
@@ -84,11 +83,8 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await expect(dialog).toBeHidden();
 
     await expect(row).toHaveCount(1);
-    await expect(panel).toContainText('TENCENT');
     // 收盘后没有分时/前收时涨跌幅会缺席,但最新价必须有。
     await expect(row).toContainText(/[\d,]+\.\d{2}/);
-    // 收盘后是 Stale、盘前/延迟是 Delay；不把「实时」写成硬要求。
-    await expect(panel).toContainText(/实时|Stale|延迟|Delay|过期|Live/);
 
     // 首启会先写一份空 watchlist.json 并显示一次性状态行。刷新一次：
     // 既让那条提示消失，也顺带证明 tencent:600519 真的落盘了。
@@ -100,7 +96,6 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     const items = (document['items'] ?? []) as ReadonlyArray<{ venue?: string; ticker?: string }>;
     expect(items.some((item) => item.venue === 'tencent' && item.ticker === '600519')).toBe(true);
     await expect(restoredPanel).not.toContainText(/No watchlist\.json|empty one was created/);
-    await expect(restoredPanel).toContainText('TENCENT');
     await page.waitForTimeout(800);
     await page.screenshot({ path: testInfo.outputPath('us13-tencent-watchlist.png') });
 

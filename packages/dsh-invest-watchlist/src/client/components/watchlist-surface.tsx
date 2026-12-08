@@ -172,15 +172,11 @@ import {
   displayNameOf,
   filterItems,
   quoteKeyOf,
-  quoteStatusKey,
-  quoteStatusOf,
   sortItems,
-  type QuoteStatus,
 } from '../query.ts';
 import {
   filterPositionItems,
   groupPositionItems,
-  positionCountOf,
   positionItemsOf,
   usePositions,
   type PositionsSourceStore,
@@ -427,33 +423,6 @@ interface PopoverPlacement {
   readonly right?: number;
   readonly maxHeight: number;
 }
-
-/**
- * 状态行用的字典 key。
- *
- * 「一条行情都没有」在状态行里说「等待行情」——它回答的是「这一屏还在等数据」;
- * 表格的 status 列说「无行情」——它回答的是「这只票没有行情」。同一个状态,两种
- * 问题,所以词不同,但判据仍是同一个 `quoteStatusOf`。
- * @param status - 行情状态。
- * @returns 字典 key。
- */
-function metaStatusKey(status: QuoteStatus): string {
-  return status === 'noQuote' ? 'chrome.waiting' : quoteStatusKey(status);
-}
-
-/**
- * 状态词的严重度排序。
- *
- * `noQuote` 只在**一条行情都没有**时出现(见下),所以它排在最后只是为了让
- * `stale > delayed > simulated > live` 这条「先说最能防止误读的那个」成立。
- */
-const STATUS_RANK: Readonly<Record<QuoteStatus, number>> = {
-  live: 0,
-  simulated: 1,
-  delayed: 2,
-  stale: 3,
-  noQuote: 4,
-};
 
 /** 状态行的分隔符(与设计稿一致:中点两侧各一个空格)。 */
 const META_SEPARATOR = ' · ';
@@ -1158,34 +1127,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     () => [...groups].sort(byOrderThenName),
     [groups],
   );
-  /*
-   * 每个分组页签的计数:自己的 membership + **直接**子分组的。
-   *
-   * 一遍分桶再累加,不按页签各扫一次 `document.items`:20 个页签 × 10,000 行
-   * 是每次渲染都要付的(约 1.3ms),而它只随文档变 —— 开弹层、拖分割条、改搜索
-   * 词都不该重算。判据与 `viewGroupIds` 一致:只含直接子分组,不含孙分组。
-   */
-  const groupCounts = useMemo(() => {
-    const own = new Map<string, number>();
-    for (const item of document?.items ?? []) {
-      own.set(item.groupId, (own.get(item.groupId) ?? 0) + 1);
-    }
-    const children = new Map<string, string[]>();
-    for (const group of groups) {
-      const parent = group.parentId;
-      if (parent === undefined || parent === null) continue;
-      const list = children.get(parent);
-      if (list === undefined) children.set(parent, [group.id]);
-      else list.push(group.id);
-    }
-    const counts = new Map<string, number>();
-    for (const group of groups) {
-      let total = own.get(group.id) ?? 0;
-      for (const child of children.get(group.id) ?? []) total += own.get(child) ?? 0;
-      counts.set(group.id, total);
-    }
-    return counts;
-  }, [document?.items, groups]);
   /** 本地日历日键。 */
   const dayKeyOf = (at: number): string => {
     const date = new Date(at);
@@ -2116,38 +2057,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     : undefined;
 
   /*
-   * 状态行的五个字段:新鲜度 · 只数 · 均涨跌 · 数据源 · 更新时间。
-   *
-   * 新鲜度回答的是「这一屏的行情能不能当现在的用」:一条都没有 → 等待行情;最旧的
-   * 那只过期 → 过期;有延迟的 → 延迟;来源自称模拟 → 模拟(假的行情带着绿色的实时点
-   * 最危险);其余 → 实时。判据是表格 status 列用的同一个 `quoteStatusOf` —— 两处
-   * 各写一份阈值就会在某一版里给出两个答案。
-   *
-   * 取的是**当前视图的行**(与旁边的只数/均值同一个集合),不是整个行情 Map:Map
-   * 只增不删,筛选掉或删掉的行仍留在里面。拿它算的话,「表里三只全实时」旁边会挂着
-   * 一个过期 —— 而那只票根本不在表里;删掉过期行之后那个「过期」也不会消失。
-   *
-   * **文档来源不是行情状态**:backup/default 由上面那条 banner 说,不参与这里的
-   * 新鲜度(否则「自选文件是新建的」会被读成「行情是旧的」)。
-   */
-  const quoteStatus = useMemo<QuoteStatus>(() => {
-    const now = Date.now();
-    let worst: QuoteStatus | undefined;
-    for (const item of viewItems) {
-      const status = quoteStatusOf(state.quotes.get(quoteKeyOf(item)), now);
-      // 行还没有行情:它不是「一份旧行情」,不该把整屏拉成过期/延迟。
-      if (status === 'noQuote') continue;
-      if (worst === undefined || STATUS_RANK[status] > STATUS_RANK[worst]) worst = status;
-    }
-    if (worst === undefined) return 'noQuote';
-    /*
-     * 上一次行情请求失败时,手里这份最多只能说「延迟」:我们刚没能确认它现在是实时的。
-     * 降级而不是清空 —— 旧价格仍然能看,但不能再给它盖「实时」。
-     */
-    const failed = state.error?.code === 'quote-failed' || state.error?.code === 'quote-source-missing';
-    return failed && worst === 'live' ? 'delayed' : worst;
-  }, [viewItems, state.quotes, state.error]);
-  /*
    * 均值取**当前视图的行**(搜索/分组之后),与旁边那个只数同一个集合:筛选过的
    * 面板里,「3 只」旁边跟着整个文档的均值是在回答另一个问题。没有一条可用时整段
    * 不写。过期行情不进均值:那是过去的涨跌幅,不是「现在怎么样」。
@@ -2200,24 +2109,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const avgValue = avgPct === undefined ? undefined : formatSigned(avgPct, locale, '%');
   const avgText = avgValue === undefined ? undefined : t('chrome.avg', { pct: avgValue });
   const avgSign = avgPct === undefined || avgPct === 0 ? 'flat' : (avgPct > 0 ? 'up' : 'down');
-  /*
-   * 数据源:行情自带 `market` 就用它;没有就退回 providerId 的本地段
-   * (`<plugin>:<local>`)。多个来源一起列出 —— 混源时只报第一个是在替用户猜。
-   */
-  const venue = useMemo(() => {
-    const seen = new Set<string>();
-    for (const quote of state.quotes.values()) {
-      const market = quote.market?.trim();
-      if (market !== undefined && market !== '') {
-        seen.add(market.toUpperCase());
-        continue;
-      }
-      const provider = quote.providerId;
-      const local = provider.includes(':') ? provider.slice(provider.lastIndexOf(':') + 1) : provider;
-      if (local !== '') seen.add(local.toUpperCase());
-    }
-    return [...seen].join(' / ');
-  }, [state.quotes]);
   const lastUpdated = positionsMode && positionRead.state.updatedAt > 0
     ? positionRead.state.updatedAt
     : state.lastUpdated;
@@ -2443,22 +2334,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   };
 
   /*
-   * 空表没有行情可等。留着「等待行情」那颗橙点会像一个永远停不下来的状态，
-   * 而用户其实只缺一个标的。
+   * 汇总行:只数 · 均涨跌 · 成交额 · 实测节奏 · 时间。
    */
-  const metaSegments: ReactNode[] = viewItems.length === 0
-    ? []
-    : [
-      createElement('span', {
-        key: 'state',
-        className: 'dsh-invest-watchlist-meta-state',
-        'data-freshness': quoteStatus,
-      }, t(metaStatusKey(quoteStatus))),
-    ];
-  /*
-   * 状态与汇总是**同一行**:「实时 · N 行 · 均涨跌 · 成交额 · 来源 · 时间」。
-   * 汇总偏好关掉时只去掉中间那组数字,状态/来源/时间仍在。
-   */
+  const metaSegments: ReactNode[] = [];
   if (summaryRow) {
     metaSegments.push(createElement('span', {
       key: 'summary',
@@ -2504,29 +2382,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       'data-testid': 'meta-slow',
     }, t('status.slowerThanSetting', { sec: prefs.refreshSec })));
   }
-  if (venue !== '') {
-    metaSegments.push(createElement('span', {
-      key: 'venue',
-      className: 'dsh-invest-watchlist-meta-venue',
-      'data-testid': 'meta-venue',
-    }, venue));
-  }
   metaSegments.push(createElement('span', {
     key: 'time',
     className: 'dsh-invest-watchlist-meta-time',
     title: updatedTitle,
     'data-testid': 'meta-time',
   }, updatedAt));
-  const metaChildren: ReactNode[] = viewItems.length === 0
-    ? []
-    : [
-      createElement('span', {
-        key: 'dot',
-        className: `dsh-invest-watchlist-meta-dot is-${quoteStatus === 'live' ? 'live' : 'warn'}`,
-        'aria-hidden': 'true',
-      }, '●'),
-      ' ',
-    ];
+  const metaChildren: ReactNode[] = [];
   metaSegments.forEach((segment, index) => {
     if (index > 0) metaChildren.push(META_SEPARATOR);
     metaChildren.push(segment);
@@ -2751,13 +2613,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   },
   ...toolbarItems);
 
-  /** 一个分组(含直接子分组)的行数,来自上面那遍分桶。 */
-  const groupCount = (id: string): number => groupCounts.get(id) ?? 0;
-  /** 持仓页签的计数:还没读到时不写一个假的 0。 */
-  const positionCount = positionCountOf(positionPortfolios);
-  const positionCountText = positionRead.state.status === 'ready'
-    ? String(positionCount)
-    : positionRead.state.status === 'idle' ? '' : '…';
   const groupTabs = createElement('div', {
     className: 'dsh-invest-watchlist-group-tabs',
     'data-testid': 'group-tabs',
@@ -2778,8 +2633,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       title: t('group.all'),
       onClick: () => chooseGroup(GROUP_ALL),
     },
-    createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, t('group.all')),
-    createElement('span', { className: 'dsh-invest-watchlist-group-tab-count' }, String(document?.items.length ?? 0)))
+    createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, t('group.all')))
     : null,
   positionsSource === undefined ? null : createElement('button', {
     type: 'button',
@@ -2791,8 +2645,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     title: t('group.positions'),
     onClick: () => chooseGroup(GROUP_POSITIONS),
   },
-  createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, t('group.positions')),
-  createElement('span', { className: 'dsh-invest-watchlist-group-tab-count' }, positionCountText)),
+  createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, t('group.positions'))),
   ...groupOptions(orderedGroups).map((option) => createElement('button', {
     key: option.id,
     type: 'button',
@@ -2804,8 +2657,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     title: option.label,
     onClick: () => chooseGroup(option.id),
   },
-  createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, option.label),
-  createElement('span', { className: 'dsh-invest-watchlist-group-tab-count' }, String(groupCount(option.id)))))),
+  createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, option.label)))),
   createElement('div', { className: 'dsh-invest-watchlist-group-tabs-end' },
     createElement('button', {
       type: 'button',

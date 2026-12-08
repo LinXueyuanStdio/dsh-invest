@@ -5,8 +5,7 @@
  * → 看到 FMP 的真实收盘价与涨跌幅 → 截图。
  *
  * FMP 免费订阅**没有盘中端点**(1 分钟/小时线一律 402),所以自选的最新价来自
- * 最近一根日线收盘:状态行会是 Stale/过期 那一类,这是正确结果而不是失败。故事里
- * 只断言「有价、有涨跌幅、市场是 FMP」,不断言「实时」。
+ * 最近一根日线收盘。故事里只断言「有价、有涨跌幅、venue 是 fmp」。
  *
  * 需要 `FMP_API_KEY`。故事结束会重置自选,后续故事从干净状态开始。
  *
@@ -14,7 +13,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openWatchlist, resetWatchlist, surface } from '../../../support/watchlist.ts';
+import { openWatchlist, resetWatchlist, surface, watchlistDocument } from '../../../support/watchlist.ts';
 
 /*
  * 需要真实的 FMP API Key(免费档即可)。没有它就跳过 —— 这条故事走公网真实端点,
@@ -45,11 +44,11 @@ test.describe('FMP-2 自选', () => {
     await expect(dialog).toBeHidden();
 
     await expect(row).toBeVisible();
-    await expect(row).toContainText('FMP');
     await expect(row).toContainText(/[+-]\d+\.\d{2}%/);
     await expect(row).not.toContainText('—');
-    // 免费订阅没有盘中线:最新价是最近收盘,状态一定不是「实时」。
-    await expect(panel).toContainText(/Stale|延迟|过期|Live|实时/);
+    const document = await watchlistDocument(page);
+    const items = (document['items'] ?? []) as ReadonlyArray<{ venue?: string; ticker?: string }>;
+    expect(items.some((item) => item.venue === 'fmp' && item.ticker === 'AAPL')).toBe(true);
     await page.waitForTimeout(800);
     await page.screenshot({ path: testInfo.outputPath('fmp-watchlist.png'), fullPage: true });
 
@@ -58,7 +57,6 @@ test.describe('FMP-2 自选', () => {
     await openWatchlist(page);
     const restored = page.locator('tbody tr').filter({ hasText: 'AAPL' }).first();
     await expect(restored).toContainText(/[\d,]+\.[\d]{2}/, { timeout: 60_000 });
-    await expect(restored).toContainText('FMP');
     await page.waitForTimeout(500);
     await page.screenshot({ path: testInfo.outputPath('fmp-watchlist-reload.png'), fullPage: true });
 

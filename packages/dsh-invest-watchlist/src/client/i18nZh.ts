@@ -189,7 +189,6 @@ export const DICT_ZH = {
   'positions.unavailable': '这个部署没有组合订阅能力。',
   'positions.errorHint': '持仓读取失败,检查交易账户后重试。',
 
-  'chrome.waiting': '等待行情',
   'chrome.avg': '均 {pct}',
   'chrome.more': '更多',
   'chrome.openWindow': '在投资工作台打开',
