@@ -12,6 +12,7 @@ import { executorIdOf } from 'dsh-invest/identity';
 import {
   tencentCnIndexSymbolOf,
   tencentHkSymbolOf,
+  tencentTradableSymbolOf,
   tencentWorldIndexSymbolOf,
 } from '../host/symbol.ts';
 import {
@@ -211,7 +212,7 @@ export function tencentManifests(): readonly VenueManifest[] {
       defaultMarket: 'stock',
       facets: {
         catalog: tencentCatalogFacet(),
-        history: tencentHistoryFacet(undefined, undefined, undefined, {
+        history: tencentHistoryFacet(undefined, undefined, tencentTradableSymbolOf, {
           planes: { stock: 'stock:cn', etf: 'etf:cn' },
         }),
         lake: tencentLakeFacet(),

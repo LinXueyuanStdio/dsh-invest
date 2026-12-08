@@ -31,6 +31,7 @@ import { parseTencent, utcDateOfTime, type TencentAdjust, type TencentMinute, ty
 import {
   tencentAshareSymbolOf,
   tencentCnIndexSymbolOf,
+  tencentEtfSymbolOf,
   tencentWorldIndexSymbolOf,
 } from './symbol.ts';
 
@@ -58,6 +59,11 @@ export function tencentAshareAccepts(ticker: string): boolean {
 /** A 股指数的标的判定。 */
 export function tencentCnIndexAccepts(ticker: string): boolean {
   return tencentCnIndexSymbolOf(ticker) !== undefined;
+}
+
+/** 场内基金的标的判定（5/1 开头的六位代码）。 */
+export function tencentEtfAccepts(ticker: string): boolean {
+  return tencentEtfSymbolOf(ticker) !== undefined;
 }
 
 /** 港 / 美指数的标的判定。 */
@@ -92,7 +98,7 @@ export function tencentMarkets(): readonly MarketDecl[] {
       // venue 级 assetClass 是 equity；这个市场要按 ETF 记账（搜索筛选、目录 slot 都读它）。
       assetClass: 'etf',
       display: { zh: '场内基金', en: 'ETFs' },
-      symbols: { matches: tencentAshareAccepts },
+      symbols: { matches: tencentEtfAccepts },
       clock: {
         timezone: 'Asia/Shanghai',
         sessions: [

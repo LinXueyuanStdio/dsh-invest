@@ -348,6 +348,12 @@ describe('Tencent paper 执行器', () => {
     expect(resting).toMatchObject({ resting: true, price: 9.9 });
   });
 
+  it('ETF 裸代码 510050 也认', async () => {
+    const ex = paperOf('tencent', 'etf', scope({ 'stock:sh510050': 3 }));
+    const fill = await ex.place(intent({ instrument: { venue: 'tencent', ticker: '510050' }, referencePrice: 3 }), account());
+    expect('fillId' in fill).toBe(true);
+  });
+
   it('ETF 卖出免印花税与过户费', async () => {
     const buy = paperOf('tencent', 'etf', scope({ 'stock:sh510050': 3 }));
     await buy.place(intent({ instrument: { venue: 'tencent', ticker: 'sh510050' }, referencePrice: 3 }), account());
