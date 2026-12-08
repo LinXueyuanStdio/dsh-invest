@@ -6,7 +6,7 @@
  *
  *  · GET / HEAD(读接口按轮询与页面刷新发生);
  *  · 图表文档的自动保存(POST `/charts/:slug`)、下单(`POST /trading/orders`)——
- *    前者跟着每一次编辑落盘,后者在交易审计(`session.log` / `events.jsonl`)里已有权威记录。
+ *    前者跟着每一次编辑落盘,后者在交易流水(`session.log` / `events.jsonl`)里已有权威记录。
  *
  * 白名单是**唯一**的判断点:新增端点不会自动获得埋点,想埋就改这里。
  * @module dsh-invest/host/observability/actions

@@ -1,5 +1,5 @@
 /**
- * 交易动作：`account.*` / `strategy.*` / `portfolio.*` / `allocation.*` / `risk.*` / `audit.*`。
+ * 交易动作：`account.*` / `strategy.*` / `portfolio.*` / `allocation.*` / `risk.*`。
  * 执行会话与下单走 `executor.*`（见 `executor-actions.ts`）。
  *
  * 全部动作进同一个 `invest_action` 工具，**没有人类专属动作**：界面能做的，agent
@@ -134,7 +134,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'trading',
-    '交易:account.* / strategy.* / order.* / portfolio.* / allocation.* / audit.* / risk.* / reconcile.* / network.egress_ip;先读账户、策略与风控再下单。',
+    '交易:account.* / strategy.* / order.* / portfolio.* / allocation.* / risk.* / reconcile.* / network.egress_ip;先读账户、策略与风控再下单。',
   ));
   const add = (
     action: Parameters<ActionRegistry['register']>[0],
@@ -662,7 +662,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
 
   /* ── 保护单 ───────────────────────────────────────────────────────── */
 
-  /* ── 组合（只读视图） / 归因 / 审计 ─────────────────────────────────── */
+  /* ── 组合（只读视图） / 归因 ───────────────────────────────────────── */
   add({
     name: 'portfolio.list', side: 'host', title: '列出组合切片（账户 + 策略）', idempotency: 'pure', args: { type: 'object' },
     run: async (_args, context) => (await runtime(context)).portfolioViews(),
@@ -700,12 +700,6 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       return { allocations: result.items, revision: result.revision };
     },
   });
-  add({
-    name: 'audit.list', side: 'host', title: '读审计流水', idempotency: 'pure',
-    args: { type: 'object', properties: { limit: { type: 'number', minimum: 1, maximum: 500 } } },
-    run: async (args, context) => (await runtime(context)).readAudit((args as { limit?: number }).limit),
-  });
-
   return () => {
     for (const dispose of disposers) dispose();
   };

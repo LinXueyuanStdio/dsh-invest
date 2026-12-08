@@ -26,7 +26,7 @@ export function isExecutionMode(value: string): value is ExecutionMode {
 /**
  * 拼一个执行器 id。
  *
- * `testnet` / `live` 共用实现但必须是两个 id；否则凭据、账户、审计会互相覆盖。
+ * `testnet` / `live` 共用实现但必须是两个 id；否则凭据、账户、账本会互相覆盖。
  * @param mode - 执行模式。
  * @param venue - 行情 venue。
  * @param marketType - 规范市场键。

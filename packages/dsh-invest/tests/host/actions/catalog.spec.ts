@@ -1,7 +1,7 @@
 /**
  * 动作目录宿主模块：wire 类型、参数键、outcome、工具注册包装、痕迹环与 catalog source。
  *
- * 钉的是**读侧与审计侧**：无 session 时不能借用别的页面、业务拒绝不能画成成功、
+ * 钉的是**读侧与写入侧**：无 session 时不能借用别的页面、业务拒绝不能画成成功、
  * 痕迹只留键名不留值、重启后的空态靠 `since` 区分。
  * @module tests/host/actions/catalog
  */

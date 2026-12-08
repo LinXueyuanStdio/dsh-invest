@@ -98,7 +98,6 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['allocation.list'],
     errors: ['bad-args', 'stale-revision'],
   },
-  'audit.list': { returns: LIST, links: ['executor.snapshot'] },
 
   /* ---- 执行会话 ---- */
   'executor.sessions': { returns: LIST, links: ['executor.snapshot'] },

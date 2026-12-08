@@ -122,7 +122,6 @@ export interface TradingRuntime {
   /** 删除一个还没有 Executor Session 的策略;rollback 用,也防止把 Executor Session 变成孤儿。 */
   removeStrategy(strategyId: string, baseRevision: number): Promise<{ revision: number }>;
   testAccount(accountId: string): Promise<{ ok: true; state: AccountState } | { ok: false; code: string; message: string }>;
-  readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   attachStrategy(strategyId: string, sessionId: string): Promise<{ value: Strategy; revision: number }>;
   detachStrategy(strategyId: string): Promise<{ value: Strategy; revision: number }>;
   positions(accountId: string): readonly import('../../shared/trading/types.ts').HoldingView[];
@@ -1323,9 +1322,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const result = await accounts.create(account, baseRevision);
       if (credentials !== undefined) {
         await writeAccountCredentials(result.value, credentials);
-        await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.credentials-updated', accountId: account.id, fields: Object.keys(credentials), at: now() })}\n`);
       }
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.created', accountId: account.id, at: now() })}\n`);
       notifyPortfolioChange();
       return result;
     },
@@ -1351,12 +1348,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           // 已被并发删除/变成 stale:原始错误才是调用方需要看到的那个。
         }
         throw error;
-      }
-      // 审计是旁路:写不进去不该把一次成功的创建变成失败(同 approval 队列的做法)。
-      try {
-        await store.append('audit.jsonl', `${JSON.stringify({ type: 'strategy.created', strategyId: strategy.id, at: now() })}\n`);
-      } catch {
-        // 审计落盘失败不影响已经成立的 create。
       }
       notifyPortfolioChange();
       return result;
@@ -1385,12 +1376,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         } catch {
           // 目录/文件可能还不存在;这里不阻止实体删除。
         }
-      }
-      // 删除已经成功;审计写不进去不能让调用方以为回滚失败(M2)。
-      try {
-        await store.append('audit.jsonl', `${JSON.stringify({ type: 'strategy.removed', strategyId, at: now() })}\n`);
-      } catch {
-        // 审计是旁路,不影响删除结果。
       }
       notifyPortfolioChange();
       return result;
@@ -1428,13 +1413,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await strategies.read();
       const strategy = snapshot.items.find((item) => item.id === strategyId);
       if (strategy === undefined) throw new Error('strategy-not-found');
-      const written = await writeSignalScript(store, strategy, input);
-      try {
-        await store.append('audit.jsonl', `${JSON.stringify({ type: 'strategy.signal.set', strategyId, at: now() })}\n`);
-      } catch {
-        // 审计是旁路:脚本已经写成功,不该因为审计失败而回滚。
-      }
-      return written;
+      return await writeSignalScript(store, strategy, input);
     },
 
     async removeSignalScript(strategyId) {
@@ -1462,9 +1441,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const result = await accounts.update(accountId, patch, snapshot.revision);
       if (credentials !== undefined) {
         await writeAccountCredentials(result.value, credentials);
-        await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.credentials-updated', accountId, fields: Object.keys(credentials), at: now() })}\n`);
       }
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.updated', accountId, fields: Object.keys(patch), at: now() })}\n`);
       notifyPortfolioChange();
       return result;
     },
@@ -1480,7 +1457,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       try {
         const result = await executor.probe(current);
         await accounts.update(accountId, { state: result.state }, snapshot.revision);
-        await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.tested', accountId, state: result.state, at: now() })}\n`);
         // degrade/read-only 的原因要跟结果一起回界面,否则用户只看到状态词。
         return { ok: true, state: result.state, ...(result.message === undefined ? {} : { message: result.message }) };
       } catch (error) {
@@ -1499,16 +1475,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         throw new Error('session-active');
       }
       let openPositions: readonly HoldingView[] = [];
-      let unverified = false;
       try {
         openPositions = await positionsOfAccount(current);
       } catch {
         /*
          * 密钥坏了/交易所不可达时也不能把账户锁死在本地:用户需要能删掉一个
-         * 配错的账户。删除只影响本地配置,交易所仓位不会消失;审计里记下这次
-         * 删除是未经核对的。
+         * 配错的账户。删除只影响本地配置,交易所仓位不会消失。
          */
-        unverified = true;
       }
       if (openPositions.length > 0) throw new Error('position-open');
       const result = await accounts.remove(accountId, snapshot.revision);
@@ -1528,7 +1501,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * 只清内存里的 paper 账本；Executor Session 目录里的 checkpoint 与 CSV 是历史，不跟着
        * 账户删。账户可以重建，但一次已发生的 Executor Session 不该被抹掉。
        */
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, unverified, at: now() })}\n`);
       notifyPortfolioChange();
       return result;
     },
@@ -1540,28 +1512,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return await probeEgressIp(fetchImpl);
     },
 
-    async readAudit(limit = 100) {
-      const entries: Array<Record<string, unknown>> = [];
-      try {
-        const text = await store.readText('audit.jsonl');
-        for (const line of text.split('\n')) {
-          if (line.trim() === '') continue;
-          try {
-            const value: unknown = JSON.parse(line);
-            if (typeof value === 'object' && value !== null) entries.push(value as Record<string, unknown>);
-          } catch {
-            // 坏行只丢这一行；审计文件本来就是「只追加」的，没有整体失败的必要。
-          }
-        }
-      } catch {
-        // 没有审计文件不是错误：新工作区第一次打开时它还不存在。
-      }
-      const atOf = (entry: Record<string, unknown>): number =>
-        typeof entry['at'] === 'number' && Number.isFinite(entry['at']) ? entry['at'] : 0;
-      entries.sort((left, right) => atOf(left) - atOf(right));
-      return limit <= 0 ? [] : entries.slice(-limit);
-    },
-
     async attachStrategy(strategyId, sessionId) {
       const snapshot = await strategies.read();
       const current = snapshot.items.find((item) => item.id === strategyId);
@@ -1571,18 +1521,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       const parsed = parseStrategy({ ...current, attachedSessionId: sessionId });
       if (!parsed.ok) throw new Error(`bad-args: ${parsed.message}`);
-      const result = await strategies.update(strategyId, { attachedSessionId: sessionId }, snapshot.revision);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'strategy.attached', strategyId, sessionId, at: now() })}\n`);
-      return result;
+      return await strategies.update(strategyId, { attachedSessionId: sessionId }, snapshot.revision);
     },
 
     async detachStrategy(strategyId) {
       const snapshot = await strategies.read();
       const current = snapshot.items.find((item) => item.id === strategyId);
       if (current === undefined) throw new Error('strategy-not-found');
-      const result = await strategies.update(strategyId, { attachedSessionId: undefined }, snapshot.revision);
-      await store.append('audit.jsonl', `${JSON.stringify({ type: 'strategy.detached', strategyId, at: now() })}\n`);
-      return result;
+      return await strategies.update(strategyId, { attachedSessionId: undefined }, snapshot.revision);
     },
 
     positions(accountId) {

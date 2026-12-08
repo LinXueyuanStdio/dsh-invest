@@ -308,7 +308,7 @@ export function describeVenue(
         root: '/tmp/dsh-invest-conformance',
         now: () => 1_700_000_000_000,
         egress: async () => async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '' }),
-        warn: () => { /* 审计不收集日志 */ },
+        warn: () => { /* conformance 不收集日志 */ },
       } as unknown as ExecutorScope;
       const projected = execution.perMarket === true
         ? execution.caps.markets.flatMap((market) => (execution.modesFor?.(market) ?? execution.caps.modes).map((mode) => ({

@@ -1447,7 +1447,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const archive = coldDb();
       /*
        * 冷库归档不放在提交路径上：每次 gc 最多搬一个 slot 的上一代。
-       * 归档是回滚/审计用的旁路，晚几个小时没有影响；放在提交里则每次刷新都
+       * 归档是回滚用的旁路，晚几个小时没有影响；放在提交里则每次刷新都
        * 多搬一遍全量行，宿主事件循环被白白占住。
        */
       const pending = database.prepare(
