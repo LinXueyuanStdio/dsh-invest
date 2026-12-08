@@ -110,12 +110,12 @@ describe('withSessionHeader', () => {
   });
 
   test('工作区头只在有值时才带:会话服务缺席时 Host 仍能选对目录', () => {
-    setRequestWorkspace('/Users/lxy/project');
-    expect(withSessionHeader()).toEqual({ [WORKSPACE_HEADER]: '/Users/lxy/project' });
+    setRequestWorkspace('/Users/you/project');
+    expect(withSessionHeader()).toEqual({ [WORKSPACE_HEADER]: '/Users/you/project' });
     setSessionId('session-a');
     expect(withSessionHeader()).toEqual({
       [SESSION_HEADER]: 'session-a',
-      [WORKSPACE_HEADER]: '/Users/lxy/project',
+      [WORKSPACE_HEADER]: '/Users/you/project',
     });
     setRequestWorkspace('');
     setSessionId(undefined);
