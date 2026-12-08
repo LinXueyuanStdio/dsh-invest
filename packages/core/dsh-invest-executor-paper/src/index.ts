@@ -4,6 +4,7 @@ export {
   type CashPaperExecutor,
   type CashPaperFeeSchedule,
   type CashPaperInstrumentRef,
+  type CashPaperMarketSession,
   type CashPaperOptions,
   type CashPaperRules,
   type CashPaperSnapshot,

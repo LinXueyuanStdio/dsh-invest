@@ -9,6 +9,7 @@ import {
   mergePaperInstrument,
   onlinePaperBarOf,
   onlinePaperInstrumentOf,
+  onlinePaperSessionOf,
   onlinePaperTickerOf,
   paperOnlineTimeframeOf,
   type PaperOnlineFeed,
@@ -158,5 +159,50 @@ describe('paper online market', () => {
       name: 'BTC / USDT',
     });
     await expect(onlinePaperInstrumentOf(feedOf({}), BASE)).resolves.toBeUndefined();
+  });
+});
+
+
+describe('paper online 交易时段', () => {
+  const ASHARE = {
+    ...VENUE,
+    id: 'tencent',
+    clock: {
+      timezone: 'Asia/Shanghai',
+      sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+      holidays: [],
+    },
+  } as unknown as Venue;
+  const query = { venue: 'tencent', marketType: 'stock', exchange: 'sh', ticker: '600519' };
+  const feed = feedOf({ venues: [ASHARE] });
+
+  it('盘中返回 open，连续市场/没有时钟返回 undefined', () => {
+    const at = Date.parse('2026-12-09T10:00:00+08:00');
+    expect(onlinePaperSessionOf(feed, query, at)).toEqual({ open: true });
+    expect(onlinePaperSessionOf(feed, { ...query, venue: 'binance' }, at)).toBeUndefined();
+  });
+
+  it('盘前、午休与周末都算闭市，并给下一次开盘', () => {
+    const morning = onlinePaperSessionOf(feed, query, Date.parse('2026-12-09T02:00:00+08:00'));
+    expect(morning?.open).toBe(false);
+    expect(morning?.nextOpenAt).toBe(Date.parse('2026-12-09T09:30:00+08:00'));
+
+    const lunch = onlinePaperSessionOf(feed, query, Date.parse('2026-12-09T12:00:00+08:00'));
+    expect(lunch?.open).toBe(false);
+    expect(lunch?.nextOpenAt).toBe(Date.parse('2026-12-09T13:00:00+08:00'));
+
+    const weekend = onlinePaperSessionOf(feed, query, Date.parse('2026-12-12T10:00:00+08:00'));
+    expect(weekend?.open).toBe(false);
+    expect(weekend?.nextOpenAt).toBe(Date.parse('2026-12-14T09:30:00+08:00'));
+  });
+
+  it('节假日按 venue 声明的假期跳过', () => {
+    const holiday = {
+      ...ASHARE,
+      clock: { ...ASHARE.clock, holidays: ['2026-12-09'] },
+    } as unknown as Venue;
+    const session = onlinePaperSessionOf(feedOf({ venues: [holiday] }), query, Date.parse('2026-12-09T10:00:00+08:00'));
+    expect(session?.open).toBe(false);
+    expect(session?.nextOpenAt).toBe(Date.parse('2026-12-10T09:30:00+08:00'));
   });
 });

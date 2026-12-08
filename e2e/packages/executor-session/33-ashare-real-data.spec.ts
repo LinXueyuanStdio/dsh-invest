@@ -17,6 +17,19 @@ const DAY = 86_400_000;
 /** 真实行情 e2e 默认跳过；手动验证时设 `DSH_E2E_REAL_DATA=1`。 */
 const REAL = process.env['DSH_E2E_REAL_DATA'] === '1';
 
+/**
+ * A 股连续交易时段（上海时间）。纸面市价单在闭市时会回 `market-closed`，
+ * 这条故事只在开市时跑；节假日不在本地判断里，需另行避开。
+ */
+function ashareOpen(at = new Date()): boolean {
+  const shanghai = new Date(at.toLocaleString('en-US', { timeZone: 'Asia/Shanghai' }));
+  const weekday = shanghai.getDay();
+  if (weekday === 0 || weekday === 6) return false;
+  const minutes = shanghai.getHours() * 60 + shanghai.getMinutes();
+  return (minutes >= 9 * 60 + 30 && minutes < 11 * 60 + 30)
+    || (minutes >= 13 * 60 && minutes < 15 * 60);
+}
+
 async function seedAshare(page: import('@playwright/test').Page): Promise<boolean> {
   return page.evaluate(async ({ day }) => {
     const now = Date.now();
@@ -68,6 +81,7 @@ async function warmCatalog(page: import('@playwright/test').Page): Promise<boole
 test.describe('A 股 paper 真实数据', () => {
   test('600022 的真实日线驱动一手成交', async ({ page }, testInfo) => {
     test.skip(!REAL, '真实行情 e2e 需 DSH_E2E_REAL_DATA=1');
+    test.skip(!ashareOpen(), 'A 股不在连续交易时段，纸面市价单会按 market-closed 拒绝');
     test.setTimeout(240_000);
     await openTrading(page);
     const seeded = await seedAshare(page);

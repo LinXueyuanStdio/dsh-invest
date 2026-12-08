@@ -748,7 +748,7 @@ export function StrategyDetail({
                       <span>{risk}</span>
                       {limits === undefined ? null : (
                         <span className="dsh-invest-strategy-limit-line">
-                          {t('trading.strategy.hardLimits')} · {t('trading.strategy.hardLimitOrder', { value: formatMoney(limits.maxOrderNotional) })} · {t('trading.strategy.hardLimitDaily', { value: formatMoney(limits.maxDailyNotional) })}
+                          {t('trading.strategy.hardLimits')} · {t('trading.strategy.hardLimitOrder', { value: formatMoney(limits.maxOrderNotional) })} · {t('trading.strategy.hardLimitPosition', { value: formatMoney(limits.maxPositionNotional) })} · {t('trading.strategy.hardLimitDaily', { value: formatMoney(limits.maxDailyNotional) })} · {t('trading.strategy.hardLimitLoss', { value: formatMoney(limits.maxDailyLoss) })}
                           {allowlist.length === 0 ? null : <> · {t('trading.strategy.allowlist', { list: allowlist.map(instrumentLabelOf).join(', ') })}</>}
                         </span>
                       )}

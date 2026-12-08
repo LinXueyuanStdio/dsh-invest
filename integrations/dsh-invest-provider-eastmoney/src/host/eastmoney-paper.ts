@@ -17,7 +17,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
+import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
 import { venueDeclOf, venueOfCode } from '../shared/descriptor.ts';
 
 /**
@@ -151,6 +151,12 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     return await data.instrument({ venue: options.venue, marketType: options.market, exchange, ticker: ref.code });
   }
 
+  /** 行情 venue 的交易时段；闭市时由 cash-paper 拒绝市价单、把限价单挂到下一场。 */
+  function sessionOf(ref: CashPaperInstrumentRef): Promise<CashPaperMarketSession | undefined> {
+    if (data?.session === undefined) return Promise.resolve(undefined);
+    return data.session({ venue: options.venue, marketType: options.market, exchange, ticker: ref.code }, options.now?.() ?? Date.now());
+  }
+
   return createCashPaperExecutor({
     scope: options.scope,
     id: options.id,
@@ -176,6 +182,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     instrumentOf: refOfIntent,
     barOf,
     metaOf,
+    sessionOf,
     refOfKey,
     label: {
       zh: `${etf ? '场内基金' : 'A 股'}模拟盘：T+1、${LOT_SIZE} 股一手${etf ? '、免印花税与过户费' : ''}`,

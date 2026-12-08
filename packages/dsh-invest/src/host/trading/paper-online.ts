@@ -14,7 +14,9 @@
 
 import type { FeedBar, FeedQuery, FeedResult, HostFeed, Venue, VenueSymbol } from '../feed/index.ts';
 import { VELA_TIMEFRAMES, velaTimeframe, type Timeframe } from '../../shared/invest/timeframe.ts';
-import type { PaperBar, PaperBarQuery, PaperInstrument, PaperInstrumentQuery } from './executors.ts';
+import { normalizeVenueClock, type VenueClock } from '../../shared/venue-clock.ts';
+import { nextOpenAt, openWindows } from '../../shared/venue-session.ts';
+import type { PaperBar, PaperBarQuery, PaperInstrument, PaperInstrumentQuery, PaperMarketRef, PaperMarketSession } from './executors.ts';
 
 /** 这里真正用到的宿主行情面；测试替身只需要这三个成员。 */
 export type PaperOnlineFeed = Pick<HostFeed, 'bars'> & {
@@ -154,4 +156,49 @@ export async function onlinePaperInstrumentOf(
     ...(tickSize !== undefined && Number.isFinite(tickSize) && tickSize > 0 ? { tickSize } : {}),
     ...(info.description === undefined || info.description === '' ? {} : { name: info.description }),
   };
+}
+
+/**
+ * 这个标的所在市场当前的交易时段。
+ *
+ * 只读 venue 声明里的时钟（时区、时段、节假日），不打上游。闭市时 paper 引擎
+ * 不能用最后一根旧 bar 撮合；市价单要拒绝，限价单要挂到下一交易时段。
+ * @param feed - 宿主行情面（拿 venue 时钟）。
+ * @param query - 结构化身份。
+ * @param at - 当前时刻（epoch 毫秒）。
+ * @returns 开/闭市与下一次开盘；连续市场返回 undefined。
+ */
+export function onlinePaperSessionOf(
+  feed: Pick<PaperOnlineFeed, 'venues'>,
+  query: PaperMarketRef,
+  at: number,
+): PaperMarketSession | undefined {
+  const clock: VenueClock | undefined = onlinePaperClockOf(feed, query);
+  if (clock === undefined) return undefined;
+  if (openWindows(clock, { from: at, to: at + 1 }, 'regular').length > 0) return { open: true };
+  const next = nextOpenAt(clock, at);
+  return { open: false, ...(next === undefined ? {} : { nextOpenAt: next }) };
+}
+
+/**
+ * 标的时钟：标的级 `clockOf` 优先，其次 venue 级。
+ * @param feed - 宿主行情面。
+ * @param query - 结构化身份。
+ * @returns 规整后的时钟；没有/非法时 undefined（按连续市场处理）。
+ */
+function onlinePaperClockOf(
+  feed: Pick<PaperOnlineFeed, 'venues'>,
+  query: PaperMarketRef,
+): VenueClock | undefined {
+  const venue = feed.venues?.find((entry) => entry.id === query.venue);
+  if (venue === undefined) return undefined;
+  let resolved = venue.clock;
+  if (venue.clockOf !== undefined) {
+    try {
+      resolved = venue.clockOf(onlinePaperTickerOf(query.ticker)) ?? resolved;
+    } catch {
+      // 外部 clockOf 抛错只让这个标的退回 venue 级时钟。
+    }
+  }
+  return normalizeVenueClock(resolved);
 }

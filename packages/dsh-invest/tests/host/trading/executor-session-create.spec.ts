@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { strategySessionDefaults } from '../../../src/host/trading/executor-session-create.ts';
+import { defaultPaperRiskLimits, strategySessionDefaults } from '../../../src/host/trading/executor-session-create.ts';
 import { DEFAULT_RISK_LIMITS } from '../../../src/shared/trading/index.ts';
 
 const LIMITS = { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] };
@@ -81,5 +81,42 @@ describe('strategySessionDefaults', () => {
       riskMode: undefined,
       providedPolicies: undefined,
     }).instruments).toEqual([]);
+  });
+});
+
+
+describe('defaultPaperRiskLimits', () => {
+  it('derives a tradable set from the largest paper cash', () => {
+    const limits = defaultPaperRiskLimits({
+      accounts: [
+        { mode: 'paper', initialCash: 10_000 },
+        { mode: 'paper', initialCash: 100_000 },
+      ],
+      strategyLimits: undefined,
+      providedRiskLimits: undefined,
+    });
+    expect(limits).toMatchObject({
+      maxOrderNotional: 20_000,
+      maxPositionNotional: 100_000,
+      maxDailyNotional: 100_000,
+      maxDailyLoss: 5_000,
+    });
+    // 一手 1219 元必须落在单笔与持仓上限内。
+    expect(limits?.maxOrderNotional ?? 0).toBeGreaterThanOrEqual(1_219);
+  });
+
+  it('does not touch live/testnet or sessions with explicit limits', () => {
+    const base = { providedRiskLimits: undefined, strategyLimits: undefined };
+    expect(defaultPaperRiskLimits({ ...base, accounts: [{ mode: 'live', initialCash: 100_000 }] })).toBeUndefined();
+    expect(defaultPaperRiskLimits({
+      ...base,
+      accounts: [{ mode: 'paper', initialCash: 100_000 }],
+      strategyLimits: { maxOrderNotional: 1 },
+    })).toBeUndefined();
+    expect(defaultPaperRiskLimits({
+      ...base,
+      accounts: [{ mode: 'paper', initialCash: 100_000 }],
+      providedRiskLimits: { maxOrderNotional: 1 },
+    })).toBeUndefined();
   });
 });

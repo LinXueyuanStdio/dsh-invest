@@ -455,6 +455,11 @@ describe('StrategyWizard', () => {
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
     await type('[data-testid="wizard-max-order"]', '500');
     expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
+    // 持仓低于单笔是自相矛盾的配置：现金账户一手就是一笔整额。
+    await type('[data-testid="wizard-max-position"]', '100');
+    expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(true);
+    await type('[data-testid="wizard-max-position"]', '5000');
+    expect((bodyQuery('[data-testid="wizard-next"]') as HTMLButtonElement).disabled).toBe(false);
     await click('[data-testid="wizard-next"]');
     expect((bodyQuery('[data-testid="wizard-create"]') as HTMLButtonElement).disabled).toBe(false);
     // 有输入时关闭先确认放弃,确认之后才真的关。

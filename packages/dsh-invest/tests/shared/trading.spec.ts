@@ -9,6 +9,7 @@ import {
   parseOrderIntent,
   parseStrategy,
   normalizeRiskLimits,
+  paperRiskLimitsOf,
   parseExecutorSession,
   slugOf,
 } from '../../src/shared/trading/index.ts';
@@ -236,6 +237,31 @@ describe('risk limit normalization branches', () => {
     expect(partial.maxOrderNotional).toBe(7);
     expect(partial.symbolAllowlist).toEqual([{ venue: 'binance', ticker: 'BTC/USDT' }]);
     expect(partial.maxDailyNotional).toBe(DEFAULT_RISK_LIMITS.maxDailyNotional);
+  });
+});
+
+describe('risk limit coherence', () => {
+  it('raises position and daily caps to the order cap, never lowers them', () => {
+    const limits = normalizeRiskLimits({ maxOrderNotional: 5_000, maxPositionNotional: 300, maxDailyNotional: 1_000 });
+    expect(limits.maxOrderNotional).toBe(5_000);
+    expect(limits.maxPositionNotional).toBe(5_000);
+    expect(limits.maxDailyNotional).toBe(5_000);
+    const wide = normalizeRiskLimits({ maxOrderNotional: 1_000, maxPositionNotional: 20_000, maxDailyNotional: 50_000 });
+    expect(wide.maxPositionNotional).toBe(20_000);
+    expect(wide.maxDailyNotional).toBe(50_000);
+  });
+
+  it('derives paper defaults from the starting cash so one A-share lot fits', () => {
+    const limits = paperRiskLimitsOf(10_000);
+    expect(limits.maxOrderNotional).toBe(2_000);
+    expect(limits.maxPositionNotional).toBe(10_000);
+    expect(limits.maxDailyNotional).toBe(10_000);
+    expect(limits.maxDailyLoss).toBe(500);
+    // 12.19 元 × 100 股 = 1219，落在单笔与持仓上限内。
+    expect(1_219).toBeLessThanOrEqual(limits.maxOrderNotional);
+    expect(1_219).toBeLessThanOrEqual(limits.maxPositionNotional);
+    expect(paperRiskLimitsOf(undefined).maxOrderNotional).toBe(2_000);
+    expect(paperRiskLimitsOf(0).maxPositionNotional).toBe(10_000);
   });
 });
 

@@ -195,11 +195,11 @@ import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
 import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { paperLakeSymbolsOf } from './host/trading/paper-symbol.ts';
-import { mergePaperInstrument, onlinePaperBarOf, onlinePaperInstrumentOf } from './host/trading/paper-online.ts';
+import { mergePaperInstrument, onlinePaperBarOf, onlinePaperInstrumentOf, onlinePaperSessionOf } from './host/trading/paper-online.ts';
 import { SESSION_SIGNALS_DATASET_ID } from './shared/invest/session.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
-import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperBarQuery, type PaperFundingQuery, type PaperFundingRecord, type PaperInstrument, type PaperInstrumentQuery } from './host/trading/executors.ts';
+import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type PaperBar, type PaperBarQuery, type PaperFundingQuery, type PaperFundingRecord, type PaperInstrument, type PaperInstrumentQuery, type PaperMarketSession } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { ExecutionMode, OrderInstrumentRef } from './shared/trading/index.ts';
@@ -225,7 +225,7 @@ import { adaptTradingExecutor } from './host/trading/executor-adapter.ts';
 import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trading/executor-session-host.ts';
 import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
-import { strategySessionDefaults } from './host/trading/executor-session-create.ts';
+import { defaultPaperRiskLimits, strategySessionDefaults } from './host/trading/executor-session-create.ts';
 import { recordStrategySession } from './host/trading/strategy-sessions.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
 import { createPineSignalWatch, type PineSignalWatch } from './host/trading/executor-session-pine.ts';
@@ -422,7 +422,7 @@ export type {
   ExchangeSourceSpec,
   InvestExchanges,
 } from './host/trading/exchange-registry.ts';
-export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperAccountData, PaperAccountFees, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperLeverageBracket, PaperMarketData, PaperMarketRef, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
+export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperAccountData, PaperAccountFees, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperLeverageBracket, PaperMarketData, PaperMarketRef, PaperMarketSession, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
 export { paperPresetAccountData } from './host/trading/executors.ts';
 /*
  * 凭据接缝的值与类型一起导出：provider 需要 `createCredentialSeam` /
@@ -3818,6 +3818,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    *
    * 湖读面与行情面都是晚绑定的，所以这里每次取数时现读。
    */
+  async function paperSessionOf(
+    root: string,
+    query: PaperBarQuery,
+    at: number,
+  ): Promise<PaperMarketSession | undefined> {
+    const settings = settingsRuntime;
+    if (settings === undefined) return undefined;
+    try {
+      const feed = await settings.feed({ cwd: root });
+      return onlinePaperSessionOf(feed, query, at);
+    } catch {
+      // 时钟读不到时按连续市场处理：宁可让旧行为继续，也不因为一次设置读取失败
+      // 把所有 paper 单判成闭市。
+      return undefined;
+    }
+  }
+
   async function paperBarOf(root: string, query: PaperBarQuery): Promise<PaperBar | undefined> {
     const settings = settingsRuntime;
     if (settings === undefined) return undefined;
@@ -3919,6 +3936,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           bar: (query) => paperBarOf(root, query),
           instrument: (query) => paperInstrumentOf(root, query),
           funding: paperFundingOf,
+          session: (query, at) => paperSessionOf(root, query, at),
         },
         /*
          * 执行器跑用户数据流时要自己开 WS，而「代理怎么走」是宿主的设置 ——
@@ -5150,11 +5168,34 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             }
           }
           const providedPolicies = input.policies ?? {};
+          /*
+           * 没有策略、也没有显式风险策略的 paper 会话：按起始现金推导上限。
+           * 默认的 100 元单笔 / 300 元持仓连 A 股一手都放不下，agent 只给
+           * strategyId 或什么都不给时会拿到一条无法交易的会话。
+           */
+          const providedRiskValue = providedPolicies['risk']?.value;
+          const providedLimits = providedRiskValue !== null && typeof providedRiskValue === 'object'
+            ? (providedRiskValue as Record<string, unknown>)['limits']
+            : undefined;
+          const derivedPaperLimits = defaultPaperRiskLimits({
+            accounts: input.accounts,
+            strategyLimits: strategy?.riskRuleConfig?.limits,
+            providedRiskLimits: providedLimits,
+          });
+          const effectivePolicies = derivedPaperLimits === undefined
+            ? providedPolicies
+            : {
+              ...providedPolicies,
+              risk: {
+                version: 1,
+                value: { mode: input.riskMode ?? 'full-access', limits: derivedPaperLimits },
+              },
+            };
           const riskDefaults = strategySessionDefaults({
             strategy,
             accountInstruments: undefined,
             riskMode: input.riskMode,
-            providedPolicies: input.policies,
+            providedPolicies: effectivePolicies,
           });
           const header = buildExecutorSessionHeader({
             sessionId: input.sessionId ?? `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
@@ -5170,7 +5211,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 accountInstruments: account.instruments,
                 accountVenue: account.venue,
                 riskMode: input.riskMode,
-                providedPolicies: input.policies,
+                providedPolicies: effectivePolicies,
               });
               return {
                 executorId: account.executorId,
@@ -5336,9 +5377,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             }
           }
         }
+        const session = await paperSessionOf(root, query, Date.now()).catch(() => undefined);
         return {
           executorSessionId: id,
           instrument: { venue, ticker, ...(wanted === undefined || wanted === '' ? {} : { market: wanted }) },
+          ...(session === undefined ? {} : { session }),
           executor: {
             executorId: account.executorId,
             pluginId: account.pluginId,

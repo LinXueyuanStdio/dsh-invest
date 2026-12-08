@@ -26,6 +26,12 @@ describe('messageOf', () => {
     expect(messageOf(newerHost, t)).toBe('trading.error.killLatched');
   });
 
+  test('maps a provider message shaped as code: detail', () => {
+    expect(messageOf(new Error('market-closed: next open 2026-12-10T01:30:00.000Z'), t))
+      .toBe('trading.error.marketClosed');
+    expect(messageOf(new Error('order-lot-size'), t)).toBe('trading.error.lotSize');
+  });
+
   test('ignores an empty or non-string code', () => {
     expect(messageOf(Object.assign(new Error('session-active'), { code: '' }), t)).toBe('trading.error.sessionActive');
     expect(messageOf(Object.assign(new Error('session-active'), { code: 7 }), t)).toBe('trading.error.sessionActive');

@@ -47,6 +47,15 @@ export const ERROR_KEYS: Record<string, string> = {
   'consecutive-losses': 'trading.error.consecutiveLosses',
   'symbol-not-allowed': 'trading.error.symbolNotAllowed',
   'risk-rule-missing': 'trading.error.riskPolicyMissing',
+  // A 股/ETF 现金账户：整手、T+1、涨跌停与交易时段。
+  'order-lot-size': 'trading.error.lotSize',
+  't1-not-sellable': 'trading.error.t1',
+  'market-closed': 'trading.error.marketClosed',
+  'price-limit-exceeded': 'trading.error.priceLimit',
+  'limit-up-locked': 'trading.error.limitUpLocked',
+  'limit-down-locked': 'trading.error.limitDownLocked',
+  'history-not-installed': 'trading.error.noBar',
+  'unsupported-order-type': 'trading.error.unsupportedOrderType',
 };
 
 /**
@@ -73,6 +82,13 @@ export function messageOf(error: unknown, t: Translate): string {
   const coded = typeof code === 'string' && code !== '' ? ERROR_KEYS[code] : undefined;
   const key = coded ?? ERROR_KEYS[raw.trim()];
   if (key !== undefined) return t(key);
+  /*
+   * provider 的拒单消息常是 `market-closed: next open …` / `order-lot-size` 这类
+   * 「码: 附注」形状。码在表里就译码，附注里的时刻留给需要的人读原文。
+   */
+  const prefix = /^([a-z][a-z0-9-]*):/u.exec(raw.trim())?.[1];
+  const prefixed = prefix === undefined ? undefined : ERROR_KEYS[prefix];
+  if (prefixed !== undefined) return t(prefixed);
   // 封闭码的通用文案不依赖字典：字典加键是另一条改动线，而这是交易所无关的兜底。
   const generic = typeof code === 'string' && code !== '' ? GENERIC_TEXT[code] : undefined;
   return generic === undefined ? raw : resolveText(generic, t.locale ?? DEFAULT_LOCALE);
