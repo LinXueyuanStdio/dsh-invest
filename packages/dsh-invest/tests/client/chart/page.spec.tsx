@@ -612,6 +612,29 @@ describe('文档来源与降级', () => {
     view.unmount();
   });
 
+  it('source=default 时补上源声明的资产类别（状态栏图标按它分类）', async () => {
+    const binance = {
+      id: 'binance',
+      assetClass: 'crypto',
+      defaultInstrument: { market: 'spot', ticker: 'BTC/USDT' },
+      venue: {
+        id: 'binance',
+        timeframes: ['D'],
+        maxLimit: 1000,
+        caps: { history: { markets: ['spot'], timeframes: ['1d'], pageSize: 1000, adjust: ['none'] } },
+      },
+    };
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')], undefined, undefined, [binance]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    expect(controller().options['instrument']).toMatchObject({
+      venue: 'binance',
+      ticker: 'BTC/USDT',
+      assetClass: 'crypto',
+    });
+    view.unmount();
+  });
+
   it('source=default 但没有源声明 defaultInstrument 时保留空态（不编标的）', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')], undefined, undefined, [{
       id: 'tencent',

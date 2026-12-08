@@ -244,7 +244,7 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
 |---|---|---|
 | `clock` | `{ timezone, sessions[], extended?, holidays? }` | venue 级时区与交易时段；`sessions: [{open:'HH:MM',close:'HH:MM'}]` 支持多段（A 股午休），`holidays` 是额外的当地休市日 |
 | `clockOf(ticker)` | `(ticker) => VenueClock \| undefined` | 按标的细化时钟（长桥 `700.HK` / `AAPL.US` / `D05.SG`） |
-| `symbolIcon` | `string` | 标的图标 URL 模板，占位符 `{ticker}` / `{base}`；缺省无图标 |
+| `symbolIcon` | `string` | 标的图标 URL 模板，占位符 `{ticker}` / `{base}`；缺省无图标。声明在 **manifest 顶层**，投影到 `/sources` 的 venue 行 |
 | `requiresApiKey` | `boolean` | 只影响 `ProviderInfo.requiresApiKey` 提示；值始终由宿主设置/凭据面持有 |
 | `capabilitiesFor(ticker)` | `(ticker) => ProviderVenueCapabilities \| undefined` | 逐标的能力；宿主经 `/symbol` 响应带给客户端，客户端在 `getSymbolInfo` 时缓存 |
 | 能力 | 由 `venueInfoOf` 推导 | `enumerate` = 有目录方法；`symbolInfo` = 有目录**或**有时钟；`stream` 恒 true |

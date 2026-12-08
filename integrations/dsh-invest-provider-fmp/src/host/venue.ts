@@ -110,7 +110,6 @@ export function createFmpVenue(options: FmpVenueOptions): Venue {
       holidays: US_MARKET_HOLIDAYS,
     },
     requiresApiKey: true,
-    symbolIcon: 'https://financialmodelingprep.com/image-stock/{ticker}.png',
     /*
      * 状态码的判定全在 `bars` 里:它知道这次请求是日线还是盘中,所以能把 402
      * 说成「换周期 / 换标的 / 升级订阅」。这里留空,免得核心先把 402 折成

@@ -51,7 +51,7 @@
 | 目录有但点了画不出 | 目录里的 `ticker` 与 `accepts`／向上游请求的写法不一致（路由只 `trim()`，不 uppercase） |
 | 选择器里同一 ticker 多行 | 多个源共用同一批代码（东财/上交所/深交所的 ETF）；在验收里明确「多个源都能供这只标的」 |
 | `enumerate` 是 false | 没有 `catalog.list`；`/data/:venue/symbols` 会回 `not-covered` |
-| 图标不显示 | `icon` 是 **source 级**的插件图标（manifest 顶层），不是标的图标；标的图标字段是 `symbolIcon`，它在投影出来的 `Venue` 上，manifest 里没有。模板写法是 `{ticker}` / `{base}` |
+| 图标不显示 | `icon` 是 **source 级**的插件图标（manifest 顶层），不是标的图标；标的图标字段是 `symbolIcon`（manifest 顶层，投影到 venue 行）。模板写法是 `{ticker}` / `{base}` |
 
 ## 4 · 详情 / 报价 / 快照 / 推送
 

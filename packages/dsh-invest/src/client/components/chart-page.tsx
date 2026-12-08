@@ -389,6 +389,21 @@ function pluginVenueIdsOf(sources: readonly PluginSourceInfo[]): string[] {
 }
 
 /**
+ * 登记 `/sources` 里的 venue 元数据（周期 / 能力 / 时钟 / 标的图标）。
+ *
+ * 必须在建图之前至少跑一次：状态栏的标的 logo 取自 venue 的图标模板，图建好
+ * 之后才登记就只剩类别标记。
+ * @param sources - 插件数据源元数据。
+ * @param locale - 展示名取哪种语言。
+ */
+function registerSourceVenues(sources: readonly PluginSourceInfo[], locale: 'zh' | 'en'): void {
+  for (const source of sources) {
+    /* v8 ignore next -- 解析器已经丢掉坏 venue;这里只是对形状再防一次。 */
+    if (source.venue !== undefined) registerHostVenue(source.venue, locale);
+  }
+}
+
+/**
  * 这条插件源能不能读历史 K 线。
  *
  * 优先读 manifest 的能力投影（`caps.history` 存在 = 有 history 切面）；旧宿主
@@ -434,9 +449,24 @@ export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): Chart
       venue: source.id,
       ticker: instrument.ticker,
       ...(instrument.market === undefined ? {} : { market: instrument.market }),
+      ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
     };
   }
   return undefined;
+}
+
+/**
+ * 补上源的资产类别。
+ *
+ * 默认文档与源声明的默认标的都只有身份三字段；没有类别时状态栏会落成「?」，
+ * 而源自己声明了 `assetClass`。
+ * @param instrument - 文档里的结构化标的。
+ * @param source - 它所属的源。
+ * @returns 带类别的标的（已有类别或源没声明时原样返回）。
+ */
+function withSourceAssetClass(instrument: ChartInstrument, source: PluginSourceInfo): ChartInstrument {
+  if (instrument.assetClass !== undefined || source.assetClass === undefined) return instrument;
+  return { ...instrument, assetClass: source.assetClass };
 }
 
 /**
@@ -446,7 +476,7 @@ export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): Chart
  * 不能删；但它只在 binance 源在场时画得出来。一个源都没有时保留原标的（空态），
  * 不编一个不存在的 venue。
  *
- * 当前 venue 有源时原样保留结构；没有才换用源声明的结构化默认标的。
+ * 当前 venue 有源时保留结构、只补源声明的资产类别；没有才换用源声明的默认标的。
  * @param instrument - 文档里的结构化标的。
  * @param sources - 当前 `/sources` 投影。
  * @returns 实际交给控制器的标的。
@@ -455,9 +485,10 @@ function defaultInstrumentChoice(
   instrument: ChartInstrument,
   sources: readonly PluginSourceInfo[],
 ): ChartInstrument {
-  const served = instrument.venue !== ''
-    && sources.some((source) => sourceMatchesVenue(source, instrument.venue));
-  if (served) return instrument;
+  const source = instrument.venue === ''
+    ? undefined
+    : sources.find((one) => sourceMatchesVenue(one, instrument.venue));
+  if (source !== undefined) return withSourceAssetClass(instrument, source);
   return defaultInstrumentOf(sources) ?? instrument;
 }
 
@@ -802,16 +833,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       sourceLabelsRef.current = new Map(sources.flatMap((source) => (
         source.venue === undefined ? [] : [[source.venue.id, source.label[labelLocale]] as const]
       )));
-      for (const source of sources) {
-        // 周期表是 Vela 的 info();晚登记也比不登记好,`info()` 每次读当下的表。
-        /* v8 ignore next -- 解析器已经丢掉坏 venue;这里只是对形状再防一次。 */
-        if (source.venue !== undefined) {
-          registerHostVenue(
-            source.venue,
-            resolvedLocaleOf(pageLocale),
-          );
-        }
-      }
+      // 周期表是 Vela 的 info();晚登记也比不登记好,`info()` 每次读当下的表。
+      registerSourceVenues(sources, resolvedLocaleOf(pageLocale));
       if (loaded === undefined) {
         // 失败开放:保留已经读到的(或出厂)设置,图表照常画。
         setSettingsError(describeError(settingsError ?? new Error('设置不可用')));
@@ -1399,6 +1422,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         }
       }
       if (disposed) return;
+      /*
+       * 先登记再建图:状态栏在 `data.ready` 后只重刷一次图标，晚到就画不出 logo。
+       */
+      registerSourceVenues(sources, resolvedLocaleOf(pageLocale));
       let instrument = document.instrument;
       if (read.source === 'default') {
         instrument = defaultInstrumentChoice(instrument, sources);

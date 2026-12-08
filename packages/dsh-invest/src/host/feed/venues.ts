@@ -172,13 +172,6 @@ export interface Venue {
    */
   clockOf?(ticker: string): VenueClock | undefined;
   /**
-   * 标的图标 URL 模板,占位符 `{ticker}` / `{base}`;缺省无图标。
-   *
-   * 做成模板而不是函数:它要过 `/sources` 的 wire,而函数会被
-   * `JSON.stringify` 静默丢掉(表现是「设置页看得见源、图上没有图标」)。
-   */
-  readonly symbolIcon?: string;
-  /**
    * 这个源是否需要 API Key。
    *
    * 只影响 Vela `ProviderInfo.requiresApiKey` 的提示；值始终由宿主设置/凭据面持有，

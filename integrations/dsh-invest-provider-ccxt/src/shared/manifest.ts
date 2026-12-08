@@ -566,6 +566,7 @@ function manifestOf(
     display: { zh: source.label, en: source.label },
     description: { zh: source.description, en: source.description },
     assetClass: 'crypto',
+    symbolIcon: 'https://crypto-icons.ledger.com/{base}.png',
     // curated 源是手工维护的已知源，允许进全局 symbol search；长尾仍靠 dynamicScreen 过滤。
     dynamicScreen: true,
     marketType: source.market === 'spot' ? 'spot' : 'perp',
@@ -830,6 +831,7 @@ export function ccxtLongTailManifests(
       display: { zh: info.id, en: info.id },
       description: { zh: `${info.id} public data (ccxt)`, en: `${info.id} public data (ccxt)` },
       assetClass: 'crypto',
+      symbolIcon: 'https://crypto-icons.ledger.com/{base}.png',
       marketType: markets.some((market) => market.family === 'perp') ? 'perp' : 'spot',
       order: 100 + manifests.length,
       markets,

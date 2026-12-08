@@ -565,6 +565,12 @@ export interface VenueManifest {
   readonly description?: LocalizedText;
   readonly icon?: PluginIcon;
   readonly links?: readonly PluginLink[];
+  /**
+   * 标的图标 URL 模板，占位符 `{ticker}` / `{base}`；缺省无图标。
+   *
+   * 模板而非常量：每个标的各有 logo，宿主只在 `/sources` 投影一次。
+   */
+  readonly symbolIcon?: string;
   /** 这条源是否需要宿主按工作区注入凭据（`HistoryQuery.credentials`）。 */
   readonly requiresApiKey?: boolean;
   /** 展示/筛股用；与 `markets[].family` 不是同一个轴。 */

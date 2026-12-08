@@ -20,7 +20,7 @@
 - [ ] **P1** `defaultInstrument` 若是 `VENUE:TICKER`，ticker 必须在你自己的 grammar 内。
 - [ ] **P1** `aliases` 参与选择器的 provider 段匹配，也会进 `/sources` 投影。新源不需要就别加。
 - [ ] **P1** `icon` / `links` 是 **manifest 顶层字段**，投影到 `/sources` 的**源行**；
-  `symbolIcon` 在投影出来的 `Venue` 上，**manifest 没有这个字段**。
+  `symbolIcon` 也是 manifest 顶层字段（`{ticker}` / `{base}` 模板），投影到**venue 行**。
 
 ## 2 · markets
 
@@ -99,7 +99,7 @@
   `label`/`description`/`icon`/`links`/`assetClass`/`marketType`/`order`/`dynamicScreen`/
   `defaultInstrument`/`aliases`/`plugin` 在**源行**；
   `id`/`timeframes`/`maxLimit`/`displayName`/`markets`/`defaultMarket`/`requiresApiKey`/
-  `clock`/`symbolIcon`/`caps` 在**venue 行**。
+  `clock`/`symbolIcon`/`caps` 在**venue 行**（`symbolIcon` 在 manifest 顶层声明，投影到这一行）。
 - [ ] **P0** `capabilities.enumerate` 为 true 需要 `catalog`；`symbolInfo` 由 catalog **或**
   clock/clockOf 推导；`stream` 由 `stream` 切面推导。
 - [ ] **P0** 「源没出现在图表里」先看两条：默认标的只从**能读历史**的源里取；选标的列表

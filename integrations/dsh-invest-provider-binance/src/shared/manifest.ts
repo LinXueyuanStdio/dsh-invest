@@ -578,6 +578,8 @@ function mainManifest(execution: ExecutionFacet | undefined, privateStream?: Str
       en: 'Binance spot and USDⓈ-M / COIN-M perpetual public data',
     },
     assetClass: 'crypto',
+    // 币种 logo 走 Ledger 的公开 CDN；模板过 `/sources`，由客户端逐标的渲染。
+    symbolIcon: 'https://crypto-icons.ledger.com/{base}.png',
     // Binance 是手工维护的已知源,允许进全局 symbol search / 动态分组。
     dynamicScreen: true,
     // 展示/筛选仍按现货写;市场轴由 markets[] 表达。
@@ -624,6 +626,7 @@ function testnetManifest(): VenueManifest {
     display: { zh: 'Binance 测试网', en: 'Binance Testnet' },
     description: { zh: 'Binance 现货测试网公开行情', en: 'Binance Spot Testnet public data' },
     assetClass: 'crypto',
+    symbolIcon: 'https://crypto-icons.ledger.com/{base}.png',
     dynamicScreen: true,
     marketType: 'spot',
     order: 4,

@@ -89,6 +89,15 @@ describe('tick 投影（价格步长）', () => {
     ]);
   });
 
+  it('manifest.symbolIcon 过 /sources 的 venue 投影', () => {
+    const manifest = sampleManifest({ symbolIcon: 'https://icons.test/{base}.png' });
+    const info = sourceInfoOf(manifest, projectVenue(manifest), false);
+    expect(info.venue!.symbolIcon).toBe('https://icons.test/{base}.png');
+    // 同一份投影过 JSON 后仍带着模板：客户端按它渲染标的 logo。
+    const wire = JSON.parse(JSON.stringify(info)) as { venue?: { symbolIcon?: string } };
+    expect(wire.venue?.symbolIcon).toBe('https://icons.test/{base}.png');
+  });
+
   it('/sources 不再携带 ticks（wire 无消费者；价格步长走 mintick）', () => {
     const manifest = manifestWithTick();
     const info = sourceInfoOf(manifest, projectVenue(manifest), false);
