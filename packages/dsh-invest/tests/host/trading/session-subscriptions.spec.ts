@@ -41,6 +41,7 @@ function portOf(options: {
   agentDeny?: (kind: string, key: unknown) => string | undefined;
   warn?: (message: string) => void;
   maxPending?: number;
+  marketFloorMs?: number;
 }) {
   return createMuxSessionSubscriptions({
     broker: options.broker,
@@ -49,6 +50,7 @@ function portOf(options: {
     ...(options.agentDeny === undefined ? {} : { agentDeny: options.agentDeny }),
     ...(options.warn === undefined ? {} : { warn: options.warn }),
     ...(options.maxPending === undefined ? {} : { maxPending: options.maxPending }),
+    ...(options.marketFloorMs === undefined ? {} : { marketFloorMs: options.marketFloorMs }),
   });
 }
 
@@ -235,7 +237,7 @@ describe('背压：K 线与最新值', () => {
         return {};
       },
     });
-    await port.open({ agentSessionId: 's1', kind: 'ticker', key: KEY });
+    await port.open({ agentSessionId: 's1', kind: 'catalog', key: KEY });
     const sink = fake.requests[0]!.sink;
 
     sink.push({ n: 1 });
@@ -283,11 +285,60 @@ describe('背压：K 线与最新值', () => {
   });
 });
 
+describe('行情地板', () => {
+  it('同一个 agent 地板内只收一条行情帧，窗内的留最新一帧', async () => {
+    const fake = fakeBroker();
+    const delivered: unknown[] = [];
+    const port = portOf({
+      broker: fake.broker,
+      marketFloorMs: 40,
+      deliver: async (input) => { delivered.push(input.payload); return {}; },
+    });
+    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    const sink = fake.requests[0]!.sink;
+
+    sink.push({ time: 1_000, close: 1 }, { closed: true });
+    await flush();
+    expect(delivered).toEqual([{ time: 1_000, close: 1 }]);
+
+    sink.push({ time: 2_000, close: 2 }, { closed: true });
+    sink.push({ time: 3_000, close: 3 }, { closed: true });
+    await flush();
+    expect(delivered).toHaveLength(1);
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
+    await flush();
+    expect(delivered).toEqual([{ time: 1_000, close: 1 }, { time: 3_000, close: 3 }]);
+  });
+
+  it('地板按会话算：第二个标的的帧等到下一窗才投', async () => {
+    const fake = fakeBroker();
+    const delivered: Array<{ kind: string; payload: unknown }> = [];
+    const port = portOf({
+      broker: fake.broker,
+      marketFloorMs: 40,
+      deliver: async (input) => { delivered.push({ kind: input.kind, payload: input.payload }); return {}; },
+    });
+    await port.open({ agentSessionId: 's1', kind: 'ticker', key: KEY });
+    await port.open({ agentSessionId: 's1', kind: 'ticker', key: { ...KEY, symbol: 'ETHUSDT' } });
+    const [first, second] = fake.requests.map((request) => request.sink);
+
+    first!.push({ n: 'btc' });
+    second!.push({ n: 'eth' });
+    await flush();
+    expect(delivered).toEqual([{ kind: 'ticker', payload: { n: 'btc' } }]);
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
+    await flush();
+    expect(delivered.map((entry) => entry.payload)).toEqual([{ n: 'btc' }, { n: 'eth' }]);
+  });
+});
+
 describe('sink → deliver', () => {  it('delivers payloads in arrival order and passes meta', async () => {
     const fake = fakeBroker();
     const delivered: MuxSubscriptionDelivery[] = [];
     const port = portOf({ broker: fake.broker, deliver: async (input) => { delivered.push(input); return { messageId: 'msg_1' }; } });
-    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    await port.open({ agentSessionId: 's1', kind: 'catalog', key: KEY });
     const sink = fake.requests[0]!.sink;
 
     expect(sink.push({ n: 1 })).toBe(true);
@@ -297,7 +348,7 @@ describe('sink → deliver', () => {  it('delivers payloads in arrival order and
     expect(delivered.map((entry) => entry.payload)).toEqual([{ n: 1 }, { n: 2 }]);
     expect(delivered[1]!.meta).toEqual({ asOf: 7, stale: true });
     expect(delivered[0]!.meta).toBeUndefined();
-    expect(delivered[0]).toMatchObject({ agentSessionId: 's1', subscriptionId: 'sub_1', kind: 'bars', key: KEY });
+    expect(delivered[0]).toMatchObject({ agentSessionId: 's1', subscriptionId: 'sub_1', kind: 'catalog', key: KEY });
   });
 
   it('keeps order when a delivery is slower than the frames behind it', async () => {
@@ -312,7 +363,7 @@ describe('sink → deliver', () => {  it('delivers payloads in arrival order and
         return {};
       },
     });
-    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    await port.open({ agentSessionId: 's1', kind: 'dataset', key: { dataset: 'dsh-invest:session-journal' } });
     const sink = fake.requests[0]!.sink;
 
     sink.push({ n: 1 });
@@ -339,7 +390,7 @@ describe('sink → deliver', () => {  it('delivers payloads in arrival order and
         return {};
       },
     });
-    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    await port.open({ agentSessionId: 's1', kind: 'catalog', key: KEY });
     const sink = fake.requests[0]!.sink;
 
     expect(sink.push({ n: 1 })).toBe(true);
