@@ -12,9 +12,11 @@ import {
   addSymbol,
   clickHeader,
   clickRow,
+  columnIds,
   gridHead,
   openWatchlist,
   resetWatchlist,
+  rowOf,
   setColumn,
   surface,
   watchlistDocument,
@@ -51,6 +53,18 @@ test.describe('US-3 排序、列与详情', () => {
     await expect(gridHead(page)).not.toContainText(/走势|Trend/);
     await setColumn(page, /走势|Trend/, true);
     await expect(gridHead(page)).toContainText(/走势|Trend/);
+
+    /*
+     * 24H 列默认隐藏(涨幅合并进价格列):显式勾上再取消,价格格的涨幅不能跟着
+     * 变成破折号 —— 它读的是同一行的 pct,与那一列显不显示无关。
+     */
+    const hasPct = async (): Promise<boolean> => (await columnIds(page)).includes('dsh-invest-watchlist:pct');
+    await setColumn(page, '24H', true);
+    await expect.poll(hasPct).toBe(true);
+    await setColumn(page, '24H', false);
+    await expect.poll(hasPct).toBe(false);
+    await expect.poll(async () => (await rowOf(page, 'BTCUSDT').textContent()) ?? '', { timeout: 30_000 })
+      .toMatch(/[+-]?\d+\.\d{2}%/);
 
     await clickRow(page, 'BTCUSDT');
     const panel = surface(page);

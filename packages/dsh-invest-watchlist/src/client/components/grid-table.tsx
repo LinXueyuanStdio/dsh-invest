@@ -41,6 +41,7 @@ import {
   visibleQuoteRows,
   type GridPresentation,
   type GridRow,
+  type PayloadColumn,
 } from '../grid.ts';
 import type { Translate } from '../i18n.ts';
 import { cellOf, paletteFrom, samePalette, watchlistRenderers, type WatchlistPalette } from '../grid-render.ts';
@@ -285,16 +286,27 @@ export function GridTable(props: GridTableProps): ReactElement {
     [props.columns, availableWidth],
   );
 
+  /*
+   * 传**全部**列而不是 `visible`:价格格的涨幅由 `buildGridPayload` 从隐藏的 pct 列
+   * 补算,提前过滤会让它读不到涨跌幅。渲染仍只按 `visible`。
+   */
   const payload = useMemo(() => buildGridPayload(
     props.rows,
     props.quotes,
-    visible,
+    props.columns,
     props.t,
     props.locale,
     Date.now(),
     props.venueCounts,
     presentation,
-  ), [props.rows, props.quotes, visible, props.t, props.locale, props.venueCounts, presentation]);
+  ), [props.rows, props.quotes, props.columns, props.t, props.locale, props.venueCounts, presentation]);
+
+  /** 列的 formatter/style 按 id 取:payload 的列含被宽度裁掉的列,下标与 `visible` 不一一对应。 */
+  const cellsById = useMemo(() => {
+    const map = new Map<string, PayloadColumn>();
+    for (const column of payload.columns) map.set(column.id, column);
+    return map;
+  }, [payload]);
 
   /**
    * 每行的整行数据:cell 的 formatter/style 要跨列读(price 的涨跌方向读 pct)。
@@ -439,10 +451,11 @@ export function GridTable(props: GridTableProps): ReactElement {
     const row = props.rows[rowIndex];
     const section = row !== undefined && isSectionRow(row);
     const value = payload.data[column.contribution.id]?.[rowIndex];
-    const formatter = payload.columns[colIndex]?.cells?.formatter;
-    const style = payload.columns[colIndex]?.cells?.style;
+    const built = cellsById.get(column.contribution.id);
+    const formatter = built?.cells?.formatter;
+    const style = built?.cells?.style;
     return cellOf(column, value, rowIndex, section, palette, formatter as never, style as never, rowData(rowIndex));
-  }, [visible, props.rows, payload, palette, rowData]);
+  }, [visible, props.rows, payload, palette, rowData, cellsById]);
 
   // 数据变了只重绘可见区域:canvas 不产生 DOM,这一步不会触发样式重算。
   // Glide 的 damage 列表只收 cell,所以把当前视口枚举成 cell 列表。
