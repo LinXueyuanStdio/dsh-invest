@@ -21,7 +21,7 @@ export const AI_LIMITS = {
   concurrency: 4,
   callTimeoutMs: 20_000,
   refreshTimeoutMs: 120_000,
-  maxTokens: 400,
+  maxTokens: 1_600,
   webRounds: 3,
   refreshesPerMinute: 6,
 } as const;

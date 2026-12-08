@@ -267,8 +267,9 @@ describe('watchlist.ai_columns.remove / values / list / refresh', () => {
 });
 
 /** 假模型:按 user 文本决定返回。 */
-function fakeLlm(reply: (user: string) => string): { llm: LlmLike; calls: () => number } {
+function fakeLlm(reply: (user: string) => string): { llm: LlmLike; calls: () => number; budgets: () => number[] } {
   let calls = 0;
+  const budgets: number[] = [];
   const llm: LlmLike = {
     listProviders: () => [],
     listModels: async () => [],
@@ -276,6 +277,7 @@ function fakeLlm(reply: (user: string) => string): { llm: LlmLike; calls: () => 
       const messages = options['messages'] as Array<{ content?: Array<{ text?: string }> }>;
       const user = messages.flatMap((message) => message.content ?? []).map((block) => block.text ?? '').join('\n');
       calls += 1;
+      budgets.push(Number(options['maxTokens'] ?? 0));
       return (async function* () {
         yield { type: 'text-delta', text: reply(user) };
         yield { type: 'usage', usage: { inputTokens: 3, outputTokens: 2 } };
@@ -283,7 +285,7 @@ function fakeLlm(reply: (user: string) => string): { llm: LlmLike; calls: () => 
       })();
     },
   };
-  return { llm, calls: () => calls };
+  return { llm, calls: () => calls, budgets: () => budgets };
 }
 
 function tempDir(): string {
@@ -296,13 +298,14 @@ describe('AI 刷新与落盘', () => {
     try {
       const document = docOf({ columns: [COLUMN] });
       const { service } = fakeService(document);
-      const { llm, calls } = fakeLlm((user) => user.includes('BTCUSDT') ? '{"value":72}' : '{"value":18}');
+      const { llm, calls, budgets } = fakeLlm((user) => user.includes('BTCUSDT') ? '{"value":72}' : '{"value":18}');
       const ai = createAiService({ service, homeDir: dir, llm: () => llm });
       const result = await ai.refresh({ kind: 'workspace', workspace: dir }, 'g', COLUMN.id);
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       expect(result.calls).toBe(2);
       expect(calls()).toBe(2);
+      expect(budgets()).toEqual([1600, 1600]);
       expect(result.snapshot.values).toHaveLength(2);
       expect(result.snapshot.values.map((value) => value.num).sort()).toEqual([18, 72]);
       const again = await ai.values({ kind: 'workspace', workspace: dir }, 'g');
@@ -319,10 +322,11 @@ describe('AI 刷新与落盘', () => {
       const metric = { ...METRIC, mode: 'group' as const };
       const document = docOf({ columns: [{ ...COLUMN, metrics: [metric] }] });
       const { service } = fakeService(document);
-      const { llm, calls } = fakeLlm(() => '{"values":[{"venue":"binance","market":"spot","ticker":"BTCUSDT","value":72}]}');
+      const { llm, calls, budgets } = fakeLlm(() => '{"values":[{"venue":"binance","market":"spot","ticker":"BTCUSDT","value":72}]}');
       const ai = createAiService({ service, homeDir: dir, llm: () => llm });
       const result = await ai.refresh({ kind: 'workspace', workspace: dir }, 'g', COLUMN.id);
       expect(calls()).toBe(1);
+      expect(budgets()[0]).toBeGreaterThan(1600);
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       const byMember = new Map(result.snapshot.values.map((value) => [value.membershipId, value]));
@@ -367,6 +371,24 @@ describe('AI 刷新与落盘', () => {
       if (!result.ok) return;
       expect(calls()).toBe(0);
       expect(result.snapshot.values.every((value) => value.status === 'error' && value.error === 'web-unavailable')).toBe(true);
+      ai.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('裸数字回复也能解析(不要求 JSON 外壳)', async () => {
+    const dir = tempDir();
+    try {
+      const document = docOf({ columns: [COLUMN] });
+      const { service } = fakeService(document);
+      const { llm } = fakeLlm(() => '72%');
+      const ai = createAiService({ service, homeDir: dir, llm: () => llm });
+      const result = await ai.refresh({ kind: 'workspace', workspace: dir }, 'g', COLUMN.id);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.snapshot.values.map((value) => value.num)).toEqual([72, 72]);
+      expect(result.failed).toBe(0);
       ai.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
