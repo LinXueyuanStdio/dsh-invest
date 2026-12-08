@@ -74,6 +74,24 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
     await expect(outbox).toBeVisible({ timeout: 10_000 });
     await expect(outbox).toContainText(title, { timeout: 10_000 });
     await expect(outbox.locator('.dsh-invest-outbox-row').first()).toContainText(/BTCUSDT|Break|突破/);
+
+    // 第二级缓存确实写进了 IndexedDB：断开宿主后列表还能先出内容。
+    const cachedTitles = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('dsh-invest:outbox');
+        request.onsuccess = () => { resolve(request.result); };
+        request.onerror = () => { reject(request.error); };
+      });
+      const tx = db.transaction('messages', 'readonly');
+      const rows = await new Promise<unknown[]>((resolve, reject) => {
+        const request = tx.objectStore('messages').getAll();
+        request.onsuccess = () => { resolve(request.result); };
+        request.onerror = () => { reject(request.error); };
+      });
+      db.close();
+      return rows.map((row) => (row as { message?: { title?: string } }).message?.title ?? '');
+    });
+    expect(cachedTitles).toContain(title);
     // 等 Modal 的 160ms 入场结束再截图，否则卡片还是半透明的。
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('outbox-list.png'), fullPage: true });
