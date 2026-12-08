@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+- Hit delivery goes straight into agent sessions: event alerts and price alerts carry
+  `agentSessionIds` (empty records the hit only, several deliver to each target). The
+  `ctx.schedule.create` one-shot host task, the global host-delivery switch and the
+  `delivery` enum are gone; old `delivery` / `sessionId` fields are still decoded but
+  never written.
+- Offline and archived sessions are never activated or woken; the binding UI marks them.
+  Sub-agent sessions are allowed and only receive a hit while their agent is alive.
+- `/agent-sessions` lists bindable sessions with live/archived/sub-agent state. Hits keep
+  one result per target (`deliveries`), and the UI shows delivered/skipped/failed.
+
 ## 0.2.0
 
 - Event reminders are the only built-in schedule handler; the retired emit-only handlers
