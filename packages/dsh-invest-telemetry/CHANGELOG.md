@@ -12,4 +12,4 @@
   `telemetry.dsh-invest.com` 的无凭据 relay,所有用户开箱上报,用户开关可退出。
   需要离线烧 ARMS 端点的私有部署显式跑 `build:bake`。`prepack` / `check:all` 会拒绝把
   含本机端点或 ARMS 标记的产物打包,避免把凭据发到公共 registry。
-- OTLP exporter 改用 keepAlive=false 的显式直连 agent,避免部分 Node/代理环境下导出请求挂住。
+- OTLP exporter 通过 agentFactory 使用 keepAlive=false 的直连 agent,避免部分 Node/代理环境下导出请求挂住。

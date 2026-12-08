@@ -506,9 +506,8 @@ describe('启动', () => {
     expect(exported[0]).toMatchObject({
       url: 'https://x.test/api/otlp/traces',
       headers: { authorization: 'Bearer t' },
-      keepAlive: false,
     });
-    expect(exported[0]).toHaveProperty('httpsAgent');
+    expect(typeof exported[0].agentFactory).toBe('function');
     await handle?.shutdown();
     expect(shutdowns).toBe(1);
   });
