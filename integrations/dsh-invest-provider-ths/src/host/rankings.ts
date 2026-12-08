@@ -30,6 +30,46 @@ function streakOf(text: string | undefined): number | undefined {
   return plain === null ? undefined : Number(plain[1]);
 }
 
+/** 一行解析结果；榜单不要价格，卡片要。 */
+interface LimitUpItemRow {
+  readonly ticker: string;
+  readonly name: string;
+  readonly price?: number;
+  readonly changePct?: number;
+  readonly streak?: number;
+  readonly time?: string;
+  readonly reason?: string;
+}
+
+/**
+ * 一条上游 item → 可用行。
+ * @param item - `items` 的一项。
+ * @returns 缺代码/名称时 undefined。
+ */
+function limitUpItemOf(item: unknown): LimitUpItemRow | undefined {
+  if (typeof item !== 'object' || item === null || Array.isArray(item)) return undefined;
+  const row = item as Record<string, unknown>;
+  const ticker = typeof row['ticker'] === 'string' ? row['ticker'].trim() : '';
+  const name = typeof row['name'] === 'string' ? row['name'].trim() : '';
+  if (ticker === '' || name === '') return undefined;
+  const price = typeof row['price'] === 'number' && Number.isFinite(row['price']) ? row['price'] : undefined;
+  const changePct = typeof row['changePct'] === 'number' && Number.isFinite(row['changePct'])
+    ? row['changePct']
+    : undefined;
+  const streak = streakOf(typeof row['streak'] === 'string' ? row['streak'] : undefined);
+  const time = typeof row['firstSealAt'] === 'string' && row['firstSealAt'] !== '' ? row['firstSealAt'] : undefined;
+  const reason = typeof row['reason'] === 'string' && row['reason'] !== '' ? row['reason'] : undefined;
+  return {
+    ticker,
+    name,
+    ...(price === undefined ? {} : { price }),
+    ...(changePct === undefined ? {} : { changePct }),
+    ...(streak === undefined ? {} : { streak }),
+    ...(time === undefined ? {} : { time }),
+    ...(reason === undefined ? {} : { reason }),
+  };
+}
+
 /**
  * `ths:limit-up` → 首页涨停榜的 `rows`。
  * @param data - dataset 载荷。
@@ -40,25 +80,40 @@ export function limitUpRowsOf(data: unknown): { rows: readonly LimitUpRankRow[] 
   if (!Array.isArray(items)) return { rows: [] };
   const rows: LimitUpRankRow[] = [];
   for (const item of items) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
-    const row = item as Record<string, unknown>;
-    const ticker = typeof row['ticker'] === 'string' ? row['ticker'].trim() : '';
-    const name = typeof row['name'] === 'string' ? row['name'].trim() : '';
-    if (ticker === '' || name === '') continue;
-    const changePct = typeof row['changePct'] === 'number' && Number.isFinite(row['changePct'])
-      ? row['changePct']
-      : undefined;
-    const streak = streakOf(typeof row['streak'] === 'string' ? row['streak'] : undefined);
-    const time = typeof row['firstSealAt'] === 'string' && row['firstSealAt'] !== '' ? row['firstSealAt'] : undefined;
-    const reason = typeof row['reason'] === 'string' && row['reason'] !== '' ? row['reason'] : undefined;
+    const row = limitUpItemOf(item);
+    if (row === undefined) continue;
     rows.push({
-      ticker,
-      name,
-      ...(changePct === undefined ? {} : { changePct }),
-      ...(streak === undefined ? {} : { streak }),
-      ...(time === undefined ? {} : { time }),
-      ...(reason === undefined ? {} : { reason }),
+      ticker: row.ticker,
+      name: row.name,
+      ...(row.changePct === undefined ? {} : { changePct: row.changePct }),
+      ...(row.streak === undefined ? {} : { streak: row.streak }),
+      ...(row.time === undefined ? {} : { time: row.time }),
+      ...(row.reason === undefined ? {} : { reason: row.reason }),
     });
   }
   return { rows };
+}
+
+/**
+ * `ths:limit-up` → 首页「涨停聚焦」卡的 `{count, rows}`。
+ *
+ * 卡片比榜单多要价；连板是文字，能解析成数字就转，解析不出就不留。
+ * @param data - dataset 载荷。
+ * @returns 卡片载荷；`count` 优先取涨停池统计，缺了退回本次行数。
+ */
+export function limitUpCardOf(data: unknown): { count: number; rows: readonly Record<string, unknown>[] } {
+  const payload = (data ?? {}) as {
+    readonly stats?: { readonly limitUp?: { readonly today?: { readonly count?: unknown } } };
+    readonly items?: unknown;
+  };
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  const rows: Array<Record<string, unknown>> = [];
+  for (const item of items) {
+    const row = limitUpItemOf(item);
+    if (row === undefined || row.price === undefined || row.changePct === undefined) continue;
+    rows.push({ ...row });
+  }
+  const rawCount = payload.stats?.limitUp?.today?.count;
+  const count = typeof rawCount === 'number' && Number.isFinite(rawCount) ? rawCount : rows.length;
+  return { count, rows };
 }

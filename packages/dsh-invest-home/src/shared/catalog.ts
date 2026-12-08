@@ -21,7 +21,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '今日要闻与市场热点', en: "Today's headlines and market talking points" },
     defaultOrder: 1,
     defaultSpan: 2,
-    dataset: { id: 'eastmoney:headlines', params: { limit: 10 } },
+    dataset: { id: 'eastmoney:headlines', scene: 'home:today', params: { limit: 10 } },
     provider: 'dsh-invest-provider-eastmoney',
   },
   {
@@ -30,7 +30,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '按人气排序的 A 股列表', en: 'Most-followed A-share stocks' },
     defaultOrder: 2,
     defaultSpan: 1,
-    dataset: { id: 'eastmoney:hot-stocks', params: { limit: 20 } },
+    dataset: { id: 'eastmoney:hot-stocks', scene: 'home:hot-stocks', params: { limit: 20 } },
     provider: 'dsh-invest-provider-eastmoney',
   },
   {
@@ -39,7 +39,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '板块涨幅与领涨股', en: 'Sector moves and their leaders' },
     defaultOrder: 3,
     defaultSpan: 1,
-    dataset: { id: 'eastmoney:hot-sectors', params: { limit: 12 } },
+    dataset: { id: 'eastmoney:hot-sectors', scene: 'home:hot-sectors', params: { limit: 12 } },
     provider: 'dsh-invest-provider-eastmoney',
   },
   {
@@ -48,7 +48,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '涨停池与连板梯队', en: 'Limit-up pool and streak ladder' },
     defaultOrder: 4,
     defaultSpan: 1,
-    dataset: { id: 'eastmoney:limit-up', params: { limit: 20 } },
+    dataset: { id: 'eastmoney:limit-up', scene: 'home:limit-up', params: { limit: 20 } },
     provider: 'dsh-invest-provider-eastmoney',
   },
   {
@@ -57,7 +57,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
     defaultOrder: 5,
     defaultSpan: 1,
-    dataset: { id: 'tencent:turnover', params: { limit: 30 } },
+    dataset: { id: 'tencent:turnover', scene: 'home:turnover', params: { limit: 30 } },
     provider: 'dsh-invest-provider-tencent-finance',
   },
   {
@@ -66,7 +66,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' },
     defaultOrder: 6,
     defaultSpan: 1,
-    dataset: { id: 'eastmoney:capital-flow', params: { limit: 20 } },
+    dataset: { id: 'eastmoney:capital-flow', scene: 'home:capital-flow', params: { limit: 20 } },
     provider: 'dsh-invest-provider-eastmoney',
   },
   {
@@ -93,7 +93,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
     defaultOrder: 9,
     defaultSpan: 1,
-    dataset: { id: 'eastmoney:calendar', params: { limit: 20 } },
+    dataset: { id: 'eastmoney:calendar', scene: 'home:calendar', params: { limit: 20 } },
     provider: 'dsh-invest-provider-eastmoney',
   },
   {

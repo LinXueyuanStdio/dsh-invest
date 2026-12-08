@@ -38,9 +38,9 @@ describe('行情场景校验', () => {
     expect(validateIndexFundamental({ market: 'cn', index: '000300', peTotal: '13.77' })).toMatch(/peTotal/u);
   });
 
-  it('global 由 sina:global 供，载荷要求 id/price/change/changePct', () => {
+  it('global 由新浪主供、腾讯兜底，载荷要求 id/price/change/changePct', () => {
     const scene = MARKET_SCENES.find((one) => one.id === 'market:global');
-    expect(scene?.order).toEqual(['sina:global']);
+    expect(scene?.order).toEqual(['sina:global', 'tencent:global']);
     const quote = { id: 'sse', price: 1, change: 0.1, changePct: 0.5 };
     expect(validateGlobal({ quotes: [quote], unavailable: [] })).toBe(true);
     expect(validateGlobal({ quotes: [{ ...quote, price: '1' }] })).toMatch(/price/u);

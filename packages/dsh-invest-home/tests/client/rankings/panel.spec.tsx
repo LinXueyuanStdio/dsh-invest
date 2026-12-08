@@ -258,6 +258,27 @@ describe('榜单面板', () => {
     expect(mounted.text()).toContain('兜底缓存行');
   });
 
+  it('空数据的兼容列不画，剩下的列按优先级给唯一档位', async () => {
+    const fake = makeData();
+    const entry: RankingEntry = {
+      ...ENTRY,
+      columns: [
+        { key: 'mainNet', label: { zh: '主力净额', en: 'Main net' }, path: 'mainNet', kind: 'money' },
+        { key: 'netAmount', label: { zh: '净额', en: 'Net' }, path: 'netAmount', kind: 'money', tier: 'secondary' },
+        { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change', tier: 'secondary' },
+      ],
+    };
+    mounted = render(fake, { entry });
+    await flush(() => {
+      fake.emit({ items: [{ id: 'a', name: 'A', netAmount: 1200, changePct: 1 }] });
+    });
+    const head = mounted.queryAll('.dsh-invest-home-ranking-head .dsh-invest-home-ranking-metric');
+    expect(head.map((one) => one.textContent)).toEqual(['净额', '涨跌']);
+    expect(head.map((one) => one.getAttribute('data-tier'))).toEqual(['primary', 'secondary']);
+    const row = mounted.queryAll('.dsh-invest-home-ranking-row .dsh-invest-home-ranking-metric');
+    expect(row.map((one) => one.getAttribute('data-col'))).toEqual(['netAmount', 'changePct']);
+  });
+
   it('宿主视图把订阅与缓存键切到场景身份', async () => {
     const fake = makeData();
     const cache: CardCache = {

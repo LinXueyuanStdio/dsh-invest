@@ -35,6 +35,11 @@ describe('apply', () => {
       'sina:index-constituents',
       'sina:option-chain',
       'sina:adjust-factor',
+      'sina:news-roll',
+      'sina:a-share-losers',
+      'sina:a-share-inflow',
+      'sina:a-share-outflow',
+      'sina:sector-boards',
     ]);
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
@@ -67,8 +72,17 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       expect.objectContaining({ scene: 'home:ranking:eastmoney.a-share-gainers', sceneVersion: 1, source: 'sina:a-share-movers', plugin: name }),
       expect.objectContaining({ scene: 'market:a-share-movers', sceneVersion: 1, source: 'sina:a-share-movers', plugin: name }),
       { scene: 'instrument:index-constituents', sceneVersion: 1, source: 'sina:index-constituents', plugin: name },
+      { scene: 'home:today', sceneVersion: 1, source: 'sina:news-roll', plugin: name },
+      expect.objectContaining({ scene: 'home:hot-stocks', sceneVersion: 1, source: 'sina:a-share-movers', plugin: name }),
+      { scene: 'home:hot-sectors', sceneVersion: 1, source: 'sina:sector-boards', plugin: name },
+      { scene: 'home:capital-flow', sceneVersion: 1, source: 'sina:a-share-inflow', plugin: name },
+      expect.objectContaining({ scene: 'home:ranking:eastmoney.a-share-losers', sceneVersion: 1, source: 'sina:a-share-losers', plugin: name }),
+      { scene: 'home:ranking:eastmoney.a-share-main-inflow', sceneVersion: 1, source: 'sina:a-share-inflow', plugin: name },
+      expect.objectContaining({ scene: 'home:ranking:eastmoney.a-share-net-outflow', sceneVersion: 1, source: 'sina:a-share-outflow', plugin: name }),
+      { scene: 'home:ranking:eastmoney.sector-gainers', sceneVersion: 1, source: 'sina:sector-boards', plugin: name },
+      expect.objectContaining({ scene: 'home:ranking:eastmoney.sector-industry', sceneVersion: 1, source: 'sina:sector-boards', plugin: name }),
     ]));
-    expect(bindings).toHaveLength(12);
+    expect(bindings).toHaveLength(21);
     const gainers = bindings.find((one) => one.scene === 'home:ranking:eastmoney.a-share-gainers');
     expect(typeof gainers?.adapt).toBe('function');
     const movers = bindings.find((one) => one.scene === 'market:a-share-movers');

@@ -440,3 +440,86 @@ export interface SinaAdjustFactorPayload {
   /** 升序；一天至多一行。 */
   readonly rows: readonly SinaAdjustFactorRow[];
 }
+
+/*
+ * ── 首页第二源：新闻、A 股资金流、行业板块 ─────────────────────────────────
+ *
+ * 这几个 dataset 的载荷就是首页卡片/榜单的形状（`{ items }` 或 `{ rows }`），
+ * 由场景绑定直接交给消费方，不再多一层映射。它们只做**第二源**，字段口径与
+ * 东财不同时用载荷里的可选键表达（例如资金流的 `netAmount` 对东财的 `mainNet`）。
+ */
+
+/** 财经滚动新闻（首页要闻卡的第二源）。 */
+export const SINA_NEWS_ROLL_DATASET = 'sina:news-roll';
+
+/** 新浪滚动新闻的频道；2517 是财经股市滚动。 */
+export const SINA_NEWS_ROLL_URL =
+  'https://feed.mix.sina.com.cn/api/roll/get?pageid=153&lid=2517&k=&page=1&num=';
+
+/** 一条滚动新闻。 */
+export interface SinaNewsItem {
+  readonly id: string;
+  readonly title: string;
+  /** 北京时间 `YYYY-MM-DD HH:MM:SS`。 */
+  readonly time: string;
+  readonly summary: string;
+  readonly url?: string;
+}
+
+/** `sina:news-roll` 的载荷。 */
+export interface SinaNewsPayload {
+  readonly items: readonly SinaNewsItem[];
+}
+
+/** A 股跌幅榜。 */
+export const SINA_A_SHARE_LOSERS_DATASET = 'sina:a-share-losers';
+
+/** A 股主力净流入榜。 */
+export const SINA_A_SHARE_INFLOW_DATASET = 'sina:a-share-inflow';
+
+/** A 股主力净流出榜。 */
+export const SINA_A_SHARE_OUTFLOW_DATASET = 'sina:a-share-outflow';
+
+/** 资金流列表端点。 */
+export const SINA_MONEY_FLOW_URL =
+  'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_bkzj_ssggzj';
+
+/** 资金流的一行。金额单位元，比例为百分数。 */
+export interface SinaFlowRow {
+  readonly ticker: string;
+  readonly name: string;
+  readonly price: number;
+  readonly changePct: number;
+  /** 全单净额（元）。东财的「主力净额」是另一个口径。 */
+  readonly netAmount: number;
+  /** 全单净额占成交额的比例（百分数）。 */
+  readonly netPct: number;
+}
+
+/** 三个资金流榜共用的载荷。 */
+export interface SinaFlowPayload {
+  readonly rows: readonly SinaFlowRow[];
+}
+
+/** 行业板块（新浪的行业聚合，没有东财的 BK 代码）。 */
+export const SINA_SECTOR_BOARDS_DATASET = 'sina:sector-boards';
+
+/** 行业板块汇总文件（GBK）。 */
+export const SINA_SECTOR_BOARDS_URL = 'https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php';
+
+/** 一个行业板块。 */
+export interface SinaSectorRow {
+  /** 新浪的行业代码（如 `new_blhy`）；不是 `BKxxxx`，不能打开东财板块详情。 */
+  readonly code: string;
+  readonly name: string;
+  readonly changePct: number;
+  /** 领涨股名称。 */
+  readonly leader?: string;
+  /** 板块成交额（元）。 */
+  readonly amount?: number;
+}
+
+/** `sina:sector-boards` 的载荷。 */
+export interface SinaSectorPayload {
+  readonly rows: readonly SinaSectorRow[];
+}

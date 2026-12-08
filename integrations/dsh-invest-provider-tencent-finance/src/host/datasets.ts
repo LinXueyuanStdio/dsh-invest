@@ -23,6 +23,9 @@ import {
   OVERSEAS_SNAPSHOT_MAX_BYTES,
   OVERSEAS_SNAPSHOT_MIN_INTERVAL_MS,
   SINA_GLOBAL_DATASET,
+  TENCENT_GLOBAL_ASSETS,
+  TENCENT_GLOBAL_DATASET,
+  TENCENT_GLOBAL_UNAVAILABLE,
   TENCENT_HK_ASSETS,
   TENCENT_US_ASSETS,
   US_SNAPSHOT_DATASET,
@@ -43,6 +46,9 @@ import {
   TURNOVER_MIN_INTERVAL_MS,
   TURNOVER_PATH,
   USER_AGENT,
+  type GlobalAssetId,
+  type GlobalQuote,
+  type GlobalSnapshot,
   type IndexId,
   type IndexQuote,
   type OverseasSnapshotAsset,
@@ -103,7 +109,7 @@ function formatMarketTime(value: string | undefined): string | undefined {
 }
 
 /** 一行 `v_<code>="…";`；港美代码是大小写混合（`v_hkHSI`），不能只认小写。 */
-const ASSIGNMENT = /(?:^|[\r\n])\s*v_([A-Za-z0-9]+)="([^"]*)";?/g;
+const ASSIGNMENT = /(?:^|[\r\n])\s*v_([A-Za-z0-9_]+)="([^"]*)";?/g;
 
 /**
  * 拆出 `code → 字段数组`。
@@ -233,6 +239,73 @@ export function parseOverseasQuoteFields(fields: readonly string[]): RawOverseas
   ) return undefined;
   return {
     price, previousClose, open, high, low, change, changePct,
+    ...(marketTime === undefined ? {} : { marketTime }),
+  };
+}
+
+/** 行情时间只做分隔符归一；认不出的形状返回 undefined。 */
+function globalMarketTime(value: string | undefined): string | undefined {
+  const text = value?.trim();
+  if (text === undefined || text === '') return undefined;
+  return text.replaceAll('/', '-');
+}
+
+/**
+ * 一条全球快照。`hf_` 是外盘期货（列序不同），其余走股票指数的列序。
+ * @param id - 场景 id。
+ * @param fields - `~` 分隔字段。
+ * @returns 行情；关键字段缺失时 undefined。
+ */
+export function parseGlobalQuote(
+  id: GlobalAssetId,
+  fields: readonly string[],
+): { readonly id: GlobalAssetId; readonly price: number; readonly previousClose: number | null; readonly open: number | null; readonly high: number | null; readonly low: number | null; readonly change: number; readonly changePct: number; readonly marketTime?: string } | undefined {
+  if (id === 'brent' || id === 'newYorkGold') {
+    // `v_` 行按 `~` 拆过一次，外盘期货的整行仍是逗号分隔的一格。
+    const cells = fields.length === 1 ? (fields[0] ?? '').split(',') : fields;
+    const price = numberOf(cells[0]);
+    const change = numberOf(cells[1]);
+    const high = numberOf(cells[4]);
+    const low = numberOf(cells[5]);
+    const previousClose = numberOf(cells[7]);
+    const open = numberOf(cells[8]);
+    const date = textOf(cells[12]);
+    const clock = textOf(cells[6]);
+    if (price === undefined || price <= 0 || change === undefined) return undefined;
+    if (previousClose === undefined || previousClose <= 0) return undefined;
+    const marketTime = date !== undefined && clock !== undefined ? `${date} ${clock}` : undefined;
+    return {
+      id,
+      price,
+      previousClose,
+      open: open ?? null,
+      high: high ?? null,
+      low: low ?? null,
+      change,
+      changePct: (change / previousClose) * 100,
+      ...(marketTime === undefined ? {} : { marketTime }),
+    };
+  }
+  const price = numberOf(fields[3]);
+  const previousClose = numberOf(fields[4]);
+  const open = numberOf(fields[5]);
+  const high = numberOf(fields[33]);
+  const low = numberOf(fields[34]);
+  const change = numberOf(fields[31]);
+  const changePct = numberOf(fields[32]);
+  if (price === undefined || price <= 0) return undefined;
+  if (previousClose === undefined || previousClose <= 0) return undefined;
+  if (change === undefined && changePct === undefined) return undefined;
+  const marketTime = globalMarketTime(fields[30]);
+  return {
+    id,
+    price,
+    previousClose,
+    open: open ?? null,
+    high: high ?? null,
+    low: low ?? null,
+    change: change ?? (changePct === undefined ? 0 : (changePct / 100) * previousClose),
+    changePct: changePct ?? ((change ?? 0) / previousClose) * 100,
     ...(marketTime === undefined ? {} : { marketTime }),
   };
 }
@@ -643,6 +716,49 @@ export interface DatasetOptions {
 }
 
 /**
+ * 全球快照：`market:global` 的第二家。
+ *
+ * 腾讯只有五个资产（缺韩综/日经），缺的进 `unavailable`，不补假数。
+ * @returns dataset。
+ */
+function tencentGlobalProvider(): DatasetProvider {
+  return {
+    id: TENCENT_GLOBAL_DATASET,
+    title: { zh: '全球快照', en: 'Global snapshot' },
+    description: { zh: '上证 / 恒生 / 纳指 / 布伦特 / 纽约金（腾讯）', en: 'SSE, Hang Seng, Nasdaq, Brent and New York gold (Tencent)' },
+    minIntervalMs: 10_000,
+    cacheTtlMs: 10_000,
+    maxBytes: 64 * 1024,
+    classifyError: classifyDatasetError,
+    async read(ctx) {
+      const keys = Object.keys(ctx.params);
+      if (keys.length > 0) {
+        throw new DatasetError('bad-args', `tencent:global 不接受参数（收到 ${keys.join(', ')}）。`);
+      }
+      const text = await getText(ctx.port, quoteUrl(TENCENT_GLOBAL_ASSETS.map((one) => one.symbol)), '腾讯全球行情');
+      const rows = parseAssignments(text);
+      const folded = new Map<string, readonly string[]>();
+      for (const [code, fields] of rows) folded.set(code.toLowerCase(), fields);
+      const quotes: GlobalQuote[] = [];
+      const unavailable: GlobalAssetId[] = [...TENCENT_GLOBAL_UNAVAILABLE];
+      for (const asset of TENCENT_GLOBAL_ASSETS) {
+        const fields = rows.get(asset.symbol) ?? folded.get(asset.symbol.toLowerCase());
+        const quote = fields === undefined ? undefined : parseGlobalQuote(asset.id, fields);
+        if (quote === undefined) {
+          if (!unavailable.includes(asset.id)) unavailable.push(asset.id);
+          continue;
+        }
+        quotes.push(quote);
+      }
+      if (quotes.length === 0) {
+        throw new DatasetError('upstream-error', '腾讯全球行情没有一行能解析，接口可能已变。');
+      }
+      return { quotes, unavailable } satisfies GlobalSnapshot;
+    },
+  };
+}
+
+/**
  * 腾讯的两个行情 / 发现页 dataset。
  * @param options - 时钟（测试注入）。
  * @returns 两个 read-only provider。
@@ -653,6 +769,7 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
     indexQuotesProvider(now),
     ticksProvider(),
     turnoverProvider(),
+    tencentGlobalProvider(),
     quotesProvider(),
     overseasSnapshotProvider(
       HK_SNAPSHOT_DATASET,
@@ -689,7 +806,7 @@ export function tencentCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '成交趋势', en: 'Turnover trend' },
       description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
       defaultSpan: 1,
-      dataset: { id: TURNOVER_DATASET, params: { limit: TURNOVER_DEFAULT_LIMIT } },
+      dataset: { id: TURNOVER_DATASET, scene: 'home:turnover', params: { limit: TURNOVER_DEFAULT_LIMIT } },
       target: { kind: 'detail' },
     },
     {

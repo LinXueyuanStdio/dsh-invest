@@ -87,7 +87,15 @@ import {
   MOVERS_DATASET,
   MOVER_SECTIONS,
   TRENDS_DATASET,
+  TURNOVER_DATASET,
+  TURNOVER_DEFAULT_LIMIT,
+  TURNOVER_LIMIT_MAX,
+  TURNOVER_LIMIT_MIN,
+  TURNOVER_MIN_INTERVAL_MS,
+  TURNOVER_SECIDS,
   type CalendarPayload,
+  type TurnoverPayload,
+  type TurnoverPoint,
   type IndexMarketStatus,
   type IndexQuote,
   type IndexQuotesPayload,
@@ -184,6 +192,7 @@ import { SYMBOL_TRENDS_DATASET, type SymbolTrendPayload } from '../shared/trends
 import { classifyFeedError, FeedError } from './errors.ts';
 import { EASTMONEY_REFERER, getJson, UA, WSCN_REFERER } from './http.ts';
 import { classifyPacing, pacedFetchJson } from './pacing.ts';
+import { parseEastmoneyKline } from './facets.ts';
 import { marketOfVenue } from './symbol.ts';
 import { numberOf, textOf } from './parse.ts';
 import { computeChips, type ChipBar } from './chips.ts';
@@ -1772,6 +1781,92 @@ function baseOf(
     minIntervalMs: DATASET_MIN_INTERVAL_MS,
     cacheTtlMs: DATASET_CACHE_TTL_MS,
     classifyError: classifyFeedError,
+  };
+}
+
+/** `limit` 参数的统一校验（成交额趋势）。 */
+function turnoverLimitOf(params: DatasetReadContext['params']): number {
+  const raw = params['limit'];
+  if (raw === undefined) return TURNOVER_DEFAULT_LIMIT;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)
+    || raw < TURNOVER_LIMIT_MIN || raw > TURNOVER_LIMIT_MAX) {
+    throw new FeedError('bad-args', `limit 必须是 ${TURNOVER_LIMIT_MIN}–${TURNOVER_LIMIT_MAX} 的整数。`);
+  }
+  return Math.floor(raw);
+}
+
+/** epoch 毫秒 → 上海日期 `YYYY-MM-DD`（与东财日线的交易日一致）。 */
+function shanghaiDateOf(ms: number): string {
+  return new Date(ms + 8 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/** 一个指数的日成交额序列；日期升序。 */
+async function readTurnoverSeries(
+  port: DatasetReadContext['port'],
+  secid: string,
+  count: number,
+  label: string,
+): Promise<readonly TurnoverPoint[]> {
+  const params = new URLSearchParams({
+    secid,
+    ut: KLINE_UT,
+    fields1: 'f1,f2,f3,f4,f5,f6',
+    fields2: 'f51,f52,f53,f54,f55,f56,f57',
+    klt: '101',
+    fqt: '0',
+    beg: '0',
+    end: '20500101',
+    lmt: String(count),
+  });
+  const response = await pacedFetchJson(port, `${KLINE_BASE}/api/qt/stock/kline/get?${params.toString()}`);
+  if (response.status < 200 || response.status >= 300) {
+    throw new FeedError('upstream-error', `东财${label}日线返回 HTTP ${response.status}。`);
+  }
+  const points: TurnoverPoint[] = [];
+  for (const bar of parseEastmoneyKline(response.body)) {
+    if (bar.quoteVolume === undefined) continue;
+    points.push({ date: shanghaiDateOf(bar.time), amount: Math.round(bar.quoteVolume) });
+  }
+  if (points.length === 0) {
+    throw new FeedError('upstream-error', `东财${label}日线没有成交额。`);
+  }
+  return points;
+}
+
+/** 两市成交额趋势：两个指数按交易日取交集后相加。 */
+function turnoverProvider(): DatasetProvider {
+  return {
+    ...baseOf(
+      TURNOVER_DATASET,
+      { zh: '成交趋势', en: 'Turnover trend' },
+      { zh: '近 N 个交易日两市成交额（沪 + 深，按日合计，单位元）', en: 'Daily Shanghai + Shenzhen turnover for the last N trading days (yuan)' },
+    ),
+    minIntervalMs: TURNOVER_MIN_INTERVAL_MS,
+    cacheTtlMs: TURNOVER_MIN_INTERVAL_MS,
+    params: {
+      limit: { type: 'number', description: `${TURNOVER_LIMIT_MIN}–${TURNOVER_LIMIT_MAX}，缺省 ${TURNOVER_DEFAULT_LIMIT}` },
+    },
+    async read(ctx) {
+      const limit = turnoverLimitOf(ctx.params);
+      const count = Math.min(TURNOVER_LIMIT_MAX + 5, limit + 5);
+      const series = await Promise.all(TURNOVER_SECIDS.map(async (one) => (
+        readTurnoverSeries(ctx.port, one.secid, count, one.label)
+      )));
+      const maps = series.map((points) => new Map(points.map((one) => [one.date, one.amount])));
+      const first = maps[0];
+      if (first === undefined) throw new FeedError('upstream-error', '东财成交额没有可用的交易日。');
+      const dates = [...first.keys()]
+        .filter((date) => maps.every((map) => map.has(date)))
+        .sort()
+        .slice(-limit);
+      if (dates.length === 0) throw new FeedError('upstream-error', '东财两市成交额没有共同交易日。');
+      return {
+        points: dates.map((date) => ({
+          date,
+          amount: maps.reduce((total, map) => total + (map.get(date) ?? 0), 0),
+        })),
+      } satisfies TurnoverPayload;
+    },
   };
 }
 
@@ -4427,7 +4522,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
-    etfQuotes, convertibleQuotes, worldIndices, hkMovers, usMovers, stRisk, lockup, lhb,
+    etfQuotes, convertibleQuotes, worldIndices, turnoverProvider(), hkMovers, usMovers, stRisk, lockup, lhb,
     monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds, lpr,
     earningsForecast, institutionSurvey, holderTrades, buyback, chipDistribution, pledge,
   ];
@@ -4447,7 +4542,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '今天炒什么', en: "What's hot today" },
       description: { zh: '今日要闻与市场热点', en: "Today's headlines and market talking points" },
       defaultSpan: 2,
-      dataset: { id: HEADLINES_DATASET, params: { limit: DEFAULT_HEADLINES_LIMIT } },
+      dataset: { id: HEADLINES_DATASET, scene: 'home:today', params: { limit: DEFAULT_HEADLINES_LIMIT } },
       target: { kind: 'detail' },
     },
     {
@@ -4455,7 +4550,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '热门股票', en: 'Hot stocks' },
       description: { zh: '按涨跌幅排序的 A 股列表（附成交额）', en: 'A-shares ranked by change, with turnover' },
       defaultSpan: 1,
-      dataset: { id: HOT_STOCKS_DATASET },
+      dataset: { id: HOT_STOCKS_DATASET, scene: 'home:hot-stocks' },
       target: { kind: 'detail' },
     },
     {
@@ -4463,7 +4558,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '热门板块', en: 'Hot sectors' },
       description: { zh: '板块涨幅与领涨股', en: 'Sector moves and their leaders' },
       defaultSpan: 1,
-      dataset: { id: HOT_SECTORS_DATASET },
+      dataset: { id: HOT_SECTORS_DATASET, scene: 'home:hot-sectors' },
       target: { kind: 'detail' },
     },
     {
@@ -4471,7 +4566,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '涨停聚焦', en: 'Limit-up focus' },
       description: { zh: '涨停池与连板梯队', en: 'Limit-up pool and streak ladder' },
       defaultSpan: 1,
-      dataset: { id: LIMIT_UP_DATASET },
+      dataset: { id: LIMIT_UP_DATASET, scene: 'home:limit-up' },
       target: { kind: 'detail' },
     },
     {
@@ -4479,7 +4574,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '主力资金', en: 'Main funds' },
       description: { zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' },
       defaultSpan: 1,
-      dataset: { id: CAPITAL_FLOW_DATASET, params: { limit: DEFAULT_CAPITAL_FLOW_LIMIT } },
+      dataset: { id: CAPITAL_FLOW_DATASET, scene: 'home:capital-flow', params: { limit: DEFAULT_CAPITAL_FLOW_LIMIT } },
       target: { kind: 'detail' },
     },
     {
@@ -4487,7 +4582,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '财经日历', en: 'Financial calendar' },
       description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
       defaultSpan: 1,
-      dataset: { id: CALENDAR_DATASET, params: { limit: DEFAULT_CALENDAR_LIMIT } },
+      dataset: { id: CALENDAR_DATASET, scene: 'home:calendar', params: { limit: DEFAULT_CALENDAR_LIMIT } },
       target: { kind: 'detail' },
     },
     {

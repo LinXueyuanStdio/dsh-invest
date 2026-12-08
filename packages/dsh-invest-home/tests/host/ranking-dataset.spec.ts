@@ -14,6 +14,14 @@ describe('榜单控制 dataset 与场景声明', () => {
     expect(first.validate({})).toContain(seed.itemsPath);
   });
 
+  it('多源榜把候选顺序写进场景声明', () => {
+    const byId = new Map(rankingScenes().map((scene) => [scene.id, scene]));
+    expect(byId.get('home:ranking:eastmoney.a-share-losers')?.order)
+      .toEqual(['eastmoney:a-share-movers', 'sina:a-share-losers']);
+    expect(byId.get('home:ranking:dsh-invest-home.crypto-gainers')?.order)
+      .toEqual(['coingecko:top-coins', 'binance:top-tickers']);
+  });
+
   it('场景标题写成界面路径，类目与榜名都在', () => {
     const titles = new Map(rankingScenes().map((scene) => [scene.id, scene.title]));
     expect(titles.get('home:ranking:eastmoney.a-share-gainers')).toEqual({

@@ -199,7 +199,8 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
     version: MARKET_SCENE_VERSION,
     title: scenePath('global', { zh: '全球资产快照', en: 'Global asset snapshot' }),
     validate: validateGlobal,
-    order: ['sina:global'],
+    // 新浪覆盖七个资产；腾讯只有五个（缺韩综/日经），所以排在它后面做兜底。
+    order: ['sina:global', 'tencent:global'],
   },
   {
     id: SCENE_INDEX_VALUATION,

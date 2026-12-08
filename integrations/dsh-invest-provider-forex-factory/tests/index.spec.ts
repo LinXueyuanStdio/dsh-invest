@@ -36,3 +36,34 @@ describe('apply', () => {
     expect(datasets).toEqual([]);
   });
 });
+
+
+describe('apply 场景自荐', () => {
+  it('核心有 provideSceneBinding 时绑定首页财经日历，撤销后清空', () => {
+    const bindings: Array<{ scene: string; sceneVersion: number; source: string; adapt?: unknown }> = [];
+    const disposers: Array<() => void> = [];
+    const ctx = {
+      effect(run: () => (() => void) | void) {
+        const dispose = run();
+        disposers.push(typeof dispose === 'function' ? dispose : () => {});
+      },
+      invest: {
+        provideDatasets() { return () => {}; },
+        provideSceneBinding(binding: { scene: string; sceneVersion: number; source: string; adapt?: unknown }) {
+          bindings.push(binding);
+          return () => {};
+        },
+      },
+    } as unknown as InvestHostCtx;
+    apply(ctx);
+    expect(bindings).toHaveLength(1);
+    expect(bindings[0]).toMatchObject({
+      scene: 'home:calendar',
+      sceneVersion: 1,
+      source: 'forex-factory:calendar',
+    });
+    expect(typeof bindings[0]?.adapt).toBe('function');
+    for (const dispose of disposers) dispose();
+    expect(bindings).toHaveLength(1);
+  });
+});

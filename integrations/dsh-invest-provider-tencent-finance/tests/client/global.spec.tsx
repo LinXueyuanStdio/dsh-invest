@@ -124,6 +124,7 @@ function ready(value: unknown, stale = false): HomeCardData {
     status: 'ready',
     value,
     asOf: Date.UTC(2026, 10, 18, 7, 35, 59),
+    source: 'sina:global',
     ...(stale ? { stale: true as const } : {}),
   };
 }

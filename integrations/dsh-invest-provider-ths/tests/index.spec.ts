@@ -44,21 +44,17 @@ describe('apply', () => {
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(bindings).toHaveLength(2);
-    expect(bindings[0]).toMatchObject({
-      scene: 'home:ranking:eastmoney.a-share-limit-up',
-      sceneVersion: 1,
-      source: 'ths:limit-up',
-    });
-    // 行情页涨停池的第二家：同一份 dataset，映射成场景形状。
-    expect(bindings[1]).toMatchObject({
-      scene: 'market:a-share-limit-up',
-      sceneVersion: 1,
-      source: 'ths:limit-up',
-    });
-    expect(typeof (bindings[0] as { adapt?: unknown }).adapt).toBe('function');
-    expect(typeof (bindings[1] as { adapt?: unknown }).adapt).toBe('function');
+    expect(bindings).toHaveLength(3);
+    for (const scene of [
+      'home:ranking:eastmoney.a-share-limit-up',
+      'home:limit-up',
+      'market:a-share-limit-up',
+    ]) {
+      const binding = bindings.find((one) => one.scene === scene);
+      expect(binding).toMatchObject({ scene, sceneVersion: 1, source: 'ths:limit-up' });
+      expect(typeof (binding as { adapt?: unknown } | undefined)?.adapt).toBe('function');
+    }
     for (const dispose of disposers) dispose();
-    expect(bindings).toHaveLength(2);
+    expect(bindings).toHaveLength(3);
   });
 });

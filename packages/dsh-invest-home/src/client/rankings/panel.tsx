@@ -21,6 +21,7 @@ import { SurfaceBoundary } from '../surface-boundary.tsx';
 import { useRankingFeed } from './feed.ts';
 import { formatRankingValue, localizedText, toneOf } from './format.ts';
 import type {
+  RankingColumn,
   RankingEntry,
   RankingPanelComponent,
   RankingPanelProps,
@@ -55,14 +56,55 @@ function interp(template: string, params: Record<string, string | number>): stri
     (Object.hasOwn(params, name) ? String(params[name]) : match));
 }
 
+/** 一个列值是否真的能画出来（空字符串、NaN、null 都算没有）。 */
+function hasValue(value: unknown, column: RankingColumn): boolean {
+  if (column.kind === 'text') return typeof value === 'string' && value.trim() !== '';
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'string' && value.trim() !== '') return Number.isFinite(Number(value));
+  return false;
+}
+
+const TIER_RANK: Readonly<Record<NonNullable<RankingColumn['tier']>, number>> = {
+  primary: 0,
+  secondary: 1,
+  tertiary: 2,
+};
+
+/**
+ * 兼容列：只保留这轮真的有值的列，并按先验优先级给出唯一的展示档位。
+ *
+ * 声明顺序不动（列的位置稳定），档位按原 tier 重排：第一列 primary、第二列
+ * secondary、其余 tertiary。容器查询据此在窄屏只留一列、中屏两列、宽屏全留。
+ * 没有行时保留声明列，表头在加载阶段就是完整的。
+ * @param columns - 描述符声明的列。
+ * @param rows - 当前行。
+ * @returns 要渲染的列。
+ */
+export function visibleColumnsOf(
+  columns: readonly RankingColumn[],
+  rows: readonly RankingRow[],
+): readonly RankingColumn[] {
+  if (rows.length === 0) return columns;
+  const present = columns.filter((column) => rows.some((row) => hasValue(row.values[column.key], column)));
+  const byPriority = [...present].sort((left, right) => {
+    const diff = TIER_RANK[left.tier ?? 'primary'] - TIER_RANK[right.tier ?? 'primary'];
+    return diff !== 0 ? diff : columns.indexOf(left) - columns.indexOf(right);
+  });
+  const tierOf = new Map<string, NonNullable<RankingColumn['tier']>>();
+  byPriority.forEach((column, index) => {
+    tierOf.set(column.key, index === 0 ? 'primary' : index === 1 ? 'secondary' : 'tertiary');
+  });
+  return present.map((column) => ({ ...column, tier: tierOf.get(column.key) ?? 'primary' }));
+}
+
 function Row(props: {
   readonly row: RankingRow;
   readonly index: number;
-  readonly entry: RankingEntry;
+  readonly columns: readonly RankingColumn[];
   readonly locale?: string;
   readonly openInstrument: (target: HomeOpenTarget, template?: string, name?: string) => void;
 }): ReactElement {
-  const { row, index, entry, locale, openInstrument } = props;
+  const { row, index, columns, locale, openInstrument } = props;
   const body = [
     createElement('span', {
       key: 'rank',
@@ -81,7 +123,7 @@ function Row(props: {
           className: 'dsh-invest-home-ranking-subtitle',
           title: row.subtitle,
         }, row.subtitle)),
-    ...entry.columns.map((column) => {
+    ...columns.map((column) => {
       const value = row.values[column.key];
       const tone = toneOf(value, column);
       return createElement('span', {
@@ -109,18 +151,18 @@ function Row(props: {
 function DefaultRows(props: {
   readonly rows: readonly RankingRow[];
   readonly revealed: number;
-  readonly entry: RankingEntry;
+  readonly columns: readonly RankingColumn[];
   readonly locale?: string;
   readonly t: (key: DictKey, params?: Record<string, string | number>) => string;
   readonly openInstrument: (target: HomeOpenTarget, template?: string, name?: string) => void;
 }): ReactElement {
-  const { rows, revealed, entry, locale, t, openInstrument } = props;
+  const { rows, revealed, columns, locale, t, openInstrument } = props;
   const visible = rows.slice(0, Math.min(revealed, rows.length));
   return createElement('div', { className: 'dsh-invest-home-ranking-table' },
     createElement('div', { className: 'dsh-invest-home-ranking-head', 'aria-hidden': 'true' },
       createElement('span', { className: 'dsh-invest-home-ranking-rank' }, '#'),
       createElement('span', { className: 'dsh-invest-home-ranking-identity' }, t('ranking.name')),
-      ...entry.columns.map((column) => createElement('span', {
+      ...columns.map((column) => createElement('span', {
         key: column.key,
         className: 'dsh-invest-home-ranking-metric',
         'data-tier': column.tier ?? 'primary',
@@ -130,7 +172,7 @@ function DefaultRows(props: {
         key: row.key,
         row,
         index,
-        entry,
+        columns,
         ...(locale === undefined ? {} : { locale }),
         openInstrument,
       }))));
@@ -255,11 +297,12 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
 
   const renderDefault = (): ReactElement => {
     const state = stateBlock();
+    const columns = visibleColumnsOf(entry.columns, feed.rows);
     return createElement('div', { className: 'dsh-invest-home-ranking-panel-body' },
       createElement(DefaultRows, {
         rows: feed.rows,
         revealed,
-        entry,
+        columns,
         ...(locale === undefined ? {} : { locale }),
         t,
         openInstrument,

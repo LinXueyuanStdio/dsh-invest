@@ -539,6 +539,21 @@ describe('热门板块卡', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it('没有 BK 代码的第二源板块行是静态行，不假装能打开东财板块', () => {
+    const openInstrument = vi.fn();
+    const container = mount(createElement(HotSectorsCard, props({
+      data: ready({ rows: [{ code: 'new_blhy', name: '玻璃行业', changePct: 2.2, leader: '旗滨集团' }] }),
+      openInstrument,
+    })));
+    const row = container.querySelector('[data-sector-code="new_blhy"]');
+    expect(row?.tagName).toBe('DIV');
+    expect(row?.getAttribute('data-static')).toBe('true');
+    expect(row?.querySelector('button')).toBeNull();
+    expect(container.textContent).toContain('玻璃行业');
+    expect(container.querySelector('.dsh-invest-eastmoney-sector-summary-inflow')).toBeNull();
+    expect(openInstrument).not.toHaveBeenCalled();
+  });
+
   it('stale 时照画旧值,提示交给外框的状态章', () => {
     const container = mount(createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS, true) })));
     expect(container.textContent).not.toContain('行情可能已过期');
@@ -722,6 +737,23 @@ describe('主力资金卡', () => {
     expect((rows[5] as HTMLElement).textContent).toContain('+420.00万');
     // 第 7 行留给详情。
     expect(container.textContent).not.toContain('中信证券');
+  });
+
+  it('第二源给全单净额时表头改成净额/净占比', () => {
+    const container = mount(createElement(CapitalFlowCard, props({
+      id: CAPITAL_FLOW_ID,
+      card: cardView(CAPITAL_FLOW_ID),
+      data: ready({
+        rows: [
+          { ticker: '300750', name: '宁德时代', price: 210, changePct: 1.2, netAmount: 5e8, netPct: 12.34 },
+        ],
+      }),
+    })));
+    const head = container.querySelector('.dsh-invest-eastmoney-head');
+    expect(head?.textContent).toContain('净额');
+    expect(head?.textContent).not.toContain('主力净流入');
+    expect(head?.textContent).toContain('净占比');
+    expect(container.querySelectorAll('[data-capital-flow-ticker]').length).toBe(1);
   });
 
   it('底部「查看更多」是详情的第二个入口', () => {

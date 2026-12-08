@@ -54,7 +54,7 @@ describe('apply', () => {
 
     expect(manifests).toHaveLength(8); // tencent + .sh/.sz/.bj/.hk + tencent-1d + 指数 + 全球指数
     expect(datasets.map((one) => one.id)).toEqual([
-      'tencent:index-quotes', 'tencent:ticks', 'tencent:turnover', 'tencent:quotes',
+      'tencent:index-quotes', 'tencent:ticks', 'tencent:turnover', 'tencent:global', 'tencent:quotes',
       'tencent:hk-snapshot', 'tencent:us-snapshot',
     ]);
     expect(manifests[0]!.id).toBe('tencent');
@@ -74,11 +74,14 @@ describe('apply', () => {
     apply(ctx);
     expect(bindings.map((one) => one.scene)).toEqual([
       'market:a-share-indices',
+      'home:turnover',
+      'market:global',
       'market:hk-quotes',
       'market:us-quotes',
       'home:ranking:eastmoney.index-quotes',
     ]);
-    expect(bindings[3]!.source).toBe('tencent:index-quotes');
+    expect(bindings.find((one) => one.scene === 'home:ranking:eastmoney.index-quotes')?.source)
+      .toBe('tencent:index-quotes');
   });
 
   it('lake 切面造出 tencent/stock 驱动，caps 带交易日历', () => {
@@ -156,7 +159,7 @@ describe('首页卡片', () => {
         name: { zh: '成交趋势', en: 'Turnover trend' },
         description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
         defaultSpan: 1,
-        dataset: { id: 'tencent:turnover', params: { limit: 30 } },
+        dataset: { id: 'tencent:turnover', scene: 'home:turnover', params: { limit: 30 } },
         target: { kind: 'detail' },
       },
       {

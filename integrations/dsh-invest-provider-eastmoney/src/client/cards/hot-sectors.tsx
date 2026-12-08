@@ -35,7 +35,8 @@ const DETAIL_ROWS = 100;
 /** 校验后的一行。 */
 interface SectorRow {
   readonly code: string;
-  readonly target: InstrumentRowTarget;
+  /** 只有东财的 `BKxxxx` 有板块详情；第二源的行业聚合没有这个身份。 */
+  readonly target?: InstrumentRowTarget;
   readonly name: string;
   readonly changePct: number;
   readonly leader?: string;
@@ -60,7 +61,9 @@ function sectorsOf(value: unknown): readonly SectorRow[] | undefined {
     const inflow = numberOf(row['inflow']);
     parsed.push({
       code,
-      target: { venue: 'eastmoney.board', ticker: code.toUpperCase() },
+      ...(/^BK\d{4}$/i.test(code)
+        ? { target: { venue: 'eastmoney.board', ticker: code.toUpperCase() } }
+        : {}),
       name,
       changePct,
       ...(leader === undefined ? {} : { leader }),
@@ -88,27 +91,44 @@ function SectorsTable(props: {
         <span className="dsh-invest-eastmoney-num">{t('sector.inflow')}</span>
         <span>{t('sector.leader')}</span>
       </div>
-      {props.rows.map((row, index) => (
-        <button
-          key={row.code}
-          type="button"
-          className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-sectors"
-          data-card-interactive="true"
-          data-sector-code={row.code}
-          data-rank={index + 1}
-          onClick={() => { props.openInstrument(row.target, BOARD_TEMPLATE, row.name); }}
-        >
-          <span className="dsh-invest-eastmoney-name" title={row.name}>
-            {row.name}
-            <span className="dsh-invest-eastmoney-ticker">{row.code}</span>
-          </span>
-          <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
-          <span className="dsh-invest-eastmoney-num">
-            {row.inflow === undefined ? DASH : formatSignedAmount(row.inflow, props.locale)}
-          </span>
-          <span className="dsh-invest-eastmoney-reason" title={row.leader ?? DASH}>{row.leader ?? DASH}</span>
-        </button>
-      ))}
+      {props.rows.map((row, index) => {
+        const body = (
+          <>
+            <span className="dsh-invest-eastmoney-name" title={row.name}>
+              {row.name}
+              <span className="dsh-invest-eastmoney-ticker">{row.code}</span>
+            </span>
+            <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
+            <span className="dsh-invest-eastmoney-num">
+              {row.inflow === undefined ? DASH : formatSignedAmount(row.inflow, props.locale)}
+            </span>
+            <span className="dsh-invest-eastmoney-reason" title={row.leader ?? DASH}>{row.leader ?? DASH}</span>
+          </>
+        );
+        return row.target === undefined ? (
+          <div
+            key={row.code}
+            className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-sectors"
+            data-static="true"
+            data-sector-code={row.code}
+            data-rank={index + 1}
+          >
+            {body}
+          </div>
+        ) : (
+          <button
+            key={row.code}
+            type="button"
+            className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-sectors"
+            data-card-interactive="true"
+            data-sector-code={row.code}
+            data-rank={index + 1}
+            onClick={() => { props.openInstrument(row.target!, BOARD_TEMPLATE, row.name); }}
+          >
+            {body}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -127,31 +147,29 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
           const rows = all.slice(0, CARD_ROWS);
           const maxAbs = rows.reduce((top, row) => Math.max(top, Math.abs(row.changePct)), 0);
           const leader = rows.reduce((best, row) => (row.changePct > best.changePct ? row : best), rows[0]!);
-          const inflow = rows.reduce((sum, row) => sum + (row.inflow ?? 0), 0);
+          // 第二源可能没有主力净流入；没有就整段不画，不把「没有这一格」写成 0。
+          const withInflow = rows.filter((row) => row.inflow !== undefined);
+          const inflow = withInflow.length === 0
+            ? undefined
+            : withInflow.reduce((sum, row) => sum + (row.inflow ?? 0), 0);
           return (
             <>
               <div className="dsh-invest-eastmoney-sector-summary">
                 <span className="dsh-invest-eastmoney-up">
                   {t('sector.summary.leader', { name: leader.name, pct: formatPct(leader.changePct) })}
                 </span>
-                <span className="dsh-invest-eastmoney-sector-summary-inflow">
-                  {t('sector.summary.inflow', { amount: formatSignedAmount(inflow, props.locale) })}
-                </span>
+                {inflow === undefined ? null : (
+                  <span className="dsh-invest-eastmoney-sector-summary-inflow">
+                    {t('sector.summary.inflow', { amount: formatSignedAmount(inflow, props.locale) })}
+                  </span>
+                )}
               </div>
               <div className="dsh-invest-eastmoney-sector-list">
                 {rows.map((row, index) => {
                   const tone = row.changePct > 0 ? 'up' : row.changePct < 0 ? 'down' : 'flat';
                   const ratio = maxAbs > 0 ? Math.min(1, Math.abs(row.changePct) / maxAbs) : 0;
-                  return (
-                    <button
-                      key={row.code}
-                      type="button"
-                      className="dsh-invest-eastmoney-sector-row"
-                      data-card-interactive="true"
-                      data-sector-code={row.code}
-                      data-rank={index + 1}
-                      onClick={() => { props.openInstrument(row.target, BOARD_TEMPLATE, row.name); }}
-                    >
+                  const body = (
+                    <>
                       <span className="dsh-invest-eastmoney-sector-id">
                         <span className="dsh-invest-eastmoney-sector-name" title={row.name}>{row.name}</span>
                         <span className="dsh-invest-eastmoney-sector-code">{row.code}</span>
@@ -172,6 +190,29 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
                       <span className="dsh-invest-eastmoney-sector-leader" title={row.leader ?? DASH}>
                         {row.leader ?? DASH}
                       </span>
+                    </>
+                  );
+                  return row.target === undefined ? (
+                    <div
+                      key={row.code}
+                      className="dsh-invest-eastmoney-sector-row"
+                      data-static="true"
+                      data-sector-code={row.code}
+                      data-rank={index + 1}
+                    >
+                      {body}
+                    </div>
+                  ) : (
+                    <button
+                      key={row.code}
+                      type="button"
+                      className="dsh-invest-eastmoney-sector-row"
+                      data-card-interactive="true"
+                      data-sector-code={row.code}
+                      data-rank={index + 1}
+                      onClick={() => { props.openInstrument(row.target!, BOARD_TEMPLATE, row.name); }}
+                    >
+                      {body}
                     </button>
                   );
                 })}

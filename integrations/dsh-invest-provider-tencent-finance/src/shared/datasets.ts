@@ -33,6 +33,26 @@ export const GLOBAL_CARD_ID = 'tencent:global';
  */
 export const SINA_GLOBAL_DATASET = 'sina:global';
 
+/** 腾讯自己的全球快照；`market:global` 的第二家。 */
+export const TENCENT_GLOBAL_DATASET = 'tencent:global';
+
+/**
+ * 腾讯能给的五个全球资产。
+ *
+ * 日经与韩综在腾讯没有行情，`unavailable` 里如实列出；卡片会把它们画成灰行。
+ * `hf_` 是外盘期货，列序与股票指数不同，解析按前缀分派。
+ */
+export const TENCENT_GLOBAL_ASSETS: readonly { readonly id: GlobalAssetId; readonly symbol: string }[] = [
+  { id: 'sse', symbol: 'sh000001' },
+  { id: 'hangSeng', symbol: 'hkHSI' },
+  { id: 'nasdaq', symbol: 'usIXIC' },
+  { id: 'brent', symbol: 'hf_OIL' },
+  { id: 'newYorkGold', symbol: 'hf_GC' },
+];
+
+/** 腾讯没有的全球资产；进 `market:global` 时明确标成 unavailable。 */
+export const TENCENT_GLOBAL_UNAVAILABLE: readonly GlobalAssetId[] = ['kospi', 'nikkei'];
+
 /** 新浪全球行情的七个资产 id；顺序就是界面顺序。 */
 export const GLOBAL_ASSET_IDS = [
   'sse',

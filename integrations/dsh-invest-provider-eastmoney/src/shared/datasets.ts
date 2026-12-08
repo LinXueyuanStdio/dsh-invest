@@ -162,6 +162,36 @@ export const CAPITAL_FLOW_DATASET = 'eastmoney:capital-flow';
 /** 财经日历（首页 `calendar` 卡）。 */
 export const CALENDAR_DATASET = 'eastmoney:calendar';
 
+/** 两市成交额趋势（与腾讯 `tencent:turnover` 同义，供场景换源）。 */
+export const TURNOVER_DATASET = 'eastmoney:turnover';
+
+/** 计算两市成交额的两个指数：上证指数与深证成指。 */
+export const TURNOVER_SECIDS = [
+  { secid: '1.000001', label: '上证指数' },
+  { secid: '0.399001', label: '深证成指' },
+] as const;
+
+/** 日频序列的下限/上限/缺省天数。 */
+export const TURNOVER_LIMIT_MIN = 1;
+export const TURNOVER_LIMIT_MAX = 100;
+export const TURNOVER_DEFAULT_LIMIT = 30;
+
+/** 两个指数各拉一次日线；一天一条，60s 的轮询下限够用。 */
+export const TURNOVER_MIN_INTERVAL_MS = 60_000;
+
+/** 成交趋势的一个交易日。 */
+export interface TurnoverPoint {
+  /** 交易日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 当日两市成交额合计（元）。 */
+  readonly amount: number;
+}
+
+/** `eastmoney:turnover` 的载荷（与腾讯同形）。 */
+export interface TurnoverPayload {
+  readonly points: readonly TurnoverPoint[];
+}
+
 /** 并购重组（首页 `ma` 卡）。 */
 export const MA_DATASET = 'eastmoney:ma';
 
