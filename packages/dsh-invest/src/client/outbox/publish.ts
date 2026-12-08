@@ -64,7 +64,6 @@ export function publishChartAlert(input: ChartAlertInput): void {
       ...(input.instrument?.venue === undefined ? {} : { venue: input.instrument.venue }),
       ...(input.instrument?.ticker === undefined ? {} : { ticker: input.instrument.ticker }),
       ...(input.instrument?.market === undefined ? {} : { market: input.instrument.market }),
-      ...(input.instrument?.name === undefined ? {} : { name: input.instrument.name }),
       ...(input.chartSlug === undefined ? {} : { chartSlug: input.chartSlug }),
     },
     ...(key === undefined ? {} : { dedupeKey: key }),
