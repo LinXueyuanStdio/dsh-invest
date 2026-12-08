@@ -92,14 +92,47 @@ function parseSymbolAllowlist(value: unknown): Parsed<readonly OrderInstrumentRe
   return { ok: true, value: instruments };
 }
 
-/** 规整硬上限。 */
+/** 模拟盘没有写起始现金时的纸面默认值。 */
+export const DEFAULT_PAPER_INITIAL_CASH = 10_000;
+
+/**
+ * 模拟盘没有策略、也没有显式风险策略时的上限。
+ *
+ * 默认值按币圈尺度写死（单笔 100、持仓 300），A 股一手 100 股、股价过 3 元就
+ * 撞持仓上限；现金账户的 paper 至少要让「一手」下得去，所以按起始现金推导。
+ * testnet/live 不套用：真实资金仍走保守默认值。
+ * @param initialCash - 起始现金；缺省或非正数时用纸面默认值。
+ * @returns 一条可直接冻结进会话的完整上限。
+ */
+export function paperRiskLimitsOf(initialCash: number | undefined): RiskLimits {
+  const cash = typeof initialCash === 'number' && Number.isFinite(initialCash) && initialCash > 0
+    ? initialCash
+    : DEFAULT_PAPER_INITIAL_CASH;
+  const order = Math.max(100, Math.round(cash * 0.2));
+  return {
+    ...DEFAULT_RISK_LIMITS,
+    maxOrderNotional: order,
+    maxPositionNotional: Math.max(order, Math.round(cash)),
+    maxDailyNotional: Math.max(order, Math.round(cash)),
+    maxDailyLoss: Math.max(100, Math.round(cash * 0.05)),
+    symbolAllowlist: [],
+  };
+}
+
+/**
+ * 规整硬上限。
+ *
+ * 持仓与每日名义不得低于单笔：现金账户一手就是一笔整额，单笔放得下、持仓放不下
+ * 的配置会让 A 股买单永远撞持仓上限。只按单笔抬高，不调低用户显式写下的值。
+ */
 export function normalizeRiskLimits(raw: unknown): RiskLimits {
   const value = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
+  const maxOrderNotional = amount(value.maxOrderNotional) ?? DEFAULT_RISK_LIMITS.maxOrderNotional;
   return {
-    maxOrderNotional: amount(value.maxOrderNotional) ?? DEFAULT_RISK_LIMITS.maxOrderNotional,
-    maxDailyNotional: amount(value.maxDailyNotional) ?? DEFAULT_RISK_LIMITS.maxDailyNotional,
+    maxOrderNotional,
+    maxDailyNotional: Math.max(amount(value.maxDailyNotional) ?? DEFAULT_RISK_LIMITS.maxDailyNotional, maxOrderNotional),
     maxDailyOrders: amount(value.maxDailyOrders) ?? DEFAULT_RISK_LIMITS.maxDailyOrders,
-    maxPositionNotional: amount(value.maxPositionNotional) ?? DEFAULT_RISK_LIMITS.maxPositionNotional,
+    maxPositionNotional: Math.max(amount(value.maxPositionNotional) ?? DEFAULT_RISK_LIMITS.maxPositionNotional, maxOrderNotional),
     symbolAllowlist: symbolAllowlistOf(value.symbolAllowlist),
     ...(amount(value.maxLeverage) === undefined ? {} : { maxLeverage: amount(value.maxLeverage) }),
     reduceOnlyWhenStale: value.reduceOnlyWhenStale !== false,

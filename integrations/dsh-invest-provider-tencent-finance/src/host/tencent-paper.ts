@@ -18,7 +18,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
+import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
 import { tencentAshareSymbolOf, tencentHkSymbolOf } from './symbol.ts';
 
 /** 币种：A 股/ETF 用人民币，港股用港币。 */
@@ -152,6 +152,17 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     });
   }
 
+  /** 行情 venue 的交易时段；闭市时由 cash-paper 拒绝市价单、把限价单挂到下一场。 */
+  function sessionOf(ref: CashPaperInstrumentRef): Promise<CashPaperMarketSession | undefined> {
+    if (data?.session === undefined) return Promise.resolve(undefined);
+    return data.session({
+      venue: options.dataVenue,
+      marketType: options.dataMarketType,
+      exchange: ref.exchange,
+      ticker: ref.code,
+    }, options.now?.() ?? Date.now());
+  }
+
   const label = {
     zh: `${options.currency === 'HKD' ? '港股' : options.marketType === 'etf' ? '场内基金' : 'A 股'}模拟盘：${options.rules.t1 ? 'T+1' : 'T+0'}、${options.rules.lotSize} 股一手${options.timeframe === undefined ? '' : `、只吃 ${options.timeframe}`}`,
     en: `${options.currency === 'HKD' ? 'Hong Kong stocks' : options.marketType === 'etf' ? 'ETFs' : 'A-shares'} paper: ${options.rules.t1 ? 'T+1' : 'T+0'}, ${options.rules.lotSize}-share lots${options.timeframe === undefined ? '' : `, ${options.timeframe} only`}`,
@@ -187,6 +198,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     },
     barOf,
     metaOf,
+    sessionOf,
     refOfKey,
     label,
     ...(options.now === undefined ? {} : { now: options.now }),

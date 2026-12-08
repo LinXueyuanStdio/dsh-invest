@@ -170,7 +170,9 @@ export function StrategyWizard({
   const [reconcilePolicyId, setReconcilePolicyId] = useState('record');
   const [reconcileTarget, setReconcileTarget] = useState<'current' | 'new'>('current');
   const [maxOrder, setMaxOrder] = useState('1000');
+  const [maxPosition, setMaxPosition] = useState('3000');
   const [maxDaily, setMaxDaily] = useState('10000');
+  const [maxDailyLoss, setMaxDailyLoss] = useState('500');
   const [allowlist, setAllowlist] = useState<readonly OrderInstrumentRef[]>([]);
   const [busy, setBusy] = useState(false);
   /** 有内容时关闭要先问一次「放弃创建?」;确认之后才真的关。 */
@@ -234,8 +236,17 @@ export function StrategyWizard({
   };
   const policyItems = policies.kind === 'ready' ? policies.items : [];
   const orderLimit = Number(maxOrder);
+  const positionLimit = Number(maxPosition);
   const dailyLimit = Number(maxDaily);
-  const limitsOk = Number.isFinite(orderLimit) && orderLimit > 0 && Number.isFinite(dailyLimit) && dailyLimit > 0;
+  const dailyLossLimit = Number(maxDailyLoss);
+  /*
+   * 持仓/每日低于单笔是自相矛盾的：现金账户一手就是一笔整额，单笔能过、持仓
+   * 过不去会让 A 股买单永远被 max-position-notional 拒。
+   */
+  const limitsOk = Number.isFinite(orderLimit) && orderLimit > 0
+    && Number.isFinite(positionLimit) && positionLimit >= orderLimit
+    && Number.isFinite(dailyLimit) && dailyLimit >= orderLimit
+    && Number.isFinite(dailyLossLimit) && dailyLossLimit > 0;
   /*
    * 步骤顺序:① 名称/描述(含来源与内容)② 数据源 ③ 风控 ④ 确认。
    * 第 ① 步的「下一步」要同时满足来源、内容与名称。
@@ -361,7 +372,9 @@ export function StrategyWizard({
     setReconcilePolicyId('record');
     setReconcileTarget('current');
     setMaxOrder('1000');
+    setMaxPosition('3000');
     setMaxDaily('10000');
+    setMaxDailyLoss('500');
     setAllowlist([]);
     const wanted = item.strategy.riskRuleId;
     if (wanted !== undefined) {
@@ -382,7 +395,9 @@ export function StrategyWizard({
     const limits = item.strategy.riskRuleConfig?.limits;
     if (limits !== undefined) {
       setMaxOrder(String(limits.maxOrderNotional));
+      setMaxPosition(String(limits.maxPositionNotional));
       setMaxDaily(String(limits.maxDailyNotional));
+      setMaxDailyLoss(String(limits.maxDailyLoss));
       setAllowlist(limits.symbolAllowlist ?? []);
     }
     setSlugOverride(copySlugOf(item.slug, takenSlugs));
@@ -531,7 +546,9 @@ export function StrategyWizard({
           limits: {
             ...baseLimits,
             maxOrderNotional: orderLimit,
+            maxPositionNotional: positionLimit,
             maxDailyNotional: dailyLimit,
+            maxDailyLoss: dailyLossLimit,
             symbolAllowlist: allowlist,
           },
         },
@@ -784,6 +801,14 @@ export function StrategyWizard({
                   {t('trading.wizard.risk.maxDaily')}
                   <input data-testid="wizard-max-daily" inputMode="decimal" value={maxDaily} onChange={(event) => { setMaxDaily(event.target.value); }} />
                 </label>
+                <label className="dsh-invest-wizard-field">
+                  {t('trading.wizard.risk.maxPosition')}
+                  <input data-testid="wizard-max-position" inputMode="decimal" value={maxPosition} onChange={(event) => { setMaxPosition(event.target.value); }} />
+                </label>
+                <label className="dsh-invest-wizard-field">
+                  {t('trading.wizard.risk.maxDailyLoss')}
+                  <input data-testid="wizard-max-daily-loss" inputMode="decimal" value={maxDailyLoss} onChange={(event) => { setMaxDailyLoss(event.target.value); }} />
+                </label>
               </div>
               <div className="dsh-invest-wizard-field">
                 {t('trading.wizard.risk.allowlist')}
@@ -806,6 +831,7 @@ export function StrategyWizard({
                 <div><dt>{t('trading.wizard.path')}</dt><dd data-testid="wizard-confirm-path">{path}</dd></div>
                 <div><dt>{t('trading.wizard.sources')}</dt><dd>{sourceIds.length === 0 ? '—' : sourceIds.map(labelOfSource).join(', ')}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.rule')}</dt><dd>{`${labelOfRule(riskRuleId)} · ${formatMoney(orderLimit)} / ${formatMoney(dailyLimit)}`}</dd></div>
+                <div><dt>{t('trading.wizard.confirm.limits')}</dt><dd>{`${t('trading.wizard.risk.maxOrder')} ${formatMoney(orderLimit)} · ${t('trading.wizard.risk.maxPosition')} ${formatMoney(positionLimit)} · ${t('trading.wizard.risk.maxDailyLoss')} ${formatMoney(dailyLossLimit)}`}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.allowlist')}</dt><dd>{allowlist.length === 0 ? '—' : allowlist.map(instrumentLabelOf).join(', ')}</dd></div>
               </dl>
             </section>

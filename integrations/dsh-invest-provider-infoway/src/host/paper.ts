@@ -33,7 +33,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { createCashPaperExecutor } from 'dsh-invest-executor-paper';
+import { createCashPaperExecutor, type CashPaperMarketSession } from 'dsh-invest-executor-paper';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 订单标的的结构化身份；随账本持久化，持仓重建与展示都用它。 */
@@ -523,6 +523,7 @@ export interface InfowayCnPaperOptions {
  */
 export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): TradingExecutor {
   const quantityStep = 100;
+  const data = options.scope.paper;
 
   function located(intent: OrderIntent): { symbol: string } | undefined {
     const found = symbolOf(options.venue, intent.instrument);
@@ -593,6 +594,15 @@ export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): Tr
       return found === undefined ? undefined : { key: `${options.venue}:${found.symbol}`, code: found.symbol, exchange: found.symbol.slice(-2).toLowerCase() };
     },
     barOf: async (ref) => await barOfSymbol(ref.code),
+    sessionOf: async (ref): Promise<CashPaperMarketSession | undefined> => {
+      if (data?.session === undefined) return undefined;
+      return await data.session({
+        venue: options.venue,
+        marketType: options.marketType,
+        exchange: ref.exchange,
+        ticker: ref.code,
+      }, options.now?.() ?? Date.now());
+    },
     refOfKey: (key) => {
       const symbol = key.startsWith(`${options.venue}:`) ? key.slice(options.venue.length + 1) : key;
       return /\.(?:SH|SZ)$/i.test(symbol)

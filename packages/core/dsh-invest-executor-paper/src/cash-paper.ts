@@ -83,6 +83,12 @@ export interface CashPaperInstrumentRef {
   readonly exchange: string;
 }
 
+/** 标的所在市场的交易时段；`undefined` = 连续市场。 */
+export interface CashPaperMarketSession {
+  readonly open: boolean;
+  readonly nextOpenAt?: number;
+}
+
 /** 构造参数。 */
 export interface CashPaperOptions {
   readonly scope: ExecutorScope;
@@ -97,6 +103,12 @@ export interface CashPaperOptions {
   readonly barOf: (ref: CashPaperInstrumentRef) => Promise<PaperBar | undefined>;
   /** 读标的精度/最小下单量；缺省表示不做取整。 */
   readonly metaOf?: (ref: CashPaperInstrumentRef) => Promise<PaperInstrument | undefined>;
+  /**
+   * 读标的所在市场的交易时段；缺省表示连续市场。
+   *
+   * 闭市时不能拿最后一根 bar 撮合：市价单拒绝，限价单挂到下一交易时段。
+   */
+  readonly sessionOf?: (ref: CashPaperInstrumentRef) => Promise<CashPaperMarketSession | undefined>;
   /** 规范 key → 行情身份；给快照/挂单刷新用。缺省时用 `instrumentOf` 反推。 */
   readonly refOfKey: (key: string) => CashPaperInstrumentRef | undefined;
   /** 展示名；进执行器说明。 */
@@ -299,6 +311,23 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     return rules.priceLimitBpsOf?.(ref, name) ?? rules.priceLimitBps;
   }
 
+  /** 读市场时段；读不到按连续市场，不因为一次时钟读取失败把单子全判成闭市。 */
+  async function marketSession(ref: CashPaperInstrumentRef): Promise<CashPaperMarketSession | undefined> {
+    if (options.sessionOf === undefined) return undefined;
+    try {
+      return await options.sessionOf(ref);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** 闭市的拒单原因；带下一开盘时刻，agent 不用再猜什么时候能下。 */
+  function closedReason(session: CashPaperMarketSession): string {
+    return session.nextOpenAt === undefined
+      ? 'market-closed'
+      : `market-closed: next open ${new Date(session.nextOpenAt).toISOString()}`;
+  }
+
   function checkPriceLimit(price: number, reference: number, limitBps: number | undefined): void {
     if (limitBps === undefined || !(reference > 0) || !(price > 0)) return;
     const change = Math.abs(price / reference - 1) * 10_000;
@@ -491,6 +520,16 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
 
   /** 用更新的 bar 推进挂单；同一根 bar 只撮合一次。返回本轮成交。 */
   async function refresh(book: Book, at: number): Promise<void> {
+    /*
+     * 闭市时不能用最后一根 bar 撮合：这根 bar 是上一交易时段的，拿它成交等于
+     * 用历史价成交。限价单继续挂着，等下一交易时段的新 bar。
+     */
+    const first = Object.values(book.orders).find((order) => order.status === 'open');
+    const firstRef = first === undefined ? undefined : refOf(first.instrumentKey);
+    if (firstRef !== undefined) {
+      const session = await marketSession(firstRef);
+      if (session !== undefined && !session.open) return;
+    }
     const bars = new Map<string, PaperBar | undefined>();
     for (const order of Object.values(book.orders)) {
       if (order.status !== 'open') continue;
@@ -701,6 +740,11 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
 
       const ref = options.instrumentOf(intent);
       if (ref === undefined) throw errorWith('not-covered', `${options.rules.instrumentErrorLabel ?? 'cash-paper-instrument-invalid'}: ${intent.instrument === undefined ? 'unknown' : `${intent.instrument.venue}:${intent.instrument.ticker}`}`);
+      const session = await marketSession(ref);
+      const open = session === undefined || session.open;
+      if (intent.type === 'market' && session !== undefined && !session.open) {
+        throw errorWith('rejected', closedReason(session));
+      }
       let instrument: PaperInstrument | undefined;
       try {
         instrument = await options.metaOf?.(ref);
@@ -718,13 +762,20 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       const reference = finite(intent.referencePrice) && intent.referencePrice > 0 ? intent.referencePrice : 0;
       const limitBps = priceLimitBpsOf(ref, instrument?.name);
       const prevClose = bar?.prevClose !== undefined && bar.prevClose > 0 ? bar.prevClose : undefined;
-      const bandReference = prevClose ?? (reference > 0 ? reference : (bar?.open ?? 0));
+      /*
+       * 闭市时最后一根 bar 是刚收盘的那一场，它的 close 才是下一场的昨收；
+       * 用它当涨跌停分母，否则周五盘后挂周一的价格会按周四的收盘判。
+       */
+      const bandReference = open
+        ? (prevClose ?? (reference > 0 ? reference : (bar?.open ?? 0)))
+        : (bar !== undefined && bar.close > 0 ? bar.close : (prevClose ?? reference));
 
       if (intent.type === 'limit') {
         const price = sized.price ?? intent.limitPrice;
         checkPriceLimit(price, bandReference, limitBps);
         validateReservation(book, intent.side, sized.qty, price, position);
-        const crossed = bar !== undefined
+        const crossed = open
+          && bar !== undefined
           && lockedOf(bar, intent.side, limitBps) === undefined
           && (intent.side === 'buy' ? bar.low <= price : bar.high >= price);
         if (!crossed) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExecutorScope, OrderIntent, PaperBar, PaperInstrument, RestingOrder, TradingAccount } from 'dsh-invest';
-import { createCashPaperExecutor, type CashPaperInstrumentRef } from '../src/index.ts';
+import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperMarketSession } from '../src/index.ts';
 
 const T0 = Date.parse('2026-12-04T01:30:00Z');
 const DAY = 86_400_000;
@@ -56,7 +56,12 @@ function refOf(intent: OrderIntent): CashPaperInstrumentRef | undefined {
   return { key: `${exchange}${code}`, code, exchange };
 }
 
-function paper(bars: Record<string, PaperBar | number> = {}, instrument?: PaperInstrument, now: () => number = () => T0) {
+function paper(
+  bars: Record<string, PaperBar | number> = {},
+  instrument?: PaperInstrument,
+  now: () => number = () => T0,
+  sessionOf?: (ref: CashPaperInstrumentRef) => Promise<CashPaperMarketSession | undefined>,
+) {
   const sc = scope(bars, instrument);
   return createCashPaperExecutor({
     scope: { ...sc, now },
@@ -79,6 +84,7 @@ function paper(bars: Record<string, PaperBar | number> = {}, instrument?: PaperI
       return typeof value === 'number' ? bar(value) : value;
     },
     metaOf: async () => instrument,
+    ...(sessionOf === undefined ? {} : { sessionOf }),
     now,
   });
 }
@@ -206,5 +212,47 @@ describe('cash paper 执行器', () => {
     await ex.place(intent(), account());
     const snapshot = await ex.snapshotExecutorSession(account(), 's1');
     expect(snapshot.positions[0]).toMatchObject({ sellableQty: 0, todayQty: 100 });
+  });
+});
+
+
+describe('cash paper 交易时段', () => {
+  it('闭市时拒绝市价单，并带上下一开盘时刻', async () => {
+    const next = T0 + DAY;
+    const ex = paper({ sh600519: bar(10) }, undefined, () => T0, async () => ({ open: false, nextOpenAt: next }));
+    await expect(ex.place(intent(), account())).rejects.toThrow(/market-closed/);
+    await expect(ex.place(intent(), account())).rejects.toThrow(new Date(next).toISOString());
+  });
+
+  it('闭市时限价单不拿旧 bar 立即成交，下一场新 bar 才撮合', async () => {
+    let open = false;
+    const bars: Record<string, PaperBar | number> = { sh600519: { ...bar(10), low: 9.5, high: 10.5 } };
+    let at = T0;
+    const ex = paper(bars, undefined, () => at, async () => ({ open, nextOpenAt: T0 + DAY }));
+    const resting = await ex.place(limit(10), account());
+    expect('resting' in resting).toBe(true);
+    // 闭市期间看快照也不能成交。
+    let snapshot = await ex.snapshotExecutorSession(account(), 's1');
+    expect(snapshot.positions).toHaveLength(0);
+    // 下一交易日开盘，新 bar 到达后才成交。
+    open = true;
+    at = T0 + DAY;
+    bars['sh600519'] = { at, open: 10, high: 10.2, low: 9.8, close: 10, prevClose: 10 };
+    snapshot = await ex.snapshotExecutorSession(account(), 's1');
+    expect(snapshot.positions[0]).toMatchObject({ qty: 100, avgPrice: 10 });
+  });
+
+  it('闭市时涨跌停按最后一根 bar 的收盘价判，不用它的昨收', async () => {
+    const ex = paper(
+      { sh600519: { at: T0, open: 10, high: 10, low: 10, close: 10, prevClose: 9 } },
+      undefined,
+      () => T0,
+      async () => ({ open: false }),
+    );
+    // 下一场昨收 = 10，涨停 11；11.5 超限。若误用 9 作分母，11.5 也会被拒，
+    // 但 10.5 会被误判为超限（9 × 1.1 = 9.9），这条断言把分母钉死。
+    const resting = await ex.place(limit(10.5), account());
+    expect('resting' in resting).toBe(true);
+    await expect(ex.place(limit(11.5, { clientOrderId: 'c2' }), account())).rejects.toThrow(/price-limit-exceeded/);
   });
 });

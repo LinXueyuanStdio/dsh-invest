@@ -353,6 +353,14 @@ export interface PaperFundingQuery extends PaperMarketRef {
   readonly to: number;
 }
 
+/** 一个标的所在市场的当前交易时段。 */
+export interface PaperMarketSession {
+  /** 现在是否在连续交易时段内。 */
+  readonly open: boolean;
+  /** 下一次开盘（epoch 毫秒）；盘中缺省。 */
+  readonly nextOpenAt?: number;
+}
+
 /**
  * paper 执行器的**数据面**。
  *
@@ -380,6 +388,13 @@ export interface PaperMarketData {
   instrument(query: PaperInstrumentQuery): Promise<PaperInstrument | undefined>;
   /** 已发生的资金费结算记录；没有驱动/未回填时 undefined。 */
   funding(query: PaperFundingQuery): Promise<readonly PaperFundingRecord[] | undefined>;
+  /**
+   * 标的所在市场的交易时段；`undefined` = 连续市场（币安、外汇）。
+   *
+   * 由 venue 的时钟（时区、时段、节假日）算出来。闭市时现金账户引擎不能用旧
+   * bar 撮合，市价单要明确拒绝，限价单挂到下一交易时段。
+   */
+  session?(query: PaperMarketRef, at: number): Promise<PaperMarketSession | undefined>;
 }
 
 /** 一个标的的实际费率（基点）。 */

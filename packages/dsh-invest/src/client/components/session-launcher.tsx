@@ -261,6 +261,8 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const paperExecutors = executorPager.executors.filter((item) => item.modes.includes('paper'));
   const paperSelected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
   const paperHasPerp = paperSelected.some((item) => item.supportsLeverage ?? item.market === 'perp');
+  /** 起始资金的币种来自执行器；A 股是 CNY、币安是 USDT，别让用户对着裸数字猜。 */
+  const paperCurrency = [...new Set(paperSelected.flatMap((item) => (item.settleCurrency === undefined ? [] : [item.settleCurrency])))].join(' / ');
   const paperTarget = paperSelected.length > 0;
   const paperCashOk = !paperTarget || Number(paperCash) > 0;
   const paperLeverageOk = !paperTarget || !paperHasPerp
@@ -666,7 +668,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                   {paperTarget ? (
                     <div className="dsh-invest-session-fields">
                       <label className="dsh-invest-session-field">
-                        <span>{t('trading.session.paperCash')}</span>
+                        <span>{`${t('trading.session.paperCash')}${paperCurrency === '' ? '' : ` (${paperCurrency})`}`}</span>
                         <Input
                           className="dsh-invest-session-input"
                           data-testid="session-paper-cash"

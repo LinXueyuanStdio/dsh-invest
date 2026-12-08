@@ -14,7 +14,7 @@
  */
 
 import type { SessionInstrument, SessionPolicy } from 'dsh-invest-executor-session-format';
-import type { OrderInstrumentRef, Strategy } from '../../shared/trading/index.ts';
+import { paperRiskLimitsOf, type OrderInstrumentRef, type RiskLimits, type Strategy } from '../../shared/trading/index.ts';
 
 /** 派生输入。 */
 export interface StrategySessionDefaultsInput {
@@ -93,4 +93,28 @@ export function strategySessionDefaults(input: StrategySessionDefaultsInput): St
       },
     },
   };
+}
+
+
+/** 推导 paper 默认上限的输入。 */
+export interface PaperSessionDefaultsInput {
+  readonly accounts: readonly { readonly mode: string; readonly initialCash?: number }[];
+  /** 策略上冻结的上限；有它就由策略决定。 */
+  readonly strategyLimits: unknown;
+  /** 调用方显式给的风险上限；有它就不再推导。 */
+  readonly providedRiskLimits: unknown;
+}
+
+/**
+ * 没有策略、也没有显式风险策略的 paper 会话，按起始现金给一组能交易的上限。
+ *
+ * 只对全部账户都是 paper 的会话生效；testnet/live 仍走保守默认值。
+ * @param input - 账户、策略上限与显式上限。
+ * @returns 要冻结的上限；不该推导时 undefined。
+ */
+export function defaultPaperRiskLimits(input: PaperSessionDefaultsInput): RiskLimits | undefined {
+  if (input.accounts.length === 0 || !input.accounts.every((account) => account.mode === 'paper')) return undefined;
+  if (input.strategyLimits !== undefined || input.providedRiskLimits !== undefined) return undefined;
+  const cash = input.accounts.reduce((max, account) => Math.max(max, account.initialCash ?? 0), 0);
+  return paperRiskLimitsOf(cash);
 }

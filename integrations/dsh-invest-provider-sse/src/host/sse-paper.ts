@@ -16,7 +16,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
+import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
 
 /** 一个市场的交易规则与费用。 */
 export interface SseMarketRules {
@@ -104,6 +104,12 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
     return await data.instrument({ venue: options.venue, marketType: options.marketType, exchange, ticker: ref.code });
   }
 
+  /** 行情 venue 的交易时段；闭市时由 cash-paper 拒绝市价单、把限价单挂到下一场。 */
+  function sessionOf(ref: CashPaperInstrumentRef): Promise<CashPaperMarketSession | undefined> {
+    if (data?.session === undefined) return Promise.resolve(undefined);
+    return data.session({ venue: options.venue, marketType: options.marketType, exchange, ticker: ref.code }, options.now?.() ?? Date.now());
+  }
+
   return createCashPaperExecutor({
     scope: options.scope,
     id: options.id,
@@ -127,6 +133,7 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
     instrumentOf: refOfIntent,
     barOf,
     metaOf,
+    sessionOf,
     refOfKey,
     label: {
       zh: `沪市 ETF 模拟盘：${options.rules.t1 ? 'T+1' : 'T+0'}、${options.rules.lotSize} 份一手、免印花税`,
