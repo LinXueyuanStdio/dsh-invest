@@ -1,14 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="dsh-invest-workbench">
-  <rect width="128" height="128" rx="26" fill="#0f172a"/>
-  <!-- K 线:投资工作台的主画面。 -->
-  <g stroke="#7dd3a0" stroke-width="8" stroke-linecap="round">
-    <path d="M32 60v40"/>
-    <path d="M64 46v44"/>
-    <path d="M96 26v44"/>
+  <rect width="128" height="128" rx="26" fill="#dbeafe"/>
+  <!-- 核心图标的亮色版:同一组走势线,底色提亮,绿色换成紫色。 -->
+  <g fill="none" stroke="#1d4ed8" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 96 52 62l22 22 30-44"/>
   </g>
-  <g fill="#7dd3a0">
-    <rect x="20" y="70" width="24" height="20" rx="4"/>
-    <rect x="52" y="56" width="24" height="26" rx="4"/>
-    <rect x="84" y="36" width="24" height="26" rx="4"/>
+  <g fill="none" stroke="#7c3aed" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M88 40h16v16"/>
+  </g>
+  <g fill="#1d4ed8" opacity="0.5">
+    <circle cx="24" cy="96" r="7"/>
+    <circle cx="52" cy="62" r="7"/>
+    <circle cx="74" cy="84" r="7"/>
   </g>
 </svg>
