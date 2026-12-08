@@ -35,7 +35,7 @@ it('writes prepared, sent, delivered for an online agent', async () => {
   expect(prepared['agentSessionId']).toBe('agent-1');
   expect(prepared['digest']).toMatch(/^sha256:[0-9a-f]{64}$/);
   expect(prepared['source']).toMatchObject({ kind: 'bars', at: 1_000 });
-  expect((prepared['text'] as string)).toContain('"close":100');
+  expect((prepared['text'] as string)).toContain('收 100');
   expect(result).toEqual({ messageId: 'msg_inj_abc123', agentSeq: 1 });
   expect(calls[0]).toMatchObject({ id: 'msg_inj_abc123', role: 'user', content: [{ type: 'text' }] });
 });
@@ -58,7 +58,9 @@ it('truncates the body to 16 KiB of UTF-8 without breaking the digest rule', () 
   const body = injectionBodyOf(frame({ blob: 'x'.repeat(40_000) }));
   expect(Buffer.byteLength(body, 'utf8')).toBeLessThanOrEqual(16_384);
   const small = injectionBodyOf(frame());
-  expect(small.startsWith('[dsh-invest bars ')).toBe(true);
+  expect(small.startsWith('bars')).toBe(true);
+  // 帧自带正文时原样使用，不再折 JSON
+  expect(injectionBodyOf({ ...frame(), text: '触发器 up-EWY 触发' })).toBe('触发器 up-EWY 触发');
 });
 
 function preparedEvents(): Parameters<typeof recoverInjections>[0]['events'] {

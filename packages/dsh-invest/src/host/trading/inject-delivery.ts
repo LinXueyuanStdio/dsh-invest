@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { MuxSubscriptionDelivery } from '../mux/session-subscriptions.ts';
+import { renderSubscriptionText } from './injection-text.ts';
 
 /** 订阅帧交给 agent 的正文上限（UTF-8 字节）；与 format 的 inject 校验一致。 */
 const MAX_BODY_BYTES = 16_384;
@@ -77,20 +78,7 @@ function keyText(key: unknown): string {
 
 /** 订阅帧 → 给 agent 的一条 user message；只带这一帧，不拼完整日志。 */
 export function injectionBodyOf(delivery: MuxSubscriptionDelivery): string {
-  if (delivery.text !== undefined) return bodyOf(delivery.text);
-  const at = delivery.meta === undefined || delivery.meta.asOf === undefined
-    ? ''
-    : ` @ ${new Date(delivery.meta.asOf).toISOString()}`;
-  let payload: string;
-  try {
-    payload = JSON.stringify(delivery.payload);
-  } catch {
-    payload = String(delivery.payload);
-  }
-  if (payload === undefined) payload = String(delivery.payload);
-  return bodyOf(
-    `[dsh-invest ${delivery.kind} ${keyText(delivery.key)}${at}]\n${payload}`,
-  );
+  return bodyOf(delivery.text ?? renderSubscriptionText(delivery));
 }
 
 /**
