@@ -129,11 +129,6 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
     ? undefined
     : typeof raw.sql === 'string' ? raw.sql.trim().slice(0, DYNAMIC_TEXT_MAX) : undefined;
   if (raw.sql !== undefined && sql === undefined) return { error: 'dynamic.sql 必须是字符串' };
-  if (typeof raw.autoRefresh !== 'boolean') return { error: 'dynamic.autoRefresh 必须是布尔值' };
-  const intervalSec = finite(raw.intervalSec);
-  if (intervalSec === undefined || intervalSec < 60 || intervalSec > 30 * 86_400) {
-    return { error: 'dynamic.intervalSec 必须在 60 秒到 30 天之间' };
-  }
   const lastRunAt = raw.lastRunAt === undefined ? undefined : nonNegative(raw.lastRunAt);
   if (raw.lastRunAt !== undefined && lastRunAt === undefined) {
     return { error: 'dynamic.lastRunAt 必须是非负数' };
@@ -156,8 +151,6 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
       provider,
       model,
       ...(sql === undefined || sql === '' ? {} : { sql }),
-      autoRefresh: raw.autoRefresh,
-      intervalSec,
       ...(lastRunAt === undefined ? {} : { lastRunAt }),
       ...(lastStatus === undefined ? {} : { lastStatus }),
       ...(lastError === undefined ? {} : { lastError }),

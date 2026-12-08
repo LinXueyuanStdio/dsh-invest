@@ -1,8 +1,8 @@
 /**
  * 新建动态分组弹窗。
  *
- * 用户只输入问句、可选的名称、模型与自动更新周期；宿主把问句翻译成一条只读
- * SQL 并执行，数据源不再单独选（SQL 的空间就是整个标的目录）。表单本身不知道
+ * 用户只输入问句、可选的名称与模型；宿主把问句翻译成一条只读 SQL 并执行，
+ * 数据源不再单独选（SQL 的空间就是整个标的目录）。表单本身不知道
  * 自己在弹窗还是页面栈整页；壳由 `variant` 决定 —— 宽屏弹窗，窄屏页面栈
  * （见 `../dynamic-page.tsx`）。
  *
@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
-import { Menu, Modal, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Menu, Modal, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { PageHeader } from 'dsh-invest/client';
 import { Check, ChevronDown } from 'lucide-react';
 import type { DynamicApi, DynamicModelInfo, DynamicOutcome } from '../dynamic.ts';
@@ -39,30 +39,18 @@ export interface DynamicGroupInitial {
   readonly prompt: string;
   readonly provider: string;
   readonly model: string;
-  readonly autoRefresh: boolean;
-  readonly intervalSec: number;
 }
 
 const MODEL_STORAGE_KEY = 'dsh-invest-watchlist:dynamic-model';
-
-const INTERVALS: ReadonlyArray<readonly [number, string]> = [
-  [900, '15m'],
-  [3_600, '1h'],
-  [21_600, '6h'],
-  [86_400, '24h'],
-];
 
 /** 新建动态分组。 */
 export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement {
   const { t } = props;
   const [name, setName] = useState(props.group?.name ?? '');
   const [prompt, setPrompt] = useState(props.group?.prompt ?? '');
-  const [autoRefresh, setAutoRefresh] = useState(props.group?.autoRefresh ?? false);
-  const [intervalSec, setIntervalSec] = useState(props.group?.intervalSec ?? 3_600);
   const [models, setModels] = useState<readonly DynamicModelInfo[]>([]);
   const [modelKey, setModelKey] = useState('');
   const [modelOpen, setModelOpen] = useState(false);
-  const [intervalOpen, setIntervalOpen] = useState(false);
   const [modelLoading, setModelLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -122,7 +110,6 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
       label: model.name,
     })),
   ]), [grouped]);
-  const intervalLabel = INTERVALS.find(([seconds]) => seconds === intervalSec)?.[1] ?? '1h';
 
   const submit = async (): Promise<void> => {
     const text = prompt.trim();
@@ -134,17 +121,17 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     setError(undefined);
     try {
       const typedName = name.trim();
-      const input = {
-        ...(typedName === '' ? {} : { name: typedName }),
-        prompt: text,
-        provider,
-        model,
-        autoRefresh,
-        intervalSec,
-      };
+      const nameField = typedName === '' ? {} : { name: typedName };
       const result = props.group === undefined
-        ? await props.dynamicApi.create(input)
-        : await props.dynamicApi.run({ ...input, groupId: props.group.id });
+        ? await props.dynamicApi.create({ ...nameField, prompt: text, provider, model })
+        : await props.dynamicApi.run({
+          ...nameField,
+          groupId: props.group.id,
+          prompt: text,
+          provider,
+          model,
+          persistResult: true,
+        });
       if (!result.ok) { setPhase('idle'); setError(result.message); return; }
       try { globalThis.localStorage?.setItem(MODEL_STORAGE_KEY, modelKey); } catch { /* 隐私模式 */ }
       setPhase('done');
@@ -272,40 +259,6 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
               </button>
             )}
           />
-        </div>
-        <div className="dsh-invest-watchlist-dynamic-run-row">
-          <span className="dsh-invest-watchlist-dynamic-run-label">{t('dynamic.autoRefresh')}</span>
-          <div className="dsh-invest-watchlist-dynamic-switch">
-            <Switch checked={autoRefresh} onChange={(next) => { setAutoRefresh(next); setError(undefined); }}
-              label={t('dynamic.autoRefresh')} disabled={busy} />
-            <span>{autoRefresh ? t('dynamic.on') : t('dynamic.off')}</span>
-          </div>
-          <span className="dsh-invest-watchlist-dynamic-interval">
-            <span className="dsh-invest-watchlist-dynamic-run-label">{t('dynamic.interval')}</span>
-            <Menu
-              open={intervalOpen}
-              onClose={() => setIntervalOpen(false)}
-              portal
-              align="end"
-              minWidthFromAnchor
-              className="dsh-invest-watchlist-dynamic-select-anchor is-compact"
-              selectedId={String(intervalSec)}
-              items={INTERVALS.map(([seconds, label]) => ({ id: String(seconds), label }))}
-              onSelect={(id) => { setIntervalOpen(false); setIntervalSec(Number(id)); }}
-              anchor={(
-                <button type="button" className="dsh-invest-watchlist-dynamic-select"
-                  data-testid="dynamic-interval"
-                  disabled={busy || !autoRefresh}
-                  aria-haspopup="menu"
-                  aria-expanded={intervalOpen}
-                  aria-label={`${t('dynamic.interval')}: ${intervalLabel}`}
-                  onClick={() => setIntervalOpen((open) => !open)}>
-                  <span className="dsh-invest-watchlist-dynamic-select-value">{intervalLabel}</span>
-                  <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
-                </button>
-              )}
-            />
-          </span>
         </div>
       </div>
     </div>

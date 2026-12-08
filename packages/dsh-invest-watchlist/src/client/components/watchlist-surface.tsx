@@ -232,7 +232,7 @@ import { createWatchlistResources } from '../resources.ts';
 import { DynamicGroupDialog, type DynamicGroupDialogProps, type DynamicGroupInitial } from './dynamic-group-dialog.tsx';
 import { GroupDialog } from './group-dialog.tsx';
 import { GroupManager } from './group-manager.tsx';
-import { createDynamicApi, inputFromDynamic, type DynamicOutcome } from '../dynamic.ts';
+import { createDynamicApi, type DynamicOutcome } from '../dynamic.ts';
 import { Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { rowActionById, rowMenuEntries } from './row-menu.tsx';
 import {
@@ -701,6 +701,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [dynamicEditing, setDynamicEditing] = useState(false);
   const [dynamicBusy, setDynamicBusy] = useState(false);
   const [dynamicError, setDynamicError] = useState<string | undefined>(undefined);
+  /** 已为哪个分组触发过进入刷新；离开这个分组或面板隐藏时清空。 */
+  const autoRunRef = useRef<string | undefined>(undefined);
+  /** 刚创建/更新过的分组不需要紧接着再刷新一次。 */
+  const autoRunSkipRef = useRef<string | undefined>(undefined);
   /**
    * 表格呈现偏好(外观 + 工具栏):共享的模块级 store(见 `table-prefs.ts`)。
    *
@@ -1272,8 +1276,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       prompt: group.dynamic.prompt,
       provider: group.dynamic.provider,
       model: group.dynamic.model,
-      autoRefresh: group.dynamic.autoRefresh,
-      intervalSec: group.dynamic.intervalSec,
     };
   }, [activeGroup, document]);
   const dynamicEditGroup = useMemo(() => (
@@ -1281,18 +1283,21 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   ), [dynamicOpen, dynamicEditing, dynamicInitialOf]);
 
   /**
-   * 跑一次指定动态分组。问句、模型与周期由浏览器发；SQL 在 host 侧生成/执行。
-   * auto 与手动共用这一条路径。
+   * 跑一次指定动态分组。浏览器只发 groupId；重跑 SQL 还是按问句重写由宿主
+   * 让模型决定。进入分组与手动刷新共用这一条路径。
    */
-  const runGroupDynamic = useCallback(async (group: WatchlistGroup | undefined): Promise<void> => {
+  const runGroupDynamic = useCallback(async (
+    group: WatchlistGroup | undefined,
+    options: { readonly persistResult?: boolean } = {},
+  ): Promise<void> => {
     const dynamic = group?.dynamic;
     if (group === undefined || dynamic === undefined || dynamicBusy) return;
     setDynamicBusy(true);
     setDynamicError(undefined);
     try {
       const result = await dynamicApi.run({
-        ...inputFromDynamic(dynamic),
         groupId: group.id,
+        ...(options.persistResult === true ? { persistResult: true } : {}),
       });
       if (!result.ok) setDynamicError(result.message);
       else if (result.outcome?.csvPath !== undefined) {
@@ -1312,8 +1317,33 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /** 当前分组的刷新按钮。 */
   const refreshDynamic = useCallback(async (): Promise<void> => {
     const group = (document?.groups ?? []).find((one) => one.id === activeGroup);
-    await runGroupDynamic(group);
+    await runGroupDynamic(group, { persistResult: true });
   }, [activeGroup, document, runGroupDynamic]);
+
+  /*
+   * 每进一次动态分组就刷新一次：换到该组、或面板重新可见都算一次进入。用分组
+   * id 做闸，文档刷新回来的新对象不会让这里空转；正在跑的时候不抢占，等这一轮
+   * 结束再由依赖变化接上。
+   */
+  useEffect(() => {
+    if (!props.visible || !panelVisible || document === undefined) {
+      autoRunRef.current = undefined;
+      return;
+    }
+    if (dynamicBusy) return;
+    const group = document.groups.find((one) => one.id === activeGroup);
+    if (group?.dynamic === undefined) {
+      autoRunRef.current = undefined;
+      return;
+    }
+    if (autoRunRef.current === group.id) return;
+    autoRunRef.current = group.id;
+    if (autoRunSkipRef.current === group.id) {
+      autoRunSkipRef.current = undefined;
+      return;
+    }
+    void runGroupDynamic(group);
+  }, [props.visible, panelVisible, document, activeGroup, dynamicBusy, runGroupDynamic]);
 
   /*
    * 行模式是**视图层**的变换,排在排序之后:聚合/分组都不改变 membership,也不
@@ -1509,6 +1539,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
 
   const finishDynamic = useCallback((groupId: string, message: string, outcome?: DynamicOutcome): void => {
     closeDynamic();
+    autoRunSkipRef.current = groupId;
     chooseGroup(groupId);
     notify(message);
     if (outcome?.csvPath !== undefined) {
@@ -2923,14 +2954,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     `${t('dynamic.lastUpdate')}: ${activeDynamic.lastRunAt === undefined
       ? t('dynamic.never')
       : dynamicTime(activeDynamic.lastRunAt, locale)}`),
-  activeDynamic.autoRefresh
-    ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-auto' },
-      t('dynamic.autoEvery', { period: activeDynamic.intervalSec >= 86_400
-        ? '24h'
-        : activeDynamic.intervalSec >= 21_600 ? '6h'
-          : activeDynamic.intervalSec >= 3_600 ? '1h'
-            : `${Math.max(1, Math.round(activeDynamic.intervalSec / 60))}m` }))
-    : null,
   activeDynamic.lastStatus === 'error'
     ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error', title: activeDynamic.lastError },
       t('dynamic.failed'))

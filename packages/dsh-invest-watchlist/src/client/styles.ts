@@ -2053,7 +2053,7 @@ const CSS = `
   }
 }
 
-/* 运行方式：模型与自动更新各一行,标签和控件对齐在同一条竖线上。 */
+/* 运行方式：模型一行,标签和控件对齐在同一条竖线上。 */
 .dsh-invest-watchlist-dynamic-run {
   display: flex;
   flex-direction: column;
@@ -2080,26 +2080,10 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-watchlist-dynamic-interval {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  min-width: 0;
-}
-
-.dsh-invest-watchlist-dynamic-interval .dsh-invest-watchlist-dynamic-run-label {
-  width: auto;
-}
-
 .dsh-invest-watchlist-dynamic-select-anchor {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
-}
-
-.dsh-invest-watchlist-dynamic-select-anchor.is-compact {
-  flex: 0 1 88px;
 }
 
 .dsh-invest-watchlist-dynamic-select {
@@ -2147,15 +2131,6 @@ const CSS = `
 .dsh-invest-watchlist-dynamic-select svg {
   flex: none;
   color: var(--wl-text-mute);
-}
-
-.dsh-invest-watchlist-dynamic-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 60px;
-  color: var(--wl-text-soft);
-  font-size: 12px;
 }
 
 /* 页脚:左边是状态/错误,右边是动作;状态始终可见,不用滚到底才看得到。 */
@@ -2258,10 +2233,6 @@ const CSS = `
 
 .dsh-invest-watchlist-dynamic-bar-time {
   font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-watchlist-dynamic-bar-auto {
-  color: var(--wl-text-mute);
 }
 
 .dsh-invest-watchlist-dynamic-bar-error {

@@ -1,5 +1,5 @@
 /**
- * 新建动态分组弹窗：模型默认项、自动更新、创建入参与错误态。
+ * 新建动态分组弹窗：模型默认项、创建入参与错误态。
  */
 import { describe, expect, it, vi } from 'vitest';
 import { DynamicGroupDialog } from '../../src/client/components/dynamic-group-dialog.tsx';
@@ -26,7 +26,7 @@ function dynamicApi(overrides: Partial<DynamicApi> = {}): DynamicApi {
 }
 
 describe('动态分组弹窗', () => {
-  it('加载默认模型,创建时带 prompt/名称/自动更新/周期', async () => {
+  it('加载默认模型,创建时带 prompt/名称/模型', async () => {
     const tokens: string[] = [];
     const create = vi.fn(async (_input: unknown) => ({ ok: true as const, groupId: 'g-new' }));
     const dynamic = dynamicApi({ create });
@@ -52,14 +52,6 @@ describe('动态分组弹窗', () => {
       const name = document.querySelector('[data-testid="dynamic-name"]') as HTMLInputElement;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, '成交额');
       name.dispatchEvent(new Event('input', { bubbles: true }));
-      (document.querySelector('[role="switch"]') as HTMLButtonElement).click();
-    });
-    await flush(() => (document.querySelector('[data-testid="dynamic-interval"]') as HTMLButtonElement).click());
-    await flush(() => {
-      const item = [...document.querySelectorAll('[role="menuitem"]')]
-        .find((one) => one.textContent === '15m') as HTMLButtonElement | undefined;
-      expect(item).toBeDefined();
-      item?.click();
     });
     const button = document.querySelector('[data-testid="dynamic-create"]') as HTMLButtonElement;
     await flush(() => button.click());
@@ -72,10 +64,10 @@ describe('动态分组弹窗', () => {
       prompt: '成交额前 2',
       provider: 'p2',
       model: 'm2',
-      autoRefresh: true,
-      intervalSec: 900,
     }));
     expect(create.mock.calls[0]?.[0]).not.toHaveProperty('sources');
+    expect(create.mock.calls[0]?.[0]).not.toHaveProperty('autoRefresh');
+    expect(create.mock.calls[0]?.[0]).not.toHaveProperty('intervalSec');
     expect(tokens).toContain('g-new');
     view.unmount();
   });
@@ -129,7 +121,7 @@ describe('动态分组弹窗', () => {
     view.unmount();
   });
 
-  it('自动更新关闭时周期不可选,打开后可选', async () => {
+  it('表单不再有自动更新开关与周期', async () => {
     const view = mount(
       <DynamicGroupDialog
         t={t}
@@ -139,11 +131,8 @@ describe('动态分组弹窗', () => {
       />,
     );
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    const interval = (): HTMLButtonElement =>
-      document.querySelector('[data-testid="dynamic-interval"]') as HTMLButtonElement;
-    expect(interval().disabled).toBe(true);
-    await flush(() => (document.querySelector('[role="switch"]') as HTMLButtonElement).click());
-    expect(interval().disabled).toBe(false);
+    expect(document.querySelector('[role="switch"]')).toBeNull();
+    expect(document.querySelector('[data-testid="dynamic-interval"]')).toBeNull();
     view.unmount();
   });
 
@@ -184,7 +173,6 @@ describe('动态分组弹窗', () => {
         dynamicApi={dynamicApi({ run })}
         group={{
           id: 'g-old', name: '老分组', prompt: '成交额前 2', provider: 'p2', model: 'm2',
-          autoRefresh: false, intervalSec: 3600,
         }}
         onCreated={() => {}}
         onUpdated={(id) => updated.push(id)}
@@ -265,7 +253,7 @@ describe('动态分组弹窗', () => {
     expect(text).toContain(DICT_ZH['dynamic.title']);
     expect(text).toContain(DICT_ZH['dynamic.prompt']);
     expect(text).toContain(DICT_ZH['dynamic.model']);
-    expect(text).toContain(DICT_ZH['dynamic.autoRefresh']);
+    expect(text).toContain(DICT_ZH['dynamic.name']);
     view.unmount();
   });
 });

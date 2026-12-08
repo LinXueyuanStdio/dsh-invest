@@ -105,12 +105,12 @@ export interface WatchlistDynamicGroup {
   readonly provider: string;
   /** 宿主 LLM 的模型 id。 */
   readonly model: string;
-  /** 模型生成的一条只读 SQL；刷新时直接执行，不再调用模型。 */
+  /**
+   * 模型生成的一条只读 SQL。
+   *
+   * 每次进入这组时刷新，由模型决定重跑它，还是按 `prompt` 重新生成。
+   */
   readonly sql?: string;
-  /** 是否按 `intervalSec` 自动重跑。 */
-  readonly autoRefresh: boolean;
-  /** 自动更新周期(秒);只在实际自动刷新时使用。 */
-  readonly intervalSec: number;
   /** 最近一次成功/失败/开始运行的时间。 */
   readonly lastRunAt?: number;
   /** 最近一次运行状态。 */

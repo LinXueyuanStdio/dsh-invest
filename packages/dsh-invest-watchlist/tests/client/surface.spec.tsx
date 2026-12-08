@@ -13,6 +13,7 @@ import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
 import { watchlistCache } from '../../src/client/cache.ts';
 import { INVEST_SOURCES_STORAGE_KEY, resetSourcesStore, SYMBOL_SEARCH_PAGE_KIND } from 'dsh-invest/client';
 import { GROUP_ALL, GROUP_POSITIONS } from '../../src/client/query.ts';
+import { createWatchlistNavGroups } from '../../src/client/nav-groups.ts';
 import { WATCHLIST_DYNAMIC_PAGE } from '../../src/client/constants.ts';
 import { clearDynamicPageFace, dynamicPageFace, WatchlistDynamicPage } from '../../src/client/dynamic-page.tsx';
 import {
@@ -301,6 +302,10 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
         return { ok: false, status: 500, json: async () => ({ code: 'sources-failed', message: '源列表读取失败' }) };
       }
       return { ok: true, status: 200, json: async () => ({ sources: options.sources ?? DEFAULT_SOURCES }) };
+    }
+    if (method === 'POST' && url.includes('/dsh-invest-watchlist/dynamic/run')) {
+      const body = init?.body === undefined ? undefined : JSON.parse(String(init.body)) as { groupId?: unknown };
+      return { ok: true, status: 200, json: async () => ({ groupId: body?.groupId }) };
     }
     if (options.catalog !== undefined && method === 'GET' && url.includes('/dsh-invest/catalog/status')) {
       return {
@@ -4005,8 +4010,6 @@ describe('动态分组', () => {
           prompt: '成交额前 5',
           provider: 'deepseek-account',
           model: 'deepseek-flash',
-          autoRefresh: false,
-          intervalSec: 3600,
           lastRunAt: 1_700_000_000_000,
           lastStatus: 'ok' as const,
         },
@@ -4018,8 +4021,8 @@ describe('动态分组', () => {
     await click(part(view, 'group-create'));
     expect(menuItemByText(view, 'group-create-menu', DICT_EN['group.createDynamic'])).not.toBeUndefined();
     await click(menuItemByText(view, 'group-create-menu', DICT_EN['group.createDynamic']));
-    await click(part(view, 'group-create'));
     await chooseGroup(view, 'g1');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(part(view, 'dynamic-bar')).not.toBeUndefined();
     expect(view.text()).toContain(DICT_EN['dynamic.bar']);
     expect(view.text()).toContain(DICT_EN['dynamic.lastUpdate']);
@@ -4041,8 +4044,6 @@ describe('动态分组', () => {
           prompt: '成交额前 5',
           provider: 'deepseek-account',
           model: 'deepseek-flash',
-          autoRefresh: false,
-          intervalSec: 3600,
           lastStatus: 'ok' as const,
         },
       }, ...base.groups.slice(1)],
@@ -4062,6 +4063,7 @@ describe('动态分组', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await chooseGroup(view, 'g1');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     // 分组栏末尾的 + 管的是新建分组,动态分组里照样留着。
     expect(part(view, 'group-create')).not.toBeUndefined();
     // 工具栏的 + 管的是手动加票,动态分组里换成这组定义的编辑入口。
@@ -4079,7 +4081,7 @@ describe('动态分组', () => {
     view.unmount();
   });
 
-  it('动态分组不再要求先选数据源,刷新按钮始终可用', async () => {
+  it('动态分组不再要求先选数据源,自动刷新结束后刷新按钮可用', async () => {
     const base = baseDocument();
     const doc = {
       ...base,
@@ -4087,7 +4089,7 @@ describe('动态分组', () => {
         ...base.groups[0]!,
         dynamic: {
           prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
-          autoRefresh: false, intervalSec: 3600, lastStatus: 'ok' as const,
+          lastStatus: 'ok' as const,
         },
       }, ...base.groups.slice(1)],
     };
@@ -4095,9 +4097,40 @@ describe('动态分组', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await chooseGroup(view, 'g1');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(part(view, 'dynamic-no-sources')).toBeUndefined();
     expect(part(view, 'dynamic-pick-sources')).toBeUndefined();
     expect((part(view, 'dynamic-refresh') as HTMLButtonElement).disabled).toBe(false);
+    view.unmount();
+  });
+
+  it('每次进入动态分组都自动刷新一次', async () => {
+    const base = baseDocument();
+    const doc = {
+      ...base,
+      groups: [{
+        ...base.groups[0]!,
+        dynamic: {
+          prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
+          lastStatus: 'ok' as const,
+        },
+      }, ...base.groups.slice(1)],
+    };
+    const mock = makeFetch(doc);
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const runCalls = (): number => mock.calls.filter((call) => call.url.includes('/dynamic/run')).length;
+
+    await chooseGroup(view, 'g1');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(runCalls()).toBe(1);
+
+    // 切走再回来算第二次进入。
+    await chooseGroup(view, 'g2');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    await chooseGroup(view, 'g1');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(runCalls()).toBe(2);
     view.unmount();
   });
 
@@ -4109,7 +4142,7 @@ describe('动态分组', () => {
         ...base.groups[0]!,
         dynamic: {
           prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
-          autoRefresh: false, intervalSec: 3600, lastRunAt: 1, lastStatus: 'ok' as const,
+          lastRunAt: 1, lastStatus: 'ok' as const,
         },
       }, ...base.groups.slice(1)],
     };
@@ -4131,6 +4164,7 @@ describe('动态分组', () => {
     const { view } = render({ scope: { kind: 'workspace', workspace: '/w', sessionId: 's' } });
     await flush(async () => { await Promise.resolve(); });
     await chooseGroup(view, 'g1');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     await click(part(view, 'dynamic-refresh'));
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(dynamicFetch.mock.calls.some(([url]) => String(url).includes('/dynamic/run'))).toBe(true);
@@ -4250,6 +4284,36 @@ describe('自选分组:首先打开', () => {
     view.unmount();
   });
 
+});
+
+describe('自选分组:导航浮层切组', () => {
+  it('页面还没挂载时收到的请求,挂载后直接落在那个分组上', async () => {
+    makeFetch(baseDocument());
+    const navGroups = createWatchlistNavGroups();
+    navGroups.select('g2');
+    const { view } = render({ navGroups });
+    await flush(async () => { await Promise.resolve(); });
+
+    expect(view.query('[data-testid="group-tabs"] [role="tab"][aria-selected="true"]')?.textContent).toContain('科技');
+    expect(part(view, 'rows')?.textContent).toBe('1');
+    view.unmount();
+  });
+
+  it('已经挂载时浮层的切组立刻生效;手动换组后回报给浮层', async () => {
+    makeFetch(baseDocument());
+    const navGroups = createWatchlistNavGroups();
+    const { view } = render({ navGroups });
+    await flush(async () => { await Promise.resolve(); });
+
+    await flush(() => { navGroups.select('g2'); });
+    expect(view.query('[data-testid="group-tabs"] [role="tab"][aria-selected="true"]')?.textContent).toContain('科技');
+
+    await flush(() => {
+      part(view, 'group-tab-g1')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(navGroups.activeGroup()).toBe('g1');
+    view.unmount();
+  });
 });
 
 describe('自选分组:设置面板', () => {
@@ -4768,7 +4832,7 @@ describe('自选分组 tablist 与管理', () => {
         { ...doc.groups[0]!, description: '核心持仓', views: { '2024-01-01': 3, '2024-01-02': 1 } },
         { ...doc.groups[1]!, dynamic: {
           prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
-          autoRefresh: false, intervalSec: 3600, lastStatus: 'ok' as const,
+          lastStatus: 'ok' as const,
         } },
       ],
     });

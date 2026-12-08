@@ -103,8 +103,6 @@ test.describe('动态分组 prompt 诊断', () => {
         prompt,
         provider: model!.provider,
         model: model!.id,
-        autoRefresh: false,
-        intervalSec: 3_600,
       });
       const group = response.body.document?.groups?.find((one) => one.id === response.body.groupId);
       const itemCount = response.body.document?.items

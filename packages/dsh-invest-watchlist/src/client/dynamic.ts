@@ -1,14 +1,13 @@
 /**
  * 动态分组客户端 API。
  *
- * 浏览器只发问句、模型与自动刷新设置；宿主把问句翻译成只读 SQL、执行后写回
- * 分组。模型列表与创建/刷新都走 host。
+ * 浏览器只发问句与模型；宿主把问句翻译成只读 SQL、执行后写回分组。刷新可以
+ * 只带 groupId —— 宿主会让模型决定重跑已保存的 SQL 还是按问句重写。
  *
  * @module dsh-invest-watchlist/client/dynamic
  */
 
 import type { FetchLike } from './api.ts';
-import type { WatchlistDynamicGroup } from 'dsh-invest/client/service';
 
 export interface DynamicModelInfo {
   readonly provider: string;
@@ -16,14 +15,23 @@ export interface DynamicModelInfo {
   readonly name: string;
 }
 
-export interface DynamicRunInput {
+/** 新建动态分组的入参。 */
+export interface DynamicCreateInput {
   readonly name?: string;
   readonly prompt: string;
   readonly provider: string;
   readonly model: string;
-  readonly autoRefresh: boolean;
-  readonly intervalSec: number;
-  readonly groupId?: string;
+}
+
+/** 刷新/更新动态分组的入参；省略的字段沿用分组自己的定义。 */
+export interface DynamicRunInput {
+  readonly groupId: string;
+  readonly name?: string;
+  readonly prompt?: string;
+  readonly provider?: string;
+  readonly model?: string;
+  /** 结果超过阈值时是否落完整 CSV；进入分组的自动刷新不落。 */
+  readonly persistResult?: boolean;
 }
 
 /** 一次运行的对外结果。 */
@@ -39,7 +47,7 @@ export interface DynamicApi {
     models: DynamicModelInfo[];
     default?: { provider: string; id: string };
   } | { ok: false; message: string }>;
-  create(input: DynamicRunInput): Promise<
+  create(input: DynamicCreateInput): Promise<
     { ok: true; groupId: string; outcome?: DynamicOutcome } | { ok: false; message: string }
   >;
   run(input: DynamicRunInput): Promise<
@@ -144,16 +152,5 @@ export function createDynamicApi(options: Options): DynamicApi {
       const outcome = outcomeOf(result.payload);
       return { ok: true, groupId, ...(outcome === undefined ? {} : { outcome }) };
     },
-  };
-}
-
-/** 把动态定义转成 run 入参（groupId 由调用方补）。 */
-export function inputFromDynamic(group: WatchlistDynamicGroup): DynamicRunInput {
-  return {
-    prompt: group.prompt,
-    provider: group.provider,
-    model: group.model,
-    autoRefresh: group.autoRefresh,
-    intervalSec: group.intervalSec,
   };
 }

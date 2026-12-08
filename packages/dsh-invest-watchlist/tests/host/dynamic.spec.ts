@@ -34,8 +34,6 @@ const input: DynamicRunInput = {
   prompt: '成交额前 2 的标的',
   provider: 'deepseek-account',
   model: 'deepseek-flash',
-  autoRefresh: false,
-  intervalSec: 3_600,
 };
 
 const ROWS: readonly CatalogScreenRowLike[] = [
@@ -192,10 +190,14 @@ describe('text2sql 选股', () => {
     await rm(csvPath!, { force: true });
   });
 
-  it('刷新复用已存的 SQL，不再调用模型', async () => {
+  it('刷新由模型决定重跑已存的 SQL', async () => {
     const { service } = fakeService();
     const catalog = fakeCatalog();
-    const { llm, calls } = fakeLlm([reply()]);
+    const { llm, calls } = fakeLlm([
+      reply(),
+      JSON.stringify({ name: '成交额前二', reason: '结果正确' }),
+      JSON.stringify({ use: 'sql' }),
+    ]);
     const first = await runDynamic(
       { service, llm, catalog: () => catalog },
       { kind: 'workspace', workspace: '/w' },
@@ -207,9 +209,41 @@ describe('text2sql 选股', () => {
       { ...input, name: undefined, groupId: first.groupId },
       first.groupId,
     );
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
+    // 第三次是决策调用：它拿到问句与保存的 SQL，要求模型只回答 use=sql|prompt。
+    expect(JSON.stringify(calls[2])).toContain('SAVED SQL');
+    expect(JSON.stringify(calls[2])).toContain('screen_instrument');
     expect(catalog.screen).toHaveBeenCalledTimes(2);
-    expect(second.document.groups.find((one) => one.id === first.groupId)?.dynamic?.sql).toBe(SQL);
+    const group = second.document.groups.find((one) => one.id === first.groupId);
+    expect(group?.dynamic?.sql).toBe(SQL);
+    expect(group?.dynamic?.prompt).toBe(input.prompt);
+  });
+
+  it('刷新时模型选择 prompt 会按问句重新生成 SQL', async () => {
+    const { service } = fakeService();
+    const catalog = fakeCatalog();
+    const regenerated = 'SELECT * FROM screen_instrument LIMIT 1';
+    const { llm, calls } = fakeLlm([
+      reply(),
+      JSON.stringify({ name: '成交额前二', reason: '结果正确' }),
+      JSON.stringify({ use: 'prompt' }),
+      reply(regenerated, '重写后的分组'),
+      JSON.stringify({ name: '重写后的分组', reason: '已重写' }),
+    ]);
+    const first = await runDynamic(
+      { service, llm, catalog: () => catalog },
+      { kind: 'workspace', workspace: '/w' },
+      input,
+    );
+    const second = await runDynamic(
+      { service, llm, catalog: () => catalog },
+      { kind: 'workspace', workspace: '/w' },
+      { ...input, name: undefined, groupId: first.groupId },
+      first.groupId,
+    );
+    expect(calls).toHaveLength(5);
+    const group = second.document.groups.find((one) => one.id === first.groupId);
+    expect(group?.dynamic?.sql).toBe(regenerated);
   });
 
   it('问句变了会重新生成 SQL', async () => {
@@ -444,10 +478,14 @@ describe('动态路由', () => {
 });
 
 describe('watchlist.dynamic 宿主动作', () => {
-  it('create 用当前模型建组，run 复用已存 SQL 不调模型', async () => {
+  it('create 用当前模型建组，run 让模型决定是否重跑已存 SQL', async () => {
     const { service, current } = fakeService();
     const catalog = fakeCatalog();
-    const { llm, calls } = fakeLlm([reply(), JSON.stringify({ name: '动作组', reason: '结果正确' })]);
+    const { llm, calls } = fakeLlm([
+      reply(),
+      JSON.stringify({ name: '动作组', reason: '结果正确' }),
+      JSON.stringify({ use: 'sql' }),
+    ]);
     const actions = createDynamicActions({
       deps: { service, llm, catalog: () => catalog },
       defaultModel: () => ({ provider: 'deepseek-account', model: 'deepseek-flash' }),
@@ -481,7 +519,8 @@ describe('watchlist.dynamic 宿主动作', () => {
       groupId: string; rowCount: number; itemCount: number;
     };
     expect(refreshed).toMatchObject({ groupId: created.groupId, rowCount: 2, itemCount: 2 });
-    expect(calls).toHaveLength(before);
+    // 刷新多一次决策调用，SQL 仍复用。
+    expect(calls).toHaveLength(before + 1);
     expect(catalog.screen).toHaveBeenCalledTimes(2);
   });
 
