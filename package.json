@@ -1,6 +1,7 @@
 {
   "name": "dsh-invest-workspace",
   "private": true,
+  "license": "MIT",
   "description": "dsh-invest monorepo —— 核心插件 packages/dsh-invest 与建立在它之上的子插件",
   "//": "pnpm workspace 根:只聚合,不构建。成员清单的唯一来源是 pnpm-workspace.yaml;这里不要写 workspaces 字段(pnpm 不认,两处各写一份会漂移)。所有脚本通过 pnpm --filter 转发到具体包。check:all 的顺序固定:lint 与 duplication 先跑(快、失败早),build:all 再建产物,然后逐包 check:all,最后跑 check:skill / check:ui-primitives / release:order / release:test。",
   "packageManager": "pnpm@11.8.0",
