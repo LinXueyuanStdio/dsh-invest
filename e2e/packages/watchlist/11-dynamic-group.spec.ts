@@ -78,15 +78,28 @@ test.describe('US-11 动态分组入口', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       // 入场动画结束再截图,否则 120ms 的淡入会把底页内容透出来。
       await expect(stack).toHaveCSS('opacity', '1');
-      await page.screenshot({ path: testInfo.outputPath('us11-dynamic-page-390.png'), fullPage: true });
+      await page.screenshot({ path: testInfo.outputPath('us11-dynamic-page-390.png') });
+
+      // 窄档的数据源是胶囊:选中态与计数立刻反映。
+      await page.getByTestId('dynamic-source-binance').check();
+      await expect(page.getByTestId('dynamic-sources-summary')).toContainText(/1\/\d+/);
+      await expect(page.getByTestId('dynamic-source-option-binance')).toHaveClass(/is-selected/);
+
+      // 滚到底:运行设置与主操作都完整露出来,页面本身不横向溢出。
+      const scrollBody = page.locator('.dsh-invest-page-stack-body');
+      await scrollBody.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+      await expect(page.getByTestId('dynamic-interval')).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId('dynamic-create')).toBeInViewport();
+      expect(await scrollBody.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      await page.screenshot({ path: testInfo.outputPath('us11-dynamic-page-390-bottom.png') });
 
       // 320 回归档:同一页不横向溢出,底部主操作仍在视口里。
       await page.setViewportSize({ width: 320, height: 568 });
-      await expect
-        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
-        .toBe(0);
+      await scrollBody.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+      expect(await scrollBody.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
       await expect(page.getByTestId('dynamic-create')).toBeInViewport();
-      await page.screenshot({ path: testInfo.outputPath('us11-dynamic-page-320.png'), fullPage: true });
+      await expect(page.getByTestId('dynamic-interval')).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: testInfo.outputPath('us11-dynamic-page-320.png') });
 
       await page.getByRole('button', { name: /返回|Back/ }).click();
       await expect(page.getByTestId('dynamic-page')).toHaveCount(0);
