@@ -22,6 +22,7 @@ import { ExchangeError, type ExchangeService } from './exchanges.ts';
 import type { LakeRouteDeps } from '../lake/routes.ts';
 import { seriesKeyOf } from '../lake/paths.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
+import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 
 /** 请求最小面。 */
 interface TradingRequest {
@@ -141,6 +142,13 @@ export async function handleTradingRoute(
     readonly sources?: readonly PluginSourceInfo[];
     /** 行情湖；`/executors` 用它补 kinds/timeframes/symbols/coverage。 */
     readonly lake?: LakeRouteDeps;
+    /**
+     * 策略会话摘要；`/state` 用它把每条策略的会话一起下发。
+     *
+     * 策略列表只读这一个接口：会话归属写在 `strategies.json`，状态与标题在会话
+     * header 里，没必要让页面再打一次 `/executor-sessions`。
+     */
+    readonly sessionSummaries?: () => Promise<readonly ExecutorSessionSummaryView[]>;
     /** 工作区实盘会话：账户由已连接的 live 交易所派生。 */
     readonly liveSession?: (input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<
       | { readonly ok: true; readonly reused: boolean; readonly tookOver?: boolean }
@@ -533,7 +541,20 @@ export async function handleTradingRoute(
         return venue === undefined || venue === '' ? account : { ...account, venue };
       };
       const visibleAccounts = { ...accounts, items: accounts.items.filter((account) => account.mode !== 'paper').map(withVenue) };
-      send(res, 200, { accounts: visibleAccounts, strategies, executorSessions: [] });
+      /*
+       * 策略页的会话行随策略状态一起下发。读失败不折成空列表：那会让「有会话」
+       * 静默变成「没有会话」，页面无从区分。让整次读取失败，页面给可重试说明。
+       */
+      const sessionSummaries = options.sessionSummaries === undefined
+        ? undefined
+        : (await options.sessionSummaries()).filter((row) => row.strategyId !== undefined
+          && strategies.items.some((strategy) => strategy.id === row.strategyId));
+      send(res, 200, {
+        accounts: visibleAccounts,
+        strategies,
+        executorSessions: [],
+        ...(sessionSummaries === undefined ? {} : { sessionSummaries }),
+      });
       return true;
     }
 

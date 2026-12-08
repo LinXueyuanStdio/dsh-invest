@@ -6,7 +6,8 @@ import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createTestRuntime } from './test-runtime.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from '../../../src/host/backtest/engines.ts';
-import { DEFAULT_RISK_LIMITS, parseAccount } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
+import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import { approvalLocale, resetApprovalLocaleForTests } from '../../../src/host/trading/approval-locale.ts';
 
 let root = '';
@@ -19,7 +20,7 @@ interface CallResult {
 
 const TEST_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] } };
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; lake?: import('../../../src/host/lake/routes.ts').LakeRouteDeps; sources?: readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]; liveSession?: (input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<{ readonly ok: true; readonly executorSessionId: string; readonly reused: boolean } | { readonly ok: false; readonly code: string; readonly message: string }>; liveSessionStatus?: () => Promise<{ readonly running: boolean; readonly executorSessionId?: string }> } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; lake?: import('../../../src/host/lake/routes.ts').LakeRouteDeps; sources?: readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]; liveSession?: (input: { readonly agentSessionId?: string; readonly force?: boolean }) => Promise<{ readonly ok: true; readonly executorSessionId: string; readonly reused: boolean } | { readonly ok: false; readonly code: string; readonly message: string }>; liveSessionStatus?: () => Promise<{ readonly running: boolean; readonly executorSessionId?: string }>; sessionSummaries?: () => Promise<readonly ExecutorSessionSummaryView[]> } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -45,6 +46,7 @@ async function call(route: string, options: { method?: string; body?: unknown; r
     ...(options.sources === undefined ? {} : { sources: options.sources }),
     ...(options.liveSession === undefined ? {} : { liveSession: options.liveSession }),
     ...(options.liveSessionStatus === undefined ? {} : { liveSessionStatus: options.liveSessionStatus }),
+    ...(options.sessionSummaries === undefined ? {} : { sessionSummaries: options.sessionSummaries }),
   });
   if (options.rawBody !== undefined || options.body !== undefined) {
     let body = options.body;
@@ -613,6 +615,25 @@ describe('trading routes', () => {
     } finally {
       dispose();
     }
+  });
+
+  it('state carries the strategy session rows and filters sessions without a strategy', async () => {
+    const snapshot = await runtime.strategies.read();
+    const parsed = parseStrategy({ id: 'p1', name: 'P1', slug: 'main' });
+    if (!parsed.ok) throw new Error(parsed.message);
+    await runtime.strategies.create(parsed.value, snapshot.revision);
+
+    const result = await call('/trading/state', {
+      sessionSummaries: async () => [
+        { executorSessionId: 'r1', createdAt: 1, lastSeq: 0, strategyId: 'p1', status: 'running' },
+        { executorSessionId: 'orphan', createdAt: 2, lastSeq: 0, strategyId: 'gone' },
+        { executorSessionId: 'live', createdAt: 3, lastSeq: 0 },
+      ],
+    });
+    expect(result.status).toBe(200);
+    expect(result.body.sessionSummaries.map((row: { executorSessionId: string }) => row.executorSessionId)).toEqual(['r1']);
+    // 没有 provider 的部署保持旧响应形状：不补一个空数组让页面以为「读到了、没有」。
+    expect((await call('/trading/state')).body.sessionSummaries).toBeUndefined();
   });
 
   it('stores account credentials through the provider, not in state files', async () => {

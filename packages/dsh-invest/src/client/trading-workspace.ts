@@ -59,7 +59,7 @@ export function latestExecutorSessionOf(executorSessions: readonly ExecutorSessi
   );
 }
 
-/** 一条新 JSONL 会话折成旧的 `ExecutorSession` 形状，供策略投影复用。 */
+/** 一条会话摘要折成策略投影用的 `ExecutorSession` 形状。 */
 function executorSessionOfSummary(row: ExecutorSessionSummaryView): ExecutorSession {
   const accountIds = row.accountIds ?? [];
   const execution = row.mode === 'backtest'
@@ -85,25 +85,55 @@ function executorSessionOfSummary(row: ExecutorSessionSummaryView): ExecutorSess
 }
 
 /**
+ * 合并两份会话摘要：`overlay`（dataset 推送）覆盖 `primary`（`/trading/state`）里同 id 的行。
+ *
+ * 推送带的是最新的状态；状态接口带的是「页面刚打开时就能画」的底稿。
+ */
+export function mergeSessionRows(
+  primary: readonly ExecutorSessionSummaryView[] | undefined,
+  overlay: readonly ExecutorSessionSummaryView[],
+): readonly ExecutorSessionSummaryView[] {
+  const byId = new Map<string, ExecutorSessionSummaryView>();
+  for (const row of primary ?? []) byId.set(row.executorSessionId, row);
+  for (const row of overlay) byId.set(row.executorSessionId, row);
+  return [...byId.values()];
+}
+
+/**
+ * 一条策略的会话行。
+ *
+ * 有 `executorSessionIds` 时按它取（那是策略自己落盘的关系，重启后仍成立）；
+ * 旧记录没有这份索引，退回按会话的 `strategyId` 反查。
+ */
+export function sessionRowsOfStrategy(
+  strategy: Strategy,
+  rows: readonly ExecutorSessionSummaryView[],
+): readonly ExecutorSessionSummaryView[] {
+  const ids = strategy.executorSessionIds;
+  if (ids === undefined) return rows.filter((row) => row.strategyId === strategy.id);
+  const byId = new Map(rows.map((row) => [row.executorSessionId, row]));
+  return ids.flatMap((id) => {
+    const row = byId.get(id);
+    return row === undefined ? [] : [row];
+  });
+}
+
+/**
  * 按 Strategy 顺序投影策略。
  *
- * 会话只来自新 JSONL 列表（`sessions`）；旧 `state.executorSessions` 已随旧 runtime 下线移除。
- * 账户从会话的 `accountIds` 反查，不把账户挂到策略属性上。
+ * 会话行来自两份同一事实：`/trading/state.sessionSummaries` 与 dataset 推送；归属以
+ * `strategy.executorSessionIds` 为准。账户从会话的 `accountIds` 反查，不挂到策略属性上。
  */
 export function listStrategies(
   state: TradingState,
   sessions: readonly ExecutorSessionSummaryView[] = [],
 ): readonly StrategyView[] {
   const strategies = state.strategies.items;
-  const known = new Set(strategies.map((strategy) => strategy.id));
   const accounts = new Map<string, TradingAccount>();
   for (const account of state.accounts.items) accounts.set(account.id, account);
   for (const account of state.paperAccounts ?? []) accounts.set(account.id, account);
-  const mapped = sessions
-    .filter((row) => row.strategyId !== undefined && known.has(row.strategyId))
-    .map(executorSessionOfSummary);
   return strategies.map((strategy) => {
-    const own = mapped.filter((row) => row.strategyId === strategy.id);
+    const own = sessionRowsOfStrategy(strategy, sessions).map(executorSessionOfSummary);
     const ownAccounts = accountIdsOfExecutorSessions(own, strategy.id)
       .map((id) => accounts.get(id))
       .filter((account): account is TradingAccount => account !== undefined);
@@ -134,15 +164,15 @@ export function findStrategy(
 export function resolveView(
   state: TradingState,
   view: TradingWorkspaceView,
-  jsonlSessionIds?: ReadonlySet<string>,
+  knownSessionIds?: ReadonlySet<string>,
 ): TradingWorkspaceView {
   if (view.kind === 'list') return view;
   if (view.kind === 'strategy') {
     return findStrategy(state, view.strategyId) === undefined ? { kind: 'list' } : view;
   }
   /*
-   * 新建的会话只写 session.jsonl，不在旧的 state 里；调用方给得出 JSONL
-   * 的 id 集合时，不能把它判成「不存在」—— 那会把刚打开的页在下一拍退回列表。
+   * 新建的会话在 create 返回前就写进了策略；调用方给得出当前宿主认识的会话 id
+   * 集合时，不能把它判成「不存在」—— 那会把刚打开的页在下一拍退回列表。
    */
-  return jsonlSessionIds?.has(view.executorSessionId) === true ? view : { kind: 'list' };
+  return knownSessionIds?.has(view.executorSessionId) === true ? view : { kind: 'list' };
 }

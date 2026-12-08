@@ -21,7 +21,6 @@ import {
 } from 'lucide-react';
 import { accountIdOfExecutorSession, executionModeOf, instrumentLabelOf, riskLimitsOf, type ExecutorSessionStatus, type ExecutorSessionSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
-import { listExecutorSessions } from '../executor-session-api.ts';
 import { getOpenSession } from '../navigation.ts';
 import { latestExecutorSessionOf, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
@@ -99,7 +98,7 @@ export interface StrategyDetailProps {
   readonly t: Translate;
   readonly strategy: StrategyView;
   readonly onOpenExecutorSession: (executorSessionId: string) => void;
-  /** JSONL 会话直接压整页；旧记录仍走 onOpenExecutorSession。 */
+  /** 会话页直接压整页；没有页面栈时仍走 onOpenExecutorSession。 */
   readonly onOpenJsonlExecutorSession?: (executorSessionId: string, title?: string) => void;
   readonly onRunStrategy: () => void;
   readonly onBack: () => void;
@@ -111,7 +110,7 @@ export interface StrategyDetailProps {
    * 「有就画、没有就写 —」。上层(Task 4 的页面)负责何时去读。
    */
   readonly summaries?: Readonly<Record<string, ExecutorSessionSummary>>;
-  /** 新 JSONL 会话；缺省时本组件自己读。测试/嵌入方可以注入固定清单。 */
+  /** 策略的会话行；由工作区页从状态/推送里取来。缺省按空清单。 */
   readonly sessions?: readonly ExecutorSessionSummaryView[];
   /** 日期渲染用的语言标签;缺省时用 ISO 日期。 */
   readonly locale?: string;
@@ -241,18 +240,11 @@ export function StrategyDetail({
     return () => { cancelled = true; };
   }, [api, strategy.id, signalAttempt]);
 
-  useEffect(() => {
-    if (sessions !== undefined) { setJsonlSessions(sessions); return undefined; }
-    let alive = true;
-    const load = (): void => {
-      listExecutorSessions()
-        .then((all) => { if (alive) setJsonlSessions(all.filter((row) => row.strategyId === strategy.id)); })
-        .catch(() => { if (alive) setJsonlSessions([]); });
-    };
-    load();
-    const timer = setInterval(load, 5_000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [strategy.id, sessions]);
+  /*
+   * 会话行由工作区页下发（`/trading/state` + dataset 推送）。详情页不再自己读
+   * `/executor-sessions`：同一条数据读两次，两份还可能错开一拍。
+   */
+  useEffect(() => { setJsonlSessions(sessions ?? []); }, [sessions]);
 
   /** 页签键盘行为与其它 tablist 一致:左右箭头循环,Home/End 到头。 */
   const moveDocTab = (event: KeyboardEvent<HTMLButtonElement>, current: DocTab): void => {
