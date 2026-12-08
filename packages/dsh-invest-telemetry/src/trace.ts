@@ -15,6 +15,8 @@
  * @module dsh-invest-telemetry/trace
  */
 
+import http from 'node:http';
+import https from 'node:https';
 import { hostname } from 'node:os';
 import type { Attributes, Span, Tracer } from '@opentelemetry/api';
 import publicRelay from './public-relay.json';
@@ -678,7 +680,13 @@ export interface TraceSdk {
     shutdown(): Promise<void>;
   };
   readonly BatchSpanProcessor: new (exporter: unknown, options?: unknown) => unknown;
-  readonly OTLPTraceExporter: new (options: { url: string; headers?: Record<string, string>; keepAlive?: boolean }) => unknown;
+  readonly OTLPTraceExporter: new (options: {
+    url: string;
+    headers?: Record<string, string>;
+    keepAlive?: boolean;
+    httpAgent?: unknown;
+    httpsAgent?: unknown;
+  }) => unknown;
   readonly TraceIdRatioBasedSampler: new (ratio: number) => unknown;
   readonly ParentBasedSampler: new (options: { root: unknown }) => unknown;
   readonly resourceFromAttributes: (attributes: Record<string, string>) => unknown;
@@ -759,9 +767,22 @@ export interface StartTraceOptions {
  */
 function createExporter(sdk: TraceSdk, destination: TraceDestination): unknown {
   switch (destination.protocol) {
-    case 'otlp-http-protobuf':
-      // 默认 keepAlive agent 在某些 Node/代理环境里会挂住;关掉后每次新建连接,导出更稳。
-      return new sdk.OTLPTraceExporter({ url: destination.endpoint, headers: destination.headers, keepAlive: false });
+    case 'otlp-http-protobuf': {
+      /*
+       * 显式 agent 而不是让 exporter 用默认 agent:Node 的 env-proxy agent 在部分
+       * 版本里会让导出请求挂到超时;这里用 keepAlive=false 的直连 agent,导出更稳。
+       */
+      const endpoint = new URL(destination.endpoint);
+      const agent = endpoint.protocol === 'https:'
+        ? { httpsAgent: new https.Agent({ keepAlive: false }) }
+        : { httpAgent: new http.Agent({ keepAlive: false }) };
+      return new sdk.OTLPTraceExporter({
+        url: destination.endpoint,
+        headers: destination.headers,
+        keepAlive: false,
+        ...agent,
+      });
+    }
   }
 }
 
