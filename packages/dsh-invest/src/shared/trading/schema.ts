@@ -120,19 +120,29 @@ export function paperRiskLimitsOf(initialCash: number | undefined): RiskLimits {
 }
 
 /**
- * 规整硬上限。
+ * 让单笔、持仓、每日三个名义上限不再互相矛盾。
  *
- * 持仓与每日名义不得低于单笔：现金账户一手就是一笔整额，单笔放得下、持仓放不下
- * 的配置会让 A 股买单永远撞持仓上限。只按单笔抬高，不调低用户显式写下的值。
+ * 现金账户一手就是一笔整额：单笔放得下、持仓放不下的配置会让 A 股买单永远撞
+ * 持仓上限。只按单笔抬高，不调低用户显式写下的值。
+ * @param limits - 已规整的完整上限。
+ * @returns 持仓/每日不低于单笔的上限。
  */
+export function coherentRiskLimits(limits: RiskLimits): RiskLimits {
+  return {
+    ...limits,
+    maxPositionNotional: Math.max(limits.maxPositionNotional, limits.maxOrderNotional),
+    maxDailyNotional: Math.max(limits.maxDailyNotional, limits.maxOrderNotional),
+  };
+}
+
+/** 规整硬上限。 */
 export function normalizeRiskLimits(raw: unknown): RiskLimits {
   const value = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
-  const maxOrderNotional = amount(value.maxOrderNotional) ?? DEFAULT_RISK_LIMITS.maxOrderNotional;
   return {
-    maxOrderNotional,
-    maxDailyNotional: Math.max(amount(value.maxDailyNotional) ?? DEFAULT_RISK_LIMITS.maxDailyNotional, maxOrderNotional),
+    maxOrderNotional: amount(value.maxOrderNotional) ?? DEFAULT_RISK_LIMITS.maxOrderNotional,
+    maxDailyNotional: amount(value.maxDailyNotional) ?? DEFAULT_RISK_LIMITS.maxDailyNotional,
     maxDailyOrders: amount(value.maxDailyOrders) ?? DEFAULT_RISK_LIMITS.maxDailyOrders,
-    maxPositionNotional: Math.max(amount(value.maxPositionNotional) ?? DEFAULT_RISK_LIMITS.maxPositionNotional, maxOrderNotional),
+    maxPositionNotional: amount(value.maxPositionNotional) ?? DEFAULT_RISK_LIMITS.maxPositionNotional,
     symbolAllowlist: symbolAllowlistOf(value.symbolAllowlist),
     ...(amount(value.maxLeverage) === undefined ? {} : { maxLeverage: amount(value.maxLeverage) }),
     reduceOnlyWhenStale: value.reduceOnlyWhenStale !== false,
@@ -167,7 +177,10 @@ function parseRiskRuleConfig(value: unknown): Parsed<import('./types.ts').RiskRu
   if (!allowlist.ok) return { ok: false, message: allowlist.message };
   return {
     ok: true,
-    value: { ...raw, limits: { ...normalizeRiskLimits(limits), symbolAllowlist: allowlist.value } },
+    value: {
+      ...raw,
+      limits: coherentRiskLimits({ ...normalizeRiskLimits(limits), symbolAllowlist: allowlist.value }),
+    },
   };
 }
 

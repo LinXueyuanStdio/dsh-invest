@@ -241,14 +241,27 @@ describe('risk limit normalization branches', () => {
 });
 
 describe('risk limit coherence', () => {
-  it('raises position and daily caps to the order cap, never lowers them', () => {
-    const limits = normalizeRiskLimits({ maxOrderNotional: 5_000, maxPositionNotional: 300, maxDailyNotional: 1_000 });
-    expect(limits.maxOrderNotional).toBe(5_000);
-    expect(limits.maxPositionNotional).toBe(5_000);
-    expect(limits.maxDailyNotional).toBe(5_000);
-    const wide = normalizeRiskLimits({ maxOrderNotional: 1_000, maxPositionNotional: 20_000, maxDailyNotional: 50_000 });
-    expect(wide.maxPositionNotional).toBe(20_000);
-    expect(wide.maxDailyNotional).toBe(50_000);
+  it('raises position and daily caps to the order cap when a strategy is written', () => {
+    const parsed = parseStrategy({
+      id: 'pf_coherent', name: 'Coherent', slug: 'coherent',
+      riskRuleConfig: { limits: { maxOrderNotional: 5_000, maxPositionNotional: 300, maxDailyNotional: 1_000 } },
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.value.riskRuleConfig?.limits).toMatchObject({
+      maxOrderNotional: 5_000, maxPositionNotional: 5_000, maxDailyNotional: 5_000,
+    });
+    const wide = parseStrategy({
+      id: 'pf_wide', name: 'Wide', slug: 'wide',
+      riskRuleConfig: { limits: { maxOrderNotional: 1_000, maxPositionNotional: 20_000, maxDailyNotional: 50_000 } },
+    });
+    expect(wide.ok && wide.value.riskRuleConfig?.limits.maxPositionNotional).toBe(20_000);
+    expect(wide.ok && wide.value.riskRuleConfig?.limits.maxDailyNotional).toBe(50_000);
+  });
+
+  it('keeps frozen limits as written when reading a session policy', () => {
+    // 旧会话的冻结策略不在读时被放宽：冻结就是冻结，改上限要新建会话。
+    expect(normalizeRiskLimits({ maxOrderNotional: 5_000, maxPositionNotional: 300 }).maxPositionNotional).toBe(300);
   });
 
   it('derives paper defaults from the starting cash so one A-share lot fits', () => {
