@@ -261,6 +261,29 @@ describe('导航自选浮层', () => {
     view.unmount();
   });
 
+  it('缺行情的成员超过一次报价上限时分批请求', async () => {
+    const items = Array.from({ length: 501 }, (_, index) => ({
+      id: `i-${index}`,
+      venue: 'cn',
+      ticker: String(index),
+      groupId: 'g1',
+      order: index,
+      addedAt: 1,
+    }));
+    const document: WatchlistDocument = {
+      ...baseDocument(),
+      groups: [{ id: 'g1', name: '核心', parentId: null, order: 0 }],
+      items,
+    };
+    const { quoteCalls } = stubFetch({ document });
+    const { view } = render();
+    await settle();
+    const batches = quoteCalls().map((call) => (call.body as { targets?: unknown[] }).targets?.length ?? 0);
+    expect(batches).toEqual([500, 1]);
+    expect(pctRows(view)).toEqual(['+0.01%']);
+    view.unmount();
+  });
+
   it('收盘后过期行情也进均值,不把整列变成 —', async () => {
     stubFetch({ stale: true });
     const { view } = render();
