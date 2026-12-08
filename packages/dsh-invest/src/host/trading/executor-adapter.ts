@@ -681,6 +681,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           filledQty: positive(row['filledQty']) ?? 0,
         });
         await writeState();
+        // 冻结的现金/持仓要立刻进会话快照：否则挂单受理后「可用」仍显示全额。
+        await writeSnapshot();
         const filledQty = positive(row['filledQty']);
         const filledNotional = positive(row['filledNotional']);
         if (filledQty !== undefined && filledNotional !== undefined) {
@@ -746,6 +748,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       if (cancelled) {
         await writeOrder(clientOrderId, 'canceled');
         await writeState();
+        await writeSnapshot();
       }
       return cancelled
         ? { requestId: call.actionId, status: 'accepted', data: { cancelled: true } }

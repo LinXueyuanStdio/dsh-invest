@@ -291,11 +291,12 @@ test('maps a resting partial fill to order/partial, fill/fill and one book snaps
   // 账本状态在挂单受理后与快照后各落一次（与 v1 同一顺序）；投影取最后一条。
   expect(typesOf(sink.events)).toEqual([
     'venue/call', 'order/intent', 'order/ack', 'order/ack', 'plugin:executor-state',
+    'book/snapshot', 'plugin:executor-state',
     'order/partial', 'fill/fill', 'book/snapshot', 'plugin:executor-state', 'venue/result',
   ]);
   expectOnly(sink.events);
-  expect(sink.events[5]?.data).toMatchObject({ status: 'partial', orderId: 'v-9', filledQty: 1 });
-  expect(sink.events[6]?.data).toMatchObject({ orderId: 'v-9', qty: 1, price: 10, fee: 0.1 });
+  expect(sink.events[7]?.data).toMatchObject({ status: 'partial', orderId: 'v-9', filledQty: 1 });
+  expect(sink.events[8]?.data).toMatchObject({ orderId: 'v-9', qty: 1, price: 10, fee: 0.1 });
   expect(sink.events[4]?.data).toEqual({
     executorId: 'paper:binance:linear-usdt',
     state: { cash: 90, positions: { BTCUSDT: 1 } },
