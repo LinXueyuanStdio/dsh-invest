@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MuxBroker } from '../../../src/host/mux/broker.ts';
 import type { MuxHandle, MuxOpenRequest } from '../../../src/host/mux/server.ts';
-import { createMuxSessionSubscriptions, type MuxSubscriptionDelivery } from '../../../src/host/mux/session-subscriptions.ts';
+import { createMuxSessionSubscriptions, type LocalSourceInput, type MuxSubscriptionDelivery } from '../../../src/host/mux/session-subscriptions.ts';
 import { flush } from './helpers/executor-session.ts';
 
 const KEY = { venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m' };
@@ -42,6 +42,7 @@ function portOf(options: {
   warn?: (message: string) => void;
   maxPending?: number;
   marketFloorMs?: number;
+  localSourceOf?: (input: LocalSourceInput) => { start: (push: (payload: unknown) => void, signal: AbortSignal) => () => void } | undefined;
 }) {
   return createMuxSessionSubscriptions({
     broker: options.broker,
@@ -51,8 +52,35 @@ function portOf(options: {
     ...(options.warn === undefined ? {} : { warn: options.warn }),
     ...(options.maxPending === undefined ? {} : { maxPending: options.maxPending }),
     ...(options.marketFloorMs === undefined ? {} : { marketFloorMs: options.marketFloorMs }),
+    ...(options.localSourceOf === undefined ? {} : { localSourceOf: options.localSourceOf }),
   });
 }
+
+describe('会话账户通道走会话账本', () => {
+  it('用 executorSessionId 打开时由本地源推送，不碰 broker', async () => {
+    const fake = fakeBroker();
+    const delivered: MuxSubscriptionDelivery[] = [];
+    let pushed: ((payload: unknown) => void) | undefined;
+    let stops = 0;
+    const port = portOf({
+      broker: fake.broker,
+      deliver: async (input) => { delivered.push(input); return {}; },
+      localSourceOf: (input) => input.kind === 'orders'
+        ? { start: (push) => { pushed = push; return () => { stops += 1; }; } }
+        : undefined,
+    });
+
+    const { subscriptionId } = await port.open({ agentSessionId: 's1', kind: 'orders', key: {}, executorSessionId: 'es_1' });
+    expect(fake.requests).toHaveLength(0);
+    pushed?.({ clientOrderId: 'c1', status: 'ack' });
+    await flush();
+    expect(delivered[0]).toMatchObject({ kind: 'orders', key: {}, subscriptionId });
+
+    expect(await port.close({ agentSessionId: 's1', subscriptionId })).toBe(true);
+    expect(stops).toBe(1);
+    expect(fake.stops).toHaveLength(0);
+  });
+});
 
 describe('open/close 与 broker 的对应', () => {
   it('opens one mux subscription and stops it on close', async () => {

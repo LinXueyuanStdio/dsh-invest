@@ -66,6 +66,22 @@ const DATASET_KEY_SCHEMA = {
 
 const DATASET_EXAMPLE = { dataset: 'dsh-invest:session-signals', params: { sessionId: 'es_xxx' } };
 
+/**
+ * 会话自己的账户通道。key 可以只给 `accountId`（省略 = 全部账户）；帧与
+ * `executor.snapshot` 同形（AccountView / OrderView / PositionView / FillView）。
+ *
+ * 要订阅交易所某条连接的私有流（能看见别的账户），才用 venue/credential/symbol
+ * 那一套 key —— 那一条走 broker，不在会话账本上。
+ */
+const ACCOUNT_KEY_SCHEMA = {
+  type: 'object',
+  properties: {
+    accountId: { type: 'string', description: '只订阅这个账户；省略 = 会话的全部账户' },
+  },
+};
+
+const ACCOUNT_EXAMPLE = {};
+
 /** 没有专门契约的通道：key 由宿主决定，这里不猜。 */
 function openKey(kind: string): SubscriptionKeyDoc {
   return {
@@ -93,7 +109,15 @@ export function subscriptionKeyDocs(): SubscriptionKeyDoc[] {
     schema: DATASET_KEY_SCHEMA,
     example: DATASET_EXAMPLE,
   });
-  for (const kind of ['catalog', 'watchlist', 'alerts', 'quotes', 'portfolios', 'detail', 'balance', 'orders', 'positions', 'myTrades', 'exec-view', 'exec-journal', 'exec-equity']) {
+  for (const kind of ['balance', 'orders', 'positions', 'myTrades']) {
+    docs.push({
+      kind,
+      title: `会话自己的 ${kind}；帧与 executor.snapshot 同形`,
+      schema: ACCOUNT_KEY_SCHEMA,
+      example: ACCOUNT_EXAMPLE,
+    });
+  }
+  for (const kind of ['catalog', 'watchlist', 'alerts', 'quotes', 'portfolios', 'detail', 'exec-view', 'exec-journal', 'exec-equity']) {
     docs.push(openKey(kind));
   }
   return docs;

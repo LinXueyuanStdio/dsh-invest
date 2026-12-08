@@ -169,6 +169,7 @@ import { MUX_PATH } from './shared/mux/wire.ts';
 import { createMuxServer, type MuxSocket } from './host/mux/server.ts';
 import { createMuxBroker, type MuxBroker, type MuxPlanner } from './host/mux/broker.ts';
 import { createMuxSessionSubscriptions, type MuxSessionSubscriptions } from './host/mux/session-subscriptions.ts';
+import { createAccountStreamSource, isAccountStreamKind } from './host/trading/executor-account-stream.ts';
 import { createInjectionDelivery, recoverInjections, type InjectionDeliver } from './host/trading/inject-delivery.ts';
 import { agentDenyOf } from './host/trading/wake-policy.ts';
 import { createKindRegistry } from './host/mux/kinds/index.ts';
@@ -4280,6 +4281,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const restoreOnBoot = resolveRestoreOnBoot(config);
 
+  /**
+   * 账户通道的视图流来源。`executorApiFor` 在这一段之后才定义，而订阅只在请求期
+   * 打开（apply 早已返回），所以这里用晚绑定的引用，不重排装配顺序。
+   */
+  let accountStreamApiFor: ((root: string, executorSessionId: string) => Promise<ExecutorSessionApi>) | undefined;
+
   const executorStackFor = (root: string, dataDir?: string): ExecutorStack => {
     /*
      * 键用**数据根**而不是工作区字符串：同一目录经符号链接/未规范化路径进来时，
@@ -4492,6 +4499,33 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           return undefined;
         }
       },
+      /*
+       * 会话自己的账户通道（balance / orders / positions / myTrades）由执行会话的
+       * 视图流供给：paper 的账本在日志里，live 的账本也在同一条会话视图里。带
+       * venue/credential/symbol 的 key 是交易所私有流（能看别的账户），仍走 broker。
+       */
+      localSourceOf: (input) => {
+        const apiFor = accountStreamApiFor;
+        if (apiFor === undefined || !isAccountStreamKind(input.kind)) return undefined;
+        const key = typeof input.key === 'object' && input.key !== null && !Array.isArray(input.key)
+          ? input.key as Record<string, unknown>
+          : undefined;
+        if (key !== undefined
+          && (key['venue'] !== undefined || key['credential'] !== undefined || key['symbol'] !== undefined)) {
+          return undefined;
+        }
+        const accountId = typeof key?.['accountId'] === 'string' && key['accountId'] !== ''
+          ? key['accountId']
+          : undefined;
+        return createAccountStreamSource({
+          kind: input.kind,
+          ...(accountId === undefined ? {} : { accountId }),
+          open: async function* () {
+            const api = await apiFor(root, input.executorSessionId);
+            yield* api.eventStream(input.executorSessionId, 0);
+          },
+        });
+      },
       deliver: deliverInjection,
       agentDeny: agentDenyOf,
       warn: (message) => log.warn(message),
@@ -4501,7 +4535,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       async open(input: {
         agentSessionId: string; kind: string; key: unknown; subscriptionId?: string;
       }) {
-        const opened = await subscriptions.open(input);
+        const opened = await subscriptions.open({ ...input, executorSessionId });
         subscriptionOwners.set(opened.subscriptionId, { executorSessionId, agentSessionId: input.agentSessionId });
         return opened;
       },
@@ -4890,6 +4924,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     executorApis.set(`${stack.key}\u0000${id}`, api);
     return api;
   };
+  // 会话账户通道的视图流从这个读取面来；订阅只在 apply 返回之后才打开。
+  accountStreamApiFor = executorApiFor;
   /**
    * 执行会话的权益历史：从会话日志里的 venue 快照（book/reconcile）与成交重放，
    * 用持仓标的的历史收盘价把快照之间补出来。日志本身就是数据库里的那一份。

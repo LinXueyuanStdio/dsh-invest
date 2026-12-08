@@ -423,8 +423,14 @@ invest_action { "name": "executor.create", "args": {
   想读当下的价格/持仓，直接读 \`executor.snapshot\`，不要靠 bars 追。
 - \`dataset\`：会话信号/表格类（例如 \`{"dataset":"dsh-invest:session-signals","params":{"sessionId":"es_…"}}\`）；
   每条都可能不同，按有界队列投递，队列满时**丢最旧的**。
-- \`alerts\` / \`orders\` / \`positions\` / \`balance\` / \`portfolios\` / \`myTrades\` / \`catalog\` / \`watchlist\` / \`detail\`：
+- \`alerts\` / \`portfolios\` / \`catalog\` / \`watchlist\` / \`detail\`：
   状态/列表类；投递慢时只保留最新快照（最新值胜出）。
+- \`orders\` / \`positions\` / \`balance\` / \`myTrades\`：**会话自己的账户**，key 写
+  \`{}\`（全部账户）或 \`{"accountId":"…"}\`；帧与 \`executor.snapshot\` 同形
+  （OrderView / PositionView / AccountView[] / FillView），paper 与 live 一样由会话账本
+  供给。首帧给当前快照，之后只推变化的那一行。行情通道（\`bars\` / \`ticker\` /
+  \`orderbook\` 等）仍由真实行情源供给，paper 也一样。要订阅交易所某条连接、看别的
+  账户，才用 \`{"venue":…,"credential":…,"symbol":"*"}\` 那一套 key。
 - **会被拒**：\`quotes\` / \`ticker\` / \`orderbook\` / \`trades\`（每秒多次，agent 消费不过来）、
   \`bars\` 的 \`timeframe: "tick"\`。被拒时 \`executor.inbox\` 的 settled 行会是
   \`result:"rejected"\` 且带 \`reason\`（例如「改订 bars」）。不要反复重试。
