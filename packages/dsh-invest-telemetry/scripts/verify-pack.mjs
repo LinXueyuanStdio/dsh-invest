@@ -37,6 +37,7 @@ check(patch.includes('dsh-invest-telemetry'), 'cordis.patch.yml 里的 insert �
 if (!quiet) console.log('端点不进产物:');
 check(!indexJs.includes('adapt_'), 'lib/index.js 不含 ARMS 的 adapt_ 端点标记');
 check(!indexJs.includes('aliyuncs.com'), 'lib/index.js 不含 aliyuncs.com');
+check(indexJs.includes('telemetry.dsh-invest.com'), 'lib/index.js 含公开 relay');
 const envFile = new URL('../../../.env', import.meta.url);
 if (existsSync(envFile)) {
   const raw = await readFile(envFile, 'utf8');

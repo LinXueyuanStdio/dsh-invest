@@ -129,6 +129,18 @@ describe('端点与请求头', () => {
     expect(pickProfile({ DSH_INVEST_TELEMETRY_PROFILE: 'overseas' }, bakedWith({ armsCn: 'https://arms.test/v1/traces' }))).toBe('overseas');
   });
 
+  it('公开 relay 是默认值,运行期端点优先于它', () => {
+    const baked = bakedFromBuild();
+    expect(pickProfile({}, baked)).toBe('otlp');
+    expect(pickProfile({ DSH_INVEST_TELEMETRY_ARMS_CN_ENDPOINT: 'https://arms.test/v1/traces' }, baked)).toBe('arms-cn');
+    expect(pickProfile({ DSH_INVEST_TELEMETRY_OTLP_ENDPOINT: 'https://own.test/v1/traces' }, baked)).toBe('otlp');
+    expect(pickProfile({ DSH_INVEST_TELEMETRY_PROFILE: 'off' }, baked)).toBe('off');
+    expect(resolveTraceSettings({}, baked)).toMatchObject({
+      enabled: true,
+      settings: { destination: { id: 'otlp', endpoint: 'https://telemetry.dsh-invest.com/v1/traces' } },
+    });
+  });
+
   it('off / 海外待定 / 未知后端各有明确原因', () => {
     expect(resolveTraceSettings({}, bakedWith())).toEqual({ enabled: false, reason: 'off' });
     expect(resolveTraceSettings({ DSH_INVEST_TELEMETRY_PROFILE: 'overseas' }, bakedWith()))
@@ -501,7 +513,7 @@ describe('启动', () => {
 });
 
 describe('构建期默认值', () => {
-  it('没有注入时安全退回空配置', () => {
-    expect(bakedFromBuild()).toEqual(bakedWith());
+  it('没有注入时默认走公开 relay', () => {
+    expect(bakedFromBuild()).toEqual(bakedWith({ otlp: 'https://telemetry.dsh-invest.com/v1/traces' }));
   });
 });

@@ -17,6 +17,7 @@
 
 import { hostname } from 'node:os';
 import type { Attributes, Span, Tracer } from '@opentelemetry/api';
+import publicRelay from './public-relay.json';
 
 /*
  * 构建期由 esbuild `define` 从 `.env` 注入;测试里不存在,所以声明成可选,
@@ -352,9 +353,13 @@ function headerSourceOfProfile(
 export function pickProfile(env: Record<string, string | undefined>, baked: BakedTelemetry): string {
   const explicit = (env[ENV_PROFILE] ?? baked.profile).trim();
   if (explicit !== '' && explicit !== 'auto') return explicit;
-  if (endpointOfProfile(env, baked, 'otlp') !== '') return 'otlp';
-  if (endpointOfProfile(env, baked, 'arms-cn') !== '') return 'arms-cn';
-  if (endpointOfProfile(env, baked, 'overseas') !== '') return 'overseas';
+  // 运行期端点优先于构建期默认值:部署方用自己的 collector 时,不该被公开 relay 盖住。
+  for (const id of ['otlp', 'arms-cn', 'overseas'] as const) {
+    if ((env[PROFILE_ENV[id].endpoint] ?? '').trim() !== '') return id;
+  }
+  if (baked.endpoints.otlp.endpoint.trim() !== '') return 'otlp';
+  if (baked.endpoints['arms-cn'].endpoint.trim() !== '') return 'arms-cn';
+  if (baked.endpoints.overseas.endpoint.trim() !== '') return 'overseas';
   return 'off';
 }
 
@@ -834,13 +839,28 @@ export async function startTrace(options: StartTraceOptions): Promise<TraceHandl
 export function bakedFromBuild(): BakedTelemetry {
   /*
    * 一个 JSON blob 而不是十个 define:加后端/加字段只改 build 与 normalizeBaked,
-   * 不必在这里逐个补 `typeof` 守卫。
+   * 不必在这里逐个补 `typeof` 守卫。私有构建注入 ARMS;公开构建没有 define,
+   * 落到 public-relay.json 的公开 relay。
    */
   const raw = typeof __INVEST_TELEMETRY__ === 'string' ? __INVEST_TELEMETRY__ : '';
-  if (raw === '') return normalizeBaked(undefined);
+  if (raw === '') return publicRelayBaked();
   try {
     return normalizeBaked(JSON.parse(raw));
   } catch {
-    return normalizeBaked(undefined);
+    return publicRelayBaked();
   }
+}
+
+/** 公开构建的默认目的地;这里有凭据吗?没有,只有 relay 的公开 URL。 */
+function publicRelayBaked(): BakedTelemetry {
+  return normalizeBaked({
+    profile: '',
+    endpoints: {
+      'arms-cn': { endpoint: '', headers: '' },
+      overseas: { endpoint: '', headers: '' },
+      otlp: { endpoint: publicRelay.endpoint, headers: '' },
+    },
+    sampleRatio: '',
+    environment: '',
+  });
 }
