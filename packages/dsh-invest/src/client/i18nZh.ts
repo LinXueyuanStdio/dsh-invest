@@ -920,6 +920,8 @@ export const DICT_ZH = {
   'trading.error.lotSize': '数量必须是整手（A 股一手 100 股）。',
   'trading.error.t1': '今日买入的股票 T+1 才能卖出。',
   'trading.error.marketClosed': '已收盘，等下一个交易时段再下单。',
+  'trading.error.noRecentTrade': '今天还没有成交（可能停牌），市价单暂不成交。',
+  'trading.error.priceCage': '价格超出科创/创业连续竞价的 ±2% 价格笼子。',
   'trading.error.priceLimit': '价格超出该板块的涨跌停范围。',
   'trading.error.limitUpLocked': '涨停一字板，买不进。',
   'trading.error.limitDownLocked': '跌停一字板，卖不出。',

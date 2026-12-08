@@ -30,6 +30,11 @@ const NOW = Date.parse('2026-11-18T10:00:00+08:00');
 /** 一根日线：收盘 10.00、当日区间 9.80–10.20。 */
 const BAR: PaperBar = { at: NOW, open: 9.90, high: 10.2, low: 9.8, close: 10 };
 
+/** 经手费 + 证管费。 */
+function statutory(notional: number): number {
+  return notional * ((EASTMONEY_PAPER_FEES.handlingBps + EASTMONEY_PAPER_FEES.regulatoryBps) / 10_000);
+}
+
 const ACCOUNT: TradingAccount = {
   id: 'paper:session-1',
   label: 'Paper',
@@ -148,11 +153,11 @@ describe('买入与费用', () => {
     const commission = Math.max(EASTMONEY_PAPER_FEES.commissionMin, 1000 * (EASTMONEY_PAPER_FEES.commissionBps / 10_000));
     expect(commission).toBe(5);
     // ETF 免过户费、免印花税。
-    expect(fill.feeNotional).toBeCloseTo(commission, 10);
+    expect(fill.feeNotional).toBeCloseTo(commission + statutory(1000), 10);
 
     const snapshot = await executor.snapshotExecutorSession(ACCOUNT, RUN);
-    expect(snapshot.cash).toBeCloseTo(10_000 - 1000 - commission, 10);
-    expect(snapshot.fees).toBeCloseTo(commission, 10);
+    expect(snapshot.cash).toBeCloseTo(10_000 - 1000 - commission - statutory(1000), 10);
+    expect(snapshot.fees).toBeCloseTo(commission + statutory(1000), 10);
     expect(snapshot.positions).toEqual([{
       instrument: { venue: VENUE, ticker: '510050' },
       qty: 100,
@@ -175,7 +180,7 @@ describe('买入与费用', () => {
     const notional = 2000 * 20;
     const commission = notional * (EASTMONEY_PAPER_FEES.commissionBps / 10_000);
     expect(commission).toBe(10);
-    expect(fill.feeNotional).toBeCloseTo(commission, 10);
+    expect(fill.feeNotional).toBeCloseTo(commission + statutory(notional), 10);
   });
 
   it('一手 100 股：非整数倍拒单', async () => {
@@ -208,13 +213,13 @@ describe('卖出、印花税与 T+1', () => {
     const notional = 1000;
     const commission = Math.max(EASTMONEY_PAPER_FEES.commissionMin, notional * (EASTMONEY_PAPER_FEES.commissionBps / 10_000));
     // ETF 卖出同样免过户费与印花税。
-    expect(fill.feeNotional).toBeCloseTo(commission, 10);
+    expect(fill.feeNotional).toBeCloseTo(commission + statutory(1000), 10);
 
     const snapshot = await executor.snapshotExecutorSession(ACCOUNT, RUN);
     expect(snapshot.positions).toEqual([]);
     // 买 5 + 卖 5；平价进出，realizedPnl 为 0，钱只少了费用。
-    expect(snapshot.cash).toBeCloseTo(10_000 - commission - commission, 10);
-    expect(snapshot.fees).toBeCloseTo(2 * commission, 10);
+    expect(snapshot.cash).toBeCloseTo(10_000 - 2 * (commission + statutory(1000)), 10);
+    expect(snapshot.fees).toBeCloseTo(2 * (commission + statutory(1000)), 10);
     expect(snapshot.realizedPnl).toBe(0);
   });
 
@@ -239,7 +244,7 @@ describe('撮合：只认湖里的那根 bar', () => {
     expect(fill.price).toBe(9.9);
     expect(fill.notional).toBeCloseTo(990, 10);
     // 990 × 2.5bp = 2.475 → 最低 5；ETF 免过户费。
-    expect(fill.feeNotional).toBeCloseTo(5, 10);
+    expect(fill.feeNotional).toBeCloseTo(5 + statutory(990), 10);
     const resting = await executor.place(limitIntent('buy', 100, 9.7), ACCOUNT);
     expect(resting).toMatchObject({ resting: true, price: 9.7 });
     expect(await executor.openOrders(ACCOUNT)).toHaveLength(1);
@@ -307,11 +312,11 @@ describe('其他 A 股 venue 与整手卖出', () => {
     const account: TradingAccount = { ...ACCOUNT, executorId: 'paper:eastmoney.sh.stock:stock' };
     const buy = await executor.place(marketIntent('buy', 100, { venue: 'eastmoney.sh.stock', ticker: '600519' }), account);
     // 佣金 5 + 过户费 1000 × 0.1bp = 0.01。
-    expect(buy.feeNotional).toBeCloseTo(5.01, 10);
+    expect(buy.feeNotional).toBeCloseTo(5.01 + statutory(1000), 10);
     clock.at = Date.parse('2026-11-19T10:00:00+08:00');
     const sell = await executor.place(marketIntent('sell', 100, { venue: 'eastmoney.sh.stock', ticker: '600519' }), account);
     // 佣金 5 + 过户费 0.01 + 印花税 1000 × 5bp = 0.5。
-    expect(sell.feeNotional).toBeCloseTo(5.51, 10);
+    expect(sell.feeNotional).toBeCloseTo(5.51 + statutory(1000), 10);
   });
 
   it('卖出必须整手，整笔清仓除外', async () => {
@@ -370,7 +375,7 @@ describe('checkpoint 状态', () => {
     restored.executor.restoreState(RUN, state);
     const snapshot = await restored.executor.snapshotExecutorSession(ACCOUNT, RUN);
     // 1000 元：佣金 5（最低）；ETF 免过户费。
-    expect(snapshot.cash).toBeCloseTo(8995, 6);
+    expect(snapshot.cash).toBeCloseTo(8995 - 0.0541, 6);
     expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: VENUE, ticker: '510050' }, qty: 100, avgPrice: 10 });
     // 同一天恢复，当天买入的 100 股仍被 T+1 锁着。
     await expect(restored.executor.place(marketIntent('sell', 100), ACCOUNT))

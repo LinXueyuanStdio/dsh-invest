@@ -136,10 +136,10 @@ describe('Tencent paper 执行器', () => {
   it('A 股一手 100 股，佣金最低 5 元并含过户费', async () => {
     const ex = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
     const fill = await ex.place(intent(), account());
-    // 1000 × 0.03% = 0.3 → 最低 5；过户费 1000 × 0.001% = 0.01。
-    expect(fill.feeNotional).toBeCloseTo(5.01, 8);
+    // 1000 × 0.03% = 0.3 → 最低 5；过户费 0.01；经手费 0.0341；证管费 0.02。
+    expect(fill.feeNotional).toBeCloseTo(5.0641, 8);
     const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
-    expect(snapshot.cash).toBeCloseTo(100_000 - 1_000 - 5.01, 8);
+    expect(snapshot.cash).toBeCloseTo(100_000 - 1_000 - 5.0641, 8);
     expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: 'tencent', ticker: 'sh600519' }, qty: 100, avgPrice: 10 });
   });
 
@@ -206,8 +206,8 @@ describe('Tencent paper 执行器', () => {
     const sellEx = paperOf('tencent', 'stock', atNextDay);
     sellEx.restoreState('r1', buy.readState('r1'));
     const sell = await sellEx.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 100, referencePrice: 11 }), account());
-    // 成交价来自湖（10），不是 intent 的参考价 11：1000 × 0.03% → 5；印花税 0.5；过户费 0.01。
-    expect(sell.feeNotional).toBeCloseTo(5 + 0.5 + 0.01, 8);
+    // 成交价来自湖（10），不是 intent 的参考价 11：佣金 5；印花税 0.5；过户费 0.01；经手 0.0341；证管 0.02。
+    expect(sell.feeNotional).toBeCloseTo(5 + 0.5 + 0.01 + 0.0341 + 0.02, 8);
     const snapshot = await sellEx.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.realizedPnl).toBeCloseTo(0, 8);
     void ex; void next;
@@ -360,7 +360,8 @@ describe('Tencent paper 执行器', () => {
       instrument: { venue: 'tencent', ticker: 'sh510050' },
       referencePrice: 3,
     }), account());
-    expect(sell.feeNotional).toBeCloseTo(5, 8);
+    // 佣金最低 5；ETF 免印花税/过户费，但经手费 0.01023、证管费 0.006 照收。
+    expect(sell.feeNotional).toBeCloseTo(5 + 0.01023 + 0.006, 8);
   });
 
   it('港股 T+0、双边印花税', async () => {
@@ -394,5 +395,40 @@ describe('Tencent paper 交易时段', () => {
     expect(seen[0]).toMatchObject({
       venue: 'tencent', marketType: 'stock', exchange: 'sh', ticker: '600519',
     });
+  });
+});
+
+describe('Tencent paper A 股新规则', () => {
+  it('科创板 200 股起、1 股递增', async () => {
+    const ex = paperOf('tencent', 'stock', scope({ 'stock:sh688001': 10 }));
+    const tooFew = await ex.place(intent({ instrument: { venue: 'tencent', ticker: 'sh688001' }, qty: 100 }), account())
+      .catch((error: unknown) => error);
+    expect(tooFew).toMatchObject({ code: 'rejected', message: 'order-too-small' });
+    const fill = await ex.place(intent({ clientOrderId: 'c2', instrument: { venue: 'tencent', ticker: 'sh688001' }, qty: 250 }), account());
+    expect('fillId' in fill).toBe(true);
+  });
+
+  it('跨境 ETF 当天可卖，股票 ETF 仍 T+1', async () => {
+    const ex = paperOf('tencent', 'etf', scope({ 'stock:sh513100': 1, 'stock:sh510050': 3 }));
+    await ex.place(intent({ instrument: { venue: 'tencent', ticker: 'sh513100' }, referencePrice: 1 }), account());
+    const sell = await ex.place(intent({
+      clientOrderId: 'c2', side: 'sell', instrument: { venue: 'tencent', ticker: 'sh513100' }, referencePrice: 1,
+    }), account());
+    expect('fillId' in sell).toBe(true);
+    await ex.place(intent({ clientOrderId: 'c3', instrument: { venue: 'tencent', ticker: 'sh510050' }, referencePrice: 3 }), account());
+    await expect(ex.place(intent({
+      clientOrderId: 'c4', side: 'sell', instrument: { venue: 'tencent', ticker: 'sh510050' }, referencePrice: 3,
+    }), account())).rejects.toThrow(/t1-not-sellable/);
+  });
+
+  it('科创/创业限价单受 ±2% 价格笼子约束', async () => {
+    const ex = paperOf('tencent', 'stock', scope({ 'stock:sh688001': 10 }));
+    await expect(ex.place(limitIntent(10.5, {
+      instrument: { venue: 'tencent', ticker: 'sh688001' }, qty: 200,
+    }), account())).rejects.toThrow(/price-cage-exceeded/);
+    const inside = await ex.place(limitIntent(10.1, {
+      clientOrderId: 'c2', instrument: { venue: 'tencent', ticker: 'sh688001' }, qty: 200,
+    }), account());
+    expect('fillId' in inside).toBe(true);
   });
 });

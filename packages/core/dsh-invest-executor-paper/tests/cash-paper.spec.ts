@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExecutorScope, OrderIntent, PaperBar, PaperInstrument, RestingOrder, TradingAccount } from 'dsh-invest';
-import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperMarketSession } from '../src/index.ts';
+import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperOptions } from '../src/index.ts';
 
 const T0 = Date.parse('2026-12-04T01:30:00Z');
 const DAY = 86_400_000;
@@ -56,11 +56,21 @@ function refOf(intent: OrderIntent): CashPaperInstrumentRef | undefined {
   return { key: `${exchange}${code}`, code, exchange };
 }
 
+/** 一份与 A 股规则一致的现金账户规则；用例只覆盖需要变化的那几项。 */
+const paperRules: CashPaperOptions['rules'] = {
+  lotSize: 100,
+  t1: true,
+  priceLimitBps: 1_000,
+  priceLimitBpsOf: (ref) => /^(?:30|301|688)/.test(ref.code) ? 2_000 : 1_000,
+  fee: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
+};
+
 function paper(
   bars: Record<string, PaperBar | number> = {},
   instrument?: PaperInstrument,
   now: () => number = () => T0,
   sessionOf?: (ref: CashPaperInstrumentRef) => Promise<CashPaperMarketSession | undefined>,
+  extra: Partial<CashPaperOptions> = {},
 ) {
   const sc = scope(bars, instrument);
   return createCashPaperExecutor({
@@ -69,13 +79,7 @@ function paper(
     venue: 'test',
     marketType: 'stock',
     settleCurrency: 'CNY',
-    rules: {
-      lotSize: 100,
-      t1: true,
-      priceLimitBps: 1_000,
-      priceLimitBpsOf: (ref) => /^(?:30|301|688)/.test(ref.code) ? 2_000 : 1_000,
-      fee: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
-    },
+    rules: paperRules,
     instrumentOf: refOf,
     refOfKey: (key) => refOf(intent({ instrument: { venue: 'test', ticker: key } })),
     barOf: async (ref) => {
@@ -86,6 +90,7 @@ function paper(
     metaOf: async () => instrument,
     ...(sessionOf === undefined ? {} : { sessionOf }),
     now,
+    ...extra,
   });
 }
 
@@ -254,5 +259,106 @@ describe('cash paper 交易时段', () => {
     const resting = await ex.place(limit(10.5), account());
     expect('resting' in resting).toBe(true);
     await expect(ex.place(limit(11.5, { clientOrderId: 'c2' }), account())).rejects.toThrow(/price-limit-exceeded/);
+  });
+});
+
+
+describe('cash paper 撮合保真度', () => {
+  const start = T0;
+
+  it('限价买单穿价时按更优的开盘价成交，不按委托价', async () => {
+    const ex = paper({ sh600519: { at: T0, open: 9, high: 9.2, low: 8.8, close: 9.1 } });
+    const fill = await ex.place(limit(9.5), account());
+    expect('fillId' in fill && fill.price).toBe(9);
+  });
+
+  it('停牌股的最后成交在上一交易日：市价单拒绝，限价单挂着', async () => {
+    const stale = { at: T0 - DAY, open: 10, high: 10, low: 10, close: 10 };
+    const ex = paper(
+      { sh600519: stale },
+      undefined,
+      () => T0,
+      async () => ({ open: true, start }),
+      { requireFreshBar: true },
+    );
+    await expect(ex.place(intent(), account())).rejects.toThrow(/no-recent-trade/);
+    const resting = await ex.place(limit(10), account());
+    expect('resting' in resting).toBe(true);
+    const snapshot = await ex.snapshotExecutorSession(account(), 's1');
+    expect(snapshot.positions).toHaveLength(0);
+  });
+
+  it('当日已有成交时市价单正常成交', async () => {
+    const fresh = { at: T0, open: 10, high: 10, low: 10, close: 10 };
+    const ex = paper(
+      { sh600519: fresh },
+      undefined,
+      () => T0,
+      async () => ({ open: true, start: T0 - 60_000 }),
+      { requireFreshBar: true },
+    );
+    const fill = await ex.place(intent(), account());
+    expect('fillId' in fill).toBe(true);
+  });
+
+  it('科创板 200 股起、1 股递增', async () => {
+    const ex = paper(
+      { sh688001: 10 },
+      undefined,
+      () => T0,
+      undefined,
+      { rules: { ...paperRules, quantityRuleOf: (ref) => /^688/.test(ref.code) ? { minQty: 200, stepSize: 1 } : undefined } },
+    );
+    const tooFew = await ex.place(intent({ instrument: { venue: 'test', ticker: 'sh688001' }, qty: 100 }), account())
+      .catch((error: unknown) => error);
+    expect(tooFew).toMatchObject({ code: 'rejected', message: 'order-too-small' });
+    const odd = await ex.place(intent({ instrument: { venue: 'test', ticker: 'sh688001' }, qty: 250 }), account());
+    expect('fillId' in odd).toBe(true);
+  });
+
+  it('跨境 ETF 当天买当天卖，A 股仍锁 T+1', async () => {
+    const ex = paper(
+      { sh513100: 10, sh600519: 10 },
+      undefined,
+      () => T0,
+      undefined,
+      { rules: { ...paperRules, t1Of: (ref) => !ref.code.startsWith('513') } },
+    );
+    await ex.place(intent({ instrument: { venue: 'test', ticker: 'sh513100' }, qty: 100 }), account());
+    const sellEtf = await ex.place(intent({
+      clientOrderId: 'sell-etf', instrument: { venue: 'test', ticker: 'sh513100' }, side: 'sell', qty: 100,
+    }), account());
+    expect('fillId' in sellEtf).toBe(true);
+    await ex.place(intent({ clientOrderId: 'buy-stock', instrument: { venue: 'test', ticker: 'sh600519' }, qty: 100 }), account());
+    await expect(ex.place(intent({
+      clientOrderId: 'sell-stock', instrument: { venue: 'test', ticker: 'sh600519' }, side: 'sell', qty: 100,
+    }), account())).rejects.toThrow(/t1-not-sellable/);
+  });
+
+  it('经手费与证管费计入费用', async () => {
+    const ex = paper(
+      { sh600519: 10 },
+      undefined,
+      () => T0,
+      undefined,
+      { rules: { ...paperRules, fee: { ...paperRules.fee, handlingBps: 0.341, regulatoryBps: 0.2 } } },
+    );
+    const fill = await ex.place(intent(), account());
+    // 1000 × (3bp 佣金下限 5 + 0.1bp 过户 + 0.341bp 经手 + 0.2bp 证管)
+    expect('fillId' in fill && fill.feeNotional).toBeCloseTo(5 + 0.01 + 0.0341 + 0.02, 8);
+  });
+
+  it('科创/创业限价单超出 ±2% 价格笼子时拒单', async () => {
+    const ex = paper(
+      { sh688001: { at: T0, open: 10, high: 10.2, low: 10, close: 10 } },
+      undefined,
+      () => T0,
+      undefined,
+      { rules: { ...paperRules, priceCageBpsOf: () => 200 } },
+    );
+    await expect(ex.place(limit(10.5, { instrument: { venue: 'test', ticker: 'sh688001' }, qty: 200 }), account()))
+      .rejects.toThrow(/price-cage-exceeded/);
+    const inside = await ex.place(limit(10.1, { instrument: { venue: 'test', ticker: 'sh688001' }, qty: 200 }), account());
+    expect('fillId' in inside).toBe(true);
   });
 });

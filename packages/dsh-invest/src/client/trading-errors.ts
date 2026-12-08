@@ -51,6 +51,8 @@ export const ERROR_KEYS: Record<string, string> = {
   'order-lot-size': 'trading.error.lotSize',
   't1-not-sellable': 'trading.error.t1',
   'market-closed': 'trading.error.marketClosed',
+  'no-recent-trade': 'trading.error.noRecentTrade',
+  'price-cage-exceeded': 'trading.error.priceCage',
   'price-limit-exceeded': 'trading.error.priceLimit',
   'limit-up-locked': 'trading.error.limitUpLocked',
   'limit-down-locked': 'trading.error.limitDownLocked',

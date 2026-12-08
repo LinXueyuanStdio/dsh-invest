@@ -15,8 +15,21 @@
 import type { FeedBar, FeedQuery, FeedResult, HostFeed, Venue, VenueSymbol } from '../feed/index.ts';
 import { VELA_TIMEFRAMES, velaTimeframe, type Timeframe } from '../../shared/invest/timeframe.ts';
 import { normalizeVenueClock, type VenueClock } from '../../shared/venue-clock.ts';
-import { nextOpenAt, openWindows } from '../../shared/venue-session.ts';
+import { auctionAt, nextOpenAt, openWindows, sessionAt } from '../../shared/venue-session.ts';
 import type { PaperBar, PaperBarQuery, PaperInstrument, PaperInstrumentQuery, PaperMarketRef, PaperMarketSession } from './executors.ts';
+
+/** 上一交易日收盘价缓存；同一交易日内不重复读日线。按 feed 实例隔离，换设置就重算。 */
+const PREV_CLOSE_CACHE = new WeakMap<PaperOnlineFeed, Map<string, number>>();
+const PREV_CLOSE_CACHE_LIMIT = 512;
+
+/** 本地日期键（`YYYY-MM-DD`）；不依赖宿主进程时区。 */
+function localDayKey(time: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date(time));
+  const value = (type: 'year' | 'month' | 'day'): string => parts.find((part) => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
 
 /** 这里真正用到的宿主行情面；测试替身只需要这三个成员。 */
 export type PaperOnlineFeed = Pick<HostFeed, 'bars'> & {
@@ -132,7 +145,70 @@ export async function onlinePaperBarOf(
   };
   const result: FeedResult = await feed.bars(request);
   if (result.stale === true) return undefined;
-  return toPaperBar(result.bars);
+  const bar = toPaperBar(result.bars);
+  if (bar === undefined) return undefined;
+  if (timeframe === 'D') return bar;
+  /*
+   * `toPaperBar` 的 `prevClose` 对分钟线来说是上一分钟收盘，不是交易所昨收。
+   * 涨跌停、一字板和价格笼子都按昨收算，所以分钟撮合要另读一次日线。
+   */
+  const clock = onlinePaperClockOf(feed, query);
+  // 连续市场没有昨收的概念，保留 toPaperBar 的分钟前值，也不多打一次日线。
+  if (clock === undefined) return bar;
+  const prevClose = await previousDailyCloseOf(feed, query, bar, clock);
+  if (prevClose === undefined) {
+    const { prevClose: _minuteClose, ...withoutPrevClose } = bar;
+    return withoutPrevClose;
+  }
+  return { ...bar, prevClose };
+}
+
+/**
+ * 上一交易日收盘价：取日线序列里严格早于当前 bar 所属交易日的最后一根。
+ *
+ * 日线序列可能已经包含今天的未完成 bar；按本地日期判断，避免把今天当昨收。
+ * 读不到时返回 undefined，调用方会去掉错误的分钟级 `prevClose`，让涨跌停
+ * 退回参考价/开盘价，不用一个错的昨收。
+ */
+async function previousDailyCloseOf(
+  feed: PaperOnlineFeed,
+  query: PaperBarQuery,
+  bar: PaperBar,
+  clock: VenueClock,
+): Promise<number | undefined> {
+  const venue = feed.venues?.find((entry) => entry.id === query.venue);
+  if (venue === undefined || !venue.timeframes.includes('D')) return undefined;
+  const timeZone = clock.timezone;
+  const day = localDayKey(bar.at, timeZone);
+  let cache = PREV_CLOSE_CACHE.get(feed);
+  if (cache === undefined) {
+    cache = new Map<string, number>();
+    PREV_CLOSE_CACHE.set(feed, cache);
+  }
+  const cacheKey = `${query.venue}\u0000${query.marketType}\u0000${query.ticker}\u0000${day}`;
+  const cached = cache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const daily = await feed.bars({
+    venue: query.venue,
+    ticker: onlinePaperTickerOf(query.ticker),
+    market: query.marketType,
+    timeframe: 'D',
+    limit: 2,
+    online: true,
+  }).catch(() => undefined);
+  if (daily === undefined || daily.stale === true) return undefined;
+  const last = daily.bars.at(-1);
+  if (last === undefined) return undefined;
+  const sameDay = localDayKey(last.time, timeZone) === day;
+  const previous = sameDay ? daily.bars.at(-2) : last;
+  const close = previous?.close;
+  if (close === undefined || !Number.isFinite(close) || close <= 0) return undefined;
+  if (cache.size >= PREV_CLOSE_CACHE_LIMIT) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(cacheKey, close);
+  return close;
 }
 
 /**
@@ -175,7 +251,15 @@ export function onlinePaperSessionOf(
 ): PaperMarketSession | undefined {
   const clock: VenueClock | undefined = onlinePaperClockOf(feed, query);
   if (clock === undefined) return undefined;
-  if (openWindows(clock, { from: at, to: at + 1 }, 'regular').length > 0) return { open: true };
+  // 集合竞价只接限价单：按闭市处理，限价单挂着，市价单拒绝。
+  if (auctionAt(clock, at)) {
+    const next = nextOpenAt(clock, at);
+    return { open: false, ...(next === undefined ? {} : { nextOpenAt: next }) };
+  }
+  if (openWindows(clock, { from: at, to: at + 1 }, 'regular').length > 0) {
+    const session = sessionAt(clock, at);
+    return { open: true, ...(session === undefined ? {} : { start: session.start }) };
+  }
   const next = nextOpenAt(clock, at);
   return { open: false, ...(next === undefined ? {} : { nextOpenAt: next }) };
 }

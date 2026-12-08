@@ -46,6 +46,10 @@ export interface CashPaperFeeSchedule {
   readonly stampDutyBps?: number;
   /** 只有卖出收印花税；港股是 false。 */
   readonly stampDutyOnSellOnly?: boolean;
+  /** 经手费率（基点，0.341 = 0.00341%），双边。 */
+  readonly handlingBps?: number;
+  /** 证管费率（基点，0.2 = 0.002%），双边。 */
+  readonly regulatoryBps?: number;
 }
 
 /** 一个现金市场的交易规则。 */
@@ -56,12 +60,20 @@ export interface CashPaperRules {
   readonly t1: boolean;
   /** 涨跌停幅度（基点）；没有涨跌停时 undefined。 */
   readonly priceLimitBps?: number;
-  /** 按标的覆盖涨跌停幅度（板块/ST）；返回 undefined 表示没有涨跌停。 */
-  readonly priceLimitBpsOf?: (ref: CashPaperInstrumentRef, name: string | undefined) => number | undefined;
+  /** 按标的覆盖涨跌停幅度（板块/ST/退市整理期/新股）；返回 undefined 表示没有涨跌停。 */
+  readonly priceLimitBpsOf?: (ref: CashPaperInstrumentRef, name: string | undefined, listedAt: number | undefined) => number | undefined;
+  /** 按标的覆盖申报数量规则（科创板 200 股起、1 股递增）。 */
+  readonly quantityRuleOf?: (ref: CashPaperInstrumentRef) => { readonly minQty?: number; readonly stepSize?: number } | undefined;
+  /** 按标的覆盖 T+1；ETF 里跨境/债券/黄金/货币是 T+0。 */
+  readonly t1Of?: (ref: CashPaperInstrumentRef, name: string | undefined) => boolean;
+  /** 连续竞价的申报价格笼子（基点，200 = ±2%）；创业板/科创板用。 */
+  readonly priceCageBpsOf?: (ref: CashPaperInstrumentRef, name: string | undefined) => number | undefined;
   /** 费用。 */
   readonly fee: CashPaperFeeSchedule;
   /** 结算周期；缺省按 `t1 ? 1 : 0`。 */
   readonly settlementDays?: number;
+  /** 同一执行器里 T+0/T+1 混排（ETF）：不写单一结算周期，票据不显示 T+1。 */
+  readonly mixedSettlement?: boolean;
   /** 卖出是否允许零股清仓（A 股必须允许）；缺省 true。 */
   readonly allowOddLotClose?: boolean;
   /**
@@ -86,6 +98,8 @@ export interface CashPaperInstrumentRef {
 /** 标的所在市场的交易时段；`undefined` = 连续市场。 */
 export interface CashPaperMarketSession {
   readonly open: boolean;
+  /** 本交易日第一段开盘；闭市/连续市场缺省。 */
+  readonly start?: number;
   readonly nextOpenAt?: number;
 }
 
@@ -109,6 +123,11 @@ export interface CashPaperOptions {
    * 闭市时不能拿最后一根 bar 撮合：市价单拒绝，限价单挂到下一交易时段。
    */
   readonly sessionOf?: (ref: CashPaperInstrumentRef) => Promise<CashPaperMarketSession | undefined>;
+  /**
+   * 分钟撮合要求 bar 落在当日开盘之后；停牌股的最后成交在上一交易日，不能拿它
+   * 成交。日线执行的 provider 不打开它。
+   */
+  readonly requireFreshBar?: boolean;
   /** 规范 key → 行情身份；给快照/挂单刷新用。缺省时用 `instrumentOf` 反推。 */
   readonly refOfKey: (key: string) => CashPaperInstrumentRef | undefined;
   /** 展示名；进执行器说明。 */
@@ -147,6 +166,8 @@ interface PositionState {
   boughtToday: number;
   boughtOn: string;
   frozenQty: number;
+  /** 这个标的当天买入是否锁到次日；逐标的覆盖 ETF 的 T+0。 */
+  t1?: boolean;
 }
 
 /** 还挂着的限价单。 */
@@ -171,6 +192,8 @@ interface OrderState {
   readonly reserveQty: number;
   /** 下单时解析出的涨跌停幅度；ST 这类按标的走的档位不能到 refresh 时再猜。 */
   readonly limitBps?: number;
+  /** 下单时解析出的 T+1；T+0 品种不能到成交时再按规则猜。 */
+  readonly t1?: boolean;
   readonly venueOrderId?: string;
 }
 
@@ -288,6 +311,11 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
   function settle(book: Book, at: number): void {
     const day = shanghaiDay(at);
     for (const position of Object.values(book.positions)) {
+      if (position.t1 === false) {
+        position.boughtToday = 0;
+        position.boughtOn = '';
+        continue;
+      }
       if (position.boughtOn === '' || position.boughtOn === day) continue;
       position.sellable = Math.min(position.qty, position.sellable + position.boughtToday);
       position.boughtToday = 0;
@@ -303,12 +331,18 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     const stamp = (fee.stampDutyOnSellOnly ?? true) && side === 'buy'
       ? 0
       : notional * ((fee.stampDutyBps ?? 0) / 10_000);
-    const total = commission + transfer + stamp;
+    const handling = notional * ((fee.handlingBps ?? 0) / 10_000);
+    const regulatory = notional * ((fee.regulatoryBps ?? 0) / 10_000);
+    const total = commission + transfer + stamp + handling + regulatory;
     return Number.isFinite(total) && total > 0 ? total : 0;
   }
 
-  function priceLimitBpsOf(ref: CashPaperInstrumentRef, name: string | undefined): number | undefined {
-    return rules.priceLimitBpsOf?.(ref, name) ?? rules.priceLimitBps;
+  function priceLimitBpsOf(
+    ref: CashPaperInstrumentRef,
+    name: string | undefined,
+    listedAt: number | undefined,
+  ): number | undefined {
+    return rules.priceLimitBpsOf?.(ref, name, listedAt) ?? rules.priceLimitBps;
   }
 
   /** 读市场时段；读不到按连续市场，不因为一次时钟读取失败把单子全判成闭市。 */
@@ -328,10 +362,58 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       : `market-closed: next open ${new Date(session.nextOpenAt).toISOString()}`;
   }
 
+  /** 开盘后的宽限：第一分钟可能还没有成交，不能因为一根 bar 都没出就判停牌。 */
+  const FRESH_GRACE_MS = 5 * 60_000;
+
+  /**
+   * 这根 bar 是不是上一交易日的。
+   *
+   * 停牌股的最后成交停在停牌前；拿它当现价成交等于买到一只当天不能买的票。
+   * 只有分钟撮合（`requireFreshBar`）才检查；日线执行器没有当日 bar 是常态。
+   */
+  function staleBar(bar: PaperBar | undefined, session: CashPaperMarketSession | undefined): boolean {
+    if (options.requireFreshBar !== true || session === undefined || !session.open || session.start === undefined) return false;
+    if (bar === undefined) return true;
+    return bar.at < session.start - FRESH_GRACE_MS;
+  }
+
+  /** 限价单穿价后的成交价：开盘更优时按开盘价，不按委托价。 */
+  function matchPrice(side: 'buy' | 'sell', limit: number, bar: PaperBar): number {
+    const open = finite(bar.open) && bar.open > 0 ? bar.open : limit;
+    const raw = side === 'buy' ? Math.min(limit, open) : Math.max(limit, open);
+    const low = finite(bar.low) ? bar.low : raw;
+    const high = finite(bar.high) ? bar.high : raw;
+    return Math.min(Math.max(raw, low), high);
+  }
+
   function checkPriceLimit(price: number, reference: number, limitBps: number | undefined): void {
     if (limitBps === undefined || !(reference > 0) || !(price > 0)) return;
     const change = Math.abs(price / reference - 1) * 10_000;
     if (change > limitBps + 1e-6) throw errorWith('rejected', 'price-limit-exceeded');
+  }
+
+  /**
+   * 科创/创业连续竞价的申报价格笼子。
+   *
+   * 交易所的基准价是最优买/卖价，这里只有 bar，用最新收盘近似；加上半个 tick
+   * 的宽容，避免正常价格被误拒。日线和盘后不检查。
+   */
+  function checkPriceCage(
+    ref: CashPaperInstrumentRef,
+    instrument: PaperInstrument | undefined,
+    side: 'buy' | 'sell',
+    price: number,
+    bar: PaperBar | undefined,
+    open: boolean,
+  ): void {
+    if (!open || bar === undefined || !finite(bar.close) || bar.close <= 0) return;
+    const bps = rules.priceCageBpsOf?.(ref, instrument?.name);
+    if (bps === undefined) return;
+    const tick = instrument?.tickSize ?? 0.01;
+    const upper = bar.close * (1 + bps / 10_000) + tick / 2;
+    const lower = bar.close * (1 - bps / 10_000) - tick / 2;
+    if (side === 'buy' && price > upper) throw errorWith('rejected', 'price-cage-exceeded');
+    if (side === 'sell' && price < lower) throw errorWith('rejected', 'price-cage-exceeded');
   }
 
   /** A 股涨跌停价按 0.01 取整；没有昨收时返回空。 */
@@ -360,7 +442,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
   /** 可卖数量：持仓 − 挂着的卖单 − 今日买入（T+1）。 */
   function sellableOf(position: PositionState | undefined): number {
     if (position === undefined) return 0;
-    const locked = rules.t1 ? position.boughtToday : 0;
+    const locked = (position.t1 ?? rules.t1) ? position.boughtToday : 0;
     return Math.max(0, position.qty - position.frozenQty - locked);
   }
 
@@ -372,13 +454,15 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     position: PositionState | undefined,
   ): { readonly qty: number; readonly price?: number } | { readonly error: string } {
     if (!finite(intent.qty) || intent.qty <= 0) return { error: 'qty-invalid' };
-    const step = instrument?.stepSize ?? rules.lotSize;
+    const quantityRule = rules.quantityRuleOf?.(ref);
+    const step = instrument?.stepSize ?? quantityRule?.stepSize ?? rules.lotSize;
+    const minQty = instrument?.minQty ?? quantityRule?.minQty;
     const fullClose = intent.side === 'sell'
       && position !== undefined
       && Math.abs(intent.qty - position.qty) < 1e-9
       && (rules.allowOddLotClose ?? true);
     if (!fullClose && !multipleOf(intent.qty, step)) return { error: 'order-lot-size' };
-    if (instrument?.minQty !== undefined && intent.qty < instrument.minQty) return { error: 'order-too-small' };
+    if (!fullClose && minQty !== undefined && intent.qty < minQty) return { error: 'order-too-small' };
 
     if (intent.type === 'market') {
       const price = intent.referencePrice;
@@ -440,6 +524,8 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       readonly side: 'buy' | 'sell';
       readonly qty: number;
       readonly price: number;
+      /** 这一笔是否锁到次日；T+0 品种传 false。 */
+      readonly t1?: boolean;
     },
     at: number,
     resting?: OrderState,
@@ -454,23 +540,26 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     if (input.side === 'buy') {
       if (notional + fee > book.cash + 1e-9) throw errorWith('rejected', 'insufficient-funds');
       book.cash -= notional + fee;
+      const t1 = input.t1 ?? position?.t1 ?? rules.t1;
       if (position === undefined) {
         book.positions[input.instrumentKey] = {
           instrument: input.instrument,
           qty: input.qty,
           avgPrice: input.price,
-          sellable: rules.t1 ? 0 : input.qty,
-          boughtToday: input.qty,
-          boughtOn: day,
+          sellable: t1 ? 0 : input.qty,
+          boughtToday: t1 ? input.qty : 0,
+          boughtOn: t1 ? day : '',
           frozenQty: 0,
+          t1,
         };
       } else {
         const qty = position.qty + input.qty;
         position.avgPrice = (position.qty * position.avgPrice + notional) / qty;
         position.qty = qty;
-        if (!rules.t1) position.sellable += input.qty;
-        position.boughtToday += input.qty;
-        position.boughtOn = day;
+        position.t1 = t1;
+        if (!t1) position.sellable += input.qty;
+        if (t1) position.boughtToday += input.qty;
+        position.boughtOn = t1 ? day : '';
       }
     } else {
       if (position === undefined || input.qty > position.qty + 1e-9) {
@@ -526,8 +615,9 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
      */
     const first = Object.values(book.orders).find((order) => order.status === 'open');
     const firstRef = first === undefined ? undefined : refOf(first.instrumentKey);
+    let session: CashPaperMarketSession | undefined;
     if (firstRef !== undefined) {
-      const session = await marketSession(firstRef);
+      session = await marketSession(firstRef);
       if (session !== undefined && !session.open) return;
     }
     const bars = new Map<string, PaperBar | undefined>();
@@ -541,12 +631,14 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       }
       if (bar === undefined || !(bar.at > order.barAt)) continue;
       order.barAt = bar.at;
+      if (staleBar(bar, session)) continue;
       const orderLimitBps = order.limitBps
-        ?? (ref === undefined ? undefined : priceLimitBpsOf(ref, undefined));
+        ?? (ref === undefined ? undefined : priceLimitBpsOf(ref, undefined, undefined));
       if (lockedOf(bar, order.side, orderLimitBps) !== undefined) continue;
       const crossed = order.side === 'buy' ? bar.low <= order.price : bar.high >= order.price;
       if (!crossed) continue;
       try {
+        const fillPrice = matchPrice(order.side, order.price, bar);
         applyFill(book, {
           clientOrderId: order.clientOrderId,
           accountId: order.accountId,
@@ -554,10 +646,11 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
           instrument: order.instrument,
           side: order.side,
           qty: order.qty,
-          price: order.price,
+          price: fillPrice,
+          ...(order.t1 === undefined ? {} : { t1: order.t1 }),
         }, at, order);
         order.filledQty = order.qty;
-        order.filledNotional = order.qty * order.price;
+        order.filledNotional = order.qty * fillPrice;
         order.feeNotional = feeOf(order.filledNotional, order.side);
         order.status = 'filled';
       } catch {
@@ -579,6 +672,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     barAt: number,
     at: number,
     limitBps: number | undefined,
+    t1: boolean,
   ): OrderState {
     const notional = qty * price;
     return {
@@ -598,6 +692,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       reserveCash: intent.side === 'buy' ? notional + feeOf(notional, 'buy') : 0,
       reserveQty: intent.side === 'sell' ? qty : 0,
       ...(limitBps === undefined ? {} : { limitBps }),
+      t1,
     };
   }
 
@@ -710,7 +805,9 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     supportsTpSl: false,
     fees: { takerBps: rules.fee.commissionBps },
     lotSize: rules.lotSize,
-    settlementDays: rules.settlementDays ?? (rules.t1 ? 1 : 0),
+    ...(rules.mixedSettlement === true
+      ? {}
+      : { settlementDays: rules.settlementDays ?? (rules.t1 ? 1 : 0) }),
     ...(rules.priceLimitBps === undefined ? {} : { priceLimitBps: rules.priceLimitBps }),
     feeSchedule: {
       commissionBps: rules.fee.commissionBps,
@@ -718,6 +815,8 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       ...(rules.fee.transferBps === undefined ? {} : { transferBps: rules.fee.transferBps }),
       ...(rules.fee.stampDutyBps === undefined ? {} : { stampDutyBps: rules.fee.stampDutyBps }),
       stampDutyOnSellOnly: rules.fee.stampDutyOnSellOnly ?? true,
+      ...(rules.fee.handlingBps === undefined ? {} : { handlingBps: rules.fee.handlingBps }),
+      ...(rules.fee.regulatoryBps === undefined ? {} : { regulatoryBps: rules.fee.regulatoryBps }),
     },
     description: options.label ?? {
       zh: '现金账户模拟盘：整手、T+1 与费用按交易所规则',
@@ -759,8 +858,11 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       }
 
       const bar = await options.barOf(ref).catch(() => undefined);
+      const stale = staleBar(bar, session);
+      const t1 = rules.t1Of?.(ref, instrument?.name) ?? rules.t1;
+      if (intent.type === 'market' && stale) throw errorWith('rejected', 'no-recent-trade');
       const reference = finite(intent.referencePrice) && intent.referencePrice > 0 ? intent.referencePrice : 0;
-      const limitBps = priceLimitBpsOf(ref, instrument?.name);
+      const limitBps = priceLimitBpsOf(ref, instrument?.name, instrument?.listedAt);
       const prevClose = bar?.prevClose !== undefined && bar.prevClose > 0 ? bar.prevClose : undefined;
       /*
        * 闭市时最后一根 bar 是刚收盘的那一场，它的 close 才是下一场的昨收；
@@ -773,17 +875,20 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       if (intent.type === 'limit') {
         const price = sized.price ?? intent.limitPrice;
         checkPriceLimit(price, bandReference, limitBps);
+        checkPriceCage(ref, instrument, intent.side, price, bar, open);
         validateReservation(book, intent.side, sized.qty, price, position);
         const crossed = open
+          && !stale
           && bar !== undefined
           && lockedOf(bar, intent.side, limitBps) === undefined
           && (intent.side === 'buy' ? bar.low <= price : bar.high >= price);
         if (!crossed) {
-          const order = restingOrderOf(intent, ref, sized.qty, price, bar?.at ?? 0, at, limitBps);
+          const order = restingOrderOf(intent, ref, sized.qty, price, bar?.at ?? 0, at, limitBps, t1);
           book.orders[order.clientOrderId] = order;
           reserve(book, order);
           return restingView(order);
         }
+        const fillPrice = matchPrice(intent.side, price, bar);
         return applyFill(book, {
           clientOrderId: intent.clientOrderId,
           accountId: intent.accountId,
@@ -791,7 +896,8 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
           instrument: intent.instrument,
           side: intent.side,
           qty: sized.qty,
-          price,
+          price: fillPrice,
+          t1,
         }, at);
       }
 
@@ -811,6 +917,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         side: intent.side,
         qty: sized.qty,
         price,
+        t1,
       }, at);
     },
 
@@ -875,6 +982,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
             boughtToday: position.boughtToday,
             boughtOn: position.boughtOn,
             frozenQty: position.frozenQty,
+            ...(position.t1 === undefined ? {} : { t1: position.t1 }),
             markPrice,
             notional,
           };
@@ -943,6 +1051,7 @@ function parseState(raw: unknown): Book | undefined {
         ? position['boughtOn']
         : typeof position['boughtDay'] === 'string' ? position['boughtDay'] : '',
       frozenQty: finite(position['frozenQty']) ? Math.max(0, position['frozenQty']) : 0,
+      ...(typeof position['t1'] === 'boolean' ? { t1: position['t1'] } : {}),
     };
     if (finite(position['markPrice']) && position['markPrice'] > 0) marks[key] = position['markPrice'];
   }
@@ -978,6 +1087,7 @@ function parseState(raw: unknown): Book | undefined {
       reserveCash: finite(order['reserveCash']) ? order['reserveCash'] : 0,
       reserveQty: finite(order['reserveQty']) ? order['reserveQty'] : 0,
       ...(finite(order['limitBps']) ? { limitBps: order['limitBps'] } : {}),
+      ...(typeof order['t1'] === 'boolean' ? { t1: order['t1'] } : {}),
       ...(typeof order['venueOrderId'] === 'string' ? { venueOrderId: order['venueOrderId'] } : {}),
     };
   };

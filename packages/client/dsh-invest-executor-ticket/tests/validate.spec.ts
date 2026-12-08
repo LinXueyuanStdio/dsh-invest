@@ -49,3 +49,22 @@ it('reports a missing instrument and an unsupported order type', () => {
   expect(validateTicket(noMarket, { instrument: 'BTCUSDT', side: 'buy', type: 'market', qty: '1' }))
     .toEqual({ ok: false, code: 'unsupported-type' });
 });
+
+it('科创板按 200 股起、1 股递增校验，主板仍是 100 股整手', () => {
+  const star = createTicketModel(actionView({
+    kind: 'stock', pluginId: 'tencent',
+    capabilities: { instruments: [{ symbol: '688001' }], priceUnit: 'CNY', quantityUnit: 'share', lotSize: 100 },
+  }));
+  expect(validateTicket(star, { instrument: '688001', side: 'buy', type: 'limit', qty: '250', price: '10' }))
+    .toEqual({ ok: true });
+  expect(validateTicket(star, { instrument: '688001', side: 'buy', type: 'limit', qty: '100', price: '10' }))
+    .toEqual({ ok: false, code: 'lot-size' });
+  const main = createTicketModel(actionView({
+    kind: 'stock', pluginId: 'tencent',
+    capabilities: { instruments: [{ symbol: '600519' }], priceUnit: 'CNY', quantityUnit: 'share', lotSize: 100 },
+  }));
+  expect(validateTicket(main, { instrument: '600519', side: 'buy', type: 'limit', qty: '150', price: '10' }))
+    .toEqual({ ok: false, code: 'lot-size' });
+  expect(validateTicket(main, { instrument: '600519', side: 'buy', type: 'limit', qty: '200', price: '10' }))
+    .toEqual({ ok: true });
+});

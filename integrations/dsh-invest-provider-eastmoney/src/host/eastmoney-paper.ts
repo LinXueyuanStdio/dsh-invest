@@ -17,7 +17,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
+import { ashareEtfIsT0, createCashPaperExecutor, isChiNext, isStarMarket, starQuantityRuleOf, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
 import { venueDeclOf, venueOfCode } from '../shared/descriptor.ts';
 
 /**
@@ -35,6 +35,10 @@ export const EASTMONEY_PAPER_FEES = {
   transferBps: 0.1,
   /** 印花税，基点（5bp = 0.05%），仅卖出。 */
   stampBps: 5,
+  /** 经手费，基点（0.341bp = 0.00341%），双边。 */
+  handlingBps: 0.341,
+  /** 证管费，基点（0.2bp = 0.002%），双边。 */
+  regulatoryBps: 0.2,
 } as const;
 
 /** 一手 = 100 股。 */
@@ -93,12 +97,16 @@ export function paperCodeOf(venue: string, ticker: string): string | undefined {
   return code;
 }
 
+const FIVE_DAYS = 5 * 86_400_000;
+
 /** 涨跌停幅度（基点）：ST 5%、北交所 30%、创业板/科创板 20%、其余 10%。 */
-function priceLimitBpsOf(code: string, name: string | undefined): number {
-  // 创业板/科创板与北交所的 ST 仍走各自板块的幅度；ST 5% 只落在主板。
+function priceLimitBpsOf(code: string, name: string | undefined, listedAt: number | undefined, now: number): number | undefined {
+  if (listedAt !== undefined && now - listedAt < FIVE_DAYS && (isStarMarket(code) || isChiNext(code))) return undefined;
   if (/^(?:4|8|92)/.test(code)) return 3_000;
   if (/^(?:300|301|688|689)/.test(code)) return 2_000;
-  if (name !== undefined && /^\*?ST/i.test(name.replace(/\s/g, ''))) return 500;
+  const normalized = name?.replace(/\s/g, '') ?? '';
+  if (normalized.includes('退')) return 1_000;
+  if (/^\*?ST/i.test(normalized)) return 500;
   return 1_000;
 }
 
@@ -167,7 +175,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
       lotSize: LOT_SIZE,
       t1: true,
       priceLimitBps: 1_000,
-      priceLimitBpsOf: (ref, name) => priceLimitBpsOf(ref.code, name),
+      priceLimitBpsOf: (ref, name, listedAt) => priceLimitBpsOf(ref.code, name, listedAt, options.now?.() ?? Date.now()),
       missingBar: 'reject',
       instrumentErrorLabel: 'eastmoney-paper-instrument-invalid',
       fee: {
@@ -176,13 +184,23 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
         transferBps: etf ? 0 : EASTMONEY_PAPER_FEES.transferBps,
         stampDutyBps: etf ? 0 : EASTMONEY_PAPER_FEES.stampBps,
         stampDutyOnSellOnly: true,
+        handlingBps: EASTMONEY_PAPER_FEES.handlingBps,
+        regulatoryBps: EASTMONEY_PAPER_FEES.regulatoryBps,
       },
       settlementDays: 1,
+      quantityRuleOf: (ref: CashPaperInstrumentRef) => starQuantityRuleOf(ref.code),
+      ...(etf
+        ? {
+          mixedSettlement: true,
+          t1Of: (ref: CashPaperInstrumentRef, name: string | undefined) => !ashareEtfIsT0(ref.code, name),
+        }
+        : { priceCageBpsOf: (ref: CashPaperInstrumentRef) => isStarMarket(ref.code) || isChiNext(ref.code) ? 200 : undefined }),
     },
     instrumentOf: refOfIntent,
     barOf,
     metaOf,
     sessionOf,
+    requireFreshBar: options.timeframe !== '1d',
     refOfKey,
     label: {
       zh: `${etf ? '场内基金' : 'A 股'}模拟盘：T+1、${LOT_SIZE} 股一手${etf ? '、免印花税与过户费' : ''}`,

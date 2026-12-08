@@ -9,3 +9,11 @@ export {
   type CashPaperRules,
   type CashPaperSnapshot,
 } from './cash-paper.ts';
+
+export {
+  ashareCodeOf,
+  ashareEtfIsT0,
+  isChiNext,
+  isStarMarket,
+  starQuantityRuleOf,
+} from './ashare.ts';

@@ -69,6 +69,8 @@ const A_SHARE_RULES: TencentMarketRules = {
   stampDutyBps: 5,
   stampDutyOnSellOnly: true,
   transferBps: 0.1,
+  handlingBps: 0.341,
+  regulatoryBps: 0.2,
 };
 
 /** ETF 与 A 股共用行情与 T+1，但免印花税与过户费。 */
@@ -161,6 +163,7 @@ function subVenue(
         sessions: id.endsWith('.hk')
           ? [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }]
           : [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+        ...(id.endsWith('.hk') ? {} : { auctions: [{ open: '09:15', close: '09:25' }, { open: '14:57', close: '15:00' }] }),
         holidays: A_SHARE_HOLIDAYS,
       },
     }],
@@ -270,6 +273,7 @@ function dailyVenue(): VenueManifest {
       clock: {
         timezone: 'Asia/Shanghai',
         sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+        auctions: [{ open: '09:15', close: '09:25' }, { open: '14:57', close: '15:00' }],
         holidays: A_SHARE_HOLIDAYS,
       },
     }],

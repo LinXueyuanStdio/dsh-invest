@@ -80,6 +80,7 @@ export const DICT_ZH = {
   'executor.ticket.qty': '订单数量',
   'executor.ticket.orderValue': '≈ {value} {unit}',
   'executor.ticket.lotSize': '整手 {size} 股',
+  'executor.ticket.quantityRule': '≥{min} 股，{step} 股递增',
   'executor.ticket.tickSize': '最小价格变动 {tick} {unit}',
   'executor.ticket.tpSl': '止盈止损',
   'executor.ticket.tpSlOn': '已开启',

@@ -33,7 +33,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { createCashPaperExecutor, type CashPaperMarketSession } from 'dsh-invest-executor-paper';
+import { createCashPaperExecutor, isChiNext, isStarMarket, starQuantityRuleOf, type CashPaperMarketSession } from 'dsh-invest-executor-paper';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 订单标的的结构化身份；随账本持久化，持仓重建与展示都用它。 */
@@ -567,8 +567,9 @@ export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): Tr
   }
 
   /** 板块幅度：创业板/科创板 20%、北交所 30%、其余 10%。ST 无名称，按板块。 */
-  function limitBpsOf(symbol: string): number {
+  function limitBpsOf(symbol: string, listedAt: number | undefined, now: number): number | undefined {
     const code = symbol.replace(/\.(?:SH|SZ)$/i, '');
+    if (listedAt !== undefined && now - listedAt < 5 * 86_400_000 && (isStarMarket(code) || isChiNext(code))) return undefined;
     if (/^(?:4|8|92)/.test(code)) return 3_000;
     if (/^(?:300|301|688|689)/.test(code)) return 2_000;
     return 1_000;
@@ -586,8 +587,12 @@ export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): Tr
       lotSize: quantityStep,
       t1: true,
       priceLimitBps: 1_000,
-      priceLimitBpsOf: (ref) => limitBpsOf(ref.code),
-      fee: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
+      priceLimitBpsOf: (ref, _name, listedAt) => limitBpsOf(ref.code, listedAt, options.now?.() ?? Date.now()),
+      quantityRuleOf: (ref) => starQuantityRuleOf(ref.code),
+      fee: {
+        commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true,
+        handlingBps: 0.341, regulatoryBps: 0.2,
+      },
     },
     instrumentOf: (intent) => {
       const found = located(intent);

@@ -3866,6 +3866,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           ...(file.pricePrecision === undefined ? {} : { pricePrecision: file.pricePrecision }),
           ...(file.quantityPrecision === undefined ? {} : { quantityPrecision: file.quantityPrecision }),
           ...(file.contractSize === undefined ? {} : { contractSize: file.contractSize }),
+          ...(file.listedAt === undefined ? {} : { listedAt: file.listedAt }),
           ...(file.name === undefined ? {} : { name: file.name }),
         };
       }

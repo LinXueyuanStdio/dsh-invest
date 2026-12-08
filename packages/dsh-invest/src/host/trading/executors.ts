@@ -122,6 +122,8 @@ export interface TradingExecutor {
     readonly transferBps?: number;
     readonly stampDutyBps?: number;
     readonly stampDutyOnSellOnly?: boolean;
+    readonly handlingBps?: number;
+    readonly regulatoryBps?: number;
   };
   /** 一手多少股/张；给下单数量提示用。 */
   readonly lotSize?: number;
@@ -281,6 +283,8 @@ export interface PaperInstrument {
   readonly minNotional?: number;
   readonly pricePrecision?: number;
   readonly quantityPrecision?: number;
+  /** 上市时刻（epoch 毫秒）；新股前几日的涨跌停规则用它。 */
+  readonly listedAt?: number;
   /** 反向合约每张多少 USD（COIN-M）；缺省时由执行器按 100 兜底。 */
   readonly contractSize?: number;
 }
@@ -357,6 +361,8 @@ export interface PaperFundingQuery extends PaperMarketRef {
 export interface PaperMarketSession {
   /** 现在是否在连续交易时段内。 */
   readonly open: boolean;
+  /** 本交易日第一段开盘（epoch 毫秒）；闭市/连续市场缺省。 */
+  readonly start?: number;
   /** 下一次开盘（epoch 毫秒）；盘中缺省。 */
   readonly nextOpenAt?: number;
 }

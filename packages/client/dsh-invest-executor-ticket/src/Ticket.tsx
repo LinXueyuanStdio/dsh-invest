@@ -2,7 +2,7 @@ import type { ActionCall } from 'dsh-invest-executor-api';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import { createTicketDraft, ticketActionCall, type TicketDraft } from './call.ts';
-import type { TicketKind, TicketModel } from './model.ts';
+import { ashareQuantityRuleOf, type TicketModel } from './model.ts';
 import { validateTicket, type TicketInput } from './validate.ts';
 import { OrderBook, type OrderBookLevel } from './OrderBook.tsx';
 
@@ -161,7 +161,9 @@ function estimatedFeeOf(model: TicketModel, notional: number, side: 'buy' | 'sel
   const commission = Math.max(fee.commissionMin, notional * (fee.commissionBps / 10_000));
   const transfer = notional * ((fee.transferBps ?? 0) / 10_000);
   const stamp = (fee.stampDutyOnSellOnly ?? true) && side === 'buy' ? 0 : notional * ((fee.stampDutyBps ?? 0) / 10_000);
-  const total = commission + transfer + stamp;
+  const handling = notional * ((fee.handlingBps ?? 0) / 10_000);
+  const regulatory = notional * ((fee.regulatoryBps ?? 0) / 10_000);
+  const total = commission + transfer + stamp + handling + regulatory;
   return Number.isFinite(total) && total > 0 ? total : undefined;
 }
 
@@ -490,7 +492,13 @@ export function Ticket(props: TicketProps): ReactElement {
             </span>
             <span className="dsh-invest-ticket-size-sub">
               {orderValue === undefined ? null : <span data-ticket-value>{t('executor.ticket.orderValue', { value: orderValue.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 }), unit: model.priceUnit })}</span>}
-              <span>{model.kind === 'hk' || model.kind === 'ashare' ? t('executor.ticket.lotSize', { size: model.lotSize }) : t('executor.ticket.tickSize', { tick: model.tickSize, unit: model.priceUnit })}</span>
+              <span>{(() => {
+                const rule = ashareQuantityRuleOf(model, draft.instrument);
+                if (rule !== undefined) return t('executor.ticket.quantityRule', { min: String(rule.minQty), step: String(rule.stepSize) });
+                return model.kind === 'hk' || model.kind === 'ashare'
+                  ? t('executor.ticket.lotSize', { size: model.lotSize })
+                  : t('executor.ticket.tickSize', { tick: model.tickSize, unit: model.priceUnit });
+              })()}</span>
             </span>
             {quickEnabled ? (
               <span className="dsh-invest-ticket-quick" data-ticket-quick>

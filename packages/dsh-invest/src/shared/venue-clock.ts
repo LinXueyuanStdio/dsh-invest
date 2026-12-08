@@ -33,6 +33,8 @@ export interface VenueClock {
   readonly sessions: readonly VenueSession[];
   /** 扩展时段（盘前/盘后）；缺省表示没有扩展时段。 */
   readonly extended?: readonly VenueSession[];
+  /** 集合竞价时段；市价单不参与，限价单可挂。 */
+  readonly auctions?: readonly VenueSession[];
   /** 额外休市日 `YYYY-MM-DD`（按 `timezone` 的当地日期）。 */
   readonly holidays?: readonly string[];
 }
@@ -148,10 +150,13 @@ export function normalizeVenueClock(value: unknown): VenueClock | undefined {
   if (timezone === undefined || sessions === undefined) return undefined;
   const extended = record['extended'] === undefined ? undefined : normalizeSessions(record['extended']);
   if (record['extended'] !== undefined && extended === undefined) return undefined;
+  const auctions = record['auctions'] === undefined ? undefined : normalizeSessions(record['auctions']);
+  if (record['auctions'] !== undefined && auctions === undefined) return undefined;
   return {
     timezone,
     sessions,
     ...(extended === undefined ? {} : { extended }),
+    ...(auctions === undefined ? {} : { auctions }),
     holidays: normalizeHolidays(record['holidays']),
   };
 }
@@ -170,6 +175,7 @@ function spanOf(sessions: readonly VenueSession[]): { start: number; end: number
 /** 连续市场的字面量：一段 `00:00–24:00` 且没有扩展/假期。 */
 function isContinuous(clock: VenueClock): boolean {
   if (clock.extended !== undefined && clock.extended.length > 0) return false;
+  if (clock.auctions !== undefined && clock.auctions.length > 0) return false;
   if ((clock.holidays?.length ?? 0) > 0) return false;
   if (clock.sessions.length !== 1) return false;
   const only = clock.sessions[0]!;
