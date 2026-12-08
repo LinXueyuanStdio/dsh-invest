@@ -12,9 +12,10 @@ import type {
   HistoryFacet,
   HistoryQuery,
   OrderIntent,
+  PaperMarketRef,
   TradingAccount,
 } from 'dsh-invest';
-import { createInfowayPaperExecutor } from '../src/host/paper.ts';
+import { createInfowayCnPaperExecutor, createInfowayPaperExecutor } from '../src/host/paper.ts';
 import { infowayExecutionFacet } from '../src/host/execution.ts';
 import { venueSpecOf } from '../src/shared/markets.ts';
 
@@ -408,5 +409,39 @@ describe('infoway.cn 的 A 股规则', () => {
     const snapshot = await (executor as unknown as { snapshotExecutorSession: (a: TradingAccount, s: string) => Promise<{ positions: readonly unknown[] }> })
       .snapshotExecutorSession(accountOf(), 's1');
     expect(snapshot.positions[0]).toMatchObject({ instrument: { venue: 'infoway.cn', ticker: '600519.SH' }, qty: 100, sellableQty: 0 });
+  });
+});
+
+
+describe('Infoway A 股纸面盘交易时段', () => {
+  it('闭市时把交易所时钟查询带给 cash-paper，并拒市价单', async () => {
+    const seen: PaperMarketRef[] = [];
+    const history = historyOf([bar(1500)]);
+    const scope = scopeOf(history) as ExecutorScope & { paper?: Record<string, unknown> };
+    scope.paper = {
+      bar: async () => undefined,
+      instrument: async () => undefined,
+      funding: async () => [],
+      session: async (query: PaperMarketRef) => {
+        seen.push(query);
+        return { open: false };
+      },
+    };
+    const executor = createInfowayCnPaperExecutor({
+      scope,
+      id: 'paper:infoway.cn:stock',
+      venue: 'infoway.cn',
+      marketType: 'stock',
+      history,
+      label: { zh: 'A 股', en: 'A-shares' },
+      now: () => T,
+    });
+    const cnAccount = { ...accountOf(), executorId: 'paper:infoway.cn:stock' };
+    await expect(executor.place(marketIntent({
+      instrument: { venue: 'infoway.cn', ticker: '600519.SH' },
+      qty: 100,
+      referencePrice: 1500,
+    }), cnAccount)).rejects.toThrow(/market-closed/);
+    expect(seen[0]).toMatchObject({ venue: 'infoway.cn', marketType: 'stock', ticker: '600519.SH' });
   });
 });

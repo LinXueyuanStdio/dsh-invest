@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { ExecutorScope, OrderIntent, PaperBar, PaperBarQuery, TradingAccount } from 'dsh-invest';
+import type { ExecutorScope, OrderIntent, PaperBar, PaperBarQuery, PaperMarketRef, TradingAccount } from 'dsh-invest';
 import type { TencentPaperExecutor } from '../src/host/tencent-paper.ts';
 import { tencentManifests } from '../src/shared/manifest.ts';
 
@@ -371,5 +371,28 @@ describe('Tencent paper 执行器', () => {
     const sell = await ex.place(intent({ clientOrderId: 'c2', side: 'sell', instrument: { venue: 'tencent.hk', ticker: 'hk00700' }, qty: 100, referencePrice: 300 }), account());
     // 30000 × 0.03% = 9；印花税 30；过户费 0。
     expect(sell.feeNotional).toBeCloseTo(9 + 30, 8);
+  });
+});
+
+
+describe('Tencent paper 交易时段', () => {
+  it('把行情时钟查询带给 cash-paper，闭市时拒市价单', async () => {
+    const seen: PaperMarketRef[] = [];
+    const base = scope({ 'stock:sh600519': 10 });
+    const closed = {
+      ...base,
+      paper: {
+        ...base.paper!,
+        session: async (query: PaperMarketRef) => {
+          seen.push(query);
+          return { open: false, nextOpenAt: T0 + DAY };
+        },
+      },
+    } as ExecutorScope;
+    const ex = paperOf('tencent', 'stock', closed);
+    await expect(ex.place(intent(), account())).rejects.toThrow(/market-closed/);
+    expect(seen[0]).toMatchObject({
+      venue: 'tencent', marketType: 'stock', exchange: 'sh', ticker: '600519',
+    });
   });
 });
