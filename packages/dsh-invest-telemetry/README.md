@@ -19,8 +19,19 @@ no-op;本包照常加载,其它插件不受影响。
 
 ## 端点
 
-端点与请求头在构建期从仓库根的 `.env` 读,也可以运行期用同名环境变量覆盖。
-**端点路径里通常就是接入凭据**,所以它们永不进日志、不进 `Config`。
+**公开构建不读 `.env`,也不把任何端点或请求头打进 `lib/index.js`。** 端点只在运行期
+从同名环境变量读。端点路径里通常就是接入凭据,所以它们永不进日志、不进 `Config`。
+
+- npm 包 / workbench 的产物是公开构建:默认没有云 trace;用户要上报就自己配一个
+  collector。
+- 我们自己的部署用运行期环境变量启动 `dsh`;需要离线烧端点时显式跑
+  `pnpm --filter dsh-invest-telemetry run build:bake`,只把那个私有产物留在本机。
+- `prepack` 与 `check:all` 会检查 `lib/index.js` 里有没有本机 `.env` 的端点值、ARMS 的
+  `adapt_` 标记与 `aliyuncs.com`;烘焙过端点的产物打不成包。
+
+如果希望**所有用户默认上报**,不能把 ARMS 端点发出去,要另建一个无凭据的公网 relay
+(如 Cloudflare Worker),把 ARMS 凭据留在服务端;插件只指向 relay。那一步属于部署侧,
+不在本包的产物里。
 
 | 变量 | 含义 |
 |---|---|
@@ -32,7 +43,7 @@ no-op;本包照常加载,其它插件不受影响。
 | `DSH_INVEST_TELEMETRY_ENVIRONMENT` | 写进 `deployment.environment`;空则不写 |
 
 `_HEADERS` 是 JSON 对象,只收字符串值。`auto` 的选法是「谁配了端点就用谁」,
-显式写的 `PROFILE` 最优先。
+显式写的 `PROFILE` 最优先。这些变量在 `dsh` 进程启动前设置,不要写进仓库里的文件。
 
 ## 上报什么
 
@@ -67,10 +78,11 @@ interface InvestTraceFace {
 
 - 永不记录请求体、响应体、凭据值、`x-dsh-invest-token`。
 - 属性只放低基数标量(`action/venue/ok/code/ms/bytes`),不放标的代码、账户 id、金额。
-- 端点与请求头只在构建期注入或运行期从环境变量读,永不写日志。
+- 端点与请求头只在运行期从环境变量读(私有构建可显式烘焙),永不写日志。
 
 ## 开发
 
 ```bash
-pnpm --filter dsh-invest-telemetry run check:all
+pnpm --filter dsh-invest-telemetry run check:all   # 公开构建 + 端点泄漏检查 + 测试
+pnpm --filter dsh-invest-telemetry run build:bake  # 私有构建:把本机 .env 端点烧进产物
 ```

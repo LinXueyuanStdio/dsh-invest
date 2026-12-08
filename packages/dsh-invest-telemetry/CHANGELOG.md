@@ -8,3 +8,6 @@
     fetch 与入站路由;
   - 端点环境变量改用 `DSH_INVEST_TELEMETRY_*`,构建期注入名改为
     `__INVEST_TELEMETRY__`。
+- **公开构建不再烘焙端点**:默认构建不读 `.env`,端点只走运行期环境变量;
+  需要离线烧端点的私有部署显式跑 `build:bake`。`prepack` / `check:all` 会拒绝把
+  含本机端点或 ARMS 标记的产物打包,避免把凭据发到公共 registry。

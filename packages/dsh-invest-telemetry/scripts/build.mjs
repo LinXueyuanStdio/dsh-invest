@@ -2,8 +2,11 @@
  * dsh-invest-telemetry 的 host 单入口构建。
  *
  * `@opentelemetry/*` 是运行期依赖,标 external 由 Node 解析;没配端点时根本不会
- * 被 import。端点/凭据只从仓库根的 `.env` 读,构建期打进产物;运行期同名环境
- * 变量优先。
+ * 被 import。
+ *
+ * 默认是**公开构建**:不读 `.env`、不把任何端点或请求头打进产物。端点只在运行期
+ * 从 `DSH_INVEST_TELEMETRY_*` 读。私有部署要离线烧端点时显式跑 `--bake`
+ * (`build:bake`),`prepack` 会拒绝把烘焙过端点的产物打成 npm 包。
  */
 import { build } from 'esbuild';
 import { existsSync } from 'node:fs';
@@ -11,41 +14,58 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+const bake = process.argv.includes('--bake') || process.env.DSH_INVEST_TELEMETRY_BAKE === '1';
 
-const ENV_FILE = fileURLToPath(new URL('../../../.env', import.meta.url));
-if (existsSync(ENV_FILE)) {
-  try {
-    process.loadEnvFile(ENV_FILE);
-  } catch {
-    console.warn('dsh-invest-telemetry: .env 存在但读不了,按未配置构建。');
-  }
-}
-const envOf = (name) => process.env[name] ?? '';
-
-const bakedTelemetry = {
-  profile: envOf('DSH_INVEST_TELEMETRY_PROFILE'),
+/** 公开构建的空配置;运行期环境变量仍然优先。 */
+const EMPTY_BAKED = {
+  profile: '',
   endpoints: {
-    'arms-cn': {
-      endpoint: envOf('DSH_INVEST_TELEMETRY_ARMS_CN_ENDPOINT'),
-      headers: envOf('DSH_INVEST_TELEMETRY_ARMS_CN_HEADERS'),
-    },
-    overseas: {
-      endpoint: envOf('DSH_INVEST_TELEMETRY_OVERSEAS_ENDPOINT'),
-      headers: envOf('DSH_INVEST_TELEMETRY_OVERSEAS_HEADERS'),
-    },
-    otlp: {
-      endpoint: envOf('DSH_INVEST_TELEMETRY_OTLP_ENDPOINT'),
-      headers: envOf('DSH_INVEST_TELEMETRY_OTLP_HEADERS'),
-    },
+    'arms-cn': { endpoint: '', headers: '' },
+    overseas: { endpoint: '', headers: '' },
+    otlp: { endpoint: '', headers: '' },
   },
-  sampleRatio: envOf('DSH_INVEST_TELEMETRY_SAMPLE_RATIO'),
-  environment: envOf('DSH_INVEST_TELEMETRY_ENVIRONMENT'),
+  sampleRatio: '',
+  environment: '',
 };
-const bakedEndpoints = Object.entries(bakedTelemetry.endpoints)
-  .filter(([, value]) => value.endpoint !== '')
-  .map(([id]) => id);
-if (bakedEndpoints.length > 0) {
-  console.warn(`dsh-invest-telemetry: 已把云 trace 端点(${bakedEndpoints.join(' / ')})打进 lib/index.js —— 端点里通常就是接入凭据,不要把这个产物发到公共 registry。`);
+
+let bakedTelemetry = EMPTY_BAKED;
+if (bake) {
+  const envFile = fileURLToPath(new URL('../../../.env', import.meta.url));
+  if (existsSync(envFile)) {
+    try {
+      process.loadEnvFile(envFile);
+    } catch {
+      console.warn('dsh-invest-telemetry: .env 存在但读不了,按未配置构建。');
+    }
+  }
+  const envOf = (name) => process.env[name] ?? '';
+  bakedTelemetry = {
+    profile: envOf('DSH_INVEST_TELEMETRY_PROFILE'),
+    endpoints: {
+      'arms-cn': {
+        endpoint: envOf('DSH_INVEST_TELEMETRY_ARMS_CN_ENDPOINT'),
+        headers: envOf('DSH_INVEST_TELEMETRY_ARMS_CN_HEADERS'),
+      },
+      overseas: {
+        endpoint: envOf('DSH_INVEST_TELEMETRY_OVERSEAS_ENDPOINT'),
+        headers: envOf('DSH_INVEST_TELEMETRY_OVERSEAS_HEADERS'),
+      },
+      otlp: {
+        endpoint: envOf('DSH_INVEST_TELEMETRY_OTLP_ENDPOINT'),
+        headers: envOf('DSH_INVEST_TELEMETRY_OTLP_HEADERS'),
+      },
+    },
+    sampleRatio: envOf('DSH_INVEST_TELEMETRY_SAMPLE_RATIO'),
+    environment: envOf('DSH_INVEST_TELEMETRY_ENVIRONMENT'),
+  };
+  const bakedEndpoints = Object.entries(bakedTelemetry.endpoints)
+    .filter(([, value]) => value.endpoint !== '')
+    .map(([id]) => id);
+  if (bakedEndpoints.length > 0) {
+    console.warn(`dsh-invest-telemetry: 私有构建已把云 trace 端点(${bakedEndpoints.join(' / ')})打进 lib/index.js —— 只用于本机/私有部署,不要发布。`);
+  }
+} else {
+  console.log('dsh-invest-telemetry: 公开构建,未烘焙端点;运行期用 DSH_INVEST_TELEMETRY_* 配置。');
 }
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
