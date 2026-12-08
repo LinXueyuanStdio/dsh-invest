@@ -121,7 +121,15 @@ describe('价格预警路由', () => {
     expect(updated.status).toBe(200);
     expect(JSON.parse(updated.body)).toMatchObject({ value: { record: { title: '改名' } } });
 
-    const before = JSON.parse(updated.body) as { value: { record: { updatedAt: string } } };
+    const retargeted = response();
+    await handleScheduleRoute(request('PATCH', `${base}/alerts/${id}`, {
+      agentSessionIds: ['sess-2'],
+      expectedUpdatedAt: (JSON.parse(updated.body) as { value: { record: { updatedAt: string } } }).value.record.updatedAt,
+    }), retargeted, deps(service));
+    expect(retargeted.status).toBe(200);
+    expect(JSON.parse(retargeted.body)).toMatchObject({ value: { record: { agentSessionIds: ['sess-2'] } } });
+
+    const before = JSON.parse(retargeted.body) as { value: { record: { updatedAt: string } } };
     const paused = response();
     await handleScheduleRoute(request('POST', `${base}/alerts/${id}/pause`, { expectedUpdatedAt: before.value.record.updatedAt }), paused, deps(service));
     expect(JSON.parse(paused.body)).toMatchObject({ value: { record: { enabled: false } } });

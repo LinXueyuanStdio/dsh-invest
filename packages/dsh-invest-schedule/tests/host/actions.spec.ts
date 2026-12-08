@@ -57,6 +57,20 @@ describe('me.schedule.event-alert.* 动作', () => {
     ) as { payload: { spec: { agentSessionIds?: readonly string[] } } };
     expect(explicit.payload.spec.agentSessionIds).toEqual([]);
 
+    // 更新时不带目标：保留原目标，不清空。
+    const kept = await actions.get('me.schedule.event-alert.update')?.run({
+      id: created.id,
+      payload: { spec: { title: '改名', query: '测试', every: 60_000, lookbackMs: 3_600_000 } },
+    }) as { payload: { spec: { agentSessionIds?: readonly string[] } } };
+    expect(kept.payload.spec.agentSessionIds).toEqual(['sess-1']);
+
+    // 显式空数组才清空。
+    const cleared = await actions.get('me.schedule.event-alert.update')?.run({
+      id: created.id,
+      payload: { spec: { title: '改名', query: '测试', every: 60_000, lookbackMs: 3_600_000, agentSessionIds: [] } },
+    }) as { payload: { spec: { agentSessionIds?: readonly string[] } } };
+    expect(cleared.payload.spec.agentSessionIds).toEqual([]);
+
     const updated = await actions.get('me.schedule.event-alert.update')?.run({ id: created.id, workspace: null }) as { workspace?: string };
     expect(updated.workspace).toBeUndefined();
     dispose();

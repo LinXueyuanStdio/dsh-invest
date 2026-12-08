@@ -276,7 +276,7 @@
           <thead><tr><th>handler</th><th>来源</th><th>说明</th></tr></thead>
           <tbody>
             <tr><td><code>event-alert</code></td><td>本包内置</td>
-              <td>事件提醒：订阅、取数、判定、命中与两种投递。payload = <code>{ spec, state? }</code>。</td></tr>
+              <td>事件提醒：订阅、取数、判定、命中与直接投递。payload = <code>{ spec, state? }</code>。</td></tr>
             <tr><td>下游注册的处理器</td><td><code>ctx.investScheduleTasks.registerHandler(id)</code></td>
               <td>payload 由插件自己定义；本包只校验 handler 已注册，不解释它的参数。</td></tr>
           </tbody>
@@ -812,7 +812,7 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
               保留最近 50 条。</p>
             <h3>命中</h3>
             <p>事件提醒的 hits：发生时点、标题（可点原文）、判定（关键词/模型/未判定）、
-              理由与投递回执（已记录/已投递/投递失败）。每任务保留最近 200 条。</p>
+              理由与每个目标的投递结果（已投递/未投递/失败）。每任务保留最近 200 条。</p>
           </div>
         </div>
         <p>底部动作：<b>立即执行</b>（不移动 <code>scheduledAt</code>）、<b>暂停/恢复</b>、<b>删除</b>（二次确认）。</p>
@@ -857,8 +857,8 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           </tbody>
         </table>
         <div class="note">
-          需要“现在发一句话给用户”时，动作应转向宿主的 schedule，而不是在这里造一个
-          <code>handler: "chat"</code>。本包的处理器名表里没有对话投递。
+          需要“现在发一句话给用户”时，把 agent 会话 id 放进 <code>agentSessionIds</code>；
+          不在这里造 <code>handler: "chat"</code>，处理器名表里也没有对话投递。
         </div>
       </section>
 

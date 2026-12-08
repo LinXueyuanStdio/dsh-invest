@@ -138,7 +138,6 @@ export const DICT_EN = {
   'error.load': 'Could not load: {message}',
 
   'sessionTargets.title': 'Delivery sessions',
-  'sessionTargets.hint': 'Leave empty to record only; offline and archived sessions are never delivered or woken.',
   'sessionTargets.empty': 'No sessions selected',
   'sessionTargets.pick': 'Choose sessions',
   'sessionTargets.done': 'Done',

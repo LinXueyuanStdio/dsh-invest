@@ -11,7 +11,7 @@ import type { ActionRegistry, ActionRunContext, InvestAction } from 'dsh-invest'
 import type { ScheduleService, ScheduleErrorCode } from './service.ts';
 import { ruleInputOf } from './rule-input.ts';
 import type { ScheduleFilter, ScheduleRuleInput, UpdateSchedulePatch } from '../shared/schedule.ts';
-import { EVENT_ALERT_HANDLER, eventAlertPayloadSchema } from '../shared/event-alert.ts';
+import { EVENT_ALERT_HANDLER, eventAlertPayloadSchema, eventTargetsOf } from '../shared/event-alert.ts';
 
 /** 能原样交给核心的动作码。 */
 type ActionCode =
@@ -56,6 +56,12 @@ function actionCodeOf(code: ScheduleErrorCode): ActionCode {
     default:
       return 'not-implemented';
   }
+}
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
 }
 
 /** 从动作参数里读 id。 */
@@ -119,6 +125,26 @@ function withDefaultTargets(
     : undefined;
   if (spec === undefined || spec['agentSessionIds'] !== undefined) return payload;
   return { ...payload, spec: { ...spec, agentSessionIds: [sessionId] } };
+}
+
+/**
+ * 更新 payload 时保留原投递目标：没带 agentSessionIds 就用当前任务的目标。
+ * @param next - 新 payload。
+ * @param current - 当前任务视图。
+ * @returns 补齐目标的 payload；没有 payload 时 undefined。
+ */
+function preserveTargets(
+  next: Readonly<Record<string, unknown>> | undefined,
+  current: { readonly payload: Readonly<Record<string, unknown>>; readonly sessionId?: string } | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  if (next === undefined) return undefined;
+  const spec = recordOf(next['spec']);
+  if (spec === undefined || spec['agentSessionIds'] !== undefined) return next;
+  const currentSpec = current === undefined ? undefined : eventAlertPayloadSchema.safeParse(current.payload);
+  const targets = currentSpec?.success === true
+    ? eventTargetsOf(currentSpec.data.spec, current?.sessionId)
+    : [];
+  return { ...next, spec: { ...spec, agentSessionIds: targets } };
 }
 
 /** 事件订阅没有单独的 timing：节奏就在 spec.every 里。 */
@@ -228,7 +254,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
         id: { type: 'string', description: 'Task id' },
         expectedUpdatedAt: { type: 'string', description: 'Last observed updatedAt for optimistic concurrency' },
         title: { type: 'string' },
-        payload: { type: 'object', description: 'Event subscription: { spec }; subjects = [{ venue, ticker, market?, assetClass?, family? }]' },
+        payload: { type: 'object', description: 'Event subscription: { spec: { title, query, every, lookbackMs, agentSessionIds?, ... } }; [] → record only; subjects = [{ venue, ticker, market?, assetClass?, family? }]' },
         timing: { type: 'object' },
         workspace: { type: ['string', 'null'], description: 'Absolute path; null clears to global' },
       },
@@ -244,13 +270,13 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
       const rawPayload = typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
         ? source['payload'] as Record<string, unknown>
         : undefined;
-      const nextPayload = rawPayload ?? current?.payload;
+      const nextPayload = preserveTargets(rawPayload, current) ?? current?.payload;
       const timing = nextPayload !== undefined
         ? eventTimingOf(nextPayload) ?? ruleInputOf(source['timing'])
         : ruleInputOf(source['timing']);
       const patch: UpdateSchedulePatch = {
         ...(typeof source['title'] === 'string' ? { title: source['title'] } : {}),
-        ...(rawPayload !== undefined ? { payload: rawPayload } : {}),
+        ...(rawPayload !== undefined ? { payload: preserveTargets(rawPayload, current) ?? rawPayload } : {}),
         ...(timing === undefined ? {} : { timing }),
         ...(source['workspace'] === null ? { workspace: null } : typeof source['workspace'] === 'string' ? { workspace: source['workspace'] } : {}),
       };

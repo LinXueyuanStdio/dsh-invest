@@ -214,18 +214,20 @@ mux 端口比 invest 服务晚到时会短暂重试。这个 toast 是**页面�
 
 事件提醒一组 `me.schedule.event-alert.{list,create,update,pause,resume,run,lastResult}`：
 `create` 只建 `event-alert` 任务，`payload = { spec }` 且节奏从 `spec.every` 推出；
-`workspace` 可选，`sessionId` 取自动作上下文；`update` 的 `workspace: null` 清成全局；
+`payload.spec.agentSessionIds` 是投递目标（省略时用动作上下文会话，`[]` 只记录）；
+任务上的 `sessionId` 记录创建它的会话。`update` 的 `workspace: null` 清成全局；
 `list` 只列事件提醒。动作只操作持久任务，不暴露 `declare` / `define`。
 
 价格预警一组 `me.schedule.price-alert.{list,create,update,pause,resume,remove,lastEvent}`；
-`create` / `update` 的 `agentSessionIds` 决定投递目标；省略时动作上下文会话作默认，
-显式空数组表示只记录命中。
+`create` 的 `agentSessionIds` 决定投递目标；省略时用动作上下文会话作默认，显式空数组
+表示只记录命中。`update` 省略时保留原目标，传 `[]` 或 `null` 清空。
 
 ## 路由
 
 `/dsh-invest-schedule/*`（loopback）：`GET/POST /tasks`、`GET/PATCH/DELETE /tasks/:id`、
 `POST /tasks/:id/{run,pause,resume}`、`GET/POST /alerts`、`GET/PATCH/DELETE /alerts/:id`、
-`POST /alerts/:id/{pause,resume}`、`GET /events`（SSE）、`GET /status`。
+`POST /alerts/:id/{pause,resume}`、`GET /events`（SSE）、`GET /status`、
+`GET /agent-sessions`（可绑定会话与在线/归档状态）。
 
 ## 已知限制
 

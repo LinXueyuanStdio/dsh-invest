@@ -86,6 +86,16 @@ describe('me.schedule.price-alert.*', () => {
     const resumed = await actions.get('me.schedule.price-alert.resume')?.run({ id: created.record.id }) as { record: { enabled: boolean } };
     expect(resumed.record.enabled).toBe(true);
 
+    const retargeted = await actions.get('me.schedule.price-alert.update')?.run({
+      id: created.record.id, agentSessionIds: ['sess-2', 'sess-3'],
+    }) as { record: { agentSessionIds?: readonly string[] } };
+    expect(retargeted.record.agentSessionIds).toEqual(['sess-2', 'sess-3']);
+
+    const cleared = await actions.get('me.schedule.price-alert.update')?.run({
+      id: created.record.id, agentSessionIds: [],
+    }) as { record: { agentSessionIds?: readonly string[] } };
+    expect(cleared.record.agentSessionIds).toEqual([]);
+
     const removed = await actions.get('me.schedule.price-alert.remove')?.run({ id: created.record.id }) as { deleted: boolean };
     expect(removed.deleted).toBe(true);
     dispose();
