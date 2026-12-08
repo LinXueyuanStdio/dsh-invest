@@ -507,7 +507,7 @@ describe('启动', () => {
       url: 'https://x.test/api/otlp/traces',
       headers: { authorization: 'Bearer t' },
     });
-    expect(typeof exported[0].agentFactory).toBe('function');
+    expect(typeof exported[0]?.agentFactory).toBe('function');
     await handle?.shutdown();
     expect(shutdowns).toBe(1);
   });
