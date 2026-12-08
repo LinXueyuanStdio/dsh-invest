@@ -53,6 +53,9 @@ import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
 import { InvestToastHost } from './components/toast-host.tsx';
 import { outboxStore, startOutbox } from './outbox/singleton.ts';
+import { OUTBOX_PAGE } from './outbox/constants.ts';
+import { OutboxPage } from './outbox/page.tsx';
+import { setOutboxPageOpener } from './outbox/open.ts';
 import { showDetailToast } from './notifications.ts';
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
@@ -485,6 +488,30 @@ export function apply(ctx: ClientCtx): void {
       t: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
     }),
   });
+  /*
+   * 消息中心是宿主页面栈里的一页，不是模态：Bell 与图表「提醒」只调
+   * `openOutbox()`，返回/Esc/浏览器后退都由页面栈负责。
+   */
+  ctx.effect(() => {
+    const disposePage = pages.register({
+      kind: OUTBOX_PAGE,
+      title: (_params, env) => env.t('outbox.title'),
+      component: OutboxPage,
+    });
+    const clearOpener = setOutboxPageOpener(() => {
+      if (pages.top()?.kind === OUTBOX_PAGE) return true;
+      try {
+        pages.open({ kind: OUTBOX_PAGE, params: {} });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    return () => {
+      clearOpener();
+      disposePage();
+    };
+  }, 'dsh-invest: outbox page');
   /*
    * 页面栈接浏览器历史：手机的系统返回（Android 返回手势/实体键、iOS 边缘）
    * 走的是历史后退，不接这条桥就只能退出页面。没有 window 的环境（verify）里
@@ -1345,10 +1372,9 @@ export type { ToastItem, ToastKind, ToastRequest } from './notifications.ts';
  * 消息中心：首页右上角与图表页顶栏共用同一个弹窗与 store。子插件也可以从这里
  * 取 `outboxStore()` 订阅未读，但发布消息应走 `ctx.investOutbox`（宿主半）。
  */
-export { OutboxDialog } from './outbox/dialog.tsx';
-export type { OutboxDialogProps } from './outbox/dialog.tsx';
 export { OutboxPanel } from './outbox/panel.tsx';
 export type { OutboxFilter, OutboxPanelProps } from './outbox/panel.tsx';
+export { openOutbox } from './outbox/open.ts';
 export { outboxStore, startOutbox } from './outbox/singleton.ts';
 export { useOutbox, useOutboxUnread } from './outbox/hooks.ts';
 export type { OutboxSnapshot } from './outbox/store.ts';

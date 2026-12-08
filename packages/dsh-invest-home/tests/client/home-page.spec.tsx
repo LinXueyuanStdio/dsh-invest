@@ -89,6 +89,7 @@ function render(options: {
   slots?: SlotsLike;
   registry?: ReturnType<typeof createInvestHomeRegistry>;
   report?: (event: string, fields: Record<string, string | number | boolean>) => void;
+  openMessages?: () => boolean;
 } = {}): Mounted {
   mounted = mount(createElement(HomePage, {
     slots: options.slots ?? makeSlots().slots,
@@ -96,6 +97,7 @@ function render(options: {
     localeSource: createLocaleSource(),
     locale: 'en',
     ...(options.report === undefined ? {} : { report: options.report }),
+    ...(options.openMessages === undefined ? {} : { openMessages: options.openMessages }),
   }));
   return mounted;
 }
@@ -273,13 +275,15 @@ describe('搜索与消息', () => {
     expect(view.text()).toContain('search=;');
   });
 
-  it('消息给空态的弹窗,而不是把 tab 条推走', async () => {
-    const view = render();
+  it('消息压一页到宿主页面栈,而不是把 tab 条推走', async () => {
+    const openMessages = vi.fn(() => true);
+    const view = render({ openMessages });
     await flush();
     const stripTop = () => view.query('.dsh-invest-home-stick')?.getBoundingClientRect().top ?? 0;
     const before = stripTop();
     await click(view, '[aria-label="Messages"]');
-    expect(dialogText()).toContain('No new messages');
+    expect(openMessages).toHaveBeenCalledTimes(1);
+    expect(dialog()).toBeNull();
     expect(view.query('.dsh-invest-home-stick')?.getBoundingClientRect().top ?? 0).toBe(before);
   });
 

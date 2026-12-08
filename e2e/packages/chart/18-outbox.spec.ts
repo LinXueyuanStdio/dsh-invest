@@ -11,7 +11,7 @@ import { expect, test } from '@playwright/test';
 import { openChartTabs } from '../../support/chart.ts';
 
 test.describe('US-94 图表页提醒入口', () => {
-  test('顶栏铃铛打开消息中心,并能在 Esc 后关闭', async ({ page }, testInfo) => {
+  test('顶栏铃铛把消息页压进宿主页面栈,返回键关掉', async ({ page }, testInfo) => {
     test.slow();
     await openChartTabs(page);
     await expect(page.locator('.dsh-invest-chart-canvas .vela-workspace')).toBeVisible({ timeout: 20_000 });
@@ -29,13 +29,14 @@ test.describe('US-94 图表页提醒入口', () => {
     await expect(alerts).toHaveCount(1, { timeout: 10_000 });
     await alerts.click();
 
-    const panel = page.getByTestId('outbox-panel');
+    const pageStack = page.locator('.dsh-invest-page-stack');
+    const panel = page.getByTestId('outbox-page');
     await expect(panel).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByRole('dialog')).toContainText(/^(Messages|消息)/);
+    await expect(pageStack).toContainText(/^(Messages|消息)/);
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('chart-outbox.png') });
 
-    await page.keyboard.press('Escape');
+    await page.locator('.dsh-invest-page-back').click();
     await expect(panel).toBeHidden();
   });
 });
