@@ -683,9 +683,7 @@ export interface TraceSdk {
   readonly OTLPTraceExporter: new (options: {
     url: string;
     headers?: Record<string, string>;
-    keepAlive?: boolean;
-    httpAgent?: unknown;
-    httpsAgent?: unknown;
+    agentFactory?: (protocol: string) => Promise<unknown> | unknown;
   }) => unknown;
   readonly TraceIdRatioBasedSampler: new (ratio: number) => unknown;
   readonly ParentBasedSampler: new (options: { root: unknown }) => unknown;
@@ -767,22 +765,19 @@ export interface StartTraceOptions {
  */
 function createExporter(sdk: TraceSdk, destination: TraceDestination): unknown {
   switch (destination.protocol) {
-    case 'otlp-http-protobuf': {
+    case 'otlp-http-protobuf':
       /*
-       * 显式 agent 而不是让 exporter 用默认 agent:Node 的 env-proxy agent 在部分
-       * 版本里会让导出请求挂到超时;这里用 keepAlive=false 的直连 agent,导出更稳。
+       * 显式 agentFactory:默认 agent 用 keepAlive,Node 的 env-proxy agent 在部分
+       * 版本里会让导出请求挂到超时;这里每次新建直连连接,导出更稳。
        */
-      const endpoint = new URL(destination.endpoint);
-      const agent = endpoint.protocol === 'https:'
-        ? { httpsAgent: new https.Agent({ keepAlive: false }) }
-        : { httpAgent: new http.Agent({ keepAlive: false }) };
       return new sdk.OTLPTraceExporter({
         url: destination.endpoint,
         headers: destination.headers,
-        keepAlive: false,
-        ...agent,
+        agentFactory: async (protocol) => {
+          const module = protocol === 'http:' ? await import('node:http') : await import('node:https');
+          return new module.Agent({ keepAlive: false });
+        },
       });
-    }
   }
 }
 
