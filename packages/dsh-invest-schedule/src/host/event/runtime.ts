@@ -39,6 +39,9 @@ import {
   type EventSource,
 } from './sources.ts';
 
+/** 与核心 outbox 的 title 上限一致；宿主半不能运行期 import 核心，只能自己留一份。 */
+const OUTBOX_TITLE_LIMIT = 200;
+
 /** `ctx.llm` 的最小面。 */
 export interface EventLlmLike {
   listProviders(): Array<{ readonly id: string; readonly name?: string }>;
@@ -516,7 +519,9 @@ export class EventWatchRuntime {
         outbox.push({
           kind: 'event-alert',
           severity: 'warning',
-          title: one.candidate.title,
+          title: one.candidate.title.length > OUTBOX_TITLE_LIMIT
+            ? `${one.candidate.title.slice(0, OUTBOX_TITLE_LIMIT - 1)}…`
+            : one.candidate.title,
           body: [`${zh ? '订阅' : 'Watch'} ${spec.title}`, summary.length > 120 ? `${summary.slice(0, 119)}…` : summary]
             .filter((part) => part !== '')
             .join(' · '),
