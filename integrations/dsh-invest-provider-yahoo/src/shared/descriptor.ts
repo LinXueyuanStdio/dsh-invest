@@ -10,7 +10,7 @@
 /** 插件名（宿主 loader 诊断用，必须与包名一致）。 */
 export const PLUGIN_NAME = 'dsh-invest-provider-yahoo';
 
-/** 数据源 id；三个 venue 共用。 */
+/** 数据源 id；股票与指数 venue 共用。 */
 export const SOURCE_ID = 'yahoo';
 
 /** 图表端点。 */
@@ -37,12 +37,14 @@ export const PAGE_SIZE = 5000;
 export const SOURCE_LABEL = { zh: 'Yahoo Finance', en: 'Yahoo Finance' } as const;
 
 export const SOURCE_DESCRIPTION = {
-  zh: 'Yahoo 图表接口（免 Key）：美股 / 港股 / A 股的分钟与日线',
-  en: 'Yahoo chart endpoint (no key): US / HK / China intraday and daily candles',
+  zh: 'Yahoo 图表接口（免 Key）：美股 / 港股 / A 股 / 日股 / 韩股 / 台股 / 印度股的分钟与日线',
+  en: 'Yahoo chart endpoint (no key): US / HK / China / Japan / Korea / Taiwan / India intraday and daily candles',
 } as const;
 
-/** 三个 venue 的 id。 */
-export const VENUE_IDS = ['yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.index'] as const;
+/** venue id。 */
+export const VENUE_IDS = [
+  'yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.jp', 'yahoo.kr', 'yahoo.tw', 'yahoo.in', 'yahoo.index',
+] as const;
 
-/** 一个市场。 */
-export type YahooMarket = 'us' | 'hk' | 'cn';
+/** 一个股票市场。 */
+export type YahooMarket = 'us' | 'hk' | 'cn' | 'jp' | 'kr' | 'tw' | 'in';

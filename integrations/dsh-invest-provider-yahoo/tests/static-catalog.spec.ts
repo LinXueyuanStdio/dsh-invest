@@ -22,6 +22,10 @@ const CASES: readonly Case[] = [
   { venue: 'yahoo.us', market: 'us', minRows: 60, known: ['AAPL', 'BRK-B', 'MSTR'] },
   { venue: 'yahoo.hk', market: 'hk', minRows: 45, known: ['0700.HK', '9988.HK', '0939.HK'] },
   { venue: 'yahoo.cn', market: 'cn', minRows: 70, known: ['600519.SS', '000001.SZ', '300750.SZ'] },
+  { venue: 'yahoo.jp', market: 'jp', minRows: 5, known: ['7203.T', '6758.T'] },
+  { venue: 'yahoo.kr', market: 'kr', minRows: 5, known: ['005930.KS', '000660.KS'] },
+  { venue: 'yahoo.tw', market: 'tw', minRows: 5, known: ['2330.TW', '2317.TW'] },
+  { venue: 'yahoo.in', market: 'in', minRows: 5, known: ['RELIANCE.NS', 'INFY.NS'] },
 ];
 
 describe('静态 catalog', () => {

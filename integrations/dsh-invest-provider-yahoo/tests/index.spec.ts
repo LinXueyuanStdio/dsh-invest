@@ -23,7 +23,7 @@ describe('插件入口', () => {
     apply(ctx as never);
     expect(effects).toBe(1);
     expect(batches).toHaveLength(1);
-    expect(batches[0]!.map((one) => one.plugin)).toEqual([name, name, name, name]);
+    expect(batches[0]!.map((one) => one.plugin)).toEqual([name, name, name, name, name, name, name, name]);
     expect(inject).toEqual(['invest']);
   });
 });
