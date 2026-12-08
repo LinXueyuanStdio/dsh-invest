@@ -1,13 +1,13 @@
-/** 日志的 23 个事件组，顺序即 spec §09 的分类树顺序。 */
+/** 日志的 24 个事件组，顺序即 spec §09 的分类树顺序。 */
 export const EXECUTOR_EVENT_GROUPS = [
   'session', 'link', 'scheduler', 'trigger', 'cycle', 'market', 'inject', 'agent',
   'action', 'policy', 'risk', 'approval', 'venue', 'order', 'fill', 'book',
-  'reconcile', 'error', 'checkpoint', 'log', 'title', 'strategy', 'account',
+  'reconcile', 'error', 'checkpoint', 'log', 'title', 'strategy', 'script', 'account',
 ] as const;
 
 export type ExecutorEventGroup = (typeof EXECUTOR_EVENT_GROUPS)[number];
 
-/** 日志的 71 个一等事件类型。 */
+/** 日志的 73 个一等事件类型。 */
 export const EXECUTOR_EVENT_TYPES = [
   'session/created', 'session/started', 'session/stopped', 'session/failed', 'session/recovered',
   'link/agent-opened', 'link/agent-closed', 'link/account-opened', 'link/account-closed',
@@ -35,6 +35,7 @@ export const EXECUTOR_EVENT_TYPES = [
   'log/repaired',
   'title/title',
   'strategy/revision',
+  'script/written', 'script/removed',
   'account/config',
 ] as const;
 

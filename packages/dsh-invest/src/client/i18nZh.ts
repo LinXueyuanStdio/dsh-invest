@@ -614,7 +614,7 @@ export const DICT_ZH = {
   'trading.files.openUnavailable': '这个宿主不能在侧栏打开文件。',
   'trading.files.openFailed': '打开失败：{message}',
   'trading.signal.tabs': '策略文件',
-  'trading.signal.empty': '还没有 signal.pine。让 agent 用 strategy.signal.set 写一段 Pine，宿主会按收盘 K 线产生信号。',
+  'trading.signal.empty': '还没有 signal.pine；新建执行会话时作为初始脚本。',
   'trading.signal.meta': '周期 {timeframe} · 取“{plot}”线',
   'trading.signal.error': 'signal.pine 读取失败:{message}',
   'trading.signal.unavailable': '当前宿主没有读取信号脚本的接口。',

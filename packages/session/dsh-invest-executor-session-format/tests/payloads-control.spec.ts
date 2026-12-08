@@ -180,6 +180,24 @@ test('market watch events carry watchId plus mode/reason/skipped', () => {
   bad('market/gap', { from: 1, to: 2, missingBars: '3' }, 'missingBars');
 });
 
+test('script events carry the body and its revision', () => {
+  const script = {
+    scriptId: 'scr_1', revision: 1, body: 'plot(close > 1 ? 1 : 0, title="signal")\n',
+    timeframe: '1', plot: 'signal', digest: 'd1', chars: 40, origin: 'agent',
+  };
+  ok('script/written', script);
+  ok('script/written', { ...script, title: '突破', strategyId: 'strat_1' });
+  ok('script/removed', { scriptId: 'scr_1' });
+
+  bad('script/written', { ...script, body: '' }, 'body');
+  bad('script/written', { ...script, body: 'x'.repeat(20_001) }, 'body');
+  bad('script/written', { ...script, revision: -1 }, 'revision');
+  bad('script/written', { ...script, origin: '' }, 'origin');
+  bad('script/written', { ...script, chars: 1.5 }, 'chars');
+  bad('script/written', { ...script, script: 'plot(close)' }, 'script');
+  bad('script/removed', {}, 'scriptId');
+});
+
 test('evidence and definition errors start with their own path', () => {
   const evidence = caught(() => {
     assertControlPayload('trigger/fired', {
@@ -193,8 +211,8 @@ test('evidence and definition errors start with their own path', () => {
   expect(String((definition as Error).message).startsWith('invalid-event: defined.definition')).toBe(true);
 });
 
-test('covers exactly the catalog types of the six control groups', () => {
-  const groups: ReadonlySet<string> = new Set(['session', 'link', 'scheduler', 'trigger', 'cycle', 'market']);
+test('covers exactly the catalog types of the seven control groups', () => {
+  const groups: ReadonlySet<string> = new Set(['session', 'link', 'scheduler', 'trigger', 'cycle', 'market', 'script']);
   const catalog = EXECUTOR_EVENT_TYPES.filter((type) => groups.has(groupOf(type)));
   expect([...CONTROL_PAYLOAD_TYPES].sort()).toEqual([...catalog].sort());
   for (const type of catalog) {

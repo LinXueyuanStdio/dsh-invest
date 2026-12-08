@@ -258,6 +258,7 @@ provider 可注册自己的 `paper` / `testnet` / `live`，如 Binance 的 venue
 
 3. **策略的载体是什么** —— ✅ **方向已落地：先数据，代码形态未做**。
    数据形态是 `strategies/<slug>/strategy.md`（给人和 agent 读的策略正文）+
-   `signal.pine` / `signal.json`（可执行信号脚本，由 `investIndicatorEngines` 执行），
+   `signal.pine` / `signal.json`（策略模板；新建执行会话时复制成会话内 `strategy-signal`
+   脚本，由会话的 Pine 求值器执行，引擎来自 `investIndicatorEngines`），
    位置在 [`host/trading/`](../../packages/dsh-invest/src/host/trading/)。代码形态的策略
    （子插件注册 `decide()`）仍是超集，**没有实现**；AI 生成落在数据形态上。

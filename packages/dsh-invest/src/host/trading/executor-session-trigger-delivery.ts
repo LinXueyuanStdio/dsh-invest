@@ -43,6 +43,28 @@ function targetOf(input: TriggerDeliveryInput): { kind: KindId; key: unknown } |
   return { kind, key };
 }
 
+/** market.pine 的正文：脚本、状态、值与 bar；不带参数矩阵。 */
+function pineTextOf(input: TriggerDeliveryInput): string {
+  const params = input.definition.params;
+  const evidence = input.fire.evidence ?? {};
+  const script = textOf(params['scriptId']) ?? 'pine';
+  const revision = typeof evidence['scriptRevision'] === 'number' ? ` rev ${String(evidence['scriptRevision'])}` : '';
+  const state = evidence['state'] === 'long' ? '多' : evidence['state'] === 'short' ? '空' : '平';
+  const value = typeof evidence['value'] === 'number' ? `值 ${String(evidence['value'])}` : undefined;
+  const close = typeof evidence['close'] === 'number' ? `收盘 ${String(evidence['close'])}` : undefined;
+  const barTime = typeof evidence['barTime'] === 'number' ? `bar ${new Date(evidence['barTime']).toISOString()}` : undefined;
+  const detail = [value, close, barTime].filter((one): one is string => one !== undefined).join('，');
+  const venue = textOf(params['venue']);
+  const ticker = textOf(params['ticker']) ?? '(ticker 未声明)';
+  const market = textOf(params['market']);
+  const timeframe = textOf(params['timeframe']) ?? '?';
+  const where = [venue, ticker, market, timeframe].filter((one): one is string => one !== undefined).join(' ');
+  return [
+    `${where} · 脚本 ${script}${revision} 转为 ${state}${detail === '' ? '' : `（${detail}）`}`,
+    `执行会话 ${input.sessionId} · 触发器 ${input.fire.triggerId} · fire ${input.fire.fireId} · ${new Date(input.fire.at).toISOString()}`,
+  ].join('\n');
+}
+
 /** 一行结论 + 一行出处：agent 读完就知道该不该动手。 */
 function textFor(input: TriggerDeliveryInput): string {
   const params = input.definition.params;
@@ -68,6 +90,8 @@ export async function deliverTriggerFire(input: TriggerDeliveryInput): Promise<T
   if (target === undefined) return 'held';
   if (input.agents.length === 0) return 'no-agent';
   const params = input.definition.params;
+  const evidence = input.fire.evidence ?? {};
+  const pine = input.definition.kind === 'market.pine';
   const delivered = await input.publish({
     kind: target.kind,
     key: target.key,
@@ -84,8 +108,18 @@ export async function deliverTriggerFire(input: TriggerDeliveryInput): Promise<T
       direction: params['direction'],
       level: params['level'],
       close: closeOf(input.fire),
+      ...(pine ? {
+        scriptId: params['scriptId'],
+        scriptRevision: evidence['scriptRevision'],
+        title: params['title'],
+        plot: evidence['plot'] ?? params['plot'],
+        state: evidence['state'],
+        value: evidence['value'],
+        barTime: evidence['barTime'],
+        ticker: params['ticker'],
+      } : {}),
     },
-    text: textFor(input),
+    text: pine ? pineTextOf(input) : textFor(input),
     meta: { asOf: input.fire.at },
     agentSessionIds: input.agents,
   });

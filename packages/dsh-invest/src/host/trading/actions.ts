@@ -523,7 +523,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'strategy.signal.set', side: 'host', title: '写策略的 Pine 信号脚本（>0 多、<0 空、0 平）', idempotency: 'mutable', class: 'display',
+    name: 'strategy.signal.set', side: 'host', title: '写策略模板的 Pine 信号脚本（只影响新建执行会话）', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId', 'script'],
       properties: {

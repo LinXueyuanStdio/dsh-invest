@@ -72,10 +72,15 @@ describe('invest skill', () => {
 
   it('正文里的动作名都在清单里能查到', async () => {
     const { readdir, readFile } = await import('node:fs/promises');
-    // 动作分在多个注册模块里，逐个列文件会在搬动时漏掉；扫整个 host 目录。
-    const root = new URL('../../src/host/', import.meta.url);
-    const files = (await readdir(root, { recursive: true })).filter((name) => name.endsWith('.ts'));
-    const source = (await Promise.all(files.map((name) => readFile(new URL(name, root), 'utf8')))).join('\n');
+    // 动作分在 host 与 core 两个包里，逐个列文件会在搬动时漏掉；两边都扫。
+    const roots = [
+      new URL('../../src/host/', import.meta.url),
+      new URL('../../../core/dsh-invest-executor/src/', import.meta.url),
+    ];
+    const source = (await Promise.all(roots.map(async (root) => {
+      const files = (await readdir(root, { recursive: true })).filter((name) => name.endsWith('.ts'));
+      return (await Promise.all(files.map((name) => readFile(new URL(name, root), 'utf8')))).join('\n');
+    }))).join('\n');
     const referenced = [...SKILL_CONTENT.matchAll(/"name":\s*"([a-z_]+\.[a-z_]+)"/g)]
       .map((match) => match[1] as string)
       // list_actions 不是注册的动作，它是对工具的起手式。

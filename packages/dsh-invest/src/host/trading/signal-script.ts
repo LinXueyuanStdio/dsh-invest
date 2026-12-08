@@ -306,16 +306,30 @@ export interface SignalTransitionInput {
   readonly through?: number;
 }
 
+/** 一次状态切换的原始事实；会话内 Pine 求值器直接用它，不经过旧的 Signal 形状。 */
+export interface SignalTransitionPoint {
+  readonly bar: IndicatorBar;
+  readonly state: -1 | 0 | 1;
+  readonly value: number;
+}
+
 /**
- * 把一条指标线折成「状态切换」信号。
+ * 把一条指标线折成「状态切换」的点。
  *
  * `null` 是「这一根没有值」(脚本的 warmup / 未来引用),**保持上一状态**而不是当成
  * 平仓 —— 把它当平仓会让每一次 warmup 都产生一条假信号。
  * @param input - 线、bars 与窗口。
- * @returns 信号,按时间升序。
+ * @returns 切换点,按时间升序。
  */
-export function signalTransitions(input: SignalTransitionInput): Signal[] {
-  const signals: Signal[] = [];
+export function stateTransitions(input: {
+  readonly bars: readonly IndicatorBar[];
+  readonly values: readonly (number | null)[];
+  /** 只报这个时间之后的 bar（不含）。 */
+  readonly after?: number;
+  /** 只报这个时间及之前的 bar。 */
+  readonly through?: number;
+}): SignalTransitionPoint[] {
+  const points: SignalTransitionPoint[] = [];
   let previous: -1 | 0 | 1 = 0;
   const length = Math.min(input.bars.length, input.values.length);
   for (let index = 0; index < length; index += 1) {
@@ -328,16 +342,26 @@ export function signalTransitions(input: SignalTransitionInput): Signal[] {
     if (bar === undefined) continue;
     if (input.after !== undefined && bar.time <= input.after) continue;
     if (input.through !== undefined && bar.time > input.through) continue;
-    signals.push(signalOf({
-      ...(input.executorSessionId === undefined ? {} : { executorSessionId: input.executorSessionId }),
-      strategyId: input.strategyId,
-      instrument: input.instrument,
-      timeframe: input.timeframe,
-      plot: input.plot,
-      bar,
-      state: next,
-      value: value ?? 0,
-    }));
+    points.push({ bar, state: next, value: value ?? 0 });
   }
+  return points;
+}
+
+/**
+ * 把一条指标线折成「状态切换」信号。
+ * @param input - 线、bars 与窗口。
+ * @returns 信号,按时间升序。
+ */
+export function signalTransitions(input: SignalTransitionInput): Signal[] {
+  const signals = stateTransitions(input).map((point) => signalOf({
+    ...(input.executorSessionId === undefined ? {} : { executorSessionId: input.executorSessionId }),
+    strategyId: input.strategyId,
+    instrument: input.instrument,
+    timeframe: input.timeframe,
+    plot: input.plot,
+    bar: point.bar,
+    state: point.state,
+    value: point.value,
+  }));
   return signals.slice(-MAX_TRANSITIONS);
 }

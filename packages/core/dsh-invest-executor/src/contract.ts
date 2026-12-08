@@ -229,7 +229,16 @@ export type ComposeErrorCode =
   | 'invalid-composition'
   | 'unknown-subscription'
   | 'missing-agent-session'
-  | 'closed';
+  | 'closed'
+  | 'bad-args'
+  | 'bad-timeframe'
+  | 'bad-plot'
+  | 'script-missing'
+  | 'script-in-use'
+  | 'too-many-scripts'
+  | 'script-error'
+  | 'script-no-output'
+  | 'duplicate-trigger';
 
 export class ComposeError extends Error {
   readonly code: ComposeErrorCode;

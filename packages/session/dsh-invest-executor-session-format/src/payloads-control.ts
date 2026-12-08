@@ -1,15 +1,16 @@
 import { SessionFormatError } from './errors.ts';
 import { assertLosslessJson } from './json.ts';
 
-/** 归本文件校验的六组；其余组各有自己的 payload guard。 */
-const CONTROL_GROUPS: ReadonlySet<string> = new Set(['session', 'link', 'scheduler', 'trigger', 'cycle', 'market']);
+/** 归本文件校验的七组；其余组各有自己的 payload guard。 */
+const CONTROL_GROUPS: ReadonlySet<string> = new Set(['session', 'link', 'scheduler', 'trigger', 'cycle', 'market', 'script']);
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
+const SCRIPT_BODY_CONTROL = /\u0000/;
 
 const TICK_CAUSES = ['schedule', 'push', 'manual', 'restore'] as const;
 const CLOSED_OUTCOMES = ['injected', 'held', 'no-agent', 'expired'] as const;
 
-type FieldKind = 'text' | 'time' | 'count' | 'plain' | 'json-object' | 'cause' | 'causes' | 'outcome';
+type FieldKind = 'text' | 'body' | 'time' | 'count' | 'plain' | 'json-object' | 'cause' | 'causes' | 'outcome';
 
 interface Shape {
   readonly required: readonly string[];
@@ -37,6 +38,12 @@ function plain(value: unknown, group: string): ControlPayload {
 function text(value: unknown, group: string, label: string, max = 200): void {
   if (typeof value !== 'string' || value === '' || value.length > max || CONTROL.test(value)) {
     invalid(group, `${label} must be a non-empty string of at most ${String(max)} characters`);
+  }
+}
+
+function body(value: unknown, group: string, label: string): void {
+  if (typeof value !== 'string' || value === '' || value.length > 20_000 || SCRIPT_BODY_CONTROL.test(value)) {
+    invalid(group, `${label} must be a non-empty script body of at most 20000 characters`);
   }
 }
 
@@ -146,6 +153,12 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   'market/gap': shape(['from', 'to', 'missingBars'], ['watchId'], {
     from: 'time', to: 'time', missingBars: 'count', watchId: 'text',
   }),
+
+  'script/written': shape(['scriptId', 'revision', 'body', 'timeframe', 'plot', 'digest', 'chars', 'origin'], ['title', 'strategyId'], {
+    scriptId: 'text', revision: 'count', body: 'body', timeframe: 'text', plot: 'text',
+    digest: 'text', chars: 'count', origin: 'text', title: 'text', strategyId: 'text',
+  }),
+  'script/removed': shape(['scriptId'], [], { scriptId: 'text' }),
 };
 
 /** 本文件能校验的 type 全集；测试用它钉住「目录里六组的每个 type 都有形状」。 */
@@ -155,6 +168,8 @@ function field(group: string, name: string, kind: FieldKind, value: unknown, lab
   switch (kind) {
     case 'text':
       return text(value, group, `${label}.${name}`);
+    case 'body':
+      return body(value, group, `${label}.${name}`);
     case 'time':
       return time(value, group, `${label}.${name}`);
     case 'count':

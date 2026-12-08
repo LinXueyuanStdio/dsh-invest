@@ -81,7 +81,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'strategy.document.get': { returns: { type: 'object', description: '策略文档正文与 revision' }, links: ['strategy.document.set'] },
   'strategy.document.set': { returns: { type: 'object', description: '写入后的 revision' }, links: ['strategy.document.get'], errors: ['stale-revision'] },
   'strategy.signal.get': { returns: { type: 'object', description: '信号脚本与配置；未配置时 configured=false' }, links: ['strategy.signal.set'] },
-  'strategy.signal.set': { returns: { type: 'object', description: '写入路径、配置与字符数' }, links: ['strategy.signal.get'], errors: ['script-error'] },
+  'strategy.signal.set': { returns: { type: 'object', description: '写入路径、配置与字符数；只影响之后创建的执行会话' }, links: ['strategy.signal.get', 'executor.create'], errors: ['script-error'] },
   'strategy.signal.remove': { returns: RECEIPT, links: ['strategy.signal.get'] },
   'strategy.files': { returns: LIST, links: ['strategy.document.get'] },
   'strategy.attach': { returns: { type: 'object', description: '挂载结果；同策略二次挂载会被拒' }, links: ['executor.create', 'executor.snapshot'], errors: ['strategy-in-use', 'blocked-session'] },

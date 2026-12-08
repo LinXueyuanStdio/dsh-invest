@@ -1,6 +1,6 @@
 # 执行会话内的 Pine 信号脚本与订阅设计
 
-Status: proposed
+Status: implemented (2026-12-08)
 Date: 2026-12-08
 Related: [执行会话触发器](../../../packages/dsh-invest/src/host/trading/executor-session-triggers.ts)、
 [信号投递](../../../packages/dsh-invest/src/host/trading/executor-session-trigger-delivery.ts)、
@@ -76,7 +76,7 @@ trigger.define(kind:"market.pine", params:{scriptId, venue, ticker, market?, tim
 新增两条一等事件：
 
 ```
-script/written  { scriptId, revision, title?, body, timeframe, plot, digest, origin, strategyId? }
+script/written  { scriptId, revision, title?, body, timeframe, plot, digest, chars, origin, strategyId? }
 script/removed  { scriptId }
 ```
 

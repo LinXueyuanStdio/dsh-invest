@@ -103,6 +103,7 @@ const ACTIVITY_KEYS = [
   'coalescedCount', 'pendingCount', 'barCount', 'evaluated', 'fired',
   'driftCount', 'resolvedBy', 'outstanding', 'truncatedToSeq', 'coversThroughSeq',
   'currency', 'equity', 'cash',
+  'scriptId', 'timeframe', 'plot', 'chars', 'origin',
 ] as const;
 
 /** 动作参数里允许进 activity 的标量；刻意不整包透传 args（可能带 provider 私有字段）。 */
