@@ -112,7 +112,7 @@ describe('apply', () => {
       && one.source === 'eastmoney:hot-rank')).toBe(true);
   });
 
-  it('用三个动态注入注册行情、榜单、十五张卡片与研报下载动作', () => {
+  it('用三个动态注入注册行情、榜单、十四张卡片与研报下载动作', () => {
     const host = start();
     expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investActions'], ['investHomeCards']]);
 
@@ -151,7 +151,6 @@ describe('apply', () => {
       'eastmoney:buyback', 'eastmoney:chip-distribution', 'eastmoney:pledge',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
-      'dsh-invest-provider-eastmoney:today',
       'dsh-invest-provider-eastmoney:hot-stocks',
       'dsh-invest-provider-eastmoney:hot-sectors',
       'dsh-invest-provider-eastmoney:limit-up',
@@ -168,8 +167,8 @@ describe('apply', () => {
       'dsh-invest-provider-eastmoney:hot-rank',
     ]);
     // 静态入口没有 dataset:它不订阅数据,所以不会因缺 dataset 不可用。
-    expect(host.cards[7]?.dataset).toBeUndefined();
-    expect(host.cards[7]?.target).toEqual({ kind: 'page', pageId: 'market' });
+    expect(host.cards[6]?.dataset).toBeUndefined();
+    expect(host.cards[6]?.target).toEqual({ kind: 'page', pageId: 'market' });
   });
 
   it('effect 撤销后行情、榜单与卡片都摘掉', () => {

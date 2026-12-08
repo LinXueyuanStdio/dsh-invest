@@ -56,9 +56,11 @@ import {
 } from './discover/shell.tsx';
 import { createLayoutHub, dataFaceOf } from './discover/use-layout.ts';
 import { HotRankCard } from './discover/cards/hot-rank.tsx';
+import { TodayCard, TodayDetail } from './discover/cards/today.tsx';
 import { RankingPage } from './rankings/page.tsx';
 import { homeRankingBuiltins } from './rankings/builtin.ts';
 import type { HomeCardProps } from '../shared/cards.ts';
+import type { HomeCardDetailProps } from './discover/detail-props.ts';
 import { fullCardId } from '../shared/card-id.ts';
 import {
   createLocaleSource,
@@ -393,8 +395,57 @@ function registerDiscoverTab(
   }
 }
 
+/** 一个席位条目:卡片与详情各有一套 props,注册面只收组件本身。 */
+interface SeatedEntry<P> {
+  readonly id: string;
+  readonly component: (props: P) => ReactElement;
+}
+
 /**
- * 注册首页自己的热榜卡片**组件**(元数据在宿主半的 `register` 里)。
+ * 往 list 席位里补注册条目,跳过账本里已经坐着的 id。
+ * @param ctx - 插件 context。
+ * @param slots - 席位面。
+ * @param slot - 席位名。
+ * @param entries - 待注册条目。
+ * @param label - effect 名与诊断前缀。
+ * @param warn - 诊断出口。
+ */
+function registerSeatedEntries<P>(
+  ctx: ClientCtx,
+  slots: SlotsLike,
+  slot: string,
+  entries: readonly SeatedEntry<P>[],
+  label: string,
+  warn: (message: string) => void,
+): void {
+  try {
+    ctx.effect(() => slots.inject(slot, () => {
+      const disposers: Array<() => void> = [];
+      for (const entry of entries) {
+        if (entrySeated(slots, slot, entry.id)) continue;
+        try {
+          disposers.push(slots.register({ name: slot, id: entry.id }, entry.component));
+        } catch (error) {
+          warn(`${label} 注册被拒(${entry.id}):${messageOf(error)}`);
+        }
+      }
+      return () => {
+        for (const dispose of disposers.reverse()) {
+          try {
+            dispose();
+          } catch {
+            /* 已清理 */
+          }
+        }
+      };
+    }), label);
+  } catch (error) {
+    warn(`${label} 注入失败:${messageOf(error)}`);
+  }
+}
+
+/**
+ * 注册首页自己的卡片与详情组件(元数据在宿主半的 `register` 里)。
  *
  * 与下游卡片走同一条席位路径,id 与宿主的注册对齐;想换掉它们就注册同 id 的组件。
  * @param ctx - 插件 context。
@@ -407,33 +458,13 @@ function registerHomeCards(
   warn: (message: string) => void,
 ): void {
   const owner = ctx.fiber?.name ?? 'dsh-invest-home';
-  const cards: ReadonlyArray<{ readonly id: string; readonly component: (props: HomeCardProps) => ReactElement }> = [
+  registerSeatedEntries<HomeCardProps>(ctx, slots, HOME_CARDS_SLOT, [
+    { id: fullCardId(owner, 'today'), component: TodayCard },
     { id: fullCardId(owner, 'hot'), component: HotRankCard },
-  ];
-  try {
-    ctx.effect(() => slots.inject(HOME_CARDS_SLOT, () => {
-      const disposers: Array<() => void> = [];
-      for (const card of cards) {
-        if (entrySeated(slots, HOME_CARDS_SLOT, card.id)) continue;
-        try {
-          disposers.push(slots.register({ name: HOME_CARDS_SLOT, id: card.id }, card.component));
-        } catch (error) {
-          warn(`默认卡片组件注册被拒(${card.id}):${messageOf(error)}`);
-        }
-      }
-      return () => {
-        for (const dispose of disposers.reverse()) {
-          try {
-            dispose();
-          } catch {
-            /* 已清理 */
-          }
-        }
-      };
-    }), 'dsh-invest-home: home card components');
-  } catch (error) {
-    warn(`默认卡片组件注入失败:${messageOf(error)}`);
-  }
+  ], 'dsh-invest-home: home card components', warn);
+  registerSeatedEntries<HomeCardDetailProps>(ctx, slots, HOME_CARD_DETAILS_SLOT, [
+    { id: fullCardId(owner, 'today'), component: TodayDetail },
+  ], 'dsh-invest-home: home card details', warn);
 }
 
 /** 热榜 tab 的 id：沿用旧 id，用户看到的入口名仍是「热榜」。 */

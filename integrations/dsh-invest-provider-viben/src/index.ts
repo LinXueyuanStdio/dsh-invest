@@ -10,24 +10,14 @@
  *  · `GET  /dsh-invest-viben/feed`    关注 / 发现 / 推荐三条动态流;
  *  · `GET  /dsh-invest-viben/hot`     排名快照(没有快照时退回热门搜索)。
  *
- * 另外两个接缝把首页的「今天炒什么」卡接进来(都动态注入,缺了只少一张卡):
- *  · `ctx.invest.provideDatasets`      —— `viben:today`,复用上面的 feed 客户端;
- *  · `ctx.investHomeCards.register`    —— 这张卡的宿主元数据(名字/跨度/目标)。
- *
  * 边界:只允许本机访问、只读;会话/响应只写本机缓存,不打印凭据。缺 `webServer` 时插件照常装,
- * 只是浏览器半拿到 404 —— 那时首页仍然完整,只是这几个 tab 与卡片读不到数据。
+ * 只是浏览器半拿到 404 —— 那时首页仍然完整,只是这两个 tab 读不到数据。
  *
  * @module dsh-invest-provider-viben
  */
 
-import type { DatasetProvider } from 'dsh-invest';
-import type { HomeCardRegistration } from 'dsh-invest-home';
 import { readConfig, type ConfigInput } from './config.ts';
 import { createVibenCache } from './host/cache.ts';
-import {
-  createVibenDatasetProviders,
-  vibenCardRegistrations,
-} from './host/datasets.ts';
 import { createOAuthFlow } from './host/oauth.ts';
 import { handleVibenRoute } from './host/routes.ts';
 import { openExternal } from './host/open-external.ts';
@@ -74,99 +64,6 @@ interface InvestTraceLike {
   fetch<T extends FetchLike>(name: string, fetcher: T): T;
   route<T extends (req: unknown, res: unknown) => Promise<boolean> | boolean>(name: string, handler: T): T;
 }
-
-/** `ctx.invest` 的最小面:本包只要 `provideDatasets`。 */
-interface InvestLike {
-  provideDatasets(batch: readonly DatasetProvider[]): (() => void) | void;
-}
-
-/** `ctx.investHomeCards` 的最小面。 */
-interface HomeCardsLike {
-  register(ctx: { readonly fiber?: { readonly name?: string } } | undefined, card: HomeCardRegistration): () => void;
-}
-
-/** 异常 → 一句可读文本(不 value-import 核心的 describeError)。 */
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/** 收窄 `ctx.invest`;没有 `provideDatasets` 就当没有这个服务。 */
-function investOf(value: unknown): InvestLike | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as { provideDatasets?: unknown };
-  return typeof record.provideDatasets === 'function' ? value as InvestLike : undefined;
-}
-
-/** 收窄 `ctx.investHomeCards`。 */
-function homeCardsOf(value: unknown): HomeCardsLike | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as { register?: unknown };
-  return typeof record.register === 'function' ? value as HomeCardsLike : undefined;
-}
-
-/**
- * 在 `ctx.effect` 里注册;回调之后抛错时显式撤销,避免注册活过插件生命周期。
- * @param ctx - 宿主 context(只需要 effect)。
- * @param label - effect 的诊断名。
- * @param register - 真正的注册;返回值就是它的 disposer。
- * @param warn - 诊断出口。
- */
-function registerEffect(
-  ctx: HostCtx,
-  label: string,
-  register: () => (() => void) | undefined,
-  warn: (message: string) => void,
-): void {
-  let dispose: (() => void) | undefined;
-  try {
-    ctx.effect(() => {
-      dispose = register();
-      return dispose;
-    }, label);
-  } catch (error) {
-    if (typeof dispose === 'function') dispose();
-    warn(`${label} 注册失败:${describeError(error)}`);
-  }
-}
-
-/**
- * 逐项注册;一项失败不影响其余项,返回撤销全部成功项的 disposer。
- *
- * 卡片的同 id 去重由 home 注册表做,重复注册会抛错(重挂/HMR 会撞 id);所以这里
- * 逐项注册、单项失败不影响其余,而不是把整批当一次事务。
- * @param items - 待注册项。
- * @param register - 单项注册;返回值是 disposer。
- * @param what - 诊断用的动作名。
- * @param warn - 诊断出口。
- * @returns 撤销函数。
- */
-function registerEach<T>(
-  items: readonly T[],
-  register: (item: T) => (() => void) | undefined,
-  what: string,
-  warn: (message: string) => void,
-): () => void {
-  const disposers: Array<() => void> = [];
-  for (const item of items) {
-    try {
-      const dispose = register(item);
-      if (typeof dispose === 'function') disposers.push(dispose);
-    } catch (error) {
-      warn(`${what} 有一项注册失败:${describeError(error)}`);
-    }
-  }
-  return () => {
-    // 倒序撤销,但不原地 reverse:同一个清理函数可能被 effect 与注入 fiber 各调一次。
-    for (const dispose of [...disposers].reverse()) {
-      try {
-        dispose();
-      } catch {
-        // 已撤销(重挂/宿主先行清理);清理链不能因此中断。
-      }
-    }
-  };
-}
-
 
 /** 收窄 `ctx.investTrace`。 */
 function traceOf(value: unknown): InvestTraceLike | undefined {
@@ -269,7 +166,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
   }
 
   if (typeof ctx.inject !== 'function') {
-    console.warn(`${LOG_PREFIX} ctx.inject 不可用,登录/浏览路由与 viben:today 卡片未注册(首页其余部分照常)。`);
+    console.warn(`${LOG_PREFIX} ctx.inject 不可用,登录/浏览路由未注册(首页其余部分照常)。`);
     return;
   }
 

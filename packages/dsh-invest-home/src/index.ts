@@ -242,11 +242,19 @@ export function apply(ctx: HostCtx): void {
   });
 
   /*
-   * 首页自己的热榜卡片(内容在 `client/discover/cards/hot-rank.tsx`,数据来自 provider 的 dataset)
-   * 挂在发现面。它和下游卡片走同一条 `register` —— 想换掉它,注册同 id 由别人
-   * 提供即可,这里没有特殊照顾。
+   * 首页自己的两张卡片(组件在 `client/discover/cards/`,数据来自 provider 的 dataset):
+   * 「今天炒什么」与「热榜」都挂在发现面。它们和下游卡片走同一条 `register` ——
+   * 想换掉就注册同 id,这里没有特殊照顾。
    */
   const disposeHomeCards = [
+    service.register(ctx, {
+      local: 'today',
+      name: { zh: '今天炒什么', en: "What's hot today" },
+      description: { zh: '今日要闻与市场热点', en: "Today's headlines and market talking points" },
+      defaultSpan: 2,
+      dataset: { id: 'eastmoney:headlines', scene: 'home:today', params: { limit: 10 } },
+      target: { kind: 'detail' },
+    }),
     service.register(ctx, {
       local: 'hot',
       name: { zh: '热榜', en: 'Hot list' },

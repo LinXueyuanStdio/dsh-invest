@@ -33,7 +33,6 @@ import { CalendarCard, CalendarDetail } from '../../src/client/cards/calendar.ts
 import { CapitalFlowCard, CapitalFlowDetail } from '../../src/client/cards/capital-flow.tsx';
 import { DataCenterCard } from '../../src/client/cards/data-center.tsx';
 import { HotSectorsCard, HotSectorsDetail } from '../../src/client/cards/hot-sectors.tsx';
-import { TodayCard, TodayDetail } from '../../src/client/cards/today.tsx';
 import { HotStocksCard, HotStocksDetail } from '../../src/client/cards/hot-stocks.tsx';
 import { LimitUpCard, LimitUpDetail } from '../../src/client/cards/limit-up.tsx';
 import {
@@ -75,7 +74,6 @@ function quoteHook(
   }) as UseQuoteBatch;
 }
 
-const TODAY_ID = 'eastmoney:today';
 const HOT_STOCKS_ID = 'eastmoney:hot-stocks';
 const HOT_SECTORS_ID = 'eastmoney:hot-sectors';
 const LIMIT_UP_ID = 'eastmoney:limit-up';
@@ -1420,7 +1418,7 @@ describe('样式表', () => {
 /* ── 注册面 ───────────────────────────────────────────────────────── */
 
 describe('client 半注册', () => {
-  it('十四张卡与十三个详情按 id 注册到首页席位', () => {
+  it('十三张卡与十二个详情按 id 注册到首页席位', () => {
     const registered = new Map<string, string[]>();
     const slots = {
       inject(_name: string, fn: () => (() => void) | void): () => void {
@@ -1450,21 +1448,21 @@ describe('client 半注册', () => {
 
     const full = (id: string) => `dsh-invest-provider-eastmoney:${id.split(':').at(-1)}`;
     expect(registered.get('dsh-invest-home.cards')).toEqual([
-      full(TODAY_ID), full(HOT_STOCKS_ID), full(HOT_SECTORS_ID), full(LIMIT_UP_ID),
+      full(HOT_STOCKS_ID), full(HOT_SECTORS_ID), full(LIMIT_UP_ID),
       full(CAPITAL_FLOW_ID), full(CALENDAR_ID), full(MA_ID), full(DATA_CENTER_CARD),
       full(ST_RISK_ID), full(LOCKUP_ID), full(LHB_ID), full(MONITOR_ID),
       full(ANOMALY_ID), full(IPO_ID), full(HOT_RANK_ID),
     ]);
     expect(registered.get('dsh-invest-home.card-details')).toEqual([
-      full(TODAY_ID), full(HOT_STOCKS_ID), full(HOT_SECTORS_ID), full(LIMIT_UP_ID),
+      full(HOT_STOCKS_ID), full(HOT_SECTORS_ID), full(LIMIT_UP_ID),
       full(CAPITAL_FLOW_ID), full(CALENDAR_ID), full(MA_ID),
       full(ST_RISK_ID), full(LOCKUP_ID), full(LHB_ID), full(MONITOR_ID),
       full(ANOMALY_ID), full(IPO_ID), full(HOT_RANK_ID),
     ]);
     // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
     apply(ctx);
-    expect(registered.get('dsh-invest-home.cards')).toHaveLength(15);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(14);
+    expect(registered.get('dsh-invest-home.cards')).toHaveLength(14);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(13);
   });
 
   it('账本里已经坐着的 id 不再注册', () => {
@@ -1492,80 +1490,12 @@ describe('client 半注册', () => {
 
     const full = (id: string) => `dsh-invest-provider-eastmoney:${id.split(':').at(-1)}`;
     expect(registered.get('dsh-invest-home.cards')).toEqual([
-      full(TODAY_ID), full(HOT_SECTORS_ID), full(LIMIT_UP_ID), full(CAPITAL_FLOW_ID),
+      full(HOT_SECTORS_ID), full(LIMIT_UP_ID), full(CAPITAL_FLOW_ID),
       full(CALENDAR_ID), full(MA_ID), full(DATA_CENTER_CARD),
       full(ST_RISK_ID), full(LOCKUP_ID), full(LHB_ID), full(MONITOR_ID),
       full(ANOMALY_ID), full(IPO_ID), full(HOT_RANK_ID),
     ]);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(14);
-  });
-});
-
-/* ── 今天炒什么(东财要闻) ─────────────────────────────────────────── */
-
-describe('今天炒什么卡', () => {
-  const NEWS = {
-    items: Array.from({ length: 8 }, (_, index) => ({
-      id: `n${index}`,
-      title: `要闻标题 ${index + 1}`,
-      time: `2026-11-20 09:${String(30 + index).padStart(2, '0')}:00`,
-      summary: index === 0 ? '导语摘要' : '',
-      ...(index === 0 ? { url: 'https://example.com/a' } : {}),
-    })),
-  };
-
-  it('导语 + 快读列表,卡片最多 6 条', () => {
-    const container = mount(createElement(TodayCard, props({
-      id: TODAY_ID,
-      card: cardView(TODAY_ID),
-      data: ready(NEWS),
-    })));
-    expect(container.querySelectorAll('[data-today-index]')).toHaveLength(6);
-    expect(container.querySelector('[data-lead="true"]')?.textContent).toContain('要闻标题 1');
-    expect(container.textContent).toContain('导语摘要');
-    expect(container.textContent).toContain('09:30');
-  });
-
-  it('卡片标题有原文地址时就是链接,点击不打开详情', () => {
-    const open = vi.fn();
-    const container = mount(createElement(FrameHarness, {
-      open,
-      children: createElement(TodayCard, props({ id: TODAY_ID, card: cardView(TODAY_ID), data: ready(NEWS) })),
-    }));
-    const lead = container.querySelector('[data-today-index="0"] .dsh-invest-eastmoney-today-title a');
-    expect(lead?.getAttribute('href')).toBe('https://example.com/a');
-    expect(lead?.getAttribute('target')).toBe('_blank');
-    expect(lead?.getAttribute('rel')).toBe('noreferrer noopener');
-    expect(lead?.textContent).toBe('要闻标题 1');
-    // 链接命中外框的让路判据:自己的跳转优先,不同时压开详情栈。
-    expect(lead?.closest(FRAME_INTERACTIVE_SELECTOR)).toBe(lead);
-
-    // 没有地址的行退回纯文本,整卡点击照旧进详情。
-    expect(container.querySelector('[data-today-index="1"] a')).toBeNull();
-    click(container.querySelector('[data-today-index="1"] .dsh-invest-eastmoney-today-title') as Element);
-    expect(open).toHaveBeenCalledTimes(1);
-  });
-
-  it('详情画更多条目并给原文链接', () => {
-    const container = mount(createElement(TodayDetail, detailProps({ data: ready(NEWS) })));
-    expect(container.querySelectorAll('[data-today-index]')).toHaveLength(8);
-    // 标题本身就是原文链接;不再每行挂一条「查看原文」。
-    expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com/a');
-    expect(container.querySelector('a')?.textContent).toContain('要闻标题 1');
-  });
-
-  it('空载荷与坏行是空态,不编造标题', () => {
-    expect(mount(createElement(TodayCard, props({
-      id: TODAY_ID, card: cardView(TODAY_ID), data: ready({ items: [{}] }),
-    }))).textContent).toContain('暂无数据');
-  });
-
-  it('stale 时照画旧值,提示交给外框的状态章', () => {
-    const container = mount(createElement(TodayCard, props({
-      id: TODAY_ID, card: cardView(TODAY_ID), data: ready(NEWS, true),
-    })));
-    expect(container.textContent).not.toContain('行情可能已过期');
-    expect(container.textContent).toContain('要闻标题 1');
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(13);
   });
 });
 

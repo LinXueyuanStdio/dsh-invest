@@ -17,7 +17,7 @@ import { shot } from '../../support/shot.ts';
 
 /** 这版发布时保证可点开的 10 张核心卡；新增卡不在这条故事里。 */
 const CORE = [
-  'dsh-invest-provider-eastmoney:today',
+  'dsh-invest-home:today',
   'dsh-invest-provider-eastmoney:hot-stocks',
   'dsh-invest-provider-eastmoney:hot-sectors',
   'dsh-invest-provider-eastmoney:limit-up',

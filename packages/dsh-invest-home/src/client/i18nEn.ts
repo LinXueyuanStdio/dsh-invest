@@ -99,6 +99,10 @@ export const DICT_EN = {
   'feed.error': 'Could not load the wire',
   'feed.retry': 'Retry',
 
+  'today.count': '{count} stories',
+  'today.latest': 'Latest {time}',
+  'detail.today': 'Today’s stories',
+
   'detail.back': 'Back',
 
   'update.available': 'Update',
