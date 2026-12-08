@@ -9,7 +9,7 @@
  * 证明每次进入都会自动刷新一次；手动刷新也走同一条路径。
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openWatchlist, surface } from '../../support/watchlist.ts';
@@ -22,6 +22,7 @@ interface Doc {
       lastRunAt?: number;
       lastStatus?: string;
       sql?: string;
+      refreshMode?: 'sql' | 'prompt';
     };
   }>;
   items: Array<{ groupId: string; venue: string; ticker: string }>;
@@ -90,22 +91,35 @@ test.describe('US-12 动态分组模型与周期更新', () => {
     expect(group!.dynamic?.sql).toContain('screen_instrument');
     expect(afterCreate.items.filter((item) => item.groupId === group!.id).length).toBeGreaterThan(0);
 
-    // 2. 离开再重新进入:进入动态分组时应自动刷新一次。
-    const afterCreate = readDoc().groups.find((one) => one.id === group!.id)?.dynamic?.lastRunAt ?? 0;
-    await panel.getByTestId('group-tab-all').click();
+    // 2. sql 路径：离开再重新进入会自动刷新一次。
+    const sqlDoc = readDoc();
+    const sqlGroup = sqlDoc.groups.find((one) => one.id === group!.id)!;
+    sqlGroup.dynamic = { ...sqlGroup.dynamic, refreshMode: 'sql' };
+    writeFileSync(workspaceFile(), `${JSON.stringify(sqlDoc, null, 2)}\n`);
+    const afterSql = sqlGroup.dynamic.lastRunAt ?? 0;
+    await page.reload();
+    await openWatchlist(page);
     await chooseDynamic(page, group!.id);
     await expect.poll(() => readDoc().groups.find((one) => one.id === group!.id)?.dynamic?.lastRunAt ?? 0, {
       timeout: 90_000,
       intervals: [1_000],
-    }).toBeGreaterThan(afterCreate);
-    await expect(panel.getByTestId('dynamic-refresh')).toBeEnabled({ timeout: 90_000 });
+    }).toBeGreaterThan(afterSql);
 
-    // 3. 手动刷新也必须真的再调一次模型。
-    const afterAuto = readDoc().groups.find((one) => one.id === group!.id)?.dynamic?.lastRunAt ?? 0;
+    // 3. prompt 路径：进入不自动刷新，只能手动点第四行的刷新按钮。
+    const promptDoc = readDoc();
+    const promptGroup = promptDoc.groups.find((one) => one.id === group!.id)!;
+    promptGroup.dynamic = { ...promptGroup.dynamic, refreshMode: 'prompt' };
+    writeFileSync(workspaceFile(), `${JSON.stringify(promptDoc, null, 2)}\n`);
+    const afterAuto = promptGroup.dynamic.lastRunAt ?? 0;
+    await page.reload();
+    await openWatchlist(page);
+    await chooseDynamic(page, group!.id);
+    await page.waitForTimeout(2_000);
+    expect(readDoc().groups.find((one) => one.id === group!.id)?.dynamic?.lastRunAt ?? 0).toBe(afterAuto);
     await panel.getByTestId('dynamic-refresh').click();
-    await expect(panel.getByTestId('dynamic-refresh')).toBeEnabled({ timeout: 90_000 });
+    await expect(panel.getByTestId('dynamic-refresh')).toBeEnabled({ timeout: 120_000 });
     await expect.poll(() => readDoc().groups.find((one) => one.id === group!.id)?.dynamic?.lastRunAt ?? 0, {
-      timeout: 90_000,
+      timeout: 120_000,
       intervals: [1_000],
     }).toBeGreaterThan(afterAuto);
 

@@ -4134,6 +4134,40 @@ describe('动态分组', () => {
     view.unmount();
   });
 
+  it('refreshMode=prompt 的分组进入时不自动刷新，只能手动刷新', async () => {
+    const base = baseDocument();
+    const doc = {
+      ...base,
+      groups: [{
+        ...base.groups[0]!,
+        dynamic: {
+          prompt: '最新网页名单', provider: 'deepseek-account', model: 'deepseek-flash',
+          refreshMode: 'prompt' as const, lastStatus: 'ok' as const,
+        },
+      }, ...base.groups.slice(1)],
+    };
+    const mock = makeFetch(doc);
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    const runCalls = (): number => mock.calls.filter((call) => call.url.includes('/dynamic/run')).length;
+
+    await chooseGroup(view, 'g1');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(runCalls()).toBe(0);
+
+    await click(part(view, 'dynamic-refresh'));
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(runCalls()).toBe(1);
+
+    // 切走再回来仍不会自动刷新。
+    await chooseGroup(view, 'g2');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    await chooseGroup(view, 'g1');
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(runCalls()).toBe(1);
+    view.unmount();
+  });
+
   it('刷新按钮跑一次动态选股并重读文档', async () => {
     const base = baseDocument();
     const doc = {
