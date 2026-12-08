@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { ExecutorScope, OrderIntent, PaperBar, TradingAccount } from 'dsh-invest';
+import type { ExecutorScope, OrderIntent, PaperBar, PaperMarketRef, TradingAccount } from 'dsh-invest';
 import type { SzsePaperExecutor } from '../src/host/szse-paper.ts';
 import { szseManifests } from '../src/shared/manifest.ts';
 
@@ -218,5 +218,26 @@ describe('SZSE ETF paper 执行器', () => {
     const state = sellEx.readState('es1') as { cash: number; equity: number };
     expect(state.equity).toBeCloseTo(state.cash, 8);
     expect(state.cash).toBeGreaterThan(100_000);
+  });
+});
+
+
+describe('SZSE ETF paper 交易时段', () => {
+  it('闭市时把交易所时钟查询带给 cash-paper，并拒市价单', async () => {
+    const seen: PaperMarketRef[] = [];
+    const base = scope({ '159915': 10 });
+    const closed = {
+      ...base,
+      paper: {
+        ...base.paper!,
+        session: async (query: PaperMarketRef) => {
+          seen.push(query);
+          return { open: false };
+        },
+      },
+    } as ExecutorScope;
+    const ex = executorOf(closed);
+    await expect(ex.place(intent(), account())).rejects.toThrow(/market-closed/);
+    expect(seen[0]).toMatchObject({ venue: 'szse', marketType: 'etf', exchange: 'sz', ticker: '159915' });
   });
 });

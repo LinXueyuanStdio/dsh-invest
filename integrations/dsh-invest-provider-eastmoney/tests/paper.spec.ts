@@ -12,6 +12,7 @@ import type {
   PaperBar,
   PaperBarQuery,
   PaperInstrument,
+  PaperMarketRef,
   TradingAccount,
 } from 'dsh-invest';
 import {
@@ -388,5 +389,28 @@ describe('checkpoint 状态', () => {
     const { executor } = executorOf({ '510050': BAR }, { at: NOW });
     expect(executor.readState(RUN)).toBeUndefined();
     await expect(executor.snapshot(ACCOUNT)).resolves.toMatchObject({ cash: 10_000, positions: [], equity: 10_000, realizedPnl: 0, fees: 0 });
+  });
+});
+
+
+describe('东方财富纸面盘交易时段', () => {
+  it('闭市时把交易所时钟查询带给 cash-paper，并拒市价单', async () => {
+    const { scope } = scopeOf({ '510050': BAR }, { at: NOW });
+    const seen: PaperMarketRef[] = [];
+    Object.assign(scope.paper!, {
+      session: async (query: PaperMarketRef) => {
+        seen.push(query);
+        return { open: false };
+      },
+    });
+    const executor = createEastmoneyPaperExecutor({
+      id: `paper:${VENUE}:${MARKET}`,
+      venue: VENUE,
+      market: MARKET,
+      scope,
+      now: () => NOW,
+    });
+    await expect(executor.place(marketIntent('buy', 100), ACCOUNT)).rejects.toThrow(/market-closed/);
+    expect(seen[0]).toMatchObject({ venue: VENUE, marketType: MARKET, exchange: 'sh', ticker: '510050' });
   });
 });
