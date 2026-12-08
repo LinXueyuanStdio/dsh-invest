@@ -10,15 +10,43 @@
  * @module tests/host/feed/proxy
  */
 
-import { readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { deflateSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createProxyFetch, createWebSocketAgent, decodeBody, parseProxyUrl } from '../../../src/host/feed/proxy.ts';
 import { openProxiedSocket } from '../../../src/host/feed/proxy-socket.ts';
+
+/**
+ * 自签证书在测试时现生成。仓库里不放私钥,免得 secret scanning 把夹具当成泄露。
+ * 握手成功与失败两条用例都关了证书校验,所以证书里不需要 SAN。
+ */
+let tlsFixture: { readonly key: string; readonly cert: string } | undefined;
+function selfSignedTls(): { readonly key: string; readonly cert: string } {
+  if (tlsFixture !== undefined) return tlsFixture;
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-invest-tls-'));
+  try {
+    execFileSync('openssl', [
+      'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+      '-keyout', join(dir, 'key.pem'),
+      '-out', join(dir, 'cert.pem'),
+      '-days', '1', '-subj', '/CN=localhost',
+    ], { stdio: 'ignore' });
+    tlsFixture = {
+      key: readFileSync(join(dir, 'key.pem'), 'utf8'),
+      cert: readFileSync(join(dir, 'cert.pem'), 'utf8'),
+    };
+    return tlsFixture;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 /** 一个本机回环服务器。 */
 interface Server {
@@ -325,8 +353,7 @@ describe('createProxyFetch:HTTP 目标', () => {
 describe('createProxyFetch:HTTPS 目标', () => {
   /** 自签证书夹具(IP SAN + localhost)。 */
   async function tlsTarget(): Promise<Server> {
-    const key = await readFile(new URL('./fixtures/localhost-key.pem', import.meta.url), 'utf8');
-    const cert = await readFile(new URL('./fixtures/localhost-cert.pem', import.meta.url), 'utf8');
+    const { key, cert } = selfSignedTls();
     const server = createHttpsServer({ key, cert }, (request, response) => {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ secure: true, path: request.url }));
@@ -394,8 +421,7 @@ describe('createProxyFetch:HTTPS 目标', () => {
 async function wsTarget(secure = false): Promise<Server> {
   let server: http.Server;
   if (secure) {
-    const key = await readFile(new URL('./fixtures/localhost-key.pem', import.meta.url), 'utf8');
-    const cert = await readFile(new URL('./fixtures/localhost-cert.pem', import.meta.url), 'utf8');
+    const { key, cert } = selfSignedTls();
     server = createHttpsServer({ key, cert });
   } else {
     server = http.createServer();

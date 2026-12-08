@@ -103,7 +103,7 @@ describe('TradingWorkspacePage', () => {
   test('会话列表推送一到就重读状态,不再按秒轮询', async () => {
     vi.useFakeTimers();
     try {
-      setRequestWorkspace('/Users/lxy/project');
+      setRequestWorkspace('/Users/you/project');
       const client = api();
       const readState = vi.spyOn(client, 'readState');
       let push: ((event: { readonly data: unknown; readonly asOf: number }) => void) | undefined;
@@ -221,7 +221,7 @@ describe('TradingWorkspacePage', () => {
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
     await flush(() => {});
     expect(readState).toHaveBeenCalledTimes(1);
-    await flush(() => { setRequestWorkspace('/Users/lxy/project'); });
+    await flush(() => { setRequestWorkspace('/Users/you/project'); });
     expect(readState).toHaveBeenCalledTimes(2);
     view.unmount();
   });
@@ -242,7 +242,7 @@ describe('TradingWorkspacePage', () => {
 
   test('restores the strategy/executorSession path when the tab remounts', async () => {
     setSessionId('session-a');
-    setRequestWorkspace('/Users/lxy/project');
+    setRequestWorkspace('/Users/you/project');
     const firstPages = pagesWithSession();
     const first = mount(<TradingWorkspacePage t={t} api={api()} pages={firstPages} />);
     await flush(() => {});
@@ -267,8 +267,8 @@ describe('TradingWorkspacePage', () => {
      * 把整页退掉；状态带着这条会话的摘要回来之后，整页必须还在。
      */
     setSessionId('session-a');
-    setRequestWorkspace('/Users/lxy/project');
-    localStorage.setItem(viewKey('/Users/lxy/project', 'session-a'), JSON.stringify({ kind: 'session', strategyId: 'main', executorSessionId: 'j1' }));
+    setRequestWorkspace('/Users/you/project');
+    localStorage.setItem(viewKey('/Users/you/project', 'session-a'), JSON.stringify({ kind: 'session', strategyId: 'main', executorSessionId: 'j1' }));
     const client = api();
     const full = await client.readState();
     let release: ((value: Awaited<ReturnType<typeof client.readState>>) => void) | undefined;
@@ -351,7 +351,7 @@ describe('TradingWorkspacePage', () => {
 
   test('does not leak one agent session path into another', async () => {
     setSessionId('session-a');
-    setRequestWorkspace('/Users/lxy/project');
+    setRequestWorkspace('/Users/you/project');
     const first = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     await flush(() => { (first.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
@@ -371,8 +371,8 @@ describe('TradingWorkspacePage', () => {
      * 旧工作区记下的会话页必须失效 —— 恢复它只会读到一条 404 会话。
      */
     setSessionId('session-a');
-    setRequestWorkspace('/Users/lxy/one');
-    localStorage.setItem(viewKey('/Users/lxy/one', 'session-a'), JSON.stringify({
+    setRequestWorkspace('/Users/you/one');
+    localStorage.setItem(viewKey('/Users/you/one', 'session-a'), JSON.stringify({
       kind: 'session', strategyId: 'main', executorSessionId: 'r1',
     }));
     const pages = pagesWithSessionPage();
@@ -382,7 +382,7 @@ describe('TradingWorkspacePage', () => {
     expect(pages.top()?.kind).toBe(EXECUTOR_SESSION_PAGE);
 
     // 就在页面上换工作区：整页跟着失效。
-    await flush(() => { setRequestWorkspace('/Users/lxy/two'); });
+    await flush(() => { setRequestWorkspace('/Users/you/two'); });
     await flush(() => {});
     await flush(() => {});
     expect(pages.stack().some((entry) => entry.kind === EXECUTOR_SESSION_PAGE)).toBe(false);
@@ -406,7 +406,7 @@ describe('TradingWorkspacePage', () => {
      * 不能让一次工作区切换把已经打开的整页关掉。
      */
     setSessionId('session-a');
-    localStorage.setItem(viewKey('/Users/lxy/one', 'session-a'), JSON.stringify({
+    localStorage.setItem(viewKey('/Users/you/one', 'session-a'), JSON.stringify({
       kind: 'session', strategyId: 'main', executorSessionId: 'r1',
     }));
     const pages = pagesWithSessionPage();
@@ -414,7 +414,7 @@ describe('TradingWorkspacePage', () => {
     await flush(() => {});
     await flush(() => {});
 
-    await flush(() => { setRequestWorkspace('/Users/lxy/one'); });
+    await flush(() => { setRequestWorkspace('/Users/you/one'); });
     await flush(() => {});
     await flush(() => {});
     await flush(() => {});
@@ -791,8 +791,8 @@ describe('TradingWorkspacePage / Executor Session 整页', () => {
 
   test('记住的 Executor Session 路径在重启后仍然打开整页', async () => {
     setSessionId('session-a');
-    setRequestWorkspace('/Users/lxy/project');
-    localStorage.setItem(viewKey('/Users/lxy/project', 'session-a'), JSON.stringify({
+    setRequestWorkspace('/Users/you/project');
+    localStorage.setItem(viewKey('/Users/you/project', 'session-a'), JSON.stringify({
       kind: 'session', strategyId: 'main', executorSessionId: 'r1',
     }));
     const pages = pagesWithSessionPage();
