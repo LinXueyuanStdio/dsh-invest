@@ -357,6 +357,13 @@ export function apply(ctx: HostCtx): void {
            * 首页发现页卡片的场景：东财是这些槽位的主源，必须自己自荐，否则场景
            * 只剩第二家。载荷就是卡片现在的形状，不需要 adapt。
            */
+          // 行情页「两融」的第二家：东财 datacenter 覆盖沪深全市场（官方源只覆盖沪市）。
+          const marginDispose = invest.provideSceneBinding!({
+            scene: 'market:a-share-margin',
+            sceneVersion: 1,
+            source: 'eastmoney:margin-trading',
+            plugin: name,
+          });
           const homeCardDispose = [
             { scene: 'home:today', source: 'eastmoney:headlines' },
             { scene: 'home:hot-stocks', source: 'eastmoney:hot-stocks' },
@@ -390,6 +397,7 @@ export function apply(ctx: HostCtx): void {
             for (const dispose of homeCardDispose) {
               if (typeof dispose === 'function') dispose();
             }
+            if (typeof marginDispose === 'function') marginDispose();
           };
         });
       }

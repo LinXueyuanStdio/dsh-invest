@@ -424,7 +424,7 @@ describe('dataset', () => {
     const cases: Array<[string, string]> = [
       [SINA_HK_DATASET, 'https://hq.sinajs.cn/list=rt_hkHSI,rt_hkHSCEI,rt_hkHSTECH,rt_hk00700,rt_hk09988,rt_hk03690,rt_hk01810,rt_hk00939,rt_hk02318,rt_hk00388,rt_hk09999,rt_hk09618,rt_hk00981,rt_hk01024,rt_hk09868'],
       [SINA_US_DATASET, 'https://hq.sinajs.cn/list=gb_$dji,gb_ixic,gb_$inx,gb_aapl,gb_msft,gb_nvda,gb_tsla,gb_amzn,gb_googl,gb_meta,gb_pdd,gb_baba,gb_jd,gb_nio,gb_bidu'],
-      [SINA_FUTURES_DATASET, 'https://hq.sinajs.cn/list=hf_CHA50CFD,hf_HSI,hf_YM,hf_NK,nf_IF0,nf_IC0,nf_IH0,nf_IM0,nf_T0,nf_TF0,nf_TS0,nf_TL0,nf_AU0,nf_AG0,nf_CU0,nf_RB0,nf_I0,nf_SC0,nf_RU0,nf_M0,hf_GC,hf_SI,hf_CL,hf_OIL'],
+      [SINA_FUTURES_DATASET, sinaQuotesUrl(SINA_FUTURES_ASSETS)],
       [SINA_WORLD_INDICES_DATASET, 'https://hq.sinajs.cn/list=int_hangseng,rt_hkHSCEI,int_nikkei,int_ftse,b_DAX,b_CAC,int_dji,int_nasdaq,int_sp500'],
       [SINA_METALS_DATASET, 'https://hq.sinajs.cn/list=hf_XAU,hf_XAG,hf_GC,hf_SI,nf_AU0,nf_AG0,sh518880,sz161226'],
     ];

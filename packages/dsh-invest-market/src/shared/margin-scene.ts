@@ -67,6 +67,7 @@ export const MARGIN_SCENES: readonly SceneDeclaration[] = [
     version: MARGIN_SCENE_VERSION,
     title: scenePath('a-share', { zh: '两融明细', en: 'Margin trading' }),
     validate: validateMargin,
-    order: ['sse:margin-trading'],
+    // 上交所官方一手；东财 datacenter 覆盖沪深全市场，作为第二家。
+    order: ['sse:margin-trading', 'eastmoney:margin-trading'],
   },
 ];

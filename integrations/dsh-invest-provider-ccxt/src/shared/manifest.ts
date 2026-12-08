@@ -212,13 +212,21 @@ function toBar(bar: {
 }
 
 /** 历史切面：委托 `ccxtVenue.bars`（它自己管 ccxt 客户端与周期表）。 */
-function historyOf(venue: Venue, caps: { readonly timeframes: readonly Resolution[]; readonly pageSize: number }): HistoryFacet {
+function historyOf(
+  venue: Venue,
+  caps: {
+    readonly timeframes: readonly Resolution[];
+    readonly pageSize: number;
+    readonly planes?: NonNullable<HistoryFacet['caps']['planes']>;
+  },
+): HistoryFacet {
   return {
     caps: {
       timeframes: caps.timeframes,
       pageSize: caps.pageSize,
       adjust: ['none'],
       notCoveredStatus: [],
+      ...(caps.planes === undefined ? {} : { planes: caps.planes }),
     },
     async fetch(q, port: EgressPort) {
       const vela = VELA_OF[q.series.timeframe];
@@ -551,6 +559,8 @@ function manifestOf(
     ...(source.maxLimit === undefined ? {} : { maxLimit: source.maxLimit }),
   });
   const markets = [ccxtMarketDecl(source.market)];
+  // 现货与 Finnhub 的 `crypto:spot` 同组；不映射会被拆成 `bars:history:spot`。
+  const planes = markets.some((one) => one.family === 'spot') ? { spot: 'crypto:spot' } : undefined;
   return {
     id: source.id,
     display: { zh: source.label, en: source.label },
@@ -563,7 +573,11 @@ function manifestOf(
     markets,
     facets: {
       catalog: catalogOf(venue, markets),
-      history: historyOf(venue, { timeframes: resolutionsFrom(vela), pageSize: source.maxLimit ?? 1000 }),
+      history: historyOf(venue, {
+        timeframes: resolutionsFrom(vela),
+        pageSize: source.maxLimit ?? 1000,
+        ...(planes === undefined ? {} : { planes }),
+      }),
       ...(stream === undefined ? {} : { stream }),
       quote: quoteOf(exchangeId, source.market),
       lake: lakeOfSource(source, info),
@@ -809,6 +823,7 @@ export function ccxtLongTailManifests(
     const venueId = venueIdOfExchange(info.id);
     const venue = ccxtVenue({ id: venueId, market: 'any', timeframes: vela, maxLimit: 1000 });
     const stream = proStreamOfInfo(venueId, info, resolutions, credentialStore);
+    const planes = markets.some((one) => one.family === 'spot') ? { spot: 'crypto:spot' } : undefined;
     manifests.push({
       id: venueId,
       // 展示名仍是上游交易所的名字:命名空间是身份,不是给人看的标题。
@@ -824,7 +839,11 @@ export function ccxtLongTailManifests(
         // 没有 OHLCV 的交易所只提供目录/详情，不伪造历史或湖能力。
         ...(info.hasFetchOHLCV
           ? {
-            history: historyOf(venue, { timeframes: resolutions, pageSize: 1000 }),
+            history: historyOf(venue, {
+              timeframes: resolutions,
+              pageSize: 1000,
+              ...(planes === undefined ? {} : { planes }),
+            }),
             lake: lakeOf(info, markets),
             ...(executionOf(info, markets, credentialStore) === undefined
               ? {}

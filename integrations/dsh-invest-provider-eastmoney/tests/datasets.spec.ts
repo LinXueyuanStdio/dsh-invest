@@ -47,6 +47,7 @@ import {
   BREADTH_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
+  MARGIN_TRADING_DATASET,
   DATA_CENTER_CARD,
   DATA_CENTER_PAGE_ID,
   TODAY_CARD,
@@ -168,7 +169,7 @@ describe('dataset 声明', () => {
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       BREADTH_DATASET, INDEX_QUOTES_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
-      CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
+      MARGIN_TRADING_DATASET, CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
       SYMBOL_TRENDS_DATASET,
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
       STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET, STOCK_RESEARCH_DATASET,
@@ -188,6 +189,8 @@ describe('dataset 声明', () => {
     expect(interval.get(BREADTH_DATASET)).toBe(30_000);
     expect(interval.get(MOVERS_DATASET)).toBe(30_000);
     expect(interval.get(CAPITAL_FLOW_DATASET)).toBe(10_000);
+    expect(interval.get(MARGIN_TRADING_DATASET)).toBe(6 * 60 * 60 * 1000);
+    expect(ttl.get(MARGIN_TRADING_DATASET)).toBe(6 * 60 * 60 * 1000);
     expect(interval.get(CALENDAR_DATASET)).toBe(60_000);
     expect(ttl.get(CALENDAR_DATASET)).toBe(60_000);
     expect(interval.get(MA_DATASET)).toBe(60_000);
@@ -2772,5 +2775,42 @@ describe('两市成交额趋势（东财第二源）', () => {
   it('越界的 limit 是 bad-args，不截断', async () => {
     const { port } = fakePort(() => ({ body: body([]) }));
     await expect(read(providerOf(TURNOVER_DATASET), { limit: 0 }, port)).rejects.toMatchObject({ code: 'bad-args' });
+  });
+});
+
+describe('两融明细（东财第二源）', () => {
+  it('先找最近交易日，再按融资余额取前 N 只', async () => {
+    const { port, urls } = fakePort((url) => {
+      if (url.includes('sortColumns=DATE')) {
+        return { body: { success: true, result: { count: 1, data: [{ DATE: '2026-12-07 00:00:00' }] } } };
+      }
+      return {
+        body: {
+          success: true,
+          result: {
+            count: 2,
+            data: [
+              { SCODE: '601318', SECNAME: '中国平安', RZYE: 100, RZMRE: 10, RQYE: 5 },
+              { SCODE: '300059', SECNAME: '东方财富', RZYE: 90, RZMRE: 9 },
+            ],
+          },
+        },
+      };
+    });
+    const payload = await read(providerOf(MARGIN_TRADING_DATASET), { limit: 2 }, port);
+    expect(payload).toEqual({
+      date: '2026-12-07',
+      rows: [
+        { ticker: '601318', name: '中国平安', marginBalance: 100, marginBuy: 10, shortBalance: 5 },
+        { ticker: '300059', name: '东方财富', marginBalance: 90, marginBuy: 9 },
+      ],
+    });
+    expect(urls.some((url) => url.includes('2026-12-07'))).toBe(true);
+  });
+
+  it('limit 越界是 bad-args', async () => {
+    const { port } = fakePort(() => ({ body: {} }));
+    await expect(read(providerOf(MARGIN_TRADING_DATASET), { limit: 0 }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
   });
 });

@@ -97,6 +97,7 @@ describe('apply', () => {
       'home:turnover',
       'home:capital-flow',
       'home:calendar',
+      'market:a-share-margin',
     ]));
     expect(host.bindings.filter((one) => one.source === 'eastmoney:convertible-quotes')).toHaveLength(4);
     expect(host.bindings.some((one) => one.scene === 'home:ranking:sina.world-indices'
@@ -127,7 +128,7 @@ describe('apply', () => {
     expect(host.datasets.map((one) => one.id)).toEqual([
       'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
       'eastmoney:breadth', 'eastmoney:index-quotes', 'eastmoney:a-share-movers', 'eastmoney:hotspots',
-      'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
+      'eastmoney:capital-flow', 'eastmoney:margin-trading', 'eastmoney:calendar', 'eastmoney:ma',
       'eastmoney:headlines', 'eastmoney:flash', 'eastmoney:trends',
       'eastmoney:symbol-trends',
       'eastmoney:index-constituents', 'eastmoney:board-members',

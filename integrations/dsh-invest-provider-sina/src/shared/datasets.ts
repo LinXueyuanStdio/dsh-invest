@@ -109,6 +109,9 @@ export const SINA_US_DATASET = 'sina:us';
 /** 期货快照（国内商品 + 外盘）。 */
 export const SINA_FUTURES_DATASET = 'sina:futures';
 
+/** 期货榜第二源：同一份快照，带 `limit` 以便榜单场景复用。 */
+export const SINA_FUTURES_MOVERS_DATASET = 'sina:futures-movers';
+
 /** 全球指数（行情页「全球」页的三区域九格；与首页的 `sina:global` 不是同一份）。 */
 export const SINA_WORLD_INDICES_DATASET = 'sina:world-indices';
 
@@ -226,6 +229,15 @@ export const SINA_FUTURES_ASSETS: readonly SinaQuoteAsset[] = [
   { id: 'sc', symbol: 'nf_SC0' },
   { id: 'ru', symbol: 'nf_RU0' },
   { id: 'm', symbol: 'nf_M0' },
+  // 郑商所主力连续：新浪的 `nf_` 行情同样覆盖，补上后期货榜四家都能有第二源。
+  { id: 'ta', symbol: 'nf_TA0' },
+  { id: 'ma', symbol: 'nf_MA0' },
+  { id: 'sr', symbol: 'nf_SR0' },
+  { id: 'cf', symbol: 'nf_CF0' },
+  { id: 'fg', symbol: 'nf_FG0' },
+  { id: 'rm', symbol: 'nf_RM0' },
+  { id: 'oi', symbol: 'nf_OI0' },
+  { id: 'sa', symbol: 'nf_SA0' },
   { id: 'gc', symbol: 'hf_GC' },
   { id: 'si', symbol: 'hf_SI' },
   { id: 'cl', symbol: 'hf_CL' },
@@ -507,6 +519,12 @@ export const SINA_SECTOR_BOARDS_DATASET = 'sina:sector-boards';
 /** 行业板块汇总文件（GBK）。 */
 export const SINA_SECTOR_BOARDS_URL = 'https://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php';
 
+/** 概念板块（同一套字段，换一个汇总文件）。 */
+export const SINA_CONCEPT_BOARDS_DATASET = 'sina:concept-boards';
+
+/** 概念板块汇总文件（GBK）。 */
+export const SINA_CONCEPT_BOARDS_URL = 'https://vip.stock.finance.sina.com.cn/q/view/newFLJK.php?param=class';
+
 /** 一个行业板块。 */
 export interface SinaSectorRow {
   /** 新浪的行业代码（如 `new_blhy`）；不是 `BKxxxx`，不能打开东财板块详情。 */
@@ -522,4 +540,36 @@ export interface SinaSectorRow {
 /** `sina:sector-boards` 的载荷。 */
 export interface SinaSectorPayload {
   readonly rows: readonly SinaSectorRow[];
+}
+
+/*
+ * ── 港股涨跌榜 ─────────────────────────────────────────────────────────────
+ *
+ * 新浪的全量港股行情列表（`node=qbgg_hk`）支持按涨跌幅排序，和东财的港股
+ * 涨跌榜是同一个语义。行只留代码/名称/价格/涨跌幅；东财的 `market` 字段不要。
+ */
+
+/** 港股涨幅榜。 */
+export const SINA_HK_GAINERS_DATASET = 'sina:hk-gainers';
+
+/** 港股跌幅榜。 */
+export const SINA_HK_LOSERS_DATASET = 'sina:hk-losers';
+
+/** 全量港股行情列表端点。 */
+export const SINA_HK_LIST_URL =
+  'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHKStockData';
+
+/** 港股涨跌榜的一行。 */
+export interface SinaHkMoverRow {
+  /** 5 位港股代码。 */
+  readonly code: string;
+  readonly name: string;
+  readonly price: number;
+  /** 百分数；上游已经是百分数（`1.21` 表示 +1.21%）。 */
+  readonly changePct: number;
+}
+
+/** `sina:hk-gainers` / `sina:hk-losers` 的载荷。 */
+export interface SinaHkMoversPayload {
+  readonly rows: readonly SinaHkMoverRow[];
 }

@@ -178,7 +178,7 @@ describe('两融场景校验', () => {
   it('market:a-share-margin 接受上交所口径（融券余额可缺）', () => {
     const scene = MARKET_SCENES.find((one) => one.id === 'market:a-share-margin');
     expect(scene?.version).toBe(1);
-    expect(scene?.order).toEqual(['sse:margin-trading']);
+    expect(scene?.order).toEqual(['sse:margin-trading', 'eastmoney:margin-trading']);
     const validate = scene!.validate;
     expect(validate({
       date: '2026-12-03',

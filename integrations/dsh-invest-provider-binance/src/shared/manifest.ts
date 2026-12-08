@@ -223,7 +223,12 @@ function historyCapsOf(venues: readonly Venue[], markets: readonly MarketKey[]):
 /** 市场 → 市场键分派的 history 切面（`binance`）。 */
 function mergedHistory(): HistoryFacet {
   return {
-    caps: historyCapsOf([SPOT_VENUE, FUTURES_VENUE, COINM_VENUE], READABLE_MARKETS),
+    caps: {
+      ...historyCapsOf([SPOT_VENUE, FUTURES_VENUE, COINM_VENUE], READABLE_MARKETS),
+      // 与 Finnhub 的 `crypto:spot` 同一可互换分组；不映射时现货会被拆成
+      // `bars:history:spot`，场景页看起来只有一家。
+      planes: { spot: 'crypto:spot' },
+    },
     async fetch(q, port) {
       const market = marketOfSeries(q.series);
       return readBars(venueOfMarket(market), symbolOfMarket(market, q.series.symbol), q, port);

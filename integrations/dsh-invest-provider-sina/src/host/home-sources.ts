@@ -9,11 +9,18 @@
  */
 
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
-import { DatasetError, gbkText } from './datasets.ts';
+import { DatasetError, gbkText, parseQuotesPayload, sinaQuotesUrl } from './datasets.ts';
 import {
   SINA_A_SHARE_INFLOW_DATASET,
   SINA_A_SHARE_LOSERS_DATASET,
   SINA_A_SHARE_OUTFLOW_DATASET,
+  SINA_CONCEPT_BOARDS_DATASET,
+  SINA_CONCEPT_BOARDS_URL,
+  SINA_FUTURES_ASSETS,
+  SINA_FUTURES_MOVERS_DATASET,
+  SINA_HK_GAINERS_DATASET,
+  SINA_HK_LIST_URL,
+  SINA_HK_LOSERS_DATASET,
   SINA_NEWS_ROLL_DATASET,
   SINA_NEWS_ROLL_URL,
   SINA_REFERER,
@@ -21,8 +28,11 @@ import {
   SINA_SECTOR_BOARDS_URL,
   SINA_MONEY_FLOW_URL,
   USER_AGENT,
+  type SinaQuotesPayload,
   type SinaFlowPayload,
   type SinaFlowRow,
+  type SinaHkMoverRow,
+  type SinaHkMoversPayload,
   type SinaNewsItem,
   type SinaNewsPayload,
   type SinaSectorPayload,
@@ -34,6 +44,9 @@ const NEWS_MIN_INTERVAL_MS = 60_000;
 
 /** 资金流是盘中横截面；10s 与东财的横截面数据同一节奏。 */
 const FLOW_MIN_INTERVAL_MS = 10_000;
+
+/** 期货快照的 `limit` 上限；榜单只要几十行，写大一点留给诊断。 */
+const FUTURES_LIMIT_MAX = 4000;
 
 /** 行业板块按分钟级刷新就够。 */
 const SECTOR_MIN_INTERVAL_MS = 60_000;
@@ -225,9 +238,9 @@ export function parseMoneyFlow(body: unknown, requestNum: number): SinaFlowPaylo
 }
 
 /**
- * 行业板块汇总 → 行。
+ * 行业/概念板块汇总 → 行。
  *
- * 上游是 GBK 的 `var S_Finance_bankuai_sinaindustry = {"new_blhy":"code,name,家数,均价,均涨跌,涨跌幅,成交量,成交额,领涨代码,领涨价,领涨涨跌幅,领涨涨跌额,领涨名",…}`。
+ * 上游是 GBK 的 `var S_Finance_bankuai_* = {"new_blhy":"code,name,家数,均价,均涨跌,涨跌幅,成交量,成交额,领涨代码,领涨价,领涨涨跌幅,领涨涨跌额,领涨名",…}`；行业与概念同一套字段。
  * 只取名称/涨跌幅/领涨股/成交额；没有东财的 BK 代码。
  * @param text - GBK 解码后的文本。
  * @param limit - 最多保留几行（按涨跌幅降序）。
@@ -271,6 +284,39 @@ export function parseSectorBoards(text: string, limit: number): SinaSectorPayloa
   }
   rows.sort((left, right) => right.changePct - left.changePct);
   return { rows: rows.slice(0, limit) };
+}
+
+/** 港股全量列表的缺省/最多行数（上游一次最多回 60 行）。 */
+const HK_MOVERS_LIMIT_MIN = 1;
+const HK_MOVERS_LIMIT_MAX = 60;
+const HK_MOVERS_LIMIT_DEFAULT = 50;
+
+/**
+ * 全量港股列表 → 涨跌榜行。
+ * @param body - 上游 JSON 数组。
+ * @param requestNum - 请求条数（用于判断全部解析失败）。
+ * @returns 行；结构不对时抛错。
+ */
+export function parseHkMovers(body: unknown, requestNum: number): SinaHkMoversPayload {
+  if (!Array.isArray(body)) {
+    throw new DatasetError('upstream-error', '新浪港股列表返回的不是 JSON 数组。');
+  }
+  const rows: SinaHkMoverRow[] = [];
+  for (const raw of body) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+    const record = raw as Record<string, unknown>;
+    const code = textOf(record['symbol']);
+    const name = textOf(record['name']);
+    const price = numberOf(record['lasttrade']);
+    const changePct = numberOf(record['changepercent']);
+    if (code === undefined || !/^\d{5}$/u.test(code)) continue;
+    if (name === undefined || price === undefined || price <= 0 || changePct === undefined) continue;
+    rows.push({ code, name, price, changePct });
+  }
+  if (requestNum > 0 && rows.length === 0) {
+    throw new DatasetError('upstream-error', '新浪港股列表没有一行能解析，接口可能已变。');
+  }
+  return { rows };
 }
 
 /**
@@ -319,18 +365,72 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
     },
   });
 
-  const sectors: DatasetProvider = {
-    id: SINA_SECTOR_BOARDS_DATASET,
-    title: { zh: '行业板块', en: 'Industry boards' },
-    description: { zh: '新浪行业板块的涨跌幅、领涨股与成交额', en: 'Sina industry board moves, leaders and turnover' },
+  const boardDataset = (
+    id: string,
+    title: { readonly zh: string; readonly en: string },
+    description: { readonly zh: string; readonly en: string },
+    url: string,
+  ): DatasetProvider => ({
+    id,
+    title,
+    description,
     minIntervalMs: SECTOR_MIN_INTERVAL_MS,
     cacheTtlMs: SECTOR_MIN_INTERVAL_MS,
     classifyError: classifyDatasetError,
     params: { limit: { type: 'number', description: `${ROW_LIMIT_MIN}–${ROW_LIMIT_MAX}，缺省 ${ROW_DEFAULT_LIMIT}` } },
     async read(ctx) {
       const limit = limitOf(ctx.params['limit'], ROW_LIMIT_MIN, ROW_LIMIT_MAX, ROW_DEFAULT_LIMIT, 'limit');
-      const text = await readGbk(ctx, options, SINA_SECTOR_BOARDS_URL, '行业板块');
+      const text = await readGbk(ctx, options, url, title.zh);
       return parseSectorBoards(text, limit);
+    },
+  });
+  const sectors = boardDataset(
+    SINA_SECTOR_BOARDS_DATASET,
+    { zh: '行业板块', en: 'Industry boards' },
+    { zh: '新浪行业板块的涨跌幅、领涨股与成交额', en: 'Sina industry board moves, leaders and turnover' },
+    SINA_SECTOR_BOARDS_URL,
+  );
+  const concepts = boardDataset(
+    SINA_CONCEPT_BOARDS_DATASET,
+    { zh: '概念板块', en: 'Concept boards' },
+    { zh: '新浪概念板块的涨跌幅、领涨股与成交额', en: 'Sina concept board moves, leaders and turnover' },
+    SINA_CONCEPT_BOARDS_URL,
+  );
+
+  const hkMoverDataset = (
+    id: string,
+    title: { readonly zh: string; readonly en: string },
+    description: { readonly zh: string; readonly en: string },
+    asc: 0 | 1,
+  ): DatasetProvider => ({
+    id,
+    title,
+    description,
+    minIntervalMs: FLOW_MIN_INTERVAL_MS,
+    cacheTtlMs: FLOW_MIN_INTERVAL_MS,
+    classifyError: classifyDatasetError,
+    params: { limit: { type: 'number', description: `${HK_MOVERS_LIMIT_MIN}–${HK_MOVERS_LIMIT_MAX}，缺省 ${HK_MOVERS_LIMIT_DEFAULT}` } },
+    async read(ctx) {
+      const limit = limitOf(ctx.params['limit'], HK_MOVERS_LIMIT_MIN, HK_MOVERS_LIMIT_MAX, HK_MOVERS_LIMIT_DEFAULT, 'limit');
+      const url = `${SINA_HK_LIST_URL}?page=1&num=${limit}&sort=changepercent&asc=${asc}&node=qbgg_hk&_s_r_a=page`;
+      const body = await readJson(ctx, options, url, title.zh);
+      return { rows: parseHkMovers(body, limit).rows.slice(0, limit) } satisfies SinaHkMoversPayload;
+    },
+  });
+
+  const futures: DatasetProvider = {
+    id: SINA_FUTURES_MOVERS_DATASET,
+    title: { zh: '期货快照', en: 'Futures snapshot' },
+    description: { zh: '国内四家交易所的主力连续合约快照（新浪，期货榜的第二源）', en: 'Main continuous futures contracts across mainland exchanges (Sina)' },
+    minIntervalMs: 10_000,
+    cacheTtlMs: 10_000,
+    classifyError: classifyDatasetError,
+    params: { limit: { type: 'number', description: `1–${FUTURES_LIMIT_MAX}，缺省 100` } },
+    async read(ctx) {
+      const limit = limitOf(ctx.params['limit'], 1, FUTURES_LIMIT_MAX, 100, 'limit');
+      const body = await readJson(ctx, options, sinaQuotesUrl(SINA_FUTURES_ASSETS), '期货快照');
+      const payload = parseQuotesPayload(body, SINA_FUTURES_ASSETS);
+      return { quotes: payload.quotes.slice(0, limit), unavailable: payload.unavailable } satisfies SinaQuotesPayload;
     },
   };
 
@@ -358,5 +458,19 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
       1,
     ),
     sectors,
+    concepts,
+    hkMoverDataset(
+      SINA_HK_GAINERS_DATASET,
+      { zh: '港股涨幅榜', en: 'HK gainers' },
+      { zh: '全量港股的涨幅榜（新浪）', en: 'Hong Kong gainers across the full market (Sina)' },
+      0,
+    ),
+    hkMoverDataset(
+      SINA_HK_LOSERS_DATASET,
+      { zh: '港股跌幅榜', en: 'HK losers' },
+      { zh: '全量港股的跌幅榜（新浪）', en: 'Hong Kong losers across the full market (Sina)' },
+      1,
+    ),
+    futures,
   ];
 }

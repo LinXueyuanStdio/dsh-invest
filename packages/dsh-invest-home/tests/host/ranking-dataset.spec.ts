@@ -20,6 +20,12 @@ describe('榜单控制 dataset 与场景声明', () => {
       .toEqual(['eastmoney:a-share-movers', 'sina:a-share-losers']);
     expect(byId.get('home:ranking:dsh-invest-home.crypto-gainers')?.order)
       .toEqual(['coingecko:top-coins', 'binance:top-tickers']);
+    expect(byId.get('home:ranking:eastmoney.sector-concept')?.order)
+      .toEqual(['eastmoney:hotspots', 'sina:concept-boards']);
+    expect(byId.get('home:ranking:eastmoney.hk-gainers')?.order)
+      .toEqual(['eastmoney:hk-movers', 'sina:hk-gainers']);
+    expect(byId.get('home:ranking:dsh-invest-home.futures-czce')?.order)
+      .toEqual(['czce:futures-daily', 'sina:futures-movers']);
   });
 
   it('场景标题写成界面路径，类目与榜名都在', () => {

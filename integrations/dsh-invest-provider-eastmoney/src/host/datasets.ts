@@ -84,6 +84,10 @@ import {
   INDEX_QUOTE_SPECS,
   LIMIT_UP_DATASET,
   MA_DATASET,
+  MARGIN_TRADING_DATASET,
+  MARGIN_LIMIT_MAX,
+  MARGIN_LIMIT_MIN,
+  MARGIN_MIN_INTERVAL_MS,
   MOVERS_DATASET,
   MOVER_SECTIONS,
   TRENDS_DATASET,
@@ -179,6 +183,8 @@ import {
   type LimitUpRow,
   type MaPayload,
   type MaRow,
+  type MarginTradingPayload,
+  type MarginTradingRow,
   type MarketBreadth,
   type MoverRow,
   type MoverSection,
@@ -1866,6 +1872,70 @@ function turnoverProvider(): DatasetProvider {
           amount: maps.reduce((total, map) => total + (map.get(date) ?? 0), 0),
         })),
       } satisfies TurnoverPayload;
+    },
+  };
+}
+
+/** 两融 `limit` 校验。 */
+function marginLimitOf(params: DatasetReadContext['params']): number {
+  const raw = params['limit'];
+  if (raw === undefined) return 50;
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < MARGIN_LIMIT_MIN || raw > MARGIN_LIMIT_MAX) {
+    throw new FeedError('bad-args', `limit 必须是 ${MARGIN_LIMIT_MIN}–${MARGIN_LIMIT_MAX} 的整数。`);
+  }
+  return raw;
+}
+
+/** 最近一个有数据的融资融券交易日。 */
+async function latestMarginDate(port: EgressPort): Promise<string> {
+  const { rows } = await datacenterPage(port, 'RPTA_WEB_RZRQ_GGMX', '', 1, 'DATE', '-1');
+  const day = rows[0] === undefined ? undefined : dateTextOf(rows[0]['DATE']);
+  if (day === undefined) throw new FeedError('upstream-error', '东财两融没有可用的交易日。');
+  return day;
+}
+
+/** 沪深全市场两融：按融资余额降序取前 N 只。 */
+function marginTradingProvider(): DatasetProvider {
+  return {
+    ...baseOf(
+      MARGIN_TRADING_DATASET,
+      { zh: '两融明细', en: 'Margin trading' },
+      { zh: '沪深全市场融资融券余额（按融资余额降序）', en: 'Mainland margin balances ranked by financing balance' },
+    ),
+    minIntervalMs: MARGIN_MIN_INTERVAL_MS,
+    cacheTtlMs: MARGIN_MIN_INTERVAL_MS,
+    params: { limit: { type: 'number', description: `${MARGIN_LIMIT_MIN}–${MARGIN_LIMIT_MAX}，缺省 50` } },
+    async read(ctx) {
+      const limit = marginLimitOf(ctx.params);
+      const day = await latestMarginDate(ctx.port);
+      const { rows } = await datacenterPage(
+        ctx.port,
+        'RPTA_WEB_RZRQ_GGMX',
+        `(DATE='${day}')`,
+        Math.max(1, limit),
+        'RZYE',
+        '-1',
+      );
+      const parsed: MarginTradingRow[] = [];
+      for (const row of rows) {
+        const ticker = textOf(row['SCODE']);
+        const name = textOf(row['SECNAME']);
+        const balance = numberOf(row['RZYE']);
+        if (ticker === undefined || !/^\d{6}$/u.test(ticker) || name === undefined || balance === undefined) continue;
+        const buy = numberOf(row['RZMRE']);
+        const short = numberOf(row['RQYE']);
+        parsed.push({
+          ticker,
+          name,
+          marginBalance: balance,
+          ...(buy === undefined ? {} : { marginBuy: buy }),
+          ...(short === undefined ? {} : { shortBalance: short }),
+        });
+      }
+      if (parsed.length === 0) {
+        throw new FeedError('upstream-error', '东财两融没有一行能解析，报表可能已变。');
+      }
+      return { date: day, rows: parsed } satisfies MarginTradingPayload;
     },
   };
 }
@@ -4520,7 +4590,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
 
   return [
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
-    capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
+    capitalFlow, marginTradingProvider(), calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, convertibleQuotes, worldIndices, turnoverProvider(), hkMovers, usMovers, stRisk, lockup, lhb,
     monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds, lpr,

@@ -162,6 +162,35 @@ export const CAPITAL_FLOW_DATASET = 'eastmoney:capital-flow';
 /** 财经日历（首页 `calendar` 卡）。 */
 export const CALENDAR_DATASET = 'eastmoney:calendar';
 
+/** A 股两融明细（沪深全市场；行情页「两融」卡的第二源）。 */
+export const MARGIN_TRADING_DATASET = 'eastmoney:margin-trading';
+
+/** 两融行数下限/上限/缺省。 */
+export const MARGIN_LIMIT_MIN = 1;
+export const MARGIN_LIMIT_MAX = 100;
+export const MARGIN_LIMIT_DEFAULT = 50;
+
+/** 两融每天收盘后发布；6 小时足够。 */
+export const MARGIN_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+/** 两融的一行。 */
+export interface MarginTradingRow {
+  readonly ticker: string;
+  readonly name: string;
+  /** 融资余额（元）。 */
+  readonly marginBalance: number;
+  /** 融资买入额（元）。 */
+  readonly marginBuy?: number;
+  /** 融券余额（元）。 */
+  readonly shortBalance?: number;
+}
+
+/** `eastmoney:margin-trading` 的载荷（与 `market:a-share-margin` 同形）。 */
+export interface MarginTradingPayload {
+  readonly date: string;
+  readonly rows: readonly MarginTradingRow[];
+}
+
 /** 两市成交额趋势（与腾讯 `tencent:turnover` 同义，供场景换源）。 */
 export const TURNOVER_DATASET = 'eastmoney:turnover';
 
