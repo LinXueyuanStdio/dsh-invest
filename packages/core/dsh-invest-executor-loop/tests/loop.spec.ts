@@ -85,6 +85,20 @@ it('writes scheduler/tick before the cycle it opens', async () => {
   expectValid(appended);
 });
 
+it('同一根 bar 只让 tick 提前一次，多个标的不会刷出多次 tick', () => {
+  const { compose } = loopCompose();
+  const clock = fakeClock();
+  const loop = createExecutorLoop({ compose, clock, now: () => 1_000 });
+
+  loop.start(SCHEDULE);
+  loop.onBar(BAR);
+  loop.onBar({ ...BAR, instrument: 'ETHUSDT' });
+  loop.onBar({ ...BAR, instrument: 'SOLUSDT' });
+  loop.onBar({ ...BAR, time: 120_000 });
+
+  expect(clock.requests).toEqual(['bar', 'bar']);
+});
+
 it('numbers cycles and starts idempotently', async () => {
   const { compose, appended } = loopCompose();
   const clock = fakeClock();

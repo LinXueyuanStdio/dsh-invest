@@ -154,6 +154,8 @@ class ExecutorLoopImpl implements ExecutorLoop {
   private started: Promise<void> | undefined;
   private tickSeq = 0;
   private lastTickAt = 0;
+  /** 上一次因 bar 提前 tick 的窗口；同一根 bar 只叫一次。 */
+  private barTickTime: number | undefined;
   private writeChain: Promise<void> = Promise.resolve();
   private cycleChain: Promise<void> = Promise.resolve();
   private stopping = false;
@@ -212,6 +214,10 @@ class ExecutorLoopImpl implements ExecutorLoop {
   onBar(bar: InboundBar): boolean {
     if (this.statusValue !== 'running' || this.stopping) return false;
     if (!this.bars.add(bar)) return false;
+    // 同一根 bar 只让 tick 提前一次：20 个标的在同一分钟各推一根，不该换来 20 次 tick。
+    // 后来的 bar 留在 inbox 里，下一次 tick（最迟是调度点）一起求值。
+    if (bar.time === this.barTickTime) return true;
+    this.barTickTime = bar.time;
     try {
       this.deps.clock.requestTick('bar');
       return true;
