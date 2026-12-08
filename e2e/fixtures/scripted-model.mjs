@@ -231,6 +231,8 @@ function chartTemplateCall(messages) {
  * @returns {{action: string, args: Record<string, unknown>} | undefined} 下一步；undefined = 收尾文本。
  */
 function callFor(messages) {
+  // Pine 信号故事只验证「信号进了 agent 会话」；注入正文带这个标记时直接收尾。
+  if (JSON.stringify(messages ?? '').includes('e2e-pine')) return undefined;
   // 模板卡的故事走各自固定的回合，不参与下面的账户/策略/下单脚本。
   const template = templateOf(messages);
   if (template === 'watch') return watchTemplateCall(messages);
@@ -313,6 +315,7 @@ function sse(event) {
 
 /** 收尾文本：模板卡各说各的产出，非模板故事仍用 paper 那条。 */
 function finalTextOf(messages) {
+  if (JSON.stringify(messages ?? '').includes('e2e-pine')) return '收到 Pine 信号。';
   const template = templateOf(messages);
   if (template === 'watch') return '已把 600519 的日线画出来，加了一条 MA，并建好一条跌破 3% 的价格预警。';
   if (template === 'chart') return '已在图上加好 BB、MACD 和一条画线。';
