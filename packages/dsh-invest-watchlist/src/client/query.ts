@@ -41,6 +41,36 @@ export function byOrderThenName(a: WatchlistGroup, b: WatchlistGroup): number {
   return (a.order - b.order) || a.name.localeCompare(b.name);
 }
 
+/** 分组树里的一个分组(带层级)。 */
+export interface WatchlistGroupRow {
+  readonly group: WatchlistGroup;
+  /** 0 是顶层,子分组逐级 +1。 */
+  readonly depth: number;
+}
+
+/**
+ * 分组树顺序:父分组在前,子分组紧跟其后。
+ *
+ * 分组下拉、导航悬停浮层共用这一条 —— 两处各写一份的话,层次只会在某一处
+ * 悄悄丢失,而那种丢失在扁平列表里看不出来。
+ * @param groups - 全部分组。
+ * @returns 带层级的分组行。
+ */
+export function groupTreeRows(groups: readonly WatchlistGroup[]): readonly WatchlistGroupRow[] {
+  const rows: WatchlistGroupRow[] = [];
+  const layer = (parentId: string | null, depth: number): void => {
+    const level = groups
+      .filter((group) => (group.parentId ?? null) === parentId)
+      .sort(byOrderThenName);
+    for (const group of level) {
+      rows.push({ group, depth });
+      layer(group.id, depth + 1);
+    }
+  };
+  layer(null, 0);
+  return rows;
+}
+
 /**
  * 行情「实时」的边界:最后一根 bar 距现在不超过它。
  *

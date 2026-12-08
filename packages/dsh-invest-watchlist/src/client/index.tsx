@@ -36,6 +36,8 @@ import {
 import { WatchlistDynamicPage } from './dynamic-page.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { LazyWatchlistSurface } from './lazy-watchlist-surface.tsx';
+import { NavGroupsPopover } from './components/nav-groups-popover.tsx';
+import { createWatchlistNavGroups } from './nav-groups.ts';
 import { makeWatchlistWindow } from './window.tsx';
 import { setWatchlistHistory } from './history.ts';
 import { builtInColumns } from './columns.ts';
@@ -205,6 +207,7 @@ export function apply(ctx: ClientCtx): void {
   const positionsHolder = createValueStore<PositionsSource>();
   const notificationsHolder = createValueStore<NotificationsLike>();
   const layoutHolder = createValueStore<{ openRightbar(track: boolean, fullscreen: boolean): void }>();
+  const navGroups = createWatchlistNavGroups();
 
   const t = (key: string, params?: Record<string, string | number>): string =>
     translateWith(localeSource, key, params);
@@ -287,6 +290,7 @@ export function apply(ctx: ClientCtx): void {
       ...(invest === undefined ? {} : { invest }),
       ...(invest?.pages === undefined ? {} : { pages: invest.pages }),
       positionsService: positionsHolder,
+      navGroups,
       onNotify: (message) => {
         try {
           notifications?.notify({ title: t('tab.title'), body: message, level: 'success' });
@@ -569,6 +573,15 @@ export function apply(ctx: ClientCtx): void {
           // 切走保留这一页:表格与分组、滚动位置、选中行都不用重建。
           keepAlive: true,
           component: WatchlistPage,
+          popover: (props) => createElement(NavGroupsPopover, {
+            t,
+            active: props.active,
+            close: props.close,
+            navigate: props.navigate,
+            ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+            ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+            groups: navGroups,
+          }),
         }));
       } catch (error) {
         log.warn(`自选页面注册被拒:${String(error)}`);

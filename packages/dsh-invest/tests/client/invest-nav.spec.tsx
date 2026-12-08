@@ -861,6 +861,34 @@ describe('图表按钮的悬停/再次点击浮层', () => {
     view.unmount();
   });
 
+  test('浮层拿到与页面同源的会话/工作区', async () => {
+    const seen: Array<{ sessionId?: string; workspace?: string }> = [];
+    const nav = createInvestNav();
+    nav.register({
+      ...entry('watchlist', 20),
+      popover: (props) => {
+        seen.push({
+          ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+          ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+        });
+        return createElement('div', { 'data-testid': 'quick-list' }, 'list');
+      },
+    });
+    const view = mount(createElement('div', { className: 'dsh-invest-app' }, createElement(InvestNav, {
+      entries: nav.list(),
+      active: 'watchlist',
+      t,
+      sessionId: 's-1',
+      workspace: '/w',
+      onSelect: () => { /* 不见 */ },
+    })));
+    await flush(() => {
+      buttons(view)[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(seen).toEqual([{ sessionId: 's-1', workspace: '/w' }]);
+    view.unmount();
+  });
+
   test('自动收起（collapsed）时浮层一起收掉', async () => {
     const nav = createInvestNav();
     nav.register({
