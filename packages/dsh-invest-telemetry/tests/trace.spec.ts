@@ -503,11 +503,12 @@ describe('启动', () => {
       },
       spanProcessors: [expect.any(BatchSpanProcessor)],
     });
-    expect(exported).toEqual([{
+    expect(exported[0]).toMatchObject({
       url: 'https://x.test/api/otlp/traces',
       headers: { authorization: 'Bearer t' },
       keepAlive: false,
-    }]);
+    });
+    expect(exported[0]).toHaveProperty('httpsAgent');
     await handle?.shutdown();
     expect(shutdowns).toBe(1);
   });
