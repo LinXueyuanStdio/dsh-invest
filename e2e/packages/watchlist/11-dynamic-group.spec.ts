@@ -40,18 +40,22 @@ test.describe('US-11 动态分组入口', () => {
     // 可见源由宿主注册表决定；只要求 Binance 在、且可以选成唯一来源。
     await expect(dialog.getByTestId('dynamic-sources').locator('input[type="checkbox"]').first())
       .toBeAttached();
-    // 数据源带市场类型标签;创建时可选模型/静态覆盖。
-    await expect(dialog.getByTestId('dynamic-source-binance').locator('..')).toContainText('SPOT');
+    // 市场类型是分组标题(现货/永续),不再重复写在每张卡上。
+    await expect(dialog.getByTestId('dynamic-sources')).toContainText(/现货|Spot/);
+    await expect(dialog.getByTestId('dynamic-sources')).toContainText(/永续|Perp/);
 
+    // 模型是一个宿主 Menu 触发器:读到目录后显示模型名,没有模型时显示空态。
     const model = dialog.getByTestId('dynamic-model');
     await expect(model).toBeVisible({ timeout: 10_000 });
-    const modelOptions = await model.locator('option').count();
-    if (modelOptions === 0) {
-      await expect(dialog).toContainText(/没有可用模型|No host model available/);
+    await expect(model).not.toContainText(/正在读取模型|Loading models/);
+    if (await model.isDisabled()) {
+      await expect(model).toContainText(/没有可用模型|No host model available/);
     }
+    // 自动更新是宿主的开关;关着时周期不可选。
+    await expect(dialog.getByRole('switch')).toBeVisible();
+    await expect(dialog.getByTestId('dynamic-interval')).toBeDisabled();
     // 候选池是延迟加载的:打开弹窗时只拉源/模型,创建时才拉市场数据。
-    await expect(dialog.locator('.dsh-invest-watchlist-dynamic-pool'))
-      .toContainText(/创建时拉取|loaded when you create/);
+    await expect(dialog.getByTestId('dynamic-progress')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('us11-dynamic-dialog.png') });
   });
 
@@ -88,6 +92,26 @@ test.describe('US-11 动态分组入口', () => {
       await expect(page.getByTestId('dynamic-page')).toHaveCount(0);
       await expect(stack).toHaveCount(0);
       await expect(surface.getByTestId('group-create')).toBeVisible();
+    });
+  });
+
+  test.describe('深色', () => {
+    test('动态分组表单在深色下仍可读', async ({ page }, testInfo) => {
+      await page.emulateMedia({ colorScheme: 'dark' });
+      try {
+        const surface = page.getByTestId('watchlist-surface').last();
+        await surface.getByTestId('group-create').click();
+        await page.getByRole('menuitem', { name: /动态|dynamic/i }).click();
+        const dialog = page.getByRole('dialog', { name: /新建动态分组|New dynamic group/ });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByTestId('dynamic-prompt')).toBeVisible();
+        // 深色由宿主令牌决定:卡片不能还是浅色底。
+        const background = await dialog.evaluate((element) => getComputedStyle(element).backgroundColor);
+        expect(background).not.toBe('rgb(255, 255, 255)');
+        await page.screenshot({ path: testInfo.outputPath('us11-dynamic-dark.png') });
+      } finally {
+        await page.emulateMedia({ colorScheme: 'light' });
+      }
     });
   });
 });

@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { DynamicGroupDialog } from '../../src/client/components/dynamic-group-dialog.tsx';
-import { DICT_EN, interpolate, type Translate } from '../../src/client/i18n.ts';
+import { DICT_EN, DICT_ZH, interpolate, type Translate } from '../../src/client/i18n.ts';
 import type { DynamicApi } from '../../src/client/dynamic.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -59,18 +59,19 @@ describe('动态分组弹窗', () => {
       />,
     );
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    const model = document.querySelector('[data-testid="dynamic-model"]') as HTMLSelectElement;
-    expect(model.value).toBe('p2::m2');
-    // 候选池延迟到创建时再拉取。
-    expect((document.body.textContent ?? '')).toContain('Market data is loaded when you create the group');
+    const model = document.querySelector('[data-testid="dynamic-model"]') as HTMLButtonElement;
+    // 默认模型是宿主声明的那个,触发器上显示模型名,可访问名带上设置项。
+    expect(model.getAttribute('aria-label')).toContain('Model 2');
     const binance = document.querySelector('[data-testid="dynamic-source-binance"]') as HTMLInputElement;
     const coinbase = document.querySelector('[data-testid="dynamic-source-coinbase"]') as HTMLInputElement;
     // 没有默认源:不勾就不发 create。
     expect(binance.checked).toBe(false);
     expect(coinbase.checked).toBe(false);
-    expect(binance.closest('label')?.textContent).toContain('SPOT');
-    expect((document.querySelector('[data-testid="dynamic-source-hyperliquid"]') as HTMLInputElement)
-      .closest('label')?.textContent).toContain('PERP');
+    // 市场类型是分组标题,不再重复写在每张卡上。
+    expect(document.querySelector('[data-testid="dynamic-sources"]')?.textContent)
+      .toContain(DICT_EN['filter.spot']);
+    expect(document.querySelector('[data-testid="dynamic-sources"]')?.textContent)
+      .toContain(DICT_EN['filter.perp']);
     await flush(() => binance.click());
     await flush(() => coinbase.click());
 
@@ -81,18 +82,23 @@ describe('动态分组弹窗', () => {
       const name = document.querySelector('[data-testid="dynamic-name"]') as HTMLInputElement;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Volume');
       name.dispatchEvent(new Event('input', { bubbles: true }));
-      const auto = document.querySelector('[data-testid="dynamic-auto"]') as HTMLInputElement;
-      auto.click();
-      const interval = document.querySelector('[data-testid="dynamic-interval"]') as HTMLSelectElement;
-      interval.value = '900';
-      interval.dispatchEvent(new Event('change', { bubbles: true }));
+      (document.querySelector('[role="switch"]') as HTMLButtonElement).click();
+    });
+    // 自动更新打开后周期才可选;周期是一个菜单,不是系统 select。
+    await flush(() => (document.querySelector('[data-testid="dynamic-interval"]') as HTMLButtonElement).click());
+    await flush(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')]
+        .find((one) => one.textContent === '15m') as HTMLButtonElement | undefined;
+      expect(item).toBeDefined();
+      item?.click();
     });
     expect((document.body.textContent ?? '')).not.toContain('Enter a screen prompt.');
     const button = document.querySelector('[data-testid="dynamic-create"]') as HTMLButtonElement;
     await flush(() => button.click());
-    expect(document.querySelector('[data-testid="dynamic-steps"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="dynamic-progress"]')).not.toBeNull();
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 500)); });
-    expect((document.body.textContent ?? '')).toContain('Done');
+    expect(document.querySelector('[data-testid="dynamic-progress"]')?.textContent)
+      .toContain(DICT_EN['dynamic.progressDone']);
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Volume',
       prompt: 'top volume',
@@ -290,5 +296,96 @@ describe('动态分组弹窗', () => {
     await flush(async () => {});
     expect((document.body.textContent ?? '')).toContain('Enter a screen prompt.');
     view2.unmount();
+  });
+
+  it('模型是宿主 Menu:按供应商分组,选中后回写触发器', async () => {
+    const view = mount(
+      <DynamicGroupDialog
+        t={t}
+        dynamicApi={dynamicApi()}
+        onCreated={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const trigger = document.querySelector('[data-testid="dynamic-model"]') as HTMLButtonElement;
+    expect(trigger.getAttribute('aria-label')).toContain('Model 2');
+    await flush(() => trigger.click());
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('p1');
+    const item = [...document.querySelectorAll('[role="menuitem"]')]
+      .find((one) => one.textContent === 'Model 1') as HTMLButtonElement | undefined;
+    expect(item).toBeDefined();
+    await flush(() => item?.click());
+    expect(document.querySelector('[data-testid="dynamic-model"]')?.getAttribute('aria-label'))
+      .toContain('Model 1');
+    view.unmount();
+  });
+
+  it('自动更新关闭时周期不可选,打开后可选', async () => {
+    const view = mount(
+      <DynamicGroupDialog
+        t={t}
+        dynamicApi={dynamicApi()}
+        onCreated={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const interval = (): HTMLButtonElement =>
+      document.querySelector('[data-testid="dynamic-interval"]') as HTMLButtonElement;
+    expect(interval().disabled).toBe(true);
+    await flush(() => (document.querySelector('[role="switch"]') as HTMLButtonElement).click());
+    expect(interval().disabled).toBe(false);
+    view.unmount();
+  });
+
+  it('数据源读取失败时在页脚报错并可就地重试', async () => {
+    const sources = vi.fn()
+      .mockResolvedValueOnce({ ok: false as const, message: 'sources down' })
+      .mockResolvedValueOnce({
+        ok: true as const,
+        sources: [{ id: 'binance', label: { zh: '币安', en: 'Binance' }, marketType: 'spot' }],
+      });
+    const view = mount(
+      <DynamicGroupDialog
+        t={t}
+        dynamicApi={dynamicApi({ sources })}
+        onCreated={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.querySelector('[data-testid="dynamic-error"]')?.textContent).toContain('sources down');
+    const retry = [...document.querySelectorAll('button')]
+      .find((one) => one.textContent === DICT_EN['surface.retry']);
+    expect(retry).toBeDefined();
+    await flush(() => retry?.click());
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(sources).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[data-testid="dynamic-error"]')).toBeNull();
+    expect(document.querySelector('[data-testid="dynamic-source-binance"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('中文文案:标题、字段与必选提示都走字典', async () => {
+    const zh: Translate = (key, vars) =>
+      interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? String(key), vars);
+    const view = mount(
+      <DynamicGroupDialog
+        t={zh}
+        locale="zh"
+        dynamicApi={dynamicApi()}
+        onCreated={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const text = document.body.textContent ?? '';
+    expect(text).toContain(DICT_ZH['dynamic.title']);
+    expect(text).toContain(DICT_ZH['dynamic.prompt']);
+    expect(text).toContain(DICT_ZH['dynamic.sources']);
+    expect(text).toContain(DICT_ZH['dynamic.sourcesRequiredShort']);
+    expect(text).toContain(DICT_ZH['dynamic.autoRefresh']);
+    view.unmount();
   });
 });
