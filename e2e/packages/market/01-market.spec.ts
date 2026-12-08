@@ -66,10 +66,12 @@ test.describe('US-17 行情页的分类版式', () => {
     await expect(aShare).toContainText(/热门板块|Hot sectors/);
     await page.screenshot({ path: testInfo.outputPath('market-sectors.png'), fullPage: true });
 
-    // 「个股」：涨停池 + 四张排行榜。
+    // 「个股」：涨停池 + 龙虎榜 + 四张排行榜。
     await segments.nth(2).click();
-    await expect(aShare.locator('section[data-section]')).toHaveCount(2, { timeout: 20_000 });
+    await expect(segments.nth(2)).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+    await expect(aShare.locator('section[data-section]')).toHaveCount(3, { timeout: 20_000 });
     await expect(aShare).toContainText(/涨停池|Limit-up pool/);
+    await expect(aShare).toContainText(/龙虎榜|Billboard/);
     await expect(aShare).toContainText(/个股排行|Stock movers/);
     await aShare.locator('section[data-section="limit-up"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('market-limit-up.png'), fullPage: true });

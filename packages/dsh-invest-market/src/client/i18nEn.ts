@@ -205,6 +205,7 @@ export const DICT_EN = {
   'section.indices': 'A-share indices',
   'section.pulse': 'Market pulse',
   'section.capitalFlow': 'Main funds',
+  'section.capitalFlowNet': 'Fund flow (all-order net)',
   'section.hotSectors': 'Hot sectors',
   'section.limitUp': 'Limit-up pool',
   'section.lhb': 'Billboard',

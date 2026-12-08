@@ -7,6 +7,9 @@
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
+  marketCapitalFlowOf,
+  marketHotspotsConceptOf,
+  marketHotspotsIndustryOf,
   parseHkMovers,
   parseMoneyFlow,
   parseNewsRoll,
@@ -262,5 +265,29 @@ describe('期货榜映射', () => {
     expect(futuresCzceOf(data).rows[0]).toMatchObject({
       symbol: 'TA', product: 'TA', close: 6000, prevSettle: 5980, changePct: 0.33,
     });
+  });
+});
+
+describe('行情页直连卡片的适配', () => {
+  it('行业板块只填行业组，概念组标 unavailable', () => {
+    const value = marketHotspotsIndustryOf({ rows: [{ code: 'new_blhy', name: '玻璃行业', changePct: 1.2 }] });
+    expect(value.industry).toHaveLength(1);
+    expect(value.concept).toEqual([]);
+    expect(value.unavailable).toEqual(['concept']);
+  });
+
+  it('概念板块只填概念组，行业组标 unavailable', () => {
+    const value = marketHotspotsConceptOf({ rows: [{ code: 'gn_huawei', name: '华为汽车', changePct: 2.1 }] });
+    expect(value.industry).toEqual([]);
+    expect(value.concept).toHaveLength(1);
+    expect(value.unavailable).toEqual(['industry']);
+  });
+
+  it('资金流把全单净额映射到统一字段并标出口径', () => {
+    const value = marketCapitalFlowOf({
+      rows: [{ ticker: '600519', name: '贵州茅台', price: 1500, changePct: 1.2, netAmount: 1_000_000, netPct: 3.4 }],
+    });
+    expect(value.basis).toBe('net');
+    expect(value.rows[0]).toMatchObject({ ticker: '600519', mainNet: 1_000_000, mainPct: 3.4, netAmount: 1_000_000 });
   });
 });

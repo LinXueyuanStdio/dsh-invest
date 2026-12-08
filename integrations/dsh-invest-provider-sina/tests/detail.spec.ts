@@ -45,6 +45,12 @@ const FEED = {
             create_time: '2026-12-08 12:00:00',
             ext: { stocks: [{ market: 'us', symbol: 'tsla', key: '特斯拉' }] },
           },
+          {
+            id: 6,
+            rich_text: '【沪深300ETF放量】成交额居前……',
+            create_time: '2026-12-08 11:00:00',
+            ext: { stocks: [{ market: 'fund', symbol: '510300', key: '沪深300ETF' }] },
+          },
         ],
       },
     },
@@ -74,9 +80,19 @@ describe('sinaDetailFacet', () => {
     expect(targetOf('600519')).toEqual({ market: 'cn', value: '600519' });
     expect(targetOf('700.HK')).toEqual({ market: 'hk', value: '00700' });
     expect(targetOf('AAPL')).toEqual({ market: 'us', value: 'AAPL' });
+    expect(targetOf('510300', 'etf')).toEqual({ market: 'fund', value: '510300' });
     const facet = sinaDetailFacet();
     expect(facet.planeOf!({ venue: 'tencent', symbol: '600519' })).toBe('stock:cn');
     expect(facet.planeOf!({ venue: 'longbridge', symbol: 'AAPL' })).toBe('stock:intl');
+    expect(facet.planeOf!({ venue: 'eastmoney', symbol: '510300', family: 'etf' })).toBe('etf:cn');
+  });
+
+  it('ETF 资讯按 fund 关联过滤', async () => {
+    const result = await sinaDetailFacet().news!({
+      venue: 'eastmoney', ticker: '510300', family: 'etf', locale: 'zh', limit: 10,
+    }, portsOf(FEED));
+    if (!result.ok) throw new Error('应为成功');
+    expect(result.data.items.map((one) => one.id)).toEqual(['6']);
   });
 
   it('港股/美股资讯按 market+symbol 过滤', async () => {

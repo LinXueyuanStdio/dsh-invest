@@ -205,6 +205,7 @@ export const DICT_ZH = {
   'section.indices': 'A 股指数',
   'section.pulse': '市场脉搏',
   'section.capitalFlow': '主力资金',
+  'section.capitalFlowNet': '资金流（全单净额）',
   'section.hotSectors': '热门板块',
   'section.limitUp': '涨停池',
   'section.lhb': '龙虎榜',

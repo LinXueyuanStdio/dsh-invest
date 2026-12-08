@@ -75,6 +75,7 @@ describe('apply', () => {
     expect(bindings.map((one) => one.scene)).toEqual([
       'market:a-share-indices',
       'home:turnover',
+      'market:turnover',
       'market:global',
       'market:hk-quotes',
       'market:us-quotes',

@@ -11,6 +11,7 @@
 
 import type { SceneDeclaration } from 'dsh-invest';
 import { scenePath } from './scene-title.ts';
+import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
 
 /** 全球指数九格。 */
 export const SCENE_WORLD_INDICES = 'market:world-indices';
@@ -68,22 +69,6 @@ export interface RankingPayload {
 }
 
 /** 校验结果。 */
-type Verdict = true | string;
-
-/** 普通对象。 */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** 有限数。 */
-function isNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-/** 非空字符串。 */
-function isText(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() !== '';
-}
 
 /** 海外快照：`quotes` 每行必有 id/price/change/changePct，可选格有值必须是有限数。 */
 export function validateOverseasPayload(data: unknown): Verdict {

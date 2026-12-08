@@ -10,6 +10,7 @@
 
 import type { SceneDeclaration } from 'dsh-invest';
 import { scenePath } from './scene-title.ts';
+import { isNumber, isRecord, isText } from './scene-validate.ts';
 
 /** A 股个股四榜。 */
 export const SCENE_A_SHARE_MOVERS = 'market:a-share-movers';
@@ -42,21 +43,6 @@ export interface MoversPayload {
   readonly netOutflow: readonly MoverRow[];
   /** 这次没取到的榜（其余照常返回）。 */
   readonly unavailable: readonly MoverSection[];
-}
-
-/** 普通对象。 */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** 有限数。 */
-function isNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-/** 非空字符串。 */
-function isText(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() !== '';
 }
 
 /** 校验一个榜单的行。 */

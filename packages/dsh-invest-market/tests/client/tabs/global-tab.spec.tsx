@@ -105,6 +105,8 @@ function mountGlobal(options: {
     data: options.data ?? framesData({
       'market:world-indices': worldFrame(),
       'sina:futures': futuresFrame(),
+      'market:headlines': newsFrame(),
+      'market:flash': newsFrame(),
       'eastmoney:headlines': newsFrame(),
       'eastmoney:flash': newsFrame(),
     }).api,
@@ -194,6 +196,8 @@ describe('GlobalTab', () => {
   it('一条 dataset 缺失只坏一个分区，资讯照常', async () => {
     mounted = mountGlobal({
       data: framesData({
+        'market:headlines': newsFrame(),
+        'market:flash': newsFrame(),
         'eastmoney:headlines': newsFrame(),
         'eastmoney:flash': newsFrame(),
       }).api,

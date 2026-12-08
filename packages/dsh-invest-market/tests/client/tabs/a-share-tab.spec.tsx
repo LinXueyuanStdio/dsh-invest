@@ -45,6 +45,7 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
       }),
     'market:breadth': { rising: 315, falling: 4953, flat: 25 },
     'tencent:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
+    'market:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
     'market:a-share-movers': {
       gainers: [{ ticker: '600519', name: '贵州茅台', price: 1500, changePct: 3.5 }],
       losers: [{ ticker: '600000', name: '浦发银行', price: 9.9, changePct: -2.5 }],
@@ -65,6 +66,11 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
       concept: [{ code: 'BK1051', name: '昨日连板', changePct: 1.17 }],
       unavailable: [],
     },
+    'market:hotspots': {
+      industry: [{ code: 'BK1295', name: '其他数字媒体', changePct: 15 }],
+      concept: [{ code: 'BK1051', name: '昨日连板', changePct: 1.17 }],
+      unavailable: [],
+    },
     'market:index-valuation': {
       market: 'cn',
       index: '000300',
@@ -79,7 +85,17 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
         { code: 'BK0475', name: '银行', changePct: 2.4, leader: '招商银行', inflow: 1_200_000_000 },
       ],
     },
+    'market:hot-sectors': {
+      rows: [
+        { code: 'BK0475', name: '银行', changePct: 2.4, leader: '招商银行', inflow: 1_200_000_000 },
+      ],
+    },
     'eastmoney:capital-flow': {
+      rows: [
+        { ticker: '300502', name: '新易盛', price: 59.16, changePct: -4.93, mainNet: 1_020_000_000, mainPct: 12.5 },
+      ],
+    },
+    'market:capital-flow': {
       rows: [
         { ticker: '300502', name: '新易盛', price: 59.16, changePct: -4.93, mainNet: 1_020_000_000, mainPct: 12.5 },
       ],
@@ -147,6 +163,21 @@ describe('AShareTab', () => {
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);
     expect(mounted.text()).toContain('3,534.83');
     expect(mounted.query('section[data-section="capital-flow"]')?.textContent).toContain('新易盛');
+  });
+
+  it('新浪资金流回退时表头写明全单净额', async () => {
+    const fake = framesData({
+      ...frames(),
+      'market:capital-flow': {
+        basis: 'net',
+        rows: [{ ticker: '300502', name: '新易盛', price: 59.16, changePct: -4.93, netAmount: 1_020_000_000, netPct: 12.5 }],
+      },
+    });
+    mounted = mountAShare({ fake });
+    await flush();
+    const section = mounted.query('section[data-section="capital-flow"]');
+    expect(section?.textContent).toContain('Fund flow (all-order net)');
+    expect(section?.textContent).toContain('新易盛');
   });
 
   it('估值三个候选都没配置时默认隐藏，其他段照常', async () => {

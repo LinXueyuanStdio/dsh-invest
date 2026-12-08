@@ -180,13 +180,14 @@ export function apply(ctx: HostCtx): void {
     ), log);
   }
 
-  // 自荐行情页的三个场景；场景 id/版本属于应用契约，这里只是字符串。
+  // 自荐行情页的场景；场景 id/版本属于应用契约，这里只是字符串。
   const provideSceneBinding = ctx.invest.provideSceneBinding;
   if (typeof provideSceneBinding === 'function') {
     const bindings: ReadonlyArray<{ scene: string; source: string }> = [
       { scene: 'market:a-share-indices', source: 'tencent:index-quotes' },
       // 首页「成交趋势」卡的主源：场景声明里必须由自己自荐，不能只写在 order 里。
       { scene: 'home:turnover', source: TURNOVER_DATASET },
+      { scene: 'market:turnover', source: TURNOVER_DATASET },
       // 首页「全球机会」卡的第二家：腾讯只覆盖五个资产，缺的进 unavailable。
       { scene: 'market:global', source: TENCENT_GLOBAL_DATASET },
       { scene: 'market:hk-quotes', source: HK_SNAPSHOT_DATASET },

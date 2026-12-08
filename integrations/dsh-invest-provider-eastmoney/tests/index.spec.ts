@@ -98,6 +98,12 @@ describe('apply', () => {
       'home:capital-flow',
       'home:calendar',
       'market:a-share-margin',
+      'market:headlines',
+      'market:flash',
+      'market:hotspots',
+      'market:hot-sectors',
+      'market:turnover',
+      'market:capital-flow',
     ]));
     expect(host.bindings.filter((one) => one.source === 'eastmoney:convertible-quotes')).toHaveLength(4);
     expect(host.bindings.some((one) => one.scene === 'home:ranking:sina.world-indices'

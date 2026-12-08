@@ -474,3 +474,52 @@ export function homeSourceDatasets(options: HomeSourceOptions = {}): readonly Da
     futures,
   ];
 }
+
+/** 板块行；结构不对时按空组处理。 */
+function sectorRowsOf(data: unknown): readonly Record<string, unknown>[] {
+  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
+  return Array.isArray(rows) ? rows as Array<Record<string, unknown>> : [];
+}
+
+/** 行情页「板块热点」：新浪行业板块只填行业组，概念组标 unavailable。 */
+export function marketHotspotsIndustryOf(data: unknown) {
+  return { industry: sectorRowsOf(data), concept: [], unavailable: ['concept'] as const };
+}
+
+/** 行情页「板块热点」：新浪概念板块只填概念组，行业组标 unavailable。 */
+export function marketHotspotsConceptOf(data: unknown) {
+  return { industry: [], concept: sectorRowsOf(data), unavailable: ['industry'] as const };
+}
+
+/** 行情页「资金流」：新浪全单净额映射到统一的净额/占比字段。 */
+export function marketCapitalFlowOf(data: unknown): {
+  basis: 'net';
+  rows: readonly Record<string, unknown>[];
+} {
+  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
+  if (!Array.isArray(rows)) return { basis: 'net', rows: [] };
+  return {
+    basis: 'net',
+    rows: rows.flatMap((raw) => {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return [];
+      const row = raw as Record<string, unknown>;
+      const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : undefined;
+      const name = typeof row['name'] === 'string' ? row['name'] : undefined;
+      const price = typeof row['price'] === 'number' ? row['price'] : undefined;
+      const changePct = typeof row['changePct'] === 'number' ? row['changePct'] : undefined;
+      const netAmount = typeof row['netAmount'] === 'number' ? row['netAmount'] : undefined;
+      if (ticker === undefined || name === undefined || price === undefined
+        || changePct === undefined || netAmount === undefined) return [];
+      return [{
+        ticker,
+        name,
+        price,
+        changePct,
+        mainNet: netAmount,
+        ...(typeof row['netPct'] === 'number' ? { mainPct: row['netPct'] } : {}),
+        netAmount,
+        ...(typeof row['netPct'] === 'number' ? { netPct: row['netPct'] } : {}),
+      }];
+    }),
+  };
+}

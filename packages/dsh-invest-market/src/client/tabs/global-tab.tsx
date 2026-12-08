@@ -17,6 +17,7 @@ import {
 } from '../dataset-params.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
+import { SCENE_MARKET_FLASH, SCENE_MARKET_HEADLINES } from '../../shared/live-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { futuresInstrumentOf, worldIndexTargetOf } from '../instrument-link.ts';
 import { ModuleSlot } from '../components/module-slot.tsx';
@@ -63,8 +64,8 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
 
   const world = useDataset<OverseasPayload>(data, SCENE_WORLD_INDICES, undefined, nonce, cache, { enabled: prefs.enabled('g.indices'), scene: true });
   const futures = useDataset<OverseasPayload>(data, 'sina:futures', undefined, nonce, cache, { enabled: prefs.enabled('g.futures') });
-  const headlines = useDataset<NewsPayload>(data, 'eastmoney:headlines', HEADLINES_PARAMS, nonce, cache, { enabled: prefs.enabled('g.news') });
-  const flash = useDataset<NewsPayload>(data, 'eastmoney:flash', FLASH_PARAMS, nonce, cache, { enabled: prefs.enabled('g.news') });
+  const headlines = useDataset<NewsPayload>(data, SCENE_MARKET_HEADLINES, HEADLINES_PARAMS, nonce, cache, { enabled: prefs.enabled('g.news'), scene: true });
+  const flash = useDataset<NewsPayload>(data, SCENE_MARKET_FLASH, FLASH_PARAMS, nonce, cache, { enabled: prefs.enabled('g.news'), scene: true });
 
   const states = [world, futures, headlines, flash] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
