@@ -24,6 +24,7 @@ import type { DeclaredScheduleChild, DeclaredScheduleDetail, DeclaredScheduleSum
 import type { EventHit, EventSourceInfo } from '../shared/event-alert.ts';
 import type { PriceAlertErrorCode, PriceAlertService } from './price-alerts/service.ts';
 import type { CreatePriceAlertInput, PriceAlertFilter, PriceAlertRule, UpdatePriceAlertPatch } from '../shared/price-alert.ts';
+import type { AgentSessionInfo } from '../shared/session-targets.ts';
 import { ruleInputOf } from './rule-input.ts';
 import { SCHEDULE_ROUTE_PREFIX } from '../shared/schedule.ts';
 import type { CreateScheduleInput, ScheduleFilter, ScheduleRuleInput, UpdateSchedulePatch } from '../shared/schedule.ts';
@@ -107,6 +108,8 @@ export interface ScheduleRouteDeps {
   readonly sources?: () => readonly EventSourceInfo[];
   /** 价格预警服务;缺席时 /alerts 回 503。 */
   readonly priceAlerts?: () => PriceAlertService | undefined;
+  /** 可绑定会话清单（只读，不激活）。 */
+  readonly agentSessions?: () => Promise<readonly AgentSessionInfo[]>;
   /** 订阅宿主的 `domain/changed`(已按 domain 名过滤)。 */
   readonly subscribeChanged: (listener: () => void) => () => void;
   readonly warn?: (message: string) => void;
@@ -256,6 +259,13 @@ function stringField(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+function targetsField(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .filter((one): one is string => typeof one === 'string' && one.trim() !== '')
+    .map((one) => one.trim());
+}
+
 function recordField(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -343,16 +353,14 @@ function priceAlertInputOf(body: Record<string, unknown>): CreatePriceAlertInput
   const title = stringField(body['title']);
   const rule = priceRuleOf(body['rule']);
   if (title === undefined || rule === undefined) return undefined;
-  const delivery = body['delivery'] === 'host' ? 'host' as const : 'inbox' as const;
   const workspace = stringField(body['workspace']);
-  const sessionId = stringField(body['sessionId']);
+  const targets = targetsField(body['agentSessionIds']);
   const locale = body['locale'];
   return {
     title,
     rule,
-    delivery,
+    ...(targets === undefined ? {} : { agentSessionIds: targets }),
     ...(workspace === undefined ? {} : { workspace }),
-    ...(sessionId === undefined ? {} : { sessionId }),
     ...(locale === 'zh' || locale === 'en' ? { locale } : {}),
   };
 }
@@ -362,14 +370,15 @@ function pricePatchOf(body: Record<string, unknown>): UpdatePriceAlertPatch {
   const source = nested ?? body;
   const rule = source['rule'] === undefined ? undefined : priceRuleOf(source['rule']);
   const workspace = source['workspace'];
-  const sessionId = source['sessionId'];
+  const targets = targetsField(source['agentSessionIds']);
   const locale = source['locale'];
   return {
     ...(stringField(source['title']) === undefined ? {} : { title: stringField(source['title']) }),
     ...(rule === undefined ? {} : { rule }),
-    ...(source['delivery'] === 'inbox' || source['delivery'] === 'host' ? { delivery: source['delivery'] } : {}),
+    ...(source['agentSessionIds'] === null
+      ? { agentSessionIds: null }
+      : targets === undefined ? {} : { agentSessionIds: targets }),
     ...(workspace === null ? { workspace: null } : typeof workspace === 'string' ? { workspace } : {}),
-    ...(sessionId === null ? { sessionId: null } : typeof sessionId === 'string' ? { sessionId } : {}),
     ...(locale === null ? { locale: null } : locale === 'zh' || locale === 'en' ? { locale } : {}),
   };
 }
@@ -432,6 +441,17 @@ export async function handleScheduleRoute(
   // GET /status —— 界面用它区分“还没有任务”与“存储还没打开”。
   if (method === 'GET' && (path === '/status' || path === '/status/')) {
     write(req, res, 200, { ok: true, value: { ready: deps.service() !== undefined } });
+    return true;
+  }
+
+  // GET /agent-sessions —— 可绑定会话与在线/归档状态（只读，不激活）。
+  if (method === 'GET' && (path === '/agent-sessions' || path === '/agent-sessions/')) {
+    try {
+      const sessions = await (deps.agentSessions?.() ?? Promise.resolve([]));
+      write(req, res, 200, { ok: true, value: { sessions } });
+    } catch (error) {
+      fail(req, res, 500, 'sessions-unavailable', error instanceof Error ? error.message : String(error));
+    }
     return true;
   }
 

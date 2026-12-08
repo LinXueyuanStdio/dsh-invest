@@ -87,6 +87,23 @@ describe('HTTP 路由', () => {
     expect(JSON.parse(status.body)).toMatchObject({ ok: true, value: { ready: false } });
   });
 
+  it('/agent-sessions 返回可绑定会话与状态', async () => {
+    const res = response();
+    await handleScheduleRoute(request('GET', `${base}/agent-sessions`), res, {
+      service: () => undefined,
+      subscribeChanged: () => () => {},
+      agentSessions: async () => [
+        { id: 'sess-live', live: true, status: 'idle', archived: false, subagent: false },
+        { id: 'sess-archived', live: false, archived: true, subagent: true },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({
+      ok: true,
+      value: { sessions: [{ id: 'sess-live', live: true }, { id: 'sess-archived', archived: true }] },
+    });
+  });
+
   it('创建、列表、详情与 404', async () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service } = makeService(clock);

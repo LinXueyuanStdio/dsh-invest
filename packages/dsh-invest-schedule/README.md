@@ -14,18 +14,18 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
   `me.schedule.event-alert.*` / `me.schedule.price-alert.*` 动作、
   页面。每条任务用 `ctx.investSchedule.define` 注册进 core，时间完全交给 core。
 - **本包提供的 `ctx.investScheduleTasks`**：功能包注册任务处理器、读任务与运行记录。
-  它不提供 `declare` / `define`，也不做对话投递；投递归宿主 `ctx.schedule`。
+  它不提供 `declare` / `define`；任务处理器由调度器在宿主里执行。
 - **本包提供的 `ctx.investEventWatch` / `ctx.investEventSources`**：事件订阅与源注册。
-  订阅落成 `handler: event-alert` 的任务；`delivery: 'host'` 命中时用宿主 `ctx.schedule`
-  建一条真实的一次性任务。
+  订阅落成 `handler: event-alert` 的任务；命中时直接 `agent.followup` 写进
+  `agentSessionIds` 绑定的会话，不建宿主任务。
 
 插件保留一个 5 分钟的 **storage sweep**，只做工作区清理，不参与任务调度。
 
 ## 任务
 
 - 任务默认全局；`workspace` 可选。给了才校验绝对路径，工作区消失时标 `disabled` 并保留记录。
-- agent 建的任务记录 `ActionRunContext.sessionId`，并传入处理器；页面 / CLI 建的任务可以
-  没有，界面显示「未绑定会话」。
+- 任务的 `sessionId` 记录创建它的 agent 会话，并传入处理器；投递目标是另一份
+  `agentSessionIds`（事件订阅在 `payload.spec`，价格预警在记录上）。两者都可以为空。
 - 时间由 core 驱动：单实例、60 秒看门狗、错过窗口只补最近一次。处理器必须幂等，并在
   `signal` abort 时尽快退出。
 - 失败按 30s × 2^(n-1) 退避，上限 6 小时；连续 5 次后 `disabled`。
@@ -105,7 +105,7 @@ export function apply(ctx: Ctx): void {
     task, occurrenceAt, sessionId, signal,
   }) => {
     // task.workspace 可能为空：全局任务没有工作区。
-    // sessionId 只在 agent 建的任务上存在；插件不回投递。
+    // sessionId 是创建任务的 agent 会话；投递目标由事件 spec / 预警记录决定。
     await runCheck(task.workspace, occurrenceAt, signal)
   }, { title: 'Acme daily check' })
 }
@@ -124,9 +124,9 @@ const watch = ctx.investEventWatch.subscribe({
   every: 3_600_000,
   lookbackMs: 86_400_000,
   judge: { keywords: ['预增'], prompt: '是否构成业绩预增' },
-  delivery: 'inbox', // 或 'host'
+  agentSessionIds: ['session-1'], // 空数组 = 只记录命中
   locale: 'zh', // detail 源取数语言；省略按 zh
-}, { sessionId });
+});
 await watch.ready;
 
 ctx.investEventSources.register({
@@ -139,7 +139,7 @@ ctx.investEventSources.register({
 })
 ```
 
-契约细节（cursor、判定、两种投递、内置三源）见 `docs/schedule/index.html`
+契约细节（cursor、判定、直接投递、内置三源）见 `docs/schedule/index.html`
 的「事件订阅契约」一节。
 
 ## 价格预警
@@ -161,9 +161,10 @@ core 提供 mux kind `alerts`（journal，key `{ alertId? }`）与
 `ctx.investAlertStream`。schedule 在 `hit` / `changed` / `status` 时 publish；
 agent 用 `executor.subscribe`（`{ kind:'alerts', key:{alertId?} }`）或 executor session 的
 `subscribe` action 收命中，用 `executor.unsubscribe` / `unsubscribe` 退订；浏览器用
-`ctx.invest.alerts`。`delivery` 的 `inbox`/`host` **只决定是否额外建宿主任务**：
-两者都会写 `price_hits` 并发布 mux 事件；agent 订阅是独立通道，不会因为
-`inbox` 就自动收到，也不会因为 `host` 就只走宿主任务。订阅目前不按 owner
+`ctx.invest.alerts`。`agentSessionIds` 决定命中是否直接写进 agent 会话：
+空数组只写 `price_hits` 并发布 mux 事件；非空时逐个目标 `agent.followup`。
+离线与已归档会话只跳过，不激活、不唤醒；子 agent 会话同样只在活着时投递。
+agent 订阅是独立通道，收不收 mux 事件与投递目标无关。订阅目前不按 owner
 过滤（有 executor session 的 agent 可按 alertId 或空 key 订阅）。页面收到事件后
 合并 `refresh()`，10 秒轮询保留为断线兜底。
 
@@ -187,9 +188,9 @@ mux 端口比 invest 服务晚到时会短暂重试。这个 toast 是**页面�
 |---|---|
 | `tasks` | 任务记录（timing、rule、scheduledAt、status、failures、lastResult、workspace?、sessionId?） |
 | `runs` | 每次执行的记录（trigger、occurrenceAt、耗时、错误） |
-| `hits` | 事件提醒命中（occurrenceKey、判定、理由、投递回执、时间；每任务保留 200 条） |
+| `hits` | 事件提醒命中（occurrenceKey、判定、理由、每个目标的投递结果、时间；每任务保留 200 条） |
 | `alerts` | 价格预警定义 + `enabled`（用户意图）；运行期状态不落盘 |
-| `price_hits` | 价格预警命中（barAt、price、level、direction、投递回执；每预警保留 200 条） |
+| `price_hits` | 价格预警命中（barAt、price、level、direction、每个目标的投递结果；每预警保留 200 条） |
 
 `ctx.storageDomain.open(spec)` 挂在 `ctx.effect` 里，卸载时 `close()`。读是同步内存读，
 写按 domain 的唯一写链排队；界面只在 `domain/changed`（经 SSE）后重读。
@@ -217,7 +218,8 @@ mux 端口比 invest 服务晚到时会短暂重试。这个 toast 是**页面�
 `list` 只列事件提醒。动作只操作持久任务，不暴露 `declare` / `define`。
 
 价格预警一组 `me.schedule.price-alert.{list,create,update,pause,resume,remove,lastEvent}`；
-`create` 的 `delivery: 'host'` 在写入前检查 `ctx.schedule`。
+`create` / `update` 的 `agentSessionIds` 决定投递目标；省略时动作上下文会话作默认，
+显式空数组表示只记录命中。
 
 ## 路由
 

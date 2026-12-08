@@ -103,6 +103,24 @@ function expectedOf(args: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+/**
+ * 省略 agentSessionIds 时用调用方会话作默认目标；显式空数组表示只记录命中。
+ * @param payload - 动作收到的 payload。
+ * @param sessionId - 调用方会话。
+ * @returns 补齐默认目标的 payload。
+ */
+function withDefaultTargets(
+  payload: Readonly<Record<string, unknown>>,
+  sessionId: string | undefined,
+): Readonly<Record<string, unknown>> {
+  if (sessionId === undefined) return payload;
+  const spec = typeof payload['spec'] === 'object' && payload['spec'] !== null && !Array.isArray(payload['spec'])
+    ? payload['spec'] as Record<string, unknown>
+    : undefined;
+  if (spec === undefined || spec['agentSessionIds'] !== undefined) return payload;
+  return { ...payload, spec: { ...spec, agentSessionIds: [sessionId] } };
+}
+
 /** 事件订阅没有单独的 timing：节奏就在 spec.every 里。 */
 function eventTimingOf(payload: Readonly<Record<string, unknown>>, now = new Date()): ScheduleRuleInput | undefined {
   const parsed = eventAlertPayloadSchema.safeParse(payload);
@@ -165,7 +183,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
       properties: {
         title: { type: 'string', description: 'Task title (1..120 chars)' },
         workspace: { type: 'string', description: 'Absolute workspace path' },
-        payload: { type: 'object', description: 'Event subscription: { spec: { title, query, every, lookbackMs, delivery, subjects?, sources?, judge? } }; subjects = [{ venue, ticker, market?, assetClass?, family? }]' },
+        payload: { type: 'object', description: 'Event subscription: { spec: { title, query, every, lookbackMs, agentSessionIds?, subjects?, sources?, judge? } }; agentSessionIds = agent session ids to deliver to (omit → caller session, [] → record only); subjects = [{ venue, ticker, market?, assetClass?, family? }]' },
         timing: {
           type: 'object',
           description: 'cron | rrule | once | every | daily | weekly; omitted when payload.spec.every is present',
@@ -182,9 +200,10 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
       const workspace = typeof source['workspace'] === 'string' && source['workspace'].trim() !== ''
         ? source['workspace']
         : undefined;
-      const payload = typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
+      const rawPayload = typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
         ? source['payload'] as Record<string, unknown>
         : {};
+      const payload = withDefaultTargets(rawPayload, context?.sessionId);
       // 事件提醒的节奏以 spec.every 为准；外部给的 timing 不能与它打架。
       const timing = eventTimingOf(payload) ?? ruleInputOf(source['timing']);
       if (title.trim() === '' || timing === undefined) {

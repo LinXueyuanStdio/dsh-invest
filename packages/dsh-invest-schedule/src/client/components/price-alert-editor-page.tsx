@@ -13,12 +13,15 @@ import type { PageRenderProps } from 'dsh-invest/client/service';
 import {
   PRICE_ALERT_TIMEFRAMES,
   priceAlertSpecSchema,
+  priceTargetsOf,
   type PriceAlertRecord,
   type PriceAlertTimeframe,
 } from '../../shared/price-alert.ts';
 import type { PriceAlertApi } from '../price-alert-api.ts';
 import type { PriceAlertStore } from '../price-alert-store.ts';
 import { boundTranslate, localeIdOf, type LocaleSource } from '../i18n.ts';
+import type { SessionCatalog } from '../session-catalog.ts';
+import { SessionTargets } from './session-targets.tsx';
 
 /** 入口参数。 */
 export interface PriceAlertEditorPageParams {
@@ -30,6 +33,7 @@ export interface PriceAlertEditorPageInjected {
   readonly store: PriceAlertStore;
   readonly api: PriceAlertApi;
   readonly localeSource: LocaleSource;
+  readonly sessionCatalog: SessionCatalog;
 }
 
 /** props。 */
@@ -45,9 +49,9 @@ interface Draft {
   timeframe: PriceAlertTimeframe;
   direction: 'above' | 'below';
   level: string;
-  delivery: 'inbox' | 'host';
+  /** 投递目标；空数组表示只记录命中。 */
+  agentSessionIds: readonly string[];
   workspace: string;
-  sessionId?: string;
   enabled: boolean;
   /** 创建时带上的结构化来源快照；toast 不再查 loadSources。 */
   assetClass?: string;
@@ -66,9 +70,8 @@ function draftOf(record: PriceAlertRecord): Draft {
     timeframe: record.rule.timeframe,
     direction: record.rule.direction,
     level: String(record.rule.level),
-    delivery: record.delivery,
+    agentSessionIds: priceTargetsOf(record),
     workspace: record.workspace ?? '',
-    ...(record.sessionId === undefined ? {} : { sessionId: record.sessionId }),
     enabled: record.enabled,
     ...(record.rule.assetClass === undefined ? {} : { assetClass: record.rule.assetClass }),
     ...(record.rule.marketType === undefined ? {} : { marketType: record.rule.marketType }),
@@ -85,7 +88,7 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
   // 核心 symbol picker 的字典在 `dsh-invest` 命名空间，不能用本插件的 t。
   const coreT = boundTranslate(localeFace, CORE_NAMESPACE);
   const locale = localeIdOf(localeFace);
-  const { params, api, store, back, workspace: currentWorkspace, sessionId } = props;
+  const { params, api, store, back, workspace: currentWorkspace, sessionId, sessionCatalog } = props;
   const [draft, setDraft] = useState<Draft | undefined>();
   const [venues, setVenues] = useState<readonly {
     id: string;
@@ -117,9 +120,8 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
         timeframe: '1m',
         direction: 'above',
         level: '',
-        delivery: 'inbox',
+        agentSessionIds: sessionId === undefined ? [] : [sessionId],
         workspace: currentWorkspace ?? '',
-        ...(sessionId === undefined ? {} : { sessionId }),
         enabled: true,
       });
       return;
@@ -199,9 +201,8 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
           ...(marketType === undefined ? {} : { marketType }),
           ...(venueLabel === undefined ? {} : { venueLabel }),
         },
-        delivery: draft.delivery,
+        agentSessionIds: [...draft.agentSessionIds],
         ...(draft.workspace.trim() === '' ? {} : { workspace: draft.workspace.trim() }),
-        ...(draft.sessionId === undefined ? {} : { sessionId: draft.sessionId }),
       };
       const parsed = priceAlertSpecSchema.safeParse(spec);
       if (!parsed.success) {
@@ -230,7 +231,7 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
       const result = await api.update(draft.id, {
         title: parsed.data.title,
         rule: parsed.data.rule,
-        delivery: parsed.data.delivery,
+        agentSessionIds: parsed.data.agentSessionIds ?? [],
         workspace: draft.workspace.trim() === '' ? null : draft.workspace.trim(),
       }, draft.expectedUpdatedAt);
       setBusy(false);
@@ -362,23 +363,12 @@ export function PriceAlertEditorPage(props: PriceAlertEditorPageProps): ReactEle
             </div>
           </div>
 
-          <div className="dsh-invest-schedule-field">
-            <span className="dsh-invest-schedule-form-label">{t('priceAlert.form.delivery')}</span>
-            <div className="dsh-invest-schedule-chips" role="group" aria-label={t('priceAlert.form.delivery')}>
-              {(['inbox', 'host'] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="dsh-invest-schedule-chip"
-                  aria-pressed={draft.delivery === value}
-                  data-delivery={value}
-                  onClick={() => { patch({ delivery: value }); }}
-                >
-                  {t(`priceAlert.delivery.${value}`)}
-                </button>
-              ))}
-            </div>
-          </div>
+          <SessionTargets
+            ids={draft.agentSessionIds}
+            catalog={sessionCatalog}
+            t={t}
+            onChange={(ids) => { patch({ agentSessionIds: ids }); }}
+          />
 
           <label className="dsh-invest-schedule-field">
             <span className="dsh-invest-schedule-form-label">{t('priceAlert.form.workspace')}</span>

@@ -8,6 +8,7 @@ import type { InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent, I
 import { PriceAlertService } from '../../src/host/price-alerts/service.ts';
 import type { ScheduleDomain } from '../../src/host/domain.ts';
 import type { CreatePriceAlertInput } from '../../src/shared/price-alert.ts';
+import type { SessionDeliveryDeps } from '../../src/host/session-delivery.ts';
 import { FakeClock, flush } from './fake-clock.ts';
 import { FakeDomain } from './fake-domain.ts';
 
@@ -50,7 +51,7 @@ function input(overrides: Partial<CreatePriceAlertInput> = {}): CreatePriceAlert
   return {
     title: 'BTC 上破',
     rule: { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m', direction: 'above', level: 100 },
-    delivery: 'inbox',
+    agentSessionIds: [],
     ...overrides,
   };
 }
@@ -60,26 +61,38 @@ function make(options: {
   readonly seed?: readonly InvestMarketWatchBar[];
   readonly support?: MarketWatchSupport;
   readonly readError?: Error;
-  readonly host?: { create(request: unknown): Promise<unknown> };
-  readonly noHost?: boolean;
+  readonly live?: readonly string[];
+  readonly archived?: readonly string[];
 } = {}) {
   const clock = new FakeClock(options.now ?? BASE);
   const domain = new FakeDomain();
   const watch = watchOf(options);
-  const hostCalls: unknown[] = [];
-  const host = options.noHost === true ? undefined : options.host ?? {
-    async create(request) { hostCalls.push(request); return { id: 'host-1' }; },
+  const messages: Array<{ readonly agentSessionId: string; readonly message: unknown }> = [];
+  const agents = new Map<string, { status: 'idle'; session: { id: string }; followup(input: unknown): void }>();
+  for (const id of options.live ?? []) {
+    agents.set(id, {
+      status: 'idle',
+      session: { id },
+      followup(message) { messages.push({ agentSessionId: id, message }); },
+    });
+  }
+  const archived = new Set(options.archived ?? []);
+  const delivery: SessionDeliveryDeps = {
+    agents: () => ({ get: (id: string) => agents.get(id), list: () => [...agents.values()] }),
+    sessions: () => ({ flush: async () => true }),
+    archived: () => [...archived],
+    newId: (() => { let next = 0; return () => `msg-${String(++next)}`; })(),
   };
   const service = new PriceAlertService({
     domain: domain as unknown as Domain<ScheduleDomain>,
     marketWatch: () => watch,
-    hostSchedule: () => host,
+    delivery,
     now: () => clock.now,
     timers: clock.timersPort,
     randomId: (() => { let next = 0; return () => `id-${String(++next)}`; })(),
     warn: () => {},
   });
-  return { clock, domain, watch, service, hostCalls };
+  return { clock, domain, watch, service, messages };
 }
 
 function bar(time: number, close: number): InvestMarketWatchBar {
@@ -108,7 +121,7 @@ describe('PriceAlertService', () => {
     await flush();
     const detail = service.view(id);
     expect(detail?.hits).toHaveLength(1);
-    expect(detail?.hits[0]).toMatchObject({ price: 101, level: 100, direction: 'above', delivery: 'inbox' });
+    expect(detail?.hits[0]).toMatchObject({ price: 101, level: 100, direction: 'above', deliveries: [] });
     expect(domain.tables.price_hits.get(detail!.hits[0]!.id)).toBeDefined();
     service.dispose();
   });
@@ -163,20 +176,26 @@ describe('PriceAlertService', () => {
     service.dispose();
   });
 
-  it('delivery=host 建真实宿主任务；没有 ctx.schedule 创建时拒绝', async () => {
-    const { service, watch, hostCalls } = make({ seed: [bar(BASE - 2 * MINUTE, 98), bar(BASE - MINUTE, 99)] });
-    const created = await service.create(input({ delivery: 'host', sessionId: 'sess-1' }));
+  it('命中直接投给在线会话；离线/归档只跳过', async () => {
+    const { service, watch, messages } = make({
+      seed: [bar(BASE - 2 * MINUTE, 98), bar(BASE - MINUTE, 99)],
+      live: ['sess-1', 'sess-2'],
+      archived: ['sess-archived'],
+    });
+    const created = await service.create(input({
+      agentSessionIds: ['sess-1', 'sess-2', 'sess-offline', 'sess-archived'],
+    }));
     if (!created.ok) throw new Error('create failed');
     watch.emit(eventOf(created.value.record.rule as never, bar(BASE + MINUTE, 101), true));
     await flush();
-    expect(hostCalls[0]).toMatchObject({ target: { kind: 'session', sessionId: 'sess-1' } });
-    expect(service.view(created.value.record.id)?.hits[0]).toMatchObject({ delivery: 'host', deliveryRef: 'host-1' });
+    expect(service.view(created.value.record.id)?.hits[0]?.deliveries).toMatchObject([
+      { agentSessionId: 'sess-1', status: 'delivered' },
+      { agentSessionId: 'sess-2', status: 'delivered' },
+      { agentSessionId: 'sess-offline', status: 'skipped', reason: 'offline' },
+      { agentSessionId: 'sess-archived', status: 'skipped', reason: 'archived' },
+    ]);
+    expect(messages.map((one) => one.agentSessionId)).toEqual(['sess-1', 'sess-2']);
     service.dispose();
-
-    const off = make({ noHost: true });
-    const rejected = await off.service.create(input({ delivery: 'host' }));
-    expect(rejected).toMatchObject({ ok: false, code: 'invalid-input' });
-    off.service.dispose();
   });
 
   it('删除预警连同 hits 删除', async () => {

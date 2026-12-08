@@ -10,15 +10,17 @@ import { useMemo, useState, useSyncExternalStore, type ReactElement } from 'reac
 import { PageHeader } from 'dsh-invest/client';
 import { Plus } from 'lucide-react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
-import type { PriceAlertFilter, PriceAlertStatusView, PriceAlertView } from '../../shared/price-alert.ts';
+import { priceTargetsOf, type PriceAlertFilter, type PriceAlertStatusView, type PriceAlertView } from '../../shared/price-alert.ts';
 import { boundTranslate, localeIdOf, type LocaleSource, type Translate } from '../i18n.ts';
 import { formatDateTime, formatRelative } from '../format.ts';
 import type { PriceAlertStore } from '../price-alert-store.ts';
+import type { SessionCatalog } from '../session-catalog.ts';
 
 /** 页面注入。 */
 export interface PriceAlertPageInjected {
   readonly store: PriceAlertStore;
   readonly localeSource: LocaleSource;
+  readonly sessionCatalog: SessionCatalog;
   onOpen(alert: PriceAlertView): void;
   onNew(): void;
 }
@@ -204,7 +206,9 @@ export function PriceAlertPage(props: PriceAlertPageProps): ReactElement {
                       </div>
                       <div className="dsh-invest-schedule-row-meta">
                         <span>{ruleText(view, t)}</span>
-                        <span>{t('priceAlert.row.delivery', { value: t(`priceAlert.delivery.${view.record.delivery}`) })}</span>
+                        <span>{priceTargetsOf(view.record).length === 0
+                          ? t('priceAlert.row.targets.none')
+                          : t('priceAlert.row.targets', { count: priceTargetsOf(view.record).length })}</span>
                       </div>
                     </div>
                     <div className="dsh-invest-schedule-row-tail">

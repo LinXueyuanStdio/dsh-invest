@@ -31,7 +31,14 @@ test.describe('US-95 事件提醒:事件订阅字段', () => {
     await form.locator('[data-source="e2e:fake"]').click();
     await form.locator('[data-field="keywords"]').fill('CPI，通胀');
     await form.locator('[data-field="judge-prompt"]').fill('这是不是一条美国 CPI 数据');
-    await form.locator('[data-delivery="inbox"]').click();
+    await form.getByTestId('session-targets').scrollIntoViewIfNeeded();
+    await form.getByTestId('session-targets-add').click();
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: testInfo.outputPath('schedule-form-targets.png'), fullPage: true });
+    // 这条故事只验证字段回填：清空默认绑定的会话，保存成「只记录」。
+    for (const remove of await form.locator('.dsh-invest-schedule-target-remove').all()) {
+      await remove.click();
+    }
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath('schedule-form-event.png'), fullPage: true });
     await editorSurface(page).getByRole('button', { name: /^Save$|^保存$/ }).click();
@@ -49,7 +56,7 @@ test.describe('US-95 事件提醒:事件订阅字段', () => {
     await expect(edit.locator('[data-field="event-lookback"]')).toHaveValue('120');
     await expect(edit.locator('[data-field="keywords"]')).toHaveValue('CPI，通胀');
     await expect(edit.locator('[data-field="judge-prompt"]')).toHaveValue('这是不是一条美国 CPI 数据');
-    await expect(edit.locator('[data-delivery="inbox"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(edit.getByTestId('session-targets-empty')).toBeVisible();
     await editorSurface(page).getByRole('button', { name: /^Cancel$|^取消$/ }).click();
     await expect(page.locator('[data-testid="schedule-detail"]').last()).toBeVisible();
   });

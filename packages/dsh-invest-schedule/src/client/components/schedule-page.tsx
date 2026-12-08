@@ -32,11 +32,13 @@ import {
   statusLabel,
 } from '../format.ts';
 import type { ScheduleStore } from '../store.ts';
+import type { SessionCatalog } from '../session-catalog.ts';
 
 /** 页面注入。 */
 export interface SchedulePageInjected {
   readonly store: ScheduleStore;
   readonly localeSource: LocaleSource;
+  readonly sessionCatalog: SessionCatalog;
   /** 事件提醒页只列 event-alert；自动化任务页排除它。 */
   readonly scope?: 'schedule' | 'event-alert';
   onOpenTask(task: ScheduleTaskView): void;

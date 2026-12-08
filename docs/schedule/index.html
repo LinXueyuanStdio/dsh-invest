@@ -237,11 +237,11 @@
   <main>
     <div class="wrap">
       <div class="eyebrow">dsh-invest · 事件提醒 / 自动化任务</div>
-      <h1>schedule 是投资插件的时间底座，<br>不是第二个对话投递器</h1>
+      <h1>schedule 是投资插件的时间底座，<br>命中直接写进绑定的 agent 会话</h1>
       <p class="lede">
         只剩事件提醒（event-alert）一个内置处理器；它共用一套任务存储、一个宿主定时器与一条投递语义。
-        任务的“去处”是<b>处理器</b>（handler），不是对话；命中要进对话时交给宿主的
-        <code>ctx.schedule</code>，本插件只建真实宿主任务，不重复造收件箱。
+        任务的“去处”是<b>处理器</b>（handler）；命中要进对话时直接写进绑定的
+        agent 会话（<code>agentSessionIds</code>），空的时侯只落命中供用户在页面里查看。
       </p>
       <div class="meta">
         <span class="chip ok">新包 <b>dsh-invest-schedule</b></span>
@@ -339,8 +339,8 @@
           </tbody>
         </table>
         <div class="note warn">
-          <b>为什么敢偏离“宿主无重试”：</b>宿主投递的是对话消息，重试会制造重复对话；invest 投递的是
-          处理器，处理器契约要求幂等，失败后用同一个 <code>scheduledAt</code> 重试才是正确语义。
+          <b>为什么敢重试：</b>invest 投递的是处理器，处理器契约要求幂等；失败后用同一个
+          <code>scheduledAt</code> 重试才是正确语义。
         </div>
       </section>
 
@@ -359,7 +359,7 @@
   <span class="s">"handler"</span>: <span class="s">"event-alert"</span>,          <span class="c">// 处理器名，不是 Session id</span>
   <span class="s">"payload"</span>: {                        <span class="c">// 事件订阅：spec + 服务写的 state</span>
     <span class="s">"spec"</span>: { <span class="s">"title"</span>: <span class="s">"业绩预告"</span>, <span class="s">"query"</span>: <span class="s">"业绩预增"</span>, <span class="s">"every"</span>: 3600000,
-      <span class="s">"lookbackMs"</span>: 86400000, <span class="s">"delivery"</span>: <span class="s">"inbox"</span> },
+      <span class="s">"lookbackMs"</span>: 86400000, <span class="s">"agentSessionIds"</span>: [] },
     <span class="s">"state"</span>: { <span class="s">"cursor"</span>: <span class="s">"2026-11-29T01:00:00.000Z"</span>, <span class="s">"recent"</span>: [] }
   },
   <span class="s">"workspace"</span>: <span class="s">"/Users/me/projects/a"</span>,   <span class="c">// 全局任务，但记住取上下文的目录</span>
@@ -405,8 +405,9 @@
   <span class="s">"title"</span>: <span class="s">"…"</span>,
   <span class="s">"verdict"</span>: <span class="s">"llm"</span>,                  <span class="c">// keyword | llm | unknown</span>
   <span class="s">"reason"</span>: <span class="s">"预增 50%"</span>,
-  <span class="s">"delivery"</span>: <span class="s">"host"</span>,                <span class="c">// inbox | host | failed</span>
-  <span class="s">"deliveryRef"</span>: <span class="s">"schedule-…"</span>,          <span class="c">// 宿主任务 id（host 时）</span>
+  <span class="s">"deliveries"</span>: [                     <span class="c">// 每个目标一条；空数组 = 只记录</span>
+    { <span class="s">"agentSessionId"</span>: <span class="s">"session-…"</span>, <span class="s">"status"</span>: <span class="s">"delivered"</span>, <span class="s">"messageId"</span>: <span class="s">"msg_…"</span> }
+  ],
   <span class="s">"createdAt"</span>: <span class="s">"2026-11-29T01:00:01.000Z"</span>
 }</code></pre>
 
@@ -549,9 +550,8 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
           </tbody>
         </table>
         <div class="note warn">
-          <b>所以本卡不做投影：</b>有 slot 才投影，没有就只让<b>命中去建宿主任务</b>
-          （<code>delivery: 'host'</code>）。宿主投递没有全局开关，唯一前提是宿主装配了
-          <code>ctx.schedule</code>。
+          <b>所以本卡不做投影：</b>有 slot 才投影；命中要进对话时直接写进绑定的 agent 会话
+          （<code>agentSessionIds</code>），不建宿主任务、也不伪造宿主页面行。
         </div>
         <p>
           不采用“注册 <code>main/schedules</code> 抢占宿主页面”的做法：那会替换掉宿主的任务管理页，
@@ -565,12 +565,12 @@ else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
         <p>
           事件提醒只有一条链：<b>订阅</b>落成 <code>handler: "event-alert"</code> 的任务 →
           到点按 cursor 从<b>事件源</b>取候选 → 关键词 + 可选模型<b>判定</b> →
-          命中写 <code>hits</code> 并按 <b>delivery</b> 投递。下游功能包接
+          命中写 <code>hits</code> 并逐个投给 <b>agentSessionIds</b> 绑定的会话。下游功能包接
           <code>ctx.investEventWatch</code> 与 <code>ctx.investEventSources</code>，不再各自轮询。
         </p>
 
         <h3>订阅（watch）</h3>
-        <pre><code>ctx.investEventWatch.subscribe(spec, { sessionId?, workspace? }) → { id, ready, pause, resume, dispose }
+        <pre><code>ctx.investEventWatch.subscribe(spec, { agentSessionIds?, workspace? }) → { id, ready, pause, resume, dispose }
 ctx.investEventWatch.list() → EventWatchInfo[]</code></pre>
         <p><code>subscribe</code> 同步返回句柄，<code>ready</code> 是持久化结果（失败时 reject）；
           <code>spec</code> 落在任务的 <code>payload.spec</code>，由
@@ -578,7 +578,7 @@ ctx.investEventWatch.list() → EventWatchInfo[]</code></pre>
         <table>
           <thead><tr><th>字段</th><th>约束</th><th>说明</th></tr></thead>
           <tbody>
-            <tr><td><code>title</code></td><td>1..120</td><td>提醒标题；也是宿主投递任务的标题前缀。</td></tr>
+            <tr><td><code>title</code></td><td>1..120</td><td>提醒标题。</td></tr>
             <tr><td><code>subjects</code></td><td><code>{ venue, ticker, market?, assetClass?, family? }[]</code></td>
               <td>结构化标的；<b>不解析 instrument 串</b>。表单给 venue / ticker / 可选市场键；
                 全市场检索类事件可以省略；detail 源只按这些字段取数，没有标的时它不参与。</td></tr>
@@ -590,8 +590,8 @@ ctx.investEventWatch.list() → EventWatchInfo[]</code></pre>
             <tr><td><code>judge.prompt</code></td><td>≤4000</td><td>给了才进模型；最多 20 条/次，带超时。</td></tr>
             <tr><td><code>judge.model</code></td><td><code>{ provider, model }</code></td>
               <td>可省；缺省用宿主模型清单的第一个。</td></tr>
-            <tr><td><code>delivery</code></td><td><code>inbox | host</code></td>
-              <td><code>inbox</code> 只落 hits + runs；<code>host</code> 命中时建宿主一次性任务。</td></tr>
+            <tr><td><code>agentSessionIds</code></td><td>string[]，可省；最多 16 个</td>
+              <td>投递目标。空数组只落 hits + runs；非空时逐个 <code>agent.followup</code>，每个目标一条投递结果。</td></tr>
             <tr><td><code>locale</code></td><td><code>zh | en</code>，可省</td>
               <td>detail 源取数时用的界面语言；缺省 <code>zh</code>。编辑器新建/编辑时写入当前界面语言。</td></tr>
           </tbody>
@@ -638,22 +638,21 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
             <code>NO</code> 不写 hit。LLM 未就绪时同样记 <code>unknown</code>。</li>
         </ol>
 
-        <h3>投递（delivery）</h3>
+        <h3>投递（agentSessionIds）</h3>
         <table>
-          <thead><tr><th><code>delivery</code></th><th>行为</th></tr></thead>
+          <thead><tr><th>目标状态</th><th>行为</th></tr></thead>
           <tbody>
-            <tr><td><code>inbox</code></td><td>只写 <code>hits</code> 与 <code>runs</code>；回执
-              <code>delivery: "inbox"</code>。</td></tr>
-            <tr><td><code>host</code></td><td>命中时用宿主 <code>ctx.schedule.create</code> 建一条
-              <b>一次性任务</b>：<code>timing.at = max(now, candidate.at) + 5s</code>，
-              <code>target = 绑定会话</code>（没有就 <code>new_once</code>），
-              <code>prompt = spec.title + 候选摘要</code>；回执带宿主任务 id。</td></tr>
+            <tr><td>空数组</td><td>只写 <code>hits</code> 与 <code>runs</code>；投递结果为空数组。</td></tr>
+            <tr><td>在线 agent</td><td><code>agent.followup</code> 写入正文，再
+              <code>ctx.sessions.flush</code> 等持久化确认；结果带 <code>messageId</code>。</td></tr>
+            <tr><td>离线 / 已归档</td><td>只记 <code>status: "skipped"</code> 与原因；
+              <b>不激活、不唤醒</b>。界面在目标旁标注离线或已归档。</td></tr>
+            <tr><td>子 agent 会话</td><td>活着就投；不在线就跳过并静默，不为它创建会话或唤醒。</td></tr>
           </tbody>
         </table>
         <div class="note warn">
-          宿主没装配 <code>ctx.schedule</code> 时，
-          <code>delivery: 'host'</code> 在<b>创建时</b>就拒绝并说明，不静默降级成 inbox。
-          宿主投递必须是真实任务；invest 任务不会被投影成宿主任务。
+          命中记录不再有单值 <code>delivery</code>；新记录写 <code>deliveries: [{ agentSessionId,
+          status, messageId?, reason? }]</code>。旧记录仍可读，界面按单值折叠成同一个徽章。
         </div>
 
         <h3>cursor 与重启</h3>
@@ -713,9 +712,9 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
           或 executor session 的 <code>subscribe</code> action 收命中，用
           <code>executor.unsubscribe</code> / <code>unsubscribe</code> 退订；
           浏览器用 <code>ctx.invest.alerts</code>。价格预警页面收到事件后合并
-          <code>refresh()</code>，10 秒轮询保留为兜底。<code>delivery</code> 的
-          <code>inbox</code>/<code>host</code> 只决定是否额外建宿主任务；两者都会写
-          <code>price_hits</code> 并发布 mux 事件，订阅是独立通道。
+          <code>refresh()</code>，10 秒轮询保留为兜底。<code>agentSessionIds</code>
+          决定命中是否直接写进 agent 会话；空数组只写 <code>price_hits</code> 并发布
+          mux 事件，订阅是独立通道。
         </p>
 
         <h3>全局 outbox</h3>
@@ -732,9 +731,8 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
         <h3>界面与动作</h3>
         <p>
           「我的 → 价格预警」独立二级页：列表/状态、编辑器、详情（最近命中）。
-          投递沿用 <code>inbox | host</code>；host 是真实的
-          <code>ctx.schedule.create</code> 任务。动作是
-          <code>me.schedule.price-alert.*</code>，路由是
+          投递目标是 <code>agentSessionIds</code>：空数组只记录，非空逐个直接写进 agent
+          会话。动作是 <code>me.schedule.price-alert.*</code>，路由是
           <code>/dsh-invest-schedule/alerts</code>。
         </p>
 
@@ -875,14 +873,14 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
             工作区消失标 disabled 不删除。</li>
           <li><b>路由：</b>404/400/409/503 的映射；SSE 在写入后发 <code>changed</code>。</li>
           <li><b>事件提醒：</b>关键词过滤 + 模型判定、occurrenceKey 去重、cursor 续查、
-            源不可用降级、unknown 不投递、delivery=host 建宿主任务（llm 与 ctx.schedule 用假实现）。</li>
+            源不可用降级、unknown 不投递、在线会话直接 followup、离线/归档只跳过（llm / agents 用假实现）。</li>
           <li><b>客户端：</b>四筛选、行字段、详情三段（规则 / 运行记录 / 命中）、
             事件表单字段（标的 picker、查询、节奏、来源多选、判定、投递）、坏参数指出字段。</li>
         </ul>
         <h3>开放问题</h3>
         <ul>
-          <li>宿主将来给 ui-schedule 加行级 slot 或投影服务时，再单独做投影；本卡只让
-            <code>delivery: 'host'</code> 去建真实宿主任务。</li>
+          <li>宿主将来给 ui-schedule 加行级 slot 或投影服务时，再单独做投影；本卡只把命中直接
+            写进绑定的 agent 会话。</li>
           <li>处理器清单由宿主侧注册表决定；内置只剩 <code>event-alert</code>，其余由插件注册。
             旧任务的已退役处理器没有等价实现，启动时连同 runs/hits 一起清理。</li>
           <li>要不要支持一次性 <code>at</code>？当前只做 cron/rrule；事件提醒用 rrule <code>COUNT=1</code>

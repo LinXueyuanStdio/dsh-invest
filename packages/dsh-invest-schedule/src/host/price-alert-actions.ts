@@ -78,20 +78,27 @@ function ruleOf(value: unknown): PriceAlertRule | undefined {
   };
 }
 
+function targetsOf(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((one): one is string => typeof one === 'string' && one.trim() !== '').map((one) => one.trim());
+}
+
 function createInputOf(args: unknown, context: ActionRunContext | undefined): CreatePriceAlertInput {
   const source = recordOf(args);
   if (source === undefined) throw new PriceAlertActionError('bad-args', 'args must be an object');
   const rule = ruleOf(source['rule']);
   if (rule === undefined) throw new PriceAlertActionError('bad-args', 'rule is required');
-  const sessionId = typeof source['sessionId'] === 'string' && source['sessionId'] !== ''
-    ? source['sessionId']
-    : context?.sessionId;
+  /*
+   * 省略 agentSessionIds 时用调用方会话作默认目标；显式空数组表示只记录命中。
+   * 没有调用方会话也留空。
+   */
+  const targets = targetsOf(source['agentSessionIds'])
+    ?? (context?.sessionId === undefined ? undefined : [context.sessionId]);
   return {
     title: typeof source['title'] === 'string' ? source['title'] : '',
     rule,
-    delivery: source['delivery'] === 'host' ? 'host' : 'inbox',
     ...(typeof source['workspace'] === 'string' && source['workspace'].trim() !== '' ? { workspace: source['workspace'] } : {}),
-    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(targets === undefined ? {} : { agentSessionIds: targets }),
     ...(source['locale'] === 'zh' || source['locale'] === 'en' ? { locale: source['locale'] } : {}),
   };
 }
@@ -102,9 +109,8 @@ function patchOf(args: unknown): {
   readonly patch: {
     readonly title?: string;
     readonly rule?: PriceAlertRule;
-    readonly delivery?: 'inbox' | 'host';
+    readonly agentSessionIds?: readonly string[] | null;
     readonly workspace?: string | null;
-    readonly sessionId?: string | null;
     readonly locale?: 'zh' | 'en' | null;
   };
 } {
@@ -117,9 +123,12 @@ function patchOf(args: unknown): {
     patch: {
       ...(typeof source['title'] === 'string' ? { title: source['title'] } : {}),
       ...(rule === undefined ? {} : { rule }),
-      ...(source['delivery'] === 'inbox' || source['delivery'] === 'host' ? { delivery: source['delivery'] } : {}),
+      ...(source['agentSessionIds'] === null
+        ? { agentSessionIds: null }
+        : targetsOf(source['agentSessionIds']) === undefined
+          ? {}
+          : { agentSessionIds: targetsOf(source['agentSessionIds']) }),
       ...(source['workspace'] === null ? { workspace: null } : typeof source['workspace'] === 'string' ? { workspace: source['workspace'] } : {}),
-      ...(source['sessionId'] === null ? { sessionId: null } : typeof source['sessionId'] === 'string' ? { sessionId: source['sessionId'] } : {}),
       ...(source['locale'] === null ? { locale: null } : source['locale'] === 'zh' || source['locale'] === 'en' ? { locale: source['locale'] } : {}),
     },
   };
@@ -139,7 +148,7 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
   const disposers: Array<() => void> = [];
   const face = registry as { describe?: (id: string, text: string) => () => void };
   if (typeof face.describe === 'function') {
-    disposers.push(face.describe('me.schedule.price-alert', '价格预警:me.schedule.price-alert.*;规则是已收盘 K 线 close 穿线;host 投递只额外建真实宿主任务;inbox/host 都会写 hits 并发布 mux 事件。收命中用 executor.subscribe {kind:"alerts", key:{alertId?}}(或 executor session 的 subscribe action),不是轮询。'));
+    disposers.push(face.describe('me.schedule.price-alert', '价格预警:me.schedule.price-alert.*;规则是已收盘 K 线 close 穿线;命中直接写进绑定的 agent 会话(agentSessionIds,空数组只记录);都会写 hits 并发布 mux 事件。收命中用 executor.subscribe {kind:"alerts", key:{alertId?}}(或 executor session 的 subscribe action),不是轮询。'));
   }
   const add = (action: InvestAction): void => { disposers.push(registry.register(action)); };
 
@@ -171,9 +180,8 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
           type: 'object',
           description: '{ venue, ticker, timeframe: 1m|5m|15m|30m|60m, direction: above|below, level }',
         },
-        delivery: { type: 'string', enum: ['inbox', 'host'] },
+        agentSessionIds: { type: 'array', items: { type: 'string' }, description: 'Agent session ids to deliver to; omit → caller session, [] → record only' },
         workspace: { type: 'string' },
-        sessionId: { type: 'string' },
         locale: { type: 'string', enum: ['zh', 'en'] },
       },
       required: ['title', 'rule'],
@@ -192,9 +200,8 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
         expectedUpdatedAt: { type: 'string' },
         title: { type: 'string' },
         rule: { type: 'object' },
-        delivery: { type: 'string', enum: ['inbox', 'host'] },
+        agentSessionIds: { type: ['array', 'null'], items: { type: 'string' }, description: 'Agent session ids; null or [] clears to record only' },
         workspace: { type: ['string', 'null'] },
-        sessionId: { type: ['string', 'null'] },
         locale: { type: ['string', 'null'] },
       },
       required: ['id'],

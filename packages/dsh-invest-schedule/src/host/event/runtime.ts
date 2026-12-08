@@ -1,15 +1,18 @@
 /**
- * 事件提醒运行时：订阅、源注册、取数、判定、命中落盘与两种投递。
+ * 事件提醒运行时：订阅、源注册、取数、判定、命中落盘与直接投递。
  *
- * 它只依赖三个外部面：`ctx.investReads`（取数）、`ctx.llm`（判定）、`ctx.schedule`
- * （宿主投递）。三者都可缺席；缺席时对应能力降级或明确失败，不假装成功。
+ * 它只依赖三个外部面：`ctx.investReads`（取数）、`ctx.llm`（判定）、`ctx.agents`
+ * （直接投递）。三者都可缺席；缺席时对应能力降级或明确失败，不假装成功。
  *
  * @module dsh-invest-schedule/host/event/runtime
  */
 
 import type { InvestReadsService } from 'dsh-invest';
 import type { ScheduleHandlerInput, ScheduleService } from '../service.ts';
-import { deliverHostAlert, type HostScheduleLike } from '../alert-delivery.ts';
+import {
+  deliverToAgentSessions,
+  type SessionDeliveryDeps,
+} from '../session-delivery.ts';
 import {
   EVENT_ALERT_HANDLER,
   EVENT_HIT_RETENTION,
@@ -18,6 +21,7 @@ import {
   eventAlertPayloadSchema,
   eventCandidateSchema,
   eventHitSchema,
+  eventTargetsOf,
   eventWatchSpecSchema,
   type EventCandidate,
   type EventHit,
@@ -28,13 +32,13 @@ import {
   type EventWatchState,
 } from '../../shared/event-alert.ts';
 import type { ScheduleTaskView } from '../../shared/schedule.ts';
+import { normalizeAgentSessionIds } from '../../shared/delivery.ts';
 import {
   builtinEventSources,
   sourceInfo,
   type EventSource,
 } from './sources.ts';
 
-export type { HostScheduleLike } from '../alert-delivery.ts';
 /** `ctx.llm` 的最小面。 */
 export interface EventLlmLike {
   listProviders(): Array<{ readonly id: string; readonly name?: string }>;
@@ -47,7 +51,8 @@ export interface EventWatchRuntimeOptions {
   readonly service: ScheduleService;
   readonly reads: () => InvestReadsService | undefined;
   readonly llm: () => EventLlmLike | undefined;
-  readonly hostSchedule: () => HostScheduleLike | undefined;
+  /** 直接投递面；惰性服务，晚到时不用重建运行时。 */
+  readonly delivery: SessionDeliveryDeps;
   readonly now?: () => number;
   readonly randomId?: () => string;
   readonly warn?: (message: string) => void;
@@ -59,12 +64,17 @@ export interface EventWatchRuntimeOptions {
 /** 订阅失败。 */
 export class EventWatchError extends Error {
   constructor(
-    readonly code: 'bad-args' | 'host-unavailable' | 'storage-unavailable' | 'conflict',
+    readonly code: 'bad-args' | 'storage-unavailable' | 'conflict',
     message: string,
   ) {
     super(message);
     this.name = 'EventWatchError';
   }
+}
+
+function normalizeSpecOf(spec: EventWatchSpec, defaults?: readonly string[]): EventWatchSpec {
+  const { delivery: _legacy, ...rest } = spec;
+  return { ...rest, agentSessionIds: normalizeAgentSessionIds(spec.agentSessionIds ?? defaults) };
 }
 
 function textOf(value: unknown): string | undefined {
@@ -153,21 +163,16 @@ export class EventWatchRuntime {
   /**
    * 建一条订阅。同步返回句柄（id 立即可用），持久化结果走 `ready`。
    * @param spec - 订阅。
-   * @param options - 绑定的会话/工作区。
+   * @param options - 工作区与调用方给出的默认目标。
    * @returns 句柄。
    */
   subscribe(
     spec: EventWatchSpec,
-    options?: { readonly sessionId?: string; readonly workspace?: string },
+    options?: { readonly agentSessionIds?: readonly string[]; readonly workspace?: string },
   ): EventWatchHandle {
     const parsed = eventWatchSpecSchema.safeParse(spec);
     if (!parsed.success) throw new EventWatchError('bad-args', fieldMessage(parsed.error));
-    const value = parsed.data;
-    if (value.delivery === 'host') {
-      if (this.options.hostSchedule() === undefined) {
-        throw new EventWatchError('host-unavailable', '宿主没有装配 ctx.schedule，不能创建宿主投递任务');
-      }
-    }
+    const value = normalizeSpecOf(parsed.data, options?.agentSessionIds);
     const id = `task-${this.randomId()}`;
     const pending = this.options.service.create({
       id,
@@ -175,7 +180,6 @@ export class EventWatchRuntime {
       handler: EVENT_ALERT_HANDLER,
       payload: { spec: value } satisfies Record<string, unknown>,
       timing: { kind: 'every', everyMs: value.every, anchor: new Date(this.now()).toISOString() },
-      ...(options?.sessionId === undefined ? {} : { sessionId: options.sessionId }),
       ...(options?.workspace === undefined ? {} : { workspace: options.workspace }),
     });
     const ready = pending.then((result) => {
@@ -234,9 +238,10 @@ export class EventWatchRuntime {
 
   private infoOf(task: ScheduleTaskView): EventWatchInfo {
     const parsed = eventAlertPayloadSchema.safeParse(task.payload);
-    const spec: EventWatchSpec = parsed.success
+    const raw: EventWatchSpec = parsed.success
       ? parsed.data.spec
-      : { title: task.title, query: '', every: 60_000, lookbackMs: 86_400_000, delivery: 'inbox' };
+      : { title: task.title, query: '', every: 60_000, lookbackMs: 86_400_000 };
+    const spec = normalizeSpecOf(raw, eventTargetsOf(raw, task.sessionId));
     return {
       id: task.id,
       title: task.title,
@@ -375,7 +380,7 @@ export class EventWatchRuntime {
       if (verdict.kind === 'yes') matched += 1;
 
       const hit = await this.storeHit(taskId, spec, one, verdict, input.task.sessionId);
-      if (hit.delivery === 'host') delivered += 1;
+      if (hit.deliveries?.some((target) => target.status === 'delivered') === true) delivered += 1;
     }
 
     // 关键词排除的候选也推进 cursor / 去重窗口，但不写 hit。
@@ -495,30 +500,32 @@ export class EventWatchRuntime {
       ...(verdict.reason === undefined ? {} : { reason: verdict.reason }),
       createdAt,
     };
-    const receipt = verdict.kind === 'yes'
-      ? await this.deliver(spec, one.candidate, sessionId)
-      : { delivery: 'inbox' as const };
-    const hit: EventHit = eventHitSchema.parse({ ...base, ...receipt });
+    const deliveries = verdict.kind === 'yes'
+      ? await this.deliver(spec, one.candidate, sessionId, base.id)
+      : [];
+    const hit: EventHit = eventHitSchema.parse({ ...base, deliveries });
     await this.options.service.recordHit(hit);
     return hit;
   }
 
-  /** 投递：只落库，或建一条宿主一次性任务（命中 +5s）。 */
+  /** 投递：逐个目标直接写进 agent 会话；空目标只落命中。 */
   private async deliver(
     spec: EventWatchSpec,
     candidate: EventCandidate,
     sessionId: string | undefined,
-  ): Promise<Pick<EventHit, 'delivery' | 'deliveryRef' | 'deliveryError'>> {
-    if (spec.delivery === 'inbox') return { delivery: 'inbox' };
-    return deliverHostAlert({
-      title: spec.title,
-      prompt: this.promptOf(spec, candidate),
-      ...(sessionId === undefined ? {} : { sessionId }),
-      at: candidate.at,
-    }, {
-      hostSchedule: this.options.hostSchedule,
-      now: this.now,
-    });
+    hitId: string,
+  ) {
+    return deliverToAgentSessions({
+      targets: eventTargetsOf(spec, sessionId),
+      message: (_agentSessionId, messageId) => {
+        return {
+          id: messageId,
+          role: 'user',
+          content: [{ type: 'text', text: this.promptOf(spec, candidate) }],
+          source: { kind: 'dsh-invest.event-alert', alertId: hitId },
+        };
+      },
+    }, this.options.delivery);
   }
 
   private promptOf(spec: EventWatchSpec, candidate: EventCandidate): string {

@@ -14,6 +14,7 @@ import type { ScheduleRuleInput, ScheduleTaskView } from '../../shared/schedule.
 import {
   EVENT_ALERT_HANDLER,
   eventAlertPayloadSchema,
+  eventTargetsOf,
   type EventSourceInfo,
   type EventWatchSpec,
 } from '../../shared/event-alert.ts';
@@ -21,6 +22,8 @@ import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { ScheduleApi } from '../api.ts';
 import { boundTranslate, handlerLabel, localeIdOf, type LocaleSource, type Translate } from '../i18n.ts';
 import type { ScheduleStore } from '../store.ts';
+import type { SessionCatalog } from '../session-catalog.ts';
+import { SessionTargets } from './session-targets.tsx';
 
 /** 编辑器入口参数。 */
 export interface ScheduleEditorPageParams {
@@ -36,6 +39,7 @@ export interface ScheduleEditorPageInjected {
   readonly store: ScheduleStore;
   readonly api: ScheduleApi;
   readonly localeSource: LocaleSource;
+  readonly sessionCatalog: SessionCatalog;
 }
 
 /** 编辑器 props。 */
@@ -80,7 +84,8 @@ interface Draft {
   lookbackMinutes: string;
   keywordsText: string;
   judgePrompt: string;
-  delivery: 'inbox' | 'host';
+  /** 投递目标；空数组表示只记录命中。 */
+  agentSessionIds: readonly string[];
   /** detail 源取数时用的语言；新建时取当前界面语言。 */
   locale: 'zh' | 'en';
 }
@@ -117,7 +122,12 @@ function minutesOf(ms: number): string {
 }
 
 /** 空白草稿。 */
-function blankDraft(workspace: string, locale: 'zh' | 'en', handler: string = EVENT_ALERT_HANDLER): Draft {
+function blankDraft(
+  workspace: string,
+  locale: 'zh' | 'en',
+  handler: string = EVENT_ALERT_HANDLER,
+  sessionId?: string,
+): Draft {
   return {
     mode: 'new',
     title: '',
@@ -139,7 +149,7 @@ function blankDraft(workspace: string, locale: 'zh' | 'en', handler: string = EV
     lookbackMinutes: '1440',
     keywordsText: '',
     judgePrompt: '',
-    delivery: 'inbox',
+    agentSessionIds: sessionId === undefined ? [] : [sessionId],
     locale,
   };
 }
@@ -171,7 +181,7 @@ function draftOf(task: ScheduleTaskView, locale: 'zh' | 'en'): Draft {
     lookbackMinutes: '1440',
     keywordsText: '',
     judgePrompt: '',
-    delivery: 'inbox',
+    agentSessionIds: [],
     locale,
   };
   const parsed = task.handler === EVENT_ALERT_HANDLER ? eventAlertPayloadSchema.safeParse(task.payload) : undefined;
@@ -192,7 +202,7 @@ function draftOf(task: ScheduleTaskView, locale: 'zh' | 'en'): Draft {
       lookbackMinutes: minutesOf(spec.lookbackMs),
       keywordsText: (spec.judge?.keywords ?? []).join('，'),
       judgePrompt: spec.judge?.prompt ?? '',
-      delivery: spec.delivery,
+      agentSessionIds: eventTargetsOf(spec, task.sessionId),
       locale: spec.locale ?? locale,
     };
   }
@@ -273,7 +283,7 @@ function eventOf(draft: Draft, t: Translate): { ok: true; spec: EventWatchSpec; 
         ...(prompt === '' ? {} : { prompt }),
       },
     }),
-    delivery: draft.delivery,
+    agentSessionIds: [...draft.agentSessionIds],
     locale: draft.locale,
   };
   const parsed = eventAlertPayloadSchema.safeParse({ spec });
@@ -295,7 +305,7 @@ function eventOf(draft: Draft, t: Translate): { ok: true; spec: EventWatchSpec; 
  * @returns 页面元素。
  */
 export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement {
-  const { store, api, localeSource, params, back, workspace, sessionId } = props;
+  const { store, api, localeSource, sessionCatalog, params, back, workspace, sessionId } = props;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const localeFace = useSyncExternalStore(localeSource.subscribe, localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
@@ -308,7 +318,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     : snapshot.tasks.find((one) => one.id === params.taskId);
 
   const [draft, setDraft] = useState<Draft | undefined>(
-    params.taskId === undefined ? blankDraft('', locale, params.handler ?? EVENT_ALERT_HANDLER) : undefined,
+    params.taskId === undefined ? blankDraft('', locale, params.handler ?? EVENT_ALERT_HANDLER, sessionId) : undefined,
   );
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -444,6 +454,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
             sources={snapshot.sources}
             locale={locale}
             t={t}
+            catalog={sessionCatalog}
             onPatch={patch}
             onPickSubject={pickSubject}
           />
@@ -480,10 +491,11 @@ function DraftForm(props: {
   readonly sources: readonly EventSourceInfo[];
   readonly locale: 'zh' | 'en';
   readonly t: Translate;
+  readonly catalog: SessionCatalog;
   onPatch(patch: Partial<Draft>): void;
   onPickSubject(index: number, venue: string): void;
 }): ReactElement {
-  const { draft, currentWorkspace, handlers, sources, locale, t, onPatch, onPickSubject } = props;
+  const { draft, currentWorkspace, handlers, sources, locale, t, catalog, onPatch, onPickSubject } = props;
   const choices = [...new Set([draft.handler, ...handlers])].filter((id) => id !== '');
   const isEvent = draft.handler === EVENT_ALERT_HANDLER;
   return (
@@ -516,7 +528,15 @@ function DraftForm(props: {
         </div>
       )}
       {isEvent && (
-        <EventFields draft={draft} sources={sources} locale={locale} t={t} onPatch={onPatch} onPickSubject={onPickSubject} />
+        <EventFields
+          draft={draft}
+          sources={sources}
+          locale={locale}
+          t={t}
+          catalog={catalog}
+          onPatch={onPatch}
+          onPickSubject={onPickSubject}
+        />
       )}
       {!isEvent && (
         <TimingFields draft={draft} t={t} onPatch={onPatch} />
@@ -550,10 +570,11 @@ function EventFields(props: {
   readonly sources: readonly EventSourceInfo[];
   readonly locale: 'zh' | 'en';
   readonly t: Translate;
+  readonly catalog: SessionCatalog;
   onPatch(patch: Partial<Draft>): void;
   onPickSubject(index: number, venue: string): void;
 }): ReactElement {
-  const { draft, sources, locale, t, onPatch, onPickSubject } = props;
+  const { draft, sources, locale, t, catalog, onPatch, onPickSubject } = props;
   const [venues, setVenues] = useState<readonly { id: string; label: string }[]>([]);
   useEffect(() => {
     let live = true;
@@ -751,20 +772,12 @@ function EventFields(props: {
       <div className="dsh-invest-schedule-form-section">
         <span className="dsh-invest-schedule-form-section-title">{t('form.event.delivery.section')}</span>
       </div>
-      <div className="dsh-invest-schedule-form-row">
-        <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.event.delivery')}>
-          {(['inbox', 'host'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              className="dsh-invest-schedule-chip"
-              data-delivery={value}
-              aria-pressed={draft.delivery === value}
-              onClick={() => { onPatch({ delivery: value }); }}
-            >{t(`form.event.delivery.${value}`)}</button>
-          ))}
-        </div>
-      </div>
+      <SessionTargets
+        ids={draft.agentSessionIds}
+        catalog={catalog}
+        t={t}
+        onChange={(ids) => { onPatch({ agentSessionIds: ids }); }}
+      />
     </>
   );
 }

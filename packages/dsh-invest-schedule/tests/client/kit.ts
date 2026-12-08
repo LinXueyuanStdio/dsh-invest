@@ -1,6 +1,15 @@
 /** 渲染工具:真的把 React 组件挂进 jsdom。 */
 import { act, createElement, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import type { AgentSessionInfo } from '../../src/shared/session-targets.ts';
+
+/** 让下一次会话清单请求返回给定状态。 */
+export function stubRoster(sessions: readonly AgentSessionInfo[]): void {
+  globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, value: { sessions } }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })) as typeof fetch;
+}
 
 export interface Mounted {
   readonly container: HTMLElement;

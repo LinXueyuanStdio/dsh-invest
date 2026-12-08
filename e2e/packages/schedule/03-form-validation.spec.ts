@@ -28,7 +28,7 @@ test.describe('US-94 事件提醒:表单校验', () => {
     await expect(editor.locator('[data-source="e2e:fake"]')).toBeVisible();
     await expect(editor.locator('[data-field="keywords"]')).toBeVisible();
     await expect(editor.locator('[data-field="judge-prompt"]')).toBeVisible();
-    await expect(editor.locator('[data-delivery="host"]')).toBeVisible();
+    await expect(editor.getByTestId('session-targets')).toBeVisible();
 
     // 节奏填 0：客户端 schema 直接指出字段。
     await editor.locator('[data-field="title"]').fill('Bad cadence');

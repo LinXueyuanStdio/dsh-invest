@@ -6,7 +6,7 @@
  * @module dsh-invest-schedule/client/services
  */
 
-import type { ClientCtx, LocaleFace, PagesFace, SlotsLike } from './types.ts';
+import type { ClientCtx, LocaleFace, PagesFace, SessionsFace, SlotsLike } from './types.ts';
 
 /** 把未知值收窄成普通对象(数组不算)。 */
 export function asRecord(value: unknown): Record<string, unknown> | null {
@@ -32,6 +32,16 @@ export function localeFaceOf(value: unknown): LocaleFace | undefined {
   if (typeof face['getSnapshot'] !== 'function') return undefined;
   if (typeof face['subscribe'] !== 'function') return undefined;
   return value as LocaleFace;
+}
+
+/** `ctx.sessions`。 */
+export function sessionsFaceOf(value: unknown): SessionsFace | undefined {
+  const face = asRecord(value);
+  if (face === null) return undefined;
+  const list = asRecord(face['list']);
+  if (list === null) return undefined;
+  if (typeof list['getSnapshot'] !== 'function' || typeof list['subscribe'] !== 'function') return undefined;
+  return value as SessionsFace;
 }
 
 /** `ctx.invest.pages`。 */

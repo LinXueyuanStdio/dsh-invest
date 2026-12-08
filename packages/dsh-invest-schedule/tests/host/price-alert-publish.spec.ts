@@ -33,7 +33,7 @@ function input(): CreatePriceAlertInput {
   return {
     title: 'BTC 上破',
     rule: { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m', direction: 'above', level: 100 },
-    delivery: 'inbox',
+    agentSessionIds: [],
   };
 }
 
@@ -46,7 +46,7 @@ describe('price alert event publish', () => {
     const service = new PriceAlertService({
       domain: new FakeDomain() as unknown as Domain<ScheduleDomain>,
       marketWatch: () => watch(),
-      hostSchedule: () => undefined,
+      delivery: { agents: () => ({ get: () => undefined }), sessions: () => undefined, archived: () => [] },
       now: () => clock.now,
       timers: clock.timersPort,
       randomId: (() => { let next = 0; return () => `id-${String(++next)}`; })(),

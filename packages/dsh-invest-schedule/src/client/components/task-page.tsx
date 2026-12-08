@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import { PageHeader } from 'dsh-invest/client';
 import { PencilLine } from 'lucide-react';
 import type { ScheduleRun, ScheduleStatus, ScheduleTaskView } from '../../shared/schedule.ts';
-import { eventAlertPayloadSchema, type EventHit } from '../../shared/event-alert.ts';
+import { eventAlertPayloadSchema, eventTargetsOf, type EventHit } from '../../shared/event-alert.ts';
 import type { DeclaredScheduleDetail, DeclaredScheduleSummary, DeclaredScheduleStatus } from '../../shared/declared.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { ScheduleApi } from '../api.ts';
@@ -38,6 +38,9 @@ import {
   timingText,
 } from '../format.ts';
 import type { ScheduleStore } from '../store.ts';
+import type { SessionCatalog } from '../session-catalog.ts';
+import { SessionTargets } from './session-targets.tsx';
+import { hitDeliveryView } from '../delivery-view.ts';
 
 /** 详情页的入口参数:任务或内置声明二选一。 */
 export interface ScheduleTaskPageParams {
@@ -52,6 +55,7 @@ export interface ScheduleTaskPageInjected {
   readonly store: ScheduleStore;
   readonly api: ScheduleApi;
   readonly localeSource: LocaleSource;
+  readonly sessionCatalog: SessionCatalog;
   onEdit(task: ScheduleTaskView): void;
 }
 
@@ -83,7 +87,7 @@ const STRIP_LIMIT = 24;
  * @returns 页面元素。
  */
 export function ScheduleTaskPage(props: ScheduleTaskPageProps): ReactElement {
-  const { store, api, localeSource, onEdit, params, back } = props;
+  const { store, api, localeSource, sessionCatalog, onEdit, params, back } = props;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const localeFace = useSyncExternalStore(localeSource.subscribe, localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
@@ -141,6 +145,7 @@ export function ScheduleTaskPage(props: ScheduleTaskPageProps): ReactElement {
             now={now}
             locale={locale}
             t={t}
+            sessionCatalog={sessionCatalog}
             onEdit={() => { onEdit(task); }}
             onBack={back}
           />
@@ -167,10 +172,11 @@ function TaskDetail(props: {
   readonly now: number;
   readonly locale: string | undefined;
   readonly t: Translate;
+  readonly sessionCatalog: SessionCatalog;
   readonly onEdit: () => void;
   readonly onBack: () => void;
 }): ReactElement {
-  const { task, api, store, revision, now, locale, t, onEdit, onBack } = props;
+  const { task, api, store, revision, now, locale, t, sessionCatalog, onEdit, onBack } = props;
   const [runs, setRuns] = useState<readonly ScheduleRun[] | undefined>(undefined);
   const [hits, setHits] = useState<readonly EventHit[]>([]);
   const [runsError, setRunsError] = useState<string | undefined>(undefined);
@@ -332,6 +338,18 @@ function TaskDetail(props: {
           <Field label={t('detail.handler')} value={handlerLabel(t, task.handler)} />
           <Field label={t('detail.workspace')} value={task.workspace ?? t('detail.workspace.global')} mono={task.workspace !== undefined} />
           <Field label={t('detail.session')} value={task.sessionId ?? t('detail.session.unbound')} mono={task.sessionId !== undefined} />
+          {task.handler === 'event-alert' ? (
+            <div className="dsh-invest-schedule-field">
+              <span className="dsh-invest-schedule-field-label">{t('sessionTargets.title')}</span>
+              <SessionTargets
+                ids={eventTargetsOf(eventSpecOf(task), task.sessionId)}
+                catalog={sessionCatalog}
+                t={t}
+                readOnly
+                compact
+              />
+            </div>
+          ) : null}
           <Field label={t('detail.last')} value={lastLabel(task, locale, t)} />
           <Field label={t('detail.created')} value={formatDateTime(task.createdAt, locale)} />
           <Field label={t('detail.updated')} value={formatDateTime(task.updatedAt, locale)} />
@@ -463,6 +481,26 @@ function RunHistory(props: {
   );
 }
 
+/** 命中投递徽章 + 原因；新记录按目标汇总，旧记录沿用单值。 */
+function DeliveryBadge({ hit, t }: { readonly hit: EventHit; readonly t: Translate }): ReactElement {
+  const view = hitDeliveryView(hit, t);
+  const detail = view.detail;
+  return (
+    <span className="dsh-invest-schedule-hit-delivery">
+      <span className="dsh-invest-schedule-badge" data-tone={view.tone}>{view.label}</span>
+      {detail !== undefined && <span className="dsh-invest-schedule-hit-ref">{detail}</span>}
+    </span>
+  );
+}
+
+/** 事件任务的订阅 spec；解析失败时给一个空壳，目标列表按空处理。 */
+function eventSpecOf(task: ScheduleTaskView) {
+  const parsed = eventAlertPayloadSchema.safeParse(task.payload);
+  return parsed.success
+    ? parsed.data.spec
+    : { title: task.title, query: '', every: 60_000, lookbackMs: 86_400_000, agentSessionIds: [] };
+}
+
 /** 命中记录：事件提醒的核心产物；判定与投递回执各一列。 */
 function HitHistory(props: {
   readonly hits: readonly EventHit[];
@@ -483,7 +521,7 @@ function HitHistory(props: {
       ) : (
         <ol className="dsh-invest-schedule-hit-list">
           {hits.map((hit) => (
-            <li key={hit.id} className="dsh-invest-schedule-hit" data-verdict={hit.verdict} data-delivery={hit.delivery}>
+            <li key={hit.id} className="dsh-invest-schedule-hit" data-verdict={hit.verdict} data-delivery={hit.deliveries === undefined ? hit.delivery : 'targets'}>
               <span className="dsh-invest-schedule-hit-main">
                 <span className="dsh-invest-schedule-hit-title">
                   {hit.url === undefined
@@ -498,7 +536,7 @@ function HitHistory(props: {
                 {hit.reason !== undefined && (
                   <span className="dsh-invest-schedule-hit-reason">{t('hits.reason')}: {hit.reason}</span>
                 )}
-                {hit.deliveryError !== undefined && (
+                {hit.deliveries === undefined && hit.deliveryError !== undefined && (
                   <span className="dsh-invest-schedule-hit-reason" data-tone="bad">{hit.deliveryError}</span>
                 )}
               </span>
@@ -506,12 +544,7 @@ function HitHistory(props: {
                 <span className="dsh-invest-schedule-badge" data-tone={hit.verdict === 'unknown' ? 'warn' : 'ok'}>
                   {t(`hits.verdict.${hit.verdict}`)}
                 </span>
-                <span className="dsh-invest-schedule-badge" data-tone={hit.delivery === 'failed' ? 'bad' : hit.delivery === 'host' ? 'ok' : 'muted'}>
-                  {t(`hits.delivery.${hit.delivery}`)}
-                </span>
-                {hit.deliveryRef !== undefined && (
-                  <span className="dsh-invest-schedule-hit-ref">{hit.deliveryRef}</span>
-                )}
+                <DeliveryBadge hit={hit} t={t} />
               </span>
             </li>
           ))}

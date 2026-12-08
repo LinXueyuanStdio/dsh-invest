@@ -395,7 +395,7 @@ describe('ScheduleService：兼容 handler 与 sweep', () => {
     await domain.tables.hits.put('hit-old', {
       id: 'hit-old', taskId: 'task-old', occurrenceKey: 'x:1', source: 'x',
       candidateId: '1', at: '2026-11-29T00:00:00.000Z', title: '旧命中',
-      verdict: 'keyword', delivery: 'inbox', createdAt: '2026-11-29T00:00:00.100Z',
+      verdict: 'keyword', deliveries: [], createdAt: '2026-11-29T00:00:00.100Z',
     });
     service.start();
     await flush();

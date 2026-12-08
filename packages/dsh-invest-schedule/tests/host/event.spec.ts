@@ -1,7 +1,7 @@
 /**
- * 事件提醒运行时的行为：判定、去重、cursor、源降级与宿主投递。
+ * 事件提醒运行时的行为：判定、去重、cursor、源降级与直接投递。
  *
- * llm / ctx.schedule / 事件源全部是假实现；这里只断言运行时自身的选择。
+ * llm / agents / 事件源全部是假实现；这里只断言运行时自身的选择。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -11,8 +11,8 @@ import {
   EventWatchRuntime,
   parseVerdicts,
   type EventLlmLike,
-  type HostScheduleLike,
 } from '../../src/host/event/runtime.ts';
+import type { SessionDeliveryDeps } from '../../src/host/session-delivery.ts';
 import type { EventSource } from '../../src/host/event/sources.ts';
 import type { EventWatchSpec } from '../../src/shared/event-alert.ts';
 import type { ScheduleTask } from '../../src/shared/schedule.ts';
@@ -22,13 +22,28 @@ import { FakeDomain } from './fake-domain.ts';
 
 const AT = '2026-11-29T00:00:00.000Z';
 
+interface FakeAgent {
+  readonly status: 'idle';
+  readonly session: { readonly id: string };
+  followup(input: unknown): void;
+}
+
 interface Harness {
   readonly clock: FakeClock;
   readonly domain: FakeDomain;
   readonly service: ScheduleService;
   readonly runtime: EventWatchRuntime;
-  readonly hostCalls: Array<Record<string, unknown>>;
+  /** 每个目标会话收到的消息；离线目标不会出现在这里。 */
+  readonly messages: Array<{ readonly agentSessionId: string; readonly message: Record<string, unknown> }>;
   readonly sourceCalls: Array<{ source: string; since: string }>;
+  /** 登记一个在线 agent。 */
+  addAgent(agentSessionId: string): void;
+  /** 标记一个会话已归档。 */
+  archive(agentSessionId: string): void;
+}
+
+function messageOf(input: unknown): Record<string, unknown> {
+  return typeof input === 'object' && input !== null ? input as Record<string, unknown> : {};
 }
 
 function spec(overrides: Partial<EventWatchSpec> = {}): EventWatchSpec {
@@ -37,7 +52,7 @@ function spec(overrides: Partial<EventWatchSpec> = {}): EventWatchSpec {
     query: '业绩预增',
     every: 60_000,
     lookbackMs: 86_400_000,
-    delivery: 'inbox',
+    agentSessionIds: [],
     ...overrides,
   };
 }
@@ -45,8 +60,9 @@ function spec(overrides: Partial<EventWatchSpec> = {}): EventWatchSpec {
 function harness(options: {
   readonly sources?: readonly EventSource[];
   readonly llm?: EventLlmLike;
-  readonly host?: HostScheduleLike;
   readonly clock?: FakeClock;
+  readonly live?: readonly string[];
+  readonly archived?: readonly string[];
 } = {}): Harness {
   const clock = options.clock ?? new FakeClock(Date.parse(AT));
   const domain = new FakeDomain();
@@ -56,26 +72,50 @@ function harness(options: {
     timers: clock.timersPort,
     randomId: (() => { let next = 0; return () => `id-${String(++next)}`; })(),
   });
-  const hostCalls: Array<Record<string, unknown>> = [];
+  const messages: Array<{ readonly agentSessionId: string; readonly message: Record<string, unknown> }> = [];
   const sourceCalls: Array<{ source: string; since: string }> = [];
-  const host: HostScheduleLike | undefined = options.host ?? {
-    async create(request) {
-      hostCalls.push(request as unknown as Record<string, unknown>);
-      return { id: `host-${hostCalls.length}` };
-    },
+  const agents = new Map<string, FakeAgent>();
+  const archived = new Set<string>(options.archived ?? []);
+  const addAgent = (agentSessionId: string): void => {
+    agents.set(agentSessionId, {
+      status: 'idle',
+      session: { id: agentSessionId },
+      followup(input) {
+        messages.push({ agentSessionId, message: messageOf(input) });
+      },
+    });
+  };
+  for (const id of options.live ?? []) addAgent(id);
+  const delivery: SessionDeliveryDeps = {
+    agents: () => ({
+      get: (id: string) => agents.get(id),
+      list: () => [...agents.values()],
+    }),
+    sessions: () => ({ flush: async () => true }),
+    archived: () => [...archived],
+    newId: (() => { let next = 0; return () => `msg-${String(++next)}`; })(),
   };
   const runtime = new EventWatchRuntime({
     service,
     reads: () => undefined,
     llm: () => options.llm,
-    hostSchedule: () => host,
+    delivery,
     now: () => clock.now,
     randomId: (() => { let next = 0; return () => `r-${String(++next)}`; })(),
     warn: () => {},
     sources: options.sources ?? [],
   });
   service.registerHandler('event-alert', (input) => runtime.run(input), 'Event alert');
-  return { clock, domain, service, runtime, hostCalls, sourceCalls };
+  return {
+    clock,
+    domain,
+    service,
+    runtime,
+    messages,
+    sourceCalls,
+    addAgent,
+    archive: (agentSessionId) => { archived.add(agentSessionId); },
+  };
 }
 
 async function createTask(test: Harness, watch: EventWatchSpec, sessionId?: string): Promise<ScheduleTask> {
@@ -156,7 +196,7 @@ describe('事件提醒运行时', () => {
 
     const hits = test.service.hitsOf(task.id);
     expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatchObject({ verdict: 'llm', title: '公司业绩预增', reason: '预增', delivery: 'inbox' });
+    expect(hits[0]).toMatchObject({ verdict: 'llm', title: '公司业绩预增', reason: '预增', deliveries: [] });
     expect(round).toBe(1);
 
     // 第二次运行：源仍返回同一批候选，occurrenceKey 去重后不应再写命中。
@@ -243,14 +283,15 @@ describe('事件提醒运行时', () => {
       sources: [sourceOf('fake:news', () => [
         { id: 'a', at: '2026-11-29T00:00:10.000Z', title: '业绩预增' },
       ], calls)],
+      live: ['sess-1'],
     });
-    const watch = spec({ delivery: 'host', judge: { prompt: '是不是预增' } });
+    const watch = spec({ agentSessionIds: ['sess-1'], judge: { prompt: '是不是预增' } });
     const task = await createTask(test, watch);
     await runTask(test, task.id);
     const hits = test.service.hitsOf(task.id);
     expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatchObject({ verdict: 'unknown', delivery: 'inbox' });
-    expect(test.hostCalls).toHaveLength(0);
+    expect(hits[0]).toMatchObject({ verdict: 'unknown', deliveries: [] });
+    expect(test.messages).toHaveLength(0);
   });
 
   it('崩溃恢复幂等：state 丢了也不重复写同一个 occurrenceKey', async () => {
@@ -269,53 +310,84 @@ describe('事件提醒运行时', () => {
     expect(test.service.hitsOf(task.id)).toHaveLength(1);
   });
 
-  it('delivery=host 建一条宿主一次性任务；有绑定会话用 session，没有用 new_once', async () => {
-    const calls: Array<{ source: string; since: string }> = [];
+  it('命中直接投给在线 agent 会话；空目标只记录', async () => {
     const candidates = () => [
       { id: 'a', at: '2026-11-29T00:00:10.000Z', title: '公司业绩预增', summary: '预增 50%', url: 'https://example.com/a' },
     ];
+    const calls: Array<{ source: string; since: string }> = [];
     const test = harness({
       sources: [sourceOf('fake:news', candidates, calls)],
+      live: ['sess-1', 'sess-2'],
     });
-    const watch = spec({ delivery: 'host', judge: { keywords: ['预增'] } });
+    const watch = spec({ agentSessionIds: ['sess-1', 'sess-2'], judge: { keywords: ['预增'] } });
     const task = await createTask(test, watch);
     await runTask(test, task.id);
 
     const hit = test.service.hitsOf(task.id)[0];
-    expect(hit).toMatchObject({ delivery: 'host', deliveryRef: 'host-1' });
-    expect(test.hostCalls[0]).toMatchObject({
-      title: '业绩预告',
-      timing: { kind: 'at', at: '2026-11-29T00:00:15.000Z' },
-      target: { kind: 'new_once' },
-    });
-    expect(String(test.hostCalls[0]?.['prompt'])).toContain('公司业绩预增');
-    expect(String(test.hostCalls[0]?.['prompt'])).toContain('https://example.com/a');
+    expect(hit?.deliveries).toMatchObject([
+      { agentSessionId: 'sess-1', status: 'delivered' },
+      { agentSessionId: 'sess-2', status: 'delivered' },
+    ]);
+    expect(test.messages).toHaveLength(2);
+    const text = JSON.stringify(test.messages[0]?.message['content']);
+    expect(text).toContain('公司业绩预增');
+    expect(text).toContain('https://example.com/a');
 
-    // 绑定会话时目标是 session。
-    const calls2: Array<{ source: string; since: string }> = [];
-    const bound = harness({ sources: [sourceOf('fake:news', candidates, calls2)] });
-    const boundWatch = spec({ title: '绑定会话', delivery: 'host', judge: { keywords: ['预增'] } });
-    const boundTask = await createTask(bound, boundWatch, 'sess-1');
-    await runTask(bound, boundTask.id);
-    expect(bound.hostCalls[0]?.['target']).toEqual({ kind: 'session', sessionId: 'sess-1' });
+    const soloCalls: Array<{ source: string; since: string }> = [];
+    const solo = harness({ sources: [sourceOf('fake:news', candidates, soloCalls)] });
+    const soloTask = await createTask(solo, spec({ agentSessionIds: [], judge: { keywords: ['预增'] } }));
+    await runTask(solo, soloTask.id);
+    expect(solo.service.hitsOf(soloTask.id)[0]?.deliveries).toEqual([]);
+    expect(solo.messages).toHaveLength(0);
   });
 
-  it('delivery=host：宿主没装配 ctx.schedule 时 subscribe 直接拒绝', async () => {
-    const noHost = harness();
-    const runtime = new EventWatchRuntime({
-      service: noHost.service,
-      reads: () => undefined,
-      llm: () => undefined,
-      hostSchedule: () => undefined,
-      now: () => noHost.clock.now,
-      warn: () => {},
+  it('旧 payload 的 delivery=host 仍按任务创建者会话投递', async () => {
+    const candidates = () => [
+      { id: 'a', at: '2026-11-29T00:00:10.000Z', title: '公司业绩预增' },
+    ];
+    const calls: Array<{ source: string; since: string }> = [];
+    const test = harness({
+      sources: [sourceOf('fake:news', candidates, calls)],
+      live: ['sess-1'],
     });
-    expect(() => runtime.subscribe(spec({ delivery: 'host' }))).toThrow(expect.objectContaining({ code: 'host-unavailable' }));
+    const legacy = spec({ delivery: 'host', agentSessionIds: undefined, judge: { keywords: ['预增'] } });
+    const task = await createTask(test, legacy, 'sess-1');
+    await runTask(test, task.id);
+    expect(test.service.hitsOf(task.id)[0]?.deliveries).toMatchObject([
+      { agentSessionId: 'sess-1', status: 'delivered' },
+    ]);
+    expect(test.messages.map((one) => one.agentSessionId)).toEqual(['sess-1']);
+  });
+
+  it('离线、已归档与死掉的子 agent 会话只跳过，不激活也不唤醒', async () => {
+    const candidates = () => [
+      { id: 'a', at: '2026-11-29T00:00:10.000Z', title: '公司业绩预增' },
+    ];
+    const calls: Array<{ source: string; since: string }> = [];
+    const test = harness({
+      sources: [sourceOf('fake:news', candidates, calls)],
+      live: ['sess-live'],
+      archived: ['sess-archived'],
+    });
+    const watch = spec({
+      agentSessionIds: ['sess-live', 'sess-offline', 'sess-archived', 'subagent-dead'],
+      judge: { keywords: ['预增'] },
+    });
+    const task = await createTask(test, watch);
+    await runTask(test, task.id);
+
+    expect(test.service.hitsOf(task.id)[0]?.deliveries).toMatchObject([
+      { agentSessionId: 'sess-live', status: 'delivered' },
+      { agentSessionId: 'sess-offline', status: 'skipped', reason: 'offline' },
+      { agentSessionId: 'sess-archived', status: 'skipped', reason: 'archived' },
+      { agentSessionId: 'subagent-dead', status: 'skipped', reason: 'offline' },
+    ]);
+    expect(test.messages.map((one) => one.agentSessionId)).toEqual(['sess-live']);
   });
 
   it('subscribe 落成 handler=event-alert 的任务，list 读回 spec', async () => {
-    const test = harness();
-    const handle = test.runtime.subscribe(spec({ every: 120_000 }), { sessionId: 'sess-1' });
+    const test = harness({ live: ['sess-1'] });
+    const handle = test.runtime.subscribe(spec({ every: 120_000, agentSessionIds: ['sess-1'] }));
     expect(handle.id).toMatch(/^task-/);
     await handle.ready;
     const list = test.runtime.list();
@@ -324,7 +396,7 @@ describe('事件提醒运行时', () => {
       id: handle.id,
       title: '业绩预告',
       status: 'active',
-      spec: { query: '业绩预增', every: 120_000, delivery: 'inbox' },
+      spec: { query: '业绩预增', every: 120_000, agentSessionIds: ['sess-1'] },
     });
     await handle.pause();
     expect(test.service.view(handle.id)?.status).toBe('paused');

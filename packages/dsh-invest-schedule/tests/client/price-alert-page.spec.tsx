@@ -11,7 +11,8 @@ import { PriceAlertEditorPage } from '../../src/client/components/price-alert-ed
 import { PriceAlertDetailPage } from '../../src/client/components/price-alert-detail-page.tsx';
 import { createLocaleSource } from '../../src/client/i18n.ts';
 import type { CreatePriceAlertInput, PriceAlertDetail, PriceAlertView, PriceHit } from '../../src/shared/price-alert.ts';
-import { flush, mount, settle } from './kit.ts';
+import { flush, mount, settle, stubRoster } from './kit.ts';
+import { fakeSessionCatalog, setInput } from './fixtures.ts';
 
 function at(month: number, day: number, hour: number, minute: number): string {
   return new Date(2026, month - 1, day, hour, minute).toISOString();
@@ -22,7 +23,7 @@ const VIEW: PriceAlertView = {
     id: 'alert-1',
     title: 'BTC 上破',
     rule: { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m', direction: 'above', level: 100 },
-    delivery: 'inbox',
+    agentSessionIds: [],
     enabled: true,
     createdAt: at(12, 6, 9, 0),
     updatedAt: at(12, 6, 9, 0),
@@ -39,17 +40,19 @@ const HIT: PriceHit = {
   level: 100,
   direction: 'above',
   timeframe: '1m',
-  delivery: 'inbox',
+  deliveries: [],
   createdAt: at(12, 6, 9, 1),
 };
 
 function apiOf(views: readonly PriceAlertView[] = [VIEW], detail: PriceAlertDetail = { view: VIEW, hits: [HIT] }): PriceAlertApi {
   const calls: string[] = [];
+  const created: CreatePriceAlertInput[] = [];
   return {
     calls,
+    created,
     async list() { return { ok: true, value: { alerts: views } }; },
     async view() { return { ok: true, value: detail }; },
-    async create(input: CreatePriceAlertInput) { calls.push(`create:${input.rule.ticker}`); return { ok: true, value: VIEW }; },
+    async create(input: CreatePriceAlertInput) { calls.push(`create:${input.rule.ticker}`); created.push(input); return { ok: true, value: VIEW }; },
     async update(id: string) { calls.push(`update:${id}`); return { ok: true, value: VIEW }; },
     async pause(id: string) { calls.push(`pause:${id}`); return { ok: true, value: { ...VIEW, record: { ...VIEW.record, enabled: false } } }; },
     async resume(id: string) { calls.push(`resume:${id}`); return { ok: true, value: VIEW }; },
@@ -72,6 +75,7 @@ function listPage(api: PriceAlertApi) {
       t: (key: string) => key,
       store,
       localeSource,
+      sessionCatalog: fakeSessionCatalog({ 'sess-1': { displayTitle: 'Session one' } }),
       onOpen: (view) => { opened.push(view.record.id); },
       onNew: () => { news.push(1); },
     }),
@@ -124,6 +128,7 @@ describe('价格预警编辑器', () => {
       store,
       api,
       localeSource,
+      sessionCatalog: fakeSessionCatalog({ 'sess-1': { displayTitle: 'Session one' } }),
       workspace: '/tmp/ws',
     }));
     await settle();
@@ -131,6 +136,36 @@ describe('价格预警编辑器', () => {
     await settle();
     expect(mounted.query('[data-testid="price-alert-form-error"]')).not.toBeNull();
     expect((api as unknown as { calls: string[] }).calls).toEqual([]);
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('投递目标默认当前会话，保存提交 agentSessionIds', async () => {
+    stubRoster([
+      { id: 'sess-1', live: true, status: 'idle', archived: false, subagent: false },
+    ]);
+    const api = apiOf();
+    const store = new PriceAlertStore(api);
+    const localeSource = createLocaleSource();
+    const mounted = mount(createElement(PriceAlertEditorPage, {
+      params: {},
+      sessionId: 'sess-1',
+      back: () => undefined,
+      t: (key: string) => key,
+      store,
+      api,
+      localeSource,
+      sessionCatalog: fakeSessionCatalog({ 'sess-1': { displayTitle: 'Session one' } }),
+      workspace: '/tmp/ws',
+    }));
+    await settle();
+    expect(mounted.query('[data-testid="session-target-sess-1"]')).not.toBeNull();
+    await flush(() => { setInput(mounted.query('[data-testid="price-alert-title"]'), 'BTC'); });
+    await flush(() => { setInput(mounted.query('[data-field="ticker"]'), 'BTCUSDT'); });
+    await flush(() => { setInput(mounted.query('[data-testid="price-alert-level"]'), '100'); });
+    await flush(() => { mounted.query('[data-testid="price-alert-save"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect((api as unknown as { created: CreatePriceAlertInput[] }).created[0]?.agentSessionIds).toEqual(['sess-1']);
     mounted.unmount();
     store.dispose();
   });
@@ -148,6 +183,7 @@ describe('价格预警详情', () => {
       store,
       api,
       localeSource,
+      sessionCatalog: fakeSessionCatalog({ 'sess-1': { displayTitle: 'Session one' } }),
       onEdit: () => undefined,
     }));
     await settle();

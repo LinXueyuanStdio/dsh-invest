@@ -9,6 +9,12 @@
 
 import { z } from 'zod';
 import { INSTANT_RE } from './schedule.ts';
+import {
+  agentSessionIdsSchema,
+  deliveryTargetResultSchema,
+  legacyDeliverySchema,
+  normalizeAgentSessionIds,
+} from './delivery.ts';
 
 /** 与核心 `MarketWatchTimeframe` 同值的本地词汇；避免 zod schema 依赖核心运行期。 */
 export const PRICE_ALERT_TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m'] as const;
@@ -48,14 +54,31 @@ export type PriceAlertRule = z.infer<typeof priceAlertRuleSchema>;
 export const priceAlertSpecSchema = z.object({
   title: text(120),
   rule: priceAlertRuleSchema,
-  delivery: z.enum(['inbox', 'host']),
+  /** 投递目标；空数组表示只记录命中。 */
+  agentSessionIds: agentSessionIdsSchema.optional(),
   workspace: text(1024).optional(),
-  sessionId: text(256).optional(),
   locale: z.enum(['zh', 'en']).optional(),
+  /** 仅用于解码旧记录；新写入只产生 agentSessionIds。 */
+  delivery: z.enum(['inbox', 'host']).optional(),
+  sessionId: text(256).optional(),
 }).strict();
 
 /** spec。 */
 export type PriceAlertSpec = z.infer<typeof priceAlertSpecSchema>;
+
+/**
+ * 预警的投递目标。
+ * @param spec - 预警 spec 或记录。
+ * @returns 去重后的目标列表；旧记录按 delivery + sessionId 归一。
+ */
+export function priceTargetsOf(
+  spec: Pick<PriceAlertSpec, 'agentSessionIds' | 'delivery' | 'sessionId'>,
+): string[] {
+  if (spec.agentSessionIds !== undefined) return normalizeAgentSessionIds(spec.agentSessionIds);
+  return spec.delivery === 'host' && spec.sessionId !== undefined && spec.sessionId !== ''
+    ? [spec.sessionId]
+    : [];
+}
 
 /** `alerts` 表的一条记录：定义 + 用户意图。 */
 export const priceAlertRecordSchema = priceAlertSpecSchema.extend({
@@ -79,7 +102,10 @@ export const priceHitSchema = z.object({
   level: z.number().finite(),
   direction: z.enum(['above', 'below']),
   timeframe: z.enum(PRICE_ALERT_TIMEFRAMES),
-  delivery: z.enum(['inbox', 'host', 'failed']),
+  /** 每个目标会话的投递结果；空数组表示只记录命中。 */
+  deliveries: z.array(deliveryTargetResultSchema).max(16).optional(),
+  /** 旧命中记录的解码字段；新命中只写 deliveries。 */
+  delivery: legacyDeliverySchema.optional(),
   deliveryRef: text(256).optional(),
   deliveryError: z.string().max(2_000).optional(),
   createdAt: instant,
@@ -125,8 +151,8 @@ export interface CreatePriceAlertInput extends PriceAlertSpec {
 export interface UpdatePriceAlertPatch {
   readonly title?: string;
   readonly rule?: PriceAlertRule;
-  readonly delivery?: 'inbox' | 'host';
+  /** null 与空数组等价：清空所有投递目标（只记录命中）。 */
+  readonly agentSessionIds?: readonly string[] | null;
   readonly workspace?: string | null;
-  readonly sessionId?: string | null;
   readonly locale?: 'zh' | 'en' | null;
 }

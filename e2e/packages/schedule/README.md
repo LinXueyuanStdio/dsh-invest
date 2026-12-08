@@ -5,7 +5,7 @@
 
 | 文件 | 用户轨迹 | 钉住什么 | 截图（`testInfo.outputPath`） |
 |---|---|---|---|
-| `01-create-and-inspect.spec.ts` | 空态 → 新建事件提醒 → 详情页立即执行 → 命中与宿主投递 → 暂停 | 空态有可读出路;执行后历史多一条;命中带 `delivery=host` 与真实宿主任务 id;暂停后徽章变 Paused | `event-alert-empty.png`、`schedule-board.png`、`schedule-detail.png` |
+| `01-create-and-inspect.spec.ts` | 空态 → 新建事件提醒 → 详情页立即执行 → 命中并投递到 agent 会话 → 暂停 | 空态有可读出路;执行后历史多一条;命中带目标投递结果与消息 id;暂停后徽章变 Paused | `event-alert-empty.png`、`schedule-board.png`、`schedule-detail.png` |
 | `02-dark-and-phone.spec.ts` | 深色建事件提醒 → 详情跑一次 → 面板全屏 → 390px → 回列表 → 从详情进编辑器 | 详情页有执行历史;全屏时内容有宽度上限;390px 下详情/编辑都是独立整页,不横向溢出 | `event-alert-dark-detail.png`、`event-alert-wide.png`、`event-alert-phone-detail.png`、`schedule-phone-board.png`、`schedule-phone-form.png` |
 | `03-form-validation.spec.ts` | 事件提醒空白表单保存 → 坏节奏保存 → 取消 | 校验错误留在表单里(`.dsh-invest-schedule-form-error`);事件字段(查询/节奏/回看/来源/关键词/prompt/投递)都在;取消回列表 | `schedule-form-error.png`、`schedule-form-bad-cadence.png` |
 | `04-timing-kinds.spec.ts` | 新建事件提醒填节奏/回看/来源/判定/投递 → 保存 → 编辑回填 | 结构化字段保存后回填;详情用可读文案 | `schedule-form-event.png`、`schedule-detail-event.png` |

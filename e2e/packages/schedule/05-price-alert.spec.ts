@@ -45,7 +45,7 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
       ticker: 'BTCUSDT',
       level: '100',
       timeframe: '1m',
-      delivery: 'inbox',
+      targets: 'none',
     });
 
     const surface = priceAlertSurface(page);

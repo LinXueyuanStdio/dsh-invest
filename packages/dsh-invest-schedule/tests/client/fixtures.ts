@@ -8,6 +8,21 @@ import type {
   UpdateSchedulePatch,
 } from '../../src/shared/schedule.ts';
 import type { DeclaredScheduleDetail, DeclaredScheduleSummary } from '../../src/shared/declared.ts';
+import { createSessionCatalog, type SessionCatalog } from '../../src/client/session-catalog.ts';
+
+/** 一个有标题的会话目录替身。 */
+export function fakeSessionCatalog(
+  byId: Record<string, { displayTitle?: string; title?: string }> = {},
+): SessionCatalog {
+  const catalog = createSessionCatalog();
+  catalog.attach({
+    list: {
+      getSnapshot: () => ({ byId }),
+      subscribe: () => () => { /* 固定快照 */ },
+    },
+  });
+  return catalog;
+}
 
 
 /**
@@ -32,7 +47,7 @@ export const ACTIVE: ScheduleTaskView = {
   id: 'task-1',
   title: 'Open check',
   handler: 'event-alert',
-  payload: { spec: { title: 'Open check', query: '业绩预增', every: 3_600_000, lookbackMs: 86_400_000, delivery: 'inbox' } },
+  payload: { spec: { title: 'Open check', query: '业绩预增', every: 3_600_000, lookbackMs: 86_400_000, agentSessionIds: [] } },
   workspace: '/tmp/ws',
   timing: { kind: 'cron', expression: '20 9 * * 1-5', timeZone: 'Asia/Shanghai' },
   scheduledAt: localAt(11, 30, 9, 20),
@@ -125,7 +140,7 @@ export const HITS = [
     id: 'hit-1', taskId: 'task-1', occurrenceKey: 'e2e:fake:hit-1', source: 'e2e:fake',
     candidateId: 'hit-1', at: localAt(11, 30, 9, 20), title: '公司业绩预增',
     summary: '预增 50%', verdict: 'llm' as const, reason: '预增 50%',
-    delivery: 'host' as const, deliveryRef: 'schedule-host-1',
+    deliveries: [{ agentSessionId: 'sess-1', status: 'delivered' as const, messageId: 'schedule-host-1' }],
     createdAt: localAt(11, 30, 9, 20, 100),
   },
 ];
