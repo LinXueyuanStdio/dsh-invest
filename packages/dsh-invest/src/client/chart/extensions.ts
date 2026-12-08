@@ -20,6 +20,7 @@ import {
   type WidgetContext,
 } from '@luxalgo/vela/plugin';
 import { reportToHost } from '../diagnostics.ts';
+import { openOutbox } from '../outbox/open.ts';
 import { instrumentRefKey, velaSymbolOf } from '../../shared/invest/identity.ts';
 import {
   Bell,
@@ -526,9 +527,6 @@ function toLocalInput(time: number): string {
 /** 页面监听这个事件打开宿主布局菜单(Vela topbar 的布局按钮发出)。 */
 export const OPEN_LAYOUT_EVENT = 'dsh-invest:open-layout';
 
-/** 图表页顶栏的「提醒」按钮打开消息中心。 */
-export const OPEN_OUTBOX_EVENT = 'dsh-invest:open-outbox';
-
 /** 下单面板要求页面打开「设置 → 交易账户」。 */
 export const OPEN_TRADING_SETTINGS_EVENT = 'dsh-invest:open-trading-settings';
 
@@ -883,9 +881,7 @@ export function installVelaExtensions(): void {
     align: 'right',
     order: 6,
     mobile: 'bar',
-    run: () => {
-      window.dispatchEvent(new CustomEvent(OPEN_OUTBOX_EVENT));
-    },
+    run: () => { openOutbox(); },
   });
 
   registerWidgetAction({

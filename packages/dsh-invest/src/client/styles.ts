@@ -20135,9 +20135,32 @@ const CSS = `
 }
 
 /* ── outbox 消息中心 ─────────────────────────────────────────────────── */
-.dsh-invest-outbox-dialog {
-  width: min(560px, 100%);
-  max-width: 560px;
+.dsh-invest-outbox-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dsh-invest-outbox-page-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 14px 16px 20px;
+  overflow: hidden;
+}
+
+.dsh-invest-outbox-page-body .dsh-invest-outbox {
+  flex: 1;
+  width: 100%;
+  max-width: 760px;
+  min-height: 0;
+  margin: 0 auto;
+}
+
+.dsh-invest-outbox-page .dsh-invest-outbox-scroll {
+  flex: 1;
+  max-height: none;
 }
 
 .dsh-invest-outbox {

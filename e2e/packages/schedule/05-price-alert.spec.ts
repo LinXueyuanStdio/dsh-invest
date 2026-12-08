@@ -9,6 +9,16 @@
 
 import { expect, test } from '@playwright/test';
 import { openHome } from '../../support/home.ts';
+
+/** 页面栈里的页面会盖住一级导航；回首页/价格预警页之前先退回工作台。 */
+async function backToWorkbench(page: import('@playwright/test').Page): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const back = page.locator('.dsh-invest-page-back').first();
+    if (!(await back.isVisible().catch(() => false))) return;
+    await back.click({ timeout: 5_000 }).catch(() => {});
+    await page.waitForTimeout(200);
+  }
+}
 import {
   openPriceAlert,
   openPriceAlertEditor,
@@ -66,12 +76,15 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
     await page.screenshot({ path: testInfo.outputPath('price-alert-toast.png'), fullPage: true });
 
     // 同一条命中在首页「消息」里：outbox 列表按日分组，行标题是规则标题。
+    await backToWorkbench(page);
     await openHome(page);
     const bell = page.getByRole('button', { name: /^(Messages|消息)$/ });
     await expect(bell.locator('.dsh-invest-home-icon-badge')).toBeVisible();
     await bell.click();
-    const outbox = page.getByTestId('outbox-panel');
+    // 消息中心是宿主页面栈的一页，不是弹窗。
+    const outbox = page.getByTestId('outbox-page');
     await expect(outbox).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('.dsh-invest-page-stack')).toBeVisible();
     await expect(outbox).toContainText(title, { timeout: 10_000 });
     await expect(outbox.locator('.dsh-invest-outbox-row').first()).toContainText(/BTCUSDT|Break|突破/);
 
@@ -92,7 +105,6 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
       return rows.map((row) => (row as { message?: { title?: string } }).message?.title ?? '');
     });
     expect(cachedTitles).toContain(title);
-    // 等 Modal 的 160ms 入场结束再截图，否则卡片还是半透明的。
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('outbox-list.png'), fullPage: true });
 
@@ -101,7 +113,8 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('outbox-list-dark.png'), fullPage: true });
     await page.emulateMedia({ colorScheme: 'light' });
-    await page.keyboard.press('Escape');
+    await backToWorkbench(page);
+    await expect(page.getByTestId('outbox-page')).toBeHidden();
     await openPriceAlerts(page);
 
     const detail = await openPriceAlert(page, title);

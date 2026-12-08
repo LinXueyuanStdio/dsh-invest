@@ -24,7 +24,7 @@ import { ChartPage } from '../../../src/client/components/chart-page.tsx';
 import { InvestToastHost } from '../../../src/client/components/toast-host.tsx';
 import { createHostProvider, registerHostVenue } from '../../../src/client/chart/host-provider.ts';
 import { setCurrentInvestService } from '../../../src/client/invest/current.ts';
-import { OPEN_CHART_SETTINGS_EVENT, OPEN_LAYOUT_EVENT, OPEN_OUTBOX_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
+import { OPEN_CHART_SETTINGS_EVENT, OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
 import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
 import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
@@ -852,18 +852,6 @@ describe('第一行的状态与引导', () => {
     const tradingTab = [...document.querySelectorAll('.dsh-invest-dialog-tab')]
       .find((tab) => tab.textContent === DICT_ZH['prefs.tab.trading']);
     expect(tradingTab?.getAttribute('aria-selected')).toBe('true');
-    view.unmount();
-  });
-
-  it('顶栏提醒事件打开消息列表', async () => {
-    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
-    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
-    await settle();
-    await flush(() => { window.dispatchEvent(new Event(OPEN_OUTBOX_EVENT)); });
-    const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain(DICT_ZH['outbox.empty.title']);
-    expect(dialog?.querySelector('[data-testid="outbox-panel"]')).not.toBeNull();
     view.unmount();
   });
 

@@ -13,9 +13,9 @@ Status: implemented（2026-12-09）
 2. **两级缓存。** 第一级是宿主 SQLite（`$DSH_HOME/invest/outbox.sqlite`），第二级是
    浏览器 IndexedDB（`dsh-invest:outbox`）。列表先读 IndexedDB 立刻出内容，再用宿主
    的 `GET /dsh-invest/outbox` 校准；实时消息由 mux `outbox` 推送。
-3. **一个列表，两个入口。** 首页右上角的 Bell 与图表页顶栏原「提醒」按钮打开同一个
-   `OutboxDialog`。图表页不再使用 Vela 自带的 alerts 铃铛；脚本提醒在 Vela
-   `alert` 事件里进入 outbox，因此换入口不丢功能。
+3. **一个列表，两个入口。** 首页右上角的 Bell 与图表页顶栏原「提醒」按钮把同一个
+   `invest:outbox` 页压进宿主页面栈，不使用 Modal。图表页不再使用 Vela 自带的
+   alerts 铃铛；脚本提醒在 Vela `alert` 事件里进入 outbox，因此换入口不丢功能。
 4. **读状态是用户状态。** `readAt` 持久化在宿主库，IndexedDB 只镜像；列表打开时
    标记单条，「全部已读」一次提交。跨页面的读状态在下次同步时校准。
 5. **outbox 不是系统通知。** DSH App/浏览器没运行时不会弹；消息留在宿主库里，
@@ -160,9 +160,11 @@ type OutboxEvent =
 
 ### 4.3 列表
 
-`OutboxDialog`（宿主 `Modal`，portal 到 body）+ `OutboxPanel`：
+`OutboxPage` 注册成页面栈 kind `invest:outbox`，内容由 `PageHeader` + `OutboxPanel`
+组成：
 
-- 头部由宿主 Modal 提供标题「消息」与关闭；`OutboxPanel` 只画工具栏与列表。
+- 头部由页面自己画（`PageHeader`：返回 + 「消息」）；返回、Esc、浏览器后退与
+  返回手势都由页面栈负责。`OutboxPanel` 只画工具栏与列表。
 - 工具栏：`全部 / 未读 / 预警 / 图表` 四个文字筛选项（活动项下方 2px 品牌色线），
   右侧「全部已读」。`未读` 项带未读数。
 - 列表按自然日分组：`今天`、`昨天`、`M月D日`；分组标题粘在滚动区顶部。
@@ -175,20 +177,20 @@ type OutboxEvent =
   出现在这里。」
 - 首次同步且无缓存：三行骨架。同步失败：列表顶部一条可重试提示，已有缓存照常显示。
 - 时间格式走 `Intl`，语言跟随页面；数字用 tabular-nums。
-- 关闭、遮罩、Esc 由宿主 Modal 负责；焦点归还由 Modal 负责。
+- 页面占满活动席位（右栏 tab 或左栏全局面板），窄屏与宽屏同一套版式。
 
 ## 5. 入口
 
 ### 5.1 首页右上角
 
-Bell 按钮保留 `aria-label="消息"`，增加未读徽标（>99 显示 `99+`）。点击打开
-`OutboxDialog`。原来的「消息」空态弹窗删除。
+Bell 按钮保留 `aria-label="消息"`，增加未读徽标（>99 显示 `99+`）。点击调用
+`openOutbox()`，把 `invest:outbox` 压进页面栈。原来的「消息」空态弹窗删除。
 
 ### 5.2 图表页顶栏
 
 Vela 顶栏右侧的 `alerts` 从主图表页组合里移除，换成 `dsh-invest.outbox` 动作：
-图标是铃铛，label 是「提醒 / Alerts」，点击派发 `dsh-invest:open-outbox`。
-`ChartPage` 监听后打开同一个 `OutboxDialog`。
+图标是铃铛，label 是「提醒 / Alerts」，点击调用 `openOutbox()` 打开同一个页面栈
+消息页。
 
 标的详情图的内嵌图表保留 Vela 自己的 alerts 铃铛；它的脚本提醒同样进入 outbox
 （capture 在 `createVelaController` 内，对所有 cell 生效）。
@@ -217,8 +219,9 @@ Vela 顶栏右侧的 `alerts` 从主图表页组合里移除，换成 `dsh-inves
 
 - 宿主库：重启后消息仍在；同 `dedupeKey` 不重复；超过 500 条丢最旧；库坏只告警。
 - 浏览器：刷新后先出缓存；断网打开列表显示缓存与可重试提示；恢复后同步成功。
-- 首页：Bell 未读数正确；打开列表；点「全部已读」徽标消失。
-- 图表：顶栏按钮打开列表；Pine 脚本 `alert()` 进入列表并弹 toast。
+- 首页：Bell 未读数正确；点开是页面栈的 `invest:outbox` 页；返回键回到首页；
+  点「全部已读」徽标消失。
+- 图表：顶栏按钮打开同一个页面栈消息页；Pine 脚本 `alert()` 进入列表并弹 toast。
 - 价格预警：命中后列表出现一条、首页徽标 +1、toast 出现；e2e 截图包含列表。
 - 双语：中英文列表的标题、筛选项、空态、分组与相对时间都正确；明暗两套主题下
   未读竖条、时间轴与分组标题可读。

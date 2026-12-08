@@ -40,7 +40,7 @@ import {
   type InvestHomeRegistry,
 } from '../account.ts';
 import type { InvestPagesApi, RenderSlot } from 'dsh-invest/client/service';
-import { OutboxDialog, openSymbolSearchSurface, useOutboxUnread, type SymbolSearchSurfaceHandle } from 'dsh-invest/client';
+import { openOutbox, openSymbolSearchSurface, useOutboxUnread, type SymbolSearchSurfaceHandle } from 'dsh-invest/client';
 import { HOME_TABS_SLOT } from '../constants.ts';
 import { HomeSymbolSearch } from '../discover/symbol-search.tsx';
 import { translateWith, type LocaleSource, type Translate } from '../i18n.ts';
@@ -71,6 +71,8 @@ export interface HomePageProps {
   readonly symbolT?: Translate;
   /** 选中标的后打开详情。 */
   readonly openInstrument?: (target: HomeOpenTarget, template?: string, name?: string) => boolean;
+  /** 打开消息页（页面栈）；测试可注入。 */
+  readonly openMessages?: () => boolean;
   /** 请求重新打开引导（核心的 `ctx.invest.onboarding`）；缺席时不画入口。 */
   readonly onRestartGuide?: () => void;
   /** 上报一条浏览器侧行为(核心的 `ctx.invest.report`);缺席时只是不报。 */
@@ -80,7 +82,7 @@ export interface HomePageProps {
 }
 
 /** 当前展开的行内面板(同时只开一个)。搜索是独立的模态浮层,不占这一行。 */
-type Disclosure = 'account' | 'messages' | null;
+type Disclosure = 'account' | null;
 
 /** 两份快照是否是同一个值(用于 `useSyncExternalStore` 的引用稳定)。 */
 function sameSnapshot(a: InvestHomeAccountSnapshot, b: InvestHomeAccountSnapshot): boolean {
@@ -346,8 +348,10 @@ export function HomePage(props: HomePageProps): ReactElement {
         type: 'button',
         className: 'dsh-invest-home-icon',
         'aria-label': t('messages.open'),
-        'aria-expanded': disclosure === 'messages',
-        onClick: () => { toggle('messages'); },
+        onClick: () => {
+          const open = props.openMessages ?? openOutbox;
+          open();
+        },
       },
       createElement(Bell, { size: 17, strokeWidth: 1.75, 'aria-hidden': true }),
       unread > 0
@@ -369,13 +373,6 @@ export function HomePage(props: HomePageProps): ReactElement {
       onSignedIn: () => { setDisclosure(null); },
     })
     : null,
-
-  createElement(OutboxDialog, {
-    open: disclosure === 'messages',
-    t: props.symbolT,
-    ...(props.locale === 'zh' || props.locale === 'en' ? { locale: props.locale } : {}),
-    onClose: () => { setDisclosure(null); },
-  }),
 
   hasTabs
     ? createElement(TabStrip, {

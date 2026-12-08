@@ -3,8 +3,8 @@
 ## [Unreleased]
 
 ### Added
-- 右上角「消息」接核心 outbox：未读徽标 + 列表（宿主持久化、IndexedDB 缓存）；
-  原来的空态弹窗删除。
+- 右上角「消息」接核心 outbox：未读徽标 + `invest:outbox` 页面栈消息页
+  （宿主持久化、IndexedDB 缓存）；原来的空态弹窗删除。
 - 热榜类目扩到指数 / 加密 / 黄金商品 / 全球，并把 A 股跌幅 / 主力净流出与板块主力资金接进目录。
 - 榜单目录增加宿主半：`dsh-invest-home:rankings` 控制 dataset 下发场景/ dataset 解析后的订阅身份、可用性与刷新下限；下游可用 `ctx.investHomeRankings.register` 注册新榜。
 - 榜单帧写宿主 SQLite 快照缓存（复用卡片缓存表），切换榜单先画缓存再等第一帧；缓存键是解析后的 identity + 规范化参数，完整载荷缓存，分页参数各成一条。
