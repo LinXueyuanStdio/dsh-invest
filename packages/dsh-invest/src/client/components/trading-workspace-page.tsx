@@ -13,7 +13,6 @@ import { ArrowLeft } from 'lucide-react';
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import type { InvestDataApi } from '../data-api.ts';
 import { SESSION_LIST_DATASET_ID } from '../../shared/invest/session.ts';
-import { listExecutorSessions } from '../executor-session-api.ts';
 import { executorSessionRowsOf } from '../executor-session-binding.ts';
 import { DEFAULT_LOCALE, resolveText } from '../../shared/locale.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
@@ -28,7 +27,7 @@ import type { ExecutorPageInfo, ExecutorPageOptions, TradingApi, TradingState } 
 import { useExecutorPager } from '../executor-pager.ts';
 import type { InvestPagesApi } from '../invest/pages.ts';
 import { EXECUTOR_SESSION_PAGE, executorSessionPageTitle, type ExecutorSessionPageParams } from '../pages/executor-session-page.tsx';
-import { listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
+import { listStrategies, mergeSessionRows, resolveView, sessionRowsOfStrategy, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { ExecutorSessionLauncher } from './session-launcher.tsx';
 import { StrategyManage } from './strategy-manage.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
@@ -183,10 +182,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [jsonlSessions, setJsonlSessions] = useState<readonly ExecutorSessionSummaryView[]>([]);
   /** 推送帧的内容签名；只有行真的变了才重读状态（tick 只改 lastSeq，不算变）。 */
   const jsonlFrameKey = useRef<string | undefined>(undefined);
-  /* JSONL 列表读没读过：读到之前，保存的 session 路径不能因为「legacy state 里没有」就被否掉。 */
+  /* 会话行读没读过：读到之前，保存的 session 路径不能因为「列表里没有」就被否掉。 */
   const [jsonlLoaded, setJsonlLoaded] = useState(false);
-  /** 卸载后不再 setState（轮询与页内加载共用一个回调）。 */
-  const jsonlAlive = useRef(true);
   const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId, workspace) ?? { kind: 'list' });
   /*
    * 本页是不是真的在屏幕上。`shouldPollNow` 只看文档；侧栏收起或页签切走时文档仍然
@@ -206,30 +203,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     return () => { off(); visibility.dispose(); };
   }, [pageRoot]);
   const pollNow = useCallback((): boolean => pageVisible.current && shouldPollNow(), []);
-  /**
-   * 读一次会话日志的会话列表。
-   *
-   * 单独抽出来的理由：新建会话只写日志，启动器关闭后必须先把这份投影读回来
-   * 再打开整页；否则随后的一次旧 `load()` 会把「state 里没有这条会话」当成
-   * 事实，把刚打开的页退回列表。
-   */
-  const loadJsonlSessions = useCallback(async (): Promise<void> => {
-    try {
-      const rows = await listExecutorSessions();
-      if (!jsonlAlive.current) return;
-      setJsonlSessions((previous) => (jsonlKeyOf(previous) === jsonlKeyOf(rows) ? previous : rows));
-      setJsonlLoaded(true);
-    } catch {
-      /*
-       * 读失败不是「没有会话」：保留上一份，也不切到「已读到」。切过去会让恢复出来
-       * 的整页被当成不存在的会话退掉，并把列表写回路径记忆。
-       */
-    }
-  }, []);
-  useEffect(() => {
-    jsonlAlive.current = true;
-    return () => { jsonlAlive.current = false; };
-  }, []);
   const skipPersist = useRef(false);
   /*
    * 页面栈相关的最新值。`baseView` 是整页退栈后要回到的那一层（列表 / 策略详情）；
@@ -393,6 +366,18 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           return undefined;
         }
         /*
+         * 会话 id 集合随状态一起更新：`/trading/state` 已经带上每条策略的会话摘要，
+         * 新建会话在 create 返回前就写进了 `strategies.json`，所以这条路径不需要
+         * 再读一次 `/executor-sessions`。dataset 推送的 id 也并进来（旧 host 只有推送）。
+         */
+        if (next.sessionSummaries !== undefined) {
+          knownSessionIdsRef.current = new Set([
+            ...next.sessionSummaries.map((row) => row.executorSessionId),
+            ...knownSessionIdsRef.current,
+          ]);
+          setJsonlLoaded(true);
+        }
+        /*
          * 空列表先不落成「没有策略」:切 session/工作区的那一帧,host 可能还没把
          * 新会话的列表投影出来。自动退避重试几次,效果等同于用户立刻点刷新。
          */
@@ -434,7 +419,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
              * 不会读到刚被替换掉的旧列表。这里只纠正列表/策略这两种底页。
              */
             if (target.kind === 'session') return target;
-            return resolveView(next, target, jsonlSessionIdsRef.current);
+            return resolveView(next, target, knownSessionIdsRef.current);
           });
         } else {
           resolvedOnce.current = true;
@@ -480,10 +465,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       if (openPage.current !== undefined) return;
       // 必须 force：复用一轮在途轮询就会把「动作之前」的状态画回来。
       void load({ force: true });
-      // 没有 dataset（工作区未解析）时列表只读过一次，动作后要跟着重读。
-      void loadJsonlSessions();
     });
-  }, [load, loadJsonlSessions]);
+  }, [load]);
 
   /*
    * 切换 agent session/工作区时先把上一份状态收起:否则新会话的首屏会短暂
@@ -517,36 +500,25 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [workspace]);
 
   /*
-   * 会话列表由宿主推送(dataset),页面不再自己 5 秒轮询;每来一帧就按当前可见性
-   * 重读一次状态,覆盖 agent 在别的对话里启动/停止会话、列表行状态变化。
-   * 订阅不可用(没有 mux / 旧宿主)时退回一次 HTTP 读取,不轮询。
+   * 会话行由宿主推送(dataset)刷新状态；页面自己不再读 `/executor-sessions`。
+   * 首屏的行已经随 `/trading/state.sessionSummaries` 到了，推送只把运行中的
+   * 状态与标题更新上来。没有 dataset(旧宿主/工作区未解析)时保留状态里的行。
    */
   useEffect(() => {
     /*
      * 工作区还没解析出来时不订 dataset：mux 的连接工作区可能是上一次的/进程 cwd，
-     * 宿主会照那个目录回一帧空列表，把 HTTP 已经读到的行覆盖掉。等工作区到了
-     * （effect 重跑）再订。
+     * 宿主会照那个目录回一帧空列表。等工作区到了（effect 重跑）再订。
      */
-    if (data === undefined || workspace === undefined) {
-      void loadJsonlSessions();
-      return undefined;
-    }
+    if (data === undefined || workspace === undefined) return undefined;
     let alive = true;
-    let fellBack = false;
     // 换会话/工作区会重订：新的第一帧同样只落列表，状态由 loadKey 的 effect 负责。
     jsonlFrameKey.current = undefined;
-    const readOnce = (): void => {
-      if (!alive || fellBack) return;
-      fellBack = true;
-      void loadJsonlSessions();
-    };
     const off = data.subscribe(
       SESSION_LIST_DATASET_ID,
       // 把工作区随订阅带上：切会话后 mux 连接还是旧 hello，不能只靠服务端解析。
-      workspace === undefined ? {} : { workspace },
+      { workspace },
       (frame) => {
         if (!alive) return;
-        fellBack = false;
         const rows = executorSessionRowsOf(frame.data);
         if (rows === undefined) return;
         const nextKey = jsonlKeyOf(rows);
@@ -563,11 +535,9 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         // 整页在栈顶时底页被盖住，状态由整页自己订阅；不为它多读一次。
         if (pollNow() && openPage.current === undefined) void load({ force: true });
       },
-      readOnce,
-      (status) => { if (status === 'down') readOnce(); },
     );
     return () => { alive = false; off(); };
-  }, [data, load, loadJsonlSessions, pollNow, workspace]);
+  }, [data, load, pollNow, workspace]);
 
   useEffect(() => () => {
     if (emptyRetryTimer.current !== undefined) window.clearTimeout(emptyRetryTimer.current);
@@ -589,11 +559,9 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       setState(undefined);
       setError(undefined);
       void load();
-      // 会话头/工作区晚到：第一拍可能是在没有身份时读的，列表也要重读。
-      void loadJsonlSessions();
     }, 250);
     return () => { window.clearInterval(timer); };
-  }, [load, loadJsonlSessions, pollNow]);
+  }, [load, pollNow]);
 
   /*
    * tab 从后台切回/窗口重新聚焦时立刻重读,不等下一次推送;同一身份
@@ -694,18 +662,28 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     setSettingsReload((count) => count + 1);
   }, [load]);
 
-  /* 会话只来自新 JSONL 列表；列表/详情的会话、账户与状态都由它折出来。 */
-  const strategies = useMemo(
-    () => (state === undefined ? [] : listStrategies(state, jsonlSessions)),
-    [state, jsonlSessions],
-  );
-  const jsonlSessionIds = useMemo(() => new Set(jsonlSessions.map((row) => row.executorSessionId)), [jsonlSessions]);
   /*
-   * 主 load 的 effect 只跑一次，但 `resolveView` 必须知道 JSONL 里有哪些会话，
-   * 否则 JSONL-only 的会话会在下一次轮询时被当成「不存在」退回列表。
+   * 策略的会话行：`/trading/state` 已经把每条策略的会话摘要一起下发（归属来自
+   * `strategies.json`），dataset 推送的同一批行更新。两份按 id 合并，推送覆盖状态。
    */
-  const jsonlSessionIdsRef = useRef(jsonlSessionIds);
-  jsonlSessionIdsRef.current = jsonlSessionIds;
+  const sessionRows = useMemo(
+    () => mergeSessionRows(state?.sessionSummaries, jsonlSessions),
+    [state?.sessionSummaries, jsonlSessions],
+  );
+  const strategies = useMemo(
+    () => (state === undefined ? [] : listStrategies(state, sessionRows)),
+    [state, sessionRows],
+  );
+  const knownSessionIds = useMemo(
+    () => new Set(sessionRows.map((row) => row.executorSessionId)),
+    [sessionRows],
+  );
+  /*
+   * 主 load 的 effect 只跑一次，但 `resolveView` 必须知道有哪些会话，否则新建的
+   * 会话会在下一次轮询时被当成「不存在」退回列表。
+   */
+  const knownSessionIdsRef = useRef(knownSessionIds);
+  knownSessionIdsRef.current = knownSessionIds;
   // 可绑定源 = 设置里的 builtins/custom/exchangeSources + 插件 venue；账户不再携带数据源（18 §2.5）。
   const sources = [...new Set([
     ...configuredSources,
@@ -727,21 +705,22 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     ...configuredSourceMeta,
   };
   /*
-   * Executor Session 的落点：有页面栈且是 JSONL 会话 ⇒ 压栈成整页，底页回到进入前那一层。
+   * Executor Session 的落点：有页面栈且宿主认识这条会话 ⇒ 压栈成整页，底页回到进入前那一层。
    * 没有页面栈（旧宿主/测试）时退回列表；旧记录没有详情页。
    */
-  /** 保存的会话是否只活在 JSONL 列表里；它的状态/标题以那份投影为准。 */
-  const jsonlRow = view.kind === 'session'
-    ? jsonlSessions.find((row) => row.executorSessionId === view.executorSessionId)
+  /** 保存的会话在宿主下发的摘要里的那一行；状态/标题以它为准。 */
+  const sessionRow = view.kind === 'session'
+    ? sessionRows.find((row) => row.executorSessionId === view.executorSessionId)
     : undefined;
-  const targetIsJsonl = jsonlRow !== undefined;
+  const targetKnown = sessionRow !== undefined || (view.kind === 'session' && knownSessionIds.has(view.executorSessionId));
+  const sessionsLoaded = state?.sessionSummaries !== undefined || jsonlLoaded;
   const pageSession = view.kind === 'session'
     && pages !== undefined
     /*
-     * 列表还没读到时不能先判「不存在」，否则保存的路径会在第一帧把整页退掉
-     * （表现：自动打开失败 / 一开一关）。
+     * 会话行还没读到（或宿主只回了 id）时不能先判「不存在」，否则保存的路径会在
+     * 第一帧把整页退掉（表现：自动打开失败 / 一开一关）。
      */
-    && (targetIsJsonl || !jsonlLoaded);
+    && (targetKnown || !sessionsLoaded);
   /** 底页的策略在整页打开期间被删掉时，不要拿一个不存在的 id 去画详情。 */
   const base = baseView.current;
   const baseStale = pageSession
@@ -755,14 +734,14 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   /* 详情页只在策略真的存在时画；state 未到 / 策略已删时退回列表，不能拿 strategy! 硬渲染。 */
   const detailStrategy = displayView.kind === 'strategy' ? strategy : undefined;
   /*
-   * 详情页与列表页共用这一份会话清单:父页面已经从推送面拿着它,详情页再读一次就是
-   * 同一条数据两次。按策略过滤后作为外部清单传下去,详情页不再自己轮询。
+   * 详情页与列表页共用这一份会话清单:父页面已经从状态与推送两面拿着它,详情页再
+   * 读一次就是同一条数据两次。按策略归属过滤后传下去,详情页不再自己轮询。
    */
   const detailSessions = useMemo(
     () => (detailStrategy === undefined
       ? []
-      : jsonlSessions.filter((row) => row.strategyId === detailStrategy.id)),
-    [detailStrategy, jsonlSessions],
+      : sessionRowsOfStrategy(detailStrategy.strategy, sessionRows)),
+    [detailStrategy, sessionRows],
   );
   /** 压栈目标；也是 Open effect 的依赖键（对象每次重建，字符串稳定）。 */
   const sessionTarget = view.kind === 'session' ? `${view.strategyId}\u0000${view.executorSessionId}` : '';
@@ -778,15 +757,15 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     const stackPages = pagesRef.current;
     if (stackPages === undefined || view.kind !== 'session') return;
     const target = view;
-    const targetIsJsonl = jsonlSessionIds.has(target.executorSessionId);
+    const targetKnown = knownSessionIds.has(target.executorSessionId);
     const existing = stackPages.stack().find((entry) => entry.kind === EXECUTOR_SESSION_PAGE);
     const closeOpened = (): void => {
       const opened = openPage.current;
       openPage.current = undefined;
       if (opened !== undefined && stackPages.top()?.id === opened) stackPages.back();
     };
-    // 不是当前工作区的 JSONL 会话：没有可显示的主体，退回列表。
-    if (!targetIsJsonl && jsonlLoaded) {
+    // 宿主下发的列表里没有这条会话：没有可显示的主体，退回列表。
+    if (!targetKnown && sessionsLoaded) {
       closeOpened();
       setView({ kind: 'list' });
       return;
@@ -801,7 +780,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       openPage.current = undefined;
       if (stackPages.top()?.id === existing.id) stackPages.back();
     }
-    const name = targetIsJsonl ? jsonlRow?.title : undefined;
+    const name = sessionRow?.title;
     const params: ExecutorSessionPageParams = {
       executorSessionId: target.executorSessionId,
       ...(name === undefined ? {} : { name }),
@@ -812,7 +791,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       params,
       title: executorSessionPageTitle(params),
     });
-  }, [pages, sessionTarget, client, jsonlLoaded, jsonlSessionIds, jsonlRow]);
+  }, [pages, sessionTarget, client, sessionsLoaded, knownSessionIds, sessionRow]);
 
   /*
    * 用户退了整页（返回键 / Esc）：底页回到进入前那一层，并补一次重读 ——
@@ -878,9 +857,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     setView({ kind: 'session', strategyId, executorSessionId });
   };
   /*
-   * JSONL 会话不在旧 state 里：只切换视图，由上面的压栈 effect 决定是否打开整页
-   * （它认识 seat、名字来源与 JSONL 列表）。这里直接压栈会绕过那三条判据，
-   * 表现是标题只剩裸 id、底页也回不到来处。
+   * 只切换视图，由上面的压栈 effect 决定是否打开整页（它认识 seat、名字来源与
+   * 会话行）。这里直接压栈会绕过那三条判据，表现是标题只剩裸 id、底页也回不到来处。
    */
   const openJsonlExecutorSession = (executorSessionId: string, _title?: string, strategyId?: string): void => {
     const targetStrategy = strategyId
@@ -929,10 +907,9 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           t={t}
           api={client}
           onOpenExecutorSession={(executorSessionId, strategyId) => {
-            void load().then(async (next) => {
+            void load().then((next) => {
               if (next === undefined) return;
               setLegacy(false);
-              await loadJsonlSessions();
               openJsonlExecutorSession(executorSessionId, undefined, strategyId);
             });
           }}
@@ -1008,10 +985,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           sourceLabels={sourceLabels}
           {...(locale === undefined ? {} : { locale })}
           onOpenStrategy={(strategyId) => { setView({ kind: 'strategy', strategyId }); }}
-          onOpenExecutorSession={(strategyId, executorSessionId) => {
-            if (jsonlSessionIds.has(executorSessionId)) openJsonlExecutorSession(executorSessionId, undefined, strategyId);
-            else openExecutorSession(strategyId, executorSessionId);
-          }}
+          onOpenExecutorSession={(strategyId, executorSessionId) => { openExecutorSession(strategyId, executorSessionId); }}
           // 列表页没有「当前策略」:必须用行自己的 id,不能碰 strategy!。
           onRunStrategy={(strategyId) => { setBacktest(strategyId); }}
           onNewStrategy={openWizard}
@@ -1087,8 +1061,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             onClose={() => { setBacktest(undefined); }}
             onStarted={(executorSessionId) => {
               setBacktest(undefined);
-              // 新建的 Executor Session 只活在 JSONL 里:先读回投影再打开,别用 legacy state 判存在。
-              void loadJsonlSessions().then(() => { openJsonlExecutorSession(executorSessionId, undefined, chosen.id); });
+              // 新会话在 create 返回前就写进了 strategies.json:重读状态再打开,别拿旧列表判存在。
+              void load({ force: true }).then(() => { openJsonlExecutorSession(executorSessionId, undefined, chosen.id); });
             }}
           />
         );

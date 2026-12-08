@@ -3,6 +3,7 @@ import { TradingWorkspacePage, refreshesTradingPage } from '../../src/client/com
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { InvestDataApi } from '../../src/client/data-api.ts';
 import type { ExecutorSession } from '../../src/shared/trading/index.ts';
+import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
 import type { SettingsApi } from '../../src/client/settings-api.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -23,11 +24,27 @@ const executorSession = (overrides: Partial<ExecutorSession> = {}): ExecutorSess
   sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2, ...overrides,
 } as ExecutorSession);
 
+function summaryOf(session: ExecutorSession): ExecutorSessionSummaryView {
+  return {
+    executorSessionId: session.id,
+    createdAt: session.createdAt,
+    lastSeq: 0,
+    ...(session.name === session.id ? {} : { title: session.name }),
+    ...(session.status === undefined ? {} : { status: session.status }),
+    ...(session.strategyId === undefined || session.strategyId === '' ? {} : { strategyId: session.strategyId }),
+    ...(session.riskRuleId === undefined ? {} : { riskRuleId: session.riskRuleId }),
+    mode: session.execution.kind === 'backtest' || session.execution.kind === 'paper' || session.execution.kind === 'testnet'
+      ? session.execution.kind
+      : 'live',
+  };
+}
+
 function api(executorSessions: readonly ExecutorSession[] = [executorSession(), executorSession({ id: 'r2', slug: 'r2', name: 'Executor Session 2', createdAt: 3 })]): TradingApi {
   const state = {
     accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
     strategies: { revision: 1, items: [strategy] },
     executorSessions,
+    sessionSummaries: executorSessions.map(summaryOf),
   };
   return {
     async readState() { return state as never; },
@@ -47,21 +64,12 @@ function api(executorSessions: readonly ExecutorSession[] = [executorSession(), 
 /* 免责确认记在 sessionStorage,弹层 portal 在 body:两条都要在用例之间清掉。 */
 afterEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); localStorage.clear(); setSessionId(undefined); setRequestWorkspace(undefined); resetSourcesStore(); vi.unstubAllGlobals(); });
 
-/*
- * 详情页的 Runs 表只认 session.jsonl(`listExecutorSessions`),不再从旧 state
- * state 里补;默认把这些 fixtures 里的会话投影回去,个别用例再覆盖自己的 fetch。
- */
-const JSONL_SESSIONS = [
-  { executorSessionId: 'r1', status: 'running', createdAt: 2, strategyId: 'main', title: 'Executor Session 1' },
-  { executorSessionId: 'r2', status: 'running', createdAt: 3, strategyId: 'main', title: 'Executor Session 2' },
-];
 const jsonResponse = (body: unknown): Response => ({ ok: true, json: async () => body } as unknown as Response);
 /** 「上次停在哪」的存储键：与核心一致 —— 工作区 + agent session。 */
 const viewKey = (workspace: string, sessionId: string): string => `dsh-invest:workspace-view:${workspace}\u0000${sessionId}`;
+/* 页面不再读 `/executor-sessions`：会话行随 `/trading/state` 下发。 */
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).includes('/dsh-invest/executor-sessions')
-    ? jsonResponse(JSONL_SESSIONS)
-    : ({ ok: false, status: 404, json: async () => ({}) } as unknown as Response)));
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) } as unknown as Response)));
 });
 
 /** 走一次会话级免责门:勾选并确认。 */
@@ -136,7 +144,7 @@ describe('TradingWorkspacePage', () => {
     }
   });
 
-  test('工作区未解析时用 HTTP 读会话列表，不订可能回空帧的 dataset', async () => {
+  test('工作区未解析时用状态里的会话行，不订可能回空帧的 dataset', async () => {
     setSessionId('session-a');
     setRequestWorkspace(undefined);
     const subscribe = vi.fn(() => () => undefined);
@@ -152,8 +160,10 @@ describe('TradingWorkspacePage', () => {
     expect(subscribe).not.toHaveBeenCalled();
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     await flush(() => {});
-    // fixture 的 JSONL 列表在 HTTP 读里；没有工作区也不能显示成空。
+    // 会话行随 `/trading/state` 到了；没有工作区也不能显示成空。
     expect(view.query('[data-testid="detail-session-r1"]')).not.toBeNull();
+    const fetchMock = globalThis.fetch as unknown as { mock: { calls: unknown[][] } };
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/dsh-invest/executor-sessions'))).toBe(false);
     view.unmount();
     setSessionId(undefined);
   });
@@ -251,29 +261,31 @@ describe('TradingWorkspacePage', () => {
     setSessionId(undefined);
   });
 
-  test('restores a JSONL executorSession page once the JSONL list arrives', async () => {
+  test('restores a saved executorSession page once the state brings its session row', async () => {
     /*
-     * JSONL 会话只在 `listExecutorSessions()` 里，不在 legacy `state.executorSessions`。
-     * 旧实现 state 一到就判「找不到」并把整页退掉；这条用例钉住保存的 session 路径
-     * 在 JSONL 列表到达后仍然打开，而不是静默退回策略详情。
+     * 保存的 session 路径可能先于状态到达：第一拍 state 还没回来，不能判「不存在」
+     * 把整页退掉；状态带着这条会话的摘要回来之后，整页必须还在。
      */
     setSessionId('session-a');
     setRequestWorkspace('/Users/lxy/project');
     localStorage.setItem(viewKey('/Users/lxy/project', 'session-a'), JSON.stringify({ kind: 'session', strategyId: 'main', executorSessionId: 'j1' }));
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/dsh-invest/executor-sessions')) {
-        return { ok: true, json: async () => [{ executorSessionId: 'j1', status: 'running', createdAt: 1, title: 'JSONL 1', strategyId: 'main' }] } as unknown as Response;
-      }
-      return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
-    }));
+    const client = api();
+    const full = await client.readState();
+    let release: ((value: Awaited<ReturnType<typeof client.readState>>) => void) | undefined;
+    (client as unknown as { readState: () => Promise<unknown> }).readState = () => new Promise((resolve) => { release = resolve as never; });
     const pages = createPages();
     pages.register({ kind: EXECUTOR_SESSION_PAGE, component: () => null });
-    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} />);
+    const view = mount(<TradingWorkspacePage t={t} api={client} pages={pages} />);
     await flush(() => {});
-    await flush(() => {});
-    await flush(() => {});
-    expect(pages.stack().some((entry) => (entry.params as { executorSessionId?: string }).executorSessionId === 'j1')).toBe(true);
+    const page = (): boolean => pages.stack().some((entry) => (entry.params as { executorSessionId?: string }).executorSessionId === 'j1');
+    expect(page()).toBe(true);
+    await flush(() => {
+      release?.({
+        ...full,
+        sessionSummaries: [{ executorSessionId: 'j1', status: 'running', createdAt: 1, lastSeq: 0, title: 'JSONL 1', strategyId: 'main' }],
+      });
+    });
+    expect(page()).toBe(true);
     view.unmount();
     setSessionId(undefined);
   });
@@ -388,26 +400,17 @@ describe('TradingWorkspacePage', () => {
     setSessionId(undefined);
   });
 
-  test('keeps a restored session page when the workspace arrives after the first list read', async () => {
+  test('keeps a restored session page when the workspace arrives after the first state read', async () => {
     /*
-     * 切工作区时工作区可能晚到：先按「没有工作区」读到的列表里没有这条会话，
-     * 随后保存的路径把整页恢复出来。不能拿前一份列表判它不存在，否则整页一开一关。
+     * 工作区可能晚到：先按「没有工作区」读到状态，随后保存的路径把整页恢复出来。
+     * 不能让一次工作区切换把已经打开的整页关掉。
      */
     setSessionId('session-a');
     localStorage.setItem(viewKey('/Users/lxy/one', 'session-a'), JSON.stringify({
       kind: 'session', strategyId: 'main', executorSessionId: 'r1',
     }));
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (!url.includes('/dsh-invest/executor-sessions')) {
-        return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
-      }
-      const headers = new Headers(init?.headers as HeadersInit | undefined);
-      return jsonResponse(headers.get('x-dsh-invest-workspace') === '/Users/lxy/one' ? JSONL_SESSIONS : []);
-    }));
     const pages = pagesWithSessionPage();
     const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} />);
-    // 第一次读列表时工作区还没到：空列表落进 jsonlLoaded。
     await flush(() => {});
     await flush(() => {});
 
@@ -462,22 +465,22 @@ describe('TradingWorkspacePage', () => {
      * 形状与打开行为。
      */
     const posts: Array<Record<string, unknown>> = [];
-    let rows: readonly Record<string, unknown>[] = JSONL_SESSIONS;
+    const client = api();
+    const state = await client.readState() as unknown as { sessionSummaries: ExecutorSessionSummaryView[] };
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (!url.includes('/dsh-invest/executor-sessions')) {
+      if (!url.includes('/dsh-invest/executor-sessions') || (init?.method ?? 'GET') !== 'POST') {
         return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
       }
-      if ((init?.method ?? 'GET') === 'POST') {
-        posts.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
-        // 新的会话立刻出现在下一次列表读取里（服务端写的就是这份投影）。
-        rows = [...rows, { executorSessionId: 'r9', status: 'created', createdAt: 9, strategyId: 'main', title: 'Executor Session 9' }];
-        return jsonResponse({ executorSessionId: 'r9' });
-      }
-      return jsonResponse(rows);
+      posts.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      // create 返回前宿主已经把这条会话写进策略；下一次读状态就能拿到它。
+      state.sessionSummaries = [...state.sessionSummaries, {
+        executorSessionId: 'r9', status: 'created', createdAt: 9, lastSeq: 0, strategyId: 'main', title: 'Executor Session 9',
+      }];
+      return jsonResponse({ executorSessionId: 'r9' });
     }));
     const pages = pagesWithSession();
-    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} />);
+    const view = mount(<TradingWorkspacePage t={t} api={client} pages={pages} />);
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-session-strategy"]') as HTMLButtonElement).click(); });
@@ -662,8 +665,7 @@ describe('TradingWorkspacePage / 对话框接线', () => {
 describe('插件源 label 的双语解析', () => {
   /** 把源投影塞进全局 fetch（向导走共享 sources store，store 用全局 `fetch`）。 */
   function stubSources(): void {
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).includes('/dsh-invest/executor-sessions')) return jsonResponse(JSONL_SESSIONS);
+    vi.stubGlobal('fetch', vi.fn(async () => {
       return jsonResponse({
         sources: [{
           id: 'tencent',

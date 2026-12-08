@@ -4,7 +4,9 @@ import {
   lastActivityOf,
   latestExecutorSessionOf,
   listStrategies,
+  mergeSessionRows,
   resolveView,
+  sessionRowsOfStrategy,
 } from '../../src/client/trading-workspace.ts';
 import type { TradingState } from '../../src/client/trading-api.ts';
 import type { ExecutorSession } from '../../src/shared/trading/index.ts';
@@ -89,7 +91,34 @@ describe('trading workspace model', () => {
     expect(p4?.dataProviderIds).toEqual([]);
   });
 
-  test('findStrategy resolves against the JSONL sessions; legacy session lookup is gone', () => {
+  test('session membership comes from the persisted executorSessionIds', () => {
+    const withIds = {
+      ...richState,
+      strategies: {
+        revision: 1,
+        items: [{ id: 'p1', slug: 'p1', name: 'P1', createdAt: 1, updatedAt: 0, executorSessionIds: ['s9', 's1'] }],
+      },
+    } as unknown as TradingState;
+    const rows = [
+      summary({ executorSessionId: 's1', strategyId: 'p1', status: 'running', createdAt: 1 }),
+      summary({ executorSessionId: 's2', strategyId: 'p1', status: 'running', createdAt: 2 }),
+      summary({ executorSessionId: 's9', status: 'stopped', createdAt: 3 }),
+    ];
+    expect(listStrategies(withIds, rows)[0]?.executorSessions.map((item) => item.id)).toEqual(['s9', 's1']);
+    // 没有 ids 的旧记录仍按会话的 strategyId 反查。
+    expect(sessionRowsOfStrategy({ id: 'p1', slug: 'p1', name: 'P1', createdAt: 1, updatedAt: 0 }, rows)
+      .map((row) => row.executorSessionId)).toEqual(['s1', 's2']);
+  });
+
+  test('mergeSessionRows lets the pushed row replace the state row', () => {
+    const stateRow = summary({ executorSessionId: 'r1', status: 'created', createdAt: 1 });
+    const pushed = summary({ executorSessionId: 'r1', status: 'running', createdAt: 1 });
+    expect(mergeSessionRows([stateRow], [pushed])).toEqual([pushed]);
+    expect(mergeSessionRows(undefined, [pushed])).toEqual([pushed]);
+    expect(mergeSessionRows([stateRow], [])).toEqual([stateRow]);
+  });
+
+  test('findStrategy resolves against the session rows; legacy session lookup is gone', () => {
     expect(findStrategy(state, 'missing', sessions)).toBeUndefined();
     expect(findStrategy(state, 'main', sessions)?.executorSessions.map((item) => item.id)).toEqual(['r1']);
   });

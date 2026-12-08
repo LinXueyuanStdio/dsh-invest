@@ -10,6 +10,7 @@
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionInput, BacktestExecutorSessionResult } from '../shared/backtest/engines.ts';
 import type { SessionInstrument } from 'dsh-invest-executor-session-format';
+import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import type { CredentialField, ExecutionMode, OrderEntryType, OrderType, TimeInForce, CreateExecutorSessionExecution, Strategy, RiskRuleConfig, ReconcilePolicyConfig, StrategyFileEntry, StrategyFiles, TradingAccount, ExecutorSession } from '../shared/trading/index.ts';
 import { normalizeSettings, type ExchangeCapabilitySettings, type ExchangeConnectionSettings, type InvestSettings, type ProviderProxySettings } from '../shared/settings.ts';
 import type { ExchangeDescriptor } from '../shared/exchanges.ts';
@@ -25,6 +26,12 @@ export interface TradingState {
    */
   readonly paperAccounts?: readonly TradingAccount[];
   readonly strategies: { readonly items: readonly Strategy[]; readonly revision: number };
+  /**
+   * 每条策略的执行会话摘要（`strategy.executorSessionIds` 里那些 id 的行）。
+   *
+   * 策略列表用它折出会话行与状态；旧 host 不下发时页面退回 dataset 推送的列表。
+   */
+  readonly sessionSummaries?: readonly ExecutorSessionSummaryView[];
   /** 旧 runtime 的执行会话；只剩图表下单面板过渡期在用。 */
   readonly executorSessions: readonly ExecutorSession[];
 }

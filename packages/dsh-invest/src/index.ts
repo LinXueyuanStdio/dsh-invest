@@ -2540,6 +2540,16 @@ export function createInvestHandler(
         ...(exchanges === undefined ? {} : { exchanges }),
         ...(pluginSources === undefined ? {} : { sources: pluginSources }),
         ...(lakeDeps === undefined ? {} : { lake: lakeDeps }),
+        /*
+         * `/trading/state` 附带策略会话摘要：策略页只读这一个接口，会话归属来自
+         * `strategies.json`，不再让列表自己去打 `/executor-sessions`。
+         */
+        ...(extras?.executorSessions === undefined ? {} : {
+          sessionSummaries: async () => {
+            const api = await extras.executorSessions!(sessionHintOf(req));
+            return api?.list?.() ?? [];
+          },
+        }),
         ...(extras?.liveSession === undefined
           ? {}
           : { liveSession: (input) => extras.liveSession!(sessionHintOf(req), input) }),
