@@ -102,42 +102,29 @@ pnpm dev:web                                       # 重启 dsh web
 
 分组下拉里的「+ 新建动态分组」会打开弹窗：输入自然语言选股问句，选择宿主模型
 （`ctx.llm.listProviders/listModels` 的真实目录）、是否自动更新与周期（15m/1h/6h/24h）。
+**没有数据源选择**：查询范围由问句与生成的 SQL 决定，覆盖整个标的目录。
 
-- 创建/刷新由 host 路由 `/dsh-invest-watchlist/dynamic/create|run` 执行；候选池由
-  host 从标的目录 + 报价服务现场构建，模型只允许从池里选，服务端不接受模型编造的
-  instrumentId。
-- 可选数据源**不在插件里硬编码**：host 从核心消费面 `ctx.investMarket.sources()`
-  读取所有 `dynamicScreen: true` 的 manifest 投影（Binance/Coinbase/Hyperliquid 等
-  由各自 provider 经 `ctx.invest.provideVenue(s)` 注册，核心不内置），
-  经 `/dsh-invest-watchlist/dynamic/sources` 交给弹窗。
-- 候选池也走 host：弹窗用 `/dsh-invest-watchlist/dynamic/candidates` 展示计数，
-  `create|run` 内部用同一份构建。目录从 `ctx.investMarket.catalog()` 按 venue 全量读
-  （本地 SQLite），不再由浏览器拉 `/catalog/search` 或 `/data/:venue/symbols`。
-- 报价才是有成本的一步：有批量报价切面的源按目录全量参与；没有批量面的源（逐只读
-  bar）每个源最多报价 600 行并在读数里标 `truncated`。目录冷启动时返回 `warming`，
-  后台刷新一次后重试。
-- 新增插件源时，在 manifest 上声明 `dynamicScreen: true`，再经 `ctx.invest.provideVenue(s)` 注册。
-- 选中的标的是普通 membership（`origin: 'dynamic'`），刷新只替换该分组的 items，
-  不伪造行情，也不合成跨市场标的；候选带的 `market` 会随 membership 落盘。
-- **模式由模型在一次调用里决定**，不暴露手动切换：
-  - `strategy: "rules"` + `filter`：静态受限表达式（字段 `price/pct/amount/code/name`
-    以及目录字段 `market/base/quote/status/assetClass/type`，只允许比较/逻辑/括号），
-    刷新时本地重跑，不再调模型；
-  - `strategy: "model"` + `prompt` + `symbols`：保存细化选股 prompt，后续刷新再调模型。
-  同一次 JSON 还返回分组 `name`（用户没填时采用）。
-- 新建/刷新会显示「拉取市场信息 → 生成选股条件 → 完成」进度。
-- 动态分组元数据（prompt/provider/model/sources/mode/filter/autoRefresh/intervalSec/
-  lastRunAt/lastStatus）存在当前工作区的 `.dsh/invest/watchlist.json` 的 group 上；
-  刷新/自动更新会原子写回。
+- 创建/刷新由 host 路由 `/dsh-invest-watchlist/dynamic/create|run` 执行。模型把问句
+  翻译成**一条只读 SELECT**，宿主校验后对 catalog 的 `screen_instrument` 视图执行。
+- SQL 白名单：单条 SELECT/WITH、只引用 `screen_instrument`、不允许写操作/PRAGMA/
+  ATTACH/注释/参数；结果最多 60 行，SQL 里的 `ORDER BY` 决定写入顺序。
+- 生成的 SQL 随分组保存（`dynamic.sql`）。自动更新与手动刷新直接重跑它，不再调用
+  模型；问句、模型或 provider 变了才重新生成。SQL 过期/执行失败时回退到模型重写一次。
+- `screen_instrument` 暴露 `venue/market/ticker/name/base/quote/asset_class/type/
+  status/price/change_pct/turnover/volume/market_cap/float_market_cap/as_of`。
+  `price` 等数值列来自 provider 的目录快照，可能为空；SQL 比较天然排除 NULL。
+- 结果是普通 membership（`origin: 'dynamic'`），刷新只替换该分组的 items；不会伪造
+  行情，也不合成跨市场标的。
+- 动态分组元数据（prompt/provider/model/sql/autoRefresh/intervalSec/lastRunAt/
+  lastStatus）存在当前工作区的 `.dsh/invest/watchlist.json` 的 group 上；刷新/自动
+  更新会原子写回。
+- 新建/刷新时弹窗显示「正在生成筛选条件 → 完成」。
 - 表格上方显示「上次更新」与刷新按钮；自动更新由 host 把每个动态分组注册成 core 的
   定时任务（`ctx.investSchedule.define`），面板关掉也照常到点运行。这些任务以
   owner `dsh-invest-watchlist` 出现在「我的 → 自动化任务」的内置分节，可查看下次时点与
   上次结果。
-- 模型调用失败时**不会**留下一个空分组（新建失败直接报错）；已存在的分组会记录
+- 模型调用或 SQL 失败时**不会**留下一个空分组（新建失败直接报错）；已存在的分组会记录
   `lastStatus: 'error'` 与可读原因。
-- 已知限制：`dynamicScreen` 目前只开在 crypto 源上；模型默认项来自宿主，如果 provider
-  凭据无效，弹窗会显示错误，用户需换一个模型。某个数据源不可达时候选池里就没有它的
-  标的，不会伪造代码。
 
 ## 持仓页签
 

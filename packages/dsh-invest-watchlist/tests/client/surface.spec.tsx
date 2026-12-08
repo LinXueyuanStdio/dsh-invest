@@ -4094,7 +4094,6 @@ describe('动态分组', () => {
           prompt: '成交额前 5',
           provider: 'deepseek-account',
           model: 'deepseek-flash',
-          sources: ['binance'],
           autoRefresh: false,
           intervalSec: 3600,
           lastRunAt: 1_700_000_000_000,
@@ -4120,7 +4119,7 @@ describe('动态分组', () => {
     view.unmount();
   });
 
-  it('历史分组没有 sources 时显示空态、刷新禁用,并允许重新选源', async () => {
+  it('动态分组不再要求先选数据源,刷新按钮始终可用', async () => {
     const base = baseDocument();
     const doc = {
       ...base,
@@ -4136,15 +4135,9 @@ describe('动态分组', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await chooseGroup(view, 'g1');
-    expect(part(view, 'dynamic-no-sources')?.textContent).toContain(DICT_EN['dynamic.noSources']);
-    expect((part(view, 'dynamic-refresh') as HTMLButtonElement).disabled).toBe(true);
-    await click(part(view, 'dynamic-pick-sources'));
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    const dialog = document.querySelector('[data-testid="dynamic-dialog"]');
-    expect(dialog).not.toBeNull();
-    // 预填这一组原来的问句,用户只需要重新勾源。
-    expect((document.querySelector('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement).value)
-      .toBe('成交额前 5');
+    expect(part(view, 'dynamic-no-sources')).toBeUndefined();
+    expect(part(view, 'dynamic-pick-sources')).toBeUndefined();
+    expect((part(view, 'dynamic-refresh') as HTMLButtonElement).disabled).toBe(false);
     view.unmount();
   });
 
@@ -4156,7 +4149,6 @@ describe('动态分组', () => {
         ...base.groups[0]!,
         dynamic: {
           prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
-          sources: ['binance'],
           autoRefresh: false, intervalSec: 3600, lastRunAt: 1, lastStatus: 'ok' as const,
         },
       }, ...base.groups.slice(1)],
@@ -4832,7 +4824,7 @@ describe('自选分组 tablist 与管理', () => {
         { ...doc.groups[0]!, description: '核心持仓', views: { '2024-01-01': 3, '2024-01-02': 1 } },
         { ...doc.groups[1]!, dynamic: {
           prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
-          sources: ['binance'], autoRefresh: false, intervalSec: 3600, lastStatus: 'ok' as const,
+          autoRefresh: false, intervalSec: 3600, lastStatus: 'ok' as const,
         } },
       ],
     });

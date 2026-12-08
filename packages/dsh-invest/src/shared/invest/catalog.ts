@@ -222,6 +222,24 @@ export interface CatalogSlotState {
   readonly blocked?: boolean;
 }
 
+/** 一个 slot 的对外摘要：声明（标题/品种）与持久状态（行数/状态）合在一起。 */
+export interface CatalogSlotSummary {
+  readonly id: string;
+  readonly venue: string;
+  readonly market: string;
+  readonly title: LocalizedText;
+  readonly assetClass?: AssetClass;
+  readonly rows: number;
+  /** 还没拉过时 `idle`；其余是持久状态。 */
+  readonly state: CatalogState | 'idle';
+  readonly stale: boolean;
+}
+
+/** text2sql 查询返回的一行：目录行 + 落自选条目需要的 venue。 */
+export interface CatalogScreenRow extends CatalogRow {
+  readonly venue: string;
+}
+
 /** 目录行的一次读取上下文。 */
 export interface CatalogReadContext {
   readonly slot: CatalogSlotDecl;

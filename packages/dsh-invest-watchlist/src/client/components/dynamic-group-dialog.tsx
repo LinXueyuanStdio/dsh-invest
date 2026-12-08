@@ -1,12 +1,10 @@
 /**
  * 新建动态分组弹窗。
  *
- * 用户输入自然语言问句、选择数据源/宿主模型、是否自动更新与周期。候选池由
- * host 从标的目录 + 报价服务构建（`/dynamic/candidates`），浏览器只拿它展示
- * 计数；创建/刷新时 host 会用自己的那一份，不信任浏览器提交的标的。
- * 创建与「给已有分组重新选源」共用这一份表单：后者走 run，把新选源写回同一个分组。
- * 表单本身不知道自己在弹窗还是页面栈整页；壳由 `variant` 决定 —— 宽屏弹窗，
- * 窄屏页面栈（见 `../dynamic-page.tsx`）。
+ * 用户只输入问句、可选的名称、模型与自动更新周期；宿主把问句翻译成一条只读
+ * SQL 并执行，数据源不再单独选（SQL 的空间就是整个标的目录）。表单本身不知道
+ * 自己在弹窗还是页面栈整页；壳由 `variant` 决定 —— 宽屏弹窗，窄屏页面栈
+ * （见 `../dynamic-page.tsx`）。
  *
  * @module dsh-invest-watchlist/client/components/dynamic-group-dialog
  */
@@ -15,24 +13,14 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Menu, Modal, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { PageHeader } from 'dsh-invest/client';
 import { Check, ChevronDown } from 'lucide-react';
-import type {
-  DynamicApi,
-  DynamicCandidateInput,
-  DynamicCandidateSourceReport,
-  DynamicModelInfo,
-} from '../dynamic.ts';
-import type { DynamicSourceInfo } from '../../shared/dynamic.ts';
-import { flattenLabel } from '../dynamic.ts';
-import { DEFAULT_LOCALE, type Translate } from '../i18n.ts';
+import type { DynamicApi, DynamicModelInfo } from '../dynamic.ts';
+import type { Translate } from '../i18n.ts';
 
 export interface DynamicGroupDialogProps {
   readonly t: Translate;
-  /** 当前语言:源的 label 是双语的,只在渲染时按它折平。 */
-  readonly locale?: string;
   readonly dynamicApi: DynamicApi;
   /**
-   * 已存在的动态分组。有它就编辑并重新运行这一组（run），没有就新建（create）。
-   * 历史分组可能没有 `sources`；那正是用户需要在这里重新选源的场景。
+   * 已存在的动态分组。有它就更新并重新运行这一组（run），没有就新建（create）。
    */
   readonly group?: DynamicGroupInitial;
   readonly onCreated: (groupId: string) => void;
@@ -53,7 +41,6 @@ export interface DynamicGroupInitial {
   readonly model: string;
   readonly autoRefresh: boolean;
   readonly intervalSec: number;
-  readonly sources?: readonly string[];
 }
 
 const MODEL_STORAGE_KEY = 'dsh-invest-watchlist:dynamic-model';
@@ -68,106 +55,52 @@ const INTERVALS: ReadonlyArray<readonly [number, string]> = [
 /** 新建动态分组。 */
 export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement {
   const { t } = props;
-  const locale = props.locale ?? DEFAULT_LOCALE;
   const [name, setName] = useState(props.group?.name ?? '');
   const [prompt, setPrompt] = useState(props.group?.prompt ?? '');
   const [autoRefresh, setAutoRefresh] = useState(props.group?.autoRefresh ?? false);
   const [intervalSec, setIntervalSec] = useState(props.group?.intervalSec ?? 3_600);
-  const [availableSources, setAvailableSources] = useState<readonly DynamicSourceInfo[]>([]);
-  const [sources, setSources] = useState<readonly string[]>([]);
   const [models, setModels] = useState<readonly DynamicModelInfo[]>([]);
   const [modelKey, setModelKey] = useState('');
   const [modelOpen, setModelOpen] = useState(false);
   const [intervalOpen, setIntervalOpen] = useState(false);
-  const [candidates, setCandidates] = useState<readonly DynamicCandidateInput[]>([]);
-  const [sourceReports, setSourceReports] = useState<readonly DynamicCandidateSourceReport[]>([]);
   const [modelLoading, setModelLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [phase, setPhase] = useState<'idle' | 'loading' | 'generating' | 'done'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'generating' | 'done'>('idle');
   const [error, setError] = useState<string | undefined>(undefined);
-  const [loadError, setLoadError] = useState(false);
+  const [loadErrorP, setLoadErrorP] = useState(false);
 
   /*
-   * 只认分组的**身份**:文档在后台刷新会换一个新对象,按对象重跑会把用户刚勾的
-   * 源又重置回存储里的那份。`reloadKey` 是读取失败后的重试。
+   * 只认分组的**身份**：文档在后台刷新会换一个新对象。`reloadKey` 是读取失败后
+   * 的重试。
    */
   useEffect(() => {
     let cancelled = false;
     setModelLoading(true);
-    setLoadError(false);
+    setLoadErrorP(false);
     void (async () => {
-      const [modelResult, sourceResult] = await Promise.all([
-        props.dynamicApi.models(),
-        props.dynamicApi.sources(),
-      ]);
+      const result = await props.dynamicApi.models();
       if (cancelled) return;
-      let failure: string | undefined;
-      if (sourceResult.ok) {
-        setAvailableSources(sourceResult.sources);
-        // 只保留仍在注册表里的历史选择；没有就保持空，让用户自己选。
-        const stored = props.group?.sources ?? [];
-        setSources(stored.filter((id) => sourceResult.sources.some((source) => source.id === id)));
-      } else {
-        failure = sourceResult.message;
-      }
-      if (modelResult.ok) {
-        setModels(modelResult.models);
+      if (result.ok) {
+        setModels(result.models);
         let saved = '';
         try { saved = globalThis.localStorage?.getItem(MODEL_STORAGE_KEY) ?? ''; } catch { saved = ''; }
         const preferred = (props.group === undefined
-          ? modelResult.models.find((model) => `${model.provider}::${model.id}` === saved)
-          : modelResult.models.find((model) =>
+          ? result.models.find((model) => `${model.provider}::${model.id}` === saved)
+          : result.models.find((model) =>
             model.provider === props.group!.provider && model.id === props.group!.model))
-          ?? modelResult.models.find((model) =>
-            model.provider === modelResult.default?.provider && model.id === modelResult.default.id)
-          ?? modelResult.models[0];
+          ?? result.models.find((model) =>
+            model.provider === result.default?.provider && model.id === result.default.id)
+          ?? result.models[0];
         if (preferred !== undefined) setModelKey(`${preferred.provider}::${preferred.id}`);
       } else {
-        failure ??= modelResult.message;
-      }
-      if (failure !== undefined) {
-        setLoadError(true);
-        setError(failure);
+        setLoadErrorP(true);
+        setError(result.message);
       }
       setModelLoading(false);
     })();
     return () => { cancelled = true; };
   }, [props.dynamicApi, props.group?.id, reloadKey]);
-
-  /** 源名按当前语言折平;形状不认识时退回 id(不显示空标签)。 */
-  const labelOf = (source: DynamicSourceInfo | undefined): string =>
-    source === undefined ? '' : flattenLabel(source.label, locale) || source.id;
-  const selectedSet = useMemo(() => new Set(sources), [sources]);
-  const sourceGroups = useMemo(() => {
-    const byType = new Map<string, DynamicSourceInfo[]>();
-    for (const source of availableSources) {
-      const type = source.marketType?.toUpperCase() ?? '';
-      const list = byType.get(type) ?? [];
-      list.push(source);
-      byType.set(type, list);
-    }
-    const rank = (type: string): number => (type === 'SPOT' ? 0 : type === 'PERP' ? 1 : 2);
-    return [...byType.entries()]
-      .sort(([left], [right]) => rank(left) - rank(right) || left.localeCompare(right))
-      .map(([type, list]) => ({ type, sources: list }));
-  }, [availableSources]);
-  const candidateCountById = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const candidate of candidates) {
-      const id = candidate.provider ?? '';
-      counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
-    return counts;
-  }, [candidates]);
-  const reportById = useMemo(
-    () => new Map(sourceReports.map((report) => [report.id, report])),
-    [sourceReports],
-  );
-  const sourceTotal = availableSources.length;
-  const selectedCount = sources.length;
-  const allSelected = sourceTotal > 0 && selectedCount === sourceTotal;
-  const noneSelected = selectedCount === 0;
 
   const grouped = useMemo(() => {
     const map = new Map<string, DynamicModelInfo[]>();
@@ -190,47 +123,22 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     })),
   ]), [grouped]);
   const intervalLabel = INTERVALS.find(([seconds]) => seconds === intervalSec)?.[1] ?? '1h';
-  const typeLabel = (type: string): string =>
-    type === 'SPOT' ? t('filter.spot') : type === 'PERP' ? t('filter.perp') : t('dynamic.sourceOther');
-
-  const changeSources = (next: readonly string[]): void => {
-    setSources(next);
-    setError(undefined);
-  };
 
   const submit = async (): Promise<void> => {
     const text = prompt.trim();
     const [provider = '', model = ''] = modelKey.split('::');
     if (text === '') { setError(t('dynamic.promptRequired')); return; }
     if (provider === '' || model === '') { setError(t('dynamic.modelRequired')); return; }
-    if (sources.length === 0) { setError(t('dynamic.sourcesRequired')); return; }
     setBusy(true);
-    setPhase('loading');
+    setPhase('generating');
     setError(undefined);
-    setCandidates([]);
-    setSourceReports([]);
     try {
-      const pool = await props.dynamicApi.candidates({ sources });
-      if (!pool.ok) {
-        setPhase('idle');
-        setError(pool.message);
-        return;
-      }
-      setCandidates(pool.pool.candidates);
-      setSourceReports(pool.pool.sources);
-      if (pool.pool.candidates.length === 0) {
-        setPhase('idle');
-        setError(t(pool.pool.warming ? 'dynamic.catalogWarming' : 'dynamic.candidatesFailed'));
-        return;
-      }
-      setPhase('generating');
       const typedName = name.trim();
       const input = {
         ...(typedName === '' ? {} : { name: typedName }),
         prompt: text,
         provider,
         model,
-        sources,
         autoRefresh,
         intervalSec,
       };
@@ -250,7 +158,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
 
   const retryLoad = (): void => {
     setError(undefined);
-    setLoadError(false);
+    setLoadErrorP(false);
     setReloadKey((value) => value + 1);
   };
 
@@ -258,22 +166,18 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   const idle = !busy && phase === 'idle';
   const progressText = modelLoading
     ? t('dynamic.modelsLoading')
-    : phase === 'loading'
-      ? t('dynamic.progressData')
-      : phase === 'generating'
-        ? candidates.length === 0
-          ? t('dynamic.progressGenerate')
-          : `${t('dynamic.pool', { n: candidates.length })} · ${t('dynamic.progressGenerate')}`
-        : phase === 'done'
-          ? t('dynamic.progressDone')
-          : undefined;
+    : phase === 'generating'
+      ? t('dynamic.generating')
+      : phase === 'done'
+        ? t('dynamic.progressDone')
+        : undefined;
   const footer = (
     <div className="dsh-invest-watchlist-dynamic-actions">
       <div className="dsh-invest-watchlist-dynamic-actions-copy">
         {error === undefined ? null : (
           <p className="dsh-invest-watchlist-dynamic-error" role="alert" data-testid="dynamic-error">
             {error}
-            {loadError ? (
+            {loadErrorP ? (
               <button type="button" className="dsh-invest-watchlist-dynamic-retry" onClick={retryLoad}>
                 {t('surface.retry')}
               </button>
@@ -296,8 +200,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         </button>
         <button type="button" className="dsh-invest-watchlist-button is-primary"
           data-testid="dynamic-create"
-          disabled={busy || modelLoading || sources.length === 0
-            || availableSources.length === 0 || models.length === 0}
+          disabled={busy || modelLoading || models.length === 0}
           onClick={() => { void submit(); }}>
           {busy
             ? t('dynamic.creating')
@@ -343,91 +246,6 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
           placeholder={t('dynamic.namePlaceholder')}
           onChange={(event) => setName(event.target.value)} />
       </label>
-
-      <div className="dsh-invest-watchlist-dynamic-field dsh-invest-watchlist-dynamic-sources-field">
-        <div className="dsh-invest-watchlist-dynamic-sources-head">
-          <span className="dsh-invest-watchlist-dynamic-label">{t('dynamic.sources')}</span>
-          {sourceTotal === 0 ? null : (
-            <span className="dsh-invest-watchlist-dynamic-sources-summary" data-testid="dynamic-sources-summary">
-              {t('dynamic.sourcesSelected', { n: selectedCount, total: sourceTotal })}
-            </span>
-          )}
-          <span className="dsh-invest-watchlist-dynamic-sources-actions">
-            <button type="button" className="dsh-invest-watchlist-dynamic-sources-action"
-              data-testid="dynamic-sources-all" disabled={busy || allSelected}
-              onClick={() => changeSources(availableSources.map((source) => source.id))}>
-              {t('dynamic.sourcesAll')}
-            </button>
-            <button type="button" className="dsh-invest-watchlist-dynamic-sources-action"
-              data-testid="dynamic-sources-clear" disabled={busy || noneSelected}
-              onClick={() => changeSources([])}>
-              {t('dynamic.sourcesClear')}
-            </button>
-          </span>
-        </div>
-        <div className="dsh-invest-watchlist-dynamic-sources" data-testid="dynamic-sources">
-          {sourceGroups.map((group) => (
-            <div key={group.type || 'other'} className="dsh-invest-watchlist-dynamic-source-group">
-              <div className="dsh-invest-watchlist-dynamic-source-group-head">
-                <span>{typeLabel(group.type)}</span>
-                <span>
-                  {group.sources.filter((source) => selectedSet.has(source.id)).length}/{group.sources.length}
-                </span>
-              </div>
-              <div className="dsh-invest-watchlist-dynamic-source-grid">
-                {group.sources.map((source) => {
-                  const checked = selectedSet.has(source.id);
-                  const report = reportById.get(source.id);
-                  const count = candidateCountById.get(source.id);
-                  return (
-                    <label key={source.id}
-                      className={`dsh-invest-watchlist-dynamic-source${checked ? ' is-selected' : ''}`}
-                      data-testid={`dynamic-source-option-${source.id}`}>
-                      <input
-                        type="checkbox"
-                        data-testid={`dynamic-source-${source.id}`}
-                        checked={checked}
-                        disabled={busy}
-                        onChange={(event) => changeSources(event.target.checked
-                          ? [...sources, source.id]
-                          : sources.filter((one) => one !== source.id))}
-                      />
-                      <span className="dsh-invest-watchlist-dynamic-source-text">
-                        <span className="dsh-invest-watchlist-dynamic-source-name" title={labelOf(source)}>
-                          {labelOf(source)}
-                        </span>
-                        {report === undefined ? null : (
-                          <span className="dsh-invest-watchlist-dynamic-source-meta">
-                            <span className="dsh-invest-watchlist-dynamic-source-count"
-                              title={t('dynamic.sourceCandidates', { n: count ?? 0 })}>
-                              {count ?? 0}{report.truncated ? '+' : ''}
-                            </span>
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-          {sourceTotal === 0 && !modelLoading
-            ? (
-              <span className="dsh-invest-watchlist-dynamic-source-empty">
-                {t('dynamic.noSources')}
-                <button type="button" className="dsh-invest-watchlist-dynamic-retry" onClick={retryLoad}>
-                  {t('surface.retry')}
-                </button>
-              </span>
-            )
-            : null}
-          {sourceTotal > 0 && noneSelected && !modelLoading
-            ? <p className="dsh-invest-watchlist-dynamic-sources-required" data-testid="dynamic-sources-required">
-              {t('dynamic.sourcesRequiredShort')}
-            </p>
-            : null}
-        </div>
-      </div>
 
       <div className="dsh-invest-watchlist-dynamic-run">
         <div className="dsh-invest-watchlist-dynamic-run-row">
@@ -495,7 +313,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
 
   /*
    * 窄屏下这一页由核心的页面栈承载（见 dynamic-page.tsx），自己不画 Modal；
-   * 宽屏仍是弹窗。两份壳共用上面的 fields 与 actions。
+   * 宽屏仍是弹窗。两份壳共用上面的 fields 与 footer。
    */
   if (props.variant === 'page') {
     return (

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { vi } from 'vitest';
 import { createCatalogService } from '../../../src/host/catalog/service.ts';
 import type { VenueManifest } from '../../../src/shared/invest/manifest.ts';
 
@@ -231,5 +232,34 @@ describe('catalog service: 配置类错误', () => {
     expect(third.slots()[0]?.blocked).toBeUndefined();
     expect(third.slots()[0]?.rows).toBe(1);
     third.close();
+  });
+
+  it('screen 从服务面读 screen_instrument，slot 摘要带声明与行数', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-screen-'));
+    dirs.push(dir);
+    const service = createCatalogService({
+      file: join(dir, 'catalog.sqlite'),
+      archiveFile: join(dir, 'archive.sqlite'),
+      now: () => Date.now(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      warn: () => {},
+    });
+    service.registerVenue({ manifest: manifest(), marketKeys: ['etf'] });
+    service.start();
+    service.refresh(['sse:etf']);
+    await vi.waitFor(() => {
+      expect(service.slotSummaries()[0]?.rows ?? 0).toBeGreaterThan(0);
+    }, { timeout: 3_000 });
+    expect(service.slotSummaries()[0]).toMatchObject({
+      id: 'sse:etf', venue: 'sse', market: 'etf', title: { zh: '上交所 · ETF' },
+    });
+    const rows = service.screen(
+      "SELECT * FROM screen_instrument WHERE venue = 'sse' AND ticker = '510050'",
+      10,
+    );
+    expect(rows[0]).toMatchObject({
+      venue: 'sse', ticker: '510050', market: 'etf', name: '50ETF', assetClass: 'etf',
+    });
+    service.close();
   });
 });
