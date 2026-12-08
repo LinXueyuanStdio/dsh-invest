@@ -4288,6 +4288,8 @@ describe('自选分组:首先打开', () => {
 
 describe('自选分组:导航浮层切组', () => {
   it('页面还没挂载时收到的请求,挂载后直接落在那个分组上', async () => {
+    // 「首先打开」存的是 g1:用户从浮层点的 g2 必须赢过它。
+    seedTablePrefs({ openGroupId: 'g1' });
     makeFetch(baseDocument());
     const navGroups = createWatchlistNavGroups();
     navGroups.select('g2');

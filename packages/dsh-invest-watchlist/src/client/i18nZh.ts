@@ -11,6 +11,9 @@ export const DICT_ZH = {
   'tab.title': '自选',
   'nav.title': '自选',
   'nav.description': '自选分组与行情表',
+  'nav.groups': '切换分组',
+  'nav.groupsLoading': '正在读取分组…',
+  'nav.groupsFailed': '分组读取失败',
   'window.title': '自选',
 
   'surface.loading': '正在加载自选…',

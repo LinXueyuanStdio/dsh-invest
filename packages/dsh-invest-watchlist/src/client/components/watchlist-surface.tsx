@@ -171,9 +171,12 @@ import {
   byOrderThenName,
   displayNameOf,
   filterItems,
+  groupStats,
+  groupTreeRows,
   quoteKeyOf,
   sortItems,
 } from '../query.ts';
+import type { WatchlistNavGroups } from '../nav-groups.ts';
 import {
   filterPositionItems,
   groupPositionItems,
@@ -298,6 +301,12 @@ export interface WatchlistSurfaceProps {
    * 没有资产页的部署里那一页永远是空的。
    */
   readonly positionsService?: PositionsSourceStore;
+  /**
+   * 导航悬停浮层的分组选择面。
+   *
+   * 只由自选一级页传入：浮层请求在这里落地，窗口与 Vela 侧栏不跟着跳组。
+   */
+  readonly navGroups?: WatchlistNavGroups;
 }
 
 /** 面板栈里的一页。 */
@@ -433,18 +442,11 @@ const META_SEPARATOR = ' · ';
  * @returns `id` 与显示名。
  */
 function groupOptions(groups: readonly WatchlistGroup[]): Array<{ id: string; label: string; dynamic: boolean }> {
-  const options: Array<{ id: string; label: string; dynamic: boolean }> = [];
-  const layer = (parentId: string | null, depth: number): void => {
-    const level = groups
-      .filter((group) => (group.parentId ?? null) === parentId)
-      .sort(byOrderThenName);
-    for (const group of level) {
-      options.push({ id: group.id, label: `${depth === 0 ? '' : '└ '}${group.dynamic === undefined ? '' : '⚡ '}${group.name}`, dynamic: group.dynamic !== undefined });
-      layer(group.id, depth + 1);
-    }
-  };
-  layer(null, 0);
-  return options;
+  return groupTreeRows(groups).map(({ group, depth }) => ({
+    id: group.id,
+    label: `${depth === 0 ? '' : '└ '}${group.dynamic === undefined ? '' : '⚡ '}${group.name}`,
+    dynamic: group.dynamic !== undefined,
+  }));
 }
 
 /**
@@ -1194,6 +1196,32 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     if (wanted !== '' && document.groups.some((group) => group.id === wanted)) chooseGroup(wanted);
   }, [document, chooseGroup, positionsSource]);
+
+  /*
+   * 导航浮层发来的切组请求。页面可能还没挂载（用户第一次就从浮层进来），所以
+   * 挂载时先取一次，之后靠订阅；`consume` 取走即清空，不会重复应用。
+   */
+  const navGroups = props.navGroups;
+  useEffect(() => {
+    if (navGroups === undefined) return undefined;
+    const apply = (): void => {
+      const next = navGroups.consume();
+      if (next === undefined) return;
+      // 用户刚刚自己点了一个分组:别再让「首先打开」把它抢回去。
+      openGroupApplied.current = true;
+      chooseGroup(next);
+    };
+    apply();
+    return navGroups.subscribe(apply);
+  }, [navGroups, chooseGroup]);
+  useEffect(() => {
+    navGroups?.publishActive(activeGroup);
+  }, [navGroups, activeGroup]);
+  // 分组与计数交给导航浮层：悬停时不必再读一份可能上万行的自选文档。
+  useEffect(() => {
+    if (navGroups === undefined || document === undefined) return;
+    navGroups.publishGroups({ groups: document.groups, stats: groupStats(document, NO_QUOTES) });
+  }, [navGroups, document]);
   /**
    * 分组排序:以**当前文档**为权威重排,`order` = 下标,只把 `groups` 走
    * `store.patch` 写回。items 与其它字段不随这次写发出 —— 另一个窗口同时改的

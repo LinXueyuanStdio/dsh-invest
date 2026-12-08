@@ -223,6 +223,10 @@ export interface InvestNavProps {
   readonly onLongPress?: (trigger: HTMLElement) => void;
   /** 界面装饰词的翻译函数（导航组的 aria-label）。 */
   readonly t: Translate;
+  /** 本页所属会话：浮层里的自选分组要按同一个作用域读。 */
+  readonly sessionId?: string;
+  /** 本页所属工作区：同上。 */
+  readonly workspace?: string;
   /** 让外层量导航条矩形用的引用。 */
   readonly elementRef?: MutableRefObject<HTMLElement | null>;
   /** 应用容器（浮层定位的参照系），由 {@link InvestApp} 传入。 */
@@ -263,6 +267,8 @@ export function InvestNav({
   onSelect,
   onLongPress,
   t,
+  sessionId,
+  workspace,
   elementRef,
   containerRef,
   dock = 'rail',
@@ -711,6 +717,8 @@ export function InvestNav({
             active: popoverEntry.id === active,
             close: () => { closePopover(false); },
             navigate: () => { onSelect(popoverEntry.id); },
+            ...(sessionId === undefined ? {} : { sessionId }),
+            ...(workspace === undefined ? {} : { workspace }),
           })}
         </MenuSurface>
       ) : null}
@@ -728,6 +736,10 @@ export interface InvestAppProps {
   readonly onSelect: (id: string) => void;
   /** 界面装饰词的翻译函数。 */
   readonly t: Translate;
+  /** 本页所属会话；导航浮层（自选分组）与页面拿到同一份作用域。 */
+  readonly sessionId?: string;
+  /** 本页所属工作区；同上。 */
+  readonly workspace?: string;
   /** 当前页面的节点。 */
   readonly children: ReactNode;
   /** 布局翻到窄档（底部导航）时回报；引导用它选整页而不是弹窗。 */
@@ -771,6 +783,8 @@ export function InvestApp({
   active,
   onSelect,
   t,
+  sessionId,
+  workspace,
   children,
   onNarrowChange,
   onNavGeometry,
@@ -1014,6 +1028,8 @@ export function InvestApp({
       active,
       t,
       onSelect,
+      ...(sessionId === undefined ? {} : { sessionId }),
+      ...(workspace === undefined ? {} : { workspace }),
       onLongPress: openEditor,
       elementRef: navRef,
       containerRef: ref,

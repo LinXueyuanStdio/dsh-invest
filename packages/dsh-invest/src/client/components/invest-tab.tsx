@@ -517,9 +517,11 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
           children: content,
           covered: pageOpen,
           onNavGeometry: handleNavGeometry,
+          ...(sessionId === undefined ? {} : { sessionId }),
+          ...(workspace === undefined ? {} : { workspace }),
           ...(onNarrowChange === undefined ? {} : { onNarrowChange }),
         }),
-    [shell, content, snapshot.path, t, onSelect, onNarrowChange, pageOpen, handleNavGeometry],
+    [shell, content, snapshot.path, t, onSelect, onNarrowChange, pageOpen, handleNavGeometry, sessionId, workspace],
   );
   /*
    * 页面层也 memo：它自己订阅 `pages`，栈变化时由 store 通知它重画；ShellBody

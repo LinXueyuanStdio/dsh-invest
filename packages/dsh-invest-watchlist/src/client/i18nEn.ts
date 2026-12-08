@@ -10,6 +10,9 @@ export const DICT_EN = {
   'tab.title': 'Watchlist',
   'nav.title': 'Watchlist',
   'nav.description': 'Watchlist groups and quotes',
+  'nav.groups': 'Switch group',
+  'nav.groupsLoading': 'Loading groups…',
+  'nav.groupsFailed': 'Could not load groups',
   'window.title': 'Watchlist',
 
   'surface.loading': 'Loading watchlist…',

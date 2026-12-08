@@ -40,6 +40,10 @@ export interface InvestNavPopoverProps {
   readonly close: () => void;
   /** 切到这一项页面（不展开浮层）。 */
   readonly navigate: () => void;
+  /** 本页所属会话（与页面组件的同名入参一致；宿主没给时缺席）。 */
+  readonly sessionId?: string;
+  /** 本页所属工作区（与页面组件的同名入参一致；宿主没给时缺席）。 */
+  readonly workspace?: string;
 }
 
 /** 一个一级页面在渲染时拿到的环境。页面组件是零全局假设的。 */
