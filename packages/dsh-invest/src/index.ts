@@ -174,6 +174,9 @@ import { agentDenyOf } from './host/trading/wake-policy.ts';
 import { createKindRegistry } from './host/mux/kinds/index.ts';
 import { createMarketPlanners, MARKET_KIND_INFOS, type MarketKindId } from './host/mux/kinds/market.ts';
 import { ALERTS_KIND_INFO, createAlertsPlanner } from './host/mux/kinds/alerts.ts';
+import { OUTBOX_KIND_INFO, createOutboxPlanner } from './host/mux/kinds/outbox.ts';
+import { createOutboxService, type OutboxHostService } from './host/outbox/service.ts';
+import { handleOutboxRoute } from './host/outbox/routes.ts';
 import { createPrivatePlanners, PRIVATE_KIND_INFOS, type PrivateKindId } from './host/mux/kinds/private.ts';
 import { createDatasetPlanner } from './host/mux/kinds/dataset.ts';
 import { createCatalogPlanner } from './host/mux/kinds/catalog.ts';
@@ -556,6 +559,17 @@ export type {
   InvestAlertStreamHandle,
   InvestAlertStreamKey,
 } from './shared/invest/alerts.ts';
+export type {
+  InvestOutboxService,
+  OutboxEvent,
+  OutboxKind,
+  OutboxListResult,
+  OutboxMessage,
+  OutboxMessageInput,
+  OutboxMessageRefs,
+  OutboxReadResult,
+  OutboxSeverity,
+} from './shared/invest/outbox.ts';
 export type {
   InvestMarketWatch,
   InvestMarketWatchBar,
@@ -984,6 +998,8 @@ export interface InvestHandlerExtras {
    * 能不能被 iframe 内嵌」。缺席时该路由回 503（老装配 / 单测替身）。
    */
   browserProbe?: (url: string) => Promise<BrowserProbeResult>;
+  /** 消息中心（`/outbox*`）。缺席时路由回 503。 */
+  outbox?: OutboxHostService;
   /**
    * 客户端诊断日志的落盘口。
    *
@@ -2135,7 +2151,8 @@ function sendError(
     || route === '/detail' || route.startsWith('/detail/')
     || route === '/lake' || route.startsWith('/lake/')
     || route === '/provider-config' || route.startsWith('/provider-config/')
-    || route === '/watchlist' || route.startsWith('/watchlist/')) {
+    || route === '/watchlist' || route.startsWith('/watchlist/')
+    || route === '/outbox' || route.startsWith('/outbox/')) {
     sendJson(res, status, { code, message });
     return;
   }
@@ -2471,6 +2488,18 @@ export function createInvestHandler(
       }
       if (await handleLakeRoute(req, res, route, lakeDeps)) return;
       sendError(res, route, 404, 'not-found', '未知的行情湖接口。');
+      return;
+    }
+    /*
+     * outbox：消息中心。与自选同一条分派表；服务缺席只回 503，不让整个处理器
+     * 起不来（精简装配与单测替身）。
+     */
+    if (route === '/outbox' || route.startsWith('/outbox/')) {
+      if (extras?.outbox === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接消息中心。');
+        return;
+      }
+      await handleOutboxRoute(req, res, route, { service: extras.outbox });
       return;
     }
     /*
@@ -6074,6 +6103,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     log.warn(`investAlertStream 未提供(可能已被提供):${describeError(error)}`);
   }
   /*
+   * 消息中心的唯一写入面：schedule 的命中、图表脚本提醒与以后的推送都落这里。
+   * 库在全局 home 下，不按工作区分 —— 消息是用户级历史，换工作区不该换一份。
+   */
+  const outbox = createOutboxService({
+    file: join(globalInvestDir(), 'outbox.sqlite'),
+    warn: (message) => { log.warn(message); },
+  });
+  try {
+    ctx.provide?.('investOutbox', outbox);
+  } catch (error) {
+    log.warn(`investOutbox 未提供(可能已被提供):${describeError(error)}`);
+  }
+  ctx.effect(() => () => outbox.dispose(), 'dsh-invest: outbox');
+  /*
    * 只读取数面：事件提醒与以后的数据 sdk 都走这一条，不再各自拼 dataset id 之外的
    * 东西。它只做归一化，dataset 的缓存与详情的选择仍归各自的服务。
    */
@@ -6306,6 +6349,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         path: ROUTE_PREFIX,
         // 只对白名单里的写操作发 `user.action`:GET 与自动保存/下单刻意不埋。
         handler: trackHttpActions(createInvestHandler(prefs, () => store.status, {
+          outbox,
           watchlistFields: () => {
             const fields = new Set<string>();
             for (const venue of investRuntime.venueObjects()) {
@@ -6751,6 +6795,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             { info: PORTFOLIOS_KIND_INFO, plan: portfoliosPlanner },
             { info: WATCHLIST_KIND_INFO, plan: watchlistPlanner },
             { info: ALERTS_KIND_INFO, plan: createAlertsPlanner({ stream: () => alertStream }) },
+            { info: OUTBOX_KIND_INFO, plan: createOutboxPlanner({ service: () => outbox }) },
           ]);
           const muxBroker = createMuxBroker({
             plan: kindRegistry.plan,

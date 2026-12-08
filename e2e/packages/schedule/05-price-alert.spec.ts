@@ -8,6 +8,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { openHome } from '../../support/home.ts';
 import {
   openPriceAlert,
   openPriceAlertEditor,
@@ -57,12 +58,33 @@ test.describe('US-93 价格预警:建一条、等穿线、看命中', () => {
      * mux alerts 推送；没有轮询兜底。
      */
     await expect(row).toContainText(/(Last hit|最近触发)\s*101/, { timeout: 5_000 });
-    // 全局 outbox：命中后 core 的 toast host 在右下角弹「行情预警」。
+    // 命中写进 outbox；核心浏览器半在右下角弹 toast。
     const toast = page.locator('.dsh-invest-toast').filter({ hasText: /BTCUSDT|Cross above|向上突破/ }).first();
     await expect(toast).toBeVisible({ timeout: 5_000 });
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('price-alert-list.png'), fullPage: true });
     await page.screenshot({ path: testInfo.outputPath('price-alert-toast.png'), fullPage: true });
+
+    // 同一条命中在首页「消息」里：outbox 列表按日分组，行标题是规则标题。
+    await openHome(page);
+    const bell = page.getByRole('button', { name: /^(Messages|消息)$/ });
+    await expect(bell.locator('.dsh-invest-home-icon-badge')).toBeVisible();
+    await bell.click();
+    const outbox = page.getByTestId('outbox-panel');
+    await expect(outbox).toBeVisible({ timeout: 10_000 });
+    await expect(outbox).toContainText(title, { timeout: 10_000 });
+    await expect(outbox.locator('.dsh-invest-outbox-row').first()).toContainText(/BTCUSDT|Break|突破/);
+    // 等 Modal 的 160ms 入场结束再截图，否则卡片还是半透明的。
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: testInfo.outputPath('outbox-list.png'), fullPage: true });
+
+    // 深色面同一条列表：令牌全部来自宿主，未读竖条与分组标题仍要可读。
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('outbox-list-dark.png'), fullPage: true });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.keyboard.press('Escape');
+    await openPriceAlerts(page);
 
     const detail = await openPriceAlert(page, title);
     await expect(detail.getByTestId('price-alert-hit').first()).toContainText('101', { timeout: 5_000 });

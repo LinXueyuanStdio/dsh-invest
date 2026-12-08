@@ -719,13 +719,13 @@ ctx.investEventSources.list() → EventSourceInfo[]</code></pre>
 
         <h3>全局 outbox</h3>
         <p>
-          schedule 浏览器插件一挂载就启动 outbox，不等用户打开价格预警页：订阅
-          <code>ctx.invest.alerts</code> 的 <code>{}</code>，命中后调用 core 的
-          <code>showToast</code>，在 <code>shell.overlay</code> 的右下角弹 8 秒提醒，
-          按 <code>hit.id</code> 去重。toast 不显示 alert 标题：标题用 ticker + 方向 + 价位的自然语言，描述用创建时
-          落进 <code>rule</code> 的 <code>venueLabel</code> / <code>marketType</code>
-          拼成一句话，不在 toast 时查 sources，也不拼 <code>venue:ticker</code>。mux 端口晚到会短暂重试。它是页面内 toast，
-          不是系统通知；App/页面没运行时不会弹。
+          价格预警与事件提醒命中后，schedule 在落各自的命中表之后调用
+          <code>ctx.investOutbox.push(...)</code>，写一条给用户看的消息：标题是规则或
+          候选标题，正文是 ticker + 方向 + 价位（事件是订阅名 + 摘要），refs 带结构化
+          标的、<code>alertId</code> / <code>hitId</code> / <code>taskId</code> 与 URL。
+          宿主落 SQLite 并发布 mux <code>outbox</code>；核心浏览器半弹 toast，并在首页
+          右上角的「消息」与图表页的「提醒」里列出。App/页面没运行时不弹 toast，消息
+          仍在宿主库里，下次打开可见。
         </p>
 
         <h3>界面与动作</h3>

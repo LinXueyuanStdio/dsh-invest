@@ -168,17 +168,14 @@ agent 订阅是独立通道，收不收 mux 事件与投递目标无关。订阅
 过滤（有 executor session 的 agent 可按 alertId 或空 key 订阅）。页面收到事件后
 合并 `refresh()`，10 秒轮询保留为断线兜底。
 
-### 全局 outbox 与右下角提醒
+### 全局 outbox 与消息中心
 
-schedule 浏览器插件 `apply` 时就启动 `startAlertOutbox`，不等用户打开「我的 →
-价格预警」：它订阅 `ctx.invest.alerts` 的 `{}`，命中 `hit` 时调用 core 的
-`showToast`，在宿主 `shell.overlay` 的右下角弹 8 秒行情预警；按 `hit.id` 去重。
-toast 不显示 alert 标题：标题用 `ticker + direction + level` 的自然语言（如
-`BTCUSDT crossed above 100`），描述用创建时落进 `rule` 的 `venueLabel` /
-`marketType` 拼成一句话（如 `The 1 minute candle on Binance Spot closed at 101 (...)`）。
-不再在 toast 时查 `loadSources`，也不拼 `venue:ticker`。
-mux 端口比 invest 服务晚到时会短暂重试。这个 toast 是**页面内**提醒，不是系统
-通知；DSH App/页面没运行时不会弹，命中仍留在 `price_hits` 里。
+价格预警与事件提醒命中后，schedule 在落各自的命中表之后调用
+`ctx.investOutbox.push(...)`，写一条给用户看的消息：`title` 是规则/候选标题，
+`body` 是 `ticker + 方向 + 价位`（事件是订阅名 + 摘要），`refs` 带结构化标的、
+`alertId` / `hitId` / `taskId` 与 URL。宿主把消息落 SQLite 并发布 mux `outbox`；
+核心浏览器半弹 toast，并在首页右上角的「消息」与图表页的「提醒」里列出。页面没
+运行时不弹 toast，消息仍在宿主库里，下次打开可见。
 
 ## 存储
 

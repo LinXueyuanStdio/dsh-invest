@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Price-alert and event-alert hits now write one durable message to
+  `ctx.investOutbox`; the message center renders it in the home header and the
+  chart topbar. The client-side alert outbox (toast-only, 24h catch-up, localStorage
+  cursor) is removed — every hit is already in the host outbox.
+
 ## 0.3.0
 
 - Hit delivery goes straight into agent sessions: event alerts and price alerts carry

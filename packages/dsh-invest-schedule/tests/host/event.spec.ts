@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
+import type { InvestOutboxService } from 'dsh-invest';
 import { ScheduleService } from '../../src/host/service.ts';
 import {
   EventWatchRuntime,
@@ -63,6 +64,7 @@ function harness(options: {
   readonly clock?: FakeClock;
   readonly live?: readonly string[];
   readonly archived?: readonly string[];
+  readonly outbox?: InvestOutboxService;
 } = {}): Harness {
   const clock = options.clock ?? new FakeClock(Date.parse(AT));
   const domain = new FakeDomain();
@@ -104,6 +106,7 @@ function harness(options: {
     randomId: (() => { let next = 0; return () => `r-${String(++next)}`; })(),
     warn: () => {},
     sources: options.sources ?? [],
+    ...(options.outbox === undefined ? {} : { outbox: () => options.outbox }),
   });
   service.registerHandler('event-alert', (input) => runtime.run(input), 'Event alert');
   return {
@@ -339,6 +342,33 @@ describe('事件提醒运行时', () => {
     await runTask(solo, soloTask.id);
     expect(solo.service.hitsOf(soloTask.id)[0]?.deliveries).toEqual([]);
     expect(solo.messages).toHaveLength(0);
+  });
+
+  it('命中同时写一条 outbox 消息', async () => {
+    const pushes: unknown[] = [];
+    const outbox = {
+      push(input: unknown) {
+        pushes.push(input);
+        return { id: 'ob-1', kind: 'event-alert', severity: 'warning', title: 'x', at: AT };
+      },
+    } as unknown as InvestOutboxService;
+    const candidates = () => [
+      { id: 'a', at: '2026-11-29T00:00:10.000Z', title: '公司业绩预增', summary: '预增 50%', url: 'https://example.com/a' },
+    ];
+    const calls: Array<{ source: string; since: string }> = [];
+    const test = harness({
+      sources: [sourceOf('fake:news', candidates, calls)],
+      outbox,
+    });
+    const task = await createTask(test, spec({ judge: { keywords: ['预增'] } }));
+    await runTask(test, task.id);
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]).toMatchObject({
+      kind: 'event-alert',
+      title: '公司业绩预增',
+      body: expect.stringContaining('业绩预告'),
+      refs: { taskId: task.id, url: 'https://example.com/a' },
+    });
   });
 
   it('旧 payload 的 delivery=host 仍按任务创建者会话投递', async () => {

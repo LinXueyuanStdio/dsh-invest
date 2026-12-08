@@ -20,7 +20,6 @@ import { PriceAlertPage } from './components/price-alert-page.tsx';
 import { PriceAlertEditorPage, type PriceAlertEditorPageParams } from './components/price-alert-editor-page.tsx';
 import { PriceAlertDetailPage, type PriceAlertDetailPageParams } from './components/price-alert-detail-page.tsx';
 import { createPriceAlertApi } from './price-alert-api.ts';
-import { startAlertOutbox } from './alert-outbox.ts';
 import { PriceAlertStore } from './price-alert-store.ts';
 import { createScheduleApi } from './api.ts';
 import {
@@ -321,11 +320,9 @@ export function apply(ctx: ClientCtx): void {
     const pages: PagesFace | undefined = pagesOf(injected.get('invest'));
     const alertsFace = (injected.get('invest') as { readonly alerts?: InvestAlertsApi } | undefined)?.alerts;
     const disconnectAlerts = priceAlertStore.connect(alertsFace);
-    const stopAlertOutbox = startAlertOutbox(alertsFace, { localeSource, store: priceAlertStore });
     if (pages === undefined) {
       return () => {
         disconnectAlerts();
-        stopAlertOutbox();
       };
     }
 
@@ -463,7 +460,6 @@ export function apply(ctx: ClientCtx): void {
         eventEntryDispose?.();
         priceEntryDispose?.();
         disconnectAlerts();
-        stopAlertOutbox();
       } catch {
         /* 已清理 */
       }

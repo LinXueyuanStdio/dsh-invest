@@ -3,6 +3,15 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- **消息中心（outbox）**：宿主 SQLite 落消息、浏览器 IndexedDB 镜像、mux `outbox`
+  实时推送；首页右上角「消息」与图表页顶栏「提醒」共用一份列表。价格预警、事件提醒
+  与图表脚本 `alert` 都写入这里。设计见
+  `docs/superpowers/specs/2026-12-09-outbox-message-center-design.md`。
+
 ## [0.6.0] - 2026-12-07
 
 ### Added

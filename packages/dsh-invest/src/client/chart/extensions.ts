@@ -22,6 +22,7 @@ import {
 import { reportToHost } from '../diagnostics.ts';
 import { instrumentRefKey, velaSymbolOf } from '../../shared/invest/identity.ts';
 import {
+  Bell,
   CalendarCheck,
   CalendarClock,
   CalendarRange,
@@ -525,6 +526,9 @@ function toLocalInput(time: number): string {
 /** 页面监听这个事件打开宿主布局菜单(Vela topbar 的布局按钮发出)。 */
 export const OPEN_LAYOUT_EVENT = 'dsh-invest:open-layout';
 
+/** 图表页顶栏的「提醒」按钮打开消息中心。 */
+export const OPEN_OUTBOX_EVENT = 'dsh-invest:open-outbox';
+
 /** 下单面板要求页面打开「设置 → 交易账户」。 */
 export const OPEN_TRADING_SETTINGS_EVENT = 'dsh-invest:open-trading-settings';
 
@@ -855,6 +859,7 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-alert', iconMarkup(TriangleAlert));
   registerIcon('dsh-layout', iconMarkup(LayoutGrid));
   registerIcon('dsh-overlay', iconMarkup(CandlestickChart));
+  registerIcon('dsh-outbox', iconMarkup(Bell));
 
   chartContributionRegistry.panel({ ...predictionPanelContribution, title: () => copy('预测市场', 'Prediction Market') });
   chartContributionRegistry.nativeIndicator({ ...predictionOverlayContribution, title: copy('结果叠加', 'Outcome overlay') });
@@ -868,6 +873,20 @@ export function installVelaExtensions(): void {
   registerLayoutPresets();
 
   installVelaIntradayAction();
+
+  registerWidgetAction({
+    id: 'dsh-invest.outbox',
+    target: 'topbar',
+    label: VELA_MESSAGES.outbox,
+    icon: 'dsh-outbox',
+    iconOnly: true,
+    align: 'right',
+    order: 6,
+    mobile: 'bar',
+    run: () => {
+      window.dispatchEvent(new CustomEvent(OPEN_OUTBOX_EVENT));
+    },
+  });
 
   registerWidgetAction({
     id: 'dsh-invest.layout',

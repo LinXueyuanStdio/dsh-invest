@@ -4,7 +4,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
-import type { InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent, InvestMarketWatchSubject, MarketWatchSupport } from 'dsh-invest';
+import type { InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent, InvestMarketWatchSubject, InvestOutboxService, MarketWatchSupport } from 'dsh-invest';
 import { PriceAlertService } from '../../src/host/price-alerts/service.ts';
 import type { ScheduleDomain } from '../../src/host/domain.ts';
 import type { CreatePriceAlertInput } from '../../src/shared/price-alert.ts';
@@ -63,6 +63,7 @@ function make(options: {
   readonly readError?: Error;
   readonly live?: readonly string[];
   readonly archived?: readonly string[];
+  readonly outbox?: InvestOutboxService;
 } = {}) {
   const clock = new FakeClock(options.now ?? BASE);
   const domain = new FakeDomain();
@@ -91,6 +92,7 @@ function make(options: {
     timers: clock.timersPort,
     randomId: (() => { let next = 0; return () => `id-${String(++next)}`; })(),
     warn: () => {},
+    ...(options.outbox === undefined ? {} : { outbox: () => options.outbox }),
   });
   return { clock, domain, watch, service, messages };
 }
@@ -123,6 +125,34 @@ describe('PriceAlertService', () => {
     expect(detail?.hits).toHaveLength(1);
     expect(detail?.hits[0]).toMatchObject({ price: 101, level: 100, direction: 'above', deliveries: [] });
     expect(domain.tables.price_hits.get(detail!.hits[0]!.id)).toBeDefined();
+    service.dispose();
+  });
+
+  it('命中同时写一条 outbox 消息', async () => {
+    const pushes: unknown[] = [];
+    const outbox = {
+      push(input: unknown) {
+        pushes.push(input);
+        return { id: 'ob-1', kind: 'price-alert', severity: 'warning', title: 'x', at: new Date(BASE).toISOString() };
+      },
+    } as unknown as InvestOutboxService;
+    const { clock, service, watch } = make({
+      seed: [bar(BASE - 2 * MINUTE, 98), bar(BASE - MINUTE, 99)],
+      outbox,
+    });
+    const created = await service.create(input());
+    if (!created.ok) throw new Error('create failed');
+    watch.emit(eventOf(created.value.record.rule as never, bar(BASE, 101)));
+    clock.advance(MINUTE);
+    await flush();
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]).toMatchObject({
+      kind: 'price-alert',
+      severity: 'warning',
+      title: 'BTC 上破',
+      body: expect.stringContaining('BTCUSDT 上穿 100'),
+      refs: { venue: 'binance', ticker: 'BTCUSDT', alertId: created.value.record.id },
+    });
     service.dispose();
   });
 

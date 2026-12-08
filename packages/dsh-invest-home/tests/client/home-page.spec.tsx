@@ -279,7 +279,7 @@ describe('搜索与消息', () => {
     const stripTop = () => view.query('.dsh-invest-home-stick')?.getBoundingClientRect().top ?? 0;
     const before = stripTop();
     await click(view, '[aria-label="Messages"]');
-    expect(dialogText()).toContain(DICT_EN['messages.empty']);
+    expect(dialogText()).toContain('No new messages');
     expect(view.query('.dsh-invest-home-stick')?.getBoundingClientRect().top ?? 0).toBe(before);
   });
 

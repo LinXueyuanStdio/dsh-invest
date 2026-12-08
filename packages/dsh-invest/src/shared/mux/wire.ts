@@ -42,6 +42,7 @@ export const KIND_IDS = [
   'watchlist',
   'catalog',
   'alerts',
+  'outbox',
 ] as const;
 
 /** 一种订阅。 */

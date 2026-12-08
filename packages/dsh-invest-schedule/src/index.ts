@@ -16,7 +16,7 @@
  */
 
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
-import type { ActionRegistry, InvestAlertStream, InvestMarketWatch, InvestReadsService, InvestScheduleService } from 'dsh-invest';
+import type { ActionRegistry, InvestAlertStream, InvestMarketWatch, InvestOutboxService, InvestReadsService, InvestScheduleService } from 'dsh-invest';
 import { scheduleDomain, type ScheduleDomain } from './host/domain.ts';
 import { registerScheduleActions } from './host/actions.ts';
 import { registerPriceAlertActions } from './host/price-alert-actions.ts';
@@ -237,6 +237,7 @@ export function apply(ctx: HostCtx): void {
   };
   let investMarketWatch: InvestMarketWatch | undefined;
   let investAlertStream: InvestAlertStream | undefined;
+  let investOutbox: InvestOutboxService | undefined;
   let disposeActions: (() => void) | undefined;
   const pendingHandlers = new Map<string, { readonly handler: ScheduleHandler; readonly title?: string }>();
   const changeListeners = new Set<() => void>();
@@ -339,6 +340,7 @@ export function apply(ctx: HostCtx): void {
         reads: () => reads,
         llm: () => llm,
         delivery: deliveryDeps,
+        outbox: () => investOutbox,
         warn,
         // 先不传源：下面的 register 会返回撤销器，预注册的源在服务打开后仍可撤销。
       });
@@ -378,6 +380,7 @@ export function apply(ctx: HostCtx): void {
           : () => investMarketWatch,
         delivery: deliveryDeps,
         alertStream: () => investAlertStream,
+        outbox: () => investOutbox,
         warn,
         isWorkspaceAvailable: workspaceAvailable,
       });
@@ -584,6 +587,12 @@ export function apply(ctx: HostCtx): void {
   ctx.inject(['investAlertStream'], (injected) => {
     investAlertStream = injected.get('investAlertStream') as InvestAlertStream | undefined;
     return () => { investAlertStream = undefined; };
+  });
+
+  // 消息中心：命中落库后写一条给用户看的消息。缺席时只落各自的命中表。
+  ctx.inject(['investOutbox'], (injected) => {
+    investOutbox = injected.get('investOutbox') as InvestOutboxService | undefined;
+    return () => { investOutbox = undefined; };
   });
 
   // 判定面：宿主 LLM。缺席时事件照常入库，只是判定记 unknown。

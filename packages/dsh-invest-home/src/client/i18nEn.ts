@@ -41,9 +41,6 @@ export const DICT_EN = {
   'search.unavailableHint': 'No search source is available yet.',
 
   'messages.open': 'Messages',
-  'messages.title': 'Messages',
-  'messages.empty': 'No new messages',
-  'messages.close': 'Close messages',
 
   'tabs.label': 'Home content tabs',
   'tabs.empty': 'No content source yet',
