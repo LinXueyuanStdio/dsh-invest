@@ -2111,6 +2111,10 @@ export function createVelaController(
       currentCell().setTimeframe(timeframe);
     },
 
+    setPriceStyle(style) {
+      currentCell().setPriceStyle(style);
+    },
+
     setPriceAxisTicks(ticks) {
       currentCell().chart.renderer.set('priceAxisTicks', ticks as never);
     },

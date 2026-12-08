@@ -24,9 +24,9 @@ import {
   type RendererLayerArgs,
   type RendererLayerInstance,
 } from '@luxalgo/vela/plugin';
+import { INTRADAY_PRICE_STYLE } from '../../shared/invest/intraday.ts';
 
-/** 分时的 priceStyle id。 */
-export const INTRADAY_PRICE_STYLE = 'dsh-intraday';
+export { INTRADAY_PRICE_STYLE };
 
 const LAYER_ID = 'dsh-intraday';
 

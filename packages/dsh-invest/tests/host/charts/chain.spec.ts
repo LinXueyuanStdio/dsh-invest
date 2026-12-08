@@ -74,6 +74,12 @@ describe('场景二全栈:关掉页面也能把指标写进 chart.json', () => {
       registry: hostActions,
       charts: async () => charts,
       feed: async () => feed,
+      venue: (id) => ({
+        id,
+        timeframes: ['1', '60', 'D'],
+        maxLimit: 5000,
+        clock: { timezone: 'Asia/Shanghai', sessions: [{ open: '09:30', close: '15:00' }] },
+      }),
       indicatorEngines,
     });
 

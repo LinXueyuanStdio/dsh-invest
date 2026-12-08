@@ -158,15 +158,15 @@ const INITIAL_DOCUMENT: PageDocument = {
 
 
 /**
- * 把文档顶层的标的/周期盖回持久化的 workspace 状态。
+ * 把文档顶层的标的/周期/画法盖回持久化的 workspace 状态。
  *
  * 为什么需要它:Vela 恢复持久化状态时,**它自己那份市场信息优先于构造参数** ——
- * 恢复出来的 cell 会覆盖 `symbol/timeframe` 种子。而 chart.json 顶层的
- * `instrument/timeframe` 才是权威:宿主侧动作(后台会话)只改这一层,不改 workspace
- * 快照。不盖回去会有两个后果:用户下次打开看到的还是旧标的;页面随后把旧标的
- * 当成「用户切了市场」写回文档,把后台那次改动顶掉。
+ * 恢复出来的 cell 会覆盖 `symbol/timeframe/priceStyle` 种子。而 chart.json 顶层的
+ * `instrument/timeframe/priceStyle` 才是权威:宿主侧动作(后台会话)只改这一层,不改
+ * workspace 快照。不盖回去会有两个后果:用户下次打开看到的还是旧标的;页面随后把
+ * 旧标的当成「用户切了市场」写回文档,把后台那次改动顶掉。
  *
- * 每个 cell 的旧串都在这里迁成结构；活动 cell 再跟随顶层 `instrument/timeframe`。
+ * 每个 cell 的旧串都在这里迁成结构；活动 cell 再跟随顶层 `instrument/timeframe/priceStyle`。
  * 形状不认识时原样返回 —— 这是展示层,不该成为恢复失败的原因。
  * @param document - `chart.json`（顶层标的是活动 cell 的权威）。
  * @returns 可直接交给 Vela 的 workspace 与按 cell id 索引的结构化标的。
@@ -202,7 +202,10 @@ function prepareWorkspace(document: ChartDocument): {
     if (instrument === undefined) continue;
     instruments[id] = instrument;
     row['symbol'] = velaSymbolOf(instrument);
-    if (id === activeId) row['timeframe'] = document.timeframe;
+    if (id === activeId) {
+      row['timeframe'] = document.timeframe;
+      if (document.priceStyle !== undefined) row['priceStyle'] = document.priceStyle;
+    }
     charts.push(cell);
   }
   return { workspace: { ...record, charts, ...(activeId === undefined ? {} : { activeCellId: activeId }) }, instruments };
@@ -1064,8 +1067,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     /**
      * 宿主侧 `display` 动作落盘之后的刷新:重读文档,把画布跟上去。
      *
-     * 套用市场、画线与脚本指标 —— 这三项都是宿主侧动作会写的。布局/外观仍归
-     * 用户,不在这里覆盖。
+     * 套用市场、画法、画线与脚本指标 —— 这几项都是宿主侧动作会写的。布局/其余外观
+     * 仍归用户,不在这里覆盖。
      */
     async function followDisplayAction(): Promise<void> {
       const target = controllerRef.current;
@@ -1079,11 +1082,15 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       const pushed = read.document;
       const current = documentStateRef.current;
       if (!sameInstrument(pushed.instrument, current.instrument)) await target.setSymbol(pushed.instrument);
+      if (pushed.priceStyle !== undefined && pushed.priceStyle !== current.priceStyle) {
+        target.setPriceStyle?.(pushed.priceStyle);
+      }
       if (pushed.timeframe !== current.timeframe) await target.setTimeframe(pushed.timeframe);
       documentStateRef.current = {
         ...documentStateRef.current,
         instrument: pushed.instrument,
         timeframe: pushed.timeframe,
+        ...(pushed.priceStyle === undefined ? {} : { priceStyle: pushed.priceStyle }),
       };
       setDocumentState(documentStateRef.current);
       /*
@@ -1521,7 +1528,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           onPriceStyleChange: (style) => {
             documentStateRef.current = { ...documentStateRef.current, priceStyle: style };
             setDocumentState(documentStateRef.current);
-            if (!workspaceReadyRef.current) void persistPriceStyle(style);
+            /*
+             * 顶层 priceStyle 与 timeframe 一样是活动 cell 的权威:宿主动作只改顶层,
+             * `prepareWorkspace` 打开时再用它盖回 workspace 快照。所以这里无条件写回;
+             * `persistPriceStyle` 自己会在值没变时早返回。
+             */
+            void persistPriceStyle(style);
             controllerRef.current?.setStatuslineOhlc?.(style !== INTRADAY_PRICE_STYLE);
             controllerRef.current?.setInteractionLock?.(style === INTRADAY_PRICE_STYLE);
             if (style === INTRADAY_PRICE_STYLE) {

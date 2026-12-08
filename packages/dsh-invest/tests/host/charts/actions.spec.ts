@@ -20,6 +20,7 @@ import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { createBroker } from '../../../src/host/actions/broker.ts';
 import { invoke } from '../../../src/host/actions/tool.ts';
 import { DEFAULT_CHART_DOCUMENT, type Drawing } from '../../../src/shared/document.ts';
+import type { ProviderVenueInfo } from '../../../src/shared/sources.ts';
 import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
 import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { oneChartCharts } from '../helpers/charts.ts';
@@ -66,12 +67,24 @@ function fakeFeed(
   };
 }
 
+/** 一个「有交易时段 + 1 分钟」的源:分时动作的默认支持面。 */
+function venueInfo(overrides: Partial<ProviderVenueInfo> = {}): ProviderVenueInfo {
+  return {
+    id: 'binance',
+    timeframes: ['1', '5', '60', 'D'],
+    maxLimit: 5000,
+    clock: { timezone: 'Asia/Shanghai', sessions: [{ open: '09:30', close: '15:00' }] },
+    ...overrides,
+  };
+}
+
 /** 注册一张图的服务套件。 */
 function harness(options: {
   feed?: HostFeed;
   engine?: { run: (source: string, bars: readonly IndicatorBar[]) => Promise<IndicatorOutput> };
   store?: DocumentStore;
   withEngine?: boolean;
+  venue?: (id: string) => ProviderVenueInfo | undefined;
 } = {}) {
   const registry = createActionRegistry();
   const indicatorEngines = createIndicatorEngineRegistry();
@@ -93,6 +106,7 @@ function harness(options: {
     registry,
     charts: async () => oneChartCharts(target),
     feed: async () => feed as HostFeed,
+    venue: options.venue ?? (() => venueInfo()),
     indicatorEngines,
   });
   const run = async (name: string, args: unknown = {}): Promise<unknown> => {
@@ -119,8 +133,10 @@ describe('动作分类', () => {
       'chart.add_drawing',
       'chart.apply_script',
       'chart.bars',
+      'chart.close_intraday',
       'chart.get_state',
       'chart.list',
+      'chart.open_intraday',
       'chart.remove_drawing',
       'chart.run_script',
       'chart.set_symbol',
@@ -132,7 +148,7 @@ describe('动作分类', () => {
       expect(action.side).toBe('host');
       expect(action.class).not.toBe('render');
     }
-    for (const name of ['chart.set_symbol', 'chart.set_timeframe', 'chart.apply_script', 'chart.add_drawing', 'chart.update_drawing', 'chart.remove_drawing']) {
+    for (const name of ['chart.set_symbol', 'chart.set_timeframe', 'chart.open_intraday', 'chart.close_intraday', 'chart.apply_script', 'chart.add_drawing', 'chart.update_drawing', 'chart.remove_drawing']) {
       expect(byName.get(name)?.class).toBe('display');
       expect(byName.get(name)?.displayAt).toBe('chart');
     }
@@ -143,6 +159,15 @@ describe('动作分类', () => {
     expect(byName.get('chart.set_symbol')?.idempotency).toBe('mutable');
     expect(byName.get('chart.run_script')?.idempotency).toBe('pure');
     expect(byName.get('chart.bars')?.idempotency).toBe('pure');
+    // 分时动作要能只靠动作面被 agent 用起来:参数/返回/示例/错误/联动都在。
+    for (const name of ['chart.open_intraday', 'chart.close_intraday']) {
+      const action = byName.get(name);
+      expect(action?.returns).toBeDefined();
+      expect(action?.examples?.length).toBeGreaterThan(0);
+      expect(action?.errors).toContain('bad-args');
+      expect(action?.links?.length).toBeGreaterThan(0);
+      expect(action?.idempotency).toBe('mutable');
+    }
   });
 });
 
@@ -230,6 +255,7 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
       registry,
       charts: async () => emptyCharts,
       feed: async () => fakeFeed() as HostFeed,
+      venue: () => venueInfo(),
       indicatorEngines: createIndicatorEngineRegistry(),
     });
     const run = async (): Promise<unknown> => {
@@ -264,6 +290,90 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     // 两次写都在:另一个窗口的周期与本次的标的没有互相覆盖。
     expect(after.doc.timeframe).toBe('D');
     expect(after.doc.instrument).toEqual({ venue: 'binance', ticker: 'ETHUSDT' });
+  });
+});
+
+describe('chart.open_intraday / chart.close_intraday', () => {
+  it('open 写 priceStyle/1m 与进入前的一对值;close 从文档恢复并清掉记录', async () => {
+    await store.commit({ timeframe: 'D', priceStyle: 'line' }, 0);
+    const { run } = harness();
+
+    const opened = await run('chart.open_intraday');
+    expect(opened).toMatchObject({
+      chart: 'main',
+      priceStyle: 'dsh-intraday',
+      timeframe: '1',
+      previous: { priceStyle: 'line', timeframe: 'D' },
+    });
+
+    let after = await store.load();
+    if (!after.ok) throw new Error('提交后文档读不出来');
+    expect(after.doc.priceStyle).toBe('dsh-intraday');
+    expect(after.doc.timeframe).toBe('1');
+    expect(after.doc.intradayPrevious).toEqual({ priceStyle: 'line', timeframe: 'D' });
+    const inIntraday = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    expect(inIntraday['priceStyle']).toBe('dsh-intraday');
+    expect(inIntraday['timeframe']).toBe('1');
+    expect(inIntraday['intradayPrevious']).toEqual({ priceStyle: 'line', timeframe: 'D' });
+
+    const closed = await run('chart.close_intraday');
+    expect(closed).toMatchObject({ chart: 'main', priceStyle: 'line', timeframe: 'D' });
+
+    after = await store.load();
+    if (!after.ok) throw new Error('恢复后文档读不出来');
+    expect(after.doc.priceStyle).toBe('line');
+    expect(after.doc.timeframe).toBe('D');
+    expect(after.doc.intradayPrevious).toBeUndefined();
+    const restored = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    expect(restored).not.toHaveProperty('intradayPrevious');
+  });
+
+  it('没有记录进入前的画法时 close → bad-args,不猜默认值', async () => {
+    await store.commit({ priceStyle: 'dsh-intraday', timeframe: '1' }, 0);
+    const { run, failureOf } = harness();
+    const failure = await failureOf(run('chart.close_intraday'));
+    expect(failure.code).toBe('bad-args');
+    expect(failure.message).toContain('chart.open_intraday');
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.priceStyle).toBe('dsh-intraday');
+    expect(after.doc.timeframe).toBe('1');
+  });
+
+  it('已经是分时再 open → bad-args,不覆盖进入前的记录', async () => {
+    await store.commit({
+      priceStyle: 'dsh-intraday',
+      timeframe: '1',
+      intradayPrevious: { priceStyle: 'line', timeframe: 'D' },
+    }, 0);
+    const { run, failureOf } = harness();
+    const failure = await failureOf(run('chart.open_intraday'));
+    expect(failure.code).toBe('bad-args');
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.intradayPrevious).toEqual({ priceStyle: 'line', timeframe: 'D' });
+  });
+
+  it('不支持分时的标的 → open/close 都是 bad-args,文档一个字节不动', async () => {
+    const { run, failureOf } = harness({ venue: (id) => venueInfo({ id, clock: undefined }) });
+    const open = await failureOf(run('chart.open_intraday'));
+    expect(open.code).toBe('bad-args');
+    expect(open.message).toContain('交易时段');
+    const close = await failureOf(run('chart.close_intraday'));
+    expect(close.code).toBe('bad-args');
+
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.priceStyle).toBeUndefined();
+    expect(after.doc.timeframe).toBe('60');
+    expect(after.doc.revision).toBe(0);
+  });
+
+  it('源不提供 1 分钟 → bad-args,不静默成功', async () => {
+    const { run, failureOf } = harness({ venue: (id) => venueInfo({ id, timeframes: ['60', 'D'] }) });
+    const failure = await failureOf(run('chart.open_intraday'));
+    expect(failure.code).toBe('bad-args');
+    expect(failure.message).toContain('1 分钟');
   });
 });
 
@@ -553,6 +663,7 @@ describe('后台执行不需要页面', () => {
       registry,
       charts: async () => oneChartCharts(store),
       feed: async () => fakeFeed() as HostFeed,
+      venue: () => venueInfo(),
       indicatorEngines: createIndicatorEngineRegistry(),
     });
     // 刻意不给 client:这就是「会话 A 在后台、面板根本没开」的宿主视角。
@@ -586,6 +697,7 @@ describe('图表动作按调用方 agent session 解析当前图', () => {
         registry,
         charts: async () => charts,
         feed: async () => fakeFeed() as HostFeed,
+        venue: () => venueInfo(),
         indicatorEngines: createIndicatorEngineRegistry(),
       });
       const run = (name: string, sessionId: string): Promise<unknown> => {

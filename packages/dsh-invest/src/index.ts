@@ -6045,6 +6045,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
       ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
     }),
+    // 分时的支持判据与顶栏同一个源：venue 的时钟 + 周期表(1 分钟)。
+    venue: (id) => investRuntime.source(id)?.venue,
     indicatorEngines: hostIndicatorEngines,
   }), 'dsh-invest: chart document actions');
   /*

@@ -890,6 +890,47 @@ describe('恢复 workspace:文档里的市场优先', () => {
     view.unmount();
   });
 
+  it('顶层 priceStyle 也盖到活动 cell:宿主动作切的分时打开即生效', async () => {
+    const document = documentWith('BINANCE:BTCUSDT', {
+      timeframe: '1',
+      priceStyle: 'dsh-intraday',
+      workspace: {
+        version: 1,
+        activeCellId: 'c1',
+        charts: [{ id: 'c1', symbol: 'binance:BTCUSDT', timeframe: '60', priceStyle: 'candles' }],
+      },
+    });
+    mountTestShell([okDocument(document)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    const restored = JSON.parse((await workspaceStorageOf().get()) ?? 'null') as {
+      charts: Array<{ priceStyle?: string; timeframe?: string }>;
+    };
+    expect(restored.charts[0]).toMatchObject({ priceStyle: 'dsh-intraday', timeframe: '1' });
+    view.unmount();
+  });
+
+  it('已有 workspace 的图换画法也写回顶层 priceStyle', async () => {
+    const shell = mountTestShell([okDocument(documentWith('BINANCE:BTCUSDT', {
+      workspace: {
+        version: 1,
+        activeCellId: 'c1',
+        charts: [{ id: 'c1', symbol: 'binance:BTCUSDT', timeframe: '60', priceStyle: 'candles' }],
+      },
+    }))]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    await flush(async () => {
+      controller().emitPriceStyle('line');
+      for (let index = 0; index < 20; index += 1) await Promise.resolve();
+    });
+    const patch = (shell.writes.at(-1) as { patch?: Record<string, unknown> } | undefined)?.patch;
+    expect(patch?.['priceStyle']).toBe('line');
+    view.unmount();
+  });
+
   it('旧 workspace cell 的市场段被读成结构，Vela 串只留 venue:ticker', async () => {
     const document = documentWith('TENCENT:stock:000002', {
       timeframe: 'D',
@@ -984,10 +1025,11 @@ describe('display 动作:后台做完,前端跟上', () => {
 
   const PUSHED = documentWith('COINBASE:BTC-USD', {
     timeframe: 'D',
+    priceStyle: 'line',
     studies: [{ id: 's_host', language: 'pine', visible: true, title: 'EMA', source: 'plot(1)' }],
   });
 
-  it('收到 chart.* 的 display 通知后重读文档:市场与脚本指标都套上去', async () => {
+  it('收到 chart.* 的 display 通知后重读文档:市场、画法与脚本指标都套上去', async () => {
     // 挂载时读默认文档;宿主写完后再读就是 PUSHED。
     let served = DEFAULT_CHART_DOCUMENT;
     mountTestShell([], undefined, undefined, [], false, () => okDocument(served));
@@ -999,6 +1041,7 @@ describe('display 动作:后台做完,前端跟上', () => {
 
     expect(controller().getState().symbol).toBe('coinbase:BTC-USD');
     expect(controller().getState().timeframe).toBe('D');
+    expect(controller().calls.priceStyles).toContain('line');
     // 按标题去重后再 addStudy:直连 addIndicator 的 handle id 与文档 id 对不上。
     expect(controller().calls.addStudy.map((study) => study.id)).toContain('s_host');
     view.unmount();

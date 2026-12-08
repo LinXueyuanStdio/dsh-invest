@@ -30,6 +30,7 @@ export interface FakeVelaCalls {
   screenshot: number;
   retry: number;
   readonly setDrawings: Drawing[][];
+  readonly priceStyles: string[];
   readonly addStudy: Study[];
   readonly removeStudy: string[];
   readonly updateStudySource: Array<[string, string]>;
@@ -124,6 +125,7 @@ function makeController(
     screenshot: 0,
     retry: 0,
     setDrawings: [],
+    priceStyles: [],
     addStudy: [],
     removeStudy: [],
     updateStudySource: [],
@@ -176,6 +178,10 @@ function makeController(
 
     async setTimeframe(timeframe) {
       state.timeframe = timeframe;
+    },
+
+    setPriceStyle(style) {
+      calls.priceStyles.push(style);
     },
 
     ensureProviders(providerIds) {
