@@ -3,7 +3,8 @@
  *
  * 模型不再从候选池里挑标的，而是**把问句翻译成一条对 `screen_instrument` 的
  * 只读 SELECT**。宿主校验并执行这条 SQL，把结果落成 group 的 items；生成的 SQL
- * 随分组一起保存，自动刷新与手动刷新直接重跑它，不再调用模型。
+ * 与问句一起保存。每次进入分组刷新时，先让模型决定直接重跑已保存的 SQL，还是
+ * 按问句重新生成。
  *
  * 数据源选择这一步已经删掉：SQL 的空间就是整个 catalog，市场范围由问句与 SQL
  * 自己表达。
@@ -97,9 +98,23 @@ export interface DynamicRunInput {
   readonly prompt: string;
   readonly provider: string;
   readonly model: string;
-  readonly autoRefresh: boolean;
-  readonly intervalSec: number;
   readonly groupId?: string;
+}
+
+/** 刷新请求：只有 groupId 是必需的，其余字段用来覆盖已存的定义。 */
+export interface DynamicRefreshInput {
+  readonly groupId: string;
+  readonly name?: string;
+  readonly prompt?: string;
+  readonly provider?: string;
+  readonly model?: string;
+}
+
+/** 一次刷新的选项。 */
+export interface DynamicRunOptions {
+  readonly persistResult?: boolean;
+  /** 缺省按「问句/模型是否变化」推断：没变就是刷新，变了就是重新生成。 */
+  readonly mode?: 'generate' | 'refresh';
 }
 
 /** host 半依赖。 */
@@ -222,13 +237,6 @@ function normalizeInput(raw: unknown): { input: DynamicRunInput } | { error: str
   const provider = typeof body.provider === 'string' ? body.provider.trim() : '';
   const model = typeof body.model === 'string' ? body.model.trim() : '';
   if (provider === '' || model === '') return { error: 'provider/model 不能为空' };
-  if (typeof body.autoRefresh !== 'boolean') return { error: 'autoRefresh 必须是布尔值' };
-  const intervalSec = typeof body.intervalSec === 'number' && Number.isFinite(body.intervalSec)
-    ? Math.floor(body.intervalSec)
-    : Number.NaN;
-  if (!Number.isFinite(intervalSec) || intervalSec < 60 || intervalSec > 30 * 86_400) {
-    return { error: 'intervalSec 必须在 60 秒到 30 天之间' };
-  }
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const groupId = typeof body.groupId === 'string' ? body.groupId.trim() : undefined;
   return {
@@ -237,9 +245,39 @@ function normalizeInput(raw: unknown): { input: DynamicRunInput } | { error: str
       prompt,
       provider,
       model,
-      autoRefresh: body.autoRefresh,
-      intervalSec,
       ...(groupId === undefined || groupId === '' ? {} : { groupId }),
+    },
+  };
+}
+
+/** 校验刷新请求；只有 groupId 必需，prompt/provider/model 可用来覆盖已存定义。 */
+function normalizeRefreshInput(raw: unknown): { input: DynamicRefreshInput } | { error: string } {
+  if (typeof raw !== 'object' || raw === null) return { error: '请求体必须是对象' };
+  const body = raw as Record<string, unknown>;
+  const groupId = typeof body.groupId === 'string' ? body.groupId.trim() : '';
+  if (groupId === '') return { error: 'groupId 不能为空' };
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const promptRaw = body.prompt;
+  if (promptRaw !== undefined && typeof promptRaw !== 'string') return { error: 'prompt 必须是字符串' };
+  const prompt = typeof promptRaw === 'string' ? promptRaw.trim() : '';
+  if (promptRaw !== undefined && (prompt === '' || prompt.length > 4_000)) {
+    return { error: 'prompt 不能为空且不超过 4000 字符' };
+  }
+  const providerRaw = body.provider;
+  const modelRaw = body.model;
+  if (providerRaw !== undefined && typeof providerRaw !== 'string') return { error: 'provider 必须是字符串' };
+  if (modelRaw !== undefined && typeof modelRaw !== 'string') return { error: 'model 必须是字符串' };
+  const provider = typeof providerRaw === 'string' ? providerRaw.trim() : undefined;
+  const model = typeof modelRaw === 'string' ? modelRaw.trim() : undefined;
+  if ((provider === undefined) !== (model === undefined)) return { error: 'provider 与 model 要一起给' };
+  if (provider === '' || model === '') return { error: 'provider/model 不能为空' };
+  return {
+    input: {
+      groupId,
+      ...(name === '' ? {} : { name }),
+      ...(prompt === '' ? {} : { prompt }),
+      ...(provider === undefined ? {} : { provider }),
+      ...(model === undefined ? {} : { model }),
     },
   };
 }
@@ -292,8 +330,6 @@ export function dynamicGroup(
       prompt: input.prompt,
       provider: input.provider,
       model: input.model,
-      autoRefresh: input.autoRefresh,
-      intervalSec: input.intervalSec,
       ...patch,
     },
   };
@@ -364,6 +400,21 @@ function marketSummary(catalog: CatalogLike): string {
   }
   return lines.join('\n');
 }
+
+/**
+ * 刷新决策的系统提示。
+ *
+ * 每次进入动态分组都会走到这里；决策本身不该联网、也不该重写 SQL，只回答
+ * 「保存的 SQL 还能不能答这个问题」。真正需要重写时才走生成阶段。
+ */
+const REFRESH_DECISION_PROMPT = [
+  'You decide how to refresh a saved watchlist screen.',
+  'You get the user screen prompt and the read-only SQL saved from the last run.',
+  'Return strictly JSON: {"use":"sql"} to re-run the saved SQL, or {"use":"prompt"} to translate the prompt into fresh SQL.',
+  'Prefer "sql": the saved SQL still answers the same prompt against the current catalog snapshot.',
+  'Choose "prompt" only when the saved SQL can no longer answer the prompt: it embeds a membership list fetched from the web, a time-sensitive selection, or anything that must be re-derived from the prompt.',
+  'Output one JSON object only, no code fences or prose.',
+].join('\n');
 
 /** text2sql 的系统提示。 */
 const SYSTEM_PROMPT = [
@@ -510,9 +561,44 @@ function jsonOf(text: string): Record<string, unknown> {
   }
 }
 
+/**
+ * 让模型决定刷新时重跑保存的 SQL，还是按问句重新生成。
+ *
+ * 模型缺席、决策调用失败或回复不是 JSON 时沿用已保存的 SQL —— 刷新是每次进入
+ * 分组都会发生的事，决策失败不该把一次能跑通的刷新拖成重新生成。
+ */
+async function decideRefresh(
+  llm: LlmLike | undefined,
+  previous: WatchlistDynamicGroup,
+  catalog: CatalogLike,
+  warn?: (message: string) => void,
+): Promise<'sql' | 'prompt'> {
+  const sql = previous.sql;
+  if (sql === undefined) return 'prompt';
+  if (llm === undefined) return 'sql';
+  try {
+    const text = await chatText(
+      llm,
+      { prompt: previous.prompt, provider: previous.provider, model: previous.model },
+      REFRESH_DECISION_PROMPT,
+      [
+        `PROMPT:\n${previous.prompt}`,
+        `SAVED SQL:\n${sql}`,
+        ...(previous.rationale === undefined ? [] : [`LAST RATIONALE:\n${previous.rationale}`]),
+        ...(previous.lastStatus === 'error' ? ['THE LAST RUN FAILED.'] : []),
+        `MARKETS (venue | market | asset_class | rows | state | title):\n${marketSummary(catalog)}`,
+      ].join('\n\n'),
+    );
+    const record = jsonOf(text);
+    return record['use'] === 'prompt' ? 'prompt' : 'sql';
+  } catch (error) {
+    warn?.(`刷新决策失败，沿用已保存的 SQL:${error instanceof Error ? error.message : String(error)}`);
+    return 'sql';
+  }
+}
+
 /** 生成阶段的回复。 */
-function planOf(text: string): { name?: string; sql: string; rationale?: string } {
-  const record = jsonOf(text);
+function planOf(text: string): { name?: string; sql: string; rationale?: string } {  const record = jsonOf(text);
   const sql = typeof record['sql'] === 'string' ? record['sql'].trim() : '';
   if (sql === '') throw new Error('模型没有返回 SQL');
   const name = typeof record['name'] === 'string'
@@ -794,7 +880,7 @@ export async function runDynamic(
   scope: WatchlistScope,
   input: DynamicRunInput,
   existingGroupId?: string,
-  options: { readonly persistResult?: boolean } = {},
+  options: DynamicRunOptions = {},
 ): Promise<{ document: WatchlistDocument; groupId: string; outcome?: DynamicOutcome }> {
   const read = await deps.service.get(scope);
   if (!read.ok) throw new Error(read.message ?? read.code);
@@ -812,6 +898,13 @@ export async function runDynamic(
     document.groups.length,
     input,
   );
+  const previous = existing?.dynamic;
+  const mode = options.mode ?? (previous !== undefined
+    && previous.prompt === input.prompt
+    && previous.provider === input.provider
+    && previous.model === input.model
+    ? 'refresh'
+    : 'generate');
   const running: WatchlistGroup = {
     ...baseGroup,
     dynamic: {
@@ -819,49 +912,41 @@ export async function runDynamic(
         prompt: input.prompt,
         provider: input.provider,
         model: input.model,
-        autoRefresh: input.autoRefresh,
-        intervalSec: input.intervalSec,
       }),
       prompt: input.prompt,
       provider: input.provider,
       model: input.model,
-      autoRefresh: input.autoRefresh,
-      intervalSec: input.intervalSec,
       lastRunAt: now,
       lastStatus: 'running',
     },
   };
   try {
-    const previous = existing?.dynamic;
-    const reusable = previous?.sql !== undefined
-      && previous.prompt === input.prompt
-      && previous.provider === input.provider
-      && previous.model === input.model
-      ? previous.sql
-      : undefined;
     let rows: readonly CatalogScreenRowLike[] | undefined;
     let sql: string | undefined;
     let generatedName: string | undefined;
     let rationale: string | undefined;
     let outcome: DynamicOutcome | undefined;
     const persistResult = options.persistResult === true;
-    if (reusable !== undefined) {
-      try {
-        const result = catalog.screen(reusable, SCREEN_MAX_ROWS);
-        rows = result.rows;
-        sql = reusable;
-        rationale = previous?.rationale;
-        if (persistResult) {
-          outcome = (await resultForModel(
-            { sql: reusable, rows: result.rows, truncated: result.truncated },
-            true,
-            deps.warn,
-          )).info;
+    if (mode === 'refresh' && previous !== undefined) {
+      const decision = await decideRefresh(deps.llm, previous, catalog, deps.warn);
+      if (decision === 'sql' && previous.sql !== undefined) {
+        try {
+          const result = catalog.screen(previous.sql, SCREEN_MAX_ROWS);
+          rows = result.rows;
+          sql = previous.sql;
+          rationale = previous.rationale;
+          if (persistResult) {
+            outcome = (await resultForModel(
+              { sql: previous.sql, rows: result.rows, truncated: result.truncated },
+              true,
+              deps.warn,
+            )).info;
+          }
+        } catch (error) {
+          // SQL 过期或目录 schema 变了：回到模型重写。
+          deps.warn?.(`已保存的 SQL 执行失败，按问句重新生成:${error instanceof Error ? error.message : String(error)}`);
+          outcome = undefined;
         }
-      } catch {
-        // SQL 过期或目录 schema 变了：回到模型重写。
-        rows = undefined;
-        outcome = undefined;
       }
     }
     if (rows === undefined || sql === undefined) {
@@ -933,6 +1018,28 @@ export async function runDynamic(
   }
 }
 
+/** 刷新已存分组：缺省字段取分组自己的定义。 */
+export async function refreshDynamic(
+  deps: DynamicHostDeps,
+  scope: WatchlistScope,
+  input: DynamicRefreshInput,
+  options: DynamicRunOptions = {},
+): Promise<{ document: WatchlistDocument; groupId: string; outcome?: DynamicOutcome }> {
+  const read = await deps.service.get(scope);
+  if (!read.ok) throw new Error(read.message ?? read.code);
+  const group = read.document.groups.find((one) => one.id === input.groupId);
+  if (group === undefined) throw new Error('动态分组不存在');
+  const dynamic = group.dynamic;
+  if (dynamic === undefined) throw new Error(`分组不是动态分组：${group.name}`);
+  return runDynamic(deps, scope, {
+    ...(input.name === undefined ? {} : { name: input.name }),
+    prompt: input.prompt ?? dynamic.prompt,
+    provider: input.provider ?? dynamic.provider,
+    model: input.model ?? dynamic.model,
+    groupId: input.groupId,
+  }, input.groupId, options);
+}
+
 /** 路由处理。 */
 export async function handleDynamicRoute(
   req: DynamicRequestLike,
@@ -972,16 +1079,22 @@ export async function handleDynamicRoute(
     send(res, 400, { code: 'bad-scope', message: error instanceof Error ? error.message : String(error) });
     return true;
   }
-  const parsed = normalizeInput(raw);
+  const persistResult = (raw as { persistResult?: unknown }).persistResult === true;
+  if (route === 'create') {
+    const parsed = normalizeInput(raw);
+    if ('error' in parsed) { send(res, 400, { code: 'bad-args', message: parsed.error }); return true; }
+    try {
+      const result = await runDynamic(deps, scope, parsed.input, undefined, { persistResult: true });
+      send(res, 200, result);
+    } catch (error) {
+      send(res, 502, { code: 'dynamic-failed', message: error instanceof Error ? error.message : String(error) });
+    }
+    return true;
+  }
+  const parsed = normalizeRefreshInput(raw);
   if ('error' in parsed) { send(res, 400, { code: 'bad-args', message: parsed.error }); return true; }
   try {
-    const result = await runDynamic(
-      deps,
-      scope,
-      parsed.input,
-      route === 'run' ? parsed.input.groupId : undefined,
-      { persistResult: true },
-    );
+    const result = await refreshDynamic(deps, scope, parsed.input, { persistResult });
     send(res, 200, result);
   } catch (error) {
     send(res, 502, { code: 'dynamic-failed', message: error instanceof Error ? error.message : String(error) });

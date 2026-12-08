@@ -101,8 +101,8 @@ pnpm dev:web                                       # 重启 dsh web
 ## 动态分组
 
 分组下拉里的「+ 新建动态分组」会打开弹窗：输入自然语言选股问句，选择宿主模型
-（`ctx.llm.listProviders/listModels` 的真实目录）、是否自动更新与周期（15m/1h/6h/24h）。
-**没有数据源选择**：查询范围由问句与生成的 SQL 决定，覆盖整个标的目录。
+（`ctx.llm.listProviders/listModels` 的真实目录）。**没有数据源选择**：查询范围由
+问句与生成的 SQL 决定，覆盖整个标的目录。
 
 - 创建/刷新由 host 路由 `/dsh-invest-watchlist/dynamic/create|run` 执行。模型把问句
   翻译成**一条只读 SELECT**，宿主校验后对 catalog 的 `screen_instrument` 视图执行。
@@ -111,8 +111,9 @@ pnpm dev:web                                       # 重启 dsh web
   SELECT、只引用 `screen_instrument`，拒绝写操作/PRAGMA/ATTACH/参数/CTE。
 - 执行侧注入 `MAX_EXECUTION_TIME(15000)` 提示，结果按 2000 行截断；SQL 里的
   `ORDER BY` 决定写入顺序，分组最多落 60 条。
-- 生成的 SQL 随分组保存（`dynamic.sql`）。自动更新与手动刷新直接重跑它，不再调用
-  模型；问句、模型或 provider 变了才重新生成。SQL 过期/执行失败时回退到模型重写一次。
+- 问句与生成的 SQL 都随分组保存（`dynamic.prompt` / `dynamic.sql`）。每次进入这个
+  动态分组都会自动刷新一次：刷新前由模型决定直接重跑已保存的 SQL，还是按问句重新
+  生成；手动刷新走同一条路径。SQL 过期/执行失败时回退到模型重写一次。
 - 执行结果（行数、truncated、最多 50 行样本）会回给模型复核；复核可以只给名称/理由，
   也可以在结果明显不对时返回一条修正 SQL（仍走同一套校验）。
 - 模型会拿到 harness 的 `web_search` / `web_fetch` 工具（`ctx.web`）。缺字段（PE/EPS/行业）、
@@ -127,16 +128,13 @@ pnpm dev:web                                       # 重启 dsh web
   `price` 等数值列来自 provider 的目录快照，可能为空；SQL 比较天然排除 NULL。
 - 结果是普通 membership（`origin: 'dynamic'`），刷新只替换该分组的 items；不会伪造
   行情，也不合成跨市场标的。
-- 动态分组元数据（prompt/provider/model/sql/autoRefresh/intervalSec/lastRunAt/
-  lastStatus）存在当前工作区的 `.dsh/invest/watchlist.json` 的 group 上；刷新/自动
-  更新会原子写回。
+- 动态分组元数据（prompt/provider/model/sql/lastRunAt/lastStatus）存在当前工作区的
+  `.dsh/invest/watchlist.json` 的 group 上；刷新会原子写回。
 - 新建/刷新时弹窗显示「正在生成筛选条件 → 完成」。
-- 表格上方显示「上次更新」与刷新按钮；自动更新由 host 把每个动态分组注册成 core 的
-  定时任务（`ctx.investSchedule.define`），面板关掉也照常到点运行。这些任务以
-  owner `dsh-invest-watchlist` 出现在「我的 → 自动化任务」的内置分节，可查看下次时点与
-  上次结果。
+- 表格上方显示「上次更新」与刷新按钮；每次进入动态分组时自动刷新一次，不再有后台
+  定时任务，也不出现在「我的 → 自动化任务」里。
 - 切到动态分组后，工具栏的「+」（手动加票）不允许用，同一位置换成「动态分组设置」：打开同一
-  份表单的编辑模式（问句/名称/模型/自动更新），窄屏仍是页面栈整页。分组栏末尾的新建分组
+  份表单的编辑模式（问句/名称/模型），窄屏仍是页面栈整页。分组栏末尾的新建分组
   菜单不受影响。
 - 模型调用或 SQL 失败时**不会**留下一个空分组（新建失败直接报错）；已存在的分组会记录
   `lastStatus: 'error'` 与可读原因。

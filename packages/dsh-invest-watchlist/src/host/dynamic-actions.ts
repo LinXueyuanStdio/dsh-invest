@@ -11,6 +11,7 @@ import type { ActionRegistry, InvestAction } from 'dsh-invest';
 import type { WatchlistGroup } from 'dsh-invest/client/service';
 import { scopeOfContext } from './actions.ts';
 import {
+  refreshDynamic,
   runDynamic,
   type DynamicHostDeps,
   type DynamicOutcome,
@@ -33,8 +34,6 @@ function codedError(code: 'bad-args', message: string): Error & { code: 'bad-arg
 
 const MAX_PROMPT = 4_000;
 const MAX_NAME = 32;
-const MIN_INTERVAL = 60;
-const MAX_INTERVAL = 30 * 86_400;
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -44,12 +43,6 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
-}
-
-function integerOf(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value)
-    ? value
-    : undefined;
 }
 
 /** 动作返回的紧凑结果。 */
@@ -126,8 +119,6 @@ export function createDynamicActions(options: DynamicActionOptions): InvestActio
       properties: {
         prompt: { type: 'string', description: '自然语言筛选问句，例如「成交额前 20 的 A 股」' },
         name: { type: 'string', description: '分组名；省略时用模型生成的名字' },
-        autoRefresh: { type: 'boolean', description: '是否按周期自动刷新，默认 false' },
-        intervalSec: { type: 'integer', minimum: MIN_INTERVAL, maximum: MAX_INTERVAL, description: '自动刷新周期（秒），默认 3600' },
         provider: { type: 'string', description: '模型 provider；省略时用当前会话模型' },
         model: { type: 'string', description: '模型 id；省略时用当前会话模型' },
       },
@@ -136,8 +127,8 @@ export function createDynamicActions(options: DynamicActionOptions): InvestActio
     idempotency: 'mutable',
     timeoutMs: 180_000,
     examples: [
-      { prompt: '成交额前 20 的 A 股', autoRefresh: false },
-      { prompt: '币安现货里代号含 BTC/ETH 的标的', autoRefresh: true, intervalSec: 300 },
+      { prompt: '成交额前 20 的 A 股' },
+      { prompt: '币安现货里代号含 BTC/ETH 的标的' },
     ],
     errors: ['bad-args', 'timeout', 'script-error'],
     links: ['watchlist.list', 'watchlist.dynamic.run'],
@@ -150,24 +141,11 @@ export function createDynamicActions(options: DynamicActionOptions): InvestActio
       }
       const name = textOf(input['name']);
       if (name.length > MAX_NAME) throw codedError('bad-args', `name 不超过 ${String(MAX_NAME)} 字符`);
-      const autoRefresh = input['autoRefresh'];
-      if (autoRefresh !== undefined && typeof autoRefresh !== 'boolean') {
-        throw codedError('bad-args', 'autoRefresh 必须是布尔值');
-      }
-      const intervalSec = input['intervalSec'];
-      if (intervalSec !== undefined) {
-        const value = integerOf(intervalSec);
-        if (value === undefined || value < MIN_INTERVAL || value > MAX_INTERVAL) {
-          throw codedError('bad-args', `intervalSec 必须是 ${String(MIN_INTERVAL)}–${String(MAX_INTERVAL)} 的整数`);
-        }
-      }
       const model = resolveModel(input);
       const runInput: DynamicRunInput = {
         prompt,
         provider: model.provider,
         model: model.model,
-        autoRefresh: autoRefresh === true,
-        intervalSec: intervalSec === undefined ? 3_600 : integerOf(intervalSec) as number,
         ...(name === '' ? {} : { name }),
       };
       const result = await runDynamic(
@@ -186,7 +164,7 @@ export function createDynamicActions(options: DynamicActionOptions): InvestActio
   const run: InvestAction = {
     name: 'watchlist.dynamic.run',
     side: 'host',
-    title: '刷新动态分组（重跑已保存的 SQL，不再调模型）',
+    title: '刷新动态分组（模型决定重跑已保存的 SQL，还是按问句重新生成）',
     args: {
       type: 'object',
       required: ['groupId'],
@@ -209,21 +187,12 @@ export function createDynamicActions(options: DynamicActionOptions): InvestActio
       const read = await options.deps.service.get(scope);
       if (!read.ok) throw codedError('bad-args', read.message);
       const group = read.document.groups.find((one) => one.id === groupId);
-      const dynamic = group?.dynamic;
       if (group === undefined) throw codedError('bad-args', `分组不存在：${groupId}`);
-      if (dynamic === undefined) throw codedError('bad-args', `分组不是动态分组：${group.name}`);
-      const result = await runDynamic(
+      if (group.dynamic === undefined) throw codedError('bad-args', `分组不是动态分组：${group.name}`);
+      const result = await refreshDynamic(
         options.deps,
         scope,
-        {
-          prompt: dynamic.prompt,
-          provider: dynamic.provider,
-          model: dynamic.model,
-          autoRefresh: dynamic.autoRefresh,
-          intervalSec: dynamic.intervalSec,
-          groupId,
-        },
-        groupId,
+        { groupId },
         { persistResult: true },
       );
       const updated = result.document.groups.find((one) => one.id === groupId);

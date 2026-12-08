@@ -55,8 +55,6 @@ test.describe('动态分组 web 工具', () => {
       prompt: '市盈率最低的 20 只 A 股',
       provider: model!.provider,
       model: model!.id,
-      autoRefresh: false,
-      intervalSec: 3_600,
     });
     const group = response.body.document?.groups?.find((one) => one.id === response.body.groupId);
     const itemCount = response.body.document?.items?.filter((item) => item.groupId === response.body.groupId).length;

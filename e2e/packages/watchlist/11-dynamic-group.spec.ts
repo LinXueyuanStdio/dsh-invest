@@ -20,7 +20,6 @@ const DYNAMIC_DOC = {
       id: 'g-dyn', name: '成交额前 5', parentId: null, order: 1,
       dynamic: {
         prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
-        autoRefresh: false, intervalSec: 3600,
       },
     },
   ],
@@ -68,7 +67,7 @@ test.describe('US-11 动态分组入口', () => {
     // 等淡入结束再截图:宿主的 Modal 有 120ms 的入场动画,抢在中间会拍成半透明。
     await expect(dialog).toHaveCSS('opacity', '1');
     await expect(dialog.getByTestId('dynamic-prompt')).toBeVisible();
-    // 数据源选择已经删掉：表单只有问句/名称/模型/自动更新。
+    // 数据源选择已经删掉：表单只有问句/名称/模型。
     await expect(dialog.getByTestId('dynamic-sources')).toHaveCount(0);
     await expect(dialog.getByTestId('dynamic-name')).toBeVisible();
     await expect(dialog.getByTestId('dynamic-model')).toBeVisible();
@@ -80,9 +79,9 @@ test.describe('US-11 动态分组入口', () => {
     if (await model.isDisabled()) {
       await expect(model).toContainText(/没有可用模型|No host model available/);
     }
-    // 自动更新是宿主的开关;关着时周期不可选。
-    await expect(dialog.getByRole('switch')).toBeVisible();
-    await expect(dialog.getByTestId('dynamic-interval')).toBeDisabled();
+    // 自动更新已经移除：每次进入动态分组时自动刷新。
+    await expect(dialog.getByRole('switch')).toHaveCount(0);
+    await expect(dialog.getByTestId('dynamic-interval')).toHaveCount(0);
     await expect(dialog.getByTestId('dynamic-progress')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('us11-dynamic-dialog.png') });
   });
@@ -111,7 +110,6 @@ test.describe('US-11 动态分组入口', () => {
       // 滚到底:运行设置与主操作都完整露出来,页面本身不横向溢出。
       const scrollBody = page.locator('.dsh-invest-page-stack-body');
       await scrollBody.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-      await expect(page.getByTestId('dynamic-interval')).toBeInViewport({ ratio: 1 });
       await expect(page.getByTestId('dynamic-create')).toBeInViewport();
       expect(await scrollBody.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
       await page.screenshot({ path: testInfo.outputPath('us11-dynamic-page-390-bottom.png') });
@@ -121,7 +119,6 @@ test.describe('US-11 动态分组入口', () => {
       await scrollBody.evaluate((element) => { element.scrollTop = element.scrollHeight; });
       expect(await scrollBody.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
       await expect(page.getByTestId('dynamic-create')).toBeInViewport();
-      await expect(page.getByTestId('dynamic-interval')).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: testInfo.outputPath('us11-dynamic-page-320.png') });
 
       await page.getByRole('button', { name: /返回|Back/ }).click();

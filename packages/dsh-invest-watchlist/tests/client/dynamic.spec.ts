@@ -2,7 +2,7 @@
  * 动态分组 wire 层：模型默认项、创建/刷新、错误消息。
  */
 import { describe, expect, it, vi } from 'vitest';
-import { createDynamicApi, inputFromDynamic } from '../../src/client/dynamic.ts';
+import { createDynamicApi } from '../../src/client/dynamic.ts';
 import type { FetchInitLike, FetchResponseLike } from '../../src/client/api.ts';
 
 function response(status: number, body: unknown): FetchResponseLike {
@@ -20,9 +20,8 @@ function fakeFetch(handler: (url: string, init?: FetchInitLike) => FetchResponse
   };
 }
 
-const INPUT = {
+const CREATE_INPUT = {
   prompt: 'p', provider: 'deepseek-account', model: 'deepseek-flash',
-  autoRefresh: false, intervalSec: 3600,
 };
 
 describe('动态 API', () => {
@@ -59,13 +58,15 @@ describe('动态 API', () => {
   it('create/run 返回 groupId;缺 groupId 视为失败', async () => {
     const fetch = fakeFetch((url) => response(200, { groupId: url.endsWith('/create') ? 'g-new' : 'g-old' }));
     const api = createDynamicApi({ fetcher: fetch.fetcher });
-    expect(await api.create(INPUT)).toEqual({ ok: true, groupId: 'g-new' });
-    expect(await api.run({ ...INPUT, groupId: 'g-old' })).toEqual({ ok: true, groupId: 'g-old' });
+    expect(await api.create(CREATE_INPUT)).toEqual({ ok: true, groupId: 'g-new' });
+    expect(await api.run({ groupId: 'g-old' })).toEqual({ ok: true, groupId: 'g-old' });
     expect(fetch.calls[0]?.init?.method).toBe('POST');
     expect(fetch.calls[0]?.init?.body).toContain('"prompt":"p"');
+    // 刷新只发 groupId；重跑 SQL 还是按问句重写由宿主让模型决定。
+    expect(fetch.calls[1]?.init?.body).toBe('{"groupId":"g-old"}');
 
     const missing = fakeFetch(() => response(200, {}));
-    expect(await createDynamicApi({ fetcher: missing.fetcher }).create(INPUT)).toEqual({
+    expect(await createDynamicApi({ fetcher: missing.fetcher }).create(CREATE_INPUT)).toEqual({
       ok: false, message: '创建结果缺少 groupId',
     });
   });
@@ -76,12 +77,12 @@ describe('动态 API', () => {
       outcome: { rowCount: 60, truncated: false, csvPath: '/tmp/dsh-invest/dynamic/a.csv' },
     }));
     const api = createDynamicApi({ fetcher: fetch.fetcher });
-    expect(await api.create(INPUT)).toEqual({
+    expect(await api.create(CREATE_INPUT)).toEqual({
       ok: true,
       groupId: 'g-new',
       outcome: { rowCount: 60, truncated: false, csvPath: '/tmp/dsh-invest/dynamic/a.csv' },
     });
-    expect(await api.run({ ...INPUT, groupId: 'g-new' })).toMatchObject({
+    expect(await api.run({ groupId: 'g-new' })).toMatchObject({
       ok: true,
       outcome: { rowCount: 60, csvPath: '/tmp/dsh-invest/dynamic/a.csv' },
     });
@@ -94,11 +95,11 @@ describe('动态 API', () => {
     expect(fetch.calls[0]?.url).toBe('/dsh-invest-watchlist/dynamic/models?scope=global');
   });
 
-  it('inputFromDynamic 保留 prompt/模型/周期', () => {
-    const input = inputFromDynamic({
-      prompt: 'p', provider: 'a', model: 'm', autoRefresh: true, intervalSec: 900,
-    });
-    expect(input).toMatchObject({ prompt: 'p', provider: 'a', model: 'm', autoRefresh: true, intervalSec: 900 });
+  it('手动刷新可以要求落完整结果', async () => {
+    const fetch = fakeFetch(() => response(200, { groupId: 'g-old' }));
+    const api = createDynamicApi({ fetcher: fetch.fetcher });
+    await api.run({ groupId: 'g-old', persistResult: true });
+    expect(fetch.calls[0]?.init?.body).toBe('{"groupId":"g-old","persistResult":true}');
   });
 
 });

@@ -8,22 +8,18 @@
  * @module dsh-invest-watchlist
  */
 
-import type { InvestScheduleService } from 'dsh-invest';
-import type { WatchlistHostService, WatchlistScope } from 'dsh-invest/client/service';
+import type { WatchlistHostService } from 'dsh-invest/client/service';
 import { resolvePrefs, type ConfigInput, type WatchlistPrefs } from './config.ts';
 import {
   actionRegistryOf,
   registerWatchlistActions,
   watchlistServiceOf,
 } from './host/actions.ts';
-import { driveDynamicGroups } from './host/dynamic-schedule.ts';
 import type { WebLike } from './host/web-tools.ts';
 import { registerDynamicActions } from './host/dynamic-actions.ts';
 import {
   DYNAMIC_PREFIX,
   handleDynamicRoute,
-  runDynamic,
-  scopeFor,
   type CatalogLike,
   type DynamicHostDeps,
   type DynamicRequestLike,
@@ -82,8 +78,6 @@ function logOf(ctx: { logger?: unknown }): { warn(message: string): void; info(m
 export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const log = logOf(ctx);
   const prefs: WatchlistPrefs = resolvePrefs(config);
-  /** 动态分组排期在宿主半；路由发现新工作区时把作用域补给它。 */
-  let trackDynamicScope: ((scope: WatchlistScope) => void) | undefined;
   /** harness 的 web 服务；晚到/缺席都不影响动态分组本身，只少 web 工具。 */
   let webRef: WebLike | undefined;
   // host 半目前只持有偏好;effect 先立住「卸载时清干净」的形状,后面往里加东西
@@ -160,15 +154,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const dispose = webServer.register({
       kind: 'prefix',
       path: DYNAMIC_PREFIX,
-      handler: (req, res) => {
-        // 工作区可能晚于插件启动才出现；记下它，后台排期才有作用域可订阅。
-        try {
-          trackDynamicScope?.(scopeFor(req, deps.sessions));
-        } catch {
-          // 作用域解析失败由路由自己回 400。
-        }
-        return handleDynamicRoute(req, res, deps);
-      },
+      handler: (req, res) => handleDynamicRoute(req, res, deps),
     });
     log.info(`已注册 ${DYNAMIC_PREFIX}/dynamic/*`);
     return typeof dispose === 'function' ? dispose : undefined;
@@ -252,51 +238,4 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     },
   );
 
-  ctx.inject(
-    ['investWatchlists', 'investSchedule', 'workspaceRegistry', 'llm', 'investMarket'],
-    (injected) => {
-      const service = watchlistServiceOf(injected.get('investWatchlists'));
-      const scheduler = injected.get('investSchedule') as InvestScheduleService | undefined;
-      if (service === undefined || scheduler === undefined) {
-        log.info('investWatchlists/investSchedule 未就绪,动态分组未接入 core 调度。');
-        return;
-      }
-      try {
-        const workspaces = injected.get('workspaceRegistry') as {
-          list?(): readonly { readonly path?: unknown }[];
-        } | undefined;
-        const deps = runDepsOf(injected, service);
-        const runGroup = async (scope: WatchlistScope, groupId: string): Promise<void> => {
-          const read = await service.get(scope);
-          if (!read.ok) throw new Error(read.message ?? read.code);
-          const group = read.document.groups.find((one) => one.id === groupId);
-          const dynamic = group?.dynamic;
-          if (dynamic === undefined) throw new Error('动态分组已不存在');
-          await runDynamic(deps, scope, {
-            prompt: dynamic.prompt,
-            provider: dynamic.provider,
-            model: dynamic.model,
-            autoRefresh: dynamic.autoRefresh,
-            intervalSec: dynamic.intervalSec,
-            groupId,
-          }, groupId);
-        };
-        const schedules = driveDynamicGroups({
-          service,
-          scheduler,
-          runGroup,
-          workspaces,
-          warn: (message) => { log.warn(message); },
-        });
-        trackDynamicScope = schedules.track;
-        return () => {
-          trackDynamicScope = undefined;
-          schedules.dispose();
-        };
-      } catch (error) {
-        log.warn(`动态分组排期注册失败:${error instanceof Error ? error.message : String(error)}`);
-        return;
-      }
-    },
-  );
 }

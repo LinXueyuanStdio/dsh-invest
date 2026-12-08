@@ -30,7 +30,7 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
           id: 'g-trend', name: '趋势', parentId: null, order: 1, color: 'blue',
           dynamic: {
             prompt: '成交额前 5', provider: 'deepseek-account', model: 'deepseek-flash',
-            sources: ['binance'], autoRefresh: false, intervalSec: 3600, lastStatus: 'ok',
+            sources: ['binance'], lastStatus: 'ok',
           },
         },
       ],

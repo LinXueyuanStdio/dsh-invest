@@ -1,15 +1,15 @@
 /**
- * 用户故事 12：真实模型调用 + 周期自动刷新。
+ * 用户故事 12：真实模型调用 + 进入动态分组自动刷新。
  *
  * 这个用例**必须**有宿主模型凭据：
  *   DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 \
  *   DSH_E2E_PATH=e2e/packages/watchlist/12-dynamic-model-cycle.spec.ts pnpm run e2e:run
  *
- * 它先用真实模型把一个问句翻译成 SQL 并创建分组，再把 intervalSec 改成 60、
- * lastRunAt 拨到过期，证明自动更新会重跑 SQL；手动刷新也走同一条路径。
+ * 它先用真实模型把一个问句翻译成 SQL 并创建分组，再离开/重新进入这个分组，
+ * 证明每次进入都会自动刷新一次；手动刷新也走同一条路径。
  */
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openWatchlist, surface } from '../../support/watchlist.ts';
@@ -20,8 +20,6 @@ interface Doc {
     name: string;
     dynamic?: {
       lastRunAt?: number;
-      intervalSec?: number;
-      autoRefresh?: boolean;
       lastStatus?: string;
       sql?: string;
     };
@@ -51,7 +49,7 @@ test.describe('US-12 动态分组模型与周期更新', () => {
   test.skip(process.env.DSH_E2E_REAL_MODEL !== '1', '需要真实模型凭据;设置 DSH_E2E_REAL_MODEL=1');
   test.setTimeout(260_000);
 
-  test('真实模型创建分组;周期到期自动跑一次;手动刷新再跑一次', async ({ page }, testInfo) => {
+  test('真实模型创建分组;进入分组自动跑一次;手动刷新再跑一次', async ({ page }, testInfo) => {
     await openWatchlist(page);
     const panel = surface(page);
     // 新 HOME 的目录是后台预热的；先等 Binance 现货有行，再让模型生成的 SQL 去查。
@@ -80,9 +78,6 @@ test.describe('US-12 动态分组模型与周期更新', () => {
       await menu.getByRole('menuitem').first().click();
     }
     await expect(page.getByTestId('dynamic-create')).toBeEnabled({ timeout: 60_000 });
-    const auto = dialog.getByRole('switch');
-    if (await auto.getAttribute('aria-checked') !== 'true') await auto.click();
-    await expect(auto).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('dynamic-create').click();
     await expect(dialog).toBeHidden({ timeout: 120_000 });
 
@@ -95,24 +90,14 @@ test.describe('US-12 动态分组模型与周期更新', () => {
     expect(group!.dynamic?.sql).toContain('screen_instrument');
     expect(afterCreate.items.filter((item) => item.groupId === group!.id).length).toBeGreaterThan(0);
 
-    // 2. 把周期改成 60 秒、lastRunAt 拨到 2 分钟前；打开面板时应立即自动跑一次。
-    const scheduledAt = Date.now() - 120_000;
-    const doc = readDoc();
-    const target = doc.groups.find((one) => one.id === group!.id)!;
-    target.dynamic = {
-      ...target.dynamic,
-      autoRefresh: true,
-      intervalSec: 60,
-      lastRunAt: scheduledAt,
-    };
-    writeFileSync(workspaceFile(), `${JSON.stringify(doc, null, 2)}\n`);
-
-    await openWatchlist(page);
+    // 2. 离开再重新进入:进入动态分组时应自动刷新一次。
+    const afterCreate = readDoc().groups.find((one) => one.id === group!.id)?.dynamic?.lastRunAt ?? 0;
+    await panel.getByTestId('group-tab-all').click();
     await chooseDynamic(page, group!.id);
     await expect.poll(() => readDoc().groups.find((one) => one.id === group!.id)?.dynamic?.lastRunAt ?? 0, {
       timeout: 90_000,
       intervals: [1_000],
-    }).toBeGreaterThan(scheduledAt);
+    }).toBeGreaterThan(afterCreate);
     await expect(panel.getByTestId('dynamic-refresh')).toBeEnabled({ timeout: 90_000 });
 
     // 3. 手动刷新也必须真的再调一次模型。
