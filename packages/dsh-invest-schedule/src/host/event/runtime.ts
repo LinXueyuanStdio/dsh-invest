@@ -522,7 +522,7 @@ export class EventWatchRuntime {
           id: messageId,
           role: 'user',
           content: [{ type: 'text', text: this.promptOf(spec, candidate) }],
-          source: { kind: 'dsh-invest.event-alert', alertId: hitId },
+          source: { kind: 'dsh-invest.event-alert', hitId },
         };
       },
     }, this.options.delivery);

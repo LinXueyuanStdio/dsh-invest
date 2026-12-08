@@ -50,7 +50,7 @@ export const eventSubjectSchema = z.object({
 
 /** 一条订阅。 */
 export const eventWatchSpecSchema = z.object({
-  /** 提醒标题；同时是宿主投递任务的标题前缀。 */
+  /** 提醒标题；投递正文的第一行。 */
   title: text(120),
   /** 结构化标的；事件源可以只用 query（例如全市场公告检索）。 */
   subjects: z.array(eventSubjectSchema).max(50).optional(),

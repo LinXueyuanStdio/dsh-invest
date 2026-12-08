@@ -74,7 +74,7 @@ export function targetStateLabel(state: TargetState, t: Translate): string | und
 function useTargetOptions(
   ids: readonly string[],
   catalog: SessionCatalog,
-): { options: readonly TargetOption[]; refresh: () => void } {
+): { options: readonly TargetOption[]; refresh: () => void; loaded: boolean } {
   const snapshot = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot, catalog.getSnapshot);
   const [roster, setRoster] = useState<readonly AgentSessionInfo[] | undefined>();
   const [tick, setTick] = useState(0);
@@ -102,12 +102,21 @@ function useTargetOptions(
       });
   }, [ids, roster, snapshot]);
 
-  return { options, refresh: () => { setTick((value) => value + 1); } };
+  return {
+    options,
+    refresh: () => { setTick((value) => value + 1); },
+    loaded: roster !== undefined,
+  };
 }
 
 /** 状态徽章。 */
-function StateBadge({ option, t }: { readonly option: TargetOption; readonly t: Translate }): ReactElement | null {
-  const label = targetStateLabel(option.state, t);
+function StateBadge(props: {
+  readonly option: TargetOption;
+  readonly t: Translate;
+  readonly loaded: boolean;
+}): ReactElement | null {
+  const { option, t, loaded } = props;
+  const label = loaded ? targetStateLabel(option.state, t) : undefined;
   return (
     <>
       {option.subagent && <span className="dsh-invest-schedule-target-tag" data-tone="muted">{t('sessionTargets.subagent')}</span>}
@@ -125,7 +134,7 @@ function StateBadge({ option, t }: { readonly option: TargetOption; readonly t: 
  */
 export function SessionTargets(props: SessionTargetsProps): ReactElement {
   const { ids, catalog, t, readOnly = false, compact = false, onChange } = props;
-  const { options, refresh } = useTargetOptions(ids, catalog);
+  const { options, refresh, loaded } = useTargetOptions(ids, catalog);
   const [open, setOpen] = useState(false);
   const selected = useMemo(() => {
     const byId = new Map(options.map((one) => [one.id, one]));
@@ -152,7 +161,6 @@ export function SessionTargets(props: SessionTargetsProps): ReactElement {
               >{open ? t('sessionTargets.done') : t('sessionTargets.pick')}</button>
             )}
           </div>
-          <span className="dsh-invest-schedule-note">{t('sessionTargets.hint')}</span>
         </>
       )}
       {selected.length === 0 ? (
@@ -162,7 +170,7 @@ export function SessionTargets(props: SessionTargetsProps): ReactElement {
           {selected.map((option) => (
             <span key={option.id} className="dsh-invest-schedule-target-chip" data-state={option.state} data-testid={`session-target-${option.id}`}>
               <span className="dsh-invest-schedule-target-title">{option.title}</span>
-              <StateBadge option={option} t={t} />
+              <StateBadge option={option} t={t} loaded={loaded} />
               {!readOnly && onChange !== undefined && (
                 <button
                   type="button"
@@ -191,7 +199,7 @@ export function SessionTargets(props: SessionTargetsProps): ReactElement {
             >
               <span className="dsh-invest-schedule-target-title">{option.title}</span>
               <span className="dsh-invest-schedule-target-id">{option.id}</span>
-              <StateBadge option={option} t={t} />
+              <StateBadge option={option} t={t} loaded={loaded} />
             </button>
           ))}
         </div>

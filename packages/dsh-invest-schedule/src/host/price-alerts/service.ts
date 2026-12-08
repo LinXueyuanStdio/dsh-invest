@@ -660,7 +660,7 @@ export class PriceAlertService {
         id: messageId,
         role: 'user',
         content: [{ type: 'text', text: promptOf(record, bar) }],
-        source: { kind: 'dsh-invest.price-alert', alertId: id },
+        source: { kind: 'dsh-invest.price-alert', alertId: id, hitId },
       }),
     }, this.options.delivery);
     const hit: PriceHit = priceHitSchema.parse({

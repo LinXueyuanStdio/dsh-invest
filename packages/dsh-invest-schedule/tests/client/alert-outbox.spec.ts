@@ -104,7 +104,7 @@ describe('startAlertOutbox', () => {
         id: 'alert-1',
         title: 'BTC 上破',
         rule: { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m', direction: 'above', level: 100 },
-        deliveries: [],
+        agentSessionIds: [],
         enabled: true,
         createdAt,
         updatedAt: createdAt,

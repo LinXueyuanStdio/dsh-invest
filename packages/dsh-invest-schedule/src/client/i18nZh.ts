@@ -135,7 +135,6 @@ export const DICT_ZH = {
   'error.load': '读取失败：{message}',
 
   'sessionTargets.title': '投递会话',
-  'sessionTargets.hint': '留空只记录命中；离线与已归档会话不会被投递或唤醒。',
   'sessionTargets.empty': '还没有选择会话',
   'sessionTargets.pick': '选择会话',
   'sessionTargets.done': '完成',
