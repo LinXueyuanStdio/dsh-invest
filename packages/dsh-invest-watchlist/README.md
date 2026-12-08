@@ -115,6 +115,10 @@ pnpm dev:web                                       # 重启 dsh web
   模型；问句、模型或 provider 变了才重新生成。SQL 过期/执行失败时回退到模型重写一次。
 - 执行结果（行数、truncated、最多 50 行样本）会回给模型复核；复核可以只给名称/理由，
   也可以在结果明显不对时返回一条修正 SQL（仍走同一套校验）。
+- 模型会拿到 harness 的 `web_search` / `web_fetch` 工具（`ctx.web`）。缺字段（PE/EPS/行业）、
+  空市场或需要当前名单时，先搜网页再把 ticker/name 名单映射回 `screen_instrument`；
+  网页只提供选择集合，价格与行情仍来自目录，`reason` 里引用来源 URL。web 服务缺席时
+  自动退回纯目录生成。
 - 结果超过 50 行或触到 2000 行上限时，完整行会写成临时 CSV
   （`<tmp>/dsh-invest/dynamic/screen-*.csv`）；模型拿到 `csvPath`、`rowCount`、
   `truncated` 与 5 行样本，客户端在创建/手动刷新后用 toast 提示路径与行数。

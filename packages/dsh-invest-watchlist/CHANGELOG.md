@@ -7,7 +7,7 @@
   末尾的新建分组菜单不受影响。
 - **第二行图标间距恢复一致**：行模式按钮不再比单图标宽一档（旧的 42/56px 是给已经移除的
   展开箭头留位），工具栏里所有图标按钮同宽同距。
-- **动态分组迁移到 text2sql**：问句由宿主模型翻译成一条只读 SELECT，直接查 catalog 的 `screen_instrument`；不再有「选数据源」这一步。SQL 经 AST（`node-sql-parser`）+ 正则两层校验：只允许单条 SELECT、只引用 `screen_instrument`、拒绝写操作/PRAGMA/ATTACH/参数/CTE；执行时另有 SQLite authorizer 兜底。宿主注入 `MAX_EXECUTION_TIME(15000)`，结果按 2000 行截断；生成的 SQL 随分组保存，自动/手动刷新只重跑 SQL。执行结果（行数、truncated、样本行）回给模型复核，复核可返回修正 SQL；结果超过 50 行时把完整行落成临时 CSV，模型与客户端提示文件路径与总行数。
+- **动态分组迁移到 text2sql**：问句由宿主模型翻译成一条只读 SELECT，直接查 catalog 的 `screen_instrument`；不再有「选数据源」这一步。SQL 经 AST（`node-sql-parser`）+ 正则两层校验：只允许单条 SELECT、只引用 `screen_instrument`、拒绝写操作/PRAGMA/ATTACH/参数/CTE；执行时另有 SQLite authorizer 兜底。宿主注入 `MAX_EXECUTION_TIME(15000)`，结果按 2000 行截断；生成的 SQL 随分组保存，自动/手动刷新只重跑 SQL。执行结果（行数、truncated、样本行）回给模型复核，复核可返回修正 SQL；结果超过 50 行时把完整行落成临时 CSV，模型与客户端提示文件路径与总行数。 模型还可调用 harness 的 `web_search` / `web_fetch`：缺字段或空市场时先用网页名单确定 ticker/name，再查 catalog，并在理由里引用来源。
 - **动态分组表单的密度再压一档**：分区间距 18→14，字段与运行设置一起收紧；问句默认四行，输入、下拉与页脚按钮统一到 32px 一档；窄档问句 96px，390px 一屏能看完整张表单。
 - **新建动态分组的表单重排**：选股问句放到最前（示例做成可点标签），名称收成一行；模型/周期改用宿主的 `Menu`，自动更新改用 `Switch`；读取模型与生成的进度、错误移到页脚常驻，读取失败可就地重试。弹窗加宽到 680px，窄屏整页共用同一份表单。
 
