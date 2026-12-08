@@ -16,13 +16,15 @@ export function ashareCodeOf(raw: string): string | undefined {
 }
 
 /** 科创板：688/689 开头。 */
-export function isStarMarket(code: string): boolean {
-  return /^68[89]\d{3}$/.test(code);
+export function isStarMarket(raw: string): boolean {
+  const code = ashareCodeOf(raw);
+  return code !== undefined && /^68[89]\d{3}$/.test(code);
 }
 
 /** 创业板：300/301 开头。 */
-export function isChiNext(code: string): boolean {
-  return /^(?:300|301)\d{3}$/.test(code);
+export function isChiNext(raw: string): boolean {
+  const code = ashareCodeOf(raw);
+  return code !== undefined && /^(?:300|301)\d{3}$/.test(code);
 }
 
 /**
@@ -30,8 +32,8 @@ export function isChiNext(code: string): boolean {
  *
  * 主板/创业板/北交所仍是 100 股整手，返回 undefined 让执行器用默认值。
  */
-export function starQuantityRuleOf(code: string): { readonly minQty: number; readonly stepSize: number } | undefined {
-  return isStarMarket(code) ? { minQty: 200, stepSize: 1 } : undefined;
+export function starQuantityRuleOf(raw: string): { readonly minQty: number; readonly stepSize: number } | undefined {
+  return isStarMarket(raw) ? { minQty: 200, stepSize: 1 } : undefined;
 }
 
 /**
