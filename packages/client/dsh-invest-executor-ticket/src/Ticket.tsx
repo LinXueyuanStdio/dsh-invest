@@ -148,9 +148,9 @@ function currencyMark(unit: string): string {
 /** A 股涨跌停按板块：主板 10%、创业板/科创板 20%、北交所 30%。 */
 function priceLimitPctOf(model: TicketModel, instrument: string): { readonly up: number; readonly down: number } | undefined {
   if (model.priceLimitPct === undefined) return undefined;
-  if (model.priceUnit !== 'CNY' || model.quantityUnit !== 'lot') return model.priceLimitPct;
-  const code = displayInstrument(instrument).replace(/^(?:sh|sz|bj)/i, '');
-  if (/^(?:30|301|688|689)/.test(code)) return { up: 20, down: 20 };
+  if (model.priceUnit !== 'CNY') return model.priceLimitPct;
+  const code = displayInstrument(instrument).replace(/\D/g, '').slice(-6);
+  if (/^(?:30[01]|68[89])/.test(code)) return { up: 20, down: 20 };
   if (/^(?:4|8|92)/.test(code)) return { up: 30, down: 30 };
   return model.priceLimitPct;
 }
