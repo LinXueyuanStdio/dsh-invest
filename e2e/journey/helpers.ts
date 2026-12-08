@@ -103,7 +103,10 @@ export async function createStrategyViaWizard(page: Page, name: string): Promise
   // 第 2 步只有数据源，可以空着：策略不绑账户，执行时再定。
   await page.getByTestId('wizard-next').click();
 
-  await page.getByTestId('wizard-allowlist').fill('BTC/USDT');
+  // 白名单是结构化标的：venue / ticker 分开填，再加一条 chip。
+  await page.getByTestId('wizard-allowlist-venue').fill('binance');
+  await page.getByTestId('wizard-allowlist-ticker').fill('BTC/USDT');
+  await page.getByTestId('wizard-allowlist-add').click();
   await page.getByTestId('wizard-next').click();
 
   await expect(page.getByTestId('wizard-confirm-path')).toContainText('strategies/');

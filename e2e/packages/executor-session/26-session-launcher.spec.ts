@@ -31,7 +31,9 @@ async function createStrategy(page: import('@playwright/test').Page, name: strin
   const source = wizard.getByTestId('wizard-source-binance');
   if (await source.isVisible().catch(() => false)) await source.check();
   await wizard.getByTestId('wizard-next').click();
-  await wizard.getByTestId('wizard-allowlist').fill('BTC/USDT');
+  await wizard.getByTestId('wizard-allowlist-venue').fill('binance');
+  await wizard.getByTestId('wizard-allowlist-ticker').fill('BTC/USDT');
+  await wizard.getByTestId('wizard-allowlist-add').click();
   await wizard.getByTestId('wizard-next').click();
   await wizard.getByTestId('wizard-create').click();
   await expect(wizard).toBeHidden({ timeout: 30_000 });
