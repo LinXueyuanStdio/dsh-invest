@@ -134,11 +134,27 @@ test.describe('US-11 动态分组入口', () => {
       const restore = await seedDynamicGroup(page);
       try {
         const panel = await openDynamicGroup(page);
+        // 分组栏末尾的新建入口不动;工具栏的 + 换成这组定义的编辑入口。
+        await expect(panel.getByTestId('group-create')).toBeVisible();
         await expect(panel.getByTestId('batch-add-button')).toHaveCount(0);
-        await expect(panel.getByTestId('group-create')).toHaveCount(0);
-        const settings = panel.getByTestId('dynamic-settings');
+        const toolbar = panel.getByTestId('watchlist-toolbar');
+        const settings = toolbar.getByTestId('dynamic-settings');
         await expect(settings).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('us11-dynamic-toolbar-390.png') });
+
+        const boxes = await panel.evaluate((element) => {
+          const bar = element.querySelector('[data-testid="watchlist-toolbar"]')!;
+          return [...bar.querySelectorAll('.dsh-invest-watchlist-toolbar-anchor')]
+            .map((one) => one.getBoundingClientRect())
+            .filter((rect) => rect.width > 0)
+            .map((rect) => ({ left: rect.left, right: rect.right, width: rect.width }));
+        });
+        // 窄屏的图标按钮同一档宽度、相邻间距一致:第二行右侧没有多出来的空档。
+        expect(new Set(boxes.map((one) => one.width)).size).toBe(1);
+        for (let index = 2; index < boxes.length; index += 1) {
+          expect(boxes[index]!.left - boxes[index - 1]!.right)
+            .toBeCloseTo(boxes[1]!.left - boxes[0]!.right, 0);
+        }
 
         await settings.click();
         const stack = page.locator('[data-dsh-invest-page-stack]');
@@ -178,16 +194,23 @@ test.describe('US-11 动态分组入口', () => {
     });
   });
 
-  test('动态分组里 tablist 末尾的 + 换成动态分组设置', async ({ page }, testInfo) => {
+  test('动态分组里工具栏的 + 换成动态分组设置', async ({ page }, testInfo) => {
     const restore = await seedDynamicGroup(page);
     try {
       const panel = await openDynamicGroup(page);
-      // 手动加票与新建分组都不作用于这一组:留着 + 只会让人以为能加票。
+      // 分组栏末尾的 + 仍管新建分组;工具栏的 + 换成这组定义的编辑入口。
+      await expect(panel.getByTestId('group-create')).toBeVisible();
       await expect(panel.getByTestId('batch-add-button')).toHaveCount(0);
-      await expect(panel.getByTestId('group-create')).toHaveCount(0);
-      const settings = panel.getByTestId('dynamic-settings');
+      const toolbar = panel.getByTestId('watchlist-toolbar');
+      const settings = toolbar.getByTestId('dynamic-settings');
       await expect(settings).toBeVisible();
       await expect(settings).toHaveAccessibleName(/动态分组设置|Dynamic group settings/);
+      // 紧挨在「表格设置」与「更多」左边:仍在工具栏右侧那一簇里。
+      await expect(toolbar.getByTestId('table-settings-button')).toBeVisible();
+      // 第二行的图标按钮同一档宽度(行模式按钮不再比单图标宽),间距才匀。
+      const widths = await toolbar.evaluate((element) => [...element.querySelectorAll('button')]
+        .map((one) => one.getBoundingClientRect().width));
+      expect(new Set(widths).size).toBe(1);
       await page.screenshot({ path: testInfo.outputPath('us11-dynamic-toolbar.png') });
 
       await settings.click();
