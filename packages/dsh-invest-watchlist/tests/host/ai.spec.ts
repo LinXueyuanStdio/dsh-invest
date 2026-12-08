@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { instrumentRefKey } from 'dsh-invest/identity';
-import type { InvestAction } from 'dsh-invest';
+import type { ActionRegistry, InvestAction } from 'dsh-invest';
 import type {
   WatchlistAiColumn,
   WatchlistDocument,
@@ -17,7 +17,8 @@ import type {
   WatchlistQuote,
 } from 'dsh-invest/client/service';
 import { normalizeAiColumns } from '../../src/shared/ai.ts';
-import { createAiActions } from '../../src/host/ai/actions.ts';
+import { createAiActions, registerAiActions } from '../../src/host/ai/actions.ts';
+import { registerWatchlistActions } from '../../src/host/actions.ts';
 import { createAiService } from '../../src/host/ai/service.ts';
 import type { LlmLike } from '../../src/host/dynamic.ts';
 
@@ -390,5 +391,37 @@ describe('AI 刷新与落盘', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('AI 动作与基础 watchlist 动作共存', () => {
+  it('不重复登记 watchlist 分组说明,基础动作仍能整组注册', () => {
+    const names = new Set<string>();
+    const described = new Set<string>();
+    const registry = {
+      register: (action: InvestAction) => {
+        names.add(action.name);
+        return () => { names.delete(action.name); };
+      },
+      describe: (id: string) => {
+        if (described.has(id)) throw new Error(`动作说明: id '${id}' 已经注册过了`);
+        described.add(id);
+        return () => { described.delete(id); };
+      },
+    } as unknown as ActionRegistry;
+    const { service } = fakeService(docOf());
+    const { ai } = fakeAi();
+    const disposeAi = registerAiActions(registry, {
+      ai: ai as never,
+      service,
+      defaultModel: () => ({ provider: 'p', model: 'm' }),
+    });
+    const disposeBase = registerWatchlistActions(registry, service);
+    expect(names.has('watchlist.ai_columns.set')).toBe(true);
+    expect(names.has('watchlist.list')).toBe(true);
+    expect(names.has('watchlist.group.add')).toBe(true);
+    expect(described.has('watchlist')).toBe(true);
+    disposeBase();
+    disposeAi();
   });
 });

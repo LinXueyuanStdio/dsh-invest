@@ -694,7 +694,7 @@ export function watchlistServiceOf(value: unknown): WatchlistHostService | undef
 
 
 /** 旧核心没有 describe 时跳过工具描述说明。 */
-export function describeGroup(registry: ActionRegistry, id: string, text: string): (() => void) | undefined {
+function describeGroup(registry: ActionRegistry, id: string, text: string): (() => void) | undefined {
   const face = registry as { describe?: (id: string, text: string) => () => void };
   return typeof face.describe === 'function' ? face.describe(id, text) : undefined;
 }
