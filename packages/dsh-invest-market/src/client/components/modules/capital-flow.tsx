@@ -24,7 +24,12 @@ export function CapitalFlowList(props: {
   readonly closed: boolean;
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
-  const rows = useMemo(() => listOf(props.value.rows).map((row) => ({ ...row, target: aShareStockTargetOf(row) })), [props.value.rows]);
+  const rows = useMemo(() => listOf(props.value.rows).flatMap((row) => {
+    const net = row.mainNet ?? row.netAmount;
+    if (net === undefined) return [];
+    const pct = row.mainPct ?? row.netPct;
+    return [{ ...row, net, pct, target: aShareStockTargetOf(row) }];
+  }), [props.value.rows]);
   if (rows.length === 0) return <EmptyState t={props.t} closed={props.closed} />;
   return (
     <ul className="dsh-invest-market-rows">
@@ -34,10 +39,10 @@ export function CapitalFlowList(props: {
           rank={index + 1}
           name={row.name}
           code={row.ticker}
-          tone={toneOf(row.mainNet)}
-          primary={formatAmount(row.mainNet, props.locale)}
-          secondary={formatPct(row.mainPct)}
-          secondaryTone={toneOf(row.mainPct)}
+          tone={toneOf(row.net)}
+          primary={formatAmount(row.net, props.locale)}
+          secondary={row.pct === undefined ? undefined : formatPct(row.pct)}
+          secondaryTone={row.pct === undefined ? undefined : toneOf(row.pct)}
           {...(props.onOpenInstrument === undefined || row.target === undefined
             ? {}
             : {

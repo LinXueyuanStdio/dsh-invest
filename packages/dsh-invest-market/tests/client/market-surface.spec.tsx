@@ -58,10 +58,16 @@ const FRAMES: Record<string, unknown> = {
   },
   'market:breadth': { rising: 315, falling: 4953, flat: 25 },
   'tencent:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
+  'market:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
   'market:a-share-movers': { gainers: [], losers: [], netInflow: [], netOutflow: [], unavailable: [] },
   'eastmoney:hotspots': { industry: [], concept: [], unavailable: [] },
+  'market:hotspots': { industry: [], concept: [], unavailable: [] },
+  'market:hot-sectors': { rows: [] },
+  'market:capital-flow': { rows: [], basis: 'main' },
   'eastmoney:headlines': { items: [{ id: '1', title: '要闻', time: '2026-11-20 14:32:00', summary: '摘要' }] },
   'eastmoney:flash': { items: [{ id: '2', title: '快讯', time: '2026-11-20 14:31:00', summary: '' }] },
+  'market:headlines': { items: [{ id: '1', title: '要闻', time: '2026-11-20 14:32:00', summary: '摘要' }] },
+  'market:flash': { items: [{ id: '2', title: '快讯', time: '2026-11-20 14:31:00', summary: '' }] },
 };
 
 /** 挂行情页。 */

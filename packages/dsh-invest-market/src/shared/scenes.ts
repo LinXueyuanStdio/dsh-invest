@@ -18,10 +18,12 @@ import type { SceneDeclaration } from 'dsh-invest';
 import { BOARD_SCENES } from './board-scenes.ts';
 import { INSTRUMENT_SCENES } from './instrument-scenes.ts';
 import { LHB_SCENES } from './lhb-scene.ts';
+import { LIVE_SCENES } from './live-scenes.ts';
 import { LIMIT_UP_SCENES } from './limit-up-scene.ts';
 import { MARGIN_SCENES } from './margin-scene.ts';
 import { MOVERS_SCENES } from './movers-scene.ts';
 import { scenePath } from './scene-title.ts';
+import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
 
 /*
  * 载荷类型的公开面。定义就在这里（应用拥有契约）；`client/market-data` 转发它们，
@@ -106,22 +108,6 @@ export const SCENE_BREADTH = 'market:breadth';
 export const SCENE_CRYPTO_TOP = 'market:crypto-top';
 
 /** 校验结果。 */
-type Verdict = true | string;
-
-/** 普通对象。 */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** 有限数。 */
-function isNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-/** 非空字符串。 */
-function isText(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() !== '';
-}
 
 /** 首页/全球资产的快照。 */
 export function validateGlobal(data: unknown): Verdict {
@@ -236,4 +222,5 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...MARGIN_SCENES,
   ...LIMIT_UP_SCENES,
   ...MOVERS_SCENES,
+  ...LIVE_SCENES,
 ];

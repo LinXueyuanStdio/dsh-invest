@@ -12,7 +12,12 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { sinaDatasets } from './host/datasets.ts';
-import { homeSourceDatasets } from './host/home-sources.ts';
+import {
+  homeSourceDatasets,
+  marketCapitalFlowOf,
+  marketHotspotsConceptOf,
+  marketHotspotsIndustryOf,
+} from './host/home-sources.ts';
 import {
   SINA_A_SHARE_INFLOW_DATASET,
   SINA_A_SHARE_LOSERS_DATASET,
@@ -87,6 +92,13 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'home:hot-stocks', source: SINA_A_SHARE_MOVERS_DATASET, adapt: aShareGainersOf },
       { scene: 'home:hot-sectors', source: SINA_SECTOR_BOARDS_DATASET },
       { scene: 'home:capital-flow', source: SINA_A_SHARE_INFLOW_DATASET },
+      // 行情页原先直连的卡片：快讯 / 热点 / 资金流。
+      { scene: 'market:headlines', source: SINA_NEWS_ROLL_DATASET },
+      { scene: 'market:flash', source: SINA_NEWS_ROLL_DATASET },
+      { scene: 'market:hotspots', source: SINA_SECTOR_BOARDS_DATASET, adapt: marketHotspotsIndustryOf },
+      { scene: 'market:hotspots', source: SINA_CONCEPT_BOARDS_DATASET, adapt: marketHotspotsConceptOf },
+      { scene: 'market:hot-sectors', source: SINA_SECTOR_BOARDS_DATASET },
+      { scene: 'market:capital-flow', source: SINA_A_SHARE_INFLOW_DATASET, adapt: marketCapitalFlowOf },
       // 首页榜单：A 股跌幅与资金两榜（全单净额口径）、板块涨幅与行业热点。
       { scene: 'home:ranking:eastmoney.a-share-losers', source: SINA_A_SHARE_LOSERS_DATASET, adapt: losersOf },
       { scene: 'home:ranking:eastmoney.a-share-main-inflow', source: SINA_A_SHARE_INFLOW_DATASET },

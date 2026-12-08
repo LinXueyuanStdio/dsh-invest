@@ -364,6 +364,19 @@ export function apply(ctx: HostCtx): void {
             source: 'eastmoney:margin-trading',
             plugin: name,
           });
+          // 行情页原先直连的四组卡片：快讯 / 热点 / 成交额 / 资金流。
+          const liveSceneDispose = [
+            { scene: 'market:headlines', source: 'eastmoney:headlines' },
+            { scene: 'market:flash', source: 'eastmoney:flash' },
+            { scene: 'market:hotspots', source: 'eastmoney:hotspots' },
+            { scene: 'market:hot-sectors', source: 'eastmoney:hot-sectors' },
+            { scene: 'market:turnover', source: 'eastmoney:turnover' },
+            { scene: 'market:capital-flow', source: 'eastmoney:capital-flow' },
+          ].map((binding) => invest.provideSceneBinding!({
+            ...binding,
+            sceneVersion: 1,
+            plugin: name,
+          }));
           const homeCardDispose = [
             { scene: 'home:today', source: 'eastmoney:headlines' },
             { scene: 'home:hot-stocks', source: 'eastmoney:hot-stocks' },
@@ -392,6 +405,9 @@ export function apply(ctx: HostCtx): void {
             if (typeof worldHomeDispose === 'function') worldHomeDispose();
             if (typeof popularityDispose === 'function') popularityDispose();
             for (const dispose of convertibleHomeDispose) {
+              if (typeof dispose === 'function') dispose();
+            }
+            for (const dispose of liveSceneDispose) {
               if (typeof dispose === 'function') dispose();
             }
             for (const dispose of homeCardDispose) {

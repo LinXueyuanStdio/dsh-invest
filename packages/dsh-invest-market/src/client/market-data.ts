@@ -40,16 +40,9 @@ export type {
 // `shared/scenes.ts`（应用场景契约的公开面），这里只做转发，旧 import 不受影响。
 
 // ── tencent:turnover ───────────────────────────────────────────────────────
+// TurnoverDay / TurnoverPayload 在 `shared/live-scenes.ts`，这里只做转发。
 
-export interface TurnoverDay {
-  readonly date: string;
-  readonly amount: number;
-}
-
-export interface TurnoverPayload {
-  /** 近 N 个交易日的两市成交额，按日期升序。 */
-  readonly points: readonly TurnoverDay[];
-}
+export type { MarketTurnoverDay as TurnoverDay, MarketTurnoverPayload as TurnoverPayload } from '../shared/live-scenes.ts';
 
 // ── eastmoney:breadth ──────────────────────────────────────────────────────
 // MarketBreadth 在 `shared/scenes.ts`。
@@ -63,21 +56,13 @@ export type {
 } from '../shared/movers-scene.ts';
 
 // ── eastmoney:hotspots ─────────────────────────────────────────────────────
+// 行/载荷在 `shared/live-scenes.ts`，这里只做转发。
 
-export interface HotspotRow {
-  readonly code: string;
-  readonly name: string;
-  readonly changePct: number;
-  readonly price?: number;
-}
-
-export type HotspotGroup = 'industry' | 'concept';
-
-export interface HotspotsPayload {
-  readonly industry: readonly HotspotRow[];
-  readonly concept: readonly HotspotRow[];
-  readonly unavailable: readonly HotspotGroup[];
-}
+export type {
+  MarketHotspotGroup as HotspotGroup,
+  MarketHotspotRow as HotspotRow,
+  MarketHotspotsPayload as HotspotsPayload,
+} from '../shared/live-scenes.ts';
 
 // ── 海外快照（sina:hk / sina:us / sina:futures / sina:metals） ────────────
 
@@ -245,46 +230,20 @@ export interface OverseasMoversPayload {
 }
 
 // ── eastmoney:hot-sectors ─────────────────────────────────────────────────
+// 行/载荷在 `shared/live-scenes.ts`，这里只做转发。
 
-/** 热门板块的一行（东财行业板块涨幅榜）。 */
-export interface HotSectorRow {
-  /** 东财板块代码（`BK0475`），不是 6 位股票代码。 */
-  readonly code: string;
-  readonly name: string;
-  /** 涨跌幅（百分数）。 */
-  readonly changePct: number;
-  /** 领涨股名称；板块没有领涨股时不出现。 */
-  readonly leader?: string;
-  /** 主力净流入（元）；上游没有这一格时不出现。 */
-  readonly inflow?: number;
-}
-
-/** `eastmoney:hot-sectors` 的载荷。 */
-export interface HotSectorsPayload {
-  readonly rows: readonly HotSectorRow[];
-}
+export type {
+  MarketHotSectorRow as HotSectorRow,
+  MarketHotSectorsPayload as HotSectorsPayload,
+} from '../shared/live-scenes.ts';
 
 // ── eastmoney:capital-flow ────────────────────────────────────────────────
+// 行/载荷在 `shared/live-scenes.ts`，这里只做转发。
 
-/** 主力资金净流入榜的一行。 */
-export interface CapitalFlowRow {
-  /** 6 位 A 股代码。 */
-  readonly ticker: string;
-  readonly name: string;
-  /** 最新价（元）。 */
-  readonly price: number;
-  /** 涨跌幅（百分数）。 */
-  readonly changePct: number;
-  /** 主力净流入（元；净流出为负）。 */
-  readonly mainNet: number;
-  /** 主力净流入净占比（百分数；净流出为负）。 */
-  readonly mainPct: number;
-}
-
-/** `eastmoney:capital-flow` 的载荷。 */
-export interface CapitalFlowPayload {
-  readonly rows: readonly CapitalFlowRow[];
-}
+export type {
+  MarketCapitalFlowRow as CapitalFlowRow,
+  MarketCapitalFlowPayload as CapitalFlowPayload,
+} from '../shared/live-scenes.ts';
 
 // ── eastmoney:limit-up ────────────────────────────────────────────────────
 
@@ -314,18 +273,12 @@ export interface TrendsPayload {
 }
 
 // ── eastmoney:headlines / flash ────────────────────────────────────────────
+// 条目/载荷在 `shared/live-scenes.ts`，这里只做转发。
 
-export interface NewsItem {
-  readonly id: string;
-  readonly title: string;
-  readonly time: string;
-  readonly summary: string;
-  readonly url?: string;
-}
-
-export interface NewsPayload {
-  readonly items: readonly NewsItem[];
-}
+export type {
+  MarketNewsItem as NewsItem,
+  MarketNewsPayload as NewsPayload,
+} from '../shared/live-scenes.ts';
 
 // ── eastmoney:index-constituents ───────────────────────────────────────────
 

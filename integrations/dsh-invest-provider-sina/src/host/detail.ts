@@ -9,6 +9,7 @@
 
 import type {
   DetailFacet,
+  MarketFamily,
   DetailPorts,
   DetailQuery,
   DetailResult,
@@ -43,14 +44,18 @@ export function accepts(query: { readonly venue: string; readonly ticker: string
 
 /** 一个详情标的的归一身份。 */
 export interface Target {
-  readonly market: 'cn' | 'hk' | 'us';
+  readonly market: 'cn' | 'hk' | 'us' | 'fund';
   readonly value: string;
 }
 
-/** 按 ticker 判断市场：6 位 A 股、5 位港股、字母美股。 */
-export function targetOf(ticker: string): Target | undefined {
+/** 按 ticker 判断市场：6 位 A 股、5 位港股、字母美股；ETF 由调用方给 family。 */
+export function targetOf(ticker: string, family?: MarketFamily): Target | undefined {
   const cn = stockCodeOf(ticker);
-  if (cn !== undefined) return { market: 'cn', value: cn };
+  if (cn !== undefined) {
+    return family === 'etf' || family === 'fund'
+      ? { market: 'fund', value: cn }
+      : { market: 'cn', value: cn };
+  }
   const text = ticker.trim().toLowerCase();
   const hk = /^(?:hk)?(\d{1,5})(?:\.hk)?$/u.exec(text);
   if (hk !== null) return { market: 'hk', value: hk[1]!.padStart(5, '0') };
@@ -85,9 +90,11 @@ function mentions(ext: Record<string, unknown> | undefined, target: Target): boo
     const rawSymbol = typeof one['symbol'] === 'string' ? one['symbol'] : '';
     const symbol = target.market === 'cn'
       ? rawSymbol.replace(/^(sh|sz|bj)/u, '')
-      : target.market === 'hk'
-        ? rawSymbol.padStart(5, '0')
-        : rawSymbol.toUpperCase();
+      : target.market === 'fund'
+        ? rawSymbol.replace(/[^0-9]/gu, '')
+        : target.market === 'hk'
+          ? rawSymbol.padStart(5, '0')
+          : rawSymbol.toUpperCase();
     if (symbol === target.value) return true;
   }
   return false;
@@ -145,16 +152,17 @@ function failure(code: 'rate-limited' | 'upstream-error', message: string): Deta
  */
 export function sinaDetailFacet(): DetailFacet {
   return {
-    caps: { sections: ['news'], planes: ['stock:cn', 'stock:intl'] },
+    caps: { sections: ['news'], planes: ['stock:cn', 'etf:cn', 'stock:intl'] },
     priority: 110,
     accepts: (ref) => accepts({ venue: ref.venue, ticker: ref.symbol }),
     planeOf: (ref) => {
-      const target = targetOf(ref.symbol);
+      const target = targetOf(ref.symbol, ref.family);
       if (target === undefined) return undefined;
+      if (target.market === 'fund') return 'etf:cn';
       return target.market === 'cn' ? 'stock:cn' : 'stock:intl';
     },
     async news(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>> {
-      const target = targetOf(query.ticker);
+      const target = targetOf(query.ticker, query.family);
       if (target === undefined) {
         return { ok: false, code: 'not-covered', message: query.locale === 'en'
           ? `${query.ticker} is not a supported stock`

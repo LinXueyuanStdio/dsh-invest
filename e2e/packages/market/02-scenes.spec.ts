@@ -63,8 +63,24 @@ test.describe('US-17e 场景选择诊断', () => {
       // 详情场景按 section × 平面拆开：A 股资讯与加密资讯不是一个候选组。
       'detail:news:stock:cn',
       'detail:news:crypto:spot',
+      // 原先直连的卡片迁入场景后，每个槽位至少两家候选。
+      'market:headlines',
+      'market:flash',
+      'market:hotspots',
+      'market:hot-sectors',
+      'market:turnover',
+      'market:capital-flow',
     ]));
     expect(ids.some((id) => id.startsWith('bars:history'))).toBe(true);
+
+    for (const id of [
+      'market:headlines', 'market:flash', 'market:hotspots',
+      'market:hot-sectors', 'market:turnover', 'market:capital-flow',
+    ]) {
+      const scene = before.data.scenes.find((one) => one.id === id);
+      expect(scene, id).toBeDefined();
+      expect(scene!.candidates.length, id).toBeGreaterThanOrEqual(2);
+    }
 
     const aShare = before.data.scenes.find((scene) => scene.id === 'market:a-share-indices');
     expect(aShare).toBeDefined();
