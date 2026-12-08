@@ -1716,7 +1716,6 @@ export const DICT_ZH = {
   'pluginPage.openInvest': '打开投资',
   'pluginPage.retry': '重试',
   'pluginPage.providersFailed': '读不到数据源配置：{message}',
-  'pluginPage.sourcesHint': '数据源管理在「投资 → 设置 → 提供商配置」。',
   'providerPage.loading': '正在读取配置…',
   'providerPage.retry': '重试',
   'providerPage.error': '读不到配置：{message}',

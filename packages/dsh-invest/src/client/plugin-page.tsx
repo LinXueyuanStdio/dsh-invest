@@ -498,7 +498,6 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
     status.status === 'failed'
       ? createElement(ReadFailure, { message: status.message, label: 'pluginPage.providersFailed', t: kit.t, onRetry: statuses.reload })
       : null,
-    createElement('p', { className: 'dsh-invest-board-foot' }, kit.t('pluginPage.sourcesHint')),
     dialog === undefined
       ? null
       : createElement(ProviderDialog, { packageName: dialog, bindings, onClose: () => { setDialog(undefined); } }));
