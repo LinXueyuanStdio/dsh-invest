@@ -1,6 +1,7 @@
 /**
  * 动态分组 host 半：问句 → SQL → 自选。
  */
+import { readFile, rm } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import {
   dynamicGroupId,
@@ -158,6 +159,35 @@ describe('text2sql 选股', () => {
     expect(group?.dynamic?.sql).toBe(correctedSql);
     expect(group?.name).toBe('复核名');
     expect(catalog.screen).toHaveBeenLastCalledWith(correctedSql, 2_000);
+  });
+
+  it('结果超长时落 CSV，模型拿路径与行数', async () => {
+    const rows = Array.from({ length: 60 }, (_, index) => ({
+      venue: 'binance',
+      ticker: `T${String(index)}`,
+      market: 'spot',
+      name: `标的 ${String(index)}`,
+    }));
+    const { service } = fakeService();
+    const catalog = fakeCatalog(rows);
+    const { llm, calls } = fakeLlm([reply(), JSON.stringify({ name: '长结果', reason: '完整结果已落盘' })]);
+    const result = await runDynamic(
+      { service, llm, catalog: () => catalog },
+      { kind: 'workspace', workspace: '/w' },
+      input,
+      undefined,
+      { persistResult: true },
+    );
+    const csvPath = result.outcome?.csvPath;
+    expect(csvPath).toBeDefined();
+    expect(result.outcome?.rowCount).toBe(60);
+    expect(JSON.stringify(calls[1])).toContain('csvPath');
+    const csv = await readFile(csvPath!, 'utf8');
+    const lines = csv.trimEnd().split('\n');
+    expect(lines).toHaveLength(61);
+    expect(lines[0]).toContain('venue,market,ticker');
+    expect(lines[1]).toContain('binance,spot,T0');
+    await rm(csvPath!, { force: true });
   });
 
   it('刷新复用已存的 SQL，不再调用模型', async () => {

@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Menu, Modal, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { PageHeader } from 'dsh-invest/client';
 import { Check, ChevronDown } from 'lucide-react';
-import type { DynamicApi, DynamicModelInfo } from '../dynamic.ts';
+import type { DynamicApi, DynamicModelInfo, DynamicOutcome } from '../dynamic.ts';
 import type { Translate } from '../i18n.ts';
 
 export interface DynamicGroupDialogProps {
@@ -23,8 +23,8 @@ export interface DynamicGroupDialogProps {
    * 已存在的动态分组。有它就更新并重新运行这一组（run），没有就新建（create）。
    */
   readonly group?: DynamicGroupInitial;
-  readonly onCreated: (groupId: string) => void;
-  readonly onUpdated?: (groupId: string) => void;
+  readonly onCreated: (groupId: string, outcome?: DynamicOutcome) => void;
+  readonly onUpdated?: (groupId: string, outcome?: DynamicOutcome) => void;
   readonly onClose: () => void;
   /**
    * 壳：宽屏弹窗（缺省）或窄屏页面栈整页。表单状态与提交两条壳共用。
@@ -149,8 +149,8 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
       try { globalThis.localStorage?.setItem(MODEL_STORAGE_KEY, modelKey); } catch { /* 隐私模式 */ }
       setPhase('done');
       await new Promise((resolve) => setTimeout(resolve, 450));
-      if (props.group === undefined) props.onCreated(result.groupId);
-      else (props.onUpdated ?? props.onCreated)(result.groupId);
+      if (props.group === undefined) props.onCreated(result.groupId, result.outcome);
+      else (props.onUpdated ?? props.onCreated)(result.groupId, result.outcome);
     } finally {
       setBusy(false);
     }

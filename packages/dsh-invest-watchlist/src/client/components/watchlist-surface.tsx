@@ -235,7 +235,7 @@ import { createWatchlistResources } from '../resources.ts';
 import { DynamicGroupDialog, type DynamicGroupDialogProps, type DynamicGroupInitial } from './dynamic-group-dialog.tsx';
 import { GroupDialog } from './group-dialog.tsx';
 import { GroupManager } from './group-manager.tsx';
-import { createDynamicApi, inputFromDynamic } from '../dynamic.ts';
+import { createDynamicApi, inputFromDynamic, type DynamicOutcome } from '../dynamic.ts';
 import { Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { rowActionById, rowMenuEntries } from './row-menu.tsx';
 import {
@@ -1354,11 +1354,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         groupId: group.id,
       });
       if (!result.ok) setDynamicError(result.message);
+      else if (result.outcome?.csvPath !== undefined) {
+        const message = t('dynamic.csvSaved', {
+          n: result.outcome.rowCount,
+          path: result.outcome.csvPath,
+        });
+        setToast(message);
+        props.onNotify?.(message);
+      }
       await store.refresh();
     } finally {
       setDynamicBusy(false);
     }
-  }, [dynamicApi, dynamicBusy, store, t]);
+  }, [dynamicApi, dynamicBusy, props.onNotify, store, t]);
 
   /** 当前分组的刷新按钮。 */
   const refreshDynamic = useCallback(async (): Promise<void> => {
@@ -1558,12 +1566,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     if (id !== undefined && props.pages?.top()?.id === id) props.pages.back();
   }, [props.pages]);
 
-  const finishDynamic = useCallback((groupId: string, message: string): void => {
+  const finishDynamic = useCallback((groupId: string, message: string, outcome?: DynamicOutcome): void => {
     closeDynamic();
     chooseGroup(groupId);
     notify(message);
+    if (outcome?.csvPath !== undefined) {
+      notify(t('dynamic.csvSaved', { n: outcome.rowCount, path: outcome.csvPath }));
+    }
     void store.refresh();
-  }, [chooseGroup, closeDynamic, notify, store]);
+  }, [chooseGroup, closeDynamic, notify, store, t]);
 
   /**
    * 打开动态分组表单。
@@ -1586,8 +1597,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         t,
         dynamicApi,
         ...(edit === undefined ? {} : { group: edit }),
-        onCreated: (groupId: string) => { finishDynamic(groupId, t('dynamic.created')); },
-        onUpdated: (groupId: string) => { finishDynamic(groupId, t('dynamic.updated')); },
+        onCreated: (groupId: string, outcome?: DynamicOutcome) => {
+          finishDynamic(groupId, t('dynamic.created'), outcome);
+        },
+        onUpdated: (groupId: string, outcome?: DynamicOutcome) => {
+          finishDynamic(groupId, t('dynamic.updated'), outcome);
+        },
         onClose: closeDynamic,
       };
       dynamicFace.current = face;
@@ -3171,8 +3186,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       t,
       dynamicApi,
       ...(dynamicEditGroup === undefined ? {} : { group: dynamicEditGroup }),
-      onCreated: (id) => { finishDynamic(id, t('dynamic.created')); },
-      onUpdated: (id) => { finishDynamic(id, t('dynamic.updated')); },
+      onCreated: (id, outcome) => { finishDynamic(id, t('dynamic.created'), outcome); },
+      onUpdated: (id, outcome) => { finishDynamic(id, t('dynamic.updated'), outcome); },
       onClose: closeDynamic,
     })
     : null,
