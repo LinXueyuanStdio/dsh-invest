@@ -4514,8 +4514,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           if (agents.length === 0) return;
           await subscriptions.publish({
             kind: 'dataset',
-            key: { dataset: SESSION_SIGNALS_DATASET_ID, sessionId: handle.id },
-            payload: { approval: decision },
+            key: { dataset: SESSION_SIGNALS_DATASET_ID, params: { sessionId: handle.id } },
+            payload: { sessionId: handle.id, approval: decision },
+            text: [
+              `审批 ${decision.outcome}：${decision.approvalId}${decision.actionId === undefined ? '' : ` · action ${decision.actionId}`}${decision.by === undefined ? '' : ` · by ${decision.by}`}`,
+              `执行会话 ${handle.id} · ${new Date().toISOString()}`,
+            ].join('\n'),
             meta: { asOf: Date.now() },
             agentSessionIds: agents,
           });

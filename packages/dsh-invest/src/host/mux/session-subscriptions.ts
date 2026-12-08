@@ -28,6 +28,7 @@ export interface MuxSubscriptionDelivery {
   readonly kind: KindId;
   readonly key: unknown;
   readonly payload: unknown;
+  readonly text?: string;
   readonly meta?: SubscriptionFrameMeta;
 }
 
@@ -50,6 +51,8 @@ export interface PublishFrame {
   readonly kind: KindId;
   readonly key: unknown;
   readonly payload: unknown;
+  /** 给 agent 读的那一行；省略 = 投递面把 payload 折成 JSON。 */
+  readonly text?: string;
   readonly meta?: SubscriptionFrameMeta;
   /** 只投给这些 agent 会话；省略 = 不投（调用方必须给出归属边界）。 */
   readonly agentSessionIds: readonly string[];
@@ -95,6 +98,7 @@ export interface MuxSessionSubscriptionsOptions {
 /** 一条待投递的帧。 */
 interface PendingFrame {
   readonly payload: unknown;
+  readonly text?: string;
   readonly meta?: SubscriptionFrameMeta;
   /** 同一条订阅里可以互相替换的帧（最新值胜出）；undefined = 不可合并。 */
   readonly coalesceKey?: string;
@@ -183,6 +187,7 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
         kind: record.kind,
         key: record.key,
         payload: frame.payload,
+        ...(frame.text === undefined ? {} : { text: frame.text }),
         ...(frame.meta === undefined ? {} : { meta: frame.meta }),
       });
       record.delivered += 1;
@@ -358,6 +363,7 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
         if (stableKey(record.key) !== wanted) continue;
         enqueue(record, {
           payload: frame.payload,
+          ...(frame.text === undefined ? {} : { text: frame.text }),
           ...(frame.meta === undefined ? {} : { meta: frame.meta }),
         });
         delivered += 1;

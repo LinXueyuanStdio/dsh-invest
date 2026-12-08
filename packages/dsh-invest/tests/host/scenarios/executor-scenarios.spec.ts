@@ -421,7 +421,10 @@ test('C1b 定义没点名投递目标：信号走 session-signals，订阅了才
   await subscribe(h, AGENT1, 'dataset', {
     dataset: 'dsh-invest:session-signals', params: { sessionId: h.sessionId },
   });
-  const define = call('trigger.define', { kind: 'market.pine', params: {} }, COMPOSE);
+  const define = call('trigger.define', {
+    kind: 'market.pine',
+    params: { channel: 'price-cross', venue: 'binance', market: 'linear-usdt', instrument: 'BTCUSDT', timeframe: '1', level: 68_000, direction: 'above' },
+  }, COMPOSE);
   await h.submit(define);
   await h.tick();
   const defined = await h.waitFor((events) => events.some((event) =>
@@ -432,13 +435,18 @@ test('C1b 定义没点名投递目标：信号走 session-signals，订阅了才
   await h.submit(call('trigger.arm', { triggerId }, COMPOSE));
   await h.tick();
   await h.waitFor((events) => events.some((event) => event.type === 'trigger/armed'));
-  await h.host.fireTrigger(h.sessionId, { triggerId, occurrenceKey: 'k1' });
+  await h.host.fireTrigger(h.sessionId, { triggerId, occurrenceKey: 'k1', evidence: { close: 68_010 } });
   const events = await h.waitFor((list) => list.some((event) => event.type === 'trigger/closed'));
   expect(events.find((event) => event.type === 'trigger/closed')?.data).toMatchObject({ outcome: 'injected' });
   const prepared = events.filter((event) => event.type === 'inject/prepared');
   expect(prepared).toHaveLength(1);
   expect(prepared[0]!.data).toMatchObject({ source: { kind: 'dataset' } });
-  expect(h.followups.at(-1)?.text).toContain(triggerId);
+  // 正文要给 agent 能用的信息：标的、方向与位置、触发价、会话与触发器。
+  const text = h.followups.at(-1)?.text ?? '';
+  expect(text).toContain('BTCUSDT 上破 68000 · 触发价 68010');
+  expect(text).toContain('binance linear-usdt timeframe=1');
+  expect(text).toContain(`执行会话 ${h.sessionId}`);
+  expect(text).toContain(`触发器 ${triggerId}`);
 });
 
 test('C2 订阅 bars：一帧只生成一条 inject，四态齐全并交到 agent', async () => {

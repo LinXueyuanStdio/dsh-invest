@@ -906,7 +906,11 @@ export function createExecutorSessionHost(
         try {
           outcome = options.onTriggerFired === undefined
             ? 'held'
-            : await options.onTriggerFired(handle, decision.fire, state!.definition!);
+            : await options.onTriggerFired(
+              handle,
+              input.evidence === undefined ? decision.fire : { ...decision.fire, evidence: input.evidence },
+              state!.definition!,
+            );
         } catch (error) {
           warn(`[dsh-invest] trigger delivery failed for ${executorSessionId}:${describeError(error)}`);
           outcome = 'held';
