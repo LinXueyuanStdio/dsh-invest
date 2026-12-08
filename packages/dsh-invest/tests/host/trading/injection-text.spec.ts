@@ -23,7 +23,7 @@ describe('订阅帧正文', () => {
     expect(body).toContain(new Date(1_796_699_340_000).toISOString());
   });
 
-  it('执行事件只给身份与状态，不带量价费', () => {
+  it('执行事件带身份、方向与量价费', () => {
     const text = renderSubscriptionText(frame({
       kind: 'dataset',
       key: { dataset: 'dsh-invest:session-execution-events', params: { sessionId: 'es_1' } },
@@ -31,12 +31,20 @@ describe('订阅帧正文', () => {
         seq: 30, eventType: 'fill/fill', at: 1_796_699_340_000,
         instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'EWYUSDT' },
         clientOrderId: 'co_1', fillId: 'fl_1',
+        side: 'buy', qty: 0.45, price: 127.97, notional: 57.5865, fee: 0.02,
       },
     }));
-    expect(text.split('\n')[0]).toBe('dsh-invest:session-execution-events es_1');
-    expect(text).toContain('EWYUSDT binance');
-    expect(text).toContain('fill/fill');
-    expect(text).toContain('order co_1');
+    const lines = text.split('\n');
+    expect(lines[0]).toBe('dsh-invest:session-execution-events es_1');
+    expect(lines[1]).toContain('EWYUSDT binance');
+    expect(lines[1]).toContain('fill/fill');
+    expect(lines[2]).toContain('买入');
+    expect(lines[2]).toContain('数量 0.45');
+    expect(lines[2]).toContain('价 127.97');
+    expect(lines[2]).toContain('名义 57.5865');
+    expect(lines[2]).toContain('费 0.02');
+    expect(lines[3]).toContain('order co_1');
+    expect(lines[3]).toContain('fill fl_1');
   });
 
   it('会话列表给条数与前几行', () => {

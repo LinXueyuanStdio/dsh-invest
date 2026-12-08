@@ -17,7 +17,8 @@ export type SessionExecutionEventType = (typeof SESSION_EXECUTION_EVENT_TYPES)[n
 /**
  * 一条唤醒提示。
  *
- * 只带身份/归属/状态；量价费与持仓在 snapshot 里，不在提示里，避免提示变成第二份账本。
+ * 带身份、归属、状态，以及执行器已经写进日志的方向与量价费；持仓与账户余额仍在
+ * snapshot 里 —— 提示回答「这一单发生了什么」，不重算账。
  */
 export interface SessionExecutionEventHint {
   /** 合并后该组最大事件的日志 seq。 */
@@ -33,4 +34,13 @@ export interface SessionExecutionEventHint {
   readonly fillId?: string;
   readonly status?: string;
   readonly source?: string;
+  readonly side?: 'buy' | 'sell';
+  readonly qty?: number;
+  readonly price?: number;
+  /** qty × price；成交与订单终态都有。 */
+  readonly notional?: number;
+  readonly fee?: number;
+  readonly filledQty?: number;
+  readonly orderType?: string;
+  readonly reduceOnly?: boolean;
 }

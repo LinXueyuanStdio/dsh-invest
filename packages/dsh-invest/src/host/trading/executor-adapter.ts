@@ -460,6 +460,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
 
   function writeFill(clientOrderId: string, fill: {
     qty: number; price: number; fee: number;
+    side?: 'buy' | 'sell';
     orderId?: string; fillId?: string; instrument?: OrderInstrumentRef;
     source?: 'session' | 'external' | 'reconciled';
   }): Promise<void> | undefined {
@@ -476,6 +477,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         executorId: input.executorId,
         accountId: input.account.accountId,
         mode,
+        ...(fill.side === undefined ? {} : { side: fill.side }),
         qty: fill.qty,
         price: fill.price,
         fee: fill.fee,
@@ -525,6 +527,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             qty: delta,
             price: status.filledNotional / status.filledQty,
             fee: status.feeNotional ?? 0,
+            side,
             ...(status.venueOrderId === undefined ? {} : { orderId: status.venueOrderId }),
             ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
           });
@@ -691,7 +694,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           });
           const fee = nonNegative(row['feeNotional']) ?? 0;
           await writeFill(clientOrderId, {
-            qty: filledQty, price: filledNotional / filledQty, fee,
+            qty: filledQty, price: filledNotional / filledQty, fee, side,
             ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
             ...(orderId === undefined ? {} : { orderId }),
           });
@@ -712,7 +715,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         filledQty: fill?.qty ?? qty,
       });
       if (fill !== undefined) {
-        await writeFill(clientOrderId, { ...fill, ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }) });
+        await writeFill(clientOrderId, { ...fill, side, ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }) });
         await writeSnapshot();
       }
       return { requestId: call.actionId, status: 'filled' };
@@ -828,6 +831,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         const feeDelta = fee === undefined ? 0 : Math.max(0, fee - (order.feeNotional ?? 0));
         await writeFill(id, {
           qty: filledQty - already, price, fee: feeDelta,
+          ...(order.side === undefined ? {} : { side: order.side }),
           ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
           ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
         });
@@ -892,6 +896,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           qty: deltaQty,
           price,
           fee: feeDelta,
+          ...(order.side === undefined ? {} : { side: order.side }),
           ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
           ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
         });
@@ -953,6 +958,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           qty: effect.qty,
           price: effect.price,
           fee: effect.feeNotional ?? 0,
+          side: effect.side,
           fillId: `${effect.effectId}:fill`,
           orderId: effect.effectId,
           instrument: effect.instrument,

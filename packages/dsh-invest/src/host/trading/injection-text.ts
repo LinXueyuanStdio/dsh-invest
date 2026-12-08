@@ -76,14 +76,26 @@ function executionHintText(payload: Record<string, unknown>): string {
   const subject = instrument === undefined
     ? undefined
     : [textOf(instrument['ticker']), textOf(instrument['venue'])].filter((one): one is string => one !== undefined).join(' ');
+  const side = payload['side'] === 'buy' ? '买入' : payload['side'] === 'sell' ? '卖出' : undefined;
   const order = textOf(payload['clientOrderId']) ?? textOf(payload['orderId']);
-  return [
-    subject,
-    textOf(payload['eventType']),
-    textOf(payload['status']),
+  const size = [
+    side,
+    textOf(payload['qty']) === undefined ? undefined : `数量 ${String(textOf(payload['qty']))}`,
+    textOf(payload['price']) === undefined ? undefined : `价 ${String(textOf(payload['price']))}`,
+    textOf(payload['notional']) === undefined ? undefined : `名义 ${String(textOf(payload['notional']))}`,
+    textOf(payload['fee']) === undefined ? undefined : `费 ${String(textOf(payload['fee']))}`,
+    textOf(payload['filledQty']) === undefined ? undefined : `已成交 ${String(textOf(payload['filledQty']))}`,
+    textOf(payload['orderType']) === undefined ? undefined : `类型 ${String(textOf(payload['orderType']))}`,
+    payload['reduceOnly'] === true ? '只减仓' : undefined,
+  ].filter((one): one is string => one !== undefined).join(' · ');
+  const head = [subject, textOf(payload['eventType']), textOf(payload['status'])]
+    .filter((one): one is string => one !== undefined).join(' · ');
+  const tail = [
     order === undefined ? undefined : `order ${order}`,
+    textOf(payload['fillId']) === undefined ? undefined : `fill ${String(textOf(payload['fillId']))}`,
     isoOf(payload['at']),
   ].filter((one): one is string => one !== undefined).join(' · ');
+  return [head, size, tail].filter((one) => one !== '').join('\n');
 }
 
 /** 对象 → key=value；超过 8 组就截断，避免一条注入里塞一张表。 */

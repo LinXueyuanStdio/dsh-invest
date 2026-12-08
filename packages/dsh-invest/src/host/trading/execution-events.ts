@@ -18,6 +18,14 @@ const SELECTED: ReadonlySet<string> = new Set(SESSION_EXECUTION_EVENT_TYPES);
 export const SESSION_EXECUTION_EVENT_SCHEMA = z.object({
   seq: z.number().int().nonnegative(),
   eventType: z.string().min(1),
+  side: z.enum(['buy', 'sell']).optional(),
+  qty: z.number().nonnegative().optional(),
+  price: z.number().nonnegative().optional(),
+  notional: z.number().nonnegative().optional(),
+  fee: z.number().optional(),
+  filledQty: z.number().nonnegative().optional(),
+  orderType: z.string().min(1).optional(),
+  reduceOnly: z.boolean().optional(),
   at: z.number().int().nonnegative(),
   executorId: z.string().min(1).optional(),
   accountId: z.string().min(1).optional(),
@@ -66,6 +74,33 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
+function num(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * 方向与量价费：执行器写进日志就带上（order/* 与 fill/* 是执行器自有字段，
+ * 现货与合约的字面量不同，这里只取这一层认得的名字）。
+ */
+function sizeOf(data: Record<string, unknown>): Partial<SessionExecutionEventHint> {
+  const side = data['side'] === 'buy' || data['side'] === 'sell' ? data['side'] : undefined;
+  const qty = num(data['qty']);
+  const price = num(data['price']);
+  const fee = num(data['fee']) ?? num(data['feeNotional']);
+  const filledQty = num(data['filledQty']);
+  const orderType = text(data['orderType']);
+  return {
+    ...(side === undefined ? {} : { side }),
+    ...(qty === undefined ? {} : { qty }),
+    ...(price === undefined ? {} : { price }),
+    ...(qty === undefined || price === undefined ? {} : { notional: qty * price }),
+    ...(fee === undefined ? {} : { fee }),
+    ...(filledQty === undefined ? {} : { filledQty }),
+    ...(orderType === undefined ? {} : { orderType }),
+    ...(data['reduceOnly'] === true ? { reduceOnly: true } : {}),
+  };
+}
+
 function plain(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -100,6 +135,7 @@ export function hintOf(event: ExecutorEvent, accountId?: string): SessionExecuti
     if (clientOrderId === undefined) return undefined;
     return {
       ...base,
+      ...sizeOf(data),
       clientOrderId,
       status: 'liquidated',
       eventType: 'risk/liquidation',
@@ -112,6 +148,7 @@ export function hintOf(event: ExecutorEvent, accountId?: string): SessionExecuti
     if (fillId === undefined || orderId === undefined) return undefined;
     return {
       ...base,
+      ...sizeOf(data),
       fillId,
       orderId,
       ...(text(data['clientOrderId']) === undefined ? {} : { clientOrderId: text(data['clientOrderId'])! }),
@@ -123,6 +160,7 @@ export function hintOf(event: ExecutorEvent, accountId?: string): SessionExecuti
   if (clientOrderId === undefined) return undefined;
   return {
     ...base,
+    ...sizeOf(data),
     clientOrderId,
     status: event.type.slice('order/'.length),
     ...(text(data['orderId']) === undefined ? {} : { orderId: text(data['orderId'])! }),
