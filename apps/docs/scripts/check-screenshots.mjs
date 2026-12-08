@@ -20,6 +20,9 @@ const SPECS = path.join(ROOT, 'e2e/docs');
 const problems = [];
 const fail = (message) => problems.push(message);
 
+/** 法务与合规页没有可截的界面，不适用「每页一张图」。 */
+const NO_SCREENSHOT = new Set(['compliance.mdx', 'privacy.mdx']);
+
 const pages = fs.readdirSync(CONTENT).filter((name) => name.endsWith('.mdx')).sort();
 const specs = fs.readdirSync(SPECS).filter((name) => /^\d+-[a-z0-9-]+\.spec\.ts$/u.test(name)).sort();
 const pngs = fs.existsSync(SHOTS)
@@ -52,7 +55,7 @@ const referencedBy = new Map();
 for (const page of pages) {
   const text = fs.readFileSync(path.join(CONTENT, page), 'utf8');
   const refs = [...text.matchAll(/\.\/_screenshots\/([^)"'\s]+)/gu)].map((match) => match[1]);
-  if (refs.length === 0) fail(`${page} 没有引用任何配图`);
+  if (refs.length === 0 && !NO_SCREENSHOT.has(page)) fail(`${page} 没有引用任何配图`);
   for (const ref of refs) {
     if (!pngSet.has(ref)) fail(`${page} 引用了不存在的图：${ref}`);
     const owners = referencedBy.get(ref) ?? [];
