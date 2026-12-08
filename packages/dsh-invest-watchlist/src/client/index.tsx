@@ -574,7 +574,8 @@ export function apply(ctx: ClientCtx): void {
           keepAlive: true,
           component: WatchlistPage,
           popover: (props) => createElement(NavGroupsPopover, {
-            t,
+            localeSource,
+            settings,
             active: props.active,
             close: props.close,
             navigate: props.navigate,
