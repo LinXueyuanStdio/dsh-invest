@@ -362,15 +362,18 @@ export async function addSymbol(page: Page, symbol: string): Promise<void> {
   await expect(dialog).toBeHidden({ timeout: 10_000 });
 }
 
-/** 把列菜单里的某一列勾选/取消。 */
+/** 把列菜单里的某一列勾选/取消(按复选框的 aria-label 定位,不用标题文字)。 */
 export async function setColumn(page: Page, title: string | RegExp, checked: boolean): Promise<void> {
   const panel = surface(page);
   const columns = panel.getByRole('button', { name: /^列$|^Columns$/ });
   // 列弹层 portal 到 body:它不在面板里,别按面板取。
   const popover = page.locator('.dsh-invest-watchlist-columns');
   if (await popover.count() === 0) await columns.click();
-  const entry = popover.locator('.dsh-invest-watchlist-check').filter({ hasText: title }).first();
-  const box = entry.locator('input[type="checkbox"]');
+  // 复选框的 aria-label 就是列标题;`24H` 是 `24H 成交额` 的前缀,只能精确匹配。
+  const box = popover.getByRole('checkbox', {
+    name: title,
+    ...(typeof title === 'string' ? { exact: true } : {}),
+  });
   // 受控 checkbox 在服务端写回前不会立即翻转；点击后等状态/视图落定，不要用 check()。
   await box.click();
   await page.waitForTimeout(900);

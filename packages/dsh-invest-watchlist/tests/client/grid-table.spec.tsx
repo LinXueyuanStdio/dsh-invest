@@ -131,6 +131,30 @@ describe('GridTable', () => {
     view.unmount();
   });
 
+  it('24H 列被隐藏时,价格格的涨幅仍读同一行的 pct', async () => {
+    const priced = resolveColumns([
+      { id: 'dsh-invest-watchlist:name', title: 'Name', width: 152, cell: () => '' },
+      { id: 'dsh-invest-watchlist:price', title: 'Quote', width: 92, cell: () => '', data: ['price', 'pct'] },
+      { id: 'dsh-invest-watchlist:pct', title: '24H', width: 72, cell: () => '', data: ['pct'] },
+    ], {
+      sort: { key: 'order', dir: 'asc' },
+      columns: [
+        { id: 'dsh-invest-watchlist:name', order: 0, width: 152, visible: true },
+        { id: 'dsh-invest-watchlist:price', order: 1, width: 92, visible: true },
+        { id: 'dsh-invest-watchlist:pct', order: 2, width: 72, visible: false },
+      ],
+    });
+    const view = mount(createElement(GridTable, props({
+      rows: [item(0)],
+      columns: priced,
+      quotes: new Map([[keyOf(0), quote(0, { pct: 2.5 })]]),
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    const getCell = fake.props?.getCellContent as (cell: [number, number]) => { data: { kind: string; text: string; sub: string } };
+    expect(getCell([colIndex('price'), 0]).data).toMatchObject({ kind: 'quote', text: '+2.50%', sub: '10.00' });
+    view.unmount();
+  });
+
   it('分组标题行走自定义 section cell', async () => {
     const rows = [{ section: 'A股', count: 2 } as unknown as GridRow];
     const view = mount(createElement(GridTable, props({

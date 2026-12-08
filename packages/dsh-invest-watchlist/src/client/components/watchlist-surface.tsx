@@ -1277,9 +1277,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, [registry, registryVersion, t, fieldCatalog, locale]);
   const columns = useMemo(() => resolveColumns(contributions, view), [contributions, view]);
   /*
-   * 交给 Grid 的列只由用户的显隐设置决定,不按面板宽度自动裁 —— 窄面板/分屏里
-   * 列宽之和超过视口,由 Grid 自己的 tbody 横向滚动承担(表头会跟着平移,见
-   * grid-table.tsx)。否则「挤压」的终点是把列静默吞掉,用户既看不到也没法滑到。
+   * 行情订阅只按可见列收集字段。价格列在 `data` 里声明了 pct(涨幅合并在主行),
+   * 所以隐藏 24H 列时价格格的涨幅仍有数据来源。
    */
   const visibleColumns = useMemo(() => columns.filter((column) => column.visible), [columns]);
   /** 资产包给的组合持仓;「持仓」页签之外也有值(切回来不用重读)。 */
@@ -3110,7 +3109,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             venueCounts,
             quotes: state.quotes,
             ...(gridEmptyText === undefined ? {} : { emptyText: gridEmptyText }),
-            columns: visibleColumns,
+            columns,
             selectedId: state.selected,
             density: prefs.density,
             t,

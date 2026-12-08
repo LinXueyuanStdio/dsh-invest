@@ -53,7 +53,7 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
     GridTable: (props: {
       rows: readonly ({ id: string; venue: string; ticker: string; market?: string } | { section: string; count: number })[];
       venueCounts?: ReadonlyMap<string, number>;
-      columns: readonly { contribution: { id: string } }[];
+      columns: readonly { contribution: { id: string }; visible: boolean }[];
       sort?: { key: string; dir: 'asc' | 'desc' };
       presentation?: Record<string, boolean>;
       emptyText?: string;
@@ -80,7 +80,7 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       return h('div', { 'data-testid': 'watchlist-grid', tabIndex: 0 },
       h('span', { 'data-testid': 'rows' }, String(data.length)),
       h('span', { 'data-testid': 'empty-text' }, props.emptyText ?? ''),
-      h('span', { 'data-testid': 'column-ids' }, props.columns.map((one) => one.contribution.id).join(',')),
+      h('span', { 'data-testid': 'column-ids' }, props.columns.filter((one) => one.visible).map((one) => one.contribution.id).join(',')),
       h('span', { 'data-testid': 'selected' }, props.selectedId ?? ''),
       h('span', { 'data-testid': 'sort' }, JSON.stringify(props.sort ?? null)),
       h('span', { 'data-testid': 'presentation' }, JSON.stringify(props.presentation ?? null)),
