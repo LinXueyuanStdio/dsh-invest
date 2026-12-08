@@ -17,6 +17,7 @@ import {
   watchlistServiceOf,
 } from './host/actions.ts';
 import { driveDynamicGroups } from './host/dynamic-schedule.ts';
+import { registerDynamicActions } from './host/dynamic-actions.ts';
 import {
   DYNAMIC_PREFIX,
   handleDynamicRoute,
@@ -200,6 +201,43 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return;
     }
   });
+
+  /*
+   * 动态分组动作单独注入:llm / 模型选择缺席时只少这两条动作,不影响基础
+   * watchlist.* 与自选界面本身。
+   */
+  ctx.inject(
+    ['investWatchlists', 'investActions', 'llm', 'investMarket', 'agentDefaultModel'],
+    (injected) => {
+      const service = watchlistServiceOf(injected.get('investWatchlists'));
+      const registry = actionRegistryOf(injected.get('investActions'));
+      if (service === undefined || registry === undefined) return;
+      const defaultModel = (): { provider: string; model: string } | undefined => {
+        try {
+          const selection = (injected.get('agentDefaultModel') as {
+            currentSelection?: () => { provider?: unknown; model?: unknown };
+          } | undefined)?.currentSelection?.();
+          return typeof selection?.provider === 'string' && typeof selection.model === 'string'
+            ? { provider: selection.provider, model: selection.model }
+            : undefined;
+        } catch {
+          return undefined;
+        }
+      };
+      try {
+        const dispose = registerDynamicActions(registry, {
+          deps: runDepsOf(injected, service),
+          defaultModel,
+        });
+        log.info('已注册 watchlist.dynamic.create/run 宿主动作');
+        return dispose;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        log.warn(`watchlist.dynamic.* 动作注册失败(可能已被注册):${message}`);
+        return;
+      }
+    },
+  );
 
   ctx.inject(
     ['investWatchlists', 'investSchedule', 'workspaceRegistry', 'llm', 'investMarket'],
