@@ -93,6 +93,8 @@ export interface MuxSessionSubscriptionsOptions {
    * 最新值语义的 kind 实际只会留 1 帧（见 `LATEST_KINDS`）。
    */
   readonly maxPending?: number;
+  /** 每个 agent 的行情通知地板；缺省 60s。 */
+  readonly marketFloorMs?: number;
 }
 
 /** 一条待投递的帧。 */
@@ -117,6 +119,9 @@ interface Subscription {
   pumping: boolean;
   /** K 线的跨帧状态：只投「已收盘/已被下一根替换」的那一根。 */
   bar?: { lastTime?: number; pending?: { time: number; frame: PendingFrame } };
+  /** 被行情地板挡住的最后一帧；窗口到点再投。 */
+  held?: PendingFrame;
+  heldTimer?: ReturnType<typeof setTimeout>;
   delivered: number;
   coalesced: number;
   dropped: number;
@@ -133,6 +138,20 @@ export interface MuxSubscriptionStats {
   readonly coalesced: number;
   readonly dropped: number;
 }
+
+/**
+ * agent 的行情通知地板：一条会话每分钟最多收一条行情帧。
+ *
+ * 行情是连续流，而一次投递就是一条 agent 消息、一个 turn。把每根 K 线都推过去，
+ * 20 个标的每分钟就是 20 个 turn。这里按**会话**限流：窗内后来的帧留在各自订阅里
+ * 等下一窗（同一订阅只留最新一帧），需要精确数字时 agent 自己读。
+ */
+const DEFAULT_MARKET_FLOOR_MS = 60_000;
+
+/** 走地板的 kind：行情推送面。 */
+const MARKET_KINDS: ReadonlySet<string> = new Set([
+  'bars', 'ticker', 'orderbook', 'trades', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks', 'quotes',
+]);
 
 /** 最新值语义的 kind：只保留最后一帧。 */
 const LATEST_KINDS: ReadonlySet<string> = new Set([
@@ -161,7 +180,12 @@ function messageOf(error: unknown): string {
 export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOptions): MuxSessionSubscriptions {
   const warn = options.warn ?? ((): void => {});
   const maxPending = Number.isSafeInteger(options.maxPending) && (options.maxPending ?? 0) > 0 ? options.maxPending! : 8;
+  const marketFloorMs = Number.isSafeInteger(options.marketFloorMs) && (options.marketFloorMs ?? 0) > 0
+    ? options.marketFloorMs!
+    : DEFAULT_MARKET_FLOOR_MS;
   const records = new Map<string, Subscription>();
+  /** 每个 agent 上一次收到行情帧的时刻；地板按会话算，不按订阅。 */
+  const marketFloor = new Map<string, number>();
   let seq = 0;
 
   function report(subscriptionId: string, code: string, message: string): void {
@@ -223,8 +247,51 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
     })();
   }
 
-  /** 入队；同键替换、超限丢最旧，都在这里记账。 */
+  /** 距离这个 agent 下一次能收行情帧还有多久；0 = 现在就可以。 */
+  function floorWait(owner: string): number {
+    return Math.max(0, (marketFloor.get(owner) ?? 0) + marketFloorMs - Date.now());
+  }
+
+  function scheduleHeld(record: Subscription, wait: number): void {
+    if (record.heldTimer !== undefined) return;
+    record.heldTimer = setTimeout(() => {
+      record.heldTimer = undefined;
+      const held = record.held;
+      if (record.stopped || held === undefined) return;
+      const remaining = floorWait(record.owner);
+      if (remaining > 0) {
+        scheduleHeld(record, remaining);
+        return;
+      }
+      record.held = undefined;
+      marketFloor.set(record.owner, Date.now());
+      enqueueNow(record, held);
+    }, wait);
+    (record.heldTimer as { unref?: () => void }).unref?.();
+  }
+
+  /** 行情帧：地板内只留最新一帧；窗口到点投这一帧。 */
+  function enqueueMarket(record: Subscription, frame: PendingFrame): void {
+    if (floorWait(record.owner) === 0) {
+      marketFloor.set(record.owner, Date.now());
+      enqueueNow(record, frame);
+      return;
+    }
+    if (record.held !== undefined) record.coalesced += 1;
+    record.held = frame;
+    scheduleHeld(record, floorWait(record.owner));
+  }
+
   function enqueue(record: Subscription, frame: PendingFrame): void {
+    if (MARKET_KINDS.has(record.kind)) {
+      enqueueMarket(record, frame);
+      return;
+    }
+    enqueueNow(record, frame);
+  }
+
+  /** 入队；同键替换、超限丢最旧，都在这里记账。 */
+  function enqueueNow(record: Subscription, frame: PendingFrame): void {
     if (record.stopped) return;
     if (frame.coalesceKey !== undefined) {
       const index = record.pending.findIndex((entry) => entry.coalesceKey === frame.coalesceKey);
@@ -320,6 +387,10 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
   function stop(record: Subscription): void {
     if (record.stopped) return;
     record.stopped = true;
+    if (record.heldTimer !== undefined) {
+      clearTimeout(record.heldTimer);
+      record.heldTimer = undefined;
+    }
     record.abort.abort(new Error('mux: 订阅已停止'));
     try {
       record.handle?.stop();
