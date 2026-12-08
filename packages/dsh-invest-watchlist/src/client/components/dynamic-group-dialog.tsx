@@ -313,7 +313,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     <div className="dsh-invest-watchlist-dynamic-body" data-testid="dynamic-dialog">
       <div className="dsh-invest-watchlist-dynamic-field">
         <span className="dsh-invest-watchlist-dynamic-label">{t('dynamic.prompt')}</span>
-        <textarea data-modal-autofocus data-testid="dynamic-prompt" value={prompt} rows={5}
+        <textarea data-modal-autofocus data-testid="dynamic-prompt" value={prompt} rows={4}
           disabled={busy}
           aria-label={t('dynamic.prompt')}
           placeholder={t('dynamic.promptPlaceholder')}
