@@ -247,6 +247,13 @@ export interface VenueSession {
   readonly open: boolean;
 }
 
+/** 现在是否在集合竞价时段。集合竞价按常规交易日的节假日/周末过滤。 */
+export function auctionAt(clock: VenueClock | undefined, now: number): boolean {
+  const normalized = normalizeVenueClock(clock);
+  if (normalized?.auctions === undefined || normalized.auctions.length === 0) return false;
+  return openWindows({ ...normalized, sessions: normalized.auctions }, { from: now, to: now + 1 }, 'regular').length > 0;
+}
+
 /** 查询窗口：往前 14 天足够覆盖长假，往后 14 天足够找到下一次开盘。 */
 const SESSION_LOOKBACK_MS = 14 * 86_400_000;
 

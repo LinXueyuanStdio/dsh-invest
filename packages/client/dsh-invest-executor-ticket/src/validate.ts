@@ -1,4 +1,4 @@
-import type { OrderSide, OrderType, TicketModel, TimeInForce } from './model.ts';
+import { ashareQuantityRuleOf, type OrderSide, type OrderType, type TicketModel, type TimeInForce } from './model.ts';
 
 export interface TicketInput {
   readonly instrument: string;
@@ -36,12 +36,16 @@ function decimal(text: string | undefined): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function legalQuantity(model: TicketModel, value: number): boolean {
+function legalQuantity(model: TicketModel, value: number, instrument: string): boolean {
   if (model.quantityUnit === 'coin' || model.quantityUnit === 'quote') return true;
   if (!Number.isInteger(value)) return false;
   if (model.quantityUnit === 'lot') {
     // A 股/港股以「手」计数；不足一手或整手倍数都允许，150 手是明显越过合法手数边界的输入。
     return value < model.lotSize || value % model.lotSize === 0;
+  }
+  const rule = ashareQuantityRuleOf(model, instrument);
+  if (rule !== undefined) {
+    return value >= rule.minQty && (value - rule.minQty) % rule.stepSize === 0;
   }
   return value % model.lotSize === 0;
 }
@@ -51,7 +55,7 @@ export function validateTicket(model: TicketModel, input: TicketInput): TicketVa
   if (!model.orderTypes.includes(input.type)) return { ok: false, code: 'unsupported-type' };
   const qty = decimal(input.qty);
   if (qty === null || qty <= 0) return { ok: false, code: 'bad-qty' };
-  if (!legalQuantity(model, qty)) return { ok: false, code: 'lot-size' };
+  if (!legalQuantity(model, qty, input.instrument)) return { ok: false, code: 'lot-size' };
 
   if (LIMIT_LIKE.has(input.type)) {
     if (input.price === undefined || input.price === '') return { ok: false, code: 'missing-price' };

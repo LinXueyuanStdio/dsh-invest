@@ -1017,6 +1017,8 @@ export const DICT_EN = {
   'trading.error.lotSize': 'Quantity must be whole lots (100 shares per lot for A-shares).',
   'trading.error.t1': 'Shares bought today are sellable from the next trading day (T+1).',
   'trading.error.marketClosed': 'The market is closed; try again in the next trading session.',
+  'trading.error.noRecentTrade': 'No trade today (possibly suspended); market orders cannot fill.',
+  'trading.error.priceCage': 'The price is outside the ±2% STAR/ChiNext continuous-auction cage.',
   'trading.error.priceLimit': 'The price is outside this board\'s daily limit.',
   'trading.error.limitUpLocked': 'Limit-up locked: no sellers.',
   'trading.error.limitDownLocked': 'Limit-down locked: no buyers.',

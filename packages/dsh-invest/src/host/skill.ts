@@ -369,18 +369,25 @@ invest_action { "name": "executor.create", "args": {
 - **标的写法**：\`order.place.instrument = { venue: "tencent", ticker: "600519" }\`。
   裸 6 位代码按首位猜交易所；\`000001\` 是平安银行，不是上证指数（指数写 \`sh000001\`）。
   子 venue（\`tencent.sh\`）的 ticker 仍写裸代码或 \`sh600519\`。
-- **一手 = 100 股**：\`qty\` 是股数，不是手数，必须是 100 的整数倍；只有清仓剩余不足
-  一手时才允许零股。价格按 0.01 取整。
+- **整手**：主板/创业板/北交所 100 股整手；科创板（688/689）200 股起、超过部分是
+  1 股递增，\`qty\` 是股数，不是手数。只有清仓剩余不足一手时才允许零股。价格按 0.01 取整。
 - **T+1**：当日买入不可卖。\`executor.snapshot\` 的持仓里 \`sellableQty\` 是可卖、
-  \`todayQty\` 是今日买入；当天卖会回 \`t1-not-sellable\`。
-- **涨跌停**：主板 10%、创业板/科创板 20%、北交所 30%、主板 ST 5%。超出区间回
+  \`todayQty\` 是今日买入；当天卖会回 \`t1-not-sellable\`。ETF 里跨境/债券/黄金/商品/
+  货币 ETF 是 T+0，股票 ETF 仍是 T+1；拿不准就先读持仓的 \`sellableQty\`。
+- **涨跌停**：主板 10%、创业板/科创板 20%、北交所 30%、主板 ST 5%；退市整理期回到
+  板块幅度；科创板/创业板新股前 5 个交易日不设涨跌幅。超出区间回
   \`price-limit-exceeded\`；一字板买/卖回 \`limit-up-locked\` / \`limit-down-locked\`。
-  板块从代码判，ST 从目录里的名称判。
-- **费用**：佣金万三、单边最低 5 元；过户费 0.1bp 双边；印花税 5bp 只在卖出收。
-- **交易时段**：09:30–11:30、13:00–15:00（交易日）。闭市时市价单回
-  \`market-closed\`（消息带下一次开盘时刻）；限价单可以挂，冻结资金/持仓，下一场
-  第一根新 bar 才可能成交。下单前用 \`executor.market\` 的 \`session.open\` /
-  \`session.nextOpenAt\` 判断，不要为了试价下市价单。
+  板块从代码判，ST/退市从目录里的名称判。
+- **价格笼子**：科创/创业连续竞价的限价单超出最新价 ±2% 会回
+  \`price-cage-exceeded\`；用 \`executor.market\` 的现价算，不要挂着旧价试。
+- **停牌**：市价单在当天没有成交时回 \`no-recent-trade\`；限价单继续挂着，复牌有
+  第一根新 bar 才可能成交。
+- **费用**：佣金万三、单边最低 5 元；过户费 0.1bp 双边；印花税 5bp 只在卖出收；
+  经手费 0.341bp + 证管费 0.2bp 双边。ETF 免印花税/过户费。
+- **交易时段**：09:30–11:30、13:00–15:00（交易日）；09:15–09:25 与 14:57–15:00 是
+  集合竞价。集合竞价/闭市时市价单回 \`market-closed\`（消息带下一次开盘时刻）；
+  限价单可以挂，冻结资金/持仓，下一场第一根新 bar 才可能成交。下单前用
+  \`executor.market\` 的 \`session.open\` / \`session.nextOpenAt\` 判断，不要为了试价下市价单。
 - **市价单**要带 \`referencePrice\`（盘口买卖一中间价或 \`executor.market\` 的
   \`price.last\`）；没有参考价又读不到 bar 会回 \`history-not-installed\`。
 - **策略上限**：一手就是一笔整额，\`maxOrderNotional\` 与 \`maxPositionNotional\` 至少
@@ -568,11 +575,14 @@ invest_action { "name": "executor.submit", "args": {
 | \`binance-error--4061\` position side 不匹配 | 账户是**双向持仓**，订单必须带 \`positionSide\`，而 \`reduceOnly\` 在双向模式下会被交易所拒 | \`account.update { positionMode: "hedge" }\`；平仓用「反向 + 同一条腿」，不要发 reduceOnly |
 | \`binance-error--4028\` Leverage is not valid | 账户杠杆高于**该标的**的档位上限（BTC 125、DOGE 75） | 执行器会按 \`leverageBracket\` 自动收敛；逐标的期望值写 \`strategy.symbolLeverage\`，账户上的只是建议值 |
 | \`market-not-allowed-live\` | live 账户**只接受限价单** | 改 \`type: "limit"\` + \`limitPrice\` |
-| \`order-lot-size\` | A 股/ETF 下单数量不是 100 的整数倍（\`qty\` 是股数，不是手数） | 改成整手；清仓不足一手才允许零股 |
+| \`order-lot-size\` | A 股/ETF 下单数量不是整手；科创板是 200 股起、1 股递增（\`qty\` 是股数，不是手数） | 改成整手；清仓不足一手才允许零股 |
 | \`t1-not-sellable\` | 当日买入的持仓 T+1 才能卖 | 读 snapshot 的 \`sellableQty\`；今天买的那部分今天不能卖 |
 | \`market-closed\` | 当前不在 09:30–11:30 / 13:00–15:00 或碰上节假日 | 等 \`executor.market\` 的 \`session.nextOpenAt\`；限价单可以挂到下一场 |
 | \`price-limit-exceeded\` | 价格超出板块涨跌停（主板 10% / 创业科创 20% / 北交所 30% / 主板 ST 5%） | 按区间重填价格；不要拿旧 bar 的昨收推 |
 | \`limit-up-locked\` / \`limit-down-locked\` | 一字板没有对手盘 | 换标的或等打开；不要反复重试 |
+| \`no-recent-trade\` | 当天还没有成交（停牌 / 未开盘撮合） | 市价单等复牌；限价单可以继续挂着 |
+| \`price-cage-exceeded\` | 科创/创业连续竞价限价单超出最新价 ±2% 价格笼子 | 按最新价重填；不要用旧价试 |
+
 
 | \`ok\` 但迟迟没有成交记录 | \`resting: true\`：单子挂着没成交 | 查 \`executor.snapshot\`；别把「受理」当「成交」 |
 | 改了 \`riskRuleConfig\` 但下单仍按旧上限判 | **执行会话的风控快照在创建时冻结** | \`strategy.update\` 后**新建执行会话**（旧执行会话需要先 stop） |

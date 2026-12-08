@@ -296,6 +296,7 @@ export function eastmoneyMarkets(venue: string): readonly MarketDecl[] {
         { open: '09:30', close: '11:30' },
         { open: '13:00', close: '15:00' },
       ],
+      auctions: [{ open: '09:15', close: '09:25' }, { open: '14:57', close: '15:00' }],
       holidays: A_SHARE_HOLIDAYS,
     },
   }];

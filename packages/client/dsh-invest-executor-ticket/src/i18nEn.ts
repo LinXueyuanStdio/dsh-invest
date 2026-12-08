@@ -80,6 +80,7 @@ export const DICT_EN = {
   'executor.ticket.qty': 'Order quantity',
   'executor.ticket.orderValue': '≈ {value} {unit}',
   'executor.ticket.lotSize': 'Lot {size} shares',
+  'executor.ticket.quantityRule': 'Min {min} shares, step {step}',
   'executor.ticket.tickSize': 'Tick {tick} {unit}',
   'executor.ticket.tpSl': 'Take profit / stop loss',
   'executor.ticket.tpSlOn': 'On',

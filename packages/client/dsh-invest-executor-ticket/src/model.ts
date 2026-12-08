@@ -45,6 +45,8 @@ export interface TicketModel {
     readonly transferBps?: number;
     readonly stampDutyBps?: number;
     readonly stampDutyOnSellOnly?: boolean;
+    readonly handlingBps?: number;
+    readonly regulatoryBps?: number;
   };
 }
 
@@ -111,6 +113,8 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
       ...(cap.feeSchedule.transferBps === undefined ? {} : { transferBps: cap.feeSchedule.transferBps }),
       ...(cap.feeSchedule.stampDutyBps === undefined ? {} : { stampDutyBps: cap.feeSchedule.stampDutyBps }),
       ...(cap.feeSchedule.stampDutyOnSellOnly === undefined ? {} : { stampDutyOnSellOnly: cap.feeSchedule.stampDutyOnSellOnly }),
+      ...(cap.feeSchedule.handlingBps === undefined ? {} : { handlingBps: cap.feeSchedule.handlingBps }),
+      ...(cap.feeSchedule.regulatoryBps === undefined ? {} : { regulatoryBps: cap.feeSchedule.regulatoryBps }),
     })
     : undefined;
   return Object.freeze({
@@ -134,4 +138,27 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
     ...(cap?.settlementDays === undefined ? {} : { settlementDays: cap.settlementDays }),
     ...(feeSchedule === undefined ? {} : { feeSchedule }),
   });
+}
+
+/** A 股申报数量规则（股）。 */
+export interface AShareQuantityRule {
+  readonly minQty: number;
+  readonly stepSize: number;
+}
+
+/**
+ * A 股逐标的的申报数量。
+ *
+ * 科创板 200 股起、1 股递增；其余 100 股整手。只在人民币股票/ETF 票据上生效。
+ * @param model - 票据模型。
+ * @param instrument - 当前标的代码（容忍 `sh600519` / `600519.SH`）。
+ */
+export function ashareQuantityRuleOf(model: TicketModel, instrument: string): AShareQuantityRule | undefined {
+  if (model.priceUnit !== 'CNY' || model.quantityUnit !== 'share') return undefined;
+  if (model.kind !== 'stock' && model.kind !== 'etf') return undefined;
+  const code = instrument.replace(/\D/g, '').slice(-6);
+  if (!/^\d{6}$/.test(code)) return undefined;
+  return /^68[89]\d{3}$/.test(code)
+    ? { minQty: 200, stepSize: 1 }
+    : { minQty: 100, stepSize: 100 };
 }

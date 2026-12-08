@@ -93,9 +93,9 @@ describe('SZSE ETF paper 执行器', () => {
   it('买入 100 份：佣金最低 5 元，ETF 免印花税/过户费', async () => {
     const ex = paperOf({ '159915': 10 });
     const fill = await ex.place(intent(), account());
-    expect(fill.feeNotional).toBeCloseTo(5, 8);
+    expect(fill.feeNotional).toBeCloseTo(5.0541, 8);
     const snapshot = await ex.snapshotExecutorSession(account(), 'es1');
-    expect(snapshot.cash).toBeCloseTo(100_000 - 1_000 - 5, 8);
+    expect(snapshot.cash).toBeCloseTo(100_000 - 1_000 - 5.0541, 8);
   });
 
   it('T+1：当天买入当天不能卖', async () => {
@@ -213,7 +213,7 @@ describe('SZSE ETF paper 执行器', () => {
     const sellEx = executorOf(day2);
     sellEx.restoreState('es1', buy.readState('es1'));
     const sell = await sellEx.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 100 }), account());
-    expect(sell.feeNotional).toBeCloseTo(5, 8);
+    expect(sell.feeNotional).toBeCloseTo(5.05951, 8);
     await sellEx.snapshotExecutorSession(account(), 'es1');
     const state = sellEx.readState('es1') as { cash: number; equity: number };
     expect(state.equity).toBeCloseTo(state.cash, 8);

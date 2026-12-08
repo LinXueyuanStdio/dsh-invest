@@ -53,6 +53,8 @@ export interface ActionCapabilities {
     readonly transferBps?: number;
     readonly stampDutyBps?: number;
     readonly stampDutyOnSellOnly?: boolean;
+    readonly handlingBps?: number;
+    readonly regulatoryBps?: number;
   };
   readonly instruments?: readonly { readonly symbol: string; readonly label?: string }[];
 }

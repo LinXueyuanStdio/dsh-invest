@@ -18,7 +18,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
+import { ashareEtfIsT0, createCashPaperExecutor, isChiNext, isStarMarket, starQuantityRuleOf, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
 import { tencentAshareSymbolOf, tencentHkSymbolOf } from './symbol.ts';
 
 /** 币种：A 股/ETF 用人民币，港股用港币。 */
@@ -42,6 +42,10 @@ export interface TencentMarketRules {
   readonly stampDutyOnSellOnly: boolean;
   /** 过户费率（万分比，0.1 = 十万分之一）。 */
   readonly transferBps: number;
+  /** 经手费率（万分比，0.341 = 0.00341%），双边。 */
+  readonly handlingBps?: number;
+  /** 证管费率（万分比，0.2 = 0.002%），双边。 */
+  readonly regulatoryBps?: number;
 }
 
 /** 构造参数。 */
@@ -81,12 +85,25 @@ export interface TencentPaperExecutor extends TradingExecutor {
  *
  * ST 只能从标的名称判（ticker 里没有），所以没有 name 时按板块给。
  */
-function limitBpsOf(symbol: string, name: string | undefined, fallback: number | undefined): number | undefined {
+const FIVE_DAYS = 5 * 86_400_000;
+
+function limitBpsOf(
+  symbol: string,
+  name: string | undefined,
+  fallback: number | undefined,
+  listedAt: number | undefined,
+  now: number,
+): number | undefined {
   if (fallback === undefined) return undefined;
-  // 创业板/科创板与北交所的 ST 仍走各自板块的幅度；ST 5% 只落在主板。
+  const code = symbol.slice(2);
+  // 科创板/创业板新股前 5 个交易日不设涨跌幅。
+  if (listedAt !== undefined && now - listedAt < FIVE_DAYS && (isStarMarket(code) || isChiNext(code))) return undefined;
   if (symbol.startsWith('bj')) return 3_000;
   if (symbol.startsWith('sh68') || symbol.startsWith('sz30')) return 2_000;
-  if (name !== undefined && /^\*?ST/i.test(name.replace(/\s/g, ''))) return 500;
+  const normalized = name?.replace(/\s/g, '') ?? '';
+  // 退市整理期回到板块幅度，不套 ST 的 5%。
+  if (normalized.includes('退')) return fallback;
+  if (/^\*?ST/i.test(normalized)) return 500;
   return fallback;
 }
 
@@ -178,7 +195,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
       lotSize: options.rules.lotSize,
       t1: options.rules.t1,
       ...(options.rules.priceLimitBps === undefined ? {} : { priceLimitBps: options.rules.priceLimitBps }),
-      priceLimitBpsOf: (ref, name) => limitBpsOf(ref.key, name, options.rules.priceLimitBps),
+      priceLimitBpsOf: (ref, name, listedAt) => limitBpsOf(ref.key, name, options.rules.priceLimitBps, listedAt, options.now?.() ?? Date.now()),
       missingBar: 'reference',
       instrumentErrorLabel: 'tencent-paper-instrument-invalid',
       fee: {
@@ -187,7 +204,21 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
         transferBps: options.rules.transferBps,
         stampDutyBps: options.rules.stampDutyBps,
         stampDutyOnSellOnly: options.rules.stampDutyOnSellOnly,
+        ...(options.rules.handlingBps === undefined ? {} : { handlingBps: options.rules.handlingBps }),
+        ...(options.rules.regulatoryBps === undefined ? {} : { regulatoryBps: options.rules.regulatoryBps }),
       },
+      ...(options.currency !== 'CNY' ? {} : {
+        quantityRuleOf: (ref: CashPaperInstrumentRef) => starQuantityRuleOf(ref.code),
+        ...(options.marketType === 'stock'
+          ? { priceCageBpsOf: (ref: CashPaperInstrumentRef) => isStarMarket(ref.code) || isChiNext(ref.code) ? 200 : undefined }
+          : {}),
+      }),
+      ...(options.marketType === 'etf'
+        ? {
+          mixedSettlement: true,
+          t1Of: (ref: CashPaperInstrumentRef, name: string | undefined) => !ashareEtfIsT0(ref.code, name),
+        }
+        : {}),
     },
     instrumentOf: (intent) => {
       try {
@@ -199,6 +230,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     barOf,
     metaOf,
     sessionOf,
+    requireFreshBar: options.timeframe !== '1d',
     refOfKey,
     label,
     ...(options.now === undefined ? {} : { now: options.now }),
