@@ -20407,12 +20407,21 @@ const CSS = `
 
 .dsh-invest-outbox-content {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   gap: 2px;
 }
 
+.dsh-invest-outbox-headline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
 .dsh-invest-outbox-title {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-secondary, currentColor);
@@ -20437,21 +20446,12 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-outbox-meta {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+.dsh-invest-outbox-time {
+  flex: none;
   color: var(--dsw-alias-label-tertiary, currentColor);
   font-size: 11px;
-  line-height: 15px;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-outbox-dot {
-  opacity: 0.55;
-}
-
-.dsh-invest-outbox-time {
   white-space: nowrap;
 }
 

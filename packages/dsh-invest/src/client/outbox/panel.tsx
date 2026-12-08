@@ -96,20 +96,20 @@ function OutboxRow(props: {
       'data-kind': message.kind,
       'data-severity': message.severity,
       'data-navigable': navigable ? '1' : '0',
-      'aria-label': unread ? t('outbox.row.unread') + ' ' + message.title : message.title,
+      'aria-label': [unread ? t('outbox.row.unread') : undefined, kind, message.title]
+        .filter((part): part is string => part !== undefined && part !== '')
+        .join(' '),
       onClick: () => { props.onSelect(message); },
     },
     createElement('span', { className: 'dsh-invest-outbox-glyph', 'aria-hidden': true },
       createElement(Icon, { size: 14, strokeWidth: 1.9 })),
     createElement('span', { className: 'dsh-invest-outbox-content' },
-      createElement('span', { className: 'dsh-invest-outbox-title' }, message.title),
+      createElement('span', { className: 'dsh-invest-outbox-headline' },
+        createElement('span', { className: 'dsh-invest-outbox-title' }, message.title),
+        createElement('time', { className: 'dsh-invest-outbox-time', dateTime: message.at }, time)),
       message.body === undefined || message.body === ''
         ? null
-        : createElement('span', { className: 'dsh-invest-outbox-body' }, message.body),
-      createElement('span', { className: 'dsh-invest-outbox-meta' },
-        createElement('span', { className: 'dsh-invest-outbox-kind' }, kind),
-        createElement('span', { className: 'dsh-invest-outbox-dot', 'aria-hidden': true }, '·'),
-        createElement('time', { className: 'dsh-invest-outbox-time', dateTime: message.at }, time))),
+        : createElement('span', { className: 'dsh-invest-outbox-body' }, message.body)),
     navigable ? createElement('span', { className: 'dsh-invest-outbox-chevron', 'aria-hidden': true }, '›') : null)
   );
 }

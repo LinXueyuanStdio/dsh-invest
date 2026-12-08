@@ -72,10 +72,11 @@ describe('outbox 列表', () => {
     expect(view.text()).toContain('Today');
     expect(view.text()).toContain('Yesterday');
     expect(view.text()).toContain('BTC 上穿 100');
-    expect(view.text()).toContain('Price alert');
-    expect(view.text()).toContain('Chart alert');
     const rows = view.queryAll('.dsh-invest-outbox-row');
     expect(rows).toHaveLength(3);
+    expect(rows[0]?.getAttribute('aria-label')).toContain('Price alert');
+    expect(rows[2]?.getAttribute('aria-label')).toContain('Chart alert');
+    expect(view.text()).toContain('1h ago');
     expect(rows.filter((row) => row.getAttribute('data-unread') === '1')).toHaveLength(2);
     expect(view.queryAll('.dsh-invest-outbox-group')).toHaveLength(2);
   });
