@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
+  parseHkMovers,
   parseMoneyFlow,
   parseNewsRoll,
   parseSectorBoards,
@@ -14,14 +15,24 @@ import {
 } from '../src/host/home-sources.ts';
 import {
   aShareGainersOf,
+  futuresCffexOf,
+  futuresCzceOf,
+  futuresIneOf,
+  futuresShfeOf,
+  hkGainersOf,
+  hkLosersOf,
   losersOf,
   netOutflowOf,
+  sectorConceptOf,
   sectorIndustryOf,
 } from '../src/host/rankings.ts';
 import {
   SINA_A_SHARE_INFLOW_DATASET,
   SINA_A_SHARE_LOSERS_DATASET,
   SINA_A_SHARE_OUTFLOW_DATASET,
+  SINA_CONCEPT_BOARDS_DATASET,
+  SINA_HK_GAINERS_DATASET,
+  SINA_HK_LOSERS_DATASET,
   SINA_NEWS_ROLL_DATASET,
   SINA_SECTOR_BOARDS_DATASET,
 } from '../src/shared/datasets.ts';
@@ -128,9 +139,16 @@ describe('适配器', () => {
     expect(netOutflowOf({ rows })).toEqual({ netOutflow: rows });
   });
 
-  it('行业热点补出 industry 数组', () => {
+  it('行业热点补出 industry 数组，概念热点补出 concept 数组', () => {
     const rows = [{ code: 'new_blhy', name: '玻璃行业', changePct: 1 }];
     expect(sectorIndustryOf({ rows })).toEqual({ industry: rows, unavailable: [] });
+    expect(sectorConceptOf({ rows })).toEqual({ concept: rows, unavailable: [] });
+  });
+
+  it('港股榜把 rows 换成 gainers / losers', () => {
+    const rows = [{ code: '00700' }];
+    expect(hkGainersOf({ rows })).toEqual({ gainers: rows });
+    expect(hkLosersOf({ rows })).toEqual({ losers: rows });
   });
 });
 
@@ -178,10 +196,71 @@ describe('dataset 读路径', () => {
     expect(urls[2]).toContain('sort=netamount&asc=1');
   });
 
+  it('概念板块走另一个汇总文件，解析器共用', async () => {
+    let seen = '';
+    const text = SECTOR_TEXT.replace('new_blhy', 'gn_hwqc').replace('玻璃行业', 'Huawei Car');
+    const bytes = new TextEncoder().encode(text);
+    const payload = await read(provider(SINA_CONCEPT_BOARDS_DATASET, (url) => {
+      seen = url;
+      return { bytes };
+    }), { limit: 10 });
+    expect(seen).toContain('newFLJK.php?param=class');
+    expect((payload as { rows: Array<{ name: string }> }).rows[0]?.name).toBe('Huawei Car');
+  });
+
+  it('港股榜按 sort/asc 请求，limit 走 num', async () => {
+    const urls: string[] = [];
+    const body = [{ symbol: '00977', name: '酷芯', lasttrade: '273.2', changepercent: '108.23' }];
+    for (const id of [SINA_HK_GAINERS_DATASET, SINA_HK_LOSERS_DATASET]) {
+      await read(provider(id, (url) => { urls.push(url); return { body }; }), { limit: 1 });
+    }
+    expect(urls[0]).toContain('sort=changepercent&asc=0');
+    expect(urls[1]).toContain('sort=changepercent&asc=1');
+    expect(urls[0]).toContain('num=1');
+  });
+
   it('行业板块：二进制响应按 GBK 解码后再解析', async () => {
     const text = SECTOR_TEXT.replaceAll('玻璃行业', 'Glass');
     const bytes = new TextEncoder().encode(text);
     const payload = await read(provider(SINA_SECTOR_BOARDS_DATASET, () => ({ bytes })), { limit: 10 });
     expect((payload as { rows: Array<{ name: string }> }).rows[0]?.name).toBe('Glass');
+  });
+});
+
+describe('港股涨跌榜', () => {
+  it('全量列表过滤 5 位代码与无效价', () => {
+    const body = [
+      { symbol: '00977', name: '酷芯', lasttrade: '273.2', changepercent: '108.23171' },
+      { symbol: '00700', name: '腾讯控股', lasttrade: '0', changepercent: '1.2' },
+      { symbol: 'ABC', name: '坏代码', lasttrade: '1', changepercent: '1' },
+      { symbol: '00001', name: '长和', lasttrade: '66.9', changepercent: '1.21' },
+    ];
+    expect(parseHkMovers(body, 4).rows).toEqual([
+      { code: '00977', name: '酷芯', price: 273.2, changePct: 108.23171 },
+      { code: '00001', name: '长和', price: 66.9, changePct: 1.21 },
+    ]);
+    expect(() => parseHkMovers([{ symbol: 'bad' }], 1)).toThrow(/没有一行能解析/);
+  });
+});
+
+describe('期货榜映射', () => {
+  const data = {
+    quotes: [
+      { id: 'if', price: 4000, previousClose: 3980, changePct: 0.5 },
+      { id: 't', price: 108, previousClose: 107.9, changePct: 0.09 },
+      { id: 'ta', price: 6000, previousClose: 5980, changePct: 0.33 },
+      { id: 'au', price: 550, previousClose: 548, changePct: 0.36 },
+      { id: 'sc', price: 500, previousClose: 498, changePct: 0.4 },
+      { id: 'bad', price: 1, previousClose: 1, changePct: 0 },
+    ],
+  };
+  it('按交易所筛选并映射成榜单行', () => {
+    expect(futuresCffexOf(data).rows.map((one) => one.symbol)).toEqual(['IF', 'T']);
+    expect(futuresShfeOf(data).rows.map((one) => one.symbol)).toEqual(['AU']);
+    expect(futuresCzceOf(data).rows.map((one) => one.symbol)).toEqual(['TA']);
+    expect(futuresIneOf(data).rows.map((one) => one.symbol)).toEqual(['SC']);
+    expect(futuresCzceOf(data).rows[0]).toMatchObject({
+      symbol: 'TA', product: 'TA', close: 6000, prevSettle: 5980, changePct: 0.33,
+    });
   });
 });

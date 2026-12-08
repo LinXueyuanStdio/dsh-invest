@@ -38,6 +38,15 @@ const HOME_CASES: readonly SceneCase[] = [
 
   { scene: 'home:ranking:eastmoney.sector-gainers', source: 'sina:sector-boards', category: /^(板块|Sectors)$/, chip: /^(涨幅|Gainers)$/, slug: 'sector-gainers-sina' },
   { scene: 'home:ranking:eastmoney.sector-industry', source: 'sina:sector-boards', category: /^(板块|Sectors)$/, chip: /^(行业热点|Industry)$/, slug: 'sector-industry-sina' },
+  { scene: 'home:ranking:eastmoney.sector-concept', source: 'sina:concept-boards', category: /^(板块|Sectors)$/, chip: /^(概念热点|Concepts)$/, slug: 'sector-concept-sina' },
+
+  { scene: 'home:ranking:eastmoney.hk-gainers', source: 'sina:hk-gainers', category: /^(港股|Hong Kong)$/, chip: /^(涨幅|Gainers)$/, slug: 'hk-gainers-sina' },
+  { scene: 'home:ranking:eastmoney.hk-losers', source: 'sina:hk-losers', category: /^(港股|Hong Kong)$/, chip: /^(跌幅|Losers)$/, slug: 'hk-losers-sina' },
+
+  { scene: 'home:ranking:dsh-invest-home.futures-cffex', source: 'sina:futures-movers', category: /^(期货|Futures)$/, chip: /^(中金所|CFFEX)$/, slug: 'futures-cffex-sina' },
+  { scene: 'home:ranking:dsh-invest-home.futures-shfe', source: 'sina:futures-movers', category: /^(期货|Futures)$/, chip: /^(上期所|SHFE)$/, slug: 'futures-shfe-sina' },
+  { scene: 'home:ranking:dsh-invest-home.futures-czce', source: 'sina:futures-movers', category: /^(期货|Futures)$/, chip: /^(郑商所|CZCE)$/, slug: 'futures-czce-sina' },
+  { scene: 'home:ranking:dsh-invest-home.futures-ine', source: 'sina:futures-movers', category: /^(期货|Futures)$/, chip: /^(能源中心|INE)$/, slug: 'futures-ine-sina' },
 
   { scene: 'home:ranking:eastmoney.etf-amount', source: 'sina:etf-quotes', category: /^(ETF|ETFs)$/, chip: /^(成交额|Turnover)$/, slug: 'etf-amount-sina' },
   { scene: 'home:ranking:eastmoney.etf-gainers', source: 'sina:etf-quotes', category: /^(ETF|ETFs)$/, chip: /^(涨幅|Gainers)$/, slug: 'etf-gainers-sina' },

@@ -18,7 +18,11 @@ import {
   SINA_A_SHARE_LOSERS_DATASET,
   SINA_A_SHARE_MOVERS_DATASET,
   SINA_A_SHARE_OUTFLOW_DATASET,
+  SINA_CONCEPT_BOARDS_DATASET,
   SINA_ETF_QUOTES_DATASET,
+  SINA_FUTURES_MOVERS_DATASET,
+  SINA_HK_GAINERS_DATASET,
+  SINA_HK_LOSERS_DATASET,
   SINA_NEWS_ROLL_DATASET,
   SINA_SECTOR_BOARDS_DATASET,
 } from './shared/datasets.ts';
@@ -27,7 +31,14 @@ import {
   aShareGainersOf,
   aShareMoversSceneOf,
   losersOf,
+  futuresCffexOf,
+  futuresCzceOf,
+  futuresIneOf,
+  futuresShfeOf,
+  hkGainersOf,
+  hkLosersOf,
   netOutflowOf,
+  sectorConceptOf,
   sectorIndustryOf,
 } from './host/rankings.ts';
 
@@ -82,6 +93,13 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'home:ranking:eastmoney.a-share-net-outflow', source: SINA_A_SHARE_OUTFLOW_DATASET, adapt: netOutflowOf },
       { scene: 'home:ranking:eastmoney.sector-gainers', source: SINA_SECTOR_BOARDS_DATASET },
       { scene: 'home:ranking:eastmoney.sector-industry', source: SINA_SECTOR_BOARDS_DATASET, adapt: sectorIndustryOf },
+      { scene: 'home:ranking:eastmoney.sector-concept', source: SINA_CONCEPT_BOARDS_DATASET, adapt: sectorConceptOf },
+      { scene: 'home:ranking:eastmoney.hk-gainers', source: SINA_HK_GAINERS_DATASET, adapt: hkGainersOf },
+      { scene: 'home:ranking:eastmoney.hk-losers', source: SINA_HK_LOSERS_DATASET, adapt: hkLosersOf },
+      { scene: 'home:ranking:dsh-invest-home.futures-cffex', source: SINA_FUTURES_MOVERS_DATASET, adapt: futuresCffexOf },
+      { scene: 'home:ranking:dsh-invest-home.futures-shfe', source: SINA_FUTURES_MOVERS_DATASET, adapt: futuresShfeOf },
+      { scene: 'home:ranking:dsh-invest-home.futures-czce', source: SINA_FUTURES_MOVERS_DATASET, adapt: futuresCzceOf },
+      { scene: 'home:ranking:dsh-invest-home.futures-ine', source: SINA_FUTURES_MOVERS_DATASET, adapt: futuresIneOf },
     ];
     ctx.effect(() => {
       const disposers: Array<() => void> = [];

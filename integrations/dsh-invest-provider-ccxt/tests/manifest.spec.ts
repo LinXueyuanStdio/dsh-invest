@@ -107,6 +107,7 @@ describe('ccxtManifests', () => {
     const kraken = ccxtManifests().find((one) => one.id === venue('kraken'))!;
     const caps = kraken.facets.history!.caps.timeframes;
     expect(caps).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
+    expect(kraken.facets.history!.caps.planes).toEqual({ spot: 'crypto:spot' });
     for (const unsupported of ['2h', '6h', '8h', '12h']) {
       expect(caps, unsupported).not.toContain(unsupported);
     }

@@ -143,6 +143,7 @@ describe('binanceManifests', () => {
       pageSize: 1000,
     });
     expect(main.facets.history!.caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
+    expect(main.facets.history!.caps.planes).toEqual({ spot: 'crypto:spot' });
     expect(main.facets.snapshot!.caps.markets).toEqual(['spot', 'linear-usdt', 'inverse-btc']);
     expect(main.facets.stream!.caps).toMatchObject({
       channels: ['bars', 'ticker', 'trades', 'orderbook', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks'],

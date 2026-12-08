@@ -159,7 +159,7 @@ export const HOME_RANKING_SEED: readonly HomeRankingSeed[] = Object.freeze([
 
   seed('eastmoney:sector-gainers', 'sector', '涨幅', 'Gainers', 10, 'rows', 'eastmoney:hot-sectors', { limit: 100 }, 'eastmoney', ['eastmoney:hot-sectors', 'sina:sector-boards']),
   seed('eastmoney:sector-industry', 'sector', '行业热点', 'Industry', 20, 'industry', 'eastmoney:hotspots', { limit: 20 }, 'eastmoney', ['eastmoney:hotspots', 'sina:sector-boards']),
-  seed('eastmoney:sector-concept', 'sector', '概念热点', 'Concepts', 30, 'concept', 'eastmoney:hotspots', { limit: 20 }, 'eastmoney'),
+  seed('eastmoney:sector-concept', 'sector', '概念热点', 'Concepts', 30, 'concept', 'eastmoney:hotspots', { limit: 20 }, 'eastmoney', ['eastmoney:hotspots', 'sina:concept-boards']),
   seed('eastmoney:sector-flow', 'sector', '主力资金', 'Main funds', 40, 'rows', 'eastmoney:board-flow', { limit: 100, boardType: 'industry', period: 'today' }, 'eastmoney'),
 
   seed('eastmoney:etf-amount', 'etf', '成交额', 'Turnover', 10, 'rows', 'eastmoney:etf-quotes', { limit: 100, sort: 'amount' }, 'eastmoney'),
@@ -170,13 +170,13 @@ export const HOME_RANKING_SEED: readonly HomeRankingSeed[] = Object.freeze([
   seed('sina:convertible-amount', 'convertible', '成交额', 'Turnover', 20, 'rows', 'sina:convertibles', { limit: 100, sort: 'amount' }, 'sina'),
   seed('sina:convertible-losers', 'convertible', '跌幅', 'Losers', 30, 'rows', 'sina:convertibles', { limit: 100, sort: 'losers' }, 'sina'),
 
-  seed('dsh-invest-home:futures-cffex', 'futures', '中金所', 'CFFEX', 10, 'rows', 'cffex:futures-daily', { limit: 4000 }, 'cffex'),
-  seed('dsh-invest-home:futures-shfe', 'futures', '上期所', 'SHFE', 20, 'rows', 'shfe:futures-daily', { limit: 4000 }, 'shfe'),
-  seed('dsh-invest-home:futures-czce', 'futures', '郑商所', 'CZCE', 30, 'rows', 'czce:futures-daily', { limit: 4000 }, 'czce'),
-  seed('dsh-invest-home:futures-ine', 'futures', '能源中心', 'INE', 40, 'rows', 'ine:futures-daily', { limit: 4000 }, 'ine'),
+  seed('dsh-invest-home:futures-cffex', 'futures', '中金所', 'CFFEX', 10, 'rows', 'cffex:futures-daily', { limit: 4000 }, 'cffex', ['cffex:futures-daily', 'sina:futures-movers']),
+  seed('dsh-invest-home:futures-shfe', 'futures', '上期所', 'SHFE', 20, 'rows', 'shfe:futures-daily', { limit: 4000 }, 'shfe', ['shfe:futures-daily', 'sina:futures-movers']),
+  seed('dsh-invest-home:futures-czce', 'futures', '郑商所', 'CZCE', 30, 'rows', 'czce:futures-daily', { limit: 4000 }, 'czce', ['czce:futures-daily', 'sina:futures-movers']),
+  seed('dsh-invest-home:futures-ine', 'futures', '能源中心', 'INE', 40, 'rows', 'ine:futures-daily', { limit: 4000 }, 'ine', ['ine:futures-daily', 'sina:futures-movers']),
 
-  seed('eastmoney:hk-gainers', 'hk', '涨幅', 'Gainers', 10, 'gainers', 'eastmoney:hk-movers', { limit: 50 }, 'eastmoney'),
-  seed('eastmoney:hk-losers', 'hk', '跌幅', 'Losers', 20, 'losers', 'eastmoney:hk-movers', { limit: 50 }, 'eastmoney'),
+  seed('eastmoney:hk-gainers', 'hk', '涨幅', 'Gainers', 10, 'gainers', 'eastmoney:hk-movers', { limit: 50 }, 'eastmoney', ['eastmoney:hk-movers', 'sina:hk-gainers']),
+  seed('eastmoney:hk-losers', 'hk', '跌幅', 'Losers', 20, 'losers', 'eastmoney:hk-movers', { limit: 50 }, 'eastmoney', ['eastmoney:hk-movers', 'sina:hk-losers']),
   seed('eastmoney:us-gainers', 'us', '涨幅', 'Gainers', 10, 'gainers', 'eastmoney:us-movers', { limit: 50 }, 'eastmoney'),
   seed('eastmoney:us-losers', 'us', '跌幅', 'Losers', 20, 'losers', 'eastmoney:us-movers', { limit: 50 }, 'eastmoney'),
 
