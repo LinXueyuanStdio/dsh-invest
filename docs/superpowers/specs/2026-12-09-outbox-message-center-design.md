@@ -199,7 +199,7 @@ Vela 顶栏右侧的 `alerts` 从主图表页组合里移除，换成 `dsh-inves
 
 | 来源 | 入口 | title | body | refs |
 |---|---|---|---|---|
-| 价格预警命中 | `PriceAlertService.evaluate` 落 `price_hits` 后 | 规则标题 | `ticker 上穿/下穿 level · price` | `alertId/hitId/venue/ticker/market` |
+| 价格预警命中 | `PriceAlertService.evaluate` 落 `price_hits` 后 | `ticker 上穿/下穿 level` | `来源 · timeframe 收盘 price` | `alertId/hitId/venue/ticker/market` |
 | 事件提醒命中 | `EventWatchRuntime.storeHit` 落 `hits` 后 | 命中候选标题 | 订阅名 + 摘要首行 | `taskId/venue/ticker/url` |
 | 图表脚本提醒 | `createVelaController` 的 `chart.on('alert')` | 脚本消息首行 | 指标名 + 标的 + 周期 | `chartSlug/venue/ticker` |
 
