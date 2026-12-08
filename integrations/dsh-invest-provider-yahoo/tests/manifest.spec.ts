@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EgressPort, HistoryQuery } from 'dsh-invest';
 import { yahooManifests } from '../src/shared/manifest.ts';
 import { yahooHistoryFacet } from '../src/host/venue.ts';
+import { yahooIndexAccepts, yahooIndexSymbolOf } from '../src/host/symbol.ts';
 
 const NOW = Date.UTC(2026, 10, 25, 12);
 
@@ -24,12 +25,12 @@ const port: EgressPort = { async fetchJson() { return { status: 200, body }; } }
 describe('yahooManifests', () => {
   const manifests = yahooManifests();
 
-  it('三个 venue 的 id 与顺序', () => {
-    expect(manifests.map((one) => one.id)).toEqual(['yahoo.us', 'yahoo.hk', 'yahoo.cn']);
+  it('四个 venue 的 id 与顺序', () => {
+    expect(manifests.map((one) => one.id)).toEqual(['yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.index']);
   });
 
   it('caps 三处一致且不撒谎', () => {
-    for (const manifest of manifests) {
+    for (const manifest of manifests.slice(0, 3)) {
       expect(manifest.facets.history!.caps).toEqual({
         timeframes: ['1m', '5m', '15m', '30m', '60m', '1d'],
         pageSize: 2000,
@@ -37,6 +38,15 @@ describe('yahooManifests', () => {
         planes: { stock: `stock:${manifest.id.slice('yahoo.'.length)}` },
       });
     }
+    expect(manifests[3]!.facets.history!.caps.planes).toEqual({ stock: 'index:us' });
+  });
+
+  it('指数 venue 认 ^GSPC / GSPC', () => {
+    expect(yahooIndexSymbolOf('GSPC')).toBe('^GSPC');
+    expect(yahooIndexSymbolOf('^GSPC')).toBe('^GSPC');
+    expect(yahooIndexAccepts('^DJI')).toBe(true);
+    expect(manifests[3]!.markets[0]!.symbols).toMatchObject({ matches: expect.any(Function) });
+    expect(manifests[3]!.facets.history!.caps.planes).toEqual({ stock: 'index:us' });
   });
 
   it('history 真的接上了上游（不是空桩）', async () => {
@@ -55,7 +65,8 @@ describe('yahooManifests', () => {
   });
 
   it('三个 venue 的展示名能区分市场', () => {
-    expect(yahooManifests().map((one) => one.display.zh)).toEqual(['Yahoo 美股', 'Yahoo 港股', 'Yahoo A 股']);
+    expect(yahooManifests().map((one) => one.display.zh))
+      .toEqual(['Yahoo 美股', 'Yahoo 港股', 'Yahoo A 股', 'Yahoo 美股指数']);
   });
 
   it('时钟按市场分派', () => {

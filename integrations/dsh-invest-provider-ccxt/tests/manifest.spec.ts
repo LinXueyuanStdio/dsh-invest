@@ -51,14 +51,13 @@ describe('ccxtMarketDecl', () => {
 });
 
 describe('ccxtManifests', () => {
-  it('六条 curated：venue id 在 ccxt 命名空间里，市场身份显式声明', () => {
+  it('七条 curated：venue id 在 ccxt 命名空间里，市场身份显式声明', () => {
     const manifests = ccxtManifests();
     expect(manifests.map((one) => one.id)).toEqual([
       'ccxt.coinbase', 'ccxt.hyperliquid', 'ccxt.polymarket', 'ccxt.okx', 'ccxt.bybit', 'ccxt.kraken',
     ]);
     expect(manifests.map((one) => keyOf(one.markets[0]!))).toEqual([
-      'spot', 'linear-usdc', 'linear-pusd', 'spot', 'spot', 'spot',
-    ]);
+      'spot', 'linear-usdc', 'linear-pusd', 'spot', 'spot', 'spot',     ]);
     expect(manifests[1]!.markets[0]).toMatchObject({
       family: 'perp', contract: { margin: 'linear', settle: 'USDC' },
     });

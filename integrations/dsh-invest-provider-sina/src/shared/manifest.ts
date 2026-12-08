@@ -24,6 +24,7 @@ import { sinaStockHistoryFacet } from '../host/stock-history.ts';
 import { sinaStockCatalogFacet } from '../host/stock-catalog.ts';
 import { sinaStockQuoteFacet } from '../host/stock-quote.ts';
 import { createSinaStockStream } from '../host/stock-stream.ts';
+import { sinaDetailFacet } from '../host/detail.ts';
 
 /** venue id；行情页的详情 target 用它。 */
 export const SINA_FUTURES_VENUE = 'sina.futures';
@@ -55,6 +56,7 @@ export function sinaManifests(): readonly VenueManifest[] {
       history: sinaStockHistoryFacet(),
       quote: sinaStockQuoteFacet(),
       stream: createSinaStockStream(),
+      detail: sinaDetailFacet(),
     },
   }, {
     id: SINA_FUTURES_VENUE,

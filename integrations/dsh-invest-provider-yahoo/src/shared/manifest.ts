@@ -16,7 +16,7 @@ import {
 } from './descriptor.ts';
 import { yahooCatalogFacet } from '../host/static-catalog.ts';
 import { yahooHistoryFacet } from '../host/venue.ts';
-import { yahooAccepts } from '../host/symbol.ts';
+import { yahooAccepts, yahooIndexAccepts, yahooIndexSymbolOf } from '../host/symbol.ts';
 
 interface VenueSpec {
   readonly id: string;
@@ -58,7 +58,7 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
  * @returns 美股 / 港股 / A 股各一份。
  */
 export function yahooManifests(): VenueManifest[] {
-  return (Object.keys(VENUES) as YahooMarket[]).map((market) => {
+  const stocks: VenueManifest[] = (Object.keys(VENUES) as YahooMarket[]).map((market) => {
     const venue = VENUES[market];
     return {
       id: venue.id,
@@ -82,4 +82,30 @@ export function yahooManifests(): VenueManifest[] {
       },
     };
   });
+  const us = VENUES.us;
+  const index: VenueManifest = {
+    id: 'yahoo.index',
+    display: { zh: 'Yahoo 美股指数', en: 'Yahoo US indices' },
+    description: { zh: '美股指数日线（Yahoo 图表接口，免 Key）', en: 'US index daily candles from the Yahoo chart endpoint' },
+    assetClass: 'index',
+    marketType: 'stock',
+    order: 36,
+    markets: [{
+      family: 'stock',
+      display: { zh: '美股指数', en: 'US indices' },
+      symbols: { matches: (ticker: string) => yahooIndexAccepts(ticker) },
+      clock: {
+        timezone: us.timezone,
+        sessions: [...us.sessions],
+        ...(us.holidays === undefined ? {} : { holidays: [...us.holidays] }),
+      },
+    }],
+    facets: {
+      history: yahooHistoryFacet('us', {
+        symbolOf: yahooIndexSymbolOf,
+        planes: { stock: 'index:us' },
+      }),
+    },
+  };
+  return [...stocks, index];
 }

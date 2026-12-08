@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DetailQuery } from 'dsh-invest';
-import { finnhubDetailFacet, newsOf, profileOf } from '../src/host/detail.ts';
+import { filingsOf, finnhubDetailFacet, newsOf, profileOf } from '../src/host/detail.ts';
 import { DAY, NOW, detailPortsOf, envAuth, openGate } from './helpers.ts';
 
 const BASE = 'https://example.test/api/v1';
@@ -34,6 +34,23 @@ describe('newsOf', () => {
     ], 1).items;
     expect(items.map((item) => item.id)).toEqual(['a']);
     expect(() => newsOf({}, 1)).toThrow();
+  });
+});
+
+describe('filingsOf', () => {
+  it('SEC 公告按披露日倒序，缺日期的行丢掉', () => {
+    const items = filingsOf([
+      { accessNumber: 'a-1', form: '10-K', filedDate: '2026-01-02', filingUrl: 'https://sec.test/1' },
+      { accessNumber: 'a-2', form: '8-K', filedDate: '2026-02-03', documentUrl: 'https://sec.test/2' },
+      { accessNumber: 'a-3', form: '10-Q' },
+    ], 10, 'zh').items;
+    expect(items.map((item) => item.id)).toEqual(['a-2', 'a-1']);
+    expect(items[0]).toMatchObject({ title: '8-K · 2026-02-03', source: 'SEC', kind: 'announcement' });
+    expect(items[1]!.url).toBe('https://sec.test/1');
+  });
+
+  it('数组不是公告流时抛错', () => {
+    expect(() => filingsOf({}, 1, 'zh')).toThrow();
   });
 });
 
@@ -90,6 +107,19 @@ describe('finnhubDetailFacet', () => {
     expect(calls[0]!.headers?.['X-Finnhub-Token']).toBe('k');
     expect(calls[0]!.url).toContain('/company-news?');
     expect(calls[0]!.url).toContain(`from=${new Date(NOW - 90 * DAY).toISOString().slice(0, 10)}`);
+  });
+
+  it('公告：走 /stock/filings，带认证头', async () => {
+    const { calls, ports } = detailPortsOf(() => ({
+      status: 200,
+      body: [{ accessNumber: 'a-1', form: '10-K', filedDate: '2026-01-02', filingUrl: 'https://sec.test/1' }],
+    }));
+    const result = await facet().announcements!({ venue: 'finnhub', ticker: 'AAPL', locale: 'zh', limit: 5 }, ports);
+    expect(result).toMatchObject({ ok: true, asOf: NOW });
+    if (!result.ok) throw new Error('应为成功');
+    expect(result.data.items).toHaveLength(1);
+    expect(calls[0]!.url).toContain('/stock/filings?');
+    expect(calls[0]!.headers?.['X-Finnhub-Token']).toBe('k');
   });
 
   it('新闻：429 折成 rate-limited，不抛', async () => {

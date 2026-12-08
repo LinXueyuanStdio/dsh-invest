@@ -34,22 +34,32 @@ function barMsOf(timeframe: string): number {
  * @param options - 源站与时钟（测试注入）。
  * @returns `HistoryFacet`。
  */
+export interface YahooHistoryOptions {
+  readonly base?: string;
+  readonly now?: () => number;
+  /** 符号写法；缺省按 market 走 `yahooSymbolOf`。 */
+  readonly symbolOf?: (raw: string) => string | undefined;
+  /** 平面映射；缺省 `{ stock: 'stock:<market>' }`。 */
+  readonly planes?: Readonly<Record<string, string>>;
+}
+
 export function yahooHistoryFacet(
   market: YahooMarket,
-  options: { readonly base?: string; readonly now?: () => number } = {},
+  options: YahooHistoryOptions = {},
 ): HistoryFacet {
   const now = options.now ?? (() => Date.now());
+  const symbolOf = options.symbolOf ?? ((raw: string) => yahooSymbolOf(market, raw));
 
   return {
     caps: {
       timeframes: [...TIMEFRAMES],
       pageSize: 2000,
       adjust: ['none'],
-      planes: { stock: `stock:${market}` },
+      planes: options.planes ?? { stock: `stock:${market}` },
     },
 
     async fetch(q: HistoryQuery, port) {
-      const symbol = yahooSymbolOf(market, q.series.symbol);
+      const symbol = symbolOf(q.series.symbol);
       if (symbol === undefined) {
         throw new YahooError(`${q.series.symbol} 不是 ${market} 市场的 Yahoo 代码`, 'not-covered');
       }

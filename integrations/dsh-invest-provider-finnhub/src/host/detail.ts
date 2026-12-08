@@ -86,6 +86,43 @@ export function newsOf(body: unknown, limit: number): NewsFeed {
   return { items: items.slice(0, limit) };
 }
 
+/**
+ * `/stock/filings` 的数组 → 公告流。
+ * @param body - 上游 JSON。
+ * @param limit - 最多几条（按披露日倒序）。
+ * @param locale - 界面语言。
+ * @returns 条目流；形状不认识时抛错。
+ */
+export function filingsOf(body: unknown, limit: number, locale: 'zh' | 'en'): NewsFeed {
+  if (!Array.isArray(body)) throw new Error('Finnhub SEC 公告响应不是数组');
+  const items: NewsItem[] = [];
+  const seen = new Set<string>();
+  for (const value of body) {
+    const record = recordOf(value);
+    if (record === undefined) continue;
+    const form = textOf(record['form']);
+    const filed = textOf(record['filedDate']);
+    if (form === undefined || filed === undefined) continue;
+    const publishedAt = Date.parse(`${filed}T00:00:00Z`);
+    if (!Number.isFinite(publishedAt)) continue;
+    const url = textOf(record['filingUrl']) ?? textOf(record['documentUrl']) ?? textOf(record['reportUrl']);
+    const access = textOf(record['accessNumber']);
+    const id = access ?? (url !== undefined ? `${url}#${filed}` : `${form}#${filed}`);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    items.push({
+      id,
+      title: `${form} · ${filed}`,
+      source: locale === 'en' ? 'SEC EDGAR' : 'SEC',
+      publishedAt,
+      ...(url === undefined || !/^https?:\/\//iu.test(url) ? {} : { url }),
+      kind: 'announcement',
+    });
+  }
+  items.sort((left, right) => right.publishedAt - left.publishedAt);
+  return { items: items.slice(0, limit) };
+}
+
 /** 百万单位的金额 → 一行可读文本（Finnhub 的市值与流通股都以百万计）。 */
 function compactMillions(millions: number, currency: string): string {
   if (millions >= 1_000_000) return `${(millions / 1_000_000).toFixed(2)}T ${currency}`;
@@ -187,7 +224,7 @@ export function finnhubDetailFacet(options: {
   const fetchJson = (ports: DetailPorts) => ports.fetchJson;
 
   return {
-    caps: { sections: ['news', 'profile'], planes: ['stock:us'] },
+    caps: { sections: ['news', 'announcements', 'profile'], planes: ['stock:us'] },
     accepts: (ref) => ref.venue === SOURCE_ID,
     async news(q, ports) {
       const symbol = finnhubSymbolOf(q.ticker);
@@ -206,6 +243,25 @@ export function finnhubDetailFacet(options: {
         return { ok: true, data: newsOf(body, limit), asOf: to };
       } catch (error) {
         return failureOf(error, 'Finnhub 个股新闻');
+      }
+    },
+    async announcements(q, ports) {
+      const symbol = finnhubSymbolOf(q.ticker);
+      if (symbol === undefined) return failure('bad-args', `${q.ticker} 不是美股代码`);
+      const to = now();
+      const from = to - 365 * DAY;
+      const ymd = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+      try {
+        const body = await callFinnhub({
+          fetch: fetchJson(ports),
+          url: endpoint('/stock/filings', { symbol, from: ymd(from), to: ymd(to) }, options.base),
+          auth: options.auth,
+          ...(options.gate === undefined ? {} : { gate: options.gate }),
+          ...(q.credentials === undefined ? {} : { supplied: q.credentials }),
+        });
+        return { ok: true, data: filingsOf(body, q.limit ?? 20, q.locale), asOf: to };
+      } catch (error) {
+        return failureOf(error, 'Finnhub SEC 公告');
       }
     },
     async profile(q, ports) {

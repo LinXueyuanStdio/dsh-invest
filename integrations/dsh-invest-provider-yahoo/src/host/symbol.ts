@@ -78,3 +78,18 @@ export function yahooSymbolOf(market: YahooMarket, raw: string): string | undefi
 export function yahooAccepts(market: YahooMarket): (ticker: string) => boolean {
   return (ticker: string) => yahooSymbolOf(market, ticker) !== undefined;
 }
+
+/** 美股指数符号：`^GSPC` / `GSPC` / `YAHOO:^GSPC`；统一成 `^` 前缀。 */
+export function yahooIndexSymbolOf(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (trimmed === '') return undefined;
+  const colon = trimmed.indexOf(':');
+  const body = (colon < 0 ? trimmed : trimmed.slice(colon + 1)).trim().toUpperCase();
+  const bare = body.startsWith('^') ? body.slice(1) : body;
+  return /^[A-Z0-9.]{1,10}$/u.test(bare) ? `^${bare}` : undefined;
+}
+
+/** 美股指数 venue 的符号谓词。 */
+export function yahooIndexAccepts(ticker: string): boolean {
+  return yahooIndexSymbolOf(ticker) !== undefined;
+}
