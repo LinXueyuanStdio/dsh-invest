@@ -120,14 +120,22 @@ export function quoteStatusOf(quote: WatchlistQuote | undefined, now: number): Q
  * 一份行情该不该进「平均涨跌幅」。
  *
  * 过期行情是**旧**数字:把它平均进来会得到一个既不是过去也不是现在的均值。
+ * 表格的涨跌幅列对过期行情照样显示数字(旁边另有状态),调用方要与看到的那一列
+ * 对齐时显式传 includeStale。
  * @param quote - 行情(可缺席)。
  * @param now - 当前时刻。
+ * @param includeStale - 过期行情也计入。
  * @returns 参与平均的 pct;不该参与时 undefined。
  */
-export function averagePctOf(quote: WatchlistQuote | undefined, now: number): number | undefined {
+export function averagePctOf(
+  quote: WatchlistQuote | undefined,
+  now: number,
+  includeStale = false,
+): number | undefined {
   if (quote === undefined) return undefined;
   if (!Number.isFinite(quote.pct)) return undefined;
-  return quoteStatusOf(quote, now) === 'stale' ? undefined : quote.pct;
+  if (!includeStale && quoteStatusOf(quote, now) === 'stale') return undefined;
+  return quote.pct;
 }
 
 /** 查询条件。 */
@@ -307,28 +315,41 @@ export interface GroupStat {
   readonly avgPct?: number;
 }
 
+/** 分组统计的可选项。 */
+export interface GroupStatsOptions {
+  /**
+   * 过期行情也计入均值。
+   *
+   * 表格的涨跌幅列对过期行情照样显示数字,收盘后按另一套口算平均会让界面出现
+   * 一排 —;导航浮层按表里看到的算。
+   */
+  readonly includeStale?: boolean;
+}
+
 /**
  * 每个分组(含「全部」)的计数与平均涨跌幅。
  *
  * 「全部」按标的去重,与表格「全部」视图一致 —— 否则计数会比表格多。
- * 均值只算**有限且不过期**的涨跌幅(见 {@link averagePctOf}):一行过期行情不该
+ * 均值默认只算**有限且不过期**的涨跌幅(见 {@link averagePctOf}):一行过期行情不该
  * 拉动旁边那个「均」。
  * @param document - 文档。
  * @param quotes - 行情。
  * @param now - 当前时刻(判断过期);缺省取系统时间。
+ * @param options - 是否把过期行情也算进均值。
  * @returns `分组 id -> 统计`;`GROUP_ALL` 也在里面。
  */
 export function groupStats(
   document: Pick<WatchlistDocument, 'items' | 'groups'>,
   quotes: ReadonlyMap<string, WatchlistQuote>,
   now: number = Date.now(),
+  options: GroupStatsOptions = {},
 ): ReadonlyMap<string, GroupStat> {
   const counts = new Map<string, number>();
   const sums = new Map<string, number>();
   const measured = new Map<string, number>();
   for (const item of document.items) {
     counts.set(item.groupId, (counts.get(item.groupId) ?? 0) + 1);
-    const pct = averagePctOf(quotes.get(quoteKeyOf(item)), now);
+    const pct = averagePctOf(quotes.get(quoteKeyOf(item)), now, options.includeStale === true);
     if (pct === undefined) continue;
     sums.set(item.groupId, (sums.get(item.groupId) ?? 0) + pct);
     measured.set(item.groupId, (measured.get(item.groupId) ?? 0) + 1);
@@ -351,7 +372,7 @@ export function groupStats(
   let sum = 0;
   let hits = 0;
   for (const item of unique) {
-    const pct = averagePctOf(quotes.get(quoteKeyOf(item)), now);
+    const pct = averagePctOf(quotes.get(quoteKeyOf(item)), now, options.includeStale === true);
     if (pct === undefined) continue;
     sum += pct;
     hits += 1;

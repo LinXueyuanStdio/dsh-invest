@@ -40,7 +40,11 @@ function baseDocument(): WatchlistDocument {
 const PCT: Readonly<Record<string, number>> = { '0': 2, '1': 4, '2': 4, '3': -2, '4': -2, '5': -2 };
 
 /** 一份报价行。 */
-function quoteOf(target: { venue: string; ticker: string; market?: string }, pct: number): WatchlistQuote {
+function quoteOf(
+  target: { venue: string; ticker: string; market?: string },
+  pct: number,
+  stale = false,
+): WatchlistQuote {
   const at = Date.now();
   return {
     key: instrumentRefKey(target),
@@ -52,9 +56,9 @@ function quoteOf(target: { venue: string; ticker: string; market?: string }, pct
     pct,
     chg: 1,
     providerId: 'test:feed',
-    asOf: at - 20_000,
+    asOf: stale ? at - 2 * 60 * 60_000 : at - 20_000,
     fetchedAt: at,
-    stale: false,
+    stale,
   };
 }
 
@@ -82,6 +86,7 @@ interface FetchCall {
 function stubFetch(options: {
   document?: WatchlistDocument;
   failQuotes?: boolean;
+  stale?: boolean;
   pct?: Readonly<Record<string, number>>;
 } = {}) {
   const document = options.document ?? baseDocument();
@@ -99,7 +104,7 @@ function stubFetch(options: {
         ok: true,
         status: 200,
         json: async () => ({
-          quotes: targets.map((target) => quoteOf(target, (options.pct ?? PCT)[target.ticker] ?? 0)),
+          quotes: targets.map((target) => quoteOf(target, (options.pct ?? PCT)[target.ticker] ?? 0, options.stale === true)),
         }),
       };
     }
@@ -253,6 +258,14 @@ describe('导航自选浮层', () => {
     const { view } = render({ settings });
     await settle();
     expect(view.query('.dsh-invest-watchlist-nav-pct')?.classList.contains('is-intl')).toBe(true);
+    view.unmount();
+  });
+
+  it('收盘后过期行情也进均值,不把整列变成 —', async () => {
+    stubFetch({ stale: true });
+    const { view } = render();
+    await settle();
+    expect(pctRows(view)).toEqual(['+0.67%', '+2.00%', '+0.40%', '-2.00%']);
     view.unmount();
   });
 

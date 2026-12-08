@@ -186,7 +186,8 @@ export function NavGroupsPopover(props: NavGroupsPopoverProps): ReactElement {
   }
 
   const { groups: groupList, items } = state.list;
-  const stats = groupStats({ groups: groupList, items }, quotes);
+  // 收盘后表格里仍有涨跌幅,这里也按「看到的那一列」算,不能让整列变成 —。
+  const stats = groupStats({ groups: groupList, items }, quotes, Date.now(), { includeStale: true });
   /*
    * 只有一个分组时它与「全部」是同一批 membership（与分组页签同一条），
    * 选中态也落在那个分组上，再画一行「全部」只会让一行长得像两行。

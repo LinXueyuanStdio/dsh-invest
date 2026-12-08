@@ -293,6 +293,22 @@ describe('分组统计', () => {
     expect(stats.get(GROUP_ALL)).toEqual({ count: 2, avgPct: 2 });
   });
 
+  it('includeStale 让过期行情也进均值(与表格里看到的那一列同口径)', () => {
+    const doc = document([
+      item('a', 'cn', '1', 'g1'),
+      item('b', 'cn', '2', 'g1'),
+    ]);
+    const quotes = new Map([
+      [instrumentRefKey({ venue: 'cn', ticker: '1' }), quote('cn', '1', 2)],
+      [instrumentRefKey({ venue: 'cn', ticker: '2' }), { ...quote('cn', '2', 100), asOf: NOW - QUOTE_DELAYED_MS - 1 }],
+    ]);
+    const stats = groupStats(doc, quotes, NOW, { includeStale: true });
+    expect(stats.get('g1')).toEqual({ count: 2, avgPct: 51 });
+    expect(stats.get(GROUP_ALL)).toEqual({ count: 2, avgPct: 51 });
+    // 默认仍是「过期不进均值」。
+    expect(groupStats(doc, quotes, NOW).get('g1')).toEqual({ count: 2, avgPct: 2 });
+  });
+
   it('非有限的 pct 不参与均值', () => {
     const doc = document([item('a', 'cn', '1', 'g1'), item('b', 'cn', '2', 'g1')]);
     const quotes = new Map([
