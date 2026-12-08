@@ -220,6 +220,16 @@ describe('排序', () => {
     expect(sortItems(items, quotes, 'pct', 'desc').map((one) => one.id)).toEqual(['a', 'b', 'c']);
   });
 
+  it('价格列按涨幅排,不按最新价排', () => {
+    // 涨幅高的反而最新价低:按最新价排会得到 a、b,c 的顺序就区分不出来。
+    const crossed = new Map([
+      [instrumentRefKey({ venue: 'cn', ticker: '1' }), quote('cn', '1', 2, undefined, undefined, { price: 8 })],
+      [instrumentRefKey({ venue: 'cn', ticker: '2' }), quote('cn', '2', -1, undefined, undefined, { price: 100 })],
+    ]);
+    expect(sortItems(items, crossed, 'price', 'desc').map((one) => one.id)).toEqual(['a', 'b', 'c']);
+    expect(sortItems(items, crossed, 'price', 'asc').map((one) => one.id)).toEqual(['b', 'a', 'c']);
+  });
+
   it('name / amount / turnover / vr / pinned / 未知 key', () => {
     const quoted = new Map([
       [instrumentRefKey({ venue: 'cn', ticker: '1' }), { ...quote('cn', '1', 1, 'B'), amount: 2, turnover: 1, vr: 3 }],

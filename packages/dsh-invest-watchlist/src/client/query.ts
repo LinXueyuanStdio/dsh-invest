@@ -274,8 +274,11 @@ export function sortItems(
     if (key === 'order') return item.order;
     if (key === 'pinned') return item.pinned === true ? 1 : 0;
     if (key === 'name') return displayNameOf(item, quote).name;
-    if (key === 'price') return quote?.price;
-    if (key === 'pct') return quote?.pct;
+    /*
+     * 价格列把「涨幅 / 最新价」画在一格,主信息是涨幅;点它的表头就要按涨幅排,
+     * 按最新价排会得到与屏幕上那个大字无关的顺序。`pct` 列同理。
+     */
+    if (key === 'price' || key === 'pct') return quote?.pct;
     if (key === 'chg') return quote?.chg;
     if (key === 'amount') return quote?.amount;
     if (key === 'turnover') return quote?.turnover;
