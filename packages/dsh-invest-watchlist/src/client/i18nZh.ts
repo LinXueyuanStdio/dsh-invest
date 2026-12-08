@@ -159,6 +159,7 @@ export const DICT_ZH = {
   'dynamic.interval': '周期',
   'dynamic.promptRequired': '请输入选股问句。',
   'dynamic.generating': '正在生成筛选条件…',
+  'dynamic.csvSaved': '结果 {n} 行已存到 {path}',
   'dynamic.progressDone': '完成',
   'dynamic.create': '创建动态分组',
   /* 窄屏整页的底部动作与取消等宽,用短文案避免在 320px 折成三行。 */

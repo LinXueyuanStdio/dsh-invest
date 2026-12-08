@@ -159,6 +159,7 @@ export const DICT_EN = {
   'dynamic.interval': 'Interval',
   'dynamic.promptRequired': 'Enter a screen prompt.',
   'dynamic.generating': 'Generating the screen…',
+  'dynamic.csvSaved': '{n} rows saved to {path}',
   'dynamic.progressDone': 'Done',
   'dynamic.create': 'Create dynamic group',
   /* 窄屏整页的底部动作与取消等宽,用短文案避免在 320px 折成三行。 */

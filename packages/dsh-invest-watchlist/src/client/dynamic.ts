@@ -26,14 +26,25 @@ export interface DynamicRunInput {
   readonly groupId?: string;
 }
 
+/** 一次运行的对外结果。 */
+export interface DynamicOutcome {
+  readonly rowCount: number;
+  readonly truncated: boolean;
+  readonly csvPath?: string;
+}
+
 export interface DynamicApi {
   models(): Promise<{
     ok: true;
     models: DynamicModelInfo[];
     default?: { provider: string; id: string };
   } | { ok: false; message: string }>;
-  create(input: DynamicRunInput): Promise<{ ok: true; groupId: string } | { ok: false; message: string }>;
-  run(input: DynamicRunInput): Promise<{ ok: true; groupId: string } | { ok: false; message: string }>;
+  create(input: DynamicRunInput): Promise<
+    { ok: true; groupId: string; outcome?: DynamicOutcome } | { ok: false; message: string }
+  >;
+  run(input: DynamicRunInput): Promise<
+    { ok: true; groupId: string; outcome?: DynamicOutcome } | { ok: false; message: string }
+  >;
 }
 
 interface Options {
@@ -87,6 +98,18 @@ export function createDynamicApi(options: Options): DynamicApi {
     const id = (payload as { groupId?: unknown }).groupId;
     return typeof id === 'string' ? id : undefined;
   };
+  const outcomeOf = (payload: unknown): DynamicOutcome | undefined => {
+    if (typeof payload !== 'object' || payload === null) return undefined;
+    const raw = (payload as { outcome?: unknown }).outcome;
+    if (typeof raw !== 'object' || raw === null) return undefined;
+    const record = raw as { rowCount?: unknown; truncated?: unknown; csvPath?: unknown };
+    if (typeof record.rowCount !== 'number' || !Number.isFinite(record.rowCount)) return undefined;
+    return {
+      rowCount: record.rowCount,
+      truncated: record.truncated === true,
+      ...(typeof record.csvPath === 'string' && record.csvPath !== '' ? { csvPath: record.csvPath } : {}),
+    };
+  };
   return {
     async models() {
       const result = await send('/models', { method: 'GET', headers: headers() });
@@ -109,13 +132,17 @@ export function createDynamicApi(options: Options): DynamicApi {
       const result = await post('/create', input);
       if (!result.ok) return result;
       const groupId = groupOf(result.payload);
-      return groupId === undefined ? { ok: false, message: '创建结果缺少 groupId' } : { ok: true, groupId };
+      if (groupId === undefined) return { ok: false, message: '创建结果缺少 groupId' };
+      const outcome = outcomeOf(result.payload);
+      return { ok: true, groupId, ...(outcome === undefined ? {} : { outcome }) };
     },
     async run(input) {
       const result = await post('/run', input);
       if (!result.ok) return result;
       const groupId = groupOf(result.payload);
-      return groupId === undefined ? { ok: false, message: '刷新结果缺少 groupId' } : { ok: true, groupId };
+      if (groupId === undefined) return { ok: false, message: '刷新结果缺少 groupId' };
+      const outcome = outcomeOf(result.payload);
+      return { ok: true, groupId, ...(outcome === undefined ? {} : { outcome }) };
     },
   };
 }

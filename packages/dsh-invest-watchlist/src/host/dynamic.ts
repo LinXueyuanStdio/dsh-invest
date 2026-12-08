@@ -11,6 +11,9 @@
  * @module dsh-invest-watchlist/host/dynamic
  */
 
+import { mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type {
   WatchlistDocument,
   WatchlistDynamicGroup,
@@ -32,6 +35,15 @@ export const DYNAMIC_SELECTION_LIMIT = 60;
 export const SCREEN_MAX_ROWS = 2_000;
 /** 回给模型的运行结果最多取多少行（全量行数仍由 rowCount 说明）。 */
 export const RESULT_SAMPLE_ROWS = 50;
+/** 超过这个行数就把完整结果落成 CSV，模型只拿样本与文件路径。 */
+export const RESULT_CSV_ROWS = 50;
+
+/** 一次运行的对外结果：行数、是否截断、CSV 路径。 */
+export interface DynamicOutcome {
+  readonly rowCount: number;
+  readonly truncated: boolean;
+  readonly csvPath?: string;
+}
 
 /** 模型信息。 */
 export interface DynamicModelInfo {
@@ -379,27 +391,85 @@ const RESULT_SAMPLE_COLUMNS = [
   'price', 'change_pct', 'turnover', 'volume', 'market_cap',
 ] as const;
 
+/** 结果行的字段投影（CSV 与模型样本共用）。 */
+function rowValues(row: CatalogScreenRowLike): Record<(typeof RESULT_SAMPLE_COLUMNS)[number], unknown> {
+  return {
+    venue: row.venue,
+    market: row.market,
+    ticker: row.ticker,
+    name: row.name,
+    base: row.base,
+    quote: row.quote,
+    asset_class: row.assetClass,
+    type: row.type,
+    status: row.status,
+    price: row.price,
+    change_pct: row.changePct,
+    turnover: row.turnover,
+    volume: row.volume,
+    market_cap: row.marketCap,
+  };
+}
+
 /** 结果行的 JSON 安全投影；undefined 字段直接省略。 */
-function sampleOf(rows: readonly CatalogScreenRowLike[]): Array<Record<string, unknown>> {
-  return rows.slice(0, RESULT_SAMPLE_ROWS).map((row) => {
-    const values: Record<(typeof RESULT_SAMPLE_COLUMNS)[number], unknown> = {
-      venue: row.venue,
-      market: row.market,
-      ticker: row.ticker,
-      name: row.name,
-      base: row.base,
-      quote: row.quote,
-      asset_class: row.assetClass,
-      type: row.type,
-      status: row.status,
-      price: row.price,
-      change_pct: row.changePct,
-      turnover: row.turnover,
-      volume: row.volume,
-      market_cap: row.marketCap,
-    };
-    return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+function sampleOf(rows: readonly CatalogScreenRowLike[], limit = RESULT_SAMPLE_ROWS): Array<Record<string, unknown>> {
+  return rows.slice(0, limit).map((row) =>
+    Object.fromEntries(Object.entries(rowValues(row)).filter(([, value]) => value !== undefined)));
+}
+
+/** 把完整结果写成 CSV；返回文件路径。 */
+async function writeResultCsv(rows: readonly CatalogScreenRowLike[]): Promise<string> {
+  const dir = join(tmpdir(), 'dsh-invest', 'dynamic');
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, `screen-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.csv`);
+  const escape = (value: unknown): string => {
+    const text = value === undefined || value === null ? '' : String(value);
+    return /[",\n\r]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  };
+  const lines = rows.map((row) => {
+    const values = rowValues(row);
+    return RESULT_SAMPLE_COLUMNS.map((column) => escape(values[column])).join(',');
   });
+  await writeFile(file, `${[RESULT_SAMPLE_COLUMNS.join(','), ...lines].join('\n')}\n`, 'utf8');
+  return file;
+}
+
+/**
+ * 把执行结果整理成给模型/客户端的形状。
+ *
+ * 结果过长时把完整行落成临时 CSV，只把样本、行数、文件路径交给模型；短结果
+ * 直接带行。CSV 写失败不阻断分组创建。
+ */
+async function resultForModel(
+  outcome: SqlOutcome,
+  persist: boolean,
+  warn?: (message: string) => void,
+): Promise<{ summary: Record<string, unknown>; info: DynamicOutcome }> {
+  const long = outcome.rows.length > RESULT_CSV_ROWS || outcome.truncated;
+  let csvPath: string | undefined;
+  if (persist && long) {
+    try {
+      csvPath = await writeResultCsv(outcome.rows);
+    } catch (error) {
+      warn?.(`完整结果写入 CSV 失败:${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const summary = {
+    rowCount: outcome.rows.length,
+    truncated: outcome.truncated,
+    columns: RESULT_SAMPLE_COLUMNS,
+    ...(csvPath === undefined
+      ? { rows: sampleOf(outcome.rows) }
+      : { csvPath, sampleRows: 5, rows: sampleOf(outcome.rows, 5) }),
+  };
+  return {
+    summary,
+    info: {
+      rowCount: outcome.rows.length,
+      truncated: outcome.truncated,
+      ...(csvPath === undefined ? {} : { csvPath }),
+    },
+  };
 }
 
 /** 模型回复 → 一次 SQL 执行。 */
@@ -466,8 +536,14 @@ async function generateAndRun(
   llm: LlmLike,
   input: DynamicRunInput,
   catalog: CatalogLike,
+  persist: boolean,
   warn?: (message: string) => void,
-): Promise<{ plan: { sql: string; name?: string; rationale?: string }; rows: readonly CatalogScreenRowLike[]; truncated: boolean }> {
+): Promise<{
+  plan: { sql: string; name?: string; rationale?: string };
+  rows: readonly CatalogScreenRowLike[];
+  truncated: boolean;
+  outcome: DynamicOutcome;
+}> {
   const system = `${SYSTEM_PROMPT}\n\nMARKETS (venue | market | asset_class | rows | title):\n${marketSummary(catalog)}`;
   const user = `USER QUERY:\n${input.prompt}`;
   let plan = planOf(await chatText(llm, input, system, user));
@@ -490,29 +566,26 @@ async function generateAndRun(
       throw new Error(`模型给出的 SQL 无法执行:${retryMessage}`);
     }
   }
+  const firstView = await resultForModel(outcome, persist, warn);
   try {
     const review = reviewOf(await chatText(
       llm,
       input,
-      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","reason":"..."}. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
-      `${user}\n\nSQL:\n${plan.sql}\n\nRESULT:\n${JSON.stringify({
-        rowCount: outcome.rows.length,
-        truncated: outcome.truncated,
-        sampleRows: Math.min(outcome.rows.length, RESULT_SAMPLE_ROWS),
-        columns: RESULT_SAMPLE_COLUMNS,
-        rows: sampleOf(outcome.rows),
-      })}`,
+      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","reason":"..."}. If the rows were long, the full result was saved to the csvPath in RESULT; cite that path in the reason when useful. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
+      `${user}\n\nSQL:\n${plan.sql}\n\nRESULT:\n${JSON.stringify(firstView.summary)}`,
     ));
     if (review !== undefined) {
       let finalSql = plan.sql;
       let finalRows = outcome.rows;
       let finalTruncated = outcome.truncated;
+      let finalOutcome = firstView.info;
       if (review.sql !== undefined && review.sql !== plan.sql) {
         try {
           const corrected = runSql(catalog, review.sql);
           finalSql = corrected.sql;
           finalRows = corrected.rows;
           finalTruncated = corrected.truncated;
+          finalOutcome = (await resultForModel(corrected, persist, warn)).info;
         } catch (error) {
           warn?.(`复核 SQL 未通过校验，保留原结果:${error instanceof Error ? error.message : String(error)}`);
         }
@@ -527,12 +600,13 @@ async function generateAndRun(
         },
         rows: finalRows,
         truncated: finalTruncated,
+        outcome: finalOutcome,
       };
     }
   } catch (error) {
     warn?.(`运行结果复核失败，保留生成阶段结果:${error instanceof Error ? error.message : String(error)}`);
   }
-  return { plan, rows: outcome.rows, truncated: outcome.truncated };
+  return { plan, rows: outcome.rows, truncated: outcome.truncated, outcome: firstView.info };
 }
 
 /** SQL 行 → 去重后的自选条目，保持 SQL 的顺序。 */
@@ -564,7 +638,8 @@ export async function runDynamic(
   scope: WatchlistScope,
   input: DynamicRunInput,
   existingGroupId?: string,
-): Promise<{ document: WatchlistDocument; groupId: string }> {
+  options: { readonly persistResult?: boolean } = {},
+): Promise<{ document: WatchlistDocument; groupId: string; outcome?: DynamicOutcome }> {
   const read = await deps.service.get(scope);
   if (!read.ok) throw new Error(read.message ?? read.code);
   const document = read.document;
@@ -612,23 +687,35 @@ export async function runDynamic(
     let sql: string | undefined;
     let generatedName: string | undefined;
     let rationale: string | undefined;
+    let outcome: DynamicOutcome | undefined;
+    const persistResult = options.persistResult === true;
     if (reusable !== undefined) {
       try {
-        rows = catalog.screen(reusable, SCREEN_MAX_ROWS).rows;
+        const result = catalog.screen(reusable, SCREEN_MAX_ROWS);
+        rows = result.rows;
         sql = reusable;
         rationale = previous?.rationale;
+        if (persistResult) {
+          outcome = (await resultForModel(
+            { sql: reusable, rows: result.rows, truncated: result.truncated },
+            true,
+            deps.warn,
+          )).info;
+        }
       } catch {
         // SQL 过期或目录 schema 变了：回到模型重写。
         rows = undefined;
+        outcome = undefined;
       }
     }
     if (rows === undefined || sql === undefined) {
       if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
-      const generated = await generateAndRun(deps.llm, input, catalog, deps.warn);
+      const generated = await generateAndRun(deps.llm, input, catalog, persistResult, deps.warn);
       rows = generated.rows;
       sql = generated.plan.sql;
       generatedName = generated.plan.name;
       rationale = generated.plan.rationale;
+      outcome = generated.outcome;
     }
     const selections = selectionsOf(rows);
     const completedName = named !== undefined && named !== ''
@@ -660,7 +747,9 @@ export async function runDynamic(
         kind: 'patch',
         patch: { groups, items },
       }], baseRevision);
-      if (commit.ok) return { document: commit.document, groupId };
+      if (commit.ok) {
+        return { document: commit.document, groupId, ...(outcome === undefined ? {} : { outcome }) };
+      }
       if (commit.code !== 'stale-revision' || attempt >= 2) throw new Error(commit.message ?? commit.code);
       const fresh = await deps.service.get(scope);
       if (!fresh.ok) throw new Error(fresh.message ?? fresh.code);
@@ -730,7 +819,13 @@ export async function handleDynamicRoute(
   const parsed = normalizeInput(raw);
   if ('error' in parsed) { send(res, 400, { code: 'bad-args', message: parsed.error }); return true; }
   try {
-    const result = await runDynamic(deps, scope, parsed.input, route === 'run' ? parsed.input.groupId : undefined);
+    const result = await runDynamic(
+      deps,
+      scope,
+      parsed.input,
+      route === 'run' ? parsed.input.groupId : undefined,
+      { persistResult: true },
+    );
     send(res, 200, result);
   } catch (error) {
     send(res, 502, { code: 'dynamic-failed', message: error instanceof Error ? error.message : String(error) });

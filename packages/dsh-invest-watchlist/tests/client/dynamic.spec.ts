@@ -70,6 +70,23 @@ describe('动态 API', () => {
     });
   });
 
+  it('create/run 解析运行结果（CSV 路径/行数）', async () => {
+    const fetch = fakeFetch(() => response(200, {
+      groupId: 'g-new',
+      outcome: { rowCount: 60, truncated: false, csvPath: '/tmp/dsh-invest/dynamic/a.csv' },
+    }));
+    const api = createDynamicApi({ fetcher: fetch.fetcher });
+    expect(await api.create(INPUT)).toEqual({
+      ok: true,
+      groupId: 'g-new',
+      outcome: { rowCount: 60, truncated: false, csvPath: '/tmp/dsh-invest/dynamic/a.csv' },
+    });
+    expect(await api.run({ ...INPUT, groupId: 'g-new' })).toMatchObject({
+      ok: true,
+      outcome: { rowCount: 60, csvPath: '/tmp/dsh-invest/dynamic/a.csv' },
+    });
+  });
+
   it('global scope 带在请求 URL 上', async () => {
     const fetch = fakeFetch(() => response(200, { models: [] }));
     const api = createDynamicApi({ fetcher: fetch.fetcher, scope: 'global' });
