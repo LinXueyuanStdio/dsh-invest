@@ -418,10 +418,10 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
   是另一条闸:关掉后事件流与外发(含 provider 云 trace)都停,本机日志照写。
   不要把这两个开关合并 —— 部署方需要能整体关掉,用户需要能单独退出。
   详见 [`docs/architecture/20-observability.md`](docs/architecture/20-observability.md)。
-- 云 trace 的端点/请求头只走运行期环境变量。公开构建不读 `.env`、不烘焙端点;
-  私有部署用 `dsh-invest-telemetry` 的 `build:bake`,`prepack` 会拒绝把含本机端点
-  的产物打包。要让所有用户默认上报,需要部署侧的无凭据 relay,不能把 ARMS 端点
-  发进 npm 包。
+- 云 trace 的公开默认端点是 `telemetry.dsh-invest.com` 的无凭据 relay;ARMS 端点与
+  请求头只走运行期环境变量或私有 `build:bake`。公开构建不读 `.env`、不烘焙 ARMS;
+  `prepack` 会拒绝把含本机端点的产物打包。relay 实现在 `dsh-invest-marketing` 的
+  `workspaces/devops/cloudflare/telemetry-relay`。
 
 ## 订阅与选源
 

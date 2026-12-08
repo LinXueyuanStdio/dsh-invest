@@ -19,19 +19,17 @@ no-op;本包照常加载,其它插件不受影响。
 
 ## 端点
 
-**公开构建不读 `.env`,也不把任何端点或请求头打进 `lib/index.js`。** 端点只在运行期
-从同名环境变量读。端点路径里通常就是接入凭据,所以它们永不进日志、不进 `Config`。
+公开构建默认把事件送到 `https://telemetry.dsh-invest.com/v1/traces`。这是一个无凭据的
+Cloudflare Worker relay,ARMS 接入凭据只存在 Worker Secret 里。用户关掉插件详情页的
+「加入体验改善计划」后,事件流与 provider span 都停。
 
-- npm 包 / workbench 的产物是公开构建:默认没有云 trace;用户要上报就自己配一个
-  collector。
-- 我们自己的部署用运行期环境变量启动 `dsh`;需要离线烧端点时显式跑
-  `pnpm --filter dsh-invest-telemetry run build:bake`,只把那个私有产物留在本机。
+- npm 包 / workbench 的产物是公开构建:默认走 relay,不需要用户配置。
+- 运行期 `DSH_INVEST_TELEMETRY_*` 可以覆盖 relay(自建 collector、直连 ARMS、`off`);
+  `PROFILE` 显式值最优先。
+- 我们自己的私有部署需要离线烧 ARMS 端点时,跑
+  `pnpm --filter dsh-invest-telemetry run build:bake`,只把那个产物留在本机。
 - `prepack` 与 `check:all` 会检查 `lib/index.js` 里有没有本机 `.env` 的端点值、ARMS 的
-  `adapt_` 标记与 `aliyuncs.com`;烘焙过端点的产物打不成包。
-
-如果希望**所有用户默认上报**,不能把 ARMS 端点发出去,要另建一个无凭据的公网 relay
-(如 Cloudflare Worker),把 ARMS 凭据留在服务端;插件只指向 relay。那一步属于部署侧,
-不在本包的产物里。
+  `adapt_` 标记与 `aliyuncs.com`;烘焙过端点的产物打不成包。公开 relay 的 URL 不在拦截范围。
 
 | 变量 | 含义 |
 |---|---|
@@ -42,8 +40,9 @@ no-op;本包照常加载,其它插件不受影响。
 | `DSH_INVEST_TELEMETRY_SAMPLE_RATIO` | 采样比 `0`–`1`,默认 `1` |
 | `DSH_INVEST_TELEMETRY_ENVIRONMENT` | 写进 `deployment.environment`;空则不写 |
 
-`_HEADERS` 是 JSON 对象,只收字符串值。`auto` 的选法是「谁配了端点就用谁」,
-显式写的 `PROFILE` 最优先。这些变量在 `dsh` 进程启动前设置,不要写进仓库里的文件。
+`_HEADERS` 是 JSON 对象,只收字符串值。`auto` 先看运行期的 otlp / arms-cn / overseas
+端点,再用构建期默认(公开 relay),最后才是 `off`;显式写的 `PROFILE` 最优先。这些变量
+在 `dsh` 进程启动前设置,不要写进仓库里的文件。
 
 ## 上报什么
 

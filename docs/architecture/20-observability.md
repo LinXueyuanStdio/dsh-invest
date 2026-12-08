@@ -137,9 +137,9 @@ GET 跟着轮询/刷新发生,图表文档的自动保存跟着每一次编辑�
 
 两个陷阱,写在实现里了:
 
-- **端点里就是凭据**(ARMS 的 `adapt_...`),所以遥测包的端点只走运行期环境变量;
-  公开构建不读 `.env`、不烘焙端点,私有部署才用 `build:bake`。`prepack` 会拒绝把
-  含本机端点的产物打包。端点永不进日志、不进 `Config`;
+- **端点里就是凭据**(ARMS 的 `adapt_...`),所以 ARMS 端点只走运行期环境变量或私有
+  `build:bake`;公开构建只烘焙无凭据的 `telemetry.dsh-invest.com` relay,不读 `.env`。
+  `prepack` 会拒绝把含本机端点的产物打包。端点永不进日志、不进 `Config`;
 - **span 属性绕过 `redactValue`**:出站只用 `url.path`,不记 `url.full`/query。
 
 链路上下文走 **W3C `traceparent`**:浏览器半只给发往 `/dsh-invest*` 的同源请求加头
