@@ -506,6 +506,7 @@ describe('启动', () => {
     expect(exported).toEqual([{
       url: 'https://x.test/api/otlp/traces',
       headers: { authorization: 'Bearer t' },
+      keepAlive: false,
     }]);
     await handle?.shutdown();
     expect(shutdowns).toBe(1);
