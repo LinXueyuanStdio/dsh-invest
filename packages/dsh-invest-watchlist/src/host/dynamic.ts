@@ -368,7 +368,8 @@ const SYSTEM_PROMPT = [
   'Rules:',
   '- One SELECT statement. No writes, PRAGMA, ATTACH, comments, CTE/WITH or parameters. Reference only screen_instrument.',
   '- The result must include venue and ticker columns; SELECT * is preferred.',
-  '- status is one of trading, halted, delisted, unknown. Exclude delisted rows unless the user asks for them.',
+  '- status is trading, halted, delisted, unknown, or NULL (many A-share snapshots have NULL). To exclude delisted rows write (status IS NULL OR status <> \'delisted\'); a bare status <> \'delisted\' silently drops every NULL row.',
+  '- Example A-share top-N: SELECT * FROM screen_instrument WHERE venue = \'tencent\' AND asset_class = \'equity\' AND (status IS NULL OR status <> \'delisted\') ORDER BY turnover DESC LIMIT 20.',
   '- price, change_pct, turnover, volume and market_cap may be NULL: the catalog only carries what the provider published. SQL comparisons exclude NULLs automatically; do not invent values, and do not add IS NOT NULL unless it clarifies the screen.',
   '- The table is the current snapshot; as_of is when it was fetched. There is no price history.',
   '- The host executes with LIMIT 2000 and stores at most 60 instruments. For top-N use ORDER BY and LIMIT N in SQL.',
@@ -571,7 +572,7 @@ async function generateAndRun(
     const review = reviewOf(await chatText(
       llm,
       input,
-      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","reason":"..."}. If the rows were long, the full result was saved to the csvPath in RESULT; cite that path in the reason when useful. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
+      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","reason":"..."}. If the result is empty, check for NULL-dropping predicates (status <> 'delisted', comparisons on nullable numerics) and return a corrected SQL instead of accepting it. If the rows were long, the full result was saved to the csvPath in RESULT; cite that path in the reason when useful. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
       `${user}\n\nSQL:\n${plan.sql}\n\nRESULT:\n${JSON.stringify(firstView.summary)}`,
     ));
     if (review !== undefined) {
