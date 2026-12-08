@@ -3,13 +3,15 @@
 `dsh-invest` 的 npm 包里,图表栈带**三类**第三方运行时代码:`@luxalgo/vela` 与
 `@luxalgo/vela-ui`(Apache-2.0)、两个 Apache-2.0 的格式化/helper 依赖,以及 29 个
 MIT 包(25 个 `@zag-js/*` + 4 个由它们带入的传递依赖)。它们都被 esbuild 打进
-`lib/client.js`。这份文件说明为什么,并把随分发必须给出的 NOTICE 与许可全文放在下面。
+`lib/client.js`。host 半的 text2sql 校验把 `node-sql-parser` 5.4.0(Apache-2.0)
+与它的 `big-integer` 1.6.52(Unlicense)打进 `lib/index.js`。这份文件说明为什么,
+并把随分发必须给出的 NOTICE 与许可全文放在下面。
 
 ## 结论
 
 | 角色 | 有没有第三方代码进包 | 说明 |
 |---|---|---|
-| `lib/index.js`(host 半) | **没有** | 自包含 ESM,零 import(`@deepseek-ai/*` 只用到类型,构建期被擦除) |
+| `lib/index.js`(host 半) | **有**:`node-sql-parser` 5.4.0(Apache-2.0)+ `big-integer` 1.6.52(Unlicense) | text2sql 的 AST 校验;其余依赖只用到类型,构建期被擦除 |
 | `lib/client.js`(浏览器半) | **有**:`@luxalgo/vela` 0.10.19 + `@luxalgo/vela-ui` 0.4.5(Apache-2.0)+ `@internationalized/number`、`@swc/helpers`(Apache-2.0)+ 29 个 MIT 包(`@zag-js/*` 1.46/1.48、`@floating-ui/*`、`proxy-compare` 3.0.1) | 图表库、组件套件与它们的交互原语/传递依赖;打包进产物(不是 external),许可与 NOTICE 见下 |
 | 构建期 | 不适用 | `esbuild` 是 `devDependencies`,只在构建时跑,产物里没有它 |
 
@@ -173,6 +175,42 @@ SOFTWARE.
   期货 root 折叠与首字母兜底移植自 Vela 0.10.8 的 `src/widget/symbol-picker.ts`、
   `src/data/symbol-groups.ts`、`src/data/symbol-base.ts`(Apache-2.0;本包自己的代码
   仍是 `LICENSE` 里的 MIT)。移植的是行为与数据结构,不 import Vela 的运行期模块。
+
+## node-sql-parser(Apache-2.0)
+
+`node-sql-parser` 5.4.0 的许可为 Apache License 2.0，全文见下面的
+“Apache License 2.0(逐字)”。该包没有单独的 NOTICE 文件。
+
+## big-integer(Unlicense)
+
+`big-integer` 1.6.52 以 Unlicense 发布：
+
+```
+This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or
+distribute this software, either in source code form or as a compiled
+binary, for any purpose, commercial or non-commercial, and by any
+means.
+
+In jurisdictions that recognize copyright laws, the author or authors
+of this software dedicate any and all copyright interest in the
+software to the public domain. We make this dedication for the benefit
+of the public at large and to the detriment of our heirs and
+successors. We intend this dedication to be an overt act of
+relinquishment in perpetuity of all present and future rights to this
+software under copyright law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+For more information, please refer to <https://unlicense.org>
+```
 
 ## Vela NOTICE(逐字)
 
