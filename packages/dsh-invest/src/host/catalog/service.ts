@@ -15,7 +15,7 @@ import type {
   CatalogSlotDecl,
   CatalogSlotState,
   CatalogSlotSummary,
-  CatalogScreenRow,
+  CatalogScreenResult,
   CatalogSnapshot,
 } from '../../shared/invest/catalog.ts';
 import type { FetchJson } from '../feed/index.ts';
@@ -61,7 +61,7 @@ export interface CatalogService {
   snapshot(slot: string): CatalogSnapshot | undefined;
   snapshotFor(venue: string, market?: string): CatalogSnapshot | undefined;
   /** text2sql：只读 `screen_instrument`。 */
-  screen(sql: string, limit: number): readonly CatalogScreenRow[];
+  screen(sql: string, limit: number): CatalogScreenResult;
   /** 一个 venue 的全部目录行（跨市场）；给按 venue 展示符号表的消费方用。 */
   catalogRowsForVenue(venue: string): Promise<{ readonly rows: readonly CatalogRow[]; readonly asOf: number } | undefined>;
   ensureFresh(slot: string, options: { maxAgeMs: number; workspace?: string; signal?: AbortSignal }): Promise<CatalogSnapshot>;

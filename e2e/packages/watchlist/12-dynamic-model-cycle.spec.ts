@@ -49,7 +49,7 @@ async function chooseDynamic(page: import('@playwright/test').Page, groupId: str
 
 test.describe('US-12 动态分组模型与周期更新', () => {
   test.skip(process.env.DSH_E2E_REAL_MODEL !== '1', '需要真实模型凭据;设置 DSH_E2E_REAL_MODEL=1');
-  test.setTimeout(180_000);
+  test.setTimeout(260_000);
 
   test('真实模型创建分组;周期到期自动跑一次;手动刷新再跑一次', async ({ page }, testInfo) => {
     await openWatchlist(page);
@@ -59,7 +59,7 @@ test.describe('US-12 动态分组模型与周期更新', () => {
       const response = await fetch('/dsh-invest/catalog/slots');
       const body = await response.json() as { slots?: Array<{ id?: string; rows?: number }> };
       return body.slots?.find((slot) => slot.id === 'binance:spot')?.rows ?? 0;
-    }), { timeout: 90_000, intervals: [1_000] }).toBeGreaterThan(0);
+    }), { timeout: 150_000, intervals: [1_000] }).toBeGreaterThan(0);
 
     // 1. 用真实宿主模型创建动态分组。
     await panel.getByTestId('group-create').click();

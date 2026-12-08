@@ -60,7 +60,7 @@ function service(): CatalogService {
       : undefined),
     snapshot: () => undefined,
     snapshotFor: () => undefined,
-    screen: () => [],
+    screen: () => ({ rows: [], truncated: false }),
     catalogRowsForVenue: async () => undefined,
     slotSummaries: () => [],
     ensureFresh: async () => { throw new Error('unused'); },

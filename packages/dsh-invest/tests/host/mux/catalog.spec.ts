@@ -7,7 +7,7 @@ function service(): CatalogService {
     available: () => true, start: () => {}, close: () => {},
     search: () => ({ q: '', rows: [], total: 0, limit: 1, revision: 1, staleSlots: [] }),
     get: () => undefined, eventRows: () => undefined, snapshot: () => undefined, snapshotFor: () => undefined,
-    screen: () => [],
+    screen: () => ({ rows: [], truncated: false }),
     catalogRowsForVenue: async () => undefined,
     slotSummaries: () => [],
     ensureFresh: async () => { throw new Error('unused'); },

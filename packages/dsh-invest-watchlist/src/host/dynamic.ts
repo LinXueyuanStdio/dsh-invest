@@ -28,6 +28,10 @@ export const DYNAMIC_BODY_LIMIT = 1024 * 1024;
 
 /** 一条 SQL 最多落多少条自选。 */
 export const DYNAMIC_SELECTION_LIMIT = 60;
+/** 宿主执行 SQL 的行数上限（与 catalog 的护栏一致）。 */
+export const SCREEN_MAX_ROWS = 2_000;
+/** 回给模型的运行结果最多取多少行（全量行数仍由 rowCount 说明）。 */
+export const RESULT_SAMPLE_ROWS = 50;
 
 /** 模型信息。 */
 export interface DynamicModelInfo {
@@ -68,7 +72,7 @@ export interface CatalogScreenRowLike {
 /** 目录读面：只读 SQL 与市场清单。 */
 export interface CatalogLike {
   slots(): readonly CatalogSlotLike[];
-  screen(sql: string, limit: number): readonly CatalogScreenRowLike[];
+  screen(sql: string, limit: number): { readonly rows: readonly CatalogScreenRowLike[]; readonly truncated: boolean };
 }
 
 /** 创建/运行请求。 */
@@ -331,31 +335,6 @@ async function chatText(llm: LlmLike, input: DynamicRunInput, system: string, us
   return text;
 }
 
-/** 模型回复 → 一条 SQL 计划。 */
-function planOf(text: string): { name?: string; sql: string; rationale?: string } {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('模型没有返回 JSON');
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text.slice(start, end + 1));
-  } catch {
-    throw new Error('模型返回的 JSON 无法解析');
-  }
-  const record = parsed as Record<string, unknown>;
-  const sql = typeof record['sql'] === 'string' ? record['sql'].trim() : '';
-  if (sql === '') throw new Error('模型没有返回 SQL');
-  const name = typeof record['name'] === 'string'
-    ? record['name'].replace(/\s+/g, ' ').trim().slice(0, 32)
-    : '';
-  const rationale = typeof record['reason'] === 'string' ? record['reason'].slice(0, 1_000) : undefined;
-  return {
-    sql,
-    ...(name === '' ? {} : { name }),
-    ...(rationale === undefined ? {} : { rationale }),
-  };
-}
-
 /** 给模型的市场清单；只用来把「A 股/ETF/币安」映射到 venue/market。 */
 function marketSummary(catalog: CatalogLike): string {
   const slots = [...catalog.slots()].sort((left, right) => right.rows - left.rows || left.id.localeCompare(right.id));
@@ -375,44 +354,185 @@ const SYSTEM_PROMPT = [
   'The only table is screen_instrument with columns:',
   'venue TEXT, market TEXT, ticker TEXT, name TEXT, base TEXT, quote TEXT, asset_class TEXT, type TEXT, status TEXT, price REAL, change_pct REAL (percent), turnover REAL, volume REAL, market_cap REAL, float_market_cap REAL, as_of INTEGER (epoch ms).',
   'Rules:',
-  '- One SELECT statement. No writes, PRAGMA, ATTACH, comments or parameters. Reference only screen_instrument.',
+  '- One SELECT statement. No writes, PRAGMA, ATTACH, comments, CTE/WITH or parameters. Reference only screen_instrument.',
   '- The result must include venue and ticker columns; SELECT * is preferred.',
   '- status is one of trading, halted, delisted, unknown. Exclude delisted rows unless the user asks for them.',
   '- price, change_pct, turnover, volume and market_cap may be NULL: the catalog only carries what the provider published. SQL comparisons exclude NULLs automatically; do not invent values, and do not add IS NOT NULL unless it clarifies the screen.',
   '- The table is the current snapshot; as_of is when it was fetched. There is no price history.',
-  '- For top-N screens ORDER BY in SQL and add LIMIT N. The host caps the result at 60 rows.',
+  '- The host executes with LIMIT 2000 and stores at most 60 instruments. For top-N use ORDER BY and LIMIT N in SQL.',
   '- asset_class values: equity, etf, fund, index, bond, convertible, future, option, fx, crypto, macro, prediction.',
   '- Use LIKE on ticker/name/base for symbol keywords (tickers are upper-case).',
   '- venue and market are separate columns (e.g. venue = \'binance\' AND market = \'spot\'); slot ids like \'binance:spot\' are not values in the table.',
   '- Write the group name (2-8 words) in the user language.',
 ].join('\n');
 
-/** 生成 SQL 并执行；SQL 执行失败时把错误交回模型重写一次。 */
+/** 一次 SQL 执行结果。 */
+interface SqlOutcome {
+  readonly sql: string;
+  readonly rows: readonly CatalogScreenRowLike[];
+  readonly truncated: boolean;
+}
+
+/** 运行结果回给模型时保留的列。 */
+const RESULT_SAMPLE_COLUMNS = [
+  'venue', 'market', 'ticker', 'name', 'base', 'quote', 'asset_class', 'type', 'status',
+  'price', 'change_pct', 'turnover', 'volume', 'market_cap',
+] as const;
+
+/** 结果行的 JSON 安全投影；undefined 字段直接省略。 */
+function sampleOf(rows: readonly CatalogScreenRowLike[]): Array<Record<string, unknown>> {
+  return rows.slice(0, RESULT_SAMPLE_ROWS).map((row) => {
+    const values: Record<(typeof RESULT_SAMPLE_COLUMNS)[number], unknown> = {
+      venue: row.venue,
+      market: row.market,
+      ticker: row.ticker,
+      name: row.name,
+      base: row.base,
+      quote: row.quote,
+      asset_class: row.assetClass,
+      type: row.type,
+      status: row.status,
+      price: row.price,
+      change_pct: row.changePct,
+      turnover: row.turnover,
+      volume: row.volume,
+      market_cap: row.marketCap,
+    };
+    return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+  });
+}
+
+/** 模型回复 → 一次 SQL 执行。 */
+function runSql(catalog: CatalogLike, sql: string): SqlOutcome {
+  const result = catalog.screen(sql, SCREEN_MAX_ROWS);
+  return { sql, rows: result.rows, truncated: result.truncated };
+}
+
+/** 模型回复 → 计划/复核的 JSON。 */
+function jsonOf(text: string): Record<string, unknown> {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('模型没有返回 JSON');
+  try {
+    return JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+  } catch {
+    throw new Error('模型返回的 JSON 无法解析');
+  }
+}
+
+/** 生成阶段的回复。 */
+function planOf(text: string): { name?: string; sql: string; rationale?: string } {
+  const record = jsonOf(text);
+  const sql = typeof record['sql'] === 'string' ? record['sql'].trim() : '';
+  if (sql === '') throw new Error('模型没有返回 SQL');
+  const name = typeof record['name'] === 'string'
+    ? record['name'].replace(/\s+/g, ' ').trim().slice(0, 32)
+    : '';
+  const rationale = typeof record['reason'] === 'string' ? record['reason'].slice(0, 1_000) : undefined;
+  return {
+    sql,
+    ...(name === '' ? {} : { name }),
+    ...(rationale === undefined ? {} : { rationale }),
+  };
+}
+
+/** 复核阶段的回复；sql 可选。 */
+function reviewOf(text: string): { name?: string; rationale?: string; sql?: string } | undefined {
+  let record: Record<string, unknown>;
+  try {
+    record = jsonOf(text);
+  } catch {
+    return undefined;
+  }
+  const name = typeof record['name'] === 'string'
+    ? record['name'].replace(/\s+/g, ' ').trim().slice(0, 32)
+    : '';
+  const rationale = typeof record['reason'] === 'string' ? record['reason'].slice(0, 1_000) : undefined;
+  const sql = typeof record['sql'] === 'string' ? record['sql'].trim() : '';
+  return {
+    ...(name === '' ? {} : { name }),
+    ...(rationale === undefined ? {} : { rationale }),
+    ...(sql === '' ? {} : { sql }),
+  };
+}
+
+/**
+ * 生成 SQL、执行，再把运行结果交回模型复核。
+ *
+ * 复核可以只给名称/理由，也可以在结果明显不对时返回一条修正 SQL（还走同一套
+ * 校验）。复核失败不阻断创建：退回生成阶段的结果。
+ */
 async function generateAndRun(
   llm: LlmLike,
   input: DynamicRunInput,
   catalog: CatalogLike,
-): Promise<{ plan: { sql: string; name?: string; rationale?: string }; rows: readonly CatalogScreenRowLike[] }> {
+  warn?: (message: string) => void,
+): Promise<{ plan: { sql: string; name?: string; rationale?: string }; rows: readonly CatalogScreenRowLike[]; truncated: boolean }> {
   const system = `${SYSTEM_PROMPT}\n\nMARKETS (venue | market | asset_class | rows | title):\n${marketSummary(catalog)}`;
   const user = `USER QUERY:\n${input.prompt}`;
-  const first = planOf(await chatText(llm, input, system, user));
+  let plan = planOf(await chatText(llm, input, system, user));
+  let outcome: SqlOutcome;
   try {
-    return { plan: first, rows: catalog.screen(first.sql, DYNAMIC_SELECTION_LIMIT) };
+    outcome = runSql(catalog, plan.sql);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const corrected = planOf(await chatText(
       llm,
       input,
       system,
-      `${user}\n\nPREVIOUS SQL FAILED:\n${message}\nPREVIOUS SQL:\n${first.sql}\nReturn corrected JSON.`,
+      `${user}\n\nPREVIOUS SQL FAILED:\n${message}\nPREVIOUS SQL:\n${plan.sql}\nReturn corrected JSON.`,
     ));
     try {
-      return { plan: corrected, rows: catalog.screen(corrected.sql, DYNAMIC_SELECTION_LIMIT) };
+      outcome = runSql(catalog, corrected.sql);
+      plan = corrected;
     } catch (retryError) {
       const retryMessage = retryError instanceof Error ? retryError.message : String(retryError);
       throw new Error(`模型给出的 SQL 无法执行:${retryMessage}`);
     }
   }
+  try {
+    const review = reviewOf(await chatText(
+      llm,
+      input,
+      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","reason":"..."}. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
+      `${user}\n\nSQL:\n${plan.sql}\n\nRESULT:\n${JSON.stringify({
+        rowCount: outcome.rows.length,
+        truncated: outcome.truncated,
+        sampleRows: Math.min(outcome.rows.length, RESULT_SAMPLE_ROWS),
+        columns: RESULT_SAMPLE_COLUMNS,
+        rows: sampleOf(outcome.rows),
+      })}`,
+    ));
+    if (review !== undefined) {
+      let finalSql = plan.sql;
+      let finalRows = outcome.rows;
+      let finalTruncated = outcome.truncated;
+      if (review.sql !== undefined && review.sql !== plan.sql) {
+        try {
+          const corrected = runSql(catalog, review.sql);
+          finalSql = corrected.sql;
+          finalRows = corrected.rows;
+          finalTruncated = corrected.truncated;
+        } catch (error) {
+          warn?.(`复核 SQL 未通过校验，保留原结果:${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      const finalName = review.name ?? plan.name;
+      const finalRationale = review.rationale ?? plan.rationale;
+      return {
+        plan: {
+          sql: finalSql,
+          ...(finalName === undefined ? {} : { name: finalName }),
+          ...(finalRationale === undefined ? {} : { rationale: finalRationale }),
+        },
+        rows: finalRows,
+        truncated: finalTruncated,
+      };
+    }
+  } catch (error) {
+    warn?.(`运行结果复核失败，保留生成阶段结果:${error instanceof Error ? error.message : String(error)}`);
+  }
+  return { plan, rows: outcome.rows, truncated: outcome.truncated };
 }
 
 /** SQL 行 → 去重后的自选条目，保持 SQL 的顺序。 */
@@ -494,7 +614,7 @@ export async function runDynamic(
     let rationale: string | undefined;
     if (reusable !== undefined) {
       try {
-        rows = catalog.screen(reusable, DYNAMIC_SELECTION_LIMIT);
+        rows = catalog.screen(reusable, SCREEN_MAX_ROWS).rows;
         sql = reusable;
         rationale = previous?.rationale;
       } catch {
@@ -504,7 +624,7 @@ export async function runDynamic(
     }
     if (rows === undefined || sql === undefined) {
       if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
-      const generated = await generateAndRun(deps.llm, input, catalog);
+      const generated = await generateAndRun(deps.llm, input, catalog, deps.warn);
       rows = generated.rows;
       sql = generated.plan.sql;
       generatedName = generated.plan.name;

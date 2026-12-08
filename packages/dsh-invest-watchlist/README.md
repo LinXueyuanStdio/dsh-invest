@@ -106,10 +106,15 @@ pnpm dev:web                                       # 重启 dsh web
 
 - 创建/刷新由 host 路由 `/dsh-invest-watchlist/dynamic/create|run` 执行。模型把问句
   翻译成**一条只读 SELECT**，宿主校验后对 catalog 的 `screen_instrument` 视图执行。
-- SQL 白名单：单条 SELECT/WITH、只引用 `screen_instrument`、不允许写操作/PRAGMA/
-  ATTACH/注释/参数；结果最多 60 行，SQL 里的 `ORDER BY` 决定写入顺序。
+- SQL 双层校验：AST（`node-sql-parser`）判语句类型/单语句/表白名单，正则层在去掉
+  注释与字符串后复检同一组规则；执行时 SQLite authorizer 再拦一次写操作。只允许单条
+  SELECT、只引用 `screen_instrument`，拒绝写操作/PRAGMA/ATTACH/参数/CTE。
+- 执行侧注入 `MAX_EXECUTION_TIME(15000)` 提示，结果按 2000 行截断；SQL 里的
+  `ORDER BY` 决定写入顺序，分组最多落 60 条。
 - 生成的 SQL 随分组保存（`dynamic.sql`）。自动更新与手动刷新直接重跑它，不再调用
   模型；问句、模型或 provider 变了才重新生成。SQL 过期/执行失败时回退到模型重写一次。
+- 执行结果（行数、truncated、最多 50 行样本）会回给模型复核；复核可以只给名称/理由，
+  也可以在结果明显不对时返回一条修正 SQL（仍走同一套校验）。
 - `screen_instrument` 暴露 `venue/market/ticker/name/base/quote/asset_class/type/
   status/price/change_pct/turnover/volume/market_cap/float_market_cap/as_of`。
   `price` 等数值列来自 provider 的目录快照，可能为空；SQL 比较天然排除 NULL。

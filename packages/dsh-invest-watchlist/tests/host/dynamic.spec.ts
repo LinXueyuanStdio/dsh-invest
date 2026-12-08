@@ -102,7 +102,10 @@ function fakeCatalog(rows: readonly CatalogScreenRowLike[] = ROWS): CatalogLike 
         rows: 5_582,
       },
     ],
-    screen: vi.fn(() => rows),
+    screen: vi.fn((_sql: string, limit: number) => ({
+      rows: rows.slice(0, limit),
+      truncated: rows.length > limit,
+    })),
   };
 }
 
@@ -116,8 +119,8 @@ describe('text2sql 选股', () => {
       { kind: 'workspace', workspace: '/w' },
       input,
     );
-    expect(calls).toHaveLength(1);
-    expect(catalog.screen).toHaveBeenCalledWith(SQL, 60);
+    expect(calls).toHaveLength(2);
+    expect(catalog.screen).toHaveBeenCalledWith(SQL, 2_000);
     const group = result.document.groups.find((one) => one.id === result.groupId);
     expect(group?.dynamic?.sql).toBe(SQL);
     expect(group?.dynamic?.rationale).toBe('按成交额排序');
@@ -132,6 +135,29 @@ describe('text2sql 选股', () => {
     // 系统提示里带上了目录里的市场，模型才知道 venue/market 怎么映射。
     expect(JSON.stringify(calls[0])).toContain('binance | spot');
     expect(current().groups).toHaveLength(2);
+  });
+
+  it('运行结果回给模型复核，复核可以修正 SQL', async () => {
+    const { service } = fakeService();
+    const catalog = fakeCatalog();
+    const correctedSql = 'SELECT * FROM screen_instrument LIMIT 1';
+    const { llm, calls } = fakeLlm([
+      reply(),
+      JSON.stringify({ name: '复核名', reason: '复核理由', sql: correctedSql }),
+    ]);
+    const result = await runDynamic(
+      { service, llm, catalog: () => catalog },
+      { kind: 'workspace', workspace: '/w' },
+      { ...input, name: undefined },
+    );
+    expect(calls).toHaveLength(2);
+    // 第二次调用必须带上执行结果（行数 + 样本行）。
+    expect(JSON.stringify(calls[1])).toContain('rowCount');
+    expect(JSON.stringify(calls[1])).toContain('BTCUSDT');
+    const group = result.document.groups.find((one) => one.id === result.groupId);
+    expect(group?.dynamic?.sql).toBe(correctedSql);
+    expect(group?.name).toBe('复核名');
+    expect(catalog.screen).toHaveBeenLastCalledWith(correctedSql, 2_000);
   });
 
   it('刷新复用已存的 SQL，不再调用模型', async () => {
@@ -149,7 +175,7 @@ describe('text2sql 选股', () => {
       { ...input, name: undefined, groupId: first.groupId },
       first.groupId,
     );
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     expect(catalog.screen).toHaveBeenCalledTimes(2);
     expect(second.document.groups.find((one) => one.id === first.groupId)?.dynamic?.sql).toBe(SQL);
   });
@@ -169,7 +195,7 @@ describe('text2sql 选股', () => {
       { ...input, prompt: '换一个问句', groupId: first.groupId },
       first.groupId,
     );
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
     const group = second.document.groups.find((one) => one.id === first.groupId);
     expect(group?.dynamic?.sql).toBe('SELECT * FROM screen_instrument LIMIT 1');
   });
@@ -179,7 +205,7 @@ describe('text2sql 选股', () => {
     const catalog = fakeCatalog();
     catalog.screen
       .mockImplementationOnce(() => { throw new Error('no such column: volume24h'); })
-      .mockReturnValue(ROWS);
+      .mockReturnValue({ rows: ROWS, truncated: false });
     const { llm, calls } = fakeLlm([
       reply('SELECT volume24h FROM screen_instrument'),
       reply(),
@@ -189,7 +215,7 @@ describe('text2sql 选股', () => {
       { kind: 'workspace', workspace: '/w' },
       input,
     );
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     expect(JSON.stringify(calls[1])).toContain('no such column: volume24h');
     expect(result.document.groups.find((one) => one.id === result.groupId)?.dynamic?.sql).toBe(SQL);
   });
