@@ -547,10 +547,13 @@ export function createExecutorSessionHost(
       /*
        * 接入即公布一次账户快照。paper 的账本只在执行器手里，不主动报的话，持仓页要
        * 等到第一次下单或下一拍 tick 才有事实 —— 新会话看起来像「执行器不回报持仓」。
+       *
+       * 只对 paper 做：live/testnet 的 book 是「上次同步时交易所的样子」，接入时先写
+       * 一帧会把停机期间的外部变动吸收成已知状态，随后的对账就看不到 drift 了。
        * 失败只吞掉（市场/凭据不可用时本来就没快照），不能因此拒绝接入。
        */
       for (const executor of executors) {
-        if (executor.prime === undefined) continue;
+        if (executor.prime === undefined || executor.account.mode !== 'paper') continue;
         await executor.prime().catch(() => undefined);
       }
       const compose = createSessionCompose({
