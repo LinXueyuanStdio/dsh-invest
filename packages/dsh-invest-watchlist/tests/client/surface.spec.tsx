@@ -4023,10 +4023,13 @@ describe('动态分组', () => {
     await click(menuItemByText(view, 'group-create-menu', DICT_EN['group.createDynamic']));
     await chooseGroup(view, 'g1');
     await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-    expect(part(view, 'dynamic-bar')).not.toBeUndefined();
+    // 动态分组状态并进状态行,不再单占一行。
+    const meta = part(view, 'watchlist-meta');
+    expect(meta?.querySelector('[data-testid="dynamic-bar"]')).not.toBeNull();
+    expect(meta?.querySelector('[data-testid="dynamic-refresh"]')?.textContent)
+      .toBe(DICT_EN['dynamic.refresh']);
     expect(view.text()).toContain(DICT_EN['dynamic.bar']);
     expect(view.text()).toContain(DICT_EN['dynamic.lastUpdate']);
-    expect(part(view, 'dynamic-refresh')?.textContent).toBe(DICT_EN['dynamic.refresh']);
     expect(view.query('.dsh-invest-watchlist-add')).toBeNull();
     // 动态分组不允许手动加票;只保留动态条里的刷新。
     expect(part(view, 'batch-add-button')).toBeUndefined();

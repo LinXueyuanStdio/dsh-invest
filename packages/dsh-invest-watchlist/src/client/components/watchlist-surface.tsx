@@ -2446,17 +2446,53 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       'data-testid': 'meta-slow',
     }, t('status.slowerThanSetting', { sec: prefs.refreshSec })));
   }
-  metaSegments.push(createElement('span', {
-    key: 'time',
-    className: 'dsh-invest-watchlist-meta-time',
-    title: updatedTitle,
-    'data-testid': 'meta-time',
-  }, updatedAt));
+  // 动态分组用自己的「上次更新」，不再重复显示行情时间。
+  if (activeDynamic === undefined) {
+    metaSegments.push(createElement('span', {
+      key: 'time',
+      className: 'dsh-invest-watchlist-meta-time',
+      title: updatedTitle,
+      'data-testid': 'meta-time',
+    }, updatedAt));
+  }
   const metaChildren: ReactNode[] = [];
   metaSegments.forEach((segment, index) => {
     if (index > 0) metaChildren.push(META_SEPARATOR);
     metaChildren.push(segment);
   });
+  /*
+   * 动态分组状态并入状态行：分组页签下面只留一行，刷新按钮始终在最右侧。
+   * 有失败时用失败原因替换「上次更新」，避免两个时间/错误段挤在一起。
+   */
+  const dynamicProblem = activeDynamic === undefined
+    ? undefined
+    : dynamicError ?? (activeDynamic.lastStatus === 'error'
+      ? activeDynamic.lastError ?? t('dynamic.failed')
+      : undefined);
+  const dynamicInline = activeDynamic === undefined ? undefined : createElement('span', {
+    className: 'dsh-invest-watchlist-dynamic-inline',
+    'data-testid': 'dynamic-bar',
+  },
+  createElement('span', {
+    className: 'dsh-invest-watchlist-dynamic-inline-title',
+    title: activeDynamic.rationale,
+  }, `⚡ ${t('dynamic.bar')}`),
+  dynamicProblem === undefined
+    ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-inline-time' },
+      `${t('dynamic.lastUpdate')}: ${activeDynamic.lastRunAt === undefined
+        ? t('dynamic.never')
+        : dynamicTime(activeDynamic.lastRunAt, locale)}`)
+    : createElement('span', {
+      className: 'dsh-invest-watchlist-dynamic-inline-error',
+      title: dynamicProblem,
+    }, `${t('dynamic.failed')}: ${dynamicProblem}`),
+  createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-watchlist-dynamic-inline-refresh',
+    'data-testid': 'dynamic-refresh',
+    disabled: dynamicBusy,
+    onClick: () => { void refreshDynamic(); },
+  }, dynamicBusy ? t('dynamic.refreshing') : t('dynamic.refresh')));
 
   const addGroupId = addTargetGroup();
   const addExisting = new Set(
@@ -2948,9 +2984,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     'data-testid': 'refresh-status',
   }, state.refreshing ? t('surface.refreshing') : ''),
   createElement('div', {
-    className: `dsh-invest-watchlist-meta${candleClass}`,
+    className: `dsh-invest-watchlist-meta${candleClass}${activeDynamic === undefined ? '' : ' is-dynamic'}`,
     'data-testid': 'watchlist-meta',
-  }, ...metaChildren),
+  },
+  createElement('span', { className: 'dsh-invest-watchlist-meta-stats' }, ...metaChildren),
+  dynamicInline === undefined ? null : dynamicInline),
   sourceBanner === undefined ? null : createElement('div', {
     className: 'dsh-invest-watchlist-banner is-warning',
   }, sourceBanner),
@@ -2975,30 +3013,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onClick: () => { positionRead.refresh(); },
     }, t('surface.retry'))
     : null),
-  activeDynamic === undefined ? null : createElement('div', {
-    className: 'dsh-invest-watchlist-dynamic-bar',
-    'data-testid': 'dynamic-bar',
-  },
-  createElement('span', {
-    className: 'dsh-invest-watchlist-dynamic-bar-title',
-    title: activeDynamic.rationale,
-  }, `⚡ ${t('dynamic.bar')}`),
-  createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-time' },
-    `${t('dynamic.lastUpdate')}: ${activeDynamic.lastRunAt === undefined
-      ? t('dynamic.never')
-      : dynamicTime(activeDynamic.lastRunAt, locale)}`),
-  activeDynamic.lastStatus === 'error'
-    ? createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error', title: activeDynamic.lastError },
-      t('dynamic.failed'))
-    : null,
-  dynamicError === undefined ? null : createElement('span', { className: 'dsh-invest-watchlist-dynamic-bar-error' }, dynamicError),
-  createElement('button', {
-    type: 'button',
-    className: 'dsh-invest-watchlist-button',
-    'data-testid': 'dynamic-refresh',
-    disabled: dynamicBusy,
-    onClick: () => { void refreshDynamic(); },
-  }, dynamicBusy ? t('dynamic.refreshing') : t('dynamic.refresh'))),
   createElement('div', {
     className: `dsh-invest-watchlist-content${splitDetailNode === null ? '' : ' is-split'}`,
     ref: splitDetailNode === null ? undefined : splitContentRef,
