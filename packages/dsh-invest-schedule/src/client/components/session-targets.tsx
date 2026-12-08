@@ -80,6 +80,19 @@ function useTargetOptions(
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
+    const bump = (): void => { setTick((value) => value + 1); };
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') bump();
+    };
+    window.addEventListener('focus', bump);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', bump);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
     let live = true;
     void listAgentSessions().then((result) => {
       if (!live) return;
