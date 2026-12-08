@@ -12,6 +12,7 @@ import type { InvestHostCtx, InvestLogger } from 'dsh-invest';
 import { lixingerDatasetProviders } from './host/datasets.ts';
 import { resolveToken } from './host/auth.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
+import { lixingerManifest } from './shared/manifest.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = 'dsh-invest-provider-lixinger';
@@ -48,6 +49,19 @@ export function apply(ctx: InvestHostCtx): void {
       return undefined;
     }
   }, 'dsh-invest-provider-lixinger:datasets');
+  // 详情面：公告只服务 A 股，用 detail-only manifest 接入，不新增 venue 的市场轴。
+  if (typeof ctx.invest.provideVenues === 'function') {
+    ctx.effect(() => {
+      try {
+        return ctx.invest.provideVenues([lixingerManifest({
+          credentials: () => ctx.invest.credentials,
+        })]);
+      } catch (error) {
+        warn(`注册理杏仁详情切面失败，公告第二源将缺席：${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    }, 'dsh-invest-provider-lixinger:detail-venue');
+  }
   /*
    * 场景自荐：指数估值卡片用 `market:index-valuation`。`available` 让核心在选源前
    * 就知道 Token 有没有配 —— 全部候选都缺时返回 unconfigured，卡片默认隐藏，

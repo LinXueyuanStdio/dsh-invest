@@ -24,7 +24,7 @@ describe('finnhubManifests', () => {
     });
     expect(manifest.facets.catalog!.caps).toMatchObject({ names: true });
     expect(manifest.facets.quote!.caps).toEqual({ markets: ['stock'], batch: 50 });
-    expect(manifest.facets.detail!.caps).toEqual({ sections: ['news', 'profile'], planes: ['stock:us'] });
+    expect(manifest.facets.detail!.caps).toEqual({ sections: ['news', 'announcements', 'profile'], planes: ['stock:us'] });
     expect(manifest.facets.detail!.accepts({ venue: 'finnhub', symbol: 'AAPL' })).toBe(true);
     expect(manifest.facets.detail!.accepts({ venue: 'fmp', symbol: 'AAPL' })).toBe(false);
   });

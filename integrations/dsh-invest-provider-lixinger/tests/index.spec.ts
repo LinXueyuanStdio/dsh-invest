@@ -38,6 +38,7 @@ beforeEach(() => {
 function fakeCtx(options: { providerConfig?: boolean; sceneBinding?: boolean; token?: string } = {}) {
   const datasets: DatasetProvider[] = [];
   const backends: ProviderConfigBackend[] = [];
+  const venues: Array<{ id: string; facets: Record<string, unknown> }> = [];
   const disposers: Array<() => void> = [];
   const bindings: Array<{ scene: string; available?: () => boolean | Promise<boolean> }> = [];
   const invest = {
@@ -52,6 +53,15 @@ function fakeCtx(options: { providerConfig?: boolean; sceneBinding?: boolean; to
           },
         }
       : {}),
+    provideVenues: (manifests: Array<{ id: string; facets: Record<string, unknown> }>) => {
+      venues.push(...manifests);
+      return () => {
+        for (const manifest of manifests) {
+          const index = venues.indexOf(manifest);
+          if (index >= 0) venues.splice(index, 1);
+        }
+      };
+    },
     provideDatasets: (providers: readonly DatasetProvider[]) => {
       datasets.push(...providers);
       const dispose = () => {
@@ -82,7 +92,7 @@ function fakeCtx(options: { providerConfig?: boolean; sceneBinding?: boolean; to
       if (typeof dispose === 'function') disposers.push(dispose);
     },
   };
-  return { ctx, datasets, backends, bindings, disposers };
+  return { ctx, datasets, backends, venues, bindings, disposers };
 }
 
 describe('apply', () => {
@@ -114,6 +124,13 @@ describe('apply', () => {
     ]);
     expect(datasets[0]?.plugin).toBe('dsh-invest-provider-lixinger');
     expect(backends.map((one) => one.id)).toEqual(['lixinger']);
+  });
+
+  it('注册详情-only manifest（公告第二源）', () => {
+    const { ctx, venues } = fakeCtx();
+    apply(ctx as never);
+    expect(venues.map((one) => one.id)).toEqual(['lixinger']);
+    expect(venues[0]?.facets.detail).toBeDefined();
   });
 
   it('撤销后两处注册都撤掉', () => {

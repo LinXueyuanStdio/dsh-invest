@@ -18,6 +18,11 @@ Status: implemented（2026-12-08）
 | `home:ranking:dsh-invest-home.futures-*` | 各交易所日行情 | `sina:futures-movers` | 四家交易所的主力连续合约快照 |
 | `market:a-share-margin` | `sse:margin-trading` | `eastmoney:margin-trading` | 东财 datacenter 的沪深全市场两融（按融资余额降序） |
 | `bars:history:crypto:spot` | `finnhub.crypto` | `binance` 与全部 CCXT 现货 venue | 现货平面统一映射到 `crypto:spot` |
+| `detail:announcements:stock:cn` | `cninfo:announcements` | `lixinger:announcements` | 理杏仁公告折成详情 `NewsFeed`，Token 未配时回 `unavailable` |
+| `detail:announcements:stock:us` | `sec:announcements` | `finnhub:announcements` | Finnhub `/stock/filings` 折成公告流 |
+| `detail:news:stock:cn` | `eastmoney.sh.stock:news` | `sina.cn:news` | 新浪 7×24 快照按 `ext.stocks` 过滤个股 |
+| `detail:news:stock:intl` | `longbridge:news` | `sina.cn:news` | 只覆盖港股/美股快讯；其它市场不认，仍只有长桥 |
+| `bars:history:index:us` | `cboe` | `yahoo.index` | `^GSPC` / `GSPC` 走 Yahoo 图表接口 |
 
 ### 口径说明
 
@@ -34,15 +39,12 @@ Status: implemented（2026-12-08）
 
 | 场景 | 数据在哪 | 为什么这次没接 |
 |---|---|---|
-| `detail:announcements:stock:cn` | `lixinger:company-announcement` | 详情面只认 venue manifest 的 `detail.announcements`，理杏仁目前没有 venue |
-| `detail:announcements:stock:us` | `finnhub:filings` / `finnhub:international-filings` | 同上，Finnhub 的详情切面还没声明 `announcements` |
-| `detail:news:stock:cn` | 新浪 7×24（`ext.stocks` 可过滤个股） | 需要给新浪补一个 `detail.news` 切面 |
-| `detail:news:stock:intl` | Finnhub company-news / FMP news | 需要新增个股新闻 dataset 与详情切面 |
-| `bars:history:index:us` | Yahoo 的 `^GSPC` / `^DJI` / `^IXIC` | Yahoo 的符号语法拒绝 `^`，要新增美股指数 venue/平面 |
-| `bars:history:inverse-btc` | 多家 CCXT 交易所的反向 BTC 永续 | curated CCXT 只声明了 spot/linear，反向永续要走长尾发现 |
+| `bars:history:inverse-btc` | Deribit / Bybit 都有反向 BTC 永续 | Binance 用 `BTCUSD`，CCXT 用 `BTC/USD:BTC`，两边不是同一个 ticker；场景候选必须能回答同一写法，先做符号归一才接得上 |
+| `bars:history:stock:in/jp/kr/tw` | Yahoo 有 `.NS` / `.T` / `.KS` / `.TW` 代码 | Yahoo 只注册了美股/港股/A 股三个 venue，新增印度/日本/韩国/台湾需要各自的符号语法与时钟 |
+| `bars:history:fx:ecb` / `fx:global` / `fx:infoway` | ECB、Finnhub、Infoway 都有汇率数据 | 三个平面按符号语法拆开，合并要先核对同一对货币的写法与覆盖 |
 
-这些是真实的第二源，只是接法不是 `provideSceneBinding` 一条绑定。需要先决定详情面
-与 venue 平面的扩展方式，再开工。
+这些是真实的第二源，但接法不是一条 `provideSceneBinding` 或一个平面声明；需要先
+决定多市场 venue 的形状，再开工。
 
 ## 3 · 确实没有第二家的
 
@@ -53,4 +55,3 @@ Status: implemented（2026-12-08）
   FDV 且必须带搜索词。
 - `home:ma`：并购重组是东财的报表口径，巨潮/理杏仁只有公告，没有结构化事件。
 - `bars:history:board:cn`：东财板块 K 线是唯一能按 BK 代码回答的源。
-- `bars:history:stock:in/jp/kr/tw`：这些市场只有 Infoway 一家接入了 history。

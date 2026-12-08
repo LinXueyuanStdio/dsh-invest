@@ -42,7 +42,7 @@ export const SOURCE_DESCRIPTION = {
 } as const;
 
 /** 三个 venue 的 id。 */
-export const VENUE_IDS = ['yahoo.us', 'yahoo.hk', 'yahoo.cn'] as const;
+export const VENUE_IDS = ['yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.index'] as const;
 
 /** 一个市场。 */
 export type YahooMarket = 'us' | 'hk' | 'cn';
