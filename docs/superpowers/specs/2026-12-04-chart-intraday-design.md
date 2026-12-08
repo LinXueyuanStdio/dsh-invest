@@ -278,6 +278,8 @@ hub 主题会把「一张表」变成 40 条上游。
 3. 休市：前端缓存 > 后端缓存（`/router/history` 的 bars 缓存/湖）> 上游一次。
 4. 所有读取/订阅/渲染吃结构化字段；不在新代码里拆 instrument 串。
 5. 模式可持久化（主图）；「K线」一键回原周期；默认 chips 放出 `1` 分。
+6. agent 可用 `chart.open_intraday` / `chart.close_intraday` 切换分时；进入前的一对
+   画法/周期记在 `chart.json.intradayPrevious` 里，退出不依赖页面内存。
 
 **非目标**
 
@@ -288,7 +290,6 @@ hub 主题会把「一张表」变成 40 条上游。
 - 不接 24x7 市场（加密、预测市场）——没有「一场交易」。
 - 详情图的模式**不持久化**（v1 仅在本次打开内有效；详情状态行保持现有形状）。
 - 不改详情页「分时」tab（继续用 `eastmoney:symbol-trends` dataset）。
-- 不让 agent 动作驱动分时模式（后续可加 `chart.open_intraday`）。
 - 不做逐笔列表/Level-2/盘口；**客户端不做 tick→分钟 bar 聚合、不写行情库**，
   bar 由后端订阅并落盘。
 

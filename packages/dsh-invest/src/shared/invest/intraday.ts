@@ -10,6 +10,13 @@
 import type { VenueClock } from '../venue-clock.ts';
 import type { ContractSpec, MarketFamily } from './identity.ts';
 
+/**
+ * 分时的 Vela `priceStyle`；模式就是「这个画法 + 1 分钟周期」。
+ *
+ * 顶栏与宿主动作都靠它识别「当前是不是分时」,所以放在双半共享层而不是只留在客户端。
+ */
+export const INTRADAY_PRICE_STYLE = 'dsh-intraday';
+
 /** 分时的唯一身份：结构化字段，不解析 `instrument` 串。 */
 export interface IntradaySubject {
   readonly venue: string;

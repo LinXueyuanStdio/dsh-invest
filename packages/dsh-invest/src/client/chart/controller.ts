@@ -158,6 +158,13 @@ export interface ChartController {
   /** 换周期。 */
   setTimeframe(timeframe: string): Promise<void>;
   /**
+   * 换画法(`candles` / `line` / `dsh-intraday` …)。
+   *
+   * 可选：假控制器不需要它；显示层动作(`chart.open_intraday`)要把页面上的图
+   * 跟到文档，走与用户点顶栏同一个入口。
+   */
+  setPriceStyle?(style: string): void;
+  /**
    * 换原生价格轴的刻度函数（结构上与 Vela 的 `priceAxisTicks` 同形）。
    *
    * 可选：假控制器不需要它；分时用它把右侧价格轴换成涨跌幅。

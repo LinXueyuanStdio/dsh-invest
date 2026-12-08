@@ -39,10 +39,13 @@ import type {
   ChartInstrument,
   Drawing,
   DrawingPoint,
+  IntradayPrevious,
   Study,
 } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import type { IndicatorEngineRegistry } from '../../shared/indicator/registry.ts';
+import { INTRADAY_PRICE_STYLE } from '../../shared/invest/intraday.ts';
+import type { ProviderVenueInfo } from '../../shared/sources.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { DocumentStore, LoadResult } from '../document/index.ts';
 import { FeedError, type HostFeed } from '../feed/index.ts';
@@ -98,6 +101,8 @@ export interface ChartActionDeps {
   readonly charts: (context: ActionRunContext) => Promise<ChartsStore>;
   /** 调用方工作区的行情面(脚本动作需要)。 */
   readonly feed: (context: ActionRunContext) => Promise<HostFeed>;
+  /** 按 venue id 取源元数据;分时的支持判据与顶栏按钮同一份。 */
+  readonly venue: (id: string) => ProviderVenueInfo | undefined;
   /** 宿主侧指标引擎注册表。 */
   readonly indicatorEngines: IndicatorEngineRegistry;
 }
@@ -356,6 +361,58 @@ async function commitDrawings<T>(
 }
 
 /**
+ * 分时是否可用：venue 声明了交易时段，且周期表里有 1 分钟。
+ *
+ * 与顶栏「分时」按钮的判据一致：没有「一场交易」的 24 小时市场不做分时。
+ * @param deps - 动作依赖。
+ * @param doc - 图表文档（只读结构化标的，不解析 instrument 串）。
+ * @returns 不可用的原因；可用时 undefined。
+ */
+function intradayUnsupported(deps: ChartActionDeps, doc: ChartDocument): string | undefined {
+  const venue = deps.venue(doc.instrument.venue);
+  if (venue === undefined) return `行情源 ${doc.instrument.venue} 不在这个部署里`;
+  if (venue.clock === undefined) return `行情源 ${doc.instrument.venue} 没有交易时段(24 小时市场没有分时)`;
+  if (!venue.timeframes.includes('1')) return `行情源 ${doc.instrument.venue} 不提供 1 分钟周期`;
+  return undefined;
+}
+
+/** 读文档里记录的「进入分时前的一对值」；手改坏了就当没有。 */
+function intradayPreviousOf(raw: unknown): IntradayPrevious | undefined {
+  if (!isRecord(raw)) return undefined;
+  const priceStyle = raw['priceStyle'];
+  const timeframe = raw['timeframe'];
+  if (typeof priceStyle !== 'string' || priceStyle === '') return undefined;
+  if (typeof timeframe !== 'string' || timeframe === '') return undefined;
+  return { priceStyle, timeframe };
+}
+
+/**
+ * 分时模式的读—改—写。
+ *
+ * 补丁依赖刚读到的画法与周期，所以撞车时重读重算一次，而不是拿旧快照重提。
+ * @param store - 文档存储。
+ * @param build - 从当前文档算出补丁与要返回的「进入前的一对值」。
+ * @returns 新 revision、进入前的一对值与标的。
+ */
+async function commitIntraday(
+  store: DocumentStore,
+  build: (doc: ChartDocument) => { patch: Partial<ChartDocument>; previous: IntradayPrevious },
+): Promise<{ revision: number; previous: IntradayPrevious; instrument: ChartInstrument }> {
+  for (let attempt = 0; ; attempt += 1) {
+    const loaded = await loadChart(store);
+    const { patch, previous } = build(loaded.doc);
+    try {
+      const revision = await commitOnce(store, patch, loaded.doc.revision);
+      return { revision, previous, instrument: loaded.doc.instrument };
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code === 'stale-revision' && attempt === 0) continue;
+      throw error;
+    }
+  }
+}
+
+/**
  * 为脚本动作取 bars。
  *
  * 失败码刻意分开:`not-covered`(这个源没有这只票)是 `bad-args`,重试无益;
@@ -551,6 +608,120 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const revision = await commitChart(target.store, { timeframe });
         return { chart: target.slug, revision, timeframe };
+      },
+    },
+    {
+      name: 'chart.open_intraday',
+      side: 'host',
+      class: 'display',
+      displayAt: 'chart',
+      title: '切到分时(1 分钟 + dsh-intraday 画法)并保存(后台可执行;用户打开图表页即可看到)',
+      args: { type: 'object', properties: { chart: CHART_ARG } },
+      returns: {
+        type: 'object',
+        description: '切到分时后的画法、周期与进入前的一对值;close 用它恢复',
+        properties: {
+          chart: { type: 'string', description: '图 slug' },
+          revision: { type: 'integer', description: '写入后的文档 revision' },
+          instrument: { type: 'object', description: '图的标的(结构化身份)' },
+          priceStyle: { type: 'string', description: `画法,固定 ${INTRADAY_PRICE_STYLE}` },
+          timeframe: { type: 'string', description: '周期,固定 1' },
+          previous: {
+            type: 'object',
+            description: '进入前的画法与周期',
+            properties: {
+              priceStyle: { type: 'string' },
+              timeframe: { type: 'string' },
+            },
+          },
+        },
+      },
+      examples: [{}, { chart: 'main' }],
+      errors: ['bad-args', 'stale-revision'],
+      links: ['chart.close_intraday', 'chart.get_state', 'chart.bars'],
+      idempotency: 'mutable',
+      async run(args, context) {
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const { revision, previous, instrument } = await commitIntraday(target.store, (doc) => {
+          if (doc.priceStyle === INTRADAY_PRICE_STYLE) {
+            throw codedError('bad-args', '这张图已经是分时;要回 K 线用 chart.close_intraday');
+          }
+          const unsupported = intradayUnsupported(deps, doc);
+          if (unsupported !== undefined) {
+            throw codedError('bad-args', `这张图不能看分时:${unsupported}`);
+          }
+          const before: IntradayPrevious = {
+            priceStyle: doc.priceStyle ?? 'candles',
+            timeframe: doc.timeframe,
+          };
+          return {
+            patch: { priceStyle: INTRADAY_PRICE_STYLE, timeframe: '1', intradayPrevious: before },
+            previous: before,
+          };
+        });
+        return {
+          chart: target.slug,
+          revision,
+          instrument,
+          priceStyle: INTRADAY_PRICE_STYLE,
+          timeframe: '1',
+          previous,
+        };
+      },
+    },
+    {
+      name: 'chart.close_intraday',
+      side: 'host',
+      class: 'display',
+      displayAt: 'chart',
+      title: '从分时回到进入前的画法与周期(后台可执行;用户打开图表页即可看到)',
+      args: { type: 'object', properties: { chart: CHART_ARG } },
+      returns: {
+        type: 'object',
+        description: '恢复后的画法与周期',
+        properties: {
+          chart: { type: 'string', description: '图 slug' },
+          revision: { type: 'integer', description: '写入后的文档 revision' },
+          instrument: { type: 'object', description: '图的标的(结构化身份)' },
+          priceStyle: { type: 'string', description: '恢复后的画法' },
+          timeframe: { type: 'string', description: '恢复后的周期' },
+        },
+      },
+      examples: [{}, { chart: 'main' }],
+      errors: ['bad-args', 'stale-revision'],
+      links: ['chart.open_intraday', 'chart.get_state'],
+      idempotency: 'mutable',
+      async run(args, context) {
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
+        const { revision, previous, instrument } = await commitIntraday(target.store, (doc) => {
+          if (doc.priceStyle !== INTRADAY_PRICE_STYLE) {
+            throw codedError('bad-args', '这张图不在分时模式');
+          }
+          const before = intradayPreviousOf(doc.intradayPrevious);
+          if (before === undefined) {
+            throw codedError(
+              'bad-args',
+              '这张图不是由 chart.open_intraday 进入分时的,没有记录进入前的画法与周期;请在图表页点「K线」退出',
+            );
+          }
+          return {
+            patch: {
+              priceStyle: before.priceStyle,
+              timeframe: before.timeframe,
+              intradayPrevious: undefined,
+            },
+            previous: before,
+          };
+        });
+        return {
+          chart: target.slug,
+          revision,
+          instrument,
+          priceStyle: previous.priceStyle,
+          timeframe: previous.timeframe,
+        };
       },
     },
     {
@@ -803,7 +974,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
   ];
 
   const disposers = [
-    deps.registry.describe('chart', '图表:chart.*;读/写 chart.json(含画线)与 Pine 脚本,chart.screenshot 需要画着本会话的页面。'),
+    deps.registry.describe('chart', '图表:chart.*;读/写 chart.json(含画线)与 Pine 脚本,chart.open_intraday / chart.close_intraday 切换分时,chart.screenshot 需要画着本会话的页面。'),
     ...actions.map((action) => deps.registry.register(action)),
   ];
   return () => {

@@ -95,6 +95,12 @@ export interface ChartInstrument {
   readonly name?: string;
 }
 
+/** 进入分时前的一对画法与周期；由 `chart.open_intraday` 记录、`chart.close_intraday` 恢复。 */
+export interface IntradayPrevious {
+  priceStyle: string;
+  timeframe: string;
+}
+
 /** 一份图表文档 —— 也就是 `chart.json` 的内容。 */
 export interface ChartDocument {
   schemaVersion: 2;
@@ -108,6 +114,11 @@ export interface ChartDocument {
   reports: Report[];
   /** 图表类型(Vela priceStyle: candles / line / area / ...);旧文件没有时用默认。 */
   priceStyle?: string;
+  /**
+   * 进入分时前的画法与周期。页面自己点「分时」不写这一项（它记在内存里）;
+   * 只有宿主动作进入时落盘,所以 `chart.close_intraday` 不依赖页面是否开着。
+   */
+  intradayPrevious?: IntradayPrevious;
   /** Vela 设置面板的外观配置(`renderer.getConfig()`)。 */
   config?: unknown;
   /** Vela workspace 的完整状态(多 cell / 布局 / 同步 / 每格指标与画线)。 */
