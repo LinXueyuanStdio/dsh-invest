@@ -171,7 +171,6 @@ import {
   byOrderThenName,
   displayNameOf,
   filterItems,
-  groupStats,
   groupTreeRows,
   quoteKeyOf,
   sortItems,
@@ -1217,11 +1216,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   useEffect(() => {
     navGroups?.publishActive(activeGroup);
   }, [navGroups, activeGroup]);
-  // 分组与计数交给导航浮层：悬停时不必再读一份可能上万行的自选文档。
+  // 分组、成员与已知行情交给导航浮层：悬停时不必再读一份可能上万行的自选文档。
   useEffect(() => {
     if (navGroups === undefined || document === undefined) return;
-    navGroups.publishGroups({ groups: document.groups, stats: groupStats(document, NO_QUOTES) });
-  }, [navGroups, document]);
+    navGroups.publishGroups({
+      groups: document.groups,
+      items: document.items,
+      revision: document.revision,
+      quotes: state.quotes,
+    });
+  }, [navGroups, document, state.quotes]);
   /**
    * 分组排序:以**当前文档**为权威重排,`order` = 下标,只把 `groups` 走
    * `store.patch` 写回。items 与其它字段不随这次写发出 —— 另一个窗口同时改的

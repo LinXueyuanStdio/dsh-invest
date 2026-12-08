@@ -525,6 +525,36 @@ const CSS = `
   font-size: 10px;
 }
 
+/*
+ * 导航悬停浮层里的分组涨幅。浮层由核心导航条渲染，不在自选面板根里，拿不到根上
+ * 的 --wl-up/--wl-down；这里直接用宿主状态令牌，方向由 data-dir 定，绿涨红跌时
+ * is-intl 把两色对调。
+ */
+.dsh-invest-watchlist-nav-pct {
+  flex: none;
+  min-width: 52px;
+  text-align: right;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+}
+
+.dsh-invest-watchlist-nav-pct[data-dir='up'] {
+  color: var(--dsw-alias-state-error-primary, #f6465d);
+}
+
+.dsh-invest-watchlist-nav-pct[data-dir='down'] {
+  color: var(--dsw-alias-state-success-primary, #0ecb81);
+}
+
+.dsh-invest-watchlist-nav-pct.is-intl[data-dir='up'] {
+  color: var(--dsw-alias-state-success-primary, #0ecb81);
+}
+
+.dsh-invest-watchlist-nav-pct.is-intl[data-dir='down'] {
+  color: var(--dsw-alias-state-error-primary, #f6465d);
+}
+
 .dsh-invest-watchlist-main {
   display: flex;
   flex: 1 1 auto;

@@ -1,8 +1,12 @@
 /**
- * 导航「自选」按钮的悬停浮层：列出全部分组与计数，点一行切过去。
+ * 导航「自选」按钮的悬停浮层：列出全部分组、计数与平均涨幅，点一行切过去。
  *
  * 与图表按钮的快捷切换同一套外壳：导航条负责定位与开合延迟，这里只画列表。
- * 数据在展开时才读（异步），读不到给可重试的说明；选中态来自自选页的回报。
+ * 分组与成员来自已挂载的自选页（页面没挂载过才自己读一份文档）。
+ *
+ * 涨幅只用**页面已经有的行情** + 上一次悬停取回来的那份（`nav-groups` 里的短
+ * TTL 缓存）；只有这两处都没有的成员才发一次请求，取回来的结果继续进缓存，
+ * 反复悬停不会反复打行情。
  *
  * @module dsh-invest-watchlist/client/components/nav-groups-popover
  */
@@ -11,13 +15,16 @@ import { Check, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import type { WatchlistQuote } from 'dsh-invest/client/service';
 import { createWatchlistApi, type FetchLike } from '../api.ts';
-import type { Translate } from '../i18n.ts';
+import { formatSigned } from '../grid.ts';
 import type { WatchlistNavGroupList, WatchlistNavGroups } from '../nav-groups.ts';
-import { GROUP_ALL, groupStats, groupTreeRows } from '../query.ts';
+import { GROUP_ALL, groupStats, groupTreeRows, quoteKeyOf } from '../query.ts';
+import { useWatchlistSettings, type WatchlistSettingsStore } from '../settings.ts';
+import { useWatchlistKit, type LocaleSource } from '../viewkit.ts';
 
 /** 浮层内容入参（由导航条在每次展开时传入）。 */
 export interface NavGroupsPopoverProps {
-  readonly t: Translate;
+  readonly localeSource: LocaleSource;
+  readonly settings: WatchlistSettingsStore;
   /** 自选页此刻是不是当前页。 */
   readonly active: boolean;
   /** 关闭浮层。 */
@@ -38,8 +45,10 @@ type GroupsState =
   | { readonly status: 'ready'; readonly list: WatchlistNavGroupList }
   | { readonly status: 'error'; readonly message?: string };
 
-/** 只算计数，不需要行情。 */
-const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
+const EMPTY_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
+
+/** 涨幅只取这一个字段，别把走势也拖下来。 */
+const QUOTE_FIELDS = ['pct'] as const;
 
 const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init);
 
@@ -48,13 +57,22 @@ const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as
  * @param props - 见 {@link NavGroupsPopoverProps}。
  * @returns 浮层内容（外框与定位由导航条负责）。
  */
-export function NavGroupsPopover({ t, active, close, navigate, sessionId, workspace, groups }: NavGroupsPopoverProps): ReactElement {
-  // 自选页挂过就有现成的分组与计数，不必为一次悬停再读整份文档。
+export function NavGroupsPopover(props: NavGroupsPopoverProps): ReactElement {
+  const { localeSource, settings, active, close, navigate, sessionId, workspace, groups } = props;
+  const { t, locale } = useWatchlistKit(localeSource);
+  const prefs = useWatchlistSettings(settings);
+  // 自选页挂过就有现成的分组与成员，不必为一次悬停再读整份文档。
   const [state, setState] = useState<GroupsState>(() => {
     const known = groups.list();
     return known === undefined ? { status: 'loading' } : { status: 'ready', list: known };
   });
+  const [quotes, setQuotes] = useState<ReadonlyMap<string, WatchlistQuote>>(
+    () => groups.list()?.quotes ?? EMPTY_QUOTES,
+  );
   const mounted = useRef(true);
+  const listRef = useRef<WatchlistNavGroupList | undefined>(groups.list());
+  listRef.current = state.status === 'ready' ? state.list : undefined;
+  const scope = sessionId === undefined || sessionId === '' ? 'global' : 'workspace';
 
   const load = useCallback(async (): Promise<void> => {
     const api = createWatchlistApi({
@@ -64,7 +82,7 @@ export function NavGroupsPopover({ t, active, close, navigate, sessionId, worksp
     });
     setState((current) => (current.status === 'ready' ? current : { status: 'loading' }));
     // 与自选页同一条判据：有会话就是工作区那份，没有才是全局自选。
-    const result = await api.read(sessionId === undefined || sessionId === '' ? 'global' : 'workspace');
+    const result = await api.read(scope);
     if (!mounted.current) return;
     if (!result.ok) {
       setState({ status: 'error', message: result.message });
@@ -72,17 +90,54 @@ export function NavGroupsPopover({ t, active, close, navigate, sessionId, worksp
     }
     const list: WatchlistNavGroupList = {
       groups: result.document.groups,
-      stats: groupStats(result.document, NO_QUOTES),
+      items: result.document.items,
+      revision: result.document.revision,
+      quotes: EMPTY_QUOTES,
     };
     groups.publishGroups(list);
     setState({ status: 'ready', list });
-  }, [groups, sessionId, workspace]);
+  }, [groups, scope, sessionId, workspace]);
 
   useEffect(() => {
     mounted.current = true;
     if (groups.list() === undefined) void load();
     return () => { mounted.current = false; };
   }, [groups, load]);
+
+  /*
+   * 涨幅：先铺页面现有的行情与浮层上次取回的缓存，只对仍然缺行情的成员发一次
+   * 请求。成员没变（revision 相同）时这段只跑一次；行情缓存的寿命由 store 管。
+   */
+  const revision = state.status === 'ready' ? state.list.revision : undefined;
+  useEffect(() => {
+    const list = listRef.current;
+    if (revision === undefined || list === undefined) return undefined;
+    const seed = new Map<string, WatchlistQuote>(groups.cachedQuotes() ?? []);
+    for (const [key, quote] of list.quotes) seed.set(key, quote);
+    setQuotes(seed);
+    const missing = list.items.filter((item) => !seed.has(quoteKeyOf(item)));
+    if (missing.length === 0) return undefined;
+    let alive = true;
+    const api = createWatchlistApi({
+      fetcher: browserFetch,
+      sessionId: () => sessionId,
+      workspace: () => workspace,
+    });
+    void api.quotes(scope, missing.map((item) => ({
+      venue: item.venue,
+      ticker: item.ticker,
+      ...(item.market === undefined ? {} : { market: item.market }),
+    })), QUOTE_FIELDS).then((result) => {
+      if (!alive || !result.ok) return;
+      const merged = new Map(seed);
+      for (const quote of result.quotes) merged.set(quote.key, quote);
+      // 请求回来之前页面可能已经推了更新的行情：页面那份优先。
+      for (const [key, quote] of listRef.current?.quotes ?? []) merged.set(key, quote);
+      groups.rememberQuotes(merged);
+      setQuotes(merged);
+    }).catch(() => { /* 没有涨幅就显示 — */ });
+    return () => { alive = false; };
+  }, [groups, revision, scope, sessionId, workspace]);
 
   const choose = (groupId: string): void => {
     groups.select(groupId);
@@ -130,17 +185,17 @@ export function NavGroupsPopover({ t, active, close, navigate, sessionId, worksp
     );
   }
 
-  const list = state.list.groups;
-  const stats = state.list.stats;
+  const { groups: groupList, items } = state.list;
+  const stats = groupStats({ groups: groupList, items }, quotes);
   /*
    * 只有一个分组时它与「全部」是同一批 membership（与分组页签同一条），
    * 选中态也落在那个分组上，再画一行「全部」只会让一行长得像两行。
    */
-  const showAll = list.length !== 1;
-  const selected = groups.activeGroup() ?? (list.length === 1 ? list[0]!.id : GROUP_ALL);
+  const showAll = groupList.length !== 1;
+  const selected = groups.activeGroup() ?? (groupList.length === 1 ? groupList[0]!.id : GROUP_ALL);
   const rows = [
     ...(showAll ? [{ id: GROUP_ALL, label: t('group.all'), depth: 0 }] : []),
-    ...groupTreeRows(list).map(({ group, depth }) => ({
+    ...groupTreeRows(groupList).map(({ group, depth }) => ({
       id: group.id,
       label: `${group.dynamic === undefined ? '' : '⚡ '}${group.name}`,
       depth,
@@ -152,7 +207,10 @@ export function NavGroupsPopover({ t, active, close, navigate, sessionId, worksp
       {header}
       <div className="dsh-invest-nav-popover-list">
         {rows.map((row) => {
+          const stat = stats.get(row.id);
+          const pct = stat?.avgPct;
           const current = row.id === selected;
+          const dir = pct === undefined || pct === 0 ? 'flat' : pct > 0 ? 'up' : 'down';
           return (
             <button
               key={row.id}
@@ -167,8 +225,14 @@ export function NavGroupsPopover({ t, active, close, navigate, sessionId, worksp
               <span className="dsh-invest-nav-popover-text">
                 <span className="dsh-invest-nav-popover-name">{row.label}</span>
                 <span className="dsh-invest-nav-popover-meta">
-                  {t('group.count', { n: stats.get(row.id)?.count ?? 0 })}
+                  {t('group.count', { n: stat?.count ?? 0 })}
                 </span>
+              </span>
+              <span
+                className={`dsh-invest-watchlist-nav-pct${prefs.colorScheme === 'intl' ? ' is-intl' : ''}`}
+                data-dir={dir}
+              >
+                {formatSigned(pct, locale, '%')}
               </span>
               {current ? <Check className="dsh-invest-nav-popover-check" size={14} aria-hidden="true" /> : null}
             </button>
