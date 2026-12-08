@@ -92,6 +92,9 @@ export type WatchlistGroupColor = 'accent' | 'blue' | 'green' | 'red' | 'muted';
 /** 动态分组的最近一次运行状态。 */
 export type WatchlistDynamicStatus = 'idle' | 'running' | 'ok' | 'error';
 
+/** 生成 SQL 时一并确定的刷新路径。 */
+export type WatchlistDynamicRefresh = 'sql' | 'prompt';
+
 /**
  * 动态分组的选股定义。
  *
@@ -105,12 +108,13 @@ export interface WatchlistDynamicGroup {
   readonly provider: string;
   /** 宿主 LLM 的模型 id。 */
   readonly model: string;
-  /**
-   * 模型生成的一条只读 SQL。
-   *
-   * 每次进入这组时刷新，由模型决定重跑它，还是按 `prompt` 重新生成。
-   */
+  /** 模型生成的一条只读 SQL。 */
   readonly sql?: string;
+  /**
+   * 模型在生成 SQL 时一并决定：后续刷新只重跑 `sql`，还是每次按 `prompt`
+   * 重新生成。缺省按 `sql`。
+   */
+  readonly refreshMode?: WatchlistDynamicRefresh;
   /** 最近一次成功/失败/开始运行的时间。 */
   readonly lastRunAt?: number;
   /** 最近一次运行状态。 */

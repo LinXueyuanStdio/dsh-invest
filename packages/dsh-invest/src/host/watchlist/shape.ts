@@ -24,6 +24,7 @@ import {
   type WatchlistColumnView,
   type WatchlistDocument,
   type WatchlistDynamicGroup,
+  type WatchlistDynamicRefresh,
   type WatchlistDynamicStatus,
   type WatchlistGroup,
   type WatchlistGroupColor,
@@ -108,6 +109,9 @@ export function createEmptyWatchlist(now: number): WatchlistDocument {
 /** 动态分组允许的状态。 */
 const DYNAMIC_STATUSES: readonly WatchlistDynamicStatus[] = ['idle', 'running', 'ok', 'error'];
 
+/** 动态分组允许的刷新路径。 */
+const DYNAMIC_REFRESHES: readonly WatchlistDynamicRefresh[] = ['sql', 'prompt'];
+
 /** 动态分组 prompt/失败原因的字符上限。 */
 const DYNAMIC_TEXT_MAX = 4_000;
 
@@ -129,6 +133,14 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
     ? undefined
     : typeof raw.sql === 'string' ? raw.sql.trim().slice(0, DYNAMIC_TEXT_MAX) : undefined;
   if (raw.sql !== undefined && sql === undefined) return { error: 'dynamic.sql 必须是字符串' };
+  const refreshMode = raw.refreshMode === undefined
+    ? undefined
+    : DYNAMIC_REFRESHES.includes(raw.refreshMode as WatchlistDynamicRefresh)
+      ? raw.refreshMode as WatchlistDynamicRefresh
+      : undefined;
+  if (raw.refreshMode !== undefined && refreshMode === undefined) {
+    return { error: 'dynamic.refreshMode 不在允许集合里' };
+  }
   const lastRunAt = raw.lastRunAt === undefined ? undefined : nonNegative(raw.lastRunAt);
   if (raw.lastRunAt !== undefined && lastRunAt === undefined) {
     return { error: 'dynamic.lastRunAt 必须是非负数' };
@@ -151,6 +163,7 @@ function parseDynamic(raw: unknown): { dynamic: WatchlistDynamicGroup } | { erro
       provider,
       model,
       ...(sql === undefined || sql === '' ? {} : { sql }),
+      ...(refreshMode === undefined ? {} : { refreshMode }),
       ...(lastRunAt === undefined ? {} : { lastRunAt }),
       ...(lastStatus === undefined ? {} : { lastStatus }),
       ...(lastError === undefined ? {} : { lastError }),
