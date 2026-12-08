@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { tencentAshareSymbolOf, tencentHkSymbolOf, tencentSymbolOf } from '../src/host/symbol.ts';
+import { tencentAshareSymbolOf, tencentEtfSymbolOf, tencentHkSymbolOf, tencentSymbolOf, tencentTradableSymbolOf } from '../src/host/symbol.ts';
 
 describe('tencentSymbolOf', () => {
   it.each([
@@ -63,5 +63,24 @@ describe('按市场拆分的代码', () => {
     expect(tencentHkSymbolOf('HK09988')).toBe('hk09988');
     expect(tencentHkSymbolOf('600519')).toBeUndefined();
     expect(tencentHkSymbolOf('hk700')).toBeUndefined();
+  });
+});
+
+
+describe('etf 与可交易符号', () => {
+  it('场内基金裸代码按 5/1 段补交易所', () => {
+    expect(tencentEtfSymbolOf('510050')).toBe('sh510050');
+    expect(tencentEtfSymbolOf('513100')).toBe('sh513100');
+    expect(tencentEtfSymbolOf('159915')).toBe('sz159915');
+    expect(tencentEtfSymbolOf('sh510300')).toBe('sh510300');
+    expect(tencentEtfSymbolOf('00700')).toBeUndefined();
+  });
+
+  it('行情归一同时认股票与场内基金', () => {
+    expect(tencentTradableSymbolOf('600519')).toBe('sh600519');
+    expect(tencentTradableSymbolOf('000001')).toBe('sz000001');
+    expect(tencentTradableSymbolOf('510050')).toBe('sh510050');
+    expect(tencentTradableSymbolOf('159915')).toBe('sz159915');
+    expect(tencentTradableSymbolOf('700.HK')).toBeUndefined();
   });
 });

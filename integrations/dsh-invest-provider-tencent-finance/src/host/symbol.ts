@@ -37,6 +37,21 @@ export function tencentSymbolOf(raw: string): string | undefined {
   return undefined;
 }
 
+/** 场内基金代码：`sh5xxxxx` / `sz1xxxxx`；裸 5/1 开头按交易所补前缀。 */
+export function tencentEtfSymbolOf(raw: string): string | undefined {
+  const text = raw.trim().toLowerCase();
+  if (/^(?:sh|sz)\d{6}$/.test(text)) return text;
+  if (!/^\d{6}$/.test(text)) return undefined;
+  if (text.startsWith('5')) return `sh${text}`;
+  if (text.startsWith('1')) return `sz${text}`;
+  return undefined;
+}
+
+/** 行情读取认股票与场内基金：5/1 开头的裸代码是 ETF，不是普通 A 股。 */
+export function tencentTradableSymbolOf(raw: string): string | undefined {
+  return tencentSymbolOf(raw) ?? tencentEtfSymbolOf(raw);
+}
+
 /** 港股代码（`hk` + 5 位）。 */
 export function tencentHkSymbolOf(raw: string): string | undefined {
   const text = raw.trim().toLowerCase();

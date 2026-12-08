@@ -19,7 +19,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { ashareEtfIsT0, createCashPaperExecutor, isChiNext, isStarMarket, starQuantityRuleOf, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
-import { tencentAshareSymbolOf, tencentHkSymbolOf } from './symbol.ts';
+import { tencentAshareSymbolOf, tencentEtfSymbolOf, tencentHkSymbolOf } from './symbol.ts';
 
 /** 币种：A 股/ETF 用人民币，港股用港币。 */
 export type TencentPaperCurrency = 'CNY' | 'HKD';
@@ -136,7 +136,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
       if (hk === undefined) throw Object.assign(new Error('instrument-venue-mismatch'), { code: 'not-covered' });
       return hk;
     }
-    const symbol = tencentAshareSymbolOf(ticker);
+    const symbol = options.marketType === 'etf' ? tencentEtfSymbolOf(ticker) : tencentAshareSymbolOf(ticker);
     const sub = options.venue.startsWith('tencent.') ? options.venue.slice('tencent.'.length) : undefined;
     if (symbol === undefined || (sub !== undefined && !symbol.startsWith(sub))) {
       throw Object.assign(new Error('instrument-venue-mismatch'), { code: 'not-covered' });

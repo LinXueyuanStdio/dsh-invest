@@ -5415,6 +5415,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           }
         }
         const session = await paperSessionOf(root, query, Date.now()).catch(() => undefined);
+        const price = bar !== undefined
+          ? { last: bar.close, at: bar.at, open: bar.open, high: bar.high, low: bar.low, source: 'online-bar' }
+          : mark === undefined
+            ? undefined
+            : { last: mark.price, at: mark.at, source: 'bars-cache' };
         return {
           executorSessionId: id,
           instrument: { venue, ticker, ...(wanted === undefined || wanted === '' ? {} : { market: wanted }) },
@@ -5427,12 +5432,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             venue: account.venue,
             marketType,
           },
-          price: bar !== undefined
-            ? { last: bar.close, at: bar.at, open: bar.open, high: bar.high, low: bar.low, source: 'online-bar' }
-            : mark === undefined
-              ? undefined
-              : { last: mark.price, at: mark.at, source: 'bars-cache' },
-          spec,
+          ...(price === undefined ? {} : { price }),
+          ...(spec === undefined ? {} : { spec }),
           specSource: spec === undefined ? 'unavailable' : 'online-or-lake',
         };
       },
