@@ -123,8 +123,11 @@ function event(seq: number, type: string, data: Record<string, unknown>): Execut
 
 test('强平提示压过合成成交', () => {
   const fill = hintOf(event(1, 'fill/fill', {
-    fillId: 'f1', orderId: 'liq-1', clientOrderId: 'liq-1', qty: 1, price: 50_000, source: 'external',
+    fillId: 'f1', orderId: 'liq-1', clientOrderId: 'liq-1',
+    side: 'buy', qty: 1, price: 50_000, fee: 0.5, source: 'external',
   }));
+  // 提示自己带方向与量价费：agent 不用再查一次快照才知道成交了什么。
+  expect(fill).toMatchObject({ side: 'buy', qty: 1, price: 50_000, notional: 50_000, fee: 0.5 });
   const liquidation = hintOf(event(2, 'risk/liquidation', {
     executorId: 'paper:binance:linear-usdt', accountId: 'acc-1', instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
     currency: 'USDT', side: 'sell', qty: 1, price: 50_000,
