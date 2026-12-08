@@ -25,6 +25,8 @@ test.describe('US-11 动态分组入口', () => {
 
     const dialog = page.getByRole('dialog', { name: /新建动态分组|New dynamic group/ });
     await expect(dialog).toBeVisible();
+    // 等淡入结束再截图:宿主的 Modal 有 120ms 的入场动画,抢在中间会拍成半透明。
+    await expect(dialog).toHaveCSS('opacity', '1');
     await expect(dialog.getByTestId('dynamic-prompt')).toBeVisible();
     // 数据源是多选：三个公开源都在，Binance 可被选成唯一来源。
     const binance = dialog.getByTestId('dynamic-source-binance');
@@ -117,6 +119,7 @@ test.describe('US-11 动态分组入口', () => {
         await page.getByRole('menuitem', { name: /动态|dynamic/i }).click();
         const dialog = page.getByRole('dialog', { name: /新建动态分组|New dynamic group/ });
         await expect(dialog).toBeVisible();
+        await expect(dialog).toHaveCSS('opacity', '1');
         await expect(dialog.getByTestId('dynamic-prompt')).toBeVisible();
         // 深色由宿主令牌决定:卡片不能还是浅色底。
         const background = await dialog.evaluate((element) => getComputedStyle(element).backgroundColor);

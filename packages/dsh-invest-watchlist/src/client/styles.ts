@@ -1899,6 +1899,8 @@ const CSS = `
 .dsh-invest-watchlist-dynamic {
   width: min(680px, 100%);
   max-height: min(820px, 100%);
+  gap: 14px;
+  padding-bottom: 16px;
   overflow: hidden;
   color: var(--wl-text);
 }
@@ -1912,7 +1914,7 @@ const CSS = `
 .dsh-invest-watchlist-dynamic-body {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   min-width: 0;
   container-type: inline-size;
 }
@@ -1946,7 +1948,7 @@ const CSS = `
 .dsh-invest-watchlist-dynamic-field {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -1962,19 +1964,19 @@ const CSS = `
 .dsh-invest-watchlist-dynamic-field textarea {
   width: 100%;
   box-sizing: border-box;
-  padding: 9px 11px;
+  padding: 7px 10px;
   color: var(--wl-text);
   background: var(--wl-bg-soft);
   border: 1px solid var(--wl-border);
   border-radius: 8px;
   font: inherit;
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.5;
   resize: vertical;
 }
 
 .dsh-invest-watchlist-dynamic-field textarea {
-  min-height: 104px;
+  min-height: 96px;
   resize: none;
 }
 
@@ -2005,14 +2007,14 @@ const CSS = `
 .dsh-invest-watchlist-dynamic-name input:not([type]) {
   flex: 1 1 auto;
   width: auto;
-  padding: 7px 10px;
+  padding: 6px 9px;
 }
 
 .dsh-invest-watchlist-dynamic-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .dsh-invest-watchlist-dynamic-chips-label {
@@ -2021,7 +2023,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-dynamic-chips button {
-  padding: 4px 9px;
+  padding: 3px 8px;
   color: var(--wl-text-soft);
   background: var(--wl-bg-soft);
   border: 1px solid var(--wl-border);
@@ -2046,7 +2048,7 @@ const CSS = `
 
 /* 数据源多选：已选摘要 + 全选/清空 + 按市场类型分组的卡片网格。 */
 .dsh-invest-watchlist-dynamic-sources-field {
-  gap: 9px;
+  gap: 8px;
 }
 
 .dsh-invest-watchlist-dynamic-sources-head {
@@ -2094,13 +2096,13 @@ const CSS = `
 .dsh-invest-watchlist-dynamic-sources {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .dsh-invest-watchlist-dynamic-source-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .dsh-invest-watchlist-dynamic-source-group-head {
@@ -2116,20 +2118,20 @@ const CSS = `
 .dsh-invest-watchlist-dynamic-source-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
-  gap: 8px;
+  gap: 6px;
 }
 
 .dsh-invest-watchlist-dynamic-source {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
-  padding: 9px 10px;
+  padding: 7px 9px;
   color: var(--wl-text);
   background: var(--wl-bg-soft);
   border: 1px solid var(--wl-border);
   border-radius: 8px;
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
@@ -2236,8 +2238,8 @@ const CSS = `
  */
 @container (max-width: 520px) {
   .dsh-invest-watchlist-dynamic-field textarea {
-    height: 112px;
-    min-height: 112px;
+    height: 96px;
+    min-height: 96px;
     resize: none;
   }
 
@@ -2264,11 +2266,11 @@ const CSS = `
   .dsh-invest-watchlist-dynamic-source-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
   }
 
   .dsh-invest-watchlist-dynamic-source {
-    padding: 7px 11px;
+    padding: 6px 10px;
     border-radius: 999px;
   }
 
@@ -2295,8 +2297,8 @@ const CSS = `
 .dsh-invest-watchlist-dynamic-run {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 10px 12px;
   background: var(--wl-bg-soft);
   border: 1px solid var(--wl-border);
   border-radius: 10px;
@@ -2306,13 +2308,13 @@ const CSS = `
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
 .dsh-invest-watchlist-dynamic-run-label {
   flex: none;
-  width: 78px;
+  width: 76px;
   color: var(--wl-text-soft);
   font-size: 12px;
   white-space: nowrap;
@@ -2321,7 +2323,7 @@ const CSS = `
 .dsh-invest-watchlist-dynamic-interval {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin-left: auto;
   min-width: 0;
 }
@@ -2337,7 +2339,7 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-dynamic-select-anchor.is-compact {
-  flex: 0 1 92px;
+  flex: 0 1 88px;
 }
 
 .dsh-invest-watchlist-dynamic-select {
@@ -2346,14 +2348,14 @@ const CSS = `
   align-items: center;
   gap: 8px;
   min-width: 0;
-  height: 34px;
-  padding: 0 10px;
+  height: 32px;
+  padding: 0 9px;
   color: var(--wl-text);
   background: var(--wl-bg);
   border: 1px solid var(--wl-border);
   border-radius: 8px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   text-align: left;
   cursor: pointer;
   transition: border-color 120ms ease;
@@ -2401,7 +2403,7 @@ const CSS = `
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 8px 10px;
   width: 100%;
 }
 
@@ -2418,9 +2420,9 @@ const CSS = `
 
 .dsh-invest-watchlist-dynamic-actions-buttons .dsh-invest-watchlist-button {
   min-height: 32px;
-  padding: 0 14px;
+  padding: 0 12px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .dsh-invest-watchlist-dynamic-error {
