@@ -113,8 +113,9 @@ pnpm dev:web                                       # 重启 dsh web
   `ORDER BY` 决定写入顺序，分组最多落 60 条。
 - 问句、生成的 SQL 与刷新路径都随分组保存（`dynamic.prompt` / `dynamic.sql` /
   `dynamic.refreshMode`）。`refreshMode` 由模型在生成 SQL 时一并给出：`sql` 表示后续
-  刷新只重跑已保存的 SQL，`prompt` 表示每次按问句重新生成。每次进入这个动态分组都会
-  自动刷新一次，手动刷新走同一条路径。SQL 过期/执行失败时回退到模型重写一次。
+  刷新只重跑已保存的 SQL，进入分组时自动刷新一次；`prompt` 表示每次刷新都要按问句重新
+  生成，只在用户点第四行的刷新按钮时发生，进入分组不会自动刷新。SQL 过期/执行失败时
+  回退到模型重写一次。
 - 执行结果（行数、truncated、最多 50 行样本）会回给模型复核；复核可以只给名称/理由，
   也可以在结果明显不对时返回一条修正 SQL（仍走同一套校验）。
 - 模型会拿到 harness 的 `web_search` / `web_fetch` 工具（`ctx.web`）。缺字段（PE/EPS/行业）、
@@ -129,8 +130,8 @@ pnpm dev:web                                       # 重启 dsh web
   `price` 等数值列来自 provider 的目录快照，可能为空；SQL 比较天然排除 NULL。
 - 结果是普通 membership（`origin: 'dynamic'`），刷新只替换该分组的 items；不会伪造
   行情，也不合成跨市场标的。
-- 动态分组元数据（prompt/provider/model/sql/lastRunAt/lastStatus）存在当前工作区的
-  `.dsh/invest/watchlist.json` 的 group 上；刷新会原子写回。
+- 动态分组元数据（prompt/provider/model/sql/refreshMode/lastRunAt/lastStatus）存在当前
+  工作区的 `.dsh/invest/watchlist.json` 的 group 上；刷新会原子写回。
 - 新建/刷新时弹窗显示「正在生成筛选条件 → 完成」。
 - 表格上方显示「上次更新」与刷新按钮；每次进入动态分组时自动刷新一次，不再有后台
   定时任务，也不出现在「我的 → 自动化任务」里。

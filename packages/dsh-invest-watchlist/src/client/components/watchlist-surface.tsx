@@ -1349,9 +1349,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, [activeGroup, document, runGroupDynamic]);
 
   /*
-   * 每进一次动态分组就刷新一次：换到该组、或面板重新可见都算一次进入。用分组
-   * id 做闸，文档刷新回来的新对象不会让这里空转；正在跑的时候不抢占，等这一轮
-   * 结束再由依赖变化接上。
+   * 每进一次动态分组就刷新一次：换到该组、或面板重新可见都算一次进入。模型选了
+   * prompt 刷新路径的分组除外 —— 它每次刷新都要调模型，只能手动点刷新按钮。
+   * 用分组 id 做闸，文档刷新回来的新对象不会让这里空转；正在跑的时候不抢占，
+   * 等这一轮结束再由依赖变化接上。
    */
   useEffect(() => {
     if (!props.visible || !panelVisible || document === undefined) {
@@ -1360,7 +1361,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     if (dynamicBusy) return;
     const group = document.groups.find((one) => one.id === activeGroup);
-    if (group?.dynamic === undefined) {
+    if (group?.dynamic === undefined || group.dynamic.refreshMode === 'prompt') {
       autoRunRef.current = undefined;
       return;
     }
