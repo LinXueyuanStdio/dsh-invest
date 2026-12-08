@@ -90,6 +90,13 @@ describe('apply', () => {
       'home:ranking:sina.convertible-gainers',
       'home:ranking:sina.convertible-amount',
       'home:ranking:sina.convertible-losers',
+      'home:today',
+      'home:hot-stocks',
+      'home:hot-sectors',
+      'home:limit-up',
+      'home:turnover',
+      'home:capital-flow',
+      'home:calendar',
     ]));
     expect(host.bindings.filter((one) => one.source === 'eastmoney:convertible-quotes')).toHaveLength(4);
     expect(host.bindings.some((one) => one.scene === 'home:ranking:sina.world-indices'
@@ -127,7 +134,7 @@ describe('apply', () => {
       'eastmoney:stock-sectors', 'eastmoney:stock-fund-flow',
       'eastmoney:stock-research', 'eastmoney:stock-ownership',
       'eastmoney:etf-holdings', 'eastmoney:etf-quotes',
-      'eastmoney:convertible-quotes', 'eastmoney:world-indices',
+      'eastmoney:convertible-quotes', 'eastmoney:world-indices', 'eastmoney:turnover',
       'eastmoney:hk-movers', 'eastmoney:us-movers',
       'eastmoney:st-risk', 'eastmoney:lockup', 'eastmoney:lhb',
       'eastmoney:monitor', 'eastmoney:anomaly', 'eastmoney:ipo-calendar', 'eastmoney:hot-rank',

@@ -313,7 +313,8 @@ export const EASTMONEY_CSS = `
   background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .dsh-invest-eastmoney-sector-row:last-child { border-bottom: 0; }
-@media (hover: hover) { .dsh-invest-eastmoney-sector-row:hover { background: var(--eastmoney-hover); } }
+.dsh-invest-eastmoney-sector-row[data-static='true'] { cursor: default; }
+@media (hover: hover) { .dsh-invest-eastmoney-sector-row:not([data-static='true']):hover { background: var(--eastmoney-hover); } }
 .dsh-invest-eastmoney-sector-row:focus-visible { outline: 2px solid var(--eastmoney-accent, #2563eb); outline-offset: -2px; }
 .dsh-invest-eastmoney-sector-id { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .dsh-invest-eastmoney-sector-name {

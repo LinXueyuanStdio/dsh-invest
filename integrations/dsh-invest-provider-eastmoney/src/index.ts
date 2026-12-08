@@ -353,6 +353,23 @@ export function apply(ctx: HostCtx): void {
             source: 'eastmoney:convertible-quotes',
             plugin: name,
           }));
+          /*
+           * 首页发现页卡片的场景：东财是这些槽位的主源，必须自己自荐，否则场景
+           * 只剩第二家。载荷就是卡片现在的形状，不需要 adapt。
+           */
+          const homeCardDispose = [
+            { scene: 'home:today', source: 'eastmoney:headlines' },
+            { scene: 'home:hot-stocks', source: 'eastmoney:hot-stocks' },
+            { scene: 'home:hot-sectors', source: 'eastmoney:hot-sectors' },
+            { scene: 'home:limit-up', source: 'eastmoney:limit-up' },
+            { scene: 'home:turnover', source: 'eastmoney:turnover' },
+            { scene: 'home:capital-flow', source: 'eastmoney:capital-flow' },
+            { scene: 'home:calendar', source: 'eastmoney:calendar' },
+          ].map((binding) => invest.provideSceneBinding!({
+            ...binding,
+            sceneVersion: 1,
+            plugin: name,
+          }));
           return () => {
             if (typeof breadthDispose === 'function') breadthDispose();
             if (typeof constituentsDispose === 'function') constituentsDispose();
@@ -368,6 +385,9 @@ export function apply(ctx: HostCtx): void {
             if (typeof worldHomeDispose === 'function') worldHomeDispose();
             if (typeof popularityDispose === 'function') popularityDispose();
             for (const dispose of convertibleHomeDispose) {
+              if (typeof dispose === 'function') dispose();
+            }
+            for (const dispose of homeCardDispose) {
               if (typeof dispose === 'function') dispose();
             }
           };

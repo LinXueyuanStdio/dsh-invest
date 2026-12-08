@@ -470,17 +470,18 @@ describe('声明', () => {
   it('六个 read-only dataset：指数 5s、成交趋势 60s、批量行情 5s、港美快照 10s、逐笔 30s', () => {
     const all = tencentDatasets();
     expect(all.map((one) => one.id)).toEqual([
-      INDEX_QUOTES_DATASET, TICKS_DATASET, TURNOVER_DATASET, QUOTES_DATASET,
+      INDEX_QUOTES_DATASET, TICKS_DATASET, TURNOVER_DATASET, 'tencent:global', QUOTES_DATASET,
       HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET,
     ]);
     expect(all[1]?.minIntervalMs).toBe(30_000);
-    expect(all[4]?.minIntervalMs).toBe(10_000);
+    expect(all[3]?.minIntervalMs).toBe(10_000);
     expect(all[5]?.minIntervalMs).toBe(10_000);
+    expect(all[6]?.minIntervalMs).toBe(10_000);
     expect(all[0]?.minIntervalMs).toBe(5000);
     expect(all[2]?.minIntervalMs).toBe(60_000);
     expect(all[2]?.cacheTtlMs).toBe(60_000);
-    expect(all[3]?.minIntervalMs).toBe(5000);
-    expect(all[3]?.cacheTtlMs).toBe(5000);
+    expect(all[4]?.minIntervalMs).toBe(5000);
+    expect(all[4]?.cacheTtlMs).toBe(5000);
     for (const provider of all) {
       expect(provider.subscribe).toBeUndefined();
       expect(provider.control).toBeUndefined();
@@ -504,7 +505,7 @@ describe('声明', () => {
       name: { zh: '成交趋势', en: 'Turnover trend' },
       description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
       defaultSpan: 1,
-      dataset: { id: TURNOVER_DATASET, params: { limit: 30 } },
+      dataset: { id: TURNOVER_DATASET, scene: 'home:turnover', params: { limit: 30 } },
       target: { kind: 'detail' },
     });
     expect(global).toEqual({
@@ -608,5 +609,46 @@ describe('tencent QuoteFacet', () => {
       instrumentId: 'tencent:600519', price: 1500, prevClose: 1480, pct: 1.35, chg: 20,
     });
     expect(batch.missing).toEqual([{ instrumentId: 'tencent:000001', venue: 'tencent', ticker: '000001' }]);
+  });
+});
+
+describe('全球快照（market:global 的第二源）', () => {
+  /** 股票指数用标准列序；外盘期货是 hf_ 的列序。 */
+  const TEXT = [
+    quoteLine('sh000001', {
+      3: '3622.43', 4: '3600.62', 5: '3600.10', 30: '20261208112218',
+      31: '21.81', 32: '0.61', 33: '3623.53', 34: '3583.17',
+    }),
+    quoteLine('hkHSI', {
+      3: '22512.590', 4: '22351.860', 5: '22398.400', 30: '2026/12/08 11:07:17',
+      31: '160.730', 32: '0.72', 33: '22558.950', 34: '22315.630',
+    }),
+    quoteLine('usIXIC', {
+      3: '23826.04', 4: '24186.78', 5: '23920.16', 30: '2026-12-07 17:15:59',
+      31: '-360.74', 32: '-1.49', 33: '23971.64', 34: '23720.29',
+    }),
+    'v_hf_OIL="89.57,-0.36,89.56,89.57,89.73,89.14,11:22:03,89.89,89.50,0,2,3,2026-12-08,布伦特原油";',
+    'v_hf_GC="3810.37,0.68,3809.20,3810.40,3820.90,3786.60,11:22:04,3805.20,3800.10,0,2,1,2026-12-08,纽约黄金";',
+  ].join('\n');
+
+  it('解析五个资产，韩综/日经明说 unavailable', async () => {
+    const port = {
+      async fetchJson() { return { status: 200, body: TEXT }; },
+    } as unknown as EgressPort;
+    const payload = await read(providerOf('tencent:global'), {}, port) as {
+      quotes: Array<{ id: string; price: number; changePct: number; marketTime?: string }>;
+      unavailable: string[];
+    };
+    expect(payload.quotes.map((one) => one.id)).toEqual(['sse', 'hangSeng', 'nasdaq', 'brent', 'newYorkGold']);
+    expect(payload.quotes[0]).toMatchObject({ price: 3622.43, changePct: 0.61 });
+    expect(payload.quotes[3]?.changePct).toBeCloseTo((-0.36 / 89.89) * 100);
+    expect(payload.unavailable).toEqual(['kospi', 'nikkei']);
+  });
+
+  it('一行都解析不出时报 upstream-error', async () => {
+    const port = {
+      async fetchJson() { return { status: 200, body: '<html>blocked</html>' }; },
+    } as unknown as EgressPort;
+    await expect(read(providerOf('tencent:global'), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
   });
 });

@@ -118,6 +118,7 @@ export function rankingScenes(seed = HOME_RANKING_SEED): readonly SceneDeclarati
         const rows = rowsAt(data, entry.itemsPath);
         return Array.isArray(rows) ? true : `榜单载荷缺少 ${entry.itemsPath} 数组`;
       },
+      ...(entry.sceneOrder === undefined ? {} : { order: entry.sceneOrder }),
     });
   }
   return scenes;

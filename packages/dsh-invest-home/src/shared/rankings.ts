@@ -56,6 +56,8 @@ export interface HomeRankingSeed {
   readonly dataset: RankingDatasetRef;
   /** 期望提供方（诊断用）。 */
   readonly provider?: string;
+  /** 场景的先验候选顺序；缺席时按 provider 自荐顺序。 */
+  readonly sceneOrder?: readonly string[];
 }
 
 /** 宿主解析后的实际订阅身份。 */
@@ -129,6 +131,7 @@ const seed = (
   datasetId: string,
   params: Readonly<Record<string, unknown>> | undefined,
   provider: string,
+  candidates?: readonly string[],
 ): HomeRankingSeed => ({
   id,
   category,
@@ -136,6 +139,7 @@ const seed = (
   order,
   itemsPath,
   provider,
+  ...(candidates === undefined ? {} : { sceneOrder: candidates }),
   dataset: {
     id: datasetId,
     scene: rankingSceneId(id),
@@ -147,14 +151,14 @@ const seed = (
 export const HOME_RANKING_SEED: readonly HomeRankingSeed[] = Object.freeze([
   seed('dsh-invest-home:ths-hot', 'a-share', '人气', 'Popular', 10, 'items', 'ths:hot-list', { limit: 100, period: 'day' }, 'ths'),
   seed('eastmoney:a-share-gainers', 'a-share', '涨幅', 'Gainers', 20, 'rows', 'eastmoney:hot-stocks', { limit: 100 }, 'eastmoney'),
-  seed('eastmoney:a-share-losers', 'a-share', '跌幅', 'Losers', 30, 'losers', 'eastmoney:a-share-movers', { limit: 100 }, 'eastmoney'),
-  seed('eastmoney:a-share-main-inflow', 'a-share', '主力净流入', 'Main inflow', 40, 'rows', 'eastmoney:capital-flow', { limit: 100 }, 'eastmoney'),
-  seed('eastmoney:a-share-net-outflow', 'a-share', '主力净流出', 'Net outflow', 50, 'netOutflow', 'eastmoney:a-share-movers', { limit: 100 }, 'eastmoney'),
+  seed('eastmoney:a-share-losers', 'a-share', '跌幅', 'Losers', 30, 'losers', 'eastmoney:a-share-movers', { limit: 100 }, 'eastmoney', ['eastmoney:a-share-movers', 'sina:a-share-losers']),
+  seed('eastmoney:a-share-main-inflow', 'a-share', '主力净流入', 'Main inflow', 40, 'rows', 'eastmoney:capital-flow', { limit: 100 }, 'eastmoney', ['eastmoney:capital-flow', 'sina:a-share-inflow']),
+  seed('eastmoney:a-share-net-outflow', 'a-share', '主力净流出', 'Net outflow', 50, 'netOutflow', 'eastmoney:a-share-movers', { limit: 100 }, 'eastmoney', ['eastmoney:a-share-movers', 'sina:a-share-outflow']),
   seed('eastmoney:a-share-limit-up', 'a-share', '涨停', 'Limit up', 60, 'rows', 'eastmoney:limit-up', { limit: 100 }, 'eastmoney'),
   seed('eastmoney:a-share-lhb', 'a-share', '龙虎榜', 'Billboard', 70, 'rows', 'eastmoney:lhb', { limit: 100 }, 'eastmoney'),
 
-  seed('eastmoney:sector-gainers', 'sector', '涨幅', 'Gainers', 10, 'rows', 'eastmoney:hot-sectors', { limit: 100 }, 'eastmoney'),
-  seed('eastmoney:sector-industry', 'sector', '行业热点', 'Industry', 20, 'industry', 'eastmoney:hotspots', { limit: 20 }, 'eastmoney'),
+  seed('eastmoney:sector-gainers', 'sector', '涨幅', 'Gainers', 10, 'rows', 'eastmoney:hot-sectors', { limit: 100 }, 'eastmoney', ['eastmoney:hot-sectors', 'sina:sector-boards']),
+  seed('eastmoney:sector-industry', 'sector', '行业热点', 'Industry', 20, 'industry', 'eastmoney:hotspots', { limit: 20 }, 'eastmoney', ['eastmoney:hotspots', 'sina:sector-boards']),
   seed('eastmoney:sector-concept', 'sector', '概念热点', 'Concepts', 30, 'concept', 'eastmoney:hotspots', { limit: 20 }, 'eastmoney'),
   seed('eastmoney:sector-flow', 'sector', '主力资金', 'Main funds', 40, 'rows', 'eastmoney:board-flow', { limit: 100, boardType: 'industry', period: 'today' }, 'eastmoney'),
 
@@ -179,7 +183,7 @@ export const HOME_RANKING_SEED: readonly HomeRankingSeed[] = Object.freeze([
   seed('eastmoney:index-quotes', 'index', '指数', 'Indices', 10, 'quotes', 'eastmoney:index-quotes', undefined, 'eastmoney'),
 
   seed('dsh-invest-home:crypto-market-cap', 'crypto', '市值', 'Market cap', 10, 'rows', 'coingecko:top-coins', { limit: 50, sort: 'market_cap' }, 'coingecko'),
-  seed('dsh-invest-home:crypto-gainers', 'crypto', '涨幅', 'Gainers', 20, 'rows', 'coingecko:top-coins', { limit: 50, sort: 'gainers' }, 'coingecko'),
+  seed('dsh-invest-home:crypto-gainers', 'crypto', '涨幅', 'Gainers', 20, 'rows', 'coingecko:top-coins', { limit: 50, sort: 'gainers' }, 'coingecko', ['coingecko:top-coins', 'binance:top-tickers']),
   seed('dsh-invest-home:crypto-volume', 'crypto', '成交额', 'Turnover', 30, 'rows', 'coingecko:top-coins', { limit: 50, sort: 'volume' }, 'coingecko'),
 
   seed('sina:metals', 'commodity', '黄金白银', 'Metals', 10, 'quotes', 'sina:metals', undefined, 'sina'),

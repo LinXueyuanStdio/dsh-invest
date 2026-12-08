@@ -149,6 +149,9 @@ const A_SHARE_MAIN_INFLOW: RankingEntry = {
   columns: [
     money('mainNet', '主力净额', 'Main net', 'primary'),
     { key: 'mainPct', label: { zh: '净占比', en: 'Net %' }, path: 'mainPct', kind: 'percent', tone: 'change', tier: 'secondary' },
+    // 第二源（新浪）只给全单净额；两列只会有其中一列有值，另一列自动隐藏。
+    { key: 'netAmount', label: { zh: '净额', en: 'Net' }, path: 'netAmount', kind: 'money', tone: 'change', tier: 'secondary' },
+    { key: 'netPct', label: { zh: '净占比', en: 'Net %' }, path: 'netPct', kind: 'percent', tone: 'change', tier: 'tertiary' },
     change('secondary'),
   ],
   instrumentOf: aShareInstrument,
@@ -162,7 +165,12 @@ const A_SHARE_LOSERS: RankingEntry = {
   dataset: { id: MOVERS_DATASET, params: { limit: 100 } },
   itemsPath: 'losers',
   row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
-  columns: [price(), change(), money('netInflow', '主力净额', 'Main net')],
+  columns: [
+    price(),
+    change(),
+    money('netInflow', '主力净额', 'Main net'),
+    { key: 'netAmount', label: { zh: '净额', en: 'Net' }, path: 'netAmount', kind: 'money', tone: 'change', tier: 'secondary' },
+  ],
   instrumentOf: aShareInstrument,
 };
 
@@ -174,7 +182,11 @@ const A_SHARE_NET_OUTFLOW: RankingEntry = {
   dataset: { id: MOVERS_DATASET, params: { limit: 100 } },
   itemsPath: 'netOutflow',
   row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker' },
-  columns: [money('netInflow', '主力净额', 'Main net'), change('secondary')],
+  columns: [
+    money('netInflow', '主力净额', 'Main net'),
+    { key: 'netAmount', label: { zh: '净额', en: 'Net' }, path: 'netAmount', kind: 'money', tone: 'change', tier: 'secondary' },
+    change('secondary'),
+  ],
   instrumentOf: aShareInstrument,
 };
 

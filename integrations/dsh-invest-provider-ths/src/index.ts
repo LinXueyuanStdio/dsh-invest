@@ -9,7 +9,7 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { thsDatasets } from './host/datasets.ts';
-import { limitUpRowsOf } from './host/rankings.ts';
+import { limitUpCardOf, limitUpRowsOf } from './host/rankings.ts';
 import { toLimitUpScene } from './host/scene-adapt.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -35,6 +35,15 @@ export function apply(ctx: InvestHostCtx): void {
       plugin: name,
       adapt: limitUpRowsOf,
     }), 'ths:scene');
+
+    // 首页发现页「涨停聚焦」卡：卡片比榜单多要价与封板时间，单独折一次。
+    ctx.effect(() => ctx.invest.provideSceneBinding!({
+      scene: 'home:limit-up',
+      sceneVersion: 1,
+      source: 'ths:limit-up',
+      plugin: name,
+      adapt: limitUpCardOf,
+    }), 'ths:card-limit-up');
 
     // 行情页 A 股「涨停池」的第二家：同花顺有题材归因与板型，连板是文字（场景契约允许）。
     ctx.effect(() => ctx.invest.provideSceneBinding!({

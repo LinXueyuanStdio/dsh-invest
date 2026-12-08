@@ -43,6 +43,8 @@ interface FlowRow {
   readonly changePct: number;
   readonly mainNet: number;
   readonly mainPct: number;
+  /** 这一行用的是主力口径还是全单净额口径；表头按它选标签。 */
+  readonly basis: 'main' | 'net';
 }
 
 /**
@@ -59,12 +61,17 @@ function flowsOf(value: unknown): readonly FlowRow[] | undefined {
     const name = textOf(row['name']);
     const price = numberOf(row['price']);
     const changePct = numberOf(row['changePct']);
-    const mainNet = numberOf(row['mainNet']);
-    const mainPct = numberOf(row['mainPct']);
     if (ticker === undefined || name === undefined) continue;
     if (price === undefined || changePct === undefined) continue;
-    if (mainNet === undefined || mainPct === undefined) continue;
-    parsed.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, mainNet, mainPct });
+    const mainNet = numberOf(row['mainNet']);
+    const mainPct = numberOf(row['mainPct']);
+    const netAmount = numberOf(row['netAmount']);
+    const netPct = numberOf(row['netPct']);
+    if (mainNet !== undefined && mainPct !== undefined) {
+      parsed.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, mainNet, mainPct, basis: 'main' });
+    } else if (netAmount !== undefined && netPct !== undefined) {
+      parsed.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, mainNet: netAmount, mainPct: netPct, basis: 'net' });
+    }
   }
   return parsed;
 }
@@ -78,6 +85,7 @@ function FlowTable(props: {
 }): ReactElement {
   const t = translator(props.locale);
   const detail = props.detail;
+  const basis = props.rows[0]?.basis ?? 'main';
   const rowClass = detail
     ? 'dsh-invest-eastmoney-row-capital-flow-detail'
     : 'dsh-invest-eastmoney-row-capital-flow';
@@ -88,8 +96,8 @@ function FlowTable(props: {
         <span>{t('stock.name')}</span>
         {detail ? <span className="dsh-invest-eastmoney-num">{t('stock.price')}</span> : null}
         <span className="dsh-invest-eastmoney-num">{t('stock.change')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('flow.mainNet')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('flow.mainPct')}</span>
+        <span className="dsh-invest-eastmoney-num">{basis === 'main' ? t('flow.mainNet') : t('flow.netAmount')}</span>
+        <span className="dsh-invest-eastmoney-num">{basis === 'main' ? t('flow.mainPct') : t('flow.netPct')}</span>
       </div>
       {props.rows.map((row, index) => (
         <button

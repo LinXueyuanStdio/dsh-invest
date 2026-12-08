@@ -312,13 +312,13 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(frame).toHaveAttribute('data-via', 'scene');
       await expect(frame).toHaveAttribute('data-source', 'sina:global');
       await expect(global.locator('[data-global-asset]')).toHaveCount(7);
-      await expect(global).toContainText(/数据来源：新浪财经|Source: Sina Finance/);
+      await expect(global).toContainText(/数据来源：(新浪财经|腾讯行情)|Source: (Sina Finance|Tencent quotes)/);
       await global.locator('.dsh-invest-home-card-title').click();
       const globalDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('global')}"]`);
       await expect(globalDetail).toBeVisible({ timeout: 15_000 });
       await expect(globalDetail.locator('[data-tencent-detail="global"]')).toBeVisible();
       await expect(globalDetail.locator('[data-global-detail-index]')).toHaveCount(7);
-      await expect(globalDetail).toContainText(/新浪财经|Sina Finance/);
+      await expect(globalDetail).toContainText(/新浪财经|腾讯行情|Sina Finance|Tencent quotes/);
       await shot(page, testInfo, 'us2-global-detail');
       await page.keyboard.press('Escape');
       await expect(globalDetail).toBeHidden({ timeout: 15_000 });

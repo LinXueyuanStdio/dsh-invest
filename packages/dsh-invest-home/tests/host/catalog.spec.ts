@@ -137,6 +137,29 @@ describe('场景解析', () => {
     });
   });
 
+  it('seed 里的卡片在场景在册时优先走场景', () => {
+    const registry = createHomeCardRegistry({ warn: () => {} });
+    for (const seed of HOME_CARD_SEED) {
+      if (seed.dataset === undefined) continue;
+      registry.register(entry(seed.provider, seed.local, { dataset: seed.dataset }));
+    }
+    const homeScenes = HOME_CARD_SEED
+      .map((seed) => seed.dataset?.scene)
+      .filter((sceneId): sceneId is string => sceneId !== undefined && sceneId.startsWith('home:'));
+    const scenes = homeScenes.map((sceneId) => scene(sceneId, ['demo:any']));
+    const datasets = [dataset('demo:any'), ...HOME_CARD_SEED
+      .map((seed) => seed.dataset?.id)
+      .filter((id): id is string => id !== undefined)
+      .map((id) => dataset(id))];
+    const views = registry.views('discover', seedRows(), datasets, scenes);
+    for (const seed of HOME_CARD_SEED) {
+      const sceneId = seed.dataset?.scene;
+      if (sceneId === undefined || !sceneId.startsWith('home:')) continue;
+      expect(views.find((one) => one.local === seed.local)?.resolved)
+        .toEqual({ id: sceneId, params: seed.dataset?.params, via: 'scene' });
+    }
+  });
+
   it('falls back to the dataset when the scene has no candidates', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     registry.register(entry(TEN, 'global', { dataset: { id: 'sina:global', scene: 'market:global' } }));
@@ -230,7 +253,7 @@ describe('合并与布局', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     registry.register(entry(EAST, 'hot-stocks', { dataset: { id: 'eastmoney:hot-stocks' } }));
     expect(registry.views('discover', seedRows(), []).find((one) => one.local === 'hot-stocks')?.dataset)
-      .toEqual({ id: 'eastmoney:hot-stocks', params: { limit: 20 } });
+      .toEqual({ id: 'eastmoney:hot-stocks', scene: 'home:hot-stocks', params: { limit: 20 } });
   });
 
   it('keeps layout order and skips unknown locals', () => {

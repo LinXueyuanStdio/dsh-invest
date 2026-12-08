@@ -18,6 +18,8 @@ import type { InvestHostCtx } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
   HK_SNAPSHOT_DATASET,
+  TENCENT_GLOBAL_DATASET,
+  TURNOVER_DATASET,
   US_SNAPSHOT_DATASET,
 } from './shared/datasets.ts';
 import { tencentCardRegistrations, tencentDatasets } from './host/datasets.ts';
@@ -183,6 +185,10 @@ export function apply(ctx: HostCtx): void {
   if (typeof provideSceneBinding === 'function') {
     const bindings: ReadonlyArray<{ scene: string; source: string }> = [
       { scene: 'market:a-share-indices', source: 'tencent:index-quotes' },
+      // 首页「成交趋势」卡的主源：场景声明里必须由自己自荐，不能只写在 order 里。
+      { scene: 'home:turnover', source: TURNOVER_DATASET },
+      // 首页「全球机会」卡的第二家：腾讯只覆盖五个资产，缺的进 unavailable。
+      { scene: 'market:global', source: TENCENT_GLOBAL_DATASET },
       { scene: 'market:hk-quotes', source: HK_SNAPSHOT_DATASET },
       { scene: 'market:us-quotes', source: US_SNAPSHOT_DATASET },
       // 首页「指数」榜原源是东财，四个 id 与字段一致，腾讯是第二家。

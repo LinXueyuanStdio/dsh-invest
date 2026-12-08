@@ -12,9 +12,24 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { sinaDatasets } from './host/datasets.ts';
-import { SINA_A_SHARE_MOVERS_DATASET, SINA_ETF_QUOTES_DATASET } from './shared/datasets.ts';
+import { homeSourceDatasets } from './host/home-sources.ts';
+import {
+  SINA_A_SHARE_INFLOW_DATASET,
+  SINA_A_SHARE_LOSERS_DATASET,
+  SINA_A_SHARE_MOVERS_DATASET,
+  SINA_A_SHARE_OUTFLOW_DATASET,
+  SINA_ETF_QUOTES_DATASET,
+  SINA_NEWS_ROLL_DATASET,
+  SINA_SECTOR_BOARDS_DATASET,
+} from './shared/datasets.ts';
 import { sinaManifests } from './shared/manifest.ts';
-import { aShareGainersOf, aShareMoversSceneOf } from './host/rankings.ts';
+import {
+  aShareGainersOf,
+  aShareMoversSceneOf,
+  losersOf,
+  netOutflowOf,
+  sectorIndustryOf,
+} from './host/rankings.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = 'dsh-invest-provider-sina';
@@ -28,7 +43,7 @@ export const inject = ['invest'];
  */
 export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
-    sinaDatasets().map((provider) => ({ ...provider, plugin: name })),
+    [...sinaDatasets(), ...homeSourceDatasets()].map((provider) => ({ ...provider, plugin: name })),
   ), 'sina:datasets');
   // 旧核心没有 venue 注册面时只少期货 K 线，快照照常。
   if (typeof ctx.invest.provideVenues === 'function') {
@@ -56,6 +71,17 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'home:ranking:eastmoney.etf-losers', source: SINA_ETF_QUOTES_DATASET },
       { scene: 'home:ranking:eastmoney.a-share-gainers', source: SINA_A_SHARE_MOVERS_DATASET, adapt: aShareGainersOf },
       { scene: 'market:a-share-movers', source: SINA_A_SHARE_MOVERS_DATASET, adapt: aShareMoversSceneOf },
+      // 首页发现页：新闻 / 热门股票 / 热门板块 / 主力资金。
+      { scene: 'home:today', source: SINA_NEWS_ROLL_DATASET },
+      { scene: 'home:hot-stocks', source: SINA_A_SHARE_MOVERS_DATASET, adapt: aShareGainersOf },
+      { scene: 'home:hot-sectors', source: SINA_SECTOR_BOARDS_DATASET },
+      { scene: 'home:capital-flow', source: SINA_A_SHARE_INFLOW_DATASET },
+      // 首页榜单：A 股跌幅与资金两榜（全单净额口径）、板块涨幅与行业热点。
+      { scene: 'home:ranking:eastmoney.a-share-losers', source: SINA_A_SHARE_LOSERS_DATASET, adapt: losersOf },
+      { scene: 'home:ranking:eastmoney.a-share-main-inflow', source: SINA_A_SHARE_INFLOW_DATASET },
+      { scene: 'home:ranking:eastmoney.a-share-net-outflow', source: SINA_A_SHARE_OUTFLOW_DATASET, adapt: netOutflowOf },
+      { scene: 'home:ranking:eastmoney.sector-gainers', source: SINA_SECTOR_BOARDS_DATASET },
+      { scene: 'home:ranking:eastmoney.sector-industry', source: SINA_SECTOR_BOARDS_DATASET, adapt: sectorIndustryOf },
     ];
     ctx.effect(() => {
       const disposers: Array<() => void> = [];

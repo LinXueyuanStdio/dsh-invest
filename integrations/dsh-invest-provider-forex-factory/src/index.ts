@@ -8,6 +8,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { calendarRowsOf } from './host/calendar-adapt.ts';
 import { forexFactoryDatasets } from './host/datasets.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -24,4 +25,14 @@ export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
     forexFactoryDatasets().map((provider) => ({ ...provider, plugin: name })),
   ), 'forex-factory:datasets');
+  // 首页「财经日历」卡的第二源：同一个宏观事件表，字段名与时区折一次。
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => ctx.invest.provideSceneBinding!({
+      scene: 'home:calendar',
+      sceneVersion: 1,
+      source: 'forex-factory:calendar',
+      plugin: name,
+      adapt: calendarRowsOf,
+    }), 'forex-factory:scene-calendar');
+  }
 }

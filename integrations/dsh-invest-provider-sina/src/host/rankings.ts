@@ -65,3 +65,24 @@ export function aShareMoversSceneOf(data: unknown): {
     unavailable: ['losers', 'netInflow', 'netOutflow'],
   };
 }
+
+/** 资金流行 → 首页跌幅榜的 `{losers}`。 */
+export function losersOf(data: unknown): { losers: readonly Record<string, unknown>[] } {
+  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
+  return { losers: Array.isArray(rows) ? rows as Array<Record<string, unknown>> : [] };
+}
+
+/** 资金流行 → 首页净流出榜的 `{netOutflow}`。 */
+export function netOutflowOf(data: unknown): { netOutflow: readonly Record<string, unknown>[] } {
+  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
+  return { netOutflow: Array.isArray(rows) ? rows as Array<Record<string, unknown>> : [] };
+}
+
+/** 行业板块行 → 首页「行业热点」榜的 `{industry}`。 */
+export function sectorIndustryOf(data: unknown): { industry: readonly Record<string, unknown>[]; unavailable: readonly string[] } {
+  const rows = (data as { rows?: unknown } | null | undefined)?.rows;
+  return {
+    industry: Array.isArray(rows) ? rows as Array<Record<string, unknown>> : [],
+    unavailable: [],
+  };
+}

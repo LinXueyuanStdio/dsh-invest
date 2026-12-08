@@ -30,10 +30,14 @@ interface SceneCase {
 const HOME_CASES: readonly SceneCase[] = [
   { scene: 'home:ranking:eastmoney.a-share-gainers', source: 'sina:a-share-movers', category: /^(A股|A-shares)$/, chip: /^(涨幅|Gainers)$/, slug: 'a-share-gainers-sina' },
   { scene: 'home:ranking:dsh-invest-home.ths-hot', source: 'eastmoney:hot-rank', category: /^(A股|A-shares)$/, chip: /^(人气|Popular)$/, slug: 'a-share-popular-eastmoney' },
-  { scene: 'home:ranking:eastmoney.a-share-main-inflow', source: 'tushare:moneyflow-dc', category: /^(A股|A-shares)$/, chip: /^(主力净流入|Main inflow)$/, slug: 'a-share-inflow-tushare' },
-  { scene: 'home:ranking:eastmoney.a-share-net-outflow', source: 'tushare:moneyflow-dc', category: /^(A股|A-shares)$/, chip: /^(主力净流出|Net outflow)$/, slug: 'a-share-outflow-tushare' },
+  { scene: 'home:ranking:eastmoney.a-share-losers', source: 'sina:a-share-losers', category: /^(A股|A-shares)$/, chip: /^(跌幅|Losers)$/, slug: 'a-share-losers-sina' },
+  { scene: 'home:ranking:eastmoney.a-share-main-inflow', source: 'sina:a-share-inflow', category: /^(A股|A-shares)$/, chip: /^(主力净流入|Main inflow)$/, slug: 'a-share-inflow-sina' },
+  { scene: 'home:ranking:eastmoney.a-share-net-outflow', source: 'sina:a-share-outflow', category: /^(A股|A-shares)$/, chip: /^(主力净流出|Net outflow)$/, slug: 'a-share-outflow-sina' },
   { scene: 'home:ranking:eastmoney.a-share-limit-up', source: 'ths:limit-up', category: /^(A股|A-shares)$/, chip: /^(涨停|Limit up)$/, slug: 'a-share-limit-up-ths' },
   { scene: 'home:ranking:eastmoney.a-share-lhb', source: 'tushare:top-list', category: /^(A股|A-shares)$/, chip: /^(龙虎榜|Billboard)$/, slug: 'a-share-lhb-tushare' },
+
+  { scene: 'home:ranking:eastmoney.sector-gainers', source: 'sina:sector-boards', category: /^(板块|Sectors)$/, chip: /^(涨幅|Gainers)$/, slug: 'sector-gainers-sina' },
+  { scene: 'home:ranking:eastmoney.sector-industry', source: 'sina:sector-boards', category: /^(板块|Sectors)$/, chip: /^(行业热点|Industry)$/, slug: 'sector-industry-sina' },
 
   { scene: 'home:ranking:eastmoney.etf-amount', source: 'sina:etf-quotes', category: /^(ETF|ETFs)$/, chip: /^(成交额|Turnover)$/, slug: 'etf-amount-sina' },
   { scene: 'home:ranking:eastmoney.etf-gainers', source: 'sina:etf-quotes', category: /^(ETF|ETFs)$/, chip: /^(涨幅|Gainers)$/, slug: 'etf-gainers-sina' },
@@ -48,6 +52,7 @@ const HOME_CASES: readonly SceneCase[] = [
 
   { scene: 'home:ranking:eastmoney.index-quotes', source: 'tencent:index-quotes', category: /^(指数|Indices)$/, slug: 'index-tencent' },
   { scene: 'home:ranking:dsh-invest-home.crypto-volume', source: 'binance:top-tickers', category: /^(加密|Crypto)$/, chip: /^(成交额|Turnover)$/, slug: 'crypto-volume-binance' },
+  { scene: 'home:ranking:dsh-invest-home.crypto-gainers', source: 'binance:top-tickers', category: /^(加密|Crypto)$/, chip: /^(涨幅|Gainers)$/, slug: 'crypto-gainers-binance' },
   { scene: 'home:ranking:sina.metals', source: 'infoway:metals', category: /^(黄金商品|Commodities)$/, slug: 'metals-infoway' },
   { scene: 'home:ranking:sina.world-indices', source: 'eastmoney:world-indices', category: /^(全球|Global)$/, slug: 'world-indices-eastmoney' },
 ];

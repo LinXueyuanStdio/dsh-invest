@@ -176,11 +176,20 @@ function findQuote(quotes: readonly GlobalQuote[], id: GlobalAssetId): GlobalQuo
   return quotes.find((one) => one.id === id);
 }
 
-/** 数据来源标注：全球行情不是腾讯的数据，卡片与详情都要写清。 */
-function SourceNote(props: { readonly locale?: string }): ReactElement {
+/**
+ * 数据来源标注：场景会在两个源之间切换，固定写「新浪」会在换源后说错。
+ * 认不出源就不画。
+ */
+function SourceNote(props: { readonly locale?: string; readonly source?: string }): ReactElement | null {
+  const key = props.source === 'tencent:global'
+    ? 'global.source.tencent'
+    : props.source === 'sina:global'
+      ? 'global.source.sina'
+      : undefined;
+  if (key === undefined) return null;
   return (
-    <span className="dsh-invest-tencent-source" data-global-source>
-      {translator(props.locale)('global.source')}
+    <span className="dsh-invest-tencent-source" data-global-source={props.source}>
+      {translator(props.locale)(key)}
     </span>
   );
 }
@@ -326,6 +335,7 @@ export function GlobalCard(props: HomeCardProps): ReactElement {
         ready={(value, _stale, asOf) => {
           const snapshot = snapshotOf(value);
           if (snapshot === undefined) return stateBlock(t, 'state.empty');
+          const source = props.data.status === 'ready' ? props.data.source : undefined;
           const breadth = breadthOf(snapshot.quotes);
           return (
             <>
@@ -373,7 +383,7 @@ export function GlobalCard(props: HomeCardProps): ReactElement {
                 <span className="dsh-invest-tencent-asof" data-global-asof>
                   {t('global.asOf', { time: formatAsOf(asOf) })}
                 </span>
-                <SourceNote locale={props.locale} />
+                <SourceNote locale={props.locale} {...(source === undefined ? {} : { source })} />
               </p>
             </>
           );
@@ -394,6 +404,7 @@ export function GlobalDetail(props: HomeCardDetailProps): ReactElement {
         ready={(value, _stale, asOf) => {
           const snapshot = snapshotOf(value);
           if (snapshot === undefined) return stateBlock(t, 'state.empty');
+          const source = props.data.status === 'ready' ? props.data.source : undefined;
           return (
             <>
               <p className="dsh-invest-tencent-caption">
@@ -424,7 +435,7 @@ export function GlobalDetail(props: HomeCardDetailProps): ReactElement {
                 <span className="dsh-invest-tencent-asof" data-global-asof>
                   {t('global.asOf', { time: formatAsOf(asOf) })}
                 </span>
-                <SourceNote locale={props.locale} />
+                <SourceNote locale={props.locale} {...(source === undefined ? {} : { source })} />
               </p>
             </>
           );

@@ -35,6 +35,7 @@ import { createLayoutDb } from './host/layout-db.ts';
 import { createHomeCardsService } from './host/registry.ts';
 import { createHomeRankingCatalog, createHomeRankingsService } from './host/ranking-catalog.ts';
 import { createRankingDataset, rankingScenes } from './host/ranking-dataset.ts';
+import { HOME_CARD_SCENES } from './shared/card-scenes.ts';
 import { HOME_RANKING_SEED, RANKING_SCENE_VERSION } from './shared/rankings.ts';
 import {
   handleHomeRoute,
@@ -334,12 +335,12 @@ export function apply(ctx: HostCtx): void {
       log.warn(`榜单控制 dataset 未注册(可能已被注册):${describeError(error)}`);
     }
     if (typeof seam.provideScene === 'function') {
-      for (const scene of rankingScenes()) {
+      for (const scene of [...HOME_CARD_SCENES, ...rankingScenes()]) {
         try {
           const dispose = seam.provideScene(scene);
           if (typeof dispose === 'function') disposers.push(dispose);
         } catch (error) {
-          log.warn(`榜单场景 ${scene.id} 注册失败:${describeError(error)}`);
+          log.warn(`场景 ${scene.id} 注册失败:${describeError(error)}`);
         }
       }
     }

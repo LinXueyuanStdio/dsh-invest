@@ -32,6 +32,7 @@ import {
   CONVERTIBLE_BONDS_DATASET,
   CONVERTIBLE_QUOTES_DATASET,
   WORLD_INDICES_DATASET,
+  TURNOVER_DATASET,
   LPR_DATASET,
   EARNINGS_FORECAST_DATASET,
   INSTITUTION_SURVEY_DATASET,
@@ -173,7 +174,7 @@ describe('dataset 声明', () => {
       STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET, STOCK_RESEARCH_DATASET,
       STOCK_OWNERSHIP_DATASET, ETF_HOLDINGS_DATASET,
       ETF_QUOTES_DATASET, CONVERTIBLE_QUOTES_DATASET,
-      WORLD_INDICES_DATASET,
+      WORLD_INDICES_DATASET, TURNOVER_DATASET,
       HK_MOVERS_DATASET, US_MOVERS_DATASET,
       ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
@@ -207,6 +208,8 @@ describe('dataset 声明', () => {
     }
     expect(interval.get(WORLD_INDICES_DATASET)).toBe(10_000);
     expect(ttl.get(WORLD_INDICES_DATASET)).toBe(10_000);
+    expect(interval.get(TURNOVER_DATASET)).toBe(60_000);
+    expect(ttl.get(TURNOVER_DATASET)).toBe(60_000);
     expect(all.find((one) => one.id === ETF_QUOTES_DATASET)?.maxBytes).toBe(256 * 1024);
     for (const provider of all) {
       expect(provider.subscribe).toBeUndefined();
@@ -2740,5 +2743,34 @@ describe('eastmoney:lpr', () => {
     })).port;
     await expect(read(providerOf(LPR_DATASET), {}, endless))
       .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+describe('两市成交额趋势（东财第二源）', () => {
+  /** 一条日线：date,open,close,high,low,volume,amount。 */
+  const kline = (date: string, amount: number): string => `${date},1,2,3,0.5,100,${amount}`;
+  const body = (rows: readonly string[]): unknown => ({ rc: 0, data: { klines: rows } });
+
+  it('两个指数按交易日取交集后相加，金额单位元', async () => {
+    const { port, urls } = fakePort((url) => {
+      if (url.includes('secid=1.000001')) {
+        return { body: body([kline('2026-12-01', 1000), kline('2026-12-02', 2000)]) };
+      }
+      return { body: body([kline('2026-12-01', 500), kline('2026-12-02', 1000), kline('2026-12-03', 999)]) };
+    });
+    const snapshot = await read(providerOf(TURNOVER_DATASET), { limit: 30 }, port);
+    expect(snapshot).toEqual({
+      points: [
+        { date: '2026-12-01', amount: 1500 },
+        { date: '2026-12-02', amount: 3000 },
+      ],
+    });
+    expect(urls).toHaveLength(2);
+    expect(urls.every((url) => url.includes('klt=101'))).toBe(true);
+  });
+
+  it('越界的 limit 是 bad-args，不截断', async () => {
+    const { port } = fakePort(() => ({ body: body([]) }));
+    await expect(read(providerOf(TURNOVER_DATASET), { limit: 0 }, port)).rejects.toMatchObject({ code: 'bad-args' });
   });
 });
