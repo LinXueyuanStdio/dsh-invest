@@ -831,7 +831,7 @@ export function StrategyWizard({
                 <div><dt>{t('trading.wizard.path')}</dt><dd data-testid="wizard-confirm-path">{path}</dd></div>
                 <div><dt>{t('trading.wizard.sources')}</dt><dd>{sourceIds.length === 0 ? '—' : sourceIds.map(labelOfSource).join(', ')}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.rule')}</dt><dd>{`${labelOfRule(riskRuleId)} · ${formatMoney(orderLimit)} / ${formatMoney(dailyLimit)}`}</dd></div>
-                <div><dt>{t('trading.wizard.confirm.limits')}</dt><dd>{`${t('trading.wizard.risk.maxOrder')} ${formatMoney(orderLimit)} · ${t('trading.wizard.risk.maxPosition')} ${formatMoney(positionLimit)} · ${t('trading.wizard.risk.maxDailyLoss')} ${formatMoney(dailyLossLimit)}`}</dd></div>
+                <div><dt>{t('trading.wizard.confirm.limits')}</dt><dd data-testid="wizard-confirm-limits">{`${t('trading.wizard.risk.maxOrder')} ${formatMoney(orderLimit)} · ${t('trading.wizard.risk.maxPosition')} ${formatMoney(positionLimit)} · ${t('trading.wizard.risk.maxDailyLoss')} ${formatMoney(dailyLossLimit)}`}</dd></div>
                 <div><dt>{t('trading.wizard.confirm.allowlist')}</dt><dd>{allowlist.length === 0 ? '—' : allowlist.map(instrumentLabelOf).join(', ')}</dd></div>
               </dl>
             </section>

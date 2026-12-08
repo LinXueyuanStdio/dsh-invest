@@ -101,11 +101,14 @@ test.describe('US-8 创建策略向导', () => {
     await expect(wizard.getByTestId('wizard-rule-human-approval')).toHaveAttribute('aria-checked', 'true');
     await expect(wizard.getByTestId('wizard-rule-full-access')).toBeVisible();
     await expect(wizard.getByTestId('wizard-max-order')).toBeVisible();
+    await expect(wizard.getByTestId('wizard-max-position')).toHaveValue('3000');
+    await expect(wizard.getByTestId('wizard-max-daily-loss')).toHaveValue('500');
     await page.screenshot({ path: testInfo.outputPath('us8-4-risk.png') });
     await wizard.getByTestId('wizard-next').click();
 
     // 第 4 步:确认摘要之后才能创建。
     await expect(wizard.getByTestId('wizard-confirm-path')).toContainText(/strategies\/wizard-strategy-[a-z0-9-]+\/strategy\.md/);
+    await expect(wizard.getByTestId('wizard-confirm-limits')).toContainText(/Max position/i);
     await expect(wizard.getByTestId('wizard-create')).toBeEnabled();
     await expect(wizard.getByTestId('wizard-create')).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('us8-5-confirm.png') });
