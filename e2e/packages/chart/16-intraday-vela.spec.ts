@@ -13,16 +13,20 @@ import { openChartTabs } from '../../support/chart.ts';
 const SLUG = 'intraday-vela';
 const SYMBOL = 'sina.cn:sh600519';
 
-async function seed(): Promise<void> {
+async function seed(mode: 'kline' | 'intraday' = 'kline'): Promise<void> {
   const root = process.env.DSH_E2E_WORKSPACE;
   if (root === undefined || root === '') throw new Error('DSH_E2E_WORKSPACE 未设置');
   const charts = join(root, '.dsh', 'invest', 'charts');
+  const intraday = mode === 'intraday';
   const document = {
     schemaVersion: 1,
     revision: 0,
     instrument: { venue: 'sina.cn', ticker: 'sh600519' },
     symbol: SYMBOL,
-    timeframe: '60',
+    timeframe: intraday ? '1' : '60',
+    ...(intraday
+      ? { priceStyle: 'dsh-intraday', intradayPrevious: { priceStyle: 'candles', timeframe: '60' } }
+      : {}),
     view: { from: 0, to: 0 },
     studies: [],
     drawings: [],
@@ -103,5 +107,19 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     await expect(page.locator('[data-action-id="dsh-invest.intraday"]').first()).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-action-id="dsh-invest.kline"]')).toHaveCount(0);
     await expect(root).toHaveAttribute('data-chart-state', 'ready');
+  });
+
+  test('文档已记分时(宿主动作写的)→ 打开图表就是分时', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await seed('intraday');
+    await openChartTabs(page);
+    const root = page.locator('.dsh-invest-chart-root');
+    await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
+
+    // K线动作只在 priceStyle 已经是 dsh-intraday 时出现:它就是「打开即分时」的证据。
+    await expect(page.locator('[data-action-id="dsh-invest.kline"]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-action-id="dsh-invest.intraday"]')).toHaveCount(0);
+    await page.waitForTimeout(2_500);
+    await page.screenshot({ path: testInfo.outputPath('us31-intraday-restored.png') });
   });
 });
