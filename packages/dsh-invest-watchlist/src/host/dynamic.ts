@@ -60,6 +60,8 @@ export interface CatalogSlotLike {
   readonly title: { readonly zh: string; readonly en: string };
   readonly assetClass?: string;
   readonly rows: number;
+  readonly state?: string;
+  readonly stale?: boolean;
 }
 
 /** text2sql 查询返回的一行；与 core `CatalogScreenRow` 同形。 */
@@ -352,7 +354,7 @@ function marketSummary(catalog: CatalogLike): string {
   const slots = [...catalog.slots()].sort((left, right) => right.rows - left.rows || left.id.localeCompare(right.id));
   if (slots.length === 0) return '（目录里还没有 slot）';
   const lines = slots.slice(0, 200).map((slot) =>
-    `${slot.venue} | ${slot.market} | ${slot.assetClass ?? '?'} | ${slot.rows} | ${slot.title.zh}`);
+    `${slot.venue} | ${slot.market} | ${slot.assetClass ?? '?'} | ${slot.rows} | ${slot.state ?? '?'}${slot.stale === true ? ' stale' : ''} | ${slot.title.zh}`);
   if (slots.length > lines.length) {
     lines.push(`（另有 ${String(slots.length - lines.length)} 个 slot 未列出）`);
   }
@@ -375,6 +377,16 @@ const SYSTEM_PROMPT = [
   '- The host executes with LIMIT 2000 and stores at most 60 instruments. For top-N use ORDER BY and LIMIT N in SQL.',
   '- asset_class values: equity, etf, fund, index, bond, convertible, future, option, fx, crypto, macro, prediction.',
   '- Use LIKE on ticker/name/base for symbol keywords (tickers are upper-case).',
+  '- Data health: prefer active slots with rows > 0. Avoid failed/stale/0-row slots when an active alternative exists. If the market you need has no active rows, return a query that yields 0 rows and explain in reason.',
+  '- For a single market pick one venue/market slot; do not UNION other venues to fill that market. If the user explicitly asks for multiple markets in one screen (e.g. A股和港股各 10), use UNION ALL with one subquery per slot, each with its own LIMIT; if one slot is empty, return the available part and explain.',
+  '- Rank only on a column that is populated for the chosen slot. If the result sample would have NULL in the ranking column (common for crypto turnover/volume and for stale stock snapshots), the top-N is arbitrary: return 0 rows and explain, or choose an active slot where the column is populated. COALESCE over all-NULL columns does not create a ranking.',
+  '- For a plain "pick/list N" request without a metric, do not add a numeric ORDER BY or a numeric IS NOT NULL filter; use ORDER BY ticker or no ORDER. Only rank/filter by numeric columns when the user asked for that metric.',
+  '- If the user asks for a field not in the column list (PE/EPS, industry, ST, listing date, fund flow, northbound), do not substitute an unrelated field. Return a query that yields 0 rows and explain the missing data in reason; only use a proxy if the user explicitly asks for one.',
+  '- Prediction markets: price is the probability and each market has Yes/No legs; use the Yes leg (exclude names containing "· No") so one market appears once.',
+  '- Crypto: when picking N instruments, prefer quote = \'USDT\' and avoid repeating the same base asset across quote pairs.',
+  '- For "all" or a filter that may match more than 2000 rows, omit LIMIT; the host caps the result at 2000 and sets truncated. Do not write LIMIT 2000 as a stand-in for "all": the host cannot tell there are more rows, so truncated stays false. Use LIMIT N only when the user asked for a specific top-N.',
+  '- Output one JSON object only, no code fences or prose.',
+
   '- venue and market are separate columns (e.g. venue = \'binance\' AND market = \'spot\'); slot ids like \'binance:spot\' are not values in the table.',
   '- Write the group name (2-8 words) in the user language.',
 ].join('\n');
@@ -527,6 +539,28 @@ function reviewOf(text: string): { name?: string; rationale?: string; sql?: stri
   };
 }
 
+/** 生成阶段：模型偶尔会回非 JSON（带散文/代码围栏/截断），重试一次再放弃。 */
+async function planWithRetry(
+  llm: LlmLike,
+  input: DynamicRunInput,
+  system: string,
+  user: string,
+  warn?: (message: string) => void,
+): Promise<{ name?: string; sql: string; rationale?: string }> {
+  try {
+    return planOf(await chatText(llm, input, system, user));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    warn?.(`模型第一版回复无法解析，重试一次：${message}`);
+    return planOf(await chatText(
+      llm,
+      input,
+      system,
+      `${user}\n\nPREVIOUS RESPONSE WAS NOT VALID JSON: ${message}\nReturn ONLY one JSON object with keys name, sql, reason.`,
+    ));
+  }
+}
+
 /**
  * 生成 SQL、执行，再把运行结果交回模型复核。
  *
@@ -545,9 +579,9 @@ async function generateAndRun(
   truncated: boolean;
   outcome: DynamicOutcome;
 }> {
-  const system = `${SYSTEM_PROMPT}\n\nMARKETS (venue | market | asset_class | rows | title):\n${marketSummary(catalog)}`;
+  const system = `${SYSTEM_PROMPT}\n\nMARKETS (venue | market | asset_class | rows | state | title):\n${marketSummary(catalog)}`;
   const user = `USER QUERY:\n${input.prompt}`;
-  let plan = planOf(await chatText(llm, input, system, user));
+  let plan = await planWithRetry(llm, input, system, user, warn);
   let outcome: SqlOutcome;
   try {
     outcome = runSql(catalog, plan.sql);
@@ -572,7 +606,7 @@ async function generateAndRun(
     const review = reviewOf(await chatText(
       llm,
       input,
-      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","reason":"..."}. If the result is empty, check for NULL-dropping predicates (status <> 'delisted', comparisons on nullable numerics) and return a corrected SQL instead of accepting it. If the rows were long, the full result was saved to the csvPath in RESULT; cite that path in the reason when useful. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
+      `${system}\n\nRESULT REVIEW: the host already ran your SQL under a read-only guard (single SELECT over screen_instrument, LIMIT 2000, 15s hint). Inspect the result and return {"name":"...","reason":"..."}. If the result is empty, check for NULL-dropping predicates (status <> 'delisted', comparisons on nullable numerics) and return a corrected SQL instead of accepting it. If the sample rows have the ranking column all NULL, or the rationale admits the ranking is arbitrary, treat the result as wrong: return a corrected SQL that yields 0 rows with the reason (or a different active slot). Do not accept mixed-venue filling or proxies for missing fields. If the rows were long, the full result was saved to the csvPath in RESULT; cite that path in the reason when useful. Include "sql" only if the result is clearly wrong; a corrected SQL must follow the same rules.`,
       `${user}\n\nSQL:\n${plan.sql}\n\nRESULT:\n${JSON.stringify(firstView.summary)}`,
     ));
     if (review !== undefined) {
