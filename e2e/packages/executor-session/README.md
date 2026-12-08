@@ -47,8 +47,19 @@
 | **US-43 聊天页 header 的执行会话入口** | 新会话说「先纸面盘跑一周」→ agent 建出 paper Executor Session → header 右上角出现执行会话入口 → 从自动打开的会话页返回 → 收起右侧栏 → 点入口 | 绑定前没有入口；绑定后入口只有一个 icon、可访问名称是执行方式（模拟盘/Paper）、`data-executor-session-id` 指向那条会话；侧栏收起时入口仍在；点击后侧栏重新展开并停在同一条会话整页；`us43-chip-collapsed.png`、`us43-opened.png` |
 | **US-EXEC-SCOPE 前端路径按工作区记忆** | 种一条执行会话 → 同一工作区的路径恢复整页（正控）→ 换成没有工作区的旧键与另一个工作区的键 → 重开页面 | 只有同一工作区记下的路径会恢复；旧键/别的工作区键既不开整页、也不弹「这条执行会话不存在」；`exec-scoped-path.png` |
 
+| **US-PINE 从建策略到收到 Pine 信号** | 真实宿主里种策略 + `signal.pine` → 建 paper Executor Session（策略脚本被复制成 `strategy-signal`）→ `script.write` 写会话脚本 → `trigger.define`/`arm`（`market.pine`）→ 订 `session-signals` → 等下一次 1m 收盘，Pine 求值器 fire，agent 收到注入并回执 | `session.sqlite` 里依次出现 `script/written(strategy-signal)`、`script/written(e2e-pine)`、`trigger/defined`、`trigger/armed`、`market/watch-opened(pine:…)`、`trigger/fired`（evidence 带 scriptId/state/barTime）、`inject/prepared/sent/delivered`；聊天里出现「收到 Pine 信号。」；`pine-signal.png` |
+
 **US-43 与 US-14 一样需要「一个 agent」**：US-43 用 paper 模板的脚本化模型
 （`DSH_E2E_SCRIPTED_MODEL=1`），不需要真实凭据。
+
+**US-PINE 需要外网（Binance public klines）与本地脚本化模型**：
+
+```bash
+DSH_E2E_SCRIPTED_MODEL=1 \
+  DSH_E2E_PATH=e2e/packages/executor-session/37-pine-signal.spec.ts pnpm run e2e:run
+```
+
+没有 `DSH_E2E_SCRIPTED_MODEL=1` 时该故事跳过（需要模型回执）。
 
 ```bash
 DSH_E2E_SCRIPTED_MODEL=1 \
