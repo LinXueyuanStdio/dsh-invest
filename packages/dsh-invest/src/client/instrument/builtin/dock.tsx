@@ -38,8 +38,5 @@ export function DockLayout(props: InstrumentDetailTemplateProps): ReactNode {
   createElement('div', {
     className: 'dsh-invest-instrument-body dsh-invest-instrument-dock-body',
     'data-testid': 'instrument-detail-body',
-    role: 'tabpanel',
-    id: `dsh-invest-instrument-panel-${state.tab}`,
-    'aria-labelledby': `dsh-invest-instrument-tab-${state.tab}`,
   }, slots.tabBody()));
 }

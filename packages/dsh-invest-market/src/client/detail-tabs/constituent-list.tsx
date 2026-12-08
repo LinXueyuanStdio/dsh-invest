@@ -375,8 +375,8 @@ export function ConstituentList(props: ConstituentListProps): ReactNode {
     .join(',');
   useEffect(() => {
     onSymbolsChange?.(quoteTargets);
-    // 只认键：父组件用 useCallback 固定了回调；按回调引用比较会在每次行情帧后重报。
-  }, [symbolsKey]);
+    // 键管内容；回调身份变化只在预热转成当前 tab（启用报价）时发生，也要重报一次。
+  }, [symbolsKey, onSymbolsChange]);
 
   const loadMore = (): void => {
     setLoaded((count) => Math.min(ranked.length, count + pageSize));

@@ -82,7 +82,7 @@ function EtfHoldingsBody(props: {
       scene: true,
     },
   );
-  const { quotes, onSymbolsChange, feed } = useConstituentQuotes(props.deps.data);
+  const { quotes, onSymbolsChange, feed } = useConstituentQuotes(props.deps.data, props.ctx.warm !== true);
   const rows = state.status === 'ready' ? state.value.rows : [];
   const listRows = useMemo(() => listRowsOf(rows, fmp, t), [rows, fmp, t]);
   return (

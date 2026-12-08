@@ -413,4 +413,42 @@ describe('InstrumentDetailController: header 与 loadMore', () => {
     await controller.loadMore();
     expect(api.news).not.toHaveBeenCalled();
   });
+
+  test('prefetchTabs 预取相邻 section：不切 tab、不订流、TTL 内不重复', async () => {
+    const { controller, api, stream } = setup();
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
+    controller.setVisible(true);
+    await settle();
+    expect(controller.getSnapshot().tab).toBe('core:depth');
+    expect(api.news).not.toHaveBeenCalled();
+
+    controller.prefetchTabs(['core:news', 'core:profile']);
+    await settle();
+    expect(api.news).toHaveBeenCalledTimes(1);
+    expect(api.profile).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().tab).toBe('core:depth');
+    expect(controller.getSnapshot().sections.news.status).toBe('ready');
+    expect(stream.subscribe).not.toHaveBeenCalled();
+
+    // TTL 内再预取不重发。
+    controller.prefetchTabs(['core:news', 'core:profile']);
+    await settle();
+    expect(api.news).toHaveBeenCalledTimes(1);
+
+    // 切过去时数据已经在，不重新请求；这时才建立流订阅。
+    controller.setTab('core:news');
+    await settle();
+    expect(api.news).toHaveBeenCalledTimes(1);
+    expect(stream.subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  test('prefetchTabs 在详情隐藏时什么都不做', async () => {
+    const { controller, api } = setup();
+    controller.setTarget({ venue: 'binance', ticker: 'BTCUSDT' });
+    await settle();
+    controller.prefetchTabs(['core:news', 'core:profile']);
+    await settle();
+    expect(api.news).not.toHaveBeenCalled();
+    expect(api.profile).not.toHaveBeenCalled();
+  });
 });

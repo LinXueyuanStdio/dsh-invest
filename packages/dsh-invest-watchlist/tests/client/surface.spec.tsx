@@ -4544,6 +4544,7 @@ function fakeDetailFace(): InstrumentDetailFace {
         setColors() { /* 测试不关心 */ },
         setChrome: vi.fn(),
         setTab: () => false,
+        prefetchTabs: () => undefined,
         back: () => { options.onBack?.(); },
         search: () => { options.onSearch?.(); },
         pager: (delta) => { options.onSelect?.({ venue: 'cn', ticker: delta > 0 ? '1' : '0' }); },
