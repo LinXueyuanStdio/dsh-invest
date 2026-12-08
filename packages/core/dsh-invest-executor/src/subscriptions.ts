@@ -12,6 +12,11 @@ export interface SubscriptionPort {
     kind: string;
     key: unknown;
     subscriptionId?: string;
+    /**
+     * 经执行会话端口打开时带上。会话自己的账户通道据此改由会话账本供给，
+     * 不再去 broker 找交易所凭据。
+     */
+    executorSessionId?: string;
   }): Promise<{ subscriptionId: string }>;
   close(input: { agentSessionId: string; subscriptionId: string }): Promise<boolean>;
 }

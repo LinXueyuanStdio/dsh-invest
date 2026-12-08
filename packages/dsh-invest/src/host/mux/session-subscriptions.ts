@@ -73,6 +73,19 @@ export interface MuxSessionSubscriptions extends SubscriptionPort {
 }
 
 /** 构造参数。 */
+/** 一条本地订阅的来源：`start` 同步返回停止函数。 */
+export interface LocalSource {
+  start(push: (payload: unknown) => void, signal: AbortSignal): () => void;
+}
+
+/** 本地订阅的输入。 */
+export interface LocalSourceInput {
+  readonly executorSessionId: string;
+  readonly agentSessionId: string;
+  readonly kind: KindId;
+  readonly key: unknown;
+}
+
 export interface MuxSessionSubscriptionsOptions {
   readonly broker: Pick<MuxBroker, 'subscribe'>;
   /** agent 会话 → 工作区；解析不出即拒绝开订阅。 */
@@ -86,6 +99,14 @@ export interface MuxSessionSubscriptionsOptions {
    * 快照走 `executor.snapshot`，跟踪事件走 `exec-journal` / `session-journal`。
    */
   readonly agentDeny?: (kind: KindId, key: unknown) => string | undefined;
+  /**
+   * 用会话自己的账本供给的订阅（账户通道）。
+   *
+   * 返回 undefined = 这条订阅照旧走 broker；返回源 = 由源推送，`push` 与
+   * broker 共用同一条有界队列与投递面。`executorSessionId` 在经会话端口打开时
+   * 一定存在；直接从 broker 侧打开（页面订阅）时缺席。
+   */
+  readonly localSourceOf?: (input: LocalSourceInput) => LocalSource | undefined;
   /** 非致命失败的出口（停上游失败、投递失败）。 */
   readonly warn?: (message: string) => void;
   /**
@@ -127,6 +148,7 @@ interface Subscription {
   dropped: number;
   stopped: boolean;
   handle?: MuxHandle;
+  localStop?: () => void;
 }
 
 /** 背压读数；给诊断与测试看，不参与投递判定。 */
@@ -393,6 +415,12 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
     }
     record.abort.abort(new Error('mux: 订阅已停止'));
     try {
+      record.localStop?.();
+    } catch (error) {
+      report(record.subscriptionId, 'stop-failed', messageOf(error));
+    }
+    record.localStop = undefined;
+    try {
       record.handle?.stop();
     } catch (error) {
       report(record.subscriptionId, 'stop-failed', messageOf(error));
@@ -441,7 +469,7 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
       }
       return delivered;
     },
-    async open({ agentSessionId, kind, key, subscriptionId }) {
+    async open({ agentSessionId, kind, key, subscriptionId, executorSessionId }) {
       if (!isKindId(kind)) {
         throw Object.assign(new Error(`未知订阅 kind '${kind}'`), { code: 'unsupported' });
       }
@@ -484,18 +512,25 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
       };
       const sink = createSink(record);
       records.set(record.subscriptionId, record);
+      const local = executorSessionId === undefined
+        ? undefined
+        : options.localSourceOf?.({ executorSessionId, agentSessionId, kind, key });
       try {
-        /*
-         * `sessionId` 传 agent 会话 id：kind 的规划器拿它经同一个 `workspaceOf` 解析工作区，
-         * 并把它算进共享身份。缺了它，不同工作区的两个 agent 会话会共用一条上游。
-         */
-        record.handle = await options.broker.subscribe({
-          kind,
-          key,
-          sessionId: agentSessionId,
-          sink,
-          signal: record.abort.signal,
-        });
+        if (local !== undefined) {
+          record.localStop = local.start((payload) => { sink.push(payload); }, record.abort.signal);
+        } else {
+          /*
+           * `sessionId` 传 agent 会话 id：kind 的规划器拿它经同一个 `workspaceOf` 解析工作区，
+           * 并把它算进共享身份。缺了它，不同工作区的两个 agent 会话会共用一条上游。
+           */
+          record.handle = await options.broker.subscribe({
+            kind,
+            key,
+            sessionId: agentSessionId,
+            sink,
+            signal: record.abort.signal,
+          });
+        }
       } catch (error) {
         record.stopped = true;
         records.delete(record.subscriptionId);
@@ -507,10 +542,12 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
        */
       if (record.stopped) {
         try {
-          record.handle.stop();
+          record.localStop?.();
+          record.handle?.stop();
         } catch (error) {
           report(record.subscriptionId, 'stop-failed', messageOf(error));
         }
+        record.localStop = undefined;
         record.handle = undefined;
         throw Object.assign(new Error('订阅在打开期间被关闭'), { code: 'aborted' });
       }
