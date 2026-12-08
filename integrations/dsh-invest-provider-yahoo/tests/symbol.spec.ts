@@ -33,6 +33,30 @@ describe('yahooSymbolOf', () => {
     expect(yahooSymbolOf('cn', '600519')).toBeUndefined();
     expect(yahooSymbolOf('cn', 'bj920982')).toBeUndefined();
   });
+
+  it('日股：Infoway 的 .JP 与 Yahoo 的 .T 都归一到 .T', () => {
+    expect(yahooSymbolOf('jp', '7203.JP')).toBe('7203.T');
+    expect(yahooSymbolOf('jp', '7203.T')).toBe('7203.T');
+    expect(yahooSymbolOf('jp', 'jp7203')).toBe('7203.T');
+    expect(yahooSymbolOf('jp', 'AAPL')).toBeUndefined();
+  });
+
+  it('印度股：.IN 走 NSE，.BO 保留 BSE', () => {
+    expect(yahooSymbolOf('in', 'INFY.IN')).toBe('INFY.NS');
+    expect(yahooSymbolOf('in', 'INFY.NS')).toBe('INFY.NS');
+    expect(yahooSymbolOf('in', '500325.BO')).toBe('500325.BO');
+    expect(yahooSymbolOf('in', 'INFY')).toBe('INFY.NS');
+    expect(yahooSymbolOf('in', '500325')).toBeUndefined();
+  });
+
+  it('韩股/台股：缺省主板后缀，创业板后缀保留', () => {
+    expect(yahooSymbolOf('kr', '005930')).toBe('005930.KS');
+    expect(yahooSymbolOf('kr', '005930.KS')).toBe('005930.KS');
+    expect(yahooSymbolOf('kr', '035720.KQ')).toBe('035720.KQ');
+    expect(yahooSymbolOf('tw', '2330')).toBe('2330.TW');
+    expect(yahooSymbolOf('tw', '2330.TW')).toBe('2330.TW');
+    expect(yahooSymbolOf('tw', '6488.TWO')).toBe('6488.TWO');
+  });
 });
 
 describe('yahooAccepts', () => {
@@ -42,5 +66,9 @@ describe('yahooAccepts', () => {
     expect(yahooAccepts('cn')('600519.SS')).toBe(true);
     expect(yahooAccepts('cn')('AAPL')).toBe(false);
     expect(yahooAccepts('hk')('0700')).toBe(false);
+    expect(yahooAccepts('jp')('7203.JP')).toBe(true);
+    expect(yahooAccepts('in')('INFY.IN')).toBe(true);
+    expect(yahooAccepts('kr')('005930.KS')).toBe(true);
+    expect(yahooAccepts('tw')('2330.TW')).toBe(true);
   });
 });

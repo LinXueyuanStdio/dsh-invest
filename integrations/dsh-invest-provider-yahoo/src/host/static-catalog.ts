@@ -25,6 +25,35 @@ const SEEDS: Readonly<Record<YahooMarket, readonly StaticSymbol[]>> = {
   us: US_SEED,
   hk: HK_SEED,
   cn: CN_SEED,
+  // 新市场先给一小组可搜到的蓝筹；完整名单等 Yahoo 目录端点或另行生成。
+  jp: [
+    { ticker: '7203.T', description: 'Toyota Motor', type: 'equity' },
+    { ticker: '6758.T', description: 'Sony Group', type: 'equity' },
+    { ticker: '9984.T', description: 'SoftBank Group', type: 'equity' },
+    { ticker: '8306.T', description: 'Mitsubishi UFJ Financial', type: 'equity' },
+    { ticker: '6861.T', description: 'Keyence', type: 'equity' },
+  ],
+  kr: [
+    { ticker: '005930.KS', description: 'Samsung Electronics', type: 'equity' },
+    { ticker: '000660.KS', description: 'SK Hynix', type: 'equity' },
+    { ticker: '373220.KS', description: 'LG Energy Solution', type: 'equity' },
+    { ticker: '207940.KS', description: 'Samsung Biologics', type: 'equity' },
+    { ticker: '005380.KS', description: 'Hyundai Motor', type: 'equity' },
+  ],
+  tw: [
+    { ticker: '2330.TW', description: 'Taiwan Semiconductor', type: 'equity' },
+    { ticker: '2317.TW', description: 'Hon Hai Precision', type: 'equity' },
+    { ticker: '2454.TW', description: 'MediaTek', type: 'equity' },
+    { ticker: '2412.TW', description: 'Chunghwa Telecom', type: 'equity' },
+    { ticker: '2881.TW', description: 'Fubon Financial', type: 'equity' },
+  ],
+  in: [
+    { ticker: 'RELIANCE.NS', description: 'Reliance Industries', type: 'equity' },
+    { ticker: 'TCS.NS', description: 'Tata Consultancy Services', type: 'equity' },
+    { ticker: 'INFY.NS', description: 'Infosys', type: 'equity' },
+    { ticker: 'HDFCBANK.NS', description: 'HDFC Bank', type: 'equity' },
+    { ticker: 'ICICIBANK.NS', description: 'ICICI Bank', type: 'equity' },
+  ],
 };
 
 /**

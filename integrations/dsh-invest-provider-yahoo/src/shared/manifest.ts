@@ -1,9 +1,9 @@
 /**
- * Yahoo 的三个 venue（美股 / 港股 / A 股）。
+ * Yahoo 的股票 venue（美股 / 港股 / A 股 / 日股 / 韩股 / 台股 / 印度股）与美股指数。
  *
  * `history` 之外只提供一份静态蓝筹目录：Yahoo 没有可用的目录端点，目录里的行由
- * `host/static-catalog.ts` 的种子投影而来。三个 id 而不是一个 venue 的三个 market ——
- * 同一个 family 在一个 manifest 里出现两次会被 `marketKey` 去重拒掉。
+ * `host/static-catalog.ts` 的种子投影而来。一个市场一个 id 而不是一个 venue 的多个
+ * market —— 同一个 family 在一个 manifest 里出现两次会被 `marketKey` 去重拒掉。
  *
  * @module dsh-invest-provider-yahoo/shared/manifest
  */
@@ -51,11 +51,39 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
     sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
     holidays: CN_MARKET_HOLIDAYS,
   },
+  jp: {
+    id: 'yahoo.jp',
+    label: { zh: 'Yahoo 日股', en: 'Yahoo Japan' },
+    display: { zh: '日股', en: 'Japan equities' },
+    timezone: 'Asia/Tokyo',
+    sessions: [{ open: '09:00', close: '11:30' }, { open: '12:30', close: '15:30' }],
+  },
+  kr: {
+    id: 'yahoo.kr',
+    label: { zh: 'Yahoo 韩股', en: 'Yahoo Korea' },
+    display: { zh: '韩股', en: 'Korea equities' },
+    timezone: 'Asia/Seoul',
+    sessions: [{ open: '09:00', close: '15:30' }],
+  },
+  tw: {
+    id: 'yahoo.tw',
+    label: { zh: 'Yahoo 台股', en: 'Yahoo Taiwan' },
+    display: { zh: '台股', en: 'Taiwan equities' },
+    timezone: 'Asia/Taipei',
+    sessions: [{ open: '09:00', close: '13:30' }],
+  },
+  in: {
+    id: 'yahoo.in',
+    label: { zh: 'Yahoo 印度股', en: 'Yahoo India' },
+    display: { zh: '印度股', en: 'India equities' },
+    timezone: 'Asia/Kolkata',
+    sessions: [{ open: '09:15', close: '15:30' }],
+  },
 };
 
 /**
- * 三个 venue 的 manifest。
- * @returns 美股 / 港股 / A 股各一份。
+ * 股票 venue 的 manifest。
+ * @returns 七个股票市场各一份，最后追加美股指数。
  */
 export function yahooManifests(): VenueManifest[] {
   const stocks: VenueManifest[] = (Object.keys(VENUES) as YahooMarket[]).map((market) => {

@@ -25,6 +25,18 @@ const CN_PREFIXED = /^(sh|sz)(\d{6})$/i;
 /** A 股：`600519.SS` / `000001.SZ`。 */
 const CN_SUFFIXED = /^(\d{6})\.(SS|SZ)$/i;
 
+/** 日股：`7203.JP` / `7203.T` / `jp7203`。 */
+const JP_CODE = /^(?:jp)?(\d{4})(?:\.(?:JP|T))?$/i;
+
+/** 印度股：`INFY.IN` / `INFY.NS` / `INFY.BO`。 */
+const IN_CODE = /^([A-Z0-9][A-Z0-9&-]{0,19})(?:\.(IN|NS|BO))?$/i;
+
+/** 韩股：`005930.KS` / `005930.KQ` / `kr005930`。 */
+const KR_CODE = /^(?:kr)?(\d{6})(?:\.(KS|KQ))?$/i;
+
+/** 台股：`2330.TW` / `2330.TWO` / `tw2330`。 */
+const TW_CODE = /^(?:tw)?(\d{4,6})(?:\.(TW|TWO))?$/i;
+
 /**
  * 港股代码补齐到 4 位。
  * @param digits - 纯数字代码。
@@ -59,6 +71,30 @@ export function yahooSymbolOf(market: YahooMarket, raw: string): string | undefi
     const suffixed = HK_SUFFIXED.exec(body);
     if (suffixed !== null) return `${hkCodeOf(suffixed[1]!)}.HK`;
     return undefined;
+  }
+
+  if (market === 'jp') {
+    const match = JP_CODE.exec(body);
+    return match === null ? undefined : `${match[1]!}.T`;
+  }
+
+  if (market === 'in') {
+    const match = IN_CODE.exec(body);
+    if (match === null) return undefined;
+    const suffix = (match[2] ?? 'NS').toUpperCase();
+    // 裸数字代码不猜 NSE/BSE；带 .BO 或 .NS 才认。
+    if (match[2] === undefined && /^\d/u.test(match[1]!)) return undefined;
+    return `${match[1]!.toUpperCase()}.${suffix === 'IN' ? 'NS' : suffix}`;
+  }
+
+  if (market === 'kr') {
+    const match = KR_CODE.exec(body);
+    return match === null ? undefined : `${match[1]!}.${(match[2] ?? 'KS').toUpperCase()}`;
+  }
+
+  if (market === 'tw') {
+    const match = TW_CODE.exec(body);
+    return match === null ? undefined : `${match[1]!}.${(match[2] ?? 'TW').toUpperCase()}`;
   }
 
   const prefixed = CN_PREFIXED.exec(body);

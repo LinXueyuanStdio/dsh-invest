@@ -25,12 +25,16 @@ const port: EgressPort = { async fetchJson() { return { status: 200, body }; } }
 describe('yahooManifests', () => {
   const manifests = yahooManifests();
 
-  it('四个 venue 的 id 与顺序', () => {
-    expect(manifests.map((one) => one.id)).toEqual(['yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.index']);
+  const INDEX = 7;
+
+  it('八个 venue 的 id 与顺序', () => {
+    expect(manifests.map((one) => one.id)).toEqual([
+      'yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.jp', 'yahoo.kr', 'yahoo.tw', 'yahoo.in', 'yahoo.index',
+    ]);
   });
 
-  it('caps 三处一致且不撒谎', () => {
-    for (const manifest of manifests.slice(0, 3)) {
+  it('caps 按市场一致且不撒谎', () => {
+    for (const manifest of manifests.slice(0, INDEX)) {
       expect(manifest.facets.history!.caps).toEqual({
         timeframes: ['1m', '5m', '15m', '30m', '60m', '1d'],
         pageSize: 2000,
@@ -38,15 +42,15 @@ describe('yahooManifests', () => {
         planes: { stock: `stock:${manifest.id.slice('yahoo.'.length)}` },
       });
     }
-    expect(manifests[3]!.facets.history!.caps.planes).toEqual({ stock: 'index:us' });
+    expect(manifests[INDEX]!.facets.history!.caps.planes).toEqual({ stock: 'index:us' });
   });
 
   it('指数 venue 认 ^GSPC / GSPC', () => {
     expect(yahooIndexSymbolOf('GSPC')).toBe('^GSPC');
     expect(yahooIndexSymbolOf('^GSPC')).toBe('^GSPC');
     expect(yahooIndexAccepts('^DJI')).toBe(true);
-    expect(manifests[3]!.markets[0]!.symbols).toMatchObject({ matches: expect.any(Function) });
-    expect(manifests[3]!.facets.history!.caps.planes).toEqual({ stock: 'index:us' });
+    expect(manifests[INDEX]!.markets[0]!.symbols).toMatchObject({ matches: expect.any(Function) });
+    expect(manifests[INDEX]!.facets.history!.caps.planes).toEqual({ stock: 'index:us' });
   });
 
   it('history 真的接上了上游（不是空桩）', async () => {
@@ -64,13 +68,19 @@ describe('yahooManifests', () => {
     expect(page.bars).toHaveLength(2);
   });
 
-  it('三个 venue 的展示名能区分市场', () => {
+  it('七个股票市场的展示名能区分市场', () => {
     expect(yahooManifests().map((one) => one.display.zh))
-      .toEqual(['Yahoo 美股', 'Yahoo 港股', 'Yahoo A 股', 'Yahoo 美股指数']);
+      .toEqual([
+        'Yahoo 美股', 'Yahoo 港股', 'Yahoo A 股', 'Yahoo 日股',
+        'Yahoo 韩股', 'Yahoo 台股', 'Yahoo 印度股', 'Yahoo 美股指数',
+      ]);
   });
 
   it('时钟按市场分派', () => {
     const clockOf = (index: number): string => manifests[index]!.markets[0]!.clock!.timezone;
-    expect([clockOf(0), clockOf(1), clockOf(2)]).toEqual(['America/New_York', 'Asia/Hong_Kong', 'Asia/Shanghai']);
+    expect([0, 1, 2, 3, 4, 5, 6].map(clockOf)).toEqual([
+      'America/New_York', 'Asia/Hong_Kong', 'Asia/Shanghai', 'Asia/Tokyo',
+      'Asia/Seoul', 'Asia/Taipei', 'Asia/Kolkata',
+    ]);
   });
 });

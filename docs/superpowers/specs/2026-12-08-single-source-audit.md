@@ -23,6 +23,7 @@ Status: implemented（2026-12-08）
 | `detail:news:stock:cn` | `eastmoney.sh.stock:news` | `sina.cn:news` | 新浪 7×24 快照按 `ext.stocks` 过滤个股 |
 | `detail:news:stock:intl` | `longbridge:news` | `sina.cn:news` | 只覆盖港股/美股快讯；其它市场不认，仍只有长桥 |
 | `bars:history:index:us` | `cboe` | `yahoo.index` | `^GSPC` / `GSPC` 走 Yahoo 图表接口 |
+| `bars:history:stock:in/jp/kr/tw` | `infoway.in/jp/kr/tw` | `yahoo.in/jp/kr/tw` | `.IN/.JP/.KS/.TW` 归一到 Yahoo 的 `.NS/.T/.KS/.TW` |
 
 ### 口径说明
 
@@ -40,7 +41,6 @@ Status: implemented（2026-12-08）
 | 场景 | 数据在哪 | 为什么这次没接 |
 |---|---|---|
 | `bars:history:inverse-btc` | Deribit / Bybit 都有反向 BTC 永续 | Binance 用 `BTCUSD`，CCXT 用 `BTC/USD:BTC`，两边不是同一个 ticker；场景候选必须能回答同一写法，先做符号归一才接得上 |
-| `bars:history:stock:in/jp/kr/tw` | Yahoo 有 `.NS` / `.T` / `.KS` / `.TW` 代码 | Yahoo 只注册了美股/港股/A 股三个 venue，新增印度/日本/韩国/台湾需要各自的符号语法与时钟 |
 | `bars:history:fx:ecb` / `fx:global` / `fx:infoway` | ECB、Finnhub、Infoway 都有汇率数据 | 三个平面按符号语法拆开，合并要先核对同一对货币的写法与覆盖 |
 
 这些是真实的第二源，但接法不是一条 `provideSceneBinding` 或一个平面声明；需要先
