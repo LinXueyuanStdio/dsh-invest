@@ -14,6 +14,7 @@ import {
   parseIndexQuotes,
   parseOverseasQuoteFields,
   parseQuoteFields,
+  parseSizeStyle,
   parseTurnoverRows,
   quoteUrl,
   resolveMarketStatus,
@@ -28,6 +29,7 @@ import {
   HK_SNAPSHOT_DATASET,
   SINA_GLOBAL_DATASET,
   INDEX_QUOTES_DATASET,
+  SIZE_STYLE_DATASET,
   QUOTES_DATASET,
   QUOTES_MAX_SYMBOLS,
   TURNOVER_DATASET,
@@ -467,21 +469,22 @@ describe('港美快照', () => {
 });
 
 describe('声明', () => {
-  it('六个 read-only dataset：指数 5s、成交趋势 60s、批量行情 5s、港美快照 10s、逐笔 30s', () => {
+  it('七个 read-only dataset：指数/规模 5s、成交趋势 60s、批量行情 5s、港美快照 10s、逐笔 30s', () => {
     const all = tencentDatasets();
     expect(all.map((one) => one.id)).toEqual([
-      INDEX_QUOTES_DATASET, TICKS_DATASET, TURNOVER_DATASET, 'tencent:global', QUOTES_DATASET,
+      INDEX_QUOTES_DATASET, SIZE_STYLE_DATASET, TICKS_DATASET, TURNOVER_DATASET, 'tencent:global', QUOTES_DATASET,
       HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET,
     ]);
-    expect(all[1]?.minIntervalMs).toBe(30_000);
-    expect(all[3]?.minIntervalMs).toBe(10_000);
-    expect(all[5]?.minIntervalMs).toBe(10_000);
+    expect(all[2]?.minIntervalMs).toBe(30_000);
+    expect(all[4]?.minIntervalMs).toBe(10_000);
     expect(all[6]?.minIntervalMs).toBe(10_000);
+    expect(all[7]?.minIntervalMs).toBe(10_000);
     expect(all[0]?.minIntervalMs).toBe(5000);
-    expect(all[2]?.minIntervalMs).toBe(60_000);
-    expect(all[2]?.cacheTtlMs).toBe(60_000);
-    expect(all[4]?.minIntervalMs).toBe(5000);
-    expect(all[4]?.cacheTtlMs).toBe(5000);
+    expect(all[1]?.minIntervalMs).toBe(5000);
+    expect(all[3]?.minIntervalMs).toBe(60_000);
+    expect(all[3]?.cacheTtlMs).toBe(60_000);
+    expect(all[5]?.minIntervalMs).toBe(5000);
+    expect(all[5]?.cacheTtlMs).toBe(5000);
     for (const provider of all) {
       expect(provider.subscribe).toBeUndefined();
       expect(provider.control).toBeUndefined();
@@ -662,5 +665,53 @@ describe('全球快照（market:global 的第二源）', () => {
       async fetchJson() { return { status: 200, body: '<html>blocked</html>' }; },
     } as unknown as EgressPort;
     await expect(read(providerOf('tencent:global'), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+/* ── 大小盘对比 ─────────────────────────────────────────────── */
+
+/** 四个规模指数，行情时间都是 2026-12-09 11:27。 */
+const SIZE_TEXT = [
+  quoteLine('sh000300', {
+    3: '3988.12', 4: '4013.84', 5: '3999.21', 30: '20261209112700',
+    31: '-25.72', 32: '-0.64', 33: '4003.74', 34: '3981.29',
+    35: '3988.12/1/1',
+  }),
+  quoteLine('sh000905', {
+    3: '6447.34', 4: '6523.39', 5: '6479.90', 30: '20261209112700',
+    31: '-76.05', 32: '-1.17', 33: '6527.07', 34: '6433.62',
+    35: '6447.34/1/1',
+  }),
+  quoteLine('sh000852', {
+    3: '6070.11', 4: '6175.06', 5: '6140.09', 30: '20261209112700',
+    31: '-104.95', 32: '-1.70', 33: '6142.30', 34: '6061.20',
+    35: '6070.11/1/1',
+  }),
+  quoteLine('sz399303', {
+    3: '8024.56', 4: '8161.58', 5: '8116.27', 30: '20261209112700',
+    31: '-137.02', 32: '-1.68', 33: '8120.10', 34: '8008.30',
+    35: '8024.56/1/1',
+  }),
+].join('\n');
+
+describe('parseSizeStyle', () => {
+  it('四档按固定顺序；缺失的进 unavailable', () => {
+    const payload = parseSizeStyle(SIZE_TEXT);
+    expect(payload.quotes.map((one) => one.id)).toEqual(['large', 'mid', 'small', 'micro']);
+    expect(payload.quotes[0]).toEqual({ id: 'large', ticker: '000300', price: 3988.12, changePct: -0.64 });
+    expect(payload.unavailable).toEqual([]);
+    const withoutMicro = SIZE_TEXT.split('\n').filter((one) => !one.includes('sz399303')).join('\n');
+    expect(parseSizeStyle(withoutMicro).unavailable).toEqual(['micro']);
+    expect(() => parseSizeStyle('<html></html>')).toThrowError(DatasetError);
+  });
+
+  it('一次请求四个代码；不接受参数', async () => {
+    const { port, urls } = fakePort(() => ({ body: SIZE_TEXT }));
+    const provider = providerOf(SIZE_STYLE_DATASET);
+    expect(provider.minIntervalMs).toBe(5000);
+    const payload = await read(provider, {}, port) as { quotes: unknown[] };
+    expect(payload.quotes).toHaveLength(4);
+    expect(urls[0]).toBe(quoteUrl(['sh000300', 'sh000905', 'sh000852', 'sz399303']));
+    await expect(read(provider, { limit: 1 }, port)).rejects.toMatchObject({ code: 'bad-args' });
   });
 });

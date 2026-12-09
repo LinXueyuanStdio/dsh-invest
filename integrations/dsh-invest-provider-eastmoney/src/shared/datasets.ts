@@ -251,6 +251,38 @@ export interface MarketBreadth {
   readonly flat: number;
 }
 
+/** 全市场涨跌分布（沪深京 A 股，按涨跌幅分档）。 */
+export const DISTRIBUTION_DATASET = 'eastmoney:distribution';
+
+/**
+ * 一次 `clist` 取回全市场。
+ *
+ * 当前沪深 A 股约 5900 只；留到 1 万给新上市与以后扩容。上游允许一次取全表
+ * （`pz` 远大于总数时按总数返回），翻页反而会触发 8 秒排队上限。
+ */
+export const DISTRIBUTION_MARKET_SIZE = 10_000;
+
+/** 分布一分钟一读：它是 push2 上最重的一条，而分档在盘中变化很慢。 */
+export const DISTRIBUTION_MIN_INTERVAL_MS = 60_000;
+
+/** 大小盘对比：四个规模指数的同刻涨跌幅。 */
+export const SIZE_STYLE_DATASET = 'eastmoney:size-style';
+
+/** 四档的 `secid` 与代码（与腾讯 `tencent:size-style` 同一套规模口径）。 */
+export const SIZE_INDEX_SPECS: readonly {
+  readonly id: 'large' | 'mid' | 'small' | 'micro';
+  readonly secid: string;
+  readonly ticker: string;
+}[] = [
+  { id: 'large', secid: '1.000300', ticker: '000300' },
+  { id: 'mid', secid: '1.000905', ticker: '000905' },
+  { id: 'small', secid: '1.000852', ticker: '000852' },
+  { id: 'micro', secid: '0.399303', ticker: '399303' },
+];
+
+/** 分档与规模的载荷类型由行情页的场景契约拥有。 */
+export type { DistributionPayload, SizeStylePayload } from 'dsh-invest-market/scenes';
+
 /** A 股指数快照（与腾讯 `tencent:index-quotes` 同义，供场景换源）。 */
 export const INDEX_QUOTES_DATASET = 'eastmoney:index-quotes';
 
@@ -971,6 +1003,14 @@ export interface LimitPoolsPayload {
     readonly count: number;
     /** 今日仍涨停的家数（按返回的全部行统计，不受 `limit` 影响）。 */
     readonly promoted: number;
+    /** 今日平均涨跌幅（百分数，等权，按全部行算）；没有样本时缺席。 */
+    readonly avgChangePct?: number;
+    /** 今日涨跌幅中位数（百分数，按全部行算）；没有样本时缺席。 */
+    readonly medianChangePct?: number;
+    /** 今日上涨 / 下跌 / 平盘家数（按全部行算）。 */
+    readonly up: number;
+    readonly down: number;
+    readonly flat: number;
     readonly rows: readonly YesterdayLimitUpRow[];
   };
   readonly sentiment: LimitSentiment;

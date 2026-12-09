@@ -21,7 +21,7 @@ import {
   eastmoneyDatasetProviders,
 } from './host/datasets.ts';
 import { popularityItemsOf } from './host/rankings.ts';
-import { toHolderCountScene } from './host/scene-adapt.ts';
+import { toHolderCountScene, toLimitUpReviewScene } from './host/scene-adapt.ts';
 import { eastmoneyManifests } from './shared/manifest.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -317,6 +317,14 @@ export function apply(ctx: HostCtx): void {
             },
             adapt: toHolderCountScene,
           });
+          // 行情页 A 股「昨日涨停表现」：从涨停四池的昨日段折出平均/中位数/晋级率。
+          const limitUpReviewDispose = invest.provideSceneBinding!({
+            scene: 'market:a-share-limit-up-review',
+            sceneVersion: 1,
+            source: 'eastmoney:limit-pools',
+            plugin: name,
+            adapt: toLimitUpReviewScene,
+          });
           // 行情页 A 股「个股四榜」：结构化口径，四张榜都有。
           const moversDispose = invest.provideSceneBinding!({
             scene: 'market:a-share-movers',
@@ -397,6 +405,15 @@ export function apply(ctx: HostCtx): void {
             sceneVersion: 1,
             plugin: name,
           }));
+          // 行情页新增的两个横截面槽位：全市场涨跌分布与大小盘对比。
+          const crossSectionDispose = [
+            { scene: 'market:a-share-distribution', source: 'eastmoney:distribution' },
+            { scene: 'market:a-share-size', source: 'eastmoney:size-style' },
+          ].map((binding) => invest.provideSceneBinding!({
+            ...binding,
+            sceneVersion: 1,
+            plugin: name,
+          }));
           const homeCardDispose = [
             { scene: 'home:today', source: 'eastmoney:headlines' },
             { scene: 'home:hot-stocks', source: 'eastmoney:hot-stocks' },
@@ -415,6 +432,7 @@ export function apply(ctx: HostCtx): void {
             if (typeof constituentsDispose === 'function') constituentsDispose();
             if (typeof etfHoldingsDispose === 'function') etfHoldingsDispose();
             if (typeof holderCountDispose === 'function') holderCountDispose();
+            if (typeof limitUpReviewDispose === 'function') limitUpReviewDispose();
             if (typeof moversDispose === 'function') moversDispose();
             if (typeof lhbDispose === 'function') lhbDispose();
             if (typeof limitUpDispose === 'function') limitUpDispose();
@@ -434,6 +452,9 @@ export function apply(ctx: HostCtx): void {
               if (typeof dispose === 'function') dispose();
             }
             for (const dispose of directSceneDispose) {
+              if (typeof dispose === 'function') dispose();
+            }
+            for (const dispose of crossSectionDispose) {
               if (typeof dispose === 'function') dispose();
             }
             if (typeof marginDispose === 'function') marginDispose();

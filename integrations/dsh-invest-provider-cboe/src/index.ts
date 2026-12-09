@@ -10,6 +10,7 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { cboeDatasets } from './host/datasets.ts';
+import { toCrossAssetVix } from './host/scene-adapt.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
 import { cboeManifests } from './shared/manifest.ts';
 
@@ -33,4 +34,17 @@ export function apply(ctx: InvestHostCtx): void {
     () => ctx.invest.provideDatasets(cboeDatasets().map((provider) => ({ ...provider, plugin: PLUGIN_NAME }))),
     'cboe:datasets',
   );
+  // 跨资产条的 VIX 一格；旧核心没有场景面时只少这一格。
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => {
+      const dispose = ctx.invest.provideSceneBinding!({
+        scene: 'market:cross-asset:vix',
+        sceneVersion: 1,
+        source: 'cboe:vix',
+        plugin: PLUGIN_NAME,
+        adapt: toCrossAssetVix,
+      });
+      return typeof dispose === 'function' ? dispose : () => {};
+    }, 'cboe:scene');
+  }
 }

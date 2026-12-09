@@ -24,6 +24,7 @@ describe('apply', () => {
     apply(ctx);
     expect(datasets.map((one) => one.id)).toEqual([
       'sina:global',
+      'sina:cross-asset',
       'sina:hk',
       'sina:us',
       'sina:world-indices',
@@ -65,6 +66,10 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
     apply(ctx);
     expect(bindings).toEqual(expect.arrayContaining([
       { scene: 'market:global', sceneVersion: 1, source: 'sina:global', plugin: name },
+      expect.objectContaining({ scene: 'market:cross-asset:dxy', sceneVersion: 1, source: 'sina:cross-asset', plugin: name }),
+      expect.objectContaining({ scene: 'market:cross-asset:wti', sceneVersion: 1, source: 'sina:cross-asset', plugin: name }),
+      expect.objectContaining({ scene: 'market:cross-asset:brent', sceneVersion: 1, source: 'sina:cross-asset', plugin: name }),
+      expect.objectContaining({ scene: 'market:cross-asset:gold', sceneVersion: 1, source: 'sina:cross-asset', plugin: name }),
       { scene: 'market:world-indices', sceneVersion: 1, source: 'sina:world-indices', plugin: name },
       { scene: 'market:hk-quotes', sceneVersion: 1, source: 'sina:hk', plugin: name },
       { scene: 'market:us-quotes', sceneVersion: 1, source: 'sina:us', plugin: name },
@@ -96,7 +101,7 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       expect.objectContaining({ scene: 'home:ranking:dsh-invest-home.futures-czce', sceneVersion: 1, source: 'sina:futures-movers', plugin: name }),
       expect.objectContaining({ scene: 'home:ranking:dsh-invest-home.futures-ine', sceneVersion: 1, source: 'sina:futures-movers', plugin: name }),
     ]));
-    expect(bindings).toHaveLength(37);
+    expect(bindings).toHaveLength(41);
     const gainers = bindings.find((one) => one.scene === 'home:ranking:eastmoney.a-share-gainers');
     expect(typeof gainers?.adapt).toBe('function');
     const movers = bindings.find((one) => one.scene === 'market:a-share-movers');

@@ -6,11 +6,17 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  CROSS_ASSET_IDS,
+  DISTRIBUTION_BUCKET_IDS,
   MARKET_SCENES,
+  crossAssetSceneId,
   validateBreadth,
+  validateDistribution,
   validateGlobal,
   validateIndexFundamental,
   validateIndexQuotes,
+  validateLimitUpReview,
+  validateSizeStyle,
   validateTopCoins,
 } from '../../src/shared/scenes.ts';
 
@@ -430,3 +436,57 @@ describe('详情页单源场景', () => {
   });
 });
 
+describe('涨跌分布 / 大小盘 / 昨日涨停表现 / 跨资产条', () => {
+  const sceneOf = (id: string) => MARKET_SCENES.find((one) => one.id === id);
+
+  it('distribution：13 档按固定顺序，三面之和与总数要对上', () => {
+    const scene = sceneOf('market:a-share-distribution');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual(['eastmoney:distribution']);
+    const buckets = DISTRIBUTION_BUCKET_IDS.map((id) => ({ id, count: 0 }));
+    buckets[6] = { id: 'flat', count: 2 };
+    const payload = { total: 2, rising: 0, falling: 0, flat: 2, buckets };
+    expect(validateDistribution(payload)).toBe(true);
+    expect(validateDistribution({ ...payload, flat: 3 })).toMatch(/之和与 total 不一致/u);
+    expect(validateDistribution({ ...payload, buckets: buckets.slice(0, -1) })).toMatch(/档数/u);
+  });
+
+  it('size：四档 id 只认 large/mid/small/micro，重复 id 挡掉', () => {
+    const scene = sceneOf('market:a-share-size');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual(['tencent:size-style', 'eastmoney:size-style']);
+    const quote = { id: 'large', ticker: '000300', price: 3988.12, changePct: -0.55 };
+    expect(validateSizeStyle({ quotes: [quote], unavailable: [] })).toBe(true);
+    expect(validateSizeStyle({ quotes: [{ ...quote, id: 'huge' }], unavailable: [] })).toMatch(/id/u);
+    expect(validateSizeStyle({ quotes: [quote, quote], unavailable: [] })).toMatch(/重复/u);
+    expect(validateSizeStyle({ quotes: [{ ...quote, price: '1' }], unavailable: [] })).toMatch(/price/u);
+  });
+
+  it('昨日涨停表现：计数必需，均值/中位数/晋级率可缺但必须是有限数', () => {
+    const scene = sceneOf('market:a-share-limit-up-review');
+    expect(scene?.version).toBe(1);
+    expect(scene?.order).toEqual(['eastmoney:limit-pools']);
+    expect(validateLimitUpReview({ date: '2026-12-09', count: 30, promoted: 5, up: 18, down: 11, flat: 1 })).toBe(true);
+    expect(validateLimitUpReview({
+      date: '2026-12-09', count: 30, promoted: 5, up: 18, down: 11, flat: 1,
+      avgChangePct: -2.02, medianChangePct: -1.8, promotionPct: 16.7,
+    })).toBe(true);
+    expect(validateLimitUpReview({ date: '2026-12-09', count: 30, promoted: 5, up: 18, down: 11, flat: 1, avgChangePct: '-2' }))
+      .toMatch(/avgChangePct/u);
+    expect(validateLimitUpReview({ count: 30, promoted: 5, up: 18, down: 11, flat: 1 })).toMatch(/date/u);
+  });
+
+  it('跨资产条：六格各自一个场景，id 必须与格子一致', () => {
+    for (const id of CROSS_ASSET_IDS) {
+      const scene = sceneOf(crossAssetSceneId(id));
+      expect(scene?.version).toBe(1);
+      const quote = { id, price: 20, previousClose: 21, change: -1, changePct: -4.76 };
+      expect(scene?.validate(quote)).toBe(true);
+      expect(scene?.validate({ ...quote, id: id === 'vix' ? 'dxy' : 'vix' })).toMatch(/id/u);
+      expect(scene?.validate({ ...quote, changePct: '0' })).toMatch(/changePct/u);
+    }
+    expect(sceneOf('market:cross-asset:vix')?.order).toEqual(['cboe:vix']);
+    expect(sceneOf('market:cross-asset:us10y')?.order).toEqual(['fed:h15']);
+    expect(sceneOf('market:cross-asset:dxy')?.order).toEqual(['sina:cross-asset']);
+  });
+});

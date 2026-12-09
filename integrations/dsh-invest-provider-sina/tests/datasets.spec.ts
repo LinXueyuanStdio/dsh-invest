@@ -3,13 +3,17 @@ import { describe, expect, it } from 'vitest';
 import type { EgressPort } from 'dsh-invest';
 import {
   DatasetError,
+  crossAssetUrl,
   parseAssignments,
+  parseCrossAssetQuote,
+  parseDollarIndex,
   parseGlobalPayload,
   parseQuote,
   paramsOf,
   sinaDatasets,
   sinaGlobalUrl,
 } from '../src/host/datasets.ts';
+import { SINA_CROSS_ASSET_DATASET } from '../src/shared/datasets.ts';
 
 /**
  * 真实响应的一角（2026-11-18 抓取；中文名按 UTF-8 解码，数值字段保持原样）。
@@ -215,5 +219,58 @@ describe('dataset', () => {
     expect(dataset!.classifyError?.(
       new DatasetError('upstream-error', 'x'),
     )).toBe('upstream-error');
+  });
+});
+
+/* ── 跨资产条 ───────────────────────────────────────────────── */
+
+/** 2026-12-09 实测的一角：美元指数 + WTI + 布伦特 + 纽约金。 */
+const CROSS = [
+  'var hq_str_DINIW="11:30:08,104.7066,104.7066,104.7327,1270,104.7395,104.8048,104.6778,104.7066,美元指数,2026-12-09";',
+  'var hq_str_hf_CL="82.056,,82.060,82.080,82.490,81.900,11:26:50,82.290,82.270,0,5,16,2026-12-09,纽约原油,0";',
+  'var hq_str_hf_OIL="90.529,,90.530,90.550,91.000,90.400,11:27:15,90.750,90.620,0,6,9,2026-12-09,布伦特原油,9239";',
+  'var hq_str_hf_GC="3790.020,,3788.700,3789.000,3799.200,3760.500,11:27:07,3797.100,3784.100,0,1,2,2026-12-09,纽约黄金,0";',
+].join('\n');
+
+describe('跨资产条', () => {
+  it('DINIW 用第 5 列做昨收（第 2 列盘中滞后，读它涨跌幅会恒为 0）', () => {
+    const fields = parseAssignments(CROSS).get('DINIW')!;
+    expect(parseDollarIndex(fields)).toEqual({
+      id: 'dxy',
+      price: 104.7066,
+      previousClose: 104.7395,
+      change: -0.0329,
+      changePct: -0.031411,
+      marketTime: '2026-12-09 11:30:08',
+    });
+  });
+
+  it('外盘期货沿用 hf_ 列序', () => {
+    const fields = parseAssignments(CROSS).get('hf_CL')!;
+    expect(parseCrossAssetQuote('wti', fields)).toEqual({
+      id: 'wti',
+      price: 82.056,
+      previousClose: 82.29,
+      open: 82.27,
+      high: 82.49,
+      low: 81.9,
+      change: -0.234,
+      changePct: -0.28436,
+      marketTime: '2026-12-09 11:26:50',
+    });
+  });
+
+  it('数据集按 asset 参数取一格；未知参数是 bad-args', async () => {
+    const datasets = sinaDatasets({ fetch: port(() => ({ body: CROSS })).port.fetchJson });
+    const cross = datasets.find((one) => one.id === SINA_CROSS_ASSET_DATASET)!;
+    const readOne = (params: Record<string, unknown>) => cross.read({
+      params,
+      port: port(() => ({ body: CROSS })).port,
+      signal: new AbortController().signal,
+    });
+    expect(await readOne({ asset: 'gold' })).toMatchObject({ id: 'gold', price: 3790.02 });
+    await expect(readOne({ asset: 'nope' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(readOne({})).rejects.toMatchObject({ code: 'bad-args' });
+    expect(crossAssetUrl({ symbol: 'hf_GC' })).toBe('https://hq.sinajs.cn/list=hf_GC');
   });
 });

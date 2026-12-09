@@ -32,6 +32,8 @@ import {
   INDEX_CODES,
   INDEX_QUOTES_DATASET,
   INDEX_QUOTES_MIN_INTERVAL_MS,
+  SIZE_INDEX_CODES,
+  SIZE_STYLE_DATASET,
   QUOTE_URL,
   QUOTES_DATASET,
   QUOTES_MAX_SYMBOLS,
@@ -51,6 +53,9 @@ import {
   type GlobalSnapshot,
   type IndexId,
   type IndexQuote,
+  type SizeIndexId,
+  type SizeIndexQuote,
+  type SizeStylePayload,
   type OverseasSnapshotAsset,
   type OverseasSnapshotPayload,
   type OverseasSnapshotQuote,
@@ -406,6 +411,34 @@ export function parseIndexQuotes(text: string): Omit<IndexQuotesPayload, 'market
 }
 
 /**
+ * 解析四个规模指数。
+ * @param text - 上游文本。
+ * @returns 规模行 + 缺失的 id。
+ * @throws DatasetError 没有一行能解析。
+ */
+export function parseSizeStyle(text: string): SizeStylePayload {
+  const rows = parseAssignments(text);
+  if (rows.size === 0) {
+    throw new DatasetError('upstream-error', '腾讯规模指数响应里没有 v_ 行。');
+  }
+  const quotes: SizeIndexQuote[] = [];
+  const unavailable: SizeIndexId[] = [];
+  for (const { id, ticker, code } of SIZE_INDEX_CODES) {
+    const fields = rows.get(code);
+    const raw = fields === undefined ? undefined : parseQuoteFields(fields);
+    if (raw === undefined) {
+      unavailable.push(id);
+      continue;
+    }
+    quotes.push({ id, ticker, price: raw.price, changePct: raw.changePct });
+  }
+  if (quotes.length === 0) {
+    throw new DatasetError('upstream-error', '腾讯规模指数没有一行能解析，接口可能已变。');
+  }
+  return { quotes, unavailable };
+}
+
+/**
  * 交易状态：以**行情时间里的交易日**与上海墙钟为准。
  *
  * 只用工作日与 09:15/09:30/11:30/13:00/15:00 五条边界；节假日由
@@ -575,11 +608,11 @@ async function readTurnoverBody(
   return response.body;
 }
 
-/** 没有参数：`tencent:index-quotes` 的资产表是固定的。 */
-function noParams(ctx: DatasetReadContext): void {
+/** 没有参数：这几张表的资产表都是固定的。 */
+function noParams(ctx: DatasetReadContext, dataset: string = INDEX_QUOTES_DATASET): void {
   const keys = Object.keys(ctx.params);
   if (keys.length > 0) {
-    throw new DatasetError('bad-args', `tencent:index-quotes 不接受参数（收到 ${keys.join(', ')}）。`);
+    throw new DatasetError('bad-args', `${dataset} 不接受参数（收到 ${keys.join(', ')}）。`);
   }
 }
 
@@ -607,6 +640,32 @@ function indexQuotesProvider(now: () => number): DatasetProvider {
       const text = await getText(ctx.port, quoteUrl(INDEX_CODES.map((one) => one.code)), '腾讯指数行情');
       const parsed = parseIndexQuotes(text);
       return { marketStatus: resolveMarketStatus(now(), parsed.quotes), ...parsed } satisfies IndexQuotesPayload;
+    },
+  };
+}
+
+/**
+ * 造 `tencent:size-style`。
+ *
+ * 一次请求四个规模指数；与 `tencent:index-quotes` 同一个报价端点与同一套列序，
+ * 只是不解析交易状态与成交额。
+ * @returns dataset。
+ */
+function sizeStyleProvider(): DatasetProvider {
+  return {
+    id: SIZE_STYLE_DATASET,
+    title: { zh: '大小盘对比', en: 'Large vs small caps' },
+    description: {
+      zh: '沪深300 / 中证500 / 中证1000 / 国证2000 的同刻涨跌幅',
+      en: 'Same-moment change for CSI 300, CSI 500, CSI 1000 and CNI 2000',
+    },
+    minIntervalMs: INDEX_QUOTES_MIN_INTERVAL_MS,
+    cacheTtlMs: INDEX_QUOTES_MIN_INTERVAL_MS,
+    classifyError: classifyDatasetError,
+    async read(ctx) {
+      noParams(ctx, SIZE_STYLE_DATASET);
+      const text = await getText(ctx.port, quoteUrl(SIZE_INDEX_CODES.map((one) => one.code)), '腾讯规模指数');
+      return parseSizeStyle(text);
     },
   };
 }
@@ -767,6 +826,7 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
   const now = options.now ?? Date.now;
   return [
     indexQuotesProvider(now),
+    sizeStyleProvider(),
     ticksProvider(),
     turnoverProvider(),
     tencentGlobalProvider(),

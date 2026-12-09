@@ -393,6 +393,7 @@ describe('dataset', () => {
     const datasets = sinaDatasets();
     expect(datasets.map((one) => one.id)).toEqual([
       'sina:global',
+      'sina:cross-asset',
       SINA_HK_DATASET,
       SINA_US_DATASET,
       'sina:world-indices',
