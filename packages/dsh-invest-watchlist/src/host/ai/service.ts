@@ -254,7 +254,6 @@ export function createAiService(deps: AiServiceDeps): AiService {
         const column = columns.find((one) => one.id === columnId);
         if (column === undefined) return { ok: false, code: 'ai-column-missing', message: `AI 列 '${columnId}' 不存在` };
         const members = membersOf(read.document, groupId);
-        const allMembers = members.map((item) => item.id);
         const items = members.slice(0, AI_LIMITS.rows);
         const truncated = members.length > AI_LIMITS.rows;
         const targets = items.map((item) => ({

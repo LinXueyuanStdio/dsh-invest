@@ -213,18 +213,17 @@ describe('sparkline', () => {
     expect(sparkDataUri([1, 2, 3], true, { average: [1, 2] })).not.toContain('stroke-dasharray');
   });
 
-  it('分时横轴:盘中只占左边一段,右边留白', () => {
+  it('分时横坐标:盘中只占左边一段,右边留白', () => {
     const uri = sparkDataUri([1, 2, 3], true, {
       width: 120,
       height: 26,
       area: false,
-      axis: { start: 0, minutes: 240 },
+      xs: [0, 0.25, 0.5],
     })!;
     const svg = decodeURIComponent(uri
       .replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '')
       .replace(/"\)$/, ''));
-    // 3 个点、整场 240 分钟:最后一点在 2/239,而不是整宽。
-    expect(svg).toContain('points="0.00,26.00 0.50,13.00 1.00,0.00"');
+    expect(svg).toContain('points="0.00,26.00 30.00,13.00 60.00,0.00"');
   });
 
   it('尺寸可覆盖(添加标的弹层用 96×26),缺省仍是 120×26', () => {
@@ -707,29 +706,33 @@ describe('buildGridPayload', () => {
     expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000CN\u0000live');
   });
 
-  it('走势格把横轴写成第三段(均价缺席时留空段)', () => {
+  it('走势格按真实时间把横坐标写成第三段(均价缺席时留空段)', () => {
+    const day = (h: number, m = 0): number => Date.parse(`2026-12-09T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+08:00`);
+    const sparkAxis = { windows: [[day(9, 30), day(11, 30)], [day(13), day(15)]] as const };
+    const times = [day(9, 30), day(11, 30), day(15)];
     const payload = buildGridPayload(
       [item(0)],
-      new Map([[keyOf(0), { ...quote(0), sparkAxis: { start: 30, minutes: 240 } }]]),
+      new Map([[keyOf(0), { ...quote(0), sparkTimes: times, sparkAxis }]]),
       columns(),
       t,
       undefined,
       NOW,
     );
-    expect(payload.data['spark']?.[0]).toBe('1,2,3;;30,240');
+    expect(payload.data['spark']?.[0]).toBe('1,2,3;;x:0,500,1000');
     const withAverage = buildGridPayload(
       [item(0)],
       new Map([[keyOf(0), {
         ...quote(0),
         sparkAverage: [1, 1.5, 2],
-        sparkAxis: { start: 30, minutes: 240 },
+        sparkTimes: times,
+        sparkAxis,
       }]]),
       columns(),
       t,
       undefined,
       NOW,
     );
-    expect(withAverage.data['spark']?.[0]).toBe('1,2,3;1,1.5,2;30,240');
+    expect(withAverage.data['spark']?.[0]).toBe('1,2,3;1,1.5,2;x:0,500,1000');
   });
 
   it('没有行情时给出占位,不伪造价格', () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { quoteSparkUri, sparkDataUri } from '../../src/client/spark.ts';
+import { quoteSparkUri, sparkDataUri, sparkXsOf } from '../../src/client/spark.ts';
 import { applyColorScheme, clearColorScheme } from '../../src/client/color-scheme.ts';
 
 afterEach(() => {
@@ -20,31 +20,33 @@ describe('sparkDataUri', () => {
     expect(sparkDataUri([1, 2, 3], true, { average: [1, 2] })).not.toContain('stroke-dasharray');
   });
 
-  it('横轴按交易时段摆点:盘中只占左边,收盘后才到右边缘', () => {
+  it('分时横坐标按点的真实时间算:午休与缺分钟不摊平', () => {
+    const day = (h: number, m = 0): number => Date.parse(`2026-12-09T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+08:00`);
+    const windows = [[day(9, 30), day(11, 30)], [day(13), day(15)]] as const;
+    expect(sparkXsOf([
+      day(9, 30), day(10), day(11, 30), day(13), day(14, 57), day(15),
+    ], windows)).toEqual([0, 0.125, 0.5, 0.5, 237 / 240, 1]);
+    // 缺数据时按点数铺满。
+    expect(sparkXsOf(undefined, windows)).toBeUndefined();
+    expect(sparkXsOf([1, 2], undefined)).toBeUndefined();
+  });
+
+  it('横轴按 xs 摆点:盘中只占左边,收盘后才到右边缘', () => {
     /** 解出 data URI 里的 SVG 原文(SVG 被 encodeURIComponent 转过)。 */
     const svgOf = (uri: string | undefined): string => {
       expect(uri).toBeDefined();
       return decodeURIComponent(uri!.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/"\)$/, ''));
     };
-    // 3 个点、整场 240 分钟:最后一点落在 2/239,而不是整宽。
     const intraday = svgOf(sparkDataUri([1, 2, 3], true, {
       width: 120,
       height: 26,
       area: false,
-      axis: { start: 0, minutes: 240 },
+      xs: [0, 0.25, 0.5],
     }));
-    expect(intraday).toContain('points="0.00,26.00 0.50,13.00 1.00,0.00"');
-    // 没有横轴(24/7)时仍是按点数铺满。
+    expect(intraday).toContain('points="0.00,26.00 30.00,13.00 60.00,0.00"');
+    // 没有 xs(24/7)时仍是按点数铺满。
     const continuous = svgOf(sparkDataUri([1, 2, 3], true, { width: 120, height: 26, area: false }));
     expect(continuous).toContain('points="0.00,26.00 60.00,13.00 120.00,0.00"');
-    // 收盘后端点是 239 / (240-1),正好压在右边缘。
-    const closed = svgOf(sparkDataUri([1, 2], true, {
-      width: 120,
-      height: 26,
-      area: false,
-      axis: { start: 238, minutes: 240 },
-    }));
-    expect(closed).toContain('points="119.50,26.00 120.00,0.00"');
   });
 });
 

@@ -22,6 +22,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
       state.created += 1;
       state.options = opts;
       this.cellValue = {
+        id: 'c1',
         chart: state.chart,
         symbol: (opts as { readonly symbol?: string } | undefined)?.symbol,
         setReplayWatermarkVisible: vi.fn(),
@@ -51,6 +52,8 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly keymap = { register: (): (() => void) => () => {} };
     /** 主题应用按 workspace 状态里的图表列表逐个下发。 */
     getState(): { charts: Array<{ id: string }> } { return { charts: [{ id: 'c1' }] }; }
+    cells(): unknown { return [this.cellValue]; }
+    on(_event: string, _cb: () => void): () => void { return () => {}; }
     refreshActions(): void { /* 假实现 */ }
     context(): unknown { return undefined; }
     cell(): unknown { return this.cellValue; }

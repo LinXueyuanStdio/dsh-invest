@@ -195,12 +195,6 @@ export const INTL_SPARK_PALETTE: SparkPalette = { up: '#0ecb81', down: '#f6465d'
  */
 export const CANDLE_SPARK_PALETTE: SparkPalette = { up: '#0ecb81', down: '#f6465d' };
 
-/** 分时横轴:首点距开盘的分钟数与本场连续竞价分钟数。 */
-export interface SparkAxis {
-  readonly start: number;
-  readonly minutes: number;
-}
-
 /** 造 sparkline 的可选参数。 */
 export interface SparkOptions {
   /** 宽;缺省 120。 */
@@ -211,8 +205,8 @@ export interface SparkOptions {
   readonly palette?: SparkPalette;
   /** 均价线（与 values 同长）；缺省不画。 */
   readonly average?: readonly number[];
-  /** 横轴；缺省按点数铺满。 */
-  readonly axis?: SparkAxis;
+  /** 每个点的横坐标比例(0..1)；缺省按点数铺满。 */
+  readonly xs?: readonly number[];
   /** 线下面积；分时列传 false（只要折线+均线）。 */
   readonly area?: boolean;
 }
@@ -250,10 +244,10 @@ export function sparkDataUri(
     }
   }
   const span = max - min || 1;
-  const axis = options.axis !== undefined && options.axis.minutes > 1 ? options.axis : undefined;
+  const xs = options.xs !== undefined && options.xs.length === values.length ? options.xs : undefined;
   const xOf = (index: number): number => {
-    if (axis === undefined) return (index / (values.length - 1)) * width;
-    const ratio = (axis.start + index) / (axis.minutes - 1);
+    const ratio = xs?.[index];
+    if (ratio === undefined) return (index / (values.length - 1)) * width;
     return Math.min(1, Math.max(0, ratio)) * width;
   };
   const points = values.map((value, index) => {
@@ -288,17 +282,47 @@ export function sparkDataUri(
 }
 
 /**
- * 走势格文本的第三段(`start,minutes`)→ 横轴。
- * @param part - 段原文。
- * @returns 横轴;缺席/坏值时 undefined。
+ * 分时点在本场里的横坐标比例(0..1)。
+ *
+ * 按点的真实时间落进绝对交易窗口:午休、收盘集合竞价、上游缺分钟都不会被
+ * 「按点数平均」摊平。窗口之外的点夹到两端。
+ * @param times - 与 `spark` 同长的点时间(epoch ms)。
+ * @param windows - 升序、半开的交易窗口。
+ * @returns 与 times 等长的比例;缺数据时 undefined。
  */
-export function sparkAxisOfPart(part: string): SparkAxis | undefined {
-  const [startText = '', minutesText = ''] = part.split(',');
-  const start = Number(startText);
-  const minutes = Number(minutesText);
-  return Number.isFinite(start) && start >= 0 && Number.isFinite(minutes) && minutes > 1
-    ? { start, minutes }
-    : undefined;
+export function sparkXsOf(
+  times: readonly number[] | undefined,
+  windows: ReadonlyArray<readonly [number, number]> | undefined,
+): number[] | undefined {
+  if (times === undefined || windows === undefined || windows.length === 0 || times.length < 2) {
+    return undefined;
+  }
+  const total = windows.reduce((sum, [start, end]) => sum + Math.max(0, end - start), 0);
+  if (!(total > 0)) return undefined;
+  return times.map((time) => {
+    let elapsed = 0;
+    for (const [start, end] of windows) {
+      if (time >= end) {
+        elapsed += end - start;
+        continue;
+      }
+      if (time > start) elapsed += time - start;
+      break;
+    }
+    return Math.min(1, Math.max(0, elapsed / total));
+  });
+}
+
+/**
+ * 走势格文本的第三段(`x:0,123,1000`)→ 横坐标比例。
+ * @param part - 段原文;每千分比整数。
+ * @returns 比例数组;缺席/坏值时 undefined。
+ */
+export function sparkXsOfPart(part: string): number[] | undefined {
+  if (!part.startsWith('x:')) return undefined;
+  const values = part.slice(2).split(',').filter((one) => one !== '').map(Number);
+  if (values.length === 0 || values.some((value) => !Number.isFinite(value))) return undefined;
+  return values.map((value) => Math.min(1, Math.max(0, value / 1000)));
 }
 
 /** 缺失值的占位。 */
@@ -636,18 +660,18 @@ function gridColumnOf(
         formatter() { return ''; },
         style(this: { value: unknown }): Record<string, string> {
           const raw = typeof this.value === 'string' ? this.value : '';
-          const [pricePart = '', averagePart = '', axisPart = ''] = raw.split(';');
+          const [pricePart = '', averagePart = '', xsPart = ''] = raw.split(';');
           const values = pricePart.split(',').filter((one) => one !== '').map(Number);
           const average = averagePart === ''
             ? undefined
             : averagePart.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
           const up = values.length > 1 && (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
-          const axis = sparkAxisOfPart(axisPart);
+          const xs = sparkXsOfPart(xsPart);
           const image = sparkDataUri(values, up, {
             palette: sparkPaletteOf(presentation),
             area: false,
             ...(average === undefined ? {} : { average }),
-            ...(axis === undefined ? {} : { axis }),
+            ...(xs === undefined ? {} : { xs }),
           });
           return image === undefined
             ? { backgroundImage: 'none' }
@@ -882,11 +906,19 @@ export function buildGridPayload(
       } else if (kind === 'spark') {
         const spark = quote?.spark === undefined ? '' : quote.spark.join(',');
         const average = quote?.sparkAverage === undefined ? '' : quote.sparkAverage.join(',');
-        const axis = quote?.sparkAxis;
-        // 第三段是 `start,minutes`;没有均价也要留一个空段,否则会被当成第二段。
-        list.push(axis === undefined
+        const xs = quote === undefined
+          ? undefined
+          : sparkXsOf(quote.sparkTimes, quote.sparkAxis?.windows);
+        /*
+         * 第三段是每个点的横坐标(每千分比)。没有均价/横轴也要留空段,否则会被
+         * 当成上一段。
+         */
+        const xsPart = xs === undefined
+          ? ''
+          : `x:${xs.map((ratio) => Math.round(ratio * 1000)).join(',')}`;
+        list.push(xsPart === ''
           ? (average === '' ? spark : `${spark};${average}`)
-          : `${spark};${average};${axis.start},${axis.minutes}`);
+          : `${spark};${average};${xsPart}`);
       } else if (kind === 'status') {
         /*
          * 状态在**取数时**定稿成文本(与其他单元格一致:数字原样、格式化在 formatter)。
