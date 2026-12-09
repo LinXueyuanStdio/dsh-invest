@@ -1057,7 +1057,7 @@ export const MARKET_CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -1066,7 +1066,7 @@ export const MARKET_CSS = `
   max-width: 100%;
   min-width: 0;
   color: var(--market-text-soft);
-  font-size: 11px;
+  font-size: 10.5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1099,14 +1099,6 @@ export const MARKET_CSS = `
   content: '·';
   margin-right: 5px;
   color: var(--market-border);
-}
-
-.dsh-invest-market-index-quote {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
 }
 
 .dsh-invest-market-index-price {
