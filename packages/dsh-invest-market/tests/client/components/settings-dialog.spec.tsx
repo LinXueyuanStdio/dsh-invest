@@ -75,30 +75,30 @@ describe('SettingsDialog', () => {
 
   it('开关一行：aria-pressed 翻转、名字划掉、写进存储', async () => {
     mounted = mountDialog();
-    const toggle = dialog()?.querySelector<HTMLButtonElement>('[data-settings-toggle="g.futures"]')!;
+    const toggle = dialog()?.querySelector<HTMLButtonElement>('[data-settings-toggle="global.futures"]')!;
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     await flush(() => { toggle.click(); });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(toggle.textContent).toBe(DICT_EN['settings.hidden']);
-    expect(storage.getItem(MODULE_PREFS_KEY)).toContain('"id":"g.futures"');
-    expect(dialog()?.querySelector('[data-settings-row="g.futures"] .is-off')).not.toBeNull();
+    expect(storage.getItem(MODULE_PREFS_KEY)).toContain('"id":"global.futures"');
+    expect(dialog()?.querySelector('[data-settings-row="global.futures"] .is-off')).not.toBeNull();
   });
 
   it('上移一行：DOM 顺序变化', async () => {
     mounted = mountDialog();
-    const up = dialog()?.querySelector<HTMLButtonElement>('[data-settings-row="g.news"] button[aria-label^="Move up"]')!;
+    const up = dialog()?.querySelector<HTMLButtonElement>('[data-settings-row="global.news"] button[aria-label^="Move up"]')!;
     await flush(() => { up.click(); });
     const ids = [...(dialog()?.querySelectorAll('[data-settings-row]') ?? [])].map((node) => node.getAttribute('data-settings-row'));
-    expect(ids).toEqual(['g.cross-asset', 'g.indices', 'g.futures', 'g.news', 'g.movers']);
+    expect(ids).toEqual(['global.cross-asset', 'global.indices', 'global.futures', 'global.news', 'global.movers']);
   });
 
   it('恢复默认：清掉这一页的记录', async () => {
     mounted = mountDialog();
-    const toggle = dialog()?.querySelector<HTMLButtonElement>('[data-settings-toggle="g.indices"]')!;
+    const toggle = dialog()?.querySelector<HTMLButtonElement>('[data-settings-toggle="global.indices"]')!;
     await flush(() => { toggle.click(); });
     const reset = [...(dialog()?.querySelectorAll('button') ?? [])].find((node) => node.textContent === DICT_EN['settings.reset']) as HTMLButtonElement;
     await flush(() => { reset.click(); });
-    expect(dialog()?.querySelector('[data-settings-toggle="g.indices"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(dialog()?.querySelector('[data-settings-toggle="global.indices"]')?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('Esc 与点遮罩都关闭', async () => {

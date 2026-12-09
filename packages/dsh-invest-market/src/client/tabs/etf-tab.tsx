@@ -43,9 +43,9 @@ function laneSpecsOf(t: Translate): readonly {
   readonly title: string;
 }[] {
   return [
-    { id: 'amount', pref: 'e.amount', module: 'etf-amount', title: t('etf.byAmount') },
-    { id: 'gainers', pref: 'e.gainers', module: 'etf-gainers', title: t('etf.gainers') },
-    { id: 'losers', pref: 'e.losers', module: 'etf-losers', title: t('etf.losers') },
+    { id: 'amount', pref: 'etf.amount', module: 'etf-amount', title: t('etf.byAmount') },
+    { id: 'gainers', pref: 'etf.gainers', module: 'etf-gainers', title: t('etf.gainers') },
+    { id: 'losers', pref: 'etf.losers', module: 'etf-losers', title: t('etf.losers') },
   ];
 }
 
@@ -58,9 +58,9 @@ export function EtfTab(props: MarketTabProps): ReactNode {
   const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('etf');
-  const amount = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('e.amount'), scene: true });
-  const gainers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('e.gainers'), scene: true });
-  const losers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('e.losers'), scene: true });
+  const amount = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_AMOUNT_PARAMS, nonce, { enabled: prefs.enabled('etf.amount'), scene: true });
+  const gainers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('etf.gainers'), scene: true });
+  const losers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_LOSERS_PARAMS, nonce, { enabled: prefs.enabled('etf.losers'), scene: true });
   const states = [amount, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
@@ -103,7 +103,7 @@ export function EtfTab(props: MarketTabProps): ReactNode {
         </Section>
       )}
 
-      <ModuleSlot prefs={prefs} id="e.profiles">
+      <ModuleSlot prefs={prefs} id="etf.profiles">
         <EtfProfiles data={data} nonce={nonce} localeSource={localeSource} />
       </ModuleSlot>
       <LayoutFooter pageKey="etf" localeSource={localeSource} />

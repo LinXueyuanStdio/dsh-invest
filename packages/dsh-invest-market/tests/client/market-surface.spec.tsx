@@ -297,7 +297,7 @@ describe('分类页底部的自定义布局', () => {
     expect(customize).not.toBeNull();
     expect(customize?.textContent).toContain(DICT_EN['layout.customize']);
     await flush(() => { customize?.click(); });
-    const toggle = document.querySelector<HTMLButtonElement>('[data-settings-toggle="g.indices"]');
+    const toggle = document.querySelector<HTMLButtonElement>('[data-settings-toggle="global.indices"]');
     expect(toggle).not.toBeNull();
     await flush(() => { toggle?.click(); });
     await flush(() => { document.querySelector<HTMLButtonElement>('[data-testid="market-settings-close"]')?.click(); });
@@ -319,15 +319,15 @@ describe('分类页底部的自定义布局', () => {
     await flush(() => { (mounted!.query('[data-category="a-share"][role="tab"]') as HTMLElement).click(); });
     const panel = mounted.query('[role="tabpanel"][data-category="a-share"]')!;
     await flush(() => { (panel.querySelector('[data-testid="market-customize"]') as HTMLElement).click(); });
-    expect(document.querySelector('[data-settings-toggle="a.indices"]')).not.toBeNull();
-    expect(document.querySelector('[data-settings-toggle="a.limit-up"]')).toBeNull();
+    expect(document.querySelector('[data-settings-toggle="a-share.indices"]')).not.toBeNull();
+    expect(document.querySelector('[data-settings-toggle="a-share.limit-up"]')).toBeNull();
     await flush(() => { document.querySelector<HTMLButtonElement>('[data-testid="market-settings-close"]')?.click(); });
 
     const sectors = panel.querySelectorAll<HTMLButtonElement>('.dsh-invest-market-segment')[1]!;
     await flush(() => { sectors.click(); });
     await flush(() => { (panel.querySelector('[data-testid="market-customize"]') as HTMLElement).click(); });
-    expect(document.querySelector('[data-settings-toggle="a.sector-heat"]')).not.toBeNull();
-    expect(document.querySelector('[data-settings-toggle="a.indices"]')).toBeNull();
+    expect(document.querySelector('[data-settings-toggle="a-share.sector-heat"]')).not.toBeNull();
+    expect(document.querySelector('[data-settings-toggle="a-share.indices"]')).toBeNull();
     await flush(() => { document.querySelector<HTMLButtonElement>('[data-testid="market-settings-close"]')?.click(); });
   });
 

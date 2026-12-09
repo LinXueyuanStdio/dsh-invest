@@ -35,17 +35,63 @@ export interface PageModules {
 /** localStorage 键。 */
 export const MODULE_PREFS_KEY = 'dsh-invest-market:modules:v1';
 
+/**
+ * 旧版模块 id → 页面全称。
+ *
+ * v1 早期用的是 `a.` / `g.` / `e.` / `cb.` / `c.` 这类短前缀；读到旧存储时按这张表
+ * 折成新 id，用户的开关与顺序不会因为改名丢掉。新写入一律是新 id。
+ */
+const LEGACY_MODULE_IDS: Readonly<Record<string, string>> = {
+  'g.cross-asset': 'global.cross-asset',
+  'g.indices': 'global.indices',
+  'g.futures': 'global.futures',
+  'g.movers': 'global.movers',
+  'g.news': 'global.news',
+  'a.indices': 'a-share.indices',
+  'a.pulse': 'a-share.pulse',
+  'a.distribution': 'a-share.distribution',
+  'a.size-style': 'a-share.size-style',
+  'a.sentiment': 'a-share.sentiment',
+  'a.limit-review': 'a-share.limit-review',
+  'a.valuation': 'a-share.valuation',
+  'a.capital': 'a-share.capital',
+  'a.margin': 'a-share.margin',
+  'a.sector-heat': 'a-share.sector-heat',
+  'a.hotspots': 'a-share.hotspots',
+  'a.hot-sectors': 'a-share.hot-sectors',
+  'a.limit-up': 'a-share.limit-up',
+  'a.lhb': 'a-share.billboard',
+  'a.movers': 'a-share.movers',
+  'e.amount': 'etf.amount',
+  'e.gainers': 'etf.gainers',
+  'e.losers': 'etf.losers',
+  'e.profiles': 'etf.profiles',
+  'cb.amount': 'convertible.amount',
+  'cb.gainers': 'convertible.gainers',
+  'cb.losers': 'convertible.losers',
+  'c.stats': 'crypto.stats',
+  'c.cap': 'crypto.market-cap',
+  'c.volume': 'crypto.volume',
+  'c.gainers': 'crypto.gainers',
+  'c.losers': 'crypto.losers',
+};
+
+/** 读存储时的 id 规范化。 */
+function canonicalModuleId(id: string): string {
+  return LEGACY_MODULE_IDS[id] ?? id;
+}
+
 /** 设置里出现的页面（key → 模块表）。key 与页面绑定：A 股按分段拆开。 */
 export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
   global: {
     titleKey: 'category.global',
     groups: [{
       modules: [
-        { id: 'g.cross-asset', titleKey: 'section.crossAsset' },
-        { id: 'g.indices', titleKey: 'section.globalIndices' },
-        { id: 'g.futures', titleKey: 'section.indexFutures' },
-        { id: 'g.movers', titleKey: 'section.globalMovers' },
-        { id: 'g.news', titleKey: 'section.news' },
+        { id: 'global.cross-asset', titleKey: 'section.crossAsset' },
+        { id: 'global.indices', titleKey: 'section.globalIndices' },
+        { id: 'global.futures', titleKey: 'section.indexFutures' },
+        { id: 'global.movers', titleKey: 'section.globalMovers' },
+        { id: 'global.news', titleKey: 'section.news' },
       ],
     }],
   },
@@ -53,15 +99,15 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'aShare.segment.market',
     groups: [{
       modules: [
-        { id: 'a.indices', titleKey: 'section.indices' },
-        { id: 'a.pulse', titleKey: 'section.pulse' },
-        { id: 'a.distribution', titleKey: 'section.distribution' },
-        { id: 'a.size-style', titleKey: 'section.sizeStyle' },
-        { id: 'a.sentiment', titleKey: 'section.sentiment' },
-        { id: 'a.limit-review', titleKey: 'section.limitReview' },
-        { id: 'a.valuation', titleKey: 'section.valuation' },
-        { id: 'a.capital', titleKey: 'section.capitalFlow' },
-        { id: 'a.margin', titleKey: 'section.margin' },
+        { id: 'a-share.indices', titleKey: 'section.indices' },
+        { id: 'a-share.pulse', titleKey: 'section.pulse' },
+        { id: 'a-share.distribution', titleKey: 'section.distribution' },
+        { id: 'a-share.size-style', titleKey: 'section.sizeStyle' },
+        { id: 'a-share.sentiment', titleKey: 'section.sentiment' },
+        { id: 'a-share.limit-review', titleKey: 'section.limitReview' },
+        { id: 'a-share.valuation', titleKey: 'section.valuation' },
+        { id: 'a-share.capital', titleKey: 'section.capitalFlow' },
+        { id: 'a-share.margin', titleKey: 'section.margin' },
       ],
     }],
   },
@@ -69,9 +115,9 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'aShare.segment.sectors',
     groups: [{
       modules: [
-        { id: 'a.sector-heat', titleKey: 'section.sectorHeat' },
-        { id: 'a.hotspots', titleKey: 'section.hotspots' },
-        { id: 'a.hot-sectors', titleKey: 'section.hotSectors' },
+        { id: 'a-share.sector-heat', titleKey: 'section.sectorHeat' },
+        { id: 'a-share.hotspots', titleKey: 'section.hotspots' },
+        { id: 'a-share.hot-sectors', titleKey: 'section.hotSectors' },
       ],
     }],
   },
@@ -79,9 +125,9 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'aShare.segment.stocks',
     groups: [{
       modules: [
-        { id: 'a.limit-up', titleKey: 'section.limitUp' },
-        { id: 'a.lhb', titleKey: 'section.lhb' },
-        { id: 'a.movers', titleKey: 'section.movers' },
+        { id: 'a-share.limit-up', titleKey: 'section.limitUp' },
+        { id: 'a-share.billboard', titleKey: 'section.lhb' },
+        { id: 'a-share.movers', titleKey: 'section.movers' },
       ],
     }],
   },
@@ -109,10 +155,10 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'category.etf',
     groups: [{
       modules: [
-        { id: 'e.amount', titleKey: 'etf.byAmount' },
-        { id: 'e.gainers', titleKey: 'etf.gainers' },
-        { id: 'e.losers', titleKey: 'etf.losers' },
-        { id: 'e.profiles', titleKey: 'etf.profile.title' },
+        { id: 'etf.amount', titleKey: 'etf.byAmount' },
+        { id: 'etf.gainers', titleKey: 'etf.gainers' },
+        { id: 'etf.losers', titleKey: 'etf.losers' },
+        { id: 'etf.profiles', titleKey: 'etf.profile.title' },
       ],
     }],
   },
@@ -120,9 +166,9 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'category.convertible',
     groups: [{
       modules: [
-        { id: 'cb.amount', titleKey: 'convertible.byAmount' },
-        { id: 'cb.gainers', titleKey: 'convertible.gainers' },
-        { id: 'cb.losers', titleKey: 'convertible.losers' },
+        { id: 'convertible.amount', titleKey: 'convertible.byAmount' },
+        { id: 'convertible.gainers', titleKey: 'convertible.gainers' },
+        { id: 'convertible.losers', titleKey: 'convertible.losers' },
       ],
     }],
   },
@@ -130,11 +176,11 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'category.crypto',
     groups: [{
       modules: [
-        { id: 'c.stats', titleKey: 'section.crypto' },
-        { id: 'c.cap', titleKey: 'crypto.byMarketCap' },
-        { id: 'c.volume', titleKey: 'crypto.byVolume' },
-        { id: 'c.gainers', titleKey: 'crypto.gainers' },
-        { id: 'c.losers', titleKey: 'crypto.losers' },
+        { id: 'crypto.stats', titleKey: 'section.crypto' },
+        { id: 'crypto.market-cap', titleKey: 'crypto.byMarketCap' },
+        { id: 'crypto.volume', titleKey: 'crypto.byVolume' },
+        { id: 'crypto.gainers', titleKey: 'crypto.gainers' },
+        { id: 'crypto.losers', titleKey: 'crypto.losers' },
       ],
     }],
   },
@@ -196,7 +242,7 @@ function readStored(): StoredPrefs {
         if (typeof item !== 'object' || item === null) continue;
         const one = item as { id?: unknown; enabled?: unknown };
         if (typeof one.id !== 'string' || typeof one.enabled !== 'boolean') continue;
-        list.push({ id: one.id, enabled: one.enabled });
+        list.push({ id: canonicalModuleId(one.id), enabled: one.enabled });
       }
       pages[key] = list;
     }

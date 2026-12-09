@@ -5,9 +5,9 @@
 - **A 股「大盘」新增三块横截面**：全市场涨跌分布（13 档柱形，`market:a-share-distribution`）、
   大小盘对比（四个规模指数 + 小盘减大盘，`market:a-share-size`）、昨日涨停表现
   （均涨/中位/晋级率/涨跌平，`market:a-share-limit-up-review`）。行情设置对应
-  `a.distribution` / `a.size-style` / `a.limit-review` 三个开关。
+  `a-share.distribution` / `a-share.size-style` / `a-share.limit-review` 三个开关。
 - **全球页新增跨资产条**：VIX / 美元指数 / 美债 10Y / WTI / 布伦特 / COMEX 黄金，
-  六格六条场景（`market:cross-asset:*`），一格失败只影响自己；设置里是 `g.cross-asset`。
+  六格六条场景（`market:cross-asset:*`），一格失败只影响自己；设置里是 `global.cross-asset`。
 - 涨跌停情绪卡片只留炸板数，昨日涨停的计数与晋级移到「昨日涨停表现」，避免同一组数
   在两处重复。
 
@@ -21,10 +21,10 @@
 - **A 股「大盘」段新增「涨跌停情绪」卡**：涨停 / 跌停 / 炸板率 / 最高连板四个数 +
   一条占比条 + 连板梯队柱 + 昨日涨停的晋级家数与晋级率；订阅 `eastmoney:limit-pools`
   （涨停四池一次取回，计数与晋级率在全量行上算，不受行数截断）。行情设置多一个
-  模块开关 `a.sentiment`（旧用户默认显示）。
+  模块开关 `a-share.sentiment`（旧用户默认显示）。
 - **A 股「板块」段新增「板块热力」网格**：48 个行业板块按涨跌幅降序铺开，颜色四档
   按组内最大幅度归一，格内带当日主力净额；订阅 `eastmoney:board-flow`。行情设置多
-  一个模块开关 `a.sector-heat`。
+  一个模块开关 `a-share.sector-heat`。
 - **指数卡与海外报价格加厚**：A 股指数卡在价格下补涨跌额与成交额，`title` 给今开 /
   最高 / 最低 / 昨收；全球 / 港股 / 美股 / 期货 / 黄金的每一格在涨跌药丸旁补涨跌额。
   都读已有载荷字段，不新增请求。
@@ -44,12 +44,12 @@
 - **A 股「个股」段新增龙虎榜卡**：订阅场景 `market:a-share-lhb`（东财结构化口径 /
   上交所每日交易信息 / TuShare 兜底，三家自荐）。东财给净买额、上交所只有成交额，
   缺的那列留空不写 0；点 6 位代码的行切标的。
-- 行情设置里多一个模块开关 `a.lhb`（旧用户默认显示）。
+- 行情设置里多一个模块开关 `a-share.billboard`（旧用户默认显示）。
 - **A 股「涨停」卡改为场景**：`market:a-share-limit-up`（东财结构化口径 / 同花顺涨停揭秘
   兜底；连板写成数字或文字联合类型，缺的列留空）。
 - **A 股「大盘」段新增两融卡**：订阅场景 `market:a-share-margin`（上交所官方一手口径，
   `sse:margin-trading` 自荐；深交所站点接上后成为第二候选）。显示融资余额前 10、融券余额
-  缺省留空；行情设置多一个模块开关 `a.margin`。
+  缺省留空；行情设置多一个模块开关 `a-share.margin`。
 - **详情页「财务」「分红」改为场景**：`instrument:financials`（理杏仁主源 / TuShare 兜底）与
   `instrument:dividend`（同）；Tab 只订阅场景 id，选源与降级由核心记账。
 
@@ -99,7 +99,7 @@
   后缓存）；港股/美股页的指数走腾讯、个股与涨跌榜的行走东财，全部换成
   `market:index`（报价 + 图）。
 - **全球页接外盘异动**：`eastmoney:us-movers` / `hk-movers` 已经是港股/美股页在用的
-  数据，现在同一段也出现在全球页（模块 `g.movers`，可在行情设置里开关/排序）。
+  数据，现在同一段也出现在全球页（模块 `global.movers`，可在行情设置里开关/排序）。
 - **过期文案清理**：期货页脚「中金所国债期货未接」（国债 T/TF/TS/TL 早就在
   `sina:futures` 里）、黄金「只有纽约金主连」、可转债「还没有 provider 覆盖」、
   加密货币「K 线仍归 Binance」（点开就是 Binance）全部改写成当前事实；
