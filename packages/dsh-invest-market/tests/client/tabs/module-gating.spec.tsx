@@ -71,7 +71,7 @@ describe('模块开关 = 不订阅', () => {
   it('关掉成交额榜：只订阅 3 条榜单，卡片也不画', async () => {
     storage.setItem(MODULE_PREFS_KEY, JSON.stringify({
       version: 1,
-      pages: { crypto: [{ id: 'c.volume', enabled: false }] },
+      pages: { crypto: [{ id: 'crypto.volume', enabled: false }] },
     }));
     syncFromStorage();
     const { view, callsOf } = mountCrypto();
@@ -85,7 +85,7 @@ describe('模块开关 = 不订阅', () => {
   it('关掉总览：global-stats 一次也不订阅', async () => {
     storage.setItem(MODULE_PREFS_KEY, JSON.stringify({
       version: 1,
-      pages: { crypto: [{ id: 'c.stats', enabled: false }] },
+      pages: { crypto: [{ id: 'crypto.stats', enabled: false }] },
     }));
     syncFromStorage();
     const { view, callsOf } = mountCrypto();

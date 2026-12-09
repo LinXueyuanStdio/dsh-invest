@@ -65,10 +65,10 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('global');
 
-  const world = useDataset<OverseasPayload>(data, SCENE_WORLD_INDICES, undefined, nonce, { enabled: prefs.enabled('g.indices'), scene: true });
-  const futures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: prefs.enabled('g.futures'), scene: true });
-  const headlines = useDataset<NewsPayload>(data, SCENE_MARKET_HEADLINES, HEADLINES_PARAMS, nonce, { enabled: prefs.enabled('g.news'), scene: true });
-  const flash = useDataset<NewsPayload>(data, SCENE_MARKET_FLASH, FLASH_PARAMS, nonce, { enabled: prefs.enabled('g.news'), scene: true });
+  const world = useDataset<OverseasPayload>(data, SCENE_WORLD_INDICES, undefined, nonce, { enabled: prefs.enabled('global.indices'), scene: true });
+  const futures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: prefs.enabled('global.futures'), scene: true });
+  const headlines = useDataset<NewsPayload>(data, SCENE_MARKET_HEADLINES, HEADLINES_PARAMS, nonce, { enabled: prefs.enabled('global.news'), scene: true });
+  const flash = useDataset<NewsPayload>(data, SCENE_MARKET_FLASH, FLASH_PARAMS, nonce, { enabled: prefs.enabled('global.news'), scene: true });
 
   const states = [world, futures, headlines, flash] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
@@ -87,13 +87,13 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
         />
       ) : null}
 
-      <ModuleSlot prefs={prefs} id="g.cross-asset">
+      <ModuleSlot prefs={prefs} id="global.cross-asset">
       <Section kind="cross-asset" title={t('section.crossAsset')}>
         <CrossAssetStrip data={data} nonce={nonce} localeSource={localeSource} />
       </Section>
       </ModuleSlot>
 
-      <ModuleSlot prefs={prefs} id="g.indices">
+      <ModuleSlot prefs={prefs} id="global.indices">
       <Section
         kind="global-indices"
         title={t('section.globalIndices')}
@@ -126,7 +126,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
       </Section>
       </ModuleSlot>
 
-      <ModuleSlot prefs={prefs} id="g.futures">
+      <ModuleSlot prefs={prefs} id="global.futures">
       <Section
         kind="index-futures"
         title={t('section.indexFutures')}
@@ -159,7 +159,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
       </Section>
       </ModuleSlot>
 
-      <ModuleSlot prefs={prefs} id="g.movers">
+      <ModuleSlot prefs={prefs} id="global.movers">
         <OverseasMoversBoard
           sceneId={SCENE_US_MOVERS}
           params={US_MOVERS_PARAMS}
@@ -188,7 +188,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
         />
       </ModuleSlot>
 
-      <ModuleSlot prefs={prefs} id="g.news">
+      <ModuleSlot prefs={prefs} id="global.news">
       <Section kind="news" title={t('section.news')}>
         <div className="dsh-invest-market-news-grid">
           <Card

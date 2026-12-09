@@ -321,7 +321,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     await global.getByTestId('market-customize').click();
     const dialog = page.getByTestId('market-settings-dialog');
     await expect(dialog).toBeVisible();
-    await dialog.locator('[data-settings-toggle="g.indices"]').click();
+    await dialog.locator('[data-settings-toggle="global.indices"]').click();
     await page.getByTestId('market-settings-close').click();
     await expect(dialog).toHaveCount(0);
     await expect(global.locator('section[data-section="global-indices"]')).toHaveCount(0);

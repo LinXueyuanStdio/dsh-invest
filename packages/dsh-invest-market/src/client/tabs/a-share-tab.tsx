@@ -136,48 +136,48 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const sectorPrefs = useModulePrefs('a-share/sectors');
   const stockPrefs = useModulePrefs('a-share/stocks');
 
-  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, { enabled: marketPrefs.enabled('a.indices'), scene: true });
+  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, { enabled: marketPrefs.enabled('a-share.indices'), scene: true });
   const trends = useDataset<TrendsPayload>(data, SCENE_INTRADAY_TRENDS, undefined, nonce, {
-    enabled: marketPrefs.enabled('a.indices'),
+    enabled: marketPrefs.enabled('a-share.indices'),
     history: TRENDS_HISTORY,
     scene: true,
   });
-  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
-  const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
-  const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, { enabled: marketPrefs.enabled('a.capital'), scene: true });
+  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, { enabled: marketPrefs.enabled('a-share.pulse'), scene: true });
+  const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, { enabled: marketPrefs.enabled('a-share.pulse'), scene: true });
+  const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, { enabled: marketPrefs.enabled('a-share.capital'), scene: true });
   const sentiment = useDataset<LimitPoolsPayload>(data, SCENE_LIMIT_POOLS, LIMIT_POOLS_PARAMS, nonce, {
-    enabled: marketPrefs.enabled('a.sentiment'),
+    enabled: marketPrefs.enabled('a-share.sentiment'),
     scene: true,
   });
   const distribution = useDataset<DistributionPayload>(data, SCENE_DISTRIBUTION, undefined, nonce, {
-    enabled: marketPrefs.enabled('a.distribution'),
+    enabled: marketPrefs.enabled('a-share.distribution'),
     scene: true,
   });
   const sizeStyle = useDataset<SizeStylePayload>(data, SCENE_SIZE_STYLE, undefined, nonce, {
-    enabled: marketPrefs.enabled('a.size-style'),
+    enabled: marketPrefs.enabled('a-share.size-style'),
     scene: true,
   });
   // 与「涨跌停情绪」共用同一次涨停四池读取（同 dataset + 同参数由宿主去重）。
   const limitReview = useDataset<LimitUpReviewPayload>(data, SCENE_LIMIT_UP_REVIEW, LIMIT_POOLS_PARAMS, nonce, {
-    enabled: marketPrefs.enabled('a.limit-review'),
+    enabled: marketPrefs.enabled('a-share.limit-review'),
     scene: true,
   });
-  const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: marketPrefs.enabled('a.margin'), scene: true });
-  const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stockPrefs.enabled('a.limit-up'), scene: true });
-  const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: stockPrefs.enabled('a.lhb'), scene: true });
-  const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stockPrefs.enabled('a.movers'), scene: true });
-  const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.hotspots'), scene: true });
+  const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: marketPrefs.enabled('a-share.margin'), scene: true });
+  const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stockPrefs.enabled('a-share.limit-up'), scene: true });
+  const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: stockPrefs.enabled('a-share.billboard'), scene: true });
+  const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stockPrefs.enabled('a-share.movers'), scene: true });
+  const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a-share.hotspots'), scene: true });
   /*
    * 板块热力是 48 行的横截面，只在「板块」段真的被打开时才订阅：它是 push2 上最重
    * 的一条，和指数 / 脉搏 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
    * 8 秒的排队上限之外。切段时先出骨架，比首屏少一块数据更划算。
    */
   const boardFlow = useDataset<BoardFlowPayload>(data, SCENE_SECTOR_FLOW, BOARD_FLOW_PARAMS, nonce, {
-    enabled: sectorPrefs.enabled('a.sector-heat') && segment === 'sectors',
+    enabled: sectorPrefs.enabled('a-share.sector-heat') && segment === 'sectors',
     scene: true,
   });
-  const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.hot-sectors'), scene: true });
-  const valuationEnabled = marketPrefs.enabled('a.valuation');
+  const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a-share.hot-sectors'), scene: true });
+  const valuationEnabled = marketPrefs.enabled('a-share.valuation');
   const valuation300 = useDataset<IndexFundamentalPayload>(
     data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000300' }, nonce, { enabled: valuationEnabled, scene: true },
   );
@@ -258,7 +258,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
 
       {segment === 'market' ? (
         <>
-          <ModuleSlot prefs={marketPrefs} id="a.indices">
+          <ModuleSlot prefs={marketPrefs} id="a-share.indices">
           <Section
             kind="indices"
             title={t('section.indices')}
@@ -303,7 +303,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleSlot>
 
-          <ModuleSlot prefs={marketPrefs} id="a.pulse">
+          <ModuleSlot prefs={marketPrefs} id="a-share.pulse">
           <Section kind="pulse" title={t('section.pulse')}>
             <div className="dsh-invest-market-pulse">
               <Card
@@ -333,7 +333,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleSlot>
 
           {hiddenByConfiguration(distribution) ? null : (
-          <ModuleSlot prefs={marketPrefs} id="a.distribution">
+          <ModuleSlot prefs={marketPrefs} id="a-share.distribution">
           <Section
             kind="distribution"
             title={t('section.distribution')}
@@ -350,7 +350,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           )}
 
           {hiddenByConfiguration(sizeStyle) ? null : (
-          <ModuleSlot prefs={marketPrefs} id="a.size-style">
+          <ModuleSlot prefs={marketPrefs} id="a-share.size-style">
           <Section
             kind="size-style"
             title={t('section.sizeStyle')}
@@ -367,7 +367,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           )}
 
           {hiddenByConfiguration(sentiment) ? null : (
-          <ModuleSlot prefs={marketPrefs} id="a.sentiment">
+          <ModuleSlot prefs={marketPrefs} id="a-share.sentiment">
           <Section
             kind="sentiment"
             title={t('section.sentiment')}
@@ -384,7 +384,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           )}
 
           {hiddenByConfiguration(limitReview) ? null : (
-          <ModuleSlot prefs={marketPrefs} id="a.limit-review">
+          <ModuleSlot prefs={marketPrefs} id="a-share.limit-review">
           <Section
             kind="limit-review"
             title={t('section.limitReview')}
@@ -400,7 +400,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleSlot>
           )}
 
-          <ModuleSlot prefs={marketPrefs} id="a.margin">
+          <ModuleSlot prefs={marketPrefs} id="a-share.margin">
           <Section
             kind="margin"
             title={t('section.margin')}
@@ -415,7 +415,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleSlot>
 
-          <ModuleSlot prefs={marketPrefs} id="a.valuation">
+          <ModuleSlot prefs={marketPrefs} id="a-share.valuation">
           <ConfiguredGate states={valuationStates}>
             <Section
               kind="valuation"
@@ -435,7 +435,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ConfiguredGate>
           </ModuleSlot>
 
-          <ModuleSlot prefs={marketPrefs} id="a.capital">
+          <ModuleSlot prefs={marketPrefs} id="a-share.capital">
           <Section
             kind="capital-flow"
             title={t(capital.status === 'ready' && capital.value.basis === 'net' ? 'section.capitalFlowNet' : 'section.capitalFlow')}
@@ -455,7 +455,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
       {segment === 'sectors' ? (
         <>
           {hiddenByConfiguration(boardFlow) ? null : (
-          <ModuleSlot prefs={sectorPrefs} id="a.sector-heat">
+          <ModuleSlot prefs={sectorPrefs} id="a-share.sector-heat">
           <Section
             kind="sector-heat"
             title={t('section.sectorHeat')}
@@ -471,7 +471,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleSlot>
           )}
 
-          <ModuleSlot prefs={sectorPrefs} id="a.hotspots">
+          <ModuleSlot prefs={sectorPrefs} id="a-share.hotspots">
           <Section
             kind="hotspots"
             title={t('section.hotspots')}
@@ -484,7 +484,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleSlot>
 
-          <ModuleSlot prefs={sectorPrefs} id="a.hot-sectors">
+          <ModuleSlot prefs={sectorPrefs} id="a-share.hot-sectors">
           <Section
             kind="hot-sectors"
             title={t('section.hotSectors')}
@@ -503,7 +503,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
 
       {segment === 'stocks' ? (
         <>
-          <ModuleSlot prefs={stockPrefs} id="a.limit-up">
+          <ModuleSlot prefs={stockPrefs} id="a-share.limit-up">
           <Section
             kind="limit-up"
             title={t('section.limitUp')}
@@ -518,7 +518,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleSlot>
 
-          <ModuleSlot prefs={stockPrefs} id="a.lhb">
+          <ModuleSlot prefs={stockPrefs} id="a-share.billboard">
           <Section
             kind="lhb"
             title={t('section.lhb')}
@@ -533,7 +533,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleSlot>
 
-          <ModuleSlot prefs={stockPrefs} id="a.movers">
+          <ModuleSlot prefs={stockPrefs} id="a-share.movers">
           <Section
             kind="movers"
             title={t('section.movers')}
