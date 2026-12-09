@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createRowActions,
   downloadJson,
-  emptyDocument,
   parseImportedDocument,
   pickJsonFile,
   pickTextFile,
@@ -16,6 +15,19 @@ import type { WatchlistDocument, WatchlistItem } from 'dsh-invest/client/service
 import type { WatchlistStore } from '../../src/client/store.ts';
 
 const t = (key: string): string => key;
+
+/** 一份最小可用文档:导入/导出断言只需要「是个自选文档」。 */
+function documentFixture(at = 1): WatchlistDocument {
+  return {
+    schemaVersion: 3,
+    revision: 0,
+    createdAt: at,
+    updatedAt: at,
+    groups: [{ id: 'g-default', name: '自选', parentId: null, order: 0, color: 'accent' }],
+    items: [],
+    view: { sort: { key: 'order', dir: 'asc' }, columns: [] },
+  };
+}
 
 /** 一条 membership。 */
 function item(patch: Partial<WatchlistItem> = {}): WatchlistItem {
@@ -121,7 +133,7 @@ describe('行级动作', () => {
 
 describe('导出', () => {
   it('序列化只有用户意图,不含价格字段', () => {
-    const doc = emptyDocument(1, '自选');
+    const doc = documentFixture();
     const text = serializeDocument(doc);
     expect(text).toContain('"schemaVersion": 3');
     expect(text).not.toMatch(/price|pct|chg|amount|turnover|prevClose/);
@@ -149,7 +161,7 @@ describe('导出', () => {
 describe('导入', () => {
   it('schema 3 直接可用;未知字段保留', () => {
     const doc: WatchlistDocument = {
-      ...emptyDocument(1, '自选'),
+      ...documentFixture(),
       items: [{ id: 'i', venue: 'cn', ticker: '1', groupId: 'g-default', order: 0, addedAt: 1 }],
       future: 1,
     } as WatchlistDocument;
@@ -231,17 +243,5 @@ describe('文件选择器', () => {
     });
     input.dispatchEvent(new Event('change'));
     await expect(pending).resolves.toBeNull();
-  });
-});
-
-describe('重置', () => {
-  it('空文档带一个默认分组、没有价格字段', () => {
-    const doc = emptyDocument(3, '自选');
-    expect(doc.schemaVersion).toBe(3);
-    expect(doc.revision).toBe(0);
-    expect(doc.groups).toHaveLength(1);
-    expect(doc.groups[0]?.id).toBe('g-default');
-    expect(doc.items).toEqual([]);
-    expect(JSON.stringify(doc)).not.toMatch(/price|pct|chg/);
   });
 });

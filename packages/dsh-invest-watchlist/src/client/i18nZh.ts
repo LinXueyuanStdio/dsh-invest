@@ -190,7 +190,6 @@ export const DICT_ZH = {
   'chrome.avg': '均 {pct}',
   'chrome.more': '更多',
   'chrome.export': '导出 JSON',
-  'chrome.reset': '重置自选…',
   'chrome.columns': '列',
   'chrome.sort': '排序',
 
@@ -253,7 +252,6 @@ export const DICT_ZH = {
   'notice.importTradingViewNoSources': '数据源还没就绪,无法确认交易所前缀;没有导入任何标的。',
   'notice.importTradingViewFailed': '导入失败,自选没有任何改动。',
   'notice.noGroup': '还没有分组,先在「自选」设置里新建一个。',
-  'notice.reset': '自选已重置',
   'notice.copied': '已复制代码',
   'notice.failed': '操作失败:{message}',
   'notice.conflict': '自选已被其它窗口修改,已重新读取。',

@@ -196,24 +196,6 @@ export function parseImportedDocument(text: string, now: number): ImportResult {
 }
 
 /**
- * 造一份空文档(重置用)。默认分组 id 与核心一致(`g-default`)。
- * @param now - 当前时间。
- * @param groupName - 默认分组显示名。
- * @returns 空文档。
- */
-export function emptyDocument(now: number, groupName: string): WatchlistDocument {
-  return {
-    schemaVersion: 3,
-    revision: 0,
-    createdAt: now,
-    updatedAt: now,
-    groups: [{ id: 'g-default', name: groupName, parentId: null, order: 0, color: 'accent' }],
-    items: [],
-    view: { sort: { key: 'order', dir: 'asc' }, columns: [] },
-  };
-}
-
-/**
  * 触发一次 JSON 下载(浏览器)。
  * @param filename - 文件名。
  * @param text - 内容。

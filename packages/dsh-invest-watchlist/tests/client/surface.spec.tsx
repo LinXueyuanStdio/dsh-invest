@@ -641,7 +641,6 @@ async function openMore(view: ReturnType<typeof mount>): Promise<void> {
 /** 「更多」菜单项 → 文案(宿主 Menu 只认 id 与 label,没有 data-action)。 */
 const MORE_ACTION_LABEL: Readonly<Record<string, string>> = {
   export: DICT_EN['chrome.export'],
-  reset: DICT_EN['chrome.reset'],
 };
 
 /** 按文案找某个菜单里的一项。 */
@@ -806,7 +805,7 @@ describe('顶栏', () => {
       DICT_EN['tableSettings.title'],
       DICT_EN['chrome.more'],
     ]);
-    for (const key of ['chrome.export', 'chrome.reset'] as const) {
+    for (const key of ['chrome.export'] as const) {
       expect(view.query(`[aria-label="${DICT_EN[key]}"]`)).toBeNull();
     }
     view.unmount();
@@ -930,7 +929,7 @@ describe('空详情', () => {
 });
 
 describe('更多菜单', () => {
-  it('只剩列/行模式/筛选/导出/重置', async () => {
+  it('只剩列/行模式/筛选/导出', async () => {
     makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
@@ -942,17 +941,16 @@ describe('更多菜单', () => {
       DICT_EN['rowMode.rowMode'],
       DICT_EN['filter.title'],
       DICT_EN['chrome.export'],
-      DICT_EN['chrome.reset'],
     ]);
     view.unmount();
   });
 
-  it('导出不抛;重置按 confirm 决定是否写', async () => {
-    const fake = makeFetch();
+  it('导出不抛,选中后收起菜单', async () => {
     const create = vi.fn(() => 'blob:x');
     const revoke = vi.fn();
     vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: revoke });
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
 
@@ -960,21 +958,6 @@ describe('更多菜单', () => {
     await click(menuItem(view, 'export'));
     expect(create).toHaveBeenCalled();
     expect(part(view, 'more-menu')).toBeUndefined();
-
-    const before = fake.calls.filter((call) => call.method === 'PUT').length;
-    vi.stubGlobal('confirm', () => false);
-    await openMore(view);
-    await click(menuItem(view, 'reset'));
-    expect(fake.calls.filter((call) => call.method === 'PUT').length).toBe(before);
-
-    vi.stubGlobal('confirm', () => true);
-    await openMore(view);
-    await flush(async () => {
-      menuItem(view, 'reset')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(fake.calls.filter((call) => call.method === 'PUT').length).toBe(before + 1);
     view.unmount();
   });
 
@@ -2144,7 +2127,6 @@ describe('窄表面的列与横向滚动', () => {
       DICT_EN['rowMode.rowMode'],
       DICT_EN['filter.title'],
       DICT_EN['chrome.export'],
-      DICT_EN['chrome.reset'],
     ]);
     view.unmount();
   });
