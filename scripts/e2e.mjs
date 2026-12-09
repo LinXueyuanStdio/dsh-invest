@@ -23,6 +23,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDshBin } from '../packages/dsh-invest/scripts/dsh-bin.mjs';
+import { attachMarketCache } from './e2e-market-cache.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -353,6 +354,8 @@ async function main() {
   const prunedRuns = await pruneArtifactRuns();
   if (prunedRuns > 0) console.info(`[e2e] 已清理 ${prunedRuns} 个旧产物目录（保留最近 ${ARTIFACT_KEEP_RUNS} 次）`);
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-invest-e2e-home-'));
+  // 行情缓存跨次复用：只接 `invest/cache` 与 `invest/lake`，其余数据仍在临时 HOME。
+  const releaseMarketCache = await attachMarketCache(dshHome, { root: ROOT, log: (line) => console.info(line) });
   /*
    * 脚本化模型：给「需要 agent」的故事一条不依赖真实凭据的路径。
    * 只替换模型那一层（`DEEPSEEK_BASE_URL` 指到本地），会话、agent loop、
@@ -597,6 +600,7 @@ async function main() {
     if (dshProcess !== undefined) console.error(`\n[e2e] dsh 输出:\n${dshProcess.output()}`);
   } finally {
     await stopChild(dshProcess?.child);
+    await releaseMarketCache();
     await tokenPlanMock?.close();
     await scriptedModel?.close();
     await vibenMock?.close();

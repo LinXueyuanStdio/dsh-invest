@@ -18,6 +18,7 @@ import { access, mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { attachMarketCache } from './e2e-market-cache.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
@@ -130,6 +131,7 @@ function apiClient(base, token) {
 async function main() {
   requireDsh();
   const home = await mkdtemp(join(tmpdir(), 'dsh-invest-lake-e2e-'));
+  const releaseMarketCache = await attachMarketCache(home, { root: ROOT, log: (line) => console.log(line) });
   const documents = join(home, 'documents');
   const workspace = join(documents, 'deepseek-harness', 'default-workspace');
   const env = { ...process.env, HOME: home, DSH_HOME: home };
@@ -269,6 +271,7 @@ async function main() {
     await new Promise((resolveWait) => { setTimeout(resolveWait, 200); });
   } finally {
     await stopChild(dsh?.child);
+    await releaseMarketCache();
     await rm(home, { recursive: true, force: true });
   }
 

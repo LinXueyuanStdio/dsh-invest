@@ -296,6 +296,8 @@ jobs:
     # 这些只在对应套件被选中时才有意义；运行器从启动环境把它们传给宿主，
     # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。
     env:
+      # 行情缓存落在工作区里，交给 actions/cache 跨次保留；套件之间按 id 分开。
+      DSH_E2E_CACHE_DIR: ${{ github.workspace }}/.e2e-cache
       FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
       # TuShare 的 provider 故事在 e2e/integrations 里;没有这个 secret 时它自己跳过。
       # 另外还要 TUSHARE_E2E=1:Token 存在不等于账户有接口权限(2000 积分)。
@@ -332,6 +334,20 @@ jobs:
       # lockfile 与清单不一致时必须红，而不是悄悄改 lockfile。
       - name: 安装依赖
         run: pnpm install --frozen-lockfile --prefer-offline
+
+      # 有行情缓存就不再每次重下目录/历史 K 线；周粒度做 key，同一周内命中同一份，
+      # 跨周靠 restore-keys 接上。保存是 actions/cache 的 post 步骤，只有成功才存。
+      - name: 本周缓存键
+        id: cache-week
+        run: echo "week=$(date -u +%G%V)" >> "$GITHUB_OUTPUT"
+
+      - name: 缓存行情（${{ matrix.id }}）
+        uses: actions/cache@v6
+        with:
+          path: .e2e-cache
+          key: e2e-market-${{ matrix.id }}-${{ steps.cache-week.outputs.week }}
+          restore-keys: |
+            e2e-market-${{ matrix.id }}-
 
       # 宿主从公开 npm 装；`dsh plugin` 需要 PATH 上有 pnpm（上一步已提供）。
       # 与 dsh-git 的部署测试一致用 `@next`：CLI 与 bundle 都对齐到同一 tag。
