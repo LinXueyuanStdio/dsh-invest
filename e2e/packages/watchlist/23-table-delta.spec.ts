@@ -33,9 +33,33 @@ const CACHED_PORTFOLIOS = [
   },
 ];
 
+/** mux 帧的形状：持仓带嵌套 instrument（与 cache 的扁平形状不同）。 */
+const WIRE_PORTFOLIOS = [
+  {
+    id: 'acct:cached',
+    label: 'Cached · Main',
+    scope: { kind: 'account', accountId: 'cached' },
+    asOf: 1,
+    positions: [
+      {
+        instrument: { venue: 'binance', market: 'spot', ticker: 'BTCUSDT' },
+        qty: 0.1,
+        avgPrice: 60_000,
+        markPrice: 65_000,
+        notional: 6_500,
+        unrealizedPnl: 500,
+        weight: 1,
+      },
+    ],
+    exposure: { net: 6_500, gross: 6_500 },
+    realizedPnl: 0,
+    unrealizedPnl: 500,
+  },
+];
+
 const CACHED_QUOTE = {
-  // 与条目 { venue: 'binance', ticker: 'BTCUSDT' } 的 instrumentRefKey 对齐。
-  key: 'binance\u0000\u0000BTCUSDT',
+  // 持仓行继承组合的 marketType（spot），键要带市场段才对得上。
+  key: 'binance\u0000spot\u0000BTCUSDT',
   venue: 'binance',
   ticker: 'BTCUSDT',
   name: 'BTC / USDT',
@@ -114,6 +138,11 @@ test.describe('US-23 表格增量与单元格缓存', () => {
   test('缓存先画价格单元格，行情/组合增量逐格更新', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     const mock = await mockStreams(page);
+    // 可见列带 spark 时 store 会补一次 HTTP 快照；它打到真宿主会把缓存价覆盖掉。
+    // 这条故事要证明「只有缓存也能先画」，让那次快照返回空。
+    await page.route('**/watchlist/quotes*', async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, quotes: [] }) });
+    });
 
     await openChart(page);
     await seedWatchlist(page, {
@@ -133,6 +162,8 @@ test.describe('US-23 表格增量与单元格缓存', () => {
         at: Date.now(),
       }));
     }, { key, portfolios: CACHED_PORTFOLIOS, quote: CACHED_QUOTE });
+    // 表面可能在页面加载时就建好了；重载一次保证它从这份缓存起步。
+    await page.reload({ waitUntil: 'domcontentloaded' });
 
     const panel = await openWatchlist(page);
     const positionsTab = panel.getByTestId('group-tab-positions');
@@ -154,18 +185,17 @@ test.describe('US-23 表格增量与单元格缓存', () => {
     await page.screenshot({ path: testInfo.outputPath('us23-delta-cells.png'), fullPage: true });
 
     // 组合增量：同一组合改名并加一行，表格按行更新。
-    mock.pushPortfolios({ portfolios: CACHED_PORTFOLIOS, failures: [], seq: 0 });
+    mock.pushPortfolios({ portfolios: WIRE_PORTFOLIOS, failures: [], seq: 0 });
     await expect(body).toContainText('Cached · Main');
     mock.pushPortfolios({
       delta: {
         upsert: [{
-          ...CACHED_PORTFOLIOS[0],
+          ...WIRE_PORTFOLIOS[0],
           label: 'Live · Main',
           positions: [
-            ...CACHED_PORTFOLIOS[0]!.positions,
+            ...WIRE_PORTFOLIOS[0]!.positions,
             {
-              venue: 'binance',
-              ticker: 'ETH/USDT',
+              instrument: { venue: 'binance', market: 'spot', ticker: 'ETH/USDT' },
               qty: 1,
               avgPrice: 3_000,
               markPrice: 3_100,

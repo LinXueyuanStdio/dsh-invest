@@ -43,7 +43,7 @@ const FRESH = {
       cash: 4_000,
       equity: 10_000,
       positions: [
-        { venue: 'binance', market: 'spot', ticker: 'ETHUSDT', qty: 1, avgPrice: 3_000, markPrice: 3_100, notional: 3_100, unrealizedPnl: 100, weight: 1 },
+        { instrument: { venue: 'binance', market: 'spot', ticker: 'ETHUSDT' }, qty: 1, avgPrice: 3_000, markPrice: 3_100, notional: 3_100, unrealizedPnl: 100, weight: 1 },
       ],
       exposure: { net: 3_100, gross: 3_100 },
       realizedPnl: 0,
@@ -83,7 +83,8 @@ test.describe('US-22 持仓页签先画缓存', () => {
     await expect(panel).not.toContainText(/正在读取持仓|Loading positions/);
     await page.screenshot({ path: testInfo.outputPath('us22-positions-cached.png'), fullPage: true });
 
-    // 首帧到达后覆盖缓存，不需要刷新页面。
+    // 首帧到达后覆盖缓存，不需要刷新页面。订阅是挂载后的异步动作，先等它真的连上。
+    await expect.poll(() => mock.subscribes(), { timeout: 20_000 }).toBeGreaterThan(0);
     mock.push();
     await expect(body).toContainText('Live · Demo', { timeout: 20_000 });
     await expect(body).toContainText('ETH');

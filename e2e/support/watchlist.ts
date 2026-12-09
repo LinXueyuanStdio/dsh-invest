@@ -69,16 +69,16 @@ export async function columnIds(page: Page): Promise<string[]> {
 }
 
 /** 某一行在表格里的下标（读屏表的 data-testid 里带着）。 */
-export async function rowIndexOf(page: Page, text: string): Promise<number> {
+export async function rowIndexOf(page: Page, text: string | RegExp): Promise<number> {
   const cell = gridRows(page).filter({ hasText: text }).first().locator('[data-testid^="glide-cell-"]').first();
   const id = await cell.getAttribute('data-testid');
   const index = Number(id?.slice(id.lastIndexOf('-') + 1));
-  if (!Number.isFinite(index)) throw new Error(`找不到含「${text}」的行`);
+  if (!Number.isFinite(index)) throw new Error(`找不到含「${String(text)}」的行`);
   return index;
 }
 
 /** 一行票的读屏文本（用于断言内容/顺序）。 */
-export function rowOf(page: Page, text: string): Locator {
+export function rowOf(page: Page, text: string | RegExp): Locator {
   return gridRows(page).filter({ hasText: text }).first();
 }
 
@@ -162,18 +162,18 @@ export async function clickRowAt(page: Page, panel: Locator, index: number): Pro
 }
 
 /** 点一行（按文本找行号后落到 canvas 上）。 */
-export async function clickRow(page: Page, text: string): Promise<void> {
+export async function clickRow(page: Page, text: string | RegExp): Promise<void> {
   await clickRowIn(page, surface(page), text);
 }
 
 /** 在指定的自选面里点一行（工作台窗口与 tab 可能同时存在）。 */
-export async function clickRowIn(page: Page, panel: Locator, text: string): Promise<void> {
+export async function clickRowIn(page: Page, panel: Locator, text: string | RegExp): Promise<void> {
   const table = panel.getByTestId('watchlist-grid').last();
   const cell = table.locator('table[role="grid"] tbody tr').filter({ hasText: text }).first()
     .locator('[data-testid^="glide-cell-"]').first();
   const id = await cell.getAttribute('data-testid');
   const index = Number(id?.slice(id.lastIndexOf('-') + 1));
-  if (!Number.isFinite(index)) throw new Error(`找不到含「${text}」的行`);
+  if (!Number.isFinite(index)) throw new Error(`找不到含「${String(text)}」的行`);
   const canvas = table.locator('canvas[data-testid="data-grid-canvas"]').first();
   const box = await canvas.boundingBox();
   if (box === null) throw new Error('自选表 canvas 不可见');

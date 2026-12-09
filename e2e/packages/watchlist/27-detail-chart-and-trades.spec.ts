@@ -26,7 +26,8 @@ test.describe('US-27 详情首屏与逐笔', () => {
     await expect(rowOf(page, 'BTC/USDT')).toHaveCount(1, { timeout: 20_000 });
 
     for (const ticker of ['BTC/USDT', 'ANT/USDT:USDT', '600519']) {
-      await clickRow(page, ticker);
+      // 目录名解析后 A 股行只读得出「贵州茅台」，代码那行在 canvas 里不进无障碍文本。
+      await clickRow(page, ticker === '600519' ? /600519|贵州茅台/ : ticker);
       const detail = page.getByTestId('instrument-detail-page').last();
       await expect(detail).toBeVisible({ timeout: 25_000 });
       // 宽屏分栏的出口是关闭详情，不是被隐藏的返回箭头。

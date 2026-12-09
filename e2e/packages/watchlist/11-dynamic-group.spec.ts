@@ -105,6 +105,8 @@ test.describe('US-11 动态分组入口', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       // 入场动画结束再截图,否则 120ms 的淡入会把底页内容透出来。
       await expect(stack).toHaveCSS('opacity', '1');
+      // 淡入和横向入场同时跑；等位移也归零，否则滚动宽度的测量会读到残差。
+      await page.waitForTimeout(250);
       await page.screenshot({ path: testInfo.outputPath('us11-dynamic-page-390.png') });
 
       // 滚到底:运行设置与主操作都完整露出来,页面本身不横向溢出。

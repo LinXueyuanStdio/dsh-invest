@@ -77,7 +77,7 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await dialog.getByTestId('batch-manual-add').click();
 
     // 行情是异步的：先等表格行出现真实价格，再关弹窗。
-    const row = rowOf(page, '600519');
+    const row = rowOf(page, /600519|贵州茅台/);
     await expect(row).toContainText(/[\d,]+\.[\d]{2}/, { timeout: 30_000 });
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
