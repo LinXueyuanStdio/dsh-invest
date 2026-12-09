@@ -507,6 +507,67 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     expect(fake.last().stopped).toBe(true);
   });
 
+  it('报价流报的错在下一帧报价到达后消失', async () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(rowsOf('cn:0'));
+    await vi.advanceTimersByTimeAsync(300);
+    fake.last().onError!({ code: 'upstream-error', message: '所有报价源都没有返回这批标的' });
+    expect(store.getSnapshot().error?.message).toBe('所有报价源都没有返回这批标的');
+    fake.last().onQuotes([{ ...quoteOf('cn:0', 7) }]);
+    expect(store.getSnapshot().error).toBeUndefined();
+    store.dispose();
+  });
+
+  it('订阅首帧就报错 → 退回 HTTP 轮询,错误随报价消失', async () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const target = fakeApi();
+    const { store } = makeStore({ api: target, quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(rowsOf('cn:0'));
+    await vi.advanceTimersByTimeAsync(300);
+    const first = fake.last();
+    first.onError!({ code: 'upstream-error', message: '所有报价源都没有返回这批标的' });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(first.stopped).toBe(true);
+    expect(target.state.quoteCalls.length).toBeGreaterThan(0);
+    expect(store.getSnapshot().error).toBeUndefined();
+    store.dispose();
+  });
+
+  it('报价流报的错,一帧增量也能清掉', async () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(rowsOf('cn:0'));
+    await vi.advanceTimersByTimeAsync(300);
+    fake.last().onQuotes([{ ...quoteOf('cn:0', 7) }]);
+    fake.last().onError!({ code: 'upstream-error', message: '所有报价源都没有返回这批标的' });
+    expect(store.getSnapshot().error?.code).toBe('upstream-error');
+    fake.last().onDelta!({ upsert: [], base: 0, seq: 1 });
+    expect(store.getSnapshot().error).toBeUndefined();
+    store.dispose();
+  });
+
+  it('文档读不到的错误不会被报价帧清掉', async () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const target = fakeApi();
+    target.state.readResult = { ok: false, code: 'invalid', message: '文件坏了', retryable: true };
+    const { store } = makeStore({ api: target, quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(rowsOf('cn:0'));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(store.getSnapshot().error?.code).toBe('invalid');
+    fake.last().onQuotes([{ ...quoteOf('cn:0', 7) }]);
+    expect(store.getSnapshot().error?.code).toBe('invalid');
+    store.dispose();
+  });
+
   it('慢字段的 HTTP 快照不重置增量序号：不会把下一帧 delta 误判成漏帧', async () => {
     vi.useFakeTimers();
     const fake = fakeStream();

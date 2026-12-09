@@ -292,16 +292,26 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   /** 两个 setter 合进一次重订，避免同一帧里连开两条上游。 */
   let syncScheduled = false;
   let quotesSignature = '';
+  /** HTTP 回退的轮询身份;同一窗口不重启节奏。 */
+  let quotesFallbackKey = '';
+  let fallbackActive = false;
   /*
    * 行情 Map **每次合并都换新引用**:Grid 的更新 effect 按引用比较 props,
    * 原地 set 会让「窗口先挂载、行情后到」的那一帧永远停在 `—`。
    */
   let quotes: ReadonlyMap<string, WatchlistQuote> = new Map();
-  /** 上一帧报价的时刻（`0` = 还没收到过）；只用来算实测间隔。 */
   const cacheKey = options.cacheKey ?? scope;
   const quotesKey = options.quotesCacheKey ?? cacheKey;
   const seededDocument = cache.document(cacheKey);
   const seededQuotes = cache.quotes(quotesKey);
+  /**
+   * `snapshot.error` 是不是报价面的:报价帧一到就消掉。
+   *
+   * 文档错误不能这样清 —— 自选文档读失败时行情照常在推,但用户要看到的仍是
+   * 「文档读不到」。
+   */
+  let quoteError = false;
+  /** 上一帧报价的时刻（`0` = 还没收到过）；只用来算实测间隔。 */
   let lastQuoteAt = 0;
   /** 行情增量上一帧的 seq；undefined = 还没有完整帧。 */
   let lastQuoteSeq: number | undefined;
@@ -367,6 +377,19 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       clearTimer(quotesTimer);
       quotesTimer = undefined;
     }
+  };
+
+  /** HTTP 回退的节奏:先补一次,之后按 refreshSec 轮。 */
+  const startFallbackPoll = (): void => {
+    stopQuotesTimer();
+    const poll = (): void => {
+      if (disposed || !visible || quotesOnStream()) return;
+      void fetchQuotes(true).finally(() => {
+        if (disposed || !visible || quotesOnStream()) return;
+        quotesTimer = setTimer(poll, refreshSec * 1000);
+      });
+    };
+    quotesTimer = setTimer(poll, QUOTES_DEBOUNCE_MS);
   };
 
   /** 把行/字段变化合并成一次 syncQuotes。 */
@@ -440,6 +463,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
         || snapshot.error !== undefined
         || snapshot.refreshing;
       if (changed) {
+        quoteError = false;
         commit({
           status: 'ready',
           document: sameContent ? previous : fresh,
@@ -467,6 +491,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     latestRevision = frame.revision;
     hydrated = true;
     cache.rememberDocument(cacheKey, { document: next, revision: next.revision, source: frame.source });
+    quoteError = false;
     commit({
       status: 'ready',
       document: next,
@@ -563,6 +588,8 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     if (lastQuoteSeq === undefined) lastQuoteSeq = 0;
     const gapMs = lastQuoteAt === 0 ? undefined : at - lastQuoteAt;
     lastQuoteAt = at;
+    const recovered = quoteError;
+    quoteError = false;
     const next = new Map(quotes);
     for (const quote of incoming) next.set(quote.key, keepSlowFields(quote, quotes.get(quote.key)));
     quotes = boundQuotes(next);
@@ -571,9 +598,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       lastUpdated: at,
       ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
       stale: incoming.some((quote) => quote.stale),
-      ...(snapshot.error?.code === 'quote-failed' || snapshot.error?.code === 'quote-source-missing'
-        ? { error: undefined }
-        : {}),
+      ...(recovered ? { error: undefined } : {}),
     });
   };
 
@@ -593,13 +618,16 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const at = now();
     const gapMs = lastQuoteAt === 0 ? undefined : at - lastQuoteAt;
     lastQuoteAt = at;
+    const recovered = quoteError;
+    quoteError = false;
     if (delta.upsert.length === 0) {
       // 空帧只推进新鲜度时钟；一秒内的连续空帧合并成一次，避免整页反复重画。
-      if (at - lastEmptyCommitAt < 1_000) return;
+      if (at - lastEmptyCommitAt < 1_000 && !recovered) return;
       lastEmptyCommitAt = at;
       commit({
         lastUpdated: at,
         ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
+        ...(recovered ? { error: undefined } : {}),
       });
       return;
     }
@@ -611,6 +639,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       lastUpdated: at,
       ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
       stale: [...next.values()].some((quote) => quote.stale),
+      ...(recovered ? { error: undefined } : {}),
     });
   };
 
@@ -688,14 +717,25 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const fields = [...new Set(visibleFields)].sort();
     const fallback = stream === undefined || quotesStreamUnavailable || quotesStreamDown;
     if (fallback) {
+      /*
+       * 退回 HTTP 时自己排节奏:文档有变更推送时 `schedule()` 不会跑,只发一次
+       * 快照的话价格就停在那一刻。同一窗口不重启(重复的 setQuotesVisible 很常见)。
+       */
+      const fallbackKey = [
+        String(refreshSec),
+        scope,
+        rows.map((row) => instrumentRefKey(row)).join(','),
+        fields.join(','),
+      ].join('\u0000');
+      if (fallbackActive && quotesFallbackKey === fallbackKey) return;
+      fallbackActive = true;
+      quotesFallbackKey = fallbackKey;
       stopQuotes();
-      stopQuotesTimer();
-      quotesTimer = setTimer(() => {
-        quotesTimer = undefined;
-        void fetchQuotes();
-      }, QUOTES_DEBOUNCE_MS);
+      startFallbackPoll();
       return;
     }
+    fallbackActive = false;
+    quotesFallbackKey = '';
     const key = [
       String(refreshSec),
       scope,
@@ -709,13 +749,31 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
      * 每个窗口补一次 HTTP 快照，推送帧继续负责价格；不是轮询。
      */
     if (fields.includes('spark')) void fetchQuotes(false, true);
+    /** 这条订阅有没有交过帧:首个帧之前的报错等于「推送面给不出价格」。 */
+    let delivered = false;
+    let failedBeforeFirst = false;
     const stop = stream.subscribe(
       { rows, fields, refreshSec },
-      (incoming) => { if (!disposed) applyQuotes(incoming); },
+      (incoming) => { delivered = true; if (!disposed) applyQuotes(incoming); },
       (error) => {
         if (disposed) return;
         // 行情失败不该把已有文档压成 error：表继续显示，状态行说明行情不可用。
+        quoteError = true;
         commit({ error: { code: error.code, message: error.message, retryable: true }, stale: true });
+        if (delivered) return;
+        /*
+         * 首帧就失败 = 这条推送链路供不了数。退回 HTTP 轮询(与连接层 down 同一条
+         * 路):HTTP 批量报价本身能取到价格与 spark,不该让「所有报价源都没有返回」
+         * 一直挂在状态行上。
+         */
+        if (stopQuotesStream === undefined) {
+          // 订阅句柄还没交回来:等 subscribe 返回后再收尾。
+          failedBeforeFirst = true;
+          return;
+        }
+        quotesStreamDown = true;
+        stopQuotes();
+        syncQuotes();
       },
       (status) => {
         if (disposed) return;
@@ -725,10 +783,16 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
         stopQuotes();
         syncQuotes();
       },
-      (delta) => { if (!disposed) applyQuotesDelta(delta); },
+      (delta) => { delivered = true; if (!disposed) applyQuotesDelta(delta); },
     );
     if (stop === undefined) {
       quotesStreamUnavailable = true;
+      syncQuotes();
+      return;
+    }
+    if (failedBeforeFirst) {
+      quotesStreamDown = true;
+      stop();
       syncQuotes();
       return;
     }
@@ -758,6 +822,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     if (disposed) return;
     if (!result.ok) {
       // 行情失败不该把已有文档压成 error:表继续显示,状态行说明行情不可用。
+      quoteError = true;
       commit({
         error: { code: result.code, message: result.message, retryable: true },
         stale: true,
@@ -780,6 +845,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       const result = await options.api.read(scope);
       if (disposed) return;
       if (!result.ok) {
+        quoteError = false;
         commit({
           status: snapshot.document === undefined ? 'unavailable' : 'ready',
           error: { code: result.code, message: result.message, retryable: result.retryable },
@@ -815,6 +881,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
         || snapshot.error !== undefined
         || snapshot.refreshing;
       if (changed) {
+        quoteError = false;
         commit({
           status: 'ready',
           document: sameContent ? previous : fresh,
@@ -861,6 +928,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const result = await options.api.write(scope, { baseRevision: latestRevision, ...body });
     if (disposed) return false;
     if (!result.ok) {
+      quoteError = false;
       commit({
         refreshing: false,
         error: { code: result.code, message: result.message, retryable: result.code !== 'stale-revision' },
@@ -873,6 +941,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       revision: result.document.revision,
       source: 'file',
     });
+    quoteError = false;
     commit({
       status: 'ready',
       document: result.document,
@@ -897,6 +966,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       if (!next) {
         stopTimer();
         stopQuotesTimer();
+        fallbackActive = false;
         // 不可见 = 停表也退订：宿主的宽限期会自己收掉上游。
         stopQuotes();
         stopChanges();
