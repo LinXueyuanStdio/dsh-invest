@@ -562,6 +562,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       ...incoming,
       ...(incoming.spark === undefined && previous.spark !== undefined ? { spark: previous.spark } : {}),
       ...(incoming.sparkAverage === undefined && previous.sparkAverage !== undefined ? { sparkAverage: previous.sparkAverage } : {}),
+      ...(incoming.sparkTimes === undefined && previous.sparkTimes !== undefined ? { sparkTimes: previous.sparkTimes } : {}),
       ...(incoming.sparkAxis === undefined && previous.sparkAxis !== undefined ? { sparkAxis: previous.sparkAxis } : {}),
     };
   };

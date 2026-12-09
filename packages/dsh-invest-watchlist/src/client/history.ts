@@ -6,8 +6,8 @@
  * `spark`/`sparkAverage` 摘掉，重开时再从这里异步水合回来。
  *
  * 键用报价行自带的 venue/ticker，`timeframe: '1m'`、`session: 'spark'`；
- * 没有逐点时间，按 `asOf` 向前推 1 分钟（渲染只关心值的顺序）。每次写覆盖整条
- * 窗口 —— spark 是「最近一窗」，不是可追加的历史。
+ * 点时间优先用 `sparkTimes`（真实 bar 时间），老载荷没有时才按 `asOf` 向前推。
+ * 每次写覆盖整条窗口 —— spark 是「最近一窗」，不是可追加的历史。
  *
  * @module dsh-invest-watchlist/client/history
  */
@@ -60,9 +60,11 @@ function pointsOf(quote: WatchlistQuote): readonly { time: number; value: number
   const values = quote.spark;
   if (values === undefined || values.length < 2) return [];
   const average = quote.sparkAverage;
+  const times = quote.sparkTimes;
   const start = quote.asOf - (values.length - 1) * MINUTE;
   return values.map((value, index) => ({
-    time: start + index * MINUTE,
+    // 有真实 bar 时间就用它;老载荷没有时才按 1 分钟往回推。
+    time: times?.[index] ?? start + index * MINUTE,
     value,
     ...(average !== undefined && average.length === values.length && Number.isFinite(average[index])
       ? { average: average[index]! }
@@ -83,10 +85,12 @@ export function rememberSparks(quotes: readonly WatchlistQuote[]): void {
   }
 }
 
-/** 行情落盘前摘掉 spark/average：持久副本只在历史库。 */
+/** 行情落盘前摘掉 spark/average/times：持久副本只在历史库。 */
 export function stripSpark(quote: WatchlistQuote): WatchlistQuote {
-  if (quote.spark === undefined && quote.sparkAverage === undefined) return quote;
-  const { spark: _spark, sparkAverage: _average, ...rest } = quote;
+  if (quote.spark === undefined && quote.sparkAverage === undefined && quote.sparkTimes === undefined) {
+    return quote;
+  }
+  const { spark: _spark, sparkAverage: _average, sparkTimes: _times, ...rest } = quote;
   return rest;
 }
 
@@ -120,12 +124,14 @@ export async function hydrateSparks(quotes: readonly WatchlistQuote[]): Promise<
       continue;
     }
     const spark = points.map((point) => point.value);
+    const sparkTimes = points.map((point) => point.time);
     const average = points.every((point) => point.average !== undefined)
       ? points.map((point) => point.average!)
       : undefined;
     out.push({
       ...quote,
       spark,
+      sparkTimes,
       ...(average === undefined ? {} : { sparkAverage: average }),
     });
   }

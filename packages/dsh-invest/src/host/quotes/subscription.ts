@@ -135,16 +135,23 @@ export function sameQuoteForTable(a: WatchlistQuote, b: WatchlistQuote): boolean
     && a.asOf === b.asOf
     && a.stale === b.stale
     && sameList(a.spark, b.spark)
-    && sameAxis(a.sparkAxis, b.sparkAxis)
+    && sameList(a.sparkTimes, b.sparkTimes)
+    && sameWindows(a.sparkAxis?.windows, b.sparkAxis?.windows)
     && sameMap(a.cells, b.cells)
     && sameMap(a.fieldAsOf, b.fieldAsOf);
 }
 
-/** 分时横轴:两个数,比 spark 本身便宜得多。 */
-function sameAxis(a: WatchlistQuote['sparkAxis'], b: WatchlistQuote['sparkAxis']): boolean {
+/** 分时横轴的交易窗口:两段数,比 spark 本身便宜得多。 */
+function sameWindows(
+  a: NonNullable<WatchlistQuote['sparkAxis']>['windows'] | undefined,
+  b: NonNullable<WatchlistQuote['sparkAxis']>['windows'] | undefined,
+): boolean {
   if (a === b) return true;
-  if (a === undefined || b === undefined) return false;
-  return a.start === b.start && a.minutes === b.minutes;
+  if (a === undefined || b === undefined || a.length !== b.length) return false;
+  return a.every(([start, end], index) => {
+    const other = b[index];
+    return other !== undefined && start === other[0] && end === other[1];
+  });
 }
 
 function sameList(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {

@@ -19,7 +19,7 @@ import type {
 } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
 import { displayNameOf, quoteStatusKey, quoteStatusOf } from '../query.ts';
-import { formatCompact, formatPrice, formatSigned } from '../grid.ts';
+import { formatCompact, formatPrice, formatSigned, sparkXsOf } from '../grid.ts';
 
 /** props。 */
 export interface DetailPanelProps {
@@ -124,7 +124,7 @@ function overviewRows(
 function IntradayChart(props: {
   readonly values: readonly number[];
   readonly up: boolean;
-  readonly axis?: { readonly start: number; readonly minutes: number };
+  readonly xs?: readonly number[];
   readonly t: Translate;
 }): ReactElement {
   if (props.values.length < 2) {
@@ -139,11 +139,11 @@ function IntradayChart(props: {
   const span = max - min || 1;
   const width = 320;
   const height = 72;
-  // 有横轴时按交易时段摆点:盘中只占左边一段,右边留白。
-  const axis = props.axis !== undefined && props.axis.minutes > 1 ? props.axis : undefined;
+  // 有横坐标时按点的时间摆点:盘中只占左边一段,右边留白。
   const xAt = (index: number): number => {
-    if (axis === undefined) return (index / (props.values.length - 1)) * width;
-    return Math.min(1, Math.max(0, (axis.start + index) / (axis.minutes - 1))) * width;
+    const ratio = props.xs?.[index];
+    if (ratio === undefined) return (index / (props.values.length - 1)) * width;
+    return Math.min(1, Math.max(0, ratio)) * width;
   };
   const points = props.values.map((value, index) =>
     `${xAt(index).toFixed(1)},${(height - ((value - min) / span) * height).toFixed(1)}`).join(' ');
@@ -289,10 +289,11 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
         createElement('span', { className: 'dsh-invest-watchlist-detail-label' }, row.label),
         createElement('span', { className: 'dsh-invest-watchlist-detail-value' }, row.value)))));
   } else if (current === INTRADAY) {
+    const xs = quote === undefined ? undefined : sparkXsOf(quote.sparkTimes, quote.sparkAxis?.windows);
     body = createElement(IntradayChart, {
       values: quote?.spark ?? [],
       up: (quote?.pct ?? 0) >= 0,
-      ...(quote?.sparkAxis === undefined ? {} : { axis: quote.sparkAxis }),
+      ...(xs === undefined ? {} : { xs }),
       t,
     });
   } else if (current === DAILY) {

@@ -29,11 +29,11 @@ export interface SparkOptions {
   /** 均价线(与 values 同长);缺省不画。 */
   readonly average?: readonly number[];
   /**
-   * 横轴:首点距开盘的分钟数与本场连续竞价分钟数。
+   * 每个点的横坐标比例(0..1),由分时时间与本场交易窗口算出。
    *
-   * 给了它,盘中只画「开盘到此刻」那一段,右边留白;缺省按点数铺满。
+   * 给了它,盘中只占「开盘到此刻」,右边留白;缺省按点数铺满。
    */
-  readonly axis?: { readonly start: number; readonly minutes: number };
+  readonly xs?: readonly number[];
   /** 线下面积;缺省画。 */
   readonly area?: boolean;
 }
@@ -73,14 +73,10 @@ export function sparkDataUri(
     }
   }
   const span = max - min || 1;
-  const axis = options.axis !== undefined && options.axis.minutes > 1 ? options.axis : undefined;
-  /*
-   * 有横轴时 x 由「第几分钟 / 本场分钟数」定,盘中右边自然留白;没有就按点数铺满。
-   * 分母用 minutes-1,全天最后一根才落在右边缘,而不是差 1 分钟。
-   */
+  const xs = options.xs !== undefined && options.xs.length === values.length ? options.xs : undefined;
   const xOf = (index: number): number => {
-    if (axis === undefined) return (index / (values.length - 1)) * width;
-    const ratio = (axis.start + index) / (axis.minutes - 1);
+    const ratio = xs?.[index];
+    if (ratio === undefined) return (index / (values.length - 1)) * width;
     return Math.min(1, Math.max(0, ratio)) * width;
   };
   const points = values.map((value, index) => {
@@ -114,6 +110,38 @@ export function sparkDataUri(
   return 'url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '")';
 }
 
+/**
+ * 分时点在本场里的横坐标比例(0..1)。
+ *
+ * 按点的真实时间落进绝对交易窗口:午休、收盘集合竞价、上游缺分钟都不会被
+ * 「按点数平均」摊平。窗口之外的点夹到两端。
+ * @param times - 与 `spark` 同长的点时间(epoch ms)。
+ * @param windows - 升序、半开的交易窗口。
+ * @returns 与 times 等长的比例;缺数据时 undefined。
+ */
+export function sparkXsOf(
+  times: readonly number[] | undefined,
+  windows: ReadonlyArray<readonly [number, number]> | undefined,
+): number[] | undefined {
+  if (times === undefined || windows === undefined || windows.length === 0 || times.length < 2) {
+    return undefined;
+  }
+  const total = windows.reduce((sum, [start, end]) => sum + Math.max(0, end - start), 0);
+  if (!(total > 0)) return undefined;
+  return times.map((time) => {
+    let elapsed = 0;
+    for (const [start, end] of windows) {
+      if (time >= end) {
+        elapsed += end - start;
+        continue;
+      }
+      if (time > start) elapsed += time - start;
+      break;
+    }
+    return Math.min(1, Math.max(0, elapsed / total));
+  });
+}
+
 /** 一条报价的走势图宽度(与 `.dsh-invest-watchlist-add-spark` 的盒子一致)。 */
 const QUOTE_SPARK_WIDTH = 96;
 
@@ -122,26 +150,27 @@ const QUOTE_SPARK_WIDTH = 96;
  *
  * 涨跌按分时首尾价定(报价的 `pct` 是相对前收的,两者在跳空开盘时会打架);
  * 配色跟随全局涨跌配色,所以 Intl 部署里不会出现「红色上涨的单元格 + 绿色上涨的
- * 走势」。均价线只在宿主给得出时画(1 分钟线那条路径);横轴来自报价的
- * `sparkAxis`,盘中只占「开盘到此刻」那一段。
+ * 走势」。均价线只在宿主给得出时画(1 分钟线那条路径);横坐标按报价的
+ * `sparkTimes` 与本场 `sparkAxis.windows` 算,盘中只占「开盘到此刻」。
  *
- * @param quote - 带 `spark` / `sparkAverage` / `sparkAxis` 的报价。
+ * @param quote - 带 `spark` / `sparkAverage` / `sparkTimes` / `sparkAxis` 的报价。
  * @param options - 宽高;缺省 96×26。
  * @returns data URI;没有分时或点数不足时 undefined。
  */
 export function quoteSparkUri(
-  quote: Pick<WatchlistQuote, 'spark' | 'sparkAverage' | 'sparkAxis'> | undefined,
+  quote: Pick<WatchlistQuote, 'spark' | 'sparkAverage' | 'sparkTimes' | 'sparkAxis'> | undefined,
   options: { readonly width?: number; readonly height?: number } = {},
 ): string | undefined {
   const values = quote?.spark;
   if (values === undefined || values.length < 2) return undefined;
   const up = (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
+  const xs = sparkXsOf(quote?.sparkTimes, quote?.sparkAxis?.windows);
   return sparkDataUri(values, up, {
     width: options.width ?? QUOTE_SPARK_WIDTH,
     height: options.height ?? 26,
     palette: upDownColorsOf(),
     area: false,
     ...(quote?.sparkAverage === undefined ? {} : { average: quote.sparkAverage }),
-    ...(quote?.sparkAxis === undefined ? {} : { axis: quote.sparkAxis }),
+    ...(xs === undefined ? {} : { xs }),
   });
 }
