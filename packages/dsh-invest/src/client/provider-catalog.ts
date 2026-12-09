@@ -70,7 +70,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 45 个数据源。 */
+/** 47 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -122,6 +122,28 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '深交所 ETF 目录与日线，另给 ETF 份额与官方交易日历。', en: 'SZSE ETF directory and daily bars, plus ETF shares and the official trading calendar.' },
     coverage: { zh: '深交所 ETF；日线（周 / 月由日线聚合）；ETF 份额；官方整月交易日历', en: 'SZSE ETFs; daily bars (weekly/monthly aggregated); ETF shares; official month trading calendar' },
     docs: `${REPO}/integrations/dsh-invest-provider-szse`,
+  },
+  {
+    package: 'dsh-invest-provider-klineshare',
+    title: { zh: 'KlineShare A 股 / ETF', en: 'KlineShare A-shares / ETFs' },
+    group: 'a-share',
+    order: 45,
+    chips: ['quote', 'catalog', 'snapshot'],
+    summary: { zh: 'KlineShare 的 A 股与 ETF 目录、实时行情、多周期 K 线与个股 Tick 推送；需 API Key。', en: 'KlineShare A-share and ETF directory, real-time quotes, multi-timeframe bars and stock tick push; API key required.' },
+    coverage: { zh: '沪深京 A 股与沪深 ETF；目录、实时报价、1 / 5 / 15 / 30 / 60 分钟与日 / 周 / 月 K 线；个股 Tick WebSocket', en: 'Shanghai/Shenzhen/Beijing A-shares and Shanghai/Shenzhen ETFs; directory, real-time quotes, 1/5/15/30/60-minute and daily/weekly/monthly bars; stock tick WebSocket' },
+    docs: 'https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-klineshare',
+    configurable: true,
+  },
+  {
+    package: 'dsh-invest-provider-tickdb',
+    title: { zh: 'TickDB A 股', en: 'TickDB A-shares' },
+    group: 'a-share',
+    order: 46,
+    chips: ['quote', 'catalog', 'snapshot'],
+    summary: { zh: 'TickDB 的 A 股目录、实时行情、多周期 K 线与A 股 Tick 推送；需 API Key。', en: 'TickDB A-share directory, real-time quotes, multi-timeframe bars and full-market tick push; API key required.' },
+    coverage: { zh: '沪深京 A 股；目录、实时报价、1 / 5 / 15 / 30 / 60 分钟与 2 / 4 小时、日 / 周 / 月 K 线；A 股 Tick WebSocket', en: 'Shanghai/Shenzhen/Beijing A-shares; directory, real-time quotes, 1/5/15/30/60-minute, 2/4-hour and daily/weekly/monthly bars; full-market A-share tick WebSocket' },
+    docs: 'https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations/dsh-invest-provider-tickdb',
+    configurable: true,
   },
   {
     package: 'dsh-invest-provider-ths',

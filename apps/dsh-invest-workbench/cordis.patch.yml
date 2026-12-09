@@ -59,6 +59,12 @@
     - id: dsh-invest-provider-szse
       name: dsh-invest-provider-szse
 
+    # ── A 股商业行情:KlineShare / TickDB(API Key;目录 + K 线 + 报价 + Tick)────
+    - id: dsh-invest-provider-klineshare
+      name: dsh-invest-provider-klineshare
+    - id: dsh-invest-provider-tickdb
+      name: dsh-invest-provider-tickdb
+
     # ── 美股:需要自己在插件配置里填凭据引用名(fmp 的 FMP_API_KEY)──────────
     - id: dsh-invest-provider-fmp
       name: dsh-invest-provider-fmp
