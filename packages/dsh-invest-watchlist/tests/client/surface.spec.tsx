@@ -640,8 +640,6 @@ async function openMore(view: ReturnType<typeof mount>): Promise<void> {
 
 /** 「更多」菜单项 → 文案(宿主 Menu 只认 id 与 label,没有 data-action)。 */
 const MORE_ACTION_LABEL: Readonly<Record<string, string>> = {
-  'open-window': DICT_EN['chrome.openWindow'],
-  import: DICT_EN['chrome.import'],
   export: DICT_EN['chrome.export'],
   reset: DICT_EN['chrome.reset'],
 };
@@ -798,7 +796,7 @@ describe('顶栏', () => {
     expect(toolbar).not.toBeUndefined();
     expect(toolbar?.querySelector('input[type="search"]')).not.toBeNull();
     expect(part(view, 'group-tabs')).not.toBeUndefined();
-    // 工具栏里的按钮只剩图标件:导入/导出/重置/在工作台打开 都收进了「更多」。
+    // 工具栏里的按钮只剩图标件:导出/重置 收进了「更多」。
     const labels = [...(toolbar?.querySelectorAll('button') ?? [])].map((one) => one.getAttribute('aria-label'));
     expect(labels).toEqual([
       DICT_EN['filter.title'],
@@ -808,7 +806,7 @@ describe('顶栏', () => {
       DICT_EN['tableSettings.title'],
       DICT_EN['chrome.more'],
     ]);
-    for (const key of ['chrome.import', 'chrome.export', 'chrome.reset', 'chrome.openWindow'] as const) {
+    for (const key of ['chrome.export', 'chrome.reset'] as const) {
       expect(view.query(`[aria-label="${DICT_EN[key]}"]`)).toBeNull();
     }
     view.unmount();
@@ -932,16 +930,20 @@ describe('空详情', () => {
 });
 
 describe('更多菜单', () => {
-  it('四项都在;在工作台打开会调用 openWindow 并收起菜单', async () => {
+  it('只剩列/行模式/筛选/导出/重置', async () => {
     makeFetch();
-    const { view, invest } = render();
+    const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await openMore(view);
-    expect(part(view, 'more-menu')?.querySelectorAll('[role="menuitem"]')).toHaveLength(7);
-    expect(menuItem(view, 'open-window')?.textContent).toBe(DICT_EN['chrome.openWindow']);
-    await click(menuItem(view, 'open-window'));
-    expect(invest.openWindow).toHaveBeenCalled();
-    expect(part(view, 'more-menu')).toBeUndefined();
+    const actions = [...(part(view, 'more-menu')?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+      .map((one) => one.textContent);
+    expect(actions).toEqual([
+      DICT_EN['chrome.columns'],
+      DICT_EN['rowMode.rowMode'],
+      DICT_EN['filter.title'],
+      DICT_EN['chrome.export'],
+      DICT_EN['chrome.reset'],
+    ]);
     view.unmount();
   });
 
@@ -976,13 +978,14 @@ describe('更多菜单', () => {
     view.unmount();
   });
 
-  it('导入:选完文件后整份替换', async () => {
+  it('导入:从分组菜单选完文件后整份替换', async () => {
     const fake = makeFetch();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
-    await openMore(view);
+    await click(part(view, 'group-create'));
     await flush(async () => {
-      menuItem(view, 'import')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      menuItemByText(view, 'group-create-menu', DICT_EN['group.import'])
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await Promise.resolve();
     });
     const input = document.querySelector('input[type="file"]') as HTMLInputElement | null;
@@ -1055,57 +1058,6 @@ describe('更多菜单', () => {
       document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     });
     expect(part(view, 'more-menu')).toBeUndefined();
-    view.unmount();
-  });
-
-  it('核心没有 windowType:菜单里没有「在投资工作台打开」', async () => {
-    makeFetch();
-    const invest = {
-      features: ['watchlist'],
-      openWindow: vi.fn(),
-      setActiveInstrument: vi.fn(),
-      watchlist: { features: [], snapshot: () => ({ columns: [], rowActions: [], detailTabs: [] }), subscribe: () => () => undefined },
-    };
-    const view = mount(createElement(WatchlistSurface, {
-      ctx: { effect: () => undefined } as never,
-      scope: { kind: 'global', workspaceId: null, sessionId: null } as never,
-      visible: true,
-      localeSource: createLocaleSource(),
-      settings: settingsStore(),
-      invest: invest as never,
-    }));
-    await flush(async () => { await Promise.resolve(); });
-    await openMore(view);
-    expect(menuItem(view, 'open-window')).toBeUndefined();
-    expect(button(view, DICT_EN['chrome.openWindow'])).toBeUndefined();
-    view.unmount();
-  });
-
-  it('openWindow 抛错不影响界面', async () => {
-    const fake = makeFetch();
-    fake.setNextRead({
-      ok: true,
-      status: 200,
-      json: async () => ({ document: baseDocument(), revision: 1, source: 'default' }),
-    });
-    const invest = {
-      features: ['windowType', 'watchlist'],
-      openWindow: vi.fn(() => { throw new Error('no layer'); }),
-      setActiveInstrument: vi.fn(),
-      watchlist: { features: [], snapshot: () => ({ columns: [], rowActions: [], detailTabs: [] }), subscribe: () => () => undefined },
-    };
-    const view = mount(createElement(WatchlistSurface, {
-      ctx: { effect: () => undefined } as never,
-      scope: { kind: 'global', workspaceId: null, sessionId: null } as never,
-      visible: true,
-      localeSource: createLocaleSource(),
-      settings: settingsStore(),
-      invest: invest as never,
-    }));
-    await flush(async () => { await Promise.resolve(); });
-    expect(view.query('[data-testid="watchlist-surface"]')).not.toBeNull();
-    await openMore(view);
-    await expect(click(menuItem(view, 'open-window'))).resolves.toBeUndefined();
     view.unmount();
   });
 });
@@ -2188,11 +2140,9 @@ describe('窄表面的列与横向滚动', () => {
     const more = part(view, 'more-menu') as HTMLElement;
     const actions = [...more.querySelectorAll('[role="menuitem"]')].map((one) => one.textContent);
     expect(actions).toEqual([
-      DICT_EN['chrome.openWindow'],
       DICT_EN['chrome.columns'],
       DICT_EN['rowMode.rowMode'],
       DICT_EN['filter.title'],
-      DICT_EN['chrome.import'],
       DICT_EN['chrome.export'],
       DICT_EN['chrome.reset'],
     ]);

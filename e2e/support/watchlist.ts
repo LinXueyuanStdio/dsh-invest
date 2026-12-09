@@ -284,6 +284,40 @@ export async function openWatchlist(page: Page): Promise<Locator> {
   return panel;
 }
 
+/**
+ * 打开第二个自选面：工作台窗口。
+ *
+ * 自选菜单里没有这个入口了，用户路径是输入框的 `/watchlist` 命令（它与快捷键
+ * 走同一个 openWatchlist）。
+ */
+export async function openWatchlistWindow(page: Page): Promise<void> {
+  const composer = page.locator('[data-input-scroll] [contenteditable="true"]').first();
+  await expect(composer).toBeVisible({ timeout: 30_000 });
+  await composer.click();
+  // Lexical 的 contenteditable：`fill` 不保证进编辑器状态。
+  await page.keyboard.insertText('/watchlist');
+  await composer.press('Enter');
+  await expect(page.getByTestId('watchlist-surface')).toHaveCount(2, { timeout: 20_000 });
+}
+
+/**
+ * 导入一份整份自选 JSON（替换，不追加）：分组栏末尾的 `+` → 导入 JSON…。
+ * @param page - 页面。
+ * @param document - 已序列化好的文档。
+ * @param name - 文件名（只影响选择器里显示的名字）。
+ */
+export async function importWatchlistJson(page: Page, document: string, name = 'watchlist.json'): Promise<void> {
+  await surface(page).getByTestId('group-create').click();
+  const chooserPromise = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: /导入 JSON|Import JSON/ }).click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({
+    name,
+    mimeType: 'application/json',
+    buffer: Buffer.from(document),
+  });
+}
+
 /** 清空当前工作区自选，让每个故事从同一状态开始。 */
 export async function resetWatchlist(page: Page): Promise<void> {
   // 直接写一份只含默认分组的空文档:点「重置」走的是同一条写路径,但会受

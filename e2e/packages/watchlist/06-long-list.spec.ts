@@ -1,7 +1,7 @@
 /**
  * 用户故事 6：导入 10,000 条自选，仍然只渲染一屏。
  *
- * 行为轨迹：更多 → 导入 JSON… → 选一份 10k 文件 → 看到 10000 只
+ * 行为轨迹：分组栏 + → 导入 JSON… → 选一份 10k 文件 → 看到 10000 只
  * → 滚到底 → 搜 TST9999 → 只剩一行。
  *
  * canvas 只画可见区域；读屏表也只渲染可见行，所以「渲染了多少行」直接数
@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { gridRows, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
+import { gridRows, importWatchlistJson, openWatchlist, resetWatchlist, surface } from '../../support/watchlist.ts';
 
 test.describe('US-6 一万行长列表', () => {
   test.beforeEach(async ({ page }) => {
@@ -38,15 +38,7 @@ test.describe('US-6 一万行长列表', () => {
     };
 
     const panel = surface(page);
-    await panel.getByRole('button', { name: /更多|More/ }).click();
-    const chooserPromise = page.waitForEvent('filechooser');
-    await page.getByRole('menuitem', { name: /导入 JSON|Import JSON/ }).click();
-    const chooser = await chooserPromise;
-    await chooser.setFiles({
-      name: 'watchlist-10k.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(document)),
-    });
+    await importWatchlistJson(page, JSON.stringify(document), 'watchlist-10k.json');
 
     await expect(panel).toContainText(/10000 行|10000 rows/, { timeout: 60_000 });
 

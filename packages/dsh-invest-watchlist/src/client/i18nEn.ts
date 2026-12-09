@@ -189,8 +189,6 @@ export const DICT_EN = {
 
   'chrome.avg': 'Avg {pct}',
   'chrome.more': 'More',
-  'chrome.openWindow': 'Open in invest workbench',
-  'chrome.import': 'Import JSON…',
   'chrome.export': 'Export JSON',
   'chrome.reset': 'Reset watchlist…',
   'chrome.columns': 'Columns',

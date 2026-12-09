@@ -19,9 +19,9 @@
 | **US-1 打开自选并浏览行情** | 展开右侧栏 → 投资 tab → 左侧导航「自选」→ 输入 `BTCUSDT`/`ETHUSDT` → 添加 → 点行看概览 | 空态、两只行、真实价格/涨跌幅格式、`走势` SVG 面积图、实时/BINANCE、概览前收/开/高/低/量/额、没有“盘口”；`us1-market.png` |
 | **US-2 管理自选** | 加 BTC → 重复添加 → 读提示 → 选中 → Delete → 取消 → Delete → 确认移除 | 重复不产生第二行；删除弹窗出现两次；取消保留、确认后回到空态；`us2-remove-confirm.png` |
 | **US-3 排序 / 列 / 详情** | 加三只 → 点「涨跌幅」表头两次 → 列菜单关/开「走势」→ 显式勾上再取消「24H」→ 选中 → 概览/分时/派生 | `aria-sort` 降序/升序且行序改变；走势列真实消失/回来；24H 列隐藏后价格格仍显示涨幅（合并列读同一行 pct）；派生 tab 文案承认 48 根 1 分钟、没有“盘口”；`us3-detail.png` |
-| **US-4 持久化与工作台** | 加两只 → 刷新页面 → 再看自选 → 更多 → 在投资工作台打开 | 刷新后两行仍在；屏幕上同时有 tab 与窗口两个自选面；`us4-workbench.png` |
+| **US-4 持久化与工作台** | 加两只 → 刷新页面 → 再看自选 → 输入框 `/watchlist` | 刷新后两行仍在；屏幕上同时有 tab 与窗口两个自选面；`us4-workbench.png` |
 | **US-5 窄屏 / 主题 / 语言** | 1024 视口 → 切深色 → 切中文 → 切回英文 → 看表头 | 窄屏出现分组下拉且仍保留「走势」；深色背景不是白底；中文 `名称 / 代码`、`走势` 与英文 `Name / Code`、`Trend` 都真的切换；`us5-narrow.png`/`us5-dark.png`/`us5-chinese.png`/`us5-english.png` |
-| **US-6 一万行长列表** | 更多 → 导入 10k JSON → 滚到底 → 搜 `TST9999` | 元信息 `10000 只`；DOM 行数 `<60`；底部命中最后一只；搜索只剩一行；`us6-10k.png` |
+| **US-6 一万行长列表** | 分组栏 + → 导入 10k JSON → 滚到底 → 搜 `TST9999` | 元信息 `10000 只`；DOM 行数 `<60`；底部命中最后一只；搜索只剩一行；`us6-10k.png` |
 | **US-8 批量加入** | 自选「+」→ 一次输入 BTC/ETH/SOL → 加入 | 一次加入 3 只且都出现在表格；`us8-batch-link.png` |
 | **US-10 表格设置** | 加 BTC/ETH → 表格设置：列里开关换手并 Alt+↑ 排序 → 外观切单色/全名/symbol 面板/K 线配色 → 工具栏 Alt+↑ 再复位 → 自选分组里新建、选中、用文件选择器导入 TradingView 列表、设「首先打开」、刷新、把分组**拖到最前**（Alt+↑/↓ 作附加路径） | 添加列五段都在、`.hcg-column-resizer` 随可拖动列宽出现/消失、换手列真的多/少、设置列表与真实表头同序（含拖动后）；单色根类、详情提示随 symbol 面板显隐、K 线配色根类、无 funding 时开关禁用并有注解；工具栏与预览同序、复位回默认；导入提示 `2 added / 1 skipped` 且 AAPL 不入表、刷新后仍打开新分组、分组拖动顺序落进 `watchlist.json` 且刷新后下拉第一项就是它；`settings-columns-final.png`/`settings-appearance-final.png`/`settings-hotbar-final.png`/`settings-watchlists-final.png`/`settings-final.png` |
 | **US-11 动态分组入口** | 分组下拉 → 新建动态分组 → 看自然语言问句/名称/模型；390 窄屏再走一遍；再切进一个动态分组，看工具栏的 + 换成设置 | 入口可点；宽屏弹窗走宿主 Modal（标题/说明/页脚），390 窄屏是页面栈的一页（有自己的返回，不再出 Modal）；模型来自宿主（或明确“没有可用模型”）；分组栏末尾的 + 一直可用；动态分组里工具栏的 + 是「动态分组设置」，点开是带预填的编辑表单（窄屏为整页）；第二行图标按钮同宽同距；`us11-dynamic-dialog.png`/`us11-dynamic-page-390.png`/`us11-dynamic-page-320.png`/`us11-dynamic-toolbar.png`/`us11-dynamic-settings.png`/`us11-dynamic-toolbar-390.png`/`us11-dynamic-settings-390.png` |
