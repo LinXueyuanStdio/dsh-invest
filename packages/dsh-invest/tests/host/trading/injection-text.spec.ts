@@ -68,3 +68,38 @@ describe('订阅帧正文', () => {
       .toBe('ticker binance BTCUSDT\nlast=68412.5 · bid=68411');
   });
 });
+
+describe('账户通道正文', () => {
+  it('balance 按币种给权益/可用/占用，不再是一串账户对象', () => {
+    const text = renderSubscriptionText(frame({
+      kind: 'balance',
+      key: { accountId: 'a1' },
+      payload: { total: { CNY: 600_000 }, free: { CNY: 599_000 }, used: { CNY: 1_000 }, timestamp: 5 },
+    }));
+    expect(text.split('\n')[0]).toBe('balance a1');
+    expect(text.split('\n')[1]).toBe('CNY 权益 600000 · 可用 599000 · 占用 1000');
+  });
+
+  it('订单/持仓/成交各一行', () => {
+    const order = renderSubscriptionText(frame({
+      kind: 'orders',
+      key: {},
+      payload: { clientOrderId: 'c1', symbol: '600022', side: 'buy', amount: 100, filled: 100, price: 12, status: 'filled' },
+    }));
+    expect(order.split('\n')[1]).toBe('600022 · 买入 · 数量 100 · 成交 100 · 价 12 · filled');
+
+    const position = renderSubscriptionText(frame({
+      kind: 'positions',
+      key: {},
+      payload: { symbol: '600022', side: 'long', contracts: 100, entryPrice: 12, markPrice: 12.2, unrealizedPnl: 20 },
+    }));
+    expect(position.split('\n')[1]).toBe('600022 · 做多 · 数量 100 · 成本 12 · 现价 12.2 · 盈亏 20');
+
+    const trade = renderSubscriptionText(frame({
+      kind: 'myTrades',
+      key: {},
+      payload: { id: 'f1', symbol: '600022', side: 'buy', price: 12, amount: 100, fee: 5 },
+    }));
+    expect(trade.split('\n')[1]).toBe('600022 · 买入 · 价 12 · 数量 100 · 费 5');
+  });
+});

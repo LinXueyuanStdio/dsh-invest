@@ -47,6 +47,7 @@ function subjectOf(delivery: MuxSubscriptionDelivery): string {
   }
   return [
     delivery.kind,
+    textOf(key['accountId']),
     textOf(key['venue']),
     textOf(key['family']),
     textOf(key['symbol']) ?? textOf(key['ticker']),
@@ -98,6 +99,62 @@ function executionHintText(payload: Record<string, unknown>): string {
   return [head, size, tail].filter((one) => one !== '').join('\n');
 }
 
+/** 余额帧：按币种一行，权益/可用/占用。 */
+function balanceText(payload: Record<string, unknown>): string | undefined {
+  const total = plain(payload['total']);
+  if (total === undefined) return undefined;
+  const free = plain(payload['free']) ?? {};
+  const used = plain(payload['used']) ?? {};
+  const lines = Object.entries(total).flatMap(([currency, value]) => {
+    const equity = textOf(value);
+    if (equity === undefined) return [];
+    return [
+      `${currency} 权益 ${equity}`
+      + (textOf(free[currency]) === undefined ? '' : ` · 可用 ${String(textOf(free[currency]))}`)
+      + (textOf(used[currency]) === undefined ? '' : ` · 占用 ${String(textOf(used[currency]))}`),
+    ];
+  });
+  return lines.length === 0 ? undefined : lines.join(' | ');
+}
+
+/** 一条订单/持仓/成交：只放标的一行读得完的字段。 */
+function accountRowText(kind: string, payload: Record<string, unknown>): string | undefined {
+  const symbol = textOf(payload['symbol']);
+  if (symbol === undefined) return undefined;
+  const side = payload['side'] === 'buy' ? '买入'
+    : payload['side'] === 'sell' ? '卖出'
+      : payload['side'] === 'long' ? '做多'
+        : payload['side'] === 'short' ? '做空' : undefined;
+  if (kind === 'orders') {
+    return [
+      symbol, side,
+      textOf(payload['amount']) === undefined ? undefined : `数量 ${String(textOf(payload['amount']))}`,
+      textOf(payload['filled']) === undefined ? undefined : `成交 ${String(textOf(payload['filled']))}`,
+      textOf(payload['price']) === undefined ? undefined : `价 ${String(textOf(payload['price']))}`,
+      textOf(payload['status']),
+    ].filter((one): one is string => one !== undefined).join(' · ');
+  }
+  if (kind === 'positions') {
+    return [
+      symbol, side,
+      textOf(payload['contracts']) === undefined ? undefined : `数量 ${String(textOf(payload['contracts']))}`,
+      textOf(payload['entryPrice']) === undefined ? undefined : `成本 ${String(textOf(payload['entryPrice']))}`,
+      textOf(payload['markPrice']) === undefined ? undefined : `现价 ${String(textOf(payload['markPrice']))}`,
+      textOf(payload['unrealizedPnl']) === undefined ? undefined : `盈亏 ${String(textOf(payload['unrealizedPnl']))}`,
+    ].filter((one): one is string => one !== undefined).join(' · ');
+  }
+  if (kind === 'myTrades') {
+    if (textOf(payload['price']) === undefined || textOf(payload['amount']) === undefined) return undefined;
+    return [
+      symbol, side,
+      `价 ${String(textOf(payload['price']))}`,
+      `数量 ${String(textOf(payload['amount']))}`,
+      textOf(payload['fee']) === undefined ? undefined : `费 ${String(textOf(payload['fee']))}`,
+    ].filter((one): one is string => one !== undefined).join(' · ');
+  }
+  return undefined;
+}
+
 /** 对象 → key=value；超过 8 组就截断，避免一条注入里塞一张表。 */
 function recordText(payload: Record<string, unknown>): string {
   const parts: string[] = [];
@@ -136,6 +193,14 @@ function bodyOf(delivery: MuxSubscriptionDelivery): string {
   }
   const record = plain(delivery.payload);
   if (record !== undefined) {
+    if (delivery.kind === 'balance') {
+      const line = balanceText(record);
+      if (line !== undefined) return line;
+    }
+    if (delivery.kind === 'orders' || delivery.kind === 'positions' || delivery.kind === 'myTrades') {
+      const line = accountRowText(delivery.kind, record);
+      if (line !== undefined) return line;
+    }
     if (delivery.kind === 'bars') {
       const line = barText(record, delivery.meta?.closed === true);
       if (line !== undefined) return line;
