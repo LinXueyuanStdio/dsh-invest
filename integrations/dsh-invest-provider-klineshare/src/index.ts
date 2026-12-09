@@ -1,5 +1,5 @@
 import type { InvestHostCtx } from 'dsh-invest';
-import { Config, readConfig, type ConfigInput } from './config.ts';
+import { readConfig, type ConfigInput } from './config.ts';
 import { createAuth } from './host/auth.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { klineShareManifests } from './shared/manifest.ts';
