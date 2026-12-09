@@ -158,11 +158,11 @@ describe('场景自荐', () => {
     vi.unstubAllEnvs();
   });
 
-  it('绑定 market:index-valuation；没有 Token 时 available=false，有 Token 时 true', async () => {
+  it('绑定行情与详情场景；没有 Token 时 available=false，有 Token 时 true', async () => {
     vi.stubEnv('LIXINGER_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(4);
+    expect(missing.bindings).toHaveLength(9);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,
@@ -180,9 +180,19 @@ describe('场景自荐', () => {
     });
     expect(await missing.bindings[1]!.available!()).toBe(false);
 
-    // 详情页财务 / 分红：同一份 Token 决定的可用性。
-    expect(missing.bindings.slice(2).map((one) => one.scene).sort())
-      .toEqual(['instrument:dividend', 'instrument:financials']);
+    // 详情页单源的五条 + 财务 / 分红：同一份 Token 决定的可用性。
+    expect(missing.bindings.slice(2).map((one) => one.scene).sort()).toEqual([
+      'instrument:company-equity-change',
+      'instrument:company-fundamental',
+      'instrument:dividend',
+      'instrument:financials',
+      'instrument:fund-net-value',
+      'instrument:fund-profile',
+      'instrument:tracking-fund',
+    ]);
+    for (const binding of missing.bindings.slice(2)) {
+      expect(await binding.available!()).toBe(false);
+    }
 
     const present = fakeCtx({ sceneBinding: true, token: 'token' });
     apply(present.ctx as never);

@@ -40,8 +40,9 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
 
 ## 数据从哪来
 
-页面**不抓取任何上游**，只订阅 `ctx.invest.data` 的 dataset 推送；每条 dataset 由
-已安装的 provider 提供：
+页面**不抓取任何上游**，只订阅 `ctx.invest.data.scene` 的场景推送（单源槽位也走
+场景，选源、熔断、降级由核心记账）；每个场景由已安装的 provider 自荐，下表是它
+当前的首选候选 dataset：
 
 | 分区 | dataset | provider |
 |---|---|---|

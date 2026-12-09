@@ -37,6 +37,7 @@ import {
 } from './i18n.ts';
 import { instrumentDetailOf, investOf, localeFaceOf, loggerOf, pagesOf } from './services.ts';
 import { setMarketHistory, stripTrends } from './history.ts';
+import { SCENE_INTRADAY_TRENDS } from '../shared/surface-scenes.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, MarketInvestService, OpenInstrumentTarget } from './types.ts';
 
@@ -119,15 +120,15 @@ export function apply(ctx: ClientCtx): void {
         log.warn?.('invest 未就绪或缺少 data/nav：行情页不注册。');
         return;
       }
-      if (!invest.features.includes('datasets')) {
-        log.warn?.('核心没有 datasets 能力：行情页不注册。');
+      if (!invest.features.includes('datasets') || !invest.features.includes('scenes')) {
+        log.warn?.('核心缺少 datasets / scenes 能力：行情页不注册。');
         return;
       }
       if (investFace === invest) return;
       investFace = invest;
       setMarketHistory(invest.history);
       // 核心的 24h 最后一帧快照也只留标量；points 的持久副本在历史库。
-      invest.data.setSnapshotTransform?.('eastmoney:trends', stripTrends);
+      invest.data.setSnapshotTransform?.(SCENE_INTRADAY_TRENDS, stripTrends);
       navDispose?.();
       navDispose = undefined;
       disposeDetail();
@@ -295,7 +296,7 @@ export function apply(ctx: ClientCtx): void {
       localeDispose?.();
       localeDispose = undefined;
       localeFace = undefined;
-      investFace?.data.setSnapshotTransform?.('eastmoney:trends', undefined);
+      investFace?.data.setSnapshotTransform?.(SCENE_INTRADAY_TRENDS, undefined);
       investFace = undefined;
       setMarketHistory(undefined);
       localeSource.set(undefined);

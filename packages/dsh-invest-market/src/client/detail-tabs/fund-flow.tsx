@@ -9,6 +9,7 @@ import type { DetailContext } from 'dsh-invest/client/service';
 import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
 import { useDetailDataset } from './use-detail-dataset.ts';
+import { SCENE_STOCK_FUND_FLOW } from '../../shared/instrument-scenes.ts';
 import type { DetailTabDeps } from './types.ts';
 import { aShareParamsOf } from '../instrument-link.ts';
 import type { FundFlowPayload } from '../market-data.ts';
@@ -32,7 +33,7 @@ function FundFlowBody(props: {
   const state = useDetailDataset<FundFlowPayload>(
     props.deps.data,
     
-    { id: 'eastmoney:stock-fund-flow', params: { venue: props.stock.venue, ticker: props.stock.ticker, days: 20 } },
+    { id: SCENE_STOCK_FUND_FLOW, params: { venue: props.stock.venue, ticker: props.stock.ticker, days: 20 }, scene: true },
   );
   return (
     <DetailTabFrame

@@ -99,7 +99,7 @@ function mountGlobal(options: {
   const props: MarketTabProps = {
     data: options.data ?? framesData({
       'market:world-indices': worldFrame(),
-      'sina:futures': futuresFrame(),
+      'market:futures': futuresFrame(),
       'market:headlines': newsFrame(),
       'market:flash': newsFrame(),
       'eastmoney:headlines': newsFrame(),

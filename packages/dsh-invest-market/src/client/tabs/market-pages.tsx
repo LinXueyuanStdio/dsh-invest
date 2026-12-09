@@ -15,6 +15,7 @@ import { IndexValuationPair } from '../components/modules/valuation.tsx';
 import { OverseasMoversBoard } from '../components/modules/overseas-movers.tsx';
 import type { DictKey } from '../i18n.ts';
 import { HK_MOVERS_PARAMS, US_MOVERS_PARAMS } from '../dataset-params.ts';
+import { SCENE_HK_MOVERS, SCENE_US_MOVERS } from '../../shared/surface-scenes.ts';
 import type { OverseasMoverRow } from '../market-data.ts';
 import { QuoteTab, HK_QUOTE_CONFIG, US_QUOTE_CONFIG, type QuotePageConfig } from './quote-tab.tsx';
 import { useModulePrefs, type ModulePrefsView } from '../module-prefs.ts';
@@ -35,7 +36,7 @@ const US_VALUATIONS: readonly ValuationSpec[] = [
 
 /** 涨跌榜的页面配置。 */
 interface MoversPageConfig {
-  readonly datasetId: string;
+  readonly sceneId: string;
   readonly params: Readonly<Record<string, unknown>>;
   readonly titleKey: DictKey;
   readonly kind: string;
@@ -64,7 +65,7 @@ function QuoteWithValuations(props: {
       </ModuleSlot>
       <ModuleSlot prefs={prefs} id={moversId}>
       <OverseasMoversBoard
-        datasetId={movers.datasetId}
+        sceneId={movers.sceneId}
         params={movers.params}
         titleKey={movers.titleKey}
         kind={movers.kind}
@@ -106,7 +107,7 @@ export function HkTab(props: MarketTabProps): ReactNode {
       config={HK_QUOTE_CONFIG}
       valuations={HK_VALUATIONS}
       movers={{
-        datasetId: 'eastmoney:hk-movers',
+        sceneId: SCENE_HK_MOVERS,
         params: HK_MOVERS_PARAMS,
         titleKey: 'section.hkMovers',
         kind: 'hk-movers',
@@ -131,7 +132,7 @@ export function UsTab(props: MarketTabProps): ReactNode {
       config={US_QUOTE_CONFIG}
       valuations={US_VALUATIONS}
       movers={{
-        datasetId: 'eastmoney:us-movers',
+        sceneId: SCENE_US_MOVERS,
         params: US_MOVERS_PARAMS,
         titleKey: 'section.usMovers',
         kind: 'us-movers',

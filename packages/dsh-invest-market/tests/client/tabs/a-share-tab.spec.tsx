@@ -34,7 +34,7 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
     ...(options.trends === false
       ? {}
       : {
-        'eastmoney:trends': {
+        'market:intraday-trends': {
           series: [{ id: 'sse', previousClose: 3578, points: [{ time: '09:30', price: 3570, averagePrice: 3571 }, { time: '09:31', price: 3560, averagePrice: 3565 }] }],
           unavailable: [],
         },
@@ -42,7 +42,7 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
     'market:breadth': { rising: 315, falling: 4953, flat: 25 },
     'tencent:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
     'market:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
-    'eastmoney:limit-pools': {
+    'market:limit-pools': {
       date: '2026-11-20',
       limitUp: { count: 62 },
       broken: { count: 18 },
@@ -55,7 +55,7 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
         promotionPct: 42.1,
       },
     },
-    'eastmoney:board-flow': {
+    'market:sector-flow': {
       boardType: 'industry',
       period: 'today',
       rows: [
@@ -245,11 +245,11 @@ describe('AShareTab', () => {
     const fake = framesData(frames());
     mounted = mountAShare({ fake });
     await flush();
-    expect(fake.callsOf('eastmoney:board-flow')).toBe(0);
+    expect(fake.callsOf('market:sector-flow')).toBe(0);
 
     const button = mounted.query('[data-segment="sectors"]') as HTMLElement;
     await flush(() => { button.click(); });
-    expect(fake.callsOf('eastmoney:board-flow')).toBe(1);
+    expect(fake.callsOf('market:sector-flow')).toBe(1);
     expect(mounted.queryAll('.dsh-invest-market-heat-cell')).toHaveLength(2);
   });
 

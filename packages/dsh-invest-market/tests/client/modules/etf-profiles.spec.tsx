@@ -25,8 +25,8 @@ const NAV = { ticker: '510300', rows: [{ date: '2026-11-20', netValue: 4.018 }] 
 /** 挂概况区块。 */
 function mountProfiles(withFrames = true): Mounted {
   const fake = framesData(withFrames ? {
-    'lixinger:fund-profile': PROFILE,
-    'lixinger:fund-net-value': NAV,
+    'instrument:fund-profile': PROFILE,
+    'instrument:fund-net-value': NAV,
   } : {});
   return mount(createElement(EtfProfiles, {
     data: fake.api as MarketTabProps['data'],

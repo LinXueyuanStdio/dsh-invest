@@ -146,6 +146,12 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
         source: TOP_COINS_DATASET,
         plugin: PLUGIN_NAME,
       }));
+      registerVenueEffect(ctx, 'coingecko:scene-global', () => ctx.invest.provideSceneBinding({
+        scene: 'market:crypto-global',
+        sceneVersion: 1,
+        source: 'coingecko:global-stats',
+        plugin: PLUGIN_NAME,
+      }));
     }
   } catch (error) {
     log.warn(`场景绑定注册失败:${error instanceof Error ? error.message : String(error)}`);

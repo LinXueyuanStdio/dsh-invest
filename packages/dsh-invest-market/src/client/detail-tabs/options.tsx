@@ -9,6 +9,7 @@ import type { DetailContext } from 'dsh-invest/client/service';
 import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
 import { useDetailDataset } from './use-detail-dataset.ts';
+import { SCENE_OPTION_CHAIN } from '../../shared/instrument-scenes.ts';
 import type { DetailTabDeps } from './types.ts';
 import { optionUnderlyingOf } from '../instrument-link.ts';
 import type { OptionChainPayload } from '../market-data.ts';
@@ -23,7 +24,7 @@ function OptionsBody(props: {
   const state = useDetailDataset<OptionChainPayload>(
     props.deps.data,
     
-    { id: 'sina:option-chain', params: { underlying } },
+    { id: SCENE_OPTION_CHAIN, params: { underlying }, scene: true },
   );
   const rows = state.status === 'ready' ? state.value.rows : [];
   return (

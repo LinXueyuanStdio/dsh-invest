@@ -20,6 +20,7 @@ import type { DictKey, LocaleSource, Translate } from '../../i18n.ts';
 import type { FundNetValuePayload, FundProfilePayload } from '../../market-data.ts';
 import type { MarketTabProps } from '../../types.ts';
 import { useDataset } from '../../use-dataset.ts';
+import { SCENE_FUND_NET_VALUE, SCENE_FUND_PROFILE } from '../../../shared/instrument-scenes.ts';
 import { Section, listOf, useLocale } from './shared.tsx';
 import { exchangeLabel, fundTypeLabel } from '../../etf-labels.ts';
 
@@ -85,12 +86,12 @@ export function EtfProfiles(props: {
   readonly localeSource: LocaleSource;
 }): ReactNode {
   const { data, nonce, localeSource } = props;
-  const p300 = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: '510300' }, nonce);
-  const n300 = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: '510300', days: 1 }, nonce);
-  const p588 = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: '588000' }, nonce);
-  const n588 = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: '588000', days: 1 }, nonce);
-  const p518 = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: '518880' }, nonce);
-  const n518 = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: '518880', days: 1 }, nonce);
+  const p300 = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: '510300' }, nonce, { scene: true });
+  const n300 = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: '510300', days: 1 }, nonce, { scene: true });
+  const p588 = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: '588000' }, nonce, { scene: true });
+  const n588 = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: '588000', days: 1 }, nonce, { scene: true });
+  const p518 = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: '518880' }, nonce, { scene: true });
+  const n518 = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: '518880', days: 1 }, nonce, { scene: true });
   const { t, locale } = useLocale(localeSource);
 
   const states = [p300, n300, p588, n588, p518, n518] as const;

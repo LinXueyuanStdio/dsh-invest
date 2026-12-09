@@ -89,8 +89,8 @@ describe('market:etf 模板', () => {
   it('画基金身份、净值折溢价、当日区间与 facts', async () => {
     const fake = framesData({
       'market:etf-ranking': { rows: [ROW] },
-      'lixinger:fund-profile': PROFILE,
-      'lixinger:fund-net-value': NAV,
+      'instrument:fund-profile': PROFILE,
+      'instrument:fund-net-value': NAV,
     });
     const { table, registry } = templateTable();
     registerMarketTemplates(registry as never, createLocaleSource(), { data: fake.api });

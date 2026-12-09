@@ -69,7 +69,7 @@ function MoverRows(props: {
 
 /** 一段两卡的海外涨跌榜。 */
 export function OverseasMoversBoard(props: {
-  readonly datasetId: string;
+  readonly sceneId: string;
   readonly params: Readonly<Record<string, unknown>>;
   readonly titleKey: DictKey;
   readonly kind: string;
@@ -83,10 +83,10 @@ export function OverseasMoversBoard(props: {
   readonly template?: string;
 }): ReactNode {
   const {
-    datasetId, params, titleKey, kind, emptyHintKey, data, nonce, localeSource,
+    sceneId, params, titleKey, kind, emptyHintKey, data, nonce, localeSource,
     onOpenInstrument, targetOf, template = 'market:quote',
   } = props;
-  const state = useDataset<OverseasMoversPayload>(data, datasetId, params, nonce);
+  const state = useDataset<OverseasMoversPayload>(data, sceneId, params, nonce, { scene: true });
   const { t, locale } = useLocale(localeSource);
 
   const rowsWithTarget = (rows: readonly OverseasMoverRow[]) => rows.map((row) => ({

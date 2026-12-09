@@ -39,6 +39,11 @@ import {
   SCENE_MARKET_TURNOVER,
 } from '../../shared/live-scenes.ts';
 import { SCENE_A_SHARE_MOVERS } from '../../shared/movers-scene.ts';
+import {
+  SCENE_INTRADAY_TRENDS,
+  SCENE_LIMIT_POOLS,
+  SCENE_SECTOR_FLOW,
+} from '../../shared/surface-scenes.ts';
 import { INDEX_TICKERS } from '../instrument-link.ts';
 import { isMarketStatus, isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
 import type { DictKey } from '../i18n.ts';
@@ -123,11 +128,18 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const stockPrefs = useModulePrefs('a-share/stocks');
 
   const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, { enabled: marketPrefs.enabled('a.indices'), scene: true });
-  const trends = useDataset<TrendsPayload>(data, 'eastmoney:trends', undefined, nonce, { enabled: marketPrefs.enabled('a.indices'), history: TRENDS_HISTORY });
+  const trends = useDataset<TrendsPayload>(data, SCENE_INTRADAY_TRENDS, undefined, nonce, {
+    enabled: marketPrefs.enabled('a.indices'),
+    history: TRENDS_HISTORY,
+    scene: true,
+  });
   const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
   const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
   const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, { enabled: marketPrefs.enabled('a.capital'), scene: true });
-  const sentiment = useDataset<LimitPoolsPayload>(data, 'eastmoney:limit-pools', LIMIT_POOLS_PARAMS, nonce, { enabled: marketPrefs.enabled('a.sentiment') });
+  const sentiment = useDataset<LimitPoolsPayload>(data, SCENE_LIMIT_POOLS, LIMIT_POOLS_PARAMS, nonce, {
+    enabled: marketPrefs.enabled('a.sentiment'),
+    scene: true,
+  });
   const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: marketPrefs.enabled('a.margin'), scene: true });
   const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stockPrefs.enabled('a.limit-up'), scene: true });
   const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: stockPrefs.enabled('a.lhb'), scene: true });
@@ -138,8 +150,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
    * 的一条，和指数 / 脉搏 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
    * 8 秒的排队上限之外。切段时先出骨架，比首屏少一块数据更划算。
    */
-  const boardFlow = useDataset<BoardFlowPayload>(data, 'eastmoney:board-flow', BOARD_FLOW_PARAMS, nonce, {
+  const boardFlow = useDataset<BoardFlowPayload>(data, SCENE_SECTOR_FLOW, BOARD_FLOW_PARAMS, nonce, {
     enabled: sectorPrefs.enabled('a.sector-heat') && segment === 'sectors',
+    scene: true,
   });
   const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.hot-sectors'), scene: true });
   const valuationEnabled = marketPrefs.enabled('a.valuation');

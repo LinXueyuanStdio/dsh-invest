@@ -17,7 +17,7 @@ import { useConstituentQuotes } from './constituent-quotes.tsx';
 import { useDetailDataset, type DetailSource } from './use-detail-dataset.ts';
 import type { DetailTabDeps } from './types.ts';
 import type { Translate } from '../i18n.ts';
-import { SCENE_INDEX_CONSTITUENTS } from '../../shared/instrument-scenes.ts';
+import { SCENE_BOARD_MEMBERS, SCENE_INDEX_CONSTITUENTS } from '../../shared/instrument-scenes.ts';
 import { boardCodeOfInstrument, indexCodeOfInstrument, tickerOfConstituent } from '../instrument-link.ts';
 import type {
   BoardMembersPayload,
@@ -36,7 +36,7 @@ type ConstituentsValue = IndexConstituentsPayload | BoardMembersPayload;
  */
 function sourceOf(index: string | undefined, board: string | undefined): DetailSource {
   if (board !== undefined) {
-    return { id: 'eastmoney:board-members', params: { board } };
+    return { id: SCENE_BOARD_MEMBERS, params: { board }, scene: true };
   }
   return { id: SCENE_INDEX_CONSTITUENTS, params: { index: index ?? '' }, scene: true };
 }

@@ -23,6 +23,7 @@ import { LIMIT_UP_SCENES } from './limit-up-scene.ts';
 import { MARGIN_SCENES } from './margin-scene.ts';
 import { MOVERS_SCENES } from './movers-scene.ts';
 import { scenePath } from './scene-title.ts';
+import { SURFACE_SCENES } from './surface-scenes.ts';
 import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
 
 /*
@@ -223,4 +224,5 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...LIMIT_UP_SCENES,
   ...MOVERS_SCENES,
   ...LIVE_SCENES,
+  ...SURFACE_SCENES,
 ];

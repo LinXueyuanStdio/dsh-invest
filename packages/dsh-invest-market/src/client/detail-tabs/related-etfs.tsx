@@ -10,6 +10,7 @@ import type { DetailContext } from 'dsh-invest/client/service';
 import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
 import { useDetailDataset } from './use-detail-dataset.ts';
+import { SCENE_TRACKING_FUND } from '../../shared/instrument-scenes.ts';
 import type { DetailTabDeps } from './types.ts';
 import { indexCodeOfInstrument } from '../instrument-link.ts';
 import type { RelatedEtfsPayload } from '../market-data.ts';
@@ -25,7 +26,7 @@ function RelatedBody(props: {
   const state = useDetailDataset<RelatedEtfsPayload>(
     props.deps.data,
     
-    { id: 'lixinger:tracking-fund', params: { index } },
+    { id: SCENE_TRACKING_FUND, params: { index }, scene: true },
   );
   const rows = state.status === 'ready' ? state.value.rows : [];
   return (

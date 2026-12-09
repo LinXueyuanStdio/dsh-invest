@@ -377,6 +377,26 @@ export function apply(ctx: HostCtx): void {
             sceneVersion: 1,
             plugin: name,
           }));
+          /*
+           * 行情页剩下的直连槽位：单源也走场景。源与 dataset 同形，不需要 adapt；
+           * params 原样透传（limit / date / venue + ticker）。
+           */
+          const directSceneDispose = [
+            { scene: 'market:intraday-trends', source: 'eastmoney:trends' },
+            { scene: 'market:limit-pools', source: 'eastmoney:limit-pools' },
+            { scene: 'market:sector-flow', source: 'eastmoney:board-flow' },
+            { scene: 'market:hk-movers', source: 'eastmoney:hk-movers' },
+            { scene: 'market:us-movers', source: 'eastmoney:us-movers' },
+            { scene: 'instrument:stock-sectors', source: 'eastmoney:stock-sectors' },
+            { scene: 'instrument:stock-research', source: 'eastmoney:stock-research' },
+            { scene: 'instrument:stock-ownership', source: 'eastmoney:stock-ownership' },
+            { scene: 'instrument:stock-fund-flow', source: 'eastmoney:stock-fund-flow' },
+            { scene: 'instrument:board-members', source: 'eastmoney:board-members' },
+          ].map((binding) => invest.provideSceneBinding!({
+            ...binding,
+            sceneVersion: 1,
+            plugin: name,
+          }));
           const homeCardDispose = [
             { scene: 'home:today', source: 'eastmoney:headlines' },
             { scene: 'home:hot-stocks', source: 'eastmoney:hot-stocks' },
@@ -411,6 +431,9 @@ export function apply(ctx: HostCtx): void {
               if (typeof dispose === 'function') dispose();
             }
             for (const dispose of homeCardDispose) {
+              if (typeof dispose === 'function') dispose();
+            }
+            for (const dispose of directSceneDispose) {
               if (typeof dispose === 'function') dispose();
             }
             if (typeof marginDispose === 'function') marginDispose();

@@ -109,6 +109,33 @@ export function apply(ctx: InvestHostCtx): void {
       }
     }, 'dsh-invest-provider-lixinger:scene-constituents');
 
+    // 详情页里原先直连理杏仁的五条：单源也走场景，缺 Token 时让核心记 unconfigured。
+    const singleSourceScenes = [
+      { scene: 'instrument:fund-profile', source: 'lixinger:fund-profile' },
+      { scene: 'instrument:fund-net-value', source: 'lixinger:fund-net-value' },
+      { scene: 'instrument:tracking-fund', source: 'lixinger:tracking-fund' },
+      { scene: 'instrument:company-equity-change', source: 'lixinger:company-equity-change' },
+      { scene: 'instrument:company-fundamental', source: 'lixinger:company-fundamental' },
+    ] as const;
+    for (const one of singleSourceScenes) {
+      ctx.effect(() => {
+        try {
+          return ctx.invest.provideSceneBinding!({
+            scene: one.scene,
+            sceneVersion: 1,
+            source: one.source,
+            plugin: name,
+            available: async () => (await resolveToken({
+              credentials: () => ctx.invest.credentials,
+            })) !== undefined,
+          });
+        } catch (error) {
+          warn(`注册 ${one.scene} 场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+          return undefined;
+        }
+      }, `lixinger:scene-${one.scene.split(':').at(-1)}`);
+    }
+
     // 详情页「财务」「分红」：理杏仁是主源（字段最全），TuShare 只在失败时接。
     const detailScenes = [
       { scene: 'instrument:financials', source: 'lixinger:company-financials', label: 'lixinger:scene-financials' },

@@ -76,6 +76,7 @@ describe('apply', () => {
       'market:a-share-indices',
       'home:turnover',
       'market:turnover',
+      'instrument:constituent-quotes',
       'market:global',
       'market:hk-quotes',
       'market:us-quotes',

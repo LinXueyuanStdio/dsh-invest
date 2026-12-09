@@ -17,6 +17,7 @@ import {
 } from '../dataset-params.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
+import { SCENE_FUTURES, SCENE_HK_MOVERS, SCENE_US_MOVERS } from '../../shared/surface-scenes.ts';
 import { SCENE_MARKET_FLASH, SCENE_MARKET_HEADLINES } from '../../shared/live-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
@@ -64,7 +65,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
   const prefs = useModulePrefs('global');
 
   const world = useDataset<OverseasPayload>(data, SCENE_WORLD_INDICES, undefined, nonce, { enabled: prefs.enabled('g.indices'), scene: true });
-  const futures = useDataset<OverseasPayload>(data, 'sina:futures', undefined, nonce, { enabled: prefs.enabled('g.futures') });
+  const futures = useDataset<OverseasPayload>(data, SCENE_FUTURES, undefined, nonce, { enabled: prefs.enabled('g.futures'), scene: true });
   const headlines = useDataset<NewsPayload>(data, SCENE_MARKET_HEADLINES, HEADLINES_PARAMS, nonce, { enabled: prefs.enabled('g.news'), scene: true });
   const flash = useDataset<NewsPayload>(data, SCENE_MARKET_FLASH, FLASH_PARAMS, nonce, { enabled: prefs.enabled('g.news'), scene: true });
 
@@ -153,7 +154,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
 
       <ModuleSlot prefs={prefs} id="g.movers">
         <OverseasMoversBoard
-          datasetId="eastmoney:us-movers"
+          sceneId={SCENE_US_MOVERS}
           params={US_MOVERS_PARAMS}
           titleKey="section.usMovers"
           kind="us-movers"
@@ -166,7 +167,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
           template="market:index"
         />
         <OverseasMoversBoard
-          datasetId="eastmoney:hk-movers"
+          sceneId={SCENE_HK_MOVERS}
           params={HK_MOVERS_PARAMS}
           titleKey="section.hkMovers"
           kind="hk-movers"

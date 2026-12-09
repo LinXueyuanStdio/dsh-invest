@@ -57,8 +57,8 @@ function mountPage(component: typeof HkTab, options: {
     data: options.data ?? framesData({
       'market:hk-quotes': HK_FRAME,
       'market:us-quotes': HK_FRAME,
-      'eastmoney:hk-movers': MOVERS,
-      'eastmoney:us-movers': MOVERS,
+      'market:hk-movers': MOVERS,
+      'market:us-movers': MOVERS,
       ...(options.withValuation === false ? {} : { 'market:index-valuation': VALUATION }),
     }).api,
     localeSource: createLocaleSource(),
