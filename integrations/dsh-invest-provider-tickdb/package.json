@@ -46,11 +46,11 @@
     "dsh-invest": "workspace:^"
   },
   "devDependencies": {
-    "@deepseek-ai/schemastery": "^3.18.4",
-    "@types/node": "^22.20.5",
+    "@deepseek-ai/schemastery": "^3.19.0",
+    "@types/node": "^26.6.11",
     "dsh-invest": "workspace:*",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
-    "vitest": "^3.2.4"
+    "vitest": "^5.1.2"
   }
 }
