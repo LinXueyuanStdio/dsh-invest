@@ -30,7 +30,8 @@ check(pkg.dsh?.client?.platform === 'web', 'dsh.client.platform = web');
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-provider-ccxt'), 'cordis.patch.yml 里的 insert 用完整包名');
 check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
-check(pkg.dependencies === undefined, '没有运行期 dependencies');
+const runtimeDeps = Object.keys(pkg.dependencies ?? {});
+check(runtimeDeps.length === 1 && runtimeDeps[0] === 'ccxt', `运行期依赖只有 ccxt(${runtimeDeps.join(', ')})`);
 check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);
 
 console.log('打包内容:');

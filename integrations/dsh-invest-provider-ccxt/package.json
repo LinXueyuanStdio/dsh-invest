@@ -72,20 +72,16 @@
     "prepublishOnly": "pnpm run check:all",
     "smoke:network": "node scripts/network-smoke.mjs"
   },
+  "dependencies": {
+    "ccxt": "^4.5.90"
+  },
   "peerDependencies": {
-    "ccxt": "^4.5.90",
     "dsh-invest": "workspace:^",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
-  "peerDependenciesMeta": {
-    "ccxt": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "ccxt": "4.5.96",
     "dsh-invest": "workspace:*",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",

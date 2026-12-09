@@ -1,9 +1,8 @@
 /**
  * 运行时发现 ccxt 导出的交易所 id 清单。
  *
- * ccxt 是可选依赖:插件本身不能静态 import 它(否则没装 ccxt 的用户连插件都装不上),
- * 所以这里沿用 `venue.ts` 的默认加载器手法 —— 变量说明符让 TypeScript 不解析 ccxt 的
- * 类型、esbuild 也不把它打进产物。
+ * ccxt 写在 `dependencies`,但这里不静态 import 它:变量说明符让 TypeScript 不解析
+ * 它的类型、esbuild 也不把它打进产物,同时给 E2E 留出换成 mock 模块的位置。
  *
  * 失败语义是「抛一句可读的话」,由调用方只告警:发现失败不该让插件挂掉。
  *

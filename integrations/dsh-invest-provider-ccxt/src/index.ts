@@ -1,7 +1,7 @@
 /**
  * 宿主半入口:把 CCXT 的交易所注册进 dsh-invest 的微内核。
  *
- * 分两步,因为 `ccxt` 是**可选、动态加载**的依赖:
+ * 分两步,因为 `ccxt` 是**动态加载**的依赖(变量说明符,不烘焙进产物):
  *
  * 1. **curated 源**(Coinbase / Hyperliquid / Polymarket 永续 / OKX / Bybit / Kraken)同步注册。它们
  *    各自有周期表、单页上限、ticker 映射或 WS 推送 —— 这些是手写过的协议知识。
@@ -264,7 +264,7 @@ export function applyWith(ctx: InvestHostCtx & CtxLike, options: CcxtApplyOption
       );
     })
     .catch((error: unknown) => {
-      // 没有 ccxt / 版本太旧:curated 五个仍然注册了,取数时才会报「ccxt 未安装」。
+      // ccxt 加载失败 / 版本太旧:curated 五个仍然注册了,取数时才会报加载错误。
       warn(`${PLUGIN_NAME} 交易所清单不可用,只保留 curated 源:${describeError(error)}`);
     });
 }

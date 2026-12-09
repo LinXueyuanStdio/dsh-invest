@@ -5,8 +5,8 @@
  * 维护 markets、签名与分页)。所以这里走核心的另一条接缝:`bars(query, ports)` /
  * `symbols()` —— 端口只给**唯一出站面**,源不许自己造第二个。
  *
- * ccxt 是**动态加载**的可选 peer:没装时首次取数得到一条可读的失败说明,插件本身
- * 照常加载。
+ * ccxt 是**动态加载**的运行时依赖:加载失败时首次取数得到一条可读的失败说明,插件
+ * 本身照常加载。
  *
  * @module dsh-invest-provider-ccxt/host/venue
  */
@@ -361,7 +361,7 @@ export async function loadCcxtExchange(
 ): Promise<CcxtExchangeLike> {
   /*
    * 说明符用变量:TypeScript 不为它解析类型、esbuild 也不会去 pack 里找 ccxt。
-   * 没装 ccxt 时这里抛一句话,由 HostFeed 折成 upstream-error 的可读说明。
+   * ccxt 加载失败时这里抛一句话,由 HostFeed 折成 upstream-error 的可读说明。
    * E2E 用 DSH_INVEST_CCXT_MODULE 指向 mock 模块,这样不碰真实网络也能走完整条链。
    */
   const specifier = process.env.DSH_INVEST_CCXT_MODULE ?? 'ccxt';
@@ -507,7 +507,7 @@ function numberOf(value: unknown, where: string): number {
 
 /*
  * ccxt 的异常类名在各交易所之间是一致的(它们都继承同一套 ExchangeError 族)。
- * 不用 instanceof:ccxt 是动态加载的可选 peer,静态拿不到这些类。
+ * 不用 instanceof:ccxt 是动态加载的,静态拿不到这些类。
  */
 const RATE_LIMITED_ERRORS: ReadonlySet<string> = new Set([
   'RateLimitExceeded',

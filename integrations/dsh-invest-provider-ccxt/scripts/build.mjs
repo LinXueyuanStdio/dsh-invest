@@ -1,7 +1,7 @@
 /**
  * dsh-invest-provider-ccxt 的双入口构建。
  *
- * host 半:node 20 ESM,零运行期依赖;ccxt 是动态加载的可选 peer。
+ * host 半:node 20 ESM;ccxt 随包安装,但仍用变量说明符动态加载,不烘焙进产物。
  * client 半:CJS factory,把 Vela 的 Coinbase / Hyperliquid provider 打进来
  * (核心不再 import 它们;Vela 也不是宿主种子模块)。
  */
@@ -68,7 +68,7 @@ const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*
 for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
   if (CORE_IMPORT.test(text.replaceAll('dsh-invest/identity', ''))) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`import type\`（身份子路径除外）。`);
   if (/(?:from\s+|import\s+)["']ccxt["']/.test(text)) {
-    problems.push(`${file} 静态 import 了 ccxt —— 必须是动态加载的可选 peer`);
+    problems.push(`${file} 静态 import 了 ccxt —— 必须保持动态加载(变量说明符)`);
   }
 }
 for (const marker of ['ROUTE_PREFIX', 'createInvestHandler', 'LIFECYCLE_STAGES', 'dsh-invest-root', 'dsh-invest.windows']) {
