@@ -135,8 +135,16 @@ export function sameQuoteForTable(a: WatchlistQuote, b: WatchlistQuote): boolean
     && a.asOf === b.asOf
     && a.stale === b.stale
     && sameList(a.spark, b.spark)
+    && sameAxis(a.sparkAxis, b.sparkAxis)
     && sameMap(a.cells, b.cells)
     && sameMap(a.fieldAsOf, b.fieldAsOf);
+}
+
+/** 分时横轴:两个数,比 spark 本身便宜得多。 */
+function sameAxis(a: WatchlistQuote['sparkAxis'], b: WatchlistQuote['sparkAxis']): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  return a.start === b.start && a.minutes === b.minutes;
 }
 
 function sameList(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {

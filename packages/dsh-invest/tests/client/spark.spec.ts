@@ -19,6 +19,33 @@ describe('sparkDataUri', () => {
     expect(withAverage).not.toContain('polygon');
     expect(sparkDataUri([1, 2, 3], true, { average: [1, 2] })).not.toContain('stroke-dasharray');
   });
+
+  it('横轴按交易时段摆点:盘中只占左边,收盘后才到右边缘', () => {
+    /** 解出 data URI 里的 SVG 原文(SVG 被 encodeURIComponent 转过)。 */
+    const svgOf = (uri: string | undefined): string => {
+      expect(uri).toBeDefined();
+      return decodeURIComponent(uri!.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/"\)$/, ''));
+    };
+    // 3 个点、整场 240 分钟:最后一点落在 2/239,而不是整宽。
+    const intraday = svgOf(sparkDataUri([1, 2, 3], true, {
+      width: 120,
+      height: 26,
+      area: false,
+      axis: { start: 0, minutes: 240 },
+    }));
+    expect(intraday).toContain('points="0.00,26.00 0.50,13.00 1.00,0.00"');
+    // 没有横轴(24/7)时仍是按点数铺满。
+    const continuous = svgOf(sparkDataUri([1, 2, 3], true, { width: 120, height: 26, area: false }));
+    expect(continuous).toContain('points="0.00,26.00 60.00,13.00 120.00,0.00"');
+    // 收盘后端点是 239 / (240-1),正好压在右边缘。
+    const closed = svgOf(sparkDataUri([1, 2], true, {
+      width: 120,
+      height: 26,
+      area: false,
+      axis: { start: 238, minutes: 240 },
+    }));
+    expect(closed).toContain('points="119.50,26.00 120.00,0.00"');
+  });
 });
 
 describe('quoteSparkUri', () => {

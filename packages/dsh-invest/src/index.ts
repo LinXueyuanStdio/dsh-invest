@@ -5756,6 +5756,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => log.warn(`${message}`),
     // 目录服务在更晚处才构造,所以这里是 getter 而不是实例。
     catalog: { get: (key) => catalogService?.get(key) },
+    // 分时横轴要交易时段:与 `/data/:venue/symbol` 同一条解析(clockOf 优先)。
+    clockOf: (venue, ticker) => {
+      const found = investRuntime.venueObjects().find((one) => one.id === venue);
+      if (found === undefined) return undefined;
+      try {
+        return found.clockOf?.(ticker) ?? found.clock;
+      } catch {
+        return found.clock;
+      }
+    },
   });
   /*
    * 报价面的市场键：逐标的映射优先，其次 venue 声明的唯一市场，最后是它声明的

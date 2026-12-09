@@ -16,8 +16,10 @@ import {
   FEED_QUOTE_SOURCE_ID,
   QUOTE_LIVE_WINDOW_MS,
   createFeedQuoteSource,
+  sparkAxisOf,
 } from '../../../src/host/quotes/bar-quotes.ts';
 import { instrumentRefKey, parseInstrumentRef } from '../../../src/shared/invest/identity.ts';
+import type { VenueClock } from '../../../src/shared/venue-clock.ts';
 import type { WatchlistQuoteTarget } from '../../../src/shared/watchlist.ts';
 
 /** 测试用:把字符串转成结构化目标(生产路径由文档提供 venue/ticker)。 */
@@ -342,9 +344,9 @@ describe('真实行情', () => {
     await source.quote({ scope, targets: ['binance:BTCUSDT'].map(target) });
     expect(calls).toHaveLength(2);
     expect(calls).toEqual(expect.arrayContaining([
-      // 分时要点(240 = A 股一天)不能省,但两次读都要带 ttlMs:共享层据此复用同一份快照,
+      // 分时要点(250 根,够 A 股一天的首尾整分)不能省,但两次读都要带 ttlMs:共享层据此复用同一份快照,
       // 而不是每个消费者各打一次上游(见 host/feed/shared-feed.ts)。
-      expect.objectContaining({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', limit: 240, ttlMs: 5_000 }),
+      expect.objectContaining({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', limit: 250, ttlMs: 5_000 }),
       expect.objectContaining({
         venue: 'binance',
         ticker: 'BTCUSDT',
@@ -528,5 +530,66 @@ describe('非 24/7 市场:周末与盘前', () => {
     expect(daily.from).toBe(today - 30 * DAY);
     expect(daily.to).toBe(today + DAY);
     expect(daily.limit).toBe(40);
+  });
+});
+
+describe('分时横轴:开盘到收盘', () => {
+  /** 沪深时段。 */
+  const CN_CLOCK: VenueClock = {
+    timezone: 'Asia/Shanghai',
+    sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+  };
+  /*
+   * 测试的分钟线从 00:10 UTC 起,加 80 分钟正好是 01:30 UTC = 09:30 上海,
+   * 这样整套「今日」日界(UTC)不用改,分时又落在沪深时段里。
+   */
+  const CN_OPEN_SHIFT = 80 * 60_000;
+  const CN_NOW = FRESH + CN_OPEN_SHIFT;
+
+  /** 从某个时刻起的连续分钟线。 */
+  function barsFrom(from: number, count: number): FeedBar[] {
+    return Array.from({ length: count }, (_, index) => ({
+      time: from + index * 60_000,
+      open: 10,
+      high: 11,
+      low: 9,
+      close: 10 + index,
+    }));
+  }
+
+  it('A 股报价带横轴:首点 0 分钟、整场 240 分钟', async () => {
+    const { feed } = makeRuntime({ feed: makeFeed({ minuteOffsetMs: CN_OPEN_SHIFT }) });
+    const source = createFeedQuoteSource({ feed, now: () => CN_NOW, clockOf: () => CN_CLOCK });
+    const quote = (await source.quote({ scope, targets: ['tencent:600519'].map(target) }))[0]!;
+    expect(quote.spark).toHaveLength(48);
+    // 09:30–10:17 只是整场的前 47 分钟,界面据此在右边留白。
+    expect(quote.sparkAxis).toEqual({ start: 0, minutes: 240 });
+  });
+
+  it('没有时钟就不带横轴(24/7 市场按点数铺满)', async () => {
+    const { feed } = makeRuntime({ feed: makeFeed({ minuteOffsetMs: CN_OPEN_SHIFT }) });
+    const quote = (await createFeedQuoteSource({ feed, now: () => CN_NOW })
+      .quote({ scope, targets: ['tencent:600519'].map(target) }))[0]!;
+    expect(quote.sparkAxis).toBeUndefined();
+  });
+
+  it('午后第一个点是 120 分钟处,不是 0', () => {
+    const bars = barsFrom(Date.parse('2026-12-09T13:00:00+08:00'), 4);
+    expect(sparkAxisOf(CN_CLOCK, bars)).toEqual({ start: 120, minutes: 240 });
+  });
+
+  it('跨交易日的分时不带横轴,整段在盘外也不带', () => {
+    const across = [
+      ...barsFrom(Date.parse('2026-12-08T14:58:00+08:00'), 2),
+      ...barsFrom(Date.parse('2026-12-09T09:30:00+08:00'), 2),
+    ];
+    expect(sparkAxisOf(CN_CLOCK, across)).toBeUndefined();
+    const before = barsFrom(Date.parse('2026-12-09T08:00:00+08:00'), 4);
+    expect(sparkAxisOf(CN_CLOCK, before)).toBeUndefined();
+    expect(sparkAxisOf(undefined, barsFrom(Date.parse('2026-12-09T09:30:00+08:00'), 4))).toBeUndefined();
+    expect(sparkAxisOf({
+      timezone: 'UTC',
+      sessions: [{ open: '00:00', close: '24:00' }],
+    }, barsFrom(Date.parse('2026-12-09T09:30:00+08:00'), 4))).toBeUndefined();
   });
 });

@@ -213,6 +213,20 @@ describe('sparkline', () => {
     expect(sparkDataUri([1, 2, 3], true, { average: [1, 2] })).not.toContain('stroke-dasharray');
   });
 
+  it('分时横轴:盘中只占左边一段,右边留白', () => {
+    const uri = sparkDataUri([1, 2, 3], true, {
+      width: 120,
+      height: 26,
+      area: false,
+      axis: { start: 0, minutes: 240 },
+    })!;
+    const svg = decodeURIComponent(uri
+      .replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '')
+      .replace(/"\)$/, ''));
+    // 3 个点、整场 240 分钟:最后一点在 2/239,而不是整宽。
+    expect(svg).toContain('points="0.00,26.00 0.50,13.00 1.00,0.00"');
+  });
+
   it('尺寸可覆盖(添加标的弹层用 96×26),缺省仍是 120×26', () => {
     // SVG 在 data URI 里被 encodeURIComponent 转义,`width="96"` 写成 `width%3D%2296%22`。
     expect(sparkDataUri([1, 2, 3], true, { width: 96 })).toContain('width%3D%2296%22');
@@ -691,6 +705,31 @@ describe('buildGridPayload', () => {
       NOW,
     );
     expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000CN\u0000live');
+  });
+
+  it('走势格把横轴写成第三段(均价缺席时留空段)', () => {
+    const payload = buildGridPayload(
+      [item(0)],
+      new Map([[keyOf(0), { ...quote(0), sparkAxis: { start: 30, minutes: 240 } }]]),
+      columns(),
+      t,
+      undefined,
+      NOW,
+    );
+    expect(payload.data['spark']?.[0]).toBe('1,2,3;;30,240');
+    const withAverage = buildGridPayload(
+      [item(0)],
+      new Map([[keyOf(0), {
+        ...quote(0),
+        sparkAverage: [1, 1.5, 2],
+        sparkAxis: { start: 30, minutes: 240 },
+      }]]),
+      columns(),
+      t,
+      undefined,
+      NOW,
+    );
+    expect(withAverage.data['spark']?.[0]).toBe('1,2,3;1,1.5,2;30,240');
   });
 
   it('没有行情时给出占位,不伪造价格', () => {

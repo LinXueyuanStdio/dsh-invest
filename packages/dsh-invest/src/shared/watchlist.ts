@@ -378,6 +378,18 @@ export interface WatchlistQuote {
   readonly spark?: readonly number[];
   /** 与 `spark` 同长的窗口 VWAP（均价线）；缺省 = 没有均价线。 */
   readonly sparkAverage?: readonly number[];
+  /**
+   * 分时线的横轴:首点距本场开盘的分钟数与本场连续竞价的分钟数。
+   *
+   * 有了它,盘中只画「开盘到此刻」那一段,右边留白;缺省(24/7 市场)按点数铺满。
+   * 午休压缩:沪深 09:30–11:30 + 13:00–15:00 是 240 分钟。
+   */
+  readonly sparkAxis?: {
+    /** 首个分时点在本场里的分钟偏移。 */
+    readonly start: number;
+    /** 本场连续竞价的分钟数。 */
+    readonly minutes: number;
+  };
   /** 行情来源 id(`<plugin>:<local>`)。 */
   readonly providerId: string;
   /** 行情**数据点**的时间(最后一根 bar 的开盘时间),不是取数时间。 */
