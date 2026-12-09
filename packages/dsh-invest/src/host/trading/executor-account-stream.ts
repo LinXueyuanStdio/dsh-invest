@@ -85,6 +85,8 @@ function orderFrameOf(order: OrderView): StreamOrder | undefined {
   return {
     id: order.clientOrderId,
     clientOrderId: order.clientOrderId,
+    executorId: order.executorId,
+    accountId: order.accountId,
     symbol,
     ...(order.orderType === undefined ? {} : { type: order.orderType }),
     ...(order.side === 'buy' || order.side === 'sell' ? { side: order.side } : {}),
@@ -107,6 +109,8 @@ function positionFrameOf(position: PositionView, now: () => number): StreamPosit
   const unrealizedPnl = numberValue(position.unrealizedPnl);
   return {
     symbol,
+    executorId: position.executorId,
+    accountId: position.accountId,
     ...(qty === undefined || qty === 0 ? {} : { side: qty > 0 ? 'long' as const : 'short' as const }),
     ...(qty === undefined ? {} : { contracts: Math.abs(qty) }),
     ...(entryPrice === undefined ? {} : { entryPrice }),
@@ -128,6 +132,8 @@ function tradeFrameOf(fill: FillView): StreamMyTrade | undefined {
   return {
     id: fill.fillId,
     orderId: fill.orderId,
+    executorId: fill.executorId,
+    accountId: fill.accountId,
     symbol,
     ...(fill.side === 'buy' || fill.side === 'sell' ? { side: fill.side } : {}),
     price,

@@ -125,6 +125,7 @@ function accountRowText(kind: string, payload: Record<string, unknown>): string 
     : payload['side'] === 'sell' ? '卖出'
       : payload['side'] === 'long' ? '做多'
         : payload['side'] === 'short' ? '做空' : undefined;
+  const owner = textOf(payload['accountId']);
   if (kind === 'orders') {
     return [
       symbol, side,
@@ -132,6 +133,7 @@ function accountRowText(kind: string, payload: Record<string, unknown>): string 
       textOf(payload['filled']) === undefined ? undefined : `成交 ${String(textOf(payload['filled']))}`,
       textOf(payload['price']) === undefined ? undefined : `价 ${String(textOf(payload['price']))}`,
       textOf(payload['status']),
+      owner === undefined ? undefined : `账户 ${owner}`,
     ].filter((one): one is string => one !== undefined).join(' · ');
   }
   if (kind === 'positions') {
@@ -141,6 +143,7 @@ function accountRowText(kind: string, payload: Record<string, unknown>): string 
       textOf(payload['entryPrice']) === undefined ? undefined : `成本 ${String(textOf(payload['entryPrice']))}`,
       textOf(payload['markPrice']) === undefined ? undefined : `现价 ${String(textOf(payload['markPrice']))}`,
       textOf(payload['unrealizedPnl']) === undefined ? undefined : `盈亏 ${String(textOf(payload['unrealizedPnl']))}`,
+      owner === undefined ? undefined : `账户 ${owner}`,
     ].filter((one): one is string => one !== undefined).join(' · ');
   }
   if (kind === 'myTrades') {
@@ -150,6 +153,7 @@ function accountRowText(kind: string, payload: Record<string, unknown>): string 
       `价 ${String(textOf(payload['price']))}`,
       `数量 ${String(textOf(payload['amount']))}`,
       textOf(payload['fee']) === undefined ? undefined : `费 ${String(textOf(payload['fee']))}`,
+      owner === undefined ? undefined : `账户 ${owner}`,
     ].filter((one): one is string => one !== undefined).join(' · ');
   }
   return undefined;
