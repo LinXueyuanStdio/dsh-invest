@@ -3,6 +3,9 @@ name: E2E
 # 这条 workflow 只回答一个问题：**把包装进一台干净的 DSH 之后，用户真的点得动吗？**
 #
 # 结构：**一个套件 = `e2e/` 下的一个文件夹 = 矩阵里的一个 job。**
+# 另有一条不属于矩阵的 `packed-install` job：把当前提交的每个包打成 tarball，
+# 装进空消费者再自检 —— 矩阵里的套件用链接目录，仓库的 devDependencies 会替
+# 缺声明的包兜底，所以「依赖没被自动装上」只能在这条 job 里测出来。
 # 套件可以嵌在 `packages/` 或 `integrations/` 下；`ccxt`、`longbridge` 同样是
 # 独立 job，用 `DSH_E2E_PROJECTS` 收窄，避免外层套件把子套件一起带上。
 #   · 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；改它就等于改矩阵；
@@ -236,6 +239,40 @@ jobs:
           if-no-files-found: error
           # 只给这一轮矩阵用，没必要留一周。
           retention-days: 1
+
+  # 装一遍：把当前提交的每个包打成 tarball，像用户那样装进空消费者，再自检
+  # 「声明的运行期依赖都在、宿主半 import 得动、ccxt 长尾真的发现得到」。
+  # 矩阵里的套件走 `dsh plugin add <包目录>`，Node 从仓库往上走会吃到
+  # devDependencies —— ccxt 就是这样在「可选 peer」时代藏住的。这里只认 tarball。
+  packed-install:
+    needs: [plan, build]
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # 打包要 `lib/`；产物来自 `build` job，和矩阵里解的是同一份。
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-build
+          path: .
+
+      - name: 解包构建产物
+        run: tar -xzf e2e-build.tgz && rm e2e-build.tgz
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: 从 tarball 装一遍
+        run: pnpm run e2e:packed-install
 
   # 矩阵：一个套件一个 job，互不等待。
   e2e:

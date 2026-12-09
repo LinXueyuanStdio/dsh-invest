@@ -29,6 +29,7 @@
     "e2e": "pnpm run build:all && node scripts/e2e.mjs",
     "e2e:run": "node scripts/e2e.mjs",
     "e2e:lake": "node scripts/e2e-lake.mjs",
+    "e2e:packed-install": "node scripts/check-packed-install.mjs",
     "check:skill": "node scripts/check-skill-refs.mjs",
     "check:ui-primitives": "pnpm --filter dsh-invest-ui-primitives run typecheck && pnpm --filter dsh-invest-ui-primitives run test",
     "release:promote": "node scripts/release.mjs promote"
