@@ -15,12 +15,16 @@ name: CI
 # 渲染相关的断言**只在 vitest 那一层**：`pnpm verify` 的替身刻意不装 React
 # 渲染器（见 AGENTS.md 的三层分工），在那里写渲染断言只会得到恒真的假绿灯。
 #
-# 链：子插件构建 → 核心构建 → 产物语法 → 类型 → 产物行为（含跨包断言）→ 行为测试
-# （含覆盖率棘轮）→ 包可用性 → 子插件全链路。
+# 链：子插件构建 → 核心构建 → 产物语法 → 类型 → 产物行为（含跨包断言）→
+# 包可用性 → 子插件全链路；**行为测试单独成一个矩阵**，按文件分片并行 ——
+# 6400+ 条用例是这条 CI 的耗时主体，串在最后会让整条链等它。
 #
 # 两个包各有自己的 `check:all`：根 `pnpm check:all` 按「先 pine、再核心、最后 pine」
 # 的顺序串起来（pine 先建，核心的 verify 才能跨包断言它的产物）。这里拆成独立 step，
 # 让「哪个包坏了」在 Actions 里一眼可见；**发版用的是同一条链**（见 release.yml）。
+#
+# 分片用 vitest 自己的 `--shard`：按文件哈希均分，三片合起来正好覆盖全部用例
+# （本地核对过 549 个文件 / 6400+ 条用例，三片无遗漏无重复）。
 on:
   push:
     branches: [master, main]
@@ -37,6 +41,7 @@ permissions:
   contents: read
 
 jobs:
+  # 快的那一半：构建、类型、产物行为、包可用性。全部加起来一分钟上下。
   plugin:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -61,7 +66,7 @@ jobs:
       # `--frozen-lockfile`：lockfile 与 package.json 不一致时必须**红**，
       # 而不是悄悄改 lockfile 把 CI 弄绿。
       - name: 安装依赖
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline
 
       # 子插件先构建：核心的 verify 会跨包断言 pine 的产物与清单（未构建时它只跳过、
       # 不判红 —— 这里的顺序才是让那些断言真的跑起来的条件）。
@@ -84,16 +89,9 @@ jobs:
       # 行为验证：把两半产物当纯产物、用替身宿主真的调用一次。
       # 这条路抓的是「banner id 写错」「席位 key 写错」这类构建期看不出来的失效。
       # ⚠️ 它**不装 React 渲染器**（替身只提供 createElement/Component），所以渲染
-      # 相关的断言在下一条里 —— 两层别搞混，否则会在这一层写出恒真的假断言。
+      # 相关的断言在下面那条 `test` job 里 —— 两层别搞混，否则会在这一层写出恒真的假断言。
       - name: 产物行为验证（替身宿主）
         run: pnpm run verify
-
-      # 行为测试：vitest，host 走 node、浏览器半走 jsdom + 真 React 渲染器。
-      # 覆盖语言晚到、偏好开关、错误边界、二次挂载守卫这些替身环境测不到的路径。
-      # 它 import src/**，所以必须排在构建之后只是为了让失败信息里同时有产物与
-      # 源码两层结论，不是依赖 lib/。
-      - name: 行为测试（vitest + jsdom）
-        run: pnpm run test
 
       # 包装验证：清单指向的文件真的在、ModuleLoader id == 包名、产物的外部依赖
       # 都已声明、`pnpm pack` 的内容完整且不含 sourcemap 与源码。
@@ -104,3 +102,35 @@ jobs:
       # 与根 `pnpm check:all` 的收尾是同一条命令。
       - name: 子插件全链路（dsh-invest-pine check:all）
         run: pnpm --filter dsh-invest-pine run check:all
+
+  # 慢的那一半：行为测试（vitest + jsdom，真 React 渲染器）。覆盖语言晚到、偏好开关、
+  # 错误边界、二次挂载守卫这些替身环境测不到的路径。
+  #
+  # 6400+ 条用例串在一颗 runner 上要 4-5 分钟，切三片并行后每片约 1/3；用例只
+  # import `src/**`，所以这里不构建 —— 产物层的判据在上面那个 `plugin` job 里。
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # 一片红了也要看到另外两片的结果。
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    name: test / ${{ matrix.shard }} of ${{ strategy.job-total }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      # 走包自己的 `test` 脚本，只多传一个 --shard：分片规则跟着 vitest 走，
+      # 不在这里另写一份 include/exclude。
+      - name: 行为测试（vitest + jsdom，分片 ${{ matrix.shard }}/${{ strategy.job-total }}）
+        run: pnpm --filter dsh-invest run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
