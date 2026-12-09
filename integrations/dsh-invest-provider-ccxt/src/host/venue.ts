@@ -373,7 +373,7 @@ export async function loadCcxtExchange(
   }
   return new (Constructor as new (options: Record<string, unknown>) => CcxtExchangeLike)({
     /*
-     * 必须开:宿主是一个进程,104 个交易所共用同一条出站链路,只能按**各家自己的**
+     * 必须开:宿主是一个进程,所有交易所共用同一条出站链路,只能按**各家自己的**
      * rateLimit 节流。关掉它等于让长尾交易所替我们限速 —— 第一次打满就被封。
      * ccxt 抛的限速异常由 classifyError 折成 rate-limited,宿主据此退避。
      */

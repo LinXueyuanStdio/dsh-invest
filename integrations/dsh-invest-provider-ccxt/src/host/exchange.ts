@@ -3,7 +3,7 @@
  *
  * 核心的 `ExchangeAdapter` 只问三件事：能不能用（probe）、该建哪些卡（cards）、
  * 卡怎么变成行情源（venue）。ccxt 的 `requiredCredentials` / `has.sandbox` /
- * `fetchBalance` 正好覆盖这三件事，所以 104 个交易所共用同一份实现，差异全部来自
+ * `fetchBalance` 正好覆盖这三件事，所以所有交易所共用同一份实现，差异全部来自
  * 发现阶段读到的静态能力。
  *
  * @module dsh-invest-provider-ccxt/host/exchange

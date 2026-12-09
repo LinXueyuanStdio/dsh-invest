@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- devDependency `ccxt` 4.5.90 → 4.5.96：`ccxt.exchanges` 105 所（新增 `bit2me` / `interactivebrokers`，移除 `bydfi`）；peer 范围仍是 `^4.5.90`。
+
 - 湖驱动与 `lake.caps.calendars` 显式提供 24×7 交易日历（UTC 全天开市）。
 
 - **执行器票据按市场分派**：`CcxtTicket` 只认 `perp`/`spot`，而 ccxt 执行器的 kind 是市场键

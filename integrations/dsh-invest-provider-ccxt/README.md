@@ -30,7 +30,7 @@ ccxt、拼请求与凭据环境变量(`COINBASE_API_KEY` 这类名字**不**带�
 
 ### 覆盖范围:ccxt 的全部交易所
 
-`ccxt.exchanges`(4.5.90 是 104 个)在插件启动后**运行时发现**:curated 六个先同步
+`ccxt.exchanges`(4.5.96 是 105 个)在插件启动后**运行时发现**:curated 六个先同步
 注册,其余 98 个在动态 `import('ccxt')` 成功后逐个注册为长尾源(`market: 'any'`,
 标的表按 ccxt 的市场类型过滤,`type` 由每个市场自己决定)。它们的 venue id 同样是
 `ccxt.<上游 id>`;执行器 id 是 `live:<venue>:<market>`(如 `live:ccxt.coinbase:spot`),
