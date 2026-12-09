@@ -27,7 +27,6 @@ import {
   AI_LIMITS,
   aiContributionId,
   aiMetricLabel,
-  isAiColumnId,
 } from '../../shared/ai.ts';
 import type { AiColumnState } from '../ai-columns.ts';
 import { aiStateText } from '../ai-columns.ts';

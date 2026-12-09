@@ -8,10 +8,12 @@ name: E2E
 #   · 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；改它就等于改矩阵；
 #   · 每个 job 只跑自己那一个文件夹（`DSH_E2E_PATH`），各自一套 DSH_HOME /
 #     临时工作区 / 随机端口 / artifact，所以**能真正并行**；
+#   · 构建（`build:all`）只做一次，产物经 artifact 分发给矩阵 —— 二十个套件各建
+#     一遍同一份 lib/ 没有意义；
 #   · `fail-fast: false` —— 一个套件红了不影响其它套件跑完，一次看全。
 #
 # 手动跑：Actions → E2E → Run workflow → `suites` 填 `all`，或 `watchlist,trading`。
-# push / PR 只跑默认集（现在是 watchlist），耗时与改动前一样。
+# push / PR 只跑默认集（现在是 watchlist）：多一个共享构建 job，总耗时相当。
 #
 # 隔离：每个 job 都是全新 DSH_HOME + 临时工作区；行情由各套件自己的本地服务或
 # mock 提供，走生产同一条链（settings.json → HostFeed → provider），不 mock 浏览器
@@ -187,9 +189,57 @@ jobs:
             });
           '
 
+  # 构建只做一次。矩阵里每个套件都要 lib/，而 `pnpm run e2e` 里的 build:all 是
+  # 一份同样的产物；二十个 job 各建一遍，等于把同一件事重复二十次。
+  # 这里建一次、打成单文件 artifact（几十个 lib/ 目录逐个上传要多出上百次往返），
+  # 矩阵只负责解包。
+  build:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # 同一个 ref 上又推了新提交时，这次构建已经没有意义。
+    concurrency:
+      group: e2e-build-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      # 顺序同根 `check:all`：build:all 已经按依赖排好，别改成并行 —— 子插件的
+      # 浏览器半在构建期会 resolve 上游包的导出（例如 tencent 的 client 要读
+      # dsh-invest-home/card-id），顺序错了会直接构建失败。
+      - name: 构建全部包
+        run: pnpm run build:all
+
+      - name: 打包构建产物
+        run: |
+          set -euo pipefail
+          find packages integrations -type d -name lib -not -path '*/node_modules/*' -prune -print \
+            | sort > /tmp/e2e-libs.txt
+          tar -czf e2e-build.tgz -T /tmp/e2e-libs.txt
+          echo "产物目录 $(wc -l < /tmp/e2e-libs.txt) 个，$(du -h e2e-build.tgz | cut -f1)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-build
+          path: e2e-build.tgz
+          if-no-files-found: error
+          # 只给这一轮矩阵用，没必要留一周。
+          retention-days: 1
+
   # 矩阵：一个套件一个 job，互不等待。
   e2e:
-    needs: plan
+    needs: [plan, build]
     if: needs.plan.outputs.count != '0'
     name: e2e / ${{ matrix.id }}
     runs-on: ubuntu-latest
@@ -198,7 +248,9 @@ jobs:
     strategy:
       # 一个套件红不该掐掉其它套件：矩阵的意义就是一次看全。
       fail-fast: false
-      max-parallel: 6
+      # 构建已经共享，瓶颈变成排队：全矩阵 20 个套件、每个几分钟。上游行情源是
+      # 公网只读接口，各 job 又是不同 IP，并发高一点不会互相踩。
+      max-parallel: 10
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     # 并发键必须带套件 id：放在 workflow 级会让矩阵里的 job 互相取消。
     concurrency:
@@ -222,6 +274,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # 构建产物来自 `build` job：解包出来的就是当前提交的 lib/。
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-build
+          path: .
+
+      - name: 解包构建产物
+        run: tar -xzf e2e-build.tgz && rm e2e-build.tgz
+
       # pnpm 版本由根 package.json 的 `packageManager`（pnpm@11.8.0）钉住；
       # 这里不再写版本，避免与开发者本机 corepack 漂移。
       - uses: pnpm/action-setup@v6
@@ -233,27 +294,40 @@ jobs:
 
       # lockfile 与清单不一致时必须红，而不是悄悄改 lockfile。
       - name: 安装依赖
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline
 
       # 宿主从公开 npm 装；`dsh plugin` 需要 PATH 上有 pnpm（上一步已提供）。
       # 与 dsh-git 的部署测试一致用 `@next`：CLI 与 bundle 都对齐到同一 tag。
+      #
+      # `@next` 是浮动 tag，每次都按它重新解析；按解析到的版本缓存 npm 的
+      # tarball 缓存，同版本再跑就只剩本地解包（CI 上省 ~30s/套件）。
+      - name: 解析 DSH 版本
+        id: dsh-version
+        run: echo "version=$(npm view @deepseek-ai/dsh@next version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-e2e-dsh-${{ steps.dsh-version.outputs.version }}
+          restore-keys: npm-e2e-dsh-
+
       - name: 安装 DSH 宿主
-        run: npm i -g @deepseek-ai/dsh@next
+        run: npm i -g @deepseek-ai/dsh@next --no-audit --no-fund
 
       # Playwright 只装 npm 包，不下载浏览器；launch 用 runner 自带的
       # google-chrome（playwright.config.ts 的 channel: 'chrome'）。
       - name: 确认 runner 自带 Chrome
         run: google-chrome --version
 
-      # `pnpm run e2e` = 先构建全部包，再起隔离的 DSH + 本地行情源 + Playwright。
-      # 每个 job 各自构建：矩阵的隔离来自 job 边界，不共享构建产物。
+      # `pnpm run e2e:run` = 起隔离的 DSH + 本地行情源 + Playwright；构建已经由
+      # `build` job 做完并解包在上面，这里不再跑 build:all。
       #
       # 输出同时写进 /tmp/e2e.log：失败时要拿它找「保留下来的现场目录」，
       # 再去那个目录里读宿主日志。
       - name: 用户故事（${{ matrix.id }}）
         run: |
           set -o pipefail
-          pnpm run e2e 2>&1 | tee /tmp/e2e.log
+          pnpm run e2e:run 2>&1 | tee /tmp/e2e.log
         env:
           CI: 'true'
           # 只跑这一个文件夹；逗号列表也支持，但矩阵里一个 job 只放一个套件。
