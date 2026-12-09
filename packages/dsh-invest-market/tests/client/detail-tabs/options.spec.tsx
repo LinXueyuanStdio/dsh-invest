@@ -25,13 +25,15 @@ afterEach(() => {
 
 function fakeData(payload: unknown) {
   const calls: Array<{ id: string; params: unknown }> = [];
+  const subscribe = (id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) => {
+    calls.push({ id, params });
+    onStatus?.('live');
+    onData({ data: payload, asOf: 1 });
+    return () => {};
+  };
   const api = {
-    subscribe(id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
-      calls.push({ id, params });
-      onStatus?.('live');
-      onData({ data: payload, asOf: 1 });
-      return () => {};
-    },
+    subscribe,
+    scene: { subscribe, refresh: vi.fn(), peek: () => undefined },
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
@@ -60,7 +62,7 @@ describe('market:options', () => {
     });
     mounted = mount(tab(fake.api));
     await settle();
-    expect(fake.calls[0]).toEqual({ id: 'sina:option-chain', params: { underlying: '510050' } });
+    expect(fake.calls[0]).toEqual({ id: 'instrument:option-chain', params: { underlying: '510050' } });
     expect(mounted.text()).toContain('CALL-2650');
     expect(mounted.text()).toContain('PUT-2650');
     expect(mounted.text()).toContain('1.20%');

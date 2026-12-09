@@ -89,8 +89,8 @@ describe('market:etf-holdings', () => {
       id: 'instrument:etf-holdings',
       params: { market: 'cn', venue: 'eastmoney.sh.etf', ticker: '510050' },
     });
-    expect(fake.calls.map((one) => one.id)).not.toContain('eastmoney:etf-holdings');
-    expect(fake.calls.map((one) => one.id)).toContain('tencent:quotes');
+    expect(fake.sceneCalls.map((one) => one.id)).not.toContain('eastmoney:etf-holdings');
+    expect(fake.sceneCalls.map((one) => one.id)).toContain('instrument:constituent-quotes');
     expect(mounted.text()).toContain('9.12%');
     expect(mounted.query('.dsh-invest-market-constituent-column-price')).not.toBeNull();
     await flush(() => {

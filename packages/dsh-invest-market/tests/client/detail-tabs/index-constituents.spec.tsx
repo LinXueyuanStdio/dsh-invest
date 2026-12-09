@@ -146,12 +146,12 @@ describe('market:constituents', () => {
 
   it('板块 target 只订阅 board-members', async () => {
     const fake = fakeData({
-      'eastmoney:board-members': { kind: 'ready', data: BOARD },
+      'instrument:board-members': { kind: 'ready', data: BOARD },
     });
     mounted = mount(tab(fake.api, 'eastmoney.board:BK0475'));
     await settle();
     expect(mounted.text()).toContain('农业银行');
-    expect(fake.calls('eastmoney:board-members')).toBe(1);
+    expect(fake.calls('instrument:board-members')).toBe(1);
     expect(fake.calls('eastmoney:index-constituents')).toBe(0);
   });
 
@@ -246,7 +246,7 @@ describe('market:constituents', () => {
       const list = mounted.query('.dsh-invest-market-constituent-list') as HTMLElement;
       list.getBoundingClientRect = () => ({ top: -2500 } as DOMRect);
       await flush(() => { window.dispatchEvent(new Event('scroll')); });
-      expect(fake.paramsOf('tencent:quotes').at(-1)).toEqual({
+      expect(fake.paramsOf('instrument:constituent-quotes').at(-1)).toEqual({
         symbols: rows.slice(100, 200).map((row) => `sh${row.code}`).join(','),
       });
     } finally {
@@ -257,7 +257,7 @@ describe('market:constituents', () => {
   it('可见块的报价来自 tencent:quotes；一块只订阅一次', async () => {
     const fake = fakeData({
       'instrument:index-constituents': { kind: 'ready', data: CSI },
-      'tencent:quotes': {
+      'instrument:constituent-quotes': {
         kind: 'ready',
         data: {
           quotes: [{
@@ -280,24 +280,24 @@ describe('market:constituents', () => {
     await settle();
     expect(mounted.text()).toContain('1,500.00');
     expect(mounted.text()).toContain('+0.67%');
-    expect(fake.paramsOf('tencent:quotes')).toEqual([{ symbols: 'sh600519,sz000001' }]);
-    expect(fake.calls('tencent:quotes')).toBe(1);
+    expect(fake.paramsOf('instrument:constituent-quotes')).toEqual([{ symbols: 'sh600519,sz000001' }]);
+    expect(fake.calls('instrument:constituent-quotes')).toBe(1);
   });
 
   it('预热（warm）只取名单，不订可见块的批量报价；切过去后才挂报价', async () => {
     const fake = fakeData({
       'instrument:index-constituents': { kind: 'ready', data: CSI },
-      'tencent:quotes': { kind: 'ready', data: { quotes: [], unavailable: [] } },
+      'instrument:constituent-quotes': { kind: 'ready', data: { quotes: [], unavailable: [] } },
     });
     mounted = mount(tab(fake.api, 'eastmoney.index:000300', vi.fn(), true));
     await settle();
     expect(fake.calls('instrument:index-constituents')).toBe(1);
-    expect(fake.calls('tencent:quotes')).toBe(0);
+    expect(fake.calls('instrument:constituent-quotes')).toBe(0);
 
     // 变成当前 tab：报价这一层才挂上。
     mounted.rerender(tab(fake.api, 'eastmoney.index:000300', vi.fn(), false));
     await settle();
-    expect(fake.calls('tencent:quotes')).toBe(1);
+    expect(fake.calls('instrument:constituent-quotes')).toBe(1);
   });
 
   it('北交所成员用 bj 前缀打开，不被推成深市', async () => {
