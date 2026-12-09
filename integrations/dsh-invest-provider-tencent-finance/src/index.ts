@@ -18,6 +18,7 @@ import type { InvestHostCtx } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
   HK_SNAPSHOT_DATASET,
+  SIZE_STYLE_DATASET,
   TENCENT_GLOBAL_DATASET,
   TURNOVER_DATASET,
   US_SNAPSHOT_DATASET,
@@ -185,6 +186,8 @@ export function apply(ctx: HostCtx): void {
   if (typeof provideSceneBinding === 'function') {
     const bindings: ReadonlyArray<{ scene: string; source: string }> = [
       { scene: 'market:a-share-indices', source: 'tencent:index-quotes' },
+      // 大小盘对比的主源：四个规模指数一次报价。
+      { scene: 'market:a-share-size', source: SIZE_STYLE_DATASET },
       // 首页「成交趋势」卡的主源：场景声明里必须由自己自荐，不能只写在 order 里。
       { scene: 'home:turnover', source: TURNOVER_DATASET },
       { scene: 'market:turnover', source: TURNOVER_DATASET },

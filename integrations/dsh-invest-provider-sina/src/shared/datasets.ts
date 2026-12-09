@@ -77,6 +77,46 @@ export const GLOBAL_ASSETS: readonly GlobalAsset[] = [
   { id: 'newYorkGold', symbol: 'hf_GC' },
 ];
 
+/** 跨资产条里由新浪供的几格。 */
+export const SINA_CROSS_ASSET_DATASET = 'sina:cross-asset';
+
+/** 四格的稳定 id。 */
+export const SINA_CROSS_ASSET_IDS = ['dxy', 'wti', 'brent', 'gold'] as const;
+
+/** 一格。 */
+export type SinaCrossAssetId = (typeof SINA_CROSS_ASSET_IDS)[number];
+
+/** 一个资产与它的上游代码。 */
+export interface SinaCrossAssetAsset {
+  readonly id: SinaCrossAssetId;
+  readonly symbol: string;
+}
+
+/**
+ * 上游代码。
+ *
+ * `DINIW` 是新浪的美元指数（ICE DXY 的报价），字段序与 `hf_` 不同；另三个是外盘
+ * 期货，走与 `sina:global` 相同的 `hf_` 解析。
+ */
+export const SINA_CROSS_ASSET_ASSETS: readonly SinaCrossAssetAsset[] = [
+  { id: 'dxy', symbol: 'DINIW' },
+  { id: 'wti', symbol: 'hf_CL' },
+  { id: 'brent', symbol: 'hf_OIL' },
+  { id: 'gold', symbol: 'hf_GC' },
+];
+
+/** 一格报价。 */
+export interface SinaCrossAssetQuote {
+  readonly id: SinaCrossAssetId;
+  readonly price: number;
+  readonly previousClose: number;
+  readonly change: number;
+  readonly changePct: number;
+  /** 上游的日期与时间（原样拼接，可能缺）。 */
+  readonly marketTime?: string;
+}
+
+
 /** 一份行情。数值缺失时显式 `null`，不是省略键。 */
 export interface GlobalQuote {
   readonly id: GlobalAssetId;

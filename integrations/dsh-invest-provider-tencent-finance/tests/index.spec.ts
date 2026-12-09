@@ -54,7 +54,7 @@ describe('apply', () => {
 
     expect(manifests).toHaveLength(8); // tencent + .sh/.sz/.bj/.hk + tencent-1d + 指数 + 全球指数
     expect(datasets.map((one) => one.id)).toEqual([
-      'tencent:index-quotes', 'tencent:ticks', 'tencent:turnover', 'tencent:global', 'tencent:quotes',
+      'tencent:index-quotes', 'tencent:size-style', 'tencent:ticks', 'tencent:turnover', 'tencent:global', 'tencent:quotes',
       'tencent:hk-snapshot', 'tencent:us-snapshot',
     ]);
     expect(manifests[0]!.id).toBe('tencent');
@@ -74,6 +74,7 @@ describe('apply', () => {
     apply(ctx);
     expect(bindings.map((one) => one.scene)).toEqual([
       'market:a-share-indices',
+      'market:a-share-size',
       'home:turnover',
       'market:turnover',
       'instrument:constituent-quotes',

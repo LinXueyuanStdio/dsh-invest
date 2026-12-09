@@ -24,6 +24,7 @@ import {
   SINA_A_SHARE_MOVERS_DATASET,
   SINA_A_SHARE_OUTFLOW_DATASET,
   SINA_CONCEPT_BOARDS_DATASET,
+  SINA_CROSS_ASSET_DATASET,
   SINA_ETF_QUOTES_DATASET,
   SINA_FUTURES_MOVERS_DATASET,
   SINA_HK_GAINERS_DATASET,
@@ -68,13 +69,23 @@ export function apply(ctx: InvestHostCtx): void {
     ), 'sina:venues');
   }
   // 自荐行情页/首页的三个场景；旧核心没有这个面时只少候选。
+  const crossAssetSupports = (asset: string) => (query: { readonly params: unknown }): boolean => {
+    if (typeof query.params !== 'object' || query.params === null) return false;
+    return (query.params as { readonly asset?: unknown }).asset === asset;
+  };
   if (typeof ctx.invest.provideSceneBinding === 'function') {
     const bindings: ReadonlyArray<{
       scene: string;
       source: string;
       adapt?: (data: unknown) => unknown;
+      supports?: (query: { readonly params: unknown }) => boolean;
     }> = [
       { scene: 'market:global', source: 'sina:global' },
+      // 跨资产条：四格共用一份数据集，靠 `asset` 参数各取各的。
+      { scene: 'market:cross-asset:dxy', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('dxy') },
+      { scene: 'market:cross-asset:wti', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('wti') },
+      { scene: 'market:cross-asset:brent', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('brent') },
+      { scene: 'market:cross-asset:gold', source: SINA_CROSS_ASSET_DATASET, supports: crossAssetSupports('gold') },
       { scene: 'market:world-indices', source: 'sina:world-indices' },
       { scene: 'market:hk-quotes', source: 'sina:hk' },
       { scene: 'market:us-quotes', source: 'sina:us' },
@@ -126,6 +137,7 @@ export function apply(ctx: InvestHostCtx): void {
           source: binding.source,
           plugin: name,
           ...(binding.adapt === undefined ? {} : { adapt: binding.adapt }),
+          ...(binding.supports === undefined ? {} : { supports: binding.supports }),
         });
         if (typeof dispose === 'function') disposers.push(dispose);
       }

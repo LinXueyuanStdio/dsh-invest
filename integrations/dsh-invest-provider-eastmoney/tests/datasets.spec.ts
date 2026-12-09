@@ -12,6 +12,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
+  distributionOf,
   eastmoneyCardRegistrations,
   eastmoneyDatasetProviders,
 } from '../src/host/datasets.ts';
@@ -45,6 +46,8 @@ import {
   IPO_DATASET,
   HOT_RANK_DATASET,
   BREADTH_DATASET,
+  DISTRIBUTION_DATASET,
+  SIZE_STYLE_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
   MARGIN_TRADING_DATASET,
@@ -163,11 +166,12 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('四十四个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('四十六个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
-      BREADTH_DATASET, INDEX_QUOTES_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
+      BREADTH_DATASET, DISTRIBUTION_DATASET, SIZE_STYLE_DATASET,
+      INDEX_QUOTES_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
       MARGIN_TRADING_DATASET, CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
       SYMBOL_TRENDS_DATASET,
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
@@ -510,6 +514,87 @@ describe('eastmoney:breadth', () => {
     const body = { rc: 0, data: { diff: [{ f12: '000001', f104: 1, f105: 1, f106: 1 }] } };
     const { port } = fakePort(() => ({ body }));
     await expect(read(providerOf(BREADTH_DATASET), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+describe('eastmoney:distribution', () => {
+  it('13 档边界：首档含 −9、末档含 9，0 单独一档', () => {
+    const payload = distributionOf([-12, -9, -8.9, -6, -3, -1, 0, 0.5, 1, 2, 3, 5, 7, 9, 12]);
+    const counts = Object.fromEntries(payload.buckets.map((one) => [one.id, one.count]));
+    expect(counts['down9']).toBe(2);
+    expect(counts['down7']).toBe(1);
+    expect(counts['down5']).toBe(1);
+    expect(counts['down3']).toBe(1);
+    expect(counts['down1']).toBe(1);
+    expect(counts['flat']).toBe(1);
+    expect(counts['up0']).toBe(2);
+    expect(counts['up1']).toBe(2);
+    expect(counts['up3']).toBe(1);
+    expect(counts['up5']).toBe(1);
+    expect(counts['up7']).toBe(1);
+    expect(counts['up9']).toBe(1);
+    expect(payload).toMatchObject({ total: 15, rising: 8, falling: 6, flat: 1 });
+  });
+
+  it('读全市场 clist：停牌行（f3 为 `-`）不计；一次取回不分页', async () => {
+    const body = {
+      rc: 0,
+      data: {
+        total: 8,
+        diff: [
+          { f3: -12 }, { f3: -9 }, { f3: -6 }, { f3: '-' },
+          { f3: 0 }, { f3: 0.5 }, { f3: 1 }, { f3: 12 },
+        ],
+      },
+    };
+    const { port, urls } = fakePort(() => ({ body }));
+    const payload = await read(providerOf(DISTRIBUTION_DATASET), {}, port) as {
+      total: number;
+      rising: number;
+      falling: number;
+      flat: number;
+    };
+    expect(payload).toMatchObject({ total: 7, rising: 3, falling: 3, flat: 1 });
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe('/api/qt/clist/get');
+    expect(url.searchParams.get('pz')).toBe('10000');
+    expect(url.searchParams.get('fields')).toBe('f3');
+  });
+
+  it('上游只回一部分时 upstream-error，不把前 N 只当全市场', async () => {
+    const body = { rc: 0, data: { total: 5935, diff: [{ f3: 1 }, { f3: 2 }] } };
+    const { port } = fakePort(() => ({ body }));
+    await expect(read(providerOf(DISTRIBUTION_DATASET), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+describe('eastmoney:size-style', () => {
+  it('四档规模指数；缺的档进 unavailable', async () => {
+    const body = {
+      rc: 0,
+      data: {
+        total: 3,
+        diff: [
+          { f12: '000300', f2: 3988.12, f3: -0.55 },
+          { f12: '000905', f2: 6447.34, f3: -0.93 },
+          { f12: '000852', f2: 6070.11, f3: -1.68 },
+        ],
+      },
+    };
+    const { port, urls } = fakePort(() => ({ body }));
+    const payload = await read(providerOf(SIZE_STYLE_DATASET), {}, port) as {
+      quotes: Array<{ id: string; ticker: string; price: number; changePct: number }>;
+      unavailable: string[];
+    };
+    expect(payload.quotes).toEqual([
+      { id: 'large', ticker: '000300', price: 3988.12, changePct: -0.55 },
+      { id: 'mid', ticker: '000905', price: 6447.34, changePct: -0.93 },
+      { id: 'small', ticker: '000852', price: 6070.11, changePct: -1.68 },
+    ]);
+    expect(payload.unavailable).toEqual(['micro']);
+    expect(new URL(urls[0]!).searchParams.get('secids')).toBe(
+      '1.000300,1.000905,1.000852,0.399303',
+    );
   });
 });
 
@@ -2470,7 +2555,15 @@ describe('eastmoney:limit-pools', () => {
       limitUp: { count: number; rows: Array<{ ticker: string; price: number; streak?: number }> };
       broken: { count: number; rows: Array<{ limitPrice: number; breakTimes?: number }> };
       limitDown: { count: number; rows: unknown[] };
-      yesterday: { count: number; promoted: number };
+      yesterday: {
+        count: number;
+        promoted: number;
+        avgChangePct?: number;
+        medianChangePct?: number;
+        up: number;
+        down: number;
+        flat: number;
+      };
       sentiment: { breakRatePct?: number; maxStreak: number; ladder: Record<string, number>; promotionPct?: number };
     };
     expect(payload.date).toBe('2026-11-27');
@@ -2479,6 +2572,10 @@ describe('eastmoney:limit-pools', () => {
     expect(payload.limitUp.rows[0]).toMatchObject({ ticker: '600229', price: 6.04, streak: 3 });
     expect(payload.broken.rows[0]).toMatchObject({ limitPrice: 29.52, breakTimes: 2 });
     expect(payload.limitDown).toEqual({ count: 0, rows: [] });
+    // 昨日涨停的今日表现：10.01 / 10.0 / 5.0 / -4.45 → 均值 5.14、中位数 7.5、三涨一跌
+    expect(payload.yesterday).toMatchObject({
+      count: 4, promoted: 1, avgChangePct: 5.14, medianChangePct: 7.5, up: 3, down: 1, flat: 0,
+    });
     // 分母用 tc：11 / (42 + 11)
     expect(payload.sentiment.breakRatePct).toBe(20.75);
     expect(payload.sentiment.maxStreak).toBe(3);
@@ -2503,12 +2600,13 @@ describe('eastmoney:limit-pools', () => {
   it('limit 只截行数，计数与派生指标仍按全量', async () => {
     const { port } = poolsPort();
     const payload = await read(providerOf(LIMIT_POOLS_DATASET), { date: '2026-11-27', limit: 1 }, port) as {
-      yesterday: { count: number; promoted: number; rows: Array<{ ticker: string }> };
+      yesterday: { count: number; promoted: number; avgChangePct?: number; rows: Array<{ ticker: string }> };
       sentiment: { promotionPct?: number };
     };
     expect(payload.yesterday.rows).toHaveLength(1);
     expect(payload.yesterday.count).toBe(4);
     expect(payload.yesterday.promoted).toBe(1);
+    expect(payload.yesterday.avgChangePct).toBe(5.14);
     expect(payload.sentiment.promotionPct).toBe(25);
   });
 });

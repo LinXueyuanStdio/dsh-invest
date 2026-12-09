@@ -33,6 +33,9 @@ import {
   SINA_CONVERTIBLES_DATASET,
   SINA_ADJUST_FACTOR_DATASET,
   SINA_A_SHARE_MOVERS_DATASET,
+  SINA_CROSS_ASSET_ASSETS,
+  SINA_CROSS_ASSET_DATASET,
+  SINA_CROSS_ASSET_IDS,
   SINA_ETF_QUOTES_DATASET,
   SINA_FUTURES_ASSETS,
   SINA_FUTURES_DATASET,
@@ -64,6 +67,8 @@ import {
   type SinaConstituentRow,
   type SinaConvertibleRow,
   type SinaConvertiblesPayload,
+  type SinaCrossAssetId,
+  type SinaCrossAssetQuote,
   type SinaEtfQuotesPayload,
   type SinaListRow,
   type SinaQuote,
@@ -227,13 +232,36 @@ export function parseQuote(id: GlobalAssetId, fields: readonly string[]): Global
     };
   }
 
+  const hf = parseHfQuote(fields);
+  return hf === undefined ? undefined : { id, ...hf };
+}
+
+/** 外盘期货行（`hf_`）的数值面。 */
+export interface SinaHfQuote {
+  readonly price: number;
+  readonly previousClose: number;
+  readonly open: number | null;
+  readonly high: number | null;
+  readonly low: number | null;
+  readonly change: number;
+  readonly changePct: number;
+  readonly marketTime?: string;
+}
+
+/**
+ * 解析 `hf_` 期货行。
+ *
+ * 列序：`price, ?, 买一, 卖一, high, low, time, previousClose, open, …, date, name`。
+ * @param fields - 逗号分隔字段。
+ * @returns 数值面；关键字段缺失/非数时 undefined。
+ */
+export function parseHfQuote(fields: readonly string[]): SinaHfQuote | undefined {
   const price = positiveOf(fields[0]);
   const previousClose = positiveOf(fields[7]);
   if (price === undefined || previousClose === undefined) return undefined;
   const change = rounded(price - previousClose);
   const marketTime = marketTimeOf(fields[12], fields[6]);
   return {
-    id,
     price,
     previousClose,
     open: positiveOf(fields[8]) ?? null,
@@ -282,6 +310,51 @@ export function parseGlobalPayload(
     throw new DatasetError('upstream-error', '新浪全球行情没有一行能解析，接口可能已变。');
   }
   return { quotes, unavailable };
+}
+
+/**
+ * 美元指数（`DINIW`）。
+ *
+ * 列序：0 时间、1 最新、2 昨收、3 今开、4 成交量、5 昨结算、6 最高、7 最低、
+ * 8 卖价、9 名称、10 日期。昨收优先取第 5 列：第 2 列在盘中常常跟进滞后，读它
+ * 会让涨跌幅长期停在 0（2026-12-09 实测两者一致而官方前收是第 5 列）。
+ * @param fields - 逗号分隔字段。
+ * @returns 报价；关键字段缺失/非数时 undefined。
+ */
+export function parseDollarIndex(fields: readonly string[]): SinaCrossAssetQuote | undefined {
+  const price = positiveOf(fields[1]);
+  const previousClose = positiveOf(fields[5]) ?? positiveOf(fields[2]);
+  if (price === undefined || previousClose === undefined) return undefined;
+  const change = rounded(price - previousClose);
+  const marketTime = marketTimeOf(fields[10], fields[0]);
+  return {
+    id: 'dxy',
+    price,
+    previousClose,
+    change,
+    changePct: rounded(change / previousClose * 100),
+    ...(marketTime === undefined ? {} : { marketTime }),
+  };
+}
+
+/**
+ * 一格跨资产报价。
+ * @param id - 资产 id。
+ * @param fields - 上游字段。
+ * @returns 报价；解析不出时 undefined。
+ */
+export function parseCrossAssetQuote(
+  id: SinaCrossAssetId,
+  fields: readonly string[],
+): SinaCrossAssetQuote | undefined {
+  if (id === 'dxy') return parseDollarIndex(fields);
+  const hf = parseHfQuote(fields);
+  return hf === undefined ? undefined : { id, ...hf };
+}
+
+/** 跨资产条的上游 URL。 */
+export function crossAssetUrl(asset: { readonly symbol: string }): string {
+  return `${SINA_QUOTES_URL}${asset.symbol}`;
 }
 
 /**
@@ -612,6 +685,59 @@ function adjustFactor(options: DatasetOptions): DatasetProvider {
   };
 }
 
+/** 造 `sina:cross-asset`：一次只取参数点名的那一格。 */
+function crossAsset(options: DatasetOptions = {}): DatasetProvider {
+  return {
+    id: SINA_CROSS_ASSET_DATASET,
+    title: { zh: '跨资产报价', en: 'Cross-asset quotes' },
+    description: {
+      zh: '美元指数 / WTI / 布伦特 / 纽约金（新浪财经）',
+      en: 'Dollar index, WTI, Brent and New York gold (Sina Finance)',
+    },
+    minIntervalMs: GLOBAL_MIN_INTERVAL_MS,
+    cacheTtlMs: GLOBAL_CACHE_TTL_MS,
+    maxBytes: GLOBAL_MAX_BYTES,
+    classifyError: classifyDatasetError,
+    params: { asset: { type: 'string', description: SINA_CROSS_ASSET_IDS.join(' / ') } },
+    async read(ctx: DatasetReadContext): Promise<SinaCrossAssetQuote> {
+      const raw = ctx.params['asset'];
+      if (typeof raw !== 'string' || !(SINA_CROSS_ASSET_IDS as readonly string[]).includes(raw)) {
+        throw new DatasetError('bad-args', `asset 只能是 ${SINA_CROSS_ASSET_IDS.join(' / ')}。`);
+      }
+      const id = raw as SinaCrossAssetId;
+      const asset = SINA_CROSS_ASSET_ASSETS.find((one) => one.id === id);
+      if (asset === undefined) throw new DatasetError('bad-args', `asset 不认识：${raw}。`);
+      let response: { readonly status: number; readonly body: unknown };
+      const init = {
+        headers: {
+          referer: SINA_REFERER,
+          'user-agent': USER_AGENT,
+        },
+      };
+      try {
+        response = options.fetch === undefined
+          ? await ctx.port.fetchJson(crossAssetUrl(asset), init)
+          : await options.fetch(crossAssetUrl(asset), init);
+      } catch (error) {
+        throw new DatasetError(
+          'upstream-error',
+          `新浪 ${asset.symbol} 请求失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new DatasetError('upstream-error', `新浪 ${asset.symbol} 返回 HTTP ${response.status}。`);
+      }
+      const rows = parseAssignments(typeof response.body === 'string' ? response.body : '');
+      const fields = rows.get(asset.symbol);
+      const quote = fields === undefined ? undefined : parseCrossAssetQuote(id, fields);
+      if (quote === undefined) {
+        throw new DatasetError('upstream-error', `新浪 ${asset.symbol} 没有可解析的行情，接口可能已变。`);
+      }
+      return quote;
+    },
+  };
+}
+
 export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const dataset: DatasetProvider = {
     id: SINA_GLOBAL_DATASET,
@@ -657,6 +783,7 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
   };
   return [
     dataset,
+    crossAsset(options),
     hkQuotes(options),
     usQuotes(options),
     worldIndicesQuotes(options),

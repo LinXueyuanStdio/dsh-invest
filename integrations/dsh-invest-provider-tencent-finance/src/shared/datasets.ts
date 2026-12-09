@@ -152,6 +152,35 @@ export const INDEX_CODES = [
 /** 一个指数 id。 */
 export type IndexId = typeof INDEX_CODES[number]['id'];
 
+/** 大小盘对比：四个规模指数的同刻涨跌幅。 */
+export const SIZE_STYLE_DATASET = 'tencent:size-style';
+
+/** 四档的腾讯代码（与东财 `eastmoney:size-style` 同一套规模口径）。 */
+export const SIZE_INDEX_CODES = [
+  { id: 'large', ticker: '000300', code: 'sh000300' },
+  { id: 'mid', ticker: '000905', code: 'sh000905' },
+  { id: 'small', ticker: '000852', code: 'sh000852' },
+  { id: 'micro', ticker: '399303', code: 'sz399303' },
+] as const;
+
+/** 一个规模档。 */
+export type SizeIndexId = typeof SIZE_INDEX_CODES[number]['id'];
+
+/** 一格规模指数。 */
+export interface SizeIndexQuote {
+  readonly id: SizeIndexId;
+  readonly ticker: string;
+  readonly price: number;
+  /** 百分数：`-1.2` 表示 −1.2%。 */
+  readonly changePct: number;
+}
+
+/** `tencent:size-style` 的载荷。 */
+export interface SizeStylePayload {
+  readonly quotes: readonly SizeIndexQuote[];
+  readonly unavailable: readonly SizeIndexId[];
+}
+
 /**
  * 两市成交额用到的两个指数：上证综指（沪市）+ 深证成指（深市）。
  *

@@ -16,15 +16,32 @@
 
 import type { SceneDeclaration } from 'dsh-invest';
 import { BOARD_SCENES } from './board-scenes.ts';
+import { CROSS_ASSET_SCENES } from './cross-asset-scenes.ts';
+import { DISTRIBUTION_SCENES } from './distribution-scene.ts';
 import { INSTRUMENT_SCENES } from './instrument-scenes.ts';
 import { LHB_SCENES } from './lhb-scene.ts';
-import { LIVE_SCENES } from './live-scenes.ts';
 import { LIMIT_UP_SCENES } from './limit-up-scene.ts';
+import { LIMIT_UP_REVIEW_SCENES } from './limit-up-review-scene.ts';
+import { LIVE_SCENES } from './live-scenes.ts';
 import { MARGIN_SCENES } from './margin-scene.ts';
 import { MOVERS_SCENES } from './movers-scene.ts';
+import { SIZE_STYLE_SCENES } from './size-scene.ts';
 import { scenePath } from './scene-title.ts';
 import { SURFACE_SCENES } from './surface-scenes.ts';
 import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
+
+export type {
+  DistributionBucket,
+  DistributionBucketId,
+  DistributionPayload,
+} from './distribution-scene.ts';
+export { DISTRIBUTION_BUCKET_IDS, validateDistribution } from './distribution-scene.ts';
+export type { LimitUpReviewPayload } from './limit-up-review-scene.ts';
+export { validateLimitUpReview } from './limit-up-review-scene.ts';
+export type { SizeIndexId, SizeIndexQuote, SizeStylePayload } from './size-scene.ts';
+export { SIZE_INDEX_IDS, validateSizeStyle } from './size-scene.ts';
+export type { CrossAssetId, CrossAssetQuote } from './cross-asset-scenes.ts';
+export { CROSS_ASSET_IDS, crossAssetSceneId } from './cross-asset-scenes.ts';
 
 /*
  * 载荷类型的公开面。定义就在这里（应用拥有契约）；`client/market-data` 转发它们，
@@ -222,7 +239,11 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...LHB_SCENES,
   ...MARGIN_SCENES,
   ...LIMIT_UP_SCENES,
+  ...LIMIT_UP_REVIEW_SCENES,
   ...MOVERS_SCENES,
+  ...SIZE_STYLE_SCENES,
+  ...DISTRIBUTION_SCENES,
+  ...CROSS_ASSET_SCENES,
   ...LIVE_SCENES,
   ...SURFACE_SCENES,
 ];

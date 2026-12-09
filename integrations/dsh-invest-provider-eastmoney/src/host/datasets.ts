@@ -33,6 +33,11 @@ import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
   BOARD_MEMBERS_DATASET,
   BREADTH_DATASET,
+  DISTRIBUTION_DATASET,
+  DISTRIBUTION_MARKET_SIZE,
+  DISTRIBUTION_MIN_INTERVAL_MS,
+  SIZE_STYLE_DATASET,
+  SIZE_INDEX_SPECS,
   ETF_HOLDINGS_DATASET,
   ETF_QUOTES_DATASET,
   ETF_SORTS,
@@ -185,6 +190,8 @@ import {
   type MarginTradingPayload,
   type MarginTradingRow,
   type MarketBreadth,
+  type DistributionPayload,
+  type SizeStylePayload,
   type MoverRow,
   type MoverSection,
   type MoversPayload,
@@ -1302,6 +1309,116 @@ function parseBreadth(body: Record<string, unknown>): MarketBreadth {
     throw new FeedError('upstream-error', '东财涨跌家数缺少沪深指数的行，接口可能已变。');
   }
   return { rising, falling, flat };
+}
+
+/**
+ * 分布分档 id，顺序与 `dsh-invest-market` 的 `DISTRIBUTION_BUCKET_IDS` 一致。
+ *
+ * 这里只保留 id 与边界：provider 负责把涨跌幅折成分档，应用负责画标签。运行期
+ * 不能从行情页包导入（那是 devDependency），所以清单抄一份，边界由本包的用例钉住。
+ */
+const DISTRIBUTION_BUCKET_IDS = [
+  'down9', 'down7', 'down5', 'down3', 'down1', 'down0',
+  'flat',
+  'up0', 'up1', 'up3', 'up5', 'up7', 'up9',
+] as const;
+
+type DistributionBucketId = (typeof DISTRIBUTION_BUCKET_IDS)[number];
+
+/** 一个涨跌幅落在哪一档（左开右闭，首档含下边界、末档含上边界）。 */
+function bucketOf(changePct: number): DistributionBucketId {
+  if (changePct < 0) {
+    if (changePct <= -9) return 'down9';
+    if (changePct <= -7) return 'down7';
+    if (changePct <= -5) return 'down5';
+    if (changePct <= -3) return 'down3';
+    if (changePct <= -1) return 'down1';
+    return 'down0';
+  }
+  if (changePct === 0) return 'flat';
+  if (changePct <= 1) return 'up0';
+  if (changePct <= 3) return 'up1';
+  if (changePct <= 5) return 'up3';
+  if (changePct <= 7) return 'up5';
+  if (changePct <= 9) return 'up7';
+  return 'up9';
+}
+
+/**
+ * 全市场涨跌幅 → 分档载荷。
+ * @param changes - 每只标的的涨跌幅（百分数）；停牌等非有限数已由调用方剔掉。
+ * @returns 载荷。
+ */
+export function distributionOf(changes: readonly number[]): DistributionPayload {
+  const counts = new Map<DistributionBucketId, number>(
+    DISTRIBUTION_BUCKET_IDS.map((id) => [id, 0]),
+  );
+  let rising = 0;
+  let falling = 0;
+  let flat = 0;
+  for (const changePct of changes) {
+    const id = bucketOf(changePct);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+    if (changePct > 0) rising += 1;
+    else if (changePct < 0) falling += 1;
+    else flat += 1;
+  }
+  return {
+    total: changes.length,
+    rising,
+    falling,
+    flat,
+    buckets: DISTRIBUTION_BUCKET_IDS.map((id) => ({ id, count: counts.get(id) ?? 0 })),
+  };
+}
+
+/** 把 `clist` 的 `f3` 列折成分布；没有涨跌幅的行（停牌）不计。 */
+function parseDistribution(body: Record<string, unknown>): DistributionPayload {
+  const data = dataOf(body, '东财涨跌分布');
+  const rows = rankRowsOf(data, 'diff', '东财涨跌分布');
+  /*
+   * 单页取全市场的前提是上游真的按 `pz` 回全部行：返回行数少于自报总数就是被截断，
+   * 这时分档只覆盖前 N 只，宁可报错也不画错数。
+   */
+  const total = numberOf(data?.['total']);
+  if (total !== undefined && rows.length < total) {
+    throw new FeedError(
+      'upstream-error',
+      `东财涨跌分布只返回 ${rows.length}/${String(total)} 行，接口可能限制了单页大小。`,
+    );
+  }
+  const changes: number[] = [];
+  for (const row of rows) {
+    const changePct = numberOf(row['f3']);
+    if (changePct !== undefined) changes.push(changePct);
+  }
+  return distributionOf(changes);
+}
+
+/** 把 `ulist` 的规模指数行折成大小盘对比；缺的档进 `unavailable`。 */
+function parseSizeStyle(body: Record<string, unknown>): SizeStylePayload {
+  const rows = rankRowsOf(dataOf(body, '东财规模指数'), 'diff', '东财规模指数');
+  const byTicker = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    const code = textOf(row['f12']);
+    if (code !== undefined && !byTicker.has(code)) byTicker.set(code, row);
+  }
+  const quotes: SizeStylePayload['quotes'][number][] = [];
+  const unavailable: SizeStylePayload['unavailable'][number][] = [];
+  for (const spec of SIZE_INDEX_SPECS) {
+    const row = byTicker.get(spec.ticker);
+    const price = numberOf(row?.['f2']);
+    const changePct = numberOf(row?.['f3']);
+    if (price === undefined || changePct === undefined) {
+      unavailable.push(spec.id);
+      continue;
+    }
+    quotes.push({ id: spec.id, ticker: spec.ticker, price, changePct });
+  }
+  if (quotes.length === 0) {
+    throw new FeedError('upstream-error', '东财规模指数没有一行能解析，接口可能已变。');
+  }
+  return { quotes, unavailable };
 }
 
 /** 上海墙钟：日期（YYYY-MM-DD）、当日分钟数、星期缩写。 */
@@ -2456,6 +2573,39 @@ function pctOf2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** 昨日涨停的今日表现汇总：平均、中位数与涨跌平家数（按全部行）。 */
+function yesterdayReviewOf(rows: readonly YesterdayLimitUpRow[]): {
+  readonly avgChangePct?: number;
+  readonly medianChangePct?: number;
+  readonly up: number;
+  readonly down: number;
+  readonly flat: number;
+} {
+  let up = 0;
+  let down = 0;
+  let flat = 0;
+  let sum = 0;
+  for (const row of rows) {
+    sum += row.changePct;
+    if (row.changePct > 0) up += 1;
+    else if (row.changePct < 0) down += 1;
+    else flat += 1;
+  }
+  if (rows.length === 0) return { up, down, flat };
+  const sorted = rows.map((row) => row.changePct).sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  const median = sorted.length % 2 === 1
+    ? sorted[middle]!
+    : (sorted[middle - 1]! + sorted[middle]!) / 2;
+  return {
+    avgChangePct: pctOf2(sum / rows.length),
+    medianChangePct: pctOf2(median),
+    up,
+    down,
+    flat,
+  };
+}
+
 /** 把四池装配成一份载荷；行按 `limit` 截断，计数与派生指标用全量。 */
 function assembleLimitPools(input: {
   readonly date: string;
@@ -2470,6 +2620,7 @@ function assembleLimitPools(input: {
   readonly limit: number;
 }): LimitPoolsPayload {
   const promoted = input.yesterday.filter((one) => one.promoted).length;
+  const review = yesterdayReviewOf(input.yesterday);
   const ladder = ladderOf(input.limitUp);
   const streaks = Object.keys(ladder).map(Number);
   const both = input.limitUpCount + input.brokenCount;
@@ -2481,6 +2632,11 @@ function assembleLimitPools(input: {
     yesterday: {
       count: input.yesterdayCount,
       promoted,
+      ...(review.avgChangePct === undefined ? {} : { avgChangePct: review.avgChangePct }),
+      ...(review.medianChangePct === undefined ? {} : { medianChangePct: review.medianChangePct }),
+      up: review.up,
+      down: review.down,
+      flat: review.flat,
       rows: input.yesterday.slice(0, input.limit),
     },
     sentiment: {
@@ -3083,6 +3239,40 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       const query = 'fltt=2&invt=2&secids=1.000001,0.399001&fields=f12,f104,f105,f106';
       const body = await getUlist(ctx.port, query, '东财涨跌家数');
       return parseBreadth(body);
+    },
+  };
+
+  const distribution: DatasetProvider = {
+    ...baseOf(
+      DISTRIBUTION_DATASET,
+      { zh: '全市场涨跌分布', en: 'Advance/decline distribution' },
+      {
+        zh: '沪深京 A 股按涨跌幅分档的家数（13 档，含涨跌平三面）',
+        en: 'A-share counts by daily change bucket across Shanghai, Shenzhen and Beijing',
+      },
+    ),
+    minIntervalMs: DISTRIBUTION_MIN_INTERVAL_MS,
+    cacheTtlMs: DISTRIBUTION_MIN_INTERVAL_MS,
+    async read(ctx) {
+      const query = `pn=1&pz=${DISTRIBUTION_MARKET_SIZE}&po=1&np=1&fltt=2&invt=2&fid=f3`
+        + '&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048&fields=f3';
+      return parseDistribution(await getClist(ctx.port, query, '东财涨跌分布'));
+    },
+  };
+
+  const sizeStyle: DatasetProvider = {
+    ...baseOf(
+      SIZE_STYLE_DATASET,
+      { zh: '大小盘对比', en: 'Large vs small caps' },
+      {
+        zh: '沪深300 / 中证500 / 中证1000 / 国证2000 的同刻涨跌幅',
+        en: 'Same-moment change for CSI 300, CSI 500, CSI 1000 and CNI 2000',
+      },
+    ),
+    async read(ctx) {
+      const query = `fltt=2&invt=2&secids=${SIZE_INDEX_SPECS.map((spec) => spec.secid).join(',')}`
+        + '&fields=f2,f3,f12,f14';
+      return parseSizeStyle(await getUlist(ctx.port, query, '东财规模指数'));
     },
   };
 
@@ -4588,7 +4778,7 @@ function rankQuery(limit: number, sort: string, fs: string): string {
   };
 
   return [
-    hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
+    hotStocks, hotSectors, limitUp, breadth, distribution, sizeStyle, indexQuotes, movers, hotspots,
     capitalFlow, marginTradingProvider(), calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, convertibleQuotes, worldIndices, turnoverProvider(), hkMovers, usMovers, stRisk, lockup, lhb,
