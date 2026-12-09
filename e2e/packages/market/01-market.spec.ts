@@ -64,6 +64,8 @@ test.describe('US-17 行情页的分类版式', () => {
     await expect(segments.nth(1)).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
     await expect(aShare.locator('section[data-section]')).toHaveCount(3, { timeout: 20_000 });
     await expect(aShare).toContainText(/板块热力|Sector heat/);
+    // 热力网格在打开这一页时才订阅：等它离开骨架（数据或可重试的失败）。
+    await expect(aShare.locator('section[data-section="sector-heat"] .dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
     await expect(aShare).toContainText(/板块热点|Sector hotspots/);
     await expect(aShare).toContainText(/热门板块|Hot sectors/);
     await page.screenshot({ path: testInfo.outputPath('market-sectors.png'), fullPage: true });
