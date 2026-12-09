@@ -264,6 +264,7 @@ node_modules/
 !/docs/architecture/
 !/docs/agents/
 !/docs/home/
+!/docs/indicators/
 .dsh/invest/
 .tmp/
 # 工程技能（ask-matt 那一套）的本地追踪器: spec 草稿、ticket、wayfinder map。
