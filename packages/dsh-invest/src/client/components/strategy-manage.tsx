@@ -1,17 +1,18 @@
 /**
- * 策略/Strategy 与 Executor Session 的管理面。
+ * Executor Session 的管理面。
  *
- * 只做「建策略、挂账户、建 Executor Session」;运行中的下单/审批属于执行会话页。
+ * 只做「建 Executor Session」;策略的创建与编辑在策略列表/向导里,运行中的下单/审批
+ * 属于执行会话页。
  *
  * @module dsh-invest/client/components/strategy-manage
  */
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement } from 'react';
 import { ChevronDown, Plus, RefreshCw } from 'lucide-react';
-import { Button, SegmentedControl, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
 import { DEFAULT_CLOCK_EVERY_MS } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionCreateInput, ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
-import { DEFAULT_RISK_LIMITS, riskLimitsOf, type OrderInstrumentRef } from '../../shared/trading/index.ts';
+import { riskLimitsOf } from '../../shared/trading/index.ts';
 import { DEFAULT_LOCALE, resolveText } from '../../shared/locale.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
@@ -20,7 +21,6 @@ import { executorInfoOf, newExecutorSessionId, paperSessionAccounts, sessionAcco
 import { formatDate } from '../trading-format.ts';
 import type { ExecutorInfo, TradingApi, TradingState } from '../trading-api.ts';
 import { StatusPill } from './status-pill.tsx';
-import { SymbolAllowlistEditor } from './symbol-allowlist-editor.tsx';
 
 /** 新建执行会话时的执行目标:交易账户或本地模拟盘,两者互斥。 */
 type SessionTarget = 'account' | 'paper';
@@ -36,7 +36,7 @@ export interface StrategyManageProps {
   readonly t: Translate;
   readonly api?: TradingApi;
   readonly onOpenExecutorSession: (executorSessionId: string, strategyId: string) => void;
-  /** 打开创建向导;缺省时只保留旧的内联表单。 */
+  /** 打开创建向导;缺省时不画「新建策略」。 */
   readonly onNewStrategy?: () => void;
   /** 测试注入；缺省走 `/executor-sessions`。 */
   readonly createSession?: (input: ExecutorSessionCreateInput) => Promise<{ readonly executorSessionId: string }>;
@@ -100,10 +100,6 @@ export function StrategyManage({
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const [strategyId, setStrategyId] = useState('');
-  const [strategyName, setStrategyName] = useState('');
-  const [strategyMaxOrder, setStrategyMaxOrder] = useState(String(DEFAULT_RISK_LIMITS.maxOrderNotional));
-  const [strategyAllowlist, setStrategyAllowlist] = useState<readonly OrderInstrumentRef[]>([]);
   const [accountId, setAccountId] = useState('');
   const [runStrategy, setExecutorSessionStrategy] = useState('');
   const [sessionRisk, setExecutorSessionRisk] = useState('full-access');
@@ -117,7 +113,6 @@ export function StrategyManage({
   const [paperCash, setPaperCash] = useState('10000');
   const [paperLeverage, setPaperLeverage] = useState('');
   const locale = t.locale ?? DEFAULT_LOCALE;
-  const sessionId = getSessionId();
 
   const load = useCallback(async (): Promise<void> => {
     if (client === undefined) { setError(t('trading.unavailable')); return; }
@@ -167,27 +162,6 @@ export function StrategyManage({
     } finally {
       setBusy(false);
     }
-  }
-
-  function onCreateStrategy(event: FormEvent): void {
-    event.preventDefault();
-    void perform(() => client!.createStrategy({
-      id: strategyId, name: strategyName, slug: strategyId, baseRevision: state?.strategies.revision ?? 0,
-      riskRuleId: 'full-access',
-      riskRuleConfig: {
-        limits: {
-          ...DEFAULT_RISK_LIMITS,
-          maxOrderNotional: Number(strategyMaxOrder) || DEFAULT_RISK_LIMITS.maxOrderNotional,
-          symbolAllowlist: strategyAllowlist,
-        },
-      },
-    }), 'trading.strategy.created').then(() => {
-      // 建完就把身份字段清掉:留着会让下一次点创建撞同一个 id。
-      setExecutorSessionStrategy(strategyId);
-      setStrategyId('');
-      setStrategyName('');
-      setStrategyAllowlist([]);
-    });
   }
 
   function onCreateExecutorSession(event: FormEvent): void {
@@ -252,10 +226,7 @@ export function StrategyManage({
   /* 第一份状态到位之前,不把空的 counts 和空态写成事实。 */
   const ready = state !== undefined;
   const summaryText = ready
-    ? [
-      t(pluralKey('trading.manage.strategyCount', strategies.length), { count: strategies.length }),
-      t(pluralKey('trading.sessions.count', sessions.length), { count: sessions.length }),
-    ].join(' · ')
+    ? t(pluralKey('trading.sessions.count', sessions.length), { count: sessions.length })
     : (error === undefined ? t('trading.loading') : '');
 
   return (
@@ -295,107 +266,6 @@ export function StrategyManage({
       {notice === undefined ? null : <p className="dsh-invest-trade-notice" role="status">{notice}</p>}
 
       <div className="dsh-invest-manage-grid">
-        <section className="dsh-invest-manage-card" aria-label={t('trading.strategies')}>
-          <header className="dsh-invest-manage-card-head">
-            <h3>{t('trading.strategies')}</h3>
-            {ready ? <span className="dsh-invest-manage-count">{strategies.length}</span> : null}
-          </header>
-          <ul className="dsh-invest-manage-list">
-            {strategies.map((strategy) => {
-              const attached = strategy.attachedSessionId !== undefined && strategy.attachedSessionId === sessionId;
-              return (
-                <li key={strategy.id} className="dsh-invest-manage-item dsh-invest-trade-session">
-                  <div className="dsh-invest-manage-item-main">
-                    <span className="dsh-invest-manage-item-name">
-                      <span className="dsh-invest-manage-item-name-text">{strategy.name}</span>
-                      {attached ? <Tag tone="success">{t('trading.manage.attached')}</Tag> : null}
-                    </span>
-                    <span className="dsh-invest-manage-item-meta">
-                      {strategy.slug} · {t(pluralKey('trading.sessions.count', strategy.executorSessionIds?.length ?? 0), { count: strategy.executorSessionIds?.length ?? 0 })}
-                    </span>
-                  </div>
-                  <div className="dsh-invest-manage-item-actions">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid={`strategy-${strategy.id}-attach`}
-                      disabled={busy}
-                      onClick={() => {
-                        const currentSessionId = getSessionId();
-                        if (currentSessionId === undefined) { setError(t('trading.noSession')); return; }
-                        void perform(
-                          () => strategy.attachedSessionId === currentSessionId ? client!.detachStrategy(strategy.id) : client!.attachStrategy(strategy.id, currentSessionId),
-                          strategy.attachedSessionId === currentSessionId ? 'trading.strategy.detached' : 'trading.strategy.attached',
-                        );
-                      }}
-                    >
-                      {t(attached ? 'trading.strategy.detach' : 'trading.strategy.attach')}
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-            {ready || error !== undefined ? null : <li className="dsh-invest-manage-empty">{t('trading.loading')}</li>}
-            {ready && strategies.length === 0 ? <li className="dsh-invest-manage-empty">{t('trading.strategies.empty')}</li> : null}
-          </ul>
-
-          <div className="dsh-invest-manage-create">
-            <div className="dsh-invest-manage-create-head">
-              <span className="dsh-invest-manage-create-title">{t('trading.manage.manual')}</span>
-            </div>
-            <form className="dsh-invest-manage-form" onSubmit={onCreateStrategy}>
-              <label className="dsh-invest-manage-field">
-                <span className="dsh-invest-manage-field-label">{t('trading.strategy.id')}</span>
-                <input
-                  data-testid="strategy-id"
-                  aria-label={t('trading.strategy.id')}
-                  value={strategyId}
-                  autoComplete="off"
-                  disabled={busy}
-                  onChange={(event) => { setStrategyId(event.target.value); }}
-                />
-              </label>
-              <label className="dsh-invest-manage-field">
-                <span className="dsh-invest-manage-field-label">{t('trading.strategy.name')}</span>
-                <input
-                  data-testid="strategy-name"
-                  aria-label={t('trading.strategy.name')}
-                  value={strategyName}
-                  autoComplete="off"
-                  disabled={busy}
-                  onChange={(event) => { setStrategyName(event.target.value); }}
-                />
-              </label>
-              <label className="dsh-invest-manage-field">
-                <span className="dsh-invest-manage-field-label">{t('trading.account.maxOrder')}</span>
-                <input
-                  data-testid="strategy-max-order"
-                  aria-label={t('trading.account.maxOrder')}
-                  value={strategyMaxOrder}
-                  inputMode="decimal"
-                  disabled={busy}
-                  onChange={(event) => { setStrategyMaxOrder(event.target.value); }}
-                />
-              </label>
-              <div className="dsh-invest-manage-field is-wide">
-                <span className="dsh-invest-manage-field-label">{t('trading.manage.allowlist')}</span>
-                <SymbolAllowlistEditor t={t} value={strategyAllowlist} onChange={setStrategyAllowlist} testId="strategy-allowlist" disabled={busy} />
-              </div>
-              <div className="dsh-invest-manage-form-actions">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  type="submit"
-                  data-testid="strategy-create"
-                  disabled={busy || strategyId.trim() === '' || strategyName.trim() === ''}
-                >
-                  {t('trading.strategy.create')}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </section>
-
         <section className="dsh-invest-manage-card" aria-label={t('trading.sessions')}>
           <header className="dsh-invest-manage-card-head">
             <h3>{t('trading.sessions')}</h3>

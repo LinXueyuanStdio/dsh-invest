@@ -28,8 +28,7 @@ async function setTheme(page: import('@playwright/test').Page, dark: boolean): P
 test.describe('US-8 创建策略向导', () => {
   test('用提示词创建策略并出现在列表里', async ({ page }, testInfo) => {
     await openTrading(page);
-    // openTrading 会停在旧的「管理工作区」(E2E 的其它故事从这里建 Strategy);
-    // 向导在策略列表上,所以先返回列表。
+    // openTrading 会停在「管理工作区」；向导在策略列表上，所以先返回列表。
     const back = page.locator('.dsh-invest-workspace-legacy-bar button');
     if (await back.isVisible().catch(() => false)) await back.click();
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 15_000 });

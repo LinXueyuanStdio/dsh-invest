@@ -10,7 +10,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  attachStrategy, closeSettings, createExecutorSession, createStrategy, enterTrading,
+  closeSettings, createExecutorSession, createStrategy, enterTrading,
   openExchangeTab, openManualOrder, selectRun, startExecutorSession,
 } from '../../../support/trading.ts';
 
@@ -52,7 +52,6 @@ test.describe('CCXT 账户下单', () => {
     await closeSettings(page);
     await enterTrading(page);
     const strategy = await createStrategy(page, `e2e-ccxt-${Date.now().toString(36)}`, 'E2E CCXT Strategy');
-    await attachStrategy(page, strategy);
     // 真实账户（CCXT gate 的两张派生卡）在 Executor Session 表单里选；paper 才有 session-paper-executor。
     await page.getByTestId('session-account').selectOption(accountId);
     await createExecutorSession(page, 'E2E CCXT Executor Session', 'full-access');

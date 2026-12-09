@@ -528,7 +528,8 @@ describe('TradingWorkspacePage', () => {
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="trading-more"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-manage-workspace"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="strategy-create"]')).not.toBeNull();
+    expect(view.query('[data-testid="manage-page"]')).not.toBeNull();
+    expect(view.query('[data-testid="session-create"]')).not.toBeNull();
     await flush(() => { (view.query('.dsh-invest-workspace-legacy-bar button') as HTMLButtonElement).click(); });
     await flush(() => {});
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
@@ -596,7 +597,7 @@ describe('TradingWorkspacePage', () => {
     await passDisclaimer();
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).not.toBeNull();
     // 向导打开时退回策略列表,避免两个「新建」入口叠在一起。
-    expect(view.query('[data-testid="strategy-create"]')).toBeNull();
+    expect(view.query('[data-testid="manage-page"]')).toBeNull();
     await flush(() => { (document.body.querySelector('[data-testid="wizard-close"]') as HTMLButtonElement).click(); });
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).toBeNull();
     view.unmount();

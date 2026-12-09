@@ -21,7 +21,7 @@ import net from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { dismissStartupGates, openChartTabs } from '../../../support/chart.ts';
-import { addStrategyAllowlist, attachStrategy, createExecutorSession, enterTrading, startExecutorSession, unique } from '../../../support/trading.ts';
+import { createExecutorSession, createStrategy, enterTrading, startExecutorSession, unique } from '../../../support/trading.ts';
 
 /** 只做 CONNECT 隧道、并把目标 host 记下来的本地代理。 */
 async function startProxy(): Promise<{
@@ -132,21 +132,13 @@ test.describe('US 合并推送', () => {
     expect(settingsResponse.status()).toBe(200);
     const upstream = (): string[] => proxy.openTunnels().filter((host) => host === 'data-stream.binance.vision');
     try {
-      // 2) 策略与 Executor Session 都走界面。paper Executor Session 自带 per-Executor Session 账户。
+      // 2) 策略 seed 进工作区，Executor Session 走界面。paper Executor Session 自带 per-Executor Session 账户。
       await enterTrading(page);
 
       const strategyId = unique('e2e-stream');
-      await page.getByTestId('strategy-id').fill(strategyId);
-      await page.getByTestId('strategy-name').fill('E2E Stream');
-      await addStrategyAllowlist(page, [
-        { venue: 'binance', ticker: 'BTC/USDT' },
-        { venue: 'binance', ticker: 'ETH/USDT' },
-      ]);
-      await page.getByTestId('strategy-create').click();
-      await expect(page.getByTestId(`strategy-${strategyId}-attach`)).toBeVisible({ timeout: 20_000 });
+      await createStrategy(page, strategyId, 'E2E Stream', 'BTC/USDT,ETH/USDT');
 
       // Executor Session 走界面：HTTP 建 Executor Session 没有 sessionId，盯盘会按默认工作区解析代理。
-      await attachStrategy(page, strategyId);
       await createExecutorSession(page, 'E2E Stream Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
       await startExecutorSession(page);
 

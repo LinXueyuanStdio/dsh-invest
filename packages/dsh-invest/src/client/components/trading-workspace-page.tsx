@@ -2,7 +2,7 @@
  * /strategy 的工作区壳:策略列表 → 策略详情 → Executor Session 状态。
  *
  * 列表/详情/Executor Session 各自是独立组件;Executor Session 页拥有下单、审批、触发器和 journal 行为。
- * 管理工作区负责创建 Strategy/Executor Session,不再复用旧的平铺页。
+ * 管理工作区只建 Executor Session,策略由列表上的新建向导负责。
  *
  * @module dsh-invest/client/components/trading-workspace-page
  */

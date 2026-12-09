@@ -694,13 +694,8 @@ export const DICT_ZH = {
   'trading.workspace.manage': '管理工作区',
   'trading.workspace.backToStrategies': '返回策略',
 
-  'trading.manage.manual': '手动创建',
-  'trading.manage.allowlist': '标的白名单',
   'trading.manage.target': '执行目标',
   'trading.manage.newSession': '新建执行会话',
-  'trading.manage.attached': '已挂载',
-  'trading.manage.strategyCount.one': '{count} 个策略',
-  'trading.manage.strategyCount.other': '{count} 个策略',
   'trading.manage.noTarget': '没有可用的执行目标。',
   'trading.manage.noAccount': '还没有可用的交易账户，先到「设置 → 交易账户」添加。',
 
@@ -733,10 +728,6 @@ export const DICT_ZH = {
   'trading.account.create': '创建账户',
   'trading.account.created': '账户已创建。',
   'trading.strategies': '策略',
-  'trading.strategy.id': '策略 id',
-  'trading.strategy.name': '策略名称',
-  'trading.strategy.create': '创建策略',
-  'trading.strategy.created': '策略已创建。',
   'trading.sessions': '执行会话',
   'trading.session.name': '执行会话名称',
   'trading.session.slug': '执行会话 slug',
@@ -794,12 +785,6 @@ export const DICT_ZH = {
   'trading.risk.autonomous': '自主',
   'trading.risk.human': '人类审批',
 
-  'trading.strategy.attach': '挂到当前会话',
-  'trading.strategy.detach': '取消挂载',
-  'trading.strategy.attached': '策略已挂到当前会话。',
-  'trading.strategy.detached': '策略已取消挂载。',
-  'trading.noSession': '当前页面拿不到会话 id。',
-
   'trading.account.updated': '账户设置已保存。',
 
   'trading.facts': '执行会话信息',
@@ -829,7 +814,6 @@ export const DICT_ZH = {
   'activity.empty': '还没有记录。',
 
 
-  'trading.account.maxOrder': '单笔上限',
   'trading.account.symbols': '标的白名单',
   'trading.allowlist.empty': '不限制标的',
   'trading.allowlist.venue': '场馆',

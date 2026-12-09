@@ -8439,12 +8439,6 @@ const CSS = `
   align-items: start;
 }
 
-@container dsh-invest-manage (min-width: 860px) {
-  .dsh-invest-manage-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  }
-}
-
 .dsh-invest-manage-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -8644,16 +8638,6 @@ const CSS = `
   cursor: default;
 }
 
-.dsh-invest-manage-form .dsh-invest-allowlist-add button {
-  height: 30px;
-  border-radius: 6px;
-  font-size: 11px;
-}
-
-.dsh-invest-manage-form .dsh-invest-allowlist-add button:not(:disabled):hover {
-  border-color: var(--dsw-alias-brand-primary, currentColor);
-}
-
 .dsh-invest-manage-select {
   position: relative;
   display: flex;
@@ -8797,12 +8781,6 @@ const CSS = `
 @container dsh-invest-manage (max-width: 520px) {
   .dsh-invest-manage-form {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* 三格并排时 Market 的占位文案会被裁掉;收成 2×2,行高不变。 */
-  .dsh-invest-manage-form .dsh-invest-allowlist-add {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   /* 手机不做嵌套滚动:会话列表跟着页面一起滚。 */
