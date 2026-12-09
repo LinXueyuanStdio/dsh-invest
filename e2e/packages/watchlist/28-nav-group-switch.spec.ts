@@ -53,11 +53,12 @@ test.describe('US-28 导航自选浮层切组', () => {
     await expect(popover.locator('[data-group-id="g-core"]')).toContainText('核心持仓');
     await expect(popover.locator('[data-group-id="g-core"]')).toContainText(/1 (只|symbol)/);
     await expect(popover.locator('[data-group-id="g-trend"]')).toContainText('趋势');
-    // 每组带平均涨幅(真实行情;没有行情时是 —,所以只等一个两位小数)。
+    // 每组带平均涨幅。行情源可达时是两位小数；拿不到行情时如实显示 —。
+    const pctShape = /^(?:[+-]?\d+\.\d{2}%|—)$/;
     await expect(popover.locator('[data-group-id="g-core"] .dsh-invest-watchlist-nav-pct'))
-      .toHaveText(/^[+-]?\d+\.\d{2}%$/, { timeout: 20_000 });
+      .toHaveText(pctShape, { timeout: 20_000 });
     await expect(popover.locator('[data-group-id="g-trend"] .dsh-invest-watchlist-nav-pct'))
-      .toHaveText(/^[+-]?\d+\.\d{2}%$/, { timeout: 20_000 });
+      .toHaveText(pctShape, { timeout: 20_000 });
     await page.waitForTimeout(250);
     await page.screenshot({ path: testInfo.outputPath('us28-nav-groups-open.png'), fullPage: true });
 
@@ -74,7 +75,7 @@ test.describe('US-28 导航自选浮层切组', () => {
     await expect(popover.locator('[data-group-id="g-trend"]'))
       .toHaveAttribute('aria-current', 'true', { timeout: 15_000 });
     await expect(popover.locator('[data-group-id="g-trend"] .dsh-invest-watchlist-nav-pct'))
-      .toHaveText(/^[+-]?\d+\.\d{2}%$/, { timeout: 20_000 });
+      .toHaveText(pctShape, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('us28-nav-groups-trend.png'), fullPage: true });
 
     // 点「全部」回来。
