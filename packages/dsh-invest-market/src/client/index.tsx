@@ -210,6 +210,7 @@ export function apply(ctx: ClientCtx): void {
             return createElement(LazyMarketSurface, {
               data: invest.data,
               localeSource,
+              symbolT: navProps.t,
               onOpenInstrument: (target) => { openInstrument(target, navProps.seat); },
               onRestartGuide: () => {
                 const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;

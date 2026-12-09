@@ -3,6 +3,7 @@
 | 故事 | 用户轨迹 | 关键断言 | 截图 |
 |---|---|---|---|
 | US-17 | 打开投资 tab → 点导航「行情」 | 十个分类 tab、默认「全球」；九格指数（三区域）+ 八格股指期货，至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png`、`market-news.png` |
+| US-17（页头） | 看行情页页头，点搜索按钮；滚到全球页底部点「自定义布局」 | 搜索按钮在页头正中（≤8px），右侧没有更新时间/刷新/设置图标；点开核心 symbol search 弹窗；每个有模块的分类页底部只有一个「自定义布局」，打开本页设置 | `market-hero-search.png`、`market-search-dialog.png`、`market-layout-footer.png`、`market-layout-dialog.png` |
 | US-17（A 股） | 点「A 股」→ 依次点「大盘/板块/个股」 | 三段各有自己的分区：大盘（指数/脉搏/资金）、板块（热点/热门板块）、个股（涨停池/排行）；指数价有数字；三段各截一张 | `market-a-share.png`、`market-capital.png`、`market-sectors.png`、`market-limit-up.png`、`market-movers.png` |
 | US-17（手势） | 在翻页区拖拽 / 触控板横滑 / 键盘 Home | 三种手势都能切 tab；触控板一次手势只翻一页 | — |
 | US-17（粘滞视差） | 520px 矮视口 → A 股「个股」段滚动 | 分类条贴根顶（≤1px）；`data-scrolled=true`；页头 `transform≠none` 且 `opacity<0.2` | `market-scrolled.png` |
@@ -13,13 +14,13 @@
 | US-17b | 点 ETF 榜单的一行 | ETF 详情用 `market:etf` 模板：基金报价带、持仓 tab 默认选中、K 线 ready；返回后页面栈关掉 | `market-etf-detail.png` |
 | US-17b | 点全球指数的恒生 / 日经 | 恒生有 K 线 + 报价 tab（新浪快照、腾讯 K 线）；日经 quote-only、明确写没有可用 K 线 | `market-global-index-detail.png`、`market-global-index-quote-only.png` |
 | US-17b | 点 A 股指数卡 | 详情页 K 线 ready、facts 行（今开/最高/最低/昨收/成交额）可见 | `market-index-detail.png` |
-| US-17b | 打开行情设置，关掉「全球指数」 | 分区消失；刷新后仍生效；恢复默认后回来 | `market-settings.png` |
+| US-17b | 在分类页底部点「自定义布局」，关掉「全球指数」 | 分区消失；刷新后仍生效；恢复默认后回来 | `market-settings.png` |
 | US-17b | 点「全部分类」 | 九行索引、完整 / 部分两档覆盖度徽标；点一行切过去 | `market-all.png` |
 | US-17c | A 股点指数卡 → 详情 → 返回 | 详情是面板内整页（无窗口级 overlay）；返回仍停在 A 股 | `market-index-detail.png` |
 | US-17c | 整页刷新后再开 A 股 | 第一帧先画缓存（无骨架），指数价立刻有数字 | `market-reload.png` |
 | US-17c | 相关 ETF（需要 `LIXINGER_TOKEN`） | 真实 Lixinger 返回 ETF 列表；无 token 跳过 | `market-related-etfs.png` |
 | US-17d | 深色主题 | 全球页与 A 股页都还分得清 | `market-dark-global.png`、`market-dark-a-share.png`、`market-dark-pulse.png` |
-| US-17d | 720px / 390px | 分类条横滑（390 时 `scrollWidth>clientWidth`）；页面不被撑宽；刷新按钮在视口内 | `market-narrow.png`、`market-phone.png` |
+| US-17d | 720px / 390px | 分类条横滑（390 时 `scrollWidth>clientWidth`）；页面不被撑宽；搜索按钮在视口内 | `market-narrow.png`、`market-phone.png` |
 
 真实数据来自腾讯（A 股指数/成交额）、新浪（全球七资产、港股、美股、期货、黄金、
 可转债）、东财（A 股横截面、资讯、ETF 榜单、港美股涨跌榜）、CoinGecko（币种市值榜）

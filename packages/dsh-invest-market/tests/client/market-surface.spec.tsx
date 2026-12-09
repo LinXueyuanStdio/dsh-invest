@@ -244,23 +244,21 @@ describe('行情页的壳', () => {
     expect(fake.liveOf('market:world-indices')).toBe(1);
   });
 
-  it('一键刷新让当前页的 dataset 重新订阅', async () => {
-    const fake = framesData(FRAMES);
-    mounted = mountSurface({ fake });
-    await settle();
-    const before = fake.callsOf('market:world-indices');
-    expect(before).toBe(1);
-    const refresh = mounted.query(`button[aria-label="${DICT_EN['page.refresh']}"]`) as HTMLElement;
-    await flush(() => { refresh.click(); });
-    expect(fake.callsOf('market:world-indices')).toBe(before + 1);
-  });
-
-  it('页头的「更新于」跟着当前页走；没有数据的分类显示等待', async () => {
+  it('顶部居中的搜索按钮打开 symbol search；页头没有更新时间与刷新', async () => {
     mounted = mountSurface();
     await settle();
-    expect(mounted.text()).not.toContain(DICT_EN['page.never']);
-    await flush(() => { (mounted!.query('[data-category="crypto"][role="tab"]') as HTMLElement).click(); });
-    expect(mounted.text()).toContain(DICT_EN['page.never']);
+    const hero = mounted.query('.dsh-invest-market-hero');
+    const trigger = hero?.querySelector('[data-testid="market-search-trigger"]');
+    expect(trigger).not.toBeNull();
+    expect(trigger?.getAttribute('aria-label')).toBe(DICT_EN['search.open']);
+    // 页头右侧不再有设置/刷新图标按钮。
+    expect(hero?.querySelector('.dsh-invest-market-icon-button')).toBeNull();
+
+    await flush(() => { (trigger as HTMLElement).click(); });
+    expect(document.querySelector('[data-testid="batch-dialog"]')).not.toBeNull();
+    await flush(() => {
+      document.querySelector<HTMLButtonElement>('[data-testid="batch-dialog"] .dsh-invest-watchlist-add-close')?.click();
+    });
   });
 
   it('页头写着 A 股时段（来自指数这一条）', async () => {
@@ -290,13 +288,15 @@ describe('行情页的壳', () => {
   });
 });
 
-describe('行情设置入口', () => {
-  it('gear 打开设置：隐藏「全球指数」后分区消失，恢复默认后回来', async () => {
+describe('分类页底部的自定义布局', () => {
+  it('底部按钮打开本页设置：隐藏「全球指数」后分区消失，恢复默认后回来', async () => {
     mounted = mountSurface();
     await settle();
     expect(mounted.query('section[data-section="global-indices"]')).not.toBeNull();
-    const gear = mounted.query('[data-testid="market-settings"]') as HTMLElement | null;
-    await flush(() => { gear?.click(); });
+    const customize = mounted.query('[data-testid="market-customize"]') as HTMLElement | null;
+    expect(customize).not.toBeNull();
+    expect(customize?.textContent).toContain(DICT_EN['layout.customize']);
+    await flush(() => { customize?.click(); });
     const toggle = document.querySelector<HTMLButtonElement>('[data-settings-toggle="g.indices"]');
     expect(toggle).not.toBeNull();
     await flush(() => { toggle?.click(); });
@@ -305,7 +305,7 @@ describe('行情设置入口', () => {
     expect(mounted.query('section[data-section="global-indices"]')).toBeNull();
 
     // 恢复默认：再开设置，点「恢复默认」。
-    await flush(() => { (mounted?.query('[data-testid="market-settings"]') as HTMLElement | null)?.click(); });
+    await flush(() => { (mounted?.query('[data-testid="market-customize"]') as HTMLElement | null)?.click(); });
     const reset = [...(document.querySelectorAll<HTMLButtonElement>('[data-testid="market-settings-dialog"] button'))]
       .find((node) => node.textContent === DICT_EN['settings.reset']) as HTMLButtonElement | undefined;
     await flush(() => { reset?.click(); });
@@ -313,11 +313,30 @@ describe('行情设置入口', () => {
     expect(mounted.query('section[data-section="global-indices"]')).not.toBeNull();
   });
 
-  it('期货页（只有一个模块）没有设置入口', async () => {
+  it('A 股每个分段各有一个入口，只编辑当前段', async () => {
+    mounted = mountSurface();
+    await settle();
+    await flush(() => { (mounted!.query('[data-category="a-share"][role="tab"]') as HTMLElement).click(); });
+    const panel = mounted.query('[role="tabpanel"][data-category="a-share"]')!;
+    await flush(() => { (panel.querySelector('[data-testid="market-customize"]') as HTMLElement).click(); });
+    expect(document.querySelector('[data-settings-toggle="a.indices"]')).not.toBeNull();
+    expect(document.querySelector('[data-settings-toggle="a.limit-up"]')).toBeNull();
+    await flush(() => { document.querySelector<HTMLButtonElement>('[data-testid="market-settings-close"]')?.click(); });
+
+    const sectors = panel.querySelectorAll<HTMLButtonElement>('.dsh-invest-market-segment')[1]!;
+    await flush(() => { sectors.click(); });
+    await flush(() => { (panel.querySelector('[data-testid="market-customize"]') as HTMLElement).click(); });
+    expect(document.querySelector('[data-settings-toggle="a.sector-heat"]')).not.toBeNull();
+    expect(document.querySelector('[data-settings-toggle="a.indices"]')).toBeNull();
+    await flush(() => { document.querySelector<HTMLButtonElement>('[data-testid="market-settings-close"]')?.click(); });
+  });
+
+  it('期货页没有可配置模块，因此没有自定义布局入口', async () => {
     mounted = mountSurface();
     await settle();
     const tab = mounted.query('[role="tab"][data-category="futures"]') as HTMLElement | null;
     await flush(() => { tab?.click(); });
-    expect(mounted.query('[data-testid="market-settings"]')).toBeNull();
+    const panel = mounted.query('[role="tabpanel"][data-category="futures"]');
+    expect(panel?.querySelector('[data-testid="market-customize"]')).toBeNull();
   });
 });

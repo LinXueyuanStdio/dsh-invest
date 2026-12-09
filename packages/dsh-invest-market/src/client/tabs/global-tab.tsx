@@ -19,6 +19,7 @@ import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
 import { SCENE_MARKET_FLASH, SCENE_MARKET_HEADLINES } from '../../shared/live-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
+import { LayoutFooter } from '../components/layout-footer.tsx';
 import { futuresInstrumentOf, worldIndexTargetOf } from '../instrument-link.ts';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import type { DictKey } from '../i18n.ts';
@@ -209,6 +210,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
         </div>
       </Section>
       </ModuleSlot>
+      <LayoutFooter pageKey="global" localeSource={localeSource} />
     </div>
   );
 }

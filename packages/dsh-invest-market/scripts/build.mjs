@@ -68,14 +68,14 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
   problems.push('package.json 的 files 里出现了 *.map —— sourcemap 不该进 npm 包。');
 }
 
-// 核心只允许 import type:两个产物里都不该出现运行期的 dsh-invest。
-const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
+// 核心只允许 import type，外加外部化的 `dsh-invest/client`（symbol search 面板）。
+const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/(?!client["'])[^"']*)?["']/;
 for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs], [`lib/${CLIENT_CHUNK_FILE}`, chunkJs]]) {
   if (CORE_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`import type\`。`);
 }
 
 // 核心浏览器半被打进来的证据(说明符会随 bundle 消失,所以查运行期字符串)。
-for (const marker of ['dsh-invest/client', 'dsh-invest.windows', 'dsh-invest-root', 'chart.status.loading']) {
+for (const marker of ['dsh-invest.windows', 'dsh-invest-root', 'chart.status.loading']) {
   if (bothJs.includes(marker)) {
     problems.push(`客户端产物里出现了核心浏览器半标记「${marker}」—— 核心被打进来了。`);
   }
