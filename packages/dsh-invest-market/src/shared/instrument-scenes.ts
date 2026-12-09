@@ -30,6 +30,31 @@ export const SCENE_ETF_HOLDINGS = 'instrument:etf-holdings';
 /** 个股股东户数。 */
 export const SCENE_SHAREHOLDER_COUNT = 'instrument:shareholder-count';
 
+/** 个股所属板块。 */
+export const SCENE_STOCK_SECTORS = 'instrument:stock-sectors';
+/** 个股研报。 */
+export const SCENE_STOCK_RESEARCH = 'instrument:stock-research';
+/** 个股「资金与股东」五段 bundle。 */
+export const SCENE_STOCK_OWNERSHIP = 'instrument:stock-ownership';
+/** 个股资金流。 */
+export const SCENE_STOCK_FUND_FLOW = 'instrument:stock-fund-flow';
+/** 期权链。 */
+export const SCENE_OPTION_CHAIN = 'instrument:option-chain';
+/** 板块成分。 */
+export const SCENE_BOARD_MEMBERS = 'instrument:board-members';
+/** 股本变动。 */
+export const SCENE_COMPANY_EQUITY = 'instrument:company-equity-change';
+/** 个股估值快照。 */
+export const SCENE_COMPANY_FUNDAMENTAL = 'instrument:company-fundamental';
+/** 指数关联 ETF。 */
+export const SCENE_TRACKING_FUND = 'instrument:tracking-fund';
+/** 基金资料。 */
+export const SCENE_FUND_PROFILE = 'instrument:fund-profile';
+/** 基金净值。 */
+export const SCENE_FUND_NET_VALUE = 'instrument:fund-net-value';
+/** 成分股/持仓可见块的批量报价。 */
+export const SCENE_CONSTITUENT_QUOTES = 'instrument:constituent-quotes';
+
 /**
  * 成分股的一行。
  *
@@ -149,6 +174,191 @@ export function validateShareholderCount(data: unknown): true | string {
   return true;
 }
 
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+function isNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function optionalNumber(record: Record<string, unknown>, key: string): true | string {
+  const value = record[key];
+  return value === undefined || isNumber(value) ? true : `row.${key} 不是有限数`;
+}
+
+/** 代码/名称两列的行。 */
+function labelledRows(rows: unknown): true | string {
+  if (!Array.isArray(rows)) return 'rows 不是数组';
+  for (const row of rows) {
+    if (!isRecord(row)) return 'rows 的元素不是对象';
+    if (!isText(row['code'])) return 'row.code 不是字符串';
+    if (!isText(row['name'])) return 'row.name 不是字符串';
+  }
+  return true;
+}
+
+/** `instrument:stock-sectors`。 */
+export function validateStockSectors(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['venue'])) return 'venue 不是字符串';
+  if (!isText(data['ticker'])) return 'ticker 不是字符串';
+  return labelledRows(data['sectors']);
+}
+
+/** `instrument:stock-research`。 */
+export function validateStockResearch(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['venue'])) return 'venue 不是字符串';
+  if (!isText(data['ticker'])) return 'ticker 不是字符串';
+  if (!isNumber(data['hits'])) return 'hits 不是有限数';
+  if (!Array.isArray(data['items'])) return 'items 不是数组';
+  for (const item of data['items']) {
+    if (!isRecord(item)) return 'items 的元素不是对象';
+    if (!isText(item['id'])) return 'item.id 不是字符串';
+    if (!isText(item['title'])) return 'item.title 不是字符串';
+    if (!isText(item['org'])) return 'item.org 不是字符串';
+    if (!isText(item['publishedAt'])) return 'item.publishedAt 不是字符串';
+  }
+  return true;
+}
+
+/** `instrument:stock-ownership`：五段 bundle，每段是 {status, rows}。 */
+export function validateStockOwnership(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['venue'])) return 'venue 不是字符串';
+  if (!isText(data['ticker'])) return 'ticker 不是字符串';
+  if (!isRecord(data['sections'])) return 'sections 不是对象';
+  for (const [name, section] of Object.entries(data['sections'])) {
+    if (!isRecord(section)) return `sections.${name} 不是对象`;
+    if (section['status'] !== 'ready' && section['status'] !== 'empty' && section['status'] !== 'error') {
+      return `sections.${name}.status 不是 ready/empty/error`;
+    }
+    if (!Array.isArray(section['rows'])) return `sections.${name}.rows 不是数组`;
+  }
+  return true;
+}
+
+/** `instrument:stock-fund-flow`。 */
+export function validateStockFundFlow(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['venue'])) return 'venue 不是字符串';
+  if (!isText(data['ticker'])) return 'ticker 不是字符串';
+  if (!Array.isArray(data['points'])) return 'points 不是数组';
+  for (const point of data['points']) {
+    if (!isRecord(point)) return 'points 的元素不是对象';
+    if (!isText(point['date'])) return 'point.date 不是字符串';
+    if (!isNumber(point['mainNet'])) return 'point.mainNet 不是有限数';
+    if (!isNumber(point['mainPct'])) return 'point.mainPct 不是有限数';
+  }
+  return true;
+}
+
+/** `instrument:option-chain`。 */
+export function validateOptionChain(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['underlying'])) return 'underlying 不是字符串';
+  if (!isText(data['month'])) return 'month 不是字符串';
+  if (!Array.isArray(data['months'])) return 'months 不是数组';
+  if (!Array.isArray(data['rows'])) return 'rows 不是数组';
+  for (const row of data['rows']) {
+    if (!isRecord(row)) return 'rows 的元素不是对象';
+    for (const key of ['code', 'name', 'month'] as const) {
+      if (!isText(row[key])) return `row.${key} 不是字符串`;
+    }
+    if (row['type'] !== 'call' && row['type'] !== 'put') return 'row.type 不是 call/put';
+    if (!isNumber(row['strike'])) return 'row.strike 不是有限数';
+  }
+  return true;
+}
+
+/** `instrument:board-members`。 */
+export function validateBoardMembers(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['board'])) return 'board 不是字符串';
+  return labelledRows(data['rows']);
+}
+
+/** `instrument:company-equity-change`。 */
+export function validateCompanyEquity(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (data['market'] !== 'cn' && data['market'] !== 'hk' && data['market'] !== 'us') {
+    return 'market 不是 cn/hk/us';
+  }
+  if (!isText(data['ticker'])) return 'ticker 不是字符串';
+  if (!Array.isArray(data['rows'])) return 'rows 不是数组';
+  for (const row of data['rows']) {
+    if (!isRecord(row)) return 'rows 的元素不是对象';
+    if (!isText(row['date'])) return 'row.date 不是字符串';
+    for (const key of ['totalShares', 'floatSharesA', 'restrictedSharesA'] as const) {
+      const problem = optionalNumber(row, key);
+      if (problem !== true) return problem;
+    }
+  }
+  return true;
+}
+
+/** `instrument:company-fundamental`。 */
+export function validateCompanyFundamental(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['ticker'])) return 'ticker 不是字符串';
+  for (const key of ['peTtm', 'peTtmPercentile10y', 'pb', 'pbPercentile10y', 'psTtm',
+    'dividendYieldPercent', 'dividendYieldPercentile10y', 'marketCap', 'price'] as const) {
+    const problem = optionalNumber(data, key);
+    if (problem !== true) return problem;
+  }
+  return true;
+}
+
+/** `instrument:tracking-fund`。 */
+export function validateTrackingFund(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['index'])) return 'index 不是字符串';
+  return labelledRows(data['rows']);
+}
+
+/** `instrument:fund-profile`。 */
+export function validateFundProfile(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['ticker'])) return 'ticker 不是字符串';
+  for (const key of ['name', 'shortName', 'fundType', 'exchange', 'inceptionDate', 'delistedDate'] as const) {
+    const value = data[key];
+    if (value !== undefined && typeof value !== 'string') return `${key} 不是字符串`;
+  }
+  return true;
+}
+
+/** `instrument:fund-net-value`。 */
+export function validateFundNetValue(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['ticker'])) return 'ticker 不是字符串';
+  if (!Array.isArray(data['rows'])) return 'rows 不是数组';
+  for (const row of data['rows']) {
+    if (!isRecord(row)) return 'rows 的元素不是对象';
+    if (!isText(row['date'])) return 'row.date 不是字符串';
+    if (!isNumber(row['netValue'])) return 'row.netValue 不是有限数';
+  }
+  return true;
+}
+
+/** `instrument:constituent-quotes`：一批标的报价。 */
+export function validateConstituentQuotes(data: unknown): true | string {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!Array.isArray(data['quotes'])) return 'quotes 不是数组';
+  for (const quote of data['quotes']) {
+    if (!isRecord(quote)) return 'quotes 的元素不是对象';
+    if (!isText(quote['symbol'])) return 'quote.symbol 不是字符串';
+    if (!isNumber(quote['price'])) return 'quote.price 不是有限数';
+  }
+  if (!Array.isArray(data['unavailable'])) return 'unavailable 不是数组';
+  return true;
+}
+
 /**
  * 详情页的场景声明。
  *
@@ -199,6 +409,80 @@ export const INSTRUMENT_SCENES: readonly SceneDeclaration[] = [
     validate: validateShareholderCount,
     // 东财的「资金与股东」bundle 里带着这段；TuShare 是需要 Token 的第二源。
     order: ['eastmoney:stock-ownership', 'tushare:holder-number'],
+  },
+  {
+    id: SCENE_STOCK_SECTORS,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '个股所属板块', en: 'Stock sectors' }),
+    validate: validateStockSectors,
+  },
+  {
+    id: SCENE_STOCK_RESEARCH,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '个股研报', en: 'Stock research' }),
+    validate: validateStockResearch,
+  },
+  {
+    id: SCENE_STOCK_OWNERSHIP,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '资金与股东', en: 'Ownership' }),
+    validate: validateStockOwnership,
+    budgetMs: 8_000,
+  },
+  {
+    id: SCENE_STOCK_FUND_FLOW,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '个股资金流', en: 'Stock fund flow' }),
+    validate: validateStockFundFlow,
+  },
+  {
+    id: SCENE_OPTION_CHAIN,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '期权链', en: 'Option chain' }),
+    validate: validateOptionChain,
+  },
+  {
+    id: SCENE_BOARD_MEMBERS,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '板块成分', en: 'Board members' }),
+    validate: validateBoardMembers,
+  },
+  {
+    id: SCENE_COMPANY_EQUITY,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '股本变动', en: 'Equity changes' }),
+    validate: validateCompanyEquity,
+  },
+  {
+    id: SCENE_COMPANY_FUNDAMENTAL,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '个股估值', en: 'Company valuation' }),
+    validate: validateCompanyFundamental,
+  },
+  {
+    id: SCENE_TRACKING_FUND,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '关联 ETF', en: 'Tracking funds' }),
+    validate: validateTrackingFund,
+  },
+  {
+    id: SCENE_FUND_PROFILE,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('etf', { zh: '基金资料', en: 'Fund profile' }),
+    validate: validateFundProfile,
+  },
+  {
+    id: SCENE_FUND_NET_VALUE,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('etf', { zh: '基金净值', en: 'Fund net value' }),
+    validate: validateFundNetValue,
+  },
+  {
+    id: SCENE_CONSTITUENT_QUOTES,
+    version: INSTRUMENT_SCENE_VERSION,
+    title: scenePath('index', { zh: '成分股报价', en: 'Constituent quotes' }),
+    validate: validateConstituentQuotes,
+    budgetMs: 5_000,
   },
 ];
 

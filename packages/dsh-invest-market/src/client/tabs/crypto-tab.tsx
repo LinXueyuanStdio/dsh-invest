@@ -14,6 +14,7 @@ import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import { SCENE_CRYPTO_TOP } from '../../shared/scenes.ts';
+import { SCENE_CRYPTO_GLOBAL } from '../../shared/surface-scenes.ts';
 import {
   COIN_GAINERS_PARAMS,
   COIN_LOSERS_PARAMS,
@@ -132,7 +133,10 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
   const { data, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('crypto');
-  const stats = useDataset<GlobalStatsPayload>(data, 'coingecko:global-stats', undefined, nonce, { enabled: prefs.enabled('c.stats') });
+  const stats = useDataset<GlobalStatsPayload>(data, SCENE_CRYPTO_GLOBAL, undefined, nonce, {
+    enabled: prefs.enabled('c.stats'),
+    scene: true,
+  });
   const cap = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_MARKET_CAP_PARAMS, nonce, { enabled: prefs.enabled('c.cap'), scene: true });
   const volume = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_VOLUME_PARAMS, nonce, { enabled: prefs.enabled('c.volume'), scene: true });
   const gainers = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_GAINERS_PARAMS, nonce, { enabled: prefs.enabled('c.gainers'), scene: true });

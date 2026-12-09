@@ -33,10 +33,10 @@ function mountBoard(options: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): { view: Mounted; calls: () => number } {
   const fake = framesData({
-    'eastmoney:hk-movers': options.rows ?? { gainers: GAINERS, losers: LOSERS, unavailable: [] },
+    'market:hk-movers': options.rows ?? { gainers: GAINERS, losers: LOSERS, unavailable: [] },
   });
   const view = mount(createElement(OverseasMoversBoard, {
-    datasetId: 'eastmoney:hk-movers',
+    sceneId: 'market:hk-movers',
     params: { limit: 10 },
     titleKey: 'section.hkMovers',
     kind: 'hk-movers',

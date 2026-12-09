@@ -10,6 +10,7 @@
 import type { ReactNode } from 'react';
 import { useDataset } from '../use-dataset.ts';
 import { SCENE_HK_QUOTES, SCENE_US_QUOTES } from '../../shared/board-scenes.ts';
+import { SCENE_FUTURES, SCENE_METALS } from '../../shared/surface-scenes.ts';
 import type { DictKey } from '../i18n.ts';
 import type { OverseasPayload } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
@@ -42,10 +43,8 @@ export interface QuoteTarget {
 
 /** 一个海外分类页的配置。 */
 export interface QuotePageConfig {
-  /** 直连 dataset id（`sina:hk` / `sina:us` / `sina:futures` / `sina:metals`）。 */
-  readonly datasetId: string;
-  /** 场景 id；有它时走场景（可换源），没有就直连 `datasetId`。 */
-  readonly sceneId?: string;
+  /** 场景 id（可换源）；单源也走场景，不再直连 dataset。 */
+  readonly sceneId: string;
   /** 分级组：组标题 + 资产 id。 */
   readonly groups: readonly QuoteBoardGroup[];
   /** 点一格时的标的与模板（期货/贵金属有 K 线，港美个股仍只有报价）。 */
@@ -54,7 +53,6 @@ export interface QuotePageConfig {
 
 /** 港股：三大指数 + 蓝筹。 */
 export const HK_QUOTE_CONFIG: QuotePageConfig = {
-  datasetId: 'sina:hk',
   sceneId: SCENE_HK_QUOTES,
   groups: [
     { id: 'indices', titleKey: 'quotes.group.indices', ids: ['hsi', 'hscei', 'hstech'] },
@@ -80,7 +78,6 @@ const US_INDEX_WORLD_ID: Readonly<Record<string, string>> = {
 
 /** 美股：三大指数 + 科技龙头。 */
 export const US_QUOTE_CONFIG: QuotePageConfig = {
-  datasetId: 'sina:us',
   sceneId: SCENE_US_QUOTES,
   groups: [
     { id: 'indices', titleKey: 'quotes.group.indices', ids: ['dji', 'ixic', 'spx'] },
@@ -99,7 +96,7 @@ export const US_QUOTE_CONFIG: QuotePageConfig = {
 
 /** 期货：国内商品主连 + 外盘（K 线走 sina.futures）。 */
 export const FUTURES_QUOTE_CONFIG: QuotePageConfig = {
-  datasetId: 'sina:futures',
+  sceneId: SCENE_FUTURES,
   groups: [
     { id: 'index', titleKey: 'quotes.group.indexFutures', ids: ['a50', 'hsiF', 'ym', 'nkF', 'if', 'ic', 'ih', 'im'] },
     { id: 'bonds', titleKey: 'quotes.group.futuresBonds', ids: ['t', 'tf', 'ts', 'tl'] },
@@ -111,7 +108,7 @@ export const FUTURES_QUOTE_CONFIG: QuotePageConfig = {
 
 /** 黄金：伦敦金银现货 + 纽约/上海期货 + 场内基金。 */
 export const GOLD_QUOTE_CONFIG: QuotePageConfig = {
-  datasetId: 'sina:metals',
+  sceneId: SCENE_METALS,
   groups: [
     { id: 'spot', titleKey: 'quotes.group.metalsSpot', ids: ['xau', 'xag'] },
     { id: 'futures', titleKey: 'quotes.group.metalsFutures', ids: ['gc', 'si', 'au', 'ag'] },
@@ -137,7 +134,7 @@ export function QuoteTab(props: MarketTabProps & {
 }): ReactNode {
   const { data, nonce, localeSource, config, enabled = true } = props;
   const { t, locale } = useLocale(localeSource);
-  const state = useDataset<OverseasPayload>(data, config.sceneId ?? config.datasetId, undefined, nonce, { enabled, scene: config.sceneId !== undefined });
+  const state = useDataset<OverseasPayload>(data, config.sceneId, undefined, nonce, { enabled, scene: true });
   useReportDataTime([state], props.onDataTime);
 
   return (

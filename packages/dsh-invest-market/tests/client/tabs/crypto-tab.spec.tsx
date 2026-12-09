@@ -47,7 +47,7 @@ const STATS = {
 function mountCrypto(options: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): { view: Mounted; calls: ReturnType<typeof framesData>['calls'] } {
-  const fake = framesData({ 'market:crypto-top': FRAME, 'coingecko:global-stats': STATS });
+  const fake = framesData({ 'market:crypto-top': FRAME, 'market:crypto-global': STATS });
   const props: MarketTabProps = {
     data: fake.api,
     localeSource: createLocaleSource(),

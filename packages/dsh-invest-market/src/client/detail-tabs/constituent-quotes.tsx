@@ -18,9 +18,10 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { BatchQuote, BatchQuotesPayload } from '../market-data.ts';
 import { useDataset } from '../use-dataset.ts';
+import { SCENE_CONSTITUENT_QUOTES } from '../../shared/instrument-scenes.ts';
 
-/** 供给方：腾讯批量报价。 */
-export const CONSTITUENT_QUOTES_DATASET = 'tencent:quotes';
+/** 场景：成分股/持仓可见块的批量报价（腾讯批量报价自荐）。 */
+export const CONSTITUENT_QUOTES_SCENE = SCENE_CONSTITUENT_QUOTES;
 
 /** 与 provider 的 `QUOTES_MAX_SYMBOLS` 同一上限；多出来的行本块先不报价。 */
 export const CONSTITUENT_QUOTES_MAX = 100;
@@ -47,8 +48,10 @@ export function ConstituentQuoteFeed(props: ConstituentQuoteFeedProps): null {
   const requestedKey = symbols.join(',');
   const state = useDataset<BatchQuotesPayload>(
     data,
-    CONSTITUENT_QUOTES_DATASET,
+    CONSTITUENT_QUOTES_SCENE,
     { symbols: requestedKey },
+    undefined,
+    { scene: true },
   );
   useEffect(() => {
     if (state.status === 'ready') {

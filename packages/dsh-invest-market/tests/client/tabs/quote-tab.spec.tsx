@@ -49,7 +49,7 @@ function mountQuote(activeId: MarketCategoryId, config: typeof HK_QUOTE_CONFIG, 
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): Mounted {
   const props: MarketTabProps = {
-    data: (options.fake ?? framesData({ 'market:hk-quotes': HK_FRAME, 'sina:futures': FUTURES_FRAME })).api,
+    data: (options.fake ?? framesData({ 'market:hk-quotes': HK_FRAME, 'market:futures': FUTURES_FRAME })).api,
     localeSource: createLocaleSource(),
     nonce: 0,
     active: true,

@@ -63,7 +63,7 @@ function makeHost(options: {
       }],
       unavailable: ['szse', 'chinext', 'star50'],
     },
-    'eastmoney:trends': {
+    'market:intraday-trends': {
       series: [{
         id: 'sse', previousClose: 3584.58,
         points: [
@@ -128,7 +128,7 @@ function makeHost(options: {
     : undefined;
   const invest = options.omitInvest === true ? undefined : {
     features: [
-      ...(options.omitDatasets === true ? ['nav'] : ['nav', 'datasets']),
+      ...(options.omitDatasets === true ? ['nav'] : ['nav', 'datasets', 'scenes']),
       ...(detail === undefined ? [] : ['instrumentDetail', 'instrumentDetailSlots']),
     ],
     data,

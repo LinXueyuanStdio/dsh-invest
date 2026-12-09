@@ -70,6 +70,9 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       { scene: 'market:us-quotes', sceneVersion: 1, source: 'sina:us', plugin: name },
       { scene: 'market:etf-ranking', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
       { scene: 'market:convertible-ranking', sceneVersion: 1, source: 'sina:convertibles', plugin: name },
+      { scene: 'market:futures', sceneVersion: 1, source: 'sina:futures', plugin: name },
+      { scene: 'market:metals', sceneVersion: 1, source: 'sina:metals', plugin: name },
+      { scene: 'instrument:option-chain', sceneVersion: 1, source: 'sina:option-chain', plugin: name },
       { scene: 'home:ranking:eastmoney.etf-amount', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
       { scene: 'home:ranking:eastmoney.etf-gainers', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
       { scene: 'home:ranking:eastmoney.etf-losers', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
@@ -93,7 +96,7 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       expect.objectContaining({ scene: 'home:ranking:dsh-invest-home.futures-czce', sceneVersion: 1, source: 'sina:futures-movers', plugin: name }),
       expect.objectContaining({ scene: 'home:ranking:dsh-invest-home.futures-ine', sceneVersion: 1, source: 'sina:futures-movers', plugin: name }),
     ]));
-    expect(bindings).toHaveLength(34);
+    expect(bindings).toHaveLength(37);
     const gainers = bindings.find((one) => one.scene === 'home:ranking:eastmoney.a-share-gainers');
     expect(typeof gainers?.adapt).toBe('function');
     const movers = bindings.find((one) => one.scene === 'market:a-share-movers');

@@ -48,7 +48,7 @@ const FRAMES: Record<string, unknown> = {
     quotes: [{ id: 'sse', ticker: 'sh000001', price: 3534.83, previousClose: 3578, open: 3570, high: 3580, low: 3520, change: -43, changePct: -1.2, amount: 650_000_000_000, marketTime: '2026-11-20 15:00:00' }],
     unavailable: ['szse', 'chinext', 'star50'],
   },
-  'eastmoney:trends': {
+  'market:intraday-trends': {
     series: [{ id: 'sse', previousClose: 3578, points: [{ time: '09:30', price: 3570, averagePrice: 3571 }, { time: '09:31', price: 3560, averagePrice: 3565 }] }],
     unavailable: [],
   },
@@ -217,11 +217,11 @@ describe('行情页的壳', () => {
     await settle();
     expect(fake.liveOf('market:world-indices')).toBe(1);
     // 相邻的 A 股页挂着，但不可见就不订阅。
-    expect(fake.liveOf('eastmoney:trends')).toBe(0);
+    expect(fake.liveOf('market:intraday-trends')).toBe(0);
 
     await flush(() => { (mounted!.query('[data-category="a-share"][role="tab"]') as HTMLElement).click(); });
     expect(fake.liveOf('market:world-indices')).toBe(0);
-    expect(fake.liveOf('eastmoney:trends')).toBe(1);
+    expect(fake.liveOf('market:intraday-trends')).toBe(1);
 
     const before = fake.callsOf('market:world-indices');
     await flush(() => { (mounted!.query('[data-category="global"][role="tab"]') as HTMLElement).click(); });

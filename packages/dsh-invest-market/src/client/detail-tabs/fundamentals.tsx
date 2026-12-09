@@ -24,6 +24,8 @@ import type {
   LixingerEquityRow,
 } from '../market-data.ts';
 import {
+  SCENE_COMPANY_EQUITY,
+  SCENE_COMPANY_FUNDAMENTAL,
   SCENE_DIVIDEND,
   SCENE_FINANCIALS,
   type DividendPayload,
@@ -156,7 +158,7 @@ function EquitySection(props: {
   const state = useDetailDataset<LixingerEquityPayload>(
     props.deps.data,
     
-    { id: 'lixinger:company-equity-change', params: { market, ticker } },
+    { id: SCENE_COMPANY_EQUITY, params: { market, ticker }, scene: true },
   );
   const rows: readonly LixingerEquityRow[] = state.status === 'ready' && Array.isArray(state.value.rows)
     ? state.value.rows.slice(0, 3)
@@ -199,7 +201,7 @@ function FundamentalsBody(props: {
   const state = useDetailDataset<LixingerCompanyFundamentalPayload>(
     props.deps.data,
     
-    { id: 'lixinger:company-fundamental', params: { market, ticker } },
+    { id: SCENE_COMPANY_FUNDAMENTAL, params: { market, ticker }, scene: true },
   );
   return (
     <DetailTabFrame

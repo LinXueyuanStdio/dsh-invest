@@ -80,6 +80,10 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'market:us-quotes', source: 'sina:us' },
       { scene: 'market:etf-ranking', source: SINA_ETF_QUOTES_DATASET },
       { scene: 'market:convertible-ranking', source: 'sina:convertibles' },
+      // 行情页单源槽位：期货 / 黄金 / 期权链。
+      { scene: 'market:futures', source: 'sina:futures' },
+      { scene: 'market:metals', source: 'sina:metals' },
+      { scene: 'instrument:option-chain', source: 'sina:option-chain' },
       // 详情页成分股：新浪是 GBK 页兜底，大指数会回 not-covered 让核心换下一家。
       { scene: 'instrument:index-constituents', source: 'sina:index-constituents' },
       { scene: 'home:ranking:eastmoney.etf-amount', source: SINA_ETF_QUOTES_DATASET },

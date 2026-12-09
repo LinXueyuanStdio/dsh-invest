@@ -52,7 +52,7 @@ const CATEGORIES: readonly MarketCategory[] = CATEGORY_META.map((meta) => ({
 /** 挂币页。 */
 function mountCrypto(): { view: Mounted; callsOf: (id: string) => number } {
   const fake = framesData({
-    'coingecko:global-stats': { totalMarketCapUsd: 1, totalVolumeUsd: 2, btcDominancePct: 3, marketCapChangePct24h: 4, activeCoins: 5 },
+    'market:crypto-global': { totalMarketCapUsd: 1, totalVolumeUsd: 2, btcDominancePct: 3, marketCapChangePct24h: 4, activeCoins: 5 },
     'market:crypto-top': { rows: [] },
   });
   const props: MarketTabProps = {
@@ -91,7 +91,7 @@ describe('模块开关 = 不订阅', () => {
     const { view, callsOf } = mountCrypto();
     mounted = view;
     await settle();
-    expect(callsOf('coingecko:global-stats')).toBe(0);
+    expect(callsOf('market:crypto-global')).toBe(0);
     expect(view.query('.dsh-invest-market-stats')).toBeNull();
   });
 });

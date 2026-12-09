@@ -9,6 +9,7 @@ import type { DetailContext } from 'dsh-invest/client/service';
 import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
 import { useDetailDataset } from './use-detail-dataset.ts';
+import { SCENE_STOCK_SECTORS } from '../../shared/instrument-scenes.ts';
 import type { DetailTabDeps } from './types.ts';
 import { aShareParamsOf } from '../instrument-link.ts';
 import type { StockSectorsPayload } from '../market-data.ts';
@@ -29,7 +30,7 @@ function SectorsBody(props: {
   const state = useDetailDataset<StockSectorsPayload>(
     props.deps.data,
     
-    { id: 'eastmoney:stock-sectors', params: { venue: props.stock.venue, ticker: props.stock.ticker } },
+    { id: SCENE_STOCK_SECTORS, params: { venue: props.stock.venue, ticker: props.stock.ticker }, scene: true },
   );
   return (
     <DetailTabFrame

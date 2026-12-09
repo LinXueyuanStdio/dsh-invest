@@ -21,6 +21,8 @@ export type SceneCategoryId =
   | 'us'
   | 'crypto'
   | 'etf'
+  | 'futures'
+  | 'gold'
   | 'convertible';
 
 /** 类目文案；与客户端字典 `category.<id>` 同一份措辞（`index` 除外，页面没有这个 tab）。 */
@@ -32,6 +34,8 @@ export const SCENE_CATEGORY_LABELS: Record<SceneCategoryId, LocalizedText> = {
   us: { zh: '美股', en: 'US' },
   crypto: { zh: '加密货币', en: 'Crypto' },
   etf: { zh: 'ETF', en: 'ETF' },
+  futures: { zh: '期货', en: 'Futures' },
+  gold: { zh: '黄金', en: 'Gold' },
   convertible: { zh: '可转债', en: 'Convertibles' },
 };
 

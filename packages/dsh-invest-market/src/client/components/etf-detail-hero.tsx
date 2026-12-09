@@ -16,6 +16,7 @@
 import type { ReactNode } from 'react';
 import type { DetailContext } from 'dsh-invest/client/service';
 import { useDataset } from '../use-dataset.ts';
+import { SCENE_FUND_NET_VALUE, SCENE_FUND_PROFILE } from '../../shared/instrument-scenes.ts';
 import { ETF_AMOUNT_PARAMS } from '../dataset-params.ts';
 import { etfHoldingsOf } from '../instrument-link.ts';
 import type { LocaleSource } from '../i18n.ts';
@@ -65,8 +66,8 @@ function NavInfo(props: {
   const { code, price, data, locale, t } = props;
   const enabled = code !== undefined;
   const key = code ?? '';
-  const profile = useDataset<FundProfilePayload>(data, 'lixinger:fund-profile', { ticker: key }, 0, { enabled });
-  const nav = useDataset<FundNetValuePayload>(data, 'lixinger:fund-net-value', { ticker: key, days: 1 }, 0, { enabled });
+  const profile = useDataset<FundProfilePayload>(data, SCENE_FUND_PROFILE, { ticker: key }, 0, { enabled, scene: true });
+  const nav = useDataset<FundNetValuePayload>(data, SCENE_FUND_NET_VALUE, { ticker: key, days: 1 }, 0, { enabled, scene: true });
   const latest = nav.status === 'ready' ? listOf(nav.value.rows).at(-1) : undefined;
   const fund = profile.status === 'ready' ? profile.value : undefined;
   const type = fundTypeLabel(t, fund?.fundType);

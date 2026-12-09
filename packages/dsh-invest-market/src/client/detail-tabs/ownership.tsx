@@ -20,7 +20,7 @@ import type {
   ShareholderCountPayload,
   StockOwnershipPayload,
 } from '../market-data.ts';
-import { SCENE_SHAREHOLDER_COUNT } from '../../shared/instrument-scenes.ts';
+import { SCENE_SHAREHOLDER_COUNT, SCENE_STOCK_OWNERSHIP } from '../../shared/instrument-scenes.ts';
 
 /** 金额 → 亿/万。 */
 function money(value: number | undefined): string {
@@ -67,7 +67,7 @@ function OwnershipBody(props: {
   const state = useDetailDataset<StockOwnershipPayload>(
     props.deps.data,
     
-    { id: 'eastmoney:stock-ownership', params: { market: 'cn', venue: props.stock.venue, ticker: props.stock.ticker } },
+    { id: SCENE_STOCK_OWNERSHIP, params: { market: 'cn', venue: props.stock.venue, ticker: props.stock.ticker }, scene: true },
   );
   const holders = useDetailDataset<ShareholderCountPayload>(
     props.deps.data,

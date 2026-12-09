@@ -9,6 +9,7 @@ import type { DetailContext } from 'dsh-invest/client/service';
 import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
 import { useDetailDataset } from './use-detail-dataset.ts';
+import { SCENE_STOCK_RESEARCH } from '../../shared/instrument-scenes.ts';
 import type { DetailTabDeps } from './types.ts';
 import { aShareParamsOf } from '../instrument-link.ts';
 import type { StockResearchPayload } from '../market-data.ts';
@@ -23,7 +24,7 @@ function ResearchBody(props: {
   const state = useDetailDataset<StockResearchPayload>(
     props.deps.data,
     
-    { id: 'eastmoney:stock-research', params: { venue: props.stock.venue, ticker: props.stock.ticker, limit: 20 } },
+    { id: SCENE_STOCK_RESEARCH, params: { venue: props.stock.venue, ticker: props.stock.ticker, limit: 20 }, scene: true },
   );
   const empty = state.status === 'ready' && state.value.items.length === 0;
   return (

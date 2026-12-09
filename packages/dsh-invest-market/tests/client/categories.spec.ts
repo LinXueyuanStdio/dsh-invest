@@ -70,10 +70,10 @@ describe('分类注册表', () => {
     const byId = new Map(CATEGORY_META.map((one) => [one.id, one]));
     expect(byId.get('hk')?.datasets).toEqual(['market:hk-quotes']);
     expect(byId.get('us')?.datasets).toEqual(['market:us-quotes']);
-    expect(byId.get('futures')?.datasets).toEqual(['sina:futures']);
-    expect(byId.get('gold')?.datasets).toEqual(['sina:metals']);
+    expect(byId.get('futures')?.datasets).toEqual(['market:futures']);
+    expect(byId.get('gold')?.datasets).toEqual(['market:metals']);
     expect(byId.get('convertible')?.datasets).toEqual(['market:convertible-ranking']);
     expect(byId.get('etf')?.datasets).toEqual(['market:etf-ranking']);
-    expect(byId.get('crypto')?.datasets).toEqual(['market:crypto-top']);
+    expect(byId.get('crypto')?.datasets).toEqual(['market:crypto-top', 'market:crypto-global']);
   });
 });

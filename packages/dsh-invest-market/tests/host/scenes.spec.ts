@@ -294,3 +294,139 @@ describe('个股四榜场景校验', () => {
     expect(validate({ ...empty, unavailable: ['nope'] })).toMatch(/unavailable/u);
   });
 });
+
+describe('行情页分类面场景（单源也走场景）', () => {
+  const sceneOf = (id: string) => MARKET_SCENES.find((one) => one.id === id);
+
+  it('分时 / 涨停四池 / 板块资金流：先验顺序由 provider 自荐决定，校验挡住缺字段', () => {
+    expect(sceneOf('market:intraday-trends')?.version).toBe(1);
+    expect(sceneOf('market:limit-pools')?.version).toBe(1);
+    expect(sceneOf('market:sector-flow')?.version).toBe(1);
+
+    const trend = sceneOf('market:intraday-trends')!.validate;
+    expect(trend({
+      series: [{ id: 'sse', previousClose: 3500, points: [{ time: '09:30', price: 3510, averagePrice: 3505 }] }],
+      unavailable: [],
+    })).toBe(true);
+    expect(trend({ series: [{ id: 'sse', previousClose: 3500, points: [{ time: '09:30', price: '3510' }] }], unavailable: [] }))
+      .toMatch(/price/u);
+
+    const pools = sceneOf('market:limit-pools')!.validate;
+    const pool = {
+      date: '2026-12-09',
+      limitUp: { count: 26 },
+      broken: { count: 26 },
+      limitDown: { count: 2 },
+      yesterday: { count: 108, promoted: 9 },
+      sentiment: { breakRatePct: 50, maxStreak: 3, ladder: { '1': 17, '2': 7, '3': 2 }, promotionPct: 8.3 },
+    };
+    expect(pools(pool)).toBe(true);
+    expect(pools({ ...pool, sentiment: { ...pool.sentiment, ladder: { '1': '17' } } })).toMatch(/ladder/u);
+
+    const flow = sceneOf('market:sector-flow')!.validate;
+    expect(flow({
+      boardType: 'industry', period: 'today',
+      rows: [{ code: 'BK1300', name: '院线', changePct: 4.58, mainNet: 108970000 }],
+    })).toBe(true);
+    expect(flow({ boardType: 'industry', period: 'month', rows: [] })).toMatch(/period/u);
+    expect(flow({ boardType: 'industry', period: 'today', rows: [{ code: 'BK1300' }] })).toMatch(/name/u);
+  });
+
+  it('期货 / 黄金沿用海外快照契约；加密总览要求五个数', () => {
+    const quote = { id: 'gc', price: 1, change: 0.1, changePct: 0.5, previousClose: null, open: null, high: null, low: null };
+    expect(sceneOf('market:futures')!.validate({ quotes: [quote], unavailable: [] })).toBe(true);
+    expect(sceneOf('market:metals')!.validate({ quotes: [quote], unavailable: [] })).toBe(true);
+    expect(sceneOf('market:futures')!.validate({ quotes: [{ ...quote, price: '1' }], unavailable: [] })).toMatch(/price/u);
+
+    const global = sceneOf('market:crypto-global')!.validate;
+    expect(global({
+      totalMarketCapUsd: 1, totalVolumeUsd: 2, btcDominancePct: 3, marketCapChangePct24h: 4, activeCoins: 5,
+    })).toBe(true);
+    expect(global({ totalMarketCapUsd: 1, totalVolumeUsd: 2, btcDominancePct: 3, marketCapChangePct24h: 4 }))
+      .toMatch(/activeCoins/u);
+  });
+
+  it('港股 / 美股涨跌榜：两组行 + 缺组标记', () => {
+    const validate = sceneOf('market:hk-movers')!.validate;
+    const row = { code: '00700', name: '腾讯控股', price: 344, changePct: -1.26 };
+    expect(validate({ gainers: [row], losers: [], unavailable: ['losers'] })).toBe(true);
+    expect(validate({ gainers: [{ ...row, code: '' }], losers: [], unavailable: [] })).toMatch(/code/u);
+    expect(validate({ gainers: [], losers: [] })).toMatch(/unavailable/u);
+  });
+});
+
+describe('详情页单源场景', () => {
+  const sceneOf = (id: string) => MARKET_SCENES.find((one) => one.id === id);
+
+  it('个股板块 / 研报 / 资金流：代码与名称是硬字段', () => {
+    const sectors = sceneOf('instrument:stock-sectors')!.validate;
+    expect(sectors({ venue: 'eastmoney.sh.stock', ticker: '600519', sectors: [{ code: 'BK0475', name: '银行' }] })).toBe(true);
+    expect(sectors({ venue: 'v', ticker: 't', sectors: [{ name: '缺代码' }] })).toMatch(/code/u);
+
+    const research = sceneOf('instrument:stock-research')!.validate;
+    expect(research({
+      venue: 'v', ticker: 't', hits: 1,
+      items: [{ id: '1', title: '标题', org: '机构', publishedAt: '2026-12-01' }],
+    })).toBe(true);
+    expect(research({ venue: 'v', ticker: 't', hits: 1, items: [{ id: '1', title: '标题' }] })).toMatch(/org/u);
+
+    const flow = sceneOf('instrument:stock-fund-flow')!.validate;
+    expect(flow({ venue: 'v', ticker: 't', points: [{ date: '2026-12-01', mainNet: 1, mainPct: 2 }] })).toBe(true);
+    expect(flow({ venue: 'v', ticker: 't', points: [{ date: '2026-12-01', mainNet: '1', mainPct: 2 }] })).toMatch(/mainNet/u);
+  });
+
+  it('资金与股东 bundle：五段各自是 {status, rows}', () => {
+    const validate = sceneOf('instrument:stock-ownership')!.validate;
+    expect(validate({
+      venue: 'v', ticker: 't',
+      sections: { holders: { status: 'ready', rows: [] }, dividends: { status: 'empty', rows: [] } },
+    })).toBe(true);
+    expect(validate({ venue: 'v', ticker: 't', sections: { holders: { status: 'weird', rows: [] } } }))
+      .toMatch(/status/u);
+    expect(validate({ venue: 'v', ticker: 't', sections: { holders: { status: 'ready' } } })).toMatch(/rows/u);
+  });
+
+  it('期权链 / 板块成分 / 股本变动 / 估值 / 关联 ETF', () => {
+    const option = sceneOf('instrument:option-chain')!.validate;
+    expect(option({
+      underlying: '510050', month: '2026-12', months: ['2026-12'],
+      rows: [{ code: '1001', name: '50ETF购12月', month: '2026-12', type: 'call', strike: 3 }],
+    })).toBe(true);
+    expect(option({
+      underlying: '510050', month: '2026-12', months: [],
+      rows: [{ code: '1001', name: 'x', month: '2026-12', type: 'both', strike: 3 }],
+    })).toMatch(/type/u);
+
+    expect(sceneOf('instrument:board-members')!.validate({ board: 'BK0475', rows: [{ code: '600519', name: '茅台' }] })).toBe(true);
+    expect(sceneOf('instrument:board-members')!.validate({ board: '', rows: [] })).toMatch(/board/u);
+
+    const equity = sceneOf('instrument:company-equity-change')!.validate;
+    expect(equity({ market: 'cn', ticker: '600519', rows: [{ date: '2026-06-30', totalShares: 1 }] })).toBe(true);
+    expect(equity({ market: 'cn', ticker: '600519', rows: [{ date: '2026-06-30', totalShares: '1' }] })).toMatch(/totalShares/u);
+
+    const fundamental = sceneOf('instrument:company-fundamental')!.validate;
+    expect(fundamental({ ticker: '600519', peTtm: 24.1 })).toBe(true);
+    expect(fundamental({ ticker: '600519', peTtm: '24.1' })).toMatch(/peTtm/u);
+
+    expect(sceneOf('instrument:tracking-fund')!.validate({ index: '000300', rows: [{ code: '510300', name: '沪深300ETF' }] })).toBe(true);
+    expect(sceneOf('instrument:tracking-fund')!.validate({ index: '000300', rows: [{ code: '510300' }] })).toMatch(/name/u);
+  });
+
+  it('基金资料 / 净值 / 成分股报价', () => {
+    const profile = sceneOf('instrument:fund-profile')!.validate;
+    expect(profile({ ticker: '510300', name: '沪深300ETF', fundType: '股票型' })).toBe(true);
+    expect(profile({ ticker: '510300', name: 42 })).toMatch(/name/u);
+
+    const nav = sceneOf('instrument:fund-net-value')!.validate;
+    expect(nav({ ticker: '510300', rows: [{ date: '2026-12-08', netValue: 4.012 }] })).toBe(true);
+    expect(nav({ ticker: '510300', rows: [{ date: '2026-12-08', netValue: '4.012' }] })).toMatch(/netValue/u);
+
+    const quotes = sceneOf('instrument:constituent-quotes')!.validate;
+    expect(quotes({
+      quotes: [{ symbol: 'sh600519', price: 1500, previousClose: 1490, open: 1495, high: 1510, low: 1480, change: 10, changePct: 0.67, amount: 1, marketTime: '2026-12-09 10:00:00' }],
+      unavailable: [],
+    })).toBe(true);
+    expect(quotes({ quotes: [{ symbol: 'sh600519' }], unavailable: [] })).toMatch(/price/u);
+  });
+});
+
