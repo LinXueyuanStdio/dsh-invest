@@ -2,7 +2,7 @@
   "name": "dsh-invest-watchlist",
   "description": "DSH 插件:自选股主表(右侧栏 tab + 投资工作台 watchlist:table 窗口) | DSH plugin: a watchlist table in the right sidebar and the invest workbench.",
   "icon": "icon.svg",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",

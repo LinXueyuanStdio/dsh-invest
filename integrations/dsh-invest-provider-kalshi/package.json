@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-kalshi",
   "description": "Kalshi 事件合约的目录、0–1 概率 K 线与买卖报价；无需 API Key，只读；可选。 | The Kalshi event-contract catalog, 0–1 probability candles and bid/ask quotes; no API key needed, read-only; optional.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

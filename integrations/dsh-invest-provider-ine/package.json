@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-ine",
   "description": "原油、燃料油、20 号胶、国际铜与集运指数的日行情、期权和持仓排名；无需 API Key，免费；可选。 | Daily quotes, options and position rankings for crude oil, fuel oil, No. 20 rubber, international copper and the container freight index; no API key needed, free; optional.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
