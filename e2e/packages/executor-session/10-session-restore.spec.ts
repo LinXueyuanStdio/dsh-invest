@@ -20,7 +20,7 @@ test.describe('US-18 agent session 路径', () => {
     test.setTimeout(180_000);
     await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-session-path'), 'Session Path Strategy');
-    await page.locator('.dsh-invest-workspace-legacy-bar button').click();
+    await page.getByTestId('manage-back').click();
     await expect(page.getByTestId(`strategy-row-${strategy}`)).toBeVisible({ timeout: 15_000 });
     await page.getByTestId(`strategy-open-${strategy}`).click();
     await expect(page.locator('.dsh-invest-strategy-detail')).toBeVisible({ timeout: 15_000 });

@@ -9,7 +9,6 @@
 
 import { observePanelVisibility, shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
-import { ArrowLeft } from 'lucide-react';
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import type { InvestDataApi } from '../data-api.ts';
 import { SESSION_LIST_DATASET_ID } from '../../shared/invest/session.ts';
@@ -893,19 +892,10 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     return (
       <>
       <div className="dsh-invest-workspace-legacy" ref={attachPageRoot}>
-        <div className="dsh-invest-workspace-legacy-bar">
-          <button
-            type="button"
-            className="dsh-invest-workspace-action"
-            onClick={() => { setLegacy(false); void load(); }}
-          >
-            <ArrowLeft size={11} aria-hidden="true" />
-            {t('trading.workspace.backToStrategies')}
-          </button>
-        </div>
         <StrategyManage
           t={t}
           api={client}
+          onBack={() => { setLegacy(false); void load(); }}
           onOpenExecutorSession={(executorSessionId, strategyId) => {
             void load().then((next) => {
               if (next === undefined) return;

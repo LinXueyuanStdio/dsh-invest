@@ -762,7 +762,7 @@ export async function openSeededExecutorSession(
     // 上一次点击已经打开这条会话时，reload 会直接恢复到会话页，不再回策略列表。
     if (await opened.isVisible({ timeout: 5_000 }).catch(() => false)) return;
     await openStrategyList(page);
-    const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
+    const legacyBack = page.getByTestId('manage-back');
     if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
     const row = page.locator(`[data-testid="strategy-row-${seeded.strategyId}"]`);

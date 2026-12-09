@@ -32,7 +32,7 @@ test.describe('US-25 腾讯的 6 个模拟执行器', () => {
     await enterTrading(page);
 
     const entry = page.getByTestId('trading-downloads');
-    const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar').getByRole('button');
+    const legacyBack = page.getByTestId('manage-back');
     const crumbRoot = page.getByTestId('trading-breadcrumb-root');
     for (let attempt = 0; attempt < 10 && !(await entry.isVisible().catch(() => false)); attempt += 1) {
       if (await legacyBack.isVisible().catch(() => false)) {

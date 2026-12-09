@@ -307,14 +307,14 @@ async function dragSidebar(page: Page, deltaX: number): Promise<void> {
  * 把交易页拉回「策略列表」视图：模拟交易入口只在列表上渲染。
  *
  * 会话可能恢复 Executor Session 视图/策略详情（新 Header 的面包屑根按钮），也可能落进旧管理
- * 工作区（那里整块没有 Header，只有一条「返回策略」）；两者各自有回列表的控件。
+ * 工作区（那里没有策略面包屑，页头里有一个「返回策略」）；两者各自有回列表的控件。
  *
  * @param page - 当前页面。
  * @returns 「模拟交易」入口。
  */
 async function downloadsEntry(page: Page): Promise<Locator> {
   const entry = page.getByTestId('trading-downloads');
-  const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar').getByRole('button');
+  const legacyBack = page.getByTestId('manage-back');
   const crumbRoot = page.getByTestId('trading-breadcrumb-root');
   for (let attempt = 0; attempt < 10 && !(await entry.isVisible().catch(() => false)); attempt += 1) {
     if (await legacyBack.isVisible().catch(() => false)) {

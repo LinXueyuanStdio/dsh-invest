@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement } from 'react';
-import { ChevronDown, Plus, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Plus, RefreshCw } from 'lucide-react';
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives';
 import { DEFAULT_CLOCK_EVERY_MS } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionCreateInput, ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
@@ -36,6 +36,8 @@ export interface StrategyManageProps {
   readonly t: Translate;
   readonly api?: TradingApi;
   readonly onOpenExecutorSession: (executorSessionId: string, strategyId: string) => void;
+  /** 返回策略列表;缺省时不画返回按钮。 */
+  readonly onBack?: () => void;
   /** 打开创建向导;缺省时不画「新建策略」。 */
   readonly onNewStrategy?: () => void;
   /** 测试注入；缺省走 `/executor-sessions`。 */
@@ -90,7 +92,7 @@ function SelectField({
  * @returns 页面。
  */
 export function StrategyManage({
-  t, api, onOpenExecutorSession, onNewStrategy, createSession: createSessionProp, listSessions: listSessionsProp,
+  t, api, onOpenExecutorSession, onBack, onNewStrategy, createSession: createSessionProp, listSessions: listSessionsProp,
 }: StrategyManageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   const createSession = createSessionProp ?? createExecutorSession;
@@ -233,7 +235,20 @@ export function StrategyManage({
     <div className="dsh-invest-root dsh-invest-trade-root dsh-invest-manage-page" data-testid="manage-page">
       <header className="dsh-invest-manage-head">
         <div className="dsh-invest-manage-heading">
-          <h2 className="dsh-invest-manage-title">{t('trading.workspace.manage')}</h2>
+          <div className="dsh-invest-manage-title-row">
+            {onBack === undefined ? null : (
+              <Button
+                variant="outline"
+                size="sm"
+                icon={<ArrowLeft size={12} aria-hidden="true" />}
+                data-testid="manage-back"
+                onClick={onBack}
+              >
+                {t('trading.workspace.backToStrategies')}
+              </Button>
+            )}
+            <h2 className="dsh-invest-manage-title">{t('trading.workspace.manage')}</h2>
+          </div>
           {summaryText === '' ? null : <p className="dsh-invest-manage-summary">{summaryText}</p>}
         </div>
         <div className="dsh-invest-manage-head-actions">

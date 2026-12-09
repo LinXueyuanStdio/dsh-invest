@@ -25,10 +25,10 @@ test.describe('US-22 模拟交易入口、管理页与 Executor Session 空态',
     /*
      * 模拟交易入口只在**策略列表**视图渲染：会话可能恢复 Executor Session 视图或策略详情
      * （新 Header 的面包屑根按钮）;`enterTrading` 也可能落进旧管理工作区
-     * （那里整块没有 Header，只有一条「返回策略」）。两者各自有回列表的控件，
+     * （那里没有策略面包屑，页头里有一个「返回策略」）。两者各自有回列表的控件，
      * 一直点到入口出现为止 —— 入口本身就是「我在列表上」的判据。
      */
-    const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar').getByRole('button');
+    const legacyBack = page.getByTestId('manage-back');
     const crumbRoot = page.getByTestId('trading-breadcrumb-root');
     for (let attempt = 0; attempt < 10 && !(await entry.isVisible().catch(() => false)); attempt += 1) {
       if (await legacyBack.isVisible().catch(() => false)) {

@@ -12,7 +12,7 @@ test.describe('US-45 建策略', () => {
   test('走完向导，列表里出现这条策略', async ({ page }, testInfo) => {
     await openTrading(page);
     // 上次用过「管理工作区」时页面会停在旧版式；回到列表再走新用户路径。
-    const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
+    const legacyBack = page.getByTestId('manage-back');
     if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
     const list = page.locator('.dsh-invest-strategy-list');
     await expect(list).toBeVisible({ timeout: 30_000 });

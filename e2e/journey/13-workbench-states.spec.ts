@@ -22,7 +22,7 @@ async function openStrategyList(page: Page): Promise<void> {
   await openChart(page);
   await expect(page.locator('.dsh-invest-chart-tabs-loading')).toHaveCount(0, { timeout: 90_000 });
   await openTrading(page);
-  const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
+  const legacyBack = page.getByTestId('manage-back');
   if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
   await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 30_000 });
 }

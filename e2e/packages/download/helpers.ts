@@ -149,7 +149,7 @@ async function openManagerOnce(page: Page): Promise<Locator> {
   await enterTrading(page);
 
   const entry = page.getByTestId('trading-downloads');
-  const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar').getByRole('button');
+  const legacyBack = page.getByTestId('manage-back');
   const crumbRoot = page.getByTestId('trading-breadcrumb-root');
   for (let attempt = 0; attempt < 12 && !(await entry.isVisible().catch(() => false)); attempt += 1) {
     if (await legacyBack.isVisible().catch(() => false)) {

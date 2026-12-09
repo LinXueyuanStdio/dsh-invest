@@ -8410,6 +8410,14 @@ const CSS = `
   min-width: 0;
 }
 
+.dsh-invest-manage-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .dsh-invest-manage-title {
   margin: 0;
   font-size: 16px;
@@ -8867,11 +8875,6 @@ const CSS = `
   /* 管理页同样是策略一级页面的一个分支：浮层导航条的让位不能漏在这里。 */
   padding-left: var(--dsh-invest-nav-inset-left, 0px);
   padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px);
-}
-
-.dsh-invest-workspace-legacy-bar {
-  display: flex;
-  align-items: center;
 }
 
 .dsh-invest-workspace-header {

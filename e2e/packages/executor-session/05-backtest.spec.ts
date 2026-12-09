@@ -16,7 +16,7 @@ test.describe('US-7 策略回测', () => {
     await openTrading(page);
 
     // enterTrading 会停在旧的平铺工作区;向导与列表都在新策略列表上。
-    await page.locator('.dsh-invest-workspace-legacy-bar button').click();
+    await page.getByTestId('manage-back').click();
     const list = page.locator('.dsh-invest-strategy-list');
     await expect(list).toBeVisible({ timeout: 15_000 });
 

@@ -76,7 +76,7 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openTrading(page);
     // openTrading 的落点可能是旧管理页；回到策略列表再找这条策略。
-    const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
+    const legacyBack = page.getByTestId('manage-back');
     if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
     const list = page.locator('.dsh-invest-strategy-list');
     if (!(await list.isVisible().catch(() => false))) {
