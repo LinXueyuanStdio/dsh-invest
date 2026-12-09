@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { appUrl, attachStrategy, createStrategy, openTrading, unique } from '../../support/trading.ts';
+import { appUrl, createStrategy, openTrading, unique } from '../../support/trading.ts';
 import { dismissStartupGates } from '../../support/gates.ts';
 
 test('perp ticket controls react', async ({ page }) => {
@@ -13,7 +13,6 @@ test('perp ticket controls react', async ({ page }) => {
   for (let i = 0; i < 4; i += 1) { await dismissStartupGates(page); await page.waitForTimeout(400); }
   await openTrading(page);
   const id = await createStrategy(page, unique('e2e-ctl'), 'E2E Controls');
-  await attachStrategy(page, id);
   await page.getByTestId('session-strategy').selectOption(id);
   await page.locator('#manage-target-paper').click();
   await page.getByTestId('session-paper-executor-paper:binance:linear-usdt').check();

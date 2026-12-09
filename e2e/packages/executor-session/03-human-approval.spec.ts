@@ -7,7 +7,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  attachStrategy, createStrategy, createExecutorSession, openManualOrder, openTrading,
+  createStrategy, createExecutorSession, openManualOrder, openTrading,
   startExecutorSession, unique,
 } from '../../support/trading.ts';
 
@@ -15,7 +15,6 @@ test.describe('US-3 人工审批', () => {
   test('下单暂停，批准后继续', async ({ page }, testInfo) => {
     await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-pf'), 'E2E Approval');
-    await attachStrategy(page, strategy);
     await createExecutorSession(page, 'E2E Approval Executor Session', 'human-approval', { executorId: 'paper:binance:spot', cash: '10000' }, strategy);
     await startExecutorSession(page);
 

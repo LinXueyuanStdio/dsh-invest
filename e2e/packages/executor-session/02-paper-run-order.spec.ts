@@ -8,7 +8,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  attachStrategy, createStrategy, createExecutorSession, enterTrading, openExecutorSessionLogTab, openTrading,
+  createStrategy, createExecutorSession, enterTrading, openExecutorSessionLogTab, openTrading,
   placePaperOrder, startExecutorSession, unique,
 } from '../../support/trading.ts';
 
@@ -17,7 +17,6 @@ test.describe('US-2 paper Executor Session 下单闭环', () => {
     // paper 账户是 **per-Executor Session** 的执行目标，不再有交易账户页的 paper 提供商。
     await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-pf'), 'E2E Strategy');
-    await attachStrategy(page, strategy);
     await createExecutorSession(page, 'E2E Paper Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' }, strategy);
     await startExecutorSession(page);
     await placePaperOrder(page);

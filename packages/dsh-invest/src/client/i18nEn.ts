@@ -698,13 +698,8 @@ export const DICT_EN = {
   'trading.workspace.manage': 'Manage workspace',
   'trading.workspace.backToStrategies': 'Back to strategies',
 
-  'trading.manage.manual': 'Manual setup',
-  'trading.manage.allowlist': 'Symbol allowlist',
   'trading.manage.target': 'Target',
   'trading.manage.newSession': 'New executor session',
-  'trading.manage.attached': 'Attached',
-  'trading.manage.strategyCount.one': '{count} strategy',
-  'trading.manage.strategyCount.other': '{count} strategies',
   'trading.manage.noTarget': 'No execution target available.',
   'trading.manage.noAccount': 'No trading account yet. Add one in Settings → Trading accounts.',
 
@@ -737,10 +732,6 @@ export const DICT_EN = {
   'trading.account.create': 'Create account',
   'trading.account.created': 'Account created.',
   'trading.strategies': 'Strategies',
-  'trading.strategy.id': 'Strategy id',
-  'trading.strategy.name': 'Strategy name',
-  'trading.strategy.create': 'Create strategy',
-  'trading.strategy.created': 'Strategy created.',
   'trading.sessions': 'Executor Sessions',
   'trading.session.name': 'Executor Session name',
   'trading.session.slug': 'Executor Session slug',
@@ -891,12 +882,6 @@ export const DICT_EN = {
   'trading.risk.autonomous': 'Autonomous',
   'trading.risk.human': 'Human approval',
 
-  'trading.strategy.attach': 'Attach to session',
-  'trading.strategy.detach': 'Detach',
-  'trading.strategy.attached': 'Strategy attached to this session.',
-  'trading.strategy.detached': 'Strategy detached.',
-  'trading.noSession': 'This page has no session id.',
-
   'trading.account.updated': 'Account settings saved.',
 
   'trading.facts': 'Executor Session facts',
@@ -926,7 +911,6 @@ export const DICT_EN = {
   'activity.empty': 'No records yet.',
 
 
-  'trading.account.maxOrder': 'Max order',
   'trading.account.symbols': 'Symbol allowlist',
   'trading.allowlist.empty': 'No symbol restriction',
   'trading.allowlist.venue': 'Venue',

@@ -70,11 +70,11 @@ test.describe('US-22 模拟交易入口、管理页与 Executor Session 空态',
 
     const name = `E2E Sim ${unique('session')}`;
     const strategyId = unique('e2e-sim');
-    // 列表已可见，`enterTrading` 会走「更多 → 管理工作区」落到内联创建表单。
+    // `createStrategy` 把策略 seed 进工作区并停在管理工作区。
     await enterTrading(page);
     await createStrategy(page, strategyId, name);
 
-    // 建完的策略要在列表里才能从它的行打开 Executor Session 弹窗；旧管理页的返回条回到列表。
+    // 策略要在列表里才能从它的行打开 Executor Session 弹窗；管理工作区的返回条回到列表。
     await legacyBack.click({ timeout: 8_000 });
     await expect(entry).toBeVisible({ timeout: 15_000 });
     const sessionButton = page.getByTestId(`strategy-session-${strategyId}`);
