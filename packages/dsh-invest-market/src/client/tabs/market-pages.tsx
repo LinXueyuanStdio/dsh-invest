@@ -19,6 +19,7 @@ import type { OverseasMoverRow } from '../market-data.ts';
 import { QuoteTab, HK_QUOTE_CONFIG, US_QUOTE_CONFIG, type QuotePageConfig } from './quote-tab.tsx';
 import { useModulePrefs, type ModulePrefsView } from '../module-prefs.ts';
 import { ModuleSlot } from '../components/module-slot.tsx';
+import { LayoutFooter } from '../components/layout-footer.tsx';
 
 /** 港股页要展示的估值指数。 */
 const HK_VALUATIONS: readonly ValuationSpec[] = [
@@ -45,6 +46,8 @@ interface MoversPageConfig {
 /** 报价 + 涨跌榜 + 估值的页面骨架。 */
 function QuoteWithValuations(props: {
   readonly page: MarketTabProps;
+  /** 本页的设置 key（模块开关与顺序）。 */
+  readonly pageKey: string;
   readonly config: QuotePageConfig;
   readonly valuations: readonly ValuationSpec[];
   readonly movers: MoversPageConfig;
@@ -53,7 +56,7 @@ function QuoteWithValuations(props: {
   readonly moversId: string;
   readonly valuationId: string;
 }): ReactNode {
-  const { page, config, valuations, movers, prefs, quotesId, moversId, valuationId } = props;
+  const { page, pageKey, config, valuations, movers, prefs, quotesId, moversId, valuationId } = props;
   return (
     <div className="dsh-invest-market-page">
       <ModuleSlot prefs={prefs} id={quotesId}>
@@ -84,6 +87,7 @@ function QuoteWithValuations(props: {
         />
       ) : null}
       </ModuleSlot>
+      <LayoutFooter pageKey={pageKey} localeSource={page.localeSource} />
     </div>
   );
 }
@@ -94,6 +98,7 @@ export function HkTab(props: MarketTabProps): ReactNode {
   return (
     <QuoteWithValuations
       page={props}
+      pageKey="hk"
       prefs={prefs}
       quotesId="hk.quotes"
       moversId="hk.movers"
@@ -118,6 +123,7 @@ export function UsTab(props: MarketTabProps): ReactNode {
   return (
     <QuoteWithValuations
       page={props}
+      pageKey="us"
       prefs={prefs}
       quotesId="us.quotes"
       moversId="us.movers"

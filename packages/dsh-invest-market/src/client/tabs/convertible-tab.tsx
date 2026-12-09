@@ -13,6 +13,7 @@ import type { ReactNode } from 'react';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { SCENE_CONVERTIBLE_RANKING } from '../../shared/board-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
+import { LayoutFooter } from '../components/layout-footer.tsx';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import {
   CONVERTIBLE_AMOUNT_PARAMS,
@@ -121,6 +122,7 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
           <ModuleSlot prefs={prefs} id="cb.losers">{board(t('convertible.losers'), 'cb-losers', losers)}</ModuleSlot>
         </div>
       </Section>
+      <LayoutFooter pageKey="convertible" localeSource={localeSource} />
     </div>
   );
 }

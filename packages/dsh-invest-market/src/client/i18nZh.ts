@@ -11,6 +11,9 @@ export const DICT_ZH = {
   'nav.description': '全球资产、A 股指数、涨跌家数、成交额、分时、排行、板块热点与资讯',
 
   'page.title': '行情',
+  'search.open': '搜索标的',
+  'search.placeholder': '搜索代码或名称',
+  'layout.customize': '自定义布局',
   'settings.title': '行情设置',
   'settings.hint': '按当前分类开关模块。隐藏的模块不再订阅数据，也不发请求。',
   'settings.reset': '恢复默认',
@@ -20,9 +23,6 @@ export const DICT_ZH = {
   'settings.moveUp': '上移',
   'settings.moveDown': '下移',
   'settings.empty': '这个分类没有可配置的模块。',
-  'page.refresh': '刷新',
-  'page.updated': '更新于 {time}',
-  'page.never': '等待数据',
 
   'status.preopen': '未开盘',
   'status.auction': '集合竞价',

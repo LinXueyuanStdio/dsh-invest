@@ -288,7 +288,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     const global = await openMarketTab(page, 'global');
     await expect(global.locator('section[data-section="global-indices"]')).toHaveCount(1);
 
-    await page.getByTestId('market-settings').click();
+    await global.getByTestId('market-customize').click();
     const dialog = page.getByTestId('market-settings-dialog');
     await expect(dialog).toBeVisible();
     await dialog.locator('[data-settings-toggle="g.indices"]').click();
@@ -304,7 +304,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     await expect(again.locator('section[data-section="global-indices"]')).toHaveCount(0);
 
     // 恢复默认。
-    await page.getByTestId('market-settings').click();
+    await again.getByTestId('market-customize').click();
     await dialog.getByRole('button', { name: /恢复默认|Reset/ }).click();
     await page.getByTestId('market-settings-close').click();
     await expect(again.locator('section[data-section="global-indices"]')).toHaveCount(1);
@@ -437,7 +437,49 @@ test.describe('US-17d 深色与窄栏', () => {
     await page.screenshot({ path: testInfo.outputPath('market-dark-pulse.png'), fullPage: true });
   });
 
-  test('窄栏（720px、390px）：分类条可横滑，刷新按钮在视口内', async ({ page }, testInfo) => {
+  test('页头：搜索居中，右侧没有更新时间与刷新；分类页底部一个「自定义布局」', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const panel = await openMarket(page);
+    const hero = panel.locator('.dsh-invest-market-hero');
+    const trigger = panel.getByTestId('market-search-trigger');
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toContainText(/搜索代码或名称|Search code or name/);
+    // 搜索按钮在页头正中（含 8px 亚像素容差）。
+    const heroBox = await hero.boundingBox();
+    const triggerBox = await trigger.boundingBox();
+    expect(heroBox).not.toBeNull();
+    expect(triggerBox).not.toBeNull();
+    const heroCenter = heroBox!.x + heroBox!.width / 2;
+    const triggerCenter = triggerBox!.x + triggerBox!.width / 2;
+    expect(Math.abs(heroCenter - triggerCenter)).toBeLessThanOrEqual(8);
+    // 右侧不再有更新时间、刷新与设置图标。
+    await expect(hero.locator('.dsh-invest-market-icon-button')).toHaveCount(0);
+    await expect(hero).not.toContainText(/更新于|Updated/);
+    await page.screenshot({ path: testInfo.outputPath('market-hero-search.png'), fullPage: true });
+
+    // 点开搜索：核心 symbol search 弹窗。
+    await trigger.click();
+    const dialog = page.getByTestId('batch-dialog');
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    await expect(dialog.getByTestId('batch-input')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('market-search-dialog.png'), fullPage: true });
+    await dialog.locator('.dsh-invest-watchlist-add-close').click();
+    await expect(dialog).toHaveCount(0);
+
+    // 底部：本页唯一的设置入口（相邻页也挂载着，按面板收窄）。
+    const global = panel.locator('[role="tabpanel"][data-category="global"]');
+    const customize = global.getByTestId('market-customize');
+    await customize.scrollIntoViewIfNeeded();
+    await expect(customize).toBeVisible();
+    await expect(customize).toContainText(/自定义布局|Customize layout/);
+    await page.screenshot({ path: testInfo.outputPath('market-layout-footer.png'), fullPage: true });
+    await customize.click();
+    await expect(page.getByTestId('market-settings-dialog')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('market-layout-dialog.png'), fullPage: true });
+    await page.getByTestId('market-settings-close').click();
+  });
+
+  test('窄栏（720px、390px）：分类条可横滑，搜索按钮在视口内', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     for (const [width, name] of [[720, 'narrow'], [390, 'phone']] as const) {
       await page.setViewportSize({ width, height: 900 });
@@ -449,9 +491,9 @@ test.describe('US-17d 深色与窄栏', () => {
       const overflow = await strip.evaluate((element) => element.scrollWidth > element.clientWidth);
       if (width <= 390) expect(overflow).toBe(true);
       expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-      const refresh = panel.getByRole('button', { name: /刷新|Refresh/ });
-      await expect(refresh).toBeVisible();
-      await expect(refresh).toBeInViewport();
+      const search = panel.getByTestId('market-search-trigger');
+      await expect(search).toBeVisible();
+      await expect(search).toBeInViewport();
       await expect(panel.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
       await page.screenshot({ path: testInfo.outputPath(`market-${name}.png`), fullPage: true });
     }

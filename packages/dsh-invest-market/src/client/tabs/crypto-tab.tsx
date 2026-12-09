@@ -11,6 +11,7 @@
 import type { ReactNode } from 'react';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { useModulePrefs } from '../module-prefs.ts';
+import { LayoutFooter } from '../components/layout-footer.tsx';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import { SCENE_CRYPTO_TOP } from '../../shared/scenes.ts';
 import {
@@ -176,6 +177,7 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
           <ModuleSlot prefs={prefs} id="c.losers">{board(t('crypto.losers'), 'coin-losers', losers)}</ModuleSlot>
         </div>
       </Section>
+      <LayoutFooter pageKey="crypto" localeSource={localeSource} />
     </div>
   );
 }

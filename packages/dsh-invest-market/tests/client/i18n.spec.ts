@@ -48,8 +48,7 @@ describe('插值', () => {
   });
 
   it('fallbackTranslate 走默认语言；未命中原样返回 key', () => {
-    expect(fallbackTranslate('page.refresh')).toBe(DICT_EN['page.refresh']);
-    expect(fallbackTranslate('page.updated', { time: '12:00' })).toContain('12:00');
+    expect(fallbackTranslate('layout.customize')).toBe(DICT_EN['layout.customize']);
     expect(fallbackTranslate('__missing__')).toBe('__missing__');
   });
 });

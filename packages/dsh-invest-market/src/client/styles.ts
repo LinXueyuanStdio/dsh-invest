@@ -132,13 +132,59 @@ export const MARKET_CSS = `
 
 .dsh-invest-market-hero-inner {
   position: relative;
-  display: flex;
+  /*
+   * 三段等比的左右留白把搜索按钮钉在页头正中：两侧各占 1fr，中间 2fr
+   * 再被下面那条 max-width 收住。窄到放不下时（见文末容器查询）改成上下两行。
+   */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   transform: translate3d(0, calc(var(--market-scroll, 0px) * 0.35), 0);
   opacity: calc(1 - var(--market-fade, 0));
   will-change: transform, opacity;
+}
+
+/*
+ * 顶部搜索：外观是输入框、语义是按钮。与首页头部同一份版式。
+ * 宽屏开 symbol search 弹窗，窄屏压页面栈的一整页。
+ */
+.dsh-invest-market-search-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  justify-self: center;
+  width: 100%;
+  max-width: 360px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--market-divider);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--market-text) 5%, transparent);
+  color: var(--market-muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-market-search-glyph {
+  flex: none;
+}
+
+.dsh-invest-market-search-trigger-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-search-trigger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--market-accent) 70%, transparent);
+  outline-offset: 1px;
 }
 
 /* ── 粘滞分类条 ───────────────────────────────────────────────────────── */
@@ -262,6 +308,7 @@ export const MARKET_CSS = `
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .dsh-invest-market-title {
@@ -310,26 +357,10 @@ export const MARKET_CSS = `
   background: var(--market-warn);
 }
 
-.dsh-invest-market-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex: none;
-  flex-wrap: wrap;
-}
-
 .dsh-invest-market-stale {
   color: var(--market-warn);
   font-size: 10px;
   white-space: nowrap;
-}
-
-.dsh-invest-market-updated {
-  color: var(--market-muted);
-  font-size: 11px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-market-icon-button {
@@ -344,6 +375,49 @@ export const MARKET_CSS = `
   color: var(--market-text-soft);
   background: transparent;
   cursor: pointer;
+}
+
+/* ── 分类页底部：自定义布局 ─────────────────────────────────────────── */
+
+.dsh-invest-market-layout-footer {
+  display: flex;
+  justify-content: center;
+  /* 页面根是按 order 排模块的 flex column；入口必须排在所有模块之后。 */
+  order: 9999;
+  padding: 14px 0 2px;
+}
+
+.dsh-invest-market-layout-customize {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--market-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--market-text-soft);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-market-layout-customize:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .dsh-invest-market-layout-customize:hover {
+    border-color: color-mix(in srgb, var(--market-accent) 55%, var(--market-border));
+    background: var(--market-hover);
+    color: var(--market-text);
+  }
+
+  .dsh-invest-market-search-trigger:hover {
+    border-color: color-mix(in srgb, var(--market-accent) 45%, var(--market-divider));
+    color: var(--market-text-soft);
+  }
 }
 
 .dsh-invest-market-phase-note {
@@ -3200,6 +3274,22 @@ export const MARKET_CSS = `
   }
 }
 
+/* 页头三栏放不下时改成上下两行：标题一行，搜索整行。 */
+@container (max-width: 430px) {
+  .dsh-invest-market-hero-inner {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .dsh-invest-market-hero-spacer {
+    display: none;
+  }
+
+  .dsh-invest-market-search-trigger {
+    max-width: none;
+  }
+}
+
 @container (max-width: 360px) {
 
   .dsh-invest-market-indices {
@@ -3226,6 +3316,14 @@ export const MARKET_CSS = `
 }
 
 @media (pointer: coarse) {
+  .dsh-invest-market-search-trigger {
+    min-height: 40px;
+  }
+
+  .dsh-invest-market-layout-customize {
+    min-height: 40px;
+  }
+
   .dsh-invest-market-icon-button {
     width: 40px;
     height: 40px;

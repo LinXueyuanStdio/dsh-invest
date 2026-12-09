@@ -23,7 +23,8 @@ import {
   TURNOVER_PARAMS,
 } from '../dataset-params.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
-import { useModulePrefs } from '../module-prefs.ts';
+import { A_SHARE_PAGE_KEYS, useModulePrefs } from '../module-prefs.ts';
+import { LayoutFooter } from '../components/layout-footer.tsx';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import { SCENE_A_SHARE_INDICES, SCENE_BREADTH, SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
 import { SCENE_LHB } from '../../shared/lhb-scene.ts';
@@ -411,6 +412,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleSlot>
         </>
       ) : null}
+      <LayoutFooter pageKey={A_SHARE_PAGE_KEYS[segment]} localeSource={localeSource} />
     </div>
   );
 }

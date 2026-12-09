@@ -28,25 +28,21 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ReactElement,
   type ReactNode,
   type UIEvent as ReactUIEvent,
 } from 'react';
-import { RefreshCw, Settings } from 'lucide-react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { MARKET_CATEGORIES } from '../categories.tsx';
 import { DEFAULT_CATEGORY_ID } from '../category-meta.ts';
-import { formatClock } from '../format.ts';
-import type { LocaleSource } from '../i18n.ts';
+import type { LocaleSource, Translate } from '../i18n.ts';
 import type { IndexQuotesPayload } from '../market-data.ts';
 import { isMarketStatus, resolveMarketPhase } from '../market-phase.ts';
 import { SCENE_A_SHARE_INDICES } from '../../shared/scenes.ts';
 import { applyScroll, scrollTopOf } from '../scroll.ts';
-import { SettingsDialog } from './settings-dialog.tsx';
-import { settingsPageKeysOf } from '../module-prefs.ts';
+import { MarketSearchButton } from './search-button.tsx';
 import type {
   MarketCategory,
   MarketCategoryId,
@@ -65,6 +61,8 @@ export interface MarketSurfaceProps {
   readonly data: InvestDataApi;
   /** 语言面；晚到时页面自己重渲染。 */
   readonly localeSource: LocaleSource;
+  /** 核心命名空间的翻译（头部搜索面板的文案都在核心字典）；缺席时退回语言面。 */
+  readonly symbolT?: Translate;
   /** 整页都没有数据时的「让引导看看数据源」。 */
   readonly onRestartGuide?: () => void;
   /** 快照缓存；缺省用页面级单例，测试注入内存替身。 */
@@ -87,8 +85,8 @@ interface PanelProps {
 }
 
 /**
- * 不可见的面板不重渲染：壳会跟着当前页的「更新于」重渲染，但隐藏页的整棵
- * 表格没有理由跟着重画。隐藏期间变了的 prop 在它重新可见时一次生效。
+ * 不可见的面板不重渲染：壳会跟着当前页重渲染，但隐藏页的整棵表格没有理由
+ * 跟着重画。隐藏期间变了的 prop 在它重新可见时一次生效。
  */
 function samePanel(prev: PanelProps, next: PanelProps): boolean {
   if (prev.category !== next.category || prev.visible !== next.visible) return false;
@@ -100,7 +98,6 @@ function samePanel(prev: PanelProps, next: PanelProps): boolean {
     && a.activeId === b.activeId
     && a.selectTab === b.selectTab
     && a.categories === b.categories
-    && a.onDataTime === b.onDataTime
     && a.onOpenInstrument === b.onOpenInstrument
     && a.onRestartGuide === b.onRestartGuide
     && a.now === b.now;
@@ -124,19 +121,20 @@ const CategoryPanel = memo(function CategoryPanel(props: PanelProps): ReactEleme
 export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   const { data, localeSource } = props;
   const now = props.now ?? (() => Date.now());
-  const { t, locale } = useLocale(localeSource);
+  const { t } = useLocale(localeSource);
   const rootRef = useRef<HTMLElement | null>(null);
   const base = useId().replace(/:/g, '');
 
   const categories: readonly MarketCategory[] = MARKET_CATEGORIES;
   const [activeId, setActiveId] = useState<MarketCategoryId>(DEFAULT_CATEGORY_ID);
   const [visited, setVisited] = useState<ReadonlySet<MarketCategoryId>>(() => new Set<MarketCategoryId>());
-  const [nonce, setNonce] = useState(0);
-  const [dataTimes, setDataTimes] = useState<Partial<Record<MarketCategoryId, number | undefined>>>({});
+  /*
+   * 页头不再提供「刷新」入口：每个分区自己带重试，切回来也会重新订阅。
+   * nonce 保留给分类页的 `useDataset` 依赖（恒为 0）。
+   */
+  const nonce = 0;
 
   const activeIndex = Math.max(0, categories.findIndex((one) => one.id === activeId));
-  const active = categories[activeIndex];
-  const updatedAt = dataTimes[activeId];
 
   /*
    * 壳只订阅一条指数：页头的「交易中 / 已收盘」是 A 股时段，用户最先看的就是它。
@@ -185,28 +183,6 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
     selectTab(next.id);
   }, [activeIndex, categories, selectTab]);
 
-  const refresh = useCallback((): void => { setNonce((one) => one + 1); }, []);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const settingsPages = settingsPageKeysOf(activeId);
-
-  /**
-   * 每个分类页的「最新一帧」上报（按 id 落进一张表）。
-   *
-   * 回调按 id 固定：面板用 memo 跳过隐藏页的重渲染，每次渲染现绑的新函数会让
-   * 比较永远不相等。
-   */
-  const reporters = useMemo(() => {
-    const map = new Map<MarketCategoryId, (asOf: number | undefined) => void>();
-    for (const category of categories) {
-      map.set(category.id, (asOf) => {
-        setDataTimes((previous) => (
-          previous[category.id] === asOf ? previous : { ...previous, [category.id]: asOf }
-        ));
-      });
-    }
-    return map;
-  }, [categories]);
-
   // 首帧同步一次滚动变量：浏览器恢复滚动位置时不会先发一次 scroll。
   useEffect(() => {
     const node = rootRef.current;
@@ -236,32 +212,14 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
               {t(`status.${phase}`)}
             </span>
           </div>
-          <div className="dsh-invest-market-actions">
-            <span className="dsh-invest-market-updated">
-              {updatedAt === undefined ? t('page.never') : t('page.updated', { time: formatClock(updatedAt, locale) })}
-            </span>
-            {settingsPages.length === 0 ? null : (
-              <button
-                type="button"
-                className="dsh-invest-market-icon-button"
-                onClick={() => { setSettingsOpen(true); }}
-                aria-label={t('settings.title')}
-                title={t('settings.title')}
-                data-testid="market-settings"
-              >
-                <Settings size={14} aria-hidden="true" />
-              </button>
-            )}
-            <button
-              type="button"
-              className="dsh-invest-market-icon-button"
-              onClick={refresh}
-              aria-label={t('page.refresh')}
-              title={t('page.refresh')}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-            </button>
-          </div>
+          <MarketSearchButton
+            t={t}
+            localeSource={localeSource}
+            {...(props.symbolT === undefined ? {} : { symbolT: props.symbolT })}
+            {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
+          />
+          {/* 右侧留一格空白，搜索按钮才会落在页头正中。 */}
+          <div className="dsh-invest-market-hero-spacer" aria-hidden="true" />
         </div>
       </header>
 
@@ -286,7 +244,6 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
             activeId,
             categories,
             selectTab,
-            onDataTime: reporters.get(category.id),
             ...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument }),
             ...(props.onRestartGuide === undefined ? {} : { onRestartGuide: props.onRestartGuide }),
             ...(props.now === undefined ? {} : { now: props.now }),
@@ -313,12 +270,6 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
         })}
       </Pager>
 
-      <SettingsDialog
-        open={settingsOpen}
-        onClose={() => { setSettingsOpen(false); }}
-        pageKeys={settingsPages}
-        localeSource={localeSource}
-      />
     </main>
   );
 }
