@@ -1,0 +1,56 @@
+{
+  "name": "dsh-invest-provider-tickdb",
+  "description": "TickDB A 股 / 港股 / 美股行情",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "lib/index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "node --check lib/index.js",
+    "verify:pack": "node scripts/verify-pack.mjs",
+    "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify:pack && pnpm run test",
+    "prepublishOnly": "pnpm run check:all"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.2",
+    "dsh-invest": "workspace:^"
+  },
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.4",
+    "@types/node": "^22.20.5",
+    "dsh-invest": "workspace:*",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.4"
+  }
+}

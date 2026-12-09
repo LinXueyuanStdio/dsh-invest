@@ -1,0 +1,4 @@
+# klineshare:数据源注册。
+- insert:
+    - id: dsh-invest-provider-klineshare
+      name: dsh-invest-provider-klineshare

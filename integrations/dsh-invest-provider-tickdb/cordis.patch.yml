@@ -1,0 +1,4 @@
+# tickdb:数据源注册。
+- insert:
+    - id: dsh-invest-provider-tickdb
+      name: dsh-invest-provider-tickdb
