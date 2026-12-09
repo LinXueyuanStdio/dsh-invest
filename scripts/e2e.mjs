@@ -261,15 +261,6 @@ function runAsync(command, args, options = {}) {
   });
 }
 
-/** 可选失败（remove 第一次安装时必然失败）。 */
-function runOptional(command, args, options = {}) {
-  try {
-    execFileSync(command, args, { cwd: ROOT, stdio: 'ignore', env: process.env, ...options });
-  } catch {
-    /* 预期失败 */
-  }
-}
-
 /** 启动 dsh web 并解析带 token 的 URL。 */
 function startDsh({ dshHome, workspace, pnpmDir }) {
   const child = spawn(dshBin, ['web', '--no-open', '--port', '0'], {
@@ -482,126 +473,64 @@ async function main() {
       'utf8',
     );
 
-    // 注册必须是“包目录”，不是仓库根（仓库根没有 dsh 元数据）。
+    /*
+     * 注册必须是「包目录」，不是仓库根（仓库根没有 dsh 元数据）。
+     *
+     * 全部包合成一次 `pnpm add`：DSH_HOME 是这次 mkdtemp 出来的，profile 里本来
+     * 什么都没有，先逐个 remove 是空转；按包各起一次 dsh + pnpm 则是几十次进程
+     * 启动，全是固定开销。
+     *
+     * 条目顺序不影响加载：bundle 按包名排序落进 profile，provider 都声明了
+     * `inject: ['invest']`，应用面的 host 半走 `ctx.inject` 动态注入。
+     */
     const env = {
       ...process.env,
       DSH_HOME: dshHome,
       ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
     };
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-market'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-asset'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-viben'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-ai'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-home'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-watchlist'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tencent-finance'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tdx'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-binance'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ccxt'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-polymarket'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-fmp'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-longbridge'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-futu'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tiingo'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-finnhub'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-alpaca'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-twelvedata'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-polygon'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-yahoo'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-coindesk'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-theblock'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-coingecko'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-eastmoney'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-sse'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-szse'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-sina'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ths'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-lixinger'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tushare'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-infoway'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-pine'], { env });
-    runOptional(dshBin, ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
     /*
      * 文档配图拍的是用户真实装法：只装 workbench，核心与各 provider 由它的依赖闭包
      * 带进来。单独跑其它套件时仍按下面的细粒度清单装，免得工作台把没凭据的源也拉进来。
      */
     const docsRun = (process.env.DSH_E2E_PATH ?? '').split(',').some((entry) => entry.trim().includes('e2e/docs'));
+    const bundles = [];
     if (docsRun) {
-      run(dshBin, ['plugin', '--profile', 'web', 'add', WORKBENCH_DIR], { env });
+      bundles.push(WORKBENCH_DIR);
     } else {
-    run(dshBin, ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
-    // Pine 引擎是图表脚本/编辑器故事的前置:没有它 validateScript 只会回 engine-missing。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', PINE_DIR], { env });
-    // 数据源插件只有 host 半:它必须比图表/自选的 e2e 先装进同一个 profile,
-    // 否则 /sources 里没有 tencent,故事里的 tencent:600519 只会得到一行失败。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', TENCENT_DIR], { env });
-    // TDX 会作为 A 股日线的候选源参与换源；只在跑它自己的故事时装，别改变其它套件的选源。
-    const wantsTdx = (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
-      || process.env.DSH_E2E_TDX === '1';
-    if (wantsTdx) run(dshBin, ['plugin', '--profile', 'web', 'add', TDX_DIR], { env });
-    // Binance 也已经是应用插件:图表故事里的 BINANCE / 交易账户都靠它注册,
-    // 不装的话核心只剩 coinbase / hyperliquid 两个内置源。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', BINANCE_DIR], { env });
-    // CCXT 插件:默认用 mock 模块(104 所本地可点),真实公网烟测用 DSH_E2E_REAL_CCXT=1。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', CCXT_DIR], { env });
-    // 预测市场:Polymarket 的公开 REST(Gamma + CLOB),不需要 Key。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', POLYMARKET_DIR], { env });
-    // FMP 需要真实 Key(免费档即可):e2e/integrations/dsh-invest-provider-fmp 的故事走公网,没有 Key 会跳过。
-    // Key 只经启动环境传给宿主,不写进 profile/设置文件。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', FMP_DIR], { env });
-    // 长桥:OAuth token 或 Legacy API Key 只经启动环境传给宿主,不写进 profile/设置文件。
-    // 没有凭据就不装:它的 native 包在 Linux 上缺二进制(4.5.0 只发了 darwin/win32),
-    // 装进 profile 会让宿主在加载插件时整个起不来;对应套件本来也会被 plan 跳过。
-    const hasLongbridge =
-      ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') !== '' && (process.env.LONGBRIDGE_CLIENT_ID ?? '') !== '')
-      || (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') !== '';
-    if (hasLongbridge) {
-      run(dshBin, ['plugin', '--profile', 'web', 'add', LONGBRIDGE_DIR], { env });
+      // Pine 引擎是图表脚本/编辑器故事的前置；tencent 缺席时 /sources 里就没有它，
+      // 故事里的 tencent:600519 只会得到一行失败。
+      bundles.push(CORE_DIR, PINE_DIR, TENCENT_DIR);
+      // TDX 会作为 A 股日线的候选源参与换源；只在跑它自己的故事时装，别改变其它套件的选源。
+      const wantsTdx = (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
+        || process.env.DSH_E2E_TDX === '1';
+      if (wantsTdx) bundles.push(TDX_DIR);
+      // Binance 是图表故事里的 BINANCE / 交易账户；CCXT 默认用 mock 模块（104 所本地
+      // 可点，真实公网烟测用 DSH_E2E_REAL_CCXT=1）；Polymarket 走公开 REST，不要 Key。
+      bundles.push(BINANCE_DIR, CCXT_DIR, POLYMARKET_DIR, FMP_DIR);
+      // 长桥:OAuth token 或 Legacy API Key 只经启动环境传给宿主,不写进 profile/设置文件。
+      // 没有凭据就不装:它的 native 包在 Linux 上缺二进制(4.5.0 只发了 darwin/win32),
+      // 装进 profile 会让宿主在加载插件时整个起不来;对应套件本来也会被 plan 跳过。
+      const hasLongbridge =
+        ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') !== '' && (process.env.LONGBRIDGE_CLIENT_ID ?? '') !== '')
+        || (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') !== '';
+      if (hasLongbridge) bundles.push(LONGBRIDGE_DIR);
+      bundles.push(
+        // Key 只经启动环境传给宿主，不写进 profile/设置文件。
+        TUSHARE_DIR, INFOWAY_DIR,
+        // 免 Key 的行情源：Yahoo 三市场分钟线，Polygon / Twelve Data / Alpaca / Tiingo
+        // 的美股分钟线，Finnhub 的目录/报价/简况/新闻，Futu 的本机 FutuOpenD。
+        YAHOO_DIR, POLYGON_DIR, TWELVEDATA_DIR, ALPACA_DIR, TIINGO_DIR, FINNHUB_DIR, FUTU_DIR,
+        // 加密资讯/资料：CoinDesk 与 The Block 走 RSS，CoinGecko 走公共 API。
+        COINDESK_DIR, THEBLOCK_DIR, COINGECKO_DIR,
+        // 场内 ETF 的三个源：目录来自交易所/东财的公开端点。
+        EASTMONEY_DIR, SSE_DIR, SZSE_DIR,
+        // 自选、资产、成分回退（中证/国证）、指数相关 ETF（理杏仁）、新浪全球行情、同花顺热榜。
+        WATCHLIST_DIR, ASSET_DIR, CNINDEX_DIR, LIXINGER_DIR, SINA_DIR, THS_DIR,
+        // 页面：行情、首页、我的（含 schedule 注入的二级页）、Viben、Token Plan。
+        MARKET_DIR, HOME_DIR, ME_DIR, SCHEDULE_DIR, VIBEN_DIR, TOKEN_PLAN_DIR,
+      );
     }
-    // TuShare:Token 只经启动环境传给宿主,不写进 profile/设置文件。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', TUSHARE_DIR], { env });
-    // Infoway:API Key 只经启动环境传给宿主(INFOWAY_API_KEY),不写进 profile/设置文件。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', INFOWAY_DIR], { env });
-    // 通用加密资讯/资料:CoinDesk/The Block 走 RSS，CoinGecko 走公共 API；无需 Key。
-    // Yahoo:免 Key 的三市场分钟线;故事只断言数据路由,它没有目录面。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', YAHOO_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', POLYGON_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', TWELVEDATA_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', ALPACA_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', TIINGO_DIR], { env });
-    // Finnhub 免费档也有目录/报价/简况/新闻与四个 dataset（K 线是付费档）。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', FINNHUB_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', FUTU_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', COINDESK_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', THEBLOCK_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', COINGECKO_DIR], { env });
-    // 场内 ETF 的三个源:目录来自交易所/东财的公开端点。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', EASTMONEY_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', SSE_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', SZSE_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', WATCHLIST_DIR], { env });
-    // 资产页:只读核心的组合派生视图,不依赖任何数据源/凭据。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', ASSET_DIR], { env });
-    // 中证/国证官方成分：详情页成分 tab 的回退来源。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', CNINDEX_DIR], { env });
-    // 指数相关 ETF 是理杏仁的 dataset；不装它，「相关 ETF」tab 只会得到一行失败。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', LIXINGER_DIR], { env });
-    // 新浪全球行情:行情页与首页「全球机会」卡都消费 `sina:global`。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', SINA_DIR], { env });
-    // 同花顺热榜:首页「热榜」tab 的 `ths:hot-list`;不装的话那一块只有「不可用」。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', THS_DIR], { env });
-    // 行情页:消费 sina/tencent/eastmoney 的 dataset;注册它自己。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', MARKET_DIR], { env });
-    // 首页:默认落点;本身没有数据,内容是下游注入的 tab。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', HOME_DIR], { env });
-    // 「我的」:一级 nav 的收口页;schedule 往它注入条目与二级页。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', ME_DIR], { env });
-    run(dshBin, ['plugin', '--profile', 'web', 'add', SCHEDULE_DIR], { env });
-    // Viben:注入登录协议与四个 tab;`baseUrl` 在下面的 profile patch 里指向替身。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', VIBEN_DIR], { env });
-    // Token Plan:未登录时只有「我的」一行;登录后模型进宿主选择器。
-    run(dshBin, ['plugin', '--profile', 'web', 'add', TOKEN_PLAN_DIR], { env });
-    }
+    run(dshBin, ['plugin', '--profile', 'web', 'add', ...bundles], { env });
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     const patchRows = [
       `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documentsDir)}\n    documentsLookupTimeoutMs: 10000`,

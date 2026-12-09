@@ -25,11 +25,11 @@ describe('cellOf', () => {
     expect((cell as unknown as { data: { values: number[] } }).data.values).toEqual([1, 2, 3]);
   });
 
-  it('走势列的第三段是横轴:盘中按分钟定位,缺席时按点数铺满', () => {
-    const cell = cellOf(column('dsh-invest-watchlist:spark'), '1,2,3;;30,240', 0, false, palette, undefined);
-    expect((cell as unknown as { data: { axis?: unknown } }).data.axis).toEqual({ start: 30, minutes: 240 });
+  it('走势列的第三段是每个点的横坐标;缺席时按点数铺满', () => {
+    const cell = cellOf(column('dsh-invest-watchlist:spark'), '1,2,3;;x:0,250,500', 0, false, palette, undefined);
+    expect((cell as unknown as { data: { xs?: unknown } }).data.xs).toEqual([0, 0.25, 0.5]);
     const plain = cellOf(column('dsh-invest-watchlist:spark'), '1,2,3', 0, false, palette, undefined);
-    expect((plain as unknown as { data: { axis?: unknown } }).data.axis).toBeUndefined();
+    expect((plain as unknown as { data: { xs?: unknown } }).data.xs).toBeUndefined();
   });
 
   it('股票名称做标题,代码与市场退到副行', () => {
@@ -117,7 +117,7 @@ describe('sparkRenderer', () => {
     } as unknown as CanvasRenderingContext2D;
   }
 
-  it('按横轴摆点:盘中只占左边,没有横轴才铺满', () => {
+  it('按每个点的横坐标摆点:盘中只占左边,没有才铺满', () => {
     const draw = (raw: string): { x: number; y: number }[] => {
       const points: { x: number; y: number }[] = [];
       const cell = cellOf(
@@ -135,9 +135,8 @@ describe('sparkRenderer', () => {
       } as never, cell);
       return points;
     };
-    // 3 个点、整场 240 分钟:最后一个点在 2/239 处,右边一大片留白。
-    expect(draw('1,2,3;;0,240').at(-1)!.x).toBeCloseTo(6 + 52 * (2 / 239), 5);
-    // 没有横轴时仍是按点数铺满。
-    expect(draw('1,2,3').at(-1)!.x).toBeCloseTo(58, 5);
+    expect(draw('1,2,3;;x:0,250,500').at(-1)!.x).toBeCloseTo(64 * 0.5, 5);
+    // 没有横坐标时仍是按点数铺满。
+    expect(draw('1,2,3').at(-1)!.x).toBeCloseTo(64, 5);
   });
 });

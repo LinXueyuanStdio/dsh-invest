@@ -100,7 +100,6 @@ export const SYMBOL_ALLOW = [
   { file: 'packages/dsh-invest/src/host/invest/router.ts', text: 'return instrumentSymbolOf({ ...target, venue: target.venue.trim().toLowerCase() });', reason: '诊断标签' },
   { file: 'packages/dsh-invest/src/shared/trading/types.ts', text: 'return instrumentSymbolOf({', reason: '人读标签' },
   { file: 'packages/dsh-invest-asset/src/client/format.ts', text: 'return instrumentSymbolOf({', reason: '人读标签' },
-  { file: 'packages/dsh-invest-watchlist/src/host/dynamic.ts', text: 'instrumentId: instrumentSymbolOf({', reason: '动态分组候选 id（市场轴进 id）' },
   { file: 'packages/dsh-invest/src/client/instrument/target.ts', text: 'return instrumentSymbolOf({', reason: '展示与遥测' },
   { file: 'packages/dsh-invest/src/client/chart/candle-overlay.ts', text: "line.dataset['symbol'] = instrumentSymbolOf(row);", reason: '测试钩子' },
 ];

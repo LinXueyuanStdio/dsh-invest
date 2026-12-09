@@ -10,7 +10,6 @@
 import type {
   WatchlistAiColumn,
   WatchlistAiDirection,
-  WatchlistAiMetric,
   WatchlistColumnContribution,
   WatchlistGroup,
   WatchlistView,
