@@ -21,7 +21,7 @@ import {
 import { isAiColumnId } from '../shared/ai.ts';
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { AiCellLine } from './ai-columns.ts';
-import { formatCompact, formatPrice, formatSigned, isSectionRow } from './grid.ts';
+import { formatCompact, formatPrice, formatSigned, sparkAxisOfPart, type SparkAxis } from './grid.ts';
 
 /** 一格的绘制数据。 */
 export interface WatchlistCustomData {
@@ -34,6 +34,8 @@ export interface WatchlistCustomData {
   readonly values: readonly number[];
   /** 与 values 同长的均价线；缺省不画。 */
   readonly average?: readonly number[];
+  /** 分时横轴；缺省按点数铺满。 */
+  readonly axis?: SparkAxis;
   /** 涨跌方向:决定 spark 的线色。 */
   readonly up: boolean;
   /** AI 列的两行值。 */
@@ -255,7 +257,7 @@ export function cellOf(
   }
   if (kind === 'spark') {
     const raw = typeof value === 'string' ? value : '';
-    const [pricePart = '', averagePart = ''] = raw.split(';');
+    const [pricePart = '', averagePart = '', axisPart = ''] = raw.split(';');
     const values = pricePart.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
     const average = averagePart === ''
       ? undefined
@@ -268,6 +270,7 @@ export function cellOf(
       return { kind: GridCellKind.Text, allowOverlay: false, data: '', displayData: '—', copyData: '—' };
     }
     const up = (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
+    const axis = sparkAxisOfPart(axisPart);
     return {
       kind: GridCellKind.Custom,
       allowOverlay: false,
@@ -278,6 +281,7 @@ export function cellOf(
         values,
         up,
         ...(average === undefined || average.length !== values.length ? {} : { average }),
+        ...(axis === undefined ? {} : { axis }),
       },
       copyData: raw,
     } satisfies WatchlistCustomCell;
@@ -391,6 +395,15 @@ export const sparkRenderer: CustomRenderer<WatchlistCustomCell> = {
       if (v > max) max = v;
     }
     const span = max - min || 1;
+    const axis = cell.data.axis;
+    /*
+     * 有横轴时按「第几分钟 / 本场分钟数」摆点,盘中自然只占左边一段;没有就按点数
+     * 铺满。分母用 minutes-1,收盘后最后一根才落在右边缘。
+     */
+    const xAt = (index: number): number => {
+      if (axis === undefined) return x0 + (w * index) / (values.length - 1);
+      return x0 + w * Math.min(1, Math.max(0, (axis.start + index) / (axis.minutes - 1)));
+    };
     ctx.save();
     ctx.beginPath();
     ctx.rect(rect.x, rect.y, rect.width, rect.height);
@@ -400,7 +413,7 @@ export const sparkRenderer: CustomRenderer<WatchlistCustomCell> = {
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     values.forEach((v, index) => {
-      const x = x0 + (w * index) / (values.length - 1);
+      const x = xAt(index);
       const y = y0 + h - (h * (v - min)) / span;
       if (index === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
@@ -412,7 +425,7 @@ export const sparkRenderer: CustomRenderer<WatchlistCustomCell> = {
       ctx.lineWidth = 1;
       ctx.beginPath();
       average.forEach((v, index) => {
-        const x = x0 + (w * index) / (values.length - 1);
+        const x = xAt(index);
         const y = y0 + h - (h * (v - min)) / span;
         if (index === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);

@@ -195,6 +195,12 @@ export const INTL_SPARK_PALETTE: SparkPalette = { up: '#0ecb81', down: '#f6465d'
  */
 export const CANDLE_SPARK_PALETTE: SparkPalette = { up: '#0ecb81', down: '#f6465d' };
 
+/** 分时横轴:首点距开盘的分钟数与本场连续竞价分钟数。 */
+export interface SparkAxis {
+  readonly start: number;
+  readonly minutes: number;
+}
+
 /** 造 sparkline 的可选参数。 */
 export interface SparkOptions {
   /** 宽;缺省 120。 */
@@ -205,6 +211,8 @@ export interface SparkOptions {
   readonly palette?: SparkPalette;
   /** 均价线（与 values 同长）；缺省不画。 */
   readonly average?: readonly number[];
+  /** 横轴；缺省按点数铺满。 */
+  readonly axis?: SparkAxis;
   /** 线下面积；分时列传 false（只要折线+均线）。 */
   readonly area?: boolean;
 }
@@ -242,8 +250,14 @@ export function sparkDataUri(
     }
   }
   const span = max - min || 1;
+  const axis = options.axis !== undefined && options.axis.minutes > 1 ? options.axis : undefined;
+  const xOf = (index: number): number => {
+    if (axis === undefined) return (index / (values.length - 1)) * width;
+    const ratio = (axis.start + index) / (axis.minutes - 1);
+    return Math.min(1, Math.max(0, ratio)) * width;
+  };
   const points = values.map((value, index) => {
-    const x = (index / (values.length - 1)) * width;
+    const x = xOf(index);
     const y = height - ((value - min) / span) * height;
     return `${x.toFixed(2)},${y.toFixed(2)}`;
   }).join(' ');
@@ -254,12 +268,12 @@ export function sparkDataUri(
   const averagePoints = average === undefined
     ? undefined
     : average.map((value, index) => {
-      const x = (index / (average.length - 1)) * width;
+      const x = xOf(index);
       const y = height - ((value - min) / span) * height;
       return `${x.toFixed(2)},${y.toFixed(2)}`;
     }).join(' ');
   const area = options.area !== false
-    ? '<polygon points="0,' + height + ' ' + points + ' ' + width + ',' + height + '" fill="' + color + '" fill-opacity="0.12"/>'
+    ? '<polygon points="0,' + height + ' ' + points + ' ' + lastX + ',' + height + '" fill="' + color + '" fill-opacity="0.12"/>'
     : '';
   const averageLine = averagePoints === undefined
     ? ''
@@ -271,6 +285,20 @@ export function sparkDataUri(
     + averageLine
     + '<circle cx="' + lastX + '" cy="' + lastY + '" r="1.6" fill="' + color + '"/></svg>';
   return 'url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '")';
+}
+
+/**
+ * 走势格文本的第三段(`start,minutes`)→ 横轴。
+ * @param part - 段原文。
+ * @returns 横轴;缺席/坏值时 undefined。
+ */
+export function sparkAxisOfPart(part: string): SparkAxis | undefined {
+  const [startText = '', minutesText = ''] = part.split(',');
+  const start = Number(startText);
+  const minutes = Number(minutesText);
+  return Number.isFinite(start) && start >= 0 && Number.isFinite(minutes) && minutes > 1
+    ? { start, minutes }
+    : undefined;
 }
 
 /** 缺失值的占位。 */
@@ -608,16 +636,18 @@ function gridColumnOf(
         formatter() { return ''; },
         style(this: { value: unknown }): Record<string, string> {
           const raw = typeof this.value === 'string' ? this.value : '';
-          const [pricePart = '', averagePart = ''] = raw.split(';');
+          const [pricePart = '', averagePart = '', axisPart = ''] = raw.split(';');
           const values = pricePart.split(',').filter((one) => one !== '').map(Number);
           const average = averagePart === ''
             ? undefined
             : averagePart.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
           const up = values.length > 1 && (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
+          const axis = sparkAxisOfPart(axisPart);
           const image = sparkDataUri(values, up, {
             palette: sparkPaletteOf(presentation),
             area: false,
             ...(average === undefined ? {} : { average }),
+            ...(axis === undefined ? {} : { axis }),
           });
           return image === undefined
             ? { backgroundImage: 'none' }
@@ -852,7 +882,11 @@ export function buildGridPayload(
       } else if (kind === 'spark') {
         const spark = quote?.spark === undefined ? '' : quote.spark.join(',');
         const average = quote?.sparkAverage === undefined ? '' : quote.sparkAverage.join(',');
-        list.push(average === '' ? spark : `${spark};${average}`);
+        const axis = quote?.sparkAxis;
+        // 第三段是 `start,minutes`;没有均价也要留一个空段,否则会被当成第二段。
+        list.push(axis === undefined
+          ? (average === '' ? spark : `${spark};${average}`)
+          : `${spark};${average};${axis.start},${axis.minutes}`);
       } else if (kind === 'status') {
         /*
          * 状态在**取数时**定稿成文本(与其他单元格一致:数字原样、格式化在 formatter)。

@@ -30,7 +30,8 @@ import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
-import { pointsOfBars, vwapOf } from '../../shared/invest/intraday.ts';
+import { pointsOfBars, sessionTimelineOf, vwapOf } from '../../shared/invest/intraday.ts';
+import { velaSessionOf, type VenueClock } from '../../shared/venue-clock.ts';
 import type { CatalogHit, CatalogLookup } from '../../shared/invest/catalog.ts';
 import type {
   WatchlistQuote,
@@ -55,9 +56,10 @@ export const QUOTE_LIVE_WINDOW_MS = 5 * 60_000;
 /**
  * 分时取多少根分钟线。
  *
- * A 股一天 240 分钟(4 小时),48 根只画得出 48 分钟 —— 走势图尾巴是断的。
+ * A 股一天 240 分钟(4 小时),但首尾两根都落在整分上(09:30 / 11:30 / 13:00 /
+ * 15:00),实际会到 242 根;留一点余量,横轴才数得满「开盘到收盘」。
  */
-const SPARK_MINUTE_BARS = 240;
+const SPARK_MINUTE_BARS = 250;
 
 /** 分钟线读不到时退到小时线,形状够用即可。 */
 const SPARK_HOURLY_BARS = 48;
@@ -74,6 +76,45 @@ const CN_EQUITY_VENUE = /tencent|eastmoney|sina|cninfo|ths/i;
  */
 function tradingDayOf(time: number): number {
   return Math.floor((time + 8 * 3_600_000) / 86_400_000);
+}
+
+/**
+ * 分时线的横轴:首个点距本场开盘的分钟数与本场连续竞价的分钟数。
+ *
+ * 用交易时段算,午休压缩(A 股 09:30–11:30 + 13:00–15:00 = 240 分钟)。两个点
+ * 落在同一分钟里(FX 类)或时段只有一段 24 小时时不给横轴 —— 那种线按点数铺满
+ * 才是它本来的画法。跨交易日也一样:时间轴会往回跳,「从开盘到收盘」不成立。
+ * @param clock - 标的时钟。
+ * @param bars - 当天的分钟线(升序)。
+ * @returns 横轴;算不出来时 undefined。
+ */
+export function sparkAxisOf(
+  clock: VenueClock | undefined,
+  bars: readonly FeedBar[],
+): { readonly start: number; readonly minutes: number } | undefined {
+  if (clock === undefined || clock.sessions.length === 0 || bars.length < 2) return undefined;
+  if (velaSessionOf(clock).session === '24x7') return undefined;
+  const first = bars[0]!;
+  const last = bars[bars.length - 1]!;
+  const timeline = sessionTimelineOf(clock, {
+    points: bars.map((bar) => ({ time: bar.time, price: bar.close })),
+    session: { start: first.time, end: last.time, date: '' },
+  });
+  const minutes = timeline.totalMinutes;
+  if (!Number.isFinite(minutes) || minutes < 2 || timeline.x.length !== bars.length) return undefined;
+  /*
+   * 整段都落在开市之前(x 全是 0)或收市之后(x 全是 1)时没有位置可言:那不是
+   * 一根当天的分时线,按点数铺满反而是旧的、不骗人的画法。
+   */
+  const firstX = timeline.x[0]!;
+  const lastX = timeline.x[timeline.x.length - 1]!;
+  if (firstX >= 1 || lastX <= 0) return undefined;
+  for (let index = 1; index < timeline.x.length; index += 1) {
+    if (timeline.x[index]! < timeline.x[index - 1]!) return undefined;
+  }
+  // 只留到 0.01 分钟:上游的分钟戳是整分,浮点误差不该进 wire。
+  const start = Math.round(timeline.x[0]! * minutes * 100) / 100;
+  return { start, minutes };
 }
 
 /**
@@ -136,6 +177,13 @@ export interface FeedQuoteSourceOptions {
    * 接收的是一个 getter 形状而不是实例。
    */
   readonly catalog?: { get(key: CatalogLookup): CatalogHit | undefined };
+  /**
+   * 标的时钟(`clockOf` 优先,其次 venue 级)。
+   *
+   * 分时线要「从开盘画到收盘」,只有交易所自己的时区与时段能回答。缺省或返回
+   * undefined 时不带横轴,界面按点数铺满 —— 24/7 市场本来就没有盘中留白。
+   */
+  readonly clockOf?: (venue: string, ticker: string) => VenueClock | undefined;
   /** 时钟(测试)。 */
   readonly now?: () => number;
   /** 诊断出口。 */
@@ -292,6 +340,7 @@ async function displayNameOf(
  * @param key - 请求行的对齐键(回包带上,调用方按它对齐)。
  * @param fetchedAt - 取数时刻。
  * @param warn - 诊断出口。
+ * @param clock - 标的交易时段;没有就不带分时横轴。
  * @returns 行情。
  */
 async function quoteOf(
@@ -301,6 +350,7 @@ async function quoteOf(
   fetchedAt: number,
   warn: (message: string) => void,
   catalog?: { get(key: CatalogLookup): CatalogHit | undefined },
+  clock?: VenueClock,
 ): Promise<WatchlistQuote> {
   /*
    * 今天的日界。窗口必须**显式**给:`HostFeed` 的缺省 `from` 是 `to - limit*DAY`,
@@ -357,6 +407,11 @@ async function quoteOf(
       : sparkRead.bars;
   const spark = sparkBars.map((bar) => bar.close);
   /*
+   * 横轴只对**当日 1 分钟线**成立:小时线退路的点距不是一分钟,跨日的线在时间轴
+   * 上会往回跳。两种情况都不带横轴,界面按点数铺满。
+   */
+  const sparkAxis = lastMinute === undefined ? undefined : sparkAxisOf(clock, sparkBars);
+  /*
    * 自选列的均价线：只在这一列真的来自 **1 分钟** bar 时给（小时线退路不给）。
    * VWAP 的定义与分时视图/详情页 tab 同一份 `vwapOf`。
    */
@@ -404,6 +459,7 @@ async function quoteOf(
       : volume === undefined ? {} : { amount: volume * price }),
     ...(spark.length === 0 ? {} : { spark }),
     ...(sparkAverage === undefined ? {} : { sparkAverage }),
+    ...(sparkAxis === undefined ? {} : { sparkAxis }),
     providerId: FEED_QUOTE_SOURCE_ID,
     asOf,
     fetchedAt,
@@ -449,7 +505,7 @@ export function createFeedQuoteSource(options: FeedQuoteSourceOptions): Watchlis
           venue: target.venue,
           ticker: target.ticker,
           ...(target.market === undefined ? {} : { market: target.market }),
-        }, key, fetchedAt, warn, options.catalog);
+        }, key, fetchedAt, warn, options.catalog, options.clockOf?.(target.venue, target.ticker));
       }));
       const quotes: WatchlistQuote[] = [];
       const errors: string[] = [];

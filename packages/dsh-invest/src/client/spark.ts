@@ -28,6 +28,12 @@ export interface SparkOptions {
   readonly palette?: SparkPalette;
   /** 均价线(与 values 同长);缺省不画。 */
   readonly average?: readonly number[];
+  /**
+   * 横轴:首点距开盘的分钟数与本场连续竞价分钟数。
+   *
+   * 给了它,盘中只画「开盘到此刻」那一段,右边留白;缺省按点数铺满。
+   */
+  readonly axis?: { readonly start: number; readonly minutes: number };
   /** 线下面积;缺省画。 */
   readonly area?: boolean;
 }
@@ -67,8 +73,18 @@ export function sparkDataUri(
     }
   }
   const span = max - min || 1;
+  const axis = options.axis !== undefined && options.axis.minutes > 1 ? options.axis : undefined;
+  /*
+   * 有横轴时 x 由「第几分钟 / 本场分钟数」定,盘中右边自然留白;没有就按点数铺满。
+   * 分母用 minutes-1,全天最后一根才落在右边缘,而不是差 1 分钟。
+   */
+  const xOf = (index: number): number => {
+    if (axis === undefined) return (index / (values.length - 1)) * width;
+    const ratio = (axis.start + index) / (axis.minutes - 1);
+    return Math.min(1, Math.max(0, ratio)) * width;
+  };
   const points = values.map((value, index) => {
-    const x = (index / (values.length - 1)) * width;
+    const x = xOf(index);
     const y = height - ((value - min) / span) * height;
     return `${x.toFixed(2)},${y.toFixed(2)}`;
   }).join(' ');
@@ -79,13 +95,13 @@ export function sparkDataUri(
   const averagePoints = average === undefined
     ? undefined
     : average.map((value, index) => {
-      const x = (index / (average.length - 1)) * width;
+      const x = xOf(index);
       const y = height - ((value - min) / span) * height;
       return `${x.toFixed(2)},${y.toFixed(2)}`;
     }).join(' ');
   const area = options.area === false
     ? ''
-    : '<polygon points="0,' + height + ' ' + points + ' ' + width + ',' + height + '" fill="' + color + '" fill-opacity="0.12"/>';
+    : '<polygon points="0,' + height + ' ' + points + ' ' + lastX + ',' + height + '" fill="' + color + '" fill-opacity="0.12"/>';
   const averageLine = averagePoints === undefined
     ? ''
     : '<polyline points="' + averagePoints + '" fill="none" stroke="' + color
@@ -106,14 +122,15 @@ const QUOTE_SPARK_WIDTH = 96;
  *
  * 涨跌按分时首尾价定(报价的 `pct` 是相对前收的,两者在跳空开盘时会打架);
  * 配色跟随全局涨跌配色,所以 Intl 部署里不会出现「红色上涨的单元格 + 绿色上涨的
- * 走势」。均价线只在宿主给得出时画(1 分钟线那条路径)。
+ * 走势」。均价线只在宿主给得出时画(1 分钟线那条路径);横轴来自报价的
+ * `sparkAxis`,盘中只占「开盘到此刻」那一段。
  *
- * @param quote - 带 `spark` / `sparkAverage` 的报价。
+ * @param quote - 带 `spark` / `sparkAverage` / `sparkAxis` 的报价。
  * @param options - 宽高;缺省 96×26。
  * @returns data URI;没有分时或点数不足时 undefined。
  */
 export function quoteSparkUri(
-  quote: Pick<WatchlistQuote, 'spark' | 'sparkAverage'> | undefined,
+  quote: Pick<WatchlistQuote, 'spark' | 'sparkAverage' | 'sparkAxis'> | undefined,
   options: { readonly width?: number; readonly height?: number } = {},
 ): string | undefined {
   const values = quote?.spark;
@@ -125,5 +142,6 @@ export function quoteSparkUri(
     palette: upDownColorsOf(),
     area: false,
     ...(quote?.sparkAverage === undefined ? {} : { average: quote.sparkAverage }),
+    ...(quote?.sparkAxis === undefined ? {} : { axis: quote.sparkAxis }),
   });
 }

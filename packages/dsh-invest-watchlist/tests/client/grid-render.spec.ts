@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { cellOf, paletteFrom } from '../../src/client/grid-render.ts';
+import { cellOf, paletteFrom, sparkRenderer, type WatchlistCustomCell } from '../../src/client/grid-render.ts';
 import type { ResolvedColumn } from '../../src/client/columns.ts';
 
 const palette = paletteFrom(null);
@@ -23,6 +23,13 @@ describe('cellOf', () => {
     const cell = cellOf(column('dsh-invest-watchlist:spark'), '1,2,3', 0, false, palette, undefined);
     expect(cell.kind).toBe('custom');
     expect((cell as unknown as { data: { values: number[] } }).data.values).toEqual([1, 2, 3]);
+  });
+
+  it('走势列的第三段是横轴:盘中按分钟定位,缺席时按点数铺满', () => {
+    const cell = cellOf(column('dsh-invest-watchlist:spark'), '1,2,3;;30,240', 0, false, palette, undefined);
+    expect((cell as unknown as { data: { axis?: unknown } }).data.axis).toEqual({ start: 30, minutes: 240 });
+    const plain = cellOf(column('dsh-invest-watchlist:spark'), '1,2,3', 0, false, palette, undefined);
+    expect((plain as unknown as { data: { axis?: unknown } }).data.axis).toBeUndefined();
   });
 
   it('股票名称做标题,代码与市场退到副行', () => {
@@ -88,5 +95,49 @@ describe('cellOf', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), '股票\u000021', 0, true, palette, undefined);
     expect(cell.kind).toBe('custom');
     expect((cell as unknown as { data: unknown }).data).toMatchObject({ kind: 'section', text: '股票', sub: '21' });
+  });
+});
+
+describe('sparkRenderer', () => {
+  /** 只记折线顶点的 2D 上下文替身。 */
+  function recordingContext(points: { x: number; y: number }[]): CanvasRenderingContext2D {
+    return {
+      save() {},
+      restore() {},
+      beginPath() {},
+      rect() {},
+      clip() {},
+      moveTo(x: number, y: number) { points.push({ x, y }); },
+      lineTo(x: number, y: number) { points.push({ x, y }); },
+      stroke() {},
+      setLineDash() {},
+      strokeStyle: '',
+      lineWidth: 0,
+      globalAlpha: 1,
+    } as unknown as CanvasRenderingContext2D;
+  }
+
+  it('按横轴摆点:盘中只占左边,没有横轴才铺满', () => {
+    const draw = (raw: string): { x: number; y: number }[] => {
+      const points: { x: number; y: number }[] = [];
+      const cell = cellOf(
+        column('dsh-invest-watchlist:spark'),
+        raw,
+        0,
+        false,
+        palette,
+        undefined,
+      ) as WatchlistCustomCell;
+      sparkRenderer.draw({
+        ctx: recordingContext(points),
+        rect: { x: 0, y: 0, width: 64, height: 24 },
+        theme: {},
+      } as never, cell);
+      return points;
+    };
+    // 3 个点、整场 240 分钟:最后一个点在 2/239 处,右边一大片留白。
+    expect(draw('1,2,3;;0,240').at(-1)!.x).toBeCloseTo(6 + 52 * (2 / 239), 5);
+    // 没有横轴时仍是按点数铺满。
+    expect(draw('1,2,3').at(-1)!.x).toBeCloseTo(58, 5);
   });
 });

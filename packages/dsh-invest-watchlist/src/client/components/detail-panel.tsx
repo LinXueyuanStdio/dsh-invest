@@ -121,7 +121,12 @@ function overviewRows(
 }
 
 /** 分时折线。 */
-function IntradayChart(props: { values: readonly number[]; up: boolean; t: Translate }): ReactElement {
+function IntradayChart(props: {
+  readonly values: readonly number[];
+  readonly up: boolean;
+  readonly axis?: { readonly start: number; readonly minutes: number };
+  readonly t: Translate;
+}): ReactElement {
   if (props.values.length < 2) {
     return createElement('div', { className: 'dsh-invest-watchlist-hint' }, props.t('detail.noSpark'));
   }
@@ -134,8 +139,14 @@ function IntradayChart(props: { values: readonly number[]; up: boolean; t: Trans
   const span = max - min || 1;
   const width = 320;
   const height = 72;
+  // 有横轴时按交易时段摆点:盘中只占左边一段,右边留白。
+  const axis = props.axis !== undefined && props.axis.minutes > 1 ? props.axis : undefined;
+  const xAt = (index: number): number => {
+    if (axis === undefined) return (index / (props.values.length - 1)) * width;
+    return Math.min(1, Math.max(0, (axis.start + index) / (axis.minutes - 1))) * width;
+  };
   const points = props.values.map((value, index) =>
-    `${((index / (props.values.length - 1)) * width).toFixed(1)},${(height - ((value - min) / span) * height).toFixed(1)}`).join(' ');
+    `${xAt(index).toFixed(1)},${(height - ((value - min) / span) * height).toFixed(1)}`).join(' ');
   const color = props.up ? 'var(--wl-up)' : 'var(--wl-down)';
   return createElement('svg', {
     className: 'dsh-invest-watchlist-spark',
@@ -281,6 +292,7 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
     body = createElement(IntradayChart, {
       values: quote?.spark ?? [],
       up: (quote?.pct ?? 0) >= 0,
+      ...(quote?.sparkAxis === undefined ? {} : { axis: quote.sparkAxis }),
       t,
     });
   } else if (current === DAILY) {
