@@ -44,7 +44,7 @@ check(clientJs.includes('market'), '产物里带导航页 id');
 check(clientJs.includes('market:global') && clientJs.includes('tencent:index-quotes'), '产物里带 dataset id');
 check(clientJs.includes('eastmoney:index-constituents'), '产物里带成分股 dataset');
 check(clientJs.includes('market:constituents'), '产物里带成分股 tab id');
-check(clientJs.includes('tencent:quotes'), '产物里带可见块批量行情 dataset');
+check(clientJs.includes('instrument:constituent-quotes'), '产物里带可见块批量行情 scene');
 check(clientJs.includes('state.closed') || clientJs.includes('休市'), 'client 产物里带休市文案');
 check(!/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs), '运行时零 CDN');
 
