@@ -41,6 +41,7 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'category.global',
     groups: [{
       modules: [
+        { id: 'g.cross-asset', titleKey: 'section.crossAsset' },
         { id: 'g.indices', titleKey: 'section.globalIndices' },
         { id: 'g.futures', titleKey: 'section.indexFutures' },
         { id: 'g.movers', titleKey: 'section.globalMovers' },
@@ -54,7 +55,10 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
       modules: [
         { id: 'a.indices', titleKey: 'section.indices' },
         { id: 'a.pulse', titleKey: 'section.pulse' },
+        { id: 'a.distribution', titleKey: 'section.distribution' },
+        { id: 'a.size-style', titleKey: 'section.sizeStyle' },
         { id: 'a.sentiment', titleKey: 'section.sentiment' },
+        { id: 'a.limit-review', titleKey: 'section.limitReview' },
         { id: 'a.valuation', titleKey: 'section.valuation' },
         { id: 'a.capital', titleKey: 'section.capitalFlow' },
         { id: 'a.margin', titleKey: 'section.margin' },

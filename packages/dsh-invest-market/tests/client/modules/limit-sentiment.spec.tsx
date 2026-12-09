@@ -50,9 +50,6 @@ describe('LimitSentimentBoard', () => {
     expect(text).toContain('3');
     expect(text).toContain('22.5%');
     expect(text).toContain('6');
-    expect(text).toContain('Yesterday 38');
-    expect(text).toContain('Promoted 16');
-    expect(text).toContain('Promotion 42.1%');
     expect(text).toContain('Opened 18');
   });
 

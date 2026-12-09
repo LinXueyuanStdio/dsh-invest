@@ -27,6 +27,7 @@ import type { DictKey } from '../i18n.ts';
 import type { NewsPayload, OverseasPayload } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
 import { QuoteBoard, type QuoteBoardGroup } from '../components/modules/quote-board.tsx';
+import { CrossAssetStrip } from '../components/modules/cross-asset.tsx';
 import { OverseasMoversBoard } from '../components/modules/overseas-movers.tsx';
 import { NewsList } from '../components/modules/news.tsx';
 import {
@@ -85,6 +86,12 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
           {...(props.onRestartGuide === undefined ? {} : { onAction: props.onRestartGuide })}
         />
       ) : null}
+
+      <ModuleSlot prefs={prefs} id="g.cross-asset">
+      <Section kind="cross-asset" title={t('section.crossAsset')}>
+        <CrossAssetStrip data={data} nonce={nonce} localeSource={localeSource} />
+      </Section>
+      </ModuleSlot>
 
       <ModuleSlot prefs={prefs} id="g.indices">
       <Section

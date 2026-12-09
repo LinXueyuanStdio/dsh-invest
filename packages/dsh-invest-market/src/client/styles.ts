@@ -3280,6 +3280,280 @@ export const MARKET_CSS = `
   text-overflow: ellipsis;
 }
 
+/* ── 涨跌分布 / 大小盘 / 昨日涨停表现 / 跨资产条 ─────────────────────── */
+
+.dsh-invest-market-distribution {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dsh-invest-market-distribution-figures {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsh-invest-market-distribution-figure {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.dsh-invest-market-distribution-figure strong {
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-distribution-figure span,
+.dsh-invest-market-distribution-total {
+  color: var(--market-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-distribution-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.dsh-invest-market-distribution-column {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-market-distribution-count {
+  color: var(--market-muted);
+  font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-distribution-track {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 56px;
+}
+
+.dsh-invest-market-distribution-bar {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+}
+
+.dsh-invest-market-distribution-bar.is-up {
+  background: var(--market-up);
+  opacity: 0.75;
+}
+
+.dsh-invest-market-distribution-bar.is-down {
+  background: var(--market-down);
+  opacity: 0.75;
+}
+
+.dsh-invest-market-distribution-bar.is-flat {
+  background: var(--market-muted);
+  opacity: 0.5;
+}
+
+.dsh-invest-market-distribution-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--market-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-size {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dsh-invest-market-size-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dsh-invest-market-size-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--market-card);
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+
+.dsh-invest-market-size-cell.is-clickable {
+  cursor: pointer;
+}
+
+.dsh-invest-market-size-name {
+  color: var(--market-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-size-pct {
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-size-price {
+  color: var(--market-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-size-spread {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-limit-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dsh-invest-market-limit-review-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dsh-invest-market-limit-review-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-market-limit-review-figure strong {
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-limit-review-figure span {
+  color: var(--market-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-limit-review-figure.is-neutral strong {
+  color: var(--market-text);
+}
+
+.dsh-invest-market-limit-review-track {
+  display: flex;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--market-skeleton);
+}
+
+.dsh-invest-market-limit-review-seg {
+  height: 100%;
+}
+
+.dsh-invest-market-limit-review-seg.is-up {
+  background: var(--market-up);
+}
+
+.dsh-invest-market-limit-review-seg.is-down {
+  background: var(--market-down);
+}
+
+.dsh-invest-market-limit-review-seg.is-flat {
+  background: var(--market-muted);
+  opacity: 0.5;
+}
+
+.dsh-invest-market-limit-review-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--market-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-cross-asset {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dsh-invest-market-cross-asset-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--market-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.dsh-invest-market-cross-asset-cell.is-error {
+  cursor: pointer;
+}
+
+.dsh-invest-market-cross-asset-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--market-muted);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-cross-asset-price {
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-cross-asset-meta {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--market-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ── 交互态 ───────────────────────────────────────────────────────────── */
 
 .dsh-invest-market-icon-button:focus-visible,
@@ -3295,7 +3569,8 @@ export const MARKET_CSS = `
 .dsh-invest-market-root .dsh-invest-market-quote-item.is-clickable:focus-visible,
 .dsh-invest-market-root .dsh-invest-market-row.is-clickable:focus-visible,
 .dsh-invest-market-root .dsh-invest-market-etf-row.is-clickable:focus-visible,
-.dsh-invest-market-root .dsh-invest-market-heat-cell.is-clickable:focus-visible {
+.dsh-invest-market-root .dsh-invest-market-heat-cell.is-clickable:focus-visible,
+.dsh-invest-market-root .dsh-invest-market-cross-asset-cell.is-error:focus-visible {
   outline: 2px solid var(--market-accent);
   outline-offset: -1px;
 }
@@ -3332,6 +3607,10 @@ export const MARKET_CSS = `
   }
 
   .dsh-invest-market-etf-row.is-clickable:hover {
+    background: var(--market-hover);
+  }
+
+  .dsh-invest-market-cross-asset-cell.is-error:hover {
     background: var(--market-hover);
   }
 
@@ -3451,6 +3730,10 @@ export const MARKET_CSS = `
   .dsh-invest-market-quote-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  .dsh-invest-market-cross-asset {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @container (max-width: 620px) {
@@ -3481,6 +3764,10 @@ export const MARKET_CSS = `
 
   .dsh-invest-market-heat {
     grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  }
+
+  .dsh-invest-market-distribution-count {
+    display: none;
   }
 }
 

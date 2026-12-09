@@ -68,7 +68,7 @@ describe('PAGE_MODULES', () => {
   });
 
   it('默认顺序就是表里的顺序，全部显示', () => {
-    expect(defaultOrderOf('global')).toEqual(['g.indices', 'g.futures', 'g.movers', 'g.news']);
+    expect(defaultOrderOf('global')).toEqual(['g.cross-asset', 'g.indices', 'g.futures', 'g.movers', 'g.news']);
     expect(defaultOrderOf('crypto')).toHaveLength(5);
   });
 });
@@ -76,25 +76,25 @@ describe('PAGE_MODULES', () => {
 describe('useModulePrefs', () => {
   it('切换第一个模块：视图更新，并写进 localStorage', async () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('g.indices:1,g.futures:1,g.movers:1,g.news:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('g.cross-asset:1,g.indices:1,g.futures:1,g.movers:1,g.news:1');
     await flush(() => { (mounted?.query('[data-testid="toggle-first"]') as HTMLElement | null)?.click(); });
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('g.indices:0,g.futures:1,g.movers:1,g.news:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('g.cross-asset:0,g.indices:1,g.futures:1,g.movers:1,g.news:1');
     const raw = storage.getItem(MODULE_PREFS_KEY);
-    expect(raw).toContain('"id":"g.indices"');
+    expect(raw).toContain('"id":"g.cross-asset"');
     expect(raw).toContain('"enabled":false');
   });
 
   it('把最后一个模块上移一位', async () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
     await flush(() => { (mounted?.query('[data-testid="up-last"]') as HTMLElement | null)?.click(); });
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('g.indices:1,g.futures:1,g.news:1,g.movers:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('g.cross-asset:1,g.indices:1,g.futures:1,g.news:1,g.movers:1');
   });
 
   it('恢复默认：清掉这一页的记录', async () => {
     mounted = mount(createElement(Harness, { pageKey: 'global' }));
     await flush(() => { (mounted?.query('[data-testid="toggle-first"]') as HTMLElement | null)?.click(); });
     await flush(() => { (mounted?.query('[data-testid="reset"]') as HTMLElement | null)?.click(); });
-    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('g.indices:1,g.futures:1,g.movers:1,g.news:1');
+    expect(mounted.query('[data-testid="order"]')?.textContent).toBe('g.cross-asset:1,g.indices:1,g.futures:1,g.movers:1,g.news:1');
     const parsed = JSON.parse(storage.getItem(MODULE_PREFS_KEY) ?? '{"pages":{}}') as { pages: Record<string, unknown> };
     expect(parsed.pages['global']).toBeUndefined();
   });

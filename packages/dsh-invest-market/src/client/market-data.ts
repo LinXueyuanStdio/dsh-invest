@@ -596,3 +596,19 @@ export interface LixingerEquityPayload {
   readonly ticker: string;
   readonly rows: readonly LixingerEquityRow[];
 }
+
+
+// ── 行情页新增的分类面场景（涨跌分布 / 大小盘 / 昨日涨停表现 / 跨资产） ──────
+
+export type {
+  DistributionBucket,
+  DistributionBucketId,
+  DistributionPayload,
+} from '../shared/distribution-scene.ts';
+export type {
+  SizeIndexId,
+  SizeIndexQuote,
+  SizeStylePayload,
+} from '../shared/size-scene.ts';
+export type { LimitUpReviewPayload } from '../shared/limit-up-review-scene.ts';
+export type { CrossAssetId, CrossAssetQuote } from '../shared/cross-asset-scenes.ts';

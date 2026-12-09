@@ -40,6 +40,39 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
         },
       }),
     'market:breadth': { rising: 315, falling: 4953, flat: 25 },
+    'market:a-share-distribution': {
+      total: 5293,
+      rising: 315,
+      falling: 4953,
+      flat: 25,
+      buckets: [
+        { id: 'down9', count: 100 }, { id: 'down7', count: 200 }, { id: 'down5', count: 500 },
+        { id: 'down3', count: 1200 }, { id: 'down1', count: 2600 }, { id: 'down0', count: 353 },
+        { id: 'flat', count: 25 },
+        { id: 'up0', count: 250 }, { id: 'up1', count: 50 }, { id: 'up3', count: 10 },
+        { id: 'up5', count: 4 }, { id: 'up7', count: 0 }, { id: 'up9', count: 1 },
+      ],
+    },
+    'market:a-share-size': {
+      quotes: [
+        { id: 'large', ticker: '000300', price: 3869.2, changePct: -0.8 },
+        { id: 'mid', ticker: '000905', price: 5902, changePct: -2.4 },
+        { id: 'small', ticker: '000852', price: 6435.1, changePct: -4.9 },
+        { id: 'micro', ticker: '399303', price: 8120.3, changePct: -5.6 },
+      ],
+      unavailable: [],
+    },
+    'market:a-share-limit-up-review': {
+      date: '2026-11-20',
+      count: 38,
+      promoted: 16,
+      promotionPct: 42.1,
+      avgChangePct: -2.02,
+      medianChangePct: -2.51,
+      up: 16,
+      down: 21,
+      flat: 1,
+    },
     'tencent:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
     'market:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
     'market:limit-pools': {
@@ -163,7 +196,7 @@ function mountAShare(options: {
 }
 
 describe('AShareTab', () => {
-  it('默认「大盘」：指数 / 脉搏 / 涨跌停 / 两融 / 资金 / 估值六段，分时画进指数卡', async () => {
+  it('默认「大盘」：指数 / 脉搏 / 涨跌分布 / 大小盘 / 涨跌停 / 昨日涨停 / 两融 / 资金 / 估值九段', async () => {
     mounted = mountAShare();
     await flush();
     const segments = mounted.queryAll('.dsh-invest-market-segment');
@@ -171,13 +204,17 @@ describe('AShareTab', () => {
     expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
-      'indices', 'pulse', 'sentiment', 'margin', 'valuation', 'capital-flow',
+      'indices', 'pulse', 'distribution', 'size-style', 'sentiment', 'limit-review',
+      'margin', 'valuation', 'capital-flow',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);
     expect(mounted.text()).toContain('3,534.83');
     expect(mounted.query('section[data-section="sentiment"]')?.textContent).toContain('62');
     expect(mounted.query('section[data-section="sentiment"]')?.textContent).toContain('22.5%');
+    expect(mounted.queryAll('section[data-section="distribution"] .dsh-invest-market-distribution-bar')).toHaveLength(13);
+    expect(mounted.queryAll('section[data-section="size-style"] .dsh-invest-market-size-cell')).toHaveLength(4);
+    expect(mounted.query('section[data-section="limit-review"]')?.textContent).toContain('-2.02%');
     expect(mounted.query('section[data-section="capital-flow"]')?.textContent).toContain('新易盛');
   });
 
