@@ -178,11 +178,12 @@ describe('tencent depth provider', () => {
     expect(result.stale).toBeUndefined();
   });
 
-  test('accepts 只认沪深 A 股', () => {
+  test('accepts 认沪深 A 股与场内基金', () => {
     const provider = tencentQuoteReader();
     expect(provider.accepts({ venue: 'tencent', ticker: '600519' })).toBe(true);
     expect(provider.accepts({ venue: 'eastmoney', ticker: '600519' })).toBe(true);
-    expect(provider.accepts({ venue: 'tencent', ticker: '510300' })).toBe(false);
+    expect(provider.accepts({ venue: 'tencent', ticker: '510300' })).toBe(true);
+    expect(provider.accepts({ venue: 'tencent', ticker: '159915' })).toBe(true);
     expect(provider.accepts({ venue: 'tencent', ticker: '700.HK' })).toBe(false);
   });
 });
@@ -289,7 +290,7 @@ describe('tencent ticker provider', () => {
       { venue: 'tencent', ticker: '510300', locale: 'zh' },
       ports(fetchJson),
     );
-    expect(etf).toMatchObject({ ok: false, code: 'not-covered' });
-    expect(fetchJson).not.toHaveBeenCalled();
+    expect(etf).toMatchObject({ ok: false });
+    expect(fetchJson).toHaveBeenCalled();
   });
 });

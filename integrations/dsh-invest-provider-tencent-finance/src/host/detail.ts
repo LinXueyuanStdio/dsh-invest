@@ -20,7 +20,7 @@ import type {
 import { DAILY_BASE_URL, SOURCE_LABEL } from '../shared/descriptor.ts';
 import { A_SHARE_HOLIDAYS } from './holidays.ts';
 import { fetchWithHostFallback, type KlineHttp } from './kline-hosts.ts';
-import { tencentSymbolOf } from './symbol.ts';
+import { tencentTradableSymbolOf } from './symbol.ts';
 
 /**
  * 名称缓存上限。
@@ -80,12 +80,12 @@ function numberOf(value: unknown): number | undefined {
   return undefined;
 }
 
-/** 腾讯 symbol；只认沪深 A 股（0/3/6 开头）。逐笔也用这个口径。 */
+/** 腾讯 symbol；A 股（0/3/6）与场内基金（1/5）共用报价/盘口/逐笔口径。 */
 export function symbolOf(ticker: string): string | undefined {
-  const symbol = tencentSymbolOf(ticker);
+  const symbol = tencentTradableSymbolOf(ticker);
   if (symbol === undefined) return undefined;
   const code = symbol.slice(2);
-  return code.startsWith('0') || code.startsWith('3') || code.startsWith('6') ? symbol : undefined;
+  return /^[01356]/.test(code) ? symbol : undefined;
 }
 
 /** 五档量：腾讯给的是手，一律折成股。 */
