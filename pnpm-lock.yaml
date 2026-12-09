@@ -1372,8 +1372,8 @@ importers:
   integrations/dsh-invest-provider-viben:
     dependencies:
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
     devDependencies:
       '@deepseek-ai/schemastery':
         specifier: ^3.18.4
@@ -1665,8 +1665,8 @@ importers:
         specifier: ^6.0.2
         version: 6.0.2
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -1801,8 +1801,8 @@ importers:
         specifier: ^1.59.0
         version: 1.59.0
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
       motion:
         specifier: ^12.43.0
         version: 12.43.0(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -1910,8 +1910,8 @@ importers:
   packages/dsh-invest-ai:
     dependencies:
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
     devDependencies:
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: 0.2.0-rc.2
@@ -1959,8 +1959,8 @@ importers:
   packages/dsh-invest-asset:
     dependencies:
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
     devDependencies:
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: 0.2.0-rc.2
@@ -2008,8 +2008,8 @@ importers:
   packages/dsh-invest-canvas:
     dependencies:
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -2087,8 +2087,8 @@ importers:
   packages/dsh-invest-home:
     dependencies:
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
     devDependencies:
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: 0.2.0-rc.2
@@ -2136,8 +2136,8 @@ importers:
   packages/dsh-invest-market:
     dependencies:
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -2176,8 +2176,8 @@ importers:
   packages/dsh-invest-me:
     dependencies:
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -2250,8 +2250,8 @@ importers:
         specifier: 0.2.2-rc.3
         version: 0.2.2-rc.3(@deepseek-ai/cordis@4.0.4)
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -2330,8 +2330,8 @@ importers:
         specifier: 6.0.3
         version: 6.0.3(lodash@4.18.1)(marked@18.3.0)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)
       lucide-react:
-        specifier: ^0.468.0
-        version: 0.468.0(react@18.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@18.3.31)(react@18.3.1)
     devDependencies:
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: 0.2.2-rc.5
@@ -6976,10 +6976,14 @@ packages:
   lru_map@0.4.1:
     resolution: {integrity: sha512-I+lBvqMMFfqaV8CJCISjI3wbjmwVu/VyOoU7+qtu9d7ioW5klMgsTTiUOUp+DJvfTTzKXoPbyC6YfgkNcyPSOg==}
 
-  lucide-react@0.468.0:
-    resolution: {integrity: sha512-6koYRhnM2N0GGZIdXzSeiNwguv1gt/FAjZOiPl76roBi3xKEXa4WmfpxgQwTTL4KipXjefrnf3oV4IsYhi4JFA==}
+  lucide-react@1.88.0:
+    resolution: {integrity: sha512-kXYtoW6WrOopqyMdqOogyUb1LgTQp2RkXtvq3OyQz2owX895fkxaVwQO/eS63ToBCqrUa/BXyd4XM47dzLVs5Q==}
     peerDependencies:
-      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0-rc
+      '@types/react': '*'
+      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   lucide@1.59.0:
     resolution: {integrity: sha512-0KTOAFYlTuLHdJOqnRCuPhscU29xtx/QnlHyrOfK0FynDhuPm50O3BH/e4wRnOS67ph0z7uovveCVcXUPLTPBw==}
@@ -13279,9 +13283,11 @@ snapshots:
 
   lru_map@0.4.1: {}
 
-  lucide-react@0.468.0(react@18.3.1):
+  lucide-react@1.88.0(@types/react@18.3.31)(react@18.3.1):
     dependencies:
       react: 18.3.1
+    optionalDependencies:
+      '@types/react': 18.3.31
 
   lucide@1.59.0: {}
 
