@@ -41,6 +41,8 @@ it('renders the Eastmoney A-share form', () => {
     expect(html).toContain('data-executor-ui="eastmoney"');
     expect(html).toContain('510300.SH');
     expect(html).toContain('data-ticket-book');
+    expect(html).toContain('data-ticket-market-rail');
+    expect(html).toContain('data-ticket-ticker');
     expect(html).toContain('3.98');
   } finally {
     cleanup?.();
