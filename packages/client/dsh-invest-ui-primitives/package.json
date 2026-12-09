@@ -32,7 +32,7 @@
     "react-dom": "^18.3.1"
   },
   "dependencies": {
-    "@ark-ui/react": "5.40.0",
+    "@ark-ui/react": "5.40.1",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.14",
@@ -40,6 +40,6 @@
     "@lezer/highlight": "^1.2.5",
     "clsx": "^2.1.1",
     "codemirror": "^6.0.2",
-    "lucide-react": "^0.468.0"
+    "lucide-react": "^1.88.0"
   }
 }

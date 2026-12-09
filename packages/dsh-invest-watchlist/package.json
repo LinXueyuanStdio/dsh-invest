@@ -109,6 +109,6 @@
   },
   "dependencies": {
     "@glideapps/glide-data-grid": "6.0.3",
-    "lucide-react": "^0.468.0"
+    "lucide-react": "^1.88.0"
   }
 }
