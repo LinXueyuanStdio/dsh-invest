@@ -1101,6 +1101,14 @@ export const MARKET_CSS = `
   color: var(--market-border);
 }
 
+.dsh-invest-market-index-quote {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .dsh-invest-market-index-price {
   font-size: 20px;
   font-weight: 500;
