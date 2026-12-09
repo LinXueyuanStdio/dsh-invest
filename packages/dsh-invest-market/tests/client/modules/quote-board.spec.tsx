@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { QuoteBoard, type QuoteBoardLayout } from '../../../src/client/components/modules/quote-board.tsx';
-import { DICT_EN } from '../../../src/client/i18n.ts';
+import { DICT_EN, interpolate } from '../../../src/client/i18n.ts';
 import type { OverseasPayload, OverseasQuote } from '../../../src/client/market-data.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
@@ -40,7 +40,8 @@ function mountBoard(options: {
       { id: 'indices', titleKey: 'quotes.group.indices', ids: ['hsi'] },
       { id: 'blueChips', titleKey: 'quotes.group.hkBlue', ids: ['00700', '09988'] },
     ],
-    t: (key: string) => (DICT_EN as Record<string, string>)[key] ?? key,
+    t: (key: string, params?: Record<string, string | number>): string =>
+      interpolate((DICT_EN as Record<string, string>)[key] ?? key, params),
     locale: 'en',
     ...(options.onOpen === undefined ? {} : { onOpen: options.onOpen }),
   }));
@@ -59,6 +60,15 @@ describe('QuoteBoard', () => {
     expect(hsi.querySelector('.dsh-invest-market-quote-price')?.textContent).toBe('22,410.80');
     expect(hsi.querySelector('.dsh-invest-market-quote-price')?.classList.contains('is-down')).toBe(true);
     expect(hsi.querySelector('.dsh-invest-market-quote-pct')?.textContent).toBe('-1.89%');
+    expect(hsi.querySelector('.dsh-invest-market-quote-change')?.textContent).toBe('-430.80');
+  });
+
+  it('有开高低时 title 写当日区间；缺格不带 title', () => {
+    mounted = mountBoard();
+    const cells = mounted.queryAll('.dsh-invest-market-quote-item') as HTMLElement[];
+    expect(cells[1]?.title).toContain('Open 341.00');
+    expect(cells[1]?.title).toContain('Prev close 348.40');
+    expect(cells[0]?.title).toContain('Open —');
   });
 
   it('默认按组一行；regions 组才带 data-layout（全球指数的宽屏分栏靠它）', () => {

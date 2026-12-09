@@ -253,6 +253,47 @@ export type {
  */
 export type { LimitUpRow, LimitUpPayload } from '../shared/limit-up-scene.ts';
 
+// ── eastmoney:limit-pools ────────────────────────────────────────────────
+
+/**
+ * 涨停四池的汇总面：只取界面会读的计数与情绪，不把四个池子的全部行搬进页面。
+ *
+ * `ladder` 的键是连板数（`'1'` 是首板），值是家数；`maxStreak` 与 `promotionPct`
+ * 由 provider 在**全部行**上算，不受本次返回行数截断影响。
+ */
+export interface LimitPoolsPayload {
+  readonly date: string;
+  readonly limitUp: { readonly count: number };
+  readonly broken: { readonly count: number };
+  readonly limitDown: { readonly count: number };
+  readonly yesterday: { readonly count: number; readonly promoted: number };
+  readonly sentiment: {
+    readonly breakRatePct?: number;
+    readonly maxStreak: number;
+    readonly ladder: Readonly<Record<string, number>>;
+    readonly promotionPct?: number;
+  };
+}
+
+// ── eastmoney:board-flow ─────────────────────────────────────────────────
+
+/** 一个板块的主力资金流。 */
+export interface BoardFlowRow {
+  readonly code: string;
+  readonly name: string;
+  readonly changePct?: number;
+  readonly mainNet?: number;
+  readonly mainPct?: number;
+  readonly leader?: string;
+}
+
+/** `eastmoney:board-flow` 的载荷。 */
+export interface BoardFlowPayload {
+  readonly boardType: 'industry' | 'concept' | 'region';
+  readonly period: 'today' | '5d' | '10d';
+  readonly rows: readonly BoardFlowRow[];
+}
+
 // ── eastmoney:trends ───────────────────────────────────────────────────────
 
 export interface IndexTrendPoint {

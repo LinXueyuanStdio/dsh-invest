@@ -578,7 +578,7 @@ export const MARKET_CSS = `
 .dsh-invest-market-page {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   min-width: 0;
 }
 
@@ -586,7 +586,7 @@ export const MARKET_CSS = `
 .dsh-invest-market-module {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   min-width: 0;
 }
 
@@ -763,7 +763,7 @@ export const MARKET_CSS = `
 .dsh-invest-market-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -986,6 +986,21 @@ export const MARKET_CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-market-quote-change {
+  color: var(--market-muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-quote-change.is-up {
+  color: var(--market-up);
+}
+
+.dsh-invest-market-quote-change.is-down {
+  color: var(--market-down);
+}
+
 .dsh-invest-market-global-pct.is-up,
 .dsh-invest-market-quote-pct.is-up {
   background: var(--market-up-bg);
@@ -1055,6 +1070,35 @@ export const MARKET_CSS = `
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.dsh-invest-market-index-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--market-muted);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-index-change {
+  white-space: nowrap;
+}
+
+.dsh-invest-market-index-amount {
+  min-width: 0;
+  color: var(--market-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-market-index-amount::before {
+  content: '·';
+  margin-right: 5px;
+  color: var(--market-border);
 }
 
 .dsh-invest-market-index-price {
@@ -3024,6 +3068,218 @@ export const MARKET_CSS = `
   font-size: 11px;
 }
 
+/* ── 涨跌停情绪 ───────────────────────────────────────────────────────── */
+
+.dsh-invest-market-sentiment {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.dsh-invest-market-sentiment-figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dsh-invest-market-sentiment-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-market-sentiment-figure strong {
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-sentiment-figure span {
+  color: var(--market-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-sentiment-figure.is-warn strong {
+  color: var(--market-warn);
+}
+
+.dsh-invest-market-sentiment-track {
+  display: flex;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--market-skeleton);
+}
+
+.dsh-invest-market-sentiment-seg {
+  height: 100%;
+}
+
+.dsh-invest-market-sentiment-seg.is-up {
+  background: var(--market-up);
+}
+
+.dsh-invest-market-sentiment-seg.is-warn {
+  background: var(--market-warn);
+}
+
+.dsh-invest-market-sentiment-seg.is-down {
+  background: var(--market-down);
+}
+
+.dsh-invest-market-sentiment-ladder {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-market-sentiment-ladder-label {
+  flex: none;
+  padding-bottom: 15px;
+  color: var(--market-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-sentiment-rungs {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-market-sentiment-rung {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-market-sentiment-rung-count {
+  color: var(--market-text-soft);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-sentiment-rung-bar-track {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 26px;
+}
+
+.dsh-invest-market-sentiment-rung-bar {
+  width: 100%;
+  max-width: 22px;
+  border-radius: 3px 3px 0 0;
+  background: color-mix(in srgb, var(--market-up) 55%, transparent);
+}
+
+.dsh-invest-market-sentiment-rung-label {
+  color: var(--market-muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-sentiment-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--market-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 板块热力 ─────────────────────────────────────────────────────────── */
+
+.dsh-invest-market-heat {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 4px;
+}
+
+.dsh-invest-market-heat-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--market-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.dsh-invest-market-heat-cell.is-clickable {
+  cursor: pointer;
+}
+
+.dsh-invest-market-heat-cell.is-up-1 {
+  background: color-mix(in srgb, var(--market-up) 8%, var(--market-card));
+}
+
+.dsh-invest-market-heat-cell.is-up-2 {
+  background: color-mix(in srgb, var(--market-up) 15%, var(--market-card));
+}
+
+.dsh-invest-market-heat-cell.is-up-3 {
+  background: color-mix(in srgb, var(--market-up) 24%, var(--market-card));
+}
+
+.dsh-invest-market-heat-cell.is-up-4 {
+  background: color-mix(in srgb, var(--market-up) 36%, var(--market-card));
+}
+
+.dsh-invest-market-heat-cell.is-down-1 {
+  background: color-mix(in srgb, var(--market-down) 8%, var(--market-card));
+}
+
+.dsh-invest-market-heat-cell.is-down-2 {
+  background: color-mix(in srgb, var(--market-down) 15%, var(--market-card));
+}
+
+.dsh-invest-market-heat-cell.is-down-3 {
+  background: color-mix(in srgb, var(--market-down) 24%, var(--market-card));
+}
+
+.dsh-invest-market-heat-cell.is-down-4 {
+  background: color-mix(in srgb, var(--market-down) 36%, var(--market-card));
+}
+
+.dsh-invest-market-heat-name {
+  color: var(--market-text-soft);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-market-heat-pct {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-heat-flow {
+  color: var(--market-muted);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ── 交互态 ───────────────────────────────────────────────────────────── */
 
 .dsh-invest-market-icon-button:focus-visible,
@@ -3038,7 +3294,8 @@ export const MARKET_CSS = `
 .dsh-invest-market-root .dsh-invest-market-global-item.is-clickable:focus-visible,
 .dsh-invest-market-root .dsh-invest-market-quote-item.is-clickable:focus-visible,
 .dsh-invest-market-root .dsh-invest-market-row.is-clickable:focus-visible,
-.dsh-invest-market-root .dsh-invest-market-etf-row.is-clickable:focus-visible {
+.dsh-invest-market-root .dsh-invest-market-etf-row.is-clickable:focus-visible,
+.dsh-invest-market-root .dsh-invest-market-heat-cell.is-clickable:focus-visible {
   outline: 2px solid var(--market-accent);
   outline-offset: -1px;
 }
@@ -3216,6 +3473,14 @@ export const MARKET_CSS = `
 @container (max-width: 430px) {
   .dsh-invest-market-hotspots {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dsh-invest-market-sentiment-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dsh-invest-market-heat {
+    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
   }
 }
 

@@ -69,12 +69,21 @@ function mountBoard(options: {
 }
 
 describe('IndexBoard', () => {
-  it('四张卡都在，价格与涨跌幅可读', () => {
+  it('四张卡都在，价格 / 涨跌额 / 涨跌幅 / 成交额可读', () => {
     mounted = mountBoard();
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
     expect(mounted.text()).toContain('3,534.83');
     expect(mounted.text()).toContain('+1.20%');
     expect(mounted.text()).toContain('-5.10%');
+    expect(mounted.text()).toContain('+1.00');
+    expect(mounted.text()).toContain('650.00B');
+  });
+
+  it('卡片 title 带今开 / 最高 / 最低 / 昨收', () => {
+    mounted = mountBoard();
+    const tile = mounted.queryAll('.dsh-invest-market-index')[0] as HTMLElement | undefined;
+    expect(tile?.title).toContain('Open');
+    expect(tile?.title).toContain('Prev close');
   });
 
   it('只有拿到分时的卡才画曲线；加载中是占位，确定缺失才写「分时不可用」', () => {

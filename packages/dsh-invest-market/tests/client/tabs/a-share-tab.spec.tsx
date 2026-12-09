@@ -42,6 +42,27 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
     'market:breadth': { rising: 315, falling: 4953, flat: 25 },
     'tencent:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
     'market:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
+    'eastmoney:limit-pools': {
+      date: '2026-11-20',
+      limitUp: { count: 62 },
+      broken: { count: 18 },
+      limitDown: { count: 3 },
+      yesterday: { count: 38, promoted: 16 },
+      sentiment: {
+        breakRatePct: 22.5,
+        maxStreak: 6,
+        ladder: { '1': 41, '2': 9, '3': 4, '4': 2, '5': 1, '6': 1, '8': 1 },
+        promotionPct: 42.1,
+      },
+    },
+    'eastmoney:board-flow': {
+      boardType: 'industry',
+      period: 'today',
+      rows: [
+        { code: 'BK0475', name: '银行', changePct: 2.4, mainNet: 1_200_000_000 },
+        { code: 'BK0428', name: '电力', changePct: -1.1, mainNet: -300_000_000 },
+      ],
+    },
     'market:a-share-movers': {
       gainers: [{ ticker: '600519', name: '贵州茅台', price: 1500, changePct: 3.5 }],
       losers: [{ ticker: '600000', name: '浦发银行', price: 9.9, changePct: -2.5 }],
@@ -142,7 +163,7 @@ function mountAShare(options: {
 }
 
 describe('AShareTab', () => {
-  it('默认「大盘」：指数 / 脉搏 / 两融 / 资金 / 估值五段，分时画进指数卡', async () => {
+  it('默认「大盘」：指数 / 脉搏 / 涨跌停 / 两融 / 资金 / 估值六段，分时画进指数卡', async () => {
     mounted = mountAShare();
     await flush();
     const segments = mounted.queryAll('.dsh-invest-market-segment');
@@ -150,11 +171,13 @@ describe('AShareTab', () => {
     expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
-      'indices', 'pulse', 'margin', 'valuation', 'capital-flow',
+      'indices', 'pulse', 'sentiment', 'margin', 'valuation', 'capital-flow',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);
     expect(mounted.text()).toContain('3,534.83');
+    expect(mounted.query('section[data-section="sentiment"]')?.textContent).toContain('62');
+    expect(mounted.query('section[data-section="sentiment"]')?.textContent).toContain('22.5%');
     expect(mounted.query('section[data-section="capital-flow"]')?.textContent).toContain('新易盛');
   });
 
@@ -218,14 +241,16 @@ describe('AShareTab', () => {
     expect(sections).not.toContain('valuation');
   });
 
-  it('切到「板块」：只渲染两组板块榜，且共用同两条 dataset', async () => {
+  it('切到「板块」：热力网格 + 两组板块榜', async () => {
     mounted = mountAShare();
     await flush();
     const button = mounted.query('[data-segment="sectors"]') as HTMLElement;
     await flush(() => { button.click(); });
     expect(mounted.query('[data-segment="sectors"]')?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
-    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['hotspots', 'hot-sectors']);
+    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['sector-heat', 'hotspots', 'hot-sectors']);
+    expect(mounted.queryAll('.dsh-invest-market-heat-cell')).toHaveLength(2);
+    expect(mounted.query('section[data-section="sector-heat"]')?.textContent).toContain('银行');
     expect(mounted.text()).toContain('其他数字媒体');
     expect(mounted.query('section[data-section="hot-sectors"]')?.textContent).toContain('银行');
     expect(mounted.query('section[data-section="hot-sectors"]')?.textContent).toContain('招商银行');

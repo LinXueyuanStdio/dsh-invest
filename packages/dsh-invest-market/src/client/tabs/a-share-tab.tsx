@@ -13,8 +13,10 @@
 
 import { useState, type ReactNode } from 'react';
 import {
+  BOARD_FLOW_PARAMS,
   CAPITAL_FLOW_PARAMS,
   HOTSPOTS_PARAMS,
+  LIMIT_POOLS_PARAMS,
   HOT_SECTORS_PARAMS,
   LHB_PARAMS,
   LIMIT_UP_PARAMS,
@@ -22,7 +24,7 @@ import {
   MOVERS_PARAMS,
   TURNOVER_PARAMS,
 } from '../dataset-params.ts';
-import { useDataset, type DatasetState } from '../use-dataset.ts';
+import { hiddenByConfiguration, useDataset, type DatasetState } from '../use-dataset.ts';
 import { A_SHARE_PAGE_KEYS, useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
 import { ModuleSlot } from '../components/module-slot.tsx';
@@ -41,6 +43,7 @@ import { INDEX_TICKERS } from '../instrument-link.ts';
 import { isMarketStatus, isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
 import type { DictKey } from '../i18n.ts';
 import type {
+  BoardFlowPayload,
   CapitalFlowPayload,
   IndexFundamentalPayload,
   HotSectorsPayload,
@@ -48,6 +51,7 @@ import type {
   IndexQuote,
   IndexQuotesPayload,
   LhbPayload,
+  LimitPoolsPayload,
   LimitUpPayload,
   MarketBreadth,
   MoversPayload,
@@ -63,6 +67,8 @@ import { HotSectorList } from '../components/modules/hot-sectors.tsx';
 import { HotspotsGrid } from '../components/modules/hotspots.tsx';
 import { IndexBoard } from '../components/modules/index-board.tsx';
 import { LhbBoard } from '../components/modules/lhb.tsx';
+import { LimitSentimentBoard } from '../components/modules/limit-sentiment.tsx';
+import { SectorHeatmap } from '../components/modules/sector-heat.tsx';
 import { MarginBoard } from '../components/modules/margin.tsx';
 import { LimitUpBoard } from '../components/modules/limit-up.tsx';
 import { MoversGrid } from '../components/modules/movers.tsx';
@@ -121,11 +127,13 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
   const turnover = useDataset<TurnoverPayload>(data, SCENE_MARKET_TURNOVER, TURNOVER_PARAMS, nonce, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
   const capital = useDataset<CapitalFlowPayload>(data, SCENE_MARKET_CAPITAL_FLOW, CAPITAL_FLOW_PARAMS, nonce, { enabled: marketPrefs.enabled('a.capital'), scene: true });
+  const sentiment = useDataset<LimitPoolsPayload>(data, 'eastmoney:limit-pools', LIMIT_POOLS_PARAMS, nonce, { enabled: marketPrefs.enabled('a.sentiment') });
   const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: marketPrefs.enabled('a.margin'), scene: true });
   const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stockPrefs.enabled('a.limit-up'), scene: true });
   const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: stockPrefs.enabled('a.lhb'), scene: true });
   const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stockPrefs.enabled('a.movers'), scene: true });
   const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.hotspots'), scene: true });
+  const boardFlow = useDataset<BoardFlowPayload>(data, 'eastmoney:board-flow', BOARD_FLOW_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.sector-heat') });
   const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.hot-sectors'), scene: true });
   const valuationEnabled = marketPrefs.enabled('a.valuation');
   const valuation300 = useDataset<IndexFundamentalPayload>(
@@ -139,8 +147,8 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   );
 
   const states = [
-    indices, trends, breadth, turnover, capital, limitUp, movers, hotspots, hotSectors,
-    valuation300, valuation50, valuation500,
+    indices, trends, breadth, turnover, capital, sentiment, limitUp, movers, hotspots,
+    hotSectors, boardFlow, valuation300, valuation50, valuation500,
   ] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
@@ -280,6 +288,23 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleSlot>
 
+          {hiddenByConfiguration(sentiment) ? null : (
+          <ModuleSlot prefs={marketPrefs} id="a.sentiment">
+          <Section
+            kind="sentiment"
+            title={t('section.sentiment')}
+            chips={chipsFor(sentiment)}
+            retry={retryActionOf(t, sentiment)}
+          >
+            <SectionBody state={sentiment} t={t} closed={quiet} skeleton={<SkeletonRows rows={2} />}>
+              {(value) => (
+                <LimitSentimentBoard value={value} t={t} locale={locale} closed={quiet} />
+              )}
+            </SectionBody>
+          </Section>
+          </ModuleSlot>
+          )}
+
           <ModuleSlot prefs={marketPrefs} id="a.margin">
           <Section
             kind="margin"
@@ -334,6 +359,23 @@ export function AShareTab(props: MarketTabProps): ReactNode {
 
       {segment === 'sectors' ? (
         <>
+          {hiddenByConfiguration(boardFlow) ? null : (
+          <ModuleSlot prefs={sectorPrefs} id="a.sector-heat">
+          <Section
+            kind="sector-heat"
+            title={t('section.sectorHeat')}
+            chips={chipsFor(boardFlow)}
+            retry={retryActionOf(t, boardFlow)}
+          >
+            <SectionBody state={boardFlow} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
+              {(value) => (
+                <SectorHeatmap value={value} t={t} locale={locale} closed={quiet} {...openStock} />
+              )}
+            </SectionBody>
+          </Section>
+          </ModuleSlot>
+          )}
+
           <ModuleSlot prefs={sectorPrefs} id="a.hotspots">
           <Section
             kind="hotspots"
@@ -412,6 +454,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleSlot>
         </>
       ) : null}
+
       <LayoutFooter pageKey={A_SHARE_PAGE_KEYS[segment]} localeSource={localeSource} />
     </div>
   );

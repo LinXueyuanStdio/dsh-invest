@@ -50,8 +50,9 @@ test.describe('US-17 行情页的分类版式', () => {
     const sectionIds = await aShare.locator('section[data-section]').evaluateAll(
       (nodes) => nodes.map((node) => node.getAttribute('data-section')),
     );
-    expect(sectionIds).toEqual(expect.arrayContaining(['indices', 'pulse', 'capital-flow']));
-    expect(sectionIds.length).toBeGreaterThanOrEqual(3);
+    expect(sectionIds).toEqual(expect.arrayContaining(['indices', 'pulse', 'sentiment', 'capital-flow']));
+    expect(sectionIds.length).toBeGreaterThanOrEqual(4);
+    await expect(aShare.locator('section[data-section="sentiment"]')).toContainText(/涨停|Limit-up/);
     await expect(aShare.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
     await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
     await page.screenshot({ path: testInfo.outputPath('market-a-share.png'), fullPage: true });
@@ -61,7 +62,8 @@ test.describe('US-17 行情页的分类版式', () => {
     // 「板块」：板块热点 + 热门板块。
     await segments.nth(1).click();
     await expect(segments.nth(1)).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
-    await expect(aShare.locator('section[data-section]')).toHaveCount(2, { timeout: 20_000 });
+    await expect(aShare.locator('section[data-section]')).toHaveCount(3, { timeout: 20_000 });
+    await expect(aShare).toContainText(/板块热力|Sector heat/);
     await expect(aShare).toContainText(/板块热点|Sector hotspots/);
     await expect(aShare).toContainText(/热门板块|Hot sectors/);
     await page.screenshot({ path: testInfo.outputPath('market-sectors.png'), fullPage: true });
