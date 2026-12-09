@@ -92,27 +92,32 @@ test.describe('US-20 手机上的自选主表', () => {
     const layout = await page.getByTestId('watchlist-grid').last().getAttribute('data-grid');
     expect(layout).not.toBeNull();
     const { rowHeight } = JSON.parse(layout!) as { rowHeight: number };
-    const client = await page.context().newCDPSession(page);
     const x = gridBox.x + Math.min(60, gridBox.width / 2);
     const y = gridBox.y + 32 + rowHeight / 2;
-    await client.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [{ x, y, radiusX: 2, radiusY: 2, force: 1 }],
-    });
-    await page.waitForTimeout(800);
-    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    /*
+     * 直接派发 pointerdown 序列：产品在网格的捕获阶段挂长按计时器，这一步验的是
+     * 「按住不动 → 计时器到点开菜单」。CDP 的合成触摸在 headless 里有时被当成
+     * 一次 tap，会把详情页压进来，网格随之卸载，退路也就没得点了。
+     */
+    const canvas = page.getByTestId('watchlist-grid').last().locator('canvas').first();
+    await canvas.dispatchEvent('pointerdown', { button: 0, buttons: 1, clientX: x, clientY: y, pointerType: 'touch', pointerId: 1, isPrimary: true, bubbles: true });
+    await page.waitForTimeout(900);
+    await canvas.dispatchEvent('pointerup', { button: 0, clientX: x, clientY: y, pointerType: 'touch', pointerId: 1, bubbles: true });
+    await page.waitForTimeout(300);
 
-    const menu = page.locator('[role="menu"]').last();
-    await page.waitForTimeout(1_000);
+    const menu = page.locator('[role="menu"]:visible').last();
+    /** 长按打开菜单是异步的；等一小段，别在它还没画出来时急着走退路把菜单关掉。 */
+    const menuOpened = (timeout: number): Promise<boolean> =>
+      menu.waitFor({ state: 'visible', timeout }).then(() => true).catch(() => false);
     // CDP 触摸在 canvas 上不一定产出 pointerdown；依次退到同一点右键、宿主的
     // Shift+F10 行菜单入口，三处打开的是同一张菜单。
-    if (!(await menu.isVisible().catch(() => false))) {
+    // 长按的开菜单是异步的：给足等待，避免菜单晚到时被退路的右键当成外部点击关掉。
+    if (!(await menuOpened(4_000))) {
       await page.mouse.click(x, y, { button: 'right' });
-      await page.waitForTimeout(500);
-    }
-    if (!(await menu.isVisible().catch(() => false))) {
-      await page.getByTestId('watchlist-grid').last().locator('canvas').first().focus();
-      await page.keyboard.press('Shift+F10');
+      if (!(await menuOpened(2_000))) {
+        await page.getByTestId('watchlist-grid').last().locator('canvas').first().focus();
+        await page.keyboard.press('Shift+F10');
+      }
     }
     await expect(menu).toBeVisible({ timeout: 5_000 });
     await expect(menu).toContainText(/移除|Remove/i);
