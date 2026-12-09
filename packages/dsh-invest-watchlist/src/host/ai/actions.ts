@@ -8,7 +8,7 @@
  * @module dsh-invest-watchlist/host/ai/actions
  */
 
-import type { ActionRegistry, ActionRunContext, InvestAction } from 'dsh-invest';
+import type { ActionRegistry, InvestAction } from 'dsh-invest';
 import type {
   WatchlistAiColumn,
   WatchlistAiMetric,
@@ -19,7 +19,6 @@ import type {
 } from 'dsh-invest/client/service';
 import {
   AI_LIMITS,
-  aiCallEstimate,
   aiContributionId,
   codePointsOf,
   newAiColumnId,
