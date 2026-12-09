@@ -116,7 +116,7 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
     marketType: options.marketType,
     settleCurrency: 'CNY',
     rules: {
-      missingBar: 'reference',
+      missingBar: 'reject',
       instrumentErrorLabel: 'szse-paper-instrument-invalid',
       lotSize: options.rules.lotSize,
       t1: options.rules.t1,

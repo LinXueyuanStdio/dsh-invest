@@ -11,6 +11,7 @@ import {
   onlinePaperInstrumentOf,
   onlinePaperSessionOf,
   onlinePaperTickerOf,
+  paperBarFromQuote,
   paperOnlineTimeframeOf,
   type PaperOnlineFeed,
 } from '../../../src/host/trading/paper-online.ts';
@@ -274,5 +275,27 @@ describe('paper online 交易时段', () => {
     const session = onlinePaperSessionOf(feedOf({ venues: [holiday] }), query, Date.parse('2026-12-09T10:00:00+08:00'));
     expect(session?.open).toBe(false);
     expect(session?.nextOpenAt).toBe(Date.parse('2026-12-10T09:30:00+08:00'));
+  });
+});
+
+
+describe('实时报价补 paper bar', () => {
+  it('没有 bar 时用报价合成一根现价 bar', () => {
+    const bar = paperBarFromQuote(undefined, {
+      price: 4.069, at: 1_000, prevClose: 4.06, open: 4.071, high: 4.078, low: 4.06,
+    });
+    expect(bar).toEqual({ at: 1_000, open: 4.071, high: 4.078, low: 4.06, close: 4.069, prevClose: 4.06 });
+  });
+
+  it('日线 bar 比报价旧时保留日线振幅，收盘换成现价', () => {
+    const daily = { at: 0, open: 4.071, high: 4.078, low: 4.06, close: 4.05 };
+    const bar = paperBarFromQuote(daily, { price: 4.069, at: 120_000, prevClose: 4.04 });
+    expect(bar).toEqual({ at: 120_000, open: 4.071, high: 4.078, low: 4.06, close: 4.069, prevClose: 4.04 });
+  });
+
+  it('不足一分钟的 1m bar 保留原样，只补昨收', () => {
+    const minute = { at: 100_000, open: 4.06, high: 4.07, low: 4.05, close: 4.065 };
+    const bar = paperBarFromQuote(minute, { price: 4.069, at: 130_000, prevClose: 4.04 });
+    expect(bar).toEqual({ ...minute, prevClose: 4.04 });
   });
 });

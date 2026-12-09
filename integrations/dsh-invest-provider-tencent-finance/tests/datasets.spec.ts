@@ -545,6 +545,18 @@ describe('tencent QuoteFacet', () => {
     expect(batch.rows[0]?.cells).toEqual({ turnover: 1.5, vr: 1.2 });
   });
 
+  it('ETF 裸代码 510050 也认（5 开头补 sh）', async () => {
+    const port = {
+      fetchJson: async () => ({ status: 200, body: quoteLine('sh510050', {
+        1: '上证50ETF', 3: '2.882', 4: '2.880', 30: '20261209100700', 31: '0.002', 32: '0.07',
+      }, 50) }),
+    } as unknown as EgressPort;
+    const facet = createTencentQuoteFacet();
+    expect(facet.caps.markets).toEqual(['stock', 'etf']);
+    const batch = await facet.quote(q(['tencent:510050']), port);
+    expect(batch.rows[0]).toMatchObject({ ticker: '510050', price: 2.882, prevClose: 2.88 });
+  });
+
   it('估值与规模写进 cells（市值折成元，0 不当值）', async () => {
     const port = {
       fetchJson: async () => ({ status: 200, body: quoteLine('sh600519', {

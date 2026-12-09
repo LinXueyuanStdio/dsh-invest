@@ -184,10 +184,10 @@ describe('SZSE ETF paper 执行器', () => {
     expect(snapshot.positions[0]?.markPrice).toBe(12);
   });
 
-  it('没有 bar 时市价按参考价成交', async () => {
+  it('没有 bar 时市价单拒绝，不拿参考价编成交', async () => {
     const ex = paperOf();
-    const fill = await ex.place(intent(), account());
-    expect(fill.price).toBe(10);
+    await expect(ex.place(intent(), account()))
+      .rejects.toMatchObject({ code: 'not-covered', message: 'history-not-installed' });
   });
 
   it('坏 checkpoint 抛错，不静默清空账本', () => {

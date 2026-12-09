@@ -63,7 +63,7 @@ import {
   type TurnoverPoint,
 } from '../shared/datasets.ts';
 import { fetchWithHostFallback, type KlineHttp } from './kline-hosts.ts';
-import { tencentSymbolOf } from './symbol.ts';
+import { tencentTradableSymbolOf } from './symbol.ts';
 import { ticksProvider } from './ticks-dataset.ts';
 
 /** 失败原因；`code` 会被 `datasetErrorOf` 折成客户端错误码。 */
@@ -859,7 +859,7 @@ const QUOTE_CELLS: ReadonlyArray<readonly [string, (raw: RawQuote) => number | u
 export function createTencentQuoteFacet(): QuoteFacet {
   return {
     caps: {
-      markets: ['stock'],
+      markets: ['stock', 'etf'],
       batch: QUOTES_MAX_SYMBOLS,
       fields: QUOTE_CELLS.map(([field]) => field),
     },
@@ -869,7 +869,7 @@ export function createTencentQuoteFacet(): QuoteFacet {
       const byKey = new Map<string, { readonly target: QuoteTarget; readonly symbol: string }>();
       const missing: QuoteTarget[] = [];
       for (const target of targets) {
-        const symbol = tencentSymbolOf(target.ticker);
+        const symbol = tencentTradableSymbolOf(target.ticker);
         if (symbol === undefined) {
           missing.push(target);
           continue;
