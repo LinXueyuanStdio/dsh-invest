@@ -40,8 +40,13 @@ export const AI_CSS = `
   line-height: 1.5;
 }
 
-/* 宿主 Modal portal 到 body,不在 .dsh-invest-ai-page 里:令牌要在这里再声明一份。 */
-.dsh-invest-ai-dialog {
+/*
+ * 宿主 Modal portal 到 body,不在 .dsh-invest-ai-page 里:令牌要在这里再声明一份。
+ * 首页的账号弹窗用的是自己的 Modal 类名,表单只带 .dsh-invest-ai-dialog-body;
+ * 令牌不写在这层,输入框与按钮的颜色/边框会整条失效(看不见)。
+ */
+.dsh-invest-ai-dialog,
+.dsh-invest-ai-dialog-body {
   --ai-ink: var(--dsw-alias-label-primary, #e6e8eb);
   --ai-ink-2: var(--dsw-alias-label-secondary, #a8adb5);
   --ai-muted: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -66,6 +71,8 @@ export const AI_CSS = `
 .dsh-invest-ai-dialog-body {
   display: flex;
   flex-direction: column;
+  /* 窄屏重排按表单自己的宽度分档;宿主 Modal 在 390 视口下只给到 294px。 */
+  container-type: inline-size;
 }
 
 .dsh-invest-ai-dialog-submit {
@@ -863,7 +870,97 @@ export const AI_CSS = `
   }
 }
 
+/*
+ * 弹窗窄档(390 手机的表单宽度只有 294px,320 时 224px):桌面那套并排的
+ * 「或 + 第三方按钮」与行内注册链在这里会挤成两行小字,所以改成整宽堆叠,
+ * 注册链变成一个 40px 高的次级操作。桌面对应的容器是 332px,不进这一档。
+ */
+@container (max-width: 320px) {
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-field {
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-field label {
+    font-size: 12.5px;
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-input {
+    min-height: 40px;
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-dialog-submit {
+    min-height: 44px;
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-error {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ai-bad) 10%, transparent);
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-dialog-alt {
+    margin-top: 16px;
+    padding-top: 14px;
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-dialog-or {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-dialog-or::before,
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-dialog-or::after {
+    content: '';
+    flex: 1 1 0;
+    height: 1px;
+    background: var(--ai-line);
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-oauth {
+    flex-direction: column;
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-oauth .dsh-invest-ai-button {
+    width: 100%;
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-dialog-register {
+    margin-top: 16px;
+    padding-top: 14px;
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-dialog-register p {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    text-align: center;
+    font-size: 12.5px;
+  }
+
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-dialog-register .dsh-invest-ai-link {
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--ai-line-2);
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+}
+
 @media (pointer: coarse) {
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-link,
+  .dsh-invest-ai-dialog-body .dsh-invest-ai-text-button {
+    min-height: 40px;
+    align-items: center;
+  }
   .dsh-invest-ai-input {
     min-height: 40px;
     font-size: 16px;

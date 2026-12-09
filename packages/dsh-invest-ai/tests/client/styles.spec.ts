@@ -28,6 +28,21 @@ describe('样式表', () => {
     expect(AI_CSS).not.toMatch(/@media\s*\([^)]*max-width/);
   });
 
+  it('弹窗表单自带令牌,窄档主操作整宽、注册入口是够高的次级按钮', () => {
+    // 首页的账号弹窗用首页自己的 Modal 类名,表单只带 dialog-body:
+    // 令牌只写在 .dsh-invest-ai-dialog 上时,输入框与按钮在首页弹窗里会整条失效。
+    expect(AI_CSS).toMatch(/\.dsh-invest-ai-dialog-body\s*\{[^}]*--ai-primary:/);
+    expect(AI_CSS).toMatch(/\.dsh-invest-ai-dialog-body\s*\{[^}]*container-type:\s*inline-size/);
+
+    const narrow = AI_CSS.slice(AI_CSS.indexOf('@container (max-width: 320px)'));
+    expect(narrow).toContain('.dsh-invest-ai-dialog-body .dsh-invest-ai-dialog-submit');
+    expect(narrow).toContain('min-height: 44px');
+    expect(narrow).toContain('.dsh-invest-ai-dialog-body .dsh-invest-ai-oauth .dsh-invest-ai-button');
+    expect(narrow).toContain('.dsh-invest-ai-dialog-body .dsh-invest-ai-dialog-register .dsh-invest-ai-link');
+    expect(narrow).toContain('border: 1px solid var(--ai-line-2)');
+    expect(narrow).toContain('min-height: 40px');
+  });
+
   it('样式表 id 稳定', () => {
     expect(AI_STYLE_ID).toBe('dsh-invest-ai-styles');
   });

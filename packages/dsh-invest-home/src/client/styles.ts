@@ -1306,6 +1306,16 @@ export const HOME_CSS = `
   max-height: min(560px, calc(100dvh - 180px));
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* 弹窗 portal 到 body,不在 .dsh-invest-home-root 的容器里:宽档要自己判。 */
+  container-type: inline-size;
+}
+
+/* 390 视口下弹窗正文只有 294px:主操作铺满整行,不要缩在左上角。 */
+@container (max-width: 320px) {
+  .dsh-invest-home-account-action {
+    align-self: stretch;
+    width: 100%;
+  }
 }
 
 .dsh-invest-home-account-text {

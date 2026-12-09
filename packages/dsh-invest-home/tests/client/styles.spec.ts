@@ -88,6 +88,15 @@ describe('样式表', () => {
     expect(coarse).toContain('width: 40px');
   });
 
+  it('账号弹窗自己判宽:390 视口下主操作铺满 294px 正文', () => {
+    // 弹窗 portal 到 body,不在 .dsh-invest-home-root 的容器里:不自己声明容器,
+    // 窄档规则永远命不中。
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-account-body\s*\{[^}]*container-type:\s*inline-size/);
+    expect(HOME_CSS).toMatch(
+      /@container \(max-width: 320px\) \{\s*\.dsh-invest-home-account-action\s*\{[^}]*align-self:\s*stretch[^}]*width:\s*100%/,
+    );
+  });
+
   it('主题令牌都带 fallback', () => {
     const bare = [...HOME_CSS.matchAll(/var\((--dsw-[a-z0-9-]+)\)/g)].map((match) => match[1]);
     expect(bare).toEqual([]);

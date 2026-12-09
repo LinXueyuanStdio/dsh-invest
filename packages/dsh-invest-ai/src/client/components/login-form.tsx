@@ -312,20 +312,7 @@ export function LoginForm(props: LoginFormProps): ReactElement {
             </button>
           </form>
         )}
-      {error === undefined ? null : <p className="dsh-invest-ai-error" role="status">{failureText(t, error)}</p>}
-      {isLogin && turnstile === null && webRegister !== undefined
-        ? (
-          <div className="dsh-invest-ai-dialog-register">
-            <p>
-              {t('login.noAccount')}{' '}
-              <a className="dsh-invest-ai-link" data-testid="token-plan-dialog-web-register" href={webRegister} target="_blank" rel="noreferrer">
-                {t('login.webRegister')}
-                <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
-              </a>
-            </p>
-          </div>
-        )
-        : null}
+      {error === undefined ? null : <p className="dsh-invest-ai-error" role="alert">{failureText(t, error)}</p>}
       {isLogin && turnstile === null && status.oauth.length > 0
         ? (
           <div className="dsh-invest-ai-dialog-alt">
@@ -338,6 +325,19 @@ export function LoginForm(props: LoginFormProps): ReactElement {
                 </button>
               ))}
             </div>
+          </div>
+        )
+        : null}
+      {isLogin && turnstile === null && webRegister !== undefined
+        ? (
+          <div className="dsh-invest-ai-dialog-register">
+            <p>
+              {t('login.noAccount')}{' '}
+              <a className="dsh-invest-ai-link" data-testid="token-plan-dialog-web-register" href={webRegister} target="_blank" rel="noreferrer">
+                {t('login.webRegister')}
+                <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
+              </a>
+            </p>
           </div>
         )
         : null}
