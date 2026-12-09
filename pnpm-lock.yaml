@@ -387,8 +387,8 @@ importers:
         specifier: ^18.3.1
         version: 18.3.7(@types/react@18.3.31)
       ccxt:
-        specifier: 4.5.90
-        version: 4.5.90
+        specifier: 4.5.96
+        version: 4.5.96
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
@@ -5713,8 +5713,8 @@ packages:
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
 
-  ccxt@4.5.90:
-    resolution: {integrity: sha512-gzHE4zuMxLT0PGLpbgn0qhYOGY7wZRDH/1zGuclXV2wicmTdCMFXbFGrdGEvZlljgkHft9EHyrKflBtj7/L2Tw==}
+  ccxt@4.5.96:
+    resolution: {integrity: sha512-3R4D4hhbvjgpituc1JwLwGWHABYK4h0v2RuQAAw9Xo0dNXTFOvioY6V2LhN07wfjie9defbMG5hJnCiWL8wysQ==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       protobufjs: ^7.5.3
@@ -7961,8 +7961,8 @@ packages:
   undici-types@6.21.0:
     resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
 
-  undici@7.29.1:
-    resolution: {integrity: sha512-RYONW2MeafgYlkVOKYKkA/Ag7BmXqgIWCa8t1m0JcxrQg9pI9lEqRhAOruOBCbAohOa/gkCF+iPi9hrgvTzu6Q==}
+  undici@7.30.2:
+    resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
     engines: {node: '>=20.18.1'}
 
   undici@8.14.0:
@@ -11913,13 +11913,13 @@ snapshots:
 
   ccount@2.0.1: {}
 
-  ccxt@4.5.90:
+  ccxt@4.5.96:
     dependencies:
       '@noble/curves': 2.2.0
       '@noble/hashes': 2.2.0
       '@scure/base': 2.2.0
       '@scure/starknet': 2.2.0
-      undici: 7.29.1
+      undici: 7.30.2
       ws: 8.21.0(bufferutil@4.1.0)
     optionalDependencies:
       bufferutil: 4.1.0
@@ -14459,7 +14459,7 @@ snapshots:
 
   undici-types@6.21.0: {}
 
-  undici@7.29.1: {}
+  undici@7.30.2: {}
 
   undici@8.14.0: {}
 

@@ -1,5 +1,5 @@
 /**
- * 真实 ccxt 的 104 所构造矩阵（**不联网**）。
+ * 真实 ccxt 的 105 所构造矩阵（**不联网**）。
  *
  * 前面的合同测试都用假 ccxt;这一条回答的是另一个问题:真的 ccxt 表里每个交易所
  * 能不能被我们实例化、读能力、造出 venue / 湖驱动 / 执行器工厂。构造函数不联网,
@@ -26,12 +26,12 @@ const http = async () => ({ status: 200, body: {} });
  */
 const MARKET_TYPE_PATTERN = /^(?:spot|(?:linear|inverse)-[a-z0-9]+)$/;
 
-describe('真实 ccxt 104 所矩阵', () => {
-  it('发现 104 个交易所,能力字段形状正确', async () => {
+describe('真实 ccxt 105 所矩阵', () => {
+  it('发现 105 个交易所,能力字段形状正确', async () => {
     const infos = await discoverExchanges();
-    expect(infos).toHaveLength(104);
+    expect(infos).toHaveLength(105);
     const ids = infos.map((info) => info.id);
-    expect(new Set(ids).size).toBe(104);
+    expect(new Set(ids).size).toBe(105);
     // curated 的公共身份是命名空间里的 venue id(`ccxt.<exchange>`),发现清单里
     // 出现的仍是上游交易所 id —— 用同一个反解析函数对回去。
     for (const curated of CURATED_IDS) {
@@ -152,7 +152,7 @@ describe('真实 ccxt 104 所矩阵', () => {
         }
       }
     }
-    expect(adapters).toBe(104);
+    expect(adapters).toBe(105);
     // 湖驱动只给「有 K 线且至少一个可注册市场」的交易所;其余是只有 settle 未知
     // 或 future / option 的交易所,按能力边界不注册。
     expect(drivers).toBeGreaterThan(60);
@@ -168,6 +168,6 @@ describe('真实 ccxt 104 所矩阵', () => {
         return count + ccxtExecutorMarkets(info).length * ccxtExecutorModes(info).length;
       }, 0),
     );
-    expect(factories).toBeGreaterThan(104);
+    expect(factories).toBeGreaterThan(105);
   }, 60_000);
 });
