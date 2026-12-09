@@ -88,9 +88,7 @@ export function klineShareStream(auth: Auth): StreamFacet {
         active.set(spec.key, spec);
       }
       if (active.size === 0) throw providerError('bad-args', 'KlineShare 连接没有 ticker/stock 订阅');
-      const socket: ConnectionSocket = await openSocket('wss://klineshare.cn/v1/realtime/ws', {
-        headers: { 'X-API-Key': apiKey },
-      });
+      const socket: ConnectionSocket = await openSocket(`wss://klineshare.cn/v1/realtime/ws?api_key=${encodeURIComponent(apiKey)}`);
       const output = framesOf();
       let opened = false;
       let closed = false;
