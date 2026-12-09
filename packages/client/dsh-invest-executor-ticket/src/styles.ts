@@ -450,6 +450,28 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-book-empty { flex: 1; display: grid; place-content: center; gap: 4px; padding: 18px 12px; text-align: center; }
 .dsh-invest-ticket-book-empty b { color: var(--tk-muted); font-size: 10.5px; font-weight: 600; }
 .dsh-invest-ticket-book-empty span { color: var(--tk-dim); font-size: 9px; line-height: 1.5; }
+.dsh-invest-ticket-market-rail { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dsh-invest-ticket-ticker {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--tk-line);
+  border-radius: 9px;
+  background: var(--tk-bg-2);
+}
+.dsh-invest-ticket-ticker-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
+.dsh-invest-ticket-ticker-head span { min-width: 0; overflow: hidden; color: var(--tk-dim); font-family: var(--tk-mono); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-ticket-ticker-head b { font-family: var(--tk-mono); font-size: 10px; font-weight: 600; }
+.dsh-invest-ticket-ticker-head b[data-tone="up"] { color: var(--dsh-invest-up, #d92d4a); }
+.dsh-invest-ticket-ticker-head b[data-tone="down"] { color: var(--dsh-invest-down, #079b62); }
+.dsh-invest-ticket-ticker-head b[data-tone="flat"] { color: var(--tk-dim); }
+.dsh-invest-ticket-ticker-last { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.dsh-invest-ticket-ticker-last span { color: var(--tk-dim); font-size: 9px; }
+.dsh-invest-ticket-ticker-last b { color: var(--tk-text); font-family: var(--tk-mono); font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.dsh-invest-ticket-ticker-pair { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 3px 6px; align-items: baseline; }
+.dsh-invest-ticket-ticker-pair span { color: var(--tk-dim); font-size: 9px; }
+.dsh-invest-ticket-ticker-pair b { color: var(--tk-muted); font-family: var(--tk-mono); font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
 .dsh-invest-ticket [data-ob-empty] { color: var(--tk-dim); }
 .dsh-invest-ticket [data-ob-loading] { color: var(--tk-dim); }
 @container (max-width: 560px) {

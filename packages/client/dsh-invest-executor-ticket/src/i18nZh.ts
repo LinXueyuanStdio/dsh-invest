@@ -116,6 +116,9 @@ export const DICT_ZH = {
   'executor.book.spreadPct': '价差 {spread} · {pct}',
   'executor.book.bid': '买 {pct}%',
   'executor.book.ask': '卖 {pct}%',
+  'executor.ticket.ticker.last': '最新',
+  'executor.ticket.ticker.bid': '买一',
+  'executor.ticket.ticker.ask': '卖一',
   'executor.ticket.openDetail': '打开标的详情',
 } as const;
 

@@ -28,6 +28,6 @@ export * from './number-format.ts';
 export * from './date-format.ts';
 export * from './order-book.ts';
 export * from './instrument-detail-button.tsx';
-export { OrderBook } from 'dsh-invest-executor-ticket';
+export { MarketRail, OrderBook } from 'dsh-invest-executor-ticket';
 export * from './session-tabs.ts';
 export * from './trade-sections.ts';

@@ -218,6 +218,15 @@ function mergeEquity(older: readonly EquityPoint[], recent: readonly EquityPoint
   return [...byAt.values()].sort((left, right) => left.at - right.at);
 }
 
+/** A 股 ETF 的深度/报价：上交所/深交所/Infoway 没有盘口通道时借腾讯同代码的行情面。 */
+function ashareMarketSourceOf(query: { readonly venue: string; readonly ticker: string; readonly market: string }): { venue: string; ticker: string } {
+  if (query.venue === 'sse' || query.venue === 'szse' || query.venue === 'infoway.cn'
+    || (query.venue === 'eastmoney' && query.market !== 'etf')) {
+    return { venue: 'tencent', ticker: query.ticker.replace(/\.(?:SH|SZ)$/i, '') };
+  }
+  return { venue: query.venue, ticker: query.ticker };
+}
+
 export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, locale }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
@@ -305,8 +314,8 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
   const [instruments, setInstruments] = useState<Readonly<Record<string, readonly TicketInstrument[]>>>({});
   const [executorInfos, setExecutorInfos] = useState<Readonly<Record<string, ExecutorInfo>>>({});
   /* 首屏快照与推送共用同一条查询；盘口随页面挂载，不需要按 instrument 重建。 */
-  const bookFeed = useMemo(() => createBookFeed(sharedMarketStream()), []);
-  const factsFeed = useMemo(() => createMarketFactsFeed(sharedMarketStream()), []);
+  const bookFeed = useMemo(() => createBookFeed(sharedMarketStream(), undefined, ashareMarketSourceOf), []);
+  const factsFeed = useMemo(() => createMarketFactsFeed(sharedMarketStream(), { sourceOf: ashareMarketSourceOf }), []);
 
   useEffect(() => {
     if (view === undefined) return;

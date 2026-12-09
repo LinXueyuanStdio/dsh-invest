@@ -97,6 +97,13 @@ test.describe('A 股 paper 真实数据', () => {
     const ticket = await openDockTicket(page);
     // 会话票据的标的入口是搜索弹窗；目录里有腾讯的真实标的。
     await pickTicketSymbol(page, '600022');
+    // 底部 dock 的右侧行情栏：盘口与 ticker 都走订阅，不是一次性快照。
+    const rail = ticket.locator('[data-ticket-market-rail]');
+    await expect(rail).toBeVisible({ timeout: 15_000 });
+    await expect(rail.locator('[data-ticket-ticker-last]')).not.toHaveText('—', { timeout: 30_000 });
+    await expect(rail.locator('[data-ob-asks]')).toBeVisible({ timeout: 30_000 });
+    await expect(rail.locator('[data-ob-bids]')).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath('ashare-market-rail.png'), fullPage: true });
     await ticket.locator('[data-ticket-type-option="market"]').click();
     await ticket.locator('[data-ticket-qty]').fill('100');
     const submit = ticket.locator('[data-ticket-submit]');

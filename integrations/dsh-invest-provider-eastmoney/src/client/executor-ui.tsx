@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
-import { InstrumentDetailButton, OrderBook, OrderCardFrame, PositionCardFrame, registerExecutorUi, useOrderBookFeed, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
+import { InstrumentDetailButton, MarketRail, OrderCardFrame, PositionCardFrame, registerExecutorUi, useOrderBookFeed, useTickerFeed, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
 
 const row: CSSProperties = { display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', minWidth: 0 };
 const strong: CSSProperties = { color: 'var(--dsw-alias-label-primary, #101827)', fontSize: 12, fontWeight: 600 };
@@ -60,6 +60,12 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
     ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
     ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
   });
+  const ticker = useTickerFeed({
+    venue: props.action.pluginId,
+    instrument,
+    market: props.executor.marketType,
+    ...(props.subscribeTicker === undefined ? {} : { subscribeTicker: props.subscribeTicker }),
+  });
   const lot = props.action.capabilities?.lotSize ?? 100;
   const qtyNumber = Number(qty);
   const priceNumber = Number(price);
@@ -80,7 +86,8 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
   const t1 = props.action.capabilities?.settlementDays === 1;
   const limitPct = props.action.capabilities?.priceLimitPct;
   return (
-    <div data-ticket data-executor-ui="eastmoney" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
+    <div data-ticket data-executor-ui="eastmoney" data-executor-ui-slot="ticket" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(176px, 210px)', alignItems: 'start', gap: 10 }}>
+      <div style={{ display: 'grid', gap: 6, minWidth: 0 }}>
       <EastmoneyHeader props={props} />
       <div style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
         <label style={{ ...field, flex: 1, minWidth: 0 }}>
@@ -129,7 +136,8 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
         onClick={() => { props.submit({ actionName: props.action.name, args: { instrument, side, type, qty, ...(type === 'limit' ? { price } : {}) } }); }}>
         {side === 'buy' ? '买入' : '卖出'} {instrument}
       </button>
-      <OrderBook t={props.t} levels={book.levels} loading={book.loading} priceUnit="CNY" quantityUnit="股" instrument={instrument} />
+      </div>
+      <MarketRail t={props.t} levels={book.levels} {...(ticker === undefined ? {} : { ticker })} loading={book.loading} priceUnit="CNY" quantityUnit="股" instrument={instrument} />
     </div>
   );
 }

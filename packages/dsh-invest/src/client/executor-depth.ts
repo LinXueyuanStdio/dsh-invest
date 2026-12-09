@@ -110,9 +110,19 @@ export type QuoteFallback = (query: {
   readonly market: string;
 }) => Promise<MarketFactTicker | undefined>;
 
+/** 行情源身份；A 股 ETF 的盘口/报价可能来自另一个有该通道的 provider。 */
+export interface MarketSource {
+  readonly venue: string;
+  readonly ticker: string;
+}
+
+export type MarketSourceOf = (query: { readonly venue: string; readonly ticker: string; readonly market: string }) => MarketSource;
+
 export interface MarketFactsOptions {
   /** 报价兜底；缺省打宿主的 `/router/quote`。 */
   readonly quote?: QuoteFallback;
+  /** 行情源映射；缺省同 venue/ticker。 */
+  readonly sourceOf?: MarketSourceOf;
   /** 首帧宽限：这段时间内推送没来就开始兜底轮询。 */
   readonly firstFrameTimeoutMs?: number;
   /** 兜底轮询间隔。 */
@@ -165,8 +175,11 @@ export function createMarketFactsFeed(
   const quote = options.quote ?? readRouterQuote;
   const firstFrameTimeoutMs = options.firstFrameTimeoutMs ?? QUOTE_FIRST_TIMEOUT_MS;
   const pollMs = options.pollMs ?? QUOTE_POLL_MS;
+  const sourceOf = (venue: string, ticker: string, market: string): MarketSource =>
+    options.sourceOf?.({ venue, ticker, market }) ?? { venue, ticker };
   return {
     subscribeTicker: (venue, instrument, market, onTick) => {
+      const source = sourceOf(venue, instrument, market);
       let stopped = false;
       let live = false;
       let timer: ReturnType<typeof setInterval> | undefined;
@@ -181,7 +194,7 @@ export function createMarketFactsFeed(
         timer = undefined;
       };
       const poll = async (): Promise<void> => {
-        const tick = await quote({ venue, ticker: instrument, market });
+        const tick = await quote({ venue: source.venue, ticker: source.ticker, market });
         if (!stopped && tick !== undefined) onTick(tick);
       };
       const startPolling = (): void => {
@@ -195,7 +208,7 @@ export function createMarketFactsFeed(
       };
       grace = setTimeout(startPolling, firstFrameTimeoutMs);
       const off = stream.subscribeTicker(
-        pushQueryOf(venue, instrument, market),
+        pushQueryOf(source.venue, source.ticker, market),
         (tick) => {
           live = true;
           stopPolling();
@@ -214,28 +227,38 @@ export function createMarketFactsFeed(
         off();
       };
     },
-    subscribeMarkPrice: (venue, instrument, market, onPrice) =>
-      stream.subscribeMarkPrice(
-        pushQueryOf(venue, instrument, market),
+    subscribeMarkPrice: (venue, instrument, market, onPrice) => {
+      const source = sourceOf(venue, instrument, market);
+      return stream.subscribeMarkPrice(
+        pushQueryOf(source.venue, source.ticker, market),
         (price) => onPrice({
           markPrice: price.markPrice,
           ...(price.indexPrice === undefined ? {} : { indexPrice: price.indexPrice }),
         }),
         () => { /* 同上 */ },
-      ),
-    subscribeFundingRate: (venue, instrument, market, onRate) =>
-      stream.subscribeFundingRate(
-        pushQueryOf(venue, instrument, market),
+      );
+    },
+    subscribeFundingRate: (venue, instrument, market, onRate) => {
+      const source = sourceOf(venue, instrument, market);
+      return stream.subscribeFundingRate(
+        pushQueryOf(source.venue, source.ticker, market),
         (rate) => onRate({
           fundingRate: rate.fundingRate,
           ...(rate.nextFundingTime === undefined ? {} : { nextFundingTime: rate.nextFundingTime }),
         }),
         () => { /* 同上 */ },
-      ),
+      );
+    },
   };
 }
 
-export function createBookFeed(stream: Pick<MarketStream, 'subscribeBook'>, firstFrameTimeoutMs = BOOK_FIRST_TIMEOUT_MS): BookFeed {
+export function createBookFeed(
+  stream: Pick<MarketStream, 'subscribeBook'>,
+  firstFrameTimeoutMs = BOOK_FIRST_TIMEOUT_MS,
+  sourceOf?: MarketSourceOf,
+): BookFeed {
+  const source = (venue: string, ticker: string, market: string): MarketSource =>
+    sourceOf?.({ venue, ticker, market }) ?? { venue, ticker };
   const loadBook = (venue: string, instrument: string, market: string): Promise<readonly OrderBookLevel[]> => new Promise((resolve) => {
     let settled = false;
     let off: (() => void) | undefined;
@@ -247,8 +270,9 @@ export function createBookFeed(stream: Pick<MarketStream, 'subscribeBook'>, firs
       if (timer !== undefined) clearTimeout(timer);
       resolve(levels);
     };
+    const data = source(venue, instrument, market);
     off = stream.subscribeBook(
-      bookQueryOf(venue, instrument, market),
+      bookQueryOf(data.venue, data.ticker, market),
       (book) => finish(depthLevelsOf(book)),
       () => finish([]),
     );
@@ -256,12 +280,14 @@ export function createBookFeed(stream: Pick<MarketStream, 'subscribeBook'>, firs
     timer = setTimeout(() => { finish([]); }, firstFrameTimeoutMs);
   });
 
-  const subscribeBook = (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) =>
-    stream.subscribeBook(
-      bookQueryOf(venue, instrument, market),
+  const subscribeBook = (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) => {
+    const data = source(venue, instrument, market);
+    return stream.subscribeBook(
+      bookQueryOf(data.venue, data.ticker, market),
       (book) => onLevels(depthLevelsOf(book)),
       () => { /* 保留上一份；Hub 会在同一 topic 上重连并回放 last */ },
     );
+  };
 
   return { loadBook, subscribeBook };
 }
