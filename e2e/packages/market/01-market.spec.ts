@@ -445,7 +445,7 @@ test.describe('US-17d 深色与窄栏', () => {
     const hero = panel.locator('.dsh-invest-market-hero');
     const trigger = panel.getByTestId('market-search-trigger');
     await expect(trigger).toBeVisible();
-    await expect(trigger).toContainText(/搜索代码或名称|Search code or name/);
+    await expect(trigger).toContainText(/输入代码或名称|Ticker or name/);
     // 搜索按钮在页头正中（含 8px 亚像素容差）。
     const heroBox = await hero.boundingBox();
     const triggerBox = await trigger.boundingBox();

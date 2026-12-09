@@ -11,8 +11,8 @@ export const DICT_ZH = {
   'nav.description': '全球资产、A 股指数、涨跌家数、成交额、分时、排行、板块热点与资讯',
 
   'page.title': '行情',
-  'search.open': '搜索标的',
-  'search.placeholder': '搜索代码或名称',
+  'search.open': '搜索',
+  'search.placeholder': '输入代码或名称',
   'layout.customize': '自定义布局',
   'settings.title': '行情设置',
   'settings.hint': '按当前分类开关模块。隐藏的模块不再订阅数据，也不发请求。',

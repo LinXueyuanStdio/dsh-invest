@@ -11,8 +11,8 @@ export const DICT_EN = {
   'nav.description': 'Global assets, A-share indices, breadth, turnover, intraday charts, movers, sectors and news',
 
   'page.title': 'Market',
-  'search.open': 'Search symbols',
-  'search.placeholder': 'Search code or name',
+  'search.open': 'Search',
+  'search.placeholder': 'Ticker or name',
   'layout.customize': 'Customize layout',
   'settings.title': 'Market settings',
   'settings.hint': 'Toggle modules for this category. Hidden modules stop subscribing and sending requests.',
