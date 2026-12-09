@@ -47,6 +47,18 @@ export const CAPITAL_FLOW_PARAMS = Object.freeze({ limit: 10 });
 /** 涨停池：12 行（总只数仍由载荷的 `count` 给）。 */
 export const LIMIT_UP_PARAMS = Object.freeze({ limit: 12 });
 
+/**
+ * 涨停四池：行数只要够画连板梯队就行（首板最多），计数与晋级率不依赖这个上限。
+ */
+export const LIMIT_POOLS_PARAMS = Object.freeze({ limit: 100 });
+
+/** 板块资金流：行业板块按今日主力净额排，48 个格子是一屏能读的热力网格。 */
+export const BOARD_FLOW_PARAMS = Object.freeze({
+  boardType: 'industry',
+  period: 'today',
+  limit: 48,
+});
+
 /** 龙虎榜：20 行（东财一页 50，取前 20 够看）。 */
 export const LHB_PARAMS = Object.freeze({ limit: 20 });
 

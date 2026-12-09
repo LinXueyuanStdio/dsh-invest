@@ -9,7 +9,7 @@
  */
 
 import type { ReactNode } from 'react';
-import { formatAmount, formatPct, formatPrice, toneOf } from '../../format.ts';
+import { formatAmount, formatPct, formatPrice, formatSigned, toneOf } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { IndexId, IndexQuote, TrendsPayload } from '../../market-data.ts';
 import { Sparkline } from '../sparkline.tsx';
@@ -36,6 +36,14 @@ export function IndexTile(props: {
   const tone = toneOf(quote?.changePct);
   const open = onOpen === undefined || quote === undefined || missing ? undefined : () => { onOpen(quote); };
   const className = `dsh-invest-market-index${missing ? ' is-unavailable' : ''}${open === undefined ? '' : ' is-clickable'}`;
+  const detail = quote === undefined
+    ? undefined
+    : t('index.ohlc', {
+      open: formatPrice(quote.open, locale),
+      high: formatPrice(quote.high, locale),
+      low: formatPrice(quote.low, locale),
+      prevClose: formatPrice(quote.previousClose, locale),
+    });
   const content = (
     <>
       <span className="dsh-invest-market-index-head">
@@ -46,6 +54,20 @@ export function IndexTile(props: {
       </span>
       <span className={`dsh-invest-market-index-price ${toneClass(tone)}`}>
         {quote === undefined ? '—' : formatPrice(quote.price, locale)}
+      </span>
+      <span className="dsh-invest-market-index-meta">
+        {quote === undefined ? (
+          <span className="dsh-invest-market-index-change">—</span>
+        ) : (
+          <>
+            <span className={`dsh-invest-market-index-change ${toneClass(tone)}`}>
+              {formatSigned(quote.change, locale)}
+            </span>
+            <span className="dsh-invest-market-index-amount" title={t('index.amount')}>
+              {formatAmount(quote.amount, locale)}
+            </span>
+          </>
+        )}
       </span>
       <span className="dsh-invest-market-index-spark">
         {missing ? (
@@ -69,7 +91,7 @@ export function IndexTile(props: {
   );
   if (open === undefined) {
     return (
-      <div className={className} title={missing ? t('state.unavailable') : undefined}>
+      <div className={className} title={detail ?? (missing ? t('state.unavailable') : undefined)}>
         {content}
       </div>
     );
@@ -79,6 +101,7 @@ export function IndexTile(props: {
       type="button"
       className={className}
       aria-label={t('instrument.open', { name: t(`index.${id}`) })}
+      title={detail}
       onClick={open}
     >
       {content}

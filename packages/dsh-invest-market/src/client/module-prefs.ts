@@ -54,6 +54,7 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
       modules: [
         { id: 'a.indices', titleKey: 'section.indices' },
         { id: 'a.pulse', titleKey: 'section.pulse' },
+        { id: 'a.sentiment', titleKey: 'section.sentiment' },
         { id: 'a.valuation', titleKey: 'section.valuation' },
         { id: 'a.capital', titleKey: 'section.capitalFlow' },
         { id: 'a.margin', titleKey: 'section.margin' },
@@ -64,6 +65,7 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
     titleKey: 'aShare.segment.sectors',
     groups: [{
       modules: [
+        { id: 'a.sector-heat', titleKey: 'section.sectorHeat' },
         { id: 'a.hotspots', titleKey: 'section.hotspots' },
         { id: 'a.hot-sectors', titleKey: 'section.hotSectors' },
       ],

@@ -71,6 +71,23 @@ export function formatPct(value: number): string {
 }
 
 /**
+ * 涨跌点数：带符号、千分位。
+ *
+ * 指数与报价格同时给「涨跌额」与「涨跌幅」：只看百分比时，一个 0.8% 的
+ * 三万点指数与 0.8% 的十元 ETF 看起来一样重，金额与点数是另一把尺子。
+ * @param value - 涨跌额。
+ * @param locale - `zh` / `en`。
+ * @returns 文本。
+ */
+export function formatSigned(value: number, locale: string): string {
+  const sign = value > 0 ? '+' : '';
+  return `${sign}${new Intl.NumberFormat(locale.startsWith('en') ? 'en-US' : 'zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value)}`;
+}
+
+/**
  * 成交额/资金额：中文用亿/万，英文用 B/M。
  * @param value - 元。
  * @param locale - `zh` / `en`。

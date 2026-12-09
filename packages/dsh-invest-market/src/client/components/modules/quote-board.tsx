@@ -10,7 +10,7 @@
  */
 
 import type { KeyboardEvent, ReactNode } from 'react';
-import { formatPct, formatPrice, toneOf } from '../../format.ts';
+import { formatPct, formatPrice, formatSigned, toneOf } from '../../format.ts';
 import type { DictKey, Translate } from '../../i18n.ts';
 import type { OverseasPayload, OverseasQuote } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
@@ -37,6 +37,14 @@ function QuoteCell(props: {
   const label = t(`quote.${id}` as DictKey);
   const tone = toneOf(quote?.changePct);
   const missing = quote === undefined;
+  const detail = quote === undefined
+    ? undefined
+    : t('quote.ohlc', {
+      open: quote.open === null ? '—' : formatPrice(quote.open, locale),
+      high: quote.high === null ? '—' : formatPrice(quote.high, locale),
+      low: quote.low === null ? '—' : formatPrice(quote.low, locale),
+      prevClose: quote.previousClose === null ? '—' : formatPrice(quote.previousClose, locale),
+    });
   const content = (
     <>
       <span className="dsh-invest-market-quote-name">{label}</span>
@@ -47,15 +55,20 @@ function QuoteCell(props: {
         {missing ? (
           <span className="dsh-invest-market-quote-pct">{t('state.unavailable')}</span>
         ) : (
-          <span className={`dsh-invest-market-quote-pct ${tone === 'up' ? 'is-up' : tone === 'down' ? 'is-down' : ''}`}>
-            {formatPct(quote.changePct)}
-          </span>
+          <>
+            <span className={`dsh-invest-market-quote-change${tone === 'up' ? ' is-up' : tone === 'down' ? ' is-down' : ''}`}>
+              {formatSigned(quote.change, locale)}
+            </span>
+            <span className={`dsh-invest-market-quote-pct ${tone === 'up' ? ' is-up' : tone === 'down' ? ' is-down' : ''}`}>
+              {formatPct(quote.changePct)}
+            </span>
+          </>
         )}
       </span>
     </>
   );
   if (onOpen === undefined) {
-    return <div className="dsh-invest-market-quote-item" data-quote-id={id}>{content}</div>;
+    return <div className="dsh-invest-market-quote-item" data-quote-id={id} title={detail}>{content}</div>;
   }
   return (
     <button
@@ -63,6 +76,7 @@ function QuoteCell(props: {
       className="dsh-invest-market-quote-item is-clickable"
       data-quote-id={id}
       aria-label={props.openLabel}
+      title={detail}
       onClick={onOpen}
       onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;

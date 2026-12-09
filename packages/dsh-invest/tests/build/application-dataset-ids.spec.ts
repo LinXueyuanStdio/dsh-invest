@@ -28,15 +28,15 @@ const SCAN_ROOTS = [
  * 每一项都必须是单源，或本身就是后端选源门面：
  *  - `eastmoney:stock-ownership` 是五段 bundle；股东户数段已由
  *    `instrument:shareholder-count` 场景负责，其余四段只有东财供。
+ *  - `eastmoney:limit-pools` / `eastmoney:board-flow` 是行情页的横截面增强，
+ *    只有东财提供同一口径，没有第二家可做场景回退。
  *  - `dsh-invest-home:layout` 是控制面。
  */
 const ALLOWED_DIRECT = new Set([
   'coingecko:global-stats',
-  'eastmoney:capital-flow',
+  'eastmoney:board-flow',
   'eastmoney:flash',
-  'eastmoney:headlines',
-  'eastmoney:hot-sectors',
-  'eastmoney:hotspots',
+  'eastmoney:limit-pools',
   'eastmoney:stock-fund-flow',
   'eastmoney:stock-ownership',
   'eastmoney:stock-research',
@@ -50,7 +50,6 @@ const ALLOWED_DIRECT = new Set([
   'sina:futures',
   'sina:option-chain',
   'tencent:quotes',
-  'tencent:turnover',
   // home 的单源控制面 / 快讯
   'dsh-invest-home:layout',
 ]);
