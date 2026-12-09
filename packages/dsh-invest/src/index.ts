@@ -3842,6 +3842,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   async function paperQuoteOf(root: string, query: PaperBarQuery): Promise<PaperQuote | undefined> {
     if (query.marketType !== 'stock' && query.marketType !== 'etf') return undefined;
+    const ashare = query.exchange === 'sh' || query.exchange === 'sz' || query.exchange === 'bj';
+    if (!ashare) return undefined;
     const ticker = query.ticker.trim();
     if (ticker === '') return undefined;
     const bare = ticker.replace(/^(?:sh|sz|bj)/i, '').replace(/\.(?:sh|sz|bj)$/i, '');
