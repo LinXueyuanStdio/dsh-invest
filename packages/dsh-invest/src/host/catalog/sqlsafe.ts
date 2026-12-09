@@ -7,7 +7,7 @@
  * @module dsh-invest/host/catalog/sqlsafe
  */
 
-import { Parser, type AST, type Limit, type Select } from 'node-sql-parser';
+import { Parser, type AST, type Limit, type Select } from 'node-sql-parser/build/sqlite';
 
 const parser = new Parser();
 const SQLITE = { database: 'sqlite' } as const;
