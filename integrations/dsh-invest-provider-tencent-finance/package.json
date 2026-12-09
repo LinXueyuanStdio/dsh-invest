@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-tencent-finance",
   "description": "沪深京 A 股、指数与 ETF 的目录、分钟至月 K 线、实时报价、盘口与分笔，以及港股日线，首页还带「成交趋势」卡；无需 API Key，免费；可选。 | Shanghai, Shenzhen and Beijing A-share, index and ETF catalogs, minute-to-month candles, live quotes, depth and ticks, plus Hong Kong daily bars and the turnover-trend card on the home page; no API key needed, free; optional.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

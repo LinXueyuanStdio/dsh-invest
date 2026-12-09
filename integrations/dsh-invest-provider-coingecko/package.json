@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-coingecko",
   "description": "代币简介、市场数据、相关链接、市值榜与全局统计，显示在标的详情；无需 API Key，免费；可选。 | Coin profiles, market data, links, market-cap rankings and global stats inside instrument details; no API key needed, free; optional.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
