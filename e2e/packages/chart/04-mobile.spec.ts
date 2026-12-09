@@ -254,6 +254,43 @@ test.describe('图表的手机 chrome', () => {
     for (const item of tablet.navItems) expect(item.h, item.id ?? 'item').toBeGreaterThanOrEqual(48);
     await page.screenshot({ path: testInfo.outputPath('chart-mobile-tablet.png') });
   });
+
+  test('390 下切换标的：行内加入自选先让位，标的名不被挤掉', async ({ page }, testInfo) => {
+    test.slow();
+    await openChartTabs(page);
+    const bar = page.locator('.vela-mobilebar');
+    await expect(bar).toBeVisible({ timeout: 20_000 });
+    // 点导航「图表」会把快捷浮层带出来；触屏上没有悬停，点画布空白处收起它。
+    const quickSwitch = page.locator('.dsh-invest-nav-popover');
+    if (await quickSwitch.count() > 0) {
+      const canvas = page.locator('.dsh-invest-chart-canvas');
+      const box = await canvas.boundingBox();
+      expect(box).not.toBeNull();
+      await page.mouse.click(box!.x + 40, box!.y + 40);
+      await expect(quickSwitch).toBeHidden({ timeout: 10_000 });
+    }
+    await bar.locator('.vela-mb-symbol').click();
+
+    const dialog = page.getByTestId('batch-dialog');
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    const row = dialog.locator('.dsh-invest-watchlist-add-row').first();
+    await expect(row).toBeVisible({ timeout: 60_000 });
+
+    // 名称吃满让出来的宽度：至少读得出十来个字，而不是只剩省略号。
+    const name = row.locator('.dsh-invest-watchlist-add-name');
+    await expect(name).toBeVisible();
+    await expect.poll(
+      () => name.evaluate((el) => el.getBoundingClientRect().width),
+      { timeout: 20_000 },
+    ).toBeGreaterThan(150);
+
+    // 行内加入自选还在 DOM 里，只是窄屏收起来；价格留着。
+    const save = row.locator('.dsh-invest-watchlist-add-save');
+    await expect(save).toHaveCount(1, { timeout: 20_000 });
+    await expect(save).toBeHidden();
+    await expect(row.locator('.dsh-invest-watchlist-add-price')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('chart-mobile-symbol-search.png') });
+  });
 });
 
 test.describe('图表的桌面回归', () => {
@@ -348,5 +385,16 @@ test.describe('图表的桌面回归', () => {
       await exit.click();
       await page.waitForTimeout(400);
     }
+
+    // 宽屏的搜索面板里行内加入自选仍在：收起只在窄档发生。
+    await page.locator('.vela-widget-symbol').first().click();
+    const picker = page.getByTestId('batch-dialog');
+    await expect(picker).toBeVisible({ timeout: 20_000 });
+    const save = picker.locator('.dsh-invest-watchlist-add-save').first();
+    await expect(save).toHaveCount(1, { timeout: 20_000 });
+    await expect(save).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('chart-desktop-symbol-search.png') });
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden({ timeout: 10_000 });
   });
 });

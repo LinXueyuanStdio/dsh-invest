@@ -19446,6 +19446,18 @@ const CSS = `
   .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-venue {
     min-height: 48px;
   }
+
+  /* 窄屏先让位给标的名:行内加入自选是快捷动作,整页里名字被挤掉更糟。 */
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-save {
+    display: none;
+  }
+}
+
+/* 再窄一档:迷你走势只是辅助,让位给名称与价格。 */
+@container (max-width: 480px) {
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-spark {
+    display: none;
+  }
 }
 
 .dsh-invest-watchlist-add-back {
