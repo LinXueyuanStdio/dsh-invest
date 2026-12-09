@@ -557,13 +557,20 @@ describe('分时横轴:开盘到收盘', () => {
     }));
   }
 
-  it('A 股报价带横轴:首点 0 分钟、整场 240 分钟', async () => {
+  it('A 股报价带每个点的时间与整场窗口', async () => {
     const { feed } = makeRuntime({ feed: makeFeed({ minuteOffsetMs: CN_OPEN_SHIFT }) });
     const source = createFeedQuoteSource({ feed, now: () => CN_NOW, clockOf: () => CN_CLOCK });
     const quote = (await source.quote({ scope, targets: ['tencent:600519'].map(target) }))[0]!;
     expect(quote.spark).toHaveLength(48);
-    // 09:30–10:17 只是整场的前 47 分钟,界面据此在右边留白。
-    expect(quote.sparkAxis).toEqual({ start: 0, minutes: 240 });
+    expect(quote.sparkTimes).toHaveLength(48);
+    expect(quote.sparkTimes?.[0]).toBe(Date.parse('2023-11-14T09:30:00+08:00'));
+    expect(quote.sparkTimes?.at(-1)).toBe(Date.parse('2023-11-14T10:17:00+08:00'));
+    expect(quote.sparkAxis).toEqual({
+      windows: [
+        [Date.parse('2023-11-14T09:30:00+08:00'), Date.parse('2023-11-14T11:30:00+08:00')],
+        [Date.parse('2023-11-14T13:00:00+08:00'), Date.parse('2023-11-14T15:00:00+08:00')],
+      ],
+    });
   });
 
   it('分钟线显式取当天交易时段,收盘后不会只剩下午', async () => {
@@ -583,25 +590,31 @@ describe('分时横轴:开盘到收盘', () => {
     const quote = (await createFeedQuoteSource({ feed, now: () => CN_NOW })
       .quote({ scope, targets: ['tencent:600519'].map(target) }))[0]!;
     expect(quote.sparkAxis).toBeUndefined();
+    expect(quote.sparkTimes).toBeUndefined();
   });
 
-  it('午后第一个点是 120 分钟处,不是 0', () => {
+  it('午后分时也带整场窗口,位置交给点的时间', () => {
+    const session = {
+      start: Date.parse('2026-12-09T09:30:00+08:00'),
+      end: Date.parse('2026-12-09T15:00:00+08:00'),
+    };
     const bars = barsFrom(Date.parse('2026-12-09T13:00:00+08:00'), 4);
-    expect(sparkAxisOf(CN_CLOCK, bars)).toEqual({ start: 120, minutes: 240 });
+    expect(sparkAxisOf(CN_CLOCK, session, bars)?.windows).toHaveLength(2);
   });
 
-  it('跨交易日的分时不带横轴,整段在盘外也不带', () => {
+  it('跨交易日、整段在盘外、没有场次时都不带横轴', () => {
+    const session = {
+      start: Date.parse('2026-12-09T09:30:00+08:00'),
+      end: Date.parse('2026-12-09T15:00:00+08:00'),
+    };
     const across = [
       ...barsFrom(Date.parse('2026-12-08T14:58:00+08:00'), 2),
       ...barsFrom(Date.parse('2026-12-09T09:30:00+08:00'), 2),
     ];
-    expect(sparkAxisOf(CN_CLOCK, across)).toBeUndefined();
+    expect(sparkAxisOf(CN_CLOCK, session, across)).toBeUndefined();
     const before = barsFrom(Date.parse('2026-12-09T08:00:00+08:00'), 4);
-    expect(sparkAxisOf(CN_CLOCK, before)).toBeUndefined();
-    expect(sparkAxisOf(undefined, barsFrom(Date.parse('2026-12-09T09:30:00+08:00'), 4))).toBeUndefined();
-    expect(sparkAxisOf({
-      timezone: 'UTC',
-      sessions: [{ open: '00:00', close: '24:00' }],
-    }, barsFrom(Date.parse('2026-12-09T09:30:00+08:00'), 4))).toBeUndefined();
+    expect(sparkAxisOf(CN_CLOCK, session, before)).toBeUndefined();
+    expect(sparkAxisOf(undefined, session, barsFrom(session.start, 4))).toBeUndefined();
+    expect(sparkAxisOf(CN_CLOCK, undefined, barsFrom(session.start, 4))).toBeUndefined();
   });
 });

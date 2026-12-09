@@ -29,10 +29,10 @@
 import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
-import { sessionAt } from '../feed/session.ts';
+import { openWindows, sessionAt } from '../feed/session.ts';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
-import { pointsOfBars, sessionTimelineOf, vwapOf } from '../../shared/invest/intraday.ts';
-import { velaSessionOf, type VenueClock } from '../../shared/venue-clock.ts';
+import { pointsOfBars, vwapOf } from '../../shared/invest/intraday.ts';
+import type { VenueClock } from '../../shared/venue-clock.ts';
 import type { CatalogHit, CatalogLookup } from '../../shared/invest/catalog.ts';
 import type {
   WatchlistQuote,
@@ -80,42 +80,31 @@ function tradingDayOf(time: number): number {
 }
 
 /**
- * 分时线的横轴:首个点距本场开盘的分钟数与本场连续竞价的分钟数。
+ * 分时线的横轴:本场的绝对交易窗口。
  *
- * 用交易时段算,午休压缩(A 股 09:30–11:30 + 13:00–15:00 = 240 分钟)。两个点
- * 落在同一分钟里(FX 类)或时段只有一段 24 小时时不给横轴 —— 那种线按点数铺满
- * 才是它本来的画法。跨交易日也一样:时间轴会往回跳,「从开盘到收盘」不成立。
+ * 只返回窗口,每个点的位置由客户端按 `sparkTimes` 里的真实时间落进去 ——
+ * 午休、收盘集合竞价、上游缺分钟都不会被「数点数」摊平。跨交易日或整段在
+ * 盘外时返回 undefined,那种线按点数铺满。
  * @param clock - 标的时钟。
+ * @param session - 当天(或最近一场)的交易时段,`sessionAt` 的结果。
  * @param bars - 当天的分钟线(升序)。
  * @returns 横轴;算不出来时 undefined。
  */
 export function sparkAxisOf(
   clock: VenueClock | undefined,
+  session: { readonly start: number; readonly end: number } | undefined,
   bars: readonly FeedBar[],
-): { readonly start: number; readonly minutes: number } | undefined {
-  if (clock === undefined || clock.sessions.length === 0 || bars.length < 2) return undefined;
-  if (velaSessionOf(clock).session === '24x7') return undefined;
-  const first = bars[0]!;
-  const last = bars[bars.length - 1]!;
-  const timeline = sessionTimelineOf(clock, {
-    points: bars.map((bar) => ({ time: bar.time, price: bar.close })),
-    session: { start: first.time, end: last.time, date: '' },
-  });
-  const minutes = timeline.totalMinutes;
-  if (!Number.isFinite(minutes) || minutes < 2 || timeline.x.length !== bars.length) return undefined;
-  /*
-   * 整段都落在开市之前(x 全是 0)或收市之后(x 全是 1)时没有位置可言:那不是
-   * 一根当天的分时线,按点数铺满反而是旧的、不骗人的画法。
-   */
-  const firstX = timeline.x[0]!;
-  const lastX = timeline.x[timeline.x.length - 1]!;
-  if (firstX >= 1 || lastX <= 0) return undefined;
-  for (let index = 1; index < timeline.x.length; index += 1) {
-    if (timeline.x[index]! < timeline.x[index - 1]!) return undefined;
+): { readonly windows: ReadonlyArray<readonly [number, number]> } | undefined {
+  if (clock === undefined || session === undefined || bars.length < 2) return undefined;
+  const windows = openWindows(clock, { from: session.start, to: session.end }, 'regular');
+  if (windows.length === 0) return undefined;
+  const first = bars[0]!.time;
+  const last = bars[bars.length - 1]!.time;
+  if (first < windows[0]![0] || last > windows[windows.length - 1]![1]) return undefined;
+  for (let index = 1; index < bars.length; index += 1) {
+    if (bars[index]!.time < bars[index - 1]!.time) return undefined;
   }
-  // 只留到 0.01 分钟:上游的分钟戳是整分,浮点误差不该进 wire。
-  const start = Math.round(timeline.x[0]! * minutes * 100) / 100;
-  return { start, minutes };
+  return { windows };
 }
 
 /**
@@ -418,10 +407,12 @@ async function quoteOf(
       : sparkRead.bars;
   const spark = sparkBars.map((bar) => bar.close);
   /*
-   * 横轴只对**当日 1 分钟线**成立:小时线退路的点距不是一分钟,跨日的线在时间轴
-   * 上会往回跳。两种情况都不带横轴,界面按点数铺满。
+   * 时间/横轴只对**当日 1 分钟线**成立:小时线退路的点距不是一分钟,跨日的线在
+   * 时间轴上会往回跳。两种情况都不带,界面按点数铺满。
    */
-  const sparkAxis = lastMinute === undefined ? undefined : sparkAxisOf(clock, sparkBars);
+  const sparkAxis = lastMinute === undefined ? undefined : sparkAxisOf(clock, session, sparkBars);
+  // 时间只在有交易时段时下传:没有窗口,客户端也无从定位。
+  const sparkTimes = sparkAxis === undefined ? undefined : sparkBars.map((bar) => bar.time);
   /*
    * 自选列的均价线：只在这一列真的来自 **1 分钟** bar 时给（小时线退路不给）。
    * VWAP 的定义与分时视图/详情页 tab 同一份 `vwapOf`。
@@ -470,6 +461,7 @@ async function quoteOf(
       : volume === undefined ? {} : { amount: volume * price }),
     ...(spark.length === 0 ? {} : { spark }),
     ...(sparkAverage === undefined ? {} : { sparkAverage }),
+    ...(sparkTimes === undefined || sparkTimes.length === 0 ? {} : { sparkTimes }),
     ...(sparkAxis === undefined ? {} : { sparkAxis }),
     providerId: FEED_QUOTE_SOURCE_ID,
     asOf,
