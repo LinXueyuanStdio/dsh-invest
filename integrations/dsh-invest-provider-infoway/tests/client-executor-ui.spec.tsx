@@ -41,6 +41,8 @@ it('renders the Infoway multi-market form', () => {
     expect(html).toContain('data-executor-ui="infoway"');
     expect(html).toContain('AAPL');
     expect(html).toContain('data-ticket-book');
+    expect(html).toContain('data-ticket-market-rail');
+    expect(html).toContain('data-ticket-ticker');
     expect(html).toContain('189.4');
   } finally {
     cleanup?.();
