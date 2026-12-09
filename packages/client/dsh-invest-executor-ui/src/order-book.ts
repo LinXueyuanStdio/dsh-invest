@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { OrderBookLevel } from './types.ts';
+import type { OrderBookLevel, TicketTicker } from './types.ts';
 
 /**
  * Provider ticket 的盘口数据接缝。
@@ -69,4 +69,42 @@ export function useOrderBookFeed(options: OrderBookFeedOptions): OrderBookFeedSt
 /** 只要档位的旧接缝；新代码用 `useOrderBookFeed` 才能区分「还没到」与「空盘口」。 */
 export function useOrderBook(options: OrderBookFeedOptions): readonly OrderBookLevel[] {
   return useOrderBookFeed(options).levels;
+}
+
+
+export interface TickerFeedOptions {
+  readonly venue: string;
+  readonly instrument: string;
+  readonly market?: string;
+  readonly subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: TicketTicker) => void) => () => void;
+}
+
+/** provider 票据的最新价/买卖一接缝；只订阅，不轮询。 */
+export function useTickerFeed(options: TickerFeedOptions): TicketTicker | undefined {
+  const { venue, instrument, market } = options;
+  const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
+  const subscribeRef = useRef(options.subscribeTicker);
+  useEffect(() => { subscribeRef.current = options.subscribeTicker; }, [options.subscribeTicker]);
+  useEffect(() => {
+    const subscribe = subscribeRef.current;
+    if (subscribe === undefined || instrument === '' || market === undefined || market === '') {
+      setTicker(undefined);
+      return undefined;
+    }
+    let alive = true;
+    let off: (() => void) | undefined;
+    try {
+      off = subscribe(venue, instrument, market, (next) => {
+        if (alive) setTicker(next);
+      });
+    } catch {
+      setTicker(undefined);
+      return undefined;
+    }
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, [venue, instrument, market]);
+  return ticker;
 }

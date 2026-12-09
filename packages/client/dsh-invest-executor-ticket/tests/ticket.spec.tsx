@@ -279,3 +279,30 @@ it('买卖按钮与提交色跟随宿主红涨绿跌/绿涨红跌', () => {
   expect(TICKET_CSS).toContain('.dsh-invest-ticket-side-sell[aria-pressed="true"] { background: color-mix(in srgb, var(--tk-down)');
   expect(TICKET_CSS).toContain('.dsh-invest-ticket[data-side="sell"] .dsh-invest-ticket-submit { background: var(--tk-down)');
 });
+
+it('renders the market rail and follows the ticker subscription', () => {
+  let emit: ((tick: { last?: number; bid?: number; ask?: number; changePct?: number }) => void) | undefined;
+  let off = false;
+  const view = mount(
+    <Ticket
+      model={ashare}
+      draft={createTicketDraft(ashare)}
+      market="stock"
+      book={[]}
+      subscribeTicker={(_venue, _instrument, _market, onTick) => {
+        emit = onTick;
+        return () => { off = true; };
+      }}
+      onChange={() => {}}
+      onSubmit={() => {}}
+    />,
+  );
+  act(() => { emit?.({ last: 12.3, bid: 12.29, ask: 12.31, changePct: 1.2 }); });
+  expect(view.query('[data-ticket-ticker-last]')?.textContent).toBe('12.3');
+  expect(view.query('[data-ticket-ticker-bid]')?.textContent).toBe('12.29');
+  expect(view.query('[data-ticket-ticker-ask]')?.textContent).toBe('12.31');
+  expect(view.query('[data-ticket-ticker-change]')?.textContent).toBe('+1.20%');
+  expect(view.query('[data-ticket-market-rail]')).not.toBeNull();
+  view.unmount();
+  expect(off).toBe(true);
+});

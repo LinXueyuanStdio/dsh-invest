@@ -4,7 +4,8 @@ import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import { createTicketDraft, ticketActionCall, type TicketDraft } from './call.ts';
 import { ashareQuantityRuleOf, type TicketModel } from './model.ts';
 import { validateTicket, type TicketInput } from './validate.ts';
-import { OrderBook, type OrderBookLevel } from './OrderBook.tsx';
+import type { OrderBookLevel } from './OrderBook.tsx';
+import { MarketRail, type TicketTicker } from './MarketRail.tsx';
 
 /** 盘口按 plugin + instrument 缓存:重挂/切回时先显示旧快照,再由刷新结果替换,避免空白一帧。 */
 const BOOK_CACHE_LIMIT = 32;
@@ -28,7 +29,7 @@ export interface TicketProps {
   readonly t?: Translate;
   readonly model: TicketModel;
   readonly draft: TicketDraft;
-  readonly book?: React.ComponentProps<typeof OrderBook>['levels'];
+  readonly book?: readonly OrderBookLevel[];
   readonly disabled?: boolean;
   onChange(next: TicketDraft): void;
   onSubmit(call: ActionCall): void;
@@ -44,6 +45,8 @@ export interface TicketProps {
   readonly loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   /** 盘口推送：首屏仍由 `loadBook` 负责，后续更新走这条订阅（通常是一条 WS）。 */
   readonly subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  /** 最新价/买卖一推送；右侧行情栏用它，不使用轮询。 */
+  readonly subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: TicketTicker) => void) => () => void;
   /** 本会话当前仓位（同标的）；只用于摘要，不参与下单校验。 */
   readonly position?: { readonly qty: string; readonly instrument: string; readonly sellable?: string };
   /** 账户可用现金（已扣挂单冻结）；由 session-ui 从 AccountView 传下来。 */
@@ -213,6 +216,7 @@ function OpenInstrumentButton({ t, instrument, onOpen }: { readonly t: Translate
 export function Ticket(props: TicketProps): ReactElement {
   const { t = LOCAL_TRANSLATE, model, draft, disabled, onChange, onSubmit } = props;
   const [loadedBook, setLoadedBook] = useState<{ readonly key: string; readonly levels: readonly OrderBookLevel[] } | undefined>(undefined);
+  const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
   const [touched, setTouched] = useState(false);
   const [picking, setPicking] = useState(false);
   const bookKey = `${model.pluginId}:${draft.instrument}`;
@@ -222,6 +226,7 @@ export function Ticket(props: TicketProps): ReactElement {
    */
   const loadBookRef = useRef(props.loadBook);
   const subscribeBookRef = useRef(props.subscribeBook);
+  const subscribeTickerRef = useRef(props.subscribeTicker);
   /** 订阅一旦推过快照，晚到的 HTTP 首屏不再覆盖它（避免慢请求把实时盘口打回旧值/空）。 */
   const liveBook = useRef(false);
   const hasLoader = props.loadBook !== undefined;
@@ -232,10 +237,12 @@ export function Ticket(props: TicketProps): ReactElement {
     props.onInstrumentChange?.(draft.instrument);
   }, [draft.instrument, props.onInstrumentChange]);
   const hasSubscriber = props.subscribeBook !== undefined;
+  const hasTickerSubscriber = props.subscribeTicker !== undefined;
   /** 没有市场身份（执行器已不在注册表）就不订盘口：不拿品种名去猜市场。 */
   const bookMarket = props.market === undefined || props.market === '' ? undefined : props.market;
   useEffect(() => { loadBookRef.current = props.loadBook; }, [props.loadBook]);
   useEffect(() => { subscribeBookRef.current = props.subscribeBook; }, [props.subscribeBook]);
+  useEffect(() => { subscribeTickerRef.current = props.subscribeTicker; }, [props.subscribeTicker]);
   useEffect(() => {
     const loader = loadBookRef.current;
     liveBook.current = false;
@@ -270,6 +277,27 @@ export function Ticket(props: TicketProps): ReactElement {
       off();
     };
   }, [bookKey, model.pluginId, draft.instrument, bookMarket, hasSubscriber]);
+  useEffect(() => {
+    const subscribe = subscribeTickerRef.current;
+    if (subscribe === undefined || bookMarket === undefined || draft.instrument === '') {
+      setTicker(undefined);
+      return undefined;
+    }
+    let alive = true;
+    let off: (() => void) | undefined;
+    try {
+      off = subscribe(model.pluginId, draft.instrument, bookMarket, (next) => {
+        if (alive) setTicker(next);
+      });
+    } catch {
+      setTicker(undefined);
+      return undefined;
+    }
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, [bookKey, model.pluginId, draft.instrument, bookMarket, hasTickerSubscriber]);
   /*
    * `props.book` 是调用方的首帧占位（session-ui 传的是空数组）。空数组不能当成
    * 「盘口就是空的」：那会在第一帧到达前就把空态画出来，而行情明明是通的。
@@ -287,6 +315,7 @@ export function Ticket(props: TicketProps): ReactElement {
   const bookInstrument = fallback !== undefined && book === fallback.levels ? fallback.instrument : draft.instrument;
   /* 有盘口接缝就一直画在那：没标/没市场/没数据只换里面的状态，面板本身不消失。 */
   const hasBookSeam = hasLoader || hasSubscriber || props.book !== undefined;
+  const hasMarketRail = hasBookSeam || hasTickerSubscriber;
   const waitingForBook = book === undefined && bookMarket !== undefined && draft.instrument !== '' && (hasLoader || hasSubscriber);
   const bookState = book !== undefined ? 'ready' : waitingForBook ? 'loading' : hasBookSeam ? 'empty' : 'none';
   /*
@@ -624,8 +653,8 @@ export function Ticket(props: TicketProps): ReactElement {
             </button>
           </div>
         </form>
-        {hasBookSeam ? (
-          <OrderBook t={t} levels={book ?? []} priceUnit={model.priceUnit} quantityUnit={unit} instrument={bookInstrument} loading={waitingForBook} />
+        {hasMarketRail ? (
+          <MarketRail t={t} levels={book ?? []} {...(ticker === undefined ? {} : { ticker })} priceUnit={model.priceUnit} quantityUnit={unit} instrument={bookInstrument} loading={waitingForBook} />
         ) : null}
       </div>
     </div>

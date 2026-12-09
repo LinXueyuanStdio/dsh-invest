@@ -1,5 +1,5 @@
 import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, ExecutorView, InstrumentRef, PositionView } from 'dsh-invest-executor-api';
-import { PositionCardFrame, resolveExecutorUi, type TicketIntent } from 'dsh-invest-executor-ui';
+import { PositionCardFrame, resolveExecutorUi, type TicketIntent, type TicketTicker } from 'dsh-invest-executor-ui';
 import { createTicketDraft, createTicketModel, resolveTicketVariant, Ticket, type OrderBookLevel, type TicketModel } from 'dsh-invest-executor-ticket';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
@@ -595,6 +595,7 @@ export function buildDockViews(input: {
               onSubmitTicket={input.onSubmitTicket}
               loadBook={input.loadBook}
               {...(input.subscribeBook === undefined ? {} : { subscribeBook: input.subscribeBook })}
+              {...(input.subscribeTicker === undefined ? {} : { subscribeTicker: input.subscribeTicker })}
               {...(account === undefined ? {} : {
                 ...((account.availableCash ?? account.cash) === undefined
                   ? {}
@@ -676,7 +677,7 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
   );
 }
 
-function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbol, onSubmitTicket, loadBook, subscribeBook, onInstrumentChange, onOpenInstrument }: {
+function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbol, onSubmitTicket, loadBook, subscribeBook, subscribeTicker, onInstrumentChange, onOpenInstrument }: {
   readonly t: Translate;
   readonly model: TicketModel;
   /** `executor.marketType`；老会话没有，Ticker 会退回 `model.kind`。 */
@@ -688,6 +689,7 @@ function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbo
   onSubmitTicket(call: ActionCall): void;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: TicketTicker) => void) => () => void;
   onInstrumentChange?(instrument: string): void;
   onOpenInstrument?(instrument: string): void;
 }): ReactElement {
@@ -740,6 +742,7 @@ function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbo
       onSubmit={onSubmitTicket}
       {...(loadBook === undefined ? {} : { loadBook })}
       {...(subscribeBook === undefined ? {} : { subscribeBook })}
+      {...(subscribeTicker === undefined ? {} : { subscribeTicker })}
       {...(onInstrumentChange === undefined ? {} : { onInstrumentChange })}
       {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
     />
