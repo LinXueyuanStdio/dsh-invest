@@ -51,7 +51,7 @@ async function openLauncher(page: import('@playwright/test').Page, name: string)
 /** 进到策略列表(旧平铺工作区上多一步「返回策略」)。 */
 async function openStrategyList(page: import('@playwright/test').Page): Promise<void> {
   await openTrading(page);
-  const legacy = page.locator('.dsh-invest-workspace-legacy-bar button');
+  const legacy = page.getByTestId('manage-back');
   if (await legacy.isVisible().catch(() => false)) await legacy.click();
   await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
 }

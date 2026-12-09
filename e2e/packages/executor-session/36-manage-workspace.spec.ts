@@ -36,8 +36,9 @@ test.describe('US-50 管理工作区', () => {
     const manage = page.getByTestId('manage-page');
     await expect(manage).toBeVisible({ timeout: 30_000 });
 
-    // 页面标题与汇总先回答这一页现在有什么。
+    // 页面标题与汇总先回答这一页现在有什么。返回按钮在页面头部，与标题同一行。
     await expect(manage.getByRole('heading', { name: /管理工作区|Manage workspace/i })).toBeVisible();
+    await expect(manage.locator('.dsh-invest-manage-head').getByTestId('manage-back')).toBeVisible();
     await expect(manage.locator('.dsh-invest-manage-summary')).toContainText(/个执行会话|executor session/i);
     await expect(manage.getByTestId('manage-new-strategy')).toBeVisible();
     await expect(manage.getByRole('heading', { name: /^(执行会话|Executor Sessions)$/ })).toBeVisible();
@@ -96,5 +97,10 @@ test.describe('US-50 管理工作区', () => {
     await shot(page, testInfo, 'manage-phone');
 
     await page.setViewportSize({ width: 1440, height: 900 });
+
+    // 头部返回按钮回到策略列表。
+    await manage.getByTestId('manage-back').click();
+    await expect(manage).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
   });
 });

@@ -11,7 +11,7 @@ import { createStrategyViaWizard, startPaperRun, unique } from './helpers.ts';
 test.describe('US-46 纸面盘', () => {
   test('起一个 paper 执行会话并看到它在跑', async ({ page }, testInfo) => {
     await openTrading(page);
-    const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
+    const legacyBack = page.getByTestId('manage-back');
     if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 30_000 });
 

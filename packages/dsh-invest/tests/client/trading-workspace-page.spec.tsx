@@ -530,7 +530,7 @@ describe('TradingWorkspacePage', () => {
     await flush(() => { (view.query('[data-testid="trading-manage-workspace"]') as HTMLButtonElement).click(); });
     expect(view.query('[data-testid="manage-page"]')).not.toBeNull();
     expect(view.query('[data-testid="session-create"]')).not.toBeNull();
-    await flush(() => { (view.query('.dsh-invest-workspace-legacy-bar button') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="manage-back"]') as HTMLButtonElement).click(); });
     await flush(() => {});
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
     view.unmount();

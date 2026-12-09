@@ -174,7 +174,7 @@ test.describe('US-MUX-7 执行会话断流续读', () => {
      * 不调 `enterTrading`：它内部那次 `nav.click` 是**一次性**的，reload 之后启动门会再弹，
      * 点击被遮罩拦截就 8s 超时。`ensureStrategyPage` 已经是"反复关门 + 重点导航"的版本。
      */
-    const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
+    const legacyBack = page.getByTestId('manage-back');
     if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
     await ensureStrategyPage(page);
     await expect(page.getByTestId(`strategy-row-${seeded.strategyId}`)).toBeVisible({ timeout: 20_000 });
