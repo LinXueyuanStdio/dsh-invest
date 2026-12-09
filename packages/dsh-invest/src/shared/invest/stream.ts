@@ -132,6 +132,9 @@ export interface StreamBalance {
 /** 一笔订单（统一形状；私有流）。 */
 export interface StreamOrder {
   readonly id?: string;
+  /** 会话账户通道的账户归属；交易所私有流没有这一层。 */
+  readonly executorId?: string;
+  readonly accountId?: string;
   readonly clientOrderId?: string;
   readonly symbol: string;
   readonly type?: string;
@@ -147,6 +150,9 @@ export interface StreamOrder {
 /** 一条持仓（统一形状；私有流）。 */
 export interface StreamPosition {
   readonly symbol: string;
+  /** 会话账户通道的账户归属；交易所私有流没有这一层。 */
+  readonly executorId?: string;
+  readonly accountId?: string;
   readonly side?: 'long' | 'short';
   readonly contracts?: number;
   readonly contractSize?: number;
@@ -161,6 +167,9 @@ export interface StreamPosition {
 /** 一笔私有成交（统一形状；`myTrades`）。 */
 export interface StreamMyTrade {
   readonly id?: string;
+  /** 会话账户通道的账户归属；交易所私有流没有这一层。 */
+  readonly executorId?: string;
+  readonly accountId?: string;
   readonly orderId?: string;
   readonly symbol: string;
   readonly side?: 'buy' | 'sell';

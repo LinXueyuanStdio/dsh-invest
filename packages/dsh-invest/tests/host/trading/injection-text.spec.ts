@@ -84,9 +84,9 @@ describe('账户通道正文', () => {
     const order = renderSubscriptionText(frame({
       kind: 'orders',
       key: {},
-      payload: { clientOrderId: 'c1', symbol: '600022', side: 'buy', amount: 100, filled: 100, price: 12, status: 'filled' },
+      payload: { clientOrderId: 'c1', symbol: '600022', side: 'buy', amount: 100, filled: 100, price: 12, status: 'filled', accountId: 'a1' },
     }));
-    expect(order.split('\n')[1]).toBe('600022 · 买入 · 数量 100 · 成交 100 · 价 12 · filled');
+    expect(order.split('\n')[1]).toBe('600022 · 买入 · 数量 100 · 成交 100 · 价 12 · filled · 账户 a1');
 
     const position = renderSubscriptionText(frame({
       kind: 'positions',
