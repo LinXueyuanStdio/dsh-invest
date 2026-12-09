@@ -2,7 +2,7 @@ import type { EgressPort } from 'dsh-invest';
 import { BASE_URL } from '../shared/descriptor.ts';
 import { providerError, type ProviderErrorCode } from './errors.ts';
 
-export function classifyStatus(status: number, message: string): ProviderErrorCode {
+export function classifyStatus(status: number): ProviderErrorCode {
   if (status === 401) return 'unauthorized';
   if (status === 403) return 'forbidden';
   if (status === 404) return 'not-covered';
@@ -24,7 +24,7 @@ export async function requestJson(
     headers: { accept: 'application/json', 'X-API-Key': apiKey },
   });
   if (response.status < 200 || response.status >= 300) {
-    throw providerError(classifyStatus(response.status, `KlineShare HTTP ${response.status}`), `KlineShare HTTP ${response.status}`);
+    throw providerError(classifyStatus(response.status), `KlineShare HTTP ${response.status}`);
   }
   const body = response.body;
   if (typeof body !== 'object' || body === null) {
@@ -33,7 +33,7 @@ export async function requestJson(
   const record = body as { readonly success?: unknown; readonly code?: unknown; readonly message?: unknown };
   if (record.success === false) {
     const code = typeof record.code === 'number' ? record.code : 0;
-    throw providerError(classifyStatus(code, String(record.message ?? '')), `KlineShare ${String(record.message ?? code)}`);
+    throw providerError(classifyStatus(code), `KlineShare ${String(record.message ?? code)}`);
   }
   return body;
 }
