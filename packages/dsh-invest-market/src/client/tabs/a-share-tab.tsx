@@ -133,7 +133,14 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: stockPrefs.enabled('a.lhb'), scene: true });
   const movers = useDataset<MoversPayload>(data, SCENE_A_SHARE_MOVERS, MOVERS_PARAMS, nonce, { enabled: stockPrefs.enabled('a.movers'), scene: true });
   const hotspots = useDataset<HotspotsPayload>(data, SCENE_MARKET_HOTSPOTS, HOTSPOTS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.hotspots'), scene: true });
-  const boardFlow = useDataset<BoardFlowPayload>(data, 'eastmoney:board-flow', BOARD_FLOW_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.sector-heat') });
+  /*
+   * 板块热力是 48 行的横截面，只在「板块」段真的被打开时才订阅：它是 push2 上最重
+   * 的一条，和指数 / 脉搏 / 资金 / 热点排在同一条配额上，提前订阅会让最后一条排到
+   * 8 秒的排队上限之外。切段时先出骨架，比首屏少一块数据更划算。
+   */
+  const boardFlow = useDataset<BoardFlowPayload>(data, 'eastmoney:board-flow', BOARD_FLOW_PARAMS, nonce, {
+    enabled: sectorPrefs.enabled('a.sector-heat') && segment === 'sectors',
+  });
   const hotSectors = useDataset<HotSectorsPayload>(data, SCENE_MARKET_HOT_SECTORS, HOT_SECTORS_PARAMS, nonce, { enabled: sectorPrefs.enabled('a.hot-sectors'), scene: true });
   const valuationEnabled = marketPrefs.enabled('a.valuation');
   const valuation300 = useDataset<IndexFundamentalPayload>(
@@ -156,7 +163,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const phase = resolveMarketPhase(isMarketStatus(reported) ? reported : undefined, now());
   const quiet = isQuietPhase(phase);
   const quietChip = phaseChip(t, phase);
-  const allEmpty = states.every((one) => one.status === 'empty');
+  // 未打开「板块」段时热力不订阅（loading），不能把它算成「整页有数据」。
+  const allEmpty = (segment === 'sectors' ? states : states.filter((one) => one !== boardFlow))
+    .every((one) => one.status === 'empty');
   /*
    * 估值是可选增强：没配理杏仁 Token 时三条都会失败，这时整段隐藏，而不是在 A 股页
    * 上摆三张「数据源暂时不可用」。有 Token 时先进 loading（骨架），再出数。

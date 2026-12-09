@@ -241,6 +241,18 @@ describe('AShareTab', () => {
     expect(sections).not.toContain('valuation');
   });
 
+  it('板块热力只在打开「板块」段时订阅：不抢首屏的 push2 配额', async () => {
+    const fake = framesData(frames());
+    mounted = mountAShare({ fake });
+    await flush();
+    expect(fake.callsOf('eastmoney:board-flow')).toBe(0);
+
+    const button = mounted.query('[data-segment="sectors"]') as HTMLElement;
+    await flush(() => { button.click(); });
+    expect(fake.callsOf('eastmoney:board-flow')).toBe(1);
+    expect(mounted.queryAll('.dsh-invest-market-heat-cell')).toHaveLength(2);
+  });
+
   it('切到「板块」：热力网格 + 两组板块榜', async () => {
     mounted = mountAShare();
     await flush();
