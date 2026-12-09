@@ -78,7 +78,7 @@ describe('market:fundamentals', () => {
     await settle();
 
     expect(fake.calls[0]).toEqual({
-      id: 'lixinger:company-fundamental',
+      id: 'instrument:company-fundamental',
       params: { market: 'cn', ticker: '600519' },
     });
     expect(mounted.text()).toContain('22.61');
@@ -124,7 +124,7 @@ describe('market:fundamentals', () => {
             { date: '2024-06-19', content: '末期息HKD 5.30' },
           ],
         },
-        'lixinger:company-equity-change': {
+        'instrument:company-equity-change': {
           market: 'cn',
           ticker: '600519',
           rows: [{ date: '2026-06-30', totalShares: 1250081601, changeReason: '定期报告' }],
@@ -156,7 +156,7 @@ describe('market:fundamentals', () => {
     mounted = mount(tab(hk.api, 'longbridge:700.HK'));
     await settle();
     expect(hk.calls[0]).toEqual({
-      id: 'lixinger:company-fundamental',
+      id: 'instrument:company-fundamental',
       params: { market: 'hk', ticker: '700' },
     });
 
@@ -164,7 +164,7 @@ describe('market:fundamentals', () => {
     mounted = mount(tab(us.api, 'fmp:stock:AAPL'));
     await settle();
     expect(us.calls[0]).toEqual({
-      id: 'lixinger:company-fundamental',
+      id: 'instrument:company-fundamental',
       params: { market: 'us', ticker: 'AAPL' },
     });
   });

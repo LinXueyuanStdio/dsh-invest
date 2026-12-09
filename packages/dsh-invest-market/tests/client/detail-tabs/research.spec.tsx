@@ -18,13 +18,15 @@ afterEach(() => {
 
 function fakeData(payload: unknown) {
   const calls: Array<{ id: string; params: unknown }> = [];
+  const subscribe = (id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) => {
+    calls.push({ id, params });
+    onStatus?.('live');
+    onData({ data: payload, asOf: 1 });
+    return () => {};
+  };
   const api = {
-    subscribe(id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
-      calls.push({ id, params });
-      onStatus?.('live');
-      onData({ data: payload, asOf: 1 });
-      return () => {};
-    },
+    subscribe,
+    scene: { subscribe, refresh: vi.fn(), peek: () => undefined },
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
@@ -47,7 +49,7 @@ describe('market:research', () => {
     });
     mounted = mount(tab(fake.api));
     await settle();
-    expect(fake.calls[0]?.id).toBe('eastmoney:stock-research');
+    expect(fake.calls[0]?.id).toBe('instrument:stock-research');
     expect(fake.calls[0]?.params).toMatchObject({ venue: 'tencent', ticker: '600519' });
     const link = mounted.query('a.dsh-invest-market-research-title') as HTMLAnchorElement | null;
     expect(link?.textContent).toBe('利润略超预期');

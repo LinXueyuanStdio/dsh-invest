@@ -64,13 +64,13 @@ function tab(data: InvestDataApi) {
 describe('market:ownership', () => {
   it('五段标题都在；单段 error/empty 各有文案', async () => {
     const fake = fakeData({
-      'eastmoney:stock-ownership': PAYLOAD,
+      'instrument:stock-ownership': PAYLOAD,
       'instrument:shareholder-count': HOLDERS,
     });
     mounted = mount(tab(fake.api));
     await settle();
-    expect(fake.calls[0]?.id).toBe('eastmoney:stock-ownership');
-    expect(fake.sceneCalls[0]).toMatchObject({
+    expect(fake.sceneCalls[0]?.id).toBe('instrument:stock-ownership');
+    expect(fake.sceneCalls[1]).toMatchObject({
       id: 'instrument:shareholder-count',
       params: { market: 'cn', venue: 'tencent', ticker: '600519' },
     });
