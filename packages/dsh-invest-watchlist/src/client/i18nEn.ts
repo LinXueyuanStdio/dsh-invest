@@ -190,7 +190,6 @@ export const DICT_EN = {
   'chrome.avg': 'Avg {pct}',
   'chrome.more': 'More',
   'chrome.export': 'Export JSON',
-  'chrome.reset': 'Reset watchlist…',
   'chrome.columns': 'Columns',
   'chrome.sort': 'Sort',
 
@@ -256,7 +255,6 @@ export const DICT_EN = {
   'notice.importTradingViewNoSources': 'Data sources are not ready yet, so exchange prefixes cannot be verified; nothing was imported.',
   'notice.importTradingViewFailed': 'Import failed; the watchlist was not changed.',
   'notice.noGroup': 'No group yet; create one in Watchlist settings first.',
-  'notice.reset': 'Watchlist reset',
   'notice.copied': 'Code copied',
   'notice.failed': 'Action failed: {message}',
   'notice.conflict': 'The watchlist changed elsewhere; reloaded.',

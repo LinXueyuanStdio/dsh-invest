@@ -7,7 +7,7 @@
  * FMP 免费订阅**没有盘中端点**(1 分钟/小时线一律 402),所以自选的最新价来自
  * 最近一根日线收盘。故事里只断言「有价、有涨跌幅、venue 是 fmp」。
  *
- * 需要 `FMP_API_KEY`。故事结束会重置自选,后续故事从干净状态开始。
+ * 需要 `FMP_API_KEY`。故事开始会把自选清空,不依赖前一个故事。
  *
  * @module e2e/integrations/dsh-invest-provider-fmp/02-watchlist
  */

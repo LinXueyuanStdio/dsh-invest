@@ -254,7 +254,6 @@ import { rowActionById, rowMenuEntries } from './row-menu.tsx';
 import {
   createRowActions,
   downloadJson,
-  emptyDocument,
   parseImportedDocument,
   pickJsonFile,
   pickTextFile,
@@ -1885,12 +1884,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     await applyTradingViewText(text, list);
   };
 
-  const reset = async (): Promise<void> => {
-    if (typeof globalThis.confirm === 'function' && !globalThis.confirm(t('chrome.reset'))) return;
-    const ok = await store.replace(emptyDocument(Date.now(), t('tab.title')));
-    if (ok) notify(t('notice.reset'));
-  };
-
   const selectItem = (itemId: string): void => {
     store.select(itemId);
     const item = viewItems.find((one) => one.id === itemId)
@@ -2457,7 +2450,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     { id: 'rowmode', label: t('rowMode.rowMode'), submenu: rowModeMenuEntries },
     { id: 'filter', label: t('filter.title'), submenu: filterMenuEntries },
     { id: 'export', label: t('chrome.export') },
-    { id: 'reset', label: t('chrome.reset') },
   ];
   const runMoreAction = (id: string): void => {
     setMoreOpen(false);
@@ -2480,8 +2472,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       return;
     }
     if (id === 'favorites') { setFilter((current) => ({ ...current, favoritesOnly: !current.favoritesOnly })); return; }
-    if (id === 'export') { exportDocument(); return; }
-    if (id === 'reset') void reset();
+    if (id === 'export') exportDocument();
   };
 
   /*
