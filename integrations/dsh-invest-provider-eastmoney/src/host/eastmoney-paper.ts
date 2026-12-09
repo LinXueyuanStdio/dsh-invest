@@ -176,7 +176,12 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
       t1: true,
       priceLimitBps: 1_000,
       priceLimitBpsOf: (ref, name, listedAt) => priceLimitBpsOf(ref.code, name, listedAt, options.now?.() ?? Date.now()),
-      missingBar: 'reject',
+      /*
+       * 与腾讯/沪深/Infoway 同一口径：没有新鲜 bar 时市价单按委托里的参考价成交。
+       * 参考价是票据/调用方给的真实报价；东财 K 线被限流时「一律拒单」会让纸面
+       * 交易在冷却期整体不可用，而行情面本身仍是真实数据。
+       */
+      missingBar: 'reference',
       instrumentErrorLabel: 'eastmoney-paper-instrument-invalid',
       fee: {
         commissionBps: EASTMONEY_PAPER_FEES.commissionBps,

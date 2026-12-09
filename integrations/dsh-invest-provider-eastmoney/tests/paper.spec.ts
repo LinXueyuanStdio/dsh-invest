@@ -231,9 +231,12 @@ describe('卖出、印花税与 T+1', () => {
 });
 
 describe('撮合：只认湖里的那根 bar', () => {
-  it('市价单按收盘价成交，没有 bar 就报 history-not-installed（绝不编价）', async () => {
+  it('市价单按收盘价成交；没有 bar 时按委托参考价，没有参考价才拒', async () => {
     const { executor } = executorOf({}, { at: NOW });
-    await expect(executor.place(marketIntent('buy', 100), ACCOUNT))
+    const fill = await executor.place(marketIntent('buy', 100), ACCOUNT);
+    expect(fill.price).toBe(BAR.close);
+    const missing: OrderIntent = { ...marketIntent('buy', 100), referencePrice: undefined } as unknown as OrderIntent;
+    await expect(executor.place(missing, ACCOUNT))
       .rejects.toMatchObject({ code: 'not-covered', message: 'history-not-installed' });
   });
 
