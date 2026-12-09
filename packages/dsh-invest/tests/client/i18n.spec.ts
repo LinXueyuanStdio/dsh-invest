@@ -51,7 +51,10 @@ function tradingApi(): TradingApi {
       return {
         accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: [{ venue: 'binance', ticker: 'BTC/USDT' }] }, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
         strategies: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: Date.UTC(2026, 9, 19) }] },
-        executorSessions: [executorSession],
+        sessionSummaries: [{
+          executorSessionId: 'r1', strategyId: 'main', status: 'running', title: 'Executor Session 1',
+          mode: 'backtest', riskRuleId: 'full-access', createdAt: 2, startedAt: Date.UTC(2026, 9, 19, 8, 2),
+        }],
       } as never;
     },
     async readExecutorSessionSummaries() {

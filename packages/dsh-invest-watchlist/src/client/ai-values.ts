@@ -81,7 +81,7 @@ export function useAiValues(options: AiValuesOptions): AiValues {
   }, []);
 
   const load = useCallback(async (quiet: boolean): Promise<void> => {
-    const { api: target, scopeKey: scope, groupId: group } = current.current;
+    const { api: target, groupId: group } = current.current;
     if (target === undefined || group === undefined) return;
     if (!quiet) setStatus('loading');
     const result = await target.values(group);
