@@ -36,6 +36,11 @@ import {
   type InvestDetailsCatalog,
   type ProfileDocument,
 } from '../../shared/detail.ts';
+import {
+  optionalText,
+  recordOf,
+  requiredText,
+} from '../actions/inputs.ts';
 import type { ActionRegistry } from '../actions/registry.ts';
 import type { DetailService } from './service.ts';
 
@@ -47,35 +52,6 @@ interface BusinessFailure {
   readonly ok: false;
   readonly code: string;
   readonly message: string;
-}
-
-/** 参数是普通对象。 */
-function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined;
-}
-
-/** 一个必填字符串参数(去空白、限长)。 */
-function requiredText(args: unknown, key: string): string {
-  const value = recordOf(args)?.[key];
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw codedError('bad-args', `${key} 必须是非空字符串`);
-  }
-  const text = value.trim();
-  if (text.length > 128) throw codedError('bad-args', `${key} 不能超过 128 个字符`);
-  return text;
-}
-
-/** 一个可选字符串参数(去空白、限长)。 */
-function optionalText(args: unknown, key: string): string | undefined {
-  const value = recordOf(args)?.[key];
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string') throw codedError('bad-args', `${key} 必须是字符串`);
-  const text = value.trim();
-  if (text === '') return undefined;
-  if (text.length > 128) throw codedError('bad-args', `${key} 不能超过 128 个字符`);
-  return text;
 }
 
 /** section。 */

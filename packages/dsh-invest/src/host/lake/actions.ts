@@ -12,7 +12,7 @@
 
 import { codedError, type ActionRunContext, type InvestAction } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
-import type { HttpRequestLike } from './http.ts';
+import { callInMemoryRoute, type InMemoryReply } from '../actions/in-memory-route.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './routes.ts';
 import type { AttemptRecord } from './attempts.ts';
 import type { IntentView } from './projections.ts';
@@ -24,54 +24,19 @@ import { describeError } from '../../shared/errors.ts';
 /** 动作拿湖依赖的方式；湖未启动时返回 undefined。 */
 export type LakeDepsFor = () => LakeRouteDeps | undefined;
 
-interface Reply {
-  readonly status: number;
-  readonly body: Record<string, unknown>;
-}
+type Reply = InMemoryReply;
 
-/** 内存里的路由调用：不经过网络，也不伪造 HTTP 语义之外的东西。 */
-async function call(
+/** 与页面/HTTP 共用同一条命令路径：把湖的路由处理器接到内存适配器上。 */
+function call(
   deps: LakeRouteDeps,
   method: 'GET' | 'POST' | 'DELETE',
   path: string,
   body?: Record<string, unknown>,
 ): Promise<Reply> {
-  const payload = body === undefined ? undefined : JSON.stringify(body);
-  const request: HttpRequestLike = {
-    method,
-    url: path,
-    on(event, listener) {
-      if (event === 'data' && payload !== undefined) queueMicrotask(() => { listener(payload); });
-      if (event === 'end') queueMicrotask(() => { listener(); });
-    },
-  };
-  let status = 200;
-  let raw = '';
-  let done: ((value: Reply) => void) | undefined;
-  const finished = new Promise<Reply>((resolve) => { done = resolve; });
-  const response = {
-    get statusCode() { return status; },
-    set statusCode(value: number) { status = value; },
-    setHeader() { /* 内存适配器不关心响应头 */ },
-    end(value?: string) {
-      raw = value ?? '';
-      done?.({ status, body: parseJson(raw) });
-    },
-  };
-  const route = path.split('?')[0] ?? path;
-  const handled = await handleLakeRoute(request, response as never, route, deps);
-  if (!handled) throw codedError('not-implemented', `湖没有处理这条路由：${path}`);
-  return finished;
-}
-
-function parseJson(raw: string): Record<string, unknown> {
-  if (raw === '') return {};
-  try {
-    const value = JSON.parse(raw) as unknown;
-    return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
+  return callInMemoryRoute(
+    (req, res, route) => handleLakeRoute(req, res, route, deps),
+    { method, path, ...(body === undefined ? {} : { body }), owner: '湖' },
+  );
 }
 
 /** HTTP 状态折成动作失败码；消息原样保留，agent 不需要猜。 */

@@ -135,6 +135,7 @@ import {
 import { createRuntimeSources } from './host/sources/runtime.ts';
 import { createMergedDetailRegistry } from './host/detail/merged.ts';
 import { registerDetailActions } from './host/detail/actions.ts';
+import { registerCatalogActions } from './host/catalog/actions.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
 import { createDetailDatasets } from './host/detail/datasets.ts';
 import { createExecutorDatasets } from './host/trading/executor-datasets.ts';
@@ -6130,6 +6131,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     service,
     ...(typeof hints.workspace === 'string' ? { workspace: hints.workspace } : {}),
   });
+  /*
+   * 目录也进动作面:agent 找标的、看覆盖、显式刷新不必去点搜索面板。
+   * 刷新按调用方会话的工作区取出站面(代理/凭据/退避),与页面发起的刷新一致。
+   */
+  ctx.effect(() => registerCatalogActions(hostActions, (context) => ({
+    service,
+    ...(context?.cwd === undefined ? {} : { workspace: context.cwd }),
+  })), 'dsh-invest: catalog actions');
   openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };
     try {

@@ -519,11 +519,11 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   );
   // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  // 十五条 effect:交易动作、详情动作、设置动作、图表文档动作、回测动作、invest 运行时、
+  // 十六条 effect:交易动作、详情动作、目录动作、设置动作、图表文档动作、回测动作、invest 运行时、
   // provider 配置注册表、invest Hub、dataset hub/reader、scene 账本、实盘 detach 动作、
   // 消息中心、最后那条清理链(其余两条随宿主服务到位/缺席增减)。
-  check(cleanups.length === 15 && typeof cleanups[0] === 'function',
-    'apply 登记了清理函数(交易/详情/设置/图表/回测/实盘动作 + invest 运行时 + 路由内部 + 最后那条)', String(cleanups.length));
+  check(cleanups.length === 16 && typeof cleanups[0] === 'function',
+    'apply 登记了清理函数(交易/详情/目录/设置/图表/回测/实盘动作 + invest 运行时 + 路由内部 + 最后那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
     JSON.stringify(appliedHealth?.storage));
@@ -637,8 +637,8 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
       return { dispose() {} };
     },
   });
-  // Hub + dataset hub/reader + scene 账本 + provider 配置 + 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 消息中心 + 最后那条清理链。
-  check(cleanups.length === 15, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  // Hub + dataset hub/reader + scene 账本 + provider 配置 + 交易动作 + 详情动作 + 目录动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 消息中心 + 最后那条清理链。
+  check(cleanups.length === 16, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));
