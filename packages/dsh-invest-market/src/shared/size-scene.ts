@@ -73,5 +73,6 @@ export const SIZE_STYLE_SCENES: readonly SceneDeclaration[] = [
     validate: validateSizeStyle,
     order: ['tencent:size-style', 'eastmoney:size-style'],
     minIntervalMs: 10_000,
+    budgetMs: 5_000,
   },
 ];

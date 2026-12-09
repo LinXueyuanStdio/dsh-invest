@@ -63,5 +63,7 @@ export const LIMIT_UP_REVIEW_SCENES: readonly SceneDeclaration[] = [
     validate: validateLimitUpReview,
     order: ['eastmoney:limit-pools'],
     minIntervalMs: 60_000,
+    // 涨停四池一次取回，按最慢的池子算预算。
+    budgetMs: 8_000,
   },
 ];

@@ -68,6 +68,21 @@ function futuresFrame(): Record<string, unknown> {
   };
 }
 
+/** 跨资产六格。 */
+function crossAssetFrames(): Record<string, unknown> {
+  const quote = (id: string, price: number, previousClose: number, change: number) => ({
+    id, price, previousClose, change, changePct: (change / previousClose) * 100, marketTime: '2026-12-08',
+  });
+  return {
+    'market:cross-asset:vix': quote('vix', 18.23, 17.8, 0.43),
+    'market:cross-asset:dxy': quote('dxy', 99.12, 98.9, 0.22),
+    'market:cross-asset:us10y': quote('us10y', 4.12, 4.09, 0.03),
+    'market:cross-asset:wti': quote('wti', 68.4, 69.1, -0.7),
+    'market:cross-asset:brent': quote('brent', 72.3, 72.9, -0.6),
+    'market:cross-asset:gold': quote('gold', 3795.42, 3796.6, -1.18),
+  };
+}
+
 /** 一帧资讯。 */
 function newsFrame(): Record<string, unknown> {
   return {
@@ -98,6 +113,7 @@ function mountGlobal(options: {
 } = {}): Mounted {
   const props: MarketTabProps = {
     data: options.data ?? framesData({
+      ...crossAssetFrames(),
       'market:world-indices': worldFrame(),
       'market:futures': futuresFrame(),
       'market:headlines': newsFrame(),
@@ -119,6 +135,18 @@ function mountGlobal(options: {
 }
 
 describe('GlobalTab', () => {
+  it('跨资产条在首位：六格各自出数，10Y 按收益率显示', async () => {
+    mounted = mountGlobal();
+    await flush();
+    const strip = mounted.query('section[data-section="cross-asset"]');
+    expect(strip?.querySelectorAll('.dsh-invest-market-cross-asset-cell')).toHaveLength(6);
+    expect(strip?.textContent).toContain('VIX');
+    expect(strip?.textContent).toContain('18.23');
+    expect(strip?.textContent).toContain('4.12%');
+    expect(strip?.textContent).toContain('+0.03pp');
+    expect(strip?.textContent).toContain('COMEX gold');
+  });
+
   it('三个区域各三格：亚太 / 欧非中东 / 美洲', async () => {
     mounted = mountGlobal();
     await flush();

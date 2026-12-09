@@ -44,12 +44,18 @@ import {
   SCENE_LIMIT_POOLS,
   SCENE_SECTOR_FLOW,
 } from '../../shared/surface-scenes.ts';
+import { SCENE_DISTRIBUTION } from '../../shared/distribution-scene.ts';
+import { SCENE_SIZE_STYLE } from '../../shared/size-scene.ts';
+import { SCENE_LIMIT_UP_REVIEW } from '../../shared/limit-up-review-scene.ts';
 import { INDEX_TICKERS } from '../instrument-link.ts';
 import { isMarketStatus, isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
 import type { DictKey } from '../i18n.ts';
 import type {
   BoardFlowPayload,
   CapitalFlowPayload,
+  DistributionPayload,
+  LimitUpReviewPayload,
+  SizeStylePayload,
   IndexFundamentalPayload,
   HotSectorsPayload,
   IndexId,
@@ -73,6 +79,9 @@ import { HotspotsGrid } from '../components/modules/hotspots.tsx';
 import { IndexBoard } from '../components/modules/index-board.tsx';
 import { LhbBoard } from '../components/modules/lhb.tsx';
 import { LimitSentimentBoard } from '../components/modules/limit-sentiment.tsx';
+import { LimitReviewBoard } from '../components/modules/limit-review.tsx';
+import { DistributionBoard } from '../components/modules/distribution.tsx';
+import { SizeStyleBoard } from '../components/modules/size-style.tsx';
 import { SectorHeatmap } from '../components/modules/sector-heat.tsx';
 import { MarginBoard } from '../components/modules/margin.tsx';
 import { LimitUpBoard } from '../components/modules/limit-up.tsx';
@@ -140,6 +149,19 @@ export function AShareTab(props: MarketTabProps): ReactNode {
     enabled: marketPrefs.enabled('a.sentiment'),
     scene: true,
   });
+  const distribution = useDataset<DistributionPayload>(data, SCENE_DISTRIBUTION, undefined, nonce, {
+    enabled: marketPrefs.enabled('a.distribution'),
+    scene: true,
+  });
+  const sizeStyle = useDataset<SizeStylePayload>(data, SCENE_SIZE_STYLE, undefined, nonce, {
+    enabled: marketPrefs.enabled('a.size-style'),
+    scene: true,
+  });
+  // 与「涨跌停情绪」共用同一次涨停四池读取（同 dataset + 同参数由宿主去重）。
+  const limitReview = useDataset<LimitUpReviewPayload>(data, SCENE_LIMIT_UP_REVIEW, LIMIT_POOLS_PARAMS, nonce, {
+    enabled: marketPrefs.enabled('a.limit-review'),
+    scene: true,
+  });
   const margin = useDataset<MarginPayload>(data, SCENE_MARGIN, MARGIN_PARAMS, nonce, { enabled: marketPrefs.enabled('a.margin'), scene: true });
   const limitUp = useDataset<LimitUpPayload>(data, SCENE_LIMIT_UP, LIMIT_UP_PARAMS, nonce, { enabled: stockPrefs.enabled('a.limit-up'), scene: true });
   const lhb = useDataset<LhbPayload>(data, SCENE_LHB, LHB_PARAMS, nonce, { enabled: stockPrefs.enabled('a.lhb'), scene: true });
@@ -167,8 +189,8 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   );
 
   const states = [
-    indices, trends, breadth, turnover, capital, sentiment, limitUp, movers, hotspots,
-    hotSectors, boardFlow, valuation300, valuation50, valuation500,
+    indices, trends, breadth, turnover, capital, sentiment, distribution, sizeStyle, limitReview,
+    limitUp, movers, hotspots, hotSectors, boardFlow, valuation300, valuation50, valuation500,
   ] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
@@ -310,6 +332,40 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </Section>
           </ModuleSlot>
 
+          {hiddenByConfiguration(distribution) ? null : (
+          <ModuleSlot prefs={marketPrefs} id="a.distribution">
+          <Section
+            kind="distribution"
+            title={t('section.distribution')}
+            chips={chipsFor(distribution)}
+            retry={retryActionOf(t, distribution)}
+          >
+            <SectionBody state={distribution} t={t} closed={quiet} skeleton={<SkeletonRows rows={2} />}>
+              {(value) => (
+                <DistributionBoard value={value} t={t} locale={locale} closed={quiet} />
+              )}
+            </SectionBody>
+          </Section>
+          </ModuleSlot>
+          )}
+
+          {hiddenByConfiguration(sizeStyle) ? null : (
+          <ModuleSlot prefs={marketPrefs} id="a.size-style">
+          <Section
+            kind="size-style"
+            title={t('section.sizeStyle')}
+            chips={chipsFor(sizeStyle)}
+            retry={retryActionOf(t, sizeStyle)}
+          >
+            <SectionBody state={sizeStyle} t={t} closed={quiet} skeleton={<SkeletonRows rows={1} />}>
+              {(value) => (
+                <SizeStyleBoard value={value} t={t} locale={locale} closed={quiet} />
+              )}
+            </SectionBody>
+          </Section>
+          </ModuleSlot>
+          )}
+
           {hiddenByConfiguration(sentiment) ? null : (
           <ModuleSlot prefs={marketPrefs} id="a.sentiment">
           <Section
@@ -321,6 +377,23 @@ export function AShareTab(props: MarketTabProps): ReactNode {
             <SectionBody state={sentiment} t={t} closed={quiet} skeleton={<SkeletonRows rows={2} />}>
               {(value) => (
                 <LimitSentimentBoard value={value} t={t} locale={locale} closed={quiet} />
+              )}
+            </SectionBody>
+          </Section>
+          </ModuleSlot>
+          )}
+
+          {hiddenByConfiguration(limitReview) ? null : (
+          <ModuleSlot prefs={marketPrefs} id="a.limit-review">
+          <Section
+            kind="limit-review"
+            title={t('section.limitReview')}
+            chips={chipsFor(limitReview)}
+            retry={retryActionOf(t, limitReview)}
+          >
+            <SectionBody state={limitReview} t={t} closed={quiet} skeleton={<SkeletonRows rows={2} />}>
+              {(value) => (
+                <LimitReviewBoard value={value} t={t} locale={locale} closed={quiet} />
               )}
             </SectionBody>
           </Section>

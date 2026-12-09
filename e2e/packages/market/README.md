@@ -2,9 +2,9 @@
 
 | 故事 | 用户轨迹 | 关键断言 | 截图 |
 |---|---|---|---|
-| US-17 | 打开投资 tab → 点导航「行情」 | 十个分类 tab、默认「全球」；九格指数（三区域）+ 八格股指期货，至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png`、`market-news.png` |
+| US-17 | 打开投资 tab → 点导航「行情」 | 十个分类 tab、默认「全球」；跨资产条六格 + 九格指数（三区域）+ 八格股指期货，至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png`、`market-news.png` |
 | US-17（页头） | 看行情页页头，点搜索按钮；滚到全球页底部点「自定义布局」 | 搜索按钮在页头正中（≤8px），右侧没有更新时间/刷新/设置图标；点开核心 symbol search 弹窗；每个有模块的分类页底部只有一个「自定义布局」，打开本页设置 | `market-hero-search.png`、`market-search-dialog.png`、`market-layout-footer.png`、`market-layout-dialog.png` |
-| US-17（A 股） | 点「A 股」→ 依次点「大盘/板块/个股」 | 三段各有自己的分区：大盘（指数/脉搏/涨跌停/资金）、板块（板块热力/热点/热门板块）、个股（涨停池/排行）；指数价有数字；三段各截一张 | `market-a-share.png`、`market-capital.png`、`market-sectors.png`、`market-limit-up.png`、`market-movers.png` |
+| US-17（A 股） | 点「A 股」→ 依次点「大盘/板块/个股」 | 三段各有自己的分区：大盘（指数/脉搏/涨跌分布 13 档/大小盘四格/涨跌停/昨日涨停/资金）、板块（板块热力/热点/热门板块）、个股（涨停池/排行）；指数价有数字；三段各截一张 | `market-a-share.png`、`market-limit-review.png`、`market-capital.png`、`market-sectors.png`、`market-limit-up.png`、`market-movers.png` |
 | US-17（手势） | 在翻页区拖拽 / 触控板横滑 / 键盘 Home | 三种手势都能切 tab；触控板一次手势只翻一页 | — |
 | US-17（粘滞视差） | 520px 矮视口 → A 股「个股」段滚动 | 分类条贴根顶（≤1px）；`data-scrolled=true`；页头 `transform≠none` 且 `opacity<0.2` | `market-scrolled.png` |
 | US-17h | 打开全球页：侧栏 → 全屏 → 1920 → 900 → 390 | 「全球指数」九格铺满：侧栏每块区域一行三格且右边缘到报价板边缘；全屏三块区域并排成三栏、栏内横排；超宽仍是三栏；中宽回到上下叠；手机上仍是一行三格且价格不被省略号截断；每种宽度都无横向溢出 | `global-indices-sidebar.png`、`global-indices-wide.png`、`global-wide.png`、`global-ultra-wide.png`、`global-medium.png`、`global-phone.png` |

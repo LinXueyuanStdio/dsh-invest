@@ -83,4 +83,6 @@ export const CROSS_ASSET_SCENES: readonly SceneDeclaration[] = ASSETS.map((asset
   title: scenePath('global', { zh: `跨资产条 · ${asset.title.zh}`, en: `Cross-asset · ${asset.title.en}` }),
   validate: (data: unknown) => validateQuote(asset.id, data),
   order: asset.order,
+  // VIX 要拉三份 Cboe CSV、10Y 要拉 H.15，2s 默认预算不够。
+  budgetMs: 8_000,
 }));

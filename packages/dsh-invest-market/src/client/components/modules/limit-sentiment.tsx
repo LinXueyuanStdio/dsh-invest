@@ -54,7 +54,6 @@ export function LimitSentimentBoard(props: {
   const down = Number.isFinite(value.limitDown?.count) ? value.limitDown.count : 0;
   const broken = Number.isFinite(value.broken?.count) ? value.broken.count : 0;
   const yesterday = Number.isFinite(value.yesterday?.count) ? value.yesterday.count : 0;
-  const promoted = Number.isFinite(value.yesterday?.promoted) ? value.yesterday.promoted : 0;
   const sentiment = value.sentiment;
   const total = up + down + broken;
   if (total === 0 && yesterday === 0) return <EmptyState t={t} closed={closed} />;
@@ -125,12 +124,6 @@ export function LimitSentimentBoard(props: {
       )}
 
       <div className="dsh-invest-market-sentiment-foot">
-        <span>{t('sentiment.yesterday', { count: formatCount(yesterday, locale) })}</span>
-        <span>
-          {t('sentiment.promoted', { count: formatCount(promoted, locale) })}
-          {' · '}
-          {t('sentiment.promotion', { pct: ratioText(sentiment?.promotionPct) })}
-        </span>
         <span>{t('sentiment.brokenCount', { count: formatCount(broken, locale) })}</span>
       </div>
     </div>
