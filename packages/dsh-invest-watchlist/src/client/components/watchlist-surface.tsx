@@ -100,7 +100,7 @@ import type {
   WatchlistItem,
   WatchlistQuote,
 } from 'dsh-invest/client/service';
-import { WATCHLIST_DYNAMIC_PAGE, WATCHLIST_WINDOW_ID } from '../constants.ts';
+import { WATCHLIST_DYNAMIC_PAGE } from '../constants.ts';
 import { clearDynamicPageFace, setDynamicPageFace } from '../dynamic-page.tsx';
 
 /** 「添加标的」打开时需要的自选侧数据；每次渲染刷新，供页面/弹窗重画。 */
@@ -1891,22 +1891,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     if (ok) notify(t('notice.reset'));
   };
 
-  const openWorkbench = (): void => {
-    try {
-      /*
-       * 用**全局**作用域:核心的窗口层挂在 `shell.overlay` 上画全局窗口;会话窗口
-       * 的承载面是核心自己的 tab 正文,本插件的 tab 不渲染窗口层。全局窗口在最小化
-       * 以下的所有用例里都可见,也与 `instrumentAware: false` 的窗口语义一致。
-       */
-      props.invest?.openWindow(
-        { typeId: WATCHLIST_WINDOW_ID },
-        { kind: 'global', workspaceId: null, sessionId: null },
-      );
-    } catch {
-      /* 核心没有这个窗口类型:按钮只在 features 声明时显示,这里只兜异常 */
-    }
-  };
-
   const selectItem = (itemId: string): void => {
     store.select(itemId);
     const item = viewItems.find((one) => one.id === itemId)
@@ -2468,20 +2452,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 子菜单展开在「更多」自己的位置上,不依赖被收起的触发按钮的 rect。
    */
   const moreMenuEntries: MenuEntry[] = [
-    ...(props.invest?.features.includes('windowType') === true
-      ? [{ id: 'open-window', label: t('chrome.openWindow') }]
-      : []),
     { id: 'columns', label: t('chrome.columns') },
     ...(aiColumns.length === 0 ? [] : [{ id: 'ai-refresh-all', label: t('aiRefresh.menu') }]),
     { id: 'rowmode', label: t('rowMode.rowMode'), submenu: rowModeMenuEntries },
     { id: 'filter', label: t('filter.title'), submenu: filterMenuEntries },
-    { id: 'import', label: t('chrome.import') },
     { id: 'export', label: t('chrome.export') },
     { id: 'reset', label: t('chrome.reset') },
   ];
   const runMoreAction = (id: string): void => {
     setMoreOpen(false);
-    if (id === 'open-window') { openWorkbench(); return; }
     if (id === 'columns') { openSettings(); return; }
     if (id === 'ai-refresh-all') { setAiRefreshAllOpen(true); return; }
     // 子菜单的行模式/筛选选项(数据菜单不持有回调,统一在这里分派)。
@@ -2501,7 +2480,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       return;
     }
     if (id === 'favorites') { setFilter((current) => ({ ...current, favoritesOnly: !current.favoritesOnly })); return; }
-    if (id === 'import') { void importDocument(); return; }
     if (id === 'export') { exportDocument(); return; }
     if (id === 'reset') void reset();
   };

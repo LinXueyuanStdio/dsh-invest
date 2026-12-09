@@ -8,7 +8,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { addSymbol, clickRow, clickRowIn, dataRowCount, openWatchlist, resetWatchlist, seedWatchlist, surface } from '../../support/watchlist.ts';
+import { addSymbol, clickRow, clickRowIn, dataRowCount, openWatchlist, openWatchlistWindow, resetWatchlist, seedWatchlist, surface } from '../../support/watchlist.ts';
 import { openChart } from '../../support/trading.ts';
 
 /** 在最后一个自选面里执行添加（工作台窗口打开时它会排在 tab 后面）。 */
@@ -89,9 +89,7 @@ test.describe('US-14 标的详情主从布局', () => {
   test('工作台窗口：分隔条拖动改变宽度', async ({ page }, testInfo) => {
     await openWatchlist(page);
     await resetWatchlist(page);
-    await surface(page).getByRole('button', { name: /更多|More/ }).click();
-    await page.getByRole('menuitem', { name: /在投资工作台打开|Open in invest workbench/ }).click();
-    await expect(page.getByTestId('watchlist-surface')).toHaveCount(2, { timeout: 15_000 });
+    await openWatchlistWindow(page);
 
     await addInLastSurface(page, 'BTCUSDT');
     await addInLastSurface(page, 'ETHUSDT');

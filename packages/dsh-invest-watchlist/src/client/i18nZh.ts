@@ -189,8 +189,6 @@ export const DICT_ZH = {
 
   'chrome.avg': '均 {pct}',
   'chrome.more': '更多',
-  'chrome.openWindow': '在投资工作台打开',
-  'chrome.import': '导入 JSON…',
   'chrome.export': '导出 JSON',
   'chrome.reset': '重置自选…',
   'chrome.columns': '列',
