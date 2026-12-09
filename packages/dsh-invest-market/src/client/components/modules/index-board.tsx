@@ -48,12 +48,14 @@ export function IndexTile(props: {
     <>
       <span className="dsh-invest-market-index-head">
         <span className="dsh-invest-market-index-name">{t(`index.${id}`)}</span>
+      </span>
+      <span className="dsh-invest-market-index-quote">
+        <span className={`dsh-invest-market-index-price ${toneClass(tone)}`}>
+          {quote === undefined ? '—' : formatPrice(quote.price, locale)}
+        </span>
         <span className={`dsh-invest-market-index-pct ${toneClass(tone)}`}>
           {quote === undefined ? '—' : formatPct(quote.changePct)}
         </span>
-      </span>
-      <span className={`dsh-invest-market-index-price ${toneClass(tone)}`}>
-        {quote === undefined ? '—' : formatPrice(quote.price, locale)}
       </span>
       <span className="dsh-invest-market-index-meta">
         {quote === undefined ? (
