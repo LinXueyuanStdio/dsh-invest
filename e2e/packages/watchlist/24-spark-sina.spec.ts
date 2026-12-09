@@ -6,7 +6,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { openChart } from '../../support/trading.ts';
-import { cellColors, clickRowIndex, gridLayout, openWatchlist, seedWatchlist, surface, watchlistDocument } from '../../support/watchlist.ts';
+import { cellColors, clickRowIndex, gridLayout, openWatchlist, rowTexts, seedWatchlist, surface, watchlistDocument } from '../../support/watchlist.ts';
 
 test.describe('US-30 自选分时列 · A 股真实联网（新浪）', () => {
   test.beforeEach(async ({ page }) => {
@@ -25,6 +25,11 @@ test.describe('US-30 自选分时列 · A 股真实联网（新浪）', () => {
     const document = await watchlistDocument(page);
     const items = (document['items'] ?? []) as ReadonlyArray<{ venue?: string; ticker?: string }>;
     expect(items.some((item) => item.venue === 'sina.cn' && item.ticker === 'sh600519')).toBe(true);
+    // 先等报价真的到了(涨跌幅带 %):否则走势格可能还是占位符,截图证明不了线。
+    await expect.poll(async () => (await rowTexts(page)).join(' '), {
+      timeout: 90_000,
+      intervals: [1_000, 2_000, 5_000],
+    }).toContain('%');
     await clickRowIndex(page, 0);
     await expect.poll(async () => cellColors(page, 'dsh-invest-watchlist:spark', 0), {
       timeout: 90_000,

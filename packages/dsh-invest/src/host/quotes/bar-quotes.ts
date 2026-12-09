@@ -29,6 +29,7 @@
 import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
+import { sessionAt } from '../feed/session.ts';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import { pointsOfBars, sessionTimelineOf, vwapOf } from '../../shared/invest/intraday.ts';
 import { velaSessionOf, type VenueClock } from '../../shared/venue-clock.ts';
@@ -358,8 +359,18 @@ async function quoteOf(
    * 30 天 + `DAILY_LIMIT` 见文件头的常量注释。
    */
   const today = Math.floor(fetchedAt / DAY) * DAY;
+  /*
+   * 分钟线要显式给「本场」窗口:缺省窗口是 `to - limit` 分钟,A 股收盘后只剩
+   * 250 分钟,上午整段被截掉,走势会从 10:50 才开始。有时钟就按当天的交易时段
+   * 取;没有时钟(24/7)保持缺省窗口。港美的整场比 250 分钟长,limit 跟着放宽。
+   */
+  const session = clock === undefined ? undefined : sessionAt(clock, fetchedAt);
+  const minuteWindow = session === undefined ? undefined : { from: session.start, to: session.end };
+  const minuteLimit = session === undefined
+    ? SPARK_MINUTE_BARS
+    : Math.max(SPARK_MINUTE_BARS, Math.ceil((session.end - session.start) / 60_000) + 2);
   const [minuteRead, dailyRead, displayName] = await Promise.all([
-    readBars(feed, parsed, MINUTE, SPARK_MINUTE_BARS, '分钟线', warn, undefined, MINUTE_TTL_MS),
+    readBars(feed, parsed, MINUTE, minuteLimit, '分钟线', warn, minuteWindow, MINUTE_TTL_MS),
     readBars(feed, parsed, DAILY, DAILY_LIMIT, '日线', warn, {
       from: today - DAILY_LOOKBACK_DAYS * DAY,
       to: today + DAY,

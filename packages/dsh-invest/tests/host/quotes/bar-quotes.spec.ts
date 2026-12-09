@@ -566,6 +566,18 @@ describe('分时横轴:开盘到收盘', () => {
     expect(quote.sparkAxis).toEqual({ start: 0, minutes: 240 });
   });
 
+  it('分钟线显式取当天交易时段,收盘后不会只剩下午', async () => {
+    const calls: FeedQuery[] = [];
+    const { feed } = makeRuntime({ feed: makeFeed({ calls, minuteOffsetMs: CN_OPEN_SHIFT }) });
+    const source = createFeedQuoteSource({ feed, now: () => CN_NOW, clockOf: () => CN_CLOCK });
+    await source.quote({ scope, targets: ['tencent:600519'].map(target) });
+    const minute = calls.find((query) => query.timeframe === '1')!;
+    expect(minute.from).toBe(Date.parse('2023-11-14T09:30:00+08:00'));
+    expect(minute.to).toBe(Date.parse('2023-11-14T15:00:00+08:00'));
+    // 整场 330 分钟(含午休)比 250 长,limit 跟着放宽,否则上午仍会被截掉。
+    expect(minute.limit).toBe(332);
+  });
+
   it('没有时钟就不带横轴(24/7 市场按点数铺满)', async () => {
     const { feed } = makeRuntime({ feed: makeFeed({ minuteOffsetMs: CN_OPEN_SHIFT }) });
     const quote = (await createFeedQuoteSource({ feed, now: () => CN_NOW })
