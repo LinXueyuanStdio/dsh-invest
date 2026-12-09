@@ -582,7 +582,7 @@ export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): Tr
     marketType: options.marketType,
     settleCurrency: 'CNY',
     rules: {
-      missingBar: 'reference',
+      missingBar: options.venue === 'infoway.cn' ? 'reject' : 'reference',
       instrumentErrorLabel: 'infoway-paper-instrument-invalid',
       lotSize: quantityStep,
       t1: true,

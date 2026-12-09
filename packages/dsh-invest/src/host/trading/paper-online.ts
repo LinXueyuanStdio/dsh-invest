@@ -18,6 +18,39 @@ import { normalizeVenueClock, type VenueClock } from '../../shared/venue-clock.t
 import { auctionAt, nextOpenAt, openWindows, sessionAt } from '../../shared/venue-session.ts';
 import type { PaperBar, PaperBarQuery, PaperInstrument, PaperInstrumentQuery, PaperMarketRef, PaperMarketSession } from './executors.ts';
 
+/** 实时报价；paper 的 bar 数据面拿不到时用它合成一根只含现价的 bar。 */
+export interface PaperQuote {
+  readonly price: number;
+  readonly at: number;
+  readonly prevClose?: number;
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+}
+
+/**
+ * 用实时报价补 paper bar：保留已有 bar 的 OHLC（日线的高低仍可用于限价穿越），
+ * 收盘价与时刻换成报价。报价比 bar 新不足一分钟时保留 bar，避免 1m 撮合被
+ * quote 的轮询延迟搅乱。
+ */
+export function paperBarFromQuote(bar: PaperBar | undefined, quote: PaperQuote): PaperBar {
+  if (bar !== undefined && bar.at >= quote.at - 60_000) {
+    return {
+      ...bar,
+      ...(bar.prevClose === undefined && quote.prevClose !== undefined ? { prevClose: quote.prevClose } : {}),
+    };
+  }
+  const prevClose = quote.prevClose ?? bar?.prevClose;
+  return {
+    at: quote.at,
+    open: bar?.open ?? quote.open ?? quote.price,
+    high: bar?.high ?? quote.high ?? quote.price,
+    low: bar?.low ?? quote.low ?? quote.price,
+    close: quote.price,
+    ...(prevClose === undefined ? {} : { prevClose }),
+  };
+}
+
 /** 上一交易日收盘价缓存；同一交易日内不重复读日线。按 feed 实例隔离，换设置就重算。 */
 const PREV_CLOSE_CACHE = new WeakMap<PaperOnlineFeed, Map<string, number>>();
 const PREV_CLOSE_CACHE_LIMIT = 512;

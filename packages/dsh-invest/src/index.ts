@@ -196,7 +196,7 @@ import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
 import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { paperLakeSymbolsOf } from './host/trading/paper-symbol.ts';
-import { mergePaperInstrument, onlinePaperBarOf, onlinePaperInstrumentOf, onlinePaperSessionOf } from './host/trading/paper-online.ts';
+import { mergePaperInstrument, onlinePaperBarOf, onlinePaperInstrumentOf, onlinePaperSessionOf, paperBarFromQuote, type PaperQuote } from './host/trading/paper-online.ts';
 import { SESSION_SIGNALS_DATASET_ID } from './shared/invest/session.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
@@ -3836,17 +3836,70 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   }
 
+  /**
+   * paper 的实时报价：先问同一个 venue 的 quote 切面，再问覆盖 A 股/ETF 的
+   * 报价源。很多 ETF 的日线执行器没有分钟 bar，但 quote 面是实时的。
+   */
+  async function paperQuoteOf(root: string, query: PaperBarQuery): Promise<PaperQuote | undefined> {
+    if (query.marketType !== 'stock' && query.marketType !== 'etf') return undefined;
+    const ticker = query.ticker.trim();
+    if (ticker === '') return undefined;
+    const bare = ticker.replace(/^(?:sh|sz|bj)/i, '').replace(/\.(?:sh|sz|bj)$/i, '');
+    const candidates: Array<{ venue: string; ticker: string; market: string }> = [];
+    const add = (venue: string, value: string): void => {
+      if (value === '' || candidates.some((one) => one.venue === venue)) return;
+      candidates.push({ venue, ticker: value, market: query.marketType });
+    };
+    const quoteVenue = query.venue.startsWith('tencent.')
+      ? 'tencent'
+      : query.venue.startsWith('eastmoney.') ? 'eastmoney' : query.venue;
+    if (quoteVenue === 'tencent' || quoteVenue === 'eastmoney') {
+      add(quoteVenue, ticker);
+      add(quoteVenue === 'tencent' ? 'eastmoney' : 'tencent', bare);
+    } else {
+      // SSE/SZSE/Infoway 自己没有 quote 切面；先问有 A 股实时报价的源。
+      add('eastmoney', bare);
+      add('tencent', bare);
+      add(quoteVenue, ticker);
+    }
+    for (const candidate of candidates) {
+      try {
+        const result = await quoteService.readRows([candidate], {
+          workspace: root,
+          fields: ['open', 'high', 'low'],
+        });
+        if (!result.ok) continue;
+        const row = result.quotes[0];
+        if (row === undefined || !Number.isFinite(row.price) || row.price <= 0) continue;
+        return {
+          price: row.price,
+          at: Number.isFinite(row.asOf) && row.asOf > 0 ? row.asOf : row.fetchedAt,
+          ...(row.prevClose === undefined ? {} : { prevClose: row.prevClose }),
+          ...(row.open === undefined ? {} : { open: row.open }),
+          ...(row.high === undefined ? {} : { high: row.high }),
+          ...(row.low === undefined ? {} : { low: row.low }),
+        };
+      } catch {
+        // 这个报价源不通就换下一个；都失败时交给 missingBar 规则。
+      }
+    }
+    return undefined;
+  }
+
   async function paperBarOf(root: string, query: PaperBarQuery): Promise<PaperBar | undefined> {
     const settings = settingsRuntime;
     if (settings === undefined) return undefined;
+    let bar: PaperBar | undefined;
     try {
       const feed = await settings.feed({ cwd: root });
-      return await onlinePaperBarOf(feed, query);
+      bar = await onlinePaperBarOf(feed, query);
     } catch {
-      // 线上读失败（上游挂了/代理不对/venue 还没注册）：对 paper 就是「这次没有
-      // 新鲜价」，执行器会回落委托参考价；不要拿湖里的旧 bar 顶上。
-      return undefined;
+      // 线上读失败（上游挂了/代理不对/venue 还没注册）：接着试实时报价。
+      bar = undefined;
     }
+    if (bar !== undefined && Date.now() - bar.at < 60_000) return bar;
+    const quote = await paperQuoteOf(root, query);
+    return quote === undefined ? bar : paperBarFromQuote(bar, quote);
   }
 
   /** 湖里的标的规格；线上行情面拿不到 step/minNotional，所以它仍是主来源。 */

@@ -414,6 +414,24 @@ describe('infoway.cn 的 A 股规则', () => {
 
 
 describe('Infoway A 股纸面盘交易时段', () => {
+  it('infoway.cn 没有行情时市价单拒绝', async () => {
+    const executor = createInfowayCnPaperExecutor({
+      scope: scopeOf(brokenHistory()),
+      id: 'paper:infoway.cn:stock',
+      venue: 'infoway.cn',
+      marketType: 'stock',
+      history: brokenHistory(),
+      label: { zh: 'A 股', en: 'A-shares' },
+      now: () => T,
+    });
+    const cnAccount = { ...accountOf(), executorId: 'paper:infoway.cn:stock' };
+    await expect(executor.place(marketIntent({
+      instrument: { venue: 'infoway.cn', ticker: '600519.SH' },
+      qty: 100,
+      referencePrice: 1500,
+    }), cnAccount)).rejects.toMatchObject({ code: 'not-covered', message: 'history-not-installed' });
+  });
+
   it('闭市时把交易所时钟查询带给 cash-paper，并拒市价单', async () => {
     const seen: PaperMarketRef[] = [];
     const history = historyOf([bar(1500)]);

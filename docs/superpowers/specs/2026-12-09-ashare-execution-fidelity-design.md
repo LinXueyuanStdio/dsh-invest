@@ -78,6 +78,21 @@ host 侧由 `CashPaperRules.quantityRuleOf` 注入，票据侧由
 按闭市处理：市价单拒绝，限价单挂到 09:30 / 下一交易日；`nextOpenAt` 指向连续竞价
 开盘，不指向竞价结束。
 
+### 2.10 实时报价回退
+
+`paperBarOf` 先读线上 bar；bar 缺失或比报价旧一分钟时，改读 `quote` 切面：
+- 腾讯 / 东财用本 venue 的 quote；
+- SSE / SZSE / Infoway 自己没有 quote 切面，改问东财、腾讯的同代码报价；
+- 报价合成 bar 时保留已有日线的 open/high/low，收盘价与时刻换成现价，`prevClose`
+  用报价的昨收。
+
+SZSE、Infoway（CN）的 `missingBar` 改为 `reject`：连报价也读不到时不再按委托参考价
+编成交。东财/腾讯的实时 quote 是最后兜底，不是历史日线。
+
+ETF 的订阅面：腾讯 `ticker` / `orderbook` / `trades`，东财 `ticker` / `orderbook`，
+Infoway `orderbook`；上交所/深交所 provider 只声明 `bars`。当前 paper 成交用 quote
+的最新价，盘口最优买卖价是下一层。
+
 ## 3 · 数据/模型未覆盖
 
 下面三项需要新的数据面或撮合模型，本次只把接口留在这里，不假装实现：
