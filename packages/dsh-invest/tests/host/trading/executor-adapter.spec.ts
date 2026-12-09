@@ -576,6 +576,19 @@ test('writes order/rejected when the venue explicitly rejects the order', async 
   expect(events.some((event) => event.type === 'order/unknown')).toBe(false);
 });
 
+test('not-covered 是发单前的覆盖检查，按拒单收口', async () => {
+  const { append, events } = collector();
+  const executor = adapt(legacy({
+    place: async () => { throw Object.assign(new Error('history-not-installed'), { code: 'not-covered' }); },
+  }), { append });
+  await executor.submit(call('order.place', {
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'market', qty: '1', referencePrice: '10',
+  }));
+  await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'rejected', data: { code: 'venue-rejected' } });
+  expect(events.some((event) => event.type === 'order/rejected')).toBe(true);
+  expect(events.some((event) => event.type === 'order/unknown')).toBe(false);
+});
+
 test('prime 接入时先公布一次账户快照', async () => {
   const { append, events } = collector();
   const executor = adapt(legacy({

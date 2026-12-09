@@ -50,6 +50,7 @@ function rig(options: {
   openOrders?: ReadonlyArray<unknown>;
   reconcileOk?: boolean;
   snapshot?: { cash: number; positions: readonly unknown[]; equity?: number };
+  snapshotSession?: { cash: number; positions: readonly unknown[]; equity?: number };
 }) {
   const appended: PendingExecutorEvent[] = [];
   const handle = {
@@ -67,6 +68,9 @@ function rig(options: {
     },
     async openOrders() { return options.openOrders ?? []; },
     ...(options.snapshot === undefined ? {} : { async snapshot() { return options.snapshot; } }),
+    ...(options.snapshotSession === undefined ? {} : {
+      async snapshotExecutorSession() { return options.snapshotSession; },
+    }),
   };
   const opened = { trading, tradingAccount: {} } as unknown as OpenedExecution;
   return {
@@ -81,6 +85,37 @@ function rig(options: {
 }
 
 const typesOf = (appended: readonly PendingExecutorEvent[]): string[] => appended.map((event) => event.type);
+
+/** 一笔已经落进本地账本的 paper 持仓；对账要拿它和 venue 的会话级快照比。 */
+const localFilled: ExecutorEvent = {
+  v: 2, seq: 1, at: 1, type: 'book/snapshot',
+  data: {
+    executorId: ACCOUNT.executorId, accountId: ACCOUNT.accountId, source: 'venue',
+    positions: [{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avg: 100, mark: 101, notional: 101 }],
+    balances: { currency: 'USDT', cash: 9_900, equity: 10_001 },
+  },
+};
+
+it('paper 对账读会话级快照，不会把已成交的持仓判成外部仓位', async () => {
+  const { appended, run } = rig({
+    events: [localFilled],
+    // 账户级快照是现金账户的「起始现金 + 空持仓」，拿它比会把持仓抹掉。
+    snapshot: { cash: 9_900, positions: [] },
+    snapshotSession: {
+      cash: 9_900,
+      equity: 10_001,
+      positions: [{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avgPrice: 100, markPrice: 101 }],
+    },
+  });
+
+  const report = await run();
+
+  expect(report).toMatchObject({ checked: 1, drift: 0, resolved: 0, failed: 0 });
+  const reconcileSnapshot = appended.find((event) => event.type === 'reconcile/snapshot');
+  expect((reconcileSnapshot?.data as { positions?: readonly unknown[] }).positions).toHaveLength(1);
+  expect(typesOf(appended)).not.toContain('reconcile/drift');
+  expect(typesOf(appended)).not.toContain('fill/fill');
+});
 
 it('adopts an external order, ignores a missing local order and resolves with policy decisions', async () => {
   const { appended, run } = rig({ openOrders: [{ id: 'venue-1' }] });

@@ -157,7 +157,8 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
     }
     if (typeof opened.trading.reconcile !== 'function'
       && typeof opened.trading.openOrders !== 'function'
-      && typeof opened.trading.snapshot !== 'function') continue;
+      && typeof opened.trading.snapshot !== 'function'
+      && typeof opened.trading.snapshotExecutorSession !== 'function') continue;
     checked += 1;
     /*
      * 先把这条会话的账本交回执行器：`openOrders`/`snapshot` 读的是执行器内存里的
@@ -179,8 +180,19 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
     const diffs: Drift[] = [];
     let externalOrders: ReadonlyArray<unknown> = [];
     let venueBook: ReturnType<typeof bookSnapshotOf> | undefined;
+    /*
+     * 与适配层写 book/snapshot 时同一条口径：paper 的账本按 Executor Session 存，
+     * `snapshot(account)` 只答账户级状态（现金账户里是「起始现金 + 空持仓」）。
+     * 用它做对账会把本地每一笔 paper 持仓都判成外部仓位，再按 adopt 写一条反向
+     * 外部成交把仓位抹平 —— 每拍对账都会「吃掉」刚买的持仓。
+     */
     try {
-      const snapshot = await opened.trading.snapshot?.(opened.tradingAccount);
+      const read = typeof opened.trading.snapshotExecutorSession === 'function'
+        ? () => opened.trading.snapshotExecutorSession!(opened.tradingAccount, options.handle.id)
+        : typeof opened.trading.snapshot === 'function'
+          ? () => opened.trading.snapshot!(opened.tradingAccount)
+          : undefined;
+      const snapshot = read === undefined ? undefined : await read();
       if (snapshot !== undefined) {
         venueBook = bookSnapshotOf(snapshot, (opened.trading as { readonly settleCurrency?: string }).settleCurrency);
       }

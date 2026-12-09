@@ -724,8 +724,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const row = record(error);
-      const rejected = row?.['status'] === 'rejected' || row?.['code'] === 'rejected';
-      // 只有 venue 明确说「拒单」才写 rejected；其余抛错状态未知，交给对账。
+      /*
+       * 只有明确「拒单」才写 rejected；其余抛错状态未知，交给对账。
+       * `not-covered` 是发单前的覆盖检查（这只票/这个周期执行器不下），订单从未
+       * 发出，写成 unknown 会让 UI 永远挂着一张「状态未知」的委托。
+       */
+      const rejected = row?.['status'] === 'rejected' || row?.['code'] === 'rejected'
+        || row?.['code'] === 'not-covered';
       await writeOrder(clientOrderId, rejected ? 'rejected' : 'unknown', orderMeta);
       await writeError(rejected ? 'venue-rejected' : 'venue-error', false, message);
       return {
