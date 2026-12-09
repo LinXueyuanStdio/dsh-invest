@@ -84,10 +84,24 @@
     "reason": "客户端榜单拼东财 venue id；需目录 listings"
   },
   {
-    "file": "packages/client/dsh-invest-executor-ticket/src/Ticket.tsx",
-    "line": 152,
-    "text": "const code = displayInstrument(instrument).replace(/^(?:sh|sz|bj)/i, '');",
+    "file": "packages/core/dsh-invest-executor-paper/src/ashare.ts",
+    "line": 51,
+    "text": "if (code.startsWith('513') || code.startsWith('511') || code.startsWith('518')) return true;",
+    "rule": "code-segment",
+    "reason": "上交所场内基金号段表：513 跨境 / 511 债券货币 / 518 黄金决定 T+0，交易所规则没有结构化字段"
+  },
+  {
+    "file": "packages/core/dsh-invest-executor-paper/src/ashare.ts",
+    "line": 52,
+    "text": "if (!code.startsWith('159')) return false;",
+    "rule": "code-segment",
+    "reason": "深交所 159 段是场内基金；T+0 还要结合基金名称，号段只做第一层分流"
+  },
+  {
+    "file": "packages/dsh-invest/src/index.ts",
+    "line": 3849,
+    "text": "const bare = ticker.replace(/^(?:sh|sz|bj)/i, '').replace(/\\.(?:sh|sz|bj)$/i, '');",
     "rule": "segment-regex",
-    "reason": "A 股板块涨跌停按代码号段；ticket 只做展示/校验，不拥有身份"
+    "reason": "paper 报价的候选代码：执行器给来的 ticker 可能带交易所前缀，quote 切面要 6 位裸码"
   }
 ]

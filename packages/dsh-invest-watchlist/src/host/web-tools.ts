@@ -81,12 +81,6 @@ const FETCH_MAX_CHARS = 8_000;
 const SEARCH_MAX_RESULTS = 5;
 const SEARCH_MAX_QUERIES = 5;
 
-function recordOf(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
-
 function stringsOf(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((one): one is string => typeof one === 'string' && one.trim() !== '').map((one) => one.trim())
