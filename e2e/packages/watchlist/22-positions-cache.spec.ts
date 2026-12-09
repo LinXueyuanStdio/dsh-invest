@@ -7,8 +7,10 @@
  * 来自缓存；再显式推一帧证明覆盖路径。
  */
 
+import { realpathSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { mockPortfolios } from '../asset/helpers.ts';
+import { workspaceDir } from '../../support/env.ts';
 import { openChart } from '../../support/trading.ts';
 import { openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
 
@@ -22,7 +24,7 @@ const CACHED = [
     cash: 1,
     equity: 2,
     positions: [
-      { instrument: { venue: 'binance', market: 'spot', ticker: 'BTCUSDT' }, qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 1 },
+      { venue: 'binance', market: 'spot', ticker: 'BTCUSDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 1 },
     ],
     exposure: { net: 6_500, gross: 6_500 },
     realizedPnl: 0,
@@ -41,7 +43,7 @@ const FRESH = {
       cash: 4_000,
       equity: 10_000,
       positions: [
-        { instrument: { venue: 'binance', market: 'spot', ticker: 'ETHUSDT' }, qty: 1, avgPrice: 3_000, markPrice: 3_100, notional: 3_100, unrealizedPnl: 100, weight: 1 },
+        { venue: 'binance', market: 'spot', ticker: 'ETHUSDT', qty: 1, avgPrice: 3_000, markPrice: 3_100, notional: 3_100, unrealizedPnl: 100, weight: 1 },
       ],
       exposure: { net: 3_100, gross: 3_100 },
       realizedPnl: 0,
@@ -55,36 +57,17 @@ test.describe('US-22 持仓页签先画缓存', () => {
   test('首帧未到时先画上次的表格，推送回来再覆盖', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     const mock = await mockPortfolios(page, FRESH, { pushOnSubscribe: false });
-    // 自选请求带的头就是表面渲染时用的工作区/会话;缓存键必须与它同一条。
-    const watchlistRequests: Array<{ url: string; workspace: string; session: string }> = [];
-    page.on('request', (request) => {
-      const url = new URL(request.url());
-      if (request.method() !== 'GET' || !url.pathname.endsWith('/dsh-invest/watchlist')) return;
-      const headers = request.headers();
-      watchlistRequests.push({
-        url: request.url(),
-        workspace: headers['x-dsh-invest-workspace'] ?? '',
-        session: headers['x-dsh-invest-session'] ?? '',
-      });
-    });
-
     await openChart(page);
     await seedWatchlist(page, {
       groups: [{ id: 'g-core', name: '核心', parentId: null, order: 0 }],
       items: [{ id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-core', order: 0, addedAt: 1 }],
     });
     const panel = await openWatchlist(page);
-    const read = watchlistRequests.at(-1);
-    if (read === undefined) throw new Error('自选读取没有发出请求');
-    const scope = new URL(read.url).searchParams.get('scope');
-    const key = read.workspace !== ''
-      ? `workspace:${read.workspace}`
-      : read.session !== ''
-        ? `session:${read.session}`
-        : scope === 'global' ? 'global' : 'workspace';
+    // 缓存键就是表面拿到的 workspace（宿主会规范化到 realpath，macOS 上 /var → /private/var）。
+    const key = `workspace:${realpathSync(workspaceDir())}`;
     // 模拟「上次打开过」:页签挂载后、切到持仓前写入缓存,抢占位时走的就是它。
     await page.evaluate(({ cacheKey, portfolios }) => {
-      localStorage.setItem(`dsh-invest-watchlist:positions:v1:${cacheKey}`, JSON.stringify({
+      localStorage.setItem(`dsh-invest-watchlist:positions:v2:${cacheKey}`, JSON.stringify({
         portfolios,
         updatedAt: 1_763_700_000_000,
       }));

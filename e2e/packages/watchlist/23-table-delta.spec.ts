@@ -124,11 +124,11 @@ test.describe('US-23 表格增量与单元格缓存', () => {
     // 宿主把工作区规范化到 realpath（macOS 上 /var → /private/var）；缓存键必须同一条。
     const key = `workspace:${realpathSync(workspaceDir())}`;
     await page.evaluate(({ key, portfolios, quote }) => {
-      localStorage.setItem(`dsh-invest-watchlist:positions:v1:${key}`, JSON.stringify({
+      localStorage.setItem(`dsh-invest-watchlist:positions:v2:${key}`, JSON.stringify({
         portfolios,
         updatedAt: Date.now(),
       }));
-      localStorage.setItem(`dsh-invest:watchlist:quotes:v1:${key}`, JSON.stringify({
+      localStorage.setItem(`dsh-invest:watchlist:quotes:v2:${key}`, JSON.stringify({
         quotes: [quote],
         at: Date.now(),
       }));
