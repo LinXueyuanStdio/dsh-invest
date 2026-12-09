@@ -210,7 +210,7 @@ describe('全链路', () => {
     expect(pineCheckAt).toBeGreaterThan(coreCheckAt);
   });
 
-  it('CI:装依赖 → 建 pine → 建核心 → 核心 verify/test → pine check:all', async () => {
+  it('CI:装依赖 → 建 pine → 建核心 → 核心 verify → pine check:all,行为测试独立分片', async () => {
     const ci = await readFile(new URL('../../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const ordered = [
       'pnpm install --frozen-lockfile',
@@ -218,7 +218,7 @@ describe('全链路', () => {
       'run: pnpm run build',
       // 带换行的 needle:排除 `verify:plugin` 的相似前缀。
       'run: pnpm run verify\n',
-      'run: pnpm run test\n',
+      'run: pnpm run verify:plugin',
       'pnpm --filter dsh-invest-pine run check:all',
     ];
     let previous = -1;
@@ -227,5 +227,7 @@ describe('全链路', () => {
       expect(at, needle).toBeGreaterThan(previous);
       previous = at;
     }
+    // 行为测试挪进独立矩阵 job,按 vitest 的 --shard 分片;分片规则由 vitest 定。
+    expect(ci).toContain('--shard=${{ matrix.shard }}/${{ strategy.job-total }}');
   });
 });
