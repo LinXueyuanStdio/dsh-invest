@@ -9,7 +9,7 @@
   重新生成（仓库根，Playwright 装在根依赖里）：
 
     const b = await chromium.launch({ channel: 'chrome' });
-    const p = await b.newPage({ viewport: { width: 1200, height: 620 }, deviceScaleFactor: 1.5 });
+    const p = await b.newPage({ viewport: { width: 1280, height: 620 }, deviceScaleFactor: 1.5 });
     await p.goto(`file://${process.cwd()}/assets/readme/source/hero.html`);
     await p.waitForTimeout(600);
     await p.screenshot({ path: 'assets/readme/hero.png' });
@@ -19,17 +19,17 @@
   1. 右边是**整块右侧栏**，不是裁出来的图表 —— tab 条、工具条、价格轴要一起出现，
      读者才知道这东西住在 DSH 的哪一列里；
   2. 底板是浅色渐变、截图是白卡 + 长阴影：两者靠明度和投影分层，不靠描边；
-  3. 左下那行小字是产品定位（本地 / 自选模型 / 插件），不写版本号也不写日期 ——
-     版本会变，这三条不会。
+  3. 左栏只放品牌信息（名称、中文名、一句话），整体垂直居中；名称是一整行，
+     换更长的名字要重排字号，不要让词标折行。
 
   图里的价格与时间戳是真实行情时刻，不是装饰；换一天重跑，价格会变，构图不变。
 -->
 <meta charset="utf-8">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { width: 1200px; height: 620px; }
+  body { width: 1280px; height: 620px; }
   .board {
-    position: relative; width: 1200px; height: 620px; border-radius: 26px;
+    position: relative; width: 1280px; height: 620px; border-radius: 26px;
     background: linear-gradient(158deg, #fcfeff 0%, #f6f9fe 46%, #eaf1fa 100%);
     border: 1px solid #e2e9f4; overflow: hidden;
     font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', 'Noto Sans SC', sans-serif;
@@ -39,16 +39,15 @@
     content: ''; position: absolute; left: -140px; top: -180px; width: 640px; height: 520px;
     background: radial-gradient(closest-side, rgba(77, 107, 254, 0.10), rgba(77, 107, 254, 0));
   }
-  .copy { position: absolute; left: 64px; top: 176px; width: 352px; }
+  .copy { position: absolute; left: 64px; top: 50%; transform: translateY(-50%); width: 440px; }
   .eyebrow {
     font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 15px;
     letter-spacing: 1.4px; color: #6b7c96;
   }
-  h1 { margin-top: 24px; font-size: 60px; line-height: 1; font-weight: 640; letter-spacing: -2.2px; color: #0b1220; }
-  .name { margin-top: 14px; font-size: 27px; line-height: 1; font-weight: 560; letter-spacing: 4px; color: #4d6bfe; }
-  .slogan { margin-top: 30px; font-size: 22px; line-height: 1.5; font-weight: 600; letter-spacing: 0.5px; color: #16233c; white-space: nowrap; }
-  .note { margin-top: 10px; font-size: 16px; line-height: 1.6; color: #6b7c96; }
-  .shot { position: absolute; left: 448px; top: 58px; }
+  h1 { margin-top: 24px; font-size: 44px; line-height: 1; font-weight: 640; letter-spacing: -2.2px; color: #0b1220; white-space: nowrap; }
+  .name { margin-top: 16px; font-size: 27px; line-height: 1; font-weight: 560; letter-spacing: 4px; color: #4d6bfe; }
+  .slogan { margin-top: 34px; font-size: 22px; line-height: 1.5; font-weight: 600; letter-spacing: 0.5px; color: #16233c; white-space: nowrap; }
+  .shot { position: absolute; left: 520px; top: 58px; }
   .shot img {
     display: block; width: 708px; border-radius: 12px;
     box-shadow:
@@ -60,10 +59,9 @@
 <div class="board">
   <div class="copy">
     <div class="eyebrow">DEEPSEEK HARNESS · 右侧栏工作台</div>
-    <h1>dsh-invest</h1>
-    <div class="name">大烧货投资</div>
+    <h1>dsh-invest-workbench</h1>
+    <div class="name">大烧货 · 投资工作台</div>
     <div class="slogan">让 DeepSeek Harness 创造财富</div>
-    <div class="note">你和 agent 共用一块面板，数据都在本地。</div>
   </div>
   <div class="shot"><img src="panel.png" alt=""></div>
 </div>
