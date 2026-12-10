@@ -100,9 +100,21 @@ test.describe('US-20 手机上的自选主表', () => {
      * 一次 tap，会把详情页压进来，网格随之卸载，退路也就没得点了。
      */
     const canvas = page.getByTestId('watchlist-grid').last().locator('canvas').first();
-    await canvas.dispatchEvent('pointerdown', { button: 0, buttons: 1, clientX: x, clientY: y, pointerType: 'touch', pointerId: 1, isPrimary: true, bubbles: true });
+    const pointer = (type: 'pointerdown' | 'pointerup'): Promise<void> => canvas.evaluate((element, init) => {
+      element.dispatchEvent(new PointerEvent(init.type, {
+        button: 0,
+        buttons: init.type === 'pointerdown' ? 1 : 0,
+        clientX: init.x,
+        clientY: init.y,
+        pointerType: 'touch',
+        pointerId: 1,
+        isPrimary: true,
+        bubbles: true,
+      }));
+    }, { type, x, y });
+    await pointer('pointerdown');
     await page.waitForTimeout(900);
-    await canvas.dispatchEvent('pointerup', { button: 0, clientX: x, clientY: y, pointerType: 'touch', pointerId: 1, bubbles: true });
+    await pointer('pointerup');
     await page.waitForTimeout(300);
 
     const menu = page.locator('[role="menu"]:visible').last();
