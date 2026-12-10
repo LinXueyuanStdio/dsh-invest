@@ -380,9 +380,9 @@ export async function stubSources(page: Page): Promise<void> {
 /**
  * 通过「Add by symbol」手动输入加入一只票，并等到读屏表出现这一行。
  *
- * 行内出现真实价格才算加入成功：目录刚回来时行会先占位，等报价的那一拍更长。
- * 行按 `match` 找（默认按 ticker）；A 股行不一定带着 ticker 文本，传
- * `/600519|贵州茅台/` 这类名字或代码都能命中。
+ * 只等「这一行在了」；价格由需要的调用方自己等（行情是公网，不该把加入动作
+ * 变成网络依赖）。行按 `match` 找（默认按 ticker）；A 股行不一定带着 ticker
+ * 文本，传 `/600519|贵州茅台/` 这类名字或代码都能命中。
  */
 export async function addSymbol(page: Page, symbol: string, match?: RegExp): Promise<void> {
   await stubSources(page);
@@ -397,7 +397,7 @@ export async function addSymbol(page: Page, symbol: string, match?: RegExp): Pro
   await input.fill(instrumentId);
   await dialog.getByTestId('batch-manual-add').click();
   const ticker = instrumentId.slice(instrumentId.indexOf(':') + 1);
-  await expect(rowOf(page, match ?? ticker)).toContainText(/[\d,]+\.\d{2}/, { timeout: 30_000 });
+  await expect(rowOf(page, match ?? ticker)).toContainText(match === undefined ? ticker : /./, { timeout: 20_000 });
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden({ timeout: 10_000 });
 }

@@ -1,14 +1,14 @@
 /**
- * 用户故事 J14（国内用户）：中文界面、红涨绿跌、A 股行情与自选。
+ * 国内用户身份：中文界面、红涨绿跌、A 股行情与自选。
  *
  * 身份来自 `support/personas.ts`：浏览器语言 zh-CN、时区 Asia/Shanghai。
- * 「装包」由 `scripts/e2e.mjs` 完成；从镜像装的那条在 `e2e/mirror`。
+ * 装包来源由 `scripts/e2e.mjs` 决定；从镜像装的那条在 `e2e/mirror`。
  */
 import { expect, test } from '@playwright/test';
+import { openChart } from '../support/trading.ts';
 import { openMarket, openMarketTab } from '../support/market.ts';
 import { DOMESTIC } from '../support/personas.ts';
 import { addSymbol, clickRow, openWatchlist, resetWatchlist, rowOf } from '../support/watchlist.ts';
-import { openInvest } from './helpers.ts';
 
 test.use(DOMESTIC.browser);
 
@@ -25,7 +25,10 @@ const NAV_LABELS: Readonly<Record<string, string>> = {
 
 test.describe('US-54 国内用户的第一眼', () => {
   test('中文导航、红涨绿跌默认、A 股行情与自选', async ({ page }, testInfo) => {
-    await openInvest(page);
+    // 先到图表（openChart 会压掉首启引导），再点「首页」——这就是装好后的第一眼。
+    await openChart(page);
+    await page.locator('.dsh-invest-nav-item[data-nav-id="home"]').click();
+    await expect(page.locator('.dsh-invest-home-root')).toBeVisible({ timeout: 20_000 });
 
     for (const [id, label] of Object.entries(NAV_LABELS)) {
       await expect(page.locator(`.dsh-invest-nav-item[data-nav-id="${id}"]`)).toHaveAttribute('aria-label', label);
@@ -45,7 +48,7 @@ test.describe('US-54 国内用户的第一眼', () => {
     await expect(aShare).toContainText(/大盘|Major/);
     await expect(aShare.locator('section[data-section="indices"]')).toHaveCount(1);
     await expect(aShare).toContainText(/A 股|A-share/i);
-    await page.screenshot({ path: testInfo.outputPath('us54-domestic-market.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('domestic-market.png'), fullPage: true });
 
     // 自选：加一只 A 股，拿到真实报价；点开详情，确认右侧详情真的画出价格。
     await openWatchlist(page);
@@ -59,6 +62,6 @@ test.describe('US-54 国内用户的第一眼', () => {
     await expect(pane).toBeVisible({ timeout: 20_000 });
     await expect(pane).toContainText(/[\d,]+\.\d{2}/, { timeout: 30_000 });
 
-    await page.screenshot({ path: testInfo.outputPath('us54-domestic-watchlist.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('domestic-watchlist.png'), fullPage: true });
   });
 });

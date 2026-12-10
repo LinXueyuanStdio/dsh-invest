@@ -8,7 +8,7 @@
 import { expect, test } from '@playwright/test';
 import { DOMESTIC } from '../support/personas.ts';
 import { openChart } from '../support/trading.ts';
-import { addSymbol, openWatchlist, resetWatchlist } from '../support/watchlist.ts';
+import { addSymbol, openWatchlist, resetWatchlist, rowOf } from '../support/watchlist.ts';
 
 test.use(DOMESTIC.browser);
 
@@ -39,6 +39,7 @@ test.describe('US-55 从国内镜像装出来的工作台', () => {
     await openWatchlist(page);
     await resetWatchlist(page);
     await addSymbol(page, 'tencent:600519', /600519|贵州茅台/);
+    await expect(rowOf(page, /600519|贵州茅台/)).toContainText(/[\d,]+\.\d{2}/, { timeout: 30_000 });
 
     await page.screenshot({ path: testInfo.outputPath('mirror-install.png'), fullPage: true });
   });
