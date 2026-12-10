@@ -2095,7 +2095,7 @@ const CSS = `
   align-items: center;
   flex: none;
   gap: 8px;
-  padding: 8px 12px 0;
+  padding: 4px 10px 0;
   border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
 }
 
@@ -12865,8 +12865,8 @@ const CSS = `
   align-items: center;
   justify-content: center;
   gap: 1px;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -12876,8 +12876,8 @@ const CSS = `
 
 .dsh-invest-chart-tabs-menu {
   width: auto;
-  height: 32px;
-  padding: 0 7px;
+  height: 28px;
+  padding: 0 6px;
   gap: 3px;
   border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
   border-radius: 8px;
@@ -12908,15 +12908,15 @@ const CSS = `
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
   max-width: 260px;
-  height: 40px;
-  padding: 0 9px;
+  height: 32px;
+  padding: 0 6px;
   /* 参考图里当前 tab 是一张「凸起的卡片」：边框把它和下面的面板分开。 */
   border: 1px solid transparent;
   border-bottom-color: transparent;
-  border-radius: 9px 9px 0 0;
+  border-radius: 7px 7px 0 0;
   color: var(--dsw-alias-label-secondary, #8a8f98);
   cursor: pointer;
   user-select: none;
@@ -12940,10 +12940,10 @@ const CSS = `
   flex: none;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 600;
   color: #fff;
   background: #8a8f98;
@@ -12976,10 +12976,10 @@ const CSS = `
   flex: none;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: inherit;
   opacity: 0.55;
