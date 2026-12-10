@@ -2,7 +2,7 @@
   "name": "dsh-invest",
   "description": "DSH 插件:在官方右侧栏提供「dsh-invest」投资全生命周期工作台(发现·研究·交易) | DSH plugin: an investment-life-cycle workbench preview tab in the official right sidebar.",
   "icon": "icon.svg",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

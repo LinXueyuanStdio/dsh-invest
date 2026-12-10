@@ -2,7 +2,7 @@
   "name": "dsh-invest-home",
   "description": "DSH 插件:投资首页(登录头像 / 搜索输入框 / 消息 + 可注入的 tablist,搜索复用核心通用 symbol search) | DSH plugin: an invest home page with a shared symbol search input, an injectable tab strip, swipe paging, and a sticky parallax header.",
   "icon": "icon.svg",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",

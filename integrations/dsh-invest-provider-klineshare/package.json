@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-klineshare",
   "description": "KlineShare A 股 / ETF 行情",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

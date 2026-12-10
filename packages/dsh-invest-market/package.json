@@ -2,7 +2,7 @@
   "name": "dsh-invest-market",
   "description": "DSH 插件:行情页(全球资产、A 股指数、涨跌家数、成交额、分时、排行、板块热点与资讯) | DSH plugin: a market page (global assets, A-share indices, breadth, turnover, intraday, movers, sectors and news).",
   "icon": "icon.svg",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",
