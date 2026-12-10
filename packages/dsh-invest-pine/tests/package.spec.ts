@@ -46,14 +46,17 @@ describe('package.json', () => {
     });
   });
 
-  it('把核心与 pinets 声明为 peer,且四个 AGPL/运行期包只在正确的分组里', () => {
+  it('把核心与 pinets 声明为 peer,AGPL 引擎只在构建期声明', () => {
     // workspace:^ 发布时变成 ^0.1.0(不是精确 0.1.0):子插件要接受核心的补丁版本。
     expect(manifest.peerDependencies?.['dsh-invest']).toBe('workspace:^');
     expect(manifest.peerDependencies?.pinets).toBe('>=0.13');
     // 核心是 peer(由宿主提供);写进 dependencies 会让同一个进程里装进第二份核心。
     expect(manifest.dependencies?.['dsh-invest']).toBeUndefined();
     expect(manifest.devDependencies?.['dsh-invest']).toBe('workspace:*');
-    expect(manifest.dependencies?.['@luxalgo/vela-pinets']).toBe('^0.3.6');
+    // 引擎与 Vela 都打进 lib/client.js;写成运行期依赖会让每个用户都去 registry 上
+    // 解析它们 —— Vela UI 的 @zag-js 版本就曾让国内镜像上的安装整体失败。
+    expect(manifest.devDependencies?.['@luxalgo/vela']).toBe('^0.11.1');
+    expect(manifest.devDependencies?.['@luxalgo/vela-pinets']).toBe('^0.3.6');
     expect(manifest.devDependencies?.pinets).toBe('^0.13.1');
   });
 
