@@ -191,6 +191,7 @@ import { changesPortfolios, createPortfolioSubscription } from './host/trading/p
 import { createQuotesSubscription } from './host/quotes/subscription.ts';
 import { createFeedQuoteSource } from './host/quotes/bar-quotes.ts';
 import { createQuoteService, type QuoteService } from './host/quotes/service.ts';
+import { registerQuoteActions } from './host/quotes/actions.ts';
 import { createTickerAggregator } from './host/quotes/ticker-aggregator.ts';
 import { muxHealthOf, type MuxHealth } from './host/mux/health.ts';
 import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
@@ -6316,6 +6317,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       disposeActions();
     };
   }, 'dsh-invest: detail actions + datasets');
+  /*
+   * 行情读取也在宿主侧:报价服务本来就是后台能力,agent 读一次最新价不该要求用户
+   * 把面板切到本会话。工作区走与交易动作同一条解析,代理/启用源按会话生效。
+   */
+  ctx.effect(() => registerQuoteActions(hostActions, quoteService, {
+    workspaceOf: async (context) => {
+      if (context?.cwd === undefined) return undefined;
+      return resolveWorkspace.resolve({
+        cwd: context.cwd,
+        ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      });
+    },
+    venues: () => investRuntime.venues().map((venue) => venue.id),
+  }), 'dsh-invest: quote actions');
   /*
    * 设置也是动作面的一部分:用户没配数据源时，agent 要能**看见**缺什么、并把
    * 补好的那几项写进 settings.json —— 否则「引导用户填写」只能停在嘴上。
