@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { quoteSparkUri, sparkDataUri, sparkXsOf } from '../../src/client/spark.ts';
+import { quoteSparkUri, sparkDataUri, sparkXsOf, sparkXsOfQuote } from '../../src/client/spark.ts';
 import { applyColorScheme, clearColorScheme } from '../../src/client/color-scheme.ts';
 
 afterEach(() => {
@@ -29,6 +29,12 @@ describe('sparkDataUri', () => {
     // 缺数据时按点数铺满。
     expect(sparkXsOf(undefined, windows)).toBeUndefined();
     expect(sparkXsOf([1, 2], undefined)).toBeUndefined();
+  });
+
+  it('旧宿主只发分钟轴时按 start+点数定位', () => {
+    expect(sparkXsOfQuote({ spark: [1, 2, 3], sparkAxis: { start: 30, minutes: 240 } }))
+      .toEqual([30 / 239, 31 / 239, 32 / 239]);
+    expect(sparkXsOfQuote({ spark: [1, 2, 3] })).toBeUndefined();
   });
 
   it('横轴按 xs 摆点:盘中只占左边,收盘后才到右边缘', () => {

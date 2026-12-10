@@ -314,6 +314,30 @@ export function sparkXsOf(
 }
 
 /**
+ * 报价 → 每个点的横坐标比例。
+ *
+ * 运行中的旧宿主只发 `{ start, minutes }`（分钟轴），新宿主发 `sparkTimes` +
+ * `{ windows }`。两种都认，宿主重启后自动走真实时间。
+ */
+export function sparkXsOfQuote(quote: {
+  readonly spark?: readonly number[];
+  readonly sparkTimes?: readonly number[];
+  readonly sparkAxis?: unknown;
+} | undefined): number[] | undefined {
+  const axis = quote?.sparkAxis as {
+    readonly windows?: ReadonlyArray<readonly [number, number]>;
+    readonly start?: number;
+    readonly minutes?: number;
+  } | undefined;
+  if (axis?.windows !== undefined) return sparkXsOf(quote?.sparkTimes, axis.windows);
+  const count = quote?.spark?.length ?? 0;
+  if (axis?.start === undefined || axis.minutes === undefined || count < 2) return undefined;
+  const total = Math.max(1, axis.minutes - 1);
+  return Array.from({ length: count }, (_, index) =>
+    Math.min(1, Math.max(0, (axis.start! + index) / total)));
+}
+
+/**
  * 走势格文本的第三段(`x:0,123,1000`)→ 横坐标比例。
  * @param part - 段原文;每千分比整数。
  * @returns 比例数组;缺席/坏值时 undefined。
@@ -906,9 +930,7 @@ export function buildGridPayload(
       } else if (kind === 'spark') {
         const spark = quote?.spark === undefined ? '' : quote.spark.join(',');
         const average = quote?.sparkAverage === undefined ? '' : quote.sparkAverage.join(',');
-        const xs = quote === undefined
-          ? undefined
-          : sparkXsOf(quote.sparkTimes, quote.sparkAxis?.windows);
+        const xs = sparkXsOfQuote(quote);
         /*
          * 第三段是每个点的横坐标(每千分比)。没有均价/横轴也要留空段,否则会被
          * 当成上一段。

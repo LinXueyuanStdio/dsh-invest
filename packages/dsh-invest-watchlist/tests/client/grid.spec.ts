@@ -735,6 +735,18 @@ describe('buildGridPayload', () => {
     expect(withAverage.data['spark']?.[0]).toBe('1,2,3;1,1.5,2;x:0,500,1000');
   });
 
+  it('旧宿主的分钟轴(没有 windows)也按 start+点数定位', () => {
+    const payload = buildGridPayload(
+      [item(0)],
+      new Map([[keyOf(0), { ...quote(0), sparkAxis: { start: 30, minutes: 240 } as never }]]),
+      columns(),
+      t,
+      undefined,
+      NOW,
+    );
+    expect(payload.data['spark']?.[0]).toBe('1,2,3;;x:126,130,134');
+  });
+
   it('没有行情时给出占位,不伪造价格', () => {
     const payload = buildGridPayload([item(0)], new Map(), columns(), t);
     expect(payload.data['price']?.[0]).toBe('—');

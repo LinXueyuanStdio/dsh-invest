@@ -19,7 +19,7 @@ import type {
 } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
 import { displayNameOf, quoteStatusKey, quoteStatusOf } from '../query.ts';
-import { formatCompact, formatPrice, formatSigned, sparkXsOf } from '../grid.ts';
+import { formatCompact, formatPrice, formatSigned, sparkXsOfQuote } from '../grid.ts';
 
 /** props。 */
 export interface DetailPanelProps {
@@ -289,7 +289,7 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
         createElement('span', { className: 'dsh-invest-watchlist-detail-label' }, row.label),
         createElement('span', { className: 'dsh-invest-watchlist-detail-value' }, row.value)))));
   } else if (current === INTRADAY) {
-    const xs = quote === undefined ? undefined : sparkXsOf(quote.sparkTimes, quote.sparkAxis?.windows);
+    const xs = sparkXsOfQuote(quote);
     body = createElement(IntradayChart, {
       values: quote?.spark ?? [],
       up: (quote?.pct ?? 0) >= 0,
