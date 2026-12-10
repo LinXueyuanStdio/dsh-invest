@@ -277,6 +277,7 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     let raced = false;
     // 第一次 commit 之前让另一个窗口先写一手,把这次提交的 baseRevision 变成旧值。
     const racing: DocumentStore = {
+      file: store.file,
       load: () => store.load(),
       replace: (doc, baseRevision) => store.replace(doc, baseRevision),
       async commit(patch, baseRevision) {
@@ -518,6 +519,7 @@ describe('chart.apply_script', () => {
      * 重提会拿旧列表覆盖掉中间写进来的 `other`。正确行为是如实报撞车。
      */
     const racing: DocumentStore = {
+      file: store.file,
       load: () => store.load(),
       replace: (doc, baseRevision) => store.replace(doc, baseRevision),
       async commit(patch, baseRevision) {
@@ -558,7 +560,7 @@ describe('画线动作', () => {
       time: index, open: 1, high: 2, low: 0.5, close: 1.5,
     }));
     // 真行情面按 limit 截断;替身照做,offset 的切片才和线上一致。
-    const feed = fakeFeed(async (query) => ({ bars: bars.slice(-query.limit), asOf: 1 }));
+    const feed = fakeFeed(async (query) => ({ bars: bars.slice(-(query.limit ?? 30)), asOf: 1 }));
     const { run, failureOf } = harness({ feed });
     const first = await run('chart.bars') as { bars: Array<{ time: number }>; count: number; limit: number };
     expect(first).toMatchObject({ chart: 'main', count: 30, limit: 30 });
@@ -648,6 +650,7 @@ describe('画线动作', () => {
     const other: Drawing = { id: 'other', type: 'hline', points: [{ time: 1000, price: 5 }] };
     let raced = false;
     const racing: DocumentStore = {
+      file: store.file,
       load: () => store.load(),
       replace: (doc, baseRevision) => store.replace(doc, baseRevision),
       async commit(patch, baseRevision) {

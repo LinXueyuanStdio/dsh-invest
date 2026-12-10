@@ -976,6 +976,7 @@ function scriptedStore(script: {
   const seen: Array<{ patch: Partial<ChartDocument>; base: number }> = [];
   let loadCount = 0;
   const store: DocumentStore = {
+    file: '/tmp/dsh-invest-test/chart.json',
     async load() {
       const next = script.loads[Math.min(loadCount, script.loads.length - 1)];
       loadCount += 1;

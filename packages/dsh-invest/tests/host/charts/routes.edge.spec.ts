@@ -41,6 +41,7 @@ function defaultChartFile(): string {
 /** 一个可替换其中一两条方法的存储替身。 */
 function stubStore(overrides: Partial<DocumentStore> = {}): DocumentStore {
   return {
+    file: defaultChartFile(),
     load: async (): Promise<LoadResult> => ({ ok: true, doc: DEFAULT_CHART_DOCUMENT, source: 'default' }),
     commit: async (): Promise<CommitResult> => ({ ok: true, revision: 1 }),
     replace: async (): Promise<CommitResult> => ({ ok: true, revision: 1 }),

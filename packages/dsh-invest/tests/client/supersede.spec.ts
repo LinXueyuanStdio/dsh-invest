@@ -162,6 +162,7 @@ describe('单执行体(真宿主通道)', () => {
     const channel = openChannel(host, sockets, { epoch: 2 });
     const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
       charts: () => oneChartCharts({
+        file: '/tmp/dsh-invest-test/chart.json',
         load: async () => ({ ok: true, doc: DEFAULT_CHART_DOCUMENT, source: 'default' }),
         commit: async () => ({ ok: true, revision: 1 }),
         replace: async () => ({ ok: true, revision: 1 }),
@@ -227,6 +228,7 @@ describe('客户端的只读面(真 shell + 真 React)', () => {
     openChannel(host, sockets, { epoch: 2 });
     const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
       charts: () => oneChartCharts({
+        file: '/tmp/dsh-invest-test/chart.json',
         load: async () => ({ ok: true, doc: DEFAULT_CHART_DOCUMENT, source: 'default' }),
         commit: async () => ({ ok: true, revision: 1 }),
         replace: async () => ({ ok: true, revision: 1 }),
