@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  assets/readme/social-preview.png 的布局源，不参与 README 渲染（GitHub 不执行它）。
+  assets/marketing/social-preview.png 的布局源，不参与 README 渲染（GitHub 不执行它）。
 
   与 hero.html 同一套排版；差别只有画布：1200×630（GitHub 社交预览按约 1.91:1
   取景，比 hero 的 2.06:1 更高一点）。因为画布更窄，词标从 44px 收到 40px、
@@ -10,9 +10,9 @@
 
     const b = await chromium.launch({ channel: 'chrome' });
     const p = await b.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
-    await p.goto(`file://${process.cwd()}/assets/readme/source/social-preview.html`);
+    await p.goto(`file://${process.cwd()}/assets/marketing/source/social-preview.html`);
     await p.waitForTimeout(600);
-    await p.screenshot({ path: 'assets/readme/social-preview.png' });
+    await p.screenshot({ path: 'assets/marketing/social-preview.png' });
     await b.close();
 -->
 <meta charset="utf-8">
