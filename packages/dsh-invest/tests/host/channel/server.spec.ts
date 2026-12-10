@@ -6,7 +6,7 @@
  * @module tests/host/channel/server
  */
 
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi, type Mock } from 'vitest';
 import {
   createChannel,
   createUpgradeHandler,
@@ -1146,13 +1146,13 @@ describe('upgrade 接线', () => {
   function setup(warn?: (message: string) => void): {
     channel: ReturnType<typeof createChannel>;
     attached: FakeSocket;
-    destroyed: ReturnType<typeof vi.fn>;
+    destroyed: Mock<() => void>;
     handleUpgrade: ReturnType<typeof vi.fn>;
     handler: ReturnType<typeof createUpgradeHandler>;
     emitServerError: (error: unknown) => void;
   } {
     const attached = new FakeSocket();
-    const destroyed = vi.fn();
+    const destroyed = vi.fn<() => void>();
     const handleUpgrade = vi.fn(
       (_req: unknown, _socket: unknown, _head: unknown, onSocket: (socket: ChannelSocket) => void) => {
         onSocket(attached);

@@ -20,6 +20,7 @@ export function fakeClock(options: { nextAt?: number; schedule?: ClockSchedule }
   let status: Clock['status'] = 'idle';
   let stopPromise: Promise<void> | undefined;
   let stopCalls = 0;
+  let lastAt = -1;
   const starts: StartedClock[] = [];
   const requests: ('bar' | 'manual')[] = [];
   const active = new Set<Promise<void>>();
@@ -27,6 +28,7 @@ export function fakeClock(options: { nextAt?: number; schedule?: ClockSchedule }
   const clock: FakeClock = {
     get status() { return status; },
     get nextAt() { return options.nextAt ?? 0; },
+    get lastAt() { return lastAt < 0 ? undefined : lastAt; },
     get schedule() { return starts.at(-1)?.schedule ?? options.schedule; },
     start(schedule, next, startOptions) {
       starts.push({ schedule, options: startOptions });
@@ -48,6 +50,7 @@ export function fakeClock(options: { nextAt?: number; schedule?: ClockSchedule }
     },
     async emit(tick) {
       const full: ExecutorClockTick = { at: 0, scheduledAt: 0, coalescedCount: 0, barCount: 0, ...tick };
+      lastAt = full.at;
       const run = (async () => { await handlers!.onTick(full); })();
       active.add(run);
       try { await run; } finally { active.delete(run); }

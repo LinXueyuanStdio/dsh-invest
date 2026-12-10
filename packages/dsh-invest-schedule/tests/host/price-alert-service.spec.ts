@@ -2,7 +2,7 @@
  * 价格预警：播种、穿线、bar-close timer、暂停/编辑、退避与投递。
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
 import type { InvestMarketWatch, InvestMarketWatchBar, InvestMarketWatchEvent, InvestMarketWatchSubject, InvestOutboxService, MarketWatchSupport } from 'dsh-invest';
 import { PriceAlertService } from '../../src/host/price-alerts/service.ts';
@@ -17,9 +17,9 @@ const MINUTE = 60_000;
 
 interface FakeWatch extends InvestMarketWatch {
   readonly emit: (event: InvestMarketWatchEvent) => void;
-  readonly stop: ReturnType<typeof vi.fn>;
-  readonly subscribe: ReturnType<typeof vi.fn>;
-  readonly read: ReturnType<typeof vi.fn>;
+  readonly stop: Mock<() => void>;
+  readonly subscribe: Mock<InvestMarketWatch['subscribe']>;
+  readonly read: Mock<InvestMarketWatch['read']>;
   readonly support: MarketWatchSupport;
   setSeed(bars: readonly InvestMarketWatchBar[]): void;
 }

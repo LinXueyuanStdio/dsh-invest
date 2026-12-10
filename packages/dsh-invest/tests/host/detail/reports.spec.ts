@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi, type Mock } from 'vitest';
 import { detailReports } from '../../../src/host/detail/reports.ts';
 import type { InvestDetailsCatalog } from '../../../src/shared/detail.ts';
 import type { SceneReport } from '../../../src/shared/invest/scene.ts';
@@ -21,8 +21,10 @@ const catalog: Pick<InvestDetailsCatalog, 'list'> = {
 };
 
 /** 把 reporter 的入参折成 report，便于断言 id 与候选。 */
-function reportOf(): { report: ReturnType<typeof vi.fn>; reports: readonly SceneReport[] } {
-  const report = vi.fn((plane: ScenePlane, sources: readonly SceneSourceInput[], _workspace?: string): SceneReport => ({
+type Reporter = (plane: ScenePlane, sources: readonly SceneSourceInput[], workspace?: string) => SceneReport;
+
+function reportOf(): { report: Mock<Reporter>; reports: readonly SceneReport[] } {
+  const report = vi.fn<Reporter>((plane, sources, _workspace) => ({
     id: plane.id,
     version: plane.version,
     title: plane.title!,

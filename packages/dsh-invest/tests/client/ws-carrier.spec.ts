@@ -3,15 +3,19 @@
  * 认证由 harness 决定），没有时退回自己按 streamBaseUrl 拼的 URL。
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { carrierSocketImpl, installWsCarrier } from '../../src/client/ws-carrier.ts';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { carrierSocketImpl, installWsCarrier, type CarrierSocket, type WsCarrier } from '../../src/client/ws-carrier.ts';
 
-function fakeSocket(): {
-  addEventListener: ReturnType<typeof vi.fn>;
-  send: ReturnType<typeof vi.fn>;
-  close: ReturnType<typeof vi.fn>;
+function fakeSocket(): CarrierSocket & {
+  addEventListener: Mock<CarrierSocket['addEventListener']>;
+  send: Mock<CarrierSocket['send']>;
+  close: Mock<CarrierSocket['close']>;
 } {
-  return { addEventListener: vi.fn(), send: vi.fn(), close: vi.fn() };
+  return {
+    addEventListener: vi.fn<CarrierSocket['addEventListener']>(),
+    send: vi.fn<CarrierSocket['send']>(),
+    close: vi.fn<CarrierSocket['close']>(),
+  };
 }
 
 afterEach(() => {
@@ -22,7 +26,7 @@ afterEach(() => {
 describe('ws carrier', () => {
   it('载体在位时构造 socket 走 openWebSocket，路径由调用点决定', () => {
     const socket = fakeSocket();
-    const open = vi.fn(() => socket);
+    const open = vi.fn<WsCarrier['open']>(() => socket);
     installWsCarrier({ open });
     const Impl = carrierSocketImpl('/dsh-invest/mux');
     const made = new Impl('ws://app/dsh-invest/mux');
@@ -65,8 +69,8 @@ describe('ws carrier', () => {
   });
 
   it('撤销只摘掉自己装的那一个', () => {
-    const first = { open: vi.fn(() => fakeSocket()) };
-    const second = { open: vi.fn(() => fakeSocket()) };
+    const first = { open: vi.fn<WsCarrier['open']>(() => fakeSocket()) };
+    const second = { open: vi.fn<WsCarrier['open']>(() => fakeSocket()) };
     const disposeFirst = installWsCarrier(first);
     installWsCarrier(second);
     disposeFirst();
