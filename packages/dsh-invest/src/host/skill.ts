@@ -725,7 +725,7 @@ invest_action { "name": "profile.set", "args": { "profile": {
 
 ## 6. 落自选
 
-1. \`invest_action { "name": "watchlist.list" }\` 拿当前 revision 与分组。
+1. \`invest_action { "name": "watchlist.list" }\` 拿当前 revision 与分组（默认只有摘要；要看已有条目加 \`include: ["items"]\`）。
 2. 没有合适分组就先 \`invest_action { "name": "watchlist.group.add", "args": { "name": "关注", "baseRevision": <rev> } }\`。
 3. \`invest_action { "name": "watchlist.add", "args": { "baseRevision": <rev>, "items": [...] } }\`，一次 3–8 只。
 4. 失败码：\`baseRevision\` 冲突就重新 list 再写；market 不认识就换 \`venue:ticker\` 写法；

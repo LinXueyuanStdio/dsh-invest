@@ -76,30 +76,38 @@ describe('作用域', () => {
 });
 
 describe('watchlist.list', () => {
-  it('默认 100 条 + total;10,000 条不整份返回', async () => {
+  it('默认只回分组摘要与计数;10,000 条不整份返回', async () => {
     const { service } = fakeService(documentOf(10_000));
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
-    const page = await action.run({}, undefined) as {
-      total: number; items: unknown[]; revision: number; groups: unknown[];
+    const summary = await action.run({}, undefined) as {
+      revision: number; counts: Record<string, number>; groups: unknown[]; items?: unknown;
     };
-    expect(page.total).toBe(10_000);
-    expect(page.items).toHaveLength(LIST_LIMIT_DEFAULT);
-    expect(page.revision).toBe(3);
-    expect(page.groups).toHaveLength(1);
+    expect(summary.revision).toBe(3);
+    expect(summary.counts).toEqual({ groups: 1, items: 10_000, pinned: 0, dynamic: 0 });
+    expect(summary.groups).toEqual([{ id: 'g', name: '自选', parentId: null, order: 0, itemCount: 10_000 }]);
+    expect(summary.items).toBeUndefined();
   });
 
-  it('limit 上限 500;offset 生效', async () => {
+  it('include:["items"] 才给条目;limit 上限 500,offset 与 hasMore 生效', async () => {
     const { service } = fakeService(documentOf(1000));
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
-    const page = await action.run({ limit: 9999, offset: 10 }) as {
-      items: Array<{ id: string; label?: unknown }>; limit: number; offset: number;
+    const first = await action.run({ include: ['items'] }) as { limit: number; items: unknown[] };
+    expect(first.limit).toBe(LIST_LIMIT_DEFAULT);
+    expect(first.items).toHaveLength(LIST_LIMIT_DEFAULT);
+    const page = await action.run({ include: ['items'], limit: 9999, offset: 10 }) as {
+      items: Array<{ id: string }>; limit: number; offset: number; total: number;
+      hasMore: boolean; nextOffset?: number;
     };
     expect(page.limit).toBe(LIST_LIMIT_MAX);
     expect(page.offset).toBe(10);
     expect(page.items[0]?.id).toBe('i-10');
+    expect(page.items).toHaveLength(LIST_LIMIT_MAX);
+    expect(page.total).toBe(1000);
+    expect(page.hasMore).toBe(true);
+    expect(page.nextOffset).toBe(510);
   });
 
-  it('条目带出 venue/market/name:模型能看见这条记录从哪个源、哪个市场来', async () => {
+  it('条目默认是身份 + 位置;note/tags 要显式 include', async () => {
     const document: WatchlistDocument = {
       ...documentOf(1),
       items: [{
@@ -107,16 +115,129 @@ describe('watchlist.list', () => {
         venue: 'binance',
         ticker: 'BTCUSDT',
         market: 'linear-usdt',
+        family: 'spot',
         name: '比特币',
         groupId: 'g',
         order: 0,
+        pinned: true,
+        note: '长期跟踪',
+        tags: ['core'],
         addedAt: 1,
       }],
     };
     const { service } = fakeService(document);
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
-    const page = await action.run({}) as { items: Array<Record<string, unknown>> };
-    expect(page.items[0]).toMatchObject({ venue: 'binance', market: 'linear-usdt', name: '比特币' });
+    const compact = await action.run({ include: ['items'] }) as { items: Array<Record<string, unknown>> };
+    expect(compact.items[0]).toEqual({
+      id: 'i-btc',
+      venue: 'binance',
+      ticker: 'BTCUSDT',
+      market: 'linear-usdt',
+      family: 'spot',
+      name: '比特币',
+      groupId: 'g',
+      pinned: true,
+    });
+    const withExtras = await action.run({ include: ['notes', 'tags'] }) as {
+      items: Array<Record<string, unknown>>;
+    };
+    expect(withExtras.items[0]).toMatchObject({ note: '长期跟踪', tags: ['core'] });
+  });
+
+  it('分组默认不透传 views / 动态定义 / AI 列;groupConfig、groupView 放大', async () => {
+    const group: WatchlistDocument['groups'][number] = {
+      id: 'g-dyn',
+      name: '动态',
+      parentId: null,
+      order: 0,
+      description: '成交额前列',
+      views: { '2026-12-01': 3 },
+      aiColumns: [{
+        id: 'c-ai',
+        name: 'AI 评分',
+        metrics: [{
+          id: 'm-1', prompt: '给这只票打分', mode: 'each', kind: 'number', provider: 'p', model: 'm',
+        }],
+      }],
+      dynamic: { prompt: '成交额前 20', provider: 'p', model: 'm', sql: 'select 1' },
+    };
+    const document: WatchlistDocument = {
+      ...documentOf(0),
+      groups: [group],
+      items: [{ id: 'i-0', venue: 'cn', ticker: '1', groupId: 'g-dyn', order: 0, addedAt: 1 }],
+    };
+    const { service } = fakeService(document);
+    const action = actionOf(createWatchlistActions(service), 'watchlist.list');
+    const compact = await action.run({}) as { groups: Array<Record<string, unknown>> };
+    expect(compact.groups[0]).toEqual({
+      id: 'g-dyn', name: '动态', parentId: null, order: 0, itemCount: 1, dynamic: true,
+    });
+    const config = await action.run({ include: ['groupConfig'] }) as {
+      groups: Array<Record<string, unknown>>;
+    };
+    expect(config.groups[0]).toMatchObject({ description: '成交额前列', aiColumns: group.aiColumns });
+    expect(config.groups[0]?.['dynamic']).toMatchObject({ sql: 'select 1' });
+    const view = await action.run({ include: ['groupView'] }) as { groups: Array<Record<string, unknown>> };
+    expect(view.groups[0]).toMatchObject({ views: { '2026-12-01': 3 } });
+  });
+
+  it('groupId 只筛条目;分组不存在是业务拒绝', async () => {
+    const document: WatchlistDocument = {
+      ...documentOf(0),
+      groups: [
+        { id: 'a', name: 'A', parentId: null, order: 0 },
+        { id: 'b', name: 'B', parentId: null, order: 1 },
+      ],
+      items: [
+        { id: 'i-a', venue: 'cn', ticker: '1', groupId: 'a', order: 0, addedAt: 1 },
+        { id: 'i-b', venue: 'cn', ticker: '2', groupId: 'b', order: 0, addedAt: 1 },
+      ],
+    };
+    const { service } = fakeService(document);
+    const action = actionOf(createWatchlistActions(service), 'watchlist.list');
+    const page = await action.run({ groupId: 'b', include: ['items'] }) as {
+      items: Array<{ id: string }>; total: number; counts: { items: number };
+    };
+    expect(page.items.map((one) => one.id)).toEqual(['i-b']);
+    expect(page.total).toBe(1);
+    expect(page.counts.items).toBe(2);
+    await expect(action.run({ groupId: 'nope' }))
+      .resolves.toMatchObject({ ok: false, code: 'missing-group' });
+  });
+
+  it('detail:"full" 等于全部 include', async () => {
+    const document: WatchlistDocument = {
+      ...documentOf(0),
+      groups: [{
+        id: 'g',
+        name: '自选',
+        parentId: null,
+        order: 0,
+        views: { '2026-12-01': 1 },
+        dynamic: { prompt: '问句', provider: 'p', model: 'm' },
+      }],
+      items: [{
+        id: 'i-0',
+        venue: 'cn',
+        ticker: '1',
+        groupId: 'g',
+        order: 0,
+        pinned: false,
+        note: 'n',
+        tags: ['t'],
+        addedAt: 1,
+        origin: 'manual' as const,
+      }],
+    };
+    const { service } = fakeService(document);
+    const action = actionOf(createWatchlistActions(service), 'watchlist.list');
+    const full = await action.run({ detail: 'full' }) as {
+      items: Array<Record<string, unknown>>;
+      groups: Array<Record<string, unknown>>;
+    };
+    expect(full.items[0]).toMatchObject({ note: 'n', tags: ['t'], order: 0, addedAt: 1, origin: 'manual' });
+    expect(full.groups[0]).toMatchObject({ views: { '2026-12-01': 1 } });
+    expect(full.groups[0]?.['dynamic']).toMatchObject({ prompt: '问句' });
   });
 
   it('参数不合法抛 bad-args;读取失败是业务拒绝', async () => {
@@ -124,6 +245,10 @@ describe('watchlist.list', () => {
     const action = actionOf(createWatchlistActions(service), 'watchlist.list');
     await expect(action.run({ limit: -1 })).rejects.toMatchObject({ code: 'bad-args' });
     await expect(action.run({ offset: 1.5 })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({ include: ['nope'] })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({ include: 'items' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({ detail: 'all' })).rejects.toMatchObject({ code: 'bad-args' });
+    await expect(action.run({ groupId: ' ' })).rejects.toMatchObject({ code: 'bad-args' });
     (service.get as unknown as { mockResolvedValue: (value: unknown) => void }).mockResolvedValue({
       ok: false, code: 'invalid', message: '坏了', retryable: true,
     });

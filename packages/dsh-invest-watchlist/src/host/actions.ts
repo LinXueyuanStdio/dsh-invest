@@ -7,6 +7,12 @@
  * `invest_action`,能力靠 `list_actions` 在运行期发现。一串独立工具会让工具清单
  * 多出同域条目,而模型每加一条能力就要重新学一遍工具。
  *
+ * ## 读默认摘要,按需放大
+ *
+ * `watchlist.list` 默认只回分组摘要与计数:文档里的 `views`(按天累计的 map)、
+ * 动态分组的问句与 SQL、AI 列的 prompt 都不进上下文;条目要显式
+ * `include:["items"]`,备注/标签、分组配置各自再放大一层。
+ *
  * ## 失败分两种
  *
  * · **调用不成立**(参数不合法、revision 撞车):抛带码的错误,由核心代理翻成
@@ -198,56 +204,164 @@ export function scopeOfContext(context: ActionRunContext | undefined): Watchlist
   return { kind: 'global' };
 }
 
-/** 一条 membership 的对外展示(不含价格)。 */
-interface ActionItem {
-  readonly id: string;
-  readonly venue: string;
-  readonly ticker: string;
-  readonly market?: string;
-  /** 市场家族;由核心按 market 投影。 */
-  readonly family?: string;
-  readonly name?: string;
-  readonly groupId: string;
-  readonly order: number;
-  readonly pinned: boolean;
-  readonly note?: string;
-  readonly tags?: readonly string[];
+/**
+ * `watchlist.list` 的放大开关;默认一个都不带。
+ *
+ * - `items`:条目行(`notes` / `tags` 自动带上它);
+ * - `notes` / `tags`:条目上的备注与标签;
+ * - `groupConfig`:分组的动态定义与 AI 列(带 prompt,可能很长);
+ * - `groupView`:分组的按天浏览计数 map。
+ */
+export const LIST_INCLUDE_VALUES = ['items', 'notes', 'tags', 'groupConfig', 'groupView'] as const;
+
+/** `include` 的一个取值。 */
+export type ListInclude = (typeof LIST_INCLUDE_VALUES)[number];
+
+/**
+ * 解析 `include`。
+ *
+ * `notes` / `tags` 离开条目没有意义,所以自动带上 `items` —— 让模型少记一条组合规则。
+ * @param value - 参数里的原始值(缺省 = 空集)。
+ * @returns 规范化后的集合。
+ */
+function includeOf(value: unknown): Set<ListInclude> {
+  const out = new Set<ListInclude>();
+  if (value === undefined) return out;
+  if (!Array.isArray(value)) {
+    throw codedError('bad-args', `include 必须是数组,取值 ${LIST_INCLUDE_VALUES.join(' / ')}`);
+  }
+  for (const entry of value) {
+    const match = typeof entry === 'string'
+      ? LIST_INCLUDE_VALUES.find((one) => one === entry)
+      : undefined;
+    if (match === undefined) {
+      throw codedError('bad-args', `include 只接受 ${LIST_INCLUDE_VALUES.join(' / ')}`);
+    }
+    out.add(match);
+  }
+  if (out.has('notes') || out.has('tags')) out.add('items');
+  return out;
 }
 
-/** 把文档切成模型可读的一页。 */
-function pageOf(
+/** 每个分组里的条目数;一遍分桶,不按组各扫一遍。 */
+function itemCountsByGroup(items: readonly WatchlistItem[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(item.groupId, (counts.get(item.groupId) ?? 0) + 1);
+  return counts;
+}
+
+/**
+ * 分组行。
+ *
+ * 默认只给定位与规模:文档里的 `views`(按天累计的 map)、动态分组的问句与 SQL、
+ * AI 列的 prompt 都不进上下文 —— 一个用久了的分组光 `views` 就有几百个键。
+ * @param group - 文档里的分组。
+ * @param itemCount - 组内条目数。
+ * @param include - 放大开关。
+ * @returns 可序列化的一行。
+ */
+function groupRowOf(
+  group: WatchlistGroup,
+  itemCount: number,
+  include: ReadonlySet<ListInclude>,
+): Record<string, unknown> {
+  return {
+    id: group.id,
+    name: group.name,
+    parentId: group.parentId,
+    order: group.order,
+    ...(group.color === undefined ? {} : { color: group.color }),
+    itemCount,
+    ...(group.dynamic === undefined
+      ? {}
+      : { dynamic: include.has('groupConfig') ? group.dynamic : true }),
+    ...(include.has('groupConfig') && group.description !== undefined
+      ? { description: group.description }
+      : {}),
+    ...(include.has('groupConfig') && group.aiColumns !== undefined
+      ? { aiColumns: group.aiColumns }
+      : {}),
+    ...(include.has('groupView') && group.views !== undefined ? { views: group.views } : {}),
+  };
+}
+
+/**
+ * 条目行。
+ *
+ * 默认是身份 + 位置 + 源 + 显示名:够模型认人、认位置,也能直接喂 `chart.bars` 与
+ * 写操作(要 membership id)。备注、标签、加入时间不默认给。
+ * @param item - 一条 membership。
+ * @param include - 放大开关。
+ * @param full - `detail:"full"`;补上 order / addedAt / origin。
+ * @returns 可序列化的一行。
+ */
+function itemRowOf(
+  item: WatchlistItem,
+  include: ReadonlySet<ListInclude>,
+  full: boolean,
+): Record<string, unknown> {
+  return {
+    id: item.id,
+    venue: item.venue,
+    ticker: item.ticker,
+    ...(item.market === undefined ? {} : { market: item.market }),
+    ...(item.family === undefined ? {} : { family: item.family }),
+    ...(item.name === undefined ? {} : { name: item.name }),
+    groupId: item.groupId,
+    pinned: item.pinned === true,
+    ...(include.has('notes') && item.note !== undefined ? { note: item.note } : {}),
+    ...(include.has('tags') && item.tags !== undefined ? { tags: item.tags } : {}),
+    ...(full ? {
+      order: item.order,
+      addedAt: item.addedAt,
+      ...(item.origin === undefined ? {} : { origin: item.origin }),
+    } : {}),
+  };
+}
+
+/**
+ * 把文档折成默认摘要;要条目再显式放大。
+ * @param document - 整份自选文档。
+ * @param include - 放大开关。
+ * @param full - `detail:"full"`;条目补上 order / addedAt / origin。
+ * @param groupId - 只列这个分组的条目(不影响分组摘要与全局计数)。
+ * @param limit - 本页条数。
+ * @param offset - 起始位置。
+ * @returns 动作结果。
+ */
+function listViewOf(
   document: WatchlistDocument,
+  include: ReadonlySet<ListInclude>,
+  full: boolean,
+  groupId: string | undefined,
   limit: number,
   offset: number,
-): {
-  revision: number;
-  total: number;
-  offset: number;
-  limit: number;
-  groups: WatchlistDocument['groups'];
-  items: ActionItem[];
-} {
-  const page = document.items.slice(offset, offset + limit);
-  return {
+): Record<string, unknown> {
+  const perGroup = itemCountsByGroup(document.items);
+  const out: Record<string, unknown> = {
     revision: document.revision,
-    total: document.items.length,
-    offset,
-    limit,
-    groups: document.groups,
-    items: page.map((item: WatchlistItem) => ({
-      id: item.id,
-      venue: item.venue,
-      ticker: item.ticker,
-      ...(item.market === undefined ? {} : { market: item.market }),
-      ...(item.family === undefined ? {} : { family: item.family }),
-      ...(item.name === undefined ? {} : { name: item.name }),
-      groupId: item.groupId,
-      order: item.order,
-      pinned: item.pinned === true,
-      ...(item.note === undefined ? {} : { note: item.note }),
-      ...(item.tags === undefined ? {} : { tags: item.tags }),
-    })),
+    updatedAt: document.updatedAt,
+    counts: {
+      groups: document.groups.length,
+      items: document.items.length,
+      pinned: document.items.filter((item) => item.pinned === true).length,
+      dynamic: document.groups.filter((group) => group.dynamic !== undefined).length,
+    },
+    groups: document.groups.map((group) => groupRowOf(group, perGroup.get(group.id) ?? 0, include)),
   };
+  if (!include.has('items')) return out;
+  const scoped = groupId === undefined
+    ? document.items
+    : document.items.filter((item) => item.groupId === groupId);
+  const page = scoped.slice(offset, offset + limit);
+  const next = offset + page.length;
+  out['items'] = page.map((item) => itemRowOf(item, include, full));
+  out['total'] = scoped.length;
+  out['offset'] = offset;
+  out['limit'] = limit;
+  out['hasMore'] = next < scoped.length;
+  if (next < scoped.length) out['nextOffset'] = next;
+  return out;
 }
 
 /** 写结果 → 动作结果(冲突抛错,其余折成业务拒绝)。 */
@@ -306,18 +420,97 @@ export function createWatchlistActions(
   const list: InvestAction = {
     name: 'watchlist.list',
     side: 'host',
-    title: '列出自选的分组与条目(分页);不含价格',
+    title: '列自选:默认只给分组摘要与计数;条目用 include:["items"] 放大',
     args: {
       type: 'object',
       properties: {
-        limit: { type: 'integer', minimum: 1, description: `每页条数,默认 ${LIST_LIMIT_DEFAULT},最大 ${LIST_LIMIT_MAX}` },
-        offset: { type: 'integer', minimum: 0, description: '从第几条开始,默认 0' },
+        groupId: { type: 'string', description: '只看这个分组的条目;不给就是全部' },
+        limit: { type: 'integer', minimum: 1, description: `条目每页条数,默认 ${LIST_LIMIT_DEFAULT},最大 ${LIST_LIMIT_MAX}` },
+        offset: { type: 'integer', minimum: 0, description: '条目从第几条开始,默认 0' },
+        include: {
+          type: 'array',
+          items: { type: 'string', enum: [...LIST_INCLUDE_VALUES] },
+          description: '逐层放大:items(条目)/notes/tags(自动带 items)/groupConfig(动态定义、描述与 AI 列)/groupView(浏览计数)',
+        },
+        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 上面全部;默认 compact' },
       },
     },
+    returns: {
+      type: 'object',
+      required: ['revision', 'updatedAt', 'counts', 'groups'],
+      properties: {
+        revision: { type: 'integer', description: '写操作要的 baseRevision' },
+        updatedAt: { type: 'integer', description: '最后一次写入的 epoch 毫秒' },
+        counts: {
+          type: 'object',
+          properties: {
+            groups: { type: 'integer', description: '分组数' },
+            items: { type: 'integer', description: '条目总数(所有分组,不是当前页)' },
+            pinned: { type: 'integer', description: '置顶条目数' },
+            dynamic: { type: 'integer', description: '动态分组数' },
+          },
+        },
+        groups: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              parentId: { description: '顶层分组为 null' },
+              order: { type: 'integer' },
+              color: { type: 'string' },
+              itemCount: { type: 'integer' },
+              dynamic: { description: '动态分组;默认 true 标记,include:["groupConfig"] 时换成完整定义' },
+            },
+          },
+        },
+        items: {
+          type: 'array',
+          description: '只在 include 带 items(或 detail:"full")时出现',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', description: 'membership id,remove/move/pin 用它' },
+              venue: { type: 'string' },
+              ticker: { type: 'string' },
+              market: { type: 'string' },
+              family: { type: 'string' },
+              name: { type: 'string' },
+              groupId: { type: 'string' },
+              pinned: { type: 'boolean' },
+            },
+          },
+        },
+        total: { type: 'integer', description: '按 groupId 过滤后的条目总数;带 items 时才有' },
+        offset: { type: 'integer' },
+        limit: { type: 'integer' },
+        hasMore: { type: 'boolean' },
+        nextOffset: { type: 'integer', description: '还有下一页时给下一次的 offset' },
+      },
+    },
+    examples: [
+      {},
+      { include: ['items'] },
+      { groupId: 'g-…', include: ['items', 'tags'], limit: 50 },
+    ],
     idempotency: 'pure',
     timeoutMs: 10_000,
     async run(args, context) {
       const input = recordOf(args) ?? {};
+      const include = includeOf(input['include']);
+      const rawDetail = input['detail'];
+      if (rawDetail !== undefined && rawDetail !== 'compact' && rawDetail !== 'full') {
+        throw codedError('bad-args', 'detail 只能是 compact 或 full');
+      }
+      if (rawDetail === 'full') {
+        for (const key of LIST_INCLUDE_VALUES) include.add(key);
+      }
+      const rawGroupId = input['groupId'];
+      if (rawGroupId !== undefined && (typeof rawGroupId !== 'string' || rawGroupId.trim() === '')) {
+        throw codedError('bad-args', 'groupId 必须是非空字符串');
+      }
+      const groupId = typeof rawGroupId === 'string' ? rawGroupId.trim() : undefined;
       const rawLimit = input['limit'];
       const rawOffset = input['offset'];
       const limit = rawLimit === undefined
@@ -335,7 +528,10 @@ export function createWatchlistActions(
         if (read.code === 'not-implemented') throw codedError('not-implemented', read.message);
         return rejected(read.code, read.message);
       }
-      return pageOf(read.document, limit, offset);
+      if (groupId !== undefined && !read.document.groups.some((group) => group.id === groupId)) {
+        return rejected('missing-group', `分组 '${groupId}' 不存在`);
+      }
+      return listViewOf(read.document, include, rawDetail === 'full', groupId, limit, offset);
     },
   };
 

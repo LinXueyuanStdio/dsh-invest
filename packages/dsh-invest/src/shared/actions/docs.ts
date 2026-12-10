@@ -226,7 +226,10 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'update.check': { returns: { type: 'object', description: '版本比较结果' } },
 
   /* ---- 自选 ---- */
-  'watchlist.list': { returns: LIST, links: ['watchlist.add', 'detail.read'] },
+  'watchlist.list': {
+    returns: { type: 'object', description: '分组摘要与计数；include 带 items 时再加条目页与 revision' },
+    links: ['watchlist.add', 'detail.read'],
+  },
   'watchlist.add': {
     examples: [{ venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt', family: 'perp' }],
     returns: RECEIPT,
