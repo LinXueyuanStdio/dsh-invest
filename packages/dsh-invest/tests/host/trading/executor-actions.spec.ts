@@ -48,7 +48,8 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
 
   expect(await registry.get('executor.sessions')!.run({})).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]);
   expect(await registry.get('executor.actions')!.run({ executorSessionId: 'es_1' })).toHaveLength(1);
-  expect(await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1' })).toMatchObject([{ actionId: 'act-1' }]);
+  expect(await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1' }))
+    .toMatchObject({ items: [{ actionId: 'act-1' }], total: 1, status: 'pending' });
 
   await registry.get('executor.create')!.run({
     accounts: [{
@@ -218,7 +219,7 @@ it('默认精简视图，按 include/detail 渐进放大', async () => {
   expect(compact.actions).toBeUndefined();
   expect(compact.activity).toBeUndefined();
   expect(compact.turns).toBeUndefined();
-  expect(compact.counts).toMatchObject({ actions: 1, inbox: 2 });
+  expect(compact.counts).toMatchObject({ actions: 1, inbox: 2, accounts: 0, executors: 0, positions: 0 });
 
   const withActions = await registry.get('executor.snapshot')!.run({
     executorSessionId: 'es_1', include: ['actions'],
@@ -236,6 +237,75 @@ it('默认精简视图，按 include/detail 渐进放大', async () => {
 
   const one = await registry.get('executor.actions')!.run({ executorSessionId: 'es_1', name: 'order.place' }) as Record<string, unknown>;
   expect(one).toHaveProperty('inputSchema');
+});
+
+it('执行会话视图:positions 也按 limit 取尾页,include 才给全量', async () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => ({
+    ...api,
+    async snapshot(id: string) {
+      return {
+        executorSessionId: id,
+        accounts: [{ accountId: 'a1' }],
+        executors: [{ executorId: 'paper:binance:linear-usdt' }],
+        positions: [0, 1, 2].map((index) => ({ accountId: 'a1', instrument: { venue: 'binance', ticker: `T${index}` } })),
+        actions: [], inbox: [], orders: [], fills: [], approvals: [], reconcile: [],
+        subscriptions: [], injects: [], attention: [], activity: [], turns: [],
+      } as never;
+    },
+  }));
+
+  const page = await registry.get('executor.snapshot')!.run({ executorSessionId: 'es_1', limit: 2 }) as Record<string, unknown>;
+  expect((page['positions'] as unknown[])).toHaveLength(2);
+  expect((page['counts'] as Record<string, number>)['positions']).toBe(3);
+
+  const all = await registry.get('executor.snapshot')!.run({
+    executorSessionId: 'es_1', limit: 2, include: ['positions'],
+  }) as Record<string, unknown>;
+  expect((all['positions'] as unknown[])).toHaveLength(3);
+});
+
+it('executor.inbox:默认 pending 尾页 20,limit 收窄,detail 放大', async () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => ({
+    ...api,
+    async snapshot(id: string) {
+      return {
+        executorSessionId: id,
+        inbox: [
+          { actionId: 'a', name: 'order.place', status: 'pending', target: { kind: 'executor' }, mode: 'paper', kind: 'perp', time: 1 },
+          { actionId: 'b', name: 'order.place', status: 'pending', target: { kind: 'executor' }, mode: 'paper', kind: 'perp', time: 2 },
+          { actionId: 'c', name: 'order.place', status: 'settled', target: { kind: 'executor' }, mode: 'paper', kind: 'perp', time: 3 },
+        ],
+      } as never;
+    },
+  }));
+
+  const pending = await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1' }) as {
+    items: Array<Record<string, unknown>>; total: number;
+  };
+  expect(pending.total).toBe(2);
+  expect(pending.items.map((one) => one['actionId'])).toEqual(['a', 'b']);
+  expect(pending.items[0]).not.toHaveProperty('target');
+  expect(pending.items[0]).toMatchObject({ mode: 'paper', kind: 'perp', time: 1 });
+
+  const tail = await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1', limit: 1 }) as {
+    items: Array<Record<string, unknown>>;
+  };
+  expect(tail.items.map((one) => one['actionId'])).toEqual(['b']);
+
+  const full = await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1', detail: 'full' }) as {
+    items: Array<Record<string, unknown>>;
+  };
+  expect(full.items[0]).toHaveProperty('target');
+
+  const settled = await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1', status: 'settled' }) as {
+    items: Array<Record<string, unknown>>; total: number;
+  };
+  expect(settled.total).toBe(1);
+  expect(settled.items[0]?.['actionId']).toBe('c');
 });
 
 it('读诊断事件、落盘路径与市场规格', async () => {
@@ -256,6 +326,12 @@ it('读诊断事件、落盘路径与市场规格', async () => {
     id: 'es_1',
     request: { limit: 20, types: ['order/*'], includeData: false },
   });
+
+  // 默认:尾页 20 条、不带 data;显式 includeData:true 才放大。
+  await registry.get('executor.events')!.run({ executorSessionId: 'es_1' });
+  expect(seen[1]).toMatchObject({ request: { limit: 20, includeData: false } });
+  await registry.get('executor.events')!.run({ executorSessionId: 'es_1', includeData: true });
+  expect(seen[2]).toMatchObject({ request: { includeData: true } });
 
   expect(await registry.get('executor.paths')!.run({ executorSessionId: 'es_1' }))
     .toMatchObject({ sqlite: '/tmp/es_1/session.sqlite' });

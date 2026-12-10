@@ -8,6 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 import {
   parseAccount,
   parseStrategy,
@@ -94,6 +95,8 @@ export interface PlaceInput {
 
 /** 运行时。 */
 export interface TradingRuntime {
+  /** 工作区绝对根;动作把策略文件路径拼成 agent 能直接读的绝对路径。 */
+  readonly workspaceRoot: string;
   readonly accounts: CollectionStore<TradingAccount>;
   readonly strategies: CollectionStore<Strategy>;
   /** 归因表（M—N）：一笔持仓拆给多个策略。不进 portfolioViews。 */
@@ -1313,6 +1316,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
 
   return {
+    workspaceRoot: root,
     accounts,
     strategies,
     allocations,
@@ -1399,7 +1403,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await strategies.read();
       const strategy = snapshot.items.find((item) => item.id === strategyId);
       if (strategy === undefined) throw new Error('strategy-not-found');
-      return listStrategyFiles(store, strategy);
+      const listing = await listStrategyFiles(store, strategy);
+      return { ...listing, absolutePath: resolve(root, listing.path) };
     },
 
     async readSignalScript(strategyId) {

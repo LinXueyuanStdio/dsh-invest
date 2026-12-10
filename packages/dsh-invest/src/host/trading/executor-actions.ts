@@ -10,7 +10,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { ActionCall } from 'dsh-invest-executor';
-import type { ActionView, ExecutorSessionApi, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActionView, ExecutorSessionApi, ExecutorSessionView, InboxView } from 'dsh-invest-executor-api';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import type { ActionRunContext } from '../../shared/actions.ts';
 import { executorSessionViewOf } from './reveal.ts';
@@ -31,6 +31,9 @@ export type ExecutorApiFor = (context?: ActionRunContext) => Promise<ExecutorSes
 /** `executor.snapshot` 默认不回的大段：要看必须显式 include。 */
 const HEAVY_VIEW_KEYS = new Set(['actions', 'activity', 'turns']);
 
+/** `executor.snapshot` 可以显式放大的一整段。 */
+const SNAPSHOT_INCLUDES = ['actions', 'activity', 'turns', 'positions'] as const;
+
 function numberInRange(value: unknown, fallback: number, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) return fallback;
   return Math.min(Math.max(value, min), max);
@@ -39,7 +42,7 @@ function numberInRange(value: unknown, fallback: number, min: number, max: numbe
 function includeOf(value: unknown): Set<string> {
   if (value === undefined) return new Set();
   if (!Array.isArray(value)) throw new Error('include must be an array');
-  const allowed = new Set(['actions', 'activity', 'turns']);
+  const allowed = new Set<string>(SNAPSHOT_INCLUDES);
   const out = new Set<string>();
   for (const entry of value) {
     if (typeof entry !== 'string' || !allowed.has(entry)) {
@@ -61,7 +64,8 @@ function compactViewOf(
     if (HEAVY_VIEW_KEYS.has(key) && !include.has(key)) continue;
     out[key] = view[key];
   }
-  for (const key of ['orders', 'fills', 'inbox', 'subscriptions', 'injects', 'reconcile', 'approvals'] as const) {
+  for (const key of ['orders', 'fills', 'inbox', 'subscriptions', 'injects', 'reconcile', 'approvals', 'positions'] as const) {
+    if (key === 'positions' && include.has('positions')) continue;
     const rows = out[key];
     if (!Array.isArray(rows)) continue;
     // inbox 默认只看待处理：settled 是动作历史，属于 executor.inbox 的职责。
@@ -73,6 +77,9 @@ function compactViewOf(
   }
   const countOf = (rows: unknown): number => Array.isArray(rows) ? rows.length : 0;
   out['counts'] = {
+    accounts: countOf(view.accounts),
+    executors: countOf(view.executors),
+    positions: countOf(view.positions),
     orders: countOf(view.orders),
     fills: countOf(view.fills),
     inbox: countOf(view.inbox),
@@ -80,6 +87,22 @@ function compactViewOf(
     activity: countOf(view.activity),
   };
   return out;
+}
+
+/** action 回执的摘要行：够认出是哪条、为什么排队；admission 细节走 detail:"full"。 */
+function compactInboxOf(item: InboxView): Record<string, unknown> {
+  return {
+    actionId: item.actionId,
+    name: item.name,
+    status: item.status,
+    ...(item.mode === undefined ? {} : { mode: item.mode }),
+    ...(item.kind === undefined ? {} : { kind: item.kind }),
+    ...(item.time === undefined ? {} : { time: item.time }),
+    ...(item.executorId === undefined ? {} : { executorId: item.executorId }),
+    ...(item.accountId === undefined ? {} : { accountId: item.accountId }),
+    ...(item.result === undefined ? {} : { result: item.result }),
+    ...(item.reason === undefined ? {} : { reason: item.reason }),
+  };
 }
 
 /** 动作目录的摘要行：够回答「有哪些动作、要哪些参数」，不带整份 schema。 */
@@ -177,13 +200,38 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
   });
 
   add({
-    name: 'executor.inbox', side: 'host', title: '列出执行会话的待处理 action', idempotency: 'pure',
-    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' }, status: { type: 'string' } } },
+    name: 'executor.inbox', side: 'host', title: '列出执行会话的 action 回执(默认 pending,tail 20)', idempotency: 'pure',
+    args: {
+      type: 'object', required: ['executorSessionId'],
+      properties: {
+        executorSessionId: { type: 'string' },
+        status: { type: 'string', description: 'pending(默认)/ claimed / settled' },
+        limit: { type: 'number', description: '尾页条数;缺省 20,上限 200' },
+        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 整条 InboxView(含 admission/target)' },
+      },
+    },
+    returns: {
+      type: 'object',
+      required: ['items', 'total'],
+      properties: {
+        items: { type: 'array', items: { type: 'object' } },
+        total: { type: 'integer', description: '该 status 下的总条数(不是本页)' },
+        status: { type: 'string' },
+      },
+    },
+    examples: [{ executorSessionId: 'es_xxx' }, { executorSessionId: 'es_xxx', status: 'settled' }],
     run: async (args, context) => {
       const value = objectOf(args, 'args');
       const id = text(value['executorSessionId'], 'executorSessionId');
       const status = value['status'] === undefined ? 'pending' : text(value['status'], 'status');
-      return (await (await apiFor(context)).snapshot(id)).inbox.filter((item) => item.status === status);
+      const limit = numberInRange(value['limit'], 20, 1, 200);
+      const rows = (await (await apiFor(context)).snapshot(id)).inbox.filter((item) => item.status === status);
+      const page = rows.slice(-limit);
+      return {
+        items: value['detail'] === 'full' ? page : page.map(compactInboxOf),
+        total: rows.length,
+        status,
+      };
     },
   });
 
@@ -195,7 +243,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
         executorSessionId: { type: 'string' },
         fromSeq: { type: 'number', description: '起点（含）；省略时取尾页' },
         toSeq: { type: 'number', description: '终点（含）；省略时取日志末条' },
-        limit: { type: 'number', description: '最多几条；缺省 50，上限 200' },
+        limit: { type: 'number', description: '最多几条；缺省 20，上限 200' },
         types: { type: 'array', items: { type: 'string' }, description: '精确 type 或 `order/*` 前缀' },
         includeData: { type: 'boolean', description: 'false = 只回 seq/type/time' },
       },
@@ -211,9 +259,10 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
       return api.events(id, {
         ...(typeof value['fromSeq'] === 'number' ? { fromSeq: value['fromSeq'] } : {}),
         ...(typeof value['toSeq'] === 'number' ? { toSeq: value['toSeq'] } : {}),
-        ...(typeof value['limit'] === 'number' ? { limit: value['limit'] } : {}),
+        // 默认只看尾页 20 条、不带 data：事件体是诊断用的，正文按需 includeData:true。
+        limit: typeof value['limit'] === 'number' ? value['limit'] : 20,
         ...(types === undefined || types.length === 0 ? {} : { types }),
-        ...(typeof value['includeData'] === 'boolean' ? { includeData: value['includeData'] } : {}),
+        ...(typeof value['includeData'] === 'boolean' ? { includeData: value['includeData'] } : { includeData: false }),
       });
     },
   });

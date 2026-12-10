@@ -307,7 +307,8 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       properties: {
         groupId: { type: 'string' },
         columnId: { type: 'string', description: 'AI 列 id(从 watchlist.ai_columns.list 拿)' },
-        limit: { type: 'integer', minimum: 1, maximum: 500, description: '最多几行,默认 100' },
+        limit: { type: 'integer', minimum: 1, maximum: 500, description: '每页行数,默认 20' },
+        offset: { type: 'integer', minimum: 0, description: '跳过前几行,默认 0' },
       },
     },
     returns: {
@@ -316,6 +317,11 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       properties: {
         columnId: { type: 'string' },
         stale: { type: 'boolean', description: '值来自旧定义,需要刷新' },
+        total: { type: 'integer', description: '这一列覆盖的 membership 总数' },
+        offset: { type: 'integer' },
+        limit: { type: 'integer' },
+        hasMore: { type: 'boolean' },
+        nextOffset: { type: 'integer', description: '还有下一页时给下一次的 offset' },
         rows: {
           type: 'array',
           items: {
@@ -358,8 +364,11 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       const columnId = stringOf(input['columnId']);
       if (groupId === undefined || columnId === undefined) throw codedError('bad-args', 'groupId 与 columnId 必填');
       const rawLimit = input['limit'];
-      const limit = rawLimit === undefined ? 100 : integerOf(rawLimit);
+      const limit = rawLimit === undefined ? 20 : integerOf(rawLimit);
       if (limit === undefined || limit < 1 || limit > 500) throw codedError('bad-args', 'limit 必须是 1–500 的整数');
+      const rawOffset = input['offset'];
+      const offset = rawOffset === undefined ? 0 : integerOf(rawOffset);
+      if (offset === undefined) throw codedError('bad-args', 'offset 必须是非负整数');
       const scope = scopeOfContext(context);
       const read = await readDocument(deps.service, scope);
       if (!read.ok) return read.value;
@@ -371,13 +380,13 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       const childIds = new Set(
         read.document.groups.filter((child) => child.parentId === groupId).map((child) => child.id),
       );
-      const items = read.document.items
+      const matched = read.document.items
         .filter((item) => item.groupId === groupId || childIds.has(item.groupId))
         .sort((left, right) => {
           if ((left.pinned === true) !== (right.pinned === true)) return left.pinned === true ? -1 : 1;
           return left.order - right.order;
-        })
-        .slice(0, limit);
+        });
+      const items = matched.slice(offset, offset + limit);
       const byMember = new Map<string, AiValueCell[]>();
       for (const value of snapshot.snapshot.values) {
         if (value.columnId !== columnId) continue;
@@ -401,9 +410,15 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
             computedAt: value.computedAt,
           })),
       }));
+      const next = offset + items.length;
       return {
         columnId,
         stale: snapshot.snapshot.stale.includes(columnId),
+        total: matched.length,
+        offset,
+        limit,
+        hasMore: next < matched.length,
+        ...(next < matched.length ? { nextOffset: next } : {}),
         rows,
         failed: snapshot.snapshot.values.filter((value) => value.columnId === columnId && value.status === 'error').length,
         runs: snapshot.snapshot.runs.filter((run) => run.columnId === columnId),

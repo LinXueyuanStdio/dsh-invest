@@ -17,6 +17,7 @@ import { handleLakeRoute, type LakeRouteDeps } from './routes.ts';
 import type { AttemptRecord } from './attempts.ts';
 import type { IntentView } from './projections.ts';
 import { completionOf } from './completions.ts';
+import { optionalEnum } from '../actions/inputs.ts';
 import { seriesIdOf } from './paths.ts';
 import { targetEnd, targetStart } from './work.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -161,6 +162,31 @@ function intentSummary(intent: Record<string, unknown>): Record<string, unknown>
     lastAttempt: select('lastAttempt'),
     degraded: select('degraded'),
     revision: select('revision'),
+  };
+  return withoutUndefined(summary);
+}
+
+/**
+ * 列表行的精简版:够认出「哪个任务、哪个市场、做到哪一步」。
+ *
+ * 完整行(含 target/selector/lastAttempt)只在 `detail:"full"` 时给;单条详情
+ * 走 `download.status`。
+ * @param intent - 完整摘要行。
+ * @returns 精简行。
+ */
+function compactIntentOf(intent: Record<string, unknown>): Record<string, unknown> {
+  const summary: Record<string, unknown> = {
+    intentId: intent['intentId'],
+    state: intent['state'],
+    venue: intent['venue'],
+    marketType: intent['marketType'],
+    kinds: intent['kinds'],
+    tfs: intent['tfs'],
+    seriesTotal: intent['seriesTotal'],
+    seriesDone: intent['seriesDone'],
+    coveragePct: intent['coveragePct'],
+    createdAt: intent['createdAt'],
+    ...(intent['finishedAt'] === undefined ? {} : { finishedAt: intent['finishedAt'] }),
   };
   return withoutUndefined(summary);
 }
@@ -362,16 +388,19 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
   });
 
   add({
-    name: 'download.list', side: 'host', title: '列出下载 Intent 与轻量状态（按创建时间倒序，游标分页；不展开序列覆盖）',
+    name: 'download.list', side: 'host', title: '列出下载 Intent(默认摘要行、游标分页;detail:"full" 才展开 target/selector)',
+    idempotency: 'pure', timeoutMs: 10_000,
     args: {
       type: 'object',
       properties: {
-        state: { type: 'string' }, venue: VENUE, marketType: MARKET_TYPE,
-        limit: { type: 'integer', minimum: 1, maximum: 100 },
-        cursor: { type: 'string' },
+        state: { type: 'string', description: 'queued / running / done / failed / paused 等' },
+        venue: VENUE,
+        marketType: MARKET_TYPE,
+        limit: { type: 'integer', minimum: 1, maximum: 100, description: '每页条数,默认 20' },
+        cursor: { type: 'string', description: '上一次返回的 nextCursor' },
+        detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 带 target/selector/lastAttempt 的完整行' },
       },
     },
-    idempotency: 'pure', timeoutMs: 10_000,
     run: (args) => withDeps(async (deps) => {
       /*
        * 轻量列表：只回 Intent 与轻量状态，不展开序列。默认路径是全量投影，214 条
@@ -392,8 +421,17 @@ export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeD
       const start = cursor === undefined ? 0 : filtered.findIndex((one) => String(one['id']) === cursor) + 1;
       const limit = intIn(args, 'limit', 1, 100) ?? 20;
       const page = filtered.slice(start, start + limit);
+      const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
+      const stateCounts: Record<string, number> = {};
+      for (const one of filtered) {
+        const key = String(one['state'] ?? 'unknown');
+        stateCounts[key] = (stateCounts[key] ?? 0) + 1;
+      }
+      const rows = page.map(intentSummary);
       return {
-        intents: page.map(intentSummary),
+        total: filtered.length,
+        stateCounts,
+        intents: detail === 'full' ? rows : rows.map(compactIntentOf),
         nextCursor: start + limit < filtered.length ? (page.at(-1)?.['id'] ?? null) : null,
       };
     }),

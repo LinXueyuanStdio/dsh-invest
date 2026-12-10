@@ -34,9 +34,12 @@ import {
   type DetailResponse,
   type DetailSection,
   type InvestDetailsCatalog,
+  type NewsFeed,
+  type NewsItem,
   type ProfileDocument,
 } from '../../shared/detail.ts';
 import {
+  includeOf,
   optionalText,
   recordOf,
   requiredText,
@@ -69,10 +72,10 @@ function localeOf(args: unknown): 'zh' | 'en' {
   throw codedError('bad-args', 'locale 只支持 zh / en');
 }
 
-/** news 的每页条数(1–50)。 */
-function limitOf(args: unknown): number | undefined {
+/** news / announcements 的每页条数(1–50);缺省 10。 */
+function limitOf(args: unknown): number {
   const value = recordOf(args)?.['limit'];
-  if (value === undefined) return undefined;
+  if (value === undefined) return 10;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 50) {
     throw codedError('bad-args', 'limit 必须是 1–50 的整数');
   }
@@ -157,6 +160,41 @@ function profileView(
 }
 
 /**
+ * 资讯/公告的默认视图:标题与来源是辨识信息,摘要是正文——按需 include。
+ *
+ * 服务返回的条数可能大于 `limit`(不是每个 provider 都支持 limit);这时只切到
+ * `limit` 条并**丢掉 nextCursor** —— 拿原来那页的游标去翻会跳过被切掉的条目。
+ * @param feed - provider 返回的一页。
+ * @param include - 放大开关(目前只有 summary)。
+ * @param limit - 本页最多几条。
+ * @returns 可序列化的 data。
+ */
+function feedView(
+  feed: NewsFeed,
+  include: ReadonlySet<string>,
+  limit: number,
+): Record<string, unknown> {
+  const items: Array<Record<string, unknown>> = feed.items.slice(0, limit).map((item: NewsItem) => ({
+    id: item.id,
+    title: item.title,
+    source: item.source,
+    publishedAt: item.publishedAt,
+    ...(item.url === undefined ? {} : { url: item.url }),
+    ...(item.kind === undefined ? {} : { kind: item.kind }),
+    ...(include.has('summary') && item.summary !== undefined ? { summary: item.summary } : {}),
+  }));
+  const truncated = feed.items.length > items.length;
+  return {
+    items,
+    returned: items.length,
+    ...(truncated
+      ? { truncated: true, moreInPage: feed.items.length - items.length }
+      : feed.nextCursor === undefined ? {} : { nextCursor: feed.nextCursor }),
+    ...(include.has('summary') ? {} : { hint: '摘要默认不带;要摘要加 include:["summary"]。' }),
+  };
+}
+
+/**
  * 造两条详情动作。
  * @param service - 读取编排。
  * @param details - provider 注册表(只用于 `detail.providers`)。
@@ -178,8 +216,13 @@ export function createDetailActions(
         ticker: { type: 'string', description: '冒号后的代码原文,如 600519 / BTCUSDT / 700.HK' },
         section: { type: 'string', enum: ['news', 'announcements', 'profile'], description: 'news 资讯 / announcements 公告 / profile 简况' },
         locale: { type: 'string', enum: ['zh', 'en'], description: '标题与错误语言,缺省 zh' },
-        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'news 每页条数(1–50);其余 section 忽略' },
-        cursor: { type: 'string', description: 'news 翻页游标:上一次返回的 nextCursor;其余 section 忽略' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'news / announcements 每页条数(1–50),默认 10' },
+        cursor: { type: 'string', description: '翻页游标:上一次返回的 nextCursor' },
+        include: {
+          type: 'array',
+          items: { type: 'string', enum: ['summary'] },
+          description: 'summary = 每条附摘要(默认不带;摘要通常比标题长好几倍)',
+        },
         sectionIds: {
           type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 32,
           description: '仅 profile:要读正文的段落 id(见上一次返回的 outline);不传只回目录',
@@ -196,12 +239,13 @@ export function createDetailActions(
       const limit = limitOf(args);
       const cursor = optionalText(args, 'cursor');
       const sectionIds = sectionIdsOf(args);
+      const include = includeOf(args, ['summary']);
       const query: DetailQuery = {
         venue,
         ticker,
         locale,
-        ...(section === 'news' && limit !== undefined ? { limit } : {}),
-        ...(section === 'news' && cursor !== undefined ? { cursor } : {}),
+        limit,
+        ...(cursor === undefined ? {} : { cursor }),
       };
       const hints = {
         ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
@@ -209,8 +253,10 @@ export function createDetailActions(
       };
       const result = await service.read(section, query, hints);
       if (!result.ok) return failureOf(result);
-      if (section !== 'profile') return result;
-      return { ...result, data: profileView(result.data as ProfileDocument, sectionIds) };
+      if (section === 'profile') {
+        return { ...result, data: profileView(result.data as ProfileDocument, sectionIds) };
+      }
+      return { ...result, data: feedView(result.data as NewsFeed, include, limit) };
     },
   };
 

@@ -16,6 +16,7 @@ import type { InvestRuntime } from '../settings/runtime.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import type { ProviderConfigRegistry } from '../invest/provider-config.ts';
 import { projectProviderConfig, writeProviderConfig } from '../invest/provider-config-routes.ts';
+import { optionalEnum, optionalInteger, optionalText } from './inputs.ts';
 
 /** 注册选项。 */
 export interface SettingsActionsOptions {
@@ -73,7 +74,7 @@ export function registerSettingsActions(
    * 于是这一条动作只回答**被问到的那一截**。
    */
   add({
-    name: 'source.list', side: 'host', title: '列出可选的数据源（内置 + 插件）', idempotency: 'pure',
+    name: 'source.list', side: 'host', title: '列出可选的数据源(分页;默认 20 条 + 总数,用 query/marketType 收窄)', idempotency: 'pure',
     args: {
       type: 'object',
       properties: {
@@ -85,34 +86,103 @@ export function registerSettingsActions(
         marketType: { type: 'string' },
         /** true 只看核心内置源,false 只看插件源。 */
         builtin: { type: 'boolean' },
+        limit: { type: 'integer', minimum: 1, description: '每页条数,默认 20,最大 200' },
+        offset: { type: 'integer', minimum: 0 },
       },
     },
+    returns: {
+      type: 'object',
+      required: ['total', 'sources'],
+      properties: {
+        total: { type: 'integer', description: '过滤后的数据源总数' },
+        offset: { type: 'integer' },
+        limit: { type: 'integer' },
+        counts: {
+          type: 'object',
+          description: '全量(不受分页影响)的分布,用来决定往哪类收窄',
+          properties: {
+            builtin: { type: 'integer' },
+            plugin: { type: 'integer' },
+            byAssetClass: { type: 'object' },
+            byMarketType: { type: 'object' },
+          },
+        },
+        sources: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              label: { type: 'object', description: '{zh,en}' },
+              builtin: { type: 'boolean' },
+              assetClass: { type: 'string' },
+              marketType: { type: 'string' },
+            },
+          },
+        },
+        nextOffset: { type: 'integer', description: '还有下一页时给下一次的 offset' },
+        hint: { type: 'string' },
+      },
+    },
+    examples: [{ query: 'tencent' }, { marketType: 'spot' }, { assetClass: 'crypto', limit: 50 }],
     run: async (args) => {
       const value = (args ?? {}) as {
         query?: unknown; assetClass?: unknown; marketType?: unknown; builtin?: unknown;
+        limit?: unknown; offset?: unknown;
       };
       const needle = typeof value.query === 'string' ? value.query.trim().toLowerCase() : '';
       const assetClass = typeof value.assetClass === 'string' ? value.assetClass : undefined;
       const marketType = typeof value.marketType === 'string' ? value.marketType : undefined;
       const builtin = typeof value.builtin === 'boolean' ? value.builtin : undefined;
+      const limit = optionalInteger(args, 'limit', 1, 200) ?? 20;
+      const offset = optionalInteger(args, 'offset', 0, 100_000) ?? 0;
       const plugin = options.pluginSources?.() ?? [];
       // 内置在前、插件在后:与设置页的分组顺序一致,agent 读到的顺序和人看到的一样。
-      return [...BUILTIN_SOURCES, ...plugin]
-        .filter((source) => {
-          if (builtin !== undefined && (source.builtin === true) !== builtin) return false;
-          // 未声明类别的源不匹配任何具体类别 —— 缺字段不伪造,也不能被当成「全都算」。
-          if (assetClass !== undefined && source.assetClass !== assetClass) return false;
-          if (marketType !== undefined && source.marketType !== marketType) return false;
-          if (needle === '') return true;
-          return source.id.toLowerCase().includes(needle)
-            || source.label.zh.toLowerCase().includes(needle)
-            || source.label.en.toLowerCase().includes(needle);
-        })
-        .map((source) => ({
+      const all = [...BUILTIN_SOURCES, ...plugin];
+      const bump = (counts: Record<string, number>, key: string | undefined): void => {
+        if (key === undefined) return;
+        counts[key] = (counts[key] ?? 0) + 1;
+      };
+      const byAssetClass: Record<string, number> = {};
+      const byMarketType: Record<string, number> = {};
+      for (const source of all) {
+        bump(byAssetClass, source.assetClass);
+        bump(byMarketType, source.marketType);
+      }
+      const filtered = all.filter((source) => {
+        if (builtin !== undefined && (source.builtin === true) !== builtin) return false;
+        // 未声明类别的源不匹配任何具体类别 —— 缺字段不伪造,也不能被当成「全都算」。
+        if (assetClass !== undefined && source.assetClass !== assetClass) return false;
+        if (marketType !== undefined && source.marketType !== marketType) return false;
+        if (needle === '') return true;
+        return source.id.toLowerCase().includes(needle)
+          || source.label.zh.toLowerCase().includes(needle)
+          || source.label.en.toLowerCase().includes(needle);
+      });
+      const page = filtered.slice(offset, offset + limit);
+      const next = offset + page.length;
+      return {
+        total: filtered.length,
+        offset,
+        limit,
+        counts: {
+          builtin: all.filter((source) => source.builtin === true).length,
+          plugin: all.filter((source) => source.builtin !== true).length,
+          byAssetClass,
+          byMarketType,
+        },
+        sources: page.map((source) => ({
           id: source.id, label: source.label, builtin: source.builtin === true,
           ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
           ...(source.marketType === undefined ? {} : { marketType: source.marketType }),
-        }));
+        })),
+        ...(next < filtered.length ? { nextOffset: next } : {}),
+        ...(next < filtered.length || filtered.length === 0
+          ? { hint: filtered.length === 0
+            ? '没有匹配的数据源;换 query,或先不带条件看 counts 里的类别分布。'
+            : `还有 ${filtered.length - next} 条;用 query / assetClass / marketType 收窄,或带 offset 翻页。` }
+          : {}),
+      };
     },
   });
 
@@ -217,20 +287,95 @@ export function registerSettingsActions(
   if (options.providerConfigs !== undefined) {
     const registry = options.providerConfigs;
     add({
-      name: 'provider.list', side: 'host', title: '列出 provider 配置与可用状态', idempotency: 'pure',
-      args: { type: 'object' },
-      run: async (_args, context) => {
+      name: 'provider.list',
+      side: 'host',
+      title: '列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full")',
+      idempotency: 'pure',
+      args: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '只看这一个 provider(完整字段、值、脱敏后的 secret 状态)' },
+          query: { type: 'string', description: '按 id / 双语名 / 插件名子串过滤' },
+          limit: { type: 'integer', minimum: 1, description: '每页条数,默认 20,最大 100' },
+          offset: { type: 'integer', minimum: 0 },
+          detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 整页完整字段' },
+        },
+      },
+      returns: {
+        type: 'object',
+        required: ['providers', 'errors', 'revision'],
+        properties: {
+          providers: { type: 'array', items: { type: 'object' } },
+          total: { type: 'integer' },
+          counts: {
+            type: 'object',
+            properties: {
+              total: { type: 'integer' },
+              configured: { type: 'integer' },
+            },
+          },
+          errors: { type: 'array', items: { type: 'object' } },
+          revision: { type: 'integer' },
+          nextOffset: { type: 'integer' },
+        },
+      },
+      examples: [{}, { id: 'lixinger' }, { query: 'binance', detail: 'full' }],
+      run: async (args, context) => {
         const workspaceRoot = await options.workspaceRoot?.(hintsOf(context));
-        const providers: unknown[] = [];
+        const id = optionalText(args, 'id');
+        const query = optionalText(args, 'query')?.toLowerCase();
+        const limit = optionalInteger(args, 'limit', 1, 100) ?? 20;
+        const offset = optionalInteger(args, 'offset', 0, 100_000) ?? 0;
+        const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
         const errors: Array<{ id: string; message: string }> = [];
+        const full: unknown[] = [];
         for (const backend of registry.list()) {
           try {
-            providers.push(await projectProviderConfig(backend, workspaceRoot));
+            full.push(await projectProviderConfig(backend, workspaceRoot));
           } catch (error) {
             errors.push({ id: backend.id, message: error instanceof Error ? error.message : String(error) });
           }
         }
-        return { providers, errors, revision: registry.revision() };
+        const providerIdOf = (entry: unknown): string => String((entry as { id?: unknown }).id ?? '');
+        const matched = id === undefined
+          ? full
+          : full.filter((entry) => providerIdOf(entry) === id);
+        const filtered = query === undefined || query === ''
+          ? matched
+          : matched.filter((entry) => {
+            const view = entry as {
+              id: string; plugin?: string; label?: { zh?: string; en?: string };
+            };
+            return [view.id, view.plugin ?? '', view.label?.zh ?? '', view.label?.en ?? '']
+              .some((text) => text.toLowerCase().includes(query));
+          });
+        const page = filtered.slice(offset, offset + limit);
+        const isFull = detail === 'full' || id !== undefined;
+        const rows = isFull ? page : page.map((entry) => {
+          const view = entry as {
+            id: string; label: { zh: string; en: string }; plugin?: string;
+            configured: boolean; writable?: boolean;
+          };
+          return {
+            id: view.id,
+            label: view.label,
+            configured: view.configured,
+            ...(view.plugin === undefined ? {} : { plugin: view.plugin }),
+            ...(view.writable === undefined ? {} : { writable: view.writable }),
+          };
+        });
+        const next = offset + page.length;
+        return {
+          providers: rows,
+          total: filtered.length,
+          counts: {
+            total: full.length,
+            configured: full.filter((entry) => (entry as { configured?: unknown }).configured === true).length,
+          },
+          errors,
+          revision: registry.revision(),
+          ...(next < filtered.length ? { nextOffset: next } : {}),
+        };
       },
     });
     add({

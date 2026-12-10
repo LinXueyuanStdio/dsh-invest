@@ -757,5 +757,7 @@ export interface StrategyFileEntry {
 export interface StrategyFiles {
   /** 相对工作区的目录,例如 `strategies/btc-breakout`。 */
   readonly path: string;
+  /** 同一目录的绝对路径;交给 agent 直接读文件。旧 host 不返回。 */
+  readonly absolutePath?: string;
   readonly files: readonly StrategyFileEntry[];
 }

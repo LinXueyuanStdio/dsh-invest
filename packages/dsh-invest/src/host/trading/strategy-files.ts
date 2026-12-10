@@ -13,6 +13,9 @@
  */
 
 import type { Strategy, StrategyFileEntry, StrategyFiles } from '../../shared/trading/index.ts';
+
+/** 这一层只认 store 内的相对路径;绝对路径由持有工作区根的 runtime 补。 */
+type RelativeListing = Omit<StrategyFiles, 'absolutePath'>;
 import type { FileStore } from './file-store.ts';
 import { strategyDirectory } from './strategy-document.ts';
 
@@ -26,7 +29,7 @@ export const STRATEGY_FILES_CACHE_TTL_MS = 5_000;
 
 interface CachedListing {
   readonly at: number;
-  readonly listing: Promise<StrategyFiles>;
+  readonly listing: Promise<RelativeListing>;
 }
 
 /*
@@ -52,12 +55,12 @@ function cacheOf(store: FileStore): Map<string, CachedListing> {
 }
 
 /** 缓存里存的是共享对象,交给调用方之前复制一层,免得一次误改污染后续读取。 */
-function copyOf(listing: StrategyFiles): StrategyFiles {
+function copyOf(listing: RelativeListing): RelativeListing {
   return { path: listing.path, files: listing.files.map((entry) => ({ ...entry })) };
 }
 
 /** 真正读盘;只有这里会碰 readdir/stat。 */
-async function readListing(store: FileStore, directory: string): Promise<StrategyFiles> {
+async function readListing(store: FileStore, directory: string): Promise<RelativeListing> {
   const files: StrategyFileEntry[] = [];
 
   let executorSessions: string[] = [];
@@ -102,7 +105,7 @@ async function readListing(store: FileStore, directory: string): Promise<Strateg
  * @param strategy - 策略。
  * @returns 目录的相对路径与条目。
  */
-export async function listStrategyFiles(store: FileStore, strategy: Strategy): Promise<StrategyFiles> {
+export async function listStrategyFiles(store: FileStore, strategy: Strategy): Promise<RelativeListing> {
   const directory = strategyDirectory(strategy);
   const cache = cacheOf(store);
   const now = Date.now();

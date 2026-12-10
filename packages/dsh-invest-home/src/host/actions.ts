@@ -39,8 +39,8 @@ export interface HomeCardsActionView {
   readonly persisted: boolean;
   /** 宿主不知道客户端选了哪个发现面 —— 明说不假装知道。 */
   readonly surface: 'unknown';
-  /** joined 视图(布局行 + 目录 + 可用性)。禁用的卡也在里面,agent 能重新打开。 */
-  readonly views: readonly HomeCardView[];
+  /** 卡片清单。默认是摘要行;`detail:"full"` 时是完整 HomeCardView。 */
+  readonly views: readonly unknown[];
 }
 
 /** 本模块会主动抛的失败码(含一个不在核心封闭集合里的存储码,见文件头)。 */
@@ -181,15 +181,43 @@ export function layoutResetArgsOf(value: unknown): { readonly baseRevision?: num
   };
 }
 
-/** 把服务快照投影成 agent 看到的清单。 */
-function viewOf(snapshot: HomeLayoutSnapshot): HomeCardsActionView {
+/**
+ * 卡片摘要行:够认出是哪张、开没开、在第几位。
+ *
+ * dataset/scene/variants 与双语 description 只在 `detail:"full"` 时给 —— 它们
+ * 是布置卡片面的细节,不是「有哪些卡」的答案。
+ * @param card - 完整视图行。
+ * @returns 精简行。
+ */
+function compactCardOf(card: HomeCardView): Record<string, unknown> {
+  return {
+    id: card.id,
+    local: card.local,
+    name: card.name,
+    enabled: card.enabled,
+    available: card.available,
+    position: card.position,
+    span: card.span,
+    ...(card.provider === undefined ? {} : { provider: card.provider }),
+    ...(card.reason === undefined ? {} : { reason: card.reason }),
+  };
+}
+
+/**
+ * 把服务快照投影成 agent 看到的清单。
+ * @param snapshot - 服务快照。
+ * @param full - true = 完整视图(兼容旧行为)。
+ * @returns 动作结果。
+ */
+function viewOf(snapshot: HomeLayoutSnapshot, full = false): HomeCardsActionView & Record<string, unknown> {
   return {
     board: snapshot.board ?? 'discover',
     revision: snapshot.revision,
     status: snapshot.status,
     persisted: snapshot.persisted,
     surface: 'unknown',
-    views: snapshot.catalog,
+    count: snapshot.catalog.length,
+    views: full ? snapshot.catalog : snapshot.catalog.map(compactCardOf),
   };
 }
 
@@ -237,8 +265,14 @@ const RESET_ARGS = {
   },
 } as const;
 
-/** list 没有参数:空对象即可。 */
-const LIST_ARGS = { type: 'object', properties: {} } as const;
+/** `home.cards.list` 的参数:按面过滤,或用 detail 放大。 */
+const LIST_ARGS = {
+  type: 'object',
+  properties: {
+    board: BOARD_SCHEMA,
+    detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 带 dataset/scene/variants 与双语描述的完整行' },
+  },
+} as const;
 
 /**
  * 把三条卡片动作注册进宿主动作注册表。
@@ -265,14 +299,18 @@ export function registerHomeCardActions(
     name: 'home.cards.list',
     side: 'host',
     class: 'display',
-    title: '列出卡片面(发现页/热榜)的卡片:顺序、启停、跨度与可用性',
+    title: '列出卡片面(发现页/热榜)的卡片:顺序、启停、跨度与可用性(默认摘要)',
     args: LIST_ARGS,
     displayAt: DISPLAY_AT,
     idempotency: 'pure',
     timeoutMs: 10_000,
     async run(args) {
       try {
-        return viewOf(await service.readLayout(optionalBoard(isPlainObject(args) ? args['board'] : undefined)));
+        const full = isPlainObject(args) ? args['detail'] === 'full' : false;
+        return viewOf(
+          await service.readLayout(optionalBoard(isPlainObject(args) ? args['board'] : undefined)),
+          full,
+        );
       } catch (error) {
         translate(error);
       }

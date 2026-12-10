@@ -120,6 +120,26 @@ describe('settings actions', () => {
     expect(JSON.stringify(listed)).not.toContain('from-workspace-env');
   });
 
+  it('provider.list 默认只给摘要;id 或 detail:"full" 才回字段', async () => {
+    providerConfigs.register(demoBackend());
+    const compact = await broker.dispatch('provider.list', {}, { cwd: root });
+    if (!compact.ok) throw new Error(compact.message);
+    const compactRows = (compact.result as { providers: Array<Record<string, unknown>> }).providers;
+    expect(compactRows[0]).toMatchObject({ id: 'demo', configured: expect.any(Boolean) });
+    expect(compactRows[0]?.['fields']).toBeUndefined();
+    expect(compactRows[0]?.['secrets']).toBeUndefined();
+
+    const one = await broker.dispatch('provider.list', { id: 'demo' }, { cwd: root });
+    if (!one.ok) throw new Error(one.message);
+    expect((one.result as { providers: Array<Record<string, unknown>> }).providers[0])
+      .toMatchObject({ id: 'demo', fields: expect.any(Array), secrets: expect.any(Object) });
+
+    const full = await broker.dispatch('provider.list', { detail: 'full' }, { cwd: root });
+    if (!full.ok) throw new Error(full.message);
+    expect((full.result as { providers: Array<Record<string, unknown>> }).providers[0])
+      .toHaveProperty('fields');
+  });
+
   it('读当前设置', async () => {
     const result = await broker.dispatch('settings.get', {}, { cwd: root });
     expect(result).toMatchObject({ ok: true, result: { schemaVersion: expect.any(Number) } });
@@ -196,7 +216,7 @@ describe('settings actions', () => {
     try {
       const listed = await localBroker.dispatch('source.list', {}, {});
       if (!listed.ok) throw new Error(listed.message);
-      expect(listed.result).toEqual([]);
+      expect(listed.result).toMatchObject({ total: 0, sources: [] });
     } finally {
       off();
     }
@@ -205,7 +225,7 @@ describe('settings actions', () => {
   it('列数据源：只列插件源，且缺字段不伪造', async () => {
     const result = await broker.dispatch('source.list', {}, {});
     if (!result.ok) throw new Error(result.message);
-    const list = result.result as Array<{ id: string; builtin: boolean }>;
+    const list = (result.result as { sources: Array<{ id: string; builtin: boolean }> }).sources;
     expect(list.map((item) => item.id)).toEqual(['plugin-bare', 'plugin-x']);
     expect(list.every((item) => item.builtin === false)).toBe(true);
     expect(list.find((item) => item.id === 'plugin-x')).toMatchObject({ builtin: false, assetClass: 'equity' });
@@ -216,6 +236,25 @@ describe('settings actions', () => {
     expect('marketType' in bare).toBe(false);
   });
 
+  it('列数据源：分页给 total / nextOffset / counts,默认只回一页', async () => {
+    const page = await broker.dispatch('source.list', { limit: 1 }, {});
+    if (!page.ok) throw new Error(page.message);
+    const result = page.result as {
+      total: number; sources: unknown[]; nextOffset?: number;
+      counts: { builtin: number; plugin: number; byAssetClass: Record<string, number> };
+    };
+    expect(result.total).toBe(2);
+    expect(result.sources).toHaveLength(1);
+    expect(result.nextOffset).toBe(1);
+    expect(result.counts).toMatchObject({ builtin: 0, plugin: 2, byAssetClass: { equity: 1 } });
+
+    const second = await broker.dispatch('source.list', { limit: 1, offset: 1 }, {});
+    if (!second.ok) throw new Error(second.message);
+    expect((second.result as { sources: Array<{ id: string }>; nextOffset?: number }).sources.map((one) => one.id))
+      .toEqual(['plugin-x']);
+    expect((second.result as { nextOffset?: number }).nextOffset).toBeUndefined();
+  });
+
   /*
    * 过滤参数存在的理由就是「长尾把结果撑到被渲染层截断」:按 id 排在中后段的源
    * 只有窄查询才能稳定读到。所以这里断言的是**命中与排除**,不是数量。
@@ -223,30 +262,30 @@ describe('settings actions', () => {
   it('列数据源：query 按 id / 双语 label 子串命中', async () => {
     const byId = await broker.dispatch('source.list', { query: 'PLUGIN-x' }, {});
     if (!byId.ok) throw new Error(byId.message);
-    expect((byId.result as Array<{ id: string }>).map((item) => item.id)).toEqual(['plugin-x']);
+    expect((byId.result as { sources: Array<{ id: string }> }).sources.map((item) => item.id)).toEqual(['plugin-x']);
 
     const byEnLabel = await broker.dispatch('source.list', { query: 'bare' }, {});
     if (!byEnLabel.ok) throw new Error(byEnLabel.message);
-    expect((byEnLabel.result as Array<{ id: string }>).map((item) => item.id)).toEqual(['plugin-bare']);
+    expect((byEnLabel.result as { sources: Array<{ id: string }> }).sources.map((item) => item.id)).toEqual(['plugin-bare']);
   });
 
   it('列数据源：assetClass / marketType / builtin 各自过滤，且未声明类别的源不被算进去', async () => {
     const equity = await broker.dispatch('source.list', { assetClass: 'equity' }, {});
     if (!equity.ok) throw new Error(equity.message);
-    expect((equity.result as Array<{ id: string }>).map((item) => item.id)).toEqual(['plugin-x']);
+    expect((equity.result as { sources: Array<{ id: string }> }).sources.map((item) => item.id)).toEqual(['plugin-x']);
 
     const spot = await broker.dispatch('source.list', { marketType: 'spot' }, {});
     if (!spot.ok) throw new Error(spot.message);
-    expect((spot.result as Array<{ id: string }>).map((item) => item.id)).toEqual(['plugin-x']);
+    expect((spot.result as { sources: Array<{ id: string }> }).sources.map((item) => item.id)).toEqual(['plugin-x']);
 
     // 核心没有内置源,所以「只要内置」是空结果 —— 而不是把插件源当成内置。
     const builtin = await broker.dispatch('source.list', { builtin: true }, {});
     if (!builtin.ok) throw new Error(builtin.message);
-    expect(builtin.result).toEqual([]);
+    expect(builtin.result).toMatchObject({ total: 0, sources: [] });
 
     // 多个条件是与关系:assetClass 命中、marketType 不命中就没有结果。
     const both = await broker.dispatch('source.list', { assetClass: 'equity', marketType: 'perp' }, {});
     if (!both.ok) throw new Error(both.message);
-    expect(both.result).toEqual([]);
+    expect(both.result).toMatchObject({ total: 0, sources: [] });
   });
 });

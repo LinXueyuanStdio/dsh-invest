@@ -54,9 +54,9 @@ export interface DetailQuery {
   readonly family?: MarketFamily;
   /** 当前界面语言；provider 据此给标题与错误说明。 */
   readonly locale: 'zh' | 'en';
-  /** news 的每页条数；其余 section 忽略。 */
+  /** news / announcements 的每页条数；profile 忽略。 */
   readonly limit?: number;
-  /** news 的翻页游标；provider 自定义，核心只透传。 */
+  /** news / announcements 的翻页游标；provider 自定义，核心只透传。 */
   readonly cursor?: string;
   /**
    * 嵌入方显式注入的凭据（字段名由 provider 决定）。

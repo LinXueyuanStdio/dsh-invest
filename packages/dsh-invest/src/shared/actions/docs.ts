@@ -58,13 +58,19 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['account.status', 'provider.configure'],
     errors: ['bad-args', 'data-unavailable'],
   },
-  'account.positions': { returns: LIST, links: ['account.summary', 'order.place'] },
+  'account.positions': {
+    returns: { type: 'object', description: '按 accountId 分页的持仓;total/hasMore;默认 20 条' },
+    links: ['account.summary', 'order.place'],
+  },
   'account.summary': { returns: { type: 'object', description: '持仓摘要与风险字段' }, links: ['portfolio.status'] },
   'account.setMarginMode': { returns: RECEIPT, links: ['executor.snapshot'] },
   'account.setPositionMode': { returns: RECEIPT, links: ['executor.snapshot'] },
 
   /* ---- 策略 ---- */
-  'strategy.list': { returns: LIST, links: ['strategy.status', 'strategy.create'] },
+  'strategy.list': {
+    returns: { type: 'object', description: '策略摘要行 + total;完整风控配置用 detail:"full" 或 strategy.status' },
+    links: ['strategy.status', 'strategy.create'],
+  },
   'strategy.status': { returns: { type: 'object', description: '策略定义、版本与挂载状态' }, links: ['strategy.update', 'strategy.attach'] },
   'strategy.create': {
     examples: [{ name: '美股永续 1h 突破动量', universe: ['NVDAUSDT'], riskRuleId: 'full-access' }],
@@ -78,18 +84,18 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     errors: ['bad-args', 'stale-revision', 'strategy-in-use'],
   },
   'strategy.remove': { returns: RECEIPT, links: ['strategy.list'], errors: ['strategy-in-use'] },
-  'strategy.document.get': { returns: { type: 'object', description: '策略文档正文与 revision' }, links: ['strategy.document.set'] },
-  'strategy.document.set': { returns: { type: 'object', description: '写入后的 revision' }, links: ['strategy.document.get'], errors: ['stale-revision'] },
-  'strategy.signal.get': { returns: { type: 'object', description: '信号脚本与配置；未配置时 configured=false' }, links: ['strategy.signal.set'] },
+  'strategy.document.get': { returns: { type: 'object', description: 'strategy.md 的相对/绝对路径、字节数与行数;正文直接读文件' }, links: ['strategy.document.set'] },
+  'strategy.document.set': { returns: { type: 'object', description: '写入后的路径' }, links: ['strategy.document.get'], errors: ['stale-revision'] },
+  'strategy.signal.get': { returns: { type: 'object', description: 'signal.pine 的路径、配置与大小；未配置时 configured=false' }, links: ['strategy.signal.set'] },
   'strategy.signal.set': { returns: { type: 'object', description: '写入路径、配置与字符数；只影响之后创建的执行会话' }, links: ['strategy.signal.get', 'executor.create'], errors: ['script-error'] },
   'strategy.signal.remove': { returns: RECEIPT, links: ['strategy.signal.get'] },
-  'strategy.files': { returns: LIST, links: ['strategy.document.get'] },
+  'strategy.files': { returns: { type: 'object', description: '目录相对/绝对路径与文件清单(名称、大小、mtime)' }, links: ['strategy.document.get'] },
   'strategy.attach': { returns: { type: 'object', description: '挂载结果；同策略二次挂载会被拒' }, links: ['executor.create', 'executor.snapshot'], errors: ['strategy-in-use', 'blocked-session'] },
   'strategy.detach': { returns: RECEIPT, links: ['strategy.attach'] },
-  'strategy.nav': { returns: { type: 'object', description: '净值曲线与统计' }, links: ['portfolio.status'] },
+  'strategy.nav': { returns: { type: 'object', description: '降采样后的净值点(默认 30,detail:"full" 到 1000)' }, links: ['portfolio.status'] },
 
   /* ---- 组合 / 资金 ---- */
-  'portfolio.list': { returns: LIST, links: ['portfolio.status'] },
+  'portfolio.list': { returns: { type: 'object', description: '组合切片摘要(含持仓数);持仓明细用 portfolio.status 或 detail:"full"' }, links: ['portfolio.status'] },
   'portfolio.status': { returns: { type: 'object', description: '组合快照与盈亏' }, links: ['allocation.list'] },
   'allocation.list': { returns: { type: 'object', description: '分配项与 revision' }, links: ['allocation.replace'] },
   'allocation.replace': {
@@ -104,7 +110,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'executor.snapshot': {
     returns: {
       type: 'object',
-      description: '会话视图：账户、持仓、挂单、actions、inbox、clock、reconcile',
+      description: '会话视图(默认精简)：账户、持仓、挂单、actions、inbox、clock、reconcile；positions 默认尾页',
       properties: {
         executorSessionId: { type: 'string' },
         status: { type: 'string', enum: ['running', 'stopped'] },
@@ -116,8 +122,8 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
   'executor.actions': { returns: { type: 'array', description: '这条会话能提交的 action（含 inputSchema/target）' }, links: ['executor.submit'] },
   'executor.inbox': {
-    examples: [{ executorSessionId: 'es_xxx', status: 'pending' }],
-    returns: { type: 'array', description: '待处理（或按 status 过滤）的 action 项' },
+    examples: [{ executorSessionId: 'es_xxx' }, { executorSessionId: 'es_xxx', status: 'settled' }],
+    returns: { type: 'object', description: '动作回执：items 摘要行 + total；默认 pending 尾页 20' },
     links: ['executor.submit'],
   },
   'executor.create': {
@@ -176,7 +182,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['download.wait', 'download.status', 'download.series'],
     errors: ['bad-args', 'read-only'],
   },
-  'download.list': { returns: LIST, links: ['download.status'] },
+  'download.list': { returns: { type: 'object', description: 'Intent 摘要行 + total/stateCounts + nextCursor;detail:"full" 带 target/selector' }, links: ['download.status'] },
   'download.status': { returns: { type: 'object', description: '单个 intent 的状态与进度' }, links: ['download.wait', 'download.cancel'] },
   'download.progress': { returns: { type: 'object', description: '进度与预计剩余' }, links: ['download.status'] },
   'download.series': { returns: { type: 'object', description: '已落盘的序列与分页' }, links: ['chart.bars'] },
@@ -187,9 +193,13 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'download.compact': { returns: { type: 'object', description: '压缩后状态' }, links: ['download.storage'] },
   'download.wait': { returns: { type: 'object', description: '等到目标状态的 intent 摘要' }, links: ['download.series'], errors: ['timeout'] },
   'chart.list': { returns: LIST, links: ['chart.bars'] },
+  'chart.get_state': {
+    returns: { type: 'object', description: '标的/周期/revision/计数与 chart.json 绝对路径;include 或 detail:"full" 放大' },
+    links: ['chart.bars'],
+  },
   'chart.bars': {
-    examples: [{ venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt', timeframe: '60m', limit: 200 }],
-    returns: { type: 'object', description: 'K 线与指标' },
+    examples: [{ limit: 60 }, { limit: 60, offset: 60 }],
+    returns: { type: 'object', description: '最近 N 根 K 线(默认 30;offset 往更早翻页)' },
     links: ['chart.screenshot'],
     errors: ['bad-args', 'data-unavailable'],
   },
@@ -197,7 +207,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'detail.providers': { returns: LIST, links: ['detail.read'] },
   'detail.read': {
     examples: [{ venue: 'binance', ticker: 'NVDAUSDT', market: 'linear-usdt', section: 'quote' }],
-    returns: { type: 'object', description: '按 section 的详情数据' },
+    returns: { type: 'object', description: '按 section 的详情数据;资讯/公告默认 10 条且不带摘要(include:["summary"])' },
     links: ['detail.providers', 'chart.bars'],
     errors: ['bad-args', 'data-unavailable'],
   },
@@ -207,7 +217,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'detail.chart.screenshot': { returns: { type: 'object', description: '截图文件路径' }, links: ['detail.open'], errors: ['client-unavailable'] },
 
   /* ---- 设置 / 数据源 ---- */
-  'source.list': { returns: LIST, links: ['source.configure'] },
+  'source.list': { returns: { type: 'object', description: '一页数据源 + total/counts;query/assetClass/marketType 收窄' }, links: ['source.configure'] },
   'source.configure': {
     examples: [{ id: 'binance', values: { apiKey: '…' } }],
     returns: { type: 'object', description: '配置后的源（凭据只回掩码）' },
@@ -216,7 +226,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   },
   'settings.get': { returns: { type: 'object', description: '当前设置与 revision' }, links: ['settings.set'] },
   'settings.set': { returns: { type: 'object', description: '写入后的设置' }, links: ['settings.get'], errors: ['stale-revision'] },
-  'provider.list': { returns: { type: 'object', description: 'provider 列表、错误与 revision' }, links: ['provider.configure'] },
+  'provider.list': { returns: { type: 'object', description: 'provider 摘要行 + total/counts;id 或 detail:"full" 才带字段与脱敏 secret 状态' }, links: ['provider.configure'] },
   'provider.configure': {
     examples: [{ id: 'binance', values: { apiKey: '…', secret: '…' } }],
     returns: { type: 'object', description: '配置结果；secret 只写不读' },
@@ -244,7 +254,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'watchlist.group.remove': { returns: RECEIPT, links: ['watchlist.list'] },
 
   /* ---- 首页卡片 ---- */
-  'home.cards.list': { returns: LIST, links: ['home.cards.set'] },
+  'home.cards.list': { returns: { type: 'object', description: '卡片摘要行(位置/启停/跨度);detail:"full" 带 dataset/variants/描述' }, links: ['home.cards.set'] },
   'home.cards.set': { returns: RECEIPT, links: ['home.cards.list'] },
   'home.cards.reset': { returns: RECEIPT, links: ['home.cards.list'] },
 

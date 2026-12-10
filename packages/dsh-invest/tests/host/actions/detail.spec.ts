@@ -91,6 +91,72 @@ describe('detail.read', () => {
     });
   });
 
+  it('news:默认 10 条、默认不带摘要;include:["summary"] 才带', async () => {
+    const many = {
+      items: Array.from({ length: 12 }, (_, index) => ({
+        id: `n${index}`, title: `标题 ${index}`, summary: `摘要 ${index}`, source: '测试', publishedAt: index,
+      })),
+    };
+    const details = createTestDetails();
+    details.register({
+      id: 'test:many', label: { zh: '多条', en: 'Many' }, priority: 10,
+      accepts: ({ venue }) => venue === 'test',
+      news: async (query) => ({ ok: true, asOf: 1, data: { items: many.items.slice(0, query.limit ?? 20) } }),
+    });
+    const service = createDetailService({
+      registry: details,
+      fetchJsonFor: async () => async () => ({ status: 200, body: {} }),
+    });
+    const registry = createActionRegistry();
+    registerDetailActions(registry, service, details);
+    const broker = createBroker({ hostActions: registry, clientActions: () => [] });
+
+    const compact = await dispatch(broker, { venue: 'test', ticker: '600519', section: 'news' });
+    if (!compact.ok) throw new Error(compact.message);
+    const data = (compact.result as { data: { items: Array<Record<string, unknown>>; returned: number } }).data;
+    expect(data.returned).toBe(10);
+    expect(data.items[0]).not.toHaveProperty('summary');
+
+    const withSummary = await dispatch(broker, { venue: 'test', ticker: '600519', section: 'news', include: ['summary'] });
+    if (!withSummary.ok) throw new Error(withSummary.message);
+    expect((withSummary.result as { data: { items: Array<Record<string, unknown>> } }).data.items[0]?.['summary'])
+      .toBe('摘要 0');
+  });
+
+  it('news:provider 不认 limit 时切成 limit 条并丢掉 nextCursor', async () => {
+    const details = createTestDetails();
+    details.register({
+      id: 'test:no-limit', label: { zh: '不认 limit', en: 'No limit' }, priority: 10,
+      accepts: ({ venue }) => venue === 'test',
+      // 老 provider:不看 query.limit,整页 30 条 + 自己的游标。
+      news: async () => ({
+        ok: true,
+        asOf: 1,
+        data: {
+          items: Array.from({ length: 30 }, (_, index) => ({
+            id: `n${index}`, title: `标题 ${index}`, source: '测试', publishedAt: index,
+          })),
+          nextCursor: 'c30',
+        },
+      }),
+    });
+    const service = createDetailService({
+      registry: details,
+      fetchJsonFor: async () => async () => ({ status: 200, body: {} }),
+    });
+    const registry = createActionRegistry();
+    registerDetailActions(registry, service, details);
+    const broker = createBroker({ hostActions: registry, clientActions: () => [] });
+
+    const result = await dispatch(broker, { venue: 'test', ticker: '600519', section: 'news', limit: 5 });
+    if (!result.ok) throw new Error(result.message);
+    const data = (result.result as { data: Record<string, unknown> }).data;
+    expect((data['items'] as unknown[])).toHaveLength(5);
+    expect(data['truncated']).toBe(true);
+    expect(data['moreInPage']).toBe(25);
+    expect(data['nextCursor']).toBeUndefined();
+  });
+
   it('news:limit/cursor/locale 透传给 provider', async () => {
     const spy = vi.fn();
     const { broker } = setup([testProvider(spy)]);

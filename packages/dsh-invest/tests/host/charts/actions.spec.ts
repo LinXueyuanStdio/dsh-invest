@@ -181,13 +181,20 @@ describe('chart.list / chart.get_state', () => {
     });
   });
 
-  it('读文档:revision/source/sourceKind 与 HTTP 路由同形', async () => {
+  it('读状态:默认只给摘要与文档路径,细节用 include 或 detail:"full"', async () => {
     const { run } = harness();
-    await expect(run('chart.get_state')).resolves.toMatchObject({
+    const state = await run('chart.get_state') as Record<string, unknown>;
+    expect(state).toMatchObject({
       chart: 'main',
       revision: 0,
       source: 'default',
       sourceKind: 'host',
+      counts: { studies: expect.any(Number), drawings: expect.any(Number), reports: expect.any(Number) },
+    });
+    expect(String(state['path'])).toMatch(/chart\.json$/);
+    expect(state['document']).toBeUndefined();
+    await expect(run('chart.get_state', { include: ['studies'] })).resolves.toHaveProperty('studies');
+    await expect(run('chart.get_state', { detail: 'full' })).resolves.toMatchObject({
       document: { instrument: DEFAULT_CHART_DOCUMENT.instrument },
     });
   });
@@ -546,19 +553,24 @@ describe('画线动作', () => {
     }) as { revision: number; drawing: Drawing };
   }
 
-  it('chart.bars 返回最近 N 根;缺省 200,越界拒绝', async () => {
-    const feed = fakeFeed();
+  it('chart.bars 默认 30 根;offset 往更早翻页;越界拒绝', async () => {
+    const bars = Array.from({ length: 100 }, (_, index) => ({
+      time: index, open: 1, high: 2, low: 0.5, close: 1.5,
+    }));
+    // 真行情面按 limit 截断;替身照做,offset 的切片才和线上一致。
+    const feed = fakeFeed(async (query) => ({ bars: bars.slice(-query.limit), asOf: 1 }));
     const { run, failureOf } = harness({ feed });
-    const result = await run('chart.bars') as { bars: unknown[]; count: number; instrument: unknown };
-    expect(result).toMatchObject({ chart: 'main', count: 2, instrument: DEFAULT_CHART_DOCUMENT.instrument });
-    expect(result.bars).toHaveLength(2);
-    expect(feed.calls[0]).toMatchObject({ limit: 200 });
+    const first = await run('chart.bars') as { bars: Array<{ time: number }>; count: number; limit: number };
+    expect(first).toMatchObject({ chart: 'main', count: 30, limit: 30 });
+    expect(first.bars.at(-1)?.time).toBe(99);
+    expect(feed.calls[0]).toMatchObject({ limit: 30 });
 
-    await run('chart.bars', { limit: 30 });
-    expect(feed.calls[1]).toMatchObject({ limit: 30 });
+    const older = await run('chart.bars', { limit: 10, offset: 10 }) as { bars: Array<{ time: number }> };
+    expect(older.bars.map((bar) => bar.time)).toEqual([80, 81, 82, 83, 84, 85, 86, 87, 88, 89]);
+    expect(feed.calls[1]).toMatchObject({ limit: 20 });
 
     expect((await failureOf(run('chart.bars', { limit: 0 }))).code).toBe('bad-args');
-    expect((await failureOf(run('chart.bars', { limit: 1001 }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.bars', { limit: 201 }))).code).toBe('bad-args');
   });
 
   it('加一条:落盘、返回 id 与 revision', async () => {

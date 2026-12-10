@@ -40,6 +40,8 @@ export type CommitResult =
 
 /** 文档存储。 */
 export interface DocumentStore {
+  /** `chart.json` 的绝对路径;动作把它交给 agent,让 agent 自己读文件。 */
+  readonly file: string;
   /** 读文档(必要时落到备份或默认文档)。与 `commit` 共享同一条串行队列。 */
   load(): Promise<LoadResult>;
   /**
@@ -381,6 +383,7 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
   };
 
   return {
+    file,
     load() {
       return enqueue(loadInternal);
     },

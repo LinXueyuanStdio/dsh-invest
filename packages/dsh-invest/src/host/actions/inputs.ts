@@ -70,3 +70,41 @@ export function stringsOf(args: unknown, key: string, maxItems: number): string[
   }
   return out;
 }
+
+/** 可选枚举;缺省为 undefined。 */
+export function optionalEnum<T extends string>(
+  args: unknown,
+  key: string,
+  allowed: readonly T[],
+): T | undefined {
+  const value = recordOf(args)?.[key];
+  if (value === undefined) return undefined;
+  const match = typeof value === 'string' ? allowed.find((one) => one === value) : undefined;
+  if (match === undefined) throw codedError('bad-args', `${key} 只接受 ${allowed.join(' / ')}`);
+  return match;
+}
+
+/**
+ * 解析 `include`:只认集合内的键,重复项合并。
+ *
+ * 与 `detail:"full"` 分工:`include` 逐项放大,`full` 一次给全。
+ * @param args - 动作参数。
+ * @param allowed - 允许的键。
+ * @returns 规范化后的集合;缺省为空集。
+ */
+export function includeOf(args: unknown, allowed: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  const value = recordOf(args)?.['include'];
+  if (value === undefined) return out;
+  if (!Array.isArray(value)) {
+    throw codedError('bad-args', `include 必须是字符串数组,取值 ${allowed.join(' / ')}`);
+  }
+  for (const entry of value) {
+    const match = typeof entry === 'string' ? allowed.find((one) => one === entry) : undefined;
+    if (match === undefined) {
+      throw codedError('bad-args', `include 只接受 ${allowed.join(' / ')}`);
+    }
+    out.add(match);
+  }
+  return out;
+}

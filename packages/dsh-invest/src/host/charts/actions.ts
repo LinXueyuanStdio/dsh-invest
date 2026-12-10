@@ -49,6 +49,7 @@ import type { ProviderVenueInfo } from '../../shared/sources.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { DocumentStore, LoadResult } from '../document/index.ts';
 import { FeedError, type HostFeed } from '../feed/index.ts';
+import { includeOf, optionalEnum } from '../actions/inputs.ts';
 import type { ChartsStore } from './index.ts';
 
 /**
@@ -89,9 +90,20 @@ const DRAWING_ID_ARGS = {
   description: 'chart.add_drawing 返回的 id',
 } as const;
 
-/** `chart.bars` 缺省与上限:画线找锚点用不了更多。 */
-const BARS_DEFAULT = 200;
-const BARS_MAX = 1000;
+/**
+ * `chart.bars` 的缺省与上限。
+ *
+ * 一根 bar 约 100 字符,200 根就是 20KB —— 工具结果只有 4000 字符预算,超出会
+ * 截成半段 JSON。默认给最近 30 根,`offset` 往更早翻页,单次 `limit` 上限 200。
+ */
+const BARS_DEFAULT = 30;
+const BARS_MAX = 200;
+
+/** `chart.run_script` 返回的穿越序列最多留几条。 */
+const CROSSINGS_MAX = 20;
+
+/** `chart.get_state` 可以按需带出的段。 */
+const STATE_INCLUDES = ['studies', 'drawings', 'reports', 'workspace', 'config', 'instruments'] as const;
 
 /** 动作依赖。 */
 export interface ChartActionDeps {
@@ -540,21 +552,89 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       name: 'chart.get_state',
       side: 'host',
       class: 'headless',
-      title: '读取图表状态(文档、revision、数据来源)',
-      args: { type: 'object', properties: { chart: CHART_ARG } },
+      title: '读图表状态摘要(标的/周期/revision/文档路径);要细节用 include 或 detail:"full"',
+      args: {
+        type: 'object',
+        properties: {
+          chart: CHART_ARG,
+          include: {
+            type: 'array',
+            items: { type: 'string', enum: [...STATE_INCLUDES] },
+            description: '逐段放大:studies / drawings / reports / workspace / config / instruments(多 cell 的标的)',
+          },
+          detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 整份 chart.json 文档' },
+        },
+      },
+      returns: {
+        type: 'object',
+        required: ['chart', 'path', 'revision', 'instrument', 'timeframe', 'counts'],
+        properties: {
+          chart: { type: 'string', description: '图的 slug' },
+          path: { type: 'string', description: 'chart.json 的绝对路径;要全文直接读这个文件' },
+          revision: { type: 'integer' },
+          instrument: { type: 'object' },
+          timeframe: { type: 'string' },
+          priceStyle: { type: 'string' },
+          source: { type: 'string', description: 'file / default / backup' },
+          sourceKind: { type: 'string', enum: ['host'] },
+          counts: {
+            type: 'object',
+            properties: {
+              studies: { type: 'integer' },
+              drawings: { type: 'integer' },
+              reports: { type: 'integer' },
+            },
+          },
+          studies: { type: 'array', description: 'include 带 studies 时才有' },
+          drawings: { type: 'array', description: 'include 带 drawings 时才有' },
+          reports: { type: 'array', description: 'include 带 reports 时才有' },
+          workspace: { description: 'include 带 workspace 时才有;Vela 的完整工作区状态' },
+          config: { description: 'include 带 config 时才有;Vela 外观配置' },
+          instruments: { type: 'object', description: 'include 带 instruments 时才有;多 cell 的标的名册' },
+          document: { description: 'detail:"full" 时才有;整份 chart.json' },
+        },
+      },
+      examples: [{}, { include: ['drawings'] }],
       idempotency: 'pure',
       async run(args, context) {
         const store = await deps.charts(context ?? {});
         const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const loaded = await loadChart(target.store);
-        return {
+        const detail = optionalEnum(args, 'detail', ['compact', 'full'] as const);
+        const include = includeOf(args, [...STATE_INCLUDES]);
+        const doc = loaded.doc;
+        const summary: Record<string, unknown> = {
           chart: target.slug,
-          document: loaded.doc,
-          revision: loaded.doc.revision,
+          path: target.store.file,
+          revision: doc.revision,
+          instrument: doc.instrument,
+          timeframe: doc.timeframe,
+          ...(doc.priceStyle === undefined ? {} : { priceStyle: doc.priceStyle }),
           source: loaded.source,
           // 文档里的标的一律由宿主提供,来源恒为 `host`。
           sourceKind: 'host',
+          counts: {
+            studies: doc.studies.length,
+            drawings: doc.drawings.length,
+            reports: doc.reports.length,
+          },
+          ...(doc.name === undefined ? {} : { name: doc.name }),
+          ...(doc.intradayPrevious === undefined ? {} : { intradayPrevious: doc.intradayPrevious }),
         };
+        if (detail === 'full') {
+          // 整份文档已经包含下面每一段,再拆一遍只是把同一份内容发两次。
+          summary['document'] = doc;
+          return summary;
+        }
+        for (const key of ['studies', 'drawings', 'reports', 'workspace', 'config'] as const) {
+          if (!include.has(key)) continue;
+          const value = doc[key];
+          if (value !== undefined) summary[key] = value;
+        }
+        if (include.has('instruments') && doc.workspaceInstruments !== undefined) {
+          summary['instruments'] = doc.workspaceInstruments;
+        }
+        return summary;
       },
     },
     {
@@ -728,7 +808,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       name: 'chart.bars',
       side: 'host',
       class: 'headless',
-      title: '读最近 N 根 K 线(画线找锚点用)',
+      title: '读最近 N 根 K 线(默认 30 根;offset 往更早翻页)',
       args: {
         type: 'object',
         properties: {
@@ -737,22 +817,60 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
             type: 'integer',
             minimum: 1,
             maximum: BARS_MAX,
-            description: `根数,缺省 ${BARS_DEFAULT}`,
+            description: `根数,缺省 ${BARS_DEFAULT},最大 ${BARS_MAX}`,
+          },
+          offset: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 4700,
+            description: '跳过最近的多少根(0 = 最新一页);看更早的历史用它翻页',
           },
         },
       },
+      returns: {
+        type: 'object',
+        required: ['chart', 'instrument', 'timeframe', 'count', 'limit', 'offset', 'bars'],
+        properties: {
+          chart: { type: 'string' },
+          instrument: { type: 'object' },
+          timeframe: { type: 'string' },
+          count: { type: 'integer', description: '本页实际根数' },
+          limit: { type: 'integer' },
+          offset: { type: 'integer' },
+          bars: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                time: { type: 'integer', description: 'bar 起始时刻(epoch 毫秒),画线锚点用它' },
+                open: { type: 'number' },
+                high: { type: 'number' },
+                low: { type: 'number' },
+                close: { type: 'number' },
+                volume: { type: 'number' },
+              },
+            },
+          },
+        },
+      },
+      examples: [{}, { limit: 60 }, { limit: 60, offset: 60 }],
       idempotency: 'pure',
       async run(args, context) {
         const limit = optionalInteger(args, 'limit', 1, BARS_MAX) ?? BARS_DEFAULT;
+        const offset = optionalInteger(args, 'offset', 0, 4700) ?? 0;
         const store = await deps.charts(context ?? {});
         const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const loaded = await loadChart(target.store);
-        const { bars } = await loadBars(deps, context ?? {}, loaded.doc, limit);
+        const fetched = await loadBars(deps, context ?? {}, loaded.doc, limit + offset);
+        const end = Math.max(0, fetched.bars.length - offset);
+        const bars = fetched.bars.slice(Math.max(0, end - limit), end);
         return {
           chart: target.slug,
           instrument: loaded.doc.instrument,
           timeframe: loaded.doc.timeframe,
           count: bars.length,
+          limit,
+          offset,
           bars,
         };
       },
@@ -908,12 +1026,16 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         }
         const output = await runEngine(requireEngine(deps), source, bars);
         const projection = projectOutput(output, bars, last === undefined ? {} : { last });
+        // 穿越序列随 bar 数线性增长:只留最近几条,总数单独报。
+        const crossings = projection.crossings.slice(-CROSSINGS_MAX);
         return {
           chart: target.slug,
           instrument: loaded.doc.instrument,
           timeframe: loaded.doc.timeframe,
           bars: bars.length,
           ...projection,
+          crossings,
+          crossingCount: projection.crossings.length,
         };
       },
     },

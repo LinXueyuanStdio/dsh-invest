@@ -1543,9 +1543,19 @@ describe('download.* 动作', () => {
     expect(replay.created).toBe(false);
     expect(replay.intent.intentId).toBe(created.intent.intentId);
 
-    const listed = await registry.get('download.list')!.run({}) as { intents: Array<Record<string, unknown>> };
+    const listed = await registry.get('download.list')!.run({}) as {
+      intents: Array<Record<string, unknown>>; total: number; stateCounts: Record<string, number>;
+    };
     expect(listed.intents).toHaveLength(1);
+    expect(listed.total).toBe(1);
+    expect(listed.stateCounts).toMatchObject({ queued: 1 });
     expect(listed.intents[0]).toMatchObject({ intentId: created.intent.intentId, state: 'queued' });
+    expect(listed.intents[0]).not.toHaveProperty('target');
+    expect(listed.intents[0]).not.toHaveProperty('selector');
+
+    const full = await registry.get('download.list')!.run({ detail: 'full' }) as { intents: Array<Record<string, unknown>> };
+    expect(full.intents[0]).toHaveProperty('target');
+    expect(full.intents[0]).toHaveProperty('selector');
     const status = await registry.get('download.status')!.run({ intentId: created.intent.intentId }) as {
       intent: { state: string; finishedAt?: number; detail?: string };
       series: { items: unknown[] };

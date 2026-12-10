@@ -60,7 +60,8 @@ paper 是默认；live 只有用户明确要求时才碰。
   account.setMarginMode / account.setPositionMode\`。不要到全局 \`list_actions\` 里找
   \`order.place\`。
 - **\`executor.submit\` 的返回只是排队回执**（\`ok:true, status:"queued"\`），不是成交/拒单
-  结果。真实结果读 \`executor.inbox\`（settled 行带 \`result\` 与 \`reason\`）或
+  结果。真实结果读 \`executor.inbox\`（默认 pending 尾页 20；settled 行要 \`status:"settled"\`，
+  带 \`result\` 与 \`reason\`）或
   \`executor.snapshot\` 的 orders/positions；不要因为 \`ok:true\` 就宣布成交。
 - **现价/合约规格用 \`executor.market\`（只读，不入队）**：给 \`executorSessionId\` +
   \`instrument\`，回 \`price { last, at, source }\` 与 \`spec { tickSize, stepSize, minQty,
@@ -192,8 +193,8 @@ invest_action { "name": "account.create", "args": {
 
 - 上限/白名单给少了会被规则拒（\`symbol-not-allowed\` / \`max-order-notional\`）——
   **之后用 \`strategy.update\` 补 \`riskRuleConfig\`，不要重建账户或执行会话**。
-- testnet/live 需要 \`executorId\`（用 \`executor.list\` 查，它会一并告诉你该执行器要哪几个
-  凭据字段）+ \`credentials\`。建 live 账户前先 \`network.egress_ip\` 拿到出口 IP，
+- testnet/live 需要 \`executorId\`（用 \`executor.list { "id": "live:binance:spot" }\` 查完整字段，
+  它一并告诉你该执行器要哪几个凭据字段；不带 id 的列表默认只有摘要）+ \`credentials\`。建 live 账户前先 \`network.egress_ip\` 拿到出口 IP，
   让用户把它填进交易所的 API Key 白名单 —— 不填那一步，密钥第一次用就会被拒。
   ⚠️ 凭据会留在会话记录里 —— 先告诉用户这件事，再问要不要继续。
 - 如果 provider 已经注册了**全局配置**（\`provider.list\` 能列出来，例如 CCXT 的
@@ -228,7 +229,8 @@ invest_action { "name": "strategy.create",
 - \`slug\` 是目录名（\`strategies/<slug>/\`）：**中文名必须显式给 slug**，规则是
   3-48 位小写字母/数字/短横线。省略时按 name 生成，生成不出会报错并告诉你补。
 - \`document\` 写进 \`strategies/<slug>/strategy.md\`，那是**这份策略的交易依据**；
-  以后用 \`strategy.document.get/set\` 读改写。
+  以后 \`strategy.document.get\` 只回路径与大小，正文直接用文件工具读；写回用
+  \`strategy.document.set\`。
 - 用户只说了「帮我交易」时，正文至少写清 **标的 / 入场 / 出场 / 仓位 / 风控**；
   写不出来就回第 3 步问，不要留一份空模板当策略。
 - **它会自动挂到当前会话**（\`attach\` 默认 true）。挂载 = 这个会话有权操作它的执行会话；
@@ -477,13 +479,17 @@ invest_action { "name": "executor.submit", "args": {
 \`executor.snapshot\` / \`executor.actions\` 的完整输出会把工具结果撑到截断，所以默认是摘要：
 
 - \`executor.snapshot\` 默认**不带** \`actions\` / \`activity\` / \`turns\`；
-  \`orders\` / \`fills\` / \`inbox\` 只回尾页 20 条，并给 \`counts\`。
-  要看大段：\`detail:"full"\` 或 \`include:["actions"|"activity"|"turns"]\`；
+  \`orders\` / \`fills\` / \`inbox\` / \`positions\` 只回尾页 20 条，并给
+  \`counts\`（accounts/executors/positions/orders/fills/inbox/actions/activity）。
+  要看大段：\`detail:"full"\` 或 \`include:["actions"|"activity"|"turns"|"positions"]\`；
   \`limit\` 最大 200。
 - \`executor.actions\` 默认每行只给 \`name/owner/riskClass/target/args\`；
   看某一条的完整 \`inputSchema\` 用 \`executor.actions { name:"order.place" }\`，
   整份用 \`detail:"full"\`。
-- \`executor.inbox\` 仍是动作回执（settled 行带 \`result\` 与 \`reason\`）。
+- \`executor.inbox\` 是动作回执，返回 \`{items,total,status}\`：默认 pending、尾页 20，
+  \`status:"settled"\` 才看历史，\`detail:"full"\` 才带 target/admission。
+- \`executor.events\` 默认尾页 20 条且 \`includeData:false\`（只回 seq/type/time）；
+  要看事件体显式 \`includeData:true\`。
 
 原始事件（诊断拒单/注入/触发器时用）：
 
@@ -492,9 +498,19 @@ invest_action { "name": "executor.events", "args": {
   "executorSessionId": "es_...", "types": ["error/*", "order/*"], "limit": 30 } }
 \`\`\`
 
-- 默认只回尾页；\`fromSeq\`/\`toSeq\` 收窄，\`types\` 支持精确名与 \`order/*\` 前缀，
-  \`includeData:false\` 只回 \`seq/type/time\`。
+- 默认只回尾页 20 条；\`fromSeq\`/\`toSeq\` 收窄，\`types\` 支持精确名与 \`order/*\` 前缀。
 - \`action/call.args\` 永远不出现；其余字段按 \`apiKey/secret/token/...\` 脱敏。
+
+其余「按需读」的动作同一套规矩：
+
+- \`detail.read\` 的资讯/公告默认 10 条、默认不带摘要（\`include:["summary"]\` 才带）；
+  简况先给段落目录，\`sectionIds\` 读正文。
+- \`chart.get_state\` 只给标的/周期/revision 与 \`chart.json\` 绝对路径；
+  要画线/指标明细用 \`include\`，整份文档用 \`detail:"full"\`。
+- \`chart.bars\` 默认最近 30 根；更早的历史用 \`offset\` 翻页（\`limit\`+\`offset\`）。
+- \`strategy.nav\` 默认降采样到 30 点；\`detail:"full"\` 最多 1000 点。
+- \`strategy.document.get\` / \`strategy.signal.get\` 只回文件绝对路径与大小；
+  正文用文件工具读，不要指望动作把整份文件带回来。
 
 现场诊断：\`executor.paths { executorSessionId }\` 回会话目录与 \`session.sqlite\` /
 \`session.lock\` 的真实绝对路径。库是**只读诊断面**：
@@ -709,6 +725,8 @@ invest_action { "name": "profile.set", "args": { "profile": {
 ## 5. 市场 → 标的推荐表
 
 先 \`invest_action { "name": "source.list" }\` 看这个部署现在有什么源，再按市场挑。
+返回是 \`{total,counts,sources}\` 且默认一页 20 条：用 \`marketType\` / \`assetClass\` / \`query\`
+收窄，或带 \`offset\` 翻页。
 **零配置可用**：A股/ETF、加密、资讯、币种资料、预测市场。
 **需要配置**：美股（FMP Key）、港股（长桥凭据）。不要往自选里塞取不到价的标的。
 
@@ -764,7 +782,8 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "chart" } }
 
 ## 9. 数据源与凭据
 
-- \`invest_action { "name": "source.list" }\` / \`{ "name": "settings.get" }\` 看现状。
+- \`invest_action { "name": "source.list" }\` / \`{ "name": "settings.get" }\` 看现状；
+  \`source.list\` 默认只回一页，按 \`marketType\` / \`assetClass\` 收窄。
 - 要 Key 的源：引导用户去插件设置里填，**不要把 Key 贴进对话**；\`provider.configure\` 优先于会话里贴明文。
 - 需要代理时：先问，再用 \`settings.set\` 写 proxy；不要擅自改。
 - 美股/港股缺凭据时只解释「怎么配」，不假装已经可用。

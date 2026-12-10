@@ -213,6 +213,20 @@ describe('home.cards.list', () => {
     expect(fake.resetCalls).toHaveLength(0);
   });
 
+  it('默认是摘要行:不带 variants/description;detail:"full" 才回完整视图', async () => {
+    const { actions } = setup();
+    const list = actions.get('home.cards.list')!;
+    const compact = await list.run({}) as { views: Array<Record<string, unknown>>; count: number };
+    expect(compact.count).toBe(2);
+    expect(compact.views[0]).toMatchObject({ local: 'a', enabled: true, position: 0, span: 2 });
+    expect(compact.views[0]).not.toHaveProperty('variants');
+    expect(compact.views[0]).not.toHaveProperty('description');
+
+    const full = await list.run({ detail: 'full' }) as { views: HomeCardView[] };
+    expect(full.views[0]).toHaveProperty('variants');
+    expect(full.views[0]).toHaveProperty('description');
+  });
+
   it('没有参数也能读(工具会把 args 省略成 undefined)', async () => {
     const { actions } = setup();
     await expect(actions.get('home.cards.list')!.run(undefined)).resolves.toMatchObject({ revision: 0 });

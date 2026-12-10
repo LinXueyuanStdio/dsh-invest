@@ -237,6 +237,34 @@ describe('watchlist.ai_columns.remove / values / list / refresh', () => {
     expect(result.rows[1]).toMatchObject({ membershipId: 'i-2', values: [{ status: 'error' }] });
   });
 
+  it('values 分页:默认 20 行,给 total / hasMore / nextOffset', async () => {
+    const document = docOf({ columns: [COLUMN] });
+    const { service } = fakeService(document);
+    const { ai } = fakeAi({
+      values: [
+        { columnId: COLUMN.id, metricIndex: 0, membershipId: 'i-1', num: 72, status: 'ok', computedAt: 5 },
+        { columnId: COLUMN.id, metricIndex: 0, membershipId: 'i-2', num: 60, status: 'ok', computedAt: 5 },
+      ],
+    });
+    const action = actionOf(createAiActions({ ai: ai as never, service }), 'watchlist.ai_columns.values');
+
+    const page = await action.run({ groupId: 'g', columnId: COLUMN.id, limit: 1, offset: 1 }, CONTEXT) as {
+      rows: Array<{ membershipId: string }>; total: number; hasMore: boolean; nextOffset?: number; limit: number;
+    };
+    expect(page.total).toBe(2);
+    expect(page.limit).toBe(1);
+    expect(page.rows.map((row) => row.membershipId)).toEqual(['i-2']);
+    expect(page.hasMore).toBe(false);
+    expect(page.nextOffset).toBeUndefined();
+
+    const first = await action.run({ groupId: 'g', columnId: COLUMN.id, limit: 1 }, CONTEXT) as {
+      rows: Array<{ membershipId: string }>; hasMore: boolean; nextOffset?: number;
+    };
+    expect(first.rows.map((row) => row.membershipId)).toEqual(['i-1']);
+    expect(first.hasMore).toBe(true);
+    expect(first.nextOffset).toBe(1);
+  });
+
   it('list 返回带 AI 列的分组与最近一次运行', async () => {
     const { service } = fakeService(docOf({ columns: [COLUMN] }));
     const { ai } = fakeAi({
@@ -388,6 +416,26 @@ describe('AI 刷新与落盘', () => {
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       expect(result.snapshot.values.map((value) => value.num)).toEqual([72, 72]);
+      expect(result.failed).toBe(0);
+      ai.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('数值指标回成百分比字符串也能落成数字(概率类指标常见)', async () => {
+    const dir = tempDir();
+    try {
+      const metric = { ...METRIC, label: '胜率', suffix: '%' };
+      const document = docOf({ columns: [{ ...COLUMN, metrics: [metric] }] });
+      const { service } = fakeService(document);
+      const { llm } = fakeLlm((user) => user.includes('BTCUSDT') ? '{"value":"62.5%"}' : '{"value": "12％"}');
+      const ai = createAiService({ service, homeDir: dir, llm: () => llm });
+      const result = await ai.refresh({ kind: 'workspace', workspace: dir }, 'g', COLUMN.id);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.snapshot.values.map((value) => value.num).sort((a, b) => (a ?? 0) - (b ?? 0)))
+        .toEqual([12, 62.5]);
       expect(result.failed).toBe(0);
       ai.close();
     } finally {
