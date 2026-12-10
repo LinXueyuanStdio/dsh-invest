@@ -8,9 +8,7 @@
  */
 
 export { MASONRY_ROW_HEIGHT, spanOf, useMasonrySpan } from './masonry.ts';
-export { Tabs, type TabItem, type TabsProps, type TabsVariant } from './tabs.tsx';
 export { TabList, type TabListItem, type TabListProps } from './tab-list.tsx';
-export { ViewPager, type ViewPagerPage, type ViewPagerProps } from './view-pager.tsx';
 export { SwipePager, decideSwipe, decideWheel, tallerOf, wheelPixels, type SwipeDirection, type SwipePagerProps } from './swipe-pager.tsx';
 export {
   OrderBook,
@@ -30,6 +28,5 @@ export {
   type TradeTapeTestIds,
 } from './trade-tape.tsx';
 export { CodeEditor, type CodeEditorProps } from './code-editor.tsx';
-export { DatePicker, type DatePickerProps } from './date-picker.tsx';
 export { TimeField, type TimeFieldProps } from './time-field.tsx';
 export { UI_PRIMITIVES_CSS, UI_PRIMITIVES_STYLE_ID, ensureUiPrimitivesStyles } from './styles.ts';

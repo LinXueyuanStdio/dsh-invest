@@ -2,11 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { UI_PRIMITIVES_CSS, UI_PRIMITIVES_STYLE_ID, ensureUiPrimitivesStyles } from '../src/styles.ts';
 
 describe('UI primitives stylesheet', () => {
-  it('ships named container queries and no width media queries', () => {
-    expect(UI_PRIMITIVES_CSS).toContain('container: dsh-invest-ui-tabs / inline-size');
-    expect(UI_PRIMITIVES_CSS).toContain('container: dsh-invest-ui-pager / inline-size');
-    expect(UI_PRIMITIVES_CSS).toContain('@container dsh-invest-ui-tabs');
-    expect(UI_PRIMITIVES_CSS).toContain('@container dsh-invest-ui-pager');
+  it('never branches on viewport width', () => {
     expect(UI_PRIMITIVES_CSS).not.toMatch(/@media[^{]*\((?:max|min)-width/);
   });
 
@@ -16,11 +12,10 @@ describe('UI primitives stylesheet', () => {
     expect(UI_PRIMITIVES_CSS).not.toContain('dsh-invest-ui-tape-in');
   });
 
-  it('keeps feature font weight <= 500 and guards hover by capability', () => {
+  it('keeps feature font weight <= 500', () => {
     const weights = [...UI_PRIMITIVES_CSS.matchAll(/font-weight:\s*(\d+)/g)].map((match) => Number(match[1]));
     expect(weights.length).toBeGreaterThan(0);
     expect(Math.max(...weights)).toBeLessThanOrEqual(500);
-    expect(UI_PRIMITIVES_CSS).toContain('@media (hover: hover)');
   });
 
   it('keeps coarse-pointer touch targets and input floor', () => {

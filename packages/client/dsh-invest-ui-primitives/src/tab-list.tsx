@@ -1,13 +1,11 @@
 /**
  * 只画 tablist 的导航条（面板由调用方渲染在别处）。
  *
- * 与 `Tabs` 的分工：`Tabs` 管「列表 + 面板」的一体式切换；`TabList` 只负责
- * roving tabindex、方向键/Home/End、`aria-controls` 与焦点跟随，适合面板已经
+ * 负责 roving tabindex、方向键/Home/End、`aria-controls` 与焦点跟随，适合面板已经
  * 在页面别处渲染（首页、行情页的分类页签）的场景。
  *
- * 它不是 Ark Tabs 的包装：Ark 的 trigger 只给**当前选中项**写 `aria-controls`，
- * 而这些页面的所有页签都要指向外部面板；因此这里保留 WAI-ARIA 的 tablist 行为，
- * 但不引入一套内部 content 生命周期。
+ * 所有页签都要写 `aria-controls` 指向外部面板，所以这里保留 WAI-ARIA 的 tablist 行为，
+ * 但不持有一套内部 content 生命周期。
  *
  * @module dsh-invest-ui-primitives/tab-list
  */
