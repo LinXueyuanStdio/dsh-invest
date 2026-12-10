@@ -16,6 +16,7 @@ name: E2E
 #   · `fail-fast: false` —— 一个套件红了不影响其它套件跑完，一次看全。
 #
 # 手动跑：Actions → E2E → Run workflow → `suites` 填 `all`，或 `watchlist,trading`。
+# 定时跑：每天只跑 `mirror`（国内用户从 npmmirror 装已发布版本，再打开页面）。
 # push / PR 只跑默认集（现在是 watchlist）：多一个共享构建 job，总耗时相当。
 #
 # 隔离：每个 job 都是全新 DSH_HOME + 临时工作区；行情由各套件自己的本地服务或
@@ -25,10 +26,13 @@ on:
   push:
     branches: [master, main]
   pull_request:
+  # 每天 02:00 UTC(北京 10:00)跑一次「国内用户」的镜像安装;只跑 mirror 套件。
+  schedule:
+    - cron: '0 2 * * *'
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,core-ui,ccxt,home,me,schedule,onboarding,journey,rsi,perf,providers,longbridge,docs）；all = 全部；留空 = 默认集'
+        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,core-ui,ccxt,home,me,schedule,onboarding,journey,rsi,perf,providers,longbridge,docs,mirror）；all = 全部；留空 = 默认集'
         required: false
         type: string
         default: ''
@@ -113,6 +117,9 @@ jobs:
               { id: "longbridge", path: "e2e/integrations/dsh-invest-provider-longbridge", needs: ["LONGBRIDGE_OAUTH_TOKEN", "LONGBRIDGE_ACCESS_TOKEN"], env: { DSH_E2E_PROJECTS: "longbridge" } },
               // 文档配图：每个 md 一条，截图写回 apps/docs/content/_screenshots。
               { id: "docs", path: "e2e/docs", needs: [] },
+              // 国内用户身份：从 npmmirror 装**已发布**的 workbench,再打开页面。
+              // 定时任务只跑这一条;手动 `suites=mirror` 也能跑。依赖镜像上要有 latest。
+              { id: "mirror", path: "e2e/mirror", needs: [], env: { DSH_E2E_INSTALL: "mirror" } },
             ];
             // push / PR 的默认集：只跑一个套件，保持改动前的耗时。
             const DEFAULT_IDS = ["watchlist"];
@@ -144,7 +151,9 @@ jobs:
 
             const requested = (process.env.REQUESTED ?? "").trim();
             const ids = requested === ""
-              ? (process.env.EVENT_NAME === "workflow_dispatch" ? ALL_IDS : DEFAULT_IDS)
+              ? (process.env.EVENT_NAME === "schedule"
+                ? ["mirror"]
+                : process.env.EVENT_NAME === "workflow_dispatch" ? ALL_IDS : DEFAULT_IDS)
               : (requested === "all" ? ALL_IDS : requested.split(",").map((one) => one.trim()).filter(Boolean));
 
             const unknown = ids.filter((id) => !SUITES.some((one) => one.id === id));
@@ -176,6 +185,7 @@ jobs:
                 path: suite.path,
                 scripted: (suite.env ?? {}).DSH_E2E_SCRIPTED_MODEL ?? "",
                 projects: (suite.env ?? {}).DSH_E2E_PROJECTS ?? "",
+                install: (suite.env ?? {}).DSH_E2E_INSTALL ?? "",
               });
             }
 
@@ -246,7 +256,8 @@ jobs:
   # devDependencies —— ccxt 就是这样在「可选 peer」时代藏住的。这里只认 tarball。
   packed-install:
     needs: [plan, build]
-    if: needs.plan.outputs.count != '0'
+    # 定时任务只跑国内用户的镜像安装，不需要再验一遍本仓库的 tarball。
+    if: needs.plan.outputs.count != '0' && github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -388,6 +399,8 @@ jobs:
           DSH_E2E_SCRIPTED_MODEL: ${{ matrix.scripted }}
           # 目录里还嵌着别的套件时（providers/{ccxt,longbridge}）用它收窄到本项目。
           DSH_E2E_PROJECTS: ${{ matrix.projects }}
+          # 装包来源（mirror = 国内用户，从 npmmirror 装已发布版本）。
+          DSH_E2E_INSTALL: ${{ matrix.install }}
           # 失败时**别删现场**：下面那步要靠临时 DSH_HOME 里的宿主日志判断
           # 「标的目录为什么是空的」，猜是没有用的。
           DSH_E2E_KEEP: '1'

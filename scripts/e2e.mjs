@@ -19,6 +19,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -231,6 +232,19 @@ function requireDsh() {
       `找不到可执行的 dsh：${dshBin}。用 DSH_BIN 指定路径，或先 \`npm i -g @deepseek-ai/dsh@next\`（CI 的 e2e workflow 会装）。`,
     );
   }
+}
+
+/** 从 registry 读一个包的 `dist-tags.latest`。 */
+async function publishedVersion(name, registry) {
+  const response = await fetch(`${registry.replace(/\/$/u, '')}/${name}`, {
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`读 ${registry} 上的 ${name} 失败：HTTP ${String(response.status)}`);
+  const manifest = await response.json();
+  const version = manifest?.['dist-tags']?.latest;
+  if (typeof version !== 'string' || version === '') throw new Error(`${registry} 上的 ${name} 没有 dist-tags.latest`);
+  return version;
 }
 
 /** 跑一条命令，失败时抛出。 */
@@ -492,12 +506,46 @@ async function main() {
       ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
     };
     /*
+     * 装包来源就是用户身份的一部分：`local` 装本仓库的包目录（日常故事），
+     * `mirror` 装 npmmirror 上**已发布**的 workbench（国内用户的真实路径）。
+     * 镜像装的时候 pnpm 的 registry 也必须跟着换，否则只是把 tarball 换了来源。
+     */
+    const installMode = process.env.DSH_E2E_INSTALL ?? 'local';
+    const mirrorRegistry = process.env.DSH_E2E_REGISTRY ?? 'https://registry.npmmirror.com';
+    if (installMode === 'mirror') {
+      env.npm_config_registry = mirrorRegistry;
+      env.NPM_CONFIG_REGISTRY = mirrorRegistry;
+      // `dsh plugin add` 会起自己的 pnpm,并且只从 profile 目录读配置 ——
+      // 只设环境变量不够(实测它仍然走用户全局的镜像配置)。
+      const profileDir = join(dshHome, 'profiles', 'web');
+      await mkdir(profileDir, { recursive: true });
+      await writeFile(join(profileDir, '.npmrc'), `registry=${mirrorRegistry}\n`, 'utf8');
+      // 这份文件与 DSH 自己的 profile 模板同形(少了它 pnpm 会在根上加依赖报错),
+      // 加上仓库对两个带安装脚本的依赖的既定口径:ccxt / bufferutil 不跑脚本。
+      // e2e 没有 DSH 的「批准构建」界面,先按这个口径定下来。
+      await writeFile(join(profileDir, 'pnpm-workspace.yaml'), [
+        'packages:',
+        '  - .',
+        'nodeLinker: hoisted',
+        'autoInstallPeers: false',
+        'allowBuilds:',
+        '  bufferutil: false',
+        '  ccxt: false',
+        '',
+      ].join('\n'), 'utf8');
+    }
+    /*
      * 文档配图拍的是用户真实装法：只装 workbench，核心与各 provider 由它的依赖闭包
      * 带进来。单独跑其它套件时仍按下面的细粒度清单装，免得工作台把没凭据的源也拉进来。
      */
     const docsRun = (process.env.DSH_E2E_PATH ?? '').split(',').some((entry) => entry.trim().includes('e2e/docs'));
     const bundles = [];
-    if (docsRun) {
+    if (installMode === 'mirror') {
+      const version = process.env.DSH_E2E_MIRROR_VERSION
+        ?? await publishedVersion('dsh-invest-workbench', mirrorRegistry);
+      bundles.push(`dsh-invest-workbench@${version}`);
+      console.info(`[e2e] 国内用户身份：从 ${mirrorRegistry} 装 dsh-invest-workbench@${version}`);
+    } else if (docsRun) {
       bundles.push(WORKBENCH_DIR);
     } else {
       // Pine 引擎是图表脚本/编辑器故事的前置；tencent 缺席时 /sources 里就没有它，
@@ -534,6 +582,14 @@ async function main() {
       );
     }
     run(dshBin, ['plugin', '--profile', 'web', 'add', ...bundles], { env });
+    if (installMode === 'mirror') {
+      // 页面上的版本必须等于这次从镜像装出来的那份，才证明跑的是发布物而不是旧缓存。
+      // pnpm 把传递依赖放进 `.pnpm`，所以要按 profile 的解析规则找，别拼 node_modules 路径。
+      const requireFromProfile = createRequire(join(dshHome, 'profiles', 'web', 'package.json'));
+      const installed = JSON.parse(await readFile(requireFromProfile.resolve('dsh-invest/package.json'), 'utf8'));
+      process.env.DSH_E2E_EXPECT_CORE_VERSION = String(installed.version);
+      console.info(`[e2e] 镜像装出来的核心版本：${installed.version}`);
+    }
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     const patchRows = [
       `- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(documentsDir)}\n    documentsLookupTimeoutMs: 10000`,
