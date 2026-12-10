@@ -24,6 +24,16 @@ allowBuilds:
   ccxt: false
   esbuild: true
 
+# 上游还没放开版本范围的漏洞修复：按精确版本改指到已修复版。
+# tar 只落在 docs 构建链，已由 `pnpm --filter dsh-invest-docs build` 验证。
+overrides:
+  ws@8.21.0: 8.23.1
+  ws@8.22.0: 8.23.1
+  path-to-regexp@6.1.0: 6.3.0
+  postcss-selector-parser@6.0.10: 6.1.5
+  tar@7.5.24: 8.0.2
+  cross-spawn@7.0.6: 7.1.2
+
 # pnpm 11 的 `minimumReleaseAge` 默认 24 小时:发布不足一天的版本**不会被解析**,
 # 已经写进 lockfile 的也会让 `--frozen-lockfile` 直接红。
 #

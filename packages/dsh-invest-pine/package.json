@@ -55,6 +55,6 @@
     "esbuild": "^0.28.2",
     "pinets": "^0.13.1",
     "typescript": "^7.0.2",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
   }
 }
