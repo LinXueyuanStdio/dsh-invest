@@ -510,7 +510,7 @@ async function main() {
      * `mirror` 装 npmmirror 上**已发布**的 workbench（国内用户的真实路径）。
      * 镜像装的时候 pnpm 的 registry 也必须跟着换，否则只是把 tarball 换了来源。
      */
-    const installMode = process.env.DSH_E2E_INSTALL ?? 'local';
+    const installMode = process.env.DSH_E2E_INSTALL || 'local';
     const mirrorRegistry = process.env.DSH_E2E_REGISTRY ?? 'https://registry.npmmirror.com';
     if (installMode === 'mirror') {
       env.npm_config_registry = mirrorRegistry;
