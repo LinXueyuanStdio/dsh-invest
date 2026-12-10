@@ -31,7 +31,7 @@ import { getRequestWorkspace, setRequestWorkspace } from '../../src/client/sessi
 import { apply } from '../../src/client/index.ts';
 import type { FetchResponseLike, FetchLike } from '../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT } from '../../src/shared/document.ts';
-import { ENSURE_UI_ACTION, type InvestAction, type InvestActionInfo } from '../../src/shared/actions.ts';
+import { actionInfo, ENSURE_UI_ACTION, type InvestAction, type InvestActionInfo } from '../../src/shared/actions.ts';
 import type { IndicatorEngine } from '../../src/shared/indicator/engine.ts';
 import { TestCtx } from './helpers/harness.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -46,6 +46,10 @@ const ACTION_INFO: InvestActionInfo = {
   autoOpen: 'chart',
   idempotency: 'pure',
 };
+
+/** 注册进表后的清单形状：`actionInfo` 会并上 `ACTION_DOCS` 的 returns / links。 */
+const ACTION = { ...ACTION_INFO, run: async () => null };
+const ACTION_READY = actionInfo(ACTION);
 
 /** 一个最小可注册的引擎。 */
 const ENGINE: IndicatorEngine = {
@@ -370,7 +374,7 @@ describe('ready 握手', () => {
     const shell = mountTestShell(undefined, { epoch: 42 });
     const socket = lastSocket();
     socket.open();
-    shell.actions.register({ ...ACTION_INFO, run: async () => null });
+    shell.actions.register(ACTION);
     shell.indicatorEngines.register(ENGINE);
     shell.setPage('chart', () => createElement('div', null, 'ready'));
 
@@ -381,7 +385,7 @@ describe('ready 握手', () => {
       topic: 'ready',
       path: 'chart',
       paths: ['chart'],
-      actions: [ACTION_INFO],
+      actions: [ACTION_READY],
       indicatorEngines: [{ language: 'pine', side: 'client', incremental: true }],
       epoch: 42,
     });
@@ -457,9 +461,9 @@ describe('ready 握手', () => {
       socket.frames().filter((frame) => frame.topic === 'ready');
     expect(readies()).toHaveLength(1);
 
-    shell.actions.register({ ...ACTION_INFO, run: async () => null });
+    shell.actions.register(ACTION);
     expect(readies()).toHaveLength(2);
-    expect(readies()[1]?.actions).toEqual([ACTION_INFO]);
+    expect(readies()[1]?.actions).toEqual([ACTION_READY]);
 
     shell.indicatorEngines.register(ENGINE);
     expect(readies()).toHaveLength(3);
@@ -471,7 +475,7 @@ describe('ready 握手', () => {
     const shell = mountTestShell();
     const socket = lastSocket();
     socket.open();
-    shell.actions.register({ ...ACTION_INFO, run: async () => null });
+    shell.actions.register(ACTION);
     expect(socket.frames()).toEqual([]);
   });
 
@@ -1552,7 +1556,7 @@ describe('只读与接管', () => {
     expect(shell.getSnapshot().readonly).toBe(true);
 
     // 注册表变化会通知 sendReady,但只读页必须沉默。
-    shell.actions.register({ ...ACTION_INFO, run: async () => null });
+    shell.actions.register(ACTION);
     // 直接 pageReady 也不能自报。
     shell.pageReady('chart');
     expect(readies()).toHaveLength(1);
