@@ -12,7 +12,7 @@
  *   1. `pnpm install --prod` 解析并写锁文件 —— 镜像上没有的版本在这里就红;
  *   2. `pnpm install --prod --frozen-lockfile` —— 这才是用户更新时真正跑的那条校验。
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import { attempt, capture, runConcurrent } from './process.mjs';
@@ -55,6 +55,13 @@ function unpackMembers(order, directory, consumer) {
     mkdirSync(folder, { recursive: true });
     // tar 会把 Windows 盘符里的冒号当远程主机分隔符,理由同 tarball.mjs。
     capture('tar', ['-xzf', basename(tarball), '-C', folder, '--strip-components=1'], { cwd: directory });
+    // 消费者装一个包时不会装它的 devDependencies；这里的工作区会读每个成员的清单，
+    // 私有的 executor 包恰好写在 dev 段里（workspace:*），不抹掉就会去镜像上找它们。
+    const local = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+    if (local.devDependencies !== undefined) {
+      delete local.devDependencies;
+      writeFileSync(join(folder, 'package.json'), `${JSON.stringify(local, undefined, 2)}\n`);
+    }
     const entry = typeof manifest.main === 'string'
       || (manifest.exports !== null && typeof manifest.exports === 'object' && manifest.exports['.'] !== undefined);
     members.push({ ...identity, entry });
