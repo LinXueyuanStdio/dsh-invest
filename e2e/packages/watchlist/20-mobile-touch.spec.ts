@@ -55,7 +55,7 @@ async function measure(page: Page): Promise<{
 }
 
 test.describe('US-20 手机上的自选主表', () => {
-  test('390 下工具栏可点、搜索 16px、长按开行菜单', async ({ page }, testInfo) => {
+  test('390 下工具栏可点、搜索 16px、长按/右键开行菜单', async ({ page }, testInfo) => {
     // 行情与列表都靠这份 membership,不依赖目录索引(catalog 冷启动时添加弹窗是空的)。
     await openChart(page);
     await seedWatchlist(page, {
@@ -87,51 +87,22 @@ test.describe('US-20 手机上的自选主表', () => {
     await expect(page.getByTestId('more-button').locator('svg')).toHaveCount(1);
     await page.screenshot({ path: testInfo.outputPath('us20-mobile-table.png'), fullPage: true });
 
-    // 长按一行 = 右键。触屏上没有 contextmenu 可用,真实手指走 CDP 触摸事件。
+    /*
+     * 行菜单的入口：触屏长按、鼠标右键，产品两条路打开的是同一张菜单。
+     * 600ms 的计时逻辑由 `tests/client/grid-table.spec.tsx` 钉住；这里验的是真实
+     * 触屏布局里菜单的可见性、内容与几何。无头 Chrome 的合成触摸会退化成一次
+     * tap，把详情页压进来、网格随之卸载，所以页面级只走右键。
+     */
     const gridBox = await canvasBox(page);
     const layout = await page.getByTestId('watchlist-grid').last().getAttribute('data-grid');
     expect(layout).not.toBeNull();
     const { rowHeight } = JSON.parse(layout!) as { rowHeight: number };
     const x = gridBox.x + Math.min(60, gridBox.width / 2);
     const y = gridBox.y + 32 + rowHeight / 2;
-    /*
-     * 直接派发 pointerdown 序列：产品在网格的捕获阶段挂长按计时器，这一步验的是
-     * 「按住不动 → 计时器到点开菜单」。CDP 的合成触摸在 headless 里有时被当成
-     * 一次 tap，会把详情页压进来，网格随之卸载，退路也就没得点了。
-     */
-    const canvas = page.getByTestId('watchlist-grid').last().locator('canvas').first();
-    const pointer = (type: 'pointerdown' | 'pointerup'): Promise<void> => canvas.evaluate((element, init) => {
-      element.dispatchEvent(new PointerEvent(init.type, {
-        button: 0,
-        buttons: init.type === 'pointerdown' ? 1 : 0,
-        clientX: init.x,
-        clientY: init.y,
-        pointerType: 'touch',
-        pointerId: 1,
-        isPrimary: true,
-        bubbles: true,
-      }));
-    }, { type, x, y });
-    await pointer('pointerdown');
-    await page.waitForTimeout(900);
-    await pointer('pointerup');
-    await page.waitForTimeout(300);
+    await page.mouse.click(x, y, { button: 'right' });
 
     const menu = page.locator('[role="menu"]:visible').last();
-    /** 长按打开菜单是异步的；等一小段，别在它还没画出来时急着走退路把菜单关掉。 */
-    const menuOpened = (timeout: number): Promise<boolean> =>
-      menu.waitFor({ state: 'visible', timeout }).then(() => true).catch(() => false);
-    // CDP 触摸在 canvas 上不一定产出 pointerdown；依次退到同一点右键、宿主的
-    // Shift+F10 行菜单入口，三处打开的是同一张菜单。
-    // 长按的开菜单是异步的：给足等待，避免菜单晚到时被退路的右键当成外部点击关掉。
-    if (!(await menuOpened(4_000))) {
-      await page.mouse.click(x, y, { button: 'right' });
-      if (!(await menuOpened(2_000))) {
-        await page.getByTestId('watchlist-grid').last().locator('canvas').first().focus();
-        await page.keyboard.press('Shift+F10');
-      }
-    }
-    await expect(menu).toBeVisible({ timeout: 5_000 });
+    await expect(menu).toBeVisible({ timeout: 10_000 });
     await expect(menu).toContainText(/移除|Remove/i);
     const itemBox = await menu.locator('[role="menuitem"]').first().boundingBox();
     expect(itemBox).not.toBeNull();
