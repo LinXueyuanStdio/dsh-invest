@@ -58,6 +58,12 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
       sort?: { key: string; dir: 'asc' | 'desc' };
       presentation?: Record<string, boolean>;
       emptyText?: string;
+      ai?: {
+        headers: ReadonlyMap<string, { columnId: string; sortMetric?: number }>;
+        states: ReadonlyMap<string, unknown>;
+        cells: ReadonlyMap<string, unknown>;
+        onRefresh(columnId: string): void;
+      };
       onSelect(item: { id: string }): void;
       onVisibleRange(rows: readonly { venue: string; ticker: string; market?: string }[]): void;
       selectedId: string | null;
@@ -137,6 +143,16 @@ vi.mock('../../src/client/components/grid-table.tsx', async () => {
         'data-testid': 'sort-spark',
         onClick: () => props.onSort('spark'),
       }, 'sort-spark'),
+      ...(props.ai === undefined || ![...props.ai.headers.values()].some((header) => header.sortMetric !== undefined)
+        ? []
+        : [h('button', {
+          type: 'button',
+          'data-testid': 'sort-ai',
+          onClick: () => {
+            const sortable = [...props.ai!.headers.entries()].find(([, header]) => header.sortMetric !== undefined);
+            if (sortable !== undefined) props.onSort(sortable[0]);
+          },
+        }, 'sort-ai')]),
       h('button', {
         type: 'button',
         'data-testid': 'key-down',
@@ -251,6 +267,8 @@ interface FetchOptions {
   readonly symbolsByVenue?: Readonly<Record<string, ReadonlyArray<{ ticker: string; market?: string; description?: string }>>>;
   /** `/watchlist/fields` 的字段目录。 */
   readonly fields?: readonly unknown[];
+  /** `/dsh-invest-watchlist/ai/values` 返回的值。 */
+  readonly aiValues?: readonly unknown[];
   /** 打开宿主的目录索引路径;给了才模拟 `/catalog/*` 三条路由。 */
   readonly catalog?: {
     readonly status?: unknown;
@@ -351,6 +369,20 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
       const venue = /\/dsh-invest\/data\/([^/]+)\/symbols/.exec(url)?.[1] ?? '';
       const symbols = options.symbolsByVenue ?? DEFAULT_SYMBOLS;
       return { ok: true, status: 200, json: async () => ({ symbols: symbols[venue] ?? [] }) };
+    }
+    if (method === 'GET' && url.includes('/dsh-invest-watchlist/ai/values')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          groupId: options.aiValues === undefined ? '' : 'g1',
+          savedAt: 1,
+          stale: [],
+          values: options.aiValues ?? [],
+          runs: [],
+        }),
+      };
     }
     if (method === 'GET' && url.includes('/watchlist') && holdNext) {
       holdNext = false;
@@ -1315,6 +1347,75 @@ describe('表头排序', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'sort-spark'));
     expect(fake.calls.some((call) => call.method === 'PUT')).toBe(false);
+    view.unmount();
+  });
+
+  it('AI 数值列:按 AI 值排序,再点反向', async () => {
+    const percent = {
+      id: 'met-p', label: '胜率', prompt: '给概率', mode: 'each' as const,
+      kind: 'number' as const, suffix: '%', provider: 'p', model: 'm',
+    };
+    const doc: WatchlistDocument = {
+      ...baseDocument(),
+      groups: [
+        { id: 'g1', name: '核心', parentId: null, order: 0, aiColumns: [{ id: 'col-a', name: '概率', metrics: [percent] }] },
+        { id: 'g2', name: '空组', parentId: null, order: 1 },
+      ],
+      items: [
+        { id: 'i-0', venue: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 },
+        { id: 'i-2', venue: 'cn', ticker: '2', groupId: 'g1', order: 1, addedAt: 1 },
+      ],
+    };
+    makeFetch(doc, {
+      aiValues: [
+        { columnId: 'col-a', metricIndex: 0, membershipId: 'i-0', num: 12, status: 'ok', computedAt: 1 },
+        { columnId: 'col-a', metricIndex: 0, membershipId: 'i-2', num: 72, status: 'ok', computedAt: 1 },
+      ],
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await chooseGroup(view, 'g1');
+    await flush(async () => { await Promise.resolve(); });
+    const rowIds = (): (string | null)[] => view.queryAll('tr[data-id]').map((row) => row.getAttribute('data-id'));
+    expect(rowIds()).toEqual(['i-0', 'i-2']);
+
+    await click(part(view, 'sort-ai'));
+    await flush(async () => { await Promise.resolve(); });
+    expect(currentSort(view)).toMatchObject({ key: 'dsh-invest-watchlist:ai.col-a', dir: 'desc' });
+    expect(rowIds()).toEqual(['i-2', 'i-0']);
+
+    // 切到没有这一列的「全部」:残留的 AI 排序键(此时是 desc)退回默认顺序,
+    // 不能拿 item.order 乘上 desc 把整表倒过来。
+    await chooseGroup(view, '__all__');
+    await flush(async () => { await Promise.resolve(); });
+    expect(rowIds()).toEqual(['i-0', 'i-2']);
+
+    // 切回来:排序键还在,重新按 AI 值降序。
+    await chooseGroup(view, 'g1');
+    for (let attempt = 0; attempt < 4; attempt += 1) await flush(async () => { await Promise.resolve(); });
+    expect(rowIds()).toEqual(['i-2', 'i-0']);
+
+    await click(part(view, 'sort-ai'));
+    await flush(async () => { await Promise.resolve(); });
+    expect(currentSort(view)).toMatchObject({ key: 'dsh-invest-watchlist:ai.col-a', dir: 'asc' });
+    expect(rowIds()).toEqual(['i-0', 'i-2']);
+    view.unmount();
+  });
+
+  it('AI 文本列没有排序入口', async () => {
+    const risk = {
+      id: 'met-r', label: '风险', prompt: '给风险', mode: 'group' as const,
+      kind: 'text' as const, provider: 'p', model: 'm',
+    };
+    const doc: WatchlistDocument = {
+      ...baseDocument(),
+      groups: [{ id: 'g1', name: '核心', parentId: null, order: 0, aiColumns: [{ id: 'col-r', name: '风险', metrics: [risk] }] }],
+      items: [{ id: 'i-0', venue: 'cn', ticker: '0', groupId: 'g1', order: 0, addedAt: 1 }],
+    };
+    makeFetch(doc);
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(part(view, 'sort-ai')).toBeUndefined();
     view.unmount();
   });
 });

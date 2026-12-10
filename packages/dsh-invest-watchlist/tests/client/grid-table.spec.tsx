@@ -8,8 +8,9 @@ import { instrumentRefKey } from 'dsh-invest/identity';
 import { createElement } from 'react';
 import { flush, mount } from './helpers/kit.ts';
 import { resolveColumns } from '../../src/client/columns.ts';
+import { aiContributions, aiHeaders } from '../../src/client/ai-columns.ts';
 import { DEFAULT_GRID_PRESENTATION, type GridRow } from '../../src/client/grid.ts';
-import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
+import type { WatchlistAiColumn, WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 
 /** 捕获 DataEditor 收到的 props(vi.hoisted 保证 mock 工厂先拿到它)。 */
 const fake = vi.hoisted(() => ({ props: undefined as Record<string, unknown> | undefined }));
@@ -190,6 +191,71 @@ describe('GridTable', () => {
     const headerClick = fake.props?.onHeaderClicked as (index: number) => void;
     headerClick(colIndex('price'));
     expect(onSort).toHaveBeenCalledWith('price');
+    view.unmount();
+  });
+
+  it('AI 数值列:排序/刷新各占表头右侧一段命中区', async () => {
+    const NUMERIC = {
+      id: 'met-score', label: '评分', prompt: '打分', mode: 'each' as const,
+      kind: 'number' as const, suffix: '%', provider: 'p', model: 'm',
+    };
+    const aiColumns: WatchlistAiColumn[] = [{ id: 'col-a', name: '概率', metrics: [NUMERIC] }];
+    const onSort = vi.fn();
+    const onRefresh = vi.fn();
+    const view = mount(createElement(GridTable, props({
+      rows: [item(0)],
+      columns: resolveColumns([
+        { id: 'dsh-invest-watchlist:name', title: 'Name', width: 152, cell: () => '' },
+        ...aiContributions(aiColumns),
+      ], {
+        sort: { key: 'order', dir: 'asc' },
+        columns: [
+          { id: 'dsh-invest-watchlist:name', order: 0, width: 152, visible: true },
+          { id: 'dsh-invest-watchlist:ai.col-a', order: 1, width: 120, visible: true },
+        ],
+      }),
+      ai: { headers: aiHeaders(aiColumns), states: new Map(), cells: new Map(), onRefresh },
+      onSort,
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    const headerClick = fake.props?.onHeaderClicked as
+      (index: number, event: { localEventX: number; bounds: { width: number } }) => void;
+    const index = colIndex('ai.col-a');
+    const width = (fake.props?.columns as { width: number }[])[index]!.width;
+    // 排序按钮在刷新左边:右边界 48–26px 之间。
+    headerClick(index, { localEventX: width - 37, bounds: { width } });
+    expect(onSort).toHaveBeenCalledWith('dsh-invest-watchlist:ai.col-a');
+    expect(onRefresh).not.toHaveBeenCalled();
+    headerClick(index, { localEventX: width - 5, bounds: { width } });
+    expect(onRefresh).toHaveBeenCalledWith('col-a');
+    view.unmount();
+  });
+
+  it('AI 文本列没有排序命中区,刷新照常', async () => {
+    const TEXT = {
+      id: 'met-risk', label: '风险', prompt: '给风险', mode: 'group' as const,
+      kind: 'text' as const, provider: 'p', model: 'm',
+    };
+    const aiColumns: WatchlistAiColumn[] = [{ id: 'col-t', name: '风险', metrics: [TEXT] }];
+    const onSort = vi.fn();
+    const onRefresh = vi.fn();
+    const view = mount(createElement(GridTable, props({
+      rows: [item(0)],
+      columns: resolveColumns(aiContributions(aiColumns), {
+        sort: { key: 'order', dir: 'asc' },
+        columns: [{ id: 'dsh-invest-watchlist:ai.col-t', order: 0, width: 120, visible: true }],
+      }),
+      ai: { headers: aiHeaders(aiColumns), states: new Map(), cells: new Map(), onRefresh },
+      onSort,
+    })));
+    await flush(async () => { await Promise.resolve(); });
+    const headerClick = fake.props?.onHeaderClicked as
+      (index: number, event: { localEventX: number; bounds: { width: number } }) => void;
+    headerClick(0, { localEventX: 83, bounds: { width: 120 } });
+    expect(onSort).not.toHaveBeenCalled();
+    expect(onRefresh).not.toHaveBeenCalled();
+    headerClick(0, { localEventX: 115, bounds: { width: 120 } });
+    expect(onRefresh).toHaveBeenCalledWith('col-t');
     view.unmount();
   });
 

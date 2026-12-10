@@ -267,6 +267,7 @@ export type WatchlistSortKey = string;
  * @param quotes - 行情。
  * @param key - 列 id。
  * @param dir - 方向。
+ * @param valueOf - 内建列之外的排序值(AI 列);键不在内建列里时用它。
  * @returns 新数组。
  */
 export function sortItems(
@@ -274,10 +275,11 @@ export function sortItems(
   quotes: ReadonlyMap<string, WatchlistQuote>,
   key: WatchlistSortKey,
   dir: 'asc' | 'desc',
+  valueOf?: (item: WatchlistItem) => string | number | undefined,
 ): readonly WatchlistItem[] {
   const factor = dir === 'desc' ? -1 : 1;
   const index = new Map(items.map((item, at) => [item.id, at]));
-  const valueOf = (item: WatchlistItem): string | number | undefined => {
+  const valueOfItem = (item: WatchlistItem): string | number | undefined => {
     const quote = quotes.get(quoteKeyOf(item));
     if (key === 'order') return item.order;
     if (key === 'pinned') return item.pinned === true ? 1 : 0;
@@ -291,11 +293,12 @@ export function sortItems(
     if (key === 'amount') return quote?.amount;
     if (key === 'turnover') return quote?.turnover;
     if (key === 'vr') return quote?.vr;
+    if (valueOf !== undefined) return valueOf(item);
     return item.order;
   };
   return [...items].sort((a, b) => {
-    const av = valueOf(a);
-    const bv = valueOf(b);
+    const av = valueOfItem(a);
+    const bv = valueOfItem(b);
     // 没有行情的行**永远排在最后**(升序时不要因为 -Infinity 跑到最上面)。
     if (av === undefined && bv === undefined) {
       return (index.get(a.id) ?? 0) - (index.get(b.id) ?? 0);

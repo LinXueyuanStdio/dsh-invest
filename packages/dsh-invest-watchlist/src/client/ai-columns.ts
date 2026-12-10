@@ -45,11 +45,18 @@ export interface AiColumnState {
   readonly degraded?: string;
 }
 
-/** 表头信息(标签行与刷新按钮都用它)。 */
+/** 表头信息(标签行、刷新按钮与排序按钮都用它)。 */
 export interface AiHeaderInfo {
   readonly columnId: string;
   readonly name: string;
   readonly labels: readonly string[];
+  /**
+   * 排序按的指标下标(该列第一个数值指标)。
+   *
+   * 没有数值指标时不出现:文本指标没有可比较的值,画一个按钮只会把顺序退回
+   * `order`。百分比仍是数值指标(`kind: number` + 后缀 `%`)。
+   */
+  readonly sortMetric?: number;
 }
 
 /** 当前分组的 AI 列定义。 */
@@ -69,11 +76,56 @@ export function aiContributions(columns: readonly WatchlistAiColumn[]): Watchlis
   }));
 }
 
+/** 一列里第一个数值指标的下标;没有数值指标时 undefined。 */
+export function aiSortMetricOf(column: WatchlistAiColumn): number | undefined {
+  const index = column.metrics.findIndex((metric) => metric.kind === 'number');
+  return index < 0 ? undefined : index;
+}
+
+/** 这个排序键是不是当前分组里可排序的 AI 列。 */
+export function isAiSortKey(columns: readonly WatchlistAiColumn[], key: string): boolean {
+  return columns.some((column) => aiContributionId(column.id) === key && aiSortMetricOf(column) !== undefined);
+}
+
+/**
+ * 按 AI 列排序时的取值。
+ *
+ * 只认该列第一个数值指标:一个列可以有两个指标,表头只有一个排序入口。
+ * @param columns - 当前分组的 AI 列定义。
+ * @param snapshot - 值快照。
+ * @param key - `view.sort.key`。
+ * @returns membership id → 数值;键不是可排序的 AI 列时 undefined。
+ */
+export function aiSortValueOf(
+  columns: readonly WatchlistAiColumn[],
+  snapshot: AiGroupSnapshot | undefined,
+  key: string,
+): ((membershipId: string) => number | undefined) | undefined {
+  const column = columns.find((one) => aiContributionId(one.id) === key);
+  if (column === undefined) return undefined;
+  const metricIndex = aiSortMetricOf(column);
+  if (metricIndex === undefined) return undefined;
+  const values = new Map<string, number>();
+  for (const value of snapshot?.values ?? []) {
+    if (value.columnId !== column.id || value.metricIndex !== metricIndex) continue;
+    if (value.num === undefined) continue;
+    values.set(value.membershipId, value.num);
+  }
+  // 就算快照还没到也返回取值函数:没有值的行交给 sortItems 排在最后。
+  return (membershipId) => values.get(membershipId);
+}
+
 /** 定义 → 表头 map(键是合成列 id)。 */
 export function aiHeaders(columns: readonly WatchlistAiColumn[]): Map<string, AiHeaderInfo> {
   return new Map(columns.map((column) => {
     const header = aiHeaderOf(column);
-    return [aiContributionId(column.id), { columnId: column.id, name: header.name, labels: header.labels }];
+    const sortMetric = aiSortMetricOf(column);
+    return [aiContributionId(column.id), {
+      columnId: column.id,
+      name: header.name,
+      labels: header.labels,
+      ...(sortMetric === undefined ? {} : { sortMetric }),
+    }];
   }));
 }
 
@@ -205,12 +257,15 @@ export function withAiColumnView(view: WatchlistView | undefined, columnId: stri
   };
 }
 
-/** 从 view 删一列。 */
+/** 从 view 删一列(排序正指着它时退回默认顺序,别留一个指向不存在列的键)。 */
 export function withoutAiColumnView(view: WatchlistView | undefined, columnId: string): WatchlistView | undefined {
   if (view === undefined) return undefined;
   const id = aiContributionId(columnId);
   if (!view.columns.some((entry) => entry.id === id)) return undefined;
-  return { sort: view.sort, columns: view.columns.filter((entry) => entry.id !== id) };
+  return {
+    sort: view.sort.key === id ? { key: 'order', dir: 'asc' } : view.sort,
+    columns: view.columns.filter((entry) => entry.id !== id),
+  };
 }
 
 /** 一列的状态文案(设置行用;可断言)。 */

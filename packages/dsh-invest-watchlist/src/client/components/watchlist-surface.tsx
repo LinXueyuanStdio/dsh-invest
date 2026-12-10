@@ -142,10 +142,12 @@ import {
   aiColumnsOf,
   aiContributions,
   aiHeaders,
+  aiSortValueOf,
+  isAiSortKey,
   withAiColumnView,
   withoutAiColumnView,
 } from '../ai-columns.ts';
-import { normalizeAiColumns } from '../../shared/ai.ts';
+import { isAiColumnId, normalizeAiColumns } from '../../shared/ai.ts';
 import { AiRefreshAllDialog } from './ai-refresh-all.tsx';
 
 
@@ -1289,6 +1291,24 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * price 撞上,但它没有内建列的比较语义 —— 不能让它把内建 price 的高亮点亮。
    */
   const sortKind = isBuiltInColumnId(sort.key) ? columnKind(sort.key) : '';
+  /**
+   * AI 列排序的取值。值按 membership id 存,而排序拿到的是整行。
+   * 当前排序键不是可排序 AI 列时不给 —— sortItems 会退回内建列语义。
+   */
+  const aiSortValue = useMemo(() => {
+    const valueOfMember = aiSortValueOf(aiColumns, ai.snapshot, sort.key);
+    return valueOfMember === undefined
+      ? undefined
+      : (item: WatchlistItem): number | undefined => valueOfMember(item.id);
+  }, [aiColumns, ai.snapshot, sort.key]);
+
+  /**
+   * AI 排序键跟着分组走:切到没有这一列的视图(另一个分组 / 全部)时它不再是有效键。
+   * 直接交给 sortItems 会退回 `item.order` 再乘上 desc,把整表倒过来。
+   */
+  const aiSortStale = isAiColumnId(sort.key) && aiSortValue === undefined;
+  const itemsSortKey = aiSortStale ? 'order' : sortKind;
+  const itemsSortDir = aiSortStale ? 'asc' : sort.dir;
 
   const contributions = useMemo(() => {
     const builtIns = builtInColumns(() => t);
@@ -1321,8 +1341,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 这一档,于是每 5s 一帧的行情推送不会把 10,000 行重新 filter + sort 一遍 ——
    * 详情面板的 `quoteHint` 仍然逐帧更新,那才是行情该驱动的东西。
    * 搜索词的命中范围包含行情里的名字,所以非空搜索必须把真实行情带进去。
+   * AI 列排序只读 AI 值,也不该被行情帧拖着重排。
    */
-  const quotesForView = q.trim() === '' && (sortKind === 'order' || sortKind === 'pinned')
+  const quotesForView = q.trim() === '' && (itemsSortKey === 'order' || itemsSortKey === 'pinned' || aiSortValue !== undefined)
     ? NO_QUOTES
     : state.quotes;
   /** 当前视图顺序的 membership(搜索/分组/筛选/排序之后)。 */
@@ -1331,12 +1352,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     if (positionsMode) {
       const filtered = filterPositionItems(allPositionItems, q, quotesForView)
         .filter((item) => matchesFilter(item, filter, venueMeta));
-      return sortItems(filtered, quotesForView, sortKind, sort.dir);
+      return sortItems(filtered, quotesForView, itemsSortKey, itemsSortDir, aiSortValue);
     }
     const filtered = filterItems(document, { q, groupId: activeGroup }, quotesForView)
       .filter((item) => matchesFilter(item, filter, venueMeta));
-    return sortItems(filtered, quotesForView, sortKind, sort.dir);
-  }, [document, q, activeGroup, quotesForView, sortKind, sort.dir, filter, venueMeta, positionsMode, allPositionItems]);
+    return sortItems(filtered, quotesForView, itemsSortKey, itemsSortDir, aiSortValue);
+  }, [document, q, activeGroup, quotesForView, itemsSortKey, itemsSortDir, filter, venueMeta, positionsMode, allPositionItems, aiSortValue]);
 
   /** 当前选中的动态分组定义（普通分组为 undefined）。 */
   const activeDynamic = useMemo(() => {
@@ -2123,10 +2144,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     : { x: menu.x, y: menu.y, actions: menuActions(menu.itemId) };
 
   /** 表头点击:同一个列再点一次换方向,换列按该列的默认方向。 */
-  const handleSort = (kind: string): void => {
-    if (document === undefined || !isSortableKind(kind)) return;
-    const dir = kind === sortKind ? (sort.dir === 'asc' ? 'desc' : 'asc') : defaultSortDir(kind);
-    void store.setView(withSort(view, kind, dir));
+  const handleSort = (key: string): void => {
+    if (document === undefined) return;
+    const aiKey = isAiSortKey(aiColumns, key);
+    if (!aiKey && !isSortableKind(key)) return;
+    const active = aiKey ? sort.key === key : key === sortKind;
+    const dir = active ? (sort.dir === 'asc' ? 'desc' : 'asc') : defaultSortDir(key);
+    void store.setView(withSort(view, key, dir));
   };
 
   /**

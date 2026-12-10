@@ -14,6 +14,7 @@ import {
   gridLayout,
   gridRows,
   openWatchlist,
+  rowTexts,
   seedWatchlist,
   surface,
 } from '../../support/watchlist.ts';
@@ -180,6 +181,26 @@ async function clickAiRefresh(page: Page, columnIndex: number): Promise<void> {
   await page.mouse.click(box.x + widthBefore + width - 14, box.y + 16);
 }
 
+/** 在 AI 列的表头排序命中区里点一下(刷新左边那一段)。 */
+async function clickAiSort(page: Page, columnIndex: number): Promise<void> {
+  const layout = await gridLayout(page);
+  const box = await grid(page).locator('canvas[data-testid="data-grid-canvas"]').first().boundingBox();
+  if (box === null) throw new Error('canvas 不可见');
+  const widthBefore = layout.columns.slice(0, columnIndex).reduce((sum, column) => sum + column.width, 0);
+  const width = layout.columns[columnIndex]?.width ?? 120;
+  await page.mouse.click(box.x + widthBefore + width - 37, box.y + 16);
+}
+
+/** 文档里当前的排序(落盘的那一份)。 */
+async function readSort(page: Page): Promise<unknown> {
+  return page.evaluate(async (workspaceId) => {
+    const headers: Record<string, string> = workspaceId === '' ? {} : { 'x-dsh-invest-workspace': workspaceId };
+    const response = await fetch('/dsh-invest/watchlist', { headers });
+    const payload = await response.json() as { document?: { view?: { sort?: unknown } } };
+    return payload.document?.view?.sort;
+  }, process.env.DSH_E2E_WORKSPACE ?? '');
+}
+
 test.describe('US-29 自选 AI 列', () => {
   // 首条用例要先冷启动整个 DSH;默认 180s 在慢机器上会卡在 beforeEach。
   test.setTimeout(240_000);
@@ -213,6 +234,24 @@ test.describe('US-29 自选 AI 列', () => {
     expect(refreshBodies[0]?.['columnId']).toBe('col-a');
     await expect(gridRows(page).filter({ hasText: 'BTC' })).toContainText('80分');
     await surface(page).screenshot({ path: `${SHOTS}/29-ai-columns-refreshed.png` });
+  });
+
+  test('表头排序:数值列可排序;文本列点了不动', async ({ page }) => {
+    await seedAiWatchlist(page);
+    await expect(gridRows(page).filter({ hasText: 'BTC' })).toContainText('72分');
+
+    await clickAiSort(page, 1);
+    await expect.poll(async () => readSort(page)).toMatchObject({ key: AI_IDS[0], dir: 'desc' });
+    await clickAiSort(page, 1);
+    await expect.poll(async () => readSort(page)).toMatchObject({ key: AI_IDS[0], dir: 'asc' });
+    // 升序:ETH 的 -12 排在 BTC 的 72 前面。
+    await expect.poll(async () => (await rowTexts(page))[0]).toContain('ETH');
+    await surface(page).screenshot({ path: `${SHOTS}/29-ai-columns-sort.png` });
+
+    // COLUMN_B 只有文本指标:同一段 x 不是排序命中区。
+    const before = await readSort(page);
+    await clickAiSort(page, 2);
+    await expect.poll(async () => readSort(page)).toEqual(before);
   });
 
   test('部分失败:表头红点在 canvas 里,设置行给可断言的文字', async ({ page }) => {

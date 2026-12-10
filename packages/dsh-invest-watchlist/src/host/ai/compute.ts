@@ -313,6 +313,18 @@ function jsonOf(text: string): unknown {
   return JSON.parse(text.slice(start, end + 1));
 }
 
+/**
+ * 模型把数值回成字符串时的宽容解析。
+ *
+ * 概率/比例这类指标,模型常回 `"35%"` 而不是 `35`;单位属于 suffix,数值列只取数字。
+ * 仍要求整段就是一个数 —— 散文里的数字可能是涨跌幅,猜错比报错更糟。
+ */
+function numberTextOf(text: string): number | undefined {
+  const trimmed = text.trim();
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*[%％]?$/.test(trimmed)) return undefined;
+  return Number(trimmed.replace(/[%％]/g, '').trim());
+}
+
 /** 从回复里取值:先按 JSON 契约,失败时容忍裸数字/裸文本。 */
 function valueOfReply(text: string, kind: WatchlistAiMetric['kind']): unknown {
   try {
@@ -322,12 +334,7 @@ function valueOfReply(text: string, kind: WatchlistAiMetric['kind']): unknown {
     /* 落到下面的宽容路径 */
   }
   const trimmed = text.trim();
-  if (kind === 'number') {
-    // 只接受「整段就是一个数」的裸回复;散文里的数字可能是涨跌幅,猜错比报错更糟。
-    const match = /^-?\d+(?:\.\d+)?\s*%?$/.exec(trimmed);
-    if (match !== null) return Number(match[0].replace('%', '').trim());
-    return undefined;
-  }
+  if (kind === 'number') return numberTextOf(trimmed);
   return [...trimmed].length <= AI_TEXT_MAX ? trimmed : undefined;
 }
 
@@ -355,8 +362,10 @@ function errorText(error: unknown): string {
 
 function textValue(raw: unknown, kind: WatchlistAiMetric['kind']): { num?: number; text?: string; error?: string } {
   if (kind === 'number') {
-    if (typeof raw !== 'number' || !Number.isFinite(raw)) return { error: 'not-a-number' };
-    return { num: raw };
+    if (typeof raw === 'number' && Number.isFinite(raw)) return { num: raw };
+    const parsed = typeof raw === 'string' ? numberTextOf(raw) : undefined;
+    if (parsed !== undefined) return { num: parsed };
+    return { error: 'not-a-number' };
   }
   if (typeof raw !== 'string') return { error: 'not-text' };
   const text = raw.trim();

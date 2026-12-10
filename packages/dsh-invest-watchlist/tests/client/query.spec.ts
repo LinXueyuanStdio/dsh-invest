@@ -230,6 +230,15 @@ describe('排序', () => {
     expect(sortItems(items, crossed, 'price', 'asc').map((one) => one.id)).toEqual(['b', 'a', 'c']);
   });
 
+  it('外部取值(AI 列):按数值排序,缺失值永远在最后', () => {
+    const values = new Map([['a', 72], ['b', -12]]);
+    const valueOf = (one: WatchlistItem): number | undefined => values.get(one.id);
+    expect(sortItems(items, quotes, 'dsh-invest-watchlist:ai.col-1', 'desc', valueOf).map((one) => one.id))
+      .toEqual(['a', 'b', 'c']);
+    expect(sortItems(items, quotes, 'dsh-invest-watchlist:ai.col-1', 'asc', valueOf).map((one) => one.id))
+      .toEqual(['b', 'a', 'c']);
+  });
+
   it('name / amount / turnover / vr / pinned / 未知 key', () => {
     const quoted = new Map([
       [instrumentRefKey({ venue: 'cn', ticker: '1' }), { ...quote('cn', '1', 1, 'B'), amount: 2, turnover: 1, vr: 3 }],

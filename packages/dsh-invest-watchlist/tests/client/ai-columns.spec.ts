@@ -9,6 +9,8 @@ import {
   aiColumnStates,
   aiContributions,
   aiHeaders,
+  aiSortValueOf,
+  isAiSortKey,
   withAiColumnView,
   withoutAiColumnView,
 } from '../../src/client/ai-columns.ts';
@@ -87,8 +89,33 @@ describe('合成列与表头', () => {
     });
     const headers = aiHeaders([COLUMN]);
     expect(headers.get('dsh-invest-watchlist:ai.col-1')?.labels).toEqual(['评分', '风险']);
+    expect(headers.get('dsh-invest-watchlist:ai.col-1')?.sortMetric).toBe(0);
     const numericOnly = aiContributions([{ ...COLUMN, metrics: [NUMERIC] }])[0];
     expect(numericOnly?.align).toBe('right');
+  });
+
+  it('排序按第一个数值指标;纯文本列没有排序入口', () => {
+    const textFirst = { ...COLUMN, metrics: [TEXT, NUMERIC] };
+    expect(aiHeaders([textFirst]).get('dsh-invest-watchlist:ai.col-1')?.sortMetric).toBe(1);
+    const textOnly = { ...COLUMN, metrics: [TEXT] };
+    expect(aiHeaders([textOnly]).get('dsh-invest-watchlist:ai.col-1')?.sortMetric).toBeUndefined();
+    expect(isAiSortKey([textOnly], 'dsh-invest-watchlist:ai.col-1')).toBe(false);
+    expect(isAiSortKey([COLUMN], 'dsh-invest-watchlist:ai.col-1')).toBe(true);
+  });
+
+  it('百分比是数值指标(kind: number + 后缀 %),照样有排序', () => {
+    const percent = { ...NUMERIC, id: 'met-p', label: '胜率', suffix: '%', decimals: 1 as const };
+    const column = { id: 'col-p', name: '概率', metrics: [percent] };
+    expect(aiHeaders([column]).get('dsh-invest-watchlist:ai.col-p')?.sortMetric).toBe(0);
+    const snapshot = snapshotOf({
+      values: [
+        { columnId: 'col-p', metricIndex: 0, membershipId: 'i-1', num: 62.5, status: 'ok', computedAt: 1 },
+        { columnId: 'col-p', metricIndex: 0, membershipId: 'i-2', num: 12, status: 'ok', computedAt: 1 },
+      ],
+    });
+    const valueOf = aiSortValueOf([column], snapshot, 'dsh-invest-watchlist:ai.col-p');
+    expect(valueOf?.('i-1')).toBe(62.5);
+    expect(valueOf?.('missing')).toBeUndefined();
   });
 });
 
@@ -117,6 +144,19 @@ describe('单元格两行', () => {
       .get('dsh-invest-watchlist:ai.col-1')?.get('i-1');
     expect(lines?.[0]?.tone).toBe('none');
     expect([...(lines?.[1]?.text ?? '')]).toHaveLength(AI_TEXT_MAX);
+  });
+});
+
+describe('排序取值', () => {
+  it('只取第一个数值指标的值;文本指标不参与', () => {
+    const valueOf = aiSortValueOf([COLUMN], snapshotOf(), 'dsh-invest-watchlist:ai.col-1');
+    expect(valueOf?.('i-1')).toBe(72);
+    expect(valueOf?.('i-2')).toBe(-5);
+    expect(valueOf?.('没有值')).toBeUndefined();
+    // 键不是 AI 列,或列里没有数值指标:没有取值函数。
+    expect(aiSortValueOf([COLUMN], snapshotOf(), 'dsh-invest-watchlist:pct')).toBeUndefined();
+    expect(aiSortValueOf([{ ...COLUMN, metrics: [TEXT] }], snapshotOf(), 'dsh-invest-watchlist:ai.col-1'))
+      .toBeUndefined();
   });
 });
 
@@ -150,6 +190,14 @@ describe('view 条目', () => {
     expect(added.columns.at(-1)?.order).toBe(1);
     expect(withAiColumnView(added, 'col-1')).toBe(added);
     expect(withoutAiColumnView(added, 'col-1')?.columns).toHaveLength(1);
+  });
+
+  it('删除正在排序的 AI 列:排序退回默认顺序', () => {
+    const sorted = {
+      sort: { key: 'dsh-invest-watchlist:ai.col-1', dir: 'desc' as const },
+      columns: [{ id: 'dsh-invest-watchlist:ai.col-1', order: 0, width: 120, visible: true }],
+    };
+    expect(withoutAiColumnView(sorted, 'col-1')?.sort).toEqual({ key: 'order', dir: 'asc' });
   });
 });
 

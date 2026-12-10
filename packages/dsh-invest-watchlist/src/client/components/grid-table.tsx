@@ -59,6 +59,10 @@ const LONG_PRESS_SLOP_PX = 8;
 /** 表头高度(DataEditor 的 headerHeight,sticky 分组条要从它下面开始)。 */
 const HEADER_HEIGHT = 32;
 
+/** AI 列表头右侧两个按钮的宽度:刷新在最右,排序在它左边。 */
+const AI_REFRESH_ZONE = 26;
+const AI_SORT_ZONE = 22;
+
 /** 列宽写回偏好的防抖:拖动时每帧都会回调,不能每帧落一次盘。 */
 const COLUMN_WIDTH_DEBOUNCE_MS = 300;
 
@@ -513,7 +517,9 @@ export function GridTable(props: GridTableProps): ReactElement {
       const ctx = args.ctx;
       const state = props.ai?.states.get(id ?? '');
       const two = aiHeader.labels.length >= 2;
-      const textWidth = Math.max(0, args.rect.width - 26 - 8);
+      const sortable = aiHeader.sortMetric !== undefined;
+      const sortActive = sortable && props.sort?.key === id;
+      const textWidth = Math.max(0, args.rect.width - AI_REFRESH_ZONE - (sortable ? AI_SORT_ZONE : 0) - 8);
       ctx.save();
       ctx.beginPath();
       ctx.rect(args.rect.x, args.rect.y, args.rect.width, args.rect.height);
@@ -529,8 +535,15 @@ export function GridTable(props: GridTableProps): ReactElement {
         ctx.fillText(aiHeader.labels.join(' · '), args.rect.x + 8, args.rect.y + 23, textWidth);
         ctx.globalAlpha = 1;
       }
-      const gx = args.rect.x + args.rect.width - 14;
       ctx.textAlign = 'center';
+      if (sortable) {
+        // 数值列才有排序;文本列没有可比较的值,不画按钮。
+        ctx.font = '12px ' + args.theme.fontFamily;
+        ctx.fillStyle = sortActive ? palette.accent : args.theme.textHeader;
+        const arrow = sortActive ? (props.sort?.dir === 'asc' ? '▲' : '▼') : '⇅';
+        ctx.fillText(arrow, args.rect.x + args.rect.width - AI_REFRESH_ZONE - AI_SORT_ZONE / 2, args.rect.y + args.rect.height / 2);
+      }
+      const gx = args.rect.x + args.rect.width - AI_REFRESH_ZONE / 2;
       ctx.font = '13px ' + args.theme.fontFamily;
       ctx.fillStyle = state?.status === 'refreshing' ? palette.accent : args.theme.textHeader;
       ctx.fillText('↻', gx, args.rect.y + args.rect.height / 2);
@@ -557,7 +570,7 @@ export function GridTable(props: GridTableProps): ReactElement {
     args.ctx.font = '10px ' + args.theme.fontFamily;
     args.ctx.textAlign = 'left';
     args.ctx.fillText(arrow, args.rect.x + args.rect.width - 14, args.rect.y + args.rect.height / 2 + 3);
-  }, [sortKind, props.sort?.dir, props.ai?.headers, props.ai?.states, palette]);
+  }, [sortKind, props.sort?.key, props.sort?.dir, props.ai?.headers, props.ai?.states, palette]);
 
   const theme: Partial<Theme> = useMemo(() => ({
     accentColor: palette.accent,
@@ -652,8 +665,14 @@ export function GridTable(props: GridTableProps): ReactElement {
       if (column === undefined) return;
       const aiHeader = props.ai?.headers.get(column.contribution.id);
       if (aiHeader !== undefined) {
-        // 表头右侧 26px 是刷新命中区;其余点击不排序(AI 列没有排序语义)。
-        if (event.localEventX >= event.bounds.width - 26) props.ai?.onRefresh(aiHeader.columnId);
+        const sortable = aiHeader.sortMetric !== undefined;
+        if (sortable && event.localEventX >= event.bounds.width - AI_REFRESH_ZONE - AI_SORT_ZONE
+          && event.localEventX < event.bounds.width - AI_REFRESH_ZONE) {
+          props.onSort?.(column.contribution.id);
+          return;
+        }
+        // 最右 26px 是刷新命中区;其余点击不动作。
+        if (event.localEventX >= event.bounds.width - AI_REFRESH_ZONE) props.ai?.onRefresh(aiHeader.columnId);
         return;
       }
       const kind = columnKind(column.contribution.id);
