@@ -120,6 +120,14 @@ jobs:
       - name: 装一遍(证明用户装得上)
         run: node scripts/release.mjs verify-installed --channel "${{ inputs.channel }}"
 
+      # 镜像装上的一遍是另一条判据:用户侧装插件用的是 pnpm,而 pnpm 11 在 install
+      # 前会按 minimumReleaseAge 校验整份锁文件 —— 它会向**用户配置的 registry**
+      # 查每个版本有没有发布时间。镜像没同步的依赖版本在这里会让整次更新报错,
+      # 而 npm 装的那一遍完全看不见。历史事故:v0.8.0 的 @luxalgo/vela@^0.11.2 在
+      # npmmirror 上不存在,用镜像的用户根本装不上。
+      - name: 镜像装一遍(pnpm + 供应链校验)
+        run: node scripts/release.mjs verify-mirror --channel "${{ inputs.channel }}"
+
       # 上传只认 `dist/npm/` 里那些字节:pack 之后 checkout 再怎么变都不影响发出去的东西。
       #
       # 所以这里刻意**不用** pnpm 的 publish —— 无论 `-C <包目录>` 还是 `--filter`,

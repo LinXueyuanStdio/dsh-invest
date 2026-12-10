@@ -938,8 +938,8 @@ importers:
   integrations/dsh-invest-provider-longbridge:
     dependencies:
       longbridge:
-        specifier: ^4.5.0
-        version: 4.5.0
+        specifier: 5.6.1
+        version: 5.6.1
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -1784,7 +1784,7 @@ importers:
         specifier: 0.2.2-rc.3
         version: 0.2.2-rc.3(@deepseek-ai/cordis@4.0.4)
       '@luxalgo/vela':
-        specifier: ^0.11.2
+        specifier: ^0.11.1
         version: 0.11.2
       '@luxalgo/vela-ui':
         specifier: ^0.4.7
@@ -2214,7 +2214,7 @@ importers:
   packages/dsh-invest-pine:
     dependencies:
       '@luxalgo/vela':
-        specifier: ^0.11.2
+        specifier: ^0.11.1
         version: 0.11.2
       '@luxalgo/vela-pinets':
         specifier: ^0.3.6
@@ -6831,40 +6831,40 @@ packages:
   lodash@4.18.1:
     resolution: {integrity: sha512-dMInicTPVE8d1e5otfwmmjlxkZoUpiVLwyeTdUsi/Caj/gfzzblBcCE5sRHV/AsjuCmxWrte2TNGSYuCeCq+0Q==}
 
-  longbridge-darwin-arm64@4.5.0:
-    resolution: {integrity: sha512-xBem9v/qiR7PuWi/t51fYfoMEzo5Knm/1FFI/F1KYIuVWk73Zr4itL6YGni547plmKVn8eZJFJMf3ApaLuH2+A==}
+  longbridge-darwin-arm64@5.6.1:
+    resolution: {integrity: sha512-DZNWtAFrpHi7dkjoWC3Ii95unR+sPO1n15ehkR9dInJx8BiOGxkVVVTEcAPWIOQ09a10m4rNqLNy+V/Ny7ic/g==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [darwin]
 
-  longbridge-darwin-x64@4.5.0:
-    resolution: {integrity: sha512-hYd2y28FBhXM5UyHp2q42wtIX/Lf4wSevYl9n7rYKPb2pIL7NKJWrymolZbpyHyZXXbBxQp7jMB97qKI0hg3VA==}
+  longbridge-darwin-x64@5.6.1:
+    resolution: {integrity: sha512-U5YGjxr4vFGu/oeS/hEsIBwyz9m53YetQTKNvQS5DUuiC1kpF6QMcMvs8KTNxWgpb1G66FEQSvy3UxVKTtP1Mw==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [darwin]
 
-  longbridge-linux-arm64-gnu@4.5.0:
-    resolution: {integrity: sha512-lakOLG3lHrMD28KCKNAzhb/Gricc1DANHQACRiuIYmTsiMA4ThF3wxMKW0QTRxV/utxZH9JC+/QO9Eg4c2FZsA==}
+  longbridge-linux-arm64-gnu@5.6.1:
+    resolution: {integrity: sha512-lCfoHRrm7W+V+k7utDA+++mCkSkOlxWoA79eXfxj2bpcIZ8yvhA9jr7LzV7a+JjT29MhtPlEWw+wzmvnwrT+ww==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  longbridge-linux-x64-gnu@4.5.0:
-    resolution: {integrity: sha512-ERBvn+T9ofjOjRn1miTQGSqGAMLA0SW8mj18UDxbGn9n0gAiVD/+Tx+WKSZ2j6hy+SQ4EGYk2HzbUlEgctN0VQ==}
+  longbridge-linux-x64-gnu@5.6.1:
+    resolution: {integrity: sha512-jADR9xEfkG5AWwaZDGEmhX9wRegH7sBGxbNY/2074ffJZAYUOwtq7usPOl81iqU4nFUoSkcZG8QPt3D8B4k67Q==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  longbridge-win32-x64-msvc@4.5.0:
-    resolution: {integrity: sha512-ZSYYwuuuAv4x7BqRTsgsdixKHFJx8s9Sx2BMJFrveH1pjifaWrKfOfp2ME6lOSkGcwnfUD6KJ63DH8DnZc7UzQ==}
+  longbridge-win32-x64-msvc@5.6.1:
+    resolution: {integrity: sha512-EdClJ0AUCAAqhl3YVIY2w0lkG2QN/ftCwDRZSkFop+U47LRtlPAdbXHcwZfgbBNIGWWh+XTpnuZHb/ht6B9d0Q==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [win32]
 
-  longbridge@4.5.0:
-    resolution: {integrity: sha512-RbU+svgcIs/UrP6lZ0obSQ54vJ4wl4xADKqX+jSO1Rp+Nqvxgwfq6VUpH79416qpSZuYE6TVUuD2bZs6uR/TGg==}
+  longbridge@5.6.1:
+    resolution: {integrity: sha512-6YDvWNMYIXwY1rnprEDddJh1SoFjcGmoRev/CCCB0XsYzDzhhQ8kw+W9MtdbJhEVWZCOnwmwcCUeKH7BRMsSFw==}
     engines: {node: '>= 10'}
 
   longest-streak@3.1.0:
@@ -12996,28 +12996,28 @@ snapshots:
 
   lodash@4.18.1: {}
 
-  longbridge-darwin-arm64@4.5.0:
+  longbridge-darwin-arm64@5.6.1:
     optional: true
 
-  longbridge-darwin-x64@4.5.0:
+  longbridge-darwin-x64@5.6.1:
     optional: true
 
-  longbridge-linux-arm64-gnu@4.5.0:
+  longbridge-linux-arm64-gnu@5.6.1:
     optional: true
 
-  longbridge-linux-x64-gnu@4.5.0:
+  longbridge-linux-x64-gnu@5.6.1:
     optional: true
 
-  longbridge-win32-x64-msvc@4.5.0:
+  longbridge-win32-x64-msvc@5.6.1:
     optional: true
 
-  longbridge@4.5.0:
+  longbridge@5.6.1:
     optionalDependencies:
-      longbridge-darwin-arm64: 4.5.0
-      longbridge-darwin-x64: 4.5.0
-      longbridge-linux-arm64-gnu: 4.5.0
-      longbridge-linux-x64-gnu: 4.5.0
-      longbridge-win32-x64-msvc: 4.5.0
+      longbridge-darwin-arm64: 5.6.1
+      longbridge-darwin-x64: 5.6.1
+      longbridge-linux-arm64-gnu: 5.6.1
+      longbridge-linux-x64-gnu: 5.6.1
+      longbridge-win32-x64-msvc: 5.6.1
 
   longest-streak@3.1.0: {}
 

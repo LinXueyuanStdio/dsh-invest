@@ -5,6 +5,7 @@
  *   order             谁必须先上 registry,以及清单层面的全部否决项(只读,不碰网络)
  *   pack              把这次要发的包打进一个目录,写下上传次序(不需要凭据)
  *   verify-installed  把那个目录装进一次性消费者,证明用户装得上(要网络,要几分钟)
+ *   verify-mirror     用 pnpm 从国内镜像装一遍并把锁文件再校验一遍(要网络,要几分钟)
  *   publish           按次序上传;对着 registry 三态决定"发还是跳过"(要凭据)
  *
  * 分成四步而不是一条命令,是因为它们需要的东西不一样:前两步只要 checkout,第三步
@@ -14,6 +15,7 @@
  *   node scripts/release.mjs order             [--channel latest|next]
  *   node scripts/release.mjs pack              --channel latest|next [--out dist/npm/<channel>]
  *   node scripts/release.mjs verify-installed  --channel latest|next [--from dist/npm/<channel>]
+ *   node scripts/release.mjs verify-mirror     --channel latest|next [--registry <url>] [--from dist/npm/<channel>]
  *   node scripts/release.mjs publish           --channel latest|next [--from ...] [--dry-run] [--provenance]
  *   node scripts/release.mjs promote           [--from dist/npm/next] [--only pkg,...] [--dry-run]
  *
@@ -34,6 +36,7 @@ import { promoteRelease } from './release/promote.mjs';
 import { publishRelease } from './release/publish.mjs';
 import { reportPlan } from './release/report.mjs';
 import { packedMembers } from './release/tarball.mjs';
+import { assertPnpm, verifyMirror } from './release/verify-mirror.mjs';
 import { verifyInstalled } from './release/verify-installed.mjs';
 import { readWorkspace } from './release/workspace.mjs';
 
@@ -135,6 +138,7 @@ async function main() {
       'dry-run': { type: 'boolean' },
       provenance: { type: 'boolean' },
       'require-tag': { type: 'string' },
+      registry: { type: 'string' },
     },
   });
   const command = positionals[0] ?? 'order';
@@ -198,7 +202,19 @@ async function main() {
     return;
   }
 
-  throw new Error(`不认识的命令 ${JSON.stringify(command)};可用:order | pack | verify-installed | publish | promote`);
+  if (command === 'verify-mirror') {
+    const channel = requiredChannel(values.channel, 'verify-mirror');
+    assertPnpm();
+    await verifyMirror({
+      root,
+      channel,
+      directory: resolve(root, values.from ?? channelDirectory(channel)),
+      ...(values.registry === undefined ? {} : { registry: values.registry }),
+    });
+    return;
+  }
+
+  throw new Error(`不认识的命令 ${JSON.stringify(command)};可用:order | pack | verify-installed | verify-mirror | publish | promote`);
 }
 
 if (isEntry(import.meta.url)) {
