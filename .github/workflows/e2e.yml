@@ -232,7 +232,7 @@ jobs:
           tar -czf e2e-build.tgz -T /tmp/e2e-libs.txt
           echo "产物目录 $(wc -l < /tmp/e2e-libs.txt) 个，$(du -h e2e-build.tgz | cut -f1)"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: e2e-build
           path: e2e-build.tgz
