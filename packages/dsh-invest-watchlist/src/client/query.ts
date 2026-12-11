@@ -206,14 +206,47 @@ function itemsOfGroup(
 }
 
 /**
+ * 一个 venue + ticker 在文档里声明过的市场(小写)。
+ *
+ * `instrumentRefKey` 把市场缺席当成空串,于是手工加入/TradingView 导入写下的
+ * 条目(没有市场键)与目录/动态分组写下的同一条票(`market: stock`)会变成两个
+ * 键。市场缺席不是「另一个市场」,这里把它当未知,与唯一声明的市场对齐。
+ */
+function declaredMarkets(items: readonly WatchlistItem[]): Map<string, Set<string>> {
+  const markets = new Map<string, Set<string>>();
+  for (const item of items) {
+    const market = (item.market ?? '').trim().toLowerCase();
+    if (market === '') continue;
+    const base = instrumentRefKey({ venue: item.venue, ticker: item.ticker });
+    const known = markets.get(base);
+    if (known === undefined) markets.set(base, new Set([market]));
+    else known.add(market);
+  }
+  return markets;
+}
+
+/**
  * 「全部」视图去重:同一标的(`instrumentRefKey`)取第一条 membership,`pinned` 取任一为真。
+ *
+ * 市场缺席的 membership 折进同一 `venue+ticker` 唯一声明的市场;声明过多个市场
+ * (现货/永续)时不猜,保持分开。
  * @param items - 全部 membership。
  * @returns 每个 instrument 一条。
  */
 export function dedupeAll(items: readonly WatchlistItem[]): readonly WatchlistItem[] {
+  const markets = declaredMarkets(items);
   const byInstrument = new Map<string, WatchlistItem>();
   for (const item of items) {
-    const key = instrumentRefKey(item);
+    const market = (item.market ?? '').trim();
+    const known = markets.get(instrumentRefKey({ venue: item.venue, ticker: item.ticker }));
+    /*
+     * 只在唯一市场时对齐:多个市场意味着这条代码本身跨市场,缺席的那条可能属于
+     * 其中任何一个,归并它就是编一个身份。
+     */
+    const onlyMarket = known?.size === 1 ? [...known][0] : undefined;
+    const key = market === '' && onlyMarket !== undefined
+      ? instrumentRefKey({ venue: item.venue, ticker: item.ticker, market: onlyMarket })
+      : instrumentRefKey(item);
     const existing = byInstrument.get(key);
     if (existing === undefined) {
       byInstrument.set(key, item);

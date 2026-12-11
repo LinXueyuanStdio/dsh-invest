@@ -163,6 +163,27 @@ describe('「全部」去重', () => {
     ]);
     expect(deduped.map((one) => one.id)).toEqual(['a', 'b']);
   });
+
+  it('市场缺席折进同一 venue/ticker 唯一声明的市场', () => {
+    // 手工加入/TradingView 导入没有市场键,动态分组写下的同一条票带 `stock`。
+    const deduped = dedupeAll([
+      item('a', 'tencent', '600519', 'g1', { note: '手动' }),
+      item('b', 'tencent', '600519', 'g2', { market: 'stock', pinned: true }),
+    ]);
+    expect(deduped.map((one) => one.id)).toEqual(['a']);
+    expect(deduped[0]?.pinned).toBe(true);
+    expect(deduped[0]?.note).toBe('手动');
+  });
+
+  it('声明过多个市场时不为缺席的那条猜市场', () => {
+    const deduped = dedupeAll([
+      item('a', 'binance', 'BTCUSDT', 'g1', { market: 'spot' }),
+      item('b', 'binance', 'BTCUSDT', 'g1', { market: 'linear-usdt' }),
+      item('c', 'binance', 'BTCUSDT', 'g2'),
+      item('d', 'binance', 'BTCUSDT', 'g1'),
+    ]);
+    expect(deduped.map((one) => one.id)).toEqual(['a', 'b', 'c']);
+  });
 });
 
 describe('过滤', () => {
@@ -177,6 +198,17 @@ describe('过滤', () => {
     expect(filterItems(doc, { q: '', groupId: 'g2a' }).map((one) => one.id)).toEqual(['b']);
     // 不存在的分组不抛,返回空(界面会回落到「全部」)。
     expect(filterItems(doc, { q: '', groupId: 'nope' })).toEqual([]);
+  });
+
+  it('「全部」把市场缺席与已声明市场的同一条票合成一条', () => {
+    const doc = document([
+      item('a', 'tencent', '600519', 'g1'),
+      item('b', 'tencent', '600519', 'g2', { market: 'stock' }),
+      item('c', 'tencent', '000001', 'g2', { market: 'stock' }),
+    ]);
+    expect(filterItems(doc, { q: '', groupId: GROUP_ALL }).map((one) => one.id)).toEqual(['a', 'c']);
+    // 组视图仍按 membership,不去重。
+    expect(filterItems(doc, { q: '', groupId: 'g2' }).map((one) => one.id)).toEqual(['b', 'c']);
   });
 
   it('搜索命中名称/代码/条目 ticker/venue/备注/标签', () => {

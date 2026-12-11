@@ -3906,6 +3906,24 @@ async function renderGrouped() {
   return mounted;
 }
 
+describe('「全部」去重', () => {
+  it('市场键缺席与带 market 的同一条票只画一行', async () => {
+    makeFetch({
+      ...groupedDocument(),
+      items: [
+        { id: 'a', venue: 'tencent', ticker: '600519', groupId: 'g1', order: 0, addedAt: 1 },
+        { id: 'b', venue: 'tencent', ticker: '600519', market: 'stock', groupId: 'g2', order: 0, addedAt: 1 },
+        { id: 'c', venue: 'tencent', ticker: '000001', market: 'stock', groupId: 'g2', order: 1, addedAt: 1 },
+      ],
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'rows')?.textContent).toBe('2');
+    expect(dataRows(view)).toHaveLength(2);
+    view.unmount();
+  });
+});
+
 describe('行模式菜单', () => {
   it('按钮在筛选旁;菜单有 Row mode / Group 两段、七个分组项、Normal 与 No grouping 选中', async () => {
     const { view } = await renderGrouped();
