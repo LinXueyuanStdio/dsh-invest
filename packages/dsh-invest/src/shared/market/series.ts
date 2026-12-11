@@ -128,8 +128,7 @@ export interface PanelRow {
 /**
  * 横截面结果。
  *
- * **等长 null 对齐**（这条约定来自 [`某个量化项目`](../../../../设计稿)
- * 的 `AGENTS.md`，是本轮评审里少数值得整条上升为核心规范的约定之一）：
+ * **等长 null 对齐**（核心规范之一）：
  *
  * - `rows.length` 与顺序**与请求的 `instrumentIds` 一致** —— 于是 `rows[i]` 永远对应
  *   `instrumentIds[i]`,消费方不需要按 id 重新 join(那个 join 会在有重复 id 或缺行时出错);

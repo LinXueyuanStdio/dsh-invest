@@ -93,7 +93,7 @@ export function composeActionGroups(view: ExecutorSessionView): readonly Compose
 }
 
 /**
- * 把参数 schema 压成可扫读的顶层参数行（沿用 同类插件 v0.87.0 的工具展示）。
+ * 把参数 schema 压成可扫读的顶层参数行。
  *
  * 只读顶层 `properties` / `required`；嵌套结构交给 JSON 视图，不在列表里递归。
  * @param schema - 动作的 args schema。

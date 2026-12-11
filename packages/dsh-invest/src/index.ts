@@ -7088,8 +7088,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       /*
        * 读 tools 时**优先走本插件自己的 ctx**,而不是注入回调的 `injected`。
        *
-       * 这不是风格问题:同类插件 的 Context 浏览器给每个工具标「注册插件」,
-       * 它只能看见自己加载之后发生的 `tools.register`;更早注册的工具会落进
+       * 宿主给每个工具标「注册插件」时,只能看见自己加载之后发生的
+       * `tools.register`;更早注册的工具会落进
        * boot 快照,显示 `<unknown-plugin>`(界面译作「未知插件」)。而它认人不靠
        * 工具名,靠注册时拿到的 reader / 调用点:注入回调的 child fiber 由
        * `callback.name` 命名,匿名箭头在这里是空名字,归因只能退回调用栈,
@@ -7210,8 +7210,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         log.warn(`invest_action 描述监听失败(本次运行仍用启动时的描述):${String(error)}`);
       }
       /*
-       * 本插件可能比 同类插件 先加载(profile 的 bundle 顺序由安装顺序决定,
-       * 不是我们能控制的)。上面的启动注册那时还没经过它的归因钩子,于是会被
+       * 本插件可能比宿主的工具归因钩子先加载(profile 的 bundle 顺序由安装顺序
+       * 决定,不是我们能控制的)。上面的启动注册那时钩子还没到位,于是会被
        * 标成「未知插件」。第一个 agent 创建时启动早已结束、钩子必定在位:
        * 用同名工具重注册一次,给它补一条 live 归因。只在首次尝试成功后才不再
        * 重试;失败不让 agent 创建链断掉。

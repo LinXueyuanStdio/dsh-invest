@@ -426,8 +426,8 @@ export function createBroker(deps: BrokerDeps): Broker {
               || reply.code === 'ui-not-ready'
               || reply.code === 'timeout';
             /*
-             * 页面明确说「这一页画的是别的会话」:那决定要不要把窗口
-             * 切过去还没被决定(或人拒绝了)。单列一个 cause,免得 agent 收到
+             * 页面明确说「这一页画的是别的会话」:要不要把窗口切过去还没被决定
+             * (或人拒绝了),壳本身没有坏。单列一个 cause,免得 agent 收到
              * 「壳出错」这种它无从下手的话。
              */
             if (reply.code === 'blocked-session') {

@@ -486,7 +486,7 @@ dataset id，不是订阅身份。应用客户端直订 dataset 的白名单与�
 
 | # | 错误 | 真相 |
 |---|---|---|
-| 1 | 我列了"某个量化项目 可取的 9 项"，其中 **5 项在它的代码里根本不存在** | 我读的是它的 `log/` 与 `README` 的**愿景**，不是代码 |
+| 1 | 我列了"某个量化项目值得采用的 9 项"，其中 **5 项在它的代码里根本不存在** | 我读的是它的 `log/` 与 `README` 的**愿景**，不是代码 |
 | 2 | 我写"实盘必须**先写日志再发单**（nautilus 的做法）" | 本地复核（v2.0.0rc7）：**它并没有解决这条**。Cache 写入是 `tx.send` 入队（`redis/cache.rs:1237-1248`）；event store 是**有界** `sync_channel`（默认容量 10_000、停写阈值 250ms，`writer/mod.rs:211-213`、`:48-55`），`submit` 返回 `Ok` 只表示**已入队**。设计文档逐字 *"Capture is **asynchronous**, not an acceptance gate on dispatch."*（`event_sourcing.md:102`）⚠️ **而同一 crate 的代码注释反过来声称** *"durably submitted **before** a subscriber observes it"*（`capture/adapter.rs:21`）—— **自相矛盾，采信实现与设计文档**。它的答案是 fail-stop 而非屏障：*"Fail-stop does not interrupt the run… No runtime component polls the halt signal"* |
 
 **四条规矩**：
