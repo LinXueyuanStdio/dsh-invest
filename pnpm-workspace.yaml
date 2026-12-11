@@ -33,6 +33,10 @@ overrides:
   postcss-selector-parser@6.0.10: 6.1.5
   tar@7.5.24: 8.0.2
   cross-spawn@7.0.6: 7.1.2
+  css-what@7.0.0: 8.1.0
+  minimatch@5.1.9: 11.0.10
+  minimatch@9.0.9: 11.0.10
+  minimatch@11.0.9: 11.0.10
 
 # pnpm 11 的 `minimumReleaseAge` 默认 24 小时:发布不足一天的版本**不会被解析**,
 # 已经写进 lockfile 的也会让 `--frozen-lockfile` 直接红。
