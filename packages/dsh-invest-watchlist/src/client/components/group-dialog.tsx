@@ -1,8 +1,9 @@
 /**
- * 新建分组弹窗。
+ * 新建 / 重命名分组弹窗。
  *
- * 与新建动态分组一样走宿主 `Modal`:遮罩、Esc、焦点层与焦点归还都由宿主负责,
- * 这里只提供名称输入与两个动作。tab 栏里不再就地展开输入行。
+ * 走宿主 `Modal`：遮罩、Esc、焦点层与焦点归还都由宿主负责，这里只提供名称输入与
+ * 两个动作。分组名在整份文档里唯一，与宿主 `watchlist.group.add` / `rename` 的
+ * 规则一致：去首尾空白后精确比较。
  *
  * @module dsh-invest-watchlist/client/components/group-dialog
  */
@@ -11,28 +12,43 @@ import { useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { Translate } from '../i18n.ts';
 
-export interface GroupDialogProps {
-  readonly t: Translate;
-  readonly onClose: () => void;
-  /** 名称已去掉首尾空白,且保证非空。 */
-  readonly onCreate: (name: string) => void;
+export interface GroupDialogName {
+  readonly id: string;
+  readonly name: string;
 }
 
-/** 新建分组。 */
+export interface GroupDialogProps {
+  readonly t: Translate;
+  readonly mode?: 'create' | 'rename';
+  readonly initialName?: string;
+  /** 用于同名检查；重命名时通过 `exceptId` 排除自己。 */
+  readonly existingNames?: readonly GroupDialogName[];
+  readonly exceptId?: string;
+  readonly onClose: () => void;
+  /** 名称已去掉首尾空白，且保证非空。 */
+  readonly onSubmit: (name: string) => void;
+}
+
+/** 新建 / 重命名分组。 */
 export function GroupDialog(props: GroupDialogProps): ReactElement {
-  const { t } = props;
-  const [name, setName] = useState('');
+  const { t, mode = 'create' } = props;
+  const initial = props.initialName ?? '';
+  const [name, setName] = useState(initial);
   const trimmed = name.trim();
+  const taken = trimmed !== ''
+    && (props.existingNames ?? []).some((one) => one.id !== props.exceptId && one.name.trim() === trimmed);
+  const unchanged = mode === 'rename' && trimmed === initial.trim();
+  const canSubmit = trimmed !== '' && !taken && !unchanged;
 
   const submit = (): void => {
-    if (trimmed === '') return;
-    props.onCreate(trimmed);
+    if (!canSubmit) return;
+    props.onSubmit(trimmed);
   };
 
   return (
     <Modal
       open
-      title={t('group.new')}
+      title={mode === 'rename' ? t('group.renameTitle') : t('group.new')}
       closeLabel={t('surface.close')}
       onClose={props.onClose}
       className="dsh-invest-watchlist-group-dialog"
@@ -45,10 +61,11 @@ export function GroupDialog(props: GroupDialogProps): ReactElement {
             type="button"
             className="dsh-invest-watchlist-button is-primary"
             data-testid="group-dialog-create"
-            disabled={trimmed === ''}
+            data-mode={mode}
+            disabled={!canSubmit}
             onClick={submit}
           >
-            {t('group.create')}
+            {mode === 'rename' ? t('group.save') : t('group.create')}
           </button>
         </>
       )}
@@ -60,7 +77,9 @@ export function GroupDialog(props: GroupDialogProps): ReactElement {
           data-testid="group-dialog-input"
           value={name}
           placeholder={t('group.namePlaceholder')}
+          aria-invalid={taken ? 'true' : undefined}
           onChange={(event) => setName(event.target.value)}
+          onFocus={(event) => { if (mode === 'rename') event.currentTarget.select(); }}
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
@@ -68,6 +87,9 @@ export function GroupDialog(props: GroupDialogProps): ReactElement {
           }}
         />
       </label>
+      {taken
+        ? <p className="dsh-invest-watchlist-group-dialog-error" role="alert">{t('group.nameTaken')}</p>
+        : null}
     </Modal>
   );
 }

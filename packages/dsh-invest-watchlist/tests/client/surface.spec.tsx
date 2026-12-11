@@ -555,6 +555,7 @@ const MENU_LIST_CLASS: Readonly<Record<string, string>> = {
   'filter-menu': 'filtermenu',
   'rowmode-menu': 'rowmodemenu',
   'group-create-menu': 'grouptabsmenu',
+  'group-menu': 'groupmenu',
   // 列弹层 portal 到 body,和宿主的菜单一样不在挂载容器里。
   'columns-popover': 'columns',
 };
@@ -5252,5 +5253,302 @@ describe('源清单缓存', () => {
     expect(fake.calls.filter((call) => call.url.includes('/dsh-invest/sources'))).toHaveLength(1);
     first.view.unmount();
     second.view.unmount();
+  });
+});
+
+/* ───────────────────────── 分组页签右键菜单 ───────────────────────── */
+
+/** 两个分组、一条 membership 的画布。 */
+function tabMenuDocument(): WatchlistDocument {
+  return {
+    schemaVersion: 3,
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    groups: [
+      { id: 'g1', name: '核心', parentId: null, order: 0 },
+      { id: 'g2', name: '科技', parentId: null, order: 1 },
+    ],
+    items: [
+      { id: 'btc', venue: 'binance', ticker: 'BTCUSDT', groupId: 'g1', order: 0, addedAt: 1 },
+      { id: 'eth', venue: 'binance', ticker: 'ETHUSDT', groupId: 'g2', order: 0, addedAt: 1 },
+    ],
+  };
+}
+
+/** 挂载 + 等首帧。 */
+async function renderTabMenu(doc: WatchlistDocument = tabMenuDocument()) {
+  const api = makeFetch(doc);
+  const mounted = render();
+  await flush(async () => { await Promise.resolve(); });
+  return { ...mounted, api };
+}
+
+/** 右键一个分组页签，返回菜单根。 */
+async function openGroupTabMenu(
+  view: ReturnType<typeof mount>,
+  groupId: string,
+): Promise<HTMLElement | undefined> {
+  const testId = groupId === GROUP_ALL
+    ? 'group-tab-all'
+    : groupId === GROUP_POSITIONS
+      ? 'group-tab-positions'
+      : `group-tab-${groupId}`;
+  const tab = part(view, testId);
+  if (tab === undefined) throw new Error(`missing tab ${groupId}`);
+  await flush(() => {
+    tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 30 }));
+  });
+  return part(view, 'group-menu');
+}
+
+/** 菜单里按文案找一项。 */
+function groupMenuItem(view: ReturnType<typeof mount>, text: string): HTMLElement | undefined {
+  return [...(part(view, 'group-menu')?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+    .find((one) => one.textContent === text);
+}
+
+/** 等一拍（焦点回收用的是 setTimeout 0）。 */
+async function nextTick(): Promise<void> {
+  await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+}
+
+describe('分组页签右键菜单', () => {
+  it('右键只开菜单、不切组；菜单有组名与成员数，动作齐全', async () => {
+    const { view } = await renderTabMenu();
+    const menu = await openGroupTabMenu(view, 'g2');
+    expect(menu).not.toBeUndefined();
+    expect(part(view, 'group-tab-g2')?.getAttribute('data-tab-menu-target')).toBe('true');
+    // 当前选中仍是「全部」。
+    expect(part(view, 'group-tab-all')?.getAttribute('aria-selected')).toBe('true');
+    expect(menu?.querySelector('[data-menu-label]')?.textContent).toBe('科技 · 1 symbols');
+    expect([...menu!.querySelectorAll('[role="menuitem"]')].map((one) => one.textContent)).toEqual([
+      DICT_EN['group.rename'],
+      DICT_EN['group.color'],
+      DICT_EN['group.moveUp'],
+      DICT_EN['group.moveDown'],
+      DICT_EN['group.share'],
+      DICT_EN['group.delete'],
+      DICT_EN['group.manage'],
+    ]);
+    expect(menu?.querySelectorAll('[role="separator"]')).toHaveLength(2);
+    view.unmount();
+  });
+
+  it('重命名提交到正确分组；与其它分组同名时禁用提交', async () => {
+    const { view, api } = await renderTabMenu();
+    await openGroupTabMenu(view, 'g2');
+    await click(groupMenuItem(view, DICT_EN['group.rename']));
+    const input = document.querySelector('[data-testid="group-dialog-input"]') as HTMLInputElement;
+    expect(input.value).toBe('科技');
+    await typeInto(input, '科技成长');
+    await click(document.querySelector('[data-testid="group-dialog-create"]'));
+    expect(api.document.groups.find((one) => one.id === 'g2')?.name).toBe('科技成长');
+    expect(part(view, 'group-tab-g2')?.textContent).toContain('科技成长');
+
+    await openGroupTabMenu(view, 'g1');
+    await click(groupMenuItem(view, DICT_EN['group.rename']));
+    const again = document.querySelector('[data-testid="group-dialog-input"]') as HTMLInputElement;
+    await typeInto(again, '科技成长');
+    expect((document.querySelector('[data-testid="group-dialog-create"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(DICT_EN['group.nameTaken']);
+    view.unmount();
+  });
+
+  it('上移 / 下移按同层写回 order；端点禁用', async () => {
+    const { view, api } = await renderTabMenu();
+    await openGroupTabMenu(view, 'g2');
+    await click(groupMenuItem(view, DICT_EN['group.moveUp']));
+    expect(api.document.groups.map((one) => [one.id, one.order])).toEqual([['g1', 1], ['g2', 0]]);
+    expect(view.queryAll('[data-testid="group-tabs"] [role="tab"]').map((one) => one.getAttribute('data-group-id')))
+      .toEqual([GROUP_ALL, 'g2', 'g1']);
+
+    await openGroupTabMenu(view, 'g2');
+    expect(groupMenuItem(view, DICT_EN['group.moveUp'])?.hasAttribute('disabled')).toBe(true);
+    view.unmount();
+  });
+
+  it('颜色子菜单写回颜色', async () => {
+    const { view, api } = await renderTabMenu();
+    await openGroupTabMenu(view, 'g2');
+    await click(groupMenuItem(view, DICT_EN['group.color']));
+    const red = [...(part(view, 'group-menu')?.querySelectorAll<HTMLElement>('[data-submenu] [role="menuitem"]') ?? [])]
+      .find((one) => one.textContent === 'Red');
+    await click(red);
+    expect(api.document.groups.find((one) => one.id === 'g2')?.color).toBe('red');
+    view.unmount();
+  });
+
+  it('删除前确认，写明标的数；确认后分组与成员一起消失', async () => {
+    const { view, api } = await renderTabMenu();
+    await openGroupTabMenu(view, 'g2');
+    await click(groupMenuItem(view, DICT_EN['group.delete']));
+    expect(document.querySelector('[data-testid="group-delete-confirm"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent)
+      .toContain('科技有限公司'.slice(0, 2));
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1 instruments');
+    await click(document.querySelector('[data-testid="group-delete-confirm"]'));
+    await nextTick();
+    expect(api.document.groups.map((one) => one.id)).toEqual(['g1']);
+    expect(api.document.items.map((one) => one.id)).toEqual(['btc']);
+    expect(part(view, 'group-tab-g2')).toBeUndefined();
+    view.unmount();
+  });
+
+  it('删除父分组时文案带子分组数，删完焦点落到仍存在的页签', async () => {
+    const doc: WatchlistDocument = {
+      ...tabMenuDocument(),
+      groups: [
+        { id: 'g1', name: '核心', parentId: null, order: 0 },
+        { id: 'g1a', name: '半导体', parentId: 'g1', order: 0 },
+        { id: 'g2', name: '科技', parentId: null, order: 1 },
+      ],
+      items: [
+        { id: 'btc', venue: 'binance', ticker: 'BTCUSDT', groupId: 'g1', order: 0, addedAt: 1 },
+        { id: 'eth', venue: 'binance', ticker: 'ETHUSDT', groupId: 'g1a', order: 0, addedAt: 1 },
+      ],
+    };
+    const { view, api } = await renderTabMenu(doc);
+    // 先切到 g2，删 g1 后焦点应落回当前选中页签。
+    await chooseGroup(view, 'g2');
+    await openGroupTabMenu(view, 'g1');
+    await click(groupMenuItem(view, DICT_EN['group.delete']));
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1 sub-groups');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('2 instruments');
+    await click(document.querySelector('[data-testid="group-delete-confirm"]'));
+    await nextTick();
+    expect(api.document.groups.map((one) => one.id)).toEqual(['g2']);
+    expect(document.activeElement).toBe(part(view, 'group-tab-g2'));
+    view.unmount();
+  });
+
+  it('分享 Markdown 复制整组，并给出复制结果提示', async () => {
+    const writeText = vi.fn(async (text: string) => { void text; });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { view, onNotify } = await renderTabMenu();
+    await openGroupTabMenu(view, 'g2');
+    await click(groupMenuItem(view, DICT_EN['group.share']));
+    const copy = [...(part(view, 'group-menu')?.querySelectorAll<HTMLElement>('[data-submenu] [role="menuitem"]') ?? [])]
+      .find((one) => one.textContent === DICT_EN['group.copyMarkdown']);
+    await click(copy);
+    await flush(async () => { await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(String(writeText.mock.calls[0]?.[0])).toContain('# 科技');
+    expect(onNotify).toHaveBeenCalledWith(DICT_EN['group.copied']);
+    view.unmount();
+  });
+
+  it('分享图片打开浮层，关闭后焦点回页签', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const { view } = await renderTabMenu();
+    await openGroupTabMenu(view, 'g2');
+    await click(groupMenuItem(view, DICT_EN['group.share']));
+    const image = [...(part(view, 'group-menu')?.querySelectorAll<HTMLElement>('[data-submenu] [role="menuitem"]') ?? [])]
+      .find((one) => one.textContent === DICT_EN['group.shareImage']);
+    await click(image);
+    expect(document.querySelector('[data-testid="group-share-image"]')).not.toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('[data-testid="group-share-close"]'));
+    await click(document.querySelector('[data-testid="group-share-close"]'));
+    await nextTick();
+    expect(document.querySelector('[data-testid="group-share-image"]')).toBeNull();
+    expect(document.activeElement).toBe(part(view, 'group-tab-g2'));
+    view.unmount();
+  });
+
+  it('动态分组：刷新不切组，用 toast 报结果；编辑条件指向被点的分组', async () => {
+    const doc: WatchlistDocument = {
+      ...tabMenuDocument(),
+      groups: [...tabMenuDocument().groups, {
+        id: 'gd',
+        name: '动量',
+        parentId: null,
+        order: 2,
+        dynamic: { prompt: '成交额前 10', provider: 'p', model: 'm', refreshMode: 'sql' },
+      }],
+    };
+    const { view, api, onNotify } = await renderTabMenu(doc);
+    await openGroupTabMenu(view, 'gd');
+    await click(groupMenuItem(view, DICT_EN['dynamic.refresh']));
+    await flush(async () => { await Promise.resolve(); });
+    expect(api.calls.some((call) => call.method === 'POST'
+      && call.url.includes('watchlist/dynamic/run')
+      && JSON.stringify(call.body) === JSON.stringify({ groupId: 'gd', persistResult: true }))).toBe(true);
+    expect(onNotify).toHaveBeenCalledWith('动量 refreshed');
+    expect(part(view, 'group-tab-all')?.getAttribute('aria-selected')).toBe('true');
+
+    await openGroupTabMenu(view, 'gd');
+    await click(groupMenuItem(view, DICT_EN['group.dynamicEdit']));
+    expect((document.querySelector('[data-testid="dynamic-name"]') as HTMLInputElement).value).toBe('动量');
+    expect((document.querySelector('[data-testid="dynamic-prompt"]') as HTMLTextAreaElement).value).toBe('成交额前 10');
+    view.unmount();
+  });
+
+  it('文档未就绪时不开自定义菜单，也不吞原生右键', async () => {
+    makeFetch(tabMenuDocument());
+    const view = render().view;
+    const tab = part(view, 'group-tab-all');
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 1, clientY: 2 });
+    tab?.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(part(view, 'group-menu')).toBeUndefined();
+    view.unmount();
+  });
+});
+
+describe('分组页签右键菜单：关闭与哨兵页签', () => {
+  it('Esc 关闭菜单，焦点回目标页签', async () => {
+    const { view } = await renderTabMenu();
+    await openGroupTabMenu(view, 'g2');
+    await flush(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(part(view, 'group-menu')).toBeUndefined();
+    await nextTick();
+    expect(document.activeElement).toBe(part(view, 'group-tab-g2'));
+    view.unmount();
+  });
+
+  it('「全部」页签给新建 / 动态 / 导入 / 管理，新建打开名称弹窗', async () => {
+    const { view } = await renderTabMenu();
+    const menu = await openGroupTabMenu(view, GROUP_ALL);
+    expect([...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((one) => one.textContent))
+      .toEqual([
+        DICT_EN['group.new'],
+        DICT_EN['group.createDynamic'],
+        DICT_EN['group.import'],
+        DICT_EN['group.manage'],
+      ]);
+    await click(groupMenuItem(view, DICT_EN['group.new']));
+    expect(document.querySelector('[data-testid="group-dialog-input"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('删除确认的取消不写文档，焦点回页签', async () => {
+    const { view, api } = await renderTabMenu();
+    const before = JSON.stringify(api.document);
+    await openGroupTabMenu(view, 'g2');
+    await click(groupMenuItem(view, DICT_EN['group.delete']));
+    const cancel = [...document.querySelectorAll('[role="dialog"] button')]
+      .find((one) => one.textContent === DICT_EN['group.cancel']);
+    await click(cancel);
+    await nextTick();
+    expect(JSON.stringify(api.document)).toBe(before);
+    expect(document.activeElement).toBe(part(view, 'group-tab-g2'));
+    view.unmount();
+  });
+});
+
+describe('分组名唯一：设置面板的新建入口', () => {
+  it('与已有分组同名时禁用创建并提示', async () => {
+    const { view } = await renderTabMenu();
+    await openSettingsTab(view, 'tableSettings.watchlists');
+    const input = document.querySelector('[data-testid="settings-new-group-name"]') as HTMLInputElement;
+    await typeInto(input, '科技');
+    const create = document.querySelector('[data-testid="settings-create-group"]') as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect([...document.querySelectorAll('[role="alert"]')].map((node) => node.textContent))
+      .toContain(DICT_EN['group.nameTaken']);
+    view.unmount();
   });
 });

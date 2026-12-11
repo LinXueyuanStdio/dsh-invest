@@ -187,7 +187,6 @@ import {
   byOrderThenName,
   displayNameOf,
   filterItems,
-  groupTreeRows,
   quoteKeyOf,
   sortItems,
 } from '../query.ts';
@@ -250,8 +249,27 @@ import { createWatchlistResources } from '../resources.ts';
 import { DynamicGroupDialog, type DynamicGroupDialogProps, type DynamicGroupInitial } from './dynamic-group-dialog.tsx';
 import { GroupDialog } from './group-dialog.tsx';
 import { GroupManager } from './group-manager.tsx';
+import { GroupTabStrip } from './group-tabs.tsx';
+import {
+  GROUP_COLOR_ACTION_PREFIX,
+  GROUP_TAB_ACTION,
+  groupTabMenuEntries,
+  type GroupTabMenuTarget,
+} from './group-tab-menu.tsx';
+import { GroupShareImage } from './group-share-image.tsx';
 import { createDynamicApi, type DynamicOutcome } from '../dynamic.ts';
-import { Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
+import { GROUP_COLORS } from '../group-colors.ts';
+import { copyText, markdownOf } from '../group-share.ts';
+import {
+  deleteGroupTree,
+  groupFallbackAfterDelete,
+  groupItemsOf,
+  groupMemberCount,
+  groupSubtreeIds,
+  moveGroupAmongSiblings,
+  renameGroup,
+} from '../group-ops.ts';
+import { Menu, Modal, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { rowActionById, rowMenuEntries } from './row-menu.tsx';
 import {
   createRowActions,
@@ -449,19 +467,6 @@ interface PopoverPlacement {
 
 /** 状态行的分隔符(与设计稿一致:中点两侧各一个空格)。 */
 const META_SEPARATOR = ' · ';
-
-/**
- * 分组下拉的选项:父分组在前,子分组缩进跟在父分组后面(与分组树同一顺序)。
- * @param groups - 全部分组。
- * @returns `id` 与显示名。
- */
-function groupOptions(groups: readonly WatchlistGroup[]): Array<{ id: string; label: string; dynamic: boolean }> {
-  return groupTreeRows(groups).map(({ group, depth }) => ({
-    id: group.id,
-    label: `${depth === 0 ? '' : '└ '}${group.dynamic === undefined ? '' : '⚡ '}${group.name}`,
-    dynamic: group.dynamic !== undefined,
-  }));
-}
 
 /**
  * 一个分组视图覆盖的分组 id:分组自己 + 直接子分组。
@@ -715,9 +720,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const dynamicPageId = useRef<string | undefined>(undefined);
   /** 本表面发布给页面的表单面；表面卸载时清掉，免得页面读到死回调。 */
   const dynamicFace = useRef<DynamicGroupDialogProps | undefined>(undefined);
-  /** 打开弹窗是为了**更新当前**动态分组,而不是新建。 */
-  const [dynamicEditing, setDynamicEditing] = useState(false);
-  const [dynamicBusy, setDynamicBusy] = useState(false);
+  /** 打开表单是为了更新哪个动态分组；undefined = 新建。 */
+  const [dynamicEditingId, setDynamicEditingId] = useState<string | undefined>(undefined);
+  /** 正在刷新的动态分组；同一时刻只跑一个。 */
+  const [dynamicBusyId, setDynamicBusyId] = useState<string | undefined>(undefined);
   const [dynamicError, setDynamicError] = useState<string | undefined>(undefined);
   /** 已为哪个分组触发过进入刷新；离开这个分组或面板隐藏时清空。 */
   const autoRunRef = useRef<string | undefined>(undefined);
@@ -746,7 +752,44 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   } = tablePrefs;
   /** 新建分组弹窗:名称输入与创建都交给宿主 Modal。 */
   const [groupCreateOpen, setGroupCreateOpen] = useState(false);
+  /** 分组页签的右键菜单。 */
+  const [tabMenu, setTabMenu] = useState<{
+    readonly tabId: string;
+    readonly point: { readonly x: number; readonly y: number };
+    readonly keyboard: boolean;
+  } | null>(null);
+  /** 重命名弹窗指向的分组。 */
+  const [renameGroupId, setRenameGroupId] = useState<string | null>(null);
+  /** 删除确认指向的分组。 */
+  const [deleteGroupId, setDeleteGroupId] = useState<string | null>(null);
+  /** 分享图片浮层指向的分组。 */
+  const [shareImageGroupId, setShareImageGroupId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | undefined>(undefined);
+  /*
+   * 通知有两层:外面有 `notifications` 服务就交给它;没有(这个部署里不存在该
+   * 服务)就在面板内落一条 `role=status` 的提示。两者都不做的话,「已添加」这类
+   * 结果只存在于网络面板里。
+   */
+  const notify = useCallback((message: string): void => {
+    setToast(message);
+    props.onNotify?.(message);
+  }, [props.onNotify]);
+  /** 分组页签节点；找不到时 null（只剩一个分组时「全部」页签不渲染）。 */
+  const groupTabNode = useCallback((id: string): HTMLElement | null => {
+    const root = rootRef.current;
+    if (root === null) return null;
+    for (const node of root.querySelectorAll<HTMLElement>('[role="tab"][data-group-id]')) {
+      if (node.getAttribute('data-group-id') === id) return node;
+    }
+    return null;
+  }, []);
+  /** 焦点回到某个分组页签；它不在了就退到当前选中页签。 */
+  const focusGroupTab = useCallback((id: string): void => {
+    const node = groupTabNode(id)
+      ?? rootRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      ?? null;
+    node?.focus({ preventScroll: true });
+  }, [groupTabNode]);
   /** 设置弹层里的导入结果(见 `announceImport`);关掉弹层就清空。 */
   const [importNotice, setImportNotice] = useState<string | undefined>(undefined);
   /** 这条导入提示是否带重试（只给「数据源还没读到」这一种可恢复失败）。 */
@@ -1170,14 +1213,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     visible: props.visible && panelVisible,
     unavailableText: t('positions.unavailable'),
   });
-  /*
-   * 显示顺序:order 相同按名字 —— 与分组下拉、分组树同一判据。设置面板里的分组
-   * 列表与拖动排序都读它,所以「看到的顺序」就是「写回的下标顺序」。
-   */
-  const orderedGroups = useMemo(
-    () => [...groups].sort(byOrderThenName),
-    [groups],
-  );
   /** 本地日历日键。 */
   const dayKeyOf = (at: number): string => {
     const date = new Date(at);
@@ -1364,9 +1399,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const group = (document?.groups ?? []).find((one) => one.id === groupId);
     return group?.dynamic;
   }, [document, groupId]);
-  /** 编辑当前动态分组时,表单要预填的字段。 */
-  const dynamicInitialOf = useCallback((): DynamicGroupInitial | undefined => {
-    const group = (document?.groups ?? []).find((one) => one.id === activeGroup);
+  /** 编辑指定动态分组时,表单要预填的字段。 */
+  const dynamicInitialOf = useCallback((groupId: string): DynamicGroupInitial | undefined => {
+    const group = (document?.groups ?? []).find((one) => one.id === groupId);
     if (group?.dynamic === undefined) return undefined;
     return {
       id: group.id,
@@ -1375,10 +1410,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       provider: group.dynamic.provider,
       model: group.dynamic.model,
     };
-  }, [activeGroup, document]);
+  }, [document]);
   const dynamicEditGroup = useMemo(() => (
-    dynamicOpen && dynamicEditing ? dynamicInitialOf() : undefined
-  ), [dynamicOpen, dynamicEditing, dynamicInitialOf]);
+    dynamicOpen && dynamicEditingId !== undefined ? dynamicInitialOf(dynamicEditingId) : undefined
+  ), [dynamicOpen, dynamicEditingId, dynamicInitialOf]);
 
   /**
    * 跑一次指定动态分组。浏览器只发 groupId；重跑 SQL 还是按问句重写由分组
@@ -1386,31 +1421,36 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   const runGroupDynamic = useCallback(async (
     group: WatchlistGroup | undefined,
-    options: { readonly persistResult?: boolean } = {},
+    options: { readonly persistResult?: boolean; readonly feedback?: 'active' | 'toast' } = {},
   ): Promise<void> => {
     const dynamic = group?.dynamic;
-    if (group === undefined || dynamic === undefined || dynamicBusy) return;
-    setDynamicBusy(true);
+    if (group === undefined || dynamic === undefined || dynamicBusyId !== undefined) return;
+    setDynamicBusyId(group.id);
     setDynamicError(undefined);
+    const toastFeedback = options.feedback === 'toast';
     try {
       const result = await dynamicApi.run({
         groupId: group.id,
         ...(options.persistResult === true ? { persistResult: true } : {}),
       });
-      if (!result.ok) setDynamicError(result.message);
-      else if (result.outcome?.csvPath !== undefined) {
+      if (!result.ok) {
+        if (toastFeedback) notify(result.message);
+        else setDynamicError(result.message);
+      } else if (result.outcome?.csvPath !== undefined) {
         const message = t('dynamic.csvSaved', {
           n: result.outcome.rowCount,
           path: result.outcome.csvPath,
         });
         setToast(message);
         props.onNotify?.(message);
+      } else if (toastFeedback) {
+        notify(t('dynamic.refreshed', { name: group.name }));
       }
       await store.refresh();
     } finally {
-      setDynamicBusy(false);
+      setDynamicBusyId((current) => (current === group.id ? undefined : current));
     }
-  }, [dynamicApi, dynamicBusy, props.onNotify, store, t]);
+  }, [dynamicApi, dynamicBusyId, notify, props.onNotify, store, t]);
 
   /** 当前分组的刷新按钮。 */
   const refreshDynamic = useCallback(async (): Promise<void> => {
@@ -1429,7 +1469,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       autoRunRef.current = undefined;
       return;
     }
-    if (dynamicBusy) return;
+    if (dynamicBusyId !== undefined) return;
     const group = document.groups.find((one) => one.id === activeGroup);
     if (group?.dynamic === undefined || group.dynamic.refreshMode === 'prompt') {
       autoRunRef.current = undefined;
@@ -1442,7 +1482,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       return;
     }
     void runGroupDynamic(group);
-  }, [props.visible, panelVisible, document, activeGroup, dynamicBusy, runGroupDynamic]);
+  }, [props.visible, panelVisible, document, activeGroup, dynamicBusyId, runGroupDynamic]);
 
   /*
    * 行模式是**视图层**的变换,排在排序之后:聚合/分组都不改变 membership,也不
@@ -1619,15 +1659,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     stack.pop();
   }, [document, pageItemId, stack.pop, allPositionItems]);
 
-  /*
-   * 通知有两层:外面有 `notifications` 服务就交给它;没有(这个部署里不存在该
-   * 服务)就在面板内落一条 `role=status` 的提示。两者都不做的话,「已添加」这类
-   * 结果只存在于网络面板里。
-   */
-  const notify = (message: string): void => {
-    setToast(message);
-    props.onNotify?.(message);
-  };
   useEffect(() => {
     if (toast === undefined) return undefined;
     const timer = setTimeout(() => setToast(undefined), 3000);
@@ -1687,26 +1718,36 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     return result;
   }, [ai, notifyFailure, t]);
 
-  /** 关掉动态分组：弹窗与页面栈共用同一条状态收尾。 */
-  const closeDynamic = useCallback((): void => {
+  /** 动态分组表单关闭后焦点回哪个页签。 */
+  const dynamicFocusTab = useRef<string | undefined>(undefined);
+
+  /**
+   * 关掉动态分组：弹窗与页面栈共用同一条状态收尾。
+   * @param focus - 关闭后是否把焦点还给打开它的页签（保存时会先切组，由调用方接手）。
+   */
+  const closeDynamic = useCallback((focus = true): void => {
     setDynamicOpen(false);
     setDynamicPageOpen(false);
-    setDynamicEditing(false);
+    setDynamicEditingId(undefined);
     const id = dynamicPageId.current;
     dynamicPageId.current = undefined;
     if (id !== undefined && props.pages?.top()?.id === id) props.pages.back();
-  }, [props.pages]);
+    const target = dynamicFocusTab.current;
+    dynamicFocusTab.current = undefined;
+    if (focus && target !== undefined) setTimeout(() => focusGroupTab(target), 0);
+  }, [focusGroupTab, props.pages]);
 
   const finishDynamic = useCallback((groupId: string, message: string, outcome?: DynamicOutcome): void => {
-    closeDynamic();
+    closeDynamic(false);
     autoRunSkipRef.current = groupId;
     chooseGroup(groupId);
     notify(message);
     if (outcome?.csvPath !== undefined) {
       notify(t('dynamic.csvSaved', { n: outcome.rowCount, path: outcome.csvPath }));
     }
+    setTimeout(() => focusGroupTab(groupId), 0);
     void store.refresh();
-  }, [chooseGroup, closeDynamic, notify, store, t]);
+  }, [chooseGroup, closeDynamic, focusGroupTab, notify, store, t]);
 
   /**
    * 打开动态分组表单。
@@ -1715,7 +1756,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 弹窗。只有自选一级页会拿到 `pages` —— 工作台窗口与 Vela 侧栏没有页面栈，
    * 压进去也看不见。
    */
-  const openDynamic = useCallback((editing: boolean): void => {
+  const openDynamic = useCallback((editing: boolean, groupId?: string): void => {
     /* Esc/系统返回退掉的页不会通知表面；下次打开前按栈顶核对一次。 */
     if (dynamicPageId.current !== undefined && props.pages?.top()?.id !== dynamicPageId.current) {
       dynamicPageId.current = undefined;
@@ -1723,7 +1764,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       setDynamicOpen(false);
     }
     const narrow = panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH;
-    const edit = editing ? dynamicInitialOf() : undefined;
+    const targetId = editing ? groupId ?? activeGroup : undefined;
+    const edit = targetId === undefined ? undefined : dynamicInitialOf(targetId);
+    dynamicFocusTab.current = targetId ?? activeGroup;
     if (narrow && props.pages !== undefined) {
       const face = {
         t,
@@ -1747,7 +1790,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         });
         setDynamicPageOpen(true);
         setDynamicOpen(true);
-        setDynamicEditing(editing);
+        setDynamicEditingId(targetId);
         return;
       } catch {
         clearDynamicPageFace(face);
@@ -1757,8 +1800,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     setDynamicPageOpen(false);
     setDynamicOpen(true);
-    setDynamicEditing(editing);
-  }, [closeDynamic, dynamicApi, dynamicInitialOf, finishDynamic, locale, panelWidth, props.pages, t]);
+    setDynamicEditingId(targetId);
+  }, [activeGroup, closeDynamic, dynamicApi, dynamicInitialOf, finishDynamic, locale, panelWidth, props.pages, t]);
 
   useEffect(() => () => { clearDynamicPageFace(dynamicFace.current); }, []);
 
@@ -2142,6 +2185,161 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const rowMenu = menu === null
     ? null
     : { x: menu.x, y: menu.y, actions: menuActions(menu.itemId) };
+
+  /** 页签菜单的目标：哨兵页签或一个分组。 */
+  const tabMenuTarget: GroupTabMenuTarget | undefined = tabMenu === null
+    ? undefined
+    : tabMenu.tabId === GROUP_ALL
+      ? { kind: 'all' }
+      : tabMenu.tabId === GROUP_POSITIONS
+        ? { kind: 'positions' }
+        : { kind: 'group', groupId: tabMenu.tabId };
+  const tabMenuItems = tabMenuTarget === undefined || document === undefined
+    ? []
+    : groupTabMenuEntries({
+      target: tabMenuTarget,
+      groups: document.groups,
+      items: document.items,
+      dynamicBusy: dynamicBusyId !== undefined,
+      locale,
+      t,
+    });
+  // 文档刷新把目标分组删掉时，菜单跟着消失（菜单项已经指向不存在的组）。
+  useEffect(() => {
+    if (tabMenu === null || document === undefined) return;
+    if (tabMenu.tabId === GROUP_ALL || tabMenu.tabId === GROUP_POSITIONS) return;
+    if (!document.groups.some((one) => one.id === tabMenu.tabId)) setTabMenu(null);
+  }, [document, tabMenu]);
+  const closeTabMenu = (): void => {
+    const id = tabMenu?.tabId;
+    setTabMenu(null);
+    // 让宿主的菜单关闭/焦点回收先跑完，再把焦点放回页签。
+    if (id !== undefined) setTimeout(() => focusGroupTab(id), 0);
+  };
+
+  /** 分组成员的行情；分享前补拉没用过的那部分。 */
+  const loadQuotesFor = useCallback(async (keys: readonly string[]): Promise<readonly WatchlistQuote[]> => {
+    const byKey = new Map((document?.items ?? []).map((item) => [quoteKeyOf(item), item]));
+    const targets = keys.flatMap((key) => {
+      const item = byKey.get(key);
+      return item === undefined ? [] : [{
+        venue: item.venue,
+        ticker: item.ticker,
+        ...(item.market === undefined ? {} : { market: item.market }),
+      }];
+    });
+    if (targets.length === 0) return [];
+    const result = await api.quotes(props.scope.kind === 'global' ? 'global' : 'workspace', targets);
+    return result.ok ? result.quotes : [];
+  }, [api, document, props.scope.kind]);
+
+  const shareGroupMarkdown = async (group: WatchlistGroup): Promise<void> => {
+    if (document === undefined) return;
+    const members = groupItemsOf(document.groups, document.items, group.id);
+    const keys = [...new Set(members.map((item) => quoteKeyOf(item)))];
+    const extra = keys.length === 0 ? [] : await loadQuotesFor(keys).catch(() => []);
+    const quotes = new Map([...state.quotes, ...extra.map((quote) => [quote.key, quote] as const)]);
+    const ok = await copyText(markdownOf(group, document.groups, document.items, quotes, t, locale, Date.now()));
+    notify(ok ? t('group.copied') : t('group.copyFailed'));
+  };
+
+  /** 菜单动作。modal 类动作把焦点交给弹窗，其余动作结束后回页签。 */
+  const runTabMenuAction = (action: string): void => {
+    const state = tabMenu;
+    setTabMenu(null);
+    if (state === null) return;
+    if (action === GROUP_TAB_ACTION.manage) { setManagerOpen(true); return; }
+    if (action === GROUP_TAB_ACTION.createGroup) { setGroupCreateOpen(true); return; }
+    if (action === GROUP_TAB_ACTION.createDynamic) { openDynamic(false); return; }
+    if (action === GROUP_TAB_ACTION.importJson) { void importDocument(); return; }
+    const group = state.tabId === GROUP_ALL || state.tabId === GROUP_POSITIONS
+      ? undefined
+      : groups.find((one) => one.id === state.tabId);
+    if (group === undefined) return;
+    if (action === GROUP_TAB_ACTION.rename) { setRenameGroupId(group.id); return; }
+    if (action === GROUP_TAB_ACTION.delete) { setDeleteGroupId(group.id); return; }
+    if (action === GROUP_TAB_ACTION.shareMarkdown) {
+      void shareGroupMarkdown(group).catch(() => undefined).finally(() => focusGroupTab(group.id));
+      return;
+    }
+    if (action === GROUP_TAB_ACTION.shareImage) { setShareImageGroupId(group.id); return; }
+    if (action === GROUP_TAB_ACTION.dynamicRefresh) {
+      void runGroupDynamic(group, { persistResult: true, feedback: 'toast' });
+      focusGroupTab(group.id);
+      return;
+    }
+    if (action === GROUP_TAB_ACTION.dynamicEdit) { openDynamic(true, group.id); return; }
+    if (action === GROUP_TAB_ACTION.moveUp || action === GROUP_TAB_ACTION.moveDown) {
+      const delta = action === GROUP_TAB_ACTION.moveUp ? -1 : 1;
+      void store.patch((current) => {
+        const next = moveGroupAmongSiblings(current.groups, group.id, delta);
+        return next === undefined ? undefined : { groups: next };
+      }).then((ok) => {
+        if (!ok) notify(t('group.actionFailed'));
+        focusGroupTab(group.id);
+      });
+      return;
+    }
+    if (action.startsWith(GROUP_COLOR_ACTION_PREFIX)) {
+      const color = GROUP_COLORS.find((one) => one.id === action.slice(GROUP_COLOR_ACTION_PREFIX.length));
+      if (color === undefined) return;
+      void store.patch((current) => ({
+        groups: current.groups.map((one) => (one.id === group.id ? { ...one, color: color.id } : one)),
+      })).then((ok) => {
+        if (!ok) notify(t('group.actionFailed'));
+        focusGroupTab(group.id);
+      });
+    }
+  };
+
+  const renameTarget = renameGroupId === null
+    ? undefined
+    : groups.find((one) => one.id === renameGroupId);
+  const deleteTarget = ((): {
+    readonly group: WatchlistGroup;
+    readonly childCount: number;
+    readonly memberCount: number;
+    readonly fallback: string;
+    readonly activeInTree: boolean;
+  } | undefined => {
+    if (deleteGroupId === null || document === undefined) return undefined;
+    const group = document.groups.find((one) => one.id === deleteGroupId);
+    if (group === undefined) return undefined;
+    const subtree = groupSubtreeIds(document.groups, group.id);
+    return {
+      group,
+      childCount: subtree.size - 1,
+      memberCount: groupMemberCount(document.groups, document.items, group.id),
+      fallback: groupFallbackAfterDelete(document.groups, group.id),
+      activeInTree: subtree.has(activeGroup),
+    };
+  })();
+  const shareTarget = shareImageGroupId === null || document === undefined
+    ? undefined
+    : document.groups.find((one) => one.id === shareImageGroupId);
+
+  const cancelGroupDelete = (): void => {
+    const target = deleteTarget;
+    setDeleteGroupId(null);
+    if (target !== undefined) setTimeout(() => focusGroupTab(target.group.id), 0);
+  };
+  const confirmGroupDelete = (): void => {
+    const target = deleteTarget;
+    if (target === undefined) return;
+    void store.patch((current) => {
+      const next = deleteGroupTree(current.groups, current.items, target.group.id);
+      return next === undefined ? undefined : { groups: next.groups, items: next.items };
+    }).then((ok) => {
+      setDeleteGroupId(null);
+      if (!ok) {
+        notify(t('group.actionFailed'));
+        focusGroupTab(target.group.id);
+        return;
+      }
+      if (target.activeInTree) setGroupId(target.fallback);
+      setTimeout(() => focusGroupTab(target.activeInTree ? target.fallback : activeGroup), 0);
+    });
+  };
 
   /** 表头点击:同一个列再点一次换方向,换列按该列的默认方向。 */
   const handleSort = (key: string): void => {
@@ -2592,9 +2790,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     type: 'button',
     className: 'dsh-invest-watchlist-dynamic-inline-refresh',
     'data-testid': 'dynamic-refresh',
-    disabled: dynamicBusy,
+    disabled: dynamicBusyId !== undefined,
     onClick: () => { void refreshDynamic(); },
-  }, dynamicBusy ? t('dynamic.refreshing') : t('dynamic.refresh')));
+  }, dynamicBusyId === activeGroup ? t('dynamic.refreshing') : t('dynamic.refresh')));
 
   const addGroupId = addTargetGroup();
   const addExisting = new Set(
@@ -2819,47 +3017,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     className: 'dsh-invest-watchlist-group-tabs',
     'data-testid': 'group-tabs',
   },
-  createElement('div', {
-    className: 'dsh-invest-watchlist-group-tabs-scroll',
-    role: 'tablist',
-    'aria-label': t('surface.groups'),
-  },
-  groups.length !== 1
-    ? createElement('button', {
-      type: 'button',
-      role: 'tab',
-      'aria-selected': activeGroup === GROUP_ALL,
-      className: `dsh-invest-watchlist-group-tab${activeGroup === GROUP_ALL ? ' is-active' : ''}`,
-      'data-testid': 'group-tab-all',
-      'data-group-id': GROUP_ALL,
-      title: t('group.all'),
-      onClick: () => chooseGroup(GROUP_ALL),
+  createElement(GroupTabStrip, {
+    t,
+    groups,
+    activeGroup,
+    positions: positionsSource !== undefined,
+    ...(tabMenu === null ? {} : { menuTargetId: tabMenu.tabId }),
+    menuEnabled: document !== undefined,
+    onSelect: chooseGroup,
+    onOpenMenu: (id: string, point: { readonly x: number; readonly y: number }, keyboard: boolean) => {
+      if (document === undefined) return;
+      setTabMenu({ tabId: id, point, keyboard });
     },
-    createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, t('group.all')))
-    : null,
-  positionsSource === undefined ? null : createElement('button', {
-    type: 'button',
-    role: 'tab',
-    'aria-selected': positionsMode,
-    className: `dsh-invest-watchlist-group-tab is-positions${positionsMode ? ' is-active' : ''}`,
-    'data-testid': 'group-tab-positions',
-    'data-group-id': GROUP_POSITIONS,
-    title: t('group.positions'),
-    onClick: () => chooseGroup(GROUP_POSITIONS),
-  },
-  createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, t('group.positions'))),
-  ...groupOptions(orderedGroups).map((option) => createElement('button', {
-    key: option.id,
-    type: 'button',
-    role: 'tab',
-    'aria-selected': activeGroup === option.id,
-    className: `dsh-invest-watchlist-group-tab${activeGroup === option.id ? ' is-active' : ''}${option.dynamic ? ' is-dynamic' : ''}`,
-    'data-testid': `group-tab-${option.id}`,
-    'data-group-id': option.id,
-    title: option.label,
-    onClick: () => chooseGroup(option.id),
-  },
-  createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, option.label)))),
+  }),
   createElement('div', { className: 'dsh-invest-watchlist-group-tabs-end' },
     createElement('button', {
       type: 'button',
@@ -3054,20 +3224,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       quotes: state.quotes,
       t,
       locale,
-      loadQuotes: async (keys: readonly string[]) => {
-        const byKey = new Map((document?.items ?? []).map((item) => [quoteKeyOf(item), item]));
-        const targets = keys.flatMap((key) => {
-          const item = byKey.get(key);
-          return item === undefined ? [] : [{
-            venue: item.venue,
-            ticker: item.ticker,
-            ...(item.market === undefined ? {} : { market: item.market }),
-          }];
-        });
-        if (targets.length === 0) return [];
-        const result = await api.quotes(props.scope.kind === 'global' ? 'global' : 'workspace', targets);
-        return result.ok ? result.quotes : [];
-      },
+      loadQuotes: loadQuotesFor,
       onPatch: (patch) => { void store.patch(patch); },
       onDeleted: (id: string) => { if (viewGroupIds(groups, id).has(groupId)) setGroupId(GROUP_ALL); },
       onNotify: (message) => { notify(message); },
@@ -3208,11 +3365,28 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       },
       onClose: () => { setMenu(null); focusGrid(); },
     }),
+  tabMenu === null || tabMenuItems.length === 0
+    ? null
+    : createElement(Menu, {
+      open: true,
+      anchor: null,
+      portal: true,
+      autoFocus: tabMenu.keyboard,
+      contextual: true,
+      anchorPoint: tabMenu.point,
+      items: tabMenuItems,
+      compact: prefs.density === 'compact',
+      listClassName: 'dsh-invest-watchlist-groupmenu',
+      returnFocus: () => groupTabNode(tabMenu.tabId),
+      onSelect: runTabMenuAction,
+      onClose: closeTabMenu,
+    }),
   groupCreateOpen
     ? createElement(GroupDialog, {
       t,
       onClose: () => setGroupCreateOpen(false),
-      onCreate: (name) => {
+      existingNames: groups,
+      onSubmit: (name) => {
         setGroupCreateOpen(false);
         void store.createGroup(name).then((id) => {
           if (id !== undefined) chooseGroup(id);
@@ -3220,6 +3394,81 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       },
     })
     : null,
+  renameTarget === undefined
+    ? null
+    : createElement(GroupDialog, {
+      t,
+      mode: 'rename',
+      initialName: renameTarget.name,
+      existingNames: groups,
+      exceptId: renameTarget.id,
+      onClose: () => {
+        const id = renameTarget.id;
+        setRenameGroupId(null);
+        setTimeout(() => focusGroupTab(id), 0);
+      },
+      onSubmit: (name: string) => {
+        const id = renameTarget.id;
+        setRenameGroupId(null);
+        void store.patch((current) => {
+          const outcome = renameGroup(current.groups, id, name);
+          return outcome.ok ? { groups: outcome.groups } : undefined;
+        }).then((ok) => {
+          if (!ok) notify(t('group.actionFailed'));
+          setTimeout(() => focusGroupTab(id), 0);
+        });
+      },
+    }),
+  deleteTarget === undefined
+    ? null
+    : createElement(Modal, {
+      open: true,
+      title: t('group.delete'),
+      closeLabel: t('surface.close'),
+      onClose: cancelGroupDelete,
+      className: 'dsh-invest-watchlist-group-dialog',
+      footer: createElement(Fragment, null,
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-watchlist-button',
+          onClick: cancelGroupDelete,
+        }, t('group.cancel')),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-watchlist-button is-danger',
+          'data-testid': 'group-delete-confirm',
+          onClick: confirmGroupDelete,
+        }, t('group.deleteAction'))),
+    },
+    createElement('p', { className: 'dsh-invest-watchlist-group-dialog-text' },
+      deleteTarget.childCount > 0
+        ? t('group.deleteTreeConfirm', {
+          name: deleteTarget.group.name,
+          g: deleteTarget.childCount,
+          n: deleteTarget.memberCount,
+        })
+        : t('group.deleteConfirm', {
+          name: deleteTarget.group.name,
+          n: deleteTarget.memberCount,
+        }))),
+  shareTarget === undefined || document === undefined
+    ? null
+    : createElement(GroupShareImage, {
+      group: shareTarget,
+      groups: document.groups,
+      items: document.items,
+      quotes: state.quotes,
+      t,
+      locale,
+      now: Date.now(),
+      loadQuotes: loadQuotesFor,
+      takeFocus: true,
+      onClose: () => {
+        const id = shareTarget.id;
+        setShareImageGroupId(null);
+        setTimeout(() => focusGroupTab(id), 0);
+      },
+    }),
   dynamicOpen && !dynamicPageOpen
     ? createElement(DynamicGroupDialog, {
       t,

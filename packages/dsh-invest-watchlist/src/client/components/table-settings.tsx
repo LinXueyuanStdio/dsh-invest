@@ -38,6 +38,7 @@ import {
   type ResolvedColumn,
 } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
+import { groupNameTaken } from '../group-ops.ts';
 import { categoryOfColumn, type ColumnCategory } from '../column-category.ts';
 import { byOrderThenName } from '../query.ts';
 import type { WatchlistSettings, WatchlistSettingsStore } from '../settings.ts';
@@ -234,6 +235,10 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const [tab, setTab] = useState<Tab>('columns');
   const [q, setQ] = useState('');
   const [groupDraft, setGroupDraft] = useState('');
+  const groupDraftTaken = groupDraft.trim() !== '' && groupNameTaken(
+    [...(props.document?.groups ?? [])],
+    groupDraft,
+  );
   const [dragId, setDragId] = useState<string | null>(null);
   /** 正在编辑的 AI 列;`{}` 表示新建。 */
   const [aiEditor, setAiEditor] = useState<{ readonly column?: WatchlistAiColumn } | null>(null);
@@ -897,6 +902,7 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           value: groupDraft,
           placeholder: t('group.namePlaceholder'),
           'aria-label': t('group.namePlaceholder'),
+          'aria-invalid': groupDraftTaken ? 'true' : undefined,
           'data-testid': 'settings-new-group-name',
           onChange: (event: { target: { value: string } }) => setGroupDraft(event.target.value),
         }),
@@ -904,13 +910,20 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           type: 'button',
           className: 'dsh-invest-watchlist-button',
           'data-testid': 'settings-create-group',
+          disabled: groupDraftTaken,
           onClick: () => {
             const name = groupDraft.trim();
-            if (name === '') return;
+            if (name === '' || groupNameTaken(groups, name)) return;
             props.onCreateGroup(name);
             setGroupDraft('');
           },
-        }, t('group.new')))));
+        }, t('group.new'))),
+      groupDraftTaken
+        ? createElement('p', {
+          className: 'dsh-invest-watchlist-settings-hint is-error',
+          role: 'alert',
+        }, t('group.nameTaken'))
+        : null));
 
   const aiEditorPane = aiEditor === null || props.ai === undefined ? null : createElement(AiColumnEditor, {
     t,

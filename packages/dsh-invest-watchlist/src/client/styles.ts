@@ -1445,6 +1445,10 @@ const CSS = `
   font-size: 11px;
 }
 
+.dsh-invest-watchlist-settings-hint.is-error {
+  color: var(--dsw-alias-state-error-primary, #f6465d);
+}
+
 .dsh-invest-watchlist-settings-toggle small {
   display: block;
   margin-top: 2px;
@@ -2871,6 +2875,12 @@ const CSS = `
   color: var(--wl-accent);
 }
 
+/* 右键菜单打开时指向的页签：与选中态的下划线区分，只说明菜单作用于谁。 */
+.dsh-invest-watchlist-group-tab[data-tab-menu-target='true'] {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+}
+
 .dsh-invest-watchlist-group-tabs-end {
   display: flex;
   align-items: center;
@@ -2884,6 +2894,21 @@ const CSS = `
 .dsh-invest-watchlist-group-tabs-end .dsh-invest-watchlist-icon-button {
   width: 24px;
   height: 24px;
+}
+
+/* 颜色子菜单的色点：当前色在点里画勾。 */
+.dsh-invest-watchlist-colordot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.dsh-invest-watchlist-groupmenu {
+  min-width: 180px;
 }
 
 .dsh-invest-watchlist-group-add {
@@ -2907,10 +2932,23 @@ const CSS = `
 .dsh-invest-watchlist-group-tabs-end {
   position: relative;
 }
-/* 新建分组:宿主 Modal 卡片。 */
+/* 新建 / 重命名分组:宿主 Modal 卡片。 */
 .dsh-invest-watchlist-group-dialog {
   width: min(420px, 100%);
   color: var(--wl-text);
+}
+
+.dsh-invest-watchlist-group-dialog-text {
+  margin: 0;
+  color: var(--wl-text-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.dsh-invest-watchlist-group-dialog-error {
+  margin: 6px 0 0;
+  color: var(--dsw-alias-state-error-primary, #f6465d);
+  font-size: 12px;
 }
 
 .dsh-invest-watchlist-group-dialog-field {
@@ -2966,6 +3004,10 @@ const CSS = `
 
   /* 行菜单是宿主的 Menu:行高 34px,触屏上补到 40px。 */
   .dsh-invest-watchlist-rowmenu [role='menuitem'] {
+    min-height: 40px;
+  }
+
+  .dsh-invest-watchlist-groupmenu [role='menuitem'] {
     min-height: 40px;
   }
 

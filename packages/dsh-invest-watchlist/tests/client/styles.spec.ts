@@ -42,6 +42,7 @@ describe('样式表', () => {
     expect(coarse).toMatch(/\.dsh-invest-watchlist-group-tabs \{[^}]*height: 44px/);
     // 行菜单是宿主的 Menu(行高 34px),触屏上补到 40px。
     expect(coarse).toMatch(/\.dsh-invest-watchlist-rowmenu \[role='menuitem'\] \{[^}]*min-height: 40px/);
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-groupmenu \[role='menuitem'\] \{\s*min-height: 40px;/);
   });
 
   it('分组 tablist 比工具栏高一档,组名有截断上限', () => {
