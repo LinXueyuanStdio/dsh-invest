@@ -12976,6 +12976,9 @@ const CSS = `
   flex: none;
   display: grid;
   place-items: center;
+  /* 宿主按钮重置带 1px 6px 内边距：16px 的框里内容区只剩 4px，12px 的 × 会溢出并贴右，
+     悬停底色就和图标不同心了。 */
+  padding: 0;
   width: 16px;
   height: 16px;
   border: 0;

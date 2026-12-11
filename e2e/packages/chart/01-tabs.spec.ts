@@ -40,6 +40,24 @@ test.describe('US 图表标签页', () => {
     await page.waitForTimeout(1_500);
     await page.screenshot({ path: testInfo.outputPath('charts-tabs.png'), fullPage: true });
 
+    /*
+     * × 的悬停底色和图标必须同心：宿主的按钮重置带 1px 6px 内边距，16px 的框里
+     * 内容区只剩 4px，12px 的图标会溢出并贴右，看起来像没对齐。
+     */
+    const closeOffsets = await page.evaluate(() => (
+      [...document.querySelectorAll<HTMLElement>('.dsh-invest-chart-tab-close')].map((button) => {
+        const icon = button.querySelector('svg')!;
+        const box = button.getBoundingClientRect();
+        const glyph = icon.getBoundingClientRect();
+        return Math.max(
+          Math.abs((box.x + box.width / 2) - (glyph.x + glyph.width / 2)),
+          Math.abs((box.y + box.height / 2) - (glyph.y + glyph.height / 2)),
+        );
+      })
+    ));
+    expect(closeOffsets.length).toBeGreaterThan(0);
+    expect(closeOffsets.every((offset) => offset <= 0.5)).toBe(true);
+
     // 新建：多一个 tab，且它成为当前。
     await page.locator('.dsh-invest-chart-tabs-new').click();
     await expect(tabs(page)).toHaveCount(before + 1, { timeout: 20_000 });
