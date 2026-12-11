@@ -21,7 +21,7 @@
 /** 文档版本;形状不兼容时 +1。 */
 export const CANVAS_DOC_VERSION = 1;
 
-/** 一个画布最多多少张卡 / 多少条线。超过它一定不是手画的,而是脚本失控。 */
+/** 一个画布最多多少张卡 / 多少条线。超过它只可能是脚本失控。 */
 export const CANVAS_MAX_CARDS = 200;
 export const CANVAS_MAX_EDGES = 400;
 
@@ -230,7 +230,7 @@ function sideOf(value: unknown, what: string, fallback: CanvasSide): CanvasSide 
   throw new CanvasShapeError('bad-args', `${what} 只允许 ${SIDES.join(' / ')}`);
 }
 
-/** 订阅的形状(与首页的 dataset 引用同构)。 */
+/** 订阅的形状,与首页的 dataset 引用一致。 */
 export function normalizeSubscription(value: unknown, what = '订阅'): CanvasSubscription | undefined {
   if (value === undefined || value === null) return undefined;
   if (!isPlainObject(value)) throw new CanvasShapeError('bad-args', `${what} 必须是对象`);
@@ -339,7 +339,7 @@ export function topZ(doc: Pick<CanvasDocument, 'cards'>): number {
 /**
  * 新卡的默认位置:接在现有内容的右侧,与最上面一张卡对齐。
  *
- * agent 省略 x/y 时不能落到 (0,0) 压住已有卡片(参照实现也会把重叠的新节点向右顺延)。
+ * agent 省略 x/y 时不能落到 (0,0) 压住已有卡片(既有实现也会把重叠的新节点向右顺延)。
  * @param doc - 当前文档。
  * @param size - 新卡尺寸。
  * @returns 画布坐标。

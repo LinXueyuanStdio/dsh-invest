@@ -1612,7 +1612,7 @@ const CSS = `
  *
  * 层叠顺序刻意不用 z-index:数组序即层叠序,而渲染顺序就是数组序,
  * 所以 DOM 顺序已经把顺序表达完了。逐窗口分配 z-index 会在第 10 个窗口开始循环出错
- * (那正是参照项目踩过的坑)。
+ * (那正是既有实现踩过的坑)。
  *
  * 指针事件的取舍:层本身 pointer-events: none(它是宿主的 click-through 浮层,
  * 空白处不该吃事件),窗口自己 auto;拖动则一律用 window 级监听而不是在元素上
@@ -6063,7 +6063,7 @@ const CSS = `
     grid-template-columns: 84px minmax(0, 1fr);
   }
 
-  /* 端点/模板这类长串不能再 nowrap:窄屏上被撑出去的不是它自己,是整页。 */
+  /* 端点/模板这类长串不能再 nowrap:窄屏上会把整页撑出去。 */
   .dsh-invest-dialog-provider-code {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -6766,7 +6766,7 @@ const CSS = `
   overflow-x: auto;
 }
 
-/* 持仓七列:Side 是方向标签,空头用错误色(不是「亏损」,是「反向敞口」)。 */
+/* 持仓七列:Side 是方向标签,空头用错误色(表示「反向敞口」)。 */
 .dsh-invest-position-table td {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -10283,7 +10283,7 @@ const CSS = `
 }
 
 /*
- * 列表的 640px 是「宽面板下别把列挤扁」的下限;详情卡片比列表窄,照搬它会让
+ * 列表的 640px 是「宽面板下别把列挤扁」的下限;详情卡片比列表窄,沿用同一尺寸会让
  * wrap 一开屏就横向滚动,把 PnL 顶到裁切边上。详情表的列宽由内容(nowrap)决定,
  * 窄档丢列后自然收得下。
  */

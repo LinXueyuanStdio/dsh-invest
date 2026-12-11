@@ -193,7 +193,7 @@ function ApprovalAftermath({ row, approval, t, mode }: ChatRowViewProps & { read
   );
 }
 
-/** 操作者动作：不是自然语言气泡，是 Telegram 行里的一张窄卡。 */
+/** 操作者动作：Telegram 行里的一张窄卡。 */
 function ChatOperator({ row, t, mode, operatorTarget }: ChatRowViewProps & { readonly operatorTarget?: string }): ReactElement {
   const target = operatorTarget ?? (() => {
     const fields = row.fields ?? [];

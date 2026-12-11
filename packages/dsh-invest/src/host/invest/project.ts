@@ -171,7 +171,7 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
   /*
    * 旧 `Venue` 没有 adjust 轴：它拿到什么就画什么。所以投影挑 manifest 的默认值 ——
    * 有 `'none'` 就用它（未复权是旧行为），否则用声明的第一档（东财这类只有 qfq 的
-   * 源）。真正的「按查询选复权」由 Router 的 `SeriesKey.adjust` 承担，等 M2 接上。
+   * 源）。实际的「按查询选复权」由 Router 的 `SeriesKey.adjust` 承担，等 M2 接上。
    */
   const adjust: Adjust = historyEnabled && history !== undefined
     ? (history.caps.adjust.includes('none') ? 'none' : (history.caps.adjust[0] ?? 'none'))

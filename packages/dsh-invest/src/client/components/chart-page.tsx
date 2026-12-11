@@ -1610,7 +1610,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              * 页面自己的 `retry()` 走 `setMarket({data: []})`,Vela 会补发一个
              * **市场没变**的 `market:changed`。那种事件不能落盘:降级启动(读失败 →
              * 默认文档)时点重试,它会把默认的 `BINANCE:BTCUSDT` 写成文档内容,盖掉
-             * 真正的那份。所以只有"确实换了市场"才提交。
+             * 实际的那份。所以只有"确实换了市场"才提交。
              */
             if (sameInstrument(previous.instrument, identity) && previous.timeframe === timeframe) return;
             /*

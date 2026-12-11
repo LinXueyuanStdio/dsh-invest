@@ -88,7 +88,7 @@ describe('selectedMarketOf / venueMarketOf', () => {
   });
 
   it('默认市场是 spot 时 family 就是 spot —— marketType 不参与', () => {
-    // 合并 venue 的粗 marketType 可能写着 spot,真正的市场轴在 markets/defaultMarket。
+    // 合并 venue 的粗 marketType 可能写着 spot,实际的市场轴在 markets/defaultMarket。
     const markets = [{ family: 'spot' as const }, { family: 'perp' as const, contract: { margin: 'linear' as const, settle: 'USDT' } }];
     expect(venueMarketOf({ markets, defaultMarket: 'spot' })).toEqual({ family: 'spot' });
     expect(venueMarketOf({ markets, defaultMarket: 'linear-usdt' }))

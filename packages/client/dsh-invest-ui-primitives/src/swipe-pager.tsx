@@ -179,8 +179,8 @@ export function SwipePager(props: SwipePagerProps): ReactElement {
   const lastWheelAt = useRef(0);
   /*
    * 一次手势只翻一页。触控板松手后的惯性事件会持续几百毫秒(比任何冷却都长),
-   * 冷却一过它们就会把位移重新攒够,表现是「滑一下跳两页」。所以判据不是时间,
-   * 而是「这次手势已经用掉了」—— 只有停顿出一次手势之后才重新上膛。
+   * 冷却一过它们就会把位移重新攒够,表现是「滑一下跳两页」。所以判据是「这次手势
+   * 已经用掉了」—— 只有停顿出一次手势之后才重新上膛。
    */
   const wheelArmed = useRef(true);
   /*

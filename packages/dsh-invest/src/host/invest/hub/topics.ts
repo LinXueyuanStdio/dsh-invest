@@ -113,7 +113,7 @@ interface Topic {
   last: unknown;
   readonly entries: Set<Entry>;
   dropped: number;
-  /** `publish` 先于订阅建账：第一个订阅者带来真正的 spec（delivery 等）。 */
+  /** `publish` 先于订阅建账：第一个订阅者带来实际的 spec（delivery 等）。 */
   synthetic: boolean;
   cancelFlush?: () => void;
   /** 1→0 之后的清理定时器；有订阅者回来就取消。 */

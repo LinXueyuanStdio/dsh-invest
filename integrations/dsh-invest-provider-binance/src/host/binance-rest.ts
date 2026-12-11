@@ -2,7 +2,7 @@
  * Binance REST 的公共部分:签名、凭据解析、数字/行的宽松读取、交易对过滤器。
  *
  * 现货(`/api/v3`)与 USDⓈ-M 永续(`/fapi/v1`)的协议在**这四件事**上完全一致,
- * 差异只在路径、过滤器拼写与订单响应字段。把这些复制两份的代价不是行数,而是
+ * 差异只在路径、过滤器拼写与订单响应字段。把这些复制两份的代价是
  * **签名/精度/错误映射会各自漂移** —— 一边修了,另一边还是旧的。两个执行器因此
  * 共用这一层,各自只保留市场特有的映射。
  *
@@ -270,7 +270,7 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
   /**
    * 本机时钟与交易所的偏差(按 origin 缓存)。
    *
-   * Binance 用 `timestamp + recvWindow` 拒签:-1021 不是密钥错,而是本机时钟偏了
+   * Binance 用 `timestamp + recvWindow` 拒签:-1021 的成因是本机时钟偏了
    * 几秒。把 -1021 当权限错误会让一次本来能成功的 probe 看起来像密钥坏了。
    */
   const timeOffsets = new Map<string, { offset: number; at: number }>();

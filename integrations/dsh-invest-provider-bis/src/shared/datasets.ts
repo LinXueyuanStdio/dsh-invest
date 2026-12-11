@@ -29,7 +29,7 @@ export const USER_AGENT = 'dsh-invest-provider-bis/0.1 (+https://github.com/LinX
  * 区域代码白名单。
  *
  * 不是纯 ISO 3166：`XM` 是欧元区（BIS 自己的聚合码），所以只按形状校验，
- * 真正的取值由上游回答（不认识就 404）。
+ * 实际取值由上游回答（不认识就 404）。
  */
 export const AREA_PATTERN = /^[A-Z]{2,3}$/;
 

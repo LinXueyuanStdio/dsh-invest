@@ -250,7 +250,7 @@ export interface InjectView {
 
 export type ClockScheduleKind = 'every' | 'cron' | 'rrule';
 
-/** 调度参数；详情弹层要显示具体周期/表达式，而不只是 kind。 */
+/** 调度参数；详情弹层要显示具体周期/表达式，不能只给 kind。 */
 export type ClockScheduleView =
   | { readonly kind: 'every'; readonly everyMs: number }
   | { readonly kind: 'cron'; readonly expression: string; readonly timeZone: string }

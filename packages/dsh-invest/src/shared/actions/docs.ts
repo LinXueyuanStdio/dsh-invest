@@ -12,7 +12,7 @@
 export interface ActionDoc {
   /** 成功结果的形状（JSON Schema 片段）。 */
   readonly returns?: Readonly<Record<string, unknown>>;
-  /** 一条可直接照抄的参数示例。 */
+  /** 一条可直接套用的参数示例。 */
   readonly examples?: readonly unknown[];
   /** 常伴随这个动作出现的失败码。 */
   readonly errors?: readonly string[];

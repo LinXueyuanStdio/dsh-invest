@@ -2,7 +2,7 @@
  * 浏览器侧的 W3C `traceparent`。
  *
  * 不引 OTel:浏览器半只需要给发往本插件路由的请求带一个 trace id,让 host 侧的
- * span 能接在这条链上。真正的 span 在 host/provider 侧由 OTel SDK 创建。
+ * span 能接在这条链上。span 在 host/provider 侧由 OTel SDK 创建。
  *
  * 只对**同源**且路径属于本插件的请求注入(`/dsh-invest*`),不碰宿主的其它请求;
  * 已经有 `traceparent` 的请求原样保留(上游可能已经给了)。

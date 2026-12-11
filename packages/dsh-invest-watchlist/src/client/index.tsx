@@ -390,8 +390,8 @@ export function apply(ctx: ClientCtx): void {
 
   // 命令与快捷键:缺了页面与主表照常工作。
   /*
-   * `/watchlist`:真正的输入框命令注册表是 `commandUi`(不是 host 的 `commands`,
-   * 后者管人类命令的执行与结果文本)。保留 `commands` 那条是给旧部署的降级 ——
+   * `/watchlist`:输入框命令注册表是 `commandUi`;host 的 `commands` 管人类命令的
+   * 执行与结果文本,是另一条。保留 `commands` 那条是给旧部署的降级 ——
    * 两个都缺席时只是少一个入口。
    */
   ctx.inject(['commandUi'], (injected) => {

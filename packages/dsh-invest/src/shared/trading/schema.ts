@@ -187,7 +187,7 @@ function parseRiskRuleConfig(value: unknown): Parsed<import('./types.ts').RiskRu
 /**
  * 规整对账策略配置。
  *
- * 只认已知字段：未知 target 丢掉而不是照抄，避免界面上「选了后台会话」
+ * 只认已知字段：未知 target 丢掉、不做透传，避免界面上「选了后台会话」
  * 却因为一个拼写错误退化成当前会话。
  */
 function normalizeReconcilePolicyConfig(value: unknown): import('./types.ts').ReconcilePolicyConfig | undefined {

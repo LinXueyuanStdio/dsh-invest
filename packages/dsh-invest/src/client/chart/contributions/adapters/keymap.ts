@@ -2,8 +2,7 @@
  * 键盘快捷键适配器。
  *
  * Vela 的 keymap 调 `when()` **不带参数**、`run(ev: KeyboardEvent)`，而且要求描述符
- * 带 `label`。所以这里的 api 不来自 keymap 的 ctx（那会是一个所有字段都 undefined
- * 的假对象），而是由总控用 workspace 的 context 构造。
+ * 带 `label`。所以这里的 api 由总控用 workspace 的 context 构造；keymap 的 ctx 是一个所有字段都 undefined 的假对象。
  *
  * @module dsh-invest/client/chart/contributions/adapters/keymap
  */

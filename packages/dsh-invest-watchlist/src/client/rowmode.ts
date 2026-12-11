@@ -21,7 +21,7 @@ export type RowMode = 'normal' | 'aggregated';
 /**
  * 分组方式。
  *
- * `section` / `sector` 是参照产品里的两个分组项,但当前 provider 没有任何板块/
+ * `section` / `sector` 是既有产品里的两个分组项,但当前 provider 没有任何板块/
  * 行业元数据 —— 它们只会落到同一个诚实的「未分类」桶,不伪造分类。
  */
 export type GroupMode = 'none' | 'section' | 'asset' | 'venue' | 'market' | 'sector' | 'manual';

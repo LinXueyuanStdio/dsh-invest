@@ -342,7 +342,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   };
 
   /**
-   * 真正的投递。source 已经停了就不再写 `last`：provider 撤销后迟到的 emit 不该
+   * 实际投递。source 已经停了就不再写 `last`：provider 撤销后迟到的 emit 不该
    * 让一个已删除的 topic 重新长出来。
    *
    * 投完顺手对一次 sink 账：一次抛错的扇出会让 pool 摘掉最后的 sink，而那一刻

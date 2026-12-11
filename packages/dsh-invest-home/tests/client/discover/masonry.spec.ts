@@ -134,7 +134,7 @@ describe('masonry 样式', () => {
 
     const wide = HOME_CSS.slice(HOME_CSS.indexOf('@container (min-width: 520px)'));
     expect(wide).toMatch(/\.dsh-invest-home-masonry\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
-    // span 2 只写在宽容器的规则里:窄容器不靠覆盖,而是从没有这个规则。
+    // span 2 只写在宽容器的规则里:窄容器没有这条规则,不需要覆盖。
     expect(wide).toMatch(/\.dsh-invest-home-masonry-item\[data-span='2'\]\s*\{[^}]*grid-column:\s*span 2/);
     expect(narrow).not.toContain(".dsh-invest-home-masonry-item[data-span='2']");
   });

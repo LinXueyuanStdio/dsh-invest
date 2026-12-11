@@ -170,7 +170,7 @@ export function workspaceOf(globals: GlobalFlags, io: IO): string {
  * 所有失败的唯一出口。
  *
  * 文本模式一行人话；`--json` 一个机器可读信封。连接层的失败（没有宿主、连不上、
- * 令牌不对）恰恰是脚本最常遇到的一类，把信封只留给 wire 失败会让 `--json` 在最
+ * 令牌不对）正是脚本最常遇到的一类，把信封只留给 wire 失败会让 `--json` 在最
  * 需要它的时候不可解析。
  *
  * 信封里的 `code`：wire 失败保留宿主给的字符串码（`options.code`），其余用退出码

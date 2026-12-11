@@ -84,8 +84,7 @@ function isTimestamp(value: unknown): value is number {
 }
 
 /*
- * 每一层的合法键集合。**加字段必须同时改这里与文件 `version`** —— 未知字段不是
- * 「向前兼容」，而是旧代码会把新字段静默抹掉。
+ * 每一层的合法键集合。**加字段必须同时改这里与文件 `version`** —— 旧代码会把未知字段静默抹掉。
  */
 const FILE_KEYS: ReadonlySet<string> = new Set(['version', 'revision', 'items']);
 const ITEM_KEYS: ReadonlySet<string> = new Set(['status', 'finishedAt', 'detail']);

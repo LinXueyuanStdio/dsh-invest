@@ -14,7 +14,7 @@
  *   信封只负责「放哪儿」，不负责「长什么样」。
  *
  * attempt 例外：它是 append-only 日志，17k 行、每次追加重写整份 JSON 不划算，所以
- * 落成真正的行（`event` 表），见 {@link StateDb.events}。
+ * 落成实际的行（`event` 表），见 {@link StateDb.events}。
  *
  * @module dsh-invest/host/lake/state
  */

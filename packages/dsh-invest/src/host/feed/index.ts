@@ -280,7 +280,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 /**
- * 连接层失败的原文 + 真正的 errno。
+ * 连接层失败的原文 + 实际的 errno。
  *
  * `fetch` 只把它压成 `fetch failed`,原因(`UND_ERR_SOCKET` / `ECONNRESET`)在
  * `cause.code` 上。原文必须保留:湖与驱动按消息里的 `fetch failed` / `ECONN`
@@ -465,7 +465,7 @@ export function createFetchJson(
         throw new FeedError('upstream-error', `上游请求超时(${timeoutMs}ms),请稍后重试。`);
       }
       /*
-       * 原文只有一句 `fetch failed`（真正的 errno 在 `cause.code` 里），面板上
+       * 原文只有一句 `fetch failed`（实际的 errno 在 `cause.code` 里），面板上
        * 既看不懂也没法判断该不该等 —— 保留原文（各驱动按它分类）再补上 errno。
        */
       throw new FeedError(

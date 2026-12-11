@@ -109,7 +109,7 @@ export const TURNOVER_PATH = '/appstock/app/newfqkline/get';
 /** 出站 UA（腾讯对没有 UA 的请求更容易风控）。 */
 export const USER_AGENT = 'dsh-invest-provider-tencent-finance/0.2.0 (+https://github.com/LinXueyuanStdio/dsh-invest)';
 
-/** 指数快照的轮询下限；交易时段参考插件是 5s。 */
+/** 指数快照的轮询下限；交易时段沿用 5s。 */
 export const INDEX_QUOTES_MIN_INTERVAL_MS = 5000;
 
 /**

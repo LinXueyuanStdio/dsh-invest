@@ -241,7 +241,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     if (applied.get(key) === signature) return;
     /*
      * 持仓模式先对齐：它要求「没有持仓也没有挂单」，而切保证金模式/杠杆的失败原因
-     * 与它重叠，先做约束最强的那一步，报错才指向真正的问题。
+     * 与它重叠，先做约束最强的那一步，报错才指向实际的问题。
      */
     if (positionMode !== undefined) {
       try {

@@ -57,7 +57,7 @@ test.describe('US-43 聊天页 header 的执行会话入口', () => {
 
     /*
      * `executor.create` 成功后宿主会推一条 view 请求，把会话页压进页面栈。
-     * 先退栈回到策略列表，这样后面的点击才是一次真正的「从入口打开」。
+     * 先退栈回到策略列表，这样后面的点击才是一次「从入口打开」。
      */
     const surface = page.locator(
       `[data-executor-session-page][data-executor-session-id="${executorSessionId!}"]`,

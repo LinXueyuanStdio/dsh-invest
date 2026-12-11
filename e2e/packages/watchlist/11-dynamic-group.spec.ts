@@ -115,7 +115,7 @@ test.describe('US-11 动态分组入口', () => {
       await expect(page.getByTestId('dynamic-create')).toBeInViewport();
       /*
        * Linux 的 Chrome 在 390 视口下会让字体/滚动条取整差出 1–4px；
-       * 真正的横向溢出（宽表、不换行的长文本）是几十像素的量级。
+       * 横向溢出（宽表、不换行的长文本）是几十像素的量级。
        */
       const overflowDelta = await scrollBody.evaluate((element) => element.scrollWidth - element.clientWidth);
       expect(overflowDelta).toBeLessThanOrEqual(4);

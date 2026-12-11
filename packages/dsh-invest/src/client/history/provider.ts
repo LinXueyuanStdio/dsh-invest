@@ -36,7 +36,7 @@ function isLivePatch(limit: number | undefined): boolean {
 /**
  * 给 provider 叠一层历史库。
  * @param venue - provider id（落键时小写）。
- * @param provider - 真正的数据源。
+ * @param provider - 实际的数据源。
  * @param options - 存储与时钟（测试注入）。
  * @returns 同形状的 provider。
  */

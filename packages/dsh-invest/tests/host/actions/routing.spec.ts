@@ -1317,7 +1317,7 @@ describe('按会话路由(P0a)', () => {
     a.receive({ ch: 'res', id: req!.id, ok: true, result: 'from-a' });
     expect(await pending).toEqual({ ok: true, result: 'from-a' });
 
-    // 完全没有页面的会话:不是「动作不存在」,而是没有执行体;B 更不会被借用。
+    // 完全没有页面的会话:动作存在,只是没有执行体;B 更不会被借用。
     expectCode(await broker.dispatch('chart.other', {}, { sessionId: 'C' }), 'client-unavailable');
     expect(b.frames().filter((frame) => frame.ch === 'req')).toEqual([]);
     channel.dispose();

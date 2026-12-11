@@ -8,7 +8,7 @@ import { polygonHistoryFacet } from '../host/venue.ts';
 import { polygonAccepts } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
-/** NYSE 假期（2024–2026，抄 fmp `shared/calendar.ts`）。 */
+/** NYSE 假期（2024–2026，取自 fmp `shared/calendar.ts`）。 */
 const US_HOLIDAYS = [
   '2024-01-01', '2024-01-15', '2024-02-19', '2024-03-29', '2024-05-27',
   '2024-06-19', '2024-07-04', '2024-09-02', '2024-11-28', '2024-12-25',

@@ -16,7 +16,7 @@ import {
 
 /**
  * 实测 2026-11-02 `yunhq.sse.com.cn:32041/v1/sh1/dayk/510050` 的最后 6 根
- * (`begin=0&end=100000`,total=5271、begin=0、end=5271;数字照抄)。
+ * (`begin=0&end=100000`,total=5271、begin=0、end=5271;数字取自上游实测)。
  */
 const REAL_KLINE = {
   code: '510050',

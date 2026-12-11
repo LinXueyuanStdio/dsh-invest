@@ -308,7 +308,7 @@ describe('createPineEngine', () => {
       language: string;
     };
     expect(vela.language).toBe('pine');
-    // 真正的实例由 lazy-vela.spec 用注入 loader 钉住;这里只证明求值时不构造。
+    // 实际的实例由 lazy-vela.spec 用注入 loader 钉住;这里只证明求值时不构造。
     expect(vela).not.toBeInstanceOf(PineWorkerEngine);
     expect(vela).not.toBeInstanceOf(PineEngine);
   });

@@ -5,8 +5,7 @@
  * 自己判断退出码(attempt)、带输出地自己判断(attemptEchoed)、非零即抛(capture)。
  * 三者集中在这里,是因为散落各处时"哪个调用抛异常"会变成一件要靠读代码才知道的事。
  *
- * 照 references/deepseek-harness 的 `scripts/release/process.ts` 与
- * `scripts/pnpm-invocation.ts`(该 checkout 的 `@deepseek-ai/dsh-base` = 0.2.1-rc.3)。
+ * 与 DeepSeek Harness 0.2.1-rc.3 的发布脚本同结构。
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';

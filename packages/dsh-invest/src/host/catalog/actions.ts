@@ -89,7 +89,7 @@ interface BusinessFailure {
   readonly message: string;
 }
 
-/** 「目录里没有这只标的」：不是工具失败，而是确定答案；同时指路搜索。 */
+/** 「目录里没有这只标的」：这是确定答案；同时指路搜索。 */
 function missingInCatalog(venue: string, ticker: string, market: string | undefined): BusinessFailure {
   return {
     ok: false,

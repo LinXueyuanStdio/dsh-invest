@@ -112,8 +112,7 @@ export interface MuxOpenRequest {
 export type MuxOpener = (request: MuxOpenRequest) => Promise<MuxHandle>;
 
 /**
- * 逻辑 lane：形状与动作通道的 `ChannelSocket` 相同，但后面不是一条 socket，
- * 而是**这条 mux 连接的控制车道**（T6 并轨）。
+ * 逻辑 lane：形状与动作通道的 `ChannelSocket` 相同，但后面是**这条 mux 连接的控制车道**（T6 并轨）。
  *
  * 两套信封的字段本来就同形（`req` 的 id/action/args、`res` 的 id/ok/result、
  * `evt` 的 topic），所以这一层只做转发与一处映射：客户端的 `page` 帧在这里

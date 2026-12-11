@@ -180,7 +180,7 @@ export function marketIdentity(kind: MarketKindId, key: MarketKey, workspace: st
  * 漏掉这一层解包时，客户端收到的是 `{ payload: … }`：有帧，但盘口没有档位、
  * 逐笔没有价量，表现成「这个源的接口没数据」。只认信封形状，不认通道。
  * @param frame - Hub 投来的一帧。
- * @returns 真正的行情载荷。
+ * @returns 实际的行情载荷。
  */
 function payloadOf(frame: unknown): unknown {
   return typeof frame === 'object' && frame !== null && 'payload' in frame

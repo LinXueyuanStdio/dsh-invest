@@ -286,7 +286,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     }
     /*
      * 读不出来只 warn 并退回「注册日历 / 没有台账」：把读不出的区间判成
-     * verified-empty 或 closed 会让调度器跳过真正的缺口，那比多下一次严重得多。
+     * verified-empty 或 closed 会让调度器跳过实际的缺口，那比多下一次严重得多。
      */
     pending = (async (): Promise<CoverageExtras> => {
       let calendar = market.calendar;

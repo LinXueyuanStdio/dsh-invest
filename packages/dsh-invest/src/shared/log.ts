@@ -331,7 +331,7 @@ export function serializeValue(value: unknown): unknown {
  * - 超过深度/项数/字符串长度 → 截断;
  * - `Error` → `{ name, message }`;`Date` → ISO;`Map`/`Set` → 数组。
  *
- * 同一个对象引用出现两次**不算**循环(递归返回后会从 seen 里移除),只有真正的
+ * 同一个对象引用出现两次**不算**循环(递归返回后会从 seen 里移除),只有实际的
  * 环才是 `[circular]`。
  * @param value - 任意值。
  * @param depth - 内部递归深度。

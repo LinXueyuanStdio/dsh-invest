@@ -463,7 +463,7 @@ export async function restorePreferences(page: Page): Promise<void> {
     if (await light.count()) await light.click();
     await page.keyboard.press('Escape');
   } catch {
-    // 恢复失败不应盖住真正的断言错误。
+    // 恢复失败不应盖住断言错误本身。
   }
 }
 

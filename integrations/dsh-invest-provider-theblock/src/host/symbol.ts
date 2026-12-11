@@ -276,7 +276,7 @@ export function titleMatches(title: string, base: string): boolean {
  * venue 是否可能属于加密市场。
  *
  * 正向清单覆盖核心/curated 的交易所;ccxt 的长尾 id 是开放集合,所以未知 id
- * 只在**不是**已知传统市场时按候选处理 —— 真正的判据还有 `cryptoPairOf(ticker)`
+ * 只在**不是**已知传统市场时按候选处理 —— 实际判据还有 `cryptoPairOf(ticker)`
  * (见 provider 的 `accepts`),`AAPL` / `600519` 在那里仍然会被拒。
  * @param venue - 图表侧 venue(大小写不敏感)。
  * @returns 可能属于加密市场时为 true。

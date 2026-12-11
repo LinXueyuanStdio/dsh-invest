@@ -1,5 +1,5 @@
 /**
- * 长桥的 executor UI 参考实现（港股）。
+ * 长桥的 executor UI 实现（港股）。
  *
  * 与 Binance 不同，长桥的执行器 kind 是 `stock`，通用 Ticket 的
  * `createTicketModel` 没有这个品种；正好用插件契约自己的 model/表单。

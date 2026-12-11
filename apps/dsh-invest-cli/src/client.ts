@@ -12,7 +12,7 @@ import type { ActionResult, EndpointRecord, InvestActionInfo } from 'dsh-invest'
 
 /**
  * CLI 认识的宿主能力面主版本。主版本不同就拒绝连接：让一个只认识旧字段的客户端
- * 去调新宿主，失败会伪装成业务错误，真正的原因却是契约。
+ * 去调新宿主，失败会伪装成业务错误，实际原因却是契约。
  */
 export const CLI_API_MAJOR = 1;
 

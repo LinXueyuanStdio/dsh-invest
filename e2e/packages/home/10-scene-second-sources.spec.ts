@@ -6,7 +6,7 @@
  * ⚠️ 已知限制：在隔离 e2e 里首页的**控制 dataset 没到达页面**（榜单目录与布局都
  * 停在默认值，`selection.sqlite` 里没有 `home:ranking:*` 样本），所以榜单面板回落到
  * 条目自己的主源。这条故事因此只能证明「面板出数 + pin/exclude 生效（/scenes）」，
- * 不能证明页面用的是第二源；`market:breadth` 那条不受影响，是真正的换源验证。
+ * 不能证明页面用的是第二源；`market:breadth` 那条不受影响，换源验证看它。
  */
 
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';

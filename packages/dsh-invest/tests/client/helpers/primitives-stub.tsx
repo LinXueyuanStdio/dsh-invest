@@ -276,7 +276,7 @@ export interface StubMenuItem {
  * 宿主 `Menu` 的最小替身。测试只断言「锚点存在、打开后出现 menuitem、点选回调」,
  * 不复制真身的光标/焦点逻辑;那部分由宿主自己的测试负责。
  *
- * 关闭契约要照抄:Esc / 点外面关掉,并把焦点还给触发器 —— 用 `Menu` 的地方正是
+ * 关闭契约要遵循:Esc / 点外面关掉,并把焦点还给触发器 —— 用 `Menu` 的地方正是
  * 靠这条替代原先手写的 `useDismiss`。
  */
 export function Menu({

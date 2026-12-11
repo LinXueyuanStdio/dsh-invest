@@ -135,7 +135,7 @@ interface FollowOptions<T> {
    * 唯一的用例是 `duplicate`：执行会话的 JSONL 持久化把「从日志末尾之后再读」报成
    * `duplicate`（"missing event at N"）。空闲会话的 journal 每次都正好读在那个位置，
    * 于是订阅会被打成一串 `err/duplicate`（真页面 e2e 抓到过，每 8 秒一条，`logical` 归零）。
-   * 语义上那不是错误，是「还没有新事件」。
+   * 语义上它表示「还没有新事件」。
    */
   readonly toleratedCodes?: ReadonlySet<string>;
 }

@@ -33,7 +33,7 @@ export function useLocaleFace(source: LocaleSource): ReturnType<LocaleSource['ge
 }
 
 /**
- * 订阅语言服务自身的变更(不只是「语言面到没到」)。
+ * 订阅语言服务自身的变更(语言面到没到只是其中一项)。
  *
  * 语言面对象在切换语言时通常还是同一个引用,只有它自己的 `subscribe` 会通知;
  * 只订阅外层持有者会让标题/状态停在旧语言上。

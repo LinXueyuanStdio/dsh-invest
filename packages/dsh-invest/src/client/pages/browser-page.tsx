@@ -13,8 +13,7 @@
  *    之前先问一次 host（`/browser-probe`）：`x-frame-options` / `frame-ancestors`
  *    判死时画替代面板 —— 说明 + 「在浏览器打开」+「仍然加载」，而不是让用户盯着
  *    一帧空白猜。这条与「探测要 HEAD→GET 两跳」的经验来自
- *    `references/DSH-better-sidebar@5912274e^` 的 `src/client/BrowserView.tsx:99-120`
- *    （逐字："A site that refuses to be embedded (X-Frame-Options / frame-ancestors):
+ *    DSH-better-sidebar@5912274e 的 BrowserView（逐字："A site that refuses to be embedded (X-Frame-Options / frame-ancestors):
  *    the probe verdict shown instead of the blank iframe"）。
  *  · iframe 的沙箱**不给 `allow-same-origin`**：同一份参照在 `:5` 逐字写着
  *    "ALWAYS sandboxed without `allow-same-origin` (opaque origin — the visited

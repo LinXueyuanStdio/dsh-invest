@@ -285,7 +285,7 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
     try {
       renameSync(file, target);
     } catch {
-      // 文件不在或没权限:重建会再报一次,这里不掩盖真正的原因。
+      // 文件不在或没权限:重建会再报一次,这里不掩盖实际的原因。
       return;
     }
     for (const suffix of ['-wal', '-shm']) {

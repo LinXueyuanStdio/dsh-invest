@@ -1,7 +1,7 @@
 /**
  * 全局路径规则:每个全局库文件都必须跟 `DSH_HOME` 走。
  *
- * 判据不是「拼得对」,而是「设了 `DSH_HOME` 之后没有任何一条全局路径还指向真实 home」——
+ * 判据是「设了 `DSH_HOME` 之后没有任何一条全局路径还指向真实 home」——
  * `catalog.sqlite` 曾经直接 `homedir()` 拼,用户的 home 里会多出一份谁也删不掉的缓存。
  * @module tests/host/paths
  */

@@ -2,7 +2,7 @@
  * 单标的分时（`eastmoney:symbol-trends`）的双半共享模型。
  *
  * 这里只做**离线**能判断的事：从详情页的 `venue:ticker` 折出上游认的代码、
- * 判断一个代码像不像 A 股 / 港股 / 美股。真正的 `secid`（A 股要按代码段定市场、
+ * 判断一个代码像不像 A 股 / 港股 / 美股。实际的 `secid`（A 股要按代码段定市场、
  * 美股要试三个市场号）在 host 侧解析 —— 浏览器半不做请求。
  *
  * @module dsh-invest-provider-eastmoney/shared/trends

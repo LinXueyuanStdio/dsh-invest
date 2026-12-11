@@ -106,8 +106,8 @@ function visibleByDefault(id: string): boolean {
  * `spark` 只有一条序列、`status` 是派生的词,两者都没有可比较的值 —— 让它们可排
  * 只会把顺序退回 `order`,而用户看不出这一下点了什么。
  *
- * `funding` 也不在这里:`sortItems` 没有资金费率分支。放进来的后果不是「不生效」,
- * 而是表头显示可点、点了把顺序换成按 `order` —— 一次静默的错误排序。
+ * `funding` 也不在这里:`sortItems` 没有资金费率分支。放进来的后果是表头显示可点、
+ * 点了把顺序换成按 `order` —— 一次静默的错误排序。
  */
 const SORTABLE_KINDS: ReadonlySet<string> = new Set([
   'name',

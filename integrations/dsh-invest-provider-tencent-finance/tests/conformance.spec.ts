@@ -4,7 +4,7 @@ import { tencentManifests } from '../src/shared/manifest.ts';
 
 /*
  * 每个 manifest 都跑一遍核心的一致性套件（`dsh-invest/testing`）。
- * 失败时用例名会指明是哪条不变量；新增 provider 时照抄这一份即可。
+ * 失败时用例名会指明是哪条不变量；新增 provider 时按这一份模板即可。
  */
 const manifests = tencentManifests();
 const existing: ExistingVenue[] = [];

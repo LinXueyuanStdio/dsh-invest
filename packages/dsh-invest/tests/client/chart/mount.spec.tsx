@@ -1,8 +1,7 @@
 /**
  * Vela 挂载层:端口(`ChartController`)的真实现。
  *
- * 真 Vela 在 jsdom 里跑不起来(WebGL、Canvas 2D、尺寸测量),而这里要证明的也不是
- * 「它画得对不对」,是**缝隙**对不对:`VelaWorkspace` 的构造参数、`c1` 这个单元、
+ * 真 Vela 在 jsdom 里跑不起来(WebGL、Canvas 2D、尺寸测量),而这里要证明的是**缝隙**对不对:`VelaWorkspace` 的构造参数、`c1` 这个单元、
  * 共享 bar 缓存的键、事件到状态行的映射、主题观察者的生命周期。所以 Vela 的四个
  * 值模块全部换成替身,端口本身的形状由 `tests/client/chart/fake.ts` 在别处钉住。
  *

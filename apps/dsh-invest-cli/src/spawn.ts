@@ -25,7 +25,7 @@ const STOP_GRACE_MS = 5000;
  * 而一个永远不退的命令会让人以为整个工具坏了。
  */
 const KILL_GRACE_MS = 2000;
-/** 失败时交代的 stderr 行数。多写会把真正的错误埋掉。 */
+/** 失败时交代的 stderr 行数。多写会盖住实际错误。 */
 const STDERR_TAIL_LINES = 20;
 
 export type SpawnFailure = 'unsupported-profile' | 'spawn-failed' | 'exited' | 'timeout';

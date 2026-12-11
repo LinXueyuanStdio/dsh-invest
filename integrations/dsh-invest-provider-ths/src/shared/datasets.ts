@@ -29,7 +29,7 @@ export const LIMIT_UP_URL = 'https://data.10jqka.com.cn/dataapi/limit_up/limit_u
  * 上游要求的 `field` 串。
  *
  * 它是同花顺前端的内部字段 ID，不是可推断的东西：少一个字段，响应里就少一列。
- * 这串值抄自上游前端的请求（与 a-stock-data 一致），**不要**按需要自己拼。
+ * 这串值取自上游前端的请求（与 a-stock-data 一致），**不要**按需要自己拼。
  */
 export const LIMIT_UP_FIELDS = '199112,10,9001,330323,330324,330325,9002,330329,133971,133970,1968584,3475914,9003,9004';
 

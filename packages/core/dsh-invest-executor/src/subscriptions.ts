@@ -33,7 +33,7 @@ export interface SubscriptionKeyDoc {
   readonly title?: string;
   /** key 的 JSON Schema。 */
   readonly schema: Record<string, unknown>;
-  /** 一条可直接照抄的示例。 */
+  /** 一条可直接套用的示例。 */
   readonly example: unknown;
 }
 

@@ -437,7 +437,7 @@ test.describe('US-10 表格设置与自选分组', () => {
     await expect(reopened.getByTestId(`group-tab-${groupId}`)).toHaveText(new RegExp(GROUP_NAME), { timeout: 20_000 });
     const menuIds = (await reopened.locator('[data-testid="group-tabs"] [data-group-id]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-group-id') ?? '')))
-      // 「全部 / 持仓」不是分组，它们排在真正的分组之前；排序只看分组。
+      // 「全部 / 持仓」不算分组，它们排在分组之前；排序只看分组。
       .filter((id) => id !== '__all__' && id !== '__positions__');
     expect(menuIds).toContain(groupId);
     expect(menuIds[0]).toBe(groupId);

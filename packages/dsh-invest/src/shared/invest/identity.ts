@@ -36,7 +36,7 @@ const CONTRACT_FAMILIES: ReadonlySet<string> = new Set(['perp', 'future', 'optio
  * 一个上游接入点。
  *
  * 刻意是裸字符串而不是 brand:providers 不能 value-import 核心，brand 只能靠
- * `as VenueId` 伪造；真正的把关在 {@link venueId} 与注册期校验。
+ * `as VenueId` 伪造；实际把关在 {@link venueId} 与注册期校验。
  */
 export type VenueId = string;
 

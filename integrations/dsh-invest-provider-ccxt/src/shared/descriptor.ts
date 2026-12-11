@@ -113,7 +113,7 @@ export const SOURCES: readonly CcxtSource[] = [
     label: 'Hyperliquid',
     description: 'Hyperliquid perpetual public data (ccxt)',
     order: 2,
-    // Hyperliquid 的永续以 USDC 结算；这不是默认值，是这家交易所的协议知识。
+    // Hyperliquid 的永续以 USDC 结算；这是这家交易所的协议知识，不能当默认值。
     market: 'linear-usdc',
     timeframes: DEFAULT_TIMEFRAMES,
     maxLimit: 5000,

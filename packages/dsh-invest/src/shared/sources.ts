@@ -3,7 +3,7 @@
  *
  * 这一层承载「有哪些源、能不能用于动态选股」的元数据,不承载取数协议:
  * 数据源挂在 `ctx.ctx.invest` 注册表上,设置页/动态分组通过 Host 只读路由读它。
- * 真正的行情接入仍由各源自己的 host/client 适配器负责,核心不 import 它们。
+ * 行情接入仍由各源自己的 host/client 适配器负责,核心不 import 它们。
  *
  * @module dsh-invest/shared/sources
  */

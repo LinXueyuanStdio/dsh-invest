@@ -234,7 +234,7 @@ export function apply(ctx: ClientCtx): void {
   ensureStyles();
   const log = createLogger(ctx.logger, 'dsh-invest');
   /*
-   * 诊断桥先于所有早退安装:页面最需要证据的时刻,恰恰是 slots/locale 还没到、
+   * 诊断桥先于所有早退安装:页面最需要证据的时刻,正是 slots/locale 还没到、
    * 下面任何一条 return 正在发生的时候。
    */
   ctx.effect(() => installDiagnostics(ctx.logger), 'dsh-invest: diagnostics');
@@ -360,7 +360,7 @@ export function apply(ctx: ClientCtx): void {
   /*
    * 只读 peer(liveshare 访客)没有安装权限:先按「没有」放着,`remoteAccess` 说
    * 可以时再放开。服务缺席(老宿主)则维持默认的「有权限」—— 那时也没有远端可调,
-   * 真正的失败会以一次可读的错误出现在更新尝试里。
+   * 实际失败会以一次可读的错误出现在更新尝试里。
    */
   const remoteAccess = getService?.('remoteAccess') as {
     whenAccess?(action: string, callback: () => (() => void) | void): (() => void) | void;
@@ -650,7 +650,7 @@ export function apply(ctx: ClientCtx): void {
           /*
            * 声明的 kind 目录（§12 `hello.wants`）：宿主据此只回这一页要的部分目录。
            * 这一层还分不清"哪个页面要哪个 kind"，所以列全部内建 kind —— 多回几条目录
-           * 不产生流量，真正的订阅仍由端口按需发起。
+           * 不产生流量，实际订阅仍由端口按需发起。
            */
           wants: KIND_IDS,
         });

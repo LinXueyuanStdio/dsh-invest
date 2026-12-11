@@ -2,7 +2,7 @@
  * 东财出站的按主机配额与封禁退避。
  *
  * 核心的 `OutboundGuard` 按 host+pathname 退避 2s→60s，治的是「同一个慢端点被
- * 5 秒一轮的图表反复重试」。东财的风控不是按端点记的，是按**主机 + IP**记的：
+ * 5 秒一轮的图表反复重试」。东财的风控按**主机 + IP**记：
  * 越线后对端直接掐 socket（`Empty reply`），而且一台先红、另一台后红 —— 2026-11-27
  * 本机实测 21:32 起 `push2his` 全红、`push2` 到 22:xx 才跟着红，而 `datacenter-web`
  * 与 `push2ex` 一直是绿的。K 线、分时、目录是三个 pathname，却共用 push2his/push2
@@ -295,7 +295,7 @@ export function resetPacing(): void {
 /**
  * 过一层配额与退避再发。
  * @param url - 完整 URL（只取主机）。
- * @param call - 真正的出站调用。
+ * @param call - 实际出站调用。
  * @returns 与 `call` 相同。
  */
 async function paced<T extends { readonly status: number }>(url: string, call: () => Promise<T>): Promise<T> {

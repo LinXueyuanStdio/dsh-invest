@@ -1,7 +1,7 @@
 /**
  * 长桥 OpenAPI 的请求签名(HMAC-SHA256)。
  *
- * 协议事实来自官方 SDK(不是本仓库的参照项目):`longbridge/openapi` @ main 的
+ * 协议事实来自官方 SDK `longbridge/openapi` @ main 的
  * `rust/crates/httpclient/src/signature.rs` 与 `request.rs`。这里逐字复刻它的
  * 规范化字符串,因为签名错一个字符就只剩一句 401,而 401 不会告诉你是哪一段错了。
  *

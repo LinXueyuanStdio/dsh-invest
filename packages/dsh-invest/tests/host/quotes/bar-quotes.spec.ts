@@ -126,7 +126,7 @@ function makeFeed(options: {
         /*
          * Binance 语义:`limit` 从 `from`(含)往后数。
          *
-         * 缺省窗口照抄 HostFeed:`to` 取整到今天开盘、`from = to - limit*DAY`。
+         * 缺省窗口沿用 HostFeed:`to` 取整到今天开盘、`from = to - limit*DAY`。
          * 于是 `limit:2` 拿到 D-2 与 D-1 —— 用同一个假 feed 就能证明「改回旧参数
          * 会失败」,而不是靠断言一段没人执行的注释。
          */

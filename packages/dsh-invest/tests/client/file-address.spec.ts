@@ -2,7 +2,7 @@
  * `dsh-resource://file/…` 地址的编码规则。
  *
  * 这些断言钉的是**宿主解析时**看得见的东西:段编码、冒号保留、反斜杠归一。
- * 错一段的表现不是报错,而是侧栏打开一个不存在的文件。
+ * 错一段的表现是侧栏打开一个不存在的文件。
  */
 import { describe, expect, test } from 'vitest';
 import { sessionFileAddress } from '../../src/client/file-address.ts';

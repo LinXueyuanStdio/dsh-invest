@@ -2,7 +2,7 @@
  * 字典、回退与语言面持有者。
  *
  * 本包不是独立的 Cordis 语言插件:语言服务由宿主提供,可能晚到、也可能缺席。
- * 所以组件不直接读 `document.documentElement.lang`,而是订阅这里的 hub:
+ * 所以组件不直接读 `document.documentElement.lang`,只订阅这里的 hub:
  * 宿主语言面到达/切换时,页签文案与正文一起重画。
  *
  * @module dsh-invest-executor-context/client/i18n

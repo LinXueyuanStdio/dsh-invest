@@ -20,7 +20,7 @@ export class LongbridgeSymbolError extends Error {
  * 合法标的:`代码.市场`。
  *
  * 代码允许字母/数字/点/连字符(美股有 `BRK.B.US` 这种),总长截到 20 ——
- * 与参照实现 `references/dsh-longbridge/src/symbols.ts:10` 同一档严格度,
+ * 与 `dsh-longbridge` 0.1.0 的符号校验同一档严格度,
  * 但多认 `SG` 与点号:长桥的 `Market` 枚举本身就有 SG。
  */
 const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9.-]{0,19}\.(?:HK|US|SG)$/;

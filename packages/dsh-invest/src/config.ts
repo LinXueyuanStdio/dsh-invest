@@ -239,7 +239,7 @@ export function resolveSceneSelection(config: ConfigInput | undefined): SceneSel
 /**
  * 是否向 agent 注册 `invest_action`。
  *
- * 只认真正的布尔值:`undefined` / 旧版本的畸形值都退回默认(开启),这样升级
+ * 只认实际的布尔值:`undefined` / 旧版本的畸形值都退回默认(开启),这样升级
  * 不会悄悄把 agent 的入口摘掉;要关就明确写 `false`。
  * @param config - 入口配置(可能为空)。
  * @returns 当前开关值。
@@ -252,7 +252,7 @@ export function resolveInjectInvestAction(config: ConfigInput | undefined): bool
 /**
  * 用户是否加入体验改善计划。
  *
- * 只认真正的布尔值:旧配置里没有这个字段时退回默认(开启),升级不会悄悄改变
+ * 只认实际的布尔值:旧配置里没有这个字段时退回默认(开启),升级不会悄悄改变
  * 收集范围;要退出就明确写 `false`。
  * @param config - 入口配置(可能为空)。
  * @returns 当前开关值。
@@ -284,7 +284,7 @@ export function resolvePrefs(config: ConfigInput | undefined): InvestPrefs {
     experienceImprovement: resolveExperienceImprovement(config),
     panelSwitch: panelSwitch === 'ask' ? 'ask' : DEFAULT_PREFS.panelSwitch,
     /*
-     * 布尔值只认真正的 `false`:schema 已经用过 `.loose()`,这里再收窄一次是同一
+     * 布尔值只认 `false`:schema 已经用过 `.loose()`,这里再收窄一次是同一
      * 条「兜底只来自 DEFAULT_PREFS」—— 一个 `undefined`/字符串不该被当成关闭。
      */
     pinToSidebar: typeof pinToSidebar === 'boolean' ? pinToSidebar : DEFAULT_PREFS.pinToSidebar,

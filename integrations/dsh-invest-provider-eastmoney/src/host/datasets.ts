@@ -824,7 +824,7 @@ const HEADLINES_LIMIT_MAX = 20;
 const DEFAULT_FLASH_LIMIT = 30;
 const FLASH_LIMIT_MAX = 100;
 
-/** 参考插件的轮询节奏：涨跌家数/排行 30s，板块热点/资讯/日历 60s。 */
+/** 既有实现的轮询节奏：涨跌家数/排行 30s，板块热点/资讯/日历 60s。 */
 const MOVERS_MIN_INTERVAL_MS = 30_000;
 const HOTSPOTS_MIN_INTERVAL_MS = 60_000;
 const NEWS_MIN_INTERVAL_MS = 60_000;
@@ -1784,8 +1784,8 @@ function overseasMovers(
 
 /** 板块热点的查询串。 */
 function hotspotQuery(fs: string, limit: number): string {
-  // `+` 在 query 里是空格；`%2B` 才是板块过滤器要的字面加号（参考插件也走
-  // `searchParams.set`，同样会编码）。
+  // `+` 在 query 里是空格；`%2B` 才是板块过滤器要的字面加号
+  // （`searchParams.set` 同样会编码）。
   return `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=f3`
     + `&fs=${encodeURIComponent(fs)}&fields=f2,f3,f12,f14`;
 }
@@ -1846,7 +1846,7 @@ const INDEX_SECIDS = [
   { id: 'star50', secid: '1.000680' },
 ] as const;
 
-/** 分时的轮询节奏；与参考插件的 trends 一致。 */
+/** 分时的轮询节奏；沿用既有节奏 30s。 */
 const TRENDS_MIN_INTERVAL_MS = 30_000;
 
 /** 分时 URL。 */
@@ -1862,7 +1862,7 @@ function trendsUrl(secid: string): string {
  *
  * 列序是 `time, open, close, high, low, volume, amount, average`；第 3 列才是
  * 最新价，第 8 列是均价。**不要**用 `amount/volume` 自己算均价：指数的成交量额
- * 是成分股汇总，算出来不是图上的那条黄线（参考插件同样直接用 `f58`）。
+ * 是成分股汇总，算出来不是图上的那条黄线（既有实现同样直接用 `f58`）。
  * @param body - `trends2` 响应。
  * @param id - 指数 id。
  * @returns 分时；`preClose` 或 `trends` 缺失/全坏时 undefined。
@@ -2072,7 +2072,7 @@ const LOCKUP_DAYS_MAX = 365;
  * 风险警示板的行数上限。
  *
  * 沪深京 ST 历史峰值也就四百来只；一旦返回上千行，只可能是 `f:4` 过滤被上游忽略、
- * 整张 A 股表照抄回来了 —— 那种时候画出的是「所有股票」，比报错更危险。
+ * 整张 A 股表原样返回了 —— 那种时候画出的是「所有股票」，比报错更危险。
  */
 const MAX_RISK_BOARD_ROWS = 900;
 

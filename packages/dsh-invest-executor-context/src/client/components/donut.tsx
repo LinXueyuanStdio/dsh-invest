@@ -1,7 +1,7 @@
 /**
  * 轻量饼图：环形分段 + 中心读数 + 图例联动。
  *
- * 跟 `references/同类插件` 的 `donut.tsx` / `sliceList.tsx` 同一套做法：
+ * 沿用 同类插件 v0.87.0 的 `donut.tsx` / `sliceList.tsx` 的做法：
  * 分段之间留细缝，hover 一段会压暗其它段并高亮对应图例行；不引图表依赖。
  * @module dsh-invest-executor-context/client/components/donut
  */

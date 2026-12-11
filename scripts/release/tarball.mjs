@@ -4,8 +4,7 @@
  * 发布链的后面每一步都以**目录里那些 tarball**为单位工作,读的是 tarball 自己声明的
  * 东西,而不是当前 checkout 说了什么 —— 否则"打包之后有人又改了清单"会静默通过。
  *
- * 照 references/deepseek-harness 的 `scripts/release/tarball.ts`(该 checkout 的
- * `@deepseek-ai/dsh-base` = 0.2.1-rc.3)。
+ * 与 DeepSeek Harness 0.2.1-rc.3 的发布脚本同结构。
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -175,7 +174,7 @@ export function validateBins(files, manifest, read, name) {
 /**
  * 检查一个 tarball 的内容是不是"可以发出去的东西"。
  *
- * 判据照 harness 的 `publication-payload.ts`(它拒收源码与声明映射):
+ * 判据对齐 DeepSeek Harness 0.2.1-rc.3 的 `publication-payload`(它拒收源码与声明映射):
  * 发出去的东西应该正好是 `files` 选中的那些,源码、测试、构建脚本、sourcemap
  * 都不该在里面 —— 它们不进判据,就只会变成"发完才发现"。
  * @param files - tarball 内的路径。

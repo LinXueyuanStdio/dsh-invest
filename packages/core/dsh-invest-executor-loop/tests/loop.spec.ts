@@ -470,7 +470,7 @@ it('keeps the item claimed while approval is pending, then dispatches once', asy
   expect(dataOf(appended, 'approval/decided')).toEqual([
     { approvalId: 'a@cy_1', outcome: 'approved', by: 'human', policyVersion: 1 },
   ]);
-  // 裁决只唤醒；真正的执行发生在下一次 tick。
+  // 裁决只唤醒；实际的执行发生在下一次 tick。
   await clock.emit({ at: 2_000, scheduledAt: 2_000, cause: 'manual' });
   expect(e1.calls.map((entry) => entry.actionId)).toEqual(['a']);
   expect(dataOf(appended, 'action/result')).toEqual([{ actionId: 'a', status: 'accepted' }]);

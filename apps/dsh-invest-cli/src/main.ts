@@ -206,8 +206,8 @@ async function runAction(
    * action 的参数里。所以必须在拿到动作后拒绝，并明确指向 `--args`，否则用户会
    * 卡在一个"明明传了参数却说没传"的循环里。
    *
-   * `args` / `session-id` 除外：它们不是"与全局开关撞车"，而是各自有专门的拒绝
-   * （前者是逃生门本身，后者由 buildActionArgs 报错）。
+   * `args` / `session-id` 除外：它们各有专门的拒绝（前者是逃生门本身，后者由
+   * buildActionArgs 报错），不走撞车这条路。
    */
   if (!escaped) {
     const collision = flagSpecsOf(action).find(

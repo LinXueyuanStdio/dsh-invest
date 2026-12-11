@@ -1,8 +1,8 @@
 /**
  * E2E 用的 mock ccxt:104 个交易所 id、公开行情、账户、订单生命周期都在本地。
  *
- * 只被 `DSH_INVEST_CCXT_MODULE` 指到时加载,生产路径永远走真 ccxt。目的不是替代
- * 真实交易所,而是让「点一遍界面」不依赖公网、API Key 或地区。
+ * 只被 `DSH_INVEST_CCXT_MODULE` 指到时加载,生产路径永远走真 ccxt。目的只在让
+ * 「点一遍界面」不依赖公网、API Key 或地区。
  */
 
 const IDS = [

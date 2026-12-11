@@ -98,7 +98,7 @@ const LONG_PRESS_CANCEL_PX = 8;
  * 悬停多久才展开浮层。
  *
  * 指针扫过导航条时不该每掠过一个按钮就发一次图库请求，所以先等这一小段；
- * 真正的数据是展开后才异步取的（见 ChartQuickSwitch）。
+ * 数据是展开后才异步取的（见 ChartQuickSwitch）。
  */
 const POPOVER_OPEN_MS = 150;
 
@@ -351,7 +351,7 @@ export function InvestNav({
   }, [clearCloseTimer, clearOpenTimer]);
 
   /*
-   * 鼠标扫过时先等一小段再展开；真正的图库读取在展开后才发生。用
+   * 鼠标扫过时先等一小段再展开；图库读取在展开后才发生。用
    * mouseenter/mouseleave 而不是 pointer 事件，触摸就不会被当成悬停 ——
    * 手机上第一次点按应该直接切页，而不是先被一个悬停浮层挡住。
    */

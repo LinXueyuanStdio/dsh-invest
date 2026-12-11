@@ -21,8 +21,8 @@
  * ⚠️ 这个键里的 provider/ticker **不是**从原始标的字符串拆出来的:
  * `VelaWorkspace` 装的是 `MultiProviderFeed`(Vela 0.10.8),它的 `load()` 先做符号解析,再把
  * `provider:TICKER` 规范化后交给 `CachingDataFeed` —— 后者的 `cacheKey` 才拼出
- * 缓存键(references/Vela: `src/data/MultiProviderFeed.ts` 的 `load`/`canonical`
- * 与 `src/data/CachingDataFeed.ts` 的 `cacheKey`)。所以裸标的 `ETHUSDT` 在默认
+ * 缓存键(Vela 0.10.8 的 `MultiProviderFeed` 的 `load`/`canonical`
+ * 与 `CachingDataFeed` 的 `cacheKey`)。所以裸标的 `ETHUSDT` 在默认
  * 数据源上写的是 `binance|ETHUSDT|60`,不是 `|ETHUSDT|60`。这就是为什么这里用
  * `chart.data.resolve()` 的结果拼键:`DataControl.resolve` 走的正是
  * `MultiProviderFeed.resolveSymbol`(同一个 `registry.resolve`),它与 `load`
@@ -420,7 +420,7 @@ function depthBars(
  *
  * 只比 venue 与 ticker:市场段一处有一处没有(文档里 `tencent:600580`、工作区里
  * `tencent:stock:600580`)时它们仍是同一只票。写法认不出来时按"是"处理 ——
- * 宁可多给一次说明,也不要把真正的失败吞掉。
+ * 宁可多给一次说明,也不要把实际失败吞掉。
  * @param failed - 解析失败的那个串。
  * @param active - 活动标的的串。
  * @returns 属于活动标的时为 true。

@@ -2,14 +2,14 @@
  * 上传:对着 registry 逐条决定"发还是跳过"。
  *
  * 发布与否**不看**"这次版本清单里有什么",只看 registry 对每个版本的回答 ——
- * 这是让一次发布可以重跑的原因。三种状态,逐字照抄 references/deepseek-harness 的
- * `scripts/release/publish.ts`(该 checkout 的 `@deepseek-ai/dsh-base` = 0.2.1-rc.3):
+ * 这是让一次发布可以重跑的原因。三种状态与 DeepSeek Harness 0.2.1-rc.3 的发布
+ * 脚本一致:
  *
  *   | registry 没有这个版本        | 发                     |
  *   | 有,且 tarball 的 sha512 相同 | 跳过(重跑同一次产物)   |
  *   | 有,但 sha512 不同            | 失败(改了内容没升版本) |
  *
- * 第三种是这套规则真正的价值:它抓住"代码变了但版本号没动"。
+ * 这套规则的价值在第三种:它抓住"代码变了但版本号没动"。
  *
  * 两个 registry 行为决定怎么重试(同一个文件 `:46` 起的注释):
  *   · 连续发会跑在 registry 自己的处理前面,换来 `E409 Failed to save packument`
@@ -63,8 +63,7 @@ export function isTransientFailure(output) {
  * 检查一个 dist-tag 能不能用。
  *
  * 刻意保守:拒绝空、开头是 `-`(看起来像 npm 选项)、需要 URI 编码的字符,以及
- * 形态像版本范围的字符串。判据不是"npm 会不会接受",而是"错了会不会静默建成
- * 另一个 channel"。
+ * 形态像版本范围的字符串。判据是"错了会不会静默建成另一个 channel"。
  * @param distTag - 待检查的 tag。
  */
 export function validateDistTag(distTag) {

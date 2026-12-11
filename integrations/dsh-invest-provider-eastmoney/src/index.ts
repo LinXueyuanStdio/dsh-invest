@@ -129,7 +129,7 @@ function homeCardsOf(value: unknown): HomeCardsLike | undefined {
  * @param ctx - 宿主 context（只需要 effect）。
  * @param log - 诊断出口。
  * @param label - effect 的诊断名。
- * @param register - 真正的注册；返回值就是它的 disposer。
+ * @param register - 实际注册；返回值就是它的 disposer。
  */
 function registerEffect(
   ctx: HostCtx,

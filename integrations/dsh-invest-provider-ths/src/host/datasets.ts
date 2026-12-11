@@ -213,7 +213,7 @@ const HOT_REASON_MAX_ROWS = DATASET_LIMIT_MAX;
 /**
  * 解析强势股题材归因（GBK 已解码的 JSON）。
  *
- * `errocode` 是上游拼错的字段名，照抄；缺代码 / 名称的行跳过（榜单里缺一格不该整表失败）。
+ * `errocode` 是上游拼错的字段名，原样保留；缺代码 / 名称的行跳过（榜单里缺一格不该整表失败）。
  * @param text - 已解码的响应体。
  * @returns 行；结构不符时 undefined。
  */

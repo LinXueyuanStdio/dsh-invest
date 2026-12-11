@@ -117,8 +117,8 @@ const CSS = `
 
 /*
  * 烛台配色:涨跌色改成与宿主 K 线同一对状态令牌(绿涨红跌),不再用这张表自己
- * 的默认色。它不是一个新的宿主偏好,而是 GridPresentation.candleColors 落在
- * **读涨跌色的每一块**上的类(见 grid.ts 的 presentationClass)。
+ * 的默认色。它是 GridPresentation.candleColors 落在
+ * **读涨跌色的每一块**上的类(见 grid.ts 的 presentationClass),复用已有开关,不新增偏好。
  *
  * 为什么不是只挂表根:表下面的汇总行与上方的状态行各读自己的 var(--wl-up),
  * 都不在表根里。只给表挂类的话,开关打开后「表里绿涨、汇总行红涨」—— 同一屏两套
@@ -450,7 +450,7 @@ const CSS = `
   font-variant-numeric: tabular-nums;
 }
 
-/* 「行情比设置慢」只说事实，不用告警色：它不是故障，是上游的真实节奏。 */
+/* 「行情比设置慢」只说事实，不用告警色：这是上游的真实节奏。 */
 .dsh-invest-watchlist-meta-slow {
   color: var(--wl-text-soft, inherit);
   font-variant-numeric: tabular-nums;

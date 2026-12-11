@@ -28,8 +28,7 @@ export const SKILL_WHEN_TO_USE =
 /**
  * 正文。
  *
- * 写成「顺序 + 判据 + 不要做什么」：模型缺的从来不是动作清单（`list_actions` 会给），
- * 而是「先做哪一步、什么算完成、哪里必须停下来等人」。
+ * 写成「顺序 + 判据 + 不要做什么」：动作清单（`list_actions`）会给；模型缺的是「先做哪一步、什么算完成、哪里必须停下来等人」。
  */
 export const SKILL_CONTENT = `# 用 invest_action 走完一次交易
 

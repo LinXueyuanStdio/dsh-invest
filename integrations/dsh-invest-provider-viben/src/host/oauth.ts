@@ -162,7 +162,7 @@ export function createOAuthFlow(options: {
    * `*.vercel.app`):授权页在自定义域上,回调却落在 vercel.app,`oauth_state`
    * cookie 于是对不上,浏览器会跳到 `/login?error=invalid_state`。
    *
-   * 先不跟随重定向地问一次授权入口,从 GitHub 的 `redirect_uri` 里读出真正的
+   * 先不跟随重定向地问一次授权入口,从 GitHub 的 `redirect_uri` 里读出实际的
    * 回调域;不一致就把浏览器改到那个域上发起授权 —— cookie 与回调同域,状态
    * 才能对上。读不到就沿用 baseUrl。
    */
@@ -228,7 +228,7 @@ export function createOAuthFlow(options: {
     }
     const desktopState = url.searchParams.get('desktop_state') ?? '';
     if (!sameSecret(desktopState, record.desktopState)) {
-      // 不把这次请求算成失败:真正的浏览器回调可能稍后才到。
+      // 不把这次请求算成失败:实际的浏览器回调可能稍后才到。
       sendHtml(res, 400, page(false, '回调校验失败,请回到 DSH 重新发起登录。'));
       return;
     }

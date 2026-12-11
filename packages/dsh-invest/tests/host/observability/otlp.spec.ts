@@ -1,7 +1,7 @@
 /**
  * 可选 OTLP 通道。
  *
- * 重点不是 OTel SDK 的批处理(那是宿主的事),而是**我们不替宿主做决定**:
+ * 重点是**我们不替宿主做决定**(OTel SDK 的批处理是宿主的事):
  * 端点非法就不接、凭据不进 URL、失败只计数、shutdown 一定有截止时间。
  * @module tests/host/observability/otlp
  */

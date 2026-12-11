@@ -3,7 +3,7 @@
  *
  * 候选来自目录（已有 caps/covers），不新增 provider binding。湖/缓存命中不算
  * 上游尝试，所以不记样本、也不因为「另一个 venue 可能更好」去双打上游；只有
- * 真正的上游失败（rate-limited / upstream-error）且预算还够时才回退一次。
+ * 实际的上游失败（rate-limited / upstream-error）且预算还够时才回退一次。
  *
  * @module dsh-invest/host/invest/bars-selection
  */

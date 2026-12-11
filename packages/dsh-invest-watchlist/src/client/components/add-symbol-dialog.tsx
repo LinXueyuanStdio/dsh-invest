@@ -1,7 +1,7 @@
 /**
  * 自选页的「添加标的」弹窗:核心通用 symbol search 面板的多选模式。
  *
- * 真正的搜索/目录/市场面板已经搬到核心(`dsh-invest/client` 的
+ * 搜索/目录/市场面板已经搬到核心(`dsh-invest/client` 的
  * `SymbolSearchPanel`),首页搜索与自选添加共用。这里只把自选侧的端口、行情、
  * 图标与手动解析接到通用 props 上。
  *

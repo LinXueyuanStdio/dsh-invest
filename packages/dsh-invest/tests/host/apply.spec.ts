@@ -1,7 +1,7 @@
 /**
  * apply 的 CLI 接线:令牌、端点记录与 extras。
  *
- * 这里断的不是路由行为(`handler.spec.ts` 已经覆盖),而是**装配**:
+ * 这里断的是**装配**(`handler.spec.ts` 已经覆盖路由行为):
  * webServer 到位后记录真的落到 `$DSH_HOME`,`/actions` 真的拿这份令牌放行,
  * dispose 后记录真的消失。记录是两个进程之间唯一的通道,内存里接对了不算数 ——
  * CLI 只看磁盘。
@@ -697,7 +697,7 @@ describe('invest 注册面', () => {
  *
  * 实盘只有一条 `live`，数据在 `$DSH_HOME/invest/live`；同一台机器上跑两个 DSH
  * 进程（桌面 + 远程 web）时，后启动的那个读得到日志，但拿不到 writer 锁。
- * 打开时不抢锁，而是回一个可断言的 `live-session-locked`；用户点「强制接管」
+ * 打开时回一个可断言的 `live-session-locked`；用户点「强制接管」
  * 才去请持锁实例（它自己写的端点记录 + token）先放手，再由本进程拿锁。
  */
 describe('全局实盘会话', () => {

@@ -25,7 +25,7 @@ export const ICON_STYLES: readonly IconStyle[] = ['show', 'hide', 'monochrome'];
  * 工具栏上可显隐、可排序的控件。
  *
  * 键名同时是根节点的 CSS 类后缀(`hotbar-no-<key>`)与设置面板的行标识,
- * 所以它是运行期契约而不只是类型。
+ * 所以它是运行期契约。
  */
 export type HotbarKey = 'group' | 'search' | 'filter' | 'rowmode' | 'columns' | 'more';
 
@@ -78,7 +78,7 @@ export interface TablePrefs {
 /**
  * 缺省:配色与引入这一层之前完全一致(符号按涨跌上色,其余四种不上色)。
  *
- * 汇总行是例外:参照截图(`docs/watchlist/screenshots/`)里是 ON,它只是**多一行**,
+ * 汇总行是例外:设计稿里是 ON,它只是**多一行**,
  * 不改变已有数字的画法 —— 默认关掉会让面板与设计稿看起来不是同一个东西。
  */
 export const DEFAULT_TABLE_PREFS: TablePrefs = {

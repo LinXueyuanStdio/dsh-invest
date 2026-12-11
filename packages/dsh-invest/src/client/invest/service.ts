@@ -4,7 +4,7 @@
  * ## 这个文件要守住的东西
  *
  * 1. **注册表的一切交给共享原语**(`shared/registry.ts`):同 id 抛错、disposer 身份检查、
- *    通知逐 listener 隔离。三条都是参照项目用真实事故换来的,不该在这里重写一遍。
+ *    通知逐 listener 隔离。三条都是既有实现用真实事故换来的,不该在这里重写一遍。
  * 2. **窗口的"显示哪个标的"是派生值,不是字段。** 见 {@link displayedInstrument} ——
  *    这是窗口管理器最容易做错的一处(做错的表现是"改了一个图其它图不跟",或者反过来
  *    "改了一个图全跟了")。
@@ -59,7 +59,7 @@ export const INVEST_SERVICE_VERSION = '0.1.0';
  * 单调不减的能力清单。
  *
  * 契约:只增不减。真要删一个能力,必须同时在注释与迁移文档里写明
- * "不要再 gate 它了"(参照项目里唯一一次删除就是这么做并留下记录的)。
+ * "不要再 gate 它了"(既有实现里唯一一次删除就是这么做并留下记录的)。
  */
 export const INVEST_FEATURES = [
   /** `registerWindowType`。 */
@@ -224,7 +224,7 @@ function titleOf(title: string | (() => string)): string {
 /**
  * 一个窗口**当前显示哪个标的**。
  *
- * 语义直接照搬 [`同类实现`](../../../../设计稿) 的
+ * 语义沿用 [`同类实现`](../../../../设计稿) 的
  * `useWidgetSymbol`,因为它是这个问题的最小正解:
  *
  * - `link === true`  ⇒ 跟随作用域的活动标的(**不看自己那个**);
@@ -324,7 +324,7 @@ export function createInvestWorkbenchService(
    *
    * 为什么必须有:**注销一个窗口类型**也要让界面重画 —— 否则那个窗口会一直按旧的
    * 描述符渲染,或者(更糟)在 memo 比较器眼里"什么都没变"而停在旧内容上。
-   * 参照项目为此专门给 memo 加了一个 `registryVersion`;这里用同一招,
+   * 既有实现为此专门给 memo 加了一个 `registryVersion`;这里用同一招,
    * 但把它并进快照的 `version` —— 少一个需要被记住的字段。
    */
   const onRegistryChange = (): void => {

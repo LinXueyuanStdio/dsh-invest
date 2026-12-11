@@ -78,7 +78,7 @@ function symbolTrendUrl(secid: string, baseUrl: string): string {
  *
  * 列序是 `time, open, close, high, low, volume, amount, average`：第 3 列才是
  * 最新价，第 8 列是均价。**不要**用 `amount/volume` 自己算均价 —— 指数的量额是
- * 成分股汇总，个股的分钟额也未必与均价同源（参考实现同样直接用 `f58`）。
+ * 成分股汇总，个股的分钟额也未必与均价同源（既有实现同样直接用 `f58`）。
  * @param body - 上游响应。
  * @param ticker - 错误消息里的标的。
  * @returns 昨收与升序的点；`trends` 为空数组时点也是空数组。
@@ -140,7 +140,7 @@ export interface SymbolTrendOptions {
 /**
  * 分时端点 origin。
  *
- * `EASTMONEY_TRENDS_ORIGIN` 是 e2e 替身的接缝（与 `TUSHARE_ORIGIN` 同一套做法）：
+ * `EASTMONEY_TRENDS_ORIGIN` 是 e2e 替身的接缝（沿用 `TUSHARE_ORIGIN` 的做法）：
  * 东财这台主机按 IP 封，CI 与开发机都可能拿不到，故事需要一个确定的响应。
  * 只影响 `trends2`，指数分时与 K 线仍走各自的常量。
  * @returns origin。

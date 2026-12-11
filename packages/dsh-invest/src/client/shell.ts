@@ -270,7 +270,7 @@ export interface Shell {
    * (同一页里后登记的实例胜出,先退出的那个只是让位)。
    *
    * 不清的后果是可观测的:面板关掉后这条 ws 仍然自称是某个会话,宿主于是把
-   * 它算成「别的会话的页面」而排除在候选之外 —— 恰恰在需要自动打开面板的时候
+   * 它算成「别的会话的页面」而排除在候选之外 —— 正好在需要自动打开面板的时候
    * 把唯一能开面板的页面排除掉。清掉之后它回到「还没自报」,宿主才会把
    * `ui.ensure` 发给它。
    */
@@ -733,7 +733,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
   /** 执行一条宿主下发的动作(绝不抛;失败是返回值)。 */
   async function handleRequest(id: string, name: string, args: unknown): Promise<ActionResult> {
     /*
-     * 壳级请求先于 ready 门:`ui.ensure` 要处理的恰恰是「页面还没挂载」。
+     * 壳级请求先于 ready 门:`ui.ensure` 要处理的正是「页面还没挂载」。
      * 普通动作仍然要求 ready —— 它们的执行体就在那个还没挂载的页面里。
      */
     if (name === ENSURE_UI_ACTION) return ensureUi(args);

@@ -1644,7 +1644,7 @@ async function createChart(
     sendJson(res, 201, { slug: created.slug });
   } catch (error) {
     if (error instanceof ChartsError) {
-      // 「文件比我们新」不是用户发错了，是版本对不上 —— 409 才让人知道该升级。
+      // 「文件比我们新」表示版本对不上 —— 409 才让人知道该升级。
       sendJson(res, error.code === 'not-implemented' ? 409 : 400, {
         code: error.code,
         message: error.message,
@@ -2216,7 +2216,7 @@ export function createInvestHandler(
      * 客户端诊断落盘:`POST /client-log`。
      *
      * 排在鉴权门之后、其它分派之前 —— 它必须是最早能用的那条，因为它要记录的
-     * 恰恰是「其它东西还没跑起来」的场景（WS 连不上、ready 没到、display 没收到）。
+     * 正是「其它东西还没跑起来」的场景（WS 连不上、ready 没到、display 没收到）。
      * 没有 `client` 就回 503，不假装写过 —— 一个说谎的诊断口比没有更糟。
      */
     if (route === '/client-log') {
@@ -7093,7 +7093,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * boot 快照,显示 `<unknown-plugin>`(界面译作「未知插件」)。而它认人不靠
        * 工具名,靠注册时拿到的 reader / 调用点:注入回调的 child fiber 由
        * `callback.name` 命名,匿名箭头在这里是空名字,归因只能退回调用栈,
-       * 中间的 cordis 代理帧会抢在真正的包名之前。本插件 ctx 的名字是
+       * 中间的 cordis 代理帧会抢在实际的包名之前。本插件 ctx 的名字是
        * `dsh-invest`,从它读一次就能把 reader 名钉对。
        */
       const readTools = (): ToolsLike | undefined => {

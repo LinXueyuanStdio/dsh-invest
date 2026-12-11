@@ -64,10 +64,10 @@ async function defaultLoad(worker: boolean): Promise<VelaEngineLike> {
 }
 
 /**
- * 惰性 Vela 引擎:构造只建壳,第一次 `prepare` 才加载真正的 PineEngine。
+ * 惰性 Vela 引擎:构造只建壳,第一次 `prepare` 才加载实际的 PineEngine。
  *
  * Vela 的调用顺序是 `prepare(...)` → `execute(...)`,所以 `execute` 看到的一定是
- * 已加载的实例;若调用方跳过 `prepare`,`execute` 会明确报错而不是静默空跑。
+ * 已加载的实例;若调用方跳过 `prepare`,`execute` 会明确报错,不会静默空跑。
  * @param worker - 是否 Worker 版本。
  * @param load - 加载器。
  * @returns `ScriptingEngine` 形状的惰性对象。
@@ -98,7 +98,7 @@ function createLazyVela(worker: boolean, load: (worker: boolean) => Promise<Vela
 /**
  * 默认的 Worker 可用性探测。
  *
- * 只创建一个空 Blob URL 并立刻 `terminate()`:不 spawn 真正的 pine worker,也不
+ * 只创建一个空 Blob URL 并立刻 `terminate()`:不 spawn 实际的 pine worker,也不
  * 执行任何脚本。CSP 禁 `blob:`、宿主没有 `Worker`/`Blob`,都会在这里失败 —— 这正是
  * 我们要提前知道的。对象 URL 无论如何都撤销(成功或失败都撤销)。
  * @returns 是否可以用 Worker。
@@ -120,7 +120,7 @@ function defaultWorkerAvailable(): boolean {
   }
 }
 
-/** 默认工厂:Worker 优先;真正的 Vela 引擎在第一次 prepare 时才加载。 */
+/** 默认工厂:Worker 优先;实际的 Vela 引擎在第一次 prepare 时才加载。 */
 function defaultVela(worker: boolean, load: (worker: boolean) => Promise<VelaEngineLike>): unknown {
   return createLazyVela(worker, load);
 }

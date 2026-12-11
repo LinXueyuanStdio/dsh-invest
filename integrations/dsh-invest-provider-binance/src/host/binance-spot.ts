@@ -2,7 +2,7 @@
  * Binance Spot 执行器。
  *
  * 现货 REST + HMAC-SHA256 签名,不引入任何第三方依赖。API Key/Secret **不进入
- * 账户文件**:账户里的 `credentialRef` 只是一个环境变量前缀,真正的值在进程环境里
+ * 账户文件**:账户里的 `credentialRef` 只是一个环境变量前缀,实际的值在进程环境里
  * 按 `<prefix>_API_KEY` / `<prefix>_API_SECRET` 读取。这样 journal、审计、UI 都不会
  * 持有凭据。
  *

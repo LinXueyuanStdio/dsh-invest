@@ -264,7 +264,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-account-trigger:hover { background: var(--ex-panel); color: var(--ex-text); }
 .dsh-invest-executor-session-account-trigger[aria-expanded="true"] { background: var(--ex-panel); color: var(--ex-text); }
 .dsh-invest-executor-session-account-icons { display: inline-flex; align-items: center; }
-/* 第三方 venue 徽标：字母 + 品牌色。与账户菜单、执行器菜单里的 venue 徽标同构。 */
+/* 第三方 venue 徽标：字母 + 品牌色。和账户菜单、执行器菜单里的 venue 徽标保持一致。 */
 .dsh-invest-executor-session-account-icon {
   width: 16px;
   height: 16px;
@@ -1986,8 +1986,8 @@ export const SESSION_UI_CSS = `
   flex-direction: column;
   min-height: 0;
   /*
-   * 对齐 DSH InputBar（references/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/InputBar.module.css:10,39）：
-   * 状态条上方 4px、页面底部 4px；composer stack 的卡片间距是 6px，但我们的 clock 行是状态条，不是 stack card。
+   * 对齐 DSH 0.2.3-alpha.4 的 InputBar：
+   * 状态条上方 4px、页面底部 4px；composer stack 的卡片间距是 6px，clock 行归状态条，按状态条算。
    */
   margin: 8px 12px 0;
   max-height: 100%;

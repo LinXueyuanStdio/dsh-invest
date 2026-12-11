@@ -1124,7 +1124,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   );
   /*
    * 只有一个分组时它就是「全部」:下拉不该把选中态指着一个不存在的哨兵,
-   * 用户看到的组名与计数才是真正的过滤条件。
+   * 用户看到的组名与计数才是实际的过滤条件。
    */
   const activeGroup = groupId === GROUP_POSITIONS && positionsSource !== undefined
     ? GROUP_POSITIONS

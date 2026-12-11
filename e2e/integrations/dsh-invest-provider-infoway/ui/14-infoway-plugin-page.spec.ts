@@ -1,7 +1,7 @@
 /**
  * 用户故事：在宿主的「插件」页打开 Infoway，看到的是**它自己的接入说明**。
  *
- * 详情正文不在客户端代码里，而是包里的 `docs/DETAIL.md` / `docs/DETAIL.zh.md`，
+ * 详情正文取自包里的 `docs/DETAIL.md` / `docs/DETAIL.zh.md`，客户端代码里没有，
  * 由 `locale/*.json` 的 `meta.detail` 指过去 —— 所以这条故事同时证明三件事：
  *   1. 包被宿主识别为一个已安装插件（标题、包名、版本）；
  *   2. `meta.detail` 的相对路径能被宿主解析（写错就是空白页）；

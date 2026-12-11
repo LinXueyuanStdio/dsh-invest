@@ -4,7 +4,7 @@ import { cboeManifests } from '../src/shared/manifest.ts';
 
 /*
  * 每个 manifest 都跑一遍核心的一致性套件（`dsh-invest/testing`）。
- * 失败时用例名会指明是哪条不变量；新增 provider 时照抄这一份即可。
+ * 失败时用例名会指明是哪条不变量；新增 provider 时按这一份模板即可。
  *
  * 12 条纯数据检查：注册期校验（V1–V7）、marketKey 可重现且不重复、双语 display、
  * caps ⊆ markets、history 周期可翻 Vela、stream 的 connKey/unwatch、detail sections、

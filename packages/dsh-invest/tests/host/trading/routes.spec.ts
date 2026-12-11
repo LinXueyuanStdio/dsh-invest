@@ -104,7 +104,7 @@ describe('approval locale', () => {
     expect(approvalLocale()).toBe('zh');
     await call('/trading/state', { headers: { 'x-dsh-invest-locale': 'en-US' } });
     expect(approvalLocale()).toBe('en');
-    // 未知语言不覆盖上一次;下一次真正的语言请求再改。
+    // 未知语言不覆盖上一次;下一次实际的语言请求再改。
     await call('/trading/state', { headers: { 'x-dsh-invest-locale': 'xx-YY' } });
     expect(approvalLocale()).toBe('en');
   });

@@ -186,7 +186,7 @@ export async function runHelp(
  * `doctor`：一行一项，回答"为什么它和我想的不一样"（spec §9）。
  *
  * 它连宿主、也允许 spawn：一个连不上宿主的人最需要的就是这份诊断，而"先自己起一个
- * 看看"恰恰是 list/doctor 这一类入口存在的理由。`/health` 读不到时如实说，不编。
+ * 看看"正好是 list/doctor 这一类入口存在的理由。`/health` 读不到时如实说，不编。
  */
 export async function runDoctor(globals: GlobalFlags, io: IO): Promise<number> {
   const workspace = workspaceOf(globals, io);

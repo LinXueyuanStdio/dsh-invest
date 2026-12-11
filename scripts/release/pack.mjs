@@ -5,8 +5,7 @@
  * `publish` 只认这个目录,不再问 checkout"这次要发什么"—— 否则打包之后有人改了
  * 清单,上传的就和验过的不是同一份东西了。
  *
- * 照 references/deepseek-harness 的 `scripts/release/pack.ts`(该 checkout 的
- * `@deepseek-ai/dsh-base` = 0.2.1-rc.3)。
+ * 与 DeepSeek Harness 0.2.1-rc.3 的发布脚本同结构。
  */
 import { writeFileSync } from 'node:fs';
 import { mkdir, rm, stat } from 'node:fs/promises';

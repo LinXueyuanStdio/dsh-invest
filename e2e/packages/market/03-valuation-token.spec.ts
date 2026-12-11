@@ -2,7 +2,7 @@
  * US-17g：无 Token 时官方文件兜底；配 TuShare 后换成富字段并出数。
  *
  * 场景 `market:index-valuation` 的候选顺序是理杏仁 → TuShare → 中证官方文件；
- * 官方文件不需要凭据，所以「一个 Token 都没有」不再是隐藏，而是显示官方当前值。
+ * 官方文件不需要凭据，所以「一个 Token 都没有」时仍然显示官方当前值。
  */
 
 import { expect, test } from '@playwright/test';

@@ -16,7 +16,7 @@ const SQLITE = { database: 'sqlite' } as const;
 export const SCREEN_TABLE = 'screen_instrument';
 /** 单次查询最多返回多少行。 */
 export const SCREEN_MAX_ROWS = 2_000;
-/** 注入给数据库的优化器提示时长（SQLite 忽略该注释；真正的护栏是行数与 authorizer）。 */
+/** 注入给数据库的优化器提示时长（SQLite 忽略该注释；实际的护栏是行数与 authorizer）。 */
 export const SCREEN_TIMEOUT_MS = 15_000;
 
 /** 双层校验的结果。 */
@@ -265,7 +265,7 @@ export function validateAndPrepare(
     select.limit = limit;
   }
   const safeSql = parser.sqlify(select, SQLITE);
-  // SQLite 不读 MySQL 的优化器提示；保留它只为与上游行为一致，真正的护栏是 LIMIT 与 authorizer。
+  // SQLite 不读 MySQL 的优化器提示；保留它只为与上游行为一致，实际的护栏是 LIMIT 与 authorizer。
   const hinted = /\/\*\+/i.test(safeSql)
     ? safeSql
     : safeSql.replace(/^(\s*)(select\b)/i, `$1$2 /*+ MAX_EXECUTION_TIME(${String(timeoutMs)}) */`);

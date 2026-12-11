@@ -5,8 +5,7 @@
  * "`npm install` 能把这棵树拼起来"。最典型的失败是 workbench 的 `^x.y.z` 范围指向
  * 一个还没发出去的 provider 版本:那种错在 registry 那一侧报,和我们自己的代码无关。
  *
- * 照 references/deepseek-harness 的 `scripts/release/verify-packed-install.ts`
- * (该 checkout 的 `@deepseek-ai/dsh-base` = 0.2.1-rc.3)。
+ * 与 DeepSeek Harness 0.2.1-rc.3 的发布脚本同结构。
  *
  * 刻意不做的事:不安装 agent 的可执行入口、不跑浏览器面。我们的包是 host 半插件,
  * 没有可执行入口;浏览器半要靠 dsh 的模块加载器,不在这里验。

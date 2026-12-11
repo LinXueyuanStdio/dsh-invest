@@ -3,7 +3,7 @@
  *
  * ## 这个文件为什么长这样
  *
- * 参照项目为此返工过三处,最后固化成一个模式:**ref + 直写 DOM + 每帧一次 + 松手提交**。
+ * 既有实现为此返工过三处,最后固化成一个模式:**ref + 直写 DOM + 每帧一次 + 松手提交**。
  * 四段都在这里,缺一段就退化:
  *
  * | 段 | 在哪 | 缺了会怎样 |
@@ -16,11 +16,11 @@
  * ## 三条具体的决定
  *
  * 1. **拖动用 window 级监听,不在元素上 capture。** 在容器上 capture 会重定向派生的
- *    click 并杀死窗口内部的按钮 —— 这是参照项目注释里逐字记下的一条。
+ *    click 并杀死窗口内部的按钮 —— 这是既有实现注释里逐字记下的一条。
  * 2. **量不到帧就不夹。** 帧尺寸来自本层自己的 `clientWidth/Height`;量到 0(还没布局、
  *    或被 display:none 遮着)时若照样夹取,每个窗口都会被甩到角上。
  * 3. **最小化 = 收成一条标题栏,而不是消失。** 没有任务栏时消失就再也拿不回来。
- *    真正的任务栏是 [U-08](../../../../docs/architecture/04-window-manager.md#u-08) 的未做项。
+ *    实际的任务栏是 [U-08](../../../../docs/architecture/04-window-manager.md#u-08) 的未做项。
  *
  * ## 调度器是**必填 prop**
  *
@@ -287,7 +287,7 @@ function WindowFrame(props: WindowFrameProps): ReactNode {
         // 每个窗口一个边界:一个子插件的渲染异常只该弄坏它自己那一格。
         createElement(InvestErrorBoundary, { t },
           descriptor === undefined
-            // 类型在窗口打开之后被注销:不丢弃它(用户的数据还在),而是说清楚。
+            // 类型在窗口打开之后被注销:保留它(用户的数据还在),并把情况说清楚。
             ? createElement('p', null, t('window.orphan'))
             : createElement(descriptor.component as never, {
               ctx,

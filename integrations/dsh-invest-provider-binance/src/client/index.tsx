@@ -1,5 +1,5 @@
 /**
- * Binance 的 executor UI 参考实现。
+ * Binance 的 executor UI 实现（其他 provider 按此模板）。
  *
  * 这里只做两件事：
  * 1. 把 Binance 的 ticket / 持仓卡 / 挂单卡注册进 `dsh-invest-executor-ui`；

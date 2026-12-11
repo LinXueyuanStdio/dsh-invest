@@ -352,7 +352,7 @@ function toBar(bar: FeedBar): Bar {
  * 历史 K 线切面。
  *
  * 日/周/月与 5–60 分钟走 `kline/get`；**一分钟走 `trends2`** —— 上游的
- * `kline/get` 没有真正的 1 分钟序列。`lmt` 实测不生效，边界由 `beg`/`end` 决定；
+ * `kline/get` 没有实际的 1 分钟序列。`lmt` 实测不生效，边界由 `beg`/`end` 决定；
  * 拿回全量后再按窗口裁（与核心 `windowOf` 同一条规则）。
  * @param baseUrl - K 线端点 origin（测试/代理镜像可换）。
  * @returns 日/周/月与分钟的统一读取面。

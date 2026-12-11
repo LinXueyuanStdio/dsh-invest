@@ -320,7 +320,7 @@ jobs:
       LONGBRIDGE_ACCESS_TOKEN: ${{ secrets.LONGBRIDGE_ACCESS_TOKEN }}
       LONGBRIDGE_APP_KEY: ${{ secrets.LONGBRIDGE_APP_KEY }}
       LONGBRIDGE_APP_SECRET: ${{ secrets.LONGBRIDGE_APP_SECRET }}
-      # 账户那条故事要求显式开关；缺 scope 时它不是红灯，是 skip。
+      # 账户那条故事要求显式开关；缺 scope 时按 skip 处理。
       LONGBRIDGE_E2E_ACCOUNT: '1'
     steps:
       - uses: actions/checkout@v7

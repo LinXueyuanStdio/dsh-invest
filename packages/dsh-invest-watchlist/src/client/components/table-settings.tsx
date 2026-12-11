@@ -1,7 +1,7 @@
 /**
  * 表格设置弹层(列 / 外观 / 工具栏 / 分组)。
  *
- * 参考 TradingView 的 Table settings:左侧是分区,右侧是能直接看到结果的控件。
+ * 沿用 TradingView 的 Table settings:左侧是分区,右侧是能直接看到结果的控件。
  * 列显隐与顺序写回 `view`;密度写回 host 偏好;图标/工具栏是本地呈现偏好。
  *
  * @module dsh-invest-watchlist/client/components/table-settings

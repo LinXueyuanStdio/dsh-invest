@@ -1,7 +1,7 @@
 /**
  * hub 的场景模式：scene id 走选择层，普通 dataset id 仍走 provider。
  *
- * 这一层只验“接线”：真正的探测/回退/熔断在场景 runtime 的单测里。这里钉的是
+ * 这一层只验“接线”：实际的探测/回退/熔断在场景 runtime 的单测里。这里钉的是
  * 首帧、地板、刷新带 force、帧带 source、以及未知 scene 的回落。
  *
  * @module tests/host/invest/datasets/hub-scene

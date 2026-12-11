@@ -3,7 +3,7 @@
  *
  * 每份只覆盖一个交易所（`tushare.sh.stock` / `tushare.sz.stock` / `tushare.bj.stock`），
  * 与东财的 `eastmoney.sh.stock` / `eastmoney.sz.stock` / `eastmoney.bj.stock` 同构。
- * 好处不是"看起来整齐"，而是：**上游的 `600519.SH` 由 venue 直接拼出来**，
+ * 好处是：**上游的 `600519.SH` 由 venue 直接拼出来**，
  * 号段规则只剩「拒绝不属于这个 venue 的票」这一个用途 —— 没有猜测就没有猜错。
  *
  * 三份 manifest 共用同一个上游客户端，所以目录与 K 线排在同一条串行队列里 ——

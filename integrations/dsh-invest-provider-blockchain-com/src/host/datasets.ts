@@ -2,7 +2,7 @@
  * Blockchain.com 链上数据 → `blockchain-com:stats` / `blockchain-com:chart`。
  *
  * 两条上游都不需要 Key，形状也都很稳：`/stats` 一个大对象，`/charts/{chart}` 一个
- * `{status, name, unit, period, description, values:[{x,y}]}`。真正的坑在**单位**与
+ * `{status, name, unit, period, description, values:[{x,y}]}`。实际的坑在**单位**与
  * **`timespan` 的拼写**上（`1month` 回 404，`1months` 才是 200），见 shared 侧注释。
  *
  * @module dsh-invest-provider-blockchain-com/host/datasets

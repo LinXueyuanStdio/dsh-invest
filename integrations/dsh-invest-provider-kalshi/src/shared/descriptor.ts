@@ -48,7 +48,7 @@ export const ASSET_CLASS = 'prediction';
  * 市场类型。
  *
  * 事件合约不是衍生品：买的是「现在」的一份 outcome，没有到期行权价。
- * 核心的 `marketType` 只用于展示分组，沿用 `spot`；真正的身份在市场家族
+ * 核心的 `marketType` 只用于展示分组，沿用 `spot`；实际身份在市场家族
  * (`family: 'prediction'`) 与 `assetClass: 'prediction'` 上。
  */
 export const MARKET_TYPE = 'spot';
@@ -135,7 +135,7 @@ export const SOURCE_PERIOD_SECONDS = 3600;
 /**
  * 上游单次 candlesticks 请求最多回多少根。
  *
- * 不是文档里的数，是 400 的正文：`max candlesticks: 5000`（实测 5000 小时可、
+ * 这是 400 响应正文里的数：`max candlesticks: 5000`（实测 5000 小时可、
  * 5001 小时回 400）。所以请求窗口必须按 5000 根切，超了会被上游整条拒掉。
  */
 export const UPSTREAM_MAX_CANDLES = 5000;

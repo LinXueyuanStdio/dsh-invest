@@ -181,7 +181,7 @@ export const CLIENT_BUILD = {
    * gzip 1.57MB → 1.26MB，而 sourcemap 仍把每个位置映射回 TS。
    *
    * 口径与宿主自己的客户端预设一致：
-   * `references/deepseek-harness/packages/client/tsdown.client.ts:987` 的
+   * DSH 的客户端构建预设（`tsdown.client.ts`）的
    * `minify: { compress: false, mangle: false }` —— 压缩文本，但标识符保持
    * 可读（排障时它们是产物里唯一的锚点）。所以这里刻意**不**开
    * `minifyIdentifiers` / `minifySyntax`。

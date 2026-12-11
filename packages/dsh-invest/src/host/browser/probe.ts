@@ -101,7 +101,7 @@ export function createBrowserProbe(options: BrowserProbeOptions = {}): (rawUrl: 
       if (headRejected) {
         response = await followOf('GET');
       } else if (!hasEmbedSignals(response)) {
-        // HEAD 常被省略掉这两条头；GET 才是站点真正的策略。
+        // HEAD 常被省略掉这两条头；GET 才是站点的实际策略。
         response = await followOf('GET');
       }
       const xFrameOptions = response.headers.get('x-frame-options') ?? undefined;

@@ -120,7 +120,7 @@ export function exchangeVenueOf(venue: string): ExchangeVenue | undefined {
  * 能如实验证的周期。
  *
  * 三个都是上游**原生**端点（`daily` / `weekly` / `monthly`），不是由日线聚合出来的；
- * 所以周/月的开高低收是真正的周内/月内极值，而不是日线的最后一天。
+ * 所以周/月的开高低收是实际的周内/月内极值，而不是日线的最后一天。
  */
 export const HISTORY_TIMEFRAMES = ['1d', '1w', '1M'] as const;
 

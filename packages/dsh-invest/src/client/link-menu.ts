@@ -6,8 +6,7 @@
  *
  * ## 为什么用宿主的 contextMenus，而不是自绘一个菜单
  *
- * 宿主的 `contextMenus` 服务（`references/deepseek-harness@0.2.3-alpha.2` 的
- * `packages/client/ui-context-menu/src/client/types.ts:31-45`）就是为「插件贡献自己的
+ * 宿主的 `contextMenus` 服务（DSH 0.2.3-alpha.2）就是为「插件贡献自己的
  * 目标族」设计的（逐字 *"External plugins extend this map with their own target
  * families."*）；我们注册一个**自己的 kind**（`dsh-invest.link`），宿主那个通用的
  * `url` 菜单（`ui-open-in-app` 的「在侧栏打开 / 系统浏览器 / 复制链接」）就不会被我们

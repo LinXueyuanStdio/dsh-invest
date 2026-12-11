@@ -1,7 +1,7 @@
 /**
  * 详情页图表的数据库存储：`<workspace>/.dsh/invest/detail-chart.sqlite`。
  *
- * 详情页不走图库的 `chart.json`：它不是一张可管理的图，而是「当前在看的一只标的」
+ * 详情页不走图库的 `chart.json`：它表示「当前在看的一只标的」
  * 的看盘状态。每个 `venue:ticker` 一行，值是 VelaWorkspace.getState() 的 JSON。
  * 用户状态，不是缓存 —— 坏库不静默删，读不出来宁可回空让页面用默认状态。
  *

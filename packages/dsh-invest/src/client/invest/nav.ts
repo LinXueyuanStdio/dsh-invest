@@ -3,19 +3,18 @@
  *
  * ## 形状来自宿主，而不是另发明一套
  *
- * `references/deepseek-harness` 的左上角面板组是 `sidebar.panellist`
- * （`packages/client/ui-sidebar/src/client/contract/slots.ts:45`）：一个 **list**
+ * DSH 宿主的左上角面板组是 `sidebar.panellist`：一个 **list**
  * 席位，每个条目是一个 `{ id, label, order }` 的面板启动器，点击时
  * `selectPanel(id)` 把 `main` 这个 keyed 席位切成对应页面
- * （`packages/client/ui-sidebar/src/client/SidebarRoot.tsx` 的 `PanelRow`）。
+ * （`SidebarRoot.tsx` 的 `PanelRow`）。
  * 插件只往列表里加一项，不拥有侧栏、不重画按钮。
  *
- * 这里照抄的是那份**契约的形状**：
+ * 这里沿用那份**契约的形状**：
  *  · 列表（注册顺序 + `order` 升序，平手保持注册顺序）；
  *  · 条目自带 id / 标题 / 图标 / 页面组件；
  *  · 点击只做一件事：让宿主把当前页面切成这一项。
  *
- * 不照抄的部分：宿主由 DSH 提供，而本插件的「页面宿主」是它自己的右侧栏 tab
+ * 不沿用的部分：宿主由 DSH 提供，而本插件的「页面宿主」是它自己的右侧栏 tab
  * —— 所以切页是切 tab 内的页面，不再开第二个 tab（`show` 交给页面壳）。
  *
  * @module dsh-invest/client/invest/nav

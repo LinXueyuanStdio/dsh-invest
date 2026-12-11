@@ -2,7 +2,7 @@
  * 最小 protobuf 编解码（只覆盖本包用到的三个消息）。
  *
  * 不引 protobufjs：包内不许有运行期依赖。字段号来自 `docs/protocol.md`，
- * 由 `futu-api@10.12.7208` 的 `.proto` 抄录。
+ * 由 `futu-api@10.12.7208` 的 `.proto` 转录。
  */
 
 const WIRE_VARINT = 0;

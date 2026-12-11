@@ -50,7 +50,7 @@ export const ASSET_CLASS = 'prediction';
  * 市场类型。
  *
  * 事件合约不是衍生品:买的是「现在」的一份 outcome 代币,没有到期行权价。
- * 核心的 `marketType` 只用于展示分组,这里沿用 `spot` 这一档;真正的身份在
+ * 核心的 `marketType` 只用于展示分组,这里沿用 `spot` 这一档;实际身份在
  * 市场家族(`family: 'prediction'`)与 `assetClass: 'prediction'` 上。
  */
 export const MARKET_TYPE = 'spot';

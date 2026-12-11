@@ -2,8 +2,8 @@
  * 晋升:把发布到 `next` 的**同一个版本**搬到 `latest`。
  *
  * 为什么是一条独立命令:`publish` 的判据明确拒绝「给已发布版本挂新 tag」
- * (照 references/deepseek-harness 的 `scripts/release/publish.ts:119`),而晋升
- * 恰恰就是这件事 —— 塞进 publish 会让「重跑一次发布是幂等的」这条性质失效。
+ * (与 DeepSeek Harness 0.2.1-rc.3 的发布脚本一致),而晋升正好就是这件事 ——
+ * 塞进 publish 会让「重跑一次发布是幂等的」这条性质失效。
  *
  * 两个 tag 同时指向同一个版本只允许出现在这里,而且是同一条命令的中间态:搬完
  * `latest` 立刻删 `next`。中途失败留下两边都指向它时,再跑一次会把 `next` 删掉。

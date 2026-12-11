@@ -26,7 +26,7 @@ export async function readPreviousCloseOf(
   const now = options.now ?? Date.now();
   const session = sessionAt(clock, now);
   if (session === undefined) return undefined;
-  // 独立会话轴：这里的行只有 close，混进真正的日线会污染 open/high/low。
+  // 独立会话轴：这里的行只有 close，混进实际的日线会污染 open/high/low。
   const identity = { venue, ticker, timeframe: 'D', session: 'previous-close' };
   const key = historyKeyOf(identity);
   if (key !== undefined) {

@@ -89,7 +89,7 @@ it('keeps the last book across remounts so it never flashes empty during the ref
 });
 
 it('keeps the panel mounted before an instrument is chosen and shows the no-data state', () => {
-  // 换一个 plugin：上一次缓存的占位只服务同一执行器，这里要看到真正的无数据态。
+  // 换一个 plugin：上一次缓存的占位只服务同一执行器，这里要看到实际的无数据态。
   const model = createTicketModel(actionView({ pluginId: 'okx', capabilities: { instruments: [] } }), undefined, { allowEmptyInstruments: true });
   const view = mount(<Ticket model={model} draft={createTicketDraft(model)} market="linear-usdt" book={[]} onChange={() => {}} onSubmit={() => {}} />);
   expect(view.query('[data-ticket-book]')).not.toBeNull();

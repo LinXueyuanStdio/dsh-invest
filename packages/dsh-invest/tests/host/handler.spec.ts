@@ -727,7 +727,7 @@ describe('apply 的接线', () => {
         inject(deps: readonly string[], fn: (server: { get(name: string): unknown }) => void) {
           /*
            * Cordis 的语义是**依赖都在**才跑回调。替身必须照做:无条件调用会把
-           * "服务缺席"这条路悄悄测成"服务在场",而那条路恰恰是降级逻辑的所在
+           * "服务缺席"这条路悄悄测成"服务在场",而那条路正是降级逻辑的所在
            * (storageDomain 加进来的当天,这个替身立刻说了一句假话)。
            */
           const services: Record<string, unknown> = {

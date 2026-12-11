@@ -52,7 +52,7 @@ test.describe('US-42 待审批接管 composer 与 dock', () => {
     await expect(submit).toBeEnabled({ timeout: 15_000 });
     await submit.click();
 
-    // (c) 审批接管 composer：dock 不是被压住，而是整块带 hidden 收起来。
+    // (c) 审批接管 composer：dock 整块带 hidden 收起来。
     const composer = shell.locator('[data-approval-composer]');
     await expect(composer).toBeVisible({ timeout: 20_000 });
     // 宿主自己也有一层 `[data-composer-dock]`；页面这一个带 hidden 才是「dock 被收起」。

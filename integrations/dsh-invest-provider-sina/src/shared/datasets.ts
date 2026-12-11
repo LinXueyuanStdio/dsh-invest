@@ -30,7 +30,7 @@ export const SINA_WS_HEADERS: Readonly<Record<string, string>> = {
   'user-agent': USER_AGENT,
 };
 
-/** 全球快照的轮询下限；参考插件的全球行情卡是 10s。 */
+/** 全球快照的轮询下限；全球行情卡按 10s 节奏。 */
 export const GLOBAL_MIN_INTERVAL_MS = 10_000;
 
 /** 读缓存 TTL；与轮询同一量级，不让两张卡各拉一次。 */

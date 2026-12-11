@@ -1,7 +1,7 @@
 /**
  * 画布在磁盘上的位置。
  *
- * 与图库(`charts/<slug>/chart.json`)同构:一张画布一个目录、一份 `layout.json`。
+ * 目录形状和核心图库一致(`charts/<slug>/chart.json`):一张画布一个目录、一份 `layout.json`。
  * 目录名是创建时定下的 slug,**改名不动目录** —— 显示名在文档里。
  *
  * @module dsh-invest-canvas/host/paths

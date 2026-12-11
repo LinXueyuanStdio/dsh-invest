@@ -1,8 +1,7 @@
 /**
  * 画布批量操作:一次读取、一次 CAS 保存、要么全成要么全不成。
  *
- * 这张表的形状来自 `references/infinite-canvas` 的 `canvas_apply_ops`
- * (`packages/shared/src/canvas/tools/schemas.ts:33-46`):agent 用一条事务改多张卡,
+ * 这张表的形状来自 infinite-canvas v1.0.0 的 `canvas_apply_ops`:agent 用一条事务改多张卡,
  * 减少来回读写,也避免「加了卡但没连上线」这种半成品状态。
  *
  * 每个 op 只调用 `./canvas.ts` 的纯编辑函数;校验与失败语义完全复用那一份,
@@ -34,7 +33,7 @@ import {
   type CanvasSubscription,
 } from './canvas.ts';
 
-/** 一次批量操作的上限。超过它一定不是手画的,而是脚本失控。 */
+/** 一次批量操作的上限。超过它只可能是脚本失控。 */
 export const CANVAS_MAX_OPS = 200;
 
 /** 一条文档操作。 */

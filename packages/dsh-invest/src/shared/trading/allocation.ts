@@ -90,7 +90,7 @@ export interface AllocationHolding {
  * 把场所持仓按归因表切成策略切片。
  *
  * 只切**持仓与未实现盈亏**：现金、已实现盈亏与资金占用属于账户，归因表不复制它们
- * （`realizedPnl` 固定 0，`cash/equity` 缺席）。这不是遗漏，是边界的表达。
+ * （`realizedPnl` 固定 0，`cash/equity` 缺席）。这是边界的表达。
  * @param input - 策略、账户持仓、归因与时刻。
  * @returns 组合视图（strategy 切片）。
  */

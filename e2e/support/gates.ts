@@ -93,7 +93,7 @@ export async function dismissHostGates(page: Page): Promise<void> {
  * 过宿主门 + 投资引导**弹窗**（不碰页面栈整页）。
  *
  * `openChart` 在导航途中用的就是这一档：窄档的引导整页是 `openChart` 之后才挂上来的，
- * 在这里关它会和自动打开赛跑；真正的抑制靠 `openChart` 在导航前写本地兜底键。
+ * 在这里关它会和自动打开赛跑；抑制靠 `openChart` 在导航前写本地兜底键。
  * @param page - Playwright 页面。
  */
 export async function passModalGates(page: Page): Promise<void> {

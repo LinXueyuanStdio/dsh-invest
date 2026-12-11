@@ -214,7 +214,7 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
     }
     if (frame.topic === 'superseded') {
       // 被接管后不能再自报 ready:重连若把旧的 ready 重发出去,宿主会看到一个
-      // 同 epoch 的“新连接”,把真正的 owner 挤掉。清掉记忆,只保留 onSuperseded。
+      // 同 epoch 的“新连接”,把实际的 owner 挤掉。清掉记忆,只保留 onSuperseded。
       lastReady = undefined;
       onSuperseded?.();
       return;

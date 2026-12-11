@@ -1,7 +1,7 @@
 /**
  * 字典注册表、离线回退与插值。
  *
- * `{name}` 占位符语法照抄 harness —— 装了语言服务时走 `ctx.locale.bind`,没装时
+ * `{name}` 占位符语法沿用 harness —— 装了语言服务时走 `ctx.locale.bind`,没装时
  * 走 `fallbackTranslate`,两条路径对同一份字典给出同一个结果。
  *
  * @module dsh-invest-me/client/i18n

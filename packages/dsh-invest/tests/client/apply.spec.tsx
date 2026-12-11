@@ -794,7 +794,7 @@ describe('二次挂载守卫', () => {
      * 两条账本互不同步:类型在 `sidebarRightTabs` 的 `ids` 里,正文在席位账本里。
      * 宿主的 keyed 会话席位会随声明塌掉再回来;在这个窗口里再挂一次,只探席位
      * 就会漏掉「类型其实还在」,于是宿主抛 `tab type id "dsh-invest" is already
-     * registered` —— 那不是重复画两遍,而是整条挂载链断掉。
+     * registered` —— 那会让整条挂载链断掉。
      */
     const ctx = new TestCtx();
     apply(ctx);

@@ -8,7 +8,7 @@
  * 2. session 收盘前那一根（美式 1h、A 股 5m 都会中招）；
  * 3. `latest` 的 `from` 落在 bar 中间（agent 动作可以给任意毫秒）。
  *
- * 判据不是「接口回 200」，而是：驱动只被调一次、tail 里没有重复 bar、任务真的结算成
+ * 判据是：驱动只被调一次、tail 里没有重复 bar、任务真的结算成
  * done。修之前这三种场景都会每拍重取同一根。
  *
  * 建完 Intent 路由会 fire-and-forget 踢一拍调度器，而 `tick()` 的 in-flight 守卫让

@@ -78,7 +78,7 @@ async function sheetFacts(page: Page, panelId: string): Promise<{ main: Box | nu
 
 /*
  * dock 会在 actions 刷新时重建已挂载的面板，元素可能在一帧里不存在 —— 量几何
- * 前先等到面板真的在。等不到就原样返回，让断言报出真正的 null。
+ * 前先等到面板真的在。等不到就原样返回，让断言直接报出 null。
  */
 async function waitSheetFacts(page: Page, panelId: string): Promise<Awaited<ReturnType<typeof sheetFacts>>> {
   for (let attempt = 0; attempt < 25; attempt += 1) {

@@ -2,7 +2,7 @@
  * 可选的 OTLP 上报 —— 只在显式配置且宿主提供 `ctx.otel` 时启用。
  *
  * 这里**不 vendor OTel SDK**:宿主已经把 `@deepseek-ai/dsh-otel` 挂成 `otel` 服务
- * (参照实现的 base bundle 里就是一行 `- id: otel`),我们只按其公开的方法形状调用。
+ * (既有实现的 base bundle 里就是一行 `- id: otel`),我们只按其公开的方法形状调用。
  * 这样做的代价是结构重述会随宿主漂移;收益是不把 OTel 依赖拖进本插件,也不会因为
  * 一个 `dsh-*` peer 在旧宿主上触发整份 bundle 的静默跳过。
  * @module dsh-invest/host/observability/otlp

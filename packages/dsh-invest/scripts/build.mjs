@@ -123,7 +123,7 @@ async function checkJsxIdentifiers() {
     const raw = await readFile(file, 'utf8');
     // 先剥注释:注释里写 <Foo> 只是说明文字,不是 JSX
     const text = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    // 只取**真正的 JSX 标签**:`<` 前面紧跟标识符字符的是泛型,不是 JSX;
+    // 只取**实际的 JSX 标签**:`<` 前面紧跟标识符字符的是泛型,不是 JSX;
     // 单字母 `<T>` 与 `<T>(` 都是类型参数(泛型引用/调用签名),组件不会叫单个字母。
     const used = new Set(
       [...text.matchAll(/(^|[^A-Za-z0-9_$>])<([A-Z][A-Za-z0-9]+)(?!\()/gm)].map((m) => m[2]),

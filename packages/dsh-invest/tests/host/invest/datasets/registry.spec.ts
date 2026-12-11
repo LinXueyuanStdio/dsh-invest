@@ -64,7 +64,7 @@ describe('dataset registry', () => {
 
   it('rejects control: false at registration', () => {
     const registry = createDatasetRegistry({ warn: () => {} });
-    // `control` 是字面量 true 的能力标记；`false` 不是「数据源」，是插件写错了。
+    // `control` 是字面量 true 的能力标记；`false` 表示插件写错了。
     // 静默按数据源处理会多出 5s 地板与读缓存，且没有任何一处日志能看出差别。
     const contradictory = { ...provider('x:not-control'), control: false } as unknown as Parameters<
       typeof registry.provide

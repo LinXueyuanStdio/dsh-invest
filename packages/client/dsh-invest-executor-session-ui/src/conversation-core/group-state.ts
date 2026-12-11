@@ -10,7 +10,7 @@ export interface ExecutorGroupState {
 
 /**
  * Retain the previous group memberships and reuse their keys. The pure
- * `buildExecutorGroups` remains the fallback/reference implementation.
+ * `buildExecutorGroups` remains the fallback implementation.
  */
 export function createExecutorGroupState(): ExecutorGroupState {
   let groups: ExecutorGroupSnapshot = { turns: [], byNode: new Map() };

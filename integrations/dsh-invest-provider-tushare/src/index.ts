@@ -67,7 +67,7 @@ export const inject = ['invest'];
  * 在 `ctx.effect` 里注册；effect 在回调之后抛错时显式撤销，避免注册活过插件生命周期。
  * @param ctx - 宿主 context（只需要 effect）。
  * @param label - effect 的诊断名。
- * @param register - 真正的注册；返回值就是它的 disposer。
+ * @param register - 实际注册；返回值就是它的 disposer。
  */
 function registerEffect(
   ctx: { effect(callback: () => (() => void) | void, label: string): unknown },

@@ -346,7 +346,7 @@ export function SessionStatusLine({ t = LOCAL_TRANSLATE, view, tradeStats, now, 
             {turns.length === 0 ? (
               <p className="dsh-invest-executor-session-foot-dialog-muted">{t('executor.foot.detail.noTurns')}</p>
             ) : (
-              /* 对齐 DSH ActivityPill（references/deepseek-harness/packages/client/ui-chat/src/client/chat/StatsPills.tsx:251-291）：只给统计，不铺步骤明细。 */
+              /* 对齐 DSH 0.2.3-alpha.4 的 ActivityPill：只给统计，不铺步骤明细。 */
               <dl className="dsh-invest-executor-session-foot-dialog-grid">
                 <dt>{t('executor.foot.detail.completedTurns')}</dt><dd>{completedTurns.length}</dd>
                 <dt>{t('executor.foot.detail.runningTurns')}</dt><dd>{turns.length - completedTurns.length}</dd>

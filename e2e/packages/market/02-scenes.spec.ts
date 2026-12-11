@@ -5,7 +5,7 @@
  * `/dsh-invest/scenes`，断言应用场景、详情与 bars 平面都在；再把 A 股指数的
  * 先验主源（腾讯）排除，下一次读数里它被标记为 excluded 且 next 不再是它。
  *
- * 这是 §10.3 的 API 半段；真正的断源 → degraded → breaker 画面仍由单测/集成覆盖。
+ * 这是 §10.3 的 API 半段；断源 → degraded → breaker 的画面仍由单测/集成覆盖。
  */
 
 import { expect, test } from '@playwright/test';

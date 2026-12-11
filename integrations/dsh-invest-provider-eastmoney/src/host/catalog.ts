@@ -248,7 +248,7 @@ export async function fetchCatalog(
     if (out.length === before) break;
     /*
      * `total` 只在比这一页大时才当真 —— 被夹小 `pz` 时它会跟着报成页大小
-     * （参考实现对同一个接口的记录：496 个板块按 `pz=200` 取，`total` 也报 200）。
+     * （既有实现记录过同一个接口的行为：496 个板块按 `pz=200` 取，`total` 也报 200）。
      */
     const total = parsed.total !== undefined && parsed.total > parsed.rows ? parsed.total : undefined;
     if (total !== undefined && out.length >= total) break;

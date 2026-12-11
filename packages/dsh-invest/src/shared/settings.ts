@@ -240,7 +240,7 @@ function textOf(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** 布尔开关:只认真正的 `true`/`false`,其余退回缺省。 */
+/** 布尔开关:只认 `true`/`false`,其余退回缺省。 */
 function flagOf(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }

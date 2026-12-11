@@ -2,7 +2,7 @@
  * 准入门：Signal → 一次 agent 投递的唯一入口。
  *
  * 只做准入策略：TTL、cooldown 合并、每会话预算、暂停、kill switch、agent 缺席。
- * 真正的投递在 {@link WakeupSink}；这样门本身不需要认识 DSH 的 agent 对象，测试
+ * 实际的投递在 {@link WakeupSink}；这样门本身不需要认识 DSH 的 agent 对象，测试
  * 也不需要起一个 agent loop。
  *
  * @module dsh-invest/host/trading/admission

@@ -149,7 +149,7 @@ export interface InvestActionInfo {
   readonly timeoutMs?: number;
   /** 成功时返回值的形状;进 `list_actions` / `view_action`,agent 不用跑一次才知道。 */
   readonly returns?: ActionArgsSchema;
-  /** 一条可直接照抄的参数示例。 */
+  /** 一条可直接套用的参数示例。 */
   readonly examples?: readonly unknown[];
   /** 这个动作会返回的失败码。 */
   readonly errors?: readonly ActionErrorCode[];
@@ -331,6 +331,6 @@ export function actionInfo(action: InvestAction): InvestActionInfo {
 
 /**
  * CLI ↔ 宿主的能力面契约版本。**主版本**不同就不许连 —— 让一个只认识旧字段的
- * 客户端去调新宿主,失败会伪装成业务错误,而真正的原因是契约。
+ * 客户端去调新宿主,失败会伪装成业务错误,而实际原因是契约。
  */
 export const INVEST_API_VERSION = 1;

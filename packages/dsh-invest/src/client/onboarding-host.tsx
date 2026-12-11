@@ -54,7 +54,7 @@ let resumeClaimed = false;
 const RESUME_KEY = 'dsh-invest:onboarding:resume:v1';
 /*
  * 「这次不引导了」的本地兜底：状态文件写失败（host 忙/连接被关）时，至少本浏览器
- * 下次不再自动弹。真正的权威仍是 onboarding.json；这里只在 status=new 时挡 auto-open，
+ * 下次不再自动弹。权威仍是 onboarding.json；这里只在 status=new 时挡 auto-open，
  * 用户主动重开会清掉它。
  */
 const DONE_KEY = 'dsh-invest:onboarding:done:v1';

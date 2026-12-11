@@ -1566,7 +1566,7 @@ describe('导入 TradingView 列表', () => {
     const { view, onNotify } = render();
     await flush(async () => { await Promise.resolve(); });
     await importTradingView(view, 'BINANCE:BTCUSDT\n');
-    // 失败空态:不是「文件里没有标的」,而是「源还没读到」+ 重试。
+    // 失败空态:「源还没读到」+ 重试。
     const notice = document.querySelector('[data-testid="settings-import-notice"]');
     expect(notice?.textContent).toBe(DICT_EN['notice.importTradingViewNoSources']);
     expect(document.querySelector('[data-testid="settings-import-retry"]')).not.toBeNull();

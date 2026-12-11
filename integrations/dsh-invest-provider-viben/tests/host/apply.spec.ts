@@ -1,7 +1,7 @@
 /**
  * host 半的接线行为:路由与出站 fetch 交给 `ctx.investTrace`;缺服务时照常工作。
  *
- * 追踪面是替身 —— 真正的 span 由 `dsh-invest-telemetry` 建,这里只证明「接上了、
+ * 追踪面是替身 —— 实际的 span 由 `dsh-invest-telemetry` 建,这里只证明「接上了、
  * 用对了名字、卸载时撤得掉」。
  * @module tests/host/apply
  */

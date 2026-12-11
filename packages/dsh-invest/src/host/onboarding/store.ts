@@ -4,7 +4,7 @@
  * 两份文件都落在 `$DSH_HOME/invest/`（与 hosts / lake / logs 同一个 home），
  * 因此**不随工作区切换**：引导只出现一次，画像也是「这个用户」的。
  *
- * 写入照抄 `host/settings/store.ts` 的原子写法：临时文件 + `sync` + `rename`。
+ * 写入沿用 `host/settings/store.ts` 的原子写法：临时文件 + `sync` + `rename`。
  * 半份 JSON 比一份旧 JSON 更坏——前者会让下一次读取落进「坏文件」分支。
  *
  * 读坏文件一律降级：引导回 `new`，画像回 `undefined`。这两份状态都不该让

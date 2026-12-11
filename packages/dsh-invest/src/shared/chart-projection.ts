@@ -3,7 +3,7 @@
  *
  * 放在 shared 而不是客户端:同一份投影现在**两半都要用** —— 图表页在浏览器里算
  * (数据就是画布上的那一段),宿主动作在后台算(数据来自宿主行情面)。复制一份的
- * 后果不是「两处实现不同」,而是「同一个脚本在页面里和后台给出两份不同的摘要」,
+ * 后果是「同一个脚本在页面里和后台给出两份不同的摘要」,
  * 而 agent 只会看到它碰巧调的那一份。
  *
  * @module dsh-invest/shared/chart-projection
@@ -46,7 +46,7 @@ const DEFAULT_TAIL = 3;
 /** `tail` 的上限:与动作参数 schema 里 `last` 的上限一致。 */
 const MAX_TAIL = 500;
 
-/** 只认真正的有限数:null、NaN、±Infinity 都不参与统计。 */
+/** 只认有限的数:null、NaN、±Infinity 都不参与统计。 */
 function isFiniteNumber(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
@@ -67,7 +67,7 @@ function tailCount(last: number | undefined): number {
 /** 一条线的统计量。 */
 function summarize(finite: readonly number[]): Pick<ChartProjectionSeries, 'last' | 'min' | 'max' | 'changePct'> {
   const first = finite[0];
-  // 没有有限值不是"统计结果为 NaN",而是"统计不可用" —— 两者在 JSON 里长得一样,
+  // 没有有限值表示"统计不可用" —— 两者在 JSON 里长得一样,
   // 但 null 会让上层的「有数据吗」判断成立,NaN 会让所有比较静默为假。
   if (first === undefined) return { last: null, min: null, max: null, changePct: null };
   let min = first;

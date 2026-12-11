@@ -149,7 +149,7 @@ describe('读取结果', () => {
     expect(isRetryable('upstream-error')).toBe(true);
     expect(isRetryable('storage-unavailable')).toBe(true);
     expect(isRetryable('unconfigured')).toBe(false);
-    // 这三条重试一万次也一样;自动重试它们只会把真正的故障埋进日志。
+    // 这三条重试一万次也一样;自动重试它们只会把实际的故障埋进日志。
     expect(isRetryable('not-covered')).toBe(false);
     expect(isRetryable('no-provider')).toBe(false);
     expect(isRetryable('bad-request')).toBe(false);

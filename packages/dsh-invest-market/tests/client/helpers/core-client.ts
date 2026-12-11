@@ -1,7 +1,7 @@
 /**
  * 核心 `dsh-invest/client` 的测试替身：只暴露行情页头部搜索用到的面。
  *
- * 真身是一个大 barrel（图表/页面/宿主原语），替身直接指向真正的子模块，避免把
+ * 真身是一个大 barrel（图表/页面/宿主原语），替身直接指向实际的子模块，避免把
  * 整条客户端启动链拉进 jsdom。
  *
  * @module dsh-invest-market/tests/client/helpers/core-client

@@ -12,7 +12,7 @@
  * 4. **提交前重读目标文件**。内存里的 revision 只证明"本进程内没人动过";文件可能被
  *    另一个进程/编辑器改过。最坏的失败是:我们刚拒绝读的版本,被一次提交覆盖掉。
  *
- * 版本不认识(`not-implemented`)**不走**备份链,也不允许提交:那不是损坏,是文件
+ * 版本不认识(`not-implemented`)**不走**备份链,也不允许提交:那表示文件
  * 比我们新。把它当损坏会静默降级成默认文档,于是下次提交把用户的新版本覆盖掉。
  *
  * @module dsh-invest/host/document/store
@@ -305,7 +305,7 @@ export function createDocumentStore(options: DocumentStoreOptions): DocumentStor
    * 没有可用备份"时建默认文档,那次写也必须在队列内 —— 那是唯一一次"读会写"。
    */
   const loadInternal = async (): Promise<LoadResult> => {
-    // 父目录不存在时先建:不是错误,是"第一次用这个工作区"。
+    // 父目录不存在时先建:那是"第一次用这个工作区"。
     await mkdir(dirname(file), { recursive: true });
     const attempt = await readAttempt(file);
     if (attempt.status === 'ok') {

@@ -63,7 +63,7 @@ export const ERROR_KEYS: Record<string, string> = {
 /**
  * 把一次失败折成一句可读的话。
  *
- * 表里没有的错误保留原文:猜一句「操作失败」会把真正的诊断信息埋掉。
+ * 表里没有的错误保留原文:猜一句「操作失败」会把实际的诊断信息埋掉。
  * @param error - 抛出的值(Error 或字符串)。
  * @param t - 翻译函数。
  * @returns 已翻译的错误码,或原文。

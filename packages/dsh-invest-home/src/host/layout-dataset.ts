@@ -1,7 +1,7 @@
 /**
  * `dsh-invest-home:layout` —— 布局的**控制 dataset**。
  *
- * 浏览器不通过 HTTP 读布局,而是订阅这条 dataset:核心的 hub 对 `control: true` 只走
+ * 浏览器订阅这条 dataset 读布局:核心的 hub 对 `control: true` 只走
  * provider 的 `subscribe`,不轮询、不缓存(0 地板 / 0 TTL),所以「别人改了布局」与
  * 「我自己保存成功」都靠同一条推送到达每个页面。
  *

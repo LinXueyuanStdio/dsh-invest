@@ -85,7 +85,7 @@ export type DataResult<T> =
  * 天然可重试的原因。
  *
  * **不在这里的都不要自动重试** —— 尤其 `not-covered` 与 `no-provider`:
- * 自动重试它们只会在日志里刷出一万条一模一样的话,把真正的故障埋掉。
+ * 自动重试它们只会在日志里刷出一万条一模一样的话,把实际的故障埋掉。
  */
 const RETRYABLE_CODES: readonly DataErrorCode[] = [
   'rate-limited',

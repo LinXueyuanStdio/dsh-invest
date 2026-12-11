@@ -114,7 +114,7 @@ export const MAX_LIMIT = 1000;
 /**
  * 交易接口的限速预算。
  *
- * 依据 `references/dsh-longbridge/src/throttle.ts:2-4`(常量在同文件 `:9-11`):长桥交易接口最多
+ * 依据 `dsh-longbridge` 0.1.0 的记录:长桥交易接口最多
  * 30 次 / 30 秒,且相邻两次间隔 ≥20ms;SDK 自己不做限速,所以由调用方排队。
  */
 export const TRADE_WINDOW_MS = 30_000;

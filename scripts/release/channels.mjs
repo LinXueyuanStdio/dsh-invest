@@ -13,9 +13,8 @@
  * 版本号与通道是两件事:晋升就是把同一个版本从 `next` 搬到 `latest`,版本号不变。
  * 因此通道归属只看 dist-tag,不看 `-rc` 后缀。
  *
- * 判据照 references/deepseek-harness 的 `scripts/release/publish.ts`:`97-126`
- * (已发布版本不能绑到新 channel、tag 已绑别处不接受),并补上它自己记录为已知
- * 缺口的「往回挪」(`.agents/notes/implemented/process/2026-08-10-npm-release-sequences.md:185`)。
+ * 判据对齐 DeepSeek Harness 0.2.1-rc.3 的发布脚本(已发布版本不能绑到新 channel、
+ * tag 已绑别处不接受),并补上上游记录为已知缺口的「往回挪」。
  */
 
 import { INSTALL_SECTIONS } from './order.mjs';

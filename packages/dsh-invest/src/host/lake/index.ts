@@ -619,7 +619,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       return handleLakeRoute(req, res, route, current);
     },
     /*
-     * 全局状态没有独立真源了：真正的健康按市场给（`/lake/status` 的 venues、
+     * 全局状态没有独立真源了：实际的健康按市场给（`/lake/status` 的 venues、
      * `/lake/markets` 的 health）。这里只回答「本实例能不能写」。
      */
     status: () => ({ state: 'idle' as const, readOnly: lock === undefined }),

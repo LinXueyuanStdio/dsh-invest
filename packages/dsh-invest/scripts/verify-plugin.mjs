@@ -169,7 +169,7 @@ const hostJs = await readFile(pkg.main, 'utf8');
  * 两种产物形态分开扫,因为**字符串里也会出现 `from '...'`**:Vela 的报错文案里就有
  * 一句 `import { LwcRenderer } from 'vela/renderers/lwc'`,而注释里还出现过
  * `from "NOTHING lower exists"` —— 按 `from x` 通扫会把这些散文当成未声明的依赖。
- * `lib/client.js` 是 CJS factory,真正的外部请求只可能是 `require(...)`;`lib/index.js`
+ * `lib/client.js` 是 CJS factory,实际的外部请求只可能是 `require(...)`;`lib/index.js`
  * 是 ESM,才有 `from "..."`。判据因此各按自己的形态扫,而不是放宽成"看起来像包名就查"。
  * @param source - 产物源码。
  * @param mode - `'cjs'`(只扫 require)或 `'esm'`(require 与 from 都扫)。

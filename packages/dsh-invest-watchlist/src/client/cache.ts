@@ -63,7 +63,7 @@ export interface WatchlistCache {
   /**
    * 同一 key 的在途请求只跑一次;settle 即移除,失败不落缓存。
    * @param key - 请求身份。
-   * @param run - 真正的请求。
+   * @param run - 实际发出的请求。
    * @returns 该次请求的结果。
    */
   once<T>(key: string, run: () => Promise<T>): Promise<T>;

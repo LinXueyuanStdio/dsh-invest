@@ -69,7 +69,7 @@ export interface ActionDescriptor {
   readonly capabilities?: ActionCapabilities;
   /** 成功时 `data` 的形状；agent 不用跑一次才知道返回什么。 */
   readonly returns?: Readonly<Record<string, unknown>>;
-  /** 一条可直接照抄的参数示例。 */
+  /** 一条可直接套用的参数示例。 */
   readonly examples?: readonly unknown[];
   /** 这个动作会返回的失败码；比让 agent 试错便宜。 */
   readonly errors?: readonly string[];

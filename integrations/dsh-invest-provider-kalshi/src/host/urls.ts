@@ -16,7 +16,7 @@ import { BASE, CATALOG_PAGE_SIZE } from '../shared/descriptor.ts';
 /**
  * 目录请求（一页）。
  *
- * `mve_filter=exclude` 不是优化而是必需：不带它时上游返回的前 1000 个 open 市场
+ * `mve_filter=exclude` 是必需参数：不带它时上游返回的前 1000 个 open 市场
  * 全是 `KXMVE…` 组合（2026-11-28 实测），本地再过滤就只剩空目录。
  * @param cursor - 上一页的 cursor；首页省略。
  * @param base - 上游 origin（测试/镜像可换）。

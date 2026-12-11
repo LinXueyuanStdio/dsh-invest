@@ -399,7 +399,7 @@ interface CoverageExtras {
  * 读一个市场的有效日历与缺口台账。
  *
  * 读失败只 warn 并退回「注册日历 / 没有台账」：台账读不出来时把区间判成 verified-empty
- * 会让下载端跳过真正的缺口，宁可多下一次；日历退化成注册值只影响休市判定的精度。
+ * 会让下载端跳过实际的缺口，宁可多下一次；日历退化成注册值只影响休市判定的精度。
  */
 async function coverageExtrasOf(deps: SeriesResolverDeps, market: Market): Promise<CoverageExtras> {
   let calendar: MarketCalendar = market.calendar;

@@ -88,7 +88,7 @@ describe('tushare 错误码', () => {
 describe('tushare 客户端', () => {
   it('串行：前一次没回来，后一次不发', async () => {
     const order: number[] = [];
-    let release: () => void = () => { /* 在 handler 里被换成真正的 resolve */ };
+    let release: () => void = () => { /* 在 handler 里被换成实际的 resolve */ };
     const port = portOf(async (call) => {
       order.push(call.api === 'daily' ? 1 : 2);
       if (call.api === 'daily') {

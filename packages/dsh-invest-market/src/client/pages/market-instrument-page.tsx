@@ -1,16 +1,16 @@
 /**
  * `market:instrument` 页面：行情卡点开后进入的整页详情。
  *
- * ## 为什么是一个页面，而不是浮层
+ * ## 为什么走整页
  *
  * 行情页点开标的时原先走 `instrumentDetail.open()` —— 那是**窗口级浮层**
  * （`role="dialog"`、盖住整个应用、连对话区和侧栏一起压掉）。首页的卡片详情
  * 走的是另一条路（D-18）：压进核心的页面栈，留在投资面板里、带返回键、Esc 可退。
  * 行情页照后者办。
  *
- * 这里自己注册 kind 而不是复用核心的 `instrument` 页，只为一件事：行情卡手里
+ * 这里自己注册 kind，只为一件事：行情卡手里
  * 已经有价格与涨跌幅（`quoteHint`）。核心详情页只收结构化标的与 `template`，
- * 走它会让首屏先画一个「—」。除此之外两者完全同构：`variant: 'page'`、非模态、
+ * 走它会让首屏先画一个「—」。除此之外两者结构完全一致：`variant: 'page'`、非模态、
  * header 与返回键由详情视图自己画，焦点/滚动/Esc 归 `PageStackView`。
  *
  * @module dsh-invest-market/client/pages/market-instrument-page

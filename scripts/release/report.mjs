@@ -3,7 +3,7 @@
  *
  * 顺序要**每次**都打印出来、而不是只在发布时才算:一次被打断的发布在 registry 上
  * 留下的正好是这个序列的一个前缀,所以"这次发布本来打算按什么次序走"是唯一能判断
- * "断在哪、还剩什么"的东西。逐字理由见 harness 的 `scripts/release/verify.ts:23-28`
+ * "断在哪、还剩什么"的东西。理由见 DeepSeek Harness 0.2.1-rc.3 的发布脚本
  * —— *"printing it on every pull request is what makes a change to the order
  * reviewable rather than only observable during a publication"*。
  */

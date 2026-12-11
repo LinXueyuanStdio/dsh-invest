@@ -1,8 +1,7 @@
 /**
  * 发布顺序:把 workspace 的依赖图排成一条"谁必须先上 registry"的线。
  *
- * 判据抄 references/deepseek-harness 的 `scripts/release/families.ts` 的
- * `publishOrder`(该 checkout 的 `@deepseek-ai/dsh-base` = 0.2.1-rc.3):
+ * 判据对齐 DeepSeek Harness 0.2.1-rc.3 的 `publishOrder`:
  *
  *   · 只按 **npm 安装时会解析的段**建硬边 —— 逐字 *"Dependency sections a consumer
  *     must publish after, because npm resolves them when the package is installed"*;

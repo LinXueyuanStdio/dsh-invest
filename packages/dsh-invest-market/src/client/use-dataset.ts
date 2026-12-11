@@ -343,7 +343,7 @@ export function useDataset<T>(
             if (!prev.stale) settle({ ...prev, stale: true });
             return;
           }
-          // 一次都还没收到就断了：这才是真正的失败，要给出可重试的说明。
+          // 一次都还没收到就断了：这才是实际的失败，要给出可重试的说明。
           if (status === 'down' && prev.status === 'loading') {
             const failure = errorState({ code: 'down', message: 'dataset 订阅已断开' });
             settle(failure);
@@ -362,7 +362,7 @@ export function useDataset<T>(
   }, [data, identity, nonce, generation, retry, enabled, scene, live]);
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
-  // 非实时态（cached / stale）给出重试入口，而不只是 error。
+  // 非实时态（cached / stale）给出重试入口，error 态只是其中之一。
   return useMemo(() => ({ ...state, retry }), [state, retry]);
 }
 

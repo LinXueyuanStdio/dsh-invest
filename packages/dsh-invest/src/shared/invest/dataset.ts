@@ -16,7 +16,7 @@ import type { EgressPort } from './manifest.ts';
 /** 数据 dataset 的扇出/轮询下限；控制 dataset（`control: true`）用 0。 */
 export const DATASET_FLOOR_MS = 5000;
 
-/** 规范化后的参数上限。超限不是截断，是拒绝（调用方折成 `bad-request`）。 */
+/** 规范化后的参数上限。超限直接拒绝（调用方折成 `bad-request`）。 */
 export const DATASET_PARAMS_MAX_BYTES = 2048;
 
 /** 单份载荷（JSON 序列化后）的上限；超限是失败，不截断、不静默丢字段。 */

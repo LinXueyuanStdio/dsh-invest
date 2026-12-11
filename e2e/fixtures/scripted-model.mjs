@@ -6,7 +6,7 @@
  * tool_use」决定下一步，于是重试、额外请求都不会让它错位。
  *
  * 协议是 DeepSeek 适配器用的 Messages SSE：`data: {event}\n\n`（带 `event:` 行
- * 也兼容，见 harness 的 `llm-deepseek/tests/helpers.ts`）。请求形如
+ * 也兼容，格式与 DeepSeek Harness 0.2.2-rc.3 的模型适配器测试一致）。请求形如
  * `{ messages, tools, stream: true }`，工具结果以
  * `{type:'tool_result', tool_use_id, content:[{type:'text'}]}` 回到下一轮。
  *

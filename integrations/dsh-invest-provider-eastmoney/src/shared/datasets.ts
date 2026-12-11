@@ -140,7 +140,7 @@ export interface LimitUpPayload {
  * 下面这些 id 里 `capital-flow` / `calendar` / `ma` 在首页 seed（第四、第五、第六张卡）；
  * 其余不在 seed 里，但和六张卡是同一个 `dataset` 面：一张表、一个轮询节奏、一个稳定的
  * 载荷形状。
- * 参考插件的侧栏用 9 个私有 RPC 资源表达同一批数据
+ * 既有实现的侧栏用 9 个私有 RPC 资源表达同一批数据
  * （见 docs/architecture/23-stock-market-migration.md）。
  */
 
