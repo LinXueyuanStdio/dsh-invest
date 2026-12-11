@@ -1,0 +1,105 @@
+---
+title: 交易
+description: 建账户、建策略、跑 paper 执行会话、下单，以及风控与失败码。
+---
+
+<Frame caption="策略页：策略、执行会话与下单入口。">
+  ![策略页：策略、执行会话与下单入口。](./_screenshots/05-trading.png)
+</Frame>
+
+<Frame caption="同一页在中等宽度（1024px）与窄屏（390px）下的排布：窄屏把工具栏收成多行，策略行保留名称与执行会话入口。">
+  <Columns cols={2}>
+    <Column>
+
+      ![策略页，1024px](./_screenshots/05-trading--medium.png)
+
+      1024px
+
+    </Column>
+    <Column>
+
+      ![策略页，390px](./_screenshots/05-trading--narrow.png)
+
+      390px
+
+    </Column>
+  </Columns>
+</Frame>
+
+也可以让 agent 一次建好：新开一个会话说「帮我交易」，它会问清缺的配置，然后把账户、策略、执行会话和第一笔单建好。
+
+## 三种执行方式
+
+同一份策略、同一套动作，区别只在撮合与账本：
+
+| 方式 | 账本 | 要什么 |
+| --- | --- | --- |
+| 回测 | 历史数据 | 起始资金 |
+| paper | 实时行情 + 虚拟账本 | paper 执行器与起始资金 |
+| 实盘 | 真实交易所 | 在「交易账户」连交易所 Key（图表页右上角设置 → 交易账户） |
+
+paper 不需要账户：创建执行会话时选 paper 执行器与起始资金，宿主会生成这条会话专用的纸面账户。它不出现在账户页，也不继承别的会话的现金和持仓。
+
+## 添加交易账户
+
+账户从设置里建：图表页右上角的设置按钮 → `交易账户`。连接交易所时会顺手探测；成功后账户与由 Key 派生的行情源会一起出现在设置里。Key 由 provider 写进 DSH 官方凭据域，核心不保存交易所密钥。
+
+## 建策略
+
+`投资 → 策略` → 新建策略。策略包含：
+
+- `strategy.md`：人读的决策依据。
+- `signal.pine` 或 `signal.json`：信号脚本。`>0` 做多、`<0` 做空、`0` 平。
+- 风控规则：内置 `human-approval`（每笔单等人批）或 `full-access`（自动执行）。
+- 硬性上限：单笔、单日、白名单，按规则配置。
+
+策略必须挂到一个会话上。挂载关系是操作权判据：没挂上就下单会被拒。
+
+## 跑执行会话
+
+在策略页新建执行会话，选执行器、起始资金和风控规则，然后启动。
+
+一个执行会话就是一个目录：`session.sqlite` 是事件日志，`checkpoint.json` 是当前状态，`result.json` 是期末汇总，`transaction.csv` / `position.csv` 是成交与持仓历史。
+
+会话可以停止、再启动；`熔断开关` 随时拉下总闸。价格触发器（穿越某个价、涨跌幅超过多少）会在到点时叫醒会话，页面关着也生效。
+
+## 下单
+
+图表下方的交易面板或策略页的下单抽屉，字段与 `trade.place` 一致：
+
+| 字段 | 说明 |
+| --- | --- |
+| `side` | `buy` / `sell` |
+| `type` | `limit` / `market` / 条件单 / `trailing-stop` |
+| `qty` | 数量 |
+| `limitPrice` | 限价与条件限价必填 |
+| `referencePrice` | 市价与条件市价必填 |
+| `stopPrice` | 条件单必填 |
+| `timeInForce` | `GTC` / `IOC` / `FOK`，只对限价类有效 |
+| `postOnly` | 只对限价类有效 |
+| `reduceOnly` | 只减仓 |
+| `dryRun` | 只走检查，不发单 |
+
+风控是 `human-approval` 时，订单先落在待审批队列；批准这一下永远由人点。`full-access` 也不是没有上限：第一次启动实盘会话仍要人确认一次，硬性上限仍然生效，你仍然可以随时停止会话。
+
+## 失败码
+
+| 码 | 含义 | 怎么办 |
+| --- | --- | --- |
+| `bad-args` | 参数缺失或互斥 | 按消息改参数；条件单补 `stopPrice`，市价补 `referencePrice` |
+| `not-operator` | 这张单不属于当前会话 | 回原会话下单，或问用户要不要接管 |
+| `session-backtest` | 回测会话不交易 | 换 paper 或实盘会话 |
+| `approval-pending` | 还在等人批 | 等人；不要连环重提 |
+| `approval-rejected` | 人拒绝了 | 不要重试同一张单 |
+| `strategy-in-use` | 策略被另一个会话挂着 | 问用户要不要接管 |
+| `account-not-found` | 账户不存在或已删 | 重新选账户 |
+| `unknown-instrument` | 交易面没有这个 instrument | 用行情面的标的重新推导，或换源 |
+| `mode-unsupported` | 这个执行器不支持该模式 | 换执行器或市场 |
+| `not-implemented` | 这个部署没有该能力 | 不要重试 |
+| `venue-error` | 上游交易所失败 | 读消息里的 HTTP/业务码，限流则退避 |
+
+## 资金与密钥
+
+paper 的现金、持仓、总市值都在会话目录里；实盘的密钥在 DSH 官方凭据域，核心不保存交易所密钥。备份工作区不会带走密钥。
+
+交易事实只写执行会话自己的日志（`session.log` / `events.jsonl` / `session.sqlite`），不进诊断日志。
