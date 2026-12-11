@@ -47,12 +47,14 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 ├─ dsh-invest-provider-coindesk          CoinDesk 通用加密资讯
 ├─ dsh-invest-provider-theblock          The Block 加密资讯
 ├─ dsh-invest-provider-coingecko         CoinGecko 币种资料
-├─ dsh-invest-provider-longbridge        长桥(行情 + 交易执行器)
-└─ dsh-invest-provider-viben             Viben 社区(首页关注/推荐;匿名可读)
+└─ dsh-invest-provider-longbridge        长桥(行情 + 交易执行器)
 ```
 
 装它**等价于**把上面列出的这些包逐个装上 —— 不是另写一套实现,也不是把它们编译进一个文件。
 每个源仍然是它自己那个包:可以单独安装、单独卸载、单独发版。
+
+只发 `next` 的独立插件(`dsh-invest-canvas`、`dsh-invest-provider-viben`)不在这个组合里,
+需要单独安装。
 
 Pine 是 AGPL-3.0-only,与 MIT 的其余包**分开分发**;装 workbench 等于把它一并带进 profile。
 不想要它的用户应当改成单装,而不是装 workbench 后再关掉(开关只卸载条目,包仍在依赖里)。

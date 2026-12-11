@@ -10,6 +10,9 @@
 
 ## Unreleased
 
+- **移出开箱装**:改为只发 `next`(`dsh.releaseChannels`),不再随 `dsh-invest-workbench`
+  安装;单独安装用 `dsh-invest-provider-viben@next`。
+
 - **移除「今天炒什么」的残留实现**：卡片、详情、`viben:today` dataset 与对应测试都已经
   没有注册入口；功能迁到 `dsh-invest-home`，本包只保留关注 / 推荐两个 tab。
 

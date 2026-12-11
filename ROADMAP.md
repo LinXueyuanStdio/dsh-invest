@@ -142,7 +142,7 @@ venue 模型的 `future` / `option` 市场还没有任何源注册（见上面 C
 | DexScreener | DEX 交易对搜索 | ✅ | — | — |
 | Alternative.me | 加密恐慌贪婪指数 | ✅ | — | — |
 | Blockchain.com | BTC 链上统计与图表 | ✅ | — | — |
-| Viben | 社区登录 + 关注 / 推荐 / 热榜（首页应用，不注册 invest 数据面） | ◻ | — | — |
+| Viben | 社区关注 / 推荐（首页应用，不注册 invest 数据面；只发 next，不随 workbench 安装） | ◻ | — | — |
 | Databento / Tardis / CoinAPI / FinFeed | 美股期货 / 加密 tick 级数据 | ◻ | — | — |
 
 已经能用的引擎与规则（同样挂在注册面上）：

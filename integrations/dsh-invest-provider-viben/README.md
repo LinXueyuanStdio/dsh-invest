@@ -8,12 +8,17 @@
 首页账号由 **`dsh-invest-ai`** 提供;本包不再注册登录协议,也不再画登录/注册面板。
 host 侧的 OAuth、session 与邮箱登录路由仍保留给 host 级调用(见下表),浏览器半不调用它们。
 
-## 装与配
+## 安装(预发布通道)
+
+本包只发 `next`,不随 [`dsh-invest-workbench`](../../apps/dsh-invest-workbench) 一起安装:
 
 ```bash
-pnpm install
-pnpm --filter dsh-invest-provider-viben run check:all
+dsh plugin --profile web add dsh-invest-provider-viben@next
 ```
+
+开发时按目录 link 安装:`dsh plugin --profile web add <repo>/integrations/dsh-invest-provider-viben`。
+
+## 配置
 
 插件页里给一行配置（loader 行 `config:`）：
 

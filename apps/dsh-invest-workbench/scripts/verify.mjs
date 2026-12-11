@@ -209,6 +209,7 @@ const bundling = [...found.entries()]
 // 逼着把它收进 workbench 或从这张表里删掉。
 const NOT_BUNDLED = new Map([
   ['dsh-invest-canvas', '只发 next、独立安装的实验包'],
+  ['dsh-invest-provider-viben', '只发 next、独立安装的社区首页；不注册 invest 数据面'],
 ]);
 for (const [name, reason] of NOT_BUNDLED) {
   const channels = found.get(name)?.manifest.dsh?.releaseChannels ?? ['latest', 'next'];
@@ -246,10 +247,12 @@ try {
     '每个数据源都在 provider-catalog 里登记',
     `漏了:${unlisted.join(', ')} —— 没登记就没有插件页分组/覆盖说明/行页`,
   );
-  const unknown = [...listed].filter((name) => !deps.includes(name));
+  // 目录里可以有不随开箱装安装的包(只发 next 的那些):它们仍需要一行,
+  // 单独安装后插件页的行页与分类都靠它。
+  const unknown = [...listed].filter((name) => !deps.includes(name) && !NOT_BUNDLED.has(name));
   check(
     unknown.length === 0,
-    'provider-catalog 里的包都在开箱装里',
+    'provider-catalog 里的包都在开箱装里,或有不进开箱装的理由',
     `多出:${unknown.join(', ')}`,
   );
 } catch (error) {

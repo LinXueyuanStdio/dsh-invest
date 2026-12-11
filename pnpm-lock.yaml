@@ -242,9 +242,6 @@ importers:
       dsh-invest-provider-twelvedata:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-twelvedata
-      dsh-invest-provider-viben:
-        specifier: workspace:^
-        version: link:../../integrations/dsh-invest-provider-viben
       dsh-invest-provider-worldbank:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-worldbank

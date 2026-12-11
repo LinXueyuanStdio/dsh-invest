@@ -21,7 +21,10 @@
         "dsh-invest",
         "dsh-invest-home"
       ]
-    }
+    },
+    "releaseChannels": [
+      "next"
+    ]
   },
   "files": [
     "lib/index.js",

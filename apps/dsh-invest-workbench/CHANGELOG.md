@@ -1,5 +1,10 @@
 # 更新日志
 
+## Unreleased
+
+- **Viben 移出开箱装**：`dsh-invest-provider-viben` 改为只发 `next` 的独立包，不再随组合
+  安装；首页关注 / 推荐两个 tab 需要单独装它才会出现。
+
 ## 0.5.0 - 2026-12-08
 
 - **新增组件**:`dsh-invest-telemetry` 进组合,云 trace 不再挂在 viben provider 上。
