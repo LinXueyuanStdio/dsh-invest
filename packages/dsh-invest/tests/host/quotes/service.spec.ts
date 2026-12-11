@@ -348,3 +348,62 @@ test('兜底用行自己的结构字段拼对齐串，不重新拆字符串', as
     expect.any(Object),
   );
 });
+
+describe('请求行缺 market:用 venue 的缺省市场取数,回包仍按请求键对齐', () => {
+  /** 切面回包会带上分组时补好的市场键(腾讯/东财的切面都是回显目标)。 */
+  function echoingFacet(price: number): QuoteFacet & { quote: ReturnType<typeof vi.fn> } {
+    const quote = vi.fn(async (targets: readonly QuoteTarget[]) => ({
+      rows: targets.map((one) => ({ ...one, price, prevClose: 1525.52, pct: 1.09, chg: 16.65, timestamp: 9 })),
+      asOf: 9,
+    }));
+    return { caps: {}, quote };
+  }
+
+  test('切面回包带解析后的市场键,结果仍对齐请求键(缓存读取同样)', async () => {
+    const facet = echoingFacet(1542.17);
+    const service = createQuoteService({
+      facetOf: () => facet,
+      aggregator: aggregator([]),
+      portFor: async () => port,
+      marketOf: () => 'stock',
+      now: () => 10,
+    });
+    for (const round of [0, 1]) {
+      const result = await service.readRows([{ venue: 'tencent', ticker: '600519' }]);
+      if (!result.ok) throw new Error(`第 ${round + 1} 次读取失败:${result.code}`);
+      // 客户端按请求行(没有市场段)拼对齐键,回包必须还它同一个。
+      expect(result.quotes[0]).toMatchObject({
+        key: instrumentRefKey({ venue: 'tencent', ticker: '600519' }),
+        price: 1542.17,
+        prevClose: 1525.52,
+        pct: 1.09,
+      });
+    }
+    // 切面拿到的目标带上了 venue 的缺省市场。
+    expect(facet.quote.mock.calls[0]?.[0]).toEqual([
+      { venue: 'tencent', ticker: '600519', market: 'stock' },
+    ]);
+    // 第二次是缓存;缓存里的行带着市场键,也必须认回请求行。
+    expect(facet.quote).toHaveBeenCalledTimes(1);
+  });
+
+  test('逐只票兜底回来的行带解析后的市场键,同样对齐请求键', async () => {
+    const service = createQuoteService({
+      facetOf: () => undefined,
+      aggregator: {
+        read: async () => ({
+          rows: [{ venue: 'tencent', ticker: '600519', market: 'stock', price: 11, timestamp: 3 }],
+          asOf: 1,
+        }),
+      },
+      portFor: async () => port,
+      marketOf: () => 'stock',
+    });
+    const result = await service.readRows([{ venue: 'tencent', ticker: '600519' }]);
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+    expect(result.quotes[0]).toMatchObject({
+      key: instrumentRefKey({ venue: 'tencent', ticker: '600519' }),
+      price: 11,
+    });
+  });
+});

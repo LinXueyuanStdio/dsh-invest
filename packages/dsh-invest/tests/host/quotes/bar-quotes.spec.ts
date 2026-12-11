@@ -92,6 +92,8 @@ function makeFeed(options: {
   readonly dailyQuoteVolume?: number;
   /** 把日线整体往前挪 N 天(模拟周末/盘前:最后一根不是今天)。 */
   readonly dailyOffsetDays?: number;
+  /** 日线不含今天那根(腾讯 A 股盘中:日线只到上一交易日)。 */
+  readonly dailyExcludesToday?: boolean;
   /** 把分钟线整体往前挪 N 毫秒(模拟收盘后的最后一段)。 */
   readonly minuteOffsetMs?: number;
   /** 分钟线是否带计价货币成交额（分时均价线需要）。 */
@@ -122,7 +124,10 @@ function makeFeed(options: {
               ? { ...bar, quoteVolume: options.dailyQuoteVolume }
               : options.noVolume === true ? { ...bar, volume: undefined } : bar)))
           .map((bar, index) => (closes === undefined ? bar : { ...bar, close: closes[index] ?? bar.close }));
-        if (options.todayOnlyDaily === true) return { asOf: FRESH, bars: bars.slice(-1) };
+        const withoutToday = options.dailyExcludesToday === true
+          ? bars.filter((bar) => bar.time !== BASE - shift)
+          : bars;
+        if (options.todayOnlyDaily === true) return { asOf: FRESH, bars: withoutToday.slice(-1) };
         /*
          * Binance 语义:`limit` 从 `from`(含)往后数。
          *
@@ -135,7 +140,7 @@ function makeFeed(options: {
         const from = query.from ?? to - limit * DAY;
         return {
           asOf: FRESH,
-          bars: bars.filter((bar) => bar.time >= from && bar.time <= to).slice(0, limit),
+          bars: withoutToday.filter((bar) => bar.time >= from && bar.time <= to).slice(0, limit),
         };
       }
       if (query.timeframe === '1') {
@@ -530,6 +535,38 @@ describe('非 24/7 市场:周末与盘前', () => {
     expect(daily.from).toBe(today - 30 * DAY);
     expect(daily.to).toBe(today + DAY);
     expect(daily.limit).toBe(40);
+  });
+});
+
+describe('A 股:日线只到上一交易日', () => {
+  const CN_CLOCK: VenueClock = {
+    timezone: 'Asia/Shanghai',
+    sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+  };
+  /** 分钟线整体挪到 09:30 开盘(北京时间),与「今天」仍是同一个 UTC 日。 */
+  const CN_OPEN_SHIFT = 80 * 60_000;
+  const CN_NOW = FRESH + CN_OPEN_SHIFT;
+
+  it('前收取最后一根日线(上一交易日),不把昨天、前天的涨幅加在一起', async () => {
+    const { feed } = makeRuntime({
+      feed: makeFeed({ dailyExcludesToday: true, minuteOffsetMs: CN_OPEN_SHIFT }),
+    });
+    const source = createFeedQuoteSource({ feed, now: () => CN_NOW, clockOf: () => CN_CLOCK });
+    const quote = (await source.quote({ scope, targets: ['tencent:600519'].map(target) }))[0]!;
+    // 今天的价格来自最后一根分钟线(20,094);日线只到 D-1,它的收盘 19,900 就是前收。
+    expect(quote.prevClose).toBe(19_900);
+    expect(quote.chg).toBe(194);
+    expect(quote.pct).toBeCloseTo((194 / 19_900) * 100, 10);
+    // 分钟线是今天的实时数据;不能因为日线不是今天就把整屏 A 股标成过期。
+    expect(quote.stale).toBe(false);
+  });
+
+  it('日线含今天那根时(东财/加密)前收仍是倒数第二根', async () => {
+    const { feed } = makeRuntime({ feed: makeFeed({ minuteOffsetMs: CN_OPEN_SHIFT }) });
+    const source = createFeedQuoteSource({ feed, now: () => CN_NOW, clockOf: () => CN_CLOCK });
+    const quote = (await source.quote({ scope, targets: ['tencent:600519'].map(target) }))[0]!;
+    expect(quote.prevClose).toBe(19_900);
+    expect(quote.chg).toBe(194);
   });
 });
 

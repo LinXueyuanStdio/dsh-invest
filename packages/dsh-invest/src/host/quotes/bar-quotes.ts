@@ -80,6 +80,37 @@ function tradingDayOf(time: number): number {
 }
 
 /**
+ * bar 时间 → 日期。
+ *
+ * 日线 bar 按约定标在**交易日的 UTC 零点**(腾讯/东财/FMP 都是这样),所以 UTC
+ * 日期就是它标的交易日;分钟 bar 落在场内,用它在 venue 当地的日期。
+ * @param time - epoch ms。
+ * @returns `YYYY-MM-DD`。
+ */
+function utcDateOf(time: number): string {
+  return new Date(time).toISOString().slice(0, 10);
+}
+
+/**
+ * 分钟 bar 属于哪个交易日。
+ *
+ * 已经有「最近一场」时先用它(绝大多数 bar 都落在里面,省掉一次窗口展开);
+ * 落不进去(盘前/跨日/没有时钟)再按 bar 自己的时间求,最后退到 UTC 日期。
+ * @param clock - 标的时钟。
+ * @param session - 已经算出来的最近一场(可缺席)。
+ * @param time - bar 的开盘时间。
+ * @returns `YYYY-MM-DD`。
+ */
+function minuteSessionDateOf(
+  clock: VenueClock | undefined,
+  session: { readonly start: number; readonly end: number; readonly date: string } | undefined,
+  time: number,
+): string {
+  if (session !== undefined && time >= session.start && time <= session.end) return session.date;
+  return sessionAt(clock, time)?.date ?? utcDateOf(time);
+}
+
+/**
  * 分时线的横轴:本场的绝对交易窗口。
  *
  * 只返回窗口,每个点的位置由客户端按 `sparkTimes` 里的真实时间落进去 ——
@@ -373,17 +404,6 @@ async function quoteOf(
     throw new Error(`${parsed.venue}:${parsed.ticker} 没有日线数据`);
   }
   const previousDaily = dailyBars.at(-2);
-  /*
-   * 至少两根日线:没有上一根就没有前收,涨跌幅无从谈起(编一个 0 比失败更糟)。
-   *
-   * 但**不再要求**最后一根必须是今天:周末、节后第一天、每天盘前,最后一根就是
-   * 上一交易日 —— 那正是最近一次收盘。开高低量也来自那一根,与「今天」的缺失
-   * 一致;`stale` 会把它标出来,用户看到的是「上一收盘」而不是一条错误。
-   */
-  if (previousDaily === undefined) {
-    throw new Error(`${parsed.venue}:${parsed.ticker} 日线窗口不完整(缺少上一交易日)`);
-  }
-  const latestSessionIsToday = lastDaily.time >= today;
   const minuteBars = minuteRead.ok ? minuteRead.bars : [];
   const lastMinute = minuteBars.at(-1);
   /*
@@ -432,7 +452,25 @@ async function quoteOf(
   })();
 
   const price = lastMinute?.close ?? lastDaily.close;
-  const prevClose = previousDaily.close;
+  /*
+   * 前收是**价格所属交易日**的前一交易日收盘。
+   *
+   * 日线序列在盘中带上今天那根正在形成的 bar 时(加密、东财等),前收是倒数第二
+   * 根;最后一根就是上一交易日时(腾讯 A 股盘中只给到昨天),它本身就是前收。
+   * 一律取倒数第二根会把今天和昨天的涨幅加在一起 —— A 股自选的涨幅就是这么错的。
+   */
+  const priceDate = lastMinute === undefined
+    ? utcDateOf(lastDaily.time)
+    : minuteSessionDateOf(clock, session, lastMinute.time);
+  const prevDaily = priceDate === utcDateOf(lastDaily.time) ? previousDaily : lastDaily;
+  /*
+   * 价格落在最后一根日线那一天、却没有上一根:日线窗口不完整,没有前收可算
+   * (编一个 0 比失败更糟)。最后一根本身就是上一交易日时不需要它。
+   */
+  if (prevDaily === undefined) {
+    throw new Error(`${parsed.venue}:${parsed.ticker} 日线窗口不完整(缺少上一交易日)`);
+  }
+  const prevClose = prevDaily.close;
   const chg = price - prevClose;
   const pct = prevClose === 0 ? 0 : (chg / prevClose) * 100;
   const asOf = lastMinute?.time ?? lastDaily.time;
@@ -467,10 +505,11 @@ async function quoteOf(
     asOf,
     fetchedAt,
     /*
-     * 退回日线收盘、或最后一根日线不是今天(周末/盘前)时,价格一定不是「现在」的:
-     * 哪怕那根 bar 的时钟看起来还新,也标 stale。
+     * 退回日线收盘,或最后一根分钟线老过实时窗口,价格就不是「现在」的。
+     * 不拿日线的日期判断:A 股盘中(Tencent)日线只到上一交易日,分钟线却是实时
+     * 的 —— 按日线判会把整屏 A 股都标成过期。
      */
-    stale: !latestSessionIsToday || lastMinute === undefined || fetchedAt - asOf > QUOTE_LIVE_WINDOW_MS,
+    stale: lastMinute === undefined || fetchedAt - asOf > QUOTE_LIVE_WINDOW_MS,
   };
 }
 

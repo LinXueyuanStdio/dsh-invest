@@ -58,11 +58,56 @@ interface Cached {
 
 interface RowGroup {
   readonly venue: string;
+  /** 解析后的市场键（请求行自带，或 venue 的缺省市场）。 */
   readonly market?: string;
   /** 本组的对齐键（`instrumentRefKey`，只在 host 内部对账）。 */
   readonly keys: string[];
-  /** 给 facet 的结构化目标。 */
+  /** 给 facet 的结构化目标（市场键已补齐）。 */
   readonly targets: QuoteTarget[];
+}
+
+/**
+ * 回包对齐关系：回包键 → 请求行。
+ *
+ * 请求行可以不带 `market`，而分组时 venue 的缺省市场会补进交给切面的目标，回包
+ * 因而带着**解析后**的市场键；对外的 `WatchlistQuote.key` 必须与请求一致（客户端
+ * 按请求那份拼）。所以请求键与补齐后的键都要映射回同一条请求行 —— 少了这一层，
+ * 不带市场键的自选条目会被整批丢掉，退到逐只票的日线兜底（A 股涨幅就是从那里
+ * 算错的）。
+ * @param rows - 去重后的请求行。
+ * @param marketOf - venue 的市场解析。
+ * @returns 回包键 → 请求行。
+ */
+function requestIndex(
+  rows: readonly QuoteReadRow[],
+  marketOf?: (venue: string, ticker: string) => string | undefined,
+): Map<string, QuoteReadRow> {
+  const byKey = new Map<string, QuoteReadRow>();
+  for (const row of rows) {
+    byKey.set(row.key, row);
+    const market = row.market ?? marketOf?.(row.venue, row.ticker);
+    if (market !== undefined) {
+      byKey.set(instrumentRefKey({ venue: row.venue, ticker: row.ticker, market }), row);
+    }
+  }
+  return byKey;
+}
+
+/**
+ * 把回包行认回请求行。
+ * @param row - provider 回的行。
+ * @param index - {@link requestIndex} 的对齐关系。
+ * @returns 身份取自请求行的行；对不上时 undefined（没请求过的标的）。
+ */
+function alignRow(row: QuoteRow, index: ReadonlyMap<string, QuoteReadRow>): QuoteRow | undefined {
+  const request = index.get(instrumentRefKey(row));
+  if (request === undefined) return undefined;
+  return {
+    ...row,
+    venue: request.venue,
+    ticker: request.ticker,
+    market: request.market,
+  };
 }
 
 /**
@@ -229,6 +274,11 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     const unique = uniqueRows(structured);
     /** provider 的回包按结构拼出的对齐键对回请求行。 */
     const knownByKey = new Map(unique.map((row) => [row.key, row]));
+    const requestByKey = requestIndex(unique, options.marketOf);
+    const alignAll = (incoming: readonly QuoteRow[]): QuoteRow[] => incoming.flatMap((row) => {
+      const aligned = alignRow(row, requestByKey);
+      return aligned === undefined ? [] : [aligned];
+    });
     const pending = new Set(knownByKey.keys());
     /** 本轮 facet 已证明上游不可用的对齐键:后面不再逐只票读 bar。 */
     const noFallback = new Set<string>();
@@ -254,7 +304,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       const cacheKey = [workspace ?? '', venue, market ?? '', supported.join(',')].join('\u0000');
       const cached = cache.get(cacheKey);
       if (cached !== undefined && now() - cached.at <= ttl) {
-        return { group, rows: pickRows(cached.rows, groupKeys), missing: [], transient: false };
+        return { group, rows: pickRows(alignAll(cached.rows), groupKeys), missing: [], transient: false };
       }
       try {
         const port = await portOf();
@@ -264,7 +314,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
           return cells === undefined ? row : { ...row, cells };
         });
         cache.set(cacheKey, { rows: clean, at: now() });
-        return { group, rows: pickRows(clean, groupKeys), missing: batch.missing ?? [], transient: false };
+        return { group, rows: pickRows(alignAll(clean), groupKeys), missing: batch.missing ?? [], transient: false };
       } catch (error) {
         /*
          * 上游不可用时**不再逐只票兜底**:兜底是 N 次 bar 读(日线 + 分钟线),
@@ -282,7 +332,10 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
         rows.push(row);
         pending.delete(instrumentRefKey(row));
       }
-      for (const ref of outcome.missing) pending.add(instrumentRefKey(ref));
+      for (const ref of outcome.missing) {
+        const request = requestByKey.get(instrumentRefKey(ref));
+        if (request !== undefined) pending.add(request.key);
+      }
       if (outcome.transient) {
         for (const key of groupKeys) noFallback.add(key);
       }
@@ -310,7 +363,10 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
           ...(workspace === undefined ? {} : { workspace }),
           ...(noFallback.size === 0 ? {} : { barsFallback: (ref: QuoteTarget) => !noFallback.has(instrumentRefKey(ref)) }),
         });
-        for (const row of fallback.rows) {
+        for (const raw of fallback.rows) {
+          // 聚合器/bars 兜底回的行也带解析后的市场键,同样要认回请求行。
+          const row = alignRow(raw, requestByKey);
+          if (row === undefined) continue;
           const key = instrumentRefKey(row);
           if (!pending.has(key)) continue;
           const cells = sanitizeCells(row.cells, requested);
