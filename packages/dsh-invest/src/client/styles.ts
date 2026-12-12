@@ -21155,6 +21155,10 @@ const CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-backtest-metric.is-wide {
+  grid-column: span 2;
+}
+
 .dsh-invest-backtest-equity {
   height: 220px;
   min-height: 220px;
@@ -21301,6 +21305,10 @@ const CSS = `
   .dsh-invest-backtest-dates,
   .dsh-invest-backtest-metrics {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .dsh-invest-backtest-metric.is-wide {
+    grid-column: span 2;
   }
 
   .dsh-invest-backtest-equity {

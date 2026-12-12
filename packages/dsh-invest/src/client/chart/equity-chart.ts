@@ -39,9 +39,15 @@ export interface EquityGuide {
   readonly dashed?: boolean;
 }
 
+/** 曲线只需要「时刻 + 权益」两项；`EquityPoint` 结构上满足它。 */
+export interface EquityChartPoint {
+  readonly at: number;
+  readonly equity: number;
+}
+
 /** 挂载参数。 */
 export interface EquityChartOptions {
-  readonly points: readonly EquityPoint[];
+  readonly points: readonly EquityChartPoint[];
   /** 用户把视口拖到最左缘时求更早的数据；页面自己用 `hasOlder` 决定是否真的发请求。 */
   readonly onReachStart?: () => void;
   /** 缺省读宿主明暗主题。 */
@@ -49,12 +55,14 @@ export interface EquityChartOptions {
   /** 界面语言;缺省英文。 */
   readonly locale?: 'zh' | 'en';
   readonly guides?: readonly EquityGuide[];
+  /** 数值与轴标签的格式；缺省按金额（带 `$`）。 */
+  readonly formatValue?: (value: number) => string;
 }
 
 /** 一个已挂载的曲线。 */
 export interface EquityChartHandle {
   /** 用新点替换曲线数据:不销毁实例,缩放/十字光标留在原处。 */
-  setPoints(points: readonly EquityPoint[]): Promise<void>;
+  setPoints(points: readonly EquityChartPoint[]): Promise<void>;
   /** 跟随宿主切换 Vela 界面语言;不重建图。 */
   setLocale?(locale: 'zh' | 'en'): void;
   /** 换参考线(初始资金/回本线);值没变时调用也安全。 */
@@ -72,7 +80,7 @@ export interface EquityChartHandle {
  * @param points - host 返回的权益点。
  * @returns 升序的 bar;少于两个有效点时为 `[]`(一条线至少要有两端)。
  */
-export function equityBarsOf(points: readonly EquityPoint[]): EquityBar[] {
+export function equityBarsOf(points: readonly EquityChartPoint[]): EquityBar[] {
   const bars: EquityBar[] = [];
   let last = Number.NEGATIVE_INFINITY;
   for (const point of [...points].sort((left, right) => left.at - right.at)) {
@@ -97,6 +105,7 @@ export async function mountEquityChart(
   container: HTMLElement,
   options: EquityChartOptions,
 ): Promise<EquityChartHandle> {
+  const format = options.formatValue ?? ((value: number) => formatMoney(value));
   const data = equityBarsOf(options.points);
   if (data.length < 2) {
     return {
@@ -125,7 +134,7 @@ export async function mountEquityChart(
      * 让「$10,240.00」与 KPI 行的 `formatMoney` 完全一致。
      */
     priceAxis: {
-      ticks: (context) => context.defaults.map((tick) => ({ ...tick, label: formatMoney(tick.price) })),
+      ticks: (context) => context.defaults.map((tick) => ({ ...tick, label: format(tick.price) })),
     },
   });
   try {
@@ -230,7 +239,7 @@ export async function mountEquityChart(
         }
         const price = event.ohlc.close;
         const anchors = [{ time: event.time, price }];
-        const text = { value: formatMoney(price), size: 'small', hAlign: 'right', vAlign: 'bottom', place: 'end', color: '#4c8dff' } as const;
+        const text = { value: format(price), size: 'small', hAlign: 'right', vAlign: 'bottom', place: 'end', color: '#4c8dff' } as const;
         if (hoverLineId === undefined) {
           const drawing = chart.drawings.add('hline', {
             anchors,

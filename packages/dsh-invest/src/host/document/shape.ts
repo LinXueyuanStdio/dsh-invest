@@ -25,6 +25,7 @@ import type {
   Drawing,
   DrawingPoint,
   Report,
+  ReportMode,
   ReportSource,
   Study,
 } from '../../shared/document.ts';
@@ -233,6 +234,17 @@ function parseReport(raw: unknown, path: string): Checked<Report> {
     if (!checked.ok) return checked;
     metrics[key] = checked.value;
   }
+  const modeOf = value.mode;
+  if (modeOf !== undefined && modeOf !== 'signal' && modeOf !== 'strategy') {
+    return malformed(`${path}.mode 只能是 signal 或 strategy`);
+  }
+  const mode = modeOf as ReportMode | undefined;
+  let createdAt: number | undefined;
+  if (value.createdAt !== undefined) {
+    const checked = finiteNumber(value.createdAt, `${path}.createdAt`);
+    if (!checked.ok) return checked;
+    createdAt = checked.value;
+  }
   return {
     ok: true,
     value: {
@@ -242,6 +254,8 @@ function parseReport(raw: unknown, path: string): Checked<Report> {
       scriptHash: scriptHash.value,
       source: source.value,
       metrics,
+      ...(mode === undefined ? {} : { mode }),
+      ...(createdAt === undefined ? {} : { createdAt }),
     },
   };
 }

@@ -2169,6 +2169,7 @@ export function createVelaController(
         timeframe: active.timeframe,
         bars,
         drawings: drawingsOf(),
+        studies: studiesOf(),
       };
     },
 

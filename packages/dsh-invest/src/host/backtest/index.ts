@@ -101,6 +101,13 @@ export interface BacktestArgs {
   readonly chart?: string;
   readonly from?: number;
   readonly to?: number;
+  /**
+   * 只接受策略脚本:引擎没有返回策略状态时报 `bad-args`。
+   *
+   * 图表页的入口只跑 `strategy()` 脚本,不能让一个指标脚本悄悄退化成信号线模拟。
+   * 动作参数 schema 不暴露这一项,只有宿主内部调用方会传。
+   */
+  readonly requireStrategy?: boolean;
 }
 
 /**
@@ -165,6 +172,8 @@ export interface BacktestDeps {
   readonly documents: (
     slug?: string,
   ) => Promise<{ slug: string; store: DocumentStore } | undefined>;
+  /** 报告里的运行时刻;缺省 `Date.now`(测试注入固定值)。 */
+  readonly now?: () => number;
 }
 
 /** 回测执行体。 */
@@ -212,11 +221,16 @@ function readArgs(raw: unknown): BacktestArgs {
   if (chart !== undefined && (typeof chart !== 'string' || chart === '')) {
     throw badArgs(`chart 必须是非空 slug,收到:${JSON.stringify(chart)}`);
   }
+  const requireStrategy = raw.requireStrategy;
+  if (requireStrategy !== undefined && typeof requireStrategy !== 'boolean') {
+    throw badArgs('requireStrategy 必须是布尔值');
+  }
   return {
     name,
     ...(chart === undefined ? {} : { chart }),
     ...(from === undefined ? {} : { from }),
     ...(to === undefined ? {} : { to }),
+    ...(requireStrategy === undefined ? {} : { requireStrategy }),
   };
 }
 
@@ -909,6 +923,9 @@ export function createBacktest(deps: BacktestDeps): Backtest {
         throw actionError('engine-missing', '没有注册 pine 引擎(安装 pine 引擎插件后重试)。');
       }
       const output = await runEngine(engine, spec.source, range);
+      if (output.strategy === undefined && args.requireStrategy === true) {
+        throw badArgs('这个脚本没有 strategy() 声明:回测入口只接受策略脚本');
+      }
       const settlement = output.strategy === undefined
         ? settleSignal(output, range, spec)
         : settleStrategy(output.strategy, range, spec);
@@ -939,11 +956,13 @@ export function createBacktest(deps: BacktestDeps): Backtest {
         trades,
       });
       const report: Report = {
-        id: `r_${scriptHash.slice(0, 12)}`,
+        id: `r_${args.name}`,
         name: args.name,
         scriptHash,
         source,
         metrics,
+        mode: settlement.mode,
+        createdAt: (deps.now ?? Date.now)(),
       };
       const append = target === undefined
         ? { appended: false, warning: '报告未追加:工作区里一张图都没有' }

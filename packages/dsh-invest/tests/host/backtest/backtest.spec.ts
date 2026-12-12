@@ -860,11 +860,13 @@ describe('报告追加', () => {
     const report = loaded.doc.reports[0]!;
     const body = (await readResult()).body;
     expect(report).toEqual({
-      id: `r_${body.scriptHash.slice(0, 12)}`,
+      id: `r_${NAME}`,
       name: NAME,
       scriptHash: body.scriptHash,
       source: body.source,
       metrics: body.metrics,
+      mode: body.mode,
+      createdAt: expect.any(Number),
     });
   });
 

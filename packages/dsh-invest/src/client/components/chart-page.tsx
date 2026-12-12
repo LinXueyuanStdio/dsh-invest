@@ -42,6 +42,7 @@ import {
   configureVelaExtensions,
   configureVelaReplay,
   currentVelaExtensionsBridge,
+  OPEN_BACKTEST_EVENT,
   OPEN_CHART_SETTINGS_EVENT,
   OPEN_LAYOUT_EVENT,
   OPEN_TRADING_SETTINGS_EVENT,
@@ -82,6 +83,7 @@ import { currentInvestService } from '../invest/current.ts';
 import { pageInvest } from '../invest/page-link.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
 import { LayoutDialog } from './layout-dialog.tsx';
+import { ChartBacktestDialog } from './backtest-dialog.tsx';
 
 /** 页面入参。语言面由 tab 根传下来;单独挂载时可以不给(走默认语言字典)。 */
 export interface ChartPageProps {
@@ -580,6 +582,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   /** 每次 +1 触发一次重新读取(对话框的重试入口)。 */
   const [settingsReload, setSettingsReload] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [backtestOpen, setBacktestOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'general' | 'trading'>('general');
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutOpenRef = useRef(false);
@@ -2000,6 +2003,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     };
   }, []);
 
+  useEffect(() => {
+    const openBacktest = (): void => { setBacktestOpen(true); };
+    window.addEventListener(OPEN_BACKTEST_EVENT, openBacktest);
+    return () => { window.removeEventListener(OPEN_BACKTEST_EVENT, openBacktest); };
+  }, []);
+
   /*
    * 空状态卡片:图不能用时占住画布中间那块空白。
    *
@@ -2092,6 +2101,20 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           {...(cardAlternatives === undefined
             ? {}
             : { alternatives: cardAlternatives, alternativeLabel: t('chart.alt.pick') })}
+        />
+      ) : null}
+      {backtestOpen ? (
+        <ChartBacktestDialog
+          slug={props.slug}
+          t={t}
+          locale={resolvedLocaleOf(pageLocale)}
+          studies={controllerRef.current?.getState().studies ?? []}
+          readDocument={async () => {
+            const shell = getShell();
+            if (shell === undefined) throw new Error('宿主不可用');
+            return (await shell.documentsFor(props.slug).read()).document;
+          }}
+          onClose={() => { setBacktestOpen(false); }}
         />
       ) : null}
       {dialogOpen ? (

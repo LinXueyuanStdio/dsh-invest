@@ -75,7 +75,14 @@ export interface Report {
    * 这些数会进 JSON、进对比、进排序,一个 NaN 会让所有比较静默为假。
    */
   metrics: Record<string, number>;
+  /** 结算方式;旧报告没有这一项,缺省按信号模拟读。 */
+  mode?: ReportMode;
+  /** 运行时刻(epoch 毫秒);旧报告没有这一项。 */
+  createdAt?: number;
 }
+
+/** 一次回测的结算方式:信号线模拟,或策略脚本自己的券商账本。 */
+export type ReportMode = 'signal' | 'strategy';
 
 /** 图表标的的结构化身份：顶栏/状态栏/元数据/取数都用它，不再回头拆 `symbol`。 */
 export interface ChartInstrument {

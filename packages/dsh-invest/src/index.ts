@@ -75,6 +75,7 @@ import {
 } from './host/actions/catalog.ts';
 import { hostsDir, removeOwnEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
+import { readChartBacktest, runChartBacktest } from './host/backtest/route.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from './host/backtest/engines.ts';
 import { acquireSharedChannel } from './host/channel/shared.ts';
 import {
@@ -1037,6 +1038,10 @@ export interface InvestHandlerExtras {
   lake?: (hints: WorkspaceHints) => LakeRouteDeps | undefined | Promise<LakeRouteDeps | undefined>;
   /** 回测引擎注册表;缺席时回测路由回 503。 */
   backtestEngines?: import('./host/backtest/engines.ts').BacktestEngineRegistry;
+  /** 按工作区根取回测执行体（图表页回测入口用它）；缺席时那条路由回 503。 */
+  backtestFor?: (root: string) => Backtest;
+  /** 按请求的工作区线索解析工作区根；缺席时图表页回测入口回 503。 */
+  workspaceOf?: (hints: WorkspaceHints) => Promise<string>;
   /**
    * 执行器工厂实例化失败（按工作区）。`/health` 用它回答「为什么 executor-missing」——
    * 否则只有一行 console.warn，而部署里没人看得到。
@@ -2618,6 +2623,72 @@ export function createInvestHandler(
      * 否则状态接口会被当成一张叫 active 的图。
      */
     if (route === '/charts' || route.startsWith('/charts/')) {
+      /*
+       * 图表页的回测入口。运行路由把图上策略、区间与行情写成一次可重放的
+       * `backtest/<run>` 目录,再交给 `backtest.run` 的同一个执行体;详情路由
+       * 按运行名读 `result.json`。两条都只读图文档与行情,不碰会话。
+       */
+      const backtestMatch = /^\/charts\/([^/]+)\/backtests(?:\/([^/]+))?$/.exec(route);
+      if (backtestMatch !== null) {
+        let slug: string;
+        let run: string | undefined;
+        try {
+          slug = decodeURIComponent(backtestMatch[1] ?? '');
+          run = backtestMatch[2] === undefined ? undefined : decodeURIComponent(backtestMatch[2]);
+        } catch {
+          sendError(res, route, 400, 'bad-args', 'slug 或运行名不是合法的 URL 编码。');
+          return;
+        }
+        const workspaceOf = extras?.workspaceOf;
+        const backtestOf = extras?.backtestFor;
+        if (workspaceOf === undefined || backtestOf === undefined) {
+          sendError(res, route, 503, 'not-implemented', '这个部署没有接回测执行体。');
+          return;
+        }
+        const deps = {
+          charts: async () => (extras?.charts === undefined ? undefined : extras.charts(sessionHintOf(req))),
+          feed: async () => {
+            const feed = extras?.feed;
+            if (feed === undefined) return undefined;
+            return typeof feed === 'function' ? feed(sessionHintOf(req)) : feed;
+          },
+          workspace: () => workspaceOf(sessionHintOf(req)),
+          backtest: backtestOf,
+        };
+        if (run === undefined) {
+          if (method !== 'POST') {
+            sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+            return;
+          }
+          const payload = await readJsonPayload(req, res, readBody(req));
+          if (!payload.ok) return;
+          const body = typeof payload.payload === 'object' && payload.payload !== null && !Array.isArray(payload.payload)
+            ? payload.payload as Record<string, unknown>
+            : {};
+          try {
+            const reply = await runChartBacktest(deps, slug, {
+              study: body['study'],
+              from: body['from'],
+              to: body['to'],
+            });
+            sendJson(res, reply.status, reply.body);
+          } catch (error) {
+            sendError(res, route, 500, 'internal-error', `回测没有跑完:${describeError(error)}`);
+          }
+          return;
+        }
+        if (method !== 'GET' && method !== 'HEAD') {
+          sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+          return;
+        }
+        try {
+          const reply = await readChartBacktest(deps, slug, run);
+          sendJson(res, reply.status, reply.body);
+        } catch (error) {
+          sendError(res, route, 500, 'internal-error', `读不到这次回测:${describeError(error)}`);
+        }
+        return;
+      }
       const writesBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
       const bodyPromise = writesBody ? readBody(req) : undefined;
       const charts = extras?.charts === undefined ? undefined : await extras.charts(sessionHintOf(req));
@@ -6733,6 +6804,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            * 三者都只在 webServer 到位后才有意义 —— 它们全部经这条 HTTP 接缝被读。
            */
           actions: actionFaceOf(hostActions),
+          backtestFor: (root: string) => backtestFor(root),
+          workspaceOf: async (hints) => resolveWorkspace.resolve(hints),
           actionCatalog: (sessionId) => actionSource.catalog(sessionId),
           actionTraces: (filter) => actionSource.traces(filter),
           cliToken: token,
