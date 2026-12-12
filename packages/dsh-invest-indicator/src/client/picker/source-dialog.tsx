@@ -9,8 +9,8 @@
 
 import { useState, type ReactElement } from 'react';
 import type { Translate } from '../i18n.ts';
-import type { LibrarySource } from './library.ts';
-import { CloseIcon } from './icons.tsx';
+import type { LibraryRevision, LibrarySource } from './library.ts';
+import { CloseIcon, HistoryIcon } from './icons.tsx';
 
 /** 添加来源的输入。 */
 export interface SourceFormInput {
@@ -29,6 +29,8 @@ export interface SourceDialogProps {
   readonly add: (input: SourceFormInput) => Promise<void>;
   readonly remove: (id: string) => Promise<void>;
   readonly refresh: (id?: string) => Promise<void>;
+  readonly revisions: (id: string) => Promise<readonly LibraryRevision[]>;
+  readonly rollback: (id: string, revision: number) => Promise<void>;
 }
 
 /** 显示用的主机名；解析不了时退回原串。 */
@@ -46,13 +48,16 @@ function statusOf(source: LibrarySource, t: Translate): string {
 }
 
 /** 来源管理弹窗。 */
-export function SourceDialog({ sources, loading, locale, t, close, add, remove, refresh }: SourceDialogProps): ReactElement {
+export function SourceDialog({ sources, loading, locale, t, close, add, remove, refresh, revisions, rollback }: SourceDialogProps): ReactElement {
   const [transport, setTransport] = useState<'https' | 'git'>('https');
   const [url, setUrl] = useState('');
   const [path, setPath] = useState('');
   const [ref, setRef] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [historySource, setHistorySource] = useState<LibrarySource | undefined>();
+  const [history, setHistory] = useState<readonly LibraryRevision[]>([]);
+  const [historyBusy, setHistoryBusy] = useState(false);
   const official = sources.filter((source) => source.kind === 'official');
   const thirdparty = sources.filter((source) => source.kind === 'thirdparty');
 
@@ -89,6 +94,60 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
     } finally {
       setBusy(false);
     }
+  };
+
+  const openHistory = async (source: LibrarySource): Promise<void> => {
+    if (historySource?.id === source.id) {
+      setHistorySource(undefined);
+      return;
+    }
+    setHistorySource(source);
+    setHistoryBusy(true);
+    setHistory([]);
+    try {
+      setHistory(await revisions(source.id));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      setHistorySource(undefined);
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
+
+  const restore = async (source: LibrarySource, revision: number): Promise<void> => {
+    setHistoryBusy(true);
+    setError(undefined);
+    try {
+      await rollback(source.id, revision);
+      setHistorySource(undefined);
+      await refresh(source.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
+
+  const historyPanel = (source: LibrarySource): ReactElement | null => {
+    if (historySource?.id !== source.id) return null;
+    return (
+      <div className="dsh-invest-source-history" role="group" aria-label={t('indicatorPicker.source.history')}>
+        <div className="dsh-invest-source-history-head">
+          <span>{t('indicatorPicker.source.history')}</span>
+          <button type="button" onClick={() => setHistorySource(undefined)} aria-label={t('indicatorPicker.close')}><CloseIcon size={12} /></button>
+        </div>
+        {historyBusy ? <span className="dsh-invest-source-history-empty">{t('indicatorPicker.loading.library')}</span> : null}
+        {!historyBusy && history.length === 0 ? <span className="dsh-invest-source-history-empty">{t('indicatorPicker.source.history.empty')}</span> : null}
+        {history.map((revision) => (
+          <div className="dsh-invest-source-history-row" key={revision.revision}>
+            <span>v{revision.version} · r{revision.revision}</span>
+            {revision.revision === source.revision
+              ? <span className="dsh-invest-source-history-current">{t('indicatorPicker.source.current')}</span>
+              : <button type="button" disabled={historyBusy} onClick={() => { void restore(source, revision.revision); }}>{t('indicatorPicker.source.restore')}</button>}
+          </div>
+        ))}
+      </div>
+    );
   };
 
   const retry = async (id?: string): Promise<void> => {
@@ -130,6 +189,9 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
                   <span className={`dsh-invest-source-status${source.lastError === undefined ? ' is-ready' : ' is-error'}`}>
                     {statusOf(source, t)}
                   </span>
+                  <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.history')} onClick={() => { void openHistory(source); }}>
+                    <HistoryIcon />
+                  </button>
                   {source.lastError === undefined ? null : (
                     <button type="button" className="dsh-invest-source-retry" disabled={busy} onClick={() => { void retry(source.id); }}>
                       {t('indicatorPicker.source.retry')}
@@ -138,6 +200,7 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
                 </li>
               ))}
             </ul>
+            {official.map((source) => <div key={`history-${source.id}`}>{historyPanel(source)}</div>)}
           </section>
 
           <section className="dsh-invest-source-section">
@@ -157,6 +220,9 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
                   <span className={`dsh-invest-source-status${source.lastError === undefined ? ' is-ready' : ' is-error'}`}>
                     {source.lastError === undefined ? t('indicatorPicker.source.trusted') : t('indicatorPicker.source.status.failed')}
                   </span>
+                  <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.history')} onClick={() => { void openHistory(source); }}>
+                    <HistoryIcon />
+                  </button>
                   {source.lastError === undefined ? null : (
                     <button type="button" className="dsh-invest-source-retry" disabled={busy} onClick={() => { void retry(source.id); }}>
                       {t('indicatorPicker.source.retry')}
@@ -168,6 +234,7 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
                 </li>
               ))}
             </ul>
+            {thirdparty.map((source) => <div key={`history-${source.id}`}>{historyPanel(source)}</div>)}
           </section>
 
           <section className="dsh-invest-source-section">

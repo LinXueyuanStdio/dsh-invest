@@ -237,6 +237,26 @@ export function createIndicatorHandler(
         sendJson(res, 200, { ok: true });
         return;
       }
+      if (route === '/sources/revisions' && method === 'GET') {
+        const id = one(parsed.searchParams, 'id');
+        if (id === undefined) {
+          sendError(res, 400, 'bad-args', '缺少 id');
+          return;
+        }
+        sendJson(res, 200, { ok: true, revisions: store.revisions(id) });
+        return;
+      }
+      if (route === '/sources/rollback' && method === 'POST') {
+        const parsedBody = await readJsonBody(req);
+        if (parsedBody === undefined || typeof parsedBody['id'] !== 'string'
+          || typeof parsedBody['revision'] !== 'number') {
+          sendError(res, 400, 'bad-args', '需要 id 与 revision');
+          return;
+        }
+        const source = store.rollback(parsedBody['id'], parsedBody['revision']);
+        sendJson(res, 200, { ok: true, source });
+        return;
+      }
       if (route === '/sources/refresh' && method === 'POST') {
         const body = await readBody(req);
         let id: string | undefined;
@@ -302,6 +322,7 @@ export function createIndicatorHandler(
         return;
       }
       if (route === '/search' || route === '/source' || route === '/sources' || route === '/sources/refresh'
+        || route === '/sources/revisions' || route === '/sources/rollback'
         || route === '/save' || route === '/delete' || route === '/favorite') {
         sendError(res, 405, 'method-not-allowed', '方法不允许');
         return;

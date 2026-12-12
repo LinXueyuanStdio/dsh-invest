@@ -79,6 +79,13 @@ export interface LibraryQuery {
   readonly lang?: 'zh' | 'en';
 }
 
+/** 一条来源历史 revision。 */
+export interface LibraryRevision {
+  readonly revision: number;
+  readonly version: string;
+  readonly fetchedAt: string;
+}
+
 /** 一条来源。 */
 export interface LibrarySource {
   readonly id: string;
@@ -338,6 +345,28 @@ export async function favoriteIndicator(id: string, favorite: boolean): Promise<
 }
 
 /** 列来源。 */
+export async function fetchLibraryRevisions(id: string): Promise<readonly LibraryRevision[]> {
+  const body = await call(`/sources/revisions?id=${encodeURIComponent(id)}`);
+  if (!Array.isArray(body['revisions'])) return [];
+  return body['revisions'].flatMap((value) => {
+    if (typeof value !== 'object' || value === null) return [];
+    const row = value as Record<string, unknown>;
+    if (typeof row['revision'] !== 'number') return [];
+    return [{
+      revision: row['revision'],
+      version: textOf(row['version']),
+      fetchedAt: textOf(row['fetchedAt']),
+    }];
+  });
+}
+
+/** 回退到历史 revision。 */
+export async function rollbackLibrarySource(id: string, revision: number): Promise<void> {
+  await call('/sources/rollback', { method: 'POST', body: JSON.stringify({ id, revision }) });
+  clearIndicatorCache();
+}
+
+/** 读来源列表。 */
 export async function fetchLibrarySources(): Promise<readonly LibrarySource[]> {
   const body = await call('/sources');
   if (!Array.isArray(body['sources'])) throw new IndicatorApiError('来源列表形状不符', 200);

@@ -90,6 +90,38 @@ describe('指标库存储', () => {
     expect(store.search().items[0]?.nameZh).toBe('均线');
   });
 
+  it('回退到历史 revision，恢复旧标题与源码', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-indicator-rollback-'));
+    dirs.push(dir);
+    const file = join(dir, 'index.json');
+    const base = {
+      format: 'dsh-invest-indicators', formatVersion: 1, slug: 'acme-indicators',
+      version: '1.0.0', revision: 1, title: { zh: 'Acme', en: 'Acme' },
+      description: { zh: '测试', en: 'Test' },
+      indicators: [{
+        key: 'trend/ema', title: { zh: '均线', en: 'EMA' },
+        description: { zh: '指数均线', en: 'Exponential average' }, family: 'trend',
+        overlay: true, plots: [{ id: 'ema', title: { zh: 'EMA', en: 'EMA' } }],
+        version: '1.0.0', source: { type: 'inline', pine: '//@version=6\nplot(close)' },
+      }],
+    };
+    await writeFile(file, JSON.stringify(base), 'utf8');
+    const url = pathToFileURL(file).toString();
+    const { store } = await storeOf();
+    const first = await store.importSource({ url, trusted: true });
+    await writeFile(file, JSON.stringify({
+      ...base, revision: 2, version: '1.0.1',
+      indicators: [{ ...base.indicators[0], title: { zh: '新均线', en: 'New EMA' }, version: '1.0.1', source: { type: 'inline', pine: '//@version=6\nplot(high)' } }],
+    }), 'utf8');
+    await store.importSource({ url, trusted: true });
+    expect(store.search().items[0]?.nameZh).toBe('新均线');
+    const restored = store.rollback(first.source.id, 1);
+    expect(restored.revision).toBe(1);
+    expect(store.search().items[0]?.nameZh).toBe('均线');
+    expect(store.readSource(store.search().items[0]!.id)?.source).toContain('plot(close)');
+    expect(store.revisions(first.source.id).map((one) => one.revision)).toEqual([2, 1]);
+  });
+
   it('分页只作用于指标库结果', async () => {
     const { store } = await storeOf();
     await store.ensureOfficial();

@@ -26,6 +26,7 @@ describe('指标库管理', () => {
       sources: [source({ lastError: '指标库地址不能指向本机或私网' })],
       loading: false, locale: 'zh', t, close: () => {},
       add: async () => {}, remove: async () => {}, refresh: async () => {},
+      revisions: async () => [], rollback: async () => {},
     }));
     await flush(() => {});
     expect(document.body.textContent).toContain('同步失败');
@@ -45,6 +46,7 @@ describe('指标库管理', () => {
       loading: false, locale: 'zh', t, close: () => {},
       add: async () => {}, remove: async () => {},
       refresh: async (id) => { refreshed.push(id); },
+      revisions: async () => [], rollback: async () => {},
     }));
     await flush(() => {});
     const retry = [...document.querySelectorAll<HTMLButtonElement>('.dsh-invest-source-retry')][0];
@@ -54,10 +56,34 @@ describe('指标库管理', () => {
     view.unmount();
   });
 
+  it('历史版本可以回退到旧 revision', async () => {
+    const rolled: [string, number][] = [];
+    const view = mount(createElement(SourceDialog, {
+      sources: [source({ revision: 2 })], loading: false, locale: 'zh', t, close: () => {},
+      add: async () => {}, remove: async () => {}, refresh: async () => {},
+      revisions: async () => [
+        { revision: 2, version: '1.0.1', fetchedAt: '' },
+        { revision: 1, version: '1.0.0', fetchedAt: '' },
+      ],
+      rollback: async (id, revision) => { rolled.push([id, revision]); },
+    }));
+    await flush(() => {});
+    const history = document.querySelector<HTMLButtonElement>('.dsh-invest-source-history-button');
+    await flush(() => { history?.click(); });
+    await flush(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    expect(document.body.textContent).toContain('历史版本');
+    const restore = [...document.querySelectorAll<HTMLButtonElement>('.dsh-invest-source-history-row button')]
+      .find((button) => button.textContent === '回退');
+    await flush(() => { restore?.click(); });
+    expect(rolled).toEqual([['official', 1]]);
+    view.unmount();
+  });
+
   it('HTTPS 只显示一个地址输入，Git 才展开路径与引用', async () => {
     const view = mount(createElement(SourceDialog, {
       sources: [source({})], loading: false, locale: 'zh', t, close: () => {},
       add: async () => {}, remove: async () => {}, refresh: async () => {},
+      revisions: async () => [], rollback: async () => {},
     }));
     await flush(() => {});
     const form = document.querySelector<HTMLFormElement>('.dsh-invest-source-form')!;

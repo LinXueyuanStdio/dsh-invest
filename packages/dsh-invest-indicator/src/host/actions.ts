@@ -196,7 +196,65 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
     },
   };
 
-  return [search, get, attach];
+  const attachStrategy: CandidateAction = {
+    name: 'indicator.attach_strategy',
+    side: 'host',
+    class: 'display',
+    title: '把指标库脚本写进策略模板，只影响之后新建的执行会话',
+    args: {
+      type: 'object', required: ['strategyId', 'indicatorId'],
+      properties: {
+        strategyId: { type: 'string' },
+        indicatorId: { type: 'string', description: '指标库 UUID；原生 id 不支持' },
+        plot: { type: 'string', description: '输出 plot id；缺省取 plots[0]' },
+        timeframe: { type: 'string', description: '策略信号周期' },
+      },
+    },
+    idempotency: 'mutable',
+    returns: { type: 'object' },
+    errors: ['bad-args', 'not-found', 'plot-not-found', 'untrusted-source', 'not-implemented', 'data-unavailable'],
+    async run(args, context) {
+      const value = objectOf(args);
+      const strategyId = stringOf(value['strategyId'], 'strategyId');
+      const indicatorId = stringOf(value['indicatorId'], 'indicatorId');
+      if (indicatorId.startsWith('native:')) throw coded('bad-args', '原生指标没有可写回策略的脚本');
+      for (const key of ['plot', 'timeframe']) {
+        if (value[key] !== undefined && typeof value[key] !== 'string') throw coded('bad-args', `${key} 必须是字符串`);
+      }
+      const store = deps.store(context?.cwd);
+      const source = store.readSource(indicatorId);
+      if (source === undefined) throw coded('not-found', '指标不存在');
+      if (!source.trusted) throw coded('untrusted-source', '这个指标来自未信任的来源');
+      const plot = typeof value['plot'] === 'string' && value['plot'].trim() !== ''
+        ? value['plot'].trim()
+        : source.plots[0]?.id;
+      if (value['plot'] !== undefined && (plot === undefined || !source.plots.some((one) => one.id === plot))) {
+        throw coded('plot-not-found', '指标没有这个 plot');
+      }
+      const setSignal = deps.actions?.get('strategy.signal.set');
+      if (setSignal === undefined) throw coded('not-implemented', '这个部署没有策略模板动作');
+      const result = await setSignal.run({
+        strategyId,
+        script: source.source,
+        ...(plot === undefined ? {} : { plot }),
+        ...(typeof value['timeframe'] === 'string' && value['timeframe'].trim() !== ''
+          ? { timeframe: value['timeframe'].trim() } : {}),
+      }, context);
+      return {
+        attached: true,
+        strategyId,
+        indicatorId,
+        ...(plot === undefined ? {} : { plot }),
+        ...(typeof value['timeframe'] === 'string' && value['timeframe'].trim() !== ''
+          ? { timeframe: value['timeframe'].trim() } : {}),
+        sourceHash: source.sourceHash,
+        version: source.version,
+        result,
+      };
+    },
+  };
+
+  return [search, get, attach, attachStrategy];
 }
 
 /** 把动作注册表挂到 deps 上；已存在时返回 undefined。 */

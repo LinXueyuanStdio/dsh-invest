@@ -91,6 +91,11 @@ const DICT_ZH: Record<string, string> = {
   'indicatorPicker.source.status.ready': '已同步',
   'indicatorPicker.source.status.failed': '同步失败',
   'indicatorPicker.source.retry': '重试',
+  'indicatorPicker.source.history': '历史版本',
+  'indicatorPicker.source.history.empty': '没有历史版本',
+  'indicatorPicker.source.restore': '回退',
+  'indicatorPicker.source.current': '当前',
+
   'indicatorPicker.source.empty.official': '官方来源尚未同步',
   'indicatorPicker.source.empty.thirdparty': '还没有第三方来源',
   'indicatorPicker.source.required': '填写指标库地址',
@@ -237,6 +242,11 @@ const DICT_EN: Record<string, string> = {
   'indicatorPicker.source.status.ready': 'Synced',
   'indicatorPicker.source.status.failed': 'Sync failed',
   'indicatorPicker.source.retry': 'Retry',
+  'indicatorPicker.source.history': 'Version history',
+  'indicatorPicker.source.history.empty': 'No earlier versions',
+  'indicatorPicker.source.restore': 'Restore',
+  'indicatorPicker.source.current': 'Current',
+
   'indicatorPicker.source.empty.official': 'The official source has not synced yet',
   'indicatorPicker.source.empty.thirdparty': 'No third-party sources yet',
   'indicatorPicker.source.required': 'Enter a library address',

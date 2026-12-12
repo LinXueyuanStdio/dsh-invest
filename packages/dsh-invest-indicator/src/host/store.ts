@@ -16,6 +16,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   IndicatorIndexError,
   OFFICIAL_SOURCE_SLUG,
+  parseIndicatorIndex,
   sha256Hex,
   type IndicatorFamily,
   type IndicatorPlot,
@@ -121,6 +122,13 @@ export interface IndicatorSearchResult {
   readonly items: readonly IndicatorRecord[];
 }
 
+/** 一个来源的历史 revision。 */
+export interface IndicatorSourceRevision {
+  readonly revision: number;
+  readonly version: string;
+  readonly fetchedAt: string;
+}
+
 /** 源码读取结果。 */
 export interface IndicatorSourceText {
   readonly id: string;
@@ -168,6 +176,8 @@ export interface IndicatorStore {
   search(query?: IndicatorSearchQuery): IndicatorSearchResult;
   readSource(id: string): IndicatorSourceText | undefined;
   refresh(id?: string): Promise<readonly ImportResult[]>;
+  revisions(id: string): readonly IndicatorSourceRevision[];
+  rollback(id: string, revision: number): IndicatorSourceRecord;
   ensureOfficial(): Promise<void>;
   saveMy(input: SaveMyInput): string;
   deleteMy(id: string): void;
@@ -759,6 +769,111 @@ export function createIndicatorStore(options: {
         }
       }
       return out;
+    },
+    revisions(id) {
+      const source = sourceById(id);
+      if (source === undefined) throw new IndicatorIndexError('指标库不存在');
+      return (db.prepare(
+        'SELECT revision, version, fetched_at FROM source_revisions WHERE source_id = ? ORDER BY revision DESC',
+      ).all(id) as Row[]).map((row) => ({
+        revision: Number(row['revision']),
+        version: String(row['version']),
+        fetchedAt: String(row['fetched_at']),
+      }));
+    },
+    rollback(id, revision) {
+      const source = sourceById(id);
+      if (source === undefined) throw new IndicatorIndexError('指标库不存在');
+      if (source['kind'] === 'my') throw new IndicatorIndexError('我的脚本没有来源 revision');
+      const target = db.prepare(
+        'SELECT * FROM source_revisions WHERE source_id = ? AND revision = ?',
+      ).get(id, revision) as Row | undefined;
+      if (target === undefined) throw new IndicatorIndexError('来源 revision 不存在');
+      const parsed = parseIndicatorIndex(String(target['index_json']), {
+        base: String(source['url']),
+        indexHash: String(target['index_sha256']),
+        ...(source['kind'] === 'official' ? { allowOfficialSlug: true } : {}),
+      });
+      const current = db.prepare(`
+        SELECT id, external_key FROM indicators WHERE source_id = ? AND scope = 'global' AND workspace_id = ''
+      `).all(id) as Row[];
+      const byKey = new Map(current.map((row) => [String(row['external_key']), String(row['id'])]));
+      const seen = new Set<string>();
+      const now = new Date().toISOString();
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const indicator of parsed.indicators) {
+          seen.add(indicator.key);
+          const targetHash = indicator.source.type === 'inline'
+            ? sha256Hex(indicator.source.pine)
+            : indicator.source.sha256;
+          const currentId = byKey.get(indicator.key);
+          const version = currentId === undefined
+            ? db.prepare(`
+              SELECT indicator_id, pine, plots_json FROM indicator_versions
+              WHERE source_hash = ? AND revision <= ? ORDER BY revision DESC LIMIT 1
+            `).get(targetHash, revision) as Row | undefined
+            : db.prepare(`
+              SELECT indicator_id, pine, plots_json FROM indicator_versions
+              WHERE indicator_id = ? AND revision <= ? ORDER BY revision DESC LIMIT 1
+            `).get(currentId, revision) as Row | undefined;
+          if (version === undefined) throw new IndicatorIndexError(`旧 revision 缺少 ${indicator.key} 的源码`);
+          const indicatorId = currentId ?? String(version['indicator_id']);
+          const plots = String(version['plots_json']);
+          const author = indicator.author ?? parsed.author ?? null;
+          const license = indicator.license ?? parsed.license ?? null;
+          if (currentId === undefined) {
+            db.prepare(`
+              INSERT INTO indicators (
+                id, source_id, external_key, scope, workspace_id, family, overlay,
+                title_zh, title_en, description_zh, description_en, slug, author, license,
+                version, source_kind, source_url, source_hash, pine, plots_json, tags_json,
+                revision, updated_at
+              ) VALUES (?, ?, ?, 'global', '', ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).run(
+              indicatorId, id, indicator.key, indicator.family, indicator.overlay ? 1 : 0,
+              indicator.title.zh, indicator.title.en, indicator.description.zh, indicator.description.en,
+              author, license, indicator.version, indicator.source.type,
+              indicator.source.type === 'file' ? indicator.source.url : null,
+              targetHash, String(version['pine']), plots,
+              indicator.tags === undefined ? null : JSON.stringify(indicator.tags),
+              revision, now,
+            );
+          } else {
+            db.prepare(`
+              UPDATE indicators SET
+                family = ?, overlay = ?, title_zh = ?, title_en = ?, description_zh = ?, description_en = ?,
+                author = ?, license = ?, version = ?, source_kind = ?, source_url = ?,
+                source_hash = ?, pine = ?, plots_json = ?, tags_json = ?, revision = ?, updated_at = ?
+              WHERE id = ?
+            `).run(
+              indicator.family, indicator.overlay ? 1 : 0,
+              indicator.title.zh, indicator.title.en, indicator.description.zh, indicator.description.en,
+              author, license, indicator.version, indicator.source.type,
+              indicator.source.type === 'file' ? indicator.source.url : null,
+              targetHash, String(version['pine']), plots,
+              indicator.tags === undefined ? null : JSON.stringify(indicator.tags),
+              revision, now, indicatorId,
+            );
+          }
+        }
+        for (const [key, indicatorId] of byKey) {
+          if (seen.has(key)) continue;
+          db.prepare('DELETE FROM indicators WHERE id = ?').run(indicatorId);
+          db.prepare('DELETE FROM favorites WHERE indicator_id = ?').run(indicatorId);
+        }
+        db.prepare(`
+          UPDATE sources SET version = ?, revision = ?, index_sha256 = ?, fetched_at = ?, last_error = NULL
+          WHERE id = ?
+        `).run(String(target['version']), revision, String(target['index_sha256']), now, id);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      const updated = sourceById(id);
+      if (updated === undefined) throw new IndicatorIndexError('回退后读不到来源');
+      return sourceOfRow(updated);
     },
     readSource(id) {
       const query = (database: DatabaseSync): Row | undefined => database.prepare(`

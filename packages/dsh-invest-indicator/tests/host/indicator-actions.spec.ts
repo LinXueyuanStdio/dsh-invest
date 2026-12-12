@@ -75,6 +75,24 @@ describe('指标库 Agent 动作', () => {
     }), undefined);
   });
 
+  it('indicator.attach_strategy 写策略模板而不是会话', async () => {
+    const { registry, store } = await setup();
+    const id = store.saveMy({
+      title: '策略指标', family: 'trend', overlay: true, pine: '//@version=6\nplot(close)', scope: 'global',
+    });
+    const setSignal = vi.fn(async () => ({ path: 'signals/x.pine' }));
+    registry.register({
+      name: 'strategy.signal.set', side: 'host', title: 'set', args: {}, idempotency: 'mutable',
+      run: setSignal,
+    });
+    const attach = registry.get('indicator.attach_strategy');
+    const result = await attach!.run({ strategyId: 'st_1', indicatorId: id }) as { attached: boolean; strategyId: string };
+    expect(result).toMatchObject({ attached: true, strategyId: 'st_1' });
+    expect(setSignal).toHaveBeenCalledWith(expect.objectContaining({
+      strategyId: 'st_1', script: '//@version=6\nplot(close)',
+    }), undefined);
+  });
+
   it('attach 指定不存在的 plot 回 plot-not-found', async () => {
     const { registry, store } = await setup();
     const id = store.saveMy({

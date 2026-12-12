@@ -1501,6 +1501,82 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   cursor: pointer;
 }
 
+.dsh-invest-source-history-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.dsh-invest-source-history-button:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
+}
+
+.dsh-invest-source-history {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  margin: 0 0 6px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
+  border-radius: 7px;
+}
+
+.dsh-invest-source-history-head,
+.dsh-invest-source-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+}
+
+.dsh-invest-source-history-head {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+}
+
+.dsh-invest-source-history-head button {
+  display: inline-flex;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.dsh-invest-source-history-row {
+  color: var(--dsw-alias-label-secondary, currentColor);
+}
+
+.dsh-invest-source-history-row button {
+  padding: 1px 5px;
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-source-history-current {
+  color: var(--dsw-alias-state-success-primary, #12b76a);
+}
+
+.dsh-invest-source-history-empty {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10.5px;
+}
+
 .dsh-invest-source-remove {
   display: inline-flex;
   flex: none;
