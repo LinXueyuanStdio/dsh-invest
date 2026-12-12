@@ -189,3 +189,33 @@ export function toLimitUpScene(
   const date = day(rows[0]?.['trade_date']);
   return { ...(date === undefined ? {} : { date }), rows: out };
 }
+
+/**
+ * `tushare:daily-basic` → `instrument:company-fundamental`。
+ *
+ * 取最新交易日的行（上游按日期倒序返回）：PE-TTM / PB / PS-TTM / 股息率（百分数）/
+ * 总市值（上游是万元，乘 10000 折成元）/ 收盘价。十年分位这张表没有，留给主源。
+ * @param data - dataset 载荷。
+ * @returns 场景载荷；没有可用行时只有标的。
+ */
+export function toCompanyFundamentalScene(data: unknown): Record<string, unknown> {
+  const { ticker, rows } = rowsOf(data);
+  const latest = [...rows].sort((left, right) =>
+    String(right['trade_date'] ?? '').localeCompare(String(left['trade_date'] ?? '')))[0];
+  if (latest === undefined) return { ticker };
+  const peTtm = num(latest['pe_ttm']);
+  const pb = num(latest['pb']);
+  const psTtm = num(latest['ps_ttm']);
+  const dividendYieldPercent = num(latest['dv_ttm']);
+  const totalMv = num(latest['total_mv']);
+  const price = num(latest['close']);
+  return {
+    ticker,
+    ...(peTtm === undefined ? {} : { peTtm }),
+    ...(pb === undefined ? {} : { pb }),
+    ...(psTtm === undefined ? {} : { psTtm }),
+    ...(dividendYieldPercent === undefined ? {} : { dividendYieldPercent }),
+    ...(totalMv === undefined ? {} : { marketCap: totalMv * 10_000 }),
+    ...(price === undefined ? {} : { price }),
+  };
+}

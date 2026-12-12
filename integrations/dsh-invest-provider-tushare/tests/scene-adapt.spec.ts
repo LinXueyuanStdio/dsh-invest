@@ -5,7 +5,12 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { toHolderCountScene, toLimitUpScene, toMarginScene } from '../src/host/scene-adapt.ts';
+import {
+  toCompanyFundamentalScene,
+  toHolderCountScene,
+  toLimitUpScene,
+  toMarginScene,
+} from '../src/host/scene-adapt.ts';
 
 describe('toHolderCountScene', () => {
   it('按日期升序、把 holder_num 映射成 holderNum，并算环比', () => {
@@ -83,5 +88,29 @@ describe('toLimitUpScene', () => {
 
   it('空池是合法载荷：没有 date 字段，rows 为空', () => {
     expect(toLimitUpScene({ rows: [] })).toEqual({ rows: [] });
+  });
+});
+
+describe('toCompanyFundamentalScene', () => {
+  it('取最新交易日的一行，市值从万元折成元，分位留给主源', () => {
+    expect(toCompanyFundamentalScene({
+      ticker: '600519',
+      rows: [
+        { trade_date: '20261019', pe_ttm: 21.5, pb: 7.1, ps_ttm: 10.2, dv_ttm: 2.5, total_mv: 20_000_000, close: 1500 },
+        { trade_date: '20261020', pe_ttm: 22.5, pb: 7.4, ps_ttm: 10.6, dv_ttm: 2.6, total_mv: 21_000_000, close: 1542 },
+      ],
+    })).toEqual({
+      ticker: '600519',
+      peTtm: 22.5,
+      pb: 7.4,
+      psTtm: 10.6,
+      dividendYieldPercent: 2.6,
+      marketCap: 210_000_000_000,
+      price: 1542,
+    });
+  });
+
+  it('空表只回标的（场景据此判空，不编数字）', () => {
+    expect(toCompanyFundamentalScene({ ticker: '600519', rows: [] })).toEqual({ ticker: '600519' });
   });
 });

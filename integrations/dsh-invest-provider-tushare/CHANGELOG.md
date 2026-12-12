@@ -9,8 +9,9 @@
   - 事件与参考：`share-float`（解禁，120 积分档）/ `block-trade`（大宗交易）/
     `holder-trade`（增减持）/ `suspend`（停复牌）/ `trade-calendar`（交易日历）/
     `top-inst`（龙虎榜机构席位）/ `cyq`（筹码成本与胜率）。
-- 新增两条场景自荐：`market:a-share-margin` ↔ `margin-detail`、`market:a-share-limit-up` ↔
-  `limit-list`；两者都排在东财之后，只在前者失败时接。
+- 新增三条场景自荐：`market:a-share-margin` ↔ `margin-detail`、`market:a-share-limit-up` ↔
+  `limit-list`（都排在东财之后，只在前者失败时接）、`instrument:company-fundamental` ↔
+  `daily-basic`（估值卡在理杏仁缺席时的候选）。
 - 日频表缺省取**最近一个交易日**（最多回退 14 天），并把 `exchange` / `type` / `ticker`
   这些收窄条件带进回退。
 - dataset 声明 60 秒轮询下限与读缓存：页面 5 秒一轮不再烧上游额度。

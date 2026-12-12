@@ -10,8 +10,8 @@
 | 榜单与事件 | `tushare:top-list`（龙虎榜）、`tushare:top-inst`（龙虎榜机构席位）、`tushare:limit-list`（涨停/跌停/炸板）、`tushare:stk-limit`（涨跌停价）、`tushare:holder-number`（股东户数）、`tushare:holder-trade`（增减持）、`tushare:dividend`（分红送股）、`tushare:share-float`（解禁）、`tushare:suspend`（停复牌）、`tushare:trade-calendar`（交易日历） |
 | 市场宽幅 | `tushare:market-breadth`（涨跌家数） |
 
-一共 **二十个 dataset**、**九条场景自荐**（指数估值、涨跌家数、龙虎榜两处、两融、涨停池、
-财务 / 分红 / 股东户数三个详情槽位）。
+一共 **二十个 dataset**、**十条场景绑定**（指数估值、涨跌家数、龙虎榜两处、两融、涨停池、
+财务 / 分红 / 股东户数 / 估值四个详情槽位）。
 
 ## 标的写法
 
@@ -91,7 +91,7 @@ Token 不进 manifest、不进日志、不进错误消息、不进界面（设�
 可重试错误 —— 不会静默画一张空图。`limit_list_d` / `top_inst` / `cyq` 的报错里会带上游
 原文，里面写着这一档要 5000 积分。
 
-## 场景自荐（九条绑定）
+## 场景自荐（十条绑定）
 
 | 场景 | 自荐的 dataset | 优先级 |
 |---|---|---|
@@ -101,6 +101,7 @@ Token 不进 manifest、不进日志、不进错误消息、不进界面（设�
 | `market:a-share-margin` | `tushare:margin-detail` | 上交所与东财在前；TuShare 的这张覆盖沪/深/北三市，是第三个候选 |
 | `market:a-share-limit-up` | `tushare:limit-list` | 东财、同花顺在前 |
 | `instrument:financials` / `instrument:dividend` / `instrument:shareholder-count` | `tushare:financials` / `dividend` / `holder-number` | 理杏仁在前 |
+| `instrument:company-fundamental` | `tushare:daily-basic` | 理杏仁在前；没有理杏仁 Token 时它是估值卡的候选（PE-TTM/PB/PS-TTM/股息率/市值，十年分位没有） |
 
 候选顺序由应用声明，本包只自荐；没有 Token 时 `available()` 返回 false，卡片回退到主源。
 

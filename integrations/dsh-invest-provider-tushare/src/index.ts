@@ -24,6 +24,7 @@ import { tushareDatasets } from './host/datasets.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { resolveToken } from './host/auth.ts';
 import {
+  DAILY_BASIC_DATASET,
   DIVIDEND_DATASET,
   FINANCIALS_DATASET,
   HOLDER_NUMBER_DATASET,
@@ -35,6 +36,7 @@ import {
 import { lhbRowsOf } from './host/rankings.ts';
 import { toLhbScene } from './host/lhb-scene.ts';
 import {
+  toCompanyFundamentalScene,
   toDividendScene,
   toFinancialsScene,
   toHolderCountScene,
@@ -228,6 +230,8 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'instrument:financials', source: FINANCIALS_DATASET, adapt: toFinancialsScene, label: 'tushare:scene-financials' },
       { scene: 'instrument:dividend', source: DIVIDEND_DATASET, adapt: toDividendScene, label: 'tushare:scene-dividend' },
       { scene: 'instrument:shareholder-count', source: HOLDER_NUMBER_DATASET, adapt: toHolderCountScene, label: 'tushare:scene-holder-count' },
+      // 估值卡：主源是理杏仁（要 Token）；没有它时这张卡原本没有候选，TuShare 补一个。
+      { scene: 'instrument:company-fundamental', source: DAILY_BASIC_DATASET, adapt: toCompanyFundamentalScene, label: 'tushare:scene-company-fundamental' },
     ] as const;
     for (const one of detailScenes) {
       ctx.effect(() => {
