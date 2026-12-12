@@ -4,10 +4,10 @@
  * @module dsh-invest-indicator/client/picker/details
  */
 
-import type { ReactElement, ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import type { Translate } from '../i18n.ts';
 import { PineCode } from './code.tsx';
-import { ArrowLeftIcon, ChevronDownIcon, StarIcon } from './icons.tsx';
+import { ArrowLeftIcon, ChevronDownIcon, CopyIcon, StarIcon } from './icons.tsx';
 import { guideOf, relatedOf } from './guides.ts';
 import { displayTitle } from './catalog.ts';
 import { IndicatorPreview } from './preview.tsx';
@@ -48,14 +48,31 @@ function Section({ title, children, className }: { title: string; children: Reac
   );
 }
 
+/** 带色调的元信息标签。 */
+function MetaBadge({ children, tone }: { children: ReactNode; tone: string }): ReactElement {
+  return <span className={`dsh-invest-indicator-badge is-${tone}`}>{children}</span>;
+}
+
 /** 详情主体。 */
 export function IndicatorDetails({
   entry, t, locale, relatedEntries, sourceText, sourceTextError,
   onOpenSource, favorite, onFavorite, onSelectRelated, onDelete, onEdit, onSaveAs, onBack,
 }: IndicatorDetailsProps): ReactElement {
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [copiedParam, setCopiedParam] = useState<string | undefined>();
   const guide = guideOf(entry, locale, sourceText);
   const related = relatedOf(entry, relatedEntries);
   const isScript = entry.kind === 'script';
+  const sourceTone = entry.source;
+  const scope = entry.kind === 'script' ? entry.scope : undefined;
+  const copyParam = (name: string, value: string): void => {
+    const clipboard = navigator.clipboard;
+    if (clipboard === undefined) return;
+    void clipboard.writeText(value).then(() => {
+      setCopiedParam(name);
+      setTimeout(() => setCopiedParam((current) => current === name ? undefined : current), 1200);
+    }).catch(() => {});
+  };
   return (
     <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}>
       {onBack === undefined ? null : (
@@ -70,7 +87,7 @@ export function IndicatorDetails({
           <span className="dsh-invest-indicator-detail-title">{displayTitle(entry, locale)}</span>
           <span className="dsh-invest-indicator-detail-sub">
             {isScript
-              ? `${t(`indicatorPicker.source.${entry.source}`)} · ${entry.externalKey} · ${t('indicatorPicker.meta.script')}`
+              ? `${t(`indicatorPicker.source.${entry.source}`)} · ${entry.externalKey} · ${t('indicatorPicker.meta.pine')}`
               : `${t('indicatorPicker.source.native')} · ${entry.type}`}
           </span>
         </span>
@@ -84,11 +101,13 @@ export function IndicatorDetails({
       </div>
 
       <div className="dsh-invest-indicator-badges">
-        <span className="dsh-invest-indicator-badge">{t(`indicatorPicker.family.${entry.family}`)}</span>
-        <span className="dsh-invest-indicator-badge">{entry.overlay ? t('indicatorPicker.placement.main') : t('indicatorPicker.placement.subchart')}</span>
-        <span className="dsh-invest-indicator-badge">{isScript ? t('indicatorPicker.meta.script') : t('indicatorPicker.source.native')}</span>
-        {guide.params.length === 0 ? null : <span className="dsh-invest-indicator-badge">{t('indicatorPicker.meta.params', { n: guide.params.length })}</span>}
-        {entry.kind === 'native' && entry.beta === true ? <span className="dsh-invest-indicator-badge">beta</span> : null}
+        <MetaBadge tone={sourceTone}>{t(`indicatorPicker.source.${entry.source}`)}</MetaBadge>
+        {scope === undefined ? null : <MetaBadge tone={scope}>{t(`indicatorPicker.scope.${scope}`)}</MetaBadge>}
+        <MetaBadge tone="family">{t(`indicatorPicker.family.${entry.family}`)}</MetaBadge>
+        <MetaBadge tone="placement">{entry.overlay ? t('indicatorPicker.placement.main') : t('indicatorPicker.placement.subchart')}</MetaBadge>
+        {isScript ? <MetaBadge tone="pine">{t('indicatorPicker.meta.pine')}</MetaBadge> : null}
+        {guide.params.length === 0 ? null : <MetaBadge tone="params">{t('indicatorPicker.meta.params', { n: guide.params.length })}</MetaBadge>}
+        {entry.kind === 'native' && entry.beta === true ? <MetaBadge tone="beta">beta</MetaBadge> : null}
       </div>
 
       <IndicatorPreview entry={entry} label={t('indicatorPicker.preview.sample')} />
@@ -107,7 +126,18 @@ export function IndicatorDetails({
           <div className="dsh-invest-indicator-params">
             {guide.params.slice(0, 6).map((param) => (
               <div className="dsh-invest-indicator-param" key={`${param.name}-${param.value}`}>
-                <div><b>{param.name}</b><span>{param.value}</span></div>
+                <div>
+                  <b>{param.name}</b>
+                  <button
+                    type="button"
+                    className="dsh-invest-indicator-param-copy"
+                    aria-label={`${t('indicatorPicker.copy')} ${param.name}`}
+                    onClick={() => copyParam(param.name, param.value)}
+                  >
+                    <span>{copiedParam === param.name ? t('indicatorPicker.copied') : param.value}</span>
+                    <CopyIcon size={12} />
+                  </button>
+                </div>
                 {param.description === undefined ? null : <small>{param.description}</small>}
               </div>
             ))}
@@ -150,26 +180,66 @@ export function IndicatorDetails({
 
       {!isScript ? (
         <Section title={t('indicatorPicker.detail.source')} className="is-source">
-          <div className="dsh-invest-indicator-attribution">
-            {t('indicatorPicker.source.vela')} · {t(`indicatorPicker.family.${entry.family}`)} · {t('indicatorPicker.placement.' + (entry.overlay ? 'main' : 'subchart'))}
+          <div className="dsh-invest-indicator-meta-grid">
+            <div className="dsh-invest-indicator-meta-row">
+              <span className="dsh-invest-indicator-meta-label">{t('indicatorPicker.meta.source')}</span>
+              <MetaBadge tone="native">{t('indicatorPicker.source.native')}</MetaBadge>
+              <span className="dsh-invest-indicator-meta-value">{t('indicatorPicker.source.vela')}</span>
+              <span className="dsh-invest-indicator-meta-value">{entry.type}</span>
+            </div>
+            <div className="dsh-invest-indicator-meta-row">
+              <span className="dsh-invest-indicator-meta-label">{t('indicatorPicker.meta.detail')}</span>
+              <span className="dsh-invest-indicator-meta-value">{t(`indicatorPicker.family.${entry.family}`)}</span>
+              <span className="dsh-invest-indicator-meta-sep">·</span>
+              <span className="dsh-invest-indicator-meta-value">{entry.overlay ? t('indicatorPicker.placement.main') : t('indicatorPicker.placement.subchart')}</span>
+              <span className="dsh-invest-indicator-meta-sep">·</span>
+              <span className="dsh-invest-indicator-meta-value">{t('indicatorPicker.meta.params', { n: guide.params.length })}</span>
+            </div>
           </div>
         </Section>
       ) : null}
 
       {isScript ? (
         <Section title={t('indicatorPicker.detail.source')} className="is-source">
-          <div className="dsh-invest-indicator-attribution">
-            {entry.sourceName} · {t('indicatorPicker.hash')} {entry.sourceHash.slice(0, 12)}… · v{entry.version}
-            {entry.updatedAt === '' ? '' : ` · ${new Date(entry.updatedAt).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-US')}`}
-            {[entry.origin, entry.license].filter((one) => one !== undefined).length === 0
-              ? ''
-              : ` · ${[entry.origin, entry.license].filter((one) => one !== undefined).join(' · ')}`}
+          <div className="dsh-invest-indicator-meta-grid">
+            <div className="dsh-invest-indicator-meta-row">
+              <MetaBadge tone={sourceTone}>{t(`indicatorPicker.source.${entry.source}`)}</MetaBadge>
+              <span className="dsh-invest-indicator-meta-value is-strong">{entry.sourceName}</span>
+              <span className="dsh-invest-indicator-meta-sep">·</span>
+              <span className="dsh-invest-indicator-meta-value">v{entry.version}</span>
+              {scope === undefined ? null : <MetaBadge tone={scope}>{t(`indicatorPicker.scope.${scope}`)}</MetaBadge>}
+            </div>
+            <div className="dsh-invest-indicator-meta-row">
+              <span className="dsh-invest-indicator-meta-label">{t('indicatorPicker.meta.record')}</span>
+              <span className="dsh-invest-indicator-meta-value">{entry.externalKey}</span>
+              {entry.origin === undefined ? null : <><span className="dsh-invest-indicator-meta-sep">·</span><span className="dsh-invest-indicator-meta-value">{entry.origin}</span></>}
+              {entry.license === undefined ? null : <><span className="dsh-invest-indicator-meta-sep">·</span><span className="dsh-invest-indicator-meta-value">{entry.license}</span></>}
+              <span className="dsh-invest-indicator-meta-sep">·</span>
+              <span className="dsh-invest-indicator-meta-value">{entry.updatedAt === '' ? '' : new Date(entry.updatedAt).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-US')}</span>
+            </div>
           </div>
-          <details className="dsh-invest-indicator-code" onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) onOpenSource(); }}>
-            <summary><span>{t('indicatorPicker.code')}</span><ChevronDownIcon size={12} /></summary>
-            {sourceTextError === undefined ? null : <p className="dsh-invest-indicator-desc" role="alert">{t('indicatorPicker.failed.source')}</p>}
-            {sourceText === undefined ? null : <PineCode source={sourceText} copyLabel={t('indicatorPicker.copy')} copiedLabel={t('indicatorPicker.copied')} />}
-          </details>
+          <div className="dsh-invest-indicator-code">
+            <button
+              type="button"
+              className="dsh-invest-indicator-code-toggle"
+              aria-expanded={codeOpen}
+              onClick={() => {
+                const next = !codeOpen;
+                setCodeOpen(next);
+                if (next) onOpenSource();
+              }}
+            >
+              <span>{t('indicatorPicker.code')}</span>
+              <ChevronDownIcon size={12} />
+            </button>
+            {codeOpen ? (
+              <>
+                {sourceTextError === undefined ? null : <p className="dsh-invest-indicator-desc" role="alert">{t('indicatorPicker.failed.source')}</p>}
+                {sourceText === undefined && sourceTextError === undefined ? <p className="dsh-invest-indicator-loading-source">{t('indicatorPicker.loading.source')}</p> : null}
+                {sourceText === undefined ? null : <PineCode source={sourceText} copyLabel={t('indicatorPicker.copy')} copiedLabel={t('indicatorPicker.copied')} />}
+              </>
+            ) : null}
+          </div>
         </Section>
       ) : null}
 

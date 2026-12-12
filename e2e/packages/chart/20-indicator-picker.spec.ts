@@ -149,7 +149,7 @@ test.describe('US 指标选择器', () => {
     await expect(dialog.locator('.dsh-invest-indicator-row').first()).toBeVisible({ timeout: 20_000 });
     await expect(dialog).toContainText(/OpenMarket/);
     await page.screenshot({ path: testInfo.outputPath('indicator-thirdparty.png'), fullPage: true });
-    await dialog.locator('.dsh-invest-indicator-code summary').click();
+    await dialog.locator('.dsh-invest-indicator-code-toggle').click();
     await expect(dialog.locator('.dsh-invest-indicator-pine')).toBeVisible({ timeout: 20_000 });
     await expect(dialog.locator('.dsh-invest-indicator-pine .tok-keyword').first()).toBeVisible();
     await dialog.locator('.dsh-invest-indicator-pine').scrollIntoViewIfNeeded();

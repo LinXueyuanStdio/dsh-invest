@@ -2,7 +2,7 @@
  * 详情：说明、公式、参数、场景、Pine 高亮与相关指标。
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { flush, mount } from './helpers/kit.ts';
 import { translatorFor } from '../../src/client/i18n.ts';
@@ -24,11 +24,11 @@ const script = (): LibraryEntry => ({
   externalKey: 'trends-fir/hma', title: 'Hull Moving Average', nameZh: '赫尔均线',
   family: 'trend', overlay: true, description: 'HMA 说明', descriptionZh: 'HMA 说明',
   descriptionEn: 'HMA description', version: '1.0.0', sourceHash: 'a'.repeat(64),
-  updatedAt: '2026-12-12T00:00:00Z', favorite: false, presentCount: 0,
+  updatedAt: '2026-12-12T00:00:00Z', favorite: false, presentCount: 0, scope: 'global',
   plots: [{ id: 'hma', title: { zh: 'HMA', en: 'HMA' } }],
 });
 
-afterEach(() => { document.body.innerHTML = ''; });
+afterEach(() => { document.body.innerHTML = ''; vi.unstubAllGlobals(); });
 
 describe('指标详情内容', () => {
   it('原生 rsi 有公式、参数、读法与场景', () => {
@@ -63,20 +63,53 @@ describe('指标详情内容', () => {
     expect(relatedOf(rows[0]!, rows).map((one) => one.id)).toEqual(['native:stochastic', 'native:macd']);
   });
 
-  it('渲染完整详情，含来源 hash 与源码', async () => {
+  it('来源元信息两行，不展示 hash', async () => {
     const view = mount(createElement(IndicatorDetails, {
       entry: script(), t, locale: 'zh', relatedEntries: [script(), native('rsi')],
-      sourceText: 'length = input.int(20, "Length")\nplot(ta.hma(close, length))',
       onOpenSource: () => {}, favorite: false, onFavorite: () => {}, onSelectRelated: () => {},
     }));
     await flush(() => {});
     const text = document.body.textContent ?? '';
     expect(text).toContain('赫尔均线');
-    expect(text).toContain('HMA 说明');
-    expect(text).toContain('Length');
-    expect(text).toContain('sha256');
+    expect(text).toContain('官方指标库');
+    expect(text).toContain('trends-fir/hma');
+    expect(text).toContain('v1.0.0');
+    expect(text).toContain('全局');
+    expect(text).not.toContain('a'.repeat(12));
+    expect(document.querySelectorAll('.dsh-invest-indicator-meta-row')).toHaveLength(2);
+    expect(document.querySelector('.dsh-invest-indicator-badge.is-official')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('源码折叠按钮能展开并请求源码', async () => {
+    let requests = 0;
+    const view = mount(createElement(IndicatorDetails, {
+      entry: script(), t, locale: 'zh', relatedEntries: [],
+      sourceText: 'plot(close)', onOpenSource: () => { requests += 1; },
+      favorite: false, onFavorite: () => {}, onSelectRelated: () => {},
+    }));
+    await flush(() => {});
+    const toggle = document.querySelector<HTMLButtonElement>('.dsh-invest-indicator-code-toggle');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    await flush(() => { toggle?.click(); });
+    expect(requests).toBe(1);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
     expect(document.querySelector('.dsh-invest-indicator-pine')).not.toBeNull();
-    expect(document.querySelectorAll('.dsh-invest-indicator-detail-section').length).toBeGreaterThan(3);
+    view.unmount();
+  });
+
+  it('参数值可以快速复制', async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const view = mount(createElement(IndicatorDetails, {
+      entry: native('rsi'), t, locale: 'zh', relatedEntries: [],
+      onOpenSource: () => {}, favorite: false, onFavorite: () => {}, onSelectRelated: () => {},
+    }));
+    await flush(() => {});
+    const button = document.querySelector<HTMLButtonElement>('.dsh-invest-indicator-param-copy');
+    await flush(() => { button?.click(); });
+    expect(writeText).toHaveBeenCalledWith('14');
+    expect(button?.textContent).toContain('已复制');
     view.unmount();
   });
 });

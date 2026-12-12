@@ -803,6 +803,47 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   font-size: 10.5px;
 }
 
+.dsh-invest-indicator-badge.is-native,
+.dsh-invest-indicator-badge.is-family,
+.dsh-invest-indicator-badge.is-placement,
+.dsh-invest-indicator-badge.is-params {
+  color: var(--dsw-alias-label-secondary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary, #888) 13%, transparent);
+  border-color: transparent;
+}
+
+.dsh-invest-indicator-badge.is-official {
+  color: var(--dsw-alias-state-success-primary, #18a058);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #18a058) 14%, transparent);
+  border-color: transparent;
+}
+
+.dsh-invest-indicator-badge.is-thirdparty {
+  color: var(--dsw-alias-state-warn-primary, #d97706);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 15%, transparent);
+  border-color: transparent;
+}
+
+.dsh-invest-indicator-badge.is-my,
+.dsh-invest-indicator-badge.is-global,
+.dsh-invest-indicator-badge.is-pine {
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 13%, transparent);
+  border-color: transparent;
+}
+
+.dsh-invest-indicator-badge.is-workspace {
+  color: var(--dsw-alias-label-secondary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary, #888) 12%, transparent);
+  border-color: transparent;
+}
+
+.dsh-invest-indicator-badge.is-beta {
+  color: var(--dsw-alias-state-error-primary, #f6465d);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #f6465d) 13%, transparent);
+  border-color: transparent;
+}
+
 .dsh-invest-indicator-preview {
   position: relative;
   flex: 1 1 auto;
@@ -908,23 +949,26 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
 }
 
-.dsh-invest-indicator-code summary svg {
+.dsh-invest-indicator-code-toggle svg {
   transition: transform 120ms ease;
 }
 
-.dsh-invest-indicator-code[open] summary svg {
+.dsh-invest-indicator-code-toggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
 
-.dsh-invest-indicator-code summary {
+.dsh-invest-indicator-code-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
   padding: 10px 0;
   color: var(--dsw-alias-label-secondary, currentColor);
+  background: transparent;
+  border: 0;
+  font: inherit;
   font-size: 12px;
   cursor: pointer;
-  list-style: none;
 }
 
 .dsh-invest-indicator-code pre {
@@ -939,6 +983,51 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
   line-height: 1.55;
+}
+
+.dsh-invest-indicator-meta-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dsh-invest-indicator-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary, currentColor);
+  font-size: 11px;
+}
+
+.dsh-invest-indicator-meta-label {
+  flex: none;
+  min-width: 28px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10px;
+}
+
+.dsh-invest-indicator-meta-value {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary, currentColor);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-indicator-meta-value.is-strong {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-weight: 500;
+}
+
+.dsh-invest-indicator-meta-sep {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+}
+
+.dsh-invest-indicator-loading-source {
+  margin: 4px 0;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 11px;
 }
 
 .dsh-invest-indicator-attribution {
@@ -1917,11 +2006,6 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 }
 
 @container (max-width: 480px) {
-  .dsh-invest-indicator-detail > .dsh-invest-indicator-desc,
-  .dsh-invest-indicator-detail-section.is-source {
-    display: none;
-  }
-
   .dsh-invest-indicator-list {
     flex: 1 1 52%;
   }
@@ -1942,12 +2026,6 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 
   .dsh-invest-indicator-badges {
     margin-top: 10px;
-  }
-
-  .dsh-invest-indicator-desc,
-  .dsh-invest-indicator-code,
-  .dsh-invest-indicator-attribution {
-    display: none;
   }
 
   .dsh-invest-indicator-preview {
