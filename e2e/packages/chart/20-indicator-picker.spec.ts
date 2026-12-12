@@ -152,6 +152,15 @@ test.describe('US 指标选择器', () => {
     await expect(dialog.getByRole('tab')).toHaveCount(5);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
+    await expect(dialog.locator('.dsh-invest-indicator-detail')).toBeHidden();
+    const firstRow = dialog.locator('.dsh-invest-indicator-row').first();
+    await expect(firstRow).toBeVisible({ timeout: 20_000 });
+    await firstRow.click();
+    await expect(dialog.locator('.dsh-invest-indicator-mobile-detail-head')).toBeVisible();
+    await expect(dialog.getByRole('combobox', { name: /搜索指标|Search indicators/ })).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('indicator-mobile-detail.png'), fullPage: true });
+    await dialog.locator('.dsh-invest-indicator-mobile-detail-head .dsh-invest-indicator-mobile-back').click();
+    await expect(firstRow).toBeVisible();
     await expect(dialog.locator('.dsh-invest-indicator-source-mobile')).toBeVisible();
     await dialog.locator('.dsh-invest-indicator-source-mobile').click();
     await expect(dialog.locator('.dsh-invest-indicator-source-menu')).toBeVisible();
@@ -198,6 +207,14 @@ test.describe('US 指标选择器', () => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath('indicator-mobile-320.png'), fullPage: true });
+    const firstRow = dialog.locator('.dsh-invest-indicator-row').first();
+    await firstRow.click();
+    await expect(dialog.locator('.dsh-invest-indicator-mobile-detail-head')).toBeVisible();
+    const detailOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(detailOverflow).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('indicator-mobile-320-detail.png'), fullPage: true });
+    await dialog.locator('.dsh-invest-indicator-mobile-detail-head .dsh-invest-indicator-mobile-back').click();
+    await expect(firstRow).toBeVisible();
   });
 });
 

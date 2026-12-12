@@ -25,6 +25,7 @@ export interface IndicatorDetailsProps {
   readonly onFavorite: () => void;
   readonly onSelectRelated: (entry: PickerEntry) => void;
   readonly onDelete?: () => void;
+  readonly onBack?: () => void;
 }
 
 /** 详情图标。 */
@@ -47,13 +48,19 @@ function Section({ title, children, className }: { title: string; children: Reac
 /** 详情主体。 */
 export function IndicatorDetails({
   entry, t, locale, relatedEntries, sourceText, sourceTextError,
-  onOpenSource, favorite, onFavorite, onSelectRelated, onDelete,
+  onOpenSource, favorite, onFavorite, onSelectRelated, onDelete, onBack,
 }: IndicatorDetailsProps): ReactElement {
   const guide = guideOf(entry, locale, sourceText);
   const related = relatedOf(entry, relatedEntries);
   const isScript = entry.kind === 'script';
   return (
     <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}>
+      {onBack === undefined ? null : (
+        <div className="dsh-invest-indicator-mobile-detail-head">
+          <button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={onBack}>←</button>
+          <span>{t('indicatorPicker.detail')}</span>
+        </div>
+      )}
       <div className="dsh-invest-indicator-detail-head">
         <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><DetailIcon script={isScript} /></span>
         <span className="dsh-invest-indicator-heading">

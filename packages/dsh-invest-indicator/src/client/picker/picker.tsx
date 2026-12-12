@@ -46,6 +46,19 @@ function rowDomId(id: string): string {
   return `dsh-invest-option-${id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 }
 
+/** 窄屏：页面模式下用列表页与详情页。 */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => typeof matchMedia === 'function' && matchMedia('(max-width: 640px)').matches);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return undefined;
+    const media = matchMedia('(max-width: 640px)');
+    const change = (): void => setNarrow(media.matches);
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, []);
+  return narrow;
+}
+
 /** 同一组按钮里的左右移动。 */
 function moveSibling(event: React.KeyboardEvent<HTMLButtonElement>): void {
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -149,6 +162,8 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const [sourcesLoading, setSourcesLoading] = useState(false);
   const [sourceDialog, setSourceDialog] = useState(false);
   const [saveDialog, setSaveDialog] = useState(false);
+  const [mobileDetail, setMobileDetail] = useState(false);
+  const narrow = useNarrow();
   const [sourceMenu, setSourceMenu] = useState(false);
   const [adding, setAdding] = useState<string | undefined>();
   const [confirmEntry, setConfirmEntry] = useState<LibraryEntry | undefined>();
@@ -164,6 +179,14 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const requestSeq = useRef(0);
   const detail = api.surface === 'detail';
   const visibleTabs = detail ? TABS.filter((value) => value === 'onChart' || value === 'popular' || value === 'all') : TABS;
+
+  useEffect(() => {
+    if (!narrow) setMobileDetail(false);
+  }, [narrow]);
+
+  useEffect(() => {
+    if (tab !== 'onChart') setMobileDetail(false);
+  }, [tab]);
 
   const refreshHandles = useCallback((): void => {
     setHandles(api.indicators.handles());
@@ -353,6 +376,9 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
 
   const selectedEntry = allEntries.find((entry) => entry.id === selected);
   const selectedOnChart = handles.find((handle) => handle.id === selectedHandle);
+  useEffect(() => {
+    if (mobileDetail && selectedEntry === undefined && selectedOnChart === undefined) setMobileDetail(false);
+  }, [mobileDetail, selectedEntry, selectedOnChart]);
   const visibleHandles = useMemo(() => {
     const q = query.trim().toLowerCase();
     return handles.filter((handle) => {
@@ -462,6 +488,11 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const openSources = (): void => {
     setSourceDialog(true);
     void reloadSources();
+  };
+
+  const selectEntry = (id: string): void => {
+    setSelected(id);
+    if (narrow) setMobileDetail(true);
   };
 
   const requestAdd = (entry: PickerEntry): void => {
@@ -585,8 +616,9 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   };
 
   return (
-    <div className="dsh-invest-indicator-dialog" role="dialog" aria-modal="true" aria-label={t('indicatorPicker.title')} onKeyDown={onKeyDown}>
+    <div className={`dsh-invest-indicator-dialog${narrow ? ' is-mobile' : ''}${narrow && mobileDetail ? ' is-mobile-detail' : ''}`} role="dialog" aria-modal="true" aria-label={t('indicatorPicker.title')} onKeyDown={onKeyDown}>
       <header className="dsh-invest-indicator-search">
+        {narrow && !mobileDetail ? <button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={close}>←</button> : null}
         <span className="dsh-invest-indicator-search-icon" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         </span>
@@ -663,6 +695,11 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
           <button type="button" className="dsh-invest-indicator-source-add is-mobile" aria-label={t('indicatorPicker.source.title')} onClick={openSources}>+</button>
           {sourceMenu ? (
             <div className="dsh-invest-indicator-source-menu" role="menu">
+              {sourceLibraries.length === 0 ? (
+                <span className="dsh-invest-indicator-source-menu-status">
+                  {sourcesLoading ? t('indicatorPicker.loading.library') : t('indicatorPicker.source.empty.thirdparty')}
+                </span>
+              ) : null}
               {sourceLibraries.map((source) => (
                 <button key={source.id} type="button" role="menuitem" onClick={() => { setSourceId(source.id); setSourceMenu(false); }}>
                   {api.locale === 'en' ? source.title.en : source.title.zh}
@@ -683,6 +720,15 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             </button>
           ))}
         </div>
+        {narrow ? (
+          <button
+            type="button"
+            className="dsh-invest-indicator-sort-mobile"
+            aria-label={t('indicatorPicker.sort')}
+            title={t(`indicatorPicker.sort.${sort === 'default' ? 'default' : sort}`)}
+            onClick={() => setSort((current) => current === 'default' ? 'title' : current === 'title' ? 'updated' : 'default')}
+          >⇅</button>
+        ) : null}
         <select className="dsh-invest-indicator-sort" aria-label={t('indicatorPicker.sort')} value={sort} onChange={(event) => setSort(event.target.value as IndicatorSort)}>
           <option value="default">{t('indicatorPicker.sort.default')}</option>
           <option value="title">{t('indicatorPicker.sort.title')}</option>
@@ -723,7 +769,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
               role="option"
               aria-selected={selectedHandle === handle.id}
               className={`dsh-invest-indicator-row${selectedHandle === handle.id ? ' is-focused' : ''}`}
-              onClick={() => setSelectedHandle(handle.id)}
+              onClick={() => { setSelectedHandle(handle.id); if (narrow) setMobileDetail(true); }}
               onDoubleClick={() => remove(handle.id)}
             >
               <span className="dsh-invest-indicator-tile" aria-hidden="true"><EntryIcon script={handle.nativeType === undefined} /></span>
@@ -746,7 +792,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                   aria-selected={selected === entry.id}
                   aria-disabled={entry.kind === 'native' && !entry.supported ? 'true' : undefined}
                   className={`dsh-invest-indicator-row${selected === entry.id ? ' is-focused' : ''}${entry.kind === 'native' && !entry.supported ? ' is-disabled' : ''}`}
-                  onClick={() => setSelected(entry.id)}
+                  onClick={() => selectEntry(entry.id)}
                   onDoubleClick={() => { if (canAdd(entry)) requestAdd(entry); }}
                 >
                   <span className="dsh-invest-indicator-tile" aria-hidden="true"><EntryIcon script={entry.kind === 'script'} /></span>
@@ -794,6 +840,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
 
         {tab === 'onChart' && selectedOnChart !== undefined ? (
           <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}>
+            {narrow ? <div className="dsh-invest-indicator-mobile-detail-head"><button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={() => setMobileDetail(false)}>←</button><span>{t('indicatorPicker.detail')}</span></div> : null}
             <div className="dsh-invest-indicator-detail-head">
               <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><EntryIcon script={selectedOnChart.nativeType === undefined} /></span>
               <span className="dsh-invest-indicator-heading">
@@ -815,6 +862,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             favorite={favoriteOf(selectedEntry)}
             onFavorite={() => { void toggleFavorite(selectedEntry); }}
             onSelectRelated={(entry) => setSelected(entry.id)}
+            {...(narrow ? { onBack: () => setMobileDetail(false) } : {})}
             {...(selectedEntry.kind === 'script' && selectedEntry.source === 'my'
               ? { onDelete: () => { void removeMine(selectedEntry); } }
               : {})}
@@ -826,7 +874,12 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       <footer className="dsh-invest-indicator-footer">
         <span className="dsh-invest-indicator-hints"><kbd>↑↓</kbd> {t('indicatorPicker.hint.nav')} <kbd>Enter</kbd> {t('indicatorPicker.hint.add')} <kbd>Esc</kbd> {t('indicatorPicker.hint.close')}</span>
         <div className="dsh-invest-indicator-actions">
-          {detail ? null : <button type="button" className="dsh-invest-indicator-btn is-ghost" onClick={openPine}>{t('indicatorPicker.mine.openPine')}</button>}
+          {detail ? null : (
+            <button type="button" className="dsh-invest-indicator-btn is-ghost is-pine" onClick={openPine}>
+              <span className="dsh-invest-indicator-pine-icon" aria-hidden="true">{'</>'}</span>
+              <span className="dsh-invest-indicator-pine-label">{t('indicatorPicker.mine.openPine')}</span>
+            </button>
+          )}
           <button type="button" className="dsh-invest-indicator-btn is-outline" onClick={close}>{t('indicatorPicker.close')}</button>
           <button type="button" className={`dsh-invest-indicator-btn ${tab === 'onChart' ? 'is-danger' : 'is-primary'}`} disabled={action.disabled} onClick={action.run}>{action.label}</button>
         </div>

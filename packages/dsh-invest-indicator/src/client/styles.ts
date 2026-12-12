@@ -296,6 +296,12 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   cursor: pointer;
 }
 
+.dsh-invest-indicator-source-menu-status {
+  padding: 6px 8px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10.5px;
+}
+
 .dsh-invest-indicator-source-menu {
   position: absolute;
   top: calc(100% + 4px);
@@ -938,6 +944,7 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   margin: 0;
   padding: 9px 10px;
   overflow: auto;
+  overflow-wrap: anywhere;
   color: var(--dsw-alias-label-secondary, currentColor);
   background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
@@ -974,6 +981,7 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
   font-size: 11.5px;
 }
 
@@ -983,9 +991,15 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 }
 
 .dsh-invest-indicator-param span {
+  min-width: 0;
+  max-width: 52%;
+  overflow: hidden;
   color: var(--dsw-alias-label-secondary, currentColor);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 10.5px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-indicator-param small {
@@ -1167,6 +1181,10 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   cursor: pointer;
 }
 
+.dsh-invest-indicator-pine-icon {
+  display: none;
+}
+
 .dsh-invest-indicator-btn.is-ghost {
   color: var(--dsw-alias-label-secondary, currentColor);
   background: transparent;
@@ -1177,6 +1195,10 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   color: var(--dsw-alias-label-secondary, currentColor);
   background: transparent;
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-indicator-pine-icon {
+  display: none;
 }
 
 .dsh-invest-indicator-btn.is-ghost {
@@ -1760,6 +1782,137 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   .dsh-invest-indicator-category {
     padding: 3px 6px;
     font-size: 10.5px;
+  }
+}
+
+@container (max-width: 640px) {
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-detail {
+    display: none;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-list {
+    flex: 1 1 auto;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-manage-row {
+    display: none;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-category-scroll {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-sort {
+    display: none;
+  }
+
+  .dsh-invest-indicator-sort-mobile {
+    display: none;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-sort-mobile {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 28px;
+    padding: 0;
+    color: var(--dsw-alias-label-tertiary, currentColor);
+    background: transparent;
+    border: 1px solid var(--dsw-alias-border-l1, currentColor);
+    border-radius: 6px;
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-search .dsh-invest-indicator-close {
+    display: none;
+  }
+
+  .dsh-invest-indicator-mobile-back {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    color: var(--dsw-alias-label-secondary, currentColor);
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .dsh-invest-indicator-mobile-detail-head {
+    display: none;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile-detail .dsh-invest-indicator-search,
+  .dsh-invest-indicator-dialog.is-mobile-detail .dsh-invest-indicator-filters,
+  .dsh-invest-indicator-dialog.is-mobile-detail .dsh-invest-indicator-source-row,
+  .dsh-invest-indicator-dialog.is-mobile-detail .dsh-invest-indicator-categories {
+    display: none;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile-detail .dsh-invest-indicator-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile-detail .dsh-invest-indicator-list {
+    display: none;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile-detail .dsh-invest-indicator-detail {
+    display: flex;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 12px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border: 0;
+    box-sizing: border-box;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile-detail .dsh-invest-indicator-mobile-detail-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: -4px 0 6px;
+    color: var(--dsw-alias-label-secondary, currentColor);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-btn.is-pine {
+    flex: none;
+    width: 40px;
+    padding: 0;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-pine-label {
+    display: none;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-pine-icon {
+    display: inline;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile-detail .dsh-invest-indicator-footer {
+    min-height: 64px;
   }
 }
 
