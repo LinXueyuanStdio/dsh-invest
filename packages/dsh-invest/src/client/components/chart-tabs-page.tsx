@@ -117,6 +117,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const [tabMenu, setTabMenu] = useState<TabMenuState | null>(null);
   const [renaming, setRenaming] = useState<{ slug: string; value: string } | null>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [allOpen, setAllOpen] = useState(false);
@@ -128,6 +129,17 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const pendingActivation = useRef<string | null>(null);
   const listRef = useRef<ChartsList | null>(null);
   const selectRef = useRef<(slug: string) => void>(() => { /* 挂载后才有效 */ });
+  /*
+   * 改名弹窗打开时把旧名字整段选中：直接敲字就是替换。输入框自己的
+   * `data-modal-autofocus` 只负责聚焦，不会选文本。
+   */
+  const renameOpen = renaming !== null;
+  useEffect(() => {
+    if (!renameOpen) return;
+    const input = renameInputRef.current;
+    input?.focus();
+    input?.select();
+  }, [renameOpen]);
 
   const list = loaded !== null && loaded.identity === identity ? loaded.list : null;
   const error = failure !== null && failure.identity === identity ? failure.message : null;
@@ -588,11 +600,10 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           t={t}
           open={openCharts}
           active={active}
-          activeName={list.charts.find((chart) => chart.slug === active)?.name ?? ''}
           onSelect={(slug) => { setMenuOpen(false); onSelect(slug); }}
           onCreate={() => { setMenuOpen(false); void onCreate(); }}
           onDuplicate={() => { setMenuOpen(false); void onDuplicate(); }}
-          onRename={(slug, name) => { setMenuOpen(false); void renameChart(slug, name); }}
+          onRename={(slug, name) => { setMenuOpen(false); setRenaming({ slug, value: name }); }}
           onExplore={() => { setMenuOpen(false); setNotice(t('chartTabs.exploreCloud')); }}
           capabilities={list.capabilities}
           onImport={() => { setMenuOpen(false); setImportOpen(true); }}
@@ -647,6 +658,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
         )}
       >
         <input
+          ref={renameInputRef}
           type="text"
           className="dsh-invest-chart-tabs-rename-input"
           data-testid="chart-tab-rename-input"

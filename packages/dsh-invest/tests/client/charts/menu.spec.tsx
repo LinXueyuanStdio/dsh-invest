@@ -37,7 +37,6 @@ function props(overrides: Partial<Parameters<typeof ChartsMenu>[0]> = {}) {
     t,
     open: charts,
     active: 'btc',
-    activeName: 'BTC Spot',
     onSelect: vi.fn(),
     onCreate: vi.fn(),
     onDuplicate: vi.fn(),
@@ -114,62 +113,30 @@ describe('ChartsMenu', () => {
     view.unmount();
   });
 
-  test('改名：点「重命名」进入编辑，输入框聚焦并全选，点保存提交', async () => {
+  test('改名：点「重命名」把当前布局交给页面的改名弹窗', async () => {
     const given = props();
     const view = mount(<ChartsMenu {...given} />);
     await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    const input = view.query('[data-role="rename-input"]') as HTMLInputElement;
-    expect(input.value).toBe('BTC Spot');
-    expect(document.activeElement).toBe(input);
-    expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe('BTC Spot'.length);
-    setInputValue(input, '新名字');
-    const save = view.query('[data-role="rename-save"]') as HTMLButtonElement;
-    expect(save.disabled).toBe(false);
-    await flush(() => { save.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    expect(given.onRename).toHaveBeenCalledWith('btc', '新名字');
-    view.unmount();
-  });
-
-  test('改名：空名字不能保存，取消后焦点回到重命名动作', async () => {
-    const given = props();
-    const view = mount(<ChartsMenu {...given} />);
-    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    const input = view.query('[data-role="rename-input"]') as HTMLInputElement;
-    setInputValue(input, '   ');
-    expect((view.query('[data-role="rename-save"]') as HTMLButtonElement).disabled).toBe(true);
-    await flush(() => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
-    expect(given.onRename).not.toHaveBeenCalled();
-    await flush(() => { view.query('[data-role="rename-cancel"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    expect(view.query('[data-role="rename-input"]')).toBeNull();
-    expect(document.activeElement).toBe(view.query('[data-role="rename"]'));
-    view.unmount();
-  });
-
-  test('改名：名字没变就只退出编辑，不写盘', async () => {
-    const given = props();
-    const view = mount(<ChartsMenu {...given} />);
-    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    const input = view.query('[data-role="rename-input"]') as HTMLInputElement;
-    await flush(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
-    expect(given.onRename).not.toHaveBeenCalled();
+    expect(given.onRename).toHaveBeenCalledTimes(1);
+    expect(given.onRename).toHaveBeenCalledWith('btc', 'BTC Spot');
+    // 菜单里不再长出一个输入框：弹窗归页面所有。
     expect(view.query('[data-role="rename-input"]')).toBeNull();
     view.unmount();
   });
 
-  test('改名：编辑期间切了当前布局，编辑收起，不会把名字写到新图上', async () => {
-    const given = props();
-    const view = mount(<ChartsMenu {...given} />);
-    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    setInputValue(view.query('[data-role="rename-input"]') as HTMLInputElement, '写到一半的名字');
-    await flush(() => {
-      view.rerender(<ChartsMenu {...given} active="eth" activeName="ETH Range" />);
-    });
-    expect(view.query('[data-role="rename-input"]')).toBeNull();
-    expect(given.onRename).not.toHaveBeenCalled();
+  test('改名：不可编辑的当前布局不会把弹窗请求发出去', () => {
+    const missing = props({ active: null });
+    const view = mount(<ChartsMenu {...missing} />);
+    view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(missing.onRename).not.toHaveBeenCalled();
     view.unmount();
+
+    const broken = { ...chart('btc', 'BTC Spot'), broken: 'bad-json' };
+    const given = props({ open: [broken] });
+    const second = mount(<ChartsMenu {...given} />);
+    second.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(given.onRename).not.toHaveBeenCalled();
+    second.unmount();
   });
 
   test('「我的全部布局 / 导入」只在宿主给了回调时出现', () => {
@@ -195,20 +162,8 @@ describe('ChartsMenu', () => {
     view.unmount();
   });
 
-  test('改名按 Esc 取消：不回调，且不顺手把菜单关掉', async () => {
-    const given = props();
-    const view = mount(<ChartsMenu {...given} />);
-    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    const input = view.query('[data-role="rename-input"]') as HTMLInputElement;
-    await flush(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-    expect(given.onRename).not.toHaveBeenCalled();
-    expect(given.onClose).not.toHaveBeenCalled();
-    expect(view.query('[data-role="rename-input"]')).toBeNull();
-    view.unmount();
-  });
-
   test('没有当前图：所有行都不高亮，复制 / 改名都不可点', () => {
-    const view = mount(<ChartsMenu {...props({ active: null, activeName: '' })} />);
+    const view = mount(<ChartsMenu {...props({ active: null })} />);
     const rows = view.queryAll('.dsh-invest-workspace-row');
     expect(rows.every((row) => row.getAttribute('data-active') === 'false')).toBe(true);
     expect((view.query('[data-role="rename"]') as HTMLButtonElement).disabled).toBe(true);

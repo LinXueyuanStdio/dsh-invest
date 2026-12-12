@@ -737,7 +737,12 @@ describe('ChartTabsPage', () => {
     await settle();
     await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    const input = view.query('[data-role="rename-input"]') as HTMLInputElement;
+    // 菜单收起，改名弹窗接管（弹窗是页面的，不是菜单里长出来的输入框）。
+    expect(view.query('.dsh-invest-workspace-popover')).toBeNull();
+    const input = document.querySelector('[data-testid="chart-tab-rename-input"]') as HTMLInputElement;
+    expect(input.value).toBe('BTC');
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe('BTC'.length);
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     setter?.call(input, '新名字');
     await flush(() => { input.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -935,7 +940,7 @@ describe('ChartTabsPage', () => {
 
     await menu();
     await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    const input = view.query('[data-role="rename-input"]') as HTMLInputElement;
+    const input = document.querySelector('[data-testid="chart-tab-rename-input"]') as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     setter?.call(input, 'x');
     await flush(() => { input.dispatchEvent(new Event('input', { bubbles: true })); });
