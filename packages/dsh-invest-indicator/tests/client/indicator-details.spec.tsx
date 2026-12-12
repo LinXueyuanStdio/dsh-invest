@@ -128,7 +128,8 @@ describe('指标详情内容', () => {
     const button = document.querySelector<HTMLButtonElement>('.dsh-invest-indicator-param-copy');
     await flush(() => { button?.click(); });
     expect(writeText).toHaveBeenCalledWith('14');
-    expect(button?.textContent).toContain('已复制');
+    expect(button?.getAttribute('aria-label')).toBe('已复制');
+    expect(button?.classList.contains('is-copied')).toBe(true);
     view.unmount();
   });
 });

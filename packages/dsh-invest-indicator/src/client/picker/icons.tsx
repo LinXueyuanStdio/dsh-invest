@@ -105,6 +105,15 @@ export function CopyIcon({ size = 13 }: IconProps): ReactElement {
   );
 }
 
+/** 参数复制成功。 */
+export function CheckIcon({ size = 13 }: IconProps): ReactElement {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m5 12 4.5 4.5L19 7" />
+    </svg>
+  );
+}
+
 /** 指标库。 */
 export function LibraryIcon({ size = 15 }: IconProps): ReactElement {
   return (

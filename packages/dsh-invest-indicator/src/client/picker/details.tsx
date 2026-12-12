@@ -7,7 +7,7 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import type { Translate } from '../i18n.ts';
 import { PineCode } from './code.tsx';
-import { ArrowLeftIcon, ChevronDownIcon, CopyIcon, StarIcon } from './icons.tsx';
+import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CopyIcon, StarIcon } from './icons.tsx';
 import { guideOf, relatedOf } from './guides.ts';
 import { displayTitle } from './catalog.ts';
 import { IndicatorPreview } from './preview.tsx';
@@ -135,14 +135,15 @@ export function IndicatorDetails({
               <div className="dsh-invest-indicator-param" key={`${param.name}-${param.value}`}>
                 <div>
                   <b>{param.name}</b>
+                  <span className="dsh-invest-indicator-param-value">{param.value}</span>
                   <button
                     type="button"
-                    className="dsh-invest-indicator-param-copy"
-                    aria-label={`${t('indicatorPicker.copy')} ${param.name}`}
+                    className={`dsh-invest-indicator-param-copy${copiedParam === param.name ? ' is-copied' : ''}`}
+                    aria-label={copiedParam === param.name ? t('indicatorPicker.copied') : `${t('indicatorPicker.copy')} ${param.name}`}
+                    title={copiedParam === param.name ? t('indicatorPicker.copied') : t('indicatorPicker.copy')}
                     onClick={() => copyParam(param.name, param.value)}
                   >
-                    <span>{copiedParam === param.name ? t('indicatorPicker.copied') : param.value}</span>
-                    <CopyIcon size={12} />
+                    {copiedParam === param.name ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
                   </button>
                 </div>
                 {param.description === undefined ? null : <small>{param.description}</small>}

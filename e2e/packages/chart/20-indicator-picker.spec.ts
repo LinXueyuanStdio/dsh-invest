@@ -26,6 +26,10 @@ test.describe('US 指标选择器', () => {
     const onChartTab = dialog.getByRole('tab', { name: /已在图上|On chart/ });
     const countOf = async (): Promise<number> => Number((await onChartTab.textContent())?.match(/\d+/)?.[0] ?? '0');
     await page.screenshot({ path: testInfo.outputPath('indicator-popular.png'), fullPage: true });
+    const detail = dialog.locator('.dsh-invest-indicator-detail');
+    await detail.locator('.dsh-invest-indicator-params').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('indicator-params.png'), fullPage: true });
+    await detail.evaluate((node) => { node.scrollTop = 0; });
     await dialog.getByRole('tab', { name: /热门|Popular/ }).hover();
     await expect(page.locator('.dsh-invest-indicator-tooltip')).toContainText(/常用指标|popular/i);
     await page.screenshot({ path: testInfo.outputPath('indicator-tooltip.png'), fullPage: true });
@@ -161,7 +165,7 @@ test.describe('US 指标选择器', () => {
     await page.screenshot({ path: testInfo.outputPath('indicator-confirm.png'), fullPage: true });
     await dialog.getByRole('button', { name: /信任并添加|Trust and add/ }).click();
     await expect.poll(countOf, { timeout: 20_000 }).toBe(before + 1);
-    await dialog.getByRole('button', { name: /代码编辑器|Code editor/ }).click();
+    await dialog.getByRole('button', { name: /代码编辑器|[Cc]ode editor/ }).click();
     await expect(page.locator('[data-testid="pine-panel"]')).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('indicator-pine.png'), fullPage: true });
   });
