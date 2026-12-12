@@ -92,7 +92,7 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
 
   const startRename = (): void => {
     if (current === undefined || current.broken !== undefined) return;
-    props.onRename(current.slug, current.name);
+    props.onRename(current.slug, current.named === false ? '' : current.name);
   };
 
   return (

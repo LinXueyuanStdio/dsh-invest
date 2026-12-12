@@ -211,6 +211,22 @@ describe('AllChartsDialog', () => {
     view.unmount();
   });
 
+  it('行尾菜单：改名留空交回自动跟随标的名称', async () => {
+    const given = props();
+    const view = mount(createElement(AllChartsDialog, given));
+    await menuItem('old', t('layouts.rename'));
+    const input = q<HTMLInputElement>('.dsh-invest-all-charts-rename-input');
+    expect(input?.getAttribute('placeholder')).toBe(t('chartTabs.renamePlaceholder'));
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await flush(() => {
+      setter?.call(input, '');
+      input?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => { input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(given.onRename).toHaveBeenCalledWith('old', '');
+    view.unmount();
+  });
+
   it('行尾菜单：复制与导出', async () => {
     const onExport = vi.fn(async () => {});
     const given = props({ onExport });

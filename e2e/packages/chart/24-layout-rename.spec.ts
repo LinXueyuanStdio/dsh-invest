@@ -3,7 +3,7 @@
  *
  * 轨迹：打开布局菜单 → 重命名 → 菜单收起、弹出宿主改名弹窗 → 输入框带着旧名字
  * 并全选 → 输入新名字 → 点保存 → 标签页与磁盘上的名字一起变；再进一次 → 清空
- * 名字时保存禁用 → Esc 取消，不改任何东西。
+ * 名字仍可保存，标签回到标的默认名；再进一次 → Esc 取消，不改任何东西。
  *
  * 这条故事盯的是「点了重命名却开始改搜索词」「鼠标找不到保存」「改到一半切走
  * 却把名字写错布局」这三类只在真实页面里才看得出来的问题。
@@ -29,7 +29,7 @@ function renameDialog(page: Page) {
 }
 
 test.describe('US 布局菜单改名', () => {
-  test('重命名：菜单收起点开弹窗、全选旧名字、保存落盘', async ({ page }, testInfo) => {
+  test('重命名：菜单收起点开弹窗、留空跟随标的、保存与清空', async ({ page }, testInfo) => {
     await openChartTabs(page);
     const active = page.locator('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]');
     const slug = await active.getAttribute('data-slug');
@@ -46,13 +46,9 @@ test.describe('US 布局菜单改名', () => {
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     const input = page.getByTestId('chart-tab-rename-input');
     await expect(input).toBeFocused();
-    expect(await input.inputValue()).toBe(oldName);
-    const selection = await input.evaluate((element) => {
-      const field = element as HTMLInputElement;
-      return { start: field.selectionStart, end: field.selectionEnd, length: field.value.length };
-    });
-    expect(selection.start).toBe(0);
-    expect(selection.end).toBe(selection.length);
+    // 这张图跟着标的走：输入框留空，留空状态由占位提示表达。
+    expect(await input.inputValue()).toBe('');
+    await expect(input).toHaveAttribute('placeholder', /留空|Leave blank/);
     // 弹窗有淡入动画；等它稳定再截，否则截到半透明的一层。
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath('charts-menu-rename-dialog.png'), fullPage: true });
@@ -70,18 +66,40 @@ test.describe('US 布局菜单改名', () => {
     const raw = await readFile(join(workspace(), '.dsh', 'invest', 'charts', slug!, 'chart.json'), 'utf8');
     expect(JSON.parse(raw).name).toBe(renamed);
 
-    // 再进一次：弹窗预填新名字；清空后保存禁用；Esc 取消不落盘，菜单不会自己冒回来。
+    // 再进一次：显式名字被预填并整段选中；清空仍可保存，标签回到标的默认名。
     const menu2 = await openMenu(page);
     await menu2.locator('[data-role="rename"]').click();
     const input2 = page.getByTestId('chart-tab-rename-input');
     await expect(input2).toHaveValue(renamed);
-    await input2.fill('   ');
-    await expect(page.getByTestId('chart-tab-rename-save')).toBeDisabled();
+    const selection = await input2.evaluate((element) => {
+      const field = element as HTMLInputElement;
+      return { start: field.selectionStart, end: field.selectionEnd, length: field.value.length };
+    });
+    expect(selection.start).toBe(0);
+    expect(selection.end).toBe(selection.length);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: testInfo.outputPath('charts-menu-rename-prefilled.png'), fullPage: true });
+    await input2.fill('');
+    await expect(input2).toHaveAttribute('placeholder', /留空|Leave blank/);
+    const save2 = page.getByTestId('chart-tab-rename-save');
+    await expect(save2).toBeEnabled();
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath('charts-menu-rename-empty.png'), fullPage: true });
+    await save2.click();
+    await expect(dialog).toHaveCount(0, { timeout: 10_000 });
+    await expect(active.locator('.dsh-invest-chart-tab-label')).toHaveText(oldName, { timeout: 15_000 });
+    const cleared = await readFile(join(workspace(), '.dsh', 'invest', 'charts', slug!, 'chart.json'), 'utf8');
+    expect(JSON.parse(cleared).name).toBe('');
+
+    // 再进一次：自动跟随的图输入框为空；Esc 取消不落盘，菜单不会自己冒回来。
+    const menu3 = await openMenu(page);
+    await menu3.locator('[data-role="rename"]').click();
+    const input3 = page.getByTestId('chart-tab-rename-input');
+    await expect(input3).toHaveValue('');
+    await input3.fill('不要保存的名字');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10_000 });
-    await expect(active).toContainText(renamed);
+    await expect(active.locator('.dsh-invest-chart-tab-label')).toHaveText(oldName);
     await expect(page.locator('.dsh-invest-workspace-popover')).toHaveCount(0);
   });
 });
@@ -89,7 +107,7 @@ test.describe('US 布局菜单改名', () => {
 test.describe('US 布局菜单改名 · 深色', () => {
   test.use({ colorScheme: 'dark' });
 
-  test('深色下改名弹窗与保存按钮仍可读', async ({ page }, testInfo) => {
+  test('深色下改名弹窗、留空提示与保存按钮仍可读', async ({ page }, testInfo) => {
     await openChartTabs(page);
     await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(true);
     const menu = await openMenu(page);
@@ -99,6 +117,8 @@ test.describe('US 布局菜单改名 · 深色', () => {
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     const input = page.getByTestId('chart-tab-rename-input');
     await expect(input).toBeFocused();
+    await input.fill('');
+    await expect(input).toHaveAttribute('placeholder', /留空|Leave blank/);
 
     const contrast = await input.evaluate((element) => {
       const field = element as HTMLInputElement;

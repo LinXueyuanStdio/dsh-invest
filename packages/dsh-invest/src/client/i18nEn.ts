@@ -168,6 +168,7 @@ export const DICT_EN = {
   'chartTabs.renameTab': 'Rename',
   'chartTabs.renameTabTitle': 'Rename tab',
   'chartTabs.renameSave': 'Save',
+  'chartTabs.renamePlaceholder': 'Leave blank to follow the instrument name',
   'chartTabs.renameCancel': 'Cancel',
   'chartTabs.import': 'Import chart.json',
   'chartTabs.exploreCloud': 'needs the cloud service (not connected)',

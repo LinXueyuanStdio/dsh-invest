@@ -1777,11 +1777,12 @@ async function renameChartOfSlug(
   const name = typeof raw === 'object' && raw !== null && !Array.isArray(raw)
     ? (raw as { name?: unknown }).name
     : undefined;
-  if (typeof name !== 'string' || name.trim() === '') {
-    sendJson(res, 400, { code: 'bad-args', message: 'name 必须是非空字符串' });
+  if (typeof name !== 'string') {
+    sendJson(res, 400, { code: 'bad-args', message: 'name 必须是字符串' });
     return;
   }
-  const result = await charts.rename(slug, name);
+  // 空名字是合法输入：留空表示显示名跟随标的，见 ChartDocument.name。
+  const result = await charts.rename(slug, name.trim());
   if (result === undefined) {
     sendJson(res, 404, { code: 'unknown-chart', message: `没有这张图:${slug}` });
     return;

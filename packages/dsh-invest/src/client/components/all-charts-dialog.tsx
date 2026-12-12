@@ -212,10 +212,11 @@ export function AllChartsDialog(props: AllChartsDialogProps): ReactElement {
   }, [favoritesKey]);
 
   const submitRename = (): void => {
-    const next = renaming?.value.trim();
+    const next = renaming?.value.trim() ?? '';
     const slug = renaming?.slug;
     setRenaming(null);
-    if (slug !== undefined && next !== undefined && next !== '') props.onRename(slug, next);
+    // 留空是合法输入：显示名交回 Host，跟随标的名称。
+    if (slug !== undefined) props.onRename(slug, next);
   };
 
   const exportLayout = (slug: string): void => {
@@ -230,7 +231,7 @@ export function AllChartsDialog(props: AllChartsDialogProps): ReactElement {
       props.onOpen(slug);
     } else if (action === 'rename') {
       const chart = charts.find((one) => one.slug === slug);
-      setRenaming({ slug, value: chart?.name ?? '' });
+      setRenaming({ slug, value: chart === undefined || chart.named === false ? '' : chart.name });
     } else if (action === 'duplicate') {
       props.onDuplicate(slug);
     } else if (action === 'export') {
@@ -390,6 +391,7 @@ export function AllChartsDialog(props: AllChartsDialogProps): ReactElement {
                 <input
                   className="dsh-invest-all-charts-rename-input"
                   aria-label={t('chartTabs.rename')}
+                  placeholder={t('chartTabs.renamePlaceholder')}
                   value={renaming.value}
                   autoFocus
                   onChange={(event) => setRenaming({ slug: current.slug, value: event.target.value })}
@@ -565,6 +567,7 @@ export function AllChartsDialog(props: AllChartsDialogProps): ReactElement {
                       <input
                         className="dsh-invest-all-charts-rename-input"
                         aria-label={t('chartTabs.rename')}
+                        placeholder={t('chartTabs.renamePlaceholder')}
                         value={renaming.value}
                         autoFocus
                         onChange={(event) => setRenaming({ slug: chart.slug, value: event.target.value })}

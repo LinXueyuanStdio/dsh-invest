@@ -164,6 +164,7 @@ export const DICT_ZH = {
   'chartTabs.renameTab': '重命名',
   'chartTabs.renameTabTitle': '重命名标签页',
   'chartTabs.renameSave': '保存',
+  'chartTabs.renamePlaceholder': '留空则跟随标的名称',
   'chartTabs.renameCancel': '取消',
   'chartTabs.import': '导入 chart.json',
   'chartTabs.exploreCloud': '需要云端服务(未接入)',

@@ -19,6 +19,11 @@ export interface ChartSummary {
    * `uniqueDisplayNames`）。序号只活在列表里，不写进 `chart.json`。
    */
   name: string;
+  /**
+   * 这个名字是用户起的吗。`false` 表示显示名自动跟随标的（文档里的 `name` 为空）；
+   * 改名输入框据此决定预填名字还是留空。缺席按「用户起的名字」处理。
+   */
+  named?: boolean;
   /** 结构化标的；坏图读不出文档时缺席。 */
   instrument?: ChartInstrument;
   timeframe: string;

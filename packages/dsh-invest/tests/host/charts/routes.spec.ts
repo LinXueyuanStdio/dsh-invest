@@ -368,10 +368,26 @@ describe('PATCH /charts/:slug（改名）', () => {
     expect(list.charts.find((chart) => chart.slug === slug)?.name).toBe('BTC Spot');
   });
 
-  test('空名字 / 非字符串 → 400', async () => {
+  test('空名字 → 200，列表回到自动跟随标的', async () => {
     const store = await readyStore();
     const slug = await firstSlug(store);
-    for (const name of ['   ', 7]) {
+    const auto = (await store.list()).charts.find((chart) => chart.slug === slug)?.name;
+    await invoke(handlerFor(store), {
+      method: 'PATCH', url: `${ROUTE_PREFIX}/charts/${slug}`, chunks: [JSON.stringify({ name: 'BTC Spot' })],
+    });
+    const res = await invoke(handlerFor(store), {
+      method: 'PATCH', url: `${ROUTE_PREFIX}/charts/${slug}`, chunks: [JSON.stringify({ name: '   ' })],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ name: '' });
+    const list = await store.list();
+    expect(list.charts.find((chart) => chart.slug === slug)?.name).toBe(auto);
+  });
+
+  test('非字符串 → 400', async () => {
+    const store = await readyStore();
+    const slug = await firstSlug(store);
+    for (const name of [7, null]) {
       const res = await invoke(handlerFor(store), {
         method: 'PATCH', url: `${ROUTE_PREFIX}/charts/${slug}`, chunks: [JSON.stringify({ name })],
       });

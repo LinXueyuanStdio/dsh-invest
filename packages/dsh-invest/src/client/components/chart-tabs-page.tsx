@@ -337,13 +337,16 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     try {
       await shell.charts.rename(slug, name);
       // 先让标签立刻改名；再按 Host 的结果重算同名去重（用户起的名字要先占位）。
-      setLoaded((current) => (current === null ? current : {
-        identity: current.identity,
-        list: {
-          ...current.list,
-          charts: current.list.charts.map((chart) => (chart.slug === slug ? { ...chart, name } : chart)),
-        },
-      }));
+      // 留空表示跟随标的，名字由 Host 重算，不能先把标签清成空白。
+      if (name !== '') {
+        setLoaded((current) => (current === null ? current : {
+          identity: current.identity,
+          list: {
+            ...current.list,
+            charts: current.list.charts.map((chart) => (chart.slug === slug ? { ...chart, name } : chart)),
+          },
+        }));
+      }
       await refreshSummaries();
       setNotice(null);
     } catch (failure) {
@@ -353,9 +356,10 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
 
   const submitTabRename = useCallback((): void => {
     const pending = renaming;
-    const next = pending?.value.trim();
+    const next = pending?.value.trim() ?? '';
     setRenaming(null);
-    if (pending === null || next === undefined || next === '') return;
+    // 留空是合法输入：显示名交回 Host，跟随标的名称。
+    if (pending === null) return;
     void renameChart(pending.slug, next);
   }, [renaming, renameChart]);
 
@@ -492,9 +496,11 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     }
     if (id === 'rename') {
       // 焦点交给改名弹窗；它关闭后不再抢回 tab。
+      const chart = openCharts.find((one) => one.slug === state.slug);
       setRenaming({
         slug: state.slug,
-        value: openCharts.find((chart) => chart.slug === state.slug)?.name ?? '',
+        // 自动跟随标的的图没有显式名字：留空才能把「跟随」这个状态表达出来。
+        value: chart === undefined || chart.named === false ? '' : chart.name,
       });
       return;
     }
@@ -649,7 +655,6 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
             <Button
               variant="primary"
               data-testid="chart-tab-rename-save"
-              disabled={renaming === null || renaming.value.trim() === ''}
               onClick={submitTabRename}
             >
               {t('chartTabs.renameSave')}
@@ -664,6 +669,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           data-testid="chart-tab-rename-input"
           data-modal-autofocus
           aria-label={t('chartTabs.renameTabTitle')}
+          placeholder={t('chartTabs.renamePlaceholder')}
           value={renaming?.value ?? ''}
           onChange={(event) => {
             const value = event.target.value;

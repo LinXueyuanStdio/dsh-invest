@@ -46,10 +46,10 @@ function response(status: number, body: unknown): FetchResponseLike {
 }
 
 /** 一张摘要。 */
-function summary(slug: string, name: string): ChartSummary {
+function summary(slug: string, name: string, extra: Partial<ChartSummary> = {}): ChartSummary {
   return {
     slug, name, instrument: { venue: 'BINANCE', ticker: slug.toUpperCase() }, timeframe: '60',
-    revision: 1, updatedAt: 1, source: 'file',
+    revision: 1, updatedAt: 1, source: 'file', ...extra,
   };
 }
 
@@ -750,6 +750,57 @@ describe('ChartTabsPage', () => {
     await settle();
     expect(patches).toEqual([{ url: '/dsh-invest/charts/btc', body: JSON.stringify({ name: '新名字' }) }]);
     expect(view.query('[role="tab"][data-slug="btc"]')?.textContent).toContain('新名字');
+    view.unmount();
+  });
+
+  test('改名留空：PATCH 空名字，标签回到自动跟随的标的名称', async () => {
+    const server = fakeServer([summary('btc', '我的图', { named: true })]);
+    servers.push(server);
+    const original = server.fetchImpl;
+    const patches: Array<{ url: string; body?: string }> = [];
+    const inner: FetchLike = async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'PATCH') {
+        patches.push({ url: input, ...(typeof init?.body === 'string' ? { body: init.body } : {}) });
+        const name = JSON.parse(String(init?.body ?? '{}')).name as string;
+        server.state.charts = server.state.charts.map((chart) => (
+          chart.slug === 'btc'
+            ? { ...chart, name: name === '' ? 'BTC' : name, named: name !== '' }
+            : chart
+        ));
+        return response(200, { name });
+      }
+      return original(input, init);
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: inner,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const input = document.querySelector('[data-testid="chart-tab-rename-input"]') as HTMLInputElement;
+    expect(input.value).toBe('我的图');
+    expect(input.getAttribute('placeholder')).toBe(t('chartTabs.renamePlaceholder'));
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(input, '');
+    await flush(() => { input.dispatchEvent(new Event('input', { bubbles: true })); });
+    const save = document.querySelector('[data-testid="chart-tab-rename-save"]') as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    await flush(() => { save.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(patches).toEqual([{ url: '/dsh-invest/charts/btc', body: JSON.stringify({ name: '' }) }]);
+    expect(view.query('[role="tab"][data-slug="btc"]')?.textContent).toContain('BTC');
+
+    // 自动跟随的图再打开改名：输入框是空的，留空状态由占位提示表达。
+    await flush(() => { view.query('.dsh-invest-chart-tabs-menu')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const autoInput = document.querySelector('[data-testid="chart-tab-rename-input"]') as HTMLInputElement;
+    expect(autoInput.value).toBe('');
+    expect(autoInput.getAttribute('placeholder')).toBe(t('chartTabs.renamePlaceholder'));
+    const cancel = [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent === t('chartTabs.renameCancel'));
+    await flush(() => { cancel?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     view.unmount();
   });
 

@@ -124,6 +124,15 @@ describe('ChartsMenu', () => {
     view.unmount();
   });
 
+  test('改名：自动跟随标的的图把空名字交给弹窗', async () => {
+    const auto = { ...chart('btc', 'BTC/USDT'), named: false };
+    const given = props({ open: [auto] });
+    const view = mount(<ChartsMenu {...given} />);
+    await flush(() => { view.query('[data-role="rename"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(given.onRename).toHaveBeenCalledWith('btc', '');
+    view.unmount();
+  });
+
   test('改名：不可编辑的当前布局不会把弹窗请求发出去', () => {
     const missing = props({ active: null });
     const view = mount(<ChartsMenu {...missing} />);

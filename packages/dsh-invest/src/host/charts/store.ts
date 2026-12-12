@@ -497,9 +497,10 @@ export function createChartsStore(options: {
           ? []
           : [{ slug, base: one.summary.name, named: one.named }];
       }));
-      const summaries: ChartSummary[] = listed.map(({ summary }) => ({
+      const summaries: ChartSummary[] = listed.map(({ summary, named }) => ({
         ...summary,
         name: names.get(summary.slug) ?? summary.name,
+        named,
       }));
       const bySlug = new Map(summaries.map((summary) => [summary.slug, summary]));
       const open = index.open;

@@ -239,6 +239,23 @@ describe('create', () => {
     expect(list.charts.find((chart) => chart.slug === first.slug)?.name).toBe('我的图');
   });
 
+  test('改名留空：回到自动跟随标的，之后换标的也跟着变', async () => {
+    const store = createChartsStore({ root: dir });
+    const first = (await store.list()).charts[0]!;
+    const auto = first.name;
+    await store.rename(first.slug, '我的图');
+    expect((await store.list()).charts.find((chart) => chart.slug === first.slug)?.name).toBe('我的图');
+    expect(await store.rename(first.slug, '')).toEqual({ name: '' });
+    expect((await store.list()).charts.find((chart) => chart.slug === first.slug)?.name).toBe(auto);
+    const document = await (await store.open(first.slug))!.load();
+    if (!document.ok) throw new Error(document.message);
+    await (await store.open(first.slug))!.commit({
+      instrument: { venue: 'binance', market: 'spot', ticker: 'ETH/USDT', name: '以太坊' },
+    }, document.doc.revision);
+    const list = await store.list();
+    expect(list.charts.find((chart) => chart.slug === first.slug)?.name).toBe('以太坊');
+  });
+
   test('创建时给了名字：之后换标的也保持不变', async () => {
     const store = createChartsStore({ root: dir });
     const { slug } = await store.create({ name: 'Agent 命名' });
