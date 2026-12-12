@@ -22,6 +22,9 @@ type WireFetch = (
   },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
+/** 图表回测写入报告后广播；代码编辑器的运行历史据此刷新。 */
+export const BACKTEST_REPORT_EVENT = 'dsh-invest:backtest-report';
+
 /** 一次运行的指标字典。 */
 export type ChartBacktestMetrics = Readonly<Record<string, number>>;
 

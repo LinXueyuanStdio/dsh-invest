@@ -1,7 +1,7 @@
 /**
  * 图表页的回测对话框：选图上的策略指标、定区间、运行、看结果与历史。
  *
- * 脚本来源是图上已有的 `strategy()` 指标（Pine 编辑器负责写）。结果按一张业绩单排版：
+ * 脚本来源是图上已有的 `strategy()` 指标（代码编辑器负责写）。结果按一张业绩单排版：
  * 收益率与净值曲线是主体，其余指标压在一条分隔线上，成交明细在下方；运行设置与历史
  * 运行收在右栏。
  *
@@ -17,6 +17,7 @@ import type { LocaleId } from '../../shared/locale.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { Translate } from '../i18n.ts';
 import {
+  BACKTEST_REPORT_EVENT,
   createBacktestApi,
   type BacktestClient,
   type ChartBacktestDetail,
@@ -246,6 +247,13 @@ export function ChartBacktestDialog(props: ChartBacktestDialogProps): ReactEleme
     if (!summary.reportAppended) setWarning(summary.warning ?? t('chart.backtest.reportMissing'));
     await refreshReports();
     if (summary.name !== '') setSelected(summary.name);
+    window.dispatchEvent(new CustomEvent(BACKTEST_REPORT_EVENT, {
+      detail: {
+        chart: summary.chart ?? slug,
+        studyId: summary.studyId ?? study,
+        name: summary.name,
+      },
+    }));
   };
 
   const applyPreset = (days: number | undefined): void => {

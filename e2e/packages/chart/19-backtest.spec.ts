@@ -20,7 +20,7 @@ async function openPinePanel(page: Page): Promise<Locator> {
   else await page.locator('.dsh-invest-chart-canvas .vela-widget-panels').first().click();
   const menu = page.locator('.vela-menu').last();
   await expect(menu).toBeVisible({ timeout: 10_000 });
-  await menu.locator('.vela-menu-item').filter({ hasText: /Pine/ }).click();
+  await menu.locator('.vela-menu-item').filter({ hasText: /代码编辑器|Code editor|Pine/ }).click();
   await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
 }

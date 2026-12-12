@@ -215,8 +215,9 @@ export const PINE_PANEL_CSS = `
   background: var(--dsh-pine-bg);
   box-shadow: none;
 }
+.dsh-invest-pine-panel-header .dsh-invest-pine-tabscroll { align-items: flex-end; }
 .dsh-invest-pine-panel-header .dsh-invest-pine-tab {
-  height: 32px;
+  height: 30px;
   padding: 0 6px 0 7px;
   border-radius: 6px 6px 0 0;
   font-size: 10.5px;
@@ -331,7 +332,8 @@ export const PINE_PANEL_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 32px;
+  height: 30px;
+  align-self: flex-end;
   padding: 0 9px;
   border: 1px solid transparent;
   border-bottom: 0;

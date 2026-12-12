@@ -6,6 +6,7 @@
 
 import { EditorView } from '@codemirror/view';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
+import { BACKTEST_REPORT_EVENT } from '../../backtest-api.ts';
 import type { Report, Study } from '../../../shared/document.ts';
 import { createPineEditor, DEFAULT_PINE } from './editor.ts';
 import { PINE_PANEL_CSS } from './styles.ts';
@@ -1632,6 +1633,19 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     applyPanelHeight(panelState.panelHeight);
   }
 
+  async function refreshReportsFromDocument(): Promise<void> {
+    if (disposed) return;
+    try {
+      const snapshot = await host.snapshot();
+      if (disposed) return;
+      snapshotStudies = snapshot.studies;
+      reports = [...snapshot.reports];
+      renderAll();
+    } catch {
+      // 外部写入尚未落盘时保留当前历史,下一次快照再对齐。
+    }
+  }
+
   function bindEvents(): void {
     (panelElement ?? root).addEventListener('click', (event) => {
       const target = event.target as HTMLElement;
@@ -1736,6 +1750,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     };
     window.addEventListener('keydown', onEscape);
     cleanupEscape = () => window.removeEventListener('keydown', onEscape);
+    const onBacktestReport = (event: Event): void => {
+      const detail = (event as CustomEvent<{ chart?: unknown }>).detail;
+      if (typeof detail?.chart === 'string' && detail.chart !== host.slug) return;
+      void refreshReportsFromDocument();
+    };
+    window.addEventListener(BACKTEST_REPORT_EVENT, onBacktestReport);
+    cleanupBacktestReport = () => window.removeEventListener(BACKTEST_REPORT_EVENT, onBacktestReport);
     const onSource = (event: Event): void => {
       const detail = (event as CustomEvent<{ id?: unknown; source?: unknown }>).detail;
       if (typeof detail?.id !== 'string') return;
@@ -1770,6 +1791,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let cleanupSource: (() => void) | undefined;
   let cleanupWindowResize: (() => void) | undefined;
   let cleanupEscape: (() => void) | undefined;
+  let cleanupBacktestReport: (() => void) | undefined;
 
   void (async () => {
     try {
@@ -1820,6 +1842,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       sizeObserver?.disconnect();
       cleanupWindowResize?.();
       cleanupEscape?.();
+      cleanupBacktestReport?.();
       if (closeNoticeTimer !== undefined) clearTimeout(closeNoticeTimer);
       void savePanel();
       editor.destroy();

@@ -13,7 +13,7 @@ async function openPinePanel(page: Page): Promise<Locator> {
   else await page.locator('.dsh-invest-chart-canvas .vela-widget-panels').first().click();
   const menu = page.locator('.vela-menu').last();
   await expect(menu).toBeVisible({ timeout: 10_000 });
-  await menu.locator('.vela-menu-item').filter({ hasText: /Pine/ }).click();
+  await menu.locator('.vela-menu-item').filter({ hasText: /代码编辑器|Code editor|Pine/ }).click();
   await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
 }
@@ -94,7 +94,7 @@ test.describe('US-15 Pine 面板', () => {
     expect(runBox!.height).toBeLessThanOrEqual(26);
     const activeTabBox = await panel.locator('.dsh-invest-pine-tab.is-active').boundingBox();
     expect(activeTabBox).not.toBeNull();
-    expect(Math.round(activeTabBox!.height)).toBe(32);
+    expect(Math.round(activeTabBox!.height)).toBe(30);
 
     await panel.locator('.cm-line').nth(2).click();
     await expect(status).toContainText(/Ln 3|行 3/);
@@ -130,14 +130,14 @@ test.describe('US-15 Pine 面板', () => {
       .filter(([key]) => key.startsWith('dsh-invest:pine:') && key.endsWith(':panel-height')));
     expect(storedPanel).toHaveLength(1);
 
-    // 默认指标脚本:点右上角 Run 自动展平底部运行抽屉并写入运行记录。
+    // 默认策略脚本:点右上角 Run 自动展平底部运行抽屉并写入回测历史。
     await panel.getByTestId('pine-run-top').click();
     await expect(drawer).not.toHaveClass(/is-closed/);
-    await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 60_000 });
-    await expect(panel.getByTestId('pine-history-row').first()).toContainText(/条线|plot/);
+    await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 120_000 });
+    await expect(panel.getByTestId('pine-history-row').first()).toContainText(/%/);
     await panel.getByTestId('pine-history-row').first().click();
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
-    await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(2);
+    await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(4);
     await panel.locator('[data-pp="back"]').click();
     await expect(panel.getByTestId('pine-run')).toBeVisible();
     await expect(panel.getByTestId('pine-drawer-head').locator('.dsh-invest-pine-dtab svg')).toHaveCount(3);
@@ -246,6 +246,7 @@ test.describe('US-15 Pine 面板', () => {
     expect(closeBox).not.toBeNull();
     expect(closeBox!.width).toBeGreaterThanOrEqual(18);
     await panel.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.type('\n// dirty');
     await expect(panel.getByTestId('pine-run-top')).toBeEnabled({ timeout: 20_000 });
     await closeButton.click();
