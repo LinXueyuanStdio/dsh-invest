@@ -706,6 +706,56 @@ describe('buildGridPayload', () => {
     expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000CN\u0000live');
   });
 
+  it('A 股名称单元格的第七段是板块与交收', () => {
+    const ashare: WatchlistItem = {
+      ...item(0),
+      ticker: '600519',
+      name: '贵州茅台',
+      family: 'stock',
+      market: 'stock',
+    };
+    const ashareKey = instrumentRefKey({ venue: 'cn', ticker: '600519', market: 'stock' });
+    const payload = buildGridPayload(
+      [ashare],
+      new Map([[ashareKey, { ...quote(0), key: ashareKey, ticker: '600519', code: '600519', market: 'TENCENT' }]]),
+      columns(),
+      t,
+      undefined,
+      NOW,
+    );
+    expect(payload.data['name']?.[0]).toBe(
+      '贵州茅台\u0000600519\u0000TENCENT\u0000live\u0000stock\u0000\u0000tag.board.main · tag.settle.t1',
+    );
+  });
+
+  it('场内 ETF 只带交收;非 A 股不带第七段', () => {
+    const etf: WatchlistItem = { ...item(0), ticker: '510300', name: '沪深300ETF', family: 'etf' };
+    const etfKey = instrumentRefKey({ venue: 'cn', ticker: '510300' });
+    const etfPayload = buildGridPayload(
+      [etf],
+      new Map([[etfKey, { ...quote(0), key: etfKey, ticker: '510300', code: '510300', market: 'SSE' }]]),
+      columns(),
+      t,
+      undefined,
+      NOW,
+    );
+    expect(etfPayload.data['name']?.[0]).toBe(
+      '沪深300ETF\u0000510300\u0000SSE\u0000live\u0000\u0000\u0000tag.settle.t1',
+    );
+
+    const crypto: WatchlistItem = { ...item(0), ticker: 'BTC/USDT', family: 'spot', market: 'spot' };
+    const cryptoKey = instrumentRefKey({ venue: 'cn', ticker: 'BTC/USDT', market: 'spot' });
+    const cryptoPayload = buildGridPayload(
+      [crypto],
+      new Map([[cryptoKey, { ...quote(0), key: cryptoKey, ticker: 'BTC/USDT', code: 'BTC/USDT', market: 'BINANCE' }]]),
+      columns(),
+      t,
+      undefined,
+      NOW,
+    );
+    expect(cryptoPayload.data['name']?.[0]).toBe('股票0\u0000BTC/USDT\u0000BINANCE\u0000live\u0000spot');
+  });
+
   it('走势格按真实时间把横坐标写成第三段(均价缺席时留空段)', () => {
     const day = (h: number, m = 0): number => Date.parse(`2026-12-09T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+08:00`);
     const sparkAxis = { windows: [[day(9, 30), day(11, 30)], [day(13), day(15)]] as const };

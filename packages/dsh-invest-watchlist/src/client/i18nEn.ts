@@ -194,6 +194,13 @@ export const DICT_EN = {
   'chrome.sort': 'Sort',
 
   'column.name': 'Name / Code',
+  /* A 股第一列第二行末尾的标签。 */
+  'tag.board.main': 'Main',
+  'tag.board.chinext': 'ChiNext',
+  'tag.board.star': 'STAR',
+  'tag.board.bse': 'BSE',
+  'tag.settle.t0': 'T+0',
+  'tag.settle.t1': 'T+1',
   'column.price': 'Last',
   'column.quote': 'Change / Price',
   'column.pct': '24H',

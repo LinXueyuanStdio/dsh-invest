@@ -42,6 +42,38 @@ describe('cellOf', () => {
     });
   });
 
+  it('第七段的 A 股标签接在副行末尾', () => {
+    const cell = cellOf(
+      column('dsh-invest-watchlist:name'),
+      '贵州茅台\u0000600519\u0000TENCENT\u0000实时\u0000\u0000\u0000主板 · T+1',
+      0,
+      false,
+      palette,
+      undefined,
+    );
+    expect((cell as unknown as { data: unknown }).data).toMatchObject({
+      kind: 'name',
+      text: '贵州茅台',
+      sub: '600519 · TENCENT · 主板 · T+1',
+    });
+  });
+
+  it('A 股的 stock 市场段不把标题换成代码', () => {
+    const cell = cellOf(
+      column('dsh-invest-watchlist:name'),
+      '贵州茅台\u0000600519\u0000TENCENT\u0000实时\u0000\u0000stock',
+      0,
+      false,
+      palette,
+      undefined,
+    );
+    expect((cell as unknown as { data: unknown }).data).toMatchObject({
+      kind: 'name',
+      text: '贵州茅台',
+      sub: '600519 · TENCENT',
+    });
+  });
+
   it('加密货币用代码做标题,交易类型与市场做副行(旧形态带 spot: 前缀)', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), 'spot:BTC/USDT\u0000BTC/USDT\u0000BINANCE\u0000live', 0, false, palette, undefined);
     expect((cell as unknown as { data: unknown }).data).toMatchObject({

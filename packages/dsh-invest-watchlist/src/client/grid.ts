@@ -36,6 +36,7 @@ export interface PayloadColumn {
 import { isAiColumnId } from '../shared/ai.ts';
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { AiCellLine } from './ai-columns.ts';
+import { ashareTagsOf, type AshareTags } from './instrument-tags.ts';
 import type { Translate } from './i18n.ts';
 import type { WatchlistRowKey } from './store.ts';
 import {
@@ -826,6 +827,28 @@ function maxPctMagnitude(rows: readonly GridRow[], quotes: ReadonlyMap<string, W
 }
 
 /**
+ * 名称格第七段:A 股的板块与交收标签(渲染时接在第二行末尾)。
+ *
+ * 已经按当前语言取好文案 —— 数据表里的字符串不随语言切换重建,所以只能在造表时
+ * 用当时的 `t` 求值。非 A 股返回空串,那一行就不带第七段。
+ * @param item - 自选行。
+ * @param name - 显示名(深市 159 段靠它判 ETF 的交收)。
+ * @param t - 翻译。
+ * @returns 以 ` · ` 连接的标签文本。
+ */
+function tagsTextOf(item: WatchlistItem, name: string, t: Translate): string {
+  const tags: AshareTags = ashareTagsOf({
+    ticker: item.ticker,
+    name,
+    ...(item.family === undefined ? {} : { family: item.family }),
+  });
+  const labels: string[] = [];
+  if (tags.board !== undefined) labels.push(t(`tag.board.${tags.board}`));
+  if (tags.settle !== undefined) labels.push(t(`tag.settle.${tags.settle}`));
+  return labels.join(' · ');
+}
+
+/**
  * 造一张表的数据与列。
  * @param rows - 已过滤/排序的行;可以夹分组标题行。
  * @param quotes - 行情。
@@ -910,6 +933,15 @@ export function buildGridPayload(
          * 名字格还欠它一段才能把加密货币的副行写成「现货 · BINANCE」。
          */
         if (item.market !== undefined && item.market !== '') fields.push(item.market);
+        /*
+         * 第七段是 A 股标签(板块 + 交收)。段位是固定的,所以前面的段缺席时要先
+         * 补齐 —— 否则标签会顶到第五/第六段,被当成场所数或交易类型。
+         */
+        const tags = tagsTextOf(item, display.name, t);
+        if (tags !== '') {
+          while (fields.length < 6) fields.push('');
+          fields.push(tags);
+        }
         list.push(fields.join('\u0000'));
       } else if (kind === 'price') {
         list.push(quote === undefined ? '—' : quote.price);

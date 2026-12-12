@@ -194,6 +194,13 @@ export const DICT_ZH = {
   'chrome.sort': '排序',
 
   'column.name': '名称 / 代码',
+  /* A 股第一列第二行末尾的标签。 */
+  'tag.board.main': '主板',
+  'tag.board.chinext': '创业板',
+  'tag.board.star': '科创板',
+  'tag.board.bse': '北交所',
+  'tag.settle.t0': 'T+0',
+  'tag.settle.t1': 'T+1',
   'column.price': '最新价',
   'column.quote': '涨幅 / 最新价',
   'column.pct': '24H',

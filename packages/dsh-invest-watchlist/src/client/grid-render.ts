@@ -23,6 +23,9 @@ import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts
 import type { AiCellLine } from './ai-columns.ts';
 import { formatCompact, formatPrice, formatSigned, sparkXsOfPart } from './grid.ts';
 
+/** 加密货币的市场键:只有它们该把名称格的主标题换成代码。 */
+const CRYPTO_TRADE_TYPES: ReadonlySet<string> = new Set(['spot', 'futures', 'swap', 'perp', 'margin']);
+
 /** 一格的绘制数据。 */
 export interface WatchlistCustomData {
   readonly kind: 'name' | 'spark' | 'section' | 'quote' | 'ai';
@@ -226,17 +229,22 @@ export function cellOf(
   }
   if (kind === 'name') {
     const raw = typeof value === 'string' ? value : '';
-    const [name = '', code = '', market = '', , , tradeType = ''] = raw.split('\u0000');
+    const [name = '', code = '', market = '', , , tradeType = '', tags = ''] = raw.split('\u0000');
     /*
      * provider 给加密货币的 description 是 `spot:BTC/USDT` 这种带交易类型的写法,
      * 直接当标题既冗长又抢了代码的位置。主标题永远用 code,交易类型(现货/期货)
      * 退到副行,与市场拼成「现货 · BINANCE」。
      *
      * 股票的 ticker 只是代码,标题用目录里的真名(A 股源只认 ticker),副行才是
-     * 「代码 · 市场」。
+     * 「代码 · 市场」;A 股的板块与交收(第七段)接在同一行末尾。
      */
     const prefix = /^(spot|futures|swap|margin)[:：]/i.exec(name);
-    const crypto = prefix !== null || code.includes('/') || tradeType !== '';
+    /*
+     * 第六段是**市场键**(`spot` / `perp` / A 股的 `stock` / `etf`)。只有加密货币
+     * 的交易类型该改变标题;把任何非空值都当加密货币,会让带 `market: stock` 的
+     * A 股行丢掉名称、连代码也一起丢。
+     */
+    const crypto = prefix !== null || code.includes('/') || CRYPTO_TRADE_TYPES.has(tradeType.toLowerCase());
     const kindLabels: Record<string, string> = { spot: '现货', futures: '期货', swap: '永续', perp: '永续', margin: '杠杆' };
     // 前缀与第六段是同一个信息的两代来源:解析期拆掉市场段后看 tradeType。
     const kindKey = (prefix?.[1] ?? tradeType).toLowerCase();
@@ -247,12 +255,13 @@ export function cellOf(
       : name !== '' && name !== code ? name : code;
     const second = (crypto
       ? [kindLabel, market]
-      : [cleanCode, market]).filter((one) => one !== '').join(' · ');
+      : [cleanCode, market]).concat(tags).filter((one) => one !== '').join(' · ');
     return {
       kind: GridCellKind.Custom,
       allowOverlay: false,
       data: { kind: 'name', text: primary, sub: second, values: [], up: true },
-      copyData: primary,
+      // 读屏与复制读的是这一行:两行都带上,代码/市场/标签才不会被跳过。
+      copyData: second === '' ? primary : `${primary} ${second}`,
     } satisfies WatchlistCustomCell;
   }
   if (kind === 'spark') {
@@ -344,7 +353,32 @@ export function plainTextOf(cell: GridCell): string {
   return '';
 }
 
-/** 名字列:两行(name + 代码/状态)。 */
+/**
+ * 按像素宽度截断文本(超宽时补省略号)。
+ *
+ * 不用 `fillText` 的 `maxWidth`:canvas 会把文字横向压扁,A 股标签那行(代码 ·
+ * 市场 · 板块 · T+n)被压扁后基本读不出来。测试里的替身上下文没有 `measureText`,
+ * 那时退回原文本,让 `fillText` 自己兜底。
+ * @param ctx - 画布上下文。
+ * @param text - 原文。
+ * @param maxWidth - 可用宽度。
+ * @returns 放得下的文本(或带 `…` 的前缀)。
+ */
+function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (typeof ctx.measureText !== 'function' || maxWidth <= 0) return text;
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const dots = '…';
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (ctx.measureText(text.slice(0, mid) + dots).width <= maxWidth) low = mid;
+    else high = mid - 1;
+  }
+  return low <= 0 ? dots : text.slice(0, low).trimEnd() + dots;
+}
+
+/** 名字列:两行(name + 代码/市场/标签)。 */
 export const nameRenderer: CustomRenderer<WatchlistCustomCell> = {
   kind: GridCellKind.Custom,
   isMatch: (cell): cell is WatchlistCustomCell => (cell.data as WatchlistCustomData)?.kind === 'name',
@@ -363,11 +397,13 @@ export const nameRenderer: CustomRenderer<WatchlistCustomCell> = {
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     const one = sub === '' ? rect.y + rect.height / 2 : rect.y + rect.height / 2 - 7;
-    ctx.fillText(text, x, one, w);
+    const title = fitText(ctx, text, w);
+    if (title !== '') ctx.fillText(title, x, one);
     if (sub !== '') {
       ctx.fillStyle = theme.textLight;
       ctx.font = '10px ' + theme.fontFamily;
-      ctx.fillText(sub, x, rect.y + rect.height / 2 + 7, w);
+      const second = fitText(ctx, sub, w);
+      if (second !== '') ctx.fillText(second, x, rect.y + rect.height / 2 + 7);
     }
     ctx.restore();
     void drawTextCell;
