@@ -392,7 +392,8 @@ describe('tushare history：错误与凭据', () => {
   it('业务码 2002（权限）说清要多少积分', async () => {
     const port = routedPort({ daily: apiErrorEnvelope(2002, '抱歉，您没有访问该接口的权限') });
     const error = await facetOf(port).fetch(query(), port).catch((caught: unknown) => caught);
-    expect((error as TushareError).message).toContain('2000 积分');
+    // 日线是 120 积分档；目录/复权才是 2000，别把两档说成一个数。
+    expect((error as TushareError).message).toContain('120 积分');
   });
 
   it('业务码里的「每分钟」折成 rate-limited', async () => {

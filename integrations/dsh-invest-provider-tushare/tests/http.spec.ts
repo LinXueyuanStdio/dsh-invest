@@ -43,10 +43,13 @@ describe('tushare 解析', () => {
 });
 
 describe('tushare 错误码', () => {
-  it('业务码 2002 → 权限说明里带积分门槛', () => {
+  it('业务码 2002 → 权限说明里带这张表自己的积分门槛', () => {
     const error = errorOfApiCode(2002, '没有权限', 'daily');
     expect(error.code).toBe('upstream-error');
-    expect(error.message).toContain('2000 积分');
+    expect(error.message).toContain('120 积分');
+
+    const higher = errorOfApiCode(2002, '没有权限', 'limit_list_d');
+    expect(higher.message).toContain('5000 积分');
   });
 
   it('实测的权限措辞（40203 + 没有接口访问权限）→ 权限说明，不是限流', () => {

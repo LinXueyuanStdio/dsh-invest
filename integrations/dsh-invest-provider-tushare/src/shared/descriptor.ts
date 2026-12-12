@@ -253,3 +253,40 @@ export const POINTS_NOTE = {
   /** 涨停/跌停/炸板、龙虎榜机构席位、筹码、技术因子。 */
   sentiment: 5000,
 } as const;
+
+/**
+ * 接口名 → 积分门槛。
+ *
+ * 权限不足的报错要能说「这个接口差多少」，而用户打开的是某个具体 dataset；
+ * 上游的 `msg` 只说「没有权限」，不带数字（实测 40203）。值是文档里逐条写的
+ * 「至少 N 积分」，与 {@link POINTS_NOTE} 同源。
+ */
+export const API_POINTS: Readonly<Record<string, number>> = Object.freeze({
+  daily: 120,
+  share_float: 120,
+  stock_basic: 2000,
+  weekly: 2000,
+  monthly: 2000,
+  adj_factor: 2000,
+  daily_basic: 2000,
+  income: 2000,
+  balancesheet: 2000,
+  cashflow: 2000,
+  fina_indicator: 2000,
+  moneyflow: 2000,
+  top_list: 2000,
+  stk_holdernumber: 2000,
+  dividend: 2000,
+  margin: 2000,
+  margin_detail: 2000,
+  block_trade: 2000,
+  stk_holdertrade: 2000,
+  suspend_d: 2000,
+  stk_limit: 2000,
+  trade_cal: 2000,
+  index_dailybasic: 2000,
+  limit_list_d: 5000,
+  top_inst: 5000,
+  cyq_perf: 5000,
+  stk_factor: 5000,
+});

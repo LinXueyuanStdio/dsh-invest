@@ -15,6 +15,8 @@
  * @module dsh-invest-provider-tushare/host/errors
  */
 
+import { API_POINTS } from '../shared/descriptor.ts';
+
 /** 数据面错误码。 */
 export type TushareErrorCode = 'rate-limited' | 'not-covered' | 'unconfigured' | 'upstream-error' | 'bad-args';
 
@@ -80,11 +82,11 @@ export function errorOfApiCode(code: number, message: string, what: string): Tus
   if (code === 2002 || PERMISSION_HINTS.some((hint) => text.includes(hint))) {
     // 上游的 msg 自己就带句号，别拼成「。。」。
     const tail = text.endsWith('。') ? '' : '。';
-    return new TushareError(
-      'upstream-error',
-      `TuShare ${what} 权限不足：${text}${tail}` +
-      '该接口需要对应的积分权限（日线 120 积分起；目录/复权/周月线/基本面 2000 积分起），见 TuShare 权限中心。',
-    );
+    const points = API_POINTS[what];
+    const need = points === undefined
+      ? '该接口需要对应的积分权限，见 TuShare 权限中心。'
+      : `该接口需要至少 ${String(points)} 积分（上游按接口开通，见 TuShare 权限中心）。`;
+    return new TushareError('upstream-error', `TuShare ${what} 权限不足：${text}${tail}${need}`);
   }
   return new TushareError('upstream-error', `TuShare ${what} 返回 code ${String(code)}：${text}`);
 }
