@@ -4,9 +4,9 @@
  * 纯展示 —— 打开哪张、关哪张都由宿主页面决定。这样「关闭不能顺带切换」这种
  * 交互约束可以只靠 `stopPropagation` 实现，而不用把状态机搬进组件。
  *
- * 视觉目标是 `docs/openchart/charts.png`：当前 tab 像一张凸起的小卡片、盖住下面
- * 那条 1px 分隔线；头像是 ticker 首字母（**不伪造交易所 logo**），底色由 symbol
- * 稳定哈希到 6 个色位。
+ * 视觉目标是 `docs/openchart/charts.png` 的标签形状：标签条比画布错开一档，当前
+ * tab 用画布那层底色、底边吃掉分隔线，看起来和下面的图连成一张面；头像是 ticker
+ * 首字母（**不伪造交易所 logo**），底色由 symbol 稳定哈希到 6 个色位。
  *
  * 行上**只放名字**（重名时名字里已经带序号，见 host/charts 的 `uniqueDisplayNames`）；
  * ticker 与周期收进 tooltip —— 多出来的那一截在窄栏里最先被挤掉，而图表的顶栏本来

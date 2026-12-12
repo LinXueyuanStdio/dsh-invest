@@ -2096,12 +2096,20 @@ const CSS = `
   flex: none;
   gap: 8px;
   padding: 4px 10px 0;
-  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  /*
+   * 标签条比画布错开一档:宿主没有「下沉表面」令牌,按文字色混出来(亮色偏灰、
+   * 暗色偏亮)。选中标签用画布底色,才读得出它和下面是同一张面。
+   */
+  background: color-mix(in srgb, var(--dsw-alias-label-primary, #1f2328) 6%, var(--dsw-alias-bg-base, #ffffff));
+  /*
+   * 分隔线用内阴影:它占住 header 的最后 1px、又画在子元素下面,选中标签的填充
+   * 正好盖住它,线在标签处断开。border 在内容盒之外,滚动容器里的标签够不到。
+   */
+  box-shadow: inset 0 -1px 0 var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.2));
 }
 
 .dsh-invest-chart-tabs-header .dsh-invest-chart-tabs {
   flex: 1 1 auto;
-  border-bottom: 0;
 }
 
 .dsh-invest-chart-provider {
@@ -13133,7 +13141,7 @@ const CSS = `
   max-width: 260px;
   height: 32px;
   padding: 0 6px;
-  /* 参考图里当前 tab 是一张「凸起的卡片」：边框把它和下面的面板分开。 */
+  /* 选中标签才有描边;这里留透明边框,选中/未选中切换时尺寸不跳。 */
   border: 1px solid transparent;
   border-bottom-color: transparent;
   border-radius: 7px 7px 0 0;
@@ -13147,13 +13155,12 @@ const CSS = `
 }
 
 .dsh-invest-chart-tab[data-active='true'] {
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.2));
+  background: var(--dsw-alias-bg-base, #ffffff);
   color: var(--dsw-alias-label-primary, inherit);
   font-weight: 600;
-  border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
-  /* 卡片的底边压住 header 的那条分隔线，看起来才是「连到下面」的。 */
+  border-color: var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.34));
+  /* 底边留空:卡片和下面的画布连成一张面,分隔线由 header 的内阴影负责断开。 */
   border-bottom-color: transparent;
-  margin-bottom: -1px;
 }
 
 .dsh-invest-chart-tab-avatar {
