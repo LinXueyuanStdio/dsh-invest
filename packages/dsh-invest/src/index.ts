@@ -85,6 +85,8 @@ import {
 } from './host/channel/server.ts';
 import type { CommitResult, DocumentStore, LoadResult } from './host/document/index.ts';
 import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
+import { createIndicatorHandler, INDICATOR_ROUTE_PREFIX } from './host/indicator/routes.ts';
+import { createIndicatorStore } from './host/indicator/store.ts';
 import type { FeedErrorCode, HostFeed } from './host/feed/index.ts';
 import { HTTP_ROUTE_INDEX } from './generated/http-route-index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
@@ -6824,6 +6826,27 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       if (typeof dispose === 'function') {
         disposers.push(dispose);
       }
+      /*
+       * 指标库是独立前缀:来源索引、Pine 源码与 SQLite 都在这一条;数据库懒建,
+       * 不打开面板就不写盘。官方源首次查询时同步。
+       */
+      let indicatorStore: ReturnType<typeof createIndicatorStore> | undefined;
+      const disposeIndicator = webServer.register({
+        kind: 'prefix',
+        path: INDICATOR_ROUTE_PREFIX,
+        handler: createIndicatorHandler({
+          store: () => {
+            indicatorStore ??= createIndicatorStore({ warn: (message) => { log.warn(message); } });
+            return indicatorStore;
+          },
+          warn: (message) => { log.warn(message); },
+        }),
+      });
+      disposers.push(() => {
+        if (typeof disposeIndicator === 'function') disposeIndicator();
+        indicatorStore?.close();
+        indicatorStore = undefined;
+      });
       /*
        * 端点记录:CLI 发现宿主的唯一入口。
        *

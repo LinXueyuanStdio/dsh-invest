@@ -2,7 +2,7 @@
  * 原生指标选择器需要的最小图表端口。
  *
  * 这里刻意不 import Vela 的类型：控制器把 Vela handle 压成这几个字段，选择器
- * 只认自己的形状。脚本添加留给 M2，native 版本只接受 `native`。
+ * 只认自己的形状。脚本添加走 shell 的 `addIndicator`，与 Pine 编辑器同一条路径。
  *
  * @module dsh-invest/client/chart/indicator-picker/port
  */
@@ -49,6 +49,10 @@ export function createNativeIndicatorsApi(options: {
   readonly chart: NativeChartLike | undefined;
   /** 通过 shell 添加；缺省退回 chart.addNativeIndicator。 */
   readonly addNative?: (type: string, inputs?: Record<string, unknown>) => void;
+  /** 通过 shell 添加脚本；详情页不传，脚本会被拒绝。 */
+  readonly addScript?: (input: { id: string; title: string; script: string }) => void;
+  /** 是否允许脚本；缺省 false，图表页显式打开。 */
+  readonly allowScripts?: boolean;
 }): ChartIndicatorsApi {
   const chartOf = (): NativeChartLike | undefined => options.chart;
   const handles = (): readonly IndicatorHandleView[] => {
@@ -81,18 +85,30 @@ export function createNativeIndicatorsApi(options: {
     },
     handles,
     async add(input: IndicatorAddInput): Promise<string> {
-      if (input.kind !== 'native') throw new Error('native picker 只支持原生指标');
       const chart = chartOf();
       if (chart === undefined) throw new Error('当前图表不可用');
       const before = new Set(chart.indicators().map((handle) => handle.id));
-      if (options.addNative !== undefined) options.addNative(input.type, input.inputs === undefined ? undefined : { ...input.inputs });
-      else chart.addNativeIndicator(input.type, input.inputs === undefined ? undefined : { inputs: { ...input.inputs } });
+      if (input.kind === 'native') {
+        if (options.addNative !== undefined) options.addNative(input.type, input.inputs === undefined ? undefined : { ...input.inputs });
+        else chart.addNativeIndicator(input.type, input.inputs === undefined ? undefined : { inputs: { ...input.inputs } });
+        await Promise.resolve();
+        const after = chart.indicators();
+        const added = after.find((handle) => !before.has(handle.id) && handle.nativeType === input.type);
+        const handle = added ?? after.find((candidate) => candidate.nativeType === input.type);
+        if (handle === undefined) throw new Error('指标添加后没有拿到 handle');
+        return handle.id;
+      }
+      if (options.allowScripts !== true || options.addScript === undefined) {
+        throw new Error('当前图表不支持脚本指标');
+      }
+      options.addScript({ id: input.id, title: input.title, script: input.script });
+      await Promise.resolve();
       await Promise.resolve();
       const after = chart.indicators();
-      const added = after.find((handle) => !before.has(handle.id) && handle.nativeType === input.type);
-      const handle = added ?? after.find((candidate) => candidate.nativeType === input.type);
-      if (handle === undefined) throw new Error('指标添加后没有拿到 handle');
-      return handle.id;
+      const sameId = after.find((handle) => handle.id === input.id);
+      const added = sameId ?? after.find((handle) => !before.has(handle.id) && handle.nativeType === undefined);
+      if (added === undefined) throw new Error('脚本添加后没有拿到 handle');
+      return added.id;
     },
     remove(handleId: string): void {
       const chart = chartOf();

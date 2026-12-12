@@ -38,11 +38,32 @@ describe('native 指标端口', () => {
     expect(api.handles()).toEqual([]);
   });
 
-  it('脚本输入在 native 版本被拒绝', async () => {
+  it('脚本添加返回给定 id，并允许同一脚本多实例', async () => {
+    const { chart, handles } = makeChart();
+    const api = createNativeIndicatorsApi({
+      chart,
+      allowScripts: true,
+      addScript: (input) => {
+        const handle = {
+          id: input.id, title: input.title, source: input.script, visible: true,
+          inputValues: () => ({}),
+          remove: () => { const index = handles.indexOf(handle); if (index >= 0) handles.splice(index, 1); },
+        };
+        handles.push(handle);
+      },
+    });
+    const first = await api.add({ kind: 'script', id: 'script-1', title: 'EMA', script: 'plot(close)' });
+    const second = await api.add({ kind: 'script', id: 'script-2', title: 'EMA', script: 'plot(close)' });
+    expect(first).toBe('script-1');
+    expect(second).toBe('script-2');
+    expect(api.handles()).toHaveLength(2);
+  });
+
+  it('详情页不传 addScript 时拒绝脚本', async () => {
     const { chart } = makeChart();
     const api = createNativeIndicatorsApi({ chart });
     await expect(api.add({ kind: 'script', id: 'x', title: 'x', script: 'plot(close)' }))
-      .rejects.toThrow('native picker');
+      .rejects.toThrow('不支持脚本指标');
   });
 
   it('没有图表时 supported=false 且 native 为空', async () => {

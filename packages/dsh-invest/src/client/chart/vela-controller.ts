@@ -1529,6 +1529,7 @@ export function createVelaController(
           indicators: createNativeIndicatorsApi({
             chart: ((candidate as { chart?: NativeChartLike } | undefined)?.chart
               ?? cell?.chart) as NativeChartLike | undefined,
+            allowScripts: true,
             addNative: (type, inputs) => {
               const shell = (candidate as { addNativeIndicator?: (type: string, options?: { inputs?: Record<string, unknown> }) => void } | undefined)
                 ?? (workspace?.context() as unknown as { addNativeIndicator?: (type: string, options?: { inputs?: Record<string, unknown> }) => void });
@@ -1538,6 +1539,12 @@ export function createVelaController(
               }
               ((candidate as { chart?: NativeChartLike } | undefined)?.chart ?? cell?.chart)
                 ?.addNativeIndicator(type, inputs === undefined ? undefined : { inputs: inputs as never });
+            },
+            addScript: (input) => {
+              const shell = (candidate as { addIndicator?: (study: { id: string; name: string; script: string }) => void } | undefined)
+                ?? (workspace?.context() as unknown as { addIndicator?: (study: { id: string; name: string; script: string }) => void });
+              if (shell?.addIndicator === undefined) throw new Error('当前图表不支持脚本指标');
+              shell.addIndicator({ id: input.id, name: input.title, script: input.script });
             },
           }),
           dialog: chartDialog!,
