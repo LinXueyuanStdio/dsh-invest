@@ -8,6 +8,15 @@
  */
 
 import type { IndicatorFamily, IndicatorSort, LibraryEntry, LibraryPlot } from './types.ts';
+import { clearIndicatorCache, indicatorCacheKey, readPage, writePage } from './cache.ts';
+
+/** 包入口注入的请求头（会话 + 工作区）。 */
+let requestHeaders: () => Record<string, string> = () => ({});
+
+/** 设置请求头来源；测试默认空。 */
+export function configureIndicatorSession(headers: () => Record<string, string>): void {
+  requestHeaders = headers;
+}
 
 /** 路由前缀。 */
 export const INDICATOR_API = '/dsh-invest-indicator';
@@ -32,6 +41,7 @@ interface WireItem {
   version?: unknown;
   sourceHash?: unknown;
   updatedAt?: unknown;
+  favorite?: unknown;
   plots?: unknown;
 }
 
@@ -45,6 +55,7 @@ export interface LibraryPage {
   readonly hasMore: boolean;
   readonly nextOffset?: number;
   readonly items: readonly Omit<LibraryEntry, 'presentCount' | 'kind'>[];
+  readonly nativeFavoriteIds: readonly string[];
 }
 
 /** 搜索条件。 */
@@ -53,6 +64,8 @@ export interface LibraryQuery {
   readonly categories?: readonly IndicatorFamily[];
   readonly sourceIds?: readonly string[];
   readonly sourceKind?: 'official' | 'thirdparty' | 'all';
+  readonly scope?: 'catalog' | 'mine' | 'all';
+  readonly favorite?: boolean;
   readonly sort?: IndicatorSort;
   readonly offset?: number;
   readonly limit?: number;
@@ -111,6 +124,7 @@ async function call(path: string, init: RequestInit = {}): Promise<Wire> {
       ...init,
       signal: AbortSignal.timeout(15_000),
       headers: {
+        ...requestHeaders(),
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
         ...init.headers,
       },
@@ -169,7 +183,7 @@ function itemOf(value: unknown): Omit<LibraryEntry, 'presentCount' | 'kind'> | u
   const family = familyText as IndicatorFamily;
   if (item.ownership !== 'official' && item.ownership !== 'thirdparty' && item.ownership !== 'user') return undefined;
   return {
-    source: item.ownership === 'official' ? 'official' : 'thirdparty',
+    source: item.ownership === 'official' ? 'official' : item.ownership === 'user' ? 'my' : 'thirdparty',
     id,
     sourceId,
     sourceSlug: textOf(item.sourceSlug),
@@ -187,14 +201,19 @@ function itemOf(value: unknown): Omit<LibraryEntry, 'presentCount' | 'kind'> | u
     version: textOf(item.version),
     sourceHash: textOf(item.sourceHash),
     updatedAt: textOf(item.updatedAt),
+    favorite: item.favorite === true,
     plots: plotsOf(item.plots),
   };
 }
 
 /** 搜索指标库。 */
 export async function fetchLibrary(query: LibraryQuery = {}): Promise<LibraryPage> {
+  const cacheKey = indicatorCacheKey(query);
+  const cached = await readPage(cacheKey);
+  if (cached !== undefined) return cached;
   const params = new URLSearchParams();
-  params.set('scope', 'catalog');
+  params.set('scope', query.scope ?? 'catalog');
+  if (query.favorite === true) params.set('favorite', 'true');
   if (query.q !== undefined && query.q.trim() !== '') params.set('q', query.q.trim());
   for (const category of query.categories ?? []) params.append('category', category);
   for (const sourceId of query.sourceIds ?? []) params.append('sourceId', sourceId);
@@ -214,7 +233,7 @@ export async function fetchLibrary(query: LibraryQuery = {}): Promise<LibraryPag
   const total = typeof body['total'] === 'number' ? body['total'] : items.length;
   const limit = typeof body['limit'] === 'number' ? body['limit'] : query.limit ?? 50;
   const offset = typeof body['offset'] === 'number' ? body['offset'] : query.offset ?? 0;
-  return {
+  const page: LibraryPage = {
     revision: textOf(body['revision']),
     corpusRevision: textOf(body['corpusRevision']),
     total,
@@ -223,7 +242,12 @@ export async function fetchLibrary(query: LibraryQuery = {}): Promise<LibraryPag
     hasMore: body['hasMore'] === true,
     ...(typeof body['nextOffset'] === 'number' ? { nextOffset: body['nextOffset'] } : {}),
     items,
+    nativeFavoriteIds: Array.isArray(body['nativeFavoriteIds'])
+      ? body['nativeFavoriteIds'].filter((id): id is string => typeof id === 'string')
+      : [],
   };
+  await writePage(cacheKey, page);
+  return page;
 }
 
 /** 读取一份源码。 */
@@ -245,6 +269,36 @@ export async function fetchIndicatorSource(id: string): Promise<LibrarySourceTex
     ...(textOf(body['origin']) === '' ? {} : { origin: textOf(body['origin']) }),
     ...(textOf(body['license']) === '' ? {} : { license: textOf(body['license']) }),
   };
+}
+
+/** 保存到「我的」。 */
+export async function saveIndicator(input: {
+  id?: string;
+  title: string;
+  nameZh?: string;
+  family: IndicatorFamily;
+  overlay: boolean;
+  description?: string;
+  pine: string;
+  scope: 'global' | 'workspace';
+}): Promise<string> {
+  const body = await call('/save', { method: 'POST', body: JSON.stringify(input) });
+  const id = textOf(body['id']);
+  if (id === '') throw new IndicatorApiError('保存后没有返回指标 id', 200);
+  clearIndicatorCache();
+  return id;
+}
+
+/** 删除「我的」脚本。 */
+export async function deleteIndicator(id: string): Promise<void> {
+  await call('/delete', { method: 'POST', body: JSON.stringify({ id }) });
+  clearIndicatorCache();
+}
+
+/** 切换收藏。 */
+export async function favoriteIndicator(id: string, favorite: boolean): Promise<void> {
+  await call('/favorite', { method: 'POST', body: JSON.stringify({ id, favorite }) });
+  clearIndicatorCache();
 }
 
 /** 列来源。 */
@@ -286,6 +340,7 @@ export async function addLibrarySource(input: {
   });
   const source = body['source'];
   if (typeof source !== 'object' || source === null) throw new IndicatorApiError('添加来源后没有返回来源', 200);
+  clearIndicatorCache();
   const list = await fetchLibrarySources();
   const id = textOf((source as Record<string, unknown>)['id']);
   const found = list.find((one) => one.id === id);
@@ -296,6 +351,7 @@ export async function addLibrarySource(input: {
 /** 移除来源。 */
 export async function removeLibrarySource(id: string): Promise<void> {
   await call(`/sources?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+  clearIndicatorCache();
 }
 
 /** 刷新一个或全部来源。 */
@@ -304,4 +360,5 @@ export async function refreshLibrarySources(id?: string): Promise<void> {
     method: 'POST',
     body: JSON.stringify(id === undefined ? {} : { id }),
   });
+  clearIndicatorCache();
 }

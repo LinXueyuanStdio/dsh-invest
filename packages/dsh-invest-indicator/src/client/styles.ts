@@ -272,6 +272,16 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   margin-left: 2px;
 }
 
+.dsh-invest-indicator-source-row {
+  display: none;
+  position: relative;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
 .dsh-invest-indicator-source-mobile {
   display: none;
   flex: none;
@@ -473,6 +483,10 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 .dsh-invest-indicator-row.is-disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.dsh-invest-indicator-tile svg {
+  display: block;
 }
 
 .dsh-invest-indicator-tile {
@@ -716,6 +730,32 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   white-space: nowrap;
 }
 
+
+.dsh-invest-indicator-favorite {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.dsh-invest-indicator-favorite:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
+}
+
+.dsh-invest-indicator-favorite[aria-pressed="true"] {
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+}
 .dsh-invest-indicator-detail-sub {
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary, currentColor);
@@ -935,9 +975,9 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 }
 
 .dsh-invest-indicator-btn.is-primary {
-  color: #fff;
-  background: var(--dsw-alias-brand-primary, #4d6bfe);
-  border: 1px solid var(--dsw-alias-brand-primary, #4d6bfe);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+  background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #4d6bfe));
+  border: 1px solid var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #4d6bfe));
 }
 
 .dsh-invest-indicator-btn.is-danger {
@@ -965,6 +1005,9 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 }
 
 .dsh-invest-indicator-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   width: min(420px, 100%);
   padding: 18px;
   background: var(--dsw-alias-bg-layer-1, #1b1b1f);
@@ -983,6 +1026,12 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   color: var(--dsw-alias-label-secondary, currentColor);
   font-size: 12px;
   line-height: 1.55;
+}
+
+.dsh-invest-indicator-confirm .dsh-invest-indicator-actions {
+  margin-top: 10px;
+  margin-left: 0;
+  justify-content: flex-end;
 }
 
 .dsh-invest-indicator-confirm-row {
@@ -1180,9 +1229,9 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 .dsh-invest-source-actions button {
   height: 30px;
   padding: 0 12px;
-  color: #fff;
-  background: var(--dsw-alias-brand-primary, #4d6bfe);
-  border: 1px solid var(--dsw-alias-brand-primary, #4d6bfe);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+  background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #4d6bfe));
+  border: 1px solid var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #4d6bfe));
   border-radius: 6px;
   font: inherit;
   font-size: 12px;
@@ -1260,6 +1309,10 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   .dsh-invest-indicator-sources,
   .dsh-invest-indicator-source-divider {
     display: none;
+  }
+
+  .dsh-invest-indicator-source-row {
+    display: flex;
   }
 
   .dsh-invest-indicator-source-mobile {

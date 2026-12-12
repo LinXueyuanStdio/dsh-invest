@@ -1,5 +1,6 @@
 /** jsdom 与 React 的测试环境准备。 */
 import { beforeEach } from 'vitest';
+import { clearIndicatorCache } from '../../src/client/picker/cache.ts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -16,4 +17,4 @@ if (typeof (globalThis as { localStorage?: { clear?: unknown } }).localStorage?.
   Object.defineProperty(globalThis, 'localStorage', { value: memory, configurable: true });
 }
 
-beforeEach(() => { localStorage.clear(); });
+beforeEach(() => { localStorage.clear(); clearIndicatorCache(); });

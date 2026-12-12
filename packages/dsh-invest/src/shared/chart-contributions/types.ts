@@ -422,6 +422,19 @@ export interface ChartLegendCalloutContribution extends ContributionBase {
   callout(indicator: { readonly id: string; readonly title: string; readonly source?: string }): unknown;
 }
 
+/** 一条图表 Agent 动作。核心把它登记进本页的 `investActions` 注册表。 */
+export interface ChartAgentActionContribution extends ContributionBase {
+  readonly name: string;
+  readonly title: string;
+  readonly args: Record<string, unknown>;
+  readonly class?: 'render' | 'display' | 'headless';
+  readonly idempotency?: 'pure' | 'mutable';
+  readonly autoOpen?: string;
+  readonly returns?: Record<string, unknown>;
+  readonly errors?: readonly string[];
+  run(args: unknown, api: ChartApi): Promise<unknown>;
+}
+
 /** 一个整页 / 弹窗选择器。核心只在详情页等壳里调用它；注册表保持通用。 */
 export interface ChartPickerContribution extends ContributionBase {
   open(api: ChartApi): (() => void) | void;
@@ -466,13 +479,14 @@ export interface ChartContributionRegistry {
   attachment(contribution: ChartAttachmentContribution): () => void;
   keybinding(contribution: ChartKeybindingContribution): () => void;
   picker(contribution: ChartPickerContribution): () => void;
+  agentAction(contribution: ChartAgentActionContribution): () => void;
 }
 
 /** 注册表的种类；诊断与 diff 都用它。 */
 export const CONTRIBUTION_KINDS = [
   'panel', 'action', 'icon', 'rank', 'state', 'chartType', 'nativeIndicator',
   'layer', 'layout', 'legendAction', 'legendCallout', 'defaultEngine', 'attachment', 'keybinding',
-  'picker',
+  'picker', 'agentAction',
 ] as const;
 
 /** 一种注册表。 */

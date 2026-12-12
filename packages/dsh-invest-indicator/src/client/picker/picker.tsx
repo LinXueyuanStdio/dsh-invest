@@ -19,7 +19,7 @@ import {
   groupPickerEntries, libraryEntries, nativeEntries, popularOrder,
 } from './catalog.ts';
 import {
-  addLibrarySource, fetchIndicatorSource, fetchLibrary, fetchLibrarySources,
+  addLibrarySource, deleteIndicator, favoriteIndicator, fetchIndicatorSource, fetchLibrary, fetchLibrarySources,
   refreshLibrarySources, removeLibrarySource,
   type LibraryPage, type LibrarySource, type LibrarySourceText,
 } from './library.ts';
@@ -33,14 +33,18 @@ export interface IndicatorPickerProps {
   readonly api: ChartApi;
   readonly t: Translate;
   readonly close: () => void;
+  readonly initialTab?: IndicatorTab;
+  readonly initialQuery?: string;
 }
 
 /** M2 视图顺序。 */
-const TABS: readonly IndicatorTab[] = ['onChart', 'popular', 'all'];
+const TABS: readonly IndicatorTab[] = ['onChart', 'popular', 'mine', 'favorites', 'all'];
 /** 每个视图的提示 key。 */
 const TAB_HINT: Readonly<Record<string, string>> = {
   onChart: 'indicatorPicker.tab.onChart.hint',
   popular: 'indicatorPicker.tab.popular.hint',
+  mine: 'indicatorPicker.tab.mine.hint',
+  favorites: 'indicatorPicker.tab.favorites.hint',
   all: 'indicatorPicker.tab.all.hint',
 };
 
@@ -77,6 +81,13 @@ function SourcePill({ entry, t }: { entry: PickerEntry; t: Translate }): ReactEl
   return <span className={`dsh-invest-indicator-pill is-${key}`}>{t(`indicatorPicker.source.${key}`)}</span>;
 }
 
+/** 行图标：内置用线图，脚本用代码括号。 */
+function EntryIcon({ script }: { script: boolean }): ReactElement {
+  return script
+    ? <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m8 8-4 4 4 4" /><path d="m16 8 4 4-4 4" /></svg>
+    : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 17l4-5 3 2 5-7 6 4" /></svg>;
+}
+
 /** 行元信息。 */
 function metaOf(entry: PickerEntry, t: Translate): string {
   const placement = entry.overlay ? t('indicatorPicker.placement.main') : t('indicatorPicker.placement.subchart');
@@ -98,12 +109,12 @@ function canAdd(entry: PickerEntry): boolean {
 }
 
 /** 主组件。 */
-export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactElement {
+export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: IndicatorPickerProps): ReactElement {
   const [native, setNative] = useState<readonly NativeEntry[]>([]);
   const [library, setLibrary] = useState<readonly Omit<LibraryEntry, 'presentCount' | 'kind'>[]>([]);
   const [handles, setHandles] = useState<readonly IndicatorHandleView[]>(() => api.indicators.handles());
-  const [tab, setTab] = useState<IndicatorTab>('popular');
-  const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<IndicatorTab>(initialTab ?? 'popular');
+  const [query, setQuery] = useState(initialQuery ?? '');
   const [families, setFamilies] = useState<Set<IndicatorFamily>>(() => new Set());
   const [sourceId, setSourceId] = useState<string | undefined>();
   const [sort, setSort] = useState<IndicatorSort>('default');
@@ -122,9 +133,11 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
   const [sourceText, setSourceText] = useState<LibrarySourceText | undefined>();
   const [sourceTextError, setSourceTextError] = useState<string | undefined>();
   const [libraryPage, setLibraryPage] = useState<LibraryPage | undefined>();
+  const [nativeFavoriteIds, setNativeFavoriteIds] = useState<readonly string[]>([]);
   const [actionError, setActionError] = useState<string | undefined>();
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const requestSeq = useRef(0);
   const detail = api.surface === 'detail';
 
@@ -153,27 +166,32 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
     if (offset === 0) setLibrary([]);
     try {
       const categories = [...families];
+      const shared = {
+        categories,
+        ...(sourceId === undefined ? {} : { sourceIds: [sourceId] }),
+        ...(query.trim() === '' ? {} : { q: query }),
+        lang: api.locale,
+      };
       const page = tab === 'popular'
         ? await fetchLibrary({
+          ...shared,
           refs: POPULAR_OFFICIAL_REFS.map((ref) => `${ref.sourceSlug}:${ref.externalKey}`),
-          categories,
-          ...(sourceId === undefined ? {} : { sourceIds: [sourceId] }),
-          ...(query.trim() === '' ? {} : { q: query }),
-          lang: api.locale,
         })
-        : await fetchLibrary({
-          offset,
-          limit: 50,
-          categories,
-          sourceKind: 'all',
-          ...(sourceId === undefined ? {} : { sourceIds: [sourceId] }),
-          ...(query.trim() === '' ? {} : { q: query }),
-          ...(sort === 'default' ? {} : { sort }),
-          lang: api.locale,
-        });
+        : tab === 'mine'
+          ? await fetchLibrary({ ...shared, scope: 'mine', limit: 100, sort: 'updated' })
+          : tab === 'favorites'
+            ? await fetchLibrary({ ...shared, scope: 'all', favorite: true, limit: 100 })
+            : await fetchLibrary({
+              ...shared,
+              offset,
+              limit: 50,
+              sourceKind: 'all',
+              ...(sort === 'default' ? {} : { sort }),
+            });
       if (seq !== requestSeq.current) return;
       setLibrary((current) => offset === 0 ? page.items : [...current, ...page.items]);
       setLibraryPage(page);
+      setNativeFavoriteIds(page.nativeFavoriteIds);
     } catch (reason) {
       if (seq !== requestSeq.current) return;
       setLibraryError(reason instanceof Error ? reason.message : String(reason));
@@ -221,6 +239,12 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
   }, [detail, reloadSources]);
 
   useEffect(() => {
+    if (detail || tab === 'onChart') return;
+    setLibrary([]);
+    setLibraryPage(undefined);
+  }, [detail, families, sourceId, sort, tab]);
+
+  useEffect(() => {
     if (detail || tab === 'onChart') {
       setLoadingLibrary(false);
       return undefined;
@@ -228,6 +252,20 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
     const timer = setTimeout(() => { void loadLibrary(0); }, query.trim() === '' ? 0 : 200);
     return () => { clearTimeout(timer); };
   }, [detail, loadLibrary, query, tab]);
+
+  useEffect(() => {
+    if (tab !== 'all' || libraryPage?.hasMore !== true) return undefined;
+    const sentinel = sentinelRef.current;
+    const root = listRef.current;
+    if (sentinel === null || root === null || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        void loadLibrary(libraryPage.nextOffset ?? library.length);
+      }
+    }, { root, rootMargin: '240px' });
+    observer.observe(sentinel);
+    return () => { observer.disconnect(); };
+  }, [library.length, libraryPage, loadLibrary, tab]);
 
   useEffect(() => {
     if (tab === 'onChart') {
@@ -243,7 +281,15 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
 
   /** 全部条目。 */
   function entries(): PickerEntry[] {
-    return detail ? [...native] : [...native, ...libraryEntries(library, handles)];
+    if (detail) return [...native];
+    const all = [...native, ...libraryEntries(library, handles)];
+    if (tab === 'favorites') {
+      return all.filter((entry) => entry.kind === 'native'
+        ? nativeFavoriteIds.includes(entry.id)
+        : entry.favorite === true);
+    }
+    if (tab === 'mine') return all.filter((entry) => entry.kind === 'script' && entry.source === 'my');
+    return all;
   }
 
   const allEntries = useMemo(() => entries(), [native, library, handles]);
@@ -257,7 +303,15 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
       && POPULAR_OFFICIAL_REFS.some((ref) => ref.sourceSlug === entry.sourceSlug && ref.externalKey === entry.externalKey);
   })), [allEntries, detail]);
   const rows = tab === 'popular' ? filterPickerEntries(popularRows, { tab, query, families, sourceId, sort }) : visibleRows;
-  const groups = useMemo(() => groupPickerEntries(rows, sourceId), [rows, sourceId]);
+  const groups = useMemo(() => (tab === 'mine' || tab === 'favorites'
+    ? (rows.length === 0 ? [] : [{ source: null, rows }])
+    : groupPickerEntries(rows, sourceId)), [rows, sourceId, tab]);
+  useEffect(() => {
+    if (tab === 'onChart') return;
+    if (selected !== undefined && rows.some((entry) => entry.id === selected)) return;
+    setSelected(rows[0]?.id);
+  }, [rows, selected, tab]);
+
   const selectedEntry = allEntries.find((entry) => entry.id === selected);
   const selectedOnChart = handles.find((handle) => handle.id === selectedHandle);
   const visibleHandles = useMemo(() => {
@@ -382,6 +436,38 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
       return;
     }
     void addScript(entry);
+  };
+
+  const favoriteOf = (entry: PickerEntry): boolean => entry.kind === 'native'
+    ? nativeFavoriteIds.includes(entry.id)
+    : entry.favorite === true;
+
+  const toggleFavorite = async (entry: PickerEntry): Promise<void> => {
+    const next = !favoriteOf(entry);
+    try {
+      await favoriteIndicator(entry.id, next);
+      if (entry.kind === 'native') {
+        setNativeFavoriteIds((current) => next
+          ? [...current, entry.id]
+          : current.filter((id) => id !== entry.id));
+      } else {
+        setLibrary((current) => current.map((item) => item.id === entry.id ? { ...item, favorite: next } : item));
+      }
+      await loadLibrary(0);
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+
+  const removeMine = async (entry: LibraryEntry): Promise<void> => {
+    try {
+      await deleteIndicator(entry.id);
+      setLibrary((current) => current.filter((item) => item.id !== entry.id));
+      setSelected(undefined);
+      await loadLibrary(0);
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : String(reason));
+    }
   };
 
   const primary = (): { label: string; disabled: boolean; run: () => void } => {
@@ -514,25 +600,26 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
             <button type="button" className="dsh-invest-indicator-source-add" aria-label={t('indicatorPicker.source.title')} onClick={openSources}>+</button>
           </div>
         </div>
-        {detail ? null : (
-          <>
-            <button type="button" className="dsh-invest-indicator-source-mobile" aria-haspopup="menu" aria-expanded={sourceMenu} onClick={() => setSourceMenu((open) => !open)}>
-              {t('indicatorPicker.source.title')} ▾
-            </button>
-            <button type="button" className="dsh-invest-indicator-source-add is-mobile" aria-label={t('indicatorPicker.source.title')} onClick={openSources}>+</button>
-          </>
-        )}
-        {!detail && sourceMenu ? (
-          <div className="dsh-invest-indicator-source-menu" role="menu">
-            {sourceLibraries.map((source) => (
-              <button key={source.id} type="button" role="menuitem" onClick={() => { setSourceId(source.id); setSourceMenu(false); }}>
-                {api.locale === 'en' ? source.title.en : source.title.zh}
-              </button>
-            ))}
-            <button type="button" role="menuitem" onClick={() => { setSourceMenu(false); openSources(); }}>{t('indicatorPicker.source.manage')}</button>
-          </div>
-        ) : null}
       </div>
+
+      {detail ? null : (
+        <div className="dsh-invest-indicator-source-row">
+          <button type="button" className="dsh-invest-indicator-source-mobile" aria-haspopup="menu" aria-expanded={sourceMenu} onClick={() => setSourceMenu((open) => !open)}>
+            {t('indicatorPicker.source.title')} ▾
+          </button>
+          <button type="button" className="dsh-invest-indicator-source-add is-mobile" aria-label={t('indicatorPicker.source.title')} onClick={openSources}>+</button>
+          {sourceMenu ? (
+            <div className="dsh-invest-indicator-source-menu" role="menu">
+              {sourceLibraries.map((source) => (
+                <button key={source.id} type="button" role="menuitem" onClick={() => { setSourceId(source.id); setSourceMenu(false); }}>
+                  {api.locale === 'en' ? source.title.en : source.title.zh}
+                </button>
+              ))}
+              <button type="button" role="menuitem" onClick={() => { setSourceMenu(false); openSources(); }}>{t('indicatorPicker.source.manage')}</button>
+            </div>
+          ) : null}
+        </div>
+      )}
 
       <div className="dsh-invest-indicator-categories">
         <div className="dsh-invest-indicator-category-scroll">
@@ -554,7 +641,7 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
         <section className="dsh-invest-indicator-list" id="dsh-invest-indicator-list" role="listbox" aria-label={t('indicatorPicker.list')} ref={listRef}>
           {tab === 'popular' && !detail ? (
             <div className="dsh-invest-indicator-manage-row">
-              <span className="dsh-invest-indicator-row-icon" aria-hidden="true">⌁</span>
+              <span className="dsh-invest-indicator-row-icon" aria-hidden="true"><EntryIcon script={false} /></span>
               <span className="dsh-invest-indicator-manage-main">
                 <span className="dsh-invest-indicator-manage-title">{t('indicatorPicker.source.title')}</span>
                 <span className="dsh-invest-indicator-manage-sub">{t('indicatorPicker.source.count', { n: sourceLibraries.length })}</span>
@@ -575,7 +662,7 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
               onClick={() => setSelectedHandle(handle.id)}
               onDoubleClick={() => remove(handle.id)}
             >
-              <span className="dsh-invest-indicator-tile" aria-hidden="true">⌁</span>
+              <span className="dsh-invest-indicator-tile" aria-hidden="true"><EntryIcon script={handle.nativeType === undefined} /></span>
               <span className="dsh-invest-indicator-name"><strong>{handle.title}</strong><small>{handle.nativeType ?? t('indicatorPicker.source.script')}</small></span>
               <button type="button" className="dsh-invest-indicator-remove" aria-label={t('indicatorPicker.remove')} onClick={(event) => { event.stopPropagation(); remove(handle.id); }}>×</button>
             </div>
@@ -597,7 +684,7 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
                   onClick={() => setSelected(entry.id)}
                   onDoubleClick={() => { if (canAdd(entry)) requestAdd(entry); }}
                 >
-                  <span className="dsh-invest-indicator-tile" aria-hidden="true">{entry.kind === 'native' ? '⌁' : '</>'}</span>
+                  <span className="dsh-invest-indicator-tile" aria-hidden="true"><EntryIcon script={entry.kind === 'script'} /></span>
                   <span className="dsh-invest-indicator-name">
                     <span className="dsh-invest-indicator-title-line">
                       <strong>{displayTitle(entry, api.locale)}</strong>
@@ -624,10 +711,15 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
           ) : null}
           {tab !== 'onChart' && !loadingNative && rows.length === 0 ? (
             <div className="dsh-invest-indicator-empty">
-              <span>{t('indicatorPicker.empty')}</span>
-              {query === '' ? null : <button type="button" onClick={() => setQuery('')}>{t('indicatorPicker.clear')}</button>}
+              <span>{tab === 'mine' ? t('indicatorPicker.mine.empty')
+                : tab === 'favorites' ? t('indicatorPicker.favorites.empty')
+                  : t('indicatorPicker.empty')}</span>
+              {tab === 'mine' || tab === 'favorites' ? (
+                <button type="button" onClick={() => setTab('all')}>{tab === 'mine' ? t('indicatorPicker.mine.openPine') : t('indicatorPicker.favorites.goAll')}</button>
+              ) : query === '' ? null : <button type="button" onClick={() => setQuery('')}>{t('indicatorPicker.clear')}</button>}
             </div>
           ) : null}
+          {tab === 'all' && libraryPage?.hasMore === true ? <div ref={sentinelRef} aria-hidden="true" /> : null}
           {tab === 'all' && libraryPage?.hasMore === true ? (
             <div className="dsh-invest-indicator-more">
               <button type="button" disabled={loadingLibrary} onClick={() => { void loadLibrary(libraryPage.nextOffset ?? library.length); }}>{t('indicatorPicker.loadMore')}</button>
@@ -639,7 +731,7 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
           {tab === 'onChart' && selectedOnChart !== undefined ? (
             <>
               <div className="dsh-invest-indicator-detail-head">
-                <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true">⌁</span>
+                <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><EntryIcon script={selectedOnChart.nativeType === undefined} /></span>
                 <span className="dsh-invest-indicator-heading">
                   <span className="dsh-invest-indicator-detail-title">{selectedOnChart.title}</span>
                   <span className="dsh-invest-indicator-detail-sub">{selectedOnChart.nativeType ?? t('indicatorPicker.source.script')}</span>
@@ -650,11 +742,18 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
           ) : selectedEntry !== undefined ? (
             <>
               <div className="dsh-invest-indicator-detail-head">
-                <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true">{selectedEntry.kind === 'native' ? '⌁' : '</>'}</span>
+                <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><EntryIcon script={selectedEntry.kind === 'script'} /></span>
                 <span className="dsh-invest-indicator-heading">
                   <span className="dsh-invest-indicator-detail-title">{displayTitle(selectedEntry, api.locale)}</span>
                   <span className="dsh-invest-indicator-detail-sub">{subOf(selectedEntry, t)}</span>
                 </span>
+                <button
+                  type="button"
+                  className="dsh-invest-indicator-favorite"
+                  aria-pressed={favoriteOf(selectedEntry)}
+                  aria-label={favoriteOf(selectedEntry) ? t('indicatorPicker.favorite.remove') : t('indicatorPicker.favorite.add')}
+                  onClick={() => { void toggleFavorite(selectedEntry); }}
+                >{favoriteOf(selectedEntry) ? '★' : '☆'}</button>
               </div>
               <div className="dsh-invest-indicator-badges">
                 <span className="dsh-invest-indicator-badge">{t(`indicatorPicker.family.${selectedEntry.family}`)}</span>
@@ -667,6 +766,11 @@ export function IndicatorPicker({ api, t, close }: IndicatorPickerProps): ReactE
               {selectedEntry.kind === 'native' && !selectedEntry.supported ? <p className="dsh-invest-indicator-desc">{t('indicatorPicker.unsupported')}</p> : null}
               {selectedEntry.kind === 'script' ? (
                 <>
+                  {selectedEntry.source === 'my' ? (
+                    <button type="button" className="dsh-invest-indicator-btn is-danger" onClick={() => { void removeMine(selectedEntry); }}>
+                      {t('indicatorPicker.delete')}
+                    </button>
+                  ) : null}
                   <details className="dsh-invest-indicator-code" onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) void openSource(selectedEntry); }}>
                     <summary><span>{t('indicatorPicker.code')}</span><span>⌄</span></summary>
                     {sourceTextError === undefined ? null : <p className="dsh-invest-indicator-desc" role="alert">{t('indicatorPicker.failed.source')}</p>}

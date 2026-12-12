@@ -14,6 +14,7 @@ function harness() {
     picker(value: unknown) { recorded['picker'] = value; return () => {}; },
     action(value: unknown) { recorded['action'] = value; return () => {}; },
     keybinding(value: unknown) { recorded['keybinding'] = value; return () => {}; },
+    agentAction(value: unknown) { (recorded['agentActions'] ??= [] as unknown[]); (recorded['agentActions'] as unknown[]).push(value); return () => {}; },
   } as unknown as ChartContributionRegistry;
   const ctx = {
     inject(_deps: readonly string[], fn: (injected: { get(name: string): unknown }) => (() => void) | void) {
@@ -46,6 +47,7 @@ describe('指标库包入口', () => {
       keys: '/',
       surfaces: ['chart', 'detail'],
     });
+    expect(recorded['agentActions']).toHaveLength(6);
   });
 
   it('没有 invest 服务时不注册', () => {

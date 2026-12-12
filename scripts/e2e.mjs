@@ -84,6 +84,7 @@ const dshBin = resolveDshBin();
 const WORKBENCH_DIR = join(ROOT, 'apps', 'dsh-invest-workbench');
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
 const PINE_DIR = join(ROOT, 'packages', 'dsh-invest-pine');
+const INDICATOR_DIR = join(ROOT, 'packages', 'dsh-invest-indicator');
 const TENCENT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tencent-finance');
 const TDX_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tdx');
 const BINANCE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-binance');
@@ -287,6 +288,9 @@ function startDsh({ dshHome, workspace, pnpmDir }) {
       DSH_INVEST_WORKSPACE: workspace,
       // 一拍 5 分钟太长：e2e 的每条用例都在等下一拍结算。
       DSH_INVEST_LAKE_TICK_MS: process.env['DSH_INVEST_LAKE_TICK_MS'] ?? '3000',
+      // 指标库官方源用仓库里的 fixture，避免 e2e 首次打开去 GitHub 拉 143 份 Pine。
+      DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1',
+      DSH_INVEST_INDICATOR_OFFICIAL_INDEX: process.env['DSH_INVEST_INDICATOR_OFFICIAL_INDEX'] ?? join(ROOT, 'docs', 'indicators', 'index.json'),
       ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -550,7 +554,7 @@ async function main() {
     } else {
       // Pine 引擎是图表脚本/编辑器故事的前置；tencent 缺席时 /sources 里就没有它，
       // 故事里的 tencent:600519 只会得到一行失败。
-      bundles.push(CORE_DIR, PINE_DIR, TENCENT_DIR);
+      bundles.push(CORE_DIR, PINE_DIR, INDICATOR_DIR, TENCENT_DIR);
       // TDX 会作为 A 股日线的候选源参与换源；只在跑它自己的故事时装，别改变其它套件的选源。
       const wantsTdx = (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
         || process.env.DSH_E2E_TDX === '1';

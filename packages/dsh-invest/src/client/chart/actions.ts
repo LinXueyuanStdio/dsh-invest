@@ -22,6 +22,8 @@ import {
   type InvestAction,
 } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
+import { chartContributionRegistry } from './contributions/registry.ts';
+import type { ChartAgentActionContribution } from '../../shared/chart-contributions/types.ts';
 import type { ChartController } from './controller.ts';
 
 /** 动作失败时抛出的错误:`code` 来自封闭集合,可选携带撞车时的当前 revision。 */
@@ -90,6 +92,25 @@ export function registerChartActions(deps: ChartActionDeps): () => void {
     },
   ];
 
+  for (const contribution of chartContributionRegistry.list('agentAction') as ChartAgentActionContribution[]) {
+    actions.push({
+      name: contribution.name,
+      side: 'client',
+      class: contribution.class ?? 'display',
+      title: contribution.title,
+      args: contribution.args,
+      autoOpen: contribution.autoOpen ?? 'chart',
+      idempotency: contribution.idempotency ?? 'mutable',
+      ...(contribution.returns === undefined ? {} : { returns: contribution.returns }),
+      ...(contribution.errors === undefined ? {} : { errors: contribution.errors as never }),
+      async run(args) {
+        const controller = requireController(deps);
+        const api = controller.agentApi?.();
+        if (api === undefined) throw actionError('ui-not-ready', '图表页还没就绪(打开 chart 页后重试)。');
+        return contribution.run(args, api);
+      },
+    });
+  }
   const disposers = actions.map((action) => deps.actions.register(action));
   return () => {
     for (const dispose of disposers) dispose();

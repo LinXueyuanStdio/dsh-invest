@@ -7,17 +7,21 @@
  * @module dsh-invest-indicator
  */
 
+import { join } from 'node:path';
 import {
   createIndicatorHandler, INDICATOR_ROUTE_PREFIX,
   type IndicatorRequest, type IndicatorResponse,
 } from './host/routes.ts';
 import { createIndicatorStore, type IndicatorStore } from './host/store.ts';
+import { registerIndicatorActions } from './host/actions.ts';
+import type { IndicatorActionRegistry } from './host/action-types.ts';
 
 /** Cordis 插件名。 */
 export const name = 'dsh-invest-indicator';
 
 /** host 侧最小上下文。 */
 export interface HostCtx {
+  effect?(fn: () => (() => void) | void, label?: string): void;
   inject?(
     deps: readonly string[],
     fn: (injected: { get(name: string): unknown }) => (() => void) | void,
@@ -57,32 +61,61 @@ function logOf(ctx: HostCtx): { info(message: string): void; warn(message: strin
 export function apply(ctx: HostCtx): void {
   const log = logOf(ctx);
   if (typeof ctx.inject !== 'function') {
-    log.info('ctx.inject 不可用,指标库路由未注册。');
+    log.info('ctx.inject 不可用,指标库路由与动作未注册。');
     return;
   }
+  const stores = new Map<string, IndicatorStore>();
+  let closed = false;
+  const closeStores = (): void => {
+    if (closed) return;
+    closed = true;
+    for (const store of stores.values()) store.close();
+    stores.clear();
+  };
+  const storeFor = (workspace?: string): IndicatorStore => {
+    const key = workspace ?? '';
+    const existing = stores.get(key);
+    if (existing !== undefined) return existing;
+    const store = createIndicatorStore({
+      ...(workspace === undefined ? {} : {
+        workspaceFile: join(workspace, '.dsh', 'invest', 'indicators.sqlite'),
+        workspaceKey: workspace,
+      }),
+      warn: (message) => { log.warn(message); },
+    });
+    stores.set(key, store);
+    return store;
+  };
+  ctx.effect?.(() => () => { closeStores(); }, 'dsh-invest-indicator: stores');
   ctx.inject(['webServer'], (injected) => {
     const webServer = injected.get('webServer') as WebServerLike | undefined;
     if (webServer === undefined || typeof webServer.register !== 'function') {
       log.info('webServer 不可用,/dsh-invest-indicator 路由未注册。');
       return;
     }
-    let store: IndicatorStore | undefined;
     const dispose = webServer.register({
       kind: 'prefix',
       path: INDICATOR_ROUTE_PREFIX,
       handler: createIndicatorHandler({
-        store: () => {
-          store ??= createIndicatorStore({ warn: (message) => { log.warn(message); } });
-          return store;
-        },
+        store: storeFor,
         warn: (message) => { log.warn(message); },
       }),
     });
     log.info(`已注册 ${INDICATOR_ROUTE_PREFIX}/*`);
     return () => {
       if (typeof dispose === 'function') dispose();
-      store?.close();
-      store = undefined;
+      closeStores();
     };
+  });
+  ctx.inject(['investActions'], (injected) => {
+    const registry = injected.get('investActions') as IndicatorActionRegistry | undefined;
+    if (registry === undefined || typeof registry.register !== 'function') {
+      log.info('investActions 不可用,indicator.* 动作未注册。');
+      return;
+    }
+    return registerIndicatorActions(registry, {
+      store: storeFor,
+      warn: (message) => { log.warn(message); },
+    });
   });
 }

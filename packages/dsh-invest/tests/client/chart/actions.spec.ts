@@ -13,6 +13,7 @@ import { actionError, registerChartActions } from '../../../src/client/chart/act
 import { createFakeController } from './fake.ts';
 import type { ChartController } from '../../../src/client/chart/controller.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
+import { chartContributionRegistry } from '../../../src/client/chart/contributions/registry.ts';
 import type { IndicatorBar } from '../../../src/shared/indicator/engine.ts';
 
 /** 两根 bar;截图本身不用数据,但控制器需要一份状态。 */
@@ -99,5 +100,29 @@ describe('actionError', () => {
 
   it('没有 revision 时不伪造一个', () => {
     expect('revision' in actionError('bad-args', 'x')).toBe(false);
+  });
+});
+
+describe('图表 Agent 动作贡献', () => {
+  it('注册进本页的动作表，并把当前 ChartApi 交给贡献', async () => {
+    const dispose = chartContributionRegistry.agentAction({
+      id: 'dsh-invest-test:indicator-list',
+      name: 'chart.indicator_list',
+      title: '列指标',
+      args: { type: 'object' },
+      class: 'headless',
+      async run(_args, api) {
+        return { symbol: api.symbol, handles: api.indicators.handles().length };
+      },
+    });
+    try {
+      const controller = createFakeController({ bars: BARS });
+      controller.agentApi = () => ({ symbol: 'BINANCE:BTCUSDT', indicators: { handles: () => [] } } as never);
+      const { actions, run } = harness({ controller });
+      expect(actions.list().map((action) => action.name)).toEqual(['chart.screenshot', 'chart.indicator_list']);
+      expect(await run('chart.indicator_list', {})).toEqual({ symbol: 'BINANCE:BTCUSDT', handles: 0 });
+    } finally {
+      dispose();
+    }
   });
 });

@@ -87,7 +87,7 @@ import { applyViewRequest } from './view-request.ts';
 export { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from './pages/motion.ts';
 export { PageHeader } from './pages/page-header.tsx';
 export type { PageHeaderProps } from './pages/page-header.tsx';
-export { withSessionHeader } from './session.ts';
+export { getRequestWorkspace, withSessionHeader } from './session.ts';
 import { setCurrentInvestService } from './invest/current.ts';
 import { setWatchlistPanelProvider } from './invest/panel-host.ts';
 import { setPageInvest } from './invest/page-link.ts';
@@ -141,7 +141,7 @@ import {
   type DatasetPort,
 } from './mux/port.ts';
 import { KIND_IDS, MUX_PATH } from '../shared/mux/wire.ts';
-import { getRequestWorkspace, getSessionId } from './session.ts';
+import { getRequestWorkspace, getSessionId, withSessionHeader } from './session.ts';
 import { wsUrlOf } from './ws-url.ts';
 import { setPluginNavigation, setUiWorkspace, type PluginNavigationFace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
@@ -577,6 +577,11 @@ export function apply(ctx: ClientCtx): void {
     history: createInvestHistoryApi(),
     pages,
     update,
+    session: {
+      withHeaders: (headers = {}) => withSessionHeader(headers),
+      workspace: getRequestWorkspace,
+      sessionId: getSessionId,
+    },
   });
   ctx.effect(() => pages.register({
     kind: 'instrument',

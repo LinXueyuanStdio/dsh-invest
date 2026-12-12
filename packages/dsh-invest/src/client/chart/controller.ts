@@ -18,7 +18,7 @@
 import type { LocaleId } from '../../shared/locale.ts';
 import type { ChartInstrument, Drawing, Study } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput } from '../../shared/indicator/engine.ts';
-import type { SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
+import type { ChartApi, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import type { ChartSymbolSearchPick } from './symbol-search/panel.ts';
 
 /** 原生价格轴的一根刻度（结构类型，刻意不 import Vela）。 */
@@ -185,6 +185,8 @@ export interface ChartController {
   addStudy(study: Study): Promise<void>;
   /** 当前活动 cell 的 id;还没挂载时 null。 */
   activeCellId(): string | null;
+  /** 当前图表的 ChartApi；图表 Agent 动作执行时用。 */
+  agentApi?(): ChartApi | undefined;
   /** 换掉一条脚本指标的源码;同一行原地重跑。 */
   updateStudySource(id: string, source: string): Promise<void>;
   /** 按画布上的 handle id 摘掉一条指标;不存在时是空操作。 */

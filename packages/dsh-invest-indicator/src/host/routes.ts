@@ -7,7 +7,8 @@
  * @module dsh-invest-indicator/host/routes
  */
 
-import type { IndicatorStore, IndicatorSearchQuery } from './store.ts';
+import { isAbsolute } from 'node:path';
+import type { IndicatorStore, IndicatorSearchQuery, SaveMyInput } from './store.ts';
 
 /** 路由前缀。 */
 export const INDICATOR_ROUTE_PREFIX = '/dsh-invest-indicator';
@@ -17,6 +18,7 @@ export interface IndicatorRequest {
   readonly url?: string;
   readonly method?: string;
   readonly socket?: { readonly remoteAddress?: string };
+  readonly headers?: Record<string, string | string[] | undefined>;
   on?(event: string, listener: (...args: unknown[]) => void): unknown;
   destroy?(): void;
 }
@@ -30,8 +32,8 @@ export interface IndicatorResponse {
 
 /** 路由依赖。 */
 export interface IndicatorRouteDeps {
-  /** 懒建存储；路由第一次被请求时才打开数据库。 */
-  store(): IndicatorStore;
+  /** 按工作区懒建存储；路由第一次被请求时才打开数据库。 */
+  store(workspace?: string): IndicatorStore;
   warn(message: string): void;
 }
 
@@ -39,6 +41,21 @@ export interface IndicatorRouteDeps {
 export function indicatorLoopback(req: IndicatorRequest): boolean {
   const address = req.socket?.remoteAddress ?? '';
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
+/** 读请求头里的工作区；与核心的 `x-dsh-invest-workspace` 同一条编码。 */
+function workspaceOf(req: IndicatorRequest): string | undefined {
+  const raw = req.headers?.['x-dsh-invest-workspace'];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (text === '') return undefined;
+  if (!text.startsWith('enc:')) return isAbsolute(text) ? text : undefined;
+  try {
+    const decoded = decodeURIComponent(text.slice(4));
+    return isAbsolute(decoded) ? decoded : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** 回 JSON。 */
@@ -72,6 +89,20 @@ function readBody(req: IndicatorRequest): Promise<string> {
     req.on?.('end', () => { resolve(Buffer.concat(chunks).toString('utf8')); });
     req.on?.('error', () => { resolve(''); });
   });
+}
+
+/** 读 JSON body；坏 JSON 返回 undefined。 */
+async function readJsonBody(req: IndicatorRequest): Promise<Record<string, unknown> | undefined> {
+  const body = await readBody(req);
+  if (body.trim() === '') return undefined;
+  try {
+    const parsed = JSON.parse(body) as unknown;
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** 第一个查询参数。 */
@@ -128,9 +159,10 @@ export function createIndicatorHandler(
     const parsed = new URL(relative, 'http://localhost');
     const route = parsed.pathname === '' ? '/' : parsed.pathname;
     const method = (req.method ?? 'GET').toUpperCase();
+    const workspace = workspaceOf(req);
     let store: IndicatorStore;
     try {
-      store = deps.store();
+      store = deps.store(workspace);
       await store.ensureOfficial();
     } catch (error) {
       sendError(res, 503, 'data-unavailable', error instanceof Error ? error.message : String(error));
@@ -221,7 +253,56 @@ export function createIndicatorHandler(
         sendJson(res, 200, { ok: true, results });
         return;
       }
-      if (route === '/search' || route === '/source' || route === '/sources' || route === '/sources/refresh') {
+      if (route === '/save' && method === 'POST') {
+        const parsedBody = await readJsonBody(req);
+        if (parsedBody === undefined) { sendError(res, 400, 'bad-args', '请求体必须是 JSON'); return; }
+        const scope = parsedBody['scope'] === 'workspace' ? 'workspace' : 'global';
+        if (scope === 'workspace' && workspace === undefined) {
+          sendError(res, 400, 'bad-args', '保存到工作区需要工作区请求头');
+          return;
+        }
+        const input: SaveMyInput = {
+          ...(typeof parsedBody['id'] === 'string' && parsedBody['id'] !== '' ? { id: parsedBody['id'] } : {}),
+          title: typeof parsedBody['title'] === 'string' ? parsedBody['title'] : '',
+          ...(typeof parsedBody['nameZh'] === 'string' ? { nameZh: parsedBody['nameZh'] } : {}),
+          family: typeof parsedBody['family'] === 'string' ? parsedBody['family'] as SaveMyInput['family'] : 'other',
+          overlay: parsedBody['overlay'] === true,
+          ...(typeof parsedBody['description'] === 'string' ? { description: parsedBody['description'] } : {}),
+          pine: typeof parsedBody['pine'] === 'string' ? parsedBody['pine'] : '',
+          scope,
+        };
+        if (input.pine.trim() === '') { sendError(res, 400, 'bad-args', '源码不能为空'); return; }
+        const id = store.saveMy(input);
+        sendJson(res, 200, { ok: true, id });
+        return;
+      }
+      if (route === '/delete' && method === 'POST') {
+        const parsedBody = await readJsonBody(req);
+        if (parsedBody === undefined || typeof parsedBody['id'] !== 'string') {
+          sendError(res, 400, 'bad-args', '缺少 id');
+          return;
+        }
+        store.deleteMy(parsedBody['id']);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      if (route === '/favorite' && method === 'POST') {
+        const parsedBody = await readJsonBody(req);
+        if (parsedBody === undefined || typeof parsedBody['id'] !== 'string' || typeof parsedBody['favorite'] !== 'boolean') {
+          sendError(res, 400, 'bad-args', '需要 id 与 favorite');
+          return;
+        }
+        const id = parsedBody['id'];
+        if (!id.startsWith('native:') && store.readSource(id) === undefined) {
+          sendError(res, 404, 'not-found', '指标不存在');
+          return;
+        }
+        store.favorite(id, parsedBody['favorite']);
+        sendJson(res, 200, { ok: true, id, favorite: parsedBody['favorite'] });
+        return;
+      }
+      if (route === '/search' || route === '/source' || route === '/sources' || route === '/sources/refresh'
+        || route === '/save' || route === '/delete' || route === '/favorite') {
         sendError(res, 405, 'method-not-allowed', '方法不允许');
         return;
       }

@@ -126,8 +126,8 @@ CI 的 `pnpm/action-setup` 从那里读)。与 npm workspaces 的两处实际差
 一个交易所的全部实现应该落在 `integrations/dsh-invest-provider-*` 里,通过
 `ctx.invest.provideVenues(manifest)` 接入 —— catalog / history / lake / snapshot /
 detail / execution 都是同一份 manifest 的切面;图表侧另走 `ctx.invest.charts`
-(浏览器直连 provider + 周期表)与 `ctx.invest.chart` 的 15 个注册方法
-(面板/动作/图标/画法/状态/标记/选择器……),插件**不必 value-import Vela 的注册面**
+(浏览器直连 provider + 周期表)与 `ctx.invest.chart` 的 16 个注册方法
+(面板/动作/图标/画法/状态/标记/选择器/图表 Agent 动作……),插件**不必 value-import Vela 的注册面**
 (pine 仍会打包 Vela 的模型类型用于 `stableSeriesId`,但从不调 `register*`),
 见 `docs/architecture/06-plugin-contract.md` §6.5。
 核心只认识契约与空表 —— `BUILTIN_PROVIDERS` / `VENUES` 都是空的。

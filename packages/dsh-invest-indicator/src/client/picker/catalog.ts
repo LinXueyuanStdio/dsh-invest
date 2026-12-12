@@ -175,7 +175,8 @@ export function filterPickerEntries(entries: readonly PickerEntry[], filter: Pic
     if (filter.tab === 'popular') return entry.kind === 'native'
       ? POPULAR_NATIVE_TYPES.includes(entry.type)
       : POPULAR_OFFICIAL_REFS.some((ref) => ref.sourceSlug === entry.sourceSlug && ref.externalKey === entry.externalKey);
-    if (filter.tab === 'mine' || filter.tab === 'favorites') return false;
+    if (filter.tab === 'mine') return entry.kind === 'script' && entry.source === 'my';
+    if (filter.tab === 'favorites') return true;
     return true;
   });
   if (filter.tab === 'popular') {

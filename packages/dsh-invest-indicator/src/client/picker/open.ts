@@ -17,7 +17,12 @@ import { IndicatorPicker } from './picker.tsx';
  * @param api - 当前图表动作的 api。
  * @returns 关闭函数；图表不可用时是空操作。
  */
-export function openIndicatorPicker(api: ChartApi): () => void {
+export interface OpenIndicatorOptions {
+  readonly tab?: 'onChart' | 'popular' | 'mine' | 'favorites' | 'all';
+  readonly query?: string;
+}
+
+export function openIndicatorPicker(api: ChartApi, options: OpenIndicatorOptions = {}): () => void {
   if (!api.indicators.supported) return () => {};
   const t = translatorFor(api.locale);
   let root: Root | undefined;
@@ -26,7 +31,11 @@ export function openIndicatorPicker(api: ChartApi): () => void {
     title: t('indicatorPicker.title'),
     render: (host, close) => {
       root = createRoot(host);
-      root.render(createElement(IndicatorPicker, { api, t, close }));
+      root.render(createElement(IndicatorPicker, {
+        api, t, close,
+        ...(options.tab === undefined ? {} : { initialTab: options.tab }),
+        ...(options.query === undefined ? {} : { initialQuery: options.query }),
+      }));
       return () => {
         offMarket?.();
         offMarket = undefined;

@@ -83,6 +83,7 @@ export interface IndicatorRecord {
   readonly version: string;
   readonly sourceHash: string;
   readonly updatedAt: string;
+  readonly favorite: boolean;
   readonly plots: readonly IndicatorPlot[];
 }
 
@@ -143,6 +144,18 @@ export interface ImportResult {
   readonly skipped: boolean;
 }
 
+/** 保存到「我的」的输入。 */
+export interface SaveMyInput {
+  readonly id?: string;
+  readonly title: string;
+  readonly nameZh?: string;
+  readonly family: IndicatorFamily;
+  readonly overlay: boolean;
+  readonly description?: string;
+  readonly pine: string;
+  readonly scope: 'global' | 'workspace';
+}
+
 /** 存储面。 */
 export interface IndicatorStore {
   importSource(input: SourceInput, options?: { trusted?: boolean; official?: boolean; force?: boolean }): Promise<ImportResult>;
@@ -152,6 +165,9 @@ export interface IndicatorStore {
   readSource(id: string): IndicatorSourceText | undefined;
   refresh(id?: string): Promise<readonly ImportResult[]>;
   ensureOfficial(): Promise<void>;
+  saveMy(input: SaveMyInput): string;
+  deleteMy(id: string): void;
+  favorite(id: string, favorite: boolean): void;
   close(): void;
 }
 
@@ -207,6 +223,12 @@ function compareVersion(left: string, right: string): number {
   if (a.pre === undefined) return 1;
   if (b.pre === undefined) return -1;
   return a.pre.localeCompare(b.pre);
+}
+
+/** 版本号 patch + 1；不认识的格式回到 1.0.1。 */
+function bumpPatch(version: string): string {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  return match === null ? '1.0.1' : `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
 }
 
 /** JSON 解析失败时回原来的值。 */
@@ -305,6 +327,25 @@ function openDatabase(file: string): DatabaseSync {
   return db;
 }
 
+/** 保证保留 source `my` 存在，返回它的 id。 */
+function ensureMySource(database: DatabaseSync): string {
+  const found = database.prepare("SELECT id FROM sources WHERE slug = 'my'").get() as { id?: unknown } | undefined;
+  if (typeof found?.id === 'string') return found.id;
+  const id = uuidv7();
+  const now = new Date().toISOString();
+  database.prepare(`
+    INSERT INTO sources (
+      id, slug, kind, url, transport, git_path, git_ref,
+      title_zh, title_en, description_zh, description_en,
+      version, revision, format_version, index_sha256,
+      enabled, trusted, fetched_at, last_error
+    ) VALUES (?, 'my', 'my', NULL, 'local', NULL, NULL, ?, ?, ?, ?, '0.0.0', 1, 1, '', 1, 1, ?, NULL)
+  `).run(
+    id, '我的指标', 'My indicators', '已保存的脚本', 'Saved scripts', now,
+  );
+  return id;
+}
+
 /** 一条数据库行。 */
 interface Row {
   [key: string]: unknown;
@@ -313,12 +354,18 @@ interface Row {
 /** 造一个指标库存储。 */
 export function createIndicatorStore(options: {
   readonly file?: string;
+  readonly workspaceFile?: string;
+  readonly workspaceKey?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly warn?: (message: string) => void;
 }): IndicatorStore {
   const env = options.env ?? process.env;
   const warn = options.warn ?? (() => {});
   const db = openDatabase(options.file ?? defaultIndicatorDbFile(env));
+  const workspaceDb = options.workspaceFile === undefined ? undefined : openDatabase(options.workspaceFile);
+  const workspaceKey = options.workspaceKey ?? '';
+  ensureMySource(db);
+  if (workspaceDb !== undefined) ensureMySource(workspaceDb);
   let officialAttempted = false;
 
   const sourceOfRow = (row: Row): IndicatorSourceRecord => ({
@@ -356,7 +403,8 @@ export function createIndicatorStore(options: {
     const rows = db.prepare(`
       SELECT s.*, (SELECT count(*) FROM indicators i WHERE i.source_id = s.id) AS count
       FROM sources s
-      ORDER BY CASE s.kind WHEN 'official' THEN 0 WHEN 'my' THEN 2 ELSE 1 END, s.slug
+      WHERE s.kind != 'my'
+      ORDER BY CASE s.kind WHEN 'official' THEN 0 ELSE 1 END, s.slug
     `).all() as Row[];
     return rows.map(sourceOfRow);
   };
@@ -555,17 +603,35 @@ export function createIndicatorStore(options: {
 
   /** 当前所有来源 revision 的摘要。 */
   const revisionOf = (): string => {
-    const rows = db.prepare('SELECT id, revision, index_sha256 FROM sources ORDER BY id').all() as Row[];
+    const dbs = workspaceDb === undefined ? [db] : [db, workspaceDb];
+    const rows = dbs.flatMap((database) =>
+      database.prepare('SELECT id, revision, index_sha256 FROM sources ORDER BY id').all() as Row[]);
     return sha256Hex(rows.map((row) => `${String(row['id'])}:${String(row['revision'])}:${String(row['index_sha256'])}`).join('\n'));
   };
+
+  /** 从一份库按条件取行。 */
+  const rowsOf = (database: DatabaseSync, conditions: readonly string[], params: readonly (string | number)[]): Row[] => {
+    const where = conditions.length === 0 ? '' : `WHERE ${conditions.join(' AND ')}`;
+    return database.prepare(`
+      SELECT i.*, s.slug AS source_slug, s.kind AS source_kind_db,
+        s.title_zh AS source_title_zh, s.title_en AS source_title_en
+      FROM indicators i JOIN sources s ON s.id = i.source_id
+      ${where}
+    `).all(...params) as Row[];
+  };
+
+  const favoriteIds = (): Set<string> => new Set(
+    (db.prepare('SELECT indicator_id FROM favorites').all() as Row[]).map((row) => String(row['indicator_id'])),
+  );
 
   const search = (query: IndicatorSearchQuery = {}): IndicatorSearchResult => {
     const lang = query.lang === 'en' ? 'en' : 'zh';
     const offset = Math.max(0, Math.trunc(query.offset ?? 0));
     const limit = Math.min(100, Math.max(1, Math.trunc(query.limit ?? 50)));
-    const conditions: string[] = ["i.scope = 'global'", "(s.kind != 'thirdparty' OR s.trusted = 1)"];
-    const params: (string | number)[] = [];
     const scope = query.scope ?? 'catalog';
+    const dbs = scope === 'catalog' || workspaceDb === undefined ? [db] : [db, workspaceDb];
+    const conditions: string[] = ['(s.kind != \'thirdparty\' OR s.trusted = 1)'];
+    const params: (string | number)[] = [];
     if (scope === 'catalog') conditions.push("s.kind != 'my'");
     else if (scope === 'mine') conditions.push("s.kind = 'my'");
     const ownership = query.ownership ?? 'all';
@@ -586,44 +652,25 @@ export function createIndicatorStore(options: {
       conditions.push(`i.family IN (${query.categories.map(() => '?').join(', ')})`);
       params.push(...query.categories);
     }
+    let rows = dbs.flatMap((database) => rowsOf(database, conditions, params));
     if (query.favorite === true) {
-      conditions.push('EXISTS (SELECT 1 FROM favorites f WHERE f.indicator_id = i.id)');
+      const favorites = favoriteIds();
+      rows = rows.filter((row) => favorites.has(String(row['id'])));
     }
-    let rows: Row[];
+    const q = (query.q ?? '').trim().toLowerCase();
+    if (q !== '') rows = rows.filter((row) => searchable(row).includes(q));
     if (query.ids !== undefined && query.ids.length > 0) {
       const ids = [...new Set(query.ids)];
-      rows = db.prepare(`
-        SELECT i.*, s.slug AS source_slug, s.kind AS source_kind_db,
-          s.title_zh AS source_title_zh, s.title_en AS source_title_en
-        FROM indicators i JOIN sources s ON s.id = i.source_id
-        WHERE i.id IN (${ids.map(() => '?').join(', ')})
-      `).all(...ids) as Row[];
       const order = new Map(ids.map((id, index) => [id, index]));
+      rows = rows.filter((row) => order.has(String(row['id'])));
       rows.sort((a, b) => (order.get(String(a['id'])) ?? 0) - (order.get(String(b['id'])) ?? 0));
     } else if (query.refs !== undefined && query.refs.length > 0) {
       const refs = [...new Set(query.refs)];
-      rows = db.prepare(`
-        SELECT i.*, s.slug AS source_slug, s.kind AS source_kind_db,
-          s.title_zh AS source_title_zh, s.title_en AS source_title_en
-        FROM indicators i JOIN sources s ON s.id = i.source_id
-        WHERE i.scope = 'global'
-      `).all() as Row[];
-      const wanted = new Map(refs.map((ref, index) => [ref, index]));
-      rows = rows.filter((row) => wanted.has(`${String(row['source_slug'])}:${String(row['external_key'])}`));
-      rows.sort((a, b) => (wanted.get(`${String(a['source_slug'])}:${String(a['external_key'])}`) ?? 0)
-        - (wanted.get(`${String(b['source_slug'])}:${String(b['external_key'])}`) ?? 0));
+      const order = new Map(refs.map((ref, index) => [ref, index]));
+      rows = rows.filter((row) => order.has(`${String(row['source_slug'])}:${String(row['external_key'])}`));
+      rows.sort((a, b) => (order.get(`${String(a['source_slug'])}:${String(a['external_key'])}`) ?? 0)
+        - (order.get(`${String(b['source_slug'])}:${String(b['external_key'])}`) ?? 0));
     } else {
-      const where = conditions.length === 0 ? '' : `WHERE ${conditions.join(' AND ')}`;
-      rows = db.prepare(`
-        SELECT i.*, s.slug AS source_slug, s.kind AS source_kind_db,
-          s.title_zh AS source_title_zh, s.title_en AS source_title_en
-        FROM indicators i JOIN sources s ON s.id = i.source_id
-        ${where}
-      `).all(...params) as Row[];
-      const q = (query.q ?? '').trim().toLowerCase();
-      if (q !== '') {
-        rows = rows.filter((row) => searchable(row).includes(q));
-      }
       const sort = query.sort ?? (q === '' ? 'title' : 'relevance');
       rows.sort((a, b) => {
         if (sort === 'updated') {
@@ -639,18 +686,19 @@ export function createIndicatorStore(options: {
     }
     const total = rows.length;
     const page = rows.slice(offset, offset + limit);
+    const favorites = favoriteIds();
     const nativeRows = db.prepare("SELECT indicator_id FROM favorites WHERE indicator_id LIKE 'native:%'").all() as Row[];
     return {
       revision: revisionOf(),
       corpusRevision: revisionOf(),
-      workspaceKey: '',
+      workspaceKey,
       total,
       offset,
       limit,
       hasMore: offset + page.length < total,
       ...(offset + page.length < total ? { nextOffset: offset + page.length } : {}),
       nativeFavoriteIds: nativeRows.map((row) => String(row['indicator_id'])),
-      items: page.map((row) => recordOf(row, lang)),
+      items: page.map((row) => recordOf(row, lang, favorites.has(String(row['id'])))),
     };
   };
 
@@ -683,10 +731,11 @@ export function createIndicatorStore(options: {
       return out;
     },
     readSource(id) {
-      const row = db.prepare(`
+      const query = (database: DatabaseSync): Row | undefined => database.prepare(`
         SELECT i.*, s.slug AS source_slug, s.title_zh AS source_title_zh, s.title_en AS source_title_en
         FROM indicators i JOIN sources s ON s.id = i.source_id WHERE i.id = ?
       `).get(id) as Row | undefined;
+      const row = query(db) ?? (workspaceDb === undefined ? undefined : query(workspaceDb));
       if (row === undefined) return undefined;
       return {
         id: String(row['id']),
@@ -721,8 +770,89 @@ export function createIndicatorStore(options: {
         throw error;
       }
     },
+    saveMy(input) {
+      const database = input.scope === 'workspace' ? workspaceDb : db;
+      if (database === undefined) throw new IndicatorIndexError('当前工作区没有指标库');
+      const sourceId = ensureMySource(database);
+      const id = input.id ?? uuidv7();
+      const existing = database.prepare('SELECT * FROM indicators WHERE id = ?').get(id) as Row | undefined;
+      if (existing !== undefined && existing['source_id'] !== sourceId) {
+        throw new IndicatorIndexError('只能更新「我的」脚本');
+      }
+      const hash = sha256Hex(input.pine);
+      const version = existing === undefined
+        ? '1.0.0'
+        : existing['source_hash'] === hash ? String(existing['version']) : bumpPatch(String(existing['version']));
+      const revision = existing === undefined ? 1 : Number(existing['revision']) + (existing['source_hash'] === hash ? 0 : 1);
+      const now = new Date().toISOString();
+      const title = input.title.trim() === '' ? '未命名指标' : input.title.trim();
+      const nameZh = input.nameZh?.trim() || title;
+      const description = input.description ?? '';
+      const externalKey = existing === undefined
+        ? `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'script'}-${id.slice(-6)}`
+        : String(existing['external_key']);
+      const plots = JSON.stringify([]);
+      if (existing === undefined) {
+        database.prepare(`
+          INSERT INTO indicators (
+            id, source_id, external_key, scope, workspace_id, family, overlay,
+            title_zh, title_en, description_zh, description_en, slug, author, license,
+            version, source_kind, source_url, source_hash, pine, plots_json, tags_json,
+            revision, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, 'inline', NULL, ?, ?, ?, NULL, ?, ?)
+        `).run(
+          id, sourceId, externalKey, input.scope, input.scope === 'workspace' ? workspaceKey : '',
+          input.family, input.overlay ? 1 : 0, nameZh, title, description, description,
+          version, hash, input.pine, plots, revision, now,
+        );
+      } else {
+        database.prepare(`
+          UPDATE indicators SET
+            family = ?, overlay = ?, title_zh = ?, title_en = ?,
+            description_zh = ?, description_en = ?, version = ?, source_hash = ?,
+            pine = ?, revision = ?, updated_at = ?
+          WHERE id = ?
+        `).run(
+          input.family, input.overlay ? 1 : 0, nameZh, title, description, description,
+          version, hash, input.pine, revision, now, id,
+        );
+      }
+      database.prepare(`
+        INSERT INTO indicator_versions (
+          indicator_id, version, source_hash, pine, plots_json, metadata_json, revision, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(indicator_id, version, source_hash) DO NOTHING
+      `).run(id, version, hash, input.pine, plots, JSON.stringify({ title, nameZh, description, family: input.family, overlay: input.overlay }), revision, now);
+      return id;
+    },
+    deleteMy(id) {
+      const target = [db, workspaceDb].find((database) => database !== undefined
+        && database.prepare("SELECT 1 FROM indicators i JOIN sources s ON s.id = i.source_id WHERE i.id = ? AND s.kind = 'my'").get(id) !== undefined);
+      if (target === undefined) throw new IndicatorIndexError('我的脚本不存在');
+      target.exec('BEGIN IMMEDIATE');
+      try {
+        target.prepare('DELETE FROM favorites WHERE indicator_id = ?').run(id);
+        target.prepare('DELETE FROM indicator_versions WHERE indicator_id = ?').run(id);
+        target.prepare('DELETE FROM indicators WHERE id = ?').run(id);
+        target.exec('COMMIT');
+      } catch (error) {
+        target.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    favorite(id, favorite) {
+      if (favorite) {
+        db.prepare(`
+          INSERT INTO favorites (indicator_id, favorited_at) VALUES (?, ?)
+          ON CONFLICT(indicator_id) DO UPDATE SET favorited_at = excluded.favorited_at
+        `).run(id, new Date().toISOString());
+      } else {
+        db.prepare('DELETE FROM favorites WHERE indicator_id = ?').run(id);
+      }
+    },
     close() {
       db.close();
+      workspaceDb?.close();
     },
   };
 }
@@ -758,7 +888,7 @@ function scoreOf(row: Row, query: string): number {
 }
 
 /** 数据库行 → 列表条目。 */
-function recordOf(row: Row, lang: 'zh' | 'en'): IndicatorRecord {
+function recordOf(row: Row, lang: 'zh' | 'en', favorite = false): IndicatorRecord {
   return {
     id: String(row['id']),
     sourceId: String(row['source_id']),
@@ -779,6 +909,7 @@ function recordOf(row: Row, lang: 'zh' | 'en'): IndicatorRecord {
     version: String(row['version']),
     sourceHash: String(row['source_hash']),
     updatedAt: String(row['updated_at']),
+    favorite,
     plots: jsonOf<IndicatorPlot[]>(row['plots_json'] as string, []),
   };
 }

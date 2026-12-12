@@ -46,7 +46,7 @@ function responseOf(): { res: IndicatorResponse; sent: Sent } {
 async function call(
   handler: ReturnType<typeof createIndicatorHandler>,
   url: string,
-  options: { method?: string; body?: string; remote?: string } = {},
+  options: { method?: string; body?: string; remote?: string; headers?: Record<string, string> } = {},
 ): Promise<Sent> {
   const body = options.body ?? '';
   const req = Object.assign(
@@ -55,6 +55,7 @@ async function call(
       url,
       method: options.method ?? 'GET',
       socket: { remoteAddress: options.remote ?? '127.0.0.1' },
+      headers: options.headers ?? {},
     },
   ) as unknown as IndicatorRequest;
   const { res, sent } = responseOf();
@@ -62,27 +63,39 @@ async function call(
   return sent;
 }
 
-async function setup(): Promise<ReturnType<typeof createIndicatorHandler>> {
+async function setup(): Promise<{ handler: ReturnType<typeof createIndicatorHandler>; dir: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-indicator-routes-'));
   dirs.push(dir);
   const env = {
     DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1',
     DSH_INVEST_INDICATOR_OFFICIAL_INDEX: OFFICIAL,
   } as NodeJS.ProcessEnv;
-  const store = createIndicatorStore({ file: join(dir, 'indicators.sqlite'), env });
-  stores.push(store);
-  return createIndicatorHandler({ store: () => store, warn: () => {} });
+  const storesByWorkspace = new Map<string, ReturnType<typeof createIndicatorStore>>();
+  const storeFor = (workspace?: string) => {
+    const key = workspace ?? '';
+    const existing = storesByWorkspace.get(key);
+    if (existing !== undefined) return existing;
+    const store = createIndicatorStore({
+      file: join(dir, 'indicators.sqlite'),
+      ...(workspace === undefined ? {} : { workspaceFile: join(workspace, '.dsh', 'invest', 'indicators.sqlite'), workspaceKey: workspace }),
+      env,
+    });
+    storesByWorkspace.set(key, store);
+    stores.push(store);
+    return store;
+  };
+  return { handler: createIndicatorHandler({ store: storeFor, warn: () => {} }), dir };
 }
 
 describe('指标库路由', () => {
   it('拒绝非本机请求', async () => {
-    const handler = await setup();
+    const { handler } = await setup();
     const sent = await call(handler, '/search', { remote: '10.0.0.2' });
     expect(sent.status).toBe(403);
   });
 
   it('搜索自动同步官方源并返回分页字段', async () => {
-    const handler = await setup();
+    const { handler } = await setup();
     const sent = await call(handler, '/search?q=ema&limit=5');
     expect(sent.status).toBe(200);
     const body = JSON.parse(sent.body) as { ok: boolean; items: unknown[]; total: number; hasMore: boolean };
@@ -93,7 +106,7 @@ describe('指标库路由', () => {
   });
 
   it('读取源码与未知 id', async () => {
-    const handler = await setup();
+    const { handler } = await setup();
     const search = await call(handler, '/search?limit=1');
     const body = JSON.parse(search.body) as { items: { id: string }[] };
     const id = body.items[0]!.id;
@@ -105,7 +118,7 @@ describe('指标库路由', () => {
   });
 
   it('添加第三方源、列出来源并拒绝移除官方源', async () => {
-    const handler = await setup();
+    const { handler } = await setup();
     const added = await call(handler, '/sources', {
       method: 'POST',
       body: JSON.stringify({ url: OPENMARKET, trusted: true }),
@@ -123,8 +136,40 @@ describe('指标库路由', () => {
   });
 
   it('来源表单缺地址回 400', async () => {
-    const handler = await setup();
+    const { handler } = await setup();
     const sent = await call(handler, '/sources', { method: 'POST', body: '{}' });
     expect(sent.status).toBe(400);
+  });
+
+  it('保存到工作区、读取我的、收藏原生 id、删除', async () => {
+    const { handler, dir } = await setup();
+    const workspace = join(dir, 'workspace');
+    const headers = { 'x-dsh-invest-workspace': workspace };
+    const saved = await call(handler, '/save', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        title: 'E2E 我的均线', scope: 'workspace', family: 'trend', overlay: true,
+        pine: '//@version=6\nindicator("E2E")\nplot(close)',
+      }),
+    });
+    expect(saved.status).toBe(200);
+    const id = (JSON.parse(saved.body) as { id: string }).id;
+    const mine = await call(handler, '/search?scope=mine&limit=10', { headers });
+    expect(mine.status).toBe(200);
+    expect((JSON.parse(mine.body) as { items: { id: string; title: string }[] }).items)
+      .toContainEqual(expect.objectContaining({ id, title: 'E2E 我的均线' }));
+    const fav = await call(handler, '/favorite', {
+      method: 'POST', headers, body: JSON.stringify({ id: 'native:macd', favorite: true }),
+    });
+    expect(fav.status).toBe(200);
+    const favorites = await call(handler, '/search?scope=all&favorite=true', { headers });
+    expect((JSON.parse(favorites.body) as { nativeFavoriteIds: string[] }).nativeFavoriteIds).toContain('native:macd');
+    const removed = await call(handler, '/delete', {
+      method: 'POST', headers, body: JSON.stringify({ id }),
+    });
+    expect(removed.status).toBe(200);
+    const after = await call(handler, '/search?scope=mine&limit=10', { headers });
+    expect((JSON.parse(after.body) as { items: unknown[] }).items).toHaveLength(0);
   });
 });

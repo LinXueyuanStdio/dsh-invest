@@ -201,6 +201,12 @@ export interface InvestWorkbenchOptions {
   readonly history?: InvestHistoryApi;
   /** 偏好对话框请求面；不传时自建一份（对话框宿主总有一条可用的入口）。 */
   readonly preferences?: InvestPreferencesApi;
+  /** 页面请求身份；由客户端入口注入。 */
+  readonly session?: {
+    withHeaders(headers?: Record<string, string>): Record<string, string>;
+    workspace(): string | undefined;
+    sessionId(): string | undefined;
+  };
 }
 
 /** 注册表的内容总览(命令面板、诊断、测试用)。 */
@@ -426,6 +432,7 @@ export function createInvestWorkbenchService(
 
   return {
     version: options.version ?? INVEST_SERVICE_VERSION,
+    ...(options.session === undefined ? {} : { session: options.session }),
     features: INVEST_FEATURES,
     data: options.data,
     ...(options.quotes === undefined ? {} : { quotes: options.quotes }),

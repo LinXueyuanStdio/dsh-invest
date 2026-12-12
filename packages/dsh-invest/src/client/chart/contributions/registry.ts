@@ -16,6 +16,7 @@ import { normalizeContributionId } from '../../../shared/chart-contributions/ids
 import {
   CONTRIBUTION_KINDS,
   type ChartActionContribution,
+  type ChartAgentActionContribution,
   type ChartAttachmentContribution,
   type ChartContributionRegistry,
   type ChartDefaultEngineContribution,
@@ -103,6 +104,7 @@ export function createContributionRegistry(warn: (message: string) => void): Con
     attachment: (c: ChartAttachmentContribution) => add('attachment', c),
     keybinding: (c: ChartKeybindingContribution) => add('keybinding', c),
     picker: (c: ChartPickerContribution) => add('picker', c),
+    agentAction: (c: ChartAgentActionContribution) => add('agentAction', c),
     list: (kind: ContributionKind) => tableOf(kind).list().map((entry) => entry.value),
     subscribe(listener: () => void) {
       const offs = [...tables.values()].map((table) => table.subscribe(listener));

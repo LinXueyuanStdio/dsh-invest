@@ -90,7 +90,7 @@ import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
 import type { HostProviderLike } from './contributions/market.ts';
-import type { ContributionBar, ContributionPointer, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
+import type { ChartApi, ContributionBar, ContributionPointer, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import { createMarksApi } from './contributions/marks.ts';
 import { createNativeIndicatorsApi, type NativeChartLike } from './indicators-port.ts';
 import { createChartDialog } from './chart-dialog.ts';
@@ -1182,6 +1182,8 @@ export function createVelaController(
       };
   }
 
+  let currentAgentApi: (() => ChartApi) | undefined;
+
   const controller: ChartController = {
     mount(element) {
       // 先判已销毁:destroy 会把 mounted 复位,只判 mounted 会让"销毁后再挂载"静默
@@ -1566,6 +1568,7 @@ export function createVelaController(
           }
         }
       };
+      currentAgentApi = () => buildApi('dsh-invest:agent', workspace!.context());
       const bootContributions = (): (() => void) => startChartContributions({
         seams: {
           ...velaSeams,
@@ -2351,6 +2354,10 @@ export function createVelaController(
 
     activeCellId() {
       return cell?.id ?? null;
+    },
+
+    agentApi() {
+      return currentAgentApi?.();
     },
 
     async addStudy(study) {

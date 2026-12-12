@@ -14,6 +14,9 @@ import type {
   InvestWorkbenchServiceLike,
 } from 'dsh-invest/client/service';
 import { openIndicatorPicker } from './picker/open.ts';
+import { configureIndicatorSession } from './picker/library.ts';
+import { indicatorChartActions } from './actions.ts';
+import { setIndicatorCacheWorkspace } from './picker/cache.ts';
 import { ensureStyles } from './styles.ts';
 
 /** Cordis 插件名。 */
@@ -47,6 +50,10 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['invest'], (injected) => {
     const invest = injected.get('invest') as InvestWorkbenchServiceLike | undefined;
     if (invest?.chart === undefined) return;
+    if (invest.session !== undefined) {
+      configureIndicatorSession(() => invest.session!.withHeaders());
+      setIndicatorCacheWorkspace(invest.session!.workspace());
+    }
     const chart = invest.chart;
     const action: ChartActionContribution = {
       id: 'dsh-invest-indicator:picker',
@@ -78,6 +85,7 @@ export function apply(ctx: ClientCtx): void {
       chart.picker(picker),
       chart.action(action),
       chart.keybinding(keybinding),
+      ...indicatorChartActions().map((contribution) => chart.agentAction(contribution)),
     ];
     return () => {
       for (let index = offs.length - 1; index >= 0; index -= 1) offs[index]!();

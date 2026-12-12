@@ -10,7 +10,7 @@ export type IndicatorTab = 'onChart' | 'popular' | 'mine' | 'favorites' | 'all';
 export type IndicatorSort = 'default' | 'title' | 'updated';
 
 /** 来源归属。 */
-export type PickerSourceKind = 'native' | 'official' | 'thirdparty';
+export type PickerSourceKind = 'native' | 'official' | 'thirdparty' | 'my';
 
 /** 一个 native 目录条目（已经补上 family / 主副图）。 */
 export interface NativeEntry {
@@ -30,7 +30,7 @@ export interface NativeEntry {
 /** 一条指标库脚本。 */
 export interface LibraryEntry {
   readonly kind: 'script';
-  readonly source: 'official' | 'thirdparty';
+  readonly source: 'official' | 'thirdparty' | 'my';
   readonly id: string;
   readonly sourceId: string;
   readonly sourceSlug: string;
@@ -48,6 +48,7 @@ export interface LibraryEntry {
   readonly version: string;
   readonly sourceHash: string;
   readonly updatedAt: string;
+  readonly favorite?: boolean;
   readonly plots: readonly LibraryPlot[];
   readonly presentCount: number;
 }

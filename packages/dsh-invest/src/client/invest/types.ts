@@ -282,6 +282,12 @@ export interface InstrumentOpenTarget {
 export interface InvestWorkbenchServiceLike {
   /** 版本(诊断用;能力探测请用 `features`)。 */
   readonly version: string;
+  /** 当前页面的请求身份；子插件发宿主请求时带上工作区与会话头。 */
+  readonly session?: {
+    withHeaders(headers?: Record<string, string>): Record<string, string>;
+    workspace(): string | undefined;
+    sessionId(): string | undefined;
+  };
   /**
    * 图表 provider 的注册面。
    *
