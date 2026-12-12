@@ -114,6 +114,12 @@ test.describe('US 指标选择器', () => {
     await expect(source).toContainText(/官方指标库|Official indicators/);
     await expect(source).toContainText(/第三方 Pine|Third-party Pine/);
     await page.screenshot({ path: testInfo.outputPath('indicator-sources.png'), fullPage: true });
+    await source.locator('[aria-label="检查更新"], [aria-label="Check for updates"]').first().click();
+    const preview = source.locator('.dsh-invest-source-preview');
+    await expect(preview).toBeVisible({ timeout: 20_000 });
+    await expect(preview).toContainText(/r1 → r1|r\d+ → r\d+/);
+    await page.screenshot({ path: testInfo.outputPath('indicator-source-preview.png'), fullPage: true });
+    await preview.locator('.dsh-invest-source-preview-head button').click();
 
     // 第三方源：用仓库里的 OpenMarket fixture 走一次「填地址 → 添加 → chip → 只看该源」。
     const openmarket = pathToFileURL(join(process.cwd(), 'docs', 'indicators', 'openmarket', 'index.json')).toString();
