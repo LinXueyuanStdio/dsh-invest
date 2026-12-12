@@ -915,6 +915,193 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   font-size: 10.5px;
 }
 
+.dsh-invest-indicator-detail-section {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-indicator-detail-section h4 {
+  margin: 0 0 6px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dsh-invest-indicator-detail-section .dsh-invest-indicator-desc {
+  margin: 0;
+}
+
+.dsh-invest-indicator-formula {
+  margin: 0;
+  padding: 9px 10px;
+  overflow: auto;
+  color: var(--dsw-alias-label-secondary, currentColor);
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.dsh-invest-indicator-params {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 7px;
+}
+
+.dsh-invest-indicator-param {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-indicator-param:first-child {
+  border-top: 0;
+}
+
+.dsh-invest-indicator-param > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11.5px;
+}
+
+.dsh-invest-indicator-param b {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-weight: 500;
+}
+
+.dsh-invest-indicator-param span {
+  color: var(--dsw-alias-label-secondary, currentColor);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+}
+
+.dsh-invest-indicator-param small {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.dsh-invest-indicator-guide {
+  padding-left: 17px;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, currentColor);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.dsh-invest-indicator-guide li + li {
+  margin-top: 4px;
+}
+
+.dsh-invest-indicator-guide.is-caution {
+  color: var(--dsw-alias-state-warn-primary, #b54708);
+}
+
+.dsh-invest-indicator-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dsh-invest-indicator-tags span {
+  padding: 3px 7px;
+  color: var(--dsw-alias-label-secondary, currentColor);
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
+  border-radius: 5px;
+  font-size: 10.5px;
+}
+
+.dsh-invest-indicator-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dsh-invest-indicator-related button {
+  padding: 3px 7px;
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-indicator-related button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
+}
+
+.dsh-invest-indicator-pine {
+  position: relative;
+  margin-top: 4px;
+}
+
+.dsh-invest-indicator-pine pre {
+  max-height: 320px;
+  margin: 0;
+  padding: 30px 12px 10px;
+  overflow: auto;
+  color: var(--dsw-alias-label-secondary, currentColor);
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+.dsh-invest-indicator-copy {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  z-index: 1;
+  padding: 2px 7px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-indicator-copy:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-indicator-pine .tok-comment {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-style: italic;
+}
+
+.dsh-invest-indicator-pine .tok-string {
+  color: var(--dsw-alias-state-success-primary, #12b76a);
+}
+
+.dsh-invest-indicator-pine .tok-number {
+  color: var(--dsw-alias-state-warn-primary, #b54708);
+}
+
+.dsh-invest-indicator-pine .tok-keyword {
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+  font-weight: 600;
+}
+
 .dsh-invest-indicator-footer {
   display: flex;
   flex: none;

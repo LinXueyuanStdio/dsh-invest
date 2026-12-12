@@ -23,7 +23,7 @@ import {
   refreshLibrarySources, removeLibrarySource,
   type LibraryPage, type LibrarySource, type LibrarySourceText,
 } from './library.ts';
-import { IndicatorPreview } from './preview.tsx';
+import { IndicatorDetails } from './details.tsx';
 import { SourceDialog, type SourceFormInput } from './source-dialog.tsx';
 import type {
   IndicatorFamily, IndicatorSort, IndicatorTab, LibraryEntry, NativeEntry, PickerEntry,
@@ -727,66 +727,34 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
           ) : null}
         </section>
 
-        <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}>
-          {tab === 'onChart' && selectedOnChart !== undefined ? (
-            <>
-              <div className="dsh-invest-indicator-detail-head">
-                <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><EntryIcon script={selectedOnChart.nativeType === undefined} /></span>
-                <span className="dsh-invest-indicator-heading">
-                  <span className="dsh-invest-indicator-detail-title">{selectedOnChart.title}</span>
-                  <span className="dsh-invest-indicator-detail-sub">{selectedOnChart.nativeType ?? t('indicatorPicker.source.script')}</span>
-                </span>
-              </div>
-              <p className="dsh-invest-indicator-desc">{selectedOnChart.nativeType === undefined ? t('indicatorPicker.source.script') : t('indicatorPicker.source.native')}</p>
-            </>
-          ) : selectedEntry !== undefined ? (
-            <>
-              <div className="dsh-invest-indicator-detail-head">
-                <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><EntryIcon script={selectedEntry.kind === 'script'} /></span>
-                <span className="dsh-invest-indicator-heading">
-                  <span className="dsh-invest-indicator-detail-title">{displayTitle(selectedEntry, api.locale)}</span>
-                  <span className="dsh-invest-indicator-detail-sub">{subOf(selectedEntry, t)}</span>
-                </span>
-                <button
-                  type="button"
-                  className="dsh-invest-indicator-favorite"
-                  aria-pressed={favoriteOf(selectedEntry)}
-                  aria-label={favoriteOf(selectedEntry) ? t('indicatorPicker.favorite.remove') : t('indicatorPicker.favorite.add')}
-                  onClick={() => { void toggleFavorite(selectedEntry); }}
-                >{favoriteOf(selectedEntry) ? '★' : '☆'}</button>
-              </div>
-              <div className="dsh-invest-indicator-badges">
-                <span className="dsh-invest-indicator-badge">{t(`indicatorPicker.family.${selectedEntry.family}`)}</span>
-                <span className="dsh-invest-indicator-badge">{selectedEntry.overlay ? t('indicatorPicker.placement.main') : t('indicatorPicker.placement.subchart')}</span>
-                <span className="dsh-invest-indicator-badge">{selectedEntry.kind === 'native' ? t('indicatorPicker.source.native') : t('indicatorPicker.meta.script')}</span>
-                {selectedEntry.kind === 'native' && selectedEntry.beta === true ? <span className="dsh-invest-indicator-badge">beta</span> : null}
-              </div>
-              <IndicatorPreview entry={selectedEntry} label={t('indicatorPicker.preview.sample')} />
-              {selectedEntry.kind === 'native' ? null : <p className="dsh-invest-indicator-desc">{selectedEntry.description}</p>}
-              {selectedEntry.kind === 'native' && !selectedEntry.supported ? <p className="dsh-invest-indicator-desc">{t('indicatorPicker.unsupported')}</p> : null}
-              {selectedEntry.kind === 'script' ? (
-                <>
-                  {selectedEntry.source === 'my' ? (
-                    <button type="button" className="dsh-invest-indicator-btn is-danger" onClick={() => { void removeMine(selectedEntry); }}>
-                      {t('indicatorPicker.delete')}
-                    </button>
-                  ) : null}
-                  <details className="dsh-invest-indicator-code" onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) void openSource(selectedEntry); }}>
-                    <summary><span>{t('indicatorPicker.code')}</span><span>⌄</span></summary>
-                    {sourceTextError === undefined ? null : <p className="dsh-invest-indicator-desc" role="alert">{t('indicatorPicker.failed.source')}</p>}
-                    {sourceText === undefined ? null : <pre>{sourceText.source}</pre>}
-                  </details>
-                  <div className="dsh-invest-indicator-attribution">
-                    {`${t('indicatorPicker.hash')} ${selectedEntry.sourceHash.slice(0, 12)}…`}
-                    {[selectedEntry.origin, selectedEntry.license].filter((one) => one !== undefined).length === 0
-                      ? ''
-                      : ` · ${[selectedEntry.origin, selectedEntry.license].filter((one) => one !== undefined).join(' · ')}`}
-                  </div>
-                </>
-              ) : null}
-            </>
-          ) : <div className="dsh-invest-indicator-empty">{t('indicatorPicker.select')}</div>}
-        </aside>
+        {tab === 'onChart' && selectedOnChart !== undefined ? (
+          <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}>
+            <div className="dsh-invest-indicator-detail-head">
+              <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><EntryIcon script={selectedOnChart.nativeType === undefined} /></span>
+              <span className="dsh-invest-indicator-heading">
+                <span className="dsh-invest-indicator-detail-title">{selectedOnChart.title}</span>
+                <span className="dsh-invest-indicator-detail-sub">{selectedOnChart.nativeType ?? t('indicatorPicker.source.script')}</span>
+              </span>
+            </div>
+            <p className="dsh-invest-indicator-desc">{selectedOnChart.nativeType === undefined ? t('indicatorPicker.source.script') : t('indicatorPicker.source.native')}</p>
+          </aside>
+        ) : selectedEntry !== undefined ? (
+          <IndicatorDetails
+            entry={selectedEntry}
+            t={t}
+            locale={api.locale}
+            relatedEntries={allEntries}
+            {...(sourceText === undefined ? {} : { sourceText: sourceText.source })}
+            {...(sourceTextError === undefined ? {} : { sourceTextError })}
+            onOpenSource={() => { if (selectedEntry.kind === 'script') void openSource(selectedEntry); }}
+            favorite={favoriteOf(selectedEntry)}
+            onFavorite={() => { void toggleFavorite(selectedEntry); }}
+            onSelectRelated={(entry) => setSelected(entry.id)}
+            {...(selectedEntry.kind === 'script' && selectedEntry.source === 'my'
+              ? { onDelete: () => { void removeMine(selectedEntry); } }
+              : {})}
+          />
+        ) : <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}><div className="dsh-invest-indicator-empty">{t('indicatorPicker.select')}</div></aside>}
       </div>
 
       <footer className="dsh-invest-indicator-footer">
