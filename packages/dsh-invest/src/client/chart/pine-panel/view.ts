@@ -445,7 +445,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const form = el('div', 'dsh-invest-pine-form');
     const formHead = el('div', 'dsh-invest-pine-form-head');
     formHead.append(el('span', 't', t('输入参数', 'Inputs')));
-    formHead.append(el('span', 'n', t(`${schema.length} 项`, `${schema.length} fields`)));
+    formHead.append(el('span', 'n', t(`${schema.length} 项`, `${schema.length} ${schema.length === 1 ? 'field' : 'fields'}`)));
     form.append(formHead);
     if (schema.length === 0) {
       form.append(el('div', 'dsh-invest-pine-empty', runPhase === 'preparing'
