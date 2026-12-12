@@ -31,8 +31,10 @@ export interface WatchlistCustomData {
   readonly kind: 'name' | 'spark' | 'section' | 'quote' | 'ai';
   /** 主文案(name / 分组标题)。 */
   readonly text: string;
-  /** 次文案(代码·市场 / 场所数)。 */
+  /** 次文案(名称格是代码 / 场所数)。 */
   readonly sub: string;
+  /** 名称格第二行的标签(交易所、交易类型、板块、交收)。 */
+  readonly chips?: readonly NameChip[];
   /** spark 的采样值。 */
   readonly values: readonly number[];
   /** 与 values 同长的均价线；缺省不画。 */
@@ -50,6 +52,15 @@ export interface WatchlistCustomData {
 /** Glide 的自定义 cell。 */
 export type WatchlistCustomCell = CustomCell<WatchlistCustomData>;
 
+/** 名称格第二行标签的配色键。 */
+export type NameChipTone = 'venue' | 'kind' | 'main' | 'chinext' | 'star' | 'bse' | 't0' | 't1';
+
+/** 名称格第二行的一枚标签。 */
+export interface NameChip {
+  readonly tone: NameChipTone;
+  readonly label: string;
+}
+
 /** 从 CSS 变量解析出来的调色板(canvas 不能用 var())。 */
 export interface WatchlistPalette {
   readonly up: string;
@@ -61,6 +72,8 @@ export interface WatchlistPalette {
   readonly headerBg: string;
   readonly accent: string;
   readonly emphasisBg: string;
+  /** 名称格标签的底色,按 {@link NameChipTone} 索引。 */
+  readonly tag: Readonly<Record<NameChipTone, string>>;
 }
 
 /**
@@ -119,6 +132,16 @@ export function paletteFrom(el: HTMLElement | null): WatchlistPalette {
     headerBg: readVar(el, '--wl-surface', '#171717'),
     accent: readVar(el, '--wl-accent', '#4d6bfe'),
     emphasisBg: readVar(el, '--wl-bg-hover', 'rgba(128,128,128,0.10)'),
+    tag: {
+      venue: readVar(el, '--wl-tag-venue', '#475569'),
+      kind: readVar(el, '--wl-tag-kind', '#5b6472'),
+      main: readVar(el, '--wl-tag-main', '#3b63d9'),
+      chinext: readVar(el, '--wl-tag-chinext', '#a8620a'),
+      star: readVar(el, '--wl-tag-star', '#7a4bd0'),
+      bse: readVar(el, '--wl-tag-bse', '#0f8276'),
+      t0: readVar(el, '--wl-tag-t0', '#0b7a53'),
+      t1: readVar(el, '--wl-tag-t1', '#6b7280'),
+    },
   };
 }
 
@@ -132,7 +155,15 @@ export function samePalette(a: WatchlistPalette, b: WatchlistPalette): boolean {
     && a.surface === b.surface
     && a.headerBg === b.headerBg
     && a.accent === b.accent
-    && a.emphasisBg === b.emphasisBg;
+    && a.emphasisBg === b.emphasisBg
+    && a.tag.venue === b.tag.venue
+    && a.tag.kind === b.tag.kind
+    && a.tag.main === b.tag.main
+    && a.tag.chinext === b.tag.chinext
+    && a.tag.star === b.tag.star
+    && a.tag.bse === b.tag.bse
+    && a.tag.t0 === b.tag.t0
+    && a.tag.t1 === b.tag.t1;
 }
 
 /**
@@ -229,14 +260,14 @@ export function cellOf(
   }
   if (kind === 'name') {
     const raw = typeof value === 'string' ? value : '';
-    const [name = '', code = '', market = '', , , tradeType = '', tags = ''] = raw.split('\u0000');
+    const [name = '', code = '', market = '', , , tradeType = '', tagField = ''] = raw.split('\u0000');
     /*
      * provider 给加密货币的 description 是 `spot:BTC/USDT` 这种带交易类型的写法,
      * 直接当标题既冗长又抢了代码的位置。主标题永远用 code,交易类型(现货/期货)
-     * 退到副行,与市场拼成「现货 · BINANCE」。
+     * 与市场都做成第二行的标签。
      *
-     * 股票的 ticker 只是代码,标题用目录里的真名(A 股源只认 ticker),副行才是
-     * 「代码 · 市场」;A 股的板块与交收(第七段)接在同一行末尾。
+     * 股票的 ticker 只是代码,标题用目录里的真名(A 股源只认 ticker),第二行是
+     * 代码 + 交易所标签;A 股的板块与交收(第七段)再接在后面。
      */
     const prefix = /^(spot|futures|swap|margin)[:：]/i.exec(name);
     /*
@@ -253,15 +284,30 @@ export function cellOf(
     const primary = crypto
       ? cleanCode
       : name !== '' && name !== code ? name : code;
-    const second = (crypto
-      ? [kindLabel, market]
-      : [cleanCode, market]).concat(tags).filter((one) => one !== '').join(' · ');
+    /*
+     * 第七段是 `tone:label,tone:label`:色调由造表时的代码段给出,文案已经按当前
+     * 语言取好。行情没到时也要画,所以这里不读 quote。
+     */
+    const chips: NameChip[] = [];
+    if (crypto) {
+      if (kindLabel !== '') chips.push({ tone: 'kind', label: kindLabel });
+      if (market !== '') chips.push({ tone: 'venue', label: market });
+    } else {
+      if (market !== '') chips.push({ tone: 'venue', label: market });
+      for (const entry of tagField.split(',')) {
+        const cut = entry.indexOf(':');
+        if (cut <= 0) continue;
+        chips.push({ tone: entry.slice(0, cut) as NameChipTone, label: entry.slice(cut + 1) });
+      }
+    }
+    const second = crypto ? '' : cleanCode;
+    const spoken = [primary, second, ...chips.map((chip) => chip.label)].filter((one) => one !== '').join(' ');
     return {
       kind: GridCellKind.Custom,
       allowOverlay: false,
-      data: { kind: 'name', text: primary, sub: second, values: [], up: true },
-      // 读屏与复制读的是这一行:两行都带上,代码/市场/标签才不会被跳过。
-      copyData: second === '' ? primary : `${primary} ${second}`,
+      data: { kind: 'name', text: primary, sub: second, chips, values: [], up: true },
+      // 读屏与复制读的是这一行:两行都带上,代码、交易所与标签才不会被跳过。
+      copyData: spoken,
     } satisfies WatchlistCustomCell;
   }
   if (kind === 'spark') {
@@ -378,13 +424,44 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number):
   return low <= 0 ? dots : text.slice(0, low).trimEnd() + dots;
 }
 
-/** 名字列:两行(name + 代码/市场/标签)。 */
+/** 名称格第二行标签的尺寸(紧凑:9px 字、12px 高)。 */
+const CHIP_HEIGHT = 12;
+const CHIP_RADIUS = 3;
+const CHIP_PAD_X = 3;
+const CHIP_GAP = 3;
+const CODE_GAP = 4;
+
+/** 圆角矩形路径(canvas 的 roundRect 在旧内核里未必有)。 */
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): void {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
+}
+
+/** 一色标签的底色(canvas 读不到 CSS 变量,颜色由调用方从 theme 上带进来)。 */
+function chipColour(theme: unknown, tone: NameChipTone): string {
+  const tones = (theme as { watchlistTag?: Partial<Record<NameChipTone, string>> }).watchlistTag;
+  return tones?.[tone] ?? '#5b6472';
+}
+
+/** 名字列:两行(名称 + 代码与实心标签)。 */
 export const nameRenderer: CustomRenderer<WatchlistCustomCell> = {
   kind: GridCellKind.Custom,
   isMatch: (cell): cell is WatchlistCustomCell => (cell.data as WatchlistCustomData)?.kind === 'name',
   draw: (args, cell) => {
     const { ctx, rect, theme } = args;
-    const { text, sub } = cell.data;
+    const { text, sub, chips = [] } = cell.data;
     const pad = 8;
     const x = rect.x + pad;
     const w = Math.max(0, rect.width - pad * 2);
@@ -396,14 +473,56 @@ export const nameRenderer: CustomRenderer<WatchlistCustomCell> = {
     ctx.font = '500 12px ' + theme.fontFamily;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    const one = sub === '' ? rect.y + rect.height / 2 : rect.y + rect.height / 2 - 7;
+    const center = rect.y + rect.height / 2;
+    const two = sub !== '' || chips.length > 0;
     const title = fitText(ctx, text, w);
-    if (title !== '') ctx.fillText(title, x, one);
+    if (title !== '') ctx.fillText(title, x, two ? center - 7 : center);
+
+    const lineY = center + 7;
+    let cursor = x;
+    const measurable = typeof ctx.measureText === 'function';
+    if (!measurable) {
+      // 测试替身没有 measureText:退回一行纯文本,不让标签画成重叠的方块。
+      const plain = [sub, ...chips.map((chip) => chip.label)].filter((one) => one !== '').join(' ');
+      if (plain !== '') {
+        ctx.fillStyle = theme.textLight;
+        ctx.font = '10px ' + theme.fontFamily;
+        ctx.fillText(plain, x, lineY);
+      }
+      ctx.restore();
+      return;
+    }
     if (sub !== '') {
       ctx.fillStyle = theme.textLight;
       ctx.font = '10px ' + theme.fontFamily;
-      const second = fitText(ctx, sub, w);
-      if (second !== '') ctx.fillText(second, x, rect.y + rect.height / 2 + 7);
+      const code = fitText(ctx, sub, w);
+      if (code !== '') {
+        ctx.fillText(code, cursor, lineY);
+        cursor += ctx.measureText(code).width + CODE_GAP;
+      }
+    }
+    ctx.font = '500 9px ' + theme.fontFamily;
+    for (const chip of chips) {
+      const labelWidth = ctx.measureText(chip.label).width;
+      const chipWidth = Math.ceil(labelWidth) + CHIP_PAD_X * 2;
+      if (cursor + chipWidth > x + w) {
+        // 放不下就整体省略,不切半枚标签。
+        ctx.fillStyle = theme.textLight;
+        ctx.font = '9px ' + theme.fontFamily;
+        ctx.fillText('…', cursor, lineY);
+        break;
+      }
+      ctx.beginPath();
+      roundRectPath(ctx, cursor, lineY - CHIP_HEIGHT / 2, chipWidth, CHIP_HEIGHT, CHIP_RADIUS);
+      ctx.fillStyle = chipColour(theme, chip.tone);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.38)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '500 9px ' + theme.fontFamily;
+      ctx.fillText(chip.label, cursor + CHIP_PAD_X, lineY);
+      cursor += chipWidth + CHIP_GAP;
     }
     ctx.restore();
     void drawTextCell;
@@ -566,8 +685,8 @@ export const aiRenderer: CustomRenderer<WatchlistCustomCell> = {
 export const watchlistRenderers = [nameRenderer, sparkRenderer, sectionRenderer, quoteRenderer, aiRenderer];
 
 /** 画单元格时取色(custom cell 不带 theme 字段,靠这个映射)。 */
-export function paletteTheme(palette: WatchlistPalette): Record<string, string> {
-  return { watchlistUp: palette.up, watchlistDown: palette.down };
+export function paletteTheme(palette: WatchlistPalette): Record<string, unknown> {
+  return { watchlistUp: palette.up, watchlistDown: palette.down, watchlistTag: palette.tag };
 }
 
 /**

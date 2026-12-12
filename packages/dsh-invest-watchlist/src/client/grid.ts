@@ -827,25 +827,26 @@ function maxPctMagnitude(rows: readonly GridRow[], quotes: ReadonlyMap<string, W
 }
 
 /**
- * 名称格第七段:A 股的板块与交收标签(渲染时接在第二行末尾)。
+ * 名称格第七段:A 股板块与交收标签的色调与文案(`tone:label,tone:label`)。
  *
- * 已经按当前语言取好文案 —— 数据表里的字符串不随语言切换重建,所以只能在造表时
- * 用当时的 `t` 求值。非 A 股返回空串,那一行就不带第七段。
+ * 色调就是 `AshareTags` 的键,渲染格按它取标签底色;文案已经按当前语言取好 ——
+ * 数据表里的字符串不随语言切换重建,只能在造表时用当时的 `t` 求值。
+ * 非 A 股返回空串,那一行就不带第七段。
  * @param item - 自选行。
  * @param name - 显示名(深市 159 段靠它判 ETF 的交收)。
  * @param t - 翻译。
- * @returns 以 ` · ` 连接的标签文本。
+ * @returns 逗号分隔的 `tone:label`;没有标签时是空串。
  */
-function tagsTextOf(item: WatchlistItem, name: string, t: Translate): string {
+function tagsFieldOf(item: WatchlistItem, name: string, t: Translate): string {
   const tags: AshareTags = ashareTagsOf({
     ticker: item.ticker,
     name,
     ...(item.family === undefined ? {} : { family: item.family }),
   });
-  const labels: string[] = [];
-  if (tags.board !== undefined) labels.push(t(`tag.board.${tags.board}`));
-  if (tags.settle !== undefined) labels.push(t(`tag.settle.${tags.settle}`));
-  return labels.join(' · ');
+  const parts: string[] = [];
+  if (tags.board !== undefined) parts.push(`${tags.board}:${t(`tag.board.${tags.board}`)}`);
+  if (tags.settle !== undefined) parts.push(`${tags.settle}:${t(`tag.settle.${tags.settle}`)}`);
+  return parts.join(',');
 }
 
 /**
@@ -937,7 +938,7 @@ export function buildGridPayload(
          * 第七段是 A 股标签(板块 + 交收)。段位是固定的,所以前面的段缺席时要先
          * 补齐 —— 否则标签会顶到第五/第六段,被当成场所数或交易类型。
          */
-        const tags = tagsTextOf(item, display.name, t);
+        const tags = tagsFieldOf(item, display.name, t);
         if (tags !== '') {
           while (fields.length < 6) fields.push('');
           fields.push(tags);

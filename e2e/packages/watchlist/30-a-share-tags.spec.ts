@@ -2,7 +2,7 @@
  * 用户故事 30：自选第一列第二行末尾的 A 股标签。
  *
  * 行为轨迹：打开自选 → 写入主板/创业板/科创板/场内 ETF/加密货币五条
- * → 第二行读到「代码 · 市场 · 板块 · T+1」。
+ * → 第二行看到代码与实心标签（交易所 / 板块 / 交收）。
  *
  * 标签由条目自己的 ticker 判定，不依赖行情是否到达，所以这条故事不挂行情替身，
  * 也不联网：它只回答「五种标的分别带哪些标签」。
@@ -40,16 +40,24 @@ test.describe('US-30 自选第一列的 A 股标签', () => {
     };
 
     const main = await textOf(/贵州茅台/);
-    expect(main).toContain('600519 · TENCENT · 主板 · T+1');
+    expect(main).toContain('600519');
+    expect(main).toContain('TENCENT');
+    expect(main).toContain('主板');
+    expect(main).toContain('T+1');
 
     const chinext = await textOf(/宁德时代/);
-    expect(chinext).toContain('300750 · TENCENT · 创业板 · T+1');
+    expect(chinext).toContain('300750');
+    expect(chinext).toContain('创业板');
+    expect(chinext).toContain('T+1');
 
     const star = await textOf(/中芯国际/);
-    expect(star).toContain('688981 · TENCENT · 科创板 · T+1');
+    expect(star).toContain('688981');
+    expect(star).toContain('科创板');
+    expect(star).toContain('T+1');
 
     const etf = await textOf(/沪深300ETF/);
-    expect(etf).toContain('510300 · SSE · T+1');
+    expect(etf).toContain('510300');
+    expect(etf).toContain('T+1');
     expect(etf).not.toMatch(/主板|创业板|科创板/);
 
     const crypto = await textOf(/Bitcoin/);

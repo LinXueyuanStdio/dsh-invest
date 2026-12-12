@@ -59,6 +59,15 @@ const CSS = `
   --wl-accent-strong: #3b6fe0;
   --wl-live: var(--dsw-alias-state-success-primary, #0ecb81);
   --wl-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
+  /* 名称格第二行的标签底色:实心填充 + 白字,所以不跟随浅色/深色主题。 */
+  --wl-tag-venue: #475569;
+  --wl-tag-kind: #5b6472;
+  --wl-tag-main: #3b63d9;
+  --wl-tag-chinext: #a8620a;
+  --wl-tag-star: #7a4bd0;
+  --wl-tag-bse: #0f8276;
+  --wl-tag-t0: #0b7a53;
+  --wl-tag-t1: #6b7280;
 }
 
 .dsh-invest-watchlist-chunk {

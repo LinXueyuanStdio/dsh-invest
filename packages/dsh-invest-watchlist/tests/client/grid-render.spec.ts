@@ -32,20 +32,21 @@ describe('cellOf', () => {
     expect((plain as unknown as { data: { xs?: unknown } }).data.xs).toBeUndefined();
   });
 
-  it('股票名称做标题,代码与市场退到副行', () => {
+  it('股票名称做标题,代码与交易所标签退到副行', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), '贵州茅台\u0000600519\u0000SH\u0000实时', 0, false, palette, undefined);
     expect(cell.kind).toBe('custom');
     expect((cell as unknown as { data: unknown }).data).toMatchObject({
       kind: 'name',
       text: '贵州茅台',
-      sub: '600519 · SH',
+      sub: '600519',
+      chips: [{ tone: 'venue', label: 'SH' }],
     });
   });
 
-  it('第七段的 A 股标签接在副行末尾', () => {
+  it('第七段的板块与交收做成带色调的标签', () => {
     const cell = cellOf(
       column('dsh-invest-watchlist:name'),
-      '贵州茅台\u0000600519\u0000TENCENT\u0000实时\u0000\u0000\u0000主板 · T+1',
+      '贵州茅台\u0000600519\u0000TENCENT\u0000实时\u0000\u0000\u0000main:主板,t1:T+1',
       0,
       false,
       palette,
@@ -54,8 +55,14 @@ describe('cellOf', () => {
     expect((cell as unknown as { data: unknown }).data).toMatchObject({
       kind: 'name',
       text: '贵州茅台',
-      sub: '600519 · TENCENT · 主板 · T+1',
+      sub: '600519',
+      chips: [
+        { tone: 'venue', label: 'TENCENT' },
+        { tone: 'main', label: '主板' },
+        { tone: 't1', label: 'T+1' },
+      ],
     });
+    expect((cell as unknown as { copyData: string }).copyData).toBe('贵州茅台 600519 TENCENT 主板 T+1');
   });
 
   it('A 股的 stock 市场段不把标题换成代码', () => {
@@ -70,16 +77,21 @@ describe('cellOf', () => {
     expect((cell as unknown as { data: unknown }).data).toMatchObject({
       kind: 'name',
       text: '贵州茅台',
-      sub: '600519 · TENCENT',
+      sub: '600519',
+      chips: [{ tone: 'venue', label: 'TENCENT' }],
     });
   });
 
-  it('加密货币用代码做标题,交易类型与市场做副行(旧形态带 spot: 前缀)', () => {
+  it('加密货币用代码做标题,交易类型与市场都是标签(旧形态带 spot: 前缀)', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), 'spot:BTC/USDT\u0000BTC/USDT\u0000BINANCE\u0000live', 0, false, palette, undefined);
     expect((cell as unknown as { data: unknown }).data).toMatchObject({
       kind: 'name',
       text: 'BTC/USDT',
-      sub: '现货 · BINANCE',
+      sub: '',
+      chips: [
+        { tone: 'kind', label: '现货' },
+        { tone: 'venue', label: 'BINANCE' },
+      ],
     });
   });
 
@@ -119,7 +131,11 @@ describe('cellOf', () => {
     expect((cell as unknown as { data: unknown }).data).toMatchObject({
       kind: 'name',
       text: 'BTC/USDT',
-      sub: '现货 · BINANCE',
+      sub: '',
+      chips: [
+        { tone: 'kind', label: '现货' },
+        { tone: 'venue', label: 'BINANCE' },
+      ],
     });
   });
 

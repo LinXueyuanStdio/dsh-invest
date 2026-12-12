@@ -724,7 +724,7 @@ describe('buildGridPayload', () => {
       NOW,
     );
     expect(payload.data['name']?.[0]).toBe(
-      '贵州茅台\u0000600519\u0000TENCENT\u0000live\u0000stock\u0000\u0000tag.board.main · tag.settle.t1',
+      '贵州茅台\u0000600519\u0000TENCENT\u0000live\u0000stock\u0000\u0000main:tag.board.main,t1:tag.settle.t1',
     );
   });
 
@@ -740,7 +740,7 @@ describe('buildGridPayload', () => {
       NOW,
     );
     expect(etfPayload.data['name']?.[0]).toBe(
-      '沪深300ETF\u0000510300\u0000SSE\u0000live\u0000\u0000\u0000tag.settle.t1',
+      '沪深300ETF\u0000510300\u0000SSE\u0000live\u0000\u0000\u0000t1:tag.settle.t1',
     );
 
     const crypto: WatchlistItem = { ...item(0), ticker: 'BTC/USDT', family: 'spot', market: 'spot' };

@@ -44,7 +44,7 @@ import {
   type PayloadColumn,
 } from '../grid.ts';
 import type { Translate } from '../i18n.ts';
-import { cellOf, paletteFrom, samePalette, watchlistRenderers, type WatchlistPalette } from '../grid-render.ts';
+import { cellOf, paletteFrom, paletteTheme, samePalette, watchlistRenderers, type WatchlistPalette } from '../grid-render.ts';
 import { readTablePrefs, writeTablePrefs } from '../table-prefs.ts';
 import type { AiCellLine, AiColumnState, AiHeaderInfo } from '../ai-columns.ts';
 import { observeThemeChange } from '../theme-observer.ts';
@@ -605,9 +605,8 @@ export function GridTable(props: GridTableProps): ReactElement {
   const fullTheme = useMemo(() => ({
     ...getDefaultTheme(),
     ...theme,
-    // canvas 渲染器(spark/涨跌)从 theme 上取这一对,跟着 palette(即 colorScheme)。
-    watchlistUp: palette.up,
-    watchlistDown: palette.down,
+    // canvas 渲染器(spark/涨跌/名称标签)从 theme 上取色,跟着 palette(即 colorScheme)。
+    ...paletteTheme(palette),
   } as Theme), [theme, palette]);
 
   /*
