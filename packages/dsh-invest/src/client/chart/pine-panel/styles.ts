@@ -345,7 +345,9 @@ export const PINE_PANEL_CSS = `
   cursor: pointer;
   box-sizing: border-box;
 }
-.dsh-invest-pine-dtab svg { width: 11px; height: 11px; flex: none; }
+.dsh-invest-pine-dtab .icon { display: inline-flex; align-items: center; justify-content: center; width: 11px; height: 11px; flex: none; }
+.dsh-invest-pine-dtab .label { display: inline-flex; align-items: center; line-height: 1; }
+.dsh-invest-pine-dtab svg { display: block; width: 11px; height: 11px; flex: none; }
 .dsh-invest-pine-dtab:hover:not(.is-active) {
   background: color-mix(in srgb, var(--dsh-pine-ink) 5%, transparent);
   color: var(--dsh-pine-ink-2);

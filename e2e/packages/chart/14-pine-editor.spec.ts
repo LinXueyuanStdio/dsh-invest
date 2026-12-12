@@ -144,6 +144,13 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panel.getByTestId('pine-drawer-head').locator('.dsh-invest-pine-dtab svg')).toHaveCount(3);
     for (const tab of await panel.locator('.dsh-invest-pine-dtab').all()) {
       await expect(tab.locator('svg')).toHaveCount(1);
+      const iconBox = await tab.locator('.icon').boundingBox();
+      const labelBox = await tab.locator('.label').boundingBox();
+      expect(iconBox).not.toBeNull();
+      expect(labelBox).not.toBeNull();
+      const iconCenter = iconBox!.y + iconBox!.height / 2;
+      const labelCenter = labelBox!.y + labelBox!.height / 2;
+      expect(Math.abs(iconCenter - labelCenter)).toBeLessThan(1);
     }
     const topRunLabel = await panel.getByTestId('pine-run-top').innerText();
     const bottomRunLabel = await panel.getByTestId('pine-run').innerText();
