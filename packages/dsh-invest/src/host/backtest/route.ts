@@ -62,12 +62,16 @@ function bound(value: unknown, path: string): number | undefined | Error {
   return value;
 }
 
-/** `YYYYMMDD-HHmmss`,UTC。 */
+/**
+ * `YYYYMMDD-HHmmssSSS`,UTC。
+ *
+ * 带毫秒:同一秒里连点两次「运行回测」会撞同一个目录,第二次把第一次的结果覆盖掉。
+ */
 function stampOf(ms: number): string {
   const at = new Date(ms);
-  const pad = (value: number): string => String(value).padStart(2, '0');
+  const pad = (value: number, size = 2): string => String(value).padStart(size, '0');
   return `${at.getUTCFullYear()}${pad(at.getUTCMonth() + 1)}${pad(at.getUTCDate())}`
-    + `-${pad(at.getUTCHours())}${pad(at.getUTCMinutes())}${pad(at.getUTCSeconds())}`;
+    + `-${pad(at.getUTCHours())}${pad(at.getUTCMinutes())}${pad(at.getUTCSeconds())}${pad(at.getUTCMilliseconds(), 3)}`;
 }
 
 /** 周期作为文件名时要避开路径分隔符。 */

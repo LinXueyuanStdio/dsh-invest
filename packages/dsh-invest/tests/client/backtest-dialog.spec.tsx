@@ -123,6 +123,8 @@ function open(options: {
     slug: 'main',
     t,
     locale: 'zh',
+    instrument: { venue: 'BINANCE', ticker: 'BTCUSDT' },
+    timeframe: '60',
     studies: options.studies ?? [strategyStudy()],
     readDocument,
     api,
@@ -158,10 +160,11 @@ describe('ChartBacktestDialog', () => {
     expect(api.run).toHaveBeenCalledWith({ slug: 'main', study: 's1', from: expect.any(Number), to: expect.any(Number) });
     expect(api.read).toHaveBeenCalledWith('main', 'run-1');
     const metrics = document.body.querySelector('[data-testid="backtest-metrics"]');
-    expect(metrics?.textContent).toContain(DICT_ZH['chart.backtest.metric.finalEquity']);
-    expect(metrics?.textContent).toContain('100,000.00');
+    expect(metrics?.textContent).toContain(DICT_ZH['chart.backtest.metric.maxDrawdown']);
+    expect(document.body.textContent).toContain(DICT_ZH['chart.backtest.metric.finalEquity']);
+    expect(document.body.textContent).toContain('100,000.00');
     expect(document.body.textContent).toContain(DICT_ZH['chart.backtest.history']);
-    expect(document.body.textContent).toContain('main-20261212-000000');
+    expect(document.body.textContent).toContain('2023-11-14 – 2023-11-15');
     expect(document.body.textContent).toContain('1.00%');
   });
 

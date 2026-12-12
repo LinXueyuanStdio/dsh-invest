@@ -2108,6 +2108,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           slug={props.slug}
           t={t}
           locale={resolvedLocaleOf(pageLocale)}
+          instrument={documentState.instrument}
+          timeframe={documentState.timeframe}
           studies={controllerRef.current?.getState().studies ?? []}
           readDocument={async () => {
             const shell = getShell();

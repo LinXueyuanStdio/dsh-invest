@@ -146,7 +146,7 @@ describe('POST /charts/:slug/backtests', () => {
     expect(reply.status).toBe(200);
     const body = reply.body as { name: string; mode: string; metrics: Record<string, number>; reportAppended: boolean };
     expect(body.mode).toBe('strategy');
-    expect(body.name).toBe('main-20231115-081320');
+    expect(body.name).toBe('main-20231115-081320000');
     expect(body.reportAppended).toBe(true);
     expect(body.metrics['trades']).toBe(1);
 

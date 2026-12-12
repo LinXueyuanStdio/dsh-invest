@@ -1,9 +1,8 @@
 /**
  * 用户故事：在真实图表页把一段 `strategy()` 脚本当成指标加到图上，打开回测对话框，
- * 跑一次，看到指标、净值曲线与历史运行。
+ * 跑两次、切历史、切深色与窄屏，看到指标、净值曲线与历史运行。
  *
- * 这条故事回答单元测试回答不了的问题：宿主路由真的注册了、行情真的取到了、
- * Pine 引擎真的按策略账本结算了、结果真的回到页面上。
+ * 第二条故事回答空状态：新图上没有策略指标时，对话框说明去哪里加，运行按钮不可点。
  *
  * @module e2e/packages/chart/backtest
  */
@@ -38,8 +37,13 @@ const STRATEGY = [
   '    strategy.close("L")',
 ].join('\n');
 
+/** 对话框（portal 到 body）。 */
+function dialogOf(page: Page): Locator {
+  return page.locator('[role="dialog"][aria-label="回测"], [role="dialog"][aria-label="Backtest"]');
+}
+
 test.describe('US 图表页回测', () => {
-  test('加一条策略指标，跑一次回测并看到结果', async ({ page }, testInfo) => {
+  test('加一条策略指标，跑两次、切历史、深色与窄屏', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     const bars = page.waitForResponse((response) => isBarsUrl(response.url()), { timeout: 45_000 }).catch(() => undefined);
@@ -55,20 +59,66 @@ test.describe('US 图表页回测', () => {
     await expect(panel.getByTestId('pine-picker')).toContainText('E2E Backtest', { timeout: 20_000 });
 
     await page.locator('[data-action-id="dsh-invest.backtest"]').first().click();
-    const dialog = page.locator('[role="dialog"][aria-label="回测"], [role="dialog"][aria-label="Backtest"]');
+    const dialog = dialogOf(page);
     await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog).toContainText(/E2E Backtest/);
 
     // 清空日期 = 取最近 1000 根，避开测试数据只覆盖一段时间的情况。
-    const dates = dialog.locator('input[type="date"]');
-    await dates.nth(0).fill('');
-    await dates.nth(1).fill('');
+    await dialog.getByTestId('backtest-from').fill('');
+    await dialog.getByTestId('backtest-to').fill('');
     const run = dialog.getByRole('button', { name: /运行回测|Run backtest/ });
     await expect(run).toBeEnabled({ timeout: 10_000 });
     await run.click();
 
     await expect(dialog.getByTestId('backtest-metrics')).toBeVisible({ timeout: 90_000 });
     await expect(dialog.getByTestId('backtest-equity')).toBeVisible();
-    await expect(dialog.locator('.dsh-invest-backtest-run').first()).toBeVisible({ timeout: 20_000 });
-    await page.screenshot({ path: testInfo.outputPath('backtest-result.png'), fullPage: true });
+    await expect(dialog.getByTestId('backtest-return')).toContainText(/%/);
+    await expect(dialog).toContainText(/最大回撤|Max drawdown/);
+    await expect(dialog).toContainText(/夏普|Sharpe/);
+    const historyRows = dialog.locator('.dsh-invest-backtest-run-row');
+    await expect(historyRows).toHaveCount(1);
+
+    // 再跑一次：历史出现两条，点旧的那条仍能读回明细。
+    await run.click();
+    await expect(historyRows).toHaveCount(2, { timeout: 90_000 });
+    await historyRows.nth(1).click();
+    await expect(dialog.getByTestId('backtest-return')).toContainText(/%/);
+    await page.screenshot({ path: testInfo.outputPath('backtest-result.png') });
+
+    // 深色：走宿主的系统主题（偏好是 system 时跟随 prefers-color-scheme），
+    // 这样 html 的 color-scheme 与令牌一起切，原生日期控件也不会停在浅色。
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(true);
+    const darkBackground = await dialog.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(darkBackground).not.toBe('rgb(255, 255, 255)');
+    const dateBackground = await dialog.getByTestId('backtest-from')
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(dateBackground).not.toBe('rgb(255, 255, 255)');
+    await page.screenshot({ path: testInfo.outputPath('backtest-result-dark.png') });
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    // 窄屏：单列排布后运行按钮仍在视口里。
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(dialog).toBeVisible();
+    await expect(run).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('backtest-result-narrow.png') });
+  });
+
+  test('新图上没有策略指标时说明去哪里加，运行不可点', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openChartTabs(page);
+    await page.locator('.dsh-invest-chart-tabs-new').click();
+    await expect(page.locator('[data-chart-state="ready"]').first()).toBeVisible({ timeout: 45_000 });
+
+    await page.locator('[data-action-id="dsh-invest.backtest"]').first().click();
+    const dialog = dialogOf(page);
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    // 宿主弹窗有淡入动画：等它稳定再截图，否则卡片是半透明的，底下的图表会透出来。
+    await expect.poll(() => dialog.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
+    await expect(dialog).toContainText(/图上还没有带 strategy\(\) 声明的 Pine 脚本|No Pine script with a strategy\(\) declaration/);
+    await expect(dialog.getByRole('button', { name: /运行回测|Run backtest/ })).toBeDisabled();
+    await expect(dialog).toContainText(/还没有回测结果|No run yet/);
+    await page.screenshot({ path: testInfo.outputPath('backtest-empty.png') });
   });
 });
