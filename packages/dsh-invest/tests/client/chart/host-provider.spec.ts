@@ -10,7 +10,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createHostProvider,
+  hostVenueSupportsExecution,
   registerHostVenue,
+  subscribeHostVenues,
   type FetchLike,
 } from '../../../src/client/chart/host-provider.ts';
 import { resetSharedMarketStream } from '../../../src/client/chart/market-stream.ts';
@@ -1141,5 +1143,33 @@ describe('capabilitiesFor 的逐标的缓存', () => {
     expect(provider.capabilitiesFor!('X')).toEqual({ enumerate: true, stream: true, symbolInfo: true });
     await provider.getSymbolInfo!('X');
     expect(provider.capabilitiesFor!('X')).toEqual({ enumerate: false, stream: true, symbolInfo: true });
+  });
+});
+
+describe('venue 能力与元数据通知', () => {
+  it('没有 caps（旧宿主）时放行下单能力；caps 声明了 execution 才算能下单', () => {
+    registerHostVenue({ id: 'data-only', timeframes: ['D'], maxLimit: 0, caps: { history: { markets: ['spot'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } } });
+    expect(hostVenueSupportsExecution('data-only')).toBe(false);
+
+    registerHostVenue({
+      id: 'tradeable',
+      timeframes: ['D'],
+      maxLimit: 0,
+      caps: { execution: { modes: ['paper'], markets: ['spot'], methods: ['createOrder'] } },
+    });
+    expect(hostVenueSupportsExecution('tradeable')).toBe(true);
+    // 没登记过（或旧投影里没有 caps）时保持旧行为。
+    expect(hostVenueSupportsExecution('unknown')).toBe(true);
+  });
+
+  it('每次登记都通知订阅者；退订后不再通知', () => {
+    const listener = vi.fn();
+    const off = subscribeHostVenues(listener);
+    registerHostVenue({ id: 'notify-a', timeframes: ['D'], maxLimit: 0 });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    off();
+    registerHostVenue({ id: 'notify-b', timeframes: ['D'], maxLimit: 0 });
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

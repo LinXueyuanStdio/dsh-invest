@@ -82,6 +82,13 @@ export interface InstallOptions {
   readonly symbolApiFor?: (symbol: string) => EngineApi;
   /** 快捷键的 api；缺省退回 `apiFor(id, undefined)`。 */
   readonly keybindingApi?: (id: string) => ChartApi;
+  /**
+   * 换标的 / 换活动 cell / venue 元数据晚到之后的通知。
+   *
+   * 动作的 `when` 由 Vela 每次重投影顶栏时求值；面板没有 `when`，核心只能按条件
+   * 撤销/重新登记，所以它需要这条外部信号才知道「该重新算一次了」。
+   */
+  readonly subscribeVisibility?: (listener: () => void) => () => void;
   readonly warn: (message: string) => void;
   /** 测试注入；缺省是模块级单例。 */
   readonly registry?: ContributionRegistry;
@@ -130,6 +137,30 @@ function appliesToSurface(
     ? raw.filter((value): value is ChartSurface => value === 'chart' || value === 'detail')
     : [];
   return (surfaces.length === 0 ? ['chart'] : surfaces).includes(surface);
+}
+
+/**
+ * 一条面板贡献此刻是否该出现在面板条上。
+ *
+ * 条件抛错按可见处理：宁可多一个旧行为的面板按钮，也不要因为一次求值异常把
+ * 用户本来能用的面板整块藏掉。
+ * @param contribution - 面板贡献。
+ * @param id - 贡献 id（诊断用）。
+ * @param options - 接线参数。
+ * @returns 是否应登记这块面板。
+ */
+function panelVisible(
+  contribution: ChartPanelContribution,
+  id: string,
+  options: InstallOptions,
+): boolean {
+  if (contribution.when === undefined) return true;
+  try {
+    return contribution.when(options.apiFor(id, undefined));
+  } catch (error) {
+    options.warn(`面板 ${id} when: ${describeError(error)}`);
+    return true;
+  }
 }
 
 /**
@@ -256,6 +287,8 @@ export function startChartContributions(options: InstallOptions): () => void {
       for (const contribution of registry.list(kind)) {
         const key = `${kind}:${idOf(contribution)}`;
         if (!appliesToSurface(kind, contribution, options.surface ?? 'chart')) continue;
+        if (kind === 'panel'
+          && !panelVisible(contribution as ChartPanelContribution, idOf(contribution), options)) continue;
         desired.add(key);
         if (applied.has(key)) continue;
         try {
@@ -297,9 +330,11 @@ export function startChartContributions(options: InstallOptions): () => void {
 
   const off = registry.subscribe(() => { sync(); });
   sync();
+  const offVisibility = options.subscribeVisibility?.(() => { sync(); }) ?? (() => {});
 
   return () => {
     disposed = true;
+    offVisibility();
     off();
     for (const [key, entry] of applied) {
       try {

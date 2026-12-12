@@ -60,9 +60,12 @@ import { INTRADAY_PRICE_STYLE, intradayPriceAxisTicks } from './intraday-vela.ts
 import { sessionAt } from '../../shared/venue-session.ts';
 import { predictionPanelContribution } from './prediction-panel.ts';
 import { predictionOverlayContribution } from './prediction-overlay.ts';
+import { venueOfChartSymbol } from './prediction.ts';
+import { hostVenueIsPrediction } from './host-provider.ts';
 import { withSessionHeader } from '../session.ts';
 import { getShell } from '../shell.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
+import type { ChartApi } from '../../shared/chart-contributions/types.ts';
 import { mountOrderPanel } from './order-panel.ts';
 import { mountStockDetailPanel, type StockDetailChart } from './stock-detail-panel.ts';
 import type { DetailSection } from '../../shared/detail.ts';
@@ -90,6 +93,44 @@ export const VELA_PANELS = {
 
 /** 面板 id 的类型。 */
 export type VelaPanelId = (typeof VELA_PANELS)[keyof typeof VELA_PANELS];
+
+/**
+ * 核心自己登记的面板（Vela 的描述符没有 `when`，可见性靠登记/撤销切换）。
+ *
+ * 描述符留着是为了撤销之后还能原样装回去；`dispose` 为空表示当前隐藏。
+ */
+const corePanels = new Map<string, { readonly desc: SidePanelDescriptor; dispose?: () => void }>();
+
+/**
+ * 登记一块核心侧栏面板；默认可见。
+ * @param desc - 面板描述符。
+ */
+function definePanel(desc: SidePanelDescriptor): void {
+  corePanels.set(desc.id, { desc, dispose: registerSidePanel(desc) });
+}
+
+/**
+ * 显示/隐藏一块核心侧栏面板。
+ *
+ * 撤销登记会让 Vela 的 dock 在下一次 `refreshActions` 时把整块面板（包括正在
+ * 打开的那一扇）一起销毁 —— 这正是「不适用就不显示」，而不是显示一个点开才知道
+ * 不能用的按钮。调用方负责在变化后重投影：`workspace.refreshActions()`。
+ * @param id - `VELA_PANELS` 里的面板 id。
+ * @param visible - 是否显示。
+ * @returns 可见性真的变了；调用方据此决定要不要重投影。
+ */
+export function setVelaPanelVisible(id: VelaPanelId, visible: boolean): boolean {
+  const entry = corePanels.get(id);
+  if (entry === undefined) return false;
+  if (visible === (entry.dispose !== undefined)) return false;
+  if (visible) {
+    entry.dispose = registerSidePanel(entry.desc);
+  } else {
+    entry.dispose?.();
+    entry.dispose = undefined;
+  }
+  return true;
+}
 
 /** chart.json 里 dsh-invest 自己的扩展状态。 */
 export interface DshInvestExtensions {
@@ -177,6 +218,9 @@ function copy(zh: string, en: string): string {
 
 /** 已经装过吗:同一页面里重复构造 workspace 不该重复注册。 */
 let installed = false;
+
+/** 本页有没有脚本引擎（Pine）：没有它就不存在可回测的策略，Pine 面板也加不进指标。 */
+let scriptsEnabled = true;
 
 /** `WidgetContext` 的公开类型还没补上 replay,但文档/运行时给了它;这里按形状取。 */
 interface ReplayContext {
@@ -294,6 +338,60 @@ async function startReplay(ctx: WidgetContext, from: number, end?: number): Prom
 /** 取 context 上的 replay。 */
 function replayOf(ctx: WidgetContext): ReplayContext {
   return (ctx as unknown as { replay: ReplayContext }).replay;
+}
+
+/** 取 context 上的 replay；拿不到时返回 undefined（部分壳/替身不提供它）。 */
+function replayMaybe(ctx: WidgetContext): ReplayContext | undefined {
+  try {
+    return replayOf(ctx) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 这张图现在有没有可回放的历史。
+ *
+ * Vela 的 `bounds` 在数据到屏之前是 null；这时点「从此刻回放」只会换来一句
+ * 错误提示。顶栏按钮不拿它做门（首帧数据是异步到的，藏掉会让入口闪），
+ * 「更多」菜单与右键菜单是打开时现算的，可以精确判断。
+ * @param ctx - 顶栏动作上下文。
+ * @returns 有可回放区间时为 true。
+ */
+function replayCanStart(ctx: WidgetContext): boolean {
+  const replay = replayMaybe(ctx);
+  if (replay === undefined) return false;
+  try {
+    return replay.bounds !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 「更多」菜单里的回放行此刻该不该出现。
+ *
+ * 与顶栏按钮不同：顶栏按钮在数据到屏前也在（点它最多换来一句「没有可回放的历史」），
+ * 而菜单是打开时现算的，这里可以按当前历史精确判断。进入选择/回放之后仍要出现 ——
+ * 那一行承担「停止并回到实时」。
+ * @param ctx - 顶栏动作上下文。
+ * @returns 是否显示。
+ */
+function replayEntryVisible(ctx: WidgetContext): boolean {
+  if (replayUi.phase !== 'idle') return true;
+  return replayCanStart(ctx);
+}
+
+/**
+ * 当前标的是不是预测市场（按 venue 的市场声明）。
+ *
+ * 优先读结构化身份里的 venue；没有身份时才回退到标的串里的 provider 段。
+ * @param api - 当前图表 api。
+ * @returns 是预测市场时为 true。
+ */
+function isPredictionChart(api: ChartApi): boolean {
+  const venue = api.instrument?.venue ?? venueOfChartSymbol(api.symbol);
+  return venue !== '' && hostVenueIsPrediction(venue);
 }
 
 /** 自选面板要展示的一只标的。 */
@@ -776,7 +874,7 @@ export function openVelaTopbarMoreMenu(ctx: WidgetContext, deps: TopbarMoreDeps 
       extra('draw-tools', copy('画线工具', 'Drawing tools'), 'dsh-draw-tools');
     }
     if (width <= MORE_MENU_PRIMARY_AT) {
-      extra('replay', copy('回放', 'Replay'), 'dsh-replay');
+      if (replayEntryVisible(ctx)) extra('replay', copy('回放', 'Replay'), 'dsh-replay');
       extra('layout', copy('布局', 'Layout'), 'dsh-layout');
     }
     let menu: DropdownMenu | undefined;
@@ -843,9 +941,10 @@ function runReplayAction(ctx: WidgetContext): void {
   ctx.toast(copy('选择回放开始:点击图表或输入日期。', 'Pick a replay start: click the chart or enter a date.'));
 }
 
-export function installVelaExtensions(): void {
+export function installVelaExtensions(options: { readonly scripts?: boolean } = {}): void {
   if (installed) return;
   installed = true;
+  scriptsEnabled = options.scripts !== false;
 
   // 必须在注册动作/面板之前:Vela 只在语言包已注册时给消息找得到译文。
   ensureVelaLocales();
@@ -864,7 +963,12 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-overlay', iconMarkup(CandlestickChart));
   registerIcon('dsh-outbox', iconMarkup(Bell));
 
-  chartContributionRegistry.panel({ ...predictionPanelContribution, title: () => copy('预测市场', 'Prediction Market') });
+  chartContributionRegistry.panel({
+    ...predictionPanelContribution,
+    title: () => copy('预测市场', 'Prediction Market'),
+    // 只有预测市场的标的才有 outcome 可看；股票/外汇图上这个按钮点开只会说「不是预测市场」。
+    when: (api) => isPredictionChart(api),
+  });
   chartContributionRegistry.nativeIndicator({ ...predictionOverlayContribution, title: copy('结果叠加', 'Outcome overlay') });
   /*
    * 叠加 K 线的原生指标由核心直接注册：它要的是 Vela 的 `fetchSeries` /
@@ -912,6 +1016,8 @@ export function installVelaExtensions(): void {
     align: 'left',
     order: -15,
     mobile: 'bar',
+    // 回测跑的是图上的 Pine `strategy()` 指标：没有脚本引擎就没有可回测的策略。
+    when: () => scriptsEnabled,
     run: () => {
       window.dispatchEvent(new CustomEvent(OPEN_BACKTEST_EVENT));
     },
@@ -935,6 +1041,8 @@ export function installVelaExtensions(): void {
     label: VELA_MESSAGES.replayFromHere,
     icon: 'dsh-replay',
     order: -20,
+    // 回放中不再给「从此刻开始」：那会把正在跑的区间和游标混在一起。
+    when: (ctx) => replayUi.phase === 'idle' && replayCanStart(ctx) && typeof ctx.pointer?.time === 'number',
     run: (ctx) => {
       const from = ctx.pointer?.time;
       if (from === null || from === undefined) return;
@@ -957,10 +1065,11 @@ export function installVelaExtensions(): void {
     id: 'dsh-invest.indicator-source',
     icon: 'dsh-pine',
     tooltip: VELA_MESSAGES.indicatorSource,
-    when: (indicator) => indicator.source !== undefined,
+    // 运行时原生指标的 `source` 是 null（类型写的是 undefined），只认非空字符串。
+    when: (indicator) => typeof indicator.source === 'string' && indicator.source.trim() !== '',
     run: (ctx, indicator) => {
       const source = indicator.source;
-      if (source === undefined) return;
+      if (typeof source !== 'string' || source.trim() === '') return;
       ctx.togglePanel(VELA_PANELS.pine, true);
       const detail = { id: indicator.id, source };
       ctx.host.dispatchEvent(new CustomEvent(PINE_SOURCE_EVENT, { detail }));
@@ -1520,7 +1629,7 @@ export function installVelaExtensions(): void {
       };
     },
   };
-  registerSidePanel(overlay);
+  definePanel(overlay);
 
   const orders: SidePanelDescriptor = {
     id: VELA_PANELS.orders,
@@ -1551,7 +1660,7 @@ export function installVelaExtensions(): void {
       };
     },
   };
-  registerSidePanel(orders);
+  definePanel(orders);
 
   const pine: SidePanelDescriptor = {
     id: VELA_PANELS.pine,
@@ -1657,7 +1766,8 @@ export function installVelaExtensions(): void {
 
       /** 把图上的脚本指标填进下拉框;标题重复时补序号。 */
       function refreshPicker(): void {
-        const handles = (boundChart()?.indicators() ?? []).filter((one) => one.source !== undefined);
+        const handles = (boundChart()?.indicators() ?? [])
+          .filter((one) => typeof one.source === 'string' && one.source !== '');
         const totals = new Map<string, number>();
         for (const one of handles) {
           const key = labelOf(one);
@@ -1921,7 +2031,7 @@ export function installVelaExtensions(): void {
     },
   };
 
-  registerSidePanel(pine);
+  definePanel(pine);
 
   /*
    * 标的详情：核心自带的面板。数据面是 ctx.detail 切面；provider 缺席时三个 tab
@@ -1993,5 +2103,8 @@ export function installVelaExtensions(): void {
       };
     },
   };
-  registerSidePanel(detail);
+  definePanel(detail);
+
+  // Pine 面板加的是一条脚本指标：没有引擎时它唯一能做的事是存草稿。
+  if (!scriptsEnabled) setVelaPanelVisible(VELA_PANELS.pine, false);
 }

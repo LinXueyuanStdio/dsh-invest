@@ -1,8 +1,9 @@
 /**
  * 预测市场 outcomes 侧栏：事件问题、当前概率、24h 变化、结算与全部候选。
  *
- * 只在 prediction 标的活跃时由控制器注册；数据走 `MarketApi.symbols()` /
- * 控制器预取的 store，不直接认识 Polymarket。
+ * 面板带 `when`（只在预测市场标的上出现），由贡献安装器按当前标的登记/撤销；
+ * 控制器负责在进入预测标的时自动打开、离开时关掉。数据走
+ * `MarketApi.symbols()` / 控制器预取的 store，不直接认识 Polymarket。
  *
  * @module dsh-invest/client/chart/prediction-panel
  */
@@ -225,7 +226,8 @@ async function loadOutcomes(api: PanelApi): Promise<Loaded | undefined> {
 }
 
 /**
- * 面板贡献。控制器在 prediction 标的时登记它，离开时撤销。
+ * 面板贡献。`when` 由核心在注册时补上（见 `extensions.ts`）：不是预测市场就不进
+ * 面板条。挂在这里的 `id` 也用于控制器自动打开面板。
  */
 export const predictionPanelContribution: ChartPanelContribution = {
   id: PREDICTION_PANEL_CONTRIBUTION_ID,

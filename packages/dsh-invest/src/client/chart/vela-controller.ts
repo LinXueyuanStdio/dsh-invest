@@ -60,7 +60,13 @@ import {
   type ClientChartProvider,
 } from './provider-registry.ts';
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
-import { createHostProvider, hostVenueIsPrediction, type HostProvider } from './host-provider.ts';
+import {
+  createHostProvider,
+  hostVenueIsPrediction,
+  hostVenueSupportsExecution,
+  subscribeHostVenues,
+  type HostProvider,
+} from './host-provider.ts';
 import { defaultChartTimezone } from './timezone.ts';
 import { setPredictionAxis, venueOfChartSymbol } from './prediction.ts';
 import { loadPredictionRows } from './prediction-data.ts';
@@ -85,6 +91,8 @@ import {
   installVelaMoreAction,
   openVelaTopbarMoreMenu,
   currentVelaExtensionsBridge,
+  setVelaPanelVisible,
+  VELA_PANELS,
 } from './extensions.ts';
 import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
@@ -641,6 +649,8 @@ export function createVelaController(
   let unsubscribeConfig: (() => void) | undefined;
   let unsubscribeReplay: (() => void) | undefined;
   let unsubscribeMarket: (() => void) | undefined;
+  /** venue 元数据晚到 → 面板按钮重新求值。 */
+  let unsubscribeHostVenues: (() => void) | undefined;
   let unsubscribeActive: (() => void) | undefined;
   let unsubscribeCreated: (() => void) | undefined;
   let unsubscribeWorkspace: (() => void) | undefined;
@@ -1193,7 +1203,7 @@ export function createVelaController(
         // 两棵画布的清理会互相拆台:第二次 mount 的 destroy 会把第一次的订阅也拆掉。
         throw new Error('ChartController 已挂载:重复 mount 会丢前一次的订阅。');
       }
-      installVelaExtensions();
+      installVelaExtensions({ scripts: options.engine !== undefined });
       // installVelaExtensions 只在首次调用时注册语言包;这里再调一次是幂等的,防的是
       // 「先建详情图、语言包还没注册」那条路径。
       ensureVelaLocales();
@@ -1424,6 +1434,18 @@ export function createVelaController(
       const contributionKeymap = workspace.keymap;
       /** 换标的/周期的订阅者（`api.onMarketChange`）。 */
       const marketListeners = new Set<() => void>();
+      /** 面板可见性（`ChartPanelContribution.when`）的重算订阅者。 */
+      const visibilityListeners = new Set<() => void>();
+      /** 换标的 / 换活动 cell / venue 元数据晚到：让面板条件重新求值一次。 */
+      const notifyVisibility = (): void => {
+        for (const listener of [...visibilityListeners]) {
+          try {
+            listener();
+          } catch (error) {
+            warnContribution(`面板可见性: ${String(error)}`);
+          }
+        }
+      };
       /*
        * 标的搜索:核心自己的弹窗,数据直接读 Vela 的共享索引(不新发请求)。
        * 弹窗在第一次打开时创建;销毁由端口对象的 destroy 负责。
@@ -1510,7 +1532,7 @@ export function createVelaController(
           enumerable: true,
           configurable: true,
         });
-        const pointer = (ctx as { pointer?: ContributionPointer }).pointer;
+        const pointer = (ctx as { pointer?: ContributionPointer } | undefined)?.pointer;
         const deps = {
           locale: () => currentVelaExtensionsBridge()?.locale() ?? 'zh',
           market: contributionMarket,
@@ -1580,6 +1602,10 @@ export function createVelaController(
         },
         // `refreshActions` 会重建顶栏按钮:重建后把铅笔的按下态补回去。
         refresh: () => { workspace?.refreshActions(); syncDrawToolsPressed(); },
+        subscribeVisibility: (listener) => {
+          visibilityListeners.add(listener);
+          return () => { visibilityListeners.delete(listener); };
+        },
         warn: warnContribution,
         claimedLanguages: new Set<string>(),
         surface: 'chart',
@@ -1629,7 +1655,8 @@ export function createVelaController(
         },
       });
       stopContributions = bootContributions();
-      syncPredictionPanel();
+      syncPanels();
+      unsubscribeHostVenues = subscribeHostVenues(() => { syncPanels(); });
       refreshContributions = () => {
         stopContributions?.();
         stopContributions = bootContributions();
@@ -1672,7 +1699,7 @@ export function createVelaController(
           setDrawingToolsVisible(drawingToolsVisible);
           attachMarket();
           syncPredictionAxis();
-          syncPredictionPanel();
+          syncPanels();
           syncPredictionOverlay();
           attachViewport();
           attachStatus();
@@ -1691,13 +1718,31 @@ export function createVelaController(
         unsubscribeWorkspace = () => { for (const off of offs) off(); };
       }
 
+      /**
+       * 活动 cell 的 venue。
+       *
+       * 优先读结构化身份（cell 登记过的 / Vela 的 provider 再证），都没有时才回退
+       * 到标的串的 provider 段 —— 裸标的也能按默认源判断是不是预测市场。
+       */
+      function activeVenueOf(current: ChartCell): string {
+        const instrument = cellInstruments.get(current.id)
+          ?? resolvedInstrumentOf(current, current.symbol);
+        return instrument?.venue ?? venueOfChartSymbol(current.symbol);
+      }
+
+      /** 活动 cell 是不是预测市场；轴/面板/叠加层共用一条判据。 */
+      function activeIsPrediction(current: ChartCell): boolean {
+        const venue = activeVenueOf(current);
+        return venue !== '' && hostVenueIsPrediction(venue);
+      }
+
       function syncPredictionAxis(): void {
         const current = cell;
         if (current === undefined) return;
         const chart = current.chart;
         // 分时的右侧百分比轴也走 priceAxisTicks；预测市场的同步不能把它清掉。
         if (chart.renderer.get('priceStyle') === INTRADAY_PRICE_STYLE) return;
-        const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
+        const isPrediction = activeIsPrediction(current);
         try {
           setPredictionAxis(chart.renderer, isPrediction);
         } catch {
@@ -1705,10 +1750,23 @@ export function createVelaController(
         }
       }
 
-      function syncPredictionPanel(): void {
+      /**
+       * 重新求值所有「按当前标的决定显隐」的面板，然后处理预测面板的自动开关。
+       *
+       * 顺序是刻意的：贡献面板的 `when` 要先重算完，预测面板才会在 dock 里；否则
+       * 第一次进入预测标的时 `togglePanel` 找不到它。
+       */
+      function syncPanels(): void {
+        notifyVisibility();
         const current = cell;
         if (current === undefined) return;
-        const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
+        const venue = activeVenueOf(current);
+        // 下单面板只在 venue 声明了 execution 切面时出现；纯行情源上的「订单」
+        // 点开只能看到「没有执行器」。
+        if (setVelaPanelVisible(VELA_PANELS.orders, hostVenueSupportsExecution(venue))) {
+          workspace?.refreshActions();
+        }
+        const isPrediction = activeIsPrediction(current);
         const action = predictionPanelAction(isPrediction, predictionPanelOpened);
         if (action === 'none') return;
         predictionPanelOpened = action === 'open';
@@ -1717,7 +1775,7 @@ export function createVelaController(
 
       syncPredictionOnLoad = (): void => {
         syncPredictionAxis();
-        syncPredictionPanel();
+        syncPanels();
         syncPredictionOverlay();
       };
 
@@ -1951,7 +2009,7 @@ export function createVelaController(
       function syncPredictionOverlay(): void {
         const current = cell;
         if (current === undefined) return;
-        const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
+        const isPrediction = activeIsPrediction(current);
         if (!isPrediction) {
           predictionOverlaySeq += 1;
           predictionDataInFlight = undefined;
@@ -1985,7 +2043,7 @@ export function createVelaController(
         predictionLoadEnded = false;
         unsubscribeMarket = activeCell.chart.on('market:changed', ({ symbol, timeframe }) => {
           syncPredictionAxis();
-          syncPredictionPanel();
+          syncPanels();
           // market:changed 在 setMarket 的 finally 之后；置位后走唯一的 sync 入口。
           predictionLoadEnded = true;
           syncPredictionOverlay();
@@ -2102,6 +2160,8 @@ export function createVelaController(
       observer = undefined;
       unsubscribeMarket?.();
       unsubscribeMarket = undefined;
+      unsubscribeHostVenues?.();
+      unsubscribeHostVenues = undefined;
       unsubscribeActive?.();
       unsubscribeActive = undefined;
       unsubscribeCreated?.();

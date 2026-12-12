@@ -37,6 +37,7 @@ function start(registry: ReturnType<typeof createContributionRegistry>, extra: {
   seams: ReturnType<typeof makeSeams>['seams'];
   refresh: () => void;
   warn: (message: string) => void;
+  subscribeVisibility?: (listener: () => void) => () => void;
 }) {
   return startChartContributions({
     registry,
@@ -47,6 +48,7 @@ function start(registry: ReturnType<typeof createContributionRegistry>, extra: {
     dockStripFor: () => () => () => {},
     engineApiFor: () => ({}) as never,
     claimedLanguages: new Set<string>(),
+    ...(extra.subscribeVisibility === undefined ? {} : { subscribeVisibility: extra.subscribeVisibility }),
   });
 }
 
@@ -108,5 +110,54 @@ describe('贡献接线', () => {
     expect(() => start(registry, { seams, refresh: vi.fn(), warn })).not.toThrow();
     expect(panels).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('面板 when', () => {
+  it('条件为假时不登记；可见性通知后按新条件登记/撤销', () => {
+    const registry = createContributionRegistry(() => {});
+    const { seams, panels, offPanel } = makeSeams();
+    const refresh = vi.fn();
+    let visible = false;
+    let notify: () => void = () => {};
+    const stop = start(registry, {
+      seams,
+      refresh,
+      warn: () => {},
+      subscribeVisibility: (listener) => {
+        notify = listener;
+        return () => { notify = () => {}; };
+      },
+    });
+    registry.panel({ id: 'p:p', title: 'P', icon: 'i', mount: () => {}, when: () => visible });
+    expect(panels).not.toHaveBeenCalled();
+
+    visible = true;
+    notify();
+    expect(panels).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    visible = false;
+    notify();
+    expect(offPanel).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('条件抛错按可见处理（失败开放）并告警', () => {
+    const registry = createContributionRegistry(() => {});
+    const { seams, panels } = makeSeams();
+    const warn = vi.fn();
+    const refresh = vi.fn();
+    registry.panel({
+      id: 'p:p',
+      title: 'P',
+      icon: 'i',
+      mount: () => {},
+      when: () => { throw new Error('boom'); },
+    });
+    start(registry, { seams, refresh, warn });
+    expect(panels).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('面板 p:p when'));
   });
 });

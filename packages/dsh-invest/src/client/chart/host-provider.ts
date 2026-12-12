@@ -178,6 +178,24 @@ const HOST_VENUES_META = new Map<string, ProviderVenueInfo>();
 const HOST_VENUE_DISPLAY = new Map<string, string>();
 
 /**
+ * venue 元数据登记后的通知。
+ *
+ * 图表按钮的 `when` 依赖这份元数据（预测市场、可下单），而 `/sources` 往往比
+ * 第一帧晚到；没有这条通知，按钮只能等下一次换标的才重新求值。
+ */
+const HOST_VENUE_LISTENERS = new Set<() => void>();
+
+/**
+ * 订阅 venue 元数据登记。
+ * @param listener - 每次 `registerHostVenue` 之后调用。
+ * @returns 取消订阅。
+ */
+export function subscribeHostVenues(listener: () => void): () => void {
+  HOST_VENUE_LISTENERS.add(listener);
+  return () => { HOST_VENUE_LISTENERS.delete(listener); };
+}
+
+/**
  * 按最长 id 前缀找元数据。
  *
  * 派生源是同一个上游的多个身份(`binance_spot_*`),频道、周期、图标都与 base
@@ -219,6 +237,13 @@ export function registerHostVenue(info: ProviderVenueInfo, locale: 'zh' | 'en' =
   const label = info.displayName?.[locale] ?? info.displayName?.zh ?? info.displayName?.en;
   if (label !== undefined && label.trim() !== '') HOST_VENUE_DISPLAY.set(id, label.trim());
   else HOST_VENUE_DISPLAY.delete(id);
+  for (const listener of [...HOST_VENUE_LISTENERS]) {
+    try {
+      listener();
+    } catch {
+      // 一条监听者的失败不该让后面的登记方拿不到自己的数据。
+    }
+  }
 }
 
 /**
@@ -290,6 +315,19 @@ function metaOf(venueId: string): ProviderVenueInfo | undefined {
  */
 export function hostVenueIsPrediction(venueId: string): boolean {
   return metaOf(venueId)?.markets?.some((market) => market.family === 'prediction') === true;
+}
+
+/**
+ * 这个 venue 能不能下单。
+ *
+ * 只认 manifest 的能力投影：`caps.execution` 缺席就是没有执行切面。旧宿主没有
+ * `caps` 时返回 true —— 「没有声明」不等于「不支持」，按旧行为放行。
+ * @param venueId - provider id。
+ * @returns 有执行切面（或能力未知）时为 true。
+ */
+export function hostVenueSupportsExecution(venueId: string): boolean {
+  const caps = metaOf(venueId)?.caps;
+  return caps === undefined || caps.execution !== undefined;
 }
 
 /**

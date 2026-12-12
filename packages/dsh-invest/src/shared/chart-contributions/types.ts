@@ -308,6 +308,14 @@ export interface ChartPanelContribution extends ContributionBase {
   readonly resizable?: boolean;
   readonly overlay?: boolean;
   readonly maximizable?: boolean;
+  /**
+   * 这条面板只在满足条件时出现在面板条上；缺省恒在。
+   *
+   * Vela 的面板描述符没有 `when`，核心按这个条件**登记/撤销**整块面板，所以它
+   * 是「不适用就不显示」而不是「显示但禁用」。换标的、换活动 cell 或晚到的
+   * venue 元数据之后重新求值；抛错按可见处理（失败开放，回到旧行为）。
+   */
+  when?(api: ChartApi): boolean;
   mount(container: HTMLElement, api: PanelApi): (() => void) | void;
   onOpen?(): void;
 }
