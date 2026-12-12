@@ -288,7 +288,7 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   justify-content: space-between;
   width: 100%;
   height: 36px;
-  padding: 0 6px;
+  padding: 0 8px;
   color: var(--dsw-alias-label-secondary, currentColor);
   background: transparent;
   border: 0;
@@ -305,7 +305,8 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 
 .dsh-invest-indicator-source-mobile span:last-child {
   color: var(--dsw-alias-label-tertiary, currentColor);
-  font-size: 10px;
+  font-size: 12px;
+  line-height: 1;
 }
 
 .dsh-invest-indicator-source-menu-status {
