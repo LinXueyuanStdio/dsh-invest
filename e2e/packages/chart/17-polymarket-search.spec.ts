@@ -118,6 +118,7 @@ test.describe('US-15 预测市场 Symbol Search', () => {
     await openChartTabs(page);
     await page.waitForTimeout(4_000);
 
+    const predictionToggle = page.locator('button.vela-widget-panel-dsh-invest--prediction');
     const symbolButton = page.locator('.vela-widget-symbol').first();
     await expect(symbolButton).toBeVisible({ timeout: 20_000 });
     await symbolButton.click();
@@ -143,6 +144,7 @@ test.describe('US-15 预测市场 Symbol Search', () => {
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
     const panel = page.getByTestId('prediction-panel');
     await expect(panel).toBeVisible({ timeout: 45_000 });
+    await expect(predictionToggle).toHaveCount(1);
     await expect(panel.getByTestId('prediction-question')).toHaveText(eventTitle, { timeout: 30_000 });
     await expect(panel.getByTestId('prediction-resolution')).toContainText(/resolves in|天后结算/, { timeout: 30_000 });
     const legend = page.getByTestId('prediction-legend');
