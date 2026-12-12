@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createNativeIndicatorsApi, type NativeChartLike } from '../../../src/client/chart/indicator-picker/port.ts';
+import { createNativeIndicatorsApi, type NativeChartLike } from '../../../src/client/chart/indicators-port.ts';
 
 function makeChart() {
   const handles: Array<{ id: string; title: string; nativeType?: string; visible: boolean; inputValues(): Record<string, unknown>; remove(): void }> = [];

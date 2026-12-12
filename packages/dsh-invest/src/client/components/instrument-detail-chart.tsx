@@ -35,7 +35,6 @@ import { registerIcon, registerWidgetAction, type WidgetContext } from '@luxalgo
 import { describeError } from '../../shared/errors.ts';
 import { venueClockOf, venueStreamChannelsOf, venueTimeframesOf } from '../chart/venue-timeframes.ts';
 import { setIntradayContext, setIntradaySupport } from '../chart/intraday-entry.ts';
-import { translatorFor } from '../i18n.ts';
 import type { IntradaySubject } from '../../shared/invest/intraday.ts';
 import type { VenueClock } from '../../shared/venue-clock.ts';
 import type { StreamChannel } from '../../shared/invest/stream.ts';
@@ -47,9 +46,9 @@ import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from '../col
 import { stripWorkspaceThemeEchoes } from '../chart/config-theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from '../chart/vela-locale.ts';
 import { chartApiOf, type ChartViewLike } from '../chart/contributions/api.ts';
-import { createNativeIndicatorsApi, type NativeChartLike } from '../chart/indicator-picker/port.ts';
-import { createChartDialog } from '../chart/indicator-picker/dialog.ts';
-import { openIndicatorPicker } from '../chart/indicator-picker/open.ts';
+import { createNativeIndicatorsApi, type NativeChartLike } from '../chart/indicators-port.ts';
+import { createChartDialog } from '../chart/chart-dialog.ts';
+import { hasChartPicker, openChartPicker, subscribeContributions } from '../chart/contributions/registry.ts';
 import type { ChartApi } from '../../shared/chart-contributions/types.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
@@ -395,7 +394,6 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
    * 这里不装通用贡献安装器，因为 Vela 的 contribution action 是全局描述符，
    * 详情图再注册一次会覆盖图表页的 opener；详情用独立 action id。
    */
-  const detailT = translatorFor(options.locale ?? 'en');
   const detailDialog = createChartDialog({
     begin: () => {
       try { chart.renderer.closeDialogs(); } catch { /* 旧渲染器 */ }
@@ -435,27 +433,45 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     instrument: () => ({ venue, ticker: options.ticker ?? '', ...(options.market === undefined ? {} : { market: options.market }) }),
     setInstrument: () => {},
   });
-  registerIcon('dsh-detail-indicators', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 17l4-5 3 2 5-7 6 4"/></svg>');
   const indicatorSequence = (detailIndicatorSequence += 1);
-  const disposeDetailPicker = registerWidgetAction({
-    id: `dsh-invest.detail-indicator-picker-${indicatorSequence}`,
-    target: 'topbar',
-    label: detailT('indicatorPicker.title'),
-    icon: 'dsh-detail-indicators',
-    align: 'left',
-    order: 20,
-    mobile: 'bar',
-    run: () => { openIndicatorPicker(detailApi); },
-  });
-  const disposeDetailKey = typeof workspace.keymap.register === 'function'
-    ? workspace.keymap.register({
-      id: `dsh-invest.detail-indicator-picker-key-${indicatorSequence}`,
-      label: detailT('indicatorPicker.title'),
-      keys: '/',
-      run: () => { openIndicatorPicker(detailApi); },
-    })
-    : () => {};
-  try { workspace.context().topbar.setVisible('indicators', false); } catch { /* 旧 workspace */ }
+  let disposeDetailPicker: (() => void) | undefined;
+  let disposeDetailKey: (() => void) | undefined;
+  let detailPickerSeated = false;
+  const syncDetailPicker = (): void => {
+    const wanted = hasChartPicker();
+    if (wanted === detailPickerSeated) return;
+    if (wanted) {
+      registerIcon('dsh-detail-indicators', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 17l4-5 3 2 5-7 6 4"/></svg>');
+      disposeDetailPicker = registerWidgetAction({
+        id: `dsh-invest.detail-indicator-picker-${indicatorSequence}`,
+        target: 'topbar',
+        label: copy(options.locale ?? 'en', '指标', 'Indicators'),
+        icon: 'dsh-detail-indicators',
+        align: 'left',
+        order: 20,
+        mobile: 'bar',
+        run: () => { openChartPicker(detailApi); },
+      });
+      disposeDetailKey = typeof workspace.keymap.register === 'function'
+        ? workspace.keymap.register({
+          id: `dsh-invest.detail-indicator-picker-key-${indicatorSequence}`,
+          label: copy(options.locale ?? 'en', '指标', 'Indicators'),
+          keys: '/',
+          run: () => { openChartPicker(detailApi); },
+        })
+        : () => {};
+      try { workspace.context().topbar.setVisible('indicators', false); } catch { /* 旧 workspace */ }
+    } else {
+      disposeDetailPicker?.();
+      disposeDetailPicker = undefined;
+      disposeDetailKey?.();
+      disposeDetailKey = undefined;
+      try { workspace.context().topbar.setVisible('indicators', true); } catch { /* 旧 workspace */ }
+    }
+    detailPickerSeated = wanted;
+  };
+  syncDetailPicker();
+  const unsubscribeDetailPicker = subscribeContributions(syncDetailPicker);
   // VelaWorkspace 的 theme 是 chrome；chart renderer 默认 DARK_THEME，必须一起设。
   chart.setTheme(themed(options.theme));
   openOwnSettings = () => { chart.renderer.openSettings(); };
@@ -629,8 +645,9 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       offHistory?.();
       offViewport?.();
       for (const type of touchedEvents) container.removeEventListener(type, markTouched, true);
-      disposeDetailPicker();
-      disposeDetailKey();
+      unsubscribeDetailPicker();
+      disposeDetailPicker?.();
+      disposeDetailKey?.();
       disposeSettings();
       disposeDrawTools();
       dialogHost.remove();

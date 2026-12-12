@@ -61,6 +61,7 @@
     "dsh-invest-asset": "workspace:^",
     "dsh-invest-executor-context": "workspace:^",
     "dsh-invest-home": "workspace:^",
+    "dsh-invest-indicator": "workspace:^",
     "dsh-invest-market": "workspace:^",
     "dsh-invest-me": "workspace:^",
     "dsh-invest-pine": "workspace:^",

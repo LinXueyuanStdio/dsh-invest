@@ -422,6 +422,11 @@ export interface ChartLegendCalloutContribution extends ContributionBase {
   callout(indicator: { readonly id: string; readonly title: string; readonly source?: string }): unknown;
 }
 
+/** 一个整页 / 弹窗选择器。核心只在详情页等壳里调用它；注册表保持通用。 */
+export interface ChartPickerContribution extends ContributionBase {
+  open(api: ChartApi): (() => void) | void;
+}
+
 /** 一种语言的默认脚本引擎。 */
 export interface ChartDefaultEngineContribution extends ContributionBase {
   readonly language: string;
@@ -460,12 +465,14 @@ export interface ChartContributionRegistry {
   defaultEngine(contribution: ChartDefaultEngineContribution): () => void;
   attachment(contribution: ChartAttachmentContribution): () => void;
   keybinding(contribution: ChartKeybindingContribution): () => void;
+  picker(contribution: ChartPickerContribution): () => void;
 }
 
 /** 注册表的种类；诊断与 diff 都用它。 */
 export const CONTRIBUTION_KINDS = [
   'panel', 'action', 'icon', 'rank', 'state', 'chartType', 'nativeIndicator',
   'layer', 'layout', 'legendAction', 'legendCallout', 'defaultEngine', 'attachment', 'keybinding',
+  'picker',
 ] as const;
 
 /** 一种注册表。 */

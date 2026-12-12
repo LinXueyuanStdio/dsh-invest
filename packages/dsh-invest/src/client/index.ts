@@ -67,7 +67,7 @@ import {
   SYMBOL_SEARCH_PAGE_KIND,
   SymbolSearchSurfacePage,
 } from './symbol-search/surface.tsx';
-import { INDICATOR_PICKER_PAGE_KIND } from './chart/indicator-picker/constants.ts';
+import { CHART_DIALOG_PAGE_KIND } from './chart/chart-dialog.ts';
 import { attachPageHistory } from './pages/back-history.ts';
 import { BROWSER_PAGE } from '../shared/pages.ts';
 import { browserPageTitle, createBrowserPage } from './pages/browser-page.tsx';
@@ -591,12 +591,12 @@ export function apply(ctx: ClientCtx): void {
     transient: true,
     component: SymbolSearchSurfacePage,
   }), 'dsh-invest: symbol search page');
-  /* 指标选择器复用同一套页面壳；宽屏仍挂弹窗，窄屏压整页。 */
+  /* 图表内的通用对话框复用同一套页面壳；宽屏仍挂弹窗，窄屏压整页。 */
   ctx.effect(() => pages.register({
-    kind: INDICATOR_PICKER_PAGE_KIND,
+    kind: CHART_DIALOG_PAGE_KIND,
     transient: true,
     component: SymbolSearchSurfacePage,
-  }), 'dsh-invest: indicator picker page');
+  }), 'dsh-invest: chart dialog page');
   /*
    * 策略 tab 的第三层（Executor Session）也走页面栈：和行情卡打开标的详情同一条
    * 路，整页覆盖工作台、Esc/返回键退栈，底页保留列表/策略详情与滚动位置。

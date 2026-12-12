@@ -92,8 +92,8 @@ import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './
 import type { HostProviderLike } from './contributions/market.ts';
 import type { ContributionBar, ContributionPointer, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import { createMarksApi } from './contributions/marks.ts';
-import { createNativeIndicatorsApi, type NativeChartLike } from './indicator-picker/port.ts';
-import { createChartDialog } from './indicator-picker/dialog.ts';
+import { createNativeIndicatorsApi, type NativeChartLike } from './indicators-port.ts';
+import { createChartDialog } from './chart-dialog.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
 import { createLiveGate, gateProvider, type LiveGate } from './live-gate.ts';

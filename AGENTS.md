@@ -74,6 +74,7 @@ packages/dsh-invest/       ★ 核心包(微内核;npm 包名仍是 dsh-invest)
   ├─ tsconfig*.json vitest.config.ts package.json
   └─ README*.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md   ← 这些随包发布
 packages/dsh-invest-pine/       引擎子插件(AGPL,独立版本节奏)
+packages/dsh-invest-indicator/  指标选择器与指标库(原生指标 / 官方源 / 第三方 Pine 源)
 packages/dsh-invest-watchlist/  自选视图子插件
 packages/dsh-invest-home/       首页子插件(头像/搜索/消息 + 可注入 tablist;卡片可声明 scene,
                                 宿主解析出 resolved 后再订阅)
@@ -98,7 +99,7 @@ integrations/              ★ 应用插件:外部数据源 / 交易所接入,�
   └─ 每个包经 `ctx.invest.provideVenues(manifest)` 接入;字段/签名/频道拼法留在包内
 apps/                      ★ 应用:开箱即用的组合包、命令行与文档站
   ├─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 行情 + 自选 + 资产 + 我的 + AI +
-  │                        Pine + schedule + executor-context 与各内置 provider。
+  │                        Pine + indicator + schedule + executor-context 与各内置 provider。
   │                        **没有运行期代码**,全部内容是 cordis.patch.yml 与 dependencies;
   │                        改法(行 ↔ 依赖双向一致、发布顺序)见该包 README
   ├─ dsh-invest-cli/       命令行(bin 只有 `dsh-invest`;对核心只有类型依赖):
@@ -125,8 +126,8 @@ CI 的 `pnpm/action-setup` 从那里读)。与 npm workspaces 的两处实际差
 一个交易所的全部实现应该落在 `integrations/dsh-invest-provider-*` 里,通过
 `ctx.invest.provideVenues(manifest)` 接入 —— catalog / history / lake / snapshot /
 detail / execution 都是同一份 manifest 的切面;图表侧另走 `ctx.invest.charts`
-(浏览器直连 provider + 周期表)与 `ctx.invest.chart` 的 14 个注册方法
-(面板/动作/图标/画法/状态/标记……),插件**不必 value-import Vela 的注册面**
+(浏览器直连 provider + 周期表)与 `ctx.invest.chart` 的 15 个注册方法
+(面板/动作/图标/画法/状态/标记/选择器……),插件**不必 value-import Vela 的注册面**
 (pine 仍会打包 Vela 的模型类型用于 `stableSeriesId`,但从不调 `register*`),
 见 `docs/architecture/06-plugin-contract.md` §6.5。
 核心只认识契约与空表 —— `BUILTIN_PROVIDERS` / `VENUES` 都是空的。

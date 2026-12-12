@@ -26,9 +26,11 @@ import {
   type ChartLegendActionContribution,
   type ChartLegendCalloutContribution,
   type ChartPanelContribution,
+  type ChartPickerContribution,
   type ChartRankContribution,
   type ChartStateContribution,
   type ChartTypeContribution,
+  type ChartApi,
   type ContributionKind,
   type NativeIndicatorContribution,
 } from '../../../shared/chart-contributions/types.ts';
@@ -100,6 +102,7 @@ export function createContributionRegistry(warn: (message: string) => void): Con
     defaultEngine: (c: ChartDefaultEngineContribution) => add('defaultEngine', c),
     attachment: (c: ChartAttachmentContribution) => add('attachment', c),
     keybinding: (c: ChartKeybindingContribution) => add('keybinding', c),
+    picker: (c: ChartPickerContribution) => add('picker', c),
     list: (kind: ContributionKind) => tableOf(kind).list().map((entry) => entry.value),
     subscribe(listener: () => void) {
       const offs = [...tables.values()].map((table) => table.subscribe(listener));
@@ -119,4 +122,27 @@ export const chartContributionRegistry: ContributionRegistry = createContributio
  */
 export function subscribeContributions(listener: () => void): () => void {
   return chartContributionRegistry.subscribe(listener);
+}
+
+
+/** 当前是否装了图表选择器。 */
+export function hasChartPicker(): boolean {
+  return chartContributionRegistry.list('picker').length > 0;
+}
+
+/**
+ * 调用已注册的图表选择器。
+ * @param api - 当前图表壳的 api。
+ * @returns 关闭函数；没有注册或打开失败时 undefined。
+ */
+export function openChartPicker(api: ChartApi): (() => void) | undefined {
+  const contribution = chartContributionRegistry.list('picker')[0] as ChartPickerContribution | undefined;
+  if (contribution === undefined) return undefined;
+  try {
+    const close = contribution.open(api);
+    return typeof close === 'function' ? close : () => {};
+  } catch (error) {
+    defaultWarn(`图表选择器 ${contribution.id} 打开失败:${String(error)}`);
+    return undefined;
+  }
 }

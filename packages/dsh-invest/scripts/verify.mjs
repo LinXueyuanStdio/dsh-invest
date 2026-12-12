@@ -462,12 +462,10 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   check(requested.includes('investActions'), 'apply 用 ctx.provide 提供 investActions 服务(子插件注册宿主动作)');
   check(requested.includes('storageDomain'), 'apply 也注入了 storageDomain(存储是可选接缝)');
   check(requested.includes('tools'), 'apply 也注入了 tools(agent 工具是可选接缝)');
-  check(registered.length === 2, 'apply 注册了 2 条路由', String(registered.length));
+  check(registered.length === 1, 'apply 注册了 1 条路由', String(registered.length));
   check(registered[0]?.kind === 'prefix', '注册的是 prefix 路由', String(registered[0]?.kind));
   check(registered[0]?.path === '/dsh-invest', '路由前缀是 /dsh-invest', String(registered[0]?.path));
   check(typeof registered[0]?.handler === 'function', '路由带 handler');
-  check(registered[1]?.path === '/dsh-invest-indicator', '指标库路由前缀是 /dsh-invest-indicator', String(registered[1]?.path));
-  check(typeof registered[1]?.handler === 'function', '指标库路由带 handler');
   check(registeredTools.length === 1, 'apply 注册了 invest_action 工具', String(registeredTools.length));
   check(registeredTools[0]?.name === 'invest_action', '工具名是 invest_action',
     String(registeredTools[0]?.name));
@@ -530,7 +528,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
     JSON.stringify(appliedHealth?.storage));
   cleanups[cleanups.length - 1]?.();
-  check(disposeCalls === 2, '清理时调用了两条路由的 disposer', String(disposeCalls));
+  check(disposeCalls === 1, '清理时调用了路由 disposer', String(disposeCalls));
   check(toolDisposeCalls === 1, '清理时调用了工具 disposer', String(toolDisposeCalls));
 }
 
