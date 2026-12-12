@@ -101,6 +101,7 @@ import type { HostProviderLike } from './contributions/market.ts';
 import type { ChartApi, ContributionBar, ContributionPointer, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import { createMarksApi } from './contributions/marks.ts';
 import { createNativeIndicatorsApi, type NativeChartLike } from './indicators-port.ts';
+import { nativeInputsOf } from './native-detail.ts';
 import { createChartDialog } from './chart-dialog.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
@@ -1553,6 +1554,7 @@ export function createVelaController(
           indicators: createNativeIndicatorsApi({
             chart: ((candidate as { chart?: NativeChartLike } | undefined)?.chart
               ?? cell?.chart) as NativeChartLike | undefined,
+            inputsOf: nativeInputsOf,
             allowScripts: true,
             addNative: (type, inputs) => {
               const shell = (candidate as { addNativeIndicator?: (type: string, options?: { inputs?: Record<string, unknown> }) => void } | undefined)

@@ -46,10 +46,10 @@ function scriptCall(name: string, args: unknown): ActionCall {
 it('script.write forwards source/config and the actor to the port', async () => {
   const { port, writes } = fakePort();
   await expect(action(port, 'script.write').execute(scriptCall('script.write', {
-    scriptId: 'btc-breakout', title: '突破', source: 'plot(close)', timeframe: '60', plot: 'signal',
+    scriptId: 'btc-breakout', title: '突破', source: 'plot(close)', timeframe: '60', plot: 'signal', indicatorId: 'uuid-ema',
   }))).resolves.toEqual({ status: 'accepted', data: META });
   expect(writes).toEqual([{
-    scriptId: 'btc-breakout', title: '突破', source: 'plot(close)', timeframe: '60', plot: 'signal', actor: 'agent',
+    scriptId: 'btc-breakout', title: '突破', source: 'plot(close)', timeframe: '60', plot: 'signal', indicatorId: 'uuid-ema', actor: 'agent',
   }]);
 });
 

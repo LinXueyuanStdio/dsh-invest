@@ -13,6 +13,7 @@ export interface SessionScriptMeta {
   readonly chars: number;
   readonly origin: 'agent' | 'human' | 'strategy';
   readonly strategyId?: string;
+  readonly indicatorId?: string;
   readonly updatedAt: number;
 }
 
@@ -23,6 +24,7 @@ export interface ScriptWriteInput {
   readonly source: string;
   readonly timeframe?: string;
   readonly plot?: string;
+  readonly indicatorId?: string;
   readonly actor: ActionActor;
 }
 
@@ -55,6 +57,7 @@ const WRITE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
       description: '默认周期（Vela 写法，如 1 / 5 / 60 / D）；省略时沿用旧值，再缺省 1',
     },
     plot: { type: 'string', maxLength: 64, description: '默认取哪条 plot；省略时沿用旧值，再缺省 signal' },
+    indicatorId: { type: 'string', maxLength: 80, description: '指标库来源 UUID，仅用于溯源' },
   },
   examples: [{
     scriptId: 'btc-breakout',
@@ -135,12 +138,17 @@ function writeAction(port: ScriptPort): OwnAction {
       if (args['plot'] !== undefined && (plot === undefined || plot.length > 64)) {
         return rejected('bad-args', 'plot must be a non-empty string of at most 64 characters');
       }
+      const indicatorId = optionalText(args['indicatorId']);
+      if (args['indicatorId'] !== undefined && (indicatorId === undefined || indicatorId.length > 80)) {
+        return rejected('bad-args', 'indicatorId must be a non-empty string of at most 80 characters');
+      }
       const meta = await port.write({
         ...(scriptId === undefined ? {} : { scriptId }),
         ...(title === undefined ? {} : { title }),
         source,
         ...(timeframe === undefined ? {} : { timeframe }),
         ...(plot === undefined ? {} : { plot }),
+        ...(indicatorId === undefined ? {} : { indicatorId }),
         actor: call.actor,
       });
       return { status: 'accepted', data: meta };

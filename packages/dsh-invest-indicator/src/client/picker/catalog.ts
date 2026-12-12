@@ -103,6 +103,7 @@ export function nativeEntries(
     multiInstance: meta.multiInstance === true,
     ...(meta.beta === true ? { beta: true } : {}),
     presentCount: counts.get(meta.type) ?? 0,
+    ...(meta.inputs === undefined ? {} : { inputs: meta.inputs }),
   }));
 }
 
@@ -183,10 +184,31 @@ export function filterPickerEntries(entries: readonly PickerEntry[], filter: Pic
     rows = popularOrder(rows);
   } else if (filter.tab === 'onChart') {
     // 保持 handle 顺序（调用方传入的是当前图上的顺序），这里不重排。
+  } else if (filter.tab === 'mine') {
+    rows = sortMineEntries(rows);
+  } else if (filter.tab === 'favorites') {
+    rows = sortFavoriteEntries(rows);
   } else {
     rows = sortEntries(rows, filter.sort ?? 'default', query);
   }
   return rows;
+}
+
+/** 我的按更新时间倒序；同时间按标题。 */
+export function sortMineEntries(entries: readonly PickerEntry[]): PickerEntry[] {
+  const collator = new Intl.Collator('zh-Hans-CN');
+  return [...entries].sort((left, right) => updatedOf(right) - updatedOf(left)
+    || collator.compare(sortTitleOf(left), sortTitleOf(right)));
+}
+
+/** 收藏按收藏时间倒序；原生与库条目混排。 */
+export function sortFavoriteEntries(entries: readonly PickerEntry[]): PickerEntry[] {
+  const collator = new Intl.Collator('zh-Hans-CN');
+  const time = (entry: PickerEntry): string => entry.kind === 'native'
+    ? (entry.favoritedAt ?? '')
+    : (entry.favoritedAt ?? '');
+  return [...entries].sort((left, right) => time(right).localeCompare(time(left))
+    || collator.compare(sortTitleOf(left), sortTitleOf(right)));
 }
 
 /** 按相关度 / 名称 / 更新时间排序；视图顺序由调用方负责。 */
@@ -237,10 +259,15 @@ export interface PickerGroup {
 }
 
 /** 分组。 */
-export function groupPickerEntries(entries: readonly PickerEntry[], sourceId?: string): PickerGroup[] {
+export function groupPickerEntries(
+  entries: readonly PickerEntry[],
+  sourceId?: string,
+  sort: IndicatorSort = 'default',
+  query = '',
+): PickerGroup[] {
   if (sourceId !== undefined) return entries.length === 0 ? [] : [{ source: null, rows: entries }];
   return SOURCE_ORDER.flatMap((source) => {
-    const rows = sortEntries(entries.filter((entry) => entry.source === source), 'default');
+    const rows = sortEntries(entries.filter((entry) => entry.source === source), sort, query);
     return rows.length === 0 ? [] : [{ source, rows }];
   });
 }

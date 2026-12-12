@@ -8,7 +8,7 @@
  */
 
 import type { IndicatorFamily, IndicatorSort, LibraryEntry, LibraryPlot } from './types.ts';
-import { clearIndicatorCache, indicatorCacheKey, readPage, writePage } from './cache.ts';
+import { clearIndicatorCache, indicatorCacheKey, readPage, readSourceCache, writePage, writeSourceCache } from './cache.ts';
 
 /** 包入口注入的请求头（会话 + 工作区）。 */
 let requestHeaders: () => Record<string, string> = () => ({});
@@ -41,7 +41,9 @@ interface WireItem {
   version?: unknown;
   sourceHash?: unknown;
   updatedAt?: unknown;
+  scope?: unknown;
   favorite?: unknown;
+  favoritedAt?: unknown;
   plots?: unknown;
 }
 
@@ -56,6 +58,9 @@ export interface LibraryPage {
   readonly nextOffset?: number;
   readonly items: readonly Omit<LibraryEntry, 'presentCount' | 'kind'>[];
   readonly nativeFavoriteIds: readonly string[];
+  readonly nativeFavoriteAt: Record<string, string>;
+  readonly sourceTotals: Record<string, number>;
+  readonly offline?: boolean;
 }
 
 /** 搜索条件。 */
@@ -103,6 +108,7 @@ export interface LibrarySourceText {
   readonly version: string;
   readonly origin?: string;
   readonly license?: string;
+  readonly trusted: boolean;
 }
 
 /** 响应体。 */
@@ -201,7 +207,9 @@ function itemOf(value: unknown): Omit<LibraryEntry, 'presentCount' | 'kind'> | u
     version: textOf(item.version),
     sourceHash: textOf(item.sourceHash),
     updatedAt: textOf(item.updatedAt),
+    scope: item.scope === 'workspace' ? 'workspace' as const : 'global' as const,
     favorite: item.favorite === true,
+    ...(textOf(item.favoritedAt) === '' ? {} : { favoritedAt: textOf(item.favoritedAt) }),
     plots: plotsOf(item.plots),
   };
 }
@@ -210,7 +218,6 @@ function itemOf(value: unknown): Omit<LibraryEntry, 'presentCount' | 'kind'> | u
 export async function fetchLibrary(query: LibraryQuery = {}): Promise<LibraryPage> {
   const cacheKey = indicatorCacheKey(query);
   const cached = await readPage(cacheKey);
-  if (cached !== undefined) return cached;
   const params = new URLSearchParams();
   params.set('scope', query.scope ?? 'catalog');
   if (query.favorite === true) params.set('favorite', 'true');
@@ -225,7 +232,13 @@ export async function fetchLibrary(query: LibraryQuery = {}): Promise<LibraryPag
   for (const ref of query.refs ?? []) params.append('refs', ref);
   for (const id of query.ids ?? []) params.append('ids', id);
   if (query.lang !== undefined) params.set('lang', query.lang);
-  const body = await call(`/search?${params.toString()}`);
+  let body: Wire;
+  try {
+    body = await call(`/search?${params.toString()}`);
+  } catch (reason) {
+    if (cached !== undefined) return { ...cached, offline: true };
+    throw reason;
+  }
   const items = Array.isArray(body['items']) ? body['items'].flatMap((item) => {
     const mapped = itemOf(item);
     return mapped === undefined ? [] : [mapped];
@@ -245,6 +258,14 @@ export async function fetchLibrary(query: LibraryQuery = {}): Promise<LibraryPag
     nativeFavoriteIds: Array.isArray(body['nativeFavoriteIds'])
       ? body['nativeFavoriteIds'].filter((id): id is string => typeof id === 'string')
       : [],
+    nativeFavoriteAt: typeof body['nativeFavoriteAt'] === 'object' && body['nativeFavoriteAt'] !== null && !Array.isArray(body['nativeFavoriteAt'])
+      ? Object.fromEntries(Object.entries(body['nativeFavoriteAt'] as Record<string, unknown>)
+        .filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+      : {},
+    sourceTotals: typeof body['sourceTotals'] === 'object' && body['sourceTotals'] !== null && !Array.isArray(body['sourceTotals'])
+      ? Object.fromEntries(Object.entries(body['sourceTotals'] as Record<string, unknown>)
+        .filter((entry): entry is [string, number] => typeof entry[1] === 'number'))
+      : {},
   };
   await writePage(cacheKey, page);
   return page;
@@ -252,10 +273,17 @@ export async function fetchLibrary(query: LibraryQuery = {}): Promise<LibraryPag
 
 /** 读取一份源码。 */
 export async function fetchIndicatorSource(id: string): Promise<LibrarySourceText> {
-  const body = await call(`/source?id=${encodeURIComponent(id)}`);
+  const cached = await readSourceCache(id);
+  let body: Wire;
+  try {
+    body = await call(`/source?id=${encodeURIComponent(id)}`);
+  } catch (reason) {
+    if (cached !== undefined) return cached;
+    throw reason;
+  }
   const source = textOf(body['source']);
   if (source === '') throw new IndicatorApiError('指标源码为空', 200);
-  return {
+  const result = {
     id: textOf(body['id'], id),
     sourceHash: textOf(body['sourceHash']),
     source,
@@ -268,7 +296,10 @@ export async function fetchIndicatorSource(id: string): Promise<LibrarySourceTex
     version: textOf(body['version']),
     ...(textOf(body['origin']) === '' ? {} : { origin: textOf(body['origin']) }),
     ...(textOf(body['license']) === '' ? {} : { license: textOf(body['license']) }),
+    trusted: body['trusted'] === true,
   };
+  await writeSourceCache(id, result);
+  return result;
 }
 
 /** 保存到「我的」。 */

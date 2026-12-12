@@ -20,11 +20,12 @@ import {
 } from './catalog.ts';
 import {
   addLibrarySource, deleteIndicator, favoriteIndicator, fetchIndicatorSource, fetchLibrary, fetchLibrarySources,
-  refreshLibrarySources, removeLibrarySource,
+  refreshLibrarySources, removeLibrarySource, saveIndicator,
   type LibraryPage, type LibrarySource, type LibrarySourceText,
 } from './library.ts';
 import { IndicatorDetails } from './details.tsx';
 import { SourceDialog, type SourceFormInput } from './source-dialog.tsx';
+import { SaveScriptDialog } from './save-dialog.tsx';
 import type {
   IndicatorFamily, IndicatorSort, IndicatorTab, LibraryEntry, NativeEntry, PickerEntry,
 } from './types.ts';
@@ -39,6 +40,20 @@ export interface IndicatorPickerProps {
 
 /** M2 视图顺序。 */
 const TABS: readonly IndicatorTab[] = ['onChart', 'popular', 'mine', 'favorites', 'all'];
+
+/** 行在 DOM 里的稳定 id；只用于 aria-activedescendant。 */
+function rowDomId(id: string): string {
+  return `dsh-invest-option-${id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+}
+
+/** 同一组按钮里的左右移动。 */
+function moveSibling(event: React.KeyboardEvent<HTMLButtonElement>): void {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  const buttons = [...(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+  const index = buttons.indexOf(event.currentTarget);
+  buttons[(index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+}
 /** 每个视图的提示 key。 */
 const TAB_HINT: Readonly<Record<string, string>> = {
   onChart: 'indicatorPicker.tab.onChart.hint',
@@ -92,8 +107,14 @@ function EntryIcon({ script }: { script: boolean }): ReactElement {
 function metaOf(entry: PickerEntry, t: Translate): string {
   const placement = entry.overlay ? t('indicatorPicker.placement.main') : t('indicatorPicker.placement.subchart');
   const family = t(`indicatorPicker.family.${entry.family}`);
-  if (entry.kind === 'native') return `${family} · ${placement}`;
-  return `${family} · ${placement} · ${t('indicatorPicker.meta.script')}`;
+  if (entry.kind === 'native') {
+    const params = entry.inputs?.length ?? 0;
+    return `${family} · ${placement}${params === 0 ? '' : ` · ${t('indicatorPicker.meta.params', { n: params })}`}`;
+  }
+  const scope = entry.source === 'my'
+    ? ` · ${t(`indicatorPicker.meta.scope.${entry.scope ?? 'global'}`)}`
+    : '';
+  return `${family} · ${placement} · ${t('indicatorPicker.meta.script')}${scope}`;
 }
 
 /** 详情副标题。 */
@@ -127,6 +148,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const [sources, setSources] = useState<readonly LibrarySource[]>([]);
   const [sourcesLoading, setSourcesLoading] = useState(false);
   const [sourceDialog, setSourceDialog] = useState(false);
+  const [saveDialog, setSaveDialog] = useState(false);
   const [sourceMenu, setSourceMenu] = useState(false);
   const [adding, setAdding] = useState<string | undefined>();
   const [confirmEntry, setConfirmEntry] = useState<LibraryEntry | undefined>();
@@ -134,12 +156,14 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const [sourceTextError, setSourceTextError] = useState<string | undefined>();
   const [libraryPage, setLibraryPage] = useState<LibraryPage | undefined>();
   const [nativeFavoriteIds, setNativeFavoriteIds] = useState<readonly string[]>([]);
+  const [nativeFavoriteAt, setNativeFavoriteAt] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState<string | undefined>();
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const requestSeq = useRef(0);
   const detail = api.surface === 'detail';
+  const visibleTabs = detail ? TABS.filter((value) => value === 'onChart' || value === 'popular' || value === 'all') : TABS;
 
   const refreshHandles = useCallback((): void => {
     setHandles(api.indicators.handles());
@@ -178,9 +202,9 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
           refs: POPULAR_OFFICIAL_REFS.map((ref) => `${ref.sourceSlug}:${ref.externalKey}`),
         })
         : tab === 'mine'
-          ? await fetchLibrary({ ...shared, scope: 'mine', limit: 100, sort: 'updated' })
+          ? await fetchLibrary({ ...shared, scope: 'mine', offset, limit: 50, sort: 'updated' })
           : tab === 'favorites'
-            ? await fetchLibrary({ ...shared, scope: 'all', favorite: true, limit: 100 })
+            ? await fetchLibrary({ ...shared, scope: 'all', favorite: true, offset, limit: 50 })
             : await fetchLibrary({
               ...shared,
               offset,
@@ -192,6 +216,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       setLibrary((current) => offset === 0 ? page.items : [...current, ...page.items]);
       setLibraryPage(page);
       setNativeFavoriteIds(page.nativeFavoriteIds);
+      setNativeFavoriteAt(page.nativeFavoriteAt);
     } catch (reason) {
       if (seq !== requestSeq.current) return;
       setLibraryError(reason instanceof Error ? reason.message : String(reason));
@@ -254,7 +279,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   }, [detail, loadLibrary, query, tab]);
 
   useEffect(() => {
-    if (tab !== 'all' || libraryPage?.hasMore !== true) return undefined;
+    if (detail || libraryPage?.hasMore !== true || (tab !== 'all' && tab !== 'mine' && tab !== 'favorites')) return undefined;
     const sentinel = sentinelRef.current;
     const root = listRef.current;
     if (sentinel === null || root === null || typeof IntersectionObserver === 'undefined') return undefined;
@@ -265,7 +290,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
     }, { root, rootMargin: '240px' });
     observer.observe(sentinel);
     return () => { observer.disconnect(); };
-  }, [library.length, libraryPage, loadLibrary, tab]);
+  }, [library.length, libraryPage, loadLibrary, tab, detail]);
 
   useEffect(() => {
     if (tab === 'onChart') {
@@ -292,7 +317,21 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
     return all;
   }
 
-  const allEntries = useMemo(() => entries(), [native, library, handles]);
+  const nativeWithFavorites = useMemo(() => native.map((entry) => ({
+    ...entry,
+    ...(nativeFavoriteAt[entry.id] === undefined ? {} : { favoritedAt: nativeFavoriteAt[entry.id] }),
+  })), [native, nativeFavoriteAt]);
+  const allEntries = useMemo(() => {
+    if (detail) return [...nativeWithFavorites];
+    const all = [...nativeWithFavorites, ...libraryEntries(library, handles)];
+    if (tab === 'favorites') {
+      return all.filter((entry) => entry.kind === 'native'
+        ? nativeFavoriteIds.includes(entry.id)
+        : entry.favorite === true);
+    }
+    if (tab === 'mine') return all.filter((entry) => entry.kind === 'script' && entry.source === 'my');
+    return all;
+  }, [detail, handles, library, nativeWithFavorites, nativeFavoriteIds, tab]);
   const visibleRows = useMemo(() => {
     if (tab === 'onChart') return [];
     return filterPickerEntries(allEntries, { tab, query, families, sourceId, sort });
@@ -305,7 +344,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const rows = tab === 'popular' ? filterPickerEntries(popularRows, { tab, query, families, sourceId, sort }) : visibleRows;
   const groups = useMemo(() => (tab === 'mine' || tab === 'favorites'
     ? (rows.length === 0 ? [] : [{ source: null, rows }])
-    : groupPickerEntries(rows, sourceId)), [rows, sourceId, tab]);
+    : groupPickerEntries(rows, sourceId, sort, query)), [rows, sourceId, sort, query, tab]);
   useEffect(() => {
     if (tab === 'onChart') return;
     if (selected !== undefined && rows.some((entry) => entry.id === selected)) return;
@@ -447,6 +486,12 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
         setNativeFavoriteIds((current) => next
           ? [...current, entry.id]
           : current.filter((id) => id !== entry.id));
+        setNativeFavoriteAt((current) => {
+          const copy = { ...current };
+          if (next) copy[entry.id] = new Date().toISOString();
+          else delete copy[entry.id];
+          return copy;
+        });
       } else {
         setLibrary((current) => current.map((item) => item.id === entry.id ? { ...item, favorite: next } : item));
       }
@@ -465,6 +510,15 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : String(reason));
     }
+  };
+
+  const openPine = (): void => {
+    try {
+      api.togglePanel('dsh-invest-pine', true);
+    } catch {
+      // 没有 Pine 面板的壳只关闭选择器。
+    }
+    close();
   };
 
   const primary = (): { label: string; disabled: boolean; run: () => void } => {
@@ -547,6 +601,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             aria-expanded="true"
             aria-controls="dsh-invest-indicator-list"
             aria-autocomplete="list"
+            {...(selected === undefined ? {} : { 'aria-activedescendant': rowDomId(selected) })}
           />
           {query === '' ? null : <button type="button" className="dsh-invest-indicator-clear" aria-label={t('indicatorPicker.clear')} onClick={() => setQuery('')}>×</button>}
         </span>
@@ -557,7 +612,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       <div className="dsh-invest-indicator-filters">
         <div className="dsh-invest-indicator-filters-scroll">
           <div className="dsh-invest-indicator-tabs" role="tablist" aria-label={t('indicatorPicker.tabs.label')}>
-            {TABS.map((value) => (
+            {visibleTabs.map((value) => (
               <button
                 key={value}
                 type="button"
@@ -570,8 +625,8 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                 onKeyDown={(event) => {
                   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
                   event.preventDefault();
-                  const index = TABS.indexOf(value);
-                  const next = TABS[(index + (event.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length];
+                  const index = visibleTabs.indexOf(value);
+                  const next = visibleTabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + visibleTabs.length) % visibleTabs.length];
                   if (next !== undefined) setTab(next);
                 }}
               >
@@ -590,6 +645,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                 className="dsh-invest-indicator-source-chip"
                 aria-pressed={sourceId === source.id}
                 onClick={() => setSourceId((current) => current === source.id ? undefined : source.id)}
+                onKeyDown={moveSibling}
               >
                 {api.locale === 'en' ? source.title.en : source.title.zh}
               </button>
@@ -620,9 +676,9 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
 
       <div className="dsh-invest-indicator-categories">
         <div className="dsh-invest-indicator-category-scroll">
-          <button type="button" className={`dsh-invest-indicator-category${families.size === 0 ? ' is-active' : ''}`} aria-pressed={families.size === 0} onClick={() => setFamilies(new Set())}>{t('indicatorPicker.category.all')}</button>
+          <button type="button" className={`dsh-invest-indicator-category${families.size === 0 ? ' is-active' : ''}`} aria-pressed={families.size === 0} onClick={() => setFamilies(new Set())} onKeyDown={moveSibling}>{t('indicatorPicker.category.all')}</button>
           {FAMILIES.map((family) => (
-            <button key={family} type="button" className={`dsh-invest-indicator-category${families.has(family) ? ' is-active' : ''}`} aria-pressed={families.has(family)} onClick={() => toggleFamily(family)}>
+            <button key={family} type="button" className={`dsh-invest-indicator-category${families.has(family) ? ' is-active' : ''}`} aria-pressed={families.has(family)} onClick={() => toggleFamily(family)} onKeyDown={moveSibling}>
               {t(`indicatorPicker.family.${family}`)}
             </button>
           ))}
@@ -636,6 +692,15 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
 
       <div className="dsh-invest-indicator-body">
         <section className="dsh-invest-indicator-list" id="dsh-invest-indicator-list" role="listbox" aria-label={t('indicatorPicker.list')} ref={listRef}>
+          {tab === 'mine' && !detail ? (
+            <div className="dsh-invest-indicator-manage-row">
+              <span className="dsh-invest-indicator-row-icon" aria-hidden="true">+</span>
+              <span className="dsh-invest-indicator-manage-main">
+                <span className="dsh-invest-indicator-manage-title">{t('indicatorPicker.mine.new')}</span>
+              </span>
+              <button type="button" className="dsh-invest-indicator-manage-trigger" onClick={() => setSaveDialog(true)}>{t('indicatorPicker.mine.new')}</button>
+            </div>
+          ) : null}
           {tab === 'popular' && !detail ? (
             <div className="dsh-invest-indicator-manage-row">
               <span className="dsh-invest-indicator-row-icon" aria-hidden="true"><EntryIcon script={false} /></span>
@@ -647,12 +712,14 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             </div>
           ) : null}
           {nativeError === undefined ? null : <div className="dsh-invest-indicator-banner" role="alert">{t('indicatorPicker.failed.catalog')}<button type="button" className="dsh-invest-indicator-retry" onClick={loadNative}>{t('indicatorPicker.retry')}</button></div>}
+          {libraryPage?.offline === true ? <div className="dsh-invest-indicator-banner" role="status">{t('indicatorPicker.failed.offline')}<button type="button" className="dsh-invest-indicator-retry" onClick={() => { void loadLibrary(0); }}>{t('indicatorPicker.retry')}</button></div> : null}
           {libraryError === undefined ? null : <div className="dsh-invest-indicator-banner" role="alert">{t('indicatorPicker.failed.library')}<button type="button" className="dsh-invest-indicator-retry" onClick={() => { void loadLibrary(0); }}>{t('indicatorPicker.retry')}</button></div>}
           {actionError === undefined ? null : <div className="dsh-invest-indicator-banner" role="alert">{actionError}</div>}
           {loadingNative ? <div className="dsh-invest-indicator-skeleton" aria-hidden="true"><i /><i /><i /></div> : null}
           {tab === 'onChart' ? visibleHandles.map((handle) => (
             <div
               key={handle.id}
+              id={rowDomId(handle.id)}
               role="option"
               aria-selected={selectedHandle === handle.id}
               className={`dsh-invest-indicator-row${selectedHandle === handle.id ? ' is-focused' : ''}`}
@@ -661,19 +728,20 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             >
               <span className="dsh-invest-indicator-tile" aria-hidden="true"><EntryIcon script={handle.nativeType === undefined} /></span>
               <span className="dsh-invest-indicator-name"><strong>{handle.title}</strong><small>{handle.nativeType ?? t('indicatorPicker.source.script')}</small></span>
-              <button type="button" className="dsh-invest-indicator-remove" aria-label={t('indicatorPicker.remove')} onClick={(event) => { event.stopPropagation(); remove(handle.id); }}>×</button>
+              <button type="button" tabIndex={-1} className="dsh-invest-indicator-remove" aria-label={t('indicatorPicker.remove')} onClick={(event) => { event.stopPropagation(); remove(handle.id); }}>×</button>
             </div>
           )) : null}
           {tab !== 'onChart' ? groups.map((group) => (
             <div key={group.source ?? 'flat'}>
               {group.source === null ? null : (
                 <div className="dsh-invest-indicator-section" role="group" aria-label={t(`indicatorPicker.section.${group.source}`)}>
-                  <span>{t(`indicatorPicker.section.${group.source}`)}</span><span>{group.rows.length}</span>
+                  <span>{t(`indicatorPicker.section.${group.source}`)}</span><span>{group.source === 'native' ? group.rows.length : (libraryPage?.sourceTotals[group.source] ?? group.rows.length)}</span>
                 </div>
               )}
               {group.rows.map((entry) => (
                 <div
                   key={entry.id}
+                  id={rowDomId(entry.id)}
                   role="option"
                   aria-selected={selected === entry.id}
                   aria-disabled={entry.kind === 'native' && !entry.supported ? 'true' : undefined}
@@ -691,7 +759,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                   </span>
                   {entry.presentCount > 0 ? <span className="dsh-invest-indicator-state">{t('indicatorPicker.added')}{entry.presentCount > 1 ? ` ×${entry.presentCount}` : ''}</span> : null}
                   {canAdd(entry) ? (
-                    <button type="button" className="dsh-invest-indicator-add" aria-label={t('indicatorPicker.add')} onClick={(event) => { event.stopPropagation(); requestAdd(entry); }}>+</button>
+                    <button type="button" tabIndex={-1} className="dsh-invest-indicator-add" aria-label={t('indicatorPicker.add')} onClick={(event) => { event.stopPropagation(); requestAdd(entry); }}>+</button>
                   ) : null}
                 </div>
               ))}
@@ -712,12 +780,12 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                 : tab === 'favorites' ? t('indicatorPicker.favorites.empty')
                   : t('indicatorPicker.empty')}</span>
               {tab === 'mine' || tab === 'favorites' ? (
-                <button type="button" onClick={() => setTab('all')}>{tab === 'mine' ? t('indicatorPicker.mine.openPine') : t('indicatorPicker.favorites.goAll')}</button>
+                <button type="button" onClick={() => { if (tab === 'mine') openPine(); else setTab('all'); }}>{tab === 'mine' ? t('indicatorPicker.mine.openPine') : t('indicatorPicker.favorites.goAll')}</button>
               ) : query === '' ? null : <button type="button" onClick={() => setQuery('')}>{t('indicatorPicker.clear')}</button>}
             </div>
           ) : null}
-          {tab === 'all' && libraryPage?.hasMore === true ? <div ref={sentinelRef} aria-hidden="true" /> : null}
-          {tab === 'all' && libraryPage?.hasMore === true ? (
+          {libraryPage?.hasMore === true && (tab === 'all' || tab === 'mine' || tab === 'favorites') ? <div ref={sentinelRef} aria-hidden="true" /> : null}
+          {libraryPage?.hasMore === true && (tab === 'all' || tab === 'mine' || tab === 'favorites') ? (
             <div className="dsh-invest-indicator-more">
               <button type="button" disabled={loadingLibrary} onClick={() => { void loadLibrary(libraryPage.nextOffset ?? library.length); }}>{t('indicatorPicker.loadMore')}</button>
             </div>
@@ -754,13 +822,27 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
         ) : <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}><div className="dsh-invest-indicator-empty">{t('indicatorPicker.select')}</div></aside>}
       </div>
 
+      <span className="dsh-invest-indicator-sr" aria-live="polite">{actionError ?? ''}</span>
       <footer className="dsh-invest-indicator-footer">
         <span className="dsh-invest-indicator-hints"><kbd>↑↓</kbd> {t('indicatorPicker.hint.nav')} <kbd>Enter</kbd> {t('indicatorPicker.hint.add')} <kbd>Esc</kbd> {t('indicatorPicker.hint.close')}</span>
         <div className="dsh-invest-indicator-actions">
+          {detail ? null : <button type="button" className="dsh-invest-indicator-btn is-ghost" onClick={openPine}>{t('indicatorPicker.mine.openPine')}</button>}
           <button type="button" className="dsh-invest-indicator-btn is-outline" onClick={close}>{t('indicatorPicker.close')}</button>
           <button type="button" className={`dsh-invest-indicator-btn ${tab === 'onChart' ? 'is-danger' : 'is-primary'}`} disabled={action.disabled} onClick={action.run}>{action.label}</button>
         </div>
       </footer>
+
+      {saveDialog ? (
+        <SaveScriptDialog
+          t={t}
+          close={() => setSaveDialog(false)}
+          save={async (input) => {
+            await saveIndicator({ title: input.title, family: 'other', overlay: true, pine: input.pine, scope: input.scope });
+            setTab('mine');
+            await loadLibrary(0);
+          }}
+        />
+      ) : null}
 
       {confirmEntry === undefined ? null : (
         <div className="dsh-invest-indicator-confirm-backdrop">

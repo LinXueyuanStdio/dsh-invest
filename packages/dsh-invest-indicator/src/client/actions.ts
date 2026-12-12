@@ -9,9 +9,9 @@
 
 import type { ChartAgentActionContribution, ChartApi, IndicatorHandleView } from 'dsh-invest/client/service';
 import { displayTitle, filterPickerEntries, libraryEntries, nativeEntries } from './picker/catalog.ts';
-import { favoriteIndicator, fetchIndicatorSource, fetchLibrary } from './picker/library.ts';
+import { favoriteIndicator, fetchIndicatorSource, fetchLibrary, IndicatorApiError } from './picker/library.ts';
 import { openIndicatorPicker } from './picker/open.ts';
-import type { IndicatorFamily } from './picker/types.ts';
+import type { IndicatorFamily, IndicatorSort, IndicatorTab } from './picker/types.ts';
 
 /** 带失败码的错误。 */
 function coded(code: string, message: string): Error {
@@ -30,16 +30,47 @@ function textOf(value: unknown, key: string): string {
   return value.trim();
 }
 
+/** 可选字符串；给了但类型不对就拒绝。 */
+function optionalText(value: unknown, key: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') throw coded('bad-args', `${key} 必须是字符串`);
+  return value;
+}
+
+/** 分页整数。 */
+function integerOf(value: unknown, key: string, fallback: number, min: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw coded('bad-args', `${key} 必须是 ${min}..${max} 的整数`);
+  }
+  return value;
+}
+
+/** 分类枚举。 */
+const FAMILIES: readonly IndicatorFamily[] = ['trend', 'channel', 'momentum', 'volatility', 'volume', 'statistics', 'cycle', 'other'];
+
+/** 视图枚举。 */
+const TABS: readonly IndicatorTab[] = ['onChart', 'popular', 'mine', 'favorites', 'all'];
+
 /** 当前图上的 handle 视图。 */
-function handleView(handle: IndicatorHandleView): Record<string, unknown> {
+function handleView(handle: IndicatorHandleView, overlay: boolean): Record<string, unknown> {
   return {
     handleId: handle.id,
     source: handle.nativeType === undefined ? 'script' : 'native',
     ...(handle.nativeType === undefined ? {} : { type: handle.nativeType }),
     title: handle.title,
+    overlay,
     visible: handle.visible,
     inputs: handle.inputs,
   };
+}
+
+/** 把库错误折成动作错误。 */
+function libraryError(reason: unknown): Error {
+  if (reason instanceof IndicatorApiError) {
+    return coded('data-unavailable', reason.message);
+  }
+  return coded('data-unavailable', reason instanceof Error ? reason.message : String(reason));
 }
 
 /** 造 6 条图表动作。 */
@@ -47,70 +78,109 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
   const search: ChartAgentActionContribution = {
     id: 'dsh-invest-indicator:agent-search',
     name: 'chart.indicator_search',
-    title: '按关键词 / 分类 / 来源搜索指标，并带当前图是否已启用',
+    title: '按关键词 / 分类 / 来源 / 排序分页搜索指标，并带当前图是否已启用',
     args: {
       type: 'object',
       properties: {
         q: { type: 'string' },
-        categories: { type: 'array', items: { type: 'string', enum: ['trend', 'channel', 'momentum', 'volatility', 'volume', 'statistics', 'cycle', 'other'] } },
+        categories: { type: 'array', items: { type: 'string', enum: [...FAMILIES] }, maxItems: 8 },
         source: { type: 'string', enum: ['all', 'native', 'library'] },
         sort: { type: 'string', enum: ['relevance', 'title', 'updated'] },
-        offset: { type: 'number' },
-        limit: { type: 'number' },
-        ids: { type: 'array', items: { type: 'string' } },
+        offset: { type: 'integer', minimum: 0 },
+        limit: { type: 'integer', minimum: 1, maximum: 100 },
+        ids: { type: 'array', items: { type: 'string' }, maxItems: 100 },
       },
     },
     class: 'headless',
     idempotency: 'pure',
     autoOpen: 'chart',
+    timeoutMs: 15000,
     returns: { type: 'object' },
     errors: ['bad-args', 'client-unavailable', 'ui-not-ready', 'data-unavailable'],
     async run(args, api) {
       const value = objectOf(args);
-      const q = typeof value['q'] === 'string' ? value['q'] : '';
-      const categories = Array.isArray(value['categories'])
-        ? value['categories'].filter((one): one is IndicatorFamily => typeof one === 'string') : [];
-      const source = value['source'] === 'native' || value['source'] === 'library' ? value['source'] : 'all';
-      const sort = value['sort'] === 'title' || value['sort'] === 'updated' || value['sort'] === 'relevance'
-        ? value['sort'] : 'relevance';
-      const limit = typeof value['limit'] === 'number' ? value['limit'] : 50;
-      const offset = typeof value['offset'] === 'number' ? value['offset'] : 0;
-      const handles = api.indicators.handles();
-      const native = source === 'library'
-        ? []
-        : nativeEntries(await api.indicators.native(), handles);
-      let library: ReturnType<typeof libraryEntries> = [];
-      if (source !== 'native') {
-        const page = await fetchLibrary({
-          ...(q.trim() === '' ? {} : { q }),
-          ...(categories.length === 0 ? {} : { categories }),
-          scope: 'all',
-          limit: 100,
-          ...(sort === 'relevance' ? {} : { sort: sort === 'title' ? 'title' : 'updated' }),
-          lang: api.locale,
-        });
-        library = libraryEntries(page.items, handles);
+      const q = optionalText(value['q'], 'q') ?? '';
+      const source = value['source'] === undefined ? 'all' : value['source'];
+      if (source !== 'all' && source !== 'native' && source !== 'library') throw coded('bad-args', 'source 不合法');
+      const sortValue = value['sort'] === undefined ? 'relevance' : value['sort'];
+      if (sortValue !== 'relevance' && sortValue !== 'title' && sortValue !== 'updated') throw coded('bad-args', 'sort 不合法');
+      const sort = sortValue as 'relevance' | 'title' | 'updated';
+      const offset = integerOf(value['offset'], 'offset', 0, 0, Number.MAX_SAFE_INTEGER);
+      const limit = integerOf(value['limit'], 'limit', 50, 1, 100);
+      const categories = value['categories'] === undefined ? [] : value['categories'];
+      if (!Array.isArray(categories) || categories.length > 8 || categories.some((one) => typeof one !== 'string' || !FAMILIES.includes(one as IndicatorFamily))) {
+        throw coded('bad-args', 'categories 不合法');
       }
-      const rows = filterPickerEntries([...native, ...library], {
-        tab: 'all', query: q, families: new Set(categories),
-        sort: sort === 'title' ? 'title' : sort === 'updated' ? 'updated' : 'default',
+      const ids = value['ids'] === undefined ? undefined : value['ids'];
+      if (ids !== undefined && (!Array.isArray(ids) || ids.length > 100 || ids.some((one) => typeof one !== 'string' || one.trim() === ''))) {
+        throw coded('bad-args', 'ids 不合法');
+      }
+      const idList = ids === undefined ? undefined : ids.map((one) => one.trim());
+      const handles = api.indicators.handles();
+      const metas = await api.indicators.native().catch((reason: unknown) => { throw libraryError(reason); });
+      const native = source === 'library' && idList === undefined ? [] : nativeEntries(metas, handles);
+      const nativeFiltered = filterPickerEntries(native, {
+        tab: 'all', query: q, families: new Set(categories as IndicatorFamily[]), sort: sort === 'updated' ? 'updated' : 'title',
       });
-      const page = rows.slice(offset, offset + limit);
+      const nativeById = idList === undefined
+        ? nativeFiltered
+        : nativeFiltered.filter((entry) => idList.includes(entry.id));
+      let libraryPage: Awaited<ReturnType<typeof fetchLibrary>> | undefined;
+      const uuidIds = idList?.filter((id) => !id.startsWith('native:')) ?? [];
+      if ((source !== 'native' && (idList === undefined || uuidIds.length > 0)) || (idList !== undefined && uuidIds.length > 0)) {
+        try {
+          libraryPage = await fetchLibrary({
+            ...(q.trim() === '' ? {} : { q }),
+            ...(categories.length === 0 ? {} : { categories: categories as IndicatorFamily[] }),
+            scope: 'all',
+            ...(idList === undefined ? { offset, limit } : { ids: uuidIds, limit: 100 }),
+            ...(sort === 'relevance' ? {} : { sort }),
+            lang: api.locale,
+          });
+        } catch (reason) {
+          throw libraryError(reason);
+        }
+      }
+      const library = libraryPage === undefined ? [] : libraryEntries(libraryPage.items, handles);
+      const libraryItems = idList === undefined ? library : library.filter((entry) => idList.includes(entry.id));
+      const items = idList === undefined
+        ? [
+          ...(offset === 0 ? nativeById : []),
+          ...libraryItems,
+        ]
+        : [...nativeById, ...libraryItems].sort((left, right) => (idList.indexOf(left.id) - idList.indexOf(right.id)));
+      const totalNative = idList === undefined ? nativeFiltered.length : nativeById.length;
+      const totalLibrary = libraryPage?.total ?? 0;
       return {
-        items: page.map((entry) => ({
-          id: entry.id,
-          source: entry.source,
-          title: displayTitle(entry, api.locale),
-          family: entry.family,
-          overlay: entry.overlay,
-          present: entry.presentCount > 0,
-          ...(entry.kind === 'native' ? { type: entry.type } : { key: entry.externalKey, version: entry.version }),
-        })),
-        total: rows.length,
-        totalNative: native.length,
-        totalLibrary: library.length,
-        hasMore: offset + page.length < rows.length,
-        ...(offset + page.length < rows.length ? { nextOffset: offset + page.length } : {}),
+        items: items.map((entry) => (entry.kind === 'native'
+          ? {
+            id: entry.id,
+            source: 'native',
+            type: entry.type,
+            title: displayTitle(entry, api.locale),
+            nameZh: entry.title,
+            family: entry.family,
+            overlay: entry.overlay,
+            present: entry.presentCount > 0,
+          }
+          : {
+            id: entry.id,
+            source: 'library',
+            ownership: entry.source,
+            key: entry.externalKey,
+            title: displayTitle(entry, api.locale),
+            nameZh: entry.nameZh,
+            family: entry.family,
+            overlay: entry.overlay,
+            description: entry.description,
+            version: entry.version,
+            present: entry.presentCount > 0,
+          })),
+        total: totalNative + totalLibrary,
+        totalNative,
+        totalLibrary,
+        hasMore: idList === undefined && (libraryPage?.hasMore === true),
+        ...(idList === undefined && libraryPage?.nextOffset !== undefined ? { nextOffset: libraryPage.nextOffset } : {}),
       };
     },
   };
@@ -123,11 +193,18 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     class: 'headless',
     idempotency: 'pure',
     autoOpen: 'chart',
+    timeoutMs: 15000,
     returns: { type: 'object' },
     errors: ['client-unavailable', 'ui-not-ready'],
     async run(_args, api) {
       const handles = api.indicators.handles();
-      return { chart: api.symbol, count: handles.length, items: handles.map(handleView) };
+      const metas = await api.indicators.native();
+      const overlay = new Map(nativeEntries(metas, handles).map((entry) => [entry.type, entry.overlay]));
+      return {
+        chart: api.symbol,
+        count: handles.length,
+        items: handles.map((handle) => handleView(handle, handle.nativeType === undefined ? true : (overlay.get(handle.nativeType) ?? true))),
+      };
     },
   };
 
@@ -135,18 +212,19 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     id: 'dsh-invest-indicator:agent-open',
     name: 'chart.indicator_open',
     title: '打开指标选择器（默认热门）',
-    args: { type: 'object', properties: { tab: { type: 'string', enum: ['onChart', 'popular', 'mine', 'favorites', 'all'] }, q: { type: 'string' } } },
+    args: { type: 'object', properties: { tab: { type: 'string', enum: [...TABS] }, q: { type: 'string' } } },
     class: 'display',
     idempotency: 'pure',
     autoOpen: 'chart',
+    timeoutMs: 15000,
     returns: { type: 'object' },
     errors: ['bad-args', 'client-unavailable', 'ui-not-ready'],
     async run(args, api) {
       const value = objectOf(args);
-      const tab = value['tab'] === 'onChart' || value['tab'] === 'all' || value['tab'] === 'mine'
-        || value['tab'] === 'favorites' ? value['tab'] : 'popular';
-      const query = typeof value['q'] === 'string' ? value['q'] : undefined;
-      openIndicatorPicker(api, { tab, ...(query === undefined ? {} : { query }) });
+      const tab = value['tab'] === undefined ? 'popular' : value['tab'];
+      if (typeof tab !== 'string' || !TABS.includes(tab as IndicatorTab)) throw coded('bad-args', 'tab 不合法');
+      const query = optionalText(value['q'], 'q');
+      openIndicatorPicker(api, { tab: tab as IndicatorTab, ...(query === undefined ? {} : { query }) });
       return { opened: true, tab };
     },
   };
@@ -162,28 +240,38 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     class: 'display',
     idempotency: 'mutable',
     autoOpen: 'chart',
+    timeoutMs: 15000,
     returns: { type: 'object' },
     errors: ['bad-args', 'client-unavailable', 'already-present', 'data-unavailable', 'ui-not-ready'],
     async run(args, api) {
       const value = objectOf(args);
       const id = textOf(value['id'], 'id');
-      const inputs = typeof value['inputs'] === 'object' && value['inputs'] !== null && !Array.isArray(value['inputs'])
-        ? value['inputs'] as Record<string, unknown> : undefined;
+      const inputs = value['inputs'] === undefined ? undefined : objectOf(value['inputs']);
+      const handles = api.indicators.handles();
+      let title = id;
       let handleId: string;
       if (id.startsWith('native:')) {
         const type = id.slice('native:'.length);
         const meta = (await api.indicators.native()).find((entry) => entry.type === type);
         if (meta === undefined) throw coded('bad-args', `未知原生指标 ${type}`);
         if (meta.present && meta.multiInstance !== true) throw coded('already-present', '这个指标只允许一个实例');
+        title = meta.title;
         handleId = await api.indicators.add({ kind: 'native', type, ...(inputs === undefined ? {} : { inputs }) });
       } else {
-        const source = await fetchIndicatorSource(id);
+        if (handles.some((handle) => handle.id === id)) throw coded('already-present', '这个脚本已经在图上');
+        let source: Awaited<ReturnType<typeof fetchIndicatorSource>>;
+        try {
+          source = await fetchIndicatorSource(id);
+        } catch (reason) {
+          throw libraryError(reason);
+        }
+        title = api.locale === 'en' ? (source.title || source.nameZh) : (source.nameZh || source.title);
         handleId = await api.indicators.add({
-          kind: 'script', id, title: source.nameZh, script: source.source,
+          kind: 'script', id, title, script: source.source,
           source: { sourceId: source.sourceId, sourceSlug: source.sourceSlug, sourceHash: source.sourceHash },
         });
       }
-      return { added: true, handleId, title: id, count: api.indicators.handles().length };
+      return { added: true, handleId, title, count: api.indicators.handles().length };
     },
   };
 
@@ -195,6 +283,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     class: 'display',
     idempotency: 'mutable',
     autoOpen: 'chart',
+    timeoutMs: 15000,
     returns: { type: 'object' },
     errors: ['bad-args', 'client-unavailable', 'not-found', 'ui-not-ready'],
     async run(args, api) {
@@ -217,13 +306,19 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     class: 'headless',
     idempotency: 'pure',
     autoOpen: 'chart',
+    timeoutMs: 15000,
     returns: { type: 'object' },
     errors: ['bad-args', 'not-found', 'client-unavailable'],
     async run(args, api) {
       const value = objectOf(args);
       const id = textOf(value['id'], 'id');
       if (typeof value['favorite'] !== 'boolean') throw coded('bad-args', 'favorite 必须是布尔值');
-      await favoriteIndicator(id, value['favorite']);
+      try {
+        await favoriteIndicator(id, value['favorite']);
+      } catch (reason) {
+        if (reason instanceof IndicatorApiError && reason.status === 404) throw coded('not-found', '指标不存在');
+        throw coded('client-unavailable', reason instanceof Error ? reason.message : String(reason));
+      }
       return { id, favorite: value['favorite'] };
     },
   };

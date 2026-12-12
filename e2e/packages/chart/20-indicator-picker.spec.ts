@@ -76,20 +76,14 @@ test.describe('US 指标选择器', () => {
     await dialog.getByRole('tab', { name: /我的|Mine/ }).click();
     await expect(dialog).toContainText(/还没有自己的脚本|No scripts yet/, { timeout: 10_000 });
 
-    // 「我的」：通过保存接口写入一条全局脚本，列表能读出、详情能删除。
-    const savedId = await page.evaluate(async () => {
-      const response = await fetch('/dsh-invest-indicator/save', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          title: 'E2E 我的 EMA', scope: 'global', family: 'trend', overlay: true,
-          pine: '//@version=6\nindicator("E2E")\nplot(ta.ema(close, 20))',
-        }),
-      });
-      return ((await response.json()) as { id?: string }).id ?? '';
-    });
-    expect(savedId).not.toBe('');
-    await dialog.getByRole('tab', { name: /我的|Mine/ }).click();
+    // 「我的」：从新建弹窗保存一条全局脚本，列表能读出、详情能删除。
+    await dialog.locator('.dsh-invest-indicator-manage-trigger').click();
+    const saveDialog = dialog.locator('.dsh-invest-source-dialog');
+    await expect(saveDialog).toBeVisible({ timeout: 10_000 });
+    await saveDialog.locator('input').fill('E2E 我的 EMA');
+    await saveDialog.locator('textarea').fill('//@version=6\nindicator("E2E")\nplot(ta.ema(close, 20))');
+    await saveDialog.getByRole('button', { name: /保存|Save/ }).click();
+    await expect(saveDialog).toBeHidden({ timeout: 20_000 });
     const mineRow = dialog.locator('.dsh-invest-indicator-row').filter({ hasText: 'E2E 我的 EMA' }).first();
     await expect(mineRow).toBeVisible({ timeout: 20_000 });
     await mineRow.click();
@@ -135,6 +129,9 @@ test.describe('US 指标选择器', () => {
     await page.screenshot({ path: testInfo.outputPath('indicator-confirm.png'), fullPage: true });
     await dialog.getByRole('button', { name: /信任并添加|Trust and add/ }).click();
     await expect.poll(countOf, { timeout: 20_000 }).toBe(before + 1);
+    await dialog.getByRole('button', { name: /Pine editor|Pine 编辑器/ }).click();
+    await expect(page.locator('[data-testid="pine-panel"]')).toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('indicator-pine.png'), fullPage: true });
   });
 
   test('390 窄屏走页面栈，5 个视图与来源下拉不出横向溢出', async ({ page }, testInfo) => {
@@ -159,6 +156,48 @@ test.describe('US 指标选择器', () => {
     await dialog.locator('.dsh-invest-indicator-source-mobile').click();
     await expect(dialog.locator('.dsh-invest-indicator-source-menu')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('indicator-mobile.png'), fullPage: true });
+
+  });
+
+  test('768 平板与 844 横屏都能打开且不裁切', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await openChartTabs(page);
+    if (await page.locator('.dsh-invest-nav-popover').count() > 0) await page.keyboard.press('Escape');
+    const trigger = page.locator('[data-action-id="dsh-invest-indicator--picker"]:visible').first();
+    await expect(trigger).toBeVisible({ timeout: 20_000 });
+    await trigger.click();
+    const dialog = page.locator('.dsh-invest-indicator-dialog');
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    await expect(dialog.getByRole('tab')).toHaveCount(5);
+    await page.screenshot({ path: testInfo.outputPath('indicator-tablet.png'), fullPage: true });
+    await dialog.locator('.dsh-invest-indicator-close').click();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(300);
+    const landscape = page.locator('[data-action-id="dsh-invest-indicator--picker"]:visible').first();
+    await expect(landscape).toBeVisible({ timeout: 20_000 });
+    await landscape.click();
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('indicator-landscape.png'), fullPage: true });
+  });
+
+  test('320 窄屏仍保留 5 个视图与来源行', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openChartTabs(page);
+    if (await page.locator('.dsh-invest-nav-popover').count() > 0) {
+      await page.keyboard.press('Escape');
+    }
+    const trigger = page.locator('[data-action-id="dsh-invest-indicator--picker"]:visible').first();
+    await expect(trigger).toBeVisible({ timeout: 20_000 });
+    await trigger.click();
+    const dialog = page.locator('.dsh-invest-indicator-dialog');
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    await expect(dialog.getByRole('tab')).toHaveCount(5);
+    await expect(dialog.locator('.dsh-invest-indicator-source-mobile')).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('indicator-mobile-320.png'), fullPage: true });
   });
 });
 

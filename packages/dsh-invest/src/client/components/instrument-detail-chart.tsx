@@ -47,6 +47,7 @@ import { stripWorkspaceThemeEchoes } from '../chart/config-theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from '../chart/vela-locale.ts';
 import { chartApiOf, type ChartViewLike } from '../chart/contributions/api.ts';
 import { createNativeIndicatorsApi, type NativeChartLike } from '../chart/indicators-port.ts';
+import { nativeInputsOf } from '../chart/native-detail.ts';
 import { createChartDialog } from '../chart/chart-dialog.ts';
 import { hasChartPicker, openChartPicker, subscribeContributions } from '../chart/contributions/registry.ts';
 import type { ChartApi } from '../../shared/chart-contributions/types.ts';
@@ -402,6 +403,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   });
   const detailIndicators = createNativeIndicatorsApi({
     chart: chart as unknown as NativeChartLike,
+    inputsOf: nativeInputsOf,
     addNative: (type, inputs) => {
       const context = workspace.context() as unknown as { addNativeIndicator?: (type: string, options?: { inputs?: Record<string, unknown> }) => void };
       if (context.addNativeIndicator !== undefined) {

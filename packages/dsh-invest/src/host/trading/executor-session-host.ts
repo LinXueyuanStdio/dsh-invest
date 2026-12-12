@@ -468,6 +468,7 @@ export function createExecutorSessionHost(
             digest,
             chars: input.source.length,
             origin,
+            ...(input.indicatorId === undefined ? {} : { indicatorId: input.indicatorId }),
           },
         });
         return {
@@ -479,6 +480,7 @@ export function createExecutorSessionHost(
           plot,
           chars: input.source.length,
           origin,
+          ...(input.indicatorId === undefined ? {} : { indicatorId: input.indicatorId }),
           updatedAt: options.now?.() ?? Date.now(),
         };
       },

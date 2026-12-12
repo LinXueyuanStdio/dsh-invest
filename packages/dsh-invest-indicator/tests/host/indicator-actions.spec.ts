@@ -53,7 +53,7 @@ describe('指标库 Agent 动作', () => {
     const id = store.saveMy({
       title: 'E2E 挂载', family: 'trend', overlay: true, pine: '//@version=6\nplot(close)', scope: 'global',
     });
-    const submit = vi.fn(async (args: unknown) => args);
+    const submit = vi.fn(async (args: unknown) => ({ result: { scriptId: 'scr_1', digest: 'd1', chars: 7 } }));
     registry.register({
       name: 'executor.actions', side: 'host', title: 'actions', args: {}, idempotency: 'pure',
       run: async () => ({ target: { kind: 'compose', pluginId: 'pine', mode: 'paper' } }),
@@ -63,12 +63,33 @@ describe('指标库 Agent 动作', () => {
       run: submit,
     });
     const attach = registry.get('executor.indicator_attach');
-    const result = await attach!.run({ executorSessionId: 'es_1', indicatorId: id }) as { attached: boolean; name: string };
+    const result = await attach!.run({ executorSessionId: 'es_1', indicatorId: id }) as {
+      attached: boolean; name: string; scriptId?: string; digest?: string; chars?: number;
+    };
     expect(result.attached).toBe(true);
     expect(result.name).toBe('E2E 挂载');
+    expect(result).toMatchObject({ scriptId: 'scr_1', digest: 'd1', chars: 7 });
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({
       executorSessionId: 'es_1', name: 'script.write', target: expect.objectContaining({ kind: 'compose' }),
-      args: expect.objectContaining({ id, name: 'E2E 挂载', script: '//@version=6\nplot(close)' }),
+      args: expect.objectContaining({ indicatorId: id, title: 'E2E 挂载', script: '//@version=6\nplot(close)' }),
     }), undefined);
+  });
+
+  it('attach 指定不存在的 plot 回 plot-not-found', async () => {
+    const { registry, store } = await setup();
+    const id = store.saveMy({
+      title: '无 plot', family: 'trend', overlay: true, pine: '//@version=6\nplot(close)', scope: 'global',
+    });
+    registry.register({
+      name: 'executor.actions', side: 'host', title: 'actions', args: {}, idempotency: 'pure',
+      run: async () => ({ target: { kind: 'compose' } }),
+    });
+    registry.register({
+      name: 'executor.submit', side: 'host', title: 'submit', args: {}, idempotency: 'mutable',
+      run: async () => ({}),
+    });
+    const attach = registry.get('executor.indicator_attach');
+    await expect(attach!.run({ executorSessionId: 'es_1', indicatorId: id, plot: 'missing' }))
+      .rejects.toMatchObject({ code: 'plot-not-found' });
   });
 });

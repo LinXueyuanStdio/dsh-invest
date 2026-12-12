@@ -143,6 +143,20 @@ export interface SymbolSearchContext {
   ) => Promise<boolean>;
 }
 
+/** 一个原生指标的输入参数。 */
+export interface NativeInputMeta {
+  readonly key: string;
+  readonly title: string;
+  readonly type: string;
+  readonly defaultValue: unknown;
+  readonly min?: number;
+  readonly max?: number;
+  readonly step?: number;
+  readonly options?: readonly string[];
+  readonly tooltip?: string;
+  readonly group?: string;
+}
+
 /** 一个原生指标目录条目。 */
 export interface NativeIndicatorMeta {
   readonly type: string;
@@ -151,6 +165,7 @@ export interface NativeIndicatorMeta {
   readonly present: boolean;
   readonly multiInstance?: boolean;
   readonly beta?: boolean;
+  readonly inputs?: readonly NativeInputMeta[];
 }
 
 /** 当前图上的一个指标实例（原生或脚本）。 */
@@ -438,6 +453,7 @@ export interface ChartAgentActionContribution extends ContributionBase {
   readonly class?: 'render' | 'display' | 'headless';
   readonly idempotency?: 'pure' | 'mutable';
   readonly autoOpen?: string;
+  readonly timeoutMs?: number;
   readonly returns?: Record<string, unknown>;
   readonly errors?: readonly string[];
   run(args: unknown, api: ChartApi): Promise<unknown>;

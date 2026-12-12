@@ -35,9 +35,9 @@ function DetailIcon({ script }: { script: boolean }): ReactElement {
 }
 
 /** 小标题。 */
-function Section({ title, children }: { title: string; children: ReactNode }): ReactElement {
+function Section({ title, children, className }: { title: string; children: ReactNode; className?: string }): ReactElement {
   return (
-    <section className="dsh-invest-indicator-detail-section">
+    <section className={`dsh-invest-indicator-detail-section${className === undefined ? '' : ` ${className}`}`}>
       <h4>{title}</h4>
       {children}
     </section>
@@ -77,6 +77,7 @@ export function IndicatorDetails({
         <span className="dsh-invest-indicator-badge">{t(`indicatorPicker.family.${entry.family}`)}</span>
         <span className="dsh-invest-indicator-badge">{entry.overlay ? t('indicatorPicker.placement.main') : t('indicatorPicker.placement.subchart')}</span>
         <span className="dsh-invest-indicator-badge">{isScript ? t('indicatorPicker.meta.script') : t('indicatorPicker.source.native')}</span>
+        {guide.params.length === 0 ? null : <span className="dsh-invest-indicator-badge">{t('indicatorPicker.meta.params', { n: guide.params.length })}</span>}
         {entry.kind === 'native' && entry.beta === true ? <span className="dsh-invest-indicator-badge">beta</span> : null}
       </div>
 
@@ -94,13 +95,14 @@ export function IndicatorDetails({
       {guide.params.length === 0 ? null : (
         <Section title={t('indicatorPicker.detail.params')}>
           <div className="dsh-invest-indicator-params">
-            {guide.params.map((param) => (
+            {guide.params.slice(0, 6).map((param) => (
               <div className="dsh-invest-indicator-param" key={`${param.name}-${param.value}`}>
                 <div><b>{param.name}</b><span>{param.value}</span></div>
                 {param.description === undefined ? null : <small>{param.description}</small>}
               </div>
             ))}
           </div>
+          {guide.params.length > 6 ? <p className="dsh-invest-indicator-more">{t('indicatorPicker.params.more', { n: guide.params.length - 6 })}</p> : null}
         </Section>
       )}
 
@@ -137,7 +139,7 @@ export function IndicatorDetails({
       )}
 
       {!isScript ? (
-        <Section title={t('indicatorPicker.detail.source')}>
+        <Section title={t('indicatorPicker.detail.source')} className="is-source">
           <div className="dsh-invest-indicator-attribution">
             {t('indicatorPicker.source.vela')} · {t(`indicatorPicker.family.${entry.family}`)} · {t('indicatorPicker.placement.' + (entry.overlay ? 'main' : 'subchart'))}
           </div>
@@ -145,7 +147,7 @@ export function IndicatorDetails({
       ) : null}
 
       {isScript ? (
-        <Section title={t('indicatorPicker.detail.source')}>
+        <Section title={t('indicatorPicker.detail.source')} className="is-source">
           <div className="dsh-invest-indicator-attribution">
             {entry.sourceName} · {t('indicatorPicker.hash')} {entry.sourceHash.slice(0, 12)}… · v{entry.version}
             {entry.updatedAt === '' ? '' : ` · ${new Date(entry.updatedAt).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en-US')}`}

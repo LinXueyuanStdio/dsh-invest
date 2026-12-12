@@ -113,7 +113,7 @@ async function assertAllowedUrl(url: URL, env: NodeJS.ProcessEnv): Promise<void>
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) {
     throw new IndicatorIndexError('指标库地址不能指向本机或私网');
   }
-  if (host.includes(':') ? privateIPv6(host) : privateIPv4(host)) {
+  if (host.includes(':') ? privateIPv6(host) : (/^\d+(?:\.\d+){3}$/.test(host) && privateIPv4(host))) {
     throw new IndicatorIndexError('指标库地址不能指向本机或私网');
   }
   try {
@@ -180,12 +180,19 @@ async function fetchHttps(url: URL, env: NodeJS.ProcessEnv, max: number, label: 
 }
 
 /** 从 Git 仓库读一个文件到临时目录。 */
-function fetchGit(input: SourceInput): IndexBytes {
+function fetchGit(input: SourceInput, env: NodeJS.ProcessEnv): IndexBytes {
   let remoteUrl: URL;
   try {
     remoteUrl = new URL(input.url.replace(/^git\+/, ''));
   } catch {
     throw new IndicatorIndexError('Git 指标库地址不是合法 URL');
+  }
+  if (!allowLocal(env)) {
+    const host = remoteUrl.hostname.toLowerCase();
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')
+      || (host.includes(':') ? privateIPv6(host) : (/^\d+(?:\.\d+){3}$/.test(host) && privateIPv4(host)))) {
+      throw new IndicatorIndexError('Git 指标库地址不能指向本机或私网');
+    }
   }
   const gitPath = input.path ?? remoteUrl.searchParams.get('path') ?? 'index.json';
   const gitRef = input.ref ?? remoteUrl.searchParams.get('ref') ?? undefined;
@@ -235,7 +242,7 @@ function fetchFile(url: URL, label: string, max = INDEX_LIMITS.indexBytes): Uint
 
 /** 读索引；Git 的临时目录在返回后仍需保留，供外置 Pine 读取。 */
 async function readIndex(input: SourceInput, env: NodeJS.ProcessEnv): Promise<IndexBytes> {
-  if (input.url.startsWith('git+https://')) return fetchGit(input);
+  if (input.url.startsWith('git+https://')) return fetchGit(input, env);
   let url: URL;
   try {
     url = new URL(input.url);

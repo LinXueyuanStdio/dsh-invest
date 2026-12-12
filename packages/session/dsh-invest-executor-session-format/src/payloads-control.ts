@@ -154,9 +154,9 @@ const SHAPES: Readonly<Record<string, Shape>> = {
     from: 'time', to: 'time', missingBars: 'count', watchId: 'text',
   }),
 
-  'script/written': shape(['scriptId', 'revision', 'body', 'timeframe', 'plot', 'digest', 'chars', 'origin'], ['title', 'strategyId'], {
+  'script/written': shape(['scriptId', 'revision', 'body', 'timeframe', 'plot', 'digest', 'chars', 'origin'], ['title', 'strategyId', 'indicatorId'], {
     scriptId: 'text', revision: 'count', body: 'body', timeframe: 'text', plot: 'text',
-    digest: 'text', chars: 'count', origin: 'text', title: 'text', strategyId: 'text',
+    digest: 'text', chars: 'count', origin: 'text', title: 'text', strategyId: 'text', indicatorId: 'text',
   }),
   'script/removed': shape(['scriptId'], [], { scriptId: 'text' }),
 };

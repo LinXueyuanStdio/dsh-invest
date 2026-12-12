@@ -101,6 +101,7 @@ export function registerChartActions(deps: ChartActionDeps): () => void {
       args: contribution.args,
       autoOpen: contribution.autoOpen ?? 'chart',
       idempotency: contribution.idempotency ?? 'mutable',
+      ...(contribution.timeoutMs === undefined ? {} : { timeoutMs: contribution.timeoutMs }),
       ...(contribution.returns === undefined ? {} : { returns: contribution.returns }),
       ...(contribution.errors === undefined ? {} : { errors: contribution.errors as never }),
       async run(args) {

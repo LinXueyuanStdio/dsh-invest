@@ -25,6 +25,19 @@ export interface NativeEntry {
   readonly multiInstance: boolean;
   readonly beta?: boolean;
   readonly presentCount: number;
+  readonly favoritedAt?: string;
+  readonly inputs?: readonly NativeInput[];
+}
+
+/** 一条原生输入。 */
+export interface NativeInput {
+  readonly key: string;
+  readonly title: string;
+  readonly type: string;
+  readonly defaultValue: unknown;
+  readonly options?: readonly string[];
+  readonly tooltip?: string;
+  readonly group?: string;
 }
 
 /** 一条指标库脚本。 */
@@ -48,7 +61,9 @@ export interface LibraryEntry {
   readonly version: string;
   readonly sourceHash: string;
   readonly updatedAt: string;
+  readonly scope?: 'global' | 'workspace';
   readonly favorite?: boolean;
+  readonly favoritedAt?: string;
   readonly plots: readonly LibraryPlot[];
   readonly presentCount: number;
 }

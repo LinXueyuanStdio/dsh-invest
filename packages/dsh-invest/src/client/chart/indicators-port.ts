@@ -12,6 +12,7 @@ import type {
   IndicatorAddInput,
   IndicatorHandleView,
   NativeIndicatorMeta,
+  NativeInputMeta,
 } from '../../shared/chart-contributions/types.ts';
 
 /** Vela 的 native 目录条目（结构子集）。 */
@@ -22,6 +23,7 @@ export interface NativeCatalogEntry {
   readonly present: boolean;
   readonly multiInstance?: boolean;
   readonly beta?: boolean;
+  readonly inputs?: readonly NativeInputMeta[];
 }
 
 /** Vela 的 handle（结构子集）。 */
@@ -51,6 +53,8 @@ export function createNativeIndicatorsApi(options: {
   readonly addNative?: (type: string, inputs?: Record<string, unknown>) => void;
   /** 通过 shell 添加脚本；详情页不传，脚本会被拒绝。 */
   readonly addScript?: (input: { id: string; title: string; script: string }) => void;
+  /** 原生描述符的输入 schema；缺省读目录条目的 inputs。 */
+  readonly inputsOf?: (type: string) => readonly NativeInputMeta[];
   /** 是否允许脚本；缺省 false，图表页显式打开。 */
   readonly allowScripts?: boolean;
 }): ChartIndicatorsApi {
@@ -81,6 +85,7 @@ export function createNativeIndicatorsApi(options: {
         present: entry.present,
         ...(entry.multiInstance === undefined ? {} : { multiInstance: entry.multiInstance }),
         ...(entry.beta === undefined ? {} : { beta: entry.beta }),
+        inputs: entry.inputs ?? options.inputsOf?.(entry.type) ?? [],
       }));
     },
     handles,

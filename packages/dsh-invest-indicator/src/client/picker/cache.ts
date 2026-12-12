@@ -1,20 +1,24 @@
 /**
- * 指标库页缓存：内存 + IndexedDB，60 秒。
+ * 指标库缓存：内存 + IndexedDB。
  *
- * 数据库是权威；缓存只让二次打开先出列表。IndexedDB 不可用（隐私模式 / 容量）
- * 时静默退回内存，界面继续走网络。
+ * 数据库是权威；缓存让二次打开先有内容，断网时仍能看已读过的源码。IndexedDB
+ * 不可用时静默退回内存，界面继续走网络。
  *
  * @module dsh-invest-indicator/client/picker/cache
  */
 
-import type { LibraryPage, LibraryQuery } from './library.ts';
+import type { LibraryPage, LibraryQuery, LibrarySourceText } from './library.ts';
 
 const DB_NAME = 'dsh-invest-indicators';
-const STORE = 'pages';
+const PAGE_STORE = 'pages';
+const SOURCE_STORE = 'sources';
 const TTL = 60_000;
+const SOURCE_TTL = 5 * 60_000;
 
 const memory = new Map<string, { at: number; page: LibraryPage }>();
+const sourceMemory = new Map<string, { at: number; source: LibrarySourceText }>();
 let workspaceKey = '';
+let channel: BroadcastChannel | undefined;
 
 /** 设置工作区键；由包入口从核心会话面注入。 */
 export function setIndicatorCacheWorkspace(workspace: string | undefined): void {
@@ -26,15 +30,21 @@ export function indicatorCacheKey(query: LibraryQuery): string {
   return `${workspaceKey}|${JSON.stringify(query)}`;
 }
 
+/** 源码缓存键。 */
+function sourceKey(id: string): string {
+  return `${workspaceKey}|${id}`;
+}
+
 /** 打开 IndexedDB；不可用时返回 undefined。 */
 function openDb(): Promise<IDBDatabase | undefined> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(undefined);
   return new Promise((resolve) => {
     try {
-      const request = indexedDB.open(DB_NAME, 1);
+      const request = indexedDB.open(DB_NAME, 2);
       request.onupgradeneeded = () => {
         const db = request.result;
-        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+        if (!db.objectStoreNames.contains(PAGE_STORE)) db.createObjectStore(PAGE_STORE);
+        if (!db.objectStoreNames.contains(SOURCE_STORE)) db.createObjectStore(SOURCE_STORE);
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => resolve(undefined);
@@ -44,7 +54,7 @@ function openDb(): Promise<IDBDatabase | undefined> {
   });
 }
 
-/** 读缓存。 */
+/** 读页缓存。 */
 export async function readPage(key: string): Promise<LibraryPage | undefined> {
   const local = memory.get(key);
   if (local !== undefined && Date.now() - local.at < TTL) return local.page;
@@ -52,7 +62,7 @@ export async function readPage(key: string): Promise<LibraryPage | undefined> {
   if (db === undefined) return undefined;
   return new Promise((resolve) => {
     try {
-      const request = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
+      const request = db.transaction(PAGE_STORE, 'readonly').objectStore(PAGE_STORE).get(key);
       request.onsuccess = () => {
         const value = request.result as { at?: number; page?: LibraryPage } | undefined;
         if (value?.page !== undefined && typeof value.at === 'number' && Date.now() - value.at < TTL) {
@@ -69,24 +79,94 @@ export async function readPage(key: string): Promise<LibraryPage | undefined> {
   });
 }
 
-/** 写缓存；失败只忽略。 */
+/** 写页缓存。 */
 export async function writePage(key: string, page: LibraryPage): Promise<void> {
   memory.set(key, { at: Date.now(), page });
   const db = await openDb();
   if (db === undefined) return;
   try {
-    db.transaction(STORE, 'readwrite').objectStore(STORE).put({ at: Date.now(), page }, key);
+    db.transaction(PAGE_STORE, 'readwrite').objectStore(PAGE_STORE).put({ at: Date.now(), page }, key);
   } catch {
     // quota / 隐私模式：下一次走网络。
   }
 }
 
+/** 读源码缓存。 */
+export async function readSourceCache(id: string): Promise<LibrarySourceText | undefined> {
+  const key = sourceKey(id);
+  const local = sourceMemory.get(key);
+  if (local !== undefined && Date.now() - local.at < SOURCE_TTL) return local.source;
+  const db = await openDb();
+  if (db === undefined) return undefined;
+  return new Promise((resolve) => {
+    try {
+      const request = db.transaction(SOURCE_STORE, 'readonly').objectStore(SOURCE_STORE).get(key);
+      request.onsuccess = () => {
+        const value = request.result as { at?: number; source?: LibrarySourceText } | undefined;
+        if (value?.source !== undefined && typeof value.at === 'number' && Date.now() - value.at < SOURCE_TTL) {
+          sourceMemory.set(key, { at: value.at, source: value.source });
+          resolve(value.source);
+        } else {
+          resolve(undefined);
+        }
+      };
+      request.onerror = () => resolve(undefined);
+    } catch {
+      resolve(undefined);
+    }
+  });
+}
+
+/** 写源码缓存。 */
+export async function writeSourceCache(id: string, source: LibrarySourceText): Promise<void> {
+  const key = sourceKey(id);
+  sourceMemory.set(key, { at: Date.now(), source });
+  const db = await openDb();
+  if (db === undefined) return;
+  try {
+    db.transaction(SOURCE_STORE, 'readwrite').objectStore(SOURCE_STORE).put({ at: Date.now(), source }, key);
+  } catch {
+    // 同页缓存。
+  }
+}
+
+/** 跨标签页通知。 */
+function channelOf(): BroadcastChannel | undefined {
+  if (typeof BroadcastChannel === 'undefined') return undefined;
+  if (channel === undefined) {
+    try {
+      channel = new BroadcastChannel('dsh-invest-indicator');
+      channel.addEventListener('message', () => { void clearLocal(); });
+    } catch {
+      channel = undefined;
+    }
+  }
+  return channel;
+}
+
+/** 只清本地，不再广播。 */
+async function clearLocal(): Promise<void> {
+  memory.clear();
+  sourceMemory.clear();
+  const db = await openDb();
+  if (db === undefined) return;
+  try {
+    const tx = db.transaction([PAGE_STORE, SOURCE_STORE], 'readwrite');
+    tx.objectStore(PAGE_STORE).clear();
+    tx.objectStore(SOURCE_STORE).clear();
+  } catch {
+    // 忽略。
+  }
+}
+
 /** 清空（测试与来源变更后）。 */
 export function clearIndicatorCache(): void {
-  memory.clear();
-  if (typeof indexedDB === 'undefined') return;
-  void openDb().then((db) => {
-    if (db === undefined) return;
-    try { db.transaction(STORE, 'readwrite').objectStore(STORE).clear(); } catch { /* 忽略 */ }
-  });
+  void clearLocal();
+  try { channelOf()?.postMessage('clear'); } catch { /* 跨标签页不可用 */ }
+}
+
+/** 关闭测试里的广播通道。 */
+export function closeIndicatorCacheChannel(): void {
+  channel?.close();
+  channel = undefined;
 }

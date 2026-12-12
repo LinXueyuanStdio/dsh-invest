@@ -56,6 +56,7 @@ export function scriptMetaOf(script: SessionScript): SessionScriptMeta {
     chars: script.body.length,
     origin: script.origin,
     ...(script.strategyId === undefined ? {} : { strategyId: script.strategyId }),
+    ...(script.indicatorId === undefined ? {} : { indicatorId: script.indicatorId }),
     updatedAt: script.updatedAt,
   };
 }
@@ -104,6 +105,7 @@ export function foldScripts(events: readonly ExecutorEvent[]): Map<string, Sessi
       || (origin !== 'agent' && origin !== 'human' && origin !== 'strategy')) continue;
     const title = text(data['title']);
     const strategyId = text(data['strategyId']);
+    const indicatorId = text(data['indicatorId']);
     scripts.set(scriptId, {
       scriptId,
       ...(title === undefined ? {} : { title }),
@@ -114,6 +116,7 @@ export function foldScripts(events: readonly ExecutorEvent[]): Map<string, Sessi
       chars: body.length,
       origin,
       ...(strategyId === undefined ? {} : { strategyId }),
+      ...(indicatorId === undefined ? {} : { indicatorId }),
       updatedAt: event.at,
       body,
     });

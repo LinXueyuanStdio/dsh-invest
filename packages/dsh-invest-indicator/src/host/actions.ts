@@ -67,7 +67,7 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
     name: 'indicator.search',
     side: 'host',
     class: 'headless',
-    title: '按关键词 / 分类 / 来源 / 收藏搜索指标库（含原生与已保存脚本）',
+    title: '按关键词 / 分类 / 来源 / 收藏搜索指标库（官方、第三方与我的脚本）',
     args: {
       type: 'object',
       properties: {
@@ -124,20 +124,37 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
         executorSessionId: { type: 'string' },
         indicatorId: { type: 'string', description: '指标库 UUID；原生 id 不支持' },
         name: { type: 'string', description: '会话里的脚本名；缺省用指标标题' },
-        timeline: { type: 'string', description: '时间轴，写进 script.write 的参数' },
+        plot: { type: 'string', description: '输出 plot id；缺省取 plots[0]' },
+        timeframe: { type: 'string', description: '默认周期；缺省沿用会话当前周期' },
+        timeline: { type: 'string', description: '旧参数名，等价于 timeframe' },
       },
     },
     idempotency: 'mutable',
     returns: { type: 'object' },
-    errors: ['bad-args', 'not-found', 'not-implemented', 'blocked-session', 'timeout'],
+    errors: ['bad-args', 'not-found', 'plot-not-found', 'untrusted-source', 'not-implemented', 'blocked-session', 'timeout'],
     async run(args, context) {
       const value = objectOf(args);
       const executorSessionId = stringOf(value['executorSessionId'], 'executorSessionId');
       const indicatorId = stringOf(value['indicatorId'], 'indicatorId');
       if (indicatorId.startsWith('native:')) throw coded('bad-args', '原生指标没有可写回会话的脚本');
       const store = deps.store(context?.cwd);
+      for (const key of ['name', 'plot', 'timeframe', 'timeline']) {
+        if (value[key] !== undefined && typeof value[key] !== 'string') throw coded('bad-args', `${key} 必须是字符串`);
+      }
       const source = store.readSource(indicatorId);
       if (source === undefined) throw coded('not-found', '指标不存在');
+      if (!source.trusted) throw coded('untrusted-source', '这个指标来自未信任的来源');
+      const plot = typeof value['plot'] === 'string' && value['plot'].trim() !== ''
+        ? value['plot'].trim()
+        : source.plots[0]?.id;
+      if (value['plot'] !== undefined && (plot === undefined || !source.plots.some((one) => one.id === plot))) {
+        throw coded('plot-not-found', '指标没有这个 plot');
+      }
+      const timeframe = typeof value['timeframe'] === 'string' && value['timeframe'].trim() !== ''
+        ? value['timeframe'].trim()
+        : typeof value['timeline'] === 'string' && value['timeline'].trim() !== ''
+          ? value['timeline'].trim()
+          : undefined;
       const actions = deps.actions;
       if (actions === undefined) throw coded('not-implemented', '这个部署没有执行会话动作面');
       const list = actions.get('executor.actions');
@@ -151,19 +168,29 @@ export function indicatorActions(deps: IndicatorActionDeps): CandidateAction[] {
         name: 'script.write',
         target: view.target,
         args: {
-          id: indicatorId,
-          name,
+          title: name,
           script: source.source,
-          ...(typeof value['timeline'] === 'string' ? { timeline: value['timeline'] } : {}),
+          indicatorId,
+          ...(plot === undefined ? {} : { plot }),
+          ...(timeframe === undefined ? {} : { timeframe }),
         },
       }, context);
+      const resultRecord = typeof result === 'object' && result !== null
+        ? result as { result?: Record<string, unknown>; data?: Record<string, unknown> }
+        : undefined;
+      const meta = resultRecord?.result ?? resultRecord?.data ?? {};
       return {
         attached: true,
         executorSessionId,
         indicatorId,
         name,
+        ...(plot === undefined ? {} : { plot }),
+        ...(timeframe === undefined ? {} : { timeframe }),
         sourceHash: source.sourceHash,
         version: source.version,
+        scriptId: meta['scriptId'],
+        digest: meta['digest'],
+        chars: meta['chars'],
         result,
       };
     },

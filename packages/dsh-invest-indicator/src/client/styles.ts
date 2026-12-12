@@ -994,6 +994,12 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   line-height: 1.45;
 }
 
+.dsh-invest-indicator-more {
+  margin: 5px 0 0;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10.5px;
+}
+
 .dsh-invest-indicator-guide {
   padding-left: 17px;
   margin: 0;
@@ -1102,6 +1108,18 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   font-weight: 600;
 }
 
+.dsh-invest-indicator-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .dsh-invest-indicator-footer {
   display: flex;
   flex: none;
@@ -1159,6 +1177,13 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   color: var(--dsw-alias-label-secondary, currentColor);
   background: transparent;
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-indicator-btn.is-ghost {
+  padding: 0 6px;
+  color: var(--dsw-alias-label-secondary, currentColor);
+  background: transparent;
+  border: 1px solid transparent;
 }
 
 .dsh-invest-indicator-btn.is-primary {
@@ -1495,6 +1520,19 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   border-color: var(--dsw-alias-state-error-primary, #f04438);
 }
 
+.dsh-invest-indicator-save-code {
+  min-height: 220px;
+  padding: 8px 9px;
+  resize: vertical;
+  color: var(--dsw-alias-label-primary, inherit);
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .dsh-invest-source-notice {
   padding: 7px 9px;
   margin: 2px 0 0;
@@ -1657,6 +1695,11 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 }
 
 @container (max-width: 480px) {
+  .dsh-invest-indicator-detail > .dsh-invest-indicator-desc,
+  .dsh-invest-indicator-detail-section.is-source {
+    display: none;
+  }
+
   .dsh-invest-indicator-list {
     flex: 1 1 52%;
   }
@@ -1692,6 +1735,15 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 }
 
 @container (max-width: 360px) {
+  .dsh-invest-indicator-tabs {
+    gap: 1px;
+  }
+
+  .dsh-invest-indicator-tab {
+    padding: 4px 5px;
+    font-size: 10.5px;
+  }
+
   .dsh-invest-indicator-pill {
     display: none;
   }

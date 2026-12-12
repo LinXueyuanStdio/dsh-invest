@@ -84,6 +84,7 @@ export interface IndicatorRecord {
   readonly sourceHash: string;
   readonly updatedAt: string;
   readonly favorite: boolean;
+  readonly favoritedAt?: string;
   readonly plots: readonly IndicatorPlot[];
 }
 
@@ -115,6 +116,8 @@ export interface IndicatorSearchResult {
   readonly hasMore: boolean;
   readonly nextOffset?: number;
   readonly nativeFavoriteIds: readonly string[];
+  readonly nativeFavoriteAt: Record<string, string>;
+  readonly sourceTotals: Record<string, number>;
   readonly items: readonly IndicatorRecord[];
 }
 
@@ -133,6 +136,7 @@ export interface IndicatorSourceText {
   readonly version: string;
   readonly origin?: string;
   readonly license?: string;
+  readonly trusted: boolean;
 }
 
 /** 导入结果。 */
@@ -512,13 +516,19 @@ export function createIndicatorStore(options: {
           index_json = excluded.index_json, fetched_at = excluded.fetched_at
       `).run(sourceId, loaded.revision, loaded.version, loaded.indexHash, loaded.raw, now);
       const currentRows = db.prepare(`
-        SELECT id, external_key FROM indicators WHERE source_id = ? AND scope = 'global' AND workspace_id = ''
+        SELECT id, external_key, version, source_hash FROM indicators
+        WHERE source_id = ? AND scope = 'global' AND workspace_id = ''
       `).all(sourceId) as Row[];
-      const byKey = new Map(currentRows.map((row) => [String(row['external_key']), String(row['id'])]));
+      const byKey = new Map(currentRows.map((row) => [String(row['external_key']), row]));
       const seen = new Set<string>();
       for (const indicator of loaded.indicators) {
         seen.add(indicator.key);
-        const id = byKey.get(indicator.key) ?? uuidv7();
+        const previous = byKey.get(indicator.key);
+        if (previous !== undefined && String(previous['source_hash']) !== indicator.sourceHash
+          && compareVersion(indicator.version, String(previous['version'])) <= 0) {
+          throw new IndicatorIndexError(`条目 ${indicator.key} 的源码变了但版本没有提升`);
+        }
+        const id = previous === undefined ? uuidv7() : String(previous['id']);
         const plots = JSON.stringify(indicator.plots);
         const metadata = JSON.stringify({
           title: indicator.title,
@@ -571,8 +581,9 @@ export function createIndicatorStore(options: {
           ON CONFLICT(indicator_id, version, source_hash) DO NOTHING
         `).run(id, indicator.version, indicator.sourceHash, indicator.pine, plots, metadata, loaded.revision, now);
       }
-      for (const [key, id] of byKey) {
+      for (const [key, previous] of byKey) {
         if (seen.has(key)) continue;
+        const id = String(previous['id']);
         db.prepare('DELETE FROM indicators WHERE id = ?').run(id);
         db.prepare('DELETE FROM favorites WHERE indicator_id = ?').run(id);
         removed += 1;
@@ -620,8 +631,9 @@ export function createIndicatorStore(options: {
     `).all(...params) as Row[];
   };
 
-  const favoriteIds = (): Set<string> => new Set(
-    (db.prepare('SELECT indicator_id FROM favorites').all() as Row[]).map((row) => String(row['indicator_id'])),
+  const favoriteTimes = (): Map<string, string> => new Map(
+    (db.prepare('SELECT indicator_id, favorited_at FROM favorites').all() as Row[])
+      .map((row) => [String(row['indicator_id']), String(row['favorited_at'])]),
   );
 
   const search = (query: IndicatorSearchQuery = {}): IndicatorSearchResult => {
@@ -653,8 +665,8 @@ export function createIndicatorStore(options: {
       params.push(...query.categories);
     }
     let rows = dbs.flatMap((database) => rowsOf(database, conditions, params));
+    const favorites = favoriteTimes();
     if (query.favorite === true) {
-      const favorites = favoriteIds();
       rows = rows.filter((row) => favorites.has(String(row['id'])));
     }
     const q = (query.q ?? '').trim().toLowerCase();
@@ -685,9 +697,23 @@ export function createIndicatorStore(options: {
       });
     }
     const total = rows.length;
+    const sourceTotals: Record<string, number> = {};
+    for (const row of rows) {
+      const kind = String(row['source_kind_db']);
+      sourceTotals[kind] = (sourceTotals[kind] ?? 0) + 1;
+    }
+    if (query.favorite === true) {
+      // 收藏视图按收藏时间倒序，原生收藏与库条目共用同一份时间表。
+      rows.sort((a, b) => {
+        const left = favorites.get(String(a['id'])) ?? '';
+        const right = favorites.get(String(b['id'])) ?? '';
+        return right.localeCompare(left);
+      });
+    }
     const page = rows.slice(offset, offset + limit);
-    const favorites = favoriteIds();
-    const nativeRows = db.prepare("SELECT indicator_id FROM favorites WHERE indicator_id LIKE 'native:%'").all() as Row[];
+    const nativeRows = db.prepare(
+      "SELECT indicator_id, favorited_at FROM favorites WHERE indicator_id LIKE 'native:%' ORDER BY favorited_at DESC",
+    ).all() as Row[];
     return {
       revision: revisionOf(),
       corpusRevision: revisionOf(),
@@ -698,7 +724,11 @@ export function createIndicatorStore(options: {
       hasMore: offset + page.length < total,
       ...(offset + page.length < total ? { nextOffset: offset + page.length } : {}),
       nativeFavoriteIds: nativeRows.map((row) => String(row['indicator_id'])),
-      items: page.map((row) => recordOf(row, lang, favorites.has(String(row['id'])))),
+      nativeFavoriteAt: Object.fromEntries(nativeRows.map((row) => [String(row['indicator_id']), String(row['favorited_at'])])),
+      sourceTotals,
+      items: page.map((row) => recordOf(
+        row, lang, favorites.has(String(row['id'])), favorites.get(String(row['id'])),
+      )),
     };
   };
 
@@ -732,7 +762,8 @@ export function createIndicatorStore(options: {
     },
     readSource(id) {
       const query = (database: DatabaseSync): Row | undefined => database.prepare(`
-        SELECT i.*, s.slug AS source_slug, s.title_zh AS source_title_zh, s.title_en AS source_title_en
+        SELECT i.*, s.slug AS source_slug, s.title_zh AS source_title_zh, s.title_en AS source_title_en,
+          s.trusted AS source_trusted, s.kind AS source_kind
         FROM indicators i JOIN sources s ON s.id = i.source_id WHERE i.id = ?
       `).get(id) as Row | undefined;
       const row = query(db) ?? (workspaceDb === undefined ? undefined : query(workspaceDb));
@@ -751,6 +782,7 @@ export function createIndicatorStore(options: {
         version: String(row['version']),
         ...(typeof row['author'] === 'string' ? { origin: row['author'] } : {}),
         ...(typeof row['license'] === 'string' ? { license: row['license'] } : {}),
+        trusted: Number(row['source_trusted']) === 1 || String(row['source_kind']) === 'official',
       };
     },
     removeSource(id) {
@@ -888,7 +920,7 @@ function scoreOf(row: Row, query: string): number {
 }
 
 /** 数据库行 → 列表条目。 */
-function recordOf(row: Row, lang: 'zh' | 'en', favorite = false): IndicatorRecord {
+function recordOf(row: Row, lang: 'zh' | 'en', favorite = false, favoritedAt?: string): IndicatorRecord {
   return {
     id: String(row['id']),
     sourceId: String(row['source_id']),
@@ -910,6 +942,7 @@ function recordOf(row: Row, lang: 'zh' | 'en', favorite = false): IndicatorRecor
     sourceHash: String(row['source_hash']),
     updatedAt: String(row['updated_at']),
     favorite,
+    ...(favoritedAt === undefined ? {} : { favoritedAt }),
     plots: jsonOf<IndicatorPlot[]>(row['plots_json'] as string, []),
   };
 }

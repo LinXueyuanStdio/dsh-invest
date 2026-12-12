@@ -239,17 +239,24 @@ export function guideOf(entry: PickerEntry, locale: 'zh' | 'en', source?: string
 
 function resolveNative(entry: NativeEntry, locale: 'zh' | 'en'): ResolvedGuide {
   const guide = NATIVE_GUIDES[entry.type] ?? FAMILY_GUIDE[entry.family];
+  const actual = entry.inputs ?? [];
   return {
     summary: pick(guide.summary, locale),
     ...(guide.formula === undefined ? {} : { formula: pick(guide.formula, locale) }),
     usage: guide.usage.map((one) => pick(one, locale)),
     scenarios: guide.scenarios.map((one) => pick(one, locale)),
     cautions: (guide.cautions ?? []).map((one) => pick(one, locale)),
-    params: (guide.params ?? []).map((param) => ({
-      name: pick(param.name, locale),
-      value: param.value,
-      description: pick(param.description, locale),
-    })),
+    params: actual.length === 0
+      ? (guide.params ?? []).map((param) => ({
+        name: pick(param.name, locale),
+        value: param.value,
+        description: pick(param.description, locale),
+      }))
+      : actual.map((input) => ({
+        name: input.title || input.key,
+        value: input.defaultValue === undefined ? '—' : String(input.defaultValue),
+        ...(input.tooltip === undefined ? {} : { description: input.tooltip }),
+      })),
   };
 }
 
