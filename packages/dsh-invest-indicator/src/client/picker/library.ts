@@ -360,6 +360,31 @@ export async function fetchLibraryRevisions(id: string): Promise<readonly Librar
   });
 }
 
+/** 一条来源的更新预检。 */
+export interface LibrarySourcePreview {
+  readonly currentRevision: number;
+  readonly revision: number;
+  readonly version: string;
+  readonly inserted: number;
+  readonly updated: number;
+  readonly removed: number;
+}
+
+/** 预检来源更新，不写数据库。 */
+export async function previewLibrarySource(id: string): Promise<LibrarySourcePreview> {
+  const body = await call('/sources/preview', { method: 'POST', body: JSON.stringify({ id }) });
+  const preview = typeof body['preview'] === 'object' && body['preview'] !== null
+    ? body['preview'] as Record<string, unknown> : {};
+  return {
+    currentRevision: typeof preview['currentRevision'] === 'number' ? preview['currentRevision'] : 0,
+    revision: typeof preview['revision'] === 'number' ? preview['revision'] : 0,
+    version: textOf(preview['version']),
+    inserted: typeof preview['inserted'] === 'number' ? preview['inserted'] : 0,
+    updated: typeof preview['updated'] === 'number' ? preview['updated'] : 0,
+    removed: typeof preview['removed'] === 'number' ? preview['removed'] : 0,
+  };
+}
+
 /** 回退到历史 revision。 */
 export async function rollbackLibrarySource(id: string, revision: number): Promise<void> {
   await call('/sources/rollback', { method: 'POST', body: JSON.stringify({ id, revision }) });

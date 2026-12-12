@@ -1521,6 +1521,77 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
 }
 
+.dsh-invest-source-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  margin: 0 0 6px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
+  border-radius: 7px;
+}
+
+.dsh-invest-source-preview-head,
+.dsh-invest-source-preview-row,
+.dsh-invest-source-preview-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+}
+
+.dsh-invest-source-preview-head {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+}
+
+.dsh-invest-source-preview-head button {
+  display: inline-flex;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.dsh-invest-source-preview-row {
+  color: var(--dsw-alias-label-secondary, currentColor);
+}
+
+.dsh-invest-source-preview-counts {
+  display: flex;
+  gap: 8px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+}
+
+.dsh-invest-source-preview-actions {
+  justify-content: flex-end;
+}
+
+.dsh-invest-source-preview-actions button {
+  padding: 2px 7px;
+  color: var(--dsw-alias-label-secondary, currentColor);
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-source-preview-actions button:last-child {
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+  background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #4d6bfe));
+  border-color: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #4d6bfe));
+}
+
+.dsh-invest-source-preview-actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .dsh-invest-source-history {
   display: flex;
   flex-direction: column;

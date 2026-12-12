@@ -27,6 +27,7 @@ describe('指标库管理', () => {
       loading: false, locale: 'zh', t, close: () => {},
       add: async () => {}, remove: async () => {}, refresh: async () => {},
       revisions: async () => [], rollback: async () => {},
+      preview: async () => ({ currentRevision: 1, revision: 1, version: '1.0.0', inserted: 0, updated: 0, removed: 0 }),
     }));
     await flush(() => {});
     expect(document.body.textContent).toContain('同步失败');
@@ -47,12 +48,37 @@ describe('指标库管理', () => {
       add: async () => {}, remove: async () => {},
       refresh: async (id) => { refreshed.push(id); },
       revisions: async () => [], rollback: async () => {},
+      preview: async () => ({ currentRevision: 1, revision: 1, version: '1.0.0', inserted: 0, updated: 0, removed: 0 }),
     }));
     await flush(() => {});
     const retry = [...document.querySelectorAll<HTMLButtonElement>('.dsh-invest-source-retry')][0];
     await flush(() => { retry?.click(); });
     expect(refreshed).toEqual(['third']);
     expect(document.querySelector('.dsh-invest-source-remove')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('检查更新先显示差异，确认后才刷新来源', async () => {
+    const refreshed: (string | undefined)[] = [];
+    const view = mount(createElement(SourceDialog, {
+      sources: [source({ revision: 1 })], loading: false, locale: 'zh', t, close: () => {},
+      add: async () => {}, remove: async () => {},
+      refresh: async (id) => { refreshed.push(id); },
+      revisions: async () => [],
+      rollback: async () => {},
+      preview: async () => ({ currentRevision: 1, revision: 2, version: '1.1.0', inserted: 2, updated: 1, removed: 0 }),
+    }));
+    await flush(() => {});
+    const check = document.querySelector<HTMLButtonElement>('[aria-label="检查更新"]');
+    await flush(() => { check?.click(); });
+    await flush(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    expect(document.body.textContent).toContain('r1 → r2');
+    expect(document.body.textContent).toContain('+2');
+    expect(refreshed).toEqual([]);
+    const apply = [...document.querySelectorAll<HTMLButtonElement>('.dsh-invest-source-preview-actions button')]
+      .find((button) => button.textContent === '更新');
+    await flush(() => { apply?.click(); });
+    expect(refreshed).toEqual(['official']);
     view.unmount();
   });
 
@@ -66,9 +92,10 @@ describe('指标库管理', () => {
         { revision: 1, version: '1.0.0', fetchedAt: '' },
       ],
       rollback: async (id, revision) => { rolled.push([id, revision]); },
+      preview: async () => ({ currentRevision: 2, revision: 2, version: '1.0.1', inserted: 0, updated: 0, removed: 0 }),
     }));
     await flush(() => {});
-    const history = document.querySelector<HTMLButtonElement>('.dsh-invest-source-history-button');
+    const history = document.querySelector<HTMLButtonElement>('[aria-label="历史版本"]');
     await flush(() => { history?.click(); });
     await flush(() => new Promise((resolve) => setTimeout(resolve, 10)));
     expect(document.body.textContent).toContain('历史版本');
@@ -84,6 +111,7 @@ describe('指标库管理', () => {
       sources: [source({})], loading: false, locale: 'zh', t, close: () => {},
       add: async () => {}, remove: async () => {}, refresh: async () => {},
       revisions: async () => [], rollback: async () => {},
+      preview: async () => ({ currentRevision: 1, revision: 1, version: '1.0.0', inserted: 0, updated: 0, removed: 0 }),
     }));
     await flush(() => {});
     const form = document.querySelector<HTMLFormElement>('.dsh-invest-source-form')!;

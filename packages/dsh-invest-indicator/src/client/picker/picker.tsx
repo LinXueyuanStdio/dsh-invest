@@ -20,7 +20,7 @@ import {
 } from './catalog.ts';
 import {
   addLibrarySource, deleteIndicator, favoriteIndicator, fetchIndicatorSource, fetchLibrary, fetchLibrarySources,
-  fetchLibraryRevisions, refreshLibrarySources, removeLibrarySource, readLibraryCache, rollbackLibrarySource, saveIndicator,
+  fetchLibraryRevisions, previewLibrarySource, refreshLibrarySources, removeLibrarySource, readLibraryCache, rollbackLibrarySource, saveIndicator,
   type LibraryPage, type LibrarySource, type LibrarySourceText,
 } from './library.ts';
 import { IndicatorDetails } from './details.tsx';
@@ -1004,6 +1004,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             await reloadSources();
             await loadLibrary(0);
           }}
+          preview={previewLibrarySource}
         />
       ) : null}
     </div>

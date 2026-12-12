@@ -92,6 +92,9 @@ const DICT_ZH: Record<string, string> = {
   'indicatorPicker.source.status.failed': '同步失败',
   'indicatorPicker.source.retry': '重试',
   'indicatorPicker.source.history': '历史版本',
+  'indicatorPicker.source.preview': '检查更新',
+  'indicatorPicker.source.applyUpdate': '更新',
+
   'indicatorPicker.source.history.empty': '没有历史版本',
   'indicatorPicker.source.restore': '回退',
   'indicatorPicker.source.current': '当前',
@@ -243,6 +246,9 @@ const DICT_EN: Record<string, string> = {
   'indicatorPicker.source.status.failed': 'Sync failed',
   'indicatorPicker.source.retry': 'Retry',
   'indicatorPicker.source.history': 'Version history',
+  'indicatorPicker.source.preview': 'Check for updates',
+  'indicatorPicker.source.applyUpdate': 'Update',
+
   'indicatorPicker.source.history.empty': 'No earlier versions',
   'indicatorPicker.source.restore': 'Restore',
   'indicatorPicker.source.current': 'Current',

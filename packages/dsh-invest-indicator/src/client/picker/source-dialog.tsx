@@ -9,8 +9,8 @@
 
 import { useState, type ReactElement } from 'react';
 import type { Translate } from '../i18n.ts';
-import type { LibraryRevision, LibrarySource } from './library.ts';
-import { CloseIcon, HistoryIcon } from './icons.tsx';
+import type { LibraryRevision, LibrarySource, LibrarySourcePreview } from './library.ts';
+import { CloseIcon, HistoryIcon, RefreshIcon } from './icons.tsx';
 
 /** 添加来源的输入。 */
 export interface SourceFormInput {
@@ -31,6 +31,7 @@ export interface SourceDialogProps {
   readonly refresh: (id?: string) => Promise<void>;
   readonly revisions: (id: string) => Promise<readonly LibraryRevision[]>;
   readonly rollback: (id: string, revision: number) => Promise<void>;
+  readonly preview: (id: string) => Promise<LibrarySourcePreview>;
 }
 
 /** 显示用的主机名；解析不了时退回原串。 */
@@ -48,7 +49,7 @@ function statusOf(source: LibrarySource, t: Translate): string {
 }
 
 /** 来源管理弹窗。 */
-export function SourceDialog({ sources, loading, locale, t, close, add, remove, refresh, revisions, rollback }: SourceDialogProps): ReactElement {
+export function SourceDialog({ sources, loading, locale, t, close, add, remove, refresh, revisions, rollback, preview }: SourceDialogProps): ReactElement {
   const [transport, setTransport] = useState<'https' | 'git'>('https');
   const [url, setUrl] = useState('');
   const [path, setPath] = useState('');
@@ -58,6 +59,9 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
   const [historySource, setHistorySource] = useState<LibrarySource | undefined>();
   const [history, setHistory] = useState<readonly LibraryRevision[]>([]);
   const [historyBusy, setHistoryBusy] = useState(false);
+  const [previewSource, setPreviewSource] = useState<LibrarySource | undefined>();
+  const [updatePreview, setUpdatePreview] = useState<LibrarySourcePreview | undefined>();
+  const [previewBusy, setPreviewBusy] = useState(false);
   const official = sources.filter((source) => source.kind === 'official');
   const thirdparty = sources.filter((source) => source.kind === 'thirdparty');
 
@@ -128,6 +132,67 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
     }
   };
 
+  const checkUpdate = async (source: LibrarySource): Promise<void> => {
+    if (previewSource?.id === source.id) {
+      setPreviewSource(undefined);
+      return;
+    }
+    setPreviewSource(source);
+    setUpdatePreview(undefined);
+    setPreviewBusy(true);
+    try {
+      setUpdatePreview(await preview(source.id));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      setPreviewSource(undefined);
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const applyUpdate = async (source: LibrarySource): Promise<void> => {
+    setPreviewBusy(true);
+    setError(undefined);
+    try {
+      await refresh(source.id);
+      setPreviewSource(undefined);
+      setUpdatePreview(undefined);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const previewPanel = (source: LibrarySource): ReactElement | null => {
+    if (previewSource?.id !== source.id) return null;
+    const changed = updatePreview !== undefined
+      && (updatePreview.inserted > 0 || updatePreview.updated > 0 || updatePreview.removed > 0 || updatePreview.revision !== updatePreview.currentRevision);
+    return (
+      <div className="dsh-invest-source-preview" role="group" aria-label={t('indicatorPicker.source.preview')}>
+        <div className="dsh-invest-source-preview-head">
+          <span>{t('indicatorPicker.source.preview')}</span>
+          <button type="button" onClick={() => setPreviewSource(undefined)} aria-label={t('indicatorPicker.close')}><CloseIcon size={12} /></button>
+        </div>
+        {previewBusy ? <span className="dsh-invest-source-history-empty">{t('indicatorPicker.loading.library')}</span> : null}
+        {!previewBusy && updatePreview !== undefined ? (
+          <>
+            <div className="dsh-invest-source-preview-row">
+              <span>r{updatePreview.currentRevision} → r{updatePreview.revision} · v{updatePreview.version}</span>
+            </div>
+            <div className="dsh-invest-source-preview-counts">
+              <span>+{updatePreview.inserted}</span><span>~{updatePreview.updated}</span><span>−{updatePreview.removed}</span>
+            </div>
+            <div className="dsh-invest-source-preview-actions">
+              <button type="button" onClick={() => setPreviewSource(undefined)}>{t('indicatorPicker.cancel')}</button>
+              <button type="button" disabled={!changed || previewBusy} onClick={() => { void applyUpdate(source); }}>{t('indicatorPicker.source.applyUpdate')}</button>
+            </div>
+          </>
+        ) : null}
+      </div>
+    );
+  };
+
   const historyPanel = (source: LibrarySource): ReactElement | null => {
     if (historySource?.id !== source.id) return null;
     return (
@@ -189,6 +254,9 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
                   <span className={`dsh-invest-source-status${source.lastError === undefined ? ' is-ready' : ' is-error'}`}>
                     {statusOf(source, t)}
                   </span>
+                  <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.preview')} onClick={() => { void checkUpdate(source); }}>
+                    <RefreshIcon />
+                  </button>
                   <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.history')} onClick={() => { void openHistory(source); }}>
                     <HistoryIcon />
                   </button>
@@ -200,6 +268,7 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
                 </li>
               ))}
             </ul>
+            {official.map((source) => <div key={`preview-${source.id}`}>{previewPanel(source)}</div>)}
             {official.map((source) => <div key={`history-${source.id}`}>{historyPanel(source)}</div>)}
           </section>
 
@@ -220,6 +289,9 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
                   <span className={`dsh-invest-source-status${source.lastError === undefined ? ' is-ready' : ' is-error'}`}>
                     {source.lastError === undefined ? t('indicatorPicker.source.trusted') : t('indicatorPicker.source.status.failed')}
                   </span>
+                  <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.preview')} onClick={() => { void checkUpdate(source); }}>
+                    <RefreshIcon />
+                  </button>
                   <button type="button" className="dsh-invest-source-history-button" aria-label={t('indicatorPicker.source.history')} onClick={() => { void openHistory(source); }}>
                     <HistoryIcon />
                   </button>
@@ -234,6 +306,7 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
                 </li>
               ))}
             </ul>
+            {thirdparty.map((source) => <div key={`preview-${source.id}`}>{previewPanel(source)}</div>)}
             {thirdparty.map((source) => <div key={`history-${source.id}`}>{historyPanel(source)}</div>)}
           </section>
 

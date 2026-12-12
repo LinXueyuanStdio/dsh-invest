@@ -246,6 +246,15 @@ export function createIndicatorHandler(
         sendJson(res, 200, { ok: true, revisions: store.revisions(id) });
         return;
       }
+      if (route === '/sources/preview' && method === 'POST') {
+        const parsedBody = await readJsonBody(req);
+        if (parsedBody === undefined || typeof parsedBody['id'] !== 'string') {
+          sendError(res, 400, 'bad-args', '缺少 id');
+          return;
+        }
+        sendJson(res, 200, { ok: true, preview: await store.previewSource(parsedBody['id']) });
+        return;
+      }
       if (route === '/sources/rollback' && method === 'POST') {
         const parsedBody = await readJsonBody(req);
         if (parsedBody === undefined || typeof parsedBody['id'] !== 'string'
@@ -322,7 +331,7 @@ export function createIndicatorHandler(
         return;
       }
       if (route === '/search' || route === '/source' || route === '/sources' || route === '/sources/refresh'
-        || route === '/sources/revisions' || route === '/sources/rollback'
+        || route === '/sources/revisions' || route === '/sources/preview' || route === '/sources/rollback'
         || route === '/save' || route === '/delete' || route === '/favorite') {
         sendError(res, 405, 'method-not-allowed', '方法不允许');
         return;

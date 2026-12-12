@@ -122,6 +122,16 @@ export interface IndicatorSearchResult {
   readonly items: readonly IndicatorRecord[];
 }
 
+/** 一次更新预检的结果。 */
+export interface IndicatorSourcePreview {
+  readonly currentRevision: number;
+  readonly revision: number;
+  readonly version: string;
+  readonly inserted: number;
+  readonly updated: number;
+  readonly removed: number;
+}
+
 /** 一个来源的历史 revision。 */
 export interface IndicatorSourceRevision {
   readonly revision: number;
@@ -177,6 +187,7 @@ export interface IndicatorStore {
   readSource(id: string): IndicatorSourceText | undefined;
   refresh(id?: string): Promise<readonly ImportResult[]>;
   revisions(id: string): readonly IndicatorSourceRevision[];
+  previewSource(id: string): Promise<IndicatorSourcePreview>;
   rollback(id: string, revision: number): IndicatorSourceRecord;
   ensureOfficial(): Promise<void>;
   saveMy(input: SaveMyInput): string;
@@ -798,6 +809,43 @@ export function createIndicatorStore(options: {
         version: String(row['version']),
         fetchedAt: String(row['fetched_at']),
       }));
+    },
+    async previewSource(id) {
+      const source = sourceById(id);
+      if (source === undefined) throw new IndicatorIndexError('指标库不存在');
+      const kind = String(source['kind']);
+      if (kind === 'my') throw new IndicatorIndexError('我的脚本没有来源索引');
+      const input: SourceInput = {
+        url: String(source['url']),
+        ...(typeof source['git_path'] === 'string' ? { path: source['git_path'] } : {}),
+        ...(typeof source['git_ref'] === 'string' ? { ref: source['git_ref'] } : {}),
+        trusted: Number(source['trusted']) === 1,
+        ...(kind === 'official' ? { official: true } : {}),
+      };
+      const loaded = await loadIndex(input, env);
+      const rows = db.prepare(
+        "SELECT external_key, source_hash FROM indicators WHERE source_id = ? AND scope = 'global' AND workspace_id = ''",
+      ).all(id) as Row[];
+      const current = new Map(rows.map((row) => [String(row['external_key']), String(row['source_hash'])]));
+      let inserted = 0;
+      let updated = 0;
+      const seen = new Set<string>();
+      for (const indicator of loaded.indicators) {
+        seen.add(indicator.key);
+        const hash = current.get(indicator.key);
+        if (hash === undefined) inserted += 1;
+        else if (hash !== indicator.sourceHash) updated += 1;
+      }
+      let removed = 0;
+      for (const key of current.keys()) if (!seen.has(key)) removed += 1;
+      return {
+        currentRevision: Number(source['revision']),
+        revision: loaded.revision,
+        version: loaded.version,
+        inserted,
+        updated,
+        removed,
+      };
     },
     rollback(id, revision) {
       const source = sourceById(id);

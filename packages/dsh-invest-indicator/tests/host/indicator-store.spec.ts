@@ -113,6 +113,8 @@ describe('指标库存储', () => {
       ...base, revision: 2, version: '1.0.1',
       indicators: [{ ...base.indicators[0], title: { zh: '新均线', en: 'New EMA' }, version: '1.0.1', source: { type: 'inline', pine: '//@version=6\nplot(high)' } }],
     }), 'utf8');
+    const preview = await store.previewSource(first.source.id);
+    expect(preview).toMatchObject({ currentRevision: 1, revision: 2, updated: 1, inserted: 0, removed: 0 });
     await store.importSource({ url, trusted: true });
     expect(store.search().items[0]?.nameZh).toBe('新均线');
     const restored = store.rollback(first.source.id, 1);
