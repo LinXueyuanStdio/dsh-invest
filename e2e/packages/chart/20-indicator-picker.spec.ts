@@ -26,6 +26,10 @@ test.describe('US 指标选择器', () => {
     const onChartTab = dialog.getByRole('tab', { name: /已在图上|On chart/ });
     const countOf = async (): Promise<number> => Number((await onChartTab.textContent())?.match(/\d+/)?.[0] ?? '0');
     await page.screenshot({ path: testInfo.outputPath('indicator-popular.png'), fullPage: true });
+    await dialog.getByRole('tab', { name: /热门|Popular/ }).hover();
+    await expect(page.locator('.dsh-invest-indicator-tooltip')).toContainText(/常用指标|popular/i);
+    await page.screenshot({ path: testInfo.outputPath('indicator-tooltip.png'), fullPage: true });
+    await page.mouse.move(10, 10);
 
     await dialog.getByRole('tab', { name: /全部|All/ }).click();
     await expect(dialog.locator('.dsh-invest-indicator-section').first()).toBeVisible({ timeout: 20_000 });

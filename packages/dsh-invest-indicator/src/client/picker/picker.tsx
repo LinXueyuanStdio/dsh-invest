@@ -12,6 +12,7 @@ import {
   useCallback, useEffect, useMemo, useRef, useState,
   type ReactElement,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { ChartApi, IndicatorHandleView } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
 import {
@@ -178,6 +179,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const [libraryPage, setLibraryPage] = useState<LibraryPage | undefined>();
   const [nativeFavoriteIds, setNativeFavoriteIds] = useState<readonly string[]>([]);
   const [nativeFavoriteAt, setNativeFavoriteAt] = useState<Record<string, string>>({});
+  const [tabTip, setTabTip] = useState<{ readonly text: string; readonly left: number; readonly top: number } | undefined>();
   const [actionError, setActionError] = useState<string | undefined>();
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLElement>(null);
@@ -687,12 +689,29 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                 key={value}
                 type="button"
                 role="tab"
-                title={t(TAB_HINT[value] ?? 'indicatorPicker.tabs.label')}
                 aria-describedby={`indicator-tab-tip-${value}`}
                 className={`dsh-invest-indicator-tab${tab === value ? ' is-active' : ''}`}
                 aria-selected={tab === value}
                 aria-label={value === 'onChart' ? t('indicatorPicker.tab.onChart.aria', { n: handles.length }) : undefined}
                 onClick={() => setTab(value)}
+                onMouseEnter={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setTabTip({
+                    text: t(TAB_HINT[value] ?? 'indicatorPicker.tabs.label'),
+                    left: Math.max(8, Math.min(rect.left, window.innerWidth - 232)),
+                    top: rect.bottom + 6,
+                  });
+                }}
+                onMouseLeave={() => setTabTip(undefined)}
+                onFocus={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setTabTip({
+                    text: t(TAB_HINT[value] ?? 'indicatorPicker.tabs.label'),
+                    left: Math.max(8, Math.min(rect.left, window.innerWidth - 232)),
+                    top: rect.bottom + 6,
+                  });
+                }}
+                onBlur={() => setTabTip(undefined)}
                 onKeyDown={(event) => {
                   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
                   event.preventDefault();
@@ -915,6 +934,10 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
         ) : <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}><div className="dsh-invest-indicator-empty">{t('indicatorPicker.select')}</div></aside>}
       </div>
 
+      {tabTip === undefined ? null : createPortal(
+        <div className="dsh-invest-indicator-tooltip" role="tooltip" style={{ left: tabTip.left, top: tabTip.top }}>{tabTip.text}</div>,
+        document.body,
+      )}
       <span className="dsh-invest-indicator-sr" aria-live="polite">{actionError ?? ''}</span>
       <footer className="dsh-invest-indicator-footer">
         <span className="dsh-invest-indicator-hints"><kbd>↑↓</kbd> {t('indicatorPicker.hint.nav')} <kbd>Enter</kbd> {t('indicatorPicker.hint.add')} <kbd>Esc</kbd> {t('indicatorPicker.hint.close')}</span>

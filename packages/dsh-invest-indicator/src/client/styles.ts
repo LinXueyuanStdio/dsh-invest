@@ -1158,6 +1158,21 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   font-weight: 600;
 }
 
+.dsh-invest-indicator-tooltip {
+  position: fixed;
+  z-index: 1400;
+  max-width: 220px;
+  padding: 5px 8px;
+  color: var(--dsw-alias-label-primary, inherit);
+  background: var(--dsw-alias-bg-layer-1, #1b1b1f);
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 6px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+  font-size: 11.5px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
 .dsh-invest-indicator-sr {
   position: absolute;
   width: 1px;
