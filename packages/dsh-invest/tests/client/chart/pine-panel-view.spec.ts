@@ -91,7 +91,6 @@ function fakeHost(overrides: Partial<PinePanelHost> = {}, snapshotReports: Repor
       };
     }),
     commitRun: vi.fn(async () => { calls.push('commit'); }),
-    listReports: vi.fn(async () => [REPORT]),
     readRun: vi.fn(async () => DETAIL),
     savePanel: vi.fn(async () => {}),
   };

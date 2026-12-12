@@ -414,6 +414,31 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-switch { display: inline-flex; align-items: center; gap: 5px; font: 9px/1 ui-monospace, monospace; color: var(--dsh-pine-muted); }
 .dsh-invest-pine-switch input { accent-color: var(--dsh-pine-accent); }
 .dsh-invest-pine-empty { padding: 18px 12px; text-align: center; color: var(--dsh-pine-muted); font-size: 11px; line-height: 1.7; }
+.dsh-invest-pine-range { margin: 2px 0 8px; padding-top: 7px; border-top: 1px dashed var(--dsh-pine-line); }
+.dsh-invest-pine-range-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.dsh-invest-pine-range-head .t { font-size: 10px; font-weight: 650; color: var(--dsh-pine-ink-2); }
+.dsh-invest-pine-range-presets { display: flex; gap: 3px; margin-bottom: 4px; }
+.dsh-invest-pine-range-presets button {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--dsh-pine-line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsh-pine-muted);
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+.dsh-invest-pine-range-presets button:hover { border-color: var(--dsh-pine-line-2); color: var(--dsh-pine-ink-2); }
+.dsh-invest-pine-range-presets button.is-active {
+  border-color: var(--dsh-pine-accent);
+  background: color-mix(in srgb, var(--dsh-pine-accent) 10%, transparent);
+  color: var(--dsh-pine-accent);
+}
+.dsh-invest-pine-range-dates { display: flex; align-items: center; gap: 4px; }
+.dsh-invest-pine-range-dates .dsh-invest-pine-input { flex: 1 1 0; min-width: 0; }
+.dsh-invest-pine-range-dates .sep { flex: none; color: var(--dsh-pine-muted); font-size: 9px; }
+.dsh-invest-pine-range-error { margin-top: 3px; color: var(--dsh-pine-down); font-size: 9px; }
 .dsh-invest-pine-run-action { flex: none; padding: 6px 10px 7px; border-top: 1px solid var(--dsh-pine-line); display: flex; justify-content: center; }
 .dsh-invest-pine-runbtn {
   display: inline-flex;
@@ -438,6 +463,19 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-history-head .t { font-size: 10px; font-weight: 650; }
 .dsh-invest-pine-history-head .n { font: 8px/1 ui-monospace, monospace; color: var(--dsh-pine-muted); }
 .dsh-invest-pine-history-head .hint { margin-left: auto; font: 8px/1 ui-monospace, monospace; color: var(--dsh-pine-muted); }
+.dsh-invest-pine-history-scope { display: inline-flex; margin-left: auto; border: 1px solid var(--dsh-pine-line); border-radius: 5px; overflow: hidden; }
+.dsh-invest-pine-history-scope-btn {
+  height: 17px;
+  padding: 0 5px;
+  border: 0;
+  background: transparent;
+  color: var(--dsh-pine-muted);
+  font: inherit;
+  font-size: 8px;
+  cursor: pointer;
+}
+.dsh-invest-pine-history-scope-btn + .dsh-invest-pine-history-scope-btn { border-left: 1px solid var(--dsh-pine-line); }
+.dsh-invest-pine-history-scope-btn.is-active { background: color-mix(in srgb, var(--dsh-pine-ink) 8%, transparent); color: var(--dsh-pine-ink); font-weight: 600; }
 .dsh-invest-pine-history-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .dsh-invest-pine-hrow {
   display: grid;

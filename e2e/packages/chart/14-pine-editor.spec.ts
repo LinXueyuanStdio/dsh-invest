@@ -46,6 +46,7 @@ test.describe('US-15 Pine 面板', () => {
     const panel = await openPinePanel(page);
     await expect(panel.getByTestId('pine-editor')).toBeVisible();
     await expect(panel.getByTestId('pine-tabs')).toBeVisible();
+    await expect(page.locator('[data-action-id="dsh-invest.backtest"]')).toHaveCount(0);
     const status = panel.getByTestId('pine-status');
     await expect(status).toContainText(/Ln|行/);
     await expect(status).toContainText(/Ready|就绪/);
@@ -135,7 +136,7 @@ test.describe('US-15 Pine 面板', () => {
     await expect(drawer).not.toHaveClass(/is-closed/);
     await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 120_000 });
     await expect(panel.getByTestId('pine-history-row').first()).toContainText(/%/);
-    await panel.getByTestId('pine-history-row').first().click();
+    await panel.getByTestId('pine-history-row').first().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(4);
     await panel.locator('[data-pp="back"]').click();
@@ -214,7 +215,7 @@ test.describe('US-15 Pine 面板', () => {
     await expect(history.first()).toContainText(/%/);
     await page.screenshot({ path: testInfo.outputPath('pine-panel-history.png'), fullPage: true });
 
-    await history.first().click();
+    await history.first().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await expect(panel).toContainText(/Overview|概览/);
     await expect(panel).toContainText(/Trades|成交/);

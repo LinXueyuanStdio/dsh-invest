@@ -14,6 +14,9 @@ export interface PineTab {
   studyId?: string;
   source: string;
   inputs: Record<string, unknown>;
+  /** 该标签上次选择的自定义回测区间；空表示最近 1000 根。 */
+  fromDay?: string;
+  toDay?: string;
   title?: string;
   updatedAt: number;
 }
@@ -103,7 +106,6 @@ export interface PinePanelHost {
   runIndicator(source: string, inputs: Readonly<Record<string, unknown>>): Promise<PineIndicatorRun>;
   stageRun(request: StagePineRunRequest): Promise<StagedPineRun>;
   commitRun(name: string): Promise<void>;
-  listReports(studyId: string): Promise<readonly Report[]>;
   readRun(name: string, signal?: AbortSignal): Promise<PineRunDetail>;
   savePanel(state: PinePanelState): Promise<void>;
 }

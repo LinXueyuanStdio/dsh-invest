@@ -30,7 +30,6 @@ import {
   CandlestickChart,
   ChevronLeft,
   CodeXml,
-  FlaskConical,
   History,
   LayoutGrid,
   List,
@@ -661,7 +660,6 @@ export const OPEN_LAYOUT_EVENT = 'dsh-invest:open-layout';
 export const OPEN_TRADING_SETTINGS_EVENT = 'dsh-invest:open-trading-settings';
 
 /** 顶栏的「回测」按钮要求页面打开回测对话框。 */
-export const OPEN_BACKTEST_EVENT = 'dsh-invest:open-backtest';
 
 /**
  * 打开设置（通用页）。
@@ -997,7 +995,6 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
   registerIcon('dsh-loader', iconMarkup(LoaderCircle));
   registerIcon('dsh-alert', iconMarkup(TriangleAlert));
   registerIcon('dsh-layout', iconMarkup(LayoutGrid));
-  registerIcon('dsh-backtest', iconMarkup(FlaskConical));
   registerIcon('dsh-overlay', iconMarkup(CandlestickChart));
   registerIcon('dsh-outbox', iconMarkup(Bell));
 
@@ -1045,21 +1042,6 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     },
   });
 
-  registerWidgetAction({
-    id: 'dsh-invest.backtest',
-    target: 'topbar',
-    label: copy('回测', 'Backtest'),
-    icon: 'dsh-backtest',
-    iconOnly: true,
-    align: 'left',
-    order: -15,
-    mobile: 'bar',
-    // 回测跑的是图上的 Pine `strategy()` 指标：没有脚本引擎就没有可回测的策略。
-    when: () => scriptsEnabled,
-    run: () => {
-      window.dispatchEvent(new CustomEvent(OPEN_BACKTEST_EVENT));
-    },
-  });
 
   registerWidgetAction({
     id: 'dsh-invest.replay',

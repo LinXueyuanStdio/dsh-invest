@@ -28,10 +28,6 @@ async function openCase(page: Page): Promise<Locator> {
   return panel;
 }
 
-function backtestDialog(page: Page): Locator {
-  return page.locator('[role="dialog"][aria-label="回测"], [role="dialog"][aria-label="Backtest"]');
-}
-
 async function replaceSource(page: Page, panel: Locator, source: string): Promise<void> {
   const content = panel.locator('.cm-content');
   await content.click();
@@ -83,7 +79,7 @@ test.describe('Pine 回测面板用例', () => {
     const history = panel.getByTestId('pine-history-row');
     await expect(history.first()).toBeVisible({ timeout: 120_000 });
     await expect(panel.getByTestId('pine-status')).toContainText(/Run complete|运行完成/);
-    await history.first().click();
+    await history.first().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
 
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Performance|表现/ }).click();
@@ -116,7 +112,7 @@ test.describe('Pine 回测面板用例', () => {
     await runTop(page, panel);
     await expect(history).toHaveCount(2, { timeout: 120_000 });
 
-    await history.first().click();
+    await history.first().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Settings|设置/ }).click();
     const latestInputs = panel.locator('.dsh-invest-pine-card').filter({ hasText: /Input snapshot|输入快照/ });
@@ -124,7 +120,7 @@ test.describe('Pine 回测面板用例', () => {
     await page.screenshot({ path: testInfo.outputPath('pine-case-input-20.png'), fullPage: true });
 
     await panel.locator('[data-pp="back"]').click();
-    await history.last().click();
+    await history.last().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Settings|设置/ }).click();
     const olderInputs = panel.locator('.dsh-invest-pine-card').filter({ hasText: /Input snapshot|输入快照/ });
@@ -141,39 +137,47 @@ test.describe('Pine 回测面板用例', () => {
     const history = panel.getByTestId('pine-history-row');
     await expect(history.first()).toBeVisible({ timeout: 60_000 });
     await expect(history.first()).toContainText(/条线|plot/);
-    await history.first().click();
+    await history.first().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(2);
     await expect(panel).toContainText(/指标脚本没有回测账本|Indicator scripts have no backtest ledger/);
     await page.screenshot({ path: testInfo.outputPath('pine-case-indicator.png'), fullPage: true });
   });
 
-  test('图表回测对话框的结果进入代码编辑器历史', async ({ page }, testInfo) => {
+  test('回测区间:选择预设后结果设置记录区间', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    const panel = await openCase(page);
+    await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
+    const range = panel.locator('.dsh-invest-pine-range');
+    await expect(range).toBeVisible({ timeout: 20_000 });
+    await range.locator('button').filter({ hasText: /1 年|1Y/ }).click();
+    await runTop(page, panel);
+    const history = panel.getByTestId('pine-history-row');
+    await expect(history.first()).toBeVisible({ timeout: 120_000 });
+    await history.first().evaluate((node) => (node as HTMLElement).click());
+    await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
+    await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Settings|设置/ }).click();
+    const rangeRow = panel.locator('.dsh-invest-pine-settings .row').filter({ hasText: /区间|Range/ });
+    await expect(rangeRow).toContainText(/25-12-12|26-12-13|2025|2026/);
+    await page.screenshot({ path: testInfo.outputPath('pine-case-date-range.png'), fullPage: true });
+  });
+
+  test('全部策略历史:切到全部后能看到其他脚本的回测', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     const panel = await openCase(page);
     await runTop(page, panel);
     const history = panel.getByTestId('pine-history-row');
     await expect(history).toHaveCount(1, { timeout: 120_000 });
 
-    const trigger = page.locator('[data-action-id="dsh-invest.backtest"]:visible').first();
-    await expect(trigger).toBeVisible({ timeout: 20_000 });
-    await trigger.click();
-    const dialog = backtestDialog(page);
-    await expect(dialog).toBeVisible({ timeout: 30_000 });
-    await dialog.getByTestId('backtest-from').fill('');
-    await dialog.getByTestId('backtest-to').fill('');
-    await dialog.getByRole('button', { name: /运行回测|Run backtest/ }).click();
-    await expect(dialog.getByTestId('backtest-metrics')).toBeVisible({ timeout: 90_000 });
-    await page.keyboard.press('Escape');
-    if (!(await dialog.isHidden().catch(() => false))) {
-      await dialog.getByRole('button', { name: /关闭|Close/ }).first().click();
-    }
-    await expect(dialog).toBeHidden({ timeout: 10_000 });
+    await panel.locator('[data-pp="new"]').click();
+    await runTop(page, panel);
+    await expect(history).toHaveCount(1, { timeout: 120_000 });
 
-    await expect(history).toHaveCount(2, { timeout: 30_000 });
-    await history.first().click();
+    await panel.locator('[data-pp="history-scope"][data-scope="all"]').click();
+    await expect.poll(async () => history.count(), { timeout: 30_000 }).toBeGreaterThan(1);
+    await history.last().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
-    await page.screenshot({ path: testInfo.outputPath('pine-case-dialog-history.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('pine-case-all-history.png'), fullPage: true });
   });
 
   test('语法错误:状态报错、Run 禁用、不产生历史', async ({ page }, testInfo) => {

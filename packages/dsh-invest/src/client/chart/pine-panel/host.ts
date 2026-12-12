@@ -229,10 +229,6 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
       const result = await deps.backtest().commit(deps.slug, name);
       if (!result.reportAppended) throw new Error(result.warning ?? '报告未追加');
     },
-    async listReports(studyId) {
-      const document = await deps.readDocument();
-      return document.reports.filter((report) => report.studyId === studyId).slice(0, 50);
-    },
     async readRun(name, signal): Promise<PineRunDetail> {
       if (signal?.aborted === true) throw new Error('已取消');
       return deps.backtest().read(deps.slug, name);

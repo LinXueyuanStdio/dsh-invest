@@ -6,7 +6,6 @@
 
 import { EditorView } from '@codemirror/view';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
-import { BACKTEST_REPORT_EVENT } from '../../backtest-api.ts';
 import type { Report, Study } from '../../../shared/document.ts';
 import { createPineEditor, DEFAULT_PINE } from './editor.ts';
 import { PINE_PANEL_CSS } from './styles.ts';
@@ -161,6 +160,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let warnings: Array<{ message: string; line?: number }> = [];
   let logs: LogEntry[] = [];
   let reports: Report[] = [];
+  let historyScope: 'current' | 'all' = 'current';
   let indicatorRuns: PineIndicatorRun[] = [];
   let indicatorResult: PineIndicatorRun | undefined;
   let runPhase: RunPhase = 'idle';
@@ -309,6 +309,34 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     return base.source !== tab.source || JSON.stringify(base.inputs) !== JSON.stringify(tab.inputs);
   }
 
+  function dayOf(ms: number): string {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+
+  function instantOf(day: string, endOfDay: boolean): number | undefined {
+    if (day.trim() === '') return undefined;
+    const value = Date.parse(`${day.trim()}T${endOfDay ? '23:59:59' : '00:00:00'}Z`);
+    return Number.isFinite(value) ? value : undefined;
+  }
+
+  function validDay(day: string): boolean {
+    const value = day.trim();
+    if (value === '') return true;
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) && instantOf(value, false) !== undefined;
+  }
+
+  function rangeOfTab(tab: PineTab | undefined): { from?: number; to?: number; valid: boolean } {
+    const fromDay = tab?.fromDay ?? '';
+    const toDay = tab?.toDay ?? '';
+    const from = instantOf(fromDay, false);
+    const to = instantOf(toDay, true);
+    return {
+      from,
+      to,
+      valid: validDay(fromDay) && validDay(toDay) && !(from !== undefined && to !== undefined && from > to),
+    };
+  }
+
   function loadSource(tab: PineTab): void {
     suppress = true;
     editor.dispatch({
@@ -415,7 +443,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   function runButtonState(): { running: boolean; disabled: boolean; html: string } {
     const running = runPhase === 'running' || runPhase === 'applying'
       || runPhase === 'committing' || runPhase === 'preparing';
-    const disabled = running || editor.state.doc.toString().trim() === '' || diagnostics.length > 0;
+    const disabled = running || editor.state.doc.toString().trim() === ''
+      || diagnostics.length > 0 || !rangeOfTab(activeTab()).valid;
     const html = `${running ? `<span class="dsh-invest-pine-spin">${ICON.spinner}</span>` : ICON.play}<span>${running ? t('运行中', 'Running') : t('运行', 'Run')}</span>`;
     return { running, disabled, html };
   }
@@ -516,6 +545,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function renderRun(): HTMLElement {
+    const currentTab = activeTab();
     const wrap = el('div', 'dsh-invest-pine-runview');
     const form = el('div', 'dsh-invest-pine-form');
     const formHead = el('div', 'dsh-invest-pine-form-head');
@@ -527,7 +557,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         ? t('正在读取输入参数…', 'Reading inputs…')
         : t('这段脚本没有输入参数', 'This script has no inputs')));
     } else {
-      const tab = activeTab();
+      const tab = currentTab;
       const values = tab?.inputs ?? {};
       const visible = schema.filter((field) => inputVisible(field, values));
       const groups = new Map<string, PineInputField[]>();
@@ -558,6 +588,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         form.append(section);
       }
     }
+    form.append(renderRange(currentTab));
     const action = el('div', 'dsh-invest-pine-run-action');
     const button = el('button', 'dsh-invest-pine-runbtn');
     button.type = 'button';
@@ -570,6 +601,84 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const history = renderHistory();
     wrap.append(form, action, history);
     return wrap;
+  }
+
+  function renderRange(tab: PineTab | undefined): HTMLElement {
+    const section = el('div', 'dsh-invest-pine-range');
+    const head = el('div', 'dsh-invest-pine-range-head');
+    head.append(el('span', 't', t('回测区间', 'Backtest range')));
+    const today = dayOf(Date.now());
+    const presets: Array<{ id: string; label: string; days?: number }> = [
+      { id: '1m', label: t('1 月', '1M'), days: 30 },
+      { id: '3m', label: t('3 月', '3M'), days: 90 },
+      { id: '6m', label: t('6 月', '6M'), days: 180 },
+      { id: '1y', label: t('1 年', '1Y'), days: 365 },
+      { id: 'all', label: t('全部', 'All') },
+    ];
+    const chips = el('div', 'dsh-invest-pine-range-presets');
+    const current = rangeOfTab(tab);
+    for (const preset of presets) {
+      const button = el('button', preset.days === undefined ? 'is-active' : '', preset.label);
+      button.type = 'button';
+      if (preset.days !== undefined && tab?.fromDay === dayOf(Date.now() - preset.days * 86_400_000) && tab?.toDay === today) {
+        button.classList.add('is-active');
+      } else if (preset.days !== undefined) {
+        button.classList.remove('is-active');
+      }
+      if (preset.days === undefined && (tab?.fromDay ?? '') === '' && (tab?.toDay ?? '') === '') {
+        button.classList.add('is-active');
+      }
+      button.addEventListener('click', () => {
+        const target = activeTab();
+        if (target === undefined) return;
+        if (preset.days === undefined) {
+          delete target.fromDay;
+          delete target.toDay;
+        } else {
+          target.fromDay = dayOf(Date.now() - preset.days * 86_400_000);
+          target.toDay = today;
+        }
+        target.updatedAt = Date.now();
+        renderDrawer();
+        scheduleSave();
+      });
+      chips.append(button);
+    }
+    const fromInput = el('input', 'dsh-invest-pine-input');
+    fromInput.type = 'date';
+    fromInput.value = tab?.fromDay ?? '';
+    fromInput.title = t('开始日期', 'Start date');
+    fromInput.setAttribute('aria-label', t('开始日期', 'Start date'));
+    fromInput.addEventListener('change', () => {
+      const target = activeTab();
+      if (target === undefined) return;
+      if (fromInput.value === '') delete target.fromDay;
+      else target.fromDay = fromInput.value;
+      target.updatedAt = Date.now();
+      renderDrawer();
+      scheduleSave();
+    });
+    const toInput = el('input', 'dsh-invest-pine-input');
+    toInput.type = 'date';
+    toInput.value = tab?.toDay ?? '';
+    toInput.title = t('结束日期', 'End date');
+    toInput.setAttribute('aria-label', t('结束日期', 'End date'));
+    toInput.addEventListener('change', () => {
+      const target = activeTab();
+      if (target === undefined) return;
+      if (toInput.value === '') delete target.toDay;
+      else target.toDay = toInput.value;
+      target.updatedAt = Date.now();
+      renderDrawer();
+      scheduleSave();
+    });
+    const dates = el('div', 'dsh-invest-pine-range-dates');
+    dates.append(fromInput, el('span', 'sep', '–'), toInput);
+    section.append(head, chips, dates);
+    if (!current.valid) {
+      section.append(el('div', 'dsh-invest-pine-range-error', t('开始日期不能晚于结束日期', 'Start date must be before end date')));
+    }
+    return section;
   }
 
   function renderField(field: PineInputField, values: Record<string, unknown>, compact = false): HTMLElement {
@@ -651,23 +760,31 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const head = el('div', 'dsh-invest-pine-history-head');
     const tab = activeTab();
     const strategy = /(^|\n)[ \t]*strategy\s*\(/.test(tab?.source ?? '');
-    const reportRows = tab?.studyId === undefined
-      ? []
-      : reports
-        .filter((report) => report.studyId === tab.studyId)
-        .map((report) => ({ kind: 'report' as const, at: report.createdAt ?? 0, report }));
-    const indicatorRows = tab?.studyId === undefined
-      ? []
-      : indicatorRuns
-        .filter((run) => run.studyId === tab.studyId)
-        .map((run) => ({ kind: 'indicator' as const, at: run.at, run }));
+    const all = historyScope === 'all';
+    const reportRows = (all
+      ? reports.filter((report) => report.studyId !== undefined)
+      : tab?.studyId === undefined ? [] : reports.filter((report) => report.studyId === tab.studyId))
+      .map((report) => ({ kind: 'report' as const, at: report.createdAt ?? 0, report }));
+    const indicatorRows = (all
+      ? indicatorRuns.filter((run) => run.studyId !== '')
+      : tab?.studyId === undefined ? [] : indicatorRuns.filter((run) => run.studyId === tab.studyId))
+      .map((run) => ({ kind: 'indicator' as const, at: run.at, run }));
     const rows = [...reportRows, ...indicatorRows].sort((left, right) => right.at - left.at).slice(0, 50);
-    head.append(el('span', 't', strategy ? t('回测结果', 'Backtests') : t('运行记录', 'Runs')));
+    head.append(el('span', 't', all ? t('全部回测', 'All backtests') : strategy ? t('回测结果', 'Backtests') : t('运行记录', 'Runs')));
     head.append(el('span', 'n', String(rows.length)));
-    head.append(el('span', 'hint', rows.length === 0 ? t('运行后保留', 'Kept after a run') : t('点击查看', 'Open')));
+    const scope = el('div', 'dsh-invest-pine-history-scope');
+    for (const [value, zh, en] of [['current', '当前', 'Current'], ['all', '全部', 'All']] as const) {
+      const button = el('button', 'dsh-invest-pine-history-scope-btn', t(zh, en));
+      button.type = 'button';
+      button.dataset.pp = 'history-scope';
+      button.dataset.scope = value;
+      button.classList.toggle('is-active', historyScope === value);
+      scope.append(button);
+    }
+    head.append(scope);
     const body = el('div', 'dsh-invest-pine-history-list');
     if (rows.length === 0) {
-      body.append(el('div', 'dsh-invest-pine-empty', strategy
+      body.append(el('div', 'dsh-invest-pine-empty', all || strategy
         ? t('还没有回测结果', 'No backtests yet')
         : t('还没有运行记录', 'No runs yet')));
     } else {
@@ -679,6 +796,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
           node.dataset.id = row.run.id;
           node.dataset.testid = 'pine-history-row';
           node.classList.toggle('is-latest', index === 0);
+          node.title = row.run.title;
           const date = el('span', 'date');
           date.append(el('span', undefined, dateOf(row.run.at).split(' ')[0] ?? '—'));
           date.append(el('span', undefined, dateOf(row.run.at).split(' ')[1] ?? ''));
@@ -696,6 +814,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         node.dataset.name = report.name;
         node.dataset.testid = 'pine-history-row';
         node.classList.toggle('is-latest', index === 0);
+        const study = report.studyId === undefined ? undefined : snapshotStudies.find((item) => item.id === report.studyId);
+        node.title = study?.title ?? report.name;
         const date = el('span', 'date');
         date.append(el('span', undefined, dateOf(report.createdAt).split(' ')[0] ?? '—'));
         date.append(el('span', undefined, dateOf(report.createdAt).split(' ')[1] ?? ''));
@@ -805,7 +925,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       return wrap;
     }
     const report = reports.find((item) => item.name === resultRunId);
-    const title = tab?.title ?? report?.name ?? t('回测结果', 'Backtest');
+    const reportStudy = report?.studyId === undefined
+      ? undefined
+      : snapshotStudies.find((item) => item.id === report.studyId);
+    const title = reportStudy?.title ?? tab?.title ?? report?.name ?? t('回测结果', 'Backtest');
     top.append(back, el('span', 'dsh-invest-pine-result-title', title));
     if (resultDetail !== undefined) {
       top.append(el('span', 'dsh-invest-pine-result-meta', `${resultDetail.mode} · ${resultDetail.trades.length} 笔`));
@@ -1193,6 +1316,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (tab === undefined || runPhase === 'running' || runPhase === 'applying' || runPhase === 'committing' || runPhase === 'preparing') return;
     const source = tab.source.trim();
     if (source === '') return;
+    if (!rangeOfTab(tab).valid) return;
     panelState.drawer.open = true;
     panelState.drawer.tab = 'run';
     renderDrawer();
@@ -1265,10 +1389,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         renderAll();
         return;
       }
+      const range = rangeOfTab(tab);
       const result = await host.stageRun({
         study: studyId,
         source,
         inputs: tab.inputs,
+        ...(range.from === undefined ? {} : { from: range.from }),
+        ...(range.to === undefined ? {} : { to: range.to }),
       });
       staged = result;
       if (result.warnings !== undefined) {
@@ -1298,9 +1425,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       await host.commitRun(result.name);
       tab.studyId = studyId;
       tab.updatedAt = Date.now();
-      reports = [...await host.listReports(studyId)];
       const fresh = await host.snapshot();
       snapshotStudies = fresh.studies;
+      reports = [...fresh.reports];
       runPhase = 'done';
       lastRunSource = source;
       appendLog('info', t('引擎', 'Engine'), t(`完成 · ${result.metrics['trades'] ?? 0} 笔成交`, `Done · ${result.metrics['trades'] ?? 0} trades`));
@@ -1633,18 +1760,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     applyPanelHeight(panelState.panelHeight);
   }
 
-  async function refreshReportsFromDocument(): Promise<void> {
-    if (disposed) return;
-    try {
-      const snapshot = await host.snapshot();
-      if (disposed) return;
-      snapshotStudies = snapshot.studies;
-      reports = [...snapshot.reports];
-      renderAll();
-    } catch {
-      // 外部写入尚未落盘时保留当前历史,下一次快照再对齐。
-    }
-  }
 
   function bindEvents(): void {
     (panelElement ?? root).addEventListener('click', (event) => {
@@ -1680,6 +1795,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       else if (action === 'back') backToRun();
       else if (action === 'result-tab') {
         resultTab = element.dataset.tab ?? 'overview';
+        renderDrawer();
+      } else if (action === 'history-scope') {
+        historyScope = element.dataset.scope === 'all' ? 'all' : 'current';
         renderDrawer();
       } else if (action === 'jump') {
         const line = Number(element.dataset.line);
@@ -1750,13 +1868,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     };
     window.addEventListener('keydown', onEscape);
     cleanupEscape = () => window.removeEventListener('keydown', onEscape);
-    const onBacktestReport = (event: Event): void => {
-      const detail = (event as CustomEvent<{ chart?: unknown }>).detail;
-      if (typeof detail?.chart === 'string' && detail.chart !== host.slug) return;
-      void refreshReportsFromDocument();
-    };
-    window.addEventListener(BACKTEST_REPORT_EVENT, onBacktestReport);
-    cleanupBacktestReport = () => window.removeEventListener(BACKTEST_REPORT_EVENT, onBacktestReport);
     const onSource = (event: Event): void => {
       const detail = (event as CustomEvent<{ id?: unknown; source?: unknown }>).detail;
       if (typeof detail?.id !== 'string') return;
@@ -1791,7 +1902,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let cleanupSource: (() => void) | undefined;
   let cleanupWindowResize: (() => void) | undefined;
   let cleanupEscape: (() => void) | undefined;
-  let cleanupBacktestReport: (() => void) | undefined;
 
   void (async () => {
     try {
@@ -1842,7 +1952,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       sizeObserver?.disconnect();
       cleanupWindowResize?.();
       cleanupEscape?.();
-      cleanupBacktestReport?.();
       if (closeNoticeTimer !== undefined) clearTimeout(closeNoticeTimer);
       void savePanel();
       editor.destroy();
