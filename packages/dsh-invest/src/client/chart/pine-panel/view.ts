@@ -205,9 +205,19 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   body.classList.add('dsh-invest-ext-panel');
   body.append(root);
   root.style.setProperty('--dsh-pine-drawer-h', `${panelState.drawer.height}px`);
+  const panelElement = body.parentElement?.classList.contains('vela-panel') === true
+    ? body.parentElement
+    : null;
+  const panelHandle = el('button', 'dsh-invest-pine-panel-resizer');
+  panelHandle.type = 'button';
+  panelHandle.title = t('拖动调整面板高度', 'Drag to resize the panel');
+  panelHandle.setAttribute('aria-label', t('调整 Pine 面板高度', 'Resize the Pine panel'));
   const sizeObserver = typeof ResizeObserver === 'undefined'
     ? undefined
-    : new ResizeObserver(() => { fitDrawer(); });
+    : new ResizeObserver(() => {
+      fitDrawer();
+      syncPanelHandle();
+    });
   sizeObserver?.observe(body);
 
   const editor = createPineEditor(editorHost, DEFAULT_PINE, () => {
@@ -1361,6 +1371,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         ...panelState.drawer,
         height: resultExpanded ? runDrawerHeight : panelState.drawer.height,
       },
+      ...(panelState.panelHeight === undefined ? {} : { panelHeight: panelState.panelHeight }),
     };
     try {
       await host.savePanel(state);
@@ -1375,6 +1386,35 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   function saveThemeHeight(): void {
     root.style.setProperty('--dsh-pine-drawer-h', `${panelState.drawer.height}px`);
+  }
+
+  function syncPanelHandle(): void {
+    if (panelElement === null || disposed) return;
+    const bottomDocked = !panelElement.hasAttribute('data-maximized')
+      && getComputedStyle(panelElement).position === 'absolute';
+    if (bottomDocked) {
+      if (!panelHandle.isConnected) panelElement.append(panelHandle);
+    } else {
+      panelHandle.remove();
+      panelElement.style.height = '';
+      panelElement.style.maxHeight = '';
+    }
+  }
+
+  function panelHeightLimit(): number {
+    const parent = panelElement?.parentElement;
+    const available = parent?.clientHeight ?? 0;
+    return available > 240 ? Math.max(190, available - 120) : 0;
+  }
+
+  function applyPanelHeight(height: number | undefined): void {
+    if (panelElement === null || height === undefined || !Number.isFinite(height)) return;
+    if (panelElement.hasAttribute('data-maximized') || getComputedStyle(panelElement).position !== 'absolute') return;
+    const limit = panelHeightLimit();
+    if (limit === 0) return;
+    const next = Math.max(190, Math.min(limit, height));
+    panelElement.style.height = `${next}px`;
+    panelElement.style.maxHeight = '100%';
   }
 
   function maxDrawerHeight(): number {
@@ -1422,7 +1462,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       ? snapshot.panel.activeId
       : next[0]!.id;
     panelState.drawer = { ...snapshot.panel.drawer };
+    panelState.panelHeight = snapshot.panel.panelHeight;
     reports = [...snapshot.reports];
+    applyPanelHeight(snapshot.panel.panelHeight);
   }
 
   function bindEvents(): void {
@@ -1480,6 +1522,35 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       window.addEventListener('pointerup', onUp);
     };
     resizer.addEventListener('pointerdown', onResizeStart);
+    const onPanelResizeStart = (event: PointerEvent): void => {
+      if (event.button !== 0 || panelElement === null) return;
+      event.preventDefault();
+      const startY = event.clientY;
+      const startHeight = panelElement.getBoundingClientRect().height;
+      const limit = panelHeightLimit();
+      const max = limit === 0 ? startHeight : limit;
+      const onMove = (move: PointerEvent): void => {
+        const next = Math.min(max, Math.max(190, startHeight - (move.clientY - startY)));
+        panelElement.style.height = `${next}px`;
+        panelElement.style.maxHeight = '100%';
+        panelState.panelHeight = next;
+        fitDrawer();
+      };
+      const onUp = (): void => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        scheduleSave();
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+    panelHandle.addEventListener('pointerdown', onPanelResizeStart);
+    const onWindowResize = (): void => {
+      syncPanelHandle();
+      applyPanelHeight(panelState.panelHeight);
+    };
+    window.addEventListener('resize', onWindowResize);
+    cleanupWindowResize = () => window.removeEventListener('resize', onWindowResize);
     const onSource = (event: Event): void => {
       const detail = (event as CustomEvent<{ id?: unknown; source?: unknown }>).detail;
       if (typeof detail?.id !== 'string') return;
@@ -1512,6 +1583,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   let cleanupSource: (() => void) | undefined;
+  let cleanupWindowResize: (() => void) | undefined;
 
   void (async () => {
     try {
@@ -1520,8 +1592,16 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       loadSource(tabs.find((tab) => tab.id === activeId)!);
       bindEvents();
       renderAll();
-      requestAnimationFrame(fitDrawer);
-      window.setTimeout(fitDrawer, 250);
+      requestAnimationFrame(() => {
+        fitDrawer();
+        syncPanelHandle();
+        applyPanelHeight(panelState.panelHeight);
+      });
+      window.setTimeout(() => {
+        fitDrawer();
+        syncPanelHandle();
+        applyPanelHeight(panelState.panelHeight);
+      }, 250);
       schedulePrepare(0);
     } catch (error) {
       root.append(el('div', 'dsh-invest-pine-error-text', error instanceof Error ? error.message : String(error)));
@@ -1550,7 +1630,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       if (saveTimer !== undefined) clearTimeout(saveTimer);
       if (runTimer !== undefined) clearInterval(runTimer);
       cleanupSource?.();
+      panelHandle.remove();
       sizeObserver?.disconnect();
+      cleanupWindowResize?.();
       void savePanel();
       editor.destroy();
       root.remove();

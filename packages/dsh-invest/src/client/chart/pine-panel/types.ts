@@ -26,6 +26,8 @@ export interface PinePanelState {
   tabs: PineTab[];
   activeId?: string;
   drawer: { open: boolean; tab: PineDrawerTab; height: number };
+  /** 底部抽屉模式下的整块面板高度；右侧栏模式不写。 */
+  panelHeight?: number;
 }
 
 /** 脚本声明里的输入。形状对齐 Vela 的 `InputSchema`。 */

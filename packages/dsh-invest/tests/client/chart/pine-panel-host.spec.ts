@@ -35,6 +35,13 @@ describe('Pine 面板宿主', () => {
     expect(snapshot.panel.activeId).toBe('legacy_draft');
   });
 
+  it('读取并夹住面板高度', async () => {
+    const snapshot = await hostWith({ tabs: [{ id: 't1', source: 'plot(close)', inputs: {}, updatedAt: 1 }], panelHeight: 460 }).snapshot();
+    expect(snapshot.panel.panelHeight).toBe(460);
+    const clamped = await hostWith({ tabs: [{ id: 't1', source: 'plot(close)', inputs: {}, updatedAt: 1 }], panelHeight: 2000 }).snapshot();
+    expect(clamped.panel.panelHeight).toBe(900);
+  });
+
   it('有新 tabs 时不覆盖新状态', async () => {
     const snapshot = await hostWith({
       draft: 'old',

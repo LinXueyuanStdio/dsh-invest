@@ -142,6 +142,7 @@ export interface DshInvestExtensions {
     tabs?: PineTab[];
     activeId?: string;
     drawer?: PinePanelState['drawer'];
+    panelHeight?: number;
   };
   watchlist?: {
     pins?: Array<{ provider: string; ticker: string; label: string }>;

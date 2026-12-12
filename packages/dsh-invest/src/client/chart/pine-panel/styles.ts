@@ -164,6 +164,34 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-status .ok { color: var(--dsh-pine-up); }
 .dsh-invest-pine-status .bad { color: var(--dsh-pine-down); }
 .dsh-invest-pine-status .warn { color: var(--dsh-pine-warn); }
+
+/* 底部抽屉模式下 Vela 把整块面板固定成 50% 高;面板顶边留一条可拖的缝合线。 */
+.dsh-invest-pine-panel-resizer {
+  all: unset;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 7px;
+  z-index: 9;
+  cursor: row-resize;
+  touch-action: none;
+}
+.dsh-invest-pine-panel-resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  width: 34px;
+  height: 2px;
+  margin-left: -17px;
+  border-radius: 2px;
+  background: var(--dsh-pine-line-2);
+  opacity: .7;
+}
+.dsh-invest-pine-panel-resizer:hover::after,
+.dsh-invest-pine-panel-resizer:focus-visible::after { background: var(--dsh-pine-accent); opacity: 1; }
+.dsh-invest-pine-panel-resizer:focus-visible { outline: 2px solid var(--dsh-pine-accent); outline-offset: -3px; border-radius: 3px; }
 .dsh-invest-pine-resizer {
   flex: none;
   height: 7px;

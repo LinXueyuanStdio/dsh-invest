@@ -1664,6 +1664,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
                     tabs: extensions.pine.tabs ?? [],
                     ...(extensions.pine.activeId === undefined ? {} : { activeId: extensions.pine.activeId }),
                     drawer: extensions.pine.drawer ?? { open: true, tab: 'run', height: 380 },
+                    ...(typeof extensions.pine.panelHeight === 'number'
+                      ? { panelHeight: extensions.pine.panelHeight }
+                      : {}),
                   });
                 const nextRoot = {
                   ...root,

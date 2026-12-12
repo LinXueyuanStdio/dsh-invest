@@ -50,6 +50,31 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panel.locator('.dsh-invest-pine-tab')).toHaveCount(1);
 
     const drawer = panel.getByTestId('pine-drawer');
+    const panelHandle = panel.locator('.dsh-invest-pine-panel-resizer');
+    await expect(panelHandle).toBeVisible({ timeout: 20_000 });
+    const panelBefore = await panel.boundingBox();
+    const handleBox = await panelHandle.boundingBox();
+    expect(panelBefore).not.toBeNull();
+    expect(handleBox).not.toBeNull();
+    await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + 3);
+    await page.mouse.down();
+    await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y - 70, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await panel.boundingBox())?.height ?? 0)
+      .toBeGreaterThan(panelBefore!.height + 30);
+
+    const drawerBefore = await drawer.boundingBox();
+    const drawerHandle = panel.locator('.dsh-invest-pine-resizer');
+    const drawerHandleBox = await drawerHandle.boundingBox();
+    expect(drawerBefore).not.toBeNull();
+    expect(drawerHandleBox).not.toBeNull();
+    await page.mouse.move(drawerHandleBox!.x + drawerHandleBox!.width / 2, drawerHandleBox!.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(drawerHandleBox!.x + drawerHandleBox!.width / 2, drawerHandleBox!.y - 40, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await drawer.boundingBox())?.height ?? 0)
+      .toBeGreaterThan(drawerBefore!.height + 12);
+
     await panel.locator('[data-pp="toggle-drawer"]').click();
     await expect(drawer).toHaveClass(/is-closed/);
     await panel.locator('[data-pp="toggle-drawer"]').click();
@@ -113,6 +138,8 @@ test.describe('US-15 Pine 面板', () => {
     await openChartTabs(page);
     const reopened = await openPinePanel(page);
     await expect(reopened.locator('.dsh-invest-pine-tab')).toHaveCount(1, { timeout: 20_000 });
+    await expect.poll(async () => (await reopened.boundingBox())?.height ?? 0)
+      .toBeGreaterThan(panelBefore!.height + 30);
   });
 });
 

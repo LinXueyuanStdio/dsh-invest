@@ -119,6 +119,9 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
           ? Math.min(620, Math.max(240, value.drawer.height))
           : 380,
       },
+      ...(typeof value.panelHeight === 'number' && Number.isFinite(value.panelHeight)
+        ? { panelHeight: Math.min(900, Math.max(190, value.panelHeight)) }
+        : {}),
     };
   };
 
