@@ -75,11 +75,11 @@ test.describe('US 图表页回测', () => {
     await expect(dialog).toContainText(/最大回撤|Max drawdown/);
     await expect(dialog).toContainText(/夏普|Sharpe/);
     const historyRows = dialog.locator('.dsh-invest-backtest-run-row');
-    await expect(historyRows).toHaveCount(1);
+    await expect(historyRows).toHaveCount(2);
 
     // 再跑一次：历史出现两条，点旧的那条仍能读回明细。
     await run.click();
-    await expect(historyRows).toHaveCount(2, { timeout: 90_000 });
+    await expect(historyRows).toHaveCount(3, { timeout: 90_000 });
     await historyRows.nth(1).click();
     await expect(dialog.getByTestId('backtest-return')).toContainText(/%/);
     await page.screenshot({ path: testInfo.outputPath('backtest-result.png') });

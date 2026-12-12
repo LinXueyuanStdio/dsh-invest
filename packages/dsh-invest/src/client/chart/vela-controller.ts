@@ -2414,8 +2414,13 @@ export function createVelaController(
       }
       if (bars.length === 0) throw actionError('ui-not-ready', '图上还没有数据(bars 为空)。');
       try {
-        if (opts?.signal === undefined) return await options.engine.run(source, bars);
-        return await options.engine.run(source, bars, { signal: opts.signal });
+        if (opts?.signal === undefined && opts?.inputs === undefined) {
+          return await options.engine.run(source, bars);
+        }
+        return await options.engine.run(source, bars, {
+          ...(opts?.inputs === undefined ? {} : { inputs: opts.inputs }),
+          ...(opts?.signal === undefined ? {} : { signal: opts.signal }),
+        });
       } catch (error) {
         throw actionError('script-error', describeError(error));
       }

@@ -180,7 +180,7 @@ export interface ChartController {
   /** 分时里锁住/恢复平移、缩放、触摸滑动与键盘导航。 */
   setInteractionLock?(locked: boolean): void;
   /** 在当前 bars 上跑脚本;`signal` 用于活动 cell 变了以后取消在途校验。 */
-  runScript(source: string, opts?: { last?: number; signal?: AbortSignal }): Promise<IndicatorOutput>;
+  runScript(source: string, opts?: { last?: number; signal?: AbortSignal; inputs?: Record<string, unknown> }): Promise<IndicatorOutput>;
   /** 把脚本指标挂到图上(带 inputs)。 */
   addStudy(study: Study): Promise<void>;
   /** 改一条已挂脚本的输入;由面板在应用与恢复时调用。 */

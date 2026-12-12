@@ -28,7 +28,8 @@ async function replaceSource(page: Page, panel: Locator, source: string): Promis
 const STRATEGY = [
   '//@version=6',
   'strategy("E2E Panel", overlay=true, initial_capital=100000)',
-  'if bar_index % 40 == 0',
+  'length = input.int(20, "Length", minval=1, group="均线")',
+  'if bar_index % length == 0',
   '    strategy.entry("L", strategy.long)',
   'if bar_index % 40 == 20',
   '    strategy.close("L")',
@@ -48,7 +49,27 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panel.getByTestId('pine-status')).toContainText(/Ln|行/);
     await expect(panel.locator('.dsh-invest-pine-tab')).toHaveCount(1);
 
+    const drawer = panel.getByTestId('pine-drawer');
+    await panel.locator('[data-pp="toggle-drawer"]').click();
+    await expect(drawer).toHaveClass(/is-closed/);
+    await panel.locator('[data-pp="toggle-drawer"]').click();
+    await expect(drawer).not.toHaveClass(/is-closed/);
+
+    // 默认指标脚本:运行后只有运行记录,结果视图给概览与设置。
+    await panel.getByTestId('pine-run-top').click();
+    await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 60_000 });
+    await expect(panel.getByTestId('pine-history-row').first()).toContainText(/条线|plot/);
+    await panel.getByTestId('pine-history-row').first().click();
+    await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
+    await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(2);
+    await panel.locator('[data-pp="back"]').click();
+    await expect(panel.getByTestId('pine-run')).toBeVisible();
+
     await replaceSource(page, panel, STRATEGY);
+    const lengthField = panel.locator('.dsh-invest-pine-field').filter({ hasText: 'Length' }).locator('input');
+    await expect(lengthField).toBeVisible({ timeout: 20_000 });
+    await lengthField.fill('30');
+    await lengthField.press('Enter');
     await expect(panel.getByTestId('pine-run-top')).toBeEnabled({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('pine-panel-ready.png'), fullPage: true });
     await panel.getByTestId('pine-run-top').click();
@@ -65,6 +86,8 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panel).toContainText(/Trades|成交/);
     await page.screenshot({ path: testInfo.outputPath('pine-result-overview.png'), fullPage: true });
 
+    await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Settings|设置/ }).click();
+    await expect(panel).toContainText('30');
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Trades|成交/ }).click();
     await expect(panel.locator('.dsh-invest-pine-trade th').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('pine-result-trades.png'), fullPage: true });
@@ -77,8 +100,25 @@ test.describe('US-15 Pine 面板', () => {
     await panel.locator('.dsh-invest-pine-tab .close').last().click();
     await expect(panel.locator('.dsh-invest-pine-tab')).toHaveCount(1);
 
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(panel).toBeVisible();
+    await page.waitForTimeout(800);
+    await page.reload();
+    await openChartTabs(page);
+    const reopened = await openPinePanel(page);
+    await expect(reopened.locator('.dsh-invest-pine-tab')).toHaveCount(1, { timeout: 20_000 });
+  });
+});
+
+test.describe('US-15 Pine 面板 · 手机', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('390 下打开面板,页面不横向溢出', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    await openChartTabs(page);
+    const panel = await openPinePanel(page);
+    await expect(panel.getByTestId('pine-tabs')).toBeVisible({ timeout: 20_000 });
+    await expect(panel.getByTestId('pine-status')).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
     await page.screenshot({ path: testInfo.outputPath('pine-panel-narrow.png'), fullPage: true });
   });
 });

@@ -49,18 +49,30 @@ const PANEL: PinePanelState = {
   drawer: { open: true, tab: 'run', height: 380 },
 };
 
-function fakeHost(): PinePanelHost {
+function fakeHost(overrides: Partial<PinePanelHost> = {}, snapshotReports: Report[] = [REPORT]): PinePanelHost {
   const calls: string[] = [];
   const host: PinePanelHost = {
     slug: 'main',
     snapshot: vi.fn(async () => ({
       slug: 'main',
       studies: [STUDY],
-      reports: [REPORT],
+      reports: snapshotReports,
       panel: PANEL,
       document: {} as never,
     })),
     prepare: vi.fn(async () => ({ inputs: [{ key: 'length', title: '周期', type: 'int', defval: 20 }], meta: { title: 'MA' } })),
+    runIndicator: vi.fn(async () => ({
+      id: 'ind-1',
+      at: 1_700_000_000_000,
+      studyId: '',
+      title: '',
+      inputs: { length: 20 },
+      plots: [{ title: 'MA', color: '#2962ff', values: [1, 2] }],
+      markers: 0,
+      bars: 2,
+      warnings: [],
+      ms: 12,
+    })),
     applyStudy: vi.fn(async () => { calls.push('apply'); }),
     setStudyInputs: vi.fn(async () => {}),
     flushStudies: vi.fn(async () => {}),
@@ -81,7 +93,7 @@ function fakeHost(): PinePanelHost {
     readRun: vi.fn(async () => DETAIL),
     savePanel: vi.fn(async () => {}),
   };
-  return Object.assign(host, { calls });
+  return Object.assign(host, { calls }, overrides);
 }
 
 beforeEach(() => { document.body.replaceChildren(); });
@@ -120,5 +132,91 @@ describe('mountPinePanel', () => {
     body.querySelector<HTMLButtonElement>('[data-pp="back"]')!.click();
     await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-result"]')).toBeNull());
     mounted.destroy();
+  });
+});
+
+
+describe('指标脚本', () => {
+  it('运行指标后写入运行记录,结果视图只给概览与设置', async () => {
+    const indicator: Study = {
+      id: 'ind-study', language: 'pine', visible: true, title: 'MA', source: '//@version=6\nindicator("MA")\nplot(close)', inputs: {},
+    };
+    const host = fakeHost({
+      snapshot: vi.fn(async () => ({
+        slug: 'main',
+        studies: [indicator],
+        reports: [],
+        panel: { tabs: [{ id: 'ti', studyId: 'ind-study', source: indicator.source!, inputs: {}, title: 'MA', updatedAt: 1 }], activeId: 'ti', drawer: { open: true, tab: 'run', height: 380 } },
+        document: {} as never,
+      })),
+    });
+    const body = document.createElement('div');
+    const ctx = { host: document.createElement('div') };
+    document.body.append(body);
+    const mounted = mountPinePanel({ ctx: ctx as never, body, host, locale: 'zh' });
+    await vi.waitFor(() => expect(body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')?.disabled).toBe(false));
+    body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')!.click();
+    await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-history-row"]')).not.toBeNull());
+    expect(body.textContent).toContain('1 条线');
+    body.querySelector<HTMLButtonElement>('[data-testid="pine-history-row"]')!.click();
+    await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-result"]')).not.toBeNull());
+    expect(body.textContent).toContain('概览');
+    expect(body.textContent).toContain('设置');
+    expect(body.textContent).not.toContain('成交');
+    mounted.destroy();
+  });
+});
+
+describe('mountPinePanel 失败边界', () => {
+  async function mountWith(host: PinePanelHost): Promise<{ body: HTMLElement; destroy: () => void }> {
+    const body = document.createElement('div');
+    const ctx = { host: document.createElement('div') };
+    document.body.append(body);
+    const mounted = mountPinePanel({ ctx: ctx as never, body, host, locale: 'zh' });
+    await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-tabs"]')).not.toBeNull());
+    await vi.waitFor(() => expect(body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')?.disabled).toBe(false));
+    return { body, destroy: () => mounted.destroy() };
+  }
+
+  it('暂存失败:不应用、不记录', async () => {
+    const base = fakeHost();
+    const apply = vi.fn(async () => {});
+    const commit = vi.fn(async () => {});
+    const host = fakeHost({
+      stageRun: vi.fn(async () => { throw new Error('stage failed'); }),
+      applyStudy: apply,
+      commitRun: commit,
+    });
+    void base;
+    const { body, destroy } = await mountWith(host);
+    body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')!.click();
+    await vi.waitFor(() => expect(body.textContent).toContain('stage failed'));
+    expect(apply).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+    destroy();
+  });
+
+  it('应用失败:结果停在暂存,不记录', async () => {
+    const commit = vi.fn(async () => {});
+    const host = fakeHost({
+      applyStudy: vi.fn(async () => { throw new Error('apply failed'); }),
+      commitRun: commit,
+    });
+    const { body, destroy } = await mountWith(host);
+    body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')!.click();
+    await vi.waitFor(() => expect(body.textContent).toContain('apply failed'));
+    expect(commit).not.toHaveBeenCalled();
+    destroy();
+  });
+
+  it('记录失败:图表已应用,历史缺一条,错误可见', async () => {
+    const host = fakeHost({
+      commitRun: vi.fn(async () => { throw new Error('commit failed'); }),
+    }, []);
+    const { body, destroy } = await mountWith(host);
+    body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')!.click();
+    await vi.waitFor(() => expect(body.textContent).toContain('commit failed'));
+    expect(body.querySelector('[data-testid="pine-history-row"]')).toBeNull();
+    destroy();
   });
 });

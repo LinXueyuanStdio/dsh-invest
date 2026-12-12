@@ -137,10 +137,13 @@ export function monthlyReturns(detail: PineRunDetail): PineMonthReturn[] {
     if (bucket === undefined) buckets.set(key, { first: point.value, last: point.value });
     else bucket.last = point.value;
   }
-  return [...buckets.entries()].map(([key, bucket]) => ({
-    label: key,
-    value: bucket.first === 0 ? 0 : ((bucket.last - bucket.first) / bucket.first) * 100,
-  }));
+  let previous = detail.equity[0]?.value ?? 0;
+  return [...buckets.entries()].map(([key, bucket]) => {
+    const base = previous === 0 ? 0 : previous;
+    const value = base === 0 ? 0 : ((bucket.last - base) / base) * 100;
+    previous = bucket.last;
+    return { label: key, value };
+  });
 }
 
 /** 单笔盈亏分布。 */

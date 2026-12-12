@@ -65,6 +65,20 @@ export interface PineChartSnapshot {
   document: ChartDocument;
 }
 
+/** 指标脚本的一次运行记录(面板会话内)。 */
+export interface PineIndicatorRun {
+  id: string;
+  at: number;
+  studyId: string;
+  title: string;
+  inputs: Readonly<Record<string, unknown>>;
+  plots: readonly { title: string; color?: string; values: readonly (number | null)[] }[];
+  markers: number;
+  bars: number;
+  warnings: readonly { message: string; line?: number }[];
+  ms: number;
+}
+
 /** 暂存请求。 */
 export interface StagePineRunRequest {
   study: string;
@@ -82,6 +96,7 @@ export interface PinePanelHost {
   applyStudy(study: Study): Promise<void>;
   setStudyInputs(studyId: string, inputs: Readonly<Record<string, unknown>>): Promise<void>;
   flushStudies(): Promise<void>;
+  runIndicator(source: string, inputs: Readonly<Record<string, unknown>>): Promise<PineIndicatorRun>;
   stageRun(request: StagePineRunRequest): Promise<StagedPineRun>;
   commitRun(name: string): Promise<void>;
   listReports(studyId: string): Promise<readonly Report[]>;

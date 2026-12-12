@@ -17,6 +17,7 @@ import type {
   StagedPineRun,
   PineRunDetail,
   PineInputField,
+  PineIndicatorRun,
 } from './types.ts';
 
 /** 装配依赖。 */
@@ -158,6 +159,31 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
     },
     async flushStudies() {
       await deps.flushStudies();
+    },
+    async runIndicator(source, inputs): Promise<PineIndicatorRun> {
+      const chart = deps.chart();
+      if (chart === undefined) throw new Error('图表还没就绪');
+      const started = performance.now();
+      const output = await chart.runScript(source, { inputs: inputs as Record<string, unknown> });
+      return {
+        id: `indicator_${Date.now().toString(36)}`,
+        at: Date.now(),
+        studyId: '',
+        title: '',
+        inputs,
+        plots: output.plots.map((plot) => ({
+          title: plot.title,
+          ...(plot.color === undefined ? {} : { color: plot.color }),
+          values: plot.values,
+        })),
+        markers: output.markers?.length ?? 0,
+        bars: output.plots[0]?.values.length ?? 0,
+        warnings: (output.warnings ?? []).map((warning) => ({
+          message: warning.message,
+          ...(warning.line === undefined ? {} : { line: warning.line }),
+        })),
+        ms: Math.round(performance.now() - started),
+      };
     },
     async stageRun(request: StagePineRunRequest): Promise<StagedPineRun> {
       return deps.backtest().run({

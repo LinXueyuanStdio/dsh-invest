@@ -275,6 +275,10 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-field + .dsh-invest-pine-field { border-top: 1px dashed var(--dsh-pine-line); }
 .dsh-invest-pine-field .label { font-size: 10px; color: var(--dsh-pine-ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-invest-pine-field .control { flex: 0 1 150px; min-width: 76px; display: flex; justify-content: flex-end; }
+.dsh-invest-pine-inline { display: flex; gap: 6px; padding: 3px 0; border-top: 1px dashed var(--dsh-pine-line); }
+.dsh-invest-pine-inline .dsh-invest-pine-field { flex: 1 1 0; min-width: 0; min-height: 0; padding: 0; border-top: 0; flex-direction: column; align-items: stretch; gap: 2px; }
+.dsh-invest-pine-inline .dsh-invest-pine-field .control { flex: 1 1 auto; min-width: 0; justify-content: stretch; }
+.dsh-invest-pine-inline .dsh-invest-pine-field .label { font-size: 9px; }
 .dsh-invest-pine-input,
 .dsh-invest-pine-select {
   width: 100%;
@@ -375,6 +379,8 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-stat .v { margin-top: 2px; font: 9.5px/1.3 ui-monospace, monospace; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dsh-invest-pine-stat .v.up { color: var(--dsh-pine-up); }
 .dsh-invest-pine-stat .v.down { color: var(--dsh-pine-down); }
+.dsh-invest-pine-stats.is-four { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.dsh-invest-pine-stats.is-four .dsh-invest-pine-stat:nth-child(4n) { border-right: 0; }
 .dsh-invest-pine-card { border: 1px solid var(--dsh-pine-line); border-radius: 7px; margin-top: 8px; background: var(--dsh-pine-bg); overflow: hidden; }
 .dsh-invest-pine-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--dsh-pine-line); }
 .dsh-invest-pine-card-head .t { font-size: 10px; font-weight: 650; }
@@ -404,15 +410,23 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-settings .v { font-family: ui-monospace, monospace; text-align: right; overflow-wrap: anywhere; }
 .dsh-invest-pine-error-text { padding: 10px; color: var(--dsh-pine-down); font-size: 10px; line-height: 1.6; }
 .dsh-invest-pine-loading { padding: 18px 10px; color: var(--dsh-pine-muted); font-size: 10px; text-align: center; }
-@container (max-width: 370px) {
-  .dsh-invest-pine-tab { max-width: 130px; }
-  .dsh-invest-pine-hrow { grid-template-columns: 48px minmax(0,1fr) 40px 14px; }
-  .dsh-invest-pine-hrow .trades { display: none; }
+@container (min-width: 560px) {
+  .dsh-invest-pine-stats { grid-template-columns: repeat(8, minmax(0,1fr)); }
+  .dsh-invest-pine-stat:nth-child(4n) { border-right: 1px solid var(--dsh-pine-line); }
+  .dsh-invest-pine-stat:nth-child(8n) { border-right: 0; }
+  .dsh-invest-pine-stat:nth-last-child(-n+8) { border-bottom: 0; }
+}
+@container (max-width: 430px) {
   .dsh-invest-pine-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .dsh-invest-pine-stat:nth-child(4n) { border-right: 1px solid var(--dsh-pine-line); }
   .dsh-invest-pine-stat:nth-child(2n) { border-right: 0; }
   .dsh-invest-pine-stat:nth-last-child(-n+4) { border-bottom: 1px solid var(--dsh-pine-line); }
   .dsh-invest-pine-stat:nth-last-child(-n+2) { border-bottom: 0; }
+}
+@container (max-width: 370px) {
+  .dsh-invest-pine-tab { max-width: 130px; }
+  .dsh-invest-pine-hrow { grid-template-columns: 48px minmax(0,1fr) 40px 14px; }
+  .dsh-invest-pine-hrow .trades { display: none; }
   .dsh-invest-pine-dtab { padding: 0 5px; }
 }
 @container (max-width: 300px) {
