@@ -548,6 +548,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const currentTab = activeTab();
     const wrap = el('div', 'dsh-invest-pine-runview');
     const form = el('div', 'dsh-invest-pine-form');
+    form.append(renderRange(currentTab));
     const formHead = el('div', 'dsh-invest-pine-form-head');
     formHead.append(el('span', 't', t('输入参数', 'Inputs')));
     formHead.append(el('span', 'n', t(`${schema.length} 项`, `${schema.length} ${schema.length === 1 ? 'field' : 'fields'}`)));
@@ -588,7 +589,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         form.append(section);
       }
     }
-    form.append(renderRange(currentTab));
     const action = el('div', 'dsh-invest-pine-run-action');
     const button = el('button', 'dsh-invest-pine-runbtn');
     button.type = 'button';

@@ -151,6 +151,7 @@ test.describe('Pine 回测面板用例', () => {
     const range = panel.locator('.dsh-invest-pine-range');
     await expect(range).toBeVisible({ timeout: 20_000 });
     await range.locator('button').filter({ hasText: /1 年|1Y/ }).click();
+    await page.screenshot({ path: testInfo.outputPath('pine-case-date-range-form.png'), fullPage: true });
     await runTop(page, panel);
     const history = panel.getByTestId('pine-history-row');
     await expect(history.first()).toBeVisible({ timeout: 120_000 });
@@ -175,6 +176,7 @@ test.describe('Pine 回测面板用例', () => {
 
     await panel.locator('[data-pp="history-scope"][data-scope="all"]').click();
     await expect.poll(async () => history.count(), { timeout: 30_000 }).toBeGreaterThan(1);
+    await page.screenshot({ path: testInfo.outputPath('pine-case-all-history-list.png'), fullPage: true });
     await history.last().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath('pine-case-all-history.png'), fullPage: true });

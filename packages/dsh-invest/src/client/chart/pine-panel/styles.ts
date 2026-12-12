@@ -458,7 +458,7 @@ export const PINE_PANEL_CSS = `
 }
 .dsh-invest-pine-runbtn:disabled { opacity: .45; cursor: not-allowed; }
 .dsh-invest-pine-runbtn svg { width: 12px; height: 12px; }
-.dsh-invest-pine-history { flex: 0 1 34%; height: auto; min-height: 30px; display: flex; flex-direction: column; border-top: 1px solid var(--dsh-pine-line); background: var(--dsh-pine-bg); }
+.dsh-invest-pine-history { flex: 0 0 34%; height: auto; min-height: 96px; display: flex; flex-direction: column; border-top: 1px solid var(--dsh-pine-line); background: var(--dsh-pine-bg); }
 .dsh-invest-pine-history-head { display: flex; align-items: center; gap: 5px; padding: 6px 10px 5px; border-bottom: 1px solid var(--dsh-pine-line); }
 .dsh-invest-pine-history-head .t { font-size: 10px; font-weight: 650; }
 .dsh-invest-pine-history-head .n { font: 8px/1 ui-monospace, monospace; color: var(--dsh-pine-muted); }
