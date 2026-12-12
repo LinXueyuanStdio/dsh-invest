@@ -684,7 +684,7 @@ export function createVelaController(
   /** 这台控制器注册的「画线工具」topbar action(挂载时定,销毁时撤)。 */
   let drawToolsActionId: string | undefined;
   let disposeDrawTools: (() => void) | undefined;
-  /** 窄档「更多」按钮;和画线工具一样,挂载时注册、销毁时撤。 */
+  /** 窄档「面板」按钮;和画线工具一样,挂载时注册、销毁时撤。 */
   let moreActionId: string | undefined;
   let disposeMore: (() => void) | undefined;
   /** `data-layout` 观察者:手机↔桌面切换后重投影一次顶栏(动作带 `when` 门)。 */
@@ -1225,7 +1225,7 @@ export function createVelaController(
         run: (ctx) => { setDrawingToolsVisible(!drawingToolsVisible, ctx.topbar); },
       });
       /*
-       * 「更多」菜单同样在构造 workspace 之前注册:顶栏组合在构造时投影。它自己
+       * 「面板」菜单同样在构造 workspace 之前注册:顶栏组合在构造时投影。它自己
        * 只在窄档可见(样式表的容器查询),菜单内容是打开时按 ctx 现算的。
        */
       moreActionId = `dsh-invest.chart-more-${(moreSequence += 1)}`;

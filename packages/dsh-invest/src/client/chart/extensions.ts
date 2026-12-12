@@ -36,6 +36,7 @@ import {
   List,
   LoaderCircle,
   Newspaper,
+  PanelRight,
   Pause,
   Pencil,
   Play,
@@ -369,7 +370,7 @@ function replayMaybe(ctx: WidgetContext): ReplayContext | undefined {
  *
  * Vela 的 `bounds` 在数据到屏之前是 null；这时点「从此刻回放」只会换来一句
  * 错误提示。顶栏按钮不拿它做门（首帧数据是异步到的，藏掉会让入口闪），
- * 「更多」菜单与右键菜单是打开时现算的，可以精确判断。
+ * 「面板」菜单与右键菜单是打开时现算的，可以精确判断。
  * @param ctx - 顶栏动作上下文。
  * @returns 有可回放区间时为 true。
  */
@@ -384,7 +385,7 @@ function replayCanStart(ctx: WidgetContext): boolean {
 }
 
 /**
- * 「更多」菜单里的回放行此刻该不该出现。
+ * 「面板」菜单里的回放行此刻该不该出现。
  *
  * 与顶栏按钮不同：顶栏按钮在数据到屏前也在（点它最多换来一句「没有可回放的历史」），
  * 而菜单是打开时现算的，这里可以按当前历史精确判断。进入选择/回放之后仍要出现 ——
@@ -838,10 +839,11 @@ export function installVelaSettingsAction(options: {
 }
 
 /**
- * 顶栏「更多」按钮:窄档把面板开关、截图、画线工具、回放、布局收进一个菜单。
+ * 顶栏「面板」按钮:窄档把面板开关、截图、画线工具、回放、布局收进一个菜单。
  *
- * 图标用 Vela 自带的 kebab;菜单项自己按 `ctx` 现算,所以面板增删、语言切换
- * 都跟着走。按钮的显隐由样式表的容器查询控制,必须和下面的两个阈值一致。
+ * 按钮显示面板图标 + 「面板」文字(图标不认识这个入口);菜单项自己按 `ctx` 现算,
+ * 所以面板增删、语言切换都跟着走。按钮的显隐由样式表的容器查询控制,必须和下面的
+ * 两个阈值一致。
  */
 export function installVelaMoreAction(options: {
   readonly id: string;
@@ -851,9 +853,9 @@ export function installVelaMoreAction(options: {
   return registerWidgetAction({
     id: options.id,
     target: 'topbar',
-    label: VELA_MESSAGES.more,
-    icon: 'kebab',
-    iconOnly: true,
+    label: VELA_MESSAGES.panels,
+    icon: 'dsh-panels',
+    iconOnly: false,
     align: 'right',
     order: -100,
     mobile: 'menu',
@@ -863,17 +865,17 @@ export function installVelaMoreAction(options: {
   });
 }
 
-/** 「更多」菜单接管的动作;与 styles.ts 的容器查询阈值一一对应。 */
-export const MORE_MENU_EXTRAS_AT = 780;
-export const MORE_MENU_PRIMARY_AT = 700;
+/** 「面板」菜单接管的动作;与 styles.ts 的容器查询阈值一一对应。 */
+export const MORE_MENU_EXTRAS_AT = 860;
+export const MORE_MENU_PRIMARY_AT = 780;
 
-/** 「更多」菜单里那些不能从 `ctx` 直接触发的外部动作。 */
+/** 「面板」菜单里那些不能从 `ctx` 直接触发的外部动作。 */
 export interface TopbarMoreDeps {
   readonly screenshot?: () => void;
   readonly toggleDrawTools?: () => void;
 }
 
-/** 打开「更多」菜单。按钮自己从 DOM 里找:contributed action 的 run 拿不到触发元素。 */
+/** 打开「面板」菜单。按钮自己从 DOM 里找:contributed action 的 run 拿不到触发元素。 */
 export function openVelaTopbarMoreMenu(ctx: WidgetContext, deps: TopbarMoreDeps = {}): void {
   void (async () => {
     /*
@@ -906,6 +908,7 @@ export function openVelaTopbarMoreMenu(ctx: WidgetContext, deps: TopbarMoreDeps 
     if (width <= MORE_MENU_PRIMARY_AT) {
       if (replayEntryVisible(ctx)) extra('replay', copy('回放', 'Replay'), 'dsh-replay');
       extra('layout', copy('布局', 'Layout'), 'dsh-layout');
+      extra('outbox', copy('提醒', 'Alerts'), 'dsh-outbox');
     }
     let menu: DropdownMenu | undefined;
     menu = createDropdownMenu({
@@ -930,7 +933,11 @@ export function openVelaTopbarMoreMenu(ctx: WidgetContext, deps: TopbarMoreDeps 
           runReplayAction(ctx);
           return;
         }
-        if (id === 'layout') window.dispatchEvent(new CustomEvent(OPEN_LAYOUT_EVENT));
+        if (id === 'layout') {
+          window.dispatchEvent(new CustomEvent(OPEN_LAYOUT_EVENT));
+          return;
+        }
+        if (id === 'outbox') openOutbox();
       },
       onOpenChange: (open) => {
         if (open || menu === undefined) return;
@@ -941,7 +948,7 @@ export function openVelaTopbarMoreMenu(ctx: WidgetContext, deps: TopbarMoreDeps 
   })();
 }
 
-/** 回放开关:顶栏按钮与「更多」菜单共用同一条逻辑。 */
+/** 回放开关:顶栏按钮与「面板」菜单共用同一条逻辑。 */
 function runReplayAction(ctx: WidgetContext): void {
   const replay = replayOf(ctx);
   const selecting = replayUi.phase === 'selecting-start'
@@ -980,6 +987,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
   ensureVelaLocales();
 
   registerIcon('dsh-replay', iconMarkup(History));
+  registerIcon('dsh-panels', iconMarkup(PanelRight));
   registerIcon('dsh-pine', iconMarkup(CodeXml));
   registerIcon('dsh-watchlist', iconMarkup(List));
   registerIcon('dsh-orders', iconMarkup(CalendarClock));
@@ -1433,7 +1441,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     // thunk:适配器在**应用时**求值,所以换语言后重新应用就能换标题。
     title: () => copy('自选', 'Watchlist'),
     icon: 'dsh-watchlist',
-    order: 10,
+    order: 2,
     /*
      * 默认 400:这个面板与图表左右分屏时,投资面板本身常常只有 600 出头,
      * 520 会把图表挤到 100 多像素。400 仍放得下三列,表格自己横向滚动看其余列。
@@ -1617,7 +1625,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     id: VELA_PANELS.overlay,
     title: VELA_MESSAGES.overlay,
     icon: 'dsh-overlay',
-    order: 10,
+    order: 5,
     width: 300,
     minWidth: 240,
     maxWidth: 420,
@@ -1665,7 +1673,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     id: VELA_PANELS.orders,
     title: VELA_MESSAGES.orders,
     icon: 'dsh-orders',
-    order: 11,
+    order: 3,
     width: 380,
     minWidth: 320,
     maxWidth: 640,
@@ -1704,7 +1712,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     id: VELA_PANELS.pine,
     title: VELA_MESSAGES.pine,
     icon: 'dsh-pine',
-    order: 9,
+    order: 4,
     width: 340,
     resizable: true,
     maximizable: true,
@@ -2093,7 +2101,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     id: VELA_PANELS.detail,
     title: VELA_MESSAGES.detail,
     icon: 'dsh-detail',
-    order: 13,
+    order: 1,
     width: 360,
     minWidth: 320,
     maxWidth: 640,

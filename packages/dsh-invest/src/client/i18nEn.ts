@@ -1686,7 +1686,7 @@ export const DICT_EN = {
   'vela.action.outbox': 'Alerts',
   'vela.action.replay': 'Replay',
   'vela.action.replayFromHere': 'Replay from here',
-  'vela.action.more': 'More',
+  'vela.action.panels': 'Panels',
   'vela.legend.indicatorSource': 'Open source in code editor',
   'vela.panel.orders': 'Trade',
   'vela.panel.pine': 'Code editor',

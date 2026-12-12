@@ -1682,7 +1682,7 @@ export const DICT_ZH = {
   'vela.action.outbox': '提醒',
   'vela.action.replay': '回放',
   'vela.action.replayFromHere': '从这里回放',
-  'vela.action.more': '更多',
+  'vela.action.panels': '面板',
   'vela.legend.indicatorSource': '在代码编辑器中打开源码',
   'vela.panel.orders': '交易',
   'vela.panel.pine': '代码编辑器',

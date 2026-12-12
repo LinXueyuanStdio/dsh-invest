@@ -5070,9 +5070,9 @@ const CSS = `
 }
 
 /*
- * 窄档顶栏:面板开关 → 截图/画线工具 → 回放/布局,依次收进「更多」菜单。
+ * 窄档顶栏:面板开关 → 截图/画线工具 → 回放/布局/提醒,依次收进「面板」菜单。
  * 阈值和 extensions.ts 的 MORE_MENU_EXTRAS_AT / MORE_MENU_PRIMARY_AT 一一对应;
- * 「更多」按钮只在开始接管时出现,宽档藏起来。
+ * 「面板」按钮只在开始接管时出现,宽档藏起来。
  */
 @container dsh-invest-chart (max-width: 1000px) {
   .dsh-invest-chart-canvas .vela-widget-topbar .vela-widget-panels {
@@ -5080,17 +5080,30 @@ const CSS = `
   }
 }
 
-@container dsh-invest-chart (max-width: 780px) {
+@container dsh-invest-chart (max-width: 860px) {
   .dsh-invest-chart-canvas .vela-widget-topbar .vela-widget-screenshot,
   .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id^='dsh-invest.chart-draw-tools-'] {
     display: none;
   }
 }
 
-@container dsh-invest-chart (max-width: 700px) {
+@container dsh-invest-chart (max-width: 780px) {
   .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id='dsh-invest.replay'],
-  .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id='dsh-invest.layout'] {
+  .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id='dsh-invest.layout'],
+  .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id='dsh-invest.outbox'] {
     display: none;
+  }
+}
+
+/* 「面板」按钮带文字后要省出十几像素:只压内边距,不改字号与图标。 */
+@container dsh-invest-chart (max-width: 700px) {
+  .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id^='dsh-invest.chart-more-'] {
+    padding: 4px 5px;
+    gap: 5px;
+  }
+
+  .dsh-invest-chart-canvas .vela-widget-topbar .vela-widget-tf {
+    padding: 0 6px;
   }
 }
 

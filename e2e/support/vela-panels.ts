@@ -1,7 +1,7 @@
 /**
- * Vela 侧栏面板的开关:宽档点顶栏那一排,窄档从「更多」菜单里点,手机档走底栏抽屉。
+ * Vela 侧栏面板的开关:宽档点顶栏那一排,窄档从「面板」菜单里点,手机档走底栏抽屉。
  *
- * 图表页的容器 ≤1000px 时,顶栏那一排面板开关会被收进「更多」(⋮)菜单 —— 顶栏在
+ * 图表页的容器 ≤1000px 时,顶栏那一排面板开关会被收进「面板」菜单 —— 顶栏在
  * 装不下时只裁剪、不报错,所以入口会真的消失。故事要开的还是同一个面板,只是路径
  * 变了,这里把它包成一条:「已经开着就返回,否则按当前宽度走对应的入口」。
  *
@@ -41,7 +41,7 @@ async function clickToggle(page: Page, panelId: string): Promise<void> {
     return;
   }
 
-  // 窄档:顶栏「更多」菜单。
+  // 窄档:顶栏「面板」菜单。
   const more = await firstVisible(page.locator('[data-action-id^="dsh-invest.chart-more-"]'));
   if (more !== undefined) {
     await more.click();

@@ -295,6 +295,7 @@ import {
 import { applyColorScheme, clearColorScheme } from '../../../src/client/color-scheme.ts';
 import { isActionErrorCode } from '../../../src/shared/actions.ts';
 import { configureVelaExtensions } from '../../../src/client/chart/extensions.ts';
+import { VELA_MESSAGES } from '../../../src/client/chart/vela-locale.ts';
 import { setCurrentInvestService } from '../../../src/client/invest/current.ts';
 import { SYMBOL_SEARCH_PAGE_KIND } from '../../../src/client/symbol-search/surface.tsx';
 import { chartContributionRegistry } from '../../../src/client/chart/contributions/registry.ts';
@@ -1491,6 +1492,29 @@ describe('语言与贡献文案', () => {
     expect(titleOf()).toBe('自选');
     controller.destroy();
     configureVelaExtensions(undefined);
+  });
+});
+
+describe('顶栏面板入口与侧栏顺序', () => {
+  it('窄档入口显示面板图标 + 面板文字', () => {
+    const { controller } = mounted();
+    const action = widgetActions('topbar').find((entry) => entry.id.startsWith('dsh-invest.chart-more-'));
+    expect(action).toMatchObject({ icon: 'dsh-panels', iconOnly: false });
+    expect(action?.label).toBe(VELA_MESSAGES.panels);
+    controller.destroy();
+  });
+
+  it('侧栏面板按核心优先级排:详情、自选、交易在前,叠加靠后', () => {
+    const { controller } = mounted();
+    // jsdom 里没有脚本引擎,代码编辑器面板被收起(它的 4/叠加的 5 由真实页面的
+    // e2e 菜单顺序钉住);这里验注册面自己的排序。
+    expect(sidePanels().map((panel) => panel.id)).toEqual([
+      'dsh-invest-stock-detail',
+      'dsh-invest--watchlist',
+      'dsh-invest-orders',
+      'dsh-invest-overlay',
+    ]);
+    controller.destroy();
   });
 });
 

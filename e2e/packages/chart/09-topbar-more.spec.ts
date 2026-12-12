@@ -1,10 +1,10 @@
 /**
- * 用户故事：窄档顶栏把次要按钮收进「更多」菜单。
+ * 用户故事：窄档顶栏把次要按钮收进「面板」菜单。
  *
- * 轨迹：打开图表 → 全屏（宽档：面板开关都在顶栏）→ 收到 900（面板开关收进
- * 「更多」，没有任何按钮超出画布）→ 打开菜单点「订单」→ 面板从底部抽屉打开
- * → 收到 660（截图 / 画线工具 / 回放 / 布局也收进去）→ 点「布局」打开布局弹层
- * → 回到 1440（按钮全部回来）。
+ * 轨迹：打开图表 → 全屏（宽档：面板开关都在顶栏）→ 收到 900（面板开关收进带
+ * 面板图标与「面板」文字的入口，菜单顺序固定）→ 打开菜单点「交易」→ 面板从底部
+ * 抽屉打开 → 收到 660（截图 / 画线工具 / 回放 / 布局也收进去）→ 点「布局」打开
+ * 布局弹层 → 回到 1440（按钮全部回来）。
  *
  * 这条钉的是**溢出**这件事本身：只看可见性不够，还得量最右一个按钮有没有越过
  * 画布右边界（Vela 的顶栏在装不下时是裁剪，不会报错）。
@@ -54,7 +54,7 @@ async function openMoreMenu(page: Page) {
 }
 
 test.describe('US 图表顶栏窄档折叠', () => {
-  test('宽档按钮全在；窄档收进更多菜单且不越界，菜单项真能开面板/弹层', async ({ page }, testInfo) => {
+  test('宽档按钮全在；窄档收进面板菜单且不越界，菜单项真能开面板/弹层', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await openChartTabs(page);
     await page.waitForTimeout(2_000);
@@ -63,7 +63,7 @@ test.describe('US 图表顶栏窄档折叠', () => {
     await fullscreen.click();
     await page.waitForTimeout(800);
 
-    // 宽档：面板开关在顶栏，「更多」不上场。
+    // 宽档：面板开关在顶栏，面板入口不上场。
     await page.setViewportSize({ width: 1200, height: 800 });
     await page.waitForTimeout(500);
     const wide = await barFacts(page);
@@ -72,18 +72,34 @@ test.describe('US 图表顶栏窄档折叠', () => {
     expect(wide.overflow).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath('topbar-wide.png'), clip: { x: 0, y: 0, width: 1200, height: 120 } });
 
-    // 窄档第一级：面板开关收进「更多」，按钮不再越过画布右边界。
+    // 窄档第一级：面板开关收进「面板」菜单，按钮显示面板图标 + 文字，不再越过画布右边界。
     await page.setViewportSize({ width: 900, height: 800 });
     await page.waitForTimeout(500);
     const narrow = await barFacts(page);
     expect(narrow.panelsVisible).toBe(false);
     expect(narrow.moreVisible).toBe(true);
     expect(narrow.overflow).toEqual([]);
+    const trigger = await moreButton(page);
+    await expect(trigger).toContainText(/面板|Panels/);
+    expect(await trigger.locator('svg').count()).toBeGreaterThan(0);
 
     const menu = await openMoreMenu(page);
     const rows = menu.locator('.vela-menu-item');
-    await expect(rows.filter({ hasText: /Trade|订单/ })).toHaveCount(1);
+    await expect(rows.filter({ hasText: /Trade|交易/ })).toHaveCount(1);
     await expect(menu.locator('.vela-menu-item')).not.toHaveCount(0);
+    // 面板顺序是用户可见的约定：核心四个在前，数据窗口/对象树收在后面。
+    const labels = await rows.locator('.vela-menu-label').allTextContents();
+    const expected = [
+      /^(Details|标的详情)$/,
+      /^(Watchlist|自选)$/,
+      /^(Trade|交易)$/,
+      /^(Code editor|代码编辑器)$/,
+      /^(Overlay|叠加)$/,
+      /^(Data window|数据窗口)$/,
+      /^(Object tree|对象树)$/,
+    ];
+    expect(labels).toHaveLength(expected.length);
+    expected.forEach((pattern, index) => expect(labels[index]).toMatch(pattern));
     const menuBox = await menu.boundingBox();
     expect(menuBox).not.toBeNull();
     expect(menuBox!.x).toBeGreaterThanOrEqual(0);
@@ -91,7 +107,7 @@ test.describe('US 图表顶栏窄档折叠', () => {
     await page.screenshot({ path: testInfo.outputPath('topbar-more-open.png') });
 
     // 菜单项真能开面板：订单面板从底部抽屉出现（窄档几何由 US-17 钉住）。
-    await rows.filter({ hasText: /Trade|订单/ }).click();
+    await rows.filter({ hasText: /Trade|交易/ }).click();
     const orders = page.locator('.dsh-invest-chart-canvas .vela-panel.vela-panel-dsh-invest-orders');
     await expect(orders).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: testInfo.outputPath('topbar-more-orders.png') });
