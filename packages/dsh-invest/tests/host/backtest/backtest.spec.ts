@@ -32,7 +32,11 @@ import {
 import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { isActionErrorCode, type ActionResult } from '../../../src/shared/actions.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
-import type { IndicatorPlot, IndicatorEngine } from '../../../src/shared/indicator/engine.ts';
+import type {
+  IndicatorEngine,
+  IndicatorPlot,
+  IndicatorStrategyResult,
+} from '../../../src/shared/indicator/engine.ts';
 
 let root: string;
 
@@ -177,6 +181,8 @@ function resultPath(name = NAME): string {
 /** `result.json` 的形状(比模块导出的结果多了落盘字段)。 */
 interface BacktestResultJson {
   name: string;
+  mode: 'signal' | 'strategy';
+  initialCash: number;
   source: { file: string; rows: number; from: number; to: number };
   scriptHash: string;
   metrics: {
@@ -1220,5 +1226,138 @@ describe('一张图都没有时', () => {
     expect(result.reportAppended).toBe(false);
     expect(result.warning).toContain('一张图都没有');
     expect(result.chart).toBeUndefined();
+  });
+});
+
+/** 策略结算:净值每根 +50,一笔多头 101 → 103。 */
+function strategyOf(input: readonly { time: number }[]): IndicatorStrategyResult {
+  return {
+    initialCapital: 100_000,
+    trades: [{
+      entryTime: input[1]!.time,
+      entryPrice: 101,
+      exitTime: input[3]!.time,
+      exitPrice: 103,
+      size: 10,
+      profit: 20,
+    }],
+    equity: input.map((bar, index) => ({ time: bar.time, value: 100_000 + index * 50 })),
+  };
+}
+
+/** 一个只产出策略结算的引擎(plots 留空,信号线路径会因为「没有 plot」失败)。 */
+function strategyEngine(
+  build: (input: readonly { time: number }[]) => IndicatorStrategyResult = strategyOf,
+): IndicatorEngine {
+  return {
+    language: 'pine',
+    side: 'host',
+    capabilities: { incremental: false, visibleRange: false, inputs: false },
+    run: async (_script, input) => ({ plots: [], strategy: build(input) }),
+  };
+}
+
+/** 策略脚本的源码;替身引擎不看它,只用来让 spec 读起来是真的。 */
+const STRATEGY_SOURCE = 'strategy("s", overlay=true, initial_capital=100000)';
+
+describe('策略脚本', () => {
+  test('成交与净值取引擎的券商账本,信号线不参与', async () => {
+    await writeRun({ spec: { source: STRATEGY_SOURCE } });
+    // 引擎同时给出一条 Signal 线:策略路径必须忽略它,否则会跑成两笔全仓交易。
+    const backtest = makeBacktest({
+      engine: fakeEngine({
+        run: async (_script, input) => ({
+          plots: [signalPlot(input.length)],
+          strategy: strategyOf(input),
+        }),
+      }),
+    });
+
+    const result = await backtest.run({ name: NAME });
+    expect(result.mode).toBe('strategy');
+
+    const body = (await readResult()).body;
+    expect(body.mode).toBe('strategy');
+    expect(body.initialCash).toBe(100_000);
+    expect(body.metrics).toEqual({
+      finalEquity: 100_450,
+      totalReturnPct: 0.45,
+      maxDrawdownPct: 0,
+      sharpe: body.metrics.sharpe,
+      trades: 1,
+    });
+    expect(body.metrics.sharpe).toBeGreaterThan(0);
+    expect(body.equity).toHaveLength(10);
+    expect(body.equity.at(-1)).toEqual({ time: BASE + 9 * STEP, value: 100_450 });
+    expect(body.trades).toEqual([{
+      entryTime: BASE + 1 * STEP,
+      entryPrice: 101,
+      exitTime: BASE + 3 * STEP,
+      exitPrice: 103,
+      qty: 10,
+      pnl: 20,
+    }]);
+  });
+
+  test('做空成交的 qty 带符号', async () => {
+    await writeRun({ spec: { source: STRATEGY_SOURCE } });
+    const backtest = makeBacktest({
+      engine: strategyEngine((input) => ({
+        ...strategyOf(input),
+        trades: [{ ...strategyOf(input).trades[0]!, size: -10 }],
+      })),
+    });
+
+    await backtest.run({ name: NAME });
+    expect((await readResult()).body.trades[0]?.qty).toBe(-10);
+  });
+
+  test('spec.cash 与策略的初始资金冲突:bad-args', async () => {
+    await writeRun({ spec: { source: STRATEGY_SOURCE, cash: 50_000 } });
+    const message = await badArgsOf(makeBacktest({ engine: strategyEngine() }).run({ name: NAME }));
+    expect(message).toContain('initial_capital');
+  });
+
+  test('spec.signalPlot 与策略脚本冲突:bad-args', async () => {
+    await writeRun({ spec: { source: STRATEGY_SOURCE, signalPlot: 'Signal' } });
+    const message = await badArgsOf(makeBacktest({ engine: strategyEngine() }).run({ name: NAME }));
+    expect(message).toContain('signalPlot');
+  });
+
+  test('净值点数与 K 线对不上:script-error', async () => {
+    await writeRun({ spec: { source: STRATEGY_SOURCE } });
+    const error = await failureOf(
+      makeBacktest({
+        engine: strategyEngine((input) => ({
+          ...strategyOf(input),
+          equity: strategyOf(input).equity.slice(0, 3),
+        })),
+      }).run({ name: NAME }),
+    );
+    expect(error.code).toBe('script-error');
+    expect(error.message).toContain('根 K 线');
+  });
+
+  test('净值点的时间与 K 线对不上:script-error', async () => {
+    await writeRun({ spec: { source: STRATEGY_SOURCE } });
+    const error = await failureOf(
+      makeBacktest({
+        engine: strategyEngine((input) => ({
+          ...strategyOf(input),
+          equity: strategyOf(input).equity.map((point, index) => (
+            index === 2 ? { ...point, time: point.time + 1 } : point
+          )),
+        })),
+      }).run({ name: NAME }),
+    );
+    expect(error.code).toBe('script-error');
+    expect(error.message).toContain('时间对不上');
+  });
+
+  test('信号线脚本仍然走信号模拟', async () => {
+    await writeRun();
+    const result = await makeBacktest().run({ name: NAME });
+    expect(result.mode).toBe('signal');
+    expect((await readResult()).body.initialCash).toBe(100_000);
   });
 });

@@ -12,6 +12,8 @@ import type {
   IndicatorBar,
   IndicatorOutput,
   IndicatorPlot,
+  IndicatorStrategyResult,
+  IndicatorStrategyTrade,
   IndicatorWarning,
 } from 'dsh-invest';
 
@@ -33,7 +35,7 @@ interface PineBar {
 
 /** 执行脚本的最小切面:真 `PineTS` 与用例替身都满足。 */
 export interface PineRunner {
-  run(script: string): Promise<{ plots?: unknown; warnings?: unknown }>;
+  run(script: string): Promise<{ plots?: unknown; warnings?: unknown; strategy?: unknown }>;
 }
 
 /** 构造 runner。默认是真 pinets;测试可以换掉。可以异步(懒加载 peer)。 */
@@ -64,17 +66,19 @@ interface PinePlotEntry {
 }
 
 /**
- * 把一个 `IndicatorBar` 映射成 pinets 的 K 线。
+ * 把契约 K 线映射成 pinets 的 K 线。
  *
- * `closeTime` 取 `time + 1`:契约只有开盘时间,而 pinets 的 Kline 要求收盘时间存在;
- * 用 1ms 而不是 `time` 自己,是为了让「收盘时间严格晚于开盘时间」这条不变量成立。
- * @param bar - 契约 K 线。
- * @returns pinets 的 K 线。
+ * `closeTime` 取「开盘时间 + 本序列的中位周期」:契约只有开盘时间,而 pinets 的
+ * `time_close` 与按收盘时间切日的逻辑需要一个真实的收盘时刻。用中位周期而不是相邻
+ * 下一根的开盘时间,是为了在周末、停牌这类空档里仍然给出这一根本来的周期。
+ * @param bars - 契约 K 线(按时间升序)。
+ * @returns pinets 的 K 线,与输入等长。
  */
-function toPineBar(bar: IndicatorBar): PineBar {
-  return {
+function toPineBars(bars: readonly IndicatorBar[]): PineBar[] {
+  const step = medianStep(bars);
+  return bars.map((bar) => ({
     openTime: bar.time,
-    closeTime: bar.time + 1,
+    closeTime: bar.time + step,
     open: bar.open,
     high: bar.high,
     low: bar.low,
@@ -86,7 +90,19 @@ function toPineBar(bar: IndicatorBar): PineBar {
     takerBuyBaseAssetVolume: 0,
     takerBuyQuoteAssetVolume: 0,
     ignore: 0,
-  };
+  }));
+}
+
+/** 相邻 K 线间隔的中位数;不足两个间隔时按日线算。 */
+function medianStep(bars: readonly IndicatorBar[]): number {
+  const steps: number[] = [];
+  for (let index = 1; index < bars.length; index += 1) {
+    const step = (bars[index] as IndicatorBar).time - (bars[index - 1] as IndicatorBar).time;
+    if (step > 0) steps.push(step);
+  }
+  if (steps.length === 0) return 86_400_000;
+  steps.sort((left, right) => left - right);
+  return steps[Math.floor(steps.length / 2)] as number;
 }
 
 /**
@@ -236,6 +252,115 @@ function mapWarnings(raw: unknown): IndicatorWarning[] {
   return warnings;
 }
 
+/** 策略声明:顶格的 `strategy(` 语句。 */
+const STRATEGY_DECLARATION = /(^|\n)[ \t]*strategy\s*\(/;
+
+/**
+ * 追加的净值线标题。
+ *
+ * 以 `__` 开头:`mapPlots` 本来就会跳过绘图容器,这条线因此不会混进指标线。
+ */
+const EQUITY_PLOT_TITLE = '__dsh_strategy_equity__';
+
+/**
+ * pinets 只把 `strategy.equity` 当标量暴露,要逐 K 线净值只能让脚本自己画出来。
+ *
+ * 追加在末尾:已有语句的行号不变,编译错误仍然指向原脚本的那一行。
+ * @param script - 策略脚本原文。
+ * @returns 末尾多一条 `plot(strategy.equity, …)` 的源码。
+ */
+function withEquityPlot(script: string): string {
+  return `${script}\nplot(strategy.equity, "${EQUITY_PLOT_TITLE}")\n`;
+}
+
+/** 读一个必须是有限数的字段;缺失或类型不对就是引擎契约违约。 */
+function finiteField(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`策略状态里的 ${field} 不是有限数(收到 ${JSON.stringify(value)})`);
+  }
+  return value;
+}
+
+/**
+ * 从注入的净值线取逐 K 线净值。
+ *
+ * 用「末点等于引擎自己的 `strategy.equity`」来认领这条线:脚本自己也可能有一个
+ * 同名前缀的 plot,靠数值对账比靠标题唯一更可靠。
+ * @param plots - `context.plots`(未经验证)。
+ * @param bars - 本次运行的 K 线。
+ * @param finalEquity - 引擎报的期末净值。
+ * @returns 与 bars 等长、按下标对齐的净值点。
+ */
+function equityOf(
+  plots: unknown,
+  bars: readonly IndicatorBar[],
+  finalEquity: number,
+): { time: number; value: number }[] {
+  if (typeof plots === 'object' && plots !== null) {
+    for (const [key, entry] of Object.entries(plots as Record<string, unknown>)) {
+      if (!key.startsWith(EQUITY_PLOT_TITLE)) continue;
+      const data = (entry as PinePlotEntry | null)?.data;
+      if (!Array.isArray(data) || data.length !== bars.length) continue;
+      const values: number[] = [];
+      for (const point of data) {
+        const value = point?.value;
+        if (typeof value !== 'number' || !Number.isFinite(value)) break;
+        values.push(value);
+      }
+      if (values.length !== bars.length) continue;
+      const last = values[values.length - 1] as number;
+      if (Math.abs(last - finalEquity) > Math.max(1, Math.abs(finalEquity)) * 1e-9) continue;
+      return values.map((value, index) => ({ time: (bars[index] as IndicatorBar).time, value }));
+    }
+  }
+  throw new Error(
+    '策略脚本没有产出可用的逐 K 线净值(pinets 版本过旧或 plots 形状变了)',
+  );
+}
+
+/** 把 pinets 的 `closedtrades` 投影成契约成交。 */
+function tradesOf(raw: unknown): IndicatorStrategyTrade[] {
+  if (!Array.isArray(raw)) {
+    throw new Error('策略状态里的 closedtrades 不是数组');
+  }
+  return raw.map((entry, index) => {
+    if (typeof entry !== 'object' || entry === null) {
+      throw new Error(`策略状态里的 closedtrades[${index}] 不是对象`);
+    }
+    const trade = entry as Record<string, unknown>;
+    const field = (name: string): number => finiteField(trade[name], `closedtrades[${index}].${name}`);
+    return {
+      entryTime: field('entry_time'),
+      entryPrice: field('entry_price'),
+      exitTime: field('exit_time'),
+      exitPrice: field('exit_price'),
+      size: field('size'),
+      profit: field('profit'),
+    };
+  });
+}
+
+/**
+ * 把策略状态投影成契约结果。
+ * @param context - runner 的返回值(`plots` 与 `strategy` 都未经验证)。
+ * @param bars - 本次运行的 K 线。
+ * @returns 成交与逐 K 线净值。
+ */
+function projectStrategy(
+  context: { plots?: unknown; strategy?: unknown },
+  bars: readonly IndicatorBar[],
+): IndicatorStrategyResult {
+  if (typeof context.strategy !== 'object' || context.strategy === null) {
+    throw new Error('脚本声明了 strategy(),但引擎没有返回策略状态(pinets 版本过旧?)');
+  }
+  const state = context.strategy as Record<string, unknown>;
+  return {
+    initialCapital: finiteField(state['initial_capital'], 'initial_capital'),
+    trades: tradesOf(state['closedtrades']),
+    equity: equityOf(context.plots, bars, finiteField(state['equity'], 'equity')),
+  };
+}
+
 /**
  * pinets 缺失时的编码错误。
  *
@@ -286,14 +411,17 @@ export async function runPine(
 ): Promise<IndicatorOutput> {
   assertNotAborted(opts.signal);
   const createPine = opts.createPine ?? defaultPine;
+  const strategyScript = STRATEGY_DECLARATION.test(script);
   try {
-    const runner = await createPine(bars.map(toPineBar));
-    const context = await runner.run(script);
+    const runner = await createPine(toPineBars(bars));
+    const context = await runner.run(strategyScript ? withEquityPlot(script) : script);
     assertNotAborted(opts.signal);
-    return {
+    const output: IndicatorOutput = {
       plots: mapPlots(context.plots, bars.length),
       warnings: mapWarnings(context.warnings),
     };
+    if (strategyScript) output.strategy = projectStrategy(context, bars);
+    return output;
   } catch (error) {
     // AbortError 是「用户/页面要求停」,不是脚本错误;不能裹成 `line N:`。
     // 带 code 的错误(engine-missing)同理:动作层靠 code 翻译,不能丢。

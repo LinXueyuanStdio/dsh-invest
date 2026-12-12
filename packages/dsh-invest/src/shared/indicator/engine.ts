@@ -2,7 +2,8 @@
  * 指标引擎的契约面(双半共享)。
  *
  * 指标引擎 = 在**单标的**的 bars 上跑一段脚本,产出与 bars 等长的指标线(可选再带
- * 买卖标记)。想清楚它**不是**什么:它能算动量、波动率这类逐标的的序列,但算不了
+ * 买卖标记);带 `strategy()` 声明的脚本还产出一份券商结算结果(成交与逐 K 线净值)。
+ * 想清楚它**不是**什么:它能算动量、波动率这类逐标的的序列,但算不了
  * 横截面上的排序与中性化 —— 那是因子引擎的活,输入是面板(标的 × 时间)而不是一根
  * 序列(见 [18 §5](../../../../../docs/architecture/18-domain-relations.md))。
  *
@@ -60,11 +61,35 @@ export interface IndicatorWarning {
   message: string;
 }
 
+/** 策略脚本的一笔已平仓交易。`size` 带符号:正数做多,负数做空。 */
+export interface IndicatorStrategyTrade {
+  entryTime: number;
+  entryPrice: number;
+  exitTime: number;
+  exitPrice: number;
+  size: number;
+  /** 已扣佣金的已实现盈亏。 */
+  profit: number;
+}
+
+/**
+ * 策略脚本的券商结算结果。
+ *
+ * 只有带 `strategy()` 声明的脚本才产出它。`equity` 与输入 bars 等长、按下标对齐,
+ * 是逐 K 线的盯市净值;成交与它同属一个账本,不要拿两边的数字互相推算。
+ */
+export interface IndicatorStrategyResult {
+  initialCapital: number;
+  trades: IndicatorStrategyTrade[];
+  equity: { time: number; value: number }[];
+}
+
 /** 一次脚本运行的产出。 */
 export interface IndicatorOutput {
   plots: IndicatorPlot[];
   markers?: IndicatorMarker[];
   warnings?: IndicatorWarning[];
+  strategy?: IndicatorStrategyResult;
 }
 
 /** 指标引擎能做什么。清单里只暴露 `incremental`,但这三项决定了适配器的接法。 */

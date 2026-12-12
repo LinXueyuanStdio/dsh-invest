@@ -29,7 +29,12 @@ import { open, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { ActionErrorCode } from '../../shared/actions.ts';
 import type { Report, ReportSource } from '../../shared/document.ts';
-import type { IndicatorOutput, IndicatorPlot, IndicatorEngine } from '../../shared/indicator/engine.ts';
+import type {
+  IndicatorEngine,
+  IndicatorOutput,
+  IndicatorPlot,
+  IndicatorStrategyResult,
+} from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { CommitResult, DocumentStore, LoadResult } from '../document/index.ts';
 import type { IndicatorEngineRegistry } from '../../shared/indicator/registry.ts';
@@ -82,6 +87,8 @@ interface Bar {
 interface Spec {
   readonly source: string;
   readonly cash: number;
+  /** `cash` 是不是 spec 里写出来的;策略脚本自己带初始资金,两处都写就是歧义。 */
+  readonly cashExplicit: boolean;
   readonly from?: number;
   readonly to?: number;
   readonly signalPlot?: string;
@@ -133,6 +140,7 @@ export interface BacktestTrade {
 export interface BacktestResult {
   readonly name: string;
   readonly resultPath: string;
+  readonly mode: BacktestMode;
   readonly metrics: BacktestMetrics;
   readonly scriptHash: string;
   readonly reportAppended: boolean;
@@ -241,6 +249,7 @@ async function readSpec(path: string): Promise<Spec> {
     throw badArgs('spec.source 必须是非空字符串(Pine 脚本原文)');
   }
   let cash = DEFAULT_CASH;
+  const cashExplicit = raw.cash !== undefined;
   if (raw.cash !== undefined) {
     if (typeof raw.cash !== 'number' || !Number.isFinite(raw.cash) || raw.cash <= 0) {
       throw badArgs('spec.cash 必须是正数');
@@ -259,6 +268,7 @@ async function readSpec(path: string): Promise<Spec> {
   return {
     source,
     cash,
+    cashExplicit,
     ...(from === undefined ? {} : { from }),
     ...(to === undefined ? {} : { to }),
     ...(signalPlot === undefined ? {} : { signalPlot }),
@@ -659,6 +669,104 @@ function computeMetrics(
   };
 }
 
+/** 一次回测怎么算出来的:信号线模拟,还是策略脚本自己的券商账本。 */
+type BacktestMode = 'signal' | 'strategy';
+
+/** 两种算法共同的落盘形状(指标、净值、成交)。 */
+interface Settlement {
+  readonly mode: BacktestMode;
+  readonly initialCash: number;
+  readonly equity: BacktestEquityPoint[];
+  readonly trades: BacktestTrade[];
+  readonly metrics: BacktestMetrics;
+}
+
+/** 信号线路径:全仓进、全仓出,手续费 0。 */
+function settleSignal(
+  output: IndicatorOutput,
+  range: readonly Bar[],
+  spec: Spec,
+): Settlement {
+  const signal = signalOf(selectPlot(output.plots, spec.signalPlot), range.length);
+  const { equity, trades } = simulate(range, signal, spec.cash);
+  return {
+    mode: 'signal',
+    initialCash: spec.cash,
+    equity,
+    trades,
+    metrics: computeMetrics(equity, trades, spec.cash),
+  };
+}
+
+/**
+ * 策略路径:成交与净值都取引擎自己的券商账本,这里只做形状校验与取整。
+ *
+ * `spec.cash` 与 `strategy(initial_capital=…)` 都是「初始资金」,两处都给就是歧义:
+ * 让它悄悄赢一个,报告里的收益基数就会和用户以为的那个不一样。
+ * @param strategy - 引擎投影出来的策略结果。
+ * @param range - 本次参与回测的 K 线(净值点必须与它逐根对齐)。
+ * @param spec - 校验后的 `spec.json`。
+ * @returns 与信号线路径同形状的结算结果。
+ */
+function settleStrategy(
+  strategy: IndicatorStrategyResult,
+  range: readonly Bar[],
+  spec: Spec,
+): Settlement {
+  if (spec.cashExplicit) {
+    throw badArgs(
+      'spec.cash 与策略脚本的 initial_capital 冲突:策略回测的初始资金由 strategy() 声明决定,'
+      + '去掉 spec.cash 再试',
+    );
+  }
+  if (spec.signalPlot !== undefined) {
+    throw badArgs(
+      'spec.signalPlot 只用于指标脚本:策略脚本的成交由 strategy.* 决定,'
+      + '去掉 signalPlot 再试',
+    );
+  }
+  if (!Number.isFinite(strategy.initialCapital) || strategy.initialCapital <= 0) {
+    throw actionError(
+      'script-error',
+      `策略的初始资金必须是正数,收到 ${strategy.initialCapital}`,
+    );
+  }
+  if (strategy.equity.length !== range.length) {
+    throw actionError(
+      'script-error',
+      `策略净值有 ${strategy.equity.length} 个点,但区间里有 ${range.length} 根 K 线`,
+    );
+  }
+  const equity = strategy.equity.map((point, index) => {
+    if (point.time !== (range[index] as Bar).time) {
+      throw actionError(
+        'script-error',
+        `策略净值的第 ${index + 1} 个点与 K 线时间对不上(${point.time} ≠ ${(range[index] as Bar).time})`,
+      );
+    }
+    if (!Number.isFinite(point.value)) {
+      throw actionError('script-error', `策略净值的第 ${index + 1} 个点不是有限数`);
+    }
+    return { time: point.time, value: round(point.value) };
+  });
+  const trades = strategy.trades.map((trade) => ({
+    entryTime: trade.entryTime,
+    entryPrice: round(trade.entryPrice),
+    exitTime: trade.exitTime,
+    exitPrice: round(trade.exitPrice),
+    // 带符号:正数做多,负数做空(与策略账本一致)。
+    qty: round(trade.size),
+    pnl: round(trade.profit),
+  }));
+  return {
+    mode: 'strategy',
+    initialCash: strategy.initialCapital,
+    equity,
+    trades,
+    metrics: computeMetrics(equity, trades, strategy.initialCapital),
+  };
+}
+
 /** sha256 十六进制:脚本内容的指纹(同名不同内容能区分开)。 */
 function hashOf(source: string): string {
   return createHash('sha256').update(source, 'utf8').digest('hex');
@@ -801,9 +909,10 @@ export function createBacktest(deps: BacktestDeps): Backtest {
         throw actionError('engine-missing', '没有注册 pine 引擎(安装 pine 引擎插件后重试)。');
       }
       const output = await runEngine(engine, spec.source, range);
-      const signal = signalOf(selectPlot(output.plots, spec.signalPlot), range.length);
-      const { equity, trades } = simulate(range, signal, spec.cash);
-      const metrics = computeMetrics(equity, trades, spec.cash);
+      const settlement = output.strategy === undefined
+        ? settleSignal(output, range, spec)
+        : settleStrategy(output.strategy, range, spec);
+      const { equity, trades, metrics } = settlement;
       // 有限性门在落盘之前:NaN/±Infinity 会被 JSON.stringify 写成 null,而 chart.json
       // 的文档校验会因此拒绝整份报告 —— 与其写一份坏结果,不如在这里说清楚。
       if (Object.values(metrics).some((value) => !Number.isFinite(value))) {
@@ -821,6 +930,8 @@ export function createBacktest(deps: BacktestDeps): Backtest {
       const resultPath = join(directory, 'result.json');
       await writeResultFile(resultPath, {
         name: args.name,
+        mode: settlement.mode,
+        initialCash: settlement.initialCash,
         source,
         scriptHash,
         metrics,
@@ -840,6 +951,7 @@ export function createBacktest(deps: BacktestDeps): Backtest {
       return {
         name: args.name,
         resultPath,
+        mode: settlement.mode,
         metrics,
         scriptHash,
         reportAppended: append.appended,

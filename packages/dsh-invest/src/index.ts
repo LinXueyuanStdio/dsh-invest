@@ -338,6 +338,8 @@ export type {
   IndicatorMarker,
   IndicatorOutput,
   IndicatorPlot,
+  IndicatorStrategyResult,
+  IndicatorStrategyTrade,
   IndicatorWarning,
   IndicatorEngine,
 } from './shared/indicator/engine.ts';
@@ -6412,7 +6414,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       hostActions.register({
     name: 'backtest.run',
     side: 'host',
-    title: '在工作区文件上跑一次回测,写出 result.json 并把报告追加进指定图的 chart.json（缺省是当前图）',
+    title: '在工作区文件上跑一次回测（指标脚本按信号线模拟，带 strategy() 的脚本按其券商账本结算），写出 result.json 并把报告追加进指定图的 chart.json（缺省是当前图）',
     args: {
       type: 'object',
       required: ['name'],
