@@ -120,6 +120,12 @@ test.describe('US 指标选择器', () => {
     await expect(preview).toContainText(/r1 → r1|r\d+ → r\d+/);
     await page.screenshot({ path: testInfo.outputPath('indicator-source-preview.png'), fullPage: true });
     await preview.locator('.dsh-invest-source-preview-head button').click();
+    await source.locator('[aria-label="历史版本"], [aria-label="Version history"]').first().click();
+    const history = source.locator('.dsh-invest-source-history');
+    await expect(history).toBeVisible({ timeout: 20_000 });
+    await expect(history).toContainText(/当前|Current/);
+    await page.screenshot({ path: testInfo.outputPath('indicator-source-history.png'), fullPage: true });
+    await history.locator('.dsh-invest-source-history-head button').click();
 
     // 第三方源：用仓库里的 OpenMarket fixture 走一次「填地址 → 添加 → chip → 只看该源」。
     const openmarket = pathToFileURL(join(process.cwd(), 'docs', 'indicators', 'openmarket', 'index.json')).toString();
