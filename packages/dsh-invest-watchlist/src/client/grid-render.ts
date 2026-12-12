@@ -133,12 +133,12 @@ export function paletteFrom(el: HTMLElement | null): WatchlistPalette {
     accent: readVar(el, '--wl-accent', '#4d6bfe'),
     emphasisBg: readVar(el, '--wl-bg-hover', 'rgba(128,128,128,0.10)'),
     tag: {
-      venue: readVar(el, '--wl-tag-venue', '#475569'),
-      kind: readVar(el, '--wl-tag-kind', '#5b6472'),
+      venue: readVar(el, '--wl-tag-venue', '#6b7280'),
+      kind: readVar(el, '--wl-tag-kind', '#6b7280'),
       main: readVar(el, '--wl-tag-main', '#3b63d9'),
       chinext: readVar(el, '--wl-tag-chinext', '#a8620a'),
-      star: readVar(el, '--wl-tag-star', '#7a4bd0'),
-      bse: readVar(el, '--wl-tag-bse', '#0f8276'),
+      star: readVar(el, '--wl-tag-star', '#6d4bc7'),
+      bse: readVar(el, '--wl-tag-bse', '#0e7f72'),
       t0: readVar(el, '--wl-tag-t0', '#0b7a53'),
       t1: readVar(el, '--wl-tag-t1', '#6b7280'),
     },
@@ -512,14 +512,19 @@ export const nameRenderer: CustomRenderer<WatchlistCustomCell> = {
         ctx.fillText('…', cursor, lineY);
         break;
       }
+      const colour = chipColour(theme, chip.tone);
       ctx.beginPath();
       roundRectPath(ctx, cursor, lineY - CHIP_HEIGHT / 2, chipWidth, CHIP_HEIGHT, CHIP_RADIUS);
-      ctx.fillStyle = chipColour(theme, chip.tone);
+      // 同色系的浅底 + 描边:accent 只给文字,色块本身不抢眼。
+      ctx.globalAlpha = 0.24;
+      ctx.fillStyle = colour;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.38)';
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = colour;
       ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = colour;
       ctx.font = '500 9px ' + theme.fontFamily;
       ctx.fillText(chip.label, cursor + CHIP_PAD_X, lineY);
       cursor += chipWidth + CHIP_GAP;
