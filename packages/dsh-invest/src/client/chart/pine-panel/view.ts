@@ -67,6 +67,9 @@ const ICON = {
   back: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
   log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round"/></svg>',
   error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 2.5 20.5h19L12 3Z"/><path d="M12 9v5M12 17h.01" stroke-linecap="round"/></svg>',
+  run: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 5.5 18 12 8 18.5V5.5Z" stroke-linejoin="round"/></svg>',
+  expand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 15 6-6 6 6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 21h16" stroke-linecap="round"/></svg>',
+  collapse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 3h16" stroke-linecap="round"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>',
 };
 
@@ -208,7 +211,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   const drawer = el('div', 'dsh-invest-pine-drawer');
   drawer.dataset.testid = 'pine-drawer';
   root.append(editorHost, status, resizer, drawer);
-  body.classList.add('dsh-invest-ext-panel');
+  body.classList.add('dsh-invest-ext-panel', 'dsh-invest-pine-body');
   body.append(root);
   root.style.setProperty('--dsh-pine-drawer-h', `${panelState.drawer.height}px`);
   const panelElement = body.parentElement?.classList.contains('vela-panel') === true
@@ -338,6 +341,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       warnings = [];
       tab.inputs = reconcileInputs(tab.inputs, result.inputs);
       tab.title = result.meta.title ?? declaredName(tab.source) ?? tab.title;
+      const check = await host.validate(tab.source);
+      if (version !== prepareVersion || disposed) return;
+      if (!check.ok) {
+        diagnostics = [{ message: check.message }];
+        if (runPhase === 'preparing') runPhase = 'idle';
+        renderAll();
+        return;
+      }
       if (runPhase === 'preparing') runPhase = 'idle';
       renderAll();
     } catch (error) {
@@ -456,12 +467,12 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const chevron = el('button', 'dsh-invest-pine-chevron');
     chevron.type = 'button';
     chevron.dataset.pp = 'toggle-drawer';
-    chevron.innerHTML = ICON.chevron;
+    chevron.innerHTML = panelState.drawer.open ? ICON.collapse : ICON.expand;
     chevron.setAttribute('aria-expanded', String(panelState.drawer.open));
     chevron.setAttribute('aria-label', t('展开或收起运行面板', 'Toggle run panel'));
     head.append(chevron);
     const tabDefs: Array<{ id: 'run' | 'log' | 'error'; zh: string; en: string; icon: string; count?: number }> = [
-      { id: 'run', zh: '运行', en: 'Run', icon: ICON.play },
+      { id: 'run', zh: '运行', en: 'Run', icon: ICON.run },
       { id: 'log', zh: '日志', en: 'Log', icon: ICON.log, count: logs.length },
       { id: 'error', zh: '错误', en: 'Errors', icon: ICON.error, count: diagnostics.length + warnings.length + (runError === undefined ? 0 : 1) },
     ];

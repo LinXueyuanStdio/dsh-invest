@@ -156,6 +156,16 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
         },
       };
     },
+    async validate(source) {
+      const chart = deps.chart();
+      if (chart === undefined) return { ok: false, message: '图表还没就绪' };
+      try {
+        await chart.runScript(source);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+      }
+    },
     async applyStudy(study) {
       const chart = deps.chart();
       if (chart === undefined) throw new Error('图表还没就绪');

@@ -53,6 +53,13 @@ test.describe('US-15 Pine 面板', () => {
 
     const drawer = panel.getByTestId('pine-drawer');
     await expect(drawer).toHaveClass(/is-closed/);
+    const bottomGap = await page.evaluate(() => {
+      const panelEl = document.querySelector('.vela-panel.vela-panel-dsh-invest-pine');
+      const headEl = document.querySelector('.dsh-invest-pine-drawer-head');
+      if (panelEl === null || headEl === null) return Number.POSITIVE_INFINITY;
+      return Math.abs(panelEl.getBoundingClientRect().bottom - headEl.getBoundingClientRect().bottom);
+    });
+    expect(bottomGap).toBeLessThan(1);
     const panelHandle = panel.locator('.dsh-invest-pine-panel-resizer');
     await expect(panelHandle).toBeVisible({ timeout: 20_000 });
 
@@ -134,6 +141,9 @@ test.describe('US-15 Pine 面板', () => {
     await panel.locator('[data-pp="back"]').click();
     await expect(panel.getByTestId('pine-run')).toBeVisible();
     await expect(panel.getByTestId('pine-drawer-head').locator('.dsh-invest-pine-dtab svg')).toHaveCount(3);
+    for (const tab of await panel.locator('.dsh-invest-pine-dtab').all()) {
+      await expect(tab.locator('svg')).toHaveCount(1);
+    }
     const topRunLabel = await panel.getByTestId('pine-run-top').innerText();
     const bottomRunLabel = await panel.getByTestId('pine-run').innerText();
     expect(bottomRunLabel).toBe(topRunLabel);

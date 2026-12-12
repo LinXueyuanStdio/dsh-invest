@@ -96,6 +96,7 @@ export interface PinePanelHost {
   readonly slug: string;
   snapshot(): Promise<PineChartSnapshot>;
   prepare(source: string, signal?: AbortSignal): Promise<PreparedPineScript>;
+  validate(source: string): Promise<{ ok: true } | { ok: false; message: string }>;
   applyStudy(study: Study): Promise<void>;
   setStudyInputs(studyId: string, inputs: Readonly<Record<string, unknown>>): Promise<void>;
   flushStudies(): Promise<void>;

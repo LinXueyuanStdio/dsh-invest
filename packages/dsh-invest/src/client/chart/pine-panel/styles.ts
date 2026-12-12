@@ -5,6 +5,7 @@
  */
 
 export const PINE_PANEL_CSS = `
+.dsh-invest-pine-panel .dsh-invest-pine-body { padding: 0; }
 .dsh-invest-pine-panel {
   --dsh-pine-bg: var(--dsw-alias-bg-base, #fff);
   --dsh-pine-bg-2: var(--dsw-alias-bg-layer-2, #f7f8fa);
@@ -33,8 +34,8 @@ export const PINE_PANEL_CSS = `
   --dsh-pine-drawer-h: 360px;
   display: flex;
   flex-direction: column;
-  height: calc(100% + 16px);
-  margin: -8px;
+  height: 100%;
+  margin: 0;
   min-width: 0;
   overflow: hidden;
   position: relative;
@@ -326,7 +327,6 @@ export const PINE_PANEL_CSS = `
 }
 .dsh-invest-pine-chevron:hover { color: var(--dsh-pine-ink); background: var(--dsh-pine-line); }
 .dsh-invest-pine-chevron svg { transition: transform .18s ease; }
-.dsh-invest-pine-drawer.is-closed .dsh-invest-pine-chevron svg { transform: rotate(-90deg); }
 .dsh-invest-pine-dtab {
   display: inline-flex;
   align-items: center;
