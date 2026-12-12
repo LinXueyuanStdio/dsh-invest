@@ -46,7 +46,9 @@ test.describe('US-15 Pine 面板', () => {
     const panel = await openPinePanel(page);
     await expect(panel.getByTestId('pine-editor')).toBeVisible();
     await expect(panel.getByTestId('pine-tabs')).toBeVisible();
-    await expect(panel.getByTestId('pine-status')).toContainText(/Ln|行/);
+    const status = panel.getByTestId('pine-status');
+    await expect(status).toContainText(/Ln|行/);
+    await expect(status).toContainText(/Ready|就绪/);
     await expect(panel.locator('.dsh-invest-pine-tab')).toHaveCount(1);
 
     const drawer = panel.getByTestId('pine-drawer');
@@ -79,6 +81,16 @@ test.describe('US-15 Pine 面板', () => {
     const runToMax = maxBox!.x - (runBox!.x + runBox!.width);
     expect(runToMax).toBeGreaterThanOrEqual(0);
     expect(runToMax).toBeLessThan(12);
+    const headerBox = await header.boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(Math.round(headerBox!.height)).toBe(32);
+    expect(runBox!.height).toBeLessThanOrEqual(26);
+    const activeTabBox = await panel.locator('.dsh-invest-pine-tab.is-active').boundingBox();
+    expect(activeTabBox).not.toBeNull();
+    expect(Math.round(activeTabBox!.height)).toBe(32);
+
+    await panel.locator('.cm-line').nth(2).click();
+    await expect(status).toContainText(/Ln 3|行 3/);
 
     const tabStyles = await page.evaluate(() => {
       const tab = document.querySelector('.dsh-invest-pine-tab.is-active');
@@ -121,6 +133,22 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(2);
     await panel.locator('[data-pp="back"]').click();
     await expect(panel.getByTestId('pine-run')).toBeVisible();
+    await expect(panel.getByTestId('pine-drawer-head').locator('.dsh-invest-pine-dtab svg')).toHaveCount(3);
+    const topRunLabel = await panel.getByTestId('pine-run-top').innerText();
+    const bottomRunLabel = await panel.getByTestId('pine-run').innerText();
+    expect(bottomRunLabel).toBe(topRunLabel);
+    await expect(panel.getByTestId('pine-run-top')).toBeEnabled();
+    await expect(panel.getByTestId('pine-run')).toBeEnabled();
+
+    const head = panel.getByTestId('pine-drawer-head');
+    const firstHeadBox = await head.boundingBox();
+    expect(firstHeadBox).not.toBeNull();
+    await head.click({ position: { x: firstHeadBox!.width - 8, y: 18 } });
+    await expect(drawer).toHaveClass(/is-closed/);
+    const closedHeadBox = await head.boundingBox();
+    expect(closedHeadBox).not.toBeNull();
+    await head.click({ position: { x: closedHeadBox!.width - 8, y: 18 } });
+    await expect(drawer).not.toHaveClass(/is-closed/);
 
     const drawerBefore = await drawer.boundingBox();
     const drawerHandle = panel.locator('.dsh-invest-pine-resizer');
@@ -180,6 +208,8 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await expect(panel).toContainText(/Overview|概览/);
     await expect(panel).toContainText(/Trades|成交/);
+    const resultEditorBox = await panel.getByTestId('pine-editor').boundingBox();
+    expect(resultEditorBox?.height ?? 0).toBeLessThan(16);
     await page.screenshot({ path: testInfo.outputPath('pine-result-overview.png'), fullPage: true });
 
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -201,7 +231,20 @@ test.describe('US-15 Pine 面板', () => {
 
     await panel.locator('[data-pp="new"]').click();
     await expect(panel.locator('.dsh-invest-pine-tab')).toHaveCount(2);
-    await panel.locator('.dsh-invest-pine-tab .close').last().click();
+    const closeButton = panel.locator('.dsh-invest-pine-tab .close').last();
+    const closeBox = await closeButton.boundingBox();
+    expect(closeBox).not.toBeNull();
+    expect(closeBox!.width).toBeGreaterThanOrEqual(18);
+    await panel.locator('.cm-content').click();
+    await page.keyboard.type('\n// dirty');
+    await expect(panel.getByTestId('pine-run-top')).toBeEnabled({ timeout: 20_000 });
+    await closeButton.click();
+    await expect(panel.getByTestId('pine-close-confirm')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('pine-close-confirm.png'), fullPage: true });
+    await panel.getByTestId('pine-close-cancel').click();
+    await expect(panel.locator('.dsh-invest-pine-tab')).toHaveCount(2);
+    await closeButton.click();
+    await panel.getByTestId('pine-close-confirm-ok').click();
     await expect(panel.locator('.dsh-invest-pine-tab')).toHaveCount(1);
 
     await page.waitForTimeout(800);

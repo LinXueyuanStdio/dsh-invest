@@ -37,6 +37,7 @@ export const PINE_PANEL_CSS = `
   margin: -8px;
   min-width: 0;
   overflow: hidden;
+  position: relative;
   background: var(--dsh-pine-bg);
   color: var(--dsh-pine-ink);
   font-size: 12px;
@@ -107,16 +108,17 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-tab .close {
   display: inline-grid;
   place-items: center;
-  width: 14px;
-  height: 14px;
+  width: 20px;
+  height: 20px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 5px;
   background: transparent;
   color: var(--dsh-pine-muted);
   cursor: pointer;
   padding: 0;
   font-size: 11px;
 }
+.dsh-invest-pine-tab .close svg { width: 10px; height: 10px; }
 .dsh-invest-pine-tab .close:hover { background: var(--dsh-pine-line); color: var(--dsh-pine-ink); }
 .dsh-invest-pine-add {
   display: inline-grid;
@@ -188,10 +190,10 @@ export const PINE_PANEL_CSS = `
 
 /* 底部抽屉模式下 Vela 把整块面板固定成 50% 高;顶边与标题栏都可拖动改高度。 */
 .dsh-invest-pine-panel .dsh-invest-pine-panel-header {
-  height: 40px;
-  min-height: 40px;
-  padding: 0;
-  gap: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 4px 0 6px;
+  gap: 4px;
   background: var(--dsh-pine-bg);
   border-bottom: 0;
   box-shadow: inset 0 -1px 0 var(--dsh-pine-line);
@@ -208,10 +210,33 @@ export const PINE_PANEL_CSS = `
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
-  padding: 4px 0 0 4px;
+  padding: 0;
   background: var(--dsh-pine-bg);
   box-shadow: none;
 }
+.dsh-invest-pine-panel-header .dsh-invest-pine-tab {
+  height: 32px;
+  padding: 0 6px 0 7px;
+  border-radius: 6px 6px 0 0;
+  font-size: 10.5px;
+}
+.dsh-invest-pine-panel-header .dsh-invest-pine-add {
+  width: 22px;
+  height: 22px;
+  font-size: 14px;
+}
+.dsh-invest-pine-panel-header .dsh-invest-pine-run {
+  height: 24px;
+  min-width: 46px;
+  margin-right: 0;
+  padding: 0 8px;
+  font-size: 10px;
+  gap: 4px;
+}
+.dsh-invest-pine-panel-header .dsh-invest-pine-run svg { width: 11px; height: 11px; }
+.dsh-invest-pine-panel-header .dsh-invest-pine-tab .icon,
+.dsh-invest-pine-panel-header .dsh-invest-pine-tab .icon svg { width: 11px; height: 11px; }
+.dsh-invest-pine-panel-header .dsh-invest-pine-tab .close { width: 20px; height: 20px; }
 .dsh-invest-pine-panel-header button { cursor: pointer; }
 .dsh-invest-pine-panel-resizer {
   all: unset;
@@ -284,6 +309,7 @@ export const PINE_PANEL_CSS = `
   background: var(--dsh-pine-bg);
   box-shadow: inset 0 -1px 0 var(--dsh-pine-line);
   min-width: 0;
+  cursor: pointer;
 }
 .dsh-invest-pine-chevron {
   display: inline-grid;
@@ -317,6 +343,7 @@ export const PINE_PANEL_CSS = `
   cursor: pointer;
   box-sizing: border-box;
 }
+.dsh-invest-pine-dtab svg { width: 11px; height: 11px; flex: none; }
 .dsh-invest-pine-dtab:hover:not(.is-active) {
   background: color-mix(in srgb, var(--dsh-pine-ink) 5%, transparent);
   color: var(--dsh-pine-ink-2);
@@ -497,6 +524,41 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-settings .v { font-family: ui-monospace, monospace; text-align: right; overflow-wrap: anywhere; }
 .dsh-invest-pine-error-text { padding: 10px; color: var(--dsh-pine-down); font-size: 10px; line-height: 1.6; }
 .dsh-invest-pine-loading { padding: 18px 10px; color: var(--dsh-pine-muted); font-size: 10px; text-align: center; }
+.dsh-invest-pine-confirm {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 12px 12px;
+  background: color-mix(in srgb, var(--dsh-pine-ink) 18%, transparent);
+}
+.dsh-invest-pine-confirm-card {
+  width: min(320px, 100%);
+  border: 1px solid var(--dsh-pine-line-2);
+  border-radius: 9px;
+  background: var(--dsh-pine-bg);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+  padding: 12px;
+}
+.dsh-invest-pine-confirm-title { margin: 0; font-size: 12px; font-weight: 650; }
+.dsh-invest-pine-confirm-text { margin: 6px 0 0; font-size: 11px; line-height: 1.55; color: var(--dsh-pine-ink-2); overflow-wrap: anywhere; }
+.dsh-invest-pine-confirm-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.dsh-invest-pine-confirm-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--dsh-pine-line-2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsh-pine-ink);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.dsh-invest-pine-confirm-btn:hover { background: var(--dsh-pine-bg-2); }
+.dsh-invest-pine-confirm-btn.is-danger { border-color: transparent; background: var(--dsh-pine-down); color: #fff; }
+.dsh-invest-pine-confirm-btn.is-danger:hover { filter: brightness(1.06); }
 @container (min-width: 560px) {
   .dsh-invest-pine-result-overview {
     display: grid;

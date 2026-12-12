@@ -67,7 +67,7 @@ export function createPineEditor(
       pineTheme,
       EditorView.lineWrapping,
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) onChange();
+        if (update.docChanged || update.selectionSet) onChange();
       }),
     ],
   });

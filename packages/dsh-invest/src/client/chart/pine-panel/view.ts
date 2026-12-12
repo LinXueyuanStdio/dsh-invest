@@ -65,6 +65,9 @@ const ICON = {
   chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
   code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></svg>',
   back: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+  log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round"/></svg>',
+  error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 2.5 20.5h19L12 3Z"/><path d="M12 9v5M12 17h.01" stroke-linecap="round"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round"/></svg>',
 };
 
 /** 创建元素。 */
@@ -173,6 +176,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let prepareVersion = 0;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let runTimer: ReturnType<typeof setInterval> | undefined;
+  let pendingCloseId: string | undefined;
+  let closeNotice: string | undefined;
+  let closeNoticeTimer: ReturnType<typeof setTimeout> | undefined;
   let suppress = false;
   let disposed = false;
 
@@ -237,6 +243,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     }
     tab.source = source;
     tab.updatedAt = Date.now();
+    if (runPhase === 'idle' || runPhase === 'done' || runPhase === 'error') runPhase = 'preparing';
     renderTabs();
     renderStatus();
     schedulePrepare();
@@ -367,8 +374,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       const name = el('span', 'name', label);
       node.append(icon, name);
       if (isDirty(tab)) node.append(el('span', 'dot'));
-      const close = el('button', 'close', '×');
+      const close = el('button', 'close');
       close.type = 'button';
+      close.innerHTML = ICON.close;
       close.dataset.pp = 'close';
       close.dataset.id = tab.id;
       close.setAttribute('aria-label', t('关闭标签', 'Close tab'));
@@ -392,6 +400,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     return t('就绪', 'Ready');
   }
 
+  function runButtonState(): { running: boolean; disabled: boolean; html: string } {
+    const running = runPhase === 'running' || runPhase === 'applying'
+      || runPhase === 'committing' || runPhase === 'preparing';
+    const disabled = running || editor.state.doc.toString().trim() === '' || diagnostics.length > 0;
+    const html = `${running ? `<span class="dsh-invest-pine-spin">${ICON.spinner}</span>` : ICON.play}<span>${running ? t('运行中', 'Running') : t('运行', 'Run')}</span>`;
+    return { running, disabled, html };
+  }
+
   function renderStatus(): void {
     const head = editor.state.selection.main.head;
     const line = editor.state.doc.lineAt(head);
@@ -407,12 +423,21 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       right.append(el('span', 'ok', '✓'));
     }
     const elapsed = runPhase === 'done' && runElapsed > 0 ? ` · ${Math.round(runElapsed * 1000)}ms` : '';
-    const text = el('span', runPhase === 'error' ? 'bad' : runPhase === 'done' ? 'ok' : undefined, `${statusText()}${elapsed}`);
+    const text = el(
+      'span',
+      closeNotice !== undefined ? 'warn' : runPhase === 'error' ? 'bad' : runPhase === 'done' ? 'ok' : undefined,
+      closeNotice ?? `${statusText()}${elapsed}`,
+    );
     right.append(text);
     status.replaceChildren(left, right);
-    const running = runPhase === 'running' || runPhase === 'applying' || runPhase === 'committing' || runPhase === 'preparing';
-    topRun.disabled = running || editor.state.doc.toString().trim() === '' || diagnostics.length > 0;
-    topRun.innerHTML = `${running ? `<span class="dsh-invest-pine-spin">${ICON.spinner}</span>` : ICON.play}<span>${running ? t('运行中', 'Running') : t('运行', 'Run')}</span>`;
+    const state = runButtonState();
+    topRun.disabled = state.disabled;
+    topRun.innerHTML = state.html;
+    const bottom = drawer.querySelector<HTMLButtonElement>('[data-testid="pine-run"]');
+    if (bottom !== null) {
+      bottom.disabled = state.disabled;
+      bottom.innerHTML = state.html;
+    }
   }
 
   function renderAll(): void {
@@ -427,6 +452,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     resizer.hidden = !panelState.drawer.open;
     root.style.setProperty('--dsh-pine-drawer-h', `${panelState.drawer.height}px`);
     const head = el('div', 'dsh-invest-pine-drawer-head');
+    head.dataset.testid = 'pine-drawer-head';
     const chevron = el('button', 'dsh-invest-pine-chevron');
     chevron.type = 'button';
     chevron.dataset.pp = 'toggle-drawer';
@@ -434,10 +460,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     chevron.setAttribute('aria-expanded', String(panelState.drawer.open));
     chevron.setAttribute('aria-label', t('展开或收起运行面板', 'Toggle run panel'));
     head.append(chevron);
-    const tabDefs: Array<{ id: 'run' | 'log' | 'error'; zh: string; en: string; count?: number }> = [
-      { id: 'run', zh: '运行', en: 'Run' },
-      { id: 'log', zh: '日志', en: 'Log', count: logs.length },
-      { id: 'error', zh: '错误', en: 'Errors', count: diagnostics.length + warnings.length + (runError === undefined ? 0 : 1) },
+    const tabDefs: Array<{ id: 'run' | 'log' | 'error'; zh: string; en: string; icon: string; count?: number }> = [
+      { id: 'run', zh: '运行', en: 'Run', icon: ICON.play },
+      { id: 'log', zh: '日志', en: 'Log', icon: ICON.log, count: logs.length },
+      { id: 'error', zh: '错误', en: 'Errors', icon: ICON.error, count: diagnostics.length + warnings.length + (runError === undefined ? 0 : 1) },
     ];
     for (const def of tabDefs) {
       const button = el('button', 'dsh-invest-pine-dtab');
@@ -445,13 +471,23 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       button.dataset.pp = 'drawer-tab';
       button.dataset.tab = def.id;
       button.classList.toggle('is-active', panelState.drawer.tab === def.id);
+      const icon = el('span', 'icon');
+      icon.innerHTML = def.icon;
       const label = el('span', 'label', t(def.zh, def.en));
-      button.append(label);
+      button.append(icon, label);
       if (def.count !== undefined && def.count > 0) {
         button.append(el('span', 'badge', String(def.count)));
       }
       head.append(button);
     }
+    head.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      if (target.closest('[data-pp="drawer-tab"]') !== null) return;
+      if (target.closest('[data-pp="toggle-drawer"]') !== null) return;
+      panelState.drawer.open = !panelState.drawer.open;
+      renderDrawer();
+      scheduleSave();
+    });
     const body = el('div', 'dsh-invest-pine-drawer-body');
     if (panelState.drawer.open) {
       if (resultRunId !== undefined && panelState.drawer.tab === 'run') {
@@ -515,9 +551,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     button.type = 'button';
     button.dataset.pp = 'run';
     button.dataset.testid = 'pine-run';
-    const running = runPhase === 'running' || runPhase === 'applying' || runPhase === 'committing' || runPhase === 'preparing';
-    button.disabled = running || diagnostics.length > 0 || (activeTab()?.source.trim() ?? '') === '';
-    button.innerHTML = `${running ? `<span class="dsh-invest-pine-spin">${ICON.spinner}</span>` : ICON.play}<span>${running ? t('运行中', 'Running') : t('运行', 'Run')}</span>`;
+    const state = runButtonState();
+    button.disabled = state.disabled;
+    button.innerHTML = state.html;
     action.append(button);
     const history = renderHistory();
     wrap.append(form, action, history);
@@ -1367,20 +1403,100 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     editor.focus();
   }
 
-  function closeTab(id: string): void {
+  function setCloseNotice(message: string): void {
+    closeNotice = message;
+    renderStatus();
+    if (closeNoticeTimer !== undefined) clearTimeout(closeNoticeTimer);
+    closeNoticeTimer = setTimeout(() => {
+      closeNoticeTimer = undefined;
+      closeNotice = undefined;
+      renderStatus();
+    }, 2200);
+  }
+
+  function cancelCloseConfirm(): void {
+    pendingCloseId = undefined;
+    root.querySelector('.dsh-invest-pine-confirm')?.remove();
+  }
+
+  function renderCloseConfirm(): void {
+    root.querySelector('.dsh-invest-pine-confirm')?.remove();
+    if (pendingCloseId === undefined) return;
+    const tab = tabs.find((item) => item.id === pendingCloseId);
+    if (tab === undefined) {
+      pendingCloseId = undefined;
+      return;
+    }
+    const name = declaredName(tab.source) ?? tab.title ?? t('未命名脚本', 'Untitled script');
+    const overlay = el('div', 'dsh-invest-pine-confirm');
+    overlay.dataset.testid = 'pine-close-confirm';
+    const card = el('div', 'dsh-invest-pine-confirm-card');
+    card.append(el('h3', 'dsh-invest-pine-confirm-title', t('关闭脚本标签？', 'Close script tab?')));
+    card.append(el('p', 'dsh-invest-pine-confirm-text', t(
+      `“${name}”有未保存的修改，关闭后不会保留。`,
+      `"${name}" has unsaved changes that will be lost.`,
+    )));
+    const actions = el('div', 'dsh-invest-pine-confirm-actions');
+    const cancel = el('button', 'dsh-invest-pine-confirm-btn', t('取消', 'Cancel'));
+    cancel.type = 'button';
+    cancel.dataset.pp = 'close-cancel';
+    cancel.dataset.testid = 'pine-close-cancel';
+    const confirm = el('button', 'dsh-invest-pine-confirm-btn is-danger', t('关闭标签', 'Close tab'));
+    confirm.type = 'button';
+    confirm.dataset.pp = 'close-confirm';
+    confirm.dataset.testid = 'pine-close-confirm-ok';
+    actions.append(cancel, confirm);
+    card.append(actions);
+    overlay.append(card);
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) cancelCloseConfirm();
+    });
+    root.append(overlay);
+    requestAnimationFrame(() => cancel.focus());
+  }
+
+  function requestClose(id: string): void {
+    const tab = tabs.find((item) => item.id === id);
+    if (tab === undefined) return;
+    const activeRun = runPhase === 'preparing' || runPhase === 'running'
+      || runPhase === 'applying' || runPhase === 'committing';
+    if (activeId === id && activeRun) {
+      setCloseNotice(t('运行中，暂时不能关闭', 'Cannot close while running'));
+      return;
+    }
+    const dirty = tab.studyId !== undefined
+      ? isDirty(tab)
+      : tab.source.trim() !== DEFAULT_PINE.trim() || Object.keys(tab.inputs).length > 0;
+    if (dirty) {
+      pendingCloseId = id;
+      renderCloseConfirm();
+      return;
+    }
+    closeTabNow(id);
+  }
+
+  function closeTabNow(id: string): void {
     const index = tabs.findIndex((tab) => tab.id === id);
     if (index < 0) return;
-    const tab = tabs[index] as PineTab;
-    if (isDirty(tab) && tab.source.trim() !== DEFAULT_PINE.trim()) {
-      if (!window.confirm(t('关闭后不会保留这段修改，继续？', 'Close and discard these edits?'))) return;
-    }
+    const closingActive = activeId === id;
     tabs = tabs.filter((item) => item.id !== id);
+    if (closingActive) {
+      resultRunId = undefined;
+      indicatorResult = undefined;
+      resultDetail = undefined;
+      resultError = undefined;
+      resultTab = 'overview';
+      runError = undefined;
+      schema = [];
+      diagnostics = [];
+      warnings = [];
+    }
     if (tabs.length === 0) {
       const fresh: PineTab = { id: `draft_${Date.now().toString(36)}`, source: DEFAULT_PINE, inputs: {}, updatedAt: Date.now() };
       tabs = [fresh];
       activeId = fresh.id;
       loadSource(fresh);
-    } else if (activeId === id) {
+    } else if (closingActive) {
       activeId = tabs[Math.min(index, tabs.length - 1)]!.id;
       loadSource(tabs.find((item) => item.id === activeId)!);
     }
@@ -1451,9 +1567,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   function maxDrawerHeight(): number {
     const panelHeight = body.clientHeight > 0 ? body.clientHeight - 16 : root.clientHeight;
-    const editor = resultExpanded ? 40 : 108;
-    const available = panelHeight - 40 - 25 - 7 - editor;
-    return Math.max(160, Math.min(560, available));
+    // 抽屉可以一直顶到编辑区顶部：编辑区让位，只保留状态行与拖拽条。
+    const available = panelHeight - 25 - 7;
+    return Math.max(160, available);
   }
 
   function fitDrawer(): void {
@@ -1512,7 +1628,15 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       if (action === undefined) return;
       const element = target.closest<HTMLElement>('[data-pp]')!;
       if (action === 'tab') selectTab(element.dataset.id ?? '');
-      else if (action === 'close') { event.stopPropagation(); closeTab(element.dataset.id ?? ''); }
+      else if (action === 'close') { event.stopPropagation(); requestClose(element.dataset.id ?? ''); }
+      else if (action === 'close-cancel') { event.stopPropagation(); cancelCloseConfirm(); }
+      else if (action === 'close-confirm') {
+        event.stopPropagation();
+        const id = pendingCloseId;
+        pendingCloseId = undefined;
+        root.querySelector('.dsh-invest-pine-confirm')?.remove();
+        if (id !== undefined) closeTabNow(id);
+      }
       else if (action === 'new') newTab();
       else if (action === 'run') void run();
       else if (action === 'toggle-drawer') {
@@ -1593,6 +1717,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     };
     window.addEventListener('resize', onWindowResize);
     cleanupWindowResize = () => window.removeEventListener('resize', onWindowResize);
+    const onEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && pendingCloseId !== undefined) {
+        event.preventDefault();
+        cancelCloseConfirm();
+      }
+    };
+    window.addEventListener('keydown', onEscape);
+    cleanupEscape = () => window.removeEventListener('keydown', onEscape);
     const onSource = (event: Event): void => {
       const detail = (event as CustomEvent<{ id?: unknown; source?: unknown }>).detail;
       if (typeof detail?.id !== 'string') return;
@@ -1626,6 +1758,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   let cleanupSource: (() => void) | undefined;
   let cleanupWindowResize: (() => void) | undefined;
+  let cleanupEscape: (() => void) | undefined;
 
   void (async () => {
     try {
@@ -1675,6 +1808,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       panelHandle.remove();
       sizeObserver?.disconnect();
       cleanupWindowResize?.();
+      cleanupEscape?.();
+      if (closeNoticeTimer !== undefined) clearTimeout(closeNoticeTimer);
       void savePanel();
       editor.destroy();
       root.remove();

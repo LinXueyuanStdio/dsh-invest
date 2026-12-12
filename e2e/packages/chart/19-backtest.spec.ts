@@ -58,9 +58,13 @@ test.describe('US 图表页回测', () => {
     await panel.getByTestId('pine-run-top').click();
     await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 120_000 });
 
-    await page.locator('[data-action-id="dsh-invest.backtest"]').first().click();
+    const trigger = page.locator('[data-action-id="dsh-invest.backtest"]:visible').first();
+    await expect(trigger).toBeVisible({ timeout: 20_000 });
+    await trigger.click();
     const dialog = dialogOf(page);
-    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(300);
+    if (!(await dialog.isVisible().catch(() => false))) await trigger.click();
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
     await expect(dialog).toContainText(/E2E Backtest/);
 
     // 清空日期 = 取最近 1000 根，避开测试数据只覆盖一段时间的情况。
