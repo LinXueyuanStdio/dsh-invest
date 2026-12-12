@@ -35,7 +35,10 @@ interface PineBar {
 
 /** 执行脚本的最小切面:真 `PineTS` 与用例替身都满足。 */
 export interface PineRunner {
-  run(script: string): Promise<{ plots?: unknown; warnings?: unknown; strategy?: unknown }>;
+  run(
+    script: string,
+    inputs?: Record<string, unknown>,
+  ): Promise<{ plots?: unknown; warnings?: unknown; strategy?: unknown }>;
 }
 
 /** 构造 runner。默认是真 pinets;测试可以换掉。可以异步(懒加载 peer)。 */
@@ -394,7 +397,12 @@ async function defaultPine(bars: PineBar[]): Promise<PineRunner> {
   } catch (error) {
     throw engineMissingError(error);
   }
-  return new pinets.PineTS(bars);
+  const pine = new pinets.PineTS(bars);
+  return {
+    run(script, inputs) {
+      return pine.run(new pinets.Indicator(script, inputs));
+    },
+  };
 }
 
 /**
@@ -414,7 +422,10 @@ export async function runPine(
   const strategyScript = STRATEGY_DECLARATION.test(script);
   try {
     const runner = await createPine(toPineBars(bars));
-    const context = await runner.run(strategyScript ? withEquityPlot(script) : script);
+    const context = await runner.run(
+      strategyScript ? withEquityPlot(script) : script,
+      opts.inputs,
+    );
     assertNotAborted(opts.signal);
     const output: IndicatorOutput = {
       plots: mapPlots(context.plots, bars.length),

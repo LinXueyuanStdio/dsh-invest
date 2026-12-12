@@ -36,6 +36,7 @@ export const HTTP_ROUTE_INDEX = [
   "DELETE /dsh-invest/charts/:slug",
   "POST /dsh-invest/charts/:slug/backtests",
   "GET /dsh-invest/charts/:slug/backtests/:run",
+  "POST /dsh-invest/charts/:slug/backtests/:run/commit",
   "GET /dsh-invest/provider-status",
   "GET /dsh-invest/provider-config",
   "GET /dsh-invest/provider-config/:id",

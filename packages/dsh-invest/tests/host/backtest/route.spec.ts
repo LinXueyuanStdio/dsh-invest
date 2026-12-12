@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createBacktest, type Backtest } from '../../../src/host/backtest/index.ts';
-import { readChartBacktest, runChartBacktest, type ChartBacktestDeps } from '../../../src/host/backtest/route.ts';
+import { commitChartBacktest, readChartBacktest, runChartBacktest, type ChartBacktestDeps } from '../../../src/host/backtest/route.ts';
 import type { ChartsStore } from '../../../src/host/charts/index.ts';
 import { createDocumentStore } from '../../../src/host/document/store.ts';
 import type { FeedBar, HostFeed } from '../../../src/host/feed/index.ts';
@@ -249,5 +249,51 @@ describe('GET /charts/:slug/backtests/:run', () => {
     const name = (reply.body as { name: string }).name;
     const detail = await readChartBacktest(deps, 'other', name);
     expect(detail.status).toBe(404);
+  });
+});
+
+
+describe('stage / commit', () => {
+  test('stage 只写 result，commit 才追加带 studyId 的报告，detail 带回输入', async () => {
+    const deps = await depsOf();
+    const staged = await runChartBacktest(deps, 'main', {
+      study: 's1',
+      stage: true,
+      source: STRATEGY_SOURCE,
+      inputs: { Len: 5 },
+    });
+    expect(staged.status).toBe(200);
+    const body = staged.body as { name: string; staged: boolean };
+    expect(body.staged).toBe(true);
+
+    const store = createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') });
+    const before = await store.load();
+    expect(before.ok && before.doc.reports).toEqual([]);
+
+    const committed = await commitChartBacktest(deps, 'main', body.name, { studyId: 's1' });
+    expect(committed.status).toBe(200);
+    expect((committed.body as { report: { studyId?: string } }).report.studyId).toBe('s1');
+
+    const after = await store.load();
+    expect(after.ok && after.doc.reports).toHaveLength(1);
+    expect(after.ok && after.doc.reports[0]?.studyId).toBe('s1');
+
+    const detail = await readChartBacktest(deps, 'main', body.name);
+    expect(detail.status).toBe(200);
+    expect(detail.body['studyId']).toBe('s1');
+    expect(detail.body['inputs']).toEqual({ Len: 5 });
+
+    // 重复 commit 不重复写历史。
+    const again = await commitChartBacktest(deps, 'main', body.name, { studyId: 's1' });
+    expect(again.status).toBe(200);
+    const afterAgain = await store.load();
+    expect(afterAgain.ok && afterAgain.doc.reports).toHaveLength(1);
+  });
+
+  test('暂存回测缺少 source 时拒绝，不碰图表', async () => {
+    const deps = await depsOf();
+    const reply = await runChartBacktest(deps, 'main', { study: 's1', stage: true });
+    expect(reply.status).toBe(400);
+    expect((reply.body as { message: string }).message).toContain('source');
   });
 });

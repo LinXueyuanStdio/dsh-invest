@@ -1,0 +1,189 @@
+/**
+ * 把图表页的文档、控制器、回测客户端装配成 PinePanelHost。
+ *
+ * @module dsh-invest/client/chart/pine-panel/host
+ */
+
+import type { BacktestClient } from '../../../client/backtest-api.ts';
+import type { ChartController } from '../controller.ts';
+import type { ChartDocument, Study } from '../../../shared/document.ts';
+import type { IndicatorEngine } from '../../../shared/indicator/engine.ts';
+import type {
+  PineChartSnapshot,
+  PinePanelHost,
+  PinePanelState,
+  PreparedPineScript,
+  StagePineRunRequest,
+  StagedPineRun,
+  PineRunDetail,
+  PineInputField,
+} from './types.ts';
+
+/** 装配依赖。 */
+export interface PinePanelHostDeps {
+  slug: string;
+  readDocument(): Promise<ChartDocument>;
+  updatePanel(mutator: (current: PinePanelState | undefined) => PinePanelState): Promise<void>;
+  engine(): IndicatorEngine | undefined;
+  chart(): ChartController | undefined;
+  flushStudies(): Promise<void>;
+  backtest(): BacktestClient;
+}
+
+/** Vela prepare 返回值的最小切面。 */
+interface VelaPrepared {
+  inputs?: unknown;
+  meta?: unknown;
+}
+
+/** Vela 引擎最小切面。 */
+interface VelaPreparable {
+  prepare?(source: string, instanceId: string): Promise<unknown>;
+}
+
+/** 把 Vela 的 InputSchema 收窄成面板类型;不认识的条目丢掉。 */
+function inputsOf(raw: unknown): PreparedPineScript['inputs'] {
+  if (!Array.isArray(raw)) return [];
+  const out: PineInputField[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const value = entry as Record<string, unknown>;
+    if (typeof value['key'] !== 'string' || typeof value['title'] !== 'string') continue;
+    if (typeof value['type'] !== 'string' || !('defval' in value)) continue;
+    const defval = value['defval'];
+    if (typeof defval !== 'string' && typeof defval !== 'number' && typeof defval !== 'boolean') continue;
+    out.push({
+      key: value['key'],
+      title: value['title'],
+      type: value['type'],
+      defval,
+      ...(typeof value['min'] === 'number' ? { min: value['min'] } : {}),
+      ...(typeof value['max'] === 'number' ? { max: value['max'] } : {}),
+      ...(typeof value['step'] === 'number' ? { step: value['step'] } : {}),
+      ...(Array.isArray(value['options']) && value['options'].every((one) => typeof one === 'string')
+        ? { options: value['options'] as string[] }
+        : {}),
+      ...(typeof value['group'] === 'string' ? { group: value['group'] } : {}),
+      ...(typeof value['inline'] === 'string' ? { inline: value['inline'] } : {}),
+      ...('when' in value ? { when: value['when'] } : {}),
+      ...(typeof value['tooltip'] === 'string' ? { tooltip: value['tooltip'] } : {}),
+    });
+  }
+  return out;
+}
+
+/** 面板状态的空值。 */
+export function defaultPanelState(): PinePanelState {
+  return { tabs: [], drawer: { open: true, tab: 'run', height: 380 } };
+}
+
+/**
+ * 造一个面板宿主。
+ * @param deps - 图表页提供的依赖。
+ * @returns 面板端口。
+ */
+export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
+  const panelOf = (doc: ChartDocument): PinePanelState => {
+    const extensions = doc['extensions'];
+    const root = typeof extensions === 'object' && extensions !== null
+      ? extensions as Record<string, unknown>
+      : undefined;
+    const raw = root?.['dshInvest'];
+    const pine = typeof raw === 'object' && raw !== null
+      ? (raw as { pine?: unknown }).pine
+      : undefined;
+    if (typeof pine !== 'object' || pine === null) return defaultPanelState();
+    const value = pine as Partial<PinePanelState>;
+    return {
+      tabs: Array.isArray(value.tabs) ? value.tabs : [],
+      ...(typeof value.activeId === 'string' ? { activeId: value.activeId } : {}),
+      drawer: {
+        open: value.drawer?.open !== false,
+        tab: value.drawer?.tab === 'log' || value.drawer?.tab === 'error' ? value.drawer.tab : 'run',
+        height: typeof value.drawer?.height === 'number' && Number.isFinite(value.drawer.height)
+          ? Math.min(620, Math.max(240, value.drawer.height))
+          : 380,
+      },
+    };
+  };
+
+  return {
+    slug: deps.slug,
+    async snapshot() {
+      const document = await deps.readDocument();
+      return {
+        slug: deps.slug,
+        studies: document.studies,
+        reports: document.reports,
+        panel: panelOf(document),
+        document,
+      };
+    },
+    async prepare(source, signal) {
+      if (signal?.aborted === true) throw new Error('已取消');
+      const engine = deps.engine();
+      if (engine === undefined) throw new Error('没有 Pine 引擎(安装 dsh-invest-pine 后重试)');
+      const vela = engine.velaEngine?.() as VelaPreparable | undefined;
+      if (vela?.prepare === undefined) throw new Error('Pine 引擎没有 prepare');
+      const prepared = await vela.prepare(source, `pine-panel-${Date.now().toString(36)}`) as VelaPrepared;
+      const meta = typeof prepared.meta === 'object' && prepared.meta !== null
+        ? prepared.meta as { title?: unknown; shorttitle?: unknown; overlay?: unknown }
+        : {};
+      return {
+        inputs: inputsOf(prepared.inputs),
+        meta: {
+          ...(typeof meta.title === 'string' ? { title: meta.title } : {}),
+          ...(typeof meta.shorttitle === 'string' ? { shorttitle: meta.shorttitle } : {}),
+          ...(typeof meta.overlay === 'boolean' ? { overlay: meta.overlay } : {}),
+        },
+      };
+    },
+    async applyStudy(study) {
+      const chart = deps.chart();
+      if (chart === undefined) throw new Error('图表还没就绪');
+      const exists = chart.getState().studies?.some((one) => one.id === study.id) === true;
+      if (exists) {
+        await chart.updateStudySource(study.id, study.source ?? '');
+        await chart.setStudyInputs?.(study.id, study.inputs ?? {});
+      } else {
+        await chart.addStudy(study);
+      }
+      await deps.flushStudies();
+    },
+    async setStudyInputs(studyId, inputs) {
+      const chart = deps.chart();
+      if (chart === undefined) throw new Error('图表还没就绪');
+      await chart.setStudyInputs?.(studyId, inputs as Record<string, unknown>);
+      await deps.flushStudies();
+    },
+    async flushStudies() {
+      await deps.flushStudies();
+    },
+    async stageRun(request: StagePineRunRequest): Promise<StagedPineRun> {
+      return deps.backtest().run({
+        slug: deps.slug,
+        study: request.study,
+        stage: true,
+        source: request.source,
+        inputs: request.inputs,
+        ...(request.from === undefined ? {} : { from: request.from }),
+        ...(request.to === undefined ? {} : { to: request.to }),
+      });
+    },
+    async commitRun(name) {
+      const result = await deps.backtest().commit(deps.slug, name);
+      if (!result.reportAppended) throw new Error(result.warning ?? '报告未追加');
+    },
+    async listReports(studyId) {
+      const document = await deps.readDocument();
+      return document.reports.filter((report) => report.studyId === studyId);
+    },
+    async readRun(name, signal): Promise<PineRunDetail> {
+      if (signal?.aborted === true) throw new Error('已取消');
+      return deps.backtest().read(deps.slug, name);
+    },
+    async savePanel(state) {
+      await deps.updatePanel(() => state);
+    },
+  };
+}

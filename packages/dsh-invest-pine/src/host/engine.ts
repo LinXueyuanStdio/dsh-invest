@@ -19,11 +19,9 @@ export function createHostPineEngine(): IndicatorEngine {
     language: 'pine',
     side: 'host',
     capabilities: {
-      // 批量执行没有增量/可视区间;`inputs` 也还没有转发给 pinets。
-      // 计划要求三项全 true,这里先诚实报 false(欠账:接通 inputs 后再改)。
       incremental: false,
       visibleRange: false,
-      inputs: false,
+      inputs: true,
     },
     run(script, bars, opts) {
       return runPine(script, bars, opts);

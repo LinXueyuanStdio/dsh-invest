@@ -34,6 +34,7 @@ import type {
   IndicatorOutput,
   IndicatorPlot,
   IndicatorStrategyResult,
+  IndicatorWarning,
 } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { CommitResult, DocumentStore, LoadResult } from '../document/index.ts';
@@ -89,6 +90,8 @@ interface Spec {
   readonly cash: number;
   /** `cash` 是不是 spec 里写出来的;策略脚本自己带初始资金,两处都写就是歧义。 */
   readonly cashExplicit: boolean;
+  readonly studyId?: string;
+  readonly inputs?: Record<string, unknown>;
   readonly from?: number;
   readonly to?: number;
   readonly signalPlot?: string;
@@ -143,17 +146,39 @@ export interface BacktestTrade {
   readonly pnl: number;
 }
 
-/** 一次回测的结果(给动作调用方;`result.json` 里还多 `equity` / `trades`)。 */
-export interface BacktestResult {
+/** 暂存结果:结果文件已写出,报告尚未追加。 */
+export interface StagedBacktest {
   readonly name: string;
   readonly resultPath: string;
   readonly mode: BacktestMode;
   readonly metrics: BacktestMetrics;
   readonly scriptHash: string;
-  readonly reportAppended: boolean;
-  /** 报告落进哪张图（显式指定或解析出来的 slug）。工作区一张图都没有时缺席。 */
+  /** 预留的图上脚本 id;旧动作没有这一项。 */
+  readonly studyId?: string;
+  /** 目标图;没有可写图时缺席。 */
   readonly chart?: string;
-  /** 结果已写出、但报告没追加上时的一句说明。 */
+  readonly warnings: readonly IndicatorWarning[];
+}
+
+/** 一次回测的结果(给动作调用方;`result.json` 里还多 `equity` / `trades`)。 */
+export interface BacktestResult extends StagedBacktest {
+  readonly reportAppended: boolean;
+  /** 报告追加失败时的一句说明。 */
+  readonly warning?: string;
+}
+
+/** 记录一次已暂存回测的参数。 */
+export interface BacktestCommitArgs {
+  readonly name: string;
+  readonly chart?: string;
+  readonly studyId?: string;
+}
+
+/** 记录结论。 */
+export interface BacktestCommitResult {
+  readonly report: Report;
+  readonly reportAppended: boolean;
+  readonly chart?: string;
   readonly warning?: string;
 }
 
@@ -184,6 +209,10 @@ export interface Backtest {
    * @returns 结果摘要(完整数据落在 `result.json`)。
    */
   run(args: unknown): Promise<BacktestResult>;
+  /** 只跑并写 result.json,不追加报告。 */
+  stage(args: unknown): Promise<StagedBacktest>;
+  /** 把已暂存结果追加成图文档里的报告;同名报告已存在时直接返回它。 */
+  commit(args: BacktestCommitArgs): Promise<BacktestCommitResult>;
 }
 
 /** 造一条带失败码的错误:broker 的 `runHost` 会把 `code` 原样保留。 */
@@ -270,6 +299,18 @@ async function readSpec(path: string): Promise<Spec> {
     }
     cash = raw.cash;
   }
+  let studyId: string | undefined;
+  if (raw.studyId !== undefined) {
+    if (typeof raw.studyId !== 'string' || raw.studyId === '') {
+      throw badArgs('spec.studyId 必须是非空字符串');
+    }
+    studyId = raw.studyId;
+  }
+  let inputs: Record<string, unknown> | undefined;
+  if (raw.inputs !== undefined) {
+    if (!isRecord(raw.inputs)) throw badArgs('spec.inputs 必须是对象');
+    inputs = raw.inputs;
+  }
   let signalPlot: string | undefined;
   if (raw.signalPlot !== undefined) {
     if (typeof raw.signalPlot !== 'string' || raw.signalPlot === '') {
@@ -283,6 +324,8 @@ async function readSpec(path: string): Promise<Spec> {
     source,
     cash,
     cashExplicit,
+    ...(studyId === undefined ? {} : { studyId }),
+    ...(inputs === undefined ? {} : { inputs }),
     ...(from === undefined ? {} : { from }),
     ...(to === undefined ? {} : { to }),
     ...(signalPlot === undefined ? {} : { signalPlot }),
@@ -536,9 +579,10 @@ async function runEngine(
   engine: IndicatorEngine,
   source: string,
   bars: readonly Bar[],
+  inputs?: Record<string, unknown>,
 ): Promise<IndicatorOutput> {
   try {
-    return await engine.run(source, bars);
+    return await engine.run(source, bars, inputs === undefined ? undefined : { inputs });
   } catch (error) {
     throw actionError('script-error', `回测脚本执行失败:${describeError(error)}`);
   }
@@ -847,9 +891,73 @@ async function writeResultFile(target: string, body: unknown): Promise<void> {
   }
 }
 
+/** 校验记录参数。 */
+function readCommitArgs(raw: unknown): BacktestCommitArgs {
+  if (!isRecord(raw)) throw badArgs('回测记录参数必须是对象:{ name, chart?, studyId? }');
+  const name = raw.name;
+  if (typeof name !== 'string' || !NAME_RE.test(name) || name === '.' || name === '..') {
+    throw badArgs(`回测名必须是单段安全路径(只含字母/数字/点/下划线/连字符),收到:${JSON.stringify(name)}`);
+  }
+  const chart = raw.chart;
+  if (chart !== undefined && (typeof chart !== 'string' || chart === '')) {
+    throw badArgs(`chart 必须是非空 slug,收到:${JSON.stringify(chart)}`);
+  }
+  const studyId = raw.studyId;
+  if (studyId !== undefined && (typeof studyId !== 'string' || studyId === '')) {
+    throw badArgs(`studyId 必须是非空字符串,收到:${JSON.stringify(studyId)}`);
+  }
+  return {
+    name,
+    ...(chart === undefined ? {} : { chart }),
+    ...(studyId === undefined ? {} : { studyId }),
+  };
+}
+
+/** `result.json` 的形状。 */
+interface ResultFile {
+  readonly name: string;
+  readonly mode: BacktestMode;
+  readonly initialCash: number;
+  readonly source: ReportSource;
+  readonly scriptHash: string;
+  readonly metrics: BacktestMetrics;
+  readonly equity: readonly unknown[];
+  readonly trades: readonly unknown[];
+  readonly studyId?: string;
+}
+
+/** 读并校验一次已写出的 result.json。 */
+async function readResultFile(path: string): Promise<ResultFile> {
+  let text: string;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (error) {
+    throw badArgs(`读不到 result.json:${describeError(error)}`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw badArgs('result.json 不是合法 JSON');
+  }
+  if (!isRecord(raw)) throw badArgs('result.json 必须是一个 JSON 对象');
+  if (typeof raw.name !== 'string' || raw.name === '') throw badArgs('result.name 必须是非空字符串');
+  if (raw.mode !== 'signal' && raw.mode !== 'strategy') throw badArgs('result.mode 只能是 signal 或 strategy');
+  if (typeof raw.initialCash !== 'number' || !Number.isFinite(raw.initialCash)) {
+    throw badArgs('result.initialCash 必须是有限数');
+  }
+  if (!isRecord(raw.source)) throw badArgs('result.source 必须是对象');
+  if (typeof raw.scriptHash !== 'string' || raw.scriptHash === '') {
+    throw badArgs('result.scriptHash 必须是非空字符串');
+  }
+  if (!isRecord(raw.metrics)) throw badArgs('result.metrics 必须是对象');
+  return raw as unknown as ResultFile;
+}
+
 /** 报告追加的结论。 */
 interface AppendOutcome {
   readonly appended: boolean;
+  readonly report?: Report;
   readonly warning?: string;
 }
 
@@ -868,6 +976,10 @@ async function appendReport(store: DocumentStore, report: Report): Promise<Appen
       if (!loaded.ok) {
         return { appended: false, warning: `报告未追加:${loaded.message}` };
       }
+      const existing = loaded.doc.reports.find(
+        (item) => item.id === report.id || item.name === report.name,
+      );
+      if (existing !== undefined) return { appended: true, report: existing };
       committed = await store.commit(
         { reports: [...loaded.doc.reports, report] },
         loaded.doc.revision,
@@ -875,7 +987,7 @@ async function appendReport(store: DocumentStore, report: Report): Promise<Appen
     } catch (error) {
       return { appended: false, warning: `报告未追加:${describeError(error)}` };
     }
-    if (committed.ok) return { appended: true };
+    if (committed.ok) return { appended: true, report };
     if (committed.code !== 'stale-revision') {
       return { appended: false, warning: `报告未追加:${committed.message}` };
     }
@@ -892,90 +1004,162 @@ async function appendReport(store: DocumentStore, report: Report): Promise<Appen
  * @returns 回测。
  */
 export function createBacktest(deps: BacktestDeps): Backtest {
-  return {
-    async run(raw) {
-      const args = readArgs(raw);
-      /*
-       * 目标图的解析放在跑引擎**之前**：指定了一个不存在的 slug 时，应该立刻
-       * `bad-args`，而不是白跑一遍再告诉用户没地方写报告。
-       */
-      const target = await deps.documents(args.chart);
-      if (target === undefined && args.chart !== undefined) {
-        throw badArgs(`没有这张图:${args.chart}`);
-      }
-      const directory = join(deps.root, BACKTEST_DIR, args.name);
-      const spec = await readSpec(join(directory, 'spec.json'));
-      const from = args.from ?? spec.from;
-      const to = args.to ?? spec.to;
-      if (from !== undefined && to !== undefined && from > to) {
-        throw badArgs(`数据范围为空:from(${from}) > to(${to})`);
-      }
-      const { bars, files } = await readData(
-        join(directory, 'data'),
-        `${BACKTEST_DIR}/${args.name}/data/`,
+  const stageWithTarget = async (raw: unknown): Promise<{
+    readonly staged: StagedBacktest;
+    readonly target: { slug: string; store: DocumentStore } | undefined;
+  }> => {
+    const args = readArgs(raw);
+    /*
+     * 目标图的解析放在跑引擎之前：指定了一个不存在的 slug 时，应该立刻
+     * `bad-args`，而不是白跑一遍再告诉用户没地方写报告。
+     */
+    const target = await deps.documents(args.chart);
+    if (target === undefined && args.chart !== undefined) {
+      throw badArgs(`没有这张图:${args.chart}`);
+    }
+    const directory = join(deps.root, BACKTEST_DIR, args.name);
+    const spec = await readSpec(join(directory, 'spec.json'));
+    const from = args.from ?? spec.from;
+    const to = args.to ?? spec.to;
+    if (from !== undefined && to !== undefined && from > to) {
+      throw badArgs(`数据范围为空:from(${from}) > to(${to})`);
+    }
+    const { bars, files } = await readData(
+      join(directory, 'data'),
+      `${BACKTEST_DIR}/${args.name}/data/`,
+    );
+    const range = sliceRange(sortedUnique(bars), from, to);
+    if (range.length === 0) {
+      throw badArgs(`数据范围为空:过滤后没有 bar(from=${from ?? '起点'}, to=${to ?? '终点'})`);
+    }
+    const engine = deps.indicatorEngines.get('pine');
+    if (engine === undefined) {
+      throw actionError('engine-missing', '没有注册 pine 引擎(安装 pine 引擎插件后重试)。');
+    }
+    const output = await runEngine(engine, spec.source, range, spec.inputs);
+    if (output.strategy === undefined && args.requireStrategy === true) {
+      throw badArgs('这个脚本没有 strategy() 声明:回测入口只接受策略脚本');
+    }
+    const settlement = output.strategy === undefined
+      ? settleSignal(output, range, spec)
+      : settleStrategy(output.strategy, range, spec);
+    const { equity, trades, metrics } = settlement;
+    // 有限性门在落盘之前:NaN/±Infinity 会被 JSON.stringify 写成 null,而 chart.json
+    // 的文档校验会因此拒绝整份报告 —— 与其写一份坏结果,不如在这里说清楚。
+    if (Object.values(metrics).some((value) => !Number.isFinite(value))) {
+      throw badArgs(
+        `回测指标不是有限数(${JSON.stringify(metrics)}):不写出会让文档失效的结果`,
       );
-      const range = sliceRange(sortedUnique(bars), from, to);
-      if (range.length === 0) {
-        throw badArgs(`数据范围为空:过滤后没有 bar(from=${from ?? '起点'}, to=${to ?? '终点'})`);
-      }
-      const engine = deps.indicatorEngines.get('pine');
-      if (engine === undefined) {
-        throw actionError('engine-missing', '没有注册 pine 引擎(安装 pine 引擎插件后重试)。');
-      }
-      const output = await runEngine(engine, spec.source, range);
-      if (output.strategy === undefined && args.requireStrategy === true) {
-        throw badArgs('这个脚本没有 strategy() 声明:回测入口只接受策略脚本');
-      }
-      const settlement = output.strategy === undefined
-        ? settleSignal(output, range, spec)
-        : settleStrategy(output.strategy, range, spec);
-      const { equity, trades, metrics } = settlement;
-      // 有限性门在落盘之前:NaN/±Infinity 会被 JSON.stringify 写成 null,而 chart.json
-      // 的文档校验会因此拒绝整份报告 —— 与其写一份坏结果,不如在这里说清楚。
-      if (Object.values(metrics).some((value) => !Number.isFinite(value))) {
-        throw badArgs(
-          `回测指标不是有限数(${JSON.stringify(metrics)}):不写出会让文档失效的结果`,
-        );
-      }
-      const scriptHash = hashOf(spec.source);
-      const source: ReportSource = {
-        file: files.join(','),
-        rows: range.length,
-        from: range[0]!.time,
-        to: range[range.length - 1]!.time,
-      };
-      const resultPath = join(directory, 'result.json');
-      await writeResultFile(resultPath, {
-        name: args.name,
-        mode: settlement.mode,
-        initialCash: settlement.initialCash,
-        source,
-        scriptHash,
-        metrics,
-        equity,
-        trades,
-      });
-      const report: Report = {
-        id: `r_${args.name}`,
-        name: args.name,
-        scriptHash,
-        source,
-        metrics,
-        mode: settlement.mode,
-        createdAt: (deps.now ?? Date.now)(),
-      };
-      const append = target === undefined
-        ? { appended: false, warning: '报告未追加:工作区里一张图都没有' }
-        : await appendReport(target.store, report);
-      return {
+    }
+    const scriptHash = hashOf(spec.source);
+    const source: ReportSource = {
+      file: files.join(','),
+      rows: range.length,
+      from: range[0]!.time,
+      to: range[range.length - 1]!.time,
+    };
+    const resultPath = join(directory, 'result.json');
+    await writeResultFile(resultPath, {
+      name: args.name,
+      mode: settlement.mode,
+      initialCash: settlement.initialCash,
+      source,
+      scriptHash,
+      metrics,
+      equity,
+      trades,
+      ...(spec.studyId === undefined ? {} : { studyId: spec.studyId }),
+    });
+    return {
+      staged: {
         name: args.name,
         resultPath,
         mode: settlement.mode,
         metrics,
         scriptHash,
-        reportAppended: append.appended,
+        ...(spec.studyId === undefined ? {} : { studyId: spec.studyId }),
         ...(target === undefined ? {} : { chart: target.slug }),
-        ...(append.warning === undefined ? {} : { warning: append.warning }),
+        warnings: output.warnings ?? [],
+      },
+      target,
+    };
+  };
+
+  const commitWithTarget = async (
+    raw: BacktestCommitArgs,
+    target: { slug: string; store: DocumentStore } | undefined,
+  ): Promise<BacktestCommitResult> => {
+    const args = readCommitArgs(raw);
+    const directory = join(deps.root, BACKTEST_DIR, args.name);
+    const spec = await readSpec(join(directory, 'spec.json'));
+    const result = await readResultFile(join(directory, 'result.json'));
+    const studyId = args.studyId ?? spec.studyId;
+    if (target !== undefined && studyId !== undefined) {
+      const loaded = await target.store.load();
+      if (!loaded.ok) throw badArgs(`读不到图文档:${loaded.message}`);
+      if (!loaded.doc.studies.some((study) => study.id === studyId)) {
+        throw badArgs(`图上没有这条指标:${studyId}`);
+      }
+    }
+    if (target === undefined) {
+      const report: Report = {
+        id: `r_${args.name}`,
+        name: args.name,
+        ...(studyId === undefined ? {} : { studyId }),
+        scriptHash: result.scriptHash,
+        source: result.source,
+        metrics: result.metrics,
+        mode: result.mode,
+        createdAt: (deps.now ?? Date.now)(),
+      };
+      return {
+        report,
+        reportAppended: false,
+        warning: '报告未追加:工作区里一张图都没有',
+      };
+    }
+    const report: Report = {
+      id: `r_${args.name}`,
+      name: args.name,
+      ...(studyId === undefined ? {} : { studyId }),
+      scriptHash: result.scriptHash,
+      source: result.source,
+      metrics: result.metrics,
+      mode: result.mode,
+      createdAt: (deps.now ?? Date.now)(),
+    };
+    const append = await appendReport(target.store, report);
+    return {
+      report: append.report ?? report,
+      reportAppended: append.appended,
+      chart: target.slug,
+      ...(append.warning === undefined ? {} : { warning: append.warning }),
+    };
+  };
+
+  return {
+    async stage(raw) {
+      return (await stageWithTarget(raw)).staged;
+    },
+    async commit(raw) {
+      const args = readCommitArgs(raw);
+      const target = await deps.documents(args.chart);
+      if (target === undefined && args.chart !== undefined) {
+        throw badArgs(`没有这张图:${args.chart}`);
+      }
+      return commitWithTarget(args, target);
+    },
+    async run(raw) {
+      const { staged, target } = await stageWithTarget(raw);
+      const committed = await commitWithTarget({
+        name: staged.name,
+        ...(staged.chart === undefined ? {} : { chart: staged.chart }),
+        ...(staged.studyId === undefined ? {} : { studyId: staged.studyId }),
+      }, target);
+      return {
+        ...staged,
+        reportAppended: committed.reportAppended,
+        ...(committed.warning === undefined ? {} : { warning: committed.warning }),
       };
     },
   };

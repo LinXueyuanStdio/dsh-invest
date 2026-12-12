@@ -1,0 +1,1298 @@
+/**
+ * Pine 面板的五段式界面。
+ *
+ * @module dsh-invest/client/chart/pine-panel/view
+ */
+
+import { EditorView } from '@codemirror/view';
+import type { WidgetContext } from '@luxalgo/vela/plugin';
+import type { Report, Study } from '../../../shared/document.ts';
+import { createPineEditor, DEFAULT_PINE } from './editor.ts';
+import { PINE_PANEL_CSS } from './styles.ts';
+import {
+  bestWorstOf,
+  dateTime,
+  drawdownSeries,
+  longShortOf,
+  money,
+  monthlyReturns,
+  pct,
+  pnlBuckets,
+  statsOf,
+  tradeRows,
+  type PineTradeRow,
+} from './analytics.ts';
+import type {
+  PineInputField,
+  PinePanelHost,
+  PinePanelState,
+  PineRunDetail,
+  PineTab,
+  PreparedPineScript,
+  StagedPineRun,
+} from './types.ts';
+
+/** 面板挂载依赖。 */
+export interface PinePanelMountDeps {
+  ctx: WidgetContext;
+  body: HTMLElement;
+  host: PinePanelHost;
+  locale: 'zh' | 'en';
+}
+
+/** 挂载句柄。 */
+export interface PinePanelHandle {
+  onChart(): void;
+  onOpen(): void;
+  destroy(): void;
+}
+
+type RunPhase = 'idle' | 'preparing' | 'running' | 'applying' | 'committing' | 'done' | 'error';
+
+interface LogEntry {
+  at: string;
+  level: 'info' | 'warn' | 'error';
+  source: string;
+  text: string;
+}
+
+const SOURCE_EVENT = 'dsh-invest:pine-source';
+
+const ICON = {
+  play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
+  spinner: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.56" stroke-linecap="round"/></svg>',
+  chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+  code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></svg>',
+  back: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+};
+
+/** 创建元素。 */
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className !== undefined) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/** 转义文本。 */
+function esc(value: unknown): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** 深拷贝输入。 */
+function cloneInputs(inputs: Readonly<Record<string, unknown>> | undefined): Record<string, unknown> {
+  return { ...(inputs ?? {}) };
+}
+
+/** 程序化检测脚本名。 */
+function declaredName(source: string): string | undefined {
+  const match = /(?:indicator|strategy)\s*\(\s*["']([^"']+)["']/.exec(source);
+  return match?.[1]?.trim() || undefined;
+}
+
+/** 输入是否可见。 */
+function inputVisible(field: PineInputField, values: Record<string, unknown>): boolean {
+  const gates = Array.isArray(field.when) ? field.when : field.when === undefined ? [] : [field.when];
+  if (gates.length === 0) return true;
+  for (const gate of gates) {
+    if (typeof gate !== 'object' || gate === null) continue;
+    const record = gate as { key?: unknown; equals?: unknown; anyOf?: unknown };
+    if (typeof record.key !== 'string') continue;
+    const current = values[record.key];
+    if (record.equals !== undefined && current !== record.equals) return false;
+    if (Array.isArray(record.anyOf) && !record.anyOf.includes(current)) return false;
+  }
+  return true;
+}
+
+/** 数字或文本。 */
+function inputValue(field: PineInputField, values: Record<string, unknown>): string | number | boolean {
+  const value = values[field.key];
+  if (typeof value === 'string' || typeof value === 'number') return value;
+  return field.defval;
+}
+
+/** 当前本地时间。 */
+function nowLabel(): string {
+  const date = new Date();
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** 日期。 */
+function dateOf(ms: number | undefined): string {
+  if (ms === undefined) return '—';
+  const date = new Date(ms);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${String(date.getFullYear()).slice(2)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** 挂载面板。 */
+export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
+  const { body, host, locale } = deps;
+  const t = (zh: string, en: string): string => (locale === 'en' ? en : zh);
+  ensureStyles();
+
+  const panelState: PinePanelState = {
+    tabs: [],
+    drawer: { open: true, tab: 'run', height: 380 },
+  };
+  let tabs: PineTab[] = [];
+  let activeId = '';
+  let schema: readonly PineInputField[] = [];
+  let preparedMeta: PreparedPineScript['meta'] = {};
+  let diagnostics: Array<{ message: string; line?: number }> = [];
+  let logs: LogEntry[] = [];
+  let reports: Report[] = [];
+  let runPhase: RunPhase = 'idle';
+  let lastRunSource = '';
+  let runStarted = 0;
+  let runElapsed = 0;
+  let staged: StagedPineRun | undefined;
+  let runError: string | undefined;
+  let resultRunId: string | undefined;
+  let resultTab = 'overview';
+  let resultDetail: PineRunDetail | undefined;
+  let resultError: string | undefined;
+  let resultLoading = false;
+  let prepareTimer: ReturnType<typeof setTimeout> | undefined;
+  let prepareVersion = 0;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let runTimer: ReturnType<typeof setInterval> | undefined;
+  let suppress = false;
+  let disposed = false;
+
+  const root = el('section', 'dsh-invest-pine-root');
+  root.dataset.testid = 'pine-panel';
+  const tabsBar = el('div', 'dsh-invest-pine-tabs');
+  tabsBar.dataset.testid = 'pine-tabs';
+  const tabScroll = el('div', 'dsh-invest-pine-tabscroll');
+  const addButton = el('button', 'dsh-invest-pine-add', '+');
+  addButton.type = 'button';
+  addButton.dataset.pp = 'new';
+  addButton.title = t('新建脚本', 'New script');
+  addButton.setAttribute('aria-label', t('新建脚本', 'New script'));
+  const spacer = el('span', 'dsh-invest-pine-spacer');
+  const topRun = el('button', 'dsh-invest-pine-run');
+  topRun.dataset.testid = 'pine-run-top';
+  topRun.type = 'button';
+  topRun.dataset.pp = 'run';
+  tabsBar.append(tabScroll, addButton, spacer, topRun);
+  const editorHost = el('div', 'dsh-invest-pine-editor');
+  editorHost.dataset.testid = 'pine-editor';
+  const status = el('div', 'dsh-invest-pine-status');
+  status.dataset.testid = 'pine-status';
+  const resizer = el('button', 'dsh-invest-pine-resizer');
+  resizer.type = 'button';
+  resizer.setAttribute('aria-label', t('调整运行面板高度', 'Resize run panel'));
+  const drawer = el('div', 'dsh-invest-pine-drawer');
+  drawer.dataset.testid = 'pine-drawer';
+  root.append(tabsBar, editorHost, status, resizer, drawer);
+  body.classList.add('dsh-invest-ext-panel');
+  body.append(root);
+  root.style.setProperty('--dsh-pine-drawer-h', `${panelState.drawer.height}px`);
+  const sizeObserver = new ResizeObserver(() => { fitDrawer(); });
+  sizeObserver.observe(body);
+
+  const editor = createPineEditor(editorHost, DEFAULT_PINE, () => {
+    if (disposed || suppress) return;
+    const tab = activeTab();
+    if (tab === undefined) return;
+    const source = editor.state.doc.toString();
+    if (source === tab.source) {
+      renderStatus();
+      return;
+    }
+    tab.source = source;
+    tab.updatedAt = Date.now();
+    renderTabs();
+    renderStatus();
+    schedulePrepare();
+    scheduleSave();
+  });
+
+  function ensureStyles(): void {
+    if (document.getElementById('dsh-invest-pine-style') !== null) return;
+    const style = document.createElement('style');
+    style.id = 'dsh-invest-pine-style';
+    style.textContent = PINE_PANEL_CSS;
+    document.head.append(style);
+  }
+
+  function activeTab(): PineTab | undefined {
+    return tabs.find((tab) => tab.id === activeId);
+  }
+
+  function studyOf(tab: PineTab | undefined): Study | undefined {
+    if (tab?.studyId === undefined) return undefined;
+    return snapshotStudies.find((study) => study.id === tab.studyId);
+  }
+
+  let snapshotStudies: readonly Study[] = [];
+
+  function baselineOf(tab: PineTab | undefined): { source: string; inputs: Record<string, unknown> } | undefined {
+    const study = studyOf(tab);
+    if (study === undefined) return undefined;
+    return { source: study.source ?? '', inputs: cloneInputs(study.inputs) };
+  }
+
+  function isDirty(tab: PineTab | undefined): boolean {
+    if (tab === undefined) return false;
+    const base = baselineOf(tab);
+    if (base === undefined) return tab.source.trim() !== '';
+    return base.source !== tab.source || JSON.stringify(base.inputs) !== JSON.stringify(tab.inputs);
+  }
+
+  function loadSource(tab: PineTab): void {
+    suppress = true;
+    editor.dispatch({
+      changes: { from: 0, to: editor.state.doc.length, insert: tab.source },
+    });
+    suppress = false;
+    editor.dispatch({ selection: { anchor: 0 } });
+    renderStatus();
+  }
+
+  function schedulePrepare(delay = 400): void {
+    if (prepareTimer !== undefined) clearTimeout(prepareTimer);
+    prepareTimer = setTimeout(() => { void prepareActive(); }, delay);
+  }
+
+  async function prepareActive(): Promise<void> {
+    const tab = activeTab();
+    if (tab === undefined) return;
+    const version = ++prepareVersion;
+    const keepDone = runPhase === 'done' && tab.source === lastRunSource;
+    if (!keepDone && (runPhase === 'idle' || runPhase === 'done' || runPhase === 'error')) {
+      runPhase = 'preparing';
+    }
+    renderStatus();
+    try {
+      const result = await host.prepare(tab.source);
+      if (version !== prepareVersion || disposed) return;
+      schema = result.inputs;
+      preparedMeta = result.meta;
+      diagnostics = [];
+      tab.inputs = reconcileInputs(tab.inputs, result.inputs);
+      tab.title = result.meta.title ?? declaredName(tab.source) ?? tab.title;
+      if (runPhase === 'preparing') runPhase = 'idle';
+      renderAll();
+    } catch (error) {
+      if (version !== prepareVersion || disposed) return;
+      schema = [];
+      diagnostics = [{ message: error instanceof Error ? error.message : String(error) }];
+      if (runPhase === 'preparing') runPhase = 'idle';
+      renderAll();
+    }
+  }
+
+  function reconcileInputs(current: Record<string, unknown>, fields: readonly PineInputField[]): Record<string, unknown> {
+    const next: Record<string, unknown> = {};
+    for (const field of fields) {
+      next[field.key] = current[field.key] !== undefined ? current[field.key] : field.defval;
+    }
+    return next;
+  }
+
+  function renderTabs(): void {
+    tabScroll.replaceChildren();
+    for (const tab of tabs) {
+      const node = el('div', 'dsh-invest-pine-tab');
+      node.setAttribute('role', 'tab');
+      node.tabIndex = 0;
+      node.dataset.pp = 'tab';
+      node.dataset.id = tab.id;
+      node.classList.toggle('is-active', tab.id === activeId);
+      const label = declaredName(tab.source) ?? tab.title ?? t('未命名脚本', 'Untitled script');
+      node.title = label;
+      const icon = el('span', 'icon');
+      icon.innerHTML = ICON.code;
+      const name = el('span', 'name', label);
+      node.append(icon, name);
+      if (isDirty(tab)) node.append(el('span', 'dot'));
+      const close = el('button', 'close', '×');
+      close.type = 'button';
+      close.dataset.pp = 'close';
+      close.dataset.id = tab.id;
+      close.setAttribute('aria-label', t('关闭标签', 'Close tab'));
+      node.append(close);
+      tabScroll.append(node);
+    }
+    requestAnimationFrame(() => {
+      const active = tabScroll.querySelector('.is-active');
+      active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  }
+
+  function statusText(): string {
+    if (runPhase === 'preparing') return t('校验中', 'Checking');
+    if (runPhase === 'running') return t(`运行中 · ${runElapsed.toFixed(1)}s`, `Running · ${runElapsed.toFixed(1)}s`);
+    if (runPhase === 'applying') return t('应用中', 'Applying');
+    if (runPhase === 'committing') return t('记录中', 'Committing');
+    if (runPhase === 'done') return t('运行完成', 'Run complete');
+    if (runPhase === 'error') return t('运行失败', 'Run failed');
+    if (diagnostics.length > 0) return t('有错误', 'Has errors');
+    return t('就绪', 'Ready');
+  }
+
+  function renderStatus(): void {
+    const head = editor.state.selection.main.head;
+    const line = editor.state.doc.lineAt(head);
+    const column = head - line.from + 1;
+    const left = el('span', undefined, t(`行 ${line.number} · 列 ${column}`, `Ln ${line.number}, Col ${column}`));
+    const right = el('span', 'right');
+    if (diagnostics.length > 0) {
+      right.append(el('span', 'bad', t(`错误 ${diagnostics.length}`, `Errors ${diagnostics.length}`)));
+    } else {
+      right.append(el('span', 'ok', '✓'));
+    }
+    const text = el('span', runPhase === 'error' ? 'bad' : runPhase === 'done' ? 'ok' : undefined, statusText());
+    right.append(text);
+    status.replaceChildren(left, right);
+    const running = runPhase === 'running' || runPhase === 'applying' || runPhase === 'committing' || runPhase === 'preparing';
+    topRun.disabled = running || editor.state.doc.toString().trim() === '' || diagnostics.length > 0;
+    topRun.innerHTML = `${running ? `<span class="dsh-invest-pine-spin">${ICON.spinner}</span>` : ICON.play}<span>${running ? t('运行中', 'Running') : t('运行', 'Run')}</span>`;
+  }
+
+  function renderAll(): void {
+    renderTabs();
+    renderStatus();
+    renderDrawer();
+    saveThemeHeight();
+  }
+
+  function renderDrawer(): void {
+    drawer.classList.toggle('is-closed', !panelState.drawer.open);
+    resizer.hidden = !panelState.drawer.open;
+    root.style.setProperty('--dsh-pine-drawer-h', `${panelState.drawer.height}px`);
+    const head = el('div', 'dsh-invest-pine-drawer-head');
+    const chevron = el('button', 'dsh-invest-pine-chevron');
+    chevron.type = 'button';
+    chevron.dataset.pp = 'toggle-drawer';
+    chevron.innerHTML = ICON.chevron;
+    chevron.setAttribute('aria-expanded', String(panelState.drawer.open));
+    chevron.setAttribute('aria-label', t('展开或收起运行面板', 'Toggle run panel'));
+    head.append(chevron);
+    const tabDefs: Array<{ id: 'run' | 'log' | 'error'; zh: string; en: string; count?: number }> = [
+      { id: 'run', zh: '运行', en: 'Run' },
+      { id: 'log', zh: '日志', en: 'Log', count: logs.length },
+      { id: 'error', zh: '错误', en: 'Errors', count: diagnostics.length },
+    ];
+    for (const def of tabDefs) {
+      const button = el('button', 'dsh-invest-pine-dtab');
+      button.type = 'button';
+      button.dataset.pp = 'drawer-tab';
+      button.dataset.tab = def.id;
+      button.classList.toggle('is-active', panelState.drawer.tab === def.id);
+      const label = el('span', 'label', t(def.zh, def.en));
+      button.append(label);
+      if (def.count !== undefined && def.count > 0) {
+        button.append(el('span', 'badge', String(def.count)));
+      }
+      head.append(button);
+    }
+    const body = el('div', 'dsh-invest-pine-drawer-body');
+    if (panelState.drawer.open) {
+      if (resultRunId !== undefined && panelState.drawer.tab === 'run') {
+        body.append(renderResult());
+      } else if (panelState.drawer.tab === 'log') {
+        body.append(renderLog());
+      } else if (panelState.drawer.tab === 'error') {
+        body.append(renderErrors());
+      } else {
+        body.append(renderRun());
+      }
+    }
+    drawer.replaceChildren(head, body);
+  }
+
+  function renderRun(): HTMLElement {
+    const wrap = el('div', 'dsh-invest-pine-runview');
+    const form = el('div', 'dsh-invest-pine-form');
+    const formHead = el('div', 'dsh-invest-pine-form-head');
+    formHead.append(el('span', 't', t('输入参数', 'Inputs')));
+    formHead.append(el('span', 'n', t(`${schema.length} 项`, `${schema.length} fields`)));
+    form.append(formHead);
+    if (schema.length === 0) {
+      form.append(el('div', 'dsh-invest-pine-empty', runPhase === 'preparing'
+        ? t('正在读取输入参数…', 'Reading inputs…')
+        : t('这段脚本没有输入参数', 'This script has no inputs')));
+    } else {
+      const tab = activeTab();
+      const values = tab?.inputs ?? {};
+      const visible = schema.filter((field) => inputVisible(field, values));
+      const groups = new Map<string, PineInputField[]>();
+      for (const field of visible) {
+        const key = field.group ?? '';
+        const list = groups.get(key) ?? [];
+        list.push(field);
+        groups.set(key, list);
+      }
+      for (const [group, fields] of groups) {
+        const section = el('div', 'dsh-invest-pine-group');
+        if (group !== '') section.append(el('div', 'dsh-invest-pine-group-title', group));
+        for (const field of fields) {
+          section.append(renderField(field, values));
+        }
+        form.append(section);
+      }
+    }
+    const action = el('div', 'dsh-invest-pine-run-action');
+    const button = el('button', 'dsh-invest-pine-runbtn');
+    button.type = 'button';
+    button.dataset.pp = 'run';
+    button.dataset.testid = 'pine-run';
+    const running = runPhase === 'running' || runPhase === 'applying' || runPhase === 'committing' || runPhase === 'preparing';
+    button.disabled = running || diagnostics.length > 0 || (activeTab()?.source.trim() ?? '') === '';
+    button.innerHTML = `${running ? `<span class="dsh-invest-pine-spin">${ICON.spinner}</span>` : ICON.play}<span>${running ? t('运行中', 'Running') : t('运行', 'Run')}</span>`;
+    action.append(button);
+    const history = renderHistory();
+    wrap.append(form, action, history);
+    return wrap;
+  }
+
+  function renderField(field: PineInputField, values: Record<string, unknown>): HTMLElement {
+    const row = el('div', 'dsh-invest-pine-field');
+    const label = el('span', 'label', field.title);
+    label.title = field.tooltip ?? field.title;
+    const control = el('span', 'control');
+    const value = inputValue(field, values);
+    if (field.type === 'bool') {
+      const wrap = el('label', 'dsh-invest-pine-switch');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.checked = value === true;
+      input.dataset.ppInput = field.key;
+      wrap.append(input, el('span', undefined, value === true ? t('开', 'On') : t('关', 'Off')));
+      input.addEventListener('change', () => {
+        const tab = activeTab();
+        if (tab === undefined) return;
+        tab.inputs[field.key] = input.checked;
+        tab.updatedAt = Date.now();
+        renderTabs();
+        scheduleSave();
+        renderDrawer();
+      });
+      control.append(wrap);
+    } else if (field.type === 'color') {
+      const input = el('input', 'dsh-invest-pine-color');
+      input.type = 'color';
+      input.value = typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : '#2962ff';
+      input.dataset.ppInput = field.key;
+      input.addEventListener('change', () => {
+        const tab = activeTab();
+        if (tab === undefined) return;
+        tab.inputs[field.key] = input.value;
+        scheduleSave();
+      });
+      control.append(input);
+    } else if (Array.isArray(field.options) && field.options.length > 0) {
+      const select = el('select', 'dsh-invest-pine-select');
+      select.dataset.ppInput = field.key;
+      for (const option of field.options) {
+        const node = el('option', undefined, option);
+        node.value = option;
+        node.selected = option === value;
+        select.append(node);
+      }
+      select.addEventListener('change', () => {
+        const tab = activeTab();
+        if (tab === undefined) return;
+        tab.inputs[field.key] = select.value;
+        scheduleSave();
+      });
+      control.append(select);
+    } else {
+      const input = el('input', 'dsh-invest-pine-input');
+      input.dataset.ppInput = field.key;
+      input.type = field.type === 'int' || field.type === 'float' || field.type === 'price' ? 'number' : 'text';
+      input.value = String(value);
+      if (field.min !== undefined) input.min = String(field.min);
+      if (field.max !== undefined) input.max = String(field.max);
+      if (field.step !== undefined) input.step = String(field.step);
+      input.addEventListener('change', () => {
+        const tab = activeTab();
+        if (tab === undefined) return;
+        tab.inputs[field.key] = input.type === 'number' ? Number(input.value) : input.value;
+        scheduleSave();
+      });
+      control.append(input);
+    }
+    row.append(label, control);
+    return row;
+  }
+
+  function renderHistory(): HTMLElement {
+    const section = el('section', 'dsh-invest-pine-history');
+    const head = el('div', 'dsh-invest-pine-history-head');
+    const tab = activeTab();
+    const list = tab?.studyId === undefined ? [] : reports.filter((report) => report.studyId === tab.studyId);
+    head.append(el('span', 't', t('回测结果', 'Backtests')));
+    head.append(el('span', 'n', String(list.length)));
+    head.append(el('span', 'hint', list.length === 0 ? t('运行后保留', 'Kept after a run') : t('点击查看', 'Open')));
+    const body = el('div', 'dsh-invest-pine-history-list');
+    if (list.length === 0) {
+      body.append(el('div', 'dsh-invest-pine-empty', t('还没有回测结果', 'No backtests yet')));
+    } else {
+      for (const [index, report] of list.entries()) {
+        const row = el('button', 'dsh-invest-pine-hrow');
+        row.type = 'button';
+        row.dataset.pp = 'open-result';
+        row.dataset.name = report.name;
+        row.dataset.testid = 'pine-history-row';
+        row.classList.toggle('is-latest', index === 0);
+        const date = el('span', 'date');
+        date.append(el('span', undefined, dateOf(report.createdAt).split(' ')[0] ?? '—'));
+        date.append(el('span', undefined, dateOf(report.createdAt).split(' ')[1] ?? ''));
+        const ret = el('span', 'ret', pct(report.metrics['totalReturnPct'] ?? 0));
+        if ((report.metrics['totalReturnPct'] ?? 0) < 0) ret.classList.add('down');
+        const dd = el('span', 'dd', `-${Math.abs(report.metrics['maxDrawdownPct'] ?? 0).toFixed(2)}%`);
+        const trades = el('span', 'trades', `${report.metrics['trades'] ?? 0} 笔`);
+        row.append(date, ret, dd, trades, el('span', 'go', '›'));
+        body.append(row);
+      }
+    }
+    section.append(head, body);
+    return section;
+  }
+
+  function renderLog(): HTMLElement {
+    const wrap = el('div', 'dsh-invest-pine-scroll');
+    const list = el('div', 'dsh-invest-pine-log');
+    if (logs.length === 0) {
+      list.append(el('div', 'dsh-invest-pine-empty', t('运行一次后会在这里看到日志', 'Logs appear after a run')));
+    } else {
+      for (const entry of logs.slice().reverse()) {
+        const row = el('div', `dsh-invest-pine-log-row${entry.level === 'error' ? ' is-error' : entry.level === 'warn' ? ' is-warn' : ''}`);
+        row.append(el('span', 'time', entry.at), el('span', 'src', entry.source), el('span', 'text', entry.text));
+        list.append(row);
+      }
+    }
+    wrap.append(list);
+    return wrap;
+  }
+
+  function renderErrors(): HTMLElement {
+    const wrap = el('div', 'dsh-invest-pine-scroll');
+    const list = el('div', 'dsh-invest-pine-diag');
+    if (diagnostics.length === 0 && runError === undefined) {
+      list.append(el('div', 'dsh-invest-pine-empty', t('没有诊断', 'No diagnostics')));
+    }
+    for (const diagnostic of diagnostics) {
+      const row = el('div', 'dsh-invest-pine-diag-row');
+      const head = el('div', 'head');
+      if (diagnostic.line !== undefined) {
+        const jump = el('button', 'line', `行 ${diagnostic.line}`);
+        jump.type = 'button';
+        jump.dataset.pp = 'jump';
+        jump.dataset.line = String(diagnostic.line);
+        head.append(jump);
+      } else {
+        head.append(el('span', 'line', '脚本'));
+      }
+      head.append(el('span', undefined, diagnostic.message));
+      row.append(head);
+      list.append(row);
+    }
+    if (runError !== undefined) {
+      const row = el('div', 'dsh-invest-pine-diag-row');
+      row.append(el('div', 'msg', runError));
+      list.append(row);
+    }
+    wrap.append(list);
+    return wrap;
+  }
+
+  function renderResult(): HTMLElement {
+    const wrap = el('div', 'dsh-invest-pine-result');
+    wrap.dataset.testid = 'pine-result';
+    const top = el('div', 'dsh-invest-pine-result-top');
+    const back = el('button', 'dsh-invest-pine-back');
+    back.type = 'button';
+    back.dataset.pp = 'back';
+    back.innerHTML = `${ICON.back}<span>${t('返回', 'Back')}</span>`;
+    const tab = activeTab();
+    const report = reports.find((item) => item.name === resultRunId);
+    const title = tab?.title ?? report?.name ?? t('回测结果', 'Backtest');
+    top.append(back, el('span', 'dsh-invest-pine-result-title', title));
+    if (resultDetail !== undefined) {
+      top.append(el('span', 'dsh-invest-pine-result-meta', `${resultDetail.mode} · ${resultDetail.trades.length} 笔`));
+    }
+    const tabs = el('div', 'dsh-invest-pine-result-tabs');
+    for (const [id, zh, en] of [
+      ['overview', '概览', 'Overview'],
+      ['performance', '表现', 'Performance'],
+      ['trades', '成交', 'Trades'],
+      ['settings', '设置', 'Settings'],
+    ] as const) {
+      const button = el('button', 'dsh-invest-pine-rtab', t(zh, en));
+      button.type = 'button';
+      button.dataset.pp = 'result-tab';
+      button.dataset.tab = id;
+      button.classList.toggle('is-active', resultTab === id);
+      tabs.append(button);
+    }
+    const scroll = el('div', 'dsh-invest-pine-result-scroll');
+    if (resultLoading) {
+      scroll.append(el('div', 'dsh-invest-pine-loading', t('正在读取明细…', 'Loading details…')));
+    } else if (resultError !== undefined) {
+      scroll.append(el('div', 'dsh-invest-pine-error-text', resultError));
+    } else if (resultDetail !== undefined) {
+      if (resultTab === 'overview') scroll.append(resultOverview(resultDetail));
+      else if (resultTab === 'performance') scroll.append(resultPerformance(resultDetail));
+      else if (resultTab === 'trades') scroll.append(resultTrades(resultDetail));
+      else scroll.append(resultSettings(resultDetail));
+    }
+    wrap.append(top, tabs, scroll);
+    return wrap;
+  }
+
+  function statsHtml(detail: PineRunDetail): HTMLElement {
+    const stats = statsOf(detail);
+    const grid = el('div', 'dsh-invest-pine-stats');
+    const items: Array<[string, string, string]> = [
+      [t('净收益', 'Net profit'), money(stats.netProfit), stats.netProfit >= 0 ? 'up' : 'down'],
+      [t('收益率', 'Return'), pct(stats.returnPct), stats.returnPct >= 0 ? 'up' : 'down'],
+      [t('最大回撤', 'Max DD'), `${stats.maxDrawdownPct.toFixed(2)}%`, 'down'],
+      [t('夏普', 'Sharpe'), stats.sharpe.toFixed(2), ''],
+      [t('胜率', 'Win rate'), `${stats.winRate.toFixed(1)}%`, ''],
+      [t('盈亏比', 'Profit factor'), Number.isFinite(stats.profitFactor) ? stats.profitFactor.toFixed(2) : '∞', ''],
+      [t('交易', 'Trades'), String(stats.trades), ''],
+      [t('平均持仓', 'Avg hold'), `${stats.avgHoldingDays.toFixed(1)}d`, ''],
+    ];
+    for (const [key, value, cls] of items) {
+      const cell = el('div', 'dsh-invest-pine-stat');
+      cell.append(el('div', 'k', key));
+      const v = el('div', `v ${cls}`.trim(), value);
+      cell.append(v);
+      grid.append(cell);
+    }
+    return grid;
+  }
+
+  function chartOf(series: readonly { time: number; value: number }[], height: number, mode: 'line' | 'area' | 'dd' = 'line'): string {
+    if (series.length < 2) return '<div class="dsh-invest-pine-empty">—</div>';
+    const width = 300;
+    const min = Math.min(...series.map((point) => point.value));
+    const max = Math.max(...series.map((point) => point.value));
+    const span = max - min || 1;
+    const x = (index: number): number => (index / (series.length - 1)) * width;
+    const y = (value: number): number => height - 4 - ((value - min) / span) * (height - 8);
+    const points = series.map((point, index) => `${x(index).toFixed(1)},${y(point.value).toFixed(1)}`).join(' ');
+    const area = `0,${height} ${points} ${width},${height}`;
+    const zeroY = mode === 'dd' ? y(0) : height;
+    const cls = mode === 'dd' ? 'dsh-invest-pine-chart dd' : 'dsh-invest-pine-chart';
+    return `<svg class="${cls}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+      ${mode === 'area' ? `<polygon points="${area}" fill="var(--dsh-pine-accent)" opacity=".12"/>` : ''}
+      ${mode === 'dd' ? `<polygon points="0,${zeroY} ${points} ${width},${zeroY}" fill="var(--dsh-pine-down)" opacity=".14"/>` : ''}
+      <polyline points="${points}" fill="none" stroke="${mode === 'dd' ? 'var(--dsh-pine-down)' : 'var(--dsh-pine-accent)'}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+    </svg>`;
+  }
+
+  function resultOverview(detail: PineRunDetail): HTMLElement {
+    const wrap = el('div');
+    wrap.append(statsHtml(detail));
+    const equity = el('div', 'dsh-invest-pine-card');
+    const equityHead = el('div', 'dsh-invest-pine-card-head');
+    equityHead.append(el('span', 't', t('净值曲线', 'Equity')));
+    equityHead.append(el('span', 's', money(detail.equity.at(-1)?.value ?? 0)));
+    equity.innerHTML = chartOf(detail.equity, 112, 'area');
+    equity.prepend(equityHead);
+    wrap.append(equity);
+    const dd = el('div', 'dsh-invest-pine-card');
+    const ddHead = el('div', 'dsh-invest-pine-card-head');
+    ddHead.append(el('span', 't', t('回撤', 'Drawdown')));
+    ddHead.append(el('span', 's', `${statsOf(detail).maxDrawdownPct.toFixed(2)}%`));
+    dd.innerHTML = chartOf(drawdownSeries(detail), 72, 'dd');
+    dd.prepend(ddHead);
+    wrap.append(dd);
+    const months = monthlyReturns(detail);
+    if (months.length > 0) {
+      const card = el('div', 'dsh-invest-pine-card');
+      const head = el('div', 'dsh-invest-pine-card-head');
+      head.append(el('span', 't', t('月度收益', 'Monthly')));
+      head.append(el('span', 's', String(months.length)));
+      const heat = el('div', 'dsh-invest-pine-heatmap');
+      const maxAbs = Math.max(...months.map((month) => Math.abs(month.value)), 1);
+      for (const month of months) {
+        const cell = el('div', 'dsh-invest-pine-heat');
+        const intensity = Math.min(1, Math.abs(month.value) / maxAbs);
+        cell.style.background = month.value >= 0
+          ? `color-mix(in srgb, var(--dsh-pine-up) ${Math.round(intensity * 20)}%, var(--dsh-pine-bg))`
+          : `color-mix(in srgb, var(--dsh-pine-down) ${Math.round(intensity * 20)}%, var(--dsh-pine-bg))`;
+        cell.append(el('span', 'm', month.label.slice(5)));
+        cell.append(document.createTextNode(pct(month.value)));
+        heat.append(cell);
+      }
+      card.append(head, heat);
+      wrap.append(card);
+    }
+    const ls = longShortOf(detail);
+    const lsCard = el('div', 'dsh-invest-pine-card');
+    const lsHead = el('div', 'dsh-invest-pine-card-head');
+    lsHead.append(el('span', 't', t('多空分析', 'Long / short')));
+    lsHead.append(el('span', 's', `${ls.long} / ${ls.short}`));
+    const lsBody = el('div', 'dsh-invest-pine-settings');
+    const longRow = el('div', 'row');
+    longRow.append(el('span', 'k', t('多', 'Long')), el('span', 'v', `${ls.long} 笔 · ${ls.long === 0 ? 0 : ((ls.longWins / ls.long) * 100).toFixed(0)}%`));
+    const shortRow = el('div', 'row');
+    shortRow.append(el('span', 'k', t('空', 'Short')), el('span', 'v', `${ls.short} 笔 · ${ls.short === 0 ? 0 : ((ls.shortWins / ls.short) * 100).toFixed(0)}%`));
+    lsBody.append(longRow, shortRow);
+    lsCard.append(lsHead, lsBody);
+    wrap.append(lsCard);
+    const buckets = pnlBuckets(detail);
+    if (buckets.length > 0) {
+      const card = el('div', 'dsh-invest-pine-card');
+      const head = el('div', 'dsh-invest-pine-card-head');
+      head.append(el('span', 't', t('单笔盈亏分布', 'P&L distribution')));
+      head.append(el('span', 's', `${detail.trades.length} 笔`));
+      const bars = el('div', 'dsh-invest-pine-bars');
+      const max = Math.max(...buckets.map((bucket) => bucket.count), 1);
+      for (const bucket of buckets) {
+        const bar = el('div', 'dsh-invest-pine-bar');
+        const fill = el('div', 'bar');
+        fill.style.height = `${Math.max(3, (bucket.count / max) * 38)}px`;
+        fill.style.background = bucket.label.includes('亏') ? 'var(--dsh-pine-down)' : 'var(--dsh-pine-up)';
+        bar.append(el('span', 'n', String(bucket.count)), fill, el('span', 'l', bucket.label));
+        bars.append(bar);
+      }
+      card.append(head, bars);
+      wrap.append(card);
+    }
+    const bw = bestWorstOf(detail);
+    if (bw.best.length > 0) {
+      const card = el('div', 'dsh-invest-pine-card');
+      const head = el('div', 'dsh-invest-pine-card-head');
+      head.append(el('span', 't', t('最佳 / 最差交易', 'Best / worst')));
+      const list = el('div', 'dsh-invest-pine-settings');
+      for (const row of [...bw.best, ...bw.worst]) {
+        const item = el('div', 'row');
+        item.append(el('span', 'k', `${row.side === 'long' ? '多' : '空'} ${dateOf(row.entryTime).slice(0, 5)}`));
+        const value = el('span', `v ${row.pnl >= 0 ? 'up' : 'down'}`, money(row.pnl));
+        item.append(value);
+        list.append(item);
+      }
+      card.append(head, list);
+      wrap.append(card);
+    }
+    return wrap;
+  }
+
+  function resultPerformance(detail: PineRunDetail): HTMLElement {
+    const wrap = el('div');
+    wrap.append(statsHtml(detail));
+    const equity = el('div', 'dsh-invest-pine-card');
+    const head = el('div', 'dsh-invest-pine-card-head');
+    head.append(el('span', 't', t('净值曲线', 'Equity')));
+    head.append(el('span', 's', money(detail.equity.at(-1)?.value ?? 0)));
+    equity.innerHTML = chartOf(detail.equity, 170, 'area');
+    equity.prepend(head);
+    wrap.append(equity);
+    const dd = el('div', 'dsh-invest-pine-card');
+    const ddHead = el('div', 'dsh-invest-pine-card-head');
+    ddHead.append(el('span', 't', t('回撤', 'Drawdown')));
+    dd.innerHTML = chartOf(drawdownSeries(detail), 72, 'dd');
+    dd.prepend(ddHead);
+    wrap.append(dd);
+    const months = monthlyReturns(detail);
+    if (months.length > 0) {
+      const card = el('div', 'dsh-invest-pine-card');
+      const mHead = el('div', 'dsh-invest-pine-card-head');
+      mHead.append(el('span', 't', t('月度收益明细', 'Monthly detail')));
+      const table = el('table', 'dsh-invest-pine-trade');
+      const thead = el('thead');
+      const tr = el('tr');
+      for (const label of [t('月份', 'Month'), t('收益', 'Return')]) tr.append(el('th', undefined, label));
+      thead.append(tr);
+      const tbody = el('tbody');
+      for (const month of months) {
+        const row = el('tr');
+        row.append(el('td', undefined, month.label), el('td', month.value >= 0 ? 'up' : 'down', pct(month.value)));
+        tbody.append(row);
+      }
+      table.append(thead, tbody);
+      card.append(mHead, table);
+      wrap.append(card);
+    }
+    return wrap;
+  }
+
+  function tradeTable(rows: readonly PineTradeRow[]): HTMLElement {
+    const wrap = el('div');
+    wrap.style.overflowX = 'auto';
+    const table = el('table', 'dsh-invest-pine-trade');
+    const thead = el('thead');
+    const header = el('tr');
+    for (const label of ['#', t('方向', 'Side'), t('进场', 'Entry'), t('出场', 'Exit'), t('数量', 'Qty'), t('盈亏', 'P&L'), t('持仓', 'Hold')]) {
+      header.append(el('th', undefined, label));
+    }
+    thead.append(header);
+    const tbody = el('tbody');
+    for (const row of rows) {
+      const tr = el('tr');
+      tr.append(el('td', undefined, String(row.index)));
+      tr.append(el('td', undefined, row.side === 'long' ? t('多', 'Long') : t('空', 'Short')));
+      tr.append(el('td', undefined, dateOf(row.entryTime).slice(0, 10)));
+      tr.append(el('td', undefined, dateOf(row.exitTime).slice(0, 10)));
+      tr.append(el('td', undefined, String(row.qty)));
+      tr.append(el('td', row.pnl >= 0 ? 'up' : 'down', money(row.pnl)));
+      tr.append(el('td', undefined, `${row.holdingDays.toFixed(1)}d`));
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    wrap.append(table);
+    return wrap;
+  }
+
+  function resultTrades(detail: PineRunDetail): HTMLElement {
+    const wrap = el('div');
+    const card = el('div', 'dsh-invest-pine-card');
+    const head = el('div', 'dsh-invest-pine-card-head');
+    head.append(el('span', 't', t('成交明细', 'Trades')));
+    head.append(el('span', 's', String(detail.trades.length)));
+    card.append(head, tradeTable(tradeRows(detail)));
+    wrap.append(card);
+    return wrap;
+  }
+
+  function resultSettings(detail: PineRunDetail): HTMLElement {
+    const wrap = el('div');
+    const card = el('div', 'dsh-invest-pine-card');
+    const head = el('div', 'dsh-invest-pine-card-head');
+    head.append(el('span', 't', t('运行设置', 'Run settings')));
+    const body = el('div', 'dsh-invest-pine-settings');
+    const rows: Array<[string, string]> = [
+      [t('脚本', 'Script'), activeTab()?.title ?? '—'],
+      [t('模式', 'Mode'), detail.mode],
+      [t('初始资金', 'Initial cash'), money(detail.initialCash)],
+      [t('区间', 'Range'), `${dateOf(detail.from)} — ${dateOf(detail.to)}`],
+      [t('成交', 'Trades'), String(detail.trades.length)],
+      [t('引擎', 'Engine'), 'pinets 0.13'],
+    ];
+    for (const [key, value] of rows) {
+      const row = el('div', 'row');
+      row.append(el('span', 'k', key), el('span', 'v', value));
+      body.append(row);
+    }
+    card.append(head, body);
+    wrap.append(card);
+    if (detail.inputs !== undefined) {
+      const inputCard = el('div', 'dsh-invest-pine-card');
+      const inputHead = el('div', 'dsh-invest-pine-card-head');
+      inputHead.append(el('span', 't', t('输入快照', 'Input snapshot')));
+      const inputBody = el('div', 'dsh-invest-pine-settings');
+      for (const [key, value] of Object.entries(detail.inputs)) {
+        const row = el('div', 'row');
+        row.append(el('span', 'k', key), el('span', 'v', String(value)));
+        inputBody.append(row);
+      }
+      inputCard.append(inputHead, inputBody);
+      wrap.append(inputCard);
+    }
+    return wrap;
+  }
+
+  function appendLog(level: LogEntry['level'], source: string, text: string): void {
+    logs.push({ at: nowLabel(), level, source, text });
+    if (logs.length > 200) logs.shift();
+  }
+
+  async function run(): Promise<void> {
+    const tab = activeTab();
+    if (tab === undefined || runPhase === 'running' || runPhase === 'applying' || runPhase === 'committing' || runPhase === 'preparing') return;
+    const source = tab.source.trim();
+    if (source === '') return;
+    if (diagnostics.length > 0) {
+      panelState.drawer.tab = 'error';
+      panelState.drawer.open = true;
+      renderDrawer();
+      return;
+    }
+    if (schema.length === 0) {
+      await prepareActive();
+    }
+    const studyId = tab.studyId ?? `s_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`;
+    staged = undefined;
+    runError = undefined;
+    resultRunId = undefined;
+    resultDetail = undefined;
+    panelState.drawer.tab = 'run';
+    panelState.drawer.open = true;
+    runPhase = 'running';
+    runStarted = performance.now();
+    runElapsed = 0;
+    appendLog('info', t('引擎', 'Engine'), t('开始运行', 'Run started'));
+    renderAll();
+    runTimer = setInterval(() => {
+      runElapsed = (performance.now() - runStarted) / 1000;
+      renderStatus();
+    }, 120);
+    try {
+      const isStrategy = /(^|\n)[ \t]*strategy\s*\(/.test(source);
+      if (!isStrategy) {
+        runPhase = 'applying';
+        renderAll();
+        await host.applyStudy({
+          id: studyId,
+          language: 'pine',
+          visible: true,
+          title: tab.title ?? declaredName(source) ?? 'Pine',
+          source,
+          inputs: tab.inputs,
+        });
+        tab.studyId = studyId;
+        tab.updatedAt = Date.now();
+        const applied = await host.snapshot();
+        snapshotStudies = applied.studies;
+        runPhase = 'done';
+        lastRunSource = source;
+        appendLog('info', t('引擎', 'Engine'), t('指标已应用到图表', 'Indicator applied to chart'));
+        scheduleSave();
+        renderAll();
+        return;
+      }
+      const result = await host.stageRun({
+        study: studyId,
+        source,
+        inputs: tab.inputs,
+      });
+      staged = result;
+      if (result.warnings !== undefined) {
+        for (const warning of result.warnings) appendLog('warn', t('脚本', 'Script'), warning.message);
+      }
+      runPhase = 'applying';
+      renderAll();
+      await host.applyStudy({
+        id: studyId,
+        language: 'pine',
+        visible: true,
+        title: tab.title ?? declaredName(source) ?? 'Pine',
+        source,
+        inputs: tab.inputs,
+      });
+      tab.studyId = studyId;
+      tab.updatedAt = Date.now();
+      const applied = await host.snapshot();
+      snapshotStudies = applied.studies;
+      scheduleSave();
+      runPhase = 'committing';
+      renderAll();
+      await host.commitRun(result.name);
+      tab.studyId = studyId;
+      tab.updatedAt = Date.now();
+      reports = [...await host.listReports(studyId)];
+      const fresh = await host.snapshot();
+      snapshotStudies = fresh.studies;
+      runPhase = 'done';
+      lastRunSource = source;
+      appendLog('info', t('引擎', 'Engine'), t(`完成 · ${result.metrics['trades'] ?? 0} 笔成交`, `Done · ${result.metrics['trades'] ?? 0} trades`));
+      scheduleSave();
+      renderAll();
+    } catch (error) {
+      runPhase = 'error';
+      runError = error instanceof Error ? error.message : String(error);
+      appendLog('error', t('引擎', 'Engine'), runError);
+      panelState.drawer.tab = 'error';
+      panelState.drawer.open = true;
+      renderAll();
+    } finally {
+      if (runTimer !== undefined) clearInterval(runTimer);
+      runTimer = undefined;
+      runElapsed = (performance.now() - runStarted) / 1000;
+      renderAll();
+    }
+  }
+
+  async function openResult(name: string): Promise<void> {
+    resultRunId = name;
+    resultTab = 'overview';
+    resultDetail = undefined;
+    resultError = undefined;
+    resultLoading = true;
+    panelState.drawer.tab = 'run';
+    panelState.drawer.open = true;
+    renderDrawer();
+    try {
+      resultDetail = await host.readRun(name);
+    } catch (error) {
+      resultError = error instanceof Error ? error.message : String(error);
+    } finally {
+      resultLoading = false;
+      renderDrawer();
+    }
+  }
+
+  function backToRun(): void {
+    resultRunId = undefined;
+    resultDetail = undefined;
+    resultError = undefined;
+    renderDrawer();
+  }
+
+  function selectTab(id: string): void {
+    if (id === activeId) return;
+    const next = tabs.find((tab) => tab.id === id);
+    if (next === undefined) return;
+    activeId = id;
+    resultRunId = undefined;
+    resultDetail = undefined;
+    runError = undefined;
+    schema = [];
+    diagnostics = [];
+    loadSource(next);
+    renderTabs();
+    renderDrawer();
+    schedulePrepare(0);
+    scheduleSave();
+  }
+
+  function newTab(): void {
+    const tab: PineTab = {
+      id: `draft_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`,
+      source: DEFAULT_PINE,
+      inputs: {},
+      updatedAt: Date.now(),
+    };
+    tabs = [...tabs, tab];
+    activeId = tab.id;
+    loadSource(tab);
+    renderAll();
+    schedulePrepare(0);
+    scheduleSave();
+    editor.focus();
+  }
+
+  function closeTab(id: string): void {
+    const index = tabs.findIndex((tab) => tab.id === id);
+    if (index < 0) return;
+    const tab = tabs[index] as PineTab;
+    if (isDirty(tab) && tab.source.trim() !== DEFAULT_PINE.trim()) {
+      if (!window.confirm(t('关闭后不会保留这段修改，继续？', 'Close and discard these edits?'))) return;
+    }
+    tabs = tabs.filter((item) => item.id !== id);
+    if (tabs.length === 0) {
+      const fresh: PineTab = { id: `draft_${Date.now().toString(36)}`, source: DEFAULT_PINE, inputs: {}, updatedAt: Date.now() };
+      tabs = [fresh];
+      activeId = fresh.id;
+      loadSource(fresh);
+    } else if (activeId === id) {
+      activeId = tabs[Math.min(index, tabs.length - 1)]!.id;
+      loadSource(tabs.find((item) => item.id === activeId)!);
+    }
+    renderAll();
+    schedulePrepare(0);
+    scheduleSave();
+  }
+
+  function savePanelLater(): void {
+    if (saveTimer !== undefined) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { void savePanel(); }, 500);
+  }
+
+  async function savePanel(): Promise<void> {
+    if (disposed) return;
+    const state: PinePanelState = {
+      tabs: tabs.map((tab) => ({ ...tab, inputs: { ...tab.inputs } })),
+      ...(activeId === '' ? {} : { activeId }),
+      drawer: { ...panelState.drawer },
+    };
+    try {
+      await host.savePanel(state);
+    } catch {
+      // 面板状态只是界面偏好;保存失败不阻塞编辑。
+    }
+  }
+
+  function scheduleSave(): void {
+    savePanelLater();
+  }
+
+  function saveThemeHeight(): void {
+    root.style.setProperty('--dsh-pine-drawer-h', `${panelState.drawer.height}px`);
+  }
+
+  function maxDrawerHeight(): number {
+    const panelHeight = body.clientHeight > 0 ? body.clientHeight - 16 : root.clientHeight;
+    const available = panelHeight - 40 - 25 - 7 - 108;
+    return Math.max(160, Math.min(560, available));
+  }
+
+  function fitDrawer(): void {
+    const next = Math.min(panelState.drawer.height, maxDrawerHeight());
+    if (next !== panelState.drawer.height) {
+      panelState.drawer.height = next;
+      saveThemeHeight();
+    }
+  }
+
+  function syncFromSnapshot(snapshot: Awaited<ReturnType<PinePanelHost['snapshot']>>): void {
+    snapshotStudies = snapshot.studies;
+    const stored = snapshot.panel.tabs;
+    const next: PineTab[] = stored.map((tab) => ({ ...tab, inputs: { ...tab.inputs } }));
+    const referenced = new Set(next.map((tab) => tab.studyId).filter((id): id is string => id !== undefined));
+    for (const study of snapshot.studies) {
+      if (typeof study.source !== 'string' || study.source === '') continue;
+      if (referenced.has(study.id)) continue;
+      next.push({
+        id: `study_${study.id}`,
+        studyId: study.id,
+        source: study.source,
+        inputs: cloneInputs(study.inputs),
+        title: study.title,
+        updatedAt: Date.now(),
+      });
+    }
+    for (const tab of next) {
+      if (tab.studyId !== undefined && !snapshot.studies.some((study) => study.id === tab.studyId)) {
+        delete tab.studyId;
+      }
+    }
+    if (next.length === 0) {
+      next.push({ id: `draft_${Date.now().toString(36)}`, source: snapshot.panel.tabs[0]?.source ?? DEFAULT_PINE, inputs: {}, updatedAt: Date.now() });
+    }
+    tabs = next;
+    activeId = snapshot.panel.activeId !== undefined && next.some((tab) => tab.id === snapshot.panel.activeId)
+      ? snapshot.panel.activeId
+      : next[0]!.id;
+    panelState.drawer = { ...snapshot.panel.drawer };
+    reports = [...snapshot.reports];
+  }
+
+  function bindEvents(): void {
+    root.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      const action = target.closest<HTMLElement>('[data-pp]')?.dataset.pp;
+      if (action === undefined) return;
+      const element = target.closest<HTMLElement>('[data-pp]')!;
+      if (action === 'tab') selectTab(element.dataset.id ?? '');
+      else if (action === 'close') { event.stopPropagation(); closeTab(element.dataset.id ?? ''); }
+      else if (action === 'new') newTab();
+      else if (action === 'run') void run();
+      else if (action === 'toggle-drawer') {
+        panelState.drawer.open = !panelState.drawer.open;
+        renderDrawer();
+        scheduleSave();
+      } else if (action === 'drawer-tab') {
+        panelState.drawer.tab = (element.dataset.tab as PinePanelState['drawer']['tab']) ?? 'run';
+        panelState.drawer.open = true;
+        resultRunId = panelState.drawer.tab === 'run' ? resultRunId : undefined;
+        renderDrawer();
+        scheduleSave();
+      } else if (action === 'open-result') void openResult(element.dataset.name ?? '');
+      else if (action === 'back') backToRun();
+      else if (action === 'result-tab') {
+        resultTab = element.dataset.tab ?? 'overview';
+        renderDrawer();
+      } else if (action === 'jump') {
+        const line = Number(element.dataset.line);
+        if (Number.isFinite(line)) {
+          const docLine = editor.state.doc.line(Math.min(Math.max(1, line), editor.state.doc.lines));
+          editor.dispatch({ selection: { anchor: docLine.from }, scrollIntoView: true });
+          editor.focus();
+        }
+      }
+    });
+    const onResizeStart = (event: PointerEvent): void => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const startY = event.clientY;
+      const startHeight = panelState.drawer.height;
+      const max = maxDrawerHeight();
+      const onMove = (move: PointerEvent): void => {
+        panelState.drawer.height = Math.min(max, Math.max(240, startHeight - (move.clientY - startY)));
+        saveThemeHeight();
+      };
+      const onUp = (): void => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        scheduleSave();
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+    resizer.addEventListener('pointerdown', onResizeStart);
+    const onSource = (event: Event): void => {
+      const detail = (event as CustomEvent<{ id?: unknown; source?: unknown }>).detail;
+      if (typeof detail?.id !== 'string') return;
+      const existing = tabs.find((tab) => tab.studyId === detail.id);
+      if (existing !== undefined) {
+        selectTab(existing.id);
+        return;
+      }
+      const study = snapshotStudies.find((item) => item.id === detail.id);
+      const tab: PineTab = {
+        id: `study_${detail.id}`,
+        studyId: detail.id,
+        source: typeof detail.source === 'string' ? detail.source : study?.source ?? DEFAULT_PINE,
+        inputs: cloneInputs(study?.inputs),
+        title: study?.title,
+        updatedAt: Date.now(),
+      };
+      tabs = [...tabs, tab];
+      activeId = tab.id;
+      loadSource(tab);
+      renderAll();
+      schedulePrepare(0);
+      scheduleSave();
+    };
+    deps.ctx.host.addEventListener(SOURCE_EVENT, onSource);
+    root.addEventListener('wheel', (event) => {
+      if (event.ctrlKey || event.metaKey) event.stopPropagation();
+    }, { passive: true });
+    cleanupSource = () => deps.ctx.host.removeEventListener(SOURCE_EVENT, onSource);
+  }
+
+  let cleanupSource: (() => void) | undefined;
+
+  void (async () => {
+    try {
+      const snapshot = await host.snapshot();
+      syncFromSnapshot(snapshot);
+      loadSource(tabs.find((tab) => tab.id === activeId)!);
+      bindEvents();
+      renderAll();
+      requestAnimationFrame(fitDrawer);
+      window.setTimeout(fitDrawer, 250);
+      schedulePrepare(0);
+    } catch (error) {
+      root.append(el('div', 'dsh-invest-pine-error-text', error instanceof Error ? error.message : String(error)));
+    }
+  })();
+
+  return {
+    onChart() {
+      if (disposed) return;
+      void (async () => {
+        try {
+          const snapshot = await host.snapshot();
+          syncFromSnapshot(snapshot);
+          loadSource(tabs.find((tab) => tab.id === activeId)!);
+          renderAll();
+          schedulePrepare(0);
+        } catch { /* 切图时文档可能还没就绪 */ }
+      })();
+    },
+    onOpen() {
+      editor.focus();
+    },
+    destroy() {
+      disposed = true;
+      if (prepareTimer !== undefined) clearTimeout(prepareTimer);
+      if (saveTimer !== undefined) clearTimeout(saveTimer);
+      if (runTimer !== undefined) clearInterval(runTimer);
+      cleanupSource?.();
+      sizeObserver.disconnect();
+      void savePanel();
+      editor.destroy();
+      root.remove();
+    },
+  };
+}

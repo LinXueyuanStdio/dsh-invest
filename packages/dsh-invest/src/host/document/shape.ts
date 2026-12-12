@@ -222,6 +222,12 @@ function parseReport(raw: unknown, path: string): Checked<Report> {
   if (!id.ok) return id;
   const name = optionalText(value.name, `${path}.name`);
   if (!name.ok) return name;
+  let studyId: string | undefined;
+  if (value.studyId !== undefined) {
+    const checked = optionalText(value.studyId, `${path}.studyId`);
+    if (!checked.ok) return checked;
+    studyId = checked.value;
+  }
   const scriptHash = requiredText(value.scriptHash, `${path}.scriptHash`);
   if (!scriptHash.ok) return scriptHash;
   const source = parseReportSource(value.source, `${path}.source`);
@@ -251,6 +257,7 @@ function parseReport(raw: unknown, path: string): Checked<Report> {
       ...value,
       id: id.value,
       name: name.value,
+      ...(studyId === undefined ? {} : { studyId }),
       scriptHash: scriptHash.value,
       source: source.value,
       metrics,

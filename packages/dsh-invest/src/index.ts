@@ -75,7 +75,7 @@ import {
 } from './host/actions/catalog.ts';
 import { hostsDir, removeOwnEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
-import { readChartBacktest, runChartBacktest } from './host/backtest/route.ts';
+import { commitChartBacktest, readChartBacktest, runChartBacktest } from './host/backtest/route.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from './host/backtest/engines.ts';
 import { acquireSharedChannel } from './host/channel/shared.ts';
 import {
@@ -2628,10 +2628,11 @@ export function createInvestHandler(
        * `backtest/<run>` 目录,再交给 `backtest.run` 的同一个执行体;详情路由
        * 按运行名读 `result.json`。两条都只读图文档与行情,不碰会话。
        */
-      const backtestMatch = /^\/charts\/([^/]+)\/backtests(?:\/([^/]+))?$/.exec(route);
+      const backtestMatch = /^\/charts\/([^/]+)\/backtests(?:\/([^/]+))?(?:\/(commit))?$/.exec(route);
       if (backtestMatch !== null) {
         let slug: string;
         let run: string | undefined;
+        const action = backtestMatch[3];
         try {
           slug = decodeURIComponent(backtestMatch[1] ?? '');
           run = backtestMatch[2] === undefined ? undefined : decodeURIComponent(backtestMatch[2]);
@@ -2655,6 +2656,28 @@ export function createInvestHandler(
           workspace: () => workspaceOf(sessionHintOf(req)),
           backtest: backtestOf,
         };
+        if (action === 'commit') {
+          if (run === undefined) {
+            sendError(res, route, 400, 'bad-args', 'commit 缺少运行名。');
+            return;
+          }
+          if (method !== 'POST') {
+            sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+            return;
+          }
+          const payload = await readJsonPayload(req, res, readBody(req));
+          if (!payload.ok) return;
+          const body = typeof payload.payload === 'object' && payload.payload !== null && !Array.isArray(payload.payload)
+            ? payload.payload as Record<string, unknown>
+            : {};
+          try {
+            const reply = await commitChartBacktest(deps, slug, run, { studyId: body['studyId'] });
+            sendJson(res, reply.status, reply.body);
+          } catch (error) {
+            sendError(res, route, 500, 'internal-error', `记录没有完成:${describeError(error)}`);
+          }
+          return;
+        }
         if (run === undefined) {
           if (method !== 'POST') {
             sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
@@ -2668,6 +2691,9 @@ export function createInvestHandler(
           try {
             const reply = await runChartBacktest(deps, slug, {
               study: body['study'],
+              stage: body['stage'],
+              source: body['source'],
+              inputs: body['inputs'],
               from: body['from'],
               to: body['to'],
             });

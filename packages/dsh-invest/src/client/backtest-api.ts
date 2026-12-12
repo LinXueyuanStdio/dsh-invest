@@ -34,7 +34,16 @@ export interface ChartBacktestRun {
   readonly resultPath: string;
   readonly reportAppended: boolean;
   readonly chart?: string;
+  readonly studyId?: string;
+  readonly staged?: boolean;
+  readonly warnings?: readonly ChartBacktestWarning[];
   readonly warning?: string;
+}
+
+/** 一次暂存回测的告警。 */
+export interface ChartBacktestWarning {
+  readonly message: string;
+  readonly line?: number;
 }
 
 /** 净值曲线上的一个点。 */
@@ -62,6 +71,10 @@ export interface ChartBacktestDetail {
   readonly metrics: ChartBacktestMetrics;
   readonly equity: readonly ChartBacktestEquityPoint[];
   readonly trades: readonly ChartBacktestTrade[];
+  readonly studyId?: string;
+  readonly inputs?: Readonly<Record<string, unknown>>;
+  readonly from?: number;
+  readonly to?: number;
 }
 
 /** 运行入参。 */
@@ -70,12 +83,23 @@ export interface RunChartBacktestInput {
   readonly study: string;
   readonly from?: number;
   readonly to?: number;
+  readonly stage?: boolean;
+  readonly source?: string;
+  readonly inputs?: Readonly<Record<string, unknown>>;
+}
+
+/** 一次 commit 的返回。 */
+export interface ChartBacktestCommit {
+  readonly reportAppended: boolean;
+  readonly chart?: string;
+  readonly warning?: string;
 }
 
 /** 回测客户端。 */
 export interface BacktestClient {
   run(input: RunChartBacktestInput): Promise<ChartBacktestRun>;
   read(slug: string, run: string): Promise<ChartBacktestDetail>;
+  commit(slug: string, run: string, studyId?: string): Promise<ChartBacktestCommit>;
 }
 
 /** 依赖面。 */
@@ -172,6 +196,24 @@ function tradesOf(value: unknown): ChartBacktestTrade[] {
   return trades;
 }
 
+/** 告警投影;非对象条目直接丢掉。 */
+function warningsOf(value: unknown): ChartBacktestWarning[] {
+  if (!Array.isArray(value)) return [];
+  const out: ChartBacktestWarning[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record['message'] !== 'string') continue;
+    out.push({
+      message: record['message'],
+      ...(typeof record['line'] === 'number' && Number.isFinite(record['line'])
+        ? { line: record['line'] }
+        : {}),
+    });
+  }
+  return out;
+}
+
 /**
  * 造一个回测客户端。
  * @param options - 依赖面。
@@ -195,6 +237,9 @@ export function createBacktestApi(options: BacktestApiOptions = {}): BacktestCli
             study: input.study,
             ...(input.from === undefined ? {} : { from: input.from }),
             ...(input.to === undefined ? {} : { to: input.to }),
+            ...(input.stage === undefined ? {} : { stage: input.stage }),
+            ...(input.source === undefined ? {} : { source: input.source }),
+            ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
           }),
         },
         timeoutMs,
@@ -207,6 +252,9 @@ export function createBacktestApi(options: BacktestApiOptions = {}): BacktestCli
         resultPath: typeof body['resultPath'] === 'string' ? body['resultPath'] : '',
         reportAppended: body['reportAppended'] === true,
         ...(typeof body['chart'] === 'string' ? { chart: body['chart'] } : {}),
+        ...(typeof body['studyId'] === 'string' ? { studyId: body['studyId'] } : {}),
+        ...(body['staged'] === true ? { staged: true } : {}),
+        ...(Array.isArray(body['warnings']) ? { warnings: warningsOf(body['warnings']) } : {}),
         ...(typeof body['warning'] === 'string' ? { warning: body['warning'] } : {}),
       };
     },
@@ -225,6 +273,29 @@ export function createBacktestApi(options: BacktestApiOptions = {}): BacktestCli
         metrics: metricsOf(body['metrics']),
         equity: equityOf(body['equity']),
         trades: tradesOf(body['trades']),
+        ...(typeof body['studyId'] === 'string' ? { studyId: body['studyId'] } : {}),
+        ...(typeof body['inputs'] === 'object' && body['inputs'] !== null && !Array.isArray(body['inputs'])
+          ? { inputs: body['inputs'] as Readonly<Record<string, unknown>> }
+          : {}),
+        ...(typeof body['from'] === 'number' && Number.isFinite(body['from']) ? { from: body['from'] } : {}),
+        ...(typeof body['to'] === 'number' && Number.isFinite(body['to']) ? { to: body['to'] } : {}),
+      };
+    },
+    async commit(slug, run, studyId) {
+      if (isReadonly()) throw new Error(READONLY);
+      const body = await call(
+        doFetch,
+        `/dsh-invest/charts/${encodeURIComponent(slug)}/backtests/${encodeURIComponent(run)}/commit`,
+        {
+          method: 'POST',
+          body: JSON.stringify(studyId === undefined ? {} : { studyId }),
+        },
+        timeoutMs,
+      );
+      return {
+        reportAppended: body['reportAppended'] === true,
+        ...(typeof body['chart'] === 'string' ? { chart: body['chart'] } : {}),
+        ...(typeof body['warning'] === 'string' ? { warning: body['warning'] } : {}),
       };
     },
   };

@@ -43,6 +43,7 @@ export const HTTP_ROUTES = [
   { methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], path: '/charts/:slug', group: 'charts' },
   { methods: ['POST'], path: '/charts/:slug/backtests', group: 'charts' },
   { methods: ['GET'], path: '/charts/:slug/backtests/:run', group: 'charts' },
+  { methods: ['POST'], path: '/charts/:slug/backtests/:run/commit', group: 'charts' },
 
   // ── Provider ──────────────────────────────────────────────────────────
   { methods: ['GET'], path: '/provider-status', group: 'providers' },

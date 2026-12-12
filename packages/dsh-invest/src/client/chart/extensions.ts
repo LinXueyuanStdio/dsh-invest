@@ -65,6 +65,8 @@ import { hostVenueIsPrediction } from './host-provider.ts';
 import { withSessionHeader } from '../session.ts';
 import { getShell } from '../shell.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
+import type { PinePanelHost, PinePanelState, PineTab } from './pine-panel/types.ts';
+import { mountPinePanel } from './pine-panel/view.ts';
 import type { ChartApi } from '../../shared/chart-contributions/types.ts';
 import { mountOrderPanel } from './order-panel.ts';
 import { mountStockDetailPanel, type StockDetailChart } from './stock-detail-panel.ts';
@@ -137,6 +139,9 @@ export interface DshInvestExtensions {
   pine?: {
     draft?: string;
     updatedAt?: number;
+    tabs?: PineTab[];
+    activeId?: string;
+    drawer?: PinePanelState['drawer'];
   };
   watchlist?: {
     pins?: Array<{ provider: string; ticker: string; label: string }>;
@@ -166,6 +171,8 @@ export interface VelaExtensionsBridge {
   saveReplayInterval(intervalMs: number): void;
   /** 脚本指标源码更新后,把画布上的 studies 写回 chart.json。 */
   persistStudies?(): void;
+  /** 立即冲刷挂起的 studies 写入;面板应用后等它完成再 commit。 */
+  persistStudiesNow?(): Promise<void>;
   /**
    * 用前端 pine 引擎在当前图上跑一遍脚本,确认编译/运行通过。
    * 面板在应用前 await 它,失败就不碰画布。
@@ -191,6 +198,8 @@ export interface VelaExtensionsBridge {
    * `knownInstruments`；下单面板拿到结构就不必再从串里猜 venue/市场。
    */
   instrumentOf?(symbol: string): ChartInstrument | undefined;
+  /** 面板宿主端口;页面就绪后装配。 */
+  pine?: PinePanelHost;
 }
 
 /** 当前页面的桥;没有页面时扩展仍可注册,只是不持久化。 */
@@ -209,6 +218,11 @@ function bridgeOf(): VelaExtensionsBridge | undefined {
 /** 页面接线测试用:读当前桥。 */
 export function currentVelaExtensionsBridge(): VelaExtensionsBridge | undefined {
   return bridge;
+}
+
+/** 取 Pine 面板宿主;没有页面时返回 undefined。 */
+export function pinePanelHostOf(): PinePanelHost | undefined {
+  return bridge?.pine;
 }
 
 /** 中英二选一。 */
@@ -1671,6 +1685,20 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     resizable: true,
     maximizable: true,
     mount(ctx, body) {
+      const pineHost = bridgeOf()?.pine;
+      if (pineHost !== undefined) {
+        const mounted = mountPinePanel({
+          ctx,
+          body,
+          host: pineHost,
+          locale: bridgeOf()?.locale() ?? 'zh',
+        });
+        return {
+          onChart: () => { mounted.onChart(); },
+          onOpen: () => { mounted.onOpen(); },
+          destroy: () => { mounted.destroy(); },
+        };
+      }
       panelBody(body);
       // 这个面板属于挂载它的那张图:草稿读写都用挂载时的桥,切图后不会被旧防抖写到新文档。
       const store = bridgeOf();

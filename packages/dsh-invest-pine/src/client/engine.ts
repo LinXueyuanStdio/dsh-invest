@@ -166,11 +166,9 @@ export function createPineEngine(options: PineEngineOptions = {}): IndicatorEngi
     language: 'pine',
     side: 'client',
     capabilities: {
-      // 计划要求三项全为 true;但 `opts.inputs` 还没有转发给 pinets,先诚实报
-      // false(欠账:接通 inputs 后再改回 true)。Vela 引擎本身支持增量。
       incremental: true,
       visibleRange: true,
-      inputs: false,
+      inputs: true,
     },
     // async:同步抛出的中止错误也要以 rejected promise 的形态出现 ——
     // `IndicatorEngine.run` 的契约是 Promise,调用方不需要再包一层 try。

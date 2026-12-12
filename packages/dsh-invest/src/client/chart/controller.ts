@@ -181,8 +181,10 @@ export interface ChartController {
   setInteractionLock?(locked: boolean): void;
   /** 在当前 bars 上跑脚本;`signal` 用于活动 cell 变了以后取消在途校验。 */
   runScript(source: string, opts?: { last?: number; signal?: AbortSignal }): Promise<IndicatorOutput>;
-  /** 把脚本指标挂到图上。 */
+  /** 把脚本指标挂到图上(带 inputs)。 */
   addStudy(study: Study): Promise<void>;
+  /** 改一条已挂脚本的输入;由面板在应用与恢复时调用。 */
+  setStudyInputs?(id: string, inputs: Record<string, unknown>): Promise<void>;
   /** 当前活动 cell 的 id;还没挂载时 null。 */
   activeCellId(): string | null;
   /** 当前图表的 ChartApi；图表 Agent 动作执行时用。 */

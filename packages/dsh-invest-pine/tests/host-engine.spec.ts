@@ -19,17 +19,25 @@ const BARS: IndicatorBar[] = Array.from({ length: 10 }, (_, index) => ({
 const PLOT_CLOSE = '//@version=6\nindicator("t")\nplot(close)';
 
 describe('createHostPineEngine', () => {
-  it('声明 pine / host / 能力(批量执行没有增量/可视区间,inputs 未接通)', () => {
+  it('声明 pine / host / 能力(批量执行没有增量/可视区间,支持 inputs)', () => {
     const engine = createHostPineEngine();
     expect(engine.language).toBe('pine');
     expect(engine.side).toBe('host');
     expect(engine.capabilities).toEqual({
       incremental: false,
       visibleRange: false,
-      inputs: false,
+      inputs: true,
     });
     // 批处理适配器不提供图表工厂。
     expect(engine.velaEngine).toBeUndefined();
+  });
+
+  it('input.int 的命名输入覆盖脚本默认值', async () => {
+    const source = '//@version=6\nindicator("t")\nlen = input.int(20, "Len")\nplot(len)';
+    const output = await createHostPineEngine().run(source, BARS, { inputs: { Len: 5 } });
+    expect(output.plots[0]?.values.at(-1)).toBe(5);
+    const defaults = await createHostPineEngine().run(source, BARS);
+    expect(defaults.plots[0]?.values.at(-1)).toBe(20);
   });
 
   it('10 根 bar + plot(close):一条线、长度 10、最后一点等于最后一根收盘价', async () => {

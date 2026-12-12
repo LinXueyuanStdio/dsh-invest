@@ -77,6 +77,7 @@ import type { Study } from '../../../src/shared/document.ts';
 
 /** 一条指标句柄。 */
 function handle(id: string, source?: string, nativeType?: string) {
+  let values: Record<string, unknown> = { length: 20 };
   return {
     id,
     title: id,
@@ -85,7 +86,8 @@ function handle(id: string, source?: string, nativeType?: string) {
     visible: true,
     inputs: [],
     props: [],
-    inputValues: () => ({ length: 20 }),
+    inputValues: () => ({ ...values }),
+    setInputs(next: Record<string, unknown>) { values = { ...values, ...next }; },
     propValues: () => ({}),
   };
 }
@@ -94,8 +96,8 @@ function fakeChart(symbol?: { readonly description?: string }) {
   const handles: ReturnType<typeof handle>[] = [];
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const configListeners = new Set<() => void>();
-  const addIndicator = vi.fn((source: string) => {
-    const created = handle(`s${handles.length + 1}`, source);
+  const addIndicator = vi.fn((source: string, options?: { readonly id?: string }) => {
+    const created = handle(options?.id ?? `s${handles.length + 1}`, source);
     handles.push(created);
     for (const cb of listeners.get('indicator:added') ?? []) cb({ id: created.id });
     return created;
@@ -217,6 +219,36 @@ describe('指标与图表类型事件', () => {
 
     controller.destroy();
     expect(state.created).toBe(1);
+  });
+});
+
+describe('脚本输入', () => {
+  it('addStudy 把 inputs 交给 Vela;setStudyInputs 改同一条 handle', async () => {
+    const fake = fakeChart();
+    state.chart = fake.chart;
+    const controller = createVelaController(document.createElement('div'), {
+      theme: 'light',
+      providers: {},
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      onStudiesChange: vi.fn(),
+      onPriceStyleChange: vi.fn(),
+      onViewportChange: vi.fn(),
+      visibleRange: { from: 1, to: 2 },
+    });
+    controller.mount(document.createElement('div'));
+
+    const study = {
+      id: 's_in', language: 'pine', visible: true, title: 'MA', source: 'plot(close)', inputs: { length: 50 },
+    };
+    await controller.addStudy(study);
+    expect(fake.addIndicator).toHaveBeenLastCalledWith('plot(close)', {
+      language: 'pine', id: 's_in', inputs: { length: 50 },
+    });
+    await controller.setStudyInputs?.('s_in', { length: 8 });
+    expect(fake.chart.indicators().find((one) => one.id === 's_in')?.inputValues()).toEqual({ length: 8 });
+    controller.destroy();
   });
 });
 

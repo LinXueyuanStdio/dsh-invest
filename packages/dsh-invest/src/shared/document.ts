@@ -67,6 +67,8 @@ export interface ReportSource {
 export interface Report {
   id: string;
   name: string;
+  /** 归属的图上脚本;旧报告没有这一项,面板历史只读新报告。 */
+  studyId?: string;
   /** 脚本内容的哈希:同一份脚本重复跑应该得到同一个值。 */
   scriptHash: string;
   source: ReportSource;

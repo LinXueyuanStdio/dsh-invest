@@ -1156,7 +1156,11 @@ export function createVelaController(
       throw new Error(`指标 ${study.id} 既没有源码也没有原生类型`);
     }
     // 文档 id 就是画布 id:图例、对账、编辑器都靠它，不再拿标题/下标猜。
-    chart.addIndicator(study.source, { language: study.language, id: study.id });
+    chart.addIndicator(study.source, {
+      language: study.language,
+      id: study.id,
+      ...(study.inputs === undefined ? {} : { inputs: study.inputs as never }),
+    });
   }
 
   /** 当前图上的指标,折回文档形态。 */
@@ -2429,6 +2433,12 @@ export function createVelaController(
       // 语言决定用哪个引擎跑:文档里存的 language 是权威,不能让"最后一个注册的
       // 引擎"悄悄赢(装了两个引擎时那不是用户的意图)。
       addStudyTo(currentCell().chart, study);
+    },
+
+    async setStudyInputs(id, inputs) {
+      const handle = currentCell().chart.indicators().find((one) => one.id === id);
+      if (handle === undefined) return;
+      handle.setInputs(inputs as never);
     },
 
     async updateStudySource(id, source) {

@@ -27,13 +27,11 @@ async function openPinePanel(page: Page): Promise<Locator> {
 
 /** 一条在真实行情上会开出若干笔的策略。 */
 const STRATEGY = [
-  '//@version=5',
+  '//@version=6',
   'strategy("E2E Backtest", overlay=true, initial_capital=100000)',
-  'fast = ta.sma(close, 10)',
-  'slow = ta.sma(close, 30)',
-  'if ta.crossover(fast, slow)',
+  'if bar_index % 40 == 0',
   '    strategy.entry("L", strategy.long)',
-  'if ta.crossunder(fast, slow)',
+  'if bar_index % 40 == 20',
   '    strategy.close("L")',
 ].join('\n');
 
@@ -55,8 +53,9 @@ test.describe('US 图表页回测', () => {
     await editor.click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type(STRATEGY, { delay: 2 });
-    await panel.getByTestId('pine-add').click();
-    await expect(panel.getByTestId('pine-picker')).toContainText('E2E Backtest', { timeout: 20_000 });
+    await expect(panel.getByTestId('pine-run-top')).toBeEnabled({ timeout: 20_000 });
+    await panel.getByTestId('pine-run-top').click();
+    await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 120_000 });
 
     await page.locator('[data-action-id="dsh-invest.backtest"]').first().click();
     const dialog = dialogOf(page);

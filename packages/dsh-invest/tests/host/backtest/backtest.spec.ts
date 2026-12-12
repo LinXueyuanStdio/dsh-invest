@@ -1363,3 +1363,78 @@ describe('策略脚本', () => {
     expect((await readResult()).body.initialCash).toBe(100_000);
   });
 });
+
+
+describe('stage / commit', () => {
+  test('stage 只写 result.json，不追加报告', async () => {
+    await writeRun();
+    const backtest = makeBacktest();
+    const staged = await backtest.stage({ name: NAME });
+
+    expect(staged.name).toBe(NAME);
+    expect(staged.resultPath).toBe(resultPath());
+    expect(staged.warnings).toEqual([]);
+    expect((await readResult()).body.metrics.trades).toBe(2);
+
+    const store = createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') });
+    const loaded = await store.load();
+    expect(loaded.ok && loaded.doc.reports).toEqual([]);
+  });
+
+  test('commit 追加一条带 studyId 的报告，重复 commit 不重复', async () => {
+    await writeRun({
+      spec: { source: SOURCE, cash: 100_000, signalPlot: 'Signal', studyId: 's1' },
+    });
+    const store = createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') });
+    const seeded = await store.commit({
+      ...DEFAULT_CHART_DOCUMENT,
+      studies: [{ id: 's1', language: 'pine', visible: true, title: 'S', source: SOURCE }],
+    }, 0);
+    expect(seeded.ok).toBe(true);
+    const backtest = makeBacktest({
+      documents: async () => ({ slug: 'main', store }),
+    });
+
+    await backtest.stage({ name: NAME });
+    const first = await backtest.commit({ name: NAME, studyId: 's1' });
+    expect(first.reportAppended).toBe(true);
+    expect(first.report.studyId).toBe('s1');
+
+    const second = await backtest.commit({ name: NAME, studyId: 's1' });
+    expect(second.reportAppended).toBe(true);
+    expect(second.report.id).toBe(first.report.id);
+
+    const loaded = await store.load();
+    expect(loaded.ok && loaded.doc.reports).toHaveLength(1);
+    expect(loaded.ok && loaded.doc.reports[0]?.studyId).toBe('s1');
+  });
+
+  test('commit 指定图上没有的 studyId 时拒绝，不写报告', async () => {
+    await writeRun({
+      spec: { source: SOURCE, cash: 100_000, signalPlot: 'Signal', studyId: 'missing' },
+    });
+    const backtest = makeBacktest();
+    await backtest.stage({ name: NAME });
+    const error = await failureOf(backtest.commit({ name: NAME, studyId: 'missing' }));
+    expect(error.code).toBe('bad-args');
+    expect(error.message).toContain('missing');
+  });
+
+  test('spec.inputs 原样传给引擎', async () => {
+    await writeRun({
+      spec: { source: SOURCE, cash: 100_000, signalPlot: 'Signal', inputs: { Len: 5 } },
+    });
+    let seen: Record<string, unknown> | undefined;
+    const engine: IndicatorEngine = {
+      language: 'pine',
+      side: 'host',
+      capabilities: { incremental: false, visibleRange: false, inputs: true },
+      run: async (_script, input, opts) => {
+        seen = opts?.inputs;
+        return { plots: [signalPlot(input.length)] };
+      },
+    };
+    await makeBacktest({ engine }).stage({ name: NAME });
+    expect(seen).toEqual({ Len: 5 });
+  });
+});

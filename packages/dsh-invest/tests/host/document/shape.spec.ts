@@ -50,6 +50,7 @@ function populated(): Record<string, unknown> {
     reports: [{
       id: 'report-1',
       name: 'smoke',
+      studyId: 'study-1',
       scriptHash: 'abc123',
       source: { file: 'backtest/smoke/data/a.csv', rows: 10, from: 1, to: 2 },
       metrics: { totalReturnPct: 1.5, maxDrawdownPct: -0.25, sharpe: 2 },
@@ -95,6 +96,19 @@ describe('合法文档', () => {
   test('填满 studies/drawings/reports 也能过,并且字段原样保留', () => {
     const raw = populated();
     expect(ok(raw)).toEqual(raw);
+  });
+
+  test('report.studyId 只接受字符串,缺省保持缺省', () => {
+    const raw = populated();
+    const [report] = raw.reports as Array<Record<string, unknown>>;
+    expect(ok(raw).reports[0]?.studyId).toBe('study-1');
+    const { studyId: _removed, ...reportWithout } = report;
+    const without = valid({ reports: [reportWithout] });
+    expect(ok(without).reports[0]).not.toHaveProperty('studyId');
+    expect(parseDocument(valid({ reports: [{ ...report, studyId: 7 }] }))).toMatchObject({
+      ok: false,
+      code: 'malformed-source',
+    });
   });
 
   test('未知的顶层字段被保留(不认识的字段不许吃掉)', () => {

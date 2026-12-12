@@ -48,6 +48,9 @@ import {
   OPEN_TRADING_SETTINGS_EVENT,
   type DshInvestExtensions,
 } from '../chart/extensions.ts';
+import { createBacktestApi } from '../backtest-api.ts';
+import { createPinePanelHost } from '../chart/pine-panel/host.ts';
+import type { PinePanelState } from '../chart/pine-panel/types.ts';
 import type { ScriptingEngine, SerializedDrawing } from '@luxalgo/vela';
 import {
   DEFAULT_CHART_DOCUMENT,
@@ -1647,6 +1650,40 @@ export function ChartPage(props: ChartPageProps): ReactElement {
               throw new Error('message' in result ? result.message : result.code);
             }
           },
+          pine: createPinePanelHost({
+            slug: props.slug,
+            readDocument: async () => (await readLatest(true)).document,
+            updatePanel: async (mutator) => {
+              for (let attempt = 0; ; attempt += 1) {
+                const current = await readLatest(attempt > 0);
+                const root = recordOf(current.document.extensions) ?? {};
+                const extensions = dshExtensionsOf(current.document);
+                const state = mutator(extensions.pine === undefined
+                  ? undefined
+                  : {
+                    tabs: extensions.pine.tabs ?? [],
+                    ...(extensions.pine.activeId === undefined ? {} : { activeId: extensions.pine.activeId }),
+                    drawer: extensions.pine.drawer ?? { open: true, tab: 'run', height: 380 },
+                  });
+                const nextRoot = {
+                  ...root,
+                  dshInvest: { ...extensions, pine: { ...extensions.pine, ...state } },
+                };
+                const result = await commitQueued({ extensions: nextRoot });
+                if (result.ok) return;
+                if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
+                throw new Error('message' in result ? result.message : result.code);
+              }
+            },
+            engine: () => indicatorEngines.get('pine'),
+            chart: () => controllerRef.current,
+            flushStudies: async () => {
+              const target = controllerRef.current;
+              if (target !== undefined) await persistStudies(target.getState().studies ?? []);
+              await flushStudies();
+            },
+            backtest: () => createBacktestApi(),
+          }),
           saveReplayInterval(intervalMs) {
             const current = settingsRef.current;
             const api = settingsApiRef.current;
@@ -1661,6 +1698,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           persistStudies() {
             const target = controllerRef.current;
             if (target !== undefined) void persistStudies(target.getState().studies ?? []);
+          },
+          async persistStudiesNow() {
+            const target = controllerRef.current;
+            if (target !== undefined) await persistStudies(target.getState().studies ?? []);
+            await flushStudies();
           },
           async validateScript(source, signal) {
             const target = controllerRef.current;

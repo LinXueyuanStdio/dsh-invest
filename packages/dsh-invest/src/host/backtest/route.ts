@@ -44,6 +44,9 @@ export interface ChartBacktestReply {
 /** 一次运行的输入;未校验。 */
 export interface ChartBacktestInput {
   readonly study?: unknown;
+  readonly stage?: unknown;
+  readonly source?: unknown;
+  readonly inputs?: unknown;
   readonly from?: unknown;
   readonly to?: unknown;
 }
@@ -139,6 +142,24 @@ export async function runChartBacktest(
   if (from !== undefined && to !== undefined && from > to) {
     return fail(400, 'bad-args', `数据范围为空:from(${from}) > to(${to})`);
   }
+  const staged = input.stage === true;
+  if (input.stage !== undefined && typeof input.stage !== 'boolean') {
+    return fail(400, 'bad-args', 'stage 必须是布尔值');
+  }
+  let providedSource: string | undefined;
+  if (input.source !== undefined) {
+    if (typeof input.source !== 'string' || input.source.trim() === '') {
+      return fail(400, 'bad-args', 'source 必须是非空字符串');
+    }
+    providedSource = input.source;
+  }
+  let inputs: Record<string, unknown> | undefined;
+  if (input.inputs !== undefined) {
+    if (typeof input.inputs !== 'object' || input.inputs === null || Array.isArray(input.inputs)) {
+      return fail(400, 'bad-args', 'inputs 必须是对象');
+    }
+    inputs = input.inputs as Record<string, unknown>;
+  }
 
   const store = await deps.charts();
   if (store === undefined) return fail(503, 'not-implemented', '这个部署没有接图库。');
@@ -147,10 +168,18 @@ export async function runChartBacktest(
   const doc = loaded.doc;
 
   const study = doc.studies.find((one) => one.id === studyId);
-  if (study === undefined) return fail(400, 'bad-args', `图上没有这条指标:${studyId}`);
-  const source = study.source ?? '';
-  if (study.language !== 'pine' || source === '') {
-    return fail(400, 'bad-args', '回测只接受 Pine 脚本指标');
+  let source: string;
+  if (staged) {
+    if (providedSource === undefined) {
+      return fail(400, 'bad-args', '暂存回测必须带 source(图表尚未应用这条脚本)');
+    }
+    source = providedSource;
+  } else {
+    if (study === undefined) return fail(400, 'bad-args', `图上没有这条指标:${studyId}`);
+    source = study.source ?? '';
+    if (study.language !== 'pine' || source === '') {
+      return fail(400, 'bad-args', '回测只接受 Pine 脚本指标');
+    }
   }
   if (!STRATEGY_DECLARATION.test(source)) {
     return fail(400, 'bad-args', '这个脚本没有 strategy() 声明:回测入口只接受策略脚本');
@@ -194,7 +223,13 @@ export async function runChartBacktest(
     await mkdir(join(directory, 'data'), { recursive: true });
     await writeFile(
       join(directory, 'spec.json'),
-      `${JSON.stringify({ source, ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) }, null, 2)}\n`,
+      `${JSON.stringify({
+        source,
+        studyId,
+        ...(inputs === undefined ? {} : { inputs }),
+        ...(from === undefined ? {} : { from }),
+        ...(to === undefined ? {} : { to }),
+      }, null, 2)}\n`,
       'utf8',
     );
     await writeFile(
@@ -232,7 +267,12 @@ export async function runChartBacktest(
   }
 
   try {
-    const result = await deps.backtest(root).run({ name, chart: slug, requireStrategy: true });
+    const backtest = deps.backtest(root);
+    if (staged) {
+      const result = await backtest.stage({ name, chart: slug, requireStrategy: true });
+      return { status: 200, body: { ...result, staged: true } };
+    }
+    const result = await backtest.run({ name, chart: slug, requireStrategy: true });
     return { status: 200, body: { ...result } };
   } catch (error) {
     const code = (error as { code?: unknown }).code;
@@ -240,6 +280,47 @@ export async function runChartBacktest(
     if (code === 'bad-args') return fail(400, 'bad-args', message);
     if (code === 'engine-missing') return fail(503, 'engine-missing', message);
     if (code === 'script-error') return fail(400, 'script-error', message);
+    return fail(500, 'internal-error', message);
+  }
+}
+
+/**
+ * 把一次暂存运行记录到图文档。
+ * @param deps - 请求级依赖。
+ * @param slug - 图 slug。
+ * @param run - 运行目录名。
+ * @param input - 未校验的请求体(`{ studyId? }`)。
+ * @returns 状态码与正文。
+ */
+export async function commitChartBacktest(
+  deps: ChartBacktestDeps,
+  slug: string,
+  run: string,
+  input: { readonly studyId?: unknown } = {},
+): Promise<ChartBacktestReply> {
+  if (!RUN_NAME_RE.test(slug) || slug === '.' || slug === '..') {
+    return fail(400, 'bad-args', `图 slug 不是安全路径:${JSON.stringify(slug)}`);
+  }
+  if (!RUN_NAME_RE.test(run) || run === '.' || run === '..') {
+    return fail(400, 'bad-args', `运行名不是安全路径:${JSON.stringify(run)}`);
+  }
+  const studyId = input.studyId;
+  if (studyId !== undefined && (typeof studyId !== 'string' || studyId === '')) {
+    return fail(400, 'bad-args', 'studyId 必须是非空字符串');
+  }
+  const root = await deps.workspace();
+  try {
+    const result = await deps.backtest(root).commit({
+      name: run,
+      chart: slug,
+      ...(studyId === undefined ? {} : { studyId }),
+    });
+    return { status: 200, body: { ...result } };
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    const message = describeError(error);
+    if (code === 'bad-args') return fail(400, 'bad-args', message);
+    if (code === 'engine-missing') return fail(503, 'engine-missing', message);
     return fail(500, 'internal-error', message);
   }
 }
@@ -288,6 +369,15 @@ export async function readChartBacktest(
     // 没有 request.json(宿主动作写的运行)时不校验归属。
   }
   const record = result as Record<string, unknown>;
+  let spec: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(await readFile(join(directory, 'spec.json'), 'utf8')) as unknown;
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      spec = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // spec 读不到时只返回 result 里的事实。
+  }
   return {
     status: 200,
     body: {
@@ -298,6 +388,12 @@ export async function readChartBacktest(
       metrics: record['metrics'],
       equity: Array.isArray(record['equity']) ? record['equity'] : [],
       trades: Array.isArray(record['trades']) ? record['trades'] : [],
+      ...(typeof spec['studyId'] === 'string' ? { studyId: spec['studyId'] } : {}),
+      ...(typeof spec['inputs'] === 'object' && spec['inputs'] !== null && !Array.isArray(spec['inputs'])
+        ? { inputs: spec['inputs'] }
+        : {}),
+      ...(typeof spec['from'] === 'number' ? { from: spec['from'] } : {}),
+      ...(typeof spec['to'] === 'number' ? { to: spec['to'] } : {}),
     },
   };
 }

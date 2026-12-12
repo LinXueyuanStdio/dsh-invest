@@ -79,3 +79,51 @@ describe('createBacktestApi', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
+
+
+  test('暂存:请求带 stage/source/inputs,响应保留 studyId 与 warnings', async () => {
+    const fetchImpl = vi.fn(async () => response(200, {
+      name: 'run-1',
+      staged: true,
+      studyId: 's1',
+      mode: 'strategy',
+      metrics: { finalEquity: 101_000 },
+      scriptHash: 'hash',
+      resultPath: '/tmp/result.json',
+      warnings: [{ message: '未来引用', line: 3 }],
+    }));
+    const api = createBacktestApi({ fetchImpl });
+    const run = await api.run({
+      slug: 'main',
+      study: 's1',
+      stage: true,
+      source: 'strategy("S")',
+      inputs: { Len: 5 },
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, { body: string }];
+    expect(JSON.parse(init.body)).toEqual({
+      study: 's1',
+      stage: true,
+      source: 'strategy("S")',
+      inputs: { Len: 5 },
+    });
+    expect(run.staged).toBe(true);
+    expect(run.studyId).toBe('s1');
+    expect(run.warnings).toEqual([{ message: '未来引用', line: 3 }]);
+  });
+
+  test('commit:POST 运行 commit 路径,带 studyId', async () => {
+    const fetchImpl = vi.fn(async () => response(200, {
+      report: { id: 'r_run-1' },
+      reportAppended: true,
+      chart: 'main',
+    }));
+    const api = createBacktestApi({ fetchImpl });
+    const result = await api.commit('main', 'run-1', 's1');
+    const [path, init] = fetchImpl.mock.calls[0] as unknown as [string, { method: string; body: string }];
+    expect(path).toBe('/dsh-invest/charts/main/backtests/run-1/commit');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ studyId: 's1' });
+    expect(result.reportAppended).toBe(true);
+    expect(result.chart).toBe('main');
+  });

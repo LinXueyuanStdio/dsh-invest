@@ -20,12 +20,21 @@ vi.mock('pinets', () => ({
     constructor(bars: readonly unknown[]) {
       this.bars = bars;
     }
-    run(script: string): unknown {
-      return pinets.run(script, this.bars);
+    run(script: string | { source: string; inputs?: Record<string, unknown> }): unknown {
+      const source = typeof script === 'string' ? script : script.source;
+      const inputs = typeof script === 'string' ? undefined : script.inputs;
+      return pinets.run(source, this.bars, inputs);
     }
   },
   Context: class {},
-  Indicator: class {},
+  Indicator: class {
+    readonly source: string;
+    readonly inputs?: Record<string, unknown>;
+    constructor(source: string, inputs?: Record<string, unknown>) {
+      this.source = source;
+      this.inputs = inputs;
+    }
+  },
 }));
 
 const BARS: IndicatorBar[] = [
@@ -44,11 +53,11 @@ afterEach(() => {
 });
 
 describe('createPineEngine', () => {
-  it('声明 pine / client / 能力(未接通的 inputs 诚实报 false)', () => {
+  it('声明 pine / client / 能力', () => {
     const engine = createPineEngine({ runtime: { run: vi.fn() } });
     expect(engine.language).toBe('pine');
     expect(engine.side).toBe('client');
-    expect(engine.capabilities).toEqual({ incremental: true, visibleRange: true, inputs: false });
+    expect(engine.capabilities).toEqual({ incremental: true, visibleRange: true, inputs: true });
   });
 
   it('注入了 runtime 时原样委托(含 inputs 与 signal)', async () => {
@@ -61,6 +70,12 @@ describe('createPineEngine', () => {
     await expect(engine.run('study', BARS, { inputs, signal: controller.signal }))
       .resolves.toBe(output);
     expect(run).toHaveBeenCalledWith('study', BARS, { inputs, signal: controller.signal });
+  });
+
+  it('默认 runtime 把 inputs 交给 pinets Indicator', async () => {
+    pinets.run.mockResolvedValueOnce({ plots: {}, warnings: [] });
+    await createPineEngine().run('plot(close)', BARS, { inputs: { length: 20 } });
+    expect(pinets.run).toHaveBeenCalledWith('plot(close)', expect.any(Array), { length: 20 });
   });
 
   it('默认 runtime 把 pinets 的 plots 映射成 { title, color, values }', async () => {
