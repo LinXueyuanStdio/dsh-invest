@@ -165,7 +165,9 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-status .bad { color: var(--dsh-pine-down); }
 .dsh-invest-pine-status .warn { color: var(--dsh-pine-warn); }
 
-/* 底部抽屉模式下 Vela 把整块面板固定成 50% 高;面板顶边留一条可拖的缝合线。 */
+/* 底部抽屉模式下 Vela 把整块面板固定成 50% 高;顶边与标题栏都可拖动改高度。 */
+.dsh-invest-pine-panel-header { cursor: row-resize; touch-action: none; user-select: none; }
+.dsh-invest-pine-panel-header button { cursor: pointer; }
 .dsh-invest-pine-panel-resizer {
   all: unset;
   position: absolute;

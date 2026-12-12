@@ -208,6 +208,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   const panelElement = body.parentElement?.classList.contains('vela-panel') === true
     ? body.parentElement
     : null;
+  const panelHeader = panelElement?.querySelector<HTMLElement>('.vela-panel-header') ?? null;
+  panelHeader?.classList.add('dsh-invest-pine-panel-header');
   const panelHandle = el('button', 'dsh-invest-pine-panel-resizer');
   panelHandle.type = 'button';
   panelHandle.title = t('拖动调整面板高度', 'Drag to resize the panel');
@@ -1394,8 +1396,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       && getComputedStyle(panelElement).position === 'absolute';
     if (bottomDocked) {
       if (!panelHandle.isConnected) panelElement.append(panelHandle);
+      panelHeader?.classList.add('dsh-invest-pine-panel-header');
     } else {
       panelHandle.remove();
+      panelHeader?.classList.remove('dsh-invest-pine-panel-header');
       panelElement.style.height = '';
       panelElement.style.maxHeight = '';
     }
@@ -1524,6 +1528,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     resizer.addEventListener('pointerdown', onResizeStart);
     const onPanelResizeStart = (event: PointerEvent): void => {
       if (event.button !== 0 || panelElement === null) return;
+      if (panelElement.hasAttribute('data-maximized')
+        || getComputedStyle(panelElement).position !== 'absolute') return;
       event.preventDefault();
       const startY = event.clientY;
       const startHeight = panelElement.getBoundingClientRect().height;
@@ -1545,6 +1551,15 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       window.addEventListener('pointerup', onUp);
     };
     panelHandle.addEventListener('pointerdown', onPanelResizeStart);
+    const onHeaderResizeStart = (event: PointerEvent): void => {
+      if ((event.target as HTMLElement).closest('button') !== null) return;
+      onPanelResizeStart(event);
+    };
+    panelHeader?.addEventListener('pointerdown', onHeaderResizeStart);
+    cleanupPanelHeader = () => {
+      panelHeader?.removeEventListener('pointerdown', onHeaderResizeStart);
+      panelHeader?.classList.remove('dsh-invest-pine-panel-header');
+    };
     const onWindowResize = (): void => {
       syncPanelHandle();
       applyPanelHeight(panelState.panelHeight);
@@ -1584,6 +1599,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   let cleanupSource: (() => void) | undefined;
   let cleanupWindowResize: (() => void) | undefined;
+  let cleanupPanelHeader: (() => void) | undefined;
 
   void (async () => {
     try {
@@ -1633,6 +1649,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       panelHandle.remove();
       sizeObserver?.disconnect();
       cleanupWindowResize?.();
+      cleanupPanelHeader?.();
       void savePanel();
       editor.destroy();
       root.remove();

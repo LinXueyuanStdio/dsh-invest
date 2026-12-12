@@ -53,12 +53,13 @@ test.describe('US-15 Pine 面板', () => {
     const panelHandle = panel.locator('.dsh-invest-pine-panel-resizer');
     await expect(panelHandle).toBeVisible({ timeout: 20_000 });
     const panelBefore = await panel.boundingBox();
-    const handleBox = await panelHandle.boundingBox();
+    const title = panel.locator('.vela-panel-title');
+    const titleBox = await title.boundingBox();
     expect(panelBefore).not.toBeNull();
-    expect(handleBox).not.toBeNull();
-    await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + 3);
+    expect(titleBox).not.toBeNull();
+    await page.mouse.move(titleBox!.x + titleBox!.width / 2, titleBox!.y + titleBox!.height / 2);
     await page.mouse.down();
-    await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y - 70, { steps: 6 });
+    await page.mouse.move(titleBox!.x + titleBox!.width / 2, titleBox!.y + titleBox!.height / 2 - 70, { steps: 6 });
     await page.mouse.up();
     await expect.poll(async () => (await panel.boundingBox())?.height ?? 0)
       .toBeGreaterThan(panelBefore!.height + 30);
