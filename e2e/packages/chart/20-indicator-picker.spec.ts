@@ -162,6 +162,7 @@ test.describe('US 指标选择器', () => {
     await dialog.locator('.dsh-invest-indicator-mobile-detail-head .dsh-invest-indicator-mobile-back').click();
     await expect(firstRow).toBeVisible();
     await expect(dialog.locator('.dsh-invest-indicator-source-mobile')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('indicator-mobile-filters.png'), fullPage: true });
     await dialog.locator('.dsh-invest-indicator-source-mobile').click();
     await expect(dialog.locator('.dsh-invest-indicator-source-menu')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('indicator-mobile.png'), fullPage: true });

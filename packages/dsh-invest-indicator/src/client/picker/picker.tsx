@@ -690,7 +690,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       {detail ? null : (
         <div className="dsh-invest-indicator-source-row">
           <button type="button" className="dsh-invest-indicator-source-mobile" aria-haspopup="menu" aria-expanded={sourceMenu} onClick={() => setSourceMenu((open) => !open)}>
-            <span>{sourceId === undefined ? t('indicatorPicker.source.all') : (api.locale === 'en' ? (sourceLibraries.find((source) => source.id === sourceId)?.title.en ?? t('indicatorPicker.source.all')) : (sourceLibraries.find((source) => source.id === sourceId)?.title.zh ?? t('indicatorPicker.source.all')))}</span>
+            <span>{sourceId === undefined ? t('indicatorPicker.source.title') : (api.locale === 'en' ? (sourceLibraries.find((source) => source.id === sourceId)?.title.en ?? t('indicatorPicker.source.all')) : (sourceLibraries.find((source) => source.id === sourceId)?.title.zh ?? t('indicatorPicker.source.all')))}</span>
             <span aria-hidden="true">▾</span>
           </button>
           {sourceMenu ? (

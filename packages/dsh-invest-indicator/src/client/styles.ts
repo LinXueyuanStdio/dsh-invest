@@ -277,9 +277,8 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   position: relative;
   align-items: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1, currentColor);
+  min-height: 38px;
+  padding: 2px 12px 0;
 }
 
 .dsh-invest-indicator-source-mobile {
@@ -288,15 +287,25 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  height: 32px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 6px;
   color: var(--dsw-alias-label-secondary, currentColor);
   background: transparent;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 6px;
+  border: 0;
+  border-radius: 7px;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+}
+
+.dsh-invest-indicator-source-mobile:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
+}
+
+.dsh-invest-indicator-source-mobile span:last-child {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10px;
 }
 
 .dsh-invest-indicator-source-menu-status {
@@ -1668,10 +1677,6 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   .dsh-invest-indicator-source-mobile {
     display: flex;
     align-items: center;
-  }
-
-  .dsh-invest-indicator-source-add.is-mobile {
-    display: inline-flex;
   }
 
   .dsh-invest-indicator-list {
