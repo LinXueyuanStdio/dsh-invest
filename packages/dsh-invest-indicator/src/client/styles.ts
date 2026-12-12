@@ -1253,9 +1253,9 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 .dsh-invest-source-dialog {
   display: flex;
   flex-direction: column;
-  width: min(560px, 100%);
+  width: min(640px, 100%);
   max-height: calc(100% - 32px);
-  overflow: auto;
+  overflow: hidden;
   background: var(--dsw-alias-bg-layer-1, #1b1b1f);
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
   border-radius: 12px;
@@ -1264,9 +1264,9 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 
 .dsh-invest-source-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
-  padding: 18px 20px 0;
+  padding: 16px 20px 12px;
 }
 
 .dsh-invest-source-head h2 {
@@ -1276,24 +1276,32 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   line-height: 1.3;
 }
 
-.dsh-invest-source-head p {
-  margin: 4px 0 0;
-  color: var(--dsw-alias-label-tertiary, currentColor);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
 .dsh-invest-source-head .dsh-invest-indicator-close {
   margin-left: auto;
 }
 
 .dsh-invest-source-body {
-  padding: 16px 20px 20px;
+  min-height: 0;
+  padding: 0 20px 20px;
+  overflow: auto;
+}
+
+.dsh-invest-source-section {
+  margin-top: 14px;
+}
+
+.dsh-invest-source-section > h3 {
+  margin: 0 0 6px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .dsh-invest-source-list {
   padding: 0;
-  margin: 0 0 18px;
+  margin: 0;
   overflow: hidden;
   list-style: none;
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
@@ -1303,8 +1311,8 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 .dsh-invest-source-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 9px;
+  padding: 8px 10px;
   border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
 }
 
@@ -1330,35 +1338,78 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 
 .dsh-invest-source-main b {
+  overflow: hidden;
   font-size: 12px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-source-main small {
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary, currentColor);
-  font-size: 10.5px;
+  font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dsh-invest-source-error {
-  color: var(--dsw-alias-state-error-primary, #f04438);
-  font-size: 10.5px;
+.dsh-invest-source-status {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
-.dsh-invest-source-badge {
-  padding: 1px 6px;
-  margin-left: 4px;
+.dsh-invest-source-status.is-ready {
+  color: var(--dsw-alias-state-success-primary, #12b76a);
+}
+
+.dsh-invest-source-status.is-error {
+  color: var(--dsw-alias-state-warn-primary, #b54708);
+}
+
+.dsh-invest-source-retry {
+  flex: none;
+  padding: 0;
   color: var(--dsw-alias-brand-primary, #4d6bfe);
-  background: var(--dsw-alias-brand-soft, rgba(77, 107, 254, 0.14));
-  border-radius: 4px;
+  background: transparent;
+  border: 0;
+  font: inherit;
   font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-source-retry:disabled {
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  cursor: not-allowed;
+}
+
+.dsh-invest-source-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  border: 1px dashed var(--dsw-alias-border-l1, currentColor);
+  border-radius: 7px;
+  font-size: 11px;
+}
+
+.dsh-invest-source-empty button {
+  padding: 2px 7px;
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
 }
 
 .dsh-invest-source-remove {
@@ -1366,15 +1417,15 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   color: var(--dsw-alias-label-tertiary, currentColor);
   background: transparent;
   border: 0;
   border-radius: 5px;
   font: inherit;
-  font-size: 16px;
+  font-size: 15px;
   cursor: pointer;
 }
 
@@ -1386,15 +1437,47 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 .dsh-invest-source-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
+}
+
+.dsh-invest-source-transport {
+  display: flex;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 2px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
+  border-radius: 6px;
+}
+
+.dsh-invest-source-transport button {
+  padding: 4px 9px;
+  color: var(--dsw-alias-label-tertiary, currentColor);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-source-transport button.is-active {
+  color: var(--dsw-alias-label-primary, inherit);
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
 .dsh-invest-source-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   color: var(--dsw-alias-label-secondary, currentColor);
-  font-size: 11px;
+  font-size: 10.5px;
+}
+
+.dsh-invest-source-field em {
+  color: var(--dsw-alias-state-error-primary, #f04438);
+  font-style: normal;
 }
 
 .dsh-invest-source-field input {
@@ -1408,9 +1491,31 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   font-size: 12px;
 }
 
+.dsh-invest-source-field input[aria-invalid="true"] {
+  border-color: var(--dsw-alias-state-error-primary, #f04438);
+}
+
+.dsh-invest-source-notice {
+  padding: 7px 9px;
+  margin: 2px 0 0;
+  color: var(--dsw-alias-label-secondary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b54708) 10%, transparent);
+  border-radius: 6px;
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.dsh-invest-source-error-text {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary, #f04438);
+  font-size: 10.5px;
+}
+
 .dsh-invest-source-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
 }
 
 .dsh-invest-source-actions button {
@@ -1426,20 +1531,15 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   cursor: pointer;
 }
 
-.dsh-invest-source-error-text {
-  margin: 10px 0 0;
-  color: var(--dsw-alias-state-error-primary, #f04438);
-  font-size: 11px;
+.dsh-invest-source-actions button.is-ghost {
+  color: var(--dsw-alias-label-secondary, currentColor);
+  background: transparent;
+  border-color: var(--dsw-alias-border-l1, currentColor);
 }
 
-.dsh-invest-source-notice {
-  padding: 9px 10px;
-  margin: 16px 0 0;
-  color: var(--dsw-alias-label-secondary, currentColor);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b54708) 10%, transparent);
-  border-radius: 6px;
-  font-size: 11px;
-  line-height: 1.5;
+.dsh-invest-source-actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .dsh-invest-indicator-tab:focus-visible,

@@ -219,8 +219,20 @@ describe('native 指标选择器', () => {
     await flush(() => new Promise((resolve) => setTimeout(resolve, 10)));
     const addSource = document.querySelector<HTMLButtonElement>('.dsh-invest-indicator-source-add');
     await flush(() => { addSource?.click(); });
-    expect(document.body.textContent).toContain('添加第三方指标库');
+    expect(document.body.textContent).toContain('指标库管理');
+    expect(document.body.textContent).toContain('内置来源');
+    expect(document.body.textContent).toContain('第三方来源');
+    expect(document.body.textContent).toContain('添加来源');
     const form = document.querySelector<HTMLFormElement>('.dsh-invest-source-form');
+    expect(form?.querySelectorAll('input')).toHaveLength(1);
+    const git = [...document.querySelectorAll<HTMLButtonElement>('.dsh-invest-source-transport button')]
+      .find((button) => button.textContent?.includes('Git'));
+    await flush(() => { git?.click(); });
+    expect(form?.querySelectorAll('input')).toHaveLength(3);
+    const https = [...document.querySelectorAll<HTMLButtonElement>('.dsh-invest-source-transport button')]
+      .find((button) => button.textContent?.includes('HTTPS'));
+    await flush(() => { https?.click(); });
+    expect(form?.querySelectorAll('input')).toHaveLength(1);
     const urlInput = form?.querySelector<HTMLInputElement>('input');
     if (urlInput !== null && urlInput !== undefined) {
       urlInput.value = 'https://example.com/new.json';

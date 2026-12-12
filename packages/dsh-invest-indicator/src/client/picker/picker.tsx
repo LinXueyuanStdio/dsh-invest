@@ -422,10 +422,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
 
   const openSources = (): void => {
     setSourceDialog(true);
-    void refreshLibrarySources()
-      .then(() => reloadSources())
-      .then(() => loadLibrary(0))
-      .catch(() => { /* 刷新失败仍可看现有列表 */ });
+    void reloadSources();
   };
 
   const requestAdd = (entry: PickerEntry): void => {
@@ -795,6 +792,11 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
           remove={async (id) => {
             await removeLibrarySource(id);
             if (sourceId === id) setSourceId(undefined);
+            await reloadSources();
+            await loadLibrary(0);
+          }}
+          refresh={async (id) => {
+            await refreshLibrarySources(id);
             await reloadSources();
             await loadLibrary(0);
           }}
