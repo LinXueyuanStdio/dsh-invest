@@ -9,7 +9,9 @@
 首页自己**不认任何具体内容**：关注 / 推荐由 provider 注册进来
 （例如 [`dsh-invest-provider-viben`](../../integrations/dsh-invest-provider-viben)）；
 首页**内建**的「发现」tab 是一张卡片面：期望目录 + 宿主 join + 布局持久化 + 自定义
-弹窗 + masonry 容器，卡片由数据源插件注册（宿主侧元数据 + 浏览器侧组件）。
+弹窗 + masonry 容器。载荷契约共享的通用卡由首页自己画（组件、详情、样式都在本包），
+数据源插件只供数据；载荷是 provider 私有口径的卡仍由 provider 注册（宿主侧元数据 +
+浏览器侧组件）。
 「热榜」tab 是一个**分类榜单页**：A 股 / 板块 / ETF / 可转债 / 期货 / 港股 / 美股 /
 指数 / 加密 / 黄金商品 / 全球，每条榜一次读完整、滚到底自动加载到全部；榜单由
 `dsh-invest-home.rankings` 席位注入，宿主按场景解析来源并把快照缓存到 SQLite。
@@ -38,9 +40,9 @@ pnpm dev:web                                  # 重启 dsh web
 ### 十张真卡 + 0 个占位
 
 内建发现 tab 的目录由首页的**期望目录**（`src/shared/catalog.ts`）给出 10 个位置，
-随本版全部交付真数据：首页自己的「今天炒什么」（数据来自东财）+ 东财的七张
-（前六张带 dataset，最后一张是静态入口）+ 腾讯的两张（「成交趋势」与「全球机会」，
-后者的行情来自新浪）：
+随本版全部交付真数据：九张的组件在首页（今天炒什么 / 热门股票 / 热门板块 / 涨停聚焦 /
+主力资金 / 成交趋势 / 全球机会 / 财经日历 / 热榜），一张仍由东财画（数据中心，静态
+入口）；行情数据按场景从东财、新浪、腾讯、同花顺里选：
 
 - **今天炒什么**（`dsh-invest-home:today`，双列）：要闻的导语 + 快读列表，
   数据订阅 `home:today` 场景（`eastmoney:headlines` 主源、`sina:news-roll` 第二源）；
@@ -49,13 +51,13 @@ pnpm dev:web                                  # 重启 dsh web
 - **热门板块**（`eastmoney:hot-sectors`）：行业板块涨幅、领涨股、主力净流入；
 - **涨停聚焦**（`eastmoney:limit-up`）：涨停池，带首封时间、连板与原因；
 - **主力资金**（`eastmoney:capital-flow`）：主力净流入榜，带表头、列与表头对齐；底部「查看更多」与整卡点击进详情，行内点击进标的详情；
-- **成交趋势**（`tencent:turnover`，双列）：近 30 个交易日两市成交额（沪 + 深）
-  的柱状走势 + 最新成交额/日期；详情是放大图与逐日列表。dataset、宿主元数据、
-  卡片与详情都在腾讯包里（上游是腾讯公开日线，60s 轮询）；
-- **全球机会**（`tencent:global`，双列）：上证 / 恒生 / 纳指 / 韩综 / 日经 /
+- **成交趋势**（`dsh-invest-home:turnover`，双列）：近 30 个交易日两市成交额（沪 + 深）
+  的柱状走势 + 最新成交额/日期；详情是放大图与逐日列表。数据来自 `home:turnover`
+  场景（腾讯日线主源、东财第二源）；
+- **全球机会**（`dsh-invest-home:global`，双列）：上证 / 恒生 / 纳指 / 韩综 / 日经 /
   布伦特 / 纽约金七个资产的最新价 + 涨跌；详情是八列表（多出今开/最高/最低/
-  行情时间）。卡片与详情在腾讯包里，**数据来自新浪**（`sina:global`，由
-  `dsh-invest-provider-sina` 提供，10s 轮询）；没有标的行，整卡点击进详情；
+  行情时间）。数据订阅 `market:global` 场景（新浪主源、腾讯第二源）；没有标的行，
+  整卡点击进详情；
 - **财经日历**（`eastmoney:calendar`，双列）：重要财经事件与数据发布，带重要度、
   地区与公布值/预期/前值，整卡点击进详情；
 - **并购重组**（`eastmoney:ma`，双列）：最近披露的并购事件，带交易标的/买方/进展/
@@ -71,27 +73,27 @@ pnpm dev:web                                  # 重启 dsh web
 ### 卡片 = 宿主元数据 + 浏览器组件
 
 两半按同一个 id（`<plugin>:<local>`）对齐，写错一个字的表现是「装了但卡片一直
-显示组件未加载」，所以 id 只存一份：
+显示组件未加载」，所以 id 只存一份。卡片有两种归属：
+
+- **通用卡**（`src/shared/catalog.ts` 里有 seed 的那些）：首页注册元数据、画组件、
+  持有详情，provider 只把 dataset 绑到场景上。换源不改界面。
+- **provider 私有口径的卡**（东财的并购重组、龙虎榜等）：provider 两边都注册。
+
+provider 注册私有卡时只写 seed 没有的东西（`target`、`dataset`），标题与说明可以省 ——
+注册项缺这两项时按 seed 的文案合成：
 
 ```ts
-// host 半：注册卡片元数据（名字 / 跨度 / dataset / 打开目标）
+// host 半：注册卡片元数据（dataset / 打开目标；名字沿用 seed）
 ctx.inject(['investHomeCards'], (injected) => {
   const cards = injected.get('investHomeCards') as InvestHomeCardsService;
-  return cards.register({
-    id: 'eastmoney:hot-stocks',
-    name: { zh: '热门股票', en: 'Hot stocks' },
-    description: { zh: '按涨跌幅排序的 A 股列表（附成交额）', en: '…' },
-    defaultSpan: 1,
-    dataset: { id: 'eastmoney:hot-stocks' },
-    target: { kind: 'detail' },
-  });
+  return cards.register({ local: 'ma', dataset: { id: 'eastmoney:ma' }, target: { kind: 'detail' } });
 });
 
 // 浏览器半：注册卡片 body 与详情组件（只 import type 首页的契约）
 ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.register({
   name: 'dsh-invest-home.cards',
-  id: 'eastmoney:hot-stocks',
-}, HotStocksCard)), 'eastmoney: hot stocks card');
+  id: 'dsh-invest-provider-eastmoney:ma',
+}, MaCard)), 'eastmoney: ma card');
 ```
 
 卡片组件只画 **body**：标题、状态点、整卡点击、拖拽把手都在首页的 `CardFrame` 里，

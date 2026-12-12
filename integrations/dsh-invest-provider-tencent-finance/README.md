@@ -2,7 +2,7 @@
 
 把**腾讯 A 股 / 指数公开行情**注册进核心 `dsh-invest` 的微内核。
 
-装上它，核心就多出五样东西：
+装上它，核心就多出这些东西：
 
 ```text
 图表:  TENCENT:600519       (或 TENCENT:sh600519)
@@ -10,8 +10,7 @@
 搜索:  A 股目录（约 5500 只）+ 指数静态目录（常见 A 股 / 港美指数）
 行情湖: tencent / stock / trade / 1d
 侧栏:  tencent:index-quotes
-首页:  发现页「成交趋势」卡（两市成交额趋势 + 详情）
-首页:  发现页「全球机会」卡（七个全球资产；数据来自新浪 `sina:global`，不是腾讯）
+首页:  发现页「成交趋势」「全球机会」两张卡的数据（组件在 `dsh-invest-home`）
 ```
 
 卸掉它，图表里就没有 `TENCENT`，自选里 `tencent:600519` 只会得到一条明确的
@@ -77,36 +76,17 @@
   整个响应没有 `v_` 行才折 `upstream-error`。载荷只带代码与数值，不带中文名
   （名字由成分/持仓 dataset 给）。
 
-## 首页发现页「成交趋势」卡
+## 首页发现页的两张卡（组件已归首页）
 
-- host 半通过 `ctx.invest.provideDatasets` 注册 `tencent:turnover`，并通过
-  `ctx.investHomeCards.register` 注册同一 id 的卡片元数据（双语名/说明、跨度 2、
-  `target.kind = 'detail'`）；`investHomeCards` 晚到或缺席只少一张卡，不影响行情。
-- 浏览器半（`src/client/**`）只 `import type` 核心/首页，向
-  `dsh-invest-home.cards` / `dsh-invest-home.card-details` 注册组件。卡片 body：
-  最新成交额 + 日期 + 相对前一交易日的变化 + 30 根柱状走势；详情是放大图与逐日
-  列表（新在前）。五态（static/loading/ready/empty/error）各有可读文本，失败带重试。
-- 金额单位是元，卡片按语言缩写成亿/万或 B/M/K；图表是固定 `viewBox` 的 SVG，
-  不测布局、不依赖 ResizeObserver。
-- 样式全部在 `.dsh-invest-tencent-*` 命名空间下，主题令牌带 fallback。
+`tencent:turnover` 与 `sina:global` 两条数据仍由本包注册（后者只做场景绑定），但
+**卡片与详情组件在 `dsh-invest-home`**：换源只换场景绑定，不动界面。本包不再向
+`dsh-invest-home.cards` 注册任何组件，浏览器半只剩自选表的「开盘价」一列。
 
-## 首页发现页「全球机会」卡
-
-- 卡片 id 是 seed 里的 `tencent:global`（改名会把已有布局里的位置变成残留行），
-  但**数据不来自腾讯**：注册元数据把 dataset 指向新浪的 `sina:global`
-  （由 `dsh-invest-provider-sina` 提供）。卡片 body 底部与详情都标注「数据来源：
-  新浪财经」，不要把它当成腾讯行情。
-- **不带参数**：`sina:global` 拒绝任何 `params`（见新浪包的 `paramsOf`）。seed 里
-  写的 `{ limit: 20 }` 是旧契约，注册的 dataset 换成了另一个 id 且不声明参数；
-  首页的 `mergeDataset` 不会把 seed 的参数继承过来。改回 `{ limit: 20 }` 会让这张
-  卡以 `bad-args` 订阅。
-- 七个资产固定为上证、恒生、纳指、韩综、日经、布伦特原油、纽约黄金；载荷里没有
-  中文名（新浪上游是 GBK），标签按 id 由本包的 i18n 给（中英各一套）。
-- 卡片画「标签 + 最新价 + 涨跌额/涨跌幅」七行 + `asOf` + 来源标注；详情是同一份
-  数据的放大表（多出今开/最高/最低/行情时间）。**没有标的行**：整卡点击进详情由
-  首页外框负责，行内不挂按钮、不调 `openInstrument`。
-- 部分资产没有行情时（载荷的 `unavailable`）画灰行「暂无行情」，不把整张卡说成
-  失败；五态 + 重试与成交趋势卡共用 `cards/common.tsx`。
+- 成交趋势的载荷是 `{ points: [{ date, amount }] }`，金额单位是元；卡片由首页按
+  语言缩写成亿/万或 B/M/K。
+- 「全球机会」的数据不来自腾讯：场景 `market:global` 的候选是新浪与腾讯
+  （腾讯只有 5/7 个资产，缺的进 `unavailable`）；七个固定资产的标签与分组属于
+  首页那张卡的词汇表。
 
 ## 安装
 
@@ -123,13 +103,13 @@ pnpm add dsh-invest-provider-tencent-finance
       name: dsh-invest-provider-tencent-finance
 ```
 
-**「全球机会」卡还要求装上 `dsh-invest-provider-sina`**：这张卡的 dataset 是新浪的
-`sina:global`，本包只提供卡片组件与元数据、不代理数据。只装腾讯包时卡片会以
-`dataset-missing` 停在发现页占位；同时装上新浪包，它才是真卡。
+**「全球机会」卡还要求装上 `dsh-invest-provider-sina`**：场景 `market:global` 的
+主源是新浪的 `sina:global`，本包不代理那份数据。只装腾讯包时场景仍能出数（腾讯自己
+的 5/7 个资产），装上新浪包才是全量。
 
-本包是**双半**插件：host 半注册行情与卡片元数据；浏览器半只画首页发现页的
-「成交趋势」「全球机会」两张卡与详情。React / ReactDOM / `dsh-invest-home` 都是
-可选的 peer 依赖，由宿主提供；缺了它们只会少这两张卡，K 线/目录/湖照常。
+本包是**双半**插件：host 半注册行情、横截面数据与场景绑定；浏览器半只剩自选表的
+「开盘价」一列。React / ReactDOM / `dsh-invest-home` 都是可选的 peer 依赖，由宿主
+提供。
 
 ## 契约
 

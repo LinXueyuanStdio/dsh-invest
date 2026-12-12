@@ -267,7 +267,8 @@ export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT
         }
         failures = 0;
         publish({ snapshot, status: snapshot.status });
-      }, () => {
+      }, (error?: unknown) => {
+        console.warn(`[dsh-invest-home] 布局订阅出错:${error instanceof Error ? error.message : String(error)}`);
         publish({ snapshot: state.snapshot, status: 'unavailable' });
         // 拆掉这条订阅再排一次重试:重连后的 store 可能已经换了上下文。
         off?.();
@@ -284,9 +285,10 @@ export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT
         off = undefined;
         scheduleRetry();
       });
-    } catch {
+    } catch (error) {
       // 订阅被数据面当场拒绝(旧 store / 参数不合法的替代实现):按不可用处理,
       // 不让异常穿出 effect;退避后再试,瞬时失败不该让页面一直停在占位。
+      console.warn(`[dsh-invest-home] 布局订阅被拒绝:${error instanceof Error ? error.message : String(error)}`);
       publish({ snapshot: state.snapshot, status: 'unavailable' });
       scheduleRetry();
       return;
