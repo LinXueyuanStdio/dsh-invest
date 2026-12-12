@@ -75,6 +75,7 @@ export interface PineIndicatorRun {
   plots: readonly { title: string; color?: string; values: readonly (number | null)[] }[];
   markers: number;
   bars: number;
+  timeframe: string;
   warnings: readonly { message: string; line?: number }[];
   ms: number;
 }

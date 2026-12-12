@@ -190,6 +190,7 @@ interface BacktestResultJson {
     totalReturnPct: number;
     maxDrawdownPct: number;
     sharpe: number;
+    sortino: number;
     trades: number;
   };
   equity: Array<{ time: number; value: number }>;
@@ -274,6 +275,7 @@ describe('确定性输出', () => {
       'finalEquity',
       'maxDrawdownPct',
       'sharpe',
+      'sortino',
       'totalReturnPct',
       'trades',
     ]);
@@ -476,6 +478,7 @@ describe('确定性输出', () => {
       totalReturnPct: 0,
       maxDrawdownPct: 0,
       sharpe: 0,
+      sortino: 0,
       trades: 0,
     });
     const body = (await readResult()).body;
@@ -1286,6 +1289,7 @@ describe('策略脚本', () => {
       totalReturnPct: 0.45,
       maxDrawdownPct: 0,
       sharpe: body.metrics.sharpe,
+      sortino: body.metrics.sortino,
       trades: 1,
     });
     expect(body.metrics.sharpe).toBeGreaterThan(0);

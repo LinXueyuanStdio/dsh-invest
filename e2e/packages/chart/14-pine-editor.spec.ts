@@ -86,10 +86,18 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panel).toContainText(/Trades|成交/);
     await page.screenshot({ path: testInfo.outputPath('pine-result-overview.png'), fullPage: true });
 
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(true);
+    const darkBackground = await panel.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(darkBackground).not.toBe('rgb(255, 255, 255)');
+    await page.screenshot({ path: testInfo.outputPath('pine-panel-dark.png'), fullPage: true });
+    await page.emulateMedia({ colorScheme: 'light' });
+
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Settings|设置/ }).click();
     await expect(panel).toContainText('30');
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Trades|成交/ }).click();
     await expect(panel.locator('.dsh-invest-pine-trade th').first()).toBeVisible();
+    await expect(panel.locator('.dsh-invest-pine-trade tbody tr')).not.toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('pine-result-trades.png'), fullPage: true });
 
     await panel.locator('[data-pp="back"]').click();
@@ -117,8 +125,21 @@ test.describe('US-15 Pine 面板 · 手机', () => {
     const panel = await openPinePanel(page);
     await expect(panel.getByTestId('pine-tabs')).toBeVisible({ timeout: 20_000 });
     await expect(panel.getByTestId('pine-status')).toBeVisible();
+    await page.keyboard.press('Escape');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await page.screenshot({ path: testInfo.outputPath('pine-panel-narrow.png'), fullPage: true });
+  });
+
+  test('320 下不横向溢出', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await openChartTabs(page);
+    const panel = await openPinePanel(page);
+    await expect(panel.getByTestId('pine-tabs')).toBeVisible({ timeout: 20_000 });
+    await page.keyboard.press('Escape');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: testInfo.outputPath('pine-panel-320.png'), fullPage: true });
   });
 });

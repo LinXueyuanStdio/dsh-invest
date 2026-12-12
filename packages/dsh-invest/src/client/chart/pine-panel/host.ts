@@ -94,10 +94,24 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
       ? (raw as { pine?: unknown }).pine
       : undefined;
     if (typeof pine !== 'object' || pine === null) return defaultPanelState();
-    const value = pine as Partial<PinePanelState>;
+    const value = pine as Partial<PinePanelState> & { draft?: unknown };
+    // 旧面板把未加入图表的脚本存成 `draft`;升级后先收成一条标签,不让用户手写的内容消失。
+    const legacyDraft = typeof value.draft === 'string' && value.draft.trim() !== '' ? value.draft : undefined;
+    const tabs = Array.isArray(value.tabs) && value.tabs.length > 0
+      ? value.tabs
+      : legacyDraft === undefined
+        ? []
+        : [{
+          id: 'legacy_draft',
+          source: legacyDraft,
+          inputs: {},
+          updatedAt: Date.now(),
+        }];
     return {
-      tabs: Array.isArray(value.tabs) ? value.tabs : [],
-      ...(typeof value.activeId === 'string' ? { activeId: value.activeId } : {}),
+      tabs,
+      ...(typeof value.activeId === 'string'
+        ? { activeId: value.activeId }
+        : legacyDraft === undefined ? {} : { activeId: 'legacy_draft' }),
       drawer: {
         open: value.drawer?.open !== false,
         tab: value.drawer?.tab === 'log' || value.drawer?.tab === 'error' ? value.drawer.tab : 'run',
@@ -165,6 +179,7 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
       if (chart === undefined) throw new Error('图表还没就绪');
       const started = performance.now();
       const output = await chart.runScript(source, { inputs: inputs as Record<string, unknown> });
+      const timeframe = chart.getState().timeframe ?? '—';
       return {
         id: `indicator_${Date.now().toString(36)}`,
         at: Date.now(),
@@ -178,6 +193,7 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
         })),
         markers: output.markers?.length ?? 0,
         bars: output.plots[0]?.values.length ?? 0,
+        timeframe,
         warnings: (output.warnings ?? []).map((warning) => ({
           message: warning.message,
           ...(warning.line === undefined ? {} : { line: warning.line }),
@@ -202,7 +218,7 @@ export function createPinePanelHost(deps: PinePanelHostDeps): PinePanelHost {
     },
     async listReports(studyId) {
       const document = await deps.readDocument();
-      return document.reports.filter((report) => report.studyId === studyId);
+      return document.reports.filter((report) => report.studyId === studyId).slice(0, 50);
     },
     async readRun(name, signal): Promise<PineRunDetail> {
       if (signal?.aborted === true) throw new Error('已取消');

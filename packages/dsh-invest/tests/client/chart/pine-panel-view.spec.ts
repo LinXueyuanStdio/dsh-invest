@@ -70,6 +70,7 @@ function fakeHost(overrides: Partial<PinePanelHost> = {}, snapshotReports: Repor
       plots: [{ title: 'MA', color: '#2962ff', values: [1, 2] }],
       markers: 0,
       bars: 2,
+      timeframe: '60',
       warnings: [],
       ms: 12,
     })),
@@ -163,6 +164,29 @@ describe('指标脚本', () => {
     expect(body.textContent).toContain('概览');
     expect(body.textContent).toContain('设置');
     expect(body.textContent).not.toContain('成交');
+    mounted.destroy();
+  });
+});
+
+describe('历史过滤', () => {
+  it('没有 studyId 的旧报告不进入面板历史', async () => {
+    const legacy: Report = { ...REPORT, name: 'legacy', studyId: undefined };
+    const host = fakeHost({
+      snapshot: vi.fn(async () => ({
+        slug: 'main',
+        studies: [STUDY],
+        reports: [legacy],
+        panel: PANEL,
+        document: {} as never,
+      })),
+    });
+    const body = document.createElement('div');
+    const ctx = { host: document.createElement('div') };
+    document.body.append(body);
+    const mounted = mountPinePanel({ ctx: ctx as never, body, host, locale: 'zh' });
+    await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-tabs"]')).not.toBeNull());
+    expect(body.querySelector('[data-testid="pine-history-row"]')).toBeNull();
+    expect(body.textContent).toContain('还没有回测结果');
     mounted.destroy();
   });
 });

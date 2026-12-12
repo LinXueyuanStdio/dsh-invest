@@ -49,6 +49,7 @@ test.describe('US 图表页回测', () => {
     await bars;
 
     const panel = await openPinePanel(page);
+    await expect(panel.getByTestId('pine-editor')).toBeVisible({ timeout: 20_000 });
     const editor = panel.locator('.cm-content');
     await editor.click();
     await page.keyboard.press('ControlOrMeta+a');
@@ -66,6 +67,9 @@ test.describe('US 图表页回测', () => {
     await dialog.getByTestId('backtest-from').fill('');
     await dialog.getByTestId('backtest-to').fill('');
     const run = dialog.getByRole('button', { name: /运行回测|Run backtest/ });
+    const historyRows = dialog.locator('.dsh-invest-backtest-run-row');
+    // 同一个 e2e 工作区里前一条 Pine 故事可能已经留下报告;只断言「新增」不绑定绝对条数。
+    const beforeRows = await historyRows.count();
     await expect(run).toBeEnabled({ timeout: 10_000 });
     await run.click();
 
@@ -74,12 +78,12 @@ test.describe('US 图表页回测', () => {
     await expect(dialog.getByTestId('backtest-return')).toContainText(/%/);
     await expect(dialog).toContainText(/最大回撤|Max drawdown/);
     await expect(dialog).toContainText(/夏普|Sharpe/);
-    const historyRows = dialog.locator('.dsh-invest-backtest-run-row');
-    await expect(historyRows).toHaveCount(2);
+    await expect.poll(async () => historyRows.count(), { timeout: 90_000 }).toBeGreaterThan(beforeRows);
+    const afterFirstRows = await historyRows.count();
 
-    // 再跑一次：历史出现两条，点旧的那条仍能读回明细。
+    // 再跑一次：历史再多一条，点旧的那条仍能读回明细。
     await run.click();
-    await expect(historyRows).toHaveCount(3, { timeout: 90_000 });
+    await expect.poll(async () => historyRows.count(), { timeout: 90_000 }).toBeGreaterThan(afterFirstRows);
     await historyRows.nth(1).click();
     await expect(dialog.getByTestId('backtest-return')).toContainText(/%/);
     await page.screenshot({ path: testInfo.outputPath('backtest-result.png') });

@@ -151,6 +151,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let schema: readonly PineInputField[] = [];
   let preparedMeta: PreparedPineScript['meta'] = {};
   let diagnostics: Array<{ message: string; line?: number }> = [];
+  let warnings: Array<{ message: string; line?: number }> = [];
   let logs: LogEntry[] = [];
   let reports: Report[] = [];
   let indicatorRuns: PineIndicatorRun[] = [];
@@ -166,6 +167,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let resultDetail: PineRunDetail | undefined;
   let resultError: string | undefined;
   let resultLoading = false;
+  let resultExpanded = false;
+  let runDrawerHeight = panelState.drawer.height;
   let prepareTimer: ReturnType<typeof setTimeout> | undefined;
   let prepareVersion = 0;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -286,6 +289,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       schema = result.inputs;
       preparedMeta = result.meta;
       diagnostics = [];
+      warnings = [];
       tab.inputs = reconcileInputs(tab.inputs, result.inputs);
       tab.title = result.meta.title ?? declaredName(tab.source) ?? tab.title;
       if (runPhase === 'preparing') runPhase = 'idle';
@@ -294,6 +298,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       if (version !== prepareVersion || disposed) return;
       schema = [];
       diagnostics = [{ message: error instanceof Error ? error.message : String(error) }];
+      warnings = [];
       if (runPhase === 'preparing') runPhase = 'idle';
       renderAll();
     }
@@ -354,12 +359,16 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const column = head - line.from + 1;
     const left = el('span', undefined, t(`行 ${line.number} · 列 ${column}`, `Ln ${line.number}, Col ${column}`));
     const right = el('span', 'right');
+    if (warnings.length > 0) {
+      right.append(el('span', 'warn', t(`警告 ${warnings.length}`, `Warnings ${warnings.length}`)));
+    }
     if (diagnostics.length > 0) {
       right.append(el('span', 'bad', t(`错误 ${diagnostics.length}`, `Errors ${diagnostics.length}`)));
-    } else {
+    } else if (warnings.length === 0) {
       right.append(el('span', 'ok', '✓'));
     }
-    const text = el('span', runPhase === 'error' ? 'bad' : runPhase === 'done' ? 'ok' : undefined, statusText());
+    const elapsed = runPhase === 'done' && runElapsed > 0 ? ` · ${Math.round(runElapsed * 1000)}ms` : '';
+    const text = el('span', runPhase === 'error' ? 'bad' : runPhase === 'done' ? 'ok' : undefined, `${statusText()}${elapsed}`);
     right.append(text);
     status.replaceChildren(left, right);
     const running = runPhase === 'running' || runPhase === 'applying' || runPhase === 'committing' || runPhase === 'preparing';
@@ -389,7 +398,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const tabDefs: Array<{ id: 'run' | 'log' | 'error'; zh: string; en: string; count?: number }> = [
       { id: 'run', zh: '运行', en: 'Run' },
       { id: 'log', zh: '日志', en: 'Log', count: logs.length },
-      { id: 'error', zh: '错误', en: 'Errors', count: diagnostics.length },
+      { id: 'error', zh: '错误', en: 'Errors', count: diagnostics.length + warnings.length + (runError === undefined ? 0 : 1) },
     ];
     for (const def of tabDefs) {
       const button = el('button', 'dsh-invest-pine-dtab');
@@ -508,6 +517,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         const tab = activeTab();
         if (tab === undefined) return;
         tab.inputs[field.key] = input.value;
+        renderTabs();
         scheduleSave();
       });
       control.append(input);
@@ -524,6 +534,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         const tab = activeTab();
         if (tab === undefined) return;
         tab.inputs[field.key] = select.value;
+        renderTabs();
         scheduleSave();
       });
       control.append(select);
@@ -539,6 +550,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         const tab = activeTab();
         if (tab === undefined) return;
         tab.inputs[field.key] = input.type === 'number' ? Number(input.value) : input.value;
+        renderTabs();
         scheduleSave();
       });
       control.append(input);
@@ -562,7 +574,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       : indicatorRuns
         .filter((run) => run.studyId === tab.studyId)
         .map((run) => ({ kind: 'indicator' as const, at: run.at, run }));
-    const rows = [...reportRows, ...indicatorRows].sort((left, right) => right.at - left.at);
+    const rows = [...reportRows, ...indicatorRows].sort((left, right) => right.at - left.at).slice(0, 50);
     head.append(el('span', 't', strategy ? t('回测结果', 'Backtests') : t('运行记录', 'Runs')));
     head.append(el('span', 'n', String(rows.length)));
     head.append(el('span', 'hint', rows.length === 0 ? t('运行后保留', 'Kept after a run') : t('点击查看', 'Open')));
@@ -631,7 +643,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   function renderErrors(): HTMLElement {
     const wrap = el('div', 'dsh-invest-pine-scroll');
     const list = el('div', 'dsh-invest-pine-diag');
-    if (diagnostics.length === 0 && runError === undefined) {
+    if (diagnostics.length === 0 && warnings.length === 0 && runError === undefined) {
       list.append(el('div', 'dsh-invest-pine-empty', t('没有诊断', 'No diagnostics')));
     }
     for (const diagnostic of diagnostics) {
@@ -647,6 +659,22 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         head.append(el('span', 'line', '脚本'));
       }
       head.append(el('span', undefined, diagnostic.message));
+      row.append(head);
+      list.append(row);
+    }
+    for (const warning of warnings) {
+      const row = el('div', 'dsh-invest-pine-diag-row is-warn');
+      const head = el('div', 'head');
+      if (warning.line !== undefined) {
+        const jump = el('button', 'line', `行 ${warning.line}`);
+        jump.type = 'button';
+        jump.dataset.pp = 'jump';
+        jump.dataset.line = String(warning.line);
+        head.append(jump);
+      } else {
+        head.append(el('span', 'line', '脚本'));
+      }
+      head.append(el('span', undefined, warning.message));
       row.append(head);
       list.append(row);
     }
@@ -797,7 +825,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const body = el('div', 'dsh-invest-pine-settings');
     for (const [key, value] of [
       [t('脚本', 'Script'), run.title],
-      [t('周期', 'Timeframe'), '1D'],
+      [t('周期', 'Timeframe'), run.timeframe],
       [t('K 线', 'Bars'), String(run.bars)],
       [t('耗时', 'Elapsed'), `${run.ms} ms`],
     ] as Array<[string, string]>) {
@@ -865,7 +893,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function resultOverview(detail: PineRunDetail): HTMLElement {
-    const wrap = el('div');
+    const wrap = el('div', 'dsh-invest-pine-result-overview');
     wrap.append(statsHtml(detail));
     const equity = el('div', 'dsh-invest-pine-card');
     const equityHead = el('div', 'dsh-invest-pine-card-head');
@@ -1087,6 +1115,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (schema.length === 0) {
       await prepareActive();
     }
+    if (diagnostics.length > 0) {
+      runPhase = 'error';
+      runError = diagnostics[0]?.message;
+      panelState.drawer.tab = 'error';
+      panelState.drawer.open = true;
+      renderAll();
+      return;
+    }
     const studyId = tab.studyId ?? `s_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`;
     staged = undefined;
     runError = undefined;
@@ -1106,9 +1142,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     try {
       const isStrategy = /(^|\n)[ \t]*strategy\s*\(/.test(source);
       if (!isStrategy) {
+        const analysis = await host.runIndicator(source, tab.inputs);
+        warnings = analysis.warnings.map((warning) => ({
+          message: warning.message,
+          ...(warning.line === undefined ? {} : { line: warning.line }),
+        }));
+        for (const warning of analysis.warnings) appendLog('warn', t('脚本', 'Script'), warning.message);
         runPhase = 'applying';
         renderAll();
-        const analysis = await host.runIndicator(source, tab.inputs);
         await host.applyStudy({
           id: studyId,
           language: 'pine',
@@ -1124,6 +1165,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
           studyId,
           title: tab.title ?? declaredName(source) ?? 'Pine',
         });
+        if (indicatorRuns.length > 50) indicatorRuns.length = 50;
         const applied = await host.snapshot();
         snapshotStudies = applied.studies;
         runPhase = 'done';
@@ -1140,6 +1182,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       });
       staged = result;
       if (result.warnings !== undefined) {
+        warnings = result.warnings.map((warning) => ({
+          message: warning.message,
+          ...(warning.line === undefined ? {} : { line: warning.line }),
+        }));
         for (const warning of result.warnings) appendLog('warn', t('脚本', 'Script'), warning.message);
       }
       runPhase = 'applying';
@@ -1185,7 +1231,22 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     }
   }
 
+  function expandForResult(): void {
+    if (!resultExpanded) {
+      runDrawerHeight = panelState.drawer.height;
+      resultExpanded = true;
+    }
+    panelState.drawer.height = maxDrawerHeight();
+  }
+
+  function collapseFromResult(): void {
+    if (!resultExpanded) return;
+    resultExpanded = false;
+    panelState.drawer.height = Math.min(runDrawerHeight, maxDrawerHeight());
+  }
+
   async function openResult(name: string): Promise<void> {
+    expandForResult();
     resultRunId = name;
     indicatorResult = undefined;
     resultTab = 'overview';
@@ -1208,6 +1269,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   function openIndicatorResult(id: string): void {
     const run = indicatorRuns.find((item) => item.id === id);
     if (run === undefined) return;
+    expandForResult();
     indicatorResult = run;
     resultRunId = run.id;
     resultTab = 'overview';
@@ -1220,6 +1282,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function backToRun(): void {
+    collapseFromResult();
     resultRunId = undefined;
     indicatorResult = undefined;
     resultDetail = undefined;
@@ -1232,6 +1295,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const next = tabs.find((tab) => tab.id === id);
     if (next === undefined) return;
     activeId = id;
+    collapseFromResult();
     resultRunId = undefined;
     indicatorResult = undefined;
     resultDetail = undefined;
@@ -1293,7 +1357,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const state: PinePanelState = {
       tabs: tabs.map((tab) => ({ ...tab, inputs: { ...tab.inputs } })),
       ...(activeId === '' ? {} : { activeId }),
-      drawer: { ...panelState.drawer },
+      drawer: {
+        ...panelState.drawer,
+        height: resultExpanded ? runDrawerHeight : panelState.drawer.height,
+      },
     };
     try {
       await host.savePanel(state);
@@ -1312,7 +1379,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
 
   function maxDrawerHeight(): number {
     const panelHeight = body.clientHeight > 0 ? body.clientHeight - 16 : root.clientHeight;
-    const available = panelHeight - 40 - 25 - 7 - 108;
+    const editor = resultExpanded ? 40 : 108;
+    const available = panelHeight - 40 - 25 - 7 - editor;
     return Math.max(160, Math.min(560, available));
   }
 

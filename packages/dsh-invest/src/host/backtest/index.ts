@@ -124,6 +124,7 @@ export type BacktestMetrics = {
   readonly totalReturnPct: number;
   readonly maxDrawdownPct: number;
   readonly sharpe: number;
+  readonly sortino: number;
   readonly trades: number;
 };
 
@@ -711,6 +712,21 @@ function sharpeOf(equity: readonly BacktestEquityPoint[]): number {
   return (mean / deviation) * Math.sqrt(YEAR_MS / medianInterval(equity));
 }
 
+/** 索提诺:只惩罚下行波动;没有下行收益时给 0,避免 Infinity 进 chart.json。 */
+function sortinoOf(equity: readonly BacktestEquityPoint[]): number {
+  if (equity.length < 2) return 0;
+  const returns: number[] = [];
+  for (let index = 1; index < equity.length; index += 1) {
+    const previous = equity[index - 1]!.value;
+    returns.push((equity[index]!.value - previous) / previous);
+  }
+  if (returns.length < 2) return 0;
+  const mean = returns.reduce((sum, value) => sum + value, 0) / returns.length;
+  const downside = Math.sqrt(returns.reduce((sum, value) => sum + (value < 0 ? value * value : 0), 0) / returns.length);
+  if (downside === 0) return 0;
+  return (mean / downside) * Math.sqrt(YEAR_MS / medianInterval(equity));
+}
+
 /** 从净值曲线与成交表算指标,全部按 6 位小数取整。 */
 function computeMetrics(
   equity: readonly BacktestEquityPoint[],
@@ -723,6 +739,7 @@ function computeMetrics(
     totalReturnPct: round((finalEquity / cash - 1) * 100),
     maxDrawdownPct: round(maxDrawdown(equity)),
     sharpe: round(sharpeOf(equity)),
+    sortino: round(sortinoOf(equity)),
     trades: trades.length,
   };
 }
