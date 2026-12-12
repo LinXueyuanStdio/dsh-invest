@@ -218,9 +218,6 @@ export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT
   const listeners = new Set<() => void>();
   let off: (() => void) | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  /** 首帧看门狗:控制 dataset 没有轮询兜底,丢掉的第一个推送会让界面永远停在「同步中」。 */
-  let firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
-  let received = 0;
   let failures = 0;
 
   const publish = (next: HomeLayoutState): void => {
@@ -259,14 +256,8 @@ export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT
 
   const start = (): void => {
     if (off !== undefined) return;
-    const seen = received;
     try {
       off = data.subscribe(LAYOUT_DATASET_ID, { board }, (event) => {
-        received += 1;
-        if (firstFrameTimer !== undefined) {
-          clearTimeout(firstFrameTimer);
-          firstFrameTimer = undefined;
-        }
         const snapshot = snapshotOf(event?.data);
         if (snapshot === undefined) {
           // 形状不认识的一帧:保留上一帧、说不可用,并等下一帧或一次重试。
@@ -304,18 +295,6 @@ export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT
     const cached = peekedSnapshot();
     if (cached !== undefined) publish({ snapshot: cached, status: cached.status });
     /*
-     * 订阅成功了却一直没帧:拆掉重订一次。控制 dataset 只推变更,丢一个首帧就是永久
-     * 「正在同步布局」;退避与次数上限与错误重试共用,不会无限重试。
-     */
-    if (firstFrameTimer !== undefined) clearTimeout(firstFrameTimer);
-    firstFrameTimer = setTimeout(() => {
-      firstFrameTimer = undefined;
-      if (off === undefined || received !== seen) return;
-      off?.();
-      off = undefined;
-      scheduleRetry();
-    }, 1_200);
-    /*
      * 「连接还没 live」不是一次失败:停在 loading 由界面说「正在同步布局」,只有
      * 明确的订阅错误才翻成 unavailable。把两者混在一起,冷启动时会先闪一句
      * 错误的「布局不可用」,再被首帧纠正。
@@ -323,10 +302,6 @@ export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT
   };
 
   const stop = (): void => {
-    if (firstFrameTimer !== undefined) {
-      clearTimeout(firstFrameTimer);
-      firstFrameTimer = undefined;
-    }
     off?.();
     off = undefined;
     if (retryTimer !== undefined) {
