@@ -470,7 +470,8 @@ export const nameRenderer: CustomRenderer<WatchlistCustomCell> = {
     ctx.rect(rect.x, rect.y, rect.width, rect.height);
     ctx.clip();
     ctx.fillStyle = theme.textDark;
-    ctx.font = '500 12px ' + theme.fontFamily;
+    // 第一列的标题比副行大一号:两行时减去的偏移仍按 14px 的字身留够空间。
+    ctx.font = '500 14px ' + theme.fontFamily;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     const center = rect.y + rect.height / 2;
