@@ -42,11 +42,9 @@ const REAL = [
 
 /** local 对应的完整卡 id（详情页的 data-card-id 用完整 id）。 */
 function fullOf(local: string): string {
-  if (local === 'today') return 'dsh-invest-home:today';
-  const owner = local === 'turnover' || local === 'global'
-    ? 'dsh-invest-provider-tencent-finance'
-    : 'dsh-invest-provider-eastmoney';
-  return `${owner}:${local}`;
+  // 通用卡归首页；只有东财私有口径的两张还在 provider 包里。
+  if (local === 'ma' || local === 'data-center') return `dsh-invest-provider-eastmoney:${local}`;
+  return `dsh-invest-home:${local}`;
 }
 /** 目录里有、但这版没有数据源的 0 个位置(全球机会已接真数据)。 */
 const PLACEHOLDERS: readonly string[] = [];
@@ -269,24 +267,32 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(todayDetail).toBeHidden({ timeout: 15_000 });
 
     /*
-     * ── 热门板块:行是按钮,直开板块详情(不是卡片详情栈)─────────────────
+     * ── 热门板块:主源的行是按钮,直开板块详情(不是卡片详情栈)─────────
      * 板块没有目录/简况,header 的板块名只能由 `openInstrument` 第三段带入;这里同时
-     * 验「点行进的是板块页、标题是行里的名字」。上游 clist 被拒时卡片不是 ready,跳过。
+     * 验「点行进的是板块页、标题是行里的名字」。
+     *
+     * 卡片是场景订阅:东财被限流时由新浪顶上,而新浪的行业聚合没有 `BKxxxx` 板块
+     * 身份 —— 那些行是静态行,点了不该假装能进详情。所以先看这一行有没有身份,
+     * 没有就只断言静态排版,不点。
      */
     const sectors = slot(page, 'hot-sectors');
     if (await sectors.getAttribute('data-card-state') === 'ready') {
       const sectorRow = sectors.locator('[data-sector-code]').first();
       const boardName = await sectorRow.locator('.dsh-invest-home-cards-sector-name').getAttribute('title');
-      await expect(sectorRow).toHaveAttribute('data-card-interactive', 'true');
-      await sectorRow.click();
-      const boardPage = page.locator('.dsh-invest-instrument-page');
-      await expect(boardPage).toBeVisible({ timeout: 15_000 });
-      await expect(boardPage.locator('.dsh-invest-instrument-name')).toHaveText(boardName ?? '');
-      // 详情栈没有被顺带压开:板块行自己的动作优先。
-      await expect(page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('hot-sectors')}"]`)).toBeHidden();
-      await shot(page, testInfo, 'us2-board-detail');
-      await boardPage.locator('[data-testid="instrument-detail-back"]').click();
-      await expect(boardPage).toBeHidden({ timeout: 15_000 });
+      if (await sectorRow.getAttribute('data-card-interactive') !== 'true') {
+        await expect(sectorRow).toHaveAttribute('data-static', 'true');
+        await expect(sectorRow.locator('.dsh-invest-home-cards-sector-code')).toHaveText(/.+/);
+      } else {
+        await sectorRow.click();
+        const boardPage = page.locator('.dsh-invest-instrument-page');
+        await expect(boardPage).toBeVisible({ timeout: 15_000 });
+        await expect(boardPage.locator('.dsh-invest-instrument-name')).toHaveText(boardName ?? '');
+        // 详情栈没有被顺带压开:板块行自己的动作优先。
+        await expect(page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('hot-sectors')}"]`)).toBeHidden();
+        await shot(page, testInfo, 'us2-board-detail');
+        await boardPage.locator('[data-testid="instrument-detail-back"]').click();
+        await expect(boardPage).toBeHidden({ timeout: 15_000 });
+      }
     }
 
     // ── 成交趋势:真实腾讯日线,卡片就绪时画最新值与柱状走势 ─────────────
@@ -434,7 +440,9 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(detail).toBeVisible();
     await expect(page.locator('[data-dsh-invest-page-stack]')).toBeVisible();
     await expect(detail.locator('[data-home-card-detail="limit-up"]')).toBeVisible();
-    await expect(detail).toContainText(/首封|First seal/);
+    // 详情页会用自己的订阅再取一份数据(与卡片同一 dataset);上游慢时首帧晚到，
+    // 这里等的是「详情画出表头」,不是某一刻的涨停名单。
+    await expect(detail).toContainText(/首封|First seal/, { timeout: 30_000 });
     await shot(page, testInfo, 'us2-detail');
 
     await page.keyboard.press('Escape');

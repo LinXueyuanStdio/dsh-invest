@@ -35,12 +35,23 @@ function boardOf(params: Readonly<Record<string, unknown>> | undefined): HomeBoa
   return homeBoardOf(params?.['board']) ?? DEFAULT_HOME_BOARD;
 }
 
+/** 造控制 dataset 的选项。 */
+export interface CreateLayoutDatasetOptions {
+  /** 读取失败的诊断出口;缺省静默。 */
+  readonly warn?: (message: string) => void;
+}
+
 /**
  * 把卡片服务投影成布局控制 dataset。
  * @param service - 宿主卡片服务。
+ * @param options - 诊断出口。
  * @returns 带 `read` 与 `subscribe` 的控制 provider(可直接 `ctx.invest.provideDataset`)。
  */
-export function createLayoutDataset(service: InvestHomeCardsService): DatasetProvider {
+export function createLayoutDataset(
+  service: InvestHomeCardsService,
+  options: CreateLayoutDatasetOptions = {},
+): DatasetProvider {
+  const warn = options.warn ?? (() => {});
   return {
     id: LAYOUT_DATASET_ID,
     plugin: 'dsh-invest-home',
@@ -81,7 +92,11 @@ export function createLayoutDataset(service: InvestHomeCardsService): DatasetPro
             if (stopped) return;
             // 读失败(例如 DB 正在释放)没有错误通道可走:控制面由下一次变更或重连补齐,
             // 绝不能把异常抛成一串未处理的 rejection。
-            const snapshot = await service.readLayout(board).catch(() => undefined);
+            const snapshot = await service.readLayout(board).catch((error: unknown) => {
+              // 控制面没有错误通道,读失败只能记一笔诊断:否则界面会永远停在「正在同步布局」。
+              warn(`home layout: 读取失败,已跳过这一帧(${error instanceof Error ? error.message : String(error)})`);
+              return undefined;
+            });
             if (stopped || snapshot === undefined) return;
             emit(snapshot);
           })

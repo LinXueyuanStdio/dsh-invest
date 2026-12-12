@@ -349,7 +349,7 @@ export function apply(ctx: HostCtx): void {
     const disposers: Array<() => void> = [];
     let layoutDispose: (() => void) | undefined;
     try {
-      layoutDispose = seam.provideDataset(createLayoutDataset(service)) ?? undefined;
+      layoutDispose = seam.provideDataset(createLayoutDataset(service, { warn: (message) => log.warn(message) })) ?? undefined;
       controlDataset = true;
       log.info('已注册控制 dataset dsh-invest-home:layout');
     } catch (error) {
