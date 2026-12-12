@@ -20,13 +20,15 @@ export interface SaveScriptDialogProps {
   readonly t: Translate;
   readonly close: () => void;
   readonly save: (input: SaveScriptInput) => Promise<void>;
+  readonly initial?: SaveScriptInput;
+  readonly editing?: boolean;
 }
 
 /** 新建脚本弹窗。 */
-export function SaveScriptDialog({ t, close, save }: SaveScriptDialogProps): ReactElement {
-  const [title, setTitle] = useState('');
-  const [scope, setScope] = useState<'global' | 'workspace'>('global');
-  const [pine, setPine] = useState('');
+export function SaveScriptDialog({ t, close, save, initial, editing = false }: SaveScriptDialogProps): ReactElement {
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [scope, setScope] = useState<'global' | 'workspace'>(initial?.scope ?? 'global');
+  const [pine, setPine] = useState(initial?.pine ?? '');
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
@@ -51,7 +53,7 @@ export function SaveScriptDialog({ t, close, save }: SaveScriptDialogProps): Rea
     <div className="dsh-invest-source-backdrop">
       <div className="dsh-invest-source-dialog" role="dialog" aria-modal="true" aria-label={t('indicatorPicker.mine.saveTitle')}>
         <div className="dsh-invest-source-head">
-          <h2>{t('indicatorPicker.mine.saveTitle')}</h2>
+          <h2>{editing ? t('indicatorPicker.mine.editTitle') : t('indicatorPicker.mine.saveTitle')}</h2>
           <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}><CloseIcon size={16} /></button>
         </div>
         <form className="dsh-invest-source-body dsh-invest-source-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>

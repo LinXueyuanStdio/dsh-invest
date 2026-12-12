@@ -214,6 +214,11 @@ function itemOf(value: unknown): Omit<LibraryEntry, 'presentCount' | 'kind'> | u
   };
 }
 
+/** 只读一页缓存；给「先出内容再校正」用。 */
+export async function readLibraryCache(query: LibraryQuery = {}): Promise<LibraryPage | undefined> {
+  return readPage(indicatorCacheKey(query));
+}
+
 /** 搜索指标库。 */
 export async function fetchLibrary(query: LibraryQuery = {}): Promise<LibraryPage> {
   const cacheKey = indicatorCacheKey(query);

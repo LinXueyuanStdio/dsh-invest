@@ -20,7 +20,7 @@ import {
 } from './catalog.ts';
 import {
   addLibrarySource, deleteIndicator, favoriteIndicator, fetchIndicatorSource, fetchLibrary, fetchLibrarySources,
-  refreshLibrarySources, removeLibrarySource, saveIndicator,
+  refreshLibrarySources, removeLibrarySource, readLibraryCache, saveIndicator,
   type LibraryPage, type LibrarySource, type LibrarySourceText,
 } from './library.ts';
 import { IndicatorDetails } from './details.tsx';
@@ -163,6 +163,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const [sourcesLoading, setSourcesLoading] = useState(false);
   const [sourceDialog, setSourceDialog] = useState(false);
   const [saveDialog, setSaveDialog] = useState(false);
+  const [editScript, setEditScript] = useState<{ readonly entry: LibraryEntry; readonly pine: string } | undefined>();
   const [mobileDetail, setMobileDetail] = useState(false);
   const narrow = useNarrow();
   const [sourceMenu, setSourceMenu] = useState(false);
@@ -220,22 +221,34 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
         ...(query.trim() === '' ? {} : { q: query }),
         lang: api.locale,
       };
-      const page = tab === 'popular'
-        ? await fetchLibrary({
+      const request = tab === 'popular'
+        ? {
           ...shared,
           refs: POPULAR_OFFICIAL_REFS.map((ref) => `${ref.sourceSlug}:${ref.externalKey}`),
-        })
+        }
         : tab === 'mine'
-          ? await fetchLibrary({ ...shared, scope: 'mine', offset, limit: 50, sort: 'updated' })
+          ? { ...shared, scope: 'mine' as const, offset, limit: 50, sort: 'updated' as const }
           : tab === 'favorites'
-            ? await fetchLibrary({ ...shared, scope: 'all', favorite: true, offset, limit: 50 })
-            : await fetchLibrary({
+            ? { ...shared, scope: 'all' as const, favorite: true, offset, limit: 50 }
+            : {
               ...shared,
               offset,
               limit: 50,
-              sourceKind: 'all',
+              sourceKind: 'all' as const,
               ...(sort === 'default' ? {} : { sort }),
-            });
+            };
+      if (offset === 0) {
+        const cached = await readLibraryCache(request);
+        if (seq !== requestSeq.current) return;
+        if (cached !== undefined) {
+          setLibrary(cached.items);
+          setLibraryPage(cached);
+          setNativeFavoriteIds(cached.nativeFavoriteIds);
+          setNativeFavoriteAt(cached.nativeFavoriteAt);
+          setLoadingLibrary(false);
+        }
+      }
+      const page = await fetchLibrary(request);
       if (seq !== requestSeq.current) return;
       setLibrary((current) => offset === 0 ? page.items : [...current, ...page.items]);
       setLibraryPage(page);
@@ -533,6 +546,16 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
     }
   };
 
+  const openEdit = async (entry: LibraryEntry): Promise<void> => {
+    try {
+      const source = await fetchIndicatorSource(entry.id);
+      setEditScript({ entry, pine: source.source });
+      setSaveDialog(true);
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+
   const removeMine = async (entry: LibraryEntry): Promise<void> => {
     try {
       await deleteIndicator(entry.id);
@@ -746,7 +769,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
               <span className="dsh-invest-indicator-manage-main">
                 <span className="dsh-invest-indicator-manage-title">{t('indicatorPicker.mine.new')}</span>
               </span>
-              <button type="button" className="dsh-invest-indicator-manage-trigger" onClick={() => setSaveDialog(true)}>{t('indicatorPicker.mine.new')}</button>
+              <button type="button" className="dsh-invest-indicator-manage-trigger" onClick={() => { setEditScript(undefined); setSaveDialog(true); }}>{t('indicatorPicker.mine.new')}</button>
             </div>
           ) : null}
           {tab === 'popular' && !detail ? (
@@ -866,7 +889,10 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             onSelectRelated={(entry) => setSelected(entry.id)}
             {...(narrow ? { onBack: () => setMobileDetail(false) } : {})}
             {...(selectedEntry.kind === 'script' && selectedEntry.source === 'my'
-              ? { onDelete: () => { void removeMine(selectedEntry); } }
+              ? {
+                onDelete: () => { void removeMine(selectedEntry); },
+                onEdit: () => { void openEdit(selectedEntry); },
+              }
               : {})}
           />
         ) : <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}><div className="dsh-invest-indicator-empty">{t('indicatorPicker.select')}</div></aside>}
@@ -890,9 +916,29 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       {saveDialog ? (
         <SaveScriptDialog
           t={t}
-          close={() => setSaveDialog(false)}
+          editing={editScript !== undefined}
+          {...(editScript === undefined ? {} : {
+            initial: {
+              title: displayTitle(editScript.entry, api.locale),
+              scope: editScript.entry.scope ?? 'global',
+              pine: editScript.pine,
+            },
+          })}
+          close={() => { setSaveDialog(false); setEditScript(undefined); }}
           save={async (input) => {
-            await saveIndicator({ title: input.title, family: 'other', overlay: true, pine: input.pine, scope: input.scope });
+            const editing = editScript;
+            const id = editing !== undefined && input.scope === (editing.entry.scope ?? 'global')
+              ? editing.entry.id
+              : undefined;
+            await saveIndicator({
+              ...(id === undefined ? {} : { id }),
+              title: input.title,
+              family: editing?.entry.family ?? 'other',
+              overlay: editing?.entry.overlay ?? true,
+              pine: input.pine,
+              scope: input.scope,
+            });
+            setEditScript(undefined);
             setTab('mine');
             await loadLibrary(0);
           }}

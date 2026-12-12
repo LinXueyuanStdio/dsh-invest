@@ -947,6 +947,16 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   font-size: 10.5px;
 }
 
+.dsh-invest-indicator-my-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.dsh-invest-indicator-my-actions .dsh-invest-indicator-btn {
+  flex: 1;
+}
+
 .dsh-invest-indicator-detail-section {
   margin-top: 16px;
   padding-top: 12px;

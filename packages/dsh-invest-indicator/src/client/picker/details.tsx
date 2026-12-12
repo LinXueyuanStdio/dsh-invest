@@ -26,6 +26,7 @@ export interface IndicatorDetailsProps {
   readonly onFavorite: () => void;
   readonly onSelectRelated: (entry: PickerEntry) => void;
   readonly onDelete?: () => void;
+  readonly onEdit?: () => void;
   readonly onBack?: () => void;
 }
 
@@ -49,7 +50,7 @@ function Section({ title, children, className }: { title: string; children: Reac
 /** 详情主体。 */
 export function IndicatorDetails({
   entry, t, locale, relatedEntries, sourceText, sourceTextError,
-  onOpenSource, favorite, onFavorite, onSelectRelated, onDelete, onBack,
+  onOpenSource, favorite, onFavorite, onSelectRelated, onDelete, onEdit, onBack,
 }: IndicatorDetailsProps): ReactElement {
   const guide = guideOf(entry, locale, sourceText);
   const related = relatedOf(entry, relatedEntries);
@@ -168,10 +169,14 @@ export function IndicatorDetails({
             {sourceTextError === undefined ? null : <p className="dsh-invest-indicator-desc" role="alert">{t('indicatorPicker.failed.source')}</p>}
             {sourceText === undefined ? null : <PineCode source={sourceText} copyLabel={t('indicatorPicker.copy')} copiedLabel={t('indicatorPicker.copied')} />}
           </details>
-          {entry.source === 'my' && onDelete !== undefined ? (
-            <button type="button" className="dsh-invest-indicator-btn is-danger" onClick={onDelete}>{t('indicatorPicker.delete')}</button>
-          ) : null}
         </Section>
+      ) : null}
+
+      {isScript && entry.source === 'my' && (onDelete !== undefined || onEdit !== undefined) ? (
+        <div className="dsh-invest-indicator-my-actions">
+          {onEdit === undefined ? null : <button type="button" className="dsh-invest-indicator-btn is-outline" onClick={onEdit}>{t('indicatorPicker.edit')}</button>}
+          {onDelete === undefined ? null : <button type="button" className="dsh-invest-indicator-btn is-danger" onClick={onDelete}>{t('indicatorPicker.delete')}</button>}
+        </div>
       ) : null}
     </aside>
   );

@@ -89,6 +89,14 @@ test.describe('US 指标选择器', () => {
     await mineRow.click();
     await expect(dialog).toContainText(/我的|Mine/);
     await page.screenshot({ path: testInfo.outputPath('indicator-mine.png'), fullPage: true });
+    const editMine = dialog.locator('.dsh-invest-indicator-my-actions .dsh-invest-indicator-btn.is-outline').first();
+    await editMine.click();
+    await expect(saveDialog).toBeVisible({ timeout: 10_000 });
+    await saveDialog.locator('input').fill('E2E 编辑后的 EMA');
+    await saveDialog.getByRole('button', { name: /保存|Save/ }).click();
+    await expect(saveDialog).toBeHidden({ timeout: 20_000 });
+    await expect(dialog).toContainText('E2E 编辑后的 EMA', { timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('indicator-mine-edited.png'), fullPage: true });
     const removeMine = dialog.locator('.dsh-invest-indicator-btn.is-danger');
     await expect(removeMine).toBeVisible();
     await removeMine.click();
