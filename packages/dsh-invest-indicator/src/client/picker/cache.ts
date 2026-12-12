@@ -12,6 +12,9 @@ import type { LibraryPage, LibraryQuery, LibrarySourceText } from './library.ts'
 const DB_NAME = 'dsh-invest-indicators';
 const PAGE_STORE = 'pages';
 const SOURCE_STORE = 'sources';
+const META_STORE = 'meta';
+const INDICATOR_STORE = 'indicators';
+const FAVORITE_STORE = 'favorites';
 const TTL = 60_000;
 const SOURCE_TTL = 5 * 60_000;
 
@@ -40,11 +43,14 @@ function openDb(): Promise<IDBDatabase | undefined> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(undefined);
   return new Promise((resolve) => {
     try {
-      const request = indexedDB.open(DB_NAME, 2);
+      const request = indexedDB.open(DB_NAME, 3);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(PAGE_STORE)) db.createObjectStore(PAGE_STORE);
         if (!db.objectStoreNames.contains(SOURCE_STORE)) db.createObjectStore(SOURCE_STORE);
+        if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE);
+        if (!db.objectStoreNames.contains(INDICATOR_STORE)) db.createObjectStore(INDICATOR_STORE);
+        if (!db.objectStoreNames.contains(FAVORITE_STORE)) db.createObjectStore(FAVORITE_STORE);
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => resolve(undefined);
@@ -130,6 +136,48 @@ export async function writeSourceCache(id: string, source: LibrarySourceText): P
   }
 }
 
+/** 记录当前工作区的索引摘要。 */
+export async function writeIndexMeta(meta: {
+  readonly revision: string;
+  readonly corpusRevision: string;
+  readonly updatedAt: string;
+}): Promise<void> {
+  const db = await openDb();
+  if (db === undefined) return;
+  try {
+    db.transaction(META_STORE, 'readwrite').objectStore(META_STORE).put(meta, workspaceKey);
+  } catch {
+    // 缓存只是加速面。
+  }
+}
+
+/** 记录当前页的条目元数据。 */
+export async function writeIndicatorCache(items: readonly { readonly id: string }[]): Promise<void> {
+  const db = await openDb();
+  if (db === undefined) return;
+  try {
+    const tx = db.transaction(INDICATOR_STORE, 'readwrite');
+    const store = tx.objectStore(INDICATOR_STORE);
+    for (const item of items) store.put(item, `${workspaceKey}|${item.id}`);
+  } catch {
+    // 缓存只是加速面。
+  }
+}
+
+/** 记录收藏状态。 */
+export async function writeFavoriteCache(id: string, favorite: boolean): Promise<void> {
+  const db = await openDb();
+  if (db === undefined) return;
+  try {
+    const tx = db.transaction(FAVORITE_STORE, 'readwrite');
+    const store = tx.objectStore(FAVORITE_STORE);
+    if (favorite) store.put({ id, at: Date.now() }, `${workspaceKey}|${id}`);
+    else store.delete(`${workspaceKey}|${id}`);
+  } catch {
+    // 缓存只是加速面。
+  }
+}
+
 /** 跨标签页通知。 */
 function channelOf(): BroadcastChannel | undefined {
   if (typeof BroadcastChannel === 'undefined') return undefined;
@@ -151,9 +199,12 @@ async function clearLocal(): Promise<void> {
   const db = await openDb();
   if (db === undefined) return;
   try {
-    const tx = db.transaction([PAGE_STORE, SOURCE_STORE], 'readwrite');
+    const tx = db.transaction([PAGE_STORE, SOURCE_STORE, META_STORE, INDICATOR_STORE, FAVORITE_STORE], 'readwrite');
     tx.objectStore(PAGE_STORE).clear();
     tx.objectStore(SOURCE_STORE).clear();
+    tx.objectStore(META_STORE).clear();
+    tx.objectStore(INDICATOR_STORE).clear();
+    tx.objectStore(FAVORITE_STORE).clear();
   } catch {
     // 忽略。
   }

@@ -8,7 +8,7 @@
  */
 
 import type { IndicatorFamily, IndicatorSort, LibraryEntry, LibraryPlot } from './types.ts';
-import { clearIndicatorCache, indicatorCacheKey, readPage, readSourceCache, writePage, writeSourceCache } from './cache.ts';
+import { clearIndicatorCache, indicatorCacheKey, readPage, readSourceCache, writeIndexMeta, writeIndicatorCache, writePage, writeSourceCache } from './cache.ts';
 
 /** 包入口注入的请求头（会话 + 工作区）。 */
 let requestHeaders: () => Record<string, string> = () => ({});
@@ -280,6 +280,12 @@ export async function fetchLibrary(query: LibraryQuery = {}): Promise<LibraryPag
       : {},
   };
   await writePage(cacheKey, page);
+  await writeIndexMeta({
+    revision: page.revision,
+    corpusRevision: page.corpusRevision,
+    updatedAt: new Date().toISOString(),
+  });
+  await writeIndicatorCache(page.items);
   return page;
 }
 
