@@ -7,10 +7,15 @@
  *
  * 行为轨迹:打开首页(默认发现)→ 切到「关注」看登录按钮 → 回到发现 → 左右滑动切 tab →
  * 上下滚动看 tab 条粘住与头部视差 → 搜索过滤 → 消息空态 → 点左上角头像 →
- * 浏览器 OAuth 登录 → 回到「关注」看到关注流。
+ * Token Plan 账号登录 → 退出 → 窄屏再登一次。
+ *
+ * 账号由 `dsh-invest-ai` 提供(用户名/密码,`e2e/fixtures/mock-token-plan.mjs`)；
+ * 「关注」流仍要 Viben 自己的会话，这一版没有它的登录入口，所以登录后只断言账号态，
+ * 不假装关注流会出现。
  */
 
 import { expect, test } from '@playwright/test';
+import { TOKEN_PLAN_PASSWORD, TOKEN_PLAN_USERNAME } from '../../fixtures/mock-token-plan.mjs';
 import { selectAcross, touchDrag } from '../../support/touch.ts';
 import { openHome } from '../../support/home.ts';
 
@@ -65,7 +70,8 @@ test.describe('US-1 首页', () => {
     await expect(loginPanel).toContainText(/登录后查看关注|Sign in to see Following/);
     await loginPanel.getByRole('button', { name: /^Sign in$|^登录$/ }).click();
     await expect(auth).toBeVisible();
-    await expect(auth).toHaveAccessibleName(/Viben account|Viben 账号/);
+    await expect(auth).toHaveAccessibleName(/Token Plan/);
+    await expect(auth.getByLabel(/用户名|Username/)).toBeVisible();
     await auth.getByRole('button', { name: /关闭账号面板|Close account panel/ }).click();
     await expect(auth).toBeHidden();
 
@@ -75,7 +81,12 @@ test.describe('US-1 首页', () => {
     const shortGap = await pager.evaluate((element) => {
       const scroller = element.closest('.dsh-invest-home-root');
       if (scroller === null) return Number.POSITIVE_INFINITY;
-      return scroller.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom;
+      /*
+       * 窄档的一级导航是贴底浮层,首页用 padding-bottom 给它让位;要让的是
+       * **内容盒**底边,拿边框盒底边会把那 52px 的让位算成「没铺满」。
+       */
+      const padding = Number.parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+      return scroller.getBoundingClientRect().bottom - padding - element.getBoundingClientRect().bottom;
     });
     expect(shortGap).toBeLessThanOrEqual(1);
     const shortBox = await pager.boundingBox();
@@ -181,39 +192,36 @@ test.describe('US-1 首页', () => {
     await page.keyboard.press('Escape');
     await expect(searchDialog).toBeHidden({ timeout: 15_000 });
 
-    // ── 消息:宿主 Modal 的空态,不插进文档流 ────────────────────────
+    // ── 消息:页面栈里的整页(不再走 Modal),空态给下一步 ──────────────
     await root.getByRole('button', { name: /Messages|消息/ }).click();
-    await expect(auth).toContainText(/没有新的消息|No new messages/);
-    // 宿主 Modal 有进入动画;等它落定再截。
+    const outbox = page.getByTestId('outbox-page');
+    await expect(outbox).toBeVisible({ timeout: 15_000 });
+    await expect(outbox).toContainText(/还没有新的消息|No new messages/);
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('home-messages.png') });
-    await auth.getByRole('button', { name: /Close messages|关闭消息/ }).click();
-    await expect(auth).toBeHidden();
+    await page.locator('[data-dsh-invest-page-stack]').getByRole('button', { name: /返回|Back/ }).click();
+    await expect(page.getByTestId('outbox-page')).toHaveCount(0);
 
-    /** 浏览器 OAuth:点 GitHub → 弹窗走 mock 授权 → 回调完成后弹窗自己关。 */
-    const loginWithGithub = async (): Promise<void> => {
-      const popupPromise = page.waitForEvent('popup', { timeout: 10_000 }).catch(() => null);
-      await auth.getByRole('button', { name: /Continue with GitHub|使用 GitHub 登录/ }).click();
-      const popup = await popupPromise;
-      await expect(auth).toBeHidden({ timeout: 20_000 });
+    /** Token Plan 账号:填表提交,成功后弹窗自己关。 */
+    const signInTokenPlan = async (): Promise<void> => {
+      await auth.getByLabel(/用户名|Username/).fill(TOKEN_PLAN_USERNAME);
+      await auth.getByLabel(/密码|Password/).fill(TOKEN_PLAN_PASSWORD);
+      await auth.getByRole('button', { name: /^(登录|Sign in)$/ }).click();
+      await expect(auth).toBeHidden({ timeout: 30_000 });
       await expect(avatar).toHaveAttribute('data-status', 'authenticated', { timeout: 20_000 });
-      if (popup !== null && !popup.isClosed()) await popup.close().catch(() => undefined);
     };
 
-    // ── 登录:头像 → OAuth 弹窗 → 已登录 → 关注流出现 ───────────────
+    // ── 登录:头像 → Token Plan 表单 → 已登录 ──────────────────────
     await avatar.click();
-    await expect(auth).toHaveAccessibleName(/Viben account|Viben 账号/);
-    await expect(auth.getByRole('button', { name: /Continue with GitHub|使用 GitHub 登录/ })).toBeVisible();
-    await expect(auth.getByRole('button', { name: /Continue with Google|使用 Google 登录/ })).toBeVisible();
-    await expect(auth).toContainText(/Viben 完成|sign up on Viben/);
+    await expect(auth).toHaveAccessibleName(/Token Plan/);
+    await expect(auth.getByLabel(/用户名|Username/)).toBeVisible();
+    await expect(auth.getByLabel(/密码|Password/)).toBeVisible();
     // 宿主的弹窗有进入动画;等它落定再截,否则截到半透明的一帧。
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('home-login.png') });
-    await loginWithGithub();
-    await expect(avatar).toHaveAttribute('aria-label', /兮尘/, { timeout: 20_000 });
+    await signInTokenPlan();
+    await expect(avatar).toHaveAttribute('aria-label', /E2E Token Plan/, { timeout: 20_000 });
 
-    await tabs.nth(0).click();
-    await expect(activePanel).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
     await page.waitForTimeout(350);
     await page.screenshot({ path: testInfo.outputPath('home-signed-in.png') });
 
@@ -229,16 +237,14 @@ test.describe('US-1 首页', () => {
 
     await page.setViewportSize({ width: 320, height: 568 });
     await page.waitForTimeout(400);
-    await expect(auth.getByRole('button', { name: /Continue with GitHub|使用 GitHub 登录/ })).toBeInViewport();
+    await expect(auth.getByLabel(/用户名|Username/)).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('home-login-320.png') });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(300);
 
-    // 退出后重登:走同一条浏览器授权。
-    await loginWithGithub();
-    await expect(avatar).toHaveAttribute('aria-label', /兮尘/, { timeout: 20_000 });
-    await tabs.nth(0).click();
-    await expect(activePanel).toContainText('[关注] 今天只做了一笔 BTC 的日内', { timeout: 20_000 });
+    // 退出后重登:同一条用户名/密码表单。
+    await signInTokenPlan();
+    await expect(avatar).toHaveAttribute('aria-label', /E2E Token Plan/, { timeout: 20_000 });
 
     // ── 深色主题:同一份 DOM 只换令牌,文字与卡片仍可读 ───────────────
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
