@@ -5,9 +5,10 @@
  */
 
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { Button, IconCheckOutlineRegular, IconCopyOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { Translate } from '../i18n.ts';
 import { PineCode } from './code.tsx';
-import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CopyIcon, StarIcon } from './icons.tsx';
+import { ArrowLeftIcon, ChevronDownIcon, StarIcon } from './icons.tsx';
 import { guideOf, relatedOf } from './guides.ts';
 import { displayTitle } from './catalog.ts';
 import { IndicatorPreview } from './preview.tsx';
@@ -135,16 +136,17 @@ export function IndicatorDetails({
               <div className="dsh-invest-indicator-param" key={`${param.name}-${param.value}`}>
                 <div>
                   <b>{param.name}</b>
-                  <span className="dsh-invest-indicator-param-value">{param.value}</span>
-                  <button
-                    type="button"
+                  <Button
+                    variant="outline"
+                    size="sm"
                     className={`dsh-invest-indicator-param-copy${copiedParam === param.name ? ' is-copied' : ''}`}
                     aria-label={copiedParam === param.name ? t('indicatorPicker.copied') : `${t('indicatorPicker.copy')} ${param.name}`}
                     title={copiedParam === param.name ? t('indicatorPicker.copied') : t('indicatorPicker.copy')}
                     onClick={() => copyParam(param.name, param.value)}
                   >
-                    {copiedParam === param.name ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
-                  </button>
+                    <span className="dsh-invest-indicator-param-value">{param.value}</span>
+                    {copiedParam === param.name ? <IconCheckOutlineRegular size={14} /> : <IconCopyOutlineRegular size={14} />}
+                  </Button>
                 </div>
                 {param.description === undefined ? null : <small>{param.description}</small>}
               </div>

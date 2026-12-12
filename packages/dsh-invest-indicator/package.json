@@ -71,7 +71,8 @@
   "peerDependencies": {
     "dsh-invest": "workspace:^",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.0-rc.2"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -79,9 +80,13 @@
     },
     "react-dom": {
       "optional": true
+    },
+    "@deepseek-ai/dsh-client-ui-primitives": {
+      "optional": true
     }
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.0-rc.2",
     "@types/node": "^22.20.5",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",

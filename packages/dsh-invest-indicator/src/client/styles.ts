@@ -1103,9 +1103,9 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 
 .dsh-invest-indicator-param > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 24px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   font-size: 11.5px;
 }
@@ -1115,36 +1115,26 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   font-weight: 500;
 }
 
-.dsh-invest-indicator-param-value {
-  min-width: 0;
-  overflow: hidden;
+.dsh-invest-indicator-param-copy.dsh-invest-indicator-param-copy {
+  padding: 0 8px;
   color: var(--dsw-alias-label-secondary, currentColor);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10.5px;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dsh-invest-indicator-param-copy {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  color: var(--dsw-alias-label-tertiary, currentColor);
   background: transparent;
-  border: 0;
-  border-radius: 5px;
-  cursor: pointer;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1;
 }
 
-.dsh-invest-indicator-param-copy:hover,
-.dsh-invest-indicator-param-copy:focus-visible {
+.dsh-invest-indicator-param-copy.dsh-invest-indicator-param-copy:hover {
   color: var(--dsw-alias-label-primary, inherit);
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
-  outline: none;
+}
+
+.dsh-invest-indicator-param-value {
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-indicator-param-copy.is-copied {

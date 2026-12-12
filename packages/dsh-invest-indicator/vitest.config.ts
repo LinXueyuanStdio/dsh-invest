@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -17,6 +18,12 @@ export default defineConfig({
           include: ['tests/client/**/*.spec.{ts,tsx}'],
           environment: 'jsdom',
           setupFiles: ['tests/client/setup.ts'],
+        },
+        resolve: {
+          alias: [{
+            find: /^@deepseek-ai\/dsh-client-ui-primitives$/,
+            replacement: fileURLToPath(new URL('./tests/client/helpers/primitives-stub.tsx', import.meta.url)),
+          }],
         },
       },
     ],
