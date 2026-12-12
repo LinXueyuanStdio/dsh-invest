@@ -62,7 +62,7 @@ export const DEFAULT_PINE = [
 ].join('\n');
 
 /**
- * 造一个 Pine 编辑器。
+ * 造一个代码编辑器。
  * @param parent - 挂载点。
  * @param source - 初始源码。
  * @param onChange - 文档变化。

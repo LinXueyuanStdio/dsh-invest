@@ -161,7 +161,7 @@ test.describe('US 指标选择器', () => {
     await page.screenshot({ path: testInfo.outputPath('indicator-confirm.png'), fullPage: true });
     await dialog.getByRole('button', { name: /信任并添加|Trust and add/ }).click();
     await expect.poll(countOf, { timeout: 20_000 }).toBe(before + 1);
-    await dialog.getByRole('button', { name: /Pine editor|Pine 编辑器/ }).click();
+    await dialog.getByRole('button', { name: /代码编辑器|Code editor/ }).click();
     await expect(page.locator('[data-testid="pine-panel"]')).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('indicator-pine.png'), fullPage: true });
   });

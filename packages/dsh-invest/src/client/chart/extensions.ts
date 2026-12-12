@@ -68,7 +68,7 @@ import type { ChartInstrument } from '../../shared/document.ts';
 import type { PinePanelHost, PinePanelState, PineTab } from './pine-panel/types.ts';
 import { mountPinePanel } from './pine-panel/view.ts';
 import type { ChartApi } from '../../shared/chart-contributions/types.ts';
-import { mountOrderPanel } from './order-panel.ts';
+import { mountOrderPanel, type OrderPanelContext } from './order-panel.ts';
 import { mountStockDetailPanel, type StockDetailChart } from './stock-detail-panel.ts';
 import type { DetailSection } from '../../shared/detail.ts';
 import { currentWatchlistPanelView } from '../invest/panel-host.ts';
@@ -627,7 +627,7 @@ const pineTheme = EditorView.theme({
   },
 });
 
-/** Pine 编辑器的初始脚本。 */
+/** 代码编辑器的初始脚本。 */
 const DEFAULT_PINE = [
   '//@version=6',
   '// 双均线策略示例：快线上穿慢线开多，下穿平仓。',
@@ -1672,9 +1672,17 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     resizable: true,
     mount(ctx, body) {
       const page = bridgeOf();
+      /*
+       * 不摊开 ctx：`WidgetContext` 的 `chart` / `symbol` 是 live getter，摊开会
+       * 立即求值。workspace 构造期恢复「上次开着的面板」时还没有活动 cell，
+       * `chart` 会抛 —— Vela 只记一条 warning，面板正文就永远空着。
+       */
       const panel = mountOrderPanel({
         ctx: {
-          ...ctx,
+          get symbol() { return ctx.symbol; },
+          get timeframe() { return ctx.timeframe; },
+          get chart() { return ctx.chart as unknown as NonNullable<OrderPanelContext['chart']>; },
+          toast: (message, kind) => { ctx.toast(message, kind); },
           ...(page?.instrumentOf === undefined
             ? {}
             : { instrumentOf: (symbol: string) => page.instrumentOf!(symbol) }),
@@ -1684,7 +1692,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
         ...(getShell()?.trading === undefined ? {} : { api: getShell()!.trading }),
       });
       return {
-        onChart: () => { panel.onChart(); },
+        onChart: (chart) => { panel.onChart(chart); },
         onOpen: () => { panel.onOpen(); },
         destroy: () => { panel.destroy(); },
       };

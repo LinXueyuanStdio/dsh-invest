@@ -2,7 +2,7 @@
  * 原生指标选择器需要的最小图表端口。
  *
  * 这里刻意不 import Vela 的类型：控制器把 Vela handle 压成这几个字段，选择器
- * 只认自己的形状。脚本添加走 shell 的 `addIndicator`，与 Pine 编辑器同一条路径。
+ * 只认自己的形状。脚本添加走 shell 的 `addIndicator`，与代码编辑器同一条路径。
  *
  * @module dsh-invest/client/chart/indicators-port
  */
