@@ -604,6 +604,24 @@ export function createIndicatorStore(options: {
       recordFailure(input, error);
       throw error;
     }
+    // 保留最近 20 个来源快照、每个指标最近 10 个版本。
+    try {
+      db.prepare(`
+        DELETE FROM source_revisions WHERE source_id = ? AND revision NOT IN (
+          SELECT revision FROM source_revisions WHERE source_id = ? ORDER BY revision DESC LIMIT 20
+        )
+      `).run(sourceId, sourceId);
+      const ids = db.prepare('SELECT id FROM indicators WHERE source_id = ?').all(sourceId) as Row[];
+      for (const row of ids) {
+        db.prepare(`
+          DELETE FROM indicator_versions WHERE indicator_id = ? AND rowid NOT IN (
+            SELECT rowid FROM indicator_versions WHERE indicator_id = ? ORDER BY revision DESC LIMIT 10
+          )
+        `).run(String(row['id']), String(row['id']));
+      }
+    } catch {
+      // 清理失败不影响本次导入。
+    }
     const source = listSources().find((one) => one.id === sourceId);
     if (source === undefined) throw new Error('指标库写入后读不到来源');
     return { source, inserted, updated, removed, skipped: false };
