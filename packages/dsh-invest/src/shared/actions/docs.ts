@@ -203,6 +203,32 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['chart.screenshot'],
     errors: ['bad-args', 'data-unavailable'],
   },
+  'chart.backtest.run': {
+    examples: [{
+      source: '//@version=6\nstrategy("MA", initial_capital=100000)\nstrategy.entry("L", strategy.long)',
+      from: '2025-01-01', to: '2025-12-31', wait: false,
+    }, { study: 's1', from: '2025-01-01', to: '2025-12-31' }],
+    returns: {
+      type: 'object',
+      description: '完成时 status=done、run、metrics、reportAppended;仍在跑时 status=running、jobId,完成后摘要会投回本会话',
+    },
+    links: ['chart.backtest.status', 'chart.backtest.result', 'chart.apply_script'],
+    errors: ['bad-args', 'engine-missing', 'data-unavailable', 'script-error'],
+  },
+  'chart.backtest.status': {
+    returns: { type: 'object', description: '后台任务状态与结果摘要;或按 run 返回完成摘要' },
+    links: ['chart.backtest.result', 'chart.backtest.list'],
+  },
+  'chart.backtest.result': {
+    examples: [{ run: 'main-20261213-120000000', trades: 20, equity: 24 }],
+    returns: { type: 'object', description: '指标全量,成交与净值采样;tradeCount 是总成交数' },
+    links: ['chart.backtest.run', 'chart.apply_script'],
+    errors: ['bad-args'],
+  },
+  'chart.backtest.list': {
+    returns: { type: 'object', description: '图上的回测报告与本会话后台任务;按时间倒序' },
+    links: ['chart.backtest.result', 'chart.backtest.run'],
+  },
   'chart.screenshot': { returns: { type: 'object', description: '截图文件路径' }, links: ['chart.bars'], errors: ['client-unavailable', 'ui-not-ready'] },
   'detail.providers': { returns: LIST, links: ['detail.read'] },
   'detail.read': {

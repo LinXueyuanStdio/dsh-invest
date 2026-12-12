@@ -76,6 +76,7 @@ import {
 import { hostsDir, removeOwnEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
 import { commitChartBacktest, readChartBacktest, runChartBacktest } from './host/backtest/route.ts';
+import { registerChartBacktestActions } from './host/backtest/actions.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from './host/backtest/engines.ts';
 import { acquireSharedChannel } from './host/channel/shared.ts';
 import {
@@ -6580,6 +6581,73 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     ];
     return () => { for (const dispose of disposers) dispose(); };
   }, 'dsh-invest: backtest');
+  /*
+   * 面向 agent 的图表回测：源码可暂存运行，结果直接回给模型；超过同步等待上限
+   * 的任务留在后台，完成后通过 ctx.agents.followup 把摘要投回发起调用的会话。
+   */
+  ctx.effect(() => {
+    const disposeHint = hostActions.describe(
+      'chart-backtest',
+      '图表回测:chart.backtest.run 在图上按策略源码跑一次并返回指标;wait:false 或同步等待超时后后台执行,完成后把摘要投回本会话;chart.backtest.status / result / list 跟进。',
+    );
+    const disposeActions = registerChartBacktestActions({
+      registry: hostActions,
+      charts: (context) => charts({
+        ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
+        ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      }),
+      feed: (context) => routerFeedFor({
+        ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
+        ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      }),
+      workspace: (context) => resolveWorkspace.resolve({
+        ...(context.cwd === undefined ? {} : { cwd: context.cwd }),
+        ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      }),
+      backtest: backtestFor,
+      prompt: async (sessionId, prompt) => {
+        const agents = agentsService as {
+          get?: (id: string) => {
+            followup?: (message: unknown) => unknown;
+            session?: unknown;
+          } | undefined;
+        } | undefined;
+        const agent = agents?.get?.(sessionId);
+        if (agent === undefined || typeof agent.followup !== 'function') return false;
+        try {
+          agent.followup({
+            id: `bt_${prompt.jobId}_${Date.now().toString(36)}`,
+            role: 'user',
+            content: [{ type: 'text', text: prompt.text }],
+            source: {
+              kind: 'dsh-invest.backtest',
+              jobId: prompt.jobId,
+              chart: prompt.chart,
+              ...(prompt.run === undefined ? {} : { run: prompt.run }),
+            },
+          });
+        } catch {
+          return false;
+        }
+        const sessions = sessionsService as {
+          flush?: (session: unknown) => boolean | Promise<boolean>;
+        } | undefined;
+        if (agent.session !== undefined && sessions?.flush !== undefined) {
+          try {
+            await sessions.flush(agent.session);
+          } catch {
+            return false;
+          }
+        }
+        return true;
+      },
+      now: () => Date.now(),
+    });
+    return () => {
+      disposeActions();
+      disposeHint();
+    };
+  }, 'dsh-invest: chart backtest actions');
   /*
    * 内置周期任务是 core 调度服务里的只读投影：调度仍在各模块自己的 timer 里。
    */
