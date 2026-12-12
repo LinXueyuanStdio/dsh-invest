@@ -70,13 +70,26 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   body.replaceChildren(host);
 
   let root: Root | undefined = createRoot(host);
-  let symbol = ctx.symbol;
+  /*
+   * 面板可能在 workspace 构造期就挂载，那时还没有活动 cell，`symbol` 是空串。
+   * 每次 render 都重读这个 live getter：`onChart` / `onOpen` 到来时补上真正的标的。
+   */
+  const liveSymbol = (): string => {
+    try {
+      return ctx.symbol.trim();
+    } catch {
+      return '';
+    }
+  };
+  let symbol = liveSymbol();
   let replay = ctx.replay?.state?.active === true;
   let nonce = 0;
   let chartDisposers: Array<() => void> = [];
 
   const render = (): void => {
     if (root === undefined) return;
+    const live = liveSymbol();
+    if (live !== '') symbol = live;
     if (replay) {
       root.render(createElement('p', { className: 'dsh-invest-chart-executor-ticket-status' }, text('回放中不能下单。', 'Ordering is disabled during replay.')));
       return;
@@ -117,7 +130,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     if (target?.on === undefined) return;
     chartDisposers.push(target.on('market:changed', (payload) => {
       const next = (payload as { readonly symbol?: unknown } | undefined)?.symbol;
-      const fallback = ctx.symbol !== '' ? ctx.symbol : target.market?.symbol ?? '';
+      const live = liveSymbol();
+      const fallback = live !== '' ? live : target.market?.symbol ?? '';
       const nextSymbol = typeof next === 'string' && next !== '' ? next : fallback;
       if (nextSymbol === symbol) return;
       symbol = nextSymbol;
@@ -131,8 +145,16 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   bind();
 
   return {
-    onChart(chart?: unknown) { bind(chart); },
-    onOpen() { nonce += 1; render(); },
+    onChart(chart?: unknown) {
+      /* 活动 cell 到了才有真正的标的；重绑后补一次 render。 */
+      bind(chart);
+      render();
+    },
+    onOpen() {
+      nonce += 1;
+      bind();
+      render();
+    },
     destroy() {
       if (root !== undefined) root.unmount();
       root = undefined;
