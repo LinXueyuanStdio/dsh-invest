@@ -284,9 +284,12 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 
 .dsh-invest-indicator-source-mobile {
   display: none;
-  flex: none;
-  height: 26px;
-  padding: 0 8px;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
   color: var(--dsw-alias-label-secondary, currentColor);
   background: transparent;
   border: 1px solid var(--dsw-alias-border-l1, currentColor);
@@ -1663,7 +1666,7 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   }
 
   .dsh-invest-indicator-source-mobile {
-    display: inline-flex;
+    display: flex;
     align-items: center;
   }
 
@@ -1830,6 +1833,12 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 
   .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-search .dsh-invest-indicator-close {
     display: none;
+  }
+
+  .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-source-menu {
+    right: 12px;
+    left: 12px;
+    min-width: 0;
   }
 
   .dsh-invest-indicator-mobile-back {
