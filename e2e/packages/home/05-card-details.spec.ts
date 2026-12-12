@@ -118,6 +118,9 @@ test.describe('US-5 每张卡的详情', () => {
      * 先打开详情再切深色:切换主题会触发一次回流,而 masonry 的高度在那一帧里重算,
      * 先切主题再去找卡片标题,点击偶尔会落在移动后的位置上。
      */
+    // 从行情页回来是一次重新挂载:等布局首帧回来再点,否则点到的是默认占位卡。
+    await expect(page.locator('.dsh-invest-home-discover'))
+      .toHaveAttribute('data-layout-status', 'ready', { timeout: 20_000 });
     const calendar = slot(page, 'dsh-invest-home:calendar');
     await calendar.scrollIntoViewIfNeeded();
     await calendar.locator('.dsh-invest-home-card-title').click();

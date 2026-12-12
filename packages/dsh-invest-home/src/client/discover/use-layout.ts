@@ -31,6 +31,9 @@ export const LAYOUT_ROUTE = '/dsh-invest-home/layout';
 /** 恢复默认布局(宿主 routes.ts 的 `POST /reset`,与 `/layout/reset` 同一处理)。 */
 export const RESET_ROUTE = '/dsh-invest-home/reset';
 
+/** 读一次布局(宿主 routes.ts 的 `GET /layout`);推送丢帧时用它兜底。 */
+export const LAYOUT_READ_ROUTE = '/dsh-invest-home/layout';
+
 /** 发现面布局的三种数据态(与仓库其它展示面同一套取值)。 */
 export type HomeLayoutStatus = 'loading' | 'ready' | 'unavailable';
 
@@ -160,6 +163,25 @@ async function writeLayout(
 }
 
 /**
+ * 用一次请求响应读布局。
+ *
+ * 控制 dataset 只推变更:订阅建立时那一帧丢了,界面就会永远停在「正在同步布局」。
+ * 推送之外留这条兜底 —— 与 `PUT /layout` 同一个服务、同一份快照。
+ * @param board - 哪一个面。
+ * @returns 快照;网络或形状不对时 undefined。
+ */
+export async function readHomeLayout(board: HomeBoard = DEFAULT_HOME_BOARD): Promise<HomeLayoutSnapshot | undefined> {
+  try {
+    const response = await fetch(`${LAYOUT_READ_ROUTE}?board=${board}`);
+    if (!response.ok) return undefined;
+    const payload = await payloadOf(response);
+    return snapshotOf(payload?.['data']);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * 保存一次布局:一次 `PUT`,把宿主的 409/400/503 折成 {@link HomeLayoutError}。
  * @param patch - 要写的补丁(只有给出的字段进 wire)。
  * @returns 写成功后的快照。
@@ -218,6 +240,9 @@ export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT
   const listeners = new Set<() => void>();
   let off: (() => void) | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 首帧兜底:推送只推变更,丢一帧就得靠一次请求响应把状态救回来。 */
+  let readFallback: ReturnType<typeof setTimeout> | undefined;
+  let received = 0;
   let failures = 0;
 
   const publish = (next: HomeLayoutState): void => {
@@ -254,10 +279,19 @@ export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT
     }, Math.min(3_000, 300 * failures));
   };
 
+  const clearReadFallback = (): void => {
+    if (readFallback === undefined) return;
+    clearTimeout(readFallback);
+    readFallback = undefined;
+  };
+
   const start = (): void => {
     if (off !== undefined) return;
+    const seen = received;
     try {
       off = data.subscribe(LAYOUT_DATASET_ID, { board }, (event) => {
+        received += 1;
+        clearReadFallback();
         const snapshot = snapshotOf(event?.data);
         if (snapshot === undefined) {
           // 形状不认识的一帧:保留上一帧、说不可用,并等下一帧或一次重试。
@@ -297,6 +331,19 @@ export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT
     const cached = peekedSnapshot();
     if (cached !== undefined) publish({ snapshot: cached, status: cached.status });
     /*
+     * 1.5 秒内一帧都没来:补一次请求响应读。不拆订阅 —— 推送到了照样覆盖。
+     */
+    clearReadFallback();
+    readFallback = setTimeout(() => {
+      readFallback = undefined;
+      if (off === undefined || received !== seen) return;
+      void readHomeLayout(board).then((snapshot) => {
+        if (snapshot === undefined || off === undefined) return;
+        failures = 0;
+        publish({ snapshot, status: snapshot.status });
+      });
+    }, 1_500);
+    /*
      * 「连接还没 live」不是一次失败:停在 loading 由界面说「正在同步布局」,只有
      * 明确的订阅错误才翻成 unavailable。把两者混在一起,冷启动时会先闪一句
      * 错误的「布局不可用」,再被首帧纠正。
@@ -304,6 +351,7 @@ export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT
   };
 
   const stop = (): void => {
+    clearReadFallback();
     off?.();
     off = undefined;
     if (retryTimer !== undefined) {

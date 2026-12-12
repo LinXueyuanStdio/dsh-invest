@@ -365,7 +365,7 @@ describe('DiscoverShell:发现面选择', () => {
 });
 
 describe('DiscoverShell:布局控制面', () => {
-  it('subscribes to the layout control dataset and never reads over HTTP', async () => {
+  it('subscribes to the layout control dataset; 首帧没到之前不读 HTTP', async () => {
     const data = fakeDataApi();
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
@@ -386,7 +386,28 @@ describe('DiscoverShell:布局控制面', () => {
 
     await flush(() => { data.emit(snapshotOf(1)); });
     expect(mounted.text()).toContain('revision 1');
+    // 帧已经到过:兜底读不再触发。
+    await new Promise((resolve) => setTimeout(resolve, 1_700));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('首帧一直没到:1.5 秒后用一次请求响应补上,订阅不拆', async () => {
+    const data = fakeDataApi();
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ ok: true, data: snapshotOf(9) }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+
+    mounted = mount(createElement(DiscoverShell, baseProps(data.api)));
+    expect(mounted.text()).toContain('正在同步布局');
+    await vi.waitFor(() => {
+      expect(mounted?.text()).toContain('revision 9');
+    }, { timeout: 4_000 });
+    expect(fetchMock).toHaveBeenCalledWith('/dsh-invest-home/layout?board=discover');
+    // 订阅只建了一次:兜底不拆推送。
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+  }, 10_000);
 
   it('says the layout is unavailable when the control subscription fails', async () => {
     const data = fakeDataApi();
