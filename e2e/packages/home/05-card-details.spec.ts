@@ -114,13 +114,16 @@ test.describe('US-5 每张卡的详情', () => {
     /*
      * 深色下再看一页:核心页面栈自己用 dsh-color-bg-elevated 画底,这个宿主没有
      * 声明它 —— 曾出现「白底浅字」。日历时间轴最吃文字对比,拿它守住这条。
+     *
+     * 先打开详情再切深色:切换主题会触发一次回流,而 masonry 的高度在那一帧里重算,
+     * 先切主题再去找卡片标题,点击偶尔会落在移动后的位置上。
      */
-    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     const calendar = slot(page, 'dsh-invest-home:calendar');
     await calendar.scrollIntoViewIfNeeded();
     await calendar.locator('.dsh-invest-home-card-title').click();
     const darkDetail = page.locator('.dsh-invest-home-detail[data-card-id="dsh-invest-home:calendar"]');
     await expect(darkDetail).toBeVisible({ timeout: 20_000 });
+    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     await page.waitForTimeout(800);
     await shot(page, testInfo, 'card-9-eastmoney-calendar-dark');
     await page.locator('[data-dsh-invest-page-stack]').getByRole('button', { name: /返回|Back/ }).click();
