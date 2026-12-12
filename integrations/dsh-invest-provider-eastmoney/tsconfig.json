@@ -33,6 +33,9 @@
      */
     "paths": {
       "dsh-invest": ["../../packages/dsh-invest/src/index.ts"],
+      "dsh-invest/client": ["../../packages/dsh-invest/src/client/index.ts"],
+      "dsh-invest/client/service": ["../../packages/dsh-invest/src/client/service.ts"],
+      "dsh-invest/identity": ["../../packages/dsh-invest/src/identity.ts"],
       "dsh-invest/testing": ["../../packages/dsh-invest/src/testing.ts"],
       "dsh-invest-home": ["../../packages/dsh-invest-home/src/index.ts"],
       "dsh-invest-home/client/service": ["../../packages/dsh-invest-home/src/client/service.ts"],

@@ -14,7 +14,6 @@
 
 import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText, QuoteBatch, QuoteFacet, QuoteRow, QuoteTarget } from 'dsh-invest';
 import { instrumentRefKey } from 'dsh-invest/identity';
-import type { HomeCardRegistration } from 'dsh-invest-home';
 import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
 import {
   GLOBAL_CARD_ID,
@@ -843,41 +842,6 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
       { zh: '美股指数与 12 只个股的固定快照（腾讯）', en: 'Fixed US index and stock snapshot (Tencent)' },
       TENCENT_US_ASSETS,
     ),
-  ];
-}
-
-/**
- * 首页发现页两张卡的宿主元数据。
- *
- * 名字/说明/跨度与首页 seed（`dsh-invest-home` 的期望目录）一致：注册只补 seed
- * 没有的东西（`target` 与 dataset），不一致会让默认布局里的卡与注册后的卡看起来
- * 是两张。
- *
- * 「全球机会」的 dataset 指向 `sina:global` 而**不是** seed 里写的 `tencent:global`，
- * 且**不带参数**：新浪的读入口拒绝任何 `params`（见 sina 包的 `paramsOf`），而
- * 首页的 `mergeDataset` 在注册换了 dataset id 时不会继承 seed 的 `{ limit: 20 }`。
- * 所以卡片订阅的是「无参数的新浪快照」，不会落到 `bad-args`。
- * @returns 两张卡的 `HomeCardRegistration`。
- */
-export function tencentCardRegistrations(): readonly HomeCardRegistration[] {
-  return [
-    {
-      local: 'turnover',
-      name: { zh: '成交趋势', en: 'Turnover trend' },
-      description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
-      defaultSpan: 1,
-      dataset: { id: TURNOVER_DATASET, scene: 'home:turnover', params: { limit: TURNOVER_DEFAULT_LIMIT } },
-      target: { kind: 'detail' },
-    },
-    {
-      local: 'global',
-      name: { zh: '全球机会', en: 'Global opportunities' },
-      description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
-      defaultSpan: 1,
-      // 场景优先：market:global 有候选时走场景容错，否则直连 sina:global。
-      dataset: { id: SINA_GLOBAL_DATASET, scene: 'market:global' },
-      target: { kind: 'detail' },
-    },
   ];
 }
 

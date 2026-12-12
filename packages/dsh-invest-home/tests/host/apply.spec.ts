@@ -27,8 +27,12 @@ const HOME_CARD_LOCALS: readonly string[] = [
   ...HOME_CARD_SEED.map((one) => one.local),
   'hot',
 ];
+/** 首页自己注册的卡片 local（reset 后带 selected 的就是这些）。 */
+const HOME_REGISTERED: ReadonlySet<string> = new Set([
+  'today', 'hot', 'hot-stocks', 'hot-sectors', 'limit-up', 'turnover', 'capital-flow', 'global', 'calendar',
+]);
 const HOME_CARD_IDS: readonly string[] = [
-  ...HOME_CARD_SEED.map((one) => fullCardId(one.local === 'today' ? 'dsh-invest-home' : one.provider, one.local)),
+  ...HOME_CARD_SEED.map((one) => fullCardId(one.owner ?? 'dsh-invest-home', one.local)),
   'dsh-invest-home:hot',
 ];
 import { apply, name } from '../../src/index.ts';
@@ -424,7 +428,7 @@ describe('host 入口', () => {
     expect(reset.cards).toEqual([
       ...HOME_CARD_SEED.map((one) => ({
         local: one.local,
-        ...(one.local === 'today' ? { selected: 'dsh-invest-home:today' } : {}),
+        ...(HOME_REGISTERED.has(one.local) ? { selected: fullCardId('dsh-invest-home', one.local) } : {}),
         enabled: true,
         span: one.defaultSpan,
       })),
@@ -439,6 +443,25 @@ describe('host 入口', () => {
     expect(again.cards.map((row) => row.local)).toContain('extra');
     // 真的落盘了 —— 再读一次还是这份。
     expect((await service.readLayout()).cards).toEqual(again.cards);
+  });
+
+  it('发现页的通用卡片由首页注册，场景绑定写进 dataset 引用', () => {
+    const h = host({ homeDir: dir });
+    apply(h.ctx as never);
+    const service = h.provided.get('investHomeCards') as InvestHomeCardsService;
+    const cards = new Map(service.cards().map((one) => [one.local, one]));
+    for (const local of ['today', 'hot-stocks', 'hot-sectors', 'limit-up', 'turnover', 'capital-flow', 'calendar', 'global']) {
+      expect(cards.get(local)?.dataset?.scene).toBeDefined();
+      expect(cards.get(local)?.provider).toBeDefined();
+    }
+    // 人气榜与榜单面共用同一条双源场景（同花顺 + 东财）。
+    expect(cards.get('hot')?.dataset).toMatchObject({
+      id: 'ths:hot-list',
+      scene: 'home:ranking:dsh-invest-home.ths-hot',
+    });
+    // 留在东财的两张卡没有场景绑定，也不由首页注册。
+    expect(cards.get('ma')?.dataset?.scene).toBeUndefined();
+    expect(cards.get('data-center')?.dataset).toBeUndefined();
   });
 
   it('缺 invest / webServer / investActions 只降级:服务照提供,不抛', () => {

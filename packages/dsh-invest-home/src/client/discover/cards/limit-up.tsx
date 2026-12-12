@@ -5,13 +5,14 @@
  * 每行画名称 / 连板 / 首封时间 / 原因。详情画完整涨停池,并补上代码、价格与涨跌幅。
  * 可选字段缺失时显示占位符 —— 连板数/封板时间不是每只涨停股都有。
  *
- * @module dsh-invest-provider-eastmoney/client/cards/limit-up
+ * @module dsh-invest-home/client/discover/cards/limit-up
  */
 
 import type { ReactElement } from 'react';
-import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
+import type { HomeCardProps } from '../../../shared/cards.ts';
+import type { HomeCardDetailProps } from '../detail-props.ts';
 import type { QuoteBatchState, UseQuoteBatch } from 'dsh-invest/client/service';
-import { instrumentTargetOf, SOURCE_ID, type InstrumentRowTarget } from '../../shared/descriptor.ts';
+import { quoteOfRow, quoteTargetOf, rowTargetOf, type RowTarget } from './row-target.ts';
 import {
   CardBody,
   DASH,
@@ -35,7 +36,7 @@ const DETAIL_ROWS = 100;
 /** 校验后的一行。 */
 interface LimitUpRow {
   readonly ticker: string;
-  readonly target: InstrumentRowTarget;
+  readonly target: RowTarget;
   readonly name: string;
   readonly price: number;
   readonly changePct: number;
@@ -72,7 +73,7 @@ function limitUpOf(value: unknown): LimitUpView | undefined {
     const reason = textOf(row['reason']);
     rows.push({
       ticker,
-      target: instrumentTargetOf(ticker),
+      target: rowTargetOf(row, ticker),
       name,
       price,
       changePct,
@@ -89,9 +90,9 @@ function limitUpOf(value: unknown): LimitUpView | undefined {
 /** 涨停总数。 */
 function CountLine(props: { readonly count: number; readonly t: Translate }): ReactElement {
   return (
-    <div className="dsh-invest-eastmoney-count">
-      <span className="dsh-invest-eastmoney-count-label">{props.t('limitUp.count')}</span>
-      <span className="dsh-invest-eastmoney-count-value">{props.t('limitUp.countValue', { count: props.count })}</span>
+    <div className="dsh-invest-home-cards-count">
+      <span className="dsh-invest-home-cards-count-label">{props.t('card.limitUp.count')}</span>
+      <span className="dsh-invest-home-cards-count-value">{props.t('card.limitUp.countValue', { count: props.count })}</span>
     </div>
   );
 }
@@ -99,8 +100,8 @@ function CountLine(props: { readonly count: number; readonly t: Translate }): Re
 /** 连板数;1 板就是首板(不是「1 连板」),缺失时占位。 */
 function streakText(t: Translate, streak: number | undefined): string {
   if (streak === undefined) return DASH;
-  if (streak <= 1) return t('limitUp.firstBoard');
-  return t('limitUp.streakValue', { count: streak });
+  if (streak <= 1) return t('card.limitUp.firstBoard');
+  return t('card.limitUp.streakValue', { count: streak });
 }
 
 /** 卡片里的一列(5 行):先给梯队,再给逐只的首封与原因。 */
@@ -119,40 +120,40 @@ function LimitUpTable(props: {
   const steps = [...ladder.entries()].sort((left, right) => right[0] - left[0]);
   return (
     <>
-      <div className="dsh-invest-eastmoney-limitup-ladder" data-limit-up-ladder>
+      <div className="dsh-invest-home-cards-limitup-ladder" data-limit-up-ladder>
         {steps.map(([step, count]) => (
-          <span key={step} className="dsh-invest-eastmoney-limitup-chip" data-streak={step}>
-            <span className="dsh-invest-eastmoney-limitup-chip-label">
-              {step <= 1 ? t('limitUp.firstBoard') : t('limitUp.streakValue', { count: step })}
+          <span key={step} className="dsh-invest-home-cards-limitup-chip" data-streak={step}>
+            <span className="dsh-invest-home-cards-limitup-chip-label">
+              {step <= 1 ? t('card.limitUp.firstBoard') : t('card.limitUp.streakValue', { count: step })}
             </span>
-            <span className="dsh-invest-eastmoney-limitup-chip-count">{count}</span>
+            <span className="dsh-invest-home-cards-limitup-chip-count">{count}</span>
           </span>
         ))}
       </div>
-      <div className="dsh-invest-eastmoney-limitup-list">
+      <div className="dsh-invest-home-cards-limitup-list">
         {props.rows.map((row, index) => {
-          const quote = props.quotes?.quoteOf({ venue: row.target.venue ?? SOURCE_ID, ticker: row.target.ticker });
+          const quote = quoteOfRow(props.quotes, row.target);
           const price = quote?.price ?? row.price;
           const changePct = quote?.pct ?? row.changePct;
           return (
             <button
               key={row.ticker}
               type="button"
-              className="dsh-invest-eastmoney-limitup-row"
+              className="dsh-invest-home-cards-limitup-row"
               data-card-interactive="true"
               data-limit-up-ticker={row.ticker}
               data-rank={index + 1}
               onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
             >
-              <span className="dsh-invest-eastmoney-limitup-name" title={row.name}>
+              <span className="dsh-invest-home-cards-limitup-name" title={row.name}>
                 <span>{row.name}</span>
-                <span className="dsh-invest-eastmoney-limitup-meta">
+                <span className="dsh-invest-home-cards-limitup-meta">
                   {formatPrice(price)} · {formatPct(changePct)}
                 </span>
               </span>
-              <span className="dsh-invest-eastmoney-limitup-streak">{streakText(t, row.streak)}</span>
-              <span className="dsh-invest-eastmoney-limitup-time">{row.time ?? DASH}</span>
-              <span className="dsh-invest-eastmoney-limitup-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
+              <span className="dsh-invest-home-cards-limitup-streak">{streakText(t, row.streak)}</span>
+              <span className="dsh-invest-home-cards-limitup-time">{row.time ?? DASH}</span>
+              <span className="dsh-invest-home-cards-limitup-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
             </button>
           );
         })}
@@ -172,10 +173,10 @@ function LimitUpWithQuotes({
   openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const quotes = useQuoteBatch(
-    rows.map((row) => ({
-      venue: row.target.venue ?? SOURCE_ID,
-      ticker: row.target.ticker,
-    })),
+    rows.flatMap((row) => {
+      const target = quoteTargetOf(row.target);
+      return target === undefined ? [] : [target];
+    }),
     { refreshSec: 5, active },
   );
   return (
@@ -196,36 +197,36 @@ function LimitUpDetailTable(props: {
 }): ReactElement {
   const { t } = props;
   return (
-    <div className="dsh-invest-eastmoney-table" data-table="limit-up-detail">
-      <div className="dsh-invest-eastmoney-head dsh-invest-eastmoney-row-limit-up-detail">
-        <span>{t('limitUp.name')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('limitUp.price')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('limitUp.change')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('limitUp.streak')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('limitUp.time')}</span>
-        <span>{t('limitUp.reason')}</span>
+    <div className="dsh-invest-home-cards-table" data-table="limit-up-detail">
+      <div className="dsh-invest-home-cards-head dsh-invest-home-cards-row-limit-up-detail">
+        <span>{t('card.limitUp.name')}</span>
+        <span className="dsh-invest-home-cards-num">{t('card.limitUp.price')}</span>
+        <span className="dsh-invest-home-cards-num">{t('card.limitUp.change')}</span>
+        <span className="dsh-invest-home-cards-num">{t('card.limitUp.streak')}</span>
+        <span className="dsh-invest-home-cards-num">{t('card.limitUp.time')}</span>
+        <span>{t('card.limitUp.reason')}</span>
       </div>
       {props.rows.map((row, index) => (
         <button
           key={row.ticker}
           type="button"
-          className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-limit-up-detail"
+          className="dsh-invest-home-cards-row dsh-invest-home-cards-row-limit-up-detail"
           data-card-interactive="true"
           data-limit-up-ticker={row.ticker}
           data-rank={index + 1}
           onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
         >
-          <span className="dsh-invest-eastmoney-name" title={row.name}>
+          <span className="dsh-invest-home-cards-name" title={row.name}>
             {row.name}
-            <span className="dsh-invest-eastmoney-ticker">{row.ticker}</span>
+            <span className="dsh-invest-home-cards-ticker">{row.ticker}</span>
           </span>
-          <span className="dsh-invest-eastmoney-num">{formatPrice(row.price)}</span>
-          <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
-          <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-streak${row.streak !== undefined && row.streak > 1 ? '' : ' is-single'}`}>
+          <span className="dsh-invest-home-cards-num">{formatPrice(row.price)}</span>
+          <span className={`dsh-invest-home-cards-num dsh-invest-home-cards-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
+          <span className={`dsh-invest-home-cards-num dsh-invest-home-cards-streak${row.streak !== undefined && row.streak > 1 ? '' : ' is-single'}`}>
             {streakText(t, row.streak)}
           </span>
-          <span className="dsh-invest-eastmoney-num">{row.time ?? DASH}</span>
-          <span className="dsh-invest-eastmoney-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
+          <span className="dsh-invest-home-cards-num">{row.time ?? DASH}</span>
+          <span className="dsh-invest-home-cards-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
         </button>
       ))}
     </div>
@@ -236,13 +237,13 @@ function LimitUpDetailTable(props: {
 export function LimitUpCard({ useQuoteBatch, ...props }: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-card" data-eastmoney-card="limit-up">
+    <div className="dsh-invest-home-cards-card" data-home-card="limit-up">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const payload = limitUpOf(value);
-          if (payload === undefined || payload.rows.length === 0) return stateBlock(t, 'state.empty');
+          if (payload === undefined || payload.rows.length === 0) return stateBlock(t, 'card.empty');
           const rows = payload.rows.slice(0, CARD_ROWS);
           return (
             <>
@@ -270,16 +271,16 @@ export function LimitUpCard({ useQuoteBatch, ...props }: HomeCardProps): ReactEl
 export function LimitUpDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-detail" data-eastmoney-detail="limit-up">
+    <div className="dsh-invest-home-cards-detail" data-home-card-detail="limit-up">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const payload = limitUpOf(value);
-          if (payload === undefined || payload.rows.length === 0) return stateBlock(t, 'state.empty');
+          if (payload === undefined || payload.rows.length === 0) return stateBlock(t, 'card.empty');
           return (
             <>
-              <p className="dsh-invest-eastmoney-caption">{t('detail.limitUp')}</p>
+              <p className="dsh-invest-home-cards-caption">{t('card.detail.limitUp')}</p>
               <CountLine count={payload.count} t={t} />
               <LimitUpDetailTable
                 rows={payload.rows.slice(0, DETAIL_ROWS)}

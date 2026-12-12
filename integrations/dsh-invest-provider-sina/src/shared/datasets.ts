@@ -539,6 +539,8 @@ export const SINA_MONEY_FLOW_URL =
 /** 资金流的一行。金额单位元，比例为百分数。 */
 export interface SinaFlowRow {
   readonly ticker: string;
+  /** 结构化身份：新浪自己的场所 + 带交易所前缀的写法。 */
+  readonly target?: { readonly venue: string; readonly ticker: string };
   readonly name: string;
   readonly price: number;
   readonly changePct: number;

@@ -1,11 +1,11 @@
 /**
- * 浏览器半入口:把七张东财卡片与六个详情注册到首页的席位。
+ * 浏览器半入口:把东财自己的卡片与详情注册到首页的席位。
  *
- * 卡片组件按 Task 19 注册的 id 对齐(`HOT_STOCKS_DATASET` 等,直接取自
+ * 通用卡（热门股票 / 热门板块 / 涨停聚焦 / 主力资金 / 财经日历 / 人气榜）已收归
+ * 首页：这里只注册东财私有数据口径的那几张。卡片组件按卡 id 对齐(直接取自
  * `../shared/datasets.ts`)。首页的容器按同一个 id 从 `dsh-invest-home.cards` 取组件、
  * 从 `dsh-invest-home.card-details` 取详情 —— 两边写错一个字的表现是「装了但卡片一直
- * 显示组件未加载」,所以 id 只存一份。shared 模块是纯常量与类型,没有宿主依赖,
- * 可以安全地进浏览器产物。
+ * 显示组件未加载」,所以 id 只存一份。
  *
  * 静态 `inject` 只有 `slots`(外壳核心服务);首页与核心都只 `import type`,运行期
  * 由宿主的外部模块提供 —— value-import 会把它们的浏览器半打进本产物,变成两份状态。
@@ -31,27 +31,13 @@ import { registerIntradayTab } from './intraday-tab.tsx';
 import { registerRankings } from './rankings.ts';
 import { setLocaleFace, translateNow } from './locale.ts';
 import {
-  ANOMALY_DATASET,
-  CALENDAR_DATASET,
-  CAPITAL_FLOW_DATASET,
-  HOT_RANK_DATASET,
-  IPO_DATASET,
-  MONITOR_DATASET,
   DATA_CENTER_CARD,
-  HOT_SECTORS_DATASET,
-  HOT_STOCKS_DATASET,
   LHB_DATASET,
-  LIMIT_UP_DATASET,
   LOCKUP_DATASET,
   MA_DATASET,
   ST_RISK_DATASET,
 } from '../shared/datasets.ts';
-import { CalendarCard, CalendarDetail } from './cards/calendar.tsx';
-import { CapitalFlowCard, CapitalFlowDetail } from './cards/capital-flow.tsx';
 import { DataCenterCard } from './cards/data-center.tsx';
-import { HotSectorsCard, HotSectorsDetail } from './cards/hot-sectors.tsx';
-import { HotStocksCard, HotStocksDetail } from './cards/hot-stocks.tsx';
-import { LimitUpCard, LimitUpDetail } from './cards/limit-up.tsx';
 import {
   LhbCard,
   LhbDetail,
@@ -121,13 +107,13 @@ interface ComponentSpec<P> {
   readonly Component: ComponentType<P>;
 }
 
-/** 卡片(顺序只影响注册顺序,显示顺序由首页布局决定)。 */
+/**
+ * 卡片(顺序只影响注册顺序,显示顺序由首页布局决定)。
+ *
+ * 通用卡（热门股票 / 热门板块 / 涨停聚焦 / 主力资金 / 财经日历）已收归首页，这里只留
+ * 东财自己的数据卡：数据形状是东财的报表口径，没有第二家。
+ */
 const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
-  { local: 'hot-stocks', Component: HotStocksCard },
-  { local: 'hot-sectors', Component: HotSectorsCard },
-  { local: 'limit-up', Component: LimitUpCard },
-  { local: 'capital-flow', Component: CapitalFlowCard },
-  { local: 'calendar', Component: CalendarCard },
   { local: 'ma', Component: MaCard },
   // 静态入口:没有 dataset,也不注册详情;整卡与入口都切到一级页。
   { local: 'data-center', Component: DataCenterCard },
@@ -137,17 +123,11 @@ const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
   { local: 'monitor', Component: SignalCard },
   { local: 'anomaly', Component: SignalCard },
   { local: 'ipo-calendar', Component: SignalCard },
-  { local: 'hot-rank', Component: SignalCard },
 ];
 
 
 /** 详情,与卡片同 id 对齐。 */
 const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
-  { local: 'hot-stocks', Component: HotStocksDetail },
-  { local: 'hot-sectors', Component: HotSectorsDetail },
-  { local: 'limit-up', Component: LimitUpDetail },
-  { local: 'capital-flow', Component: CapitalFlowDetail },
-  { local: 'calendar', Component: CalendarDetail },
   { local: 'ma', Component: MaDetail },
   { local: 'st-risk', Component: StRiskDetail },
   { local: 'lockup', Component: LockupDetail },
@@ -155,7 +135,6 @@ const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
   { local: 'monitor', Component: SignalDetail },
   { local: 'anomaly', Component: SignalDetail },
   { local: 'ipo-calendar', Component: SignalDetail },
-  { local: 'hot-rank', Component: SignalDetail },
 ];
 
 /** 已经挂过本插件的席位面(同一页第二次挂载不再重复注册)。 */

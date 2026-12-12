@@ -9,12 +9,13 @@
  * 载荷来自 `eastmoney:capital-flow`，解析规则只在 `flowsOf` 一处：缺任一必需数值
  * 字段的行丢掉，而不是用 0 顶替 —— 那会把「没有这一格」画成「净流入是 0」。
  *
- * @module dsh-invest-provider-eastmoney/client/cards/capital-flow
+ * @module dsh-invest-home/client/discover/cards/capital-flow
  */
 
 import type { ReactElement } from 'react';
-import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import { instrumentTargetOf, type InstrumentRowTarget } from '../../shared/descriptor.ts';
+import type { HomeCardProps } from '../../../shared/cards.ts';
+import type { HomeCardDetailProps } from '../detail-props.ts';
+import { quoteOfRow, quoteTargetOf, rowTargetOf, type RowTarget } from './row-target.ts';
 import {
   CardBody,
   formatPct,
@@ -37,7 +38,7 @@ const DETAIL_ROWS = 100;
 /** 校验后的一行。 */
 interface FlowRow {
   readonly ticker: string;
-  readonly target: InstrumentRowTarget;
+  readonly target: RowTarget;
   readonly name: string;
   readonly price: number;
   readonly changePct: number;
@@ -68,9 +69,9 @@ function flowsOf(value: unknown): readonly FlowRow[] | undefined {
     const netAmount = numberOf(row['netAmount']);
     const netPct = numberOf(row['netPct']);
     if (mainNet !== undefined && mainPct !== undefined) {
-      parsed.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, mainNet, mainPct, basis: 'main' });
+      parsed.push({ ticker, target: rowTargetOf(row, ticker), name, price, changePct, mainNet, mainPct, basis: 'main' });
     } else if (netAmount !== undefined && netPct !== undefined) {
-      parsed.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, mainNet: netAmount, mainPct: netPct, basis: 'net' });
+      parsed.push({ ticker, target: rowTargetOf(row, ticker), name, price, changePct, mainNet: netAmount, mainPct: netPct, basis: 'net' });
     }
   }
   return parsed;
@@ -87,39 +88,39 @@ function FlowTable(props: {
   const detail = props.detail;
   const basis = props.rows[0]?.basis ?? 'main';
   const rowClass = detail
-    ? 'dsh-invest-eastmoney-row-capital-flow-detail'
-    : 'dsh-invest-eastmoney-row-capital-flow';
+    ? 'dsh-invest-home-cards-row-capital-flow-detail'
+    : 'dsh-invest-home-cards-row-capital-flow';
   return (
-    <div className="dsh-invest-eastmoney-table" data-table={detail ? 'capital-flow-detail' : 'capital-flow'}>
-      <div className={`dsh-invest-eastmoney-head ${rowClass}`}>
-        {detail ? <span className="dsh-invest-eastmoney-rank">{t('stock.rank')}</span> : null}
-        <span>{t('stock.name')}</span>
-        {detail ? <span className="dsh-invest-eastmoney-num">{t('stock.price')}</span> : null}
-        <span className="dsh-invest-eastmoney-num">{t('stock.change')}</span>
-        <span className="dsh-invest-eastmoney-num">{basis === 'main' ? t('flow.mainNet') : t('flow.netAmount')}</span>
-        <span className="dsh-invest-eastmoney-num">{basis === 'main' ? t('flow.mainPct') : t('flow.netPct')}</span>
+    <div className="dsh-invest-home-cards-table" data-table={detail ? 'capital-flow-detail' : 'capital-flow'}>
+      <div className={`dsh-invest-home-cards-head ${rowClass}`}>
+        {detail ? <span className="dsh-invest-home-cards-rank">{t('card.stocks.rank')}</span> : null}
+        <span>{t('card.stocks.name')}</span>
+        {detail ? <span className="dsh-invest-home-cards-num">{t('card.stocks.price')}</span> : null}
+        <span className="dsh-invest-home-cards-num">{t('card.stocks.change')}</span>
+        <span className="dsh-invest-home-cards-num">{basis === 'main' ? t('card.flow.mainNet') : t('card.flow.netAmount')}</span>
+        <span className="dsh-invest-home-cards-num">{basis === 'main' ? t('card.flow.mainPct') : t('card.flow.netPct')}</span>
       </div>
       {props.rows.map((row, index) => (
         <button
           key={row.ticker}
           type="button"
-          className={`dsh-invest-eastmoney-row ${rowClass}`}
+          className={`dsh-invest-home-cards-row ${rowClass}`}
           data-card-interactive="true"
           data-capital-flow-ticker={row.ticker}
           data-rank={index + 1}
           onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
         >
-          {detail ? <span className="dsh-invest-eastmoney-rank">{index + 1}</span> : null}
-          <span className="dsh-invest-eastmoney-name" title={row.name}>
+          {detail ? <span className="dsh-invest-home-cards-rank">{index + 1}</span> : null}
+          <span className="dsh-invest-home-cards-name" title={row.name}>
             {row.name}
-            <span className="dsh-invest-eastmoney-ticker">{row.ticker}</span>
+            <span className="dsh-invest-home-cards-ticker">{row.ticker}</span>
           </span>
-          {detail ? <span className="dsh-invest-eastmoney-num">{formatPrice(row.price)}</span> : null}
-          <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
-          <span className={`dsh-invest-eastmoney-num ${toneClass(row.mainNet)}`}>
+          {detail ? <span className="dsh-invest-home-cards-num">{formatPrice(row.price)}</span> : null}
+          <span className={`dsh-invest-home-cards-num dsh-invest-home-cards-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
+          <span className={`dsh-invest-home-cards-num ${toneClass(row.mainNet)}`}>
             {formatSignedAmount(row.mainNet, props.locale)}
           </span>
-          <span className={`dsh-invest-eastmoney-num ${toneClass(row.mainPct)}`}>{formatPct(row.mainPct)}</span>
+          <span className={`dsh-invest-home-cards-num ${toneClass(row.mainPct)}`}>{formatPct(row.mainPct)}</span>
         </button>
       ))}
     </div>
@@ -130,24 +131,24 @@ function FlowTable(props: {
 export function CapitalFlowCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-card" data-eastmoney-card="capital-flow">
+    <div className="dsh-invest-home-cards-card" data-home-card="capital-flow">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const all = flowsOf(value);
-          if (all === undefined || all.length === 0) return stateBlock(t, 'state.empty');
+          if (all === undefined || all.length === 0) return stateBlock(t, 'card.empty');
           const rows = all.slice(0, CARD_ROWS);
           const inflow = rows.reduce((sum, row) => sum + Math.max(0, row.mainNet), 0);
           const outflow = rows.reduce((sum, row) => sum + Math.min(0, row.mainNet), 0);
           return (
             <>
-              <div className="dsh-invest-eastmoney-flow-summary">
-                <span className="dsh-invest-eastmoney-up">
-                  {t('flow.summary.in', { amount: formatSignedAmount(inflow, props.locale) })}
+              <div className="dsh-invest-home-cards-flow-summary">
+                <span className="dsh-invest-home-cards-up">
+                  {t('card.flow.summary.in', { amount: formatSignedAmount(inflow, props.locale) })}
                 </span>
-                <span className="dsh-invest-eastmoney-down">
-                  {t('flow.summary.out', { amount: formatSignedAmount(outflow, props.locale) })}
+                <span className="dsh-invest-home-cards-down">
+                  {t('card.flow.summary.out', { amount: formatSignedAmount(outflow, props.locale) })}
                 </span>
               </div>
               <FlowTable
@@ -160,13 +161,13 @@ export function CapitalFlowCard(props: HomeCardProps): ReactElement {
               {all.length > rows.length ? (
                 <button
                   type="button"
-                  className="dsh-invest-eastmoney-flow-more"
+                  className="dsh-invest-home-cards-flow-more"
                   data-card-interactive="true"
                   data-capital-flow-more="true"
                   onClick={props.open}
                 >
-                  {t('flow.more')}
-                  <span className="dsh-invest-eastmoney-flow-more-arrow" aria-hidden="true">›</span>
+                  {t('card.flow.more')}
+                  <span className="dsh-invest-home-cards-flow-more-arrow" aria-hidden="true">›</span>
                 </button>
               ) : null}
             </>
@@ -181,16 +182,16 @@ export function CapitalFlowCard(props: HomeCardProps): ReactElement {
 export function CapitalFlowDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-detail" data-eastmoney-detail="capital-flow">
+    <div className="dsh-invest-home-cards-detail" data-home-card-detail="capital-flow">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const rows = flowsOf(value);
-          if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          if (rows === undefined || rows.length === 0) return stateBlock(t, 'card.empty');
           return (
             <>
-              <p className="dsh-invest-eastmoney-caption">{t('detail.capitalFlow')}</p>
+              <p className="dsh-invest-home-cards-caption">{t('card.detail.capitalFlow')}</p>
               <FlowTable
                 rows={rows.slice(0, DETAIL_ROWS)}
                 locale={props.locale}

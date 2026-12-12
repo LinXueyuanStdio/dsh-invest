@@ -183,11 +183,27 @@ describe('席位与导航页', () => {
     expect(components.map((entry) => entry.spec['id'])).toEqual([
       'dsh-invest-home:today',
       'dsh-invest-home:hot',
+      'dsh-invest-home:hot-stocks',
+      'dsh-invest-home:hot-sectors',
+      'dsh-invest-home:limit-up',
+      'dsh-invest-home:capital-flow',
+      'dsh-invest-home:calendar',
+      'dsh-invest-home:turnover',
+      'dsh-invest-home:global',
     ]);
     expect(components.every((entry) => typeof entry.component === 'function')).toBe(true);
     const details = host.registrations
       .filter((entry) => entry.spec['name'] === HOME_CARD_DETAILS_SLOT);
-    expect(details.map((entry) => entry.spec['id'])).toEqual(['dsh-invest-home:today']);
+    expect(details.map((entry) => entry.spec['id'])).toEqual([
+      'dsh-invest-home:today',
+      'dsh-invest-home:hot-stocks',
+      'dsh-invest-home:hot-sectors',
+      'dsh-invest-home:limit-up',
+      'dsh-invest-home:capital-flow',
+      'dsh-invest-home:calendar',
+      'dsh-invest-home:turnover',
+      'dsh-invest-home:global',
+    ]);
     expect(details.every((entry) => typeof entry.component === 'function')).toBe(true);
   });
 

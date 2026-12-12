@@ -15,7 +15,6 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
-import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
   HK_SNAPSHOT_DATASET,
   SIZE_STYLE_DATASET,
@@ -23,7 +22,7 @@ import {
   TURNOVER_DATASET,
   US_SNAPSHOT_DATASET,
 } from './shared/datasets.ts';
-import { tencentCardRegistrations, tencentDatasets } from './host/datasets.ts';
+import { tencentDatasets } from './host/datasets.ts';
 import { tencentManifests } from './shared/manifest.ts';
 
 /**
@@ -145,18 +144,6 @@ function loggerOf(ctx: HostCtx): LoggerLike {
   return { warn: () => {} };
 }
 
-/** `ctx.investHomeCards` 的最小面。 */
-interface HomeCardsLike {
-  register(ctx: { readonly fiber?: { readonly name?: string } } | undefined, card: HomeCardRegistration): () => void;
-}
-
-/** 收窄 `ctx.investHomeCards`；没有 `register` 就当没有这个服务。 */
-function homeCardsOf(value: unknown): HomeCardsLike | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as { register?: unknown };
-  return typeof record.register === 'function' ? value as HomeCardsLike : undefined;
-}
-
 /**
  * 插件入口。
  *
@@ -215,35 +202,5 @@ export function apply(ctx: HostCtx): void {
         for (const dispose of [...disposers].reverse()) dispose();
       };
     }, log);
-  }
-
-  // 首页发现页的两张卡（成交趋势 / 全球机会）：卡片服务由首页提供，比核心晚到也照样接上；
-  // 缺席只少卡，不影响 K 线/目录/湖。
-  if (typeof ctx.inject !== 'function') {
-    log.warn?.('ctx.inject 不可用：首页卡片未注册（发现页保留占位）。');
-    return;
-  }
-  try {
-    ctx.inject(['investHomeCards'], (injected) => {
-      const cards = homeCardsOf(injected.get('investHomeCards'));
-      if (cards === undefined) {
-        log.warn?.('investHomeCards 未就绪：首页卡片未注册（发现页保留占位）。');
-        return;
-      }
-      try {
-        // 逐张注册：Task 7 的第二张卡不该被第一张的失败带走。
-        registerVenueEffect(ctx, 'tencent:cards', () => registerEach(
-          tencentCardRegistrations(),
-          (card) => cards.register(ctx, card),
-          log,
-          'tencent:cards',
-        ), log);
-      } catch {
-        // 诊断已在 registerVenueEffect 里记过；卡片注册失败只少一张卡，不影响行情。
-      }
-    });
-  } catch (error) {
-    // 老宿主没有动态注入：卡片停在内置占位，不影响行情。
-    log.warn?.(`investHomeCards 接线失败（首页卡片不注册）：${describeError(error)}`);
   }
 }

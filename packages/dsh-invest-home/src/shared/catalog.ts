@@ -13,6 +13,11 @@
 
 import type { HomeCardSeed } from './cards.ts';
 
+/** seed 的归属插件（注册并画这张卡的那一个）；缺省首页自己。 */
+export function seedOwnerOf(seed: HomeCardSeed): string {
+  return seed.owner ?? 'dsh-invest-home';
+}
+
 /** 内置的 10 张期望卡片,顺序即默认布局顺序。 */
 export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
   {
@@ -27,7 +32,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
   {
     local: 'hot-stocks',
     name: { zh: '热门股票', en: 'Hot stocks' },
-    description: { zh: '按人气排序的 A 股列表', en: 'Most-followed A-share stocks' },
+    description: { zh: '按涨跌幅排序的 A 股列表（附成交额）', en: 'A-shares ranked by change, with turnover' },
     defaultOrder: 2,
     defaultSpan: 1,
     dataset: { id: 'eastmoney:hot-stocks', scene: 'home:hot-stocks', params: { limit: 20 } },
@@ -85,6 +90,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     defaultOrder: 8,
     defaultSpan: 2,
     dataset: { id: 'eastmoney:ma', params: { limit: 20 } },
+    owner: 'dsh-invest-provider-eastmoney',
     provider: 'dsh-invest-provider-eastmoney',
   },
   {
@@ -102,6 +108,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '公告、研报与数据入口', en: 'Filings, research and data entry points' },
     defaultOrder: 10,
     defaultSpan: 1,
+    owner: 'dsh-invest-provider-eastmoney',
     provider: 'dsh-invest-provider-eastmoney',
   },
 ]);

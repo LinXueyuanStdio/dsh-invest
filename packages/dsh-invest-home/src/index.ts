@@ -242,16 +242,16 @@ export function apply(ctx: HostCtx): void {
   });
 
   /*
-   * 首页自己的两张卡片(组件在 `client/discover/cards/`,数据来自 provider 的 dataset):
-   * 「今天炒什么」与「热榜」都挂在发现面。它们和下游卡片走同一条 `register` ——
-   * 想换掉就注册同 id,这里没有特殊照顾。
+   * 发现页的卡片由首页自己画（组件在 `client/discover/cards/`），数据仍由 provider 的
+   * dataset 或场景供：换源只换绑定，不换卡片。有 seed 的卡不重复写标题与说明 ——
+   * 注册项缺这两项时按 seed 的文案合成（见 `host/catalog.ts` 的 `mergeEntry`）。
+   *
+   * 「人气榜」订阅的是榜单面那条已有双源的场景（同花顺 + 东财），不再另开一张
+   * `hot-rank` 卡：同一个概念只该有一个 local，来源差异交给场景。
    */
   const disposeHomeCards = [
     service.register(ctx, {
       local: 'today',
-      name: { zh: '今天炒什么', en: "What's hot today" },
-      description: { zh: '今日要闻与市场热点', en: "Today's headlines and market talking points" },
-      defaultSpan: 2,
       dataset: { id: 'eastmoney:headlines', scene: 'home:today', params: { limit: 10 } },
       target: { kind: 'detail' },
     }),
@@ -259,10 +259,43 @@ export function apply(ctx: HostCtx): void {
       local: 'hot',
       name: { zh: '热榜', en: 'Hot list' },
       description: { zh: '按人气排名的 A 股日榜', en: 'Daily A-share popularity ranking' },
-      source: { zh: '同花顺', en: 'THS' },
       defaultOrder: 11,
-      defaultSpan: 1,
-      dataset: { id: 'ths:hot-list', params: { limit: 10, period: 'day' } },
+      dataset: { id: 'ths:hot-list', scene: 'home:ranking:dsh-invest-home.ths-hot', params: { limit: 10, period: 'day' } },
+    }),
+    service.register(ctx, {
+      local: 'hot-stocks',
+      dataset: { id: 'eastmoney:hot-stocks', scene: 'home:hot-stocks' },
+      target: { kind: 'detail' },
+    }),
+    service.register(ctx, {
+      local: 'hot-sectors',
+      dataset: { id: 'eastmoney:hot-sectors', scene: 'home:hot-sectors' },
+      target: { kind: 'detail' },
+    }),
+    service.register(ctx, {
+      local: 'limit-up',
+      dataset: { id: 'eastmoney:limit-up', scene: 'home:limit-up' },
+      target: { kind: 'detail' },
+    }),
+    service.register(ctx, {
+      local: 'capital-flow',
+      dataset: { id: 'eastmoney:capital-flow', scene: 'home:capital-flow', params: { limit: 20 } },
+      target: { kind: 'detail' },
+    }),
+    service.register(ctx, {
+      local: 'calendar',
+      dataset: { id: 'eastmoney:calendar', scene: 'home:calendar', params: { limit: 20 } },
+      target: { kind: 'detail' },
+    }),
+    service.register(ctx, {
+      local: 'turnover',
+      dataset: { id: 'tencent:turnover', scene: 'home:turnover', params: { limit: 30 } },
+      target: { kind: 'detail' },
+    }),
+    service.register(ctx, {
+      local: 'global',
+      dataset: { id: 'sina:global', scene: 'market:global' },
+      target: { kind: 'detail' },
     }),
   ];
 

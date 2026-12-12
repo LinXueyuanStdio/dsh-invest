@@ -14,21 +14,26 @@
  * 缺失的可选字段保持 `null`，不用 0 顶替。`unavailable` 里的资产照画灰行 ——
  * 部分资产没有行情不是整张卡的故障。
  *
- * @module dsh-invest-provider-tencent-finance/client/cards/global
+ * @module dsh-invest-home/client/discover/cards/global
  */
 
 import type { ReactElement } from 'react';
-import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import type { DictKey } from '../i18nZh.ts';
+import type { HomeCardProps } from '../../../shared/cards.ts';
+import type { HomeCardDetailProps } from '../detail-props.ts';
+import type { DictKey } from '../../i18nZh.ts';
 import {
   GLOBAL_ASSET_IDS,
+  GLOBAL_COMMODITY_IDS,
+  GLOBAL_INDEX_IDS,
+  isGlobalAssetId,
   type GlobalAssetId,
   type GlobalQuote,
   type GlobalSnapshot,
-} from '../../shared/datasets.ts';
+} from './global-assets.ts';
 import {
   CardBody,
   DASH,
+  formatGrouped,
   formatPct,
   stateBlock,
   toneClass,
@@ -36,20 +41,19 @@ import {
   type Translate,
 } from './common.tsx';
 
-/** 资产 id → 文案 key；类型保证七个 id 一个不少。 */
+/**
+ * 资产 id → 文案 key。
+ * 换成首页自己的字典之后仍按 id 取，载荷里没有中文名（上游是 GBK）。
+ */
 const ASSET_LABEL_KEYS: Readonly<Record<GlobalAssetId, DictKey>> = {
-  sse: 'global.asset.sse',
-  hangSeng: 'global.asset.hangSeng',
-  nasdaq: 'global.asset.nasdaq',
-  kospi: 'global.asset.kospi',
-  nikkei: 'global.asset.nikkei',
-  brent: 'global.asset.brent',
-  newYorkGold: 'global.asset.newYorkGold',
+  sse: 'card.global.asset.sse',
+  hangSeng: 'card.global.asset.hangSeng',
+  nasdaq: 'card.global.asset.nasdaq',
+  kospi: 'card.global.asset.kospi',
+  nikkei: 'card.global.asset.nikkei',
+  brent: 'card.global.asset.brent',
+  newYorkGold: 'card.global.asset.newYorkGold',
 };
-
-/** 指数与商品分两组读;DOM 顺序仍是全局固定顺序,分组只改变视觉层级。 */
-const GLOBAL_INDEX_IDS: readonly GlobalAssetId[] = ['sse', 'hangSeng', 'nasdaq', 'kospi', 'nikkei'];
-const GLOBAL_COMMODITY_IDS: readonly GlobalAssetId[] = ['brent', 'newYorkGold'];
 
 /** 有限数。 */
 function numberOf(value: unknown): number | undefined {
@@ -61,11 +65,6 @@ function nullableNumberOf(value: unknown): number | null {
   return numberOf(value) ?? null;
 }
 
-/** 已知资产 id。 */
-function isAssetId(value: unknown): value is GlobalAssetId {
-  return typeof value === 'string' && (GLOBAL_ASSET_IDS as readonly string[]).includes(value);
-}
-
 /**
  * 把 `ready.value` 收窄成一条行情。
  * @param value - 载荷里的一项。
@@ -75,7 +74,7 @@ function quoteOf(value: unknown): GlobalQuote | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const record = value as Record<string, unknown>;
   const id = record['id'];
-  if (!isAssetId(id)) return undefined;
+  if (!isGlobalAssetId(id)) return undefined;
   const price = numberOf(record['price']);
   const change = numberOf(record['change']);
   const changePct = numberOf(record['changePct']);
@@ -117,7 +116,7 @@ export function snapshotOf(value: unknown): GlobalSnapshot | undefined {
   const rawUnavailable = record['unavailable'];
   if (Array.isArray(rawUnavailable)) {
     for (const id of rawUnavailable) {
-      if (!isAssetId(id) || seen.has(id)) continue;
+      if (!isGlobalAssetId(id) || seen.has(id)) continue;
       seen.add(id);
       unavailable.push(id);
     }
@@ -125,17 +124,9 @@ export function snapshotOf(value: unknown): GlobalSnapshot | undefined {
   return { quotes, unavailable };
 }
 
-/**
- * 价格：两位小数 + 千分位。
- *
- * 不用 `toLocaleString`：不同运行时的 ICU 会给不同的分隔符与小空格，卡片是纯
- * 视觉展示，格式稳定比本地化更重要。
- * @param value - 最新价。
- * @returns 价格文本。
- */
-export function formatPrice(value: number): string {
-  const [whole = '0', fraction = '00'] = value.toFixed(2).split('.');
-  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction}`;
+/** 价格：两位小数 + 千分位（与详情表同一套写法，不用 `toLocaleString`）。 */
+function formatPrice(value: number): string {
+  return formatGrouped(value);
 }
 
 /** 涨跌额：正数带 `+`，负数自带 `-`，零不带符号。 */
@@ -181,14 +172,14 @@ function findQuote(quotes: readonly GlobalQuote[], id: GlobalAssetId): GlobalQuo
  * 认不出源就不画。
  */
 function SourceNote(props: { readonly locale?: string; readonly source?: string }): ReactElement | null {
-  const key = props.source === 'tencent:global'
-    ? 'global.source.tencent'
+  const key: DictKey | undefined = props.source === 'tencent:global'
+    ? 'card.global.source.tencent'
     : props.source === 'sina:global'
-      ? 'global.source.sina'
+      ? 'card.global.source.sina'
       : undefined;
   if (key === undefined) return null;
   return (
-    <span className="dsh-invest-tencent-source" data-global-source={props.source}>
+    <span className="dsh-invest-home-tencent-source" data-global-source={props.source}>
       {translator(props.locale)(key)}
     </span>
   );
@@ -214,9 +205,9 @@ function LedgerCell(props: {
   readonly change?: boolean;
 }): ReactElement {
   const className = [
-    'dsh-invest-tencent-global-cell',
-    props.numeric === true ? 'dsh-invest-tencent-num' : '',
-    props.change === true ? 'dsh-invest-tencent-global-change-col' : '',
+    'dsh-invest-home-tencent-global-cell',
+    props.numeric === true ? 'dsh-invest-home-tencent-num' : '',
+    props.change === true ? 'dsh-invest-home-tencent-global-change-col' : '',
   ].filter((one) => one !== '').join(' ');
   return <span className={className}>{props.children}</span>;
 }
@@ -237,17 +228,17 @@ function AssetLine(props: {
         ? 'down'
         : 'flat';
   return (
-    <div className="dsh-invest-tencent-global-quote" data-global-asset={props.id} data-tone={tone}>
-      <span className="dsh-invest-tencent-global-quote-name">{t(ASSET_LABEL_KEYS[props.id])}</span>
+    <div className="dsh-invest-home-tencent-global-quote" data-global-asset={props.id} data-tone={tone}>
+      <span className="dsh-invest-home-tencent-global-quote-name">{t(ASSET_LABEL_KEYS[props.id])}</span>
       {quote === undefined ? (
-        <span className="dsh-invest-tencent-global-quote-missing">{t('global.unavailable')}</span>
+        <span className="dsh-invest-home-tencent-global-quote-missing">{t('card.global.unavailable')}</span>
       ) : (
         <>
-          <span className="dsh-invest-tencent-global-quote-price">{formatPrice(quote.price)}</span>
-          <span className={`dsh-invest-tencent-global-quote-change dsh-invest-tencent-global-change-col ${toneClass(quote.change)}`}>
+          <span className="dsh-invest-home-tencent-global-quote-price">{formatPrice(quote.price)}</span>
+          <span className={`dsh-invest-home-tencent-global-quote-change dsh-invest-home-tencent-global-change-col ${toneClass(quote.change)}`}>
             {formatChange(quote.change)}
           </span>
-          <span className={`dsh-invest-tencent-global-quote-pct ${toneClass(quote.changePct)}`}>
+          <span className={`dsh-invest-home-tencent-global-quote-pct ${toneClass(quote.changePct)}`}>
             {formatPct(quote.changePct)}
           </span>
         </>
@@ -266,9 +257,9 @@ function QuoteGroup(props: {
 }): ReactElement {
   return (
     <>
-      <div className="dsh-invest-tencent-global-group-head">
-        <span className="dsh-invest-tencent-global-group-title">{props.title}</span>
-        <span className="dsh-invest-tencent-global-group-count">{props.count}</span>
+      <div className="dsh-invest-home-tencent-global-group-head">
+        <span className="dsh-invest-home-tencent-global-group-title">{props.title}</span>
+        <span className="dsh-invest-home-tencent-global-group-count">{props.count}</span>
       </div>
       {props.ids.map((id) => (
         <AssetLine
@@ -296,28 +287,28 @@ function DetailLine(props: {
     value === null || value === undefined ? DASH : formatPrice(value);
   return (
     <div
-      className="dsh-invest-tencent-global-table-row"
+      className="dsh-invest-home-tencent-global-table-row"
       data-global-detail-index={props.index}
       data-global-asset={props.id}
     >
-      <span className="dsh-invest-tencent-global-cell">{t(ASSET_LABEL_KEYS[props.id])}</span>
-      <span className="dsh-invest-tencent-num">{quote === undefined ? DASH : formatPrice(quote.price)}</span>
-      <span className={`dsh-invest-tencent-num ${quote === undefined ? '' : toneClass(quote.change)}`}>
+      <span className="dsh-invest-home-tencent-global-cell">{t(ASSET_LABEL_KEYS[props.id])}</span>
+      <span className="dsh-invest-home-tencent-num">{quote === undefined ? DASH : formatPrice(quote.price)}</span>
+      <span className={`dsh-invest-home-tencent-num ${quote === undefined ? '' : toneClass(quote.change)}`}>
         {quote === undefined ? DASH : formatChange(quote.change)}
       </span>
-      <span className={`dsh-invest-tencent-num ${quote === undefined ? '' : toneClass(quote.changePct)}`}>
+      <span className={`dsh-invest-home-tencent-num ${quote === undefined ? '' : toneClass(quote.changePct)}`}>
         {quote === undefined ? DASH : formatPct(quote.changePct)}
       </span>
-      <span className="dsh-invest-tencent-num">
+      <span className="dsh-invest-home-tencent-num">
         {quote === undefined ? DASH : priceCell(quote.open)}
       </span>
-      <span className="dsh-invest-tencent-num">
+      <span className="dsh-invest-home-tencent-num">
         {quote === undefined ? DASH : priceCell(quote.high)}
       </span>
-      <span className="dsh-invest-tencent-num">
+      <span className="dsh-invest-home-tencent-num">
         {quote === undefined ? DASH : priceCell(quote.low)}
       </span>
-      <span className="dsh-invest-tencent-global-cell dsh-invest-tencent-global-time" title={quote?.marketTime}>
+      <span className="dsh-invest-home-tencent-global-cell dsh-invest-home-tencent-global-time" title={quote?.marketTime}>
         {quote === undefined ? DASH : (formatMarketTime(quote.marketTime) ?? DASH)}
       </span>
     </div>
@@ -328,60 +319,60 @@ function DetailLine(props: {
 export function GlobalCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-tencent-card" data-tencent-card="global">
+    <div className="dsh-invest-home-tencent-card" data-home-card="global">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value, _stale, asOf) => {
           const snapshot = snapshotOf(value);
-          if (snapshot === undefined) return stateBlock(t, 'state.empty');
+          if (snapshot === undefined) return stateBlock(t, 'card.empty');
           const source = props.data.status === 'ready' ? props.data.source : undefined;
           const breadth = breadthOf(snapshot.quotes);
           return (
             <>
-              <p className="dsh-invest-tencent-global-summary">
-                <span className="dsh-invest-tencent-global-summary-title">
-                  {t('global.caption', { count: GLOBAL_ASSET_IDS.length })}
+              <p className="dsh-invest-home-tencent-global-summary">
+                <span className="dsh-invest-home-tencent-global-summary-title">
+                  {t('card.global.caption', { count: GLOBAL_ASSET_IDS.length })}
                 </span>
-                <span className="dsh-invest-tencent-global-breadth" data-global-breadth>
+                <span className="dsh-invest-home-tencent-global-breadth" data-global-breadth>
                   {breadth.up > 0 ? (
-                    <span className="dsh-invest-tencent-up">{t('global.breadth.up', { count: breadth.up })}</span>
+                    <span className="dsh-invest-home-tencent-up">{t('card.global.breadth.up', { count: breadth.up })}</span>
                   ) : null}
                   {breadth.down > 0 ? (
-                    <span className="dsh-invest-tencent-down">{t('global.breadth.down', { count: breadth.down })}</span>
+                    <span className="dsh-invest-home-tencent-down">{t('card.global.breadth.down', { count: breadth.down })}</span>
                   ) : null}
                   {breadth.flat > 0 ? (
-                    <span className="dsh-invest-tencent-global-breadth-flat">
-                      {t('global.breadth.flat', { count: breadth.flat })}
+                    <span className="dsh-invest-home-tencent-global-breadth-flat">
+                      {t('card.global.breadth.flat', { count: breadth.flat })}
                     </span>
                   ) : null}
                 </span>
               </p>
-              <div className="dsh-invest-tencent-global-ledger">
-                <div className="dsh-invest-tencent-global-head" data-global-head>
-                  <LedgerCell>{t('global.asset')}</LedgerCell>
-                  <LedgerCell numeric>{t('global.price')}</LedgerCell>
-                  <LedgerCell numeric change>{t('global.change')}</LedgerCell>
-                  <LedgerCell numeric>{t('global.changePct')}</LedgerCell>
+              <div className="dsh-invest-home-tencent-global-ledger">
+                <div className="dsh-invest-home-tencent-global-head" data-global-head>
+                  <LedgerCell>{t('card.global.asset')}</LedgerCell>
+                  <LedgerCell numeric>{t('card.global.price')}</LedgerCell>
+                  <LedgerCell numeric change>{t('card.global.change')}</LedgerCell>
+                  <LedgerCell numeric>{t('card.global.changePct')}</LedgerCell>
                 </div>
                 <QuoteGroup
-                  title={t('global.group.indices')}
+                  title={t('card.global.group.indices')}
                   count={GLOBAL_INDEX_IDS.length}
                   ids={GLOBAL_INDEX_IDS}
                   quotes={snapshot.quotes}
                   locale={props.locale}
                 />
                 <QuoteGroup
-                  title={t('global.group.commodities')}
+                  title={t('card.global.group.commodities')}
                   count={GLOBAL_COMMODITY_IDS.length}
                   ids={GLOBAL_COMMODITY_IDS}
                   quotes={snapshot.quotes}
                   locale={props.locale}
                 />
               </div>
-              <p className="dsh-invest-tencent-global-footer">
-                <span className="dsh-invest-tencent-asof" data-global-asof>
-                  {t('global.asOf', { time: formatAsOf(asOf) })}
+              <p className="dsh-invest-home-tencent-global-footer">
+                <span className="dsh-invest-home-tencent-asof" data-global-asof>
+                  {t('card.global.asOf', { time: formatAsOf(asOf) })}
                 </span>
                 <SourceNote locale={props.locale} {...(source === undefined ? {} : { source })} />
               </p>
@@ -397,29 +388,29 @@ export function GlobalCard(props: HomeCardProps): ReactElement {
 export function GlobalDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-tencent-detail" data-tencent-detail="global">
+    <div className="dsh-invest-home-tencent-detail" data-home-card-detail="global">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value, _stale, asOf) => {
           const snapshot = snapshotOf(value);
-          if (snapshot === undefined) return stateBlock(t, 'state.empty');
+          if (snapshot === undefined) return stateBlock(t, 'card.empty');
           const source = props.data.status === 'ready' ? props.data.source : undefined;
           return (
             <>
-              <p className="dsh-invest-tencent-caption">
-                {t('global.detailCaption', { count: GLOBAL_ASSET_IDS.length })}
+              <p className="dsh-invest-home-tencent-caption">
+                {t('card.global.detailCaption', { count: GLOBAL_ASSET_IDS.length })}
               </p>
-              <div className="dsh-invest-tencent-global-table">
-                <div className="dsh-invest-tencent-global-table-row dsh-invest-tencent-global-table-head">
-                  <span className="dsh-invest-tencent-global-cell">{t('global.asset')}</span>
-                  <span className="dsh-invest-tencent-num">{t('global.price')}</span>
-                  <span className="dsh-invest-tencent-num">{t('global.change')}</span>
-                  <span className="dsh-invest-tencent-num">{t('global.changePct')}</span>
-                  <span className="dsh-invest-tencent-num">{t('global.open')}</span>
-                  <span className="dsh-invest-tencent-num">{t('global.high')}</span>
-                  <span className="dsh-invest-tencent-num">{t('global.low')}</span>
-                  <span className="dsh-invest-tencent-global-cell dsh-invest-tencent-global-time">{t('global.marketTime')}</span>
+              <div className="dsh-invest-home-tencent-global-table">
+                <div className="dsh-invest-home-tencent-global-table-row dsh-invest-home-tencent-global-table-head">
+                  <span className="dsh-invest-home-tencent-global-cell">{t('card.global.asset')}</span>
+                  <span className="dsh-invest-home-tencent-num">{t('card.global.price')}</span>
+                  <span className="dsh-invest-home-tencent-num">{t('card.global.change')}</span>
+                  <span className="dsh-invest-home-tencent-num">{t('card.global.changePct')}</span>
+                  <span className="dsh-invest-home-tencent-num">{t('card.global.open')}</span>
+                  <span className="dsh-invest-home-tencent-num">{t('card.global.high')}</span>
+                  <span className="dsh-invest-home-tencent-num">{t('card.global.low')}</span>
+                  <span className="dsh-invest-home-tencent-global-cell dsh-invest-home-tencent-global-time">{t('card.global.marketTime')}</span>
                 </div>
                 {GLOBAL_ASSET_IDS.map((id, index) => (
                   <DetailLine
@@ -431,9 +422,9 @@ export function GlobalDetail(props: HomeCardDetailProps): ReactElement {
                   />
                 ))}
               </div>
-              <p className="dsh-invest-tencent-global-footer">
-                <span className="dsh-invest-tencent-asof" data-global-asof>
-                  {t('global.asOf', { time: formatAsOf(asOf) })}
+              <p className="dsh-invest-home-tencent-global-footer">
+                <span className="dsh-invest-home-tencent-asof" data-global-asof>
+                  {t('card.global.asOf', { time: formatAsOf(asOf) })}
                 </span>
                 <SourceNote locale={props.locale} {...(source === undefined ? {} : { source })} />
               </p>

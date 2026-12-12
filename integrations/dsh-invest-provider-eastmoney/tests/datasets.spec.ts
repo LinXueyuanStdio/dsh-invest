@@ -232,8 +232,8 @@ describe('eastmoney:hot-stocks', () => {
     const payload = await read(providerOf(HOT_STOCKS_DATASET), { limit: 2 }, port);
     expect(payload).toEqual({
       rows: [
-        { ticker: '600519', name: '贵州茅台', price: 1500, changePct: 1.2, turnover: 1e9 },
-        { ticker: '000001', name: '平安银行', price: 12.34, changePct: -0.5, turnover: 2.5e8 },
+        { ticker: '600519', target: { venue: 'eastmoney.sh.stock', ticker: '600519' }, name: '贵州茅台', price: 1500, changePct: 1.2, turnover: 1e9 },
+        { ticker: '000001', target: { venue: 'eastmoney.sz.stock', ticker: '000001' }, name: '平安银行', price: 12.34, changePct: -0.5, turnover: 2.5e8 },
       ],
     });
     const url = new URL(urls[0]!);
@@ -278,8 +278,8 @@ describe('eastmoney:hot-sectors', () => {
     const payload = await read(providerOf(HOT_SECTORS_DATASET), { limit: 2 }, port);
     expect(payload).toEqual({
       rows: [
-        { code: 'BK0475', name: '银行', changePct: 2.4, inflow: 1.2e9, leader: '招商银行' },
-        { code: 'BK0473', name: '证券', changePct: -0.8 },
+        { code: 'BK0475', target: { venue: 'eastmoney.board', ticker: 'BK0475' }, name: '银行', changePct: 2.4, inflow: 1.2e9, leader: '招商银行' },
+        { code: 'BK0473', target: { venue: 'eastmoney.board', ticker: 'BK0473' }, name: '证券', changePct: -0.8 },
       ],
     });
     expect(urls[0]).toContain('fs=m:90+t:2');
@@ -297,6 +297,7 @@ describe('eastmoney:limit-up', () => {
       rows: [
         {
           ticker: '600519',
+          target: { venue: 'eastmoney.sh.stock', ticker: '600519' },
           name: '贵州茅台',
           price: 1500,
           changePct: 10,
@@ -305,7 +306,7 @@ describe('eastmoney:limit-up', () => {
           reason: '酿酒行业',
           industry: '酿酒行业',
         },
-        { ticker: '000001', name: '平安银行', price: 12.34, changePct: 10.02 },
+        { ticker: '000001', target: { venue: 'eastmoney.sz.stock', ticker: '000001' }, name: '平安银行', price: 12.34, changePct: 10.02 },
       ],
     });
     const url = new URL(urls[0]!);
@@ -669,8 +670,8 @@ describe('eastmoney:capital-flow', () => {
     const payload = await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 20 }, port);
     expect(payload).toEqual({
       rows: [
-        { ticker: '300750', name: '宁德时代', price: 210, changePct: 1.2, mainNet: 5e8, mainPct: 12.34 },
-        { ticker: '002594', name: '比亚迪', price: 250, changePct: -1.6, mainNet: -3e8, mainPct: -8.76 },
+        { ticker: '300750', target: { venue: 'eastmoney.sz.stock', ticker: '300750' }, name: '宁德时代', price: 210, changePct: 1.2, mainNet: 5e8, mainPct: 12.34 },
+        { ticker: '002594', target: { venue: 'eastmoney.sz.stock', ticker: '002594' }, name: '比亚迪', price: 250, changePct: -1.6, mainNet: -3e8, mainPct: -8.76 },
       ],
     });
     const url = new URL(urls[0]!);
@@ -1585,57 +1586,28 @@ describe('eastmoney:trends', () => {
 });
 
 describe('宿主卡片元数据', () => {
-  it('十四张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
+  it('只注册东财自己的八张卡：id / 跨度 / dataset / target 与首页 seed 对齐', () => {
     const cards = eastmoneyCardRegistrations();
     expect(cards.map((one) => one.local)).toEqual([
-      'hot-stocks', 'hot-sectors', 'limit-up', 'capital-flow',
-      'calendar', 'ma', 'data-center',
-      'st-risk', 'lockup', 'lhb', 'monitor', 'anomaly', 'ipo-calendar', 'hot-rank',
+      'ma', 'data-center', 'st-risk', 'lockup', 'lhb', 'monitor', 'anomaly', 'ipo-calendar',
     ]);
-    expect(cards.map((one) => one.defaultSpan)).toEqual([1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 1, 1, 1, 1, 1]);
     expect(cards.map((one) => one.dataset?.id)).toEqual([
-      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
-      CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET, undefined,
+      MA_DATASET, undefined,
       ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
-      MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET,
+      MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET,
     ]);
-    for (const card of cards) {
-      expect(card.name.zh.length).toBeGreaterThan(0);
-      expect(card.name.en.length).toBeGreaterThan(0);
-      expect(card.description.zh.length).toBeGreaterThan(0);
-      expect(card.description.en.length).toBeGreaterThan(0);
-    }
-    for (const card of cards.slice(0, 6)) expect(card.target).toEqual({ kind: 'detail' });
-    // 第 7 张是静态入口:没有 dataset,整卡与行内入口都切到已注册的一级页。
-    expect(cards[6]).toMatchObject({
+    // 静态入口:没有 dataset,整卡与行内入口都切到已注册的一级页。
+    expect(cards[1]).toMatchObject({
       local: 'data-center',
       name: { zh: '数据中心', en: 'Data center' },
       description: { zh: '公告、研报与数据入口', en: 'Filings, research and data entry points' },
       defaultSpan: 1,
       target: { kind: 'page', pageId: DATA_CENTER_PAGE_ID },
     });
-    expect(cards[6]?.dataset).toBeUndefined();
-    // 榜单按 f3 排序，不是「人气」；说明必须与取数口径一致。
-    expect(cards[0]?.description.zh).toContain('涨跌幅');
-    expect(cards[0]?.description.zh).not.toContain('人气');
-    expect(cards[3]?.dataset?.params).toEqual({ limit: 20 });
-    expect(cards[3]?.name).toEqual({ zh: '主力资金', en: 'Main funds' });
-    expect(cards[3]?.description).toEqual({ zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' });
-    // 第 5 张卡与首页 seed 的文案/跨度/参数逐字一致。
-    expect(cards[4]).toMatchObject({
-      local: 'calendar',
-      name: { zh: '财经日历', en: 'Financial calendar' },
-      description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
-      defaultSpan: 1,
-      dataset: { id: CALENDAR_DATASET, params: { limit: 20 } },
-      target: { kind: 'detail' },
-    });
-    // 龙虎榜与东财人气榜都挂在发现面。
-    expect(cards[9]).toMatchObject({ local: 'lhb' });
-    expect(cards[13]).toMatchObject({ local: 'hot-rank' });
-    expect(cards.filter((one) => one.board !== undefined)).toHaveLength(0);
-    // 第 6 张（并购重组）同样与 seed 一致；没有标的可打开，整卡进自己的详情。
-    expect(cards[5]).toMatchObject({
+    expect(cards[1]?.dataset).toBeUndefined();
+    // 并购重组与首页 seed 一致；没有标的可打开，整卡进自己的详情。
+    expect(cards[0]).toMatchObject({
       local: 'ma',
       name: { zh: '并购重组', en: 'M&A and restructuring' },
       description: { zh: '并购重组事件与进展', en: 'Merger and restructuring events' },
@@ -1643,6 +1615,13 @@ describe('宿主卡片元数据', () => {
       dataset: { id: MA_DATASET, params: { limit: 20 } },
       target: { kind: 'detail' },
     });
+    for (const card of cards.slice(2)) expect(card.target).toEqual({ kind: 'detail' });
+    expect(cards.filter((one) => one.board !== undefined)).toHaveLength(0);
+    // 通用卡（热门股票 / 热门板块 / 涨停聚焦 / 主力资金 / 财经日历 / 人气榜）已归首页，
+    // 这里不能再出现它们。
+    for (const movedLocal of ['hot-stocks', 'hot-sectors', 'limit-up', 'capital-flow', 'calendar', 'hot-rank']) {
+      expect(cards.some((one) => one.local === movedLocal)).toBe(false);
+    }
   });
 });
 

@@ -9,13 +9,14 @@
  * 载荷来自 `eastmoney:hot-stocks`,解析规则只在 `stocksOf` 一处:缺任一必需数值
  * 字段的行丢掉,而不是用 0 顶替 —— 那会把「没有这一格」画成「价格是 0」。
  *
- * @module dsh-invest-provider-eastmoney/client/cards/hot-stocks
+ * @module dsh-invest-home/client/discover/cards/hot-stocks
  */
 
 import type { ReactElement } from 'react';
-import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
+import type { HomeCardProps } from '../../../shared/cards.ts';
+import type { HomeCardDetailProps } from '../detail-props.ts';
 import type { QuoteBatchState, UseQuoteBatch } from 'dsh-invest/client/service';
-import { instrumentTargetOf, SOURCE_ID, type InstrumentRowTarget } from '../../shared/descriptor.ts';
+import { quoteOfRow, quoteTargetOf, rowTargetOf, type RowTarget } from './row-target.ts';
 import {
   CardBody,
   DASH,
@@ -39,7 +40,7 @@ const DETAIL_ROWS = 100;
 /** 校验后的一行。 */
 interface StockRow {
   readonly ticker: string;
-  readonly target: InstrumentRowTarget;
+  readonly target: RowTarget;
   readonly name: string;
   readonly price: number;
   readonly changePct: number;
@@ -63,7 +64,7 @@ function stocksOf(value: unknown): readonly StockRow[] | undefined {
     const turnover = numberOf(row['turnover']);
     if (ticker === undefined || name === undefined) continue;
     if (price === undefined || changePct === undefined || turnover === undefined) continue;
-    parsed.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, turnover });
+    parsed.push({ ticker, target: rowTargetOf(row, ticker), name, price, changePct, turnover });
   }
   return parsed;
 }
@@ -78,32 +79,32 @@ function StocksTable(props: {
   const t = translator(props.locale);
   const detail = props.detail;
   return (
-    <div className="dsh-invest-eastmoney-table" data-table={detail ? 'stocks-detail' : 'stocks'}>
-      <div className={`dsh-invest-eastmoney-head ${detail ? 'dsh-invest-eastmoney-row-stocks-detail' : 'dsh-invest-eastmoney-row-stocks'}`}>
-        <span className="dsh-invest-eastmoney-rank">{t('stock.rank')}</span>
-        <span>{t('stock.name')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('stock.price')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('stock.change')}</span>
-        <span className={`dsh-invest-eastmoney-num ${detail ? '' : 'dsh-invest-eastmoney-hide-narrow'}`}>{t('stock.turnover')}</span>
+    <div className="dsh-invest-home-cards-table" data-table={detail ? 'stocks-detail' : 'stocks'}>
+      <div className={`dsh-invest-home-cards-head ${detail ? 'dsh-invest-home-cards-row-stocks-detail' : 'dsh-invest-home-cards-row-stocks'}`}>
+        <span className="dsh-invest-home-cards-rank">{t('card.stocks.rank')}</span>
+        <span>{t('card.stocks.name')}</span>
+        <span className="dsh-invest-home-cards-num">{t('card.stocks.price')}</span>
+        <span className="dsh-invest-home-cards-num">{t('card.stocks.change')}</span>
+        <span className={`dsh-invest-home-cards-num ${detail ? '' : 'dsh-invest-home-cards-hide-narrow'}`}>{t('card.stocks.turnover')}</span>
       </div>
       {props.rows.map((row, index) => (
         <button
           key={row.ticker}
           type="button"
-          className={`dsh-invest-eastmoney-row ${detail ? 'dsh-invest-eastmoney-row-stocks-detail' : 'dsh-invest-eastmoney-row-stocks'}`}
+          className={`dsh-invest-home-cards-row ${detail ? 'dsh-invest-home-cards-row-stocks-detail' : 'dsh-invest-home-cards-row-stocks'}`}
           data-card-interactive="true"
           data-stock-ticker={row.ticker}
           data-rank={index + 1}
           onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
         >
-          <span className="dsh-invest-eastmoney-rank">{index + 1}</span>
-          <span className="dsh-invest-eastmoney-name" title={row.name}>
+          <span className="dsh-invest-home-cards-rank">{index + 1}</span>
+          <span className="dsh-invest-home-cards-name" title={row.name}>
             {row.name}
-            <span className="dsh-invest-eastmoney-ticker">{row.ticker}</span>
+            <span className="dsh-invest-home-cards-ticker">{row.ticker}</span>
           </span>
-          <span className="dsh-invest-eastmoney-num">{formatPrice(row.price)}</span>
-          <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
-          <span className={`dsh-invest-eastmoney-num ${detail ? '' : 'dsh-invest-eastmoney-hide-narrow'}`}>
+          <span className="dsh-invest-home-cards-num">{formatPrice(row.price)}</span>
+          <span className={`dsh-invest-home-cards-num dsh-invest-home-cards-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
+          <span className={`dsh-invest-home-cards-num ${detail ? '' : 'dsh-invest-home-cards-hide-narrow'}`}>
             {formatAmount(row.turnover, props.locale)}
           </span>
         </button>
@@ -120,30 +121,30 @@ function StockRows(props: {
   openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   return (
-    <div className="dsh-invest-eastmoney-stock-list">
+    <div className="dsh-invest-home-cards-stock-list">
       {props.rows.map((row, index) => {
-        const quote = props.quotes?.quoteOf({ venue: row.target.venue ?? SOURCE_ID, ticker: row.target.ticker });
+        const quote = quoteOfRow(props.quotes, row.target);
         const price = quote?.price ?? row.price;
         const changePct = quote?.pct ?? row.changePct;
         return (
           <button
             key={row.ticker}
             type="button"
-            className="dsh-invest-eastmoney-stock-row"
+            className="dsh-invest-home-cards-stock-row"
             data-card-interactive="true"
             data-stock-ticker={row.ticker}
             data-rank={index + 1}
             onClick={() => { props.openInstrument(row.target, undefined, row.name); }}
           >
-            <span className="dsh-invest-eastmoney-stock-rank">{index + 1}</span>
-            <span className="dsh-invest-eastmoney-stock-id">
-              <span className="dsh-invest-eastmoney-stock-name" title={row.name}>{row.name}</span>
-              <span className="dsh-invest-eastmoney-stock-meta">
+            <span className="dsh-invest-home-cards-stock-rank">{index + 1}</span>
+            <span className="dsh-invest-home-cards-stock-id">
+              <span className="dsh-invest-home-cards-stock-name" title={row.name}>{row.name}</span>
+              <span className="dsh-invest-home-cards-stock-meta">
                 {row.ticker} · {formatAmount(row.turnover, props.locale)}
               </span>
             </span>
-            <span className="dsh-invest-eastmoney-stock-price">{formatPrice(price)}</span>
-            <span className={`dsh-invest-eastmoney-stock-pct ${toneClass(changePct)}`}>
+            <span className="dsh-invest-home-cards-stock-price">{formatPrice(price)}</span>
+            <span className={`dsh-invest-home-cards-stock-pct ${toneClass(changePct)}`}>
               {formatPct(changePct)}
             </span>
           </button>
@@ -164,10 +165,10 @@ function StocksWithQuotes({
   openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const quotes = useQuoteBatch(
-    rows.map((row) => ({
-      venue: row.target.venue ?? SOURCE_ID,
-      ticker: row.target.ticker,
-    })),
+    rows.flatMap((row) => {
+      const target = quoteTargetOf(row.target);
+      return target === undefined ? [] : [target];
+    }),
     { refreshSec: 5, active },
   );
   return (
@@ -184,27 +185,27 @@ function StocksWithQuotes({
 export function HotStocksCard({ useQuoteBatch, ...props }: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-card" data-eastmoney-card="hot-stocks">
+    <div className="dsh-invest-home-cards-card" data-home-card="hot-stocks">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const all = stocksOf(value);
-          if (all === undefined || all.length === 0) return stateBlock(t, 'state.empty');
+          if (all === undefined || all.length === 0) return stateBlock(t, 'card.empty');
           const rows = all.slice(0, CARD_ROWS);
           const up = rows.filter((row) => row.changePct > 0).length;
           const down = rows.filter((row) => row.changePct < 0).length;
           const turnover = rows.reduce((sum, row) => sum + row.turnover, 0);
           return (
             <>
-              <div className="dsh-invest-eastmoney-stock-summary">
-                <span className="dsh-invest-eastmoney-stock-summary-count">
-                  {t('stock.summary.count', { count: rows.length })}
+              <div className="dsh-invest-home-cards-stock-summary">
+                <span className="dsh-invest-home-cards-stock-summary-count">
+                  {t('card.stocks.summary.count', { count: rows.length })}
                 </span>
-                <span className="dsh-invest-eastmoney-up">{t('stock.summary.up', { count: up })}</span>
-                <span className="dsh-invest-eastmoney-down">{t('stock.summary.down', { count: down })}</span>
-                <span className="dsh-invest-eastmoney-stock-summary-turnover">
-                  {t('stock.summary.turnover', { amount: formatAmount(turnover, props.locale) })}
+                <span className="dsh-invest-home-cards-up">{t('card.stocks.summary.up', { count: up })}</span>
+                <span className="dsh-invest-home-cards-down">{t('card.stocks.summary.down', { count: down })}</span>
+                <span className="dsh-invest-home-cards-stock-summary-turnover">
+                  {t('card.stocks.summary.turnover', { amount: formatAmount(turnover, props.locale) })}
                 </span>
               </div>
               {useQuoteBatch === undefined
@@ -236,16 +237,16 @@ export function HotStocksCard({ useQuoteBatch, ...props }: HomeCardProps): React
 export function HotStocksDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-detail" data-eastmoney-detail="hot-stocks">
+    <div className="dsh-invest-home-cards-detail" data-home-card-detail="hot-stocks">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const rows = stocksOf(value);
-          if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          if (rows === undefined || rows.length === 0) return stateBlock(t, 'card.empty');
           return (
             <>
-              <p className="dsh-invest-eastmoney-caption">{t('detail.stocks')}</p>
+              <p className="dsh-invest-home-cards-caption">{t('card.detail.stocks')}</p>
               <StocksTable
                 rows={rows.slice(0, DETAIL_ROWS)}
                 locale={props.locale}

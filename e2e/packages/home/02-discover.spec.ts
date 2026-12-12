@@ -57,13 +57,18 @@ const CORE = ['today', 'hot-stocks', 'turnover', 'global', 'data-center'] as con
 /**
  * 每张真卡 body 根上的「客户端组件已挂载」标记。
  *
- * 各注册方的标记前缀不同(东财统一 `data-eastmoney-card`,首页是 `data-home-card`),
- * 所以按 id 取;缺省是东财的那条。
+ * 首页画的卡统一用 `data-home-card`（卡片归首页后六张通用卡也在这里）；留在东财包里
+ * 的几张仍用 `data-eastmoney-card`，所以按 id 取，缺省是东财的那条。
  */
 const CARD_MARKERS: Record<string, string> = {
   today: '[data-home-card="today"]',
-  turnover: '[data-tencent-card="turnover"]',
-  global: '[data-tencent-card="global"]',
+  'hot-stocks': '[data-home-card="hot-stocks"]',
+  turnover: '[data-home-card="turnover"]',
+  global: '[data-home-card="global"]',
+  'capital-flow': '[data-home-card="capital-flow"]',
+  calendar: '[data-home-card="calendar"]',
+  'limit-up': '[data-home-card="limit-up"]',
+  'hot-sectors': '[data-home-card="hot-sectors"]',
 };
 const DEFAULT_CARD_MARKER = '[data-eastmoney-card]';
 
@@ -271,7 +276,7 @@ test.describe('US-2 首页发现卡片', () => {
     const sectors = slot(page, 'hot-sectors');
     if (await sectors.getAttribute('data-card-state') === 'ready') {
       const sectorRow = sectors.locator('[data-sector-code]').first();
-      const boardName = await sectorRow.locator('.dsh-invest-eastmoney-sector-name').getAttribute('title');
+      const boardName = await sectorRow.locator('.dsh-invest-home-cards-sector-name').getAttribute('title');
       await expect(sectorRow).toHaveAttribute('data-card-interactive', 'true');
       await sectorRow.click();
       const boardPage = page.locator('.dsh-invest-instrument-page');
@@ -298,7 +303,7 @@ test.describe('US-2 首页发现卡片', () => {
       await turnover.locator('.dsh-invest-home-card-title').click();
       const turnoverDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('turnover')}"]`);
       await expect(turnoverDetail).toBeVisible({ timeout: 15_000 });
-      await expect(turnoverDetail.locator('[data-tencent-detail="turnover"]')).toBeVisible();
+      await expect(turnoverDetail.locator('[data-home-card-detail="turnover"]')).toBeVisible();
       // 上游缺一根时是 29 行，不把「最近 30 个交易日」绑成固定行数。
       await expect.poll(async () => turnoverDetail.locator('[data-turnover-index]').count(), {
         timeout: 15_000,
@@ -328,7 +333,7 @@ test.describe('US-2 首页发现卡片', () => {
       await global.locator('.dsh-invest-home-card-title').click();
       const globalDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('global')}"]`);
       await expect(globalDetail).toBeVisible({ timeout: 15_000 });
-      await expect(globalDetail.locator('[data-tencent-detail="global"]')).toBeVisible();
+      await expect(globalDetail.locator('[data-home-card-detail="global"]')).toBeVisible();
       await expect(globalDetail.locator('[data-global-detail-index]')).toHaveCount(7);
       await expect(globalDetail).toContainText(/新浪财经|腾讯行情|Sina Finance|Tencent quotes/);
       await shot(page, testInfo, 'us2-global-detail');
@@ -351,7 +356,7 @@ test.describe('US-2 首页发现卡片', () => {
        * 事件标题在上游给了原文页时就是链接:点它开新标签页,不压开卡片详情栈。
        * 上游有些条目没有 uri(前瞻/全天事件),所以按「有没有链接」决定是否点。
        */
-      const eventLink = calendar.locator('[data-calendar-index] .dsh-invest-eastmoney-calendar-event a').first();
+      const eventLink = calendar.locator('[data-calendar-index] .dsh-invest-home-cards-calendar-event a').first();
       if (await eventLink.count() > 0) {
         await expect(eventLink).toHaveAttribute('href', /^https?:\/\//);
         const [source] = await Promise.all([
@@ -428,7 +433,7 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(detail).toBeVisible({ timeout: 15_000 });
     await expect(detail).toBeVisible();
     await expect(page.locator('[data-dsh-invest-page-stack]')).toBeVisible();
-    await expect(detail.locator('[data-eastmoney-detail="limit-up"]')).toBeVisible();
+    await expect(detail.locator('[data-home-card-detail="limit-up"]')).toBeVisible();
     await expect(detail).toContainText(/首封|First seal/);
     await shot(page, testInfo, 'us2-detail');
 

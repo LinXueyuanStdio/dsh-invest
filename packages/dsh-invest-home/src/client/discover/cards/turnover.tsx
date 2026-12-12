@@ -8,17 +8,15 @@
  * `pointsOf` 一处：缺日期或金额不是有限非负数的点丢掉，而不是用 0 顶替 —— 那会把
  * 「没有这一格」画成「成交额是 0」。金额单位是元，展示时按语言缩写成亿/万或 B/M/K。
  *
- * @module dsh-invest-provider-tencent-finance/client/cards/turnover
+ * @module dsh-invest-home/client/discover/cards/turnover
  */
 
 import type { ReactElement } from 'react';
-import type {
-  HomeCardDetailProps,
-  HomeCardProps,
-} from 'dsh-invest-home/client/service';
-import type { TurnoverPoint } from '../../shared/datasets.ts';
+import type { HomeCardProps } from '../../../shared/cards.ts';
+import type { HomeCardDetailProps } from '../detail-props.ts';
 import {
   CardBody,
+  formatAmount,
   formatPct,
   isEnglish,
   stateBlock,
@@ -27,25 +25,10 @@ import {
   type Translate,
 } from './common.tsx';
 
-// 历史导出：用例与调用方一直从这里取涨跌格式化；实现移到 common 后保持同一入口。
-export { formatPct };
-/**
- * 金额缩写：中文用亿/万，英文用 B/M/K；两位小数。
- * @param value - 元。
- * @param locale - 宿主语言。
- * @returns 紧凑金额文本。
- */
-export function formatAmount(value: number, locale: string | undefined): string {
-  const abs = Math.abs(value);
-  if (isEnglish(locale)) {
-    if (abs >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
-    if (abs >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
-    if (abs >= 1e3) return `${(value / 1e3).toFixed(2)}K`;
-    return value.toFixed(2);
-  }
-  if (abs >= 1e8) return `${(value / 1e8).toFixed(2)}亿`;
-  if (abs >= 1e4) return `${(value / 1e4).toFixed(2)}万`;
-  return value.toFixed(2);
+/** 成交趋势的一个点：日期 + 成交额（元）。 */
+export interface TurnoverPoint {
+  readonly date: string;
+  readonly amount: number;
 }
 
 /** 相对前一交易日的变化（百分数）；缺前一日或前值为 0 时为 null。 */
@@ -83,7 +66,7 @@ export function pointsOf(value: unknown): readonly TurnoverPoint[] | undefined {
  * 当日累计到此刻，所以百分比会偏低。宁可把它写出来，也不要让用户以为这是同比。
  */
 function caveatBlock(t: Translate): ReactElement {
-  return <p className="dsh-invest-tencent-caveat">{t('turnover.caveat')}</p>;
+  return <p className="dsh-invest-home-tencent-caveat">{t('card.turnover.caveat')}</p>;
 }
 
 /**
@@ -115,11 +98,11 @@ function TurnoverChart(props: {
     : height;
   return (
     <svg
-      className={`dsh-invest-tencent-chart${props.large ? ' dsh-invest-tencent-chart-detail' : ''}`}
+      className={`dsh-invest-home-tencent-chart${props.large ? ' dsh-invest-home-tencent-chart-detail' : ''}`}
       viewBox={`0 0 ${width} ${height}`}
       preserveAspectRatio="none"
       role="img"
-      aria-label={t('turnover.chartAria', { count: props.points.length })}
+      aria-label={t('card.turnover.chartAria', { count: props.points.length })}
       data-turnover-chart={props.large ? 'detail' : 'card'}
     >
       {props.points.map((point, index) => {
@@ -129,7 +112,7 @@ function TurnoverChart(props: {
         return (
           <rect
             key={point.date}
-            className={`dsh-invest-tencent-bar${latest ? ' dsh-invest-tencent-bar-latest' : ''}`}
+            className={`dsh-invest-home-tencent-bar${latest ? ' dsh-invest-home-tencent-bar-latest' : ''}`}
             x={index * step}
             y={height - barHeight}
             width={barWidth}
@@ -142,7 +125,7 @@ function TurnoverChart(props: {
       })}
       {/* 均值线是这段走势的参照:柱子的绝对高度不说明「比平时忙还是闲」。 */}
       <line
-        className="dsh-invest-tencent-chart-average"
+        className="dsh-invest-home-tencent-chart-average"
         data-turnover-average
         x1={0}
         x2={width}
@@ -163,12 +146,12 @@ function LatestBlock(props: {
   const t = translator(props.locale);
   const change = changeOf(props.latest, props.previous);
   return (
-    <div className={props.detail ? 'dsh-invest-tencent-latest is-detail' : 'dsh-invest-tencent-latest'}>
-      <span className="dsh-invest-tencent-latest-label">{t('turnover.latest')}</span>
-      <span className="dsh-invest-tencent-amount">{formatAmount(props.latest.amount, props.locale)}</span>
-      <span className="dsh-invest-tencent-date">{props.latest.date}</span>
+    <div className={props.detail ? 'dsh-invest-home-tencent-latest is-detail' : 'dsh-invest-home-tencent-latest'}>
+      <span className="dsh-invest-home-tencent-latest-label">{t('card.turnover.latest')}</span>
+      <span className="dsh-invest-home-tencent-amount">{formatAmount(props.latest.amount, props.locale)}</span>
+      <span className="dsh-invest-home-tencent-date">{props.latest.date}</span>
       {change === null ? null : (
-        <span className={`dsh-invest-tencent-change ${toneClass(change)}`} title={t('turnover.change')}>
+        <span className={`dsh-invest-home-tencent-change ${toneClass(change)}`} title={t('card.turnover.change')}>
           {formatPct(change)}
         </span>
       )}
@@ -184,14 +167,14 @@ function TurnoverSummary(props: {
 }): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-tencent-turnover-summary">
-      <span className="dsh-invest-tencent-turnover-count">{t('turnover.days', { count: props.count })}</span>
-      <span className="dsh-invest-tencent-turnover-hint" title={t('turnover.scope')}>
-        {t('turnover.scope')}
+    <div className="dsh-invest-home-tencent-turnover-summary">
+      <span className="dsh-invest-home-tencent-turnover-count">{t('card.turnover.days', { count: props.count })}</span>
+      <span className="dsh-invest-home-tencent-turnover-hint" title={t('card.turnover.scope')}>
+        {t('card.turnover.scope')}
       </span>
       {props.change === null ? null : (
-        <span className="dsh-invest-tencent-turnover-delta" data-turnover-delta title={t('turnover.change')}>
-          {t('turnover.dayChange')} {formatPct(props.change)}
+        <span className="dsh-invest-home-tencent-turnover-delta" data-turnover-delta title={t('card.turnover.change')}>
+          {t('card.turnover.dayChange')} {formatPct(props.change)}
         </span>
       )}
     </div>
@@ -202,13 +185,13 @@ function TurnoverSummary(props: {
 export function TurnoverCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-tencent-card" data-tencent-card="turnover">
+    <div className="dsh-invest-home-tencent-card" data-home-card="turnover">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const points = pointsOf(value);
-          if (points === undefined || points.length === 0) return stateBlock(t, 'state.empty');
+          if (points === undefined || points.length === 0) return stateBlock(t, 'card.empty');
           const latest = points[points.length - 1]!;
           const previous = points.length > 1 ? points[points.length - 2] : undefined;
           return (
@@ -218,10 +201,10 @@ export function TurnoverCard(props: HomeCardProps): ReactElement {
                 change={changeOf(latest, previous)}
                 locale={props.locale}
               />
-              <div className="dsh-invest-tencent-turnover-hero">
-                <span className="dsh-invest-tencent-latest-label">{t('turnover.latest')}</span>
-                <span className="dsh-invest-tencent-amount">{formatAmount(latest.amount, props.locale)}</span>
-                <span className="dsh-invest-tencent-date">{latest.date}</span>
+              <div className="dsh-invest-home-tencent-turnover-hero">
+                <span className="dsh-invest-home-tencent-latest-label">{t('card.turnover.latest')}</span>
+                <span className="dsh-invest-home-tencent-amount">{formatAmount(latest.amount, props.locale)}</span>
+                <span className="dsh-invest-home-tencent-date">{latest.date}</span>
               </div>
               <TurnoverChart points={points} locale={props.locale} large={false} />
             </>
@@ -236,13 +219,13 @@ export function TurnoverCard(props: HomeCardProps): ReactElement {
 export function TurnoverDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-tencent-detail" data-tencent-detail="turnover">
+    <div className="dsh-invest-home-tencent-detail" data-home-card-detail="turnover">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const points = pointsOf(value);
-          if (points === undefined || points.length === 0) return stateBlock(t, 'state.empty');
+          if (points === undefined || points.length === 0) return stateBlock(t, 'card.empty');
           const latest = points[points.length - 1]!;
           const previous = points.length > 1 ? points[points.length - 2] : undefined;
           // 列表新在前：用户先看最近的，再往回读；走势图仍是左旧右新。
@@ -252,23 +235,23 @@ export function TurnoverDetail(props: HomeCardDetailProps): ReactElement {
           })).reverse();
           return (
             <>
-              <p className="dsh-invest-tencent-caption">{t('detail.turnover', { count: points.length })}</p>
+              <p className="dsh-invest-home-tencent-caption">{t('card.detail.turnover', { count: points.length })}</p>
               <LatestBlock latest={latest} previous={previous} locale={props.locale} detail />
               <TurnoverChart points={points} locale={props.locale} large />
               {caveatBlock(t)}
-              <div className="dsh-invest-tencent-table">
-                <div className="dsh-invest-tencent-row dsh-invest-tencent-row-head">
-                  <span>{t('turnover.date')}</span>
-                  <span className="dsh-invest-tencent-num">{t('turnover.amount')}</span>
-                  <span className="dsh-invest-tencent-num">{t('turnover.dayChange')}</span>
+              <div className="dsh-invest-home-tencent-table">
+                <div className="dsh-invest-home-tencent-row dsh-invest-home-tencent-row-head">
+                  <span>{t('card.turnover.date')}</span>
+                  <span className="dsh-invest-home-tencent-num">{t('card.turnover.amount')}</span>
+                  <span className="dsh-invest-home-tencent-num">{t('card.turnover.dayChange')}</span>
                 </div>
                 {rows.map(({ point, previous: prior }, index) => {
                   const change = changeOf(point, prior);
                   return (
-                    <div className="dsh-invest-tencent-row" key={point.date} data-turnover-index={index}>
+                    <div className="dsh-invest-home-tencent-row" key={point.date} data-turnover-index={index}>
                       <span>{point.date}</span>
-                      <span className="dsh-invest-tencent-num">{formatAmount(point.amount, props.locale)}</span>
-                      <span className={`dsh-invest-tencent-num ${change === null ? '' : toneClass(change)}`}>
+                      <span className="dsh-invest-home-tencent-num">{formatAmount(point.amount, props.locale)}</span>
+                      <span className={`dsh-invest-home-tencent-num ${change === null ? '' : toneClass(change)}`}>
                         {change === null ? '—' : formatPct(change)}
                       </span>
                     </div>

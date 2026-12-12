@@ -600,15 +600,16 @@ describe('DiscoverContainer:打开动作', () => {
     }));
 
     await flush(() => { buttonNamed(mounted!, '热门股票')?.click(); });
-    expect(openCardDetail).toHaveBeenCalledWith(fullOf('hot-stocks'));
+    // 容器把自己正在画的那份视图一起递进去:布局快照重连时点开也能工作。
+    expect(openCardDetail).toHaveBeenCalledWith(fullOf('hot-stocks'), expect.objectContaining({ local: 'hot-stocks' }));
     // 卡片 target 没有名字:第三段明确传 undefined,不猜显示名。
     expect(openInstrument).toHaveBeenCalledWith({ kind: 'instrument', venue: 'eastmoney.sh.stock', ticker: '600519' }, undefined, undefined);
 
     await flush(() => { buttonNamed(mounted!, '热门板块')?.click(); });
-    expect(openCardDetail).toHaveBeenCalledWith(fullOf('hot-sectors'));
+    expect(openCardDetail).toHaveBeenCalledWith(fullOf('hot-sectors'), expect.objectContaining({ local: 'hot-sectors' }));
 
     await flush(() => { buttonNamed(mounted!, '涨停聚焦')?.click(); });
-    expect(openCardDetail).toHaveBeenCalledWith(fullOf('limit-up'));
+    expect(openCardDetail).toHaveBeenCalledWith(fullOf('limit-up'), expect.objectContaining({ local: 'limit-up' }));
     expect(openPage).toHaveBeenCalledWith('limit-up');
 
     const hot = mounted.query('[data-card-local="hot-stocks"]');

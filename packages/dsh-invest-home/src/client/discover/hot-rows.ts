@@ -69,7 +69,10 @@ export function parseHot(value: unknown): HotRow[] {
     if (typeof item !== 'object' || item === null) continue;
     const record = item as Record<string, unknown>;
     if (typeof record['ticker'] !== 'string' || record['ticker'] === '') continue;
-    if (typeof record['name'] !== 'string' || record['name'] === '') continue;
+    /* 东财人气榜的名称是二次补全的、可以缺席；缺了用代码顶上，整行不该消失。 */
+    const name = typeof record['name'] === 'string' && record['name'] !== ''
+      ? record['name']
+      : record['ticker'];
     const rank = typeof record['rank'] === 'number' ? record['rank'] : rows.length + 1;
     const concepts = Array.isArray(record['concepts'])
       ? record['concepts'].filter((one): one is string => typeof one === 'string' && one !== '')
@@ -78,7 +81,7 @@ export function parseHot(value: unknown): HotRow[] {
     const target = aShareInstrumentOf(record['ticker'], market);
     rows.push({
       ticker: record['ticker'],
-      name: record['name'],
+      name,
       rank,
       ...(target === undefined ? {} : { target }),
       ...(typeof record['changePct'] === 'number' ? { changePct: record['changePct'] } : {}),

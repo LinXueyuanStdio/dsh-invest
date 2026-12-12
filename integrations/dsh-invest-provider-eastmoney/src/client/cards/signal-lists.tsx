@@ -12,7 +12,6 @@ import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
 import {
   ANOMALY_DATASET,
-  HOT_RANK_DATASET,
   IPO_DATASET,
   MONITOR_DATASET,
 } from '../../shared/datasets.ts';
@@ -158,38 +157,6 @@ function ipoOf(value: unknown): { from?: string; count: number; rows: readonly I
   return { ...(from === undefined ? {} : { from }), count: list.count, rows };
 }
 
-interface HotRankEntry {
-  readonly ticker: string;
-  readonly target: InstrumentRowTarget;
-  readonly name?: string;
-  readonly rank: number;
-  readonly rankChange?: number;
-  readonly changePct?: number;
-}
-
-function hotRankOf(value: unknown): { count: number; rows: readonly HotRankEntry[] } | undefined {
-  const list = listOf(value);
-  if (list === undefined) return undefined;
-  const rows: HotRankEntry[] = [];
-  for (const raw of list.rows) {
-    const ticker = textOf(raw['ticker']);
-    const rank = numberOf(raw['rank']);
-    if (ticker === undefined || rank === undefined) continue;
-    const name = textOf(raw['name']);
-    const rankChange = numberOf(raw['rankChange']);
-    const changePct = numberOf(raw['changePct']);
-    rows.push({
-      ticker,
-      target: instrumentTargetOf(ticker),
-      rank,
-      ...(name === undefined ? {} : { name }),
-      ...(rankChange === undefined ? {} : { rankChange }),
-      ...(changePct === undefined ? {} : { changePct }),
-    });
-  }
-  return { count: list.count, rows };
-}
-
 /* ── 详情表格的规格 ─────────────────────────────────────────────── */
 
 const SPECS: Readonly<Record<string, CardSpec>> = {
@@ -257,37 +224,6 @@ const SPECS: Readonly<Record<string, CardSpec>> = {
         cells: [row.applyDate.slice(5), row.issuePrice === undefined ? DASH : row.issuePrice.toFixed(2)],
       }));
       return { countLabel: translator(locale)('ipo.count'), count: view.count, rows };
-    },
-  },
-  ['hot-rank']: {
-    table: 'hot-rank',
-    headers: (t) => [t('hotRank.name'), t('hotRank.rank'), t('hotRank.change')],
-    read: (value, locale) => {
-      const list = listOf(value);
-      if (list === undefined) return undefined;
-      const rows: ListRow[] = [];
-      for (const raw of list.rows) {
-        const ticker = textOf(raw['ticker']);
-        const rank = numberOf(raw['rank']);
-        if (ticker === undefined || rank === undefined) continue;
-        const name = textOf(raw['name']);
-        const rankChange = numberOf(raw['rankChange']);
-        const changePct = numberOf(raw['changePct']);
-        rows.push({
-          key: ticker,
-          ticker,
-          target: instrumentTargetOf(ticker),
-          title: name ?? ticker,
-          cells: [
-            rankChange === undefined ? DASH : rankChange > 0 ? `+${String(rankChange)}` : String(rankChange),
-            changePct === undefined ? DASH : formatPct(changePct),
-          ],
-          tones: [rankChange === undefined ? '' : toneClass(rankChange),
-            changePct === undefined ? '' : toneClass(changePct)],
-        });
-      }
-      // 补全失败时行里没有名称，卡片照画排名（`enriched` 不进界面）。
-      return { countLabel: translator(locale)('hotRank.count'), count: list.count, rows };
     },
   },
 };
@@ -542,84 +478,6 @@ function IpoCard(props: HomeCardProps): ReactElement {
   );
 }
 
-/* ── 人气榜（热榜面） ───────────────────────────────────── */
-
-/** 人气榜的一行:名次是身份,涨跌幅是主信号,名次变化退到下一行。 */
-function HotRankLine(props: {
-  readonly row: HotRankEntry;
-  readonly locale?: string;
-  openInstrument: HomeCardProps['openInstrument'];
-}): ReactElement {
-  const t = translator(props.locale);
-  const { row } = props;
-  const title = row.name ?? row.ticker;
-  return (
-    <button
-      type="button"
-      className="dsh-invest-eastmoney-ledger-row is-ranked"
-      data-card-interactive="true"
-      data-ticker={row.ticker}
-      onClick={() => { props.openInstrument(row.target, undefined, title); }}
-    >
-      <span className="dsh-invest-eastmoney-ledger-rank" data-top={row.rank <= 3 ? 'true' : undefined}>
-        {row.rank}
-      </span>
-      <span className="dsh-invest-eastmoney-ledger-identity">
-        <span className="dsh-invest-eastmoney-ledger-name-line">
-          <span className="dsh-invest-eastmoney-ledger-name" title={title}>{title}</span>
-        </span>
-        {row.name === undefined ? null : (
-          <span className="dsh-invest-eastmoney-ledger-meta">{row.ticker}</span>
-        )}
-      </span>
-      <span className="dsh-invest-eastmoney-ledger-metric">
-        <span className={`dsh-invest-eastmoney-ledger-value ${row.changePct === undefined ? '' : toneClass(row.changePct)}`}>
-          {row.changePct === undefined ? DASH : formatPct(row.changePct)}
-        </span>
-        <span className="dsh-invest-eastmoney-ledger-caption">
-          {row.rankChange === undefined ? '' : t('hotRank.rankDelta', {
-            change: row.rankChange > 0 ? `+${String(row.rankChange)}` : String(row.rankChange),
-          })}
-        </span>
-      </span>
-    </button>
-  );
-}
-
-function HotRankCard(props: HomeCardProps): ReactElement {
-  const t = translator(props.locale);
-  return (
-    <div className="dsh-invest-eastmoney-card" data-eastmoney-card="hot-rank">
-      <CardBody
-        locale={props.locale}
-        data={props.data}
-        ready={(value) => {
-          const view = hotRankOf(value);
-          if (view === undefined || view.rows.length === 0) return stateBlock(t, 'state.empty');
-          return (
-            <>
-              <LedgerSummary
-                count={t('hotRank.unit', { count: view.count })}
-                hint={t('hotRank.scope')}
-              />
-              <div className="dsh-invest-eastmoney-ledger-list">
-                {view.rows.slice(0, CARD_ROWS).map((row) => (
-                  <HotRankLine
-                    key={row.ticker}
-                    row={row}
-                    locale={props.locale}
-                    openInstrument={props.openInstrument}
-                  />
-                ))}
-              </div>
-            </>
-          );
-        }}
-      />
-    </div>
-  );
-}
-
 /* ── 人气榜（旧表格，详情用） ───────────────────────────── */
 
 /** 详情用的表格主体。 */
@@ -669,8 +527,7 @@ export function SignalCard(props: HomeCardProps): ReactElement {
   const local = props.local ?? props.card.local;
   if (local === 'monitor') return <MonitorCard {...props} />;
   if (local === 'anomaly') return <AnomalyCard {...props} />;
-  if (local === 'ipo-calendar') return <IpoCard {...props} />;
-  return <HotRankCard {...props} />;
+  return <IpoCard {...props} />;
 }
 
 /** 详情（同 id，画满并带表头）。 */

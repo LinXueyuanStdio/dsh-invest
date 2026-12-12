@@ -7,12 +7,13 @@
  *
  * `inflow` / `leader` 在上游缺失时显示占位符,不补 0、不补空板块名。
  *
- * @module dsh-invest-provider-eastmoney/client/cards/hot-sectors
+ * @module dsh-invest-home/client/discover/cards/hot-sectors
  */
 
 import type { ReactElement } from 'react';
-import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import type { InstrumentRowTarget } from '../../shared/descriptor.ts';
+import type { HomeCardProps } from '../../../shared/cards.ts';
+import type { HomeCardDetailProps } from '../detail-props.ts';
+import { optionalRowTargetOf, type RowTarget } from './row-target.ts';
 import {
   CardBody,
   DASH,
@@ -36,7 +37,7 @@ const DETAIL_ROWS = 100;
 interface SectorRow {
   readonly code: string;
   /** 只有东财的 `BKxxxx` 有板块详情；第二源的行业聚合没有这个身份。 */
-  readonly target?: InstrumentRowTarget;
+  readonly target?: RowTarget;
   readonly name: string;
   readonly changePct: number;
   readonly leader?: string;
@@ -59,11 +60,10 @@ function sectorsOf(value: unknown): readonly SectorRow[] | undefined {
     if (code === undefined || name === undefined || changePct === undefined) continue;
     const leader = textOf(row['leader']);
     const inflow = numberOf(row['inflow']);
+    const target = optionalRowTargetOf(row);
     parsed.push({
       code,
-      ...(/^BK\d{4}$/i.test(code)
-        ? { target: { venue: 'eastmoney.board', ticker: code.toUpperCase() } }
-        : {}),
+      ...(target === undefined ? {} : { target }),
       name,
       changePct,
       ...(leader === undefined ? {} : { leader }),
@@ -84,31 +84,31 @@ function SectorsTable(props: {
 }): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-table" data-table="sectors">
-      <div className="dsh-invest-eastmoney-head dsh-invest-eastmoney-row-sectors">
-        <span>{t('sector.name')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('sector.change')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('sector.inflow')}</span>
-        <span>{t('sector.leader')}</span>
+    <div className="dsh-invest-home-cards-table" data-table="sectors">
+      <div className="dsh-invest-home-cards-head dsh-invest-home-cards-row-sectors">
+        <span>{t('card.sectors.name')}</span>
+        <span className="dsh-invest-home-cards-num">{t('card.sectors.change')}</span>
+        <span className="dsh-invest-home-cards-num">{t('card.sectors.inflow')}</span>
+        <span>{t('card.sectors.leader')}</span>
       </div>
       {props.rows.map((row, index) => {
         const body = (
           <>
-            <span className="dsh-invest-eastmoney-name" title={row.name}>
+            <span className="dsh-invest-home-cards-name" title={row.name}>
               {row.name}
-              <span className="dsh-invest-eastmoney-ticker">{row.code}</span>
+              <span className="dsh-invest-home-cards-ticker">{row.code}</span>
             </span>
-            <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
-            <span className="dsh-invest-eastmoney-num">
+            <span className={`dsh-invest-home-cards-num dsh-invest-home-cards-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
+            <span className="dsh-invest-home-cards-num">
               {row.inflow === undefined ? DASH : formatSignedAmount(row.inflow, props.locale)}
             </span>
-            <span className="dsh-invest-eastmoney-reason" title={row.leader ?? DASH}>{row.leader ?? DASH}</span>
+            <span className="dsh-invest-home-cards-reason" title={row.leader ?? DASH}>{row.leader ?? DASH}</span>
           </>
         );
         return row.target === undefined ? (
           <div
             key={row.code}
-            className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-sectors"
+            className="dsh-invest-home-cards-row dsh-invest-home-cards-row-sectors"
             data-static="true"
             data-sector-code={row.code}
             data-rank={index + 1}
@@ -119,7 +119,7 @@ function SectorsTable(props: {
           <button
             key={row.code}
             type="button"
-            className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-sectors"
+            className="dsh-invest-home-cards-row dsh-invest-home-cards-row-sectors"
             data-card-interactive="true"
             data-sector-code={row.code}
             data-rank={index + 1}
@@ -137,13 +137,13 @@ function SectorsTable(props: {
 export function HotSectorsCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-card" data-eastmoney-card="hot-sectors">
+    <div className="dsh-invest-home-cards-card" data-home-card="hot-sectors">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const all = sectorsOf(value);
-          if (all === undefined || all.length === 0) return stateBlock(t, 'state.empty');
+          if (all === undefined || all.length === 0) return stateBlock(t, 'card.empty');
           const rows = all.slice(0, CARD_ROWS);
           const maxAbs = rows.reduce((top, row) => Math.max(top, Math.abs(row.changePct)), 0);
           const leader = rows.reduce((best, row) => (row.changePct > best.changePct ? row : best), rows[0]!);
@@ -154,40 +154,40 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
             : withInflow.reduce((sum, row) => sum + (row.inflow ?? 0), 0);
           return (
             <>
-              <div className="dsh-invest-eastmoney-sector-summary">
-                <span className="dsh-invest-eastmoney-up">
-                  {t('sector.summary.leader', { name: leader.name, pct: formatPct(leader.changePct) })}
+              <div className="dsh-invest-home-cards-sector-summary">
+                <span className="dsh-invest-home-cards-up">
+                  {t('card.sectors.summary.leader', { name: leader.name, pct: formatPct(leader.changePct) })}
                 </span>
                 {inflow === undefined ? null : (
-                  <span className="dsh-invest-eastmoney-sector-summary-inflow">
-                    {t('sector.summary.inflow', { amount: formatSignedAmount(inflow, props.locale) })}
+                  <span className="dsh-invest-home-cards-sector-summary-inflow">
+                    {t('card.sectors.summary.inflow', { amount: formatSignedAmount(inflow, props.locale) })}
                   </span>
                 )}
               </div>
-              <div className="dsh-invest-eastmoney-sector-list">
+              <div className="dsh-invest-home-cards-sector-list">
                 {rows.map((row, index) => {
                   const tone = row.changePct > 0 ? 'up' : row.changePct < 0 ? 'down' : 'flat';
                   const ratio = maxAbs > 0 ? Math.min(1, Math.abs(row.changePct) / maxAbs) : 0;
                   const body = (
                     <>
-                      <span className="dsh-invest-eastmoney-sector-id">
-                        <span className="dsh-invest-eastmoney-sector-name" title={row.name}>{row.name}</span>
-                        <span className="dsh-invest-eastmoney-sector-code">{row.code}</span>
+                      <span className="dsh-invest-home-cards-sector-id">
+                        <span className="dsh-invest-home-cards-sector-name" title={row.name}>{row.name}</span>
+                        <span className="dsh-invest-home-cards-sector-code">{row.code}</span>
                       </span>
-                      <span className="dsh-invest-eastmoney-sector-bar" aria-hidden="true">
+                      <span className="dsh-invest-home-cards-sector-bar" aria-hidden="true">
                         <span
-                          className="dsh-invest-eastmoney-sector-bar-fill"
+                          className="dsh-invest-home-cards-sector-bar-fill"
                           data-tone={tone}
                           style={{ width: `${ratio * 50}%` }}
                         />
                       </span>
-                      <span className={`dsh-invest-eastmoney-sector-pct ${toneClass(row.changePct)}`}>
+                      <span className={`dsh-invest-home-cards-sector-pct ${toneClass(row.changePct)}`}>
                         {formatPct(row.changePct)}
                       </span>
-                      <span className="dsh-invest-eastmoney-sector-inflow">
+                      <span className="dsh-invest-home-cards-sector-inflow">
                         {row.inflow === undefined ? DASH : formatSignedAmount(row.inflow, props.locale)}
                       </span>
-                      <span className="dsh-invest-eastmoney-sector-leader" title={row.leader ?? DASH}>
+                      <span className="dsh-invest-home-cards-sector-leader" title={row.leader ?? DASH}>
                         {row.leader ?? DASH}
                       </span>
                     </>
@@ -195,7 +195,7 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
                   return row.target === undefined ? (
                     <div
                       key={row.code}
-                      className="dsh-invest-eastmoney-sector-row"
+                      className="dsh-invest-home-cards-sector-row"
                       data-static="true"
                       data-sector-code={row.code}
                       data-rank={index + 1}
@@ -206,7 +206,7 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
                     <button
                       key={row.code}
                       type="button"
-                      className="dsh-invest-eastmoney-sector-row"
+                      className="dsh-invest-home-cards-sector-row"
                       data-card-interactive="true"
                       data-sector-code={row.code}
                       data-rank={index + 1}
@@ -229,16 +229,16 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
 export function HotSectorsDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-detail" data-eastmoney-detail="hot-sectors">
+    <div className="dsh-invest-home-cards-detail" data-home-card-detail="hot-sectors">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const rows = sectorsOf(value);
-          if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          if (rows === undefined || rows.length === 0) return stateBlock(t, 'card.empty');
           return (
             <>
-              <p className="dsh-invest-eastmoney-caption">{t('detail.sectors')}</p>
+              <p className="dsh-invest-home-cards-caption">{t('card.detail.sectors')}</p>
               <SectorsTable
                 rows={rows.slice(0, DETAIL_ROWS)}
                 locale={props.locale}

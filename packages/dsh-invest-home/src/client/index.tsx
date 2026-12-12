@@ -57,6 +57,14 @@ import {
 import { createLayoutHub, dataFaceOf } from './discover/use-layout.ts';
 import { HotRankCard } from './discover/cards/hot-rank.tsx';
 import { TodayCard, TodayDetail } from './discover/cards/today.tsx';
+import { HotStocksCard, HotStocksDetail } from './discover/cards/hot-stocks.tsx';
+import { HotSectorsCard, HotSectorsDetail } from './discover/cards/hot-sectors.tsx';
+import { LimitUpCard, LimitUpDetail } from './discover/cards/limit-up.tsx';
+import { CapitalFlowCard, CapitalFlowDetail } from './discover/cards/capital-flow.tsx';
+import { CalendarCard, CalendarDetail } from './discover/cards/calendar.tsx';
+import { TurnoverCard, TurnoverDetail } from './discover/cards/turnover.tsx';
+import { GlobalCard, GlobalDetail } from './discover/cards/global.tsx';
+import { ensureCardStyles } from './discover/cards/styles.ts';
 import { RankingPage } from './rankings/page.tsx';
 import { homeRankingBuiltins } from './rankings/builtin.ts';
 import type { HomeCardProps } from '../shared/cards.ts';
@@ -461,9 +469,23 @@ function registerHomeCards(
   registerSeatedEntries<HomeCardProps>(ctx, slots, HOME_CARDS_SLOT, [
     { id: fullCardId(owner, 'today'), component: TodayCard },
     { id: fullCardId(owner, 'hot'), component: HotRankCard },
+    { id: fullCardId(owner, 'hot-stocks'), component: HotStocksCard },
+    { id: fullCardId(owner, 'hot-sectors'), component: HotSectorsCard },
+    { id: fullCardId(owner, 'limit-up'), component: LimitUpCard },
+    { id: fullCardId(owner, 'capital-flow'), component: CapitalFlowCard },
+    { id: fullCardId(owner, 'calendar'), component: CalendarCard },
+    { id: fullCardId(owner, 'turnover'), component: TurnoverCard },
+    { id: fullCardId(owner, 'global'), component: GlobalCard },
   ], 'dsh-invest-home: home card components', warn);
   registerSeatedEntries<HomeCardDetailProps>(ctx, slots, HOME_CARD_DETAILS_SLOT, [
     { id: fullCardId(owner, 'today'), component: TodayDetail },
+    { id: fullCardId(owner, 'hot-stocks'), component: HotStocksDetail },
+    { id: fullCardId(owner, 'hot-sectors'), component: HotSectorsDetail },
+    { id: fullCardId(owner, 'limit-up'), component: LimitUpDetail },
+    { id: fullCardId(owner, 'capital-flow'), component: CapitalFlowDetail },
+    { id: fullCardId(owner, 'calendar'), component: CalendarDetail },
+    { id: fullCardId(owner, 'turnover'), component: TurnoverDetail },
+    { id: fullCardId(owner, 'global'), component: GlobalDetail },
   ], 'dsh-invest-home: home card details', warn);
 }
 
@@ -577,6 +599,7 @@ function registerHomeRankings(ctx: ClientCtx, slots: SlotsLike, warn: (message: 
  */
 export function apply(ctx: ClientCtx): void {
   ensureStyles();
+  ensureCardStyles();
   const slots = slotsOf(ctx);
   if (slots === undefined) {
     console.warn('[dsh-invest-home] slots 形状不符,首页未注册。');

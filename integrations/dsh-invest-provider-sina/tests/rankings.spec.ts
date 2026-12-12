@@ -13,7 +13,11 @@ describe('aShareGainersOf', () => {
       { code: '920505', name: '九菱科技', price: 28.28, change: 6.52, changePct: 29.963, amount: 111402715 },
     ] };
     expect(aShareGainersOf(payload)).toEqual({ rows: [
-      { code: '920505', name: '九菱科技', price: 28.28, change: 6.52, changePct: 29.963, amount: 111402715, ticker: '920505', turnover: 111402715 },
+      {
+        code: '920505', name: '九菱科技', price: 28.28, change: 6.52, changePct: 29.963,
+        amount: 111402715, ticker: '920505', turnover: 111402715,
+        target: { venue: 'sina.cn', ticker: 'bj920505' },
+      },
     ] });
   });
 

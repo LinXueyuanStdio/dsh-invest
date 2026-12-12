@@ -14,8 +14,7 @@ import { createElement, type ReactElement } from 'react';
 import type { HomeCardProps } from '../../../shared/cards.ts';
 import type { HomeCardDetailProps } from '../detail-props.ts';
 import { CardErrorState, CardLoadingState } from '../card-state.tsx';
-import { DICT_EN } from '../../i18nEn.ts';
-import { DICT_ZH, type DictKey } from '../../i18nZh.ts';
+import { translator, type Translate } from './translate.ts';
 
 /** 卡片最多画 6 条;再多留给详情。 */
 const CARD_ROWS = 6;
@@ -30,25 +29,6 @@ interface NewsItem {
   readonly time: string;
   readonly summary: string;
   readonly url?: string;
-}
-
-type Translate = (key: DictKey, params?: Readonly<Record<string, string | number>>) => string;
-
-function dictOf(locale: string | undefined): Readonly<Record<DictKey, string>> {
-  return locale !== undefined && locale.toLowerCase().startsWith('en') ? DICT_EN : DICT_ZH;
-}
-
-/** 按语言取文案函数,并展开 `{name}` 占位符。 */
-function translator(locale: string | undefined): Translate {
-  const dict = dictOf(locale);
-  return (key, params) => {
-    const template = dict[key];
-    if (params === undefined) return template;
-    return template.replace(/\{(\w+)\}/g, (match, name: string) => {
-      const value = params[name];
-      return value === undefined ? match : String(value);
-    });
-  };
 }
 
 /** 只收 `{ items: NewsItem[] }`;坏行丢掉,不编造标题。 */

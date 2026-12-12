@@ -35,7 +35,7 @@ import type {
   HomeCardProps,
   HomeCardView,
 } from '../../shared/cards.ts';
-import { HOME_CARD_SEED } from '../../shared/catalog.ts';
+import { HOME_CARD_SEED, seedOwnerOf } from '../../shared/catalog.ts';
 import { fullCardId } from '../../shared/card-id.ts';
 import { HOME_CARDS_SLOT } from '../constants.ts';
 import type { HomeBoard } from '../../shared/boards.ts';
@@ -90,7 +90,7 @@ export interface DiscoverContainerProps {
   readonly sessionId?: string;
   readonly workspace?: string;
   /** 打开卡片详情;没有详情/target 时返回 false,容器据此回退到 target。 */
-  openCardDetail(cardId: string): boolean;
+  openCardDetail(cardId: string, view?: HomeCardView): boolean;
   /** 打开标的详情。`name` 是 header 的显示名(板块这类没有目录的标的靠它)。 */
   openInstrument(target: HomeOpenTarget, template?: string, name?: string): boolean;
   /** 切到一级导航页。 */
@@ -125,7 +125,7 @@ interface CardSlotProps {
   onHandleActivate?(): void;
   /** 同 local 多 variant 时切换；缺席不画按钮。 */
   onSelectVariant?(id: string): void;
-  openCardDetail(cardId: string): boolean;
+  openCardDetail(cardId: string, view?: HomeCardView): boolean;
   openInstrument(target: HomeOpenTarget, template?: string, name?: string): boolean;
   openPage(pageId: string): boolean;
 }
@@ -143,13 +143,13 @@ const NO_COMPONENTS: ReadonlyMap<string, ComponentType<HomeCardProps>> = new Map
 function buildDefaultConfig(): HomeLayoutSnapshot {
   const cards = HOME_CARD_SEED.map((seed) => ({
     local: seed.local,
-    selected: fullCardId(seed.provider, seed.local),
+    selected: fullCardId(seedOwnerOf(seed), seed.local),
     enabled: true,
     span: seed.defaultSpan,
   }));
   const catalog: HomeCardView[] = HOME_CARD_SEED.map((seed, position) => ({
     ...seed,
-    id: fullCardId(seed.provider, seed.local),
+    id: fullCardId(seedOwnerOf(seed), seed.local),
     variants: [],
     available: false,
     reason: 'no-provider',
@@ -240,7 +240,7 @@ function CardSlot(props: CardSlotProps): ReactElement {
 
   const open = (): void => {
     // 先问详情栈:详情组件优先于 target(设计 §10.1 的打开顺序)。返回 false 才回退。
-    if (openCardDetail(view.id)) return;
+    if (openCardDetail(view.id, view)) return;
     if (target === undefined) return;
     if (target.kind === 'instrument') {
       openInstrument(target, target.template, target.name);

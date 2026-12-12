@@ -94,7 +94,14 @@ export interface HomeCardSeed {
   readonly defaultSpan: 1 | 2;
   /** 所需 dataset;`eastmoney:data-center` 这类静态入口没有。 */
   readonly dataset?: HomeCardDatasetRef;
-  /** 期望提供方的**完整插件名**（例如 `dsh-invest-provider-eastmoney`）。 */
+  /**
+   * 卡片的**归属插件**(注册并画这张卡的那一个)。
+   *
+   * 缺省是首页自己。收归之后「谁画卡」与「谁供数据」是两件事：`provider` 说数据,
+   * 这里说卡片;占位文案与默认 variant 都按这两个字段分别取。
+   */
+  readonly owner?: string;
+  /** 期望供数的**完整插件名**（例如 `dsh-invest-provider-eastmoney`）。 */
   readonly provider: string;
 }
 
@@ -104,8 +111,10 @@ export interface HomeCardRegistration {
   readonly local: string;
   /** 这张卡属于哪个面;缺省发现页。 */
   readonly board?: HomeBoard;
-  readonly name: LocalizedText;
-  readonly description: LocalizedText;
+  /** 标题；缺省沿用 seed 的文案（有 seed 的卡不必再抄一份）。 */
+  readonly name?: LocalizedText;
+  /** 一句话说明；缺省沿用 seed 的文案。 */
+  readonly description?: LocalizedText;
   /** 来源标注(例如「同花顺」);缺省不画。 */
   readonly source?: LocalizedText;
   /** 菜单里区分多个 variant 的显示名;缺省显示完整插件名。 */
@@ -149,6 +158,9 @@ export type HomeCardUnavailableReason = 'no-provider' | 'dataset-missing';
  * 每次读取时现算 —— 不落库,所以插件卸载后占位立即可见。
  */
 export interface HomeCardView extends HomeCardRegistration {
+  /** 标题（注册或 seed 一定给了来源）。 */
+  readonly name: LocalizedText;
+  readonly description: LocalizedText;
   /** 选中的完整卡 id。 */
   readonly id: string;
   /** 语义槽位。 */

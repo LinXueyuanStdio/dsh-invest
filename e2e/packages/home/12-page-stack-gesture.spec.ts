@@ -13,7 +13,7 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 /** 打开首页发现面的热股卡详情（与 03-page-stack 同一个入口）。 */
 async function openCardPage(page: Page) {
   const root = await openDiscover(page);
-  const card = root.locator('.dsh-invest-home-masonry-item[data-card-id="dsh-invest-provider-eastmoney:hot-stocks"]');
+  const card = root.locator('.dsh-invest-home-masonry-item[data-card-id="dsh-invest-home:hot-stocks"]');
   await expect(card.locator('.dsh-invest-home-card')).toHaveAttribute('data-available', 'true');
   await card.locator('.dsh-invest-home-card-title').click();
   const stack = page.locator('[data-dsh-invest-page-stack]');

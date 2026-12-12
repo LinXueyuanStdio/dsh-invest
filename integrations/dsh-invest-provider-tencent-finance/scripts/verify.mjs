@@ -25,12 +25,11 @@ const DEP_IMPORT = /(?:from\s+|require\(\s*|import\s+)["'](?:dsh-invest|dsh-inve
 /** 核心浏览器半被打进来的证据（说明符随 bundle 消失，所以查运行期字符串）。 */
 const CORE_MARKERS = ['dsh-invest/client', 'dsh-invest.windows', 'dsh-invest-root', 'chart.status.loading'];
 
-/** 浏览器半必须认识的稳定名字：改错一个字的表现是「装了但首页里没有」。 */
+/** 浏览器半必须认识的稳定名字：改错一个字的表现是「装了但自选表里没有这一列」。 */
 const CLIENT_MARKERS = [
-  'dsh-invest-home.cards',
-  'dsh-invest-home.card-details',
-  'turnover',
-  'global',
+  'tencent:open',
+  'column.open',
+  'watchlist:columns',
 ];
 
 /** host 半必须真的带上的面：少一个就是「装上没数据」。 */
@@ -42,8 +41,10 @@ const HOST_MARKERS = [
   'getBoardRankList',
   'rank_list',
   'tencent:index-quotes',
-  'turnover',
-  'sina:global',
+  'tencent:turnover',
+  'tencent:global',
+  'home:turnover',
+  'market:global',
 ];
 
 /** 浏览器半不该出现上游主机/HTTP 读取：卡片的数据由宿主的 dataset 面推过来。 */

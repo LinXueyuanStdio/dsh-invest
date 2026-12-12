@@ -10,6 +10,7 @@
 
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import { DatasetError, gbkText, parseQuotesPayload, sinaQuotesUrl } from './datasets.ts';
+import { SINA_STOCK_VENUE } from '../shared/stock.ts';
 import {
   SINA_A_SHARE_INFLOW_DATASET,
   SINA_A_SHARE_LOSERS_DATASET,
@@ -224,6 +225,7 @@ export function parseMoneyFlow(body: unknown, requestNum: number): SinaFlowPaylo
     if (changeRatio === undefined || netAmount === undefined || netRatio === undefined) continue;
     rows.push({
       ticker,
+      target: { venue: SINA_STOCK_VENUE, ticker: symbol },
       name,
       price,
       changePct: changeRatio * 100,

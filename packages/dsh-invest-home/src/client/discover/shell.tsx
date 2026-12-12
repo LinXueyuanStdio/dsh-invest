@@ -104,7 +104,7 @@ export interface DiscoverSurfaceProps {
    * push 卡片详情。有详情组件时进栈;没有时按 `target` 回退到标的详情/一级页;
    * 两者都没有时返回 false(调用方据此不把标题画成按钮)。
    */
-  openCardDetail(cardId: string): boolean;
+  openCardDetail(cardId: string, view?: HomeCardView): boolean;
   /** 打开标的详情;没有标的详情服务时返回 false。`name` 是 header 的显示名。 */
   openInstrument(target: HomeOpenTarget, template?: string, name?: string): boolean;
   /** 切到一级导航页;没有导航壳时返回 false。 */
@@ -310,8 +310,13 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
    * 由调用方按 `detailIds` / target 判断,不靠「先点一下看看返回值」。详情组件
    * 第一优先,所以同一张卡注册了详情组件时不会再走 target。
    */
-  const openCardDetail = useCallback((cardId: string): boolean => {
-    const card = layout.snapshot?.catalog.find((view) => view.id === cardId);
+  const openCardDetail = useCallback((cardId: string, known?: HomeCardView): boolean => {
+    /*
+     * 容器把自己正在画的那一份视图递进来:布局推送可能正在重连(例如连续进出
+     * 详情页),那一刻 `snapshot` 会回到 undefined —— 用快照查表会让一次正常的
+     * 点击无声无息地什么都不做。快照只作为替换面调用时的退路。
+     */
+    const card = known ?? layout.snapshot?.catalog.find((view) => view.id === cardId);
     const component = details.get(cardId);
     if (card !== undefined && component !== undefined) {
       if (props.pages === undefined) return false;

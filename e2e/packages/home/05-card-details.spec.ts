@@ -18,14 +18,14 @@ import { shot } from '../../support/shot.ts';
 /** 这版发布时保证可点开的 10 张核心卡；新增卡不在这条故事里。 */
 const CORE = [
   'dsh-invest-home:today',
-  'dsh-invest-provider-eastmoney:hot-stocks',
-  'dsh-invest-provider-eastmoney:hot-sectors',
-  'dsh-invest-provider-eastmoney:limit-up',
-  'dsh-invest-provider-tencent-finance:turnover',
-  'dsh-invest-provider-eastmoney:capital-flow',
-  'dsh-invest-provider-tencent-finance:global',
+  'dsh-invest-home:hot-stocks',
+  'dsh-invest-home:hot-sectors',
+  'dsh-invest-home:limit-up',
+  'dsh-invest-home:turnover',
+  'dsh-invest-home:capital-flow',
+  'dsh-invest-home:global',
   'dsh-invest-provider-eastmoney:ma',
-  'dsh-invest-provider-eastmoney:calendar',
+  'dsh-invest-home:calendar',
   'dsh-invest-provider-eastmoney:data-center',
 ] as const;
 
@@ -116,10 +116,10 @@ test.describe('US-5 每张卡的详情', () => {
      * 声明它 —— 曾出现「白底浅字」。日历时间轴最吃文字对比,拿它守住这条。
      */
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
-    const calendar = slot(page, 'dsh-invest-provider-eastmoney:calendar');
+    const calendar = slot(page, 'dsh-invest-home:calendar');
     await calendar.scrollIntoViewIfNeeded();
     await calendar.locator('.dsh-invest-home-card-title').click();
-    const darkDetail = page.locator('.dsh-invest-home-detail[data-card-id="dsh-invest-provider-eastmoney:calendar"]');
+    const darkDetail = page.locator('.dsh-invest-home-detail[data-card-id="dsh-invest-home:calendar"]');
     await expect(darkDetail).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(800);
     await shot(page, testInfo, 'card-9-eastmoney-calendar-dark');

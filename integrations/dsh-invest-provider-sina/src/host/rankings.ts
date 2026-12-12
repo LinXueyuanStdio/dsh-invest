@@ -4,6 +4,9 @@
  * @module dsh-invest-provider-sina/host/rankings
  */
 
+import { SINA_STOCK_VENUE } from '../shared/stock.ts';
+import { sinaAdjustCodeOf } from './datasets.ts';
+
 /**
  * `sina:a-share-movers` → 首页涨幅榜的行。
  * @param data - dataset 载荷。
@@ -18,10 +21,12 @@ export function aShareGainersOf(data: unknown): { rows: readonly Record<string, 
     const record = row as Record<string, unknown>;
     const code = typeof record['code'] === 'string' ? record['code'].trim() : '';
     if (code === '') continue;
+    const prefixed = sinaAdjustCodeOf(code);
     out.push({
       ...record,
       ticker: code,
       turnover: record['amount'],
+      ...(prefixed === undefined ? {} : { target: { venue: SINA_STOCK_VENUE, ticker: prefixed } }),
     });
   }
   return { rows: out };

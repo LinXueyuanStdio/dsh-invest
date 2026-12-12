@@ -199,7 +199,7 @@ import {
   type NewsPayload,
   type TrendsPayload,
 } from '../shared/datasets.ts';
-import { CATALOG_HOSTS, CATALOG_UT, KLINE_BASE, KLINE_UT, venueOfCode } from '../shared/descriptor.ts';
+import { CATALOG_HOSTS, CATALOG_UT, instrumentTargetOf, KLINE_BASE, KLINE_UT, venueOfCode } from '../shared/descriptor.ts';
 import { SYMBOL_TRENDS_DATASET, type SymbolTrendPayload } from '../shared/trends.ts';
 import { classifyFeedError, FeedError } from './errors.ts';
 import { EASTMONEY_REFERER, getJson, UA, WSCN_REFERER } from './http.ts';
@@ -712,7 +712,7 @@ function parseHotStocks(body: Record<string, unknown>): HotStocksPayload {
     const turnover = numberOf(row['f6']);
     if (ticker === undefined || name === undefined) continue;
     if (price === undefined || changePct === undefined || turnover === undefined) continue;
-    rows.push({ ticker, name, price, changePct, turnover });
+    rows.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, turnover });
   }
   return { rows };
 }
@@ -729,6 +729,7 @@ function parseHotSectors(body: Record<string, unknown>): HotSectorsPayload {
     const inflow = numberOf(row['f62']);
     rows.push({
       code,
+      ...(/^BK\d{4}$/i.test(code) ? { target: { venue: 'eastmoney.board', ticker: code.toUpperCase() } } : {}),
       name,
       changePct,
       ...(leader === undefined ? {} : { leader }),
@@ -773,6 +774,7 @@ function parseLimitUp(body: Record<string, unknown>): LimitUpPayload {
     const industry = textOf(row['hybk']);
     rows.push({
       ticker,
+      target: instrumentTargetOf(ticker),
       name,
       price: scaled / 1000,
       changePct,
@@ -1562,7 +1564,7 @@ function parseCapitalFlow(body: Record<string, unknown>): CapitalFlowPayload {
     if (ticker === undefined || name === undefined) continue;
     if (price === undefined || changePct === undefined) continue;
     if (mainNet === undefined || mainPct === undefined) continue;
-    rows.push({ ticker, name, price, changePct, mainNet, mainPct });
+    rows.push({ ticker, target: instrumentTargetOf(ticker), name, price, changePct, mainNet, mainPct });
   }
   return { rows };
 }
@@ -4797,46 +4799,6 @@ function rankQuery(limit: number, sort: string, fs: string): string {
 export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
   return [
     {
-      local: 'hot-stocks',
-      name: { zh: '热门股票', en: 'Hot stocks' },
-      description: { zh: '按涨跌幅排序的 A 股列表（附成交额）', en: 'A-shares ranked by change, with turnover' },
-      defaultSpan: 1,
-      dataset: { id: HOT_STOCKS_DATASET, scene: 'home:hot-stocks' },
-      target: { kind: 'detail' },
-    },
-    {
-      local: 'hot-sectors',
-      name: { zh: '热门板块', en: 'Hot sectors' },
-      description: { zh: '板块涨幅与领涨股', en: 'Sector moves and their leaders' },
-      defaultSpan: 1,
-      dataset: { id: HOT_SECTORS_DATASET, scene: 'home:hot-sectors' },
-      target: { kind: 'detail' },
-    },
-    {
-      local: 'limit-up',
-      name: { zh: '涨停聚焦', en: 'Limit-up focus' },
-      description: { zh: '涨停池与连板梯队', en: 'Limit-up pool and streak ladder' },
-      defaultSpan: 1,
-      dataset: { id: LIMIT_UP_DATASET, scene: 'home:limit-up' },
-      target: { kind: 'detail' },
-    },
-    {
-      local: 'capital-flow',
-      name: { zh: '主力资金', en: 'Main funds' },
-      description: { zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' },
-      defaultSpan: 1,
-      dataset: { id: CAPITAL_FLOW_DATASET, scene: 'home:capital-flow', params: { limit: DEFAULT_CAPITAL_FLOW_LIMIT } },
-      target: { kind: 'detail' },
-    },
-    {
-      local: 'calendar',
-      name: { zh: '财经日历', en: 'Financial calendar' },
-      description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
-      defaultSpan: 1,
-      dataset: { id: CALENDAR_DATASET, scene: 'home:calendar', params: { limit: DEFAULT_CALENDAR_LIMIT } },
-      target: { kind: 'detail' },
-    },
-    {
       local: 'ma',
       name: { zh: '并购重组', en: 'M&A and restructuring' },
       description: { zh: '并购重组事件与进展', en: 'Merger and restructuring events' },
@@ -4898,14 +4860,6 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       description: { zh: '按申购日排列的新股与中签率', en: 'Upcoming IPOs with allotment rates' },
       defaultSpan: 1,
       dataset: { id: IPO_DATASET },
-      target: { kind: 'detail' },
-    },
-    {
-      local: 'hot-rank',
-      name: { zh: '人气榜', en: 'Popularity rank' },
-      description: { zh: '东财人气排名与名次变化', en: 'Eastmoney popularity ranking' },
-      defaultSpan: 1,
-      dataset: { id: HOT_RANK_DATASET },
       target: { kind: 'detail' },
     },
   ];

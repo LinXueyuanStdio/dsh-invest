@@ -11,11 +11,12 @@
  * 载荷的解析规则只在 `eventsOf` 一处：缺日期/事件的行丢掉，`importance` 只认 1–4；
  * 缺失的可选字段不编造（详情用 `—` 占位，卡片直接不画）。
  *
- * @module dsh-invest-provider-eastmoney/client/cards/calendar
+ * @module dsh-invest-home/client/discover/cards/calendar
  */
 
 import type { ReactElement } from 'react';
-import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
+import type { HomeCardProps } from '../../../shared/cards.ts';
+import type { HomeCardDetailProps } from '../detail-props.ts';
 import {
   CardBody,
   numberOf,
@@ -93,9 +94,9 @@ function eventsOf(value: unknown): readonly EventRow[] | undefined {
  */
 function importanceLabel(t: Translate, importance: number | undefined): string | undefined {
   if (importance === undefined) return undefined;
-  if (importance >= 4) return t('calendar.high');
-  if (importance === 3) return t('calendar.medium');
-  return t('calendar.low');
+  if (importance >= 4) return t('card.calendar.high');
+  if (importance === 3) return t('card.calendar.medium');
+  return t('card.calendar.low');
 }
 
 /**
@@ -104,9 +105,9 @@ function importanceLabel(t: Translate, importance: number | undefined): string |
  * @returns 命名空间里的类名。
  */
 function importanceClass(importance: number): string {
-  if (importance >= 4) return 'dsh-invest-eastmoney-calendar-importance-high';
-  if (importance === 3) return 'dsh-invest-eastmoney-calendar-importance-medium';
-  return 'dsh-invest-eastmoney-calendar-importance-low';
+  if (importance >= 4) return 'dsh-invest-home-cards-calendar-importance-high';
+  if (importance === 3) return 'dsh-invest-home-cards-calendar-importance-medium';
+  return 'dsh-invest-home-cards-calendar-importance-low';
 }
 
 /** `YYYY-MM-DD` → 月/日;别的形状返回 undefined(原样显示,不猜)。 */
@@ -130,24 +131,24 @@ function CalendarLine(props: {
   const parts = datePartsOf(row.date);
   return (
     <div
-      className="dsh-invest-eastmoney-calendar-row"
+      className="dsh-invest-home-cards-calendar-row"
       data-calendar-index={props.index}
       data-calendar-date={row.date}
     >
-      <span className="dsh-invest-eastmoney-calendar-when">
+      <span className="dsh-invest-home-cards-calendar-when">
         {parts === undefined ? (
-          <span className="dsh-invest-eastmoney-calendar-date">{row.date}</span>
+          <span className="dsh-invest-home-cards-calendar-date">{row.date}</span>
         ) : (
-          <span className="dsh-invest-eastmoney-calendar-tile" aria-label={row.date}>
-            <span className="dsh-invest-eastmoney-visually-hidden">{row.date}</span>
-            <span className="dsh-invest-eastmoney-calendar-tile-month">{parts.month}</span>
-            <span className="dsh-invest-eastmoney-calendar-tile-day">{parts.day}</span>
+          <span className="dsh-invest-home-cards-calendar-tile" aria-label={row.date}>
+            <span className="dsh-invest-home-cards-visually-hidden">{row.date}</span>
+            <span className="dsh-invest-home-cards-calendar-tile-month">{parts.month}</span>
+            <span className="dsh-invest-home-cards-calendar-tile-day">{parts.day}</span>
           </span>
         )}
-        {row.time === undefined ? null : <span className="dsh-invest-eastmoney-calendar-time">{row.time}</span>}
+        {row.time === undefined ? null : <span className="dsh-invest-home-cards-calendar-time">{row.time}</span>}
       </span>
-      <span className="dsh-invest-eastmoney-calendar-main">
-        <span className="dsh-invest-eastmoney-calendar-event" title={row.event}>
+      <span className="dsh-invest-home-cards-calendar-main">
+        <span className="dsh-invest-home-cards-calendar-event" title={row.event}>
           {row.url === undefined
             ? row.event
             : (
@@ -156,30 +157,30 @@ function CalendarLine(props: {
               </a>
             )}
         </span>
-        <span className="dsh-invest-eastmoney-calendar-meta">
+        <span className="dsh-invest-home-cards-calendar-meta">
           {row.country === undefined ? null : (
-            <span className="dsh-invest-eastmoney-calendar-country">{row.country}</span>
+            <span className="dsh-invest-home-cards-calendar-country">{row.country}</span>
           )}
           {row.importance === undefined || importance === undefined ? null : (
             <span
-              className={`dsh-invest-eastmoney-calendar-importance ${importanceClass(row.importance)}`}
+              className={`dsh-invest-home-cards-calendar-importance ${importanceClass(row.importance)}`}
               data-importance={row.importance}
             >
               {importance}
             </span>
           )}
           {row.actual === undefined ? null : (
-            <span className="dsh-invest-eastmoney-calendar-value">{t('calendar.actual')} {row.actual}</span>
+            <span className="dsh-invest-home-cards-calendar-value">{t('card.calendar.actual')} {row.actual}</span>
           )}
           {row.forecast === undefined ? null : (
-            <span className="dsh-invest-eastmoney-calendar-value">{t('calendar.forecast')} {row.forecast}</span>
+            <span className="dsh-invest-home-cards-calendar-value">{t('card.calendar.forecast')} {row.forecast}</span>
           )}
           {row.previous === undefined ? null : (
-            <span className="dsh-invest-eastmoney-calendar-value">{t('calendar.previous')} {row.previous}</span>
+            <span className="dsh-invest-home-cards-calendar-value">{t('card.calendar.previous')} {row.previous}</span>
           )}
         </span>
         {props.showForesight === true && row.foresight !== undefined ? (
-          <p className="dsh-invest-eastmoney-calendar-foresight">{row.foresight}</p>
+          <p className="dsh-invest-home-cards-calendar-foresight">{row.foresight}</p>
         ) : null}
       </span>
     </div>
@@ -190,8 +191,8 @@ function CalendarLine(props: {
 function SourceNote(props: { readonly locale?: string }): ReactElement {
   const t = translator(props.locale);
   return (
-    <p className="dsh-invest-eastmoney-calendar-source" data-calendar-source="wallstreetcn">
-      {t('calendar.source')}
+    <p className="dsh-invest-home-cards-calendar-source" data-calendar-source="wallstreetcn">
+      {t('card.calendar.source')}
     </p>
   );
 }
@@ -200,19 +201,19 @@ function SourceNote(props: { readonly locale?: string }): ReactElement {
 export function CalendarCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-card" data-eastmoney-card="calendar">
+    <div className="dsh-invest-home-cards-card" data-home-card="calendar">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const rows = eventsOf(value);
-          if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          if (rows === undefined || rows.length === 0) return stateBlock(t, 'card.empty');
           const visible = rows.slice(0, CARD_ROWS);
           // 卡片只画一条前瞻:给第一条真有前瞻的行(首行常常没有)。
           const foresightAt = visible.findIndex((row) => row.foresight !== undefined);
           return (
             <>
-              <div className="dsh-invest-eastmoney-calendar-list">
+              <div className="dsh-invest-home-cards-calendar-list">
                 {visible.map((row, index) => (
                   <CalendarLine
                     key={`${row.date}-${row.time ?? ''}-${row.event}-${index}`}
@@ -236,22 +237,22 @@ export function CalendarCard(props: HomeCardProps): ReactElement {
 export function CalendarDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <div className="dsh-invest-eastmoney-detail" data-eastmoney-detail="calendar">
+    <div className="dsh-invest-home-cards-detail" data-home-card-detail="calendar">
       <CardBody
         locale={props.locale}
         data={props.data}
         ready={(value) => {
           const rows = eventsOf(value);
-          if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          if (rows === undefined || rows.length === 0) return stateBlock(t, 'card.empty');
           return (
             <>
-              <p className="dsh-invest-eastmoney-caption">{t('detail.calendar')}</p>
+              <p className="dsh-invest-home-cards-caption">{t('card.detail.calendar')}</p>
               {/*
                * 详情与卡片用同一行:日期块 + 事件 + 地区/重要度/值。八列桌面表格
                * 在 619px 里会把「日期」和「时间」挤成一串、表头互相压住;日历的
                * 阅读单位本来就是「某天某时发生什么」,不是逐列比较。
                */}
-              <div className="dsh-invest-eastmoney-calendar-list is-detail">
+              <div className="dsh-invest-home-cards-calendar-list is-detail">
                 {rows.slice(0, DETAIL_ROWS).map((row, index) => (
                   <CalendarLine
                     key={`${row.date}-${row.time ?? ''}-${row.event}-${index}`}

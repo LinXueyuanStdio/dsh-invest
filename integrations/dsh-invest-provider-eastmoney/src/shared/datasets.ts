@@ -41,10 +41,18 @@ export const DATASET_MIN_INTERVAL_MS = 10_000;
 /** 读缓存 TTL：与轮询下限同值，一个周期内的多张卡/多次订阅只打一次上游。 */
 export const DATASET_CACHE_TTL_MS = 10_000;
 
+/** 一行标的的结构化身份：场所由 provider 自己给，卡片不再从代码段猜。 */
+export interface DatasetRowTarget {
+  readonly venue?: string;
+  readonly ticker: string;
+}
+
 /** 热门股票的一行。 */
 export interface HotStockRow {
   /** 6 位 A 股代码。 */
   readonly ticker: string;
+  /** 结构化身份（venue + 源侧 ticker）。 */
+  readonly target?: DatasetRowTarget;
   readonly name: string;
   /** 最新价（元）。 */
   readonly price: number;
@@ -63,6 +71,8 @@ export interface HotStocksPayload {
 export interface HotSectorRow {
   /** 东财板块代码（`BK0475`），不是 6 位股票代码。 */
   readonly code: string;
+  /** 有板块详情时的结构化身份；没有板块身份的源不写。 */
+  readonly target?: DatasetRowTarget;
   readonly name: string;
   /** 涨跌幅（百分数）。 */
   readonly changePct: number;
@@ -107,6 +117,7 @@ export interface OverseasMoversPayload {
 export interface LimitUpRow {
   /** 6 位 A 股代码。 */
   readonly ticker: string;
+  readonly target?: DatasetRowTarget;
   readonly name: string;
   /** 最新价（元）—— 上游是「元×1000」，映射时已除。 */
   readonly price: number;
@@ -367,6 +378,7 @@ export interface HotspotsPayload {
 export interface CapitalFlowRow {
   /** 6 位 A 股代码。 */
   readonly ticker: string;
+  readonly target?: DatasetRowTarget;
   readonly name: string;
   /** 最新价（元）。 */
   readonly price: number;

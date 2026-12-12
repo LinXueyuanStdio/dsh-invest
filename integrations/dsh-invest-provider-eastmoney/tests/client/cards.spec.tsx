@@ -29,12 +29,7 @@ import type {
   HomeCardView,
 } from 'dsh-invest-home/client/service';
 import { apply } from '../../src/client/index.tsx';
-import { CalendarCard, CalendarDetail } from '../../src/client/cards/calendar.tsx';
-import { CapitalFlowCard, CapitalFlowDetail } from '../../src/client/cards/capital-flow.tsx';
 import { DataCenterCard } from '../../src/client/cards/data-center.tsx';
-import { HotSectorsCard, HotSectorsDetail } from '../../src/client/cards/hot-sectors.tsx';
-import { HotStocksCard, HotStocksDetail } from '../../src/client/cards/hot-stocks.tsx';
-import { LimitUpCard, LimitUpDetail } from '../../src/client/cards/limit-up.tsx';
 import {
   LhbCard,
   LhbDetail,
@@ -331,11 +326,6 @@ const MA: MaPayload = {
 /* ── 五态 ─────────────────────────────────────────────────────────── */
 
 const CARD_CASES = [
-  { name: '热门股票', id: HOT_STOCKS_ID, Card: HotStocksCard, loading: '加载中', empty: '暂无数据' },
-  { name: '热门板块', id: HOT_SECTORS_ID, Card: HotSectorsCard, loading: '加载中', empty: '暂无数据' },
-  { name: '涨停聚焦', id: LIMIT_UP_ID, Card: LimitUpCard, loading: '加载中', empty: '暂无数据' },
-  { name: '主力资金', id: CAPITAL_FLOW_ID, Card: CapitalFlowCard, loading: '加载中', empty: '暂无数据' },
-  { name: '财经日历', id: CALENDAR_ID, Card: CalendarCard, loading: '加载中', empty: '暂无数据' },
   { name: '并购重组', id: MA_ID, Card: MaCard, loading: '加载中', empty: '暂无数据' },
 ] as const;
 
@@ -353,7 +343,7 @@ for (const item of CARD_CASES) {
     });
 
     it('ready 但没有行时按 empty 画', () => {
-      const emptyValue = item.id === LIMIT_UP_ID ? { count: 0, rows: [] } : { rows: [] };
+      const emptyValue: unknown = { rows: [] };
       const container = mount(createElement(Card, props({ id: item.id, card: cardView(item.id), data: ready(emptyValue) })));
       expect(container.textContent).toContain(item.empty);
     });
@@ -389,659 +379,23 @@ for (const item of CARD_CASES) {
 
 /* ── 热门股票 ─────────────────────────────────────────────────────── */
 
-describe('热门股票卡', () => {
-  it('8–10 行,带排名/价格/涨跌幅/成交额', () => {
-    const container = mount(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS) })));
-    const rows = container.querySelectorAll('[data-stock-ticker]');
-    expect(rows.length).toBe(10);
-    const first = rows[0] as HTMLElement;
-    expect(first.textContent).toContain('1');
-    expect(first.textContent).toContain('贵州茅台');
-    expect(first.textContent).toContain('1500.00');
-    expect(first.textContent).toContain('+1.20%');
-    expect(first.textContent).toContain('10.00亿');
-    const second = rows[1] as HTMLElement;
-    expect(second.textContent).toContain('-0.50%');
-    expect(second.textContent).toContain('2.50亿');
-  });
 
-  it('页面级 useQuoteBatch 覆盖行内价格与涨跌', () => {
-    const calls: QuoteCalls = [];
-    const useQuoteBatch = quoteHook({
-      status: 'ready',
-      byId: new Map([['eastmoney.sh.stock:600519', {
-        price: 1600, pct: 2.5,
-        prevClose: 1560, chg: 40, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
-      } as unknown as WatchlistQuote]]),
-      missing: new Set<string>(),
-      stale: false,
-      retry: () => {},
-      quoteOf: quoteOfMap(new Map([['eastmoney.sh.stock:600519', {
-        price: 1600, pct: 2.5,
-        prevClose: 1560, chg: 40, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
-      } as unknown as WatchlistQuote]])),
-    }, calls);
-    const container = mount(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS), useQuoteBatch })));
-    const first = container.querySelector('[data-stock-ticker]') as HTMLElement;
-    expect(first.textContent).toContain('1600.00');
-    expect(first.textContent).toContain('+2.50%');
-    expect(calls[0]?.rows).toEqual(expect.arrayContaining([{ venue: 'eastmoney.sh.stock', ticker: '600519' }]));
-    expect(calls[0]?.options?.refreshSec).toBe(5);
-    expect(calls[0]?.options?.active).toBe(true);
-  });
-
-  it('宿主没注入 useQuoteBatch 时退回 dataset 价格(整块发现面不该因此炸掉)', () => {
-    const container = mount(createElement(HotStocksCard, props({
-      data: ready(HOT_STOCKS),
-      useQuoteBatch: undefined,
-    })));
-    const rows = container.querySelectorAll('[data-stock-ticker]');
-    expect(rows.length).toBe(10);
-    expect((rows[0] as HTMLElement).textContent).toContain('1500.00');
-    expect((rows[0] as HTMLElement).textContent).toContain('+1.20%');
-  });
-
-  it('行点击进标的详情,整卡点击走 open()', () => {
-    const open = vi.fn();
-    const openInstrument = vi.fn();
-    const container = mount(createElement(FrameHarness, {
-      open,
-      children: createElement(HotStocksCard, props({ data: ready(HOT_STOCKS), open, openInstrument })),
-    }));
-    // 行是显式可交互元素:自己的动作优先,整卡打开必须让路。
-    const row = container.querySelector('[data-stock-ticker="600519"]');
-    expect(row?.getAttribute('data-card-interactive')).toBe('true');
-    click(row as Element);
-    expect(openInstrument).toHaveBeenCalledWith({ venue: 'eastmoney.sh.stock', ticker: '600519' }, undefined, '贵州茅台');
-    expect(open).not.toHaveBeenCalled();
-
-    // 非交互区域(摘要行)冒泡到外框 → 整卡打开。
-    click(container.querySelector('.dsh-invest-eastmoney-stock-summary-count') as Element);
-    expect(open).toHaveBeenCalledTimes(1);
-  });
-
-  it('stale 时照画旧值,提示交给外框的状态章', () => {
-    const container = mount(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS, true) })));
-    expect(container.textContent).not.toContain('行情可能已过期');
-    expect(container.textContent).toContain('贵州茅台');
-  });
-
-  it('英文界面用英文标签与缩写的金额单位', () => {
-    const container = mount(createElement(HotStocksCard, props({ locale: 'en', data: ready(HOT_STOCKS) })));
-    expect(container.textContent).toContain('names');
-    expect(container.textContent).toContain('Turnover');
-    expect(container.textContent).toContain('1.00B');
-  });
-});
-
-describe('热门股票详情', () => {
-  it('画完整列表(卡片只画 10 行)', () => {
-    const container = mount(createElement(HotStocksDetail, detailProps({ data: ready(HOT_STOCKS) })));
-    expect(container.querySelectorAll('[data-stock-ticker]').length).toBe(12);
-    expect(container.textContent).toContain('样本股票12');
-  });
-
-  it('行点击进标的详情', () => {
-    const openInstrument = vi.fn();
-    const container = mount(createElement(HotStocksDetail, detailProps({
-      data: ready(HOT_STOCKS),
-      openInstrument,
-    })));
-    click(container.querySelector('[data-stock-ticker="600519"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith({ venue: 'eastmoney.sh.stock', ticker: '600519' }, undefined, '贵州茅台');
-  });
-
-  it('错误的详情也有重试', () => {
-    const retry = vi.fn();
-    const container = mount(createElement(HotStocksDetail, detailProps({
-      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
-    })));
-    expect(container.textContent).toContain('上游不可用');
-    click(byText(container, '重试'));
-    expect(retry).toHaveBeenCalledTimes(1);
-  });
-});
 
 /* ── 热门板块 ─────────────────────────────────────────────────────── */
 
-describe('热门板块卡', () => {
-  it('5–6 行,带涨幅/资金/领涨股', () => {
-    const container = mount(createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS) })));
-    const rows = container.querySelectorAll('[data-sector-code]');
-    expect(rows.length).toBe(6);
-    const first = rows[0] as HTMLElement;
-    expect(first.textContent).toContain('银行');
-    expect(first.textContent).toContain('+2.40%');
-    expect(first.textContent).toContain('+12.00亿');
-    expect(first.textContent).toContain('招商银行');
-    // 第二行没有领涨股与资金 → 不编造,显示占位。
-    expect((rows[1] as HTMLElement).textContent).toContain('—');
-  });
 
-  it('行点击进板块详情,整卡点击走 open()', () => {
-    const open = vi.fn();
-    const openInstrument = vi.fn();
-    const container = mount(createElement(FrameHarness, {
-      open,
-      children: createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS), open, openInstrument })),
-    }));
-    const row = container.querySelector('[data-sector-code="BK0475"]');
-    expect(row?.getAttribute('data-card-interactive')).toBe('true');
-    click(row as Element);
-    // 板块没有目录/简况,名字与模板都由行带进详情,header 才不会只显示 BK0475。
-    expect(openInstrument).toHaveBeenCalledWith({ venue: 'eastmoney.board', ticker: 'BK0475' }, 'market:board', '银行');
-    expect(open).not.toHaveBeenCalled();
-
-    // 非行区域仍然冒泡到整卡打开。
-    click(container.querySelector('.dsh-invest-eastmoney-sector-summary') as Element);
-    expect(open).toHaveBeenCalledTimes(1);
-  });
-
-  it('没有 BK 代码的第二源板块行是静态行，不假装能打开东财板块', () => {
-    const openInstrument = vi.fn();
-    const container = mount(createElement(HotSectorsCard, props({
-      data: ready({ rows: [{ code: 'new_blhy', name: '玻璃行业', changePct: 2.2, leader: '旗滨集团' }] }),
-      openInstrument,
-    })));
-    const row = container.querySelector('[data-sector-code="new_blhy"]');
-    expect(row?.tagName).toBe('DIV');
-    expect(row?.getAttribute('data-static')).toBe('true');
-    expect(row?.querySelector('button')).toBeNull();
-    expect(container.textContent).toContain('玻璃行业');
-    expect(container.querySelector('.dsh-invest-eastmoney-sector-summary-inflow')).toBeNull();
-    expect(openInstrument).not.toHaveBeenCalled();
-  });
-
-  it('stale 时照画旧值,提示交给外框的状态章', () => {
-    const container = mount(createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS, true) })));
-    expect(container.textContent).not.toContain('行情可能已过期');
-    expect(container.textContent).toContain('银行');
-  });
-});
-
-describe('热门板块详情', () => {
-  it('画完整列表与资金列', () => {
-    const container = mount(createElement(HotSectorsDetail, detailProps({ data: ready(HOT_SECTORS) })));
-    // 卡片只画 6 行,详情画完整 8 行。
-    expect(container.querySelectorAll('[data-sector-code]').length).toBe(8);
-    expect(container.textContent).toContain('主力净流入');
-    expect(container.textContent).toContain('半导体');
-    expect(container.textContent).toContain('-2.50亿');
-    expect(container.textContent).toContain('消费电子');
-  });
-
-  it('详情行也能进板块详情', () => {
-    const openInstrument = vi.fn();
-    const container = mount(createElement(HotSectorsDetail, detailProps({
-      data: ready(HOT_SECTORS),
-      openInstrument,
-    })));
-    click(container.querySelector('[data-sector-code="BK0447"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith({ venue: 'eastmoney.board', ticker: 'BK0447' }, 'market:board', '半导体');
-  });
-});
 
 /* ── 涨停聚焦 ─────────────────────────────────────────────────────── */
 
-describe('涨停聚焦卡', () => {
-  it('画涨停总数 + 5 行(连板/时间/原因)', () => {
-    const container = mount(createElement(LimitUpCard, props({ data: ready(LIMIT_UP) })));
-    expect(container.textContent).toContain('涨停数');
-    expect(container.textContent).toContain('42 只');
-    const rows = container.querySelectorAll('[data-limit-up-ticker]');
-    expect(rows.length).toBe(5);
-    const first = rows[0] as HTMLElement;
-    expect(first.textContent).toContain('贵州茅台');
-    expect(first.textContent).toContain('3连板');
-    expect(first.textContent).toContain('09:25:00');
-    expect(first.textContent).toContain('酿酒行业');
-    expect(first.textContent).toContain('1500.00');
-    expect(first.textContent).toContain('+10.00%');
-    // 缺连板/时间/原因的行不编造。
-    expect((rows[1] as HTMLElement).textContent).toContain('—');
-    // 第 6 行留给详情。
-    expect(container.textContent).not.toContain('中国平安');
-  });
 
-  it('页面级 useQuoteBatch 覆盖涨停行的最新价与涨跌', () => {
-    const calls: QuoteCalls = [];
-    const useQuoteBatch = quoteHook({
-      status: 'ready',
-      byId: new Map([['eastmoney.sh.stock:600519', {
-        price: 1600, pct: 2.5,
-        prevClose: 1560, chg: 40, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
-      } as unknown as WatchlistQuote]]),
-      missing: new Set<string>(),
-      stale: false,
-      retry: () => {},
-      quoteOf: quoteOfMap(new Map([['eastmoney.sh.stock:600519', {
-        price: 1600, pct: 2.5,
-        prevClose: 1560, chg: 40, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
-      } as unknown as WatchlistQuote]])),
-    }, calls);
-    const container = mount(createElement(LimitUpCard, props({
-      id: LIMIT_UP_ID,
-      data: ready(LIMIT_UP),
-      useQuoteBatch,
-    })));
-    const first = container.querySelector('[data-limit-up-ticker="600519"]') as HTMLElement;
-    expect(first.textContent).toContain('1600.00');
-    expect(first.textContent).toContain('+2.50%');
-    expect(calls[0]?.rows).toEqual(expect.arrayContaining([{ venue: 'eastmoney.sh.stock', ticker: '600519' }]));
-    expect(calls[0]?.options?.refreshSec).toBe(5);
-    expect(calls[0]?.options?.active).toBe(true);
-  });
-
-  it('报价未就绪时退回 dataset 行内价格', () => {
-    const useQuoteBatch = quoteHook({
-      status: 'loading',
-      byId: new Map(),
-      missing: new Set<string>(),
-      stale: false,
-      retry: () => {},
-      quoteOf: () => undefined,
-    }, []);
-    const container = mount(createElement(LimitUpCard, props({
-      id: LIMIT_UP_ID,
-      data: ready(LIMIT_UP),
-      useQuoteBatch,
-    })));
-    const first = container.querySelector('[data-limit-up-ticker="600519"]') as HTMLElement;
-    expect(first.textContent).toContain('1500.00');
-    expect(first.textContent).toContain('+10.00%');
-  });
-
-  it('宿主没注入 useQuoteBatch 时退回 dataset 行内价格', () => {
-    const container = mount(createElement(LimitUpCard, props({
-      id: LIMIT_UP_ID,
-      data: ready(LIMIT_UP),
-      useQuoteBatch: undefined,
-    })));
-    expect(container.textContent).toContain('42 只');
-    const first = container.querySelector('[data-limit-up-ticker="600519"]') as HTMLElement;
-    expect(first.textContent).toContain('1500.00');
-    expect(first.textContent).toContain('+10.00%');
-  });
-
-  it('行点击进标的详情,整卡点击走 open()', () => {
-    const open = vi.fn();
-    const openInstrument = vi.fn();
-    const container = mount(createElement(FrameHarness, {
-      open,
-      children: createElement(LimitUpCard, props({ data: ready(LIMIT_UP), open, openInstrument })),
-    }));
-    click(container.querySelector('[data-limit-up-ticker="600519"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith({ venue: 'eastmoney.sh.stock', ticker: '600519' }, undefined, '贵州茅台');
-    expect(open).not.toHaveBeenCalled();
-    click(container.querySelector('.dsh-invest-eastmoney-limitup-ladder') as Element);
-    expect(open).toHaveBeenCalledTimes(1);
-  });
-
-  it('stale 时照画旧值,提示交给外框的状态章', () => {
-    const container = mount(createElement(LimitUpCard, props({ data: ready(LIMIT_UP, true) })));
-    expect(container.textContent).not.toContain('行情可能已过期');
-    expect(container.textContent).toContain('42 只');
-  });
-});
-
-describe('涨停聚焦详情', () => {
-  it('画总数与完整涨停池(价格/涨跌幅)', () => {
-    const container = mount(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP) })));
-    expect(container.textContent).toContain('42 只');
-    expect(container.querySelectorAll('[data-limit-up-ticker]').length).toBe(7);
-    expect(container.textContent).toContain('中国平安');
-    expect(container.textContent).toContain('51.20');
-    expect(container.textContent).toContain('+10.00%');
-  });
-
-  it('行点击进标的详情', () => {
-    const openInstrument = vi.fn();
-    const container = mount(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP), openInstrument })));
-    click(container.querySelector('[data-limit-up-ticker="600519"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith({ venue: 'eastmoney.sh.stock', ticker: '600519' }, undefined, '贵州茅台');
-  });
-});
 
 /* ── 主力资金 ─────────────────────────────────────────────────────── */
 
-describe('主力资金卡', () => {
-  it('5–8 行,表头与列对齐(名称/涨跌幅/主力净流入/净占比)', () => {
-    const container = mount(createElement(CapitalFlowCard, props({
-      id: CAPITAL_FLOW_ID,
-      card: cardView(CAPITAL_FLOW_ID),
-      data: ready(CAPITAL_FLOW),
-    })));
-    const head = container.querySelector('.dsh-invest-eastmoney-head');
-    expect(head?.textContent).toContain('名称');
-    expect(head?.textContent).toContain('涨跌幅');
-    expect(head?.textContent).toContain('主力净流入');
-    expect(head?.textContent).toContain('主力净占比');
-    expect(container.querySelector('.dsh-invest-eastmoney-table')?.getAttribute('data-table'))
-      .toBe('capital-flow');
-    // 发散条已移除:数值只靠列对齐。
-    expect(container.querySelector('.dsh-invest-eastmoney-flow-bar')).toBeNull();
-    const rows = container.querySelectorAll('[data-capital-flow-ticker]');
-    expect(rows.length).toBe(6);
-    const first = rows[0] as HTMLElement;
-    expect(first.textContent).toContain('宁德时代');
-    expect(first.textContent).toContain('300750');
-    expect(first.textContent).toContain('+5.00亿');
-    expect(first.textContent).toContain('+12.34%');
-    expect(first.textContent).toContain('+1.20%');
-    // 净流出与净占比为负：负数自带 `-`。
-    expect((rows[1] as HTMLElement).textContent).toContain('-3.00亿');
-    expect((rows[1] as HTMLElement).textContent).toContain('-8.76%');
-    // 不足一亿按「万」画。
-    expect((rows[5] as HTMLElement).textContent).toContain('+420.00万');
-    // 第 7 行留给详情。
-    expect(container.textContent).not.toContain('中信证券');
-  });
 
-  it('第二源给全单净额时表头改成净额/净占比', () => {
-    const container = mount(createElement(CapitalFlowCard, props({
-      id: CAPITAL_FLOW_ID,
-      card: cardView(CAPITAL_FLOW_ID),
-      data: ready({
-        rows: [
-          { ticker: '300750', name: '宁德时代', price: 210, changePct: 1.2, netAmount: 5e8, netPct: 12.34 },
-        ],
-      }),
-    })));
-    const head = container.querySelector('.dsh-invest-eastmoney-head');
-    expect(head?.textContent).toContain('净额');
-    expect(head?.textContent).not.toContain('主力净流入');
-    expect(head?.textContent).toContain('净占比');
-    expect(container.querySelectorAll('[data-capital-flow-ticker]').length).toBe(1);
-  });
-
-  it('底部「查看更多」是详情的第二个入口', () => {
-    const open = vi.fn();
-    const container = mount(createElement(CapitalFlowCard, props({
-      id: CAPITAL_FLOW_ID,
-      card: cardView(CAPITAL_FLOW_ID),
-      data: ready(CAPITAL_FLOW),
-      open,
-    })));
-    const more = container.querySelector('[data-capital-flow-more]') as HTMLElement;
-    expect(more.tagName).toBe('BUTTON');
-    expect(more.textContent).toContain('查看更多');
-    expect(more.getAttribute('data-card-interactive')).toBe('true');
-    click(more);
-    expect(open).toHaveBeenCalledTimes(1);
-  });
-
-  it('只有卡片放得下全部行时不给「查看更多」', () => {
-    const container = mount(createElement(CapitalFlowCard, props({
-      id: CAPITAL_FLOW_ID,
-      card: cardView(CAPITAL_FLOW_ID),
-      data: ready({ rows: CAPITAL_FLOW.rows.slice(0, 6) }),
-    })));
-    expect(container.querySelectorAll('[data-capital-flow-ticker]').length).toBe(6);
-    expect(container.querySelector('[data-capital-flow-more]')).toBeNull();
-  });
-
-  it('行点击进标的详情,整卡点击走 open()', () => {
-    const open = vi.fn();
-    const openInstrument = vi.fn();
-    const container = mount(createElement(FrameHarness, {
-      open,
-      children: createElement(CapitalFlowCard, props({
-        id: CAPITAL_FLOW_ID,
-        card: cardView(CAPITAL_FLOW_ID),
-        data: ready(CAPITAL_FLOW),
-        open,
-        openInstrument,
-      })),
-    }));
-    const row = container.querySelector('[data-capital-flow-ticker="300750"]');
-    expect(row?.getAttribute('data-card-interactive')).toBe('true');
-    click(row as Element);
-    expect(openInstrument).toHaveBeenCalledWith({ venue: 'eastmoney.sz.stock', ticker: '300750' }, undefined, '宁德时代');
-    expect(open).not.toHaveBeenCalled();
-
-    click(container.querySelector('.dsh-invest-eastmoney-flow-summary') as Element);
-    expect(open).toHaveBeenCalledTimes(1);
-  });
-
-  it('英文界面用英文标签', () => {
-    const container = mount(createElement(CapitalFlowCard, props({
-      id: CAPITAL_FLOW_ID,
-      card: cardView(CAPITAL_FLOW_ID),
-      locale: 'en',
-      data: ready(CAPITAL_FLOW),
-    })));
-    expect(container.textContent).toContain('Net in');
-    expect(container.textContent).toContain('Net out');
-    expect(container.textContent).toContain('Main net inflow');
-    expect(container.textContent).toContain('View all');
-    expect(container.textContent).toContain('+12.34%');
-  });
-
-  it('stale 时照画旧值,提示交给外框的状态章', () => {
-    const container = mount(createElement(CapitalFlowCard, props({
-      id: CAPITAL_FLOW_ID,
-      card: cardView(CAPITAL_FLOW_ID),
-      data: ready(CAPITAL_FLOW, true),
-    })));
-    // 卡片右上角已经有「缓存 / 可能过期」状态章,body 不再重复一句。
-    expect(container.textContent).not.toContain('行情可能已过期');
-    expect(container.textContent).toContain('宁德时代');
-    expect(container.textContent).toContain('主力净流入');
-  });
-});
-
-describe('主力资金详情', () => {
-  it('画完整列表(价格/代码/净占比)', () => {
-    const container = mount(createElement(CapitalFlowDetail, detailProps({
-      card: cardView(CAPITAL_FLOW_ID),
-      data: ready(CAPITAL_FLOW),
-    })));
-    expect(container.querySelectorAll('[data-capital-flow-ticker]').length).toBe(8);
-    expect(container.textContent).toContain('中信证券');
-    expect(container.textContent).toContain('万科A');
-    expect(container.textContent).toContain('210.00');
-    expect(container.textContent).toContain('+9.80%');
-  });
-
-  it('行点击进标的详情,错误的详情也有重试', () => {
-    const openInstrument = vi.fn();
-    const container = mount(createElement(CapitalFlowDetail, detailProps({
-      card: cardView(CAPITAL_FLOW_ID),
-      data: ready(CAPITAL_FLOW),
-      openInstrument,
-    })));
-    click(container.querySelector('[data-capital-flow-ticker="300750"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith({ venue: 'eastmoney.sz.stock', ticker: '300750' }, undefined, '宁德时代');
-
-    const retry = vi.fn();
-    const failed = mount(createElement(CapitalFlowDetail, detailProps({
-      card: cardView(CAPITAL_FLOW_ID),
-      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
-    })));
-    expect(failed.textContent).toContain('上游不可用');
-    click(byText(failed, '重试'));
-    expect(retry).toHaveBeenCalledTimes(1);
-  });
-
-  it('详情页 header 已有状态章,body 不再画过期提示', () => {
-    const container = mount(createElement(CapitalFlowDetail, detailProps({
-      card: cardView(CAPITAL_FLOW_ID),
-      data: ready(CAPITAL_FLOW, true),
-    })));
-    expect(container.textContent).not.toContain('行情可能已过期');
-    expect(container.textContent).toContain('宁德时代');
-  });
-});
 
 /* ── 财经日历 ─────────────────────────────────────────────────────── */
 
-describe('财经日历卡', () => {
-  it('6 行：日期/时间、事件、重要度、地区与公布值/预期/前值', () => {
-    const container = mount(createElement(CalendarCard, props({
-      id: CALENDAR_ID,
-      card: cardView(CALENDAR_ID),
-      data: ready(CALENDAR),
-    })));
-    const rows = container.querySelectorAll('[data-calendar-index]');
-    expect(rows.length).toBe(6);
-    const first = rows[0] as HTMLElement;
-    // 列里画 MM-DD(全年份会把日期截断),完整日期留在 title 里。
-    expect(first.textContent).toContain('11-19');
-    expect(first.querySelector('.dsh-invest-eastmoney-calendar-tile')?.getAttribute('aria-label')).toBe('2026-11-19');
-    expect(first.textContent).toContain('09:30');
-    expect(first.textContent).toContain('中国11月LPR报价');
-    expect(first.textContent).toContain('高');
-    expect(first.textContent).toContain('中国');
-    expect(first.textContent).toContain('前值 3.10%');
-    expect(first.textContent).toContain('预期 3.10%');
-    expect(first.textContent).toContain('实际 3.10%');
-    // 没有公布值的行不编造「实际」。
-    expect((rows[1] as HTMLElement).textContent).not.toContain('实际');
-    expect((rows[2] as HTMLElement).textContent).toContain('中');
-    expect((rows[4] as HTMLElement).textContent).toContain('低');
-    // 前瞻正文只画一条;其余行留给详情。
-    expect(first.textContent).toContain('前瞻:本周关注LPR与美联储表态');
-    expect(container.textContent).not.toContain('前瞻:制造景气度');
-    // 第 7 行留给详情。
-    expect(container.textContent).not.toContain('加拿大9月零售销售');
-    // 日历不是东财的数据，卡片底部要写清来源。
-    expect(container.textContent).toContain('数据来源：华尔街见闻');
-  });
 
-  it('事件标题是原文链接,行本身仍落到整卡 open()', () => {
-    const open = vi.fn();
-    const openInstrument = vi.fn();
-    const container = mount(createElement(FrameHarness, {
-      open,
-      children: createElement(CalendarCard, props({
-        id: CALENDAR_ID,
-        card: cardView(CALENDAR_ID),
-        data: ready(CALENDAR),
-        open,
-        openInstrument,
-      })),
-    }));
-    const row = container.querySelector('[data-calendar-index="0"]');
-    expect(row?.getAttribute('data-card-interactive')).toBeNull();
-    // 标题是原文链接(链接天然命中外框让路判据),没有原文页的行不编造链接。
-    const link = row?.querySelector('.dsh-invest-eastmoney-calendar-event a');
-    expect(link?.getAttribute('href')).toBe('https://wallstreetcn.com/calendar/CN123456/overview');
-    expect(link?.getAttribute('target')).toBe('_blank');
-    expect(link?.closest(FRAME_INTERACTIVE_SELECTOR)).toBe(link);
-    expect(container.querySelector('[data-calendar-index="1"] .dsh-invest-eastmoney-calendar-event a')).toBeNull();
-
-    click(row as Element);
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(openInstrument).not.toHaveBeenCalled();
-  });
-
-  it('首行没有前瞻时,卡片画第一条有前瞻的行', () => {
-    const payload = {
-      rows: [
-        { date: '2026-11-24', event: '没有前瞻的事件', importance: 2 as const },
-        { date: '2026-11-24', time: '10:00', event: '有前瞻的事件', importance: 3 as const, foresight: '前瞻正文' },
-      ],
-    } satisfies CalendarPayload;
-    const container = mount(createElement(CalendarCard, props({
-      id: CALENDAR_ID,
-      card: cardView(CALENDAR_ID),
-      data: ready(payload),
-    })));
-    expect(container.querySelectorAll('.dsh-invest-eastmoney-calendar-foresight')).toHaveLength(1);
-    expect(container.querySelector('[data-calendar-index="1"] .dsh-invest-eastmoney-calendar-foresight')?.textContent)
-      .toBe('前瞻正文');
-  });
-
-  it('英文界面用英文标签', () => {
-    const container = mount(createElement(CalendarCard, props({
-      id: CALENDAR_ID,
-      card: cardView(CALENDAR_ID),
-      locale: 'en',
-      data: ready(CALENDAR),
-    })));
-    expect(container.textContent).toContain('Actual');
-    expect(container.textContent).toContain('Forecast');
-    expect(container.textContent).toContain('High');
-    expect(container.textContent).toContain('Source: Wallstreetcn');
-    // 地区是数据,不翻译。
-    expect(container.textContent).toContain('中国');
-  });
-
-  it('stale 时照画旧值,提示交给外框的状态章', () => {
-    const container = mount(createElement(CalendarCard, props({
-      id: CALENDAR_ID,
-      card: cardView(CALENDAR_ID),
-      data: ready(CALENDAR, true),
-    })));
-    expect(container.textContent).not.toContain('行情可能已过期');
-    expect(container.textContent).toContain('中国11月LPR报价');
-  });
-});
-
-describe('财经日历详情', () => {
-  it('画更大的事件表：fixture 的 8 行与前值/预期/实际三列', () => {
-    const container = mount(createElement(CalendarDetail, detailProps({
-      card: cardView(CALENDAR_ID),
-      data: ready(CALENDAR),
-    })));
-    const rows = container.querySelectorAll('[data-calendar-index]');
-    expect(rows.length).toBe(8);
-    expect(container.textContent).toContain('前值');
-    expect(container.textContent).toContain('预期');
-    expect(container.textContent).toContain('实际');
-    expect(container.textContent).toContain('加拿大9月零售销售');
-    expect(container.textContent).toContain('美国11月非农就业');
-    // 详情与卡片同一个链接来源。
-    expect(container.querySelector('.dsh-invest-eastmoney-calendar-event a')?.getAttribute('href'))
-      .toBe('https://wallstreetcn.com/calendar/CN123456/overview');
-    // 详情每行的前瞻都画(卡片只画首行)。
-    expect(container.textContent).toContain('前瞻:本周关注LPR与美联储表态');
-    expect(container.textContent).toContain('前瞻:制造景气度');
-    expect((rows[0] as HTMLElement).textContent).toContain('3.10%');
-    expect(container.textContent).toContain('数据来源：华尔街见闻');
-  });
-
-  it('详情最多画 20 行：与卡片订阅的 limit 一致，不假装“全部”', () => {
-    const rows = Array.from({ length: 25 }, (_, index) => ({
-      date: '2026-11-24',
-      time: '10:00',
-      event: `事件${index}`,
-      importance: 2 as const,
-      country: '中国',
-    }));
-    const container = mount(createElement(CalendarDetail, detailProps({
-      card: cardView(CALENDAR_ID),
-      data: ready({ rows } satisfies CalendarPayload),
-    })));
-    expect(container.querySelectorAll('[data-calendar-index]').length).toBe(20);
-    expect(container.textContent).not.toContain('事件24');
-  });
-
-  it('没有标的行；错误的详情也有重试', () => {
-    const open = vi.fn();
-    const openInstrument = vi.fn();
-    const ok = mount(createElement(FrameHarness, {
-      open,
-      children: createElement(CalendarDetail, detailProps({
-        card: cardView(CALENDAR_ID),
-        data: ready(CALENDAR),
-        openInstrument,
-      })),
-    }));
-    click(ok.querySelector('[data-calendar-index="0"]') as Element);
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(openInstrument).not.toHaveBeenCalled();
-
-    const retry = vi.fn();
-    const failed = mount(createElement(CalendarDetail, detailProps({
-      card: cardView(CALENDAR_ID),
-      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
-    })));
-    expect(failed.textContent).toContain('上游不可用');
-    click(byText(failed, '重试'));
-    expect(retry).toHaveBeenCalledTimes(1);
-  });
-});
 
 /* ── 并购重组 ─────────────────────────────────────────────────────── */
 
@@ -1320,11 +674,6 @@ describe('样式表', () => {
     count: 1,
     rows: [{ ticker: '301661', name: '猎奇智能', board: '深交所创业板', applyDate: '2026-11-26', issuePrice: 97.53, winRatePct: 0.0181 }],
   };
-  const HOT_RANK_FOR_STYLE = {
-    count: 1,
-    enriched: true,
-    rows: [{ ticker: '002242', name: '九阳股份', rank: 1, rankChange: 2, price: 12.3, changePct: -1.2 }],
-  };
 
   it('卡片与详情渲染出的每个 eastmoney 类都在样式表里有定义', () => {
     const classNames = new Set<string>();
@@ -1336,34 +685,6 @@ describe('样式表', () => {
         }
       }
     };
-    collect(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS) })));
-    collect(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS, true) })));
-    collect(createElement(HotStocksCard, props({ data: { status: 'loading' } })));
-    collect(createElement(HotStocksCard, props({ data: { status: 'empty' } })));
-    collect(createElement(HotStocksCard, props({
-      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry: () => {} },
-    })));
-    collect(createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS) })));
-    collect(createElement(LimitUpCard, props({ data: ready(LIMIT_UP) })));
-    collect(createElement(CapitalFlowCard, props({ data: ready(CAPITAL_FLOW) })));
-    collect(createElement(CapitalFlowCard, props({ data: ready(CAPITAL_FLOW, true) })));
-    collect(createElement(CapitalFlowCard, props({ data: { status: 'loading' } })));
-    collect(createElement(CapitalFlowCard, props({ data: { status: 'empty' } })));
-    collect(createElement(CapitalFlowCard, props({
-      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry: () => {} },
-    })));
-    collect(createElement(HotStocksDetail, detailProps({ data: ready(HOT_STOCKS) })));
-    collect(createElement(HotSectorsDetail, detailProps({ data: ready(HOT_SECTORS) })));
-    collect(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP) })));
-    collect(createElement(CapitalFlowDetail, detailProps({ data: ready(CAPITAL_FLOW) })));
-    collect(createElement(CalendarCard, props({ data: ready(CALENDAR) })));
-    collect(createElement(CalendarCard, props({ data: ready(CALENDAR, true) })));
-    collect(createElement(CalendarCard, props({ data: { status: 'loading' } })));
-    collect(createElement(CalendarCard, props({ data: { status: 'empty' } })));
-    collect(createElement(CalendarCard, props({
-      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry: () => {} },
-    })));
-    collect(createElement(CalendarDetail, detailProps({ data: ready(CALENDAR) })));
     collect(createElement(MaCard, props({ data: ready(MA) })));
     collect(createElement(MaCard, props({ data: ready(MA, true) })));
     collect(createElement(MaCard, props({ data: { status: 'loading' } })));
@@ -1383,14 +704,12 @@ describe('样式表', () => {
     collect(createElement(SignalCard, props({ id: MONITOR_ID, card: cardView(MONITOR_ID), data: ready(MONITOR_FOR_STYLE) })));
     collect(createElement(SignalCard, props({ id: ANOMALY_ID, card: cardView(ANOMALY_ID), data: ready(ANOMALY_FOR_STYLE) })));
     collect(createElement(SignalCard, props({ id: IPO_ID, card: cardView(IPO_ID), data: ready(IPO_FOR_STYLE) })));
-    collect(createElement(SignalCard, props({ id: HOT_RANK_ID, card: cardView(HOT_RANK_ID), data: ready(HOT_RANK_FOR_STYLE) })));
     collect(createElement(StRiskDetail, detailProps({ data: ready(ST_RISK_FOR_STYLE) })));
     collect(createElement(LockupDetail, detailProps({ data: ready(LOCKUP_FOR_STYLE) })));
     collect(createElement(LhbDetail, detailProps({ data: ready(LHB_FOR_STYLE) })));
     collect(createElement(SignalDetail, detailProps({ card: cardView(MONITOR_ID), data: ready(MONITOR_FOR_STYLE) })));
     collect(createElement(SignalDetail, detailProps({ card: cardView(ANOMALY_ID), data: ready(ANOMALY_FOR_STYLE) })));
     collect(createElement(SignalDetail, detailProps({ card: cardView(IPO_ID), data: ready(IPO_FOR_STYLE) })));
-    collect(createElement(SignalDetail, detailProps({ card: cardView(HOT_RANK_ID), data: ready(HOT_RANK_FOR_STYLE) })));
 
     expect(classNames.size).toBeGreaterThan(10);
     const missing = [...classNames].filter((name) => !EASTMONEY_CSS.includes(`.${name}`));
@@ -1418,7 +737,7 @@ describe('样式表', () => {
 /* ── 注册面 ───────────────────────────────────────────────────────── */
 
 describe('client 半注册', () => {
-  it('十三张卡与十二个详情按 id 注册到首页席位', () => {
+  it('八张卡与七个详情按 id 注册到首页席位', () => {
     const registered = new Map<string, string[]>();
     const slots = {
       inject(_name: string, fn: () => (() => void) | void): () => void {
@@ -1448,21 +767,19 @@ describe('client 半注册', () => {
 
     const full = (id: string) => `dsh-invest-provider-eastmoney:${id.split(':').at(-1)}`;
     expect(registered.get('dsh-invest-home.cards')).toEqual([
-      full(HOT_STOCKS_ID), full(HOT_SECTORS_ID), full(LIMIT_UP_ID),
-      full(CAPITAL_FLOW_ID), full(CALENDAR_ID), full(MA_ID), full(DATA_CENTER_CARD),
+      full(MA_ID), full(DATA_CENTER_CARD),
       full(ST_RISK_ID), full(LOCKUP_ID), full(LHB_ID), full(MONITOR_ID),
-      full(ANOMALY_ID), full(IPO_ID), full(HOT_RANK_ID),
+      full(ANOMALY_ID), full(IPO_ID),
     ]);
     expect(registered.get('dsh-invest-home.card-details')).toEqual([
-      full(HOT_STOCKS_ID), full(HOT_SECTORS_ID), full(LIMIT_UP_ID),
-      full(CAPITAL_FLOW_ID), full(CALENDAR_ID), full(MA_ID),
+      full(MA_ID),
       full(ST_RISK_ID), full(LOCKUP_ID), full(LHB_ID), full(MONITOR_ID),
-      full(ANOMALY_ID), full(IPO_ID), full(HOT_RANK_ID),
+      full(ANOMALY_ID), full(IPO_ID),
     ]);
     // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
     apply(ctx);
-    expect(registered.get('dsh-invest-home.cards')).toHaveLength(14);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(13);
+    expect(registered.get('dsh-invest-home.cards')).toHaveLength(8);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(7);
   });
 
   it('账本里已经坐着的 id 不再注册', () => {
@@ -1482,20 +799,20 @@ describe('client 半注册', () => {
       },
       entries(name: string): unknown {
         if (name !== 'dsh-invest-home.cards') return [];
-        return [{ options: { id: `dsh-invest-provider-eastmoney:${HOT_STOCKS_ID.split(':').at(-1)}` } }];
+        return [{ options: { id: 'dsh-invest-provider-eastmoney:ma' } }];
       },
     };
 
     apply({ effect: (fn) => fn(), slots });
 
     const full = (id: string) => `dsh-invest-provider-eastmoney:${id.split(':').at(-1)}`;
+    // 账本里已经坐着 ma：这一条不再注册，其余照常。
     expect(registered.get('dsh-invest-home.cards')).toEqual([
-      full(HOT_SECTORS_ID), full(LIMIT_UP_ID), full(CAPITAL_FLOW_ID),
-      full(CALENDAR_ID), full(MA_ID), full(DATA_CENTER_CARD),
+      full(DATA_CENTER_CARD),
       full(ST_RISK_ID), full(LOCKUP_ID), full(LHB_ID), full(MONITOR_ID),
-      full(ANOMALY_ID), full(IPO_ID), full(HOT_RANK_ID),
+      full(ANOMALY_ID), full(IPO_ID),
     ]);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(13);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(7);
   });
 });
 
@@ -1810,35 +1127,6 @@ describe('新股申购状态', () => {
   });
 });
 
-describe('人气榜卡', () => {
-  const HOT_RANK = {
-    count: 2,
-    enriched: true,
-    rows: [
-      { ticker: '002242', name: '九阳股份', rank: 1, rankChange: 2, price: 12.3, changePct: -1.2 },
-      { ticker: '600519', name: '贵州茅台', rank: 2, rankChange: -1, price: 1472.36, changePct: 0.23 },
-    ],
-  };
-
-  it('名次变化带符号、涨跌幅上色', () => {
-    const container = cardOf(HOT_RANK_ID, HOT_RANK);
-    const rows = container.querySelectorAll('[data-ticker]');
-    expect((rows[0] as HTMLElement).textContent).toContain('+2');
-    expect((rows[0] as HTMLElement).textContent).toContain('-1.20%');
-    expect((rows[1] as HTMLElement).textContent).toContain('-1');
-  });
-
-  it('补全失败时画代码而不是空行；点开仍能进详情', () => {
-    const openInstrument = vi.fn();
-    const container = cardOf(HOT_RANK_ID, {
-      count: 1, enriched: false, rows: [{ ticker: '002242', rank: 1 }],
-    }, openInstrument);
-    const row = container.querySelectorAll('[data-ticker]')[0] as HTMLElement;
-    expect(row.textContent).toContain('002242');
-    click(row);
-    expect(openInstrument).toHaveBeenCalledTimes(1);
-  });
-});
 
 
 it('没有 props.local 时用 card.local 分派，不看完整 id 的后缀', () => {

@@ -20,7 +20,7 @@ import type {
 } from '../shared/cards.ts';
 import type { HomeBoard } from '../shared/boards.ts';
 import { DEFAULT_HOME_BOARD } from '../shared/boards.ts';
-import { HOME_CARD_SEED } from '../shared/catalog.ts';
+import { HOME_CARD_SEED, seedOwnerOf } from '../shared/catalog.ts';
 import { CardIdError, fullCardId, isCardLocal } from '../shared/card-id.ts';
 
 /** 造注册表的选项。 */
@@ -60,13 +60,21 @@ function ownerLabelOf(owner: string, label: LocalizedText | undefined): Localize
   return label ?? { zh: owner, en: owner };
 }
 
-/** 合并 seed 与注册；返回带 owner/id 的条目。 */
-function mergeEntry(seed: HomeCardSeed | undefined, entry: HomeCardEntry): HomeCardEntry {
-  if (seed === undefined) return entry;
+/** 合并 seed 与注册；返回带 owner/id 的条目（name/description 一定有值）。 */
+function mergeEntry(seed: HomeCardSeed | undefined, entry: HomeCardEntry): MergedEntry {
+  if (seed === undefined) {
+    return {
+      ...entry,
+      name: entry.name ?? { zh: entry.local, en: entry.local },
+      description: entry.description ?? { zh: entry.local, en: entry.local },
+    };
+  }
   const dataset = mergeDataset(seed.dataset, entry.dataset);
   const source = entry.source ?? seed.source;
   return {
     ...entry,
+    name: entry.name ?? seed.name,
+    description: entry.description ?? seed.description,
     board: entry.board ?? boardOf(seed),
     ...(source === undefined ? {} : { source }),
     ...(entry.defaultOrder === undefined && seed.defaultOrder === undefined
@@ -124,6 +132,9 @@ function resolveOf(
   return undefined;
 }
 
+/** 合并后的条目：标题与说明一定有值。 */
+type MergedEntry = HomeCardEntry & { readonly name: LocalizedText; readonly description: LocalizedText };
+
 /** 一个条目的可渲染状态。 */
 interface Renderable {
   readonly entry: HomeCardEntry;
@@ -160,14 +171,14 @@ function renderableOf(
   };
 }
 
-/** 默认选中的 variant：seed.provider → default → priority → owner 升序。 */
+/** 默认选中的 variant：seed 的归属插件 → default → priority → owner 升序。 */
 function defaultVariantOf(
   seed: HomeCardSeed | undefined,
   entries: readonly HomeCardEntry[],
 ): HomeCardEntry | undefined {
   if (entries.length === 0) return undefined;
   if (seed !== undefined) {
-    const preferred = entries.find((one) => one.owner === seed.provider);
+    const preferred = entries.find((one) => one.owner === seedOwnerOf(seed));
     if (preferred !== undefined) return preferred;
   }
   const marked = entries.find((one) => one.default === true);
@@ -275,13 +286,13 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
           ? undefined
           : mergeEntry(seeded, chosenEntry);
         const displayId = chosenEntry?.id
-          ?? (seeded === undefined ? undefined : fullCardId(seeded.provider, seeded.local));
+          ?? (seeded === undefined ? undefined : fullCardId(seedOwnerOf(seeded), seeded.local));
         if (displayId === undefined) return;
         const variants: HomeCardVariant[] = renderables.map((one) => ({
           id: one.entry.id,
           owner: one.entry.owner,
           ownerLabel: ownerLabelOf(one.entry.owner, one.entry.ownerLabel),
-          name: one.entry.name,
+          name: one.entry.name ?? { zh: one.entry.local, en: one.entry.local },
           available: one.available,
         }));
         const available = chosen?.available === true;

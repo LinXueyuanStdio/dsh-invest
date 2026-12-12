@@ -17,12 +17,12 @@ import type { LayoutRow } from '../../src/shared/cards.ts';
 import { createLayoutDb, type LayoutDb } from '../../src/host/layout-db.ts';
 
 const DEFAULT_ROWS: readonly LayoutRow[] = [
-  { local: 'hot-stocks', selected: 'dsh-invest-provider-eastmoney:hot-stocks', enabled: true, span: 2 },
+  { local: 'hot-stocks', selected: 'dsh-invest-home:hot-stocks', enabled: true, span: 2 },
   { local: 'today', selected: 'dsh-invest-home:today', enabled: false, span: 1 },
 ];
 
 const OTHER_ROWS: readonly LayoutRow[] = [
-  { local: 'global', selected: 'dsh-invest-provider-tencent-finance:global', enabled: true, span: 1 },
+  { local: 'global', selected: 'dsh-invest-home:global', enabled: true, span: 1 },
 ];
 
 let dir = '';
@@ -304,7 +304,7 @@ describe('守则', () => {
     const snapshot = await reopened.read();
     expect(snapshot.cards).toEqual([{
       local: 'hot-stocks',
-      selected: 'dsh-invest-provider-eastmoney:hot-stocks',
+      selected: 'dsh-invest-home:hot-stocks',
       enabled: true,
       span: 2,
     }]);
@@ -314,6 +314,29 @@ describe('守则', () => {
     const stored = again.prepare("SELECT cards FROM home_layout WHERE board = 'discover'").get();
     again.close();
     expect(JSON.parse(String(stored?.['cards']))).toEqual(snapshot.cards);
+  });
+
+  it('收归首页的卡读取时换成新 owner；人气榜连 local 一起并进 hot', async () => {
+    const path = file('moved-card-id');
+    const first = open(path);
+    await first.write({ cards: DEFAULT_ROWS });
+    first.dispose();
+
+    const raw = new DatabaseSync(path);
+    raw.prepare("UPDATE home_layout SET cards = ? WHERE board = 'discover'")
+      .run(JSON.stringify([
+        { local: 'hot-stocks', selected: 'dsh-invest-provider-eastmoney:hot-stocks', enabled: true, span: 1 },
+        { local: 'hot-rank', selected: 'dsh-invest-provider-eastmoney:hot-rank', enabled: true, span: 1 },
+        { local: 'ma', selected: 'dsh-invest-provider-eastmoney:ma', enabled: true, span: 2 },
+      ]));
+    raw.close();
+
+    const snapshot = await open(path).read();
+    expect(snapshot.cards).toEqual([
+      { local: 'hot-stocks', selected: 'dsh-invest-home:hot-stocks', enabled: true, span: 1 },
+      { local: 'hot', selected: 'dsh-invest-home:hot', enabled: true, span: 1 },
+      { local: 'ma', selected: 'dsh-invest-provider-eastmoney:ma', enabled: true, span: 2 },
+    ]);
   });
 
   it('成功写与 reset 后才通知订阅者,listener 抛错被隔离,退订生效', async () => {

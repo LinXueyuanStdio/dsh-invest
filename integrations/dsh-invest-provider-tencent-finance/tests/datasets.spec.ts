@@ -19,7 +19,6 @@ import {
   quoteUrl,
   resolveMarketStatus,
   createTencentQuoteFacet,
-  tencentCardRegistrations,
   tencentDatasets,
   turnoverUrl,
 } from '../src/host/datasets.ts';
@@ -501,27 +500,6 @@ describe('声明', () => {
     expect(spec?.description).toContain('30');
   });
 
-  it('卡片元数据沿用 seed 的 id/跨度/target，dataset 可改指向', () => {
-    const [turnover, global] = tencentCardRegistrations();
-    expect(turnover).toEqual({
-      local: 'turnover',
-      name: { zh: '成交趋势', en: 'Turnover trend' },
-      description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
-      defaultSpan: 1,
-      dataset: { id: TURNOVER_DATASET, scene: 'home:turnover', params: { limit: 30 } },
-      target: { kind: 'detail' },
-    });
-    expect(global).toEqual({
-      local: 'global',
-      name: { zh: '全球机会', en: 'Global opportunities' },
-      description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
-      defaultSpan: 1,
-      // 数据来自新浪，不是腾讯；seed 的 { limit: 20 } 不适用（sina:global 不收任何参数）。
-      dataset: { id: SINA_GLOBAL_DATASET, scene: 'market:global' },
-      target: { kind: 'detail' },
-    });
-    expect(global?.dataset?.params).toBeUndefined();
-  });
 });
 
 describe('turnoverUrl', () => {

@@ -12,13 +12,7 @@ import { createElement, type ReactElement } from 'react';
 import type { HomeCardProps } from '../../../shared/cards.ts';
 import { CardErrorState, CardLoadingState } from '../card-state.tsx';
 import { parseHot, pctOf, type HotRow } from '../hot-rows.ts';
-import { DICT_EN } from '../../i18nEn.ts';
-import { DICT_ZH, type DictKey } from '../../i18nZh.ts';
-
-/** 这一页的字典(卡片 body 归首页,直接取本地字典,不依赖宿主语言服务)。 */
-function dictOf(locale: string | undefined): Readonly<Record<DictKey, string>> {
-  return locale !== undefined && locale.toLowerCase().startsWith('en') ? DICT_EN : DICT_ZH;
-}
+import { translator } from './translate.ts';
 
 /** 一行榜单。 */
 function RankRow(props: { readonly row: HotRow; readonly onOpen?: () => void }): ReactElement {
@@ -61,12 +55,12 @@ function RankRow(props: { readonly row: HotRow; readonly onOpen?: () => void }):
  * @returns 榜单;解析不出行时给空态。
  */
 export function HotRankCard(props: HomeCardProps): ReactElement {
-  const dict = dictOf(props.locale);
+  const dict = translator(props.locale);
   if (props.data.status === 'loading') return createElement(CardLoadingState, { locale: props.locale });
   if (props.data.status === 'error') return createElement(CardErrorState, { data: props.data, locale: props.locale });
   const rows = props.data.status === 'ready' ? parseHot(props.data.value) : [];
   if (rows.length === 0) {
-    return createElement('p', { className: 'dsh-invest-home-hotrank-state' }, dict['card.empty']);
+    return createElement('p', { className: 'dsh-invest-home-hotrank-state' }, dict('card.empty'));
   }
   const openInstrument = props.openInstrument;
   return createElement('div', null,

@@ -19,6 +19,29 @@ export const LEGACY_CARD_OWNERS: Readonly<Record<string, string>> = Object.freez
   'dsh-invest-home': 'dsh-invest-home',
 });
 
+/**
+ * 收归首页后换了归属（以及个别换了 local）的卡。
+ *
+ * 布局行存的是 `local` + `selected`，所以只有 `selected` 会悬空；「人气榜」那一张
+ * 连 local 都并进了 `hot`，两处都要改。键是旧完整 id，值是新的 owner/local。
+ * 只做一次读取期迁移，不注册旧 id。
+ */
+export const MOVED_CARD_IDS: Readonly<Record<string, LegacyCardId>> = Object.freeze({
+  'dsh-invest-provider-eastmoney:hot-stocks': { owner: 'dsh-invest-home', local: 'hot-stocks', id: 'dsh-invest-home:hot-stocks' },
+  'dsh-invest-provider-eastmoney:hot-sectors': { owner: 'dsh-invest-home', local: 'hot-sectors', id: 'dsh-invest-home:hot-sectors' },
+  'dsh-invest-provider-eastmoney:limit-up': { owner: 'dsh-invest-home', local: 'limit-up', id: 'dsh-invest-home:limit-up' },
+  'dsh-invest-provider-eastmoney:capital-flow': { owner: 'dsh-invest-home', local: 'capital-flow', id: 'dsh-invest-home:capital-flow' },
+  'dsh-invest-provider-eastmoney:calendar': { owner: 'dsh-invest-home', local: 'calendar', id: 'dsh-invest-home:calendar' },
+  'dsh-invest-provider-eastmoney:hot-rank': { owner: 'dsh-invest-home', local: 'hot', id: 'dsh-invest-home:hot' },
+  'dsh-invest-provider-tencent-finance:turnover': { owner: 'dsh-invest-home', local: 'turnover', id: 'dsh-invest-home:turnover' },
+  'dsh-invest-provider-tencent-finance:global': { owner: 'dsh-invest-home', local: 'global', id: 'dsh-invest-home:global' },
+});
+
+/** 旧 local → 新 local：只有合并进 `hot` 的人气榜这一张。 */
+export const MOVED_CARD_LOCALS: Readonly<Record<string, string>> = Object.freeze({
+  'hot-rank': 'hot',
+});
+
 /** 卡 id 拼装/校验失败。 */
 export class CardIdError extends Error {
   readonly code: 'bad-card-owner' | 'bad-card-local';
@@ -101,6 +124,8 @@ export interface LegacyCardId {
  * @returns 迁移结果；形状不合法时 undefined。
  */
 export function migrateLegacyCardId(value: string): LegacyCardId | undefined {
+  const moved = MOVED_CARD_IDS[value];
+  if (moved !== undefined) return moved;
   const at = value.indexOf(':');
   if (at <= 0 || at === value.length - 1) return undefined;
   const prefix = value.slice(0, at);
@@ -108,8 +133,22 @@ export function migrateLegacyCardId(value: string): LegacyCardId | undefined {
   if (!isCardLocal(local)) return undefined;
   const owner = LEGACY_CARD_OWNERS[prefix] ?? prefix;
   try {
-    return { owner, local, id: fullCardId(owner, local) };
+    const id = fullCardId(owner, local);
+    // 旧前缀先把 owner 换全，再看这一张是不是已经收归首页。
+    return MOVED_CARD_IDS[id] ?? { owner, local, id };
   } catch {
     return undefined;
   }
+}
+
+/**
+ * 布局行的 local 迁移。
+ *
+ * 「人气榜」那张合并进 `hot` 之后，旧行不能只改 `selected` —— local 还是 `hot-rank`
+ * 的话目录里根本没有这一行，界面会把它当残留占位。
+ * @param local - 库里存的 local。
+ * @returns 迁移后的 local；不需要迁移时原样返回。
+ */
+export function migrateCardLocal(local: string): string {
+  return MOVED_CARD_LOCALS[local] ?? local;
 }

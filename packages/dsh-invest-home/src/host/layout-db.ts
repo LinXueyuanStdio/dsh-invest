@@ -25,7 +25,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { HomeBoard } from '../shared/boards.ts';
 import { DEFAULT_HOME_BOARD } from '../shared/boards.ts';
 import type { LayoutRow } from '../shared/cards.ts';
-import { migrateLegacyCardId } from '../shared/card-id.ts';
+import { migrateCardLocal, migrateLegacyCardId } from '../shared/card-id.ts';
 
 /** 一次布局快照。`persisted` 只在 DB 里真有那一行时为真。 */
 export interface LayoutDbSnapshot {
@@ -139,14 +139,18 @@ function rowOf(value: unknown, index: number): { row: LayoutRow; migrated: boole
   if (typeof enabled !== 'boolean') throw new Error(`cards[${index}].enabled 不是布尔`);
   if (span !== 1 && span !== 2) throw new Error(`cards[${index}].span 不是 1/2`);
   if (typeof local === 'string' && local !== '') {
+    const movedSelected = typeof selected === 'string' && selected !== '' ? migrateLegacyCardId(selected) : undefined;
+    const nextLocal = movedSelected?.local ?? migrateCardLocal(local);
+    const nextSelected = movedSelected?.id ?? (typeof selected === 'string' && selected !== '' ? selected : undefined);
+    const migrated = nextLocal !== local || nextSelected !== selected;
     return {
       row: {
-        local,
-        ...(typeof selected === 'string' && selected !== '' ? { selected } : {}),
+        local: nextLocal,
+        ...(nextSelected === undefined ? {} : { selected: nextSelected }),
         enabled,
         span,
       },
-      migrated: false,
+      migrated,
     };
   }
   if (typeof id !== 'string' || id === '') throw new Error(`cards[${index}].local 不是非空字符串`);
