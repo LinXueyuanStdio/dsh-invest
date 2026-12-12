@@ -31,7 +31,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
-import { registerIcon, registerWidgetAction, type WidgetContext } from '@luxalgo/vela/plugin';
+import { registerIcon, registerWidgetAction, widgetActions, type WidgetContext } from '@luxalgo/vela/plugin';
 import { describeError } from '../../shared/errors.ts';
 import { venueClockOf, venueStreamChannelsOf, venueTimeframesOf } from '../chart/venue-timeframes.ts';
 import { setIntradayContext, setIntradaySupport } from '../chart/intraday-entry.ts';
@@ -50,6 +50,8 @@ import { createNativeIndicatorsApi, type NativeChartLike } from '../chart/indica
 import { nativeInputsOf } from '../chart/native-detail.ts';
 import { createChartDialog } from '../chart/chart-dialog.ts';
 import { hasChartPicker, openChartPicker, subscribeContributions } from '../chart/contributions/registry.ts';
+import { domIdOf } from '../../shared/chart-contributions/ids.ts';
+import { rememberSurfaceApi, surfaceApiOf } from '../chart/surface-api.ts';
 import type { ChartApi } from '../../shared/chart-contributions/types.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
@@ -67,7 +69,6 @@ const DETAIL_BARS_MAX = 20_000;
 
 /** 每张详情图一个独立的 settings action id,避免全局 context 落到别的图。 */
 let detailSettingsSequence = 0;
-let detailIndicatorSequence = 0;
 
 /** 一张详情图的小端口；测试用一个只记录参数的替身。 */
 export interface DetailChartHandle {
@@ -350,6 +351,27 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   const venue = options.venue ?? '';
   if (venue === '') throw new Error(`详情图缺少 venue:${options.symbol}`);
   const pausable = chartProviderOf(venue, options.market, (status, message) => { report(status, message); });
+  let detailApiForAction: ChartApi | undefined;
+  let disposeEarlyAction: (() => void) | undefined;
+  const pickerActionId = domIdOf('dsh-invest-indicator:picker');
+  {
+    if (hasChartPicker() && !widgetActions('topbar').some((action) => (action as { id?: unknown }).id === pickerActionId)) {
+      registerIcon('dsh-detail-indicators', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 17l4-5 3 2 5-7 6 4"/></svg>');
+      disposeEarlyAction = registerWidgetAction({
+        id: pickerActionId,
+        target: 'topbar',
+        label: copy(options.locale ?? 'en', '指标', 'Indicators'),
+        icon: 'dsh-detail-indicators',
+        align: 'left',
+        order: 20,
+        mobile: 'bar',
+        run: (ctx: unknown) => {
+          const api = surfaceApiOf(ctx) ?? detailApiForAction;
+          if (api !== undefined) openChartPicker(api);
+        },
+      });
+    }
+  }
   /*
    * VelaWorkspace 才是图表 tab 的完整壳:多 cell 内核、topbar、画线、回放、
    * 撤销/重做、警报、截图都在它这一侧。详情页只取**单 cell** 内核,把顶部
@@ -366,7 +388,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
      * undo-redo/alerts/screenshot 都是 Vela 自带,保留。
      */
     topbar: {
-      left: ['timeframes', 'dsh-invest.intraday', 'style', 'indicators', 'undo-redo'],
+      left: ['timeframes', 'dsh-invest.intraday', 'style', pickerActionId, 'undo-redo'],
       right: ['alerts', 'screenshot', drawToolsActionId, settingsActionId],
     },
     statusline: false,
@@ -391,9 +413,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
   });
   const chart = workspace.chart;
   /*
-   * 详情图只接一个指标选择器：动作和 / 键都指向这张图自己的 native 端口。
-   * 这里不装通用贡献安装器，因为 Vela 的 contribution action 是全局描述符，
-   * 详情图再注册一次会覆盖图表页的 opener；详情用独立 action id。
+   * 详情图只接一个指标选择器：动作 id 与图表页相同，topbar 组合显式列出这个 id。
+   * 动作执行时用 surface-api 按 ctx 解析到这张图的 ChartApi。
    */
   const detailDialog = createChartDialog({
     begin: () => {
@@ -435,40 +456,28 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     instrument: () => ({ venue, ticker: options.ticker ?? '', ...(options.market === undefined ? {} : { market: options.market }) }),
     setInstrument: () => {},
   });
-  const indicatorSequence = (detailIndicatorSequence += 1);
-  let disposeDetailPicker: (() => void) | undefined;
+  detailApiForAction = detailApi;
+  const disposeChartSurface = rememberSurfaceApi(chart, detailApi);
+  const disposeContextSurface = rememberSurfaceApi(workspace.context(), detailApi);
+  const disposeSurface = () => { disposeContextSurface(); disposeChartSurface(); };
+  setTimeout(() => { try { workspace.refreshActions(); } catch { /* 已销毁 */ } }, 0);
   let disposeDetailKey: (() => void) | undefined;
   let detailPickerSeated = false;
   const syncDetailPicker = (): void => {
     const wanted = hasChartPicker();
     if (wanted === detailPickerSeated) return;
     if (wanted) {
-      registerIcon('dsh-detail-indicators', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 17l4-5 3 2 5-7 6 4"/></svg>');
-      disposeDetailPicker = registerWidgetAction({
-        id: `dsh-invest.detail-indicator-picker-${indicatorSequence}`,
-        target: 'topbar',
-        label: copy(options.locale ?? 'en', '指标', 'Indicators'),
-        icon: 'dsh-detail-indicators',
-        align: 'left',
-        order: 20,
-        mobile: 'bar',
-        run: () => { openChartPicker(detailApi); },
-      });
       disposeDetailKey = typeof workspace.keymap.register === 'function'
         ? workspace.keymap.register({
-          id: `dsh-invest.detail-indicator-picker-key-${indicatorSequence}`,
+          id: 'dsh-invest-indicator:picker-key',
           label: copy(options.locale ?? 'en', '指标', 'Indicators'),
           keys: '/',
           run: () => { openChartPicker(detailApi); },
         })
         : () => {};
-      try { workspace.context().topbar.setVisible('indicators', false); } catch { /* 旧 workspace */ }
     } else {
-      disposeDetailPicker?.();
-      disposeDetailPicker = undefined;
       disposeDetailKey?.();
       disposeDetailKey = undefined;
-      try { workspace.context().topbar.setVisible('indicators', true); } catch { /* 旧 workspace */ }
     }
     detailPickerSeated = wanted;
   };
@@ -648,7 +657,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       offViewport?.();
       for (const type of touchedEvents) container.removeEventListener(type, markTouched, true);
       unsubscribeDetailPicker();
-      disposeDetailPicker?.();
+      disposeEarlyAction?.();
+      disposeSurface();
       disposeDetailKey?.();
       disposeSettings();
       disposeDrawTools();

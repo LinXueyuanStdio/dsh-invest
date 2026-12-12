@@ -102,6 +102,7 @@ import type { ChartApi, ContributionBar, ContributionPointer, SymbolSearchContex
 import { createMarksApi } from './contributions/marks.ts';
 import { createNativeIndicatorsApi, type NativeChartLike } from './indicators-port.ts';
 import { nativeInputsOf } from './native-detail.ts';
+import { surfaceApiOf } from './surface-api.ts';
 import { createChartDialog } from './chart-dialog.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
@@ -1508,6 +1509,8 @@ export function createVelaController(
         });
       }
       const buildApi = (id: string, ctx: unknown, header?: Parameters<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>>[2]): ReturnType<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>> => {
+        const surface = surfaceApiOf(ctx);
+        if (surface !== undefined) return surface as ReturnType<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>>;
         const candidate = ctx as { symbol?: unknown } | undefined;
         /*
          * keymap 与 cell 作用域的状态回调拿到的 ctx 都不是 `WidgetContext`（一个没有
