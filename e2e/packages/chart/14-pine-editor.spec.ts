@@ -55,41 +55,56 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panelHandle).toBeVisible({ timeout: 20_000 });
 
     const panelBefore = await panel.boundingBox();
-    const title = panel.locator('.vela-panel-title');
-    const titleBox = await title.boundingBox();
+    const handleBox = await panelHandle.boundingBox();
     expect(panelBefore).not.toBeNull();
-    expect(titleBox).not.toBeNull();
-    await page.mouse.move(titleBox!.x + titleBox!.width / 2, titleBox!.y + titleBox!.height / 2);
+    expect(handleBox).not.toBeNull();
+    await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + 3);
     await page.mouse.down();
-    await page.mouse.move(titleBox!.x + titleBox!.width / 2, titleBox!.y + titleBox!.height / 2 - 70, { steps: 6 });
+    await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y - 70, { steps: 6 });
     await page.mouse.up();
     await expect.poll(async () => (await panel.boundingBox())?.height ?? 0)
       .toBeGreaterThan(panelBefore!.height + 30);
 
+    const header = panel.locator('.vela-panel-header');
+    await expect(panel.locator('.vela-panel-title')).toBeHidden();
+    await expect(header.getByTestId('pine-tabs')).toHaveCount(1);
+    await expect(header.getByTestId('pine-run-top')).toHaveCount(1);
     const runBox = await panel.getByTestId('pine-run-top').boundingBox();
+    const maxBox = await panel.locator('.vela-panel-max').boundingBox();
     const panelBox = await panel.boundingBox();
     expect(runBox).not.toBeNull();
+    expect(maxBox).not.toBeNull();
     expect(panelBox).not.toBeNull();
     expect(panelBox!.x + panelBox!.width - (runBox!.x + runBox!.width)).toBeGreaterThanOrEqual(4);
+    const runToMax = maxBox!.x - (runBox!.x + runBox!.width);
+    expect(runToMax).toBeGreaterThanOrEqual(0);
+    expect(runToMax).toBeLessThan(12);
 
     const tabStyles = await page.evaluate(() => {
       const tab = document.querySelector('.dsh-invest-pine-tab.is-active');
       const editor = document.querySelector('.dsh-invest-pine-editor');
       const bar = document.querySelector('.dsh-invest-pine-tabs');
-      if (tab === null || editor === null || bar === null) return null;
+      const header = document.querySelector('.dsh-invest-pine-panel-header');
+      const drawerHead = document.querySelector('.dsh-invest-pine-drawer-head');
+      if (tab === null || editor === null || bar === null || header === null || drawerHead === null) return null;
       const tabStyle = getComputedStyle(tab);
       return {
         tabBg: tabStyle.backgroundColor,
         editorBg: getComputedStyle(editor).backgroundColor,
+        headerBg: getComputedStyle(header).backgroundColor,
+        tabsBg: getComputedStyle(bar).backgroundColor,
+        drawerHeadBg: getComputedStyle(drawerHead).backgroundColor,
         borderTop: tabStyle.borderTopWidth,
         borderBottom: tabStyle.borderBottomWidth,
-        barShadow: getComputedStyle(bar).boxShadow,
+        headerShadow: getComputedStyle(header).boxShadow,
       };
     });
     expect(tabStyles?.tabBg).toBe(tabStyles?.editorBg);
+    expect(tabStyles?.tabsBg).toBe(tabStyles?.headerBg);
+    expect(tabStyles?.drawerHeadBg).toBe(tabStyles?.headerBg);
     expect(tabStyles?.borderTop).toBe('1px');
     expect(tabStyles?.borderBottom).toBe('0px');
-    expect(tabStyles?.barShadow).toContain('inset');
+    expect(tabStyles?.headerShadow).toContain('inset');
     await page.screenshot({ path: testInfo.outputPath('pine-panel-collapsed.png'), fullPage: true });
 
     const storedPanel = await page.evaluate(() => Object.entries(localStorage)

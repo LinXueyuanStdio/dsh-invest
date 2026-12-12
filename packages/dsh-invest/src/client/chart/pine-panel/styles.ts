@@ -5,6 +5,19 @@
  */
 
 export const PINE_PANEL_CSS = `
+.dsh-invest-pine-panel {
+  --dsh-pine-bg: var(--dsw-alias-bg-base, #fff);
+  --dsh-pine-bg-2: var(--dsw-alias-bg-layer-2, #f7f8fa);
+  --dsh-pine-ink: var(--dsw-alias-label-primary, #1b1f24);
+  --dsh-pine-ink-2: var(--dsw-alias-label-secondary, #5b6470);
+  --dsh-pine-muted: var(--dsw-alias-label-tertiary, #8a919b);
+  --dsh-pine-line: var(--dsw-alias-border-l1, #e3e6ea);
+  --dsh-pine-line-2: var(--dsw-alias-border-l2, #cdd3da);
+  --dsh-pine-accent: #2962ff;
+  --dsh-pine-up: var(--dsw-alias-state-success-primary, #089981);
+  --dsh-pine-down: var(--dsw-alias-state-error-primary, #f23645);
+  --dsh-pine-warn: var(--dsw-alias-state-warn-primary, #b26a00);
+}
 .dsh-invest-pine-root {
   --dsh-pine-bg: var(--dsw-alias-bg-base, #fff);
   --dsh-pine-bg-2: var(--dsw-alias-bg-layer-2, #f7f8fa);
@@ -36,7 +49,7 @@ export const PINE_PANEL_CSS = `
   flex: none;
   height: 40px;
   padding: 4px 6px 0;
-  background: color-mix(in srgb, var(--dsh-pine-ink) 6%, var(--dsh-pine-bg));
+  background: var(--dsh-pine-bg);
   box-shadow: inset 0 -1px 0 var(--dsh-pine-line);
   min-width: 0;
 }
@@ -174,7 +187,31 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-status .warn { color: var(--dsh-pine-warn); }
 
 /* 底部抽屉模式下 Vela 把整块面板固定成 50% 高;顶边与标题栏都可拖动改高度。 */
-.dsh-invest-pine-panel-header { cursor: row-resize; touch-action: none; user-select: none; }
+.dsh-invest-pine-panel .dsh-invest-pine-panel-header {
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  gap: 0;
+  background: var(--dsh-pine-bg);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--dsh-pine-line);
+  user-select: none;
+}
+.dsh-invest-pine-panel-header .vela-panel-title { display: none; }
+.dsh-invest-pine-panel-header .vela-panel-header-slot {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  gap: 0;
+}
+.dsh-invest-pine-panel-header .dsh-invest-pine-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 4px 0 0 4px;
+  background: var(--dsh-pine-bg);
+  box-shadow: none;
+}
 .dsh-invest-pine-panel-header button { cursor: pointer; }
 .dsh-invest-pine-panel-resizer {
   all: unset;
@@ -244,7 +281,7 @@ export const PINE_PANEL_CSS = `
   height: 36px;
   padding: 4px 5px 0;
   border-top: 1px solid var(--dsh-pine-line);
-  background: color-mix(in srgb, var(--dsh-pine-ink) 6%, var(--dsh-pine-bg));
+  background: var(--dsh-pine-bg);
   box-shadow: inset 0 -1px 0 var(--dsh-pine-line);
   min-width: 0;
 }
