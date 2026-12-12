@@ -3173,7 +3173,7 @@ const CSS = `
   background: transparent;
   border: 0;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -3181,11 +3181,16 @@ const CSS = `
   color: var(--wl-text, #e8e8e8);
 }
 
+/*
+ * 编辑器自己起一套字号:卡片从宿主继承 16px,而表单刻度是 12/13 —— 不写这一行,
+ * 动作按钮会按 16px 画,比旁边的输入框和标签都大。
+ */
 .dsh-invest-watchlist-ai-editor {
   display: flex;
   flex-direction: column;
   gap: 14px;
   padding-bottom: 8px;
+  font-size: 13px;
 }
 
 .dsh-invest-watchlist-ai-editor-head {
@@ -3214,22 +3219,38 @@ const CSS = `
 .dsh-invest-watchlist-ai-field > span {
   color: var(--wl-text-soft, #9aa0a6);
   font-size: 12px;
+  line-height: 1.5;
 }
 
+/*
+ * box-sizing 必须写:宽度 100% 已经在网格列里,再叠一层 padding 与边框就是 20px
+ * 的横向溢出 —— 宽屏跑到卡片的右内边距上、窄屏直接顶出卡片被裁掉。
+ */
 .dsh-invest-watchlist-ai-field input:not([type='checkbox']),
 .dsh-invest-watchlist-ai-field textarea {
+  box-sizing: border-box;
   width: 100%;
-  padding: 7px 9px;
+  padding: 7px 10px;
   color: var(--wl-text, #e8e8e8);
   background: var(--wl-surface, #171717);
   border: 1px solid var(--wl-border, #2a2a2a);
-  border-radius: 7px;
+  border-radius: 8px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .dsh-invest-watchlist-ai-field textarea {
+  min-height: 76px;
+  line-height: 1.6;
   resize: vertical;
+}
+
+.dsh-invest-watchlist-ai-field input:focus-visible,
+.dsh-invest-watchlist-ai-field textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--wl-accent, #4d6bfe) 55%, transparent);
+  outline-offset: -1px;
+  border-color: var(--wl-accent, #4d6bfe);
 }
 
 .dsh-invest-watchlist-ai-field.is-toggle input[type='checkbox'] {
@@ -3237,10 +3258,6 @@ const CSS = `
   width: 16px;
   height: 16px;
   accent-color: var(--wl-accent, #4d6bfe);
-}
-
-.dsh-invest-watchlist-ai-field.is-name input {
-  font-size: 14px;
 }
 
 .dsh-invest-watchlist-ai-segment {
@@ -3252,16 +3269,18 @@ const CSS = `
   border-radius: 8px;
 }
 
+/* flex-basis 为 0 才是等分:按文字长度分时,短的「整组」会分到更宽的一半。 */
 .dsh-invest-watchlist-ai-segment button {
-  flex: 1 1 auto;
-  min-height: 28px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 30px;
   padding: 4px 10px;
   color: var(--wl-text-soft, #9aa0a6);
   background: transparent;
   border: 0;
   border-radius: 6px;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -3269,7 +3288,7 @@ const CSS = `
   color: var(--wl-text, #e8e8e8);
   background: var(--wl-surface, #171717);
   box-shadow: 0 0 0 1px var(--wl-border, #2a2a2a);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dsh-invest-watchlist-ai-metric {
@@ -3290,21 +3309,20 @@ const CSS = `
 .dsh-invest-watchlist-ai-metric-head h5 {
   margin: 0;
   color: var(--wl-text-soft, #9aa0a6);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
 .dsh-invest-watchlist-ai-add {
   align-self: flex-start;
-  padding: 6px 10px;
+  padding: 7px 12px;
   color: var(--wl-accent, #4d6bfe);
   background: transparent;
   border: 1px dashed var(--wl-border, #2a2a2a);
   border-radius: 8px;
   font: inherit;
-  font-size: 12px;
   cursor: pointer;
 }
 
@@ -3316,7 +3334,17 @@ const CSS = `
 .dsh-invest-watchlist-ai-editor-status {
   margin: 0;
   color: var(--wl-text-mute, #8a8f98);
-  font-size: 11.5px;
+  font-size: 12px;
+}
+
+/* 模型下拉与输入框同一档高度与字号,一行里不会一高一矮。 */
+.dsh-invest-watchlist-ai-field .dsh-invest-watchlist-dynamic-select {
+  height: 34px;
+  font-size: 13px;
+}
+
+.dsh-invest-watchlist-ai-editor .dsh-invest-watchlist-button {
+  padding: 6px 12px;
 }
 
 .dsh-invest-watchlist-ai-confirm {
@@ -3361,7 +3389,7 @@ const CSS = `
   gap: 6px;
   margin: 0;
   color: var(--wl-text-mute, #8a8f98);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .dsh-invest-watchlist-ai-refresh-all {
@@ -3410,6 +3438,34 @@ const CSS = `
 
   .dsh-invest-watchlist-ai-editor-actions > div {
     justify-content: flex-end;
+  }
+}
+
+/*
+ * 设置弹层不经过面板根,拿不到上面那段的触屏档:AI 编辑器的输入框要在这里
+ * 单独抬到 16px,否则 iOS 聚焦时放大整页。点按目标同样按手指抬高。
+ */
+@media (pointer: coarse) {
+  .dsh-invest-watchlist-ai-editor input:not([type='checkbox']) {
+    min-height: 40px;
+  }
+
+  .dsh-invest-watchlist-ai-editor input:not([type='checkbox']),
+  .dsh-invest-watchlist-ai-editor textarea {
+    font-size: 16px;
+  }
+
+  .dsh-invest-watchlist-ai-editor .dsh-invest-watchlist-dynamic-select {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .dsh-invest-watchlist-ai-segment button {
+    min-height: 36px;
+  }
+
+  .dsh-invest-watchlist-ai-editor .dsh-invest-watchlist-button {
+    min-height: 40px;
   }
 }
 `;

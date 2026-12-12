@@ -31,7 +31,7 @@ describe('样式表', () => {
   });
 
   it('触屏档:点按目标 40px、搜索 16px、工具栏换行、菜单与行高一起抬上去', () => {
-    const coarse = WATCHLIST_CSS.slice(WATCHLIST_CSS.lastIndexOf('@media (pointer: coarse)'));
+    const coarse = WATCHLIST_CSS.slice(WATCHLIST_CSS.indexOf('@media (pointer: coarse)'));
     // 40px 的按钮一排在 320px 面板里放不下:不让换行就会把右侧控件裁掉。
     expect(coarse).toMatch(/\.dsh-invest-watchlist-toolbar \{[^}]*flex-wrap: wrap/);
     expect(coarse).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*width: 40px/);
@@ -43,6 +43,10 @@ describe('样式表', () => {
     // 行菜单是宿主的 Menu(行高 34px),触屏上补到 40px。
     expect(coarse).toMatch(/\.dsh-invest-watchlist-rowmenu \[role='menuitem'\] \{[^}]*min-height: 40px/);
     expect(coarse).toMatch(/\.dsh-invest-watchlist-groupmenu \[role='menuitem'\] \{\s*min-height: 40px;/);
+    // 设置弹层是 portal 到 body 的,拿不到工具栏那段:AI 编辑器自己有触屏档。
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-ai-editor input:not\(\[type='checkbox'\]\) \{\s*min-height: 40px;/);
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-ai-editor textarea \{\s*font-size: 16px;/);
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-ai-editor \.dsh-invest-watchlist-button \{\s*min-height: 40px;/);
   });
 
   it('分组 tablist 比工具栏高一档,组名有截断上限', () => {

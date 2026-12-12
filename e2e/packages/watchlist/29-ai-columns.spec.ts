@@ -160,6 +160,12 @@ async function openSettings(page: Page): Promise<Locator> {
     await page.getByTestId('table-settings-button').last().click();
     await expect(dialog).toBeVisible({ timeout: 15_000 });
   }
+  // 宿主 Modal 的入场动画没跑完时截图,拿到的是半透明卡片。
+  await dialog.evaluate(async (element) => {
+    const card = element.parentElement;
+    if (card === null) return;
+    await Promise.all(card.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+  });
   return dialog;
 }
 
@@ -189,6 +195,26 @@ async function clickAiSort(page: Page, columnIndex: number): Promise<void> {
   const widthBefore = layout.columns.slice(0, columnIndex).reduce((sum, column) => sum + column.width, 0);
   const width = layout.columns[columnIndex]?.width ?? 120;
   await page.mouse.click(box.x + widthBefore + width - 37, box.y + 16);
+}
+
+/**
+ * 编辑器里的每个控件都必须落在自己的字段列里:输入框曾是 content-box,
+ * 「宽 100% + 内边距」多出 20px,窄屏直接顶出卡片被裁掉。
+ */
+async function expectAiFieldsFit(settings: Locator): Promise<void> {
+  const overflow = await settings.getByTestId('settings-pane-ai-editor').evaluate((pane) => {
+    const results: Array<{ control: string; beyond: number }> = [];
+    for (const field of pane.querySelectorAll('.dsh-invest-watchlist-ai-field')) {
+      const control = field.querySelector<HTMLElement>(
+        "input:not([type='checkbox']), textarea, .dsh-invest-watchlist-dynamic-select",
+      );
+      if (control === null) continue;
+      const beyond = control.getBoundingClientRect().right - field.getBoundingClientRect().right;
+      if (beyond > 0.5) results.push({ control: control.className, beyond });
+    }
+    return results;
+  });
+  expect(overflow).toEqual([]);
 }
 
 /** 文档里当前的排序(落盘的那一份)。 */
@@ -272,6 +298,7 @@ test.describe('US-29 自选 AI 列', () => {
     await settings.getByTestId('ai-metric-label-0').fill('事件');
     await settings.getByTestId('ai-metric-prompt-0').fill('最近有无事件');
     await settings.getByTestId('ai-metric-kind-text-0').click();
+    await expectAiFieldsFit(settings);
     await settings.screenshot({ path: `${SHOTS}/29-ai-columns-editor.png` });
     await expect(settings.getByTestId('ai-save')).toBeEnabled();
     await settings.getByTestId('ai-save').click();
@@ -282,6 +309,9 @@ test.describe('US-29 自选 AI 列', () => {
     settings = await openSettings(page);
     const row = settings.locator('.dsh-invest-watchlist-settings-column').filter({ hasText: '事件日历' });
     await row.locator('[data-testid^="settings-ai-edit-"]').last().click();
+    await expect(settings.getByTestId('ai-column-editor')).toBeVisible();
+    await expectAiFieldsFit(settings);
+    await settings.screenshot({ path: `${SHOTS}/29-ai-columns-edit.png` });
     await settings.getByTestId('ai-delete').click();
     await settings.getByTestId('ai-delete-confirm').click();
     await expect(settings.getByTestId('ai-column-editor')).toBeHidden({ timeout: 10_000 });
@@ -321,6 +351,7 @@ test.describe('US-29 自选 AI 列', () => {
     const settings = await openSettings(page);
     await settings.getByTestId('settings-new-ai').click();
     await expect(settings.getByTestId('settings-pane-ai-editor')).toBeVisible();
+    await expectAiFieldsFit(settings);
     const width = await settings.getByTestId('ai-column-name').evaluate((element) => element.getBoundingClientRect().width);
     expect(width).toBeGreaterThan(80);
     await settings.screenshot({ path: `${SHOTS}/29-ai-columns-390.png` });

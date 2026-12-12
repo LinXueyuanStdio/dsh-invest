@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- **AI 列编辑器的输入框不再溢出**：输入框与文本域改成 `box-sizing: border-box`，宽屏不再挤进卡片右内边距、窄屏不再顶出卡片；表单字号统一到 12/13px 一档，动作按钮不再继承宿主的 16px，提示词输入框加大行距与最小高度，分段按钮等分；触屏档输入框抬到 16px，iOS 聚焦不再放大整页。
 - **`watchlist.ai_columns.values` 分页**：默认 20 行，返回 `total`/`offset`/`limit`/`hasMore`，
   大分组不再一次把值全塞进上下文。
 - **`watchlist.list` 改成渐进披露**：默认只回分组摘要与计数（`revision`、每组
