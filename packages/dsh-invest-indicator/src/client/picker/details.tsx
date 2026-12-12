@@ -27,6 +27,7 @@ export interface IndicatorDetailsProps {
   readonly onSelectRelated: (entry: PickerEntry) => void;
   readonly onDelete?: () => void;
   readonly onEdit?: () => void;
+  readonly onSaveAs?: () => void;
   readonly onBack?: () => void;
 }
 
@@ -50,7 +51,7 @@ function Section({ title, children, className }: { title: string; children: Reac
 /** 详情主体。 */
 export function IndicatorDetails({
   entry, t, locale, relatedEntries, sourceText, sourceTextError,
-  onOpenSource, favorite, onFavorite, onSelectRelated, onDelete, onEdit, onBack,
+  onOpenSource, favorite, onFavorite, onSelectRelated, onDelete, onEdit, onSaveAs, onBack,
 }: IndicatorDetailsProps): ReactElement {
   const guide = guideOf(entry, locale, sourceText);
   const related = relatedOf(entry, relatedEntries);
@@ -172,9 +173,10 @@ export function IndicatorDetails({
         </Section>
       ) : null}
 
-      {isScript && entry.source === 'my' && (onDelete !== undefined || onEdit !== undefined) ? (
+      {isScript && entry.source === 'my' && (onDelete !== undefined || onEdit !== undefined || onSaveAs !== undefined) ? (
         <div className="dsh-invest-indicator-my-actions">
           {onEdit === undefined ? null : <button type="button" className="dsh-invest-indicator-btn is-outline" onClick={onEdit}>{t('indicatorPicker.edit')}</button>}
+          {onSaveAs === undefined ? null : <button type="button" className="dsh-invest-indicator-btn is-outline" onClick={onSaveAs}>{t('indicatorPicker.saveAs')}</button>}
           {onDelete === undefined ? null : <button type="button" className="dsh-invest-indicator-btn is-danger" onClick={onDelete}>{t('indicatorPicker.delete')}</button>}
         </div>
       ) : null}

@@ -163,7 +163,11 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const [sourcesLoading, setSourcesLoading] = useState(false);
   const [sourceDialog, setSourceDialog] = useState(false);
   const [saveDialog, setSaveDialog] = useState(false);
-  const [editScript, setEditScript] = useState<{ readonly entry: LibraryEntry; readonly pine: string } | undefined>();
+  const [editScript, setEditScript] = useState<{
+    readonly entry: LibraryEntry;
+    readonly pine: string;
+    readonly mode: 'edit' | 'copy';
+  } | undefined>();
   const [mobileDetail, setMobileDetail] = useState(false);
   const narrow = useNarrow();
   const [sourceMenu, setSourceMenu] = useState(false);
@@ -549,7 +553,17 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const openEdit = async (entry: LibraryEntry): Promise<void> => {
     try {
       const source = await fetchIndicatorSource(entry.id);
-      setEditScript({ entry, pine: source.source });
+      setEditScript({ entry, pine: source.source, mode: 'edit' });
+      setSaveDialog(true);
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+
+  const openSaveAs = async (entry: LibraryEntry): Promise<void> => {
+    try {
+      const source = await fetchIndicatorSource(entry.id);
+      setEditScript({ entry, pine: source.source, mode: 'copy' });
       setSaveDialog(true);
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : String(reason));
@@ -892,6 +906,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
               ? {
                 onDelete: () => { void removeMine(selectedEntry); },
                 onEdit: () => { void openEdit(selectedEntry); },
+                onSaveAs: () => { void openSaveAs(selectedEntry); },
               }
               : {})}
           />
@@ -916,7 +931,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       {saveDialog ? (
         <SaveScriptDialog
           t={t}
-          editing={editScript !== undefined}
+          editing={editScript?.mode === 'edit'}
           {...(editScript === undefined ? {} : {
             initial: {
               title: displayTitle(editScript.entry, api.locale),
@@ -927,7 +942,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
           close={() => { setSaveDialog(false); setEditScript(undefined); }}
           save={async (input) => {
             const editing = editScript;
-            const id = editing !== undefined && input.scope === (editing.entry.scope ?? 'global')
+            const id = editing?.mode === 'edit' && input.scope === (editing.entry.scope ?? 'global')
               ? editing.entry.id
               : undefined;
             await saveIndicator({

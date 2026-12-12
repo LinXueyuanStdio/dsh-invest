@@ -61,6 +61,7 @@ const DICT_ZH: Record<string, string> = {
   'indicatorPicker.save.workspace': '当前工作区',
   'indicatorPicker.save.code': 'Pine 源码',
   'indicatorPicker.edit': '编辑',
+  'indicatorPicker.saveAs': '另存为',
   'indicatorPicker.save.submit': '保存',
   'indicatorPicker.save.required': '名称与 Pine 源码都必填',
 
@@ -206,6 +207,7 @@ const DICT_EN: Record<string, string> = {
   'indicatorPicker.save.workspace': 'Current workspace',
   'indicatorPicker.save.code': 'Pine source',
   'indicatorPicker.edit': 'Edit',
+  'indicatorPicker.saveAs': 'Save as',
   'indicatorPicker.save.submit': 'Save',
   'indicatorPicker.save.required': 'Name and Pine source are required',
 
