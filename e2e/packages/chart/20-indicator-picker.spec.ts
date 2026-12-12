@@ -231,6 +231,24 @@ test.describe('US 指标选择器', () => {
   });
 });
 
+test('指标库读取失败时原生仍可用，重试后恢复', async ({ page }, testInfo) => {
+  await page.route('**/dsh-invest-indicator/search**', async (route) => {
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, message: 'boom' }) });
+  });
+  await openChartTabs(page);
+  const trigger = page.locator('[data-action-id="dsh-invest-indicator--picker"]:visible').first();
+  await expect(trigger).toBeVisible({ timeout: 20_000 });
+  await trigger.click();
+  const dialog = page.locator('.dsh-invest-indicator-dialog');
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.locator('.dsh-invest-indicator-row').first()).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.locator('.dsh-invest-indicator-banner')).toContainText(/外部源读取失败|Library unavailable/);
+  await page.screenshot({ path: testInfo.outputPath('indicator-library-failed.png'), fullPage: true });
+  await page.unroute('**/dsh-invest-indicator/search**');
+  await dialog.locator('.dsh-invest-indicator-retry').first().click();
+  await expect(dialog.locator('.dsh-invest-indicator-banner')).toHaveCount(0, { timeout: 20_000 });
+});
+
 test.describe('深色主题', () => {
   test.use({ colorScheme: 'dark' });
   test('指标选择器在深色下仍可读', async ({ page }, testInfo) => {
