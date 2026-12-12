@@ -29,7 +29,7 @@ export interface ChartsMenuProps {
   readonly onSelect: (slug: string) => void;
   readonly onCreate: () => void;
   readonly onDuplicate: () => void;
-  readonly onRename: (name: string) => void;
+  readonly onRename: (slug: string, name: string) => void;
   readonly onExplore: () => void;
   readonly onClose: () => void;
   readonly onAll?: () => void;
@@ -52,8 +52,36 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
   const { t, open, active } = props;
   const cloud = props.capabilities ?? NO_CLOUD;
   const [query, setQuery] = useState('');
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ slug: string; value: string } | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const renameButtonRef = useRef<HTMLButtonElement>(null);
+  /** 退出编辑后把焦点还给被替换掉的动作（菜单还在时）。 */
+  const returnFocus = useRef(false);
+  const editing = renaming !== null;
+  const renamingSlug = renaming?.slug ?? null;
+
+  useEffect(() => {
+    // 编辑期间切了当前布局：这次改名已经不属于「当前布局」，直接放弃。
+    if (renamingSlug !== null && renamingSlug !== active) {
+      returnFocus.current = false;
+      setRenaming(null);
+      return;
+    }
+    /*
+     * 进入编辑就把焦点和选区一起交给输入框：否则焦点留在搜索框，用户一敲字，
+     * 改的是搜索词。选中旧名字是为了直接输入就能覆盖。
+     */
+    if (editing) {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+      return;
+    }
+    if (returnFocus.current) {
+      returnFocus.current = false;
+      renameButtonRef.current?.focus();
+    }
+  }, [active, editing, renamingSlug]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -88,10 +116,30 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
     ? open
     : open.filter((chart) => `${chart.name} ${chartLabelOf(chart)}`.toLowerCase().includes(needle));
 
-  const submitRename = (): void => {
-    const next = renaming?.trim();
+  /** 当前图；没有当前图或它读不出来时，「复制 / 改名」都是点了没反应的空入口。 */
+  const current = active === null ? undefined : open.find((chart) => chart.slug === active);
+  const canEditCurrent = current !== undefined && current.broken === undefined;
+
+  const startRename = (): void => {
+    if (current === undefined || current.broken !== undefined) return;
+    returnFocus.current = true;
+    setRenaming({ slug: current.slug, value: props.activeName });
+  };
+
+  const cancelRename = (): void => {
     setRenaming(null);
-    if (next !== undefined && next !== '') props.onRename(next);
+  };
+
+  const canSave = renaming !== null && renaming.value.trim() !== '';
+
+  const submitRename = (): void => {
+    const pending = renaming;
+    const next = pending?.value.trim();
+    if (pending === null || next === undefined || next === '') return;
+    setRenaming(null);
+    // 名字没变就不必写盘。
+    if (next === open.find((chart) => chart.slug === pending.slug)?.name) return;
+    props.onRename(pending.slug, next);
   };
 
   return (
@@ -155,32 +203,82 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
         <Plus size={14} aria-hidden="true" />
         {t('workspace.new')}
       </button>
-      <button type="button" className="dsh-invest-workspace-item" data-role="duplicate" onClick={props.onDuplicate}>
+      <button
+        type="button"
+        className="dsh-invest-workspace-item"
+        data-role="duplicate"
+        disabled={!canEditCurrent}
+        onClick={props.onDuplicate}
+      >
         <Copy size={14} aria-hidden="true" />
         {t('chartTabs.duplicate')}
       </button>
-      {renaming === null ? (
+      {!editing ? (
         <button
+          ref={renameButtonRef}
           type="button"
           className="dsh-invest-workspace-item"
           data-role="rename"
-          onClick={() => setRenaming(props.activeName)}
+          disabled={!canEditCurrent}
+          onClick={startRename}
         >
           <Pencil size={14} aria-hidden="true" />
           {t('chartTabs.rename')}
         </button>
       ) : (
-        <input
-          className="dsh-invest-workspace-search-input"
-          data-role="rename-input"
-          value={renaming}
-          onChange={(event) => setRenaming(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') submitRename();
-            if (event.key === 'Escape') setRenaming(null);
-          }}
-          aria-label={t('chartTabs.rename')}
-        />
+        <form
+          className="dsh-invest-workspace-rename"
+          data-role="rename-editor"
+          onSubmit={(event) => { event.preventDefault(); submitRename(); }}
+        >
+          <div className="dsh-invest-workspace-rename-title">
+            <Pencil size={14} aria-hidden="true" />
+            {t('chartTabs.rename')}
+          </div>
+          <input
+            ref={renameInputRef}
+            className="dsh-invest-workspace-rename-input"
+            data-role="rename-input"
+            value={renaming?.value ?? ''}
+            aria-label={t('chartTabs.rename')}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => {
+              const value = event.target.value;
+              setRenaming((current) => (current === null ? current : { ...current, value }));
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                submitRename();
+                return;
+              }
+              if (event.key !== 'Escape') return;
+              // 只退出编辑，别让同一个 Esc 再把整个菜单关掉。
+              event.preventDefault();
+              event.stopPropagation();
+              cancelRename();
+            }}
+          />
+          <div className="dsh-invest-workspace-rename-actions">
+            <button
+              type="button"
+              className="dsh-invest-workspace-rename-action dsh-invest-workspace-rename-cancel"
+              data-role="rename-cancel"
+              onClick={cancelRename}
+            >
+              {t('chartTabs.renameCancel')}
+            </button>
+            <button
+              type="submit"
+              className="dsh-invest-workspace-rename-action dsh-invest-workspace-rename-save"
+              data-role="rename-save"
+              disabled={!canSave}
+            >
+              {t('chartTabs.renameSave')}
+            </button>
+          </div>
+        </form>
       )}
       {props.onAll === undefined ? null : (
         <button type="button" className="dsh-invest-workspace-item" data-role="all" onClick={props.onAll}>

@@ -2211,6 +2211,97 @@ const CSS = `
   cursor: default;
 }
 
+/*
+ * 改名是一条就地展开的编辑区:显式的保存/取消,而不是一个看不出在编辑的裸输入框。
+ * 输入框与按钮的左右边距都按 8px 对齐,和上面的动作行共用同一条左轴。
+ */
+.dsh-invest-workspace-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.08));
+}
+
+.dsh-invest-workspace-rename-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-workspace-rename-title > svg {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-workspace-rename-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.34));
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.dsh-invest-workspace-rename-input:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
+
+.dsh-invest-workspace-rename-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.dsh-invest-workspace-rename-action {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-workspace-rename-cancel {
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-workspace-rename-cancel:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-workspace-rename-save {
+  background: var(--dsw-alias-button-primary-fill, #4d6bfe);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+
+.dsh-invest-workspace-rename-save:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover, #3f5be0);
+}
+
+.dsh-invest-workspace-rename-save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dsh-invest-workspace-rename-cancel:focus-visible,
+.dsh-invest-workspace-rename-save:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
+
 .dsh-invest-workspace-count {
   margin-left: auto;
   padding: 0 5px;

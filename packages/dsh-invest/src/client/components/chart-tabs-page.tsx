@@ -339,11 +339,6 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     }
   }, [refreshSummaries]);
 
-  const onRename = useCallback(async (name: string): Promise<void> => {
-    if (active === null) return;
-    await renameChart(active, name);
-  }, [active, renameChart]);
-
   const submitTabRename = useCallback((): void => {
     const pending = renaming;
     const next = pending?.value.trim();
@@ -597,7 +592,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           onSelect={(slug) => { setMenuOpen(false); onSelect(slug); }}
           onCreate={() => { setMenuOpen(false); void onCreate(); }}
           onDuplicate={() => { setMenuOpen(false); void onDuplicate(); }}
-          onRename={(name) => { setMenuOpen(false); void onRename(name); }}
+          onRename={(slug, name) => { setMenuOpen(false); void renameChart(slug, name); }}
           onExplore={() => { setMenuOpen(false); setNotice(t('chartTabs.exploreCloud')); }}
           capabilities={list.capabilities}
           onImport={() => { setMenuOpen(false); setImportOpen(true); }}
