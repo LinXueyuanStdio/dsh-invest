@@ -23,6 +23,7 @@ import type {
   ChartLegendActionContribution,
   ChartLegendCalloutContribution,
   ChartStateContribution,
+  ChartSurface,
   ChartLayerContribution,
   ChartLayoutContribution,
   ChartRankContribution,
@@ -86,6 +87,10 @@ export interface InstallOptions {
   readonly registry?: ContributionRegistry;
   /** 已占用的默认引擎语言（install 自己拥有，跨条去重）。 */
   readonly claimedLanguages: Set<string>;
+  /** 当前图表壳；缺省 `chart`。 */
+  readonly surface?: ChartSurface;
+  /** 运行时隐藏 / 恢复 Vela 内置顶栏入口。 */
+  readonly setBuiltinVisible?: (id: 'indicators', visible: boolean) => void;
 }
 
 /** 本轮接上的种类；其余种类在后续 Task 里加。 */
@@ -103,6 +108,28 @@ function idOf(contribution: unknown): string {
   return typeof contribution === 'object' && contribution !== null
     ? String((contribution as { id?: unknown }).id ?? '')
     : '';
+}
+
+/**
+ * 一条贡献是否属于当前图表壳。
+ *
+ * 只有 action / keybinding 声明了 surfaces；其余种类默认只进主图表页。
+ * @param kind - 贡献种类。
+ * @param contribution - 注册项。
+ * @param surface - 当前图表壳。
+ * @returns 是否应在本壳应用。
+ */
+function appliesToSurface(
+  kind: ContributionKind,
+  contribution: unknown,
+  surface: ChartSurface,
+): boolean {
+  if (kind !== 'action' && kind !== 'keybinding') return surface === 'chart';
+  const raw = (contribution as { surfaces?: unknown }).surfaces;
+  const surfaces = Array.isArray(raw)
+    ? raw.filter((value): value is ChartSurface => value === 'chart' || value === 'detail')
+    : [];
+  return (surfaces.length === 0 ? ['chart'] : surfaces).includes(surface);
 }
 
 /**
@@ -128,7 +155,9 @@ function applyOne(
       });
     case 'action':
       return applyAction(contribution as ChartActionContribution, {
-        seam: options.seams.action,
+        seam: options.setBuiltinVisible === undefined
+          ? options.seams.action
+          : { ...options.seams.action, setBuiltinVisible: options.setBuiltinVisible },
         apiFor: (ctx) => options.apiFor(id, ctx) as ActionApi,
         warn: options.warn,
       });
@@ -226,6 +255,7 @@ export function startChartContributions(options: InstallOptions): () => void {
     for (const kind of SUPPORTED) {
       for (const contribution of registry.list(kind)) {
         const key = `${kind}:${idOf(contribution)}`;
+        if (!appliesToSurface(kind, contribution, options.surface ?? 'chart')) continue;
         desired.add(key);
         if (applied.has(key)) continue;
         try {

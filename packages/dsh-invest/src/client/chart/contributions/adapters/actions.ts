@@ -22,6 +22,8 @@ export { guard } from './guard.ts';
 /** Vela 的动作注册面（结构类型）。 */
 export interface ActionSeam {
   registerWidgetAction(desc: unknown): () => void;
+  /** 运行时隐藏 Vela 内置顶栏入口；缺省时 `replaces` 只告警。 */
+  setBuiltinVisible?(id: 'indicators', visible: boolean): void;
 }
 
 /** 图标注册面。 */
@@ -85,7 +87,31 @@ export function applyAction(contribution: ChartActionContribution, deps: ActionD
   if (contribution.icon !== undefined) desc['icon'] = iconRefOf(contribution.icon);
   if (contribution.order !== undefined) desc['order'] = contribution.order;
   if (contribution.align !== undefined) desc['align'] = contribution.align;
-  return deps.seam.registerWidgetAction(desc);
+  if (contribution.mobile !== undefined) desc['mobile'] = contribution.mobile;
+
+  const dispose = deps.seam.registerWidgetAction(desc);
+  const replaced = contribution.replaces;
+  if (replaced !== undefined) {
+    if (deps.seam.setBuiltinVisible === undefined) {
+      deps.warn(`动作 ${id}: 没有 setBuiltinVisible，无法接管内置 ${replaced}`);
+    } else {
+      try {
+        deps.seam.setBuiltinVisible(replaced, false);
+      } catch (error) {
+        deps.warn(`动作 ${id} 隐藏内置 ${replaced}: ${describeError(error)}`);
+      }
+    }
+  }
+  return () => {
+    if (replaced !== undefined && deps.seam.setBuiltinVisible !== undefined) {
+      try {
+        deps.seam.setBuiltinVisible(replaced, true);
+      } catch (error) {
+        deps.warn(`动作 ${id} 恢复内置 ${replaced}: ${describeError(error)}`);
+      }
+    }
+    dispose();
+  };
 }
 
 /**

@@ -122,6 +122,7 @@ export function applyNativeIndicator(
   };
   if (contribution.shortTitle !== undefined) def['shortTitle'] = contribution.shortTitle;
   if (contribution.legend !== undefined) def['legend'] = contribution.legend;
+  if (contribution.catalog !== undefined) def['catalog'] = contribution.catalog;
   if (contribution.multiInstance !== undefined) def['multiInstance'] = contribution.multiInstance;
   if (contribution.reactsToViewport !== undefined) def['reactsToViewport'] = contribution.reactsToViewport;
   if (contribution.beta !== undefined) def['beta'] = contribution.beta;

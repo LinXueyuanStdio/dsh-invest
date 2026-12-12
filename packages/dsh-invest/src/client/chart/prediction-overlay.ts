@@ -165,6 +165,7 @@ export const predictionOverlayContribution: NativeIndicatorContribution = {
   paneHint: 'price',
   overlay: true,
   legend: false,
+  catalog: false,
   multiInstance: false,
   inputsSchema: () => [],
   defaultInputs: () => ({}),

@@ -14,6 +14,9 @@ import type { ChartInstrument } from '../../../shared/document.ts';
 import type {
   ActionApi,
   ChartApi,
+  ChartDialogApi,
+  ChartIndicatorsApi,
+  ChartSurface,
   ContributionPointer,
   MarketApi,
   MarksApi,
@@ -43,6 +46,9 @@ export interface ChartViewLike {
 /** api 的非视图依赖。 */
 export interface ApiDeps {
   readonly locale: () => 'zh' | 'en';
+  readonly surface: ChartSurface;
+  readonly indicators: ChartIndicatorsApi;
+  readonly dialog: ChartDialogApi;
   readonly market: MarketApi;
   readonly marks: MarksApi;
   /** 换标的/周期的订阅（由总控提供）。 */
@@ -76,6 +82,9 @@ function defineBase(target: object, id: string, view: ChartViewLike, deps: ApiDe
   Object.defineProperties(target, {
     id: { value: id, enumerable: true },
     locale: { get: () => deps.locale(), enumerable: true },
+    surface: { get: () => deps.surface, enumerable: true },
+    indicators: { get: () => deps.indicators, enumerable: true },
+    dialog: { get: () => deps.dialog, enumerable: true },
     symbol: { get: () => view.symbol, enumerable: true },
     timeframe: { get: () => view.timeframe, enumerable: true },
     priceStyle: { get: () => view.priceStyle, enumerable: true },

@@ -479,7 +479,7 @@ describe('挂载', () => {
     // 默认:画线栏 showToolbar(false) 收起,顶栏撤销/重做通过 TopbarItems 隐藏。
     const drawing = ws.cellObject.chart.drawings;
     expect(drawing.toolbarShown).toEqual([false]);
-    expect(ws.topbarCalls).toEqual([['undo-redo', false]]);
+    expect(ws.topbarCalls).toEqual([['undo-redo', false], ['indicators', false]]);
 
     // 点右上角铅笔:同一个开关同时打开画线栏与撤销/重做(不是 CSS 显隐)。
     const action = widgetActions('topbar').find((entry) => entry.id === actionId);

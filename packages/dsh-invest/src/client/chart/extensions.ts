@@ -30,6 +30,7 @@ import {
   CandlestickChart,
   ChevronLeft,
   CodeXml,
+  FlaskConical,
   History,
   LayoutGrid,
   List,
@@ -53,6 +54,7 @@ import type { DropdownMenu, MenuItemDescriptor } from '@luxalgo/vela-ui/dropdown
 import { registerLayoutPresets } from './layout-presets.ts';
 import { ensureVelaLocales, VELA_MESSAGES } from './vela-locale.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
+import { openIndicatorPicker } from './indicator-picker/open.ts';
 import { hostSupportsIntraday, intradayContextOf } from './intraday-entry.ts';
 import { readPreviousCloseOf } from './previous-close.ts';
 import { INTRADAY_PRICE_STYLE, intradayPriceAxisTicks } from './intraday-vela.ts';
@@ -530,6 +532,9 @@ export const OPEN_LAYOUT_EVENT = 'dsh-invest:open-layout';
 /** 下单面板要求页面打开「设置 → 交易账户」。 */
 export const OPEN_TRADING_SETTINGS_EVENT = 'dsh-invest:open-trading-settings';
 
+/** 顶栏的「回测」按钮要求页面打开回测对话框。 */
+export const OPEN_BACKTEST_EVENT = 'dsh-invest:open-backtest';
+
 /**
  * 打开设置（通用页）。
  *
@@ -856,8 +861,10 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-loader', iconMarkup(LoaderCircle));
   registerIcon('dsh-alert', iconMarkup(TriangleAlert));
   registerIcon('dsh-layout', iconMarkup(LayoutGrid));
+  registerIcon('dsh-backtest', iconMarkup(FlaskConical));
   registerIcon('dsh-overlay', iconMarkup(CandlestickChart));
   registerIcon('dsh-outbox', iconMarkup(Bell));
+  registerIcon('dsh-indicators', iconMarkup(CandlestickChart));
 
   chartContributionRegistry.panel({ ...predictionPanelContribution, title: () => copy('预测市场', 'Prediction Market') });
   chartContributionRegistry.nativeIndicator({ ...predictionOverlayContribution, title: copy('结果叠加', 'Outcome overlay') });
@@ -869,6 +876,28 @@ export function installVelaExtensions(): void {
   registerNativeIndicator(candleOverlayDescriptor);
 
   registerLayoutPresets();
+
+  chartContributionRegistry.action({
+    id: 'dsh-invest:indicator-picker',
+    target: 'topbar',
+    label: () => copy('指标', 'Indicators'),
+    icon: 'dsh-indicators',
+    align: 'left',
+    order: 20,
+    mobile: 'bar',
+    surfaces: ['chart', 'detail'],
+    replaces: 'indicators',
+    when: (api) => api.indicators.supported,
+    run: (api) => { openIndicatorPicker(api); },
+  });
+  chartContributionRegistry.keybinding({
+    id: 'dsh-invest:indicator-picker-key',
+    label: copy('指标', 'Indicators'),
+    keys: '/',
+    surfaces: ['chart', 'detail'],
+    when: (api) => api.indicators.supported,
+    run: (api) => { openIndicatorPicker(api); },
+  });
 
   installVelaIntradayAction();
 
@@ -895,6 +924,20 @@ export function installVelaExtensions(): void {
     mobile: 'bar',
     run: () => {
       window.dispatchEvent(new CustomEvent(OPEN_LAYOUT_EVENT));
+    },
+  });
+
+  registerWidgetAction({
+    id: 'dsh-invest.backtest',
+    target: 'topbar',
+    label: copy('回测', 'Backtest'),
+    icon: 'dsh-backtest',
+    iconOnly: true,
+    align: 'left',
+    order: -15,
+    mobile: 'bar',
+    run: () => {
+      window.dispatchEvent(new CustomEvent(OPEN_BACKTEST_EVENT));
     },
   });
 

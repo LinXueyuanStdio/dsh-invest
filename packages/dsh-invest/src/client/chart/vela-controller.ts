@@ -92,6 +92,8 @@ import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './
 import type { HostProviderLike } from './contributions/market.ts';
 import type { ContributionBar, ContributionPointer, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import { createMarksApi } from './contributions/marks.ts';
+import { createNativeIndicatorsApi, type NativeChartLike } from './indicator-picker/port.ts';
+import { createChartDialog } from './indicator-picker/dialog.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
 import { createLiveGate, gateProvider, type LiveGate } from './live-gate.ts';
@@ -611,6 +613,7 @@ export function createVelaController(
   /** 包装过的 provider 工厂:工作区和按需回退共用,拉到的 bars 都进页面唯一的历史库。 */
   const providersForCache = cacheProviders(options.providers, liveGate);
   let workspace: VelaWorkspace | undefined;
+  let chartDialog: ReturnType<typeof createChartDialog> | undefined;
   /** 图表贡献的接线（workspace 建好后启动，销毁时撤）。 */
   let stopContributions: (() => void) | undefined;
   /** 插件标记的句柄（换市场后重铺）。 */
@@ -1469,6 +1472,16 @@ export function createVelaController(
           openSymbolSearch(query);
         };
       }
+      if (chartDialog === undefined) {
+        chartDialog = createChartDialog({
+          begin: () => {
+            for (const each of workspace?.cells() ?? []) {
+              try { each.chart.renderer.closeDialogs(); } catch { /* 旧渲染器 */ }
+            }
+            return workspace?.keymap.pushScope('dialog') ?? (() => {});
+          },
+        });
+      }
       const buildApi = (id: string, ctx: unknown, header?: Parameters<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>>[2]): ReturnType<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>> => {
         const candidate = ctx as { symbol?: unknown } | undefined;
         /*
@@ -1512,6 +1525,22 @@ export function createVelaController(
           setInstrument: (instrument: ChartInstrument) => {
             applySymbol(instrument);
           },
+          surface: 'chart' as const,
+          indicators: createNativeIndicatorsApi({
+            chart: ((candidate as { chart?: NativeChartLike } | undefined)?.chart
+              ?? cell?.chart) as NativeChartLike | undefined,
+            addNative: (type, inputs) => {
+              const shell = (candidate as { addNativeIndicator?: (type: string, options?: { inputs?: Record<string, unknown> }) => void } | undefined)
+                ?? (workspace?.context() as unknown as { addNativeIndicator?: (type: string, options?: { inputs?: Record<string, unknown> }) => void });
+              if (shell?.addNativeIndicator !== undefined) {
+                shell.addNativeIndicator(type, inputs === undefined ? undefined : { inputs: inputs as never });
+                return;
+              }
+              ((candidate as { chart?: NativeChartLike } | undefined)?.chart ?? cell?.chart)
+                ?.addNativeIndicator(type, inputs === undefined ? undefined : { inputs: inputs as never });
+            },
+          }),
+          dialog: chartDialog!,
         };
         if (header === undefined) return actionApiOf(id, view, deps, pointer);
         return panelApiOf(id, view, deps, {
@@ -1534,13 +1563,20 @@ export function createVelaController(
         seams: {
           ...velaSeams,
           keybinding: {
-            register: (desc) => contributionKeymap.register(desc as Parameters<typeof contributionKeymap.register>[0]),
+            register: (desc) => (typeof contributionKeymap.register === 'function'
+              ? contributionKeymap.register(desc as Parameters<typeof contributionKeymap.register>[0])
+              : () => {}),
           },
         },
         // `refreshActions` 会重建顶栏按钮:重建后把铅笔的按下态补回去。
         refresh: () => { workspace?.refreshActions(); syncDrawToolsPressed(); },
         warn: warnContribution,
         claimedLanguages: new Set<string>(),
+        surface: 'chart',
+        setBuiltinVisible: (id, visible) => {
+          const topbar = (workspace?.context() as { topbar?: { setVisible(id: string, visible: boolean): void } } | undefined)?.topbar;
+          topbar?.setVisible(id, visible);
+        },
         apiFor: buildApi,
         keybindingApi: (id) => buildApi(id, undefined),
         symbolApiFor: (symbol) => {

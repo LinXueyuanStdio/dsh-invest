@@ -87,6 +87,34 @@ describe('动作适配器', () => {
   });
 });
 
+
+  it('mobile 透传，replaces 隐藏并在 dispose 恢复', () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const calls: Array<[string, boolean]> = [];
+    const dispose = vi.fn();
+    const seam = {
+      registerWidgetAction(desc: unknown) { seen.push(desc as Record<string, unknown>); return dispose; },
+      setBuiltinVisible(id: 'indicators', visible: boolean) { calls.push([id, visible]); },
+    };
+    const off = applyAction({
+      id: 'p:a', target: 'topbar', label: 'A', mobile: 'bar', replaces: 'indicators', run: () => {},
+    }, { seam, apiFor: () => fakeApi(), warn: () => {} });
+    expect(seen[0]).toMatchObject({ mobile: 'bar' });
+    expect(calls).toEqual([['indicators', false]]);
+    off();
+    expect(calls).toEqual([['indicators', false], ['indicators', true]]);
+    expect(dispose).toHaveBeenCalled();
+  });
+
+  it('没有 setBuiltinVisible 时 replaces 只告警，不阻挡注册', () => {
+    const { seen, seam } = makeActionSeam();
+    const warn = vi.fn();
+    applyAction({ id: 'p:a', target: 'topbar', label: 'A', replaces: 'indicators', run: () => {} },
+      { seam, apiFor: () => fakeApi(), warn });
+    expect(seen).toHaveLength(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
 describe('图标适配器', () => {
   it('图标 id 加 dsh-invest- 前缀', () => {
     const calls: Array<[string, string]> = [];

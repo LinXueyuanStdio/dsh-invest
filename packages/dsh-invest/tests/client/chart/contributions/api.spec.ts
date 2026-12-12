@@ -37,10 +37,35 @@ const marks = { add: vi.fn(), set: vi.fn(), remove: vi.fn(), clear: vi.fn(), def
 /** 换标的/周期的订阅：这些用例只关心别的字段，形状在就行。 */
 const marketChanges = { subscribe: (_listener: () => void) => () => {} };
 
+const indicators = {
+  supported: true,
+  native: async () => [],
+  handles: () => [],
+  add: async () => 'h',
+  remove: () => {},
+};
+const dialog = { open: () => () => {} };
+
+/** 公共依赖；每个用例只关心其中一两个字段。 */
+function makeDeps(overrides: Record<string, unknown> = {}) {
+  return {
+    locale: () => 'zh' as const,
+    surface: 'chart' as const,
+    indicators,
+    dialog,
+    market: makeMarket(),
+    marks,
+    marketChanges,
+    instrument: () => undefined,
+    setInstrument: () => undefined,
+    ...overrides,
+  };
+}
+
 describe('贡献 api', () => {
   it('字段是 live getter，不是构造时的快照', () => {
     const view = makeView();
-    const api = chartApiOf('p:x', view, { locale: () => 'zh', market: makeMarket(), marks, marketChanges, instrument: () => undefined, setInstrument: () => undefined });
+    const api = chartApiOf('p:x', view, makeDeps());
     view.symbol = 'BB';
     view.timeframe = 'D';
     expect(api.symbol).toBe('BB');
@@ -53,7 +78,7 @@ describe('贡献 api', () => {
   it('setter 与命令透传给 view', () => {
     const view = makeView();
     const setInstrument = vi.fn();
-    const api = chartApiOf('p:x', view, { locale: () => 'en', market: makeMarket(), marks, marketChanges, instrument: () => undefined, setInstrument });
+    const api = chartApiOf('p:x', view, makeDeps({ locale: () => 'en', setInstrument }));
     api.setSymbolWithInstrument({ venue: 'p', ticker: 'X' });
     api.setTimeframe('5');
     api.setPriceStyle('area');
@@ -74,7 +99,7 @@ describe('贡献 api', () => {
     const undock = vi.fn();
     const dockStrip = vi.fn(() => undock);
     const setMaximized = vi.fn();
-    const api = panelApiOf('p:x', view, { locale: () => 'zh', market: makeMarket(), marks, marketChanges, instrument: () => undefined, setInstrument: () => undefined }, {
+    const api = panelApiOf('p:x', view, makeDeps(), {
       headerSlot, dockStrip, setMaximized,
     });
     expect(api.headerSlot).toBe(headerSlot);
@@ -87,7 +112,7 @@ describe('贡献 api', () => {
 
   it('动作 api 带 pointer，且只在给了的时候有', () => {
     const view = makeView();
-    const deps = { locale: () => 'zh' as const, market: makeMarket(), marks, marketChanges, instrument: () => undefined, setInstrument: () => undefined };
+    const deps = makeDeps();
     const withPointer = actionApiOf('p:x', view, deps, { price: 1, time: 2, paneKind: 'price' });
     expect(withPointer.pointer).toEqual({ price: 1, time: 2, paneKind: 'price' });
     expect(actionApiOf('p:x', view, deps).pointer).toBeUndefined();

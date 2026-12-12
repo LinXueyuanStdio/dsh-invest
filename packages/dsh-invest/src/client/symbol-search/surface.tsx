@@ -67,6 +67,8 @@ export type SymbolSearchSurfaceRender = (props: SymbolSearchSurfaceRenderProps) 
 
 /** 打开参数。 */
 export interface OpenSymbolSearchOptions {
+  /** 页面栈里承载这一面的 kind；缺省用 symbol search 的 kind。 */
+  readonly kind?: string;
   /** 页面栈条目的标题（也是整页层的 aria-label）。 */
   readonly title: string;
   readonly render: SymbolSearchSurfaceRender;
@@ -185,7 +187,7 @@ function openPage(pages: InvestPagesApi, options: OpenSymbolSearchOptions): Symb
   let current = wrap(render);
   try {
     pageId = pages.open({
-      kind: SYMBOL_SEARCH_PAGE_KIND,
+      kind: options.kind ?? SYMBOL_SEARCH_PAGE_KIND,
       params: {
         getRender: () => current,
         subscribe: (listener) => {

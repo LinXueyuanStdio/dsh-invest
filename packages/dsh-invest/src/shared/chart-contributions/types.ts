@@ -143,11 +143,63 @@ export interface SymbolSearchContext {
   ) => Promise<boolean>;
 }
 
+/** 一个原生指标目录条目。 */
+export interface NativeIndicatorMeta {
+  readonly type: string;
+  readonly title: string;
+  readonly supported: boolean;
+  readonly present: boolean;
+  readonly multiInstance?: boolean;
+  readonly beta?: boolean;
+}
+
+/** 当前图上的一个指标实例（原生或脚本）。 */
+export interface IndicatorHandleView {
+  readonly id: string;
+  readonly title: string;
+  readonly nativeType?: string;
+  readonly source?: string;
+  readonly language?: string;
+  readonly visible: boolean;
+  readonly inputs: Readonly<Record<string, unknown>>;
+}
+
+/** 添加指标的入参；native 与 script 共用。 */
+export type IndicatorAddInput =
+  | { readonly kind: 'native'; readonly type: string; readonly inputs?: Readonly<Record<string, unknown>> }
+  | {
+    readonly kind: 'script';
+    readonly id: string;
+    readonly title: string;
+    readonly script: string;
+    readonly source?: { readonly sourceId: string; readonly sourceSlug: string; readonly sourceHash: string };
+  };
+
+/** 图表壳提供的指标端口。 */
+export interface ChartIndicatorsApi {
+  readonly supported: boolean;
+  native(): Promise<readonly NativeIndicatorMeta[]>;
+  handles(): readonly IndicatorHandleView[];
+  add(input: IndicatorAddInput): Promise<string>;
+  remove(handleId: string): void;
+  openSettings?(handleId: string): void;
+}
+
+/** 图内对话框端口；窄屏由实现选择弹窗或页面栈。 */
+export interface ChartDialogApi {
+  open(options: {
+    readonly title: string;
+    render(host: HTMLElement, close: () => void): () => void;
+    onClose?(): void;
+  }): () => void;
+}
+
 /** 所有回调入参的公共面。字段是 live getter，按调用现场构造，不许缓存。 */
 export interface ChartApi {
   /** 注册者自己的命名空间 id（`<plugin>:<local>`）。 */
   readonly id: string;
   readonly locale: 'zh' | 'en';
+  readonly surface: ChartSurface;
   readonly symbol: string;
   readonly timeframe: string;
   readonly priceStyle: string;
@@ -167,6 +219,8 @@ export interface ChartApi {
   togglePanel(id: string, open?: boolean): void;
   toast(message: string, kind?: 'info' | 'success' | 'error'): void;
   readonly market: MarketApi;
+  readonly indicators: ChartIndicatorsApi;
+  readonly dialog: ChartDialogApi;
   /** 时间轴标记（换市场时核心清空并通知，插件可重新铺）。 */
   readonly marks: MarksApi;
   /** 订阅换标的/周期（核心在 active cell 的 market:changed 上通知）。 */
@@ -260,6 +314,9 @@ export interface ChartPanelContribution extends ContributionBase {
 
 export type ChartActionTarget = 'topbar' | 'context:body' | 'context:price-axis' | 'context:time-axis';
 
+/** 图表壳的呈现面：主图表页或标的详情页图表。 */
+export type ChartSurface = 'chart' | 'detail';
+
 /** 一个顶栏按钮或右键菜单项。 */
 export interface ChartActionContribution extends ContributionBase {
   readonly target: ChartActionTarget;
@@ -267,6 +324,15 @@ export interface ChartActionContribution extends ContributionBase {
   readonly icon?: string;
   readonly order?: number;
   readonly align?: 'left' | 'right';
+  /** 顶栏动作在移动端的落点；缺省跟随 Vela 的 align 规则。 */
+  readonly mobile?: 'bar' | 'menu';
+  /**
+   * 接管一个 Vela 内置顶栏入口（例如 `indicators`）。安装器负责隐藏，
+   * disposer 负责恢复；不改变动作注册 id。
+   */
+  readonly replaces?: 'indicators';
+  /** 这条贡献出现在哪些图表壳；缺省 `['chart']`。 */
+  readonly surfaces?: readonly ChartSurface[];
   when?(api: ActionApi): boolean;
   run(api: ActionApi): void | Promise<void>;
 }
@@ -312,6 +378,8 @@ export interface NativeIndicatorContribution extends ContributionBase {
   readonly paneHint: 'price' | 'new';
   readonly overlay: boolean;
   readonly legend?: boolean;
+  /** 是否出现在指标目录；缺省 true，核心自己的叠加层设 false。 */
+  readonly catalog?: boolean;
   readonly multiInstance?: boolean;
   readonly reactsToViewport?: boolean;
   readonly beta?: boolean;
@@ -370,6 +438,8 @@ export interface ChartKeybindingContribution extends ContributionBase {
   /** 快捷键帮助里显示的名字；缺省用 id。 */
   readonly label?: string;
   readonly keys: string | readonly string[];
+  /** 这条快捷键出现在哪些图表壳；缺省 `['chart']`。 */
+  readonly surfaces?: readonly ChartSurface[];
   when?(api: ChartApi): boolean;
   run(api: ChartApi): void;
 }
