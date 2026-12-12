@@ -50,8 +50,16 @@ test.describe('US 指标选择器', () => {
     const before = await countOf();
     await row.locator('.dsh-invest-indicator-add').click();
     await expect.poll(countOf, { timeout: 20_000 }).toBe(before + 1);
+    const rowRemove = row.locator('[data-action="remove"]');
+    await expect(rowRemove).toBeVisible({ timeout: 10_000 });
+    await expect(dialog.locator('.dsh-invest-indicator-footer .dsh-invest-indicator-btn.is-danger')).toContainText(/从图中移除|Remove from chart/);
     await page.screenshot({ path: testInfo.outputPath('indicator-added.png'), fullPage: true });
+    await rowRemove.click();
+    await expect.poll(countOf, { timeout: 10_000 }).toBe(before);
+    await expect(row.locator('.dsh-invest-indicator-add')).toBeVisible();
 
+    await row.locator('.dsh-invest-indicator-add').click();
+    await expect.poll(countOf, { timeout: 20_000 }).toBe(before + 1);
     await onChartTab.click();
     const onChartRow = dialog.locator('.dsh-invest-indicator-row').first();
     await expect(onChartRow).toBeVisible();

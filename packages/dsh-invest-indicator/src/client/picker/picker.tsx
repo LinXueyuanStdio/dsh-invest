@@ -461,6 +461,15 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
     }
   };
 
+  const handlesOf = (entry: PickerEntry): readonly IndicatorHandleView[] => entry.kind === 'native'
+    ? handles.filter((handle) => handle.nativeType === entry.type)
+    : handles.filter((handle) => handle.id === entry.id);
+
+  const removeEntry = (entry: PickerEntry): void => {
+    const first = handlesOf(entry)[0];
+    if (first !== undefined) remove(first.id);
+  };
+
   const addNative = async (entry: NativeEntry): Promise<void> => {
     if (!canAdd(entry)) return;
     setAdding(entry.id);
@@ -592,16 +601,25 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
     close();
   };
 
-  const primary = (): { label: string; disabled: boolean; run: () => void } => {
+  const primary = (): { label: string; disabled: boolean; danger?: boolean; run: () => void } => {
     if (tab === 'onChart') {
       return {
         label: t('indicatorPicker.remove'),
         disabled: selectedHandle === undefined,
+        danger: true,
         run: () => { if (selectedHandle !== undefined) remove(selectedHandle); },
       };
     }
     const entry = selectedEntry;
     if (entry === undefined) return { label: t('indicatorPicker.add'), disabled: true, run: () => {} };
+    if (entry.presentCount > 0 && handlesOf(entry).length > 0) {
+      return {
+        label: t('indicatorPicker.removeFromChart'),
+        disabled: false,
+        danger: true,
+        run: () => removeEntry(entry),
+      };
+    }
     if (entry.kind === 'native' && !entry.supported) {
       return { label: t('indicatorPicker.unsupported'), disabled: true, run: () => {} };
     }
@@ -864,7 +882,9 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                     <small>{entry.kind === 'native' && !entry.supported ? t('indicatorPicker.unsupported') : metaOf(entry, t)}</small>
                   </span>
                   {entry.presentCount > 0 ? <span className="dsh-invest-indicator-state">{t('indicatorPicker.added')}{entry.presentCount > 1 ? ` ×${entry.presentCount}` : ''}</span> : null}
-                  {canAdd(entry) ? (
+                  {entry.presentCount > 0 && handlesOf(entry).length > 0 ? (
+                    <button type="button" tabIndex={-1} className="dsh-invest-indicator-remove" aria-label={t('indicatorPicker.removeFromChart')} data-action="remove" onClick={(event) => { event.stopPropagation(); removeEntry(entry); }}><CloseIcon size={15} /></button>
+                  ) : canAdd(entry) ? (
                     <button type="button" tabIndex={-1} className="dsh-invest-indicator-add" aria-label={t('indicatorPicker.add')} onClick={(event) => { event.stopPropagation(); requestAdd(entry); }}><PlusIcon /></button>
                   ) : null}
                 </div>
@@ -949,7 +969,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             </button>
           )}
           <button type="button" className="dsh-invest-indicator-btn is-outline" onClick={close}>{t('indicatorPicker.close')}</button>
-          <button type="button" className={`dsh-invest-indicator-btn ${tab === 'onChart' ? 'is-danger' : 'is-primary'}`} disabled={action.disabled} onClick={action.run}>{action.label}</button>
+          <button type="button" className={`dsh-invest-indicator-btn ${action.danger === true ? 'is-danger' : 'is-primary'}`} disabled={action.disabled} onClick={action.run}>{action.label}</button>
         </div>
       </footer>
 

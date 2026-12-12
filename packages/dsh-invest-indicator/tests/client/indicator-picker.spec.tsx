@@ -134,6 +134,24 @@ describe('native 指标选择器', () => {
     view.unmount();
   });
 
+  it('热门里已在图上的指标，右下角改成移除', async () => {
+    const { api, remove } = makeApi();
+    const view = mount(createElement(IndicatorPicker, { api, t, close: () => {} }));
+    await flush(() => {});
+    const row = [...document.querySelectorAll<HTMLElement>('.dsh-invest-indicator-row')]
+      .find((element) => element.textContent?.includes('Moving Average'));
+    await flush(() => { row?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    const button = row?.querySelector<HTMLButtonElement>('[data-action="remove"]');
+    expect(button?.getAttribute('aria-label')).toBe('从图中移除');
+    const primary = [...document.querySelectorAll<HTMLButtonElement>('.dsh-invest-indicator-btn')].at(-1);
+    expect(primary?.textContent).toBe('从图中移除');
+    await flush(() => { button?.click(); });
+    expect(remove).toHaveBeenCalledWith('h1');
+    expect(row?.textContent).not.toContain('已在图上');
+    expect([...document.querySelectorAll<HTMLButtonElement>('.dsh-invest-indicator-btn')].at(-1)?.textContent).toBe('添加到图表');
+    view.unmount();
+  });
+
   it('已在图上按实例列出，主按钮移除', async () => {
     const { api, remove } = makeApi();
     const view = mount(createElement(IndicatorPicker, { api, t, close: () => {} }));
