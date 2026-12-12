@@ -153,3 +153,16 @@ export function symbolRowOf(
     mintick: 0.01,
   };
 }
+
+/**
+ * 上游 `ts_code` → 裸 6 位代码（`600519.SH` → `600519`）。
+ *
+ * 只去掉我们本来就认识的后缀，不反推交易所：交易所来自 venue 或参数，从不从这串里猜。
+ * @param value - `ts_code` 或裸码。
+ * @returns 六位代码；形状不符时 undefined。
+ */
+export function bareCodeOf(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const code = value.split('.')[0]?.trim() ?? '';
+  return BARE.test(code) ? code : undefined;
+}

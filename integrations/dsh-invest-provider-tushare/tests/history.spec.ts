@@ -256,6 +256,29 @@ describe('tushare history：复权', () => {
 });
 
 describe('tushare history：周线与月线', () => {
+  it('周/月的 vol 是股、amount 是元：折算成手与元（与日线同口径）', async () => {
+    // 上游实测：一周的日线成交量（手）乘 100 等于 weekly 的 vol；
+    // 日线成交额（千元）乘 1000 等于 weekly 的 amount。
+    const port = routedPort({
+      weekly: okEnvelope(HISTORY_FIELDS, [dailyRow('600519.SH', '20261120', { vol: 193_619.77, amount: 29_523_747_262 })]),
+      monthly: okEnvelope(HISTORY_FIELDS, [dailyRow('600519.SH', '20261130', { vol: 95_504_236, amount: 138_235_611_490 })]),
+      adj_factor: okEnvelope(FACTOR_FIELDS, [factorRow('600519.SH', '20260101', 1)]),
+    });
+    const facet = facetOf(port);
+    const weekly = await facet.fetch(query({
+      series: { venue: 'tushare', family: 'stock', symbol: '600519', timeframe: '1w', adjust: 'hfq' },
+    }), port);
+    expect(weekly.bars[0]!.volume).toBeCloseTo(1936.1977, 6);
+    expect(weekly.bars[0]!.amount).toBe(29_523_747_262);
+
+    const monthly = await facet.fetch(query({
+      from: Date.UTC(2026, 10, 1),
+      series: { venue: 'tushare', family: 'stock', symbol: '600519', timeframe: '1M', adjust: 'hfq' },
+    }), port);
+    expect(monthly.bars[0]!.volume).toBeCloseTo(955_042.36, 6);
+    expect(monthly.bars[0]!.amount).toBe(138_235_611_490);
+  });
+
   it('事件时间是周期起点（周一 / 1 日 UTC）', async () => {
     const port = routedPort({
       weekly: okEnvelope(HISTORY_FIELDS, [dailyRow('600519.SH', '20261120')]),

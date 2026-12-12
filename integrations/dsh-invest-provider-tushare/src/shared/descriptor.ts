@@ -209,11 +209,35 @@ export const A_SHARE_HOLIDAYS = [
 export const TS_CODE_PATTERN = /^(\d{6})\.(SH|SZ|BJ)$/;
 
 /**
+ * `index_dailybasic` 覆盖的指数：6 位代码 → 上游 `ts_code`。
+ *
+ * 这张表是**上游文档的枚举**（doc_id=128 逐条列出上证综指/深证成指/上证 50/中证 500/
+ * 中证 1000/中小板指/创业板 50/创业板指/科创 50，数据样例里另有沪深 300），不是号段规则：
+ * 指数代码的交易所归属没有统一规律（`000300` 与 `000001` 都在沪市，`399300` 是同一只
+ * 沪深 300 在深市的写法），按首位猜会把 `399xxx` 蒙对、把别的蒙错。
+ *
+ * 表里没有的指数按 `not-covered` 回，而不是发一个猜出来的 `ts_code` 换回空表。
+ */
+export const INDEX_VALUATION_TS_CODES: Readonly<Record<string, string>> = Object.freeze({
+  '000001': '000001.SH',
+  '000016': '000016.SH',
+  '000300': '000300.SH',
+  '000688': '000688.SH',
+  '000852': '000852.SH',
+  '000905': '000905.SH',
+  '399001': '399001.SZ',
+  '399005': '399005.SZ',
+  '399006': '399006.SZ',
+  '399673': '399673.SZ',
+});
+
+/**
  * 积分门槛（写进报错与 README，用户才能自己修）。
  *
  * 值是上游文档里逐条写的「至少 N 积分」，不是猜的：`stock_basic` 2000、
  * `daily` 120、`adj_factor` 2000、`weekly`/`monthly`/`daily_basic`/三表/
- * `fina_indicator`/`moneyflow`/`top_list`/`stk_holdernumber`/`dividend` 2000。
+ * `fina_indicator`/`moneyflow`/`top_list`/`stk_holdernumber`/`dividend` 2000；
+ * 打板与资金面的几张表更高：`limit_list_d`/`top_inst`/`cyq_perf`/`stk_factor` 5000。
  */
 export const POINTS_NOTE = {
   stockBasic: 2000,
@@ -222,4 +246,10 @@ export const POINTS_NOTE = {
   weekly: 2000,
   monthly: 2000,
   fundamentals: 2000,
+  /** 龙虎榜每日统计单、股东户数、分红、两融、大宗、增减持、停复牌、涨跌停价、交易日历。 */
+  reference: 2000,
+  /** 解禁（唯一一档低门槛：120 积分就能调）。 */
+  shareFloat: 120,
+  /** 涨停/跌停/炸板、龙虎榜机构席位、筹码、技术因子。 */
+  sentiment: 5000,
 } as const;

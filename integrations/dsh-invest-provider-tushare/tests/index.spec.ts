@@ -112,7 +112,7 @@ describe('apply', () => {
     expect(inject).toEqual(['invest']);
   });
 
-  it('注册一份 venue、八个 dataset 与一张配置卡片', () => {
+  it('注册一份 venue、二十个 dataset 与一张配置卡片', () => {
     const { ctx, venues, datasets, backends } = fakeCtx();
     apply(ctx as never);
 
@@ -130,10 +130,21 @@ describe('apply', () => {
       'tushare:top-list',
       'tushare:holder-number',
       'tushare:dividend',
+      'tushare:margin',
+      'tushare:margin-detail',
+      'tushare:limit-list',
+      'tushare:stk-limit',
+      'tushare:share-float',
+      'tushare:block-trade',
+      'tushare:holder-trade',
+      'tushare:suspend',
+      'tushare:trade-calendar',
+      'tushare:top-inst',
+      'tushare:cyq',
       'tushare:index-valuation',
       'tushare:market-breadth',
     ]);
-    // 归属：provider 状态表据此把这七个 dataset 归到本包。
+    // 归属：provider 状态表据此把这些 dataset 归到本包。
     expect(datasets.every((one) => one.plugin === 'dsh-invest-provider-tushare')).toBe(true);
     expect(backends.map((backend) => backend.id)).toEqual(['tushare']);
   });
@@ -182,7 +193,7 @@ describe('场景自荐', () => {
     vi.stubEnv('TUSHARE_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(7);
+    expect(missing.bindings).toHaveLength(9);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,
@@ -205,11 +216,23 @@ describe('场景自荐', () => {
       expect(await found!.available!()).toBe(false);
     }
 
+    // 行情页两融 / 涨停池：东财在前，TuShare 是失败后才接的第二源，列名不同走 adapt。
+    const marginScene = missing.bindings.find((one) => one.scene === 'market:a-share-margin');
+    expect(marginScene).toMatchObject({ sceneVersion: 1, source: 'tushare:margin-detail', plugin: name });
+    expect(typeof marginScene?.adapt).toBe('function');
+    expect(await marginScene!.available!()).toBe(false);
+    const limitUpScene = missing.bindings.find((one) => one.scene === 'market:a-share-limit-up');
+    expect(limitUpScene).toMatchObject({ sceneVersion: 1, source: 'tushare:limit-list', plugin: name });
+    expect(typeof limitUpScene?.adapt).toBe('function');
+    expect(await limitUpScene!.available!()).toBe(false);
+
     const present = fakeCtx({ sceneBinding: true, token: 'token' });
     apply(present.ctx as never);
     expect(await present.bindings[0]!.available!()).toBe(true);
     expect(await present.bindings[0]!.supports!({ params: { market: 'cn', index: '000300' } })).toBe(true);
     expect(await present.bindings[0]!.supports!({ params: { market: 'hk', index: 'HSI' } })).toBe(false);
+    // 指数估值只认枚举表里的那几只：北证 50 不在表里，交给理杏仁/中证。
+    expect(await present.bindings[0]!.supports!({ params: { market: 'cn', index: '899050' } })).toBe(false);
   });
 
   it('绑定行情页涨跌家数：没有 Token 时 available=false', async () => {

@@ -5,11 +5,13 @@
  *
  *  · `ctx.invest` —— **按交易所三份** A 股 venue（`tushare.sh.stock` / `tushare.sz.stock` /
  *    `tushare.bj.stock`），每份是「目录 + 日/周/月 K 线，前复权/后复权」；
- *  · `ctx.invest.provideDatasets` —— 七个只读数据面（估值、财务三表、财务指标、\n *    个股资金流、龙虎榜、股东户数、分红送股），外加涨跌家数；
+ *  · `ctx.invest.provideDatasets` —— 二十个只读数据面（估值、财务三表、财务指标、
+ *    个股资金流、两融汇总与明细、涨停/跌停/炸板、涨跌停价、龙虎榜与机构席位、
+ *    股东户数与增减持、分红、解禁、大宗、停复牌、交易日历、筹码、涨跌家数）；
  *  · `ctx.invest.provideProviderConfig` —— 一行 secret 字段的配置卡片，写进官方凭据域。
  *
  * 本模块**不** value-import 核心，也不被核心 import —— 两侧只共享类型契约。
- * 缺了这个包，图表里就没有那三份 `tushare.*` venue，也没有那七个 dataset。
+ * 缺了这个包，图表里就没有那三份 `tushare.*` venue，也没有那二十个 dataset。
  *
  * Token 的解析顺序（越具体越优先）：`q.credentials`（宿主按工作区注入，只有
  * `history.fetch` 收得到）→ 官方凭据域（含 `.env`）→ 启动环境。
@@ -26,13 +28,21 @@ import {
   FINANCIALS_DATASET,
   HOLDER_NUMBER_DATASET,
   INDEX_VALUATION_DATASET,
+  LIMIT_LIST_DATASET,
+  MARGIN_DETAIL_DATASET,
   TOP_LIST_DATASET,
 } from './shared/dataset.ts';
 import { lhbRowsOf } from './host/rankings.ts';
 import { toLhbScene } from './host/lhb-scene.ts';
-import { toDividendScene, toFinancialsScene, toHolderCountScene } from './host/scene-adapt.ts';
+import {
+  toDividendScene,
+  toFinancialsScene,
+  toHolderCountScene,
+  toLimitUpScene,
+  toMarginScene,
+} from './host/scene-adapt.ts';
 import { createBreadthDataset, MARKET_BREADTH_DATASET } from './host/breadth.ts';
-import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
+import { INDEX_VALUATION_TS_CODES, LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { tushareManifests } from './shared/manifest.ts';
 
 export { tushareManifests } from './shared/manifest.ts';
@@ -139,13 +149,13 @@ export function apply(ctx: InvestHostCtx): void {
             credentials: () => ctx.invest.credentials,
             environment: () => process.env,
           })) !== undefined,
-          // TuShare 的指数估值只覆盖 A 股 6 位指数；港股/美股由理杏仁单独供。
+          // 只覆盖上游枚举的那几只宽基指数；表里没有的交给理杏仁/中证。
           supports: ({ params }) => {
             if (typeof params !== 'object' || params === null) return false;
             const record = params as { readonly market?: unknown; readonly index?: unknown };
             return record.market === 'cn'
               && typeof record.index === 'string'
-              && /^\d{6}$/u.test(record.index);
+              && INDEX_VALUATION_TS_CODES[record.index] !== undefined;
           },
         });
       } catch (error) {
@@ -246,9 +256,38 @@ export function apply(ctx: InvestHostCtx): void {
         }
       }, one.label);
     }
+
+    /*
+     * 行情页的「两融」与「涨停池」：东财是主源，TuShare 排在其后，只在前者失败时接。
+     * 两张表的列名与主源不同，走 adapt；没有 Token 时不进候选（卡片回退到主源）。
+     */
+    const marketScenes = [
+      { scene: 'market:a-share-margin', source: MARGIN_DETAIL_DATASET, adapt: toMarginScene, label: 'tushare:scene-margin' },
+      { scene: 'market:a-share-limit-up', source: LIMIT_LIST_DATASET, adapt: toLimitUpScene, label: 'tushare:scene-limit-up' },
+    ] as const;
+    for (const one of marketScenes) {
+      ctx.effect(() => {
+        try {
+          return ctx.invest.provideSceneBinding!({
+            scene: one.scene,
+            sceneVersion: 1,
+            source: one.source,
+            plugin: PLUGIN_NAME,
+            available: async () => (await resolveToken({
+              credentials: () => ctx.invest.credentials,
+              environment: () => process.env,
+            })) !== undefined,
+            adapt: one.adapt,
+          });
+        } catch (error) {
+          log.warn(`注册 ${one.scene} 场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+          return undefined;
+        }
+      }, one.label);
+    }
   }
 
   registerProviderConfig(ctx, (message) => log.warn(message));
 
-  log.info('数据源 tushare 已注册（沪/深/北三份 venue：目录 + 日/周/月 K 线，前复权/后复权；八个基本面 dataset）');
+  log.info('数据源 tushare 已注册（沪/深/北三份 venue：目录 + 日/周/月 K 线，前复权/后复权；二十个 dataset）');
 }

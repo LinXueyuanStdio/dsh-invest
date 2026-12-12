@@ -52,6 +52,22 @@ export function optionalNumberOf(value: unknown, where: string): number | undefi
   return numberOf(value, where);
 }
 
+/**
+ * 告警式选填数字：认不出来的写法当缺失，不抛。
+ *
+ * 场景映射用：一行坏字段不该让整张榜（或整份两融明细）消失。
+ * @param value - 上游给的值。
+ * @returns 有限数；缺值、空串、非数（含 `'-'`）都返回 undefined。
+ */
+export function lenientNumberOf(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
 /** 一份上游表格：列名 + 行对象。 */
 export interface TushareTable {
   readonly fields: readonly string[];

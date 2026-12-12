@@ -116,7 +116,7 @@ const ANCHOR_LOOKBACK_MS = 400 * ONE_DAY_MS;
  */
 const FACTOR_SLACK_MS = ANCHOR_LOOKBACK_MS;
 
-/** 需要的列。`amount` 是**千元**，`vol` 是**手**（见 `rawBarOf`）。 */
+/** 需要的列。日线的 `amount` 是**千元**、`vol` 是**手**；周/月线反过来（见 `rawBarOf`）。 */
 const HISTORY_FIELDS = ['ts_code', 'trade_date', 'open', 'high', 'low', 'close', 'vol', 'amount'] as const;
 
 /** 分钟接口的列。 */
@@ -140,8 +140,8 @@ function spanOf(timeframe: string): number {
 /**
  * 单行 → 未复权 K 线。
  *
- * `vol` 原样保留（上游单位是**手**，与腾讯源一致），`amount` 从千元换算成**元**
- * （同样是腾讯源的口径）。少乘 1000 会让成交额差三个数量级。
+ * 量的单位按**周期**折一次（日线与周/月线在上游不是同一口径，见下面的注释）：
+ * 契约层一律是 `volume` 手、`amount` 元，与腾讯源一致。
  *
  * @param row - 上游的一行。
  * @param timeframe - 契约层周期。
@@ -159,7 +159,15 @@ function rawBarOf(row: Readonly<Record<string, unknown>>, timeframe: string, whe
     throw new TushareError('upstream-error', `${where} 的 trade_date 不认识：${JSON.stringify(row['trade_date'])}`);
   }
   const volume = optionalNumberOf(row['vol'], `${where} 的 vol`);
-  const amountK = optionalNumberOf(row['amount'], `${where} 的 amount`);
+  const amount = optionalNumberOf(row['amount'], `${where} 的 amount`);
+  /*
+   * 周/月线的 `vol` / `amount` 与日线**不同口径**（上游字段表只写「周成交量」，没写单位）：
+   * 实测 `daily` 的 vol 是手、amount 是千元；`weekly` / `monthly` 的 vol 是股、amount 是元。
+   * 一周的日线成交量加起来（手）乘 100 正好等于同一周的 weekly vol，一周的日线成交额
+   * （千元）乘 1000 正好等于 weekly amount —— 所以这里按周期折口径，契约层的量一律是
+   * 「手」与「元」。不折的表现是周/月图的成交量柱高 100 倍、成交额高 1000 倍。
+   */
+  const daily = timeframe === '1d';
   return {
     tradeDate,
     tradeDay,
@@ -168,8 +176,8 @@ function rawBarOf(row: Readonly<Record<string, unknown>>, timeframe: string, whe
     high: numberOf(row['high'], `${where} 的 high`),
     low: numberOf(row['low'], `${where} 的 low`),
     close: numberOf(row['close'], `${where} 的 close`),
-    ...(volume === undefined ? {} : { volume }),
-    ...(amountK === undefined ? {} : { amount: amountK * 1000 }),
+    ...(volume === undefined ? {} : { volume: daily ? volume : volume / 100 }),
+    ...(amount === undefined ? {} : { amount: daily ? amount * 1000 : amount }),
   };
 }
 

@@ -4,6 +4,12 @@
  * 与核心的 `DatasetProvider` 契约分开：这里只有 id、字段名与可序列化类型，没有
  * `read`。请求与解析在 `host/`。
  *
+ * 二十份 dataset 分三组：估值与财务（`daily-basic` / `financials` / `fina-indicator` /
+ * `index-valuation`）、资金与筹码（`moneyflow` / `margin` / `margin-detail` /
+ * `block-trade` / `cyq`）、榜单与事件（`top-list` / `top-inst` / `limit-list` /
+ * `stk-limit` / `holder-number` / `holder-trade` / `dividend` / `share-float` /
+ * `suspend` / `trade-calendar` / `market-breadth`）。
+ *
  * ## 载荷为什么是「字段名 + 行」而不是逐表建模
  *
  * 上游每张表有 15–167 个字段，而且随时会加列。把 94 列的利润表写成 TS 接口的后果是
@@ -45,6 +51,39 @@ export const HOLDER_NUMBER_DATASET = 'tushare:holder-number';
 /** 分红送股。 */
 export const DIVIDEND_DATASET = 'tushare:dividend';
 
+/** 融资融券交易汇总（按交易所）。 */
+export const MARGIN_DATASET = 'tushare:margin';
+
+/** 融资融券交易明细（按标的）。 */
+export const MARGIN_DETAIL_DATASET = 'tushare:margin-detail';
+
+/** 涨停/跌停/炸板池（含连板数与封单额）。 */
+export const LIMIT_LIST_DATASET = 'tushare:limit-list';
+
+/** 每日涨跌停价格。 */
+export const STK_LIMIT_DATASET = 'tushare:stk-limit';
+
+/** 限售股解禁。 */
+export const SHARE_FLOAT_DATASET = 'tushare:share-float';
+
+/** 大宗交易。 */
+export const BLOCK_TRADE_DATASET = 'tushare:block-trade';
+
+/** 股东增减持。 */
+export const HOLDER_TRADE_DATASET = 'tushare:holder-trade';
+
+/** 每日停复牌。 */
+export const SUSPEND_DATASET = 'tushare:suspend';
+
+/** 交易日历（按交易所）。 */
+export const TRADE_CALENDAR_DATASET = 'tushare:trade-calendar';
+
+/** 龙虎榜机构席位成交明细。 */
+export const TOP_INST_DATASET = 'tushare:top-inst';
+
+/** 每日筹码平均成本与胜率。 */
+export const CYQ_DATASET = 'tushare:cyq';
+
 /** 指数估值载荷（与行情页 `market:index-valuation` 的归一形状一致）。 */
 export interface IndexValuationPayload {
   readonly market: 'cn';
@@ -54,10 +93,7 @@ export interface IndexValuationPayload {
   readonly asOf?: string;
   readonly peTtm?: number;
   readonly pb?: number;
-  readonly psTtm?: number;
-  /** 股息率（百分数）。 */
-  readonly dividendYieldPercent?: number;
-  /** 总市值（元）。 */
+  /** 总市值（元）。`index_dailybasic` 的 `total_mv` 本来就是元。 */
   readonly marketCap?: number;
 }
 

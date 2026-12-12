@@ -1,23 +1,28 @@
 /**
- * 把 TuShare 的原始表格映射成详情页场景（财务 / 分红 / 股东户数）的载荷。
+ * 把 TuShare 的原始表格映射成详情页与行情页场景的载荷。
  *
- * TuShare 的列名与理杏仁完全不同（`end_date` / `total_revenue` / `cash_div_tax`），
+ * TuShare 的列名与理杏仁/东财完全不同（`end_date` / `total_revenue` / `cash_div_tax`），
  * 而场景契约归应用所有 —— 映射放在绑定里，dataset 保持原始表格形状。
  *
  * @module dsh-invest-provider-tushare/host/scene-adapt
  */
+
+import { lenientNumberOf } from './parse.ts';
+import { bareCodeOf } from './symbol.ts';
 
 /** 一行上游表格。 */
 type Row = Readonly<Record<string, unknown>>;
 
 /** 取数值；认不出的写法当缺失（不编 0）。 */
 function num(value: unknown): number | undefined {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : undefined;
-  }
-  return undefined;
+  return lenientNumberOf(value);
+}
+
+/** 非空字符串。 */
+function text(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
 }
 
 /** `20251231` → `2025-12-31`；认不出返回 undefined。 */
@@ -114,4 +119,73 @@ export function toHolderCountScene(data: unknown): { ticker: string; rows: Array
       return { ...point, ...(changeRatio === undefined ? {} : { changeRatio }) };
     }),
   };
+}
+
+/**
+ * `tushare:margin-detail` → `market:a-share-margin`。
+ *
+ * 场景要 `{date, rows:[{ticker,name,marginBalance,marginBuy?,shortBalance?}]}`，单位是元
+ * （上游就是元）。名称列 2019-09-10 之前没有，那一段的行会被丢掉。
+ * @param data - dataset 载荷。
+ * @returns 场景载荷。
+ */
+export function toMarginScene(data: unknown): { date: string; rows: Array<Record<string, unknown>> } {
+  const { rows } = rowsOf(data);
+  const date = day(rows[0]?.['trade_date']);
+  if (date === undefined) throw new Error('TuShare 的 margin_detail 没有给出交易日');
+  const out: Array<Record<string, unknown>> = [];
+  for (const row of rows) {
+    const ticker = bareCodeOf(row['ts_code']);
+    const name = text(row['name']);
+    const marginBalance = num(row['rzye']);
+    if (ticker === undefined || name === undefined || marginBalance === undefined) continue;
+    const marginBuy = num(row['rzmre']);
+    const shortBalance = num(row['rqye']);
+    out.push({
+      ticker,
+      name,
+      marginBalance,
+      ...(marginBuy === undefined ? {} : { marginBuy }),
+      ...(shortBalance === undefined ? {} : { shortBalance }),
+    });
+  }
+  return { date, rows: out };
+}
+
+/**
+ * `tushare:limit-list` → `market:a-share-limit-up`。
+ *
+ * 上游的 `limit_type` 已在 dataset 层收成 `U`，这里只管折列名：连板数是数字、
+ * 首封时间是 `HH:MM:SS`、封单额是元。上游没有「涨停原因」，只有行业，所以 `reason` 缺席。
+ * @param data - dataset 载荷。
+ * @returns 场景载荷；空池是合法的空列表。
+ */
+export function toLimitUpScene(
+  data: unknown,
+): { date?: string; rows: Array<Record<string, unknown>> } {
+  const { rows } = rowsOf(data);
+  const out: Array<Record<string, unknown>> = [];
+  for (const row of rows) {
+    const ticker = bareCodeOf(row['ts_code']);
+    const name = text(row['name']);
+    if (ticker === undefined || name === undefined) continue;
+    const price = num(row['close']);
+    const changePct = num(row['pct_chg']);
+    const streak = num(row['limit_times']);
+    const time = text(row['first_time']);
+    const industry = text(row['industry']);
+    const sealAmount = num(row['fd_amount']);
+    out.push({
+      ticker,
+      name,
+      ...(price === undefined ? {} : { price }),
+      ...(changePct === undefined ? {} : { changePct }),
+      ...(streak === undefined ? {} : { streak }),
+      ...(time === undefined ? {} : { time }),
+      ...(industry === undefined ? {} : { industry }),
+      ...(sealAmount === undefined ? {} : { sealAmount }),
+    });
+  }
+  const date = day(rows[0]?.['trade_date']);
+  return { ...(date === undefined ? {} : { date }), rows: out };
 }
