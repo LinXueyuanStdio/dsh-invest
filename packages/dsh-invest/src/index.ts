@@ -4788,6 +4788,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         pine?.detach(executorSessionId);
         void closeSessionSubscriptions(executorSessionId);
       },
+      /*
+       * 实盘会话创建后立刻对一次账。视图里的账户/持仓只认 `book/snapshot`，
+       * 默认调度要等第一拍（5 分钟）才写；不等这一拍，交易详情页在创建后的
+       * 头几分钟只能显示空账户。失败只 warn，首拍仍会再对一次。
+       */
+      onCreated: (handle) => {
+        if (!handle.header.accounts.some((account) => account.mode === 'live' || account.mode === 'testnet')) return;
+        const compose = host.composeOf(handle.id);
+        if (compose === undefined) return;
+        void reconcileSession({
+          handle,
+          append: (event) => compose.append(event),
+          openTrading: openTradingExecution,
+          now: () => Date.now(),
+        }).catch((error: unknown) => {
+          log.warn(`[dsh-invest] initial reconcile failed for ${handle.id}:${describeError(error)}`);
+        });
+      },
       now: () => Date.now(),
       warn: (message) => log.warn(message),
     });

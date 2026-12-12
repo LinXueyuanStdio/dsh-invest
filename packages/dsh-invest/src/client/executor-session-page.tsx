@@ -1,6 +1,6 @@
 import type { ActionCall, ExecutorSessionView, ExecutorView, InstrumentRef } from 'dsh-invest-executor-api';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
-import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, linkedAgentSessionIds, reduceSessionUi, type ApprovalDecisionError, type OrderChartSubject, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
+import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, executorLabel, linkedAgentSessionIds, reduceSessionUi, type ApprovalDecisionError, type OrderChartSubject, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { currentInvestService } from './invest/current.ts';
@@ -9,7 +9,7 @@ import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import type { ExecutorEquityPointView } from './executor-session-api.ts';
-import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, linkExecutorSession, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
+import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, equityStartOf, linkExecutorSession, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { Button, IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ExecutorSessionErrorDialog } from './components/executor-session-error-dialog.tsx';
 import { createBookFeed, createMarketFactsFeed } from './executor-depth.ts';
@@ -167,39 +167,90 @@ function readFailureOf(reason: unknown, t: Translate): ReadFailure {
 }
 
 /**
- * 从视图算账户事实（权益、盈亏、持仓市值、起始权益）。
+ * 从视图算账户事实（权益、盈亏、持仓市值、现金、起始权益）。
  *
  * 口径与 `/accounts/:id/summary` 的会话投影分支一致：权益取 book 快照，没有
- * 快照时退回持仓市值；盈亏以会话冻结的起始资金为基线，没有基线就是 0。放在
- * 这里是因为视图订阅本来就会在每次 book/reconcile 后推一帧 —— 再按账户发一
- * 轮 HTTP 只是把同一份投影又读了一遍。
+ * 快照时退回持仓市值。盈亏分两种账户：
+ * - 有起始资金（paper）：`权益 - 起始资金`，包含已实现盈亏与手续费；
+ * - 没有起始资金（live/testnet）：持仓的未实现盈亏之和。拿 `权益 - 0` 会得到
+ *   「总资产」，把本金报成盈利。
+ *
  * @param view - 当前会话视图；首帧之前是 undefined。
+ * @param dayPnl - 账户 id → 今日权益变化；由权益序列算，缺失时不给当日数字。
  * @returns 账户 id → 统计。
  */
-export function accountStatsOf(view: ExecutorSessionView | undefined): Readonly<Record<string, TradeAccountStat>> {
+export function accountStatsOf(
+  view: ExecutorSessionView | undefined,
+  dayPnl?: ReadonlyMap<string, number>,
+): Readonly<Record<string, TradeAccountStat>> {
   if (view === undefined) return {};
   const stats: Record<string, TradeAccountStat> = {};
   for (const account of view.accounts) {
     let positionsValue = 0;
+    let unrealized = 0;
+    let hasUnrealized = false;
     for (const position of view.positions) {
       if (position.accountId !== account.accountId) continue;
       const qty = Number(position.qty);
       const mark = position.mark === undefined ? Number(position.avg) : Number(position.mark);
       const notional = position.notional === undefined ? qty * mark : Number(position.notional);
       if (Number.isFinite(notional)) positionsValue += notional;
+      const pnl = position.unrealizedPnl === undefined ? Number.NaN : Number(position.unrealizedPnl);
+      if (Number.isFinite(pnl)) {
+        unrealized += pnl;
+        hasUnrealized = true;
+      }
     }
     const raw = account.equity === null ? Number.NaN : Number(account.equity);
     const equity = Number.isFinite(raw) ? raw : positionsValue;
     const starting = account.initialCash;
+    const cash = account.cash === undefined ? Number.NaN : Number(account.cash);
+    const available = account.availableCash === undefined ? Number.NaN : Number(account.availableCash);
+    const today = dayPnl?.get(account.accountId);
     stats[account.accountId] = {
       equity,
       positionsValue,
-      pnl: starting === undefined ? 0 : equity - starting,
-      dayPnl: 0,
+      pnl: starting === undefined ? (hasUnrealized ? unrealized : 0) : equity - starting,
+      ...(Number.isFinite(cash) ? { cash } : {}),
+      ...(Number.isFinite(available) ? { availableCash: available } : {}),
+      ...(today === undefined ? {} : { dayPnl: today }),
       ...(starting === undefined ? {} : { startingEquity: starting }),
     };
   }
   return stats;
+}
+
+/**
+ * 今日权益变化：本地零点之后，每个账户第一条与最后一条权益点之差。
+ *
+ * 用权益序列而不是账户快照，是因为快照只有「现在」，没有「今天开盘」。不足两条
+ * 当天采样时返回空（未知），不拿 0 冒充「今天没赚没亏」。
+ * @param points - 宿主推来的权益点。
+ * @param now - 当前时刻（测试可注入）。
+ * @returns 账户 id → 今日变化。
+ */
+export function dayPnlByAccount(
+  points: readonly ExecutorEquityPointView[],
+  now: number = Date.now(),
+): ReadonlyMap<string, number> {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const from = start.getTime();
+  const first = new Map<string, number>();
+  const last = new Map<string, number>();
+  for (const point of points) {
+    if (point.accountId === undefined || !Number.isFinite(point.at) || !Number.isFinite(point.equity)) continue;
+    if (point.at < from || point.at > now) continue;
+    if (!first.has(point.accountId)) first.set(point.accountId, point.equity);
+    last.set(point.accountId, point.equity);
+  }
+  const changes = new Map<string, number>();
+  for (const [accountId, firstEquity] of first) {
+    const lastEquity = last.get(accountId);
+    if (lastEquity === undefined) continue;
+    changes.set(accountId, lastEquity - firstEquity);
+  }
+  return changes;
 }
 
 /** 点分页的大小；首屏的窗口由宿主决定（`exec-equity` 的 recent window）。 */
@@ -304,13 +355,22 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
   olderRef.current = equityOlder;
   const olderHasOlderRef = useRef(equityOlderHasOlder);
   olderHasOlderRef.current = equityOlderHasOlder;
-  const equityPoints: readonly EquityPoint[] = useMemo(
-    () => mergeEquity(equityOlder, equitySeriesOf(equityAll, equityAccount)),
-    [equityOlder, equityAll, equityAccount],
-  );
+  /*
+   * 多账户的首帧不是同时到的：现货先报 0，永续下一秒才报余额。只在所有账户都
+   * 报过快照之后才画，否则曲线会从 0 跳到真实权益，区间变化也被算成「全部资金」。
+   * 已加载的更早分页本来就跨过了那一刻，原样保留。
+   */
+  const equityStart = equityStartOf(equityAll, equityAccount);
+  const equityPoints: readonly EquityPoint[] = useMemo(() => {
+    const live = equitySeriesOf(equityAll, equityAccount);
+    const complete = equityStart === undefined ? live : live.filter((point) => point.at >= equityStart);
+    return mergeEquity(equityOlder, complete);
+  }, [equityOlder, equityAll, equityAccount, equityStart]);
   const equityHasOlder = equityOlderLoaded ? equityOlderHasOlder : equityLiveHasOlder;
+  /* 今日盈亏只能从权益序列算：账户快照只有「现在」，没有「今天开盘」。 */
+  const dayPnl = useMemo(() => dayPnlByAccount(equityAll), [equityAll]);
   /* 账户事实由视图派生：与权益曲线同一条订阅，不再为每个账户多发一次 HTTP。 */
-  const tradeStats = useMemo(() => accountStatsOf(view), [view]);
+  const tradeStats = useMemo(() => accountStatsOf(view, dayPnl), [view, dayPnl]);
   const [instruments, setInstruments] = useState<Readonly<Record<string, readonly TicketInstrument[]>>>({});
   const [executorInfos, setExecutorInfos] = useState<Readonly<Record<string, ExecutorInfo>>>({});
   /* 首屏快照与推送共用同一条查询；盘口随页面挂载，不需要按 instrument 重建。 */
@@ -764,7 +824,20 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
         })
         .finally(() => { setJoining(false); });
     };
-  const equityAccounts = view.accounts.map((account) => ({ accountId: account.accountId, label: account.label }));
+  const equityAccounts = view.accounts.map((account) => {
+    const fees = view.fills.reduce((sum, fill) => {
+      if (fill.accountId !== account.accountId) return sum;
+      const fee = fill.fee === undefined ? Number.NaN : Number(fill.fee);
+      return Number.isFinite(fee) ? sum + fee : sum;
+    }, 0);
+    const executor = view.executors.find((entry) => entry.executorId === account.executorId);
+    return {
+      accountId: account.accountId,
+      label: executor === undefined ? account.label : executorLabel(translate, executor),
+      ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),
+      fees,
+    };
+  });
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page data-executor-session-id={executorSessionId}>
       <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { const ref = orderChartRef(subject); if (ref === undefined) return; currentInvestService()?.openInstrument({ venue: ref.venue, ticker: ref.ticker, ...(ref.market === undefined ? {} : { market: ref.market }) }); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })} joining={joining} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} {...(onHome === undefined ? {} : { onHome })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
@@ -778,6 +851,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
       hasOlder={equityHasOlder}
       onLoadOlder={loadOlderEquity}
       {...(equityError === undefined ? {} : { error: equityError })}
+      status={view.status}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
     />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} instrumentsLoading={instrumentsLoading} onOrderInstrumentChange={rememberInstrument} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} subscribeTicker={factsFeed.subscribeTicker} subscribeMarkPrice={factsFeed.subscribeMarkPrice} subscribeFundingRate={factsFeed.subscribeFundingRate} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
       {actionError === undefined ? null : (

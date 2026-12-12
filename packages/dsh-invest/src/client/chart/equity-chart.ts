@@ -57,6 +57,8 @@ export interface EquityChartOptions {
   readonly guides?: readonly EquityGuide[];
   /** 数值与轴标签的格式；缺省按金额（带 `$`）。 */
   readonly formatValue?: (value: number) => string;
+  /** 时间轴时区（IANA 名）；缺省跟随浏览器。Vela 自身默认 UTC。 */
+  readonly timeZone?: string;
 }
 
 /** 一个已挂载的曲线。 */
@@ -65,6 +67,8 @@ export interface EquityChartHandle {
   setPoints(points: readonly EquityChartPoint[]): Promise<void>;
   /** 跟随宿主切换 Vela 界面语言;不重建图。 */
   setLocale?(locale: 'zh' | 'en'): void;
+  /** 跟随宿主切换明暗主题;不重建图。 */
+  setTheme?(theme: VelaThemeName): void;
   /** 换参考线(初始资金/回本线);值没变时调用也安全。 */
   setGuides(guides: readonly EquityGuide[]): void;
   /** 把视口拉回「从第一个点到最新点」:用户拖走之后的一键还原。 */
@@ -92,6 +96,16 @@ export function equityBarsOf(points: readonly EquityChartPoint[]): EquityBar[] {
   return bars.length < 2 ? [] : bars;
 }
 
+/** 浏览器时区；拿不到时退回 UTC（与 Vela 的默认一致）。 */
+function displayTimeZone(): string {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return typeof zone === 'string' && zone !== '' ? zone : 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
 /**
  * 在容器里挂一张 Vela 权益曲线。
  *
@@ -106,6 +120,7 @@ export async function mountEquityChart(
   options: EquityChartOptions,
 ): Promise<EquityChartHandle> {
   const format = options.formatValue ?? ((value: number) => formatMoney(value));
+  const timeZone = options.timeZone ?? displayTimeZone();
   const data = equityBarsOf(options.points);
   if (data.length < 2) {
     return {
@@ -158,12 +173,13 @@ export async function mountEquityChart(
         labelsVisible: true,
         currentPriceLine: true,
         priceLabel: true,
-        countdown: true,
+        countdown: false,
         animateLastPrice: false,
         log: false,
         invert: false,
         mode: 'price',
       },
+      timeScale: { timezone: timeZone },
       crosshair: {
         color: 'rgba(127,127,127,0.65)',
         width: 1,
@@ -178,7 +194,8 @@ export async function mountEquityChart(
         bottomColor: 'rgba(76,141,255,0)',
       },
       series: { style: 'area' },
-      margins: { top: 0.08, bottom: 0.12, right: 5 },
+      // 权益点按事件时间落，间隔可能只有几秒；右侧留 5 根柱会空出一大块。留 1 根即可。
+      margins: { top: 0.08, bottom: 0.12, right: 1 },
       animations: { zoom: true, pan: true, autoscale: true, intro: false },
     });
   } catch {
@@ -204,10 +221,14 @@ export async function mountEquityChart(
     for (const guide of guides) {
       if (!Number.isFinite(guide.price)) continue;
       try {
+        /*
+         * 不把标签画在图里：权益卡左下角是 Vela 的署名标记，低权益的参考线
+         * 标签会和它叠在一起；参考值由卡片底部的事实条和（初始资金时的）图例
+         * 负责，线本身只表达「相对这条线赚了还是亏了」。
+         */
         const drawing = chart.drawings.add('hline', {
           anchors: [{ time: firstTime, price: guide.price }],
           style: { lineColor: guide.color, lineWidth: 1, lineStyle: guide.dashed === false ? 'solid' : 'dashed' },
-          text: { value: guide.label, size: 'small', hAlign: 'left', vAlign: 'bottom', place: 'start', color: guide.color },
         });
         if (drawing === null) continue;
         chart.drawings.update(drawing.id, { locked: true });
@@ -332,6 +353,7 @@ export async function mountEquityChart(
       oldestAt = oldest;
     },
     setLocale(locale) { chart.setLocale(velaLocaleOf(locale)); },
+    setTheme(theme) { try { chart.setTheme(theme); } catch { /* 旧 renderer 没有主题入口 */ } },
     setGuides(guides) { currentGuides = guides; applyGuides(guides); },
     fitToAll() { autoFit = true; fitAll(); },
     destroy: () => {

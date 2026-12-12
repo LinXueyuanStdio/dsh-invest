@@ -165,6 +165,13 @@ export interface ExecutorSessionHostOptions {
   readonly onAttach?: (handle: ExecutorSessionHandle) => void;
   /** loop 停掉之后回收外部订阅。 */
   readonly onDetach?: (executorSessionId: string) => void;
+  /**
+   * 会话创建并 attach 之后的后台动作。
+   *
+   * 实盘会话用它立刻对一次账：交易详情页的账户/持仓只读 `book/snapshot`，
+   * 而默认调度要到第一拍（5 分钟）才写，新会话的头几分钟只能显示空账户。
+   */
+  readonly onCreated?: (handle: ExecutorSessionHandle) => void;
   readonly timers?: ClockTimers;
   /** service 的 `at` 与 clock 的 `now` 共用同一个时钟，测试靠它钉住时间戳。 */
   readonly now?: () => number;
@@ -621,6 +628,7 @@ export function createExecutorSessionHost(
       await buildCompose(handle);
       await runtime.created(handle);
       active.add(handle.id);
+      options.onCreated?.(handle);
       return handle;
     } catch (error) {
       // 已经落盘的 started 是日志事实，不补写 stopped（那会伪造一次用户停止）；把本进程

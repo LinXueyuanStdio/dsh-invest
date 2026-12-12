@@ -144,6 +144,7 @@ async function rig(options: {
   persistence?: ExecutorSessionPersistence;
   onAttach?: (handle: ExecutorSessionHandle) => void;
   onDetach?: (executorSessionId: string) => void;
+  onCreated?: (handle: ExecutorSessionHandle) => void;
   /** 包一层 persistence，用来制造「list 有摘要但 read 失败」这类坏后端。 */
   wrap?: (persistence: ExecutorSessionPersistence) => ExecutorSessionPersistence;
   /** 换掉默认的替身装配；参数就是宿主交给真实装配方的 header 与写入口。 */
@@ -195,6 +196,7 @@ async function rig(options: {
     warn: (message) => { warnings.push(message); },
     ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
     ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
+    ...(options.onCreated === undefined ? {} : { onCreated: options.onCreated }),
     ...(options.finalReconcile === undefined ? {} : { finalReconcile: options.finalReconcile }),
     ...(options.beforeArm === undefined ? {} : { beforeArm: options.beforeArm }),
     ...(options.injections === undefined ? {} : { injections: options.injections }),
@@ -231,6 +233,13 @@ function expectGuardValid(events: readonly ExecutorEvent[]): void {
     assertExecutorEvent(event);
   }
 }
+
+test('create calls onCreated once after the session is attached', async () => {
+  const created: string[] = [];
+  const { host } = await rig({ onCreated: (handle) => { created.push(handle.id); } });
+  const handle = await host.create(header(), 'human:lxy');
+  expect(created).toEqual([handle.id]);
+});
 
 test('create writes created/started and arms the scheduler', async () => {
   const { host, persistence, built, armed } = await rig();

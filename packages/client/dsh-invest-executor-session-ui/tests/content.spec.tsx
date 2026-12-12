@@ -396,7 +396,7 @@ it('shows eight rows, loads earlier, and resets to the newest page on a mode cha
 it('renders exactly four KPIs and no positions/orders', () => {
   const html = renderToStaticMarkup(<TradeView view={sessionView()} />);
   expect(html.match(/data-kpi=/g) ?? []).toHaveLength(4);
-  for (const label of ['组合权益', '盈亏', '今日盈亏', '敞口']) expect(html).toContain(label);
+  for (const label of ['组合权益', '未实现盈亏', '持仓市值', '挂单 · 审批']) expect(html).toContain(label);
   expect(html).toContain('data-equity-placeholder');
   expect(html).not.toContain('data-position-row');
   expect(html).not.toContain('data-order-row');

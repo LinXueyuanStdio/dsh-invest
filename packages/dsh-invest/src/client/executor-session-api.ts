@@ -142,6 +142,32 @@ export function equitySeriesOf(
 }
 
 /**
+ * 汇总曲线的可靠起点：**每个账户都报过快照之后**。
+ *
+ * 实盘会话里两个账户的快照不是同一毫秒到的（现货先报 0，永续下一秒才报出余额）。
+ * 直接按第一帧汇总会得到一条从 0 跳到真实权益的竖线，区间变化也变成「+全部资金」。
+ * 所以只在所有可见账户都有第一帧之后才开始画。
+ * @param points - 宿主推来的点（带 accountId）。
+ * @param account - 只看这个账户；省略 = 全部。
+ * @returns 可靠起点的时刻；没有点时为 undefined。
+ */
+export function equityStartOf(
+  points: readonly ExecutorEquityPointView[],
+  account?: string,
+): number | undefined {
+  const firstAt = new Map<string, number>();
+  for (const point of points) {
+    if (!Number.isFinite(point.at)) continue;
+    if (account !== undefined && account !== '' && point.accountId !== account) continue;
+    const key = point.accountId ?? '';
+    const current = firstAt.get(key);
+    if (current === undefined || point.at < current) firstAt.set(key, point.at);
+  }
+  if (firstAt.size === 0) return undefined;
+  return Math.max(...firstAt.values());
+}
+
+/**
  * 订阅权益曲线。
  *
  * 宿主按会话日志合成、在日志变化后推一帧新的完整序列；页面不轮询。

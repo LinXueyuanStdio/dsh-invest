@@ -9,15 +9,18 @@ it('uses host account summaries for the cards and keeps a slot for the Vela curv
     <TradeView
       t={translatorFor('zh')}
       view={sessionView()}
-      tradeStats={{ a1: { equity: 1200, pnl: 12.34, dayPnl: -3.21, positionsValue: 200, startingEquity: 1187.66 } }}
+      tradeStats={{ a1: { equity: 1200, pnl: 12.34, dayPnl: -3.21, positionsValue: 200, cash: 800, startingEquity: 1187.66 } }}
       equityCard={<div data-testid="host-equity">vela</div>}
     />,
   );
-  expect(html).toContain('盈亏');
+  expect(html).toContain('未实现盈亏');
   expect(html).toContain('1,200.00');
   expect(html).toContain('+12.34');
-  expect(html).toContain('-3.21');
+  expect(html).toContain('持仓市值');
   expect(html).toContain('16.67%');
+  expect(html).toContain('现金');
+  expect(html).toContain('800.00');
+  expect(html).toContain('挂单 · 审批');
   expect(html).toContain('data-testid="host-equity"');
   expect(html).not.toContain('data-equity-placeholder');
 });

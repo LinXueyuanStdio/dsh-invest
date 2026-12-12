@@ -1121,11 +1121,15 @@ export const SESSION_UI_CSS = `
   border: 0;
   background: transparent;
 }
-.dsh-invest-executor-session-trade { display: flex; flex-direction: column; gap: 12px; }
-.dsh-invest-executor-session-trade-exports { display: flex; justify-content: flex-end; gap: 6px; }
+.dsh-invest-executor-session-trade { display: flex; flex-direction: column; gap: 10px; }
+/* 详情页比一屏高时让 pane 自己滚，卡片/KPI 不许被挤扁（挤扁后 overflow 会裁掉底部事实条）。 */
+.dsh-invest-executor-session-trade > * { flex: 0 0 auto; }
+.dsh-invest-executor-session-trade-exports {
+  display: inline-flex; align-items: center; gap: 5px; margin-left: auto;
+}
 .dsh-invest-executor-session-trade-exports button {
-  height: 24px; padding: 0 9px; border: 1px solid var(--ex-line); border-radius: 6px;
-  background: var(--ex-bg); color: var(--ex-muted); font: inherit; font-size: 10px; cursor: pointer;
+  height: 22px; padding: 0 7px; border: 1px solid var(--ex-line); border-radius: 6px;
+  background: transparent; color: var(--ex-muted); font: inherit; font-size: 9px; cursor: pointer;
 }
 .dsh-invest-executor-session-trade-exports button:hover { color: var(--ex-text); border-color: var(--ex-muted); }
 /* 旧详情页的四张统计卡:独立卡面 + 图标语义,数字用等宽字形保证纵向对位。 */
@@ -1181,6 +1185,8 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-trade-kpi[data-tone="up"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-up); }
 .dsh-invest-executor-session-trade-kpi[data-tone="down"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-down); }
+.dsh-invest-executor-session-trade-kpi[data-tone="warn"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-amber); }
+.dsh-invest-executor-session-trade-kpi[data-tone="warn"] .dsh-invest-executor-session-trade-kpi-icon { color: var(--ex-amber); }
 .dsh-invest-executor-session-trade-kpi-sub {
   overflow: hidden;
   color: var(--ex-dim);
@@ -1205,15 +1211,15 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-account-slice {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding: 7px 0;
+  padding: 6px 0;
   border-top: 1px solid var(--ex-line);
 }
 .dsh-invest-executor-session-account-slice-main { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 1px; }
 .dsh-invest-executor-session-account-slice-main b { color: var(--ex-text); font-size: 11px; font-weight: 600; }
 .dsh-invest-executor-session-account-slice-main span { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; }
-.dsh-invest-executor-session-account-slice-cell { min-width: 80px; color: var(--ex-muted); font-family: var(--ex-mono); font-size: 10.5px; text-align: right; }
+.dsh-invest-executor-session-account-slice-cell { min-width: 62px; color: var(--ex-muted); font-family: var(--ex-mono); font-size: 10.5px; text-align: right; }
 .dsh-invest-executor-session-account-slice-cell small { display: block; color: var(--ex-dim); font-family: inherit; font-size: 8.5px; }
 .dsh-invest-executor-session-account-empty { margin: 0; padding: 12px 0; color: var(--ex-dim); font-size: 10.5px; }
 /* ── 订单 / 成交历史 ─────────────────────────────────────────── */
@@ -2651,6 +2657,9 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-trade-kpis { grid-template-columns: 1fr 1fr; }
   .dsh-invest-executor-session-trade-kpi { padding: 8px 9px; }
   .dsh-invest-executor-session-trade-kpi-value { font-size: 16px; }
+  /* 窄栏里账户名独占一行，四个事实并排等宽；不然 4×62px 会被挤到第二行。 */
+  .dsh-invest-executor-session-account-slice-main { flex: 1 1 100%; }
+  .dsh-invest-executor-session-account-slice-cell { flex: 1 1 0; min-width: 0; text-align: left; }
   .dsh-invest-executor-session-pos-ribbon { grid-template-columns: 1fr 1fr; }
   .dsh-invest-executor-session-pos-account-balances { width: 100%; margin-left: 0; padding-left: 27px; gap: 14px; }
   .dsh-invest-executor-session-pos-account-balance { text-align: left; }

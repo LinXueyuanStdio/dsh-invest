@@ -400,6 +400,25 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
       resolved += 1;
       if (outstanding) unresolved += 1;
     }
+    /*
+     * 每轮对账都把 venue 账本写回 `book/snapshot`：视图里的账户/持仓只认 book，
+     * 不在这一步回写，实盘账户的权益与持仓就只在出现漂移时更新（现货账户甚至
+     * 永远没有 book），交易详情页会一直显示「尚未读到」。漂移循环里已经写过就
+     * 不再重复。
+     */
+    if (venueBook !== undefined && !bookWritten) {
+      await options.append({
+        v: 2,
+        type: 'book/snapshot',
+        data: {
+          executorId: account.executorId,
+          accountId: account.accountId,
+          source: 'venue',
+          positions: venueBook.positions,
+          balances: venueBook.balances,
+        },
+      });
+    }
     await options.append({
       v: 2,
       type: 'reconcile/finished',

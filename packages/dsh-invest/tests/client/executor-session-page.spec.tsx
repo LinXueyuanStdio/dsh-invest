@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { translatorFor } from 'dsh-invest-executor-session-ui';
 import { fallbackTranslate, translatorFor as coreTranslatorFor } from '../../src/client/i18n.ts';
-import { ExecutorSessionPage, accountStatsOf } from '../../src/client/executor-session-page.tsx';
+import { ExecutorSessionPage, accountStatsOf, dayPnlByAccount } from '../../src/client/executor-session-page.tsx';
 import { installSilentExecutorPort } from './helpers/executor-stream.ts';
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { WebSocketLike } from '../../src/client/channel/client.ts';
@@ -85,10 +85,37 @@ it('derives account facts from the view instead of reading each account summary'
   await flush(async () => { await Promise.resolve(); });
   expect(calls.some((url) => url.includes('/summary'))).toBe(false);
   expect(accountStatsOf(factView as unknown as ExecutorSessionView)).toEqual({
-    a1: { equity: 1010, positionsValue: 690, pnl: 10, dayPnl: 0, startingEquity: 1000 },
+    a1: { equity: 1010, positionsValue: 690, pnl: 10, startingEquity: 1000 },
   });
   page.unmount();
   vi.unstubAllGlobals();
+});
+
+it('does not treat a live account balance as profit and derives today from the series', () => {
+  const live = {
+    ...view,
+    asOfSeq: 1,
+    accounts: [{ ...view.accounts[0], equity: '31.61', cash: '30.46', currency: 'USDT' }],
+    positions: [{
+      executorId: 'paper:binance:linear-usdt', accountId: 'a1', instrument: { venue: 'binance', ticker: 'NVDA/USDT:USDT' },
+      mode: 'live', qty: '1.47', avg: '128.56', mark: '129.35', notional: '190.14', unrealizedPnl: '1.15',
+    }],
+  };
+  const stats = accountStatsOf(live as unknown as ExecutorSessionView);
+  // 没有起始资金时，盈亏是持仓浮盈，不是「总资产」。
+  expect(stats['a1']).toMatchObject({ equity: 31.61, pnl: 1.15, cash: 30.46, positionsValue: 190.14 });
+
+  const now = Date.now();
+  const start = new Date(now); start.setHours(0, 0, 0, 0);
+  const today = start.getTime() + 60_000;
+  const changes = dayPnlByAccount([
+    { at: start.getTime() - 60_000, accountId: 'a1', equity: 20, cash: 20, positionsValue: 0 },
+    { at: today, accountId: 'a1', equity: 30, cash: 30, positionsValue: 0 },
+    { at: now, accountId: 'a1', equity: 31.61, cash: 30.46, positionsValue: 190.14 },
+  ], now);
+  expect(changes.get('a1')).toBeCloseTo(1.61);
+  // 只有一条当天采样时不编一个 0。
+  expect(dayPnlByAccount([{ at: now, accountId: 'a1', equity: 31.61, cash: 30.46, positionsValue: 190.14 }], now).get('a1')).toBe(0);
 });
 
 it('reports a failed read in a host dialog and keeps a retry entry on the page', async () => {
@@ -523,16 +550,26 @@ it('offers join at the title tail only for a session that is not linked', async 
   vi.unstubAllGlobals();
 });
 
-it('offers the account filter on the equity card', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view), {
+it('offers the account filter on the equity card when the session has several accounts', async () => {
+  const twoAccounts = {
+    ...view,
+    executors: [
+      ...view.executors,
+      { ...view.executors[0], executorId: 'paper:binance:spot', accountId: 'a2', kind: 'spot' },
+    ],
+    accounts: [
+      ...view.accounts,
+      { ...view.accounts[0], accountId: 'a2', executorId: 'paper:binance:spot', label: 'Binance Spot' },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(twoAccounts), {
     status: 200,
     headers: { 'content-type': 'application/json' },
   })));
   const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
   await flush(async () => { await Promise.resolve(); });
   await flush(() => { (page.query('[data-view-tab="trade"]') as HTMLButtonElement).click(); });
-  expect(page.query('[data-equity-agent]')).toBeNull();
-  expect(page.query('[data-equity-account]')).not.toBeNull();
+  expect(page.query('[data-testid="session-equity-account"]')).not.toBeNull();
   page.unmount();
   vi.unstubAllGlobals();
 });

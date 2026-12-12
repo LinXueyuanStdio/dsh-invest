@@ -24,7 +24,7 @@ it('shows agent subscriptions with their kind, key and last delivery', () => {
   expect(html).toContain('data-status="closed"');
 });
 
-it('says there is nothing subscribed yet', () => {
+it('hides the subscriptions block when there is nothing subscribed', () => {
   const html = renderToStaticMarkup(<TradeView view={sessionView()} t={translatorFor('zh')} />);
-  expect(html).toContain('还没有订阅');
+  expect(html).not.toContain('data-subscriptions');
 });

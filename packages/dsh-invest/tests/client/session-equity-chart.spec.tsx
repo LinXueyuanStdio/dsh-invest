@@ -15,6 +15,7 @@ const vela = vi.hoisted(() => ({
     updated: string[];
     configs: unknown[];
     preset?: string;
+    theme?: string;
     range: { from: number; to: number };
     ranges: Array<{ from: number; to: number }>;
     destroyed: boolean;
@@ -31,6 +32,7 @@ vi.mock('@luxalgo/vela', () => ({
     readonly updated: string[] = [];
     readonly configs: unknown[] = [];
     preset: string | undefined;
+    theme?: string;
     range: { from: number; to: number } = { from: 0, to: 2 };
     readonly ranges: Array<{ from: number; to: number }> = [];
     destroyed = false;
@@ -42,6 +44,10 @@ vi.mock('@luxalgo/vela', () => ({
     }
 
     async ready(): Promise<void> { /* 首帧立即完成 */ }
+
+    setLocale(): void { /* 测试不关心 Vela 的界面语言 */ }
+
+    setTheme(theme: string): void { this.theme = theme; }
 
     get renderer() {
       return {
@@ -84,6 +90,11 @@ vi.mock('@luxalgo/vela', () => ({
 
 const point = (at: number, equity: number): EquityPoint => ({ at, equity, cash: equity, positionsValue: 0 });
 
+async function settle(): Promise<void> {
+  await flush(() => {});
+  await flush(() => {});
+}
+
 describe('equityBarsOf', () => {
   test('sorts, dedupes timestamps and refuses a one-point line', () => {
     expect(equityBarsOf([point(2, 10), point(1, 9)])).toEqual([
@@ -98,60 +109,67 @@ describe('equityBarsOf', () => {
 });
 
 describe('ExecutorSessionEquityChart', () => {
-  test('renders agent and account filters above the curve', async () => {
+  test('shows the account value, the range change and the four facts', async () => {
     vela.charts.length = 0;
-    const onAgentChange = vi.fn();
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
+    await settle();
+    expect(view.text()).toContain('$1,010.00');
+    expect(view.text()).toContain('+$10.00');
+    expect(view.text()).toContain('+1.00%');
+    expect(view.text()).toContain('trading.session.equity.rangeStartLabel');
+    expect(view.text()).toContain('trading.session.equity.cash');
+    expect(view.text()).toContain('trading.session.equity.positions');
+    expect(view.text()).toContain('trading.session.equity.rangeExtremes');
+    expect(view.text()).toContain('$1,010.00 / $1,000.00');
+    view.unmount();
+  });
+
+  test('uses a host Menu for the account filter and hides it with a single account', async () => {
+    vela.charts.length = 0;
+    const single = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} accounts={[{ accountId: 'a1', label: 'Binance' }]} />);
+    await settle();
+    expect(single.query('[data-testid="session-equity-account"]')).toBeNull();
+    single.unmount();
+
     const onAccountChange = vi.fn();
     const view = mount(
       <ExecutorSessionEquityChart
         t={t}
         points={[point(1, 1000), point(2, 1010)]}
-        agents={[{ sessionId: 'agent-1', title: '主会话' }, { sessionId: 'agent-2' }]}
-        accounts={[{ accountId: 'a1', label: 'Binance' }]}
-        onAgentChange={onAgentChange}
+        accounts={[{ accountId: 'a1', label: 'Binance' }, { accountId: 'a2', label: 'OKX' }]}
+        account="a1"
         onAccountChange={onAccountChange}
       />,
     );
-    const agent = view.query('[data-equity-agent]') as HTMLSelectElement;
-    const account = view.query('[data-equity-account]') as HTMLSelectElement;
-    expect(agent).not.toBeNull();
-    expect(agent.options).toHaveLength(3);
-    expect(agent.options[1]?.textContent).toBe('主会话');
-    expect(agent.options[2]?.textContent).toBe('agent-2');
-    expect(account?.options).toHaveLength(2);
-    await flush(() => {
-      agent.value = 'agent-1';
-      agent.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(onAgentChange).toHaveBeenCalledWith('agent-1');
-    await flush(() => {
-      account.value = 'a1';
-      account.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(onAccountChange).toHaveBeenCalledWith('a1');
+    await settle();
+    expect(view.text()).toContain('Binance');
+    await flush(() => { (view.query('[data-testid="session-equity-account"]') as HTMLButtonElement).click(); });
+    const all = [...document.querySelectorAll('[role="menuitem"]')]
+      .find((item) => item.textContent?.includes('trading.session.equity.allAccounts')) as HTMLButtonElement | undefined;
+    expect(all).toBeDefined();
+    await flush(() => { all!.click(); });
+    expect(onAccountChange).toHaveBeenCalledWith('');
     view.unmount();
   });
 
   test('mounts one Vela chart and updates it in place as points arrive', async () => {
     vela.charts.length = 0;
     const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
-    await flush(() => {});
-    await flush(() => {});
+    await settle();
     expect(vela.charts).toHaveLength(1);
     expect(vela.charts[0]!.options['priceStyle']).toBe('area');
     expect(vela.charts[0]!.options['volume']).toBe(false);
     expect(vela.charts[0]!.options['drawings']).toBe(false);
     expect(vela.charts[0]!.configs[0]).toMatchObject({
-      priceScale: { currentPriceLine: true, priceLabel: true },
+      priceScale: { currentPriceLine: true, priceLabel: true, countdown: false },
       grid: { vertLines: { visible: false } },
       area: { lineColor: '#4c8dff', width: 1.5 },
       series: { style: 'area' },
+      margins: { right: 1 },
+      timeScale: { timezone: expect.any(String) },
     });
     expect((vela.charts[0]!.options['data'] as unknown[])).toHaveLength(2);
     expect(view.query('[data-testid="session-equity-canvas"]')).not.toBeNull();
-    // 标题行有最新值与区间变化。
-    expect(view.text()).toContain('$1,010.00');
-    expect(view.text()).toContain('+$10.00');
     // 首帧就框住全部采样点;右上角按钮再手动还原一次。
     expect(vela.charts[0]!.preset).toBe('ALL');
     await flush(() => { (view.query('[data-testid="session-equity-fit"]') as HTMLButtonElement).click(); });
@@ -166,11 +184,57 @@ describe('ExecutorSessionEquityChart', () => {
     expect(vela.charts[0]!.destroyed).toBe(true);
   });
 
+  test('filters the curve to the picked range and fits it again', async () => {
+    vela.charts.length = 0;
+    const now = Date.now();
+    const points = [point(now - 3 * 86_400_000, 900), point(now - 2 * 86_400_000, 950), point(now - 3_600_000, 1000), point(now, 1010)];
+    const view = mount(<ExecutorSessionEquityChart t={t} points={points} />);
+    await settle();
+    expect((vela.charts[0]!.options['data'] as unknown[])).toHaveLength(4);
+    await flush(() => { (view.query('[data-testid="session-equity-range-1d"]') as HTMLButtonElement).click(); });
+    await settle();
+    const last = vela.charts[0]!.markets.at(-1) as { data: unknown[] };
+    expect(last.data).toHaveLength(2);
+    expect(vela.charts[0]!.preset).toBe('ALL');
+    view.unmount();
+  });
+
+  test('shows an actionable note when the picked range has fewer than two samples', async () => {
+    vela.charts.length = 0;
+    const now = Date.now();
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(now - 13 * 86_400_000, 900), point(now - 11 * 86_400_000, 950)]} />);
+    await settle();
+    await flush(() => { (view.query('[data-testid="session-equity-range-1d"]') as HTMLButtonElement).click(); });
+    await settle();
+    expect(view.text()).toContain('trading.session.equity.emptyRange');
+    expect(view.query('[data-testid="session-equity-canvas"]')).toBeNull();
+    const all = [...view.queryAll('button')].find((button) => button.textContent === 'trading.session.equity.range.all') as HTMLButtonElement | undefined;
+    await flush(() => { all!.click(); });
+    await settle();
+    expect(view.query('[data-testid="session-equity-canvas"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('reports live, stale and stopped from the session status', async () => {
+    vela.charts.length = 0;
+    const now = Date.now();
+    const live = mount(<ExecutorSessionEquityChart t={t} status="running" points={[point(now - 1_000, 1000), point(now, 1010)]} />);
+    await settle();
+    expect(live.query('[data-testid="session-equity-status"]')?.getAttribute('data-state')).toBe('live');
+    expect(live.text()).toContain('trading.session.equity.updatedAt');
+    live.rerender(<ExecutorSessionEquityChart t={t} status="stopped" points={[point(now - 1_000, 1000), point(now, 1010)]} />);
+    await settle();
+    expect(live.query('[data-testid="session-equity-status"]')?.getAttribute('data-state')).toBe('stopped');
+    live.rerender(<ExecutorSessionEquityChart t={t} status="running" points={[point(1, 1000), point(2, 1010)]} />);
+    await settle();
+    expect(live.query('[data-testid="session-equity-status"]')?.getAttribute('data-state')).toBe('stale');
+    live.unmount();
+  });
+
   test('follows the latest point only when the viewport is already at the right edge', async () => {
     vela.charts.length = 0;
     const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
-    await flush(() => {});
-    await flush(() => {});
+    await settle();
     const chart = vela.charts[0]!;
     // 用户点过图:视口从此归用户，不再自动框全部。
     view.query('[data-testid="session-equity-canvas"]')?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
@@ -193,8 +257,7 @@ describe('ExecutorSessionEquityChart', () => {
     vela.charts.length = 0;
     const onLoadOlder = vi.fn();
     const view = mount(<ExecutorSessionEquityChart t={t} points={[point(10, 1000), point(20, 1010)]} hasOlder onLoadOlder={onLoadOlder} />);
-    await flush(() => {});
-    await flush(() => {});
+    await settle();
     const chart = vela.charts[0]!;
     const canvas = view.query('[data-testid="session-equity-canvas"]')!;
     canvas.dispatchEvent(new Event('pointerdown', { bubbles: true }));
@@ -208,8 +271,7 @@ describe('ExecutorSessionEquityChart', () => {
   test('keeps the viewport when older points are prepended', async () => {
     vela.charts.length = 0;
     const view = mount(<ExecutorSessionEquityChart t={t} points={[point(10, 1000), point(20, 1010)]} />);
-    await flush(() => {});
-    await flush(() => {});
+    await settle();
     const chart = vela.charts[0]!;
     view.query('[data-testid="session-equity-canvas"]')?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     chart.range = { from: 15, to: 20 };
@@ -223,8 +285,7 @@ describe('ExecutorSessionEquityChart', () => {
   test('refits when backfill adds older points while the viewport covered the old oldest', async () => {
     vela.charts.length = 0;
     const view = mount(<ExecutorSessionEquityChart t={t} points={[point(10, 1000), point(20, 1010)]} />);
-    await flush(() => {});
-    await flush(() => {});
+    await settle();
     const chart = vela.charts[0]!;
     // 用户此刻看到的是「从 10 到现在」的全部。
     chart.range = { from: 10, to: 20 };
@@ -239,29 +300,61 @@ describe('ExecutorSessionEquityChart', () => {
   test('draws initial capital and break-even guides, and updates them in place', async () => {
     vela.charts.length = 0;
     vela.seq = 0;
-    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} startingEquity={1000} fees={2} />);
-    await flush(() => {});
-    await flush(() => {});
+    const view = mount(
+      <ExecutorSessionEquityChart
+        t={t}
+        points={[point(1, 1000), point(2, 1010)]}
+        accounts={[{ accountId: 'a1', label: 'Paper', initialCash: 1000, fees: 2 }]}
+      />,
+    );
+    await settle();
     const chart = vela.charts[0]!;
     expect(chart.guides).toHaveLength(2);
     expect(chart.guides.map((guide) => (guide.init['anchors'] as Array<{ price: number }>)[0]!.price)).toEqual([1000, 1002]);
     expect(chart.guides.every((guide) => guide.type === 'hline')).toBe(true);
-    // 两条参考线都被锁定:用户不能把「初始资金」拖到别的价格。
-    expect(chart.updated).toHaveLength(2);
+    // 标签不进图（左下角是 Vela 的署名），走卡片底部的图例。
+    expect(chart.guides.every((guide) => guide.init['text'] === undefined)).toBe(true);
     expect(view.text()).toContain('trading.session.equity.startingLine:$1,000.00');
     expect(view.text()).toContain('trading.session.equity.breakEven:$1,002.00');
+    // 两条参考线都被锁定:用户不能把「初始资金」拖到别的价格。
+    expect(chart.updated).toHaveLength(2);
+    expect(view.text()).toContain('trading.session.equity.startingLineLabel');
+    expect(view.text()).toContain('$1,000.00');
 
     // 手续费变了 → 旧线移除、新线重画,不会越叠越多。
-    view.rerender(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} startingEquity={1000} fees={5} />);
+    view.rerender(
+      <ExecutorSessionEquityChart
+        t={t}
+        points={[point(1, 1000), point(2, 1010)]}
+        accounts={[{ accountId: 'a1', label: 'Paper', initialCash: 1000, fees: 5 }]}
+      />,
+    );
     await flush(() => {});
     expect(chart.guides).toHaveLength(2);
     expect(chart.guides.map((guide) => (guide.init['anchors'] as Array<{ price: number }>)[0]!.price)).toEqual([1000, 1005]);
 
-    // 没有初始资金就不画线,也不编一个 0。
+    // 没有出生资金时用第一帧作为「区间起点」,不编造 0。
     view.rerender(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
     await flush(() => {});
-    expect(chart.guides).toHaveLength(0);
+    expect(chart.guides).toHaveLength(1);
+    // 没有出生资金时不画图例（区间起点已经在底部事实条里）。
     expect(view.query('[data-testid="session-equity-guides"]')).toBeNull();
+    expect(view.text()).toContain('trading.session.equity.rangeStartLabel');
+    view.unmount();
+  });
+
+  test('follows the host dark theme without rebuilding the chart', async () => {
+    vela.charts.length = 0;
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
+    await settle();
+    const chart = vela.charts[0]!;
+    document.body.setAttribute('data-ds-dark-theme', '');
+    await flush(async () => { await Promise.resolve(); });
+    expect(chart.theme).toBe('dark');
+    expect(vela.charts).toHaveLength(1);
+    document.body.removeAttribute('data-ds-dark-theme');
+    await flush(async () => { await Promise.resolve(); });
+    expect(chart.theme).toBe('light');
     view.unmount();
   });
 

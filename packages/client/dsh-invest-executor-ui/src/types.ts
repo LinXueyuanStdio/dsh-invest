@@ -183,8 +183,11 @@ export interface ExecutorSessionTabProps {
 export interface ExecutorAccountStat {
   readonly equity: number;
   readonly pnl: number;
-  readonly dayPnl: number;
+  /** 今日权益变化；权益序列不足两条当天采样时缺席，不是 0。 */
+  readonly dayPnl?: number;
   readonly positionsValue: number;
+  readonly cash?: number;
+  readonly availableCash?: number;
   readonly startingEquity?: number;
 }
 

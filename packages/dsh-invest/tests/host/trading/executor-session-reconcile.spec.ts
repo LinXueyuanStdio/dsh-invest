@@ -221,7 +221,7 @@ it('已经采纳过的外部挂单不再重复采纳', async () => {
   expect(appended.some((event) => event.type === 'order/adopted')).toBe(false);
 });
 
-it('本地账本与交易所一致时不再产生持仓差异', async () => {
+it('本地账本与交易所一致时仍回写一帧 venue book，供详情页跟随', async () => {
   const localBook: ExecutorEvent = {
     v: 2,
     seq: 2,
@@ -238,7 +238,8 @@ it('本地账本与交易所一致时不再产生持仓差异', async () => {
   const { appended, run } = rig({ events: [localBook], snapshot: externalPosition });
   await run();
   expect(appended.some((event) => event.type === 'reconcile/drift')).toBe(false);
-  expect(appended.some((event) => event.type === 'book/snapshot')).toBe(false);
+  // 没有漂移也要回写：视图里的账户/持仓只认 book，不回写就永远停在旧快照。
+  expect(appended.filter((event) => event.type === 'book/snapshot')).toHaveLength(1);
 });
 
 it('halts on drift: latches the kill switch before resolving', async () => {
