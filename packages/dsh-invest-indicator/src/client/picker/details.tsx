@@ -4,7 +4,7 @@
  * @module dsh-invest-indicator/client/picker/details
  */
 
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import type { Translate } from '../i18n.ts';
 import { PineCode } from './code.tsx';
 import { ArrowLeftIcon, ChevronDownIcon, CopyIcon, StarIcon } from './icons.tsx';
@@ -59,8 +59,15 @@ export function IndicatorDetails({
   onOpenSource, favorite, onFavorite, onSelectRelated, onDelete, onEdit, onSaveAs, onBack,
 }: IndicatorDetailsProps): ReactElement {
   const [codeOpen, setCodeOpen] = useState(false);
+  const [paramsExpanded, setParamsExpanded] = useState(false);
   const [copiedParam, setCopiedParam] = useState<string | undefined>();
+  useEffect(() => {
+    setCodeOpen(false);
+    setParamsExpanded(false);
+    setCopiedParam(undefined);
+  }, [entry.id]);
   const guide = guideOf(entry, locale, sourceText);
+  const visibleParams = paramsExpanded ? guide.params : guide.params.slice(0, 6);
   const related = relatedOf(entry, relatedEntries);
   const isScript = entry.kind === 'script';
   const sourceTone = entry.source;
@@ -124,7 +131,7 @@ export function IndicatorDetails({
       {guide.params.length === 0 ? null : (
         <Section title={t('indicatorPicker.detail.params')}>
           <div className="dsh-invest-indicator-params">
-            {guide.params.slice(0, 6).map((param) => (
+            {visibleParams.map((param) => (
               <div className="dsh-invest-indicator-param" key={`${param.name}-${param.value}`}>
                 <div>
                   <b>{param.name}</b>
@@ -142,7 +149,18 @@ export function IndicatorDetails({
               </div>
             ))}
           </div>
-          {guide.params.length > 6 ? <p className="dsh-invest-indicator-more">{t('indicatorPicker.params.more', { n: guide.params.length - 6 })}</p> : null}
+          {guide.params.length > 6 ? (
+            <div className="dsh-invest-indicator-more">
+              <button
+                type="button"
+                aria-expanded={paramsExpanded}
+                onClick={() => setParamsExpanded((current) => !current)}
+              >
+                {paramsExpanded ? t('indicatorPicker.params.less') : t('indicatorPicker.params.more', { n: guide.params.length - 6 })}
+                <ChevronDownIcon size={12} />
+              </button>
+            </div>
+          ) : null}
         </Section>
       )}
 

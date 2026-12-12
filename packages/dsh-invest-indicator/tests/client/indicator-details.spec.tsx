@@ -98,6 +98,25 @@ describe('指标详情内容', () => {
     view.unmount();
   });
 
+  it('“还有 n 项”可以展开和收起', async () => {
+    const source = Array.from({ length: 9 }, (_, index) => `p${index} = input.int(${index + 1}, "P${index}")`).join('\n');
+    const view = mount(createElement(IndicatorDetails, {
+      entry: script(), t, locale: 'zh', relatedEntries: [], sourceText: source,
+      onOpenSource: () => {}, favorite: false, onFavorite: () => {}, onSelectRelated: () => {},
+    }));
+    await flush(() => {});
+    expect(document.querySelectorAll('.dsh-invest-indicator-param')).toHaveLength(6);
+    const more = document.querySelector<HTMLButtonElement>('.dsh-invest-indicator-more button');
+    expect(more?.textContent).toContain('还有 3 项');
+    await flush(() => { more?.click(); });
+    expect(document.querySelectorAll('.dsh-invest-indicator-param')).toHaveLength(9);
+    expect(more?.getAttribute('aria-expanded')).toBe('true');
+    expect(more?.textContent).toContain('收起');
+    await flush(() => { more?.click(); });
+    expect(document.querySelectorAll('.dsh-invest-indicator-param')).toHaveLength(6);
+    view.unmount();
+  });
+
   it('参数值可以快速复制', async () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });

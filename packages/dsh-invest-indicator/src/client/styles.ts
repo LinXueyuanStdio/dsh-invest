@@ -1139,6 +1139,28 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   font-size: 10.5px;
 }
 
+.dsh-invest-indicator-more button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 3px 0;
+  color: var(--dsw-alias-label-secondary, currentColor);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.dsh-invest-indicator-more button svg {
+  transition: transform 120ms ease;
+}
+
+.dsh-invest-indicator-more button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
 .dsh-invest-indicator-guide {
   padding-left: 17px;
   margin: 0;
