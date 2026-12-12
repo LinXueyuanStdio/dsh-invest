@@ -115,6 +115,7 @@ export const DICT_EN = {
   'settings.open': 'Open settings',
 
   'chart.action.retry': 'Retry',
+  'chart.panel.resizeHeight': 'Drag or use arrow keys to resize the panel',
   'chart.action.pickSymbol': 'Pick symbol',
   'chart.alt.pick': 'Try another source:',
   'chart.alt.source': '{source} ({ticker})',

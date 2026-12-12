@@ -78,6 +78,8 @@ export const DICT_EN = {
   'executor.ticket.limitPrice': 'Limit price',
   'executor.ticket.price': 'Price',
   'executor.ticket.qty': 'Order quantity',
+  'executor.ticket.qtyDecrease': 'Decrease quantity',
+  'executor.ticket.qtyIncrease': 'Increase quantity',
   'executor.ticket.orderValue': '≈ {value} {unit}',
   'executor.ticket.lotSize': 'Lot {size} shares',
   'executor.ticket.quantityRule': 'Min {min} shares, step {step}',

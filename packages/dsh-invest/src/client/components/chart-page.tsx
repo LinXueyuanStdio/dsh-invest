@@ -49,6 +49,7 @@ import {
   type DshInvestExtensions,
 } from '../chart/extensions.ts';
 import { createBacktestApi } from '../backtest-api.ts';
+import { installPanelHeightControls } from '../chart/panel-height.ts';
 import { createPinePanelHost } from '../chart/pine-panel/host.ts';
 import type { PinePanelState } from '../chart/pine-panel/types.ts';
 import type { ScriptingEngine, SerializedDrawing } from '@luxalgo/vela';
@@ -1051,6 +1052,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     let controller: ChartController | undefined;
     let sync: DrawingSync | undefined;
     let unsubscribeStatus: (() => void) | undefined;
+    /** 窄档抽屉的高度抓手;随图表实例一起装卸。 */
+    let disposePanelHeights: (() => void) | undefined;
 
     /**
      * 把「这一张图」挂起的写入排空：画线同步 + Vela workspace 写入队列。
@@ -1752,6 +1755,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           }
         });
         created.mount(canvas);
+        disposePanelHeights = installPanelHeightControls(canvas, {
+          slug: props.slug,
+          label: tRef.current('chart.panel.resizeHeight'),
+        });
         setIntradaySupport(created.workspaceHost?.(), intradaySupportedRef.current);
         if (documentStateRef.current.priceStyle === INTRADAY_PRICE_STYLE) {
           created.setStatuslineOhlc?.(false);
@@ -1926,6 +1933,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       viewTimer.current = undefined;
       configTimer.current = undefined;
       disposeActions();
+      disposePanelHeights?.();
+      disposePanelHeights = undefined;
       unsubscribeDisplay();
       unsubscribeStatus?.();
       props.registerFlush?.(undefined);

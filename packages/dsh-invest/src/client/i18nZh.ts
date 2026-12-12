@@ -111,6 +111,7 @@ export const DICT_ZH = {
   'settings.open': '打开设置',
 
   'chart.action.retry': '重试',
+  'chart.panel.resizeHeight': '拖动或按方向键调整面板高度',
   'chart.action.pickSymbol': '换标的',
   'chart.alt.pick': '换一个数据源：',
   'chart.alt.source': '{source}（{ticker}）',

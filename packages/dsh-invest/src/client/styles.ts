@@ -5122,6 +5122,49 @@ const CSS = `
 }
 
 /*
+ * 窄档抽屉的上沿抓手。与 Pine 面板的抓手同一形态:横跨面板顶边,只有指针经过
+ * 或键盘聚焦时才画那条短横线;右栏模式由 JS 把它 hidden。
+ */
+.dsh-invest-panel-height-resizer {
+  all: unset;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8px;
+  z-index: 9;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.dsh-invest-panel-height-resizer[hidden] { display: none; }
+
+.dsh-invest-panel-height-resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  width: 34px;
+  height: 2px;
+  margin-left: -17px;
+  border-radius: 2px;
+  background: var(--dsw-alias-border-l3, #303947);
+  opacity: .7;
+}
+
+.dsh-invest-panel-height-resizer:hover::after,
+.dsh-invest-panel-height-resizer:focus-visible::after {
+  background: var(--dsw-alias-state-business-primary, #5b9cff);
+  opacity: 1;
+}
+
+.dsh-invest-panel-height-resizer:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary, #5b9cff);
+  outline-offset: -3px;
+  border-radius: 3px;
+}
+
+/*
  * 浮层的层级必须压过图表。
  *
  * 图表库的定位包装把内容元素的 z-index 复制到浮层容器上,写法是

@@ -141,6 +141,46 @@ function numeric(value: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function finiteNumber(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isFinite(value) ? value : undefined;
+}
+
+/** `0.01` → 2、`0.1` → 1、`1` → 0；只用于把行情价写成票据口径的字符串。 */
+function decimalsOf(tick: number): number {
+  if (!Number.isFinite(tick) || tick <= 0) return 2;
+  const text = String(tick);
+  const dot = text.indexOf('.');
+  return dot < 0 ? 0 : Math.min(8, text.length - dot - 1);
+}
+
+/** 行情价按最小价格变动对齐；不按 tick 落到整数位会被执行器当非法价格。 */
+function priceAtTick(value: number, tick: number): string {
+  const decimals = decimalsOf(tick);
+  if (!Number.isFinite(tick) || tick <= 0) return value.toFixed(decimals);
+  return (Math.round(value / tick) * tick).toFixed(decimals);
+}
+
+/** 数量步进规则：最小申报量、一次加/减多少、是否按「最小值 + n×步长」对齐。 */
+interface QuantityStep {
+  readonly min: number;
+  readonly step: number;
+  readonly grid: boolean;
+}
+
+/**
+ * 股票类票据的数量步进；币/计价单位的票据没有整手概念，返回 undefined（不画 -/+）。
+ *
+ * A 股走 `ashareQuantityRuleOf`（主板 100 股整手、科创板 200 股起 1 股递增）；
+ * 其余股票/ETF 按 `lotSize`（美股 1 股、港股 100 股）。
+ */
+function quantityStepOf(model: TicketModel, instrument: string): QuantityStep | undefined {
+  if (model.quantityUnit !== 'lot' && model.quantityUnit !== 'share') return undefined;
+  const rule = ashareQuantityRuleOf(model, instrument);
+  if (rule !== undefined) return { min: rule.minQty, step: rule.stepSize, grid: true };
+  const step = model.lotSize > 0 ? model.lotSize : 1;
+  return { min: step, step, grid: false };
+}
+
 function currencyMark(unit: string): string {
   if (unit === 'USDT' || unit === 'USDC' || unit === 'USD') return '$';
   if (unit === 'HKD') return 'HK$';
@@ -229,6 +269,14 @@ export function Ticket(props: TicketProps): ReactElement {
   const subscribeTickerRef = useRef(props.subscribeTicker);
   /** 订阅一旦推过快照，晚到的 HTTP 首屏不再覆盖它（避免慢请求把实时盘口打回旧值/空）。 */
   const liveBook = useRef(false);
+  /** 用户动过的输入框：自动填值只补「没动过且还空着」的格子。 */
+  const edited = useRef({ price: false, qty: false });
+  const lastInstrument = useRef(draft.instrument);
+  if (lastInstrument.current !== draft.instrument) {
+    // 切品种连步长/单位都换了，上一只的「用户改过」不该挡住新票的默认值。
+    lastInstrument.current = draft.instrument;
+    edited.current = { price: false, qty: false };
+  }
   const hasLoader = props.loadBook !== undefined;
   const reportedInstrument = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -335,6 +383,30 @@ export function Ticket(props: TicketProps): ReactElement {
     }
     return bestAsk !== undefined && bestBid !== undefined ? (bestAsk + bestBid) / 2 : bestAsk ?? bestBid;
   })();
+  /*
+   * 自动填值：开盘、换品种、切到限价类订单时，价格与最小数量该已经在框里。
+   * 只补空着的格子，用户改过的（edited）不覆盖 —— 行情每跳一次都重写价格会让人
+   * 没法在输入框里打字。
+   */
+  const livePrice = (() => {
+    const last = finiteNumber(ticker?.last);
+    if (last !== undefined) return last;
+    const bid = finiteNumber(ticker?.bid);
+    const ask = finiteNumber(ticker?.ask);
+    if (bid !== undefined && ask !== undefined) return (bid + ask) / 2;
+    return bid ?? ask ?? marketReference;
+  })();
+  const autoPrice = livePrice === undefined ? '' : priceAtTick(livePrice, model.tickSize);
+  const quantity = quantityStepOf(model, draft.instrument);
+  /** 这一单有没有价格输入（限价类，或市价类的参考价）。 */
+  const hasPriceField = limitLike(draft.type) || (marketLike(draft.type) && draft.type !== 'market');
+  useEffect(() => {
+    const patch: { price?: string; qty?: string } = {};
+    if (hasPriceField && !edited.current.price && draft.price === '' && autoPrice !== '') patch.price = autoPrice;
+    if (quantity !== undefined && !edited.current.qty && draft.qty === '') patch.qty = String(quantity.min);
+    if (patch.price === undefined && patch.qty === undefined) return;
+    onChange({ ...draft, ...patch });
+  }, [draft, autoPrice, hasPriceField, quantity?.min, onChange]);
   const input: TicketInput = {
     instrument: draft.instrument,
     side: draft.side,
@@ -386,6 +458,34 @@ export function Ticket(props: TicketProps): ReactElement {
   function update(patch: Partial<TicketDraft>): void {
     setTouched(true);
     onChange({ ...draft, ...patch });
+  }
+
+  /** 用户改了价格：之后行情跳价不再覆盖这一格。 */
+  function editPrice(next: string): void {
+    edited.current.price = true;
+    update({ price: next });
+  }
+
+  /** 用户改了数量：-/+ 与手输都从这一刻起算「用户自己的值」。 */
+  function editQty(next: string): void {
+    edited.current.qty = true;
+    update({ qty: next });
+  }
+
+  /**
+   * 数量按步长加减。
+   *
+   * A 股是「最小申报量 + n×步长」（主板 100/100、科创板 200/1）；其余股票/ETF 按
+   * 整手倍数。用户手输的非法中间值先对齐到最近的合法档位，再加减。
+   */
+  function stepQuantity(direction: 1 | -1): void {
+    if (quantity === undefined) return;
+    const current = numeric(draft.qty) ?? quantity.min;
+    const raw = current + direction * quantity.step;
+    const snapped = quantity.grid
+      ? quantity.min + Math.round((raw - quantity.min) / quantity.step) * quantity.step
+      : Math.round(raw / quantity.step) * quantity.step;
+    editQty(String(Math.max(quantity.min, snapped)));
   }
 
   async function pickSymbol(): Promise<void> {
@@ -493,7 +593,7 @@ export function Ticket(props: TicketProps): ReactElement {
           {limitLike(draft.type) || (marketLike(draft.type) && draft.type !== 'market') ? (
             <label className="dsh-invest-ticket-price">
               <span className="dsh-invest-ticket-price-label">{limitLike(draft.type) ? t('executor.ticket.limitPrice') : t('executor.ticket.referencePrice')}</span>
-              <input data-ticket-price inputMode="decimal" value={draft.price} aria-label={t('executor.ticket.price')} onChange={(event) => update({ price: event.target.value })} />
+              <input data-ticket-price inputMode="decimal" value={draft.price} aria-label={t('executor.ticket.price')} onChange={(event) => editPrice(event.target.value)} />
               <span className="dsh-invest-ticket-price-unit">{model.priceUnit}</span>
             </label>
           ) : null}
@@ -516,7 +616,26 @@ export function Ticket(props: TicketProps): ReactElement {
               <span className="dsh-invest-ticket-size-label">{t('executor.ticket.qty')}</span>
             </span>
             <span className="dsh-invest-ticket-size-input">
-              <input data-ticket-qty inputMode="decimal" value={draft.qty} aria-label={t('executor.ticket.qty')} onChange={(event) => update({ qty: event.target.value })} />
+              {quantity === undefined ? null : (
+                <button
+                  className="dsh-invest-ticket-size-step"
+                  type="button"
+                  data-ticket-qty-dec
+                  aria-label={t('executor.ticket.qtyDecrease')}
+                  disabled={numeric(draft.qty) === undefined || numeric(draft.qty)! <= quantity.min}
+                  onClick={() => { stepQuantity(-1); }}
+                >−</button>
+              )}
+              <input data-ticket-qty inputMode="decimal" value={draft.qty} aria-label={t('executor.ticket.qty')} onChange={(event) => editQty(event.target.value)} />
+              {quantity === undefined ? null : (
+                <button
+                  className="dsh-invest-ticket-size-step"
+                  type="button"
+                  data-ticket-qty-inc
+                  aria-label={t('executor.ticket.qtyIncrease')}
+                  onClick={() => { stepQuantity(1); }}
+                >+</button>
+              )}
               <span data-ticket-unit>{unit}</span>
             </span>
             <span className="dsh-invest-ticket-size-sub">

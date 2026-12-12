@@ -95,6 +95,54 @@ test.describe('US 图表交易面板', () => {
 
     // 挂载没有失败：Vela 只会在 mount 抛错时留这条 warning。
     expect(warnings).toEqual([]);
+
+    // 开盘价与最小申报量自动填好；股数按整手 -/+ 步进。
+    const price = ticket.locator('[data-ticket-price]');
+    await expect.poll(async () => (await price.inputValue()).trim(), { timeout: 25_000 }).not.toBe('');
+    const qty = ticket.locator('[data-ticket-qty]');
+    await expect(qty).toHaveValue('100');
+    await ticket.locator('[data-ticket-qty-inc]').click();
+    await expect(qty).toHaveValue('200');
+    await ticket.locator('[data-ticket-qty-dec]').click();
+    await expect(qty).toHaveValue('100');
+    await page.screenshot({ path: testInfo.outputPath('ashare-ticket-autofill.png'), fullPage: true });
+
+    // 图变窄连着票据变窄：左列先让位，两列等宽后一起收，容器过窄只剩左列。
+    const chartRoot = page.locator('.dsh-invest-chart-root').first();
+    const formWidth = () => panel.locator('.dsh-invest-ticket-form').evaluate((node) => node.getBoundingClientRect().width);
+    const rail = ticket.locator('[data-ticket-market-rail]');
+    const railWidth = () => rail.evaluate((node) => node.getBoundingClientRect().width);
+    const setChartWidth = async (width: string): Promise<void> => {
+      await chartRoot.evaluate((node, next) => { (node as HTMLElement).style.width = next; }, width);
+      await page.waitForTimeout(500);
+    };
+
+    await setChartWidth('460px');
+    expect(Math.abs((await formWidth()) - (await railWidth()))).toBeLessThanOrEqual(2);
+    await page.screenshot({ path: testInfo.outputPath('ashare-ticket-even-columns.png'), clip: { x: 800, y: 0, width: 640, height: 900 } });
+    await setChartWidth('320px');
+    await expect(rail).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('ashare-ticket-single-column.png'), clip: { x: 800, y: 0, width: 640, height: 900 } });
+    await setChartWidth('');
+    await page.waitForTimeout(800);
+
+    // 抽屉上沿的抓手：拖动改高度并记进本地（按图 + 面板）。
+    const handle = panel.locator('.dsh-invest-panel-height-resizer');
+    await expect(handle).toBeVisible({ timeout: 15_000 });
+    const before = await panel.boundingBox();
+    const grip = await handle.boundingBox();
+    expect(before).not.toBeNull();
+    expect(grip).not.toBeNull();
+    await page.mouse.move(grip!.x + grip!.width / 2, grip!.y + 3);
+    await page.mouse.down();
+    await page.mouse.move(grip!.x + grip!.width / 2, grip!.y - 120, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => (await panel.boundingBox())?.height ?? 0)
+      .toBeGreaterThan(before!.height + 60);
+    const stored = await page.evaluate(() => window.localStorage.getItem('dsh-invest:chart-panel-height:ashare-orders-panel:dsh-invest-orders'));
+    expect(Number(stored)).toBeGreaterThan(before!.height + 60);
+    await page.screenshot({ path: testInfo.outputPath('ashare-panel-resized.png'), clip: { x: 800, y: 0, width: 640, height: 900 } });
+
     await page.waitForTimeout(1_000);
     await page.screenshot({ path: testInfo.outputPath('ashare-orders-panel.png'), fullPage: true });
   });

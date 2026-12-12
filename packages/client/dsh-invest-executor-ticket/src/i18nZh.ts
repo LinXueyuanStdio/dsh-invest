@@ -78,6 +78,8 @@ export const DICT_ZH = {
   'executor.ticket.limitPrice': '限价',
   'executor.ticket.price': '价格',
   'executor.ticket.qty': '订单数量',
+  'executor.ticket.qtyDecrease': '减少数量',
+  'executor.ticket.qtyIncrease': '增加数量',
   'executor.ticket.orderValue': '≈ {value} {unit}',
   'executor.ticket.lotSize': '整手 {size} 股',
   'executor.ticket.quantityRule': '≥{min} 股，{step} 股递增',
