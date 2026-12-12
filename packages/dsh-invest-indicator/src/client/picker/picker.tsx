@@ -688,6 +688,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                 type="button"
                 role="tab"
                 title={t(TAB_HINT[value] ?? 'indicatorPicker.tabs.label')}
+                aria-describedby={`indicator-tab-tip-${value}`}
                 className={`dsh-invest-indicator-tab${tab === value ? ' is-active' : ''}`}
                 aria-selected={tab === value}
                 aria-label={value === 'onChart' ? t('indicatorPicker.tab.onChart.aria', { n: handles.length }) : undefined}
@@ -703,6 +704,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                 {value === 'onChart'
                   ? t('indicatorPicker.tab.onChart', { n: handles.length })
                   : t(`indicatorPicker.tab.${value}`)}
+                <span id={`indicator-tab-tip-${value}`} className="dsh-invest-indicator-sr">{t(TAB_HINT[value] ?? 'indicatorPicker.tabs.label')}</span>
               </button>
             ))}
           </div>
