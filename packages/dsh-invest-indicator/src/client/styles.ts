@@ -1131,7 +1131,7 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 
 .dsh-invest-indicator-param-value {
   min-width: 0;
-  max-width: 180px;
+  max-width: 320px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
