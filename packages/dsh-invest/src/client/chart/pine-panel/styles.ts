@@ -35,14 +35,15 @@ export const PINE_PANEL_CSS = `
   gap: 4px;
   flex: none;
   height: 40px;
-  padding: 0 6px 0 4px;
-  border-bottom: 1px solid var(--dsh-pine-line);
-  background: var(--dsh-pine-bg);
+  padding: 4px 6px 0;
+  background: color-mix(in srgb, var(--dsh-pine-ink) 6%, var(--dsh-pine-bg));
+  box-shadow: inset 0 -1px 0 var(--dsh-pine-line);
   min-width: 0;
 }
 .dsh-invest-pine-tabscroll {
   display: flex;
   align-items: stretch;
+  align-self: stretch;
   gap: 2px;
   flex: 0 1 auto;
   min-width: 0;
@@ -56,22 +57,29 @@ export const PINE_PANEL_CSS = `
   gap: 5px;
   flex: none;
   max-width: 180px;
-  height: 30px;
+  height: 36px;
   padding: 0 7px 0 8px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
   background: transparent;
-  color: var(--dsh-pine-ink-2);
+  color: var(--dsh-pine-muted);
   font: inherit;
   font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
+  box-sizing: border-box;
 }
-.dsh-invest-pine-tab:hover { background: var(--dsh-pine-bg-2); color: var(--dsh-pine-ink); }
+.dsh-invest-pine-tab:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--dsh-pine-ink) 5%, transparent);
+  color: var(--dsh-pine-ink-2);
+}
 .dsh-invest-pine-tab.is-active {
   color: var(--dsh-pine-ink);
-  background: var(--dsh-pine-bg-2);
-  border-color: var(--dsh-pine-line);
+  background: var(--dsh-pine-bg);
+  border-color: var(--dsh-pine-line-2);
+  border-bottom-color: transparent;
+  font-weight: 600;
 }
 .dsh-invest-pine-tab .icon {
   display: inline-flex;
@@ -121,10 +129,10 @@ export const PINE_PANEL_CSS = `
   flex: none;
   height: 30px;
   min-width: 58px;
-  margin-right: -8px;
-  padding: 0 11px;
+  margin-right: 0;
+  padding: 0 12px;
   border: 0;
-  border-radius: 7px 0 0 7px;
+  border-radius: 7px;
   background: var(--dsh-pine-accent);
   color: #fff;
   font: inherit;
@@ -226,17 +234,18 @@ export const PINE_PANEL_CSS = `
   overflow: hidden;
   background: var(--dsh-pine-bg);
 }
-.dsh-invest-pine-drawer.is-closed { height: 33px; }
+.dsh-invest-pine-drawer.is-closed { height: 36px; }
 .dsh-invest-pine-drawer.is-closed .dsh-invest-pine-drawer-body { display: none; }
 .dsh-invest-pine-drawer-head {
   display: flex;
   align-items: center;
   gap: 2px;
   flex: none;
-  height: 33px;
-  padding: 0 5px;
+  height: 36px;
+  padding: 4px 5px 0;
   border-top: 1px solid var(--dsh-pine-line);
-  background: var(--dsh-pine-bg-2);
+  background: color-mix(in srgb, var(--dsh-pine-ink) 6%, var(--dsh-pine-bg));
+  box-shadow: inset 0 -1px 0 var(--dsh-pine-line);
   min-width: 0;
 }
 .dsh-invest-pine-chevron {
@@ -259,18 +268,29 @@ export const PINE_PANEL_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
   background: transparent;
   color: var(--dsh-pine-muted);
   font: inherit;
   font-size: 10px;
   cursor: pointer;
+  box-sizing: border-box;
 }
-.dsh-invest-pine-dtab:hover { color: var(--dsh-pine-ink); }
-.dsh-invest-pine-dtab.is-active { color: var(--dsh-pine-ink); background: var(--dsh-pine-bg); box-shadow: 0 0 0 1px var(--dsh-pine-line); }
+.dsh-invest-pine-dtab:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--dsh-pine-ink) 5%, transparent);
+  color: var(--dsh-pine-ink-2);
+}
+.dsh-invest-pine-dtab.is-active {
+  color: var(--dsh-pine-ink);
+  background: var(--dsh-pine-bg);
+  border-color: var(--dsh-pine-line-2);
+  border-bottom-color: transparent;
+  font-weight: 600;
+}
 .dsh-invest-pine-dtab .badge {
   min-width: 13px;
   height: 13px;

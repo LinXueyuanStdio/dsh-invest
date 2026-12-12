@@ -112,7 +112,7 @@ describe('mountPinePanel', () => {
     expect(body.textContent).toContain('行');
     await vi.waitFor(() => expect(host.prepare).toHaveBeenCalled());
 
-    const run = body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]');
+    const run = body.querySelector<HTMLButtonElement>('[data-testid="pine-run-top"]');
     expect(run).not.toBeNull();
     run!.click();
     await vi.waitFor(() => expect(host.calls).toEqual(['stage', 'apply', 'commit']));
@@ -126,6 +126,8 @@ describe('mountPinePanel', () => {
     const ctx = { host: document.createElement('div') };
     document.body.append(body);
     const mounted = mountPinePanel({ ctx: ctx as never, body, host, locale: 'zh' });
+    await vi.waitFor(() => expect(body.querySelector('[data-pp="toggle-drawer"]')).not.toBeNull());
+    body.querySelector<HTMLButtonElement>('[data-pp="toggle-drawer"]')!.click();
     await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-history-row"]')).not.toBeNull());
     body.querySelector<HTMLButtonElement>('[data-testid="pine-history-row"]')!.click();
     await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-result"]')).not.toBeNull());
@@ -155,8 +157,8 @@ describe('指标脚本', () => {
     const ctx = { host: document.createElement('div') };
     document.body.append(body);
     const mounted = mountPinePanel({ ctx: ctx as never, body, host, locale: 'zh' });
-    await vi.waitFor(() => expect(body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')?.disabled).toBe(false));
-    body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')!.click();
+    await vi.waitFor(() => expect(body.querySelector<HTMLButtonElement>('[data-testid="pine-run-top"]')?.disabled).toBe(false));
+    body.querySelector<HTMLButtonElement>('[data-testid="pine-run-top"]')!.click();
     await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-history-row"]')).not.toBeNull());
     expect(body.textContent).toContain('1 条线');
     body.querySelector<HTMLButtonElement>('[data-testid="pine-history-row"]')!.click();
@@ -185,8 +187,9 @@ describe('历史过滤', () => {
     document.body.append(body);
     const mounted = mountPinePanel({ ctx: ctx as never, body, host, locale: 'zh' });
     await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-tabs"]')).not.toBeNull());
+    body.querySelector<HTMLButtonElement>('[data-pp="toggle-drawer"]')!.click();
+    await vi.waitFor(() => expect(body.textContent).toContain('还没有回测结果'));
     expect(body.querySelector('[data-testid="pine-history-row"]')).toBeNull();
-    expect(body.textContent).toContain('还没有回测结果');
     mounted.destroy();
   });
 });
@@ -198,7 +201,7 @@ describe('mountPinePanel 失败边界', () => {
     document.body.append(body);
     const mounted = mountPinePanel({ ctx: ctx as never, body, host, locale: 'zh' });
     await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-tabs"]')).not.toBeNull());
-    await vi.waitFor(() => expect(body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')?.disabled).toBe(false));
+    await vi.waitFor(() => expect(body.querySelector<HTMLButtonElement>('[data-testid="pine-run-top"]')?.disabled).toBe(false));
     return { body, destroy: () => mounted.destroy() };
   }
 
@@ -213,7 +216,7 @@ describe('mountPinePanel 失败边界', () => {
     });
     void base;
     const { body, destroy } = await mountWith(host);
-    body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')!.click();
+    body.querySelector<HTMLButtonElement>('[data-testid="pine-run-top"]')!.click();
     await vi.waitFor(() => expect(body.textContent).toContain('stage failed'));
     expect(apply).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
@@ -227,7 +230,7 @@ describe('mountPinePanel 失败边界', () => {
       commitRun: commit,
     });
     const { body, destroy } = await mountWith(host);
-    body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')!.click();
+    body.querySelector<HTMLButtonElement>('[data-testid="pine-run-top"]')!.click();
     await vi.waitFor(() => expect(body.textContent).toContain('apply failed'));
     expect(commit).not.toHaveBeenCalled();
     destroy();
@@ -238,7 +241,7 @@ describe('mountPinePanel 失败边界', () => {
       commitRun: vi.fn(async () => { throw new Error('commit failed'); }),
     }, []);
     const { body, destroy } = await mountWith(host);
-    body.querySelector<HTMLButtonElement>('[data-testid="pine-run"]')!.click();
+    body.querySelector<HTMLButtonElement>('[data-testid="pine-run-top"]')!.click();
     await vi.waitFor(() => expect(body.textContent).toContain('commit failed'));
     expect(body.querySelector('[data-testid="pine-history-row"]')).toBeNull();
     destroy();

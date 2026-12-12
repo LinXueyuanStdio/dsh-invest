@@ -251,6 +251,29 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     return tabs.find((tab) => tab.id === activeId);
   }
 
+  function heightStorageKey(kind: 'panel-height' | 'drawer-height'): string {
+    return `dsh-invest:pine:${host.slug}:${kind}`;
+  }
+
+  function readStoredHeight(kind: 'panel-height' | 'drawer-height'): number | undefined {
+    try {
+      const raw = window.localStorage.getItem(heightStorageKey(kind));
+      if (raw === null) return undefined;
+      const value = Number(raw);
+      return Number.isFinite(value) ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function storeHeight(kind: 'panel-height' | 'drawer-height', value: number): void {
+    try {
+      window.localStorage.setItem(heightStorageKey(kind), String(Math.round(value)));
+    } catch {
+      // 隐私模式或存储被禁用时,高度只在本次面板会话有效。
+    }
+  }
+
   function studyOf(tab: PineTab | undefined): Study | undefined {
     if (tab?.studyId === undefined) return undefined;
     return snapshotStudies.find((study) => study.id === tab.studyId);
@@ -1118,6 +1141,9 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (tab === undefined || runPhase === 'running' || runPhase === 'applying' || runPhase === 'committing' || runPhase === 'preparing') return;
     const source = tab.source.trim();
     if (source === '') return;
+    panelState.drawer.open = true;
+    panelState.drawer.tab = 'run';
+    renderDrawer();
     if (diagnostics.length > 0) {
       panelState.drawer.tab = 'error';
       panelState.drawer.open = true;
@@ -1436,7 +1462,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     }
   }
 
-  function syncFromSnapshot(snapshot: Awaited<ReturnType<PinePanelHost['snapshot']>>): void {
+  function syncFromSnapshot(snapshot: Awaited<ReturnType<PinePanelHost['snapshot']>>, initial = false): void {
     snapshotStudies = snapshot.studies;
     const stored = snapshot.panel.tabs;
     const next: PineTab[] = stored.map((tab) => ({ ...tab, inputs: { ...tab.inputs } }));
@@ -1465,10 +1491,16 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     activeId = snapshot.panel.activeId !== undefined && next.some((tab) => tab.id === snapshot.panel.activeId)
       ? snapshot.panel.activeId
       : next[0]!.id;
-    panelState.drawer = { ...snapshot.panel.drawer };
-    panelState.panelHeight = snapshot.panel.panelHeight;
+    const storedDrawer = readStoredHeight('drawer-height');
+    const storedPanel = readStoredHeight('panel-height');
+    panelState.drawer = {
+      ...snapshot.panel.drawer,
+      ...(storedDrawer === undefined ? {} : { height: storedDrawer }),
+      ...(initial ? { open: false } : { open: panelState.drawer.open }),
+    };
+    panelState.panelHeight = storedPanel ?? snapshot.panel.panelHeight;
     reports = [...snapshot.reports];
-    applyPanelHeight(snapshot.panel.panelHeight);
+    applyPanelHeight(panelState.panelHeight);
   }
 
   function bindEvents(): void {
@@ -1520,6 +1552,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       const onUp = (): void => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        storeHeight('drawer-height', resultExpanded ? runDrawerHeight : panelState.drawer.height);
         scheduleSave();
       };
       window.addEventListener('pointermove', onMove);
@@ -1545,6 +1578,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       const onUp = (): void => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        if (panelState.panelHeight !== undefined) storeHeight('panel-height', panelState.panelHeight);
         scheduleSave();
       };
       window.addEventListener('pointermove', onMove);
@@ -1604,7 +1638,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   void (async () => {
     try {
       const snapshot = await host.snapshot();
-      syncFromSnapshot(snapshot);
+      syncFromSnapshot(snapshot, true);
       loadSource(tabs.find((tab) => tab.id === activeId)!);
       bindEvents();
       renderAll();

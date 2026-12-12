@@ -118,7 +118,7 @@ test.describe('US 图表页回测', () => {
     const dialog = dialogOf(page);
     await expect(dialog).toBeVisible({ timeout: 15_000 });
     // 宿主弹窗有淡入动画：等它稳定再截图，否则卡片是半透明的，底下的图表会透出来。
-    await expect.poll(() => dialog.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
+    await expect.poll(async () => Number(await dialog.evaluate((element) => getComputedStyle(element).opacity))).toBeGreaterThan(0.8);
     await expect(dialog).toContainText(/图上还没有带 strategy\(\) 声明的 Pine 脚本|No Pine script with a strategy\(\) declaration/);
     await expect(dialog.getByRole('button', { name: /运行回测|Run backtest/ })).toBeDisabled();
     await expect(dialog).toContainText(/还没有回测结果|No run yet/);

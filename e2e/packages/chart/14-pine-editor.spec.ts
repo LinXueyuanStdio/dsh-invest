@@ -50,8 +50,10 @@ test.describe('US-15 Pine 面板', () => {
     await expect(panel.locator('.dsh-invest-pine-tab')).toHaveCount(1);
 
     const drawer = panel.getByTestId('pine-drawer');
+    await expect(drawer).toHaveClass(/is-closed/);
     const panelHandle = panel.locator('.dsh-invest-pine-panel-resizer');
     await expect(panelHandle).toBeVisible({ timeout: 20_000 });
+
     const panelBefore = await panel.boundingBox();
     const title = panel.locator('.vela-panel-title');
     const titleBox = await title.boundingBox();
@@ -64,6 +66,47 @@ test.describe('US-15 Pine 面板', () => {
     await expect.poll(async () => (await panel.boundingBox())?.height ?? 0)
       .toBeGreaterThan(panelBefore!.height + 30);
 
+    const runBox = await panel.getByTestId('pine-run-top').boundingBox();
+    const panelBox = await panel.boundingBox();
+    expect(runBox).not.toBeNull();
+    expect(panelBox).not.toBeNull();
+    expect(panelBox!.x + panelBox!.width - (runBox!.x + runBox!.width)).toBeGreaterThanOrEqual(4);
+
+    const tabStyles = await page.evaluate(() => {
+      const tab = document.querySelector('.dsh-invest-pine-tab.is-active');
+      const editor = document.querySelector('.dsh-invest-pine-editor');
+      const bar = document.querySelector('.dsh-invest-pine-tabs');
+      if (tab === null || editor === null || bar === null) return null;
+      const tabStyle = getComputedStyle(tab);
+      return {
+        tabBg: tabStyle.backgroundColor,
+        editorBg: getComputedStyle(editor).backgroundColor,
+        borderTop: tabStyle.borderTopWidth,
+        borderBottom: tabStyle.borderBottomWidth,
+        barShadow: getComputedStyle(bar).boxShadow,
+      };
+    });
+    expect(tabStyles?.tabBg).toBe(tabStyles?.editorBg);
+    expect(tabStyles?.borderTop).toBe('1px');
+    expect(tabStyles?.borderBottom).toBe('0px');
+    expect(tabStyles?.barShadow).toContain('inset');
+    await page.screenshot({ path: testInfo.outputPath('pine-panel-collapsed.png'), fullPage: true });
+
+    const storedPanel = await page.evaluate(() => Object.entries(localStorage)
+      .filter(([key]) => key.startsWith('dsh-invest:pine:') && key.endsWith(':panel-height')));
+    expect(storedPanel).toHaveLength(1);
+
+    // 默认指标脚本:点右上角 Run 自动展平底部运行抽屉并写入运行记录。
+    await panel.getByTestId('pine-run-top').click();
+    await expect(drawer).not.toHaveClass(/is-closed/);
+    await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 60_000 });
+    await expect(panel.getByTestId('pine-history-row').first()).toContainText(/条线|plot/);
+    await panel.getByTestId('pine-history-row').first().click();
+    await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
+    await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(2);
+    await panel.locator('[data-pp="back"]').click();
+    await expect(panel.getByTestId('pine-run')).toBeVisible();
+
     const drawerBefore = await drawer.boundingBox();
     const drawerHandle = panel.locator('.dsh-invest-pine-resizer');
     const drawerHandleBox = await drawerHandle.boundingBox();
@@ -75,21 +118,33 @@ test.describe('US-15 Pine 面板', () => {
     await page.mouse.up();
     await expect.poll(async () => (await drawer.boundingBox())?.height ?? 0)
       .toBeGreaterThan(drawerBefore!.height + 12);
+    const storedDrawer = await page.evaluate(() => Object.entries(localStorage)
+      .filter(([key]) => key.startsWith('dsh-invest:pine:') && key.endsWith(':drawer-height')));
+    expect(storedDrawer).toHaveLength(1);
 
     await panel.locator('[data-pp="toggle-drawer"]').click();
     await expect(drawer).toHaveClass(/is-closed/);
     await panel.locator('[data-pp="toggle-drawer"]').click();
     await expect(drawer).not.toHaveClass(/is-closed/);
 
-    // 默认指标脚本:运行后只有运行记录,结果视图给概览与设置。
-    await panel.getByTestId('pine-run-top').click();
-    await expect(panel.getByTestId('pine-history-row').first()).toBeVisible({ timeout: 60_000 });
-    await expect(panel.getByTestId('pine-history-row').first()).toContainText(/条线|plot/);
-    await panel.getByTestId('pine-history-row').first().click();
-    await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
-    await expect(panel.locator('.dsh-invest-pine-rtab')).toHaveCount(2);
-    await panel.locator('[data-pp="back"]').click();
-    await expect(panel.getByTestId('pine-run')).toBeVisible();
+    const drawerTabStyles = await page.evaluate(() => {
+      const tab = document.querySelector('.dsh-invest-pine-dtab.is-active');
+      const drawer = document.querySelector('.dsh-invest-pine-drawer');
+      const head = document.querySelector('.dsh-invest-pine-drawer-head');
+      if (tab === null || drawer === null || head === null) return null;
+      const tabStyle = getComputedStyle(tab);
+      return {
+        tabBg: tabStyle.backgroundColor,
+        drawerBg: getComputedStyle(drawer).backgroundColor,
+        borderTop: tabStyle.borderTopWidth,
+        borderBottom: tabStyle.borderBottomWidth,
+        headShadow: getComputedStyle(head).boxShadow,
+      };
+    });
+    expect(drawerTabStyles?.tabBg).toBe(drawerTabStyles?.drawerBg);
+    expect(drawerTabStyles?.borderTop).toBe('1px');
+    expect(drawerTabStyles?.borderBottom).toBe('0px');
+    expect(drawerTabStyles?.headShadow).toContain('inset');
 
     await replaceSource(page, panel, STRATEGY);
     const lengthField = panel.locator('.dsh-invest-pine-field').filter({ hasText: 'Length' }).locator('input');
@@ -139,8 +194,13 @@ test.describe('US-15 Pine 面板', () => {
     await openChartTabs(page);
     const reopened = await openPinePanel(page);
     await expect(reopened.locator('.dsh-invest-pine-tab')).toHaveCount(1, { timeout: 20_000 });
+    await expect(reopened.getByTestId('pine-drawer')).toHaveClass(/is-closed/);
     await expect.poll(async () => (await reopened.boundingBox())?.height ?? 0)
       .toBeGreaterThan(panelBefore!.height + 30);
+    await reopened.locator('[data-pp="toggle-drawer"]').click();
+    const reopenedDrawer = await reopened.getByTestId('pine-drawer').boundingBox();
+    expect(reopenedDrawer).not.toBeNull();
+    expect(Math.abs(reopenedDrawer!.height - Number(storedDrawer[0]![1]))).toBeLessThan(5);
   });
 });
 

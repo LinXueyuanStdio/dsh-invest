@@ -75,7 +75,7 @@ function inputsOf(raw: unknown): PreparedPineScript['inputs'] {
 
 /** 面板状态的空值。 */
 export function defaultPanelState(): PinePanelState {
-  return { tabs: [], drawer: { open: true, tab: 'run', height: 380 } };
+  return { tabs: [], drawer: { open: false, tab: 'run', height: 380 } };
 }
 
 /**
