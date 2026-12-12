@@ -1,13 +1,20 @@
 /**
  * 标准布局：header 固定、滚动区里依次是报价 / 图表 / 图表工具条 / tab 条 / body。
  *
- * 与旧 `instrument-detail-page` 的区域顺序一致；所有可注入的位置都走
- * `props.slots.*()`，模板不再自己画插件内容。
+ * 容器够宽（900px）且详情自带图表时，同一份 DOM 变成两栏：左边图表占满剩余高度，
+ * 右边是 tab 条与正文，中间一条可拖的分隔条。布局只由容器查询切换，视图不重挂 ——
+ * Vela 不会因为宽度跨过阈值而重建。窄档保持原来的单列顺序。
  *
  * @module dsh-invest/client/instrument/builtin/layout
  */
 
-import { createElement, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  createElement,
+  useRef,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { copy } from '../../detail-model.ts';
 import { formatAmount, formatPercent, formatPrice, formatVolume } from '../../detail-format.ts';
 import { useDetailQuote } from '../quote-source.tsx';
@@ -29,7 +36,7 @@ function QuoteBlock(props: { readonly ctx: DetailContext; readonly facts: ReactN
       { key: 'prevClose', label: copy(ctx.locale, '昨收', 'Prev close'), value: formatPrice(quote.prevClose) },
       { key: 'volume', label: copy(ctx.locale, '成交量', 'Volume'), value: formatVolume(quote.volume) },
       { key: 'turnover', label: copy(ctx.locale, '成交额', 'Turnover'), value: formatAmount(quote.amount) },
-    ];
+    ].filter((fact) => fact.value !== '—');
   return createElement('div', { className: 'dsh-invest-instrument-quote' },
     createElement('div', {
       className: `dsh-invest-instrument-price ${tone}`,
@@ -63,14 +70,17 @@ function hasTextSelection(): boolean {
 export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode {
   const { ctx, state, slots } = props;
   const swipe = useRef<{ x: number; y: number; selected: boolean } | undefined>(undefined);
+  const hasChart = ctx.chrome.chart !== false;
   const style = {
     ...(ctx.colors.up === undefined ? {} : { '--dsh-detail-up': ctx.colors.up }),
     ...(ctx.colors.down === undefined ? {} : { '--dsh-detail-down': ctx.colors.down }),
   } as CSSProperties;
+
   return createElement('section', {
     className: `dsh-invest-instrument-detail is-${ctx.variant}`,
     'data-testid': 'instrument-detail-page',
     'data-variant': ctx.variant,
+    'data-chart': hasChart ? 'true' : 'false',
     'data-tab': state.tab,
     style,
   },
@@ -80,13 +90,14 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
     'data-testid': 'instrument-detail-scroll',
   },
   createElement(QuoteBlock, { ctx, facts: slots.facts() }),
-  ctx.chrome.chart !== false
+  hasChart
     ? createElement('div', { className: 'dsh-invest-instrument-chart-block' },
       createElement('div', { className: 'dsh-invest-instrument-chart-stage-wrap' },
         slots.chart(),
         createElement('div', { className: 'dsh-invest-instrument-chart-overlay' }, slots.chartOverlay())),
       slots.chartToolbar())
     : null,
+  hasChart ? slots.splitter() : null,
   slots.tabs(),
   createElement('div', {
     className: 'dsh-invest-instrument-body',

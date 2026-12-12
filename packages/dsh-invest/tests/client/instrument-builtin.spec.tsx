@@ -99,6 +99,7 @@ function slots(): InstrumentDetailTemplateSlots {
     chart: () => createElement('div', { 'data-testid': 'slot-chart' }, 'chart'),
     chartOverlay: () => createElement('div', { 'data-testid': 'slot-overlay' }, 'overlay'),
     chartToolbar: () => createElement('div', { 'data-testid': 'slot-toolbar' }, 'toolbar'),
+    splitter: () => createElement('div', { 'data-testid': 'slot-splitter' }, 'splitter'),
     tabs: () => createElement('div', { 'data-testid': 'slot-tabs' }, 'tabs'),
     tabBody: () => createElement('div', { 'data-testid': 'slot-body' }, 'body'),
   };
@@ -108,7 +109,7 @@ function parts(ctx: DetailContext): DetailHeaderParts {
   return {
     back: () => createElement('button', { 'data-testid': 'part-back', onClick: () => ctx.back() }, 'back'),
     identity: () => null,
-    price: () => null,
+    price: () => createElement('span', { 'data-testid': 'part-price' }, 'price'),
     pager: (side) => createElement('button', {
       'data-testid': `part-${side}`,
       onClick: () => ctx.pager(side === 'prev' ? -1 : 1),
@@ -162,6 +163,8 @@ describe('CoreHeader', () => {
     expect(view.query('[data-testid="instrument-detail-identity"]')?.textContent).toContain('BTCUSDT');
     expect(view.query('[data-testid="instrument-detail-identity"]')?.textContent).toContain('BINANCE');
     expect(view.query('.dsh-invest-instrument-contract')?.textContent).toBe('永续');
+    // 宽档 header 的价格位：窄档由 CSS 收起，DOM 里始终给一份（不和报价块共用）。
+    expect(view.query('[data-testid="instrument-detail-header-price"] [data-testid="part-price"]')).not.toBeNull();
     (view.query('[data-testid="part-prev"]') as HTMLButtonElement).click();
     expect(ctx.pager).toHaveBeenCalledWith(-1);
     const switcher = view.query('[data-testid="instrument-detail-switcher"]') as HTMLElement;
@@ -196,7 +199,7 @@ describe('StandardLayout', () => {
     const view = mount(createElement(StandardLayout, props));
     expect(view.query('[data-testid="instrument-detail-page"]')).not.toBeNull();
     expect(view.query('[data-testid="instrument-detail-price"]')?.textContent).toContain('100.00');
-    for (const id of ['slot-header', 'slot-facts', 'slot-chart', 'slot-overlay', 'slot-toolbar', 'slot-tabs', 'slot-body']) {
+    for (const id of ['slot-header', 'slot-facts', 'slot-chart', 'slot-overlay', 'slot-toolbar', 'slot-splitter', 'slot-tabs', 'slot-body']) {
       expect(view.query(`[data-testid="${id}"]`), id).not.toBeNull();
     }
     const body = view.query('[data-testid="instrument-detail-body"]') as HTMLElement;
@@ -262,9 +265,12 @@ describe('StandardLayout', () => {
       controller: {} as never,
       slots: slots(),
     }));
+    expect(view.query('[data-testid="instrument-detail-page"]')?.getAttribute('data-chart')).toBe('false');
+    expect(view.query('[data-testid="instrument-detail-splitter"]')).toBeNull();
     expect(view.query('[data-testid="slot-chart"]')).toBeNull();
     expect(view.query('[data-testid="slot-overlay"]')).toBeNull();
     expect(view.query('[data-testid="slot-toolbar"]')).toBeNull();
+    expect(view.query('[data-testid="slot-splitter"]')).toBeNull();
     // tab 与 body 仍在。
     expect(view.query('[data-testid="slot-tabs"]')).not.toBeNull();
     expect(view.query('[data-testid="slot-body"]')).not.toBeNull();

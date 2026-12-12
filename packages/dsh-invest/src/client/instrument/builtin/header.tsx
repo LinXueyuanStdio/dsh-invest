@@ -73,6 +73,10 @@ export function CoreHeader(props: { readonly ctx: DetailContext; readonly parts:
       ? createElement('span', { className: 'dsh-invest-instrument-position', 'data-testid': 'instrument-detail-position' }, `${index + 1} / ${ctx.symbols.length}`)
       : null)),
   ctx.chrome.pager ? parts.pager('next') : null),
+  createElement('div', {
+    className: 'dsh-invest-instrument-header-price',
+    'data-testid': 'instrument-detail-header-price',
+  }, parts.price()),
   ctx.chrome.search ? parts.search() : null,
   parts.actions());
 }

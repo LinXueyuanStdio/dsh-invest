@@ -16874,6 +16874,12 @@ const CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-instrument-header-price {
+  display: none;
+  flex: none;
+  align-items: baseline;
+}
+
 .dsh-invest-instrument-header-quote {
   display: inline-flex;
   align-items: baseline;
@@ -17430,6 +17436,43 @@ const CSS = `
 }
 
 /*
+ * 宽屏两栏之间的分隔条。窄档整体不显示；宽档由下面的 @container 打开，
+ * 把手垂直居中在整条分隔线上。
+ */
+.dsh-invest-instrument-splitter {
+  display: none;
+}
+
+.dsh-invest-instrument-splitter-grip {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 38px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-base, #fff);
+  color: var(--dsw-alias-label-tertiary, #808080);
+}
+
+.dsh-invest-instrument-splitter:hover .dsh-invest-instrument-splitter-grip {
+  border-color: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.36));
+  color: var(--dsw-alias-label-primary, #202020);
+}
+
+.dsh-invest-instrument-splitter.is-dragging .dsh-invest-instrument-splitter-grip {
+  border-color: var(--dsw-alias-brand-primary, #4d6bfe);
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+}
+
+.dsh-invest-instrument-splitter:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #4d6bfe));
+  outline-offset: -2px;
+}
+
+/*
  * 一块 tab 正文。点击 / 键盘 / 横滑都走同一条方向动画:靠右边的 tab 从右边滑入,
  * 靠左边的反向。方向由核心按 tab 次序算好写在 data-enter 上,模板不用管。
  */
@@ -17546,6 +17589,216 @@ const CSS = `
 
   .dsh-invest-instrument-body {
     padding: 8px 10px 16px;
+  }
+}
+
+/*
+ * 宽屏（>=900px）且详情自带图表：左边图表占满剩余高度，右边是 tab 条与正文，
+ * 中间一条可拖的分隔条。只换排布，不重挂视图 —— Vela 不因宽度跨过阈值而重建。
+ *
+ * 阈值与 detail-split.ts 的 DETAIL_SPLIT_WIDE_MIN_PX 同值；改一处要改另一处。
+ */
+@container dsh-invest-instrument (min-width: 900px) {
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-header {
+    min-height: 46px;
+    gap: 6px;
+    padding: 4px 8px 4px 6px;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-icon-button,
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-arrow {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+  }
+
+  /* 单标的详情里两颗禁用箭头只是占位，宽档把它们收掉。 */
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-arrow:disabled {
+    display: none;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-switcher {
+    flex: 0 1 auto;
+    justify-content: flex-start;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-identity {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    max-width: 420px;
+    text-align: left;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-name {
+    font-size: 15px;
+    line-height: 1.2;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-meta {
+    justify-content: flex-start;
+    gap: 5px;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-header-price {
+    display: inline-flex;
+    align-items: baseline;
+    margin-right: auto;
+    padding-left: 10px;
+    border-left: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-header-price .dsh-invest-instrument-header-quote strong {
+    font-size: 18px;
+    line-height: 22px;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-header-price .dsh-invest-instrument-header-quote span {
+    font-size: 12px;
+    line-height: 22px;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-scroll {
+    display: grid;
+    grid-template-columns: minmax(0, var(--dsh-detail-chart-share, 60%)) 12px minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* 报价只剩一行数据条：价格进 header，这里只留 facts，横排。 */
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-quote {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    gap: 0;
+    padding: 4px 12px 5px;
+    border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  }
+
+  /* 报价还没到、也没有插件 facts 时，别留一条空数据条。 */
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-quote:not(:has(.dsh-invest-instrument-facts > *)) {
+    display: none;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-quote .dsh-invest-instrument-price {
+    display: none;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 18px;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-fact {
+    flex: 0 1 auto;
+    gap: 5px;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-fact dt {
+    font-size: 10.5px;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-fact dd {
+    font-size: 12px;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-scroll > .dsh-invest-instrument-chart-block {
+    display: flex;
+    flex-direction: column;
+    grid-column: 1;
+    grid-row: 2 / span 2;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-chart-stage-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-chart-stage-wrap > .dsh-invest-instrument-chart-block {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-chart-stage-wrap .dsh-invest-instrument-chart-stage {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-splitter {
+    display: flex;
+    position: relative;
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    align-items: center;
+    justify-content: center;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-splitter::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    transform: translateX(-50%);
+    background: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-splitter:hover::before {
+    background: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.36));
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-splitter.is-dragging::before {
+    width: 2px;
+    background: var(--dsw-alias-brand-primary, #4d6bfe);
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-scroll > .dsh-invest-instrument-tabs {
+    position: static;
+    z-index: auto;
+    grid-column: 3;
+    grid-row: 2;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-scroll > .dsh-invest-instrument-body {
+    grid-column: 3;
+    grid-row: 3;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 10px 12px 20px;
+    scrollbar-width: thin;
+  }
+}
+
+/* 宽档在触屏上仍要 40px 点按目标；分隔条也加宽到 20px 的抓取面。 */
+@media (pointer: coarse) {
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-icon-button,
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-arrow {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-scroll {
+    grid-template-columns: minmax(0, var(--dsh-detail-chart-share, 60%)) 20px minmax(0, 1fr);
+  }
+
+  .dsh-invest-instrument-detail[data-chart='true'] .dsh-invest-instrument-splitter-grip {
+    width: 18px;
+    height: 44px;
   }
 }
 

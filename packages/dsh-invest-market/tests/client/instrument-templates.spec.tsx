@@ -68,6 +68,7 @@ const SLOTS = {
   chart: () => null,
   chartOverlay: () => null,
   chartToolbar: () => null,
+  splitter: () => null,
   tabs: () => null,
   tabBody: () => null,
 };
@@ -84,6 +85,72 @@ describe('market:etf 模板', () => {
     expect([...table.keys()]).toEqual(expect.arrayContaining(['market:board', 'market:quote', 'market:index', 'market:bond', 'market:etf']));
     // 转债模板只画报价 + 图，不挂任何默认 tab（研报/股东/资金流只对正股有意义）。
     expect(table.get('market:bond')?.defaults.tabs).toEqual([]);
+  });
+
+  it('有图表的行情模板声明 data-chart 并把分隔条插槽放在图与 tab 之间', () => {
+    const { table, registry } = templateTable();
+    registerMarketTemplates(registry as never, createLocaleSource(), {
+      data: framesData().api,
+    });
+    const index = table.get('market:index');
+    expect(index).toBeDefined();
+    const props = {
+      ctx: {
+        locale: 'en',
+        target: { venue: 'tencent.index.world', ticker: 'hkHSI' },
+        symbols: [],
+        quoteHint: { price: 22000, changePct: 1 },
+        chrome: {},
+        colors: {},
+        template: 'market:index',
+        variant: 'page',
+        visible: true,
+        tab: 'market:index',
+        sections: {},
+      },
+      state: {},
+      controller: {},
+      slots: {
+        ...SLOTS,
+        splitter: () => createElement('div', { 'data-testid': 'split-slot' }),
+      },
+    } as never;
+    mounted = mount(createElement(() => index!.render(props) as ReactNode));
+    expect(mounted.query('[data-testid="instrument-detail-page"]')?.getAttribute('data-chart')).toBe('true');
+    expect(mounted.query('[data-testid="split-slot"]')).not.toBeNull();
+  });
+
+  it('quote-only 行情模板不声明宽屏两栏、也不渲染分隔条', () => {
+    const { table, registry } = templateTable();
+    registerMarketTemplates(registry as never, createLocaleSource(), {
+      data: framesData().api,
+    });
+    const quote = table.get('market:quote');
+    expect(quote).toBeDefined();
+    const props = {
+      ctx: {
+        locale: 'en',
+        target: { venue: 'sina.world-indices', ticker: 'nikkei' },
+        symbols: [],
+        quoteHint: { price: 40000, changePct: 1 },
+        chrome: {},
+        colors: {},
+        template: 'market:quote',
+        variant: 'page',
+        visible: true,
+        tab: 'market:quote',
+        sections: {},
+      },
+      state: {},
+      controller: {},
+      slots: {
+        ...SLOTS,
+        splitter: () => createElement('div', { 'data-testid': 'split-slot' }),
+      },
+    } as never;
+    mounted = mount(createElement(() => quote!.render(props) as ReactNode));
+    expect(mounted.query('[data-testid="instrument-detail-page"]')?.getAttribute('data-chart')).toBe('false');
+    expect(mounted.query('[data-testid="split-slot"]')).toBeNull();
   });
 
   it('画基金身份、净值折溢价、当日区间与 facts', async () => {

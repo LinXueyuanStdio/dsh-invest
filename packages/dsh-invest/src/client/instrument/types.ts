@@ -430,6 +430,13 @@ export interface InstrumentDetailTemplateSlots {
   chart(): ReactNode;
   chartOverlay(): ReactNode;
   chartToolbar(): ReactNode;
+  /**
+   * 宽屏两栏之间的分隔条；模板把它放在图表之后、tab 条之前。
+   *
+   * 组件自己读写滚动容器的 `--dsh-detail-chart-share`，模板不必持有拖拽状态。
+   * 窄档由样式表隐藏，模板无需判断宽度。
+   */
+  splitter(): ReactNode;
   tabs(): ReactNode;
   /**
    * 当前 tab 的正文；无参时还会把相邻 tab 的正文预挂到离屏宿主里（不会进页面

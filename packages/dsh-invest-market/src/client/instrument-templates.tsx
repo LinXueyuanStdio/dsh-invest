@@ -40,9 +40,14 @@ function MarketLayout(
     className: `dsh-invest-instrument-detail is-${ctx.variant} market-detail`,
     'data-testid': 'instrument-detail-page',
     'data-template': ctx.template,
+    'data-variant': ctx.variant,
+    'data-chart': options.chart ? 'true' : 'false',
   },
   slots.header(),
-  createElement('div', { className: 'dsh-invest-instrument-scroll' },
+  createElement('div', {
+    className: 'dsh-invest-instrument-scroll',
+    'data-testid': 'instrument-detail-scroll',
+  },
     createElement('div', { className: 'dsh-invest-instrument-quote' },
       createElement('div', {
         className: `dsh-invest-instrument-price ${tone}`,
@@ -50,7 +55,7 @@ function MarketLayout(
       },
         createElement('strong', null, priceText(price, ctx.locale)),
         createElement('span', null, pctText(changePct))),
-      slots.facts()),
+      createElement('dl', { className: 'dsh-invest-instrument-facts' }, slots.facts())),
     options.chart
       ? createElement('div', { className: 'dsh-invest-instrument-chart-block' },
         createElement('div', { className: 'dsh-invest-instrument-chart-stage-wrap' },
@@ -58,6 +63,7 @@ function MarketLayout(
           createElement('div', { className: 'dsh-invest-instrument-chart-overlay' }, slots.chartOverlay())),
         slots.chartToolbar())
       : null,
+    options.chart ? slots.splitter() : null,
     slots.tabs(),
     createElement('div', {
       className: 'dsh-invest-instrument-body',
@@ -88,9 +94,13 @@ function EtfTemplate(
     className: `dsh-invest-instrument-detail is-${ctx.variant} dsh-invest-market-etf-detail`,
     'data-testid': 'instrument-detail-page',
     'data-template': ctx.template,
+    'data-variant': ctx.variant,
   },
   slots.header(),
-  createElement('div', { className: 'dsh-invest-instrument-scroll' },
+  createElement('div', {
+    className: 'dsh-invest-instrument-scroll',
+    'data-testid': 'instrument-detail-scroll',
+  },
     createElement(EtfDetailHero, {
       ctx,
       facts: slots.facts(),

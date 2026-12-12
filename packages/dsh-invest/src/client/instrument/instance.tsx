@@ -30,6 +30,7 @@ import { observePanelVisibility } from '../panel-visibility.ts';
 import { copy, detailIdentityOf } from '../detail-model.ts';
 import { formatPercent, formatPrice } from '../detail-format.ts';
 import { DockLayout } from './builtin/dock.tsx';
+import { DetailSplitter } from './builtin/splitter.tsx';
 import { createInstrumentDetailController } from './controller.ts';
 import { createDetailMarketApi, marketOfTicker } from './market.ts';
 import { detailQuoteOf } from './quote.ts';
@@ -510,6 +511,7 @@ export function createInstrumentDetailInstance(
       chart: () => chain(deps.slots.snapshot().charts, (chart: DetailChartContribution) => chart.render(ctx)),
       chartOverlay,
       chartToolbar,
+      splitter: () => createElement(DetailSplitter, { ctx }),
       tabs,
       tabBody,
     };
