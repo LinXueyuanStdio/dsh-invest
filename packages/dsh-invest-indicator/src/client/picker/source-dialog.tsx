@@ -10,6 +10,7 @@
 import { useState, type ReactElement } from 'react';
 import type { Translate } from '../i18n.ts';
 import type { LibrarySource } from './library.ts';
+import { CloseIcon } from './icons.tsx';
 
 /** 添加来源的输入。 */
 export interface SourceFormInput {
@@ -107,7 +108,7 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
       <div className="dsh-invest-source-dialog" role="dialog" aria-modal="true" aria-label={t('indicatorPicker.source.manageTitle')}>
         <div className="dsh-invest-source-head">
           <h2>{t('indicatorPicker.source.manageTitle')}</h2>
-          <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}>×</button>
+          <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}><CloseIcon size={16} /></button>
         </div>
         <div className="dsh-invest-source-body">
           <section className="dsh-invest-source-section">
@@ -162,7 +163,7 @@ export function SourceDialog({ sources, loading, locale, t, close, add, remove, 
                     </button>
                   )}
                   <button type="button" className="dsh-invest-source-remove" aria-label={`${t('indicatorPicker.source.remove')} ${source.slug}`} onClick={() => { void drop(source.id); }}>
-                    ×
+                    <CloseIcon size={13} />
                   </button>
                 </li>
               ))}

@@ -7,6 +7,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { Translate } from '../i18n.ts';
 import { PineCode } from './code.tsx';
+import { ArrowLeftIcon, ChevronDownIcon, StarIcon } from './icons.tsx';
 import { guideOf, relatedOf } from './guides.ts';
 import { displayTitle } from './catalog.ts';
 import { IndicatorPreview } from './preview.tsx';
@@ -57,7 +58,7 @@ export function IndicatorDetails({
     <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}>
       {onBack === undefined ? null : (
         <div className="dsh-invest-indicator-mobile-detail-head">
-          <button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={onBack}>←</button>
+          <button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={onBack}><ArrowLeftIcon size={18} /></button>
           <span>{t('indicatorPicker.detail')}</span>
         </div>
       )}
@@ -77,7 +78,7 @@ export function IndicatorDetails({
           aria-pressed={favorite}
           aria-label={favorite ? t('indicatorPicker.favorite.remove') : t('indicatorPicker.favorite.add')}
           onClick={onFavorite}
-        >{favorite ? '★' : '☆'}</button>
+        ><StarIcon filled={favorite} /></button>
       </div>
 
       <div className="dsh-invest-indicator-badges">
@@ -163,7 +164,7 @@ export function IndicatorDetails({
               : ` · ${[entry.origin, entry.license].filter((one) => one !== undefined).join(' · ')}`}
           </div>
           <details className="dsh-invest-indicator-code" onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) onOpenSource(); }}>
-            <summary><span>{t('indicatorPicker.code')}</span><span>⌄</span></summary>
+            <summary><span>{t('indicatorPicker.code')}</span><ChevronDownIcon size={12} /></summary>
             {sourceTextError === undefined ? null : <p className="dsh-invest-indicator-desc" role="alert">{t('indicatorPicker.failed.source')}</p>}
             {sourceText === undefined ? null : <PineCode source={sourceText} copyLabel={t('indicatorPicker.copy')} copiedLabel={t('indicatorPicker.copied')} />}
           </details>

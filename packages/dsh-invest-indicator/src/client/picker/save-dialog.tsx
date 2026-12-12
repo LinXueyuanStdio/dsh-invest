@@ -6,6 +6,7 @@
 
 import { useState, type ReactElement } from 'react';
 import type { Translate } from '../i18n.ts';
+import { CloseIcon } from './icons.tsx';
 
 /** 保存输入。 */
 export interface SaveScriptInput {
@@ -51,7 +52,7 @@ export function SaveScriptDialog({ t, close, save }: SaveScriptDialogProps): Rea
       <div className="dsh-invest-source-dialog" role="dialog" aria-modal="true" aria-label={t('indicatorPicker.mine.saveTitle')}>
         <div className="dsh-invest-source-head">
           <h2>{t('indicatorPicker.mine.saveTitle')}</h2>
-          <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}>×</button>
+          <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}><CloseIcon size={16} /></button>
         </div>
         <form className="dsh-invest-source-body dsh-invest-source-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <label className="dsh-invest-source-field">

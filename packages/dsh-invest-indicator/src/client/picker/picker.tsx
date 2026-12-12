@@ -24,6 +24,7 @@ import {
   type LibraryPage, type LibrarySource, type LibrarySourceText,
 } from './library.ts';
 import { IndicatorDetails } from './details.tsx';
+import { ArrowLeftIcon, ChevronDownIcon, CloseIcon, CodeIcon, LibraryIcon, PlusIcon, SortIcon } from './icons.tsx';
 import { SourceDialog, type SourceFormInput } from './source-dialog.tsx';
 import { SaveScriptDialog } from './save-dialog.tsx';
 import type {
@@ -618,7 +619,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   return (
     <div className={`dsh-invest-indicator-dialog${narrow ? ' is-mobile' : ''}${narrow && mobileDetail ? ' is-mobile-detail' : ''}`} role="dialog" aria-modal="true" aria-label={t('indicatorPicker.title')} onKeyDown={onKeyDown}>
       <header className="dsh-invest-indicator-search">
-        {narrow && !mobileDetail ? <button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={close}>←</button> : null}
+        {narrow && !mobileDetail ? <button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={close}><ArrowLeftIcon size={18} /></button> : null}
         <span className="dsh-invest-indicator-search-icon" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         </span>
@@ -635,10 +636,10 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             aria-autocomplete="list"
             {...(selected === undefined ? {} : { 'aria-activedescendant': rowDomId(selected) })}
           />
-          {query === '' ? null : <button type="button" className="dsh-invest-indicator-clear" aria-label={t('indicatorPicker.clear')} onClick={() => setQuery('')}>×</button>}
+          {query === '' ? null : <button type="button" className="dsh-invest-indicator-clear" aria-label={t('indicatorPicker.clear')} onClick={() => setQuery('')}><CloseIcon /></button>}
         </span>
         <span className="dsh-invest-indicator-count">{t('indicatorPicker.count', { n: tab === 'onChart' ? handles.length : count })}</span>
-        <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}>×</button>
+        <button type="button" className="dsh-invest-indicator-close" onClick={close} aria-label={t('indicatorPicker.close')}><CloseIcon size={16} /></button>
       </header>
 
       <div className="dsh-invest-indicator-filters">
@@ -682,7 +683,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                 {api.locale === 'en' ? source.title.en : source.title.zh}
               </button>
             ))}
-            <button type="button" className="dsh-invest-indicator-source-add" aria-label={t('indicatorPicker.source.title')} onClick={openSources}>+</button>
+            <button type="button" className="dsh-invest-indicator-source-add" aria-label={t('indicatorPicker.source.title')} onClick={openSources}><PlusIcon /></button>
           </div>
         </div>
       </div>
@@ -691,7 +692,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
         <div className="dsh-invest-indicator-source-row">
           <button type="button" className="dsh-invest-indicator-source-mobile" aria-haspopup="menu" aria-expanded={sourceMenu} onClick={() => setSourceMenu((open) => !open)}>
             <span>{sourceId === undefined ? t('indicatorPicker.source.title') : (api.locale === 'en' ? (sourceLibraries.find((source) => source.id === sourceId)?.title.en ?? t('indicatorPicker.source.all')) : (sourceLibraries.find((source) => source.id === sourceId)?.title.zh ?? t('indicatorPicker.source.all')))}</span>
-            <span aria-hidden="true">▾</span>
+            <ChevronDownIcon />
           </button>
           {sourceMenu ? (
             <div className="dsh-invest-indicator-source-menu" role="menu">
@@ -728,7 +729,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             aria-label={t('indicatorPicker.sort')}
             title={t(`indicatorPicker.sort.${sort === 'default' ? 'default' : sort}`)}
             onClick={() => setSort((current) => current === 'default' ? 'title' : current === 'title' ? 'updated' : 'default')}
-          >⇅</button>
+          ><SortIcon /></button>
         ) : null}
         <select className="dsh-invest-indicator-sort" aria-label={t('indicatorPicker.sort')} value={sort} onChange={(event) => setSort(event.target.value as IndicatorSort)}>
           <option value="default">{t('indicatorPicker.sort.default')}</option>
@@ -741,7 +742,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
         <section className="dsh-invest-indicator-list" id="dsh-invest-indicator-list" role="listbox" aria-label={t('indicatorPicker.list')} ref={listRef}>
           {tab === 'mine' && !detail ? (
             <div className="dsh-invest-indicator-manage-row">
-              <span className="dsh-invest-indicator-row-icon" aria-hidden="true">+</span>
+              <span className="dsh-invest-indicator-row-icon" aria-hidden="true"><LibraryIcon size={16} /></span>
               <span className="dsh-invest-indicator-manage-main">
                 <span className="dsh-invest-indicator-manage-title">{t('indicatorPicker.mine.new')}</span>
               </span>
@@ -755,7 +756,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                 <span className="dsh-invest-indicator-manage-title">{t('indicatorPicker.source.title')}</span>
                 <span className="dsh-invest-indicator-manage-sub">{t('indicatorPicker.source.count', { n: sourceLibraries.length })}</span>
               </span>
-              <button type="button" className="dsh-invest-indicator-manage-trigger" onClick={openSources}>{t('indicatorPicker.source.title')} ▾</button>
+              <button type="button" className="dsh-invest-indicator-manage-trigger" onClick={openSources}>{t('indicatorPicker.source.title')}<ChevronDownIcon size={12} /></button>
             </div>
           ) : null}
           {nativeError === undefined ? null : <div className="dsh-invest-indicator-banner" role="alert">{t('indicatorPicker.failed.catalog')}<button type="button" className="dsh-invest-indicator-retry" onClick={loadNative}>{t('indicatorPicker.retry')}</button></div>}
@@ -775,7 +776,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
             >
               <span className="dsh-invest-indicator-tile" aria-hidden="true"><EntryIcon script={handle.nativeType === undefined} /></span>
               <span className="dsh-invest-indicator-name"><strong>{handle.title}</strong><small>{handle.nativeType ?? t('indicatorPicker.source.script')}</small></span>
-              <button type="button" tabIndex={-1} className="dsh-invest-indicator-remove" aria-label={t('indicatorPicker.remove')} onClick={(event) => { event.stopPropagation(); remove(handle.id); }}>×</button>
+              <button type="button" tabIndex={-1} className="dsh-invest-indicator-remove" aria-label={t('indicatorPicker.remove')} onClick={(event) => { event.stopPropagation(); remove(handle.id); }}><CloseIcon /></button>
             </div>
           )) : null}
           {tab !== 'onChart' ? groups.map((group) => (
@@ -806,7 +807,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
                   </span>
                   {entry.presentCount > 0 ? <span className="dsh-invest-indicator-state">{t('indicatorPicker.added')}{entry.presentCount > 1 ? ` ×${entry.presentCount}` : ''}</span> : null}
                   {canAdd(entry) ? (
-                    <button type="button" tabIndex={-1} className="dsh-invest-indicator-add" aria-label={t('indicatorPicker.add')} onClick={(event) => { event.stopPropagation(); requestAdd(entry); }}>+</button>
+                    <button type="button" tabIndex={-1} className="dsh-invest-indicator-add" aria-label={t('indicatorPicker.add')} onClick={(event) => { event.stopPropagation(); requestAdd(entry); }}><PlusIcon /></button>
                   ) : null}
                 </div>
               ))}
@@ -841,7 +842,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
 
         {tab === 'onChart' && selectedOnChart !== undefined ? (
           <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}>
-            {narrow ? <div className="dsh-invest-indicator-mobile-detail-head"><button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={() => setMobileDetail(false)}>←</button><span>{t('indicatorPicker.detail')}</span></div> : null}
+            {narrow ? <div className="dsh-invest-indicator-mobile-detail-head"><button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={() => setMobileDetail(false)}><ArrowLeftIcon size={18} /></button><span>{t('indicatorPicker.detail')}</span></div> : null}
             <div className="dsh-invest-indicator-detail-head">
               <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><EntryIcon script={selectedOnChart.nativeType === undefined} /></span>
               <span className="dsh-invest-indicator-heading">
@@ -877,7 +878,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
         <div className="dsh-invest-indicator-actions">
           {detail ? null : (
             <button type="button" className="dsh-invest-indicator-btn is-ghost is-pine" onClick={openPine}>
-              <span className="dsh-invest-indicator-pine-icon" aria-hidden="true">{'</>'}</span>
+              <span className="dsh-invest-indicator-pine-icon" aria-hidden="true"><CodeIcon size={15} /></span>
               <span className="dsh-invest-indicator-pine-label">{t('indicatorPicker.mine.openPine')}</span>
             </button>
           )}

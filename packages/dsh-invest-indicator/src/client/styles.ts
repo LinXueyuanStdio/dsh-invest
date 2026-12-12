@@ -303,10 +303,8 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
 }
 
-.dsh-invest-indicator-source-mobile span:last-child {
+.dsh-invest-indicator-source-mobile svg {
   color: var(--dsw-alias-label-tertiary, currentColor);
-  font-size: 12px;
-  line-height: 1;
 }
 
 .dsh-invest-indicator-source-menu-status {
@@ -452,7 +450,10 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 }
 
 .dsh-invest-indicator-manage-trigger {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 4px;
   height: 26px;
   padding: 0 8px;
   color: var(--dsw-alias-label-secondary, currentColor);
@@ -772,6 +773,10 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
 }
 
+.dsh-invest-indicator-favorite svg {
+  display: block;
+}
+
 .dsh-invest-indicator-favorite[aria-pressed="true"] {
   color: var(--dsw-alias-brand-primary, #4d6bfe);
 }
@@ -901,6 +906,14 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   margin-top: 16px;
   padding-top: 2px;
   border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-indicator-code summary svg {
+  transition: transform 120ms ease;
+}
+
+.dsh-invest-indicator-code[open] summary svg {
+  transform: rotate(180deg);
 }
 
 .dsh-invest-indicator-code summary {
@@ -1199,6 +1212,9 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 }
 
 .dsh-invest-indicator-btn.is-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--dsw-alias-label-secondary, currentColor);
   background: transparent;
   border: 1px solid transparent;
@@ -1215,6 +1231,9 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
 }
 
 .dsh-invest-indicator-btn.is-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0 6px;
   color: var(--dsw-alias-label-secondary, currentColor);
   background: transparent;
@@ -1921,9 +1940,8 @@ const CSS = String.raw`/* ── 指标选择器（native + 指标库） ──�
   }
 
   .dsh-invest-indicator-dialog.is-mobile .dsh-invest-indicator-pine-icon {
-    display: inline;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 10px;
+    display: inline-flex;
+    align-items: center;
   }
 
   .dsh-invest-indicator-dialog.is-mobile-detail .dsh-invest-indicator-footer {
