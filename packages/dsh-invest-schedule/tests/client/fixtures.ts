@@ -110,6 +110,37 @@ export const DECLARED_DETAIL: DeclaredScheduleDetail = {
   ],
 };
 
+export const EXECUTOR_DECLARED: DeclaredScheduleSummary = {
+  id: 'core:executor-schedules',
+  owner: 'dsh-invest',
+  title: { zh: '执行会话调度', en: 'Executor session schedules' },
+  cadence: { zh: '每个执行会话按自身策略', en: 'Per executor session policy' },
+  status: 'active',
+  nextAt: '2026-11-30T12:00:00.000Z',
+  childrenCount: 2,
+};
+
+export const EXECUTOR_DECLARED_DETAIL: DeclaredScheduleDetail = {
+  declaration: EXECUTOR_DECLARED,
+  children: [
+    {
+      id: 'exec-1',
+      title: { zh: 'momentum', en: 'momentum' },
+      cadence: { zh: '每 1 分钟', en: 'Every 1 min' },
+      status: 'active',
+      nextAt: '2026-11-30T12:00:00.000Z',
+      executorSessionId: 'exec-1',
+    },
+    {
+      id: 'exec-2',
+      title: { zh: 'mean-revert', en: 'mean-revert' },
+      cadence: { zh: '*/5 * * * *', en: '*/5 * * * *' },
+      status: 'ended',
+      executorSessionId: 'exec-2',
+    },
+  ],
+};
+
 /** 一次成功、一次失败的执行记录;新的在前。 */
 export const RUNS: readonly ScheduleRun[] = [
   {

@@ -33,6 +33,8 @@ export interface DeclaredScheduleChild {
   readonly nextAt?: string;
   readonly lastRun?: DeclaredScheduleRun;
   readonly detail?: BilingualText;
+  /** 这一行对应的执行会话;有值时详情页点它打开执行会话整页。 */
+  readonly executorSessionId?: string;
 }
 
 /** 列表行。 */

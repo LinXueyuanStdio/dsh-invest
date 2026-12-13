@@ -70,6 +70,7 @@ function childOf(root: string, status: ExecutorSessionSchedulerStatus): Schedule
     ...(nextAt === undefined ? {} : { nextAt }),
     ...(lastRun === undefined ? {} : { lastRun }),
     detail: { zh: root, en: root },
+    executorSessionId: status.executorSessionId,
   };
 }
 

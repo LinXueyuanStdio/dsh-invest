@@ -5,7 +5,7 @@ import { ScheduleTaskPage, type ScheduleTaskPageParams } from '../../src/client/
 import { createLocaleSource } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
 import type { ScheduleTaskView } from '../../src/shared/schedule.ts';
-import { ACTIVE, DAILY, DECLARED, HITS, RUNS, fakeApi, fakeSessionCatalog } from './fixtures.ts';
+import { ACTIVE, DAILY, DECLARED, EXECUTOR_DECLARED, EXECUTOR_DECLARED_DETAIL, HITS, RUNS, fakeApi, fakeSessionCatalog } from './fixtures.ts';
 import { flush, mount, settle, stubRoster } from './kit.ts';
 
 function taskPage(api: ScheduleApi, params: ScheduleTaskPageParams) {
@@ -13,10 +13,12 @@ function taskPage(api: ScheduleApi, params: ScheduleTaskPageParams) {
   const localeSource = createLocaleSource();
   const edits: string[] = [];
   const backs: string[] = [];
+  const opened: Array<{ id: string; title: string }> = [];
   return {
     store,
     edits,
     backs,
+    opened,
     element: createElement(ScheduleTaskPage, {
       params,
       back: () => { backs.push('back'); },
@@ -26,6 +28,7 @@ function taskPage(api: ScheduleApi, params: ScheduleTaskPageParams) {
       localeSource,
       sessionCatalog: fakeSessionCatalog({ 'sess-1': { displayTitle: 'Session one' } }),
       onEdit: (task) => { edits.push(task.id); },
+      onOpenExecutorSession: (id, title) => { opened.push({ id, title }); },
     }),
   };
 }
@@ -230,6 +233,25 @@ describe('任务详情页', () => {
     expect(text).toContain('SSE · equity');
     expect(text).toContain('SSE · etf');
     expect(mounted.query('[data-testid="schedule-task-edit"]')).toBeNull();
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('子项带执行会话 id 时整行可点,点了打开执行会话', async () => {
+    const { api } = fakeApi([], { declared: [EXECUTOR_DECLARED] });
+    const withDetail: ScheduleApi = {
+      ...api,
+      declaredDetail: async () => ({ ok: true, value: EXECUTOR_DECLARED_DETAIL }),
+    };
+    const { store, element, opened } = taskPage(withDetail, { declaredId: EXECUTOR_DECLARED.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    const row = mounted.query('[data-testid="schedule-child-exec-1"]') as HTMLElement | null;
+    expect(row?.tagName).toBe('BUTTON');
+    await flush(() => { row?.click(); });
+    await settle();
+    expect(opened).toEqual([{ id: 'exec-1', title: 'momentum' }]);
     mounted.unmount();
     store.dispose();
   });

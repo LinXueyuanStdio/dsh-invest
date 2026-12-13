@@ -13,7 +13,7 @@ import { PageHeader } from 'dsh-invest/client';
 import { PencilLine } from 'lucide-react';
 import type { ScheduleRun, ScheduleStatus, ScheduleTaskView } from '../../shared/schedule.ts';
 import { eventAlertPayloadSchema, eventTargetsOf, type EventHit } from '../../shared/event-alert.ts';
-import type { DeclaredScheduleDetail, DeclaredScheduleSummary, DeclaredScheduleStatus } from '../../shared/declared.ts';
+import type { DeclaredScheduleChild, DeclaredScheduleDetail, DeclaredScheduleSummary, DeclaredScheduleStatus } from '../../shared/declared.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { ScheduleApi } from '../api.ts';
 import {
@@ -57,6 +57,8 @@ export interface ScheduleTaskPageInjected {
   readonly localeSource: LocaleSource;
   readonly sessionCatalog: SessionCatalog;
   onEdit(task: ScheduleTaskView): void;
+  /** 打开子项对应的执行会话整页。 */
+  onOpenExecutorSession?(executorSessionId: string, title: string): void;
 }
 
 /** 详情页 props。 */
@@ -87,7 +89,7 @@ const STRIP_LIMIT = 24;
  * @returns 页面元素。
  */
 export function ScheduleTaskPage(props: ScheduleTaskPageProps): ReactElement {
-  const { store, api, localeSource, sessionCatalog, onEdit, params, back } = props;
+  const { store, api, localeSource, sessionCatalog, onEdit, onOpenExecutorSession, params, back } = props;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const localeFace = useSyncExternalStore(localeSource.subscribe, localeSource.getSnapshot);
   const t = boundTranslate(localeFace);
@@ -149,7 +151,15 @@ export function ScheduleTaskPage(props: ScheduleTaskPageProps): ReactElement {
             onBack={back}
           />
         ) : declared !== undefined ? (
-          <DeclaredDetail summary={declared} api={api} revision={snapshot.revision} now={now} locale={locale} t={t} />
+          <DeclaredDetail
+            summary={declared}
+            api={api}
+            revision={snapshot.revision}
+            now={now}
+            locale={locale}
+            t={t}
+            onOpenExecutorSession={onOpenExecutorSession}
+          />
         ) : snapshot.status === 'loading' ? (
           <p className="dsh-invest-schedule-muted">{t('entry.loading')}</p>
         ) : (
@@ -560,8 +570,9 @@ function DeclaredDetail(props: {
   readonly now: number;
   readonly locale: string | undefined;
   readonly t: Translate;
+  onOpenExecutorSession?(executorSessionId: string, title: string): void;
 }): ReactElement {
-  const { summary, api, revision, now, locale, t } = props;
+  const { summary, api, revision, now, locale, t, onOpenExecutorSession } = props;
   const [detail, setDetail] = useState<DeclaredScheduleDetail | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [nonce, setNonce] = useState(0);
@@ -631,28 +642,68 @@ function DeclaredDetail(props: {
           <p className="dsh-invest-schedule-muted">{t('declared.empty')}</p>
         ) : (
           <ul className="dsh-invest-schedule-child-list">
-            {detail.children.map((child) => (
-              <li key={child.id} className="dsh-invest-schedule-child">
-                <span className="dsh-invest-schedule-child-mark" data-tone={declaredToneOf(child.status)} aria-hidden="true" />
-                <span className="dsh-invest-schedule-child-main">
-                  <span className="dsh-invest-schedule-child-title">{localized(child.title, locale)}</span>
-                  {(child.detail !== undefined || child.cadence !== undefined) && (
-                    <span className="dsh-invest-schedule-child-meta">
-                      {localized(child.detail ?? child.cadence, locale)}
-                    </span>
-                  )}
-                </span>
-                <span className="dsh-invest-schedule-child-when">
-                  {child.nextAt === undefined
-                    ? t('declared.noNext')
-                    : `${clockOf(child.nextAt, locale)} ${dayOf(child.nextAt, now, locale, t)}`}
-                </span>
-              </li>
-            ))}
+            {detail.children.map((child) => {
+              const executorSessionId = child.executorSessionId;
+              return (
+                <DeclaredChildRow
+                  key={child.id}
+                  child={child}
+                  locale={locale}
+                  now={now}
+                  t={t}
+                  {...(executorSessionId === undefined || onOpenExecutorSession === undefined
+                    ? {}
+                    : { onOpen: (title: string) => { onOpenExecutorSession(executorSessionId, title); } })}
+                />
+              );
+            })}
           </ul>
         )}
       </section>
     </div>
+  );
+}
+
+/** 内置任务的子项;带执行会话 id 的行整行可点,点了打开那条执行会话。 */
+function DeclaredChildRow(props: {
+  readonly child: DeclaredScheduleChild;
+  readonly locale: string | undefined;
+  readonly now: number;
+  readonly t: Translate;
+  onOpen?(title: string): void;
+}): ReactElement {
+  const { child, locale, now, t, onOpen } = props;
+  const title = localized(child.title, locale);
+  const content = (
+    <>
+      <span className="dsh-invest-schedule-child-mark" data-tone={declaredToneOf(child.status)} aria-hidden="true" />
+      <span className="dsh-invest-schedule-child-main">
+        <span className="dsh-invest-schedule-child-title">{title}</span>
+        {(child.detail !== undefined || child.cadence !== undefined) && (
+          <span className="dsh-invest-schedule-child-meta">
+            {localized(child.detail ?? child.cadence, locale)}
+          </span>
+        )}
+      </span>
+      <span className="dsh-invest-schedule-child-when">
+        {child.nextAt === undefined
+          ? t('declared.noNext')
+          : `${clockOf(child.nextAt, locale)} ${dayOf(child.nextAt, now, locale, t)}`}
+      </span>
+    </>
+  );
+  if (onOpen === undefined) {
+    return <li className="dsh-invest-schedule-child">{content}</li>;
+  }
+  return (
+    <li className="dsh-invest-schedule-child" data-clickable="true">
+      <button
+        type="button"
+        className="dsh-invest-schedule-child-hit"
+        data-testid={`schedule-child-${child.id}`}
+        onClick={() => { onOpen(title); }}
+      >{content}</button>
+    </li>
   );
 }
 

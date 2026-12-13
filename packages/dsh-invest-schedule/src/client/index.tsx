@@ -53,6 +53,14 @@ export const PRICE_ALERT_PAGE_KIND = 'invest:price-alerts';
 export const PRICE_ALERT_EDITOR_PAGE_KIND = 'invest:price-alert-editor';
 export const PRICE_ALERT_DETAIL_PAGE_KIND = 'invest:price-alert-detail';
 
+/**
+ * 执行会话整页的 kind（核心注册）。
+ *
+ * 与核心 `shared/pages.ts` 的 `EXECUTOR_SESSION_PAGE` 是同一个字符串；子插件只许
+ * `import type` 核心，所以这里留一份值。改一处必须同时改另一处。
+ */
+const EXECUTOR_SESSION_PAGE = 'executor-session';
+
 /** 「我的」条目席位名(契约来自 dsh-invest-me/entries)。 */
 const ME_ITEMS_SLOT = 'dsh-invest-me.items';
 
@@ -349,6 +357,9 @@ export function apply(ctx: ClientCtx): void {
     const openPriceAlertEditor = (params: PriceAlertEditorPageParams): void => {
       open(PRICE_ALERT_EDITOR_PAGE_KIND, params);
     };
+    const openExecutorSession = (executorSessionId: string, title: string): void => {
+      open(EXECUTOR_SESSION_PAGE, { executorSessionId, name: title }, title);
+    };
 
     const disposers: Array<() => void> = [];
     const register = <P,>(
@@ -390,6 +401,7 @@ export function apply(ctx: ClientCtx): void {
         localeSource,
         sessionCatalog,
         onEdit: (task) => { openEditor({ taskId: task.id }); },
+        onOpenExecutorSession: openExecutorSession,
       }),
     );
     register<ScheduleEditorPageParams>(

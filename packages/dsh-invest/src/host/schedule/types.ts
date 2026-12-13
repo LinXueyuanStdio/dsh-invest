@@ -23,6 +23,8 @@ export interface ScheduleChild {
   readonly nextAt?: string;
   readonly lastRun?: ScheduleRunView;
   readonly detail?: LocalizedText;
+  /** 这一行对应的执行会话;有值时详情页点它打开执行会话整页。 */
+  readonly executorSessionId?: string;
 }
 
 export interface ScheduleView {

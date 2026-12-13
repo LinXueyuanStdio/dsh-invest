@@ -945,6 +945,36 @@ export const SCHEDULE_CSS = `
   border-top: 0;
 }
 
+/* 有执行会话的子项整行可点:内层按钮撑满整行,边框与间距仍由 li 管。 */
+.dsh-invest-schedule-child[data-clickable="true"] {
+  padding: 0;
+}
+
+.dsh-invest-schedule-child-hit {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-schedule-child-hit:hover {
+  background: var(--sch-hover);
+}
+
+.dsh-invest-schedule-child-hit:focus-visible {
+  outline: 2px solid var(--sch-accent);
+  outline-offset: -2px;
+}
+
 .dsh-invest-schedule-child-mark {
   width: 6px;
   height: 6px;

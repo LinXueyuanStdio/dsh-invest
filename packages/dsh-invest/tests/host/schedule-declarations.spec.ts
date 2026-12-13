@@ -35,6 +35,8 @@ describe('执行会话调度声明', () => {
     expect(declaration.lastRun?.()?.at).toBe('2026-11-30T01:00:00.000Z');
     const children = declaration.children?.() ?? [];
     expect(children[0]?.status).toBe('active');
+    expect(children[0]?.executorSessionId).toBe('exec-1');
+    expect(children[1]?.executorSessionId).toBe('exec-2');
     expect(children[0]?.cadence?.en).toContain('1 min');
     expect(children[1]?.status).toBe('ended');
     expect(children[1]?.cadence?.zh).toContain('*/5 * * * *');
