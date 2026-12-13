@@ -251,6 +251,31 @@ describe('ScheduleService：define 桥', () => {
     await service.dispose();
   });
 
+  it('拆除时不重排 core 定时器（宿主上下文此时已失效）', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, fake } = bridged(clock);
+    service.start();
+    const created = await service.create(input());
+    if (!created.ok) throw new Error('create failed');
+    fake.touched.length = 0;
+    await service.dispose();
+    expect(fake.defined.size).toBe(0);
+    expect(fake.touched).toEqual([]);
+  });
+
+  it('摘掉 core 调度器时不重排定时器', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, fake } = bridged(clock);
+    service.start();
+    const created = await service.create(input());
+    if (!created.ok) throw new Error('create failed');
+    fake.touched.length = 0;
+    service.attachScheduler(undefined);
+    expect(fake.defined.size).toBe(0);
+    expect(fake.touched).toEqual([]);
+    await service.dispose();
+  });
+
   it('due 的 run/onSettled 写 run 并推进 scheduledAt', async () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service, fake, handler } = bridged(clock);

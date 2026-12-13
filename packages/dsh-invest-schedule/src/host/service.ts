@@ -355,10 +355,9 @@ export class ScheduleService {
   /** 接上 core 调度器；已启动时把现有任务全部登记为 define。 */
   attachScheduler(scheduler: InvestScheduleService | undefined): void {
     if (this.scheduler === scheduler) return;
-    if (this.scheduler !== undefined) {
-      for (const id of [...this.definitions.keys()]) this.undefineTask(id);
-    }
+    /* 先换手再撤旧 define：撤的时候不需要重排，摘掉时更不该碰旧调度器。 */
     this.scheduler = scheduler;
+    for (const id of [...this.definitions.keys()]) this.undefineTask(id);
     if (scheduler !== undefined && this.started && !this.stopping) {
       for (const id of this.tasks.keys()) this.syncTask(id);
     }
@@ -366,6 +365,15 @@ export class ScheduleService {
 
   /** 外部状态变了，重排 core 的 timer。 */
   touch(): void {
+    this.rearm();
+  }
+
+  /**
+   * 停止后不再重排定时器：拆除期宿主上下文已经失效，
+   * core 的 arm() 会尝试新建 effect 并抛 INACTIVE_EFFECT，把宿主进程直接打死。
+   */
+  private rearm(): void {
+    if (this.stopping) return;
     this.scheduler?.touch();
   }
 
@@ -404,14 +412,14 @@ export class ScheduleService {
     }
     if (force && this.startedAt.has(id)) {
       this.pendingRedefine.add(id);
-      scheduler.touch();
+      this.rearm();
       return;
     }
     if (force) this.undefineTask(id);
     if (this.started && !this.stopping && !this.definitions.has(id)) {
       this.definitions.set(id, scheduler.define(this.definitionOf(task)));
     }
-    scheduler.touch();
+    this.rearm();
   }
 
   private undefineTask(id: string): void {
@@ -420,7 +428,7 @@ export class ScheduleService {
     if (existing === undefined) return;
     this.definitions.delete(id);
     try { existing(); } catch { /* 已清理 */ }
-    this.scheduler?.touch();
+    this.rearm();
   }
 
   private async writeStatus(id: string, status: 'paused' | 'active'): Promise<void> {
@@ -432,7 +440,7 @@ export class ScheduleService {
       ...(status === 'active' ? { disabledReason: undefined, failures: 0 } : {}),
       updatedAt: nextUpdatedAt(stored.updatedAt, at),
     }));
-    this.scheduler?.touch();
+    this.rearm();
   }
 
   private async resumeTask(id: string): Promise<void> {
@@ -452,7 +460,7 @@ export class ScheduleService {
       nextAttemptAt: undefined,
       updatedAt: nextUpdatedAt(stored.updatedAt, at),
     }));
-    this.scheduler?.touch();
+    this.rearm();
   }
 
   private async invokeTask(
@@ -568,7 +576,7 @@ export class ScheduleService {
             nextAttemptAt: undefined,
             updatedAt: nextUpdatedAt(stored.updatedAt, at),
           });
-      this.scheduler?.touch();
+      this.rearm();
     } catch (error) {
       this.options.warn?.(`task ${id} could not be disabled: ${String(error)}`);
     }
@@ -910,7 +918,7 @@ export class ScheduleService {
   /** 外部状态变化后重排 core 的 timer。 */
   requestDrive(): void {
     if (this.stopping || !this.started) return;
-    this.scheduler?.touch();
+    this.rearm();
   }
 
   /** 把工作区已不存在的 active 任务标成 disabled;不删除。 */
@@ -930,7 +938,7 @@ export class ScheduleService {
             updatedAt: nextUpdatedAt(stored.updatedAt, this.now()),
           };
         });
-        this.scheduler?.touch();
+        this.rearm();
       } catch (error) {
         this.options.warn?.(`could not disable task ${id}: ${String(error)}`);
       }
