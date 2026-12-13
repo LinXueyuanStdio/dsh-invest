@@ -142,7 +142,7 @@ function dateOf(ms: number | undefined): string {
 /** 挂载面板。 */
 export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   const { body, host, locale } = deps;
-  const t = (zh: string, en: string): string => (locale === 'en' ? en : zh);
+  const copy = (zh: string, en: string): string => (locale === 'en' ? en : zh);
   ensureStyles();
 
   const panelState: PinePanelState = {
@@ -189,8 +189,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   const addButton = el('button', 'dsh-invest-pine-add', '+');
   addButton.type = 'button';
   addButton.dataset.pp = 'new';
-  addButton.title = t('新建脚本', 'New script');
-  addButton.setAttribute('aria-label', t('新建脚本', 'New script'));
+  addButton.title = copy('新建脚本', 'New script');
+  addButton.setAttribute('aria-label', copy('新建脚本', 'New script'));
   const spacer = el('span', 'dsh-invest-pine-spacer');
   const topRun = el('button', 'dsh-invest-pine-run');
   topRun.dataset.testid = 'pine-run-top';
@@ -203,7 +203,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   status.dataset.testid = 'pine-status';
   const resizer = el('button', 'dsh-invest-pine-resizer');
   resizer.type = 'button';
-  resizer.setAttribute('aria-label', t('调整运行面板高度', 'Resize run panel'));
+  resizer.setAttribute('aria-label', copy('调整运行面板高度', 'Resize run panel'));
   const drawer = el('div', 'dsh-invest-pine-drawer');
   drawer.dataset.testid = 'pine-drawer';
   root.append(editorHost, status, resizer, drawer);
@@ -221,8 +221,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   else headerSlot.append(tabsBar);
   const panelHandle = el('button', 'dsh-invest-pine-panel-resizer');
   panelHandle.type = 'button';
-  panelHandle.title = t('拖动调整面板高度', 'Drag to resize the panel');
-  panelHandle.setAttribute('aria-label', t('调整 Pine 面板高度', 'Resize the Pine panel'));
+  panelHandle.title = copy('拖动调整面板高度', 'Drag to resize the panel');
+  panelHandle.setAttribute('aria-label', copy('调整 Pine 面板高度', 'Resize the Pine panel'));
   const sizeObserver = typeof ResizeObserver === 'undefined'
     ? undefined
     : new ResizeObserver(() => {
@@ -401,7 +401,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       node.dataset.pp = 'tab';
       node.dataset.id = tab.id;
       node.classList.toggle('is-active', tab.id === activeId);
-      const label = declaredName(tab.source) ?? tab.title ?? t('未命名脚本', 'Untitled script');
+      const label = declaredName(tab.source) ?? tab.title ?? copy('未命名脚本', 'Untitled script');
       node.title = label;
       const icon = el('span', 'icon');
       icon.innerHTML = ICON.code;
@@ -413,7 +413,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       close.innerHTML = ICON.close;
       close.dataset.pp = 'close';
       close.dataset.id = tab.id;
-      close.setAttribute('aria-label', t('关闭标签', 'Close tab'));
+      close.setAttribute('aria-label', copy('关闭标签', 'Close tab'));
       node.append(close);
       tabScroll.append(node);
     }
@@ -424,14 +424,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
   function statusText(): string {
-    if (runPhase === 'preparing') return t('校验中', 'Checking');
-    if (runPhase === 'running') return t(`运行中 · ${runElapsed.toFixed(1)}s`, `Running · ${runElapsed.toFixed(1)}s`);
-    if (runPhase === 'applying') return t('应用中', 'Applying');
-    if (runPhase === 'committing') return t('记录中', 'Committing');
-    if (runPhase === 'done') return t('运行完成', 'Run complete');
-    if (runPhase === 'error') return t('运行失败', 'Run failed');
-    if (diagnostics.length > 0) return t('有错误', 'Has errors');
-    return t('就绪', 'Ready');
+    if (runPhase === 'preparing') return copy('校验中', 'Checking');
+    if (runPhase === 'running') return copy(`运行中 · ${runElapsed.toFixed(1)}s`, `Running · ${runElapsed.toFixed(1)}s`);
+    if (runPhase === 'applying') return copy('应用中', 'Applying');
+    if (runPhase === 'committing') return copy('记录中', 'Committing');
+    if (runPhase === 'done') return copy('运行完成', 'Run complete');
+    if (runPhase === 'error') return copy('运行失败', 'Run failed');
+    if (diagnostics.length > 0) return copy('有错误', 'Has errors');
+    return copy('就绪', 'Ready');
   }
 
   interface RunButtonState {
@@ -445,7 +445,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       || runPhase === 'committing' || runPhase === 'preparing';
     const disabled = running || editor.state.doc.toString().trim() === ''
       || diagnostics.length > 0 || !rangeOfTab(activeTab()).valid;
-    const html = `${running ? `<span class="dsh-invest-pine-spin">${ICON.spinner}</span>` : ICON.play}<span>${running ? t('运行中', 'Running') : t('运行', 'Run')}</span>`;
+    const html = `${running ? `<span class="dsh-invest-pine-spin">${ICON.spinner}</span>` : ICON.play}<span>${running ? copy('运行中', 'Running') : copy('运行', 'Run')}</span>`;
     return { running, disabled, html };
   }
 
@@ -463,13 +463,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const head = editor.state.selection.main.head;
     const line = editor.state.doc.lineAt(head);
     const column = head - line.from + 1;
-    const left = el('span', undefined, t(`行 ${line.number} · 列 ${column}`, `Ln ${line.number}, Col ${column}`));
+    const left = el('span', undefined, copy(`行 ${line.number} · 列 ${column}`, `Ln ${line.number}, Col ${column}`));
     const right = el('span', 'right');
     if (warnings.length > 0) {
-      right.append(el('span', 'warn', t(`警告 ${warnings.length}`, `Warnings ${warnings.length}`)));
+      right.append(el('span', 'warn', copy(`警告 ${warnings.length}`, `Warnings ${warnings.length}`)));
     }
     if (diagnostics.length > 0) {
-      right.append(el('span', 'bad', t(`错误 ${diagnostics.length}`, `Errors ${diagnostics.length}`)));
+      right.append(el('span', 'bad', copy(`错误 ${diagnostics.length}`, `Errors ${diagnostics.length}`)));
     } else if (warnings.length === 0) {
       right.append(el('span', 'ok', '✓'));
     }
@@ -504,7 +504,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     chevron.dataset.pp = 'toggle-drawer';
     chevron.innerHTML = panelState.drawer.open ? ICON.collapse : ICON.expand;
     chevron.setAttribute('aria-expanded', String(panelState.drawer.open));
-    chevron.setAttribute('aria-label', t('展开或收起运行面板', 'Toggle run panel'));
+    chevron.setAttribute('aria-label', copy('展开或收起运行面板', 'Toggle run panel'));
     head.append(chevron);
     const tabDefs: Array<{ id: 'run' | 'log' | 'error'; zh: string; en: string; icon: string; count?: number }> = [
       { id: 'run', zh: '运行', en: 'Run', icon: ICON.run },
@@ -519,7 +519,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       button.classList.toggle('is-active', panelState.drawer.tab === def.id);
       const icon = el('span', 'icon');
       icon.innerHTML = def.icon;
-      const label = el('span', 'label', t(def.zh, def.en));
+      const label = el('span', 'label', copy(def.zh, def.en));
       button.append(icon, label);
       if (def.count !== undefined && def.count > 0) {
         button.append(el('span', 'badge', String(def.count)));
@@ -555,13 +555,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const form = el('div', 'dsh-invest-pine-form');
     form.append(renderRange(currentTab));
     const formHead = el('div', 'dsh-invest-pine-form-head');
-    formHead.append(el('span', 't', t('输入参数', 'Inputs')));
-    formHead.append(el('span', 'n', t(`${schema.length} 项`, `${schema.length} ${schema.length === 1 ? 'field' : 'fields'}`)));
+    formHead.append(el('span', 't', copy('输入参数', 'Inputs')));
+    formHead.append(el('span', 'n', copy(`${schema.length} 项`, `${schema.length} ${schema.length === 1 ? 'field' : 'fields'}`)));
     form.append(formHead);
     if (schema.length === 0) {
       form.append(el('div', 'dsh-invest-pine-empty', runPhase === 'preparing'
-        ? t('正在读取输入参数…', 'Reading inputs…')
-        : t('这段脚本没有输入参数', 'This script has no inputs')));
+        ? copy('正在读取输入参数…', 'Reading inputs…')
+        : copy('这段脚本没有输入参数', 'This script has no inputs')));
     } else {
       const tab = currentTab;
       const values = tab?.inputs ?? {};
@@ -610,14 +610,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   function renderRange(tab: PineTab | undefined): HTMLElement {
     const section = el('div', 'dsh-invest-pine-range');
     const head = el('div', 'dsh-invest-pine-range-head');
-    head.append(el('span', 't', t('回测区间', 'Backtest range')));
+    head.append(el('span', 't', copy('回测区间', 'Backtest range')));
     const today = dayOf(Date.now());
     const presets: Array<{ id: string; label: string; days?: number }> = [
-      { id: '1m', label: t('1 月', '1M'), days: 30 },
-      { id: '3m', label: t('3 月', '3M'), days: 90 },
-      { id: '6m', label: t('6 月', '6M'), days: 180 },
-      { id: '1y', label: t('1 年', '1Y'), days: 365 },
-      { id: 'all', label: t('全部', 'All') },
+      { id: '1m', label: copy('1 月', '1M'), days: 30 },
+      { id: '3m', label: copy('3 月', '3M'), days: 90 },
+      { id: '6m', label: copy('6 月', '6M'), days: 180 },
+      { id: '1y', label: copy('1 年', '1Y'), days: 365 },
+      { id: 'all', label: copy('全部', 'All') },
     ];
     const chips = el('div', 'dsh-invest-pine-range-presets');
     const current = rangeOfTab(tab);
@@ -651,8 +651,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const fromInput = el('input', 'dsh-invest-pine-input');
     fromInput.type = 'date';
     fromInput.value = tab?.fromDay ?? '';
-    fromInput.title = t('开始日期', 'Start date');
-    fromInput.setAttribute('aria-label', t('开始日期', 'Start date'));
+    fromInput.title = copy('开始日期', 'Start date');
+    fromInput.setAttribute('aria-label', copy('开始日期', 'Start date'));
     fromInput.addEventListener('change', () => {
       const target = activeTab();
       if (target === undefined) return;
@@ -665,8 +665,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const toInput = el('input', 'dsh-invest-pine-input');
     toInput.type = 'date';
     toInput.value = tab?.toDay ?? '';
-    toInput.title = t('结束日期', 'End date');
-    toInput.setAttribute('aria-label', t('结束日期', 'End date'));
+    toInput.title = copy('结束日期', 'End date');
+    toInput.setAttribute('aria-label', copy('结束日期', 'End date'));
     toInput.addEventListener('change', () => {
       const target = activeTab();
       if (target === undefined) return;
@@ -680,7 +680,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     dates.append(fromInput, el('span', 'sep', '–'), toInput);
     section.append(head, chips, dates);
     if (!current.valid) {
-      section.append(el('div', 'dsh-invest-pine-range-error', t('开始日期不能晚于结束日期', 'Start date must be before end date')));
+      section.append(el('div', 'dsh-invest-pine-range-error', copy('开始日期不能晚于结束日期', 'Start date must be before end date')));
     }
     return section;
   }
@@ -697,7 +697,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       input.type = 'checkbox';
       input.checked = value === true;
       input.dataset.ppInput = field.key;
-      wrap.append(input, el('span', undefined, value === true ? t('开', 'On') : t('关', 'Off')));
+      wrap.append(input, el('span', undefined, value === true ? copy('开', 'On') : copy('关', 'Off')));
       input.addEventListener('change', () => {
         const tab = activeTab();
         if (tab === undefined) return;
@@ -774,11 +774,11 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       : tab?.studyId === undefined ? [] : indicatorRuns.filter((run) => run.studyId === tab.studyId))
       .map((run) => ({ kind: 'indicator' as const, at: run.at, run }));
     const rows = [...reportRows, ...indicatorRows].sort((left, right) => right.at - left.at).slice(0, 50);
-    head.append(el('span', 't', all ? t('全部回测', 'All backtests') : strategy ? t('回测结果', 'Backtests') : t('运行记录', 'Runs')));
+    head.append(el('span', 't', all ? copy('全部回测', 'All backtests') : strategy ? copy('回测结果', 'Backtests') : copy('运行记录', 'Runs')));
     head.append(el('span', 'n', String(rows.length)));
     const scope = el('div', 'dsh-invest-pine-history-scope');
     for (const [value, zh, en] of [['current', '当前', 'Current'], ['all', '全部', 'All']] as const) {
-      const button = el('button', 'dsh-invest-pine-history-scope-btn', t(zh, en));
+      const button = el('button', 'dsh-invest-pine-history-scope-btn', copy(zh, en));
       button.type = 'button';
       button.dataset.pp = 'history-scope';
       button.dataset.scope = value;
@@ -789,8 +789,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const body = el('div', 'dsh-invest-pine-history-list');
     if (rows.length === 0) {
       body.append(el('div', 'dsh-invest-pine-empty', all || strategy
-        ? t('还没有回测结果', 'No backtests yet')
-        : t('还没有运行记录', 'No runs yet')));
+        ? copy('还没有回测结果', 'No backtests yet')
+        : copy('还没有运行记录', 'No runs yet')));
     } else {
       for (const [index, row] of rows.entries()) {
         if (row.kind === 'indicator') {
@@ -839,7 +839,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const wrap = el('div', 'dsh-invest-pine-scroll');
     const list = el('div', 'dsh-invest-pine-log');
     if (logs.length === 0) {
-      list.append(el('div', 'dsh-invest-pine-empty', t('运行一次后会在这里看到日志', 'Logs appear after a run')));
+      list.append(el('div', 'dsh-invest-pine-empty', copy('运行一次后会在这里看到日志', 'Logs appear after a run')));
     } else {
       for (const entry of logs.slice().reverse()) {
         const row = el('div', `dsh-invest-pine-log-row${entry.level === 'error' ? ' is-error' : entry.level === 'warn' ? ' is-warn' : ''}`);
@@ -855,7 +855,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const wrap = el('div', 'dsh-invest-pine-scroll');
     const list = el('div', 'dsh-invest-pine-diag');
     if (diagnostics.length === 0 && warnings.length === 0 && runError === undefined) {
-      list.append(el('div', 'dsh-invest-pine-empty', t('没有诊断', 'No diagnostics')));
+      list.append(el('div', 'dsh-invest-pine-empty', copy('没有诊断', 'No diagnostics')));
     }
     for (const diagnostic of diagnostics) {
       const row = el('div', 'dsh-invest-pine-diag-row');
@@ -905,18 +905,18 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const back = el('button', 'dsh-invest-pine-back');
     back.type = 'button';
     back.dataset.pp = 'back';
-    back.innerHTML = `${ICON.back}<span>${t('返回', 'Back')}</span>`;
+    back.innerHTML = `${ICON.back}<span>${copy('返回', 'Back')}</span>`;
     const tab = activeTab();
     if (indicatorResult !== undefined) {
       top.append(back, el('span', 'dsh-invest-pine-result-title', indicatorResult.title));
-      top.append(el('span', 'dsh-invest-pine-result-meta', t(`${indicatorResult.plots.length} 条线 · ${indicatorResult.bars} 根`, `${indicatorResult.plots.length} plots · ${indicatorResult.bars} bars`)));
+      top.append(el('span', 'dsh-invest-pine-result-meta', copy(`${indicatorResult.plots.length} 条线 · ${indicatorResult.bars} 根`, `${indicatorResult.plots.length} plots · ${indicatorResult.bars} bars`)));
       const tabs = el('div', 'dsh-invest-pine-result-tabs');
       const selected = resultTab === 'settings' ? 'settings' : 'overview';
       for (const [id, zh, en] of [
         ['overview', '概览', 'Overview'],
         ['settings', '设置', 'Settings'],
       ] as const) {
-        const button = el('button', 'dsh-invest-pine-rtab', t(zh, en));
+        const button = el('button', 'dsh-invest-pine-rtab', copy(zh, en));
         button.type = 'button';
         button.dataset.pp = 'result-tab';
         button.dataset.tab = id;
@@ -932,7 +932,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const reportStudy = report?.studyId === undefined
       ? undefined
       : snapshotStudies.find((item) => item.id === report.studyId);
-    const title = reportStudy?.title ?? tab?.title ?? report?.name ?? t('回测结果', 'Backtest');
+    const title = reportStudy?.title ?? tab?.title ?? report?.name ?? copy('回测结果', 'Backtest');
     top.append(back, el('span', 'dsh-invest-pine-result-title', title));
     if (resultDetail !== undefined) {
       top.append(el('span', 'dsh-invest-pine-result-meta', `${resultDetail.mode} · ${resultDetail.trades.length} 笔`));
@@ -944,7 +944,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       ['trades', '成交', 'Trades'],
       ['settings', '设置', 'Settings'],
     ] as const) {
-      const button = el('button', 'dsh-invest-pine-rtab', t(zh, en));
+      const button = el('button', 'dsh-invest-pine-rtab', copy(zh, en));
       button.type = 'button';
       button.dataset.pp = 'result-tab';
       button.dataset.tab = id;
@@ -953,7 +953,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     }
     const scroll = el('div', 'dsh-invest-pine-result-scroll');
     if (resultLoading) {
-      scroll.append(el('div', 'dsh-invest-pine-loading', t('正在读取明细…', 'Loading details…')));
+      scroll.append(el('div', 'dsh-invest-pine-loading', copy('正在读取明细…', 'Loading details…')));
     } else if (resultError !== undefined) {
       scroll.append(el('div', 'dsh-invest-pine-error-text', resultError));
     } else if (resultDetail !== undefined) {
@@ -971,10 +971,10 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (run === undefined) return el('div');
     const grid = el('div', 'dsh-invest-pine-stats is-four');
     const items: Array<[string, string]> = [
-      [t('输出线', 'Plots'), String(run.plots.length)],
-      [t('标记', 'Markers'), String(run.markers)],
-      [t('K 线', 'Bars'), String(run.bars)],
-      [t('耗时', 'Elapsed'), `${run.ms} ms`],
+      [copy('输出线', 'Plots'), String(run.plots.length)],
+      [copy('标记', 'Markers'), String(run.markers)],
+      [copy('K 线', 'Bars'), String(run.bars)],
+      [copy('耗时', 'Elapsed'), `${run.ms} ms`],
     ];
     for (const [key, value] of items) {
       const cell = el('div', 'dsh-invest-pine-stat');
@@ -992,8 +992,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     wrap.append(indicatorStatsHtml());
     const card = el('div', 'dsh-invest-pine-card');
     const head = el('div', 'dsh-invest-pine-card-head');
-    head.append(el('span', 't', t('输出线', 'Output plots')));
-    head.append(el('span', 's', t(`${run.bars} 根`, `${run.bars} bars`)));
+    head.append(el('span', 't', copy('输出线', 'Output plots')));
+    head.append(el('span', 's', copy(`${run.bars} 根`, `${run.bars} bars`)));
     const legend = el('div', 'dsh-invest-pine-settings');
     for (const plot of run.plots) {
       const row = el('div', 'row');
@@ -1006,7 +1006,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       dot.style.marginRight = '5px';
       dot.style.background = plot.color ?? 'var(--dsh-pine-accent)';
       key.append(dot, document.createTextNode(plot.title));
-      row.append(key, el('span', 'v', t(`${plot.values.filter((value) => value !== null).length} 点`, `${plot.values.filter((value) => value !== null).length} pts`)));
+      row.append(key, el('span', 'v', copy(`${plot.values.filter((value) => value !== null).length} 点`, `${plot.values.filter((value) => value !== null).length} pts`)));
       legend.append(row);
     }
     card.append(head, legend);
@@ -1014,7 +1014,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (run.warnings.length > 0) {
       const warn = el('div', 'dsh-invest-pine-card');
       const warnHead = el('div', 'dsh-invest-pine-card-head');
-      warnHead.append(el('span', 't', t('告警', 'Warnings')));
+      warnHead.append(el('span', 't', copy('告警', 'Warnings')));
       warnHead.append(el('span', 's', String(run.warnings.length)));
       const list = el('div', 'dsh-invest-pine-settings');
       for (const warning of run.warnings) {
@@ -1025,7 +1025,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       warn.append(warnHead, list);
       wrap.append(warn);
     }
-    wrap.append(el('div', 'dsh-invest-pine-loading', t('指标脚本没有回测账本；运行摘要保留在运行记录里。', 'Indicator scripts have no backtest ledger; the run summary stays in Runs.')));
+    wrap.append(el('div', 'dsh-invest-pine-loading', copy('指标脚本没有回测账本；运行摘要保留在运行记录里。', 'Indicator scripts have no backtest ledger; the run summary stays in Runs.')));
     return wrap;
   }
 
@@ -1035,13 +1035,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (run === undefined) return wrap;
     const card = el('div', 'dsh-invest-pine-card');
     const head = el('div', 'dsh-invest-pine-card-head');
-    head.append(el('span', 't', t('运行设置', 'Run settings')));
+    head.append(el('span', 't', copy('运行设置', 'Run settings')));
     const body = el('div', 'dsh-invest-pine-settings');
     for (const [key, value] of [
-      [t('脚本', 'Script'), run.title],
-      [t('周期', 'Timeframe'), run.timeframe],
-      [t('K 线', 'Bars'), String(run.bars)],
-      [t('耗时', 'Elapsed'), `${run.ms} ms`],
+      [copy('脚本', 'Script'), run.title],
+      [copy('周期', 'Timeframe'), run.timeframe],
+      [copy('K 线', 'Bars'), String(run.bars)],
+      [copy('耗时', 'Elapsed'), `${run.ms} ms`],
     ] as Array<[string, string]>) {
       const row = el('div', 'row');
       row.append(el('span', 'k', key), el('span', 'v', value));
@@ -1051,7 +1051,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     wrap.append(card);
     const inputCard = el('div', 'dsh-invest-pine-card');
     const inputHead = el('div', 'dsh-invest-pine-card-head');
-    inputHead.append(el('span', 't', t('输入快照', 'Input snapshot')));
+    inputHead.append(el('span', 't', copy('输入快照', 'Input snapshot')));
     const inputBody = el('div', 'dsh-invest-pine-settings');
     for (const [key, value] of Object.entries(run.inputs)) {
       const row = el('div', 'row');
@@ -1068,14 +1068,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const grid = el('div', 'dsh-invest-pine-stats');
     const sortino = detail.metrics['sortino'];
     const items: Array<[string, string, string]> = [
-      [t('净收益', 'Net profit'), money(stats.netProfit), stats.netProfit >= 0 ? 'up' : 'down'],
-      [t('收益率', 'Return'), pct(stats.returnPct), stats.returnPct >= 0 ? 'up' : 'down'],
-      [t('最大回撤', 'Max DD'), `${stats.maxDrawdownPct.toFixed(2)}%`, 'down'],
-      [t('夏普', 'Sharpe'), stats.sharpe.toFixed(2), ''],
-      [t('索提诺', 'Sortino'), typeof sortino === 'number' && Number.isFinite(sortino) ? sortino.toFixed(2) : '—', ''],
-      [t('盈亏比', 'Profit factor'), Number.isFinite(stats.profitFactor) ? stats.profitFactor.toFixed(2) : '∞', ''],
-      [t('胜率', 'Win rate'), `${stats.winRate.toFixed(1)}%`, ''],
-      [t('交易', 'Trades'), String(stats.trades), ''],
+      [copy('净收益', 'Net profit'), money(stats.netProfit), stats.netProfit >= 0 ? 'up' : 'down'],
+      [copy('收益率', 'Return'), pct(stats.returnPct), stats.returnPct >= 0 ? 'up' : 'down'],
+      [copy('最大回撤', 'Max DD'), `${stats.maxDrawdownPct.toFixed(2)}%`, 'down'],
+      [copy('夏普', 'Sharpe'), stats.sharpe.toFixed(2), ''],
+      [copy('索提诺', 'Sortino'), typeof sortino === 'number' && Number.isFinite(sortino) ? sortino.toFixed(2) : '—', ''],
+      [copy('盈亏比', 'Profit factor'), Number.isFinite(stats.profitFactor) ? stats.profitFactor.toFixed(2) : '∞', ''],
+      [copy('胜率', 'Win rate'), `${stats.winRate.toFixed(1)}%`, ''],
+      [copy('交易', 'Trades'), String(stats.trades), ''],
     ];
     for (const [key, value, cls] of items) {
       const cell = el('div', 'dsh-invest-pine-stat');
@@ -1111,14 +1111,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     wrap.append(statsHtml(detail));
     const equity = el('div', 'dsh-invest-pine-card');
     const equityHead = el('div', 'dsh-invest-pine-card-head');
-    equityHead.append(el('span', 't', t('净值曲线', 'Equity')));
+    equityHead.append(el('span', 't', copy('净值曲线', 'Equity')));
     equityHead.append(el('span', 's', money(detail.equity.at(-1)?.value ?? 0)));
     equity.innerHTML = chartOf(detail.equity, 112, 'area');
     equity.prepend(equityHead);
     wrap.append(equity);
     const dd = el('div', 'dsh-invest-pine-card');
     const ddHead = el('div', 'dsh-invest-pine-card-head');
-    ddHead.append(el('span', 't', t('回撤', 'Drawdown')));
+    ddHead.append(el('span', 't', copy('回撤', 'Drawdown')));
     ddHead.append(el('span', 's', `${statsOf(detail).maxDrawdownPct.toFixed(2)}%`));
     dd.innerHTML = chartOf(drawdownSeries(detail), 72, 'dd');
     dd.prepend(ddHead);
@@ -1127,7 +1127,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (months.length > 0) {
       const card = el('div', 'dsh-invest-pine-card');
       const head = el('div', 'dsh-invest-pine-card-head');
-      head.append(el('span', 't', t('月度收益', 'Monthly')));
+      head.append(el('span', 't', copy('月度收益', 'Monthly')));
       head.append(el('span', 's', String(months.length)));
       const heat = el('div', 'dsh-invest-pine-heatmap');
       const maxAbs = Math.max(...months.map((month) => Math.abs(month.value)), 1);
@@ -1147,13 +1147,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const ls = longShortOf(detail);
     const lsCard = el('div', 'dsh-invest-pine-card');
     const lsHead = el('div', 'dsh-invest-pine-card-head');
-    lsHead.append(el('span', 't', t('多空分析', 'Long / short')));
+    lsHead.append(el('span', 't', copy('多空分析', 'Long / short')));
     lsHead.append(el('span', 's', `${ls.long} / ${ls.short}`));
     const lsBody = el('div', 'dsh-invest-pine-settings');
     const longRow = el('div', 'row');
-    longRow.append(el('span', 'k', t('多', 'Long')), el('span', 'v', `${ls.long} 笔 · ${ls.long === 0 ? 0 : ((ls.longWins / ls.long) * 100).toFixed(0)}%`));
+    longRow.append(el('span', 'k', copy('多', 'Long')), el('span', 'v', `${ls.long} 笔 · ${ls.long === 0 ? 0 : ((ls.longWins / ls.long) * 100).toFixed(0)}%`));
     const shortRow = el('div', 'row');
-    shortRow.append(el('span', 'k', t('空', 'Short')), el('span', 'v', `${ls.short} 笔 · ${ls.short === 0 ? 0 : ((ls.shortWins / ls.short) * 100).toFixed(0)}%`));
+    shortRow.append(el('span', 'k', copy('空', 'Short')), el('span', 'v', `${ls.short} 笔 · ${ls.short === 0 ? 0 : ((ls.shortWins / ls.short) * 100).toFixed(0)}%`));
     lsBody.append(longRow, shortRow);
     lsCard.append(lsHead, lsBody);
     wrap.append(lsCard);
@@ -1161,7 +1161,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (buckets.length > 0) {
       const card = el('div', 'dsh-invest-pine-card');
       const head = el('div', 'dsh-invest-pine-card-head');
-      head.append(el('span', 't', t('单笔盈亏分布', 'P&L distribution')));
+      head.append(el('span', 't', copy('单笔盈亏分布', 'P&L distribution')));
       head.append(el('span', 's', `${detail.trades.length} 笔`));
       const bars = el('div', 'dsh-invest-pine-bars');
       const max = Math.max(...buckets.map((bucket) => bucket.count), 1);
@@ -1180,7 +1180,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (bw.best.length > 0) {
       const card = el('div', 'dsh-invest-pine-card');
       const head = el('div', 'dsh-invest-pine-card-head');
-      head.append(el('span', 't', t('最佳 / 最差交易', 'Best / worst')));
+      head.append(el('span', 't', copy('最佳 / 最差交易', 'Best / worst')));
       const list = el('div', 'dsh-invest-pine-settings');
       for (const row of [...bw.best, ...bw.worst]) {
         const item = el('div', 'row');
@@ -1200,14 +1200,14 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     wrap.append(statsHtml(detail));
     const equity = el('div', 'dsh-invest-pine-card');
     const head = el('div', 'dsh-invest-pine-card-head');
-    head.append(el('span', 't', t('净值曲线', 'Equity')));
+    head.append(el('span', 't', copy('净值曲线', 'Equity')));
     head.append(el('span', 's', money(detail.equity.at(-1)?.value ?? 0)));
     equity.innerHTML = chartOf(detail.equity, 170, 'area');
     equity.prepend(head);
     wrap.append(equity);
     const dd = el('div', 'dsh-invest-pine-card');
     const ddHead = el('div', 'dsh-invest-pine-card-head');
-    ddHead.append(el('span', 't', t('回撤', 'Drawdown')));
+    ddHead.append(el('span', 't', copy('回撤', 'Drawdown')));
     dd.innerHTML = chartOf(drawdownSeries(detail), 72, 'dd');
     dd.prepend(ddHead);
     wrap.append(dd);
@@ -1215,11 +1215,11 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (months.length > 0) {
       const card = el('div', 'dsh-invest-pine-card');
       const mHead = el('div', 'dsh-invest-pine-card-head');
-      mHead.append(el('span', 't', t('月度收益明细', 'Monthly detail')));
+      mHead.append(el('span', 't', copy('月度收益明细', 'Monthly detail')));
       const table = el('table', 'dsh-invest-pine-trade');
       const thead = el('thead');
       const tr = el('tr');
-      for (const label of [t('月份', 'Month'), t('收益', 'Return')]) tr.append(el('th', undefined, label));
+      for (const label of [copy('月份', 'Month'), copy('收益', 'Return')]) tr.append(el('th', undefined, label));
       thead.append(tr);
       const tbody = el('tbody');
       for (const month of months) {
@@ -1240,7 +1240,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const table = el('table', 'dsh-invest-pine-trade');
     const thead = el('thead');
     const header = el('tr');
-    for (const label of ['#', t('方向', 'Side'), t('进场', 'Entry'), t('出场', 'Exit'), t('数量', 'Qty'), t('盈亏', 'P&L'), t('持仓', 'Hold')]) {
+    for (const label of ['#', copy('方向', 'Side'), copy('进场', 'Entry'), copy('出场', 'Exit'), copy('数量', 'Qty'), copy('盈亏', 'P&L'), copy('持仓', 'Hold')]) {
       header.append(el('th', undefined, label));
     }
     thead.append(header);
@@ -1248,7 +1248,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     for (const row of rows) {
       const tr = el('tr');
       tr.append(el('td', undefined, String(row.index)));
-      tr.append(el('td', undefined, row.side === 'long' ? t('多', 'Long') : t('空', 'Short')));
+      tr.append(el('td', undefined, row.side === 'long' ? copy('多', 'Long') : copy('空', 'Short')));
       tr.append(el('td', undefined, dateOf(row.entryTime).slice(0, 10)));
       tr.append(el('td', undefined, dateOf(row.exitTime).slice(0, 10)));
       tr.append(el('td', undefined, String(row.qty)));
@@ -1265,7 +1265,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const wrap = el('div');
     const card = el('div', 'dsh-invest-pine-card');
     const head = el('div', 'dsh-invest-pine-card-head');
-    head.append(el('span', 't', t('成交明细', 'Trades')));
+    head.append(el('span', 't', copy('成交明细', 'Trades')));
     head.append(el('span', 's', String(detail.trades.length)));
     card.append(head, tradeTable(tradeRows(detail)));
     wrap.append(card);
@@ -1276,16 +1276,16 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const wrap = el('div');
     const card = el('div', 'dsh-invest-pine-card');
     const head = el('div', 'dsh-invest-pine-card-head');
-    head.append(el('span', 't', t('运行设置', 'Run settings')));
+    head.append(el('span', 't', copy('运行设置', 'Run settings')));
     const body = el('div', 'dsh-invest-pine-settings');
     const rows: Array<[string, string]> = [
-      [t('脚本', 'Script'), activeTab()?.title ?? '—'],
-      [t('模式', 'Mode'), detail.mode],
-      [t('初始资金', 'Initial cash'), money(detail.initialCash)],
-      [t('区间', 'Range'), `${dateOf(detail.from)} — ${dateOf(detail.to)}`],
-      [t('成交', 'Trades'), String(detail.trades.length)],
-      [t('引擎', 'Engine'), 'pinets 0.13'],
-      [t('平均持仓', 'Avg hold'), `${statsOf(detail).avgHoldingDays.toFixed(1)} d`],
+      [copy('脚本', 'Script'), activeTab()?.title ?? '—'],
+      [copy('模式', 'Mode'), detail.mode],
+      [copy('初始资金', 'Initial cash'), money(detail.initialCash)],
+      [copy('区间', 'Range'), `${dateOf(detail.from)} — ${dateOf(detail.to)}`],
+      [copy('成交', 'Trades'), String(detail.trades.length)],
+      [copy('引擎', 'Engine'), 'pinets 0.13'],
+      [copy('平均持仓', 'Avg hold'), `${statsOf(detail).avgHoldingDays.toFixed(1)} d`],
     ];
     for (const [key, value] of rows) {
       const row = el('div', 'row');
@@ -1297,7 +1297,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     if (detail.inputs !== undefined) {
       const inputCard = el('div', 'dsh-invest-pine-card');
       const inputHead = el('div', 'dsh-invest-pine-card-head');
-      inputHead.append(el('span', 't', t('输入快照', 'Input snapshot')));
+      inputHead.append(el('span', 't', copy('输入快照', 'Input snapshot')));
       const inputBody = el('div', 'dsh-invest-pine-settings');
       for (const [key, value] of Object.entries(detail.inputs)) {
         const row = el('div', 'row');
@@ -1350,7 +1350,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     runPhase = 'running';
     runStarted = performance.now();
     runElapsed = 0;
-    appendLog('info', t('引擎', 'Engine'), t('开始运行', 'Run started'));
+    appendLog('info', copy('引擎', 'Engine'), copy('开始运行', 'Run started'));
     renderAll();
     runTimer = setInterval(() => {
       runElapsed = (performance.now() - runStarted) / 1000;
@@ -1364,7 +1364,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
           message: warning.message,
           ...(warning.line === undefined ? {} : { line: warning.line }),
         }));
-        for (const warning of analysis.warnings) appendLog('warn', t('脚本', 'Script'), warning.message);
+        for (const warning of analysis.warnings) appendLog('warn', copy('脚本', 'Script'), warning.message);
         runPhase = 'applying';
         renderStatus();
         await host.applyStudy({
@@ -1387,7 +1387,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         snapshotStudies = applied.studies;
         runPhase = 'done';
         lastRunSource = source;
-        appendLog('info', t('引擎', 'Engine'), t('指标已应用到图表', 'Indicator applied to chart'));
+        appendLog('info', copy('引擎', 'Engine'), copy('指标已应用到图表', 'Indicator applied to chart'));
         scheduleSave();
         renderAll();
         return;
@@ -1405,7 +1405,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
           message: warning.message,
           ...(warning.line === undefined ? {} : { line: warning.line }),
         }));
-        for (const warning of result.warnings) appendLog('warn', t('脚本', 'Script'), warning.message);
+        for (const warning of result.warnings) appendLog('warn', copy('脚本', 'Script'), warning.message);
       }
       runPhase = 'applying';
       renderStatus();
@@ -1432,13 +1432,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       reports = [...fresh.reports];
       runPhase = 'done';
       lastRunSource = source;
-      appendLog('info', t('引擎', 'Engine'), t(`完成 · ${result.metrics['trades'] ?? 0} 笔成交`, `Done · ${result.metrics['trades'] ?? 0} trades`));
+      appendLog('info', copy('引擎', 'Engine'), copy(`完成 · ${result.metrics['trades'] ?? 0} 笔成交`, `Done · ${result.metrics['trades'] ?? 0} trades`));
       scheduleSave();
       renderAll();
     } catch (error) {
       runPhase = 'error';
       runError = error instanceof Error ? error.message : String(error);
-      appendLog('error', t('引擎', 'Engine'), runError);
+      appendLog('error', copy('引擎', 'Engine'), runError);
       panelState.drawer.tab = 'error';
       panelState.drawer.open = true;
       renderAll();
@@ -1568,21 +1568,21 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       pendingCloseId = undefined;
       return;
     }
-    const name = declaredName(tab.source) ?? tab.title ?? t('未命名脚本', 'Untitled script');
+    const name = declaredName(tab.source) ?? tab.title ?? copy('未命名脚本', 'Untitled script');
     const overlay = el('div', 'dsh-invest-pine-confirm');
     overlay.dataset.testid = 'pine-close-confirm';
     const card = el('div', 'dsh-invest-pine-confirm-card');
-    card.append(el('h3', 'dsh-invest-pine-confirm-title', t('关闭脚本标签？', 'Close script tab?')));
-    card.append(el('p', 'dsh-invest-pine-confirm-text', t(
+    card.append(el('h3', 'dsh-invest-pine-confirm-title', copy('关闭脚本标签？', 'Close script tab?')));
+    card.append(el('p', 'dsh-invest-pine-confirm-text', copy(
       `“${name}”有未保存的修改，关闭后不会保留。`,
       `"${name}" has unsaved changes that will be lost.`,
     )));
     const actions = el('div', 'dsh-invest-pine-confirm-actions');
-    const cancel = el('button', 'dsh-invest-pine-confirm-btn', t('取消', 'Cancel'));
+    const cancel = el('button', 'dsh-invest-pine-confirm-btn', copy('取消', 'Cancel'));
     cancel.type = 'button';
     cancel.dataset.pp = 'close-cancel';
     cancel.dataset.testid = 'pine-close-cancel';
-    const confirm = el('button', 'dsh-invest-pine-confirm-btn is-danger', t('关闭标签', 'Close tab'));
+    const confirm = el('button', 'dsh-invest-pine-confirm-btn is-danger', copy('关闭标签', 'Close tab'));
     confirm.type = 'button';
     confirm.dataset.pp = 'close-confirm';
     confirm.dataset.testid = 'pine-close-confirm-ok';
@@ -1602,7 +1602,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     const activeRun = runPhase === 'preparing' || runPhase === 'running'
       || runPhase === 'applying' || runPhase === 'committing';
     if (activeId === id && activeRun) {
-      setCloseNotice(t('运行中，暂时不能关闭', 'Cannot close while running'));
+      setCloseNotice(copy('运行中，暂时不能关闭', 'Cannot close while running'));
       return;
     }
     const dirty = tab.studyId !== undefined
