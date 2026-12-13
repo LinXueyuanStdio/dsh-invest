@@ -1433,6 +1433,27 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
   });
 
   /*
+   * Vela 的 topbar 动作没有 pressed 态（`active` 只对 sidebar 生效），而面板组
+   * 里那颗自带按下态的按钮被样式表藏掉了。这里把面板的开合状态写回左侧入口，
+   * 免得用户点了关闭按钮之后入口还亮着。
+   */
+  registerWidgetAttachment({
+    id: 'dsh-invest.detail-toggle',
+    mount(ctx) {
+      const sync = (): void => {
+        const button = ctx.host.querySelector<HTMLElement>('[data-action-id="dsh-invest.detail"]');
+        if (button === null) return;
+        const open = ctx.panels.openId() === VELA_PANELS.detail;
+        button.dataset['active'] = open ? '1' : '';
+        button.setAttribute('aria-pressed', open ? 'true' : 'false');
+      };
+      const off = ctx.panels.onDidChange(sync);
+      sync();
+      return off;
+    },
+  });
+
+  /*
    * 「自选」侧栏面板走 `ctx.invest.chart` 的新接缝（核心也是它的消费者）。
    *
    * 内容仍由 watchlist 子插件通过 `invest.watchlist.panelView()` 提供；插件缺席时

@@ -1,7 +1,8 @@
 /**
  * 用户故事：窄档顶栏把次要按钮收进「面板」菜单。
  *
- * 轨迹：打开图表 → 全屏（宽档：面板开关都在顶栏）→ 收到 900（面板开关收进带
+ * 轨迹：打开图表 → 全屏（宽档：面板开关都在顶栏，「标的详情」在指标右边）→
+ * 点详情开/关面板 → 收到 900（面板开关收进带
  * 面板图标与「面板」文字的入口，菜单顺序固定）→ 打开菜单点「交易」→ 面板从底部
  * 抽屉打开 → 收到 660（截图 / 画线工具 / 回放 / 布局也收进去）→ 点「布局」打开
  * 布局弹层 → 回到 1440（按钮全部回来）。
@@ -70,6 +71,34 @@ test.describe('US 图表顶栏窄档折叠', () => {
     expect(wide.panelsVisible).toBe(true);
     expect(wide.moreVisible).toBe(false);
     expect(wide.overflow).toEqual([]);
+
+    // 详情在指标右边、undo 左边；回放还在指标左边（没动）。
+    const topbar = page.locator('.vela-widget-topbar').first();
+    const detailAction = topbar.locator('[data-action-id="dsh-invest.detail"]');
+    // 贡献 id 进 DOM 时冒号被派生成 `--`（见 shared/chart-contributions/ids.ts）。
+    const indicatorsAction = topbar.locator('[data-action-id="dsh-invest-indicator--picker"]');
+    const replayAction = topbar.locator('[data-action-id="dsh-invest.replay"]');
+    await expect(detailAction).toBeVisible();
+    await expect(indicatorsAction).toBeVisible();
+    await expect(replayAction).toBeVisible();
+    const detailBox = await detailAction.boundingBox();
+    const indicatorsBox = await indicatorsAction.boundingBox();
+    const replayBox = await replayAction.boundingBox();
+    expect(indicatorsBox!.x + indicatorsBox!.width).toBeLessThanOrEqual(detailBox!.x + 1);
+    expect(replayBox!.x).toBeLessThan(indicatorsBox!.x);
+    // 右侧面板组里不再有重复的详情开关。
+    await expect(page.locator('.vela-widget-panels .vela-widget-panel-dsh-invest-stock-detail')).toBeHidden();
+
+    // 点左侧入口开/关详情面板，按钮的按下态跟着面板走。
+    await detailAction.click();
+    const detailPanel = page.locator('.dsh-invest-chart-canvas .vela-panel.vela-panel-dsh-invest-stock-detail');
+    await expect(detailPanel).toBeVisible({ timeout: 15_000 });
+    await expect(detailAction).toHaveAttribute('data-active', '1');
+    await page.screenshot({ path: testInfo.outputPath('topbar-detail-right-of-indicators.png'), clip: { x: 0, y: 0, width: 1200, height: 120 } });
+    await detailAction.click();
+    await expect(detailPanel).toBeHidden({ timeout: 15_000 });
+    await expect(detailAction).toHaveAttribute('data-active', '');
+
     await page.screenshot({ path: testInfo.outputPath('topbar-wide.png'), clip: { x: 0, y: 0, width: 1200, height: 120 } });
 
     // 窄档第一级：面板开关收进「面板」菜单，按钮显示面板图标 + 文字，不再越过画布右边界。

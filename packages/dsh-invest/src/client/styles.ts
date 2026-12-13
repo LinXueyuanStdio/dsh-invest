@@ -5070,6 +5070,21 @@ const CSS = `
 }
 
 /*
+ * 「标的详情」的入口在顶栏左侧、指标按钮右边（见 extensions.ts 的
+ * dsh-invest.detail）。面板组里 Vela 自动生成的那颗是同一个面板的第二个入口，
+ * 藏掉；面板本身仍注册，窄档「面板」菜单里照旧列它。
+ */
+.dsh-invest-chart-canvas .vela-widget-topbar .vela-widget-panels .vela-widget-panel-dsh-invest-stock-detail {
+  display: none;
+}
+
+/* topbar 动作没有 pressed 态（active 只对 sidebar 生效），按下态由 attachment 写。 */
+.dsh-invest-chart-canvas .vela-widget-topbar [data-action-id='dsh-invest.detail'][data-active='1'] {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+/*
  * 窄档顶栏:面板开关 → 截图/画线工具 → 回放/布局/提醒,依次收进「面板」菜单。
  * 阈值和 extensions.ts 的 MORE_MENU_EXTRAS_AT / MORE_MENU_PRIMARY_AT 一一对应;
  * 「面板」按钮只在开始接管时出现,宽档藏起来。
