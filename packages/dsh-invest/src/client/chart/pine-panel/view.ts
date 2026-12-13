@@ -441,13 +441,29 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     return t('就绪', 'Ready');
   }
 
-  function runButtonState(): { running: boolean; disabled: boolean; html: string } {
+  interface RunButtonState {
+    running: boolean;
+    disabled: boolean;
+    html: string;
+  }
+
+  function runButtonState(): RunButtonState {
     const running = runPhase === 'running' || runPhase === 'applying'
       || runPhase === 'committing' || runPhase === 'preparing';
     const disabled = running || editor.state.doc.toString().trim() === ''
       || diagnostics.length > 0 || !rangeOfTab(activeTab()).valid;
     const html = `${running ? `<span class="dsh-invest-pine-spin">${ICON.spinner}</span>` : ICON.play}<span>${running ? t('运行中', 'Running') : t('运行', 'Run')}</span>`;
     return { running, disabled, html };
+  }
+
+  function paintRunButton(button: HTMLButtonElement | null, state: RunButtonState): void {
+    if (button === null) return;
+    const mode = state.running ? 'running' : 'idle';
+    if (button.dataset.runMode !== mode) {
+      button.dataset.runMode = mode;
+      button.innerHTML = state.html;
+    }
+    button.disabled = state.disabled;
   }
 
   function renderStatus(): void {
@@ -473,13 +489,8 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     right.append(text);
     status.replaceChildren(left, right);
     const state = runButtonState();
-    topRun.disabled = state.disabled;
-    topRun.innerHTML = state.html;
-    const bottom = drawer.querySelector<HTMLButtonElement>('[data-testid="pine-run"]');
-    if (bottom !== null) {
-      bottom.disabled = state.disabled;
-      bottom.innerHTML = state.html;
-    }
+    paintRunButton(topRun, state);
+    paintRunButton(drawer.querySelector<HTMLButtonElement>('[data-testid="pine-run"]'), state);
   }
 
   function renderAll(): void {
@@ -596,8 +607,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     button.dataset.pp = 'run';
     button.dataset.testid = 'pine-run';
     const state = runButtonState();
-    button.disabled = state.disabled;
-    button.innerHTML = state.html;
+    paintRunButton(button, state);
     action.append(button);
     const history = renderHistory();
     wrap.append(form, action, history);
@@ -1364,7 +1374,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         }));
         for (const warning of analysis.warnings) appendLog('warn', t('脚本', 'Script'), warning.message);
         runPhase = 'applying';
-        renderAll();
+        renderStatus();
         await host.applyStudy({
           id: studyId,
           language: 'pine',
@@ -1407,7 +1417,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         for (const warning of result.warnings) appendLog('warn', t('脚本', 'Script'), warning.message);
       }
       runPhase = 'applying';
-      renderAll();
+      renderStatus();
       await host.applyStudy({
         id: studyId,
         language: 'pine',
@@ -1422,7 +1432,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       snapshotStudies = applied.studies;
       scheduleSave();
       runPhase = 'committing';
-      renderAll();
+      renderStatus();
       await host.commitRun(result.name);
       tab.studyId = studyId;
       tab.updatedAt = Date.now();

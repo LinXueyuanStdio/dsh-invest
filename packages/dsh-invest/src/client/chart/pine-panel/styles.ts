@@ -159,7 +159,7 @@ export const PINE_PANEL_CSS = `
 .dsh-invest-pine-run:hover { background: #1e53e5; }
 .dsh-invest-pine-run:disabled { opacity: .45; cursor: not-allowed; }
 .dsh-invest-pine-run svg { width: 12px; height: 12px; }
-.dsh-invest-pine-spin { animation: dsh-pine-spin .8s linear infinite; }
+.dsh-invest-pine-spin { display: inline-flex; align-items: center; justify-content: center; animation: dsh-pine-spin .8s linear infinite; }
 @keyframes dsh-pine-spin { to { transform: rotate(360deg); } }
 .dsh-invest-pine-editor {
   flex: 1 1 auto;
