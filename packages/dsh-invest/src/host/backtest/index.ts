@@ -39,6 +39,11 @@ import type {
 import { describeError } from '../../shared/errors.ts';
 import type { CommitResult, DocumentStore, LoadResult } from '../document/index.ts';
 import type { IndicatorEngineRegistry } from '../../shared/indicator/registry.ts';
+import {
+  createBacktestStore,
+  type BacktestRunFilter,
+  type BacktestRunRecord,
+} from './store.ts';
 
 /** 工作区里回测的根目录名(`<root>/backtest/<name>/`)。 */
 const BACKTEST_DIR = 'backtest';
@@ -200,6 +205,8 @@ export interface BacktestDeps {
   ) => Promise<{ slug: string; store: DocumentStore } | undefined>;
   /** 报告里的运行时刻;缺省 `Date.now`(测试注入固定值)。 */
   readonly now?: () => number;
+  /** 索引数据库的诊断出口。 */
+  readonly warn?: (message: string) => void;
 }
 
 /** 回测执行体。 */
@@ -214,6 +221,8 @@ export interface Backtest {
   stage(args: unknown): Promise<StagedBacktest>;
   /** 把已暂存结果追加成图文档里的报告;同名报告已存在时直接返回它。 */
   commit(args: BacktestCommitArgs): Promise<BacktestCommitResult>;
+  /** 最近的运行索引;`chart` 省略 = 这个存储根下的全部。 */
+  list(filter?: BacktestRunFilter): readonly BacktestRunRecord[];
 }
 
 /** 造一条带失败码的错误:broker 的 `runHost` 会把 `code` 原样保留。 */
@@ -667,9 +676,9 @@ function simulate(
   return { equity, trades };
 }
 
-/** 最大回撤(正百分比;净值单调上行时为 0)。 */
-function maxDrawdown(equity: readonly BacktestEquityPoint[]): number {
-  let peak = equity[0]!.value;
+/** 最大回撤(正百分比;净值单调上行时为 0)。峰值至少从初始资金起算。 */
+function maxDrawdown(equity: readonly BacktestEquityPoint[], cash: number): number {
+  let peak = Math.max(equity[0]!.value, cash);
   let worst = 0;
   for (const point of equity) {
     if (point.value > peak) peak = point.value;
@@ -732,12 +741,17 @@ function computeMetrics(
   equity: readonly BacktestEquityPoint[],
   trades: readonly BacktestTrade[],
   cash: number,
+  pathMaxDrawdownPct?: number,
 ): BacktestMetrics {
   const finalEquity = equity[equity.length - 1]!.value;
   return {
     finalEquity,
     totalReturnPct: round((finalEquity / cash - 1) * 100),
-    maxDrawdownPct: round(maxDrawdown(equity)),
+    maxDrawdownPct: round(
+      pathMaxDrawdownPct !== undefined && Number.isFinite(pathMaxDrawdownPct) && pathMaxDrawdownPct >= 0
+        ? pathMaxDrawdownPct
+        : maxDrawdown(equity, cash),
+    ),
     sharpe: round(sharpeOf(equity)),
     sortino: round(sortinoOf(equity)),
     trades: trades.length,
@@ -838,7 +852,7 @@ function settleStrategy(
     initialCash: strategy.initialCapital,
     equity,
     trades,
-    metrics: computeMetrics(equity, trades, strategy.initialCapital),
+    metrics: computeMetrics(equity, trades, strategy.initialCapital, strategy.maxDrawdownPct),
   };
 }
 
@@ -1021,6 +1035,11 @@ async function appendReport(store: DocumentStore, report: Report): Promise<Appen
  * @returns 回测。
  */
 export function createBacktest(deps: BacktestDeps): Backtest {
+  const store = createBacktestStore({
+    file: join(deps.root, 'backtest.sqlite'),
+    runsDir: join(deps.root, BACKTEST_DIR),
+    ...(deps.warn === undefined ? {} : { warn: deps.warn }),
+  });
   const stageWithTarget = async (raw: unknown): Promise<{
     readonly staged: StagedBacktest;
     readonly target: { slug: string; store: DocumentStore } | undefined;
@@ -1087,6 +1106,20 @@ export function createBacktest(deps: BacktestDeps): Backtest {
       trades,
       ...(spec.studyId === undefined ? {} : { studyId: spec.studyId }),
     });
+    store.record({
+      name: args.name,
+      ...(target === undefined ? {} : { chart: target.slug }),
+      ...(spec.studyId === undefined ? {} : { studyId: spec.studyId }),
+      mode: settlement.mode,
+      status: 'staged',
+      from: source.from,
+      to: source.to,
+      metrics,
+      scriptHash,
+      resultPath,
+      reportAppended: false,
+      createdAt: (deps.now ?? Date.now)(),
+    });
     return {
       staged: {
         name: args.name,
@@ -1129,6 +1162,7 @@ export function createBacktest(deps: BacktestDeps): Backtest {
         mode: result.mode,
         createdAt: (deps.now ?? Date.now)(),
       };
+      store.markReportAppended(args.name, false, (deps.now ?? Date.now)());
       return {
         report,
         reportAppended: false,
@@ -1146,6 +1180,7 @@ export function createBacktest(deps: BacktestDeps): Backtest {
       createdAt: (deps.now ?? Date.now)(),
     };
     const append = await appendReport(target.store, report);
+    store.markReportAppended(args.name, append.appended, (deps.now ?? Date.now)());
     return {
       report: append.report ?? report,
       reportAppended: append.appended,
@@ -1178,6 +1213,9 @@ export function createBacktest(deps: BacktestDeps): Backtest {
         reportAppended: committed.reportAppended,
         ...(committed.warning === undefined ? {} : { warning: committed.warning }),
       };
+    },
+    list(filter) {
+      return store.list(filter);
     },
   };
 }

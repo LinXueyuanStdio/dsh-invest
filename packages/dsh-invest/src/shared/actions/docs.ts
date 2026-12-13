@@ -226,7 +226,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     errors: ['bad-args'],
   },
   'chart.backtest.list': {
-    returns: { type: 'object', description: '图上的回测报告与本会话后台任务;按时间倒序' },
+    returns: { type: 'object', description: '图上的回测报告、本会话后台任务与 backtest.sqlite 运行索引;按时间倒序' },
     links: ['chart.backtest.result', 'chart.backtest.run'],
   },
   'chart.screenshot': { returns: { type: 'object', description: '截图文件路径' }, links: ['chart.bars'], errors: ['client-unavailable', 'ui-not-ready'] },

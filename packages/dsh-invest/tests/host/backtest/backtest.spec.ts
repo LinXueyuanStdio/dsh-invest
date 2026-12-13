@@ -30,6 +30,7 @@ import {
   type LoadResult,
 } from '../../../src/host/document/store.ts';
 import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
+import { investDir } from '../../../src/host/paths.ts';
 import { isActionErrorCode, type ActionResult } from '../../../src/shared/actions.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
 import type {
@@ -99,15 +100,15 @@ function jsonlOf(rows: readonly BarInput[]): string {
 }
 
 /** 写 `spec.json`。 */
-async function writeSpec(spec: unknown, name = NAME): Promise<void> {
-  const dir = join(root, 'backtest', name);
+async function writeSpec(spec: unknown, name = NAME, base = join(root, 'backtest')): Promise<void> {
+  const dir = join(base, name);
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, 'spec.json'), JSON.stringify(spec));
 }
 
 /** 往数据目录写一个文件(内容原样,方便造坏文件)。 */
-async function writeDataFile(file: string, text: string, name = NAME): Promise<void> {
-  const dir = join(root, 'backtest', name, 'data');
+async function writeDataFile(file: string, text: string, name = NAME, base = join(root, 'backtest')): Promise<void> {
+  const dir = join(base, name, 'data');
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, file), text);
 }
@@ -118,17 +119,21 @@ async function writeRun(options: {
   readonly spec?: Record<string, unknown>;
   readonly name?: string;
   readonly jsonl?: boolean;
+  readonly base?: string;
 } = {}): Promise<void> {
   const name = options.name ?? NAME;
+  const base = options.base ?? join(root, 'backtest');
   await writeSpec(
     options.spec ?? { source: SOURCE, cash: 100_000, signalPlot: 'Signal' },
     name,
+    base,
   );
   const rows = options.rows ?? bars();
   await writeDataFile(
     options.jsonl === true ? 'bars.jsonl' : 'bars.csv',
     options.jsonl === true ? jsonlOf(rows) : csvOf(rows),
     name,
+    base,
   );
 }
 
@@ -174,8 +179,8 @@ function makeBacktest(options: {
 }
 
 /** `result.json` 的位置。 */
-function resultPath(name = NAME): string {
-  return join(root, 'backtest', name, 'result.json');
+function resultPath(name = NAME, base = join(root, 'backtest')): string {
+  return join(base, name, 'result.json');
 }
 
 /** `result.json` 的形状(比模块导出的结果多了落盘字段)。 */
@@ -205,8 +210,8 @@ interface BacktestResultJson {
 }
 
 /** 读一次 `result.json`。 */
-async function readResult(name = NAME): Promise<{ text: string; body: BacktestResultJson }> {
-  const text = await readFile(resultPath(name), 'utf8');
+async function readResult(name = NAME, base = join(root, 'backtest')): Promise<{ text: string; body: BacktestResultJson }> {
+  const text = await readFile(resultPath(name, base), 'utf8');
   return { text, body: JSON.parse(text) as BacktestResultJson };
 }
 
@@ -521,6 +526,23 @@ describe('确定性输出', () => {
     expect(result.metrics.totalReturnPct).toBe(-5);
     expect(result.metrics.maxDrawdownPct).toBeCloseTo(15000 / 110000 * 100, 5);
     expect(result.metrics.trades).toBe(0);
+  });
+
+  test('策略引擎给出盘中路径最大回撤时优先使用', async () => {
+    await writeRun({ spec: { source: STRATEGY_SOURCE } });
+    const engine = strategyEngine((input) => ({ ...strategyOf(input), maxDrawdownPct: 7.5 }));
+    const result = await makeBacktest({ engine }).run({ name: NAME });
+    expect(result.metrics.maxDrawdownPct).toBe(7.5);
+  });
+
+  test('净值首点低于初始资金时,回撤从初始资金起算', async () => {
+    await writeRun({ spec: { source: STRATEGY_SOURCE } });
+    const engine = strategyEngine((input) => ({
+      ...strategyOf(input),
+      equity: input.map((bar, index) => ({ time: bar.time, value: 95_000 + index * 10 })),
+    }));
+    const result = await makeBacktest({ engine }).run({ name: NAME });
+    expect(result.metrics.maxDrawdownPct).toBeCloseTo(5, 5);
   });
 
   test('多个数据文件:按文件名顺序拼接,来源里逐个列出', async () => {
@@ -1071,7 +1093,8 @@ async function actionNames(
 
 describe('经 apply 注册的宿主动作', () => {
   test('没有客户端与 WebSocket:backtest.run 从清单可发现并跑完', async () => {
-    await writeRun();
+    const base = join(investDir(root), 'backtest');
+    await writeRun({ base });
     const previous = process.env.DSH_INVEST_WORKSPACE;
     process.env.DSH_INVEST_WORKSPACE = root;
     try {
@@ -1087,9 +1110,9 @@ describe('经 apply 注册的宿主动作', () => {
       const result = await tool.execute({ name: 'backtest.run', args: { name: NAME } }) as ActionResult;
       expect(result.ok).toBe(true);
       const value = (result as Extract<ActionResult, { ok: true }>).result as BacktestResult;
-      expect(value.resultPath).toBe(resultPath());
+      expect(value.resultPath).toBe(resultPath(NAME, base));
       expect(value.reportAppended).toBe(true);
-      expect((await readResult()).body.metrics.trades).toBe(2);
+      expect((await readResult(NAME, base)).body.metrics.trades).toBe(2);
 
       // ctx.effect 注册:撤掉之后清单里就没有它了。
       for (const dispose of [...captured.cleanups].reverse()) dispose();
@@ -1101,7 +1124,8 @@ describe('经 apply 注册的宿主动作', () => {
   });
 
   test('工具调用用 exec 的会话 cwd 当回测根(不依赖 DSH_INVEST_WORKSPACE)', async () => {
-    await writeRun();
+    const base = join(investDir(root), 'backtest');
+    await writeRun({ base });
     const previous = process.env.DSH_INVEST_WORKSPACE;
     delete process.env.DSH_INVEST_WORKSPACE;
     try {
@@ -1119,7 +1143,7 @@ describe('经 apply 注册的宿主动作', () => {
         ) as ActionResult;
         expect(result.ok).toBe(true);
         const value = (result as Extract<ActionResult, { ok: true }>).result as BacktestResult;
-        expect(value.resultPath).toBe(resultPath());
+        expect(value.resultPath).toBe(resultPath(NAME, base));
         expect(value.reportAppended).toBe(true);
       }
     } finally {

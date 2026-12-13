@@ -82,6 +82,11 @@ export interface IndicatorStrategyResult {
   initialCapital: number;
   trades: IndicatorStrategyTrade[];
   equity: { time: number; value: number }[];
+  /**
+   * 引擎自己的盘中路径最大回撤(正整数百分比)。缺省时宿主按收盘权益算,
+   * 那是下界:同一根 K 线内先跌后收的路径只看收盘会漏掉。
+   */
+  maxDrawdownPct?: number;
 }
 
 /** 一次脚本运行的产出。 */

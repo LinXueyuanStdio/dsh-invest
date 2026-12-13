@@ -15,6 +15,7 @@ import { createBacktest, type Backtest } from '../../../src/host/backtest/index.
 import { commitChartBacktest, readChartBacktest, runChartBacktest, type ChartBacktestDeps } from '../../../src/host/backtest/route.ts';
 import type { ChartsStore } from '../../../src/host/charts/index.ts';
 import { createDocumentStore } from '../../../src/host/document/store.ts';
+import { investDir } from '../../../src/host/paths.ts';
 import type { FeedBar, HostFeed } from '../../../src/host/feed/index.ts';
 import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../../src/shared/document.ts';
@@ -117,7 +118,7 @@ async function depsOf(options: {
   const indicatorEngines = createIndicatorEngineRegistry();
   if (options.engine !== false) indicatorEngines.register(options.engine ?? strategyEngine());
   const backtest: Backtest = createBacktest({
-    root,
+    root: investDir(root),
     indicatorEngines,
     now: () => BASE + 10 * STEP,
     documents: async (slug) => {
@@ -136,7 +137,7 @@ async function depsOf(options: {
 
 /** 读一次运行目录里的文本。 */
 async function readRun(name: string, file: string): Promise<string> {
-  return readFile(join(root, 'backtest', name, file), 'utf8');
+  return readFile(join(investDir(root), 'backtest', name, file), 'utf8');
 }
 
 describe('POST /charts/:slug/backtests', () => {

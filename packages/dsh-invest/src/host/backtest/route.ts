@@ -17,6 +17,7 @@ import type { ChartsStore } from '../charts/index.ts';
 import type { DocumentStore } from '../document/index.ts';
 import { describeError } from '../../shared/errors.ts';
 import { FeedError, MAX_LIMIT, type FeedBar, type HostFeed } from '../feed/index.ts';
+import { investDir } from '../paths.ts';
 import type { Backtest } from './index.ts';
 
 /** 缺省区间:最近 1000 根。 */
@@ -218,7 +219,7 @@ export async function runChartBacktest(
 
   const root = await deps.workspace();
   const name = `${slug}-${stampOf((deps.now ?? Date.now)())}`;
-  const directory = join(root, 'backtest', name);
+  const directory = join(investDir(root), 'backtest', name);
   try {
     await mkdir(join(directory, 'data'), { recursive: true });
     await writeFile(
@@ -341,7 +342,7 @@ export async function readChartBacktest(
     return fail(400, 'bad-args', `运行名不是安全路径:${JSON.stringify(run)}`);
   }
   const root = await deps.workspace();
-  const directory = join(root, 'backtest', run);
+  const directory = join(investDir(root), 'backtest', run);
   let text: string;
   try {
     text = await readFile(join(directory, 'result.json'), 'utf8');

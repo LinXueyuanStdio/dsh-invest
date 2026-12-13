@@ -357,10 +357,14 @@ function projectStrategy(
     throw new Error('脚本声明了 strategy(),但引擎没有返回策略状态(pinets 版本过旧?)');
   }
   const state = context.strategy as Record<string, unknown>;
+  const maxDrawdownPct = state['max_drawdown_percent_value'];
   return {
     initialCapital: finiteField(state['initial_capital'], 'initial_capital'),
     trades: tradesOf(state['closedtrades']),
     equity: equityOf(context.plots, bars, finiteField(state['equity'], 'equity')),
+    ...(typeof maxDrawdownPct === 'number' && Number.isFinite(maxDrawdownPct) && maxDrawdownPct >= 0
+      ? { maxDrawdownPct }
+      : {}),
   };
 }
 

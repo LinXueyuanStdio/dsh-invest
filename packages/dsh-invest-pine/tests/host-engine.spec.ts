@@ -51,6 +51,13 @@ describe('createHostPineEngine', () => {
     expect(output.warnings).toEqual([]);
   });
 
+  it('策略输出带盘中路径最大回撤', async () => {
+    const source = '//@version=6\nstrategy("t", initial_capital=100000)\nstrategy.entry("L", strategy.long)';
+    const output = await createHostPineEngine().run(source, BARS);
+    expect(output.strategy?.maxDrawdownPct).toBeTypeOf('number');
+    expect(output.strategy!.maxDrawdownPct).toBeGreaterThanOrEqual(0);
+  });
+
   it('两条 plot 保留标题与颜色(颜色是 pinets 解析后的十六进制)', async () => {
     const output = await createHostPineEngine().run(
       '//@version=6\nindicator("t")\nplot(close, "Close", color.red)\nplot(open, "Open", color.green)',

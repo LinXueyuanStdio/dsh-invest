@@ -8,6 +8,7 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -16,6 +17,7 @@ import { registerChartBacktestActions, type BacktestPrompt } from '../../../src/
 import { createBacktest, type Backtest } from '../../../src/host/backtest/index.ts';
 import type { ChartsStore } from '../../../src/host/charts/index.ts';
 import { createDocumentStore } from '../../../src/host/document/store.ts';
+import { investDir } from '../../../src/host/paths.ts';
 import type { FeedBar, HostFeed } from '../../../src/host/feed/index.ts';
 import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../../src/shared/document.ts';
@@ -99,7 +101,7 @@ async function depsOf(options: {
   const indicatorEngines = createIndicatorEngineRegistry();
   indicatorEngines.register(options.engine ?? strategyEngine());
   const backtest: Backtest = createBacktest({
-    root,
+    root: investDir(root),
     indicatorEngines,
     now: () => BASE + 10 * STEP,
     documents: async (slug) => {
@@ -148,6 +150,13 @@ describe('chart.backtest 动作', () => {
     expect(detail.trades).toHaveLength(1);
     expect(detail.metrics).toMatchObject({ trades: 1 });
     expect(detail.chart).toBe('main');
+    expect(existsSync(join(investDir(root), 'backtest', String(summary.run), 'result.json'))).toBe(true);
+    expect(existsSync(join(investDir(root), 'backtest.sqlite'))).toBe(true);
+
+    const listed = await actions.list.run({}) as { runs?: readonly Record<string, unknown>[] };
+    expect(listed.runs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: summary.run }),
+    ]));
   });
 
   test('已应用的策略指标运行后写入图表历史', async () => {

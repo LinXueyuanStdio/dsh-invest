@@ -506,7 +506,7 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
       name: 'chart.backtest.list',
       side: 'host',
       class: 'headless',
-      title: '列出图上的回测报告与本会话的后台回测任务',
+      title: '列出图上的回测报告、本会话后台任务与存储索引里的全部运行',
       args: {
         type: 'object',
         properties: {
@@ -554,7 +554,17 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
             ...(job.run === undefined ? {} : { run: job.run }),
             ...(job.result === undefined ? {} : { metrics: job.result.metrics }),
           }));
-        return { ...(chart === undefined ? {} : { chart }), reports, jobs: live };
+        let runs: readonly unknown[] = [];
+        try {
+          const root = await deps.workspace(context);
+          runs = deps.backtest(root).list({
+            ...(chart === undefined ? {} : { chart }),
+            limit,
+          });
+        } catch {
+          // 存储根不可用时仍返回图报告与后台任务。
+        }
+        return { ...(chart === undefined ? {} : { chart }), reports, jobs: live, runs };
       },
     },
   ];

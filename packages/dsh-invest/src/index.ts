@@ -6499,8 +6499,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     let backtest = backtests.get(root);
     if (backtest === undefined) {
       backtest = createBacktest({
-        root,
+        root: investDir(root),
         indicatorEngines: hostIndicatorEngines,
+        warn: (message) => { log.warn(message); },
         documents: async (slug) => {
           const store = chartsStoreFor(root);
           /*
