@@ -136,8 +136,8 @@ describe.each([
       language: 'pine',
       side,
       capabilities: side === 'client'
-        ? { incremental: true, visibleRange: true, inputs: false }
-        : { incremental: false, visibleRange: false, inputs: false },
+        ? { incremental: true, visibleRange: true, inputs: true }
+        : { incremental: false, visibleRange: false, inputs: true },
     });
     expect(registry.list()).toEqual([{
       language: 'pine',
