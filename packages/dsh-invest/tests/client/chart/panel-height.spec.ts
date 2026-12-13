@@ -100,4 +100,38 @@ describe('图表面板高度抓手', () => {
       expect(panel.style.height).toBe('');
     });
   });
+
+  it('右栏模式不给同一块面板重复写 hidden（同值写入会让观察器自激，把整页卡死）', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidden')!;
+    const writes = new Map<Element, number>();
+    Object.defineProperty(HTMLElement.prototype, 'hidden', {
+      configurable: true,
+      get: descriptor.get,
+      set(this: HTMLElement, value: boolean) {
+        if (this.classList.contains('dsh-invest-panel-height-resizer')) {
+          writes.set(this, (writes.get(this) ?? 0) + 1);
+        }
+        descriptor.set!.call(this, value);
+      },
+    });
+    try {
+      const panel = panelOf('relative');
+      const canvas = canvasOf(panel);
+      const dispose = installPanelHeightControls(canvas, { slug: SLUG, label: '调整高度' });
+      // MutationObserver 是微任务；让它跑完首轮扫描。
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      const first = panel.querySelector('.dsh-invest-panel-height-resizer')!;
+      expect(writes.get(first)).toBe(1);
+
+      // 再登记一块面板会触发下一轮扫描：已有抓手的状态没变，就不该再写。
+      const second = panelOf('relative');
+      canvas.append(second);
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      expect(writes.get(first)).toBe(1);
+      expect(writes.get(second.querySelector('.dsh-invest-panel-height-resizer')!)).toBe(1);
+      dispose();
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'hidden', descriptor);
+    }
+  });
 });

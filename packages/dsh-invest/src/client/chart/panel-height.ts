@@ -76,6 +76,21 @@ function store(key: string, height: number): void {
 }
 
 /**
+ * 值没变就不写。
+ *
+ * `MutationObserver` 回调里写回它自己盯着的属性会再记一条 mutation(同值也算),
+ * 于是「观察 → 写回 → 再观察」能自激成死循环 —— 观察器盯 `hidden`,这里给面板写
+ * 内联样式也是同一个道理(样式会触发 `ResizeObserver`,再回到 `syncAll`)。
+ * @param panel - 面板根节点。
+ * @param property - 要写的内联属性。
+ * @param value - 目标值;空串表示清掉。
+ */
+function writeInline(panel: HTMLElement, property: 'height' | 'maxHeight', value: string): void {
+  if (panel.style[property] === value) return;
+  panel.style[property] = value;
+}
+
+/**
  * 给图表画布里的每一块侧栏面板装上高度抓手。
  *
  * 面板由 Vela 按注册顺序创建/撤销，这里用一次 `MutationObserver` 跟着它们走；
@@ -103,8 +118,8 @@ export function installPanelHeightControls(root: HTMLElement, options: PanelHeig
   const applyHeight = (panel: HTMLElement, height: number): number => {
     const limit = limitOf(panel);
     const next = Math.round(limit === 0 ? Math.max(minHeight, height) : Math.max(minHeight, Math.min(limit, height)));
-    panel.style.height = `${next}px`;
-    panel.style.maxHeight = '100%';
+    writeInline(panel, 'height', `${next}px`);
+    writeInline(panel, 'maxHeight', '100%');
     return next;
   };
 
@@ -114,13 +129,18 @@ export function installPanelHeightControls(root: HTMLElement, options: PanelHeig
     return getComputedStyle(panel).position === 'absolute';
   };
 
-  /** 面板当前该不该有抓手、该不该套用记住的高度。 */
+  /**
+   * 面板当前该不该有抓手、该不该套用记住的高度。
+   *
+   * 每次写入都先比对当前值:观察器盯的就是 `hidden`,而同值重写同样会记一条
+   * mutation —— 那会让「观察 → 写回 → 观察」自激成死循环,整页卡住。
+   */
   const sync = (entry: PanelEntry): void => {
     const drawer = isDrawer(entry.panel);
-    entry.handle.hidden = !drawer;
+    if (entry.handle.hidden !== !drawer) entry.handle.hidden = !drawer;
     if (!drawer) {
-      entry.panel.style.height = '';
-      entry.panel.style.maxHeight = '';
+      writeInline(entry.panel, 'height', '');
+      writeInline(entry.panel, 'maxHeight', '');
       return;
     }
     const stored = readStored(keyOf(entry.id));
