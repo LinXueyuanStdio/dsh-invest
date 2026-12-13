@@ -79,7 +79,7 @@ describe('日期', () => {
 });
 
 describe('参数', () => {
-  const read = datasetOf('cffex:futures-daily').read;
+  const read = datasetOf('cffex:futures-daily', { now: () => Date.parse('2026-11-28T04:00:00Z') }).read;
 
   it('缺省：不限品种、limit 1000', async () => {
     const calls: Call[] = [];
