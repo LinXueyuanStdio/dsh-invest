@@ -2,7 +2,7 @@
   "name": "dsh-invest-executor-context",
   "description": "DSH 插件:执行会话的「交易动态 + 动作」页签 —— 权益、盈亏、持仓、委托、成交、待审批,以及 Compose 动作、invest_action 目录与本会话调用痕迹 | DSH plugin: Trade Dynamics and Actions tabs for executor sessions, with Compose actions, the invest_action catalog and session call traces.",
   "icon": "icon.svg",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",

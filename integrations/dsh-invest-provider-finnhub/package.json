@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-finnhub",
   "description": "美股、外汇与加密的目录、分钟至月线、实时报价、简况、资讯与逐笔，以及财报、股东、基金、债券与宏观等数据表；需要 Finnhub API Key，免费档不含 K 线；可选。 | US, FX and crypto symbol directories, minute-to-month candles, real-time quotes, profiles, news and ticks, plus data tables for earnings, holders, funds, bonds and macro; requires a Finnhub API key, and the free tier excludes candles; optional.",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "type": "module",
   "license": "MIT",
   "author": {

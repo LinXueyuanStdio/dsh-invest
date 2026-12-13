@@ -3,6 +3,15 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.1] - 2026-12-14
+
+### Fixed
+
+- **JPX**：适配 J-Quants 的真实响应结构；图表请求的窗口整个落在免费档订阅终点之后时，返回订阅里最后一段真实数据，不再给空页。
+- **NSE**：归档主机对自报家门的爬虫 User-Agent 会挂住连接，出站改回浏览器 User-Agent。
+- **KRX**：缺少密钥的错误说明里注明要用 data.go.kr 的 Decoding 版本。
+- **调度**：拆卸时不再重排核心定时器，修掉宿主退出时的崩溃。
+
 ## [0.9.0] - 2026-12-14
 
 ### Added

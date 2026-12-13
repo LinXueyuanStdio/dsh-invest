@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-federal-reserve",
   "description": "美国国债收益率曲线（H.15，1m–30y）与 SOFR / EFFR 隔夜利率；无需 API Key，免费；可选。 | The US Treasury yield curve (H.15, 1m–30y) and SOFR / EFFR overnight rates; no API key needed, free; optional.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
