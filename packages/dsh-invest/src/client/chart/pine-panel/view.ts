@@ -28,8 +28,6 @@ import type {
   PineRunDetail,
   PineTab,
   PineIndicatorRun,
-  PreparedPineScript,
-  StagedPineRun,
 } from './types.ts';
 
 /** 面板挂载依赖。 */
@@ -154,7 +152,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let tabs: PineTab[] = [];
   let activeId = '';
   let schema: readonly PineInputField[] = [];
-  let _preparedMeta: PreparedPineScript['meta'] = {};
   let diagnostics: Array<{ message: string; line?: number }> = [];
   let warnings: Array<{ message: string; line?: number }> = [];
   let logs: LogEntry[] = [];
@@ -166,7 +163,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let lastRunSource = '';
   let runStarted = 0;
   let runElapsed = 0;
-  let _staged: StagedPineRun | undefined;
   let runError: string | undefined;
   let resultRunId: string | undefined;
   let resultTab = 'overview';
@@ -364,7 +360,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       const result = await host.prepare(tab.source);
       if (version !== prepareVersion || disposed) return;
       schema = result.inputs;
-      preparedMeta = result.meta;
       diagnostics = [];
       warnings = [];
       tab.inputs = reconcileInputs(tab.inputs, result.inputs);
@@ -1347,7 +1342,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       return;
     }
     const studyId = tab.studyId ?? `s_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`;
-    staged = undefined;
     runError = undefined;
     resultRunId = undefined;
     resultDetail = undefined;
@@ -1406,7 +1400,6 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
         ...(range.from === undefined ? {} : { from: range.from }),
         ...(range.to === undefined ? {} : { to: range.to }),
       });
-      staged = result;
       if (result.warnings !== undefined) {
         warnings = result.warnings.map((warning) => ({
           message: warning.message,
