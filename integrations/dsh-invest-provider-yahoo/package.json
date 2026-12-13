@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-yahoo",
   "description": "美股、港股与 A 股的目录与分钟至日线；无需 API Key，免费，接口非官方、行情不复权；可选。 | US, Hong Kong and China A-share symbol directories and intraday-to-daily candles; no API key needed, free, the API is unofficial and prices are unadjusted; optional.",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "type": "module",
   "license": "MIT",
   "author": {
