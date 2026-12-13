@@ -20,6 +20,7 @@ import { normalizeAiColumns } from '../../src/shared/ai.ts';
 import { createAiActions, registerAiActions } from '../../src/host/ai/actions.ts';
 import { registerWatchlistActions } from '../../src/host/actions.ts';
 import { createAiService } from '../../src/host/ai/service.ts';
+import { computeMetric } from '../../src/host/ai/compute.ts';
 import type { LlmLike } from '../../src/host/dynamic.ts';
 
 const METRIC = {
@@ -106,6 +107,7 @@ function fakeAi(snapshot?: Record<string, unknown>): {
   ai: {
     values: ReturnType<typeof vi.fn>;
     refresh: ReturnType<typeof vi.fn>;
+    runs: ReturnType<typeof vi.fn>;
     close: ReturnType<typeof vi.fn>;
   };
 } {
@@ -130,6 +132,7 @@ function fakeAi(snapshot?: Record<string, unknown>): {
         failed: 0,
         truncated: false,
       })),
+      runs: vi.fn(async () => ({ ok: true as const, runs: [] })),
       close: vi.fn(),
     } as never,
   };
@@ -294,6 +297,19 @@ describe('watchlist.ai_columns.remove / values / list / refresh', () => {
       .run({ groupId: 'g', columnId: COLUMN.id }, CONTEXT);
     expect(busy).toMatchObject({ ok: false, code: 'ai-busy' });
   });
+
+  it('refresh 透传 membershipId;runs 读运行历史', async () => {
+    const { service } = fakeService(docOf({ columns: [COLUMN] }));
+    const { ai } = fakeAi();
+    const actions = createAiActions({ ai: ai as never, service });
+    await actionOf(actions, 'watchlist.ai_columns.refresh')
+      .run({ groupId: 'g', columnId: COLUMN.id, membershipId: 'i-1' }, CONTEXT);
+    expect(ai.refresh).toHaveBeenCalledWith(expect.anything(), 'g', COLUMN.id, 'zh', 'i-1');
+    const history = await actionOf(actions, 'watchlist.ai_columns.runs')
+      .run({ groupId: 'g', columnId: COLUMN.id, limit: 5 }, CONTEXT);
+    expect(history).toMatchObject({ runs: [] });
+    expect(ai.runs).toHaveBeenCalledWith(expect.anything(), 'g', COLUMN.id, 5);
+  });
 });
 
 /** 假模型:按 user 文本决定返回。 */
@@ -367,6 +383,66 @@ describe('AI 刷新与落盘', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('单行刷新只重算这一行,并把这次运行写进历史', async () => {
+    const dir = tempDir();
+    try {
+      const document = docOf({ columns: [COLUMN] });
+      const { service } = fakeService(document);
+      let eth = 18;
+      const { llm, calls } = fakeLlm((user) => user.includes('BTCUSDT')
+        ? '{"value":72}'
+        : `{"value":${String(eth)}}`);
+      const ai = createAiService({ service, homeDir: dir, llm: () => llm });
+      const scope = { kind: 'workspace' as const, workspace: dir };
+      const full = await ai.refresh(scope, 'g', COLUMN.id);
+      expect(full.ok).toBe(true);
+      expect(calls()).toBe(2);
+      eth = 99;
+      const cell = await ai.refresh(scope, 'g', COLUMN.id, 'zh', 'i-2');
+      expect(cell.ok).toBe(true);
+      expect(calls()).toBe(3);
+      if (!cell.ok) return;
+      const byMember = new Map(cell.snapshot.values.map((value) => [value.membershipId, value]));
+      expect(byMember.get('i-1')?.num).toBe(72);
+      expect(byMember.get('i-2')?.num).toBe(99);
+      const history = await ai.runs(scope, 'g', COLUMN.id);
+      expect(history.ok).toBe(true);
+      if (!history.ok) return;
+      expect(history.runs).toHaveLength(2);
+      expect(history.runs[0]).toMatchObject({ membershipId: 'i-2', rows: 1, failed: 0 });
+      expect(history.runs[1]?.membershipId).toBeUndefined();
+      ai.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('group 模式按 20 行切块,不把整组一次塞给模型', async () => {
+    const items = Array.from({ length: 45 }, (_, index) => ({
+      membershipId: `m-${String(index)}`,
+      venue: 'binance',
+      ticker: `T${String(index)}`,
+    }));
+    const { llm, calls } = fakeLlm((user) => {
+      const start = user.indexOf('<data>') + '<data>'.length;
+      const end = user.indexOf('</data>');
+      const data = JSON.parse(user.slice(start, end)) as Array<{ venue: string; ticker: string }>;
+      return JSON.stringify({
+        values: data.map((row) => ({ venue: row.venue, ticker: row.ticker, value: 1 })),
+      });
+    });
+    const outcome = await computeMetric({
+      llm,
+      metric: { ...METRIC, mode: 'group' as const },
+      items,
+      locale: 'zh',
+    });
+    expect(calls()).toBe(3);
+    expect(outcome.values).toHaveLength(45);
+    expect(outcome.values.every((value) => value.num === 1)).toBe(true);
+    expect(outcome.status).toBe('ok');
   });
 
   it('文本值保留换行与 48 字内的两行', async () => {

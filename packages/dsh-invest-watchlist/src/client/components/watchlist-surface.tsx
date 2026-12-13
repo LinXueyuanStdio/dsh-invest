@@ -74,14 +74,20 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Columns3,
   Ellipsis,
+  EyeOff,
   Filter,
   LayoutGrid,
+  Pencil,
   Plus,
+  RotateCw,
   Search,
   Settings2,
   SlidersHorizontal,
@@ -147,8 +153,9 @@ import {
   withAiColumnView,
   withoutAiColumnView,
 } from '../ai-columns.ts';
-import { isAiColumnId, normalizeAiColumns } from '../../shared/ai.ts';
+import { aiContributionId, isAiColumnId, normalizeAiColumns } from '../../shared/ai.ts';
 import { AiRefreshAllDialog } from './ai-refresh-all.tsx';
+import { AiRunPanel } from './ai-run-panel.tsx';
 
 
 import { observePanelVisibility } from '../visibility.ts';
@@ -697,6 +704,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [q, setQ] = useState('');
   const [groupId, setGroupId] = useState<string>(GROUP_ALL);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [columnMenu, setColumnMenu] = useState<{ readonly x: number; readonly y: number; readonly column: ResolvedColumn } | null>(null);
+  const [aiRunDetail, setAiRunDetail] = useState<{ readonly columnId: string } | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [columnsPlacement, setColumnsPlacement] = useState<PopoverPlacement | undefined>(undefined);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -711,6 +720,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [rowView, setRowViewState] = useState<RowView>(() => readRowView());
   const [rowModeOpen, setRowModeOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** 从列菜单「编辑 AI 列」进入设置时要直接打开哪一列。 */
+  const [settingsAiColumnId, setSettingsAiColumnId] = useState<string | undefined>(undefined);
   /** 批量刷新 AI 列的确认/进度弹窗。 */
   const [aiRefreshAllOpen, setAiRefreshAllOpen] = useState(false);
   const [dynamicOpen, setDynamicOpen] = useState(false);
@@ -1558,6 +1569,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     () => aiColumnStates(aiColumns, ai.snapshot, ai.refreshing),
     [aiColumns, ai.snapshot, ai.refreshing],
   );
+  const aiRunColumn = aiRunDetail === null
+    ? undefined
+    : aiColumns.find((column) => column.id === aiRunDetail.columnId);
   const aiCells = useMemo(
     () => aiCellLines(aiColumns, ai.snapshot, presentation, locale),
     [aiColumns, ai.snapshot, presentation, locale],
@@ -1714,7 +1728,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /** 表头 ↻ 的入口;失败只提示,表头自己进入 error 态。 */
   const refreshAiColumn = useCallback(async (columnId: string): Promise<{ ok: boolean; error?: string }> => {
     const result = await ai.refresh(columnId);
-    if (!result.ok) notifyFailure(result.error ?? t('aiColumn.refreshFailed'));
+    if (!result.ok && result.error !== 'busy') notifyFailure(result.error ?? t('aiColumn.refreshFailed'));
+    return result;
+  }, [ai, notifyFailure, t]);
+
+  /** 单元格右缘 ↻:只重算这一行;失败只提示,不改整列状态。 */
+  const refreshAiCell = useCallback(async (
+    columnId: string,
+    membershipId: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const result = await ai.refreshCell(columnId, membershipId);
+    if (!result.ok && result.error !== 'busy') notifyFailure(result.error ?? t('aiColumn.refreshFailed'));
     return result;
   }, [ai, notifyFailure, t]);
 
@@ -2349,6 +2373,128 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const active = aiKey ? sort.key === key : key === sortKind;
     const dir = active ? (sort.dir === 'asc' ? 'desc' : 'asc') : defaultSortDir(key);
     void store.setView(withSort(view, key, dir));
+  };
+
+  const membershipLookup = useCallback((membershipId: string): { ticker: string; name?: string } | undefined => {
+    const item = document?.items.find((one) => one.id === membershipId);
+    if (item === undefined) return undefined;
+    return { ticker: item.ticker, ...(item.name === undefined || item.name === '' ? {} : { name: item.name }) };
+  }, [document]);
+
+  const columnTitleOf = (column: ResolvedColumn): string => (
+    typeof column.contribution.title === 'function' ? column.contribution.title() : column.contribution.title
+  );
+
+  /**
+   * 表头右键菜单:排序、显隐、左右移动;AI 列再加刷新、运行状态与编辑。
+   * 只在这里拼数据,MenuItem 的键盘走位/关闭交给宿主的 Menu。
+   */
+  const columnMenuItems = useMemo((): MenuEntry[] => {
+    const target = columnMenu?.column;
+    if (target === undefined) return [];
+    const id = target.contribution.id;
+    const aiColumn = aiColumns.find((one) => aiContributionId(one.id) === id);
+    const sortable = aiColumn === undefined
+      ? isBuiltInColumnId(id) && isSortableKind(columnKind(id))
+      : isAiSortKey(aiColumns, id);
+    const visibleColumns = columns.filter((column) => column.visible);
+    const index = visibleColumns.findIndex((column) => column.contribution.id === id);
+    const hideable = !id.endsWith(':name');
+    const icon = (node: ReactElement): ReactElement => node;
+    const items: MenuEntry[] = [
+      { type: 'label', id: 'column-title', text: columnTitleOf(target) },
+      { type: 'label', id: 'sort-label', text: t('columnMenu.sort') },
+      {
+        id: 'sort:asc',
+        label: t('columnMenu.sortAsc'),
+        icon: icon(createElement(ArrowUp, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
+        disabled: !sortable,
+      },
+      {
+        id: 'sort:desc',
+        label: t('columnMenu.sortDesc'),
+        icon: icon(createElement(ArrowDown, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
+        disabled: !sortable,
+      },
+      { type: 'separator', id: 'sep-edit' },
+      {
+        id: 'hide',
+        label: t('columnMenu.hide'),
+        icon: icon(createElement(EyeOff, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
+        disabled: !hideable,
+      },
+      {
+        id: 'move:left',
+        label: t('columnMenu.moveLeft'),
+        icon: icon(createElement(ChevronLeft, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
+        disabled: index <= 0,
+      },
+      {
+        id: 'move:right',
+        label: t('columnMenu.moveRight'),
+        icon: icon(createElement(ChevronRight, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
+        disabled: index < 0 || index >= visibleColumns.length - 1,
+      },
+    ];
+    if (aiColumn !== undefined) {
+      items.push(
+        { type: 'separator', id: 'sep-ai' },
+        {
+          id: 'ai:refresh',
+          label: t('columnMenu.aiRefresh'),
+          icon: icon(createElement(RotateCw, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
+        },
+        {
+          id: 'ai:run',
+          label: t('columnMenu.aiRun'),
+          icon: icon(createElement(Activity, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
+        },
+        {
+          id: 'ai:edit',
+          label: t('columnMenu.aiEdit'),
+          icon: icon(createElement(Pencil, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
+        },
+      );
+    }
+    items.push(
+      { type: 'separator', id: 'sep-settings' },
+      {
+        id: 'settings',
+        label: t('columnMenu.settings'),
+        icon: icon(createElement(Settings2, { size: 14, strokeWidth: 1.75, 'aria-hidden': 'true' })),
+      },
+    );
+    return items;
+  }, [columnMenu, aiColumns, columns, t]);
+
+  const runColumnMenu = (itemId: string): void => {
+    const target = columnMenu;
+    setColumnMenu(null);
+    if (target === null) return;
+    const id = target.column.contribution.id;
+    const aiColumn = aiColumns.find((one) => aiContributionId(one.id) === id);
+    if (itemId === 'sort:asc' || itemId === 'sort:desc') {
+      const dir = itemId === 'sort:asc' ? 'asc' : 'desc';
+      const key = aiColumn === undefined ? columnKind(id) : id;
+      if (aiColumn !== undefined ? isAiSortKey(aiColumns, id) : isSortableKind(key)) {
+        void store.setView(withSort(view, key, dir));
+      }
+      return;
+    }
+    if (itemId === 'hide') { void store.setView(withColumnVisibility(view, columns, id, false)); return; }
+    if (itemId === 'move:left') { void store.setView(moveColumn(view, columns, id, -1)); return; }
+    if (itemId === 'move:right') { void store.setView(moveColumn(view, columns, id, 1)); return; }
+    if (itemId === 'ai:refresh' && aiColumn !== undefined) { void refreshAiColumn(aiColumn.id); return; }
+    if (itemId === 'ai:run' && aiColumn !== undefined) { setAiRunDetail({ columnId: aiColumn.id }); return; }
+    if (itemId === 'ai:edit' && aiColumn !== undefined) {
+      setSettingsAiColumnId(aiColumn.id);
+      setSettingsOpen(true);
+      return;
+    }
+    if (itemId === 'settings') {
+      setSettingsAiColumnId(undefined);
+      setSettingsOpen(true);
+    }
   };
 
   /**
@@ -3311,7 +3457,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
                 headers: aiHeaderMap,
                 states: aiStates,
                 cells: aiCells,
+                refreshingCells: ai.refreshingCells,
                 onRefresh: (columnId: string) => { void refreshAiColumn(columnId); },
+                onRefreshCell: (columnId: string, membershipId: string) => { void refreshAiCell(columnId, membershipId); },
               },
             }),
             onSort: handleSort,
@@ -3334,7 +3482,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
               // 持仓行没有可执行的 membership 动作；别开一个空菜单。
               if (!document?.items.some((one) => one.id === item.id)) return;
               if (state.selected !== item.id) selectItem(item.id);
+              setColumnMenu(null);
               setMenu({ x, y, itemId: item.id });
+            },
+            onColumnMenu: (column, point) => {
+              setMenu(null);
+              setColumnMenu({ x: point.x, y: point.y, column });
             },
             onKeyDown,
           })),
@@ -3364,6 +3517,29 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         if (action !== undefined) void runAction(action);
       },
       onClose: () => { setMenu(null); focusGrid(); },
+    }),
+  columnMenu === null || columnMenuItems.length === 0
+    ? null
+    : createElement(Menu, {
+      open: true,
+      anchor: null,
+      portal: true,
+      autoFocus: true,
+      contextual: true,
+      anchorPoint: { x: columnMenu.x, y: columnMenu.y },
+      items: columnMenuItems,
+      selectedIds: (() => {
+        const menuColumn = columnMenu.column;
+        const menuKey = aiColumns.some((one) => aiContributionId(one.id) === menuColumn.contribution.id)
+          ? menuColumn.contribution.id
+          : columnKind(menuColumn.contribution.id);
+        return sort.key === menuKey ? [`sort:${sort.dir}`] : [];
+      })(),
+      compact: prefs.density === 'compact',
+      listClassName: 'dsh-invest-watchlist-columnmenu',
+      returnFocus: () => rootRef.current?.querySelector<HTMLElement>('[data-testid="watchlist-grid"]') ?? null,
+      onSelect: runColumnMenu,
+      onClose: () => setColumnMenu(null),
     }),
   tabMenu === null || tabMenuItems.length === 0
     ? null
@@ -3492,6 +3668,26 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       },
     })
     : null,
+  aiRunColumn === undefined
+    ? null
+    : createElement(Modal, {
+      open: true,
+      headless: true,
+      title: t('aiRun.title'),
+      onClose: () => setAiRunDetail(null),
+      className: 'dsh-invest-watchlist-airun-modal',
+    }, createElement(AiRunPanel, {
+      t,
+      column: aiRunColumn,
+      state: aiStates.get(aiContributionId(aiRunColumn.id)),
+      snapshot: ai.snapshot,
+      api: aiApi,
+      groupId: aiGroupId,
+      lookup: membershipLookup,
+      onClose: () => setAiRunDetail(null),
+      onRefresh: refreshAiColumn,
+      onRefreshCell: refreshAiCell,
+    })),
   settingsOpen
     ? createElement(TableSettings, {
       t,
@@ -3515,15 +3711,21 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         groupId: aiGroupId,
         columns: aiColumns,
         states: aiStates,
+        snapshot: ai.snapshot,
         errors: ai.errors,
+        api: aiApi,
         models: () => dynamicApi.models(),
         onSave: saveAiColumn,
         onDelete: deleteAiColumn,
         onRefresh: refreshAiColumn,
+        onRefreshCell: refreshAiCell,
+        lookup: membershipLookup,
       },
       onReorderGroups: reorderGroups,
+      ...(settingsAiColumnId === undefined ? {} : { initialAiColumnId: settingsAiColumnId }),
       onClose: () => {
         setSettingsOpen(false);
+        setSettingsAiColumnId(undefined);
         setImportNotice(undefined);
       },
     })

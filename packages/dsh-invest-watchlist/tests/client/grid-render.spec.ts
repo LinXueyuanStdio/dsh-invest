@@ -25,6 +25,24 @@ describe('cellOf', () => {
     expect((cell as unknown as { data: { values: number[] } }).data.values).toEqual([1, 2, 3]);
   });
 
+  it('AI 格带单行刷新态时仍按两行画,并保留刷新按钮标记', () => {
+    const cell = cellOf(
+      column('dsh-invest-watchlist:ai.col-1'),
+      { lines: [{ text: '世界 · 逆位', tone: 'none' }, { text: '这轮还没走完', tone: 'none' }], refreshing: true },
+      0,
+      false,
+      palette,
+      undefined,
+    );
+    expect(cell.kind).toBe('custom');
+    const data = (cell as unknown as {
+      data: { lines: readonly unknown[]; aiRefreshable?: boolean; aiRefreshing?: boolean };
+    }).data;
+    expect(data.lines).toHaveLength(2);
+    expect(data.aiRefreshable).toBe(true);
+    expect(data.aiRefreshing).toBe(true);
+  });
+
   it('走势列的第三段是每个点的横坐标;缺席时按点数铺满', () => {
     const cell = cellOf(column('dsh-invest-watchlist:spark'), '1,2,3;;x:0,250,500', 0, false, palette, undefined);
     expect((cell as unknown as { data: { xs?: unknown } }).data.xs).toEqual([0, 0.25, 0.5]);

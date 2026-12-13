@@ -15,7 +15,7 @@ import {
   useState,
   type ReactElement,
 } from 'react';
-import { ArrowDown, ArrowUp, Lock, Pencil, X } from 'lucide-react';
+import { Activity, ArrowDown, ArrowUp, Lock, Pencil, X } from 'lucide-react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import type {
   WatchlistAiColumn,
@@ -30,6 +30,9 @@ import {
 } from '../../shared/ai.ts';
 import type { AiColumnState } from '../ai-columns.ts';
 import { aiStateText } from '../ai-columns.ts';
+import type { AiApi } from '../ai.ts';
+import type { AiGroupSnapshot } from '../../shared/ai.ts';
+import { AiRunPanel } from './ai-run-panel.tsx';
 import { AiColumnEditor, type AiModelsResult } from './ai-column-editor.tsx';
 import {
   moveColumn,
@@ -76,11 +79,15 @@ export interface AiSettingsProps {
   readonly groupId: string | undefined;
   readonly columns: readonly WatchlistAiColumn[];
   readonly states: ReadonlyMap<string, AiColumnState>;
+  readonly snapshot: AiGroupSnapshot | undefined;
   readonly errors: ReadonlyMap<string, string>;
+  readonly api: AiApi | undefined;
   readonly models: () => Promise<AiModelsResult>;
   readonly onSave: (column: WatchlistAiColumn, refresh: boolean) => Promise<{ ok: boolean; message?: string }>;
   readonly onDelete: (columnId: string) => Promise<{ ok: boolean; message?: string }>;
   readonly onRefresh: (columnId: string) => Promise<{ ok: boolean; error?: string }>;
+  readonly onRefreshCell: (columnId: string, membershipId: string) => Promise<{ ok: boolean; error?: string }>;
+  readonly lookup: (membershipId: string) => { readonly ticker: string; readonly name?: string } | undefined;
 }
 
 /** 弹层 props。 */
@@ -136,6 +143,8 @@ export interface TableSettingsProps {
   readonly onReorderGroups: (ids: readonly string[]) => void;
   /** AI 列设置面;缺席时列页不出现 AI 入口。 */
   readonly ai?: AiSettingsProps;
+  /** 从列菜单进来时直接打开这一列的 AI 编辑器。 */
+  readonly initialAiColumnId?: string;
   readonly onClose: () => void;
 }
 
@@ -241,7 +250,14 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   );
   const [dragId, setDragId] = useState<string | null>(null);
   /** 正在编辑的 AI 列;`{}` 表示新建。 */
-  const [aiEditor, setAiEditor] = useState<{ readonly column?: WatchlistAiColumn } | null>(null);
+  const [aiEditor, setAiEditor] = useState<{ readonly column?: WatchlistAiColumn } | null>(() => {
+    const initial = props.initialAiColumnId === undefined
+      ? undefined
+      : props.ai?.columns.find((column) => column.id === props.initialAiColumnId);
+    return initial === undefined ? null : { column: initial };
+  });
+  /** 正在查看运行状态的 AI 列。 */
+  const [aiRun, setAiRun] = useState<{ readonly column: WatchlistAiColumn } | null>(null);
   const [aiDirty, setAiDirty] = useState(false);
   const [aiConfirm, setAiConfirm] = useState(false);
   /** 正在拖的工具栏键(拖动排序的源)。 */
@@ -277,9 +293,14 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     setAiEditor(null);
   };
   const openAiEditor = (column?: WatchlistAiColumn): void => {
+    setAiRun(null);
     setAiEditor(column === undefined ? {} : { column });
     setAiDirty(false);
     setAiConfirm(false);
+  };
+  const openAiRun = (column: WatchlistAiColumn): void => {
+    setAiEditor(null);
+    setAiRun({ column });
   };
 
   /** AI 行第二行:指标标签 + 刷新状态。 */
@@ -305,6 +326,24 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
         openAiEditor(columnDef);
       },
     }, createElement(Pencil, {
+      className: 'dsh-invest-watchlist-icon', size: 13, strokeWidth: 1.8, 'aria-hidden': 'true',
+    }));
+  };
+  const aiRunButtonOf = (column: ResolvedColumn): ReactElement | null => {
+    const columnDef = aiColumnAt(column.contribution.id);
+    if (columnDef === undefined) return null;
+    return createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-watchlist-icon-button',
+      'aria-label': `${t('tableSettings.aiRun')} ${titleOf(column)}`,
+      title: t('tableSettings.aiRun'),
+      'data-testid': `settings-ai-run-${columnDef.id}`,
+      onClick: (event: { preventDefault(): void; stopPropagation(): void }) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openAiRun(columnDef);
+      },
+    }, createElement(Activity, {
       className: 'dsh-invest-watchlist-icon', size: 13, strokeWidth: 1.8, 'aria-hidden': 'true',
     }));
   };
@@ -529,19 +568,21 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   createElement('span', {
     className: `dsh-invest-watchlist-settings-column-tag is-${categoryOf(column)}`,
   }, categoryLabel(t, categoryOf(column))),
-  aiGearOf(column),
-  createElement('button', {
-    type: 'button',
-    className: 'dsh-invest-watchlist-icon-button',
-    'aria-label': `${t('column.moveUp')} ${titleOf(column)}`,
-    onClick: () => move(column, -1),
-  }, createElement(ArrowUp, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })),
-  createElement('button', {
-    type: 'button',
-    className: 'dsh-invest-watchlist-icon-button',
-    'aria-label': `${t('column.moveDown')} ${titleOf(column)}`,
-    onClick: () => move(column, 1),
-  }, createElement(ArrowDown, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })));
+  createElement('span', { className: 'dsh-invest-watchlist-settings-column-actions' },
+    aiRunButtonOf(column),
+    aiGearOf(column),
+    createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-watchlist-icon-button',
+      'aria-label': `${t('column.moveUp')} ${titleOf(column)}`,
+      onClick: () => move(column, -1),
+    }, createElement(ArrowUp, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })),
+    createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-watchlist-icon-button',
+      'aria-label': `${t('column.moveDown')} ${titleOf(column)}`,
+      onClick: () => move(column, 1),
+    }, createElement(ArrowDown, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' }))));
 
   const addRow = (column: ResolvedColumn): ReactElement => createElement('label', {
     key: column.contribution.id,
@@ -560,7 +601,9 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   column.visible
     ? createElement('span', { className: 'dsh-invest-watchlist-settings-column-check', 'aria-hidden': 'true' }, '✓')
     : null,
-  aiGearOf(column));
+  createElement('span', { className: 'dsh-invest-watchlist-settings-column-actions' },
+    aiRunButtonOf(column),
+    aiGearOf(column)));
 
   const addGroups = grouped.map((group) => createElement('div', {
     key: group.category,
@@ -943,6 +986,19 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     onCancelDiscard: () => setAiConfirm(false),
   });
 
+  const aiRunPane = aiRun === null || props.ai === undefined ? null : createElement(AiRunPanel, {
+    t,
+    column: aiRun.column,
+    state: props.ai.states.get(aiContributionId(aiRun.column.id)),
+    snapshot: props.ai.snapshot,
+    api: props.ai.api,
+    groupId: props.ai.groupId,
+    lookup: props.ai.lookup,
+    onBack: () => setAiRun(null),
+    onRefresh: props.ai.onRefresh,
+    onRefreshCell: props.ai.onRefreshCell,
+  });
+
   return createElement(Modal, {
     open: true,
     headless: true,
@@ -957,13 +1013,17 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     },
   },
   createElement('div', {
-    className: `dsh-invest-watchlist-settings-frame${aiEditor === null ? '' : ' is-editing'}`,
+    className: `dsh-invest-watchlist-settings-frame${aiEditor === null && aiRun === null ? '' : ' is-editing'}`,
     'data-testid': 'table-settings',
   },
-  aiEditor === null ? nav : null,
+  aiEditor === null && aiRun === null ? nav : null,
   createElement('div', {
     className: 'dsh-invest-watchlist-settings-body',
-    'data-testid': aiEditor === null ? `settings-pane-${tab}` : 'settings-pane-ai-editor',
+    'data-testid': aiEditor !== null
+      ? 'settings-pane-ai-editor'
+      : aiRun !== null
+        ? 'settings-pane-ai-run'
+        : `settings-pane-${tab}`,
   },
     createElement('button', {
       type: 'button',
@@ -972,10 +1032,12 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
       'data-testid': 'settings-close',
       onClick: requestClose,
     }, createElement(X, { className: 'dsh-invest-watchlist-icon', size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })),
-    aiEditor === null
-      ? (tab === 'columns' ? columnsPane
-        : tab === 'appearance' ? appearancePane
-          : tab === 'hotbar' ? hotbarPane
-            : watchlistsPane)
-      : aiEditorPane)));
+    aiEditor !== null
+      ? aiEditorPane
+      : aiRun !== null
+        ? aiRunPane
+        : (tab === 'columns' ? columnsPane
+          : tab === 'appearance' ? appearancePane
+            : tab === 'hotbar' ? hotbarPane
+              : watchlistsPane))));
 }

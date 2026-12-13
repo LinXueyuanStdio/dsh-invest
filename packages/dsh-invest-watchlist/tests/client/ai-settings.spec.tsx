@@ -47,6 +47,8 @@ const DOCUMENT = {
 function render(overrides: {
   columns?: readonly WatchlistAiColumn[];
   states?: ReadonlyMap<string, AiColumnState>;
+  snapshot?: unknown;
+  api?: unknown;
   onSave?: (column: WatchlistAiColumn, refresh: boolean) => Promise<{ ok: boolean; message?: string }>;
   onDelete?: (columnId: string) => Promise<{ ok: boolean; message?: string }>;
 } = {}) {
@@ -75,7 +77,9 @@ function render(overrides: {
         groupId: 'g',
         columns: overrides.columns ?? [COLUMN],
         states: overrides.states ?? new Map(),
+        snapshot: overrides.snapshot as never,
         errors: new Map(),
+        api: overrides.api as never,
         models: async () => ({
           ok: true,
           models: [{ provider: 'p', id: 'm', name: 'Model' }],
@@ -84,6 +88,8 @@ function render(overrides: {
         onSave,
         onDelete,
         onRefresh: async () => ({ ok: true }),
+        onRefreshCell: async () => ({ ok: true }),
+        lookup: () => undefined,
       }}
       onClose={onClose}
     />,
@@ -172,5 +178,33 @@ describe('AI 列设置', () => {
     const button = document.querySelector('[data-testid="settings-new-ai"]') as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     full.unmount();
+  });
+
+  it('AI 行的运行状态按钮打开详情页,读到历史后能返回列', async () => {
+    const api = {
+      runs: vi.fn(async () => ({
+        ok: true,
+        runs: [{
+          id: 1,
+          columnId: 'col-1',
+          metricIndex: 0,
+          startedAt: 1,
+          finishedAt: 2,
+          calls: 1,
+          rows: 1,
+          failed: 0,
+          status: 'ok',
+        }],
+      })),
+    };
+    const view = render({ api });
+    await flush(() => { (document.querySelector('[data-testid="settings-ai-run-col-1"]') as HTMLButtonElement).click(); });
+    expect(document.querySelector('[data-testid="settings-pane-ai-run"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="ai-run-panel"]')).not.toBeNull();
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(document.querySelectorAll('[data-testid="airun-history-row"]')).toHaveLength(1);
+    await flush(() => { (document.querySelector('[aria-label="Back to columns"]') as HTMLButtonElement).click(); });
+    expect(document.querySelector('[data-testid="settings-pane-columns"]')).not.toBeNull();
+    view.unmount();
   });
 });

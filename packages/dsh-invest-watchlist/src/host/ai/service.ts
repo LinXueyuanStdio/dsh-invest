@@ -67,7 +67,14 @@ export interface AiService {
     groupId: string,
     columnId: string,
     locale?: 'zh' | 'en',
+    membershipId?: string,
   ): Promise<AiRefreshResult | AiServiceFailure>;
+  runs(
+    scope: WatchlistScope,
+    groupId: string,
+    columnId: string,
+    limit?: number,
+  ): Promise<{ ok: true; runs: AiRun[] } | AiServiceFailure>;
   close(): void;
 }
 
@@ -141,7 +148,8 @@ function storedValues(
  */
 export function createAiService(deps: AiServiceDeps): AiService {
   const stores = new Map<string, AiDiskStore>();
-  const refreshing = new Set<string>();
+  /** 一列的在途刷新:键是作用域+列,值是 `*`(整列)或 membership id。 */
+  const refreshing = new Map<string, Set<string>>();
   const recent = new Map<string, number[]>();
   const pruned = new Map<string, string>();
   const knownGroups = new Map<string, string>();
@@ -218,31 +226,43 @@ export function createAiService(deps: AiServiceDeps): AiService {
       return { ok: true, snapshot: snapshotOf(groupId, columns, stored) };
     },
 
-    async refresh(scope, groupId, columnId, locale = 'zh') {
+    async refresh(scope, groupId, columnId, locale = 'zh', membershipId) {
       const llm = deps.llm?.();
       if (llm === undefined) {
         return { ok: false, code: 'llm-unavailable', message: '宿主没有可用的模型服务' };
       }
       const web = deps.web?.();
-      const flightKey = `${scopeKeyOf(scope)}|${columnId}`;
-      if (refreshing.has(flightKey)) {
-        return { ok: false, code: 'ai-busy', message: '这一列正在刷新', retryAfterMs: 1_000 };
-      }
-      const now = Date.now();
       const scopeKey = scopeKeyOf(scope);
-      const stamps = (recent.get(scopeKey) ?? []).filter((at) => now - at < 60_000);
-      if (stamps.length >= AI_LIMITS.refreshesPerMinute) {
-        const oldest = stamps[0] ?? now;
+      const flightKey = `${scopeKey}|${columnId}`;
+      const token = membershipId ?? '*';
+      const flights = refreshing.get(flightKey) ?? new Set<string>();
+      // 整列刷新与任何单行刷新互斥;不同行的单行刷新可以并行。
+      if (flights.has('*') || flights.has(token) || (membershipId === undefined && flights.size > 0)) {
         return {
           ok: false,
           code: 'ai-busy',
-          message: `刷新太频繁:每分钟最多 ${String(AI_LIMITS.refreshesPerMinute)} 次`,
-          retryAfterMs: 60_000 - (now - oldest),
+          message: membershipId === undefined ? '这一列正在刷新' : '这一行正在刷新',
+          retryAfterMs: 1_000,
         };
       }
-      stamps.push(now);
-      recent.set(scopeKey, stamps);
-      refreshing.add(flightKey);
+      const now = Date.now();
+      // 只有整列刷新计入限流;单行刷新是用户在表格里逐格点的,一次一个调用。
+      if (membershipId === undefined) {
+        const stamps = (recent.get(scopeKey) ?? []).filter((at) => now - at < 60_000);
+        if (stamps.length >= AI_LIMITS.refreshesPerMinute) {
+          const oldest = stamps[0] ?? now;
+          return {
+            ok: false,
+            code: 'ai-busy',
+            message: `刷新太频繁:每分钟最多 ${String(AI_LIMITS.refreshesPerMinute)} 次`,
+            retryAfterMs: 60_000 - (now - oldest),
+          };
+        }
+        stamps.push(now);
+        recent.set(scopeKey, stamps);
+      }
+      flights.add(token);
+      refreshing.set(flightKey, flights);
       const controller = new AbortController();
       const timer = setTimeout(() => { controller.abort(); }, AI_LIMITS.refreshTimeoutMs);
       try {
@@ -254,8 +274,18 @@ export function createAiService(deps: AiServiceDeps): AiService {
         const column = columns.find((one) => one.id === columnId);
         if (column === undefined) return { ok: false, code: 'ai-column-missing', message: `AI 列 '${columnId}' 不存在` };
         const members = membersOf(read.document, groupId);
-        const items = members.slice(0, AI_LIMITS.rows);
-        const truncated = members.length > AI_LIMITS.rows;
+        let items: readonly WatchlistItem[];
+        let truncated = false;
+        if (membershipId === undefined) {
+          items = members.slice(0, AI_LIMITS.rows);
+          truncated = members.length > AI_LIMITS.rows;
+        } else {
+          const one = members.find((item) => item.id === membershipId);
+          if (one === undefined) {
+            return { ok: false, code: 'ai-row-missing', message: `这一行不在分组里:${membershipId}` };
+          }
+          items = [one];
+        }
         const targets = items.map((item) => ({
           venue: item.venue,
           ticker: item.ticker,
@@ -318,9 +348,12 @@ export function createAiService(deps: AiServiceDeps): AiService {
           runs.push({
             columnId: column.id,
             metricIndex: index,
+            ...(membershipId === undefined ? {} : { membershipId }),
             startedAt,
             finishedAt,
             calls: outcome.calls,
+            rows: computeItems.length,
+            failed: outcome.values.filter((value) => value.error !== undefined).length,
             usage: outcome.usage,
             status: outcome.status,
             ...(outcome.error === undefined ? {} : { error: outcome.error }),
@@ -329,12 +362,17 @@ export function createAiService(deps: AiServiceDeps): AiService {
         }
         const store = storeFor(scope);
         store.write(groupId, stored, runs);
+        store.appendRuns(groupId, runs);
         // 超过行数上限的成员不属于这次计算,旧值也不能留着 —— 否则定义一改,
         // 这些行永远带着旧 hash,整列被标成 stale。
-        store.dropMembers(column.id, computeItems.map((item) => item.membershipId));
+        if (membershipId === undefined) {
+          store.dropMembers(column.id, computeItems.map((item) => item.membershipId));
+        }
         pruneIfChanged(scope, groupId, columns, members);
         const after = store.read(groupId);
-        const failed = after.values.filter((value) => value.columnId === column.id && value.status === 'error').length;
+        const failed = membershipId === undefined
+          ? after.values.filter((value) => value.columnId === column.id && value.status === 'error').length
+          : stored.filter((value) => value.status === 'error').length;
         return {
           ok: true,
           snapshot: snapshotOf(groupId, columns, after),
@@ -348,8 +386,23 @@ export function createAiService(deps: AiServiceDeps): AiService {
         return { ok: false, code: 'script-error', message: error instanceof Error ? error.message : String(error) };
       } finally {
         clearTimeout(timer);
-        refreshing.delete(flightKey);
+        flights.delete(token);
+        if (flights.size === 0) refreshing.delete(flightKey);
       }
+    },
+
+    async runs(scope, groupId, columnId, limit = AI_LIMITS.runHistory) {
+      const read = await deps.service.get(scope);
+      if (!read.ok) return { ok: false, code: read.code, message: read.message };
+      const group = groupOf(read.document, groupId);
+      if (group === undefined) return { ok: false, code: 'ai-group-missing', message: `分组 '${groupId}' 不存在` };
+      if (!normalizeAiColumns(group.aiColumns).some((column) => column.id === columnId)) {
+        return { ok: false, code: 'ai-column-missing', message: `AI 列 '${columnId}' 不存在` };
+      }
+      const capped = Number.isFinite(limit)
+        ? Math.max(1, Math.min(Math.trunc(limit), AI_LIMITS.runHistory))
+        : AI_LIMITS.runHistory;
+      return { ok: true, runs: storeFor(scope).readRuns(columnId, capped) };
     },
 
     close() {

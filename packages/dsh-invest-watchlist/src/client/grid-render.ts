@@ -43,10 +43,14 @@ export interface WatchlistCustomData {
   readonly xs?: readonly number[];
   /** 涨跌方向:决定 spark 的线色。 */
   readonly up: boolean;
-  /** AI 列的两行值。 */
+/** AI 列的两行值。 */
   readonly lines?: readonly AiCellLine[];
   /** AI 列的对齐(整列由指标类型决定)。 */
   readonly aiAlign?: 'left' | 'right';
+  /** 这一格正在单行刷新。 */
+  readonly aiRefreshing?: boolean;
+  /** 这一格右侧有刷新按钮。 */
+  readonly aiRefreshable?: boolean;
 }
 
 /** Glide 的自定义 cell。 */
@@ -241,7 +245,9 @@ export function cellOf(
     } satisfies WatchlistCustomCell;
   }
   if (isAiColumnId(id)) {
-    const lines = (Array.isArray(value) ? value : []) as readonly AiCellLine[];
+    const content = value as { readonly lines?: readonly AiCellLine[]; readonly refreshing?: boolean } | undefined;
+    const lines = (Array.isArray(content) ? content : content?.lines ?? []) as readonly AiCellLine[];
+    const refreshing = !Array.isArray(content) && content?.refreshing === true;
     const padded: readonly AiCellLine[] = lines.length === 0 ? [{ text: '—', tone: 'none' }] : lines;
     return {
       kind: GridCellKind.Custom,
@@ -254,6 +260,8 @@ export function cellOf(
         up: true,
         lines: padded,
         aiAlign: column.contribution.align === 'left' ? 'left' : 'right',
+        aiRefreshable: true,
+        ...(refreshing ? { aiRefreshing: true } : {}),
       },
       copyData: padded.map((line) => line.text).join(' '),
     } satisfies WatchlistCustomCell;
@@ -648,7 +656,10 @@ export const quoteRenderer: CustomRenderer<WatchlistCustomCell> = {
   measure: () => 96,
 };
 
-/** AI 列:一行或上下两行;数值按涨跌色。 */
+/** AI 单元格右侧刷新按钮的命中宽度(px)。 */
+export const AI_CELL_REFRESH_ZONE = 22;
+
+/** AI 列:一行或上下两行;数值按涨跌色;右缘是单行刷新按钮。 */
 export const aiRenderer: CustomRenderer<WatchlistCustomCell> = {
   kind: GridCellKind.Custom,
   isMatch: (cell): cell is WatchlistCustomCell => (cell.data as WatchlistCustomData)?.kind === 'ai',
@@ -659,14 +670,15 @@ export const aiRenderer: CustomRenderer<WatchlistCustomCell> = {
     const palette = theme as unknown as { watchlistUp?: string; watchlistDown?: string };
     const pad = 8;
     const right = cell.data.aiAlign !== 'left';
+    const refreshZone = cell.data.aiRefreshable === true ? AI_CELL_REFRESH_ZONE : 0;
     ctx.save();
     ctx.beginPath();
     ctx.rect(rect.x, rect.y, rect.width, rect.height);
     ctx.clip();
     ctx.textAlign = right ? 'right' : 'left';
     ctx.textBaseline = 'middle';
-    const x = right ? rect.x + rect.width - pad : rect.x + pad;
-    const maxWidth = Math.max(0, rect.width - pad * 2);
+    const x = right ? rect.x + rect.width - pad - refreshZone : rect.x + pad;
+    const maxWidth = Math.max(0, rect.width - pad * 2 - refreshZone);
     const paint = (line: AiCellLine, y: number, primary: boolean): void => {
       ctx.fillStyle = line.tone === 'up'
         ? palette.watchlistUp ?? '#0ecb81'
@@ -681,6 +693,14 @@ export const aiRenderer: CustomRenderer<WatchlistCustomCell> = {
     } else {
       paint(lines[0]!, rect.y + rect.height / 2 - 7, true);
       paint(lines[1]!, rect.y + rect.height / 2 + 7, false);
+    }
+    if (cell.data.aiRefreshable === true) {
+      ctx.textAlign = 'center';
+      ctx.font = '600 13px ' + theme.fontFamily;
+      ctx.globalAlpha = cell.data.aiRefreshing === true ? 0.45 : 0.7;
+      ctx.fillStyle = cell.data.aiRefreshing === true ? theme.accentColor : theme.textLight;
+      ctx.fillText(cell.data.aiRefreshing === true ? '…' : '↻', rect.x + rect.width - 11, rect.y + rect.height / 2);
+      ctx.globalAlpha = 1;
     }
     ctx.restore();
   },

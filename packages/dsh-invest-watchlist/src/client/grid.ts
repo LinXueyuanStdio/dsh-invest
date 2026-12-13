@@ -33,7 +33,7 @@ export interface PayloadColumn {
     style?: (this: { value: unknown; row: { data: Record<string, unknown>; index: number } }) => Record<string, string>;
   };
 }
-import { isAiColumnId } from '../shared/ai.ts';
+import { aiCellKey, isAiColumnId } from '../shared/ai.ts';
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { AiCellLine } from './ai-columns.ts';
 import { ashareTagsOf, type AshareTags } from './instrument-tags.ts';
@@ -59,6 +59,8 @@ export interface AiGridInput {
   readonly headers: ReadonlyMap<string, { readonly columnId: string; readonly labels: readonly string[] }>;
   /** 合成列 id → membership id → 行。 */
   readonly cells: ReadonlyMap<string, ReadonlyMap<string, readonly AiCellLine[]>>;
+  /** 正在刷新的单行({@link aiCellKey});缺省视为没有。 */
+  readonly refreshing?: ReadonlySet<string>;
 }
 
 /** 一张表要交给 Grid 的数据与列。 */
@@ -924,7 +926,11 @@ export function buildGridPayload(
       if (isAiColumnId(id)) {
         const lines = ai?.cells.get(id)?.get(item.id);
         const count = ai?.headers.get(id)?.labels.length ?? 0;
-        list.push(lines ?? Array.from({ length: count }, () => ({ text: '—', tone: 'none' as const })));
+        const columnId = ai?.headers.get(id)?.columnId;
+        list.push({
+          lines: lines ?? Array.from({ length: count }, () => ({ text: '—', tone: 'none' as const })),
+          refreshing: columnId !== undefined && ai?.refreshing?.has(aiCellKey(columnId, item.id)) === true,
+        });
       } else if (kind === 'name') {
         const fields = [display.name, display.code, display.market ?? '', status];
         // 第五段只在聚合时出现:平表的名字数据形状与引入分组之前完全一样。

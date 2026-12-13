@@ -6,8 +6,8 @@
  * @module dsh-invest-watchlist/client/ai
  */
 
-import type { AiGroupSnapshot, AiUsage } from '../shared/ai.ts';
-import { normalizeAiSnapshot } from '../shared/ai.ts';
+import type { AiGroupSnapshot, AiRun, AiUsage } from '../shared/ai.ts';
+import { normalizeAiRuns, normalizeAiSnapshot } from '../shared/ai.ts';
 import { workspaceHeader, type FetchInitLike, type FetchLike } from './api.ts';
 
 /** 一次刷新的结果。 */
@@ -30,7 +30,17 @@ export interface AiFailure {
 /** API。 */
 export interface AiApi {
   values(groupId: string): Promise<{ ok: true; snapshot: AiGroupSnapshot } | AiFailure>;
-  refresh(groupId: string, columnId: string, locale: string): Promise<{ ok: true; result: AiRefreshPayload } | AiFailure>;
+  refresh(
+    groupId: string,
+    columnId: string,
+    locale: string,
+    membershipId?: string,
+  ): Promise<{ ok: true; result: AiRefreshPayload } | AiFailure>;
+  runs(
+    groupId: string,
+    columnId: string,
+    limit?: number,
+  ): Promise<{ ok: true; runs: AiRun[] } | AiFailure>;
 }
 
 interface Options {
@@ -99,11 +109,16 @@ export function createAiApi(options: Options): AiApi {
       if (snapshot === undefined) return { ok: false, code: 'bad-shape', message: '值快照形状不对' };
       return { ok: true, snapshot };
     },
-    async refresh(groupId, columnId, locale) {
+    async refresh(groupId, columnId, locale, membershipId) {
       const result = await send(`/refresh${options.scope === 'global' ? '?scope=global' : ''}`, {
         method: 'POST',
         headers: headers({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ groupId, columnId, locale }),
+        body: JSON.stringify({
+          groupId,
+          columnId,
+          locale,
+          ...(membershipId === undefined ? {} : { membershipId }),
+        }),
       });
       if (!result.ok) return result;
       const snapshot = normalizeAiSnapshot(result.payload, groupId);
@@ -124,6 +139,17 @@ export function createAiApi(options: Options): AiApi {
             : {}),
         },
       };
+    },
+    async runs(groupId, columnId, limit) {
+      const params = new URLSearchParams({ groupId, columnId });
+      if (limit !== undefined) params.set('limit', String(limit));
+      if (options.scope === 'global') params.set('scope', 'global');
+      const result = await send(`/runs?${params.toString()}`, { method: 'GET', headers: headers() });
+      if (!result.ok) return result;
+      const raw = typeof result.payload === 'object' && result.payload !== null
+        ? (result.payload as Record<string, unknown>)['runs']
+        : undefined;
+      return { ok: true, runs: normalizeAiRuns(raw) };
     },
   };
 }

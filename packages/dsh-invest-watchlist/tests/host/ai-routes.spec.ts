@@ -71,6 +71,7 @@ function fakeAi(overrides: Partial<AiService> = {}): AiService {
       failed: 0,
       truncated: false,
     })),
+    runs: vi.fn(async () => ({ ok: true as const, runs: [] })),
     close: vi.fn(),
     ...overrides,
   } as AiService;
@@ -153,5 +154,48 @@ describe('AI 列路由', () => {
     );
     expect(out.captured.status).toBe(200);
     expect(values).toHaveBeenCalledWith({ kind: 'workspace', workspace: '/w' }, 'g');
+  });
+
+  it('refresh 把 membershipId 透传给服务', async () => {
+    const refresh = vi.fn(async () => ({
+      ok: true as const,
+      snapshot: { groupId: 'g', savedAt: 2, stale: [], values: [], runs: [] },
+      calls: 1,
+      usage: { inputTokens: 1, outputTokens: 1 },
+      failed: 0,
+      truncated: false,
+    }));
+    const out = response();
+    await handleAiRoute(
+      request(`${AI_PREFIX}/refresh?scope=global`, {
+        method: 'POST',
+        body: { groupId: 'g', columnId: 'c', membershipId: 'm-1' },
+      }),
+      out.res,
+      { service: fakeAi({ refresh: refresh as never }) },
+    );
+    expect(out.captured.status).toBe(200);
+    expect(refresh).toHaveBeenCalledWith(expect.anything(), 'g', 'c', 'zh', 'm-1');
+  });
+
+  it('GET runs 需要 groupId/columnId;返回历史', async () => {
+    const missing = response();
+    await handleAiRoute(
+      request(`${AI_PREFIX}/runs?groupId=g&scope=global`),
+      missing.res,
+      { service: fakeAi() },
+    );
+    expect(missing.captured.status).toBe(400);
+
+    const runs = vi.fn(async () => ({ ok: true as const, runs: [{ columnId: 'c', metricIndex: 0, startedAt: 1, finishedAt: 2, calls: 1, status: 'ok' as const }] }));
+    const out = response();
+    await handleAiRoute(
+      request(`${AI_PREFIX}/runs?groupId=g&columnId=c&limit=5&scope=global`),
+      out.res,
+      { service: fakeAi({ runs: runs as never }) },
+    );
+    expect(out.captured.status).toBe(200);
+    expect(out.captured.body).toMatchObject({ ok: true, runs: [{ columnId: 'c' }] });
+    expect(runs).toHaveBeenCalledWith(expect.anything(), 'g', 'c', 5);
   });
 });

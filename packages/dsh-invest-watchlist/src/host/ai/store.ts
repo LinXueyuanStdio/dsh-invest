@@ -17,8 +17,8 @@ import type { AiRun, AiUsage, AiValueCell } from '../../shared/ai.ts';
 /** 数据库文件名。 */
 const DB_FILE = 'watchlist-ai.sqlite';
 
-/** schema 版本;值是快照,版本不符直接重建。 */
-const SCHEMA_VERSION = 1;
+/** schema 版本;值是快照,版本不符直接重建。v2 加了运行历史。 */
+const SCHEMA_VERSION = 2;
 
 /** 库里的值多一个定义指纹。 */
 export interface AiStoredValue extends AiValueCell {
@@ -55,6 +55,10 @@ export interface AiDiskStore {
   dropMembers(columnId: string, membershipIds: readonly string[]): void;
   /** 删掉已不存在的分组的全部行。 */
   dropGroups(keepGroupIds: readonly string[]): void;
+  /** 追加一批运行记录(整列或单行)。 */
+  appendRuns(groupId: string, runs: readonly AiRun[]): void;
+  /** 读一列最近的运行记录(新的在前)。 */
+  readRuns(columnId: string, limit: number): AiRun[];
   close(): void;
 }
 
@@ -82,6 +86,29 @@ function usageOf(raw: unknown): AiUsage | undefined {
   } catch {
     return undefined;
   }
+}
+
+function runOf(row: Row): AiRun {
+  const usage = usageOf(row['usage_json']);
+  const membershipId = textOf(row['membership_id']);
+  const id = numberOf(row['id']);
+  const rows = numberOf(row['rows']);
+  const failed = numberOf(row['failed']);
+  return {
+    ...(id === undefined ? {} : { id }),
+    columnId: String(row['column_id']),
+    metricIndex: Number(row['metric_index']),
+    ...(membershipId === undefined ? {} : { membershipId }),
+    startedAt: Number(row['started_at'] ?? 0),
+    finishedAt: Number(row['finished_at'] ?? 0),
+    calls: Number(row['calls'] ?? 0),
+    ...(rows === undefined ? {} : { rows }),
+    ...(failed === undefined ? {} : { failed }),
+    ...(usage === undefined ? {} : { usage }),
+    status: row['status'] === 'ok' || row['status'] === 'partial' ? row['status'] : 'error',
+    ...(textOf(row['error']) === undefined ? {} : { error: textOf(row['error']) }),
+    ...(textOf(row['degraded']) === undefined ? {} : { degraded: textOf(row['degraded']) }),
+  };
 }
 
 /** 打开一个库;失败只告警,返回空实现。 */
@@ -124,8 +151,26 @@ export function createAiStore(options: {
           degraded     TEXT,
           PRIMARY KEY (column_id, metric_index)
         );
+        CREATE TABLE IF NOT EXISTS ai_run_log (
+          id            INTEGER PRIMARY KEY AUTOINCREMENT,
+          column_id     TEXT NOT NULL,
+          group_id      TEXT NOT NULL,
+          metric_index  INTEGER NOT NULL,
+          membership_id TEXT,
+          started_at    INTEGER NOT NULL,
+          finished_at   INTEGER NOT NULL,
+          calls         INTEGER NOT NULL,
+          rows          INTEGER NOT NULL,
+          failed        INTEGER NOT NULL,
+          usage_json    TEXT,
+          status        TEXT NOT NULL,
+          error         TEXT,
+          degraded      TEXT
+        );
         CREATE INDEX IF NOT EXISTS ai_values_group ON ai_values (group_id);
         CREATE INDEX IF NOT EXISTS ai_runs_group ON ai_runs (group_id);
+        CREATE INDEX IF NOT EXISTS ai_run_log_column ON ai_run_log (column_id, finished_at DESC);
+        CREATE INDEX IF NOT EXISTS ai_run_log_group ON ai_run_log (group_id);
         PRAGMA user_version = ${String(SCHEMA_VERSION)};
       `);
     };
@@ -133,7 +178,8 @@ export function createAiStore(options: {
       mkdirSync(dirname(options.path), { recursive: true });
       let db = new DatabaseSync(options.path);
       const version = Number((db.prepare('PRAGMA user_version').get() as Row | undefined)?.['user_version'] ?? 0);
-      if (version !== SCHEMA_VERSION && version !== 0) {
+      // v1 没有运行历史表;上面的 CREATE IF NOT EXISTS 会补表,不必丢值。
+      if (version !== SCHEMA_VERSION && version !== 0 && version !== 1) {
         db.close();
         renameSync(options.path, `${options.path}.corrupt-${String(Date.now())}`);
         db = new DatabaseSync(options.path);
@@ -169,17 +215,7 @@ export function createAiStore(options: {
         computedAt: Number(row['computed_at'] ?? 0),
         definitionHash: String(row['definition_hash'] ?? ''),
       }));
-      const runs: AiRun[] = runRows.map((row) => ({
-        columnId: String(row['column_id']),
-        metricIndex: Number(row['metric_index']),
-        startedAt: Number(row['started_at'] ?? 0),
-        finishedAt: Number(row['finished_at'] ?? 0),
-        calls: Number(row['calls'] ?? 0),
-        ...(usageOf(row['usage_json']) === undefined ? {} : { usage: usageOf(row['usage_json']) }),
-        status: row['status'] === 'ok' || row['status'] === 'partial' ? row['status'] : 'error',
-        ...(textOf(row['error']) === undefined ? {} : { error: textOf(row['error']) }),
-        ...(textOf(row['degraded']) === undefined ? {} : { degraded: textOf(row['degraded']) }),
-      }));
+      const runs: AiRun[] = runRows.map(runOf);
       const savedAt = Math.max(
         0,
         ...values.map((cell) => cell.computedAt),
@@ -257,6 +293,59 @@ export function createAiStore(options: {
     }
   };
 
+  const appendRuns = (groupId: string, runs: readonly AiRun[]): void => {
+    const db = open();
+    if (db === undefined || runs.length === 0) return;
+    const insert = db.prepare(`
+      INSERT INTO ai_run_log (column_id, group_id, metric_index, membership_id, started_at, finished_at, calls, rows, failed, usage_json, status, error, degraded)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const trim = db.prepare(`
+      DELETE FROM ai_run_log WHERE column_id = ? AND id NOT IN (
+        SELECT id FROM ai_run_log WHERE column_id = ? ORDER BY finished_at DESC, id DESC LIMIT 200
+      )
+    `);
+    db.exec('BEGIN');
+    try {
+      for (const run of runs) {
+        insert.run(
+          run.columnId,
+          groupId,
+          run.metricIndex,
+          run.membershipId ?? null,
+          run.startedAt,
+          run.finishedAt,
+          run.calls,
+          run.rows ?? 0,
+          run.failed ?? 0,
+          run.usage === undefined ? null : JSON.stringify(run.usage),
+          run.status,
+          run.error ?? null,
+          run.degraded ?? null,
+        );
+      }
+      for (const columnId of new Set(runs.map((run) => run.columnId))) trim.run(columnId, columnId);
+      db.exec('COMMIT');
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch { /* 已回滚 */ }
+      options.warn?.(`AI 运行历史写入失败:${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  const readRuns = (columnId: string, limit: number): AiRun[] => {
+    const db = open();
+    if (db === undefined) return [];
+    try {
+      const rows = db.prepare(
+        'SELECT id, column_id, metric_index, membership_id, started_at, finished_at, calls, rows, failed, usage_json, status, error, degraded FROM ai_run_log WHERE column_id = ? ORDER BY finished_at DESC, id DESC LIMIT ?',
+      ).all(columnId, Math.max(1, Math.trunc(limit))) as Row[];
+      return rows.map(runOf);
+    } catch (error) {
+      options.warn?.(`AI 运行历史读取失败:${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    }
+  };
+
   const prune = (groupId: string, columnIds: readonly string[], membershipIds: readonly string[]): void => {
     const db = open();
     if (db === undefined) return;
@@ -265,13 +354,18 @@ export function createAiStore(options: {
     try {
       const rows = db.prepare('SELECT DISTINCT column_id, membership_id FROM ai_values WHERE group_id = ?').all(groupId) as Row[];
       const runs = db.prepare('SELECT DISTINCT column_id FROM ai_runs WHERE group_id = ?').all(groupId) as Row[];
+      const logColumns = db.prepare('SELECT DISTINCT column_id FROM ai_run_log WHERE group_id = ?').all(groupId) as Row[];
       const remove = db.prepare('DELETE FROM ai_values WHERE column_id = ? AND group_id = ? AND membership_id = ?');
       const removeColumn = db.prepare('DELETE FROM ai_values WHERE column_id = ? AND group_id = ?');
       const removeRun = db.prepare('DELETE FROM ai_runs WHERE column_id = ? AND group_id = ?');
+      const removeLog = db.prepare('DELETE FROM ai_run_log WHERE column_id = ? AND group_id = ?');
       db.exec('BEGIN');
-      for (const row of runs) {
+      for (const row of [...runs, ...logColumns]) {
         const columnId = String(row['column_id']);
-        if (!keepColumns.has(columnId)) removeRun.run(columnId, groupId);
+        if (!keepColumns.has(columnId)) {
+          removeRun.run(columnId, groupId);
+          removeLog.run(columnId, groupId);
+        }
       }
       for (const row of rows) {
         const columnId = String(row['column_id']);
@@ -315,15 +409,18 @@ export function createAiStore(options: {
     try {
       const valueGroups = db.prepare('SELECT DISTINCT group_id FROM ai_values').all() as Row[];
       const runGroups = db.prepare('SELECT DISTINCT group_id FROM ai_runs').all() as Row[];
+      const logGroups = db.prepare('SELECT DISTINCT group_id FROM ai_run_log').all() as Row[];
       const removeValues = db.prepare('DELETE FROM ai_values WHERE group_id = ?');
       const removeRuns = db.prepare('DELETE FROM ai_runs WHERE group_id = ?');
+      const removeLogs = db.prepare('DELETE FROM ai_run_log WHERE group_id = ?');
       db.exec('BEGIN');
-      for (const rows of [valueGroups, runGroups]) {
+      for (const rows of [valueGroups, runGroups, logGroups]) {
         for (const row of rows) {
           const groupId = String(row['group_id']);
           if (keep.has(groupId)) continue;
           removeValues.run(groupId);
           removeRuns.run(groupId);
+          removeLogs.run(groupId);
         }
       }
       db.exec('COMMIT');
@@ -339,6 +436,8 @@ export function createAiStore(options: {
     prune,
     dropMembers,
     dropGroups,
+    appendRuns,
+    readRuns,
     close() {
       try { database?.close(); } catch { /* 已关闭 */ }
       database = undefined;

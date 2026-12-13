@@ -33,6 +33,7 @@ import {
   resolveColumns,
   type ResolvedColumn,
 } from '../../src/client/columns.ts';
+import { aiCellKey } from '../../src/shared/ai.ts';
 import type { WatchlistColumnContribution, WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 
 const t = (key: string): string => key;
@@ -664,6 +665,30 @@ describe('注入列与内建列短名撞车', () => {
 });
 
 describe('buildGridPayload', () => {
+  it('AI 列的值带单行刷新标记', () => {
+    const id = 'dsh-invest-watchlist:ai.col-1';
+    const aiColumns = resolveColumns([{ id, title: 'AI', width: 120, cell: () => '' }], undefined);
+    const payload = buildGridPayload(
+      [item(0)],
+      new Map(),
+      aiColumns,
+      t,
+      'en',
+      NOW,
+      undefined,
+      DEFAULT_GRID_PRESENTATION,
+      {
+        headers: new Map([[id, { columnId: 'col-1', labels: ['预测'] }]]),
+        cells: new Map([[id, new Map([['i-0', [{ text: '涨', tone: 'none' as const }]]])]]),
+        refreshing: new Set([aiCellKey('col-1', 'i-0')]),
+      },
+    );
+    expect(payload.data[id]?.[0]).toMatchObject({
+      lines: [{ text: '涨', tone: 'none' }],
+      refreshing: true,
+    });
+  });
+
   it('0/1/1,234/10,000 行列数一致,行数等于输入', () => {
     for (const count of [0, 1, 1234, 10_000]) {
       const items = Array.from({ length: count }, (_, index) => item(index));

@@ -494,7 +494,16 @@ async function computeEach(options: AiComputeOptions, signal: AbortSignal): Prom
   };
 }
 
-async function computeGroup(options: AiComputeOptions, signal: AbortSignal): Promise<AiMetricOutcome> {
+/** 把一组的标的切成若干块;group 模式一块一次调用。 */
+function chunksOf<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size) as T[]);
+  }
+  return chunks;
+}
+
+async function computeGroupChunk(options: AiComputeOptions, signal: AbortSignal): Promise<AiMetricOutcome> {
   const call = deadlineSignal(signal, AI_LIMITS.groupCallTimeoutMs);
   try {
     const result = options.metric.web === true
@@ -531,6 +540,50 @@ async function computeGroup(options: AiComputeOptions, signal: AbortSignal): Pro
   } finally {
     call.dispose();
   }
+}
+
+/**
+ * group 模式:按块调用后合并。
+ *
+ * 整组 60 行一次调用时,模型经常在收尾前被 maxTokens 截断,整列记
+ * `missing-values`;按 20 行一块调用,单次输出小得多。某一块连数组都拿不到时,
+ * 退回 each 把这一块逐行补齐 —— 慢一点,但不让整列空白。
+ */
+async function computeGroup(options: AiComputeOptions, signal: AbortSignal): Promise<AiMetricOutcome> {
+  const values: AiComputedValue[] = [];
+  let calls = 0;
+  let usage: AiUsage = { inputTokens: 0, outputTokens: 0 };
+  const errors: string[] = [];
+  const degradedParts: string[] = [];
+  for (const chunk of chunksOf(options.items, AI_LIMITS.groupChunkRows)) {
+    if (signal.aborted) {
+      values.push(...chunk.map((item) => ({ membershipId: item.membershipId, error: 'timeout' })));
+      errors.push('timeout');
+      continue;
+    }
+    let outcome = await computeGroupChunk({ ...options, items: chunk }, signal);
+    if (outcome.status === 'error' && outcome.error === 'missing-values') {
+      const fallback = await computeEach({ ...options, items: chunk }, signal);
+      outcome = { ...fallback, degraded: 'group-fallback' };
+      degradedParts.push('group-fallback');
+    } else if (outcome.degraded !== undefined) {
+      degradedParts.push(outcome.degraded);
+    }
+    calls += outcome.calls;
+    usage = addUsage(usage, outcome.usage);
+    values.push(...outcome.values);
+    if (outcome.error !== undefined) errors.push(outcome.error);
+  }
+  const failed = values.filter((value) => value.error !== undefined).length;
+  const status = failed === 0 ? 'ok' : failed >= values.length ? 'error' : 'partial';
+  return {
+    values,
+    calls,
+    usage,
+    status,
+    ...(status === 'ok' ? {} : { error: errors[0] ?? 'failed' }),
+    ...(degradedParts.length === 0 ? {} : { degraded: [...new Set(degradedParts)].join(',') }),
+  };
 }
 
 /**

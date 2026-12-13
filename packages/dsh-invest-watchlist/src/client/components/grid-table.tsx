@@ -29,6 +29,7 @@ import {
 } from '@glideapps/glide-data-grid';
 import type { WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
 import type { WatchlistRowKey } from '../store.ts';
+import { isAiColumnId } from '../../shared/ai.ts';
 import { columnKind, isBuiltInColumnId, isSortableKind, type ResolvedColumn } from '../columns.ts';
 import {
   buildGridPayload,
@@ -44,7 +45,15 @@ import {
   type PayloadColumn,
 } from '../grid.ts';
 import type { Translate } from '../i18n.ts';
-import { cellOf, paletteFrom, paletteTheme, samePalette, watchlistRenderers, type WatchlistPalette } from '../grid-render.ts';
+import {
+  AI_CELL_REFRESH_ZONE,
+  cellOf,
+  paletteFrom,
+  paletteTheme,
+  samePalette,
+  watchlistRenderers,
+  type WatchlistPalette,
+} from '../grid-render.ts';
 import { readTablePrefs, writeTablePrefs } from '../table-prefs.ts';
 import type { AiCellLine, AiColumnState, AiHeaderInfo } from '../ai-columns.ts';
 import { observeThemeChange } from '../theme-observer.ts';
@@ -100,6 +109,8 @@ export interface GridTableProps {
   onSelect(item: WatchlistItem): void;
   onVisibleRange(rows: readonly WatchlistRowKey[]): void;
   onContextMenu(item: WatchlistItem, x: number, y: number): void;
+  /** 表头右键:列菜单(锚点用视口坐标)。 */
+  onColumnMenu?(column: ResolvedColumn, point: { readonly x: number; readonly y: number }): void;
   onKeyDown?(event: KeyboardEvent, item: WatchlistItem | undefined): void;
   /** 表头点击排序(参数是列的短名,例如 `pct`)。 */
   onSort?(kind: string): void;
@@ -108,7 +119,9 @@ export interface GridTableProps {
     readonly headers: ReadonlyMap<string, AiHeaderInfo>;
     readonly states: ReadonlyMap<string, AiColumnState>;
     readonly cells: ReadonlyMap<string, ReadonlyMap<string, readonly AiCellLine[]>>;
+    readonly refreshingCells: ReadonlySet<string>;
     onRefresh(columnId: string): void;
+    onRefreshCell(columnId: string, membershipId: string): void;
   };
 }
 
@@ -311,9 +324,13 @@ export function GridTable(props: GridTableProps): ReactElement {
     Date.now(),
     props.venueCounts,
     presentation,
-    props.ai === undefined ? undefined : { headers: props.ai.headers, cells: props.ai.cells },
+    props.ai === undefined ? undefined : {
+      headers: props.ai.headers,
+      cells: props.ai.cells,
+      refreshing: props.ai.refreshingCells,
+    },
   ), [props.rows, props.quotes, props.columns, props.t, props.locale, props.venueCounts, presentation,
-    props.ai?.headers, props.ai?.cells]);
+    props.ai?.headers, props.ai?.cells, props.ai?.refreshingCells]);
 
   /** 列的 formatter/style 按 id 取:payload 的列含被宽度裁掉的列,下标与 `visible` 不一一对应。 */
   const cellsById = useMemo(() => {
@@ -641,13 +658,21 @@ export function GridTable(props: GridTableProps): ReactElement {
     getCellContent,
     customRenderers: watchlistRenderers,
     onVisibleRegionChanged: onVisible,
-    onCellClicked: (cell: Item) => {
+    onCellClicked: (cell: Item, event) => {
       if (suppressClickRef.current) {
         suppressClickRef.current = false;
         return;
       }
       const item = props.rows[cell[1]];
-      if (item !== undefined && !isSectionRow(item)) props.onSelect(item);
+      if (item === undefined || isSectionRow(item)) return;
+      const column = visible[cell[0]];
+      const aiHeader = column === undefined ? undefined : props.ai?.headers.get(column.contribution.id);
+      if (column !== undefined && aiHeader !== undefined && isAiColumnId(column.contribution.id)
+        && event.localEventX >= event.bounds.width - AI_CELL_REFRESH_ZONE) {
+        props.ai?.onRefreshCell(aiHeader.columnId, item.id);
+        return;
+      }
+      props.onSelect(item);
     },
     onCellActivated: (cell: Item) => {
       const item = props.rows[cell[1]];
@@ -676,6 +701,19 @@ export function GridTable(props: GridTableProps): ReactElement {
       }
       const kind = columnKind(column.contribution.id);
       if (isSortableKind(kind)) props.onSort?.(kind);
+    },
+    onHeaderContextMenu: (colIndex: number, event: {
+      localEventX: number;
+      bounds: { x: number; y: number; width: number; height: number };
+      preventDefault(): void;
+    }) => {
+      const column = visible[colIndex];
+      if (column === undefined) return;
+      event.preventDefault();
+      props.onColumnMenu?.(column, {
+        x: event.bounds.x + event.localEventX,
+        y: event.bounds.y + event.bounds.height,
+      });
     },
     // Glide 只在这条回调存在时才画 resizer；关掉偏好必须真的不传。
     ...(props.resizable === false ? {} : {

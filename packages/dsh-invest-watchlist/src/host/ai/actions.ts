@@ -24,6 +24,7 @@ import {
   newAiColumnId,
   newAiMetricId,
   normalizeAiColumns,
+  type AiRun,
   type AiValueCell,
 } from '../../shared/ai.ts';
 import { scopeOfContext } from '../actions.ts';
@@ -646,6 +647,7 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       properties: {
         groupId: { type: 'string' },
         columnId: { type: 'string' },
+        membershipId: { type: 'string', description: '只刷新这一行;省略则刷新整列' },
         locale: { type: 'string', enum: ['zh', 'en'], description: '文本指标的输出语言;缺省 zh' },
       },
     },
@@ -673,8 +675,9 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       const groupId = stringOf(input['groupId']);
       const columnId = stringOf(input['columnId']);
       if (groupId === undefined || columnId === undefined) throw codedError('bad-args', 'groupId 与 columnId 必填');
+      const membershipId = stringOf(input['membershipId']);
       const locale = input['locale'] === 'en' ? 'en' : 'zh';
-      const result = await deps.ai.refresh(scopeOfContext(context), groupId, columnId, locale);
+      const result = await deps.ai.refresh(scopeOfContext(context), groupId, columnId, locale, membershipId);
       if (!result.ok) return rejected(result.code, result.message);
       return {
         columnId,
@@ -688,7 +691,55 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
     },
   };
 
-  return [list, values, set, remove, refresh];
+  const runs: InvestAction = {
+    name: 'watchlist.ai_columns.runs',
+    side: 'host',
+    title: '读一列最近的运行记录(整列或单行,新的在前)',
+    args: {
+      type: 'object',
+      required: ['groupId', 'columnId'],
+      properties: {
+        groupId: { type: 'string' },
+        columnId: { type: 'string' },
+        limit: { type: 'integer', minimum: 1, maximum: AI_LIMITS.runHistory, description: `最多几条,默认 20,上限 ${String(AI_LIMITS.runHistory)}` },
+      },
+    },
+    returns: {
+      type: 'object',
+      required: ['runs'],
+      properties: {
+        runs: {
+          type: 'array',
+          items: {
+            type: 'object',
+            description: '一次运行:范围(整列/单行)、时间、调用数、Token、行数、失败数与错误',
+          },
+        },
+      },
+    },
+    examples: [{ groupId: 'g-default', columnId: 'col-abc123', limit: 20 }],
+    errors: ['bad-args'],
+    idempotency: 'pure',
+    timeoutMs: 10_000,
+    links: ['watchlist.ai_columns.values'],
+    async run(args, context) {
+      const input = recordOf(args);
+      if (input === undefined) throw codedError('bad-args', '参数必须是对象');
+      const groupId = stringOf(input['groupId']);
+      const columnId = stringOf(input['columnId']);
+      if (groupId === undefined || columnId === undefined) throw codedError('bad-args', 'groupId 与 columnId 必填');
+      const rawLimit = input['limit'];
+      const limit = rawLimit === undefined ? undefined : integerOf(rawLimit);
+      if (rawLimit !== undefined && (limit === undefined || limit < 1 || limit > AI_LIMITS.runHistory)) {
+        throw codedError('bad-args', `limit 必须是 1–${String(AI_LIMITS.runHistory)} 的整数`);
+      }
+      const result = await deps.ai.runs(scopeOfContext(context), groupId, columnId, limit);
+      if (!result.ok) return rejected(result.code, result.message);
+      return { runs: result.runs as AiRun[] };
+    },
+  };
+
+  return [list, values, set, remove, refresh, runs];
 }
 
 function isRejected(value: unknown): value is { readonly ok: false; readonly code: string; readonly message: string } {

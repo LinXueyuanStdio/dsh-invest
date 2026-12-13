@@ -24,11 +24,15 @@ export const AI_LIMITS = {
   maxTokens: 1_600,
   webRounds: 3,
   refreshesPerMinute: 6,
+  /** 一次运行历史读取的上限;运行详情只展示最近的这些条。 */
+  runHistory: 50,
   /**
-   * group 模式一次调用要写回整组(最多 60 行),20 秒不够;仍小于一列
-   * 120 秒的刷新总超时。
+   * group 模式按块调用;一块最多 20 行,35 秒一块,三块仍在一列 120 秒的
+   * 刷新总超时之内。整组 60 行一次要的输出容易被截断成 missing-values。
    */
-  groupCallTimeoutMs: 90_000,
+  groupCallTimeoutMs: 35_000,
+  /** group 模式单次最多喂多少行;整组 60 行一次要的输出容易被截断。 */
+  groupChunkRows: 20,
 } as const;
 
 /** 一列在表格里的合成 id 前缀。 */
@@ -60,12 +64,20 @@ export interface AiUsage {
 
 /** 一个指标的一次刷新。 */
 export interface AiRun {
+  /** 历史记录 id;`GET /ai/runs` 才有,最新快照里没有。 */
+  readonly id?: number;
   readonly columnId: string;
   readonly metricIndex: number;
+  /** 单行刷新时是 membership id;整列刷新没有。 */
+  readonly membershipId?: string;
   readonly startedAt: number;
   readonly finishedAt: number;
   /** 本次真实发出的模型调用数。 */
   readonly calls: number;
+  /** 本次覆盖的行数。 */
+  readonly rows?: number;
+  /** 本次失败的行数。 */
+  readonly failed?: number;
   readonly usage?: AiUsage;
   readonly status: 'ok' | 'partial' | 'error';
   readonly error?: string;
@@ -114,6 +126,11 @@ export function aiColumnIdOf(contributionId: string): string {
 /** 合成列 id。 */
 export function aiContributionId(columnId: string): string {
   return `${AI_COLUMN_PREFIX}${columnId}`;
+}
+
+/** 单行刷新在客户端状态里的键(列 + membership)。 */
+export function aiCellKey(columnId: string, membershipId: string): string {
+  return `${columnId}\u0000${membershipId}`;
 }
 
 /** 生成一个列 id。 */
@@ -346,17 +363,35 @@ function normalizeAiRun(raw: unknown): AiRun | undefined {
   const status = raw['status'] === 'ok' || raw['status'] === 'partial' || raw['status'] === 'error'
     ? raw['status']
     : 'error';
+  const membershipId = nonEmpty(raw['membershipId']);
+  const rows = finiteOrUndefined(raw['rows']);
+  const failed = finiteOrUndefined(raw['failed']);
+  const id = finiteOrUndefined(raw['id']);
   return {
+    ...(id === undefined ? {} : { id: Math.max(0, Math.trunc(id)) }),
     columnId,
     metricIndex: Math.max(0, Math.trunc(metricIndex)),
+    ...(membershipId === undefined ? {} : { membershipId }),
     startedAt: finiteOrUndefined(raw['startedAt']) ?? 0,
     finishedAt: finiteOrUndefined(raw['finishedAt']) ?? 0,
     calls: finiteOrUndefined(raw['calls']) ?? 0,
+    ...(rows === undefined ? {} : { rows: Math.max(0, Math.trunc(rows)) }),
+    ...(failed === undefined ? {} : { failed: Math.max(0, Math.trunc(failed)) }),
     ...(usage === undefined ? {} : { usage }),
     status,
     ...(typeof raw['error'] === 'string' && raw['error'] !== '' ? { error: raw['error'] } : {}),
     ...(typeof raw['degraded'] === 'string' && raw['degraded'] !== '' ? { degraded: raw['degraded'] } : {}),
   };
+}
+
+/**
+ * 归一化一组运行记录。
+ * @param raw - `GET /ai/runs` 返回的 `runs`。
+ * @returns 合法记录;坏条目丢弃。
+ */
+export function normalizeAiRuns(raw: unknown): AiRun[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(normalizeAiRun).filter((run): run is AiRun => run !== undefined);
 }
 
 /**

@@ -104,7 +104,7 @@ async function readBody(req: DynamicRequestLike): Promise<string | undefined> {
 function failureStatus(code: string): number {
   if (code === 'ai-busy') return 429;
   if (code === 'llm-unavailable') return 503;
-  if (code === 'ai-group-missing' || code === 'ai-column-missing') return 404;
+  if (code === 'ai-group-missing' || code === 'ai-column-missing' || code === 'ai-row-missing') return 404;
   if (code === 'bad-args') return 400;
   return 500;
 }
@@ -167,12 +167,15 @@ export async function handleAiRoute(
     const body = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
     const groupId = typeof body['groupId'] === 'string' ? body['groupId'].trim() : '';
     const columnId = typeof body['columnId'] === 'string' ? body['columnId'].trim() : '';
+    const membershipId = typeof body['membershipId'] === 'string' && body['membershipId'].trim() !== ''
+      ? body['membershipId'].trim()
+      : undefined;
     const locale = body['locale'] === 'en' ? 'en' : 'zh';
     if (groupId === '' || columnId === '') {
       send(res, 400, { ok: false, code: 'bad-args', message: 'groupId 与 columnId 必填' });
       return true;
     }
-    const result = await deps.service.refresh(scope, groupId, columnId, locale);
+    const result = await deps.service.refresh(scope, groupId, columnId, locale, membershipId);
     if (!result.ok) sendFailure(res, result);
     else send(res, 200, {
       ok: true,
@@ -182,6 +185,20 @@ export async function handleAiRoute(
       failed: result.failed,
       truncated: result.truncated,
     });
+    return true;
+  }
+  if (route === 'runs') {
+    if (method !== 'GET') { send(res, 405, { ok: false, code: 'method-not-allowed' }); return true; }
+    const groupId = url.searchParams.get('groupId')?.trim() ?? '';
+    const columnId = url.searchParams.get('columnId')?.trim() ?? '';
+    if (groupId === '' || columnId === '') {
+      send(res, 400, { ok: false, code: 'bad-args', message: 'groupId 与 columnId 必填' });
+      return true;
+    }
+    const rawLimit = Number(url.searchParams.get('limit') ?? '');
+    const result = await deps.service.runs(scope, groupId, columnId, Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined);
+    if (!result.ok) sendFailure(res, result);
+    else send(res, 200, { ok: true, runs: result.runs });
     return true;
   }
   send(res, 404, { ok: false, code: 'not-found' });

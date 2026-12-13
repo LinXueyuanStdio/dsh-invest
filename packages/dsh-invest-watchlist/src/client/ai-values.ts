@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AiGroupSnapshot } from '../shared/ai.ts';
+import { aiCellKey, type AiGroupSnapshot } from '../shared/ai.ts';
 import type { AiApi } from './ai.ts';
 import { readAiCache, writeAiCache } from './ai-cache.ts';
 
@@ -43,10 +43,13 @@ export interface AiValuesOptions {
 export interface AiValues {
   readonly snapshot: AiGroupSnapshot | undefined;
   readonly refreshing: ReadonlySet<string>;
+  /** 正在刷新的单行;键是 {@link aiCellKey}。 */
+  readonly refreshingCells: ReadonlySet<string>;
   readonly errors: ReadonlyMap<string, string>;
   readonly error: string | undefined;
   readonly status: 'idle' | 'loading' | 'ready' | 'error';
   refresh(columnId: string): Promise<AiRefreshOutcome>;
+  refreshCell(columnId: string, membershipId: string): Promise<AiRefreshOutcome>;
   refreshAll(
     columnIds: readonly string[],
     onProgress?: (progress: AiRefreshProgress) => void,
@@ -64,6 +67,7 @@ export function useAiValues(options: AiValuesOptions): AiValues {
   const { api, scopeKey, groupId, active, locale } = options;
   const [snapshot, setSnapshot] = useState<AiGroupSnapshot | undefined>(undefined);
   const [refreshing, setRefreshing] = useState<ReadonlySet<string>>(() => new Set());
+  const [refreshingCells, setRefreshingCells] = useState<ReadonlySet<string>>(() => new Set());
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [error, setError] = useState<string | undefined>(undefined);
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -71,6 +75,7 @@ export function useAiValues(options: AiValuesOptions): AiValues {
   current.current = { api, scopeKey, groupId, locale };
   const cancel = useRef(false);
   const inFlight = useRef(new Set<string>());
+  const inFlightCells = useRef(new Set<string>());
   const snapshotRef = useRef<AiGroupSnapshot | undefined>(undefined);
 
   const applySnapshot = useCallback((next: AiGroupSnapshot): void => {
@@ -79,6 +84,30 @@ export function useAiValues(options: AiValuesOptions): AiValues {
     const { scopeKey: scope, groupId: group } = current.current;
     if (group !== undefined) void writeAiCache(scope, group, next);
   }, []);
+
+  const refreshCell = useCallback(async (columnId: string, membershipId: string): Promise<AiRefreshOutcome> => {
+    const { api: target, groupId: group, locale: language } = current.current;
+    if (target === undefined || group === undefined) return { ok: false, error: 'unavailable' };
+    const key = aiCellKey(columnId, membershipId);
+    if (inFlight.current.has(columnId) || inFlightCells.current.has(key)) return { ok: false, error: 'busy' };
+    inFlightCells.current.add(key);
+    setRefreshingCells((previous) => new Set(previous).add(key));
+    try {
+      const result = await target.refresh(group, columnId, language, membershipId);
+      if (result.ok) {
+        if (current.current.groupId === group) applySnapshot(result.result.snapshot);
+        return { ok: true, calls: result.result.calls };
+      }
+      return { ok: false, error: result.message };
+    } finally {
+      inFlightCells.current.delete(key);
+      setRefreshingCells((previous) => {
+        const next = new Set(previous);
+        next.delete(key);
+        return next;
+      });
+    }
+  }, [applySnapshot]);
 
   const load = useCallback(async (quiet: boolean): Promise<void> => {
     const { api: target, groupId: group } = current.current;
@@ -125,7 +154,8 @@ export function useAiValues(options: AiValuesOptions): AiValues {
   const refresh = useCallback(async (columnId: string): Promise<AiRefreshOutcome> => {
     const { api: target, groupId: group, locale: language } = current.current;
     if (target === undefined || group === undefined) return { ok: false, error: 'unavailable' };
-    if (inFlight.current.has(columnId)) return { ok: false, error: 'busy' };
+    const cellBusy = [...inFlightCells.current].some((key) => key.startsWith(`${columnId}\u0000`));
+    if (inFlight.current.has(columnId) || cellBusy) return { ok: false, error: 'busy' };
     inFlight.current.add(columnId);
     setRefreshing((previous) => new Set(previous).add(columnId));
     setErrors((previous) => {
@@ -136,7 +166,7 @@ export function useAiValues(options: AiValuesOptions): AiValues {
     try {
       const result = await target.refresh(group, columnId, language);
       if (result.ok) {
-        applySnapshot(result.result.snapshot);
+        if (current.current.groupId === group) applySnapshot(result.result.snapshot);
         return { ok: true, calls: result.result.calls };
       }
       setErrors((previous) => new Map(previous).set(columnId, result.message));
@@ -186,12 +216,14 @@ export function useAiValues(options: AiValuesOptions): AiValues {
   return useMemo(() => ({
     snapshot,
     refreshing,
+    refreshingCells,
     errors,
     error,
     status,
     refresh,
+    refreshCell,
     refreshAll,
     cancelAll,
     forget,
-  }), [snapshot, refreshing, errors, error, status, refresh, refreshAll, cancelAll, forget]);
+  }), [snapshot, refreshing, refreshingCells, errors, error, status, refresh, refreshCell, refreshAll, cancelAll, forget]);
 }
