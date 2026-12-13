@@ -33,6 +33,8 @@ interface Route {
   kind: 'prefix' | 'exact';
   path: string;
   handler: (req: unknown, res: unknown) => void | Promise<void>;
+  /** 宿主 0.3.0 起缺省 required;本插件的路由必须显式匿名。 */
+  auth?: string;
 }
 
 /** 响应替身。 */
@@ -60,7 +62,7 @@ let ctx: ReturnType<typeof fakeCtx> | undefined;
  */
 function fakeCtx(hasOrigin = true) {
   const routes: Route[] = [];
-  const upgrades: string[] = [];
+  const upgrades: Array<{ path: string; auth?: string }> = [];
   const cleanups: Array<() => void> = [];
   /** apply 提供过的服务键（顺序即调用顺序）与值。 */
   const provided: string[] = [];
@@ -70,8 +72,8 @@ function fakeCtx(hasOrigin = true) {
       routes.push(route);
       return () => {};
     },
-    registerUpgrade(route: { path: string; handler: (...args: unknown[]) => void }): () => void {
-      upgrades.push(route.path);
+    registerUpgrade(route: { path: string; handler: (...args: unknown[]) => void; auth?: string }): () => void {
+      upgrades.push({ path: route.path, ...(route.auth === undefined ? {} : { auth: route.auth }) });
       return () => {};
     },
     ...(hasOrigin ? { getOrigin: (): string => 'http://127.0.0.1:1234' } : {}),
@@ -540,10 +542,18 @@ describe('invest 注册面', () => {
     fake.disposeAll();
   });
 
+  it('HTTP 与 mux 路由都声明匿名准入（CLI 与脚本没有宿主凭据）', () => {
+    const fake = fakeCtx(false);
+    apply(fake as never);
+    expect(fake.routes.map((route) => route.auth)).toEqual(['anonymous']);
+    expect(fake.upgrades.map((route) => route.auth)).toEqual(['anonymous']);
+    fake.disposeAll();
+  });
+
   it('apply 只注册 mux 的升级路由', () => {
     const fake = fakeCtx(false);
     apply(fake as never);
-    expect(fake.upgrades).toEqual(['/dsh-invest/mux']);
+    expect(fake.upgrades.map((route) => route.path)).toEqual(['/dsh-invest/mux']);
     fake.disposeAll();
   });
 

@@ -55,6 +55,7 @@ interface WebServerLike {
     kind: 'prefix';
     path: string;
     handler: (req: unknown, res: unknown) => Promise<boolean>;
+    auth?: 'anonymous' | 'required' | 'deny';
   }): (() => void) | void;
 }
 
@@ -308,6 +309,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
         dispose = webServer.register?.({
           kind: 'prefix',
           path: ROUTE_PREFIX,
+          auth: 'anonymous',
           handler: (req, res) => currentRoute.handle(req as AiRequestLike, res as AiResponseLike),
         }) as (() => void) | undefined;
       } catch (error) {

@@ -611,12 +611,20 @@ export type {
 } from './host/schedule/index.ts';
 
 
+/**
+ * 路由准入策略。宿主 0.3.0 起缺省是 `required`(要已认证的 peer),于是浏览器同源
+ * 请求靠 cookie 能过,而 CLI / 脚本 / e2e 一律 401;本插件的准入由 handler 里的
+ * loopback 门负责,所以每条路由显式写 `anonymous`。旧宿主忽略这个字段。
+ */
+type RouteAuth = 'anonymous' | 'required' | 'deny';
+
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade / getOrigin)。 */
 interface WebServerLike {
   register(route: {
     kind: 'prefix' | 'exact';
     path: string;
     handler: (req: HttpRequestLike, res: HttpResponseLike) => void;
+    auth?: RouteAuth;
   }): () => void;
   /**
    * 升级路由。不是每个载体都有(老版本/受限部署),所以是可选的:缺了只少
@@ -625,6 +633,7 @@ interface WebServerLike {
   registerUpgrade?(route: {
     path: string;
     handler: (req: HttpRequestLike, socket: UpgradeSocketLike, head: unknown) => void;
+    auth?: RouteAuth;
   }): () => void;
   /**
    * 本宿主实际监听的 origin(`http://127.0.0.1:1234`)。
@@ -6704,6 +6713,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
+        // 准入靠下面的 loopback 门:CLI 与脚本不是宿主认证的 peer,不能交给宿主判。
+        auth: 'anonymous',
         // 只对白名单里的写操作发 `user.action`:GET 与自动保存/下单刻意不埋。
         handler: trackHttpActions(createInvestHandler(prefs, () => store.status, {
           outbox,
@@ -7178,6 +7189,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const muxWs = new WebSocketServer({ noServer: true, maxPayload: MUX_MAX_FRAME_BYTES }) as unknown as UpgradeServerLike;
           const disposeMux = registerUpgrade?.call(webServer, {
             path: MUX_PATH,
+            // 与 HTTP 路由同一条:准入由 handler 的 loopback 门负责。
+            auth: 'anonymous',
             handler: createUpgradeHandler({
               channel: {
                 attach: (socket) => {

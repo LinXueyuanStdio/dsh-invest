@@ -50,6 +50,7 @@ interface WebServerLike {
     kind: 'prefix';
     path: string;
     handler: (req: CanvasRouteRequest, res: CanvasRouteResponse) => Promise<boolean>;
+    auth?: 'anonymous' | 'required' | 'deny';
   }): (() => void) | void;
 }
 
@@ -146,6 +147,7 @@ export function apply(ctx: HostCtx): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: CANVAS_ROUTE_PREFIX,
+        auth: 'anonymous',
         handler: async (req, res) => {
           const handled = await handleCanvasRoute(req, res, {
             store,

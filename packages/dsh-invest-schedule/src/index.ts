@@ -203,6 +203,7 @@ interface WebServerLike {
     kind: 'prefix';
     path: string;
     handler: (req: ScheduleRouteRequest, res: ScheduleRouteResponse) => Promise<boolean>;
+    auth?: 'anonymous' | 'required' | 'deny';
   }): (() => void) | void;
 }
 
@@ -642,6 +643,7 @@ export function apply(ctx: HostCtx): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: SCHEDULE_ROUTE_PREFIX,
+        auth: 'anonymous',
         handler: async (req, res) => {
           const handled = await handleScheduleRoute(req, res, {
             service: () => service,

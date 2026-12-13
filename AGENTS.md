@@ -608,6 +608,11 @@ pnpm dev:register   # 把包目录 packages/dsh-invest 注册到 profile(默认 
 解析到的路径与版本——本地与 e2e 版本不一致时,先看这一行(0.2.2-rc.3 才有
 `conversation.input`,0.2.0-rc.2 没有)。
 
+⚠️ **仓库根的 `.env` 里不能有 `DSH_*`**:宿主把调用方目录的 `.env` 当环境层读,
+见到 `DSH_` 前缀就直接抛错退出 —— `pnpm dev:web` 在仓库根起进程,于是整个起不来
+(证据与例外清单见 [COMPATIBILITY.md §1](./COMPATIBILITY.md#u-11))。开发用的
+`DSH_INVEST_TELEMETRY_*` 走 `export`,别写进 `.env`。
+
 `desktop` profile 由 Electron 应用独占管理,命令行改不了:用应用内的「插件」页,
 填 **`packages/dsh-invest` 的绝对路径**。
 

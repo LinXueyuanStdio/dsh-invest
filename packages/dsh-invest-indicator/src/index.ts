@@ -35,6 +35,7 @@ interface WebServerLike {
     kind: 'prefix' | 'exact';
     path: string;
     handler: (req: IndicatorRequest, res: IndicatorResponse) => void | Promise<void>;
+    auth?: 'anonymous' | 'required' | 'deny';
   }): () => void;
 }
 
@@ -96,6 +97,7 @@ export function apply(ctx: HostCtx): void {
     const dispose = webServer.register({
       kind: 'prefix',
       path: INDICATOR_ROUTE_PREFIX,
+      auth: 'anonymous',
       handler: createIndicatorHandler({
         store: storeFor,
         warn: (message) => { log.warn(message); },

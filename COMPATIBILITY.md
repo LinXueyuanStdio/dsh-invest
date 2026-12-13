@@ -3,8 +3,11 @@
 本插件与宿主、与各个可选服务之间的**边界**,以及每条边界的证据。只记别的文件
 没有承载的**决定**与**限制**;代码能自证的不重复。
 
-最后核对:**2026-12-06**(宿主门禁);版本号于 **2026-12-11** 对齐当前 workspace。
-目标宿主 `@deepseek-ai/dsh` `0.2.2-rc.3`、`@deepseek-ai/schemastery` `3.18.4`。
+最后核对:**2026-12-13**。目标宿主 `@deepseek-ai/dsh` `0.2.2-rc.5`(npm `latest`,
+桌面应用当前装的就是它)与 **`0.3.0-rc.1`**(npm `next`,桌面 nightly 通道已发出);
+两版都在隔离 profile 里实跑过(`/dsh-invest/health`、`/dsh-invest/mux`、CLI `doctor`
+都通)。`@deepseek-ai/schemastery`:rc.5 是 `3.19.x`、0.3.0-rc.1 是 `3.20.x`,
+我们的 peer `^3.18.2` 覆盖两者。
 本仓库版本:核心 `0.8.1` / 首页 `0.6.1` / 东财 `0.7.1` / Viben `0.6.1`。
 
 > **路径约定**:核心包住在 [`packages/dsh-invest/`](./packages/dsh-invest),
@@ -59,6 +62,16 @@ peer,声明后三条 peer 会被忽略。继续走 peer 的理由是它同时表
 **门禁管「能不能装上」;装上了能不能用由形状再证回答**(`src/client/services.ts`
 在使用点再证一次结构,不符就当没有这个能力)—— 两件事,别互相替代。
 
+**启动期环境分层会挡住整个进程**:宿主从 `0.2.1-rc.2` 起把**调用方目录的 `.env`**
+(与 `$DSH_HOME/.env`)当环境层读,并且拒绝其中的 `DSH_` / `XDG_` / `DYLD_` /
+`BASH_FUNC_` 前缀 —— 启动即抛,连 `--help` 都出不来(来源:DSH 0.3.0-rc.1 的
+`packages/boot/app-boot/src/index.ts` 的 `BOOTSTRAP_PREFIXES` / `readEnvLayer`;
+`$DSH_HOME/.env` 只对代理名与 `DEEPSEEK_BASE_URL` 一类端点名开例外)。
+**因此仓库根的 `.env` 里不能放 `DSH_INVEST_TELEMETRY_*`** —— `pnpm dev:web` 与
+`dsh web` 都在仓库根起进程,会直接被这条规则拒掉;这些变量要 `export`,或者让起进程的
+脚本自己读另一个文件再放进子进程的继承环境(继承环境不受限制)。本机 `.env` 当前仍带
+这五个键,改成 `export` 之前 `pnpm dev:web` 起不来。
+
 ## 2 · 客户端模块依赖声明
 
 `package.json` 的 `dsh.client.inject` 只列 `@deepseek-ai/dsh-client-locale` 与
@@ -83,6 +96,14 @@ factory 预取、prune 保留与 HMR 摘要,不改变到达顺序。
 入口却静态 import `clsx` 与 CSS module —— 只有 DSH 应用内部的 hoist 能让它加载,
 独立进程直接 import 会 `ERR_MODULE_NOT_FOUND`。所以 vitest 与 `scripts/verify.mjs`
 走替身模块表,生产走宿主模块表;替身不是偷懒。
+
+**0.3.0 换了这几个包的内部形状,但没换它们的入口**:`ui-slots` / `ui-primitives` /
+`ui-dockkit` 成了 `immediately: true` 的动态插件包,仓库内的宿主代码改从 `<包>/client`
+取值;对**仓库外**的插件两种拼法等价 —— 包根的 `types` 直接复用 `./client` 的声明,
+浏览器里两个说明符指向模块表的同一行(来源:DSH 0.3.0-rc.1 的 `packages/client/AGENTS.md`
+「Hand-written package roots」)。所以本仓库的 import 拼法**不用改**;我们也没有
+`dsh.client.external` 声明,基线外部依赖(`react`、这三个 UI 包)由宿主的模块表提供,
+0.3.0 只是把 React/React DOM/TanStack Virtual 改由 `ui-react` 那一行 `provides` 出来。
 
 ## 2.1 · 日志与遥测的宿主面
 
@@ -217,6 +238,16 @@ workbench,发起更新的组件会连同 state 一起消失。
   覆盖新状态。epoch 高水位按会话分开。
 - **缓存**:JSON 响应默认 `cache-control: no-store`;`/sources` 例外 —— 带 ETag 与
   `private, max-age=60`,按注册 revision 失效。
+- **宿主的准入策略是 `anonymous`(2026-12-13 起显式声明)**:`@deepseek-ai/dsh`
+  `0.3.0-rc.1` 给 `WebRoute` / `WebUpgradeRoute` 加了 `auth`,**缺省 `required`** ——
+  浏览器同源请求带登录 cookie 能过,而 CLI、e2e 与被脚本直接打的 `curl` 不是已认证
+  peer,一律 `401 unauthorized`(实测:未加之前 `/dsh-invest/health` 回
+  `401`,`/actions` 同样;来源 `packages/host/webserver/src/index.ts` 的
+  `authPolicy` / `authorize`)。所以全部 9 条注册(核心的 `/dsh-invest` 与
+  `/dsh-invest/mux`,以及 ai / canvas / home / indicator / watchlist ×2 / schedule /
+  viben 各自的前缀)都显式写 `auth: 'anonymous'`:这些路由的准入由上面那条
+  **loopback 门**负责,和 rc.5 之前的行为一字不差。`0.2.2-rc.5` 及更早的宿主不认识
+  这个字段,直接忽略 —— 同一个产物在两个代际上都能用。
 - **`webServer` 走可选注入**:拿不到只是没有 HTTP 接缝,右侧栏与左栏界面照常渲染。
   实时面在同一个 `webServer` 上用 `registerUpgrade` 注册 `/dsh-invest/mux`(唯一 WS),
   不在本清单里。路由只服务本机页面与 CLI,不是对外 API。

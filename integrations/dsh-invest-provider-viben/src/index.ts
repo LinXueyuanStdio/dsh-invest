@@ -47,6 +47,7 @@ interface WebServerLike {
     kind: 'prefix';
     path: string;
     handler: (req: unknown, res: unknown) => Promise<boolean>;
+    auth?: 'anonymous' | 'required' | 'deny';
   }): (() => void) | void;
 }
 
@@ -189,6 +190,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
       dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
+        auth: 'anonymous',
         handler: (req, res) => {
           const current = trace;
           if (current === undefined) return handleVibenRoute(req as never, res as never, routeDeps);
