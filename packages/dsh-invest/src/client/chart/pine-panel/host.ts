@@ -6,10 +6,9 @@
 
 import type { BacktestClient } from '../../../client/backtest-api.ts';
 import type { ChartController } from '../controller.ts';
-import type { ChartDocument, Study } from '../../../shared/document.ts';
+import type { ChartDocument } from '../../../shared/document.ts';
 import type { IndicatorEngine } from '../../../shared/indicator/engine.ts';
 import type {
-  PineChartSnapshot,
   PinePanelHost,
   PinePanelState,
   PreparedPineScript,

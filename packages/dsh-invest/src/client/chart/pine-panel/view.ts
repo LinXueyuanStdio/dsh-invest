@@ -4,7 +4,6 @@
  * @module dsh-invest/client/chart/pine-panel/view
  */
 
-import { EditorView } from '@codemirror/view';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
 import { PINE_PANEL_SYNC_EVENT, type PinePanelSyncDetail } from './events.ts';
 import type { Report, Study } from '../../../shared/document.ts';
@@ -12,7 +11,6 @@ import { createPineEditor, DEFAULT_PINE } from './editor.ts';
 import { PINE_PANEL_CSS } from './styles.ts';
 import {
   bestWorstOf,
-  dateTime,
   drawdownSeries,
   longShortOf,
   money,
@@ -87,7 +85,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** 转义文本。 */
-function esc(value: unknown): string {
+function _esc(value: unknown): string {
   return String(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -156,7 +154,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let tabs: PineTab[] = [];
   let activeId = '';
   let schema: readonly PineInputField[] = [];
-  let preparedMeta: PreparedPineScript['meta'] = {};
+  let _preparedMeta: PreparedPineScript['meta'] = {};
   let diagnostics: Array<{ message: string; line?: number }> = [];
   let warnings: Array<{ message: string; line?: number }> = [];
   let logs: LogEntry[] = [];
@@ -168,7 +166,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let lastRunSource = '';
   let runStarted = 0;
   let runElapsed = 0;
-  let staged: StagedPineRun | undefined;
+  let _staged: StagedPineRun | undefined;
   let runError: string | undefined;
   let resultRunId: string | undefined;
   let resultTab = 'overview';

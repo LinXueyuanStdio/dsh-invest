@@ -133,7 +133,7 @@ function metaOf(entry: PickerEntry, t: Translate): string {
 }
 
 /** 详情副标题。 */
-function subOf(entry: PickerEntry, t: Translate): string {
+function _subOf(entry: PickerEntry, t: Translate): string {
   if (entry.kind === 'native') return `${t('indicatorPicker.source.native')} · ${entry.type}`;
   return `${t(`indicatorPicker.source.${entry.source}`)} · ${entry.externalKey} · ${t('indicatorPicker.meta.script')}`;
 }

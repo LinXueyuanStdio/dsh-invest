@@ -7,11 +7,11 @@
  * @module dsh-invest-indicator/client/actions
  */
 
-import type { ChartAgentActionContribution, ChartApi, IndicatorHandleView } from 'dsh-invest/client/service';
+import type { ChartAgentActionContribution, IndicatorHandleView } from 'dsh-invest/client/service';
 import { displayTitle, filterPickerEntries, libraryEntries, nativeEntries } from './picker/catalog.ts';
 import { favoriteIndicator, fetchIndicatorSource, fetchLibrary, IndicatorApiError } from './picker/library.ts';
 import { openIndicatorPicker } from './picker/open.ts';
-import type { IndicatorFamily, IndicatorSort, IndicatorTab } from './picker/types.ts';
+import type { IndicatorFamily, IndicatorTab } from './picker/types.ts';
 
 /** 带失败码的错误。 */
 function coded(code: string, message: string): Error {
@@ -309,7 +309,7 @@ export function indicatorChartActions(): ChartAgentActionContribution[] {
     timeoutMs: 15000,
     returns: { type: 'object' },
     errors: ['bad-args', 'not-found', 'client-unavailable'],
-    async run(args, api) {
+    async run(args, _api) {
       const value = objectOf(args);
       const id = textOf(value['id'], 'id');
       if (typeof value['favorite'] !== 'boolean') throw coded('bad-args', 'favorite 必须是布尔值');

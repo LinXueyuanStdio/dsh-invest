@@ -18,7 +18,6 @@ import {
   CardBody,
   formatAmount,
   formatPct,
-  isEnglish,
   stateBlock,
   toneClass,
   translator,

@@ -19,7 +19,6 @@ import type { QuoteBatchState, UseQuoteBatch } from 'dsh-invest/client/service';
 import { quoteOfRow, quoteTargetOf, rowTargetOf, type RowTarget } from './row-target.ts';
 import {
   CardBody,
-  DASH,
   formatAmount,
   formatPct,
   formatPrice,

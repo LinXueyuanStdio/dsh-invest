@@ -51,7 +51,6 @@ import { createBacktestApi } from '../backtest-api.ts';
 import { installPanelHeightControls } from '../chart/panel-height.ts';
 import { createPinePanelHost } from '../chart/pine-panel/host.ts';
 import { PINE_PANEL_SYNC_EVENT } from '../chart/pine-panel/events.ts';
-import type { PinePanelState } from '../chart/pine-panel/types.ts';
 import type { ScriptingEngine, SerializedDrawing } from '@luxalgo/vela';
 import {
   DEFAULT_CHART_DOCUMENT,

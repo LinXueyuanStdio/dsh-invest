@@ -127,7 +127,7 @@ export function displayTitle(entry: PickerEntry, locale: 'zh' | 'en'): string {
 }
 
 /** 搜索文本。 */
-function searchText(entry: PickerEntry): string {
+function _searchText(entry: PickerEntry): string {
   if (entry.kind === 'native') {
     return `${entry.title} ${entry.type} ${entry.family}`.toLowerCase();
   }

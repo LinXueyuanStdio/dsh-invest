@@ -151,7 +151,7 @@ export function pnlBuckets(detail: PineRunDetail): PinePnlBucket[] {
   const values = detail.trades.map((trade) => trade.pnl);
   if (values.length === 0) return [];
   const max = Math.max(...values.map((value) => Math.abs(value)), 1);
-  const edges = [-max, -max / 2, 0, max / 2, max];
+  const _edges = [-max, -max / 2, 0, max / 2, max];
   const labels = ['大亏', '小亏', '小赚', '大赚'];
   const counts = [0, 0, 0, 0];
   for (const value of values) {

@@ -11,7 +11,6 @@
  * @module dsh-invest/client/chart/equity-chart
  */
 
-import type { EquityPoint } from '../../shared/trading/index.ts';
 import { formatMoney } from '../trading-format.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';

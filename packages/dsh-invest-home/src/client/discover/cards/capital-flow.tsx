@@ -15,7 +15,7 @@
 import type { ReactElement } from 'react';
 import type { HomeCardProps } from '../../../shared/cards.ts';
 import type { HomeCardDetailProps } from '../detail-props.ts';
-import { quoteOfRow, quoteTargetOf, rowTargetOf, type RowTarget } from './row-target.ts';
+import { rowTargetOf, type RowTarget } from './row-target.ts';
 import {
   CardBody,
   formatPct,

@@ -62,7 +62,7 @@ function registerVenueEffect(
  * @param what - 诊断用的动作名。
  * @returns 撤销函数。
  */
-function registerEach<T>(
+function _registerEach<T>(
   items: readonly T[],
   register: (item: T) => (() => void) | undefined,
   log: LoggerLike,
