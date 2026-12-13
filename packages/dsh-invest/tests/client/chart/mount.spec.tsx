@@ -1533,6 +1533,55 @@ describe('顶栏面板入口与侧栏顺序', () => {
   });
 });
 
+describe('顶栏入口换位', () => {
+  it('标的详情 pin 在指标之后，回放保持原样', () => {
+    const { controller } = mounted();
+    const detail = widgetActions('topbar').find((entry) => entry.id === 'dsh-invest.detail');
+    expect(detail).toMatchObject({
+      target: 'topbar',
+      align: 'left',
+      icon: 'dsh-detail',
+      iconOnly: true,
+      order: 21,
+      label: VELA_MESSAGES.detail,
+    });
+
+    // 回放一个字段都不动：还在左侧、order 仍是 -10（它排在指标之前）。
+    const replay = widgetActions('topbar').find((entry) => entry.id === 'dsh-invest.replay');
+    expect(replay).toMatchObject({ align: 'left', order: -10 });
+
+    // 详情 pin 在左侧 actions 流槽（回放 + 指标）之后、undo-redo 之前。
+    const composition = workspace().options['topbar'] as { left: string[] };
+    expect(composition.left).toEqual([
+      'symbol',
+      'timeframes',
+      'dsh-invest.intraday',
+      'style',
+      'dsh-invest.layout',
+      'indicators',
+      'actions',
+      'dsh-invest.detail',
+      'undo-redo',
+    ]);
+    controller.destroy();
+  });
+
+  it('点详情入口开关的是标的详情面板，且手机档不投影', () => {
+    const { controller } = mounted();
+    const action = widgetActions('topbar').find((entry) => entry.id === 'dsh-invest.detail')!;
+    const togglePanel = vi.fn();
+    action.run({ togglePanel } as never);
+    expect(togglePanel).toHaveBeenCalledWith('dsh-invest-stock-detail');
+
+    const host = document.createElement('div');
+    host.dataset['layout'] = 'mobile';
+    expect(action.when?.({ host } as never)).toBe(false);
+    host.dataset['layout'] = 'desktop';
+    expect(action.when?.({ host } as never)).toBe(true);
+    controller.destroy();
+  });
+});
+
 
 describe('Vela 语言跟随宿主', () => {
   it('未给语言时构造选项是 Vela 的英文缺省', () => {

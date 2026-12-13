@@ -1299,7 +1299,7 @@ export function createVelaController(
         // 内置 layout picker 只有 4×4 画布;宿主提供带 1/2/3/4/6/8/9/12/16
         // 预设的菜单,避免两个布局入口。
         topbar: {
-          left: ['symbol', 'timeframes', 'dsh-invest.intraday', 'style', 'dsh-invest.layout', 'indicators', 'actions', 'undo-redo'],
+          left: ['symbol', 'timeframes', 'dsh-invest.intraday', 'style', 'dsh-invest.layout', 'indicators', 'actions', 'dsh-invest.detail', 'undo-redo'],
           right: ['actions', 'dsh-invest.outbox', 'panels', 'screenshot', drawToolsActionId],
         },
         ...(storage === undefined

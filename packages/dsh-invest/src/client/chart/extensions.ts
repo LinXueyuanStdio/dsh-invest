@@ -1043,6 +1043,26 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
   });
 
 
+  /*
+   * 标的详情是面板，但用得太勤：给它一个顶栏入口，位置紧挨指标按钮右边。
+   * 指标是贡献动作，渲染在左侧 actions 流槽里（order 20）；这个动作 pin 在
+   * 流槽之后（见 vela-controller 的 topbar.left），order 只是不 pin 时的兜底。
+   * Vela 的 topbar 动作没有 pressed 态（`active` 只对 sidebar 生效），
+   * 按下态由下面的 widget attachment 同步。
+   */
+  registerWidgetAction({
+    id: 'dsh-invest.detail',
+    target: 'topbar',
+    label: VELA_MESSAGES.detail,
+    icon: 'dsh-detail',
+    iconOnly: true,
+    align: 'left',
+    order: 21,
+    // 手机档的底栏抽屉已经列全部面板；顶栏被隐藏，这里再投一次只会在三点点菜单里重复。
+    when: (ctx: WidgetContext) => (ctx.host as HTMLElement).dataset['layout'] !== 'mobile',
+    run: (ctx: WidgetContext) => { ctx.togglePanel(VELA_PANELS.detail); },
+  });
+
   registerWidgetAction({
     id: 'dsh-invest.replay',
     target: 'topbar',
