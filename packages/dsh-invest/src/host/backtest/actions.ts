@@ -374,7 +374,8 @@ export function registerChartBacktestActions(deps: ChartBacktestActionDeps): () 
     {
       name: 'chart.backtest.run',
       side: 'host',
-      class: 'headless',
+      class: 'display',
+      displayAt: 'chart',
       title: '在图上按策略源码（或已应用的策略指标）跑一次回测，返回指标；可等待或转后台，完成后把摘要投回发起会话',
       args: {
         type: 'object',

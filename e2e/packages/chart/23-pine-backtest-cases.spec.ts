@@ -159,7 +159,8 @@ test.describe('Pine 回测面板用例', () => {
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
     await panel.locator('.dsh-invest-pine-rtab').filter({ hasText: /Settings|设置/ }).click();
     const rangeRow = panel.locator('.dsh-invest-pine-settings .row').filter({ hasText: /区间|Range/ });
-    await expect(rangeRow).toContainText(/25-12-12|26-12-13|2025|2026/);
+    await expect(rangeRow).toContainText(/\d{2}-\d{2}-\d{2}/);
+    await expect(rangeRow).toContainText(/—|–/);
     await page.screenshot({ path: testInfo.outputPath('pine-case-date-range.png'), fullPage: true });
   });
 

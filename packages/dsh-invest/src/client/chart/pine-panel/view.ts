@@ -6,6 +6,7 @@
 
 import { EditorView } from '@codemirror/view';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
+import { PINE_PANEL_SYNC_EVENT, type PinePanelSyncDetail } from './events.ts';
 import type { Report, Study } from '../../../shared/document.ts';
 import { createPineEditor, DEFAULT_PINE } from './editor.ts';
 import { PINE_PANEL_CSS } from './styles.ts';
@@ -1761,6 +1762,45 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   }
 
 
+  /** 把宿主侧新写入的 studies 合并成标签;已存在的标签(含未保存草稿)原地保留。 */
+  async function mergeExternalStudies(): Promise<void> {
+    if (disposed) return;
+    try {
+      const snapshot = await host.snapshot();
+      if (disposed) return;
+      snapshotStudies = snapshot.studies;
+      reports = [...snapshot.reports];
+      const referenced = new Set(tabs.map((tab) => tab.studyId).filter((id): id is string => id !== undefined));
+      let added: PineTab | undefined;
+      for (const study of snapshot.studies) {
+        if (typeof study.source !== 'string' || study.source === '') continue;
+        if (referenced.has(study.id)) continue;
+        const tab: PineTab = {
+          id: `study_${study.id}`,
+          studyId: study.id,
+          source: study.source,
+          inputs: cloneInputs(study.inputs),
+          title: study.title,
+          updatedAt: Date.now(),
+        };
+        tabs = [...tabs, tab];
+        referenced.add(study.id);
+        added = tab;
+      }
+      if (added !== undefined) {
+        activeId = added.id;
+        loadSource(added);
+        renderAll();
+        schedulePrepare(0);
+        scheduleSave();
+      } else {
+        renderAll();
+      }
+    } catch {
+      // 文档暂时读不到:保持当前编辑器内容,下一次快照再对齐。
+    }
+  }
+
   function bindEvents(): void {
     (panelElement ?? root).addEventListener('click', (event) => {
       const target = event.target as HTMLElement;
@@ -1868,6 +1908,13 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
     };
     window.addEventListener('keydown', onEscape);
     cleanupEscape = () => window.removeEventListener('keydown', onEscape);
+    const onExternalStudies = (event: Event): void => {
+      const detail = (event as CustomEvent<PinePanelSyncDetail>).detail;
+      if (detail?.slug !== undefined && detail.slug !== host.slug) return;
+      void mergeExternalStudies();
+    };
+    window.addEventListener(PINE_PANEL_SYNC_EVENT, onExternalStudies);
+    cleanupPineSync = () => window.removeEventListener(PINE_PANEL_SYNC_EVENT, onExternalStudies);
     const onSource = (event: Event): void => {
       const detail = (event as CustomEvent<{ id?: unknown; source?: unknown }>).detail;
       if (typeof detail?.id !== 'string') return;
@@ -1902,6 +1949,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
   let cleanupSource: (() => void) | undefined;
   let cleanupWindowResize: (() => void) | undefined;
   let cleanupEscape: (() => void) | undefined;
+  let cleanupPineSync: (() => void) | undefined;
 
   void (async () => {
     try {
@@ -1940,7 +1988,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       })();
     },
     onOpen() {
-      editor.focus();
+      void mergeExternalStudies().then(() => { editor.focus(); });
     },
     destroy() {
       disposed = true;
@@ -1952,6 +2000,7 @@ export function mountPinePanel(deps: PinePanelMountDeps): PinePanelHandle {
       sizeObserver?.disconnect();
       cleanupWindowResize?.();
       cleanupEscape?.();
+      cleanupPineSync?.();
       if (closeNoticeTimer !== undefined) clearTimeout(closeNoticeTimer);
       void savePanel();
       editor.destroy();

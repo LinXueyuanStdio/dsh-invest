@@ -3,6 +3,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountPinePanel } from '../../../src/client/chart/pine-panel/view.ts';
+import { PINE_PANEL_SYNC_EVENT } from '../../../src/client/chart/pine-panel/events.ts';
 import type { PinePanelHost, PinePanelState, PineRunDetail } from '../../../src/client/chart/pine-panel/types.ts';
 import type { Report, Study } from '../../../src/shared/document.ts';
 
@@ -117,6 +118,34 @@ describe('mountPinePanel', () => {
     run!.click();
     await vi.waitFor(() => expect(host.calls).toEqual(['stage', 'apply', 'commit']));
     await vi.waitFor(() => expect(body.querySelector('[data-testid="pine-history-row"]')).not.toBeNull());
+    mounted.destroy();
+  });
+
+  it('外部动作写入新 study 后，已打开面板追加标签并显示源码', async () => {
+    const host = fakeHost();
+    const nextStudy: Study = {
+      id: 's2',
+      language: 'pine',
+      visible: true,
+      title: 'Donchian',
+      source: '//@version=6\nstrategy("Donchian")\nplot(close)',
+      inputs: {},
+    };
+    const body = document.createElement('div');
+    document.body.append(body);
+    const mounted = mountPinePanel({ ctx: { host: document.createElement('div') } as never, body, host, locale: 'zh' });
+    await vi.waitFor(() => expect(body.querySelectorAll('.dsh-invest-pine-tab')).toHaveLength(1));
+    (host.snapshot as ReturnType<typeof vi.fn>).mockResolvedValue({
+      slug: 'main',
+      studies: [STUDY, nextStudy],
+      reports: [REPORT],
+      panel: PANEL,
+      document: {} as never,
+    });
+    window.dispatchEvent(new CustomEvent(PINE_PANEL_SYNC_EVENT, { detail: { slug: 'main' } }));
+    await vi.waitFor(() => expect(body.querySelectorAll('.dsh-invest-pine-tab')).toHaveLength(2));
+    expect(body.textContent).toContain('Donchian');
+    await vi.waitFor(() => expect(host.prepare).toHaveBeenCalledWith(nextStudy.source));
     mounted.destroy();
   });
 
