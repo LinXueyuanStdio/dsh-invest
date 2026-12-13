@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 新增 `fmp.fx` 外汇 venue：`stable/forex-list` 的 1551 个货币对，日 / 周 / 月 K 线（EOD + 本地聚合）；免费档的盘中端点回 402，因此不声明分钟周期。
+
 - 湖切面显式提供美股交易日历（`lake.caps.calendars` 现在必填）。
 
 - 诊断改走宿主 context 的 `ctx.logger`（缺席时 console 后备）；不再直接写 console。

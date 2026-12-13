@@ -57,7 +57,7 @@ function create(prices: Readonly<Record<string, number>> = {}) {
 describe('FMP paper 执行器', () => {
   it('全周期与日线两个执行器：paper:fmp:us-stock / paper:fmp:us-stock:1d', () => {
     const manifests = fmpManifests({ credentials: undefined } as never);
-    expect(manifests.map((one) => one.id)).toEqual(['fmp', 'fmp-1d']);
+    expect(manifests.map((one) => one.id)).toEqual(['fmp', 'fmp-1d', 'fmp.fx']);
     const full = manifests[0]!.facets.execution!.createIn!('paper', 'stock', scope());
     const daily = manifests[1]!.facets.execution!.createIn!('paper', 'stock', scope());
     expect(full.id).toBe('paper:fmp:us-stock');

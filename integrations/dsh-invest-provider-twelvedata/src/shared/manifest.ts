@@ -1,12 +1,20 @@
-/** Twelve Data 的 venue：美股 history。 */
+/** Twelve Data 的两个 venue：美股与外汇。 */
 
 import type { VenueManifest } from 'dsh-invest';
 import type { TwelveAuth } from '../host/auth.ts';
 import type { TokenGate } from '../host/gate.ts';
 import { twelveCatalogFacet } from '../host/catalog.ts';
+import { twelveFxCatalogFacet } from '../host/fx-catalog.ts';
 import { twelveAccepts } from '../host/symbol.ts';
 import { twelveHistoryFacet } from '../host/venue.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
+import {
+  FX_DESCRIPTION,
+  FX_LABEL,
+  FX_VENUE_ID,
+  twelveFxAccepts,
+  twelveFxSymbolOf,
+} from './fx.ts';
 
 const US_HOLIDAYS = [
   '2024-01-01', '2024-01-15', '2024-02-19', '2024-03-29', '2024-05-27',
@@ -39,5 +47,32 @@ export function twelveManifests(options: {
       },
     }],
     facets: { catalog: twelveCatalogFacet({ auth: options.auth }), history: twelveHistoryFacet(options) },
+  }, {
+    id: FX_VENUE_ID,
+    display: FX_LABEL,
+    description: FX_DESCRIPTION,
+    assetClass: 'fx',
+    marketType: 'fx',
+    requiresApiKey: true,
+    order: 18,
+    markets: [{
+      family: 'fx',
+      display: { zh: '外汇', en: 'Foreign exchange' },
+      symbols: { matches: twelveFxAccepts },
+      clock: {
+        timezone: 'UTC',
+        sessions: [{ open: '00:00', close: '24:00' }],
+      },
+    }],
+    facets: {
+      catalog: twelveFxCatalogFacet({ auth: options.auth }),
+      history: twelveHistoryFacet({
+        ...options,
+        symbolOf: twelveFxSymbolOf,
+        label: FX_VENUE_ID,
+        markets: ['fx'],
+        planes: { fx: 'fx:twelvedata' },
+      }),
+    },
   }];
 }

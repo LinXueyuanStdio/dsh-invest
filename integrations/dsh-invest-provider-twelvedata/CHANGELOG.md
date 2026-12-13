@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 新增 `twelvedata.fx` 外汇 venue：`/forex_pairs` 全量货币对（约 1399 对），`1m / 5m / 15m / 30m / 60m / 1d`，契约 ticker 统一成 `EURUSD`。
+- Key 解析接入 `ctx.invest.credentials`：目录与 K 线现在都能读到工作区 `.env` 与官方凭据域，不再只看启动环境。
+
 - 目录改成 `/stocks` 全量美股普通股；不再用蓝筹种子。
 
 ## 0.1.0

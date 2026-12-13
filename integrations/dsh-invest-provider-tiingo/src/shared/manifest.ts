@@ -1,12 +1,15 @@
-/** Tiingo 的 venue：美股 history。 */
+/** Tiingo 的两个 venue：美股与外汇。 */
 
 import type { CredentialSeam, VenueManifest } from 'dsh-invest';
 import type { TiingoAuth } from '../host/auth.ts';
 import type { TokenGate } from '../host/gate.ts';
 import { tiingoCatalogFacet } from '../host/catalog.ts';
+import { tiingoFxCatalogFacet } from '../host/fx-catalog.ts';
+import { tiingoFxHistoryFacet } from '../host/fx-history.ts';
 import { tiingoAccepts } from '../host/symbol.ts';
 import { tiingoHistoryFacet } from '../host/venue.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
+import { FX_DESCRIPTION, FX_LABEL, FX_VENUE_ID, tiingoFxAccepts } from './fx.ts';
 
 const US_HOLIDAYS = [
   '2024-01-01', '2024-01-15', '2024-02-19', '2024-03-29', '2024-05-27',
@@ -40,5 +43,26 @@ export function tiingoManifests(options: {
       },
     }],
     facets: { catalog: tiingoCatalogFacet(), history: tiingoHistoryFacet(options) },
+  }, {
+    id: FX_VENUE_ID,
+    display: FX_LABEL,
+    description: FX_DESCRIPTION,
+    assetClass: 'fx',
+    marketType: 'fx',
+    requiresApiKey: true,
+    order: 18,
+    markets: [{
+      family: 'fx',
+      display: { zh: '外汇', en: 'Foreign exchange' },
+      symbols: { matches: tiingoFxAccepts },
+      clock: {
+        timezone: 'UTC',
+        sessions: [{ open: '00:00', close: '24:00' }],
+      },
+    }],
+    facets: {
+      catalog: tiingoFxCatalogFacet(options),
+      history: tiingoFxHistoryFacet(options),
+    },
   }];
 }

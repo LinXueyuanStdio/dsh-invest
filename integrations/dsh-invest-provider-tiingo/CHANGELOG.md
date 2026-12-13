@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 新增 `tiingo.fx` 外汇 venue：`/tiingo/fx` 的 290 个 ISO 货币对，`5m / 60m / 1d`；`us100usd` 这类指数/商品行按 base/quote 过滤。
+
 - 目录改成官方 `supported_tickers.zip` 全量美股；不再用蓝筹种子。
 - `TIINGO_API_KEY` 改走宿主凭据接缝（`ctx.invest.credentials`）：工作区 `.env`、
   启动环境、官方凭据域都能生效；此前只读 `q.credentials`（默认装配不填）与进程环境。

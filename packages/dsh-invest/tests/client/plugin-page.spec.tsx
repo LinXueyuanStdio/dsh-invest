@@ -627,13 +627,13 @@ describe('workbench 总览', () => {
       expect(view.text()).toContain(copy('pluginPage.stateNeedsConfig'));
       expect(view.text()).toContain(copy('pluginPage.stateRunning'));
       // 开关按行状态勾选；点一下写 false。
-      const sw = view.query('[role="switch"][aria-label="FMP US equities"]') as HTMLElement | null;
+      const sw = view.query('[role="switch"][aria-label="FMP US equities / FX"]') as HTMLElement | null;
       expect(sw).not.toBeNull();
       expect(sw?.getAttribute('aria-checked')).toBe('true');
       await flush(() => { sw?.click(); });
       expect(calls).toEqual([['dsh-invest-provider-fmp', false]]);
       // 只有可配置的源有齿轮；点开是弹窗，不是空页。
-      const gear = view.query('[aria-label="' + copy('pluginPage.configureSource', { source: 'FMP US equities' }) + '"]') as HTMLButtonElement | null;
+      const gear = view.query('[aria-label="' + copy('pluginPage.configureSource', { source: 'FMP US equities / FX' }) + '"]') as HTMLButtonElement | null;
       expect(gear).not.toBeNull();
       expect(view.query('[aria-label="' + copy('pluginPage.configureSource', { source: 'SSE ETFs' }) + '"]')).toBeNull();
       // 齿轮打开宿主 Modal：状态/覆盖 + 同一份配置编辑器。

@@ -1,11 +1,12 @@
 # dsh-invest-provider-fmp
 
-把 **Financial Modeling Prep(FMP)** 的美股行情注册进核心 `dsh-invest` 的微内核。
+把 **Financial Modeling Prep(FMP)** 的美股与外汇行情注册进核心 `dsh-invest` 的微内核。
 
 装上它,核心就多出四样东西:
 
 ```text
 图表:  FMP:AAPL          (设置页显示为「FMP 美股」)
+图表:  FMP:EURUSD        (设置页显示为「FMP 外汇」)
 自选:  fmp:AAPL
 行情湖: fmp / stock / trade / 1d
 标的详情: 简况 / 资讯          (美股;盘口不提供)
@@ -14,6 +15,10 @@
 同时,图表的选择器多出一份**标的目录**:付费订阅读 FMP 的全量名录
 (`stock-list` + `etf-list`),免费订阅自动降级到三个「活跃榜」
 (`most-actives` / `biggest-gainers` / `biggest-losers`,各 50 条)。
+
+另有一个外汇 venue `fmp.fx`:目录走 `stable/forex-list`(1551 个六位货币对),
+K 线走同一套 `stable/historical-price-eod/full` 日线端点,周 / 月由日线聚合。
+免费档的盘中端点回 402,所以本包对外只声明 `1d / 1w / 1M`。
 
 卸掉它,图表里就没有 `FMP`,`fmp:AAPL` 只会得到一条明确的失败说明,湖里
 也没有 `fmp/stock` 这一格 —— 不会留下一个永远空白的价。
@@ -47,10 +52,10 @@ FMP 的每个端点都要 Key。manifest 声明了 `requiresApiKey: true`,所以
 | 凭据引用 `apiKeyEnv` | 插件配置里的 `apiKeyEnv`,**默认 `FMP_API_KEY`**;值由宿主 `ctx.credentials` 持有 | 正常用法 |
 | 启动环境 | 启动 dsh 的进程里有同名环境变量 | CI / e2e / 容器(**只在上面都读不到时兜底**) |
 
-> **只有 `history.fetch` 收得到工作区凭据**：`catalog` 与湖驱动
-> (`listInstruments` / `fetchBars`) 的核心契约没有凭据参数，所以它们**只认**
-> 插件配置的 `apiKey` / `apiKeyEnv` 与启动环境。要改成工作区凭据，需要核心给
-> 这两个面加凭据端口；本包不越过服务面去读宿主 secret。
+> **凭据解析覆盖目录、K 线与湖驱动**：三处都走同一个 `auth.resolve()`（配置明文
+> → `ctx.credentials` → 启动环境）。`catalog` 与湖驱动的核心契约没有
+> `q.credentials` 参数，但 `ctx.credentials` 本身就是按工作区解析的接缝，
+> 所以目录与湖同样读得到工作区 `.env` / 官方凭据域。
 
 ```bash
 # 启动环境(与 e2e 用的同一条路径)

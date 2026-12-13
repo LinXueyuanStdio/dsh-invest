@@ -33,6 +33,8 @@ import type {
 } from 'dsh-invest';
 import { fmpDetailProvider } from '../host/detail.ts';
 import { fmpError } from '../host/errors.ts';
+import { fmpFxCatalogFacet } from '../host/fx-catalog.ts';
+import { fmpFxHistoryFacet } from '../host/fx-history.ts';
 import { createFmpDriver, WEIGHT_PER_MINUTE } from '../host/lake.ts';
 import { US_STOCK_CALENDAR } from './calendar.ts';
 import { fmpExecutionFacet } from '../host/execution.ts';
@@ -45,6 +47,7 @@ import {
   SOURCE_LABEL,
   SOURCE_LINKS,
 } from './descriptor.ts';
+import { FX_DESCRIPTION, FX_LABEL, FX_VENUE_ID, fmpFxAccepts } from './fx.ts';
 
 /** 契约层周期 → Vela（FMP venue 只认 Vela）。 */
 const VELA_OF: Readonly<Record<string, string>> = Object.freeze({
@@ -256,7 +259,40 @@ export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[]
       // 全周期执行器：湖里有什么周期就用什么（开了 intraday 就是分钟线）。
       execution: fmpExecutionFacet(SOURCE_ID, 'stock', (mode) => `${mode}:fmp:us-stock`),
     },
-  }, dailyManifest(options, venue)];
+  }, dailyManifest(options, venue), fxManifest(options)];
+}
+
+/**
+ * 外汇 venue：目录 + 日 / 周 / 月 K 线。
+ *
+ * 与美股分开一个 venue，因为市场族、时钟与平面都不同；也不挂湖与执行面 ——
+ * 这条路只回答「有哪些货币对、怎么画图」。
+ */
+function fxManifest(options: FmpVenueOptions): VenueManifest {
+  const base = options.base === undefined ? {} : { base: options.base };
+  return {
+    id: FX_VENUE_ID,
+    display: FX_LABEL,
+    description: FX_DESCRIPTION,
+    links: [...SOURCE_LINKS],
+    requiresApiKey: true,
+    assetClass: 'fx',
+    marketType: 'fx',
+    order: 19,
+    markets: [{
+      family: 'fx',
+      display: { zh: '外汇', en: 'Foreign exchange' },
+      symbols: { matches: fmpFxAccepts },
+      clock: {
+        timezone: 'UTC',
+        sessions: [{ open: '00:00', close: '24:00' }],
+      },
+    }],
+    facets: {
+      catalog: fmpFxCatalogFacet({ auth: options.auth, ...base }),
+      history: fmpFxHistoryFacet({ auth: options.auth, ...base }),
+    },
+  };
 }
 
 /**

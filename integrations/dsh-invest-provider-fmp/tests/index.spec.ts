@@ -67,10 +67,11 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-fmp');
   });
 
-  it('注册一份 fmp manifest（含详情与湖切面）', () => {
+  it('注册 fmp / fmp-1d / fmp.fx 三份 manifest（含详情与湖切面）', () => {
     const { ctx, manifests } = harness();
     apply(ctx);
-    expect(manifests).toHaveLength(2);
+    expect(manifests).toHaveLength(3);
+    expect(manifests.map((one) => one.id)).toEqual(['fmp', 'fmp-1d', 'fmp.fx']);
     expect(manifests[0]!.id).toBe('fmp');
     expect(manifests[0]!.assetClass).toBe('equity');
     expect(manifests[0]!.marketType).toBe('stock');

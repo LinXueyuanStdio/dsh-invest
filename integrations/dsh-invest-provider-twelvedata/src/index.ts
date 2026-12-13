@@ -16,7 +16,10 @@ const gate = createTokenGate({
 });
 
 export function apply(ctx: InvestHostCtx): void {
-  const auth = createTwelveAuth({ environment: () => process.env });
+  const auth = createTwelveAuth({
+    environment: () => process.env,
+    credentials: () => ctx.invest.credentials,
+  });
   ctx.effect(
     () => ctx.invest.provideVenues(twelveManifests({ auth, gate }).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME }))),
     'twelvedata:venues',

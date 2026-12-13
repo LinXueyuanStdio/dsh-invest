@@ -1,6 +1,6 @@
 /** Twelve Data history 切面：Key → 闸 → `/time_series` → 解析 → 裁窗口留尾部。 */
 
-import type { HistoryFacet, HistoryQuery } from 'dsh-invest';
+import type { HistoryFacet, HistoryQuery, MarketKey } from 'dsh-invest';
 import { TIMEFRAMES } from '../shared/descriptor.ts';
 import type { TwelveAuth } from './auth.ts';
 import type { TokenGate } from './gate.ts';
@@ -20,16 +20,32 @@ export function twelveHistoryFacet(options: {
   readonly gate: TokenGate;
   readonly base?: string;
   readonly now?: () => number;
+  /** 符号写法；缺省按美股。 */
+  readonly symbolOf?: (raw: string) => string | undefined;
+  /** 错误消息里的源名。 */
+  readonly label?: string;
+  /** 市场 → 可互换平面；缺省 `{ stock: 'stock:us' }`。 */
+  readonly planes?: Readonly<Record<MarketKey, string>>;
+  /** 覆盖 caps 的市场；缺省跟随 manifest。 */
+  readonly markets?: readonly MarketKey[];
 }): HistoryFacet {
   const now = options.now ?? (() => Date.now());
+  const symbolOf = options.symbolOf ?? twelveSymbolOf;
+  const label = options.label ?? 'twelvedata';
   return {
-    caps: { timeframes: [...TIMEFRAMES], pageSize: 5000, adjust: ['none'], planes: { stock: 'stock:us' } },
+    caps: {
+      ...(options.markets === undefined ? {} : { markets: [...options.markets] }),
+      timeframes: [...TIMEFRAMES],
+      pageSize: 5000,
+      adjust: ['none'],
+      planes: options.planes ?? { stock: 'stock:us' },
+    },
     async fetch(q: HistoryQuery, port) {
-      const symbol = twelveSymbolOf(q.series.symbol);
-      if (symbol === undefined) throw new Error(`${q.series.symbol} 不是美股代码`);
+      const symbol = symbolOf(q.series.symbol);
+      if (symbol === undefined) throw new Error(`${q.series.symbol} 不是 ${label} 代码`);
       const timeframe = q.series.timeframe;
       if (!(TIMEFRAMES as readonly string[]).includes(timeframe)) {
-        throw new Error(`twelvedata 不支持周期 ${String(timeframe)}`);
+        throw new Error(`${label} 不支持周期 ${String(timeframe)}`);
       }
       const key = await options.auth.resolve(q.credentials);
       if (key === undefined) throw new Error('缺少 TWELVEDATA_API_KEY：在工作区凭据或启动环境里配置');
