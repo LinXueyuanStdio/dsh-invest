@@ -151,6 +151,20 @@ function valuesOf(snapshot: AiGroupSnapshot | undefined): Map<string, Map<string
 }
 
 /**
+ * 一个文本值里的两行。
+ *
+ * 模型返回的字符串可以带换行(JSON 里的 `\n`),也容忍全角竖线 —— 两行来自
+ * 同一次调用,所以牌面与解读、方向与分布不会互相错位。空行丢掉;仍只保留
+ * 前两行,因为单元格行高只放得下两行。
+ * @param text - 一个文本指标的值。
+ * @returns 1–2 行文本。
+ */
+function textLinesOf(text: string): readonly string[] {
+  const parts = text.split(/\r?\n|｜/).map((part) => part.trim()).filter((part) => part !== '');
+  return parts.length > 1 ? parts.slice(0, 2) : [text];
+}
+
+/**
  * 值 → 每个合成列的单元格行。
  * @param columns - 当前分组的定义。
  * @param snapshot - 值快照。
@@ -171,14 +185,26 @@ export function aiCellLines(
     const lines = new Map<string, readonly AiCellLine[]>();
     for (const [membershipId, cells] of members) {
       const byMetric = new Map(cells.map((cell) => [cell.metricIndex, cell]));
-      lines.set(membershipId, column.metrics.map((metric, index) => {
+      // 行高只放两行:带换行的文本指标可以占满两行,同一列后面的指标就没位置了。
+      const cellLines: AiCellLine[] = [];
+      for (const [index, metric] of column.metrics.entries()) {
+        if (cellLines.length >= 2) break;
         const cell = byMetric.get(index);
         const number = metric.kind === 'number' ? cell?.num : undefined;
-        return {
-          text: aiCellText(cell, metric, locale),
+        const text = aiCellText(cell, metric, locale);
+        if (metric.kind === 'text') {
+          for (const part of textLinesOf(text)) {
+            if (cellLines.length >= 2) break;
+            cellLines.push({ text: part, tone: 'none' });
+          }
+          continue;
+        }
+        cellLines.push({
+          text,
           tone: presentation.colorBySign ? toneOf(number, metric.direction) : 'none',
-        };
-      }));
+        });
+      }
+      lines.set(membershipId, cellLines);
     }
     out.set(aiContributionId(column.id), lines);
   }

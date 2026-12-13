@@ -24,6 +24,11 @@ export const AI_LIMITS = {
   maxTokens: 1_600,
   webRounds: 3,
   refreshesPerMinute: 6,
+  /**
+   * group 模式一次调用要写回整组(最多 60 行),20 秒不够;仍小于一列
+   * 120 秒的刷新总超时。
+   */
+  groupCallTimeoutMs: 90_000,
 } as const;
 
 /** 一列在表格里的合成 id 前缀。 */
@@ -127,8 +132,15 @@ export function codePointsOf(value: string, max: number): string {
   return points.length <= max ? value : points.slice(0, max).join('');
 }
 
-/** AI 文本值的长度上限。 */
-export const AI_TEXT_MAX = 12;
+/**
+ * AI 文本值的长度上限。
+ *
+ * 不是 12:一个文本指标可以带回两行(用换行分隔),例如
+ * 「方向 + 五档概率」与「塔罗牌面 + 解读」。分成两个指标会让两段来自
+ * 两次独立调用,牌面和解读对不上;同一次调用带回两行才是同一份判断。
+ * 单元格仍只画两行,所以上限按两行中文的宽度给。
+ */
+export const AI_TEXT_MAX = 48;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

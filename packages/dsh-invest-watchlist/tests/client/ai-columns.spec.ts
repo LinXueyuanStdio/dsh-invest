@@ -132,7 +132,7 @@ describe('单元格两行', () => {
     expect(negative?.[1]).toEqual({ text: '—', tone: 'none' });
   });
 
-  it('关掉涨跌上色时数值不上色;文本截断到 12 字', () => {
+  it('关掉涨跌上色时数值不上色;文本截断到 AI_TEXT_MAX', () => {
     const longText = '这'.repeat(AI_TEXT_MAX + 3);
     const snapshot = snapshotOf({
       values: [
@@ -144,6 +144,28 @@ describe('单元格两行', () => {
       .get('dsh-invest-watchlist:ai.col-1')?.get('i-1');
     expect(lines?.[0]?.tone).toBe('none');
     expect([...(lines?.[1]?.text ?? '')]).toHaveLength(AI_TEXT_MAX);
+  });
+
+  it('一个文本值里的换行画成两行,且不拆成两个指标', () => {
+    const onlyText: WatchlistAiColumn = { ...COLUMN, metrics: [TEXT] };
+    const snapshot = snapshotOf({
+      values: [
+        {
+          columnId: 'col-1',
+          metricIndex: 0,
+          membershipId: 'i-1',
+          text: '世界 · 逆位\n这轮还没走完，别急着收网',
+          status: 'ok',
+          computedAt: 1,
+        },
+      ],
+    });
+    const lines = aiCellLines([onlyText], snapshot, { colorBySign: true }, 'zh')
+      .get('dsh-invest-watchlist:ai.col-1')?.get('i-1');
+    expect(lines).toEqual([
+      { text: '世界 · 逆位', tone: 'none' },
+      { text: '这轮还没走完，别急着收网', tone: 'none' },
+    ]);
   });
 });
 

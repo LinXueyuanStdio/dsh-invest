@@ -57,6 +57,7 @@ const SYSTEM_PROMPT = [
   '- a group: {"values":[{"venue":"…","market":"…","ticker":"…","value":<number or string>}]}',
   'For a number metric the value must be a JSON number; units belong in the suffix, not in the number.',
   `For a text metric the value must be a string of at most ${String(AI_TEXT_MAX)} characters.`,
+  'A text value may contain a single \\n to render two lines; use it only when the instruction asks for two lines.',
   'When the data is insufficient, return your best value from the data given; never invent fields.',
 ].join('\n');
 
@@ -494,7 +495,7 @@ async function computeEach(options: AiComputeOptions, signal: AbortSignal): Prom
 }
 
 async function computeGroup(options: AiComputeOptions, signal: AbortSignal): Promise<AiMetricOutcome> {
-  const call = deadlineSignal(signal, AI_LIMITS.callTimeoutMs);
+  const call = deadlineSignal(signal, AI_LIMITS.groupCallTimeoutMs);
   try {
     const result = options.metric.web === true
       ? await callWithWeb(options, call.signal)

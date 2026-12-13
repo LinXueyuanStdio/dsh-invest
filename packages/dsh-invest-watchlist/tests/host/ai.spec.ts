@@ -165,6 +165,7 @@ describe('watchlist.ai_columns.set', () => {
       groupId: 'g',
       name: '多空判断',
       baseRevision: 7,
+      width: 260,
       metrics: [{ prompt: '打分', mode: 'each', kind: 'number' }],
     }, CONTEXT) as { revision: number; column: WatchlistAiColumn };
     expect(result.revision).toBe(8);
@@ -174,6 +175,7 @@ describe('watchlist.ai_columns.set', () => {
     const patch = (commits[0]!.ops[0] as { patch: { groups: WatchlistDocument['groups']; view: { columns: unknown[] } } }).patch;
     expect(patch.groups[0]?.aiColumns).toHaveLength(1);
     expect(patch.view.columns).toHaveLength(1);
+    expect(patch.view.columns[0]).toMatchObject({ width: 260 });
   });
 
   it('更新不存在的列 → ai-column-missing;满 20 列 → ai-column-limit', async () => {
@@ -361,6 +363,27 @@ describe('AI 刷新与落盘', () => {
       expect(byMember.get('i-1')).toMatchObject({ num: 72, status: 'ok' });
       expect(byMember.get('i-2')).toMatchObject({ status: 'error', error: 'missing' });
       expect(result.failed).toBe(1);
+      ai.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('文本值保留换行与 48 字内的两行', async () => {
+    const dir = tempDir();
+    try {
+      const text = { ...METRIC, id: 'met-text', label: '牌', prompt: '抽牌', kind: 'text' as const, suffix: undefined, decimals: undefined, direction: undefined };
+      const document = docOf({ columns: [{ ...COLUMN, metrics: [text] }] });
+      const { service } = fakeService(document);
+      const { llm } = fakeLlm(() => '{"value":"世界 · 逆位\\n这轮还没走完，别急着收网"}');
+      const ai = createAiService({ service, homeDir: dir, llm: () => llm });
+      const result = await ai.refresh({ kind: 'workspace', workspace: dir }, 'g', COLUMN.id);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.snapshot.values.map((value) => value.text)).toEqual([
+        '世界 · 逆位\n这轮还没走完，别急着收网',
+        '世界 · 逆位\n这轮还没走完，别急着收网',
+      ]);
       ai.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -135,10 +135,23 @@ function nameOf(raw: unknown): string | undefined {
   return name === undefined || [...name].length > AI_LIMITS.name ? undefined : name;
 }
 
-/** 给 view 追加一列;已有条目时原样返回。 */
-function viewWithColumn(view: WatchlistView | undefined, columnId: string): WatchlistView {
+/**
+ * 给 view 追加一列;已有条目时只在给了新宽度时改宽度。
+ * @param view - 当前视图。
+ * @param columnId - AI 列定义 id。
+ * @param width - 列宽(px);省略时新建用 120、已有条目保持原宽。
+ * @returns 新视图。
+ */
+function viewWithColumn(view: WatchlistView | undefined, columnId: string, width?: number): WatchlistView {
   const id = aiContributionId(columnId);
-  if (view !== undefined && view.columns.some((entry) => entry.id === id)) return view;
+  const existing = view?.columns.find((entry) => entry.id === id);
+  if (existing !== undefined && view !== undefined) {
+    if (width === undefined || existing.width === width) return view;
+    return {
+      sort: view.sort,
+      columns: view.columns.map((entry) => entry.id === id ? { ...entry, width } : entry),
+    };
+  }
   const order = view === undefined || view.columns.length === 0
     ? 5_000
     : Math.max(...view.columns.map((entry) => entry.order)) + 1;
@@ -146,7 +159,7 @@ function viewWithColumn(view: WatchlistView | undefined, columnId: string): Watc
     sort: view?.sort ?? { key: 'order', dir: 'asc' },
     columns: [
       ...(view?.columns ?? []),
-      { id, order, width: 120, visible: true },
+      { id, order, width: width ?? 120, visible: true },
     ],
   };
 }
@@ -438,6 +451,7 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
         groupId: { type: 'string' },
         columnId: { type: 'string', description: '更新已有列时带上;省略则新建' },
         name: { type: 'string', description: `列名,1–${String(AI_LIMITS.name)} 字符` },
+        width: { type: 'integer', minimum: 40, maximum: 600, description: '表格里的列宽(px);新建缺省 120,更新时省略保持原宽' },
         refresh: { type: 'boolean', description: '写入后立即刷新一次(默认 false)' },
         metrics: {
           type: 'array',
@@ -527,6 +541,11 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       if (columnId === undefined || !/^[a-z][a-z0-9-]{2,40}$/.test(columnId)) {
         throw codedError('bad-args', 'columnId 必须是 3–41 位小写字母、数字或短横线');
       }
+      const rawWidth = input['width'];
+      const width = rawWidth === undefined ? undefined : integerOf(rawWidth);
+      if (rawWidth !== undefined && (width === undefined || width < 40 || width > 600)) {
+        throw codedError('bad-args', 'width 必须是 40–600 的整数');
+      }
       const scope = scopeOfContext(context);
       const read = await readDocument(deps.service, scope);
       if (!read.ok) return read.value;
@@ -543,7 +562,7 @@ export function createAiActions(deps: AiActionDeps): InvestAction[] {
       const column: WatchlistAiColumn = { id: columnId, name, metrics };
       const groups = planColumnWrite(read.document.groups, groupId, column);
       if (groups === undefined) return rejected('ai-group-missing', `分组 '${groupId}' 不存在`);
-      const view = viewWithColumn(read.document.view, columnId);
+      const view = viewWithColumn(read.document.view, columnId, width);
       const result = await deps.service.commit(scope, [{
         kind: 'patch',
         patch: { groups, view },
