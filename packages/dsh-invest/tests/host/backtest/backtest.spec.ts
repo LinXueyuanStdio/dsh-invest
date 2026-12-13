@@ -528,6 +528,24 @@ describe('确定性输出', () => {
     expect(result.metrics.trades).toBe(0);
   });
 
+  test('同一根 K 线内开平的成交被拒绝', async () => {
+    await writeRun({ spec: { source: STRATEGY_SOURCE } });
+    const engine = strategyEngine((input) => ({
+      ...strategyOf(input),
+      trades: [{
+        entryTime: input[1]!.time,
+        entryPrice: 101,
+        exitTime: input[1]!.time,
+        exitPrice: 102,
+        size: 1,
+        profit: 1,
+      }],
+    }));
+    await expect(makeBacktest({ engine }).run({ name: NAME })).rejects.toMatchObject({
+      code: 'script-error',
+    });
+  });
+
   test('策略引擎给出盘中路径最大回撤时优先使用', async () => {
     await writeRun({ spec: { source: STRATEGY_SOURCE } });
     const engine = strategyEngine((input) => ({ ...strategyOf(input), maxDrawdownPct: 7.5 }));

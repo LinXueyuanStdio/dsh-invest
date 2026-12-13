@@ -758,6 +758,17 @@ function computeMetrics(
   };
 }
 
+/** 同一根 K 线内开平的成交无法由 1 小时 OHLC 判定盘中先后顺序,不能计入回测。 */
+function assertNoSameBarTrades(trades: readonly BacktestTrade[]): void {
+  const sameBar = trades.filter((trade) => trade.entryTime === trade.exitTime);
+  if (sameBar.length === 0) return;
+  throw actionError(
+    'script-error',
+    `策略有 ${sameBar.length} 笔在同一根 K 线内开平;1 小时 OHLC 无法确定盘中先后顺序,`
+    + '回测不把这类成交计入结果。把离场放到下一根 K 线之后,或改用更细的周期。',
+  );
+}
+
 /** 一次回测怎么算出来的:信号线模拟,还是策略脚本自己的券商账本。 */
 type BacktestMode = 'signal' | 'strategy';
 
@@ -778,6 +789,7 @@ function settleSignal(
 ): Settlement {
   const signal = signalOf(selectPlot(output.plots, spec.signalPlot), range.length);
   const { equity, trades } = simulate(range, signal, spec.cash);
+  assertNoSameBarTrades(trades);
   return {
     mode: 'signal',
     initialCash: spec.cash,
@@ -847,6 +859,7 @@ function settleStrategy(
     qty: round(trade.size),
     pnl: round(trade.profit),
   }));
+  assertNoSameBarTrades(trades);
   return {
     mode: 'strategy',
     initialCash: strategy.initialCapital,
