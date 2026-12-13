@@ -2,7 +2,7 @@
 
 首页是投资 tab 的默认落点（`home`，`order: 0`）。这套故事覆盖「首页壳 + 发现卡片面 + 热榜分类榜单 + 下游注入的 tab」：
 头像/搜索/消息、可注入 tablist、滑页/粘滞/视差、发现页卡片网格与详情栈、自定义布局、
-热榜(二级类目 + 类目内榜单 chips + 滚动自动加载)、以及**每张卡片的详情页**。
+热榜(二级类目 + 类目内榜单 chips + 滚动自动加载)、创造模式引导页、以及**每张卡片的详情页**。
 
 上游是 `e2e/fixtures/mock-viben.mjs`（真实 HTTP，固定演示数据；`scripts/e2e.mjs` 把
 Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开端点。所以断言可以落到可读文案
@@ -10,7 +10,7 @@ Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开
 
 | 故事 | 用户轨迹 | 关键断言 | 截图（`testInfo.outputPath`） |
 |---|---|---|---|
-| `01-home` | 打开首页 → 切关注看登录 → 滑动切 tab → 滚动看粘滞/视差 → 宽屏 symbol search 弹窗 → 消息页空态 → Token Plan 用户名/密码登录与退出 → 窄屏再登一次 | 4 个 tab；匿名首屏先给内容；tab 条粘在顶部且头部淡出；symbol search 结果与登录态；消息是页面栈整页；深色/320 仍可读 | `home-top.png`、`home-scrolled.png`、`home-search.png`、`home-messages.png`、`home-login.png`、`home-signed-in.png`、`home-login-dark.png`、`home-login-320.png`、`home-dark.png`、`home-narrow.png` |
+| `01-home` | 打开首页 → 切关注看登录 → 滑动切 tab → 滚动看粘滞/视差 → 宽屏 symbol search 弹窗 → 消息页空态 → Token Plan 用户名/密码登录与退出 → 窄屏再登一次 | 5 个 tab；匿名首屏先给内容；tab 条粘在顶部且头部淡出；symbol search 结果与登录态；消息是页面栈整页；深色/320 仍可读 | `home-top.png`、`home-scrolled.png`、`home-search.png`、`home-messages.png`、`home-login.png`、`home-signed-in.png`、`home-login-dark.png`、`home-login-320.png`、`home-dark.png`、`home-narrow.png` |
 | `02-discover` | 进入「发现」→ 看 10 张真卡（今天炒什么来自东财要闻，第二源新浪；日历数据来源华尔街见闻；成交趋势来自腾讯公开日线；全球机会来自新浪/腾讯的全球快照）与 0 个非真卡位置 → 点卡片进详情 → Esc 返回 → 数据中心卡的入口/标题切到行情页 → 自定义首页关一张卡/下移 → 保存 → 刷新 → 恢复默认 → symbol search 弹窗 → 全部关掉看空态 → 深色/390 窄屏 | 10 张真卡 `data-available="true"` 且至少一张真的取到数据；0 个占位；今天炒什么的 6 行来自 `home:today`（东财要闻）；成交趋势卡挂上且有截图；全球机会卡挂上，就绪时七个资产 + 可读的数据来源标注（新浪或腾讯），详情七行；数据中心是静态入口（4 个入口、0 个标的行），入口与标题都落到行情页；masonry 是 grid 且末尾是「自定义首页」；保存后网格立刻变、刷新后仍在；symbol search 落到有行/空/错态之一；空态有出路；窄屏单列不横向溢出 | `us2-discover.png`、`us2-today.png`、`us2-today-detail.png`、`us2-turnover.png`、`us2-global.png`、`us2-global-detail.png`、`us2-calendar.png`、`us2-ma.png`、`us2-ma-detail.png`、`us2-detail.png`、`us2-data-center.png`、`us2-data-center-card.png`、`us2-data-center-page.png`、`us2-customize.png`、`us2-search.png`、`us2-empty.png`、`us2-dark.png`、`us2-narrow.png` |
 | `04-ranking` | 进「热榜」→ 看二级类目（A股/板块/ETF/可转债/期货…）→ 点未挂载的可转债（懒挂载：骨架→缓存→实时）→ 可转债涨幅行（新浪公开端点，比东财榜单稳）→ 切「成交额」chip → 滚到底自动加载到全部 → 切 ETF/A股 → A股「人气」chip 点第一个标的行 → 返回 → 回可转债 → 深色/窄屏 | 类目条有 A股/板块/ETF/可转债；可转债行涨跌幅是形状、行数 ≥5；chips >1；滚动后行数 >20 且表尾说全部加载；切换类目/chips 有行；人气榜的标的行打开详情且标题含行内股票名；深色可读、窄屏表格不横向溢出 | `ranking-convertible.png`、`ranking-turnover.png`、`ranking-loaded.png`、`ranking-etf.png`、`ranking-a-share.png`、`ranking-row-detail.png`、`ranking-dark.png`、`ranking-narrow.png` |
 | `05-card-details` | 发现页按顺序点开全部 10 张卡 → 每页详情首屏（页面自身可滚时再滚到底补一张）→ 数据中心卡进行情页后从导航回首页 | 10 张卡都点得开；详情都画出了内容；返回键退栈后回到网格；每页留图（含长页的 `-end`） | `card-<序号>-<card-id>.png`，如 `card-1-dsh-invest-home-today.png`、`card-9-dsh-invest-home-calendar.png`、`card-10-data-center.png`（长页另有 `-end`；结尾补一张 `card-9-dsh-invest-home-calendar-dark.png` 守住深色底） |
@@ -22,6 +22,7 @@ Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开
 | `12-page-stack-gesture` | 390×844 触摸屏：点开热股卡详情 → 从左缘右滑（不松手看跟手）→ 松手退栈 → 重开 → 从中间右滑不误触 → `history.back()` 退栈 | 跟手时 `data-dragging="true"` 且 sheet 右移、页面仍在；松手后整页层消失、底页不再 `inert`；非左缘手势不退栈；浏览器后退退栈 | `mobile-swipe-following.png` |
 | `13-search-tabs` | 1440 打开 symbol search → 看市场分类 → 切「港股」→ 切「大宗商品」 | 分类是 A 股/港股/美股 各一席，没有「港美股」「股票」兜底席；港股 tab 的 `/catalog/search` 源子集含 `tencent.hk` 而不含 A 股的 `tencent`；大宗商品 tab 按行把 `sina.futures` 的商品行与期货行分开 | `search-tabs-split.png`、`search-tabs-hk.png`、`search-tabs-commodities.png` |
 | `14-login-narrow` | 390×844 触摸屏：点头像 → 登录/注册弹窗 → 深色 → 320 回归 → 登录 → 退出 | 卡片 ≤342、正文 >260；输入框 16px 且 ≥40px 高；主操作 ≥44px、注册入口是 ≥40px 的带边框次级按钮；320 注册入口仍在视口；无横向溢出；登录后退出键铺满、退出回到匿名 | `us14-login-390.png`、`us14-login-390-dark.png`、`us14-login-320.png`、`us14-signed-in-390.png` |
+| `15-guide` | 进「引导」→ 看三步与四条示例提示词 → 复制第一条 → 深色 → 390 窄屏 → 点「在创造模式里新建任务」 | 3 步、4 条示例；第一条含位置与验收；剪贴板是整段提示词且原地显示「已复制」；深色可读；390 下动作按钮铺满、不横向溢出；新任务输入框里是开场提示词 | `guide.png`、`guide-dark.png`、`guide-narrow.png`、`guide-creator-task.png` |
 
 
 ## 跑

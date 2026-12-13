@@ -3,6 +3,14 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- **浏览器半导出 `startCreatorSession`**：子插件可以开一个创造模式任务（宿主建空白会话、
+  选创造模式、把提示词预填进输入框），不用各自持有 `uiWorkspace`。没有该服务的部署返回
+  `false`。
+
 ## [0.8.1] - 2026-12-10
 
 ### Changed

@@ -44,13 +44,14 @@ test.describe('US-1 首页', () => {
       await expect(auth).toBeHidden();
     }
 
-    // ── 第二行:provider 注入的关注/推荐 + 内建的发现/热榜 ──────────────
+    // ── 第二行:provider 注入的关注/推荐 + 内建的发现/热榜/引导 ──────────
     const tabs = root.locator('.dsh-invest-home-tab');
-    await expect(tabs).toHaveCount(4);
+    await expect(tabs).toHaveCount(5);
     await expect(tabs.nth(0)).toHaveText(/关注|Following/);
     await expect(tabs.nth(1)).toHaveText(/推荐|For you/);
     await expect(tabs.nth(2)).toHaveText(/发现|Discover/);
     await expect(tabs.nth(3)).toHaveText(/热榜|Hot list|Trending/);
+    await expect(tabs.nth(4)).toHaveText(/引导|Guide/);
 
     // ── 默认落在「发现」:匿名首屏先给内容,而不是登录引导 ────────────
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');

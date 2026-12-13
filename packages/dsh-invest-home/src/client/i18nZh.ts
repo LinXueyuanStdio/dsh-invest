@@ -52,6 +52,22 @@ export const DICT_ZH = {
 
   'tab.hot': '热榜',
 
+  'tab.guide': '引导',
+
+  'guide.aria': '创造模式引导',
+  'guide.steps': '使用步骤',
+  'guide.examples': '可以这样描述',
+  'guide.examplesHint': '位置、内容与验收都写清了，改掉你要的部分就能用。',
+  'guide.where': '位置',
+  'guide.copy': '复制提示词',
+  'guide.copied': '已复制',
+  'guide.copyFailed': '复制失败，请手动选择这段文字',
+  'guide.open': '在创造模式里打开',
+  'guide.cta': '在创造模式里新建任务',
+  'guide.ctaHint': '提示词会填进新任务的输入框，确认后发送',
+  'guide.unavailable': '这个部署不能新建任务。复制提示词后，在左侧新建任务并选择「创造模式」。',
+  'guide.ariaOf': '{action}：{title}',
+
 
   'cards.label': '首页卡片',
   'cards.customize': '自定义首页',

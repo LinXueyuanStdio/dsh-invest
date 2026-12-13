@@ -94,11 +94,14 @@ export function getOpenSession(): ((sessionId: string) => void) | undefined {
 }
 
 /**
- * 开一个空白会话并预填 prompt（创建插件等「让 agent 去做」的入口）。
+ * 开一个空白会话、选创造模式，并把 prompt 预填进输入框。
+ *
+ * 宿主把提示词放进草稿而不是直接发送，用户仍有一次确认的机会；因此返回值只说明
+ * 这个部署有没有 `uiWorkspace.startSession`，不说明消息已经发出去。
  * @param prompt - 预填进输入框的提示词。
  * @returns 这个部署有没有 `uiWorkspace.startSession`；没有时调用方应换一条路。
  */
-export function startAgentSession(prompt: string): boolean {
+export function startCreatorSession(prompt: string): boolean {
   if (startSessionFn === undefined) return false;
   try {
     startSessionFn(undefined, { prompt, whenDraftExists: 'append', agentPreset: 'cordis' });

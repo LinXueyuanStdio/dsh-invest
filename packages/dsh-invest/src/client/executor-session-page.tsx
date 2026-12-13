@@ -31,7 +31,7 @@ function FoldChevron({ size }: { readonly size?: number }): ReactElement { retur
 import { getOpenSession, subscribeNavigation } from './navigation.ts';
 import { getShell } from './shell.ts';
 import type { ExecutorInfo } from './trading-api.ts';
-import { openPluginList, startAgentSession } from './navigation.ts';
+import { openPluginList, startCreatorSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
 import { downloadCsv, positionCsv, transactionCsv } from './session-exports.ts';
 
@@ -783,7 +783,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
     openSymbolPicker({ venue, current, t: t ?? fallbackTranslate }).then((pick) => pick?.ticker);
   const onBrowsePlugins = (): void => { openPluginList(); };
   const onCreatePlugin = (): void => {
-    const started = startAgentSession('Create a DSH Invest plugin: first ask what data or page it should provide, then implement and test it following the repository conventions.');
+    const started = startCreatorSession('Create a DSH Invest plugin: first ask what data or page it should provide, then implement and test it following the repository conventions.');
     if (!started) openPluginList();
   };
   const onDownloadTransactions = (): void => { downloadCsv(`transaction-${executorSessionId}.csv`, transactionCsv(view)); };

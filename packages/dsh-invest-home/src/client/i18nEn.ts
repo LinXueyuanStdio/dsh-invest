@@ -51,6 +51,22 @@ export const DICT_EN = {
 
   'tab.hot': 'Hot list',
 
+  'tab.guide': 'Guide',
+
+  'guide.aria': 'Creator mode guide',
+  'guide.steps': 'Steps',
+  'guide.examples': 'Example prompts',
+  'guide.examplesHint': 'Each one names the place, the content, and the check; change what you need.',
+  'guide.where': 'Place',
+  'guide.copy': 'Copy prompt',
+  'guide.copied': 'Copied',
+  'guide.copyFailed': 'Copy failed; select the text manually',
+  'guide.open': 'Open in Creator mode',
+  'guide.cta': 'Start a Creator mode task',
+  'guide.ctaHint': 'The prompt goes into the new task draft; send it when you are ready',
+  'guide.unavailable': 'This deployment cannot start tasks. Copy a prompt, then create a task and choose Creator mode.',
+  'guide.ariaOf': '{action}: {title}',
+
 
   'cards.label': 'Home cards',
   'cards.customize': 'Customize home',

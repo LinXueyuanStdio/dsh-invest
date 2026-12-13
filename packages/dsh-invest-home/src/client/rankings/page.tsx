@@ -19,8 +19,8 @@ import {
 } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { TabList } from 'dsh-invest-ui-primitives';
-import { DICT_EN } from '../i18nEn.ts';
-import { DICT_ZH, type DictKey } from '../i18nZh.ts';
+import { dictTranslate } from '../dict.ts';
+import { type DictKey } from '../i18nZh.ts';
 import { useSlotEntries } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
 import { HOME_RANKINGS_SLOT } from '../constants.ts';
@@ -45,15 +45,6 @@ export interface RankingPageProps {
   readonly active: boolean;
   readonly locale?: string;
   readonly openInstrument: (target: HomeOpenTarget, template?: string, name?: string) => void;
-}
-
-function dictOf(locale: string | undefined): Readonly<Record<DictKey, string>> {
-  return locale?.toLowerCase().startsWith('en') === true ? DICT_EN : DICT_ZH;
-}
-
-function interp(template: string, params: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (match: string, name: string) =>
-    (Object.hasOwn(params, name) ? String(params[name]) : match));
 }
 
 /** 一个类目的面板（chips + 当前榜）。 */
@@ -126,10 +117,7 @@ export function RankingPage(props: RankingPageProps): ReactElement {
   const { slots, data, active, locale, openInstrument } = props;
   const base = useId().replace(/:/g, '');
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const t = (key: DictKey, params?: Record<string, string | number>): string => {
-    const template = dictOf(locale)[key];
-    return params === undefined ? template : interp(template, params);
-  };
+  const t = dictTranslate(locale);
   const entries = useSlotEntries(slots, HOME_RANKINGS_SLOT);
   const views = useRankingViews(data, active);
   const allCategories = useMemo(() => readRankingCategories(entries, views, (message) => {

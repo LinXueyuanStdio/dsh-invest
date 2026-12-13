@@ -6,9 +6,9 @@
  * simple-icons / mdast-util-* —— 在 pnpm 的 isolated linker 下 vitest 会在收集阶段
  * 就红(`Cannot find package 'clsx'`)。所以测试里只顶替模块名。
  *
- * 本文件只导出**首页真的 value-import 的那几个成员**(`Modal` / `Button` / `Switch` / `Menu`,
- * 与核心 `tests/client/helpers/primitives-stub.tsx` 同一份维护契约):少一个 → 测试红;
- * 多一个 → 一份没人核对的假契约。
+ * 本文件只导出**首页真的 value-import 的那几个成员**(`Modal` / `Button` / `Switch` / `Menu` /
+ * `writeClipboard`,与核心 `tests/client/helpers/primitives-stub.tsx` 同一份维护契约):
+ * 少一个 → 测试红;多一个 → 一份没人核对的假契约。
  *
  * @module dsh-invest-home/tests/client/helpers/primitives-stub
  */
@@ -118,4 +118,13 @@ export function Menu({ open, items, selectedId, onSelect, anchor }: {
           onClick: () => onSelect(item.id),
         }, item.label)))
       : null);
+}
+
+/**
+ * 剪贴板替身:真实写入不可用也不该让测试红。引导页的用例自己注入 `copy`,
+ * 这里只为满足模块解析。
+ * @returns 恒为 true。
+ */
+export async function writeClipboard(): Promise<boolean> {
+  return true;
 }

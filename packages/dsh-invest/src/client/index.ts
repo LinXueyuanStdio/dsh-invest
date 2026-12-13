@@ -1394,6 +1394,12 @@ export { subscribeCatalogEvents } from './catalog-events.ts';
 export type { CatalogEvent } from '../shared/invest/catalog.ts';
 
 /*
+ * 开一个创造模式任务：宿主建空白会话、选创造模式、把提示词预填进输入框。
+ * 子插件的「让 agent 写一个页面」入口共用这一条路径，不再各自持有 `uiWorkspace`。
+ */
+export { startCreatorSession } from './navigation.ts';
+
+/*
  * 通用 symbol picker：打开核心的 `SymbolSearchPanel` 并等一行选择。执行会话票据
  * 一直用它；自动化任务的「标的」字段也复用它，不再各写一份目录搜索弹窗。
  */

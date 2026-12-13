@@ -17,9 +17,11 @@
  *    注册组件的 `.ranking` 上;
  *  · **服务面** `ctx.investHome`:登录协议 + 布局订阅/保存 + 搜索来源注册。
  *
- * 首页**自己**注册内建 `discover`(order 30)与 `hot`(order 40)两个 tab,priority
- * 都是 -1:旧版 viben 也注册同 id 的条目(priority 0),按席位规则被内建的遮蔽;
- * 旧首页 + 新 viben 则只剩 viben 那一条。关注/推荐仍归 provider(10 / 20)。
+ * 首页**自己**注册内建 `discover`(order 30)、`hot`(order 40)与 `guide`(order 50)
+ * 三个 tab,priority 都是 -1:旧版 viben 也注册同 id 的条目(priority 0),按席位规则
+ * 被内建的遮蔽;旧首页 + 新 viben 则只剩 viben 那一条。关注/推荐仍归 provider(10 / 20)。
+ * 引导 tab 讲的是「用 DSH 创造模式给投资面板加页面」,「在创造模式里打开」走核心的
+ * `startCreatorSession`(新建空白会话 + 创造模式 + 预填提示词)。
  *
  * ## 静态 inject 只有 `slots`
  *
@@ -31,6 +33,7 @@
 
 import type { HomeOpenTarget } from '../shared/cards.ts';
 import { createElement, type ReactElement } from 'react';
+import { startCreatorSession } from 'dsh-invest/client';
 import type { InvestPagesApi } from 'dsh-invest/client/service';
 import { createHomeCardPage } from './pages/card-page.tsx';
 import { House } from 'lucide-react';
@@ -47,6 +50,7 @@ import {
   NAMESPACE,
   OVERLAY_SLOT,
 } from './constants.ts';
+import { GuidePage } from './guide/page.tsx';
 import { HomePage } from './components/home-page.tsx';
 import { DiscoverContainer } from './discover/container.tsx';
 import { createSearchHub, registerCatalogSearch } from './discover/search.ts';
@@ -492,6 +496,9 @@ function registerHomeCards(
 /** 热榜 tab 的 id：沿用旧 id，用户看到的入口名仍是「热榜」。 */
 const RANKING_TAB_ID = 'hot';
 
+/** 引导 tab 的 id。 */
+const GUIDE_TAB_ID = 'guide';
+
 /**
  * 造热榜 tab 的组件。
  * @param deps - 席位面、数据面与打开动作。
@@ -551,6 +558,63 @@ function registerRankingTab(
     });
   } catch (error) {
     warn(`热榜 tab 席位注入失败:${messageOf(error)}`);
+    return () => undefined;
+  }
+}
+
+/**
+ * 造引导 tab 的组件：用创造模式给投资面板加页面。
+ * @param deps - 新建任务的入口与行为上报。
+ * @returns tab 组件。
+ */
+function makeGuideTabPage(deps: {
+  readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
+}): (props: InvestHomeTabProps) => ReactElement {
+  return function GuideTab(props: InvestHomeTabProps): ReactElement {
+    return createElement(GuidePage, {
+      startCreator: startCreatorSession,
+      ...(props.locale === undefined ? {} : { locale: props.locale }),
+      ...(deps.report === undefined ? {} : { report: deps.report }),
+    });
+  };
+}
+
+/**
+ * 注册引导 tab（order 50）。
+ *
+ * 引导页不声明子席位：它讲的是「让创造模式写新页面」，不接收下游条目。
+ * @param ctx - 插件 context。
+ * @param slots - 席位面。
+ * @param component - tab 组件。
+ * @param label - 标题 thunk。
+ * @param warn - 诊断出口。
+ * @returns 撤销函数。
+ */
+function registerGuideTab(
+  ctx: ClientCtx,
+  slots: SlotsLike,
+  component: (props: InvestHomeTabProps) => ReactElement,
+  label: () => string,
+  warn: (message: string) => void,
+): () => void {
+  try {
+    return slots.inject(HOME_TABS_SLOT, () => {
+      if (entrySeated(slots, HOME_TABS_SLOT, GUIDE_TAB_ID)) return undefined;
+      try {
+        return slots.register({
+          name: HOME_TABS_SLOT,
+          id: GUIDE_TAB_ID,
+          order: 50,
+          priority: -1,
+          label,
+        }, component);
+      } catch (error) {
+        warn(`引导 tab 注册被拒:${messageOf(error)}`);
+        return undefined;
+      }
+    });
+  } catch (error) {
+    warn(`引导 tab 席位注入失败:${messageOf(error)}`);
     return () => undefined;
   }
 }
@@ -692,6 +756,7 @@ export function apply(ctx: ClientCtx): void {
       ? (asRecord(invest)?.['pages'] as unknown as InvestPagesApi)
       : undefined;
     const updateFace = updateFaceOf(invest);
+    const report = reportFaceOf(invest);
     let disposeNav: (() => void) | undefined;
     try {
       disposeNav = nav.nav.register({
@@ -707,7 +772,7 @@ export function apply(ctx: ClientCtx): void {
           ...(pages === undefined ? {} : { pages }),
           openInstrument: openers.openInstrument,
           ...(updateFace === undefined ? {} : { update: updateFace }),
-          report: reportFaceOf(invest),
+          ...(report === undefined ? {} : { report }),
           onRestartGuide: () => {
             const raw = invest as { onboarding?: { request?: () => void } } | undefined;
             raw?.onboarding?.request?.();
@@ -754,6 +819,13 @@ export function apply(ctx: ClientCtx): void {
       () => translateWith(localeSource, 'tab.hot'),
       warn,
     );
+    const disposeGuideTab = registerGuideTab(
+      ctx,
+      slots,
+      makeGuideTabPage({ ...(report === undefined ? {} : { report }) }),
+      () => translateWith(localeSource, 'tab.guide'),
+      warn,
+    );
     registerHomeRankings(ctx, slots, warn);
     registerHomeCards(ctx, slots, warn);
 
@@ -777,6 +849,7 @@ export function apply(ctx: ClientCtx): void {
     return () => {
       disposeSearch();
       disposeHomeCardPage();
+      disposeGuideTab();
       disposeRankingTab();
       disposeDiscoverTab();
       if (typeof disposeNav === 'function') disposeNav();

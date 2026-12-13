@@ -217,6 +217,18 @@ describe('席位与导航页', () => {
     expect(tab?.spec['children']).toEqual({ [HOME_RANKINGS_SLOT]: { kind: 'list', scope: 'root' } });
   });
 
+  it('注册引导 tab(-1/50),不声明子席位', () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const tab = host.registrations.find(
+      (entry) => entry.spec['name'] === HOME_TABS_SLOT && entry.spec['id'] === 'guide',
+    );
+    expect(tab?.spec).toMatchObject({ order: 50, priority: -1 });
+    expect(tab?.spec['children']).toBeUndefined();
+    expect(typeof tab?.component).toBe('function');
+    expect(typeof (tab?.spec['label'] as () => string)()).toBe('string');
+  });
+
   it('首页内置榜单(同花顺人气 + 期货四家)走榜单席位', () => {
     const host = makeHost();
     apply(host.ctx as never);
@@ -437,7 +449,7 @@ function layoutFrame(revision: number): unknown {
     const owners = host.registrations.filter((entry) => entry.spec['id'] === HOME_SLOT_OWNER_ID);
     expect(owners).toHaveLength(1);
     const tabs = host.registrations.filter((entry) => entry.spec['name'] === HOME_TABS_SLOT);
-    expect(tabs.map((entry) => entry.spec['id'])).toEqual(['discover', 'hot']);
+    expect(tabs.map((entry) => entry.spec['id'])).toEqual(['discover', 'hot', 'guide']);
     const surfaces = host.registrations.filter((entry) => entry.spec['name'] === HOME_DISCOVER_SLOT);
     expect(surfaces).toHaveLength(1);
   });

@@ -2850,6 +2850,240 @@ export const HOME_CSS = `
   min-width: 0;
 }
 
+/* ── 引导(用创造模式加页面) ───────────────────────────────────── */
+.dsh-invest-home-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 2px 0 24px;
+}
+
+.dsh-invest-home-guide-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--home-border);
+  border-radius: 12px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--home-accent) 12%, transparent), transparent 60%),
+    var(--home-card-bg);
+}
+
+.dsh-invest-home-guide-title {
+  margin: 0;
+  color: var(--home-text);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.dsh-invest-home-guide-intro {
+  margin: 0;
+  color: var(--home-text-soft);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.dsh-invest-home-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dsh-invest-home-guide-action {
+  flex: 0 0 auto;
+}
+
+.dsh-invest-home-guide-hint {
+  color: var(--home-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dsh-invest-home-guide-status {
+  color: var(--home-muted);
+  font-size: 11.5px;
+}
+
+.dsh-invest-home-guide-status.is-failed {
+  color: var(--home-warn);
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-guide-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dsh-invest-home-guide-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.dsh-invest-home-guide-section-title {
+  margin: 0;
+  color: var(--home-text-soft);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.dsh-invest-home-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-home-guide-step {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--home-border);
+  border-radius: 10px;
+  background: var(--home-card-bg);
+}
+
+.dsh-invest-home-guide-step-index {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--home-accent) 16%, transparent);
+  color: var(--home-accent);
+  font-family: var(--home-mono);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.dsh-invest-home-guide-step-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dsh-invest-home-guide-step-title {
+  color: var(--home-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dsh-invest-home-guide-step-detail {
+  color: var(--home-text-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.dsh-invest-home-guide-examples {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-home-guide-example {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--home-border);
+  border-radius: 10px;
+  background: var(--home-card-bg);
+}
+
+.dsh-invest-home-guide-example-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.dsh-invest-home-guide-example-title {
+  margin: 0;
+  color: var(--home-text);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.dsh-invest-home-guide-where {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--home-accent) 40%, var(--home-border));
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--home-accent) 80%, var(--home-text));
+  font-size: 11px;
+}
+
+.dsh-invest-home-guide-example-summary {
+  margin: 0;
+  color: var(--home-text-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.dsh-invest-home-guide-prompt {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--home-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--home-text) 4%, transparent);
+  color: var(--home-text-soft);
+  font-family: var(--home-mono);
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-guide-example-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dsh-invest-home-guide-note {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--home-muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+@container (max-width: 400px) {
+  .dsh-invest-home-guide-hero {
+    padding: 12px;
+  }
+
+  .dsh-invest-home-guide-actions {
+    align-items: stretch;
+  }
+
+  .dsh-invest-home-guide-action {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-home-guide-action {
+    min-height: 40px;
+  }
+}
+
 `;
 
 /** 样式表元素的 id(重复挂载时按它去重)。 */
