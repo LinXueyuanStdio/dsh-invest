@@ -27,14 +27,16 @@ const view = {
   approvals: [], reconcile: [],
 } as unknown as ExecutorSessionView;
 
-test('matches the live executor and mounts its provider ticket', async () => {
+test('matches the live executor and mounts its provider ticket on the live session', async () => {
   const posts: unknown[] = [];
+  const liveReads: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith('/executor-sessions') && init?.method === 'POST') {
       posts.push(JSON.parse(String(init.body)));
       return new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } });
     }
+    if (url.includes('/executor-sessions/live')) liveReads.push(url);
     return new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } });
   }));
   const api = {
@@ -55,10 +57,9 @@ test('matches the live executor and mounts its provider ticket', async () => {
     <ChartExecutorTicket text={text} api={api} locale="zh" instrument={{ venue: 'binance', ticker: 'BTCUSDT' }} onActive={onActive} />,
   );
   for (let i = 0; i < 8; i += 1) await flush(() => {});
-  expect(posts[0]).toMatchObject({
-    riskMode: 'human-approval',
-    accounts: [expect.objectContaining({ executorId: 'live:binance:spot', mode: 'live', accountId: 'a1' })],
-  });
+  // 实盘账户归工作区实盘会话：只读 `live`，不再新建一条会被宿主拒绝的会话。
+  expect(posts).toEqual([]);
+  expect(liveReads.length).toBeGreaterThan(0);
   expect(mounted.query('[data-chart-executor-ticket]')).not.toBeNull();
   expect(mounted.query('[data-executor-id="live:binance:spot"]')).not.toBeNull();
   expect(onActive).toHaveBeenLastCalledWith(true);
@@ -205,7 +206,8 @@ test('lists every matching account in a horizontal strip and switches the sessio
   });
   for (let i = 0; i < 8; i += 1) await flush(() => {});
 
-  expect(posts.map((entry) => entry.accounts[0]?.mode)).toEqual(['live', 'paper']);
+  // 实盘那一格复用 `live` 会话；只有切到模拟账户时才新建会话。
+  expect(posts.map((entry) => entry.accounts[0]?.mode)).toEqual(['paper']);
   expect(mounted.query('[data-dock-account="paper:binance:spot#paper"]')?.getAttribute('aria-checked')).toBe('true');
   mounted.unmount();
 });
@@ -226,11 +228,11 @@ test('切换 agent session / 工作区时取自己那条手动会话，不复用
   }));
   const api = {
     async listExecutors() {
-      return [{ id: 'live:binance:spot', modes: ['live'], mode: 'live', market: 'spot', venue: 'binance', kind: 'spot' }];
+      return [{ id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance', kind: 'spot' }];
     },
     async readState() {
       return {
-        accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance', executorId: 'live:binance:spot', mode: 'live', defaultRiskRuleId: 'human-approval', createdAt: 1, updatedAt: 1 }] },
+        accounts: { revision: 1, items: [] },
         strategies: { revision: 1, items: [] },
         executorSessions: [],
       };
@@ -256,4 +258,61 @@ test('切换 agent session / 工作区时取自己那条手动会话，不复用
   const keys = [...store.keys()];
   expect(keys.some((key) => key.includes('agent-a') && key.includes('/ws/a'))).toBe(true);
   expect(keys.some((key) => key.includes('agent-b') && key.includes('/ws/b'))).toBe(true);
+});
+
+test('explains a missing live session instead of minting a live session', async () => {
+  const posts: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/executor-sessions') && init?.method === 'POST') {
+      posts.push(url);
+      return new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ code: 'not-found', message: 'no live session' }), { status: 404, headers: { 'content-type': 'application/json' } });
+  }));
+  const api = {
+    async listExecutors() {
+      return [{ id: 'live:binance:spot', modes: ['live'], mode: 'live', market: 'spot', venue: 'binance', kind: 'spot' }];
+    },
+    async readState() {
+      return {
+        accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance', executorId: 'live:binance:spot', mode: 'live', defaultRiskRuleId: 'human-approval', createdAt: 1, updatedAt: 1 }] },
+        strategies: { revision: 1, items: [] },
+        executorSessions: [],
+      };
+    },
+  } as unknown as TradingApi;
+  const mounted = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" instrument={{ venue: 'binance', ticker: 'BTCUSDT' }} />);
+  for (let i = 0; i < 8; i += 1) await flush(() => {});
+  expect(posts).toEqual([]);
+  expect(mounted.query('.dsh-invest-chart-executor-ticket-error')?.textContent).toContain('实盘会话');
+  expect(mounted.query('[data-chart-executor-accounts]')).not.toBeNull();
+  mounted.unmount();
+});
+
+test('shows the host code and message when a session write fails', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/executor-sessions') && init?.method === 'POST') {
+      return new Response(
+        JSON.stringify({ code: 'bad-body', message: 'live accounts belong to the workspace live session' }),
+        { status: 400, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const api = {
+    async listExecutors() {
+      return [{ id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance', kind: 'spot' }];
+    },
+    async readState() {
+      return { accounts: { revision: 1, items: [] }, strategies: { revision: 1, items: [] }, executorSessions: [] };
+    },
+  } as unknown as TradingApi;
+  const mounted = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" instrument={{ venue: 'binance', ticker: 'BTCUSDT' }} />);
+  for (let i = 0; i < 8; i += 1) await flush(() => {});
+  const error = mounted.query('.dsh-invest-chart-executor-ticket-error')?.textContent ?? '';
+  expect(error).toContain('executor-session-http-400');
+  expect(error).toContain('bad-body');
+  expect(error).toContain('live accounts belong to the workspace live session');
+  mounted.unmount();
 });

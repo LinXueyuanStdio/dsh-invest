@@ -123,8 +123,8 @@ export function refreshesExecutorSession(action: string): boolean {
   return action.startsWith('executor.') || action.startsWith('session.');
 }
 
-/** `executor-session-api` 的 `call` 在非 2xx 时抛的就是这个形状。 */
-const HTTP_FAILURE = /^executor-session-http-(\d{3})$/;
+/** `executor-session-api` 的 `call` 在非 2xx 时抛的就是这个形状；`:` 后是宿主给的细节。 */
+const HTTP_FAILURE = /^executor-session-http-(\d{3})(?::|$)/;
 
 /**
  * 把某次**写动作**的失败折成用户能读的一句话。

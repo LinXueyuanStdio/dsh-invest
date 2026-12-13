@@ -21,7 +21,23 @@ async function call<T>(path: string, init: RequestInit = {}, timeoutMs = WRITE_T
     headers: withSessionHeader({ ...(init.body === undefined ? {} : { 'content-type': 'application/json' }), ...(init.headers as Record<string, string> | undefined) }),
     signal: init.signal ?? AbortSignal.timeout(timeoutMs),
   });
-  if (!response.ok) throw new Error(`executor-session-http-${String(response.status)}`);
+  if (!response.ok) {
+    /*
+     * 路由失败时回的是 `{code, message}`；只留 HTTP 状态码等于把「为什么」扔掉，
+     * 界面上只剩一个读不懂的数字。message 原样带上，code 供调用方分支判断。
+     */
+    let code: string | undefined;
+    let message: string | undefined;
+    try {
+      const body = await response.json() as { code?: unknown; message?: unknown };
+      code = typeof body.code === 'string' && body.code !== '' ? body.code : undefined;
+      message = typeof body.message === 'string' && body.message !== '' ? body.message : undefined;
+    } catch {
+      // 非 JSON 的错误页（代理/网关）只有状态码可用。
+    }
+    const detail = [code, message].filter((part): part is string => part !== undefined).join(': ');
+    throw new Error(`executor-session-http-${String(response.status)}${detail === '' ? '' : `: ${detail}`}`);
+  }
   return await response.json() as T;
 }
 

@@ -33,6 +33,7 @@ import {
 import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction } from '../executor-session-api.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace } from '../session.ts';
+import { LIVE_EXECUTOR_SESSION_ID } from '../../shared/session.ts';
 import { executorMarketOf, matchingExecutors, type ExecutorMatch } from './executor-match.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
 import { marketOfKey } from '../../shared/invest/identity.ts';
@@ -171,12 +172,51 @@ function createInputOf(match: ExecutorMatch, executorSessionId: string): Executo
 }
 
 /**
+ * 实盘账户的唯一落点：工作区的实盘会话（id `live`）。
+ *
+ * 实盘会话由资产页启动与接管；宿主拒绝带 live 账户的新会话，图表面板另建一条只会
+ * 换来一句 HTTP 400。读不到/没在跑时给一条能照着做的说明，账户条仍可切到模拟账户。
+ */
+async function liveSessionFor(
+  match: ExecutorMatch,
+  text: (zh: string, en: string) => string,
+): Promise<ExecutorSessionView> {
+  let view: ExecutorSessionView;
+  try {
+    view = await readExecutorSessionView(LIVE_EXECUTOR_SESSION_ID);
+  } catch {
+    throw new Error(text(
+      '实盘账户归实盘会话管理；先在资产页启动实盘会话，或改用模拟账户。',
+      'Live accounts belong to the live session; start it from the asset page or switch to a paper account.',
+    ));
+  }
+  if (!view.executors.some((entry) => entry.executorId === match.executor.id)) {
+    throw new Error(text(
+      '实盘会话里还没有这个账户；先在资产页重启实盘会话。',
+      'The live session does not hold this account yet; restart it from the asset page.',
+    ));
+  }
+  if (view.status !== 'running') {
+    throw new Error(text(
+      '实盘会话当前没有运行；先在资产页启动它。',
+      'The live session is not running; start it from the asset page.',
+    ));
+  }
+  return view;
+}
+
+/**
  * 找一条能渲染的会话：先读上次记下的 id；缺失/已停止就新建。
  *
  * @param match - 已匹配的 executor/账户。
+ * @param text - 当前语言的两句短文案（错误说明用）。
  * @returns 新会话视图。
  */
-async function ensureSession(match: ExecutorMatch): Promise<ExecutorSessionView> {
+async function ensureSession(
+  match: ExecutorMatch,
+  text: (zh: string, en: string) => string,
+): Promise<ExecutorSessionView> {
+  if (modeOf(match) === 'live') return liveSessionFor(match, text);
   // 在**调用时**读身份：会话 id/工作区可能晚于票据挂载到达，切会话后也会变。
   const key = storeKey(match, getSessionId(), getRequestWorkspace());
   const known = readStored(key);
@@ -282,7 +322,7 @@ export function ChartExecutorTicket({ text, api, locale, instrument, accountsHos
     setBusy(false);
     setApprovalBusy(false);
     setApprovalError(undefined);
-    void ensureSession(match)
+    void ensureSession(match, text)
       .then((ensured) => {
         if (cancelled) return;
         setView(ensured);
@@ -295,7 +335,7 @@ export function ChartExecutorTicket({ text, api, locale, instrument, accountsHos
         onError?.(message);
       });
     return () => { cancelled = true; };
-  }, [match, identity]);
+  }, [match, identity, text]);
 
   const viewId = view?.executorSessionId;
   useEffect(() => {
