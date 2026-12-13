@@ -77,7 +77,7 @@ describe('kalshi catalog 分页', () => {
     expect(url.searchParams.get('mve_filter')).toBe('exclude');
     expect(url.searchParams.get('limit')).toBe('100');
     expect(url.searchParams.get('cursor')).toBeNull();
-    expect(port.calls[0]!.headers?.['user-agent']).toBe('dsh-invest-provider-kalshi/0.1 (linxy59@mail2.sysu.edu.cn)');
+    expect(port.calls[0]!.headers?.['user-agent']).toBe('dsh-invest-provider-kalshi/0.1 (support@dsh-invest.com)');
   });
 
   it('满页且带 cursor 才翻页，第二页用上一页的 cursor', async () => {

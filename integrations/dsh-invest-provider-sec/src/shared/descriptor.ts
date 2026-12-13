@@ -39,7 +39,7 @@ export const NEWS_SOURCE = 'SEC EDGAR';
  * SEC 的公平访问策略要求 UA 里带**联系方式**。本机实测：UA 带 URL（`+https://…`）
  * 会被回 403，带邮箱才 200。所以这里固定成邮箱，别加链接。
  */
-export const USER_AGENT = 'dsh-invest-provider-sec/0.1 (linxy59@mail2.sysu.edu.cn)';
+export const USER_AGENT = 'dsh-invest-provider-sec/0.1 (support@dsh-invest.com)';
 
 /** 三个端点共用的请求头。 */
 export const REQUEST_HEADERS = {

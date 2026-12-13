@@ -46,7 +46,7 @@ describe('kalshi history caps 与请求形状', () => {
     // 向上取整：覆盖 `to` 那一刻所属的那根（它的 end_period_ts 就是上界）。
     expect(url.searchParams.get('end_ts')).toBe(String(Math.ceil(D28_04 / 1000)));
     for (const call of port.calls) {
-      expect(call.headers?.['user-agent']).toBe('dsh-invest-provider-kalshi/0.1 (linxy59@mail2.sysu.edu.cn)');
+      expect(call.headers?.['user-agent']).toBe('dsh-invest-provider-kalshi/0.1 (support@dsh-invest.com)');
     }
   });
 

@@ -39,7 +39,7 @@ dataset:  sec:xbrl   （按公司 + 概念读 XBRL 原始数值）
 所有出站请求都带同一条 UA：
 
 ```text
-dsh-invest-provider-sec/0.1 (linxy59@mail2.sysu.edu.cn)
+dsh-invest-provider-sec/0.1 (support@dsh-invest.com)
 ```
 
 SEC 的公平访问策略要求 UA 里带**联系方式**。实测：UA 带 URL（`+https://github.com/…`）

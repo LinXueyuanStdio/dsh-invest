@@ -22,7 +22,7 @@
 **不下载申报正文、不解析 XBRL 文档、不请求 `companyfacts` 全量。**
 
 SEC 的公平访问策略要求 UA 里带联系方式，所以所有请求都带
-`dsh-invest-provider-sec/0.1 (linxy59@mail2.sysu.edu.cn)`。请按每秒不超过 10 次请求
+`dsh-invest-provider-sec/0.1 (support@dsh-invest.com)`。请按每秒不超过 10 次请求
 使用，不要高频抓取或再分发。
 
 本包与美国证券交易委员会（SEC）**没有**隶属或合作关系，也不代表其认可本项目。

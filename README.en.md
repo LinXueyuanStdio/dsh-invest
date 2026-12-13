@@ -644,7 +644,7 @@ The core `dsh-invest` is MIT (use it freely, just credit the source); `dsh-inves
 - **The MIT core never bundles AGPL code.** Core artifact = MIT sources + Apache-2.0 `@luxalgo/vela` + its MIT dependencies; see [`THIRD-PARTY-NOTICES.md`](./packages/dsh-invest/THIRD-PARTY-NOTICES.md) for the itemised list.
 - **AGPL travels only with pine.** `dsh-invest-pine` bundles the equally AGPL `pinets` and `@luxalgo/vela-pinets`; see [`THIRD-PARTY-NOTICES.md`](./packages/dsh-invest-pine/THIRD-PARTY-NOTICES.md).
 
-Author: [LinXueyuanStdio](https://linxueyuan.online) · Email: linxy59@mail2.sysu.edu.cn
+Author: [LinXueyuanStdio](https://linxueyuan.online) · Email: support@dsh-invest.com
 
 ## Disclaimer
 

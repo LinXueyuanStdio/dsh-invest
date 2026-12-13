@@ -74,7 +74,7 @@ export const VENUE_ORDER = 19;
 export const BASE = 'https://api.elections.kalshi.com/trade-api/v2/';
 
 /** 出站 UA（所有请求都带，包括目录、K 线与详情）。 */
-export const USER_AGENT = 'dsh-invest-provider-kalshi/0.1 (linxy59@mail2.sysu.edu.cn)';
+export const USER_AGENT = 'dsh-invest-provider-kalshi/0.1 (support@dsh-invest.com)';
 
 /**
  * 目录读几页（每页 100）。

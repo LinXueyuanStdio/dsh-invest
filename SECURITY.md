@@ -13,7 +13,7 @@ DSH 宿主的兼容范围见 [COMPATIBILITY.md](./COMPATIBILITY.md)。
 ## 报告漏洞
 
 不要开公开 issue。用 GitHub 的[私密漏洞报告](https://github.com/LinXueyuanStdio/dsh-invest/security/advisories/new)，
-或发邮件到 `linxy59@mail2.sysu.edu.cn`。
+或发邮件到 `support@dsh-invest.com`。
 
 报告里请写：受影响版本、DSH 版本、复现步骤、影响面。日志与截图请先去掉令牌、账户、持仓与路径。
 

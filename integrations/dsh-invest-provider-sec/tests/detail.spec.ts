@@ -168,7 +168,7 @@ describe('announcements', () => {
   it('请求 submissions 与 tickers 都带 SEC 要的 UA，且不带 URL 的联系方式', async () => {
     const { calls, fetchJson } = stub();
     await secDetailProvider().announcements!(query(), ports(fetchJson));
-    expect(USER_AGENT).toBe('dsh-invest-provider-sec/0.1 (linxy59@mail2.sysu.edu.cn)');
+    expect(USER_AGENT).toBe('dsh-invest-provider-sec/0.1 (support@dsh-invest.com)');
     expect(calls.map((call) => call.url)).toEqual([
       'https://www.sec.gov/files/company_tickers.json',
       'https://data.sec.gov/submissions/CIK0000320193.json',
