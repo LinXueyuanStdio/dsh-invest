@@ -220,6 +220,10 @@
     - id: dsh-invest-provider-jpx
       name: dsh-invest-provider-jpx
 
+    # ── 韩股:KRX 名录(免 Key)+ 公共数据门户日线(需 DATA_GO_KR_KEY)────────
+    - id: dsh-invest-provider-krx
+      name: dsh-invest-provider-krx
+
     # ── 美股分钟线:Polygon(需 POLYGON_API_KEY)────────────────────────────
     - id: dsh-invest-provider-polygon
       name: dsh-invest-provider-polygon

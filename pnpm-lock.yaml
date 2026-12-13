@@ -182,6 +182,9 @@ importers:
       dsh-invest-provider-klineshare:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-klineshare
+      dsh-invest-provider-krx:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-krx
       dsh-invest-provider-lixinger:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-lixinger
@@ -944,6 +947,24 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: ^3.18.4
         version: 3.19.0
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))(vite@8.4.0(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  integrations/dsh-invest-provider-krx:
+    devDependencies:
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5

@@ -70,7 +70,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 59 个数据源。 */
+/** 60 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -278,6 +278,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '日本上市名录免 Key；日线走 J-Quants，需要 API Key（免费档延迟 12 周）。', en: 'JPX listed companies need no key; daily bars go through J-Quants and need an API key (free plan delayed 12 weeks).' },
     coverage: { zh: '日股四位数代码；プライム / スタンダード / グロース 名录与 J-Quants 日线', en: 'JPX four-digit codes; Prime / Standard / Growth directory and J-Quants daily bars' },
     docs: `${REPO}/integrations/dsh-invest-provider-jpx`,
+  },
+  {
+    package: 'dsh-invest-provider-krx',
+    title: { zh: '韩国交易所', en: 'Korea Exchange' },
+    group: 'global-equity',
+    order: 16,
+    chips: ['catalog'],
+    summary: { zh: '韩国上市名录免 Key；日线走公共数据门户，需要 DATA_GO_KR_KEY。', en: 'KRX listed companies need no key; daily bars go through the public data portal and need DATA_GO_KR_KEY.' },
+    coverage: { zh: '韩股六位代码；유가 / 코스닥 / 코넥스 名录与公共数据门户日线', en: 'KRX six-character codes; KOSPI / KOSDAQ / KONEX directory and public-data-portal daily bars' },
+    docs: `${REPO}/integrations/dsh-invest-provider-krx`,
   },
   {
     package: 'dsh-invest-provider-nse',
