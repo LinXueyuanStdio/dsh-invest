@@ -208,6 +208,10 @@
     - id: dsh-invest-provider-yahoo
       name: dsh-invest-provider-yahoo
 
+    # ── 台股:台湾证交所目录/日线/收盘快照(官方开放数据,免 Key)────────────
+    - id: dsh-invest-provider-twse
+      name: dsh-invest-provider-twse
+
     # ── 美股分钟线:Polygon(需 POLYGON_API_KEY)────────────────────────────
     - id: dsh-invest-provider-polygon
       name: dsh-invest-provider-polygon

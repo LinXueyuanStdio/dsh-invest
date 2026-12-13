@@ -70,7 +70,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 47 个数据源。 */
+/** 57 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -255,9 +255,19 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     group: 'global-equity',
     order: 15,
     chips: ['quote', 'catalog'],
-    summary: { zh: '美股 / 港股 / A 股的分钟与日线 K 线，附静态蓝筹目录，免 Key。', en: 'US / HK / China intraday and daily bars plus static blue-chip directories, no key.' },
-    coverage: { zh: '美股 / 港股 / A 股；静态蓝筹目录、1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US / HK / China; static blue-chip directories, 1/5/15/30/60-minute and daily bars (unadjusted)' },
+    summary: { zh: '美股 / 港股 / A 股 / 日股 / 韩股 / 台股 / 印度股的分钟与日线 K 线，附静态蓝筹目录，免 Key。', en: 'US / HK / China / Japan / Korea / Taiwan / India intraday and daily bars plus static blue-chip directories, no key.' },
+    coverage: { zh: '美股 / 港股 / A 股 / 日股 / 韩股 / 台股 / 印度股；静态蓝筹目录、1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US / HK / China / Japan / Korea / Taiwan / India; static blue-chip directories, 1/5/15/30/60-minute and daily bars (unadjusted)' },
     docs: `${REPO}/integrations/dsh-invest-provider-yahoo`,
+  },
+  {
+    package: 'dsh-invest-provider-twse',
+    title: { zh: '台湾证交所', en: 'Taiwan Stock Exchange' },
+    group: 'global-equity',
+    order: 18,
+    chips: ['catalog', 'snapshot'],
+    summary: { zh: '台湾上市公司名录、日线与收盘快照；官方开放数据，免 Key。', en: 'TWSE listed companies, daily bars and closing snapshot from official open data; no key needed.' },
+    coverage: { zh: '台股四位数代码；上市公司名录、日线（不复权，按月份回翻）与每日收盘快照', en: 'TWSE four-digit codes; listed-company directory, daily bars (unadjusted, month by month) and the daily closing snapshot' },
+    docs: `${REPO}/integrations/dsh-invest-provider-twse`,
   },
   {
     package: 'dsh-invest-provider-futu',

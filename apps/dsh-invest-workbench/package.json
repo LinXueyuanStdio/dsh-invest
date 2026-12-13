@@ -118,6 +118,7 @@
     "dsh-invest-provider-tiingo": "workspace:^",
     "dsh-invest-provider-tushare": "workspace:^",
     "dsh-invest-provider-twelvedata": "workspace:^",
+    "dsh-invest-provider-twse": "workspace:^",
     "dsh-invest-provider-worldbank": "workspace:^",
     "dsh-invest-provider-yahoo": "workspace:^",
     "dsh-invest-schedule": "workspace:^",
