@@ -99,6 +99,7 @@
     "dsh-invest-provider-lixinger": "workspace:^",
     "dsh-invest-provider-longbridge": "workspace:^",
     "dsh-invest-provider-nbs": "workspace:^",
+    "dsh-invest-provider-nse": "workspace:^",
     "dsh-invest-provider-openfigi": "workspace:^",
     "dsh-invest-provider-pbc": "workspace:^",
     "dsh-invest-provider-polygon": "workspace:^",

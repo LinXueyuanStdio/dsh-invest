@@ -70,7 +70,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 57 个数据源。 */
+/** 58 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -268,6 +268,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '台湾上市公司名录、日线与收盘快照；官方开放数据，免 Key。', en: 'TWSE listed companies, daily bars and closing snapshot from official open data; no key needed.' },
     coverage: { zh: '台股四位数代码；上市公司名录、日线（不复权，按月份回翻）与每日收盘快照', en: 'TWSE four-digit codes; listed-company directory, daily bars (unadjusted, month by month) and the daily closing snapshot' },
     docs: `${REPO}/integrations/dsh-invest-provider-twse`,
+  },
+  {
+    package: 'dsh-invest-provider-nse',
+    title: { zh: '印度国家证券交易所', en: 'National Stock Exchange of India' },
+    group: 'global-equity',
+    order: 19,
+    chips: ['catalog', 'snapshot'],
+    summary: { zh: '印度上市名录、日线与收盘快照；官方归档文件，免 Key。', en: 'NSE listed equities, daily bars and closing snapshot from official archive files; no key needed.' },
+    coverage: { zh: 'NSE 代码；上市名录、日线（不复权，逐日全市场文件）与最近交易日快照', en: 'NSE symbols; listed-equity directory, daily bars (unadjusted, from the per-day market file) and the latest-session snapshot' },
+    docs: `${REPO}/integrations/dsh-invest-provider-nse`,
   },
   {
     package: 'dsh-invest-provider-futu',
