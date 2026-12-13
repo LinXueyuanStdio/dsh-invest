@@ -48,8 +48,9 @@ vi.mock('@luxalgo/vela/workspace', () => {
   class MockChart {
     serialized: unknown[] = [];
     fromJson: { version: number; drawings: unknown[] } | undefined;
-    indicators: string[] = [];
+    indicatorScripts: string[] = [];
     indicatorOptions: unknown[] = [];
+    indicatorHandles: Array<{ id: string; source: string | null; visible: boolean; title: string; inputValues: () => Record<string, unknown> }> = [];
     markets: unknown[] = [];
     handlers = new Map<string, Array<(payload: unknown) => void>>();
 
@@ -115,9 +116,22 @@ vi.mock('@luxalgo/vela/workspace', () => {
     };
 
     addIndicator(source: string, options?: unknown): { id: string } {
-      this.indicators.push(source);
+      const opt = (options ?? {}) as { id?: string; inputs?: Record<string, unknown> };
+      const id = opt.id ?? `i${this.indicatorScripts.length + 1}`;
+      this.indicatorScripts.push(source);
       this.indicatorOptions.push(options);
-      return { id: `i${this.indicators.length}` };
+      this.indicatorHandles.push({
+        id,
+        source: source === '' ? null : source,
+        visible: true,
+        title: '',
+        inputValues: () => opt.inputs ?? {},
+      });
+      return { id };
+    }
+
+    indicators(): typeof this.indicatorHandles {
+      return this.indicatorHandles;
     }
 
     on(event: string, handler: (payload: unknown) => void): () => void {
@@ -337,8 +351,9 @@ interface MockWorkspaceLike {
       serialized: unknown[];
       drawings: { toolbarShown: boolean[] };
       fromJson: { version: number; drawings: unknown[] } | undefined;
-      indicators: string[];
+      indicatorScripts: string[];
       indicatorOptions: unknown[];
+      indicators(): Array<{ id: string; source: string | null; visible: boolean; title: string; inputValues: () => Record<string, unknown> }>;
       markets: unknown[];
       market: { symbol: string; timeframe: string; bars: number; offline: boolean };
       renderer: {
@@ -480,7 +495,7 @@ describe('挂载', () => {
     // 默认:画线栏 showToolbar(false) 收起,顶栏撤销/重做通过 TopbarItems 隐藏。
     const drawing = ws.cellObject.chart.drawings;
     expect(drawing.toolbarShown).toEqual([false]);
-    expect(ws.topbarCalls).toEqual([['undo-redo', false], ['indicators', false]]);
+    expect(ws.topbarCalls).toEqual([['undo-redo', false]]);
 
     // 点右上角铅笔:同一个开关同时打开画线栏与撤销/重做(不是 CSS 显隐)。
     const action = widgetActions('topbar').find((entry) => entry.id === actionId);
@@ -1252,7 +1267,7 @@ describe('指标', () => {
       title: 'EMA',
       source: 'plot(ta.ema(close, 20))',
     });
-    expect(workspace().cellObject.chart.indicators).toEqual(['plot(ta.ema(close, 20))']);
+    expect(workspace().cellObject.chart.indicatorScripts).toEqual(['plot(ta.ema(close, 20))']);
     // 语言跟着文档走:装了两个引擎时不能让"最后注册的那个"悄悄赢。
     expect(workspace().cellObject.chart.indicatorOptions).toEqual([{ language: 'pine', id: 's1' }]);
     controller.destroy();
@@ -1269,7 +1284,7 @@ describe('指标', () => {
       studies: [{ id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(1)' }],
     });
     controller.mount(el);
-    expect(workspace().cellObject.chart.indicators).toEqual(['plot(1)']);
+    expect(workspace().cellObject.chart.indicatorScripts).toEqual(['plot(1)']);
     // 与 addStudy 一样,挂载时的 studies 也带语言。
     expect(workspace().cellObject.chart.indicatorOptions).toEqual([{ language: 'pine', id: 's1' }]);
     controller.destroy();
