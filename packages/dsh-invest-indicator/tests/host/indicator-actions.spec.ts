@@ -23,7 +23,7 @@ async function setup(): Promise<{ registry: IndicatorActionRegistry; store: Retu
   dirs.push(dir);
   const store = createIndicatorStore({
     file: join(dir, 'indicators.sqlite'),
-    env: { DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1', DSH_INVEST_INDICATOR_OFFICIAL_INDEX: new URL('../../docs/indicators/index.json', import.meta.url).pathname } as NodeJS.ProcessEnv,
+    env: { DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1', DSH_INVEST_INDICATOR_OFFICIAL_INDEX: new URL('../fixtures/official/index.json', import.meta.url).pathname } as NodeJS.ProcessEnv,
   });
   stores.push(store);
   const actions = new Map<string, CandidateAction>();

@@ -14,7 +14,7 @@ import {
 } from '../../src/host/schema.ts';
 import { loadIndex } from '../../src/host/fetch.ts';
 
-const ROOT = new URL('../../../../docs/indicators/', import.meta.url);
+const ROOT = new URL('../fixtures/official/', import.meta.url);
 const E2E = { DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1' } as NodeJS.ProcessEnv;
 const dirs: string[] = [];
 

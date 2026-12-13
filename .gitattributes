@@ -19,3 +19,7 @@
 #    刻意不是生成物：它要被 review）。将来若出现生成物，在这里加一行
 #    `src/**/*.generated.ts linguist-generated=true`。
 * text=auto eol=lf
+
+# 指标库 fixture 带上游原始字节：`index.json` 里记着每个 `.pine` 的 sha256，
+# 行尾被 `text=auto` 归一化后 hash 就对不上了。这一棵树必须按二进制原样存。
+packages/dsh-invest-indicator/tests/fixtures/** -text

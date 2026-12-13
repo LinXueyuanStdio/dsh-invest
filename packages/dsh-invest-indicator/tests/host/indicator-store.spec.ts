@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createIndicatorStore } from '../../src/host/store.ts';
 
-const ROOT = new URL('../../../../docs/indicators/', import.meta.url);
+const ROOT = new URL('../fixtures/official/', import.meta.url);
 const OFFICIAL = pathToFileURL(new URL('index.json', ROOT).pathname).toString();
 const OPENMARKET = pathToFileURL(new URL('openmarket/index.json', ROOT).pathname).toString();
 const dirs: string[] = [];
