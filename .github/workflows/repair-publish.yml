@@ -59,7 +59,7 @@ jobs:
             const dir = "dist/npm/latest";
             const file = path.join(dir, "publish-order.txt");
             const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
-            const keep = lines.filter((name) => wanted.some((pkg) => name.startsWith(`${pkg}-`)));
+            const keep = lines.filter((name) => name.startsWith("dsh-invest-") || wanted.some((pkg) => name.startsWith(`${pkg}-`)));
             const missing = wanted.filter((pkg) => !keep.some((name) => name.startsWith(`${pkg}-`)));
             if (missing.length > 0) {
               console.error(`找不到 tarball: ${missing.join(", ")}`);
@@ -68,6 +68,16 @@ jobs:
             fs.writeFileSync(file, `${keep.join("\n")}\n`);
             console.log(keep.join("\n"));
           '
+
+      # `latest` 的来源判据要读核心包 tarball 的版本；核心在这个 tag 上已经发过，
+      # 用 registry 上那份（integrity 一致）替换掉重新构建的，发布时会被跳过。
+      - name: 用 registry 上的核心 tarball 替换重建件
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./packages/dsh-invest/package.json').version")"
+          rm -f "dist/npm/latest/dsh-invest-${version}.tgz"
+          npm pack "dsh-invest@${version}" --pack-destination dist/npm/latest --registry https://registry.npmjs.org
+          ls -l dist/npm/latest/dsh-invest-*.tgz
 
       - name: 发布到 npm
         env:
