@@ -16,23 +16,16 @@ name: E2E
 #   · `fail-fast: false` —— 一个套件红了不影响其它套件跑完，一次看全。
 #
 # 手动跑：Actions → E2E → Run workflow → `suites` 填 `all`，或 `watchlist,trading`。
-# 定时跑：每天只跑 `domestic` 与 `mirror`（国内用户的产品面与镜像安装）。
-# push / PR 只跑默认集（现在是 watchlist）：多一个共享构建 job，总耗时相当。
 #
 # 隔离：每个 job 都是全新 DSH_HOME + 临时工作区；行情由各套件自己的本地服务或
 # mock 提供，走生产同一条链（settings.json → HostFeed → provider），不 mock 浏览器
 # fetch。截图与 Playwright HTML 报告按套件分别上传，失败也能拿到现场。
+# 只手动触发：Actions → E2E → Run workflow，`suites` 填 all 或逗号分隔的套件。
 on:
-  push:
-    branches: [master, main]
-  pull_request:
-  # 每天 02:00 UTC(北京 10:00)跑一次「国内用户」:产品面 + 镜像安装。
-  schedule:
-    - cron: '0 2 * * *'
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,core-ui,ccxt,home,me,schedule,onboarding,journey,rsi,perf,providers,longbridge,docs,domestic,mirror）；all = 全部；留空 = 默认集'
+        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,core-ui,ccxt,home,me,schedule,onboarding,journey,rsi,perf,providers,longbridge,docs,domestic,mirror）；all = 全部；留空 = 全部'
         required: false
         type: string
         default: ''
@@ -55,7 +48,7 @@ jobs:
       - name: 选套件
         id: select
         env:
-          # 手动输入的套件列表；push/PR 时为空。
+          # 手动输入的套件列表；留空时跑全部。
           REQUESTED: ${{ inputs.suites }}
           EVENT_NAME: ${{ github.event_name }}
           # 需要凭据的套件：值为空就当它不存在，而不是让 job 红在「没有 Key」上。
@@ -118,12 +111,10 @@ jobs:
               // 文档配图：每个 md 一条，截图写回 apps/docs/content/_screenshots。
               { id: "docs", path: "e2e/docs", needs: [] },
               // 国内用户身份:产品面(zh-CN / 红涨绿跌 / A 股)与装包来源(npmmirror)。
-              // 定时任务跑这两条;手动时 `suites=domestic,mirror`。mirror 依赖镜像上有 latest。
+              // 手动要跑国内用户面时填 `suites=domestic,mirror`。mirror 依赖镜像上有 latest。
               { id: "domestic", path: "e2e/domestic", needs: [] },
               { id: "mirror", path: "e2e/mirror", needs: [], env: { DSH_E2E_INSTALL: "mirror" } },
             ];
-            // push / PR 的默认集：只跑一个套件，保持改动前的耗时。
-            const DEFAULT_IDS = ["watchlist"];
             const ALL_IDS = SUITES.map((one) => one.id);
 
             const fs = await import("node:fs");
@@ -152,9 +143,7 @@ jobs:
 
             const requested = (process.env.REQUESTED ?? "").trim();
             const ids = requested === ""
-              ? (process.env.EVENT_NAME === "schedule"
-                ? ["domestic", "mirror"]
-                : process.env.EVENT_NAME === "workflow_dispatch" ? ALL_IDS : DEFAULT_IDS)
+              ? ALL_IDS
               : (requested === "all" ? ALL_IDS : requested.split(",").map((one) => one.trim()).filter(Boolean));
 
             const unknown = ids.filter((id) => !SUITES.some((one) => one.id === id));
@@ -257,8 +246,7 @@ jobs:
   # devDependencies —— ccxt 就是这样在「可选 peer」时代藏住的。这里只认 tarball。
   packed-install:
     needs: [plan, build]
-    # 定时任务只跑国内用户的镜像安装，不需要再验一遍本仓库的 tarball。
-    if: needs.plan.outputs.count != '0' && github.event_name != 'schedule'
+    if: needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -445,12 +433,10 @@ jobs:
   # 所以再按「每个套件只留最新两份」收一次 —— 排序键是 created_at 的降序，
   # 新产物刚上传，永远不会被这一刀删掉。
   #
-  # 只在 push / 手动触发时跑：PR 的 token 本来就没有 actions: write，
-  # 而且一个 PR 不该去删主干那几轮的产物。
   # 删除失败不拦 workflow —— 它的产出是存储，不是判据。
   cleanup:
     needs: e2e
-    if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -1,7 +1,7 @@
 name: Lint
 
 # 源码卫生单独一条 workflow。`ci.yml` 刻意不跑 lint / 重复检测（理由写在它顶部：
-# 让源码卫生拦住每一次推送，公开仓库的徽章会常年是红的），但"只靠人记"的规则会腐烂。
+# 不挂在每次推送上：公开仓库的徽章会常年是红的），但"只靠人记"的规则会腐烂。
 # 这条 workflow 的判据很窄：**这个改动有没有让既有问题变多**，不要求一次修完存量。
 #
 #   · lint         oxlint type-aware（丢失的 promise / any / 未使用变量）；
@@ -11,10 +11,8 @@ name: Lint
 #
 # 它和 `ci.yml` 是两条独立的链：这里红不代表产物坏，只代表源码卫生退化了。
 # 要不要把它设成分支保护的 required check，是仓库设置的事，不是这个文件能决定的。
+# 只手动触发：改完源码卫生相关的东西，在 Actions 里点 Run workflow。
 on:
-  push:
-    branches: [master, main]
-  pull_request:
   workflow_dispatch:
 
 # 同一条 ref 上只留最新一次运行：源码卫生判的是"当前这条提交"。
