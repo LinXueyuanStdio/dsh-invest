@@ -26,15 +26,18 @@ async function seedOverlayChart(): Promise<void> {
   if (root === undefined || root === '') throw new Error('DSH_E2E_WORKSPACE 未设置');
   const charts = join(root, '.dsh', 'invest', 'charts');
   const document = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     revision: 0,
-    symbol: BASE_SYMBOL,
+    instrument: { venue: 'tencent', market: 'stock', ticker: '600519' },
     timeframe: 'D',
     view: { from: 0, to: 0 },
     studies: [],
     drawings: [],
     reports: [],
     name: 'Overlay',
+    workspaceInstruments: {
+      c1: { venue: 'tencent', market: 'stock', ticker: '600519' },
+    },
     workspace: {
       version: 1,
       layout: '1',
@@ -96,8 +99,13 @@ test.describe('US-15 叠加 K 线', () => {
     await expect(overlayRows(page)).toHaveCount(1, { timeout: 30_000 });
     await expect(overlayRows(page).first()).toContainText('510300');
     await expect(panel.getByTestId('candle-overlay-add')).toBeEnabled();
-    // 叠加序列要等一次历史请求落地后才画出来。
-    await page.waitForTimeout(3_000);
+    // 叠加序列要等一次历史请求落地后才有读数。
+    const seeded = overlayRows(page).first();
+    await expect(seeded.getByTestId('candle-overlay-price')).not.toHaveText('—', { timeout: 60_000 });
+    await expect(seeded.getByTestId('candle-overlay-change')).toContainText('%');
+    await expect(seeded.getByTestId('candle-overlay-meta')).toContainText(/相关|corr/);
+    await expect(seeded.locator('[data-testid="candle-overlay-spark"] svg')).toHaveCount(1);
+    await page.waitForTimeout(500);
     await page.mouse.move(20, 20);
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath('01-seeded-overlay.png'), fullPage: true });
@@ -124,8 +132,22 @@ test.describe('US-15 叠加 K 线', () => {
     await venueRow.click();
     await expect(overlayRows(page)).toHaveCount(2, { timeout: 30_000 });
     await expect(panel).toContainText('510500');
+    // 行内配置：改名称、线型与颜色，随后刷新页面验证它们从 chart.json 恢复。
+    const added = overlayRows(page).nth(1);
+    await expect(added.getByTestId('candle-overlay-price')).not.toHaveText('—', { timeout: 60_000 });
+    await added.getByTestId('candle-overlay-expand').click();
+    const editor = added.getByTestId('candle-overlay-editor');
+    await expect(editor).toBeVisible({ timeout: 15_000 });
+    await editor.getByTestId('candle-overlay-label').fill('中证500');
+    await editor.getByTestId('candle-overlay-label').press('Enter');
+    await editor.locator('[data-testid="candle-overlay-style"][data-value="line"]').click();
+    await editor.locator('[data-testid="candle-overlay-color"][data-color="#ec4899"]').click();
+    await expect(added).toContainText('中证500');
+    await expect(added.locator('[data-testid="candle-overlay-style"][data-value="line"]')).toHaveAttribute('data-active', 'true');
     await page.waitForTimeout(2_000);
     await page.screenshot({ path: testInfo.outputPath('03-two-overlays.png'), fullPage: true });
+    await editor.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('06-overlay-editor.png'), fullPage: true });
 
     // 移除第一条：面板行数回到 1。
     const firstRow = overlayRows(page).first();
@@ -143,7 +165,13 @@ test.describe('US-15 叠加 K 线', () => {
     await expect(restored).toBeVisible({ timeout: 30_000 });
     await expect(overlayRows(page)).toHaveCount(1, { timeout: 30_000 });
     await expect(overlayRows(page).first()).not.toHaveAttribute('data-symbol', SEEDED_OVERLAY);
-    await page.waitForTimeout(3_000);
+    const restoredRow = overlayRows(page).first();
+    await expect(restoredRow).toContainText('中证500');
+    await expect(restoredRow.getByTestId('candle-overlay-price')).not.toHaveText('—', { timeout: 60_000 });
+    await restoredRow.getByTestId('candle-overlay-expand').click();
+    await expect(restoredRow.locator('[data-testid="candle-overlay-style"][data-value="line"]'))
+      .toHaveAttribute('data-active', 'true');
+    await page.waitForTimeout(1_000);
     await page.mouse.move(20, 20);
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath('05-after-reload.png'), fullPage: true });

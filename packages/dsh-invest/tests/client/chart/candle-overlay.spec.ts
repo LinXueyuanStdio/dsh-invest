@@ -1,14 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CANDLE_OVERLAY_TYPE,
+  CANDLE_OVERLAY_DEFAULTS,
   alignOverlayBars,
   candleOverlayDescriptor,
+  candleOverlayStatsOf,
   chartIsPriceCandle,
   isPriceCandleCandidate,
   mountCandleOverlayPanel,
   overlayCandleColors,
   overlayColorOf,
   overlayInstrumentKey,
+  overlaySeriesId,
+  overlayStatsOf,
+  readCandleOverlayConfig,
   type CandleOverlayIndicatorLike,
   type CandleOverlayPickRequest,
 } from '../../../src/client/chart/candle-overlay.ts';
@@ -80,6 +85,107 @@ describe('叠加序列对齐与配色', () => {
     expect(overlayCandleColors({ venue: 'tencent', ticker: '600519' }).up)
       .not.toBe(overlayCandleColors({ venue: 'tencent', ticker: '600519' }).down);
   });
+
+  it('配置色优先于色板，非法色回退', () => {
+    const parts = { venue: 'tencent', ticker: '600519' };
+    expect(overlayColorOf(parts, '#123ABC')).toBe('#123abc');
+    expect(overlayColorOf(parts, '#abc')).toBe('#aabbcc');
+    expect(overlayColorOf(parts, 'not-a-color')).toBe(overlayColorOf(parts));
+    const colors = overlayCandleColors(parts, { color: '#123abc', opacity: 0.4 });
+    expect(colors.up).toBe('rgba(18, 58, 188, 0.4)');
+    expect(colors.down).toBe('rgba(18, 58, 188, 0.2)');
+  });
+
+  it('序列 id 含 market，现货与永续不会串成同一条', () => {
+    const spot = overlaySeriesId({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' });
+    const linear = overlaySeriesId({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' });
+    expect(spot).not.toBe(linear);
+    expect(spot).toBe(`${CANDLE_OVERLAY_TYPE}:binance:spot:BTCUSDT`);
+    expect(overlaySeriesId({ venue: 'binance', ticker: 'BTC/USDT:USDT' }))
+      .toBe(`${CANDLE_OVERLAY_TYPE}:binance::BTC%2FUSDT%3AUSDT`);
+    expect(overlaySeriesId({ venue: 'tencent', ticker: '600519' }))
+      .toBe(overlaySeriesId({ venue: 'TENCENT', ticker: '600519' }));
+  });
+});
+
+describe('叠加的配置读写', () => {
+  it('缺字段全部落回默认值', () => {
+    expect(readCandleOverlayConfig({})).toEqual(CANDLE_OVERLAY_DEFAULTS);
+    expect(readCandleOverlayConfig({ style: 'bogus', scale: 'bogus', opacity: 'NaN' })).toEqual(CANDLE_OVERLAY_DEFAULTS);
+  });
+
+  it('合法值被采用，透明度与线宽被夹到范围内', () => {
+    const config = readCandleOverlayConfig({
+      color: '#00FF00',
+      style: 'line',
+      scale: 'base',
+      opacity: 2,
+      axisLabel: false,
+      label: '  对比  ',
+      lineWidth: 9,
+    });
+    expect(config).toEqual({
+      color: '#00ff00',
+      style: 'line',
+      scale: 'base',
+      opacity: 1,
+      axisLabel: false,
+      label: '对比',
+      lineWidth: 4,
+    });
+    expect(readCandleOverlayConfig({ opacity: 0 }).opacity).toBe(0.1);
+  });
+});
+
+describe('叠加读数', () => {
+  it('窗口涨跌、相对强弱、覆盖率与迷你走势', () => {
+    const chart = [
+      BAR(10, 100), BAR(20, 101), BAR(30, 103), BAR(40, 102), BAR(50, 104), BAR(60, 106),
+    ];
+    const overlay = [
+      BAR(10, 3.5), BAR(20, 3.6), BAR(30, 3.7), BAR(40, 3.65), BAR(50, 3.8), BAR(60, 3.85),
+    ];
+    const stats = overlayStatsOf(chart, overlay, 1);
+    expect(stats?.slots).toBe(6);
+    expect(stats?.bars).toBe(6);
+    expect(stats?.coverage).toBe(1);
+    expect(stats?.firstClose).toBe(3.5);
+    expect(stats?.lastClose).toBe(3.85);
+    expect(stats?.changePct).toBeCloseTo(10, 5);
+    expect(stats?.baseChangePct).toBeCloseTo(6, 5);
+    expect(stats?.relativePct).toBeCloseTo(4, 5);
+    expect(stats?.correlation).toBeGreaterThan(0);
+    expect(stats?.spark?.overlay[0]).toBe(0);
+    expect(stats?.spark?.base[0]).toBe(0);
+    expect(stats?.updatedAt).toBe(1);
+  });
+
+  it('主图有数据但叠加没有重叠时段时 bars 为 0', () => {
+    const stats = overlayStatsOf([BAR(10, 100), BAR(20, 101)], [BAR(500, 3.5)]);
+    expect(stats).toMatchObject({ slots: 2, bars: 0, coverage: 0 });
+    expect(stats?.lastClose).toBeUndefined();
+  });
+
+  it('叠加比主图多一根时不把未来 bar 算进读数', () => {
+    const stats = overlayStatsOf(
+      [BAR(10, 100), BAR(20, 101)],
+      [BAR(10, 3.5), BAR(20, 3.6), BAR(30, 9.9)],
+    );
+    expect(stats?.bars).toBe(2);
+    expect(stats?.lastClose).toBe(3.6);
+  });
+
+  it('主图还没有 bar 时没有读数', () => {
+    expect(overlayStatsOf([], [BAR(10, 3.5)])).toBeUndefined();
+  });
+
+  it('样本太少或收益没有波动时不给相关系数', () => {
+    const flat = overlayStatsOf(
+      [BAR(10, 100), BAR(20, 100), BAR(30, 100)],
+      [BAR(10, 3.5), BAR(20, 3.6), BAR(30, 3.7)],
+    );
+    expect(flat?.correlation).toBeUndefined();
+  });
 });
 
 describe('candleOverlayDescriptor', () => {
@@ -90,8 +196,12 @@ describe('candleOverlayDescriptor', () => {
     expect(candleOverlayDescriptor.legend).toBe(false);
     expect(candleOverlayDescriptor.multiInstance).toBe(true);
     expect(candleOverlayDescriptor.catalog).toBe(false);
-    expect(candleOverlayDescriptor.inputsSchema().map((input) => input.key)).toEqual(['venue', 'ticker', 'market']);
-    expect(candleOverlayDescriptor.defaultInputs()).toEqual({ venue: '', ticker: '', market: '' });
+    expect(candleOverlayDescriptor.inputsSchema().map((input) => input.key)).toEqual([
+      'venue', 'ticker', 'market', 'label', 'color', 'style', 'scale', 'opacity', 'lineWidth', 'axisLabel',
+    ]);
+    expect(candleOverlayDescriptor.defaultInputs()).toEqual({
+      venue: '', ticker: '', market: '', ...CANDLE_OVERLAY_DEFAULTS,
+    });
   });
 
   it('把另一只标的的 bar 对齐成蜡烛，并用自己的价格轴', async () => {
@@ -150,6 +260,57 @@ describe('candleOverlayDescriptor', () => {
     instance.stop();
   });
 
+  it('按外观配置画收盘线、主图轴、名称与颜色', async () => {
+    const emit = vi.fn();
+    const instance = candleOverlayDescriptor.create();
+    instance.start({
+      id: 'i1',
+      symbol: 'tencent:600519',
+      timeframe: '1d',
+      live: false,
+      bars: () => [BAR(10, 100), BAR(20, 101)],
+      data: { canonicalSymbol: (value: string) => value },
+      emit,
+      setStatus: vi.fn(),
+      pushData: vi.fn(),
+      fetchSeries: async () => [BAR(10, 3.5), BAR(20, 3.6)],
+    } as never, {
+      venue: 'binance',
+      ticker: 'BTCUSDT',
+      market: 'spot',
+      color: '#123abc',
+      style: 'line',
+      scale: 'base',
+      opacity: 0.5,
+      axisLabel: false,
+      label: 'BTC 对比',
+      lineWidth: 3,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    const output = emit.mock.calls.at(-1)?.[0] as {
+      title?: string;
+      ownScale?: boolean;
+      priceAxisLabel?: boolean;
+      series: Array<{
+        id: string;
+        title: string;
+        kind: string;
+        points: Array<{ value: number | null }>;
+        style: { color: string; width: number };
+      }>;
+    };
+    expect(output.title).toBe('BTC 对比');
+    expect(output.ownScale).toBe(false);
+    expect(output.priceAxisLabel).toBe(false);
+    expect(output.series[0]?.kind).toBe('line');
+    expect(output.series[0]?.id).toBe(overlaySeriesId({ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' }));
+    expect(output.series[0]?.points.map((point) => point.value)).toEqual([3.5, 3.6]);
+    expect(output.series[0]?.style.color).toBe('rgba(18, 58, 188, 0.5)');
+    expect(output.series[0]?.style.width).toBe(3);
+    instance.stop();
+  });
+
   it('叠加当前标的自身时不画第二份', async () => {
     const emit = vi.fn();
     const instance = candleOverlayDescriptor.create();
@@ -190,6 +351,44 @@ describe('candleOverlayDescriptor', () => {
     expect(fetchSeries).not.toHaveBeenCalled();
     instance.stop();
   });
+
+  it('视口变化后读数跟着可见区间', async () => {
+    const instance = candleOverlayDescriptor.create();
+    instance.start({
+      id: 'i-viewport',
+      symbol: 'tencent:600519',
+      timeframe: '1d',
+      live: false,
+      bars: () => [
+        BAR(10, 100), BAR(20, 101), BAR(30, 103), BAR(40, 102), BAR(50, 104), BAR(60, 106),
+      ],
+      data: { canonicalSymbol: (value: string) => value },
+      emit: vi.fn(),
+      setStatus: vi.fn(),
+      pushData: vi.fn(),
+      fetchSeries: async () => [
+        BAR(10, 3.5), BAR(20, 3.6), BAR(30, 3.7), BAR(40, 3.65), BAR(50, 3.8), BAR(60, 3.85),
+      ],
+    } as never, { venue: 'sse', ticker: '510300', market: 'etf' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(candleOverlayStatsOf('i-viewport')?.bars).toBe(6);
+
+    instance.onViewport({ from: 20, to: 40 });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const stats = candleOverlayStatsOf('i-viewport');
+    expect(stats?.bars).toBe(3);
+    expect(stats?.firstClose).toBe(3.6);
+    expect(stats?.lastClose).toBe(3.65);
+    instance.stop();
+    expect(candleOverlayStatsOf('i-viewport')).toBeUndefined();
+  });
+});
+
+/** 等一帧：面板把读数刷新挂在 rAF 上。 */
+const nextFrame = (): Promise<void> => new Promise((resolve) => {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { resolve(); });
+  else setTimeout(resolve, 16);
 });
 
 describe('叠加面板', () => {
@@ -204,45 +403,69 @@ describe('叠加面板', () => {
     seeded?: readonly OverlaySeed[];
     legacy?: readonly string[];
   } = {}) {
-    const handles: CandleOverlayIndicatorLike[] = [
-      ...(options.seeded ?? []).map((seed, index) => ({
-        id: `seed${String(index)}`,
-        nativeType: CANDLE_OVERLAY_TYPE,
-        visible: true,
-        inputValues: () => ({ ...seed }),
-        remove: () => {},
-        setVisible: () => {},
-      })),
-      ...(options.legacy ?? []).map((symbol, index) => ({
-        id: `legacy${String(index)}`,
-        nativeType: CANDLE_OVERLAY_TYPE,
-        visible: true,
-        inputValues: () => ({ symbol }),
-        remove: () => {},
-        setVisible: () => {},
-      })),
-    ];
-    const removed = vi.fn();
-    const setVisible = vi.fn();
+    const states = new Map<string, Record<string, unknown>>();
+    const handles: CandleOverlayIndicatorLike[] = [];
+    const removed: string[] = [];
+    const setVisibleCalls: Array<{ readonly id: string; readonly visible: boolean }> = [];
+    const setInputCalls: Array<{ readonly id: string; readonly key: string; readonly value: unknown }> = [];
+    const setInputsCalls: Array<{ readonly id: string; readonly values: Record<string, unknown> }> = [];
     const ensured: string[] = [];
-    const chart = {
-      indicators: () => handles,
-      on: () => () => {},
-    };
-    const addNativeIndicator = vi.fn((type: string, addOptions?: { inputs?: Record<string, unknown> }) => {
-      const inputs = addOptions?.inputs ?? {};
+    const listeners = new Map<string, Array<(payload?: unknown) => void>>();
+    let crosshair: ((event: { time: number | null; values: ReadonlyMap<string, number> }) => void) | undefined;
+
+    const makeHandle = (id: string, initial: Record<string, unknown>): CandleOverlayIndicatorLike => {
+      states.set(id, { ...initial });
       const handle: CandleOverlayIndicatorLike = {
-        id: `h${String(handles.length)}`,
-        nativeType: type,
+        id,
+        nativeType: CANDLE_OVERLAY_TYPE,
         visible: true,
-        inputValues: () => ({ ...inputs }),
-        remove: () => {
-          removed();
-          handles.splice(handles.indexOf(handle), 1);
+        inputValues: () => ({ ...states.get(id)! }),
+        setInput: (key, value) => {
+          setInputCalls.push({ id, key, value });
+          states.get(id)![key] = value;
         },
-        setVisible,
+        setInputs: (values) => {
+          setInputsCalls.push({ id, values: { ...values } });
+          Object.assign(states.get(id)!, values);
+        },
+        remove: () => {
+          removed.push(id);
+          const index = handles.indexOf(handle);
+          if (index >= 0) handles.splice(index, 1);
+        },
+        setVisible: (visible) => {
+          setVisibleCalls.push({ id, visible });
+          (handle as unknown as { visible: boolean }).visible = visible;
+        },
       };
       handles.push(handle);
+      return handle;
+    };
+
+    for (const [index, seed] of (options.seeded ?? []).entries()) makeHandle(`seed${String(index)}`, { ...seed });
+    for (const [index, symbol] of (options.legacy ?? []).entries()) makeHandle(`legacy${String(index)}`, { symbol });
+
+    const chart = {
+      indicators: () => handles,
+      on: (event: string, handler: (payload?: unknown) => void) => {
+        const bucket = listeners.get(event) ?? [];
+        bucket.push(handler);
+        listeners.set(event, bucket);
+        return () => {
+          const current = listeners.get(event) ?? [];
+          const index = current.indexOf(handler);
+          if (index >= 0) current.splice(index, 1);
+        };
+      },
+      renderer: {
+        onCrosshairMove: (handler: typeof crosshair) => {
+          crosshair = handler;
+          return () => { crosshair = undefined; };
+        },
+      },
+    };
+    const addNativeIndicator = vi.fn((type: string, addOptions?: { inputs?: Record<string, unknown> }) => {
+      makeHandle(`h${String(handles.length)}`, addOptions?.inputs ?? {});
     });
     const body = document.createElement('div');
     let request: CandleOverlayPickRequest | undefined;
@@ -257,7 +480,25 @@ describe('叠加面板', () => {
       openPicker: (next) => { request = next; return true; },
       ensureProvider: (venue) => { ensured.push(venue); },
     });
-    return { body, panel, handles, addNativeIndicator, removed, setVisible, ensured, picker: () => request };
+    return {
+      body,
+      panel,
+      handles,
+      addNativeIndicator,
+      removed,
+      setVisibleCalls,
+      setInputCalls,
+      setInputsCalls,
+      ensured,
+      picker: () => request,
+      emit(event: string): void {
+        for (const handler of [...(listeners.get(event) ?? [])]) handler();
+      },
+      crosshair: (event: { time: number | null; values: ReadonlyMap<string, number> }): void => {
+        crosshair?.(event);
+      },
+      crosshairBound: (): boolean => crosshair !== undefined,
+    };
   }
 
   it('添加一条后列出一行，移除会调用 handle.remove', () => {
@@ -266,12 +507,16 @@ describe('叠加面板', () => {
     expect(view.picker()).toBeDefined();
     view.picker()!.onPick({ venue: 'sse', ticker: '510500' });
     expect(view.addNativeIndicator).toHaveBeenCalledWith(CANDLE_OVERLAY_TYPE, {
-      inputs: { venue: 'sse', ticker: '510500' },
+      inputs: {
+        venue: 'sse',
+        ticker: '510500',
+        color: expect.stringMatching(/^#[0-9a-f]{6}$/),
+      },
     });
     expect(view.ensured).toContain('sse');
     expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(1);
     (view.body.querySelector('[data-testid="candle-overlay-remove"]') as HTMLButtonElement).click();
-    expect(view.removed).toHaveBeenCalledTimes(1);
+    expect(view.removed).toEqual(['h0']);
     expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(0);
     view.panel.destroy();
   });
@@ -284,10 +529,10 @@ describe('叠加面板', () => {
     add.click();
     view.picker()!.onPick({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' });
     expect(view.addNativeIndicator).toHaveBeenNthCalledWith(1, CANDLE_OVERLAY_TYPE, {
-      inputs: { venue: 'binance', ticker: 'BTCUSDT', market: 'spot' },
+      inputs: { venue: 'binance', ticker: 'BTCUSDT', market: 'spot', color: expect.any(String) },
     });
     expect(view.addNativeIndicator).toHaveBeenNthCalledWith(2, CANDLE_OVERLAY_TYPE, {
-      inputs: { venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' },
+      inputs: { venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt', color: expect.any(String) },
     });
     expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(2);
     view.panel.destroy();
@@ -323,6 +568,141 @@ describe('叠加面板', () => {
     const add = view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement;
     expect(add.disabled).toBe(true);
     expect(view.body.textContent).toContain('概率价格');
+    view.panel.destroy();
+  });
+
+  it('行内显示叠加的涨跌与相关性，光标移动时切到光标处的价格', async () => {
+    const view = makePanel({ seeded: [{ venue: 'sse', ticker: '510300', market: 'etf' }] });
+    expect(view.crosshairBound()).toBe(true);
+    const instance = candleOverlayDescriptor.create();
+    instance.start({
+      id: 'seed0',
+      symbol: 'tencent:stock:600519',
+      timeframe: '1d',
+      live: false,
+      bars: () => [
+        BAR(10, 100), BAR(20, 101), BAR(30, 103), BAR(40, 102), BAR(50, 104), BAR(60, 106),
+      ],
+      data: { canonicalSymbol: (value: string) => value },
+      emit: vi.fn(),
+      setStatus: vi.fn(),
+      pushData: vi.fn(),
+      fetchSeries: async () => [
+        BAR(10, 3.5), BAR(20, 3.6), BAR(30, 3.7), BAR(40, 3.65), BAR(50, 3.8), BAR(60, 3.85),
+      ],
+    } as never, { venue: 'sse', ticker: '510300', market: 'etf' });
+    await Promise.resolve();
+    await Promise.resolve();
+    await nextFrame();
+
+    const price = view.body.querySelector('[data-testid="candle-overlay-price"]')!;
+    const change = view.body.querySelector('[data-testid="candle-overlay-change"]')!;
+    const meta = view.body.querySelector('[data-testid="candle-overlay-meta"]')!;
+    expect(price.textContent).toBe('3.850');
+    expect(change.textContent).toBe('+10.00%');
+    expect(change.getAttribute('data-dir')).toBe('up');
+    expect(meta.textContent).toContain('相关');
+    expect(meta.textContent).toContain('相对 +4.00%');
+
+    view.crosshair({
+      time: 20,
+      values: new Map([[overlaySeriesId({ venue: 'sse', ticker: '510300', market: 'etf' }), 3.6]]),
+    });
+    await nextFrame();
+    expect(price.textContent).toBe('3.600');
+    expect(change.textContent).toBe('+2.86%');
+    expect(view.body.querySelector('[data-testid="candle-overlay-row"]')?.getAttribute('data-hover')).toBe('true');
+
+    view.crosshair({ time: null, values: new Map() });
+    await nextFrame();
+    expect(price.textContent).toBe('3.850');
+    instance.stop();
+    view.panel.destroy();
+  });
+
+  it('点行展开外观编辑器并写回 inputs', () => {
+    const view = makePanel({ seeded: [{ venue: 'sse', ticker: '510300', market: 'etf' }] });
+    const edit = (testid: string, selector = ''): HTMLElement | null =>
+      view.body.querySelector(`[data-testid="${testid}"]${selector}`);
+    (edit('candle-overlay-expand') as HTMLButtonElement).click();
+    const editor = edit('candle-overlay-editor');
+    expect(editor).not.toBeNull();
+
+    (editor!.querySelector('[data-testid="candle-overlay-color"][data-color="#8b5cf6"]') as HTMLButtonElement).click();
+    expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'color', value: '#8b5cf6' });
+
+    (view.body.querySelector('[data-testid="candle-overlay-style"][data-value="line"]') as HTMLButtonElement).click();
+    expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'style', value: 'line' });
+
+    (view.body.querySelector('[data-testid="candle-overlay-line-width"][data-value="3"]') as HTMLButtonElement).click();
+    expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'lineWidth', value: 3 });
+
+    (view.body.querySelector('[data-testid="candle-overlay-scale"][data-value="base"]') as HTMLButtonElement).click();
+    expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'scale', value: 'base' });
+
+    const opacity = view.body.querySelector('[data-testid="candle-overlay-opacity"]') as HTMLInputElement;
+    opacity.value = '50';
+    opacity.dispatchEvent(new Event('change'));
+    expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'opacity', value: 0.5 });
+
+    const axis = view.body.querySelector('[data-testid="candle-overlay-axis-label"]') as HTMLButtonElement;
+    expect(axis.getAttribute('aria-pressed')).toBe('true');
+    axis.click();
+    expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'axisLabel', value: false });
+
+    (view.body.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click();
+    (view.body.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click();
+    const label = view.body.querySelector('[data-testid="candle-overlay-label"]') as HTMLInputElement;
+    label.value = '  对比  ';
+    label.dispatchEvent(new Event('change'));
+    expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'label', value: '对比' });
+
+    (view.body.querySelector('[data-testid="candle-overlay-reset"]') as HTMLButtonElement).click();
+    expect(view.setInputsCalls.at(-1)).toEqual({ id: 'seed0', values: { ...CANDLE_OVERLAY_DEFAULTS } });
+    view.panel.destroy();
+  });
+
+  it('全部显示/隐藏与计数跟着行状态走', () => {
+    const view = makePanel({
+      seeded: [
+        { venue: 'sse', ticker: '510300', market: 'etf' },
+        { venue: 'sse', ticker: '510500', market: 'etf' },
+      ],
+    });
+    expect(view.body.textContent).toContain('2/4');
+    const hideAll = view.body.querySelector('[data-testid="candle-overlay-hide-all"]') as HTMLButtonElement;
+    expect(hideAll.disabled).toBe(false);
+    hideAll.click();
+    expect(view.setVisibleCalls).toEqual([
+      { id: 'seed0', visible: false },
+      { id: 'seed1', visible: false },
+    ]);
+    expect((view.body.querySelector('[data-testid="candle-overlay-hide-all"]') as HTMLButtonElement).disabled).toBe(true);
+    (view.body.querySelector('[data-testid="candle-overlay-show-all"]') as HTMLButtonElement).click();
+    expect(view.body.querySelector('[data-testid="candle-overlay-toggle"]')?.getAttribute('aria-label')).toBe('隐藏');
+    view.panel.destroy();
+  });
+
+  it('更换标的只排除其它行，写回 venue/ticker/market', () => {
+    const view = makePanel({
+      seeded: [
+        { venue: 'sse', ticker: '510300', market: 'etf' },
+        { venue: 'sse', ticker: '510500', market: 'etf' },
+      ],
+    });
+    const rows = view.body.querySelectorAll('[data-testid="candle-overlay-row"]');
+    (rows[0]!.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click();
+    (view.body.querySelector('[data-testid="candle-overlay-replace"]') as HTMLButtonElement).click();
+    const accept = view.picker()!.accept;
+    expect(accept({ venue: 'sse', ticker: '510300', market: 'etf' })).toBe(true);
+    expect(accept({ venue: 'sse', ticker: '510500', market: 'etf' })).toBe(false);
+    expect(accept({ venue: 'nyse', ticker: 'AAPL' })).toBe(true);
+    view.picker()!.onPick({ venue: 'nyse', ticker: 'AAPL' });
+    expect(view.setInputsCalls.at(-1)).toEqual({
+      id: 'seed0',
+      values: { venue: 'nyse', ticker: 'AAPL', market: '' },
+    });
+    expect(view.ensured).toContain('nyse');
     view.panel.destroy();
   });
 });
