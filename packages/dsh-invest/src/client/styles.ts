@@ -5483,6 +5483,17 @@ const CSS = `
 }
 
 /*
+ * Vela 的 workspace 根带 vela-ui 类(user-select:none),整块面板正文也继承了它 ——
+ * 价格、数量、摘要、日志都划不中。面板正文是内容,要能选中复制;头部按钮与工具条
+ * 仍是 chrome,不参与。只挑 dsh-invest 自己的面板(Vela 自带的对象树/数据窗口不动)。
+ */
+.dsh-invest-chart-canvas .vela-panel[class*='vela-panel-dsh-invest'] .vela-panel-body,
+.dsh-invest-chart-canvas .vela-panel[class*='vela-panel-dsh-invest'] .vela-panel-body * {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/*
  * 窄档抽屉的上沿抓手。与 Pine 面板的抓手同一形态:横跨面板顶边,只有指针经过
  * 或键盘聚焦时才画那条短横线;右栏模式由 JS 把它 hidden。
  */

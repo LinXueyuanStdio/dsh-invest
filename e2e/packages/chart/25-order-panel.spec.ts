@@ -107,6 +107,17 @@ test.describe('US 图表交易面板', () => {
     await expect(qty).toHaveValue('100');
     await page.screenshot({ path: testInfo.outputPath('ashare-ticket-autofill.png'), fullPage: true });
 
+    // 面板正文能划词复制：Vela 的工作区根把整块面板设成 user-select:none。
+    const summary = ticket.locator('[data-ticket-summary]');
+    const summaryBox = await summary.boundingBox();
+    expect(summaryBox).not.toBeNull();
+    await page.mouse.move(summaryBox!.x + 2, summaryBox!.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(summaryBox!.x + summaryBox!.width - 2, summaryBox!.y + 6, { steps: 10 });
+    await page.mouse.up();
+    const selected = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+    expect(selected).toMatch(/Order value|订单价值/);
+
     // 图变窄连着票据变窄：左列先让位，两列等宽后一起收，容器过窄只剩左列。
     const chartRoot = page.locator('.dsh-invest-chart-root').first();
     const formWidth = () => panel.locator('.dsh-invest-ticket-form').evaluate((node) => node.getBoundingClientRect().width);
