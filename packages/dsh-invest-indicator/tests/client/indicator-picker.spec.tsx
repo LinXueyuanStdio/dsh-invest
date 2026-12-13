@@ -152,6 +152,24 @@ describe('native 指标选择器', () => {
     view.unmount();
   });
 
+  it('图上脚本的详情展示源码、运行参数和移除', async () => {
+    const { api, remove } = makeApi();
+    await api.indicators.add({ kind: 'script', id: 'direct-script', title: 'Indicator', script: '//@version=6\nplot(close)' });
+    const view = mount(createElement(IndicatorPicker, { api, t, close: () => {} }));
+    await flush(() => {});
+    const onChart = document.querySelector<HTMLButtonElement>('[role="tab"]');
+    await flush(() => { onChart?.click(); });
+    const row = [...document.querySelectorAll<HTMLElement>('.dsh-invest-indicator-row')]
+      .find((element) => element.textContent?.includes('Indicator'));
+    await flush(() => { row?.click(); });
+    expect(document.body.textContent).toContain('plot(close)');
+    expect(document.body.textContent).toContain('从图中移除');
+    const button = [...document.querySelectorAll<HTMLButtonElement>('.dsh-invest-indicator-btn.is-danger')].at(-1);
+    await flush(() => { button?.click(); });
+    expect(remove).toHaveBeenCalledWith('direct-script');
+    view.unmount();
+  });
+
   it('已在图上按实例列出，主按钮移除', async () => {
     const { api, remove } = makeApi();
     const view = mount(createElement(IndicatorPicker, { api, t, close: () => {} }));

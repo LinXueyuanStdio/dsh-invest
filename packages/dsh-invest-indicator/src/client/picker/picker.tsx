@@ -24,7 +24,7 @@ import {
   fetchLibraryRevisions, previewLibrarySource, refreshLibrarySources, removeLibrarySource, readLibraryCache, rollbackLibrarySource, saveIndicator,
   type LibraryPage, type LibrarySource, type LibrarySourceText,
 } from './library.ts';
-import { IndicatorDetails } from './details.tsx';
+import { IndicatorDetails, ScriptHandleDetails } from './details.tsx';
 import { ArrowLeftIcon, ChevronDownIcon, CloseIcon, CodeIcon, LibraryIcon, PlusIcon, SortIcon } from './icons.tsx';
 import { SourceDialog, type SourceFormInput } from './source-dialog.tsx';
 import { SaveScriptDialog } from './save-dialog.tsx';
@@ -396,6 +396,9 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
 
   const selectedEntry = allEntries.find((entry) => entry.id === selected);
   const selectedOnChart = handles.find((handle) => handle.id === selectedHandle);
+  const onChartEntry = selectedOnChart === undefined ? undefined : allEntries.find((entry) => entry.kind === 'native'
+    ? entry.type === selectedOnChart.nativeType
+    : entry.id === selectedOnChart.id);
   useEffect(() => {
     if (mobileDetail && selectedEntry === undefined && selectedOnChart === undefined) setMobileDetail(false);
   }, [mobileDetail, selectedEntry, selectedOnChart]);
@@ -422,7 +425,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   useEffect(() => {
     setSourceText(undefined);
     setSourceTextError(undefined);
-  }, [selected]);
+  }, [selected, selectedHandle]);
 
   const toggleFamily = (family: IndicatorFamily): void => {
     setFamilies((current) => {
@@ -919,17 +922,38 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
         </section>
 
         {tab === 'onChart' && selectedOnChart !== undefined ? (
-          <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}>
-            {narrow ? <div className="dsh-invest-indicator-mobile-detail-head"><button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={() => setMobileDetail(false)}><ArrowLeftIcon size={18} /></button><span>{t('indicatorPicker.detail')}</span></div> : null}
-            <div className="dsh-invest-indicator-detail-head">
-              <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><EntryIcon script={selectedOnChart.nativeType === undefined} /></span>
-              <span className="dsh-invest-indicator-heading">
-                <span className="dsh-invest-indicator-detail-title">{selectedOnChart.title}</span>
-                <span className="dsh-invest-indicator-detail-sub">{selectedOnChart.nativeType ?? t('indicatorPicker.source.script')}</span>
-              </span>
-            </div>
-            <p className="dsh-invest-indicator-desc">{selectedOnChart.nativeType === undefined ? t('indicatorPicker.source.script') : t('indicatorPicker.source.native')}</p>
-          </aside>
+          onChartEntry !== undefined ? (
+            <IndicatorDetails
+              entry={onChartEntry}
+              t={t}
+              locale={api.locale}
+              relatedEntries={allEntries}
+              {...(sourceText === undefined ? {} : { sourceText: sourceText.source })}
+              {...(sourceTextError === undefined ? {} : { sourceTextError })}
+              onOpenSource={() => { if (onChartEntry.kind === 'script') void openSource(onChartEntry); }}
+              favorite={favoriteOf(onChartEntry)}
+              onFavorite={() => { void toggleFavorite(onChartEntry); }}
+              onSelectRelated={(entry) => { setSelected(entry.id); setSelectedHandle(undefined); }}
+              {...(narrow ? { onBack: () => setMobileDetail(false) } : {})}
+            />
+          ) : selectedOnChart.nativeType === undefined ? (
+            <ScriptHandleDetails
+              handle={selectedOnChart}
+              t={t}
+              onRemove={() => remove(selectedOnChart.id)}
+              {...(narrow ? { onBack: () => setMobileDetail(false) } : {})}
+            />
+          ) : (
+            <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}>
+              <div className="dsh-invest-indicator-detail-head">
+                <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><EntryIcon script={false} /></span>
+                <span className="dsh-invest-indicator-heading">
+                  <span className="dsh-invest-indicator-detail-title">{selectedOnChart.title}</span>
+                  <span className="dsh-invest-indicator-detail-sub">{selectedOnChart.nativeType}</span>
+                </span>
+              </div>
+            </aside>
+          )
         ) : selectedEntry !== undefined ? (
           <IndicatorDetails
             entry={selectedEntry}

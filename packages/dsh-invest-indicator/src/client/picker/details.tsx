@@ -274,3 +274,65 @@ export function IndicatorDetails({
     </aside>
   );
 }
+
+/** 图上脚本的详情：库外脚本没有索引元信息，直接展示源码与运行参数。 */
+export interface ScriptHandleDetailsProps {
+  readonly handle: {
+    readonly id: string;
+    readonly title: string;
+    readonly source?: string;
+    readonly language?: string;
+    readonly inputs: Readonly<Record<string, unknown>>;
+  };
+  readonly t: Translate;
+  readonly onRemove: () => void;
+  readonly onBack?: () => void;
+}
+
+export function ScriptHandleDetails({ handle, t, onRemove, onBack }: ScriptHandleDetailsProps): ReactElement {
+  const params = Object.entries(handle.inputs);
+  return (
+    <aside className="dsh-invest-indicator-detail" aria-label={t('indicatorPicker.detail')}>
+      {onBack === undefined ? null : (
+        <div className="dsh-invest-indicator-mobile-detail-head">
+          <button type="button" className="dsh-invest-indicator-mobile-back" aria-label={t('indicatorPicker.back')} onClick={onBack}><ArrowLeftIcon size={18} /></button>
+          <span>{t('indicatorPicker.detail')}</span>
+        </div>
+      )}
+      <div className="dsh-invest-indicator-detail-head">
+        <span className="dsh-invest-indicator-tile is-lg" aria-hidden="true"><DetailIcon script /></span>
+        <span className="dsh-invest-indicator-heading">
+          <span className="dsh-invest-indicator-detail-title">{handle.title}</span>
+          <span className="dsh-invest-indicator-detail-sub">{t('indicatorPicker.source.script')} · {t('indicatorPicker.meta.pine')}</span>
+        </span>
+      </div>
+      <div className="dsh-invest-indicator-badges">
+        <MetaBadge tone="my">{t('indicatorPicker.source.script')}</MetaBadge>
+        <MetaBadge tone="placement">{t('indicatorPicker.added')}</MetaBadge>
+        {params.length === 0 ? null : <MetaBadge tone="params">{t('indicatorPicker.meta.params', { n: params.length })}</MetaBadge>}
+      </div>
+      {handle.source === undefined ? null : (
+        <Section title={t('indicatorPicker.detail.source')} className="is-source">
+          <PineCode source={handle.source} copyLabel={t('indicatorPicker.copy')} copiedLabel={t('indicatorPicker.copied')} />
+        </Section>
+      )}
+      {params.length === 0 ? null : (
+        <Section title={t('indicatorPicker.detail.params')}>
+          <div className="dsh-invest-indicator-params">
+            {params.map(([name, value]) => (
+              <div className="dsh-invest-indicator-param" key={name}>
+                <div>
+                  <b>{name}</b>
+                  <span className="dsh-invest-indicator-param-value">{String(value)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+      <div className="dsh-invest-indicator-my-actions">
+        <button type="button" className="dsh-invest-indicator-btn is-danger" onClick={onRemove}>{t('indicatorPicker.removeFromChart')}</button>
+      </div>
+    </aside>
+  );
+}
