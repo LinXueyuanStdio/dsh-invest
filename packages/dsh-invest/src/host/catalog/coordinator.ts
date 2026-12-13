@@ -593,12 +593,14 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       if (started || stopped) return;
       started = true;
       for (const decl of options.registry.slots()) {
-        if (decl.cadence.kind === 'static' || decl.cadence.kind === 'demand') continue;
+        if (decl.cadence.kind === 'demand') continue;
         const state = options.store.slot(decl.id);
         if (state === undefined) {
           enqueueWarm(decl.id);
           continue;
         }
+        // 静态种子落过一次就不再排期（`nextRefreshAt` / `hardDeadlineAt` 一直是 null）。
+        if (decl.cadence.kind === 'static') continue;
         // 配置/权限类错误：启动时不重排，等配置变化或手动刷新。
         if (state.blocked === true) continue;
         // 旧行没有排期：排一次，提交后由时钟接管。

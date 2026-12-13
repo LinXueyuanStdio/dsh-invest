@@ -109,6 +109,46 @@ describe('catalog service', () => {
     expect(service.search({ q: '50ETF' }).rows[0]?.ticker).toBe('510050');
     service.close();
   });
+
+  it('静态种子首次注册落一次库，之后的挂载不再读上游', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-static-'));
+    dirs.push(dir);
+    let reads = 0;
+    const staticManifest = (): VenueManifest => ({
+      ...manifest(),
+      facets: {
+        catalog: {
+          caps: { names: true, static: true },
+          list: async () => {
+            reads += 1;
+            return [{ ticker: '510050', description: '50ETF', type: 'etf' }];
+          },
+        },
+      },
+    } as VenueManifest);
+    const make = () => createCatalogService({
+      file: join(dir, 'catalog.sqlite'),
+      archiveFile: join(dir, 'archive.sqlite'),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      warn: () => {},
+    });
+
+    const first = make();
+    first.registerVenue({ manifest: staticManifest(), marketKeys: ['etf'] });
+    first.start();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(reads).toBe(1);
+    expect(first.slots()[0]).toMatchObject({ state: 'active', rows: 1 });
+    expect(first.search({ q: '50ETF' }).rows[0]?.ticker).toBe('510050');
+    first.close();
+
+    const second = make();
+    second.registerVenue({ manifest: staticManifest(), marketKeys: ['etf'] });
+    second.start();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(reads).toBe(1);
+    second.close();
+  });
 });
 
 describe('catalog service: 事件行', () => {

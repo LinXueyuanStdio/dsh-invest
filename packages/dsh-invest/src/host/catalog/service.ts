@@ -239,6 +239,9 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
        * provider 每次挂载都会走这里；页面加载时几十个源同时注册，不能因此把
        * 每个目录都上游刷一遍。已有状态且没到期的 slot 什么都不做；只有从未拉过
        * 的进 warm 车道，旧行没有排期的排一次。
+       *
+       * 静态种子也要落一次库：cadence 的 static 只表示「不参与排期」，不表示
+       * 「不进索引」—— 搜索读的是库，没落过的源在搜索里等于不存在。
        */
       const fresh: string[] = [];
       const due: string[] = [];
@@ -246,12 +249,13 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       for (const slot of slots) {
         const decl = registry.slot(slot);
         if (decl === undefined) continue;
-        if (decl.cadence.kind === 'static' || decl.cadence.kind === 'demand') continue;
+        if (decl.cadence.kind === 'demand') continue;
         const state = store.slot(slot);
         if (state === undefined) {
           fresh.push(slot);
           continue;
         }
+        if (decl.cadence.kind === 'static') continue;
         if (state.blocked === true) {
           blocked.push(slot);
           continue;
