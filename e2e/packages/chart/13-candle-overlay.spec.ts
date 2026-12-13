@@ -176,6 +176,11 @@ test.describe('US-15 叠加 K 线', () => {
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath('05-after-reload.png'), fullPage: true });
 
+    // 面板的颜色/透明度都走宿主令牌，深色主题下必须仍然可读。
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('07-overlay-dark.png'), fullPage: true });
+
     expect(errors).toEqual([]);
   });
 });
