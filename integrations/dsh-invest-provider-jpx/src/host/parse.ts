@@ -72,16 +72,18 @@ export function catalogRowsOf(rows: readonly (readonly unknown[])[]): JpxRow[] {
 }
 
 /**
- * `YYYYMMDD` → 交易日 `00:00 UTC`。
+ * `YYYY-MM-DD` 或 `YYYYMMDD` → 交易日 `00:00 UTC`。
  * @param value - 上游的日期写法。
  * @returns epoch ms,或 undefined。
  */
 function dayMsOf(value: unknown): number | undefined {
   const text = textOf(value);
-  if (text === undefined || !/^\d{8}$/u.test(text)) return undefined;
-  const year = Number(text.slice(0, 4));
-  const month = Number(text.slice(4, 6));
-  const day = Number(text.slice(6, 8));
+  if (text === undefined) return undefined;
+  const match = /^(\d{4})-?(\d{2})-?(\d{2})$/u.exec(text);
+  if (match === null) return undefined;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
   const ms = Date.UTC(year, month - 1, day);
   const back = new Date(ms);
   if (back.getUTCFullYear() !== year || back.getUTCMonth() !== month - 1 || back.getUTCDate() !== day) {

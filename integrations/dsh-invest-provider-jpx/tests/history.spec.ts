@@ -27,6 +27,37 @@ describe('日线', () => {
     expect(port.calls[0]?.headers?.['x-api-key']).toBe('secret');
   });
 
+  it('订阅范围外的 400 收窄到覆盖区间再读一次', async () => {
+    let call = 0;
+    const port = fakePort(() => {
+      call += 1;
+      if (call === 1) {
+        return {
+          status: 400,
+          body: {
+            message: 'Your subscription covers the following dates: 2024-09-21 ~ 2026-09-21. '
+              + 'If you want more data, please check other plans:https://jpx-jquants.com/#dataset',
+          },
+        };
+      }
+      return {
+        status: 200,
+        body: jquantsBody([
+          { date: '2026-09-17', o: 3000, h: 3050, l: 2980, c: 3010 },
+          { date: '2026-09-18', o: 3010, h: 3040, l: 3000, c: 3025 },
+        ]),
+      };
+    });
+    const bars = await jpxHistoryFacet({
+      environment: () => ({ JQUANTS_API_KEY: 'secret' }),
+      intervalMs: 0,
+    }).fetch(queryOf('7203', { from: Date.UTC(2026, 8, 1), to: Date.UTC(2026, 11, 11), limit: 10 }), port);
+    expect(bars.bars.map((bar) => bar.eventTime)).toEqual([Date.UTC(2026, 8, 17), Date.UTC(2026, 8, 18)]);
+    expect(port.calls).toHaveLength(2);
+    // 第二次请求的 to 已经被收窄到订阅上限 2026-09-21。
+    expect(new URL(port.calls[1]!.url).searchParams.get('to')).toBe('20260921');
+  });
+
   it('没有 Key 时说明怎么配', async () => {
     const port = fakePort(() => ({ status: 200, body: jquantsBody([]) }));
     await expect(jpxHistoryFacet({ environment: () => ({}), intervalMs: 0 })

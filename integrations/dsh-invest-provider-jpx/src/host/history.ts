@@ -58,6 +58,92 @@ export function jpxHistoryFacet(options: HistoryOptions = {}): HistoryFacet {
     lastAt = Date.now();
   };
 
+  /**
+   * 订阅覆盖的日期区间。
+   *
+   * 免费档只覆盖「今天往前 12 周」;超出范围时上游回 400 并在 message 里写出区间,
+   * 学到之后就不再拿超范围的窗口去撞它。
+   */
+  let coverage: { readonly from: number; readonly to: number } | undefined;
+
+  /** 超出订阅范围的 400;带上区间供调用方收窄窗口。 */
+  class CoverageError extends JpxError {
+    constructor(message: string, readonly range: { readonly from: number; readonly to: number }) {
+      super('upstream-error', message);
+      this.name = 'CoverageError';
+    }
+  }
+
+  const coveredRangeOf = (message: string): { from: number; to: number } | undefined => {
+    const match = /(\d{4})-(\d{2})-(\d{2})\s*~\s*(\d{4})-(\d{2})-(\d{2})/u.exec(message);
+    if (match === null) return undefined;
+    const from = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    const to = Date.UTC(Number(match[4]), Number(match[5]) - 1, Number(match[6]));
+    return { from, to };
+  };
+
+  /**
+   * 读一段窗口(内部按 CHUNK_DAYS 分块、按 pagination_key 翻页)。
+   * @param windowFrom - 窗口起点(含)。
+   * @param windowTo - 窗口终点(含)。
+   * @param port - 出站面。
+   * @param key - J-Quants API Key。
+   * @param code - J-Quants 的五位代码。
+   * @param limit - 够多少根就停。
+   * @returns 窗口内的 bar。
+   */
+  const readWindow = async (
+    windowFrom: number,
+    windowTo: number,
+    port: EgressPort,
+    key: string,
+    code: string,
+    limit: number,
+    immediate = false,
+  ): Promise<Bar[]> => {
+    const collected = new Map<number, Bar>();
+    let cursorTo = windowTo;
+    for (let chunk = 0; chunk < MAX_CHUNKS && cursorTo >= windowFrom; chunk += 1) {
+      const chunkFrom = Math.max(windowFrom, cursorTo - CHUNK_DAYS * DAY);
+      let cursor: string | undefined;
+      for (let page = 0; page < 4; page += 1) {
+        // 收窄订阅区间后的第一次重读不必再等:那一等是给连续调用留的余量。
+        if (!(immediate && chunk === 0 && page === 0)) await pace();
+        const response = await port.fetchJson(
+          barsUrl(code, dateStampOf(chunkFrom), dateStampOf(cursorTo), cursor, base),
+          { headers: { 'x-api-key': key, 'user-agent': USER_AGENT } },
+        );
+        if (response.status === 429) {
+          throw new JpxError('rate-limited', 'J-Quants 限流(HTTP 429),请稍后再读。');
+        }
+        if (response.status === 401 || response.status === 403) {
+          throw new JpxError('not-covered', `J-Quants 拒绝了这个 Key(HTTP ${response.status})。`);
+        }
+        if (response.status === 400) {
+          const message = typeof (response.body as { message?: unknown } | undefined)?.message === 'string'
+            ? String((response.body as { message?: unknown }).message)
+            : '';
+          const range = coveredRangeOf(message);
+          if (range !== undefined) throw new CoverageError(message, range);
+          throw new JpxError('upstream-error', `J-Quants 拒绝了这次请求:${message === '' ? 'HTTP 400' : message}`);
+        }
+        if (response.status < 200 || response.status >= 300) {
+          throw new JpxError('upstream-error', `J-Quants 返回 HTTP ${response.status}`);
+        }
+        const parsed = barsOf(response.body);
+        for (const bar of parsed.bars) {
+          if (bar.eventTime < windowFrom || bar.eventTime > windowTo) continue;
+          collected.set(bar.eventTime, bar);
+        }
+        if (parsed.next === undefined) break;
+        cursor = parsed.next;
+      }
+      if (collected.size >= limit) break;
+      cursorTo = chunkFrom - 1;
+    }
+    return [...collected.values()].sort((left, right) => left.eventTime - right.eventTime);
+  };
+
   return {
     caps: {
       timeframes: [...TIMEFRAMES],
@@ -87,40 +173,26 @@ export function jpxHistoryFacet(options: HistoryOptions = {}): HistoryFacet {
       if (from >= to) return { bars: [] };
 
       const jquantsCode = jquantsCodeOf(code);
-      const collected = new Map<number, Bar>();
-      let windowTo = to;
-      for (let chunk = 0; chunk < MAX_CHUNKS && windowTo > from; chunk += 1) {
-        const windowFrom = Math.max(from, windowTo - CHUNK_DAYS * DAY);
-        let cursor: string | undefined;
-        for (let page = 0; page < 4; page += 1) {
-          await pace();
-          const response = await port.fetchJson(
-            barsUrl(jquantsCode, dateStampOf(windowFrom), dateStampOf(windowTo), cursor, base),
-            { headers: { 'x-api-key': key, 'user-agent': USER_AGENT } },
-          );
-          if (response.status === 429) {
-            throw new JpxError('rate-limited', 'J-Quants 限流(HTTP 429),请稍后再读。');
-          }
-          if (response.status === 401 || response.status === 403) {
-            throw new JpxError('not-covered', `J-Quants 拒绝了这个 Key(HTTP ${response.status})。`);
-          }
-          if (response.status < 200 || response.status >= 300) {
-            throw new JpxError('upstream-error', `J-Quants 返回 HTTP ${response.status}`);
-          }
-          const parsed = barsOf(response.body);
-          for (const bar of parsed.bars) {
-            if (bar.eventTime < from || bar.eventTime > to) continue;
-            collected.set(bar.eventTime, bar);
-          }
-          if (parsed.next === undefined) break;
-          cursor = parsed.next;
-        }
-        if (collected.size >= limit) break;
-        windowTo = windowFrom - 1;
+      const windowOf = (): { from: number; to: number } => ({
+        from: coverage === undefined ? from : Math.max(from, coverage.from),
+        to: coverage === undefined ? to : Math.min(to, coverage.to),
+      });
+
+      let window = windowOf();
+      if (window.from > window.to) return { bars: [] };
+      let bars: Bar[];
+      try {
+        bars = await readWindow(window.from, window.to, port, key, jquantsCode, limit);
+      } catch (error) {
+        if (!(error instanceof CoverageError)) throw error;
+        // 上游把订阅区间告诉我们了:收窄到可用区间再读一次,图表拿到的是「有数据的尾部」。
+        coverage = error.range;
+        window = windowOf();
+        if (window.from > window.to) return { bars: [] };
+        bars = await readWindow(window.from, window.to, port, key, jquantsCode, limit, true);
       }
 
-      const inside = [...collected.values()].sort((left, right) => left.eventTime - right.eventTime);
-      const tail = inside.length > limit ? inside.slice(inside.length - limit) : inside;
+      const tail = bars.length > limit ? bars.slice(bars.length - limit) : bars;
       return { bars: tail };
     },
 

@@ -37,6 +37,13 @@ describe('日线解析', () => {
     expect(bars.next).toBeUndefined();
   });
 
+  it('上游用带短横线的日期（2026-12-10）', () => {
+    const bars = barsOf(jquantsBody([
+      { date: '2026-12-10', o: 3000, h: 3050, l: 2980, c: 3010 },
+    ])).bars;
+    expect(bars[0]?.eventTime).toBe(Date.UTC(2026, 11, 10));
+  });
+
   it('pagination_key 透传；缺价的行丢掉', () => {
     const body = jquantsBody([
       { date: '20261209', o: 1, h: 2, l: 1, c: 2 },
