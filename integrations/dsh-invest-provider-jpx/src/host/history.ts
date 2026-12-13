@@ -173,13 +173,23 @@ export function jpxHistoryFacet(options: HistoryOptions = {}): HistoryFacet {
       if (from >= to) return { bars: [] };
 
       const jquantsCode = jquantsCodeOf(code);
-      const windowOf = (): { from: number; to: number } => ({
-        from: coverage === undefined ? from : Math.max(from, coverage.from),
-        to: coverage === undefined ? to : Math.min(to, coverage.to),
-      });
+      /*
+       * 订阅区间之外怎么读:
+       *  · 请求的窗口整个落在订阅终点之后（「最近 30 天」在免费档下就是这样）——
+       *    给订阅里最后那段,图上是真实数据,只是日期比请求的旧;
+       *  · 整个落在订阅起点之前 —— 没有可给的,空页。
+       */
+      const windowOf = (): { from: number; to: number } | undefined => {
+        if (coverage === undefined) return { from, to };
+        if (to <= coverage.from) return undefined;
+        if (from > coverage.to) return { from: coverage.from, to: coverage.to };
+        const fromMs = Math.max(from, coverage.from);
+        const toMs = Math.min(to, coverage.to);
+        return fromMs > toMs ? undefined : { from: fromMs, to: toMs };
+      };
 
       let window = windowOf();
-      if (window.from > window.to) return { bars: [] };
+      if (window === undefined) return { bars: [] };
       let bars: Bar[];
       try {
         bars = await readWindow(window.from, window.to, port, key, jquantsCode, limit);
@@ -188,7 +198,7 @@ export function jpxHistoryFacet(options: HistoryOptions = {}): HistoryFacet {
         // 上游把订阅区间告诉我们了:收窄到可用区间再读一次,图表拿到的是「有数据的尾部」。
         coverage = error.range;
         window = windowOf();
-        if (window.from > window.to) return { bars: [] };
+        if (window === undefined) return { bars: [] };
         bars = await readWindow(window.from, window.to, port, key, jquantsCode, limit, true);
       }
 

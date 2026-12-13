@@ -58,6 +58,34 @@ describe('日线', () => {
     expect(new URL(port.calls[1]!.url).searchParams.get('to')).toBe('20260921');
   });
 
+  it('请求窗口整个落在订阅终点之后时，给订阅里最后那段', async () => {
+    let call = 0;
+    const port = fakePort(() => {
+      call += 1;
+      if (call === 1) {
+        return {
+          status: 400,
+          body: { message: 'Your subscription covers the following dates: 2024-09-21 ~ 2026-09-21.' },
+        };
+      }
+      return {
+        status: 200,
+        body: jquantsBody([
+          { date: '2026-09-17', o: 3000, h: 3050, l: 2980, c: 3010 },
+          { date: '2026-09-18', o: 3010, h: 3040, l: 3000, c: 3025 },
+        ]),
+      };
+    });
+    const bars = await jpxHistoryFacet({
+      environment: () => ({ JQUANTS_API_KEY: 'secret' }),
+      intervalMs: 0,
+    }).fetch(queryOf('7203', { from: Date.UTC(2026, 10, 14), to: Date.UTC(2026, 11, 14), limit: 30 }), port);
+    expect(bars.bars.map((bar) => bar.eventTime)).toEqual([Date.UTC(2026, 8, 17), Date.UTC(2026, 8, 18)]);
+    const retry = new URL(port.calls[1]!.url);
+    expect(retry.searchParams.get('from')).toBe('20250921');
+    expect(retry.searchParams.get('to')).toBe('20260921');
+  });
+
   it('没有 Key 时说明怎么配', async () => {
     const port = fakePort(() => ({ status: 200, body: jquantsBody([]) }));
     await expect(jpxHistoryFacet({ environment: () => ({}), intervalMs: 0 })

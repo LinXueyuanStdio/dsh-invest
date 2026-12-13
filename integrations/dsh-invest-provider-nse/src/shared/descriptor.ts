@@ -26,8 +26,15 @@ export const EQUITY_LIST_PATH = '/content/equities/EQUITY_L.csv';
 /** 每日全市场收盘行情的路径前缀(后面拼 `DDMMYYYY.csv`)。 */
 export const BHAVCOPY_PATH = '/products/content/sec_bhavdata_full_';
 
-/** 出站 UA。 */
-export const USER_AGENT = 'dsh-invest-provider-nse/0.1 (+https://github.com/LinXueyuanStdio/dsh-invest)';
+/**
+ * 出站 UA。
+ *
+ * 必须是浏览器 UA:NSE 的归档主机对自报家门的爬虫 UA 会挂住连接(实测 60 秒无响应),
+ * 换回浏览器 UA 后 350 毫秒返回。不要换成包名。
+ */
+export const USER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+  + '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 /** 只有日线:逐日文件拼不出分钟线。 */
 export const TIMEFRAMES = ['1d'] as const;
