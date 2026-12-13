@@ -73,7 +73,7 @@ describe('图表面板高度抓手', () => {
     window.localStorage.setItem(KEY, '360');
     const panel = panelOf('relative');
     const dispose = installPanelHeightControls(canvasOf(panel), { slug: SLUG, label: '调整高度' });
-    expect(panel.querySelector('.dsh-invest-panel-height-resizer')!.hidden).toBe(true);
+    expect((panel.querySelector('.dsh-invest-panel-height-resizer') as HTMLElement).hidden).toBe(true);
     expect(panel.style.height).toBe('');
     dispose();
   });

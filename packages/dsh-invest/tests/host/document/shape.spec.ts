@@ -101,8 +101,8 @@ describe('合法文档', () => {
   test('report.studyId 只接受字符串,缺省保持缺省', () => {
     const raw = populated();
     const [report] = raw.reports as Array<Record<string, unknown>>;
-    expect(ok(raw).reports[0]?.studyId).toBe('study-1');
-    const { studyId: _removed, ...reportWithout } = report;
+    expect((ok(raw).reports[0] as { studyId?: string } | undefined)?.studyId).toBe('study-1');
+    const { studyId: _removed, ...reportWithout } = report as Record<string, unknown>;
     const without = valid({ reports: [reportWithout] });
     expect(ok(without).reports[0]).not.toHaveProperty('studyId');
     expect(parseDocument(valid({ reports: [{ ...report, studyId: 7 }] }))).toMatchObject({

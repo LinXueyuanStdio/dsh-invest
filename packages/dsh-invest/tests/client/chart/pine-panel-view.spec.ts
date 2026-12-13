@@ -47,7 +47,7 @@ const DETAIL: PineRunDetail = {
 const PANEL: PinePanelState = {
   tabs: [{ id: 't1', studyId: 's1', source: STUDY.source!, inputs: { length: 20 }, title: 'MA', updatedAt: 1 }],
   activeId: 't1',
-  drawer: { open: true, tab: 'run', height: 380 },
+  drawer: { open: true, tab: 'run' as const, height: 380 },
 };
 
 function fakeHost(overrides: Partial<PinePanelHost> = {}, snapshotReports: Report[] = [REPORT]): PinePanelHost {
@@ -89,6 +89,7 @@ function fakeHost(overrides: Partial<PinePanelHost> = {}, snapshotReports: Repor
         scriptHash: 'hash',
         studyId: 's1',
         warnings: [],
+        reportAppended: false,
       };
     }),
     commitRun: vi.fn(async () => { calls.push('commit'); }),
@@ -178,7 +179,7 @@ describe('指标脚本', () => {
         slug: 'main',
         studies: [indicator],
         reports: [],
-        panel: { tabs: [{ id: 'ti', studyId: 'ind-study', source: indicator.source!, inputs: {}, title: 'MA', updatedAt: 1 }], activeId: 'ti', drawer: { open: true, tab: 'run', height: 380 } },
+        panel: { tabs: [{ id: 'ti', studyId: 'ind-study', source: indicator.source!, inputs: {}, title: 'MA', updatedAt: 1 }], activeId: 'ti', drawer: { open: true, tab: 'run' as const, height: 380 } },
         document: {} as never,
       })),
     });
