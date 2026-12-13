@@ -58,9 +58,12 @@ jobs:
             const wanted = process.env.PACKAGES.split(",").map((s) => s.trim()).filter(Boolean);
             const dir = "dist/npm/latest";
             const file = path.join(dir, "publish-order.txt");
+            const core = `dsh-invest-${require("./packages/dsh-invest/package.json").version}.tgz`;
+            const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const matches = (name, pkg) => new RegExp(`^${escape(pkg)}-\\d`).test(name);
             const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
-            const keep = lines.filter((name) => name.startsWith("dsh-invest-") || wanted.some((pkg) => name.startsWith(`${pkg}-`)));
-            const missing = wanted.filter((pkg) => !keep.some((name) => name.startsWith(`${pkg}-`)));
+            const keep = lines.filter((name) => name === core || wanted.some((pkg) => matches(name, pkg)));
+            const missing = wanted.filter((pkg) => !keep.some((name) => matches(name, pkg)));
             if (missing.length > 0) {
               console.error(`找不到 tarball: ${missing.join(", ")}`);
               process.exit(1);
