@@ -216,6 +216,10 @@
     - id: dsh-invest-provider-nse
       name: dsh-invest-provider-nse
 
+    # ── 日股:JPX 名录(免 Key)+ J-Quants 日线(需 JQUANTS_API_KEY)──────────
+    - id: dsh-invest-provider-jpx
+      name: dsh-invest-provider-jpx
+
     # ── 美股分钟线:Polygon(需 POLYGON_API_KEY)────────────────────────────
     - id: dsh-invest-provider-polygon
       name: dsh-invest-provider-polygon

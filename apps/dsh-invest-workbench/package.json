@@ -95,6 +95,7 @@
     "dsh-invest-provider-ine": "workspace:^",
     "dsh-invest-provider-infoway": "workspace:^",
     "dsh-invest-provider-kalshi": "workspace:^",
+    "dsh-invest-provider-jpx": "workspace:^",
     "dsh-invest-provider-klineshare": "workspace:^",
     "dsh-invest-provider-lixinger": "workspace:^",
     "dsh-invest-provider-longbridge": "workspace:^",
