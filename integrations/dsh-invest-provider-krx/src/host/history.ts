@@ -75,7 +75,7 @@ export function krxHistoryFacet(options: HistoryOptions = {}): HistoryFacet {
       if (key === undefined || key === '') {
         throw new KrxError(
           'not-covered',
-          `缺少 ${KEY_ENV}:韩国交易所的日线走公共数据门户的「주식시세정보」,要在 data.go.kr 申请服务密钥。`,
+          `缺少 ${KEY_ENV}:韩国交易所的日线走公共数据门户的「주식시세정보」,要在 data.go.kr 申请服务密钥(用「일반 인증키(Decoding)」那一串)。`,
         );
       }
 
