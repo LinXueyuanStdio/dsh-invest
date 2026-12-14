@@ -108,6 +108,9 @@ test.describe('US-15 叠加 K 线', () => {
     // 名称来自目录：标题不再只有代码，代码退到副标题。
     await expect(seeded.locator('.dsh-invest-ext-title')).not.toHaveText('510300', { timeout: 30_000 });
     await expect(seeded.locator('.dsh-invest-ext-caption')).toContainText('510300');
+    // 图左上角的 legend 里也要有这条叠加（不是只有面板里看得到）。
+    await expect(page.locator('.vela-cell').getByText('300ETF', { exact: true }).first())
+      .toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(500);
     await page.mouse.move(20, 20);
     await page.waitForTimeout(300);
@@ -138,6 +141,8 @@ test.describe('US-15 叠加 K 线', () => {
     // 行内配置：改名称、线型与颜色，随后刷新页面验证它们从 chart.json 恢复。
     const added = overlayRows(page).nth(1);
     await expect(added.getByTestId('candle-overlay-price')).not.toHaveText('—', { timeout: 60_000 });
+    await page.waitForTimeout(1_000);
+    await page.screenshot({ path: testInfo.outputPath('08-two-legends.png'), fullPage: true });
     await added.getByTestId('candle-overlay-expand').click();
     const editor = page.getByTestId('candle-overlay-editor');
     await expect(editor).toBeVisible({ timeout: 15_000 });
@@ -146,6 +151,8 @@ test.describe('US-15 叠加 K 线', () => {
     await editor.locator('[data-testid="candle-overlay-style"][data-value="line"]').click();
     await editor.locator('[data-testid="candle-overlay-color"][data-color="#ec4899"]').click();
     await expect(added).toContainText('中证500');
+    await expect(page.locator('.vela-cell').getByText('中证500', { exact: true }).first())
+      .toBeVisible({ timeout: 15_000 });
     await expect(editor.locator('[data-testid="candle-overlay-style"][data-value="line"]')).toHaveAttribute('data-active', 'true');
     await page.waitForTimeout(2_000);
     await page.screenshot({ path: testInfo.outputPath('03-two-overlays.png'), fullPage: true });

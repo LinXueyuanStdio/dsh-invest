@@ -193,7 +193,7 @@ describe('candleOverlayDescriptor', () => {
     expect(candleOverlayDescriptor.type).toBe(CANDLE_OVERLAY_TYPE);
     expect(candleOverlayDescriptor.overlay).toBe(true);
     expect(candleOverlayDescriptor.paneHint).toBe('price');
-    expect(candleOverlayDescriptor.legend).toBe(false);
+    expect(candleOverlayDescriptor.legend).toBe(true);
     expect(candleOverlayDescriptor.multiInstance).toBe(true);
     expect(candleOverlayDescriptor.catalog).toBe(false);
     expect(candleOverlayDescriptor.inputsSchema().map((input) => input.key)).toEqual([
@@ -587,6 +587,8 @@ describe('叠加面板', () => {
     const row = view.body.querySelector('[data-testid="candle-overlay-row"]')!;
     expect(row.querySelector('.dsh-invest-ext-title')?.textContent).toBe('沪深300ETF');
     expect(row.querySelector('.dsh-invest-ext-caption')?.textContent).toBe('510300 · sse');
+    // 名称写回 inputs：图例行和下次打开都直接用它，不必再查目录。
+    expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'name', value: '沪深300ETF' });
     view.panel.destroy();
   });
 

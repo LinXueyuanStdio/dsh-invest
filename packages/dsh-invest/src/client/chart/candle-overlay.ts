@@ -603,6 +603,8 @@ function createCandleOverlay(): NativeIndicator {
   let config = readCandleOverlayConfig({});
   /** 目录里的显示名（不是用户改的 `label`）；只用来给序列/面板一个更好的标题。 */
   let displayName = '';
+  /** 是否已经向 Vela 的 provider 索引问过名字。 */
+  let nameLookup = false;
   let symbol = '';
   let suspended = false;
   let overlayBars: OHLCV[] = [];
@@ -637,6 +639,7 @@ function createCandleOverlay(): NativeIndicator {
 
   /** 只读 schema 的结构字段；旧 `{ symbol }` 输入不再被认成标的。 */
   const readInputs = (inputs: Record<string, unknown>): void => {
+    const previousKey = overlayInstrumentKey(instrument);
     const venue = typeof inputs['venue'] === 'string' ? inputs['venue'].trim() : '';
     const ticker = typeof inputs['ticker'] === 'string' ? inputs['ticker'].trim() : '';
     const market = typeof inputs['market'] === 'string' ? inputs['market'].trim() : '';
@@ -644,6 +647,7 @@ function createCandleOverlay(): NativeIndicator {
     symbol = venue === '' || ticker === '' ? '' : velaSymbolOf({ venue, ticker });
     config = readCandleOverlayConfig(inputs);
     displayName = typeof inputs['name'] === 'string' ? inputs['name'].trim() : '';
+    if (overlayInstrumentKey(instrument) !== previousKey) nameLookup = false;
   };
 
   /**
@@ -708,6 +712,33 @@ function createCandleOverlay(): NativeIndicator {
       // 「叠加比主图多出一根」被算进读数，而画面上那根根本没有槽位。
       overlayStatsOf(barsInRange(current.bars()), overlayBars),
     );
+  }
+
+  /**
+   * 面板没开时也要让图例行有名字：先读 Vela 的 provider 索引（本地、无请求），
+   * 索引还没建好就等它 ready 再补一次。目录里的完整名称仍由面板那条路补。
+   */
+  function resolveDataName(): void {
+    const current = ctx;
+    if (current === undefined || nameLookup || displayName !== '' || instrument.ticker === '') return;
+    if (typeof current.data.symbols !== 'function') return;
+    nameLookup = true;
+    const apply = (): void => {
+      if (ctx !== current || suspended || displayName !== '' || instrument.ticker === '') return;
+      const hit = current.data.symbols(instrument.venue)
+        .find((one) => one.ticker.trim().toUpperCase() === instrument.ticker);
+      const name = hit?.description?.trim() ?? '';
+      if (name === '') return;
+      displayName = name;
+      sync();
+    };
+    apply();
+    if (displayName === '' && typeof current.data.ready === 'function') {
+      void current.data.ready().then(() => {
+        if (ctx !== current || suspended) return;
+        apply();
+      }).catch(() => {});
+    }
   }
 
   const ensureSubscription = (target: string): void => {
@@ -862,6 +893,7 @@ function createCandleOverlay(): NativeIndicator {
       suspended = false;
       needsCatchup = false;
       sync();
+      resolveDataName();
     },
     onBars() {
       if (ctx === undefined || suspended) return;
@@ -881,6 +913,7 @@ function createCandleOverlay(): NativeIndicator {
       readInputs(inputs);
       if (ctx === undefined || suspended) return;
       sync();
+      resolveDataName();
     },
     suspend() {
       suspended = true;
@@ -916,8 +949,9 @@ export const candleOverlayDescriptor: NativeIndicatorDescriptor = {
   title: msg('dsh-invest.overlay.candles', 'Overlay candles'),
   paneHint: 'price',
   overlay: true,
-  // 图例行由面板取代：同一条叠加在两处各出现一次，删除/隐藏会长出两套入口。
-  legend: false,
+  // 图例行是第一步可见性：图左上角要看得到这条叠加；隐藏/删除与面板共用同一个
+  // handle，事件会双向同步（面板那边另外还有读数与外观设置）。
+  legend: true,
   multiInstance: true,
   catalog: false,
   // 只用来把面板读数换成可见区间；序列本身不随视口变化。
@@ -1707,7 +1741,17 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
           overlayNamePending.delete(key);
           const trimmed = name?.trim() ?? '';
           overlayNameCache.set(key, trimmed);
-          if (trimmed !== '' && !destroyed) settle();
+          if (trimmed === '' || destroyed) return;
+          /*
+           * 写回指标 inputs：图例行的标题跟着目录名走，下次打开也不必再查目录。
+           * 查询期间换过标的的行要按身份重核，不能把旧名字贴到新标的上。
+           */
+          const live = rows().find((each) => each.handle.id === row.handle.id);
+          if (live !== undefined && overlayInstrumentKey(live) === key
+            && typeof live.handle.setInput === 'function') {
+            live.handle.setInput('name', trimmed);
+          }
+          settle();
         },
         () => {
           overlayNamePending.delete(key);
