@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-pine",
   "description": "DSH 插件:把 Pine Script 引擎(PineTS / Vela)注册进 dsh-invest 的 investIndicatorEngines 服务 | DSH plugin: registers Pine engines into the dsh-invest investIndicatorEngines service.",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "type": "module",
   "license": "AGPL-3.0-only",
   "author": {

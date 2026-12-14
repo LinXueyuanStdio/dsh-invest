@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-chinamoney",
   "description": "中国外汇交易中心（中国货币网）银行间回购定盘利率 FR / FDR；无需 API Key，免费；可选。 | Interbank repo fixing rates (FR / FDR) from China Foreign Exchange Trade System (chinamoney.com.cn); no API key needed, free; optional.",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

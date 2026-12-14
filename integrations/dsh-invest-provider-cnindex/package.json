@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-cnindex",
   "description": "中证与国证的官方指数成分、权重与估值；无需 API Key，免费；可选。 | Official CSI and CNI index constituents, weights and valuation; no API key needed, free; optional.",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
