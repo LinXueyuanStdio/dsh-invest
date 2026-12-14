@@ -24,7 +24,7 @@ const WEEK_MS = 7 * DAY_MS;
 
 /**
  * Vela 周期 → 毫秒。
- * @param timeframe - Vela 写法（`60` / `D` / `W` / `M`）。
+ * @param timeframe - Vela 写法（`60` / `D` / `W` / `M` / `Y`）。
  * @returns 毫秒；认不出时 undefined。
  */
 export function durationOf(timeframe: string): number | undefined {
@@ -41,6 +41,10 @@ export function bucketStartOf(time: number, timeframe: string): number {
   if (timeframe === 'M') {
     const date = new Date(time);
     return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  }
+  if (timeframe === 'Y') {
+    const date = new Date(time);
+    return Date.UTC(date.getUTCFullYear(), 0, 1);
   }
   if (timeframe === 'W') {
     // ISO 周从周一开始:getUTCDay() 的 0 是周日。
@@ -62,6 +66,10 @@ export function bucketEndOf(time: number, timeframe: string): number {
   if (timeframe === 'M') {
     const date = new Date(time);
     return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+  }
+  if (timeframe === 'Y') {
+    const date = new Date(time);
+    return Date.UTC(date.getUTCFullYear() + 1, 0, 1);
   }
   const duration = durationOf(timeframe);
   if (duration === undefined) throw new TypeError(`聚合周期 ${timeframe} 没有对应时长。`);

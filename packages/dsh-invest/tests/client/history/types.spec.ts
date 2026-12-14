@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { historyKeyOf, normalizeIdentity } from '../../../src/client/history/types.ts';
+import { historyKeyOf, historyTimeframeMs, isCacheableTimeframe, normalizeIdentity } from '../../../src/client/history/types.ts';
 
 describe('history identity key', () => {
   it('market 进入键，同一 venue/ticker 的现货与永续不共用', () => {
@@ -15,5 +15,14 @@ describe('history identity key', () => {
       .toBe('binance|BTCUSDT|1m');
     expect(normalizeIdentity({ venue: ' BINANCE ', market: ' ', ticker: 'BTCUSDT', timeframe: '1m' }))
       .toEqual({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m' });
+  });
+});
+
+describe('history timeframe durations', () => {
+  it('年周期可缓存，毫秒数按 365 天估算', () => {
+    expect(isCacheableTimeframe('Y')).toBe(true);
+    expect(isCacheableTimeframe('1y')).toBe(true);
+    expect(historyTimeframeMs('Y')).toBe(365 * 86_400_000);
+    expect(historyTimeframeMs('1y')).toBe(365 * 86_400_000);
   });
 });

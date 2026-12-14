@@ -88,9 +88,9 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
         venue: query.venue,
         ticker: query.ticker,
         /*
-         * LiveBars 的周期写法来自 feed（Vela 的 `1` / `60` / `D`），Router 只认
-         * 契约写法（`1m` / `1h` / `1d`）。不翻译的话每一路服务端盯盘都会在
-         * Router 的周期校验上折成 bad-args，然后静默退回轮询。
+         * LiveBars 的周期写法来自 feed（Vela 的 `1` / `60` / `D`）。Router 的契约
+         * 字段也收 Vela 写法，但这里先折成 N+单位，避免同一条订阅因两种等价写法
+         * 被当成两档频率。
          */
         timeframe: timeframeOfVela(query.timeframe) ?? query.timeframe,
         ...(query.market === undefined ? {} : { market: query.market }),

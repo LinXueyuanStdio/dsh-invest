@@ -110,8 +110,8 @@ export function historyKeyOf(identity: HistoryIdentity): string | undefined {
 export function isCacheableTimeframe(timeframe: string): boolean {
   const value = timeframe.trim();
   return /^\d+$/.test(value)
-    || value === 'D' || value === 'W' || value === 'M'
-    || /^\d+(?:m|h|d|w)$/i.test(value);
+    || value === 'D' || value === 'W' || value === 'M' || value === 'Y'
+    || /^\d+(?:m|h|d|w|y)$/i.test(value);
 }
 
 
@@ -122,10 +122,11 @@ export function historyTimeframeMs(timeframe: string): number {
     D: 86_400_000,
     W: 604_800_000,
     M: 2_592_000_000,
+    Y: 365 * 86_400_000,
   };
   const unit = fixed[value];
   if (unit !== undefined) return unit;
-  const match = /^(\d+)(m|h|d|w|M)$/.exec(value);
+  const match = /^(\d+)(m|h|d|w|M|y|Y)$/.exec(value);
   if (match !== null) {
     const count = Number(match[1]);
     const size = match[2] === 'M'
@@ -136,7 +137,9 @@ export function historyTimeframeMs(timeframe: string): number {
           ? 3_600_000
           : match[2] === 'd'
             ? 86_400_000
-            : 604_800_000;
+            : match[2] === 'y' || match[2] === 'Y'
+              ? 365 * 86_400_000
+              : 604_800_000;
     return Math.max(1, count) * size;
   }
   const minutes = Number(value);

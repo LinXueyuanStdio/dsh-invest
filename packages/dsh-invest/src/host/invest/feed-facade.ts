@@ -45,7 +45,7 @@ interface BarsEnvelope extends FeedResult {
 /**
  * 造一个所有读方法都转 Router 的 HostFeed 门面。
  * @param router - 已接好目录、feed 与 Hub 的 Router。
- * @param feed - 原 HostFeed；只用于契约层不认识的旧周期回落（`tick` / `1q` / `1y`），
+ * @param feed - 原 HostFeed；只用于契约层不认识的旧周期回落（例如 `1q`），
  *   以及 `/data` 门面构造 Router 时的底层取数。
  * @returns 可交给 `handleBarsRoute` 的 HostFeed。
  */

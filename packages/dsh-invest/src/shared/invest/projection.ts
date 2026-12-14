@@ -30,7 +30,8 @@ import type {
 } from './manifest.ts';
 import type { QuoteCaps } from './quote.ts';
 import type { StreamChannel } from './stream.ts';
-import type { Timeframe } from './timeframe.ts';
+import { canonicalTimeframe } from '../market/time.ts';
+import type { Timeframe, TimeframeInput } from './timeframe.ts';
 import type { DataKind } from '../lake/driver.ts';
 import type { ExecutionMode } from '../trading/types.ts';
 import type { DetailSection } from '../detail.ts';
@@ -83,10 +84,10 @@ export interface VenueInfo {
 
 /** 一次能力查询。 */
 export type CapabilityQuery =
-  | { readonly kind: 'history'; readonly market: MarketKey; readonly timeframe: Timeframe }
+  | { readonly kind: 'history'; readonly market: MarketKey; readonly timeframe: TimeframeInput }
   | { readonly kind: 'catalog'; readonly market?: MarketKey }
   | { readonly kind: 'snapshot'; readonly market?: MarketKey }
-  | { readonly kind: 'stream'; readonly market: MarketKey; readonly channel: StreamChannel; readonly timeframe?: Timeframe }
+  | { readonly kind: 'stream'; readonly market: MarketKey; readonly channel: StreamChannel; readonly timeframe?: TimeframeInput }
   | { readonly kind: 'lake'; readonly market: MarketKey; readonly dataKind: DataKind }
   | { readonly kind: 'execution'; readonly market: MarketKey; readonly mode: ExecutionMode; readonly method: ExecutionMethod }
   | { readonly kind: 'detail'; readonly section: DetailSection }
@@ -137,11 +138,15 @@ export function cloneVenueInfo(info: VenueInfo): VenueInfo {
  * @param caps - manifest 的 stream 能力。
  * @returns 可 JSON / structuredClone 的投影。
  */
+function normalizeTimeframes(list: readonly TimeframeInput[]): readonly Timeframe[] {
+  return list.map((timeframe) => canonicalTimeframe(timeframe) ?? timeframe as Timeframe);
+}
+
 export function streamCapsOf(caps: StreamCaps): Omit<StreamCaps, 'connKey'> {
   return {
     channels: [...caps.channels],
     ...(caps.markets === undefined ? {} : { markets: [...caps.markets] }),
-    ...(caps.timeframes === undefined ? {} : { timeframes: [...caps.timeframes] }),
+    ...(caps.timeframes === undefined ? {} : { timeframes: normalizeTimeframes(caps.timeframes) }),
     ...(caps.channelMarkets === undefined ? {} : {
       channelMarkets: Object.fromEntries(
         Object.entries(caps.channelMarkets).map(([channel, markets]) => [channel, markets === undefined ? undefined : [...markets]]),
@@ -172,7 +177,12 @@ export function projectVenueInfo(manifest: VenueManifest): VenueInfo {
       : { catalog: withMarkets(manifest.facets.catalog.caps, marketKeys) }),
     ...(manifest.facets.history === undefined
       ? {}
-      : { history: withMarkets(manifest.facets.history.caps, marketKeys) }),
+      : {
+        history: withMarkets({
+          ...manifest.facets.history.caps,
+          timeframes: normalizeTimeframes(manifest.facets.history.caps.timeframes),
+        }, marketKeys),
+      }),
     ...(manifest.facets.snapshot === undefined
       ? {}
       : { snapshot: withMarkets(manifest.facets.snapshot.caps, marketKeys) }),
@@ -226,7 +236,8 @@ export function supports(caps: VenueCaps, q: CapabilityQuery): boolean {
   if (q.kind === 'history') {
     const history = caps.history;
     if (history === undefined) return false;
-    if (!history.timeframes.includes(q.timeframe)) return false;
+    const timeframe = canonicalTimeframe(q.timeframe);
+    if (timeframe === undefined || !history.timeframes.includes(timeframe)) return false;
     return (history.markets ?? []).includes(q.market);
   }
   if (q.kind === 'catalog') {
@@ -249,9 +260,9 @@ export function supports(caps: VenueCaps, q: CapabilityQuery): boolean {
     if (stream === undefined) return false;
     if (!stream.channels.includes(q.channel)) return false;
     if (!(stream.markets ?? []).includes(q.market)) return false;
-    return q.timeframe === undefined
-      || stream.timeframes === undefined
-      || stream.timeframes.includes(q.timeframe);
+    if (q.timeframe === undefined || stream.timeframes === undefined) return true;
+    const timeframe = canonicalTimeframe(q.timeframe);
+    return timeframe !== undefined && stream.timeframes.includes(timeframe);
   }
   if (q.kind === 'lake') {
     const lake = caps.lake;

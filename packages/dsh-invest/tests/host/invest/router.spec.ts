@@ -98,6 +98,17 @@ describe('Router 的 unary 面', () => {
 });
 
 describe('router.history', () => {
+  it('周期接受 Vela 写法并归一为 N+单位', async () => {
+    const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
+    });
+    const result = await router.history({ venue: 'sse', ticker: '510050', timeframe: 'D' });
+    expect(result.ok).toBe(true);
+    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ timeframe: 'D' }));
+  });
+
   it('成功时返回 venue + bars + asOf', async () => {
     const router = createInvestRouter({
       directory: directoryFor(['D'], () => true),
@@ -804,7 +815,7 @@ describe('router.coverage', () => {
 describe('router.open', () => {
   const sink = { push: vi.fn() };
 
-  it('走 Hub.subscribe：SeriesKey 带 venue/ticker/timeframe 与市场身份', async () => {
+  it('走 Hub.subscribe：Vela 周期归一为契约写法，SeriesKey 带 venue/ticker/timeframe 与市场身份', async () => {
     const stop = vi.fn();
     const subscribe = vi.fn(async () => ({ key: 'topic', stop }));
     const router = createInvestRouter({
@@ -812,7 +823,7 @@ describe('router.open', () => {
       feed: seriesFeed(async () => ({ bars: [BAR], asOf: 1 })).feed,
       hub: { subscribe } as never,
     });
-    const result = await router.open({ venue: 'sse', ticker: '510050', timeframe: '1d' }, sink);
+    const result = await router.open({ venue: 'sse', ticker: '510050', timeframe: 'D' }, sink);
     expect(result).toMatchObject({ ok: true });
     expect(subscribe).toHaveBeenCalledWith(
       'sse',

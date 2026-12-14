@@ -54,7 +54,7 @@ const WRITE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
     },
     timeframe: {
       type: 'string',
-      description: '默认周期（契约写法，如 1m / 5m / 1h / 1d / 1w / 1M / 1y）；省略时沿用旧值，再缺省 1m',
+      description: '默认周期（N+单位，如 1m / 5m / 1h / 1d / 1w / 1M / 1y；也接受 60 / D 等 Vela 写法）；省略时沿用旧值，再缺省 1m',
     },
     plot: { type: 'string', maxLength: 64, description: '默认取哪条 plot；省略时沿用旧值，再缺省 signal' },
     indicatorId: { type: 'string', maxLength: 80, description: '指标库来源 UUID，仅用于溯源' },

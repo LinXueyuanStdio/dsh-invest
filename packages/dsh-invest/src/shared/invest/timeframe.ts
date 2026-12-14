@@ -65,17 +65,7 @@ export function velaTimeframe(tf: string): string | undefined {
  * @returns 契约层周期；不认识时 undefined。
  */
 export function timeframeOfVela(vela: string): Timeframe | undefined {
-  /*
-   * Vela 把年折成它自己的分钟数（`1Y` → `525600`）；那是 Vela 的规范形式，
-   * 不应把 `525600` 误读成 365 天。其他形式仍走契约解析器。
-   */
-  const text = vela.trim();
-  if (/^[1-9][0-9]*$/.test(text)) {
-    const minutes = Number(text);
-    if (Number.isSafeInteger(minutes) && minutes % 525_600 === 0) {
-      return `${minutes / 525_600}y` as Timeframe;
-    }
-  }
+  // Vela 把年折成裸分钟数 `525600`；契约解析器也把这种数值折成 `1y`。
   return canonicalTimeframe(vela);
 }
 

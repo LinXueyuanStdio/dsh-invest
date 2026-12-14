@@ -120,6 +120,7 @@ describe('bars cache', () => {
     expect(timeframeLabel('240')).toBe('4h');
     expect(timeframeLabel('D')).toBe('1d');
     expect(timeframeLabel('W')).toBe('1w');
+    expect(timeframeLabel('Y')).toBe('1y');
     expect(timeframeLabel('7')).toBe('7m');
   });
 });

@@ -106,6 +106,32 @@ function eventOf(subject: InvestMarketWatchSubject, barValue: InvestMarketWatchB
 }
 
 describe('PriceAlertService', () => {
+  it('周期输入接受 N+单位与 Vela 写法，创建/编辑都落成规范写法', async () => {
+    const { service } = make();
+    const created = await service.create({
+      ...input(),
+      rule: { ...input().rule, timeframe: '60' as never },
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.value.record.rule.timeframe).toBe('1h');
+
+    const updated = await service.update(created.value.record.id, {
+      rule: { ...input().rule, timeframe: '5' as never },
+    });
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) return;
+    expect(updated.value.record.rule.timeframe).toBe('5m');
+
+    const bad = await service.create({
+      ...input(),
+      rule: { ...input().rule, timeframe: 'D' as never },
+    });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.code).toBe('invalid-input');
+    service.dispose();
+  });
+
   it('read 播种，进行中 bar 到点后穿线写 hit', async () => {
     const { clock, service, watch, domain } = make({
       seed: [bar(BASE - 2 * MINUTE, 98), bar(BASE - MINUTE, 99)],

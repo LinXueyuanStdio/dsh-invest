@@ -42,6 +42,17 @@ describe('日线 → 周/月聚合', () => {
     expect(bucketEndOf(Date.UTC(2026, 0, 5), 'W')).toBe(Date.UTC(2026, 0, 12));
   });
 
+  it('年桶从 1 月 1 日零点开始，跨年日线归入各自年份', () => {
+    expect(bucketStartOf(Date.UTC(2026, 6, 15), 'Y')).toBe(Date.UTC(2026, 0, 1));
+    expect(bucketEndOf(Date.UTC(2026, 0, 1), 'Y')).toBe(Date.UTC(2027, 0, 1));
+    const bars = [
+      daily(Date.UTC(2025, 11, 31), 1, 1, 1, 1),
+      daily(Date.UTC(2026, 0, 2), 2, 2, 2, 2),
+      daily(Date.UTC(2026, 6, 1), 3, 3, 3, 3),
+    ];
+    expect(aggregateBars(bars, 'Y').map((bar) => bar.time)).toEqual([Date.UTC(2025, 0, 1), Date.UTC(2026, 0, 1)]);
+  });
+
   it('缺成交量的桶不补 0', () => {
     const bars = [daily(Date.UTC(2026, 0, 5), 1, 1, 1, 1), daily(Date.UTC(2026, 0, 6), 1, 1, 1, 1)];
     const [month] = aggregateBars(bars, 'M');

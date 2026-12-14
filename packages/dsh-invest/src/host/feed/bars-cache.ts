@@ -102,6 +102,7 @@ const TIMEFRAME_LABELS: Readonly<Record<string, string>> = {
   D: '1d',
   W: '1w',
   M: '1M',
+  Y: '1y',
 };
 
 /** 周期标签的单位毫秒；M 按 30 天，与共享周期估算同口径。 */
@@ -112,6 +113,7 @@ const LABEL_MS: Readonly<Record<string, number>> = {
   d: 86_400_000,
   w: 604_800_000,
   M: 2_592_000_000,
+  y: 365 * 86_400_000,
 };
 
 /** Vela 周期转落盘标签；未知周期按分钟数或原串兜底。 */
@@ -125,7 +127,7 @@ export function timeframeLabel(timeframe: string): string {
 
 /** 周期标签对应的毫秒数。 */
 function labelMs(label: string): number {
-  const matched = /^(\d+)([smhdwM])$/.exec(label);
+  const matched = /^(\d+)([smhdwMy])$/.exec(label);
   if (matched === null) return 60_000;
   const unit = LABEL_MS[matched[2] ?? ''];
   return unit === undefined ? 60_000 : Number(matched[1]) * unit;

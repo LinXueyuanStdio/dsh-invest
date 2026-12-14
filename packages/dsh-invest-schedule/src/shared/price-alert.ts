@@ -16,11 +16,60 @@ import {
   normalizeAgentSessionIds,
 } from './delivery.ts';
 
-/** 与核心 `MarketWatchTimeframe` 同值的本地词汇；避免 zod schema 依赖核心运行期。 */
+/** 价格预警支持的五档规范周期；输入还接受 Vela 写法，落盘统一成这里的写法。 */
 export const PRICE_ALERT_TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h'] as const;
 
 /** 一个周期。 */
 export type PriceAlertTimeframe = (typeof PRICE_ALERT_TIMEFRAMES)[number];
+
+const PRICE_ALERT_MINUTES: Readonly<Record<string, PriceAlertTimeframe>> = Object.freeze({
+  '1m': '1m',
+  '5m': '5m',
+  '15m': '15m',
+  '30m': '30m',
+  '1h': '1h',
+});
+
+function timeframeOfMinutes(minutes: number): PriceAlertTimeframe | undefined {
+  if (minutes === 1) return '1m';
+  if (minutes === 5) return '5m';
+  if (minutes === 15) return '15m';
+  if (minutes === 30) return '30m';
+  if (minutes === 60) return '1h';
+  return undefined;
+}
+
+/**
+ * 把契约周期写法折成价格预警支持的规范周期。
+ *
+ * 这里**不 value-import 核心**（schedule 包只依赖核心类型），所以按契约的固定
+ * 单位语法收窄：N+单位（`1m` / `5m` / `60m` / `1h`）、Vela 裸分钟（`5` / `60`）、
+ * 单字母 `h`/`H`，以及等价秒数（`60s` → `1m`）。月、日、年、tick 不在预警档位里。
+ */
+export function normalizePriceAlertTimeframe(value: string): PriceAlertTimeframe | undefined {
+  const text = value.trim();
+  if (text === '') return undefined;
+  if (text === 'h' || text === 'H') return '1h';
+  const direct = PRICE_ALERT_MINUTES[text];
+  if (direct !== undefined) return direct;
+  const bare = /^\d+$/.exec(text);
+  if (bare !== null) return timeframeOfMinutes(Number(text));
+  const match = /^(\d+)\s*([sSmhH])$/.exec(text);
+  if (match === null) return undefined;
+  const count = Number(match[1]);
+  if (!Number.isSafeInteger(count) || count <= 0) return undefined;
+  const unit = match[2]!;
+  if (unit === 's' || unit === 'S') {
+    return count % 60 === 0 ? timeframeOfMinutes(count / 60) : undefined;
+  }
+  if (unit === 'm') return timeframeOfMinutes(count);
+  return timeframeOfMinutes(count * 60);
+}
+
+const priceAlertTimeframeSchema = z.preprocess(
+  (value) => (typeof value === 'string' ? normalizePriceAlertTimeframe(value) ?? value : value),
+  z.enum(PRICE_ALERT_TIMEFRAMES),
+);
 
 const instant = z.string().regex(INSTANT_RE, 'expected a canonical millisecond UTC instant');
 
@@ -38,7 +87,7 @@ const venueLabelSchema = z.object({
 export const priceAlertRuleSchema = z.object({
   venue: text(64),
   ticker: text(128),
-  timeframe: z.enum(PRICE_ALERT_TIMEFRAMES),
+  timeframe: priceAlertTimeframeSchema,
   direction: z.enum(['above', 'below']),
   level: z.number().finite().positive(),
   /** 创建时从标的/来源带上的结构化元数据；老记录可缺席。 */
@@ -101,7 +150,7 @@ export const priceHitSchema = z.object({
   price: z.number().finite(),
   level: z.number().finite(),
   direction: z.enum(['above', 'below']),
-  timeframe: z.enum(PRICE_ALERT_TIMEFRAMES),
+  timeframe: priceAlertTimeframeSchema,
   /** 每个目标会话的投递结果；空数组表示只记录命中。 */
   deliveries: z.array(deliveryTargetResultSchema).max(16).optional(),
   /** 旧命中记录的解码字段；新命中只写 deliveries。 */

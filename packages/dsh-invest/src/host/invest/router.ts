@@ -48,7 +48,8 @@ import {
 } from '../../shared/invest/identity.ts';
 import type { TopicSink } from './hub/topics.ts';
 import type { InvestHub } from './hub/index.ts';
-import { velaTimeframe, type Timeframe } from '../../shared/invest/timeframe.ts';
+import { canonicalTimeframe, type Timeframe } from '../../shared/market/time.ts';
+import { velaTimeframe } from '../../shared/invest/timeframe.ts';
 import {
   barPlaneKeyOf,
   barSample,
@@ -165,13 +166,9 @@ function resolveSeriesCandidates(
   target: SeriesTarget,
   timeframe: string,
 ): { ok: true; value: readonly ResolvedSeries[] } | { ok: false; result: DataResult<never> } {
-  const vela = velaTimeframe(timeframe as Timeframe);
-  if (vela === undefined) {
-    return {
-      ok: false,
-      result: fail('bad-args', `周期 ${timeframe} 不是合法的 Vela 周期`),
-    };
-  }
+  const parsed = resolveTimeframe(timeframe);
+  if (parsed === undefined) return { ok: false, result: fail('bad-args', `周期 ${timeframe} 不是合法的周期`) };
+  const { canonical, vela } = parsed;
   const ref = structuredRefOf(target);
   if (ref === undefined) {
     return { ok: false, result: fail('bad-args', 'venue 与 ticker 必填') };
@@ -188,7 +185,7 @@ function resolveSeriesCandidates(
       venue,
       ticker: split.ticker,
       ...(split.market === undefined ? {} : { market: split.market }),
-      timeframe: timeframe as Timeframe,
+      timeframe: canonical,
       vela,
     };
   });
@@ -456,6 +453,19 @@ interface ResolvedSeries {
   readonly vela: string;
 }
 
+interface ResolvedTimeframe {
+  readonly canonical: Timeframe;
+  readonly vela: string;
+}
+
+/** 契约周期输入 → 规范写法 + HostFeed 的 Vela 写法。 */
+function resolveTimeframe(timeframe: string): ResolvedTimeframe | undefined {
+  const canonical = canonicalTimeframe(timeframe);
+  if (canonical === undefined) return undefined;
+  const vela = velaTimeframe(canonical);
+  return vela === undefined ? undefined : { canonical, vela };
+}
+
 /**
  * 一次序列读取的选源。
  *
@@ -469,13 +479,9 @@ function resolveSeriesOf(
   target: SeriesTarget,
   timeframe: string,
 ): { ok: true; value: ResolvedSeries } | { ok: false; result: DataResult<never> } {
-  const vela = velaTimeframe(timeframe as Timeframe);
-  if (vela === undefined) {
-    return {
-      ok: false,
-      result: fail('bad-args', `周期 ${timeframe} 不是合法的 Vela 周期`),
-    };
-  }
+  const parsed = resolveTimeframe(timeframe);
+  if (parsed === undefined) return { ok: false, result: fail('bad-args', `周期 ${timeframe} 不是合法的周期`) };
+  const { canonical, vela } = parsed;
   const ref = structuredRefOf(target);
   if (ref === undefined) {
     return { ok: false, result: fail('bad-args', 'venue 与 ticker 必填') };
@@ -507,7 +513,7 @@ function resolveSeriesOf(
         venue,
         ticker: split.ticker,
         ...(split.market === undefined ? {} : { market: split.market }),
-        timeframe: timeframe as Timeframe,
+        timeframe: canonical,
         vela,
       },
     };
@@ -527,7 +533,7 @@ function resolveSeriesOf(
       venue: resolution.venue,
       ticker: split.ticker,
       ...(market === undefined ? {} : { market }),
-      timeframe: timeframe as Timeframe,
+      timeframe: canonical,
       vela,
     },
   };
@@ -682,8 +688,8 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     });
 
   /** bars 的订阅/粘滞主题：同一标的同一周期共享一个现任，按工作区分开。 */
-  const barsTopicOf = (q: SeriesQuery): string =>
-    ['bars:history', labelOf(q), q.timeframe, options.workspace ?? ''].join('\u0000');
+  const barsTopicOf = (q: SeriesQuery, timeframe: string): string =>
+    ['bars:history', labelOf(q), timeframe, options.workspace ?? ''].join('\u0000');
 
   /** 尝试候选；湖/缓存命中不记账，只有上游尝试才记。失败返回错误给调用方折信封。 */
   const tryBars = async (
@@ -695,7 +701,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   > => {
     const plane = barsSceneOf(barPlaneKeyOf(candidates[0]?.market, candidates[0]?.venue.caps));
     const ordered = orderBarCandidates(candidates, options.selection, {
-      topic: barsTopicOf(q),
+      topic: barsTopicOf(q, candidates[0]?.timeframe ?? q.timeframe),
       plane,
       ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
     });
@@ -724,7 +730,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
             options.selection,
           );
         }
-        noteBarIncumbent(barsTopicOf(q), resolved.venue.id, options.selection);
+        noteBarIncumbent(barsTopicOf(q, resolved.timeframe), resolved.venue.id, options.selection);
         if (index > 0) {
           const from = ordered[0]!.venue.id;
           const code = lastError instanceof FeedError ? lastError.code : 'upstream-error';
@@ -834,7 +840,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       const attempt = await tryBars(candidates, q);
       if (!attempt.ok) return errorOf(attempt.error, labelOf(q));
       const { resolved, result } = attempt;
-      if (q.timeframe === '1m') {
+      if (resolved.timeframe === '1m') {
         try {
           options.watchIntraday?.({
             venue: resolved.venue.id,

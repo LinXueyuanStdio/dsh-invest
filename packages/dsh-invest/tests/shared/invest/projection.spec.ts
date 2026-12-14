@@ -18,6 +18,20 @@ describe('projectVenueInfo', () => {
     expect(info.caps.history?.timeframes).toEqual(['1d', '1w', '1M']);
   });
 
+  it('投影也把 Vela 周期归一为 N+单位', () => {
+    const base = sampleManifest();
+    const vela = sampleManifest({
+      facets: {
+        ...base.facets,
+        history: {
+          ...base.facets.history!,
+          caps: { ...base.facets.history!.caps, timeframes: ['D', '60'] },
+        },
+      },
+    });
+    expect(projectVenueInfo(vela).caps.history?.timeframes).toEqual(['1d', '1h']);
+  });
+
   it('plugin 归属跟着投影走；没给就不出现这个键', () => {
     expect(projectVenueInfo(sampleManifest({ plugin: 'dsh-invest-provider-sse' })).plugin)
       .toBe('dsh-invest-provider-sse');
@@ -31,6 +45,7 @@ describe('supports', () => {
     expect(supports(caps, { kind: 'history', market: 'etf', timeframe: '1d' })).toBe(true);
     expect(supports(caps, { kind: 'history', market: 'etf', timeframe: '1h' })).toBe(false);
     expect(supports(caps, { kind: 'history', market: 'spot', timeframe: '1d' })).toBe(false);
+    expect(supports(caps, { kind: 'history', market: 'etf', timeframe: 'D' })).toBe(true);
   });
   it('catalog 按市场判断，缺 caps 即不支持', () => {
     expect(supports(caps, { kind: 'catalog', market: 'etf' })).toBe(true);
@@ -62,6 +77,7 @@ describe('supports', () => {
     expect(supports(all, { kind: 'snapshot', market: 'spot' })).toBe(true);
     expect(supports(all, { kind: 'snapshot', market: 'etf' })).toBe(false);
     expect(supports(all, { kind: 'stream', market: 'spot', channel: 'bars', timeframe: '1m' })).toBe(true);
+    expect(supports(all, { kind: 'stream', market: 'spot', channel: 'bars', timeframe: '1' })).toBe(true);
     expect(supports(all, { kind: 'stream', market: 'spot', channel: 'bars', timeframe: '1d' })).toBe(false);
     expect(supports(all, { kind: 'stream', market: 'spot', channel: 'trades' })).toBe(false);
     expect(supports(all, { kind: 'lake', market: 'spot', dataKind: 'trade' })).toBe(true);

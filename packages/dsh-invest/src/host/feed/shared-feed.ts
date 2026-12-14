@@ -275,7 +275,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
 
     const targetMs = durationOf(query.timeframe);
     if (targetMs === undefined) return undefined;
-    const calendar = query.timeframe === 'D' || query.timeframe === 'W' || query.timeframe === 'M';
+    const calendar = query.timeframe === 'D' || query.timeframe === 'W' || query.timeframe === 'M' || query.timeframe === 'Y';
     // 有交易时段的市场只做日历聚合（见函数注释）。
     if (!calendar && venue?.clock !== undefined) return undefined;
     const candidates = new Set([...AGGREGATION_TIMEFRAMES, ...venue.timeframes]);

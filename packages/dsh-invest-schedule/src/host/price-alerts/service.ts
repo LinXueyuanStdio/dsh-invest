@@ -295,11 +295,12 @@ export class PriceAlertService {
     if (!parsed.success) return invalidOf(parsed.error);
     const problem = this.validate(parsed.data);
     if (problem !== undefined) return problem;
+    const normalized: PriceAlertRecord = { ...merged, ...parsed.data };
     let next: PriceAlertRecord;
     try {
       next = await this.alerts.update(id, (stored) => {
         if (expectedUpdatedAt !== undefined && stored.updatedAt !== expectedUpdatedAt) throw new ConflictError();
-        return { ...merged, updatedAt: nextUpdatedAt(stored.updatedAt, this.now()) };
+        return { ...normalized, updatedAt: nextUpdatedAt(stored.updatedAt, this.now()) };
       });
     } catch (error) {
       if (error instanceof ConflictError) {
