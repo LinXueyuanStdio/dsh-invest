@@ -1,8 +1,9 @@
 /**
  * dsh-invest-provider-cnindex 的 host 单入口构建。
  *
- * 本包没有浏览器半；产物只有 `lib/index.js`。`xlsx` 保持 external（声明在
- * dependencies），避免把解析器打进来。
+ * 本包没有浏览器半；产物只有 `lib/index.js`。`xlsx` 只在 devDependencies 里,
+ * 构建时打进产物 —— 它用 URL 发布(SheetJS CDN),pnpm 11 会拒绝 registry 包
+ * 里的 URL 子依赖,所以运行期清单里不能有它。
  */
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
@@ -21,7 +22,7 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest', 'xlsx'],
+  external: ['dsh-invest'],
   charset: 'utf8',
 });
 
@@ -44,7 +45,7 @@ for (const marker of [
 ]) {
   if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有「${marker}」`);
 }
-if (!indexJs.includes('xlsx')) problems.push('lib/index.js 里没有 xlsx（解析器没接上）');
+if (!indexJs.includes('xlsx')) problems.push('lib/index.js 里没有 xlsx 标记（解析器没打进产物）');
 
 if (problems.length > 0) {
   console.warn(`${pkg.name}: 产物自检失败:`);
@@ -52,5 +53,5 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   const size = `${Math.round(Buffer.byteLength(indexJs) / 1024)}KB`;
-  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;运行期只依赖宿主的注册面 + xlsx。`);
+  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;xlsx 已打进产物,运行期只依赖宿主的注册面。`);
 }

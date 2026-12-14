@@ -1,5 +1,5 @@
 /**
- * 包清单与打包内容验证（host-only，带一个运行期依赖 xlsx）。
+ * 包清单与打包内容验证（host-only，xlsx 已打进 lib/index.js）。
  */
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -25,8 +25,7 @@ check(pkg.exports?.['./locale/*.json'] === './locale/*.json', 'exports["./locale
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-provider-pbc'), 'cordis.patch.yml 里的 insert 用完整包名');
 check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
-check(pkg.dependencies?.['xlsx'] === 'https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz', `xlsx 锁到 CDN 0.20.3(${pkg.dependencies?.['xlsx']})`);
-check(Object.keys(pkg.dependencies ?? {}).length === 1, '运行期依赖只有 xlsx');
+check(Object.keys(pkg.dependencies ?? {}).length === 0, '没有运行期依赖（xlsx 已打进 lib/index.js）');
 check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);
 
 console.log('打包内容:');

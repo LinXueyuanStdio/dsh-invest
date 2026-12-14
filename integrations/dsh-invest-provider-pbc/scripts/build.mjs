@@ -2,7 +2,8 @@
  * dsh-invest-provider-pbc 的 host 单入口构建。
  *
  * 本包没有浏览器半：产物只有 `lib/index.js`，由宿主进程加载。
- * `xlsx` 保持 external（声明在 dependencies），避免把解析器打进来。
+ * `xlsx` 只在 devDependencies 里，构建时打进产物 —— 它用 URL 发布(SheetJS CDN)，
+ * pnpm 11 会拒绝 registry 包里的 URL 子依赖，所以运行期清单里不能有它。
  * 自检拦的都是「esbuild 会通过、装进宿主才炸/静默失效」的错误。
  */
 import { build } from 'esbuild';
@@ -34,7 +35,7 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest', 'xlsx'],
+  external: ['dsh-invest'],
   charset: 'utf8',
 });
 
@@ -70,5 +71,5 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   const size = `${Math.round(Buffer.byteLength(indexJs) / 1024)}KB`;
-  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;运行期只依赖宿主的注册面 + xlsx。`);
+  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;xlsx 已打进产物,运行期只依赖宿主的注册面。`);
 }

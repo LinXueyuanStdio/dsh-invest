@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3 - 2026-12-14
+
+- **xlsx 改为打进 `lib/index.js`**：SheetJS 0.20.3 从运行期依赖移到 devDependencies，
+  发布清单里不再有 URL 子依赖 —— pnpm 11 默认会拒绝它（`ERR_PNPM_EXOTIC_SUBDEP`），
+  导致本包随 workbench 从 registry 安装时失败。
+
 ## 0.1.0 - 2026-12-05
 
 - 首个版本：`sws:industry-history`。

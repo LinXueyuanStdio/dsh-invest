@@ -39,4 +39,4 @@ J-Quants 两次请求之间至少 12.5 秒（免费档 5 次/分钟），一页�
 
 ## 许可
 
-本包 MIT；运行期依赖 SheetJS（Apache-2.0）。上游数据由东京证券交易所公开发布，见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
+本包 MIT；SheetJS（Apache-2.0）构建时打进 `lib/index.js`，发布清单没有运行期依赖。上游数据由东京证券交易所公开发布，见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。

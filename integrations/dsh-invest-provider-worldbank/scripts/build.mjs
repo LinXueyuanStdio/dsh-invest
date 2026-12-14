@@ -31,7 +31,7 @@ await build({
   sourcemap: true,
   // schemastery 也在外部：它是 Config 的运行时依赖，打进来会得到与宿主不同版本的一份。
   // `dsh-invest/identity` 是唯一允许的运行期值导入（marketKey 等纯函数）。
-  external: ['dsh-invest', 'dsh-invest/identity', '@deepseek-ai/*', 'xlsx'],
+  external: ['dsh-invest', 'dsh-invest/identity', '@deepseek-ai/*'],
   charset: 'utf8',
 });
 
@@ -68,5 +68,5 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   const size = `${Math.round(Buffer.byteLength(indexJs) / 1024)}KB`;
-  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;运行期只依赖宿主的注册面 + xlsx(外部)。`);
+  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;xlsx 已打进产物,运行期只依赖宿主的注册面。`);
 }
