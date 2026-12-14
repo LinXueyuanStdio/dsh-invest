@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { timeframeOfVela, velaTimeframe } from '../../../src/shared/invest/timeframe.ts';
+import { timeframeOfVela, velaTimeframe, velaTimeframeMs } from '../../../src/shared/invest/timeframe.ts';
+import { canonicalTimeframe } from '../../../src/shared/market/time.ts';
 
 describe('velaTimeframe', () => {
   it('分钟用数字，日/周/月用大写字母', () => {
@@ -8,15 +9,16 @@ describe('velaTimeframe', () => {
     expect(velaTimeframe('1d')).toBe('D');
     expect(velaTimeframe('1w')).toBe('W');
     expect(velaTimeframe('1M')).toBe('M');
+    expect(velaTimeframe('1y')).toBe('Y');
+    expect(velaTimeframe('2y')).toBe('2Y');
   });
-  it('Vela 认得秒、tick 与任意分钟；不认季/年', () => {
+  it('Vela 认得秒、tick 与任意分钟；年用 Y；季仍不是契约单位', () => {
     expect(velaTimeframe('1s')).toBe('1s');
     expect(velaTimeframe('90m')).toBe('90');
     expect(velaTimeframe('3m')).toBe('3');
     expect(velaTimeframe('tick')).toBe('1t');
     expect(velaTimeframe('5t')).toBe('5t');
     expect(velaTimeframe('1q')).toBeUndefined();
-    expect(velaTimeframe('1y')).toBeUndefined();
   });
 });
 
@@ -44,9 +46,22 @@ describe('timeframeOfVela', () => {
     expect(timeframeOfVela('2D')).toBe('2d');
     expect(timeframeOfVela('12M')).toBe('12M');
     expect(timeframeOfVela('5t')).toBe('5t');
+    expect(timeframeOfVela('Y')).toBe('1y');
+    expect(timeframeOfVela('1Y')).toBe('1y');
+    // Vela 把年折成分钟数 525600；这是年，不是 365 天这个巧合。
+    expect(timeframeOfVela('525600')).toBe('1y');
+    expect(timeframeOfVela('1051200')).toBe('2y');
+    expect(velaTimeframeMs('Y')).toBe(365 * 86_400_000);
+    expect(velaTimeframeMs('2Y')).toBe(2 * 365 * 86_400_000);
   });
-  it('大小写敏感：D 与 d 不是一回事', () => {
+  it('Vela 的单字母大小写都接受；契约的 1m 与 1M 仍然不同', () => {
     expect(timeframeOfVela('D')).toBe('1d');
-    expect(timeframeOfVela('d')).toBeUndefined();
+    expect(timeframeOfVela('d')).toBe('1d');
+    expect(timeframeOfVela('M')).toBe('1M');
+    expect(timeframeOfVela('m')).toBe('1M');
+    expect(timeframeOfVela('S')).toBe('1s');
+    expect(timeframeOfVela('H')).toBe('1h');
+    expect(canonicalTimeframe('1m')).toBe('1m');
+    expect(canonicalTimeframe('1M')).toBe('1M');
   });
 });

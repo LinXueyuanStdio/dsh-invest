@@ -87,7 +87,7 @@ it('fires market.watch only on the bar that crosses the level', () => {
     ev(2, 'trigger/armed', { triggerId: 'trg_1' }),
   ]).values()];
   const previous = new Map<string, number>();
-  const bar = (close: number, time: number) => ({ venue: 'binance', instrument: 'BTCUSDT', timeframe: '1', close, toTime: time });
+  const bar = (close: number, time: number) => ({ venue: 'binance', instrument: 'BTCUSDT', timeframe: '1m', close, toTime: time });
   expect(marketWatchFires(states, [bar(99, 60_000)], previous)).toEqual([]);
   const fires = marketWatchFires(states, [bar(101, 120_000)], previous);
   expect(fires).toHaveLength(1);
@@ -105,7 +105,7 @@ it('market.watch 的筛选周期与 bar 周期按同一个契约比较', () => {
     ev(2, 'trigger/armed', { triggerId: 'trg_1' }),
   ]).values()];
   const previous = new Map<string, number>();
-  const bar = (close: number, time: number) => ({ venue: 'binance', instrument: 'BTCUSDT', timeframe: '60', close, toTime: time });
+  const bar = (close: number, time: number) => ({ venue: 'binance', instrument: 'BTCUSDT', timeframe: '1h', close, toTime: time });
   expect(marketWatchFires(states, [bar(99, 60_000)], previous)).toEqual([]);
   expect(marketWatchFires(states, [bar(101, 120_000)], previous)).toHaveLength(1);
 });

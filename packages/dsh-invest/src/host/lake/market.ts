@@ -18,6 +18,7 @@ import {
   type Timeframe,
 } from './types.ts';
 import type { MarketCalendar, MarketDriver, MarketSession } from './venues/types.ts';
+import type { TimeframeInput } from '../../shared/market/time.ts';
 
 /** 一个市场（注册边界补齐后，字段全必填）。 */
 export interface Market {
@@ -38,7 +39,7 @@ export interface MarketInput {
   readonly marketType: string;
   readonly kinds: readonly DataKind[];
   readonly label?: string;
-  readonly timeframes?: readonly Timeframe[];
+  readonly timeframes?: readonly TimeframeInput[];
   /** 交易日历；必填，24x7 市场也要显式给。 */
   readonly calendar: MarketCalendar;
   readonly volumeOf?: (symbol: string) => Promise<number | undefined>;

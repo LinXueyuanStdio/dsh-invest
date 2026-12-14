@@ -19,7 +19,7 @@ import { PersistenceError, type ExecutorSessionPersistence } from 'dsh-invest-ex
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { randomUUID } from 'node:crypto';
 import { describeError } from '../../shared/errors.ts';
-import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
+import { canonicalTimeframe } from '../../shared/market/time.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import {
   decideFire, foldTriggers, marketWatchFires, normalizePineParams,
@@ -431,9 +431,10 @@ export function createExecutorSessionHost(
         if (existing === undefined && scripts.size >= SESSION_SCRIPT_MAX_COUNT) {
           throw new ComposeError('too-many-scripts', `最多 ${String(SESSION_SCRIPT_MAX_COUNT)} 段脚本`);
         }
-        const timeframe = input.timeframe ?? existing?.timeframe ?? DEFAULT_SESSION_SCRIPT_TIMEFRAME;
-        if (timeframeOfVela(timeframe) === undefined) {
-          throw new ComposeError('bad-timeframe', 'timeframe 不是合法的 Vela 周期');
+        const rawTimeframe = input.timeframe ?? existing?.timeframe ?? DEFAULT_SESSION_SCRIPT_TIMEFRAME;
+        const timeframe = canonicalTimeframe(rawTimeframe);
+        if (timeframe === undefined) {
+          throw new ComposeError('bad-timeframe', 'timeframe 不是合法的契约周期');
         }
         const plot = input.plot ?? existing?.plot ?? DEFAULT_SESSION_SCRIPT_PLOT;
         const title = input.title ?? existing?.title;
@@ -524,6 +525,16 @@ export function createExecutorSessionHost(
           const normalized = normalizePineParams(input.params, script);
           if (!normalized.ok) throw new ComposeError(normalized.code, normalized.message);
           params = { ...normalized.params };
+        } else if (input.kind === 'market.watch') {
+          const rawTimeframe = input.params['timeframe'];
+          if (rawTimeframe !== undefined) {
+            if (typeof rawTimeframe !== 'string' || rawTimeframe === '') {
+              throw new ComposeError('bad-args', 'market.watch timeframe must be a non-empty string');
+            }
+            const timeframe = canonicalTimeframe(rawTimeframe);
+            if (timeframe === undefined) throw new ComposeError('bad-timeframe', `timeframe 不是合法的契约周期:${rawTimeframe}`);
+            params = { ...input.params, timeframe };
+          }
         }
         await append({
           v: 2, type: 'trigger/defined',

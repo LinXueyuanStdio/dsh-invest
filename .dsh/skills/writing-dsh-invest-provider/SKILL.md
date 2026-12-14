@@ -74,7 +74,7 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin packag
 3. **值导入的边界**：host 半只有 `dsh-invest/identity` 与 `dsh-invest/testing` 可以值导入，
    其余一律 `import type`；`dsh-invest/client` 是浏览器半的**运行期外部模块**（`PageHeader`
    这类组件可值导入，但构建里必须标 external，不能把核心打两份）。
-4. **manifest 是契约，caps 是数据**：周期用契约写法（`1h` 不是 `60m`，且没有固定允许清单：provider 在 caps 里声明自己能供哪些）、`pageSize` 是上游
+4. **manifest 是契约，caps 是数据**：周期字段同时接受契约 N+单位（`1h` / `1y`）与 Vela 写法（`60` / `Y`），注册时统一成 N+单位；没有固定允许清单，provider 在 caps 里声明自己能供哪些、`pageSize` 是上游
    真实上限、`adjust` / `sections` / `channels` / `markets` / `methods` 不撒谎。
    caps 是**注册期**数据，不能读设置；`quote.caps.batch` 是上游单次真实上限。
 5. **数据面五条**：每页是紧邻 `to` 的那一页（取尾不取头）；**空页是合法页，不是错误**；

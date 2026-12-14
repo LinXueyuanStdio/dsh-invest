@@ -76,21 +76,21 @@ describe('writeSignalScript', () => {
   it('脚本与配置一起落盘，脚本补一个结尾换行', async () => {
     const written = await writeSignalScript(store, strategy, {
       script: 'plot(close, title="signal")',
-      timeframe: '5',
+      timeframe: '5m',
       plot: 'my-signal',
     });
     expect(written.script.endsWith('\n')).toBe(true);
-    expect(written.config).toEqual({ timeframe: '5', plot: 'my-signal' });
-    expect(await store.readText(signalConfigPath(strategy))).toContain('"timeframe": "5"');
+    expect(written.config).toEqual({ timeframe: '5m', plot: 'my-signal' });
+    expect(await store.readText(signalConfigPath(strategy))).toContain('"timeframe": "5m"');
     const readBack = await readSignalScript(store, strategy);
-    expect(readBack?.config).toEqual({ timeframe: '5', plot: 'my-signal' });
+    expect(readBack?.config).toEqual({ timeframe: '5m', plot: 'my-signal' });
   });
 
   it('拒绝空脚本、超长脚本与非法周期', async () => {
     await expect(writeSignalScript(store, strategy, { script: '   ' })).rejects.toThrow('empty');
     await expect(writeSignalScript(store, strategy, { script: 'x'.repeat(MAX_SIGNAL_SCRIPT_CHARS + 1) }))
       .rejects.toThrow('too long');
-    await expect(writeSignalScript(store, strategy, { script: 'plot(close)', timeframe: '1m' }))
+    await expect(writeSignalScript(store, strategy, { script: 'plot(close)', timeframe: '1q' }))
       .rejects.toThrow('timeframe');
     await expect(writeSignalScript(store, strategy, { script: 'plot(close)', plot: '' }))
       .rejects.toThrow('plot');
@@ -116,9 +116,10 @@ describe('removeSignalScript', () => {
 });
 
 describe('parseSignalConfig', () => {
-  it('只认合法周期与短标题', () => {
-    expect(parseSignalConfig({ timeframe: '60', plot: 'a' })).toEqual({ timeframe: '60', plot: 'a' });
-    expect(parseSignalConfig({ timeframe: '01', plot: 'x'.repeat(65) }))
+  it('接受契约周期并把 Vela 别名归一到契约写法；短标题降级', () => {
+    expect(parseSignalConfig({ timeframe: '1h', plot: 'a' })).toEqual({ timeframe: '1h', plot: 'a' });
+    expect(parseSignalConfig({ timeframe: '60', plot: 'a' })).toEqual({ timeframe: '1h', plot: 'a' });
+    expect(parseSignalConfig({ timeframe: '1q', plot: 'x'.repeat(65) }))
       .toEqual({ timeframe: DEFAULT_SIGNAL_TIMEFRAME, plot: DEFAULT_SIGNAL_PLOT });
     expect(parseSignalConfig(null)).toEqual({ timeframe: DEFAULT_SIGNAL_TIMEFRAME, plot: DEFAULT_SIGNAL_PLOT });
   });
@@ -152,7 +153,7 @@ describe('signalTransitions', () => {
       executorSessionId: 'r1',
       strategyId: 's1',
       instrument: { venue: 'binance', ticker: 'BTC/USDT' },
-      timeframe: '1',
+      timeframe: '1m',
       plot: 'signal',
       bars,
       values: [0, 1, 1, -1, 0],
@@ -167,7 +168,7 @@ describe('signalTransitions', () => {
 
   it('null 保持上一状态，不产生假平仓', () => {
     const signals = signalTransitions({
-      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1', plot: 'signal',
+      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1m', plot: 'signal',
       bars, values: [1, null, null, 1, -1],
     });
     expect(signals).toHaveLength(2);
@@ -176,7 +177,7 @@ describe('signalTransitions', () => {
 
   it('after / through 限定窗口，但状态仍从整个序列推出来', () => {
     const signals = signalTransitions({
-      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1', plot: 'signal',
+      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1m', plot: 'signal',
       bars, values: [1, 1, -1, 0, 1], after: 2000, through: 4000,
     });
     expect(signals.map((signal) => signal.at)).toEqual([3000, 4000]);
@@ -184,7 +185,7 @@ describe('signalTransitions', () => {
 
   it('值从头到尾不变时只在第一根报一次「转为多」', () => {
     const signals = signalTransitions({
-      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1', plot: 'signal',
+      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1m', plot: 'signal',
       bars, values: [1, 1, 1, 1, 1],
     });
     expect(signals.map((signal) => signal.at)).toEqual([1000]);
@@ -192,7 +193,7 @@ describe('signalTransitions', () => {
 
   it('数组比 bars 短时只算到短的那一头', () => {
     const signals = signalTransitions({
-      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1', plot: 'signal',
+      strategyId: 's1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, timeframe: '1m', plot: 'signal',
       bars, values: [0, 1],
     });
     expect(signals).toHaveLength(1);

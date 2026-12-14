@@ -22,14 +22,15 @@ import { instrumentKeyOf, instrumentLabelOf } from '../../shared/trading/index.t
 import type { IndicatorBar, IndicatorOutput, IndicatorPlot } from '../../shared/indicator/engine.ts';
 import type { Signal, Strategy } from '../../shared/trading/index.ts';
 import type { FileStore } from './file-store.ts';
+import { canonicalTimeframe } from '../../shared/market/time.ts';
 import { strategyDirectory } from './strategy-document.ts';
 
 /** 信号脚本文件名。 */
 export const SIGNAL_SCRIPT_FILE = 'signal.pine';
 /** 信号脚本的配置文件名。 */
 export const SIGNAL_CONFIG_FILE = 'signal.json';
-/** 缺省周期:与价格轮询一致(1 分钟)。 */
-export const DEFAULT_SIGNAL_TIMEFRAME = '1';
+/** 缺省周期:与价格轮询一致(1 分钟)；契约写法。 */
+export const DEFAULT_SIGNAL_TIMEFRAME = '1m';
 /** 缺省取哪条指标线。 */
 export const DEFAULT_SIGNAL_PLOT = 'signal';
 /** 脚本长度上限(字符)。超过它的多半是贴错了文件。 */
@@ -39,7 +40,7 @@ const MAX_TRANSITIONS = 50;
 
 /** 信号脚本的配置(与脚本同目录的 `signal.json`)。 */
 export interface SignalScriptConfig {
-  /** Vela 周期写法(`'1'` = 1 分钟)。 */
+  /** 契约周期写法（N+单位，如 `'1m'` / `'1h'` / `'1y'`）。 */
   readonly timeframe: string;
   /** 读哪条 `plot` 的标题。 */
   readonly plot: string;
@@ -58,9 +59,6 @@ export interface WriteSignalScriptInput {
   readonly timeframe?: string;
   readonly plot?: string;
 }
-
-/** 周期:分钟数(不带前导零)或 `D/W/M`。 */
-const TIMEFRAME_PATTERN = /^(?:[1-9][0-9]{0,4}|[DWM])$/;
 
 /** 策略目录下的信号脚本路径。 */
 export function signalScriptPath(strategy: Strategy): string {
@@ -125,8 +123,8 @@ export function parseSignalConfig(raw: unknown): SignalScriptConfig {
   const record = typeof raw === 'object' && raw !== null && !Array.isArray(raw)
     ? raw as Record<string, unknown>
     : {};
-  const timeframe = typeof record['timeframe'] === 'string' && TIMEFRAME_PATTERN.test(record['timeframe'].trim())
-    ? record['timeframe'].trim()
+  const timeframe = typeof record['timeframe'] === 'string'
+    ? canonicalTimeframe(record['timeframe']) ?? DEFAULT_SIGNAL_TIMEFRAME
     : DEFAULT_SIGNAL_TIMEFRAME;
   const plot = typeof record['plot'] === 'string'
     && record['plot'].trim() !== ''
@@ -199,9 +197,9 @@ export async function writeSignalScript(
   if (script.length > MAX_SIGNAL_SCRIPT_CHARS) {
     throw new Error(`signal script is too long (${script.length} > ${MAX_SIGNAL_SCRIPT_CHARS})`);
   }
-  const timeframe = input.timeframe?.trim() ?? DEFAULT_SIGNAL_TIMEFRAME;
-  if (!TIMEFRAME_PATTERN.test(timeframe)) {
-    throw new Error(`signal timeframe is invalid: ${input.timeframe ?? ''}(用 1/5/60/D/W/M 这类 Vela 周期)`);
+  const timeframe = canonicalTimeframe(input.timeframe?.trim() ?? DEFAULT_SIGNAL_TIMEFRAME);
+  if (timeframe === undefined) {
+    throw new Error(`signal timeframe is invalid: ${input.timeframe ?? ''}(用 1m / 5m / 1h / 1d / 1w / 1M / 1y 这类契约周期)`);
   }
   const plot = input.plot?.trim() ?? DEFAULT_SIGNAL_PLOT;
   if (plot === '' || plot.length > 64) throw new Error('signal plot is invalid');

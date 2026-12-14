@@ -20,7 +20,7 @@ import type { VenueCaps } from './invest/projection.ts';
  * 折成 `not-covered`。插件 provider 不走这张表，按自己的 caps 声明任意周期。
  * 客户端也用这份表回答 `info().supportedTimeframes`。
  */
-export const GENERIC_TIMEFRAMES = ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'] as const;
+export const GENERIC_TIMEFRAMES = ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M', 'Y'] as const;
 
 /**
  * wire 上的能力投影。

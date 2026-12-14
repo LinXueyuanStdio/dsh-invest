@@ -102,8 +102,8 @@ it('subscribes every declared instrument once and lists them through seriesOf', 
     { venue: 'binance', ticker: 'ETHUSDT', timeframe: '1' },
   ]);
   expect(market.seriesOf('exs_1')).toEqual([
-    { venue: 'binance', instrument: 'BTC/USDT', timeframe: '1' },
-    { venue: 'binance', instrument: 'ETH/USDT', timeframe: '1' },
+    { venue: 'binance', instrument: 'BTC/USDT', timeframe: '1m' },
+    { venue: 'binance', instrument: 'ETH/USDT', timeframe: '1m' },
   ]);
   expect(market.seriesOf('exs_other')).toEqual([]);
   market.dispose();
@@ -126,8 +126,8 @@ it('uses structured header instruments without parsing ids', () => {
     { venue: 'binance', ticker: 'ETHUSDT', market: 'linear-usdt', timeframe: '1' },
   ]);
   expect(market.seriesOf('exs_prefix')).toEqual([
-    { venue: 'binance', instrument: 'BTCUSDT', timeframe: '1' },
-    { venue: 'binance', instrument: 'ETHUSDT', timeframe: '1', market: 'linear-usdt' },
+    { venue: 'binance', instrument: 'BTCUSDT', timeframe: '1m' },
+    { venue: 'binance', instrument: 'ETHUSDT', timeframe: '1m', market: 'linear-usdt' },
   ]);
   market.dispose();
 });
@@ -150,7 +150,7 @@ it('hands closed or newer bars to the shared recorder', () => {
   expect(calls).toHaveLength(1);
   sub.emit({ ...bar(2, 102), closed: true });
   expect(calls).toHaveLength(2);
-  expect(calls[1]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' });
+  expect(calls[1]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m' });
   market.dispose();
 });
 
@@ -168,7 +168,7 @@ it('skips empty instruments and unknown sessions stay unsubscribed', () => {
   }]));
 
   expect(subscriptions.map((entry) => entry.query)).toEqual([
-    { venue: 'binance', ticker: 'BTCUSDT', timeframe: '5m' },
+    { venue: 'binance', ticker: 'BTCUSDT', timeframe: '5' },
   ]);
   expect(market.seriesOf('exs_1')).toEqual([
     { venue: 'binance', instrument: 'BTC/USDT', timeframe: '5m' },
@@ -194,11 +194,11 @@ it('skips the priming batch, then forwards new bars to host.onBar with the sessi
   expect(calls).toEqual([
     {
       id: 'exs_1',
-      bar: { venue: 'binance', instrument: 'BTC/USDT', timeframe: '1', time: 3, open: 1, high: 102, low: 1, close: 102 },
+      bar: { venue: 'binance', instrument: 'BTC/USDT', timeframe: '1m', time: 3, open: 1, high: 102, low: 1, close: 102 },
     },
     {
       id: 'exs_1',
-      bar: { venue: 'binance', instrument: 'BTC/USDT', timeframe: '1', time: 4, open: 1, high: 103, low: 1, close: 103, volume: 9 },
+      bar: { venue: 'binance', instrument: 'BTC/USDT', timeframe: '1m', time: 4, open: 1, high: 103, low: 1, close: 103, volume: 9 },
     },
   ]);
   market.dispose();
@@ -253,7 +253,7 @@ it('warns once for a failing subscription and keeps the other instruments', () =
 
   expect(subscriptions.map((entry) => entry.query.ticker)).toEqual(['BTCUSDT']);
   expect(warnings).toHaveLength(1);
-  expect(warnings[0]).toContain('binance|ETHUSDT|1');
+  expect(warnings[0]).toContain('binance|ETHUSDT|1m');
   // 订阅失败不影响会话的 series 声明：账户确实点了这个标的。
   expect(market.seriesOf('exs_1').map((entry) => entry.instrument)).toEqual(['BTC/USDT', 'ETH/USDT']);
   market.dispose();
@@ -278,14 +278,14 @@ it('writes watch-opened on attach and watch-closed on detach', async () => {
   market.attach(handleOf('exs_1'));
   await flush();
   expect(events.map(({ event }) => [event.type, event.data])).toEqual([
-    ['market/watch-opened', { watchId: 'binance|BTCUSDT|1', mode: 'push' }],
-    ['market/watch-opened', { watchId: 'binance|ETHUSDT|1', mode: 'push' }],
+    ['market/watch-opened', { watchId: 'binance|BTCUSDT|1m', mode: 'push' }],
+    ['market/watch-opened', { watchId: 'binance|ETHUSDT|1m', mode: 'push' }],
   ]);
   market.detach('exs_1');
   await flush();
   expect(events.slice(2).map(({ event }) => [event.type, (event.data as { watchId: string }).watchId])).toEqual([
-    ['market/watch-closed', 'binance|BTCUSDT|1'],
-    ['market/watch-closed', 'binance|ETHUSDT|1'],
+    ['market/watch-closed', 'binance|BTCUSDT|1m'],
+    ['market/watch-closed', 'binance|ETHUSDT|1m'],
   ]);
 });
 
@@ -348,5 +348,5 @@ it('reports how many historical bars were truncated while seeding', async () => 
   subscriptions[0]!.emit(bar(180_000, 3));
   await flush();
   const truncated = events.find(({ event }) => event.type === 'market/watch-truncated');
-  expect(truncated?.event.data).toEqual({ watchId: 'binance|BTCUSDT|1', skipped: 2 });
+  expect(truncated?.event.data).toEqual({ watchId: 'binance|BTCUSDT|1m', skipped: 2 });
 });

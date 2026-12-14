@@ -47,9 +47,12 @@ describe('validateManifest', () => {
   it('caps.markets 必须是 markets 的子集', () => {
     expect(codeOf(() => validateManifest(withHistoryCaps({ markets: ['spot'] })))).toBe('capability-conflict');
   });
-  it('history 周期必须非空且都能翻成 Vela', () => {
+  it('history 周期必须非空且都能归一为契约写法', () => {
     expect(codeOf(() => validateManifest(withHistoryCaps({ timeframes: [] })))).toBe('capability-conflict');
     expect(codeOf(() => validateManifest(withHistoryCaps({ timeframes: ['1q'] as never })))).toBe('capability-conflict');
+    // 契约是 Vela 的超集：1h 与 60 都收，注册后统一成 N+单位。
+    expect(validateManifest(withHistoryCaps({ timeframes: ['60', 'D'] })).manifest.facets.history!.caps.timeframes)
+      .toEqual(['1h', '1d']);
   });
   it('caps.planes：键必须是声明的市场，值必须是平面键', () => {
     expect(() => validateManifest(withHistoryCaps({ planes: { etf: 'etf:cn' } }))).not.toThrow();
@@ -409,7 +412,7 @@ describe('validateManifest', () => {
     });
     expect(codeOf(() => validateManifest(badKey))).toBe('capability-conflict');
 
-    // V4：unwatch 是协议事实，不能缺；周期要能翻成 Vela；markets 必须是声明市场的子集。
+    // V4：unwatch 是协议事实，不能缺；周期要能归一为契约写法；markets 必须是声明市场的子集。
     const noUnwatch = sampleManifest({
       facets: { ...base.facets, stream: { caps: { channels: ['bars'], connKey: probe }, connect } as never },
     });
@@ -418,6 +421,10 @@ describe('validateManifest', () => {
       facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, timeframes: ['1q'], connKey: probe }, connect } as never },
     });
     expect(codeOf(() => validateManifest(badTimeframe))).toBe('capability-conflict');
+    const velaTimeframe = sampleManifest({
+      facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, timeframes: ['60', 'D'], connKey: probe }, connect } },
+    });
+    expect(validateManifest(velaTimeframe).manifest.facets.stream!.caps.timeframes).toEqual(['1h', '1d']);
     const badMarket = sampleManifest({
       facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, markets: ['spot'], connKey: probe }, connect } as never },
     });

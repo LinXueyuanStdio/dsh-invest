@@ -11,6 +11,7 @@
  */
 
 import { contractIdentity, contractOf } from '../../../shared/invest/contract.ts';
+import { canonicalTimeframe } from '../../../shared/market/time.ts';
 import {
   MARKET_FAMILIES,
   type ContractSpec,
@@ -110,7 +111,9 @@ export function normalizeMarketKey(
   const row = raw as Record<string, unknown>;
   const venue = text(row['venue'], 'venue');
   const symbol = text(row['symbol'], 'symbol');
-  const timeframe = text(row['timeframe'], 'timeframe');
+  const rawTimeframe = text(row['timeframe'], 'timeframe');
+  const timeframe = canonicalTimeframe(rawTimeframe);
+  if (timeframe === undefined) badArgs(`timeframe 不是合法的契约周期:${rawTimeframe}`);
   const familyValue = row['family'];
   let family: MarketFamily;
   if (familyValue === undefined) {

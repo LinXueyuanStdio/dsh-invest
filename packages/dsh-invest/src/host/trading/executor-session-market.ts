@@ -19,6 +19,8 @@ import type { FeedBar } from '../feed/index.ts';
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { tickerOf } from '../feed/live.ts';
 import { timeframeMsOf } from '../../shared/timeframe.ts';
+import { canonicalTimeframe } from '../../shared/market/time.ts';
+import { velaTimeframe } from '../../shared/invest/timeframe.ts';
 
 export interface ExecutorSessionMarketOptions {
   /** 共享的实时源（与浏览器推送、盯盘共用一条上游）。 */
@@ -27,7 +29,7 @@ export interface ExecutorSessionMarketOptions {
   host: { onBar(executorSessionId: string, bar: InboundBar): boolean };
   /** 把 watch 事实写进会话日志；缺席 = 只喂 loop，不落 watch 事件。 */
   journal?(executorSessionId: string, event: PendingExecutorEvent): Promise<void> | undefined;
-  /** 订阅的周期；缺省 1 分钟（与 clock 默认的 60s 对齐）。 */
+  /** 订阅的周期（契约写法）；缺省 1m（与 clock 默认的 60s 对齐）。 */
   readonly timeframe?: string;
   /** 把收盘 K 线写进行情缓存；与盯盘共用同一条节流写路径。 */
   readonly persistBars?: (query: { readonly venue: string; readonly ticker: string; readonly timeframe: string; readonly market?: string }, bars: readonly FeedBar[]) => void;
@@ -112,7 +114,7 @@ function seriesOfAccounts(
 export function createExecutorSessionMarket(
   options: ExecutorSessionMarketOptions,
 ): ExecutorSessionMarket {
-  const timeframe = options.timeframe ?? '1';
+  const timeframe = canonicalTimeframe(options.timeframe ?? '1m') ?? '1m';
   const warn = options.warn ?? (() => {});
   const sessions = new Map<string, Attached>();
   const subscriptions = new Map<string, Subscription>();
@@ -223,12 +225,17 @@ export function createExecutorSessionMarket(
       const ticker = tickerOf(series.instrument);
       if (ticker === '') return false;
       let live: LiveSubscription;
+      const liveTimeframe = velaTimeframe(series.timeframe);
+      if (liveTimeframe === undefined) {
+        warnOnce(key, `订阅行情失败(${key})：不支持的周期 ${series.timeframe}`);
+        return false;
+      }
       try {
         live = options.live().subscribe(
           {
             venue: series.venue,
             ticker,
-            timeframe: series.timeframe,
+            timeframe: liveTimeframe,
             ...(series.market === undefined ? {} : { market: series.market }),
           },
           (event) => {

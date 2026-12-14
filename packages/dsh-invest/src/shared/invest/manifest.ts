@@ -42,7 +42,7 @@ import type {
   VenueId,
 } from './identity.ts';
 import type { QuoteBatch, QuoteCaps, QuoteReadOptions, QuoteTarget } from './quote.ts';
-import type { Timeframe } from './timeframe.ts';
+import type { TimeframeInput } from './timeframe.ts';
 import type { ConnectionDriver, ConnectionInit, StreamChannel, StreamSpec } from './stream.ts';
 
 /** 一条可枚举的标的（宿主自己的形状，客户端再映射成 Vela 的 SymbolDescriptor）。 */
@@ -222,7 +222,8 @@ export interface CatalogCaps {
 export interface HistoryCaps {
   /** 支持的市场；缺省 = manifest 声明的全部市场。 */
   readonly markets?: readonly MarketKey[];
-  readonly timeframes: readonly Timeframe[];
+  /** 支持的周期；接受 N+单位与 Vela 写法，注册后归一为 N+单位。 */
+  readonly timeframes: readonly TimeframeInput[];
   /** 上游单页上限（不是路由的 5000 上限）。 */
   readonly pageSize: number;
   readonly adjust: readonly Adjust[];
@@ -300,8 +301,8 @@ export interface StreamCaps {
   readonly channels: readonly StreamChannel[];
   /** 支持的市场；缺省 = manifest 声明的全部市场（同其它切面的 caps 约定）。 */
   readonly markets?: readonly MarketKey[];
-  /** bars 通道支持的周期；缺省 = 声明市场支持的全部周期。 */
-  readonly timeframes?: readonly Timeframe[];
+  /** bars 通道支持的周期；接受 N+单位与 Vela 写法，缺省 = 声明市场支持的全部周期。 */
+  readonly timeframes?: readonly TimeframeInput[];
   /**
    * 单个通道的市场范围；缺省 = `markets` 的全部。
    *

@@ -240,14 +240,14 @@ describe('strategies/:id/files route', () => {
 
     await runtime.writeSignalScript('pf1', {
       script: 'plot(close > open ? 1 : 0, title="signal")',
-      timeframe: '5',
+      timeframe: '5m',
     });
     const ready = await call('/trading/strategies/pf1/signal');
     expect(ready.status).toBe(200);
     expect(ready.body.configured).toBe(true);
     expect(ready.body.path).toBe('strategies/main/signal.pine');
     expect(ready.body.script).toContain('plot(close > open');
-    expect(ready.body.config).toEqual({ timeframe: '5', plot: 'signal' });
+    expect(ready.body.config).toEqual({ timeframe: '5m', plot: 'signal' });
 
     const write = await call('/trading/strategies/pf1/signal', 'POST');
     expect(write.status).toBe(405);
@@ -255,12 +255,12 @@ describe('strategies/:id/files route', () => {
 
   it('still degrades a broken signal.json to defaults', async () => {
     await seedStrategy();
-    await runtime.writeSignalScript('pf1', { script: 'plot(close, title="signal")\n', timeframe: '5' });
+    await runtime.writeSignalScript('pf1', { script: 'plot(close, title="signal")\n', timeframe: '5m' });
     await writeFile(join(root, 'strategies', 'main', 'signal.json'), '{not json');
 
     const result = await call('/trading/strategies/pf1/signal');
     expect(result.status).toBe(200);
-    expect(result.body.config).toEqual({ timeframe: '1', plot: 'signal' });
+    expect(result.body.config).toEqual({ timeframe: '1m', plot: 'signal' });
     expect(result.body.script).toContain('plot(close');
   });
 });

@@ -24,6 +24,8 @@ export function timeframeMsOf(timeframe: string): number | undefined {
   if (fixed !== undefined) return fixed;
   const month = /^(\d+)M$/.exec(canonical);
   if (month !== null) return Number(month[1]) * 30 * DAY_MS;
+  const year = /^(\d+)y$/.exec(canonical);
+  if (year !== null) return Number(year[1]) * 365 * DAY_MS;
   return undefined;
 }
 

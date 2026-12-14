@@ -262,7 +262,7 @@ invest_action { "name": "executor.submit", "args": {
   "args": {
     "scriptId": "btc-breakout",
     "source": "plot(close > ta.sma(close, 20) ? 1 : -1, title=\"signal\")",
-    "timeframe": "60", "plot": "signal"
+    "timeframe": "1h", "plot": "signal"
   } } }
 \`\`\`
 
@@ -278,7 +278,7 @@ invest_action { "name": "executor.submit", "args": {
   "target": { "kind": "compose" },
   "args": { "kind": "market.pine", "params": {
     "scriptId": "btc-breakout", "venue": "binance", "ticker": "BTC/USDT",
-    "market": "linear-usdt", "timeframe": "60", "plot": "signal"
+    "market": "linear-usdt", "timeframe": "1h", "plot": "signal"
   } } } }
 \`\`\`
 
@@ -286,7 +286,7 @@ invest_action { "name": "executor.submit", "args": {
 
 - 每根**收盘** bar 跑一次；只认数值 \`plot\`：\`>0\` 多、\`<0\` 空、\`0\` 平；只在状态切换时 fire。
   \`plotshape\` / \`alert\` 读不到。
-- \`timeframe\` 接受 Vela 周期（如 1 / 60 / D / 10s），但必须由所选 venue 覆盖；多市场 venue
+- \`timeframe\` 接受契约周期（N+单位，如 1m / 5m / 1h / 1d / 1w / 1M / 1y）；必须由所选 venue 覆盖；多市场 venue
   必须给 \`market\`。
 - 同一 \`(venue,ticker,market,timeframe)\` 的多个脚本共用一条 feed；一个触发器只绑一个脚本与一个标的。
 - 重启/重新 arm/换脚本后从最新 bar 起算；补历史只用于 warmup，不补发历史信号。
@@ -460,7 +460,7 @@ invest_action { "name": "executor.submit", "args": {
   "args": { "kind": "market.watch", "params": {
     "channel": "price-cross", "venue": "binance",
     "instrument": "binance:linear-usdt:BTC/USDT:USDT",
-    "timeframe": "60", "level": 47000, "direction": "above"
+    "timeframe": "1h", "level": 47000, "direction": "above"
   } } } }
 \`\`\`
 
@@ -755,7 +755,7 @@ invest_action { "name": "profile.set", "args": { "profile": {
 \`\`\`
 invest_action { "name": "chart.list" }
 invest_action { "name": "chart.set_symbol", "args": { "venue": "binance", "ticker": "BTC/USDT", "market": "spot" } }
-invest_action { "name": "chart.set_timeframe", "args": { "timeframe": "D" } }
+invest_action { "name": "chart.set_timeframe", "args": { "timeframe": "1d" } }
 invest_action { "name": "list_actions", "args": { "auto_open_path": "chart" } }
 \`\`\`
 

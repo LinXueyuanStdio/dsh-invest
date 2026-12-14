@@ -47,10 +47,23 @@ export function epochMs(value: number): EpochMs {
  * 转换的地方互换。
  *
  * 这里**没有固定允许清单**。周期能细到多少、能供哪些档位，由 provider 在 manifest
- * 的 `caps.timeframes` 里声明；核心只校验它是不是这套与 Vela 兼容的语法，并在图表
- * 边界翻译成 Vela 的写法。`s`（秒）与 `t`（tick）同样在语法里（`Y` 年暂不纳入）。
+ * 的 `caps.timeframes` 里声明。契约字段同时接受本模块的 N+单位（`1m` / `1h` /
+ * `1y` / `1M` / …）与 Vela 写法（`1` / `5` / `60` / `D` / `Y`），内部统一规范化为
+ * N+单位；`s`（秒）、`y`（年）与 `t`（tick）同样在语法里。
  */
-export type Timeframe = `${number}${'s' | 'm' | 'h' | 'd' | 'w' | 'M'}` | `${number}t`;
+export type Timeframe = `${number}${'s' | 'm' | 'h' | 'd' | 'w' | 'M' | 'y'}` | `${number}t`;
+
+/**
+ * Vela 的周期写法（裸分钟、单字母 D/W/M/Y、N+单位）。它是契约的超集里
+ * 被接受的一种输入形式，不是内部规范化形式。
+ */
+export type VelaTimeframe =
+  | `${number}`
+  | `${number}${'s' | 'S' | 'm' | 'M' | 'h' | 'H' | 'd' | 'D' | 'w' | 'W' | 'y' | 'Y' | 't' | 'T'}`
+  | 's' | 'h' | 'd' | 'w' | 'm' | 'y' | 't' | 'S' | 'H' | 'D' | 'W' | 'M' | 'Y' | 'T' | 'tick';
+
+/** 契约字段接受的写法：规范 N+单位，或 Vela 写法。 */
+export type TimeframeInput = Timeframe | VelaTimeframe;
 
 /** 契约层的频率别名。 */
 export type Resolution = Timeframe;
@@ -64,12 +77,21 @@ const UNIT_SECONDS: Readonly<Record<string, number>> = Object.freeze({
 });
 
 const NAMED_TIMEFRAME: Readonly<Record<string, string>> = Object.freeze({
+  S: '1s',
+  H: '1h',
   D: '1d',
   W: '1w',
   M: '1M',
+  Y: '1y',
+  s: '1s',
+  h: '1h',
+  d: '1d',
+  w: '1w',
+  m: '1M',
+  y: '1y',
 });
 
-const FIXED_TIMEFRAME = /^(\d+)\s*([smhdwMDSHW])$/;
+const FIXED_TIMEFRAME = /^(\d+)\s*([smhdwMyYDSHW])$/;
 const TICK_TIMEFRAME = /^(\d*)\s*t$/i;
 const BARE_MINUTES = /^\d+$/;
 
@@ -92,6 +114,10 @@ export function canonicalTimeframe(value: unknown): Timeframe | undefined {
 
   if (BARE_MINUTES.test(text)) {
     const count = Number(text);
+    // Vela 把年折成裸分钟数；它和 `Y` 是同一个周期，不能读成 365 天。
+    if (Number.isSafeInteger(count) && count > 0 && count % 525_600 === 0) {
+      return `${count / 525_600}y` as Timeframe;
+    }
     return canonicalFixedSeconds(count * 60, 'm');
   }
 
@@ -108,6 +134,7 @@ export function canonicalTimeframe(value: unknown): Timeframe | undefined {
   const unit = rawUnit === 'M' ? 'M' : rawUnit.toLowerCase();
   if (!Number.isSafeInteger(count) || count <= 0) return undefined;
   if (unit === 'M') return `${count}M` as Timeframe;
+  if (unit === 'y') return `${count}y` as Timeframe;
   const seconds = count * UNIT_SECONDS[unit.toLowerCase()]!;
   return canonicalFixedSeconds(seconds, unit.toLowerCase());
 }
@@ -149,34 +176,37 @@ export function isResolution(value: unknown): value is Resolution {
 /**
  * 固定时长周期对应的毫秒数。
  *
- * **月/季/年与 tick 刻意不在这里**：月的时长取决于具体日历（28-31 天、闰年、交易所
- * 临时休市），给一个近似值会让「用毫秒数切时间窗」的代码在月末悄悄偏移一格；tick
+ * **月/年与 tick 刻意不在这里**：它们的时长取决于具体日历（28-31 天、闰年、交易所
+ * 临时休市），给一个近似值会让「用毫秒数切时间窗」的代码在边界悄悄偏移一格；tick
  * 的时长由成交决定。需要它们时走日历或 provider，而不是乘法。
  * @param resolution - 周期。
  * @returns 毫秒数；没有固定时长时 `undefined`。
  */
-export function resolutionMs(resolution: Timeframe): number | undefined {
+export function resolutionMs(resolution: TimeframeInput): number | undefined {
   const canonical = canonicalTimeframe(resolution);
   if (canonical === undefined) return undefined;
-  if (canonical.endsWith('M') || canonical.endsWith('t')) return undefined;
+  if (canonical.endsWith('M') || canonical.endsWith('y') || canonical.endsWith('t')) return undefined;
   const match = /^(\d+)([smhdw])$/.exec(canonical);
   if (match === null) return undefined;
   return Number(match[1]) * UNIT_SECONDS[match[2]!]! * 1_000;
 }
 
 /**
- * 周期的排序权重（毫秒）。月按 30 天估算（只用于排序，不用于切桶）；tick 排在最后。
+ * 周期的排序权重（毫秒）。月按 30 天、年按 365 天估算（只用于排序，不用于切桶）；
+ * tick 排在最后。
  * @param resolution - 周期。
  * @returns 排序权重。
  */
-export function timeframeOrderMs(resolution: Timeframe): number {
+export function timeframeOrderMs(resolution: TimeframeInput): number {
   const fixed = resolutionMs(resolution);
   if (fixed !== undefined) return fixed;
   const canonical = canonicalTimeframe(resolution);
   if (canonical === undefined) return Number.MAX_SAFE_INTEGER;
   if (canonical.endsWith('t')) return Number.MAX_SAFE_INTEGER;
   const month = /^(\d+)M$/.exec(canonical);
-  return month === null ? Number.MAX_SAFE_INTEGER : Number(month[1]) * 30 * UNIT_SECONDS['d']! * 1_000;
+  if (month !== null) return Number(month[1]) * 30 * UNIT_SECONDS['d']! * 1_000;
+  const year = /^(\d+)y$/.exec(canonical);
+  return year === null ? Number.MAX_SAFE_INTEGER : Number(year[1]) * 365 * UNIT_SECONDS['d']! * 1_000;
 }
 
 /**
@@ -185,8 +215,10 @@ export function timeframeOrderMs(resolution: Timeframe): number {
  * @param right - 右侧周期。
  * @returns 负数 / 0 / 正数。
  */
-export function compareTimeframes(left: Timeframe, right: Timeframe): number {
-  return timeframeOrderMs(left) - timeframeOrderMs(right) || (left < right ? -1 : left > right ? 1 : 0);
+export function compareTimeframes(left: TimeframeInput, right: TimeframeInput): number {
+  const l = canonicalTimeframe(left) ?? left;
+  const r = canonicalTimeframe(right) ?? right;
+  return timeframeOrderMs(l) - timeframeOrderMs(r) || (l < r ? -1 : l > r ? 1 : 0);
 }
 
 /**

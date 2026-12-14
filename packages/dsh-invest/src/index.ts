@@ -241,7 +241,8 @@ import {
   scriptValidationBars,
   type SeedSessionScript,
 } from './host/trading/executor-session-scripts.ts';
-import { timeframeOfVela } from './shared/invest/timeframe.ts';
+import { canonicalTimeframe } from './shared/market/time.ts';
+import { velaTimeframe } from './shared/invest/timeframe.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
 import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
@@ -486,10 +487,10 @@ export type { FetchImpl, FetchJson, FetchJsonInit } from './host/feed/index.ts';
 export type { BarSource, BarPage, BarRequest, MarketCalendar, VenueErrorKind } from './host/lake/venues/types.ts';
 export type { VenueRegistry } from './host/lake/venues/registry.ts';
 export type { InvestLakeVenues, LakeDriverFactory } from './host/lake/venues/service.ts';
-export type { Bar, DataKind, Timeframe } from './host/lake/types.ts';
+export type { Bar, DataKind } from './host/lake/types.ts';
 export type { InstrumentFile } from './host/lake/instrument.ts';
-/** 契约层周期（`'1m'` / `'1h'` / `'1d'` / `'1w'` / `'3M'` 等）；`HistoryCaps.timeframes` 用的就是它，由 provider 声明。 */
-export type { Resolution } from './shared/market/time.ts';
+/** 契约周期：同时接受 N+单位（`1m` / `1h` / `1y`）与 Vela 写法（`60` / `D` / `Y`）；内部规范化为 N+单位。`HistoryCaps.timeframes` 用的就是它，由 provider 声明。 */
+export type { TimeframeInput, TimeframeInput as Resolution, TimeframeInput as Timeframe } from './shared/market/time.ts';
 export type {
   VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet, QuoteFacet, LakeFacet, LakeCaps, ExecutionFacet,
   CatalogCaps, HistoryCaps, SnapshotCaps, SnapshotTicker, SnapshotPage,
@@ -4861,11 +4862,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         try {
           pineBars ??= routerFeedFor({ cwd: root });
           const feed = await pineBars;
+          const timeframe = velaTimeframe(query.timeframe);
+          if (timeframe === undefined) throw new Error(`不支持的周期 ${query.timeframe}`);
           const result = await feed.bars({
             venue: query.venue,
             ticker: query.ticker,
             ...(query.market === undefined ? {} : { market: query.market }),
-            timeframe: query.timeframe,
+            timeframe,
             limit,
             ...(query.session === undefined ? {} : { session: query.session }),
           });
@@ -5369,11 +5372,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 if (signal.script.trim() === '' || signal.script.length > SESSION_SCRIPT_MAX_CHARS) {
                   log.warn(`策略 ${input.strategyId} 的 signal.pine 为空或超过 ${String(SESSION_SCRIPT_MAX_CHARS)} 字符，跳过种子`);
                 } else {
-                  const timeframe = timeframeOfVela(signal.config.timeframe) !== undefined
-                    ? signal.config.timeframe
-                    : DEFAULT_SESSION_SCRIPT_TIMEFRAME;
+                  const timeframe = canonicalTimeframe(signal.config.timeframe) ?? DEFAULT_SESSION_SCRIPT_TIMEFRAME;
                   if (timeframe !== signal.config.timeframe) {
-                    log.warn(`策略 ${input.strategyId} 的 signal.json 周期 ${signal.config.timeframe} 不支持，种子回退 ${timeframe}`);
+                    log.warn(`策略 ${input.strategyId} 的 signal.json 周期 ${signal.config.timeframe} 不是规范写法，种子使用 ${timeframe}`);
                   }
                   seedScript = {
                     scriptId: 'strategy-signal',

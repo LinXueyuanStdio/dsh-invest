@@ -15,7 +15,7 @@ const SCRIPT: ExecutorEvent = {
   v: 2, seq: 0, at: 0, type: 'script/written',
   data: {
     scriptId: 'btc', revision: 1, title: '突破', body: 'plot(close > 100 ? 1 : -1)',
-    timeframe: '1', plot: 'signal', digest: 'd1', chars: 30, origin: 'agent',
+    timeframe: '1m', plot: 'signal', digest: 'd1', chars: 30, origin: 'agent',
   },
 };
 
@@ -28,7 +28,7 @@ function defined(seq = 1, triggerId = 'trg_1', scriptId = 'btc'): ExecutorEvent 
     triggerId,
     definition: {
       kind: 'market.pine',
-      params: { scriptId, venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt', timeframe: '1', plot: 'signal' },
+      params: { scriptId, venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt', timeframe: '1m', plot: 'signal' },
     },
   });
 }
@@ -132,6 +132,7 @@ test('seeds history, then fires only on a state transition', async () => {
   const h = rig({ seed: [bar(60_000, 99), bar(120_000, 101)] });
   await waitFor(() => h.subscriptions.length === 1);
   await flush();
+  expect(h.subscriptions[0]?.query).toMatchObject({ timeframe: '1' });
   expect(h.fires).toHaveLength(0);
 
   // 120s 已经是多头；121s 仍是多头，不 fire。
@@ -147,7 +148,7 @@ test('seeds history, then fires only on a state transition', async () => {
     occurrenceKey: '240000',
     evidence: {
       scriptId: 'btc', scriptRevision: 1, plot: 'signal', state: 'short', value: -1,
-      close: 98, barTime: 240_000, timeframe: '1', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt',
+      close: 98, barTime: 240_000, timeframe: '1m', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt',
     },
   });
   expect(h.journals.filter((entry) => entry.type === 'market/watch-opened')).toHaveLength(1);
@@ -176,7 +177,7 @@ test('two triggers share one feed; disarm stops it', async () => {
         triggerId: 'trg_2',
         definition: {
           kind: 'market.pine',
-          params: { scriptId: 'btc', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt', timeframe: '1', plot: 'signal' },
+          params: { scriptId: 'btc', venue: 'binance', ticker: 'BTC/USDT', market: 'linear-usdt', timeframe: '1m', plot: 'signal' },
         },
       }),
       armed(4, 'trg_2'),

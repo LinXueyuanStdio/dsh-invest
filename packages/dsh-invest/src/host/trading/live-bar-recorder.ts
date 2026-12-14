@@ -9,6 +9,7 @@
 
 import type { BarsDiskCache } from '../feed/bars-cache.ts';
 import type { FeedBar } from '../feed/index.ts';
+import { velaTimeframe } from '../../shared/invest/timeframe.ts';
 
 export interface LiveBarQuery {
   readonly venue: string;
@@ -32,7 +33,7 @@ export interface LiveBarRecorder {
 const DEFAULT_INTERVAL_MS = 60_000;
 
 function keyOf(query: LiveBarQuery): string {
-  return `${query.venue}|${query.ticker}|${query.timeframe}`;
+  return `${query.venue}|${query.ticker}|${velaTimeframe(query.timeframe) ?? query.timeframe}`;
 }
 
 export function createLiveBarRecorder(options: LiveBarRecorderOptions): LiveBarRecorder {
@@ -50,7 +51,7 @@ export function createLiveBarRecorder(options: LiveBarRecorderOptions): LiveBarR
       if (last > 0 && at - last < intervalMs) return;
       lastWriteAt.set(key, at);
       void options.cache().write(
-        { source: query.venue, symbol: query.ticker, timeframe: query.timeframe },
+        { source: query.venue, symbol: query.ticker, timeframe: velaTimeframe(query.timeframe) ?? query.timeframe },
         bars,
       ).catch((error: unknown) => {
         warn(`写行情缓存失败(${key}):${error instanceof Error ? error.message : String(error)}`);

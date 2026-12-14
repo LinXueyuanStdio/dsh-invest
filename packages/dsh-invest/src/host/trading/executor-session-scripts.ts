@@ -12,7 +12,7 @@ import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { SessionScriptMeta } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { IndicatorBar } from '../../shared/indicator/engine.ts';
-import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
+import { canonicalTimeframe } from '../../shared/market/time.ts';
 
 /** 单段脚本上限；与策略的 signal.pine 对齐。 */
 export const SESSION_SCRIPT_MAX_CHARS = 20_000;
@@ -20,8 +20,8 @@ export const SESSION_SCRIPT_MAX_CHARS = 20_000;
 export const SESSION_SCRIPT_MAX_COUNT = 32;
 /** 脚本 id 形状；agent 可写友好 slug，省略时宿主铸造 scr_xxx。 */
 export const SESSION_SCRIPT_ID_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
-/** 缺省周期与 plot，与策略的 signal.json 一致。 */
-export const DEFAULT_SESSION_SCRIPT_TIMEFRAME = '1';
+/** 缺省周期与 plot，与策略的 signal.json 一致；契约写法。 */
+export const DEFAULT_SESSION_SCRIPT_TIMEFRAME = '1m';
 export const DEFAULT_SESSION_SCRIPT_PLOT = 'signal';
 
 /** 折出来的一段脚本；`body` 只在这里存在，列表动作只回元数据。 */
@@ -95,7 +95,8 @@ export function foldScripts(events: readonly ExecutorEvent[]): Map<string, Sessi
     if (event.type !== 'script/written') continue;
     const scriptId = text(data['scriptId']);
     const body = text(data['body']);
-    const timeframe = text(data['timeframe']);
+    const rawTimeframe = text(data['timeframe']);
+    const timeframe = rawTimeframe === undefined ? undefined : canonicalTimeframe(rawTimeframe) ?? rawTimeframe;
     const plot = text(data['plot']);
     const digest = text(data['digest']);
     const revision = positiveCount(data['revision']);
@@ -130,7 +131,8 @@ export function seedScriptEvent(seed: SeedSessionScript): PendingExecutorEvent {
   if (seed.body.trim() === '' || seed.body.length > SESSION_SCRIPT_MAX_CHARS) {
     throw new Error(`bad-script-body:${String(seed.body.length)}`);
   }
-  if (timeframeOfVela(seed.timeframe) === undefined) throw new Error(`bad-timeframe:${seed.timeframe}`);
+  const timeframe = canonicalTimeframe(seed.timeframe);
+  if (timeframe === undefined) throw new Error(`bad-timeframe:${seed.timeframe}`);
   if (seed.plot === '' || seed.plot.length > 64) throw new Error(`bad-plot:${seed.plot}`);
   return {
     v: 2,
@@ -140,9 +142,9 @@ export function seedScriptEvent(seed: SeedSessionScript): PendingExecutorEvent {
       revision: 1,
       ...(seed.title === undefined || seed.title === '' ? {} : { title: seed.title.slice(0, 120) }),
       body: seed.body,
-      timeframe: seed.timeframe,
+      timeframe,
       plot: seed.plot,
-      digest: scriptDigest(seed.body, seed.timeframe, seed.plot),
+      digest: scriptDigest(seed.body, timeframe, seed.plot),
       chars: seed.body.length,
       origin: 'strategy',
       strategyId: seed.strategyId,

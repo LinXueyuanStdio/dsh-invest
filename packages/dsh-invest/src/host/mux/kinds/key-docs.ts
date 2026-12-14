@@ -32,7 +32,7 @@ const MARKET_KEY_SCHEMA = {
   properties: {
     venue: { type: 'string', description: '数据源 id，例如 binance' },
     symbol: { type: 'string', description: '交易所自己的代码（不是 ticker），例如 NVDAUSDT' },
-    timeframe: { type: 'string', pattern: '^[0-9]+[smhdwMt]$', description: '契约层周期，例如 1h / 15m / 1d；1m 是分钟、1M 是月' },
+    timeframe: { type: 'string', description: '周期，接受 N+单位（例如 1h / 15m / 1d / 1y）与 Vela 写法（例如 60 / D）；1m 是分钟、1M 是月，y 是年' },
     family: {
       type: 'string',
       enum: [...MARKET_FAMILIES],

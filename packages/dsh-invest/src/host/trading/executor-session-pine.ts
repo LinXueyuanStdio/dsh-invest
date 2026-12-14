@@ -14,6 +14,8 @@ import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import type { IndicatorBar } from '../../shared/indicator/engine.ts';
+import { canonicalTimeframe } from '../../shared/market/time.ts';
+import { velaTimeframe } from '../../shared/invest/timeframe.ts';
 import type { FeedBar } from '../feed/index.ts';
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { foldTriggers, type TriggerState } from './executor-session-triggers.ts';
@@ -336,8 +338,13 @@ export function createPineSignalWatch(deps: PineSignalWatchDeps): PineSignalWatc
     }
     let created: Feed | undefined;
     let subscription: LiveSubscription;
+    const liveTimeframe = velaTimeframe(query.timeframe);
+    if (liveTimeframe === undefined) {
+      degrade(attached, 'timeframe', labelOf(query), `bad-timeframe:${query.timeframe}`);
+      return undefined;
+    }
     try {
-      subscription = deps.live().subscribe(query, (event) => {
+      subscription = deps.live().subscribe({ ...query, timeframe: liveTimeframe }, (event) => {
         if (created !== undefined) onBar(attached, created, event);
       });
     } catch (error) {
@@ -387,7 +394,8 @@ export function createPineSignalWatch(deps: PineSignalWatchDeps): PineSignalWatc
       const scriptId = text(params['scriptId']);
       const venue = text(params['venue']);
       const ticker = text(params['ticker']);
-      const timeframe = text(params['timeframe']);
+      const rawTimeframe = text(params['timeframe']);
+      const timeframe = rawTimeframe === undefined ? undefined : canonicalTimeframe(rawTimeframe);
       if (scriptId === undefined || venue === undefined || ticker === undefined || timeframe === undefined) continue;
       if (!attached.scripts.has(scriptId)) {
         degrade(attached, 'script-missing', `pine:${state.triggerId}`, 'script-missing');

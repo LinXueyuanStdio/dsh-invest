@@ -34,7 +34,8 @@ import {
 } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { projectOutput, type ChartProjection } from '../../shared/chart-projection.ts';
-import { velaTimeframe } from '../../shared/invest/timeframe.ts';
+import { canonicalTimeframe } from '../../shared/market/time.ts';
+import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
 import type {
   ChartDocument,
   ChartInstrument,
@@ -329,6 +330,11 @@ async function commitOnce(
  * @param patch - 要提交的字段。
  * @returns 新 revision。
  */
+/** 图表文档存 Vela 周期；动作的对外契约用核心 N+单位写法。 */
+function contractTimeframeOf(vela: string): string {
+  return timeframeOfVela(vela) ?? vela;
+}
+
 async function commitChart(
   store: DocumentStore,
   patch: Partial<ChartDocument>,
@@ -540,7 +546,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
             slug: chart.slug,
             name: chart.name,
             ...(chart.instrument === undefined ? {} : { instrument: chart.instrument }),
-            timeframe: chart.timeframe,
+            timeframe: contractTimeframeOf(chart.timeframe),
             revision: chart.revision,
             ...(chart.broken === undefined ? {} : { broken: chart.broken }),
           })),
@@ -609,7 +615,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           path: target.store.file,
           revision: doc.revision,
           instrument: doc.instrument,
-          timeframe: doc.timeframe,
+          timeframe: contractTimeframeOf(doc.timeframe),
           ...(doc.priceStyle === undefined ? {} : { priceStyle: doc.priceStyle }),
           source: loaded.source,
           // 文档里的标的一律由宿主提供,来源恒为 `host`。
@@ -679,18 +685,20 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         required: ['timeframe'],
         properties: {
           chart: CHART_ARG,
-          timeframe: { type: 'string', description: 'Vela 周期，例如 60 / D / 10s（也接受 1h 这样的契约写法）' },
+          timeframe: { type: 'string', description: '契约周期，例如 1h / 1d / 1y；旧 Vela 写法也接受' },
         },
       },
       idempotency: 'mutable',
       async run(args, context) {
         const raw = requiredText(args, 'timeframe');
-        const timeframe = velaTimeframe(raw);
-        if (timeframe === undefined) throw codedError('bad-args', `timeframe 不是合法的 Vela 周期:${raw}`);
+        const core = canonicalTimeframe(raw);
+        if (core === undefined) throw codedError('bad-args', `timeframe 不是合法的契约周期:${raw}`);
+        const timeframe = velaTimeframe(core);
+        if (timeframe === undefined) throw codedError('bad-args', `timeframe 没有 Vela 写法:${raw}`);
         const store = await deps.charts(context ?? {});
         const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const revision = await commitChart(target.store, { timeframe });
-        return { chart: target.slug, revision, timeframe };
+        return { chart: target.slug, revision, timeframe: core };
       },
     },
     {
@@ -708,7 +716,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           revision: { type: 'integer', description: '写入后的文档 revision' },
           instrument: { type: 'object', description: '图的标的(结构化身份)' },
           priceStyle: { type: 'string', description: `画法,固定 ${INTRADAY_PRICE_STYLE}` },
-          timeframe: { type: 'string', description: '周期,固定 1' },
+          timeframe: { type: 'string', description: '周期,固定 1m' },
           previous: {
             type: 'object',
             description: '进入前的画法与周期',
@@ -748,8 +756,8 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           revision,
           instrument,
           priceStyle: INTRADAY_PRICE_STYLE,
-          timeframe: '1',
-          previous,
+          timeframe: '1m',
+          previous: { ...previous, timeframe: contractTimeframeOf(previous.timeframe) },
         };
       },
     },
@@ -803,7 +811,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           revision,
           instrument,
           priceStyle: previous.priceStyle,
-          timeframe: previous.timeframe,
+          timeframe: contractTimeframeOf(previous.timeframe),
         };
       },
     },
@@ -870,7 +878,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         return {
           chart: target.slug,
           instrument: loaded.doc.instrument,
-          timeframe: loaded.doc.timeframe,
+          timeframe: contractTimeframeOf(loaded.doc.timeframe),
           count: bars.length,
           limit,
           offset,
@@ -1034,7 +1042,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         return {
           chart: target.slug,
           instrument: loaded.doc.instrument,
-          timeframe: loaded.doc.timeframe,
+          timeframe: contractTimeframeOf(loaded.doc.timeframe),
           bars: bars.length,
           ...projection,
           crossings,

@@ -9,7 +9,7 @@
 
 import type { CatalogCadence, CatalogPeriod } from '../../shared/invest/catalog.ts';
 import { resolutionMs } from '../../shared/market/time.ts';
-import type { Timeframe } from '../../shared/invest/timeframe.ts';
+import type { TimeframeInput } from '../../shared/invest/timeframe.ts';
 import { nextDailyAt } from './daily.ts';
 
 const MINUTE = 60_000;
@@ -64,7 +64,7 @@ export function refreshMultiplier(streak: number): number {
  * @param timeframes - `history.caps.timeframes`；没有 history 切面时 undefined。
  * @returns 日 / 周 / 月。
  */
-export function periodOfTimeframes(timeframes: readonly Timeframe[] | undefined): CatalogPeriod {
+export function periodOfTimeframes(timeframes: readonly TimeframeInput[] | undefined): CatalogPeriod {
   if (timeframes === undefined || timeframes.length === 0) return 'day';
   const fixed = timeframes.flatMap((timeframe) => {
     const ms = resolutionMs(timeframe);

@@ -7,7 +7,7 @@
  */
 
 import type { Bar } from '../market/series.ts';
-import { canonicalTimeframe, resolutionMs, type Timeframe as CanonicalTimeframe } from '../market/time.ts';
+import { canonicalTimeframe, resolutionMs, type Timeframe as CanonicalTimeframe, type TimeframeInput } from '../market/time.ts';
 
 /** v1 的四个 OHLCV 族。 */
 export const DATA_KINDS = ['trade', 'markPrice', 'indexPrice', 'premiumIndex'] as const;
@@ -207,7 +207,8 @@ export const ALWAYS_OPEN_CALENDAR: MarketCalendar = Object.freeze({
 /** provider 可选提供的市场元数据。 */
 export interface MarketMeta {
   readonly label?: string;
-  readonly timeframes?: readonly Timeframe[];
+  /** 市场支持的湖周期；接受 N+单位与 Vela 写法，注册时归一为 N+单位。 */
+  readonly timeframes?: readonly TimeframeInput[];
   readonly calendar?: MarketCalendar;
   readonly volumeOf?: (symbol: string) => Promise<number | undefined>;
 }

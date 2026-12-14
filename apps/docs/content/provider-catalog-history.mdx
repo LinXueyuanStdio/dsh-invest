@@ -66,7 +66,7 @@ const manifest: VenueManifest = {
 
 | 字段 | 作用 |
 | --- | --- |
-| `timeframes` | 这个源真能拿到的契约周期（`1m` … `1d` / `1w` / `1M`） |
+| `timeframes` | 这个源真能拿到的周期（`1m` / `1h` / `1d` / `1y` 或 `60` / `D` 等，注册时归一为 N+单位） |
 | `pageSize` | 上游单页上限，不是路由的 5000 上限 |
 | `adjust` | 支持的复权方式 |
 | `planes` | 可互换的 K 线分组；按区域 × 品种拆，不要把 A 股和美股放一组 |
@@ -79,7 +79,7 @@ const manifest: VenueManifest = {
 - 上游明确没有这个标的：抛/返回 `not-covered`，不要用空数组伪装成「有数据但为 0」。
 - 限流：`classifyError` 返回 `rate-limited`，宿主负责退避；不要在 facet 里自己重试。
 - 其它上游错误：返回 `undefined` 或抛，宿主归为 `upstream-error`。
-- `history.caps.pageSize` 必须是正整数；周期必须能翻成 Vela 写法，否则注册期就失败。
+- `history.caps.pageSize` 必须是正整数；周期必须能归一为契约周期（N+单位或 Vela 写法），否则注册期就失败。
 
 ## 验证
 

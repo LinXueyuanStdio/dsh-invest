@@ -1,10 +1,10 @@
 /**
  * 周期翻译：契约层 `Timeframe` ⇄ Vela 写法。
  *
- * 内部只有一个周期词汇 —— 契约层的人类写法（`'1m'` / `'1h'` / `'1d'` / `'1w'` /
- * `'3M'`）；Vela 的写法（分钟数 `'60'`、`'D'` / `'W'` / `'M'`、`'10s'`、`'5t'`）只在
- * 图表边界出现。这份映射是唯一的翻译处；不维护固定允许清单，provider 在 manifest
- * 里声明自己能供哪些周期。
+ * 契约字段同时接受 N+单位（`'1m'` / `'1h'` / `'1d'` / `'1w'` / `'3M'` / `'1y'`）与
+ * Vela 写法（分钟数 `'60'`、`'D'` / `'W'` / `'M'` / `'Y'`、`'10s'`、`'5t'`），内部
+ * 统一规范化为 N+单位；图表边界再把 N+单位翻译成 Vela 的原生写法。这份映射是唯一
+ * 的翻译处；不维护固定允许清单，provider 在 manifest 里声明自己能供哪些周期。
  *
  * `'1m'` 与 `'1M'` 的大小写是刻意的：把它们归一化会让「一个月」和「一分钟」在某个
  * 忘记转换的地方互换（见 `shared/market/time.ts` 的注释）。
@@ -16,10 +16,12 @@ import {
   canonicalTimeframe,
   resolutionMs,
   type Timeframe as CanonicalTimeframe,
+  type TimeframeInput,
 } from '../market/time.ts';
 
 /** 契约层周期。 */
 export type Timeframe = CanonicalTimeframe;
+export type { TimeframeInput };
 
 const NAMED_VELA: Readonly<Record<string, string>> = Object.freeze({
   '1d': 'D',
@@ -38,6 +40,8 @@ export function velaTimeframe(tf: string): string | undefined {
   const named = NAMED_VELA[canonical];
   if (named !== undefined) return named;
   if (canonical.endsWith('M')) return canonical;
+  const year = /^(\d+)y$/.exec(canonical);
+  if (year !== null) return Number(year[1]) === 1 ? 'Y' : `${year[1]}Y`;
   const tick = /^(\d+)t$/.exec(canonical);
   if (tick !== null) return `${tick[1]}t`;
   const fixed = /^(\d+)([smhdw])$/.exec(canonical);
@@ -61,6 +65,17 @@ export function velaTimeframe(tf: string): string | undefined {
  * @returns 契约层周期；不认识时 undefined。
  */
 export function timeframeOfVela(vela: string): Timeframe | undefined {
+  /*
+   * Vela 把年折成它自己的分钟数（`1Y` → `525600`）；那是 Vela 的规范形式，
+   * 不应把 `525600` 误读成 365 天。其他形式仍走契约解析器。
+   */
+  const text = vela.trim();
+  if (/^[1-9][0-9]*$/.test(text)) {
+    const minutes = Number(text);
+    if (Number.isSafeInteger(minutes) && minutes % 525_600 === 0) {
+      return `${minutes / 525_600}y` as Timeframe;
+    }
+  }
   return canonicalTimeframe(vela);
 }
 
@@ -75,7 +90,9 @@ export function velaTimeframeMs(vela: string): number | undefined {
   const fixed = resolutionMs(canonical);
   if (fixed !== undefined) return fixed;
   const month = /^(\d+)M$/.exec(canonical);
-  return month === null ? undefined : Number(month[1]) * 30 * 86_400_000;
+  if (month !== null) return Number(month[1]) * 30 * 86_400_000;
+  const year = /^(\d+)y$/.exec(canonical);
+  return year === null ? undefined : Number(year[1]) * 365 * 86_400_000;
 }
 
 /**

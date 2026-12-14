@@ -183,7 +183,7 @@ test('market watch events carry watchId plus mode/reason/skipped', () => {
 test('script events carry the body and its revision', () => {
   const script = {
     scriptId: 'scr_1', revision: 1, body: 'plot(close > 1 ? 1 : 0, title="signal")\n',
-    timeframe: '1', plot: 'signal', digest: 'd1', chars: 40, origin: 'agent',
+    timeframe: '1m', plot: 'signal', digest: 'd1', chars: 40, origin: 'agent',
   };
   ok('script/written', script);
   ok('script/written', { ...script, title: '突破', strategyId: 'strat_1' });

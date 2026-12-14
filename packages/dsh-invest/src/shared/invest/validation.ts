@@ -18,7 +18,7 @@ import type { VenueManifest } from './manifest.ts';
 import type { StreamChannel, StreamSpec } from './stream.ts';
 import { DETAIL_SECTIONS } from '../detail.ts';
 import { isSceneId } from './scene.ts';
-import { isCanonicalTimeframe } from '../market/time.ts';
+import { canonicalTimeframe, type Timeframe, type TimeframeInput } from '../market/time.ts';
 
 /** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
 const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'quote', 'lake', 'execution'];
@@ -217,8 +217,8 @@ export function validateManifest(
       conflict(`venue ${id} 的 history.caps.timeframes 不能为空`);
     }
     for (const timeframe of history.caps.timeframes) {
-      if (!isCanonicalTimeframe(timeframe)) {
-        conflict(`venue ${id} 的 history 周期 '${String(timeframe)}' 不是规范周期（例如 1h 而不是 60m）`);
+      if (canonicalTimeframe(timeframe) === undefined) {
+        conflict(`venue ${id} 的 history 周期 '${String(timeframe)}' 不是合法周期（例如 1h 或 60）`);
       }
     }
     if (!Number.isInteger(history.caps.pageSize) || history.caps.pageSize <= 0) {
@@ -413,8 +413,8 @@ export function validateManifest(
       invalid(`venue ${id} 的 stream.caps.unwatch 必须是布尔值`);
     }
     for (const timeframe of stream.caps.timeframes ?? []) {
-      if (!isCanonicalTimeframe(timeframe)) {
-        conflict(`venue ${id} 的 stream 周期 '${String(timeframe)}' 不是规范周期（例如 1h 而不是 60m）`);
+      if (canonicalTimeframe(timeframe) === undefined) {
+        conflict(`venue ${id} 的 stream 周期 '${String(timeframe)}' 不是合法周期（例如 1h 或 60）`);
       }
     }
     // V5：对 caps 覆盖的**每个**通道 × 每个市场抽样，contract 家族必须带上条款。
@@ -453,5 +453,40 @@ export function validateManifest(
       }
     }
   }
-  return { manifest: normalized, marketKeys };
+  /*
+   * 契约接受 N+单位（`1h`）与 Vela 写法（`60` / `D`）；注册后统一存成规范
+   * N+单位，后续比较不必各自再认一遍两套写法。
+   */
+  const normalizeTimeframes = (list: readonly TimeframeInput[]): readonly Timeframe[] =>
+    list.map((timeframe) => canonicalTimeframe(timeframe)!);
+  const historyFacet = normalized.facets.history;
+  const streamFacet = normalized.facets.stream;
+  const normalizedHistory = historyFacet === undefined
+    ? undefined
+    : {
+      ...historyFacet,
+      caps: { ...historyFacet.caps, timeframes: normalizeTimeframes(historyFacet.caps.timeframes) },
+    };
+  const normalizedStream = streamFacet === undefined
+    ? undefined
+    : {
+      ...streamFacet,
+      caps: {
+        ...streamFacet.caps,
+        ...(streamFacet.caps.timeframes === undefined
+          ? {}
+          : { timeframes: normalizeTimeframes(streamFacet.caps.timeframes) }),
+      },
+    };
+  const withNormalizedTimeframes = normalizedHistory === undefined && normalizedStream === undefined
+    ? normalized
+    : {
+      ...normalized,
+      facets: {
+        ...normalized.facets,
+        ...(normalizedHistory === undefined ? {} : { history: normalizedHistory }),
+        ...(normalizedStream === undefined ? {} : { stream: normalizedStream }),
+      },
+    };
+  return { manifest: withNormalizedTimeframes, marketKeys };
 }

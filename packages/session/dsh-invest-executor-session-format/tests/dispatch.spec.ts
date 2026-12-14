@@ -114,10 +114,10 @@ const SAMPLES: ReadonlyArray<{
   {
     group: 'script', type: 'script/written',
     data: {
-      scriptId: 'scr_1', revision: 1, body: 'plot(close)', timeframe: '1', plot: 'signal',
+      scriptId: 'scr_1', revision: 1, body: 'plot(close)', timeframe: '1m', plot: 'signal',
       digest: 'd1', chars: 11, origin: 'agent',
     },
-    bad: { scriptId: 'scr_1', revision: 1, timeframe: '1', plot: 'signal', digest: 'd1', chars: 11, origin: 'agent' },
+    bad: { scriptId: 'scr_1', revision: 1, timeframe: '1m', plot: 'signal', digest: 'd1', chars: 11, origin: 'agent' },
   },
   {
     group: 'account', type: 'account/config',

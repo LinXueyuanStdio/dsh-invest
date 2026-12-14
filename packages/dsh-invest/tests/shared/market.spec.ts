@@ -108,7 +108,7 @@ describe('时间轴', () => {
     expect(() => epochMs(Number.POSITIVE_INFINITY)).toThrow(TypeError);
   });
 
-  it('频率是 Vela 兼容语法,不是固定集合;1m 与 1M 大小写敏感', () => {
+  it('频率是契约的 N+单位语法,是 Vela 的超集;1m 与 1M 大小写敏感', () => {
     expect(isResolution('1m')).toBe(true);
     expect(isResolution('1M')).toBe(true);
     expect(isResolution('1h')).toBe(true);
@@ -118,7 +118,11 @@ describe('时间轴', () => {
     expect(isResolution('5t')).toBe(true);
     expect(isResolution('1min')).toBe(false);
     expect(isResolution('1q')).toBe(false);
-    expect(isResolution('1y')).toBe(false);
+    expect(isResolution('1y')).toBe(true);
+    expect(isResolution('1Y')).toBe(true);
+    expect(isResolution('D')).toBe(true);
+    expect(isResolution('60')).toBe(true);
+    expect(isResolution('H')).toBe(true);
     expect(isResolution(60)).toBe(false);
   });
 
@@ -127,10 +131,14 @@ describe('时间轴', () => {
     expect(canonicalTimeframe('24h')).toBe('1d');
     expect(canonicalTimeframe('7d')).toBe('1w');
     expect(canonicalTimeframe('60')).toBe('1h');
+    expect(canonicalTimeframe('525600')).toBe('1y');
+    expect(canonicalTimeframe('1051200')).toBe('2y');
     expect(canonicalTimeframe('1D')).toBe('1d');
+    expect(canonicalTimeframe('1Y')).toBe('1y');
     expect(canonicalTimeframe('12M')).toBe('12M');
     expect(canonicalTimeframe('tick')).toBe('1t');
     expect(isCanonicalTimeframe('1h')).toBe(true);
+    expect(isCanonicalTimeframe('1y')).toBe(true);
     expect(isCanonicalTimeframe('60m')).toBe(false);
   });
 
@@ -141,6 +149,7 @@ describe('时间轴', () => {
     expect(resolutionMs('90m')).toBe(5_400_000);
     expect(resolutionMs('1s')).toBe(1_000);
     expect(resolutionMs('1M')).toBeUndefined();
+    expect(resolutionMs('1y')).toBeUndefined();
     expect(resolutionMs('1t')).toBeUndefined();
   });
 

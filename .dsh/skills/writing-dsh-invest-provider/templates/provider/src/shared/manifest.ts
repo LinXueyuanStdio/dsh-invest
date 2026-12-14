@@ -26,7 +26,7 @@ const marketsOf = (): VenueManifest['markets'] => [{
 
 const historyOf = (): HistoryFacet => ({
   caps: {
-    // 契约周期写法（不是 Vela 的 1/D/W/M）。
+    // 周期写法：N+单位（1h / 1y）或 Vela（60 / D / Y），核心都会归一。
     timeframes: ['1d'],
     // TODO: 上游单页的真实上限，不是路由的 5000。
     pageSize: 5000,

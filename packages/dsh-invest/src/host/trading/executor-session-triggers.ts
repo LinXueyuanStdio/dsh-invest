@@ -1,6 +1,6 @@
 import type { ActionCall, ActionDescriptor, OwnAction, PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
-import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
+import { canonicalTimeframe } from '../../shared/market/time.ts';
 
 /** 规格里的四种世界源；未知 kind 在 action 层拒绝，不写 defined。 */
 export const TRIGGER_KINDS = ['market.pine', 'market.watch', 'financial.event', 'external.webhook'] as const;
@@ -68,8 +68,9 @@ export function normalizePineParams(
     return { ok: false, code: 'bad-args', message: 'market must be a non-empty string' };
   }
   const timeframe = raw['timeframe'] === undefined ? script.timeframe : nonEmpty(raw['timeframe'], 16);
-  if (timeframe === undefined || timeframeOfVela(timeframe) === undefined) {
-    return { ok: false, code: 'bad-timeframe', message: 'timeframe 不是合法的 Vela 周期（例如 60 / 15 / D）' };
+  const normalizedTimeframe = timeframe === undefined ? undefined : canonicalTimeframe(timeframe);
+  if (normalizedTimeframe === undefined) {
+    return { ok: false, code: 'bad-timeframe', message: 'timeframe 不是合法的契约周期（例如 1m / 5m / 1h / 1d / 1y）' };
   }
   const plot = raw['plot'] === undefined ? script.plot : nonEmpty(raw['plot'], 64);
   if (plot === undefined) return { ok: false, code: 'bad-plot', message: 'plot must be a non-empty string of at most 64 characters' };
@@ -94,7 +95,7 @@ export function normalizePineParams(
       venue,
       ticker,
       ...(market === undefined ? {} : { market }),
-      timeframe,
+      timeframe: normalizedTimeframe,
       plot,
       ...(sessionRaw === undefined ? {} : { session: sessionRaw as 'regular' | 'extended' }),
       ...(subscriptionKind === undefined ? {} : { subscriptionKind }),
@@ -275,7 +276,7 @@ const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
             channel: { type: 'string', enum: ['price-cross'] },
             venue: { type: 'string', description: '数据源 id，例如 binance' },
             instrument: { type: 'string', description: '行情面标的 key，例如 binance:linear-usdt:NVDA/USDT:USDT' },
-            timeframe: { type: 'string', description: '只在这一档频率上判，Vela 周期（例如 60 / 15 / D）；缺省不筛' },
+            timeframe: { type: 'string', description: '只在这一档频率上判，契约周期（例如 1h / 15m / 1d）；缺省不筛' },
             level: { type: 'number' },
             direction: { type: 'string', enum: ['above', 'below'] },
             subscriptionKind: { type: 'string', description: '投递到哪条通道；缺省用会话信号通道' },
@@ -285,7 +286,7 @@ const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
             channel: 'price-cross',
             venue: 'binance',
             instrument: 'binance:linear-usdt:NVDA/USDT:USDT',
-            timeframe: '60',
+            timeframe: '1h',
             level: 142.8,
             direction: 'above',
           }],
@@ -299,7 +300,7 @@ const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
             venue: { type: 'string', description: '数据源 id，例如 binance' },
             ticker: { type: 'string', description: '行情面的 ticker，例如 BTC/USDT；不是交易所代码' },
             market: { type: 'string', description: '多市场 venue 必填，例如 linear-usdt' },
-            timeframe: { type: 'string', description: 'Vela 周期，例如 60 / D；缺省用脚本的默认周期' },
+            timeframe: { type: 'string', description: '契约周期，例如 1h / 1d；缺省用脚本的默认周期' },
             plot: { type: 'string', description: '取哪条 plot；缺省用脚本的默认 plot' },
             session: { type: 'string', enum: ['regular', 'extended'] },
             subscriptionKind: { type: 'string', description: '投递到哪条通道；缺省用会话信号通道' },
@@ -309,7 +310,7 @@ const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
           },
           examples: [{
             scriptId: 'btc-breakout', venue: 'binance', ticker: 'BTC/USDT',
-            market: 'linear-usdt', timeframe: '60', plot: 'signal',
+            market: 'linear-usdt', timeframe: '1h', plot: 'signal',
           }],
         },
         { type: 'object', description: 'financial.event / external.webhook：参数由对应世界源自己定义' },
@@ -335,13 +336,13 @@ export function createTriggerActions(port: TriggerPort): OwnAction[] {
           params: {
             channel: 'price-cross', venue: 'binance',
             instrument: 'binance:linear-usdt:NVDA/USDT:USDT',
-            timeframe: '60', level: 142.8, direction: 'above',
+            timeframe: '1h', level: 142.8, direction: 'above',
           },
         }, {
           kind: 'market.pine',
           params: {
             scriptId: 'btc-breakout', venue: 'binance', ticker: 'BTC/USDT',
-            market: 'linear-usdt', timeframe: '60', plot: 'signal',
+            market: 'linear-usdt', timeframe: '1h', plot: 'signal',
           },
         }],
         returns: { type: 'object', properties: { triggerId: { type: 'string' } } },
@@ -479,8 +480,8 @@ export function marketWatchFires(
       const wanted = params['timeframe'];
       if (wanted !== undefined) {
         if (typeof wanted !== 'string') continue;
-        const wantedCanonical = timeframeOfVela(wanted);
-        if (wantedCanonical === undefined || wantedCanonical !== timeframeOfVela(bar.timeframe)) continue;
+        const wantedCanonical = canonicalTimeframe(wanted);
+        if (wantedCanonical === undefined || wantedCanonical !== canonicalTimeframe(bar.timeframe)) continue;
       }
       const level = params['level'];
       const direction = params['direction'];

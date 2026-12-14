@@ -4,7 +4,7 @@ import { createScriptActions, type ScriptPort, type ScriptWriteInput, type Sessi
 import { call } from './helpers/fixtures.ts';
 
 const META: SessionScriptMeta = {
-  scriptId: 'btc-breakout', revision: 1, digest: 'd1', timeframe: '60', plot: 'signal',
+  scriptId: 'btc-breakout', revision: 1, digest: 'd1', timeframe: '1h', plot: 'signal',
   chars: 12, origin: 'agent', updatedAt: 100,
 };
 
@@ -46,10 +46,10 @@ function scriptCall(name: string, args: unknown): ActionCall {
 it('script.write forwards source/config and the actor to the port', async () => {
   const { port, writes } = fakePort();
   await expect(action(port, 'script.write').execute(scriptCall('script.write', {
-    scriptId: 'btc-breakout', title: '突破', source: 'plot(close)', timeframe: '60', plot: 'signal', indicatorId: 'uuid-ema',
+    scriptId: 'btc-breakout', title: '突破', source: 'plot(close)', timeframe: '1h', plot: 'signal', indicatorId: 'uuid-ema',
   }))).resolves.toEqual({ status: 'accepted', data: META });
   expect(writes).toEqual([{
-    scriptId: 'btc-breakout', title: '突破', source: 'plot(close)', timeframe: '60', plot: 'signal', indicatorId: 'uuid-ema', actor: 'agent',
+    scriptId: 'btc-breakout', title: '突破', source: 'plot(close)', timeframe: '1h', plot: 'signal', indicatorId: 'uuid-ema', actor: 'agent',
   }]);
 });
 

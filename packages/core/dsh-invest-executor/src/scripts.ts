@@ -54,7 +54,7 @@ const WRITE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
     },
     timeframe: {
       type: 'string',
-      description: '默认周期（Vela 写法，如 1 / 5 / 60 / D）；省略时沿用旧值，再缺省 1',
+      description: '默认周期（契约写法，如 1m / 5m / 1h / 1d / 1w / 1M / 1y）；省略时沿用旧值，再缺省 1m',
     },
     plot: { type: 'string', maxLength: 64, description: '默认取哪条 plot；省略时沿用旧值，再缺省 signal' },
     indicatorId: { type: 'string', maxLength: 80, description: '指标库来源 UUID，仅用于溯源' },
@@ -63,7 +63,7 @@ const WRITE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
     scriptId: 'btc-breakout',
     title: 'BTC 突破',
     source: 'plot(close > ta.sma(close, 20) ? 1 : -1, title="signal")',
-    timeframe: '60',
+    timeframe: '1h',
     plot: 'signal',
   }],
 });

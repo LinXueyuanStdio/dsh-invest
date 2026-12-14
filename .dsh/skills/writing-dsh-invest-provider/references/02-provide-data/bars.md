@@ -73,7 +73,7 @@ Vela / 自选 / 盯盘
 
 | 字段 | 含义 |
 |---|---|
-| `series` | `SeriesKey`：venue / family / contract / symbol / timeframe / adjust / kind。`timeframe` 是**契约周期**：`1h` 不是 `60m`，`1m` 与 `1M` 大小写敏感；由 provider 的 caps 声明支持集合 |
+| `series` | `SeriesKey`：venue / family / contract / symbol / timeframe / adjust / kind。`timeframe` 是**契约周期**：接受 N+单位（`1h` / `1y`）与 Vela 写法（`60` / `Y`），核心在入口归一为 N+单位；`1m` 与 `1M` 大小写敏感；由 provider 的 caps 声明支持集合 |
 | `from` / `to` | epoch **毫秒**、闭区间；没给时核心已按周期算好（§2） |
 | `limit` | 夹紧后的**本次请求根数**，不是总历史 |
 | `session` | `'regular' \| 'extended'`；Router 总是显式传（缺省 regular），核心不按它过滤 bar |
@@ -210,7 +210,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
 ```
 
 `fetchBars` 的 `request` 是 `{ venue, marketType, symbol, kind, tf, from, to, limit }`：
-`tf` 是**湖周期**，和契约周期同一套写法（`1h` 不是 `60m`）；`classifyError` 返回
+`tf` 是**湖周期**，和契约周期同一套写法（接受 `1h` / `60` 等，归一为 N+单位）；`classifyError` 返回
 `{ kind: 'rate-limit' | 'transient' | 'fatal', retryAfterMs? }`。
 
 `LakeCaps` 全字段：`markets`（**必填**）、`kinds`（必填、非空）、

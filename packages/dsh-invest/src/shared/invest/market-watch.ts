@@ -8,10 +8,10 @@
  * @module dsh-invest/shared/invest/market-watch
  */
 
-import type { Timeframe } from '../market/time.ts';
+import type { TimeframeInput } from '../market/time.ts';
 
-/** 一个订阅周期；由调用方按 venue 能力校验。 */
-export type MarketWatchTimeframe = Timeframe;
+/** 一个订阅周期；接受 N+单位与 Vela 写法，由调用方按 venue 能力校验。 */
+export type MarketWatchTimeframe = TimeframeInput;
 
 /** 传输方式，与 `LiveTransport` 同值。 */
 export type MarketWatchTransport = 'websocket' | 'polling' | 'connecting';

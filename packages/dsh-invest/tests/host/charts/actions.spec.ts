@@ -320,8 +320,8 @@ describe('chart.open_intraday / chart.close_intraday', () => {
     expect(opened).toMatchObject({
       chart: 'main',
       priceStyle: 'dsh-intraday',
-      timeframe: '1',
-      previous: { priceStyle: 'line', timeframe: 'D' },
+      timeframe: '1m',
+      previous: { priceStyle: 'line', timeframe: '1d' },
     });
 
     let after = await store.load();
@@ -335,7 +335,7 @@ describe('chart.open_intraday / chart.close_intraday', () => {
     expect(inIntraday['intradayPrevious']).toEqual({ priceStyle: 'line', timeframe: 'D' });
 
     const closed = await run('chart.close_intraday');
-    expect(closed).toMatchObject({ chart: 'main', priceStyle: 'line', timeframe: 'D' });
+    expect(closed).toMatchObject({ chart: 'main', priceStyle: 'line', timeframe: '1d' });
 
     after = await store.load();
     if (!after.ok) throw new Error('恢复后文档读不出来');

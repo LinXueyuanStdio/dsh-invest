@@ -83,6 +83,17 @@ describe('key 归一', () => {
     expect(() => normalizeMarketKey({ venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' })).toThrow();
   });
 
+  test('周期接受 Vela 写法并归一为 N+单位', () => {
+    expect(normalizeMarketKey(
+      { venue: 'binance', symbol: 'BTCUSDT', timeframe: '60' },
+      () => 'spot',
+    ).timeframe).toBe('1h');
+    expect(normalizeMarketKey(
+      { venue: 'binance', symbol: 'BTCUSDT', timeframe: 'D' },
+      () => 'spot',
+    ).timeframe).toBe('1d');
+  });
+
   test('非法输入都折成 bad-args', async () => {
     const planners = createMarketPlanners({ hub: fakeHub().hub, familyOf: () => 'spot' });
     const plan = planners.get('bars');

@@ -1189,14 +1189,14 @@ test('script actions persist through the session log and bump revisions', async 
   await host.create(header('exs_script'), 'human:lxy');
 
   const first = await own(host, 'exs_script', 'script.write', {
-    scriptId: 'btc-breakout', title: '突破', source: 'plot(close, title="signal")', timeframe: '60', plot: 'signal',
+    scriptId: 'btc-breakout', title: '突破', source: 'plot(close, title="signal")', timeframe: '1h', plot: 'signal',
   });
-  expect(first).toMatchObject({ status: 'accepted', data: { scriptId: 'btc-breakout', revision: 1, timeframe: '60', plot: 'signal' } });
+  expect(first).toMatchObject({ status: 'accepted', data: { scriptId: 'btc-breakout', revision: 1, timeframe: '1h', plot: 'signal' } });
 
   const second = await own(host, 'exs_script', 'script.write', {
     scriptId: 'btc-breakout', source: 'plot(open, title="signal")',
   });
-  expect(second).toMatchObject({ status: 'accepted', data: { revision: 2, timeframe: '60', plot: 'signal' } });
+  expect(second).toMatchObject({ status: 'accepted', data: { revision: 2, timeframe: '1h', plot: 'signal' } });
 
   const list = await own(host, 'exs_script', 'script.list', {});
   expect(list.status).toBe('accepted');
@@ -1221,7 +1221,7 @@ test('market.pine binds a session script, pins timeframe/plot, and refuses remov
   const { host, persistence } = await rig();
   await host.create(header('exs_pine'), 'human:lxy');
   await own(host, 'exs_pine', 'script.write', {
-    scriptId: 'btc-breakout', title: '突破', source: 'plot(close, title="signal")', timeframe: '60', plot: 'signal',
+    scriptId: 'btc-breakout', title: '突破', source: 'plot(close, title="signal")', timeframe: '1h', plot: 'signal',
   });
 
   const defined = await own(host, 'exs_pine', 'trigger.define', {
@@ -1236,7 +1236,7 @@ test('market.pine binds a session script, pins timeframe/plot, and refuses remov
   };
   expect(definition.definition?.params).toMatchObject({
     scriptId: 'btc-breakout', title: '突破', venue: 'binance', ticker: 'BTC/USDT',
-    market: 'linear-usdt', timeframe: '60', plot: 'signal',
+    market: 'linear-usdt', timeframe: '1h', plot: 'signal',
   });
 
   const armed = await own(host, 'exs_pine', 'trigger.arm', { triggerId });
@@ -1264,7 +1264,7 @@ test('market.pine rejects a missing script and an unsupported timeframe', async 
   expect(missing).toMatchObject({ status: 'rejected', data: { code: 'script-missing' } });
 
   await own(host, 'exs_pine_bad', 'script.write', {
-    scriptId: 'btc', source: 'plot(close)', timeframe: '60', plot: 'signal',
+    scriptId: 'btc', source: 'plot(close)', timeframe: '1h', plot: 'signal',
   });
   const badTimeframe = await own(host, 'exs_pine_bad', 'trigger.define', {
     kind: 'market.pine',
@@ -1278,7 +1278,7 @@ test('create seeds the strategy signal script as a birth fact', async () => {
   await host.create(header('exs_seed'), 'human:lxy', {
     scripts: [{
       scriptId: 'strategy-signal', title: '突破策略', body: 'plot(close, title="signal")',
-      timeframe: '1', plot: 'signal', strategyId: 'strat_1',
+      timeframe: '1m', plot: 'signal', strategyId: 'strat_1',
     }],
   });
 
