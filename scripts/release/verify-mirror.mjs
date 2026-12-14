@@ -18,6 +18,7 @@ import { basename, join, relative } from 'node:path';
 import { attempt, capture, runConcurrent } from './process.mjs';
 import { packedIdentity, packedManifest, readChannelMarker, readPublishOrder } from './tarball.mjs';
 import { probeSource } from './verify-installed.mjs';
+import { readWorkspace } from './workspace.mjs';
 
 /** 国内用户最常见的镜像;`--registry` 可换。 */
 export const DEFAULT_MIRROR = 'https://registry.npmmirror.com';
@@ -99,6 +100,12 @@ export async function verifyMirror({
   const excluded = Array.isArray(marker?.excluded) ? marker.excluded : [];
   const order = readPublishOrder(directory);
   const rootManifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  // 自家包由发布链自己发布与校验,不吃 24h 冷静期。全量发布时它们被 workspace
+  // 链接,这条豁免无关紧要;`--only` 子集发布时依赖的组件可能刚发过,没有它
+  // 镜像校验会在发布后 24 小时内一律失败。第三方包仍按 24h 校验。
+  const internalNames = (await readWorkspace(root))
+    .filter((member) => !member.private)
+    .map((member) => member.name);
 
   const consumer = mirrorConsumerDirectory(root);
   await rm(consumer, { recursive: true, force: true });
@@ -123,6 +130,8 @@ export async function verifyMirror({
     'packages:',
     '  - "packages/*"',
     `minimumReleaseAge: ${MIRROR_MINIMUM_RELEASE_AGE_MINUTES}`,
+    'minimumReleaseAgeExclude:',
+    ...internalNames.map((name) => `  - ${JSON.stringify(name)}`),
     'linkWorkspacePackages: true',
     '',
   ].join('\n'));

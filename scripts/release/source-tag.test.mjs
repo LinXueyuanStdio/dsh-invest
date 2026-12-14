@@ -23,12 +23,22 @@ test('只发单个非核心包时 tag 用包名与版本', () => {
   );
 });
 
+test('非核心组合里有 workbench 时 tag 用 workbench 版本', () => {
+  assert.equal(
+    latestSourceTag([
+      { name: 'dsh-invest-provider-cnindex', version: '0.6.3' },
+      { name: 'dsh-invest-workbench', version: '1.0.0' },
+    ]),
+    'dsh-invest-workbench-v1.0.0',
+  );
+});
+
 test('没有核心又不止一个包:拒绝,因为没有唯一的版本名', () => {
   assert.throws(
     () => latestSourceTag([
-      { name: 'dsh-invest-workbench', version: '1.0.0' },
       { name: 'dsh-invest-home', version: '0.8.2' },
+      { name: 'dsh-invest-provider-cnindex', version: '0.6.3' },
     ]),
-    /只支持单个包/u,
+    /包级 tag 只支持单个包的发布/u,
   );
 });

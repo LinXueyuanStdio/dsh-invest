@@ -110,8 +110,9 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 - **只发一个包**：`order` / `pack` 接受 `--only pkg[,pkg]`，打包目录里就只有这些包，
    后续 `verify-installed` / `verify-mirror` / `publish` 只认目录，照常在它们上面跑。
    Actions 的 `Release` 也有同名输入。`latest` 只在成员里有 `dsh-invest` 时用
-   `v<核心版本>` 作 tag；只发单个非核心包时用 `<包名>-v<版本>`（例如
-   `dsh-invest-workbench-v1.0.0`），且不校验/创建发布说明与 GitHub Release。
+   `v<核心版本>` 作 tag；只发非核心包时，有 `dsh-invest-workbench` 就用
+   `dsh-invest-workbench-v<版本>`（例如 `dsh-invest-workbench-v1.0.0`），
+   否则只能是单个包并用 `<包名>-v<版本>`；这类发布不校验/创建发布说明与 GitHub Release。
 - **重跑是安全的**：registry 上已有这个版本、且 tarball 的 sha512 与 `dist.integrity` 相同就跳过；
   不同则**失败**——那说明改了东西没升版本号。发到一半断了，重跑会从断点继续。
 - **两条发布通道，名字就是 npm dist-tag**：`latest` 是正式版（不带 tag 的安装拿到的就是它），
@@ -137,6 +138,10 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 - **本机发**：`npm login` 一次（凭据落在 `~/.npmrc`）。`release:publish` 调的是
   `npm publish <tarball>`，所以 PATH 里要有 npm —— 只有 pnpm 不够（`pnpm publish` 会自己
   再打一次包，发出去的就不是验过的那份字节）。
+- **镜像校验的 24h 冷静期只卡第三方**：`verify-mirror` 的消费者对 workspace 里的自家包
+  （不含 private）设了 `minimumReleaseAgeExclude`；全量发布时它们本来就是本地链接，
+  `--only` 子集发布时依赖的组件刚发过，不豁免就会在 24h 内一律失败。第三方依赖照旧按
+  默认窗口校验。
 - **CI 发**：Actions 手动跑 [`release.yml`](./.github/workflows/release.yml)，选通道（默认 `latest`）。
   它比本地多两件事：完整 `check:all`、`--provenance`（要 `secrets.NPM_TOKEN` 与公开仓库）。
   `latest` 在 CI 里同样要求 tag 与 `package.json` 一致、且 tag 在 `main` 上；`next` 跳过 tag
