@@ -35,8 +35,6 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 
 > ⚠️ Quotes, charts, accounts and trading are wired to real data and real APIs. This does not constitute investment advice.
 
-One invest tab: Home for the day, then Chart, Markets, Watchlist, Assets and Strategies, with the low-frequency things under Me. They share one workspace and one instrument detail.
-
 ## 🏠 Home: the day in one screen
 
 <table align="center">
@@ -50,7 +48,7 @@ One invest tab: Home for the day, then Chart, Markets, Watchlist, Assets and Str
 - **Hot lists**: A-shares to global, by popularity, gainers or capital flow.
 - **Guide**: a few prompts that let DSH reshape the workbench.
 
-## 📊 Markets: explain the day first
+## 📊 Markets: the whole market in one screen
 
 <table align="center">
   <tr>
@@ -65,7 +63,7 @@ One invest tab: Home for the day, then Chart, Markets, Watchlist, Assets and Str
 - **One click to detail**: candles, intraday, order book, news and filings in one place.
 - **Rearranged**: toggle and reorder modules; a hidden module stops pulling quotes.
 
-## 📈 Charting: indicators, drawings, overlays, many charts
+## 📈 Charting: one screen for the instrument
 
 <p align="center"><img src="./assets/readme/chart-multiples.png" width="100%" alt="Several charts side by side: A-shares and crypto on one canvas"></p>
 
@@ -82,7 +80,7 @@ One invest tab: Home for the day, then Chart, Markets, Watchlist, Assets and Str
 - **Overlays**: another candle series on top, with correlation and relative return.
 - **Many charts**: open as many as you like, import them, and find them again.
 
-## 🔎 Watchlist: let a condition watch for you
+## 🔎 Watchlist: from one line to a group
 
 <p align="center"><img src="./assets/readme/watchlist.png" width="100%" alt="Watchlist: dynamic group and AI columns"></p>
 
@@ -91,15 +89,7 @@ One invest tab: Home for the day, then Chart, Markets, Watchlist, Assets and Str
 - **AI columns**: the model reads each row and answers, whole column or one row at a time.
 - **Large tables**: sorting, column settings, sharing; a large table stays smooth.
 
-## 💰 Assets: the books, laid out
-
-<p align="center"><img src="./assets/readme/asset.png" width="300" alt="Assets: equity, long/short mix, exposure and holdings"></p>
-
-- **By account or by strategy**: account equity, or strategy exposure.
-- **Risk at a glance**: long/short mix, net and gross exposure, concentration, unrealised P&L.
-- **Holdings**: average price, margin, liquidation price; a missing field shows `—`.
-
-## ⚡ Trading: it proposes, you approve
+## ⚡ Trading: from one line to a fill
 
 <table align="center">
   <tr>
@@ -114,17 +104,6 @@ One invest tab: Home for the day, then Chart, Markets, Watchlist, Assets and Str
 - **Trade details**: equity, unrealised P&L, positions, curve and pending work on one screen.
 - **Trajectory**: actions, quotes, risk and reconciliation are all searchable.
 - **Orders**: a persistent panel, one ticket with the book and funding rate beside it.
-
-## 🧩 Strategies and backtests: one rule set, another stage
-
-<p align="center"><img src="./assets/readme/strategy.png" width="100%" alt="Strategy page: sessions, strategy.md and hard limits"></p>
-
-<p align="center"><img src="./assets/readme/order-ticket.png" width="300" alt="Order panel: open/close, limit, slider, TP/SL and order book"></p>
-
-- **A strategy is a file you can carry**: the notes, the signal script and the parameters are all inside.
-- **Backtest, paper, live**: the same strategy, a different stage.
-- **Backtest results**: ending equity, max drawdown and fill count, reproducible.
-- **Automation**: event and price alerts write back into your session.
 
 ## 📋 Feature list
 
@@ -598,14 +577,40 @@ cash/positions ride in that session's checkpoint — never shared across Executo
 - **There is only one market lake**: `$DSH_HOME/invest/lake/` by default, independent of the workspace — the
   same instrument is the same data in every project.
 
-**Two write rules:**
+**Three write rules:**
 
-- **Writes are atomic**: losing power halfway never leaves half a file, and a corrupt main file falls back to its backup instead of being overwritten.
-- **Secrets live only in the official credential store**: `~/.dsh/.credentials.yaml` by default, mode `0600`; backing up the workspace never carries them.
+- **Atomic writes**: losing power halfway never leaves half a file, and a corrupt main file is
+  **never overwritten** — it falls back to `.bak` and waits for you to fix it. `chart.json` and
+  `watchlist.json` keep a backup chain; a corrupt `settings.json` simply falls back to defaults.
+- **Secrets live only in the official DSH credential store** (default `~/.dsh/.credentials.yaml`, `0600`), and
+  the API **never returns them**. Each provider writes into its own credential store when a connection/account is
+  created, and environment variables / `.env` are defaults only; the Providers settings page (and the agent's
+  `provider.configure`) can override them. Backing up the workspace never carries secrets — they were never there.
+- These endpoints listen on **loopback only**; anything off-machine gets a `403`.
 
 ## 🩺 Diagnostics and telemetry
 
 Start with Me → Diagnostics, or the local telemetry endpoint: recent logs, events and counters are there. Logs are redacted; request bodies, response bodies and credential values are never recorded. Everything stays local unless OTLP is explicitly enabled, and trading facts stay in the Executor Session's own log.
+
+Debug: `GET /dsh-invest/telemetry` (recent logs/events and counters) and
+`/health.observability` (whether it is on, and where it writes). Both are loopback routes.
+
+```bash
+curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200' | jq .counters
+curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
+```
+
+- Logs go through the host's `ctx.logger` (falling back to `console` when that service is
+  absent). Secret-looking keys, `Bearer` headers, and URL query secrets are redacted; request
+  bodies, response bodies, and credential values are never recorded.
+- Host logs/events land in `~/.dsh/invest/logs/`; browser `warn`/`error` records land in the
+  workspace's `.dsh/invest/client.log`. Both are disposable diagnostics; recovery state lives elsewhere.
+- Three deployment switches (in `cordis.yml`, not UI settings): `logLevel` (default `info`),
+  `telemetry` (default `local`; only `otlp` leaves the machine), and `otlpEndpoint`. OTLP is off
+  by default and degrades to local when the host has no `ctx.otel`.
+- Structured events carry low-cardinality facts only (action, venue, duration, bytes) — never
+  instrument codes, account ids, or amounts. Trading facts remain in the Executor Session's own
+  `session.sqlite`.
 
 ## ❓ FAQ
 
