@@ -33,7 +33,7 @@ const WINDOW = {
   limit: 40,
 };
 
-type Timeframe = '1m' | '5m' | '15m' | '30m' | '1h' | '1d' | '1w' | '1M';
+type Timeframe = '1m' | '5m' | '7m' | '15m' | '30m' | '1h' | '1d' | '1w' | '1M';
 
 /** 最小可解析响应（URL 断言只需要 parse 不抛）。 */
 const DAY_BODY = {
