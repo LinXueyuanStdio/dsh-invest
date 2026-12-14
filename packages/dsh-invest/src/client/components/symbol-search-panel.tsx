@@ -28,6 +28,7 @@ import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
+import { priceText as predictionPriceText } from '../chart/prediction-view.ts';
 import { MARKET_ORDER, compareSymbolSearchRows, foldSearchText, quoteRankOf, type MarketOrderKey } from '../symbol-search-order.ts';
 
 /** 首屏先加载多少个源(按声明的 order)。其余长尾源在主源预热完后自动补。 */
@@ -313,7 +314,7 @@ export interface SymbolSearchEntry {
   readonly base: string;
   readonly quote: string;
   readonly name?: string;
-  /** 预测市场:事件 id / 标题 / outcome 下标 / 概率(0..1)。 */
+  /** 预测市场:事件 id / 标题 / outcome 下标 / 价格。 */
   readonly eventId?: string;
   readonly eventTitle?: string;
   readonly outcomeIndex?: number;
@@ -381,10 +382,9 @@ function outcomeLabelOf(entry: SymbolSearchEntry): string {
   return label !== '' ? label : entry.ticker;
 }
 
-/** 预测市场的概率(目录给 0..1;兼容上游给百分数)。 */
-function probabilityOf(entry: SymbolSearchEntry): number | undefined {
-  if (entry.price === undefined || !Number.isFinite(entry.price)) return undefined;
-  return entry.price > 1 ? entry.price / 100 : entry.price;
+/** 预测市场的价格（目录给的是报价币种价格，不做 0–1 夹逼）。 */
+function priceOf(entry: SymbolSearchEntry): number | undefined {
+  return entry.price !== undefined && Number.isFinite(entry.price) ? entry.price : undefined;
 }
 
 /** 添加一条标的(多选模式的提交项):只有结构化字段。 */
@@ -2287,10 +2287,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                   const rowCount = symbol.eventId === undefined
                     ? symbol.entries.length
                     : eventOutcomeRows(symbol.entries).length;
-                  const topProbability = symbol.eventId === undefined
+                  const topPrice = symbol.eventId === undefined
                     ? undefined
                     : symbol.entries.reduce<number | undefined>((best, entry) => {
-                      const value = probabilityOf(entry);
+                      const value = priceOf(entry);
                       return value !== undefined && (best === undefined || value > best) ? value : best;
                     }, undefined);
                   return (
@@ -2323,12 +2323,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                         <strong>
                           {quote !== undefined
                             ? priceText(quote.price)
-                            : topProbability === undefined ? '—' : `${Math.round(topProbability * 100)}%`}
+                            : topPrice === undefined ? '—' : predictionPriceText(topPrice)}
                         </strong>
                         <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
                           {quote !== undefined
                             ? `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%`
-                            : topProbability === undefined ? '—' : t('add.chance')}
+                            : topPrice === undefined ? '—' : t('add.chance')}
                         </small>
                       </span>
                       {rowSaveControl(symbol, primary)}
@@ -2387,9 +2387,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                   {venueRows.map((row) => {
                     const quote = row.eventId === undefined ? quoteOf(instrumentRefKey(row)) : undefined;
                     const checked = selected.has(row.key);
-                    const probability = row.eventId === undefined
-                      ? undefined
-                      : probabilityOf(row) ?? (quote !== undefined && quote.price <= 1 ? quote.price : undefined);
+                    const price = row.eventId === undefined ? undefined : priceOf(row);
                     return (
                       <label
                         key={row.key}
@@ -2428,12 +2426,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                         <Spark quote={quote} sparkFor={props.sparkFor} />
                         <span className="dsh-invest-watchlist-add-price">
                           <strong>
-                            {probability !== undefined
-                              ? `${Math.round(probability * 100)}%`
+                            {price !== undefined
+                              ? predictionPriceText(price)
                               : quote !== undefined ? priceText(quote.price) : '—'}
                           </strong>
-                          <small className={probability !== undefined || quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
-                            {probability !== undefined
+                          <small className={price !== undefined || quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
+                            {price !== undefined
                               ? t('add.chance')
                               : quote !== undefined ? `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%` : '—'}
                           </small>

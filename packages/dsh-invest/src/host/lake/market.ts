@@ -10,7 +10,13 @@
  * @module dsh-invest/host/lake/market
  */
 
-import { TF_MS, TIMEFRAMES, type DataKind, type Timeframe } from './types.ts';
+import {
+  DEFAULT_LAKE_TIMEFRAMES,
+  lakeTimeframeMs,
+  lakeTimeframeOf,
+  type DataKind,
+  type Timeframe,
+} from './types.ts';
 import type { MarketCalendar, MarketDriver, MarketSession } from './venues/types.ts';
 
 /** 一个市场（注册边界补齐后，字段全必填）。 */
@@ -94,12 +100,25 @@ export function createMarket(input: MarketInput): Market {
     throw new TypeError(`lake: ${input.venue} · ${input.marketType} 没有交易日历`);
   }
   const calendar = normalizeCalendar(input.calendar);
+  const timeframes: Timeframe[] = [];
+  for (const timeframe of input.timeframes ?? DEFAULT_LAKE_TIMEFRAMES) {
+    const canonical = lakeTimeframeOf(timeframe);
+    if (canonical === undefined) {
+      throw new TypeError(
+        `lake: ${input.venue} · ${input.marketType} 的周期 ${String(timeframe)} 不是固定时长且不超过 1 天`,
+      );
+    }
+    if (!timeframes.includes(canonical)) timeframes.push(canonical);
+  }
+  if (timeframes.length === 0) {
+    throw new TypeError(`lake: ${input.venue} · ${input.marketType} 至少需要一个周期`);
+  }
   return {
     venue: input.venue,
     marketType: input.marketType,
     label: input.label ?? `${input.venue} · ${input.marketType}`,
     kinds: [...input.kinds],
-    timeframes: [...(input.timeframes ?? TIMEFRAMES)],
+    timeframes,
     calendar,
     ...(input.volumeOf === undefined ? {} : { volumeOf: input.volumeOf }),
     ...(input.maxWindowMs === undefined ? {} : { maxWindowMs: input.maxWindowMs }),
@@ -133,7 +152,7 @@ export function marketOfDriver(driver: MarketDriver, marketType: string): Market
  */
 export function lastClosedBar(market: Market, tf: Timeframe, now: number): number {
   if (!Number.isFinite(now)) throw new TypeError('lake: now 必须是有限数');
-  const tfMs = TF_MS[tf];
+  const tfMs = lakeTimeframeMs(tf);
   const calendar = market.calendar;
   if (calendar.firstDay !== undefined
     && now < epochOfLocal(calendar.timezone, dayOfKey(calendar.firstDay), 0)) {
@@ -196,8 +215,8 @@ export function lastClosedBar(market: Market, tf: Timeframe, now: number): numbe
  */
 export function barOpenAtOrBefore(market: Market, tf: Timeframe, at: number): number {
   if (!Number.isFinite(at)) throw new TypeError('lake: at 必须是有限数');
-  const tfMs = TF_MS[tf];
-  if (tf === '1d') return Math.floor(at / TF_MS['1d']) * TF_MS['1d'];
+  const tfMs = lakeTimeframeMs(tf);
+  if (tf === '1d') return Math.floor(at / tfMs) * tfMs;
   const calendar = market.calendar;
   if (isAlwaysOpen(calendar)) return Math.floor(at / tfMs) * tfMs;
 
@@ -237,7 +256,7 @@ export function barOpenAtOrBefore(market: Market, tf: Timeframe, at: number): nu
  */
 export function barCoverEnd(market: Pick<Market, 'calendar'>, tf: Timeframe, open: number): number {
   if (!Number.isFinite(open)) throw new TypeError('lake: open 必须是有限数');
-  const tfMs = TF_MS[tf];
+  const tfMs = lakeTimeframeMs(tf);
   const calendar = market.calendar;
   if (tf === '1d' || isAlwaysOpen(calendar)) return open + tfMs;
 

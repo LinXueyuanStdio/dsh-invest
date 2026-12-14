@@ -384,7 +384,7 @@ describe('首帧:框架先出来', () => {
         timeframes: ['60', 'D'],
         maxLimit: 2000,
         markets: [{ family: 'prediction' }],
-        caps: { history: { markets: ['prediction'], timeframes: ['60m', '1d'], pageSize: 2000, adjust: ['none'] } },
+        caps: { history: { markets: ['prediction'], timeframes: ['1h', '1d'], pageSize: 2000, adjust: ['none'] } },
       },
     };
     mountTestShell(
@@ -425,7 +425,7 @@ describe('首帧:框架先出来', () => {
           timeframes: ['60'],
           maxLimit: 2000,
           markets: [{ family: 'prediction' }],
-          caps: { history: { markets: ['prediction'], timeframes: ['60m'], pageSize: 2000, adjust: ['none'] } },
+          caps: { history: { markets: ['prediction'], timeframes: ['1h'], pageSize: 2000, adjust: ['none'] } },
         },
       }],
     );

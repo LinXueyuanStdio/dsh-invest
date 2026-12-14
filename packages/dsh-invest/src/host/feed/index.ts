@@ -56,6 +56,9 @@ import {
   type VenueTicker,
 } from './venues.ts';
 import { hostProviderOf, providerProxyOf } from '../../shared/settings.ts';
+import { timeframeMs } from '../../shared/timeframe.ts';
+
+export { timeframeMs };
 
 export { VENUES } from './venues.ts';
 export type { FeedTickersResult, Venue, VenueInit, VenueQuery, VenueTicker } from './venues.ts';
@@ -896,19 +899,6 @@ const DEFAULT_LIVE_TTL_MS = 1_000;
  * 折中;失败不缓存,所以上游恢复后下一次查询立刻生效。
  */
 const DEFAULT_SYMBOLS_TTL_MS = 60 * 60 * 1000;
-
-/** 一天/一周/一月的毫秒数。数字周期按分钟解释(Vela 的规范)。 */
-const UNIT_MS: Record<string, number> = {
-  D: 86_400_000,
-  W: 604_800_000,
-  M: 2_592_000_000,
-};
-
-/** 一个周期大约多长,只用于「没给 from」时反推默认窗口。 */
-export function timeframeMs(timeframe: string): number {
-  const unit = UNIT_MS[timeframe];
-  return unit ?? (Number.isFinite(Number(timeframe)) ? Number(timeframe) * 60_000 : 60_000);
-}
 
 /** 校验并夹紧 `limit`;上限取传输层与 venue 两者更小的那个。 */
 function normalizeLimit(limit: number | undefined, venue: Venue): number {

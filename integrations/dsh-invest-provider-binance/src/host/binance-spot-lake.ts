@@ -13,7 +13,7 @@ import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 import { assertHttpOk, classifyBinanceError, toBar } from './binance-usdm.ts';
-import { instrumentFileOf, TF_MS, type Timeframe } from './lake-types.ts';
+import { instrumentFileOf, timeframeMs, type Timeframe } from './lake-types.ts';
 import { fetchArchiveKlines, utcMonthStart } from './binance-archive.ts';
 import { positiveOf, softRecord } from './parse.ts';
 
@@ -137,7 +137,7 @@ export function createBinanceSpotLakeDriver(
       );
       assertHttpOk(response);
       const rows = Array.isArray(response.body) ? response.body : [];
-      const tfMs = TF_MS[request.tf];
+      const tfMs = timeframeMs(request.tf);
       const clock = now();
       const records: Bar[] = [];
       for (const row of rows) {
@@ -160,7 +160,7 @@ export function createBinanceSpotLakeDriver(
      */
     async fetchBulk(request: BarRequest): Promise<BarPage | undefined> {
       if (request.kind !== 'trade') throw new TypeError('binance-spot: 只支持 trade');
-      const tfMs = TF_MS[request.tf];
+      const tfMs = timeframeMs(request.tf);
       const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
       // 一页 REST 就能盖住的窗口不走归档：多下十几个 ZIP 反而更慢。
       if (request.to - request.from <= limit * tfMs) return undefined;

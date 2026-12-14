@@ -13,9 +13,9 @@ function bar(time: number, close: number): InvestMarketWatchBar {
   return { time, open: close, high: close, low: close, close };
 }
 
-/** 让播种 bar 与订阅周期对齐：60m 预警也能拿到两根已收盘。 */
+/** 让播种 bar 与订阅周期对齐：1h 预警也能拿到两根已收盘。 */
 function timeframeMs(timeframe: InvestMarketWatchSubject['timeframe']): number {
-  if (timeframe === '60m') return 60 * 60_000;
+  if (timeframe === '1h') return 60 * 60_000;
   if (timeframe === '30m') return 30 * 60_000;
   if (timeframe === '15m') return 15 * 60_000;
   if (timeframe === '5m') return 5 * 60_000;

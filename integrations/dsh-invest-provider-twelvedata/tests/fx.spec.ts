@@ -89,7 +89,7 @@ describe('Twelve Data 外汇 history', () => {
   it('caps 与平面是外汇的', () => {
     expect(facet().caps).toMatchObject({
       markets: ['fx'],
-      timeframes: ['1m', '5m', '15m', '30m', '60m', '1d'],
+      timeframes: ['1m', '5m', '15m', '30m', '1h', '1d'],
       planes: { fx: 'fx:twelvedata' },
     });
   });

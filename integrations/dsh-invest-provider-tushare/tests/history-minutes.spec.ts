@@ -35,7 +35,7 @@ const ROWS = [
 describe('tushare 分钟线', () => {
   it('1m/5m/15m/30m/60m 都进 caps，日周月还在', () => {
     const caps = facetOf().caps;
-    expect(caps.timeframes).toEqual(['1d', '1w', '1M', '1m', '5m', '15m', '30m', '60m']);
+    expect(caps.timeframes).toEqual(['1d', '1w', '1M', '1m', '5m', '15m', '30m', '1h']);
   });
 
   it('走 stk_mins，参数是本地时间串，不查复权因子', async () => {

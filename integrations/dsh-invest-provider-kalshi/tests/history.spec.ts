@@ -61,7 +61,7 @@ describe('kalshi history caps 与请求形状', () => {
 
   it('坏 ticker / 未声明周期都是 not-covered，且不打网络', async () => {
     for (const [symbol, timeframe] of [
-      ['not a ticker', '60m'],
+      ['not a ticker', '1h'],
       ['KXBTCD-26NOV2817-T58999.99', '1m'],
     ] as const) {
       const port = fakePort(respond);

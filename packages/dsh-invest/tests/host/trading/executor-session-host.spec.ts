@@ -1268,7 +1268,7 @@ test('market.pine rejects a missing script and an unsupported timeframe', async 
   });
   const badTimeframe = await own(host, 'exs_pine_bad', 'trigger.define', {
     kind: 'market.pine',
-    params: { scriptId: 'btc', venue: 'binance', ticker: 'BTC/USDT', timeframe: '7' },
+    params: { scriptId: 'btc', venue: 'binance', ticker: 'BTC/USDT', timeframe: '1q' },
   });
   expect(badTimeframe).toMatchObject({ status: 'rejected', data: { code: 'bad-timeframe' } });
 });

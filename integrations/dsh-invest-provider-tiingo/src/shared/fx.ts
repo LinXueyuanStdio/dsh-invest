@@ -21,12 +21,12 @@ export const FX_DESCRIPTION = {
 } as const;
 
 /** 能兑现的周期。 */
-export const FX_TIMEFRAMES = ['5m', '60m', '1d'] as const;
+export const FX_TIMEFRAMES = ['5m', '1h', '1d'] as const;
 
 /** 契约周期 → 上游 `resampleFreq`。 */
 export const FX_RESAMPLE = {
   '5m': '5min',
-  '60m': '1hour',
+  '1h': '1hour',
   '1d': '1day',
 } as const;
 

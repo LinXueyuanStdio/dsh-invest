@@ -12,6 +12,7 @@ const DAY = 86_400_000;
 
 function barMsOf(timeframe: string): number {
   if (timeframe === '1d') return DAY;
+  if (timeframe === '1h') return 3_600_000;
   return Number(timeframe.replace('m', '')) * 60_000;
 }
 

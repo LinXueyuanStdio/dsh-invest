@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createInvestMarketWatch, MarketWatchError } from '../../src/host/invest/market-watch.ts';
 import type { VenueInfo } from '../../src/shared/invest/projection.ts';
 
-function venue(id: string, timeframes: readonly string[] | null = ['1m', '5m', '60m']): VenueInfo {
+function venue(id: string, timeframes: readonly string[] | null = ['1m', '5m', '1h']): VenueInfo {
   return {
     id,
     display: { zh: id, en: id },
@@ -35,7 +35,8 @@ describe('investMarketWatch', () => {
   it('supports：坏周期 / 未知 venue / caps 不覆盖', () => {
     const { watch } = make();
     expect(watch.supports({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1m' })).toEqual({ ok: true });
-    expect(watch.supports({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1d' as never })).toMatchObject({ ok: false, code: 'bad-args' });
+    expect(watch.supports({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1q' as never })).toMatchObject({ ok: false, code: 'bad-args' });
+    expect(watch.supports({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1d' })).toMatchObject({ ok: false, code: 'not-covered' });
     expect(watch.supports({ venue: 'nope', ticker: 'BTCUSDT', timeframe: '1m' })).toMatchObject({ ok: false, code: 'not-covered' });
     expect(watch.supports({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '15m' })).toMatchObject({ ok: false, code: 'not-covered' });
     expect(watch.supports({ venue: 'empty', ticker: 'X', timeframe: '15m' })).toEqual({ ok: true });
@@ -45,7 +46,7 @@ describe('investMarketWatch', () => {
     const read = vi.fn(async () => ({ bars: [], asOf: 7, stale: true }));
     const { watch } = make({ read });
     const result = await watch.read(
-      { venue: 'binance', ticker: 'BTCUSDT', timeframe: '60m' },
+      { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1h' },
       { workspace: '/tmp/ws', limit: 10 },
     );
     expect(result).toEqual({ bars: [], asOf: 7, stale: true });
@@ -54,7 +55,7 @@ describe('investMarketWatch', () => {
       '/tmp/ws',
       10,
     );
-    await expect(watch.read({ venue: 'binance', ticker: 'X', timeframe: '1d' as never })).rejects.toBeInstanceOf(MarketWatchError);
+    await expect(watch.read({ venue: 'binance', ticker: 'X', timeframe: '1q' as never })).rejects.toBeInstanceOf(MarketWatchError);
   });
 
   it('subscribe：转发 closed/transport，并在 signal abort 时 stop', () => {

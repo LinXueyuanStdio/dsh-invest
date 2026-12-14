@@ -43,7 +43,7 @@ export function fakePort(
  */
 export function queryOf(symbol: string, extra: Partial<HistoryQuery> = {}): HistoryQuery {
   return {
-    series: { venue: 'kalshi', family: 'prediction', symbol, timeframe: '60m', adjust: 'none' },
+    series: { venue: 'kalshi', family: 'prediction', symbol, timeframe: '1h', adjust: 'none' },
     ...extra,
   } as HistoryQuery;
 }

@@ -1889,7 +1889,7 @@ export const DICT_ZH = {
   'pluginGroup.crypto': '加密',
   'pluginGroup.cryptoDesc': '现货/永续 K 线、长尾交易所与币种资料。',
   'pluginGroup.prediction': '预测市场',
-  'pluginGroup.predictionDesc': '事件合约的概率行情。',
+  'pluginGroup.predictionDesc': '事件合约的价格行情。',
   'pluginGroup.news': '资讯 · 公告',
   'pluginGroup.newsDesc': '公告、新闻与 RSS。',
   'pluginGroup.macro': '宏观',
@@ -1940,7 +1940,7 @@ export const DICT_ZH = {
   'symbolSearch.tab.forex': '外汇',
   'symbolSearch.tab.commodities': '大宗商品',
   'symbolSearch.tab.predictions': '预测',
-  'symbolSearch.probability': '概率 {p}',
+  'symbolSearch.probability': '价格 {p}',
 
   /*
    * 执行会话整页（`executor-session-page.tsx` 的读取/失败/重试外壳）。
@@ -2043,7 +2043,7 @@ export const DICT_ZH = {
   'add.loadMoreFailed': '加载更多失败。',
   'add.outcomes': '{n} 个结果',
   'add.outcomesHint': '点按结果选择',
-  'add.chance': '概率',
+  'add.chance': '价格',
   'pick.outcomesHint': '点按结果选择',
   'add.venues': '{n} 个交易场所',
   'pick.venuesHint': '点按交易所选择',

@@ -541,15 +541,13 @@ function applyClock(info: SymbolInfo, clock: VenueClock | undefined): void {
 /**
  * 把「这个标的能画成什么」写进 `SymbolInfo`。
  *
- * 预测市场的价格是 0–1 的概率、上游没有成交量：`volume: false` 让 Vela 不再自动
- * 加一条永远空的成交量栏（用户自己加的不会被删）。周期表来自 `/sources` 的 venue
- * 投影，Vela 据此把源供不了的档位置灰，而不是让用户切过去换一次 `not-covered`。
+ * 成交量是否可用由上游/目录自己的元数据回答，不按市场家族猜；预测市场可能有成交量
+ * （Kalshi / 42 都有），也可能没有。周期表来自 `/sources` 的 venue 投影，Vela 据此
+ * 把源供不了的档位置灰，而不是让用户切过去换一次 `not-covered`。
  * @param info - 正在组装的 `SymbolInfo`。
  * @param venueId - provider id。
- * @param type - 目录行的资产类别（可能缺席）。
  */
-function applyDisplayFacts(info: SymbolInfo, venueId: string, type?: string): void {
-  if (type === 'prediction' || hostVenueIsPrediction(venueId)) info['volume'] = false;
+function applyDisplayFacts(info: SymbolInfo, venueId: string): void {
   const timeframes = timeframesOfVenue(venueId);
   if (timeframes !== undefined) info['timeframes'] = timeframes;
 }
@@ -628,7 +626,7 @@ function symbolInfoOf(
     info['mintick'] = mintick;
     info['pricescale'] = Math.round(1 / mintick);
   }
-  applyDisplayFacts(info, venueId, descriptor.type);
+  applyDisplayFacts(info, venueId);
   return info;
 }
 
@@ -1114,7 +1112,7 @@ export function createHostProvider(
     subscribe(ticker, timeframe, onBar, opts) {
       const meta = metaOf(venueId);
       /*
-       * Vela 的周期写法（`1` / `60` / `D`）在订阅口要翻成契约写法（`1m` / `60m` / `1d`）：
+       * Vela 的周期写法（`1` / `60` / `D`）在订阅口要翻成契约写法（`1m` / `1h` / `1d`）：
        * 宿主 Hub 的 `SeriesKey.timeframe` 只认后者，直接把 `60` 发过去会被判成
        * `bad-args: 周期 60 没有 Vela 写法`，图表随即退回轮询。
        */

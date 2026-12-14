@@ -43,7 +43,7 @@ export function futuHistoryFacet(options: {
       const zone = TIMEZONE[symbol.market];
       const to = Number.isFinite(q.to) ? (q.to as number) : now();
       const limit = Math.max(1, Math.min(PAGE_SIZE, Math.floor(q.limit ?? PAGE_SIZE)));
-      const from = Number.isFinite(q.from) ? (q.from as number) : to - limit * (timeframe === '1d' ? DAY : Number(timeframe.replace('m', '')) * 60_000);
+      const from = Number.isFinite(q.from) ? (q.from as number) : to - limit * (timeframe === '1d' ? DAY : timeframe === '1h' ? 3_600_000 : Number(timeframe.replace('m', '')) * 60_000);
 
       const client = createFutuClient({ openWebSocket: opener, ...(options.url === undefined ? {} : { url: options.url }) });
       try {

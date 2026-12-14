@@ -40,7 +40,7 @@ describe('longbridgeManifests', () => {
 
   it('周期表映射为契约写法，页面 1000，adjust 只有 none', () => {
     const caps = longbridgeManifests()[0]!.facets.history!.caps;
-    expect(caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
+    expect(caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M']);
     expect(caps.pageSize).toBe(1000);
     expect(caps.adjust).toEqual(['none']);
   });

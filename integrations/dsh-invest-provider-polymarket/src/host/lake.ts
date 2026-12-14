@@ -25,7 +25,7 @@ export const LAKE_TIMEFRAMES: readonly Timeframe[] = ['1h', '4h', '1d'];
 
 /** 湖周期 → 历史面的 Vela 写法。 */
 const HISTORY_TIMEFRAME: Readonly<Record<string, string>> = {
-  '1h': '60m',
+  '1h': '1h',
   '4h': '4h',
   '1d': '1d',
 };

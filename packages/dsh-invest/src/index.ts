@@ -241,7 +241,7 @@ import {
   scriptValidationBars,
   type SeedSessionScript,
 } from './host/trading/executor-session-scripts.ts';
-import { VELA_TIMEFRAMES } from './shared/invest/timeframe.ts';
+import { timeframeOfVela } from './shared/invest/timeframe.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
 import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
@@ -488,7 +488,7 @@ export type { VenueRegistry } from './host/lake/venues/registry.ts';
 export type { InvestLakeVenues, LakeDriverFactory } from './host/lake/venues/service.ts';
 export type { Bar, DataKind, Timeframe } from './host/lake/types.ts';
 export type { InstrumentFile } from './host/lake/instrument.ts';
-/** 契约层周期（`'1m'` / `'60m'` / `'1d'` / `'1w'` / `'1M'`）；`HistoryCaps.timeframes` 用的就是它。 */
+/** 契约层周期（`'1m'` / `'1h'` / `'1d'` / `'1w'` / `'3M'` 等）；`HistoryCaps.timeframes` 用的就是它，由 provider 声明。 */
 export type { Resolution } from './shared/market/time.ts';
 export type {
   VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet, QuoteFacet, LakeFacet, LakeCaps, ExecutionFacet,
@@ -5369,7 +5369,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 if (signal.script.trim() === '' || signal.script.length > SESSION_SCRIPT_MAX_CHARS) {
                   log.warn(`策略 ${input.strategyId} 的 signal.pine 为空或超过 ${String(SESSION_SCRIPT_MAX_CHARS)} 字符，跳过种子`);
                 } else {
-                  const timeframe = VELA_TIMEFRAMES.includes(signal.config.timeframe)
+                  const timeframe = timeframeOfVela(signal.config.timeframe) !== undefined
                     ? signal.config.timeframe
                     : DEFAULT_SESSION_SCRIPT_TIMEFRAME;
                   if (timeframe !== signal.config.timeframe) {

@@ -178,7 +178,7 @@ export function registerPriceAlertActions(registry: ActionRegistry, service: Pri
         title: { type: 'string', description: 'Alert title (1..120 chars)' },
         rule: {
           type: 'object',
-          description: '{ venue, ticker, timeframe: 1m|5m|15m|30m|60m, direction: above|below, level }',
+          description: '{ venue, ticker, timeframe: 1m|5m|15m|30m|1h, direction: above|below, level }',
         },
         agentSessionIds: { type: 'array', items: { type: 'string' }, description: 'Agent session ids to deliver to; omit → caller session, [] → record only' },
         workspace: { type: 'string' },

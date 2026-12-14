@@ -132,7 +132,7 @@ describe('applyWith', () => {
     });
     await flush();
     expect(manifests.find((entry) => entry.id === venue('gate'))?.facets.history!.caps.timeframes)
-      .toEqual(['1m', '60m', '1d']);
+      .toEqual(['1m', '1h', '1d']);
     const noOhlcv = manifests.find((entry) => entry.id === venue('no-ohlcv'))!;
     expect(noOhlcv.facets.catalog).toBeDefined();
     expect(noOhlcv.facets.history).toBeUndefined();

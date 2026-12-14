@@ -13,8 +13,9 @@ import type { Bar, InstrumentFile, Timeframe } from 'dsh-invest';
 export type { Bar, Timeframe };
 
 /** 周期毫秒数。 */
-export const TF_MS: Readonly<Record<Timeframe, number>> = {
+export const TF_MS: Readonly<Record<string, number>> = {
   '1m': 60_000,
+  '3m': 180_000,
   '5m': 300_000,
   '15m': 900_000,
   '30m': 1_800_000,
@@ -107,4 +108,11 @@ export function instrumentFileOf(raw: unknown): InstrumentFile | undefined {
       ? { adjustments: raw['adjustments'].filter(isRecord) as Record<string, unknown>[] }
       : {}),
   } as InstrumentFile;
+}
+
+/** 周期毫秒数；调用方只传自己声明的周期。 */
+export function timeframeMs(timeframe: string): number {
+  const ms = TF_MS[timeframe];
+  if (ms === undefined) throw new TypeError(`未知周期:${timeframe}`);
+  return ms;
 }

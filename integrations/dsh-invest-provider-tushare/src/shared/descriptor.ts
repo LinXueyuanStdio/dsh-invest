@@ -125,7 +125,7 @@ export function exchangeVenueOf(venue: string): ExchangeVenue | undefined {
 export const HISTORY_TIMEFRAMES = ['1d', '1w', '1M'] as const;
 
 /** 分钟周期（`stk_mins` 原生五档）。 */
-export const MINUTE_TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m'] as const;
+export const MINUTE_TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h'] as const;
 
 /** 契约周期 → `stk_mins` 的 `freq`。 */
 export const MINUTE_FREQ: Readonly<Record<string, string>> = Object.freeze({
@@ -133,7 +133,7 @@ export const MINUTE_FREQ: Readonly<Record<string, string>> = Object.freeze({
   '5m': '5min',
   '15m': '15min',
   '30m': '30min',
-  '60m': '60min',
+  '1h': '60min',
 });
 
 /**

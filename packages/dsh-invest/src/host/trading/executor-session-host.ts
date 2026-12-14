@@ -19,7 +19,7 @@ import { PersistenceError, type ExecutorSessionPersistence } from 'dsh-invest-ex
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { randomUUID } from 'node:crypto';
 import { describeError } from '../../shared/errors.ts';
-import { VELA_TIMEFRAMES } from '../../shared/invest/timeframe.ts';
+import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import {
   decideFire, foldTriggers, marketWatchFires, normalizePineParams,
@@ -432,8 +432,8 @@ export function createExecutorSessionHost(
           throw new ComposeError('too-many-scripts', `最多 ${String(SESSION_SCRIPT_MAX_COUNT)} 段脚本`);
         }
         const timeframe = input.timeframe ?? existing?.timeframe ?? DEFAULT_SESSION_SCRIPT_TIMEFRAME;
-        if (!VELA_TIMEFRAMES.includes(timeframe)) {
-          throw new ComposeError('bad-timeframe', `timeframe 只能是 ${VELA_TIMEFRAMES.join(' / ')}`);
+        if (timeframeOfVela(timeframe) === undefined) {
+          throw new ComposeError('bad-timeframe', 'timeframe 不是合法的 Vela 周期');
         }
         const plot = input.plot ?? existing?.plot ?? DEFAULT_SESSION_SCRIPT_PLOT;
         const title = input.title ?? existing?.title;

@@ -111,7 +111,7 @@ describe('eastmoney 港美股个股 history', () => {
 describe('eastmoney 港美股分钟', () => {
   it('周期表按市场分开:港股有 5–60 分钟,美股只有日/周/月', () => {
     expect(eastmoneyOverseasHistoryFacet('hk').caps.timeframes)
-      .toEqual(['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M']);
+      .toEqual(['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M']);
     expect(eastmoneyOverseasHistoryFacet('us').caps.timeframes)
       .toEqual(['1m', '1d', '1w', '1M']);
   });

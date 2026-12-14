@@ -16,7 +16,7 @@ describe('barsUrl', () => {
   });
 
   it('60m → 1Hour，1d → 1Day', () => {
-    const hour = new URL(barsUrl({ symbol: 'A', timeframe: '60m', from: 0, to: 86_400_000, limit: 1 }));
+    const hour = new URL(barsUrl({ symbol: 'A', timeframe: '1h', from: 0, to: 86_400_000, limit: 1 }));
     expect(hour.searchParams.get('timeframe')).toBe('1Hour');
     const day = new URL(barsUrl({ symbol: 'A', timeframe: '1d', from: 0, to: 86_400_000, limit: 1 }));
     expect(day.searchParams.get('timeframe')).toBe('1Day');

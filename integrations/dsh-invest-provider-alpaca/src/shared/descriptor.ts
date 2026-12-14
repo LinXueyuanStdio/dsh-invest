@@ -8,14 +8,14 @@ export const SOURCE_DESCRIPTION = {
   en: 'Alpaca US intraday and daily bars (API key; free IEX feed, 200 req/min, 15-minute delay)',
 } as const;
 export const BASE = 'https://data.alpaca.markets';
-export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m', '1d'] as const;
+export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '1d'] as const;
 export const PAGE_SIZE = 5000;
 export const TIMEFRAME = {
   '1m': '1Min',
   '5m': '5Min',
   '15m': '15Min',
   '30m': '30Min',
-  '60m': '1Hour',
+  '1h': '1Hour',
   '1d': '1Day',
 } as const;
 export const KEY_ENV = 'APCA_API_KEY_ID';

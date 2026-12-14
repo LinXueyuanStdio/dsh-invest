@@ -229,7 +229,7 @@ function chartProviderOf(
     if (paused || live !== undefined || liveQuery === undefined) return;
     const { ticker, timeframe, onBar } = liveQuery;
     const identity = marketOfTicker(ticker, market, venue);
-    // Hub 的 stream caps 用契约层周期（1d/60m），Vela 的 D/60 要先换算。
+    // Hub 的 stream caps 用契约层周期（1d/1h），Vela 的 D/60 要先换算。
     const resolution = timeframeOfVela(timeframe) ?? timeframe;
     live = sharedMarketStream().subscribe({
       venue,

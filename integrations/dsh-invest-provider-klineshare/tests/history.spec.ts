@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { klineShareHistory } from '../src/host/history.ts';
 import { auth, portOf } from './helpers.ts';
 
-const series = (family: 'stock' | 'etf', symbol: string, timeframe: '1d' | '60m') => ({
+const series = (family: 'stock' | 'etf', symbol: string, timeframe: '1d' | '1h') => ({
   venue: 'klineshare' as const,
   family,
   symbol,

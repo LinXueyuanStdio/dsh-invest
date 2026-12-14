@@ -34,7 +34,7 @@ const KLT: Readonly<Record<string, number>> = {
   '5m': 5,
   '15m': 15,
   '30m': 30,
-  '60m': 60,
+  '1h': 60,
   '1d': 101,
   '1w': 102,
   '1M': 103,
@@ -362,7 +362,7 @@ export function eastmoneyHistoryFacet(venue: string, baseUrl: string = KLINE_BAS
   const family = venueDeclOf(venue)?.marketType ?? 'etf';
   return {
     caps: {
-      timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
+      timeframes: ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'],
       pageSize: MAX_LIMIT,
       adjust: ['qfq'],
       notCoveredStatus: [],

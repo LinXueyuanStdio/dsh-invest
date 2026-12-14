@@ -116,8 +116,17 @@ function nextUpdatedAt(previous: string, at: number): string {
 }
 
 function timeframeMs(timeframe: string): number {
-  const minutes = Number.parseInt(timeframe, 10);
-  return (Number.isFinite(minutes) && minutes > 0 ? minutes : 1) * 60_000;
+  const match = /^(\d+)([smhdwM])$/.exec(timeframe);
+  if (match === null) return 60_000;
+  const count = Number(match[1]);
+  const unit = match[2]!;
+  if (!Number.isSafeInteger(count) || count <= 0) return 60_000;
+  if (unit === 'M') return count * 30 * 86_400_000;
+  if (unit === 's') return count * 1_000;
+  if (unit === 'm') return count * 60_000;
+  if (unit === 'h') return count * 3_600_000;
+  if (unit === 'd') return count * 86_400_000;
+  return count * 604_800_000;
 }
 
 /** 只保留新字段的记录；旧记录的 delivery/sessionId 归一成 agentSessionIds。 */
@@ -145,7 +154,7 @@ function subjectOf(rule: PriceAlertRule): InvestMarketWatchSubject {
   };
 }
 
-/** 出错时的标的身份：`binance/linear-usdt NVDAUSDT (60m)`。 */
+/** 出错时的标的身份：`binance/linear-usdt NVDAUSDT (1h)`。 */
 function identityOf(rule: PriceAlertRule): string {
   return `${rule.venue}${rule.marketType === undefined ? '' : `/${rule.marketType}`} ${rule.ticker} (${rule.timeframe})`;
 }

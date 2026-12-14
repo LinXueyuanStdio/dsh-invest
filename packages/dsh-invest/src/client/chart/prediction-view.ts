@@ -133,22 +133,37 @@ export function predictionGroupOf(
 }
 
 /**
- * 概率的展示文本：0–1 折成百分比。
- * @param value - 概率；缺席或非有限值给 `—`。
+ * 价格的展示文本：原始数值，不乘 100，也不夹进 0–1。
+ *
+ * 小数位按量级取（0.62 / 0.005 / 0.000116）；缺席或非有限值给 `—`。
+ * @param value - 价格；缺席或非有限值给 `—`。
  * @returns 展示串。
  */
-export function probabilityText(value: number | undefined): string {
+export function priceText(value: number | undefined): string {
   if (value === undefined || !Number.isFinite(value)) return '—';
-  const percent = value * 100;
-  return `${percent < 1 ? percent.toFixed(1) : Math.round(percent)}%`;
+  if (value === 0) return '0';
+  const absolute = Math.abs(value);
+  const digits = absolute >= 1 ? 2 : absolute >= 0.01 ? 4 : absolute >= 0.001 ? 5 : 8;
+  return value.toFixed(digits).replace(/\.?0+$/u, '');
+}
+
+/**
+ * 价格变化的展示文本：带符号，单位是报价币种价格本身。
+ * @param value - 价格变化。
+ * @returns 展示串。
+ */
+export function priceDeltaText(value: number | undefined): string {
+  if (value === undefined || !Number.isFinite(value)) return '—';
+  if (value === 0) return '0';
+  return `${value > 0 ? '+' : ''}${priceText(value)}`;
 }
 
 /**
  * 取最后一根 finite close。
  * @param bars - 按时间升序的 bars。
- * @returns 概率；没有有效 close 时 undefined。
+ * @returns 价格；没有有效 close 时 undefined。
  */
-export function lastProbabilityOf(bars: readonly { close: number }[]): number | undefined {
+export function lastPriceOf(bars: readonly { close: number }[]): number | undefined {
   for (let index = bars.length - 1; index >= 0; index -= 1) {
     const close = bars[index]?.close;
     if (typeof close === 'number' && Number.isFinite(close)) return close;

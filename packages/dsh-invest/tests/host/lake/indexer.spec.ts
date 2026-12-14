@@ -7,11 +7,11 @@ import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { indexAll, indexSeries } from '../../../src/host/lake/indexer.ts';
 import { partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail, clearTail } from '../../../src/host/lake/tail.ts';
-import { bar, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
+import { bar, dataFor, lakeTimeframeMs, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
 
 const key: SeriesKey = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' };
 const other: SeriesKey = { ...key, symbol: 'ETHUSDT' };
-const TF = TF_MS[key.tf];
+const TF = lakeTimeframeMs(key.tf);
 const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
 
 let root = '';

@@ -34,7 +34,7 @@ import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from './index.ts';
 import type { Flight } from './flight.ts';
 import { barGaps, calendarGaps, type BarGap } from './gaps.ts';
 import { aggregateBars, durationOf, selectAggregatedWindow } from './aggregate.ts';
-import { VELA_TIMEFRAMES } from '../../shared/invest/timeframe.ts';
+import { AGGREGATION_TIMEFRAMES } from '../../shared/invest/timeframe.ts';
 import type { LiveRegistry } from './live-registry.ts';
 import { lakeStats, type FeedSource } from './lake-stats.ts';
 import type { Venue } from './venues.ts';
@@ -225,7 +225,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
   /** venue 在湖里的序列键;没声明映射或不支持这个周期就 undefined。 */
   function lakeKeyOf(venue: Venue | undefined, query: FeedQuery): SeriesKey | undefined {
     const map = venue?.lake;
-    if (map === undefined) return undefined;
+    if (map === undefined || venue === undefined) return undefined;
     const tf = map.timeframe(query.timeframe);
     if (tf === undefined) return undefined;
     const symbol = map.ticker(query.ticker);
@@ -259,7 +259,7 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     reader: LakeReaderLike | undefined,
   ): LakeSource | undefined {
     const map = venue?.lake;
-    if (map === undefined) return undefined;
+    if (map === undefined || venue === undefined) return undefined;
     const symbol = map.ticker(query.ticker);
     const target = lakeTargetOf(map, query, symbol);
     if (target === undefined) return undefined;
@@ -278,13 +278,14 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     const calendar = query.timeframe === 'D' || query.timeframe === 'W' || query.timeframe === 'M';
     // 有交易时段的市场只做日历聚合（见函数注释）。
     if (!calendar && venue?.clock !== undefined) return undefined;
-    const candidates = VELA_TIMEFRAMES
+    const candidates = new Set([...AGGREGATION_TIMEFRAMES, ...venue.timeframes]);
+    const ordered = [...candidates]
       .map((tf) => ({ tf, ms: durationOf(tf) }))
       .filter((candidate): candidate is { tf: string; ms: number } => candidate.ms !== undefined
         && candidate.ms < targetMs
         && (calendar || targetMs % candidate.ms === 0))
       .sort((left, right) => right.ms - left.ms);
-    for (const candidate of candidates) {
+    for (const candidate of ordered) {
       const tf = map.timeframe(candidate.tf);
       if (tf === undefined) continue;
       const key = keyOf(tf);

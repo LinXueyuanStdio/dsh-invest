@@ -1,6 +1,6 @@
 /**
  * 图内 outcome legend。Vela 原生 legend 只有「标题 + 单值」，表达不了
- * 每个 outcome 各自的概率；这里按原型在 chart cell 左上角画一组 chip，
+ * 每个 outcome 各自的价格；这里按原型在 chart cell 左上角画一组 chip，
  * 并把叠加开关放在同一块里，图内就能开/关。
  */
 
@@ -8,13 +8,14 @@ import {
   isPredictionOverlayEnabled,
   setPredictionOverlayEnabled,
 } from './prediction-overlay.ts';
+import { priceText } from './prediction-view.ts';
 
 export const PREDICTION_LEGEND_TESTID = 'prediction-legend';
 
 export interface PredictionLegendOutcome {
   readonly ticker: string;
   readonly label: string;
-  readonly probability?: number;
+  readonly price?: number;
   readonly selected: boolean;
   readonly color: string;
 }
@@ -25,12 +26,6 @@ export interface PredictionLegendModel {
   readonly question: string;
   readonly locale: 'zh' | 'en';
   readonly outcomes: readonly PredictionLegendOutcome[];
-}
-
-function percentOf(value: number | undefined): string {
-  return value === undefined || !Number.isFinite(value)
-    ? '—'
-    : `${(value * 100).toFixed(value > 0 && value < 0.01 ? 1 : 0)}%`;
 }
 
 export function mountPredictionLegend(cell: HTMLElement): HTMLElement {
@@ -101,11 +96,11 @@ export function renderPredictionLegend(root: HTMLElement, model: PredictionLegen
     label.style.whiteSpace = 'nowrap';
     label.style.maxWidth = '150px';
     const value = document.createElement('b');
-    value.textContent = percentOf(outcome.probability);
+    value.textContent = priceText(outcome.price);
     value.style.fontVariantNumeric = 'tabular-nums';
     item.append(dot, label, value);
     items.append(item);
-    readable.push(`${outcome.label} ${percentOf(outcome.probability)}`);
+    readable.push(`${outcome.label} ${priceText(outcome.price)}`);
   }
   root.append(head, items);
   root.title = model.question;

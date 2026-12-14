@@ -8,7 +8,7 @@
  */
 
 import type { BarPage, BarRequest, BarSource, DataKind, FetchJson, VenueErrorKind } from 'dsh-invest';
-import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
+import { bar, instrumentFileOf, timeframeMs, type Bar, type Timeframe } from './lake-types.ts';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import { COINM_BASE } from '../shared/descriptor.ts';
 import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
@@ -166,7 +166,7 @@ function createBinanceDerivativeDriver(
     const response = await http(klinesUrl(request.symbol, request.tf, from, limit, options.base, options.prefix));
     assertHttpOk(response);
     const rows = Array.isArray(response.body) ? response.body : [];
-    const tfMs = TF_MS[request.tf];
+    const tfMs = timeframeMs(request.tf);
     const clock = now();
     const records: Bar[] = [];
     for (const row of rows) {
@@ -206,7 +206,7 @@ function createBinanceDerivativeDriver(
       const last = records.at(-1);
       return {
         records,
-        ...(last === undefined ? {} : { nextFrom: last.eventTime + TF_MS[request.tf] }),
+        ...(last === undefined ? {} : { nextFrom: last.eventTime + timeframeMs(request.tf) }),
       };
     },
     /*
@@ -216,7 +216,7 @@ function createBinanceDerivativeDriver(
     async fetchBulk(request: BarRequest): Promise<BarPage | undefined> {
       if (request.kind !== 'trade') throw new TypeError('binance-usdm: 只支持 trade');
       // 一页 REST 就能盖住的窗口不走归档。
-      if (request.to - request.from <= Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit))) * TF_MS[request.tf]) return undefined;
+      if (request.to - request.from <= Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit))) * timeframeMs(request.tf)) return undefined;
       const clock = now();
       const archiveEnd = utcMonthStart(clock) - 1;
       const archiveFrom = Math.max(request.from, options.archiveStart);
@@ -243,7 +243,7 @@ function createBinanceDerivativeDriver(
           records.push(...rows);
           // 上个月的归档可能还没发布：没盖到 archiveTo 的尾巴交给 REST。
           const covered = rows.at(-1)?.eventTime;
-          const tail = covered === undefined ? archiveFrom : covered + TF_MS[request.tf];
+          const tail = covered === undefined ? archiveFrom : covered + timeframeMs(request.tf);
           if (tail <= archiveTo) segments.push({ from: tail, to: archiveTo });
         } catch {
           segments.push({ from: archiveFrom, to: archiveTo });
@@ -259,7 +259,7 @@ function createBinanceDerivativeDriver(
       const last = sorted.at(-1);
       return {
         records: sorted,
-        ...(last === undefined ? {} : { nextFrom: last.eventTime + TF_MS[request.tf] }),
+        ...(last === undefined ? {} : { nextFrom: last.eventTime + timeframeMs(request.tf) }),
       };
     },
     classifyError: classifyBinanceError,

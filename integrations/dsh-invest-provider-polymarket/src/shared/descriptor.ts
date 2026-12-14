@@ -94,7 +94,7 @@ export const CATALOG_MAX_OUTCOMES = 1200;
  * `fidelity=1440` 的日点集聚成。不声明分钟级:预测市场的价格是阶梯,
  * 1 分钟桶里大部分是同一个数,徒增上游请求。也**不**声明它做不到的周期。
  */
-export const HISTORY_TIMEFRAMES = ['60m', '4h', '1d', '1w', '1M'] as const;
+export const HISTORY_TIMEFRAMES = ['1h', '4h', '1d', '1w', '1M'] as const;
 
 /**
  * 单页根数上限。
@@ -116,7 +116,7 @@ export const HISTORY_PAGE_SIZE = 2000;
  * 周/月用 4 小时点:代价是每 15 天窗口多传 40–120 KB,换到的是真实的 high/low。
  */
 export const FIDELITY_MINUTES: Readonly<Record<string, number>> = Object.freeze({
-  '60m': 5,
+  '1h': 5,
   '4h': 15,
   '1d': 60,
   '1w': 240,

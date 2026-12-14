@@ -49,7 +49,7 @@ export const SINA_STOCK_SCALE: Readonly<Record<string, number>> = Object.freeze(
   '5m': 5,
   '15m': 15,
   '30m': 30,
-  '60m': 60,
+  '1h': 60,
   '1d': 240,
   '1w': 1200,
 });

@@ -60,7 +60,7 @@ afterEach(() => {
 });
 
 describe('predictionPanelContribution', () => {
-  it('列出同 question 的 outcome 和概率，选中项高亮', async () => {
+  it('列出同 question 的 outcome 和价格，选中项高亮', async () => {
     stubEventRows(rows);
     const api = apiOf();
     const host = document.createElement('div');
@@ -70,9 +70,9 @@ describe('predictionPanelContribution', () => {
     const text = host.textContent ?? '';
     expect(text).toContain('Will Vance win?');
     expect(text).toContain('No');
-    expect(text).toContain('62%');
+    expect(text).toContain('0.62');
     expect(text).toContain('Yes');
-    expect(text).toContain('38%');
+    expect(text).toContain('0.38');
     expect(host.querySelector('[aria-current="true"]')?.textContent).toContain('No');
     destroy?.();
     expect(host.querySelector('.dsh-invest-prediction-root')).toBeNull();

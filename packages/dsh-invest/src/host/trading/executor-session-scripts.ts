@@ -12,7 +12,7 @@ import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { SessionScriptMeta } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { IndicatorBar } from '../../shared/indicator/engine.ts';
-import { VELA_TIMEFRAMES } from '../../shared/invest/timeframe.ts';
+import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 
 /** 单段脚本上限；与策略的 signal.pine 对齐。 */
 export const SESSION_SCRIPT_MAX_CHARS = 20_000;
@@ -130,7 +130,7 @@ export function seedScriptEvent(seed: SeedSessionScript): PendingExecutorEvent {
   if (seed.body.trim() === '' || seed.body.length > SESSION_SCRIPT_MAX_CHARS) {
     throw new Error(`bad-script-body:${String(seed.body.length)}`);
   }
-  if (!VELA_TIMEFRAMES.includes(seed.timeframe)) throw new Error(`bad-timeframe:${seed.timeframe}`);
+  if (timeframeOfVela(seed.timeframe) === undefined) throw new Error(`bad-timeframe:${seed.timeframe}`);
   if (seed.plot === '' || seed.plot.length > 64) throw new Error(`bad-plot:${seed.plot}`);
   return {
     v: 2,

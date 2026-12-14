@@ -1,5 +1,5 @@
 /**
- * 预测市场 outcomes 侧栏：事件问题、当前概率、24h 变化、结算与全部候选。
+ * 预测市场 outcomes 侧栏：事件问题、当前价格、24h 变化、结算与全部候选。
  *
  * 面板带 `when`（只在预测市场标的上出现），由贡献安装器按当前标的登记/撤销；
  * 控制器负责在进入预测标的时自动打开、离开时关掉。数据走
@@ -16,14 +16,16 @@ import {
   type PredictionMeta,
 } from './prediction-meta.ts';
 import {
-  lastProbabilityOf,
+  lastPriceOf,
   predictionGroupOf,
   PREDICTION_MAX_OUTCOMES,
-  probabilityText,
+  priceDeltaText,
+  priceText,
   tickerOfChartSymbol,
   type PredictionOutcomeView,
 } from './prediction-view.ts';
 import { venueOfChartSymbol } from './prediction.ts';
+import { timeframeMs } from '../../shared/timeframe.ts';
 import { hostVenueInfo, hostVenueIsPrediction } from './host-provider.ts';
 import {
   isPredictionOverlayEnabled,
@@ -47,18 +49,6 @@ export const PREDICTION_PANEL_ID = domIdOf(PREDICTION_PANEL_CONTRIBUTION_ID);
 
 const LOAD_TIMEOUT_MS = 15_000;
 
-const TF_MS: Readonly<Record<string, number>> = {
-  '1': 60_000,
-  '5': 300_000,
-  '15': 900_000,
-  '60': 3_600_000,
-  '1h': 3_600_000,
-  '4h': 14_400_000,
-  '1d': 86_400_000,
-  '1w': 604_800_000,
-  '1M': 2_592_000_000,
-};
-
 function textOf(locale: 'zh' | 'en'): {
   loading: string;
   unsupported: string;
@@ -67,8 +57,6 @@ function textOf(locale: 'zh' | 'en'): {
   retry: string;
   overlay: string;
   outcomes: string;
-  source: string;
-  chance: string;
   noTrades: string;
   stale: string;
   live: string;
@@ -86,8 +74,6 @@ function textOf(locale: 'zh' | 'en'): {
       retry: '重试',
       overlay: '叠加全部 outcome',
       outcomes: 'Outcomes',
-      source: 'Polymarket · public CLOB',
-      chance: '概率',
       noTrades: '还没有成交',
       stale: '数据陈旧',
       live: '实时',
@@ -104,8 +90,6 @@ function textOf(locale: 'zh' | 'en'): {
       retry: 'Retry',
       overlay: 'Overlay all outcomes',
       outcomes: 'Outcomes',
-      source: 'Polymarket · public CLOB',
-      chance: 'chance',
       noTrades: 'No trades yet',
       stale: 'Stale',
       live: 'Live',
@@ -125,10 +109,10 @@ function withTimeout<T>(promise: Promise<T>, ms = LOAD_TIMEOUT_MS): Promise<T | 
 
 function valueOf(series: readonly PredictionOverlaySeries[] | undefined, ticker: string): number | undefined {
   const found = series?.find((one) => one.ticker === ticker);
-  return found === undefined ? undefined : lastProbabilityOf(found.bars);
+  return found === undefined ? undefined : lastPriceOf(found.bars);
 }
 
-/** 概率的变化，单位是百分点（0.04 → +4pp）。 */
+/** 价格的变化，单位是报价币种价格本身（0.04 → +0.04）。 */
 function deltaOf(
   series: readonly PredictionOverlaySeries[] | undefined,
   ticker: string,
@@ -137,7 +121,7 @@ function deltaOf(
   const bars = series?.find((one) => one.ticker === ticker)?.bars;
   if (bars === undefined || bars.length < 2) return undefined;
   const last = bars[bars.length - 1]!;
-  const span = TF_MS[timeframe] ?? 3_600_000;
+  const span = timeframeMs(timeframe);
   const target = last.time - 24 * 3_600_000;
   let previous: number | undefined;
   for (let index = bars.length - 1; index >= 0; index -= 1) {
@@ -149,13 +133,7 @@ function deltaOf(
     if (index === 0) break;
     if (bar.time < target + span) break;
   }
-  return previous === undefined ? undefined : (last.close - previous) * 100;
-}
-
-function ppText(delta: number | undefined): string {
-  if (delta === undefined || !Number.isFinite(delta)) return '—';
-  const sign = delta > 0 ? '+' : '';
-  return `${sign}${delta.toFixed(delta !== 0 && Math.abs(delta) < 1 ? 1 : 0)}pp`;
+  return previous === undefined ? undefined : last.close - previous;
 }
 
 function resolutionText(meta: PredictionMeta | undefined, locale: 'zh' | 'en'): string {
@@ -167,7 +145,7 @@ function resolutionText(meta: PredictionMeta | undefined, locale: 'zh' | 'en'): 
 }
 
 function statusOf(
-  probability: number | undefined,
+  price: number | undefined,
   meta: PredictionMeta | undefined,
   series: readonly PredictionOverlaySeries[] | undefined,
   ticker: string,
@@ -176,24 +154,24 @@ function statusOf(
 ): { label: string; tone: 'live' | 'stale' | 'empty' | 'resolved' } {
   const text = textOf(locale);
   if (meta?.closed === true) return { label: text.resolved, tone: 'resolved' };
-  if (probability === undefined) return { label: text.noTrades, tone: 'empty' };
+  if (price === undefined) return { label: text.noTrades, tone: 'empty' };
   const bars = series?.find((one) => one.ticker === ticker)?.bars;
   const last = bars === undefined || bars.length === 0 ? undefined : bars[bars.length - 1];
-  const span = TF_MS[timeframe] ?? 3_600_000;
+  const span = timeframeMs(timeframe);
   if (last !== undefined && Date.now() - last.time > span * 2) {
     return { label: text.stale, tone: 'stale' };
   }
   return { label: text.live, tone: 'live' };
 }
 
-interface OutcomeProbability {
+interface OutcomePrice {
   readonly outcome: PredictionOutcomeView;
-  readonly probability?: number;
+  readonly price?: number;
 }
 
 interface Loaded {
   question: string;
-  rows: readonly OutcomeProbability[];
+  rows: readonly OutcomePrice[];
   meta?: PredictionMeta;
 }
 
@@ -216,7 +194,7 @@ async function loadOutcomes(api: PanelApi): Promise<Loaded | undefined> {
   }
   const outcomes = group.outcomes.slice(0, PREDICTION_MAX_OUTCOMES).map((outcome) => ({
     outcome,
-    ...(outcome.price === undefined ? {} : { probability: outcome.price }),
+    ...(outcome.price === undefined ? {} : { price: outcome.price }),
   }));
   return {
     question: group.question,
@@ -289,9 +267,9 @@ export const predictionPanelContribution: ChartPanelContribution = {
       const series = seriesNow();
       const selectedTicker = api.instrument?.ticker ?? tickerOfChartSymbol(api.symbol);
       const selected = last.rows.find((item) => item.outcome.ticker === selectedTicker);
-      const probability = valueOf(series, selectedTicker) ?? selected?.probability;
+      const price = valueOf(series, selectedTicker) ?? selected?.price;
       const delta = deltaOf(series, selectedTicker, api.timeframe);
-      const status = statusOf(probability, last.meta, series, selectedTicker, api.timeframe, locale);
+      const status = statusOf(price, last.meta, series, selectedTicker, api.timeframe, locale);
 
       body.replaceChildren();
 
@@ -306,41 +284,28 @@ export const predictionPanelContribution: ChartPanelContribution = {
       heroRow.className = 'dsh-invest-prediction-hero-row';
       const big = document.createElement('div');
       big.className = 'dsh-invest-prediction-big';
-      big.dataset.testid = 'prediction-probability';
-      big.textContent = probability === undefined ? '—' : probabilityText(probability);
+      big.dataset.testid = 'prediction-price';
+      big.textContent = price === undefined ? '—' : priceText(price);
       const meta = document.createElement('div');
       meta.className = 'dsh-invest-prediction-hero-meta';
       const deltaEl = document.createElement('div');
       deltaEl.className = `dsh-invest-prediction-delta${delta === undefined ? '' : delta > 0 ? ' is-up' : delta < 0 ? ' is-down' : ''}`;
       deltaEl.dataset.testid = 'prediction-delta';
-      deltaEl.textContent = `${ppText(delta)} 24h`;
+      deltaEl.textContent = `${priceDeltaText(delta)} 24h`;
       const resolve = document.createElement('div');
       resolve.className = 'dsh-invest-prediction-resolve';
       resolve.dataset.testid = 'prediction-resolution';
       resolve.textContent = resolutionText(last.meta, locale);
       meta.append(deltaEl, resolve);
       heroRow.append(big, meta);
-      const bar = document.createElement('div');
-      bar.className = 'dsh-invest-prediction-bar';
-      bar.setAttribute('aria-hidden', 'true');
-      const fill = document.createElement('span');
-      fill.className = 'dsh-invest-prediction-fill';
-      fill.dataset.testid = 'prediction-fill';
-      fill.style.width = probability === undefined ? '0%' : `${Math.max(0, Math.min(100, probability * 100))}%`;
-      const knob = document.createElement('span');
-      knob.className = 'dsh-invest-prediction-knob';
-      knob.style.left = probability === undefined ? '0%' : `${Math.max(0, Math.min(100, probability * 100))}%`;
-      bar.append(fill, knob);
       const foot = document.createElement('div');
       foot.className = 'dsh-invest-prediction-hero-foot';
-      const quote = document.createElement('span');
-      quote.textContent = probability === undefined ? '—' : `${(probability * 100).toFixed(1)}¢`;
       const updated = document.createElement('span');
       const updatedBars = series?.find((one) => one.ticker === selectedTicker)?.bars;
       const lastBar = updatedBars === undefined ? undefined : updatedBars[updatedBars.length - 1];
       updated.textContent = lastBar === undefined ? '—' : new Date(lastBar.time).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit' });
-      foot.append(quote, updated);
-      hero.append(heroRow, bar, foot);
+      foot.append(updated);
+      hero.append(heroRow, foot);
 
       const outcomes = document.createElement('div');
       outcomes.className = 'dsh-invest-prediction-outcomes';
@@ -348,13 +313,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
       head.className = 'dsh-invest-prediction-section';
       const headTitle = document.createElement('span');
       headTitle.textContent = text.outcomes;
-      const sum = document.createElement('span');
-      sum.className = 'dsh-invest-prediction-sum';
-      sum.dataset.testid = 'prediction-sum';
-      const sumValue = last.rows.reduce((total, item) => total + (valueOf(series, item.outcome.ticker) ?? item.probability ?? 0), 0);
-      sum.textContent = `${Math.round(sumValue * 100)}%`;
-      if (Math.abs(sumValue - 1) > 0.02) sum.classList.add('is-off');
-      head.append(headTitle, sum);
+      head.append(headTitle);
       const list = document.createElement('div');
       list.className = 'dsh-invest-prediction-list';
       if (last.rows.length === 0) {
@@ -366,7 +325,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
       }
       for (const item of last.rows) {
         const itemTicker = item.outcome.ticker;
-        const itemProbability = valueOf(series, itemTicker) ?? item.probability;
+        const itemPrice = valueOf(series, itemTicker) ?? item.price;
         const itemDelta = deltaOf(series, itemTicker, api.timeframe);
         const row = document.createElement('button');
         row.type = 'button';
@@ -379,13 +338,13 @@ export const predictionPanelContribution: ChartPanelContribution = {
         const name = document.createElement('span');
         name.className = 'dsh-invest-prediction-name';
         name.textContent = item.outcome.label;
-        const probabilityEl = document.createElement('span');
-        probabilityEl.className = 'dsh-invest-prediction-prob';
-        probabilityEl.textContent = probabilityText(itemProbability);
+        const priceEl = document.createElement('span');
+        priceEl.className = 'dsh-invest-prediction-price';
+        priceEl.textContent = priceText(itemPrice);
         const change = document.createElement('span');
         change.className = `dsh-invest-prediction-change${itemDelta === undefined ? '' : itemDelta > 0 ? ' is-up' : itemDelta < 0 ? ' is-down' : ''}`;
-        change.textContent = ppText(itemDelta);
-        row.append(dot, name, probabilityEl, change);
+        change.textContent = priceDeltaText(itemDelta);
+        row.append(dot, name, priceEl, change);
         row.addEventListener('click', () => {
           if (itemTicker === selectedTicker) return;
           if (api.instrument === undefined) return;
@@ -414,7 +373,8 @@ export const predictionPanelContribution: ChartPanelContribution = {
       statusEl.textContent = status.label;
       const source = document.createElement('span');
       source.className = 'dsh-invest-prediction-source';
-      source.textContent = text.source;
+      const venue = venueOfChartSymbol(api.symbol);
+      source.textContent = hostVenueInfo(venue)?.displayName?.[locale] ?? venue.toUpperCase();
       footer.append(statusEl, source);
 
       body.append(question, hero, outcomes, toggle, footer);

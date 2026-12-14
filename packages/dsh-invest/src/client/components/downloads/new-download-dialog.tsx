@@ -39,7 +39,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactEle
 import { ChevronDown, X } from 'lucide-react';
 import { Button, Input, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
-  TIMEFRAMES,
   type CreateDownloadInput,
   type DownloadsApi,
   type MarketView,
@@ -359,7 +358,7 @@ export function NewDownloadDialog({
                   <div className="dsh-invest-downloads-dialog-control">
                     <div className="dsh-invest-downloads-tf-line">
                       <div className="dsh-invest-downloads-tfs">
-                        {TIMEFRAMES.filter((tf) => market?.timeframes.includes(tf) ?? false).map((tf) => (
+                        {(market?.timeframes ?? []).map((tf) => (
                           <Pill
                             key={tf}
                             active={tfs.includes(tf)}

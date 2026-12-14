@@ -8,7 +8,7 @@ export const SOURCE_DESCRIPTION = {
   en: 'Twelve Data US intraday and daily bars (API key; Basic 8 credits/min, 800/day)',
 } as const;
 export const BASE = 'https://api.twelvedata.com';
-export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m', '1d'] as const;
+export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '1d'] as const;
 export const PAGE_SIZE = 5000;
 /** 契约周期 → 上游 `interval`。 */
 export const INTERVAL = {
@@ -16,7 +16,7 @@ export const INTERVAL = {
   '5m': '5min',
   '15m': '15min',
   '30m': '30min',
-  '60m': '1h',
+  '1h': '1h',
   '1d': '1day',
 } as const;
 export const CREDENTIAL_ENV = 'TWELVEDATA_API_KEY';

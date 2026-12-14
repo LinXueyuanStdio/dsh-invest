@@ -7,7 +7,7 @@ import { futuHistoryFacet } from '../src/host/venue.ts';
 const NOW = Date.UTC(2026, 10, 25, 6, 0);
 
 const query: HistoryQuery = {
-  series: { venue: 'futu.hk', family: 'stock', symbol: '700.HK', timeframe: '60m' },
+  series: { venue: 'futu.hk', family: 'stock', symbol: '700.HK', timeframe: '1h' },
   from: NOW - 3_600_000,
   to: NOW,
   limit: 1,

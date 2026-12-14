@@ -27,7 +27,7 @@ import {
   removeIntentSuppressions,
   setSuppression,
 } from '../../../src/host/lake/suppressions.ts';
-import { bar, dataFor, TF_MS, TIMEFRAMES, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
+import { bar, dataFor, lakeTimeframeMs, DEFAULT_LAKE_TIMEFRAMES, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
 import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 function fakeRes(): LakeResponseLike & { status: number; body: string } {
@@ -555,11 +555,11 @@ describe('lake download intents', () => {
     const fiveThousand = Array.from({ length: 5000 }, (_, index) => `S${index}`);
     await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({
       selector: { kind: 'list', symbols: fiveThousand },
-      tfs: [...TIMEFRAMES],
+      tfs: [...DEFAULT_LAKE_TIMEFRAMES],
       to: NOW - HOUR,
     }))), manySeries, '/lake/downloads/static', storeDeps(root, {
       // 这个用例要的是「序列数不设上限」，不是「能绕过市场能力」：让假市场声明支持全部周期。
-      market: () => createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: [...TIMEFRAMES],
+      market: () => createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: [...DEFAULT_LAKE_TIMEFRAMES],
       calendar: ALWAYS_OPEN_CALENDAR,
 }),
     }));
@@ -1046,7 +1046,7 @@ describe('lake 事实读接口', () => {
     const root = await freshRoot();
     const cache = openCache(root);
     const bars: Bar[] = [];
-    for (let time = FROM; time <= TO; time += TF_MS['5m']) bars.push(bar(time, 1, 1, 1, 1));
+    for (let time = FROM; time <= TO; time += lakeTimeframeMs('5m')) bars.push(bar(time, 1, 1, 1, 1));
     await writePart(root, { venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }, bars);
     const intent = await intentOf(root, ['AAA', 'BBB', 'CCC']);
     const deps = lakeDeps(root, cache);
@@ -1151,7 +1151,7 @@ describe('lake 事实读接口', () => {
     const root = await freshRoot();
     const cache = openCache(root);
     const bars: Bar[] = [];
-    for (let time = FROM; time <= TO; time += TF_MS['5m']) bars.push(bar(time, 1, 1, 1, 1));
+    for (let time = FROM; time <= TO; time += lakeTimeframeMs('5m')) bars.push(bar(time, 1, 1, 1, 1));
     await writePart(root, { venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }, bars);
     const deps = lakeDeps(root, cache);
     const seriesId = 'binance:usdm:AAA:trade:5m';
@@ -1300,7 +1300,7 @@ describe('lake 事实读接口', () => {
   it('series 过滤路径：venue/marketType/symbol/kind/tf/from/to + 缓存水位并集 + 分页', async () => {
     const root = await freshRoot();
     const cache = openCache(root);
-    const bars: Bar[] = [bar(FROM, 1, 1, 1, 1), bar(FROM + TF_MS['5m'], 2, 2, 2, 2)];
+    const bars: Bar[] = [bar(FROM, 1, 1, 1, 1), bar(FROM + lakeTimeframeMs('5m'), 2, 2, 2, 2)];
     await writePart(root, { venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }, bars);
     await writePart(root, { venue: 'binance', marketType: 'usdm', symbol: 'BBB', kind: 'trade', tf: '5m' }, bars);
     // 只有缓存水位、目录暂时读不出的序列也要能列出（读接口的并集口径）。
@@ -1440,7 +1440,7 @@ describe('lake 事实读接口', () => {
     const root = await freshRoot();
     const cache = openCache(root);
     const bars: Bar[] = [];
-    for (let time = FROM; time <= TO; time += TF_MS['5m']) bars.push(bar(time, 1, 1, 1, 1));
+    for (let time = FROM; time <= TO; time += lakeTimeframeMs('5m')) bars.push(bar(time, 1, 1, 1, 1));
     await writePart(root, { venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }, bars);
     const deps = lakeDeps(root, cache);
 

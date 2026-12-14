@@ -97,7 +97,7 @@ export function sinaStockHistoryFacet(base: string = KLINE_BASE): HistoryFacet {
   return {
     caps: {
       markets: ['stock'],
-      timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w'],
+      timeframes: ['1m', '5m', '15m', '30m', '1h', '1d', '1w'],
       pageSize: MAX_ROWS,
       adjust: ['none'],
       planes: { stock: 'stock:cn' },

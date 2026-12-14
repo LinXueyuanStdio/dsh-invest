@@ -17,6 +17,7 @@
  */
 
 import type { FeedBar } from './index.ts';
+import { timeframeMsOf } from '../../shared/timeframe.ts';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -30,11 +31,7 @@ const MONTH_MS = 30 * DAY_MS;
  * @returns 毫秒；认不出时 undefined。
  */
 export function durationOf(timeframe: string): number | undefined {
-  if (timeframe === 'D') return DAY_MS;
-  if (timeframe === 'W') return WEEK_MS;
-  if (timeframe === 'M') return MONTH_MS;
-  const minutes = Number(timeframe);
-  return Number.isFinite(minutes) && minutes > 0 ? minutes * MINUTE_MS : undefined;
+  return timeframeMsOf(timeframe);
 }
 
 /**

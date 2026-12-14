@@ -18,7 +18,7 @@ import type { VenueManifest } from './manifest.ts';
 import type { StreamChannel, StreamSpec } from './stream.ts';
 import { DETAIL_SECTIONS } from '../detail.ts';
 import { isSceneId } from './scene.ts';
-import { velaTimeframe } from './timeframe.ts';
+import { isCanonicalTimeframe } from '../market/time.ts';
 
 /** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
 const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'quote', 'lake', 'execution'];
@@ -217,8 +217,8 @@ export function validateManifest(
       conflict(`venue ${id} 的 history.caps.timeframes 不能为空`);
     }
     for (const timeframe of history.caps.timeframes) {
-      if (velaTimeframe(timeframe) === undefined) {
-        conflict(`venue ${id} 的 history 周期 '${String(timeframe)}' 没有 Vela 写法`);
+      if (!isCanonicalTimeframe(timeframe)) {
+        conflict(`venue ${id} 的 history 周期 '${String(timeframe)}' 不是规范周期（例如 1h 而不是 60m）`);
       }
     }
     if (!Number.isInteger(history.caps.pageSize) || history.caps.pageSize <= 0) {
@@ -413,8 +413,8 @@ export function validateManifest(
       invalid(`venue ${id} 的 stream.caps.unwatch 必须是布尔值`);
     }
     for (const timeframe of stream.caps.timeframes ?? []) {
-      if (velaTimeframe(timeframe) === undefined) {
-        conflict(`venue ${id} 的 stream 周期 '${String(timeframe)}' 没有 Vela 写法`);
+      if (!isCanonicalTimeframe(timeframe)) {
+        conflict(`venue ${id} 的 stream 周期 '${String(timeframe)}' 不是规范周期（例如 1h 而不是 60m）`);
       }
     }
     // V5：对 caps 覆盖的**每个**通道 × 每个市场抽样，contract 家族必须带上条款。

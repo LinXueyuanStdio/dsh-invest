@@ -106,6 +106,7 @@ const TIMEFRAME_LABELS: Readonly<Record<string, string>> = {
 
 /** 周期标签的单位毫秒；M 按 30 天（与 `feed/index.ts` 的 `UNIT_MS` 同口径）。 */
 const LABEL_MS: Readonly<Record<string, number>> = {
+  s: 1_000,
   m: 60_000,
   h: 3_600_000,
   d: 86_400_000,
@@ -124,7 +125,7 @@ export function timeframeLabel(timeframe: string): string {
 
 /** 周期标签对应的毫秒数。 */
 function labelMs(label: string): number {
-  const matched = /^(\d+)([mhdwM])$/.exec(label);
+  const matched = /^(\d+)([smhdwM])$/.exec(label);
   if (matched === null) return 60_000;
   const unit = LABEL_MS[matched[2] ?? ''];
   return unit === undefined ? 60_000 : Number(matched[1]) * unit;

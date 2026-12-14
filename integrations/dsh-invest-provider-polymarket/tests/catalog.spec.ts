@@ -76,7 +76,7 @@ describe('目录与历史的 token 缓存', () => {
 
     await catalog.list('prediction', port);
     await history.fetch({
-      series: { venue: 'polymarket', family: 'prediction', symbol: '559652', timeframe: '60m' },
+      series: { venue: 'polymarket', family: 'prediction', symbol: '559652', timeframe: '1h' },
       from: 1794000000_000,
       to: 1794003600_000,
       limit: 100,

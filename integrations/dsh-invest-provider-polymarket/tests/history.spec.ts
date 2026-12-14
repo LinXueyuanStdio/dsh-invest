@@ -22,7 +22,7 @@ function query(overrides: {
       venue: 'polymarket',
       family: 'prediction',
       symbol: overrides.symbol ?? '559652',
-      timeframe: (overrides.timeframe ?? '60m') as HistoryQuery['series']['timeframe'],
+      timeframe: (overrides.timeframe ?? '1h') as HistoryQuery['series']['timeframe'],
     },
     ...(overrides.from === undefined ? {} : { from: overrides.from }),
     ...(overrides.to === undefined ? {} : { to: overrides.to }),
@@ -216,7 +216,7 @@ describe('history.fetch', () => {
   it('fidelity 一律比周期细:否则每根 K 线都是零振幅十字星', () => {
     const history = createPolymarketHistory();
     const barMs: Readonly<Record<string, number>> = {
-      '60m': 3_600_000,
+      '1h': 3_600_000,
       '4h': 14_400_000,
       '1d': 86_400_000,
       '1w': 604_800_000,
@@ -231,7 +231,7 @@ describe('history.fetch', () => {
 
   it('caps 只声明真能兑现的周期与正确的页宽', () => {
     const history = createPolymarketHistory();
-    expect(history.caps.timeframes).toEqual(['60m', '4h', '1d', '1w', '1M']);
+    expect(history.caps.timeframes).toEqual(['1h', '4h', '1d', '1w', '1M']);
     expect(history.caps.adjust).toEqual(['none']);
     expect(history.caps.pageSize).toBe(2000);
   });

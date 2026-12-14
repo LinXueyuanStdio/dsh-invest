@@ -13,7 +13,7 @@
  */
 
 import type { FeedBar, FeedQuery, FeedResult, HostFeed, Venue, VenueSymbol } from '../feed/index.ts';
-import { VELA_TIMEFRAMES, velaTimeframe, type Timeframe } from '../../shared/invest/timeframe.ts';
+import { velaTimeframe, velaTimeframeMs } from '../../shared/invest/timeframe.ts';
 import { normalizeVenueClock, type VenueClock } from '../../shared/venue-clock.ts';
 import { auctionAt, nextOpenAt, openWindows, sessionAt } from '../../shared/venue-session.ts';
 import type { PaperBar, PaperBarQuery, PaperInstrument, PaperInstrumentQuery, PaperMarketRef, PaperMarketSession } from './executors.ts';
@@ -104,10 +104,12 @@ export function paperOnlineTimeframeOf(
   feed: Pick<PaperOnlineFeed, 'venues'>,
   query: Pick<PaperBarQuery, 'venue' | 'timeframe'>,
 ): string | undefined {
-  if (query.timeframe !== undefined) return velaTimeframe(query.timeframe as Timeframe) ?? query.timeframe;
+  if (query.timeframe !== undefined) return velaTimeframe(query.timeframe) ?? query.timeframe;
   const venue = feed.venues?.find((entry) => entry.id === query.venue);
   if (venue === undefined) return undefined;
-  return VELA_TIMEFRAMES.find((timeframe) => venue.timeframes.includes(timeframe));
+  const known = venue.timeframes.filter((timeframe) => velaTimeframeMs(timeframe) !== undefined);
+  known.sort((left, right) => (velaTimeframeMs(left) ?? 0) - (velaTimeframeMs(right) ?? 0));
+  return known[0];
 }
 
 /** 线上给的一根 bar → paper 的形状；坏价当没有数据。 */

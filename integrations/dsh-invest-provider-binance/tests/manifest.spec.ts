@@ -142,7 +142,7 @@ describe('binanceManifests', () => {
       adjust: ['none'],
       pageSize: 1000,
     });
-    expect(main.facets.history!.caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
+    expect(main.facets.history!.caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M']);
     expect(main.facets.history!.caps.planes).toEqual({ spot: 'crypto:spot' });
     expect(main.facets.snapshot!.caps.markets).toEqual(['spot', 'linear-usdt', 'inverse-btc']);
     expect(main.facets.stream!.caps).toMatchObject({
@@ -153,10 +153,10 @@ describe('binanceManifests', () => {
         fundingRate: ['linear-usdt', 'inverse-btc'],
         liquidations: ['linear-usdt', 'inverse-btc'],
       },
-      timeframes: ['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M'],
+      timeframes: ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M'],
       unwatch: true,
     });
-    expect(testnet.facets.stream!.caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
+    expect(testnet.facets.stream!.caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M']);
     expect(binanceVelaOf('4h')).toBe('240');
   });
 

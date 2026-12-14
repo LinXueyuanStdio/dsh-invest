@@ -30,7 +30,7 @@ const DAY_MS = 86_400_000;
  * {@link bucketStartOf} 里算)。
  */
 const NOMINAL_MS: Readonly<Record<string, number>> = Object.freeze({
-  '60m': HOUR_MS,
+  '1h': HOUR_MS,
   '4h': 4 * HOUR_MS,
   '1d': DAY_MS,
   '1w': 7 * DAY_MS,
@@ -54,7 +54,7 @@ export function barMsOf(timeframe: Resolution): number | undefined {
  */
 export function bucketStartOf(timeMs: number, timeframe: Resolution): number | undefined {
   switch (timeframe) {
-    case '60m':
+    case '1h':
       return Math.floor(timeMs / HOUR_MS) * HOUR_MS;
     case '4h':
       return Math.floor(timeMs / (4 * HOUR_MS)) * (4 * HOUR_MS);

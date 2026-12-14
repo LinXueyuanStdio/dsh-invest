@@ -71,7 +71,8 @@ import type { Settlement } from './settlements.ts';
 import { targetEnd, targetStart } from './work.ts';
 import { seriesIdOf } from './paths.ts';
 import { isSuppressed, type SuppressionsFile } from './suppressions.ts';
-import { DATA_KINDS, TIMEFRAMES, type DataKind, type Timeframe } from './types.ts';
+import { DATA_KINDS, type DataKind, type Timeframe } from './types.ts';
+import { compareTimeframes } from '../../shared/market/time.ts';
 import { wireSymbolOf } from './symbol-wire.ts';
 
 /** Intent 的投影状态。 */
@@ -754,7 +755,7 @@ function taskOf(group: TaskGroup): TaskView {
   const reason = state === 'blocked' ? highestReason(intents) : undefined;
 
   const kinds = DATA_KINDS.filter((kind) => intents.some((intent) => intent.kinds.includes(kind)));
-  const tfs = TIMEFRAMES.filter((tf) => intents.some((intent) => intent.tfs.includes(tf)));
+  const tfs = [...new Set(intents.flatMap((intent) => intent.tfs))].sort(compareTimeframes);
 
   // 该标的被请求过的序列集合取并集：两条 Intent 要同一条序列时只算一条。
   const combos = new Map<string, { readonly kind: DataKind; readonly tf: Timeframe }>();

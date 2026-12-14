@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  lastProbabilityOf,
+  lastPriceOf,
   predictionGroupOf,
-  probabilityText,
+  priceDeltaText,
+  priceText,
   tickerOfChartSymbol,
 } from '../../../src/client/chart/prediction-view.ts';
 
@@ -47,11 +48,11 @@ describe('tickerOfChartSymbol', () => {
   });
 });
 
-describe('lastProbabilityOf', () => {
+describe('lastPriceOf', () => {
   it('取最后一根 finite close', () => {
-    expect(lastProbabilityOf([{ close: 0.4 }, { close: 0.6 }])).toBe(0.6);
-    expect(lastProbabilityOf([])).toBeUndefined();
-    expect(lastProbabilityOf([{ close: Number.NaN }])).toBeUndefined();
+    expect(lastPriceOf([{ close: 0.4 }, { close: 0.6 }])).toBe(0.6);
+    expect(lastPriceOf([])).toBeUndefined();
+    expect(lastPriceOf([{ close: Number.NaN }])).toBeUndefined();
   });
 });
 
@@ -91,12 +92,23 @@ describe('predictionGroupOf：/events 多 outcome', () => {
   });
 });
 
-describe('probabilityText', () => {
-  it('0–1 折成百分比；小概率保留一位小数', () => {
-    expect(probabilityText(0.68)).toBe('68%');
-    expect(probabilityText(0.005)).toBe('0.5%');
-    expect(probabilityText(0)).toBe('0.0%');
-    expect(probabilityText(undefined)).toBe('—');
-    expect(probabilityText(Number.NaN)).toBe('—');
+describe('priceText', () => {
+  it('显示原始价格，不乘 100，也不夹进 0–1', () => {
+    expect(priceText(0.68)).toBe('0.68');
+    expect(priceText(0.0058)).toBe('0.0058');
+    expect(priceText(0.000116)).toBe('0.000116');
+    expect(priceText(1.234)).toBe('1.23');
+    expect(priceText(0)).toBe('0');
+    expect(priceText(undefined)).toBe('—');
+    expect(priceText(Number.NaN)).toBe('—');
+  });
+});
+
+describe('priceDeltaText', () => {
+  it('按价格本身带符号显示', () => {
+    expect(priceDeltaText(0.04)).toBe('+0.04');
+    expect(priceDeltaText(-0.0058)).toBe('-0.0058');
+    expect(priceDeltaText(0)).toBe('0');
+    expect(priceDeltaText(undefined)).toBe('—');
   });
 });

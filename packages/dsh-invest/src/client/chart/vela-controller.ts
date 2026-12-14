@@ -46,7 +46,6 @@ import type {
 import { timeframeLabel } from '@luxalgo/vela/widget';
 import { VelaWorkspace, registerLayout } from '@luxalgo/vela/workspace';
 import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
-import { INTRADAY_PRICE_STYLE } from './intraday-vela.ts';
 import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
 import type { ChartInstrument, Drawing, Study } from '../../shared/document.ts';
 import { velaProviderOfSymbol, velaSymbolOf } from '../../shared/invest/identity.ts';
@@ -68,10 +67,11 @@ import {
   type HostProvider,
 } from './host-provider.ts';
 import { defaultChartTimezone } from './timezone.ts';
-import { setPredictionAxis, venueOfChartSymbol } from './prediction.ts';
+import { venueOfChartSymbol } from './prediction.ts';
 import { loadPredictionRows } from './prediction-data.ts';
 import { loadPredictionProfile } from './prediction-meta.ts';
-import { lastProbabilityOf, PREDICTION_MAX_OUTCOMES, predictionGroupOf, tickerOfChartSymbol } from './prediction-view.ts';
+import { lastPriceOf, PREDICTION_MAX_OUTCOMES, predictionGroupOf, tickerOfChartSymbol } from './prediction-view.ts';
+import { timeframeMs } from '../../shared/timeframe.ts';
 import { PREDICTION_PANEL_ID, predictionPanelAction } from './prediction-panel.ts';
 import {
   clearPredictionOverlayData,
@@ -153,21 +153,16 @@ const INITIAL_BARS = 1_000;
 /**
  * 预测市场的首屏与叠加历史深度。
  *
- * 120 个 60m 点就是 5 天；原型画的是 30 天，这里取 720（30 天 × 24 小时），
+ * 120 个 1h 点就是 5 天；原型画的是 30 天，这里取 720（30 天 × 24 小时），
  * 对上 CLOB 的两个 15 天窗口。再多只会把公共端点的节流窗口占满。
  */
 const PREDICTION_INITIAL_BARS = 720;
 const PREDICTION_HISTORY_DAYS = 30;
 const PREDICTION_OVERLAY_INITIAL_DAYS = 15;
-const PREDICTION_TF_MS: Readonly<Record<string, number>> = {
-  '1': 60_000, '5': 300_000, '15': 900_000, '60': 3_600_000,
-  '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000, '1w': 604_800_000, '1M': 2_592_000_000,
-};
-
 /** 30 天/15 天对应的根数；未知周期退回 720。 */
 function predictionBarsForDays(timeframe: string, days: number): number {
-  const ms = PREDICTION_TF_MS[timeframe];
-  if (ms === undefined) return 720;
+  const ms = timeframeMs(timeframe);
+  if (!Number.isFinite(ms) || ms <= 0) return 720;
   return Math.max(1, Math.floor((days * 86_400_000) / ms));
 }
 
@@ -861,7 +856,7 @@ export function createVelaController(
     if (enteringPrediction) {
       /*
        * 从普通标的切进预测市场时沿用同一个 cell，但 Vela 不会替我们清掉上一只票
-       * 的指标/成交量。预测市场的价格是 0–1 的概率、没有成交量，带过来的
+       * 的指标/成交量。预测市场按原始价格显示，成交量由标的元数据决定。
        * BB/MACD/Volume 只会画出一片空白；原型里的预测图也是干净的线图。
        */
       for (const handle of [...active.chart.indicators()]) {
@@ -1357,7 +1352,6 @@ export function createVelaController(
         knownInstruments.set(cell.symbol, activeInstrument);
         noteSymbolFacts(activeInstrument);
       }
-      syncPredictionAxis();
       /*
        * 默认收起画线工具:共享栏没建(drawingToolbar:false),active cell 自己的画线栏
        * 与顶栏撤销/重做交给同一个开关,展开前把左侧 gutter 和顶栏按钮一起还回去。
@@ -1707,8 +1701,7 @@ export function createVelaController(
           // 画线栏跟着 active cell 走:旧 cell 收起,新 cell 按当前开关决定。
           setDrawingToolsVisible(drawingToolsVisible);
           attachMarket();
-          syncPredictionAxis();
-          syncPanels();
+              syncPanels();
           syncPredictionOverlay();
           attachViewport();
           attachStatus();
@@ -1739,24 +1732,10 @@ export function createVelaController(
         return instrument?.venue ?? venueOfChartSymbol(current.symbol);
       }
 
-      /** 活动 cell 是不是预测市场；轴/面板/叠加层共用一条判据。 */
+      /** 活动 cell 是不是预测市场；面板与叠加层共用一条判据。 */
       function activeIsPrediction(current: ChartCell): boolean {
         const venue = activeVenueOf(current);
         return venue !== '' && hostVenueIsPrediction(venue);
-      }
-
-      function syncPredictionAxis(): void {
-        const current = cell;
-        if (current === undefined) return;
-        const chart = current.chart;
-        // 分时的右侧百分比轴也走 priceAxisTicks；预测市场的同步不能把它清掉。
-        if (chart.renderer.get('priceStyle') === INTRADAY_PRICE_STYLE) return;
-        const isPrediction = activeIsPrediction(current);
-        try {
-          setPredictionAxis(chart.renderer, isPrediction);
-        } catch {
-          // 旧 renderer 没有 priceAxisTicks feature 时保持内置刻度。
-        }
       }
 
       /**
@@ -1783,7 +1762,6 @@ export function createVelaController(
       }
 
       syncPredictionOnLoad = (): void => {
-        syncPredictionAxis();
         syncPanels();
         syncPredictionOverlay();
       };
@@ -1827,11 +1805,11 @@ export function createVelaController(
           locale: currentLocale,
           outcomes: group.outcomes.slice(0, PREDICTION_MAX_OUTCOMES).map((outcome, index) => {
             const bars = byTicker.get(outcome.ticker)?.bars;
-            const probability = bars === undefined ? outcome.price : lastProbabilityOf(bars);
+            const price = bars === undefined ? outcome.price : lastPriceOf(bars);
             return {
               ticker: outcome.ticker,
               label: outcome.label,
-              ...(probability === undefined ? {} : { probability }),
+              ...(price === undefined ? {} : { price }),
               selected: outcome.selected,
               color: byTicker.get(outcome.ticker)?.color
                 ?? PREDICTION_OUTCOME_COLORS[index % PREDICTION_OUTCOME_COLORS.length]
@@ -2051,8 +2029,7 @@ export function createVelaController(
         unsubscribeMarket?.();
         predictionLoadEnded = false;
         unsubscribeMarket = activeCell.chart.on('market:changed', ({ symbol, timeframe }) => {
-          syncPredictionAxis();
-          syncPanels();
+              syncPanels();
           // market:changed 在 setMarket 的 finally 之后；置位后走唯一的 sync 入口。
           predictionLoadEnded = true;
           syncPredictionOverlay();

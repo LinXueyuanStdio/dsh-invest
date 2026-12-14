@@ -8,7 +8,7 @@ export const SOURCE_DESCRIPTION = {
   en: 'Polygon US intraday and daily bars (API key; free tier 5 req/min, 2 years of history)',
 } as const;
 export const BASE = 'https://api.polygon.io';
-export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m', '1d'] as const;
+export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '1d'] as const;
 export const PAGE_SIZE = 5000;
 /** 周期 → 上游 `multiplier/timespan`。 */
 export const AGG = {
@@ -16,7 +16,7 @@ export const AGG = {
   '5m': { multiplier: 5, timespan: 'minute' },
   '15m': { multiplier: 15, timespan: 'minute' },
   '30m': { multiplier: 30, timespan: 'minute' },
-  '60m': { multiplier: 1, timespan: 'hour' },
+  '1h': { multiplier: 1, timespan: 'hour' },
   '1d': { multiplier: 1, timespan: 'day' },
 } as const;
 export const CREDENTIAL_ENV = 'POLYGON_API_KEY';

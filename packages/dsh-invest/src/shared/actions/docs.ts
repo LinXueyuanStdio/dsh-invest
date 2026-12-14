@@ -177,7 +177,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'download.markets': { returns: LIST, links: ['download.symbols'] },
   'download.symbols': { returns: LIST, links: ['download.create'] },
   'download.create': {
-    examples: [{ venue: 'binance', marketType: 'linear-usdt', symbols: ['NVDAUSDT'], timeframe: '60m', from: '2026-01-01', to: '2026-12-07' }],
+    examples: [{ venue: 'binance', marketType: 'linear-usdt', symbols: ['NVDAUSDT'], timeframe: '1h', from: '2026-01-01', to: '2026-12-07' }],
     returns: { type: 'object', description: 'intent 摘要（id、状态、进度）' },
     links: ['download.wait', 'download.status', 'download.series'],
     errors: ['bad-args', 'read-only'],
@@ -299,7 +299,7 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
   'backtest.engines': { returns: LIST, links: ['backtest.estimate'] },
   'backtest.estimate': { returns: { type: 'object', description: '数据量与耗时估算' }, links: ['backtest.run'], errors: ['data-unavailable'] },
   'backtest.run': {
-    examples: [{ strategyId: 'strat_xxx', from: '2026-01-01', to: '2026-12-01', timeframe: '60m' }],
+    examples: [{ strategyId: 'strat_xxx', from: '2026-01-01', to: '2026-12-01', timeframe: '1h' }],
     returns: { type: 'object', description: '回测结果与统计' },
     links: ['strategy.nav'],
     errors: ['bad-args', 'data-unavailable'],

@@ -17,7 +17,7 @@
 import { join } from 'node:path';
 import { csvOf, isCsvHeader, readCsvLines, splitCsvLine, writeCsvLines } from './csv.ts';
 import { marketDir } from './paths.ts';
-import { DATA_KINDS, TIMEFRAMES, type DataKind, type Timeframe } from './types.ts';
+import { DATA_KINDS, lakeTimeframeOf, type DataKind, type Timeframe } from './types.ts';
 
 /** `Date` 能表示的最大时间（`new Date(ts).toISOString()` 越界会抛，写入口据此回 400）。 */
 export const MAX_EPOCH_MS = 8.64e15;
@@ -88,7 +88,7 @@ export function checkKeyOf(row: CheckRow): string {
 export function validateCheckRow(row: CheckRow): string | undefined {
   if (row.venue === '' || row.marketType === '' || row.symbol === '') return 'venue/marketType/symbol 不能为空';
   if (!(DATA_KINDS as readonly string[]).includes(row.kind)) return `未知 kind "${row.kind}"`;
-  if (!(TIMEFRAMES as readonly string[]).includes(row.timeframe)) return `未知 timeframe "${row.timeframe}"`;
+  if (lakeTimeframeOf(row.timeframe) === undefined) return `未知 timeframe "${row.timeframe}"`;
   for (const [name, value] of [['from', row.from], ['to', row.to]] as const) {
     if (!Number.isFinite(value) || !Number.isInteger(value)) return `${name} 必须是整数毫秒`;
     if (Math.abs(value) > MAX_EPOCH_MS) return `${name} 超出可表示的时间范围`;
@@ -131,7 +131,8 @@ export function parseCheckRow(line: string): CheckRow | undefined {
     fields as [string, string, string, string, string, string, string, string, string, string, string, string];
   if (venue === '' || marketType === '' || symbol === '') return undefined;
   if (!(DATA_KINDS as readonly string[]).includes(kind)) return undefined;
-  if (!(TIMEFRAMES as readonly string[]).includes(timeframe)) return undefined;
+  const canonicalTimeframe = lakeTimeframeOf(timeframe);
+  if (canonicalTimeframe === undefined) return undefined;
   const fromTs = Date.parse(from);
   const toTs = Date.parse(to);
   if (!Number.isFinite(fromTs) || !Number.isFinite(toTs) || fromTs > toTs) return undefined;
@@ -143,7 +144,7 @@ export function parseCheckRow(line: string): CheckRow | undefined {
     marketType,
     symbol,
     kind: kind as DataKind,
-    timeframe: timeframe as Timeframe,
+    timeframe: canonicalTimeframe,
     from: fromTs,
     to: toTs,
     ...(reasonType === '' ? {} : { reasonType }),

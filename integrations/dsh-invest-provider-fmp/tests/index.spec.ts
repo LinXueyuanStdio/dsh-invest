@@ -121,7 +121,7 @@ describe('apply', () => {
     const open = harness();
     apply(open.ctx, { intraday: true });
     expect(open.manifests[0]!.facets.history!.caps.timeframes)
-      .toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
+      .toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M']);
   });
 
   it('Config 与 readConfig 都从入口重新导出(宿主/测试用同一份)', () => {

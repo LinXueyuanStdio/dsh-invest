@@ -38,7 +38,7 @@ function fakeOpener(frames: Uint8Array[]) {
   return async (): Promise<SocketLike> => socket;
 }
 
-const query = (symbol = '700.HK', timeframe: HistoryQuery['series']['timeframe'] = '60m'): HistoryQuery => ({
+const query = (symbol = '700.HK', timeframe: HistoryQuery['series']['timeframe'] = '1h'): HistoryQuery => ({
   series: { venue: 'futu.hk', family: 'stock', symbol, timeframe },
   from: NOW - 3_600_000,
   to: NOW,

@@ -23,7 +23,7 @@ function barMsOf(timeframe: string): number {
     case '5m': return 5 * MINUTE;
     case '15m': return 15 * MINUTE;
     case '30m': return 30 * MINUTE;
-    case '60m': return 60 * MINUTE;
+    case '1h': return 60 * MINUTE;
     default: return DAY;
   }
 }

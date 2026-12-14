@@ -69,7 +69,7 @@ expect(new Set([...p1.bars, ...p2.bars].map((b) => b.eventTime)).size).toBe(8);
 
 ## 1 · 身份、周期、能力
 
-- [ ] **P0** `caps.timeframes` 用**契约周期**：`1m/5m/15m/30m/60m/2h/4h/6h/8h/12h/1d/1w/1M`，
+- [ ] **P0** `caps.timeframes` 用**契约周期**（`1h` 不是 `60m`），按真实能力声明；核心没有固定允许清单，
   不是 Vela 写法（`1/5/60/D/W/M`）。验证期会拒没有 Vela 映射的周期。
 - [ ] **P0** 只声明**真的能兑现**的周期；声明 `1w/1M` 却返回日线是撒谎。周/月可以由日线
   聚合，但要在 `fetch` 里真的做。
@@ -178,7 +178,7 @@ expect(new Set([...p1.bars, ...p2.bars].map((b) => b.eventTime)).size).toBe(8);
 - [ ] **P0** 湖日历必须给 `driver.bars.calendar`，不是（只）写 `caps.calendars`。
 - [ ] **P0** `create(port)` 返回 `VenueDriver | readonly VenueDriver[]`。
   **`VenueDriver` 没有公开导出**，所以结构重述。
-- [ ] **P0** `fetchBars(request)` 的 `request.tf` 是**湖周期**（`1h`），不是契约的 `60m`；
+- [ ] **P0** `fetchBars(request)` 的 `request.tf` 是**湖周期**，和契约周期同一套写法（`1h` 不是 `60m`）；
   只返回**已收线**的 bar，时间戳、单位、复权口径与 `history` **完全一致**。
 - [ ] **P0** **热读身份**：`map`（单市场）与 `maps`（多市场）二选一，`venue`/`marketType`
   必须与 `create()` 实际返回的驱动一致；注册期只查非空，写错不会被拒，表现是「湖里有数据、
@@ -218,7 +218,7 @@ expect(new Set([...p1.bars, ...p2.bars].map((b) => b.eventTime)).size).toBe(8);
 | 9 | 搜不到大部分标的 | 目录只拉第一页 / ticker 不一致 | 分页拉全、去重；用同一套 ticker |
 | 10 | 不存在的代码变成 502 | 没映射 404 | `classifyError → not-covered` |
 | 11 | 429 变成 502 | 没有 `classifyError` | 映射 `rate-limited` |
-| 12 | 注册期就失败 | caps 写了 Vela 周期 / `pageSize` 非正整数 | 用契约周期 |
+| 12 | 注册期就失败 | caps 写了非规范周期（如 `60m`）/ `pageSize` 非正整数 | 用契约周期 |
 | 13 | 装了但图表里没这个源 | id 里带 `-`；`assetClass` 缺失被当 crypto | 图表可见的 id 只用 `[a-z0-9.]`；写 `assetClass:'equity'` |
 | 14 | 湖与图重复/缺口 | 湖和 history 口径不一致 | 同一套口径；测对齐 |
 | 15 | 日志/错误里出现 key | 把请求 URL 原样抛进错误 | 脱敏 |

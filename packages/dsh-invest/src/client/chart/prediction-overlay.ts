@@ -1,5 +1,5 @@
 /**
- * 同一市场的 outcome 概率叠加。
+ * 同一市场的 outcome 价格叠加。
  *
  * 数据由控制器在挂 native indicator **之前**预取（和 docs 原型一致）；
  * native 只按当前 bars 对齐并 emit，不在指标里打 provider，避免 start 被

@@ -73,10 +73,11 @@ import { ccxtVelaTimeframes, NATIVE_VENUE_IDS } from './catalog.ts';
 /** Vela → 契约层；`360` 这类 ccxt 周期现在有写法了（Task 1）。 */
 const RESOLUTION_OF: Readonly<Record<string, Resolution>> = Object.freeze({
   '1': '1m',
+  '3': '3m',
   '5': '5m',
   '15': '15m',
   '30': '30m',
-  '60': '60m',
+  '60': '1h',
   '120': '2h',
   '240': '4h',
   '360': '6h',
@@ -85,6 +86,7 @@ const RESOLUTION_OF: Readonly<Record<string, Resolution>> = Object.freeze({
   D: '1d',
   W: '1w',
   M: '1M',
+  '3M': '3M',
 });
 
 /** 契约层 → Vela。 */

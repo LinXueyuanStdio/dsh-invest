@@ -74,7 +74,7 @@ describe('createRouterQueryFacade', () => {
       venue: 'sse', ticker: '510050', timeframe: '60', from: 1, to: 2, limit: 30, session: 'extended',
     });
     expect(history).toHaveBeenCalledWith({
-      venue: 'sse', ticker: '510050', timeframe: '60m', from: 1, to: 2, limit: 30, session: 'extended',
+      venue: 'sse', ticker: '510050', timeframe: '1h', from: 1, to: 2, limit: 30, session: 'extended',
     });
     // 两条形状并存：旧顶层字段 + 新信封；truncated 两边都有，旧客户端也看得见。
     expect(result).toEqual({
@@ -113,7 +113,7 @@ describe('createRouterQueryFacade', () => {
     expect(result).toMatchObject({ ok: true, data: { venue: 'sse', bars: [] }, bars: [], asOf: 1 });
   });
 
-  it('契约层没有对应档位的旧周期（1q/tick）回落 feed.bars', async () => {
+  it('契约层没有对应档位的旧周期（1q）回落 feed.bars', async () => {
     const { feed, bars } = feedOf();
     const history = vi.fn();
     const facade = createRouterQueryFacade(routerOf(history as never), feed);

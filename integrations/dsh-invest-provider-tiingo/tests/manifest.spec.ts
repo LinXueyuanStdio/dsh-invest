@@ -10,7 +10,7 @@ describe('tiingoManifests', () => {
     const manifests = tiingoManifests({ auth, gate });
     expect(manifests.map((one) => one.id)).toEqual(['tiingo', 'tiingo.fx']);
     expect(manifests[0]!.facets.history!.caps).toEqual({
-      timeframes: ['1m', '5m', '15m', '30m', '60m', '1d'],
+      timeframes: ['1m', '5m', '15m', '30m', '1h', '1d'],
       pageSize: 5000,
       adjust: ['none'],
       planes: { stock: 'stock:us' },

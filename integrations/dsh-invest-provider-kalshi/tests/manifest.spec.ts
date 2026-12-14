@@ -61,7 +61,7 @@ describe('kalshi manifest', () => {
   it('history caps：60m 原生 + 1d 本地聚合、单页 1000、不复权', () => {
     expect(manifest.facets.history?.caps).toEqual({
       markets: ['prediction'],
-      timeframes: ['60m', '1d'],
+      timeframes: ['1h', '1d'],
       pageSize: 1000,
       adjust: ['none'],
       // 预测市场按资产族成组，Kalshi 与 Polymarket 同一个平面。

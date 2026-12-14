@@ -66,7 +66,7 @@ export const KLINE_TYPE: Readonly<Record<string, number>> = Object.freeze({
   '5m': 2,
   '15m': 3,
   '30m': 4,
-  '60m': 5,
+  '1h': 5,
   '2h': 6,
   '4h': 7,
   '1d': 8,
@@ -76,7 +76,7 @@ export const KLINE_TYPE: Readonly<Record<string, number>> = Object.freeze({
 
 /** 股票与加密的周期表:十档全部原生。 */
 export const EQUITY_TIMEFRAMES: readonly Resolution[] = Object.freeze([
-  '1m', '5m', '15m', '30m', '60m', '2h', '4h', '1d', '1w', '1M',
+  '1m', '5m', '15m', '30m', '1h', '2h', '4h', '1d', '1w', '1M',
 ]);
 
 /**
@@ -88,7 +88,7 @@ export const EQUITY_TIMEFRAMES: readonly Resolution[] = Object.freeze([
  * 日线及以下的时间戳是干净的 00:00 UTC。
  */
 export const FX_TIMEFRAMES: readonly Resolution[] = Object.freeze([
-  '1m', '5m', '15m', '30m', '60m', '2h', '4h', '1d',
+  '1m', '5m', '15m', '30m', '1h', '2h', '4h', '1d',
 ]);
 
 /** 一个根 bar 的日历跨度估算(缺 `from` 时用它倒推窗口)。 */
@@ -98,7 +98,7 @@ export function spanMsOf(timeframe: string): number {
     case '5m': return 300_000;
     case '15m': return 900_000;
     case '30m': return 1_800_000;
-    case '60m': return 3_600_000;
+    case '1h': return 3_600_000;
     case '2h': return 7_200_000;
     case '4h': return 14_400_000;
     case '1w': return 7 * 86_400_000;

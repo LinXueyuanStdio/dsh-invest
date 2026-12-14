@@ -7,7 +7,7 @@ describe('retentionMsOf', () => {
   it('按上游保留期给档位', () => {
     expect(retentionMsOf('1m')).toBe(7 * DAY);
     expect(retentionMsOf('5m')).toBe(60 * DAY);
-    expect(retentionMsOf('60m')).toBe(60 * DAY);
+    expect(retentionMsOf('1h')).toBe(60 * DAY);
     expect(retentionMsOf('1d')).toBeUndefined();
   });
 });

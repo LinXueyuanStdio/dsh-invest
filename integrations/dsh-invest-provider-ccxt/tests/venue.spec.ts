@@ -481,8 +481,9 @@ describe('湖映射', () => {
     expect(spot.lake).toMatchObject({ venue: 'okx', marketType: 'spot' });
     expect(spot.lake?.ticker('BTC/USDT')).toBe(encodeLakeSymbol('BTC/USDT'));
     expect(spot.lake?.timeframe('1')).toBe('1m');
-    // 湖没有 `3m`:那条读继续走上游,而不是猜一个近似的。
-    expect(spot.lake?.timeframe('3')).toBeUndefined();
+    // 湖现在也认 `3m`；超过一天的月线仍不映射，读继续走上游。
+    expect(spot.lake?.timeframe('3')).toBe('3m');
+    expect(spot.lake?.timeframe('3M')).toBeUndefined();
     expect(ccxtVenue({ id: 'okx', market: 'linear-usdt', load: async () => ({}) as never }).lake?.marketType).toBe('linear-usdt');
     // 长尾交易所混着现货与永续:猜一个 marketType 会把数据写进错的序列。
     expect(ccxtVenue({ id: 'okx', market: 'any', load: async () => ({}) as never }).lake).toBeUndefined();

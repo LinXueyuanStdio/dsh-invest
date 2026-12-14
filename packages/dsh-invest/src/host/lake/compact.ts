@@ -16,7 +16,7 @@ import { listParts, partName, seriesDir, seriesIdOf, tailPath, type PartFile } f
 import { segmentsOf } from './segments.ts';
 import { withSeriesLock } from './serial.ts';
 import { clearTail, readTail } from './tail.ts';
-import { barFromJson, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey, type SeriesTailIndex } from './types.ts';
+import { barFromJson, dataFor, lakeTimeframeMs, type Bar, type LakeCache, type SeriesKey, type SeriesTailIndex } from './types.ts';
 
 /** 压实写盘的可注入面（测试制造失败用）。 */
 export interface CompactIO {
@@ -187,7 +187,7 @@ async function indexPart(
   const info = await stat(file);
   cache?.putPart(seriesId, {
     file: name,
-    segments: segmentsOf(bars.map((value) => value.eventTime), TF_MS[key.tf]),
+    segments: segmentsOf(bars.map((value) => value.eventTime), lakeTimeframeMs(key.tf)),
     rows: bars.length,
     bytes: info.size,
     mtime: info.mtimeMs,

@@ -37,7 +37,7 @@ describe('分钟周期按市场声明', () => {
   const byId = (id: string) => tencentManifests().find((one) => one.id === id);
 
   it('A 股 / ETF / A 股指数声明分钟；港股与港美指数只有日周月', () => {
-    const minute = ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'];
+    const minute = ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'];
     const daily = ['1d', '1w', '1M'];
     expect(byId('tencent')?.facets.history?.caps.timeframes).toEqual(minute);
     expect(byId('tencent-1d')?.facets.history?.caps.timeframes).toEqual(minute);

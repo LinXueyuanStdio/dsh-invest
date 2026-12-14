@@ -10,7 +10,7 @@ describe('twelveManifests', () => {
     const manifests = twelveManifests({ auth, gate });
     expect(manifests.map((one) => one.id)).toEqual(['twelvedata', 'twelvedata.fx']);
     expect(manifests[0]!.facets.history!.caps).toEqual({
-      timeframes: ['1m', '5m', '15m', '30m', '60m', '1d'],
+      timeframes: ['1m', '5m', '15m', '30m', '1h', '1d'],
       pageSize: 5000,
       adjust: ['none'],
       planes: { stock: 'stock:us' },
@@ -25,7 +25,7 @@ describe('twelveManifests', () => {
     expect(fx.markets[0]!.family).toBe('fx');
     expect(fx.facets.history!.caps).toEqual({
       markets: ['fx'],
-      timeframes: ['1m', '5m', '15m', '30m', '60m', '1d'],
+      timeframes: ['1m', '5m', '15m', '30m', '1h', '1d'],
       pageSize: 5000,
       adjust: ['none'],
       planes: { fx: 'fx:twelvedata' },

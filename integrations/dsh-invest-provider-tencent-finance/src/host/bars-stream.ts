@@ -28,7 +28,7 @@ const BAR_INTERVALS: Readonly<Record<string, number>> = Object.freeze({
   '5m': 10_000,
   '15m': 20_000,
   '30m': 30_000,
-  '60m': 30_000,
+  '1h': 30_000,
   '1d': 60_000,
   '1w': 120_000,
   '1M': 120_000,

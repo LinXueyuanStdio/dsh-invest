@@ -109,7 +109,7 @@ describe('router.history', () => {
 
   it('结构化入口把 venue/ticker/market 分开交给目录与 feed，不拼串', async () => {
     const refCandidates = vi.fn(() => [{
-      id: 'binance', provider: 'binance', timeframes: ['60m'], maxLimit: 100, notCoveredStatus: [],
+      id: 'binance', provider: 'binance', timeframes: ['1h'], maxLimit: 100, notCoveredStatus: [],
       markets: ['linear-usdt'],
     }]);
     const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
@@ -118,7 +118,7 @@ describe('router.history', () => {
       feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
     });
     const result = await router.history({
-      venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt', timeframe: '60m',
+      venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt', timeframe: '1h',
     });
     expect(result.ok).toBe(true);
     expect(refCandidates).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' }, '60');
@@ -153,10 +153,10 @@ describe('router.history', () => {
       .toEqual({ ok: false, code: 'not-covered', message: expect.any(String) });
   });
 
-  it('没有 Vela 写法的周期 → bad-args，且不碰 feed', async () => {
+  it('不是 Vela 周期的写法 → bad-args，且不碰 feed', async () => {
     const fake = feed(async () => ({ bars: [], asOf: 1 }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed: fake });
-    expect(await router.history({ venue: 'sse', ticker: '510050', timeframe: 'tick' }))
+    expect(await router.history({ venue: 'sse', ticker: '510050', timeframe: '1q' as never }))
       .toEqual({ ok: false, code: 'bad-args', message: expect.any(String) });
     expect(fake.bars).not.toHaveBeenCalled();
   });
@@ -568,7 +568,7 @@ describe('router.query', () => {
   it('参数错误 → bad-args，且不碰 feed', async () => {
     const { feed, bars } = seriesFeed(async () => ({ bars: [BAR], asOf: 1 }));
     const router = createInvestRouter({ directory: directoryFor(['D'], () => true), feed });
-    expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: 'tick' }))
+    expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: '1q' }))
       .toMatchObject({ ok: false, code: 'bad-args' });
     expect(await router.query({ venue: 'sse', ticker: '510050', timeframe: '1d', from: 2, to: 1 }))
       .toMatchObject({ ok: false, code: 'bad-args' });

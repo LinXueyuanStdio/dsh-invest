@@ -12,7 +12,7 @@
  * 3. **`parseInstrument` 不猜 family** —— 旧的 `VENUE:TICKER` 字符串里没有市场轴，
  *    所以只拆出 `venue` 与 `symbol`；family 由 manifest / 调用方给出。
  *
- * 周期类型用契约层的 {@link Resolution}（`'1m'` / `'60m'` / `'1d'` / `'1M'`），
+ * 周期类型用契约层的 {@link Resolution}（`'1m'` / `'1h'` / `'1d'` / `'3M'`），
  * 它也是 `shared/invest/timeframe.ts` 的 `Timeframe` 别名所指向的类型。
  *
  * @module dsh-invest/shared/invest/identity
@@ -98,7 +98,7 @@ export type SeriesKind = 'trade';
 
 /** 一条可读取的序列：市场身份 + 周期 + 复权（+ 数据族）。 */
 export interface SeriesKey extends InstrumentRef {
-  /** 契约层周期：`'1m'` / `'60m'` / `'1d'` / `'1w'` / `'1M'`。 */
+  /** 契约层周期：`'1m'` / `'1h'` / `'1d'` / `'1w'` / `'1M'`。 */
   readonly timeframe: Resolution;
   readonly adjust?: Adjust;
   readonly kind?: SeriesKind;

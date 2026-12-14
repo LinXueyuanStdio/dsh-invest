@@ -8,10 +8,10 @@ import { indexSeries } from '../../../src/host/lake/indexer.ts';
 import { partName, seriesDir, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
 import { storageSnapshot } from '../../../src/host/lake/storage.ts';
-import { bar, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
+import { bar, dataFor, lakeTimeframeMs, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
 
 const key: SeriesKey = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' };
-const TF = TF_MS[key.tf];
+const TF = lakeTimeframeMs(key.tf);
 const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
 const DAY = 86_400_000;
 

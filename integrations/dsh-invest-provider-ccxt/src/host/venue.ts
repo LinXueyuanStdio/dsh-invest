@@ -323,6 +323,7 @@ export type CcxtLoader = (
 /** Vela 周期 → ccxt unified timeframe。 */
 export const CCXT_TIMEFRAMES: Record<string, string> = {
   '1': '1m',
+  '3': '3m',
   '5': '5m',
   '15': '15m',
   '30': '30m',
@@ -335,6 +336,7 @@ export const CCXT_TIMEFRAMES: Record<string, string> = {
   D: '1d',
   W: '1w',
   M: '1M',
+  '3M': '3M',
 };
 
 /**
@@ -345,6 +347,7 @@ export const CCXT_TIMEFRAMES: Record<string, string> = {
  */
 const LAKE_TIMEFRAMES: Readonly<Record<string, string>> = {
   '1': '1m',
+  '3': '3m',
   '5': '5m',
   '15': '15m',
   '30': '30m',

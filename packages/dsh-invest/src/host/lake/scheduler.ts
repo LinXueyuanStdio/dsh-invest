@@ -67,7 +67,7 @@ import { isPortableSegment, seriesIdOf } from './paths.ts';
 import { recordBars } from './record.ts';
 import { readSettlements, settleMany, type SettlementInput, type SettlementsFile } from './settlements.ts';
 import { isSuppressed, type SuppressionsFile } from './suppressions.ts';
-import { TF_MS, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
+import { lakeTimeframeMs, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
 import type { VenueRegistry } from './venues/registry.ts';
 import type {
   BarPage,
@@ -775,7 +775,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           try {
             endpoint = targetEnd(intent, market, undefined, at, tf);
             // 最后一根已收盘 bar 的右边界（开区间）：`to` 在它之前才不会再有数据到达。
-            closedEdge = lastClosedBar(market, tf, at) + TF_MS[tf];
+            closedEdge = lastClosedBar(market, tf, at) + lakeTimeframeMs(tf);
           } catch (error) {
             warnOnce(
               `end:${intent.id}:${tf}`,
@@ -1213,7 +1213,7 @@ async function resolveSymbols(
 
 /** 要取的条数（两端闭）。 */
 function limitOf(from: number, to: number, tf: Timeframe): number {
-  return Math.min(MAX_LIMIT, Math.max(1, Math.floor((to - from) / TF_MS[tf]) + 1));
+  return Math.min(MAX_LIMIT, Math.max(1, Math.floor((to - from) / lakeTimeframeMs(tf)) + 1));
 }
 
 /**

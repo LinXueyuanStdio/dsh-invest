@@ -1968,24 +1968,6 @@ const CSS = `
 .dsh-invest-prediction-delta.is-up, .dsh-invest-prediction-change.is-up { color: var(--dsw-alias-state-success-primary, #16a34a); }
 .dsh-invest-prediction-delta.is-down, .dsh-invest-prediction-change.is-down { color: var(--dsw-alias-state-error-primary, #dc2626); }
 .dsh-invest-prediction-resolve { font-size: 10px; text-align: right; color: var(--dsw-alias-label-tertiary, #8a8f98); }
-.dsh-invest-prediction-bar {
-  position: relative;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.18));
-}
-.dsh-invest-prediction-fill { display: block; height: 100%; border-radius: inherit; background: var(--dsw-alias-brand-primary, #4f8cff); }
-.dsh-invest-prediction-knob {
-  position: absolute;
-  top: 50%;
-  width: 10px;
-  height: 10px;
-  margin: -5px 0 0 -5px;
-  border-radius: 50%;
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  box-shadow: 0 0 0 2px var(--dsw-alias-brand-primary, #4f8cff);
-}
 .dsh-invest-prediction-hero-foot {
   display: flex;
   justify-content: space-between;
@@ -2002,8 +1984,6 @@ const CSS = `
   font-size: 10.5px;
   color: var(--dsw-alias-label-secondary, #8a8f98);
 }
-.dsh-invest-prediction-sum { font-family: ui-monospace, Menlo, monospace; }
-.dsh-invest-prediction-sum.is-off { color: var(--dsw-alias-state-warn-primary, #d97706); }
 .dsh-invest-prediction-list { display: flex; flex-direction: column; gap: 1px; }
 .dsh-invest-prediction-row {
   display: grid;
@@ -2025,7 +2005,7 @@ const CSS = `
 .dsh-invest-prediction-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .45; }
 .dsh-invest-prediction-row[aria-current="true"] .dsh-invest-prediction-dot { opacity: 1; }
 .dsh-invest-prediction-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-invest-prediction-prob { font-family: ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.dsh-invest-prediction-price { font-family: ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
 .dsh-invest-prediction-change { min-width: 38px; text-align: right; font-family: ui-monospace, Menlo, monospace; font-size: 10px; color: var(--dsw-alias-label-tertiary, #8a8f98); }
 .dsh-invest-prediction-toggle {
   display: flex;

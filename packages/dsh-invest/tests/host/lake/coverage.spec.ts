@@ -9,11 +9,11 @@ import { coverageOf, resolveCoverage, resolveCoverageWithSummary, type CoverageD
 import { createMarket, type Market } from '../../../src/host/lake/market.ts';
 import { partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { appendTail } from '../../../src/host/lake/tail.ts';
-import { bar, dataFor, TF_MS, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
+import { bar, dataFor, lakeTimeframeMs, type Bar, type LakeCache, type SeriesKey } from '../../../src/host/lake/types.ts';
 import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
 const key: SeriesKey = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' };
-const TF = TF_MS[key.tf];
+const TF = lakeTimeframeMs(key.tf);
 const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
 
 let root = '';

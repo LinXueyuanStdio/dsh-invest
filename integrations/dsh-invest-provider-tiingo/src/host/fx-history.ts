@@ -25,7 +25,7 @@ const DAY = 86_400_000;
 /** 一根 K 线的跨度；只在 `from` 缺失时用来倒推窗口。 */
 function barMsOf(timeframe: string): number {
   if (timeframe === '1d') return DAY;
-  if (timeframe === '60m') return 3_600_000;
+  if (timeframe === '1h') return 3_600_000;
   return 5 * 60_000;
 }
 

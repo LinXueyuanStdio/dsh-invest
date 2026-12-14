@@ -89,6 +89,7 @@
     "dsh-invest-provider-finnhub": "workspace:^",
     "dsh-invest-provider-fmp": "workspace:^",
     "dsh-invest-provider-forex-factory": "workspace:^",
+    "dsh-invest-provider-fortytwo": "workspace:^",
     "dsh-invest-provider-futu": "workspace:^",
     "dsh-invest-provider-gfex": "workspace:^",
     "dsh-invest-provider-hkex": "workspace:^",

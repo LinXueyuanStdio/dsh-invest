@@ -40,67 +40,153 @@ export function epochMs(value: number): EpochMs {
 }
 
 /**
- * 频率。
+ * 周期。
  *
- * 名字用**人类约定**的写法(`1m` = 一分钟,`1M` = 一个月),因为它在 URL 与配置里
- * 直接面向用户;大小写敏感是刻意的 —— 把 `1m` 与 `1M` 归一化会让"一个月"和"一分钟"
- * 在某个忘记加转换的地方互换。
+ * 内部写法用**人类约定**的 `N+单位`：`1m` = 一分钟、`1M` = 一个月、`1h` = 一小时。
+ * 大小写敏感是刻意的：把 `1m` 与 `1M` 归一化会让「一个月」和「一分钟」在某个忘记
+ * 转换的地方互换。
+ *
+ * 这里**没有固定允许清单**。周期能细到多少、能供哪些档位，由 provider 在 manifest
+ * 的 `caps.timeframes` 里声明；核心只校验它是不是 Vela 也认的语法，并在图表边界
+ * 翻译成 Vela 的写法。`s`（秒）与 `t`（tick）同样在语法里。
  */
-export const RESOLUTIONS = [
-  'tick',
-  '1m',
-  '5m',
-  '15m',
-  '30m',
-  '60m',
-  '2h',
-  '4h',
-  '6h',
-  '8h',
-  '12h',
-  '1d',
-  '1w',
-  '1M',
-  '1q',
-  '1y',
-] as const;
+export type Timeframe = `${number}${'s' | 'm' | 'h' | 'd' | 'w' | 'M'}` | `${number}t`;
 
-/** 频率。 */
-export type Resolution = (typeof RESOLUTIONS)[number];
+/** 契约层的频率别名。 */
+export type Resolution = Timeframe;
+
+const UNIT_SECONDS: Readonly<Record<string, number>> = Object.freeze({
+  s: 1,
+  m: 60,
+  h: 3_600,
+  d: 86_400,
+  w: 604_800,
+});
+
+const NAMED_TIMEFRAME: Readonly<Record<string, string>> = Object.freeze({
+  D: '1d',
+  W: '1w',
+  M: '1M',
+});
+
+const FIXED_TIMEFRAME = /^(\d+)\s*([smhdwMDSHW])$/;
+const TICK_TIMEFRAME = /^(\d*)\s*t$/i;
+const BARE_MINUTES = /^\d+$/;
 
 /**
- * 判断一个值是不是已知频率。
- * @param value - 待判定的值。
- * @returns 属于 {@link RESOLUTIONS} 时为 true。
+ * 规范化一个周期。
+ *
+ * 接受契约层的 `N+单位`、Vela 的裸分钟 / `D` / `W` / `M`，以及 `tick` 这个旧别名。
+ * 固定时长（s/m/h/d/w）折成**能整除的最粗单位**（`60m` → `1h`、`24h` → `1d`、
+ * `7d` → `1w`）；月只作为日历单位，不折成天。认不出或不是正整数时返回 `undefined`。
+ * @param value - 待规范化的周期。
+ * @returns 规范周期；不合法时 `undefined`。
  */
-export function isResolution(value: unknown): value is Resolution {
-  return typeof value === 'string' && (RESOLUTIONS as readonly string[]).includes(value);
+export function canonicalTimeframe(value: unknown): Timeframe | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (text === '') return undefined;
+  if (text === 'tick') return '1t';
+  const named = NAMED_TIMEFRAME[text];
+  if (named !== undefined) return named as Timeframe;
+
+  if (BARE_MINUTES.test(text)) {
+    const count = Number(text);
+    return canonicalFixedSeconds(count * 60, 'm');
+  }
+
+  const tick = TICK_TIMEFRAME.exec(text);
+  if (tick !== null) {
+    const count = tick[1] === '' ? 1 : Number(tick[1]);
+    return Number.isSafeInteger(count) && count > 0 ? `${count}t` as Timeframe : undefined;
+  }
+
+  const match = FIXED_TIMEFRAME.exec(text);
+  if (match === null) return undefined;
+  const count = Number(match[1]);
+  const rawUnit = match[2]!;
+  const unit = rawUnit === 'M' ? 'M' : rawUnit.toLowerCase();
+  if (!Number.isSafeInteger(count) || count <= 0) return undefined;
+  if (unit === 'M') return `${count}M` as Timeframe;
+  const seconds = count * UNIT_SECONDS[unit.toLowerCase()]!;
+  return canonicalFixedSeconds(seconds, unit.toLowerCase());
+}
+
+/** 固定时长 → 最粗的整单位写法。 */
+function canonicalFixedSeconds(seconds: number, fallbackUnit: string): Timeframe | undefined {
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return undefined;
+  if (seconds % UNIT_SECONDS['w']! === 0) return `${seconds / UNIT_SECONDS['w']!}w` as Timeframe;
+  if (seconds % UNIT_SECONDS['d']! === 0) return `${seconds / UNIT_SECONDS['d']!}d` as Timeframe;
+  if (seconds % UNIT_SECONDS['h']! === 0) return `${seconds / UNIT_SECONDS['h']!}h` as Timeframe;
+  if (seconds % UNIT_SECONDS['m']! === 0) return `${seconds / UNIT_SECONDS['m']!}m` as Timeframe;
+  if (fallbackUnit === 's') return `${seconds}s` as Timeframe;
+  return `${seconds}s` as Timeframe;
 }
 
 /**
- * 固定时长频率对应的毫秒数。
- *
- * **月/季/年刻意不在这里**:它们的时长取决于具体日历(28-31 天、闰年、交易所临时休市),
- * 给一个近似值会让"用毫秒数切时间窗"的代码在月末悄悄偏移一格。
- * 需要它们时走交易日历,而不是乘法。
+ * 判断一个值是不是能解析的周期。
+ * @param value - 待判定的值。
+ * @returns 能规范化为周期时为 true。
  */
-const FIXED_RESOLUTION_MS: Partial<Record<Resolution, number>> = {
-  '1m': 60_000,
-  '5m': 300_000,
-  '15m': 900_000,
-  '30m': 1_800_000,
-  '60m': 3_600_000,
-  '1d': 86_400_000,
-  '1w': 604_800_000,
-};
+export function isTimeframe(value: unknown): value is Timeframe {
+  return canonicalTimeframe(value) !== undefined;
+}
 
 /**
- * 取固定时长频率的毫秒数。
- * @param resolution - 频率。
- * @returns 毫秒数;该频率没有固定时长(逐笔 / 月 / 季 / 年)时返回 `undefined`。
+ * 频率是否已经是规范写法。
+ * @param value - 待判定的值。
+ * @returns 规范时 true（`60m` 不算，`1h` 才算）。
  */
-export function resolutionMs(resolution: Resolution): number | undefined {
-  return FIXED_RESOLUTION_MS[resolution];
+export function isCanonicalTimeframe(value: unknown): value is Timeframe {
+  return typeof value === 'string' && canonicalTimeframe(value) === value;
+}
+
+/** 旧名字的别名：判断一个值是不是能解析的周期。 */
+export function isResolution(value: unknown): value is Resolution {
+  return isTimeframe(value);
+}
+
+/**
+ * 固定时长周期对应的毫秒数。
+ *
+ * **月/季/年与 tick 刻意不在这里**：月的时长取决于具体日历（28-31 天、闰年、交易所
+ * 临时休市），给一个近似值会让「用毫秒数切时间窗」的代码在月末悄悄偏移一格；tick
+ * 的时长由成交决定。需要它们时走日历或 provider，而不是乘法。
+ * @param resolution - 周期。
+ * @returns 毫秒数；没有固定时长时 `undefined`。
+ */
+export function resolutionMs(resolution: Timeframe): number | undefined {
+  const canonical = canonicalTimeframe(resolution);
+  if (canonical === undefined) return undefined;
+  if (canonical.endsWith('M') || canonical.endsWith('t')) return undefined;
+  const match = /^(\d+)([smhdw])$/.exec(canonical);
+  if (match === null) return undefined;
+  return Number(match[1]) * UNIT_SECONDS[match[2]!]! * 1_000;
+}
+
+/**
+ * 周期的排序权重（毫秒）。月按 30 天估算（只用于排序，不用于切桶）；tick 排在最后。
+ * @param resolution - 周期。
+ * @returns 排序权重。
+ */
+export function timeframeOrderMs(resolution: Timeframe): number {
+  const fixed = resolutionMs(resolution);
+  if (fixed !== undefined) return fixed;
+  const canonical = canonicalTimeframe(resolution);
+  if (canonical === undefined) return Number.MAX_SAFE_INTEGER;
+  if (canonical.endsWith('t')) return Number.MAX_SAFE_INTEGER;
+  const month = /^(\d+)M$/.exec(canonical);
+  return month === null ? Number.MAX_SAFE_INTEGER : Number(month[1]) * 30 * UNIT_SECONDS['d']! * 1_000;
+}
+
+/**
+ * 两个周期的稳定顺序：先按时长，再按字符串（同长的不同写法不会漂）。
+ * @param left - 左侧周期。
+ * @param right - 右侧周期。
+ * @returns 负数 / 0 / 正数。
+ */
+export function compareTimeframes(left: Timeframe, right: Timeframe): number {
+  return timeframeOrderMs(left) - timeframeOrderMs(right) || (left < right ? -1 : left > right ? 1 : 0);
 }
 
 /**

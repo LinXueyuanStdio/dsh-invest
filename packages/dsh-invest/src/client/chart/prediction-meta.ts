@@ -1,7 +1,7 @@
 /**
  * 预测市场的结算事实。
  *
- * 目录行只带问题/概率/事件，不带结算时间；这里读 provider 的 profile 段里的
+ * 目录行只带问题/价格/事件，不带结算时间；这里读 provider 的 profile 段里的
  * 结构化 `prediction` 字段，面板倒计时和图上结算标记共用同一份。
  *
  * @module dsh-invest/client/chart/prediction-meta

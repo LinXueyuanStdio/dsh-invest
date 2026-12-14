@@ -23,7 +23,7 @@ import { listPartsDetailed, listSeriesDirs, seriesDir, seriesIdOf, tailPath, typ
 import { mergeSegments, segmentsOf, type Segment } from './segments.ts';
 import { withSeriesLock } from './serial.ts';
 import { tailIndexOf } from './tail.ts';
-import { TF_MS, type Bar, type LakeCache, type SeriesKey } from './types.ts';
+import { lakeTimeframeMs, type Bar, type LakeCache, type SeriesKey } from './types.ts';
 
 /** 索引器依赖。 */
 export interface IndexerDeps {
@@ -101,7 +101,7 @@ async function indexUnlocked(deps: IndexerDeps, key: SeriesKey, seriesId: string
   const listing = await listPartsDetailed(dir);
   const cached = new Map(deps.cache.partsOf(seriesId).map((part) => [part.file, part]));
   const present = new Set(listing.parts.map((part) => part.name));
-  const tfMs = TF_MS[key.tf];
+  const tfMs = lakeTimeframeMs(key.tf);
   const unknown: Segment[] = [];
   const readPart = deps.readPart ?? readPartBars;
 

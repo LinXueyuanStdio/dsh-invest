@@ -23,7 +23,7 @@ import { marketKey, marketOfKey, type MarketKey } from './shared/invest/identity
 import type { ExecutorScope, TradingExecutor } from './host/trading/executors.ts';
 import { executorIdOf } from './shared/trading/executor-id.ts';
 import type { Facets, MarketDecl, VenueManifest } from './shared/invest/manifest.ts';
-import { velaTimeframe } from './shared/invest/timeframe.ts';
+import { isCanonicalTimeframe } from './shared/market/time.ts';
 import { validateManifest, type ExistingVenue } from './shared/invest/validation.ts';
 
 export type { ExistingVenue } from './shared/invest/validation.ts';
@@ -172,7 +172,7 @@ export function describeVenue(
       if (history === undefined) return;
       if (history.caps.timeframes.length === 0) fail(manifest, 'history.caps.timeframes 不能为空');
       for (const timeframe of history.caps.timeframes) {
-        if (velaTimeframe(timeframe) === undefined) fail(manifest, `history 周期 '${String(timeframe)}' 没有 Vela 写法`);
+        if (!isCanonicalTimeframe(timeframe)) fail(manifest, `history 周期 '${String(timeframe)}' 不是规范周期`);
       }
       if (!Number.isInteger(history.caps.pageSize) || history.caps.pageSize <= 0) {
         fail(manifest, 'history.caps.pageSize 必须是正整数');

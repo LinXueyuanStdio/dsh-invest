@@ -18,7 +18,7 @@ function bar(time: number): Bar {
 describe('分桶起点(UTC)', () => {
   it('小时与 4 小时按 epoch 向下取整', () => {
     const at = DAY + 3 * 3_600_000 + 17 * 60_000;
-    expect(bucketStartOf(at, '60m')).toBe(DAY + 3 * 3_600_000);
+    expect(bucketStartOf(at, '1h')).toBe(DAY + 3 * 3_600_000);
     expect(bucketStartOf(at, '4h')).toBe(DAY);
   });
 
@@ -51,7 +51,7 @@ describe('点聚成 K 线', () => {
       point(DAY + 60_000, 0.2),
       point(DAY + 30 * 60_000, 0.35),
       point(DAY + 59 * 60_000, 0.1),
-    ], '60m');
+    ], '1h');
     expect(bars).toEqual([{
       eventTime: DAY as Bar['eventTime'],
       open: 0.2,
@@ -66,7 +66,7 @@ describe('点聚成 K 线', () => {
       point(DAY + 2 * 3_600_000, 0.4),
       point(DAY + 10 * 60_000, 0.2),
       point(DAY + 3_600_000, 0.3),
-    ], '60m');
+    ], '1h');
     expect(bars.map((one) => one.eventTime)).toEqual([DAY, DAY + 3_600_000, DAY + 2 * 3_600_000]);
     expect(bars.map((one) => one.close)).toEqual([0.2, 0.3, 0.4]);
   });
@@ -75,7 +75,7 @@ describe('点聚成 K 线', () => {
     const bars = barsOfPoints([
       point(DAY + 60_000, 0.2),
       point(DAY + 60_000, 0.9),
-    ], '60m');
+    ], '1h');
     expect(bars[0]!.open).toBe(0.2);
     expect(bars[0]!.high).toBe(0.9);
     expect(bars[0]!.close).toBe(0.9);

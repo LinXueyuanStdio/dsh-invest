@@ -1,6 +1,6 @@
 import type { ActionCall, ActionDescriptor, OwnAction, PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
-import { VELA_TIMEFRAMES } from '../../shared/invest/timeframe.ts';
+import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 
 /** 规格里的四种世界源；未知 kind 在 action 层拒绝，不写 defined。 */
 export const TRIGGER_KINDS = ['market.pine', 'market.watch', 'financial.event', 'external.webhook'] as const;
@@ -68,8 +68,8 @@ export function normalizePineParams(
     return { ok: false, code: 'bad-args', message: 'market must be a non-empty string' };
   }
   const timeframe = raw['timeframe'] === undefined ? script.timeframe : nonEmpty(raw['timeframe'], 16);
-  if (timeframe === undefined || !VELA_TIMEFRAMES.includes(timeframe)) {
-    return { ok: false, code: 'bad-timeframe', message: `timeframe 只能是 ${VELA_TIMEFRAMES.join(' / ')}` };
+  if (timeframe === undefined || timeframeOfVela(timeframe) === undefined) {
+    return { ok: false, code: 'bad-timeframe', message: 'timeframe 不是合法的 Vela 周期（例如 60 / 15 / 1d）' };
   }
   const plot = raw['plot'] === undefined ? script.plot : nonEmpty(raw['plot'], 64);
   if (plot === undefined) return { ok: false, code: 'bad-plot', message: 'plot must be a non-empty string of at most 64 characters' };
@@ -285,7 +285,7 @@ const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
             channel: 'price-cross',
             venue: 'binance',
             instrument: 'binance:linear-usdt:NVDA/USDT:USDT',
-            timeframe: '60m',
+            timeframe: '1h',
             level: 142.8,
             direction: 'above',
           }],
@@ -299,7 +299,7 @@ const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
             venue: { type: 'string', description: '数据源 id，例如 binance' },
             ticker: { type: 'string', description: '行情面的 ticker，例如 BTC/USDT；不是交易所代码' },
             market: { type: 'string', description: '多市场 venue 必填，例如 linear-usdt' },
-            timeframe: { type: 'string', enum: [...VELA_TIMEFRAMES], description: 'Vela 周期；缺省用脚本的默认周期' },
+            timeframe: { type: 'string', description: 'Vela 周期，例如 60 / 1d；缺省用脚本的默认周期' },
             plot: { type: 'string', description: '取哪条 plot；缺省用脚本的默认 plot' },
             session: { type: 'string', enum: ['regular', 'extended'] },
             subscriptionKind: { type: 'string', description: '投递到哪条通道；缺省用会话信号通道' },
@@ -335,7 +335,7 @@ export function createTriggerActions(port: TriggerPort): OwnAction[] {
           params: {
             channel: 'price-cross', venue: 'binance',
             instrument: 'binance:linear-usdt:NVDA/USDT:USDT',
-            timeframe: '60m', level: 142.8, direction: 'above',
+            timeframe: '1h', level: 142.8, direction: 'above',
           },
         }, {
           kind: 'market.pine',

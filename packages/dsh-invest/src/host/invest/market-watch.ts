@@ -11,8 +11,8 @@
 import type { FeedBar } from '../feed/index.ts';
 import type { VenueInfo } from '../../shared/invest/projection.ts';
 import { velaTimeframe } from '../../shared/invest/timeframe.ts';
+import { canonicalTimeframe, type Timeframe } from '../../shared/market/time.ts';
 import {
-  MARKET_WATCH_TIMEFRAMES,
   type InvestMarketWatch,
   type InvestMarketWatchEvent,
   type InvestMarketWatchHandle,
@@ -68,14 +68,14 @@ export class MarketWatchError extends Error {
   }
 }
 
-/** 是否是 v1 支持的周期。 */
+/** 是否是能解析的周期。 */
 export function isMarketWatchTimeframe(value: unknown): value is MarketWatchTimeframe {
-  return typeof value === 'string' && (MARKET_WATCH_TIMEFRAMES as readonly string[]).includes(value);
+  return canonicalTimeframe(value) !== undefined;
 }
 
 /** 周期有没有 Vela 写法；没有就是 bad-args。 */
 function velaOf(subject: InvestMarketWatchSubject): string {
-  const vela = isMarketWatchTimeframe(subject.timeframe) ? velaTimeframe(subject.timeframe) : undefined;
+  const vela = velaTimeframe(subject.timeframe);
   if (vela === undefined) {
     throw new MarketWatchError('bad-args', `不支持的周期 ${String(subject.timeframe)}`);
   }
@@ -83,7 +83,7 @@ function velaOf(subject: InvestMarketWatchSubject): string {
 }
 
 /** 该 venue 的 caps 是否包含这个周期。 */
-function capsSupport(info: VenueInfo, timeframe: MarketWatchTimeframe): boolean {
+function capsSupport(info: VenueInfo, timeframe: Timeframe): boolean {
   const stream = info.caps.stream?.timeframes;
   const history = info.caps.history?.timeframes;
   if (stream === undefined && history === undefined) return true;
@@ -92,7 +92,8 @@ function capsSupport(info: VenueInfo, timeframe: MarketWatchTimeframe): boolean 
 
 /** 一次校验。 */
 function supportOf(venues: readonly VenueInfo[], subject: InvestMarketWatchSubject): MarketWatchSupport {
-  if (!isMarketWatchTimeframe(subject.timeframe) || velaTimeframe(subject.timeframe) === undefined) {
+  const timeframe = canonicalTimeframe(subject.timeframe);
+  if (timeframe === undefined) {
     return { ok: false, code: 'bad-args', message: `不支持的周期 ${subject.timeframe}` };
   }
   if (subject.venue.trim() === '' || subject.ticker.trim() === '') {
@@ -102,7 +103,7 @@ function supportOf(venues: readonly VenueInfo[], subject: InvestMarketWatchSubje
   if (info === undefined) {
     return { ok: false, code: 'not-covered', message: `没有注册 venue ${subject.venue}` };
   }
-  if (!capsSupport(info, subject.timeframe)) {
+  if (!capsSupport(info, timeframe)) {
     return { ok: false, code: 'not-covered', message: `${subject.venue} 不支持周期 ${subject.timeframe}` };
   }
   return { ok: true };

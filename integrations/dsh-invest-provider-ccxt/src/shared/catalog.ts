@@ -48,6 +48,7 @@ const VELA_TIMEFRAMES: Record<string, string> = {
   '1d': 'D',
   '1w': 'W',
   '1M': 'M',
+  '3M': '3M',
 };
 
 /**

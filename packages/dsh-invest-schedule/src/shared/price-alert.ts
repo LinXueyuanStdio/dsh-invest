@@ -17,7 +17,7 @@ import {
 } from './delivery.ts';
 
 /** 与核心 `MarketWatchTimeframe` 同值的本地词汇；避免 zod schema 依赖核心运行期。 */
-export const PRICE_ALERT_TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m'] as const;
+export const PRICE_ALERT_TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h'] as const;
 
 /** 一个周期。 */
 export type PriceAlertTimeframe = (typeof PRICE_ALERT_TIMEFRAMES)[number];

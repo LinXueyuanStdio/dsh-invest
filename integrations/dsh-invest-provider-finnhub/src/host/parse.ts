@@ -153,5 +153,6 @@ export function barSpanMs(timeframe: string): number {
   if (timeframe === '1d') return DAY;
   if (timeframe === '1w') return 7 * DAY;
   if (timeframe === '1M') return 31 * DAY;
+  if (timeframe === '1h') return 3_600_000;
   return Number(timeframe.replace('m', '')) * 60_000;
 }

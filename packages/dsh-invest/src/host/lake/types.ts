@@ -30,8 +30,9 @@ import type { DataKind, Timeframe } from '../../shared/lake/driver.ts';
 
 export {
   DATA_KINDS,
-  TF_MS,
-  TIMEFRAMES,
+  DEFAULT_LAKE_TIMEFRAMES,
+  lakeTimeframeMs,
+  lakeTimeframeOf,
   type DataKind,
   type Timeframe,
 } from '../../shared/lake/driver.ts';

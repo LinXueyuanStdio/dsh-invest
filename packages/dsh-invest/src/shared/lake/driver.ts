@@ -7,6 +7,7 @@
  */
 
 import type { Bar } from '../market/series.ts';
+import { canonicalTimeframe, resolutionMs, type Timeframe as CanonicalTimeframe } from '../market/time.ts';
 
 /** v1 的四个 OHLCV 族。 */
 export const DATA_KINDS = ['trade', 'markPrice', 'indexPrice', 'premiumIndex'] as const;
@@ -14,26 +15,51 @@ export const DATA_KINDS = ['trade', 'markPrice', 'indexPrice', 'premiumIndex'] a
 /** 行情族。 */
 export type DataKind = (typeof DATA_KINDS)[number];
 
-/** 湖的周期集合（与契约层 `Resolution` 不是同一套）。 */
-export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d'] as const;
+/** 湖周期 —— 与契约层同一套周期写法，不再自成一列。 */
+export type Timeframe = CanonicalTimeframe;
 
-/** 湖周期。 */
-export type Timeframe = (typeof TIMEFRAMES)[number];
+/**
+ * 湖的默认周期。
+ *
+ * 只在驱动没声明 `timeframes` 时兜底；真正的能力以市场声明为准。它不是白名单，
+ * provider 可以声明 `3m`、`90m`、`1s` 这类没有出现在这里的固定时长周期。
+ */
+export const DEFAULT_LAKE_TIMEFRAMES: readonly Timeframe[] = Object.freeze([
+  '1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d',
+]);
 
-/** 周期毫秒数。 */
-export const TF_MS: Readonly<Record<Timeframe, number>> = {
-  '1m': 60_000,
-  '5m': 300_000,
-  '15m': 900_000,
-  '30m': 1_800_000,
-  '1h': 3_600_000,
-  '2h': 7_200_000,
-  '4h': 14_400_000,
-  '6h': 21_600_000,
-  '8h': 28_800_000,
-  '12h': 43_200_000,
-  '1d': 86_400_000,
-};
+/** 一天的毫秒数；湖的日历数学只对不超过一天的固定周期成立。 */
+const LAKE_MAX_TIMEFRAME_MS = 86_400_000;
+
+/**
+ * 湖支持的周期：固定时长且不超过一天。
+ *
+ * 接受契约层写法与 Vela 写法，返回规范写法；周/月需要日历边界，tick 的时长由成交
+ * 决定，二者都不在湖的调度口径里。
+ * @param value - 待判定的周期。
+ * @returns 规范周期；湖不支持时 `undefined`。
+ */
+export function lakeTimeframeOf(value: unknown): Timeframe | undefined {
+  if (typeof value !== 'string') return undefined;
+  const canonical = canonicalTimeframe(value);
+  if (canonical === undefined) return undefined;
+  const ms = resolutionMs(canonical);
+  return ms !== undefined && ms <= LAKE_MAX_TIMEFRAME_MS ? canonical : undefined;
+}
+
+/**
+ * 湖周期的毫秒数。
+ * @param timeframe - 湖周期。
+ * @returns 毫秒数。
+ * @throws 周期没有固定时长或超过一天时抛错（湖不应走到这里）。
+ */
+export function lakeTimeframeMs(timeframe: Timeframe): number {
+  const ms = resolutionMs(timeframe);
+  if (ms === undefined || ms > LAKE_MAX_TIMEFRAME_MS) {
+    throw new TypeError(`lake: 不支持周期 ${String(timeframe)}（需要固定时长且不超过 1 天）`);
+  }
+  return ms;
+}
 
 /** 一次取数请求（归一化）。 */
 export interface BarRequest {

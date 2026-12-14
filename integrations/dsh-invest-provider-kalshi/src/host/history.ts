@@ -52,7 +52,7 @@ export interface HistoryOptions {
 
 /** 每个周期的名义长度（回推窗口、判周期用）。 */
 const BAR_MS: Readonly<Record<string, number>> = Object.freeze({
-  '60m': SOURCE_PERIOD_SECONDS * 1000,
+  '1h': SOURCE_PERIOD_SECONDS * 1000,
   '1d': DAY_MS,
 });
 

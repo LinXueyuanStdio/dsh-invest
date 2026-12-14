@@ -54,11 +54,11 @@ try {
   say(`  最后一根 ${new Date(last.eventTime).toISOString()} close=${last.close}`);
 
   const hourly = await manifest.facets.history.fetch({
-    series: { venue: 'polymarket', family: 'spot', symbol: ticker, timeframe: '60m' },
+    series: { venue: 'polymarket', family: 'spot', symbol: ticker, timeframe: '1h' },
     limit: 48,
   }, port);
-  say(`history: 60m ${hourly.bars.length} 根`);
-  if (hourly.bars.length <= 1) throw new Error('60m 只有 ≤1 根');
+  say(`history: 1h ${hourly.bars.length} 根`);
+  if (hourly.bars.length <= 1) throw new Error('1h 只有 ≤1 根');
 
   const snapshot = await manifest.facets.snapshot.read(port);
   say(`snapshot: ${snapshot.tickers.length} 行;第一条 ${JSON.stringify(snapshot.tickers[0])}`);

@@ -21,14 +21,14 @@ describe('fmpManifests', () => {
   it('intraday 开：caps 含分钟周期与 4h', () => {
     const [manifest] = fmpManifests({ auth, intraday: true });
     expect(manifest!.facets.history!.caps.timeframes)
-      .toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
+      .toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M']);
   });
 
   it('intraday 关：caps 只有日/周/月，不含任何分钟周期', () => {
     const [manifest] = fmpManifests({ auth, intraday: false });
     const timeframes = manifest!.facets.history!.caps.timeframes;
     expect(timeframes).toEqual(['1d', '1w', '1M']);
-    for (const minute of ['1m', '5m', '15m', '30m', '60m', '4h'] as const) {
+    for (const minute of ['1m', '5m', '15m', '30m', '1h', '4h'] as const) {
       expect(timeframes).not.toContain(minute);
     }
   });

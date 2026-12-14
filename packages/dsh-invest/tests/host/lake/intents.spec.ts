@@ -351,7 +351,7 @@ describe('createIntent', () => {
     const retries: unknown[] = [
       { ...listInput(), selector: { kind: 'list', symbols: [], frozen: true } },
       { ...listInput(), supersedes: 'in_0' },
-      { ...listInput(), tfs: ['7m'] },
+      { ...listInput(), tfs: ['1q'] },
     ];
     for (const retry of retries) {
       const again = await createIntent(root, retry as Omit<Intent, 'id' | 'createdAt'>, T0 + 1);
@@ -409,7 +409,7 @@ describe('createIntent', () => {
       { ...listInput(), selector: { kind: 'list', symbols: [], frozen: true } },
       { ...listInput(), selector: { kind: 'rank', symbols: [], frozen: true } },
       { ...listInput(), tfs: [] },
-      { ...listInput(), tfs: ['7m'] },
+      { ...listInput(), tfs: ['1q'] },
       { ...listInput(), kinds: [] },
       { ...listInput(), kinds: ['vibes'] },
       { ...listInput(), target: { kind: 'range', from: T0 } },

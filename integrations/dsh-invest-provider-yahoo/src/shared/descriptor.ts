@@ -28,7 +28,7 @@ export const USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 /** 能兑现的周期。`2m`/`90m`/`1h` 上游有，但 Vela 与自选不用，不声明。 */
-export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m', '1d'] as const;
+export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '1d'] as const;
 
 /** 单页上限。上游一次给的点数随区间与周期变化，5000 是核心的传输上限。 */
 export const PAGE_SIZE = 5000;

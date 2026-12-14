@@ -24,13 +24,13 @@ import { classifyPacing, pacedFetchJson } from './pacing.ts';
 
 /** 周期 → 上游 `klt`；1 分钟不在表里（它只有 `trends2`）。 */
 const KLT: Readonly<Record<EastmoneyOverseasKind, Readonly<Record<string, number>>>> = {
-  hk: { '5m': 5, '15m': 15, '30m': 30, '60m': 60, '1d': 101, '1w': 102, '1M': 103 },
+  hk: { '5m': 5, '15m': 15, '30m': 30, '1h': 60, '1d': 101, '1w': 102, '1M': 103 },
   us: { '1d': 101, '1w': 102, '1M': 103 },
 };
 
 /** 各市场真有的周期；声明看不见的周期等于让用户点了才炸。 */
 const TIMEFRAMES: Readonly<Record<EastmoneyOverseasKind, readonly Resolution[]>> = {
-  hk: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
+  hk: ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'],
   us: ['1m', '1d', '1w', '1M'],
 };
 

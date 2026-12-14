@@ -83,7 +83,7 @@ export interface HistoryRequest {
   readonly ticker: string;
   /** 规范市场键；结构化入口里显式给。 */
   readonly market?: string;
-  /** 契约层周期（`'1d'` / `'1w'` / `'1M'` / `'60m'` …）。 */
+  /** 契约层周期（`'1d'` / `'1w'` / `'1M'` / `'1h'` …）。 */
   readonly timeframe: string;
   readonly from?: number;
   readonly to?: number;

@@ -64,7 +64,7 @@ import { dedupeIntent } from './dedupe.ts';
 import { storageSnapshot } from './storage.ts';
 import { targetEnd } from './work.ts';
 import { isSuppressed, type SuppressionScope, type SuppressionsFile } from './suppressions.ts';
-import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type SeriesSummary, type Timeframe } from './types.ts';
+import { DATA_KINDS, lakeTimeframeOf, type DataKind, type LakeCache, type SeriesKey, type SeriesSummary, type Timeframe } from './types.ts';
 import { lakeStats } from '../feed/lake-stats.ts';
 import { impossibleForMarket, type MarketHealth } from './health.ts';
 import type { VenueRegistry } from './venues/registry.ts';
@@ -287,9 +287,11 @@ function checkRowOf(body: Record<string, unknown>): CheckRow | undefined {
   if (typeof venue !== 'string' || typeof marketType !== 'string' || typeof symbol !== 'string') return undefined;
   if (symbol === '' || !isPortableSegment(venue) || !isPortableSegment(marketType)) return undefined;
   const kind = body['kind'];
-  const timeframe = body['timeframe'];
+  const timeframeRaw = body['timeframe'];
   if (typeof kind !== 'string' || !(DATA_KINDS as readonly string[]).includes(kind)) return undefined;
-  if (typeof timeframe !== 'string' || !(TIMEFRAMES as readonly string[]).includes(timeframe)) return undefined;
+  if (typeof timeframeRaw !== 'string') return undefined;
+  const timeframe = lakeTimeframeOf(timeframeRaw);
+  if (timeframe === undefined) return undefined;
   const from = integerOf(body['from']);
   const to = integerOf(body['to']);
   if (from === undefined || to === undefined || from > to) return undefined;
@@ -306,7 +308,7 @@ function checkRowOf(body: Record<string, unknown>): CheckRow | undefined {
     marketType,
     symbol,
     kind: kind as DataKind,
-    timeframe: timeframe as Timeframe,
+    timeframe,
     from,
     to,
     verified: body['verified'],
@@ -381,10 +383,13 @@ function kindsOf(raw: unknown): readonly DataKind[] | undefined {
 
 function tfsOf(raw: unknown): readonly Timeframe[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  if (!raw.every((value) => typeof value === 'string' && (TIMEFRAMES as readonly string[]).includes(value))) {
-    return undefined;
+  const out: Timeframe[] = [];
+  for (const value of raw) {
+    const timeframe = lakeTimeframeOf(value);
+    if (timeframe === undefined) return undefined;
+    if (!out.includes(timeframe)) out.push(timeframe);
   }
-  return [...new Set(raw as Timeframe[])];
+  return out;
 }
 
 /**
@@ -695,7 +700,7 @@ function kindOfQuery(raw: string | null): DataKind | undefined | 'bad' {
 
 function tfOfQuery(raw: string | null): Timeframe | undefined | 'bad' {
   if (raw === null || raw === '') return undefined;
-  return (TIMEFRAMES as readonly string[]).includes(raw) ? raw as Timeframe : 'bad';
+  return lakeTimeframeOf(raw) ?? 'bad';
 }
 
 /**

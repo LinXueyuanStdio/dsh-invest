@@ -1,60 +1,91 @@
 /**
- * 周期翻译：契约层 `Resolution` ⇄ Vela 写法。
+ * 周期翻译：契约层 `Timeframe` ⇄ Vela 写法。
  *
- * 内部只有一个周期词汇 —— 契约层的 {@link Resolution}（`'1m'` / `'60m'` /
- * `'1d'` / `'1w'` / `'1M'`）。Vela 的写法（分钟数 `'60'`、`'D'` / `'W'` / `'M'`）
- * 只存在于图表边界；这份映射是唯一的翻译处，不做后缀解析、不猜近似档位。
+ * 内部只有一个周期词汇 —— 契约层的人类写法（`'1m'` / `'1h'` / `'1d'` / `'1w'` /
+ * `'3M'`）；Vela 的写法（分钟数 `'60'`、`'D'` / `'W'` / `'M'`、`'10s'`、`'5t'`）只在
+ * 图表边界出现。这份映射是唯一的翻译处；不维护固定允许清单，provider 在 manifest
+ * 里声明自己能供哪些周期。
  *
- * `'1m'` 与 `'1M'` 的大小写是刻意的：把它们归一化会让「一个月」和「一分钟」
- * 在某个忘记转换的地方互换（见 `shared/market/time.ts` 的注释）。
+ * `'1m'` 与 `'1M'` 的大小写是刻意的：把它们归一化会让「一个月」和「一分钟」在某个
+ * 忘记转换的地方互换（见 `shared/market/time.ts` 的注释）。
  *
  * @module dsh-invest/shared/invest/timeframe
  */
 
-import type { Resolution } from '../market/time.ts';
+import {
+  canonicalTimeframe,
+  resolutionMs,
+  type Timeframe as CanonicalTimeframe,
+} from '../market/time.ts';
 
-/** 契约层周期。`Timeframe` 只是 `Resolution` 的本模块别名。 */
-export type Timeframe = Resolution;
+/** 契约层周期。 */
+export type Timeframe = CanonicalTimeframe;
 
-/** 契约层 → Vela。只列两边都确有的档位。 */
-const TO_VELA: Readonly<Record<string, string>> = Object.freeze({
-  '1m': '1',
-  '5m': '5',
-  '15m': '15',
-  '30m': '30',
-  '60m': '60',
-  '2h': '120',
-  '4h': '240',
-  '6h': '360',
-  '8h': '480',
-  '12h': '720',
+const NAMED_VELA: Readonly<Record<string, string>> = Object.freeze({
   '1d': 'D',
   '1w': 'W',
   '1M': 'M',
 });
 
-/** Vela → 契约层（{@link TO_VELA} 的反表）。 */
-const FROM_VELA: Readonly<Record<string, Timeframe>> = Object.freeze(
-  Object.fromEntries(Object.entries(TO_VELA).map(([timeframe, vela]) => [vela, timeframe as Timeframe])),
-);
-
-/** 全部 Vela 周期写法，从细到粗（与 {@link TO_VELA} 同一份真源）。 */
-export const VELA_TIMEFRAMES: readonly string[] = Object.freeze(Object.values(TO_VELA));
-
 /**
  * 契约层周期 → Vela 写法。
- * @param tf - 契约层周期。
- * @returns Vela 写法；没有对应档位时 undefined（调用方回退/报 not-covered）。
+ * @param tf - 契约层周期（也接受 Vela 写法，会先规范化）。
+ * @returns Vela 写法；认不出时 undefined。
  */
-export function velaTimeframe(tf: Timeframe): string | undefined {
-  return TO_VELA[tf];
+export function velaTimeframe(tf: string): string | undefined {
+  const canonical = canonicalTimeframe(tf);
+  if (canonical === undefined) return undefined;
+  const named = NAMED_VELA[canonical];
+  if (named !== undefined) return named;
+  if (canonical.endsWith('M')) return canonical;
+  const tick = /^(\d+)t$/.exec(canonical);
+  if (tick !== null) return `${tick[1]}t`;
+  const fixed = /^(\d+)([smhdw])$/.exec(canonical);
+  if (fixed === null) return undefined;
+  const count = Number(fixed[1]);
+  const unit = fixed[2]!;
+  if (unit === 's') return `${count}s`;
+  if (unit === 'm') return String(count);
+  if (unit === 'h') return String(count * 60);
+  if (unit === 'd') return `${count}D`;
+  if (unit === 'w') return `${count}W`;
+  return undefined;
 }
 
 /**
  * Vela 写法 → 契约层周期。
+ *
+ * 裸数字按 Vela 约定是分钟；`D/W/M` 是日/周/月；`10s` / `5t` 也是 Vela 认的写法。
+ * 返回值已是规范写法（`'60'` → `'1h'`）。
  * @param vela - Vela 的周期写法（大小写敏感）。
  * @returns 契约层周期；不认识时 undefined。
  */
 export function timeframeOfVela(vela: string): Timeframe | undefined {
-  return FROM_VELA[vela];
+  return canonicalTimeframe(vela);
 }
+
+/**
+ * Vela 周期的毫秒数；月按 30 天估算（只用于图表视窗/排序，不用于切桶）。
+ * @param vela - Vela 写法。
+ * @returns 毫秒；认不出或 tick 时 undefined。
+ */
+export function velaTimeframeMs(vela: string): number | undefined {
+  const canonical = canonicalTimeframe(vela);
+  if (canonical === undefined) return undefined;
+  const fixed = resolutionMs(canonical);
+  if (fixed !== undefined) return fixed;
+  const month = /^(\d+)M$/.exec(canonical);
+  return month === null ? undefined : Number(month[1]) * 30 * 86_400_000;
+}
+
+/**
+ * 本地聚合的**回退阶梯**（Vela 写法）。
+ *
+ * 它不是能力白名单：provider 能供哪些周期由 manifest 的 `caps.timeframes` 决定。
+ * 这里只给 `shared-feed` 在「湖里没有请求的那条序列」时一组常见的更细候选；
+ * 调用方还会把 venue 自己声明的周期并进来，所以 `3m` / `45m` 这类不在这里的写法
+ * 也能被尝试。
+ */
+export const AGGREGATION_TIMEFRAMES: readonly string[] = Object.freeze([
+  '1', '5', '15', '30', '60', '120', '240', '360', '480', '720', 'D', 'W', 'M',
+]);

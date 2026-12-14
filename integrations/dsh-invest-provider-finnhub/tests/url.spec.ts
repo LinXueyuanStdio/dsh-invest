@@ -34,7 +34,7 @@ describe('端点 URL', () => {
   });
 
   it('分钟档映射到上游的数字分辨率', () => {
-    const url = new URL(candleUrl({ symbol: 'AAPL', timeframe: '60m', from: NOW - 3_600_000, to: NOW, base: BASE })!);
+    const url = new URL(candleUrl({ symbol: 'AAPL', timeframe: '1h', from: NOW - 3_600_000, to: NOW, base: BASE })!);
     expect(url.searchParams.get('resolution')).toBe('60');
   });
 

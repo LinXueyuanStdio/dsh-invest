@@ -12,7 +12,7 @@ import { inflateRawSync } from 'node:zlib';
 import type { Bar, FetchJson } from 'dsh-invest';
 import { toBar, type DerivativeMarket } from './binance-usdm.ts';
 import { LINEAR_MARKET } from '../shared/market.ts';
-import { TF_MS, type Timeframe } from './lake-types.ts';
+import { timeframeMs, type Timeframe } from './lake-types.ts';
 
 const ARCHIVE_BASE = 'https://data.binance.vision';
 const MONTHS_PER_ROUND = 8;
@@ -124,7 +124,7 @@ export async function fetchArchiveKlines(
   },
 ): Promise<Bar[]> {
   const months = monthsBetween(options.from, options.to);
-  const tfMs = TF_MS[options.tf];
+  const tfMs = timeframeMs(options.tf);
   const rows: Bar[] = [];
   for (let at = 0; at < months.length; at += MONTHS_PER_ROUND) {
     const round = months.slice(at, at + MONTHS_PER_ROUND);

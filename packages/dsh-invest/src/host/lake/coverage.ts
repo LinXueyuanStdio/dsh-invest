@@ -20,7 +20,7 @@ import { barCoverEnd, openRanges } from './market.ts';
 import { listParts, seriesDir, seriesIdOf, tailPath } from './paths.ts';
 import { clipSegments, mergeSegments, subtractSegments, type Segment } from './segments.ts';
 import { tailFacts } from './tail.ts';
-import { TF_MS, type SeriesKey, type SeriesPart, type SeriesTailIndex } from './types.ts';
+import { lakeTimeframeMs, type SeriesKey, type SeriesPart, type SeriesTailIndex } from './types.ts';
 import type { MarketCalendar } from './venues/types.ts';
 
 /** 一个序列的覆盖。 */
@@ -181,7 +181,7 @@ export async function resolveCoverageWithSummary(
     rawIndexed.map(([from, to]) => [
       from,
       (deps.calendar === undefined
-        ? to + TF_MS[key.tf]
+        ? to + lakeTimeframeMs(key.tf)
         : barCoverEnd({ calendar: deps.calendar }, key.tf, to)) - 1,
     ] as const),
   );

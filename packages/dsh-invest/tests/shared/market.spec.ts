@@ -14,7 +14,6 @@ import {
   ASSET_CLASSES,
   DATA_FIELDS,
   LATEST,
-  RESOLUTIONS,
   asOfAt,
   asOfKey,
   cellCovers,
@@ -31,6 +30,8 @@ import {
   listingId,
   planProvider,
   requestKey,
+  canonicalTimeframe,
+  isCanonicalTimeframe,
   resolutionMs,
   type CoverageCell,
   type DataNeed,
@@ -107,21 +108,40 @@ describe('时间轴', () => {
     expect(() => epochMs(Number.POSITIVE_INFINITY)).toThrow(TypeError);
   });
 
-  it('频率是已知集合,大小写敏感(1m 与 1M 不是同一个东西)', () => {
-    expect(RESOLUTIONS.every((value) => isResolution(value))).toBe(true);
+  it('频率是 Vela 兼容语法,不是固定集合;1m 与 1M 大小写敏感', () => {
     expect(isResolution('1m')).toBe(true);
     expect(isResolution('1M')).toBe(true);
+    expect(isResolution('1h')).toBe(true);
+    expect(isResolution('1s')).toBe(true);
+    expect(isResolution('45m')).toBe(true);
+    expect(isResolution('3M')).toBe(true);
+    expect(isResolution('5t')).toBe(true);
     expect(isResolution('1min')).toBe(false);
+    expect(isResolution('1q')).toBe(false);
+    expect(isResolution('1y')).toBe(false);
     expect(isResolution(60)).toBe(false);
   });
 
-  it('只有固定时长的频率才给毫秒数:月/季/年依赖日历,乘法会让时间窗月末偏移', () => {
+  it('等价位折成规范写法', () => {
+    expect(canonicalTimeframe('60m')).toBe('1h');
+    expect(canonicalTimeframe('24h')).toBe('1d');
+    expect(canonicalTimeframe('7d')).toBe('1w');
+    expect(canonicalTimeframe('60')).toBe('1h');
+    expect(canonicalTimeframe('1D')).toBe('1d');
+    expect(canonicalTimeframe('12M')).toBe('12M');
+    expect(canonicalTimeframe('tick')).toBe('1t');
+    expect(isCanonicalTimeframe('1h')).toBe(true);
+    expect(isCanonicalTimeframe('60m')).toBe(false);
+  });
+
+  it('只有固定时长的频率才给毫秒数:月依赖日历,乘法会让时间窗月末偏移', () => {
     expect(resolutionMs('1d')).toBe(86_400_000);
     expect(resolutionMs('1m')).toBe(60_000);
+    expect(resolutionMs('1h')).toBe(3_600_000);
+    expect(resolutionMs('90m')).toBe(5_400_000);
+    expect(resolutionMs('1s')).toBe(1_000);
     expect(resolutionMs('1M')).toBeUndefined();
-    expect(resolutionMs('1q')).toBeUndefined();
-    expect(resolutionMs('1y')).toBeUndefined();
-    expect(resolutionMs('tick')).toBeUndefined();
+    expect(resolutionMs('1t')).toBeUndefined();
   });
 
   it('AsOf 只有两种取值,且序列化稳定 —— 缓存键必须含它', () => {

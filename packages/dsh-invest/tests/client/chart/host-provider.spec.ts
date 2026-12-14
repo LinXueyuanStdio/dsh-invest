@@ -132,7 +132,7 @@ describe('URL 与查询参数', () => {
     expect(url.searchParams.get('venue')).toBe('binance');
     expect(url.searchParams.get('ticker')).toBe('BTCUSDT');
     expect(url.searchParams.has('instrument')).toBe(false);
-    expect(url.searchParams.get('timeframe')).toBe('60m');
+    expect(url.searchParams.get('timeframe')).toBe('1h');
     expect(url.searchParams.get('limit')).toBe('50');
     expect(bars[0]?.time).toBe(1_600_000_000_000);
   });
@@ -561,7 +561,7 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
     expect(url.searchParams.get('market')).toBeNull();
   });
 
-  it('getSymbolInfo:预测市场没有成交量；周期表按 venue 声明排好序', async () => {
+  it('getSymbolInfo:预测市场不强制隐藏成交量；周期表按 venue 声明排好序', async () => {
     registerHostVenue({
       id: 'prediction-test',
       timeframes: ['240', '60', 'D', 'W', 'M'],
@@ -574,18 +574,19 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
     const info = await createHostProvider('prediction-test', fetchImpl).getSymbolInfo!('559652');
     expect(info).toMatchObject({
       type: 'prediction',
-      volume: false,
       pricescale: 1000,
       timeframes: { finest: '60', list: ['60', '240', 'D', 'W', 'M'] },
     });
+    expect(info).not.toHaveProperty('volume');
   });
 
-  it('getSymbolInfo:目录行说 prediction 就够了（venue 元数据可以晚到）', async () => {
+  it('getSymbolInfo:目录行说 prediction 就够了（venue 元数据可以晚到，成交量不按家族隐藏）', async () => {
     const { fetchImpl } = stubFetch({
       body: { ticker: 'KXTEST', description: 'Will Y happen? · No', type: 'prediction' },
     });
     const info = await createHostProvider('type-only-test', fetchImpl).getSymbolInfo!('KXTEST');
-    expect(info).toMatchObject({ type: 'prediction', volume: false });
+    expect(info).toMatchObject({ type: 'prediction' });
+    expect(info).not.toHaveProperty('volume');
     expect(info).not.toHaveProperty('timeframes');
   });
 
@@ -760,7 +761,7 @@ describe('subscribe', () => {
     const provider = createHostProvider('merged-test-venue', stubFetch({ body: SUCCESS }).fetchImpl, { stream });
     const off = provider.subscribe!('BTCUSDT.P', '60', () => {});
     const query = [...stream.subs.values()][0]!.query;
-    expect(query.timeframe).toBe('60m');
+    expect(query.timeframe).toBe('1h');
     expect(query.family).toBe('perp');
     expect(query.contract).toEqual({ margin: 'linear', settle: 'USDT' });
     off();

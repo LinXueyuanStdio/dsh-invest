@@ -10,7 +10,7 @@ const INTERVAL: Readonly<Record<string, string>> = {
   '5m': '5m',
   '15m': '15m',
   '30m': '30m',
-  '60m': '1h',
+  '1h': '1h',
   '2h': '2h',
   '4h': '4h',
   '1d': '1d',
@@ -50,7 +50,7 @@ function barOf(raw: Record<string, unknown>, timeframe: string): Bar | undefined
 export function tickDbHistory(auth: Auth): HistoryFacet {
   return {
     caps: {
-      timeframes: ['1m', '5m', '15m', '30m', '60m', '2h', '4h', '1d', '1w', '1M'],
+      timeframes: ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '1d', '1w', '1M'],
       pageSize: 1000,
       adjust: ['none', 'qfq', 'hfq'],
       planes: { stock: 'stock:cn' },

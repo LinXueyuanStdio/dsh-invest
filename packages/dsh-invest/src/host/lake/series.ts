@@ -26,7 +26,8 @@ import { coverageOf, resolveCoverage, resolveCoverageWithSummary, type CoverageD
 import type { Intent, Selector } from './intents.ts';
 import { listSeriesDirs, marketKeyOf, seriesIdOf, seriesKeyOf } from './paths.ts';
 import type { SeriesView, SeriesWant } from './projections.ts';
-import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type SeriesSummary, type Timeframe } from './types.ts';
+import { DATA_KINDS, type DataKind, type LakeCache, type SeriesKey, type SeriesSummary, type Timeframe } from './types.ts';
+import { compareTimeframes } from '../../shared/market/time.ts';
 import { targetEnd, targetStart } from './work.ts';
 import type { Market } from './market.ts';
 import type { MarketCalendar } from './venues/types.ts';
@@ -196,7 +197,7 @@ export async function intentProgressOf(
   now: number,
 ): Promise<IntentProgress> {
   const kinds = DATA_KINDS.filter((kind) => intent.kinds.includes(kind) && market.kinds.includes(kind));
-  const tfs = TIMEFRAMES.filter((tf) => intent.tfs.includes(tf) && market.timeframes.includes(tf));
+  const tfs = intent.tfs.filter((tf) => market.timeframes.includes(tf));
   if (kinds.length === 0 || tfs.length === 0) {
     return { seriesTotal: 0, seriesDone: 0, coveragePct: 0 };
   }
@@ -260,8 +261,8 @@ export async function intentProgressOf(
 /**
  * 一条 Intent 的目标序列行。
  *
- * 行按 `(symbol, kind, tf)` 产；`kind` 用 `DATA_KINDS` 的顺序、`tf` 用 `TIMEFRAMES`
- * 的顺序，保证同一份事实每次得到同一顺序（分页与前端都依赖它稳定）。
+ * 行按 `(symbol, kind, tf)` 产；`kind` 用 `DATA_KINDS` 的顺序、`tf` 按时长排序，
+ * 保证同一份事实每次得到同一顺序（分页与前端都依赖它稳定）。
  */
 export async function seriesForIntent(
   deps: SeriesResolverDeps,
@@ -274,9 +275,9 @@ export async function seriesForIntent(
   const kinds = DATA_KINDS.filter(
     (kind) => intent.kinds.includes(kind) && market.kinds.includes(kind),
   );
-  const tfs = TIMEFRAMES.filter(
-    (tf) => intent.tfs.includes(tf) && market.timeframes.includes(tf),
-  );
+  const tfs = intent.tfs
+    .filter((tf) => market.timeframes.includes(tf))
+    .sort(compareTimeframes);
   if (kinds.length === 0 || tfs.length === 0) return [];
 
   const completion = options.completion ?? completionOf(await deps.completions.read(), intent.id);
@@ -525,7 +526,7 @@ function clampLimit(raw: number | undefined): number {
 
 function compareKeys(left: SeriesKey, right: SeriesKey): number {
   return DATA_KINDS.indexOf(left.kind) - DATA_KINDS.indexOf(right.kind)
-    || TIMEFRAMES.indexOf(left.tf) - TIMEFRAMES.indexOf(right.tf);
+    || compareTimeframes(left.tf, right.tf);
 }
 
 /** 标的是任意字符串：用码元顺序而不是本地化比较，跨机器才稳定。 */

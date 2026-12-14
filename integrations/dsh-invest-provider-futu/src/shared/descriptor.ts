@@ -7,7 +7,7 @@ export const SOURCE_DESCRIPTION = {
   zh: 'FutuOpenD 本地网关：港股 / 美股 / A 股分钟与日线（需要本机 OpenD 与行情权限）',
   en: 'FutuOpenD local gateway: HK/US/CN intraday and daily bars (needs local OpenD and quote entitlement)',
 } as const;
-export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m', '1d'] as const;
+export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '1d'] as const;
 /** 单次最多 1000 根。 */
 export const PAGE_SIZE = 1000;
 /** 契约周期 → KLType。 */
@@ -16,7 +16,7 @@ export const KL_TYPE = {
   '5m': 6,
   '15m': 7,
   '30m': 8,
-  '60m': 9,
+  '1h': 9,
   '1d': 2,
 } as const;
 /** OpenD 的 WebSocket 默认端口。 */

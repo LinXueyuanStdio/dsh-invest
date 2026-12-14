@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bar, barFromJson, columnsFor, dataFor, TIMEFRAMES, TF_MS, validateBar,
+  bar, barFromJson, columnsFor, dataFor, DEFAULT_LAKE_TIMEFRAMES, lakeTimeframeMs, validateBar,
 } from '../../../src/host/lake/types.ts';
 import type { Bar } from '../../../src/shared/market/series.ts';
 
 describe('lake types', () => {
-  it('TF_MS 覆盖全部 11 个周期', () => {
-    expect(TIMEFRAMES).toHaveLength(11);
-    for (const tf of TIMEFRAMES) expect(TF_MS[tf]).toBeGreaterThan(0);
-    expect(TF_MS['1h']).toBe(3_600_000);
-    expect(TF_MS['1d']).toBe(86_400_000);
+  it('lakeTimeframeMs 覆盖全部 11 个周期', () => {
+    expect(DEFAULT_LAKE_TIMEFRAMES).toHaveLength(11);
+    for (const tf of DEFAULT_LAKE_TIMEFRAMES) expect(lakeTimeframeMs(tf)).toBeGreaterThan(0);
+    expect(lakeTimeframeMs('1h')).toBe(3_600_000);
+    expect(lakeTimeframeMs('1d')).toBe(86_400_000);
   });
 
   it('dataFor 把 INT64 列写成 bigint', () => {

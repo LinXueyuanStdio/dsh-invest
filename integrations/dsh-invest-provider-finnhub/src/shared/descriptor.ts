@@ -13,7 +13,7 @@ export const CREDENTIAL_ENV = 'FINNHUB_API_KEY';
 export const BASE = 'https://finnhub.io/api/v1';
 
 /** 契约周期。周/月由日线按 UTC 周一起点聚合。 */
-export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'] as const;
+export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'] as const;
 
 /** 契约周期 → 上游 `resolution`；缺省的两档由日线聚合。 */
 export const NATIVE_RESOLUTIONS = {
@@ -21,7 +21,7 @@ export const NATIVE_RESOLUTIONS = {
   '5m': '5',
   '15m': '15',
   '30m': '30',
-  '60m': '60',
+  '1h': '60',
   '1d': 'D',
 } as const;
 

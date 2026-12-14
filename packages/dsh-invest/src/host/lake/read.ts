@@ -13,7 +13,7 @@ import { parquetReadObjects, asyncBufferFromFile } from 'hyparquet';
 import type { Bar, RangeSpec } from '../../shared/market/series.ts';
 import { listParts, seriesDir, seriesIdOf, tailPath } from './paths.ts';
 import { readTail } from './tail.ts';
-import { bar, TF_MS, type LakeCache, type SeriesKey } from './types.ts';
+import { bar, lakeTimeframeMs, type LakeCache, type SeriesKey } from './types.ts';
 
 /** 查询范围过大。 */
 export class LakeRangeError extends Error {
@@ -51,7 +51,7 @@ export async function readSeries(deps: ReadDeps, key: SeriesKey, range: RangeSpe
      * 当成「这个窗口的答案」返回 —— 上游离线时表现为行情停在过去。
      */
     const coverStart = range.from === undefined || (hotFirst !== undefined && hotFirst <= range.from);
-    const coverEnd = range.to === undefined || (hotLast !== undefined && hotLast + TF_MS[key.tf] > range.to);
+    const coverEnd = range.to === undefined || (hotLast !== undefined && hotLast + lakeTimeframeMs(key.tf) > range.to);
     if (hot.length >= last && coverStart && coverEnd && state !== undefined && hotLast === state.lastTs) {
       return hot.slice(-last);
     }
@@ -59,7 +59,7 @@ export async function readSeries(deps: ReadDeps, key: SeriesKey, range: RangeSpe
 
   const started = Date.now();
   const parts = await listParts(seriesDir(deps.root, key));
-  const selected = selectParts(parts, range, TF_MS[key.tf]);
+  const selected = selectParts(parts, range, lakeTimeframeMs(key.tf));
   if (selected.length > MAX_PARTS) throw new LakeRangeError(`lake: 候选文件超过 ${MAX_PARTS}`);
 
   const collected: Bar[] = [];

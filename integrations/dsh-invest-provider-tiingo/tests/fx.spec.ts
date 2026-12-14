@@ -103,7 +103,7 @@ describe('tiingoFxHistoryFacet', () => {
   it('caps 与平面是外汇的', () => {
     expect(facet().caps).toEqual({
       markets: ['fx'],
-      timeframes: ['5m', '60m', '1d'],
+      timeframes: ['5m', '1h', '1d'],
       pageSize: 5000,
       adjust: ['none'],
       notCoveredStatus: [404],

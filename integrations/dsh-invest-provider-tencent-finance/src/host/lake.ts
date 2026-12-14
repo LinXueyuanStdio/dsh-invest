@@ -23,7 +23,7 @@ import { DAILY_BASE_URL, SOURCE_ID } from '../shared/descriptor.ts';
 import { USER_AGENT } from '../shared/datasets.ts';
 import { fetchWithHostFallback } from './kline-hosts.ts';
 import { fetchCatalog, httpStatusError, statusOf, type TencentInstrument } from './catalog.ts';
-import { bar, TF_MS, type Bar } from './lake-types.ts';
+import { bar, timeframeMs, type Bar } from './lake-types.ts';
 import { parseDaily, utcDateOfTime } from './parse.ts';
 import { tencentSymbolOf } from './symbol.ts';
 import { LEGACY_A_SHARE_HOLIDAYS } from './legacy-holidays.ts';
@@ -223,7 +223,7 @@ export function createTencentStockDriver(http: FetchJson, now: () => number = Da
       const last = records.at(-1);
       return {
         records,
-        ...(last === undefined ? {} : { nextFrom: last.eventTime + TF_MS['1d'] }),
+        ...(last === undefined ? {} : { nextFrom: last.eventTime + timeframeMs('1d') }),
       };
     },
 

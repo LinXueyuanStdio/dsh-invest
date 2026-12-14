@@ -70,7 +70,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 60 个数据源。 */
+/** 61 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -359,8 +359,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     group: 'prediction',
     order: 10,
     chips: ['quote', 'catalog', 'profile'],
-    summary: { zh: '事件合约概率的目录、K 线与简况；只读。', en: 'Event-contract probability directory, bars and profiles; read-only.' },
-    coverage: { zh: '事件合约；概率 K 线、目录与简况（只读，不含下单）', en: 'Event contracts; probability bars, directory and profiles (read-only, no orders)' },
+    summary: { zh: '事件合约价格的目录、K 线与简况；只读。', en: 'Event-contract price directory, bars and profiles; read-only.' },
+    coverage: { zh: '事件合约；价格 K 线、目录与简况（只读，不含下单）', en: 'Event contracts; price bars, directory and profiles (read-only, no orders)' },
     docs: `${REPO}/integrations/dsh-invest-provider-polymarket`,
   },
   {
@@ -369,9 +369,19 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     group: 'prediction',
     order: 20,
     chips: ['quote', 'catalog'],
-    summary: { zh: '事件合约的目录、概率 K 线与报价；只读，免 Key。', en: 'Event-contract directory, probability bars and quotes; read-only, no key needed.' },
-    coverage: { zh: 'Kalshi 事件合约：目录、60 分钟 / 日线概率 K 线与最新买一卖一（只读，不含下单）', en: 'Kalshi event contracts: directory, 60m/daily probability bars and top-of-book quotes (read-only, no orders)' },
+    summary: { zh: '事件合约的目录、价格 K 线与报价；只读，免 Key。', en: 'Event-contract directory, price bars and quotes; read-only, no key needed.' },
+    coverage: { zh: 'Kalshi 事件合约：目录、1 小时 / 日线价格 K 线与最新买一卖一（只读，不含下单）', en: 'Kalshi event contracts: directory, 1h/daily price bars and top-of-book quotes (read-only, no orders)' },
     docs: `${REPO}/integrations/dsh-invest-provider-kalshi`,
+  },
+  {
+    package: 'dsh-invest-provider-fortytwo',
+    title: { zh: '42.space', en: '42.space' },
+    group: 'prediction',
+    order: 30,
+    chips: ['quote', 'catalog'],
+    summary: { zh: '事件结果代币的目录、USDT 价格 K 线与简况；只读。', en: 'Event outcome-token directory, USDT price bars and profiles; read-only.' },
+    coverage: { zh: '42.space 事件结果代币：目录、价格 K 线与报价（只读，不含链上下单）', en: '42.space event outcome tokens: directory, price bars and quotes (read-only, no on-chain orders)' },
+    docs: `${REPO}/integrations/dsh-invest-provider-fortytwo`,
   },
   {
     package: 'dsh-invest-provider-cninfo',

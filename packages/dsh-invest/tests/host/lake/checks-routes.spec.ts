@@ -114,7 +114,7 @@ describe('lake 缺口核对与日历路由（Task 14）', () => {
     for (const body of [
       { ...check, venue: undefined },
       { ...check, kind: 'tick' },
-      { ...check, timeframe: '3s' },
+      { ...check, timeframe: '1q' },
       { ...check, to: T0 - 1 },
       { ...check, verified: 'true' },
       { ...check, from: Number.NaN },

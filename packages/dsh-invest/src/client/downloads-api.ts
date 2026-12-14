@@ -32,16 +32,14 @@
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike } from './shell.ts';
 import { errorCodeOf, errorMessageOf, jsonOf } from './wire.ts';
+import { lakeTimeframeOf, type Timeframe } from '../shared/lake/driver.ts';
 
 /** 行情族（与 host 的 `DATA_KINDS` 同集合；客户端重述，不 import host）。 */
 export const DATA_KINDS = ['trade', 'markPrice', 'indexPrice', 'premiumIndex'] as const;
 /** 行情族。 */
 export type DataKind = (typeof DATA_KINDS)[number];
 
-/** 周期（与 host 的 `TIMEFRAMES` 同集合）。 */
-export const TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d'] as const;
-/** 周期。 */
-export type Timeframe = (typeof TIMEFRAMES)[number];
+export type { Timeframe };
 
 /** 覆盖段状态（优先级见 spec §4.3）。 */
 export type CoverageStatus = 'covered' | 'missing' | 'verified-empty' | 'closed' | 'unknown';
@@ -651,6 +649,10 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[]): value i
   return typeof value === 'string' && (allowed as readonly string[]).includes(value);
 }
 
+function isTimeframe(value: unknown): value is Timeframe {
+  return lakeTimeframeOf(value) !== undefined;
+}
+
 function shapeError(what: string): Error {
   return new Error(`行情湖${what}响应形状不符。`);
 }
@@ -690,7 +692,7 @@ function intentViewOf(value: unknown): IntentView {
     || typeof intent['venue'] !== 'string' || typeof intent['marketType'] !== 'string'
     || !targetOf(intent['target']) || !selectorOf(intent['selector'])
     || !Array.isArray(intent['kinds']) || !intent['kinds'].every((kind) => oneOf(kind, DATA_KINDS))
-    || !Array.isArray(intent['tfs']) || !intent['tfs'].every((tf) => oneOf(tf, TIMEFRAMES))
+    || !Array.isArray(intent['tfs']) || !intent['tfs'].every(isTimeframe)
     || !isNumber(intent['createdAt']) || !isNumber(intent['startedAt'])
     || !oneOf(intent['state'], INTENT_STATES)
     || !isNumber(intent['degraded']) || !isNumber(intent['seriesTotal'])
@@ -744,7 +746,7 @@ function seriesViewOf(value: unknown): SeriesView {
   if (row === null
     || typeof row['seriesId'] !== 'string' || row['seriesId'] === ''
     || typeof row['venue'] !== 'string' || typeof row['marketType'] !== 'string' || typeof row['symbol'] !== 'string'
-    || !oneOf(row['kind'], DATA_KINDS) || !oneOf(row['tf'], TIMEFRAMES)
+    || !oneOf(row['kind'], DATA_KINDS) || !isTimeframe(row['tf'])
     || !isNumber(row['parts']) || !isNumber(row['tailRows']) || !isNumber(row['bytes'])
     || !Array.isArray(row['segments']) || !row['segments'].every(segmentOf)
     || !Array.isArray(row['wantedBy']) || !row['wantedBy'].every(wantOf)) {
@@ -780,7 +782,7 @@ function marketViewOf(value: unknown): MarketView {
     || typeof market['venue'] !== 'string' || typeof market['marketType'] !== 'string'
     || typeof market['label'] !== 'string' || !isNumber(market['symbols'])
     || !Array.isArray(market['kinds']) || !market['kinds'].every((kind) => oneOf(kind, DATA_KINDS))
-    || !Array.isArray(market['timeframes']) || !market['timeframes'].every((tf) => oneOf(tf, TIMEFRAMES))
+    || !Array.isArray(market['timeframes']) || !market['timeframes'].every(isTimeframe)
     || typeof market['enabled'] !== 'boolean'
     || !oneOf(health['state'], SYNC_STATES)
     || !(health['backoffUntil'] === null || isNumber(health['backoffUntil']))
@@ -850,7 +852,7 @@ function missingCheckOf(value: unknown): MissingCheckView {
   const row = recordOf(value);
   if (row === null
     || typeof row['venue'] !== 'string' || typeof row['marketType'] !== 'string' || typeof row['symbol'] !== 'string'
-    || !oneOf(row['kind'], DATA_KINDS) || !oneOf(row['timeframe'], TIMEFRAMES)
+    || !oneOf(row['kind'], DATA_KINDS) || !isTimeframe(row['timeframe'])
     || !isNumber(row['from']) || !isNumber(row['to']) || typeof row['verified'] !== 'boolean') {
     throw shapeError('缺口核对');
   }

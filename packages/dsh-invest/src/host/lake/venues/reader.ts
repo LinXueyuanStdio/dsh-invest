@@ -20,7 +20,7 @@ import { seriesIdOf } from '../paths.ts';
 import { readSeries } from '../read.ts';
 import { recordBars } from '../record.ts';
 import { removeSettlement } from '../settlements.ts';
-import { TF_MS, type SeriesKey } from '../types.ts';
+import { lakeTimeframeMs, type SeriesKey } from '../types.ts';
 import type { LakeRouteDeps } from '../routes.ts';
 import type { LakeReader, LakeReadResult, MissingSegment } from './service.ts';
 
@@ -130,7 +130,7 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
       range,
       covered === undefined ? undefined : { first: covered.firstTs, last: covered.lastTs },
       [],
-      TF_MS[key.tf] * BAR_GAP_FACTOR,
+      lakeTimeframeMs(key.tf) * BAR_GAP_FACTOR,
     );
     /*
      * 旧的持久回填队列已下线（Task 15）。排回填现在等价于建一条 range Intent：
@@ -176,7 +176,7 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
             { from: target.from, to: target.to },
             covered === undefined ? undefined : { first: covered.firstTs, last: covered.lastTs },
             [],
-            TF_MS[key.tf] * BAR_GAP_FACTOR,
+            lakeTimeframeMs(key.tf) * BAR_GAP_FACTOR,
           )
           : undefined;
         const done = oldMissing !== undefined && oldMissing.length === 0;

@@ -116,10 +116,10 @@ describe('infoway manifest', () => {
 
   it('周期表:股票十档,外汇没有周/月(上游会给出两根重叠的周/月线)', () => {
     expect(manifestOf('infoway.us').facets.history!.caps.timeframes).toEqual([
-      '1m', '5m', '15m', '30m', '60m', '2h', '4h', '1d', '1w', '1M',
+      '1m', '5m', '15m', '30m', '1h', '2h', '4h', '1d', '1w', '1M',
     ]);
     expect(manifestOf('infoway.fx').facets.history!.caps.timeframes).toEqual([
-      '1m', '5m', '15m', '30m', '60m', '2h', '4h', '1d',
+      '1m', '5m', '15m', '30m', '1h', '2h', '4h', '1d',
     ]);
     for (const manifest of infowayManifests()) {
       expect(manifest.facets.history!.caps.pageSize).toBe(500);

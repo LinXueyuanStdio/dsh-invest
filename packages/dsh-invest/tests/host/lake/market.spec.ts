@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { barOpenAtOrBefore, createMarket, lastClosedBar, marketOfDriver, openRanges, type Market } from '../../../src/host/lake/market.ts';
-import { TIMEFRAMES } from '../../../src/host/lake/types.ts';
+import { DEFAULT_LAKE_TIMEFRAMES } from '../../../src/host/lake/types.ts';
 import type { MarketDriver } from '../../../src/host/lake/venues/types.ts';
 import { ALWAYS_OPEN_CALENDAR } from '../../../src/shared/lake/driver.ts';
 
@@ -37,7 +37,7 @@ describe('createMarket', () => {
       .toThrow(/交易日历/);
     const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], calendar: ALWAYS_OPEN_CALENDAR });
     expect(market.label).toBe('binance · usdm');
-    expect(market.timeframes).toEqual(TIMEFRAMES);
+    expect(market.timeframes).toEqual(DEFAULT_LAKE_TIMEFRAMES);
     expect(market.calendar).toEqual({
       timezone: 'UTC',
       sessions: [{ open: '00:00', close: '24:00' }],
@@ -109,7 +109,7 @@ describe('marketOfDriver', () => {
     const bare: MarketDriver = { ...driver, label: undefined, timeframes: undefined };
     const market = marketOfDriver(bare, 'usdm');
     expect(market.label).toBe('binance · usdm');
-    expect(market.timeframes).toEqual(TIMEFRAMES);
+    expect(market.timeframes).toEqual(DEFAULT_LAKE_TIMEFRAMES);
     expect(market.calendar).toEqual(aShareCalendar());
   });
 });

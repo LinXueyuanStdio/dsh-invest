@@ -65,7 +65,7 @@ describe('日线', () => {
 
     const hourly = fakePort(() => ({ status: 200, body: bhavcopyOf('11122026', 1204) }));
     await expect(nseHistoryFacet({ days: createDayFiles({ intervalMs: 0 }) }).fetch(
-      queryOf('INFY', { timeframe: '60m', from: monday, to: friday }),
+      queryOf('INFY', { timeframe: '1h', from: monday, to: friday }),
       hourly,
     )).rejects.toMatchObject({ kind: 'not-covered' });
     expect(hourly.calls).toHaveLength(0);

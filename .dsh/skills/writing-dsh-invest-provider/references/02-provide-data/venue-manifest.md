@@ -112,11 +112,11 @@ caps 的通用规则：
 | markets | 有市场轴切面却零市场；`marketKey` 生成失败或重复；`clock`/`clocks` 形态不对、`sessions` 不是数组；`tick` 不是两个有限正数 → `invalid-manifest`；`defaultMarket` 未声明 → `capability-conflict`。**不查** `markets[].display`、**不采样** `symbols.matches` |
 | facets | 不认识的名字 → `unsupported-feature`；一个都没有 → `invalid-manifest` |
 | caps.markets | 不在声明市场里 → `capability-conflict`，七个带市场轴的切面各查一遍 |
-| history | `timeframes` 空 / 任一周期没有 Vela 写法 / `adjust` 空 → `capability-conflict`；`pageSize` 不是正整数 → `invalid-manifest` |
+| history | `timeframes` 空 / 任一周期不是规范契约写法（如 `60m`）/ `adjust` 空 → `capability-conflict`；`pageSize` 不是正整数 → `invalid-manifest` |
 | detail | `sections` 空或含未知值、`accepts` 不是函数 → `invalid-manifest`；声明了没实现、实现了没声明 → `capability-conflict` |
 | quote | 缺 `quote()`、`batch` 不是正整数 → `invalid-manifest` |
 | lake | `kinds` 空、`calendars` 的 key 不在 `caps.markets` 里、`map` 与 `maps` 同时给、`maps` 空对象 / 含未声明市场、V7 → `capability-conflict`；`weightPerMinute` 非正、缺 `create`、`map` 字段空或 `ticker` 非函数、`map`/`maps` 的条目不是对象 → `invalid-manifest`。**`caps.markets` 为空不拒** |
-| stream | `channels` 空、`connKey` 对任一 **caps 覆盖的** channel × market 抛错或空串、`timeframes` 无 Vela 写法 → `capability-conflict`；`channels` 含未知值、`unwatch` 非布尔 → `invalid-manifest` |
+| stream | `channels` 空、`connKey` 对任一 **caps 覆盖的** channel × market 抛错或空串、`timeframes` 含非规范契约写法 → `capability-conflict`；`channels` 含未知值、`unwatch` 非布尔 → `invalid-manifest` |
 | execution | `caps.markets` 空、市场 > 1 却 `perMarket !== true`、`modes`/`methods` 空、V6 → `capability-conflict`；缺 `adapter`（paper-only 除外）、`credential` 非数组、`perMarket` 缺 `createIn` 否则缺 `create`、`executorId` 非函数 → `invalid-manifest` |
 
 **它不检查你 `fetch` 的语义**，也不检查 `catalog.list` / `history.fetch` / `snapshot.read` /

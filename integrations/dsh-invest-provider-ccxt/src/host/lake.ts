@@ -21,7 +21,7 @@ import type {
   VenueErrorKind,
 } from 'dsh-invest';
 import { exchangeIdOfVenue } from '../shared/descriptor.ts';
-import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
+import { bar, instrumentFileOf, timeframeMs, type Bar, type Timeframe } from './lake-types.ts';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import {
   createClientCache,
@@ -266,7 +266,7 @@ export function createCcxtBarSource(options: CcxtBarSourceOptions): BarSource {
       const rows = await exchange.fetchOHLCV(symbol, request.tf, request.from, limit);
       if (!Array.isArray(rows)) throw new TypeError(`${options.id}: K 线响应不是数组`);
 
-      const tfMs = TF_MS[request.tf as Timeframe];
+      const tfMs = timeframeMs(request.tf);
       const records: Bar[] = [];
       for (const row of rows) {
         if (!Array.isArray(row)) continue;

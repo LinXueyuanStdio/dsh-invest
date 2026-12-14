@@ -120,7 +120,7 @@ export const TICKER_MAX_LENGTH = 128;
  * 00:00 UTC 的日桶。`period_interval=1440` 实测**恒回空数组**（2026-11-28），
  * 所以不声明上游日线；`1` 分钟可用但预测市场是阶梯价，分钟级只放大请求量。
  */
-export const HISTORY_TIMEFRAMES = ['60m', '1d'] as const;
+export const HISTORY_TIMEFRAMES = ['1h', '1d'] as const;
 
 /**
  * 单页根数上限。

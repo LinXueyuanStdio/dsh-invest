@@ -136,7 +136,7 @@ describe('manifest 盯盘桥', () => {
     const hourly = live.subscribe({ ...query, timeframe: '60' }, () => {});
     await Promise.resolve();
     await Promise.resolve();
-    expect(seen().timeframe).toBe('60m');
+    expect(seen().timeframe).toBe('1h');
     hourly.stop();
 
     const daily = live.subscribe({ ...query, timeframe: 'D' }, () => {});

@@ -13,7 +13,7 @@ import { createScheduler, type SchedulerOptions } from '../../../src/host/lake/s
 import { readSettlements, settleMany, settlementsPath } from '../../../src/host/lake/settlements.ts';
 import { stateDbFor } from '../../../src/host/lake/state.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
-import { bar, TF_MS, type Bar, type LakeCache, type SeriesKey, type Timeframe } from '../../../src/host/lake/types.ts';
+import { bar, lakeTimeframeMs, type Bar, type LakeCache, type SeriesKey, type Timeframe } from '../../../src/host/lake/types.ts';
 import { createVenueRegistry, type VenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 import type {
   BarRequest,
@@ -58,7 +58,7 @@ function cacheNow(): LakeCache {
 
 /** 按请求区间铺满该 tf 的 bar（两端闭）。 */
 function barsBetween(request: BarRequest): BarPage {
-  const step = TF_MS[request.tf];
+  const step = lakeTimeframeMs(request.tf);
   const records: Bar[] = [];
   for (let time = request.from; time <= request.to; time += step) {
     records.push(bar(time, 1, 1, 1, 1));
@@ -188,7 +188,7 @@ describe('lake scheduler', () => {
   it('startsAtFirstBar：首根前缀写 verified-empty，下一拍不再排 work', async () => {
     const listed = T0 + 2 * DAY;
     const fetchBars = vi.fn(async (request: BarRequest) => {
-      const step = TF_MS[request.tf];
+      const step = lakeTimeframeMs(request.tf);
       const records: Bar[] = [];
       for (let time = Math.max(request.from, listed); time <= request.to; time += step) {
         records.push(bar(time, 1, 1, 1, 1));
@@ -219,7 +219,7 @@ describe('lake scheduler', () => {
 
   it('reader 窗口不写前缀台账', async () => {
     const fetchBars = vi.fn(async (request: BarRequest) => {
-      const step = TF_MS[request.tf];
+      const step = lakeTimeframeMs(request.tf);
       const records: Bar[] = [];
       for (let time = request.from + 2 * DAY; time <= request.to; time += step) records.push(bar(time, 1, 1, 1, 1));
       return { records };
@@ -307,7 +307,7 @@ describe('lake scheduler', () => {
      */
     const saturdayNoon = Date.UTC(2026, 0, 3, 12);
     const thursday = Date.UTC(2026, 0, 1);
-    const bars = [bar(thursday, 1, 1, 1, 1), bar(thursday + TF_MS['1d'], 1, 1, 1, 1)];
+    const bars = [bar(thursday, 1, 1, 1, 1), bar(thursday + lakeTimeframeMs('1d'), 1, 1, 1, 1)];
     const fetchBars = vi.fn(async (request: BarRequest) => ({
       records: bars.filter((value) => value.eventTime >= request.from && value.eventTime <= request.to),
     }));
@@ -329,7 +329,7 @@ describe('lake scheduler', () => {
     expect(fetchBars).toHaveBeenCalledTimes(1);
     expect(fetchBars.mock.calls[0]![0]).toMatchObject({
       from: thursday,
-      to: thursday + TF_MS['1d'],
+      to: thursday + lakeTimeframeMs('1d'),
     });
 
     await scheduler.tick();
@@ -412,7 +412,7 @@ describe('lake scheduler', () => {
 
   it('驱动单页只返回一部分窗口时，后续拍继续补 tail 并最终结算', async () => {
     const fetchBars = vi.fn(async (request: BarRequest): Promise<BarPage> => {
-      const step = TF_MS[request.tf];
+      const step = lakeTimeframeMs(request.tf);
       const last = Math.min(request.to, request.from + 500 * step - 1);
       const records: Bar[] = [];
       for (let time = request.from; time <= last; time += step) records.push(bar(time, 1, 1, 1, 1));
@@ -431,7 +431,7 @@ describe('lake scheduler', () => {
 
   it('多周期 + 单页只回一部分：1d/4h/1h 都能补完并结算', async () => {
     const fetchBars = vi.fn(async (request: BarRequest): Promise<BarPage> => {
-      const step = TF_MS[request.tf];
+      const step = lakeTimeframeMs(request.tf);
       const last = Math.min(request.to, request.from + 500 * step - 1);
       const records: Bar[] = [];
       for (let time = request.from; time <= last; time += step) records.push(bar(time, 1, 1, 1, 1));
@@ -1177,7 +1177,7 @@ describe('lake scheduler', () => {
   it('does not settle a range while a requested bar is still open', async () => {
     // 真实驱动只回网格上的 bar：把请求起点取整，避免半格数据混进覆盖。
     const fetchBars = async (request: BarRequest): Promise<BarPage> => {
-      const step = TF_MS[request.tf];
+      const step = lakeTimeframeMs(request.tf);
       return barsBetween({ ...request, from: Math.ceil(request.from / step) * step });
     };
     const target = { kind: 'range' as const, from: T0, to: NOW + 12 * 3_600_000 };

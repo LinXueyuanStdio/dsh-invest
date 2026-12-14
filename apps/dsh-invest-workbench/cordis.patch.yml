@@ -85,6 +85,10 @@
     - id: dsh-invest-provider-polymarket
       name: dsh-invest-provider-polymarket
 
+    # ── 预测市场:42.space 事件结果代币(只读行情,USDT 价格,不含下单)────────
+    - id: dsh-invest-provider-fortytwo
+      name: dsh-invest-provider-fortytwo
+
     # ── 宏观利率:美联储 / 欧洲央行 / 国际清算银行(dataset,免 Key);ecb 另带
     #    ecb.fx 外汇参考汇率 venue ───────────────────────────────────────
     - id: dsh-invest-provider-federal-reserve

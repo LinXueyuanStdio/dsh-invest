@@ -17,7 +17,7 @@ describe('finnhubManifests', () => {
     expect(manifest.markets[0]!.clock?.holidays).toContain('2026-12-25');
 
     expect(manifest.facets.history!.caps).toEqual({
-      timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
+      timeframes: ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'],
       pageSize: 5000,
       adjust: ['none'],
       planes: { stock: 'stock:us' },

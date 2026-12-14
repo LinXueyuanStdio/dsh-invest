@@ -8,11 +8,10 @@
  * @module dsh-invest/shared/invest/market-watch
  */
 
-/** 价格预警 v1 支持的周期；日线要按 session 判收盘，另立卡。 */
-export const MARKET_WATCH_TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m'] as const;
+import type { Timeframe } from '../market/time.ts';
 
-/** 一个订阅周期。 */
-export type MarketWatchTimeframe = (typeof MARKET_WATCH_TIMEFRAMES)[number];
+/** 一个订阅周期；由调用方按 venue 能力校验。 */
+export type MarketWatchTimeframe = Timeframe;
 
 /** 传输方式，与 `LiveTransport` 同值。 */
 export type MarketWatchTransport = 'websocket' | 'polling' | 'connecting';

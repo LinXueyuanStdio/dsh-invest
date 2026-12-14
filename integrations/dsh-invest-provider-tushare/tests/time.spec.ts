@@ -38,7 +38,7 @@ describe('tushare 日期换算', () => {
     expect(eventTimeOf('20261120', '1d')).toBe(Date.parse('2026-11-20T00:00:00Z'));
     expect(eventTimeOf('20261120', '1w')).toBe(Date.parse('2026-11-16T00:00:00Z'));
     expect(eventTimeOf('20261120', '1M')).toBe(Date.parse('2026-11-01T00:00:00Z'));
-    expect(eventTimeOf('20261120', '60m')).toBeUndefined();
+    expect(eventTimeOf('20261120', '1h')).toBeUndefined();
     expect(eventTimeOf('20261340', '1d')).toBeUndefined();
   });
 

@@ -40,7 +40,7 @@ const MINUTE_PERIODS: Readonly<Record<string, TencentMinute>> = {
   '5m': 'm5',
   '15m': 'm15',
   '30m': 'm30',
-  '60m': 'm60',
+  '1h': 'm60',
 };
 
 /** Vela 的 D/W/M → 腾讯的日线周期。 */
@@ -205,7 +205,7 @@ export function tencentHistoryFacet(
   const label = options.label ?? 'A 股';
   const caps: HistoryCaps = {
     timeframes: minuteEnabled
-      ? ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M']
+      ? ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M']
       : ['1d', '1w', '1M'],
     pageSize: MAX_LIMIT,
     // `qfq` 放第一：核心按「有 none 就先取 none，否则取第 0 个」挑默认值

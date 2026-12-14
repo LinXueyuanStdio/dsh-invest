@@ -120,7 +120,7 @@ pnpm add dsh-invest-provider-tencent-finance
 // 核心把 manifest 投影成的取数面（history/catalog 两个切面）
 interface Venue {
   id: 'tencent'; provider: 'tencent';
-  timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'];
+  timeframes: ['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M'];
   maxLimit: 320;
   clock: { timezone: 'Asia/Shanghai',         // 连续竞价，午休两段
            sessions: [{open:'09:30',close:'11:30'},{open:'13:00',close:'15:00'}] };

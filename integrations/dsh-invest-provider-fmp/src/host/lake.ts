@@ -27,7 +27,7 @@ import type { FmpAuth } from './auth.ts';
 import { loadCatalog, type CatalogEntry } from './catalog.ts';
 import { chunkRanges, fetchDailyBars } from './daily.ts';
 import { classifyFmpLakeError } from './errors.ts';
-import { bar, TF_MS, type Bar } from './lake-types.ts';
+import { bar, timeframeMs, type Bar } from './lake-types.ts';
 import { US_STOCK_CALENDAR } from '../shared/calendar.ts';
 import { fmpSymbolOf } from './symbol.ts';
 import { parseIntraday } from './parse.ts';
@@ -157,7 +157,7 @@ export function createFmpDriver(http: FetchJson, options: FmpDriverOptions): Bar
         if (response.status < 200 || response.status >= 300) {
           throw Object.assign(new Error(`FMP 盘中 K 线返回 HTTP ${response.status}。`), { status: response.status });
         }
-        const tfMs = TF_MS[request.tf];
+        const tfMs = timeframeMs(request.tf);
         const closedAt = now();
         const records = parseIntraday(response.body)
           .filter((feedBar) => feedBar.time >= request.from && feedBar.time <= request.to)
@@ -212,7 +212,7 @@ export function createFmpDriver(http: FetchJson, options: FmpDriverOptions): Bar
       const last = records.at(-1);
       return {
         records,
-        ...(last === undefined ? {} : { nextFrom: last.eventTime + TF_MS['1d'] }),
+        ...(last === undefined ? {} : { nextFrom: last.eventTime + timeframeMs('1d') }),
       };
     },
 

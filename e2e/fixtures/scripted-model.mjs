@@ -145,7 +145,7 @@ function watchTemplateCall(messages) {
       action: 'me.schedule.price-alert.create',
       args: {
         title: '600519 跌破 3%',
-        rule: { venue: 'tencent', ticker: '600519', timeframe: '60m', direction: 'below', level },
+        rule: { venue: 'tencent', ticker: '600519', timeframe: '1h', direction: 'below', level },
         delivery: 'inbox',
       },
     };

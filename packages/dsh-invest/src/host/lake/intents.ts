@@ -32,7 +32,7 @@
 import { randomUUID } from 'node:crypto';
 import { withSeriesLock } from './serial.ts';
 import { readState, stateDbFor, stateDbPath } from './state.ts';
-import { DATA_KINDS, TIMEFRAMES, type DataKind, type Timeframe } from './types.ts';
+import { DATA_KINDS, lakeTimeframeOf, type DataKind, type Timeframe } from './types.ts';
 
 /**
  * 目标区间。
@@ -134,7 +134,7 @@ function isKind(value: unknown): value is DataKind {
 }
 
 function isTimeframe(value: unknown): value is Timeframe {
-  return typeof value === 'string' && (TIMEFRAMES as readonly string[]).includes(value);
+  return lakeTimeframeOf(value) !== undefined;
 }
 
 /*

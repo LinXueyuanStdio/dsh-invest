@@ -10,7 +10,6 @@
 
 import type { SubscriptionKeyDoc } from 'dsh-invest-executor';
 import { MARKET_FAMILIES } from '../../../shared/invest/identity.ts';
-import { RESOLUTIONS } from '../../../shared/market/time.ts';
 import { MARKET_KIND_INFOS, MARKET_KIND_IDS } from './market.ts';
 
 const CONTRACT_SCHEMA = {
@@ -33,7 +32,7 @@ const MARKET_KEY_SCHEMA = {
   properties: {
     venue: { type: 'string', description: '数据源 id，例如 binance' },
     symbol: { type: 'string', description: '交易所自己的代码（不是 ticker），例如 NVDAUSDT' },
-    timeframe: { type: 'string', enum: [...RESOLUTIONS], description: '契约层频率，例如 60m；不是 1h' },
+    timeframe: { type: 'string', pattern: '^[0-9]+[smhdwMt]$', description: '契约层周期，例如 1h / 15m / 1d；1m 是分钟、1M 是月' },
     family: {
       type: 'string',
       enum: [...MARKET_FAMILIES],
@@ -49,7 +48,7 @@ const MARKET_KEY_SCHEMA = {
 const MARKET_EXAMPLE = {
   venue: 'binance',
   symbol: 'NVDAUSDT',
-  timeframe: '60m',
+  timeframe: '1h',
   family: 'perp',
   contract: { settle: 'USDT', margin: 'linear' },
 };

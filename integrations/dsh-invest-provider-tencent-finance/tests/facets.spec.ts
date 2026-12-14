@@ -33,7 +33,7 @@ const WINDOW = {
   limit: 40,
 };
 
-type Timeframe = '1m' | '5m' | '15m' | '30m' | '60m' | '1d' | '1w' | '1M';
+type Timeframe = '1m' | '5m' | '15m' | '30m' | '1h' | '1d' | '1w' | '1M';
 
 /** 最小可解析响应（URL 断言只需要 parse 不抛）。 */
 const DAY_BODY = {
@@ -103,7 +103,7 @@ async function fetchBars(
 describe('tencent facets', () => {
   it('声明八档契约周期、320 根上限、qfq 优先 hfq 次之', () => {
     const caps = tencentHistoryFacet().caps;
-    expect(caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M']);
+    expect(caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '1h', '1d', '1w', '1M']);
     expect(caps.pageSize).toBe(320);
     // 顺序即默认值：核心取「有 none 就 none，否则第 0 项」。
     expect(caps.adjust).toEqual(['qfq', 'hfq']);

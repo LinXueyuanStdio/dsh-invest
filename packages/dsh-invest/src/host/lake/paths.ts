@@ -11,7 +11,8 @@ import type { Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dshHome } from '../paths.ts';
-import { DATA_KINDS, TIMEFRAMES, type DataKind, type SeriesKey, type Timeframe } from './types.ts';
+import { DATA_KINDS, lakeTimeframeOf, type DataKind, type SeriesKey, type Timeframe } from './types.ts';
+import { compareTimeframes } from '../../shared/market/time.ts';
 
 /** 一个 part 文件。 */
 export interface PartFile {
@@ -93,7 +94,8 @@ export function seriesKeyOfParts(parts: SeriesKey): SeriesKey {
   if (!(DATA_KINDS as readonly string[]).includes(parts.kind)) {
     throw new TypeError(`lake: 未知 kind "${parts.kind}"`);
   }
-  if (!(TIMEFRAMES as readonly string[]).includes(parts.tf)) {
+  const tf = lakeTimeframeOf(parts.tf);
+  if (tf === undefined) {
     throw new TypeError(`lake: 未知 tf "${parts.tf}"`);
   }
   return {
@@ -101,7 +103,7 @@ export function seriesKeyOfParts(parts: SeriesKey): SeriesKey {
     marketType: assertSegment(parts.marketType),
     symbol: assertSegment(parts.symbol),
     kind: parts.kind,
-    tf: parts.tf,
+    tf,
   };
 }
 
@@ -260,8 +262,13 @@ export async function* listSeriesDirs(root: string): AsyncGenerator<SeriesKey> {
           if (!kindsPresent.has(kind)) continue;
           const tfEntries = await readdir(join(symbolDir, kind), { withFileTypes: true }).catch(() => []);
           const tfs = new Set(tfEntries.filter((entry) => entry.isDirectory()).map((entry) => entry.name));
-          for (const tf of TIMEFRAMES) {
-            if (!tfs.has(tf)) continue;
+          const ordered = [...tfs]
+            .flatMap((name) => {
+              const tf = lakeTimeframeOf(name);
+              return tf !== undefined && tf === name ? [tf] : [];
+            })
+            .sort(compareTimeframes);
+          for (const tf of ordered) {
             yield { venue, marketType, symbol, kind, tf };
           }
         }

@@ -29,7 +29,7 @@ describe('supports', () => {
   const caps = projectVenueInfo(sampleManifest()).caps;
   it('history 按市场 + 周期判断', () => {
     expect(supports(caps, { kind: 'history', market: 'etf', timeframe: '1d' })).toBe(true);
-    expect(supports(caps, { kind: 'history', market: 'etf', timeframe: '60m' })).toBe(false);
+    expect(supports(caps, { kind: 'history', market: 'etf', timeframe: '1h' })).toBe(false);
     expect(supports(caps, { kind: 'history', market: 'spot', timeframe: '1d' })).toBe(false);
   });
   it('catalog 按市场判断，缺 caps 即不支持', () => {

@@ -18,7 +18,7 @@ const DAY = 86_400_000;
  */
 export function retentionMsOf(timeframe: string): number | undefined {
   if (timeframe === '1m') return 7 * DAY;
-  if (timeframe === '5m' || timeframe === '15m' || timeframe === '30m' || timeframe === '60m') return 60 * DAY;
+  if (timeframe === '5m' || timeframe === '15m' || timeframe === '30m' || timeframe === '1h') return 60 * DAY;
   return undefined;
 }
 

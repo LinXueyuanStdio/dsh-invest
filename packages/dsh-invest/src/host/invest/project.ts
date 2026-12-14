@@ -20,22 +20,11 @@ import { marketKey, type Adjust } from '../../shared/invest/identity.ts';
 import { projectVenueInfo } from '../../shared/invest/projection.ts';
 import type { MarketDecl, SymbolMatchContext, SymbolRow, VenueManifest } from '../../shared/invest/manifest.ts';
 import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
+import { lakeTimeframeOf } from '../../shared/lake/driver.ts';
 import type { VenueReadHooks } from './venue-health.ts';
 
 /** 本版本能反投影的切面。 */
 const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'quote', 'lake', 'execution'];
-
-/**
- * 契约周期 → 湖周期。
- *
- * 两套周期都叫 `Timeframe`，但集合不同（湖没有 `1w`/`1M`）。换算只发生在这一张表，
- * 所以 provider 的 manifest 不必再抄一份 `LAKE_TIMEFRAMES`。
- */
-const LAKE_TIMEFRAME_OF: Readonly<Record<string, string>> = {
-  '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m',
-  '60m': '1h', '2h': '2h', '4h': '4h', '6h': '6h', '8h': '8h', '12h': '12h',
-  '1d': '1d',
-};
 
 /** 旧 `Venue` 的 `bars` 需要的端口形状。 */
 type LegacyPorts = { readonly fetchJson: FetchJson };
@@ -188,7 +177,7 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
   const lakeMap = lakeFacet?.map;
   const lakeTimeframe = (vela: string): string | undefined => {
     const resolution = timeframeOfVela(vela);
-    return resolution === undefined ? undefined : LAKE_TIMEFRAME_OF[resolution];
+    return resolution === undefined ? undefined : lakeTimeframeOf(resolution);
   };
   const lake = lakeMap !== undefined
     ? {

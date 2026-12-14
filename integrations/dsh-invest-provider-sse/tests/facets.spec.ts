@@ -219,7 +219,7 @@ describe('facets', () => {
   it('不认识的周期与代码在请求前就抛(不打上游)', async () => {
     const { fetchJson, calls } = stub(REAL_KLINE);
     await expect(sseHistoryFacet().fetch({
-      series: { venue: 'sse', family: 'etf', symbol: '510050', timeframe: '60m', adjust: 'none' },
+      series: { venue: 'sse', family: 'etf', symbol: '510050', timeframe: '1h', adjust: 'none' },
       from: 0,
       to: Date.UTC(2026, 10, 2),
       limit: 10,

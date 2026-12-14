@@ -13,7 +13,7 @@ import type { Bar, Timeframe } from 'dsh-invest';
 export type { Bar, Timeframe };
 
 /** 周期毫秒数(湖的规范周期;腾讯驱动只用到 `1d`)。 */
-export const TF_MS: Readonly<Record<Timeframe, number>> = {
+export const TF_MS: Readonly<Record<string, number>> = {
   '1m': 60_000,
   '5m': 300_000,
   '15m': 900_000,
@@ -62,4 +62,11 @@ export function bar(
     ...(volume === undefined ? {} : { volume }),
     ...(amount === undefined ? {} : { amount }),
   };
+}
+
+/** 周期毫秒数；调用方只传自己声明的周期。 */
+export function timeframeMs(timeframe: string): number {
+  const ms = TF_MS[timeframe];
+  if (ms === undefined) throw new TypeError(`未知周期:${timeframe}`);
+  return ms;
 }

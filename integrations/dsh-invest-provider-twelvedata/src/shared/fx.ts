@@ -20,7 +20,7 @@ export const FX_DESCRIPTION = {
 } as const;
 
 /** 能兑现的周期。上游 `1week`/`1month` 也有，但图表日常用的是这六档。 */
-export const FX_TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m', '1d'] as const;
+export const FX_TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '1d'] as const;
 
 /** 上游单页上限。 */
 export const FX_PAGE_SIZE = 5_000;

@@ -32,7 +32,7 @@ describe('polymarket manifest', () => {
 
   it('周期表与页宽就是实现兑现的那些', () => {
     const caps = manifest!.facets.history!.caps;
-    expect(caps.timeframes).toEqual(['60m', '4h', '1d', '1w', '1M']);
+    expect(caps.timeframes).toEqual(['1h', '4h', '1d', '1w', '1M']);
     expect(caps.adjust).toEqual(['none']);
     expect(caps.pageSize).toBe(2000);
     expect(caps.markets).toEqual(['prediction']);

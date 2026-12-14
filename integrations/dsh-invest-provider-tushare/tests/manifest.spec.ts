@@ -35,7 +35,7 @@ describe('tushare manifest', () => {
 
   it('周期是契约写法，页宽是上游真实上限，复权只声明兑现得了的两档', () => {
     const caps = manifest.facets.history!.caps;
-    expect(caps.timeframes).toEqual(['1d', '1w', '1M', '1m', '5m', '15m', '30m', '60m']);
+    expect(caps.timeframes).toEqual(['1d', '1w', '1M', '1m', '5m', '15m', '30m', '1h']);
     expect(caps.adjust).toEqual(['qfq', 'hfq']);
     // 三档周期共用一个 pageSize，取最小（monthly 4500），否则 monthly 的翻页会错一页。
     expect(caps.pageSize).toBe(4500);

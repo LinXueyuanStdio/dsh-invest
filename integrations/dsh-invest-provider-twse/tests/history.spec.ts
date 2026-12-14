@@ -75,7 +75,7 @@ describe('日线', () => {
 
     const hourly = fakePort(() => ({ status: 200, body: december }));
     await expect(twseHistoryFacet({ intervalMs: 0 }).fetch(
-      queryOf('2330', { timeframe: '60m', from: day(12, 1), to: day(12, 2) }),
+      queryOf('2330', { timeframe: '1h', from: day(12, 1), to: day(12, 2) }),
       hourly,
     )).rejects.toMatchObject({ kind: 'not-covered' });
     expect(hourly.calls).toHaveLength(0);

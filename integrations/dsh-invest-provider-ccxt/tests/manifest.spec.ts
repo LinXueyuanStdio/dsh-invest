@@ -105,7 +105,7 @@ describe('ccxtManifests', () => {
   it('未发现时 curated 用保守周期表（kraken 不含 6h/8h/12h）', () => {
     const kraken = ccxtManifests().find((one) => one.id === venue('kraken'))!;
     const caps = kraken.facets.history!.caps.timeframes;
-    expect(caps).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
+    expect(caps).toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M']);
     expect(kraken.facets.history!.caps.planes).toEqual({ spot: 'crypto:spot' });
     for (const unsupported of ['2h', '6h', '8h', '12h']) {
       expect(caps, unsupported).not.toContain(unsupported);
@@ -115,7 +115,7 @@ describe('ccxtManifests', () => {
   it('Coinbase 的 360（6h）进入 caps，不被静默丢掉', () => {
     const coinbase = ccxtManifests().find((one) => one.id === venue('coinbase'))!;
     expect(coinbase.facets.history!.caps.timeframes).toContain('6h');
-    expect(coinbase.facets.history!.caps.timeframes).toEqual(['1m', '5m', '15m', '60m', '6h', '1d']);
+    expect(coinbase.facets.history!.caps.timeframes).toEqual(['1m', '5m', '15m', '1h', '6h', '1d']);
   });
 
   it('history 切面挂了 classifyError（核心投影会带到 Venue.classifyError）', () => {
@@ -227,12 +227,12 @@ describe('ccxtManifests', () => {
     const timeframesOf = (id: string) => manifests.find((one) => one.id === venue(id))!
       .facets.history!.caps.timeframes;
 
-    expect(timeframesOf('kraken')).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w']);
+    expect(timeframesOf('kraken')).toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w']);
     expect(timeframesOf('okx')).toEqual([
-      '1m', '5m', '15m', '30m', '60m', '2h', '4h', '6h', '12h', '1d', '1w', '1M',
+      '1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '1w', '1M', '3M',
     ]);
     expect(timeframesOf('bybit')).toEqual([
-      '1m', '5m', '15m', '30m', '60m', '2h', '4h', '6h', '12h', '1d', '1w', '1M',
+      '1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '1w', '1M',
     ]);
     for (const id of ['kraken', 'okx', 'bybit']) {
       expect(timeframesOf(id), id).not.toContain('8h');
