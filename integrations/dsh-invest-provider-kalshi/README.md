@@ -8,7 +8,7 @@
 venue:  kalshi   （catalog + history + quote + detail；图表里写 kalshi:KXBTCD-26NOV2817-T58999.99）
 ```
 
-四个切面：**目录**（活跃、非组合市场）、**概率 K 线**（60m 原生 / 1d 本地聚合）、
+四个切面：**目录**（活跃、非组合市场）、**概率 K 线**（1h 原生 / 1d 本地聚合）、
 **批量报价**（买一 / 卖一 / 最近成交）、**简况**（结算规则、结算时间、行权价）。
 
 卸掉它，图表里就没有 `Kalshi` 这个源，自选里它的行没有价；其它界面不受影响。
@@ -52,9 +52,9 @@ venue:  kalshi   （catalog + history + quote + detail；图表里写 kalshi:KXB
 
 `period_interval=1440` 实测**恒回空数组**；`1` 与 `60` 可用。所以：
 
-- `60m` = 上游原生 60 分钟桶，`eventTime` = `end_period_ts − 1 小时`（上游给的是**区间
+- `1h` = 上游原生 60 分钟桶，`eventTime` = `end_period_ts − 1 小时`（上游给的是**区间
   结束**时刻，bar 的契约时刻是**开盘**）；
-- `1d` = 本地由 60m 聚：open = 当天第一根的开盘、high/low = 全天极值、close = 最后一根
+- `1d` = 本地由 1h 聚：open = 当天第一根的开盘、high/low = 全天极值、close = 最后一根
   的收盘、volume 求和、openInterest 取当天最后一个已知值，`eventTime` = **`00:00 UTC`**
   （核心对所有市场的日线都用这个口径）。
 
@@ -65,7 +65,7 @@ venue:  kalshi   （catalog + history + quote + detail；图表里写 kalshi:KXB
 上游对「这一小时没有成交」的桶会给 `price: { previous_dollars }`，**没有 OHLC**。
 本包**跳过**这种桶（记进 `CandlePage.empty`），而不是把四个价格都填成
 `previous_dollars`：零振幅的蜡烛 Vela 什么都不画，却会污染日线聚合出来的开收盘。
-跳过之后 60m 图上会出现空洞 —— 那是「这一小时没有成交」的事实。
+跳过之后 1h 图上会出现空洞 —— 那是「这一小时没有成交」的事实。
 
 ## 价格口径（报价）
 
@@ -142,12 +142,12 @@ pnpm --filter dsh-invest-provider-kalshi run check:all
 
 - 目录 **300 行**（3 页 × 100，组合市场 0 条；不带 `mve_filter=exclude` 时首批
   100 条全是组合）；
-- `KXBTCD-26NOV2817-T58999.99` 的 60m **8 根**（11-27 21:00 → 11-28 04:00 开盘，
+- `KXBTCD-26NOV2817-T58999.99` 的 1h **8 根**（11-27 21:00 → 11-28 04:00 开盘，
   合约前一天 21:00 才开的盘）；最后一根是形成中的 `O/H/L/C = 0.90/0.91/0.90/0.90`、
   `volume 4638.30`（不取到当前 bar 末尾时它不出现 —— 上游按 `end_period_ts` 给桶）；
 - 同一合约的报价：`yes_bid 0.9000` / `yes_ask 0.9100` / `last 0.9000` →
   `price 0.905`、`prevClose` 缺席（`previous_price` 是 `0.0000`）；
-- `1d` 由同一批 60m 聚出两天：11-27 `O/H/L/C = 0.82/0.86/0.77/0.86`、
+- `1d` 由同一批 1h 聚出两天：11-27 `O/H/L/C = 0.82/0.86/0.77/0.86`、
   `volume 33613.61`；11-28 `0.87/0.94/0.87/0.90`、`volume 26908.37`；
 - 简况：标题 `Bitcoin price on Nov 28, 2026?`、行权价 `≥ 58999.99`、结算时间
   `2026年11月28日 22:00 UTC`、规则段就是上游 `rules_primary` 原文。

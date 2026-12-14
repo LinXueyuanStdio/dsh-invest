@@ -116,7 +116,7 @@ export const TICKER_MAX_LENGTH = 128;
 /**
  * 能兑现的周期。
  *
- * `60m` 是上游 `period_interval=60` 的原生粒度；`1d` **本地**由 60m 聚成
+ * `1h` 是上游 `period_interval=60` 的原生粒度；`1d` **本地**由 1h 聚成
  * 00:00 UTC 的日桶。`period_interval=1440` 实测**恒回空数组**（2026-11-28），
  * 所以不声明上游日线；`1` 分钟可用但预测市场是阶梯价，分钟级只放大请求量。
  */
@@ -125,7 +125,7 @@ export const HISTORY_TIMEFRAMES = ['1h', '1d'] as const;
 /**
  * 单页根数上限。
  *
- * 与核心传输层的 5000 对齐，同时是 `1d` 聚合最多需要的 60m 根数（1000 天 × 24）。
+ * 与核心传输层的 5000 对齐，同时是 `1d` 聚合最多需要的 1h 根数（1000 天 × 24）。
  */
 export const HISTORY_PAGE_SIZE = 1000;
 
@@ -143,7 +143,7 @@ export const UPSTREAM_MAX_CANDLES = 5000;
 /**
  * 一次 `history.fetch` 最多切几段。
  *
- * 60m 一页（1000 根 = 1000 小时）一段就够；1d 一页（1000 天 = 24000 小时）需要
+ * 1h 一页（1000 根 = 1000 小时）一段就够；1d 一页（1000 天 = 24000 小时）需要
  * 五段。六段是上界：既覆盖一页，又不让一个离谱的 `from` 变成几十次上游请求。
  */
 export const HISTORY_MAX_SLICES = 6;

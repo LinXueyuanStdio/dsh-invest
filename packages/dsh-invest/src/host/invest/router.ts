@@ -169,7 +169,7 @@ function resolveSeriesCandidates(
   if (vela === undefined) {
     return {
       ok: false,
-      result: fail('bad-args', `周期 ${timeframe} 没有 Vela 写法（tick / 1q / 1y 不在 M2 范围）`),
+      result: fail('bad-args', `周期 ${timeframe} 不是合法的 Vela 周期`),
     };
   }
   const ref = structuredRefOf(target);
@@ -473,7 +473,7 @@ function resolveSeriesOf(
   if (vela === undefined) {
     return {
       ok: false,
-      result: fail('bad-args', `周期 ${timeframe} 没有 Vela 写法（tick / 1q / 1y 不在 M2 范围）`),
+      result: fail('bad-args', `周期 ${timeframe} 不是合法的 Vela 周期`),
     };
   }
   const ref = structuredRefOf(target);

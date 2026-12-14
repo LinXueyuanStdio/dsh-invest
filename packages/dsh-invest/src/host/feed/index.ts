@@ -694,7 +694,7 @@ export interface VenueSymbol {
   quote?: string;
   /** 上游状态词。 */
   status?: string;
-  /** 目录里的最新价（预测市场用概率）；`/symbols` 会带上它。 */
+  /** 目录里的最新价（预测市场是事件价格）；`/symbols` 会带上它。 */
   price?: number;
   /** 总市值（上游计价币种的基本单位）；没有该字段的源不写。 */
   marketCap?: number;

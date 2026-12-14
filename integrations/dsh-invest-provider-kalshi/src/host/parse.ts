@@ -293,12 +293,12 @@ export function barOf(row: CandleRow): Bar {
 }
 
 /**
- * 60m K 线 → 00:00 UTC 的日线。
+ * 1h K 线 → 00:00 UTC 的日线。
  *
  * 口径按 04-bars：open = 当天第一根的开盘、high/low = 全天极值、close = 最后一根
  * 的收盘、volume = 求和（一根都没有 volume 时保持 undefined，不补 0）、
  * open_interest 取当天最后一个已知值（它是时点量，求和没有意义）。
- * @param hourly - 升序的 60m K 线。
+ * @param hourly - 升序的 1h K 线。
  * @returns 升序日线。
  */
 export function dailyOf(hourly: readonly Bar[]): Bar[] {

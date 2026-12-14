@@ -440,8 +440,8 @@ invest_action { "name": "executor.create", "args": {
   \`executor.snapshot\`。行情通道（\`bars\` / \`ticker\` / \`orderbook\` 等）仍由真实行情源
   供给，paper 也一样。要订阅交易所某条连接、看别的账户，才用
   \`{"venue":…,"credential":…,"symbol":"*"}\` 那一套 key。
-- **会被拒**：\`quotes\` / \`ticker\` / \`orderbook\` / \`trades\`（每秒多次，agent 消费不过来）、
-  \`bars\` 的 \`timeframe: "tick"\`。被拒时 \`executor.inbox\` 的 settled 行会是
+- **会被拒**：\`quotes\` / \`ticker\` / \`orderbook\` / \`trades\`（每秒多次，agent 消费不过来）；
+  \`bars\` 的周期不在 venue 的声明里时也会被拒。被拒时 \`executor.inbox\` 的 settled 行会是
   \`result:"rejected"\` 且带 \`reason\`（例如「改订 bars」）。不要反复重试。
 - 退订：先读 \`executor.snapshot\` 的 \`subscriptions\`（只留 \`status:"open"\` 的
   \`subscriptionId\`），再 \`executor.submit { name:"unsubscribe", target:{"kind":"compose"},

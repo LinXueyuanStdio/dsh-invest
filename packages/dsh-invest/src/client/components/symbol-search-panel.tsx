@@ -199,7 +199,7 @@ export interface SymbolCatalogRow {
   readonly eventId?: string;
   readonly eventTitle?: string;
   readonly outcomeIndex?: number;
-  /** 上游的最新价（预测市场是概率）。 */
+  /** 上游的最新价（预测市场是事件价格）。 */
   readonly price?: number;
   /** 总市值（上游计价币种的基本单位）；只用于排序。 */
   readonly marketCap?: number;
@@ -2082,8 +2082,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    * 只为画出来的行取报价:滑到哪取到哪,右栏只取首屏那一截。
    *
    * 预测市场不走报价/迷你走势：同一个事件的候选会有上百个，而 spark 每个标的
-   * 都要单独打一次概率历史（Polymarket 的 CLOB 历史被 2.2s 一条的全局节流串行化），
-   * 结果是把随后图表自己的历史请求排到几分钟之后。事件行的概率已经有目录价格。
+   * 都要单独打一次价格历史（Polymarket 的 CLOB 历史被 2.2s 一条的全局节流串行化），
+   * 结果是把随后图表自己的历史请求排到几分钟之后。事件行的价格已经有目录数据。
    */
   useEffect(() => {
     const targets: SymbolQuoteTarget[] = [];

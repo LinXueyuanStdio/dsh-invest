@@ -416,7 +416,7 @@ export const DICT_EN = {
   'add.loadMoreFailed': 'Could not load more.',
   'add.outcomes': '{n} outcomes',
   'add.outcomesHint': 'Tap an outcome to pick',
-  'add.chance': 'chance',
+  'add.chance': 'price',
   'pick.outcomesHint': 'Tap an outcome to pick',
   'add.venues': '{n} venues',
   'pick.venuesHint': 'Tap a venue to pick',

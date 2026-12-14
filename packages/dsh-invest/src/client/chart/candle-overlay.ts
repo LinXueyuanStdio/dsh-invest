@@ -1,7 +1,7 @@
 /**
  * 叠加 K 线：在价格轴上叠一条同周期的 K 线，用自己的价格轴。
  *
- * 只允许两条都是**价格 K 线**：预测市场是 0–1 的概率序列，不是 OHLC，写死排除。
+ * 只允许两条都是**普通价格 K 线**：预测市场与宏观序列按事件/序列价格线展示，不能与 K 线叠加，写死排除。
  * 面板是唯一的添加入口 —— 候选过滤与添加时的拒绝共用同一条判据。
  *
  * 面板的明细来自指标自己算的统计（见 {@link CandleOverlayStats}）：指标同时持有主图
@@ -118,7 +118,7 @@ export interface CandleOverlayPanelHandle {
   destroy(): void;
 }
 
-/** 预测市场与宏观序列没有 OHLC，不能叠。 */
+/** 预测市场与宏观序列按价格线展示，不能叠 K 线。 */
 const NON_CANDLE_ASSET_CLASSES = new Set(['prediction', 'macro']);
 
 /**
@@ -1347,7 +1347,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
 
   const addOverlay = (candidate: OverlayCandidate): void => {
     if (!baseOverlayable()) {
-      fail(text('当前标的是概率价格，不能叠加 K 线。', 'This symbol is a probability price, not a candle series.'));
+      fail(text('当前标的是事件价格线，不能叠加 K 线。', 'This symbol is an event-price series, not a candle series.'));
       return;
     }
     if (context.addNativeIndicator === undefined) {
@@ -1386,7 +1386,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
 
   const openPicker = (row?: OverlayRow): void => {
     if (!baseOverlayable()) {
-      fail(text('当前标的是概率价格，不能叠加 K 线。', 'This symbol is a probability price, not a candle series.'));
+      fail(text('当前标的是事件价格线，不能叠加 K 线。', 'This symbol is an event-price series, not a candle series.'));
       return;
     }
     /*
@@ -1778,7 +1778,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     const allowed = baseOverlayable();
     add.disabled = !allowed || context.addNativeIndicator === undefined;
     hint.hidden = allowed;
-    hint.textContent = allowed ? '' : text('当前标的是概率价格，不能叠加 K 线。', 'This symbol is a probability price, not a candle series.');
+    hint.textContent = allowed ? '' : text('当前标的是事件价格线，不能叠加 K 线。', 'This symbol is an event-price series, not a candle series.');
     list.replaceChildren();
     rowRefs.clear();
     const current = rows();

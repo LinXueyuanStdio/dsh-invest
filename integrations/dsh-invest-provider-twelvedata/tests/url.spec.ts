@@ -16,7 +16,7 @@ describe('seriesUrl', () => {
     expect(url.searchParams.get('apikey')).toBe('k');
   });
 
-  it('60m → 1h，1d → 1day', () => {
+  it('1h → 1h，1d → 1day', () => {
     const hour = new URL(seriesUrl({ symbol: 'A', timeframe: '1h', from: 0, to: 86_400_000, limit: 1, apiKey: 'k' }));
     expect(hour.searchParams.get('interval')).toBe('1h');
     const day = new URL(seriesUrl({ symbol: 'A', timeframe: '1d', from: 0, to: 86_400_000, limit: 1, apiKey: 'k' }));

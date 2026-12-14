@@ -3,7 +3,7 @@
  *
  * 一份 manifest、四个切面:
  *  · `catalog`  —— 按 24h 成交额排序的活跃市场(事件 → 市场 → outcome)
- *  · `history`  —— outcome 的 0–1 概率 K 线(60m / 4h / 1d / 1w / 1M)
+ *  · `history`  —— outcome 的 0–1 概率 K 线(1h / 4h / 1d / 1w / 1M)
  *  · `snapshot` —— 自选用的最新概率与 24h 涨跌
  *  · `detail`   —— 简况:问题、全部 outcome 的概率、结算时间与结算规则
  *

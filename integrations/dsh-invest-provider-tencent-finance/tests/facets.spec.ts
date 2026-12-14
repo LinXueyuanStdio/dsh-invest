@@ -248,7 +248,7 @@ describe('tencent facets', () => {
 
   it('不支持的周期在请求前就抛', async () => {
     const { calls, fetchJson } = stub({ code: 0, data: {} });
-    await expect(fetchBars(fetchJson, { timeframe: '1q' as never })).rejects.toThrow(/不支持周期 1q/);
+    await expect(fetchBars(fetchJson, { timeframe: '7m' })).rejects.toThrow(/不支持周期 7m/);
     expect(calls).toHaveLength(0);
   });
 

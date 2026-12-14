@@ -39,7 +39,7 @@
 - Price alerts as a separate long-running runtime: closed-bar close crossing, `alerts` +
   `price_hits` tables, transactional arm/seed, bar-close timer for the last bar of a session,
   retry with backoff, and in-memory runtime status.
-- Core `ctx.investMarketWatch` (read / supports / subscribe over 1m–60m), `ctx.investAlertStream`,
+- Core `ctx.investMarketWatch` (read / supports / subscribe over 1m–1h), `ctx.investAlertStream`,
   mux `alerts` kind, browser `ctx.invest.alerts`, and `hit` / `changed` / `status` events.
   Agent subscriptions reuse the executor session `subscribe` action.
 - Agent actions are named after the two entries: `me.schedule.event-alert.*`

@@ -63,7 +63,7 @@ export interface SymbolRow {
   readonly mintick?: number;
   /** 上游状态词（TRADING/ACTIVE/HALTED…）。 */
   readonly status?: string;
-  /** 目录里的最新价（预测市场用概率）。 */
+  /** 目录里的最新价（预测市场是事件价格）。 */
   readonly price?: number;
   /** 总市值（上游的计价币种，基本单位）；排序用，展示层不必画。 */
   readonly marketCap?: number;

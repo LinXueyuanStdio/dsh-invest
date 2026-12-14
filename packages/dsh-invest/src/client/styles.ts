@@ -19621,7 +19621,7 @@ const CSS = `
   white-space: nowrap;
 }
 
-/* 预测市场:主行是事件标题(普通句式,不能按 ticker 强制大写),概率靠右。 */
+/* 预测市场:主行是事件标题(普通句式,不能按 ticker 强制大写),价格靠右。 */
 .dsh-invest-symbol-search-row[data-prediction="1"] .dsh-invest-symbol-search-ticker {
   overflow: hidden;
   text-overflow: ellipsis;

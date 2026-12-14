@@ -58,7 +58,7 @@ describe('kalshi manifest', () => {
     expect(manifest.facets.catalog?.caps).toEqual({ markets: ['prediction'], names: true });
   });
 
-  it('history caps：60m 原生 + 1d 本地聚合、单页 1000、不复权', () => {
+  it('history caps：1h 原生 + 1d 本地聚合、单页 1000、不复权', () => {
     expect(manifest.facets.history?.caps).toEqual({
       markets: ['prediction'],
       timeframes: ['1h', '1d'],

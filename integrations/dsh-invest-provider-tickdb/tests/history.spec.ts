@@ -24,7 +24,7 @@ describe('tickdb history', () => {
     expect(seen[0]!.headers?.['X-API-Key']).toBe('test-key');
   });
 
-  it('60m 映射成 1h', async () => {
+  it('1h 映射成 1h', async () => {
     const { port, seen } = portOf({ code: 0, data: { klines: [] } });
     await tickDbHistory(auth).fetch({
       series: { venue: 'tickdb', family: 'stock', symbol: '600519.SH', timeframe: '1h', adjust: 'none' }, limit: 5,

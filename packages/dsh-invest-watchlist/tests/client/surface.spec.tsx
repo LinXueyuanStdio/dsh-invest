@@ -2823,9 +2823,9 @@ describe('批量加入', () => {
     const outcomes = [...document.querySelectorAll('.dsh-invest-watchlist-add-venue')];
     expect(outcomes).toHaveLength(2);
     expect(outcomes[0]?.textContent).toContain('Alice');
-    expect(outcomes[0]?.textContent).toContain('13%');
+    expect(outcomes[0]?.textContent).toContain('0.13');
     expect(outcomes[1]?.textContent).toContain('Bob');
-    expect(outcomes[1]?.textContent).toContain('88%');
+    expect(outcomes[1]?.textContent).toContain('0.88');
     expect(outcomes[0]?.textContent).not.toContain('Yes');
     view.unmount();
   });
@@ -2911,9 +2911,9 @@ describe('批量加入', () => {
     const outcomes = [...document.querySelectorAll('.dsh-invest-watchlist-add-venue')];
     expect(outcomes).toHaveLength(2);
     expect(outcomes[0]?.textContent).toContain('Yes');
-    expect(outcomes[0]?.textContent).toContain('62%');
+    expect(outcomes[0]?.textContent).toContain('0.62');
     expect(outcomes[1]?.textContent).toContain('No');
-    expect(outcomes[1]?.textContent).toContain('38%');
+    expect(outcomes[1]?.textContent).toContain('0.38');
     view.unmount();
   });
 

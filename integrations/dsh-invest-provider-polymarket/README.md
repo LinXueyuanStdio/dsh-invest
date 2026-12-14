@@ -58,7 +58,7 @@ polymarket:<marketId>.<index>    ← 第 index 个 outcome(0 起)
 | 切面 | 做什么 | 关键取舍 |
 |---|---|---|
 | `catalog` | 按 24h 成交额排序的前 3 页(300 个市场、约 600 个 outcome) | Gamma 单页上限 100;再多会让图表预注册的标的表变成几 MB |
-| `history` | `60m` / `4h` / `1d` / `1w` / `1M` 的概率 K 线 | 上游只接受 ≤15 天窗口;按 15 天切片、从 `to` 往过去走 |
+| `history` | `1h` / `4h` / `1d` / `1w` / `1M` 的概率 K 线 | 上游只接受 ≤15 天窗口;按 15 天切片、从 `to` 往过去走 |
 | `snapshot` | 最新概率、24h 涨跌、24h 成交额 | 与目录同一次读取;`changePct` 只给第一个 outcome |
 | `detail` | 简况:结果、概率、结算时间、全部 outcome、结算规则 | 一次 `GET /markets/<id>` |
 
@@ -71,7 +71,7 @@ polymarket:<marketId>.<index>    ← 第 index 个 outcome(0 起)
 成交量**。所以:
 
 - 桶内 `open` = 第一个点、`close` = 最后一个点、`high/low` = 极值;
-- `fidelity` **必须比周期细**(60m → 5 分钟点、日线 → 60 分钟点 …)。按「fidelity = 周期」
+- `fidelity` **必须比周期细**(1h → 5 分钟点、日线 → 60 分钟点 …)。按「fidelity = 周期」
   取值时一个桶只有一个点,每根 K 线都是 `O=H=L=C` 的十字星;Vela 不画零振幅蜡烛 ——
   表现是图例有 OHLC、价格轴也对,画面却是空的(2026-11-17 的实测事故);
 - `volume` 不填(上游没有这个数;补 0 会被画成「零成交」);

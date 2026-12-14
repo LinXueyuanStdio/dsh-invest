@@ -21,7 +21,7 @@ test.describe('provider / eastmoney', () => {
   });
 });
 
-// 分钟线：港股 5–60m 走 kline、A/H/US 的 1m 走 trends2。这条只证明数据路由，
+// 分钟线：港股 5m–1h 走 kline、A/H/US 的 1m 走 trends2。这条只证明数据路由，
 // 目录与点击由上面的故事覆盖。
 const MINUTES = [
   { instrument: 'eastmoney.hk.stock:00700', timeframe: '5m', days: 30, label: '港股 5 分钟' },

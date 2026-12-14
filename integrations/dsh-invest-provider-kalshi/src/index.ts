@@ -3,7 +3,7 @@
  *
  * 一份 manifest、四个切面（同一个 `ctx.effect`，撤就整批撤）：
  *  · `catalog` —— 活跃、非组合市场（ticker + 问题 · 合约）
- *  · `history` —— 0–1 概率 K 线（60m 原生，1d 本地聚合）
+ *  · `history` —— 0–1 概率 K 线（1h 原生，1d 本地聚合）
  *  · `quote`   —— 按 ticker 的批量报价（买一 / 卖一 / 最近成交）
  *  · `detail`  —— 简况：结算规则、结算时间、行权价
  *

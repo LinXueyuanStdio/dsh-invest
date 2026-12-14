@@ -153,7 +153,7 @@ ctx.investEventSources.register({
 `liveSourceFor` / `liveRegistry`，和 executor 盯盘、浏览器推送同一条上游。arm 先
 `read` 一根已收盘 bar 播种，没有就 error + 退避且不订阅；进行中的 bar 按
 `time + timeframe` 设 bar-close timer，11:30 / 15:00 的最后一根不用等下一交易日。
-v1 一条预警一条规则，周期只做 `1m / 5m / 15m / 30m / 60m`。
+v1 一条预警一条规则，周期只做 `1m / 5m / 15m / 30m / 1h`。
 
 ### mux 与 agent 订阅
 

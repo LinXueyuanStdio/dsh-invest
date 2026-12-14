@@ -5,11 +5,11 @@ import { KalshiError } from '../src/host/errors.ts';
 import { UPSTREAM_MAX_CANDLES } from '../src/shared/descriptor.ts';
 import { BTC_DETAIL, CANDLES, fakePort, NOT_FOUND_BODY, queryOf } from './helpers.ts';
 
-/** 2026-11-27T21:00:00Z —— 夹具里第一根 60m 的开盘时刻。 */
+/** 2026-11-27T21:00:00Z —— 夹具里第一根 1h 的开盘时刻。 */
 const D27_21 = Date.UTC(2026, 10, 27, 21);
 /** 2026-11-28T00:00:00Z —— UTC 日的分界。 */
 const D28_00 = Date.UTC(2026, 10, 28, 0);
-/** 2026-11-28T04:00:00Z —— 夹具里最后一根 60m 的开盘时刻。 */
+/** 2026-11-28T04:00:00Z —— 夹具里最后一根 1h 的开盘时刻。 */
 const D28_04 = Date.UTC(2026, 10, 28, 4);
 
 /** 默认应答：详情给真实市场，K 线给真实片段。 */
@@ -74,7 +74,7 @@ describe('kalshi history caps 与请求形状', () => {
   });
 });
 
-describe('kalshi history 60m 解析', () => {
+describe('kalshi history 1h 解析', () => {
   it('eventTime = end_period_ts − 1 小时；美元字符串转 number；volume / openInterest 保留', async () => {
     const { page } = await read({ from: D27_21, to: D28_04, limit: 8 });
     expect(page.bars).toHaveLength(8);
@@ -177,7 +177,7 @@ describe('kalshi history 1d 聚合', () => {
     expect(new URL(candleCall.url).searchParams.get('period_interval')).toBe('60');
   });
 
-  it('日线窗口超过 5000 根 60m 时切成多段，并从 to 往过去走', async () => {
+  it('日线窗口超过 5000 根 1h 时切成多段，并从 to 往过去走', async () => {
     const slices = planSlices(0, 24_000 * 3_600_000);
     expect(slices.length).toBeGreaterThan(1);
     for (const slice of slices) {

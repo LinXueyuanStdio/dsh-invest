@@ -625,7 +625,7 @@ describe('叠加面板', () => {
     const view = makePanel({ symbol: 'polymarket:561974' });
     const add = view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement;
     expect(add.disabled).toBe(true);
-    expect(view.body.textContent).toContain('概率价格');
+    expect(view.body.textContent).toContain('事件价格线');
     view.panel.destroy();
   });
 

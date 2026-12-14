@@ -88,7 +88,7 @@ export interface CatalogRow {
   readonly type?: string;
   readonly status?: CatalogInstrumentStatus;
   readonly mintick?: number;
-  /** 预测市场的概率；股票/ETF 是上游的最新价。 */
+  /** 预测市场的事件价格；股票/ETF 是上游的最新价。 */
   readonly price?: number;
   /**
    * 总市值（上游的计价币种，基本单位：元/美元/港元…）。

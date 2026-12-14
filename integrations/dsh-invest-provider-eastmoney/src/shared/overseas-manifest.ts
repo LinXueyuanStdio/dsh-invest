@@ -46,7 +46,7 @@ export function eastmoneyOverseasManifests(): readonly VenueManifest[] {
       display: { zh: '东方财富·港股', en: 'Eastmoney · Hong Kong stocks' },
       description: {
         zh: '港股个股 K 线（push2his 116.<5 位代码>；日/周/月、5–60 分钟，1 分钟为最近 5 个交易日的分时）',
-        en: 'Hong Kong stock candles (push2his 116.<5-digit code>): daily/weekly/monthly, 5–60m, and 1m for the last 5 sessions',
+        en: 'Hong Kong stock candles (push2his 116.<5-digit code>): daily/weekly/monthly, 5m–1h, and 1m for the last 5 sessions',
       },
       assetClass: 'equity',
       marketType: 'stock',
@@ -63,7 +63,7 @@ export function eastmoneyOverseasManifests(): readonly VenueManifest[] {
       display: { zh: '东方财富·美股', en: 'Eastmoney · US stocks' },
       description: {
         zh: '美股个股 K 线（push2his 105/106/107.<代码>，按交易所自动探测；日/周/月与 1 分钟分时，无 5–60 分钟）',
-        en: 'US stock candles (push2his 105/106/107.<code>, exchange probed automatically): daily/weekly/monthly and 1m, no 5–60m',
+        en: 'US stock candles (push2his 105/106/107.<code>, exchange probed automatically): daily/weekly/monthly and 1m, no 5m–1h',
       },
       assetClass: 'equity',
       marketType: 'stock',

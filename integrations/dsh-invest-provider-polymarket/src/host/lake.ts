@@ -4,7 +4,7 @@
  * 目录与历史都复用现有切面：`listInstruments` 走 catalog（它已经跑过 resolver），
  * `fetchBars` 走 history（它已经把 CLOB 的价格点折成 OHLC）。湖只声明核心湖
  * 认识的周期（`1h` / `4h` / `1d`），并把它们映射到历史面的 Vela 写法
- * （`60m` / `4h` / `1d`）—— 两套周期名不是一个命名空间，不能直接透传。
+ * （`1h` / `4h` / `1d`）—— 两套周期名不是一个命名空间，不能直接透传。
  *
  * 湖里的 symbol 统一转成**大写**：模拟盘取证时核心会按结构化身份生成大小写候选
  * （`paperLakeSymbolsOf`），小写 hex ticker 也能命中。取价时再转回小写去问 CLOB；

@@ -14,10 +14,11 @@ import type { ProviderVenueCapabilities, VenueClock } from './venue-clock.ts';
 import type { VenueCaps } from './invest/projection.ts';
 
 /**
- * 通用自定义数据源（URL 模板）支持的 Vela 周期。
+ * 通用自定义数据源（URL 模板）的常用 Vela 周期。
  *
- * 通用契约本身不声明能力，所以按 Vela 的全集放宽；上游不支持时由请求回 4xx
- * 折成 `not-covered`。客户端也用这份表回答 `info().supportedTimeframes`。
+ * 通用契约本身没有能力声明，这里给一组常用档位；上游不支持时由请求回 4xx
+ * 折成 `not-covered`。插件 provider 不走这张表，按自己的 caps 声明任意周期。
+ * 客户端也用这份表回答 `info().supportedTimeframes`。
  */
 export const GENERIC_TIMEFRAMES = ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'] as const;
 

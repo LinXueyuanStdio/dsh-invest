@@ -66,7 +66,7 @@ describe('日线', () => {
     expect(port.calls).toHaveLength(0);
   });
 
-  it('429 是 rate-limited；60m 是 not-covered', async () => {
+  it('429 是 rate-limited；1h 是 not-covered', async () => {
     const limited = fakePort(() => ({ status: 429, body: null }));
     await expect(twseHistoryFacet({ intervalMs: 0 }).fetch(
       queryOf('2330', { from: day(12, 1), to: day(12, 2), limit: 10 }),

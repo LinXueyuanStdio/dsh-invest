@@ -146,7 +146,7 @@ describe('venue', () => {
     let calls = 0;
     const fetchJson: FetchJson = async () => { calls += 1; return { status: 200, body: KLINE }; };
     await expect(eastmoneyHistoryFacet('eastmoney.sh.etf', ).fetch({
-      series: { venue: 'eastmoney.sh', family: 'etf', symbol: '510050', timeframe: '1q' as never, adjust: 'qfq' },
+      series: { venue: 'eastmoney.sh', family: 'etf', symbol: '510050', timeframe: '7m', adjust: 'qfq' },
       limit: 10,
     }, { fetchJson })).rejects.toThrow(/不支持周期/);
     expect(calls).toBe(0);

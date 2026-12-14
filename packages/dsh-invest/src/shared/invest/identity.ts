@@ -55,10 +55,11 @@ export type SymbolKey = string;
 /**
  * 交易机制（family）。它只是身份的一轴；永续的线性/反向在 {@link ContractSpec} 里。
  *
- * `prediction` 是**事件合约**：一个市场有 N 个 outcome，每个 outcome 的价格是 0–1
- * 的概率，结算时归 1 或归 0。它不是现货，也不带合约条款（没有到期行权价、没有
- * 保证金），所以放在非合约家族里；outcome 的身份写在 ticker 里由 provider 定义。
- * 把它写成 `spot` 会让身份撒谎：自选/筛选/图表市场身份都会把概率当币价处理。
+ * `prediction` 是**事件合约**：一个市场有 N 个 outcome，每个 outcome 的价格是报价
+ * 币种价格（固定 1 美元结算的合约里它恰好是 0–1 概率；42 这类资金池分成合约里
+ * 不是）。它不是现货，也不带合约条款（没有到期行权价、没有保证金），所以放在
+ * 非合约家族里；outcome 的身份写在 ticker 里由 provider 定义。把它写成 `spot` 会让
+ * 身份撒谎：自选/筛选/图表市场身份都会把事件结果代币当币价处理。
  */
 export const MARKET_FAMILIES = [
   'spot', 'margin', 'perp', 'future', 'option', 'stock', 'etf', 'fund', 'fx', 'prediction',

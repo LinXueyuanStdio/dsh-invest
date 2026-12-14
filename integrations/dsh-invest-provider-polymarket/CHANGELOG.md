@@ -15,7 +15,7 @@
 - 首个版本:向 `ctx.invest.provideVenues` 注册 venue `polymarket`(预测市场)。
   - `catalog`:Gamma 活跃市场按 24h 成交额取前 3 页(300 个市场),一个 outcome
     一行;ticker 是 `<marketId>.<outcomeIndex>`。
-  - `history`:CLOB `prices-history` → 60m / 4h / 1d / 1w / 1M 的概率 K 线。采样
+  - `history`:CLOB `prices-history` → 1h / 4h / 1d / 1w / 1M 的概率 K 线。采样
     `fidelity`(5/15/60/240 分钟)一律比周期细 —— 按周期取值会让每根 K 线都是零振幅
     十字星,Vela 不画,整张图看起来是空的。
     上游只接受 ≤15 天窗口,所以按 15 天切片、从 `to` 往过去走(单次最多 24 片),

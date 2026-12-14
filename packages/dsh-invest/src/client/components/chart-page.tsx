@@ -1487,7 +1487,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
 
         /*
          * 预测市场的价格是阶梯：没有成交的小时天然零振幅，蜡烛在 Vela 里画不出来
-         * （README 的「概率 K 线」一节）。新图给一个 Line 的初值；用户自己选过的
+         * （README 的「价格 K 线」一节）。新图给一个 Line 的初值；用户自己选过的
          * `priceStyle`（文档里存了）仍然优先，已有 workspace 的图也完全不动。
          */
         const initialPriceStyle = document.priceStyle

@@ -413,7 +413,7 @@ export const DICT_ZH = {
   'add.loadMoreFailed': '加载更多失败。',
   'add.outcomes': '{n} 个结果',
   'add.outcomesHint': '点按结果选择',
-  'add.chance': '概率',
+  'add.chance': '价格',
   'pick.outcomesHint': '点按结果选择',
   'add.venues': '{n} 个交易场所',
   'pick.venuesHint': '点按交易所选择',

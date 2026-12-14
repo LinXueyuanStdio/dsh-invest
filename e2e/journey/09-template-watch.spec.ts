@@ -72,7 +72,7 @@ test(
     const row = alertPage.locator('[data-testid="price-alert-row"]').filter({ hasText: '600519' }).first();
     await expect(row).toBeVisible({ timeout: 60_000 });
     await expect(row).toHaveAttribute('data-status', /active|starting/, { timeout: 60_000 });
-    await expect(row).toContainText(/60m|1 小时|1 hour/);
+    await expect(row).toContainText(/1h|1 小时|1 hour/);
 
     // 状态落盘：templates 记住已跑过的卡，重开不再出现模板屏。
     const home = dshHome();

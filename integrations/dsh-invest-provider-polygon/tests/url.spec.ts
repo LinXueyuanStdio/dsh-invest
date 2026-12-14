@@ -15,7 +15,7 @@ describe('aggsUrl', () => {
     expect(url.searchParams.get('apiKey')).toBe('k');
   });
 
-  it('60m → 1/hour，1d → 1/day', () => {
+  it('1h → 1/hour，1d → 1/day', () => {
     const hour = new URL(aggsUrl({ ticker: 'A', timeframe: '1h', from: 0, to: 86_400_000, limit: 1, apiKey: 'k' }));
     expect(hour.pathname).toContain('/range/1/hour/');
     const day = new URL(aggsUrl({ ticker: 'A', timeframe: '1d', from: 0, to: 86_400_000, limit: 1, apiKey: 'k' }));

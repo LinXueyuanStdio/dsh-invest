@@ -156,7 +156,7 @@ Key 与其它面走同一条缝(见上一节):缺 Key 时两个 section 都返�
 | `intraday` | `history.caps.timeframes` |
 |---|---|
 | `false`(默认) | `1d` / `1w` / `1M`(D 是 FMP 原生周期,周/月由日线聚合) |
-| `true` | `1m` / `5m` / `15m` / `30m` / `60m` / `4h` + 日/周/月(分钟档走 `historical-chart/*`) |
+| `true` | `1m` / `5m` / `15m` / `30m` / `1h` / `4h` + 日/周/月(分钟档走 `historical-chart/*`) |
 
 **能力表与行为必须一致**:caps 声明了的周期一定取得到;caps 没声明的周期由核心在
 校验层挡掉(`venue fmp 不支持周期 60`),不会先出现在菜单里、点下去才报错。

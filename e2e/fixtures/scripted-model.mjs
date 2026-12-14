@@ -127,7 +127,7 @@ function lastBar(messages) {
 /**
  * 模板一：盯住一只票。顺序固定：开面板 → 600519 日线 → MA → 读 bar → 建 3% 价格预警。
  *
- * 报警周期用 60 分钟：价格预警只支持 1m–60m，日线图与预警周期刻意分开。
+ * 报警周期用 60 分钟：价格预警只支持 1m–1h，日线图与预警周期刻意分开。
  */
 function watchTemplateCall(messages) {
   const count = issuedCalls(messages).length;

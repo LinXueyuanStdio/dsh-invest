@@ -56,7 +56,7 @@ describe('日线', () => {
     expect(port.calls.length).toBe(afterFirst);
   });
 
-  it('429 是 rate-limited；60m 是 not-covered', async () => {
+  it('429 是 rate-limited；1h 是 not-covered', async () => {
     const limited = fakePort(() => ({ status: 429, body: '' }));
     await expect(nseHistoryFacet({ days: createDayFiles({ intervalMs: 0 }) }).fetch(
       queryOf('INFY', { from: monday, to: friday, limit: 10 }),

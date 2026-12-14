@@ -4,7 +4,7 @@
  * 这条代替了原先的"诊断"版本 —— 诊断抓到并修掉了两个真 bug：
  *  1. 端口把页面查询原样当 key（`ticker`）送到宿主，而契约层身份字段是 `symbol`
  *     → `err(bad-args: symbol 必须是非空字符串)`，于是**图表一条 bars 订阅都建不起来**；
- *  2. Vela 的周期键（`60`）没有换成契约层的 resolution（`60m`）→ `err(not-covered: 不覆盖周期 60)`。
+ *  2. Vela 的周期键（`60`）没有换成契约层的 resolution（`1h`）→ `err(not-covered: 不覆盖周期 60)`。
  * 两个都修掉之后：`logical === 1`、`bars` 的 `sub` 被 ack、`frame` 一帧帧进来、且**没有** 3s 轮询。
  *
  * 这正是 T3「行情页连接数 −1」缺失的那一半证据：不只 socket 少了，推送真的在走。
@@ -155,8 +155,8 @@ test.describe('诊断：图表的实时数据路径', () => {
     // 1) 一条订阅、被宿主接住（不再是被 reject 的 err）。
     expect(diagnosis.barsSubFrames).toBeGreaterThanOrEqual(1);
     expect(diagnosis.logical).toBeGreaterThanOrEqual(1);
-    // 2) 周期已按契约层归一（`60` → `60m`），所以宿主不会回 not-covered。
-    expect(trace.sent.some((one) => one.includes('"timeframe":"60m"') || one.includes('"timeframe":"1h"'))).toBe(true);
+    // 2) 周期已按契约层归一（`60` → `1h`），所以宿主不会回 not-covered。
+    expect(trace.sent.some((one) => one.includes('"timeframe":"1h"'))).toBe(true);
     // 3) 真的在推：至少两帧（`seq` 递增），而不是只有 ack。
     const frames = trace.received.filter((one) => one.includes('"ch":"frame"'));
     expect(frames.length).toBeGreaterThanOrEqual(2);

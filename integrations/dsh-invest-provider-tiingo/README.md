@@ -4,8 +4,8 @@ Tiingo 的美股与外汇分钟 / 日线 K 线。
 
 | venue | 市场 | 标的写法 | 周期 |
 |---|---|---|---|
-| `tiingo` | 美股 | `AAPL` / `BRK.B` | `1m / 5m / 15m / 30m / 60m / 1d` |
-| `tiingo.fx` | 外汇 | `EURUSD` / `EUR/USD` | `5m / 60m / 1d` |
+| `tiingo` | 美股 | `AAPL` / `BRK.B` | `1m / 5m / 15m / 30m / 1h / 1d` |
+| `tiingo.fx` | 外汇 | `EURUSD` / `EUR/USD` | `5m / 1h / 1d` |
 
 ## 配置
 

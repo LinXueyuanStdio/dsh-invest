@@ -4,7 +4,7 @@
  * 上游两条硬约束决定了这一层的形状：
  *
  *  1. `period_interval=1440` **恒回空数组**（2026-11-28 实测），`1` 与 `60` 可用。
- *     所以日线是**本地**由 60m 聚出来的：OHLC = 当天第一根的开盘 / 极值 / 最后一根
+ *     所以日线是**本地**由 1h 聚出来的：OHLC = 当天第一根的开盘 / 极值 / 最后一根
  *     的收盘，volume 求和，`eventTime` 是 UTC 的 00:00。
  *  2. 单次请求最多 5000 根（400 的正文写着 `max candlesticks: 5000`，5001 就回
  *     400）。所以窗口按 5000 根切段，从 `to` 往过去走 —— 图表的回溯分页需要的
@@ -63,7 +63,7 @@ const MAX_SLICE_SECONDS = UPSTREAM_MAX_CANDLES * SOURCE_PERIOD_SECONDS;
 const HEADERS = { 'user-agent': USER_AGENT };
 
 /**
- * 把窗口切成上游允许的段（每段 ≤5000 根 60m）。
+ * 把窗口切成上游允许的段（每段 ≤5000 根 1h）。
  *
  * 从 `to` 往过去走：即使 `maxSlices` 截掉了更早的部分，拿到的也一定是紧邻 `to`
  * 的那一段（回溯分页的第一页）。`endSeconds` 向上取整，让覆盖 `to` 的那一刻所属
@@ -133,12 +133,12 @@ export function createKalshiHistory(options: HistoryOptions = {}): HistoryFacet 
   }
 
   /**
-   * 读一段 60m K 线。
+   * 读一段 1h K 线。
    * @param ticker - 规范 ticker。
    * @param series - series ticker。
    * @param slice - 一段（秒）。
    * @param port - 宿主出站面。
-   * @returns 60m bar。
+   * @returns 1h bar。
    */
   async function readSlice(
     ticker: string,

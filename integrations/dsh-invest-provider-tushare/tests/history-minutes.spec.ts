@@ -33,7 +33,7 @@ const ROWS = [
 ];
 
 describe('tushare 分钟线', () => {
-  it('1m/5m/15m/30m/60m 都进 caps，日周月还在', () => {
+  it('1m/5m/15m/30m/1h 都进 caps，日周月还在', () => {
     const caps = facetOf().caps;
     expect(caps.timeframes).toEqual(['1d', '1w', '1M', '1m', '5m', '15m', '30m', '1h']);
   });

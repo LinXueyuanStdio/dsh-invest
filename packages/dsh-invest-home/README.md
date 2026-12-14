@@ -160,7 +160,7 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
   手动添加、自选星标与底栏添加按钮。
 - 没有真实 logo 时按**类别**画图标（A 股 `A`、港股 `HK`、美股 `US`、ETF、加密…），
   不再拿代码首字当图标。
-- **预测市场按事件聚合成一行**：左侧是 event 列表，右侧列出该 event 的 multi outcome（结果名 + 概率）；多选模式勾选 event 会选中它的全部 outcome。
+- **预测市场按事件聚合成一行**：左侧是 event 列表，右侧列出该 event 的 multi outcome（结果名 + 价格）；多选模式勾选 event 会选中它的全部 outcome。
 - 股票行的主文案是**名称**，代码退到副行；副行单行省略。
 - 同一只股票在不同源的代码形态会先规范化再聚合：`hk09988` / `09988` / `09988.HK` / `9988.HK` 归到 `hk:9988`，`000002` / `000002.SZ` 归到 `cn:000002`；市场 + 规范代码相同才算同一行。
 - 多市场预测事件的右侧 outcome 用候选名（如 Alice / Bob），不是每个 market 的 Yes。

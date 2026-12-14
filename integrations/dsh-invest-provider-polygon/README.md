@@ -4,7 +4,7 @@ Polygon 的美股分钟与日线 K 线。
 
 | venue | 市场 | 标的写法 | 周期 |
 |---|---|---|---|
-| `polygon` | 美股 | `AAPL` / `BRK.B` | `1m / 5m / 15m / 30m / 60m / 1d` |
+| `polygon` | 美股 | `AAPL` / `BRK.B` | `1m / 5m / 15m / 30m / 1h / 1d` |
 
 ## 配置
 
