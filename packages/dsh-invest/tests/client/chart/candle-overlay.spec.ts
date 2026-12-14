@@ -5,7 +5,6 @@ import {
   alignOverlayBars,
   candleOverlayDescriptor,
   candleOverlayStatsOf,
-  chartIsPriceCandle,
   isPriceCandleCandidate,
   mountCandleOverlayPanel,
   overlayCandleColors,
@@ -23,11 +22,11 @@ import { instrumentRefKey } from '../../../src/shared/invest/identity.ts';
 const BAR = (time: number, close: number) => ({ time, open: close, high: close, low: close, close });
 
 describe('叠加 K 线的兼容判据', () => {
-  it('预测市场/宏观/事件 outcome 不是价格 K 线', () => {
-    expect(isPriceCandleCandidate({ venue: 'polymarket', sourceAssetClass: 'prediction', ticker: '1' })).toBe(false);
-    expect(isPriceCandleCandidate({ venue: 'x', market: 'prediction', ticker: '1' })).toBe(false);
+  it('宏观不是价格 K 线；预测市场与事件 outcome 可以叠', () => {
+    expect(isPriceCandleCandidate({ venue: 'polymarket', sourceAssetClass: 'prediction', ticker: '1' })).toBe(true);
+    expect(isPriceCandleCandidate({ venue: 'x', market: 'prediction', ticker: '1' })).toBe(true);
     expect(isPriceCandleCandidate({ venue: 'x', sourceAssetClass: 'macro', ticker: '1' })).toBe(false);
-    expect(isPriceCandleCandidate({ venue: 'x', ticker: '1', eventId: 'e' })).toBe(false);
+    expect(isPriceCandleCandidate({ venue: 'x', ticker: '1', eventId: 'e' })).toBe(true);
   });
 
   it('股票/ETF/加密/外汇与未知来源都算价格 K 线', () => {
@@ -58,13 +57,6 @@ describe('叠加 K 线的兼容判据', () => {
       .not.toBe(overlayInstrumentKey({ venue: 'binance', ticker: 'BTCUSDT' }));
   });
 
-  it('底图是预测市场时不能叠', () => {
-    registerHostVenue({ id: 'polymarket', timeframes: [], maxLimit: 0, markets: [{ family: 'prediction' }] });
-    expect(chartIsPriceCandle({ venue: 'polymarket' })).toBe(false);
-    expect(chartIsPriceCandle({ venue: 'tencent' })).toBe(true);
-    expect(chartIsPriceCandle({ venue: 'custom' })).toBe(true);
-    expect(chartIsPriceCandle(undefined)).toBe(true);
-  });
 });
 
 describe('叠加序列对齐与配色', () => {
@@ -567,11 +559,12 @@ describe('叠加面板', () => {
     view.panel.destroy();
   });
 
-  it('候选过滤排除预测市场、当前标的与已叠加的标的', () => {
+  it('候选过滤排除宏观、当前标的与已叠加的标的', () => {
     const view = makePanel();
     (view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement).click();
     const accept = view.picker()!.accept;
-    expect(accept({ venue: 'polymarket', sourceAssetClass: 'prediction', ticker: '1' })).toBe(false);
+    expect(accept({ venue: 'polymarket', sourceAssetClass: 'prediction', ticker: '1' })).toBe(true);
+    expect(accept({ venue: 'x', sourceAssetClass: 'macro', ticker: '1' })).toBe(false);
     expect(accept({ venue: 'tencent', ticker: '600519', market: 'stock' })).toBe(false);
     expect(accept({ venue: 'eastmoney', sourceAssetClass: 'etf', ticker: '510300' })).toBe(true);
     view.panel.destroy();
@@ -620,12 +613,13 @@ describe('叠加面板', () => {
     view.panel.destroy();
   });
 
-  it('底图是预测市场时添加按钮禁用', () => {
+  it('底图是预测市场时也能叠加', () => {
     registerHostVenue({ id: 'polymarket', timeframes: [], maxLimit: 0, markets: [{ family: 'prediction' }] });
     const view = makePanel({ symbol: 'polymarket:561974' });
     const add = view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement;
-    expect(add.disabled).toBe(true);
-    expect(view.body.textContent).toContain('事件价格线');
+    expect(add.disabled).toBe(false);
+    add.click();
+    expect(view.picker()!.accept({ venue: 'binance', sourceAssetClass: 'crypto', ticker: 'BTCUSDT' })).toBe(true);
     view.panel.destroy();
   });
 

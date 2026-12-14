@@ -1,7 +1,8 @@
 /**
  * 叠加 K 线：在价格轴上叠一条同周期的 K 线，用自己的价格轴。
  *
- * 只允许两条都是**普通价格 K 线**：预测市场与宏观序列按事件/序列价格线展示，不能与 K 线叠加，写死排除。
+ * 只允许两条都是**普通价格 K 线**：宏观序列不是 OHLC，不能叠；预测市场现在按价格
+ * （价格线或 OHLC）展示，可以作为底图或叠加标的。
  * 面板是唯一的添加入口 —— 候选过滤与添加时的拒绝共用同一条判据。
  *
  * 面板的明细来自指标自己算的统计（见 {@link CandleOverlayStats}）：指标同时持有主图
@@ -29,7 +30,6 @@ import {
 } from 'lucide';
 import { createDialog, type Dialog } from '@luxalgo/vela-ui/dialog';
 import { instrumentOfVelaSymbol } from './vela-symbol.ts';
-import { hostVenueIsPrediction } from './host-provider.ts';
 import { instrumentRefKey, instrumentSymbolOf, velaSymbolOf } from '../../shared/invest/identity.ts';
 import { formatMarketPrice, formatPercent } from '../detail-format.ts';
 
@@ -118,29 +118,19 @@ export interface CandleOverlayPanelHandle {
   destroy(): void;
 }
 
-/** 预测市场与宏观序列按价格线展示，不能叠 K 线。 */
-const NON_CANDLE_ASSET_CLASSES = new Set(['prediction', 'macro']);
+/** 宏观序列不是 OHLC，不能叠 K 线。 */
+const NON_PRICE_ASSET_CLASSES = new Set(['macro']);
 
 /**
  * 一条搜索候选能不能叠。
  * @param candidate - 搜索面板的一行。
- * @returns 是价格 K 线时为 true；预测市场、宏观序列与事件 outcome 一律 false。
+ * @returns 是价格 K 线时为 true；宏观序列不能叠，预测市场与事件 outcome 可以。
  */
 export function isPriceCandleCandidate(candidate: OverlayCandidate): boolean {
-  if (candidate.eventId !== undefined) return false;
   const assetClass = (candidate.sourceAssetClass ?? '').trim().toLowerCase();
-  if (NON_CANDLE_ASSET_CLASSES.has(assetClass)) return false;
+  if (NON_PRICE_ASSET_CLASSES.has(assetClass)) return false;
   const market = (candidate.market ?? '').trim().toLowerCase();
-  return !NON_CANDLE_ASSET_CLASSES.has(market);
-}
-
-/**
- * 当前图的标的能不能作为叠加的底图。
- * @param instrument - 图表标的的结构化身份。
- * @returns 不是预测市场时为 true。
- */
-export function chartIsPriceCandle(instrument: { readonly venue?: string } | undefined): boolean {
-  return !hostVenueIsPrediction(instrument?.venue ?? '');
+  return !NON_PRICE_ASSET_CLASSES.has(market);
 }
 
 /** 叠加标的的结构化身份；`market` 只在确实有市场轴时出现。 */
@@ -1256,8 +1246,6 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     return out;
   };
 
-  const baseOverlayable = (): boolean => chartIsPriceCandle(chartInstrument());
-
   /** 底图的结构身份；优先用登记表，旧串才走解析。 */
   const chartInstrument = (): OverlayInstrument | undefined => context.instrument ?? instrumentOfVelaSymbol(context.symbol);
 
@@ -1346,10 +1334,6 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
   };
 
   const addOverlay = (candidate: OverlayCandidate): void => {
-    if (!baseOverlayable()) {
-      fail(text('当前标的是事件价格线，不能叠加 K 线。', 'This symbol is an event-price series, not a candle series.'));
-      return;
-    }
     if (context.addNativeIndicator === undefined) {
       fail(text('当前宿主不支持叠加。', 'This host cannot overlay candles.'));
       return;
@@ -1385,10 +1369,6 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
   };
 
   const openPicker = (row?: OverlayRow): void => {
-    if (!baseOverlayable()) {
-      fail(text('当前标的是事件价格线，不能叠加 K 线。', 'This symbol is an event-price series, not a candle series.'));
-      return;
-    }
     /*
      * 从设置弹窗里换标的时先收起弹窗：两层焦点陷阱叠在一起，搜索框刚聚焦就会被
      * 下层拉回去。选完/取消失败后再按同一行把设置弹窗打开。
@@ -1775,10 +1755,10 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
   /** 面板内容。 */
   function render(): void {
     if (destroyed) return;
-    const allowed = baseOverlayable();
-    add.disabled = !allowed || context.addNativeIndicator === undefined;
-    hint.hidden = allowed;
-    hint.textContent = allowed ? '' : text('当前标的是事件价格线，不能叠加 K 线。', 'This symbol is an event-price series, not a candle series.');
+    const canAdd = context.addNativeIndicator !== undefined;
+    add.disabled = !canAdd;
+    hint.hidden = canAdd;
+    hint.textContent = canAdd ? '' : text('当前图表不支持叠加。', 'This chart does not support overlays.');
     list.replaceChildren();
     rowRefs.clear();
     const current = rows();
