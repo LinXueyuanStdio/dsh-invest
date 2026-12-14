@@ -107,6 +107,11 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 - **顺序为什么是硬的**：`dsh-invest-workbench` 的 `dependencies` 指着除 `cli` 外的全部组件。它先发，
   用户 `pnpm add` 就会失败 —— 而那个错报在 registry 那一侧，和我们自己的代码无关。
   拓扑排序让组合包必然排在最后。
+- **只发一个包**：`order` / `pack` 接受 `--only pkg[,pkg]`，打包目录里就只有这些包，
+   后续 `verify-installed` / `verify-mirror` / `publish` 只认目录，照常在它们上面跑。
+   Actions 的 `Release` 也有同名输入。`latest` 只在成员里有 `dsh-invest` 时用
+   `v<核心版本>` 作 tag；只发单个非核心包时用 `<包名>-v<版本>`（例如
+   `dsh-invest-workbench-v1.0.0`），且不校验/创建发布说明与 GitHub Release。
 - **重跑是安全的**：registry 上已有这个版本、且 tarball 的 sha512 与 `dist.integrity` 相同就跳过；
   不同则**失败**——那说明改了东西没升版本号。发到一半断了，重跑会从断点继续。
 - **两条发布通道，名字就是 npm dist-tag**：`latest` 是正式版（不带 tag 的安装拿到的就是它），

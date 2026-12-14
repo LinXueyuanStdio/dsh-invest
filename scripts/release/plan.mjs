@@ -32,10 +32,12 @@ const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
  *    安装会依赖一个不在同一通道的包(依赖边才是隔离边界,dist-tag 不是)。
  * @param members - workspace 的全部成员。
  * @param options - `channel` 给定时只保留该通道的成员与顺序。
+ * @param options.only - 给定时只保留这些包名;依赖仍按完整候选集排序后再筛。
  * @returns 全部成员、失败清单、该通道的可发布成员,以及(失败清单为空时才有的)发布顺序。
  */
 export function planRelease(members, options = {}) {
   const channel = options.channel === undefined ? undefined : parseChannel(options.channel);
+  const only = options.only === undefined ? undefined : [...options.only];
   const failures = [];
   const byName = new Map(members.map((member) => [member.name, member]));
   const publishable = members.filter((member) => !member.private)
@@ -96,6 +98,16 @@ export function planRelease(members, options = {}) {
   const excluded = publishable
     .filter((member) => !eligible.includes(member))
     .map((member) => member.name);
+  const eligibleNames = new Set(eligible.map((member) => member.name));
+  if (only !== undefined) {
+    if (only.length === 0) failures.push('--only 至少要点名一个包');
+    for (const name of only) {
+      if (!byName.has(name)) failures.push(`--only 里的 ${name} 不在 workspace 里`);
+      else if (!eligibleNames.has(name)) {
+        failures.push(`--only 里的 ${name} 不在${channel === undefined ? '' : ` ${channel} 通道的`}可发布成员里`);
+      }
+    }
+  }
 
   if (failures.length > 0) {
     return {
@@ -105,19 +117,28 @@ export function planRelease(members, options = {}) {
       ordered: [],
       dropped: [],
       excluded,
+      ...(only === undefined ? {} : { only }),
       ...(channel === undefined ? {} : { channel }),
     };
   }
 
   try {
-    const { ordered, dropped } = publishOrder(eligible, byName);
+    const { ordered: allOrdered, dropped } = publishOrder(eligible, byName);
+    const onlyNames = only === undefined ? undefined : new Set(only);
+    const ordered = onlyNames === undefined
+      ? allOrdered
+      : allOrdered.filter((member) => onlyNames.has(member.name));
+    const selected = onlyNames === undefined
+      ? eligible
+      : eligible.filter((member) => onlyNames.has(member.name));
     return {
       members,
       failures,
-      publishable: eligible,
+      publishable: selected,
       ordered,
       dropped,
       excluded,
+      ...(only === undefined ? {} : { only }),
       ...(channel === undefined ? {} : { channel }),
     };
   } catch (error) {
@@ -129,6 +150,7 @@ export function planRelease(members, options = {}) {
       ordered: [],
       dropped: [],
       excluded,
+      ...(only === undefined ? {} : { only }),
       ...(channel === undefined ? {} : { channel }),
     };
   }

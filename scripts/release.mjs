@@ -12,8 +12,8 @@
  * 要网络,第四步要 token。混在一起会让"只想看一眼顺序"的人也被迫提供 token。
  *
  * 用法:
- *   node scripts/release.mjs order             [--channel latest|next]
- *   node scripts/release.mjs pack              --channel latest|next [--out dist/npm/<channel>]
+ *   node scripts/release.mjs order             [--channel latest|next] [--only pkg,...]
+ *   node scripts/release.mjs pack              --channel latest|next [--only pkg,...] [--out dist/npm/<channel>]
  *   node scripts/release.mjs verify-installed  --channel latest|next [--from dist/npm/<channel>]
  *   node scripts/release.mjs verify-mirror     --channel latest|next [--registry <url>] [--from dist/npm/<channel>]
  *   node scripts/release.mjs publish           --channel latest|next [--from ...] [--dry-run] [--provenance]
@@ -35,6 +35,7 @@ import { planRelease } from './release/plan.mjs';
 import { promoteRelease } from './release/promote.mjs';
 import { publishRelease } from './release/publish.mjs';
 import { reportPlan } from './release/report.mjs';
+import { latestSourceTag } from './release/source-tag.mjs';
 import { packedMembers } from './release/tarball.mjs';
 import { assertPnpm, verifyMirror } from './release/verify-mirror.mjs';
 import { verifyInstalled } from './release/verify-installed.mjs';
@@ -74,16 +75,15 @@ function refExists(ref) {
  * @param members - 打包目录里的成员。
  */
 function requireLatestSource(members) {
-  const core = members.find((member) => member.name === 'dsh-invest');
-  if (core === undefined) throw new Error('打包目录里没有 dsh-invest,无法确认这次发布的版本名');
+  const expected = latestSourceTag(members);
   let tag;
   try {
     tag = capture('git', ['describe', '--tags', '--exact-match', 'HEAD'], { cwd: root });
   } catch {
     throw new Error('latest 通道要求 HEAD 正好打在一个 tag 上,但 HEAD 没有 tag');
   }
-  if (tag !== `v${core.version}`) {
-    throw new Error(`latest 通道要求 HEAD 的 tag 是 v${core.version},实际是 ${tag}`);
+  if (tag !== expected) {
+    throw new Error(`latest 通道要求 HEAD 的 tag 是 ${expected},实际是 ${tag}`);
   }
   const main = refExists('origin/main') ? 'origin/main' : refExists('main') ? 'main' : undefined;
   if (main === undefined) {
@@ -105,10 +105,25 @@ function channelDirectory(channel) {
   return join(DEFAULT_OUTPUT, channel);
 }
 
+/**
+ * `--only` 的包名列表。
+ * @param value - 命令行值。
+ * @returns 去重后的包名;没给时为 undefined。
+ */
+function onlyNames(value) {
+  if (value === undefined) return undefined;
+  const names = [...new Set(value.split(',').map((one) => one.trim()).filter((one) => one !== ''))];
+  if (names.length === 0) throw new Error('--only 至少要点名一个包');
+  return names;
+}
+
 /** 读 workspace 并算计划;顺带把顺序打出来。 */
-async function planned(channel) {
+async function planned(channel, only) {
   const members = await readWorkspace(root);
-  const plan = planRelease(members, channel === undefined ? {} : { channel });
+  const plan = planRelease(members, {
+    ...(channel === undefined ? {} : { channel }),
+    ...(only === undefined ? {} : { only }),
+  });
   return { members, plan };
 }
 
@@ -144,14 +159,17 @@ async function main() {
   const command = positionals[0] ?? 'order';
 
   if (command === 'order') {
-    const { plan } = await planned(values.channel === undefined ? undefined : parseChannel(values.channel));
+    const { plan } = await planned(
+      values.channel === undefined ? undefined : parseChannel(values.channel),
+      onlyNames(values.only),
+    );
     process.exitCode = reportPlan(plan) ? 0 : 1;
     return;
   }
 
   if (command === 'pack') {
     const channel = requiredChannel(values.channel, 'pack');
-    const { plan } = await planned(channel);
+    const { plan } = await planned(channel, onlyNames(values.only));
     if (!reportPlan(plan)) {
       console.error('\n计划不成立,不打包。');
       process.exitCode = 1;
@@ -163,6 +181,9 @@ async function main() {
   }
 
   if (command === 'publish') {
+    if (values.only !== undefined) {
+      throw new Error('publish 不接受 --only:上传只认打包目录 --from;单包先 pack --only');
+    }
     const channel = values.channel === undefined ? undefined : parseChannel(values.channel);
     const directory = resolve(root, values.from ?? (channel === undefined ? DEFAULT_OUTPUT : channelDirectory(channel)));
     if (channel !== undefined && values['dist-tag'] !== undefined) {

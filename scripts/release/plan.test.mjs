@@ -76,3 +76,30 @@ test('通道声明形态不合法:计划不成立', () => {
     assert.match(plan.failures[0], /dsh\.releaseChannels/u);
   }
 });
+
+test('--only 只在完整候选集排完序后筛出点名的包', () => {
+  const members = [
+    member('core'),
+    member('workbench', { dependencies: { core: 'workspace:*' } }),
+    member('home'),
+  ];
+  const plan = planRelease(members, { channel: 'latest', only: ['workbench'] });
+  assert.deepEqual(plan.failures, []);
+  assert.deepEqual(plan.ordered.map((one) => one.name), ['workbench']);
+  assert.deepEqual(plan.publishable.map((one) => one.name), ['workbench']);
+  assert.deepEqual(plan.only, ['workbench']);
+});
+
+test('--only 点名不在 workspace 或不在通道里的包:计划不成立', () => {
+  const members = [
+    member('core'),
+    member('canvas', { dsh: { releaseChannels: ['next'] } }),
+  ];
+  const missing = planRelease(members, { channel: 'latest', only: ['nope'] });
+  assert.equal(missing.failures.length, 1);
+  assert.match(missing.failures[0], /不在 workspace 里/u);
+
+  const excluded = planRelease(members, { channel: 'latest', only: ['canvas'] });
+  assert.equal(excluded.failures.length, 1);
+  assert.match(excluded.failures[0], /不在 latest 通道的可发布成员里/u);
+});
