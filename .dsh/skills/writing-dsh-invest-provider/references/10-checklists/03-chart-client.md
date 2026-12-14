@@ -13,7 +13,7 @@
 - [ ] **P0** `assetClass` 非 crypto（或 `dynamicScreen: true`）—— 否则选择器不列它。
 - [ ] **P0** venue id 只含 `[a-z0-9_.]`：Vela 的 provider 段是 `[A-Za-z0-9_.]+`，
   **`-` 会解析错**，`_` 与 `.` 没问题。
-- [ ] **P0** `venue.timeframes` 非空，且是 Vela 拼法（`1/5/15/30/60/240/D/W/M`）。
+- [ ] **P0** `venue.timeframes` 非空，且是 Vela 拼法（如 `1/5/60/D/W/M`、`10s`；不限于这些）。
 - [ ] **P0** `venue.caps` 里 `catalog`/`history` 与实际切面一致（客户端按它决定是否允许
   搜索/取数）。
 - [ ] **P1** `venue.clock` 在：没有时钟就是 24×7，休市状态会一直显示「开市」。

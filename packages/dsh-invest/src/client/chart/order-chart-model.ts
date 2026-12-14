@@ -151,7 +151,8 @@ export function orderChartTimeframes(supported: readonly string[] | undefined): 
   if (supported === undefined || supported.length === 0) return ORDER_CHART_TIMEFRAMES;
   const known = new Set(supported);
   const filtered = ORDER_CHART_TIMEFRAMES.filter((timeframe) => known.has(timeframe));
-  return filtered.length > 0 ? filtered : ORDER_CHART_TIMEFRAMES;
+  // 常用档位一个都不支持时，用宿主自己声明的档位，而不是落回它不支持的四档。
+  return filtered.length > 0 ? filtered : supported.slice(0, ORDER_CHART_TIMEFRAMES.length);
 }
 
 /**

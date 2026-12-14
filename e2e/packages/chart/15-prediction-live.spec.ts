@@ -2,14 +2,14 @@
  * 用户故事：用真实 Gamma / CLOB 数据走一遍预测市场。
  *
  * 不 mock 目录/历史/结算：搜索 Presidential 事件 → 选候选 → 图表切到
- * POLYMARKET，面板/legend/叠加都读真实概率，结算倒计时来自 provider 的
+ * POLYMARKET，面板/legend/叠加都读原始价格，结算倒计时来自 provider 的
  * profile。公共端点慢，所以这条故事给足超时。
  */
 import { expect, test } from '@playwright/test';
 import { openChartTabs } from '../../support/chart.ts';
 
 test.describe('US-16 预测市场真实数据', () => {
-  test('搜索 Presidential 事件并选候选，看到真实概率与叠加', async ({ page }, testInfo) => {
+  test('搜索 Presidential 事件并选候选，看到真实价格与叠加', async ({ page }, testInfo) => {
     test.setTimeout(600_000);
     await page.setViewportSize({ width: 1920, height: 1080 });
     const errors: string[] = [];
@@ -46,7 +46,7 @@ test.describe('US-16 预测市场真实数据', () => {
     await expect(page.getByText('Prediction Market', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
     expect(await panel.evaluate((element) => getComputedStyle(element).userSelect)).toBe('text');
     await expect(panel.getByTestId('prediction-question')).not.toBeEmpty({ timeout: 60_000 });
-    await expect(panel.getByTestId('prediction-probability')).not.toHaveText('—', { timeout: 90_000 });
+    await expect(panel.getByTestId('prediction-price')).not.toHaveText('—', { timeout: 90_000 });
     await expect(panel.getByTestId('prediction-resolution')).not.toHaveText(/resolution date unknown|结算时间未知/, { timeout: 60_000 });
     await expect(page.getByTestId('prediction-legend')).toBeVisible({ timeout: 90_000 });
     await expect(panel.getByTestId('prediction-outcome').first()).toBeVisible({ timeout: 30_000 });

@@ -856,8 +856,7 @@ export function createVelaController(
     if (enteringPrediction) {
       /*
        * 从普通标的切进预测市场时沿用同一个 cell，但 Vela 不会替我们清掉上一只票
-       * 的指标/成交量。预测市场按原始价格显示，成交量由标的元数据决定。
-       * BB/MACD/Volume 只会画出一片空白；原型里的预测图也是干净的线图。
+       * 的指标；这里重置成干净的线图（与原型一致）。之后仍可按需叠加指标/成交量。
        */
       for (const handle of [...active.chart.indicators()]) {
         try { handle.remove(); } catch { /* 已随旧图销毁 */ }

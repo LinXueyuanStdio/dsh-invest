@@ -95,3 +95,17 @@ it('fires market.watch only on the bar that crosses the level', () => {
   // 已经在上方，下一根不重复触发。
   expect(marketWatchFires(states, [bar(102, 180_000)], previous)).toEqual([]);
 });
+
+it('market.watch 的筛选周期与 bar 周期按同一个契约比较', () => {
+  const states = [...foldTriggers([
+    defined('market.watch', {
+      venue: 'binance', instrument: 'BTCUSDT', channel: 'price-cross',
+      timeframe: '1h', level: 100, direction: 'above',
+    }),
+    ev(2, 'trigger/armed', { triggerId: 'trg_1' }),
+  ]).values()];
+  const previous = new Map<string, number>();
+  const bar = (close: number, time: number) => ({ venue: 'binance', instrument: 'BTCUSDT', timeframe: '60', close, toTime: time });
+  expect(marketWatchFires(states, [bar(99, 60_000)], previous)).toEqual([]);
+  expect(marketWatchFires(states, [bar(101, 120_000)], previous)).toHaveLength(1);
+});

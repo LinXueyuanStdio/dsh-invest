@@ -308,6 +308,23 @@ it('writes observation per delivered bar and gap when the series skips bars', as
   expect(gap?.missingBars).toBe(7);
 });
 
+it('gap detection accepts second timeframes', async () => {
+  const { subscriptions, live } = fakeLive();
+  const { host } = fakeHost();
+  const { events, journal } = fakeJournal();
+  const market = createExecutorSessionMarket({ live: () => live, host, journal, timeframe: '10s' });
+  market.attach(handleOf('exs_1'));
+  await flush();
+  subscriptions[0]!.emit(bar(10_000, 1));
+  await flush();
+  subscriptions[0]!.emit(bar(20_000, 2));
+  await flush();
+  subscriptions[0]!.emit(bar(60_000, 3));
+  await flush();
+  const gap = events.find(({ event }) => event.type === 'market/gap')?.event.data as { missingBars: number } | undefined;
+  expect(gap?.missingBars).toBe(3);
+});
+
 it('writes watch-degraded when the upstream subscription fails', async () => {
   const { live } = fakeLive({ fail: () => true });
   const { host } = fakeHost();

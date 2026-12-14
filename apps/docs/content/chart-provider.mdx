@@ -38,7 +38,7 @@ export function apply(ctx: CtxLike): void {
 
 `register` 返回 disposer，同 id 重复注册会抛错。`id` 必须与 host 半的 venue id 一致（大小写不敏感），否则 `/sources` 的周期元数据与图表表对不上。
 
-周期用 **Vela 写法**，不是契约层写法：`1` / `5` / `15` / `30` / `60` / `240` / `D` / `W` / `M`。host 半的 `history.caps.timeframes` 用契约层写法（`1m` / `1h` / `1d` / `1w` / `1M`），两边通过 `velaTimeframe()` 翻译。
+周期用 **Vela 写法**，不是契约层写法：例如 `1` / `5` / `60` / `240` / `D` / `W` / `M`，秒与 tick 用 `10s` / `3t`。host 半的 `history.caps.timeframes` 用契约层写法（`1m` / `1h` / `1d` / `1w` / `1M`），两边通过 `velaTimeframe()` 翻译。
 
 `create` 可选，返回一个 Vela `DataProvider`。**本仓库的规矩是前端不取数**：数据一律走宿主 `/data/:venue/*`（代理、缓存、湖、计量都在宿主），`create` 只留给真正需要浏览器直连的场景。CCXT 的 Coinbase / Hyperliquid 直连已经退役，只保留周期表。
 

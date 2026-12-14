@@ -82,6 +82,8 @@ describe('trading api', () => {
     const { api, calls } = apiWith({ bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }] });
     await expect(api.readBars?.({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1h', limit: 5 })).resolves.toHaveLength(1);
     expect(calls[0]?.url).toContain('/dsh-invest/data/binance/bars?');
+    // 回测 UI 用契约写法，legacy /data 走 Vela 写法。
+    expect(new URL(calls[0]?.url ?? '', 'http://localhost').searchParams.get('timeframe')).toBe('60');
     // 回测取 K 线是历史读取:必须带 observe=0,否则最后一根收盘价会被当成现价喂给运行时。
     expect(new URL(calls[0]?.url ?? '', 'http://localhost').searchParams.get('observe')).toBe('0');
     await expect(apiWith({ bars: null }).api.readBars?.({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1h', limit: 5 })).rejects.toThrow('行情响应形状不符');

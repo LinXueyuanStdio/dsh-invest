@@ -72,7 +72,7 @@ describe('周期档位', () => {
   it('只保留宿主声明的档位；空表 fail open', () => {
     expect(orderChartTimeframes(['15', '60', '1D'])).toEqual(['15', '60']);
     expect(orderChartTimeframes([])).toEqual(ORDER_CHART_TIMEFRAMES);
-    expect(orderChartTimeframes(['1D'])).toEqual(ORDER_CHART_TIMEFRAMES);
+    expect(orderChartTimeframes(['1D'])).toEqual(['1D']);
   });
 
   it('默认 1h，其次日线', () => {

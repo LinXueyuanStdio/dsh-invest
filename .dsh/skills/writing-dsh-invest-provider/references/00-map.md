@@ -141,7 +141,7 @@ ctx.inject(['investActions'], (injected) => {
 
 `icon`/`defaultInstrument`/`dynamicScreen`/`links` 是 **source 级**，不是 venue 级；
 `symbolIcon` 在 manifest 顶层，投影到 venue 行（标的图标 URL 模板 `{ticker}` / `{base}`）。
-`maxLimit = pageSize ?? 5000`；`timeframes` 是 Vela 拼法（`1/5/…/D/W/M`）；
+`maxLimit = pageSize ?? 5000`；`timeframes` 是 Vela 拼法（如 `1/5/…/D/W/M`、`10s`）；
 `clock` 只在**所有**声明市场时钟逐字一致时才投影到 venue 行，多市场不同时钟走 `clockOf`。
 字段全集见 [VenueManifest 字段](https://docs.dsh-invest.com/provider-manifest-fields)。
 

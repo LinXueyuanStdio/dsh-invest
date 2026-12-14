@@ -34,6 +34,7 @@ import {
 } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { projectOutput, type ChartProjection } from '../../shared/chart-projection.ts';
+import { velaTimeframe } from '../../shared/invest/timeframe.ts';
 import type {
   ChartDocument,
   ChartInstrument,
@@ -678,12 +679,14 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         required: ['timeframe'],
         properties: {
           chart: CHART_ARG,
-          timeframe: { type: 'string', description: 'Vela 规范周期:1/5/15/30/60/240/D/W/M' },
+          timeframe: { type: 'string', description: 'Vela 周期，例如 60 / D / 10s（也接受 1h 这样的契约写法）' },
         },
       },
       idempotency: 'mutable',
       async run(args, context) {
-        const timeframe = requiredText(args, 'timeframe');
+        const raw = requiredText(args, 'timeframe');
+        const timeframe = velaTimeframe(raw);
+        if (timeframe === undefined) throw codedError('bad-args', `timeframe 不是合法的 Vela 周期:${raw}`);
         const store = await deps.charts(context ?? {});
         const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const revision = await commitChart(target.store, { timeframe });

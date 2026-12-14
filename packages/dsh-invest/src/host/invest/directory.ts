@@ -52,7 +52,7 @@ export interface InvestDirectory {
   /**
    * 为一个结构化的标的 + Vela 周期选 venue。
    * @param ref - venue + ticker + 可选市场键/资产类别。
-   * @param vela - Vela 周期（`'D'` / `'W'` / `'M'` / `'60'` …），已由调用方翻译。
+   * @param vela - Vela 周期（`'D'` / `'W'` / `'M'` / `'60'` / `'10s'` …），已由调用方翻译。
    * @param context - 标的判定上下文。
    */
   resolveHistoryRef(ref: StructuredRef, vela: string, context?: SymbolMatchContext): HistoryResolution;

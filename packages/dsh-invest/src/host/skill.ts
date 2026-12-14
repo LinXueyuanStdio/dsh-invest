@@ -286,7 +286,7 @@ invest_action { "name": "executor.submit", "args": {
 
 - 每根**收盘** bar 跑一次；只认数值 \`plot\`：\`>0\` 多、\`<0\` 空、\`0\` 平；只在状态切换时 fire。
   \`plotshape\` / \`alert\` 读不到。
-- \`timeframe\` 只接受 Vela 档位（1/5/15/30/60/120/240/360/480/720/D/W/M）；多市场 venue
+- \`timeframe\` 接受 Vela 周期（如 1 / 60 / D / 10s），但必须由所选 venue 覆盖；多市场 venue
   必须给 \`market\`。
 - 同一 \`(venue,ticker,market,timeframe)\` 的多个脚本共用一条 feed；一个触发器只绑一个脚本与一个标的。
 - 重启/重新 arm/换脚本后从最新 bar 起算；补历史只用于 warmup，不补发历史信号。
@@ -460,7 +460,7 @@ invest_action { "name": "executor.submit", "args": {
   "args": { "kind": "market.watch", "params": {
     "channel": "price-cross", "venue": "binance",
     "instrument": "binance:linear-usdt:BTC/USDT:USDT",
-    "timeframe": "1m", "level": 47000, "direction": "above"
+    "timeframe": "60", "level": 47000, "direction": "above"
   } } } }
 \`\`\`
 

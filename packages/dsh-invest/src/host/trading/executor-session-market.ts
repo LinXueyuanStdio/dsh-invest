@@ -18,6 +18,7 @@ import type { ComposedAccount } from 'dsh-invest-executor-session-format';
 import type { FeedBar } from '../feed/index.ts';
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { tickerOf } from '../feed/live.ts';
+import { timeframeMsOf } from '../../shared/timeframe.ts';
 
 export interface ExecutorSessionMarketOptions {
   /** 共享的实时源（与浏览器推送、盯盘共用一条上游）。 */
@@ -76,16 +77,6 @@ function keyOf(venue: string, ticker: string, timeframe: string, market?: string
   return market === undefined || market === ''
     ? `${venue}|${ticker}|${timeframe}`
     : `${venue}|${market}|${ticker}|${timeframe}`;
-}
-
-/** live 的周期是文本；gap 判定只需要一个够用的毫秒数。 */
-function timeframeMs(timeframe: string): number {
-  const unit = timeframe.slice(-1);
-  const value = Number(timeframe.slice(0, unit === 'm' || unit === 'h' || unit === 'd' ? -1 : undefined));
-  if (!Number.isFinite(value) || value <= 0) return 60_000;
-  if (unit === 'h') return value * 3_600_000;
-  if (unit === 'd') return value * 86_400_000;
-  return value * 60_000;
 }
 
 /**
@@ -173,7 +164,7 @@ export function createExecutorSessionMarket(
         continue;
       }
       if (event.time <= listener.lastTime) continue;
-      const expected = timeframeMs(subscription.timeframe);
+      const expected = timeframeMsOf(subscription.timeframe) ?? 60_000;
       if (listener.lastTime > 0 && event.time - listener.lastTime > expected * 1.5) {
         const missing = Math.max(1, Math.round((event.time - listener.lastTime) / expected) - 1);
         journal(executorSessionId, {

@@ -35,7 +35,7 @@ export function symbolRowsOfMarket(market: MarketRecord): SymbolRow[] {
       ticker: tickerOf(market.address, outcome.tokenId),
       description: `${market.title} · ${outcome.name}`,
       type: 'prediction',
-      ...(market.status === undefined ? {} : { status: market.status }),
+      ...(market.status === undefined ? {} : { status: market.status === 'live' ? 'trading' : market.status }),
       ...(outcome.price === undefined ? {} : { price: outcome.price }),
       ...(outcome.volume === undefined ? {} : { volume: outcome.volume }),
       ...(outcome.marketCap === undefined ? {} : { marketCap: outcome.marketCap }),

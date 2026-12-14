@@ -85,7 +85,7 @@ const manifest: VenueManifest = {
 
 ```bash
 curl -s 'http://127.0.0.1:<port>/dsh-invest/data/demo/symbols' | jq '.symbols | length'
-curl -s 'http://127.0.0.1:<port>/dsh-invest/data/demo/bars?ticker=600519&timeframe=1d&limit=3' | jq '.bars | length'
+curl -s 'http://127.0.0.1:<port>/dsh-invest/data/demo/bars?ticker=600519&timeframe=D&limit=3' | jq '.bars | length'
 ```
 
 预期：第一条大于 0；第二条 ≤ 3 且每根都有 `eventTime` / `close`。

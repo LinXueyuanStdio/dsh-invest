@@ -233,6 +233,16 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     expect(after.doc.instrument).toEqual(DEFAULT_CHART_DOCUMENT.instrument);
   });
 
+  it('契约写法统一折成 Vela 写法，非法周期拒绝', async () => {
+    const { run, failureOf } = harness();
+    await run('chart.set_timeframe', { timeframe: '1h' });
+    const after = await store.load();
+    if (!after.ok) throw new Error('提交后文档读不出来');
+    expect(after.doc.timeframe).toBe('60');
+    const failure = await failureOf(run('chart.set_timeframe', { timeframe: '1q' }));
+    expect(failure.code).toBe('bad-args');
+  });
+
   it('标的写法不认识 → bad-args,文档一个字节不动', async () => {
     const { run, failureOf } = harness();
     const failure = await failureOf(run('chart.set_symbol', { ticker: 'BTCUSDT' }));

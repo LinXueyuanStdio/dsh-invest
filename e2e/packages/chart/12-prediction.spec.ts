@@ -1,8 +1,8 @@
 /**
- * 用户故事：在真实图表页切到 Polymarket，看到概率轴与 outcomes 面板，再切回 crypto。
+ * 用户故事：在真实图表页切到 Polymarket，看到原始价格与 outcomes 面板，再切回 crypto。
  *
  * 行为轨迹：新建图 → symbol search 第一行 Polymarket → 等图 ready → 面板自动打开并列出
- * outcome/概率 → 点另一个 outcome → 再切到 BTCUSDT，面板收起、图恢复普通标的。
+ * outcome/价格 → 点另一个 outcome → 再切到 BTCUSDT，面板收起、图恢复普通标的。
  *
  * 这条故事证明的是「真实页面上点得动」：目录里有 Polymarket、选中后图能画、
  * prediction 面板/切换/恢复都由真实 DSH + Vela 跑出来。
@@ -89,8 +89,8 @@ function eventRowsOf(ticker: string): Array<Record<string, unknown>> {
   ];
 }
 
-test.describe('US-14 预测市场概率视图', () => {
-  test('切到 Polymarket 看到概率与 outcomes，再切回 crypto 恢复', async ({ page }, testInfo) => {
+test.describe('US-14 预测市场价格视图', () => {
+  test('切到 Polymarket 看到价格与 outcomes，再切回 crypto 恢复', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
     await page.setViewportSize({ width: 1920, height: 1080 });
     const errors: string[] = [];
@@ -150,7 +150,7 @@ test.describe('US-14 预测市场概率视图', () => {
     const outcomes = panel.getByTestId('prediction-outcome');
     expect(await outcomes.count()).toBeGreaterThanOrEqual(2);
     await expect(panel.locator('[aria-current="true"]')).toHaveCount(1);
-    await expect(panel).toContainText('%');
+    await expect(panel).toContainText('0.52');
 
     await page.mouse.move(20, 20);
     await page.waitForTimeout(400);
@@ -166,7 +166,7 @@ test.describe('US-14 预测市场概率视图', () => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('02-switched-outcome.png'), fullPage: true });
 
-    // 切到同页的 crypto 标签：概率面板关闭，图表回普通标的。
+    // 切到同页的 crypto 标签：预测面板关闭，图表回普通标的。
     const cryptoTab = page.locator('.dsh-invest-chart-tabs [role="tab"]').filter({ hasText: /Crypto|BTCUSDT/ }).first();
     await expect(cryptoTab).toBeVisible({ timeout: 20_000 });
     await cryptoTab.click();

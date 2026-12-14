@@ -268,12 +268,13 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 
 ### 🔮 预测市场
 
-当前开箱可用的有两家预测市场,各由独立 provider 提供:
+当前开箱可用的有三家预测市场,各由独立 provider 提供:
 
 | 名称 | 供应商插件包 | API KEY | 功能支持 |
 | ---- | ---- | ---- | ---- |
 | [Polymarket](https://polymarket.com) | [dsh-invest-provider-polymarket](./integrations/dsh-invest-provider-polymarket) | 免费 | 目录、概率 K 线、快照、简况与模拟盘 |
-| [Kalshi](https://kalshi.com) | [dsh-invest-provider-kalshi](./integrations/dsh-invest-provider-kalshi) | 免费 | 目录、60 分钟与日线概率 K 线、买一卖一,只读 |
+| [Kalshi](https://kalshi.com) | [dsh-invest-provider-kalshi](./integrations/dsh-invest-provider-kalshi) | 免费 | 目录、1 小时与日线概率 K 线、买一卖一,只读 |
+| [42.space](https://42.space) | [dsh-invest-provider-fortytwo](./integrations/dsh-invest-provider-fortytwo) | 免费 | 目录、价格 K 线、批量报价、简况,只读 |
 
 Polymarket 的标的是**事件合约**(`Yes` / `No` 之类的 outcome),价格就是 0–1 的概率。
 ticker 写作 `polymarket:<marketId>` 或 `polymarket:<marketId>.<outcomeIndex>`;目录按
@@ -283,8 +284,11 @@ ticker 写作 `polymarket:<marketId>` 或 `polymarket:<marketId>.<outcomeIndex>`
 Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `ccxt.polymarket`
 (上游交易所 id 仍是 `polymarket`)提供,`PUSD` 结算。
 
+42.space 的事件结果代币以 **USDT** 计价,价格不是固定 1 美元合约的概率;本仓库按
+原始价格交付,不做 0–1 夹逼,也不要求同一市场的价格和为 1。
+
 > ⚠️ CCXT 还声明了一套 `ccxt.prediction.*` 命名空间,本仓库尚未接入;当前可用的预测市场
-> 只有上表里的 Polymarket 与 Kalshi。
+> 为上表里的 Polymarket、Kalshi 与 42.space。
 
 ### 📰 资讯 · 公告 · 社区
 

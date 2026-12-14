@@ -104,7 +104,7 @@ const TIMEFRAME_LABELS: Readonly<Record<string, string>> = {
   M: '1M',
 };
 
-/** 周期标签的单位毫秒；M 按 30 天（与 `feed/index.ts` 的 `UNIT_MS` 同口径）。 */
+/** 周期标签的单位毫秒；M 按 30 天，与共享周期估算同口径。 */
 const LABEL_MS: Readonly<Record<string, number>> = {
   s: 1_000,
   m: 60_000,

@@ -452,7 +452,7 @@ interface ResolvedSeries {
   /** 显式市场（旧 venue id 迁移时由别名带出）；缺省由 ticker 唯一匹配。 */
   readonly market?: MarketKey;
   readonly timeframe: Timeframe;
-  /** Vela 写法；`timeframeMs` 只认它（`'1d'` 会被当成 60 分钟）。 */
+  /** Vela 写法；旧图表/订阅边界仍按它取周期。 */
   readonly vela: string;
 }
 

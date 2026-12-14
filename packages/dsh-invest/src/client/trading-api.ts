@@ -13,6 +13,7 @@ import type { SessionInstrument } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import type { CredentialField, ExecutionMode, OrderEntryType, OrderType, TimeInForce, CreateExecutorSessionExecution, Strategy, RiskRuleConfig, ReconcilePolicyConfig, StrategyFileEntry, StrategyFiles, TradingAccount, ExecutorSession } from '../shared/trading/index.ts';
 import { normalizeSettings, type ExchangeCapabilitySettings, type ExchangeConnectionSettings, type InvestSettings, type ProviderProxySettings } from '../shared/settings.ts';
+import { velaTimeframe } from '../shared/invest/timeframe.ts';
 import type { ExchangeDescriptor } from '../shared/exchanges.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
@@ -659,7 +660,9 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
        * `observe=0`:这条读取只服务回测。默认请求会把最后一根 K 线的收盘价喂给交易
        * 运行时(更新标记、触发保护单与触发器),而回放一段历史价格去驱动实盘是错的。
        */
-      const query = new URLSearchParams({ ticker: input.ticker, timeframe: input.timeframe, limit: String(input.limit), observe: '0' });
+      const timeframe = velaTimeframe(input.timeframe);
+      if (timeframe === undefined) throw new Error(`周期不合法:${input.timeframe}`);
+      const query = new URLSearchParams({ ticker: input.ticker, timeframe, limit: String(input.limit), observe: '0' });
       // 回测的时间范围是绝对时刻(epoch ms);不传就由行情层用它自己的默认窗口。
       if (input.from !== undefined) query.set('from', String(input.from));
       if (input.to !== undefined) query.set('to', String(input.to));

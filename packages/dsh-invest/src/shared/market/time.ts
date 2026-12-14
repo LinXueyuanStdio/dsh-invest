@@ -47,8 +47,8 @@ export function epochMs(value: number): EpochMs {
  * 转换的地方互换。
  *
  * 这里**没有固定允许清单**。周期能细到多少、能供哪些档位，由 provider 在 manifest
- * 的 `caps.timeframes` 里声明；核心只校验它是不是 Vela 也认的语法，并在图表边界
- * 翻译成 Vela 的写法。`s`（秒）与 `t`（tick）同样在语法里。
+ * 的 `caps.timeframes` 里声明；核心只校验它是不是这套与 Vela 兼容的语法，并在图表
+ * 边界翻译成 Vela 的写法。`s`（秒）与 `t`（tick）同样在语法里（`Y` 年暂不纳入）。
  */
 export type Timeframe = `${number}${'s' | 'm' | 'h' | 'd' | 'w' | 'M'}` | `${number}t`;
 

@@ -1113,8 +1113,8 @@ export function createHostProvider(
       const meta = metaOf(venueId);
       /*
        * Vela 的周期写法（`1` / `60` / `D`）在订阅口要翻成契约写法（`1m` / `1h` / `1d`）：
-       * 宿主 Hub 的 `SeriesKey.timeframe` 只认后者，直接把 `60` 发过去会被判成
-       * `bad-args: 周期 60 没有 Vela 写法`，图表随即退回轮询。
+       * 宿主 Hub 的 `SeriesKey.timeframe` 只认后者，直接把 `60` 发过去会被拒，
+       * 图表随即退回轮询。
        */
       const resolution = timeframeOfVela(timeframe as Timeframe);
       const live = resolution === undefined

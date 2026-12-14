@@ -15,6 +15,7 @@ describe('fortytwo catalog', () => {
     expect(rows[1]).toMatchObject({
       description: '2026 World Cup Winner ? · Argentina',
       type: 'prediction',
+      status: 'trading',
       price: 0.034692,
       volume: 200,
     });
