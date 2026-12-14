@@ -60,6 +60,19 @@ function messageOf(payload: unknown, fallback: string): string {
 }
 
 /**
+ * 2xx 响应体里仍可能是一个 `{ok:false}` 的业务失败(代理/网关把错误包成 200,
+ * 或宿主版本不一致)。把它当空快照会覆盖缓存,所以先认这个字段。
+ */
+function failureOf(payload: unknown): AiFailure | undefined {
+  if (typeof payload !== 'object' || payload === null) return undefined;
+  if ((payload as { ok?: unknown }).ok !== false) return undefined;
+  const code = typeof (payload as { code?: unknown }).code === 'string'
+    ? (payload as { code: string }).code
+    : 'host-error';
+  return { ok: false, code, message: messageOf(payload, '宿主返回了一个失败结果') };
+}
+
+/**
  * 造 AI 列客户端。
  * @param options - fetch、会话、工作区与作用域。
  * @returns API。
@@ -105,6 +118,8 @@ export function createAiApi(options: Options): AiApi {
       const scopeQuery = options.scope === 'global' ? '&scope=global' : '';
       const result = await send(`/values?groupId=${encodeURIComponent(groupId)}${scopeQuery}`, { method: 'GET', headers: headers() });
       if (!result.ok) return result;
+      const rejected = failureOf(result.payload);
+      if (rejected !== undefined) return rejected;
       const snapshot = normalizeAiSnapshot(result.payload, groupId);
       if (snapshot === undefined) return { ok: false, code: 'bad-shape', message: '值快照形状不对' };
       return { ok: true, snapshot };
@@ -121,6 +136,8 @@ export function createAiApi(options: Options): AiApi {
         }),
       });
       if (!result.ok) return result;
+      const rejected = failureOf(result.payload);
+      if (rejected !== undefined) return rejected;
       const snapshot = normalizeAiSnapshot(result.payload, groupId);
       if (snapshot === undefined) return { ok: false, code: 'bad-shape', message: '刷新结果形状不对' };
       const record = typeof result.payload === 'object' && result.payload !== null
@@ -146,6 +163,8 @@ export function createAiApi(options: Options): AiApi {
       if (options.scope === 'global') params.set('scope', 'global');
       const result = await send(`/runs?${params.toString()}`, { method: 'GET', headers: headers() });
       if (!result.ok) return result;
+      const rejected = failureOf(result.payload);
+      if (rejected !== undefined) return rejected;
       const raw = typeof result.payload === 'object' && result.payload !== null
         ? (result.payload as Record<string, unknown>)['runs']
         : undefined;

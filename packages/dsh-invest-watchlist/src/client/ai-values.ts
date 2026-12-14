@@ -15,6 +15,22 @@ import { readAiCache, writeAiCache } from './ai-cache.ts';
 /** 轮询间隔。 */
 const POLL_MS = 10_000;
 
+/**
+ * 这份快照值不值得写进首屏缓存。
+ *
+ * 宿主库临时读失败会回一个 `savedAt:0, values:[], runs:[]` 的空快照;网络抖动
+ * 或代理错误也可能给出形状正确但内容为空的 200。空快照不能拿来覆盖手里已经
+ * 有值的缓存 —— 缓存就是给「下一次打开/断网」用的,被一次抖动清掉就白做了。
+ * 只要有一格成功值、或带旧值的失败格、或一次非 error 的运行,就算可用。
+ */
+function cacheable(snapshot: AiGroupSnapshot): boolean {
+  const hasValue = snapshot.values.some((value) => value.status === 'ok'
+    || value.num !== undefined
+    || (value.text !== undefined && value.text !== ''));
+  const hasRun = snapshot.runs.some((run) => run.status !== 'error');
+  return hasValue || hasRun;
+}
+
 /** 一次刷新的返回。 */
 export interface AiRefreshOutcome {
   readonly ok: boolean;
@@ -77,12 +93,21 @@ export function useAiValues(options: AiValuesOptions): AiValues {
   const inFlight = useRef(new Set<string>());
   const inFlightCells = useRef(new Set<string>());
   const snapshotRef = useRef<AiGroupSnapshot | undefined>(undefined);
+  /** `/ai/values` 的请求序号:只让最后一次请求写回,晚到的旧响应直接丢掉。 */
+  const loadSeq = useRef(0);
 
   const applySnapshot = useCallback((next: AiGroupSnapshot): void => {
+    const previous = snapshotRef.current;
+    if (previous !== undefined) {
+      // 晚到的旧快照(例如先发的轮询后回)不能把新值退回去。
+      if (next.savedAt < previous.savedAt) return;
+      // 空快照不覆盖有值的快照:宿主库临时读失败时正是这个形状。
+      if (next.values.length === 0 && next.runs.length === 0 && previous.values.length > 0) return;
+    }
     snapshotRef.current = next;
     setSnapshot(next);
     const { scopeKey: scope, groupId: group } = current.current;
-    if (group !== undefined) void writeAiCache(scope, group, next);
+    if (group !== undefined && cacheable(next)) void writeAiCache(scope, group, next);
   }, []);
 
   const refreshCell = useCallback(async (columnId: string, membershipId: string): Promise<AiRefreshOutcome> => {
@@ -90,6 +115,8 @@ export function useAiValues(options: AiValuesOptions): AiValues {
     if (target === undefined || group === undefined) return { ok: false, error: 'unavailable' };
     const key = aiCellKey(columnId, membershipId);
     if (inFlight.current.has(columnId) || inFlightCells.current.has(key)) return { ok: false, error: 'busy' };
+    // 刷新开始后,在途的轮询结果就算回来也不再是权威。
+    loadSeq.current += 1;
     inFlightCells.current.add(key);
     setRefreshingCells((previous) => new Set(previous).add(key));
     try {
@@ -112,9 +139,10 @@ export function useAiValues(options: AiValuesOptions): AiValues {
   const load = useCallback(async (quiet: boolean): Promise<void> => {
     const { api: target, groupId: group } = current.current;
     if (target === undefined || group === undefined) return;
+    const seq = ++loadSeq.current;
     if (!quiet) setStatus('loading');
     const result = await target.values(group);
-    if (current.current.groupId !== group) return;
+    if (seq !== loadSeq.current || current.current.groupId !== group) return;
     if (result.ok) {
       applySnapshot(result.snapshot);
       setError(undefined);
@@ -133,15 +161,20 @@ export function useAiValues(options: AiValuesOptions): AiValues {
     setError(undefined);
     setStatus('idle');
     if (groupId === undefined) return undefined;
+    // 上一组的在途读取不能写进这一组。
+    loadSeq.current += 1;
     let alive = true;
     void (async () => {
       const cached = await readAiCache(scopeKey, groupId);
       /*
        * 首屏缓存只在宿主值还没到时兜底。IndexedDB 读可能比 `/ai/values` 慢;
-       * 如果宿主已经先回了一份更新的快照,这里再用旧缓存盖回去,用户会看到
-       * 一帧旧值(甚至旧列),所以只补「当前还没有快照」这一个空档。
+       * 如果宿主已经先回了一份有值的快照,这里再用旧缓存盖回去,用户会看到
+       * 一帧旧值(甚至旧列)。但宿主先回的是一个空/全失败快照(库临时读失败、
+       * 代理回了一个 200 空壳)时,缓存里的值比它有用,应当补上。
        */
-      if (alive && cached !== undefined && snapshotRef.current === undefined) {
+      if (!alive || cached === undefined) return;
+      const current = snapshotRef.current;
+      if (current === undefined || (!cacheable(current) && cacheable(cached))) {
         snapshotRef.current = cached;
         setSnapshot(cached);
       }
@@ -161,6 +194,7 @@ export function useAiValues(options: AiValuesOptions): AiValues {
     if (target === undefined || group === undefined) return { ok: false, error: 'unavailable' };
     const cellBusy = [...inFlightCells.current].some((key) => key.startsWith(`${columnId}\u0000`));
     if (inFlight.current.has(columnId) || cellBusy) return { ok: false, error: 'busy' };
+    loadSeq.current += 1;
     inFlight.current.add(columnId);
     setRefreshing((previous) => new Set(previous).add(columnId));
     setErrors((previous) => {
