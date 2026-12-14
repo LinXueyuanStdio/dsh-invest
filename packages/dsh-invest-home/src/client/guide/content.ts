@@ -1,5 +1,5 @@
 /**
- * 引导页的正文：三步操作、四条示例提示词与页尾说明。
+ * 引导页的正文：三步操作、五条示例提示词与页尾说明。
  *
  * 示例提示词是用户要整段复制的内容，不是界面装饰词，所以和按钮/状态文案分开放在
  * 这里，用双语的 `LocalizedText`（与榜单目录同形），不塞进 i18n 字典。
@@ -37,8 +37,8 @@ export const GUIDE_TITLE: LocalizedText = {
 };
 
 export const GUIDE_INTRO: LocalizedText = {
-  zh: 'DSH 的创造模式会写插件。说清页面放在哪里、显示什么、怎样验收，agent 就会实现、构建，并安装到当前 profile。',
-  en: 'Creator mode writes plugins. Say where the page belongs, what it shows, and how to check it; the agent implements it, builds it, and installs it into the current profile.',
+  zh: 'DSH 的创造模式会写插件。说清页面放在哪里、显示什么、怎样验收，agent 就会实现、构建，并安装到当前 profile。它也能跑回测、按结果反复改策略，直到你给的停止条件成立。',
+  en: 'Creator mode writes plugins. Say where the page belongs, what it shows, and how to check it; the agent implements it, builds it, and installs it into the current profile. It can also run backtests and revise a strategy round by round until your stop conditions hold.',
 };
 
 /** 顶部主按钮预填的提示词：先问清需求，再动手。 */
@@ -163,6 +163,41 @@ Place: the tab strip under the instrument summary, right after Fundamentals.
 Content: list revenue, net profit, gross margin, and year-over-year change for the latest eight reporting periods; allow horizontal scrolling on narrow screens.
 Data: use the financial data the Fundamentals tab already has.
 Check: an A-share instrument shows eight periods; a market without financial data shows "No financial data" instead of an error. Build it, install it into the current profile, and tell me whether DSH needs a restart.`,
+    },
+  },
+  {
+    id: 'strategy-loop',
+    title: { zh: '策略迭代循环', en: 'Strategy iteration loop' },
+    where: { zh: '图表页', en: 'Chart page' },
+    summary: {
+      zh: '写 Pine 策略、跑回测、按结果改，直到收益、回撤与夏普同时达标。',
+      en: 'Write a Pine strategy, backtest it, and change it from the results until return, drawdown, and Sharpe all clear the bar.',
+    },
+    prompt: {
+      zh: `在图表页做一个策略迭代循环：写 Pine 策略、跑回测、按结果改，直到达标。
+
+位置：图表页的主图，用 Pine 编辑器与回测。
+样本：600519（贵州茅台），日线，2020-01-01 到 2025-12-31；最后一年留作样本外验证。
+每一轮：
+1. 先说明这一轮要改什么、为什么改；
+2. 写或改一版 Pine 策略，需要时用指标确认信号（例如均线方向、RSI 过滤），并挂到图上；
+3. 跑一次回测，读收益率、最大回撤、夏普与交易数；
+4. 把这一轮记进表格：轮次、改动、收益率、最大回撤、夏普、交易数；
+5. 按结果决定下一轮：收益不够就换入场条件，回撤太大就加过滤或减仓，交易太少就放宽条件。
+停止条件：收益率 ≥ 30%、最大回撤 ≤ 15%、夏普 ≥ 1.2、交易数 ≥ 30 同时成立就停；最多 10 轮，连续 3 轮没有改善也停。
+结束时：把最好的一版脚本留在图上，给出逐轮表格与样本外验证结果，并说明这套参数在样本外可能失效的原因。`,
+      en: `Run a strategy iteration loop on the chart page: write a Pine strategy, backtest it, change it from the results, repeat until it clears the bar.
+
+Place: the main chart, using the Pine editor and backtest.
+Sample: 600519 (Kweichow Moutai), daily bars, 2020-01-01 to 2025-12-31; keep the last year as an out-of-sample check.
+Each round:
+1. Say what this round changes and why;
+2. Write or change one Pine strategy, using an indicator to confirm signals when it helps (a moving-average direction or an RSI filter, for example), and put it on the chart;
+3. Run one backtest and read return, max drawdown, Sharpe, and trade count;
+4. Record the round in a table: round, change, return, max drawdown, Sharpe, trades;
+5. Decide the next round from the result: weak return calls for different entries, deep drawdown for more filtering or smaller size, too few trades for looser conditions.
+Stop when: return ≥ 30%, max drawdown ≤ 15%, Sharpe ≥ 1.2, and trades ≥ 30 all hold; also stop after 10 rounds or 3 rounds without improvement.
+At the end: leave the best script on the chart, show the round table and the out-of-sample result, and explain why these parameters may fail out of sample.`,
     },
   },
 ]);

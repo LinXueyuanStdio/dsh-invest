@@ -32,7 +32,7 @@ function render(props: Parameters<typeof GuidePage>[0] = {}): Mounted {
 const FIRST = GUIDE_EXAMPLES[0]!;
 
 describe('内容', () => {
-  it('中文:标题、三步与四条示例都在', () => {
+  it('中文:标题、三步与五条示例都在', () => {
     const view = render();
     expect(view.text()).toContain('用创造模式加一页');
     expect(view.text()).toContain('新建任务，选「创造模式」');
@@ -50,6 +50,16 @@ describe('内容', () => {
     expect(view.text()).toContain(DICT_EN['guide.copy']);
     expect(view.text()).toContain(FIRST.prompt.en);
     expect(view.text()).not.toContain(FIRST.prompt.zh);
+  });
+
+  it('策略迭代示例写清了回测指标、停止条件与样本外检查', () => {
+    const view = render();
+    const card = view.queryAll('.dsh-invest-home-guide-example').at(-1);
+    expect(card?.textContent).toContain('策略迭代循环');
+    expect(card?.textContent).toContain('最大回撤');
+    expect(card?.textContent).toContain('夏普');
+    expect(card?.textContent).toContain('样本外');
+    expect(card?.textContent).toContain('停止条件');
   });
 
   it('每张示例的位置标签与无障碍名称都对得上', () => {

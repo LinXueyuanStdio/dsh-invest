@@ -1,7 +1,7 @@
 /**
  * 用户故事 15:首页「引导」tab —— 用创造模式给投资面板加页面。
  *
- * 断言分四段:三步与四条示例都在;复制提示词真的进了剪贴板;深色/390 窄容器下
+ * 断言分四段:三步与五条示例都在;复制提示词真的进了剪贴板;深色/390 窄容器下
  * 可读且不横向溢出;主按钮真的开出一个新任务,并把开场提示词预填进输入框。
  *
  * 上游不取数(引导页不订阅 dataset),所以这一条不需要公网。
@@ -22,15 +22,23 @@ test.describe('US-15 引导页', () => {
     const guide = root.locator('[data-testid="guide-page"]');
     await expect(guide).toBeVisible({ timeout: 20_000 });
 
-    // ── 三步 + 四条示例,示例写清了位置与验收 ──────────────────────────
+    // ── 三步 + 五条示例,示例写清了位置与验收 ──────────────────────────
     await expect(guide.locator('.dsh-invest-home-guide-step')).toHaveCount(3);
     const examples = guide.locator('.dsh-invest-home-guide-example');
-    await expect(examples).toHaveCount(4);
+    await expect(examples).toHaveCount(5);
     await expect(examples.first()).toContainText(/复盘|Review/);
     await expect(examples.first()).toContainText(/位置|Place/);
     await expect(examples.first().locator('.dsh-invest-home-guide-prompt'))
       .toContainText(/验收|Check/);
+    await expect(examples.last()).toContainText(/策略迭代循环|Strategy iteration loop/);
+    await expect(examples.last().locator('.dsh-invest-home-guide-prompt'))
+      .toContainText(/最大回撤|max drawdown/i);
+    await expect(examples.last().locator('.dsh-invest-home-guide-prompt'))
+      .toContainText(/夏普|Sharpe/);
     await expect(guide.locator('.dsh-invest-home-guide-note')).toContainText(/token/);
+    await examples.last().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: testInfo.outputPath('guide-loop.png') });
     await page.screenshot({ path: testInfo.outputPath('guide.png') });
 
     // ── 复制提示词:整段进剪贴板,并在原地给「已复制」 ────────────────
