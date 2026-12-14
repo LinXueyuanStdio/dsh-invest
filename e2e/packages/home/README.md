@@ -22,7 +22,7 @@ Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开
 | `12-page-stack-gesture` | 390×844 触摸屏：点开热股卡详情 → 从左缘右滑（不松手看跟手）→ 松手退栈 → 重开 → 从中间右滑不误触 → `history.back()` 退栈 | 跟手时 `data-dragging="true"` 且 sheet 右移、页面仍在；松手后整页层消失、底页不再 `inert`；非左缘手势不退栈；浏览器后退退栈 | `mobile-swipe-following.png` |
 | `13-search-tabs` | 1440 打开 symbol search → 看市场分类 → 切「港股」→ 切「大宗商品」 | 分类是 A 股/港股/美股 各一席，没有「港美股」「股票」兜底席；港股 tab 的 `/catalog/search` 源子集含 `tencent.hk` 而不含 A 股的 `tencent`；大宗商品 tab 按行把 `sina.futures` 的商品行与期货行分开 | `search-tabs-split.png`、`search-tabs-hk.png`、`search-tabs-commodities.png` |
 | `14-login-narrow` | 390×844 触摸屏：点头像 → 登录/注册弹窗 → 深色 → 320 回归 → 登录 → 退出 | 卡片 ≤342、正文 >260；输入框 16px 且 ≥40px 高；主操作 ≥44px、注册入口是 ≥40px 的带边框次级按钮；320 注册入口仍在视口；无横向溢出；登录后退出键铺满、退出回到匿名 | `us14-login-390.png`、`us14-login-390-dark.png`、`us14-login-320.png`、`us14-signed-in-390.png` |
-| `15-guide` | 进「引导」→ 看三步与五条示例提示词 → 复制第一条 → 深色 → 390 窄屏 → 点「在创造模式里新建任务」 | 3 步、5 条示例；策略迭代示例含最大回撤与夏普；第一条含位置与验收；剪贴板是整段提示词且原地显示「已复制」；深色可读；390 下动作按钮铺满、不横向溢出；新任务输入框里是开场提示词 | `guide.png`、`guide-loop.png`、`guide-dark.png`、`guide-narrow.png`、`guide-creator-task.png` |
+| `15-guide` | 进「引导」→ 看三步与六条示例提示词 → 复制第一条 → 深色 → 390 窄屏 → 点「在创造模式里新建任务」 | 3 步、6 条示例；策略迭代示例含最大回撤与夏普；数据订阅示例含 download.markets 与订阅跟随；第一条含位置与验收；剪贴板是整段提示词且原地显示「已复制」；深色可读；390 下动作按钮铺满、不横向溢出；新任务输入框里是开场提示词 | `guide.png`、`guide-loop.png`、`guide-data.png`、`guide-dark.png`、`guide-narrow.png`、`guide-creator-task.png` |
 
 
 ## 跑
