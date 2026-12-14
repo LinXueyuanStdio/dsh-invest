@@ -1,5 +1,5 @@
 /**
- * 引导页的正文：三步操作、六条示例提示词与页尾说明。
+ * 引导页的正文：三步操作、五条示例提示词与页尾说明。
  *
  * 示例提示词是用户要整段复制的内容，不是界面装饰词，所以和按钮/状态文案分开放在
  * 这里，用双语的 `LocalizedText`（与榜单目录同形），不塞进 i18n 字典。
@@ -37,8 +37,8 @@ export const GUIDE_TITLE: LocalizedText = {
 };
 
 export const GUIDE_INTRO: LocalizedText = {
-  zh: 'DSH 的创造模式会写插件。说清页面放在哪里、显示什么、怎样验收，agent 就会实现、构建，并安装到当前 profile。它也能查行情湖里可订阅的数据、按策略订阅，或者跑回测、按结果反复改策略。',
-  en: 'Creator mode writes plugins. Say where the page belongs, what it shows, and how to check it; the agent implements it, builds it, and installs it into the current profile. It can also inspect what the market lake can subscribe, order data for a strategy, or run backtests and revise a strategy round by round.',
+  zh: 'DSH 的创造模式会写插件。说清页面放在哪里、显示什么、怎样验收，agent 就会实现、构建，并安装到当前 profile。它也能跑回测、按结果反复改策略，直到你给的停止条件成立。',
+  en: 'Creator mode writes plugins. Say where the page belongs, what it shows, and how to check it; the agent implements it, builds it, and installs it into the current profile. It can also run backtests and revise a strategy round by round until your stop conditions hold.',
 };
 
 /** 顶部主按钮预填的提示词：先问清需求，再动手。 */
@@ -198,39 +198,6 @@ Each round:
 5. Decide the next round from the result: weak return calls for different entries, deep drawdown for more filtering or smaller size, too few trades for looser conditions.
 Stop when: return ≥ 30%, max drawdown ≤ 15%, Sharpe ≥ 1.2, and trades ≥ 30 all hold; also stop after 10 rounds or 3 rounds without improvement.
 At the end: leave the best script on the chart, show the round table and the out-of-sample result, and explain why these parameters may fail out of sample.`,
-    },
-  },
-  {
-    id: 'data-subscribe',
-    title: { zh: '策略数据订阅', en: 'Subscribe strategy data' },
-    where: { zh: '准备历史数据', en: 'Prepare history' },
-    summary: {
-      zh: '先查可订阅的数据类型与周期，再按策略需要订阅跟随。',
-      en: 'See which data types and timeframes can be subscribed, then follow only what the strategy needs.',
-    },
-    prompt: {
-      zh: `按一个交易策略订阅行情数据：先查能订阅哪些数据类型，再只订这个策略要用的。
-
-策略：BTCUSDT 永续的 1 小时动量。1h 收盘价站上 20 均线且 ATR 放大时做多，跌破 60 均线离场；用日线方向做过滤。
-
-1. 先查：用 download.markets 读 binance / linear-usdt 的市场能力，列出它支持的 kinds（成交 / 标记价格 / 指数价格 / 溢价指数）与周期，并记下健康状态。
-2. 再定：这条策略需要 1h 与 1d 的成交 K 线，本次只订这两类；清单里其它类型能补什么写进汇报，需要时我再让你补订。
-3. 订阅：用 download.create 建订阅跟随（mode=follow），symbols=["BTCUSDT"]，kinds=["trade"]、tfs=["1h","1d"]，from 取 2024-01-01，请求带固定的 requestId。
-4. 确认：用 download.wait / download.status / download.series 检查订阅已建立、已有落盘数据，报告覆盖区间与缺口。
-5. 汇报：列出每条订阅的数据类型、周期、标的与用途，并说明哪些类型没有订阅、为什么。
-
-不要订阅策略不用的类型或周期，也不要改动其它已有订阅。`,
-      en: `Subscribe market data for a trading strategy: first see which data types can be subscribed, then order only what the strategy needs.
-
-Strategy: BTCUSDT perpetual 1-hour momentum. Go long when the 1h close is above the 20-period average and ATR expands; exit when it falls below the 60-period average; use the daily trend as a filter.
-
-1. Look: use download.markets on the binance linear-usdt market, list the kinds it supports (trades, mark price, index price, premium index) and the timeframes, and note its health.
-2. Decide: this strategy needs 1h and 1d trade bars, so subscribe only those for now. In the report, say what the other kinds in the list would add, so I can ask for them later.
-3. Subscribe: create a follow subscription with download.create (mode=follow), symbols=["BTCUSDT"], kinds=["trade"], tfs=["1h","1d"], from 2024-01-01, with a fixed requestId.
-4. Confirm: use download.wait / download.status / download.series to check the subscription is live and has stored data, then report the covered range and any gaps.
-5. Report: list each subscription’s data type, timeframe, symbol, and purpose, and say which types were left out and why.
-
-Do not subscribe types or timeframes the strategy does not use, and do not change existing subscriptions.`,
     },
   },
 ]);
