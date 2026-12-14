@@ -762,8 +762,20 @@ function createCandleOverlay(): NativeIndicator {
       indicatorId,
       target === '' ? undefined : overlayStatsOf(barsInRange(chartBars), secondary),
     );
+    const label = config.label !== '' ? config.label : (displayName !== '' ? displayName : instrument.ticker);
     if (!aligned.some((bar) => bar !== null)) {
-      current.emit({ series: [] });
+      /*
+       * 第一帧通常还没有叠加历史。这里仍要把 per-instance title 发出去：Vela 在
+       * 第一次 emit 之前用的是 descriptor 的静态标题，图左上行会短暂（或一直，
+       * 如果历史一直没到）显示「Overlay candles」而不是标的名称。
+       */
+      current.emit({
+        title: label,
+        paneHint: 'price',
+        ownScale: config.scale === 'own',
+        priceAxisLabel: config.axisLabel,
+        series: [],
+      });
       return;
     }
     const bars = chartBars.map((bar, index) => {
@@ -772,7 +784,6 @@ function createCandleOverlay(): NativeIndicator {
         ? emptyBar(bar.time)
         : { time: bar.time, open: source.open, high: source.high, low: source.low, close: source.close };
     });
-    const label = config.label !== '' ? config.label : (displayName !== '' ? displayName : instrument.ticker);
     const id = overlaySeriesId(instrument);
     const baseColor = overlayColorOf(instrument, config.color);
     const candleColors = overlayCandleColors(instrument, { color: config.color, opacity: config.opacity });

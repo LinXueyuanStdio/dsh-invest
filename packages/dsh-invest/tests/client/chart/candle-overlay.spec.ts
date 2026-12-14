@@ -238,6 +238,28 @@ describe('candleOverlayDescriptor', () => {
     instance.stop();
   });
 
+  it('历史还没回来时图例行已经是标的名称，不是 descriptor 的静态标题', () => {
+    const emit = vi.fn();
+    const instance = candleOverlayDescriptor.create();
+    instance.start({
+      id: 'i1',
+      symbol: 'tencent:600519',
+      timeframe: '1d',
+      live: false,
+      bars: () => [BAR(10, 100)],
+      data: { canonicalSymbol: (value: string) => value },
+      emit,
+      setStatus: vi.fn(),
+      pushData: vi.fn(),
+      fetchSeries: () => new Promise<never>(() => {}),
+    } as never, { venue: 'sse', ticker: '510300', name: '沪深300ETF' });
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+      title: '沪深300ETF',
+      series: [],
+    }));
+    instance.stop();
+  });
+
   it('market 留在结构身份里，Vela 边界只拿 venue:ticker', async () => {
     const subscribe = vi.fn(() => () => {});
     const instance = candleOverlayDescriptor.create();
@@ -325,7 +347,7 @@ describe('candleOverlayDescriptor', () => {
       setStatus: vi.fn(),
       pushData: vi.fn(),
     } as never, { venue: 'tencent', ticker: '600519', market: 'stock' });
-    expect(emit.mock.calls.at(-1)?.[0]).toEqual({ series: [] });
+    expect(emit.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ title: '600519', series: [] }));
     instance.stop();
   });
 
@@ -346,7 +368,7 @@ describe('candleOverlayDescriptor', () => {
       pushData: vi.fn(),
       fetchSeries,
     } as never, { symbol: 'eastmoney:510300' });
-    expect(emit).toHaveBeenCalledWith({ series: [] });
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ series: [] }));
     expect(setStatus).toHaveBeenCalledWith('idle');
     expect(fetchSeries).not.toHaveBeenCalled();
     instance.stop();

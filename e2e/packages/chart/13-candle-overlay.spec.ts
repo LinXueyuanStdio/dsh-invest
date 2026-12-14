@@ -136,6 +136,8 @@ test.describe('US-15 叠加 K 线', () => {
     await expect(venueRow).toBeVisible({ timeout: 60_000 });
     await page.screenshot({ path: testInfo.outputPath('02-picker.png'), fullPage: true });
     await venueRow.click();
+    // 新建叠加的第一帧就应该是标的名称，而不是 descriptor 的静态标题。
+    await expect(page.locator('.vela-cell')).not.toContainText('Overlay candles');
     await expect(overlayRows(page)).toHaveCount(2, { timeout: 30_000 });
     await expect(panel).toContainText('510500');
     // 行内配置：改名称、线型与颜色，随后刷新页面验证它们从 chart.json 恢复。
