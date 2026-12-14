@@ -21,7 +21,7 @@ import type {
   VenueErrorKind,
 } from 'dsh-invest';
 import { exchangeIdOfVenue } from '../shared/descriptor.ts';
-import { bar, instrumentFileOf, timeframeMs, type Bar, type Timeframe } from './lake-types.ts';
+import { bar, instrumentFileOf, timeframeMs, type Bar } from './lake-types.ts';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from '../shared/calendar.ts';
 import {
   createClientCache,

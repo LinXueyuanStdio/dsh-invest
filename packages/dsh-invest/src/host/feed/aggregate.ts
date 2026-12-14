@@ -19,11 +19,8 @@
 import type { FeedBar } from './index.ts';
 import { timeframeMsOf } from '../../shared/timeframe.ts';
 
-const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
-/** 月长只用于「谁比谁粗」的排序，不参与切桶。 */
-const MONTH_MS = 30 * DAY_MS;
 
 /**
  * Vela 周期 → 毫秒。
