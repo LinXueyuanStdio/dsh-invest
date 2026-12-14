@@ -9,25 +9,26 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://www.npmjs.com/package/dsh-invest"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest?label=npm&color=4d6bfe"></a>
   <a href="./packages/dsh-invest/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4d6bfe.svg"></a>
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="适配内核" src="https://img.shields.io/badge/dsh-0.1.5--0.2.2--rc.5-2f6f4f"></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="适配内核" src="https://img.shields.io/badge/dsh-0.1.5--0.3.0--rc.1-2f6f4f"></a>
   <a href="https://github.com/LinXueyuanStdio/dsh-invest"><img alt="状态" src="https://img.shields.io/badge/status-beta-f0a441"></a>
-  
+
 </p>
 
 <p align="center"><strong>一句话，让 DeepSeek Harness 创造财富</strong></p>
 
 **dsh-invest-workbench（大烧货 · 投资工作台）** 是 [DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 的投资插件。
 
-面向个人交易用户：
+个人自用金融终端：
 1. 自由：数据存本地，模型自己选，插件可选配；
 2. 公开：自选、图表和策略都是可分享的文件，可随时备份与迁移；
 3. 透明：策略执行、模型调用均可追溯，所有操作都有记录；
 4. 插件化：数据源、交易所、执行器、前端组件等都可以通过插件扩展，按需安装，灵活组合。
 
-特别地，立足于 AI 时代，我们提出「一句话」理念：
-- 用一句话，让 DSH 自动完成选股、画图、分析、复盘，营造**许愿式结伴交易**体验
-- 用一句话，让 DSH 持续盯盘、跟踪市场、执行策略，昼夜不息，**资本永不眠**
-- 用一句话，让 DSH 迭代你的交易策略，**赚到超过 token 费的钱**，达成输出价值为正的 RSI 循环
+特别地，立足于 AI 时代，本插件贯彻「一句话」理念：
+- 用一句话，让 DSH 自动完成选股、画图、分析、复盘，营造**许愿式结伴交易**体验；
+- 用一句话，让 DSH 持续盯盘、跟踪市场、执行策略，昼夜不息，**资本永不眠**；
+- 用一句话，让 DSH 迭代你的交易策略，**赚到超过 token 费的钱**，达成输出价值为正的 RSI 循环；
+- 用一句话，让 DSH 魔改工作台界面，引入个人数据源，定制界面布局与功能；
 
 希望大烧货投资能辅助你，持续迭代你的个人交易策略，让每一次交易都更智能、更高效。
 
@@ -35,71 +36,233 @@
 
 > ⚠️ 行情、图表、账户与交易接的都是真实数据与真实接口。这不构成投资建议。
 
-## 📈 看盘：画指标、画线、看多图
+## 🧭 工作台：七个一级页面
+
+一个投资 tab 里有七个页面，共用同一份工作区数据、同一个标的详情与同一批动作：
+
+| 页面 | 回答什么问题 | 关键落点 |
+|---|---|---|
+| 首页 | 今天发生了什么、大家在炒什么 | 发现卡片、热榜、引导、搜索 |
+| 图表 | 这只标的现在长什么样 | K 线、指标、画线、叠加、回放 |
+| 行情 | 各个市场今天怎么走 | 十个分类、市场脉搏、涨停与龙虎榜 |
+| 自选 | 我关心的这一篮子怎么走 | 普通分组、动态分组、AI 列、持仓 |
+| 资产 | 我的钱现在在哪、风险多大 | 账户 / 策略两本账、敞口、持仓 |
+| 策略 | 我的规则跑出了什么 | 策略文件、执行会话、回测 |
+| 我的 | 设置、账号、提醒与诊断 | 低频功能收口，不占常驻工作面 |
+
+页面不是孤岛：行情里点开的指数、自选里的一行、资产里的持仓，打开的是**同一个**标的详情；
+图表页与详情页共用同一套行情与指标。导航顺序与显隐可以长按导航栏调整（至少留一页），
+偏好存在浏览器本地，丢了只是回到默认。
+
+## 🏠 首页：一屏知道今天看什么
 
 <p align="center">
-  <img src="./assets/readme/chart.png" width="640"
-       alt="K 线图示例">
+  <img src="./assets/readme/home-discover.png" width="300"
+       alt="首页发现：今天炒什么、热门股票、热门板块与涨停聚焦卡片">
+  <img src="./assets/readme/home-hot.png" width="300"
+       alt="首页热榜：A 股人气榜，上方是分类条与排序切换">
 </p>
 
-- **指标**：一段 Pine 脚本就能挂到图上。上面那张图的 BB / BOP / MACD 就是这么来的 —— 一句话让 agent 写，它调 `chart.apply_script` 挂上去。
-- **线、通道、形态与标注**：趋势线、斐波那契、矩形、文字标注用画图工具画，全部落在 `chart.json` 的 `drawings` 里 —— 备份、迁移就是拷文件；脚本画出来的线与指标一起渲染。
-- **多图**：一份 `chart.json` 一张图，想开多少张开多少张；能导入别人分享的 `chart.json`，关掉 tab 文件还在，误删也能从回收站捞回来。
+- **发现是一张卡片面**：今天炒什么、热门股票、热门板块、涨停聚焦、成交趋势……卡片由数据源插件声明，
+  首页只负责按你的布局摆放、按卡片订阅、给卡片详情。卡片可以占一列或两列、可以关掉，布局落在本机的
+  `home.sqlite` 里，刷新与重启都还在。
+- **热榜是分类榜单**：A 股 / 板块 / ETF / 可转债 / 期货 / 港股 / 美股 / 指数 / 加密 / 黄金商品 / 全球，
+  每一类下再切人气、涨幅、主力净流入、跌幅、涨停、主力净流出、龙虎榜；滚到底继续加载，直到读完。
+- **引导给的是可复制的提示词**：三步操作 + 四条示例，主按钮直接开一个创造模式任务，让 DSH 给工作台加页面。
+- **搜索、账号与消息在同一行**：输入代码或名称直接开详情；头像登录后可以把模型切到 Token Plan（见「我的」）。
 
-## 🔎 研究：从一句话到一组票
+## 📊 行情：十个分类，一个入口
 
 <p align="center">
-  <img src="./assets/readme/watchlist.png" width="640"
-       alt="自选：BTC / ETH / SOL / BNB / XRP 五行的最新价、24 小时成交额、涨跌幅与迷你走势">
+  <img src="./assets/readme/market-global.png" width="300"
+       alt="行情全球页：亚太、欧非中东、美洲指数，股指期货与美股涨跌榜">
+  <img src="./assets/readme/market-Ashare.png" width="300"
+       alt="行情 A 股页：四大指数分时、市场脉搏、涨跌分布与大小盘对比">
+  <img src="./assets/readme/market-Ashare-instrument.png" width="300"
+       alt="行情 A 股个股页：涨停池与龙虎榜">
 </p>
 
-- **一句话选股**：描述条件（比如「24 小时成交额前 20、涨幅超过 2%」），自选调用你配置的模型，从真实标的池里挑，把结果直接落成一个分组。
-- **动态分组**：分组可以设周期自动刷新 —— 到点重跑一次模型，组里的票跟着变，不用你手动维护。
-- **普通分组照常**：手动加、批量勾选、表头排序、列显隐、点开看概览与分时；一万行也能高性能渲染。
+- **十个分类**：全球 / A 股 / 港股 / 美股 / 加密货币 / ETF / 期货 / 黄金 / 可转债 / 全部分类；
+  左右滑动或点分类切换，分类条吸顶。
+- **A 股分三段**：大盘（四大指数分时、市场脉搏、涨跌分布、大小盘对比、涨跌停、昨日涨停表现、资金）、
+  板块（热力与热点）、个股（涨停池、龙虎榜、排行）。取不到就写「加载失败 / 旧数据」并给重试，
+  不拿旧值冒充实时。
+- **全球一页九格**：亚太、欧非中东、美洲九个大指数，加八格股指期货（A50、恒生、迷你道指、日经、
+  沪深 300 与中证 500 / 1000、上证 50）；港美异动与涨跌榜跟在后面。
+- **点一行就开详情**：指数与个股走同一套详情页（价格、关键指标、K 线、分时、盘口、资讯、公告、
+  简况，有哪个画哪个）；ETF 有行情页自己的 hero 与持仓 tab。
+- **每个分类都能自定义布局**：模块开关、上下排序、恢复默认，设置留在浏览器；被隐藏的模块连行情订阅都不发。
 
-## ⚡ 交易：从一句话到成交
-
-**一句话自动交易。** 新开一个会话说「帮我交易」。它会问清缺的配置，然后把账户、策略、Executor Session、第一笔单一次建好 ——
-设置、新建策略向导、下单抽屉，你一个都不用点。
-
-**它提议，你点头。** 风控模式设成 `human-approval`，下单先停在待确认队列 —— 「批准」这一下永远由你来点。也可以设成 `full-access`，让它完全自动执行 —— 你仍然可以随时插话、打断、撤销。
+## 📈 图表：指标、画线、叠加、多图
 
 <p align="center">
-  <img src="./assets/readme/approval-strip.png" width="320"
-       alt="Executor Session 页的待审批卡片（等待确认：buy 0.001 BTC/USDT @ 10000，批准 / 拒绝），下面是日志里同一笔单的「等待批准」记录">
+  <img src="./assets/readme/chart-multiples.png" width="100%"
+       alt="多张图表并排：A 股与加密共用一套画布">
 </p>
 
-**每次运行都留得下。** 一个 Executor Session 就是 `executor-sessions/<id>/` 一个目录：会话库与锁都在里面，事件、检查点、脚本随时可查、可备份、可重跑。
-回测跑历史数据，模拟盘跑实时行情配虚拟账本，实盘接真实交易所 —— 同一份策略、同一套契约，区别只在撮合与账本。
+一张图 = 一个 `chart.json`，想开多少张开多少张。一张图只做四件事：把行情画对、把指标挂上、把线画上、把别的标的叠上来。
+
+<p align="center">
+  <img src="./assets/readme/chart-draw.png" width="300"
+       alt="图表画线：趋势线、斐波那契、矩形、文字标注与工具条">
+  <img src="./assets/readme/chart-signal.png" width="300"
+       alt="图表信号：Pine 脚本在 K 线上画出 BUY / SELL 标注">
+  <img src="./assets/readme/chart-overlay.png" width="300"
+       alt="叠加面板：主图 BTC/USDT 叠加工商银行，显示相关、相对收益与覆盖">
+</p>
+
+- **指标**：原生指标从指标选择器里点；想写自己的就写 Pine，agent 调 `chart.apply_script` 挂上，
+  脚本里的 BUY / SELL 标注直接画在 K 线上（中间那张）。指标脚本与图表状态都随 `chart.json` 落盘。
+- **画线**：趋势线、水平线、斐波那契、矩形与文字标注在工具条里（左图）；画完落在 `chart.json` 的
+  `drawings` 里。拖动时不逐帧写文件，松手才提交，一次拖动只有一个版本。
+- **叠加**：最多 4 条别的 K 线，各自带价格轴与色相；面板给相关、相对收益与覆盖比例（右图）。
+  同一 ticker 的现货与永续是两个身份，不会被并成一条。
+- **回放**：行情回放从当前历史最早一根开始，可以步进、播放、暂停；速度与是否自动播放是全局偏好。
+- **交易与预测**：底部可以展开交易面板直接下单；预测市场把概率当价格画，图内 legend 每个 outcome
+  一条概率，侧栏给 24 小时变化与结算规则。
+- **多图**：一图一 tab，关掉 tab 文件还在，删除进图库回收站；支持导入别人分享的 `chart.json`。
+
+## 🔎 自选：把选股条件变成会自己更新的分组
+
+<p align="center">
+  <img src="./assets/readme/watchlist.png" width="100%"
+       alt="自选表：动态分组「A 股成交额前 60」，含「明日涨跌预测」与「盘前塔罗卜」两列 AI 列与单行刷新">
+</p>
+
+- **一句话建一个分组**：输入自然语言，模型把它翻译成**一条只读 SELECT**，宿主校验后对标的目录执行，
+  结果落成一个普通分组；问句、SQL 与刷新方式都存在 `watchlist.json` 里。刷新可以只重跑 SQL，
+  也可以每次按问句重写 —— 模型生成时自己决定，SQL 过期会回退重写。
+- **AI 列**：分组可以加若干列「让模型看一眼再说」的列（截图里是「明日涨跌预测」与「盘前塔罗卜」）；
+  一列 1–2 个指标，可选「每标的」或「整组」、数值或文本、涨跌配色与联网；整列或单行刷新，
+  运行状态、调用次数、token 用量与数据不全的原因都留在列上，值缓存在本地。
+  AI 列只读行上已有的行情与目录字段，不伪造数据。
+- **普通分组照常**：手动加、批量勾选、表头排序、列显隐与列宽、分组分享成 Markdown 或图片，
+  点开看概览与分时；一万行只渲染可见行。
+- **持仓页签**：第二个固定页签是「持仓」，数据来自资产插件的组合推送，按组合分段。
+
+## 💰 资产：账户与策略，两本账
+
+<p align="center">
+  <img src="./assets/readme/asset.png" width="300"
+       alt="资产页：总权益、现金、多空构成、敞口与持仓卡片">
+</p>
+
+- **两种切片**：按账户看真实权益，或按策略看毛敞口（策略不拥有资金，所以主数字不同，副行写明口径）。
+  同一页还给毛敞口、净敞口、未实现、已实现、敞口 ÷ 权益与最大单一标的。
+- **一本账的版面**：顶部是权益与多空构成带；中间是组合账目（只有一个组合就铺开，多个才收起）；
+  下面是持仓表，可按敞口或盈亏排序、按方向筛选，筛选只作用于这张表。
+- **持仓卡**：标的方向、数量与均价、现价、保证金、标记价、强平价、未实现盈亏与占比；
+  缺的字段显示 `—` 而不是 0。
+- **它不重算账**：数据来自核心的组合订阅（只读派生视图），账户与执行会话才是账本的真源。
+
+## ⚡ 交易：一个执行会话，六个页签
+
+**一句话自动交易。** 新开一个会话说「帮我交易」。它会问清缺的配置，然后把账户、策略、Executor Session、
+第一笔单一次建好 —— 设置、新建策略向导、下单抽屉，你一个都不用点。
+
+<p align="center">
+  <img src="./assets/readme/executor-session-status.png" width="300"
+       alt="执行会话 · 交易详情：组合权益、未实现盈亏、持仓市值、挂单与审批，权益曲线与账户权益">
+  <img src="./assets/readme/executor-session-trade.png" width="300"
+       alt="执行会话 · 下单 dock：开平仓、限价、数量滑杆、止盈止损、五档盘口与资金费率">
+  <img src="./assets/readme/executor-session-trajectory.png" width="300"
+       alt="执行会话 · 轨迹：事件分面、搜索、活动概览与逐条事件">
+</p>
+
+- **交易详情**（左）：四个 KPI（组合权益、未实现盈亏、持仓市值、挂单 · 审批），权益曲线可切
+  1 日 / 1 周 / 1 月 / 全部；下面按账户摊开权益、现金、持仓市值与未实现盈亏，再给权益构成、
+  持仓与待处理。导出的 `transaction.csv` / `position.csv` 是按需生成的视图，不落盘。
+- **下单 / 持仓 / 挂单**（中）：底部 dock 常驻，一个品种一张票 —— 开仓 / 平仓、限价 / 市价、
+  全仓 / 逐仓、数量滑杆、止盈止损、GTC、只做 maker，旁边是五档盘口、资金费率与下单账户。
+  多个执行器、多个账户可以在同一屏切换。
+- **轨迹**（右）：一条执行会话的事件流，按动作 / 交易 / 风控 / 行情 / 通道 / 账本 / 会话 / 错误分面，
+  支持按事件、标的与订单号搜索；活动概览把整段时间画成一条带，哪一段密集一眼可见。
+  每条事件都有编号与耗时，能一路追到 `session.sqlite`。
+- **订单历史与成交历史**：各占一个页签，列出这次会话的全部委托与成交。
+- **对话**：执行器、agent 与你在同一条时间线上，三种密度（详细 / 平衡 / 精简）；
+  审批是一条合并气泡，批准 / 拒绝永远由你点。风控设成 `human-approval` 时，下单先停在待确认队列；
+  设成 `full-access` 则自动执行，你仍可随时插话、打断，或拉下熔断开关。
+- **上下文**：这台机器现在能做什么（可用的动作目录、数据与耗时统计），以及刚刚做了什么。
+  页签本身也是注册进来的 —— 装上别的插件，它会在页签条里多一项，不用改核心。
+- **每次运行都留得下**：`executor-sessions/<id>/` 一个目录，事件、检查点、标题与脚本都在
+  `session.sqlite`；纸面账户跟着会话走，互不继承。
+- **触发器**：价格穿越、涨跌幅超过阈值，到点叫醒会话 —— 页面关着也照跑。
+
+## 🧩 策略、回测与自动化
 
 <p align="center">
   <img src="./assets/readme/strategy.png" width="100%"
-       alt="投资策略页：BTC 动量策略的两个模拟盘 Executor Session（已中断、已停止），状态、盈亏 +$17.42 与 +$23.89、订单与成交数；下面是 strategy.md 正文与「关于」里的硬性上限">
+       alt="策略页：两个模拟盘执行会话的状态、盈亏、订单与成交数，下面是 strategy.md 与硬性上限">
 </p>
-
-**盯盘。** 给 Executor Session 加价格触发器（穿越某个价、涨跌幅超过多少），到点它会自己醒来干活 —— 页面关着也不耽误。
-
-**你也可以自己点。** 设置里建账户 → 向导建策略 → 下单抽屉，走的是同一批动作。
 
 <p align="center">
   <img src="./assets/readme/order-ticket.png" width="240"
-       alt="下单面板：BTC/USDT 现货、买入/卖出、限价与市价/条件委托、可用余额、委托价格与数量、滑杆、止盈止损、GTC，以及强平价格、保证金与可开统计">
+       alt="下单面板：BTC/USDT 永续、开平仓、限价、滑杆、止盈止损与五档">
 </p>
 
-## 🧩 功能清单
+- **策略是文件**：`strategy.md` 写决策依据，`signal.pine` 是信号脚本，`signal.json` 是参数；
+  策略页把文件、Runs 表与「关于」放在一起，硬性上限（单笔 / 持仓 / 单日名义额 / 单日亏损 / 白名单）
+  就写在那里。
+- **一套策略，三种跑法**：回测跑历史数据，模拟盘跑实时行情配虚拟账本，实盘接真实交易所 ——
+  同一份策略、同一套契约，区别只在撮合与账本。策略代码里不允许出现「现在是不是在回测」的分支。
+- **回测**：选引擎、数据源、标的、周期与初始资金，跑完给期末权益、最大回撤与成交数；
+  结果写 `.dsh/invest/backtest/<name>/result.json`。内置引擎只验证链路（买第一根开盘、卖最后一根
+  收盘，计手续费与滑点），更完整的撮合（T+1、涨跌停、整手）由注册进来的回测引擎提供。
+- **自动化任务**：事件提醒（标的公告与资讯、巨潮公告、业绩预告与财经日历）与价格预警
+  （已收盘 K 线的 close 穿线）在「我的」，命中直接写回你绑定的 agent 会话 —— 不新建对话，也不各自轮询。
+- **你也可以自己点**：设置里建账户 → 向导建策略 → 下单抽屉，走的是同一批动作。
+
+## 🧰 我的：低频功能的收口
+
+- **首次引导**：第一次打开会问一小份问卷（市场、目标、经验、周期、风险），画像落 `profile.json`；
+  之后 agent 按画像配自选、图表与首页，不会重复问。
+- **Token Plan**：登录后余额、用量、套餐与充值都在这里；可用模型直接进宿主的模型选择器，不另画一套下拉。
+- **设置**：数据源、代理、行情回放、通用偏好，以及每个 provider 的配置与凭据。
+- **更新与关于**：检查新版本，切换 `latest` / `next` 发布通道；装不上的新版本会说清是「需要更新的 DSH」。
+- **诊断**：数据路径、客户端日志与运行时诊断。事件提醒、价格预警与自动化任务是各自独立的条目，
+  也在「我的」里。
+
+## 🤖 和 Agent 共用一张桌子
+
+- **只有一个工具**：`invest_action`。参数由动作自己声明，`list_actions` / `view_action` 在运行期发现；
+  界面上能点的和 agent 能调的是**同一批动作** —— 建账户、加自选、画图、改设置、下单都没有第二条路。
+- **动作知道自己该在哪执行**：`host` 动作后台就能跑，`display` 只把结果建议到页面，`render` 必须由
+  画着本会话的页面执行（截图是唯一一个）。所以后台会话改图不需要你把窗口切过来。
+- **CLI 是同一份注册表的投影**：`dsh-invest list` / `dsh-invest bars BTCUSDT 1m`；装了哪个子插件，
+  命令面就多哪几条，不用另写一套接口。
+- **技能教它怎么用**：`dsh-invest-onboarding` 负责首次上手，`dsh-invest-trading` 负责从配置到模拟盘
+  的第一笔单；它们都要求用 `invest_action` 落地，而不是只讲。
+
+## 🧪 实验特性
+
+- **投资逻辑画布**（`dsh-invest-canvas`，只发 `next`）：多张画布、自由卡片、因果连线，每张卡
+  自己声明订阅；窄屏仍可平移缩放，编辑留桌面。它不随整合包安装：
+  `dsh plugin --profile web add dsh-invest-canvas@next`。
+
+## 📋 功能清单
 
 | 能力 | 你怎么用 |
 |---|---|
-| 金融图表 | K 线、Pine 指标、多图与布局；一份 `chart.json` 一张图 |
+| 首页发现 | 卡片面按数据源装配；一列 / 两列、开关、详情栈，布局存本机 |
+| 热榜 | 十一个分类 × 七种排序，滚到底继续加载 |
+| 行情 | 十个分类一页；A 股分大盘 / 板块 / 个股；每个分类可自定义模块 |
+| A 股大盘 | 涨跌家数、两市成交额、涨跌分布、大小盘对比、涨跌停、龙虎榜 |
+| 标的详情 | 分时 / K 线 / 盘口 / 资讯 / 公告 / 简况，多个入口共用 |
+| 金融图表 | K 线、Pine 与原生指标、画线、最多 4 条叠加、回放、多图 |
+| 一句话画图 | 说一句，指标脚本写好并挂到图上，信号画在 K 线上 |
 | 自选股 | 实时价 / 成交额 / 走势 / 详情；批量、排序、列、万行 |
-| 一句话画图 | 说一句，指标脚本写好并挂到图上 |
-| 一句话选股 | 描述条件 → 动态分组 → 周期自动刷新 |
-| 一句话自动交易 | 建账户 / 策略 / Executor Session / 下单，全由 `invest_action` 完成 |
-| 人机协同 | 策略挂到会话上，它提议、你批准；`熔断开关` 随时停掉 Executor Session |
+| 动态分组 | 自然语言 → 只读 SQL → 分组；按 SQL 重跑或按问句重写 |
+| AI 列 | 分组里挂模型算的列；整列 / 单行刷新，状态与降级原因可见 |
+| 资产 | 账户 / 策略两本账；权益、敞口、盈亏、持仓排序与筛选 |
+| 执行会话 | 六个页签（页签可注入）+ 底部下单 dock；多账户、多执行器 |
+| 交易轨迹 | 全事件分面、搜索、活动概览、逐条编号与耗时 |
+| 人机协同 | 审批、两档内置风控、单笔 / 单日 / 白名单硬上限、熔断开关 |
 | 回测 | 同一策略跑历史，结果写 `result.json`；外部回测引擎可注册 |
-| 盯盘 | 价格 / 涨跌幅触发器叫醒 Executor Session |
-| 多市场 · 多账户 · 多策略 | 一个工作区里并存；一个 Executor Session 绑多个市场、多个账户 |
-| 第三方数据源 / 交易所 / 执行器 | 七个注册面，腾讯 A 股是现成示例 |
+| 盯盘 | 价格 / 涨跌幅触发器叫醒执行会话；事件提醒与价格预警写回会话 |
+| 多市场 · 多账户 · 多策略 | 一个工作区里并存；一个执行会话绑多个市场、多个账户 |
+| 插件化 | 数据源 / 交易所 / 指标引擎 / 回测引擎 / 自选视图 / 页面都是注册进来的 |
+| Agent 面 | 一个 `invest_action` + CLI 投影 + 两个技能 |
+| 本地优先 | 普通文件 + 原子写 + 凭据域；缓存与日志可随手删 |
 
 
 ## 📦 安装
@@ -112,6 +275,8 @@ dsh plugin --profile web add dsh-invest-workbench
 ```
 
 装完**重启 DSH 并刷新页面**，右侧栏会出现 `投资` tab。
+偏好 `pinToSidebar`（默认开）还会在左侧栏注册一个**全局面板**：同一套工作台，两个入口，
+任选一个用就好。
 
 数据源、代理、账户与偏好都在界面里配，或者让 agent 帮你改。你不需要手改文件。
 
@@ -156,6 +321,11 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | [理杏仁](https://www.lixinger.com/) | [dsh-invest-provider-lixinger](./integrations/dsh-invest-provider-lixinger) | [申请 API KEY](https://www.lixinger.com/open/api/token) | 指数估值、成分、K 线、跟踪基金;个股估值、财务、分红、公告、质押;基金资料、净值、分红;共 15 张数据表 |
 | [TuShare](https://tushare.pro) | [dsh-invest-provider-tushare](./integrations/dsh-invest-provider-tushare) | [申请 API KEY](https://tushare.pro/user/token) | 沪、深、北三份行情:目录、日 / 周 / 月 K 线(前 / 后复权);每日指标、财务三表、财务指标、资金流、龙虎榜、股东户数、分红、指数估值、市场宽度共 9 张数据表,需 2000 积分 |
 | 同花顺 | [dsh-invest-provider-ths](./integrations/dsh-invest-provider-ths) | 免费 | 人气热榜、北向分钟、涨停揭秘 |
+| [KlineShare](https://klineshare.cn) | [dsh-invest-provider-klineshare](./integrations/dsh-invest-provider-klineshare) | 申请 API KEY | A 股与 ETF:目录、多周期 K 线、实时报价、个股 Tick 推送 |
+| [TickDB](https://tickdb.ai) | [dsh-invest-provider-tickdb](./integrations/dsh-invest-provider-tickdb) | 申请 API KEY | A 股:目录、多周期 K 线、实时报价、Tick 推送 |
+| 通达信 | [dsh-invest-provider-tdx](./integrations/dsh-invest-provider-tdx) | 免费 | 官网每日盘后包:沪深京全市场横截面,以及拼出来的单标的日线、目录与湖回填 |
+| [港交所](https://www.hkex.com.hk) | [dsh-invest-provider-hkex](./integrations/dsh-invest-provider-hkex) | 免费 | 每日市场统计:沪深股通(北向)与港股通(南向)的成交额、笔数、ETF 成交与十大活跃股 |
+| [申万宏源](https://www.swsresearch.com) | [dsh-invest-provider-sws](./integrations/dsh-invest-provider-sws) | 免费 | A 股行业分类变迁史:每只票每次行业调整一行,可按任意日期还原当时的行业 |
 
 ### 📈 场内 ETF 与指数
 
@@ -197,6 +367,10 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | [申请 API KEY](https://docs.infoway.io/getting-started/api-key-application) | 美股、港股、A 股、日股、印股、韩股、台股、加密与外汇:目录、多周期 K 线、盘口、现货金银与模拟盘 |
 | [新浪财经](https://finance.sina.com.cn) | [dsh-invest-provider-sina](./integrations/dsh-invest-provider-sina) | 免费 | 全球指数、期货、贵金属、可转债、ETF、A 股异动、港股、美股、期权链与指数成分;期货日线 |
 | [OpenFIGI](https://www.openfigi.com) | [dsh-invest-provider-openfigi](./integrations/dsh-invest-provider-openfigi) | 免费 | 证券标识映射:TICKER / ISIN / CUSIP / SEDOL → FIGI |
+| [台湾证交所](https://www.twse.com.tw) | [dsh-invest-provider-twse](./integrations/dsh-invest-provider-twse) | 免费 | 台股上市公司目录、未复权日线与收盘快照 |
+| [印度 NSE](https://www.nseindia.com) | [dsh-invest-provider-nse](./integrations/dsh-invest-provider-nse) | 免费 | 印股上市名录、未复权日线与收盘快照(逐日归档文件拼历史) |
+| [日本 JPX](https://www.jpx.co.jp) | [dsh-invest-provider-jpx](./integrations/dsh-invest-provider-jpx) | 名录免费;日线要 [J-Quants](https://jpx.gitbook.io/j-quants-ja) KEY | 日股上市名录与未复权日线 |
+| [韩国 KRX](https://www.krx.co.kr) | [dsh-invest-provider-krx](./integrations/dsh-invest-provider-krx) | 名录免费;日线要 [data.go.kr](https://www.data.go.kr) 服务密钥 | 韩股上市名录与未复权日线 |
 
 Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp` / `.in` /
 `.kr` / `.tw` / `.crypto` / `.fx`),ticker 用上游原生写法(带交易所后缀,如 `AAPL.US`、
@@ -213,6 +387,8 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 | [上期所](https://www.shfe.com.cn) | [dsh-invest-provider-shfe](./integrations/dsh-invest-provider-shfe) | 免费 | 期货与期权日行情(含 Delta)、会员持仓前 20 名 |
 | [上期能源](https://www.ine.cn) | [dsh-invest-provider-ine](./integrations/dsh-invest-provider-ine) | 免费 | 原油、燃料油、20 号胶、国际铜与集运指数的日行情、期权与持仓排名 |
 | [郑商所](https://www.czce.com.cn) | [dsh-invest-provider-czce](./integrations/dsh-invest-provider-czce) | 免费 | 期货与期权日行情(含 Delta 与隐含波动率)、品种级 / 合约级持仓排名 |
+| [广期所](http://www.gfex.com.cn) | [dsh-invest-provider-gfex](./integrations/dsh-invest-provider-gfex) | 免费 | 工业硅、碳酸锂等期货与商品期权的日行情(含 Delta 与隐含波动率) |
+| [上金所](https://www.sge.com.cn) | [dsh-invest-provider-sge](./integrations/dsh-invest-provider-sge) | 免费 | 黄金 / 白银现货日线(金 元/克、银 元/千克) |
 
 ### 🏛 宏观
 
@@ -222,6 +398,10 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 | [欧洲央行](https://data.ecb.europa.eu) | [dsh-invest-provider-ecb](./integrations/dsh-invest-provider-ecb) | 免费 | 欧元区收益率曲线、关键利率与 HICP 同比;欧元外汇参考汇率 |
 | [国际清算银行](https://stats.bis.org) | [dsh-invest-provider-bis](./integrations/dsh-invest-provider-bis) | 免费 | 政策利率、信贷缺口、房价与实际有效汇率 |
 | [Forex Factory](https://www.forexfactory.com/calendar) | [dsh-invest-provider-forex-factory](./integrations/dsh-invest-provider-forex-factory) | 免费 | 本周财经日历:影响级别、预期与前值 |
+| [中央结算公司(中债)](https://www.chinabond.com.cn) | [dsh-invest-provider-chinabond](./integrations/dsh-invest-provider-chinabond) | 免费 | 国债、商业银行 AAA、中短期票据 AAA 的 3 月–30 年到期收益率曲线 |
+| [中国货币网](https://www.chinamoney.com.cn) | [dsh-invest-provider-chinamoney](./integrations/dsh-invest-provider-chinamoney) | 免费 | 回购定盘利率 FR / FDR、人民币汇率中间价(25 个币种)、Shibor |
+| [人民银行](http://www.pbc.gov.cn) | [dsh-invest-provider-pbc](./integrations/dsh-invest-provider-pbc) | 免费 | 社会融资规模增量与 M2 / M1 / M0 余额及同比 |
+| [国家统计局](https://www.stats.gov.cn) | [dsh-invest-provider-nbs](./integrations/dsh-invest-provider-nbs) | 免费 | 制造业 / 非制造业 / 综合 PMI、CPI、PPI 最新一期 |
 
 ### 🔮 预测市场
 
@@ -413,28 +593,91 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
        alt="分层图：DSH 宿主提供右侧栏与 invest_action；dsh-invest 核心分 host 半与 client 半；三个子插件通过 ctx.invest 服务面接入">
 </p>
 
-核心只做两件事：**数据基础架构**（host 半：路由、行情、存储、订单门、执行器）与**窗口管理器**（client 半：窗口、图表、工作台）。
-其余能力都是插件挂到注册面上的：
+一句话：**一个微内核 + 一族平级插件**。核心只做三件事 —— **数据基础架构**（host 半：路由、行情、
+缓存、行情湖、标的目录）、**工作台外壳与窗口管理器**（client 半），以及**交易的宿主实现**
+（账本、风控、审批、对账、执行编排；真实下单仍在 provider 的执行器里）。
+首页、行情、自选、资产、Pine、指标库、执行会话页签与每个数据源都是独立插件。
+
+### 三段生命周期：发现 → 研究 → 交易
+
+| 阶段 | 它回答什么 | 工作台里的落点 |
+|---|---|---|
+| 发现 | 今天有什么值得看 | 首页的发现卡片与热榜、行情的分类页 |
+| 研究 | 它为什么动、值不值得跟 | 标的详情、图表、指标、自选与动态分组 |
+| 交易 | 用什么规则、在哪个账户、谁批准 | 策略、回测、执行会话、风控与审批、资产 |
+
+回测、模拟盘、实盘**不是阶段**，是交易环节的三种执行方式。把「回测」画成横切活动会暗示
+「回测过了，模拟盘就差不多」—— 而这正是最不该给用户的确定感。
+
+### 一套策略 × 三种执行器
+
+```
+策略 Strategy   纯函数：截至 T 的数据 + 当前账本 → 订单意图[]
+      │
+执行器 Executor  backtest（历史撮合）/ paper（实时行情 + 虚拟账本）/ live（真实交易所）
+      │
+账本 Ledger     成交 → 持仓 → 净值（持仓是派生物）
+```
+
+| 跑法 | 数据 | 撮合与账本 | 额外要处理的事 |
+|---|---|---|---|
+| 回测 | 历史 K 线，固定 as-of | 确定性引擎：手续费 + 滑点 | 防前视、结果可复现 |
+| 模拟盘 | 实时行情 | 虚拟账本，跟着执行会话走 | 行情缺口、时钟 |
+| 实盘 | 实时行情 | 真实交易所回报 | **结果未知**、对账、发单前落盘、审批 |
+
+唯一的判据：**策略代码里找不到「现在是不是在回测」这种分支。** 一旦策略知道自己在哪种执行里，
+三种跑法给出的就会是三个不同的东西。
+
+### 数据面：一份 manifest，按切面注册
+
+每个数据源把自己会的东西声明成一份 venue manifest；账户、执行器、湖驱动与推送连接
+不是独立注册表，而是这份 manifest 的 `execution.adapter`、`execution`、`lake`、`stream` 切面。
+其余能力挂在这些注册面上：
 
 | 注册面 | 挂什么 | 现成示例 |
 |---|---|---|
-| `ctx.invest.provideVenue(s)` | 一份 manifest（catalog / history / snapshot / stream / lake / execution / detail 七个切面）；纯资讯/币种资料源用 detail-only manifest（`markets: []`） | 腾讯 A 股（`dsh-invest-provider-tencent-finance`）、FMP 美股（`dsh-invest-provider-fmp`）、Binance、CCXT、长桥；CoinDesk / The Block / CoinGecko / 东方财富 |
+| `ctx.invest.provideVenue(s)` | 一份 manifest 的切面（catalog / history / snapshot / quote / stream / lake / detail / execution）；纯资讯 / 币种资料源用 detail-only manifest（`markets: []`） | 腾讯 A 股（`dsh-invest-provider-tencent-finance`）、FMP 美股（`dsh-invest-provider-fmp`）、Binance、CCXT、长桥；CoinDesk / The Block / CoinGecko / 东方财富 |
 | `investRiskRules` | 风控规则 | `full-access` / `human-approval` / dsh 插件自定义风控规则 |
 | `investIndicatorEngines` | 指标引擎 | Pine（`dsh-invest-pine`） |
 | `investBacktestEngines` | 回测引擎 | 核心内置的确定性引擎，dsh 插件可注册新的回测引擎 |
 | `investWatchlists` | 自选视图 | 自选主表（`dsh-invest-watchlist`） |
 
-交易所适配器、执行器、湖驱动（以及推送连接）不再是独立注册表：它们分别是 manifest 的 `execution.adapter`、`execution`、`lake`、`stream` 切面，随 venue 一次注册。
+**微内核的判据**：核心里出现某个交易所的协议知识（字段名、签名、频道拼法）就是缺陷。
+一个交易所的全部实现应该落在一个 `integrations/dsh-invest-provider-*` 里。
+
 账户由「执行器 × 交易所」派生：一次交易所连接会同时派生出只读的账户卡与数据源卡。
 密钥由**provider 自己**写入 DSH 官方凭据域（默认 `~/.dsh/.credentials.yaml`，`0600`），核心不保存任何交易所密钥；启动环境 / `.env` 只作默认值。
 
-多市场、多标的、多账户、多策略共用同一批工作区文件上的几组目录：`strategies.json`、`strategies/<slug>/`、`charts/<slug>/`、`watchlist.json`；账户是全机的 `accounts.json`。
-动态分组调用你配置的模型，周期到点就重跑一次。
+### 订阅：应用声明 scene，客户端只订阅 scene
+
+同一个含义往往有多个可用来源（东财、腾讯、新浪都能给你 A 股资讯）。所以**候选来源只出现在
+宿主的 `provideSceneBinding` 里**，客户端只订阅 scene id，不硬编码某个 dataset，也不自己排来源顺序或写回退。
+
+选源发生在宿主读路径，**每次读都可能换候选**；帧上的 `source` 是这次实际供数的 dataset id，
+不是订阅身份。单源 dataset 仍可直订，后端已经包了选源门面的 dataset 也按单源面处理。
+这条规矩让「换源」不需要改 UI，也让一页真的只有一条 WebSocket。
+
+### 信任：实盘比回测多的那一个状态
+
+实盘会出现「可能已经到交易所，但结果不知道」。所以核心把 **`unknown` 当成一等订单状态**，
+而不是异常：运行中反复**对账**，启动时先把本地状态对齐交易所回报；
+**发单前先落盘 intent（append 自己 fsync），落不下去就不发单** —— 否则崩溃后既不知道发过什么，
+也没法对账。再叠上风控规则（`human-approval` 的逐单审批、`full-access` 的自动执行）、
+单笔 / 持仓 / 单日名义额 / 单日亏损 / 白名单硬上限，以及一个拉下就拒绝所有新单的熔断开关。
+这条比「回测过了」重要得多：错误的确定感比明确的「不知道」危险。
+
+### 文件是权威
+
+多市场、多标的、多账户、多策略共用同一批工作区文件上的几组目录：`strategies.json`、
+`strategies/<slug>/`、`charts/<slug>/`、`watchlist.json`；账户是全机的 `accounts.json`。
+落盘一律 tmp → fsync → rename，主文件坏了先回退 `.bak`，而不是覆盖它。
+缓存、日志、截图都是派生文件，删了只是重拉或回到默认。
 
 ## 🗂️ 你的数据在哪
 
-投资数据只落在**普通文件**里：不经过宿主的 storage domain，权威就是磁盘上的这些文件；
-行情缓存也只是可随手删的派生文件。备份、迁移、删除都只是文件操作。
+核心的投资数据只落在**普通文件**里：权威就是磁盘上的这些文件，行情缓存也只是可随手删的派生文件。
+备份、迁移、删除都只是文件操作。（自动化任务的计划与运行记录仍放在宿主的 storage domain 里，
+那是它自己的数据，不属于核心。）
 （窗口布局、图表收藏这类**本机偏好**仍放在浏览器的 `localStorage`：丢了只是回到默认，不会丢数据。）
 
 **跟着项目走的，在工作区的 `.dsh/invest/`：**
@@ -461,12 +704,17 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
       │  ├─ .trash/               ← 删除或覆盖前的旧图（可随手删）
       │  └─ <slug>/chart.json     ← 图文档（旁边是 chart.json.bak）
       ├─ watchlist.json           ← 这个工作区的自选（旁边是 .bak）
+      ├─ watchlist-ai.sqlite      ← 这个工作区的 AI 列取值与运行记录（快照，坏了重建）
+      ├─ indicators.sqlite        ← 指标库（官方源与「我的指标」）
       ├─ detail-chart.sqlite      ← 标的详情页的看盘状态
+      ├─ backtest/                ← 回测：一次一个目录（spec.json、request.json、data/、result.json）
+      ├─ backtest.sqlite          ← 回测运行索引
       ├─ screenshots/             ← 截图（可随手删）
       └─ client.log               ← 客户端诊断（旁边是 client.log.1）
 ```
 
-回测的输入与结果在项目根的 `backtest/<name>/`（`spec.json`、`data/`、`result.json`），不在 `.dsh/invest/` 里。
+回测的输入与结果在 `.dsh/invest/backtest/<name>/`（`spec.json`、`data/`、`result.json`），
+和它同一个工作区，跟着项目走。
 
 **一次 Executor Session 的状态跟着 Executor Session 走。** 事件、检查点、标题与会话脚本都在
 `executor-sessions/<id>/session.sqlite`；订单状态、风控与审批也都是这个库里的事件。
@@ -481,7 +729,7 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 ├─ sessions/                      ← 会话记录
 ├─ profiles/                      ← 已装的 profile
 ├─ skills/                        ← 全局技能
-├─ storages/                      ← 宿主的 storage domain（本插件不用）
+├─ storages/                      ← 宿主的 storage domain（核心不用；自动化任务的计划与运行记录用）
 ├─ cache/                         ← 宿主缓存
 └─ invest/                        ← ★ 本插件的全局数据
    ├─ settings.json               ← 全机设置：数据源 / 回放 / 交易所连接（代理在工作区那份）
@@ -491,6 +739,10 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
    ├─ profile.json                ← 投资画像
    ├─ selection.sqlite            ← 场景选源样本与 pin
    ├─ outbox.sqlite               ← 消息中心
+   ├─ indicators.sqlite           ← 指标库（全局那份）
+   ├─ watchlist-ai.sqlite         ← 全局自选的 AI 列取值与运行记录
+   ├─ home/
+   │  └─ home.sqlite              ← 首页卡片布局（发现页 / 热榜各一面）
    ├─ live/
    │  └─ session.sqlite           ← 全局实盘会话（旁边是 session.lock 与 -wal / -shm）
    ├─ hosts/
@@ -563,7 +815,9 @@ curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
 <details>
 <summary>1. 它和别的看盘软件有什么不一样？</summary>
 它装在 DSH 里，agent 就在同一个界面里：它看见的是你看见的，
-它点的是你能点的，你们改的是同一份工作区文件。
+它点的是你能点的，你们改的是同一份工作区文件。它也不是一个封闭的 App：核心是微内核，
+数据源、交易所、指标引擎、回测引擎、自选视图与页面都是插件 —— 你可以只装 A 股，也可以把
+自己的数据源和界面塞进来。
 </details>
 
 <details>
@@ -594,6 +848,34 @@ provider（Binance / CCXT / 长桥……）自己决定写哪、怎么读；启�
 Binance 由 `dsh-invest-provider-binance` 提供（现货 / 永续 / 执行器 / 交易所适配器），CCXT 多交易所由 `dsh-invest-provider-ccxt`，腾讯 A 股 / 指数由 `dsh-invest-provider-tencent-finance`，长桥港股 / 美股行情与交易由 `dsh-invest-provider-longbridge`。核心是微内核：再加一个市场，就是写一份 manifest 经 `ctx.invest.provideVenue(s)` 注册（执行器 / 适配器 / 湖驱动 / 推送都是它的切面），不改核心。
 </details>
 
+<details>
+<summary>7. 手机上能用吗？</summary>
+能。面板本身是响应式的：窄到 390px 时导航落到底部、分类条横滑、页面整页左右滑，
+详情与设置走页面栈，返回手势和浏览器返回都回到上一页。桌面布局不会被压扁成手机版 ——
+两套都是同一份组件，按容器宽度切换。
+</details>
+
+<details>
+<summary>8. 数据源都要 API Key 吗？</summary>
+多数不要：腾讯、东财、新浪、交易所官方文件、美联储 / 欧洲央行 / 中债这些公开源都是免费的。
+需要 Key 的那几个（理杏仁、TuShare、FMP、Finnhub、长桥、Infoway、Polygon 等）在
+[数据源表](#整合包支持的数据源和交易所)里标了「申请 API KEY」，免费档的限制也写在同一行。
+</details>
+
+<details>
+<summary>9. 能在多台设备之间同步吗？</summary>
+没有内置的云同步：数据就是本地文件，不存在「登录一下全都回来」这条路。要同步就把工作区的
+`.dsh/invest/` 与 home 的 `$DSH_HOME/invest/` 放进你自己的同步盘或备份方案里；
+两个实例同时写同一份文件时，后写者会拿到 `stale-revision`，不会互相覆盖。
+</details>
+
+<details>
+<summary>10. 为什么行情有时标着「旧数据 / 加载失败」？</summary>
+因为上游真的失败了。界面不会拿上一次的值冒充实时：能给的给（标上时间与「旧数据」），
+给不出的写「加载失败」并给重试。所有读取都必须落到「数据」或「可重试的失败说明」，
+不落进永恒的转圈 —— 这是数据面的硬约定。
+</details>
+
 ## 🛠️ 开发
 
 ```bash
@@ -606,6 +888,10 @@ pnpm run dev:register   # 把 packages/dsh-invest 注册进 profile（不是仓�
 pnpm run e2e            # Playwright 端到端
 ```
 
+公开文档在 [`apps/docs`](./apps/docs)（线上 [docs.dsh-invest.com](https://docs.dsh-invest.com)）：
+用户向的图表 / 自选 / 交易 / 数据源，加上从代码生成的 venue、动作、HTTP 路由与配置字段清单。
+命令行在 [`apps/dsh-invest-cli`](./apps/dsh-invest-cli)：`dsh-invest list` 看这台机器现在能做什么。
+
 
 ## 🤝 参与贡献
 
@@ -616,7 +902,9 @@ pnpm run e2e            # Playwright 端到端
 ## 🙏 致谢
 
 - 图表与指标：`@luxalgo/vela`（Apache-2.0）与 `PineTS`（打包在 `dsh-invest-pine` 里）。
+- 自选主表：Glide Data Grid（MIT，构建时打进产物，运行时不走 CDN）。
 - 行情缓存：`hyparquet`。
+- 界面原语：DSH 宿主的按钮、菜单、弹窗、开关与主题令牌。
 
 ## 更新日志
 见 [CHANGELOG.md](./packages/dsh-invest/CHANGELOG.md)。
@@ -643,4 +931,3 @@ pnpm run e2e            # Playwright 端到端
 <p align="center">
   <a href="https://github.com/LinXueyuanStdio/dsh-invest"><strong>⭐ 如果它对你的看盘或交易流程有用，点个 star 是最好的鼓励。</strong></a>
 </p>
-
