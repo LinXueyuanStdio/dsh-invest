@@ -22,7 +22,7 @@
  */
 
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
-import * as XLSX from 'xlsx';
+import * as XLSX from 'dsh-invest-shared';
 import {
   CACHE_TTL_MS,
   COMMODITIES_DATASET,

@@ -13,6 +13,7 @@ export default defineConfig({
     alias: {
       'dsh-invest/identity': new URL('../../packages/dsh-invest/src/identity.ts', import.meta.url).pathname,
       'dsh-invest/testing': new URL('../../packages/dsh-invest/src/testing.ts', import.meta.url).pathname,
+      'dsh-invest-shared': new URL('../../packages/dsh-invest-shared/src/index.ts', import.meta.url).pathname,
     },
   },
   test: {

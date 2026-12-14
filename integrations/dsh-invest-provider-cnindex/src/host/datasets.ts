@@ -15,7 +15,7 @@
  */
 
 import type { DatasetProvider, EgressPort, LocalizedText } from 'dsh-invest';
-import * as XLSX from 'xlsx';
+import * as XLSX from 'dsh-invest-shared';
 import {
   CNI_CONSTITUENTS_DATASET,
   CSI_CONSTITUENTS_DATASET,

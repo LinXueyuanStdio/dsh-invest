@@ -20,6 +20,7 @@
     "types": ["node"],
     "paths": {
       "dsh-invest": ["../../packages/dsh-invest/src/index.ts"],
+      "dsh-invest-shared": ["../../packages/dsh-invest-shared/src/index.ts"],
       "dsh-invest/identity": ["../../packages/dsh-invest/src/identity.ts"],
       "dsh-invest/testing": ["../../packages/dsh-invest/src/testing.ts"]
     }

@@ -2,9 +2,9 @@
 
 ## 0.5.3 - 2026-12-14
 
-- **xlsx 改为打进 `lib/index.js`**：SheetJS 0.20.3 从运行期依赖移到 devDependencies，
-  发布清单里不再有 URL 子依赖 —— pnpm 11 默认会拒绝它（`ERR_PNPM_EXOTIC_SUBDEP`），
-  导致本包随 workbench 从 registry 安装时失败。
+- **xlsx 改由共享包提供**：SheetJS 0.20.3 移到 devDependencies，运行期改为依赖
+  `dsh-invest-shared`（其中已编译进解析器）；发布清单里不再有 pnpm 11 会拒绝的
+  URL 子依赖（`ERR_PNPM_EXOTIC_SUBDEP`）。
 
 - **新增 `pbc:money-supply`**：最新一期 M2 / M1 / M0 余额（万亿元）与同比。2026 年的
   「统计数据」年份页没有货币供应量栏目，所以走「新闻发布」→《金融统计数据报告》正文，

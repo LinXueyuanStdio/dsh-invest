@@ -7,7 +7,7 @@
  */
 
 import type { CatalogFacet, EgressPort, MarketKey, SymbolRow } from 'dsh-invest';
-import XLSX from 'xlsx';
+import * as XLSX from 'dsh-invest-shared';
 import { LIST_URL, USER_AGENT } from '../shared/descriptor.ts';
 import { JpxError, classifyJpxError } from './errors.ts';
 import { catalogRowsOf } from './parse.ts';

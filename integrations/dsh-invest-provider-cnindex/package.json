@@ -76,5 +76,8 @@
     "vitest": "^4.1.12",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "dependencies": {
+    "dsh-invest-shared": "workspace:^"
+  }
 }

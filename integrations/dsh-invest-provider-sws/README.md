@@ -21,8 +21,8 @@ dataset:  sws:industry-history    每只股票每次行业调整一行（代码 
 https://www.swsresearch.com/swindex/pdf/SwClass2021/StockClassifyUse_stock.xls
 ```
 
-- **BIFF `.xls`**（约 1.1 MB），不是 OOXML；用 SheetJS `xlsx`（0.20.3）在 host 半解析，
-  解析器构建时打进 `lib/index.js`。
+- **BIFF `.xls`**（约 1.1 MB），不是 OOXML；用 SheetJS `xlsx`（0.20.3，由
+  `dsh-invest-shared` 提供）在 host 半解析。
 - 表头四列：`股票代码` / `计入日期` / `行业代码` / `更新日期`。
 - `计入日期` 是 **Excel 序列号**（实测全是数字），解析时换算成 `YYYY-MM-DD`。
 - 站点对**没有 UA 的请求回 508**（本机 curl 默认 UA 实测如此）；本包固定带

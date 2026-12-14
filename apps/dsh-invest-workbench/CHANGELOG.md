@@ -6,8 +6,9 @@
   安装；首页关注 / 推荐两个 tab 需要单独装它才会出现。
 - 插件详情页补上风险提示与免责声明，与仓库 README 的口径一致：真实数据与真实账户交易、
   AI 生成内容仅作参考、不构成投资建议。
-- **5 个数据源把 xlsx 打进产物**：cnindex / worldbank / sws / pbc / jpx 不再在发布
-  清单里声明 SheetJS 的 URL 依赖，pnpm 11 安装组合包不会再报 `ERR_PNPM_EXOTIC_SUBDEP`。
+- **5 个数据源改用共享解析器**：cnindex / worldbank / sws / pbc / jpx 不再在发布
+  清单里声明 SheetJS 的 URL 依赖，改依赖新增的 `dsh-invest-shared`，pnpm 11 安装
+  组合包不会再报 `ERR_PNPM_EXOTIC_SUBDEP`。
 
 ## 0.5.0 - 2026-12-08
 

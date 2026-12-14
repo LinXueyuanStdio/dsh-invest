@@ -74,6 +74,8 @@ packages/dsh-invest/       ★ 核心包(微内核;npm 包名仍是 dsh-invest)
   ├─ tsconfig*.json vitest.config.ts package.json
   └─ README*.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md   ← 这些随包发布
 packages/dsh-invest-pine/       引擎子插件(AGPL,独立版本节奏)
+packages/dsh-invest-shared/     SheetJS xlsx 编译产物(普通库,不是插件;5 个用 xlsx
+                                的 provider 的运行期依赖,避免各打一份)
 packages/dsh-invest-indicator/  指标选择器与指标库(原生指标 / 官方源 / 第三方 Pine 源)
 packages/dsh-invest-watchlist/  自选视图子插件
 packages/dsh-invest-home/       首页子插件(头像/搜索/消息 + 可注入 tablist;卡片可声明 scene,

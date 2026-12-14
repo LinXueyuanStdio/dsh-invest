@@ -15,7 +15,7 @@ const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url
  * 上游标记：每个数据面至少一个，写域名 + 关键路径 + 上游字段名。
  * 少一个面时构建会成功、装上会静默少数据 —— 这是唯一能发现它的闸。
  */
-const MARKERS = ['thedocs.worldbank.org', 'CMO-Historical-Data-Monthly.xlsx', 'xlsx'];
+const MARKERS = ['thedocs.worldbank.org', 'CMO-Historical-Data-Monthly.xlsx', 'xlsx', 'dsh-invest-shared'];
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
@@ -31,7 +31,7 @@ await build({
   sourcemap: true,
   // schemastery 也在外部：它是 Config 的运行时依赖，打进来会得到与宿主不同版本的一份。
   // `dsh-invest/identity` 是唯一允许的运行期值导入（marketKey 等纯函数）。
-  external: ['dsh-invest', 'dsh-invest/identity', '@deepseek-ai/*'],
+  external: ['dsh-invest', 'dsh-invest/identity', '@deepseek-ai/*', 'dsh-invest-shared'],
   charset: 'utf8',
 });
 
@@ -68,5 +68,5 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   const size = `${Math.round(Buffer.byteLength(indexJs) / 1024)}KB`;
-  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;xlsx 已打进产物,运行期只依赖宿主的注册面。`);
+  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;解析器由 dsh-invest-shared 提供,运行期只依赖宿主的注册面 + 共享包。`);
 }

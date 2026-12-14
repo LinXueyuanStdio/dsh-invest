@@ -10,7 +10,7 @@
  */
 
 // 默认导入：xlsx 是 CJS，Node 的 ESM 命名空间只探测到 read/utils（没有 SSF）。
-import XLSX from 'xlsx';
+import * as XLSX from 'dsh-invest-shared';
 import { INDUSTRY_CODE_LENGTH, levelCodes, type IndustryHistoryRow } from '../shared/datasets.ts';
 
 /** 数据面错误码（核心按 `code` 折成客户端错误码）。 */

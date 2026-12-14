@@ -18,8 +18,8 @@
 
 - 中证：BIFF8 `.xls`；`cons` 与 `closeweight` 是两份文件，按成分代码合并权重。
 - 国证：OOXML `.xlsx`（文件后缀是 `.xls`，内容按 ZIP 头判断）。
-- 两者都用 SheetJS `xlsx`（0.20.3）在 host 半解析；解析器构建时打进本包
-  `lib/index.js`，不泄漏到其它包。
+- 两者都用 SheetJS `xlsx`（0.20.3，由 `dsh-invest-shared` 提供）在 host 半解析；
+  本包不打包解析器。
 
 ## 失败语义
 

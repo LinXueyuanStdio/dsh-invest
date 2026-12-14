@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-pbc/host/parse
  */
 
-import * as XLSX from 'xlsx';
+import * as XLSX from 'dsh-invest-shared';
 import type { MoneySupplyPayload, SocialFinancingRow } from '../shared/datasets.ts';
 
 /** 数据面错误码（核心按 `code` 折成客户端错误码）。 */

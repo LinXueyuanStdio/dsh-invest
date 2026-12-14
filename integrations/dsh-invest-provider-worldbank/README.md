@@ -119,5 +119,5 @@ dsh-invest 按组/品种/月份筛选，未改动数值」。本包只做筛选�
 ## 与核心的许可边界
 
 核心 `dsh-invest` 是 MIT，本包也是 MIT。`dsh-invest` 只作为 `peerDependencies` 引用，
-不随本包分发。唯一第三方代码是 SheetJS（`xlsx` 0.20.3，Apache-2.0），构建时打进
-`lib/index.js`，不在发布清单的 `dependencies` 里；见 `THIRD-PARTY-NOTICES.md`。
+不随本包分发。唯一运行期依赖是 `dsh-invest-shared`（内含编译后的 SheetJS 0.20.3，
+Apache-2.0）；本包不打包解析器，见 `THIRD-PARTY-NOTICES.md`。
