@@ -3,11 +3,10 @@
  *
  * 与 viben 的差别在于**交换仍在站点完成**:站点持有 client secret,本机只拿
  * `code` + `state` 调一次站点的回调接口,然后从响应里收会话。所以前提是 OAuth
- * 提供方允许 `http://127.0.0.1:<port>/oauth` 作为 redirect_uri;不允许时页面会
- * 停在提供方,流程超时并给可读错误。
- *
- * 当前部署没有开启 OAuth 提供商;这段代码是给 `github/discord/oidc/linuxdo`
- * 开关打开后的部署用的。
+ * 提供方允许 `http://127.0.0.1:<port>/oauth` 作为 redirect_uri。端口由系统分配
+ * (`listen(0)`),每次登录都不同,不能在 OAuth App 里登记带端口的回调;GitHub
+ * 需要额外登记 `http://127.0.0.1/oauth`(不带端口),它的 loopback 规则据此放行
+ * 任意端口。只登记站点回调时,授权页会拒绝这个随机端口。
  *
  * @module dsh-invest-ai/host/oauth
  */
@@ -277,4 +276,3 @@ export function createOAuthFlow(options: {
     },
   };
 }
-

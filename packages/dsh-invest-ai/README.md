@@ -20,7 +20,7 @@
 - **注册**：只在站点网页完成。未登录页与登录弹窗都只给「在网页注册」；agent 的 `me.token_plan.register` 也只打开站点注册页，不创建账号。
 - **两步验证**：登录返回挑战后，页面会要求验证码；agent 用 `me.token_plan.login_2fa` 完成。
 - **Turnstile**：站点 `turnstile_check` 为 true 时，登录接口要 `?turnstile=`。插件不在本地 origin 渲染 challenge，改为打开站点 `/turnstile.html`，token 回跳本机 loopback 后立刻登录；弹窗显示「等待浏览器完成人机验证」与「打开验证页」。
-- **OAuth**：站点 `/api/status` 打开 `github / discord / oidc / linuxdo` 时，页面出现「在浏览器登录」。本机起一个临时 loopback 回调，把 `code + state` 交给站点自己的 `/api/oauth/:provider` 完成交换。前提是 OAuth 提供方允许 `http://127.0.0.1:<port>/oauth` 作为 redirect_uri；不允许时流程会超时并给可读错误。当前部署没有开启 OAuth 提供商，所以这个入口默认不出现。
+- **OAuth**：站点 `/api/status` 打开 `github / discord / oidc / linuxdo` 时，页面出现「在浏览器登录」。本机起一个临时 loopback 回调（端口由系统分配，每次登录都不同），把 `code + state` 交给站点自己的 `/api/oauth/:provider` 完成交换。GitHub 的 OAuth App 除站点回调外还要登记 `http://127.0.0.1/oauth`（不带端口），它的 loopback 规则据此放行任意端口；只登记站点回调时 GitHub 会报 `redirect_uri is not associated with this application`。
 - 站点开启 `password_login_encryption_enabled` 时，Node 无法生成带 `password-v2` OAEP label 的信封；首版会明确报错，不支持这种部署。
 
 ## 模型
