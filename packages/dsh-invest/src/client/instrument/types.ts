@@ -471,6 +471,8 @@ export interface VenueInfoPort {
 export interface CatalogSymbolInfo {
   readonly assetClass?: AssetClass;
   readonly market?: string;
+  /** 目录里的展示名；调用方拿它显示标的名称，没有时继续用代码。 */
+  readonly name?: string;
 }
 
 /** 读取 per-symbol 类别；失败返回 undefined。 */

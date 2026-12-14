@@ -19,15 +19,15 @@ import {
   type SeriesSpec,
 } from '@luxalgo/vela/plugin';
 import {
-  ChevronDown,
-  ChevronRight,
   Eye,
   EyeOff,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   X,
   createElement as lucideElement,
 } from 'lucide';
+import { createDialog, type Dialog } from '@luxalgo/vela-ui/dialog';
 import { instrumentOfVelaSymbol } from './vela-symbol.ts';
 import { hostVenueIsPrediction } from './host-provider.ts';
 import { instrumentRefKey, instrumentSymbolOf, velaSymbolOf } from '../../shared/invest/identity.ts';
@@ -45,6 +45,8 @@ export interface OverlayCandidate {
   readonly market?: string;
   readonly sourceAssetClass?: string;
   readonly ticker: string;
+  /** 目录里的展示名；有它时行标题显示名称而不只是代码。 */
+  readonly name?: string;
   readonly eventId?: string;
 }
 
@@ -98,11 +100,15 @@ export interface CandleOverlayPanelContext {
 export interface CandleOverlayPanelOptions {
   readonly context: CandleOverlayPanelContext;
   readonly body: HTMLElement;
+  /** 弹窗/浮层的宿主；缺省 document.body（测试可直接用 body）。 */
+  readonly host?: HTMLElement;
   readonly locale: () => 'zh' | 'en';
   /** 打开标的搜索；返回 false 表示这个部署没有可用的搜索入口。 */
   readonly openPicker: (request: CandleOverlayPickRequest) => boolean;
   /** 补登记某个 venue 的图表 provider（叠加别的源的票时用）。 */
   readonly ensureProvider?: (venue: string) => void;
+  /** 解析叠加标的的目录展示名；没有目录或查不到时返回 undefined。 */
+  readonly resolveName?: (parts: OverlayInstrument) => Promise<string | undefined>;
 }
 
 export interface CandleOverlayPanelHandle {
@@ -513,6 +519,10 @@ export function overlayStatsOf(
 const overlayStats = new Map<string, CandleOverlayStats>();
 const overlayStatsListeners = new Set<(id: string) => void>();
 
+/** 目录展示名缓存：键同 {@link overlayInstrumentKey}，空串表示查过但没有。 */
+const overlayNameCache = new Map<string, string>();
+const overlayNamePending = new Set<string>();
+
 /** 读一条叠加的最新读数。 */
 export function candleOverlayStatsOf(id: string): CandleOverlayStats | undefined {
   return overlayStats.get(id);
@@ -591,6 +601,8 @@ function createCandleOverlay(): NativeIndicator {
   /** 结构身份是这里的主人；Vela 串只在取数/订阅那道边界上生成。 */
   let instrument: OverlayInstrument = { venue: '', ticker: '' };
   let config = readCandleOverlayConfig({});
+  /** 目录里的显示名（不是用户改的 `label`）；只用来给序列/面板一个更好的标题。 */
+  let displayName = '';
   let symbol = '';
   let suspended = false;
   let overlayBars: OHLCV[] = [];
@@ -631,6 +643,7 @@ function createCandleOverlay(): NativeIndicator {
     instrument = { venue, ticker, ...(market === '' ? {} : { market }) };
     symbol = venue === '' || ticker === '' ? '' : velaSymbolOf({ venue, ticker });
     config = readCandleOverlayConfig(inputs);
+    displayName = typeof inputs['name'] === 'string' ? inputs['name'].trim() : '';
   };
 
   /**
@@ -728,7 +741,7 @@ function createCandleOverlay(): NativeIndicator {
         ? emptyBar(bar.time)
         : { time: bar.time, open: source.open, high: source.high, low: source.low, close: source.close };
     });
-    const label = config.label === '' ? instrument.ticker : config.label;
+    const label = config.label !== '' ? config.label : (displayName !== '' ? displayName : instrument.ticker);
     const id = overlaySeriesId(instrument);
     const baseColor = overlayColorOf(instrument, config.color);
     const candleColors = overlayCandleColors(instrument, { color: config.color, opacity: config.opacity });
@@ -940,6 +953,15 @@ export const candleOverlayDescriptor: NativeIndicatorDescriptor = {
       when: [{ key: 'venue', equals: '' }, { key: 'ticker', equals: '' }],
     },
     {
+      // 目录名字也落到 inputs：刷新后不必再查目录，行标题也不会退回代码。
+      key: 'name',
+      title: 'Catalog name',
+      type: 'string',
+      defval: '',
+      group: 'Settings',
+      when: [{ key: 'venue', equals: '' }, { key: 'ticker', equals: '' }],
+    },
+    {
       key: 'label',
       title: 'Display name',
       type: 'string',
@@ -999,7 +1021,7 @@ export const candleOverlayDescriptor: NativeIndicatorDescriptor = {
       group: 'Appearance',
     },
   ],
-  defaultInputs: () => ({ venue: '', ticker: '', market: '', ...CANDLE_OVERLAY_DEFAULTS }),
+  defaultInputs: () => ({ venue: '', ticker: '', market: '', name: '', ...CANDLE_OVERLAY_DEFAULTS }),
   create: createCandleOverlay,
 };
 
@@ -1009,6 +1031,8 @@ interface OverlayRow {
   readonly venue: string;
   readonly ticker: string;
   readonly market?: string;
+  /** 目录展示名（inputs 里持久化的，或解析后缓存的）。 */
+  readonly name?: string;
 }
 
 /** 一个元素。 */
@@ -1051,6 +1075,16 @@ function rowColor(row: OverlayRow): string {
 /** 一条叠加的当前配置。 */
 function rowConfig(row: OverlayRow): CandleOverlayConfig {
   return readCandleOverlayConfig(row.handle.inputValues());
+}
+
+/** 行标题：用户改的名字 > 目录名 > 代码。 */
+function rowDisplayName(row: OverlayRow): string {
+  const label = rowConfig(row).label;
+  if (label !== '') return label;
+  if (row.name !== undefined) return row.name;
+  const cached = overlayNameCache.get(overlayInstrumentKey(row));
+  if (cached !== undefined && cached !== '') return cached;
+  return row.ticker;
 }
 
 /** 涨跌方向（面板配色只用这三档）。 */
@@ -1123,12 +1157,34 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
   const context = options.context;
   let boundChart: CandleOverlayChart | undefined;
   let destroyed = false;
-  let expandedId: string | undefined;
   const unbinds: Array<() => void> = [];
   const rowRefs = new Map<string, OverlayRowRefs>();
   /** 光标所在 bar 的叠加值：序列 id → 值。 */
   const hovered = new Map<string, number>();
   let paintFrame: number | undefined;
+  /** 当前打开的外观设置弹窗；同一时间只允许一个。 */
+  let editorDialog: Dialog | undefined;
+  let editorRowId: string | undefined;
+  let editorRefresh: (() => void) | undefined;
+
+  const closeEditor = (): void => {
+    const dialog = editorDialog;
+    editorDialog = undefined;
+    editorRowId = undefined;
+    editorRefresh = undefined;
+    if (dialog === undefined) return;
+    try {
+      dialog.destroy();
+    } catch {
+      // 弹窗可能已经被宿主拆掉；关不上也不该影响面板。
+    }
+  };
+
+  /** 改完配置后同时刷新面板行与还开着的弹窗。 */
+  const settle = (): void => {
+    render();
+    editorRefresh?.();
+  };
 
   const chartOf = (): CandleOverlayChart | undefined => boundChart ?? context.chart;
 
@@ -1143,7 +1199,14 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       const ticker = String(values['ticker'] ?? '').trim();
       if (venue === '' || ticker === '') continue;
       const market = String(values['market'] ?? '').trim();
-      out.push({ handle, venue, ticker, ...(market === '' ? {} : { market }) });
+      const name = String(values['name'] ?? '').trim();
+      out.push({
+        handle,
+        venue,
+        ticker,
+        ...(market === '' ? {} : { market }),
+        ...(name === '' ? {} : { name }),
+      });
     }
     return out;
   };
@@ -1231,10 +1294,10 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
   const applyInput = (row: OverlayRow, key: string, value: string | number | boolean): void => {
     if (typeof row.handle.setInput === 'function') {
       row.handle.setInput(key, value);
-      render();
+      settle();
       return;
     }
-    if (applyInputs(row, { [key]: value })) render();
+    if (applyInputs(row, { [key]: value })) settle();
   };
 
   const addOverlay = (candidate: OverlayCandidate): void => {
@@ -1267,6 +1330,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
         venue: candidate.venue,
         ticker: candidate.ticker,
         ...(market === undefined || market === '' ? {} : { market }),
+        ...(candidate.name === undefined || candidate.name.trim() === '' ? {} : { name: candidate.name.trim() }),
         // 新建时把颜色定下来：之后用户在面板里改色就是显式值，不再受色板哈希影响。
         color: overlayColorOf(candidate),
       },
@@ -1280,6 +1344,12 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       fail(text('当前标的是概率价格，不能叠加 K 线。', 'This symbol is a probability price, not a candle series.'));
       return;
     }
+    /*
+     * 从设置弹窗里换标的时先收起弹窗：两层焦点陷阱叠在一起，搜索框刚聚焦就会被
+     * 下层拉回去。选完/取消失败后再按同一行把设置弹窗打开。
+     */
+    const reopenId = row?.handle.id;
+    if (reopenId !== undefined) closeEditor();
     const opened = options.openPicker({
       accept(candidate) {
         if (!isPriceCandleCandidate(candidate)) return false;
@@ -1300,12 +1370,26 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
           venue: candidate.venue,
           ticker: candidate.ticker,
           market: market === undefined ? '' : market,
+          name: candidate.name?.trim() ?? '',
+          // 换标的后旧名字不再适用；有目录名就用新的，没有就退回代码。
+          label: '',
         })) {
           show(text('已更换标的。', 'Overlay symbol changed.'));
+          settle();
+          if (reopenId !== undefined) {
+            const updated = rows().find((each) => each.handle.id === reopenId);
+            if (updated !== undefined) openEditor(updated);
+          }
         }
       },
     });
-    if (!opened) fail(text('标的选择不可用。', 'Symbol search is unavailable.'));
+    if (!opened) {
+      fail(text('标的选择不可用。', 'Symbol search is unavailable.'));
+      if (reopenId !== undefined) {
+        const current = rows().find((each) => each.handle.id === reopenId);
+        if (current !== undefined) openEditor(current);
+      }
+    }
   };
 
   const rowAction = (node: unknown, label: string, onClick: () => void): HTMLButtonElement => {
@@ -1432,16 +1516,16 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     return wrap;
   };
 
-  /** 展开后的外观编辑器。 */
-  const editor = (row: OverlayRow): HTMLElement => {
+  /** 弹窗里的外观表单。 */
+  const editorFields = (row: OverlayRow): HTMLElement => {
     const config = rowConfig(row);
-    const box = element('div', 'dsh-invest-ext-overlay-editor');
+    const box = element('div', 'dsh-invest-ext-overlay-fields');
     box.dataset['testid'] = 'candle-overlay-editor';
 
     const name = element('input', 'dsh-invest-ext-input dsh-invest-ext-overlay-name');
     name.type = 'text';
     name.value = config.label;
-    name.placeholder = row.ticker;
+    name.placeholder = row.name ?? row.ticker;
     name.maxLength = 24;
     name.dataset['testid'] = 'candle-overlay-label';
     name.setAttribute('aria-label', text('显示名称', 'Display name'));
@@ -1513,23 +1597,6 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     axis.setAttribute('aria-pressed', String(config.axisLabel));
     axis.addEventListener('click', () => { applyInput(row, 'axisLabel', !config.axisLabel); });
 
-    const replace = element('button', 'dsh-invest-ext-button dsh-invest-ext-overlay-button');
-    replace.type = 'button';
-    replace.dataset['testid'] = 'candle-overlay-replace';
-    replace.append(lucideIcon(Search), element('span', undefined, text('更换标的', 'Replace')));
-    replace.addEventListener('click', () => { openPicker(row); });
-
-    const reset = element('button', 'dsh-invest-ext-button dsh-invest-ext-overlay-button');
-    reset.type = 'button';
-    reset.dataset['testid'] = 'candle-overlay-reset';
-    reset.append(lucideIcon(RotateCcw), element('span', undefined, text('恢复默认外观', 'Reset appearance')));
-    reset.addEventListener('click', () => {
-      if (applyInputs(row, { ...CANDLE_OVERLAY_DEFAULTS })) {
-        show(text('已恢复默认外观。', 'Appearance reset.'));
-        render();
-      }
-    });
-
     const fields = [
       field(text('名称', 'Name'), name),
       field(text('颜色', 'Color'), palette),
@@ -1542,11 +1609,113 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       field(text('轴标签', 'Axis label'), axis),
     );
     box.append(...fields);
-    const actions = element('div', 'dsh-invest-ext-button-row dsh-invest-ext-overlay-editor-actions');
-    actions.append(replace, reset);
-    box.append(actions);
     return box;
   };
+
+  const dialogTitle = (row: OverlayRow): string =>
+    text(`叠加设置 · ${rowDisplayName(row)}`, `Overlay settings · ${rowDisplayName(row)}`);
+
+  /** 打开一行的外观设置弹窗；同一时间只留一个。 */
+  const openEditor = (row: OverlayRow): void => {
+    closeEditor();
+    const id = row.handle.id;
+    editorRowId = id;
+    let dialog: Dialog;
+
+    const liveRow = (): OverlayRow | undefined => rows().find((each) => each.handle.id === id);
+    const refresh = (): void => {
+      if (editorDialog !== dialog || editorRowId !== id) return;
+      const live = liveRow();
+      if (live === undefined) {
+        closeEditor();
+        return;
+      }
+      const scroll = dialog.body.scrollTop;
+      dialog.body.replaceChildren(editorFields(live));
+      dialog.titleEl.textContent = dialogTitle(live);
+      dialog.body.scrollTop = scroll;
+    };
+
+    const footerButton = (label: string, icon: unknown, testid: string, onClick: () => void): HTMLButtonElement => {
+      const button = element('button', 'dsh-invest-ext-button dsh-invest-ext-overlay-button');
+      button.type = 'button';
+      button.dataset['testid'] = testid;
+      button.append(lucideIcon(icon), element('span', undefined, label));
+      button.addEventListener('click', onClick);
+      return button;
+    };
+
+    dialog = createDialog({
+      host: options.host ?? document.body,
+      title: dialogTitle(row),
+      variant: 'form',
+      className: 'dsh-invest-overlay-dialog',
+      closeOnBackdrop: true,
+      content: (content) => { content.append(editorFields(row)); },
+      footer: (footerEl) => {
+        const live = (): OverlayRow | undefined => liveRow();
+        footerEl.append(
+          footerButton(text('更换标的', 'Replace'), Search, 'candle-overlay-replace', () => {
+            const current = live();
+            if (current !== undefined) openPicker(current);
+          }),
+          footerButton(text('恢复默认外观', 'Reset appearance'), RotateCcw, 'candle-overlay-reset', () => {
+            const current = live();
+            if (current === undefined) return;
+            if (applyInputs(current, { ...CANDLE_OVERLAY_DEFAULTS })) {
+              show(text('已恢复默认外观。', 'Appearance reset.'));
+              settle();
+            }
+          }),
+          (() => {
+            const done = element('button', 'dsh-invest-ext-button dsh-invest-ext-button-primary');
+            done.type = 'button';
+            done.dataset['testid'] = 'candle-overlay-done';
+            done.textContent = text('完成', 'Done');
+            done.addEventListener('click', () => { dialog.hide(); });
+            return done;
+          })(),
+        );
+      },
+      onOpenChange: (open) => {
+        if (open) return;
+        setTimeout(() => {
+          if (editorDialog === dialog) closeEditor();
+        }, 0);
+      },
+    });
+    editorDialog = dialog;
+    editorRefresh = refresh;
+    dialog.show();
+  };
+
+  /** 旧文档/种子只有代码：一次目录查询补上展示名，查不到就继续用代码。 */
+  function ensureNames(): void {
+    const resolve = options.resolveName;
+    if (resolve === undefined) return;
+    for (const row of rows()) {
+      if (row.name !== undefined) continue;
+      const key = overlayInstrumentKey(row);
+      if (key === '' || overlayNameCache.has(key) || overlayNamePending.has(key)) continue;
+      overlayNamePending.add(key);
+      void resolve({
+        venue: row.venue,
+        ticker: row.ticker,
+        ...(row.market === undefined ? {} : { market: row.market }),
+      }).then(
+        (name) => {
+          overlayNamePending.delete(key);
+          const trimmed = name?.trim() ?? '';
+          overlayNameCache.set(key, trimmed);
+          if (trimmed !== '' && !destroyed) settle();
+        },
+        () => {
+          overlayNamePending.delete(key);
+          overlayNameCache.set(key, '');
+        },
+      );
+    }
+  }
 
   /** 面板内容。 */
   function render(): void {
@@ -1564,12 +1733,9 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     footer.textContent = current.length === 0
       ? ''
       : text(
-        `最多 ${String(MAX_CANDLE_OVERLAYS)} 条 · 点一行调整外观与标的`,
-        `Up to ${String(MAX_CANDLE_OVERLAYS)} · open a row to edit its look`,
+        `最多 ${String(MAX_CANDLE_OVERLAYS)} 条 · 点一行打开设置`,
+        `Up to ${String(MAX_CANDLE_OVERLAYS)} · open a row to edit its settings`,
       );
-    if (expandedId !== undefined && !current.some((row) => row.handle.id === expandedId)) {
-      expandedId = undefined;
-    }
     if (current.length === 0) {
       const empty = element('div', 'dsh-invest-ext-empty dsh-invest-ext-overlay-empty');
       empty.append(
@@ -1583,19 +1749,18 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       return;
     }
     for (const row of current) {
-      const expanded = expandedId === row.handle.id;
-      const config = rowConfig(row);
-      const title = config.label === '' ? row.ticker : config.label;
+      const title = rowDisplayName(row);
+      const caption = title === row.ticker
+        ? row.venue
+        : [row.ticker, row.venue].filter((part) => part !== '').join(' · ');
       const line = element('div', 'dsh-invest-ext-list-row dsh-invest-ext-overlay-row');
       line.dataset['testid'] = 'candle-overlay-row';
       line.dataset['symbol'] = instrumentSymbolOf(row);
-      line.dataset['expanded'] = String(expanded);
       line.dataset['visible'] = String(row.handle.visible);
 
       const main = element('button', 'dsh-invest-ext-overlay-main');
       main.type = 'button';
       main.dataset['testid'] = 'candle-overlay-expand';
-      main.setAttribute('aria-expanded', String(expanded));
       main.setAttribute('aria-label', text(`调整 ${title}`, `Adjust ${title}`));
 
       const swatch = element('span', 'dsh-invest-ext-swatch dsh-invest-ext-overlay-swatch');
@@ -1604,10 +1769,10 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       const titleRow = element('span', 'dsh-invest-ext-overlay-title-row');
       titleRow.append(
         element('span', 'dsh-invest-ext-title', title),
-        lucideIcon(expanded ? ChevronDown : ChevronRight, 11),
+        lucideIcon(SlidersHorizontal, 12),
       );
       ident.append(titleRow);
-      if (row.venue !== '') ident.append(element('span', 'dsh-invest-ext-caption', row.venue));
+      if (caption !== '') ident.append(element('span', 'dsh-invest-ext-caption', caption));
 
       const readings = element('span', 'dsh-invest-ext-overlay-stats');
       const price = element('span', 'dsh-invest-ext-overlay-price');
@@ -1621,10 +1786,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       spark.hidden = true;
 
       main.append(swatch, ident, readings, spark);
-      main.addEventListener('click', () => {
-        expandedId = expanded ? undefined : row.handle.id;
-        render();
-      });
+      main.addEventListener('click', () => { openEditor(row); });
 
       const controls = element('span', 'dsh-invest-ext-row-actions');
       const toggle = rowAction(
@@ -1637,6 +1799,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       );
       toggle.dataset['testid'] = 'candle-overlay-toggle';
       const remove = rowAction(X, text('移除', 'Remove'), () => {
+        if (row.handle.id === editorRowId) closeEditor();
         row.handle.remove();
         render();
       });
@@ -1646,13 +1809,13 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       const meta = element('p', 'dsh-invest-ext-overlay-meta');
       meta.dataset['testid'] = 'candle-overlay-meta';
       line.append(main, controls, meta);
-      if (expanded) line.append(editor(row));
       list.append(line);
 
       const refs: OverlayRowRefs = { row, line, swatch, price, change, meta, spark, sparkKey: '' };
       rowRefs.set(row.handle.id, refs);
       paintRow(refs);
     }
+    ensureNames();
   }
 
   const bind = (chart: CandleOverlayChart | undefined): void => {
@@ -1661,7 +1824,10 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     hovered.clear();
     if (chart?.on !== undefined) {
       for (const event of ['indicator:added', 'indicator:removed', 'indicator:inputs', 'indicator:visibility', 'market:changed']) {
-        unbinds.push(chart.on(event, () => { render(); }));
+        unbinds.push(chart.on(event, () => {
+          if (event === 'market:changed') closeEditor();
+          render();
+        }));
       }
     }
     const renderer = chart?.renderer;
@@ -1682,7 +1848,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
   return {
     onChart(chart) {
       boundChart = (chart as CandleOverlayChart | undefined) ?? undefined;
-      expandedId = undefined;
+      closeEditor();
       bind(chartOf());
       render();
       ensureProviders();
@@ -1693,6 +1859,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     },
     destroy() {
       destroyed = true;
+      closeEditor();
       offStats();
       for (const unbind of unbinds) unbind();
       unbinds.length = 0;

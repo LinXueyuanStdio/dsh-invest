@@ -21,6 +21,7 @@ import {
 } from '@luxalgo/vela/plugin';
 import { reportToHost } from '../diagnostics.ts';
 import { openOutbox } from '../outbox/open.ts';
+import { createCatalogApi } from '../catalog-api.ts';
 import { instrumentRefKey, velaSymbolOf } from '../../shared/invest/identity.ts';
 import {
   Bell,
@@ -1676,6 +1677,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
             }),
         },
         body,
+        host: ctx.host,
         locale: () => bridgeOf()?.locale() ?? 'zh',
         openPicker: (request) => {
           const page = bridgeOf();
@@ -1683,6 +1685,10 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
           return page.openSymbolSearch(request);
         },
         ensureProvider: (venue) => { bridgeOf()?.ensureProvider?.(venue); },
+        resolveName: async (parts) => {
+          const info = await createCatalogApi().symbol(parts.venue, parts.ticker, parts.market);
+          return info?.name;
+        },
       });
       return {
         onChart: (chart) => { panel.onChart(chart); },

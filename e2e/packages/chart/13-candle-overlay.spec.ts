@@ -105,6 +105,9 @@ test.describe('US-15 叠加 K 线', () => {
     await expect(seeded.getByTestId('candle-overlay-change')).toContainText('%');
     await expect(seeded.getByTestId('candle-overlay-meta')).toContainText(/相关|corr/);
     await expect(seeded.locator('[data-testid="candle-overlay-spark"] svg')).toHaveCount(1);
+    // 名称来自目录：标题不再只有代码，代码退到副标题。
+    await expect(seeded.locator('.dsh-invest-ext-title')).not.toHaveText('510300', { timeout: 30_000 });
+    await expect(seeded.locator('.dsh-invest-ext-caption')).toContainText('510300');
     await page.waitForTimeout(500);
     await page.mouse.move(20, 20);
     await page.waitForTimeout(300);
@@ -136,18 +139,20 @@ test.describe('US-15 叠加 K 线', () => {
     const added = overlayRows(page).nth(1);
     await expect(added.getByTestId('candle-overlay-price')).not.toHaveText('—', { timeout: 60_000 });
     await added.getByTestId('candle-overlay-expand').click();
-    const editor = added.getByTestId('candle-overlay-editor');
+    const editor = page.getByTestId('candle-overlay-editor');
     await expect(editor).toBeVisible({ timeout: 15_000 });
     await editor.getByTestId('candle-overlay-label').fill('中证500');
     await editor.getByTestId('candle-overlay-label').press('Enter');
     await editor.locator('[data-testid="candle-overlay-style"][data-value="line"]').click();
     await editor.locator('[data-testid="candle-overlay-color"][data-color="#ec4899"]').click();
     await expect(added).toContainText('中证500');
-    await expect(added.locator('[data-testid="candle-overlay-style"][data-value="line"]')).toHaveAttribute('data-active', 'true');
+    await expect(editor.locator('[data-testid="candle-overlay-style"][data-value="line"]')).toHaveAttribute('data-active', 'true');
     await page.waitForTimeout(2_000);
     await page.screenshot({ path: testInfo.outputPath('03-two-overlays.png'), fullPage: true });
     await editor.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('06-overlay-editor.png'), fullPage: true });
+    await page.getByTestId('candle-overlay-done').click();
+    await expect(editor).toHaveCount(0, { timeout: 15_000 });
 
     // 移除第一条：面板行数回到 1。
     const firstRow = overlayRows(page).first();
@@ -168,13 +173,13 @@ test.describe('US-15 叠加 K 线', () => {
     const restoredRow = overlayRows(page).first();
     await expect(restoredRow).toContainText('中证500');
     await expect(restoredRow.getByTestId('candle-overlay-price')).not.toHaveText('—', { timeout: 60_000 });
-    await restoredRow.getByTestId('candle-overlay-expand').click();
-    await expect(restoredRow.locator('[data-testid="candle-overlay-style"][data-value="line"]'))
-      .toHaveAttribute('data-active', 'true');
-    await page.waitForTimeout(1_000);
     await page.mouse.move(20, 20);
     await page.waitForTimeout(300);
     await page.screenshot({ path: testInfo.outputPath('05-after-reload.png'), fullPage: true });
+    await restoredRow.getByTestId('candle-overlay-expand').click();
+    await expect(page.getByTestId('candle-overlay-editor').locator('[data-testid="candle-overlay-style"][data-value="line"]'))
+      .toHaveAttribute('data-active', 'true');
+    await page.waitForTimeout(1_000);
 
     // 面板的颜色/透明度都走宿主令牌，深色主题下必须仍然可读。
     await page.emulateMedia({ colorScheme: 'dark' });

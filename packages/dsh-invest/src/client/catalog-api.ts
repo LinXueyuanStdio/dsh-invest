@@ -60,9 +60,11 @@ export function createCatalogApi(options: CatalogApiOptions = {}): CatalogPort {
       if (record === undefined) return undefined;
       const assetClass = record['assetClass'];
       const catalogMarket = record['market'];
+      const name = record['name'];
       return {
         ...(isAssetClass(assetClass) ? { assetClass } : {}),
         ...(typeof catalogMarket === 'string' && catalogMarket !== '' ? { market: catalogMarket } : {}),
+        ...(typeof name === 'string' && name.trim() !== '' ? { name: name.trim() } : {}),
       };
     },
   };

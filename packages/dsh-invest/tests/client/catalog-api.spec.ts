@@ -47,4 +47,11 @@ describe('createCatalogApi', () => {
     const api = createCatalogApi({ fetch: async () => response(200, { assetClass: 'stock', market: 'spot' }) });
     await expect(api.symbol('x', 'y')).resolves.toEqual({ market: 'spot' });
   });
+
+  it('带回目录里的展示名，空白名算没有', async () => {
+    await expect(createCatalogApi({ fetch: async () => response(200, { name: ' 沪深300ETF ' }) }).symbol('sse', '510300'))
+      .resolves.toEqual({ name: '沪深300ETF' });
+    await expect(createCatalogApi({ fetch: async () => response(200, { name: '   ' }) }).symbol('sse', '510300'))
+      .resolves.toEqual({});
+  });
 });

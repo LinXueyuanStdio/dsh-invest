@@ -3042,10 +3042,6 @@ const CSS = `
   }
 }
 
-.dsh-invest-ext-overlay-row[data-expanded="true"] {
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
-}
-
 .dsh-invest-ext-overlay-row[data-hover="true"] {
   box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary, #2962ff);
 }
@@ -3226,17 +3222,36 @@ const CSS = `
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-.dsh-invest-ext-overlay-editor {
-  grid-column: 1 / -1;
+.dsh-invest-ext-overlay-fields {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  max-width: 380px;
-  margin-top: 4px;
-  padding: 8px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
+  gap: 10px;
+}
+
+/* 设置弹窗挂在图表宿主上，令牌来自 Vela 主题；表单本身复用面板控件。 */
+.dsh-invest-overlay-dialog .vela-dialog-body {
+  width: 380px;
+  max-width: 100%;
+}
+
+.dsh-invest-overlay-dialog .vela-dialog-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-overlay-dialog .dsh-invest-ext-overlay-field {
+  font-size: 12px;
+}
+
+.dsh-invest-overlay-dialog .dsh-invest-ext-overlay-name {
+  min-height: 32px;
+  font-size: 12px;
+}
+
+.dsh-invest-overlay-dialog .dsh-invest-ext-overlay-button {
+  min-height: 28px;
+  font-size: 11.5px;
 }
 
 .dsh-invest-ext-overlay-field {
@@ -3333,10 +3348,6 @@ const CSS = `
 .dsh-invest-ext-overlay-button {
   min-height: 24px;
   font-size: 10.5px;
-}
-
-.dsh-invest-ext-overlay-editor-actions {
-  gap: 5px;
 }
 
 .dsh-invest-ext-overlay-empty {

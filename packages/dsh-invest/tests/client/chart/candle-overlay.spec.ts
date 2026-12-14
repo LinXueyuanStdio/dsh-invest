@@ -197,10 +197,10 @@ describe('candleOverlayDescriptor', () => {
     expect(candleOverlayDescriptor.multiInstance).toBe(true);
     expect(candleOverlayDescriptor.catalog).toBe(false);
     expect(candleOverlayDescriptor.inputsSchema().map((input) => input.key)).toEqual([
-      'venue', 'ticker', 'market', 'label', 'color', 'style', 'scale', 'opacity', 'lineWidth', 'axisLabel',
+      'venue', 'ticker', 'market', 'name', 'label', 'color', 'style', 'scale', 'opacity', 'lineWidth', 'axisLabel',
     ]);
     expect(candleOverlayDescriptor.defaultInputs()).toEqual({
-      venue: '', ticker: '', market: '', ...CANDLE_OVERLAY_DEFAULTS,
+      venue: '', ticker: '', market: '', name: '', ...CANDLE_OVERLAY_DEFAULTS,
     });
   });
 
@@ -396,12 +396,14 @@ describe('叠加面板', () => {
     readonly venue: string;
     readonly ticker: string;
     readonly market?: string;
+    readonly name?: string;
   }
 
   function makePanel(options: {
     symbol?: string;
     seeded?: readonly OverlaySeed[];
     legacy?: readonly string[];
+    resolveName?: (parts: { venue: string; ticker: string; market?: string }) => Promise<string | undefined>;
   } = {}) {
     const states = new Map<string, Record<string, unknown>>();
     const handles: CandleOverlayIndicatorLike[] = [];
@@ -476,9 +478,11 @@ describe('叠加面板', () => {
         addNativeIndicator,
       },
       body,
+      host: document.body,
       locale: () => 'zh',
       openPicker: (next) => { request = next; return true; },
       ensureProvider: (venue) => { ensured.push(venue); },
+      ...(options.resolveName === undefined ? {} : { resolveName: options.resolveName }),
     });
     return {
       body,
@@ -505,16 +509,19 @@ describe('叠加面板', () => {
     const view = makePanel();
     (view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement).click();
     expect(view.picker()).toBeDefined();
-    view.picker()!.onPick({ venue: 'sse', ticker: '510500' });
+    view.picker()!.onPick({ venue: 'sse', ticker: '510500', name: '中证500ETF' });
     expect(view.addNativeIndicator).toHaveBeenCalledWith(CANDLE_OVERLAY_TYPE, {
       inputs: {
         venue: 'sse',
         ticker: '510500',
+        name: '中证500ETF',
         color: expect.stringMatching(/^#[0-9a-f]{6}$/),
       },
     });
     expect(view.ensured).toContain('sse');
-    expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(1);
+    const added = view.body.querySelector('[data-testid="candle-overlay-row"]');
+    expect(added?.textContent).toContain('中证500ETF');
+    expect(added?.textContent).toContain('510500 · sse');
     (view.body.querySelector('[data-testid="candle-overlay-remove"]') as HTMLButtonElement).click();
     expect(view.removed).toEqual(['h0']);
     expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(0);
@@ -553,6 +560,33 @@ describe('叠加面板', () => {
     expect(view.ensured).toContain('sse');
     expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(1);
     expect(view.body.querySelector('[data-testid="candle-overlay-row"]')?.getAttribute('data-symbol')).toBe('sse:etf:510300');
+    view.panel.destroy();
+  });
+
+  it('标题优先用持久化的目录名称，代码留在副标题', () => {
+    const view = makePanel({
+      seeded: [{ venue: 'sse', ticker: '510300', market: 'etf', name: '沪深300ETF' }],
+    });
+    const row = view.body.querySelector('[data-testid="candle-overlay-row"]')!;
+    expect(row.querySelector('.dsh-invest-ext-title')?.textContent).toBe('沪深300ETF');
+    expect(row.querySelector('.dsh-invest-ext-caption')?.textContent).toBe('510300 · sse');
+    view.panel.destroy();
+  });
+
+  it('没有持久化名称时查一次目录补上', async () => {
+    const asked: string[] = [];
+    const view = makePanel({
+      seeded: [{ venue: 'sse', ticker: '510300', market: 'etf' }],
+      resolveName: async (parts) => {
+        asked.push(`${parts.venue}:${parts.ticker}:${parts.market ?? ''}`);
+        return '沪深300ETF';
+      },
+    });
+    expect(asked).toEqual(['sse:510300:etf']);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const row = view.body.querySelector('[data-testid="candle-overlay-row"]')!;
+    expect(row.querySelector('.dsh-invest-ext-title')?.textContent).toBe('沪深300ETF');
+    expect(row.querySelector('.dsh-invest-ext-caption')?.textContent).toBe('510300 · sse');
     view.panel.destroy();
   });
 
@@ -620,46 +654,47 @@ describe('叠加面板', () => {
     view.panel.destroy();
   });
 
-  it('点行展开外观编辑器并写回 inputs', () => {
+  it('点行打开外观设置弹窗并写回 inputs', () => {
     const view = makePanel({ seeded: [{ venue: 'sse', ticker: '510300', market: 'etf' }] });
-    const edit = (testid: string, selector = ''): HTMLElement | null =>
-      view.body.querySelector(`[data-testid="${testid}"]${selector}`);
-    (edit('candle-overlay-expand') as HTMLButtonElement).click();
-    const editor = edit('candle-overlay-editor');
+    const inDialog = (testid: string, selector = ''): HTMLElement | null =>
+      document.querySelector(`[data-testid="${testid}"]${selector}`);
+    (view.body.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click();
+    const dialog = document.querySelector('.dsh-invest-overlay-dialog');
+    expect(dialog).not.toBeNull();
+    const editor = inDialog('candle-overlay-editor');
     expect(editor).not.toBeNull();
 
     (editor!.querySelector('[data-testid="candle-overlay-color"][data-color="#8b5cf6"]') as HTMLButtonElement).click();
     expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'color', value: '#8b5cf6' });
 
-    (view.body.querySelector('[data-testid="candle-overlay-style"][data-value="line"]') as HTMLButtonElement).click();
+    (inDialog('candle-overlay-style', '[data-value="line"]') as HTMLButtonElement).click();
     expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'style', value: 'line' });
 
-    (view.body.querySelector('[data-testid="candle-overlay-line-width"][data-value="3"]') as HTMLButtonElement).click();
+    (inDialog('candle-overlay-line-width', '[data-value="3"]') as HTMLButtonElement).click();
     expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'lineWidth', value: 3 });
 
-    (view.body.querySelector('[data-testid="candle-overlay-scale"][data-value="base"]') as HTMLButtonElement).click();
+    (inDialog('candle-overlay-scale', '[data-value="base"]') as HTMLButtonElement).click();
     expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'scale', value: 'base' });
 
-    const opacity = view.body.querySelector('[data-testid="candle-overlay-opacity"]') as HTMLInputElement;
+    const opacity = inDialog('candle-overlay-opacity') as HTMLInputElement;
     opacity.value = '50';
     opacity.dispatchEvent(new Event('change'));
     expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'opacity', value: 0.5 });
 
-    const axis = view.body.querySelector('[data-testid="candle-overlay-axis-label"]') as HTMLButtonElement;
+    const axis = inDialog('candle-overlay-axis-label') as HTMLButtonElement;
     expect(axis.getAttribute('aria-pressed')).toBe('true');
     axis.click();
     expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'axisLabel', value: false });
 
-    (view.body.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click();
-    (view.body.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click();
-    const label = view.body.querySelector('[data-testid="candle-overlay-label"]') as HTMLInputElement;
+    const label = inDialog('candle-overlay-label') as HTMLInputElement;
     label.value = '  对比  ';
     label.dispatchEvent(new Event('change'));
     expect(view.setInputCalls).toContainEqual({ id: 'seed0', key: 'label', value: '对比' });
 
-    (view.body.querySelector('[data-testid="candle-overlay-reset"]') as HTMLButtonElement).click();
+    (inDialog('candle-overlay-reset') as HTMLButtonElement).click();
     expect(view.setInputsCalls.at(-1)).toEqual({ id: 'seed0', values: { ...CANDLE_OVERLAY_DEFAULTS } });
     view.panel.destroy();
+    expect(document.querySelector('.dsh-invest-overlay-dialog')).toBeNull();
   });
 
   it('全部显示/隐藏与计数跟着行状态走', () => {
@@ -692,7 +727,9 @@ describe('叠加面板', () => {
     });
     const rows = view.body.querySelectorAll('[data-testid="candle-overlay-row"]');
     (rows[0]!.querySelector('[data-testid="candle-overlay-expand"]') as HTMLButtonElement).click();
-    (view.body.querySelector('[data-testid="candle-overlay-replace"]') as HTMLButtonElement).click();
+    (document.querySelector('[data-testid="candle-overlay-replace"]') as HTMLButtonElement).click();
+    // 先收起设置弹窗，避免和搜索弹窗的焦点陷阱叠在一起。
+    expect(document.querySelector('.dsh-invest-overlay-dialog')).toBeNull();
     const accept = view.picker()!.accept;
     expect(accept({ venue: 'sse', ticker: '510300', market: 'etf' })).toBe(true);
     expect(accept({ venue: 'sse', ticker: '510500', market: 'etf' })).toBe(false);
@@ -700,9 +737,11 @@ describe('叠加面板', () => {
     view.picker()!.onPick({ venue: 'nyse', ticker: 'AAPL' });
     expect(view.setInputsCalls.at(-1)).toEqual({
       id: 'seed0',
-      values: { venue: 'nyse', ticker: 'AAPL', market: '' },
+      values: { venue: 'nyse', ticker: 'AAPL', market: '', name: '', label: '' },
     });
     expect(view.ensured).toContain('nyse');
+    // 选完后按同一行把设置弹窗重新打开。
+    expect(document.querySelector('.dsh-invest-overlay-dialog')).not.toBeNull();
     view.panel.destroy();
   });
 });
