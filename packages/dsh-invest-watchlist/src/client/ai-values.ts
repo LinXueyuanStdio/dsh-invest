@@ -136,7 +136,12 @@ export function useAiValues(options: AiValuesOptions): AiValues {
     let alive = true;
     void (async () => {
       const cached = await readAiCache(scopeKey, groupId);
-      if (alive && cached !== undefined) {
+      /*
+       * 首屏缓存只在宿主值还没到时兜底。IndexedDB 读可能比 `/ai/values` 慢;
+       * 如果宿主已经先回了一份更新的快照,这里再用旧缓存盖回去,用户会看到
+       * 一帧旧值(甚至旧列),所以只补「当前还没有快照」这一个空档。
+       */
+      if (alive && cached !== undefined && snapshotRef.current === undefined) {
         snapshotRef.current = cached;
         setSnapshot(cached);
       }
