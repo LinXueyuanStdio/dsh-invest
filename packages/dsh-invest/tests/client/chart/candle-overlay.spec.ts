@@ -570,6 +570,20 @@ describe('叠加面板', () => {
     view.panel.destroy();
   });
 
+  it('股票底图可以叠带 eventId 的事件 outcome', () => {
+    const view = makePanel();
+    (view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement).click();
+    const candidate = { venue: 'polymarket', sourceAssetClass: 'prediction', ticker: '1.1', eventId: 'e1' };
+    const picker = view.picker()!;
+    expect(picker.accept(candidate)).toBe(true);
+    picker.onPick(candidate);
+    expect(view.ensured).toContain('polymarket');
+    expect(view.addNativeIndicator).toHaveBeenCalledWith(CANDLE_OVERLAY_TYPE, {
+      inputs: { venue: 'polymarket', ticker: '1.1', color: expect.any(String) },
+    });
+    view.panel.destroy();
+  });
+
   it('恢复出来的叠加在挂载时就补登记 provider', () => {
     const view = makePanel({ seeded: [{ venue: 'sse', ticker: '510300', market: 'etf' }] });
     expect(view.ensured).toContain('sse');
