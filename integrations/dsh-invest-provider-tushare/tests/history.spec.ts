@@ -338,7 +338,7 @@ describe('tushare history：错误与凭据', () => {
     expect(classifyTushareError(bare)).toBe('not-covered');
 
     const minute = await facet.fetch(query({
-      series: { venue: 'tushare', family: 'stock', symbol: '600519', timeframe: '1q', adjust: 'qfq' },
+      series: { venue: 'tushare', family: 'stock', symbol: '600519', timeframe: '7m', adjust: 'qfq' },
     }), port).catch((caught: unknown) => caught);
     expect(classifyTushareError(minute)).toBe('not-covered');
 

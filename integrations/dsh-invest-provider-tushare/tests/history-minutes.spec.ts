@@ -60,6 +60,6 @@ describe('tushare 分钟线', () => {
 
   it('不支持的周期仍然是 not-covered', async () => {
     const port = routedPort({});
-    await expect(facetOf().fetch(minuteQuery('1q'), port)).rejects.toMatchObject({ code: 'not-covered' });
+    await expect(facetOf().fetch(minuteQuery('7m'), port)).rejects.toMatchObject({ code: 'not-covered' });
   });
 });
