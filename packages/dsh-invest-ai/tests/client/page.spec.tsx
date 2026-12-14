@@ -82,7 +82,6 @@ function fakeApi(status: AiStatus, options: {
       },
     }),
     recharge: vi.fn(async (planId: number) => ({ ok: true as const, value: { planId, status } })),
-    openRecharge: async () => ({ ok: true, value: { url: 'https://ai.dsh-invest.com/wallet', opened: true } }),
     login: async () => ({ ok: true, value: { status } }),
     login2fa: async () => ({ ok: true, value: { status } }),
     turnstilePoll: async () => ({ ok: true, value: { status: 'pending' } }),
@@ -126,6 +125,7 @@ describe('Token Plan 页面', () => {
     expect(view.text()).not.toContain('Available models');
     const webRegister = view.query('[data-testid="token-plan-web-register"]') as HTMLAnchorElement | null;
     expect(webRegister?.getAttribute('href')).toBe('https://ai.dsh-invest.com/sign-up');
+    expect(view.query('[data-testid="token-plan-site"]')).toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     view.unmount();
     store.dispose();
@@ -237,6 +237,34 @@ describe('Token Plan 页面', () => {
     expect(view.text()).toContain('z-model');
     expect(view.text()).toContain('sk-••••••••••••cdef');
     expect(view.text()).toContain('Token Plan');
+    const site = view.query('[data-testid="token-plan-site"]') as HTMLAnchorElement | null;
+    expect(site?.getAttribute('href')).toBe('https://ai.dsh-invest.com');
+    const recharge = view.query('[data-testid="token-plan-recharge"]') as HTMLAnchorElement | null;
+    expect(recharge?.getAttribute('href')).toBe('https://ai.dsh-invest.com/wallet');
+    expect(recharge?.getAttribute('target')).toBe('_blank');
+    view.unmount();
+    store.dispose();
+  });
+
+  it('余额不足:续期按钮禁用,并说明还差多少与充值入口', async () => {
+    const status = loggedIn({
+      balance: {
+        remainingQuota: 0,
+        usedQuota: 0,
+        requestCount: 0,
+        perUnit: 500_000,
+        currency: 'USD',
+        symbol: '$',
+        display: 'currency',
+      },
+    });
+    const store = await storeOf(status);
+    const view = renderPage(store);
+    await flush();
+    const renew = view.queryAll('button').find((button) => button.textContent?.includes('Renew with balance')) as HTMLButtonElement | undefined;
+    expect(renew?.disabled).toBe(true);
+    expect(view.text()).toContain('Not enough balance: $0.00 available, $8.00 required.');
+    expect(view.query('[data-testid="token-plan-recharge"]')).not.toBeNull();
     view.unmount();
     store.dispose();
   });

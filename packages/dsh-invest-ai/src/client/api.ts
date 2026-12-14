@@ -48,12 +48,6 @@ export interface LoginOk {
 /** 登录结果。 */
 export type LoginPayload = LoginOk | TwoFactorChallenge | { readonly turnstile: AiTurnstileChallenge };
 
-/** 充值入口。 */
-export interface RechargeEntry {
-  readonly url: string;
-  readonly opened: boolean;
-}
-
 /** OAuth 开始。 */
 export interface OAuthStartPayload {
   readonly state: string;
@@ -79,7 +73,6 @@ export interface TokenPlanApi {
   models(refresh?: boolean): Promise<ApiResult<AiModelsPayload>>;
   plans(): Promise<ApiResult<AiPlansPayload>>;
   recharge(planId: number): Promise<ApiResult<{ readonly planId: number; readonly status: AiStatus }>>;
-  openRecharge(): Promise<ApiResult<RechargeEntry>>;
   oauthStart(provider: string): Promise<ApiResult<OAuthStartPayload>>;
   oauthPoll(state: string): Promise<ApiResult<OAuthPollPayload>>;
   oauthCancel(state: string): Promise<ApiResult<unknown>>;
@@ -167,9 +160,6 @@ export function createTokenPlanApi(): TokenPlanApi {
         method: 'POST',
         body: { planId },
       });
-    },
-    openRecharge() {
-      return request<RechargeEntry>('/open-recharge', { method: 'POST', body: {} });
     },
     oauthStart(provider) {
       return request<OAuthStartPayload>('/oauth/start', { method: 'POST', body: { provider } });

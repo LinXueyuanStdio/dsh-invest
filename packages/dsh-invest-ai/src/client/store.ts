@@ -202,14 +202,6 @@ export class TokenPlanStore {
     return { ok: true };
   }
 
-  /** 打开充值页。 */
-  async openRecharge(): Promise<{ readonly ok: boolean; readonly url?: string; readonly opened?: boolean; readonly code?: string }> {
-    const result = await this.api.openRecharge();
-    return result.ok
-      ? { ok: true, url: result.value.url, opened: result.value.opened }
-      : { ok: false, code: result.code };
-  }
-
   /** 拉套餐清单。 */
   async loadPlans(): Promise<void> {
     if (this.disposed || this.plansInFlight) return;

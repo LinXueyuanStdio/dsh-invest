@@ -138,6 +138,15 @@ export function errorCodeOfMessage(message: string): string {
   if (text.includes('username already exists')) return 'user-exists';
   if (text.includes('email address is already in use')) return 'email-in-use';
   if (text.includes('maximum number of tokens')) return 'token-limit';
+  /*
+   * 套餐购买的业务失败是 HTTP 200 + success:false。不映射就会折成 `server`,
+   * 界面只能说“站点暂时不可用”,而真实原因(余额不够、套餐关停…)一律丢掉。
+   */
+  if (text.includes('insufficient balance')) return 'insufficient-balance';
+  if (text.includes('does not allow balance redemption')) return 'balance-pay-disabled';
+  if (text.includes('purchase limit for this plan has been reached')) return 'purchase-limit';
+  if (text.includes('subscription plan is not enabled') || text.includes('plan not found')) return 'plan-unavailable';
+  if (text.includes('payment, redemption, subscription')) return 'payment-disabled';
   if (text.includes('invalid parameters') || text.includes('invalid input')) return 'bad-args';
   return 'server';
 }

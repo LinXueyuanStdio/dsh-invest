@@ -142,6 +142,8 @@ test.describe('US-96 Token Plan 登录后余额与模型进宿主选择器', () 
     await expect(stack).toContainText('sk-••••••••••••cdef');
     await expect(stack).toContainText('Pro', { timeout: 30_000 });
     await expect(stack.getByRole('button', { name: /Renew with balance|用余额续期/ })).toBeVisible({ timeout: 30_000 });
+    await expect(stack.getByTestId('token-plan-site')).toHaveAttribute('href', /^http/);
+    await expect(stack.getByTestId('token-plan-recharge')).toHaveAttribute('href', /\/wallet$/);
     await page.getByText(/Could not save chart appearance|Drawings not saved|外观设置未能保存/).waitFor({ state: 'hidden', timeout: 8_000 }).catch(() => undefined);
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('token-plan-desktop.png'), fullPage: true });

@@ -57,7 +57,6 @@ function fakeApi(status: AiStatus, options: { statusError?: string } = {}): Toke
     models: async () => ({ ok: true, value: { models: [], count: 0 } }),
     plans: async () => ({ ok: true, value: { plans: [] } }),
     recharge: async (planId: number) => ({ ok: true, value: { planId, status: anonymous() } }),
-    openRecharge: async () => ({ ok: true, value: { url: '', opened: false } }),
     oauthStart: async () => ({ ok: true, value: { state: 's', url: '', opened: true } }),
     oauthPoll: async () => ({ ok: true, value: { status: 'pending' } }),
     oauthCancel: async () => ({ ok: true, value: undefined }),

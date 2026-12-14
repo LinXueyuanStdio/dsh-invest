@@ -259,9 +259,8 @@ test.describe('US-101 Token RSI 路径:从 Token Plan 到实盘盈利再续费',
     const planNote = tokenPlanAgain.locator('.dsh-invest-ai-section-note').first();
     const before = (await planNote.innerText()).trim();
 
-    // 走一遍充值入口（e2e 的 openBrowser 配置可能直接把钱包页开在系统浏览器里，
-    // 所以这里只点、不断言回退链接长什么样）。
-    await tokenPlanAgain.getByRole('button', { name: /Add funds|去充值/ }).click();
+    // 走一遍充值入口（页面里是直达站点钱包页的链接，不经过系统浏览器打开）。
+    await tokenPlanAgain.getByRole('link', { name: /Add funds|去充值/ }).click();
     await page.waitForTimeout(500);
 
     await tokenPlanAgain.getByRole('button', { name: /Renew with balance|用余额续期/ }).click();

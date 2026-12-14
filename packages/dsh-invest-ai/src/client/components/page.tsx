@@ -55,6 +55,7 @@ function Head(props: {
   readonly t: Translate;
   readonly back: () => void;
   readonly loggedIn: boolean;
+  readonly siteUrl: string;
   readonly busy: boolean;
   readonly onRefresh: () => void;
   readonly onLogout: () => void;
@@ -67,6 +68,21 @@ function Head(props: {
       </button>
       <h1 className="dsh-invest-ai-title">{titleOf(t)}</h1>
       <div className="dsh-invest-ai-head-actions">
+        {props.loggedIn && props.siteUrl !== ''
+          ? (
+            <a
+              className="dsh-invest-ai-head-link"
+              href={props.siteUrl}
+              target="_blank"
+              rel="noreferrer"
+              title={t('page.site')}
+              data-testid="token-plan-site"
+            >
+              {t('page.site')}
+              <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
+            </a>
+          )
+          : null}
         <button
           type="button"
           className="dsh-invest-ai-icon-button"
@@ -215,6 +231,17 @@ function Notice(props: { readonly text: string; readonly tone?: 'warn' | 'bad' }
   return <p className={props.tone === 'bad' ? 'dsh-invest-ai-error' : 'dsh-invest-ai-note'} role="status">{props.text}</p>;
 }
 
+/**
+ * 用余额买一个套餐要扣的 quota。
+ *
+ * 与站点 `calcSubscriptionBalanceQuota` 一致:以 `price_amount × quota_per_unit`
+ * 向上取整,不是按展示货币换算;`rate` 只影响界面上的货币符号。
+ */
+function balanceCostOf(plan: AiPlan, balance: AiStatus['balance']): number {
+  const perUnit = balance !== undefined && balance.perUnit > 0 ? balance.perUnit : 500_000;
+  return Math.ceil(plan.price * perUnit);
+}
+
 /** 套餐段。 */
 function PlanSection(props: {
   readonly t: Translate;
@@ -227,30 +254,28 @@ function PlanSection(props: {
   const [confirm, setConfirm] = useState<AiPlan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [manual, setManual] = useState<string | undefined>(undefined);
   const subscription = status.subscription;
   const plans = snapshot.plans.filter((plan) => plan.allowBalancePay);
-  const current = plans.find((plan) => plan.id === subscription?.planId) ?? plans[0];
+  const current = subscription === undefined ? undefined : plans.find((plan) => plan.id === subscription.planId);
   const balance = status.balance;
+  const wallet = balance?.remainingQuota ?? 0;
+  const costOf = (plan: AiPlan): number => balanceCostOf(plan, balance);
+  const shortNeeds = [
+    ...(current === undefined ? [] : [costOf(current)]),
+    ...(subscription === undefined ? plans.map(costOf) : []),
+  ].filter((cost) => cost > wallet);
+  const minNeed = shortNeeds.length === 0 ? undefined : Math.min(...shortNeeds);
+  const rechargeUrl = status.endpoints.rechargeUrl;
 
   useEffect(() => {
     if (status.loggedIn) void store.loadPlans();
   }, [status.loggedIn, store]);
 
-  const open = async (): Promise<void> => {
-    setBusy(true);
-    setError(undefined);
-    setManual(undefined);
-    const result = await store.openRecharge();
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.code ?? 'recharge-failed');
+  const buy = async (plan: AiPlan): Promise<void> => {
+    if (costOf(plan) > wallet) {
+      setError('insufficient-balance');
       return;
     }
-    if (result.opened === false && result.url !== undefined) setManual(result.url);
-  };
-
-  const buy = async (plan: AiPlan): Promise<void> => {
     setBusy(true);
     setError(undefined);
     const result = await store.recharge(plan.id);
@@ -285,11 +310,43 @@ function PlanSection(props: {
         </span>
         <span className="dsh-invest-ai-plan-actions">
           {subscription !== undefined && current !== undefined
-            ? <button type="button" className="dsh-invest-ai-button" disabled={busy} onClick={() => { setConfirm(current); }}>{t('plan.renew')}</button>
+            ? (
+              <button
+                type="button"
+                className="dsh-invest-ai-button"
+                disabled={busy || costOf(current) > wallet}
+                onClick={() => { setConfirm(current); }}
+              >
+                {t('plan.renew')}
+              </button>
+            )
             : null}
-          <button type="button" className="dsh-invest-ai-button primary" disabled={busy} onClick={() => { void open(); }}>{t('recharge.open')}</button>
+          {rechargeUrl === ''
+            ? <button type="button" className="dsh-invest-ai-button primary" disabled>{t('recharge.open')}</button>
+            : (
+              <a
+                className="dsh-invest-ai-button primary"
+                href={rechargeUrl}
+                target="_blank"
+                rel="noreferrer"
+                data-testid="token-plan-recharge"
+              >
+                {t('recharge.open')}
+                <ExternalLink size={12} strokeWidth={1.7} aria-hidden="true" />
+              </a>
+            )}
         </span>
       </div>
+      {minNeed === undefined
+        ? null
+        : (
+          <p className="dsh-invest-ai-note" data-testid="token-plan-insufficient">
+            {t('plan.insufficient', {
+              balance: formatQuota(wallet, balance, t),
+              need: formatQuota(minNeed, balance, t),
+            })}
+          </p>
+        )}
       {confirm === null
         ? null
         : (
@@ -311,7 +368,14 @@ function PlanSection(props: {
                   <b>{plan.title}</b>
                   <span>{plan.subtitle ?? t('plan.amount', { total: plan.totalAmount === 0 ? t('balance.unlimited') : formatQuota(plan.totalAmount, balance, t) })}</span>
                 </span>
-                <button type="button" className="dsh-invest-ai-button" disabled={busy} onClick={() => { setConfirm(plan); }}>{t('plan.buy')}</button>
+                <button
+                  type="button"
+                  className="dsh-invest-ai-button"
+                  disabled={busy || costOf(plan) > wallet}
+                  onClick={() => { setConfirm(plan); }}
+                >
+                  {t('plan.buy')}
+                </button>
               </li>
             ))}
           </ul>
@@ -323,13 +387,6 @@ function PlanSection(props: {
         ? <p className="dsh-invest-ai-loading" role="status">{t('state.loading')}</p>
         : null}
       {error === undefined ? null : <Notice text={t('plan.purchaseFailed', { reason: failureText(t, error) })} tone="bad" />}
-      {manual === undefined
-        ? null
-        : (
-          <p className="dsh-invest-ai-note">
-            <a className="dsh-invest-ai-link" href={manual} target="_blank" rel="noreferrer">{t('recharge.fallback', { url: manual })}</a>
-          </p>
-        )}
     </section>
   );
 }
@@ -511,6 +568,7 @@ export function createTokenPlanPage(
           t={t}
           back={back}
           loggedIn={loggedIn}
+          siteUrl={status.endpoints.siteUrl || status.endpoints.baseUrl}
           busy={busy}
           onRefresh={() => { void refresh(); }}
           onLogout={() => { void logout(); }}

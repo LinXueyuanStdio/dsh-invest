@@ -233,6 +233,11 @@ describe('上游客户端', () => {
     expect(errorCodeOfMessage('Verification code is incorrect or has expired')).toBe('email-verification');
     expect(errorCodeOfMessage('Username already exists or has been deleted')).toBe('user-exists');
     expect(errorCodeOfMessage('Maximum number of tokens reached (50)')).toBe('token-limit');
+    expect(errorCodeOfMessage('Insufficient balance')).toBe('insufficient-balance');
+    expect(errorCodeOfMessage('This plan does not allow balance redemption')).toBe('balance-pay-disabled');
+    expect(errorCodeOfMessage('Purchase limit for this plan has been reached')).toBe('purchase-limit');
+    expect(errorCodeOfMessage('Subscription plan is not enabled')).toBe('plan-unavailable');
+    expect(errorCodeOfMessage('Payment, redemption, subscription, and invitation reward features are disabled.')).toBe('payment-disabled');
     const headers = new Headers();
     headers.append('set-cookie', 'new_api_has_session=1; Path=/; SameSite=Strict');
     headers.append('set-cookie', 'new_api_refresh=abc.def; Path=/api/user/auth; HttpOnly');

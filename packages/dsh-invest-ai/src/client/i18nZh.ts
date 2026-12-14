@@ -22,6 +22,7 @@ export const DICT_ZH = {
 
   'page.title': 'Token Plan',
   'page.back': '返回',
+  'page.site': '网站',
   'page.refresh': '刷新',
   'page.refreshing': '正在刷新…',
   'page.logout': '退出',
@@ -75,6 +76,7 @@ export const DICT_ZH = {
   'plan.buy': '用余额购买',
   'plan.noPlans': '站点暂未开放套餐。',
   'plan.purchaseFailed': '购买没有完成:{reason}',
+  'plan.insufficient': '余额不足:当前 {balance},购买需要 {need}。',
 
   'models.title': '可用模型',
   'models.count': '{count} 个',
@@ -89,9 +91,6 @@ export const DICT_ZH = {
   'credentials.memory': '仅本次会话',
 
   'recharge.open': '去充值',
-  'recharge.opened': '已在浏览器打开充值页。',
-  'recharge.failed': '打开充值页失败。',
-  'recharge.fallback': '在浏览器打开:{url}',
 
   'state.loading': '正在读取…',
   'state.retry': '重试',
@@ -125,6 +124,10 @@ export const DICT_ZH = {
   'error.not-logged-in': '还没有登录。',
   'error.recharge-failed': '充值没有完成。',
   'error.plan-unavailable': '这个套餐当前不可购买。',
+  'error.insufficient-balance': '余额不足,请先充值。',
+  'error.balance-pay-disabled': '这个套餐不支持用余额购买。',
+  'error.purchase-limit': '这个套餐的购买次数已达上限。',
+  'error.payment-disabled': '站点没有开启支付与套餐功能。',
   'error.origin': '登录来源不被站点接受。',
   'error.conflict': '会话状态冲突,请重试。',
   'error.verification': '验证失败。',

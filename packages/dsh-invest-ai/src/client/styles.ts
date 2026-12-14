@@ -208,6 +208,7 @@ export const AI_CSS = `
 .dsh-invest-ai-icon-button:focus-visible,
 .dsh-invest-ai-button:focus-visible,
 .dsh-invest-ai-link:focus-visible,
+.dsh-invest-ai-head-link:focus-visible,
 .dsh-invest-ai-input:focus-visible {
   outline: 2px solid var(--ai-accent);
   outline-offset: 2px;
@@ -229,6 +230,17 @@ export const AI_CSS = `
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.dsh-invest-ai-head-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  color: var(--ai-muted);
+  font-size: 11.5px;
+  line-height: 1;
+  text-decoration: none;
 }
 
 .dsh-invest-ai-body {
@@ -556,6 +568,7 @@ export const AI_CSS = `
   background: transparent;
   font: inherit;
   font-size: 12px;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -819,6 +832,10 @@ export const AI_CSS = `
   }
 
   .dsh-invest-ai-text-button:hover {
+    color: var(--ai-ink);
+  }
+
+  .dsh-invest-ai-head-link:hover {
     color: var(--ai-ink);
   }
 }

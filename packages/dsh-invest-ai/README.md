@@ -2,7 +2,7 @@
 
 把 **ai.dsh-invest.com** 的 token 额度接进 DSH：
 
-- 在「我的」里加一行 **Token Plan**，点开是一张对账单：余额、本期用量、最近一次失败、套餐与充值入口。
+- 在「我的」里加一行 **Token Plan**，点开是一张对账单：余额、本期用量、最近一次失败、套餐与充值入口；登录后页头给「网站」链接。
 - 作为 `dsh-invest-home` 首页的**账号**：左上头像、登录弹层与退出都由这里提供；收藏/关注类插件不再各带一套登录。
 - 登录后，可用模型直接进入对话框右下角的**宿主模型选择器**；本包不另画下拉。
 - 模型请求由 DSH 的 LLM adapter 直达 `ai.dsh-invest.com/v1/chat/completions`，本机 host 只代理账户类接口。
@@ -43,9 +43,9 @@
 
 ## 充值
 
-- **去充值**：在系统浏览器打开 `https://ai.dsh-invest.com/wallet`；远程/SSH 下会退化成页面上的链接。
-- **用余额续期**：调用站点已有的 `POST /api/subscription/balance/pay`，支付页面仍留在站点；本包不接支付。
-- 购买前在页面内确认一次，失败保留原余额并返回可读原因。
+- **去充值**：页面里的按钮是直达 `https://ai.dsh-invest.com/wallet` 的链接（新标签打开），不依赖系统浏览器；agent 的 `me.token_plan.open_recharge` 仍用系统浏览器，远程/SSH 下返回 `opened:false` 与 URL。
+- **用余额购买/续期**：调用站点已有的 `POST /api/subscription/balance/pay`（body `{plan_id}`），支付页面仍留在站点；本包不接支付。
+- 购买前在页面内确认一次；钱包余额不够买这个套餐时按钮直接禁用并说明还差多少。站点业务失败（如 `Insufficient balance`）折成稳定码与可读文案，失败保留原余额。
 
 ## 动作
 

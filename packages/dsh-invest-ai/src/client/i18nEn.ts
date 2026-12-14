@@ -24,6 +24,7 @@ export const DICT_EN = {
 
   'page.title': 'Token Plan',
   'page.back': 'Back',
+  'page.site': 'Website',
   'page.refresh': 'Refresh',
   'page.refreshing': 'Refreshing…',
   'page.logout': 'Sign out',
@@ -77,6 +78,7 @@ export const DICT_EN = {
   'plan.buy': 'Buy with balance',
   'plan.noPlans': 'The site has no plans available.',
   'plan.purchaseFailed': 'Purchase did not finish: {reason}',
+  'plan.insufficient': 'Not enough balance: {balance} available, {need} required.',
 
   'models.title': 'Available models',
   'models.count': '{count}',
@@ -91,9 +93,6 @@ export const DICT_EN = {
   'credentials.memory': 'This session only',
 
   'recharge.open': 'Add funds',
-  'recharge.opened': 'The top-up page is open in your browser.',
-  'recharge.failed': 'Could not open the top-up page.',
-  'recharge.fallback': 'Open in your browser: {url}',
 
   'state.loading': 'Reading…',
   'state.retry': 'Retry',
@@ -127,6 +126,10 @@ export const DICT_EN = {
   'error.not-logged-in': 'Not signed in yet.',
   'error.recharge-failed': 'The top-up did not complete.',
   'error.plan-unavailable': 'That plan cannot be purchased right now.',
+  'error.insufficient-balance': 'Your balance is too low. Add funds first.',
+  'error.balance-pay-disabled': 'This plan cannot be purchased with your balance.',
+  'error.purchase-limit': 'You reached the purchase limit for this plan.',
+  'error.payment-disabled': 'Payments and plans are disabled on this site.',
   'error.origin': 'The site rejected the sign-in origin.',
   'error.conflict': 'The session conflicted; try again.',
   'error.verification': 'Verification failed.',

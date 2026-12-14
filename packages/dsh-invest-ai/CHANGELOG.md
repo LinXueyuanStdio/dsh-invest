@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- 登录后的页头新增「网站」链接，直达站点首页。
+- 「去充值」改成页面里直达站点 `/wallet` 的链接，不再依赖 host 用系统浏览器打开；agent 的 `me.token_plan.open_recharge` 不变。
+- 用余额购买/续期前先按钱包余额判断能否支付：不够时按钮禁用并说明差额；站点返回的 `Insufficient balance`、套餐停售、购买上限等业务失败折成稳定码与可读文案。
+
 ## 0.4.0
 
 - 首页账号:`dsh-invest-home` 左上的头像与账号面板改由本包提供登录协议
