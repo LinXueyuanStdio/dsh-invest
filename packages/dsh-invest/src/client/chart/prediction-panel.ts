@@ -238,6 +238,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
   minWidth: 260,
   maxWidth: 480,
   resizable: true,
+  maximizable: true,
   fill: true,
   mount(container, api) {
     const root = document.createElement('div');

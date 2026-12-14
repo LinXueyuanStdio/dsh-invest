@@ -1653,6 +1653,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     minWidth: 240,
     maxWidth: 420,
     resizable: true,
+    maximizable: true,
     mount(ctx, body) {
       const panel = mountCandleOverlayPanel({
         context: {
@@ -1701,6 +1702,7 @@ export function installVelaExtensions(options: { readonly scripts?: boolean } = 
     minWidth: 320,
     maxWidth: 640,
     resizable: true,
+    maximizable: true,
     mount(ctx, body) {
       const page = bridgeOf();
       /*
