@@ -22,10 +22,12 @@ apps/docs/
   blume.config.ts        标题、content、deployment
   content/
     index.mdx            快速开始；站点首页就是这一页
+    workspace.mdx        用户向：工作台总览（首页、行情、资产、策略、我的）
     data-sources.mdx     用户向：数据源
     charts.mdx           用户向：图表
     watchlist.mdx        用户向：自选
     trading.mdx          用户向：交易
+    automation.mdx       用户向：触发器、事件提醒、价格预警与定时任务
     faq.mdx              用户向：常见问题
     extend.mdx           开发者向：扩展点
     provider-*.mdx       开发者向：各切面
@@ -42,7 +44,7 @@ apps/docs/
   dist/                  构建产物（gitignore）
 ```
 
-站点是**一层**：没有 `guide` / `develop` / `reference` 文件夹，没有 tab，没有二级路由，也没有 redirects。首页 `/` 直接渲染 `content/index.mdx`（快速开始）。左侧栏是手写的四组：上手 / 使用 / 扩展 / 契约，配置在 `blume.config.ts` 的 `navigation.sidebar`。
+站点是**一层**：没有 `guide` / `develop` / `reference` 文件夹，没有 tab，没有二级路由，也没有 redirects。首页 `/` 直接渲染 `content/index.mdx`（快速开始）。左侧栏是手写的七组：开始 / 工作台 / 数据 / 扩展 / 工程 / 参考 / 关于，配置在 `blume.config.ts` 的 `navigation.sidebar`。
 
 下方五个 `.mdx` 在 `content/` 根目录，由 `gen-reference.mjs` 生成，页首带生成标记，**不要手改**：
 

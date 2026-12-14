@@ -41,6 +41,8 @@ workbench 的详情页与组件列表，不是核心包 `dsh-invest` 的详情�
 | `20-actions` | `actions.mdx` | 策略页动作入口 |
 | `21-http-routes` | `http-routes.mdx` | 插件页版本与入口 |
 | `22-config` | `config.mdx` | 设置 → 通用 |
+| `23-workspace` | `workspace.mdx` | 投资首页：一级导航与发现页 |
+| `24-automation` | `automation.mdx` | 我的：事件提醒、价格预警与自动化任务入口 |
 
 ## 跑
 

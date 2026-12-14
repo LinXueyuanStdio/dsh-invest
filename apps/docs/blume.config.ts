@@ -13,8 +13,12 @@ export default defineConfig({
   },
   navigation: {
     sidebar: [
-      { label: "上手", items: ["/", "/data-sources"] },
-      { label: "使用", items: ["/charts", "/watchlist", "/trading", "/faq"] },
+      { label: "开始", items: ["/", "/data-sources"] },
+      {
+        label: "工作台",
+        items: ["/workspace", "/charts", "/watchlist", "/trading", "/automation"],
+      },
+      { label: "数据", items: ["/venues", "/compliance"] },
       {
         label: "扩展",
         items: [
@@ -27,15 +31,14 @@ export default defineConfig({
           "/provider-lake",
           "/chart-provider",
           "/page-tabs",
-          "/testing",
-          "/publishing",
         ],
       },
+      { label: "工程", items: ["/testing", "/publishing"] },
       {
-        label: "契约",
-        items: ["/venues", "/provider-manifest-fields", "/actions", "/http-routes", "/config"],
+        label: "参考",
+        items: ["/provider-manifest-fields", "/actions", "/http-routes", "/config"],
       },
-      { label: "关于", items: ["/privacy", "/compliance"] },
+      { label: "关于", items: ["/faq", "/privacy"] },
     ],
   },
   deployment: {
