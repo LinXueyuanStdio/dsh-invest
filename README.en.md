@@ -35,152 +35,113 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 
 > ⚠️ Quotes, charts, accounts and trading are wired to real data and real APIs. This does not constitute investment advice.
 
-## 🧭 A terminal that answers to you
+One invest tab: Home for the day, then Chart, Markets, Watchlist, Assets and Strategies, with the low-frequency things under Me. They share one workspace and one instrument detail.
 
-Quotes, research and trading share one invest tab. The data lives in your workspace, and you choose the model, the data sources and the plugins. Home watches the day, Chart watches one instrument, Markets watches the tape, Watchlist watches your basket, Assets watches the books, Strategies watches the rules, and the low-frequency things live under Me. None of them is an island: an index opened from Markets, a row in the watchlist and a holding in Assets open the same instrument detail, and the chart page and the detail page share the same quotes and indicators.
+## 🏠 Home: the day in one screen
 
-Long-press the navigation bar to reorder it, or keep only the pages you use. The preference lives in the browser; losing it only returns the default.
+<table align="center">
+  <tr>
+    <td align="center"><img src="./assets/readme/home-discover.png" width="300" alt="Home Discover: what is hot, popular stocks, hot sectors and limit-up"></td>
+    <td align="center"><img src="./assets/readme/home-hot.png" width="300" alt="Home Hot: the A-share popularity list"></td>
+  </tr>
+</table>
 
-## 🏠 Home: the first look, already sorted
+- **Discover**: what is hot today, popular stocks, hot sectors and limit-up, laid out the way you like.
+- **Hot lists**: A-shares to global, by popularity, gainers or capital flow.
+- **Guide**: a few prompts that let DSH reshape the workbench.
 
-**Home does one job: it lays out what you want to see first.** Open it and you get what is hot today, popular stocks, hot sectors, the limit-up card. Each card is declared by whoever owns the data; Home lays them out, subscribes to them and opens their details. A card can span a column or two, and you can turn off what you never read. The layout stays on this machine.
+## 📊 Markets: explain the day first
 
-Hot lists switch by market: A-shares, sectors, ETFs, convertible bonds, futures, Hong Kong, US, indices, crypto, gold and commodities. Inside a market, switch between popularity, gainers, main-force inflow and the rest. A list loads to the end as you scroll.
+<table align="center">
+  <tr>
+    <td align="center"><img src="./assets/readme/market-global.png" width="270" alt="Markets Global"></td>
+    <td align="center"><img src="./assets/readme/market-Ashare.png" width="270" alt="Markets A-shares"></td>
+    <td align="center"><img src="./assets/readme/market-Ashare-instrument.png" width="270" alt="Markets A-shares, stocks"></td>
+  </tr>
+</table>
 
-The guide is not a manual. It gives a few prompts you can paste into a conversation; one click opens a create-mode task and lets DSH add a page to the workbench.
+- **Global to A-shares**: indices, sectors, stocks, futures, gold and convertible bonds each get a page.
+- **A-share views**: market for indices and pulse, sectors for heat, stocks for limit-up and the dragon-tiger board.
+- **One click to detail**: candles, intraday, order book, news and filings in one place.
+- **Rearranged**: toggle and reorder modules; a hidden module stops pulling quotes.
 
-Search, the account and messages share the top row. Type a code or a name to open its detail; sign in and the model picker can switch to Token Plan.
+## 📈 Charting: indicators, drawings, overlays, many charts
 
-<p align="center"><img src="./assets/readme/home-discover.png" width="300" alt="Home Discover: what is hot today, popular stocks, hot sectors and the limit-up card"> <img src="./assets/readme/home-hot.png" width="300" alt="Home Hot: the A-share popularity list with category and ranking switches"></p>
+<p align="center"><img src="./assets/readme/chart-multiples.png" width="100%" alt="Several charts side by side: A-shares and crypto on one canvas"></p>
 
-## 📊 Markets: explain the day first, indicators later
+<table align="center">
+  <tr>
+    <td align="center"><img src="./assets/readme/chart-draw.png" width="270" alt="Chart drawings"></td>
+    <td align="center"><img src="./assets/readme/chart-signal.png" width="270" alt="Chart signals"></td>
+    <td align="center"><img src="./assets/readme/chart-overlay.png" width="270" alt="Chart overlays"></td>
+  </tr>
+</table>
 
-**Markets is not a filter panel.** Global, A-shares, Hong Kong, US, crypto, ETFs, futures, gold, convertible bonds: one cut per category, the strip sticks to the top, and swiping sideways switches too.
+- **Indicators**: native studies in a click, Pine in one sentence, signals painted on the candles.
+- **Drawings**: trend lines, Fibonacci, rectangles and notes; backup and migration are file copies.
+- **Overlays**: another candle series on top, with correlation and relative return.
+- **Many charts**: open as many as you like, import them, and find them again.
 
-A-shares splits into market, sectors and stocks. The market page lays out index intraday charts, market pulse, breadth, large-versus-small cap, limit-up and limit-down, yesterday's limit-up performance and capital flow. Sectors show heat and hot spots. Stocks show the limit-up pool, the dragon-tiger board and rankings. When a source fails it says "load failed / stale data" and offers a retry; it never passes an old value off as live.
+## 🔎 Watchlist: let a condition watch for you
 
-Global puts the major indices and index futures on a grid, with Hong Kong and US movers and the gainers and losers boards behind them. Click a row to open the detail; indices and stocks share one page: price, key figures, candles, intraday, order book, news, filings, profile, whichever exists. ETFs use the Markets page's own hero and holdings tab.
+<p align="center"><img src="./assets/readme/watchlist.png" width="100%" alt="Watchlist: dynamic group and AI columns"></p>
 
-Every category can be rearranged: toggle modules, reorder them, restore defaults. A hidden module stops subscribing to quotes altogether.
+- **Screen in one line**: describe the condition and it becomes a group.
+- **Dynamic groups**: recompute on refresh, so the names follow the market.
+- **AI columns**: the model reads each row and answers, whole column or one row at a time.
+- **Large tables**: sorting, column settings, sharing; a large table stays smooth.
 
-<p align="center"><img src="./assets/readme/market-global.png" width="300" alt="Markets Global: Asia-Pacific, EMEA and Americas indices, index futures and the US movers board"> <img src="./assets/readme/market-Ashare.png" width="300" alt="Markets A-shares: index intraday charts, market pulse, breadth and large/small-cap comparison"></p>
+## 💰 Assets: the books, laid out
 
-<p align="center"><img src="./assets/readme/market-Ashare-instrument.png" width="300" alt="Markets A-shares, stocks: limit-up pool and dragon-tiger board"></p>
+<p align="center"><img src="./assets/readme/asset.png" width="300" alt="Assets: equity, long/short mix, exposure and holdings"></p>
 
-## 📈 Charting: a place to lay out a judgement
-
-**One chart is one `chart.json`; open as many as you like.** Native indicators are a click away. Write your own in Pine and the agent calls `chart.apply_script` to mount it, with the script's BUY and SELL labels painted on the candles. Trend lines, horizontal lines, Fibonacci, rectangles and text labels live in the tool strip and land in `chart.json`; a drag is not written frame by frame, only when you let go.
-
-Other candle series can be overlaid, each with its own price axis and hue, and the panel reports correlation, relative return and coverage. Spot and perpetual of the same ticker are two identities and never merge into one line.
-
-Replay starts from the earliest bar in history and lets you step, play and pause. The trading panel places orders without leaving the chart, and prediction markets draw probability as price, with settlement rules in the legend and the side panel.
-
-One chart per tab. Closing a tab keeps the file, deleting it goes to the trash, and you can import a `chart.json` someone shared.
-
-<p align="center"><img src="./assets/readme/chart-multiples.png" width="100%" alt="Several charts side by side: A-shares and crypto on the same canvas"></p>
-
-<p align="center"><img src="./assets/readme/chart-draw.png" width="300" alt="Chart drawings: trend lines, Fibonacci, rectangles and text labels with the tool strip"> <img src="./assets/readme/chart-signal.png" width="300" alt="Chart signals: a Pine script painting BUY / SELL labels on the candles"></p>
-
-<p align="center"><img src="./assets/readme/chart-overlay.png" width="300" alt="Overlay panel: BTC/USDT with ICBC overlaid, showing correlation, relative return and coverage"></p>
-
-## 🔎 Watchlist: let a condition watch the market for you
-
-**A watchlist is closer to an answer recomputed every day than to a favourites folder.** Write a condition and the model turns it into one read-only SELECT; the host validates it, runs it against the instrument catalogue and turns the result into a normal group. The prompt, the SQL and the refresh mode live in `watchlist.json`. A refresh either re-runs the SQL or regenerates it from the prompt, and an expired statement falls back to a rewrite.
-
-A group can carry AI columns that ask the model to look at a row before it speaks. A column holds one or two metrics, runs per instrument or per group, and returns a number or a short phrase. Run state, call volume and the reason for incomplete data stay on the column. AI columns only read the quote and catalogue fields already on the row; they do not invent data.
-
-Manual adds, batch selection, header sorting, column visibility and width, sharing a group as Markdown or an image are all still there, and even a large table only draws the rows you can see. The second fixed tab is Positions, sectioned by portfolio.
-
-<p align="center"><img src="./assets/readme/watchlist.png" width="100%" alt="Watchlist: dynamic group 'top A-shares by turnover', with AI columns and per-row refresh"></p>
-
-## 💰 Assets: accounts are one ledger, strategies another
-
-**Assets spreads the books out; it does not recompute them.** By account you see real equity, by strategy gross exposure. A strategy owns no cash, so the headline differs and the subline states the basis.
-
-Equity and the long/short mix are on top, portfolio books in the middle (one portfolio is expanded, several are collapsed), and the holdings table below, sortable by exposure or P&L and filterable by direction. A holding card shows direction, quantity and average price, last price, margin, mark price, liquidation price, unrealised P&L and weight; a missing field shows `—`, never 0.
-
-<p align="center"><img src="./assets/readme/asset.png" width="300" alt="Assets: total equity, cash, long/short mix, exposure and holding cards"></p>
+- **By account or by strategy**: account equity, or strategy exposure.
+- **Risk at a glance**: long/short mix, net and gross exposure, concentration, unrealised P&L.
+- **Holdings**: average price, margin, liquidation price; a missing field shows `—`.
 
 ## ⚡ Trading: it proposes, you approve
 
-**The Executor Session is the unit of trading.** Open a session and say "trade for me". It asks for whatever is missing, then creates the account, the strategy, the session and the first order in one go; you never touch settings, the wizard or the order drawer.
+<table align="center">
+  <tr>
+    <td align="center"><img src="./assets/readme/executor-session-status.png" width="270" alt="Executor Session · trade details"></td>
+    <td align="center"><img src="./assets/readme/executor-session-trade.png" width="270" alt="Executor Session · order panel"></td>
+    <td align="center"><img src="./assets/readme/executor-session-trajectory.png" width="270" alt="Executor Session · trajectory"></td>
+  </tr>
+</table>
 
-Trade details put equity, unrealised P&L, position value and pending work on one screen, with the equity curve by day, week, month or all. Per-account cash, position value and unrealised P&L open below, followed by equity composition, holdings and pending items. Order, positions and working orders are a persistent bottom dock, one ticket per instrument: open or close, limit or market, cross or isolated margin, a quantity slider, TP/SL, GTC, post-only, next to the order book, funding rate and trading account.
+- **Start in one line**: say "trade for me" and the account, strategy, session and first order are ready.
+- **It proposes, you approve**: confirm every order or let it run, and pull the kill switch at any time.
+- **Trade details**: equity, unrealised P&L, positions, curve and pending work on one screen.
+- **Trajectory**: actions, quotes, risk and reconciliation are all searchable.
+- **Orders**: a persistent panel, one ticket with the book and funding rate beside it.
 
-The trajectory is every event of a session, faceted into actions, trades, risk, market, channel, ledger, session and errors. Search by event, instrument or order id; the activity overview turns the whole span into a strip so dense periods stand out. Every event carries an id and a duration and traces back to `session.sqlite`.
+## 🧩 Strategies and backtests: one rule set, another stage
 
-Order history and fill history each have a tab with every order and fill of this session.
+<p align="center"><img src="./assets/readme/strategy.png" width="100%" alt="Strategy page: sessions, strategy.md and hard limits"></p>
 
-The conversation puts the executor, the agent and you on one timeline, at detailed, balanced or compact density. An approval is one merged bubble, and the approve or reject click is always yours. With `human-approval` every order waits; with `full-access` it runs on its own and you can still cut in, interrupt or pull the kill switch.
+<p align="center"><img src="./assets/readme/order-ticket.png" width="300" alt="Order panel: open/close, limit, slider, TP/SL and order book"></p>
 
-The context tab tells you what this machine can do and what it just did. The tab itself is injected, so another plugin adds one without touching the core.
-
-Every run is kept: an Executor Session is a directory under `executor-sessions/<id>/`, with events, checkpoints, titles and scripts in `session.sqlite`. The paper account belongs to its session and is never inherited. A price cross or a percentage move wakes the session on time, with the page closed.
-
-<p align="center"><img src="./assets/readme/executor-session-status.png" width="300" alt="Executor Session · trade details: equity, unrealised P&L, position value, working orders and approvals, with the equity curve"> <img src="./assets/readme/executor-session-trade.png" width="300" alt="Executor Session · order dock: open/close, limit, quantity slider, TP/SL, order book and funding rate"></p>
-
-<p align="center"><img src="./assets/readme/executor-session-trajectory.png" width="300" alt="Executor Session · trajectory: event facets, search, activity overview and individual events"></p>
-
-## 🧩 Strategies, backtests and automation: one rule set, another stage
-
-**A strategy is a file you can carry.** `strategy.md` holds the reasoning, `signal.pine` the signal script, `signal.json` its parameters. The strategy page puts the files, the runs and the About section together, and the hard limits are written in About.
-
-One strategy runs as a backtest, paper or live: history, live quotes against a virtual ledger, or a real exchange. Same strategy, same contract; only matching and bookkeeping differ. Strategy code should never contain an "am I in a backtest" branch.
-
-A backtest takes an engine, data sources, instrument, timeframe and starting cash, and returns ending equity, max drawdown and fill count to `.dsh/invest/backtest/<name>/result.json`. The built-in engine only validates the pipeline: buy the first open, sell the last close, with fees and slippage. Fuller matching comes from a registered engine.
-
-Event alerts watch filings, news, earnings forecasts and the economic calendar; price alerts watch the close of a finished candle crossing a level. A hit is written back into the agent session you bound, with no new conversation and no per-feature polling.
-
-You can also skip the conversation: create an account in settings, build a strategy with the wizard, place an order from the drawer. It is the same set of actions.
-
-<p align="center"><img src="./assets/readme/strategy.png" width="100%" alt="Strategy page: paper Executor Sessions with status, P&L, order and fill counts, plus strategy.md and the hard limits"></p>
-
-<p align="center"><img src="./assets/readme/order-ticket.png" width="300" alt="Order panel: BTC/USDT perpetual, open/close, limit, slider, TP/SL and order book"></p>
-
-## 🧰 Me: where the low-frequency things live
-
-**Nothing permanent lives here.** Charts, the watchlist and the canvas stay outside; settings, the account, alerts and diagnostics go under Me.
-
-The first open asks a short questionnaire: markets, goal, experience, horizon, risk. The profile lands in `profile.json`, and the agent sets up the watchlist, charts and Home from it instead of asking again.
-
-Token Plan shows balance, usage, plan and top-up; after signing in the models go straight into the host's model picker. Updates and About switch between the `latest` and `next` channels, and a version that cannot be installed says it needs a newer DSH. Diagnostics give data paths, client logs and runtime diagnostics. Event alerts, price alerts and automation tasks are separate entries.
-
-## 🤖 Sharing the desk with the agent
-
-**There is no second API.** What you can click and what the agent can call are the same actions. There is one tool, `invest_action`; arguments are declared by the action, and `list_actions` / `view_action` discover them at runtime.
-
-An action knows where it must run: `host` in the background, `display` suggests a result to a page, `render` must be executed by the page showing this session. A screenshot is the only one, which is why a background session can change a chart without you switching windows.
-
-The CLI is a projection of the same registry: install a plugin and its commands appear. The bundled skills teach the agent how to use it. `dsh-invest-onboarding` covers the first run, `dsh-invest-trading` covers everything from configuration to the first paper trade, and both insist on landing the work through `invest_action` rather than just talking.
-
-## 🧪 Still experimental
-
-**The canvas is still on the `next` channel.** Multiple canvases, free-form cards and causal edges, with each card declaring its own subscription. It pans and zooms on a narrow screen; editing stays on desktop. It is not part of the workbench bundle: `dsh plugin --profile web add dsh-invest-canvas@next`.
+- **A strategy is a file you can carry**: the notes, the signal script and the parameters are all inside.
+- **Backtest, paper, live**: the same strategy, a different stage.
+- **Backtest results**: ending equity, max drawdown and fill count, reproducible.
+- **Automation**: event and price alerts write back into your session.
 
 ## 📋 Feature list
 
 | Capability | How you use it |
 |---|---|
-| Home discover | Cards assembled from data sources, wide or narrow, with toggles and a detail stack, layout stored locally |
-| Hot lists | Switch by market, then by popularity, gainers, capital flow and the rest |
-| Markets | Global through A-shares, Hong Kong, US and futures on one page; A-shares split into market, sectors and stocks |
-| Market pulse | Advancers and decliners, turnover, breadth, large versus small cap, limit-up and the dragon-tiger board |
-| Instrument detail | Intraday, candles, order book, news, filings and profile, shared by many entry points |
-| Financial charts | Candles, Pine and native indicators, drawings, overlays, replay, multiple charts |
-| Charting in one line | Say it; the indicator script is written and mounted, and its signals are painted on the candles |
-| Watchlist | Live price, turnover, sparkline and details; batch, sorting, columns, only the visible rows of a large table |
-| Dynamic groups | Natural language → read-only SQL → group; re-run the SQL or rewrite from the prompt |
-| AI columns | Model-computed columns per group; whole-column or per-row refresh, state and degradation visible |
-| Assets | Account and strategy ledgers; equity, exposure, P&L, sortable and filterable holdings |
-| Executor Session | Tabs plus the bottom order dock, tabs injectable; many accounts and executors |
-| Trade trajectory | All events faceted, searchable, with an activity overview and per-event ids and durations |
-| Human-in-the-loop | Approvals, built-in risk modes, per-order / daily / allowlist hard limits, kill switch |
-| Backtest | The same strategy over history, result written to `result.json`; external engines can be registered |
-| Watching | Price and percentage triggers wake the session; event and price alerts write back into it |
-| Multi-market · multi-account · multi-strategy | They coexist in one workspace; one session binds several markets and accounts |
-| Pluggable | Data sources, exchanges, indicator engines, backtest engines, watchlist views and pages all register in |
-| Agent surface | The unified `invest_action` + a CLI projection + bundled skills |
-| Local first | Plain files, atomic writes, a credentials domain; caches and logs are disposable |
+| Home | Discover cards, hot lists, guide |
+| Markets | Global to A-shares, indices, sectors and stocks |
+| Charting | Indicators, drawings, overlays, many charts |
+| Watchlist | Screening in one line, dynamic groups, AI columns, large tables |
+| Assets | Account or strategy view, exposure and P&L |
+| Trading | Executor Session, approvals, trajectory, order panel |
+| Strategies and backtests | Strategy files, backtest / paper / live, reproducible results |
+| Automation | Event alerts, price alerts, triggers |
+| Me | Settings, Token Plan, alerts and diagnostics |
+| Multi-market | One workspace, many accounts and strategies |
+| Pluggable | Data sources, exchanges, indicators, backtests, pages |
+| Agent | The same actions, a CLI, bundled skills |
 
 ## 📦 Install
 
@@ -521,96 +482,19 @@ CCXT declares support for 9 prediction markets (not wired into this repository; 
 
 <p align="center">
   <img src="./assets/readme/layers.svg" width="100%"
-       alt="Layer diagram: the DSH host provides the right sidebar and invest_action; the dsh-invest core splits into a host half and a client half; three sub-plugins attach through the ctx.invest service surface">
+       alt="Layer diagram: the DSH host provides the sidebar and actions; the core splits into a host half and a client half; sub-plugins attach through the service surface">
 </p>
 
-**A microkernel plus a family of peer plugins.** The core handles **data plumbing** (host half: routes,
-quotes, caches, the lake, the instrument catalog), **the workbench shell and window manager** (client
-half), and **the host side of trading** (ledger, risk, approvals, reconciliation, execution
-orchestration; real orders still live in provider executors). Home, Markets, Watchlist, Assets, Pine,
-the indicator library, Executor Session tabs and every data source are independent plugins.
+The core owns data, windows and the trading host. Home, Markets, Watchlist, Assets, Pine, the indicator library and every data source are plugins. A new market is a new provider package, not a core change.
 
-### Lifecycle: discover → research → trade
-
-| Phase | The question it answers | Where it lives |
-|---|---|---|
-| Discover | What is worth looking at today | Home's discover cards and hot lists, the Markets categories |
-| Research | Why is it moving, is it worth following | Instrument detail, charts, indicators, watchlist and dynamic groups |
-| Trade | Which rules, which account, who approves | Strategies, backtests, Executor Sessions, risk and approvals, Assets |
-
-Backtest, paper and live are **not phases**; they are different ways to run the trading phase. Drawing
-"backtest" as a cross-cutting activity suggests "it passed backtest, so paper will be about the same" —
-exactly the false certainty users should not get.
-
-### Keeping the strategy and the executor apart
-
-| Run mode | Data | Matching and ledger | Extra things it must handle |
-|---|---|---|---|
-| Backtest | Historical candles at a fixed as-of | Deterministic engine: fees + slippage | Look-ahead prevention, reproducible results |
-| Paper | Live quotes | Virtual ledger that belongs to the session | Quote gaps, the clock |
-| Live | Live quotes | Real exchange reports | **Unknown outcomes**, reconciliation, durable intent before dispatch, approvals |
-
-The only test: **strategy code must not contain an "am I in a backtest" branch.** Once a strategy knows
-which mode it is in, the modes stop producing the same thing.
-
-### The data plane: one manifest, registered by facet
-
-Each data source declares what it can do as a venue manifest. Accounts, executors, lake drivers and
-streaming connections are not separate registries — they are the manifest's `execution.adapter`,
-`execution`, `lake` and `stream` facets. Everything else hangs off these registries:
-
-| Registry | What it carries | Working example |
-|---|---|---|
-| `ctx.invest.provideVenue(s)` | The facets of one manifest (catalog / history / snapshot / quote / stream / lake / detail / execution); pure news / coin-profile sources use a detail-only manifest (`markets: []`) | Tencent A-shares (`dsh-invest-provider-tencent-finance`), FMP US equities (`dsh-invest-provider-fmp`), Binance, CCXT, Longbridge; CoinDesk / The Block / CoinGecko / Eastmoney |
-| `investRiskRules` | Risk rules | `full-access` / `human-approval` / custom rules from a DSH plugin |
-| `investIndicatorEngines` | Indicator engines | Pine (`dsh-invest-pine`) |
-| `investBacktestEngines` | Backtest engines | the deterministic engine built into the core; DSH plugins can register more |
-| `investWatchlists` | Watchlist views | the main watchlist table (`dsh-invest-watchlist`) |
-
-**The microkernel test**: exchange protocol knowledge (field names, signatures, channel spellings) in
-the core is a defect. A whole exchange belongs in one `integrations/dsh-invest-provider-*` package.
-
-An account derives from "executor × exchange": connecting an exchange derives a read-only account card
-and a data-source card at the same time. The provider itself writes the secret into the official DSH
-credential store (default `~/.dsh/.credentials.yaml`, `0600`); the core never stores exchange keys, and
-the environment / `.env` are only defaults.
-
-### Subscriptions: the app declares a scene, the client subscribes to a scene
-
-One meaning often has several usable sources (Eastmoney, Tencent and Sina all carry A-share news), so
-**candidate sources only appear in the host's `provideSceneBinding`**. The client subscribes to a scene
-id, never hard-codes a dataset, and never orders sources or writes fallbacks itself. Source selection
-happens on the host read path and **may change on every read**; the `source` on a frame is the dataset
-that actually served it, not the subscription identity. Single-source datasets can still be subscribed
-directly, including facade datasets that already wrap selection on the backend. This rule means a source
-swap needs no UI change, and a page really has only one WebSocket.
-
-### Trust: the state live trading adds
-
-Live trading can end up in "the exchange may have received it, but the outcome is unknown". The core
-treats **`unknown` as a first-class order state**, not an exception: it reconciles continuously while
-running and aligns local state to exchange reports on startup. **Intent is written to disk (append with
-its own fsync) before dispatch; if it cannot be written, the order is not sent** — otherwise a crash
-leaves you unable to say what was sent or to reconcile. On top of that sit risk rules (per-order approval
-under `human-approval`, automatic execution under `full-access`), hard limits on per-order / position /
-daily notional / daily loss / allowlist, and a kill switch that rejects every new order once pulled.
-This matters more than "it passed backtest": false certainty is more dangerous than a clear "unknown".
-
-### The file is the authority
-
-Multi-market, multi-instrument, multi-account and multi-strategy share a few directories on the same
-workspace files: `strategies.json`, `strategies/<slug>/`, `charts/<slug>/`, `watchlist.json`; accounts
-are the machine-wide `accounts.json`. Writes are tmp → fsync → rename, a corrupt primary file falls back
-to `.bak` instead of being overwritten, and caches, logs and screenshots are derived data you can delete.
+- **Strategy and executor apart**: one strategy runs as backtest, paper or live without knowing which.
+- **The file is the authority**: charts, watchlists and strategies are plain files; backup and migration are file copies.
+- **Live adds "outcome unknown"**: treat it as a first-class state, reconcile continuously, persist before dispatch.
+- **Source selection on the host**: clients subscribe to a scene, so swapping a source needs no UI change.
 
 ## 🗂️ Where your data lives
 
-The core's investment data lives in **plain files**: the files on disk are the
-authority, and the market cache is just derived data you can delete. Backup, migration and deletion are
-just file operations. (The automation-tasks plugin still keeps its plans and run history in the host's
-storage domain; that is its own data, not the core's.)
-(Window layout and chart favorites are local preferences kept in the browser's `localStorage`:
-losing them only resets a default, never loses data.)
+Strategies, charts, watchlists and accounts are **plain files**: backup and migration are file copies, and caches and logs are disposable. Window layout and chart favourites live in the browser and only reset a default if lost.
 
 **Per workspace, under `.dsh/invest/`:**
 
@@ -714,39 +598,14 @@ cash/positions ride in that session's checkpoint — never shared across Executo
 - **There is only one market lake**: `$DSH_HOME/invest/lake/` by default, independent of the workspace — the
   same instrument is the same data in every project.
 
-**Three write rules:**
+**Two write rules:**
 
-- **Atomic writes**: losing power halfway never leaves half a file, and a corrupt main file is
-  **never overwritten** — it falls back to `.bak` and waits for you to fix it. `chart.json` and
-  `watchlist.json` keep a backup chain; a corrupt `settings.json` simply falls back to defaults.
-- **Secrets live only in the official DSH credential store** (default `~/.dsh/.credentials.yaml`, `0600`), and
-  the API **never returns them**. Each provider writes into its own credential store when a connection/account is
-  created, and environment variables / `.env` are defaults only; the Providers settings page (and the agent's
-  `provider.configure`) can override them. Backing up the workspace never carries secrets — they were never there.
-- These endpoints listen on **loopback only**; anything off-machine gets a `403`.
+- **Writes are atomic**: losing power halfway never leaves half a file, and a corrupt main file falls back to its backup instead of being overwritten.
+- **Secrets live only in the official credential store**: `~/.dsh/.credentials.yaml` by default, mode `0600`; backing up the workspace never carries them.
 
 ## 🩺 Diagnostics and telemetry
 
-When something goes wrong, start with `GET /dsh-invest/telemetry` (recent logs/events and
-counters) and `/health.observability` (whether capture is on, and where it writes). Both are
-loopback routes.
-
-```bash
-curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200' | jq .counters
-curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
-```
-
-- Logs go through the host's `ctx.logger` (falling back to `console` when that service is
-  absent). Secret-looking keys, `Bearer` headers, and URL query secrets are redacted; request
-  bodies, response bodies, and credential values are never recorded.
-- Host logs/events land in `~/.dsh/invest/logs/`; browser `warn`/`error` records land in the
-  workspace's `.dsh/invest/client.log`. Both are disposable diagnostics; recovery state lives elsewhere.
-- Three deployment switches (in `cordis.yml`, not UI settings): `logLevel` (default `info`),
-  `telemetry` (default `local`; only `otlp` leaves the machine), and `otlpEndpoint`. OTLP is off
-  by default and degrades to local when the host has no `ctx.otel`.
-- Structured events carry low-cardinality facts only (action, venue, duration, bytes) — never
-  instrument codes, account ids, or amounts. Trading facts remain in the Executor Session's own
-  `session.sqlite`.
+Start with Me → Diagnostics, or the local telemetry endpoint: recent logs, events and counters are there. Logs are redacted; request bodies, response bodies and credential values are never recorded. Everything stays local unless OTLP is explicitly enabled, and trading facts stay in the Executor Session's own log.
 
 ## ❓ FAQ
 
@@ -763,14 +622,12 @@ Yes. Creating accounts, building strategies, drawing charts and placing orders a
 
 <details>
 <summary>3. Can it move my money?</summary>
-Paper needs no account: when creating an Executor Session, pick a paper executor and starting cash, and the host creates a paper account for that Executor Session only (a virtual ledger, hidden from the account page). Live trading requires you to connect an exchange key in settings; with the risk mode set to `human-approval`, every order waits for your "approve", on top of per-order / per-day / allowlist hard limits.
+Paper needs no account: the starting cash is virtual and stays out of the account page. Live trading requires you to connect an exchange key; with per-order confirmation on, every order waits for your approval, on top of per-order, per-day and allowlist hard limits.
 </details>
 
 <details>
 <summary>4. Where are the secrets stored?</summary>
-In the official DSH credential store (default `~/.dsh/.credentials.yaml`, mode `0600`), and the API never returns it.
-The provider (Binance / CCXT / Longbridge …) decides where and how to write it; environment variables are defaults only and can be overridden in Settings → Providers.
-It remains a local file, so anyone who can read your user directory can read it.
+In the official DSH credential store (default `~/.dsh/.credentials.yaml`, mode `0600`), and the API never returns it. It remains a local file, so anyone who can read your user directory can read it.
 </details>
 
 <details>
@@ -780,38 +637,15 @@ A failed write cannot corrupt it: writes are atomic, and a main file that fails 
 
 <details>
 <summary>6. Which markets are supported?</summary>
-Binance (spot / perpetuals / executor / exchange adapter) lives in `dsh-invest-provider-binance`; CCXT-backed exchanges in `dsh-invest-provider-ccxt`; Tencent A-shares / indices in `dsh-invest-provider-tencent-finance`; Longbridge HK/US quotes and trading in `dsh-invest-provider-longbridge`. The core is a microkernel: adding a market means writing one manifest and registering it through `ctx.invest.provideVenue(s)` (the executor / adapter / lake driver / stream are its facets), without touching the core.
+A-shares, Hong Kong, US, crypto, futures, macro and prediction markets all have working data sources; the full list is in the tables above. The core is a microkernel, so a new market is a new provider package.
 </details>
 
 <details>
 <summary>7. Does it work on a phone?</summary>
-Yes. The panel itself is responsive: at 390px the navigation moves to the bottom, category strips scroll
+Yes. The panel itself is responsive: at phone width the navigation moves to the bottom, category strips scroll
 sideways, pages swipe as whole pages, and detail and settings push onto a page stack where both the back
 gesture and the browser back button return to the previous page. The desktop layout is not squeezed into
 a phone layout — both are the same components switching on container width.
-</details>
-
-<details>
-<summary>8. Do all data sources need an API key?</summary>
-Most do not: Tencent, Eastmoney, Sina, exchange-official files and the Federal Reserve / ECB / ChinaBond
-public pages are free. The few that do (Lixinger, TuShare, FMP, Finnhub, Longbridge, Infoway, Polygon…)
-are marked "Get API KEY" in the [data-source tables](#data-sources-and-exchanges-the-workbench-supports),
-with free-tier limits stated on the same row.
-</details>
-
-<details>
-<summary>9. Does it sync across devices?</summary>
-There is no built-in cloud sync: the data is local files, and there is no "sign in and everything comes
-back". To sync, put the workspace's `.dsh/invest/` and the home's `$DSH_HOME/invest/` into your own sync
-or backup scheme. When two instances write the same file at once, the later writer gets
-`stale-revision` instead of silently overwriting the other.
-</details>
-
-<details>
-<summary>10. Why does a quote sometimes say "stale / load failed"?</summary>
-Because the upstream really failed. The UI never passes the previous value off as live: when it can, it
-shows the value with its time and a "stale" badge; when it cannot, it says "load failed" and offers a
-retry. Every read must land on data or on a retryable failure — never on a spinner that never ends.
 </details>
 
 ## 🛠️ Development
