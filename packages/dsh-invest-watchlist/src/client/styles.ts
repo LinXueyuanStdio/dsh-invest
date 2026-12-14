@@ -1156,6 +1156,19 @@ const CSS = `
   color: var(--wl-text);
 }
 
+/*
+ * 宿主的 .dialog 也是单类选择器,而 UI primitives 的样式可能晚于本插件的
+ * 样式注入(桌面端升级后出现过)。同权重时后注入的 380px 会盖掉这里的宽度,
+ * 表格设置就缩成宿主默认小弹窗。重复一次类名抬高权重,和大分组/运行详情
+ * 两个卡片保持一致。
+ */
+.dsh-invest-watchlist-settings.dsh-invest-watchlist-settings {
+  width: min(1040px, 100%);
+  height: min(700px, 100%);
+  max-height: 100%;
+  padding: 0;
+}
+
 /* 宿主卡片的唯一子节点:把左栏与右侧正文排成一行。 */
 .dsh-invest-watchlist-settings-frame {
   display: flex;
@@ -2976,6 +2989,11 @@ const CSS = `
   color: var(--wl-text);
 }
 
+/* 同 settings:宿主 .dialog 可能晚注入,抬高权重保住 420。 */
+.dsh-invest-watchlist-group-dialog.dsh-invest-watchlist-group-dialog {
+  width: min(420px, 100%);
+}
+
 .dsh-invest-watchlist-group-dialog-text {
   margin: 0;
   color: var(--wl-text-soft);
@@ -3474,6 +3492,14 @@ const CSS = `
   max-height: 100%;
   padding: 0;
   overflow: hidden;
+}
+
+/* 同 settings:宿主 .dialog 可能晚注入,抬高权重保住 720。 */
+.dsh-invest-watchlist-airun-modal.dsh-invest-watchlist-airun-modal {
+  width: min(720px, 100%);
+  height: min(720px, 100%);
+  max-height: 100%;
+  padding: 0;
 }
 
 .dsh-invest-watchlist-airun {
