@@ -84,7 +84,7 @@ test.describe('US-7 实盘被另一个实例持有', () => {
     });
 
     await page.getByTestId('asset-live-button').click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog', { name: /in use by another instance|被另一个实例占用/ });
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog).toContainText(/强制接管|Take over/);
     // 先说明情况（含 pid），再说明接管会做什么；E2E 默认英文，不显示中文兜底。
@@ -100,6 +100,10 @@ test.describe('US-7 实盘被另一个实例持有', () => {
     await dialog.getByRole('button', { name: /强制接管|Take over/ }).click();
     await expect.poll(() => bodies).toContainEqual(expect.objectContaining({ force: true }));
     await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(1, { timeout: 20_000 });
+    /*
+     * POST 是替身成功，服务端没有真的 live 会话；整页读出会失败并弹它自己的
+     * 「Could not read the executor session」。这条故事只证明锁定弹窗关掉、整页压上了。
+     */
     await expect(dialog).toHaveCount(0);
   });
 });

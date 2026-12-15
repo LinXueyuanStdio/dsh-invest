@@ -21,6 +21,7 @@ import { openManager } from '../packages/download/helpers.ts';
 import { envelope, mockDetail, openDetail, seedTencentSymbol } from '../support/detail.ts';
 import {
   createStrategy,
+  clickThroughGates,
   openChart,
   openExchangeTab,
   openProviderSettings,
@@ -152,15 +153,11 @@ async function openPlugin(page: Page): Promise<void> {
   await page.waitForTimeout(1200);
   await passModalGates(page);
   const plugins = page.getByRole('button', { name: /^Plugins$|^插件$/ }).first();
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    await passModalGates(page);
-    if (await plugins.click({ timeout: 3_000 }).then(() => true, () => false)) break;
-    await page.waitForTimeout(500);
-  }
+  await clickThroughGates(page, plugins);
   // 用户装的是组合包 dsh-invest-workbench；核心插件的详情页不是要拍的界面。
   const card = page.getByText(/^DSH Invest Workbench$|^大烧货投资$/u).first();
   await expect(card).toBeVisible({ timeout: 20_000 });
-  await card.click({ timeout: 10_000 });
+  await clickThroughGates(page, card, { timeout: 10_000 });
   await expect(page.getByTestId('settings-board')).toBeVisible({ timeout: 20_000 });
   // 插件元数据与组件是异步读的，骨架屏会拍成一张只有灰条的图。
   await page.getByText(/Workbench preferences|工作台偏好/u).first().waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});

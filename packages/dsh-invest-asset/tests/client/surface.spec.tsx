@@ -795,6 +795,25 @@ describe('等待与看门狗', () => {
     }
   });
 
+  it('订阅已 ack 但首帧没到,看门狗仍会落成可重试失败', async () => {
+    vi.useFakeTimers();
+    try {
+      const api: InvestPortfoliosApi = {
+        subscribe(_options, handlers) {
+          queueMicrotask(() => { handlers.onStatus?.('live'); });
+          return { stop: () => undefined, refresh: () => undefined };
+        },
+      };
+      const view = render({ api });
+      expect(view.text()).toContain(DICT_EN['asset.loading']);
+      await flush(async () => { await vi.advanceTimersByTimeAsync(13_000); });
+      expect(view.text()).toContain(DICT_EN['asset.timeout']);
+      expect(view.text()).not.toContain(DICT_EN['asset.loading']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('报错后再刷新又没回应时,看门狗把刷新按钮放回来', async () => {
     vi.useFakeTimers();
     try {

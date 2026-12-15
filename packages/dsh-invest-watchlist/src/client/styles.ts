@@ -1961,7 +1961,7 @@ const CSS = `
 
 
 /* 动态分组:宿主 Modal 卡片。正文交给 content 区滚动,页脚固定。 */
-.dsh-invest-watchlist-dynamic {
+.dsh-invest-watchlist-dynamic.dsh-invest-watchlist-dynamic {
   width: min(680px, 100%);
   max-height: min(820px, 100%);
   gap: 14px;
@@ -3448,7 +3448,7 @@ const CSS = `
   font-size: 12px;
 }
 
-.dsh-invest-watchlist-ai-refresh-all {
+.dsh-invest-watchlist-ai-refresh-all.dsh-invest-watchlist-ai-refresh-all {
   width: min(520px, 100%);
 }
 

@@ -377,14 +377,11 @@ function usePortfolios(
         }
       },
       onStatus(status) {
-        if (status === 'retrying') {
-          // 重连中:保留已有数据，等看门狗兜底，不把一次抖动画成错误。
-          return;
-        }
-        if (status !== 'down') {
-          clearTimer();
-          return;
-        }
+        /*
+         * ack 会把订阅推到 live，但首帧未必同时到；只有帧或明确的 down 才结算看门狗。
+         * 否则 ack 之后帧丢了，页面会永远停在「正在读取」——连重试入口都没有。
+         */
+        if (status !== 'down') return;
         downRef.current = true;
         clearTimer();
         setState((prev) => ({

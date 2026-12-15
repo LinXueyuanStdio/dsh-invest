@@ -6,7 +6,7 @@
  * 控件、代理输入框与通道名即 dist-tag，并留下整页截图。
  */
 import { expect, test } from '@playwright/test';
-import { appUrl, passModalGates } from '../../../support/trading.ts';
+import { appUrl, clickThroughGates, passModalGates } from '../../../support/trading.ts';
 
 test('投资插件详情页里的通用、回放、代理分组', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
@@ -15,14 +15,10 @@ test('投资插件详情页里的通用、回放、代理分组', async ({ page 
   await passModalGates(page);
 
   const plugins = page.getByRole('button', { name: /^Plugins$|^插件$/ }).first();
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    await passModalGates(page);
-    if (await plugins.click({ timeout: 3_000 }).then(() => true, () => false)) break;
-    await page.waitForTimeout(500);
-  }
+  await clickThroughGates(page, plugins);
   const card = page.getByRole('button', { name: /^(View|查看) (投资|Invest)$/ }).first();
   await expect(card).toBeVisible({ timeout: 20_000 });
-  await card.click({ timeout: 10_000 });
+  await clickThroughGates(page, card, { timeout: 10_000 });
 
   await expect(page.getByTestId('settings-board')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('heading', { name: /^(Appearance|外观)$/ })).toBeVisible();

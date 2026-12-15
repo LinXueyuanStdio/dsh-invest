@@ -115,6 +115,7 @@ CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/wo
   直接 import support，新故事别再复制 `Get started`、`onboarding-page` 这一套选择器。`openChart` 默认在导航前抑制引导；**测引导本身**的套件传
   `openChart(page, { suppressOnboarding: false })`，并且只用 `dismissHostGates`
   关宿主门（用完整版会关掉被测对象）。
+  会被宿主门挡住的按钮（例如 Plugins 页的插件卡）用 `clickThroughGates`，别自己复制重试循环。
 - **公共 fixture**：`fixtures/mock-*.mjs`、`fixtures/scripted-model.mjs` 由
   `scripts/e2e.mjs` 注入，别在 spec 里自己起。
 - **截图**：一律走 `testInfo.outputPath()`（或 `support/shot.ts` 的 `shot()`），落在

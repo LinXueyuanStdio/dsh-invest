@@ -10,23 +10,15 @@
  * 不依赖 API Key：详情页是静态文档。界面语言跟随宿主，中英文都认。
  */
 import { expect, test } from '@playwright/test';
-import { appUrl, passModalGates } from '../../../support/trading.ts';
+import { appUrl, clickThroughGates, passModalGates } from '../../../support/trading.ts';
 
 /** 从当前页打开 Plugins → Infoway 详情页。 */
 async function openInfoway(page: import('@playwright/test').Page): Promise<void> {
-  /*
-   * 预览说明/首跑欢迎层是宿主模态,出现时机不固定(有时在 `passModalGates` 之后
-   * 才挂上),遮罩会吃掉导航点击。每次点之前再过一遍门,点不动就重试。
-   */
   const plugins = page.getByRole('button', { name: /^Plugins$|^插件$/ }).first();
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    await passModalGates(page);
-    if (await plugins.click({ timeout: 3_000 }).then(() => true, () => false)) break;
-    await page.waitForTimeout(500);
-  }
+  await clickThroughGates(page, plugins);
   const title = page.getByText(/Infoway Global Markets|Infoway 全球行情/).first();
   await expect(title).toBeVisible({ timeout: 20_000 });
-  await title.click({ timeout: 10_000 });
+  await clickThroughGates(page, title, { timeout: 10_000 });
 }
 
 test('Infoway 的插件详情页展示接入说明、外链与设置', async ({ page }, testInfo) => {

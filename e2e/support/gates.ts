@@ -18,7 +18,7 @@
  * @module e2e/support/gates
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   closeOnboarding,
   closeOnboardingDialog,
@@ -98,6 +98,33 @@ export async function dismissHostGates(page: Page): Promise<void> {
  */
 export async function passModalGates(page: Page): Promise<void> {
   await drain(page, [closeLoginGate, closeOnboardingDialog, closeConfigureLater, closePreview], 12);
+}
+
+/**
+ * 点一个可能被宿主启动门挡住的控件。
+ *
+ * 预览说明 / 登录门会在导航后过一拍才挂上来；每次尝试前先过一遍门，点不动就退避再试。
+ * @param page - Playwright 页面。
+ * @param target - 要点的控件。
+ * @param options - 重试次数与单次点击超时。
+ */
+export async function clickThroughGates(
+  page: Page,
+  target: Locator,
+  options: { readonly attempts?: number; readonly timeout?: number } = {},
+): Promise<void> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < (options.attempts ?? 8); attempt += 1) {
+    await passModalGates(page);
+    try {
+      await target.click({ timeout: options.timeout ?? 3_000 });
+      return;
+    } catch (error) {
+      lastError = error;
+      await page.waitForTimeout(400);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('clickThroughGates: target was not clickable');
 }
 
 /**

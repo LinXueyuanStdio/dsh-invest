@@ -13,10 +13,10 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { appUrl, unique, workspaceDir } from './env.ts';
-import { passModalGates } from './gates.ts';
+import { clickThroughGates, passModalGates } from './gates.ts';
 import { suppressOnboarding } from './onboarding.ts';
 
-export { appUrl, passModalGates, suppressOnboarding, unique };
+export { appUrl, clickThroughGates, passModalGates, suppressOnboarding, unique };
 
 /**
  * 宽档竖栏自动收起：把指针移到左缘热区，等它滑出来。

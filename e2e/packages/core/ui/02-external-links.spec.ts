@@ -9,16 +9,12 @@
  * 数据，是这条路径上最稳的一个外部链接。
  */
 import { expect, test } from '@playwright/test';
-import { appUrl, ensureRailNav, passModalGates, suppressOnboarding } from '../../../support/trading.ts';
+import { appUrl, clickThroughGates, ensureRailNav, passModalGates, suppressOnboarding } from '../../../support/trading.ts';
 
 /** 打开 Plugins 页并进入工作台详情页（桌面端装的就是这一页）。 */
 async function openInvestPluginPage(page: import('@playwright/test').Page): Promise<void> {
   const plugins = page.getByRole('button', { name: /^Plugins$|^插件$/ }).first();
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    await passModalGates(page);
-    if (await plugins.click({ timeout: 3_000 }).then(() => true, () => false)) break;
-    await page.waitForTimeout(500);
-  }
+  await clickThroughGates(page, plugins);
   /*
    * 两种安装形态都认：桌面端装的是工作台组合包（`dsh-invest-workbench`，内核是它的
    * 一行），开发机/CI 的 e2e profile 装的是内核本身。偏好卡片现在两边都在，所以
@@ -28,7 +24,7 @@ async function openInvestPluginPage(page: import('@playwright/test').Page): Prom
   const coreCard = page.getByRole('button', { name: /^(View|查看) (投资|Invest)$/ }).first();
   await expect(coreCard.or(workbenchCard)).toBeVisible({ timeout: 20_000 });
   const workbench = (await workbenchCard.count()) > 0;
-  await (workbench ? workbenchCard : coreCard).click({ timeout: 10_000 });
+  await clickThroughGates(page, workbench ? workbenchCard : coreCard, { timeout: 10_000 });
   await expect(page.getByTestId('settings-board')).toBeVisible({ timeout: 20_000 });
   // 工作台页上偏好卡片与数据源总览并存（卡片排在总览前面）；内核页没有总览。
   if (workbench) await expect(page.getByTestId('plugin-summary')).toBeVisible({ timeout: 20_000 });

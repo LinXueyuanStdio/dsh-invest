@@ -1,7 +1,7 @@
 /**
  * 用户故事：实盘执行会话是全机唯一的 `live`，数据落在 `~/.dsh/invest/live`。
  *
- * 隔离工作区里写一张已连接的 live 账户卡（执行器用 Binance 的现货 live 工厂），
+ * 隔离 DSH_HOME 里写一张已连接的 live 账户卡（执行器用 Binance 的现货 live 工厂），
  * 点「实盘」后应当创建固定 id `live` 的会话，页面能打开，库在临时 DSH_HOME 下。
  */
 
@@ -15,10 +15,9 @@ test.describe('US-9 全局实盘会话', () => {
     test.setTimeout(120_000);
     const errors: string[] = [];
     page.on('pageerror', (error) => { errors.push(error.message); });
-    const workspace = process.env.DSH_E2E_WORKSPACE;
-    if (workspace === undefined) throw new Error('DSH_E2E_WORKSPACE is not set');
-    const home = join(workspace, '..', '..', '..');
-    const invest = join(workspace, '.dsh', 'invest');
+    const home = process.env.DSH_E2E_HOME;
+    if (home === undefined || home === '') throw new Error('DSH_E2E_HOME is not set');
+    const invest = join(home, 'invest');
     await mkdir(invest, { recursive: true });
     await writeFile(join(invest, 'accounts.json'), `${JSON.stringify({
       schemaVersion: 1,

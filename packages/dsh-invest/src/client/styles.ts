@@ -5560,7 +5560,11 @@ const CSS = `
  *
  * 尺寸不写视口 media query:面板宽度用 min() 直接跟着视口算,与「侧栏多宽」无关。
  */
-.dsh-invest-dialog {
+/*
+ * 宿主 0.3.0 起 ui-primitives 是立即动态插件，Modal 的 .dialog 样式晚于本插件注入；
+ * 同一个元素上的单类选择器会被它的 width/gap/padding 覆盖。重复类名抬高权重。
+ */
+.dsh-invest-dialog.dsh-invest-dialog {
   container: dsh-invest-dialog / inline-size;
   display: flex;
   flex-direction: column;
@@ -7987,7 +7991,7 @@ const CSS = `
  * strategy.md 编辑器。材质仍归宿主 Modal;这里把卡片换成一张「策略纸」:
  * 行号槽贴着正文,正文占满可用高度,文件身份与保存状态各占一头。
  */
-.dsh-invest-editor-card {
+.dsh-invest-editor-card.dsh-invest-editor-card {
   container: dsh-invest-editor / inline-size;
   width: min(760px, 100%);
   height: min(680px, 100%);
@@ -8280,7 +8284,7 @@ const CSS = `
    宿主 Modal 管标题、关闭按钮、Escape 与焦点归还;这里只管卡片宽度、正文节奏,
    以及正文末尾那张「本次运行」—— 它汇总这一条会话真正会用的东西。 */
 
-.dsh-invest-session-dialog {
+.dsh-invest-session-dialog.dsh-invest-session-dialog {
   /* 容器查询按卡片宽度(手机上为 min(460px, 100% - 48px)),不按视口。 */
   container: dsh-invest-session / inline-size;
   width: min(460px, 100%);
@@ -12386,7 +12390,7 @@ const CSS = `
  * 早先是整卡 overflow:auto,于是选到「市场与账户」这种长步骤时,底部唯一的出口
  * (下一步)会被推出视口 —— 用户得先滚动才找得到它。
  */
-.dsh-invest-wizard-card {
+.dsh-invest-wizard-card.dsh-invest-wizard-card {
   display: flex;
   flex-direction: column;
   /* 卡片宽度决定内部两列/单列,所以容器查询建在它身上。 */
@@ -13364,7 +13368,7 @@ const CSS = `
 }
 
 /* 创建策略前的免责提示:独立于向导的流程门。 */
-.dsh-invest-disclaimer {
+.dsh-invest-disclaimer.dsh-invest-disclaimer {
   display: grid;
   gap: 10px;
   width: min(460px, 100%);
@@ -13877,7 +13881,7 @@ const CSS = `
   color: var(--dsw-alias-label-primary-foreground, #fff);
 }
 
-.dsh-invest-layouts {
+.dsh-invest-layouts.dsh-invest-layouts {
   container: dsh-invest-layouts / inline-size;
   display: flex;
   flex-direction: column;
@@ -15341,7 +15345,7 @@ const CSS = `
  * 两个弹窗都用宿主的 Modal（不是自己的遮罩）：宿主管层叠、焦点与 Esc，
  * 套在下载弹窗里的标的选择器才能稳定压在它上面。这里只写卡片尺寸与内部布局。
  */
-.dsh-invest-downloads-dialog {
+.dsh-invest-downloads-dialog.dsh-invest-downloads-dialog {
   /*
    * 弹窗是**自己的具名容器**:它 portal 到 body,交易页的 dsh-invest-trade 容器查询
    * 到不了它;而详情里「单列 / 两列」要跟着弹窗宽度走。名字必须写出来 ——
@@ -15536,7 +15540,7 @@ const CSS = `
  * 不是卡片堆:左标签、右控件、行间一根发丝线，像一张参数清单。
  * 底部「本次下载」摘要是唯一强调元素 —— 点开始前一眼复核将要发生什么。
  */
-.dsh-invest-downloads-dialog--sheet {
+.dsh-invest-downloads-dialog--sheet.dsh-invest-downloads-dialog--sheet {
   width: min(560px, calc(100vw - 32px));
   max-height: min(88vh, 700px);
   padding: 0;
@@ -17324,7 +17328,7 @@ const CSS = `
 .dsh-invest-board-row-note { margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11px; }
 .dsh-invest-board-row-docs { align-self: flex-start; color: var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary, inherit)); font-size: 11.5px; text-decoration: none; }
 .dsh-invest-board-row-docs:hover { text-decoration: underline; }
-.dsh-invest-board-dialog { width: min(640px, calc(100vw - 48px)); }
+.dsh-invest-board-dialog.dsh-invest-board-dialog { width: min(640px, calc(100vw - 48px)); }
 .dsh-invest-board-dialog-body { display: flex; flex-direction: column; gap: 10px; }
 .dsh-invest-board-dialog-fields { display: flex; flex-direction: column; gap: 12px; }
 @container dsh-invest-board (min-width: 560px) {
@@ -19793,7 +19797,7 @@ const CSS = `
   justify-content: center;
   gap: 8px;
 }
-.dsh-invest-executor-session-error-dialog { width: min(440px, calc(100vw - 48px)); }
+.dsh-invest-executor-session-error-dialog.dsh-invest-executor-session-error-dialog { width: min(440px, calc(100vw - 48px)); }
 .dsh-invest-executor-session-error-dialog-body { display: flex; flex-direction: column; gap: 10px; }
 .dsh-invest-executor-session-error-dialog-message {
   margin: 0;

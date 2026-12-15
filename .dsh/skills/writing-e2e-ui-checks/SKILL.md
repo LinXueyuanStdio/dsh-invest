@@ -96,7 +96,7 @@ createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dia
 | 模块 | 放什么 | 常用导出 |
 |---|---|---|
 | `support/env.ts` | 地址、隔离目录、唯一后缀 | `appUrl`、`dshHome`、`workspaceDir`、`unique` |
-| `support/gates.ts` | 宿主启动门与投资首启遮蔽 | `dismissHostGates`、`passModalGates`、`dismissStartupGates`、`dismissOnboarding` |
+| `support/gates.ts` | 宿主启动门与投资首启遮蔽 | `dismissHostGates`、`passModalGates`、`clickThroughGates`、`dismissStartupGates`、`dismissOnboarding` |
 | `support/onboarding.ts` | 引导状态、入口与本地兜底键 | `onboardingPage`、`forgetOnboarding`、`seedOnboardingDismissed`、`suppressOnboarding` |
 | `support/trading.ts` | 投资面板/图表/交易页导航、设置里的交易账户、执行会话 | `openChart`、`openTrading`、`enterTrading`、`ensureRailNav`、`openExchangeTab`、`createStrategy`、`createExecutorSession`、`startExecutorSession` |
 | `support/chart.ts` | 图表标签条与布局菜单 | `openChartTabs`、`tabs`、`openMenu`、`openAllLayouts`、`isBarsUrl` |
