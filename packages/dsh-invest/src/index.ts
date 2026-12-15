@@ -489,8 +489,12 @@ export type { VenueRegistry } from './host/lake/venues/registry.ts';
 export type { InvestLakeVenues, LakeDriverFactory } from './host/lake/venues/service.ts';
 export type { Bar, DataKind } from './host/lake/types.ts';
 export type { InstrumentFile } from './host/lake/instrument.ts';
-/** 契约周期：同时接受 N+单位（`1m` / `1h` / `1y`）与 Vela 写法（`60` / `D` / `Y`）；内部规范化为 N+单位。`HistoryCaps.timeframes` 用的就是它，由 provider 声明。 */
-export type { TimeframeInput, TimeframeInput as Resolution, TimeframeInput as Timeframe } from './shared/market/time.ts';
+/**
+ * 契约周期：`Timeframe` / `Resolution` 是规范化的 N+单位（`1m` / `1h` / `1y`），
+ * `TimeframeInput` 还接受 Vela 写法（`60` / `D` / `Y`），`HistoryCaps.timeframes`
+ * 等声明面用的就是它，由 provider 声明；核心在入口归一到 `Timeframe`。
+ */
+export type { Timeframe, TimeframeInput, Resolution } from './shared/market/time.ts';
 export type {
   VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet, QuoteFacet, LakeFacet, LakeCaps, ExecutionFacet,
   CatalogCaps, HistoryCaps, SnapshotCaps, SnapshotTicker, SnapshotPage,

@@ -3,6 +3,41 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.11.0] - 2026-12-15
+
+### Added
+
+- **周期由数据源声明**：图表、自选、预警、回测与执行会话可以请求 provider 在
+  `history.caps.timeframes` 里声明的任意周期，秒级（`1s`）、tick（`3t`）与年线（`1y`）
+  都在语法里；核心不再维护固定的档位白名单，图表周期菜单里出现哪些档位由源自己决定。
+  契约字段同时接受 N+单位（`1h` / `1d` / `3M` / `1y`）与 Vela 写法（`60` / `D` / `M` /
+  `Y`），内部统一规范化为 N+单位（`60m` → `1h`、`7d` → `1w`）。
+- **42.space 只读数据源**：新增 `dsh-invest-provider-fortytwo`，提供事件结果代币的目录、
+  价格 K 线、批量报价与简况；免 Key、只读，按 USDT 原始价格交付，不把价格当概率、
+  不夹进 0–1、不要求同一市场的价格和为 1。已随开箱组合 `dsh-invest-workbench` 安装。
+- **预测市场按原始价格显示**：K 线、价格轴、图例、详情与自选统一用原始价格，去掉
+  0–1 夹逼、百分比轴与按市场家族隐藏成交量；预测市场也允许参与股票底图的 K 线叠加
+  （42.space / Kalshi 有 OHLC），宏观序列仍不可叠加。
+
+### Changed
+
+- **发布链支持子集发布**：`order` / `pack` / `verify-installed` / `verify-mirror` /
+  `publish` 接受 `--only pkg[,pkg]`，打包目录只含点名的包；没有核心时的正式 tag 用
+  workbench 或单包的名字（如 `dsh-invest-workbench-v1.0.0`）。`verify-mirror` 对自家包
+  设 `minimumReleaseAgeExclude`，第三方依赖仍按 24h 冷静期校验。
+
+### Fixed
+
+- **周期在各层的边界**：`/data` 与 Vela 周期的互译、`chart.set_timeframe` 接受并归一
+  契约写法、`market.watch` 按契约周期比较、bars 缓存与本地聚合、调度价格预警、回测
+  读取与执行会话的 live gap 判定都改用同一份周期解析器；年线与秒级周期、`60m`/`60`
+  等别名不再在某一层被拒绝。
+- **市场区域归类**：搜索面板按 `/sources` 声明的市场展示名认区域，JPX 不再被归进
+  「股票」；`jp` 规则补上 `jpx`。
+- **组合包装不上**：SheetJS 的 URL 子依赖被 pnpm 11 拒绝（`ERR_PNPM_EXOTIC_SUBDEP`）；
+  抽出共享编译产物 `dsh-invest-shared`，cnindex / worldbank / sws / pbc / jpx 改为
+  依赖它，发布清单里不再有 URL 依赖。
+
 ## [0.10.0] - 2026-12-14
 
 ### Added

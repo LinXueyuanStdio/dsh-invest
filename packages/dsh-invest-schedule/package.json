@@ -2,7 +2,7 @@
   "name": "dsh-invest-schedule",
   "description": "DSH 插件:invest 的自动化任务 —— 宿主存储上的定时处理器(事件提醒 event-alert + 收盘价预警 price-alert,下游插件共用订阅面) | DSH plugin: scheduled handlers on the Host storage domain for the invest workbench.",
   "icon": "icon.svg",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",

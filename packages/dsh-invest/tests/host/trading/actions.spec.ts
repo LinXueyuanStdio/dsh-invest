@@ -225,7 +225,7 @@ describe('策略文件动作', () => {
       configured: true,
       path: 'strategies/alpha/signal.pine',
       absolutePath: resolve(root, 'strategies/alpha/signal.pine'),
-      config: { timeframe: '5', plot: 'signal' },
+      config: { timeframe: '5m', plot: 'signal' },
     });
     expect(after.script).toBeUndefined();
   });
