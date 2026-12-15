@@ -690,7 +690,7 @@ pnpm run e2e            # Playwright 端到端
 - **AGPL 只随 pine 走。** `dsh-invest-pine` 打包了同样 AGPL 的 `pinets` 与 `@luxalgo/vela-pinets`；
   逐项声明见 [`THIRD-PARTY-NOTICES.md`](./packages/dsh-invest-pine/THIRD-PARTY-NOTICES.md)。
 
-作者：[LinXueyuanStdio](https://linxueyuan.online) · 邮箱：linxy59@mail2.sysu.edu.cn
+作者：[LinXueyuanStdio](https://linxueyuan.online)
 
 ## 免责声明
 
