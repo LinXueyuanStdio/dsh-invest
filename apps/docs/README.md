@@ -84,7 +84,7 @@ DSH_E2E_PATH=e2e/docs pnpm run e2e:run            # 已构建过，只重跑截�
 | `DOCS_SITE` | `https://LinXueyuanStdio.github.io/dsh-invest` | canonical / sitemap / OG 的 origin；带 base 时会自动剥掉 |
 | `DOCS_BASE` | `/dsh-invest` | 站点挂载路径；GitHub Pages 项目站需要它 |
 
-仓库现有自定义域名 `linxueyuan.online`，所以 `.github/workflows/docs.yml` 在构建步骤显式设了 `DOCS_SITE: https://linxueyuan.online`；本地不设这个变量时仍用上面的默认值。
+仓库使用自定义域名 `docs.dsh-invest.com`，所以 `.github/workflows/docs.yml` 在构建步骤显式设了 `DOCS_SITE: https://docs.dsh-invest.com` 与 `DOCS_BASE: /`；本地不设这两个变量时仍用上面的默认值。
 
 换自定义域名时设 `DOCS_BASE=/`，并在 `apps/docs/public/CNAME` 写域名。
 

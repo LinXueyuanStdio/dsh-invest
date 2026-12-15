@@ -1,8 +1,6 @@
 /**
  * 模板一：盯住一只票（营销漏斗第 2 段，1–5 分钟）。
  *
- * 需求文档：dsh-invest-marketing/vault/Campaigns/首跑漏斗：引导页与三个模板场景.md
- *
  * 走脚本化模型：模板卡把 prompt 预填进输入框，用户发送后 agent 把 600519 的
  * 日线画出来、加一条 MA，并按「跌穿现价 3%」建一条价格预警。需要
  * `DSH_E2E_SCRIPTED_MODEL=1`（CI 的 journey 套件已带）。

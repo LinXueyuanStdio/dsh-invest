@@ -1,8 +1,6 @@
 /**
  * 模板三：一句话出图（营销漏斗第 2 段，1–5 分钟）。
  *
- * 需求文档：dsh-invest-marketing/vault/Campaigns/首跑漏斗：引导页与三个模板场景.md
- *
  * 走脚本化模型：模板卡预填 prompt，用户发送后 agent 用 `chart.apply_script` 挂
  * BB 与 MACD、再用 `chart.add_drawing` 画一条线。需要 `DSH_E2E_SCRIPTED_MODEL=1`。
  *

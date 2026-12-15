@@ -8,4 +8,4 @@ contact_links:
     about: 如果现象与 dsh-invest 无关（例如官方页签、设置页、模型列表本身的问题），请提到上游仓库。
   - name: 贡献指南
     url: https://github.com/LinXueyuanStdio/dsh-invest/blob/main/CONTRIBUTING.md
-    about: 提交 PR 前请先看「三条容易踩的约定」与闸门退出码那两节。
+    about: 提交 PR 前请先看「改完跑什么」与「会咬人的坑」两节。

@@ -1,5 +1,5 @@
 name: 功能建议
-description: 想让 invest 页签多做点什么（接数据、加阶段、改流程…）
+description: 想让投资工作台多做点什么（接数据源、加页面、改流程…）
 title: "[Feature] "
 labels:
   - enhancement
@@ -7,19 +7,15 @@ body:
   - type: markdown
     attributes:
       value: |
-        本插件目前是 **0.1.0 预览**：只有静态界面与只读阶段模型，没有接任何真实数据。
-        所以「把某个数据接进来」这类建议非常有价值 —— 但请顺便说清**数据从哪来**，
-        因为下一步的设计几乎完全取决于这一点。
-
-        也请看一眼 [README 的状态表](https://github.com/LinXueyuanStdio/dsh-invest#%E7%8A%B6%E6%80%81010)
-        「刻意不做」那两行：预览版不写用户数据、不碰凭据。要改这条边界，请单独说明理由。
+        先说清你想解决的问题和使用场景，再说希望做成什么样。能说明**数据从哪来**会很有帮助 ——
+        接入新数据通常意味着新增或修改 provider 包，也可能涉及凭据、限流与持久化。
 
   - type: textarea
     id: problem
     attributes:
       label: 你遇到的问题
       description: 先说问题，再说方案。你现在是怎么绕过它的？
-      placeholder: 例：我把持仓记在别的地方，每天都得手工对照右侧栏的阶段清单，容易漏。
+      placeholder: 例：我每天要手工把几个群的行情消息整理进自选，容易漏。
     validations:
       required: true
 
@@ -51,8 +47,8 @@ body:
       description: |
         例：券商导出的 CSV 放在工作区某个目录；某个 HTTP API（要不要密钥？）；
         由 DSH 模型从剪贴板/对话里抽取；手工在界面里录入。
-        **这决定了它是「只读展示」还是「要持久化 + 可能要凭据」**，也决定了它能不能
-        留在预览版那条「不碰用户数据」的边界之内。
+        **这决定了它需要哪类 provider 能力（只读展示 / 持久化 / 交易）、是否要新增凭据配置，
+        以及访问频率是否受上游限制。**
     validations:
       required: false
 

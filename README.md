@@ -666,7 +666,7 @@ pnpm run e2e            # Playwright 端到端
 ## 🤝 参与贡献
 
 - 行为不对、或者想要的新能力：[开一个 issue](https://github.com/LinXueyuanStdio/dsh-invest/issues/new/choose)，缺陷与功能各有一份模板。
-- 想改代码：先读 [CONTRIBUTING.md](./CONTRIBUTING.md)（环境、三条容易踩的约定、闸门与退出码），再读 [AGENTS.md](./AGENTS.md)。
+- 想改代码：先读 [CONTRIBUTING.md](./CONTRIBUTING.md)（环境、改完跑什么、会咬人的坑），再读 [AGENTS.md](./AGENTS.md)。
 - 安全漏洞请走[私密报告](https://github.com/LinXueyuanStdio/dsh-invest/security/advisories/new)，不要开公开 issue。
 
 ## 🙏 致谢

@@ -3,7 +3,7 @@
 谢谢你愿意花时间。这个仓库不大，但有几条约定不写下来就会被踩反 —— 先扫一遍，能省下一轮来回。
 
 > 深水区在 [AGENTS.md](./AGENTS.md)：三层验证链的分工、服务注入的判据、数据态约定，以及
-> i18n / 设置 / 样式的铁律。这篇只讲三件事：**从这里怎么跑起来、改完怎么证明没坏、怎么提交**。
+> i18n / 设置 / 样式的铁律。这篇讲四件事：**从这里怎么跑起来、改完怎么证明没坏、怎么提交、怎么发布**。
 
 ## 🚀 五分钟跑起来
 
@@ -46,7 +46,7 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 ```
 
 提交前在仓库根跑 `pnpm run check:all` —— 先 lint / duplication，再 pine 构建 → 核心全链路 → 各子包。
-源码卫生另有 `.github/workflows/lint.yml` 单独跑这两条（`ci.yml` 刻意不跑那一族）。
+源码卫生另有手动触发的 `.github/workflows/lint.yml` 单独跑这两条（`ci.yml` 刻意不跑那一族）。
 
 > ⚠️ 根目录直接 `npx vitest` 会去 registry 现装一个：pnpm 的 isolated linker 让根**看不到** vitest，
 > 跑的不是这个仓库的测试。请用 `pnpm --filter <包> exec vitest`。
@@ -83,16 +83,14 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 - **不要 `git add -A`**：工作区里可能同时有别人的改动，按路径 `git add` 自己的那几处。
 - `lib/` 在 `.gitignore` 里，靠构建产出 —— **不要 `git add -f`** 把产物提交上去。
 - 提交信息说清**为什么**，中英文都行；只写「更新 X」等于没写。
-- PR 里附上 `pnpm run check:all` 的结果；界面改动附一张右侧栏截图，能省掉很多来回。
+- 按 [PR 模板](./.github/PULL_REQUEST_TEMPLATE.md) 填写；PR 里附上 `pnpm run check:all` 的结果，界面改动附一张右侧栏截图。
 - 安全漏洞走[私密报告](https://github.com/LinXueyuanStdio/dsh-invest/security/advisories/new)，不要开公开 issue。
 - **贡献许可**：提交 PR 即表示你同意该贡献按本仓库的 MIT 许可发布（`packages/dsh-invest-pine` 的改动按 AGPL-3.0-only）。不需要单独签 CLA；如果机构要求，请在 PR 里说明。
 
 ## 📦 发布
 
-发到 npm 的是 workspace 里**全部可发布的包**：核心 `dsh-invest`、命令行 `dsh-invest-cli`、首页
-`dsh-invest-home`、引擎 `dsh-invest-pine`、自选 `dsh-invest-watchlist`、资产
-`dsh-invest-asset`、全部 `dsh-invest-provider-*`，以及开箱装组合包
-`dsh-invest-workbench`。**顺序是算出来的。**
+发到 npm 的是 workspace 里**全部可发布的包** —— 核心、应用子插件、全部 `dsh-invest-provider-*`、
+命令行与开箱组合包都在内；具体成员与通道由各包的清单和 `release:order` 决定。**顺序是算出来的。**
 
 一条链五步（`scripts/release.mjs`；判据与用例在 `scripts/release/`，由 `release:test` 钉住）：
 

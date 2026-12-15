@@ -678,7 +678,7 @@ config-field references. The CLI lives in [`apps/dsh-invest-cli`](./apps/dsh-inv
 ## 🤝 Contributing
 
 - Wrong behaviour, or a capability you want: [open an issue](https://github.com/LinXueyuanStdio/dsh-invest/issues/new/choose) — there are templates for bugs and features.
-- Changing code: read [CONTRIBUTING.md](./CONTRIBUTING.md) first (environment, three easy-to-get-wrong conventions, gates and exit codes), then [AGENTS.md](./AGENTS.md).
+- Changing code: read [CONTRIBUTING.md](./CONTRIBUTING.md) first (environment, what to run after a change, and the traps that bite), then [AGENTS.md](./AGENTS.md).
 - Security issues: use the [private advisory](https://github.com/LinXueyuanStdio/dsh-invest/security/advisories/new), not a public issue.
 
 ## 🙏 Credits

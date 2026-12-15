@@ -423,8 +423,7 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
   详见 [`docs/architecture/20-observability.md`](docs/architecture/20-observability.md)。
 - 云 trace 的公开默认端点是 `telemetry.dsh-invest.com` 的无凭据 relay;ARMS 端点与
   请求头只走运行期环境变量或私有 `build:bake`。公开构建不读 `.env`、不烘焙 ARMS;
-  `prepack` 会拒绝把含本机端点的产物打包。relay 实现在 `dsh-invest-marketing` 的
-  `workspaces/devops/cloudflare/telemetry-relay`。
+  `prepack` 会拒绝把含本机端点的产物打包。relay 由项目运营方维护，实现不随本仓库发布。
 
 ## 订阅与选源
 
