@@ -15,6 +15,8 @@ pnpm --filter dsh-invest-docs check:reference
 
 `blume` 是唯一直接依赖，版本精确锁在 `2.2.7`。不要在这里建第二份 lockfile；workspace 根目录的 `pnpm-lock.yaml` 是唯一锁文件。
 
+`gen:reference` 会导入 provider 的 manifest；manifest 的运行期依赖（如 `dsh-invest-shared`）从各包的 `lib/` 解析。干净 checkout 先跑 `pnpm run build:all`；`docs` workflow 也是先构建再检查 reference。
+
 ## 目录
 
 ```text

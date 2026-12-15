@@ -71,6 +71,8 @@ pnpm --filter dsh-invest-docs check:reference
 
 `validate` 会抓坏链；`build` 会抓 MDX 语法。`check:screenshots` 核对 spec / 页面 / 图片三方对齐（每张基图恰好被一篇页面引用，不能有孤儿图或变体缺基图）。
 
+`gen:reference` 会导入 provider 的 manifest；manifest 的运行期依赖（如 `dsh-invest-shared`）从各包的 `lib/` 解析。干净 checkout 先跑 `pnpm run build:all`。
+
 ## 不要动
 
 - 不要动 `docs/`。

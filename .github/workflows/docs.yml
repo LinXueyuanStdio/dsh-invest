@@ -29,6 +29,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # gen-reference 会导入 provider 的 manifest；manifest 的运行期依赖
+      # （例如 dsh-invest-shared）从各包的 lib/ 解析，干净 checkout 上没有 lib/。
+      - name: 构建 workspace 包
+        run: pnpm run build:all
       - name: 生成 reference 并检查是否过期
         run: pnpm --filter dsh-invest-docs check:reference
       - name: 配图与页面对齐
