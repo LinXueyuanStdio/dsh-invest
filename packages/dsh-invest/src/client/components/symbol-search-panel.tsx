@@ -181,6 +181,8 @@ export interface SymbolSourceInfo {
     readonly capabilities?: { readonly enumerate: boolean };
     /** manifest 声明的规范市场键；手动输入靠它剥市场段。 */
     readonly markets?: readonly string[];
+    /** 市场的展示名（「日股 / 港股」这类）；区域按它认，不靠源名猜。 */
+    readonly marketNames?: readonly { readonly zh: string; readonly en: string }[];
   };
 }
 
@@ -650,7 +652,8 @@ const ROW_SPLIT_TABS: ReadonlySet<string> = new Set([...REGION_KEYS, 'futures', 
 
 /** 源 id + 展示名 + alias,用于认市场;统一小写。 */
 function sourceTextOf(source: SymbolSourceInfo): string {
-  return [source.id, source.label.zh, source.label.en, ...(source.aliases ?? [])]
+  const markets = (source.venue?.marketNames ?? []).flatMap((name) => [name.zh, name.en]);
+  return [source.id, source.label.zh, source.label.en, ...(source.aliases ?? []), ...markets]
     .join(' ').toLowerCase();
 }
 

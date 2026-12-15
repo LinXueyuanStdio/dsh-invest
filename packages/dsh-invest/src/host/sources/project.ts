@@ -53,6 +53,7 @@ function venueInfoOf(
   const markets: MarketIdentity[] = manifest.markets.map((market) => ({
     family: market.family,
     ...(market.contract === undefined ? {} : { contract: { ...market.contract } }),
+    ...(market.display === undefined ? {} : { display: { ...market.display } }),
   }));
   const enumerate = venue.symbols !== undefined
     || (venue.symbolsRequest !== undefined && venue.parseSymbols !== undefined);

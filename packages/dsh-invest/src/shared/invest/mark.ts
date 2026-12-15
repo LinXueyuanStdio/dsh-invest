@@ -44,7 +44,7 @@ function regionOfVenue(venue: string, market: string): string | undefined {
   if (/(港股|hong\s*kong|\bhk\b|futu\.hk|\.hk\b)/u.test(text)) return 'hk';
   if (/(美股|us\s+equities|united\s+states|\bus\b|nasdaq|nyse|futu\.us|\.us\b|fmp|polygon|alpaca|finnhub|tiingo|twelvedata|yahoo)/u.test(text)) return 'us';
   if (/(a\s*股|a-shares|china\s+a|沪市|深市|北交所|\bcn\b|\bsse\b|\bszse\b|\bbse\b|tencent|eastmoney|cninfo|tushare|sina|ths|tdx|xueqiu|futu\.sh|futu\.sz)/u.test(text)) return 'cn';
-  if (/(日股|japan|\bjp\b|tse)/u.test(text)) return 'jp';
+  if (/(日股|japan|\bjp\b|jpx|tse)/u.test(text)) return 'jp';
   if (/(印股|india|\bin\b|nse)/u.test(text)) return 'in';
   if (/(韩股|korea|\bkr\b|krx)/u.test(text)) return 'kr';
   if (/(台股|taiwan|\btw\b|twse)/u.test(text)) return 'tw';

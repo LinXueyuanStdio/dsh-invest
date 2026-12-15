@@ -551,6 +551,65 @@ describe('SymbolSearchPanel 的市场分类', () => {
 
     view.unmount();
   });
+
+  it('源声明的市场展示名决定 tab：东京证交所归日股，不落进「股票」', async () => {
+    const rows: SymbolCatalogRow[] = [
+      { venue: 'jpx', market: 'stock', ticker: '7203', name: 'トヨタ自動車', base: '7203' },
+    ];
+    const jpx = source('jpx', '东京证交所', 'Tokyo Stock Exchange', {
+      description: {
+        zh: '东京证券交易所上市名录(免 Key)与 J-Quants 日线(需 API Key,免费档延迟 12 周)',
+        en: 'JPX listed companies (no key) and J-Quants daily candles (API key required; the free plan is delayed 12 weeks)',
+      },
+      venue: {
+        capabilities: { enumerate: true },
+        markets: ['stock'],
+        marketNames: [{ zh: '日股', en: 'Japan stocks' }],
+      },
+    });
+    const api: SymbolCatalogPort = {
+      async sources() { return [jpx]; },
+      async catalogStatus() { return { ok: true, index: { available: true, rows: rows.length } }; },
+      async catalogSearch(q, limit, offset) {
+        const start = offset ?? 0;
+        const take = limit ?? 500;
+        return { ok: true, q, rows: rows.slice(start, start + take), total: rows.length, limit: take };
+      },
+      async catalogWarm() {
+        return { ok: true, warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 } };
+      },
+    };
+    const view = mount(
+      <SymbolSearchPanel
+        t={(key) => key}
+        api={api}
+        mode="dialog"
+        selection="single"
+        loadQuotes={async () => new Map()}
+        onPick={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await settleOpen();
+
+    const tabs = (): readonly (string | null)[] => view
+      .queryAll('.dsh-invest-watchlist-add-tab')
+      .map((node) => node.textContent);
+    expect(tabs()).toEqual(['add.tabAll', 'add.market.jp']);
+    expect(tabs()).not.toContain('add.market.equity');
+
+    const names = (): readonly (string | null)[] => view
+      .queryAll('.dsh-invest-watchlist-add-row .dsh-invest-watchlist-add-name strong')
+      .map((node) => node.textContent);
+    const button = view.queryAll('.dsh-invest-watchlist-add-tab')
+      .find((node) => node.textContent === 'add.market.jp') as HTMLButtonElement | undefined;
+    expect(button).toBeDefined();
+    await act(async () => { button!.click(); });
+    await settle(600);
+    expect(names()).toEqual(['トヨタ自動車']);
+
+    view.unmount();
+  });
 });
 
 describe('SymbolSearchPanel 的结果顺序', () => {

@@ -18,6 +18,8 @@ describe('markOfInstrument', () => {
       .toEqual({ key: 'us', label: 'US' });
     expect(markOfInstrument({ venue: 'unknown', market: 'stock', type: 'equity' }))
       .toEqual({ key: 'equity', label: 'STK' });
+    expect(markOfInstrument({ venue: 'jpx', market: 'stock', type: 'equity' }))
+      .toEqual({ key: 'jp', label: 'JP' });
     expect(markOfInstrument({ ticker: 'ST' } as never)).toEqual({ key: 'other', label: '?' });
   });
 });

@@ -84,8 +84,8 @@ describe('tick 投影（价格步长）', () => {
     });
     const info = sourceInfoOf(manifest, projectVenue(manifest), false);
     expect(info.venue!.markets).toEqual([
-      { family: 'spot' },
-      { family: 'perp', contract: { margin: 'linear', settle: 'USDT' } },
+      { family: 'spot', display: { zh: '沪市 ETF', en: 'SSE ETF' } },
+      { family: 'perp', contract: { margin: 'linear', settle: 'USDT' }, display: { zh: '沪市 ETF', en: 'SSE ETF' } },
     ]);
   });
 
@@ -101,7 +101,7 @@ describe('tick 投影（价格步长）', () => {
   it('/sources 不再携带 ticks（wire 无消费者；价格步长走 mintick）', () => {
     const manifest = manifestWithTick();
     const info = sourceInfoOf(manifest, projectVenue(manifest), false);
-    expect(info.venue!.markets).toEqual([{ family: 'etf' }]);
+    expect(info.venue!.markets).toEqual([{ family: 'etf', display: { zh: '沪市 ETF', en: 'SSE ETF' } }]);
     expect('ticks' in info.venue!).toBe(false);
   });
 });

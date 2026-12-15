@@ -166,6 +166,19 @@ describe('sources-store', () => {
     });
     expect(info?.venue?.markets).toEqual(['spot', 'linear-usdt']);
   });
+
+  it('venue 的市场展示名随清单一起留给市场 tab', () => {
+    const info = projectSourceInfo({
+      id: 'jpx',
+      label: { zh: '东京证交所', en: 'Tokyo Stock Exchange' },
+      venue: {
+        capabilities: { enumerate: true },
+        markets: [{ family: 'stock', display: { zh: '日股', en: 'Japan stocks' } }],
+      },
+    });
+    expect(info?.venue?.marketNames).toEqual([{ zh: '日股', en: 'Japan stocks' }]);
+    expect(info?.venue?.markets).toEqual(['stock']);
+  });
 });
 
 describe('loadSourceInfo（单条）', () => {

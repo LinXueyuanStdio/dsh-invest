@@ -19,6 +19,7 @@
  */
 
 import type { Resolution } from '../market/time.ts';
+import type { LocalizedText } from '../locale.ts';
 
 /**
  * venue id 的形状：小写字母开头，只含小写字母、数字、`_`、`-`、`.`，最多 32 字符。
@@ -117,6 +118,8 @@ export type MarketKey = string;
 export interface MarketIdentity {
   readonly family: MarketFamily;
   readonly contract?: ContractSpec;
+  /** 市场展示名（manifest 里本来就有的「日股 / 港股」这类词）。 */
+  readonly display?: LocalizedText;
 }
 
 /**

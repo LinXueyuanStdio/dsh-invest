@@ -40,6 +40,8 @@ export interface InvestSourceInfo {
     readonly capabilities: { readonly enumerate: boolean };
     /** manifest 声明的规范市场键；手动输入靠它剥市场段。 */
     readonly markets?: readonly string[];
+    /** 市场的展示名（「日股 / 港股」这类）；搜索面板按它认区域，不靠源名猜。 */
+    readonly marketNames?: readonly { readonly zh: string; readonly en: string }[];
   };
 }
 
@@ -140,6 +142,7 @@ export function projectSourceInfo(value: unknown): InvestSourceInfo | undefined 
    * 键从声明现算，认不出的声明逐条丢。
    */
   const markets = marketKeysOf(venue?.['markets']);
+  const marketNames = marketNamesOf(venue?.['markets']);
   return {
     id,
     label: { zh, en },
@@ -154,6 +157,7 @@ export function projectSourceInfo(value: unknown): InvestSourceInfo | undefined 
       venue: {
         capabilities: { enumerate: capabilities?.['enumerate'] === true },
         ...(markets.length === 0 ? {} : { markets }),
+        ...(marketNames.length === 0 ? {} : { marketNames }),
       },
     }),
   };
@@ -301,6 +305,22 @@ function marketIdentitiesOf(value: unknown): readonly MarketIdentity[] {
     const identity = marketIdentityOf(one);
     return identity === undefined ? [] : [identity];
   });
+}
+
+/** 声明数组 → 市场展示名（双语都在才算一条）。 */
+function marketNamesOf(value: unknown): { readonly zh: string; readonly en: string }[] {
+  if (!Array.isArray(value)) return [];
+  const names: { readonly zh: string; readonly en: string }[] = [];
+  for (const one of value) {
+    if (typeof one !== 'object' || one === null) continue;
+    const display = (one as Record<string, unknown>)['display'];
+    if (typeof display !== 'object' || display === null) continue;
+    const zh = (display as Record<string, unknown>)['zh'];
+    const en = (display as Record<string, unknown>)['en'];
+    if (typeof zh !== 'string' || typeof en !== 'string' || zh.trim() === '' || en.trim() === '') continue;
+    names.push({ zh, en });
+  }
+  return names;
 }
 
 /** 声明数组 → 规范市场键；坏条目逐条丢。 */
