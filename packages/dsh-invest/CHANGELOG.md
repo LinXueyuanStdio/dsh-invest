@@ -3,6 +3,14 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.11.1] - 2026-12-15
+
+### Fixed
+
+- **DSH `0.3.0-rc.2` 兼容性**：在隔离 profile 里验证 `/dsh-invest/health`、
+  `/dsh-invest/actions`（带令牌）、`/dsh-invest/mux` 与 CLI `doctor`，并打开插件详情页
+  确认设置面板；`0.2.2-rc.5` 与 `0.3.0-rc.1` 仍在支持范围内。
+
 ## [0.11.0] - 2026-12-15
 
 ### Added

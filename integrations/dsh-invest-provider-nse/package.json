@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-nse",
   "description": "印度国家证券交易所（NSE）上市名录、日线与收盘快照；官方归档文件，免 API Key，免费；可选。 | NSE listed equities, daily candles and closing snapshot from the exchange’s archive files; no API key needed, free; optional.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

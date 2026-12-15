@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-fortytwo",
   "description": "42.space 事件结果代币（USDT 价格）的目录、价格 K 线、报价与简况；无需 API Key，只读；可选。 | The 42.space event outcome-token catalog, price candles, quotes and profiles; no API key needed, read-only; optional.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

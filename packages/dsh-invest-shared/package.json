@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-shared",
   "description": "dsh-invest 的 provider 共用的 SheetJS xlsx 解析器（预编译的库，不是插件）；只导出读工作簿需要的 read/utils/SSF。 | Shared SheetJS parser for dsh-invest providers (prebuilt library, not a plugin); exports only the workbook-reading surface.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

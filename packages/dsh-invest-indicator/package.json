@@ -2,7 +2,7 @@
   "name": "dsh-invest-indicator",
   "description": "DSH 插件:指标选择器与指标库(原生指标、官方源、第三方 Pine 源) | DSH plugin: indicator picker and indicator libraries.",
   "icon": "icon.svg",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",

@@ -3,12 +3,13 @@
 本插件与宿主、与各个可选服务之间的**边界**,以及每条边界的证据。只记别的文件
 没有承载的**决定**与**限制**;代码能自证的不重复。
 
-最后核对:**2026-12-15**。已实跑的宿主 `@deepseek-ai/dsh` `0.2.2-rc.5` 与
-**`0.3.0-rc.1`**(桌面应用当前安装的版本),两版都在隔离 profile 里跑过
-(`/dsh-invest/health`、`/dsh-invest/mux`、CLI `doctor` 都通)。截至同日 npm 的
-`latest` / `next` 已指向 `0.3.0-rc.2`,该版本尚未复核。`@deepseek-ai/schemastery`:
-rc.5 是 `3.19.x`、0.3.0-rc.1 是 `3.20.x`,我们的 peer `^3.18.2` 覆盖两者。
-本仓库版本:核心 `0.11.0` / 首页 `0.7.3` / 东财 `0.8.3` / Viben `0.7.0`。
+最后核对:**2026-12-15**。已实跑的宿主 `@deepseek-ai/dsh` 有 `0.2.2-rc.5`、
+`0.3.0-rc.1`(桌面应用当前安装的版本)与 **`0.3.0-rc.2`**(npm `latest` / `next`);
+rc.5 与 rc.1 此前在隔离 profile 里跑过,rc.2 上重新验证了 `/dsh-invest/health` 200、
+带令牌的 `/dsh-invest/actions` 200、`/dsh-invest/mux` 可连、CLI `doctor` 能连上,
+并在真实页面打开插件详情页确认设置面板。`@deepseek-ai/schemastery`:rc.5 是 `3.19.x`、
+0.3.0-rc.1 与 0.3.0-rc.2 是 `3.20.x`,我们的 peer `^3.18.2` 覆盖两者。
+本仓库版本:核心 `0.11.1` / 首页 `0.7.4` / 东财 `0.8.4` / Viben `0.7.0`。
 
 > **路径约定**:核心包住在 [`packages/dsh-invest/`](./packages/dsh-invest),
 > 所以本文里的 `src/...`、`scripts/...`、`lib/...`、`package.json` 一律相对**该目录**;
