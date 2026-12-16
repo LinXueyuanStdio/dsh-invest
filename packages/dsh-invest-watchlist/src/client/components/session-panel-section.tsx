@@ -2,8 +2,9 @@
  * 会话面板的「盯盘」区。
  *
  * 读当前会话工作区的自选文档，只取最靠前的五只（置顶优先、按分组树与组内顺序，
- * 同一标的只留一行），行情走自选 store 同一条订阅/轮询：mux 报价可用时是推送，
- * 不可用时退回 HTTP。点击一行进投资 tab 的标的页，底部进自选页。
+ * 同一标的只留一行），行情复用自选 store 的订阅面；spark / 开高低这些慢字段走
+ * store 的一次性快照，本区不新增定时器。每行带迷你走势与两行报价，hover 出只读
+ * K 线卡；点击一行进投资 tab 的标的页，底部进自选页。
  *
  * @module dsh-invest-watchlist/client/components/session-panel-section
  */
@@ -13,11 +14,20 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactElement,
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { ListChecks } from 'lucide-react';
+import { HoverCard, HoverCardGroup } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentRefKey } from 'dsh-invest/identity';
+import {
+  preloadQuoteHoverChart,
+  QuoteHoverChart,
+  type QuoteChartTarget,
+} from 'dsh-invest/client';
 import type {
   InvestWorkbenchServiceLike,
   WatchlistChartTarget,
@@ -34,8 +44,16 @@ import {
 import type { LocaleFace, SessionsSnapshotLike, TabSessionProps } from '../types.ts';
 import { createWatchlistApi, type FetchLike } from '../api.ts';
 import { createWatchlistChanges } from '../changes.ts';
-import { formatPrice, formatSigned } from '../grid.ts';
-import { displayNameOf, groupTreeRows } from '../query.ts';
+import {
+  DEFAULT_SPARK_PALETTE,
+  INTL_SPARK_PALETTE,
+  formatPrice,
+  formatSigned,
+  sparkDataUri,
+  sparkXsOfQuote,
+  type SparkPalette,
+} from '../grid.ts';
+import { displayNameOf, groupTreeRows, type DisplayName } from '../query.ts';
 import { quotesStreamOf } from '../quotes-window.ts';
 import {
   useWatchlistSettings,
@@ -47,6 +65,23 @@ import {
   type WatchlistSnapshot,
 } from '../store.ts';
 import { observePanelVisibility } from '../visibility.ts';
+
+/**
+ * 会话面板行使用的 HoverCard 形态（`side="start"` 等）与 0.3.0-rc.2 的会话面板
+ * 席位一起提供。当前类型包可能还停在更早的版本，所以这里按运行时形状收窄一次；
+ * 老宿主没有这个席位，这段代码也不会被挂载。
+ */
+type PanelHoverCardProps = {
+  readonly anchor: ReactNode;
+  readonly content: ReactNode;
+  readonly grouped?: boolean;
+  readonly disabled?: boolean;
+  readonly openDelayMs?: number;
+  readonly side?: 'start' | 'end';
+  readonly gap?: number;
+  readonly surface?: 'dark' | 'theme';
+};
+const PanelHoverCard = HoverCard as unknown as (props: PanelHoverCardProps) => ReactElement;
 
 /** 面板里最多列出来的标的数。 */
 const PANEL_ITEM_LIMIT = 5;
@@ -164,6 +199,195 @@ function directionOf(quote: WatchlistQuote | undefined): 'up' | 'down' | 'flat' 
   return pct > 0 ? 'up' : 'down';
 }
 
+function sparkImageOf(quote: WatchlistQuote | undefined, palette: SparkPalette): string | undefined {
+  const values = quote?.spark;
+  if (values === undefined || values.length < 2) return undefined;
+  const up = (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
+  const xs = sparkXsOfQuote(quote);
+  return sparkDataUri(values, up, {
+    width: 56,
+    height: 24,
+    palette,
+    area: false,
+    ...(quote?.sparkAverage === undefined ? {} : { average: quote.sparkAverage }),
+    ...(xs === undefined ? {} : { xs }),
+  });
+}
+
+interface WatchPanelHoverContentProps {
+  readonly display: DisplayName;
+  readonly venue: string;
+  readonly quote: WatchlistQuote | undefined;
+  readonly target: QuoteChartTarget;
+  readonly locale: string;
+  readonly colorScheme: 'cn' | 'intl';
+  readonly active: boolean;
+  readonly t: Translate;
+}
+
+/**
+ * hover 卡的正文：标的 header + 一张只读 K 线。
+ *
+ * 这里没有按钮/切换，复杂操作留给点击行进入的标的详情页。
+ */
+export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): ReactElement {
+  const { active, colorScheme, display, locale, quote, t, target, venue } = props;
+  const dir = directionOf(quote);
+  const chartLocale = locale === 'zh' ? 'zh' : 'en';
+  const facts = [
+    { key: 'high', label: t('panel.watch.high'), value: formatPrice(quote?.high, locale) },
+    { key: 'low', label: t('panel.watch.low'), value: formatPrice(quote?.low, locale) },
+    { key: 'open', label: t('panel.watch.openPrice'), value: formatPrice(quote?.open, locale) },
+    { key: 'prevClose', label: t('panel.watch.prevClose'), value: formatPrice(quote?.prevClose, locale) },
+  ] as const;
+  return (
+    <div
+      className={`dsh-invest-watchlist-hover${colorScheme === 'intl' ? ' is-intl' : ''}`}
+      data-testid="watchlist-panel-hover"
+    >
+      <div className="dsh-invest-watchlist-hover-head">
+        <div className="dsh-invest-watchlist-hover-title">
+          <strong className="dsh-invest-watchlist-hover-name" title={display.name}>{display.name}</strong>
+          <span className="dsh-invest-watchlist-hover-meta">
+            <span className="dsh-invest-watchlist-hover-code">{display.code}</span>
+            <span className="dsh-invest-watchlist-hover-venue">{venue.toUpperCase()}</span>
+          </span>
+        </div>
+        <div className="dsh-invest-watchlist-hover-price" data-dir={dir}>
+          <strong>{formatPrice(quote?.price, locale)}</strong>
+          <span>{formatSigned(quote?.pct, locale, '%')}</span>
+        </div>
+      </div>
+      <div className="dsh-invest-watchlist-hover-facts">
+        {facts.map((fact) => (
+          <span key={fact.key} className="dsh-invest-watchlist-hover-fact" data-fact={fact.key}>
+            <span className="dsh-invest-watchlist-hover-fact-label">{fact.label}</span>
+            <span className="dsh-invest-watchlist-hover-fact-value">{fact.value}</span>
+          </span>
+        ))}
+      </div>
+      <div className="dsh-invest-watchlist-hover-chart">
+        <QuoteHoverChart
+          target={target}
+          locale={chartLocale}
+          colorScheme={colorScheme}
+          active={active}
+          {...(quote?.prevClose === undefined ? {} : { previousClose: quote.prevClose })}
+          labels={{
+            loading: t('panel.watch.chart.loading'),
+            empty: t('panel.watch.chart.empty'),
+            error: t('panel.watch.chart.error'),
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+interface WatchPanelRowProps {
+  readonly item: WatchlistItem;
+  readonly quote: WatchlistQuote | undefined;
+  readonly display: DisplayName;
+  readonly target: QuoteChartTarget;
+  readonly locale: string;
+  readonly colorScheme: 'cn' | 'intl';
+  readonly palette: SparkPalette;
+  readonly panelVisible: boolean;
+  readonly t: Translate;
+  readonly openInstrument: (target: WatchlistChartTarget) => void;
+}
+
+function WatchPanelRow(props: WatchPanelRowProps): ReactElement {
+  const {
+    colorScheme, display, item, locale, openInstrument, palette, panelVisible, quote, t, target,
+  } = props;
+  const preloadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const dir = directionOf(quote);
+  const spark = sparkImageOf(quote, palette);
+
+  useEffect(() => () => {
+    if (preloadTimer.current !== undefined) clearTimeout(preloadTimer.current);
+  }, []);
+  useEffect(() => {
+    if (panelVisible || preloadTimer.current === undefined) return;
+    clearTimeout(preloadTimer.current);
+    preloadTimer.current = undefined;
+  }, [panelVisible]);
+
+  const cancelPreload = (): void => {
+    if (preloadTimer.current === undefined) return;
+    clearTimeout(preloadTimer.current);
+    preloadTimer.current = undefined;
+  };
+  const schedulePreload = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!panelVisible || event.pointerType === 'touch' || preloadTimer.current !== undefined) return;
+    preloadTimer.current = setTimeout(() => {
+      preloadTimer.current = undefined;
+      void preloadQuoteHoverChart(target, locale === 'zh' ? 'zh' : 'en');
+    }, 120);
+  };
+
+  return (
+    <PanelHoverCard
+      grouped
+      side="start"
+      gap={16}
+      surface="theme"
+      openDelayMs={300}
+      disabled={!panelVisible}
+      content={(
+        <WatchPanelHoverContent
+          display={display}
+          venue={item.venue}
+          quote={quote}
+          target={target}
+          locale={locale}
+          colorScheme={colorScheme}
+          active={panelVisible}
+          t={t}
+        />
+      )}
+      anchor={(
+        <div
+          className="dsh-invest-watchlist-panel-row"
+          data-testid="watchlist-panel-row"
+          data-session-panel-row=""
+          data-instrument-key={instrumentRefKey(item)}
+          onPointerEnter={schedulePreload}
+          onPointerLeave={cancelPreload}
+        >
+          <button
+            type="button"
+            data-row-part="body"
+            aria-label={t('panel.watch.openInstrument', { name: display.name })}
+            onClick={() => { openInstrument(target); }}
+          >
+            <span data-row-part="icon" aria-hidden="true">
+              <span className="dsh-invest-watchlist-panel-dot" data-dir={dir} />
+            </span>
+            <span data-row-part="content">{display.name}</span>
+            <span
+              className="dsh-invest-watchlist-panel-spark"
+              data-testid="watchlist-panel-spark"
+              data-spark={spark === undefined ? 'none' : 'ready'}
+              aria-hidden="true"
+              style={spark === undefined ? undefined : { backgroundImage: spark }}
+            />
+          </button>
+          <span data-row-part="trailing" className="dsh-invest-watchlist-panel-quote">
+            <span className="dsh-invest-watchlist-panel-pct" data-dir={dir}>
+              {formatSigned(quote?.pct, locale, '%')}
+            </span>
+            <span className="dsh-invest-watchlist-panel-price">
+              {formatPrice(quote?.price, locale)}
+            </span>
+          </span>
+        </div>
+      )}
+    />
+  );
+}
+
 function LoadingRows({ label }: { readonly label: string }): ReactElement {
   return (
     <>
@@ -173,7 +397,11 @@ function LoadingRows({ label }: { readonly label: string }): ReactElement {
           <div key={index} className="dsh-invest-watchlist-panel-skeleton-row">
             <span className="dsh-invest-watchlist-panel-skeleton-icon" />
             <span className="dsh-invest-watchlist-panel-skeleton-line" />
-            <span className="dsh-invest-watchlist-panel-skeleton-quote" />
+            <span className="dsh-invest-watchlist-panel-skeleton-spark" />
+            <span className="dsh-invest-watchlist-panel-skeleton-quote">
+              <span />
+              <span />
+            </span>
           </div>
         ))}
       </div>
@@ -260,10 +488,14 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
   );
   const snapshot = useSyncExternalStore(subscribeStore, getStoreSnapshot, getStoreSnapshot);
   const rootRef = useRef<HTMLDivElement>(null);
+  const [panelVisible, setPanelVisible] = useState(true);
   useEffect(() => {
     if (store === undefined) return undefined;
     const visibility = observePanelVisibility(() => rootRef.current);
-    const off = visibility.subscribe((visible) => { store.setVisible(visible); });
+    const off = visibility.subscribe((visible) => {
+      setPanelVisible(visible);
+      store.setVisible(visible);
+    });
     return () => {
       off();
       visibility.dispose();
@@ -283,6 +515,14 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
       ...(item.market === undefined ? {} : { market: item.market }),
     })));
   }, [store, items]);
+  useEffect(() => {
+    if (store === undefined) return;
+    /*
+     * spark 与开高低是行情面里的慢字段：订阅负责价格，store 按可见字段补一次
+     * HTTP 快照并在推送帧里保留它。这里没有本地的定时器。
+     */
+    store.setQuotesFields(['price', 'prev-close', 'pct', 'chg', 'open', 'high', 'low', 'spark']);
+  }, [store]);
   const retry = useCallback(() => { void store?.refresh(); }, [store]);
   const openWatchlist = useCallback(() => {
     props.openWatchlist();
@@ -296,6 +536,7 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
   const state = snapshot.status;
   const hasDocument = document !== undefined;
   const empty = hasDocument && items.length === 0;
+  const palette = prefs.colorScheme === 'intl' ? INTL_SPARK_PALETTE : DEFAULT_SPARK_PALETTE;
   return (
     <div
       ref={rootRef}
@@ -312,43 +553,36 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
         <div className="dsh-invest-watchlist-panel-empty" role="status">{t('panel.watch.empty')}</div>
       ) : null}
       {!empty && hasDocument
-        ? items.map((item) => {
-          const quote = snapshot.quotes.get(instrumentRefKey(item));
-          const display = displayNameOf(item, quote);
-          const dir = directionOf(quote);
-          const target: WatchlistChartTarget = {
-            venue: item.venue,
-            ticker: item.ticker,
-            ...(item.market === undefined ? {} : { market: item.market }),
-            ...(display.name === display.code ? {} : { name: display.name }),
-          };
-          return (
-            <div
-              key={item.id}
-              data-testid="watchlist-panel-row"
-              data-session-panel-row=""
-              data-instrument-key={instrumentRefKey(item)}
-            >
-              <button
-                type="button"
-                data-row-part="body"
-                aria-label={t('panel.watch.openInstrument', { name: display.name })}
-                onClick={() => { openInstrument(target); }}
-              >
-                <span data-row-part="icon" aria-hidden="true">
-                  <span className="dsh-invest-watchlist-panel-dot" data-dir={dir} />
-                </span>
-                <span data-row-part="content">{display.name}</span>
-              </button>
-              <span data-row-part="trailing" className="dsh-invest-watchlist-panel-quote">
-                <span className="dsh-invest-watchlist-panel-price">{formatPrice(quote?.price, locale)}</span>
-                <span className="dsh-invest-watchlist-panel-pct" data-dir={dir}>
-                  {formatSigned(quote?.pct, locale, '%')}
-                </span>
-              </span>
-            </div>
-          );
-        })
+        ? (
+          <HoverCardGroup className="dsh-invest-watchlist-panel-rows">
+            {items.map((item) => {
+              const quote = snapshot.quotes.get(instrumentRefKey(item));
+              const display = displayNameOf(item, quote);
+              const target: QuoteChartTarget = {
+                venue: item.venue,
+                ticker: item.ticker,
+                ...(item.market === undefined ? {} : { market: item.market }),
+                ...(display.name === display.code ? {} : { name: display.name }),
+                ...(item.family === undefined ? {} : { family: item.family }),
+              };
+              return (
+                <WatchPanelRow
+                  key={item.id}
+                  item={item}
+                  quote={quote}
+                  display={display}
+                  target={target}
+                  locale={locale}
+                  colorScheme={prefs.colorScheme}
+                  palette={palette}
+                  panelVisible={panelVisible}
+                  t={t}
+                  openInstrument={openInstrument}
+                />
+              );
+            })}
+          </HoverCardGroup>
+        )
         : null}
       {hasDocument && snapshot.error !== undefined
         ? <RetryNotice t={t} onRetry={retry} />

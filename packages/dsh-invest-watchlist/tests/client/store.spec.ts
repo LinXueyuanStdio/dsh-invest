@@ -598,6 +598,29 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     store.dispose();
   });
 
+  it('价格帧缺开高低时保留慢字段快照里的开高低', async () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const target = fakeApi();
+    target.state.quoteResult = {
+      ok: true,
+      quotes: [{ ...quoteOf('cn:0', 99), open: 90, high: 100, low: 80 }],
+    };
+    const { store } = makeStore({ api: target, quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesFields(['price', 'open', 'high', 'low', 'spark']);
+    store.setQuotesVisible(rowsOf('cn:0'));
+    await vi.advanceTimersByTimeAsync(300);
+    fake.last().onQuotes([{ ...quoteOf('cn:0', 7) }]);
+    expect(store.getSnapshot().quotes.get(keyOf('cn:0'))).toMatchObject({
+      price: 7,
+      open: 90,
+      high: 100,
+      low: 80,
+    });
+    store.dispose();
+  });
+
   it('同一批标的重复 setQuotesVisible 不重订；换一批才重订，且旧的被退掉', async () => {
     vi.useFakeTimers();
     const fake = fakeStream();

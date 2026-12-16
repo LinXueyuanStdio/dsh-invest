@@ -1366,6 +1366,19 @@ function InvestTabTitle(localeSource: LocaleSource, titleKey: string, icon: Reac
 export { observePanelVisibility, type PanelVisibility } from './panel-visibility.ts';
 
 /*
+ * 会话面板 hover 的轻量 K 线：自选插件只负责卡片与位置，图与数据由核心这里给。
+ * 预取在鼠标停留时先拉历史与 Vela；卡片挂载时复用同一条 promise。
+ */
+export { QuoteHoverChart } from './components/quote-hover-chart.tsx';
+export type {
+  QuoteHoverChartLabels,
+  QuoteHoverChartProps,
+  QuoteHoverChartStatus,
+} from './components/quote-hover-chart.tsx';
+export { preloadQuoteHoverChart } from './quote-chart-data.ts';
+export type { QuoteChartData, QuoteChartIdentity, QuoteChartTarget } from './quote-chart-data.ts';
+
+/*
  * 通用 symbol search 面板:图表/票据的 symbol search 之外的另一种目录搜索 UI。
  * 自选页的「添加标的」与首页头部搜索共用;自选用多选,首页用单选 + panel 容器。
  */

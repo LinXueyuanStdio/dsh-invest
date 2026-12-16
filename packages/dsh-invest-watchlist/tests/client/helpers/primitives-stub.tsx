@@ -89,6 +89,31 @@ export function Switch(props: StubSwitchProps): ReturnType<typeof createElement>
   });
 }
 
+/**
+ * 宿主 `HoverCard` 的替身：真实位置/悬停延迟/portal 归原语自己的测试；会话面板
+ * 用例只验证触发器的结构，所以这里只渲染 anchor，content 仅在展开时才出现。
+ */
+export function HoverCard(props: {
+  readonly anchor: ReactNode;
+  readonly content?: ReactNode;
+  readonly grouped?: boolean;
+  readonly side?: 'start' | 'end';
+  readonly gap?: number;
+  readonly surface?: 'dark' | 'theme';
+  readonly openDelayMs?: number;
+  readonly disabled?: boolean;
+}): ReturnType<typeof createElement> {
+  return createElement('span', { 'data-hover-card-stub': '' }, props.anchor);
+}
+
+/** `HoverCardGroup` 的替身：不接管指针，只保留行容器。 */
+export function HoverCardGroup(props: {
+  readonly children?: ReactNode;
+  readonly className?: string;
+}): ReturnType<typeof createElement> {
+  return createElement('div', { className: props.className }, props.children);
+}
+
 /** 菜单项(只覆盖本插件用到的字段)。 */
 export interface StubMenuEntry {
   readonly id: string;

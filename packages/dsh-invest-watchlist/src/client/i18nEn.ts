@@ -556,4 +556,11 @@ export const DICT_EN = {
   'panel.watch.empty': 'No instruments in the watchlist',
   'panel.watch.open': 'Open watchlist',
   'panel.watch.openInstrument': 'Open {name}',
+  'panel.watch.high': 'High',
+  'panel.watch.low': 'Low',
+  'panel.watch.openPrice': 'Open',
+  'panel.watch.prevClose': 'Prev close',
+  'panel.watch.chart.loading': 'Loading chart',
+  'panel.watch.chart.empty': 'No chart data',
+  'panel.watch.chart.error': 'Could not load chart',
 } as const satisfies Record<DictKey, string>;

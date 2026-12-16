@@ -553,6 +553,13 @@ export const DICT_ZH = {
   'panel.watch.empty': '自选里还没有标的',
   'panel.watch.open': '打开自选',
   'panel.watch.openInstrument': '打开 {name}',
+  'panel.watch.high': '最高',
+  'panel.watch.low': '最低',
+  'panel.watch.openPrice': '开盘',
+  'panel.watch.prevClose': '昨收',
+  'panel.watch.chart.loading': 'K 线加载中',
+  'panel.watch.chart.empty': '暂无 K 线数据',
+  'panel.watch.chart.error': 'K 线读取失败',
 } as const;
 
 /** 字典 key 的联合(英文那份用 `satisfies` 对齐)。 */

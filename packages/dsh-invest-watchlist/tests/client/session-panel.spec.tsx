@@ -17,13 +17,15 @@ import { instrumentRefKey } from 'dsh-invest/identity';
 import { apply } from '../../src/client/index.tsx';
 import {
   WatchlistPanelSection,
+  WatchPanelHoverContent,
   watchlistPanelItemsOf,
   type WatchPanelInvestSource,
   type WatchPanelSectionProps,
 } from '../../src/client/components/session-panel-section.tsx';
 import { watchlistCache } from '../../src/client/cache.ts';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
-import { createLocaleSource } from '../../src/client/i18n.ts';
+import { boundTranslate, createLocaleSource } from '../../src/client/i18n.ts';
+import { displayNameOf } from '../../src/client/query.ts';
 import { createWatchlistSettings } from '../../src/client/settings.ts';
 import {
   SESSION_PANEL_SECTION_SLOT,
@@ -71,15 +73,22 @@ function docOf(items: readonly WatchlistItem[], groups = [group('g', 'Watchlist'
 
 function quoteOf(ticker: string, price: number, pct: number): WatchlistQuote {
   const target = { venue: 'cn', market: 'stock', ticker };
+  const prevClose = price / (1 + pct / 100);
   return {
     key: instrumentRefKey(target),
     venue: 'cn',
     market: 'stock',
     ticker,
     price,
-    prevClose: price / (1 + pct / 100),
+    prevClose,
     pct,
-    chg: price - price / (1 + pct / 100),
+    chg: price - prevClose,
+    open: price - 0.5,
+    high: price + 1,
+    low: price - 1,
+    spark: [price - 0.3, price - 0.1, price],
+    sparkTimes: [1_000, 61_000, 121_000],
+    sparkAxis: { windows: [[1_000, 181_000]] },
     providerId: 'test',
     asOf: 1,
     fetchedAt: 1,
@@ -87,9 +96,13 @@ function quoteOf(ticker: string, price: number, pct: number): WatchlistQuote {
   };
 }
 
-function fakeInvest(quotes: readonly WatchlistQuote[]): InvestWorkbenchServiceLike {
+function fakeInvest(
+  quotes: readonly WatchlistQuote[],
+  onNeed?: (fields: readonly string[]) => void,
+): InvestWorkbenchServiceLike {
   const face: InvestQuotesApi = {
-    subscribeRows(_need, handlers) {
+    subscribeRows(need, handlers) {
+      onNeed?.(need.fields ?? []);
       handlers.onQuotes(quotes);
       return () => undefined;
     },
@@ -225,6 +238,54 @@ describe('渲染', () => {
     mounted.unmount();
   });
 
+  it('请求 spark/开高低，行内画迷你走势；右侧涨幅在上、最新价在下', async () => {
+    fetchDocument(docOf([item('i1', '600000', 0)]));
+    const requested: Array<readonly string[]> = [];
+    const quote = quoteOf('600000', 12.34, 2.83);
+    const mounted = mount(createElement(WatchlistPanelSection, section({
+      investSource: investSourceOf(fakeInvest([quote], (fields) => { requested.push(fields); })),
+    })));
+    await settle();
+    expect(requested.some((fields) => fields.includes('spark') && fields.includes('high'))).toBe(true);
+    const row = mounted.query('[data-testid="watchlist-panel-row"]')!;
+    const spark = row.querySelector('[data-testid="watchlist-panel-spark"]') as HTMLElement;
+    expect(spark.dataset.spark).toBe('ready');
+    expect(spark.style.backgroundImage).toContain('data:image/svg+xml');
+    const quoteEl = row.querySelector('.dsh-invest-watchlist-panel-quote')!;
+    expect([...quoteEl.children].map((child) => child.className)).toEqual([
+      'dsh-invest-watchlist-panel-pct',
+      'dsh-invest-watchlist-panel-price',
+    ]);
+    expect(quoteEl.textContent).toContain('+2.83%');
+    expect(quoteEl.textContent).toContain('12.34');
+    mounted.unmount();
+  });
+
+  it('hover 卡展示标的 header 与开高低等事实', () => {
+    const quote = quoteOf('600000', 12.34, 2.83);
+    const mounted = mount(createElement(WatchPanelHoverContent, {
+      display: displayNameOf(item('i1', '600000', 0), quote),
+      venue: 'cn',
+      quote,
+      target: { venue: 'cn', ticker: '600000', market: 'stock', name: 'Alpha', family: 'stock' },
+      locale: 'en',
+      colorScheme: 'cn',
+      active: true,
+      t: boundTranslate(undefined),
+    }));
+    expect(mounted.text()).toContain('Alpha');
+    expect(mounted.text()).toContain('600000');
+    expect(mounted.text()).toContain('CN');
+    expect(mounted.text()).toContain('12.34');
+    expect(mounted.text()).toContain('+2.83%');
+    expect(mounted.text()).toContain('High');
+    expect(mounted.text()).toContain('Low');
+    expect(mounted.text()).toContain('Open');
+    expect(mounted.text()).toContain('Prev close');
+    expect(mounted.query('[data-testid="quote-hover-chart-stub"]')).not.toBeNull();
+    mounted.unmount();
+  });
+
   it('自选为空时给出空态与自选入口', async () => {
     fetchDocument(docOf([]));
     const mounted = mount(createElement(WatchlistPanelSection, section()));
@@ -236,7 +297,13 @@ describe('渲染', () => {
 
   it('文档读取中显示骨架与状态文本；失败后可重试', async () => {
     let attempts = 0;
-    const fetchMock = vi.fn(async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.includes('/watchlist/quotes')) {
+        return new Response(JSON.stringify({ quotes: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
       attempts += 1;
       if (attempts === 1) throw new Error('boom');
       return new Response(JSON.stringify({

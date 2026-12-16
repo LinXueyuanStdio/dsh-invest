@@ -564,6 +564,10 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       ...(incoming.sparkAverage === undefined && previous.sparkAverage !== undefined ? { sparkAverage: previous.sparkAverage } : {}),
       ...(incoming.sparkTimes === undefined && previous.sparkTimes !== undefined ? { sparkTimes: previous.sparkTimes } : {}),
       ...(incoming.sparkAxis === undefined && previous.sparkAxis !== undefined ? { sparkAxis: previous.sparkAxis } : {}),
+      // 推送切面不一定带开高低；慢字段快照里的当日事实不能因一帧价格消失。
+      ...(incoming.open === undefined && previous.open !== undefined ? { open: previous.open } : {}),
+      ...(incoming.high === undefined && previous.high !== undefined ? { high: previous.high } : {}),
+      ...(incoming.low === undefined && previous.low !== undefined ? { low: previous.low } : {}),
     };
   };
 

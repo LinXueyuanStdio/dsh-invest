@@ -202,6 +202,8 @@ workbench,发起更新的组件会连同 state 一起消失。
 **会话面板分区**(`conversation.session.panel.section`,宿主 `ui-session-panel`,
 0.3.0-rc.2 起):核心注册「交易」,自选插件注册「盯盘」。老宿主没有这个列表席,
 `slots.inject` 收不到回调,只少这两块,插件其余界面不受影响。
+盯盘行的 hover 卡复用同版本的宿主 `HoverCard`（`side="start"` / `surface="theme"`
+的会话面板落点）；类型包停在旧版本时按运行时形状收窄。
 
 ## 5 · 配置
 

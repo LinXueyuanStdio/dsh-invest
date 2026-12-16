@@ -3827,23 +3827,44 @@ const CSS = `
   background: var(--watch-panel-down);
 }
 
-.dsh-invest-watchlist-panel-quote {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  white-space: nowrap;
-  font-size: 12px;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
+.dsh-invest-watchlist-panel-rows {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
 }
 
-.dsh-invest-watchlist-panel-price {
-  color: var(--dsw-alias-label-primary, inherit);
-  font-weight: 500;
+.dsh-invest-watchlist-panel-spark {
+  flex: none;
+  width: 56px;
+  height: 24px;
+  border-radius: 4px;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+.dsh-invest-watchlist-panel [data-session-panel-row] > .dsh-invest-watchlist-panel-quote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-watchlist-panel-pct {
   color: var(--watch-panel-flat);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.dsh-invest-watchlist-panel-price {
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 14px;
 }
 
 .dsh-invest-watchlist-panel-pct[data-dir='up'] {
@@ -3852,6 +3873,137 @@ const CSS = `
 
 .dsh-invest-watchlist-panel-pct[data-dir='down'] {
   color: var(--watch-panel-down);
+}
+
+.dsh-invest-watchlist-hover {
+  --watch-panel-up: var(--dsw-alias-state-error-primary, #f6465d);
+  --watch-panel-down: var(--dsw-alias-state-success-primary, #0ecb81);
+  --watch-panel-flat: var(--dsw-alias-label-tertiary, #8a8f98);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8px;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-watchlist-hover.is-intl {
+  --watch-panel-up: var(--dsw-alias-state-success-primary, #0ecb81);
+  --watch-panel-down: var(--dsw-alias-state-error-primary, #f6465d);
+}
+
+.dsh-invest-watchlist-hover-head {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+}
+
+.dsh-invest-watchlist-hover-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.dsh-invest-watchlist-hover-name {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, #202020);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-watchlist-hover-meta {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.dsh-invest-watchlist-hover-code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-watchlist-hover-venue {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.08));
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 9px;
+  line-height: 14px;
+}
+
+.dsh-invest-watchlist-hover-price {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--watch-panel-flat);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-watchlist-hover-price strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.dsh-invest-watchlist-hover-price span {
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.dsh-invest-watchlist-hover-price[data-dir='up'] {
+  color: var(--watch-panel-up);
+}
+
+.dsh-invest-watchlist-hover-price[data-dir='down'] {
+  color: var(--watch-panel-down);
+}
+
+.dsh-invest-watchlist-hover-facts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  row-gap: 2px;
+}
+
+.dsh-invest-watchlist-hover-fact {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.dsh-invest-watchlist-hover-fact-label {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+}
+
+.dsh-invest-watchlist-hover-fact-value {
+  color: var(--dsw-alias-label-secondary, #a8adb5);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-watchlist-hover-chart {
+  box-sizing: border-box;
+  height: 140px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
 }
 
 .dsh-invest-watchlist-panel-empty,
@@ -3895,7 +4047,7 @@ const CSS = `
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
+  min-height: 30px;
   padding: 0 6px;
 }
 
@@ -3916,12 +4068,34 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.14));
 }
 
+.dsh-invest-watchlist-panel-skeleton-spark {
+  flex: none;
+  width: 56px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.14));
+}
+
 .dsh-invest-watchlist-panel-skeleton-quote {
   flex: none;
-  width: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 48px;
+  gap: 3px;
+}
+
+.dsh-invest-watchlist-panel-skeleton-quote span {
+  width: 100%;
   height: 9px;
   border-radius: 4px;
   background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.14));
+}
+
+.dsh-invest-watchlist-panel-skeleton-quote span:last-child {
+  width: 62%;
+  height: 6px;
+  opacity: 0.7;
 }
 `;
 
