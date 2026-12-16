@@ -113,8 +113,8 @@
     "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.1",
     "@deepseek-ai/dsh-client-ui-slots": ">=0.2.2-rc.1",
     "@deepseek-ai/schemastery": "^3.18.2",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-client-ui-dockkit": {
@@ -134,12 +134,12 @@
     "@deepseek-ai/dsh-client-ui-dockkit": "0.2.0-rc.2",
     "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
     "@deepseek-ai/dsh-client-ui-slots": "0.2.0-rc.2",
-    "@deepseek-ai/schemastery": "^3.18.4",
-    "@luxalgo/vela": "^0.11.1",
+    "@deepseek-ai/schemastery": "^3.20.0",
+    "@luxalgo/vela": "^0.11.2",
     "@luxalgo/vela-ui": "^0.4.7",
-    "@types/node": "^22.20.5",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "dsh-invest-executor": "workspace:*",
     "dsh-invest-executor-action-ui": "workspace:*",
@@ -158,12 +158,12 @@
     "dsh-invest-executor-ticket": "workspace:*",
     "dsh-invest-ui-primitives": "workspace:*",
     "esbuild": "^0.28.2",
-    "jsdom": "^26.1.0",
+    "jsdom": "^31.2.0",
     "node-sql-parser": "^5.4.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.5",
