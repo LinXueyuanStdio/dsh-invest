@@ -18,6 +18,12 @@ describe('名录解析', () => {
   it('没有表头或没有数据行时返回空', () => {
     expect(listedRowsOf('<table><tr><td>a</td></tr></table>')).toEqual([]);
   });
+
+  it('HTML 实体只解码一次', () => {
+    const html = '<table><tr><td>회사명</td><td>시장구분</td><td>종목코드</td></tr>'
+      + '<tr><td>A &amp; B &amp;lt; C</td><td>코스닥</td><td>000660</td></tr></table>';
+    expect(listedRowsOf(html)).toEqual([{ ticker: '000660', name: 'A & B &lt; C', market: '코스닥' }]);
+  });
 });
 
 describe('目录', () => {

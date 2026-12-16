@@ -117,7 +117,7 @@ describe('lake read-only instance', () => {
     const deps = runtime.deps();
     expect(deps).toBeDefined();
     expect(deps!.cache.seriesCount()).toBe(1);
-    expect(deps!.listSeries({})).resolves.toHaveLength(1);
+    await expect(deps!.listSeries({})).resolves.toHaveLength(1);
     await runtime.stop();
     await held?.release();
   });

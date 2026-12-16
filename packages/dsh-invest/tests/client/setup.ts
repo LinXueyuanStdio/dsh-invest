@@ -14,6 +14,23 @@ import { barsHistory } from '../../src/client/history/bars-store.ts';
  */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// jsdom 31 会按媒体查询报告可悬停的精细指针，旧版一律 false。测试环境没有真实指针，
+// 默认按「不能悬停」处理；需要悬停行为的用例自己 stub matchMedia。
+Object.defineProperty(globalThis, 'matchMedia', {
+  configurable: true,
+  writable: true,
+  value: (query: string): MediaQueryList => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => { /* 不看变化 */ },
+    removeEventListener: () => { /* 不看变化 */ },
+    addListener: () => { /* 旧内核 */ },
+    removeListener: () => { /* 旧内核 */ },
+    dispatchEvent: () => false,
+  }) as unknown as MediaQueryList,
+});
+
 // CodeMirror 的测量层会读 Range 的矩形;jsdom 只给了空实现,补成「零矩形」。
 if (typeof Range !== 'undefined') {
   if (typeof Range.prototype.getClientRects !== 'function') {

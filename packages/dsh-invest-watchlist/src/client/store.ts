@@ -1037,13 +1037,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       }
       if (!visible || disposed) return;
       // 订阅路径：换一批标的 = 换一条身份，交给宿主归并；回退路径仍是防抖一次。
-      stopQuotesTimer();
       scheduleSync();
     },
     setQuotesFields(fields) {
       visibleFields = fields;
       if (!visible || disposed) return;
-      stopQuotesTimer();
       scheduleSync();
     },
     dispose() {

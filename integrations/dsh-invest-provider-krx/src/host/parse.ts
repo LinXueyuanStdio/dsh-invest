@@ -12,6 +12,8 @@ import { STOCK_MARKETS } from '../shared/descriptor.ts';
 
 const DAY = 86_400_000;
 
+const HTML_ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>' } as const;
+
 /** 名录里的一行。 */
 export interface ListedRow {
   readonly ticker: string;
@@ -27,10 +29,7 @@ export interface ListedRow {
 function textOfHtml(html: string): string {
   return html
     .replace(/<[^>]*>/gu, ' ')
-    .replace(/&nbsp;/gu, ' ')
-    .replace(/&amp;/gu, '&')
-    .replace(/&lt;/gu, '<')
-    .replace(/&gt;/gu, '>')
+    .replace(/&(nbsp|amp|lt|gt);/gu, (_match, name) => HTML_ENTITIES[name as keyof typeof HTML_ENTITIES])
     .replace(/\s+/gu, ' ')
     .trim();
 }

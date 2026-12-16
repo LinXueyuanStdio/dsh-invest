@@ -223,7 +223,7 @@ describe('服务到达时序', () => {
     apply(ctx);
     const tabs = makeTabs();
     ctx.provide('sidebarRightTabs', tabs);
-    const icon = tabs.types[0]?.guide?.[0]?.icon as ((props: { size?: number }) => ReactElement) | undefined;
+    const icon = tabs.types[0]?.guide?.[0]?.icon as ((props: { size?: number }) => ReactElement<{ size?: number }>) | undefined;
     const element = icon?.({ size: 16 });
     // 图标来自 lucide-react(第三方),但必须真的渲染成 svg,不能是一个空占位。
     expect(renderToStaticMarkup(element!)).toContain('<svg');
@@ -288,10 +288,8 @@ describe('没有语言插件时的界面', () => {
       createElement: () => ({ id: '', textContent: '' }),
       head: { appendChild: (node: { id: string; textContent: string }) => { injected.push(node); } },
     };
-    const had = 'document' in globalThis;
-    const previous = globalThis.document;
-    // @ts-expect-error 测试里用最小替身替换 jsdom 的 document
-    globalThis.document = doc;
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
     try {
       const ctx = new TestCtx();
       apply(ctx);
@@ -305,8 +303,8 @@ describe('没有语言插件时的界面', () => {
       expect(injected[0]?.textContent).toContain('@container dsh-invest');
       expect(injected[0]?.textContent).not.toMatch(/@media[^{]*\((?:min-|max-)?width\s*[<>=:)]/);
     } finally {
-      if (had) globalThis.document = previous;
-      else Reflect.deleteProperty(globalThis, 'document');
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'document');
+      else Object.defineProperty(globalThis, 'document', descriptor);
     }
   });
 });

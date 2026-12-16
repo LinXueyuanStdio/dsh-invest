@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { ReactElement } from 'react';
 import { useExecutorPager, type ExecutorPageFetcher } from '../../src/client/executor-pager.ts';
 import type { ExecutorInfo } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const executor = (id: string): ExecutorInfo => ({ id, modes: ['paper'] });
 
-function Probe({ fetchPage }: { readonly fetchPage: ExecutorPageFetcher }): JSX.Element {
+function Probe({ fetchPage }: { readonly fetchPage: ExecutorPageFetcher }): ReactElement {
   const pager = useExecutorPager(fetchPage, { pageSize: 2 });
   return (
     <div>

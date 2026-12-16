@@ -43,7 +43,7 @@ const HALF_MIN = 60;
  */
 export function ChartTip({ label, delayMs = 400, hidden = false, children }: ChartTipProps): ReactElement {
   const anchor = useRef<HTMLElement | null>(null);
-  const timer = useRef<number | undefined>();
+  const timer = useRef<number | undefined>(undefined);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   const hide = (): void => {

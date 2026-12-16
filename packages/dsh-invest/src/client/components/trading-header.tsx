@@ -108,14 +108,6 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
   const [open, setOpen] = useState<'strategy' | 'session' | undefined>(undefined);
   const strategySegment = useRef<HTMLButtonElement | null>(null);
   const sessionSegment = useRef<HTMLButtonElement | null>(null);
-  /*
-   * portal 模式下弹层的锚点是**触发按钮的矩形**,不是包着它的 span。span 会被
-   * 面包屑的 flex 收缩规则改写宽度,量它会把弹层放到按钮左边或下面一截。
-   * 回调保持稳定:Menu 把它放进定位 effect 的依赖里,每次渲染换一个新函数会让
-   * 弹层在打开期间被反复重新定位。
-   */
-  const strategyAnchorRect = useCallback((): DOMRect | null => strategySegment.current?.getBoundingClientRect() ?? null, []);
-  const sessionAnchorRect = useCallback((): DOMRect | null => sessionSegment.current?.getBoundingClientRect() ?? null, []);
   const [strategyQuery, setStrategyQuery] = useState('');
   const [sessionQuery, setExecutorSessionQuery] = useState('');
   const executorSessions = strategy?.executorSessions ?? [];
@@ -195,7 +187,7 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
                 open={open === 'strategy'}
                 selectedId={strategy?.id}
                 portal
-                getAnchorRect={strategyAnchorRect}
+                anchorRef={strategySegment}
                 listClassName="dsh-invest-workspace-menu-card"
                 onClose={closeMenus}
                 onSelect={navigateToStrategy}
@@ -262,7 +254,7 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
                 selectedId={executorSession.id}
                 align="start"
                 portal
-                getAnchorRect={sessionAnchorRect}
+                anchorRef={sessionSegment}
                 listClassName="dsh-invest-workspace-menu-card"
                 onClose={closeMenus}
                 onSelect={navigateToExecutorSession}

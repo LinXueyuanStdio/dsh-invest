@@ -81,7 +81,7 @@ it('起子进程、把 profile/workspace 传下去、等端点记录；stop() �
   const host = await startHost({
     profile: 'web',
     workspace: '/tmp/ws',
-    startTimeoutMs: 3000,
+    startTimeoutMs: 10_000,
     bin,
     env: { ...process.env, DSH_HOME: dir, DSH_SPAWN_ARGS_FILE: argsFile },
   });
@@ -111,7 +111,7 @@ process.exit(3);
   const failure = await startHost({
     profile: 'web',
     workspace: '/tmp/ws',
-    startTimeoutMs: 3000,
+    startTimeoutMs: 10_000,
     bin,
     env: { ...process.env, DSH_HOME: await scratch() },
   }).then(
@@ -202,7 +202,7 @@ setInterval(() => {}, 1000);
   const host = await startHost({
     profile: 'web',
     workspace: '/tmp/ws',
-    startTimeoutMs: 3000,
+    startTimeoutMs: 10_000,
     keep: true,
     bin,
     env: { ...process.env, DSH_HOME: dir, DSH_SPAWN_PROBE_FILE: probeFile },

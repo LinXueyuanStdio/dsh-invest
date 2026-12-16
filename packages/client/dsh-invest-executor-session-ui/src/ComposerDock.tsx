@@ -93,7 +93,7 @@ export function ComposerDock(props: ComposerDockProps): ReactElement {
         data-dock-body
         role="tabpanel"
         aria-labelledby={tabId(ui.dockTab)}
-        {...(ui.collapsed ? { inert: '' } : {})}
+        inert={ui.collapsed}
       >
         <div className="dsh-invest-executor-session-dock-inner">{children}</div>
       </div>

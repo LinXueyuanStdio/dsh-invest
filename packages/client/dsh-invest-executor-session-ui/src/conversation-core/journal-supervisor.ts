@@ -5,6 +5,8 @@ export interface JournalSupervisorSink {
   error(error: Error): void;
 }
 
+type TimerHandle = ReturnType<typeof setTimeout> | number;
+
 export interface JournalSupervisorOptions {
   readonly startFrom: number;
   /** Current cursor; a reconnect must resume after the newest entry we own. */
@@ -14,8 +16,8 @@ export interface JournalSupervisorOptions {
   onError?(error: Error): void;
   readonly maxFailures?: number;
   readonly retryDelay?: (failure: number) => number;
-  readonly setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
-  readonly clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
+  readonly setTimer?: (fn: () => void, ms: number) => TimerHandle;
+  readonly clearTimer?: (timer: TimerHandle) => void;
 }
 
 export interface JournalSupervisor {
@@ -27,12 +29,12 @@ export interface JournalSupervisor {
 
 export function createJournalSupervisor(options: JournalSupervisorOptions): JournalSupervisor {
   let stop: (() => void) | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: TimerHandle | undefined;
   let failure = 0;
   let stopped = true;
   const max = options.maxFailures ?? 5;
-  const setTimer = options.setTimer ?? setTimeout;
-  const clearTimer = options.clearTimer ?? clearTimeout;
+  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimer = options.clearTimer ?? ((handle: TimerHandle) => { clearTimeout(handle as ReturnType<typeof setTimeout>); });
   const delay = options.retryDelay ?? ((count: number) => Math.min(5_000, 400 * 2 ** (count - 1)));
   const connect = (): void => {
     if (stopped) return;

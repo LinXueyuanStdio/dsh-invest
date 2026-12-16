@@ -148,7 +148,6 @@ export function createObservability(options: ObservabilityOptions): Observabilit
   const byName = new Map<string, number>();
   const byEvent = new Map<string, number>();
   let dropped = 0;
-  let clientRecords = 0;
   let closed = false;
   let source: unknown;
   let detachExporter: (() => void) | undefined;
@@ -293,7 +292,6 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await rotateClientLog(file);
     await appendFile(file, `${encode({ ...normalized } as unknown as Record<string, unknown>)}\n`, { mode: 0o600 });
-    clientRecords += 1;
     const entry: TelemetryLogRecord = {
       at: normalized.at,
       level: normalized.level,

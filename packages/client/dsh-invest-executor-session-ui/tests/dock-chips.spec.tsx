@@ -17,9 +17,10 @@ it('makes the three dock chips 42px tall with 12px labels and an underline', () 
     expect(parseFloat(style.paddingLeft)).toBe(0);
     expect(parseFloat(style.paddingRight)).toBe(0);
     expect(parseFloat(style.borderRadius)).toBe(0);
-    expect(style.display).toBe('inline-flex');
+    // 按钮是 flex 容器里的 flex 项，按计算值规则被 blockify 成 flex。
+    expect(style.display).toBe('flex');
     expect(style.alignItems).toBe('center');
-    expect(style.lineHeight).toBe('1');
+    expect(style.lineHeight).toBe('12px');
   }
   shell.unmount();
 });

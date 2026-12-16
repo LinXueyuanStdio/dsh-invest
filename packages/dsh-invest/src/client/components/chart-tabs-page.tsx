@@ -96,16 +96,6 @@ interface TabMenuState {
   readonly keyboard: boolean;
 }
 
-/**
- * 宿主 0.2.2 起用 `anchorPoint` 按点定位（CSS anchor），右键菜单还要 `contextual`；
- * 本地锁住的 0.2.0 类型面还只有 `getAnchorRect`。新字段按当前宿主的形状补上，
- * 旧宿主会忽略未知 props。
- */
-interface PointMenuOptions {
-  readonly anchorPoint: { readonly x: number; readonly y: number };
-  readonly contextual: true;
-}
-
 /** 标签页宿主。 */
 export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const { t } = props;
@@ -589,13 +579,13 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
       </div>
       {tabMenu === null ? null : (
         <Menu
-          {...({ anchorPoint: tabMenu.point, contextual: true } satisfies PointMenuOptions)}
+          anchorPoint={tabMenu.point}
+          contextual
           open
           portal
           align="start"
           autoFocus={tabMenu.keyboard}
           items={tabMenuItems(tabMenu.slug)}
-          getAnchorRect={() => new DOMRect(tabMenu.point.x, tabMenu.point.y, 0, 0)}
           onSelect={onTabMenuSelect}
           onClose={closeTabMenu}
           anchor={<span />}

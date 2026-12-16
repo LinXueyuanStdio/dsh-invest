@@ -37,8 +37,8 @@ peer,按 `includePrerelease: true` 比版本。`dependencies`、`peerDependencie
 `primitives`。范围统一写 `>=0.2.2-rc.1` —— 三个地板必须一起抬:`0.2.0-rc.2` 的
 dockkit/slots 把 cordis 钉在 `~4.0.4`,与 primitives `0.2.2-rc.5` 的 `~4.1.0`
 冲突,而 npm 对 peer 只解析一个版本,两段范围并存在空目录里直接 `ERESOLVE`。
-核心自己的 dev 仍钉 `0.2.0-rc.2`:核心用到的面更早就有了,地板由上游套件的
-cordis 锁决定,不是核心代码的 API 上限。
+核心自己的 dev 跟到 `0.2.2-rc.5`(`dockkit` / `slots` 仍钉 `0.2.0-rc.2`):地板由
+上游套件的 cordis 锁决定,不是核心代码的 API 上限。
 
 `@deepseek-ai/schemastery`(`^3.18.2`)与 `react` / `react-dom` 不在预检范围:
 前者不匹配 `dsh-*` 两族,后两者是宿主 loader 提供的平台种子模块。`optional`

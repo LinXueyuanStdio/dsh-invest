@@ -3397,15 +3397,13 @@ describe('表格设置:配色开关', () => {
     expect(summary.className).toContain('is-candle-colors');
     expect(meta.className).toContain('is-candle-colors');
     for (const host of [summary, meta]) {
-      expect(getComputedStyle(host).getPropertyValue('--wl-up'))
-        .toContain('state-success-primary');
-      expect(getComputedStyle(host).getPropertyValue('--wl-down'))
-        .toContain('state-error-primary');
+      expect(getComputedStyle(host).getPropertyValue('--wl-up')).toBe('#0ecb81');
+      expect(getComputedStyle(host).getPropertyValue('--wl-down')).toBe('#f6465d');
     }
     // 均值那一格的颜色确实读这对变量(实色值,不是写死的红/绿)。
     const avg = part(view, 'summary-avg') as HTMLElement;
     expect(avg.className).toContain('is-up');
-    expect(getComputedStyle(avg).color).toBe('var(--wl-up)');
+    expect(getComputedStyle(avg).color).toBe('rgb(14, 203, 129)');
     view.unmount();
   });
 
@@ -3418,8 +3416,8 @@ describe('表格设置:配色开关', () => {
 
     const summary = part(view, 'summary-row') as HTMLElement;
     expect(summary.className).not.toContain('is-candle-colors');
-    // 没有本地声明 → 走根上的默认(jsdom 不解析继承,空串就是「这里没声明」)。
-    expect(getComputedStyle(summary).getPropertyValue('--wl-up')).toBe('');
+    // 没有本地声明 → 继承根上的默认红涨色。
+    expect(getComputedStyle(summary).getPropertyValue('--wl-up')).toBe('#f6465d');
     view.unmount();
   });
 
@@ -3437,8 +3435,7 @@ describe('表格设置:配色开关', () => {
     expect(detail).not.toBeNull();
     expect(detail?.className).toContain('is-candle-colors');
     // 类真的匹配到规则(不是只挂了一个没人读的类名)。
-    expect(getComputedStyle(detail as HTMLElement).getPropertyValue('--wl-up'))
-      .toContain('state-success-primary');
+    expect(getComputedStyle(detail as HTMLElement).getPropertyValue('--wl-up')).toBe('#0ecb81');
     view.unmount();
   });
 

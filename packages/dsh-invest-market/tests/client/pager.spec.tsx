@@ -60,10 +60,10 @@ describe('Pager', () => {
     await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 120, clientY: 2 })); });
     expect(track.dataset['dragging']).toBe('true');
     // 手指走了 80px,但轴锁吃掉 8px 不跟随,所以内容位移是 72px(起手没有跳变)。
-    expect(track.style.transform).toContain('-72.0px');
+    expect(track.style.transform).toContain('-72px');
     await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 120, clientY: 2 })); });
     expect(onShift).toHaveBeenCalledWith(1);
-    expect(track.style.transform).toContain('translate3d(0px, 0, 0)');
+    expect(track.style.transform).toContain('translate3d(0px, 0px, 0px)');
     expect(track.dataset['dragging']).toBe('false');
   });
 
@@ -275,7 +275,7 @@ describe('Pager', () => {
     await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 100 })); });
     // 只走 9px:刚过轴锁阈值。内容应该跟 1px,而不是一下子跳 9px。
     await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 91, clientY: 0 })); });
-    expect(track.style.transform).toContain('-1.0px');
+    expect(track.style.transform).toContain('-1px');
     await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 91, clientY: 0 })); });
   });
 

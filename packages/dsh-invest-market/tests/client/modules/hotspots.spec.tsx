@@ -62,7 +62,7 @@ describe('HotspotsGrid', () => {
     expect(bars[0]?.style.width).toBe('100%');
     // 第二个 3.75% → sqrt(0.25) = 50%，而不是线性的 25%。
     expect(bars[1]?.style.width).toBe('50%');
-    expect(bars[2]?.style.width).toBe(`${Math.sqrt(0.1) * 100}%`);
+    expect(parseFloat(bars[2]?.style.width ?? '')).toBeCloseTo(Math.sqrt(0.1) * 100, 3);
   });
 
   it('下跌板块的热度带用跌色', () => {

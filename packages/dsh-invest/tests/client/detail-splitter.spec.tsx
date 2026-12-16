@@ -17,11 +17,9 @@ import { flush, mount } from './helpers/kit.ts';
 
 const ctx = { locale: 'zh' } as unknown as DetailContext;
 
-/** jsdom 的 MouseEvent 没有 pointerType；React 读 nativeEvent.pointerType。 */
-function pointer(type: string, init: MouseEventInit, pointerType: string): MouseEvent {
-  const event = new MouseEvent(type, { bubbles: true, ...init });
-  Object.defineProperty(event, 'pointerType', { value: pointerType });
-  return event;
+/** React 读 nativeEvent.pointerType；jsdom 31 的 PointerEvent 支持 pointerId 与指针捕获。 */
+function pointer(type: string, init: PointerEventInit, pointerType: string): PointerEvent {
+  return new PointerEvent(type, { bubbles: true, pointerId: 1, ...init, pointerType });
 }
 
 /** 把滚动容器的宽度钉住（jsdom 里所有 getBoundingClientRect 都是 0）。 */

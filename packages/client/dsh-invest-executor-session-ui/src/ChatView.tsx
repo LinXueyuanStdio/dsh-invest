@@ -1,6 +1,6 @@
 import type { ActivityEventView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { buildChatRows, reasonText, turnCauseOf, type ChatRow } from './chat-row-model.ts';
 import { buildConversationRowSet } from './conversation-rows.ts';
 export { buildChatRows, type ChatField, type ChatFill, type ChatPriority, type ChatRow, type ChatTone } from './chat-row-model.ts';
@@ -165,7 +165,7 @@ function ChatHistoryControl({ t, history, onMore, edgeRef, held }: {
   readonly t: Translate;
   readonly history: ChatHistoryView;
   onMore(): void;
-  edgeRef?: import('react').RefObject<HTMLDivElement>;
+  edgeRef?: RefObject<HTMLDivElement | null>;
   held: boolean;
 }): ReactElement {
   const state = history.status === 'loading' ? 'loading'

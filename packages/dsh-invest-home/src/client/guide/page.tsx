@@ -69,7 +69,7 @@ export function GuidePage(props: GuidePageProps): ReactElement {
   // 首页可能同时挂在左栏面板与右侧 tab 两席上,标题 id 不能写死。
   const base = useId().replace(/:/g, '');
   const [feedback, setFeedback] = useState<Feedback>();
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => () => {
     if (timer.current !== undefined) clearTimeout(timer.current);

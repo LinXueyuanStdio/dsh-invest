@@ -339,7 +339,7 @@ describe('涨停揭秘', () => {
     expect(calls[0]).toContain('filter=HS,GEM2STAR');
     expect(payload.items).toHaveLength(2);
 
-    expect(() => dataset!.read({
+    await expect(dataset!.read({
       params: { date: '2026/11/17' }, port: egress, signal: new AbortController().signal,
     })).rejects.toMatchObject({ code: 'bad-args' });
 

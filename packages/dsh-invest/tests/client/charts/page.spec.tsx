@@ -511,7 +511,7 @@ describe('ChartTabsPage', () => {
     ]);
     const rows = [...document.querySelectorAll('[role="menuitem"]')];
     expect(rows.every((row) => row.querySelector('svg') !== null)).toBe(true);
-    // 落点由宿主按 anchorPoint / getAnchorRect 计算：我们要求 portal、左对齐与右键菜单面。
+    // 落点由宿主按 anchorPoint 计算：我们要求 portal、左对齐与右键菜单面。
     const list = document.querySelector('[role="menu"]');
     expect(list?.getAttribute('data-portal')).toBe('true');
     expect(list?.getAttribute('data-align')).toBe('start');
