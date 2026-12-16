@@ -234,11 +234,15 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
   const { active, colorScheme, display, locale, quote, t, target, venue } = props;
   const dir = directionOf(quote);
   const chartLocale = locale === 'zh' ? 'zh' : 'en';
+  const referenceClose = quote === undefined
+    ? undefined
+    : Number.isFinite(quote.price) && Number.isFinite(quote.pct) && quote.pct > -100
+      ? quote.price / (1 + quote.pct / 100)
+      : quote.prevClose;
   const facts = [
     { key: 'high', label: t('panel.watch.high'), value: formatPrice(quote?.high, locale) },
     { key: 'low', label: t('panel.watch.low'), value: formatPrice(quote?.low, locale) },
     { key: 'open', label: t('panel.watch.openPrice'), value: formatPrice(quote?.open, locale) },
-    { key: 'prevClose', label: t('panel.watch.prevClose'), value: formatPrice(quote?.prevClose, locale) },
   ] as const;
   return (
     <div
@@ -272,7 +276,7 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
           locale={chartLocale}
           colorScheme={colorScheme}
           active={active}
-          {...(quote?.prevClose === undefined ? {} : { previousClose: quote.prevClose })}
+          {...(referenceClose === undefined ? {} : { previousClose: referenceClose })}
           labels={{
             loading: t('panel.watch.chart.loading'),
             empty: t('panel.watch.chart.empty'),

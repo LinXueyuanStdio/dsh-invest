@@ -20,9 +20,10 @@ vi.mock('../../src/client/detail-bars.ts', () => ({
 }));
 
 const NOW = Date.parse('2026-12-16T11:00:00+08:00');
+const DAY = 24 * 60 * 60 * 1000;
 const BARS: OHLCV[] = [
-  { time: NOW - 120_000, open: 10, high: 11, low: 9, close: 10.5, volume: 1 },
-  { time: NOW - 60_000, open: 10.5, high: 12, low: 10, close: 11.5, volume: 2 },
+  { time: NOW - DAY + 60_000, open: 10, high: 11, low: 9, close: 10.5, volume: 1 },
+  { time: NOW - DAY + 120_000, open: 10.5, high: 12, low: 10, close: 11.5, volume: 2 },
 ];
 
 beforeEach(() => {
@@ -49,12 +50,46 @@ describe('loadQuoteChartData', () => {
     expect(source.loadDetailBars).toHaveBeenCalledWith(
       { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' },
       '1',
-      expect.objectContaining({ from: NOW - 24 * 60 * 60 * 1000, to: NOW, limit: 1440 }),
+      expect.objectContaining({ to: NOW, limit: 1440 }),
     );
+    const firstRange = source.loadDetailBars.mock.calls[0]?.[2] as { readonly from?: number };
+    expect(firstRange.from).toBeUndefined();
 
     const fresh = await loadQuoteChartData(target, 'en', NOW + 16_000);
     expect(fresh).not.toBe(first);
     expect(source.venueInfoOf).toHaveBeenCalledTimes(2);
     expect(source.loadDetailBars).toHaveBeenCalledTimes(2);
+  });
+
+  it('交易所单页少于 24h 时向更早翻页，最终覆盖计划窗口', async () => {
+    const all: OHLCV[] = Array.from({ length: 1440 }, (_, index) => ({
+      time: NOW - (1440 - index) * 60_000,
+      open: 10,
+      high: 11,
+      low: 9,
+      close: 10.5 + index * 0.001,
+      volume: 1,
+    }));
+    source.loadDetailBars.mockImplementation(async (
+      _query: unknown,
+      _timeframe: unknown,
+      range: { readonly to?: number; readonly limit?: number },
+    ) => {
+      const to = range.to ?? NOW;
+      const limit = Math.min(range.limit ?? 1000, 1000);
+      return all.filter((bar) => bar.time <= to).slice(-limit);
+    });
+    const result = await loadQuoteChartData(
+      { venue: 'binance', ticker: 'ETH/USDT', market: 'spot' },
+      'en',
+      NOW,
+    );
+    expect(result.bars).toHaveLength(1440);
+    expect(result.bars[0]?.time).toBe(NOW - DAY);
+    expect(source.loadDetailBars).toHaveBeenCalledTimes(2);
+    expect(source.loadDetailBars.mock.calls[1]![2]).toMatchObject({
+      limit: 441,
+      to: NOW - 1000 * 60_000 - 1,
+    });
   });
 });

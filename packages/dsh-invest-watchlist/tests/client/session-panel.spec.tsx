@@ -281,7 +281,6 @@ describe('渲染', () => {
     expect(mounted.text()).toContain('High');
     expect(mounted.text()).toContain('Low');
     expect(mounted.text()).toContain('Open');
-    expect(mounted.text()).toContain('Prev close');
     expect(mounted.query('[data-testid="quote-hover-chart-stub"]')).not.toBeNull();
     mounted.unmount();
   });

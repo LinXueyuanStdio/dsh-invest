@@ -51,17 +51,113 @@ function historyInterval(timeframe: string): number {
   return Number(match[1]) * (unit ?? 60_000);
 }
 
+interface E2eBar {
+  readonly time: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+  readonly volume: number;
+}
+
+interface E2eFacts {
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+}
+
+function factsOfBars(bars: readonly E2eBar[]): E2eFacts {
+  const first = bars[0]!;
+  const last = bars[bars.length - 1]!;
+  return {
+    open: first.open,
+    high: Math.max(...bars.map((bar) => bar.high)),
+    low: Math.min(...bars.map((bar) => bar.low)),
+    close: last.close,
+  };
+}
+
+/** 24h / 1m 的固定走势：前 60 分钟横盘，中段给出高点与低点，最后收在报价最新价。 */
+function btcBarsOf(now: number): E2eBar[] {
+  const count = 1440;
+  const start = 44_306.36;
+  const end = 43_887.83;
+  const peak = 45_239.99;
+  const trough = 43_411;
+  const closeAt = (index: number): number => {
+    if (index < 60) return start;
+    if (index < 360) return start + (peak - start) * ((index - 60) / 300);
+    if (index < 840) return peak - (peak - trough) * ((index - 360) / 480);
+    if (index === count - 1) return end;
+    return trough + (end - trough) * ((index - 840) / (count - 1 - 840));
+  };
+  return Array.from({ length: count }, (_, index): E2eBar => {
+    const close = closeAt(index);
+    const open = index === 0 ? start : closeAt(index - 1);
+    const wick = 8 + (index % 7);
+    return {
+      time: now - (count - index) * 60_000,
+      open,
+      high: Math.max(open, close) + wick,
+      low: Math.min(open, close) - wick,
+      close,
+      volume: 100 + (index % 11),
+    };
+  });
+}
+
+/** A 股最近一场的固定分时：开盘 1502、最高 1520、最低 1495、收 1513。 */
+function aShareBarsOf(count: number, to: number, interval: number): E2eBar[] {
+  const start = 1_502;
+  const peak = 1_520;
+  const trough = 1_495;
+  const end = 1_513;
+  const flat = Math.min(20, Math.floor(count / 4));
+  const peakAt = Math.max(flat + 1, Math.floor(count * 0.35));
+  const troughAt = Math.max(peakAt + 1, Math.floor(count * 0.68));
+  const closeAt = (index: number): number => {
+    if (index < flat) return start;
+    if (index < peakAt) return start + (peak - start) * ((index - flat) / (peakAt - flat));
+    if (index < troughAt) return peak - (peak - trough) * ((index - peakAt) / (troughAt - peakAt));
+    if (index === count - 1) return end;
+    return trough + (end - trough) * ((index - troughAt) / (count - 1 - troughAt));
+  };
+  return Array.from({ length: count }, (_, index): E2eBar => {
+    const close = closeAt(index);
+    const open = index === 0 ? start : closeAt(index - 1);
+    const wick = 0.6 + (index % 5) * 0.1;
+    return {
+      time: to - (count - 1 - index) * interval,
+      open,
+      high: Math.min(peak, Math.max(open, close) + wick),
+      low: Math.max(trough, Math.min(open, close) - wick),
+      close,
+      volume: 100 + (index % 11),
+    };
+  });
+}
+
 /** 两条可断言的行情：一条 24h 的币，一条 A 股；spark 走 store 的慢字段路径。 */
-function quotesFor(now: number) {
+function quotesFor(now: number, btcBars?: readonly E2eBar[]) {
   const sparkOf = (base: number, amplitude: number, count: number) => {
     const sparkTimes = Array.from({ length: count }, (_, index) => now - (count - 1 - index) * 60_000);
     const spark = Array.from({ length: count }, (_, index) =>
       base + Math.sin(index / 3) * amplitude + (index / count) * amplitude * 0.4);
     return { spark, sparkTimes, sparkAxis: { windows: [[sparkTimes[0]!, now + 60_000]] } };
   };
-  const btcPrice = 43_887.83;
-  const btcPct = -0.94;
-  const btcPrev = btcPrice / (1 + btcPct / 100);
+  const btcFacts = btcBars === undefined
+    ? { open: 44_306.36, high: 45_239.99, low: 43_411, close: 43_887.83 }
+    : factsOfBars(btcBars);
+  const btcPrice = btcFacts.close;
+  const btcPct = ((btcPrice - btcFacts.open) / btcFacts.open) * 100;
+  const btcPrev = btcFacts.open;
+  const btcSpark = btcBars === undefined
+    ? sparkOf(btcPrice, 210, 36)
+    : {
+      spark: btcBars.slice(-36).map((bar) => bar.close),
+      sparkTimes: btcBars.slice(-36).map((bar) => bar.time),
+    };
   const aPrice = 1_513;
   const aPrev = 1_500;
   return [
@@ -76,12 +172,12 @@ function quotesFor(now: number) {
       prevClose: btcPrev,
       pct: btcPct,
       chg: btcPrice - btcPrev,
-      open: 44_306.36,
-      high: 45_239.99,
-      low: 43_411,
+      open: btcFacts.open,
+      high: btcFacts.high,
+      low: btcFacts.low,
       volume: 1_200,
       amount: 52_000_000,
-      ...sparkOf(btcPrice, 210, 36),
+      ...btcSpark,
       providerId: 'e2e',
       asOf: now,
       fetchedAt: now,
@@ -128,11 +224,14 @@ test.describe('US-114 会话面板的盯盘与交易组件', () => {
       await dismissStartupGates(page);
     }
 
+    const fixtureNow = Date.now();
+    const btcBars = btcBarsOf(fixtureNow);
+    const btcHistoryLimits: number[] = [];
     await page.route('**/watchlist/quotes*', async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ ok: true, quotes: quotesFor(Date.now()) }),
+        body: JSON.stringify({ ok: true, quotes: quotesFor(Date.now(), btcBars) }),
       });
     });
 
@@ -198,11 +297,34 @@ test.describe('US-114 会话面板的盯盘与交易组件', () => {
      */
     await page.route('**/dsh-invest/router/history*', async (route) => {
       const url = new URL(route.request().url());
-      const interval = historyInterval(url.searchParams.get('timeframe') ?? '1m');
+      const venue = url.searchParams.get('venue') ?? '';
+      const timeframe = url.searchParams.get('timeframe') ?? '1m';
       const to = Number(url.searchParams.get('to') ?? Date.now());
       const requested = Number(url.searchParams.get('limit') ?? 120);
+      if (venue === 'binance' && timeframe === '1m') {
+        btcHistoryLimits.push(Number.isFinite(requested) ? requested : 0);
+        // 模拟交易所单页上限：客户端要 24h 的 1440 根，这里只回 1000 根。
+        const limit = Math.max(2, Math.min(Number.isFinite(requested) ? requested : 120, 1000));
+        const bars = btcBars.filter((bar) => bar.time <= to).slice(-limit);
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, asOf: Date.now(), data: { bars } }),
+        });
+        return;
+      }
+      const interval = historyInterval(timeframe);
       const limit = Math.max(2, Math.min(Number.isFinite(requested) ? requested : 120, 1500));
-      const aShare = url.searchParams.get('venue') === 'tencent';
+      if (venue === 'tencent' && timeframe === '1m') {
+        const bars = aShareBarsOf(limit, to, interval);
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: true, asOf: Date.now(), data: { bars } }),
+        });
+        return;
+      }
+      const aShare = venue === 'tencent';
       const base = aShare ? 1_510 : 43_700;
       const amplitude = aShare ? 8 : 260;
       const step = aShare ? 0.005 : 0.2;
@@ -235,6 +357,15 @@ test.describe('US-114 会话面板的盯盘与交易组件', () => {
     await expect(hoverChart).toHaveAttribute('data-mode', 'window', { timeout: 30_000 });
     await expect(hoverChart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
     await expect(hoverChart.locator('canvas').first()).toBeVisible({ timeout: 20_000 });
+    // 1440 根被单页 1000 根截断后，客户端要再向更早翻一页。
+    expect(btcHistoryLimits.some((limit) => limit > 1000)).toBe(true);
+    expect(btcHistoryLimits.length).toBeGreaterThanOrEqual(2);
+    const canvasHost = hoverChart.locator('.dsh-invest-quote-chart-canvas');
+    const sourceBars = Number(await canvasHost.getAttribute('data-source-bars'));
+    const chartBars = Number(await canvasHost.getAttribute('data-chart-bars'));
+    expect(sourceBars).toBeGreaterThan(1400);
+    expect(chartBars).toBeLessThanOrEqual(300);
+    expect(await canvasHost.getAttribute('data-interval')).toBe('6');
     await page.waitForTimeout(300);
     await shot(page, testInfo, 'us114-session-panel-hover');
     await page.mouse.move(400, 200);

@@ -10,6 +10,7 @@
 
 import type { BarRange, OHLCV } from '@luxalgo/vela';
 import type { ContractSpec, MarketFamily } from '../shared/invest/identity.ts';
+import { timeframeMsOf } from '../shared/timeframe.ts';
 import type { WatchlistChartTarget } from '../shared/watchlist.ts';
 import { marketIdentityIn, venueMarketOf } from './chart/venue-market.ts';
 import { venueInfoOf } from './chart/venue-timeframes.ts';
@@ -71,11 +72,17 @@ function withinPlan(bars: readonly OHLCV[], plan: QuoteChartPlan): OHLCV[] {
   return filtered.length > plan.limit ? filtered.slice(-plan.limit) : filtered;
 }
 
-function rangeOf(plan: QuoteChartPlan): BarRange {
+function mergeBars(first: readonly OHLCV[], second: readonly OHLCV[]): OHLCV[] {
+  const byTime = new Map<number, OHLCV>();
+  for (const bar of first) byTime.set(bar.time, bar);
+  for (const bar of second) byTime.set(bar.time, bar);
+  return [...byTime.values()].sort((left, right) => left.time - right.time);
+}
+
+function pageRange(plan: QuoteChartPlan, limit: number, to: number): BarRange {
   return {
-    limit: plan.limit,
-    ...(plan.from === undefined ? {} : { from: plan.from }),
-    ...(plan.to === undefined ? {} : { to: plan.to }),
+    limit,
+    to,
     ...(plan.mode === 'intraday' ? { session: 'regular' } : {}),
   };
 }
@@ -102,18 +109,35 @@ export function loadQuoteChartData(
       ...(info?.clock === undefined ? {} : { clock: info.clock }),
       now,
     });
-    const bars = withinPlan(
-      await loadDetailBars(
-        {
-          venue: target.venue,
-          ticker: target.ticker,
-          ...(target.market === undefined ? {} : { market: target.market }),
-        },
-        plan.timeframe,
-        rangeOf(plan),
-      ),
-      plan,
-    );
+    const query = {
+      venue: target.venue,
+      ticker: target.ticker,
+      ...(target.market === undefined ? {} : { market: target.market }),
+    };
+    const barMs = timeframeMsOf(plan.timeframe) ?? 60_000;
+    let fetched: OHLCV[] = [];
+    let cursor = plan.to ?? now;
+    /*
+     * 从最新一页向更早翻。HostFeed 带 from 的一页按「窗口最早」返回，单次只回
+     * venue.maxLimit 根；直接要 24h / 1m 的 1440 根会被截成最早的一页，图上的
+     * 时间和报价的高低价就对不上。不带 from、只带 to 的窗口才是最近一页。
+     */
+    for (let page = 0; page < 32; page += 1) {
+      const earliest = fetched[0]?.time;
+      const remaining = earliest === undefined || plan.from === undefined
+        ? plan.limit
+        : Math.max(2, Math.min(plan.limit, Math.ceil((earliest - plan.from) / barMs) + 1));
+      const pageBars = await loadDetailBars(query, plan.timeframe, pageRange(plan, remaining, cursor));
+      if (pageBars.length === 0) break;
+      const merged = mergeBars(fetched, pageBars);
+      if (merged.length === fetched.length) break;
+      fetched = merged;
+      if (plan.from === undefined) break;
+      const first = fetched[0];
+      if (first === undefined || first.time - plan.from <= barMs) break;
+      cursor = first.time - 1;
+    }
+    const bars = withinPlan(fetched, plan);
     const declared = target.market === undefined
       ? (info === undefined ? undefined : venueMarketOf(info, target.market))
       : marketIdentityIn(info, target.market)

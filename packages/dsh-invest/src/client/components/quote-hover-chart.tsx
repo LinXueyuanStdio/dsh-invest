@@ -19,6 +19,7 @@ import {
   type QuoteChartTarget,
 } from '../quote-chart-data.ts';
 import type { QuoteChartPlan } from '../quote-chart-plan.ts';
+import { aggregateBars, quoteHoverDisplayOf } from '../quote-chart-display.ts';
 
 /** 图表状态；e2e 用 `data-status` 断言。 */
 export type QuoteHoverChartStatus = 'loading' | 'ready' | 'empty' | 'error';
@@ -37,7 +38,7 @@ export interface QuoteHoverChartProps {
   readonly colorScheme?: 'cn' | 'intl';
   /** 卡片收起/面板隐藏时停订阅。 */
   readonly active?: boolean;
-  /** 与卡片 header 同色的昨收；缺省按区间首价判断。 */
+  /** 线色基准（与卡片涨跌幅同一基准）；缺省按区间首价判断。 */
   readonly previousClose?: number;
   readonly labels: QuoteHoverChartLabels;
 }
@@ -126,14 +127,30 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     let chart: Vela | undefined;
     let liveData: QuoteChartData | undefined;
     let stopLive: (() => void) | undefined;
+    let sourceBars: OHLCV[] = [];
     let bars: OHLCV[] = [];
+    let displayIntervalMs = 60_000;
+    let displayOrigin = 0;
+    let displayTimeframe = '1';
     let liveTimer: ReturnType<typeof setTimeout> | undefined;
+    let fitTimer: ReturnType<typeof setTimeout> | undefined;
+    let view: 'ALL' | { from: number; to: number } = 'ALL';
     let flushing = false;
     let dirty = false;
 
     const stopLiveNow = (): void => {
       stopLive?.();
       stopLive = undefined;
+    };
+
+    const frameView = (instance: Vela | undefined): void => {
+      if (instance === undefined) return;
+      try {
+        if (typeof view === 'string') instance.setVisibleRangePreset(view);
+        else instance.setVisibleRange(view);
+      } catch {
+        // 旧 renderer 没有这个入口；视口保持原样。
+      }
     };
 
     const startLive = (): void => {
@@ -153,8 +170,11 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
           }),
       }, (bar) => {
         if (disposed) return;
-        bars = mergeBar(bars, bar);
-        if (bars.length > data.plan.limit) bars = bars.slice(-data.plan.limit);
+        sourceBars = mergeBar(sourceBars, bar);
+        if (sourceBars.length > data.plan.limit) sourceBars = sourceBars.slice(-data.plan.limit);
+        bars = aggregateBars(sourceBars, displayIntervalMs, displayOrigin);
+        container.dataset.sourceBars = String(sourceBars.length);
+        container.dataset.chartBars = String(bars.length);
         if (liveTimer !== undefined) return;
         liveTimer = setTimeout(() => {
           liveTimer = undefined;
@@ -178,13 +198,9 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
       }
       flushing = true;
       dirty = false;
-      void chart.setMarket({ data: bars.slice() }).then(() => {
+      void chart.setMarket({ data: bars.slice(), timeframe: displayTimeframe, visibleRange: view }).then(() => {
         if (disposed) return;
-        try {
-          chart?.setVisibleRangePreset('ALL');
-        } catch {
-          // 旧 renderer 没有这个入口；视口保持原样。
-        }
+        frameView(chart);
       }).catch(() => undefined).finally(() => {
         flushing = false;
         if (dirty) {
@@ -208,12 +224,20 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
       try {
         const data = await loadQuoteChartData(target, locale);
         if (disposed) return;
-        bars = [...data.bars];
-        setMode(data.plan.mode);
-        if (bars.length === 0) {
+        sourceBars = [...data.bars];
+        if (sourceBars.length === 0) {
           setStatus('empty');
           return;
         }
+        const display = quoteHoverDisplayOf(sourceBars, data.plan);
+        bars = display.bars;
+        displayIntervalMs = display.intervalMs;
+        displayOrigin = display.origin;
+        displayTimeframe = display.timeframe;
+        container.dataset.sourceBars = String(sourceBars.length);
+        container.dataset.chartBars = String(bars.length);
+        container.dataset.interval = displayTimeframe;
+        setMode(data.plan.mode);
         const [{ Vela: VelaClass }, { ensureVelaLocales, velaLocaleOf }] = await Promise.all([
           import('@luxalgo/vela'),
           import('../chart/vela-locale.ts'),
@@ -223,11 +247,16 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
         const palette = UP_DOWN_PALETTES[colorScheme] ?? UP_DOWN_PALETTES.cn;
         const lineColor = upOf(data, previousClose) ? palette.up : palette.down;
         const isLine = data.plan.priceStyle === 'line';
+        view = data.plan.from !== undefined && data.plan.to !== undefined
+          ? { from: data.plan.from, to: data.plan.to }
+          : 'ALL';
         const instance = new VelaClass(container, {
           data: bars.slice(),
           locale: velaLocaleOf(locale),
           theme: readDocumentTheme(),
           priceStyle: isLine ? 'area' : 'candles',
+          timeframe: displayTimeframe,
+          visibleRange: view,
           height: '100%',
           volume: false,
           drawings: false,
@@ -291,11 +320,11 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
         } catch {
           // 旧 renderer 没有这个运行时开关。
         }
-        try {
-          instance.setVisibleRangePreset('ALL');
-        } catch {
-          // 旧 renderer 不支持预设时用默认视口。
-        }
+        frameView(instance);
+        fitTimer = setTimeout(() => {
+          if (disposed) return;
+          frameView(instance);
+        }, 0);
         setStatus('ready');
         liveData = data;
         startLive();
@@ -313,6 +342,7 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
       }
       stopLiveNow();
       if (liveTimer !== undefined) clearTimeout(liveTimer);
+      if (fitTimer !== undefined) clearTimeout(fitTimer);
       const instance = chart;
       chart = undefined;
       try {

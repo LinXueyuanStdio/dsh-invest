@@ -556,7 +556,6 @@ export const DICT_ZH = {
   'panel.watch.high': '最高',
   'panel.watch.low': '最低',
   'panel.watch.openPrice': '开盘',
-  'panel.watch.prevClose': '昨收',
   'panel.watch.chart.loading': 'K 线加载中',
   'panel.watch.chart.empty': '暂无 K 线数据',
   'panel.watch.chart.error': 'K 线读取失败',
