@@ -172,7 +172,7 @@
     "@codemirror/view": "^6.43.14",
     "@deepseek-ai/dsh-util-time": "0.2.2-rc.3",
     "codemirror": "^6.0.2",
-    "hyparquet": "1.34.1",
+    "hyparquet": "1.35.1",
     "hyparquet-writer": "0.17.0",
     "lucide": "^1.91.0",
     "lucide-react": "^1.88.0",
