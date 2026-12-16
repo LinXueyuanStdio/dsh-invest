@@ -12,7 +12,7 @@
  * @module dsh-invest/client/components/session-binding-chip
  */
 
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { TrendingUp } from 'lucide-react';
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
@@ -27,7 +27,8 @@ import type { InvestPagesApi } from '../invest/pages.ts';
 import type { LocaleSource } from '../locale-source.ts';
 import type { Shell } from '../shell.ts';
 import { getShell } from '../shell.ts';
-import type { SessionSelectorLike, SessionsSelectorLike, SessionSnapshotLike, SessionsSnapshotLike } from '../types.ts';
+import type { SessionSelectorLike, SessionsSelectorLike } from '../types.ts';
+import { sessionIdOfSlot, useSessionWorkspaceOfSlot } from '../slot-session.ts';
 import { useInvestKit } from '../viewkit.ts';
 import type { Translate } from '../i18n.ts';
 import { applyViewRequest } from '../view-request.ts';
@@ -102,41 +103,6 @@ export interface SessionBindingChipProps {
   readonly open?: (executorSessionId: string, title: string | undefined) => void;
 }
 
-/** 选择器定义在模块级：身份参与宿主的订阅比较，不能每次渲染新建。 */
-const selectSessionId = (snapshot: SessionSnapshotLike): unknown => snapshot.sessionId;
-
-function textOf(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
-}
-
-/**
- * 会话 id：席位直接值优先，选择器兜底。
- * @param direct - 席位 prop。
- * @param useSession - 宿主选择器。
- * @returns 非空会话 id。
- */
-function currentSessionId(direct: unknown, useSession: SessionSelectorLike | undefined): string | undefined {
-  const local = textOf(direct);
-  if (local !== undefined) return local;
-  if (useSession === undefined) return undefined;
-  return textOf(useSession(selectSessionId));
-}
-
-/**
- * 会话所在工作区；只有 `useSessions` 快照里有 cwd。
- * @param useSessions - 宿主选择器。
- * @param sessionId - 当前会话。
- * @returns 绝对路径或 undefined。
- */
-function sessionWorkspaceOf(useSessions: SessionsSelectorLike | undefined, sessionId: string | undefined): string | undefined {
-  const selector = useMemo(
-    () => (snapshot: SessionsSnapshotLike) => (sessionId === undefined ? undefined : snapshot.byId?.[sessionId]?.cwd),
-    [sessionId],
-  );
-  if (typeof useSessions !== 'function') return undefined;
-  return textOf(useSessions(selector));
-}
-
 /**
  * 入口的名字（只进 tooltip 与可访问名称）：会话自己的标题优先，没有标题时退回执行方式。
  *
@@ -165,8 +131,8 @@ function labelOf(t: Translate, row: ExecutorSessionSummaryView): string {
  */
 export function SessionBindingChip(props: SessionBindingChipProps): ReactElement | null {
   const kit = useInvestKit(props.localeSource, NAMESPACE);
-  const sessionId = currentSessionId(props.sessionId, props.useSession);
-  const workspace = sessionWorkspaceOf(props.useSessions, sessionId);
+  const sessionId = sessionIdOfSlot(props);
+  const workspace = useSessionWorkspaceOfSlot(props.useSessions, sessionId);
   const [bound, setBound] = useState<ExecutorSessionSummaryView | undefined>(undefined);
 
   useEffect(() => {

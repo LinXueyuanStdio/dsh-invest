@@ -2058,5 +2058,13 @@ export const DICT_EN = {
   'add.add': 'Add {n}',
   'sessionBinding.open': 'Open executor session: {title}',
   'sessionBinding.fallback': 'Executor session',
+  'sessionPanel.trading.title': 'Trading',
+  'sessionPanel.trading.loading': 'Loading executor sessions',
+  'sessionPanel.trading.error': 'Could not load executor sessions',
+  'sessionPanel.trading.viewLoading': 'Loading trading data',
+  'sessionPanel.trading.viewError': 'Could not load trading data',
+  'sessionPanel.trading.retry': 'Retry',
+  'sessionPanel.trading.empty': 'No executor session in this conversation',
+  'sessionPanel.trading.openWorkbench': 'Open trading workspace',
 
 } satisfies Record<DictKey, string>;

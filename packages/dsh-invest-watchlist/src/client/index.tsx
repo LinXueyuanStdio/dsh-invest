@@ -24,17 +24,25 @@ import type {
   InvestNavPageProps,
   InvestScope,
   InvestWorkbenchServiceLike,
+  WatchlistChartTarget,
   WindowComponentProps,
 } from 'dsh-invest/client/service';
 import {
   NAMESPACE,
   SETTINGS_SLOT,
+  SESSION_PANEL_SECTION_SLOT,
+  WATCHLIST_PANEL_SECTION_ID,
+  WATCHLIST_PANEL_SECTION_ORDER,
   WATCHLIST_DYNAMIC_PAGE,
   WATCHLIST_NAV_ID,
   WATCHLIST_WINDOW_ID,
 } from './constants.ts';
 import { WatchlistDynamicPage } from './dynamic-page.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
+import {
+  WatchlistPanelSection,
+  type WatchPanelSectionProps,
+} from './components/session-panel-section.tsx';
 import { LazyWatchlistSurface } from './lazy-watchlist-surface.tsx';
 import { NavGroupsPopover } from './components/nav-groups-popover.tsx';
 import { createWatchlistNavGroups } from './nav-groups.ts';
@@ -48,6 +56,7 @@ import {
   commandUiOf,
   commandsOf,
   configFormsFaceOf,
+  entrySeated,
   investOf,
   layoutOf,
   localeFaceOf,
@@ -227,7 +236,7 @@ export function apply(ctx: ClientCtx): void {
    * 而会话是在展开时 adopt 的。顺序反了的表现是「命令执行了,面板没出现」。
    * 导航组本身也走 `shell.navigate`(同样要求 tab 已在前台)。
    */
-  const openTab = (): void => {
+  const openInvestTab = (after?: () => void): void => {
     const invest = investHolder.getSnapshot();
     if (invest === undefined || !invest.features.includes('nav')) return;
     try {
@@ -241,11 +250,39 @@ export function apply(ctx: ClientCtx): void {
      */
     setTimeout(() => {
       try {
+        invest.pages?.setSeat('tab');
         invest.nav.show(WATCHLIST_NAV_ID);
       } catch {
         /* 宿主没有导航组:只是少一个入口 */
       }
+      try {
+        after?.();
+      } catch {
+        /* 打开后续页面的失败由调用方决定怎么处理 */
+      }
     }, 50);
+  };
+  const openTab = (): void => { openInvestTab(); };
+
+  /**
+   * 从会话面板打开一只标的：先开投资 tab 的自选页，再把标的详情压进页面栈。
+   * @param target - 结构化标的。
+   */
+  const openWatchlistInstrument = (target: WatchlistChartTarget): void => {
+    openInvestTab(() => {
+      const invest = investHolder.getSnapshot();
+      if (invest === undefined) return;
+      try {
+        invest.openInstrument({
+          venue: target.venue,
+          ticker: target.ticker,
+          ...(target.market === undefined ? {} : { market: target.market }),
+          ...(target.name === undefined ? {} : { name: target.name }),
+        }, undefined, target.name);
+      } catch {
+        /* 页面栈不可用时静默退回自选页 */
+      }
+    });
   };
 
   /**
@@ -324,6 +361,30 @@ export function apply(ctx: ClientCtx): void {
     }
     openTab();
   };
+
+  /*
+   * 会话面板的「盯盘」区：宿主 `ui-session-panel` 声明这个列表席。旧宿主没有它时
+   * `slots.inject` 等不到回调，只少这一块，不影响自选页与工作台。
+   */
+  ctx.effect(() => {
+    if (entrySeated(slots, SESSION_PANEL_SECTION_SLOT, WATCHLIST_PANEL_SECTION_ID)) return undefined;
+    return slots.inject(SESSION_PANEL_SECTION_SLOT, () => slots.register(
+      {
+        name: SESSION_PANEL_SECTION_SLOT,
+        id: WATCHLIST_PANEL_SECTION_ID,
+        order: WATCHLIST_PANEL_SECTION_ORDER,
+        label: () => translateWith(localeSource, 'panel.watch.title'),
+      },
+      (props: Record<string, unknown>) => createElement(WatchlistPanelSection, {
+        ...(props as unknown as WatchPanelSectionProps),
+        localeSource,
+        settings,
+        investSource: investHolder,
+        openWatchlist: openTab,
+        openInstrument: openWatchlistInstrument,
+      }),
+    ));
+  }, 'dsh-invest-watchlist: session panel');
 
   // 语言:注册字典 + 把服务面交给界面。缺了走本地默认语言。
   ctx.inject(['locale'], (injected) => {

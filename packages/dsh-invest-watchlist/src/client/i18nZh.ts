@@ -546,6 +546,13 @@ export const DICT_ZH = {
   'aiRun.status.partial': '部分失败',
   'aiRun.status.error': '失败',
   'aiRun.status.refreshing': '刷新中',
+  'panel.watch.title': '盯盘',
+  'panel.watch.loading': '正在读取自选',
+  'panel.watch.error': '读取自选失败',
+  'panel.watch.retry': '重试',
+  'panel.watch.empty': '自选里还没有标的',
+  'panel.watch.open': '打开自选',
+  'panel.watch.openInstrument': '打开 {name}',
 } as const;
 
 /** 字典 key 的联合(英文那份用 `satisfies` 对齐)。 */

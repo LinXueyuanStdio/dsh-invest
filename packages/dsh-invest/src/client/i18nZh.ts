@@ -2058,6 +2058,14 @@ export const DICT_ZH = {
   'add.add': '添加 {n}',
   'sessionBinding.open': '打开执行会话：{title}',
   'sessionBinding.fallback': '执行会话',
+  'sessionPanel.trading.title': '交易',
+  'sessionPanel.trading.loading': '正在读取执行会话',
+  'sessionPanel.trading.error': '读取执行会话失败',
+  'sessionPanel.trading.viewLoading': '正在读取交易数据',
+  'sessionPanel.trading.viewError': '读取交易数据失败',
+  'sessionPanel.trading.retry': '重试',
+  'sessionPanel.trading.empty': '当前对话还没有执行会话',
+  'sessionPanel.trading.openWorkbench': '打开交易工作台',
 
 } satisfies Record<string, string>;
 

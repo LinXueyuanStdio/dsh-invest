@@ -17,3 +17,12 @@ export const WATCHLIST_DYNAMIC_PAGE = 'watchlist:dynamic-group';
 
 /** 宿主设置页里本插件的配置卡片席位。 */
 export const SETTINGS_SLOT = 'plugins.bundle.config';
+
+/** 宿主会话面板的自定义分区席位。 */
+export const SESSION_PANEL_SECTION_SLOT = 'conversation.session.panel.section';
+
+/** 「盯盘」区的注册 id（带包名，避免与别的插件撞 id）。 */
+export const WATCHLIST_PANEL_SECTION_ID = 'dsh-invest-watchlist.watch';
+
+/** 「盯盘」区在会话面板里的初始位置（环境 0、变更请求 100、后台任务 200+）。 */
+export const WATCHLIST_PANEL_SECTION_ORDER = 120;

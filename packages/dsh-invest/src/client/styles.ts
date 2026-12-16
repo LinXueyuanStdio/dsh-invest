@@ -21481,6 +21481,139 @@ const CSS = `
   }
 }
 
+/* 会话面板的「交易」区：绑定执行会话、主会话指标与工作台入口。 */
+.dsh-invest-session-trading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.dsh-invest-session-trading-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dsh-invest-session-trading-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 2px 0 4px;
+  padding: 4px 6px 4px 30px;
+}
+
+.dsh-invest-session-trading-metric {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.dsh-invest-session-trading-metric dt {
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.dsh-invest-session-trading-metric dd {
+  margin: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-session-trading-metric dd[data-tone='up'] {
+  color: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
+}
+
+.dsh-invest-session-trading-metric dd[data-tone='down'] {
+  color: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
+}
+
+.dsh-invest-session-trading-empty,
+.dsh-invest-session-trading-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 6px 0 30px;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.dsh-invest-session-trading-retry {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.22));
+  border-radius: var(--dsw-radius-sm, 8px);
+  color: var(--dsw-alias-label-secondary, #a8adb5);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .dsh-invest-session-trading-retry:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  }
+}
+
+.dsh-invest-session-trading-retry:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
+
+.dsh-invest-session-trading-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 6px;
+}
+
+.dsh-invest-session-trading-skeleton-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.14));
+}
+
+.dsh-invest-session-trading-skeleton-lines {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  gap: 5px;
+}
+
+.dsh-invest-session-trading-skeleton-line {
+  width: 62%;
+  height: 9px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.14));
+}
+
+.dsh-invest-session-trading-skeleton-line.is-short {
+  width: 40%;
+  height: 8px;
+  opacity: 0.7;
+}
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

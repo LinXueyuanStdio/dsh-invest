@@ -46,6 +46,7 @@ import { ChartQuickSwitch } from './components/chart-quick-switch.tsx';
 import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { SessionBindingChip, type SessionBindingChipProps } from './components/session-binding-chip.tsx';
+import { SessionTradingSection, type SessionTradingSectionProps } from './components/session-trading-section.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { installDiagnostics, observeLongTasks } from './diagnostics.ts';
 import { installTracePropagation } from './trace-context.ts';
@@ -195,6 +196,16 @@ const SESSION_BINDING_SLOT = 'conversation.session.header.utilities';
 /** chip 在 utility 行里的 id 与位置：排在所有内建入口（会话面板 -10）左边。 */
 const SESSION_BINDING_ID = 'dsh-invest.session-binding';
 const SESSION_BINDING_ORDER = -20;
+
+/**
+ * 会话面板里的自定义分区。
+ *
+ * 宿主 `ui-session-panel` 声明 `conversation.session.panel.section` 列表席；
+ * 老宿主没有这个席位时 `slots.inject` 只是等不到回调，不影响其余界面。
+ */
+const SESSION_PANEL_SECTION_SLOT = 'conversation.session.panel.section';
+const SESSION_TRADING_SECTION_ID = 'dsh-invest.trading';
+const SESSION_TRADING_SECTION_ORDER = 140;
 
 /**
  * 左侧栏全局面板的两个席位。
@@ -801,6 +812,28 @@ export function apply(ctx: ClientCtx): void {
       }),
     ));
   }, 'dsh-invest: session binding');
+
+  /*
+   * 会话面板的「交易」区：当前 agent 会话绑定的执行会话、最新一条的权益/浮盈/持仓/
+   * 待审批，以及进交易工作台的入口。席位由宿主 `ui-session-panel` 声明，老宿主上
+   * `slots.inject` 等不到回调，只少这一块。
+   */
+  ctx.effect(() => {
+    if (entrySeated(ctx, SESSION_PANEL_SECTION_SLOT, SESSION_TRADING_SECTION_ID)) return undefined;
+    return slots.inject(SESSION_PANEL_SECTION_SLOT, () => slots.register(
+      {
+        name: SESSION_PANEL_SECTION_SLOT,
+        id: SESSION_TRADING_SECTION_ID,
+        order: SESSION_TRADING_SECTION_ORDER,
+        label: () => translateWith(localeSource, NAMESPACE, 'sessionPanel.trading.title'),
+      },
+      (props: Record<string, unknown>) => createElement(SessionTradingSection, {
+        ...(props as unknown as SessionTradingSectionProps),
+        data,
+        localeSource,
+      }),
+    ));
+  }, 'dsh-invest: session trading');
 
   // 动作注册依赖 shell（actions 注册表），必须放在 mountShell 之后；effect 回调
   // 在 apply 期间就会执行，提前引用会是 TDZ 错误。

@@ -35,6 +35,32 @@ export function slotsOf(ctx: ClientCtx): SlotsLike | undefined {
   return slots;
 }
 
+/**
+ * 这场席位账本里是否已经坐着 `name` 席位上的 `id`。
+ *
+ * 与核心的 `entrySeated` 同一条判据：客户端插件重挂时为每次注册分配新的
+ * shadowing priority，同 id 去重在跨挂载时不会触发；读原始账本里的
+ * `options.id` / `options.key` 才能避免同一个分区画两遍。失败开放。
+ * @param slots - 席位服务。
+ * @param name - 席位名。
+ * @param id - 注册用的 id 或 key。
+ * @returns 已经坐着时为 true。
+ */
+export function entrySeated(slots: SlotsLike, name: string, id: string): boolean {
+  try {
+    const entries = slots.entries?.(name);
+    if (!Array.isArray(entries)) return false;
+    for (const entry of entries) {
+      const options = asRecord(asRecord(entry)?.options);
+      if (options === null) continue;
+      if (options.id === id || options.key === id) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 
 /** 语言面。 */
 export function localeFaceOf(value: unknown): LocaleFace | undefined {

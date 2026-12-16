@@ -3785,6 +3785,144 @@ const CSS = `
     min-height: 40px;
   }
 }
+
+/* 会话面板的「盯盘」区：紧凑自选行情与入口。 */
+.dsh-invest-watchlist-panel {
+  --watch-panel-up: var(--dsw-alias-state-error-primary, #f6465d);
+  --watch-panel-down: var(--dsw-alias-state-success-primary, #0ecb81);
+  --watch-panel-flat: var(--dsw-alias-label-tertiary, #8a8f98);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.dsh-invest-watchlist-panel.is-intl {
+  --watch-panel-up: var(--dsw-alias-state-success-primary, #0ecb81);
+  --watch-panel-down: var(--dsw-alias-state-error-primary, #f6465d);
+}
+
+.dsh-invest-watchlist-panel-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dsh-invest-watchlist-panel-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--watch-panel-flat);
+}
+
+.dsh-invest-watchlist-panel-dot[data-dir='up'] {
+  background: var(--watch-panel-up);
+}
+
+.dsh-invest-watchlist-panel-dot[data-dir='down'] {
+  background: var(--watch-panel-down);
+}
+
+.dsh-invest-watchlist-panel-quote {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-watchlist-panel-price {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-weight: 500;
+}
+
+.dsh-invest-watchlist-panel-pct {
+  color: var(--watch-panel-flat);
+}
+
+.dsh-invest-watchlist-panel-pct[data-dir='up'] {
+  color: var(--watch-panel-up);
+}
+
+.dsh-invest-watchlist-panel-pct[data-dir='down'] {
+  color: var(--watch-panel-down);
+}
+
+.dsh-invest-watchlist-panel-empty,
+.dsh-invest-watchlist-panel-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 6px 0 30px;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.dsh-invest-watchlist-panel-retry {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.22));
+  border-radius: var(--dsw-radius-sm, 8px);
+  color: var(--dsw-alias-label-secondary, #a8adb5);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .dsh-invest-watchlist-panel-retry:hover {
+    background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  }
+}
+
+.dsh-invest-watchlist-panel-retry:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
+
+.dsh-invest-watchlist-panel-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 6px;
+}
+
+.dsh-invest-watchlist-panel-skeleton-icon {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 5px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.14));
+}
+
+.dsh-invest-watchlist-panel-skeleton-line {
+  flex: 1 1 auto;
+  max-width: 120px;
+  height: 9px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.14));
+}
+
+.dsh-invest-watchlist-panel-skeleton-quote {
+  flex: none;
+  width: 64px;
+  height: 9px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.14));
+}
 `;
 
 /** 注入过的标记(id 保证只注入一次)。 */

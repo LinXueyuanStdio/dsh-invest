@@ -549,4 +549,11 @@ export const DICT_EN = {
   'aiRun.status.partial': 'Partial',
   'aiRun.status.error': 'Failed',
   'aiRun.status.refreshing': 'Refreshing',
+  'panel.watch.title': 'Market watch',
+  'panel.watch.loading': 'Loading watchlist',
+  'panel.watch.error': 'Could not load the watchlist',
+  'panel.watch.retry': 'Retry',
+  'panel.watch.empty': 'No instruments in the watchlist',
+  'panel.watch.open': 'Open watchlist',
+  'panel.watch.openInstrument': 'Open {name}',
 } as const satisfies Record<DictKey, string>;

@@ -19,6 +19,7 @@ import type { SettingsScopeLike } from '../../../src/client/types.ts';
 interface Registration<T> {
   readonly key: string;
   readonly value: T;
+  readonly spec?: Record<string, unknown>;
   readonly dispose: () => void;
 }
 
@@ -170,6 +171,7 @@ export function makeHost(options: {
         name,
         key,
         value: component,
+        spec,
         dispose: () => {
           const list = bucket.get(key);
           const at = list?.indexOf(registration) ?? -1;

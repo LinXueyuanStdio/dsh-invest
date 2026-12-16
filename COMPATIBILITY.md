@@ -199,6 +199,10 @@ workbench,发起更新的组件会连同 state 一起消失。
 `tabs.entries()` —— 类型坐在宿主注册表里,正文席位塌掉时类型还在原处,只探席位会
 重复 `register` 并抛错。两条探测都**失败开放**。
 
+**会话面板分区**(`conversation.session.panel.section`,宿主 `ui-session-panel`,
+0.3.0-rc.2 起):核心注册「交易」,自选插件注册「盯盘」。老宿主没有这个列表席,
+`slots.inject` 收不到回调,只少这两块,插件其余界面不受影响。
+
 ## 5 · 配置
 
 - schema 是 schemastery `Config`,被 cordis 的 Standard Schema 面校验,同时驱动
