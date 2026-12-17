@@ -64,6 +64,15 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
 
   test('自选行情与当前会话绑定的执行会话出现在会话面板，并且可以点进对应页面', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
+    // 模拟插件热重载前已在页面里的旧版固定 id 样式；新版本必须继续注入自己的样式。
+    await page.addInitScript(() => {
+      const style = document.createElement('style');
+      style.id = 'dsh-invest-asset-styles';
+      style.textContent = '/* stale asset stylesheet */';
+      const append = (): void => { (document.head ?? document.documentElement)?.appendChild(style); };
+      if (document.head !== null) append();
+      else document.addEventListener('DOMContentLoaded', append, { once: true });
+    });
     let homeLoads = 0;
     page.on('console', (message) => {
       if (message.text().includes('[dsh-invest-home] 首页已注册到导航组')) homeLoads += 1;
@@ -293,6 +302,9 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     const tradingSection = page.locator('[data-session-panel-section="dsh-invest.trading"]');
     const tradingPicker = tradingSection.getByTestId('session-trading-picker');
     await expect(tradingPicker).toBeVisible({ timeout: 30_000 });
+    const tradingPanel = tradingSection.getByTestId('session-trading-panel');
+    await expect(tradingPanel).toBeVisible({ timeout: 20_000 });
+    await expect.poll(async () => tradingPanel.evaluate((node) => getComputedStyle(node).display)).toBe('flex');
     const tradingRow = tradingSection.locator(
       `[data-testid="session-trading-row"][data-executor-session-id="${seeded.executorSessionId}"]`,
     );

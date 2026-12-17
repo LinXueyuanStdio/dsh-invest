@@ -1595,8 +1595,15 @@ export const ASSET_CSS = `
   outline-offset: 1px;
 }`;
 
-/** 样式表元素的 id(重复挂载时按它去重)。 */
-const STYLE_ID = 'dsh-invest-asset-styles';
+/** 内容版本：插件热重载后旧样式标签还在，新版本仍要注入自己的一份。 */
+function versionOf(text: string): string {
+  let hash = 0;
+  for (let index = 0; index < text.length; index += 1) hash = (Math.imul(hash, 31) + text.charCodeAt(index)) | 0;
+  return (hash >>> 0).toString(36);
+}
+
+/** 本版本样式表元素的 id。 */
+export const ASSET_STYLE_ID = `dsh-invest-asset-styles-${versionOf(ASSET_CSS)}`;
 
 /**
  * 把样式表注入文档(幂等)。
@@ -1604,9 +1611,9 @@ const STYLE_ID = 'dsh-invest-asset-styles';
  */
 export function ensureStyles(): boolean {
   if (typeof document === 'undefined') return false;
-  if (document.getElementById(STYLE_ID) !== null) return false;
+  if (document.getElementById(ASSET_STYLE_ID) !== null) return false;
   const style = document.createElement('style');
-  style.id = STYLE_ID;
+  style.id = ASSET_STYLE_ID;
   style.textContent = ASSET_CSS;
   document.head.appendChild(style);
   return true;

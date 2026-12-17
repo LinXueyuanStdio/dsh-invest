@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { ASSET_CSS, ensureStyles } from '../../src/client/styles.ts';
+import { ASSET_CSS, ASSET_STYLE_ID, ensureStyles } from '../../src/client/styles.ts';
 
 describe('样式表', () => {
   it('每个顶层选择器都以 .dsh-invest-asset- 开头', () => {
@@ -72,9 +72,16 @@ describe('ensureStyles', () => {
     document.head.innerHTML = '';
     expect(ensureStyles()).toBe(true);
     expect(document.querySelectorAll('style')).toHaveLength(1);
-    expect(document.getElementById('dsh-invest-asset-styles')).not.toBeNull();
+    expect(document.getElementById(ASSET_STYLE_ID)).not.toBeNull();
     expect(ensureStyles()).toBe(false);
     expect(document.querySelectorAll('style')).toHaveLength(1);
+  });
+
+  it('旧版本固定 id 的样式标签不妨碍新样式注入', () => {
+    document.head.innerHTML = '<style id="dsh-invest-asset-styles">/* old */</style>';
+    expect(ensureStyles()).toBe(true);
+    expect(document.getElementById(ASSET_STYLE_ID)).not.toBeNull();
+    expect(document.getElementById('dsh-invest-asset-styles')).not.toBeNull();
   });
 
   it('没有 document 时安全返回 false', () => {
