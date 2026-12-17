@@ -368,6 +368,7 @@ describe('渲染', () => {
     const spark = mounted.query('[data-testid="watchlist-panel-spark"]') as HTMLElement;
     expect(spark.style.backgroundImage).toContain('%23f6465d');
     expect(spark.style.backgroundImage).toContain('width%3D%2296%22');
+    expect(decodeURIComponent(spark.style.backgroundImage.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''))).toContain('<line ');
     mounted.unmount();
   });
 

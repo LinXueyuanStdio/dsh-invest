@@ -36,6 +36,8 @@ export interface SparkOptions {
   readonly xs?: readonly number[];
   /** 线下面积;缺省画。 */
   readonly area?: boolean;
+  /** 零点的纵坐标值:画一条横虚线(昨收、持仓成本或窗口起点);缺省不画。 */
+  readonly reference?: number;
 }
 
 const DEFAULT_PALETTE: SparkPalette = { up: '#16a34a', down: '#dc2626' };
@@ -72,6 +74,11 @@ export function sparkDataUri(
       if (value > max) max = value;
     }
   }
+  const reference = options.reference !== undefined && Number.isFinite(options.reference) ? options.reference : undefined;
+  if (reference !== undefined) {
+    if (reference < min) min = reference;
+    if (reference > max) max = reference;
+  }
   const span = max - min || 1;
   const xs = options.xs !== undefined && options.xs.length === values.length ? options.xs : undefined;
   const xOf = (index: number): number => {
@@ -102,8 +109,13 @@ export function sparkDataUri(
     ? ''
     : '<polyline points="' + averagePoints + '" fill="none" stroke="' + color
       + '" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="3 3" stroke-linecap="round" stroke-linejoin="round"/>';
+  const referenceLine = reference === undefined
+    ? ''
+    : '<line x1="0" y1="' + (height - ((reference - min) / span) * height).toFixed(2)
+      + '" x2="' + width + '" y2="' + (height - ((reference - min) / span) * height).toFixed(2)
+      + '" stroke="#8f959e" stroke-width="1" stroke-dasharray="3 3"/>';
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height
-    + '" viewBox="0 0 ' + width + ' ' + height + '">' + area + '<polyline points="' + points
+    + '" viewBox="0 0 ' + width + ' ' + height + '">' + area + referenceLine + '<polyline points="' + points
     + '" fill="none" stroke="' + color + '" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
     + averageLine
     + '<circle cx="' + lastX + '" cy="' + lastY + '" r="1.6" fill="' + color + '"/></svg>';
@@ -189,6 +201,8 @@ export function quoteSparkUri(
     readonly width?: number;
     readonly height?: number;
     readonly palette?: SparkPalette;
+    /** 画零点横虚线(昨收;1 日走势退回起点)。 */
+    readonly zeroLine?: boolean;
   } = {},
 ): string | undefined {
   const values = quote?.spark;
@@ -206,5 +220,6 @@ export function quoteSparkUri(
     area: false,
     ...(quote?.sparkAverage === undefined ? {} : { average: quote.sparkAverage }),
     ...(xs === undefined ? {} : { xs }),
+    ...(options.zeroLine === true ? { reference: zero ?? values[0]! } : {}),
   });
 }

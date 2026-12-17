@@ -41,6 +41,8 @@ export interface WatchlistCustomData {
   readonly average?: readonly number[];
   /** 每个点的横坐标比例(0..1)；缺省按点数铺满。 */
   readonly xs?: readonly number[];
+  /** 零点纵坐标值：画一条横虚线；缺省退回起点。 */
+  readonly reference?: number;
   /** 涨跌方向:决定 spark 的线色。 */
   readonly up: boolean;
 /** AI 列的两行值。 */
@@ -340,6 +342,7 @@ export function cellOf(
         up,
         ...(average === undefined || average.length !== values.length ? {} : { average }),
         ...(xs === undefined || xs.length !== values.length ? {} : { xs }),
+        reference: zero ?? values[0]!,
       },
       copyData: raw,
     } satisfies WatchlistCustomCell;
@@ -545,7 +548,7 @@ export const sparkRenderer: CustomRenderer<WatchlistCustomCell> = {
   isMatch: (cell): cell is WatchlistCustomCell => (cell.data as WatchlistCustomData)?.kind === 'spark',
   draw: (args, cell) => {
     const { ctx, rect, theme } = args;
-    const { values, up, average } = cell.data;
+    const { values, up, average, reference } = cell.data;
     if (values.length < 2) return;
     // 横向不留内边距:分时线从开盘贴着格子的左右边缘画。
     const padY = 6;
@@ -559,6 +562,9 @@ export const sparkRenderer: CustomRenderer<WatchlistCustomCell> = {
       if (v < min) min = v;
       if (v > max) max = v;
     }
+    const zero = reference !== undefined && Number.isFinite(reference) ? reference : values[0]!;
+    if (zero < min) min = zero;
+    if (zero > max) max = zero;
     const span = max - min || 1;
     const xs = cell.data.xs;
     const xAt = (index: number): number => {
@@ -570,6 +576,15 @@ export const sparkRenderer: CustomRenderer<WatchlistCustomCell> = {
     ctx.beginPath();
     ctx.rect(rect.x, rect.y, rect.width, rect.height);
     ctx.clip();
+    ctx.strokeStyle = (theme as unknown as { watchlistReference?: string }).watchlistReference ?? '#8f959e';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    const zeroY = y0 + h - (h * (zero - min)) / span;
+    ctx.moveTo(x0, zeroY);
+    ctx.lineTo(x0 + w, zeroY);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.strokeStyle = up ? (theme as unknown as { watchlistUp?: string }).watchlistUp ?? '#0ecb81'
       : (theme as unknown as { watchlistDown?: string }).watchlistDown ?? '#f6465d';
     ctx.lineWidth = 1.25;
@@ -707,7 +722,7 @@ export const watchlistRenderers = [nameRenderer, sparkRenderer, sectionRenderer,
 
 /** 画单元格时取色(custom cell 不带 theme 字段,靠这个映射)。 */
 export function paletteTheme(palette: WatchlistPalette): Record<string, unknown> {
-  return { watchlistUp: palette.up, watchlistDown: palette.down, watchlistTag: palette.tag };
+  return { watchlistUp: palette.up, watchlistDown: palette.down, watchlistReference: palette.textSoft, watchlistTag: palette.tag };
 }
 
 /**

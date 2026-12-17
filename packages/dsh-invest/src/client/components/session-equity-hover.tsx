@@ -84,6 +84,12 @@ function equity24hOf(points: readonly EquityPoint[]): number | undefined {
   return equity24hSeriesOf(points).at(-1);
 }
 
+function equity24hStartOf(points: readonly EquityPoint[]): number | undefined {
+  const last = points.at(-1);
+  if (last === undefined) return undefined;
+  return points.filter((one) => one.at <= last.at - DAY_MS).at(-1)?.equity;
+}
+
 function moneyLabel(value: number | undefined, currency: string): string {
   if (value === undefined) return '—';
   const amount = formatMoney(value, '');
@@ -235,6 +241,7 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
       width: SPARK_WIDTH,
       height: SPARK_HEIGHT,
       palette,
+      reference: equity24hStartOf(state.points) ?? values[0],
     })
     : undefined;
   const row = (

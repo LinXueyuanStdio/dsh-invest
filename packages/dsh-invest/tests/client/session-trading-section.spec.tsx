@@ -258,6 +258,8 @@ describe('SessionTradingSection', () => {
     const summary = mounted.query('[data-testid="session-trading-metrics"]');
     expect(summary?.textContent).toContain('+10.00%');
     expect(summary?.textContent).toContain('1,234.50');
+    const spark = summary?.querySelector('[data-testid="session-trading-equity-spark"]') as HTMLElement;
+    expect(decodeURIComponent(spark.style.backgroundImage.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''))).toContain('<line ');
     mounted.unmount();
   });
 
@@ -302,7 +304,8 @@ describe('SessionTradingSection', () => {
     expect(row?.textContent).toContain('+3.57 USDT');
     expect(row?.textContent).not.toContain('Quantity');
     expect(row?.textContent).not.toContain('Entry');
-    expect(row?.querySelector('[data-testid="session-trading-position-spark"]')).not.toBeNull();
+    const spark = row?.querySelector('[data-testid="session-trading-position-spark"]') as HTMLElement;
+    expect(decodeURIComponent(spark.style.backgroundImage.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''))).toContain('<line ');
     mounted.unmount();
   });
 
@@ -332,7 +335,8 @@ describe('SessionTradingSection', () => {
     await flush(async () => { await Promise.resolve(); });
     const row = mounted.query('[data-testid="session-trading-position"]');
     expect(row?.textContent).toContain('45,000.00');
-    expect(row?.querySelector('[data-testid="session-trading-position-spark"]')).not.toBeNull();
+    const spark = row?.querySelector('[data-testid="session-trading-position-spark"]') as HTMLElement;
+    expect(decodeURIComponent(spark.style.backgroundImage.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''))).toContain('<line ');
     mounted.unmount();
   });
 

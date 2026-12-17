@@ -190,6 +190,31 @@ describe('sparkRenderer', () => {
     } as unknown as CanvasRenderingContext2D;
   }
 
+  it('零点横虚线画在昨收上', () => {
+    const dashes: number[][] = [];
+    const points: { x: number; y: number }[] = [];
+    const ctx = {
+      ...recordingContext(points),
+      setLineDash(dash: number[]) { dashes.push([...dash]); },
+    } as unknown as CanvasRenderingContext2D;
+    const cell = cellOf(
+      column('dsh-invest-watchlist:spark'),
+      '1,2,3;;;z:2',
+      0,
+      false,
+      palette,
+      undefined,
+    ) as WatchlistCustomCell;
+    sparkRenderer.draw({
+      ctx,
+      rect: { x: 0, y: 0, width: 64, height: 24 },
+      theme: {},
+    } as never, cell);
+    expect(points[0]).toEqual({ x: 0, y: 12 });
+    expect(points[1]).toEqual({ x: 64, y: 12 });
+    expect(dashes).toContainEqual([3, 3]);
+  });
+
   it('按每个点的横坐标摆点:盘中只占左边,没有才铺满', () => {
     const draw = (raw: string): { x: number; y: number }[] => {
       const points: { x: number; y: number }[] = [];

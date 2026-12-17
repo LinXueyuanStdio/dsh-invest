@@ -533,15 +533,18 @@ function PositionRow({ t, position, quote, marks, family, currency, palette, col
   const name = quote?.name?.trim() || quote?.code?.trim() || position.instrument.ticker;
   const returnPct = returnPctOf(position);
   const dir = dirOf(returnPct);
+  const cost = amountOf(position.avg);
   const spark = quoteSparkUri(quote, {
     width: POSITION_SPARK_WIDTH,
     height: POSITION_SPARK_HEIGHT,
     palette,
+    zeroLine: true,
   }) ?? (marks !== undefined && marks.length >= 2
     ? sparkDataUri(marks.map((point) => point.mark), (returnPct ?? 0) >= 0, {
       width: POSITION_SPARK_WIDTH,
       height: POSITION_SPARK_HEIGHT,
       palette,
+      reference: cost ?? marks[0]?.mark,
     })
     : undefined);
   const pnl = amountOf(position.unrealizedPnl);

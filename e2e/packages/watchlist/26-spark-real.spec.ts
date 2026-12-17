@@ -14,7 +14,7 @@ test.describe('US-25 自选分时列 · 真实联网', () => {
     await resetWatchlist(page);
   });
 
-  test('真实 BTCUSDT：走势格价格线 + 虚线均价', async ({ page }, testInfo) => {
+  test('真实 BTCUSDT：走势格价格线 + 虚线均价 + 零点虚线', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await addSymbol(page, 'BTCUSDT');
     await expect(gridRows(page)).toHaveCount(1);

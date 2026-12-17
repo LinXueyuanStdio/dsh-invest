@@ -13,6 +13,15 @@ describe('sparkDataUri', () => {
     expect(sparkDataUri([1, Number.NaN], true)).toBeUndefined();
   });
 
+  it('零点参考线画在参考值上,并把参考值算进纵轴', () => {
+    const svgOf = (uri: string | undefined): string => decodeURIComponent(uri!.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''));
+    const withReference = svgOf(sparkDataUri([1, 2, 3], true, { width: 120, height: 26, area: false, reference: 2 }));
+    expect(withReference).toContain('<line x1="0" y1="13.00" x2="120" y2="13.00" stroke="#8f959e" stroke-width="1" stroke-dasharray="3 3"/>');
+    const outside = svgOf(sparkDataUri([1, 2, 3], true, { width: 120, height: 26, area: false, reference: 4 }));
+    expect(outside).toContain('<line x1="0" y1="0.00" x2="120" y2="0.00"');
+    expect(svgOf(sparkDataUri([1, 2, 3], true, { width: 120, height: 26, area: false }))).not.toContain('<line ');
+  });
+
   it('均价线只在长度对齐时画,面积层可以关掉', () => {
     const withAverage = sparkDataUri([1, 2, 3], true, { average: [1.5, 1.8, 2.2], area: false });
     expect(withAverage).toContain('stroke-dasharray');
@@ -78,6 +87,15 @@ describe('quoteSparkUri', () => {
     const uri = quoteSparkUri({ spark: [10, 9, 11], sparkAverage: [10, 9.6, 10.2] });
     expect(uri).toContain('stroke-dasharray');
     expect(uri).not.toContain('polygon');
+  });
+
+  it('开启 zeroLine 时按昨收画参考线,缺昨收退回起点', () => {
+    const svgOf = (uri: string | undefined): string => decodeURIComponent(uri!.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''));
+    const withPrevClose = svgOf(quoteSparkUri({ spark: [1, 2, 3], prevClose: 2 }, { zeroLine: true }));
+    expect(withPrevClose).toContain('<line x1="0" y1="13.00" x2="96" y2="13.00"');
+    const withoutPrevClose = svgOf(quoteSparkUri({ spark: [1, 2, 3] }, { zeroLine: true }));
+    expect(withoutPrevClose).toContain('<line x1="0" y1="26.00" x2="96" y2="26.00"');
+    expect(svgOf(quoteSparkUri({ spark: [1, 2, 3], prevClose: 2 }))).not.toContain('<line ');
   });
 
   it('没有分时就没有走势', () => {

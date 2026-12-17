@@ -157,6 +157,10 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     const aShareRow = watchSection.getByTestId('watchlist-panel-row').filter({ hasText: '贵州茅台' });
     await expect(watchRow).toBeVisible({ timeout: 20_000 });
     await expect(watchRow).toContainText('Bitcoin');
+    const watchSpark = watchRow.getByTestId('watchlist-panel-spark');
+    await expect(watchSpark).toHaveAttribute('data-spark', 'ready', { timeout: 20_000 });
+    await expect.poll(async () => await watchSpark.evaluate((node) => (node as HTMLElement).style.backgroundImage))
+      .toContain('stroke-dasharray');
     await expect(aShareRow).toBeVisible({ timeout: 20_000 });
     // 行情由订阅/慢字段快照填充：等到数字出现，而不是只看到名字和占位符。
     await expect(watchRow).toContainText(/\d/, { timeout: 30_000 });

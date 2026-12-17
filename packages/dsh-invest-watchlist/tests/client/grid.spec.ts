@@ -238,6 +238,8 @@ describe('sparkline', () => {
 
   it('尺寸可覆盖(添加标的弹层用 96×26),缺省仍是 120×26', () => {
     // SVG 在 data URI 里被 encodeURIComponent 转义,`width="96"` 写成 `width%3D%2296%22`。
+    const reference = decodeURIComponent(sparkDataUri([1, 2, 3], true, { reference: 2 })!.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''));
+    expect(reference).toContain('<line x1="0" y1="13.00" x2="120" y2="13.00" stroke="#8f959e" stroke-width="1" stroke-dasharray="3 3"/>');
     expect(sparkDataUri([1, 2, 3], true, { width: 96 })).toContain('width%3D%2296%22');
     expect(sparkDataUri([1, 2, 3], true)).toContain('width%3D%22120%22');
   });

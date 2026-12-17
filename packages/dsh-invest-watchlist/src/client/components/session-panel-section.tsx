@@ -261,7 +261,8 @@ function directionOf(quote: WatchlistQuote | undefined): 'up' | 'down' | 'flat' 
 function sparkImageOf(quote: WatchlistQuote | undefined, palette: SparkPalette): string | undefined {
   const values = quote?.spark;
   if (values === undefined || values.length < 2) return undefined;
-  const up = sparkUpOf(values, quote?.sparkInterval === '1d' ? undefined : quote?.prevClose);
+  const zero = quote?.sparkInterval === '1d' ? undefined : quote?.prevClose;
+  const up = sparkUpOf(values, zero);
   const xs = sparkXsOfQuote(quote);
   return sparkDataUri(values, up, {
     width: 96,
@@ -270,6 +271,7 @@ function sparkImageOf(quote: WatchlistQuote | undefined, palette: SparkPalette):
     area: false,
     ...(quote?.sparkAverage === undefined ? {} : { average: quote.sparkAverage }),
     ...(xs === undefined ? {} : { xs }),
+    reference: zero ?? values[0],
   });
 }
 
