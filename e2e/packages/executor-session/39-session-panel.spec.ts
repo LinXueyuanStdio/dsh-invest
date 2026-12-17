@@ -160,6 +160,8 @@ test.describe('US-114 会话面板的盯盘与交易组件', () => {
     expect(await canvasHost.getAttribute('data-interval')).toBe('1');
     await expect(hoverChartSvg).toContainText('24H');
     await expect(hoverChartSvg).toContainText(/Open|开盘/);
+    await expect(hoverChartSvg).toContainText('0.00%');
+    await expect(hoverChart.locator('[data-testid="quote-hover-volume"] rect').first()).toBeVisible();
     await expect.poll(async () => {
       const header = await hoverCard.getByTestId('watchlist-panel-hover-price').textContent();
       const current = await hoverChart.getByTestId('quote-hover-chart-current-price').textContent();
@@ -199,6 +201,8 @@ test.describe('US-114 会话面板的盯盘与交易组件', () => {
     // 腾讯分钟 K 线没有成交额字段，行情 sparkAverage 为空；迷你走势列同样不画均价线，
     // 这里不能再把历史 K 线自己算的 VWAP 硬塞进来。有成交额的数据源仍会带均价。
     await expect(hoverChartSvg).toContainText(/昨收|Prev close/);
+    await expect(hoverChartSvg).toContainText('0.00%');
+    await expect(hoverChart.locator('[data-testid="quote-hover-volume"] rect').first()).toBeVisible();
     const headerPrice = await hoverCard.getByTestId('watchlist-panel-hover-price').textContent();
     const factValue = async (key: string): Promise<string> => (
       await hoverCard.locator(`[data-fact="${key}"] .dsh-invest-watchlist-hover-fact-value`).textContent() ?? ''

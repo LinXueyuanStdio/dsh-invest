@@ -644,7 +644,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
   it('跨交易日不保留上一场的 spark 与开高低;加密的滚动 spark 不清', async () => {
     vi.useFakeTimers();
     const tomorrow = 86_400_000;
-    const initialSpark = { spark: [1, 2], sparkAverage: [1, 1.5], sparkTimes: [1, 2], sparkAxis: { windows: [[1, 2]] as const } };
+    const initialSpark = { spark: [1, 2], sparkAverage: [1, 1.5], sparkVolume: [10, 20], sparkTimes: [1, 2], sparkAxis: { windows: [[1, 2]] as const } };
     const fakeA = fakeStream();
     const targetA = fakeApi();
     targetA.state.quoteResult = {
@@ -662,13 +662,14 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     expect(nextA?.open).toBeUndefined();
     expect(nextA?.spark).toBeUndefined();
     expect(nextA?.sparkAxis).toBeUndefined();
+    expect(nextA?.sparkVolume).toBeUndefined();
     storeA.dispose();
 
     const fakeC = fakeStream();
     const targetC = fakeApi();
     targetC.state.quoteResult = {
       ok: true,
-      quotes: [{ ...quoteOf('cn:0', 99), spark: [1, 2], sparkAverage: [1, 1.5], open: 90, high: 100, low: 80 }],
+      quotes: [{ ...quoteOf('cn:0', 99), spark: [1, 2], sparkAverage: [1, 1.5], sparkVolume: [10, 20], open: 90, high: 100, low: 80 }],
     };
     const { store: storeC } = makeStore({ api: targetC, quotesStream: fakeC.stream });
     storeC.setVisible(true);
@@ -677,7 +678,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     await vi.advanceTimersByTimeAsync(300);
     fakeC.last().onQuotes([{ ...quoteOf('cn:0', 99), asOf: tomorrow }]);
     const nextC = storeC.getSnapshot().quotes.get(keyOf('cn:0'));
-    expect(nextC).toMatchObject({ price: 99, spark: [1, 2], sparkAverage: [1, 1.5] });
+    expect(nextC).toMatchObject({ price: 99, spark: [1, 2], sparkAverage: [1, 1.5], sparkVolume: [10, 20] });
     expect(nextC?.open).toBeUndefined();
     expect(nextC?.high).toBeUndefined();
     expect(nextC?.low).toBeUndefined();

@@ -217,6 +217,7 @@ describe('QuoteHoverChart', () => {
       lowPrice: 9,
       spark: [10, 10.5, 11],
       sparkAverage: [10, 10.2, 10.4],
+      sparkVolume: [100, 200, 300],
       sparkTimes,
       sparkAxis: { windows: [[open, noon], [afternoon, close]] },
       trend: 'down',
@@ -231,7 +232,10 @@ describe('QuoteHoverChart', () => {
     expect(text).toContain('13:00');
     expect(text).toContain('15:00');
     expect(text).toContain('Lunch');
+    expect(text).toContain('0.00%');
     expect(mounted.query('[data-testid="quote-hover-chart-current-price"]')?.textContent).toBe('11.00');
+    const svg = mounted.query('svg[data-testid="quote-hover-chart-svg"]');
+    expect(svg?.querySelectorAll('[data-testid="quote-hover-volume"] rect')).toHaveLength(3);
     const canvas = mounted.query('.dsh-invest-quote-chart-canvas');
     expect(canvas?.getAttribute('data-source-bars')).toBe('3');
     expect(canvas?.getAttribute('data-chart-bars')).toBe('3');

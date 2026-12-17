@@ -46,6 +46,7 @@ describe('QuoteHoverPlot', () => {
       colorScheme: 'intl',
       trend: 'up',
       currentPrice: 44_720,
+      referencePrice: 43_000,
       factOpen: 42_507,
       factHigh: 45_363,
       factLow: 42_507,
@@ -59,7 +60,25 @@ describe('QuoteHoverPlot', () => {
     expect(areas).toHaveLength(2);
     // 当前价接近 45,000，刻度标签必须还在；以前直接跳过 10px 内的整千刻度。
     expect(svg!.textContent).toContain('45,000');
-    // 当前价价签在绘图区内，不盖住右侧价格刻度。
+    // 左右刻度都在绘图区内：左轴价格标签在 x=4，右轴涨跌幅标签在 width-4。
+    const priceLabels = [...svg!.querySelectorAll('text[data-axis="price"]')];
+    const pctLabels = [...svg!.querySelectorAll('text[data-axis="pct"]')];
+    expect(priceLabels.length).toBeGreaterThan(2);
+    expect(pctLabels.length).toBe(priceLabels.length);
+    expect(priceLabels.every((label) => label.getAttribute('x') === '4')).toBe(true);
+    expect(pctLabels.every((label) => label.getAttribute('x') === '316')).toBe(true);
+    // 左右轴都要有 0% 基准：右轴 0.00%，左轴对应的 43,000.00 价格。
+    const zeroPct = pctLabels.find((label) => label.textContent === '0.00%');
+    expect(zeroPct).toBeDefined();
+    expect(priceLabels.some((label) => label.textContent === '43,000.00')).toBe(true);
+    // 当前价价签必须停在 0.00% 刻度左侧，不能把 0% 标签盖住。
+    const pill = svg!.querySelector('[data-testid="quote-hover-current-pill"] rect');
+    expect(pill).not.toBeNull();
+    const pillRight = Number(pill!.getAttribute('x')) + Number(pill!.getAttribute('width'));
+    expect(pillRight).toBeLessThan(Number(zeroPct!.getAttribute('x')) - 8);
+    // 交易量柱在底部，四根 bar 都有量。
+    expect(svg!.querySelectorAll('[data-testid="quote-hover-volume"] rect')).toHaveLength(4);
+    // 当前价价签在绘图区内，不盖住左右刻度。
     expect(mounted.query('[data-testid="quote-hover-chart-current-price"]')?.textContent).toBe('44,720.00');
   });
 });

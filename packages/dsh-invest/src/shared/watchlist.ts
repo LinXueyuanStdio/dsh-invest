@@ -378,6 +378,8 @@ export interface WatchlistQuote {
   readonly spark?: readonly number[];
   /** 与 `spark` 同长的窗口 VWAP（均价线）；缺省 = 没有均价线。 */
   readonly sparkAverage?: readonly number[];
+  /** 与 `spark` 同长的分钟成交量；缺口给 0。缺省 = 没有量数据。 */
+  readonly sparkVolume?: readonly number[];
   /** 与 `spark` 同长的分时点时间（epoch ms，bar 开盘时刻）。 */
   readonly sparkTimes?: readonly number[];
   /**

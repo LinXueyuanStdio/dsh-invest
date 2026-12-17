@@ -36,9 +36,9 @@ function fakePort(): InvestHistoryApi & { written: Array<{ query: unknown; point
     async writeLine(query, points) { written.push({ query, points }); },
     async readLine() {
       return [
-        { time: AS_OF - 120_000, value: 1, average: 1 },
-        { time: AS_OF - 60_000, value: 2, average: 1.5 },
-        { time: AS_OF, value: 3, average: 2 },
+        { time: AS_OF - 120_000, value: 1, average: 1, volume: 100 },
+        { time: AS_OF - 60_000, value: 2, average: 1.5, volume: 200 },
+        { time: AS_OF, value: 3, average: 2, volume: 300 },
       ];
     },
   };
@@ -50,7 +50,7 @@ describe('spark 历史接缝', () => {
   it('写历史库时按 asOf 向前推 1 分钟', () => {
     const port = fakePort();
     setWatchlistHistory(port);
-    rememberSparks([quote({ spark: [1, 2, 3], sparkAverage: [1, 1.5, 2] })]);
+    rememberSparks([quote({ spark: [1, 2, 3], sparkAverage: [1, 1.5, 2], sparkVolume: [100, 200, 300] })]);
     expect(port.written).toHaveLength(1);
     expect(port.written[0]!.query).toMatchObject({
       venue: 'tencent',
@@ -59,16 +59,17 @@ describe('spark 历史接缝', () => {
       session: 'spark',
     });
     expect(port.written[0]!.points).toEqual([
-      { time: AS_OF - 120_000, value: 1, average: 1 },
-      { time: AS_OF - 60_000, value: 2, average: 1.5 },
-      { time: AS_OF, value: 3, average: 2 },
+      { time: AS_OF - 120_000, value: 1, average: 1, volume: 100 },
+      { time: AS_OF - 60_000, value: 2, average: 1.5, volume: 200 },
+      { time: AS_OF, value: 3, average: 2, volume: 300 },
     ]);
   });
 
   it('落盘前摘掉 spark，但不改其它字段', () => {
-    const stripped = stripSpark(quote({ spark: [1, 2], sparkAverage: [1, 1.5] }));
+    const stripped = stripSpark(quote({ spark: [1, 2], sparkAverage: [1, 1.5], sparkVolume: [10, 20] }));
     expect(stripped.spark).toBeUndefined();
     expect(stripped.sparkAverage).toBeUndefined();
+    expect(stripped.sparkVolume).toBeUndefined();
     expect(stripped.key).toBe(KEY);
     expect(stripped.price).toBe(10);
   });
@@ -78,6 +79,7 @@ describe('spark 历史接缝', () => {
     const [restored] = await hydrateSparks([quote()]);
     expect(restored?.spark).toEqual([1, 2, 3]);
     expect(restored?.sparkAverage).toEqual([1, 1.5, 2]);
+    expect(restored?.sparkVolume).toEqual([100, 200, 300]);
   });
 
   it('没有历史库时保持原样（旧部署回退）', async () => {

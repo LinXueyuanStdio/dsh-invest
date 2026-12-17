@@ -572,6 +572,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       ...incoming,
       ...(carrySpark && incoming.spark === undefined && previous.spark !== undefined ? { spark: previous.spark } : {}),
       ...(carrySpark && incoming.sparkAverage === undefined && previous.sparkAverage !== undefined ? { sparkAverage: previous.sparkAverage } : {}),
+      ...(carrySpark && incoming.sparkVolume === undefined && previous.sparkVolume !== undefined ? { sparkVolume: previous.sparkVolume } : {}),
       ...(carrySpark && incoming.sparkTimes === undefined && previous.sparkTimes !== undefined ? { sparkTimes: previous.sparkTimes } : {}),
       ...(carrySpark && incoming.sparkAxis === undefined && previous.sparkAxis !== undefined ? { sparkAxis: previous.sparkAxis } : {}),
       // 推送切面不一定带开高低；同一交易日内保留慢字段快照里的当日事实。

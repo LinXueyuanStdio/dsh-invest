@@ -55,11 +55,17 @@ function queryOf(quote: WatchlistQuote): {
   return { venue, ticker, timeframe: '1m', session: 'spark' };
 }
 
-/** 一份 quote 的 spark/average → 历史库点。 */
-function pointsOf(quote: WatchlistQuote): readonly { time: number; value: number; average?: number }[] {
+/** 一份 quote 的 spark/average/volume → 历史库点。 */
+function pointsOf(quote: WatchlistQuote): readonly {
+  time: number;
+  value: number;
+  average?: number;
+  volume?: number;
+}[] {
   const values = quote.spark;
   if (values === undefined || values.length < 2) return [];
   const average = quote.sparkAverage;
+  const volumes = quote.sparkVolume;
   const times = quote.sparkTimes;
   const start = quote.asOf - (values.length - 1) * MINUTE;
   return values.map((value, index) => ({
@@ -68,6 +74,9 @@ function pointsOf(quote: WatchlistQuote): readonly { time: number; value: number
     value,
     ...(average !== undefined && average.length === values.length && Number.isFinite(average[index])
       ? { average: average[index]! }
+      : {}),
+    ...(volumes !== undefined && volumes.length === values.length && Number.isFinite(volumes[index])
+      ? { volume: volumes[index]! }
       : {}),
   }));
 }
@@ -85,12 +94,19 @@ export function rememberSparks(quotes: readonly WatchlistQuote[]): void {
   }
 }
 
-/** 行情落盘前摘掉 spark/average/times：持久副本只在历史库。 */
+/** 行情落盘前摘掉 spark/average/times/volume：持久副本只在历史库。 */
 export function stripSpark(quote: WatchlistQuote): WatchlistQuote {
-  if (quote.spark === undefined && quote.sparkAverage === undefined && quote.sparkTimes === undefined) {
+  if (quote.spark === undefined && quote.sparkAverage === undefined && quote.sparkTimes === undefined
+    && quote.sparkVolume === undefined) {
     return quote;
   }
-  const { spark: _spark, sparkAverage: _average, sparkTimes: _times, ...rest } = quote;
+  const {
+    spark: _spark,
+    sparkAverage: _average,
+    sparkTimes: _times,
+    sparkVolume: _volume,
+    ...rest
+  } = quote;
   return rest;
 }
 
@@ -128,11 +144,15 @@ export async function hydrateSparks(quotes: readonly WatchlistQuote[]): Promise<
     const average = points.every((point) => point.average !== undefined)
       ? points.map((point) => point.average!)
       : undefined;
+    const volume = points.every((point) => point.volume !== undefined)
+      ? points.map((point) => point.volume!)
+      : undefined;
     out.push({
       ...quote,
       spark,
       sparkTimes,
       ...(average === undefined ? {} : { sparkAverage: average }),
+      ...(volume === undefined ? {} : { sparkVolume: volume }),
     });
   }
   return out;

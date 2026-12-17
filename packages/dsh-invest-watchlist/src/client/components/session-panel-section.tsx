@@ -278,6 +278,7 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
           {...(quote?.price === undefined ? {} : { currentPrice: quote.price })}
           {...(quote?.spark === undefined ? {} : { spark: quote.spark })}
           {...(quote?.sparkAverage === undefined ? {} : { sparkAverage: quote.sparkAverage })}
+          {...(quote?.sparkVolume === undefined ? {} : { sparkVolume: quote.sparkVolume })}
           {...(quote?.sparkTimes === undefined ? {} : { sparkTimes: quote.sparkTimes })}
           {...(quote?.sparkAxis === undefined ? {} : { sparkAxis: quote.sparkAxis })}
           trend={dir}

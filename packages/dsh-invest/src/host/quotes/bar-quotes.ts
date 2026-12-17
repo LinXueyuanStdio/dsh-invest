@@ -502,6 +502,16 @@ async function quoteOf(
     return out;
   })();
 
+  /*
+   * 1 分钟成交量与 spark 同长;没有量的分钟给 0。K 线 hover 要画量柱,
+   * 而自选行的 spark 只带收盘;量走同一批分钟 bar,不另起一条读取。
+   */
+  const sparkVolume = sparkBars.length === 0
+    ? undefined
+    : sparkBars.map((bar) => (
+      typeof bar.volume === 'number' && Number.isFinite(bar.volume) ? bar.volume : 0
+    ));
+
   const price = lastMinute?.close ?? lastDaily.close;
   /*
    * 前收是**价格所属交易日**的前一交易日收盘。
@@ -564,6 +574,7 @@ async function quoteOf(
       : volume === undefined ? {} : { amount: volume * price }),
     ...(spark.length === 0 ? {} : { spark }),
     ...(sparkAverage === undefined ? {} : { sparkAverage }),
+    ...(sparkVolume === undefined || sparkVolume.every((one) => one === 0) ? {} : { sparkVolume }),
     ...(sparkTimes === undefined || sparkTimes.length === 0 ? {} : { sparkTimes }),
     ...(sparkAxis === undefined ? {} : { sparkAxis }),
     providerId: FEED_QUOTE_SOURCE_ID,

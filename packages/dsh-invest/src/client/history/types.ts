@@ -220,6 +220,8 @@ export interface HistoryLinePoint {
   readonly value: number;
   /** 均价线（spark 的 VWAP / trends 的 averagePrice）；缺省 = 没有。 */
   readonly average?: number;
+  /** 成交量（spark 的分钟量；trends 没有）；缺省 = 没有。 */
+  readonly volume?: number;
 }
 
 /** 一条线序列（内存面的形状）。 */
@@ -231,8 +233,8 @@ export interface LineRecord {
   readonly usedAt: number;
 }
 
-/** 落盘的紧凑点：`[time, value, average?]`。 */
-export type StoredLinePoint = readonly [number, number, number?];
+/** 落盘的紧凑点：`[time, value, average?, volume?]`。 */
+export type StoredLinePoint = readonly [number, number, number?, number?];
 
 /** IndexedDB 里的一条线序列。 */
 export interface StoredLineSeries {
@@ -252,9 +254,13 @@ export function encodeLinePoints(points: readonly HistoryLinePoint[]): StoredLin
   const out: StoredLinePoint[] = [];
   for (const point of points) {
     if (!Number.isFinite(point.time) || !Number.isFinite(point.value)) continue;
-    out.push(point.average === undefined || !Number.isFinite(point.average)
-      ? [point.time, point.value]
-      : [point.time, point.value, point.average]);
+    const average = point.average !== undefined && Number.isFinite(point.average) ? point.average : undefined;
+    const volume = point.volume !== undefined && Number.isFinite(point.volume) ? point.volume : undefined;
+    if (volume === undefined) {
+      out.push(average === undefined ? [point.time, point.value] : [point.time, point.value, average]);
+    } else {
+      out.push([point.time, point.value, average, volume]);
+    }
   }
   return out;
 }
@@ -264,12 +270,13 @@ export function decodeLinePoints(points: readonly StoredLinePoint[]): HistoryLin
   const out: HistoryLinePoint[] = [];
   for (const row of points) {
     if (!Array.isArray(row) || row.length < 2) continue;
-    const [time, value, average] = row;
+    const [time, value, average, volume] = row;
     if (!Number.isFinite(time) || !Number.isFinite(value)) continue;
     out.push({
       time,
       value,
       ...(average === undefined || !Number.isFinite(average) ? {} : { average }),
+      ...(volume === undefined || !Number.isFinite(volume) ? {} : { volume }),
     });
   }
   return out;

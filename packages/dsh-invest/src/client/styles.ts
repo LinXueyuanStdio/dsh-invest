@@ -21658,6 +21658,11 @@ const CSS = `
   fill: var(--dsw-alias-label-tertiary, #8a8f98);
   font-size: 8.5px;
   font-variant-numeric: tabular-nums;
+  /* 刻度移到绘图区内，价格线会从字底下穿过；用卡片底色描一圈保证可读。 */
+  paint-order: stroke;
+  stroke: var(--dsw-alias-bg-layer-2, #fff);
+  stroke-width: 2px;
+  stroke-linejoin: round;
 }
 
 .dsh-invest-quote-hover-date-text {

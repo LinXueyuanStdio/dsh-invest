@@ -349,6 +349,8 @@ describe('真实行情', () => {
     expect(quote.sparkAverage).toHaveLength(48);
     expect(quote.sparkAverage?.at(-1)).toBeGreaterThan(20_000);
     expect(quote.sparkAverage?.at(-1)).toBeLessThan(quote.price! + 48);
+    expect(quote.sparkVolume).toHaveLength(48);
+    expect(quote.sparkVolume?.[0]).toBe(1);
   });
 
   it('日线读取带显式窗口:from = 今天-30 天、to = 今天+DAY、limit 40', async () => {
@@ -638,6 +640,8 @@ describe('分时横轴:开盘到收盘', () => {
     expect(quote.sparkAverage).toHaveLength(48);
     expect(quote.sparkAverage?.at(-1)).toBeGreaterThan(20_000);
     expect(quote.sparkAverage?.at(-1)).toBeLessThan(quote.price! + 48);
+    expect(quote.sparkVolume).toHaveLength(48);
+    expect(quote.sparkVolume?.[0]).toBe(1);
   });
 
   it('分钟线显式取当天交易时段,收盘后不会只剩下午', async () => {

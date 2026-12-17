@@ -53,6 +53,8 @@ export interface QuoteHoverChartProps {
   readonly spark?: readonly number[];
   /** 自选行已经算好的 VWAP；没有就给 undefined，不要重算。 */
   readonly sparkAverage?: readonly number[];
+  /** 与 spark 同长的分钟成交量。 */
+  readonly sparkVolume?: readonly number[];
   readonly sparkTimes?: readonly number[];
   /** 整场交易窗口（含尚未走完的半场），和迷你走势列的横轴一致。 */
   readonly sparkAxis?: { readonly windows: readonly (readonly [number, number])[] };
@@ -123,6 +125,7 @@ function sparkBarsOf(
   times: readonly number[],
   intervalMs: number,
   shift: boolean,
+  volumes?: readonly number[],
 ): OHLCV[] {
   const bars: OHLCV[] = [];
   for (let index = 0; index < values.length; index += 1) {
@@ -135,7 +138,7 @@ function sparkBarsOf(
       high: value,
       low: value,
       close: value,
-      volume: 0,
+      volume: volumes?.[index] ?? 0,
     });
   }
   return bars.sort((left, right) => left.time - right.time);
@@ -145,9 +148,10 @@ function sparkPatch(
   plan: QuoteChartPlan,
   values: readonly number[],
   times: readonly number[],
+  volumes?: readonly number[],
 ): OHLCV[] {
   const intervalMs = timeframeMsOf(plan.timeframe) ?? 60_000;
-  return sparkBarsOf(values, times, intervalMs, false).filter((bar) => (
+  return sparkBarsOf(values, times, intervalMs, false, volumes).filter((bar) => (
     (plan.from === undefined || bar.time >= plan.from)
     && (plan.to === undefined || bar.time <= plan.to)
   ));
@@ -200,6 +204,7 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     sparkAverage,
     sparkAxis,
     sparkTimes,
+    sparkVolume,
     target,
     trend,
   } = props;
@@ -361,7 +366,7 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
           && props.spark !== undefined
           && props.sparkTimes !== undefined
           && props.sparkTimes.length === props.spark.length
-          ? sparkPatch(data.plan, props.spark, props.sparkTimes)
+          ? sparkPatch(data.plan, props.spark, props.sparkTimes, props.sparkVolume)
           : [];
         sourceBars = patch.length === 0 ? [...data.bars] : patchBars(data.bars, patch, data.plan);
         liveData = data;
@@ -408,9 +413,10 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
   const quoteSpark = quoteSource ? spark : undefined;
   const quoteTimes = quoteSource ? sparkTimes : undefined;
   const quoteAverage = quoteSource ? sparkAverage : undefined;
+  const quoteVolumes = quoteSource ? sparkVolume : undefined;
   const quoteWindows = quoteSource ? windows : undefined;
   const displayedBars: readonly OHLCV[] = quoteSource && quoteSpark !== undefined && quoteTimes !== undefined
-    ? sparkBarsOf(quoteSpark, quoteTimes, 60_000, true)
+    ? sparkBarsOf(quoteSpark, quoteTimes, 60_000, true, quoteVolumes)
     : chart?.bars ?? [];
   const plan = chart?.plan;
   const referencePrice = plan === undefined
