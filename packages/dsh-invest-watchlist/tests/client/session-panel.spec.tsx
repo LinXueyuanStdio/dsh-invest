@@ -295,25 +295,41 @@ describe('渲染', () => {
     count.unmount();
   });
 
-  it('底部收起只藏行，保留打开自选，展开后恢复', async () => {
-    fetchDocument(docOf([item('i1', '600000', 0)]));
-    const mounted = mount(createElement(WatchlistPanelSection, section({
-      investSource: investSourceOf(fakeInvest([quoteOf('600000', 12.34, 2.83)])),
-    })));
-    await settle();
-    const toggle = mounted.query('[data-testid="watchlist-panel-toggle"] button') as HTMLButtonElement;
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(toggle.textContent).toMatch(/收起|Collapse/);
-    expect(mounted.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(1);
-    await flush(async () => { toggle.click(); });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(toggle.textContent).toMatch(/展开|Expand/);
-    expect(mounted.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(0);
-    expect(mounted.query('[data-testid="watchlist-panel-open"] button')).not.toBeNull();
-    await flush(async () => { toggle.click(); });
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(mounted.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(1);
-    mounted.unmount();
+  it('默认展示 5 条并显示展开；展开后列出全部并按涨幅排序，显示收起', async () => {
+    vi.useFakeTimers();
+    try {
+      const items = Array.from({ length: 7 }, (_, index) => item(`i${index}`, `70${String(index).padStart(4, '0')}`, index));
+      const pcts = [2.5, -1.2, 4.8, 0.3, -3.4, 1.1, 3.6];
+      fetchDocument(docOf(items));
+      const mounted = mount(createElement(WatchlistPanelSection, section({
+        investSource: investSourceOf(fakeInvest(items.map((one, index) => quoteOf(one.ticker, 10 + one.order, pcts[index]!)))),
+      })));
+      await flush(async () => { await vi.advanceTimersByTimeAsync(120); });
+      const toggle = mounted.query('[data-testid="watchlist-panel-toggle"] button') as HTMLButtonElement;
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(toggle.textContent).toMatch(/展开|Expand/);
+      expect(mounted.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(5);
+      await flush(async () => { toggle.click(); });
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(toggle.textContent).toMatch(/收起|Collapse/);
+      const expandedNames = mounted.queryAll('[data-testid="watchlist-panel-row"]')
+        .map((row) => row.textContent?.match(/Name \d+/)?.[0] ?? '');
+      expect(expandedNames).toHaveLength(7);
+      expect(expandedNames.slice(0, 3)).toEqual(['Name 700002', 'Name 700006', 'Name 700000']);
+      // 展开后按涨幅排序，不参与 20 秒轮换。
+      await flush(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(mounted.queryAll('[data-testid="watchlist-panel-row"]')
+        .map((row) => row.textContent?.match(/Name \d+/)?.[0] ?? '').slice(0, 3))
+        .toEqual(['Name 700002', 'Name 700006', 'Name 700000']);
+      await flush(async () => { toggle.click(); });
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(toggle.textContent).toMatch(/展开|Expand/);
+      expect(mounted.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(5);
+      expect(mounted.query('[data-testid="watchlist-panel-open"] button')).not.toBeNull();
+      mounted.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('请求 spark/开高低，行内画迷你走势；右侧涨幅在上、最新价在下', async () => {

@@ -435,7 +435,7 @@ function WatchPanelRow(props: WatchPanelRowProps): ReactElement {
             />
           </button>
           <span data-row-part="trailing" className="dsh-invest-watchlist-panel-quote">
-            <span className="dsh-invest-watchlist-panel-pct" data-dir={dir}>
+            <span className="dsh-invest-watchlist-panel-pct" data-dir={dir} data-testid="watchlist-panel-pct">
               {formatSigned(quote?.pct, locale, '%')}
             </span>
             <span className="dsh-invest-watchlist-panel-price">
@@ -577,7 +577,7 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
   const snapshot = useSyncExternalStore(subscribeStore, getStoreSnapshot, getStoreSnapshot);
   const rootRef = useRef<HTMLDivElement>(null);
   const [panelVisible, setPanelVisible] = useState(true);
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     if (store === undefined) return undefined;
     const visibility = observePanelVisibility(() => rootRef.current);
@@ -611,15 +611,22 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
    * 跳一次。轮换只换可见页，行情订阅跟着新页走，不把整本自选都挂上去。
    */
   const items = useMemo(() => {
+    if (expanded) {
+      const pctOf = (item: WatchlistItem): number => {
+        const quote = snapshot.quotes.get(instrumentRefKey(item));
+        return quote?.pct ?? Number.NEGATIVE_INFINITY;
+      };
+      return [...orderedItems].sort((left, right) => pctOf(right) - pctOf(left));
+    }
     if (orderedItems.length <= PANEL_ITEM_LIMIT) return orderedItems;
     const start = (safePage * PANEL_ITEM_LIMIT) % orderedItems.length;
     return Array.from(
       { length: PANEL_ITEM_LIMIT },
       (_, index) => orderedItems[(start + index) % orderedItems.length]!,
     );
-  }, [orderedItems, safePage]);
+  }, [expanded, orderedItems, safePage, snapshot.quotes]);
   useEffect(() => {
-    if (!panelVisible || !expanded || pageCount <= 1) return undefined;
+    if (!panelVisible || expanded || pageCount <= 1) return undefined;
     const timer = setInterval(() => {
       setPage((value) => (value + 1) % pageCount);
     }, PANEL_ROTATION_MS);
@@ -670,7 +677,7 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
       {empty ? (
         <div className="dsh-invest-watchlist-panel-empty" role="status">{t('panel.watch.empty')}</div>
       ) : null}
-      {expanded && !empty && hasDocument
+      {!empty && hasDocument
         ? (
           <HoverCardGroup className="dsh-invest-watchlist-panel-rows">
             {items.map((item) => {

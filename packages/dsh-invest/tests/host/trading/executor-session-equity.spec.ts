@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
-import { aggregateEquity, buildEquityHistory, pageEquity, type EquityAccount } from '../../../src/host/trading/executor-session-equity.ts';
+import { aggregateEquity, buildEquityHistory, pageEquity, positionMarksOf, type EquityAccount } from '../../../src/host/trading/executor-session-equity.ts';
 
 function ev(seq: number, at: number, type: string, data: Record<string, unknown>): ExecutorEvent {
   return { v: 2, seq, at, type, data } as unknown as ExecutorEvent;
@@ -34,6 +34,23 @@ function fill(seq: number, at: number, accountId: string, instrument: string, si
 
 const PERP_ACCOUNT: EquityAccount = { accountId: PERP, market: 'perp' };
 const SPOT_ACCOUNT: EquityAccount = { accountId: SPOT, market: 'spot' };
+
+describe('持仓标记轨迹', () => {
+  it('按账户与结构化标的保留快照里的 mark，并忽略没有 mark 的快照', () => {
+    const events = [
+      snapshot(1, 2_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
+      snapshot(2, 3_000, PERP, 100, 120, [positionOf('BTC/USDT:USDT', 1, 100, 120)]),
+      snapshot(3, 4_000, SPOT, 10, 10, [positionOf('ETH/USDT', 1, 10)]),
+    ];
+    const series = positionMarksOf(events);
+    expect(series).toHaveLength(1);
+    expect(series[0]).toMatchObject({
+      accountId: PERP,
+      instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT' },
+      points: [{ at: 2_000, mark: 110 }, { at: 3_000, mark: 120 }],
+    });
+  });
+});
 
 describe('权益历史', () => {
   it('永续：快照为锚，成交后按浮盈累加，平仓实现计入权益', async () => {

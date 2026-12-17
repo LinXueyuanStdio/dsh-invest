@@ -21621,32 +21621,24 @@ const CSS = `
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  max-width: 132px;
+  max-width: 140px;
   height: 22px;
   margin: 0;
-  padding: 0 5px;
+  padding: 0 4px;
   border: 0;
   border-radius: var(--dsw-radius-sm, 8px);
-  color: var(--dsw-alias-label-secondary, #a8adb5);
+  color: var(--dsw-alias-label-primary, inherit);
   background: transparent;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 22px;
   cursor: pointer;
 }
 
 .dsh-invest-session-trading-picker-root {
-  position: absolute;
-  top: -25px;
-  right: 30px;
-  z-index: 3;
-}
-
-.dsh-invest-session-trading > .dsh-invest-session-trading-picker-root {
-  position: absolute;
-  top: -25px;
-  right: 30px;
-  z-index: 3;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .dsh-invest-session-trading-picker-label {
@@ -21782,11 +21774,11 @@ const CSS = `
   text-overflow: ellipsis;
 }
 
-.dsh-invest-session-trading-position-detail [data-tone='up'] {
+.dsh-invest-session-trading-position-detail[data-tone='up'] {
   color: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
 }
 
-.dsh-invest-session-trading-position-detail [data-tone='down'] {
+.dsh-invest-session-trading-position-detail[data-tone='down'] {
   color: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
 }
 
@@ -21931,31 +21923,46 @@ const CSS = `
   }
 }
 
-/* 实盘标题与只读状态挤在同一行；标签只占到行尾的自身宽度。 */
-.dsh-invest-session-trading-live-content {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 6px;
-}
-
-.dsh-invest-session-trading-live-title {
-  flex: 1 1 auto;
+/* 已选会话行：下拉在左、只读/状态标签与打开交易在右。 */
+.dsh-invest-session-trading-selected-tag {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dsh-invest-session-trading-live-tag {
-  flex: none;
   padding: 0 5px;
   border-radius: 4px;
   background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.08));
   color: var(--dsw-alias-label-tertiary, #8a8f98);
   font-size: 10px;
   line-height: 16px;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dsh-invest-session-trading-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-session-trading-open:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-session-trading-open:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
 }
 
 .dsh-invest-session-trading-equity-anchor {

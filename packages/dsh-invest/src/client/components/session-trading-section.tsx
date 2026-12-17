@@ -16,6 +16,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactElement,
+  type ReactNode,
 } from 'react';
 import { ChevronDown, ChevronRight, LockKeyhole, TrendingUp } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
@@ -38,10 +39,11 @@ import {
 } from '../executor-session-live.ts';
 import { currentInvestService } from '../invest/current.ts';
 import { getShell } from '../shell.ts';
+import { readExecutorSessionEquity } from '../executor-session-api.ts';
 import { loadSymbolQuotes } from '../symbol-catalog.ts';
 import { formatMoney, formatPct } from '../trading-format.ts';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from '../color-scheme.ts';
-import { quoteSparkUri, type SparkPalette } from '../spark.ts';
+import { quoteSparkUri, sparkDataUri, type SparkPalette } from '../spark.ts';
 import {
   sessionIdOfSlot,
   useSessionWorkspaceOfSlot,
@@ -181,14 +183,41 @@ function dirOf(pct: number | undefined): 'up' | 'down' | 'flat' {
   return pct > 0 ? 'up' : 'down';
 }
 
-/** 一行绑定的执行会话；点击进入执行会话整页。 */
-function SessionRow({ t, row, view, onOpen }: {
+function returnPctOf(position: PositionView): number | undefined {
+  const pnl = amountOf(position.unrealizedPnl);
+  const qty = amountOf(position.qty);
+  const avg = amountOf(position.avg);
+  if (pnl === undefined || qty === undefined || avg === undefined || qty === 0 || avg <= 0) return undefined;
+  const cost = Math.abs(qty) * avg;
+  return cost > 0 ? (pnl / cost) * 100 : undefined;
+}
+
+function totalReturnPctOf(positions: readonly PositionView[]): number | undefined {
+  let pnl = 0;
+  let cost = 0;
+  for (const position of positions) {
+    const value = amountOf(position.unrealizedPnl);
+    const qty = amountOf(position.qty);
+    const avg = amountOf(position.avg);
+    if (value === undefined || qty === undefined || avg === undefined || qty === 0 || avg <= 0) continue;
+    pnl += value;
+    cost += Math.abs(qty) * avg;
+  }
+  return cost > 0 ? (pnl / cost) * 100 : undefined;
+}
+
+function markKeyOf(accountId: string, instrument: PositionView['instrument']): string {
+  return `${accountId}\u0000${instrumentRefKey(instrument)}`;
+}
+
+/** 一行绑定的执行会话：左侧下拉切换会话，右侧打开选中的交易。 */
+function SessionRow({ t, row, view, picker, onOpen }: {
   readonly t: Translate;
   readonly row: ExecutorSessionSummaryView;
   readonly view: ExecutorSessionView | undefined;
-  readonly onOpen: (executorSessionId: string, title?: string) => void;
+  readonly picker: ReactNode;
+  readonly onOpen: () => void;
 }): ReactElement {
-  const label = sessionLabelOf(t, row);
   const detail = detailOf(t, row, view);
   return (
     <div
@@ -196,50 +225,59 @@ function SessionRow({ t, row, view, onOpen }: {
       data-executor-session-id={row.executorSessionId}
       data-session-panel-row=""
     >
-      <button
-        type="button"
-        data-row-part="body"
-        aria-label={t('sessionBinding.open', { title: label })}
-        onClick={() => { onOpen(row.executorSessionId, row.title); }}
-      >
-        <span data-row-part="icon" aria-hidden="true">
-          <TrendingUp size={16} strokeWidth={1.8} />
-        </span>
-        <span data-row-part="lines">
-          <span data-row-part="content">{label}</span>
-          {detail === '' ? null : <span data-row-part="detail">{detail}</span>}
-        </span>
-      </button>
+      <span data-row-part="icon" aria-hidden="true">
+        <TrendingUp size={16} strokeWidth={1.8} />
+      </span>
+      {picker}
+      {detail === '' ? null : <span className="dsh-invest-session-trading-selected-tag">{detail}</span>}
+      <SessionOpenButton t={t} onOpen={onOpen} />
     </div>
   );
 }
 
-/** 实盘会话只读行；不可点开，也不提供任何写操作。 */
-function LiveSessionRow({ t, view }: {
+/** 实盘会话只读行；下拉切换会话，右侧打开交易。 */
+function LiveSessionRow({ t, view, picker, onOpen }: {
   readonly t: Translate;
-  readonly view: ExecutorSessionView;
+  readonly view: ExecutorSessionView | undefined;
+  readonly picker: ReactNode;
+  readonly onOpen: () => void;
 }): ReactElement {
-  const title = view.title.trim();
-  const label = title === '' ? t('trading.mode.live') : title;
-  const tag = [t('sessionPanel.trading.readOnly'), statusLabelOf(t, view.status)]
+  const tag = view === undefined ? '' : [t('sessionPanel.trading.readOnly'), statusLabelOf(t, view.status)]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(' · ');
   return (
     <div data-testid="session-trading-live" data-session-panel-row="">
-      <div data-row-part="body">
-        <span data-row-part="icon" aria-hidden="true">
-          <LockKeyhole size={16} strokeWidth={1.8} />
+      <span data-row-part="icon" aria-hidden="true">
+        <LockKeyhole size={16} strokeWidth={1.8} />
+      </span>
+      {picker}
+      {tag === '' ? null : (
+        <span
+          className="dsh-invest-session-trading-selected-tag"
+          data-testid="session-trading-live-tag"
+        >
+          {tag}
         </span>
-        <span data-row-part="content" className="dsh-invest-session-trading-live-content">
-          <span className="dsh-invest-session-trading-live-title">{label}</span>
-          {tag === '' ? null : (
-            <span className="dsh-invest-session-trading-live-tag" data-testid="session-trading-live-tag">
-              {tag}
-            </span>
-          )}
-        </span>
-      </div>
+      )}
+      <SessionOpenButton t={t} onOpen={onOpen} />
     </div>
+  );
+}
+
+function SessionOpenButton({ t, onOpen }: {
+  readonly t: Translate;
+  readonly onOpen: () => void;
+}): ReactElement {
+  return (
+    <button
+      type="button"
+      className="dsh-invest-session-trading-open"
+      data-testid="session-trading-open"
+      onClick={onOpen}
+    >
+      <span>{t('sessionPanel.trading.openWorkbench')}</span>
+      <ChevronRight size={12} strokeWidth={1.8} aria-hidden="true" />
+    </button>
   );
 }
 
@@ -248,6 +286,7 @@ function Metrics({ t, view }: { readonly t: Translate; readonly view: ExecutorSe
   const portfolio = view.portfolio;
   const equity = amountOf(portfolio.equity);
   const pnl = amountOf(portfolio.unrealizedPnl);
+  const totalReturn = totalReturnPctOf(view.positions);
   return (
     <dl className="dsh-invest-session-trading-metrics" data-testid="session-trading-metrics">
       <div className="dsh-invest-session-trading-metric" data-testid="session-trading-metric" data-metric="equity">
@@ -257,6 +296,10 @@ function Metrics({ t, view }: { readonly t: Translate; readonly view: ExecutorSe
       <div className="dsh-invest-session-trading-metric" data-testid="session-trading-metric" data-metric="upnl">
         <dt>{t('trading.upnl')}</dt>
         <dd data-tone={toneOf(pnl)}>{signedMoneyOf(pnl, portfolio.currency)}</dd>
+      </div>
+      <div className="dsh-invest-session-trading-metric" data-testid="session-trading-metric" data-metric="return">
+        <dt>{t('sessionPanel.trading.totalReturn')}</dt>
+        <dd data-tone={toneOf(totalReturn)}>{formatPct(totalReturn)}</dd>
       </div>
     </dl>
   );
@@ -332,33 +375,74 @@ function usePositionQuotes(
   return byKey;
 }
 
+/**
+ * 会话快照里的持仓标记轨迹；行情源不可用时迷你走势仍来自持仓自己的快照。
+ * @param sessionId - 所选执行会话。
+ * @param positions - 当前持仓。
+ * @returns 以账户 + 结构化标的为键的标记序列。
+ */
+function usePositionMarks(
+  sessionId: string,
+  positions: readonly PositionView[],
+): ReadonlyMap<string, readonly number[]> {
+  const [byKey, setByKey] = useState<ReadonlyMap<string, readonly number[]>>(new Map());
+  const signature = positions
+    .map((position) => markKeyOf(position.accountId, position.instrument))
+    .join('\u0001');
+  useEffect(() => {
+    setByKey(new Map());
+    if (positions.length === 0) return undefined;
+    let alive = true;
+    void readExecutorSessionEquity(sessionId, { limit: 1 }).then(
+      (page) => {
+        if (!alive) return;
+        const next = new Map<string, readonly number[]>();
+        for (const series of page.marks) {
+          if (series.points.length === 0) continue;
+          next.set(
+            markKeyOf(series.accountId, series.instrument),
+            series.points.map((point) => point.mark),
+          );
+        }
+        setByKey(next);
+      },
+      () => undefined,
+    );
+    return () => { alive = false; };
+  }, [sessionId, signature]);
+  return byKey;
+}
+
 function positionPriceOf(position: PositionView, quote: WatchlistQuote | undefined): string {
   if (quote?.price !== undefined && Number.isFinite(quote.price)) return formatMoney(quote.price, '');
   const mark = amountOf(position.mark);
   return mark === undefined ? '—' : formatMoney(mark, '');
 }
 
-function PositionRow({ t, position, quote, currency, palette }: {
+function PositionRow({ t, position, quote, marks, currency, palette }: {
   readonly t: Translate;
   readonly position: PositionView;
   readonly quote: WatchlistQuote | undefined;
+  readonly marks: readonly number[] | undefined;
   readonly currency: string;
   readonly palette: SparkPalette;
 }): ReactElement {
   const name = quote?.name?.trim() || quote?.code?.trim() || position.instrument.ticker;
-  const dir = dirOf(quote?.pct);
-  const spark = quoteSparkUri(quote, {
-    width: POSITION_SPARK_WIDTH,
-    height: POSITION_SPARK_HEIGHT,
-    palette,
-  });
+  const returnPct = returnPctOf(position);
+  const dir = dirOf(returnPct);
+  const spark = marks !== undefined && marks.length >= 2
+    ? sparkDataUri(marks, (returnPct ?? 0) >= 0, {
+      width: POSITION_SPARK_WIDTH,
+      height: POSITION_SPARK_HEIGHT,
+      palette,
+    })
+    : quoteSparkUri(quote, {
+      width: POSITION_SPARK_WIDTH,
+      height: POSITION_SPARK_HEIGHT,
+      palette,
+    });
   const pnl = amountOf(position.unrealizedPnl);
-  const avg = amountOf(position.avg);
-  const detail = [
-    `${t('trading.order.qty')} ${position.qty}`,
-    `${t('chart.trading.live.entry')} ${avg === undefined ? '—' : formatMoney(avg, '')}`,
-    `${t('trading.upnl')} ${signedMoneyOf(pnl, currency)}`,
-  ];
+  const detail = `${t('trading.upnl')} ${signedMoneyOf(pnl, currency)}`;
   return (
     <div
       className="dsh-invest-session-trading-position"
@@ -380,15 +464,11 @@ function PositionRow({ t, position, quote, currency, palette }: {
             />
           )}
           <div className="dsh-invest-session-trading-position-quote">
-            <span className="dsh-invest-session-trading-position-pct" data-dir={dir}>{formatPct(quote?.pct)}</span>
+            <span className="dsh-invest-session-trading-position-pct" data-dir={dir}>{formatPct(returnPct)}</span>
             <span className="dsh-invest-session-trading-position-price">{positionPriceOf(position, quote)}</span>
           </div>
         </div>
-        <span className="dsh-invest-session-trading-position-detail">
-          <span>{detail[0]}</span>
-          <span>{detail[1]}</span>
-          <span data-tone={toneOf(pnl)}>{detail[2]}</span>
-        </span>
+        <span className="dsh-invest-session-trading-position-detail" data-tone={toneOf(pnl)}>{detail}</span>
       </div>
     </div>
   );
@@ -402,6 +482,7 @@ function Positions({ t, view, quotes, palette }: {
 }): ReactElement {
   const positions = view.positions;
   const byKey = usePositionQuotes(positions, quotes);
+  const marksByKey = usePositionMarks(view.executorSessionId, positions);
   if (positions.length === 0) {
     return (
       <div className="dsh-invest-session-trading-positions-empty" role="status">
@@ -421,6 +502,7 @@ function Positions({ t, view, quotes, palette }: {
           t={t}
           position={position}
           quote={byKey.get(instrumentRefKey(position.instrument))}
+          marks={marksByKey.get(markKeyOf(position.accountId, position.instrument))}
           currency={view.portfolio.currency}
           palette={palette}
         />
@@ -459,19 +541,6 @@ function RetryNotice({ message, retryLabel, onRetry }: {
       <span>{message}</span>
       <button type="button" className="dsh-invest-session-trading-retry" onClick={onRetry}>
         {retryLabel}
-      </button>
-    </div>
-  );
-}
-
-function OpenWorkbenchRow({ t, onOpen }: { readonly t: Translate; readonly onOpen: () => void }): ReactElement {
-  return (
-    <div data-testid="session-trading-open" data-session-panel-row="">
-      <button type="button" data-row-part="body" aria-label={t('sessionPanel.trading.openWorkbench')} onClick={onOpen}>
-        <span data-row-part="icon" aria-hidden="true">
-          <ChevronRight size={16} strokeWidth={1.8} />
-        </span>
-        <span data-row-part="content">{t('sessionPanel.trading.openWorkbench')}</span>
       </button>
     </div>
   );
@@ -557,14 +626,28 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
   const selectedViewReady = selectedView.status === 'ready';
   const selectedViewLoading = selectedView.status === 'loading'
     || (selectedView.status === 'idle' && (showingLive || selectedBound !== undefined));
+  const picker = (
+    <SessionTradingActions
+      sessionId={props.sessionId}
+      useSession={props.useSession}
+      useSessions={props.useSessions}
+      localeSource={props.localeSource}
+    />
+  );
+  const openSelected = (): void => {
+    if (showingLive) {
+      if (selectedViewReady && selectedView.view !== undefined) openSession(LIVE_EXECUTOR_SESSION_ID, selectedView.view.title);
+      else openWorkbench();
+      return;
+    }
+    if (selectedBound !== undefined) {
+      openSession(selectedBound.executorSessionId, selectedBound.title);
+      return;
+    }
+    openWorkbench();
+  };
   return (
     <div className="dsh-invest-session-trading" data-testid="session-trading-panel">
-      <SessionTradingActions
-        sessionId={props.sessionId}
-        useSession={props.useSession}
-        useSessions={props.useSessions}
-        localeSource={props.localeSource}
-      />
       {list.status === 'loading' && rows.length === 0 && selectedId === undefined
         ? <LoadingRows label={t('sessionPanel.trading.loading')} />
         : null}
@@ -577,12 +660,20 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
             t={t}
             row={selectedBound}
             view={selectedViewReady ? selectedView.view : undefined}
-            onOpen={openSession}
+            picker={picker}
+            onOpen={openSelected}
           />
         )
         : null}
-      {showingLive && selectedViewReady && selectedView.view !== undefined
-        ? <LiveSessionRow t={t} view={selectedView.view} />
+      {selectedBound === undefined
+        ? (
+          <LiveSessionRow
+            t={t}
+            view={showingLive && selectedViewReady ? selectedView.view : undefined}
+            picker={picker}
+            onOpen={openSelected}
+          />
+        )
         : null}
       {selectedViewLoading
         ? <LoadingRows label={t('sessionPanel.trading.viewLoading')} />
@@ -612,7 +703,6 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
           </>
         )
         : null}
-      <OpenWorkbenchRow t={t} onOpen={openWorkbench} />
     </div>
   );
 }

@@ -2,10 +2,11 @@
  * 用户故事 114：会话面板里的「自选」与「交易」。
  *
  * 轨迹：在一个新会话里先生成自选与一条绑定到当前会话的 paper 执行会话 →
- * 收起右侧栏让会话面板停靠 → 面板里出现自选行情、实盘/绑定会话选择器与组合
- * 指标 → hover 自选行看标的 header 与只读 K 线（币 24h 1m / A 股分时）→
- * 切到实盘看只读空态、切回绑定会话并点行进执行会话整页 → 下一笔 paper 单 →
- * 回会话面板看真实持仓行与左侧权益曲线；再收起右侧栏、点自选行进标的页。
+ * 收起右侧栏让会话面板停靠 → 面板里出现 5 条轮换的自选与展开后按涨幅排序的
+ * 全部自选 → hover 自选行看标的 header 与只读 K 线（币 24h 1m / A 股分时）→
+ * 交易行的内联下拉切到实盘看只读空态、切回绑定会话并点「打开交易」进执行会话
+ * 整页 → 下一笔 paper 单 → 回会话面板看真实持仓行与左侧权益曲线；再收起右侧栏、
+ * 点自选行进标的页。
  *
  * 会话先用脚本化模型的一轮文本回复变成非空白（面板开关只在非空白 Chat View 里
  * 出现），自选与执行会话再通过 e2e 的 seed 接口创建（与其它故事同一条路）。
@@ -116,6 +117,24 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
           addedAt: Date.now(),
           pinned: false,
         },
+        ...([
+          ['002594', '比亚迪', 2],
+          ['300750', '宁德时代', 3],
+          ['600036', '招商银行', 4],
+          ['601318', '中国平安', 5],
+          ['000858', '五粮液', 6],
+        ] as const).map(([ticker, name, order]) => ({
+          id: `m-session-panel-${ticker}`,
+          venue: 'tencent',
+          market: 'stock',
+          ticker,
+          name,
+          family: 'stock',
+          groupId: 'g-session-panel',
+          order,
+          addedAt: Date.now(),
+          pinned: false,
+        })),
       ],
     });
 
@@ -146,24 +165,34 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     await expect(aShareRow.getByTestId('watchlist-panel-spark'))
       .toHaveAttribute('data-spark', 'ready', { timeout: 45_000 });
 
-    // 标题尾部是自选总数，底部是行折叠与打开自选两个动作。
-    await expect(watchSection.getByTestId('watchlist-panel-count-value')).toHaveText('2');
+    // 标题尾部是自选总数；默认只轮换 5 条，左下角是展开。
+    await expect(watchSection.getByTestId('watchlist-panel-count-value')).toHaveText('7');
     const watchToggle = watchSection.getByTestId('watchlist-panel-toggle');
     const watchOpen = watchSection.getByTestId('watchlist-panel-open');
     await expect(watchToggle).toBeVisible();
     await expect(watchOpen).toBeVisible();
-    await expect(watchToggle).toContainText(/收起|Collapse/);
-    await expect(watchOpen).toContainText(/打开自选|Open watchlist/);
-    await watchToggle.locator('button').click();
-    await expect(watchRow).toBeHidden();
     await expect(watchToggle).toContainText(/展开|Expand/);
-    await expect(watchOpen).toBeVisible();
-    await expect(watchSection.getByTestId('watchlist-panel-count-value')).toHaveText('2');
-    await shot(page, testInfo, 'us114-session-panel-watch-collapsed');
+    await expect(watchOpen).toContainText(/打开自选|Open watchlist/);
+    await expect(watchSection.getByTestId('watchlist-panel-row')).toHaveCount(5);
+    await shot(page, testInfo, 'us114-session-panel-watch-default');
+
+    // 展开列出全部标的，按涨幅从高到低排序，左下角变成收起；此时不再轮换。
     await watchToggle.locator('button').click();
-    await expect(watchRow).toBeVisible();
     await expect(watchToggle).toContainText(/收起|Collapse/);
+    await expect(watchSection.getByTestId('watchlist-panel-row')).toHaveCount(7);
+    await expect.poll(async () => {
+      const texts = await watchSection.getByTestId('watchlist-panel-row')
+        .locator('[data-testid="watchlist-panel-pct"]').allTextContents();
+      if (texts.length !== 7 || texts.some((text) => !/[-+]?\d/.test(text))) return false;
+      const values = texts.map((text) => Number.parseFloat(text.replace(/[+%]/g, '')));
+      return values.every((value, index) => index === 0 || values[index - 1]! >= value);
+    }, { timeout: 30_000 }).toBe(true);
     await shot(page, testInfo, 'us114-session-panel-watch-expanded');
+
+    await watchToggle.locator('button').click();
+    await expect(watchToggle).toContainText(/展开|Expand/);
+    await expect(watchSection.getByTestId('watchlist-panel-row')).toHaveCount(5);
+    await expect(watchOpen).toBeVisible();
 
     await watchRow.hover();
     const hoverCard = page.getByTestId('watchlist-panel-hover');
@@ -260,9 +289,9 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
       `[data-testid="session-trading-row"][data-executor-session-id="${seeded.executorSessionId}"]`,
     );
     await expect(tradingRow).toBeVisible({ timeout: 25_000 });
-    await expect(tradingSection.getByTestId('session-trading-metric')).toHaveCount(2, { timeout: 20_000 });
+    await expect(tradingSection.getByTestId('session-trading-metric')).toHaveCount(3, { timeout: 20_000 });
 
-    // 标题下拉：实盘置顶，后面是当前 agent 会话绑定的执行会话；实盘没有会话时只读空态。
+    // 行内下拉：实盘置顶，后面是当前 agent 会话绑定的执行会话；实盘没有会话时只读空态。
     await tradingPicker.click();
     const tradingMenu = page.getByRole('menu');
     const tradingItems = tradingMenu.getByRole('menuitem');
@@ -278,10 +307,10 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     await page.getByRole('menu').getByRole('menuitem').nth(1).click();
     await expect(tradingPicker).toContainText(/Paper|模拟盘/);
     await expect(tradingRow).toBeVisible({ timeout: 20_000 });
-    await expect(tradingSection.getByTestId('session-trading-metric')).toHaveCount(2, { timeout: 20_000 });
+    await expect(tradingSection.getByTestId('session-trading-metric')).toHaveCount(3, { timeout: 20_000 });
     await shot(page, testInfo, 'us114-session-panel');
 
-    await tradingRow.locator('button').click();
+    await tradingRow.getByTestId('session-trading-open').click();
     await expect(page.locator(
       `[data-executor-session-page][data-executor-session-id="${seeded.executorSessionId}"]`,
     )).toBeVisible({ timeout: 30_000 });
@@ -296,9 +325,9 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
       .getByTestId('session-trading-position');
     await expect(positionRow).toBeVisible({ timeout: 45_000 });
     await expect(positionRow).toContainText(/USDT/);
-    await expect(positionRow).toContainText(/Quantity 0\.001/i);
-    await expect(positionRow).toContainText(/Entry/i);
     await expect(positionRow).toContainText(/uPnL/i);
+    await expect(positionRow).toContainText(/%/);
+    await expect(positionRow).not.toContainText(/Quantity|Entry/);
     await expect(positionRow.getByTestId('session-trading-position-spark')).toBeVisible({ timeout: 45_000 });
     await shot(page, testInfo, 'us114-session-panel-trading-position');
 

@@ -244,7 +244,7 @@ import {
 import { canonicalTimeframe } from './shared/market/time.ts';
 import { velaTimeframe } from './shared/invest/timeframe.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
-import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
+import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, positionMarksOf, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
 import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
 import { createExecutorRiskGate } from './host/trading/executor-session-risk.ts';
@@ -5165,12 +5165,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
-    const points = await equityHistoryFor(root, executorSessionId).catch(() => []);
-    return pageEquity(points, {
-      ...(options.account === undefined ? {} : { account: options.account }),
-      ...(options.before === undefined ? {} : { before: options.before }),
-      ...(options.limit === undefined ? {} : { limit: options.limit }),
-    });
+    const [points, marks] = await Promise.all([
+      equityHistoryFor(root, executorSessionId).catch(() => []),
+      (async () => {
+        const stack = isLiveExecutorSession(executorSessionId) ? await liveStackFor(root) : executorStackFor(root);
+        const events = await stack.persistence.read(executorSessionId).catch(() => []);
+        return positionMarksOf(events);
+      })(),
+    ]);
+    return {
+      ...pageEquity(points, {
+        ...(options.account === undefined ? {} : { account: options.account }),
+        ...(options.before === undefined ? {} : { before: options.before }),
+        ...(options.limit === undefined ? {} : { limit: options.limit }),
+      }),
+      marks,
+    };
   };
   /**
    * mux 的 `exec-equity`：首帧只给最近一段（按账户），更早的由 HTTP `before` 分页补。

@@ -125,6 +125,13 @@ export interface ExecutorEquityPointView {
   readonly accountId?: string;
 }
 
+/** 持仓标记在会话快照里的轨迹；按账户与结构化标的区分。 */
+export interface ExecutorPositionMarkSeriesView {
+  readonly accountId: string;
+  readonly instrument: { readonly venue: string; readonly ticker: string; readonly market?: string };
+  readonly points: readonly { readonly at: number; readonly mark: number }[];
+}
+
 /** 权益曲线的推送处理面。 */
 export interface ExecutorEquityHandlers {
   onPoints(points: readonly ExecutorEquityPointView[], hasOlder: boolean): void;
@@ -219,20 +226,29 @@ export interface ExecutorEquityQuery {
 export function readExecutorSessionEquity(
   executorSessionId: string,
   query: ExecutorEquityQuery = {},
-): Promise<{ readonly points: readonly ExecutorEquityPointView[]; readonly hasOlder: boolean }> {
+): Promise<{
+  readonly points: readonly ExecutorEquityPointView[];
+  readonly hasOlder: boolean;
+  readonly marks: readonly ExecutorPositionMarkSeriesView[];
+}> {
   const params = new URLSearchParams();
   if (query.agent !== undefined && query.agent !== '') params.set('agent', query.agent);
   if (query.account !== undefined && query.account !== '') params.set('account', query.account);
   if (query.before !== undefined) params.set('before', String(query.before));
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   const suffix = params.toString() === '' ? '' : `?${params.toString()}`;
-  return call<{ points?: readonly ExecutorEquityPointView[]; hasOlder?: boolean }>(
+  return call<{
+    points?: readonly ExecutorEquityPointView[];
+    hasOlder?: boolean;
+    marks?: readonly ExecutorPositionMarkSeriesView[];
+  }>(
     `/${encodeURIComponent(executorSessionId)}/equity${suffix}`,
     {},
     READ_TIMEOUT_MS,
   ).then((body) => ({
     points: Array.isArray(body.points) ? body.points : [],
     hasOlder: body.hasOlder === true,
+    marks: Array.isArray(body.marks) ? body.marks : [],
   }));
 }
 

@@ -71,11 +71,62 @@ export interface EquityRow {
   readonly positionsValue: number;
 }
 
+/** 一个持仓标的在会话快照里的最新价轨迹。 */
+export interface PositionMarkPoint {
+  readonly at: number;
+  readonly mark: number;
+}
+
+/** 按账户与结构化标的区分的持仓标记序列。 */
+export interface PositionMarkSeries {
+  readonly accountId: string;
+  readonly instrument: OrderInstrumentRef;
+  readonly points: readonly PositionMarkPoint[];
+}
+
 /** 一页权益点。 */
 export interface EquityPage {
   readonly points: readonly EquityRow[];
   /** 这一页之前还有更早的点。 */
   readonly hasOlder: boolean;
+  /** 持仓标记的会话内轨迹；市场报价不可用时也能量出持仓自己的走势。 */
+  readonly marks?: readonly PositionMarkSeries[];
+}
+
+/** 每个持仓标记序列最多回给页面的点数。 */
+const POSITION_MARK_POINTS = 240;
+
+/**
+ * 从会话的 venue 快照抽每个持仓标的的标记轨迹。
+ * @param events - 会话日志，按 seq 升序。
+ * @returns 按账户与结构化标的聚合、升序的标记序列。
+ */
+export function positionMarksOf(events: readonly ExecutorEvent[]): readonly PositionMarkSeries[] {
+  const byKey = new Map<string, {
+    readonly accountId: string;
+    readonly instrument: OrderInstrumentRef;
+    readonly marks: Map<number, number>;
+  }>();
+  for (const snapshot of parseLog(events).snapshots) {
+    for (const position of snapshot.positions) {
+      if (position.mark === undefined || !Number.isFinite(position.mark) || position.mark <= 0) continue;
+      const key = `${snapshot.accountId}\u0000${instrumentKeyOf(position.instrument)}`;
+      const current = byKey.get(key) ?? {
+        accountId: snapshot.accountId,
+        instrument: position.instrument,
+        marks: new Map<number, number>(),
+      };
+      current.marks.set(snapshot.at, position.mark);
+      byKey.set(key, current);
+    }
+  }
+  return [...byKey.values()].map((series) => {
+    const points = [...series.marks.entries()]
+      .sort((left, right) => left[0] - right[0])
+      .slice(-POSITION_MARK_POINTS)
+      .map(([at, mark]) => ({ at, mark }));
+    return { accountId: series.accountId, instrument: series.instrument, points };
+  }).filter((series) => series.points.length > 0);
 }
 
 const DEFAULT_MAX_POINTS = 2_000;
