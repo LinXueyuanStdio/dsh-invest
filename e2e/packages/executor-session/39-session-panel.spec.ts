@@ -5,7 +5,7 @@
  * 收起右侧栏让会话面板停靠 → 面板里出现 5 条轮换的自选与展开后按涨幅排序的
  * 全部自选 → hover 自选行看标的 header 与只读 K 线（币 24h 1m / A 股分时）→
  * 交易行的内联下拉切到实盘看只读空态、切回绑定会话并点「打开交易」进执行会话
- * 整页 → 下一笔 paper 单 → 回会话面板看真实持仓行并 hover 看标的详情（上方价格/成交量折线、下方盈亏/收益率曲线）、hover 权益行
+ * 整页 → 下一笔 paper 单 → 回会话面板看真实持仓行并 hover 看标的详情（上方 K 线+成交量、下方盈亏/收益率曲线）、hover 权益行
  * 看权益详情与曲线；再收起右侧栏、点自选行进标的页。
  *
  * 会话先用脚本化模型的一轮文本回复变成非空白（面板开关只在非空白 Chat View 里
@@ -344,9 +344,8 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     const positionHover = page.getByTestId('session-trading-position-hover');
     await expect(positionHover).toBeVisible({ timeout: 30_000 });
     await expect(positionHover).toContainText(/ADA|USDT/);
-    await expect(positionHover.getByTestId('position-price-chart')).toBeVisible({ timeout: 30_000 });
-    await expect(positionHover.getByTestId('position-price-chart').getByTestId('value-hover-volume')
-      .locator('rect').first()).toBeVisible();
+    await expect(positionHover.getByTestId('quote-hover-chart')).toBeVisible({ timeout: 30_000 });
+    await expect(positionHover.getByTestId('quote-hover-chart')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
     await expect(positionHover.getByTestId('position-return-chart')).toBeVisible({ timeout: 30_000 });
     await expect(positionHover.getByTestId('position-return-chart')).toContainText('0.00%');
     await page.waitForTimeout(300);

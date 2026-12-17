@@ -21689,14 +21689,7 @@ const CSS = `
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
-  gap: 1px;
-}
-
-.dsh-invest-session-trading-position-head {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 8px;
+  gap: 0;
 }
 
 .dsh-invest-session-trading-position-name {
@@ -21743,8 +21736,8 @@ const CSS = `
 
 .dsh-invest-session-trading-position-spark {
   flex: none;
-  width: 72px;
-  height: 22px;
+  width: 96px;
+  height: 24px;
   border-radius: 4px;
   background-repeat: no-repeat;
   background-position: center;

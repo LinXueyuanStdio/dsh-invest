@@ -21,7 +21,7 @@ import {
 import { ChevronDown, ChevronRight, LockKeyhole, TrendingUp } from 'lucide-react';
 import { HoverCard, Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionSummaryView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
-import { instrumentRefKey } from '../../shared/invest/identity.ts';
+import { instrumentRefKey, MARKET_FAMILIES, type MarketFamily } from '../../shared/invest/identity.ts';
 import { LIVE_EXECUTOR_SESSION_ID } from '../../shared/session.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
@@ -53,8 +53,9 @@ import { useInvestKit } from '../viewkit.ts';
 import { openExecutorSession } from './session-binding-chip.tsx';
 import { SessionEquityHover } from './session-equity-hover.tsx';
 import { QuoteHoverCard } from './quote-hover-card.tsx';
-import { PositionPriceChart } from './position-price-chart.tsx';
+import { QuoteHoverChart, type QuoteHoverChartLabels } from './quote-hover-chart.tsx';
 import { PositionReturnChart } from './position-return-chart.tsx';
+import type { QuoteChartTarget } from '../quote-chart-data.ts';
 import {
   clearTradingProjection,
   projectTradingSession,
@@ -66,8 +67,8 @@ import {
   type TradingSessionChoice,
 } from './session-trading-store.ts';
 
-const POSITION_SPARK_WIDTH = 72;
-const POSITION_SPARK_HEIGHT = 22;
+const POSITION_SPARK_WIDTH = 96;
+const POSITION_SPARK_HEIGHT = 24;
 /** 持仓引用的行情与自选主表同一组字段;只取展示需要的。 */
 const POSITION_QUOTE_FIELDS = ['price', 'prev-close', 'pct', 'chg', 'open', 'high', 'low', 'spark'] as const;
 
@@ -421,12 +422,33 @@ const PositionHoverCard = HoverCard as unknown as (props: PositionHoverCardProps
 
 
 
-export function PositionHoverContent({ t, position, quote, marks, name, currency, colorScheme, locale }: {
+function familyOfKind(kind: string | undefined): MarketFamily | undefined {
+  return kind !== undefined && (MARKET_FAMILIES as readonly string[]).includes(kind)
+    ? kind as MarketFamily
+    : undefined;
+}
+
+function quoteHoverLabels(t: Translate): QuoteHoverChartLabels {
+  return {
+    loading: t('quoteHover.chart.loading'),
+    empty: t('quoteHover.chart.empty'),
+    error: t('quoteHover.chart.error'),
+    average: t('quoteHover.chart.average'),
+    prevClose: t('quoteHover.chart.prevClose'),
+    open: t('quoteHover.chart.open'),
+    lunch: t('quoteHover.chart.lunch'),
+    intraday: t('quoteHover.chart.intraday'),
+    window: t('quoteHover.chart.window'),
+  };
+}
+
+export function PositionHoverContent({ t, position, quote, marks, name, target, currency, colorScheme, locale }: {
   readonly t: Translate;
   readonly position: PositionView;
   readonly quote: WatchlistQuote | undefined;
   readonly marks: readonly PositionMark[] | undefined;
   readonly name: string;
+  readonly target: QuoteChartTarget;
   readonly currency: string;
   readonly colorScheme: 'cn' | 'intl';
   readonly locale: 'zh' | 'en';
@@ -451,11 +473,17 @@ export function PositionHoverContent({ t, position, quote, marks, name, currency
       pct={formatPct(returnPct)}
       direction={dir}
       colorScheme={colorScheme}
-      facts={[
-        { key: 'high', label: t('quoteHover.high'), value: formatMoney(high, '') },
-        { key: 'low', label: t('quoteHover.low'), value: formatMoney(low, '') },
-        { key: 'open', label: t('quoteHover.open'), value: formatMoney(open, '') },
-      ]}
+      facts={quote === undefined
+        ? [
+          { key: 'high', label: t('quoteHover.high'), value: formatMoney(high, '') },
+          { key: 'low', label: t('quoteHover.low'), value: formatMoney(low, '') },
+          { key: 'open', label: t('quoteHover.open'), value: formatMoney(open, '') },
+        ]
+        : [
+          { key: 'high', label: t('quoteHover.high'), value: formatMoney(quote.high, '') },
+          { key: 'low', label: t('quoteHover.low'), value: formatMoney(quote.low, '') },
+          { key: 'open', label: t('quoteHover.open'), value: formatMoney(quote.open, '') },
+        ]}
       testId="session-trading-position-hover"
       priceTestId="session-trading-position-hover-price"
       secondChart={(
@@ -472,21 +500,31 @@ export function PositionHoverContent({ t, position, quote, marks, name, currency
         />
       )}
     >
-      <PositionPriceChart
-        points={(marks ?? []).map((point) => ({ at: point.at, mark: point.mark, volume: point.volume }))}
-        avg={marks?.[marks.length - 1]?.avg ?? amountOf(position.avg)}
-        t={t}
+      <QuoteHoverChart
+        target={target}
         locale={locale}
+        colorScheme={colorScheme}
+        {...(quote?.prevClose === undefined ? {} : { previousClose: quote.prevClose })}
+        {...(quote?.open === undefined ? {} : { openPrice: quote.open })}
+        {...(quote?.price === undefined ? {} : { currentPrice: quote.price })}
+        {...(quote?.spark === undefined ? {} : { spark: quote.spark })}
+        {...(quote?.sparkAverage === undefined ? {} : { sparkAverage: quote.sparkAverage })}
+        {...(quote?.sparkVolume === undefined ? {} : { sparkVolume: quote.sparkVolume })}
+        {...(quote?.sparkTimes === undefined ? {} : { sparkTimes: quote.sparkTimes })}
+        {...(quote?.sparkAxis === undefined ? {} : { sparkAxis: quote.sparkAxis })}
+        trend={quote === undefined ? dir : dirOf(quote.pct)}
+        labels={quoteHoverLabels(t)}
       />
     </QuoteHoverCard>
   );
 }
 
-function PositionRow({ t, position, quote, marks, currency, palette, colorScheme, locale }: {
+function PositionRow({ t, position, quote, marks, family, currency, palette, colorScheme, locale }: {
   readonly t: Translate;
   readonly position: PositionView;
   readonly quote: WatchlistQuote | undefined;
   readonly marks: readonly PositionMark[] | undefined;
+  readonly family: MarketFamily | undefined;
   readonly currency: string;
   readonly palette: SparkPalette;
   readonly colorScheme: 'cn' | 'intl';
@@ -508,6 +546,12 @@ function PositionRow({ t, position, quote, marks, currency, palette, colorScheme
     });
   const pnl = amountOf(position.unrealizedPnl);
   const detail = signedMoneyOf(pnl, currency);
+  const target: QuoteChartTarget = {
+    venue: position.instrument.venue,
+    ticker: position.instrument.ticker,
+    ...(position.instrument.market === undefined ? {} : { market: position.instrument.market }),
+    ...(family === undefined ? {} : { family }),
+  };
   const row = (
     <div
       className="dsh-invest-session-trading-position"
@@ -518,22 +562,20 @@ function PositionRow({ t, position, quote, marks, currency, palette, colorScheme
         <span className="dsh-invest-session-trading-position-dot" data-dir={dir} />
       </span>
       <div className="dsh-invest-session-trading-position-main">
-        <div className="dsh-invest-session-trading-position-head">
-          <span className="dsh-invest-session-trading-position-name">{name}</span>
-          {spark === undefined ? null : (
-            <span
-              className="dsh-invest-session-trading-position-spark"
-              data-testid="session-trading-position-spark"
-              aria-hidden="true"
-              style={{ backgroundImage: spark }}
-            />
-          )}
-          <div className="dsh-invest-session-trading-position-quote">
-            <span className="dsh-invest-session-trading-position-pct" data-dir={dir}>{formatPct(returnPct)}</span>
-            <span className="dsh-invest-session-trading-position-price">{positionPriceOf(position, quote)}</span>
-          </div>
-        </div>
+        <span className="dsh-invest-session-trading-position-name">{name}</span>
         <span className="dsh-invest-session-trading-position-detail" data-tone={toneOf(pnl)}>{detail}</span>
+      </div>
+      {spark === undefined ? null : (
+        <span
+          className="dsh-invest-session-trading-position-spark"
+          data-testid="session-trading-position-spark"
+          aria-hidden="true"
+          style={{ backgroundImage: spark }}
+        />
+      )}
+      <div className="dsh-invest-session-trading-position-quote">
+        <span className="dsh-invest-session-trading-position-pct" data-dir={dir}>{formatPct(returnPct)}</span>
+        <span className="dsh-invest-session-trading-position-price">{positionPriceOf(position, quote)}</span>
       </div>
     </div>
   );
@@ -550,6 +592,7 @@ function PositionRow({ t, position, quote, marks, currency, palette, colorScheme
           quote={quote}
           marks={marks}
           name={name}
+          target={target}
           currency={currency}
           colorScheme={colorScheme}
           locale={locale}
@@ -591,6 +634,7 @@ function Positions({ t, view, quotes, palette, colorScheme, locale }: {
           position={position}
           quote={byKey.get(instrumentRefKey(position.instrument))}
           marks={marksByKey.get(markKeyOf(position.accountId, position.instrument))}
+          family={familyOfKind(view.executors.find((executor) => executor.executorId === position.executorId)?.kind)}
           currency={view.portfolio.currency}
           palette={palette}
           colorScheme={colorScheme}
@@ -785,6 +829,7 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
                 totalReturn={totalReturnPctOf(selectedView.view.positions)}
                 currency={selectedView.view.portfolio.currency}
                 sessionLabel={showingLive ? t('trading.mode.live') : selectedBound === undefined ? '' : sessionLabelOf(t, selectedBound)}
+                positions={selectedView.view.positions}
                 t={t}
                 locale={kit.locale}
               />

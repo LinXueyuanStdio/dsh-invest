@@ -210,6 +210,7 @@ describe('SessionTradingSection', () => {
         quote={undefined}
         marks={[{ at: 1_000, mark: 120, avg: 115.41, qty: 0.35, volume: 0.2 }, { at: 2_000, mark: 125.61, avg: 115.41, qty: 0.35, volume: 0.15 }]}
         name="ANT/USDT:USDT"
+        target={{ venue: 'binance', ticker: 'ANT/USDT:USDT', market: 'linear-usdt', family: 'perp' }}
         currency="USDT"
         colorScheme="cn"
         locale="en"
@@ -223,7 +224,7 @@ describe('SessionTradingSection', () => {
     expect(mounted.text()).toContain('Open');
     expect(mounted.text()).toContain('+3.57');
     expect(mounted.query('[data-testid="position-return-chart"]')).not.toBeNull();
-    expect(mounted.query('[data-testid="position-price-chart"]')).not.toBeNull();
+    expect(mounted.query('[data-testid="quote-hover-chart"]')).not.toBeNull();
     mounted.unmount();
   });
 
@@ -361,7 +362,7 @@ describe('SessionTradingSection', () => {
     await flush(async () => { await Promise.resolve(); });
     const summary = mounted.query('[data-testid="session-trading-metrics"]');
     expect(summary?.textContent).toContain('Equity');
-    expect(summary?.textContent).toContain('1,234.50 USDT');
+    expect(summary?.textContent).toContain('1,234.50');
     expect(summary?.textContent).toContain('+12.50%');
     expect(summary?.textContent).toContain('+10.00 USDT');
     expect(mounted.queryAll('[data-testid="session-trading-position"]')).toHaveLength(2);
