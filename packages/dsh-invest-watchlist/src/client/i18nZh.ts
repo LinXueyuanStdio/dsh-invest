@@ -546,7 +546,7 @@ export const DICT_ZH = {
   'aiRun.status.partial': '部分失败',
   'aiRun.status.error': '失败',
   'aiRun.status.refreshing': '刷新中',
-  'panel.watch.title': '盯盘',
+  'panel.watch.title': '自选',
   'panel.watch.loading': '正在读取自选',
   'panel.watch.error': '读取自选失败',
   'panel.watch.retry': '重试',

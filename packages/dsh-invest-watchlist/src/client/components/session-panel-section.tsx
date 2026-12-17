@@ -1,5 +1,5 @@
 /**
- * 会话面板的「盯盘」区。
+ * 会话面板的「自选」区。
  *
  * 读当前会话工作区的自选文档，只取最靠前的五只（置顶优先、按分组树与组内顺序，
  * 同一标的只留一行），行情复用自选 store 的订阅面；spark / 开高低这些慢字段走
@@ -87,7 +87,7 @@ const PanelHoverCard = HoverCard as unknown as (props: PanelHoverCardProps) => R
 /** 面板里最多列出来的标的数。 */
 const PANEL_ITEM_LIMIT = 5;
 
-/** 盯盘区整页轮换间隔。 */
+/** 自选区整页轮换间隔。 */
 const PANEL_ROTATION_MS = 20_000;
 
 /** 当前会话工作区的自选；未到时作为稳定回退。 */
@@ -522,7 +522,7 @@ function WatchPanelFooter({
 }
 
 /**
- * 「盯盘」区。工作台服务缺席或会话未就绪时返回 null（宿主会连标题一起隐藏）。
+ * 「自选」区。工作台服务缺席或会话未就绪时返回 null（宿主会连标题一起隐藏）。
  * @param props - 会话面、工作台服务持有者与工作台落点。
  * @returns 区内容。
  */

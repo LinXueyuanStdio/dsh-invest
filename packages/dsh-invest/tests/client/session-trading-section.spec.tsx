@@ -1,10 +1,14 @@
 /**
- * 会话面板的「交易」区：绑定行、主会话指标、空态、失败重试与入口动作。
+ * 会话面板的「交易」区：下拉、只读实盘、绑定执行会话、指标、持仓与失败重试。
  * @module tests/client/session-trading-section
  */
 
-import { describe, expect, test, vi } from 'vitest';
-import type { ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { ExecutorSessionSummaryView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
+import { LIVE_EXECUTOR_SESSION_ID } from '../../src/shared/session.ts';
+import { instrumentRefKey } from '../../src/shared/invest/identity.ts';
+import type { InvestQuotesApi } from '../../src/client/quotes-api.ts';
+import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
 import { SessionTradingSection } from '../../src/client/components/session-trading-section.tsx';
 import type { SessionsSelectorLike } from '../../src/client/types.ts';
@@ -26,33 +30,109 @@ function row(
   };
 }
 
+function positionOf(ticker = 'BTC/USDT', overrides: Partial<PositionView> = {}): PositionView {
+  return {
+    executorId: 'paper:binance:spot',
+    accountId: 'paper:account',
+    instrument: { venue: 'binance', ticker, market: 'spot' },
+    mode: 'paper',
+    qty: '0.5',
+    avg: '40000',
+    mark: '45000',
+    unrealizedPnl: '2500',
+    notional: '22500',
+    ...overrides,
+  };
+}
+
 function viewOf(options: {
+  title?: string;
   equity?: string;
   pnl?: string;
+  exposure?: string;
   positions?: number;
+  positionList?: readonly PositionView[];
   approvals?: number;
   openOrders?: number;
   asOfSeq?: number;
 } = {}): ExecutorSessionView {
   return {
+    executorSessionId: 'es_1',
     asOfSeq: options.asOfSeq ?? 0,
     status: 'running',
+    title: options.title ?? 'Session',
+    accounts: [],
+    executors: [],
+    actions: [],
+    inbox: [],
+    orders: [],
+    fills: [],
     portfolio: {
       currency: 'USDT',
       equity: options.equity ?? '1234.5',
       unrealizedPnl: options.pnl ?? '10',
+      exposure: options.exposure ?? '22500',
       openOrders: options.openOrders ?? 0,
       pendingApprovals: options.approvals ?? 0,
+      byAccount: [],
     },
-    positions: Array.from({ length: options.positions ?? 0 }, () => ({})),
+    positions: options.positionList ?? Array.from({ length: options.positions ?? 0 }, (_, index) => positionOf(`BTC/USDT:${index}`)),
   } as unknown as ExecutorSessionView;
 }
 
 const useSessions: SessionsSelectorLike = (selector) =>
   selector({ byId: { 'agent-1': { cwd: '/tmp/ws' } } });
 
+function reader(bound: ExecutorSessionView, live?: ExecutorSessionView) {
+  return async (id: string): Promise<ExecutorSessionView> => {
+    if (id === LIVE_EXECUTOR_SESSION_ID) {
+      if (live === undefined) throw new Error('no live');
+      return live;
+    }
+    return bound;
+  };
+}
+
+function quoteOf(ticker: string, price: number, pct: number): WatchlistQuote {
+  const key = instrumentRefKey({ venue: 'binance', ticker, market: 'spot' });
+  return {
+    key,
+    venue: 'binance',
+    market: 'spot',
+    ticker,
+    name: ticker === 'BTC/USDT' ? 'Bitcoin' : ticker,
+    price,
+    prevClose: price / (1 + pct / 100),
+    pct,
+    chg: price - price / (1 + pct / 100),
+    open: price - 0.5,
+    high: price + 1,
+    low: price - 1,
+    spark: [price - 0.5, price - 0.2, price],
+    sparkTimes: [1_000, 61_000, 121_000],
+    sparkAxis: { windows: [[1_000, 181_000]] },
+    providerId: 'test',
+    asOf: 1,
+    fetchedAt: 1,
+    stale: false,
+  };
+}
+
+function quotesOf(quotes: readonly WatchlistQuote[]): InvestQuotesApi {
+  return {
+    subscribeRows(_need, handlers) {
+      handlers.onQuotes(quotes);
+      return () => undefined;
+    },
+  };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('SessionTradingSection', () => {
-  test('列表为空：显示空态，入口打开交易工作台', async () => {
+  test('列表为空且没有实盘：显示实盘空态，入口打开交易工作台', async () => {
     const openWorkbench = vi.fn();
     const mounted = mount(
       <SessionTradingSection
@@ -60,76 +140,153 @@ describe('SessionTradingSection', () => {
         useSessions={useSessions}
         localeSource={createLocaleSource()}
         listSessions={async () => []}
+        readSessionView={reader(viewOf())}
         openWorkbench={openWorkbench}
       />,
     );
     await flush(async () => { await Promise.resolve(); });
-    expect(mounted.text()).toContain('No executor session in this conversation');
+    expect(mounted.text()).toContain('No live session');
     const button = mounted.query('[data-testid="session-trading-open"] button') as HTMLButtonElement;
     button.click();
     expect(openWorkbench).toHaveBeenCalledTimes(1);
     mounted.unmount();
   });
 
-  test('只列当前会话绑定的执行会话，最近创建的在前，点击打开执行会话', async () => {
-    const openSession = vi.fn();
-    const openWorkbench = vi.fn();
+  test('没有绑定会话但存在实盘：默认只读展示实盘指标与持仓', async () => {
+    const live = viewOf({
+      title: 'Live',
+      equity: '5000',
+      pnl: '12.5',
+      exposure: '9000',
+      positionList: [positionOf('BTC/USDT')],
+      openOrders: 2,
+      approvals: 1,
+    });
+    const localeSource = createLocaleSource();
     const mounted = mount(
       <SessionTradingSection
-        sessionId="agent-1"
-        useSessions={useSessions}
-        localeSource={createLocaleSource()}
-        listSessions={async () => [
-          row('es_old', ['agent-1'], { createdAt: 10, title: '旧会话', mode: 'paper', status: 'stopped' }),
-          row('es_new', ['agent-1'], { createdAt: 20, title: '新会话', mode: 'live', status: 'running' }),
-          row('es_other', ['agent-2'], { createdAt: 30, title: '别人的会话' }),
-        ]}
-        readSessionView={async () => viewOf()}
-        openSession={openSession}
-        openWorkbench={openWorkbench}
+        sessionId="agent-live"
+        localeSource={localeSource}
+        listSessions={async () => []}
+        readSessionView={reader(viewOf(), live)}
+        quotes={quotesOf([quoteOf('BTC/USDT', 45_000, 2.27)])}
       />,
     );
     await flush(async () => { await Promise.resolve(); });
     await flush(async () => { await Promise.resolve(); });
-    const rows = mounted.queryAll('[data-testid="session-trading-row"]');
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.getAttribute('data-executor-session-id')).toBe('es_new');
-    expect(rows[0]?.textContent).toContain('新会话');
-    expect(rows[0]?.textContent).toContain('Live');
-    expect(rows[0]?.textContent).toContain('Running');
-    expect(rows[1]?.textContent).toContain('旧会话');
-    (rows[0]?.querySelector('button') as HTMLButtonElement).click();
-    expect(openSession).toHaveBeenCalledWith('es_new', '新会话');
+    expect(mounted.text()).toContain('Read-only');
+    expect(mounted.query('[data-testid="session-trading-live"]')).not.toBeNull();
+    expect(mounted.query('[data-testid="session-trading-row"]')).toBeNull();
+    expect(mounted.queryAll('[data-testid="session-trading-metric"]')).toHaveLength(6);
+    expect(mounted.text()).toContain('Exposure9,000.00 USDT');
+    expect(mounted.query('[data-testid="session-trading-picker"]')?.textContent).toContain('Live');
+    const position = mounted.query('[data-testid="session-trading-position"]');
+    expect(position?.textContent).toContain('Bitcoin');
+    expect(position?.textContent).toContain('+2.27%');
+    expect(position?.textContent).toContain('45,000.00');
+    expect(position?.querySelector('[data-testid="session-trading-position-spark"]')).not.toBeNull();
     mounted.unmount();
   });
 
-  test('主会话显示权益、未实现盈亏、持仓数与待审批数', async () => {
+  test('持仓推送帧只带价格时，spark 由 /watchlist/quotes 慢字段快照补齐', async () => {
+    const full = quoteOf('BTC/USDT', 45_000, 2.27);
+    const { spark: _spark, ...fast } = full;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/watchlist/quotes')) {
+        return new Response(JSON.stringify({ quotes: [full] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-slow"
+        localeSource={createLocaleSource()}
+        listSessions={async () => []}
+        readSessionView={reader(viewOf(), viewOf({ positionList: [positionOf()] }))}
+        quotes={quotesOf([fast])}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    const row = mounted.query('[data-testid="session-trading-position"]');
+    expect(row?.textContent).toContain('45,000.00');
+    expect(row?.querySelector('[data-testid="session-trading-position-spark"]')).not.toBeNull();
+    mounted.unmount();
+  });
+
+  test('绑定的执行会话进下拉：实盘置顶，按最近创建列出，切换更新正文', async () => {
+    const openSession = vi.fn();
+    const localeSource = createLocaleSource();
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-menu"
+        localeSource={localeSource}
+        listSessions={async () => [
+          row('es_old', ['agent-menu'], { createdAt: 10, title: '旧会话', mode: 'paper', status: 'stopped' }),
+          row('es_new', ['agent-menu'], { createdAt: 20, title: '新会话', mode: 'paper', status: 'running' }),
+          row('es_other', ['agent-2'], { createdAt: 30, title: '别人的会话' }),
+        ]}
+        readSessionView={reader(viewOf(), viewOf())}
+        openSession={openSession}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    let rows = mounted.queryAll('[data-testid="session-trading-row"]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.getAttribute('data-executor-session-id')).toBe('es_new');
+    expect(rows[0]?.textContent).toContain('新会话');
+    expect(rows[0]?.textContent).toContain('Paper');
+    expect(rows[0]?.textContent).toContain('Running');
+    expect(mounted.query('[data-testid="session-trading-picker"]')?.textContent).toContain('新会话');
+    await flush(() => { (mounted.query('[data-testid="session-trading-picker"]') as HTMLButtonElement).click(); });
+    const labels = [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent ?? '');
+    expect(labels.slice(0, 3)).toEqual(['Live', '新会话', '旧会话']);
+    const old = [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.includes('旧会话')) as HTMLButtonElement;
+    await flush(() => { old.click(); });
+    rows = mounted.queryAll('[data-testid="session-trading-row"]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.getAttribute('data-executor-session-id')).toBe('es_old');
+    expect(mounted.query('[data-testid="session-trading-picker"]')?.textContent).toContain('旧会话');
+    (rows[0]?.querySelector('button') as HTMLButtonElement).click();
+    expect(openSession).toHaveBeenCalledWith('es_old', '旧会话');
+    mounted.unmount();
+  });
+
+  test('组合指标给权益、未实现盈亏、敞口、持仓数、挂单与待审批，并列出持仓', async () => {
     const mounted = mount(
       <SessionTradingSection
         sessionId="agent-1"
         localeSource={createLocaleSource()}
         listSessions={async () => [row('es_1', ['agent-1'], { title: '模拟盘', mode: 'paper', status: 'running' })]}
-        readSessionView={async () => viewOf({
+        readSessionView={reader(viewOf({
           equity: '1234.5',
           pnl: '10',
+          exposure: '22500',
           positions: 2,
           approvals: 1,
           openOrders: 3,
-        })}
+        }))}
       />,
     );
     await flush(async () => { await Promise.resolve(); });
     await flush(async () => { await Promise.resolve(); });
     const metrics = mounted.queryAll('[data-testid="session-trading-metric"]');
-    expect(metrics).toHaveLength(4);
+    expect(metrics).toHaveLength(6);
     const metric = (name: string): Element | null => mounted.query(`[data-metric="${name}"]`);
     expect(metric('equity')?.textContent).toBe('Equity1,234.50 USDT');
     expect(metric('upnl')?.textContent).toBe('uPnL+10.00 USDT');
+    expect(metric('exposure')?.textContent).toBe('Exposure22,500.00 USDT');
     expect(metric('positions')?.textContent).toBe('Positions2');
-    expect(metric('approvals')?.textContent).toContain('Pending approvals');
-    expect(metric('approvals')?.textContent).toContain('1');
-    expect(mounted.text()).toContain('Orders 3');
+    expect(metric('orders')?.textContent).toBe('Orders3');
+    expect(metric('approvals')?.textContent).toBe('Pending approvals1');
     expect(metric('upnl')?.querySelector('dd')?.getAttribute('data-tone')).toBe('up');
+    expect(mounted.queryAll('[data-testid="session-trading-position"]')).toHaveLength(2);
+    expect(mounted.text()).toContain('Positions2');
     mounted.unmount();
   });
 
@@ -144,7 +301,7 @@ describe('SessionTradingSection', () => {
           if (attempts === 1) throw new Error('boom');
           return [row('es_1', ['agent-1'], { title: '恢复', mode: 'paper', status: 'running' })];
         }}
-        readSessionView={async () => viewOf()}
+        readSessionView={reader(viewOf())}
       />,
     );
     await flush(async () => { await Promise.resolve(); });
@@ -165,7 +322,8 @@ describe('SessionTradingSection', () => {
         sessionId="agent-1"
         localeSource={createLocaleSource()}
         listSessions={async () => [row('es_1', ['agent-1'], { title: '会话', mode: 'paper', status: 'running' })]}
-        readSessionView={async () => {
+        readSessionView={async (id) => {
+          if (id === LIVE_EXECUTOR_SESSION_ID) throw new Error('no live');
           attempts += 1;
           if (attempts === 1) throw new Error('boom');
           return viewOf();

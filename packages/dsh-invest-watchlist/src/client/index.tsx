@@ -366,7 +366,7 @@ export function apply(ctx: ClientCtx): void {
   };
 
   /*
-   * 会话面板的「盯盘」区：宿主 `ui-session-panel` 声明这个列表席。旧宿主没有它时
+   * 会话面板的「自选」区：宿主 `ui-session-panel` 声明这个列表席。旧宿主没有它时
    * `slots.inject` 等不到回调，只少这一块，不影响自选页与工作台。
    */
   ctx.effect(() => {

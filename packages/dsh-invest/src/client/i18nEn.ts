@@ -2066,5 +2066,9 @@ export const DICT_EN = {
   'sessionPanel.trading.retry': 'Retry',
   'sessionPanel.trading.empty': 'No executor session in this conversation',
   'sessionPanel.trading.openWorkbench': 'Open trading workspace',
+  'sessionPanel.trading.pick': 'Choose trading session',
+  'sessionPanel.trading.readOnly': 'Read-only',
+  'sessionPanel.trading.liveEmpty': 'No live session',
+  'sessionPanel.trading.positionsEmpty': 'No positions',
 
 } satisfies Record<DictKey, string>;

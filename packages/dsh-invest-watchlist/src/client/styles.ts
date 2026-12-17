@@ -3786,7 +3786,7 @@ const CSS = `
   }
 }
 
-/* 会话面板的「盯盘」区：紧凑自选行情与入口。 */
+/* 会话面板的「自选」区：紧凑自选行情与入口。 */
 .dsh-invest-watchlist-panel {
   --watch-panel-up: var(--dsw-alias-state-error-primary, #f6465d);
   --watch-panel-down: var(--dsw-alias-state-success-primary, #0ecb81);

@@ -2066,6 +2066,10 @@ export const DICT_ZH = {
   'sessionPanel.trading.retry': '重试',
   'sessionPanel.trading.empty': '当前对话还没有执行会话',
   'sessionPanel.trading.openWorkbench': '打开交易工作台',
+  'sessionPanel.trading.pick': '选择交易会话',
+  'sessionPanel.trading.readOnly': '只读',
+  'sessionPanel.trading.liveEmpty': '当前没有实盘会话',
+  'sessionPanel.trading.positionsEmpty': '暂无持仓',
 
 } satisfies Record<string, string>;
 

@@ -185,7 +185,11 @@ export function quoteSparkUri(
   quote: (Pick<WatchlistQuote, 'spark' | 'sparkAverage' | 'sparkTimes' | 'sparkAxis'> & {
     readonly prevClose?: number;
   }) | undefined,
-  options: { readonly width?: number; readonly height?: number } = {},
+  options: {
+    readonly width?: number;
+    readonly height?: number;
+    readonly palette?: SparkPalette;
+  } = {},
 ): string | undefined {
   const values = quote?.spark;
   if (values === undefined || values.length < 2) return undefined;
@@ -198,7 +202,7 @@ export function quoteSparkUri(
   return sparkDataUri(values, up, {
     width: options.width ?? QUOTE_SPARK_WIDTH,
     height: options.height ?? 26,
-    palette: upDownColorsOf(),
+    palette: options.palette ?? upDownColorsOf(),
     area: false,
     ...(quote?.sparkAverage === undefined ? {} : { average: quote.sparkAverage }),
     ...(xs === undefined ? {} : { xs }),

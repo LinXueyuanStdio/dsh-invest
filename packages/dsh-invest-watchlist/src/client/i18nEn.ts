@@ -549,7 +549,7 @@ export const DICT_EN = {
   'aiRun.status.partial': 'Partial',
   'aiRun.status.error': 'Failed',
   'aiRun.status.refreshing': 'Refreshing',
-  'panel.watch.title': 'Market watch',
+  'panel.watch.title': 'Watchlist',
   'panel.watch.loading': 'Loading watchlist',
   'panel.watch.error': 'Could not load the watchlist',
   'panel.watch.retry': 'Retry',

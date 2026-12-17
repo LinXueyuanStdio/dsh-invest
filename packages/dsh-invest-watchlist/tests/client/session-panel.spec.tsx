@@ -1,5 +1,5 @@
 /**
- * 会话面板的「盯盘」区：注册、排序、行情、空态、失败重试与打开动作。
+ * 会话面板的「自选」区：注册、排序、行情、空态、失败重试与打开动作。
  * @module tests/client/session-panel
  */
 
@@ -172,7 +172,7 @@ afterEach(() => {
 });
 
 describe('注册', () => {
-  it('在会话面板分区席注册「盯盘」，带包名 id、位置与标题', () => {
+  it('在会话面板分区席注册「自选」，带包名 id、位置与标题', () => {
     const host = makeHost();
     apply(host.ctx as never);
     const registration = host.others.get(WATCHLIST_PANEL_SECTION_ID)?.[0];
@@ -186,7 +186,7 @@ describe('注册', () => {
     expect((label as () => string)()).toBe(DICT_ZH['panel.watch.title']);
   });
 
-  it('在分区标题尾部席位注册计数，按盯盘 id 占位', () => {
+  it('在分区标题尾部席位注册计数，按自选 id 占位', () => {
     const host = makeHost();
     apply(host.ctx as never);
     const entries = host.others.get(WATCHLIST_PANEL_SECTION_ID) ?? [];
