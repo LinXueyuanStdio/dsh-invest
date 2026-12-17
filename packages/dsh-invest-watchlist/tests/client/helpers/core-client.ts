@@ -36,7 +36,7 @@ export type {
 } from '../../../../dsh-invest/src/client/symbol-search/surface.tsx';
 export { loadSymbolQuotes } from '../../../../dsh-invest/src/client/symbol-catalog.ts';
 export { quoteSparkUri, sparkDataUri } from '../../../../dsh-invest/src/client/spark.ts';
-export { QuoteHoverCard } from '../../../../dsh-invest/src/client/components/quote-hover-card.tsx';
+export { QuoteHoverCard } from 'dsh-invest-ui-primitives';
 /**
  * 核心 hover K 线的替身：会话面板用例只验证触发器和卡片文案；真图/fetch
  * 由核心自己的测试与 e2e 覆盖。

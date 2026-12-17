@@ -16,7 +16,7 @@
  * @module dsh-invest-asset/client
  */
 
-import { createElement, useMemo, type ReactElement } from 'react';
+import { createElement, useMemo, useSyncExternalStore, type ReactElement } from 'react';
 import { PieChart } from 'lucide-react';
 import type {
   InvestNavPageProps,
@@ -24,6 +24,7 @@ import type {
   InvestWorkbenchServiceLike,
   WindowComponentProps,
 } from 'dsh-invest/client/service';
+import { openExecutorSession, openTradingWorkbench } from 'dsh-invest/client';
 import {
   ASSET_NAV_ID,
   ASSET_WINDOW_ID,
@@ -31,8 +32,12 @@ import {
   LIVE_EXECUTOR_SESSION_ID,
   NAMESPACE,
   SETTINGS_SLOT,
+  SESSION_PANEL_SECTION_SLOT,
+  SESSION_TRADING_SECTION_ID,
+  SESSION_TRADING_SECTION_ORDER,
 } from './constants.ts';
 import { makeSettingsCard } from './components/settings-card.tsx';
+import { SessionTradingSection, type SessionTradingSectionProps } from './components/session-trading-section.tsx';
 import { AssetSurface } from './components/asset-surface.tsx';
 import { createInvestAssetService } from './invest-asset.ts';
 import { createLiveSessionApi } from './live-session-api.ts';
@@ -49,6 +54,7 @@ import {
   commandUiOf,
   commandsOf,
   configFormsFaceOf,
+  entrySeated,
   investOf,
   layoutOf,
   localeFaceOf,
@@ -181,6 +187,30 @@ export function apply(ctx: ClientCtx): void {
   const investHolder = createValueStore<InvestWorkbenchServiceLike>();
   const notificationsHolder = createValueStore<NotificationsLike>();
   const layoutHolder = createValueStore<{ openRightbar(track: boolean, fullscreen: boolean): void }>();
+
+  const SessionTradingSectionEntry = (props: Record<string, unknown>): ReactElement => {
+    const invest = useSyncExternalStore(investHolder.subscribe, investHolder.getSnapshot, investHolder.getSnapshot);
+    return createElement(SessionTradingSection, {
+      ...(props as unknown as SessionTradingSectionProps),
+      localeSource,
+      ...(invest?.data === undefined ? {} : { data: invest.data }),
+      ...(invest?.quotes === undefined ? {} : { quotes: invest.quotes }),
+      openSession: openExecutorSession,
+      openWorkbench: openTradingWorkbench,
+    });
+  };
+  ctx.effect(() => {
+    if (entrySeated(slots, SESSION_PANEL_SECTION_SLOT, SESSION_TRADING_SECTION_ID)) return undefined;
+    return slots.inject(SESSION_PANEL_SECTION_SLOT, () => slots.register(
+      {
+        name: SESSION_PANEL_SECTION_SLOT,
+        id: SESSION_TRADING_SECTION_ID,
+        order: SESSION_TRADING_SECTION_ORDER,
+        label: () => translateWith(localeSource, 'sessionPanel.trading.title'),
+      },
+      (props: Record<string, unknown>) => createElement(SessionTradingSectionEntry, props),
+    ));
+  }, 'dsh-invest-asset: session trading');
 
   /*
    * 对外服务面：自选页的「持仓」页签订阅它。provide 失败只意味着下游看不到持仓，

@@ -2,7 +2,7 @@
  * dsh-invest-asset 的两份 esbuild 配置(与执行分离,测试可读)。
  *
  * externals 与 factory 外壳来自核心构建配置,不复制:宿主平台的种子模块表只有一份。
- * 本包**不** value-import 核心(`dsh-invest` 仍标 external 只是保险)。
+ * 会话面板交易区 value-import 核心的共享面板(`dsh-invest/client`);其它核心入口只 import type。
  *
  * @module dsh-invest-asset/scripts/build-config
  */

@@ -37,14 +37,14 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
   problems.push('package.json 的 files 里出现了 *.map —— sourcemap 不该进 npm 包。');
 }
 
-// 核心只允许 import type；身份模型的纯值入口 `dsh-invest/identity` 是唯一例外。
-const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/(?!identity["'])[^"']*)?["']/;
+// 会话面板交易区用核心的共享面板与身份纯入口；别的核心入口仍只允许 import type。
+const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/(?!(?:client|identity)["'])[^"']*)?["']/;
 for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
-  if (CORE_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`import type\`。`);
+  if (CORE_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`dsh-invest/client\`、\`dsh-invest/identity\` 与 \`import type\`。`);
 }
 
 // 核心浏览器半被打进来的证据(说明符会随 bundle 消失,所以查运行期字符串)。
-for (const marker of ['dsh-invest/client', 'dsh-invest.windows', 'dsh-invest-root', 'chart.status.loading']) {
+for (const marker of ['dsh-invest.windows', 'dsh-invest-root', 'chart.status.loading']) {
   if (clientJs.includes(marker)) {
     problems.push(`lib/client.js 里出现了核心浏览器半标记「${marker}」—— 核心被打进来了。`);
   }

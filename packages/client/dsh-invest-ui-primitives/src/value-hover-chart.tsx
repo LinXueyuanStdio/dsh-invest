@@ -3,10 +3,11 @@
  *
  * 版式与标的详情的 hover K 线共用一组稿：左值轴、右涨跌轴、参考线、
  * 当前价标签与时间轴；当前价标签放在左侧，避开最右边的最新走势。
- * @module dsh-invest/client/components/value-hover-chart
+ * @module dsh-invest-ui-primitives/value-hover-chart
  */
 
 import { useId, type ReactElement } from 'react';
+import { useQuoteHoverStyles } from './quote-hover-styles.ts';
 
 export interface ValueHoverPoint {
   readonly at: number;
@@ -56,12 +57,13 @@ function estimateWidth(text: string): number {
 }
 
 export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
+  useQuoteHoverStyles();
   const gradientId = `dsh-invest-value-${useId().replace(/[^\w-]/g, '')}`;
   const status = props.status ?? (props.points.length === 0 ? 'empty' : 'ready');
   if (status !== 'ready' || props.points.length === 0) {
     const text = status === 'loading' ? props.labels.loading : status === 'error' ? props.labels.error : props.labels.empty;
     return (
-      <div className="dsh-invest-value-chart-state" role="status">{text}</div>
+      <div className="dsh-invest-ui-value-hover-state" role="status">{text}</div>
     );
   }
   const first = props.points[0]!;
@@ -140,7 +142,7 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
   const endLabel = timeText(last.at, props.locale, timeSpan);
   return (
     <svg
-      className="dsh-invest-quote-hover-svg"
+      className="dsh-invest-ui-quote-hover-svg"
       data-testid={props.testId ?? 'value-hover-chart'}
       viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
       role="img"
@@ -155,14 +157,14 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
       {labels.map((tick) => (
         <g key={tick.value}>
           <line
-            className="dsh-invest-quote-hover-grid"
+            className="dsh-invest-ui-quote-hover-grid"
             x1={0}
             x2={VIEW_WIDTH}
             y1={yOf(tick.value)}
             y2={yOf(tick.value)}
           />
           <text
-            className="dsh-invest-quote-hover-axis-text"
+            className="dsh-invest-ui-quote-hover-axis-text"
             x={AXIS_INSET}
             y={yOf(tick.value) + 3}
             textAnchor="start"
@@ -171,7 +173,7 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
           </text>
           {rightSeries === undefined ? (
             <text
-              className="dsh-invest-quote-hover-axis-text"
+              className="dsh-invest-ui-quote-hover-axis-text"
               x={VIEW_WIDTH - AXIS_INSET}
               y={yOf(tick.value) + 3}
               textAnchor="end"
@@ -184,7 +186,7 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
       {rightTicks.map((tick) => (
         <text
           key={`right-${tick}`}
-          className="dsh-invest-quote-hover-axis-text"
+          className="dsh-invest-ui-quote-hover-axis-text"
           x={VIEW_WIDTH - AXIS_INSET}
           y={rightYOf(tick) + 3}
           textAnchor="end"
@@ -193,21 +195,21 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
         </text>
       ))}
       <line
-        className="dsh-invest-quote-hover-axis"
+        className="dsh-invest-ui-quote-hover-axis"
         x1={0}
         x2={0}
         y1={TOP}
         y2={priceBottom}
       />
       <line
-        className="dsh-invest-quote-hover-axis"
+        className="dsh-invest-ui-quote-hover-axis"
         x1={VIEW_WIDTH}
         x2={VIEW_WIDTH}
         y1={TOP}
         y2={priceBottom}
       />
       <line
-        className="dsh-invest-quote-hover-reference"
+        className="dsh-invest-ui-quote-hover-reference"
         x1={0}
         x2={VIEW_WIDTH}
         y1={startY}
@@ -234,7 +236,7 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
         />
       )}
       <line
-        className="dsh-invest-quote-hover-reference"
+        className="dsh-invest-ui-quote-hover-reference"
         x1={0}
         x2={VIEW_WIDTH}
         y1={currentY}
@@ -246,7 +248,7 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
       <g data-testid="value-hover-current-pill">
         <rect x={currentPillX} y={currentY - 7} width={currentPillWidth} height="14" rx="2" fill={color} />
         <text
-          className="dsh-invest-quote-hover-pill-text"
+          className="dsh-invest-ui-quote-hover-pill-text"
           x={currentPillX + currentPillWidth / 2}
           y={currentY + 3}
           textAnchor="middle"
@@ -274,11 +276,11 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
           })}
         </g>
       )}
-      <text className="dsh-invest-quote-hover-date-text" x={AXIS_INSET} y={VIEW_HEIGHT - 6} textAnchor="start">
+      <text className="dsh-invest-ui-quote-hover-date-text" x={AXIS_INSET} y={VIEW_HEIGHT - 6} textAnchor="start">
         {startLabel}
       </text>
       {startLabel === endLabel ? null : (
-        <text className="dsh-invest-quote-hover-date-text" x={VIEW_WIDTH - AXIS_INSET} y={VIEW_HEIGHT - 6} textAnchor="end">
+        <text className="dsh-invest-ui-quote-hover-date-text" x={VIEW_WIDTH - AXIS_INSET} y={VIEW_HEIGHT - 6} textAnchor="end">
           {endLabel}
         </text>
       )}

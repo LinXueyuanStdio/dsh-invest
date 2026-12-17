@@ -9,7 +9,6 @@
 
 import { useMemo, useSyncExternalStore } from 'react';
 import {
-  DEFAULT_LOCALE,
   boundTranslate,
   createLocaleSource,
   translateWith,
@@ -19,10 +18,13 @@ import {
 
 export { createLocaleSource, translateWith, type LocaleSource, type Translate };
 
+/** 本插件的两种界面语言。 */
+export type AssetLocaleId = 'zh' | 'en';
+
 /** 组件拿到的环境能力。 */
 export interface AssetKit {
   /** 当前活动语言。 */
-  readonly locale: string;
+  readonly locale: AssetLocaleId;
   /** 翻译函数。 */
   readonly t: Translate;
 }
@@ -39,7 +41,7 @@ function useLocaleFace(source: LocaleSource) {
  */
 export function useAssetKit(source: LocaleSource): AssetKit {
   const face = useLocaleFace(source);
-  const locale = face?.getSnapshot().active ?? DEFAULT_LOCALE;
+  const locale: AssetLocaleId = face?.getSnapshot().active === 'zh' ? 'zh' : 'en';
   const t = useMemo(() => boundTranslate(face), [face]);
   return useMemo(() => ({ locale, t }), [locale, t]);
 }

@@ -13,6 +13,10 @@ import { defineConfig } from 'vitest/config';
 const primitiveStubAlias = [{
   find: /^@deepseek-ai\/dsh-client-ui-primitives$/,
   replacement: fileURLToPath(new URL('./tests/client/helpers/primitives-stub.tsx', import.meta.url)),
+}, {
+  // 测试读核心源码；核心产物带 sourcemap，Vite 在 jsdom 下加载其内部模块会失败。
+  find: /^dsh-invest\/client$/,
+  replacement: fileURLToPath(new URL('../dsh-invest/src/client/index.ts', import.meta.url)),
 }];
 
 export default defineConfig({

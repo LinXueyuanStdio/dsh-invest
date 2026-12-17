@@ -15,14 +15,13 @@ import {
   type ReactNode,
 } from 'react';
 import { HoverCard } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { LocaleId } from '../../shared/locale.ts';
+import type { LocaleId } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
-import { equitySeriesOf, equityStartOf, readExecutorSessionEquity, type ExecutorEquityPointView } from '../executor-session-api.ts';
-import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from '../color-scheme.ts';
-import { formatMoney, formatPct } from '../trading-format.ts';
-import { sparkDataUri, type SparkPalette } from '../spark.ts';
-import { QuoteHoverCard } from './quote-hover-card.tsx';
-import { ValueHoverChart } from './value-hover-chart.tsx';
+import { equitySeriesOf, equityStartOf, readExecutorSessionEquity, type ExecutorEquityPointView } from 'dsh-invest/client';
+import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
+import { formatMoney, formatPct } from '../format.ts';
+import { sparkDataUri, type SparkPalette } from 'dsh-invest/client';
+import { QuoteHoverCard, ValueHoverChart } from 'dsh-invest-ui-primitives';
 
 type SessionHoverCardProps = {
   readonly anchor: ReactNode;
@@ -123,29 +122,29 @@ function EquitySummaryRow({ equity, pnl, totalReturn, equity24h, currency, spark
 }): ReactElement {
   const dir = dirOf(equity24h);
   return (
-    <div className="dsh-invest-session-trading-position" data-testid="session-trading-metrics">
-      <span className="dsh-invest-session-trading-position-icon" aria-hidden="true">
-        <span className="dsh-invest-session-trading-position-dot" data-dir={dir} />
+    <div className="dsh-invest-asset-session-trading-position" data-testid="session-trading-metrics">
+      <span className="dsh-invest-asset-session-trading-position-icon" aria-hidden="true">
+        <span className="dsh-invest-asset-session-trading-position-dot" data-dir={dir} />
       </span>
-      <div className="dsh-invest-session-trading-position-main">
-        <span className="dsh-invest-session-trading-position-name">{t('trading.metric.equity')}</span>
-        <span className="dsh-invest-session-trading-position-detail" data-tone={toneOf(pnl)}>
+      <div className="dsh-invest-asset-session-trading-position-main">
+        <span className="dsh-invest-asset-session-trading-position-name">{t('trading.metric.equity')}</span>
+        <span className="dsh-invest-asset-session-trading-position-detail" data-tone={toneOf(pnl)}>
           {`${formatPct(totalReturn)} ${signedMoneyOf(pnl, currency)}`}
         </span>
       </div>
       {spark === undefined ? null : (
         <span
-          className="dsh-invest-session-trading-position-spark"
+          className="dsh-invest-asset-session-trading-position-spark"
           data-testid="session-trading-equity-spark"
           aria-hidden="true"
           style={{ backgroundImage: spark }}
         />
       )}
-      <div className="dsh-invest-session-trading-position-quote">
-        <span className="dsh-invest-session-trading-position-pct" data-dir={dir}>
+      <div className="dsh-invest-asset-session-trading-position-quote">
+        <span className="dsh-invest-asset-session-trading-position-pct" data-dir={dir}>
           {formatPct(equity24h)}
         </span>
-        <span className="dsh-invest-session-trading-position-price">{moneyLabel(equity, '')}</span>
+        <span className="dsh-invest-asset-session-trading-position-price">{moneyLabel(equity, '')}</span>
       </div>
     </div>
   );

@@ -39,3 +39,28 @@ if (typeof (globalThis as { localStorage?: { clear?: unknown } }).localStorage?.
   };
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
 }
+
+// 会话面板的实时面会探测宿主 mux / 媒体查询；jsdom 没有这些，按「关闭」处理。
+Object.defineProperty(globalThis, 'matchMedia', {
+  configurable: true,
+  writable: true,
+  value: (query: string): MediaQueryList => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => { /* 不看变化 */ },
+    removeEventListener: () => { /* 不看变化 */ },
+    addListener: () => { /* 旧内核 */ },
+    removeListener: () => { /* 旧内核 */ },
+    dispatchEvent: () => false,
+  }) as unknown as MediaQueryList,
+});
+
+class SilentWebSocket {
+  constructor(readonly url: string) { /* 不拨号 */ }
+  addEventListener(): void { /* 静默 */ }
+  removeEventListener(): void { /* 静默 */ }
+  send(): void { /* 静默 */ }
+  close(): void { /* 静默 */ }
+}
+(globalThis as { WebSocket?: unknown }).WebSocket = SilentWebSocket;

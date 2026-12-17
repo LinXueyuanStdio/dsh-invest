@@ -30,3 +30,6 @@ export {
 export { CodeEditor, type CodeEditorProps } from './code-editor.tsx';
 export { TimeField, type TimeFieldProps } from './time-field.tsx';
 export { UI_PRIMITIVES_CSS, UI_PRIMITIVES_STYLE_ID, ensureUiPrimitivesStyles } from './styles.ts';
+export { QuoteHoverCard, type QuoteHoverCardFact, type QuoteHoverCardProps } from './quote-hover-card.tsx';
+export { ValueHoverChart, type ValueHoverChartLabels, type ValueHoverChartProps, type ValueHoverPoint } from './value-hover-chart.tsx';
+export { ensureQuoteHoverStyles } from './quote-hover-styles.ts';

@@ -21,41 +21,39 @@ import {
 import { ChevronDown, ChevronRight, LockKeyhole, TrendingUp } from 'lucide-react';
 import { HoverCard, Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionSummaryView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
-import { instrumentRefKey, MARKET_FAMILIES, type MarketFamily } from '../../shared/invest/identity.ts';
-import { LIVE_EXECUTOR_SESSION_ID } from '../../shared/session.ts';
-import type { WatchlistQuote } from '../../shared/watchlist.ts';
+import { instrumentRefKey, MARKET_FAMILIES, type MarketFamily } from 'dsh-invest/identity';
+import { LIVE_EXECUTOR_SESSION_ID } from '../constants.ts';
+import type { WatchlistQuote } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
-import type { LocaleSource } from '../locale-source.ts';
-import type { InvestDataApi } from '../data-api.ts';
-import type { InvestQuotesApi } from '../quotes-api.ts';
-import { NAMESPACE } from '../constants.ts';
-import { boundExecutorSessionsOf } from '../executor-session-binding.ts';
+import type { LocaleSource } from '../i18n.ts';
+import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { InvestQuotesApi } from 'dsh-invest/client/service';
+import { boundExecutorSessionsOf } from 'dsh-invest/client';
 import {
   useExecutorSessionList,
   useExecutorSessionView,
   type ExecutorSessionListReader,
   type ExecutorSessionViewReader,
   type ExecutorSessionViewSubscriber,
-} from '../executor-session-live.ts';
-import { currentInvestService } from '../invest/current.ts';
-import { getShell } from '../shell.ts';
-import { readExecutorSessionEquity } from '../executor-session-api.ts';
-import { loadSymbolQuotes } from '../symbol-catalog.ts';
-import { formatMoney, formatPct } from '../trading-format.ts';
-import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from '../color-scheme.ts';
-import { quoteSparkUri, sparkDataUri, type SparkPalette } from '../spark.ts';
+} from 'dsh-invest/client';
+import { currentInvestService } from 'dsh-invest/client';
+import { readExecutorSessionEquity } from 'dsh-invest/client';
+import { loadSymbolQuotes } from 'dsh-invest/client';
+import { formatMoney, formatPct } from '../format.ts';
+import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
+import { quoteSparkUri, sparkDataUri, type SparkPalette } from 'dsh-invest/client';
 import {
   sessionIdOfSlot,
   useSessionWorkspaceOfSlot,
   type SessionSlotProps,
-} from '../slot-session.ts';
-import { useInvestKit } from '../viewkit.ts';
-import { openExecutorSession } from './session-binding-chip.tsx';
+} from 'dsh-invest/client';
+import { openExecutorSession, openTradingWorkbench } from 'dsh-invest/client';
+import { useAssetKit } from '../viewkit.ts';
 import { SessionEquityHover } from './session-equity-hover.tsx';
-import { QuoteHoverCard } from './quote-hover-card.tsx';
-import { QuoteHoverChart, type QuoteHoverChartLabels } from './quote-hover-chart.tsx';
+import { QuoteHoverCard } from 'dsh-invest-ui-primitives';
+import { QuoteHoverChart, type QuoteHoverChartLabels } from 'dsh-invest/client';
 import { PositionReturnChart } from './position-return-chart.tsx';
-import type { QuoteChartTarget } from '../quote-chart-data.ts';
+import type { QuoteChartTarget } from 'dsh-invest/client';
 import {
   clearTradingProjection,
   projectTradingSession,
@@ -96,22 +94,6 @@ export interface SessionTradingSectionProps extends SessionSlotProps, SessionTra
 /** 交易区标题右侧的选择器；正文把选项投影到同一份模块状态。 */
 interface SessionTradingActionsProps extends SessionSlotProps {
   readonly localeSource: LocaleSource;
-}
-
-/** 打开交易工作台（投资 tab 的策略页）。 */
-export function openTradingWorkbench(): void {
-  const shell = getShell();
-  if (shell === undefined) return;
-  try {
-    currentInvestService()?.pages?.setSeat('tab');
-  } catch {
-    // 没有页面栈时 shell 仍可能挂着一个不需要栈的路径。
-  }
-  try {
-    shell.navigate('strategy');
-  } catch {
-    // 页面壳不在场时只能留在原处
-  }
 }
 
 function sessionLabelOf(t: Translate, row: ExecutorSessionSummaryView): string {
@@ -233,7 +215,7 @@ function SessionRow({ t, row, view, picker, onOpen }: {
         <TrendingUp size={16} strokeWidth={1.8} />
       </span>
       {picker}
-      {detail === '' ? null : <span className="dsh-invest-session-trading-selected-tag">{detail}</span>}
+      {detail === '' ? null : <span className="dsh-invest-asset-session-trading-selected-tag">{detail}</span>}
       <SessionOpenButton t={t} onOpen={onOpen} />
     </div>
   );
@@ -257,7 +239,7 @@ function LiveSessionRow({ t, view, picker, onOpen }: {
       {picker}
       {tag === '' ? null : (
         <span
-          className="dsh-invest-session-trading-selected-tag"
+          className="dsh-invest-asset-session-trading-selected-tag"
           data-testid="session-trading-live-tag"
         >
           {tag}
@@ -275,7 +257,7 @@ function SessionOpenButton({ t, onOpen }: {
   return (
     <button
       type="button"
-      className="dsh-invest-session-trading-open"
+      className="dsh-invest-asset-session-trading-open"
       data-testid="session-trading-open"
       onClick={onOpen}
     >
@@ -559,28 +541,28 @@ function PositionRow({ t, position, quote, marks, family, currency, palette, col
   };
   const row = (
     <div
-      className="dsh-invest-session-trading-position"
+      className="dsh-invest-asset-session-trading-position"
       data-testid="session-trading-position"
       data-instrument-key={instrumentRefKey(position.instrument)}
     >
-      <span className="dsh-invest-session-trading-position-icon" aria-hidden="true">
-        <span className="dsh-invest-session-trading-position-dot" data-dir={dir} />
+      <span className="dsh-invest-asset-session-trading-position-icon" aria-hidden="true">
+        <span className="dsh-invest-asset-session-trading-position-dot" data-dir={dir} />
       </span>
-      <div className="dsh-invest-session-trading-position-main">
-        <span className="dsh-invest-session-trading-position-name">{name}</span>
-        <span className="dsh-invest-session-trading-position-detail" data-tone={toneOf(pnl)}>{detail}</span>
+      <div className="dsh-invest-asset-session-trading-position-main">
+        <span className="dsh-invest-asset-session-trading-position-name">{name}</span>
+        <span className="dsh-invest-asset-session-trading-position-detail" data-tone={toneOf(pnl)}>{detail}</span>
       </div>
       {spark === undefined ? null : (
         <span
-          className="dsh-invest-session-trading-position-spark"
+          className="dsh-invest-asset-session-trading-position-spark"
           data-testid="session-trading-position-spark"
           aria-hidden="true"
           style={{ backgroundImage: spark }}
         />
       )}
-      <div className="dsh-invest-session-trading-position-quote">
-        <span className="dsh-invest-session-trading-position-pct" data-dir={rightDir}>{formatPct(rightPct)}</span>
-        <span className="dsh-invest-session-trading-position-price">{positionPriceOf(position, quote)}</span>
+      <div className="dsh-invest-asset-session-trading-position-quote">
+        <span className="dsh-invest-asset-session-trading-position-pct" data-dir={rightDir}>{formatPct(rightPct)}</span>
+        <span className="dsh-invest-asset-session-trading-position-price">{positionPriceOf(position, quote)}</span>
       </div>
     </div>
   );
@@ -621,14 +603,14 @@ function Positions({ t, view, quotes, palette, colorScheme, locale }: {
   const marksByKey = usePositionMarks(view.executorSessionId, positions);
   if (positions.length === 0) {
     return (
-      <div className="dsh-invest-session-trading-positions-empty" role="status">
+      <div className="dsh-invest-asset-session-trading-positions-empty" role="status">
         {t('sessionPanel.trading.positionsEmpty')}
       </div>
     );
   }
   return (
-    <div className="dsh-invest-session-trading-positions" data-testid="session-trading-positions">
-      <div className="dsh-invest-session-trading-positions-head">
+    <div className="dsh-invest-asset-session-trading-positions" data-testid="session-trading-positions">
+      <div className="dsh-invest-asset-session-trading-positions-head">
         <span>{t('trading.positions')}</span>
         <span>{positions.length}</span>
       </div>
@@ -654,14 +636,14 @@ function Positions({ t, view, quotes, palette, colorScheme, locale }: {
 function LoadingRows({ label }: { readonly label: string }): ReactElement {
   return (
     <>
-      <span role="status" className="dsh-invest-session-trading-sr">{label}</span>
+      <span role="status" className="dsh-invest-asset-session-trading-sr">{label}</span>
       <div aria-hidden="true">
         {[0, 1].map((index) => (
-          <div key={index} className="dsh-invest-session-trading-skeleton-row">
-            <span className="dsh-invest-session-trading-skeleton-icon" />
-            <span className="dsh-invest-session-trading-skeleton-lines">
-              <span className="dsh-invest-session-trading-skeleton-line" />
-              <span className="dsh-invest-session-trading-skeleton-line is-short" />
+          <div key={index} className="dsh-invest-asset-session-trading-skeleton-row">
+            <span className="dsh-invest-asset-session-trading-skeleton-icon" />
+            <span className="dsh-invest-asset-session-trading-skeleton-lines">
+              <span className="dsh-invest-asset-session-trading-skeleton-line" />
+              <span className="dsh-invest-asset-session-trading-skeleton-line is-short" />
             </span>
           </div>
         ))}
@@ -676,9 +658,9 @@ function RetryNotice({ message, retryLabel, onRetry }: {
   readonly onRetry: () => void;
 }): ReactElement {
   return (
-    <div className="dsh-invest-session-trading-notice" role="status">
+    <div className="dsh-invest-asset-session-trading-notice" role="status">
       <span>{message}</span>
-      <button type="button" className="dsh-invest-session-trading-retry" onClick={onRetry}>
+      <button type="button" className="dsh-invest-asset-session-trading-retry" onClick={onRetry}>
         {retryLabel}
       </button>
     </div>
@@ -691,7 +673,7 @@ function RetryNotice({ message, retryLabel, onRetry }: {
  * @returns 区内容；会话 id 未就绪时返回 null。
  */
 export function SessionTradingSection(props: SessionTradingSectionProps): ReactElement | null {
-  const kit = useInvestKit(props.localeSource, NAMESPACE);
+  const kit = useAssetKit(props.localeSource);
   const t = kit.t;
   const sessionId = sessionIdOfSlot(props);
   const workspace = useSessionWorkspaceOfSlot(props.useSessions, sessionId);
@@ -786,7 +768,7 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
     openWorkbench();
   };
   return (
-    <div className="dsh-invest-session-trading" data-testid="session-trading-panel">
+    <div className="dsh-invest-asset-session-trading" data-testid="session-trading-panel">
       {list.status === 'loading' && rows.length === 0 && selectedId === undefined
         ? <LoadingRows label={t('sessionPanel.trading.loading')} />
         : null}
@@ -818,7 +800,7 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
         ? <LoadingRows label={t('sessionPanel.trading.viewLoading')} />
         : null}
       {showingLive && selectedView.status === 'error'
-        ? <div className="dsh-invest-session-trading-empty" role="status">{t('sessionPanel.trading.liveEmpty')}</div>
+        ? <div className="dsh-invest-asset-session-trading-empty" role="status">{t('sessionPanel.trading.liveEmpty')}</div>
         : null}
       {!showingLive && selectedView.status === 'error'
         ? <RetryNotice message={t('sessionPanel.trading.viewError')} retryLabel={t('sessionPanel.trading.retry')} onRetry={selectedView.retry} />
@@ -826,7 +808,7 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
       {selectedViewReady && selectedView.view !== undefined
         ? (
           <>
-            <div className="dsh-invest-session-trading-positions">
+            <div className="dsh-invest-asset-session-trading-positions">
               <SessionEquityHover
                 sessionId={selectedSessionId}
                 equity={amountOf(selectedView.view.portfolio.equity)}
@@ -852,7 +834,7 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
  * @returns 下拉按钮；会话 id 未就绪时返回 null。
  */
 function SessionTradingActions(props: SessionTradingActionsProps): ReactElement | null {
-  const kit = useInvestKit(props.localeSource, NAMESPACE);
+  const kit = useAssetKit(props.localeSource);
   const t = kit.t;
   const sessionId = sessionIdOfSlot(props);
   const subscribe = useCallback((listener: () => void) => subscribeTradingProjection(listener), []);
@@ -868,7 +850,7 @@ function SessionTradingActions(props: SessionTradingActionsProps): ReactElement 
   const items = choices.map((choice) => ({ id: choice.id, label: choice.label }));
   return (
     <Menu
-      className="dsh-invest-session-trading-picker-root"
+      className="dsh-invest-asset-session-trading-picker-root"
       open={open}
       selectedId={selectedId}
       align="end"
@@ -884,7 +866,7 @@ function SessionTradingActions(props: SessionTradingActionsProps): ReactElement 
         <button
           ref={anchorRef}
           type="button"
-          className="dsh-invest-session-trading-picker"
+          className="dsh-invest-asset-session-trading-picker"
           data-testid="session-trading-picker"
           aria-label={t('sessionPanel.trading.pick')}
           aria-haspopup="menu"
@@ -892,7 +874,7 @@ function SessionTradingActions(props: SessionTradingActionsProps): ReactElement 
           title={label}
           onClick={() => { setOpen((value) => !value); }}
         >
-          <span className="dsh-invest-session-trading-picker-label">{label}</span>
+          <span className="dsh-invest-asset-session-trading-picker-label">{label}</span>
           <ChevronDown size={10} aria-hidden="true" />
         </button>
       )}

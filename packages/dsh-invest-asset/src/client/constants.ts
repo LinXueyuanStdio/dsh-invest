@@ -25,3 +25,10 @@ export const EXECUTOR_SESSION_PAGE = 'executor-session';
 
 /** 实盘执行会话的固定 id；与核心 `shared/session.ts` 的常量同值。 */
 export const LIVE_EXECUTOR_SESSION_ID = 'live';
+
+/** 宿主会话面板的自定义分区席位。 */
+export const SESSION_PANEL_SECTION_SLOT = 'conversation.session.panel.section';
+
+/** 交易区在会话面板里的注册 id 与顺序。 */
+export const SESSION_TRADING_SECTION_ID = 'dsh-invest.trading';
+export const SESSION_TRADING_SECTION_ORDER = 140;

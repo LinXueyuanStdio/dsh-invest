@@ -111,3 +111,20 @@ export function investOf(value: unknown): InvestWorkbenchServiceLike | undefined
   }
   return value as InvestWorkbenchServiceLike;
 }
+
+/** 席位账本里是否已有同一 id 的注册（跨两次挂载的重复注册守卫）。 */
+export function entrySeated(slots: SlotsLike, name: string, id: string): boolean {
+  try {
+    const entries = slots.entries?.(name);
+    if (!Array.isArray(entries)) return false;
+    for (const entry of entries) {
+      const options = entry !== null && typeof entry === 'object' ? (entry as { options?: unknown }).options : undefined;
+      if (options === null || typeof options !== 'object') continue;
+      const spec = options as { id?: unknown; key?: unknown };
+      if (spec.id === id || spec.key === id) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}

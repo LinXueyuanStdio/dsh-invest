@@ -46,7 +46,6 @@ import { ChartQuickSwitch } from './components/chart-quick-switch.tsx';
 import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { SessionBindingChip, type SessionBindingChipProps } from './components/session-binding-chip.tsx';
-import { SessionTradingSection, type SessionTradingSectionProps } from './components/session-trading-section.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { installDiagnostics, observeLongTasks } from './diagnostics.ts';
 import { installTracePropagation } from './trace-context.ts';
@@ -203,9 +202,6 @@ const SESSION_BINDING_ORDER = -20;
  * 宿主 `ui-session-panel` 声明 `conversation.session.panel.section` 列表席；
  * 老宿主没有这个席位时 `slots.inject` 只是等不到回调，不影响其余界面。
  */
-const SESSION_PANEL_SECTION_SLOT = 'conversation.session.panel.section';
-const SESSION_TRADING_SECTION_ID = 'dsh-invest.trading';
-const SESSION_TRADING_SECTION_ORDER = 140;
 
 /**
  * 左侧栏全局面板的两个席位。
@@ -813,27 +809,6 @@ export function apply(ctx: ClientCtx): void {
     ));
   }, 'dsh-invest: session binding');
 
-  /*
-   * 会话面板的「交易」区：当前 agent 会话绑定的执行会话、最新一条的权益/浮盈/持仓/
-   * 待审批，以及进交易工作台的入口。席位由宿主 `ui-session-panel` 声明，老宿主上
-   * `slots.inject` 等不到回调，只少这一块。
-   */
-  ctx.effect(() => {
-    if (entrySeated(ctx, SESSION_PANEL_SECTION_SLOT, SESSION_TRADING_SECTION_ID)) return undefined;
-    return slots.inject(SESSION_PANEL_SECTION_SLOT, () => slots.register(
-      {
-        name: SESSION_PANEL_SECTION_SLOT,
-        id: SESSION_TRADING_SECTION_ID,
-        order: SESSION_TRADING_SECTION_ORDER,
-        label: () => translateWith(localeSource, NAMESPACE, 'sessionPanel.trading.title'),
-      },
-      (props: Record<string, unknown>) => createElement(SessionTradingSection, {
-        ...(props as unknown as SessionTradingSectionProps),
-        data,
-        localeSource,
-      }),
-    ));
-  }, 'dsh-invest: session trading');
 
   // 动作注册依赖 shell（actions 注册表），必须放在 mountShell 之后；effect 回调
   // 在 apply 期间就会执行，提前引用会是 TDZ 错误。
@@ -1369,8 +1344,40 @@ export { observePanelVisibility, type PanelVisibility } from './panel-visibility
  * 会话面板 hover 的轻量 K 线：自选插件只负责卡片与位置，图与数据由核心这里给。
  * 预取在鼠标停留时先拉历史与 Vela；卡片挂载时复用同一条 promise。
  */
-export { QuoteHoverCard } from './components/quote-hover-card.tsx';
-export type { QuoteHoverCardFact, QuoteHoverCardProps } from './components/quote-hover-card.tsx';
+export { openExecutorSession } from './components/session-binding-chip.tsx';
+export { openTradingWorkbench } from './session-navigation.ts';
+export { currentInvestService } from './invest/current.ts';
+export {
+  useExecutorSessionList,
+  useExecutorSessionView,
+  type ExecutorSessionListOptions,
+  type ExecutorSessionListReader,
+  type ExecutorSessionListResult,
+  type ExecutorSessionViewReader,
+  type ExecutorSessionViewSubscriber,
+} from './executor-session-live.ts';
+export {
+  boundExecutorSessionOf,
+  boundExecutorSessionsOf,
+  executorSessionRowsOf,
+} from './executor-session-binding.ts';
+export {
+  equitySeriesOf,
+  equityStartOf,
+  readExecutorSessionEquity,
+  type ExecutorEquityPointView,
+} from './executor-session-api.ts';
+export {
+  sessionIdOfSlot,
+  useSessionWorkspaceOfSlot,
+  type SessionSlotProps,
+} from './slot-session.ts';
+export {
+  currentColorScheme,
+  subscribeColorScheme,
+  upDownColorsOf,
+  type UpDownColors,
+} from './color-scheme.ts';
 export { QuoteHoverChart } from './components/quote-hover-chart.tsx';
 export type {
   QuoteHoverChartLabels,

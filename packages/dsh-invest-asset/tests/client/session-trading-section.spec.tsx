@@ -5,14 +5,13 @@
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ExecutorSessionSummaryView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
-import { LIVE_EXECUTOR_SESSION_ID } from '../../src/shared/session.ts';
-import { instrumentRefKey } from '../../src/shared/invest/identity.ts';
-import type { InvestQuotesApi } from '../../src/client/quotes-api.ts';
-import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
-import { createLocaleSource } from '../../src/client/locale-source.ts';
+import { LIVE_EXECUTOR_SESSION_ID } from '../../src/client/constants.ts';
+import { instrumentRefKey } from 'dsh-invest/identity';
+import type { InvestQuotesApi } from 'dsh-invest/client/service';
+import type { WatchlistQuote } from 'dsh-invest/client/service';
+import { createLocaleSource, fallbackTranslate } from '../../src/client/i18n.ts';
 import { PositionHoverContent, SessionTradingSection } from '../../src/client/components/session-trading-section.tsx';
-import { translatorFor } from '../../src/client/i18n.ts';
-import type { SessionsSelectorLike } from '../../src/client/types.ts';
+import type { SessionsSelectorLike } from 'dsh-invest/client/service';
 import { flush, mount } from './helpers/kit.ts';
 
 function row(
@@ -206,7 +205,7 @@ describe('SessionTradingSection', () => {
     });
     const mounted = mount(
       <PositionHoverContent
-        t={translatorFor('en')}
+        t={fallbackTranslate}
         position={position}
         quote={undefined}
         marks={[{ at: 1_000, mark: 120, avg: 115.41, qty: 0.35, volume: 0.2 }, { at: 2_000, mark: 125.61, avg: 115.41, qty: 0.35, volume: 0.15 }]}
@@ -423,7 +422,7 @@ describe('SessionTradingSection', () => {
     );
     await flush(async () => { await Promise.resolve(); });
     expect(mounted.text()).toContain('Could not load executor sessions');
-    const retry = mounted.query('.dsh-invest-session-trading-retry') as HTMLButtonElement;
+    const retry = mounted.query('.dsh-invest-asset-session-trading-retry') as HTMLButtonElement;
     await flush(() => { retry.click(); });
     await flush(async () => { await Promise.resolve(); });
     await flush(async () => { await Promise.resolve(); });
@@ -451,7 +450,7 @@ describe('SessionTradingSection', () => {
     await flush(async () => { await Promise.resolve(); });
     expect(mounted.text()).toContain('Could not load trading data');
     expect(mounted.query('[data-testid="session-trading-row"]')).not.toBeNull();
-    const retry = mounted.query('.dsh-invest-session-trading-retry') as HTMLButtonElement;
+    const retry = mounted.query('.dsh-invest-asset-session-trading-retry') as HTMLButtonElement;
     await flush(() => { retry.click(); });
     await flush(async () => { await Promise.resolve(); });
     await flush(async () => { await Promise.resolve(); });

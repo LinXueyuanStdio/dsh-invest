@@ -4,9 +4,9 @@
  */
 
 import type { ReactElement } from 'react';
-import { formatMoney } from '../trading-format.ts';
+import { formatMoney } from '../format.ts';
 import type { Translate } from '../i18n.ts';
-import { ValueHoverChart } from './value-hover-chart.tsx';
+import { ValueHoverChart } from 'dsh-invest-ui-primitives';
 
 export interface PositionReturnPoint {
   readonly at: number;

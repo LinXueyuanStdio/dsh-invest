@@ -268,7 +268,7 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     await expect(hoverChart.locator('[data-testid="quote-hover-volume"] rect').first()).toBeVisible();
     const headerPrice = await hoverCard.getByTestId('watchlist-panel-hover-price').textContent();
     const factValue = async (key: string): Promise<string> => (
-      await hoverCard.locator(`[data-fact="${key}"] .dsh-invest-quote-hover-fact-value`).textContent() ?? ''
+      await hoverCard.locator(`[data-fact="${key}"] .dsh-invest-ui-quote-hover-fact-value`).textContent() ?? ''
     );
     const numbersOf = (text: string): number[] => text.match(/-?\d+(?:,\d+)*\.?\d*/g)?.map((one) => Number(one.replace(/,/g, ''))) ?? [];
     const header = numbersOf(headerPrice ?? '')[0];
@@ -341,8 +341,8 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     await expect(positionRow.getByTestId('session-trading-position-spark')).toBeVisible({ timeout: 45_000 });
     const equityRow = page.locator('[data-session-panel-section="dsh-invest.trading"]')
       .getByTestId('session-trading-metrics');
-    const equityName = await equityRow.locator('.dsh-invest-session-trading-position-name').boundingBox();
-    const positionName = await positionRow.locator('.dsh-invest-session-trading-position-name').boundingBox();
+    const equityName = await equityRow.locator('.dsh-invest-asset-session-trading-position-name').boundingBox();
+    const positionName = await positionRow.locator('.dsh-invest-asset-session-trading-position-name').boundingBox();
     expect(Math.abs((equityName?.x ?? 0) - (positionName?.x ?? 0))).toBeLessThan(1);
     await positionRow.hover();
     const positionHover = page.getByTestId('session-trading-position-hover');

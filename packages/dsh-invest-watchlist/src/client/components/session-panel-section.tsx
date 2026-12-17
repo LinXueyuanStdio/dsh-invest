@@ -23,12 +23,8 @@ import {
 import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { HoverCard, HoverCardGroup } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentRefKey } from 'dsh-invest/identity';
-import {
-  preloadQuoteHoverChart,
-  QuoteHoverCard,
-  QuoteHoverChart,
-  type QuoteChartTarget,
-} from 'dsh-invest/client';
+import { preloadQuoteHoverChart, QuoteHoverChart, type QuoteChartTarget } from 'dsh-invest/client';
+import { QuoteHoverCard } from 'dsh-invest-ui-primitives';
 import type {
   InvestWorkbenchServiceLike,
   WatchlistChartTarget,
