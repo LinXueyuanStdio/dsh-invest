@@ -1,0 +1,2067 @@
+# dsh-invest 文档
+
+> dsh-invest 的安装、使用、扩展与参考文档。
+
+# 快速开始
+Source: https://docs.dsh-invest.com/
+
+![投资首页](/blume-assets/content/content/_screenshots/01-quickstart.png)
+
+装好 workbench 后，投资 tab 的默认落点是首页。
+
+## 安装
+
+在能访问 DSH profile 的终端里执行：
+
+```bash
+dsh plugin --profile web add dsh-invest-workbench
+```
+
+`dsh-invest-workbench` 是组合包，会把内核、首页、行情、自选、资产、Pine 指标引擎和内置数据源一起装上。只想装一部分时，改成安装核心包 `dsh-invest` 加需要的 `dsh-invest-provider-*`。
+
+桌面端不能用命令行改 `desktop` profile。打开应用内的 **插件** 页 → **添加插件**，填 `dsh-invest-workbench` 或包目录的绝对路径，安装后点 **立即启用**。
+
+## 重启并打开
+
+host 半是 Node 模块，装完必须重启 DSH，再刷新页面。
+
+右侧栏出现 `投资` tab。默认还会在左侧栏注册一个常驻入口；不想要时在设置里关掉 `pinToSidebar`。左侧栏被用户取消固定后，核心不会强行加回来。
+
+首次打开会落在首页。第一次使用会先问一小份问卷（市场、目标、经验、周期、风险），画像只在本机；之后 agent 按画像配自选、图表和首页。
+
+## 看到第一张图
+
+点导航里的 `图表`。新工作区没有图表文档时，图表页按 `BINANCE:BTCUSDT` 打开；没有安装 Binance provider 时，会换成当前已启用的一个源。
+
+用图表顶部的标的搜索换成自己的标的，写法是 `VENUE:TICKER`：
+
+```text
+BINANCE:BTCUSDT
+TENCENT:600519
+TENCENT:510300
+```
+
+图能画出来就说明这条链是通的。读不到时画面中间会显示 `暂时没有数据` 或 `找不到 {symbol}`，重试与可换的源都在卡片里。
+
+## 确认装上了什么
+
+```bash
+dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'
+```
+
+输出里应看到 `dsh-invest` 与各 provider 的行。只有 `dsh-invest` 一行说明组合包没装全，或者组件被单独关掉了；回到插件页 workbench 的「包含的组件」逐个打开。
+
+## 下一步
+
+1. 认识首页、行情、资产、策略与「我的」：[工作台](/workspace)
+2. 配行情源与凭据：[数据源](/data-sources)
+3. 看指标、画线与回放：[图表](/charts)
+4. 管理分组与动态选股：[自选](/watchlist)
+5. 建策略、跑 paper 会话并下单：[交易](/trading)
+6. 让价格和公告叫醒你：[自动化](/automation)
+
+遇到问题先看 [常见问题](/faq)。
+
+---
+
+# 数据源
+Source: https://docs.dsh-invest.com/data-sources
+
+![图表页右上角设置 → 提供商配置：选择 provider 并填写 API Key。](/blume-assets/content/content/_screenshots/02-data-sources.png)
+
+图表页右上角设置 → 提供商配置：选择 provider 并填写 API Key。
+
+## 先分清两类源
+
+| 类型 | 怎么来 | 要不要配 |
+| --- | --- | --- |
+| 插件源 | 装了 `dsh-invest-provider-*` 就自动可用 | 公开源不用配；要 Key 的在「提供商配置」里填 |
+| Key 派生的源 | 从交易所连接自动生成 | 去「交易账户」连交易所（图表页右上角设置 → 交易账户） |
+
+插件源装了就注册，没有单独的开关。关掉一个源的正确做法是在插件页关掉对应 provider 组件，或卸载它。
+
+## 配凭据
+
+打开 `图表页右上角设置 → 提供商配置`。只列已配置的 provider，未配置的用选择器搜。
+
+- 值写入 DSH 官方凭据域（默认 `~/.dsh/.credentials.yaml`，权限 `0600`），接口永远不返回它。
+- 读取顺序是：工作区 `.env` → 启动环境变量 → 全局凭据域。保存永远只写全局凭据域。
+- 界面上只看得到「已配置 / 未配置」和掩码；看不到明文。
+
+需要 Key 的源：
+
+| 源 | 申请入口 | 备注 |
+| --- | --- | --- |
+| 理杏仁 | [申请 API KEY](https://www.lixinger.com/open/api/token) | 指数与个股估值、财务、公告等 15 张数据表 |
+| TuShare | [申请 API KEY](https://tushare.pro/user/token) | 行情与财务数据表，需 2000 积分 |
+| 长桥 | [申请 API KEY](https://open.longbridge.com/) | 港股与美股行情、盘口、账户与交易 |
+| Infoway | [申请 API KEY](https://docs.infoway.io/getting-started/api-key-application) | 九个市场的行情、盘口与模拟盘 |
+| FMP | [申请 API KEY](https://site.financialmodelingprep.com/developer/docs) | 美股日线、目录、简况、资讯、ETF 持仓、指数成分与涨跌榜 |
+| Finnhub | [申请 API KEY](https://finnhub.io/register) | 美股、外汇与加密行情，107 张数据表，免费档不含 K 线 |
+| Polygon | [申请 API KEY](https://polygon.io/dashboard/api-keys) | 分钟～日线，免费档 5 次/分、2 年历史 |
+| Twelve Data | [申请 API KEY](https://twelvedata.com/account/api-keys) | 分钟～日线，免费档 8 次/分 |
+| Alpaca | [申请 API KEY](https://app.alpaca.markets/signup) | 分钟～日线，免费档走 IEX、最近 15 分钟受限 |
+| Tiingo | [申请 API KEY](https://www.tiingo.com/account/api/token) | 分钟～日线，免费档 500 标的/月 |
+| [KlineShare](https://klineshare.cn) | 申请 API KEY | A 股与 ETF 的目录、K 线、报价与个股 Tick |
+| [TickDB](https://tickdb.ai) | 申请 API KEY | A 股目录、K 线、报价与 Tick |
+| J-Quants | [申请 API KEY](https://jpx.gitbook.io/j-quants-ja) | 日股日线；JPX 名录免 Key |
+| data.go.kr | [申请服务密钥](https://www.data.go.kr) | 韩股日线；KRX 名录免 Key |
+
+其余公开源不需要 Key：腾讯财经、东方财富、同花顺、Yahoo Finance、上交所、深交所、中证 / 国证、Cboe、商品期货交易所、宏观、资讯与加密数据等。Futu 不需要 Key，但要求本机 FutuOpenD 在跑。CCXT 接入的 104 家交易所公开行情同样不需要 Key，只有账户与交易才需要交易所签发的 Key。
+
+完整清单与每个源的覆盖范围见 [Venue 清单](/venues)；上游条款见 [数据源与合规](/compliance)。
+
+## 配代理
+
+`图表页右上角设置 → 代理` 只作用于宿主侧出站请求：行情、交易所探针与下单、出口 IP 探测、更新检查都走它。浏览器自身流量不受影响。
+
+只支持 `http://` 代理；SOCKS 会回退直连并告警。点「测试代理」会真的走一遍 CONNECT → TLS → HTTP，端口开着不等于代理可用。
+
+## 读不到数据时
+
+按这个顺序排查：
+
+1. **标的写法**：必须是 `VENUE:TICKER`，例如 `BINANCE:BTCUSDT`、`TENCENT:600519`。裸 ticker 只在市场唯一时才能解析。
+2. **源有没有注册**：`图表页右上角设置 → 提供商配置` 里能看到它；插件页里对应组件是开着的。
+3. **凭据**：需要 Key 的源显示「未配置」就先填；填过仍失败时确认工作区 `.env` 里没有一条过期值覆盖它。
+4. **代理**：关掉全局代理再试一次。
+5. **上游**：`/dsh-invest/health` 与图表卡片会给出最近一次失败；限流会过一会儿恢复，`not-covered` 表示这个源确实没有这个标的。
+
+图表状态的四种结论：
+
+| 状态 | 含义 | 下一步 |
+| --- | --- | --- |
+| `就绪` | 最近一次读取成功 | 无 |
+| `加载中` | 请求还没回来 | 等；重复失败看卡片详情 |
+| `暂时没有数据` | 上游、代理或闭市导致这一段窗口为空 | 页面会自己退避重试；持续失败再换源 |
+| `找不到 {symbol}` | venue 或 ticker 不认识 | 换写法，或换一个已安装的源 |
+
+## 数据落在哪
+
+工作区里的投资数据都在 `<workspace>/.dsh/invest/`：设置、策略、图表、自选、回测结果与客户端诊断 `client.log`。
+
+跨工作区共用的在 `~/.dsh/invest/`：全机设置、账户、全局自选、行情湖 `lake/`、派生缓存 `cache/` 与诊断日志 `logs/`。行情湖只有全机一份，不随工作区切换。
+
+备份和迁移就是拷这两个目录；交易所密钥在 DSH 官方凭据域，不在工作区里。
+
+---
+
+# 工作台
+Source: https://docs.dsh-invest.com/workspace
+
+![投资首页](/blume-assets/content/content/_screenshots/23-workspace.png)
+
+首页：发现卡片、热榜与搜索都在这一屏。
+
+## 一个 tab，几个页面
+
+投资 tab 的一级导航是首页、图表、行情、自选、资产、策略、我的。它们共用同一份工作区数据，也共用同一个标的详情。
+
+- 右侧栏的 `投资` tab 与左侧栏的全局面板是同一套工作台，两个入口。
+- 长按导航栏可以调整顺序与显隐，至少保留一页；偏好存在浏览器本地。
+- 图表、自选、交易各有专页：[图表](/charts)、[自选](/watchlist)、[交易](/trading)。
+
+## 首页
+
+打开先看今天：`今天炒什么`、热门股票、热门板块、涨停聚焦都是卡片，由数据源声明，首页只负责摆、订阅和打开详情。卡片可以拉宽，也可以关掉，布局留在本机。
+
+热榜按市场切：A 股、板块、ETF、可转债、期货、港股、美股、指数、加密、黄金商品。每一类下再按人气、涨幅、主力净流入这些镜头切。
+
+引导页给的是可以直接粘进对话框的提示词，点一下就在创造模式里开个任务，让 DSH 给工作台加页面。
+
+## 行情
+
+全球、A 股、港股、美股、加密、ETF、期货、黄金、可转债各有主页，分类条吸顶，左右滑动也能换。
+
+A 股分大盘、板块、个股：大盘看指数分时、市场脉搏、涨跌分布与大小盘，板块看热力，个股看涨停池与龙虎榜。指数、个股与 ETF 点开是同一个详情。
+
+每个分类都能自己排：模块开关、上下顺序、恢复默认。隐藏的模块不再拉行情。
+
+## 资产
+
+资产页把账本摊开：按账户看真实权益，按策略看毛敞口。顶部是权益与多空构成，中间是组合账目，下面是可按敞口或盈亏排序的持仓表。缺的字段显示 `—`，不拿 0 顶替。
+
+## 策略
+
+策略是能带走的文件：说明、信号脚本、参数都在里面。策略页把文件、执行会话与「关于」放在一起，硬性上限写在「关于」里。建策略、跑会话与下单见 [交易](/trading)。
+
+## 我的
+
+设置、Token Plan、事件提醒、价格预警、自动化任务与诊断都收在「我的」。更新通道与数据路径也在这里。首次打开的问卷在首页，可以重新打开。
+
+## 标的详情
+
+行情里点开的指数、自选里的一行、资产里的持仓，落到同一个详情：价格、关键指标、K 线、分时、盘口、资讯、公告、简况，有哪个画哪个。
+
+## 下一步
+
+- 配数据源与凭据：[数据源](/data-sources)
+- 看指标、画线与叠加：[图表](/charts)
+- 让价格和公告叫醒你：[自动化](/automation)
+
+---
+
+# 图表
+Source: https://docs.dsh-invest.com/charts
+
+![图表页：K 线、周期、均线/BB/MACD/RSI 与回放条。](/blume-assets/content/content/_screenshots/03-charts.png)
+
+图表页：K 线、周期、均线/BB/MACD/RSI 与回放条。
+
+![图表页，1024px](/blume-assets/content/content/_screenshots/03-charts--medium.png)
+
+1024px
+
+![图表页，390px](/blume-assets/content/content/_screenshots/03-charts--narrow.png)
+
+390px
+
+同一页在中等宽度（1024px）与窄屏（390px）下的排布：周期条换行，指标与底部周期各收成一行。
+
+## 打开与换标的
+
+`投资 → 图表` 打开当前工作区的图。顶部标的搜索接受 `VENUE:TICKER`：
+
+```text
+BINANCE:BTCUSDT
+TENCENT:600519
+TENCENT:510300
+```
+
+同一张图可以随时换标的与周期；换完会写回 `chart.json`，刷新后仍是这个状态。
+
+## 周期
+
+图表按 Vela 的周期写法；例如（不是固定清单）：
+
+| 周期 | 含义 |
+| --- | --- |
+| `1s` / `10s` | 秒 |
+| `1` / `5` / `15` / `30` / `60` | 分钟 |
+| `240` | 4 小时 |
+| `D` / `W` / `M` | 日 / 周 / 月 |
+| `3t` | tick |
+
+provider 只声明它真能拿到的周期，菜单里出现哪些档位由它决定；没有某一档说明这个源没有，不是加载失败。
+
+## 指标
+
+- 内置指标走 Vela 的指标选择器。
+- Pine 脚本指标：让 agent 用 `chart.apply_script` 挂到当前图，或先用 `chart.run_script` 只跑一次拿投影、不落盘。
+- 指标随图保存，存在 `chart.json` 的 `studies` 里；备份图就是备份指标。
+
+挂指标时如果数据还没到，动作会返回 `data-unavailable`。这不是脚本错误，等行情到了再跑。
+
+## 画线
+
+趋势线、水平线、矩形、斐波那契、文字标注都在画图工具里。画完立即写入 `chart.json` 的 `drawings`，不需要手动保存。
+
+读不到文档时画线暂不保存，顶栏会提示；先刷新或修好文件，再继续画。
+
+## 叠加
+
+可以把别的 K 线叠到当前图上，最多 4 条。每条有自己的价格轴与色相，面板给相关、相对收益与覆盖比例。
+
+叠加的是标的，不是指标：同一 ticker 的现货与永续是两个身份，不会被并成一条。
+
+## 信号与交易
+
+Pine 脚本里的 `BUY` / `SELL` 标注会直接画在 K 线上。图下方的交易面板可以展开下单；预测市场按原始价格画：固定 1 美元结算的合约里价格就是概率，42 这类资金池分成合约里不是。图例与侧栏给每个 outcome 的价格与结算规则。
+
+## 回放
+
+图下方的回放条从当前历史最早的一根 bar 开始：
+
+- `下一步` 走一根，`播放` / `暂停` 按设置里的速度自动走，`停止` 退出回放。
+- 回放速度、开始后是否自动播放、是否显示水印在 `图表页右上角设置 → 回放`。
+- 回放只读历史，不产生交易信号。
+
+## 多图
+
+一份 `chart.json` 一张图。想同时看多个标的就多开几张，标签页里切换；关掉标签不会删文件，误删可以从回收站捞回来。
+
+文件在：
+
+```text
+<workspace>/.dsh/invest/charts/
+  index.json          # 开着哪些 tab、当前是哪张
+  <slug>/chart.json   # 图文档；旁边是 chart.json.bak
+```
+
+把别人的 `chart.json` 放进对应目录再刷新，就能导入一张图。目录名就是 slug，不要手改正在使用的图。
+
+## 状态
+
+| 状态 | 含义 |
+| --- | --- |
+| `就绪` | 最近一次读取成功 |
+| `加载中` | 请求还没回来 |
+| `暂时没有数据` | 上游、代理或凭据失败；卡片有重试，页面也会自己退避重试 |
+| `这个源没有该周期` | 源不支持当前周期；已切到最近一档，切不过去时卡片给出重试 |
+| `无法解析标的` | venue/ticker 不认识，或对应 provider 没装 |
+| `实时不可用` | 历史还在，但推送断了；恢复后显示 `已恢复实时` |
+
+卡片一直停在 `暂时没有数据` 时再按 [数据源](/data-sources) 的顺序排查，不要反复刷新页面。
+
+---
+
+# 自选
+Source: https://docs.dsh-invest.com/watchlist
+
+![自选：分组、实时价、涨跌幅与右侧详情。](/blume-assets/content/content/_screenshots/04-watchlist.png)
+
+自选：分组、实时价、涨跌幅与右侧详情。
+
+![自选页，1024px](/blume-assets/content/content/_screenshots/04-watchlist--medium.png)
+
+1024px
+
+![自选页，390px](/blume-assets/content/content/_screenshots/04-watchlist--narrow.png)
+
+390px
+
+同一页在中等宽度（1024px）与窄屏（390px）下的排布：窄屏仍然保留走势列，分类 tab 与工具栏各收成一行。
+
+## 两张入口，一份数据
+
+自选有两个入口：右侧栏的 `自选` tab，和工作台里的 `自选` 窗口。它们读同一份文档，改一处两处都变。
+
+- 工作区自选：`<workspace>/.dsh/invest/watchlist.json`
+- 全局自选：`~/.dsh/invest/watchlist.json`
+
+工作区那份跟着项目走；全局那份跨项目共享。文档只存用户意图（标的、分组、顺序、备注），不存价格；行情每次现取。
+
+## 加标的
+
+点「添加标的」打开搜索。列表是分页的，一次取一批，滚到底继续加载。
+
+- 资产类别 tab 会把查询下推到宿主，只在该类别的源里搜。
+- 预热期间新目录会自己出现，不用关掉重开。
+- 一只票可以在多个组里；同一组内同一 `instrumentId` 只能出现一次。
+- 港股与 A 股的不同代码写法会先规范化再聚合，不重复占行。
+
+## 分组
+
+分组就是自选文档里的 `groups`。可以新建、改名、删除；把标的拖到另一个组是改 membership 的 `groupId`，不会复制一份。
+
+普通分组手动维护。动态分组用一句话描述条件，例如「24 小时成交额前 20、涨幅超过 2%」：模型把它翻成一条只读查询，宿主校验后对标的目录执行，结果落成普通分组。问句、查询与刷新方式都随分组保存。
+
+刷新有两种：
+
+- `sql`：只重跑已经保存的查询。进入这个分组时自动刷新一次。
+- `prompt`：每次刷新都按问句重新生成查询。只有你点刷新时才发生，进入分组不会自动跑。
+
+查询过期或执行失败时会回退到模型重写一次。一次最多落 60 条，超出部分在提示里说明。
+
+分组可以分享成 Markdown 或图片；分组名、颜色和描述在管理页里改。
+
+## AI 列
+
+分组可以挂 AI 列，让模型逐行给判断。每列一到两个指标，可以按每只票跑，也可以整组跑；结果可以是数值或短文本，支持涨跌配色与联网。
+
+- 刷新整列或只刷新一行都行。
+- 列上有运行状态、调用次数、token 用量与数据不全的原因。
+- 值缓存在本地；定义改了，旧值会标记为可能过期。
+- AI 列只读行上已有的行情与目录字段，不编造数据。
+
+## 持仓页签
+
+分组栏的第二个固定项是「持仓」。它按组合分段，行只借自选表自己的列；价格与涨跌仍走自选行情。资产插件缺席时这一页不画，自选本身不受影响。
+
+## 排序与列
+
+表头点一下排序，再点一下反向。列可以显隐、拖宽、左右移动；列顺序与宽度写回文档。走势列在窄到手机宽度时仍保留。
+
+行情只取**当前可见行**，大表不会一打开就发满屏请求。
+
+## 刷新
+
+正常情况下文档走推送：服务内写入与文件的外部改动都会推整份文档，客户端收到后只重读一次。连接断开才退回轮询，间隔来自 `refreshSec`（默认 5 秒）。
+
+窗口最小化时完全退订；恢复时立刻刷一次，再重新接上。
+
+状态行按行情年龄说四件事：
+
+| 状态 | 含义 |
+| --- | --- |
+| 实时 | 行情是新的 |
+| 延迟 | 行情年龄 ≤ 30 分钟 |
+| 过期 | 超过 30 分钟 |
+| 无行情 | 这一行取不到，或源不支持 |
+
+文档本身的降级（用了 `.bak`、文件坏了）是另一条横幅，不会混进行情状态。
+
+## 文件纪律
+
+写入是 `tmp → fsync → rename`，替换前留 `.bak`，提交前重读做 revision CAS。主文件坏了不会覆盖，也不会静默建一份默认文档；修好或删掉后再试。
+
+上限：`items` 50,000、`groups` 1,000、文件 8 MB。迁移就是拷 `watchlist.json`（连同 `.bak` 更稳）。
+
+---
+
+# 交易
+Source: https://docs.dsh-invest.com/trading
+
+![策略页：策略、执行会话与下单入口。](/blume-assets/content/content/_screenshots/05-trading.png)
+
+策略页：策略、执行会话与下单入口。
+
+![策略页，1024px](/blume-assets/content/content/_screenshots/05-trading--medium.png)
+
+1024px
+
+![策略页，390px](/blume-assets/content/content/_screenshots/05-trading--narrow.png)
+
+390px
+
+同一页在中等宽度（1024px）与窄屏（390px）下的排布：窄屏把工具栏收成多行，策略行保留名称与执行会话入口。
+
+也可以让 agent 一次建好：新开一个会话说「帮我交易」，它会问清缺的配置，然后把账户、策略、执行会话和第一笔单建好。
+
+## 三种执行方式
+
+同一份策略、同一套动作，区别只在撮合与账本：
+
+| 方式 | 账本 | 要什么 |
+| --- | --- | --- |
+| 回测 | 历史数据 | 起始资金 |
+| paper | 实时行情 + 虚拟账本 | paper 执行器与起始资金 |
+| 实盘 | 真实交易所 | 在「交易账户」连交易所 Key（图表页右上角设置 → 交易账户） |
+
+paper 不需要账户：创建执行会话时选 paper 执行器与起始资金，宿主会生成这条会话专用的纸面账户。它不出现在账户页，也不继承别的会话的现金和持仓。
+
+## 添加交易账户
+
+账户从设置里建：图表页右上角的设置按钮 → `交易账户`。连接交易所时会顺手探测；成功后账户与由 Key 派生的行情源会一起出现在设置里。Key 由 provider 写进 DSH 官方凭据域，核心不保存交易所密钥。
+
+一个执行会话可以绑多个账户、多个执行器；页头的账户多选决定这一屏看谁。
+
+## 建策略
+
+`投资 → 策略` → 新建策略。策略包含：
+
+- 决策依据：人读的策略说明。
+- 信号脚本：Pine 或 JSON，`>0` 做多、`<0` 做空、`0` 平。
+- 风控规则：内置 `human-approval`（每笔单等人批）或 `full-access`（自动执行）。
+- 硬性上限：单笔、持仓、单日名义额、单日亏损与白名单。
+
+策略必须挂到一个会话上。挂载关系是操作权判据：没挂上就下单会被拒。
+
+## 跑执行会话
+
+在策略页新建执行会话，选执行器、起始资金和风控规则，然后启动。
+
+一条执行会话有六个页签：
+
+- `对话`：执行器、agent 和你共用一条时间线，密度分详细、平衡、精简。
+- `轨迹`：全部事件按动作、交易、风控、行情、通道、账本、会话与错误分面，可搜事件、标的与订单号。
+- `上下文`：这台机器能做什么、刚刚做了什么。
+- `交易详情`：权益、浮盈、持仓市值、待处理、权益曲线与账户账本。
+- `订单历史` / `成交历史`：这次会话的委托与成交。
+
+底部常驻下单、持仓与挂单。一个品种一张票：开平仓、限价或市价、全仓或逐仓、数量滑杆、止盈止损、GTC、只做 maker，旁边是盘口、资金费率与下单账户。
+
+会话可以停止、再启动；`熔断开关` 随时拉下总闸，拉下后所有新单被拒。价格触发器（穿越某个价、涨跌幅超过多少）会在到点时叫醒会话，页面关着也生效。
+
+## 审批、轨迹与对账
+
+- 风控是 `human-approval` 时，下单先停在待确认队列；批准或拒绝永远由人点。审批是一条合并气泡；有待审批时，底部下单区让位给审批卡。
+- 选 `full-access` 时，启动实盘会话要勾选一次确认；硬性上限始终生效。
+- 轨迹把执行器、行情、风控、账本和对账事件放在一条时间线上，每条有编号与耗时。
+- 实盘会遇到「可能已经到交易所，但结果不知道」。这类订单是 `unknown` 状态，不是失败；宿主会持续对账，启动时先把本地状态对齐交易所回报。
+- 页面上的 `transaction.csv` / `position.csv` 是按需导出的视图。
+
+## 下单
+
+图表下方的交易面板、执行会话底部的下单 dock，与 agent 的 `order.place` 走同一套执行器契约。
+
+界面字段随品种变化：股票有整手与价格限制，永续有全仓/逐仓、资金费率与强平价。不确定某个字段时，让 agent 先用 `executor.actions` 列出这个账户能用的 action 与参数，或看 [动作清单](/actions)。
+
+## 失败码
+
+| 码 | 含义 | 处理 |
+| --- | --- | --- |
+| `not-operator` | 这张单不属于当前会话 | 回原会话下单，或问用户要不要接管 |
+| `session-backtest` | 回测会话不交易 | 换 paper 或实盘会话 |
+| `approval-pending` | 还在等人批 | 等人；不要连环重提 |
+| `approval-rejected` | 人拒绝了 | 不要重试同一张单 |
+| `strategy-in-use` | 策略被另一个会话挂着 | 问用户要不要接管 |
+| `account-not-found` | 账户不存在或已删 | 重新选账户 |
+| `unknown-instrument` | 交易面没有这个 instrument | 用行情面的标的重新推导，或换源 |
+| `mode-unsupported` | 这个执行器不支持该模式 | 换执行器或市场 |
+| `not-implemented` | 这个部署没有该能力 | 不要重试 |
+| `venue-error` | 上游交易所失败 | 读消息里的 HTTP/业务码，限流则退避 |
+
+## 资金与密钥
+
+paper 的现金、持仓与总市值都跟着会话走；实盘的密钥在 DSH 官方凭据域，核心不保存交易所密钥。备份工作区不会带走密钥。
+
+交易事实只写执行会话自己的日志，不进诊断日志。
+
+---
+
+# 自动化
+Source: https://docs.dsh-invest.com/automation
+
+![我的](/blume-assets/content/content/_screenshots/24-automation.png)
+
+我的：事件提醒、价格预警与自动化任务的入口。
+
+## 四种自动化
+
+| 类型 | 入口 | 什么时候动 |
+| --- | --- | --- |
+| 价格触发器 | 执行会话 | 价格穿越某个价，或涨跌幅超过阈值 |
+| 事件提醒 | 我的 → 事件提醒 | 按周期检索公告、资讯、业绩预告与财经日历，由模型判定是否命中 |
+| 价格预警 | 我的 → 价格预警 | 已收盘 K 线的收盘价穿线 |
+| 定时任务 | 我的 → 自动化任务 | cron / rrule / once / every / daily / weekly |
+
+## 价格触发器
+
+在执行会话里添加，方向选高于或低于，条件选价格穿越或百分比变化。到点会话自己醒来干活，页面关着也生效。触发记录留在会话里。
+
+## 事件提醒
+
+先选标的与源，再写关键词和判定提示词。内置源有三类：
+
+- 标的公告与资讯：详情页已有的 `announcements` / `news`。
+- 巨潮公告：按标的检索沪深京公告。
+- 东财业绩预告与财经日历。
+
+每次运行按 `every` 的周期回看，模型只判「这批事件里有没有符合提示词的」。命中会写回你绑定的 agent 会话，不新建对话。
+
+可以暂停、恢复、立即运行一次。连续失败会退避，连续多次失败后任务被停用。
+
+## 价格预警
+
+规则只有一条：**已收盘 K 线的 close 穿线**。选标的、方向、价位与周期，命中后写进预警的 `hits` 和消息中心；绑了 agent 会话时也写回会话。
+
+暂停的预警不再计算；恢复后继续观察后续 K 线。
+
+## 定时任务
+
+任务默认全局，也可以绑定工作区。时间由核心调度：单实例、看门狗、错过窗口只补最近一次；处理器要幂等，并在收到中止信号时尽快退出。
+
+时间规则支持 `cron`、`rrule`、`once`、`every`、`daily`、`weekly`，写入前折成等价的 cron / rrule，原始输入保留。
+
+失败会按指数退避重试，连续多次失败后停用。
+
+## 和 agent 的关系
+
+事件提醒与价格预警都可以绑定 agent 会话。命中时直接写进那个会话，不新建对话，也不各自轮询。没有绑定会话时只记录命中，不打扰任何人。
+
+---
+
+# Venue 清单
+Source: https://docs.dsh-invest.com/venues
+
+{/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
+
+![提供商配置：已配置与全部 provider。](/blume-assets/content/content/_screenshots/18-venues.png)
+
+提供商配置：已配置与全部 provider。
+
+所有通过 `ctx.invest.provideVenue(s)` 注册的 venue，按 id 排序。`市场` 为空表示这是一个 detail-only 源（RSS / 资料），没有行情轴。
+
+| id | 名称 | 市场 | 提供包 |
+| --- | --- | --- | --- |
+| `alpaca` | Alpaca 美股 | stock | `dsh-invest-provider-alpaca` |
+| `binance` | Binance | spot、perp | `dsh-invest-provider-binance` |
+| `binance-testnet` | Binance 测试网 | spot | `dsh-invest-provider-binance` |
+| `cboe` | Cboe 指数 | stock | `dsh-invest-provider-cboe` |
+| `ccxt.bybit` | Bybit | spot | `dsh-invest-provider-ccxt` |
+| `ccxt.coinbase` | Coinbase | spot | `dsh-invest-provider-ccxt` |
+| `ccxt.hyperliquid` | Hyperliquid | perp | `dsh-invest-provider-ccxt` |
+| `ccxt.kraken` | Kraken | spot | `dsh-invest-provider-ccxt` |
+| `ccxt.okx` | OKX | spot | `dsh-invest-provider-ccxt` |
+| `ccxt.polymarket` | Polymarket Perps | perp | `dsh-invest-provider-ccxt` |
+| `cninfo` | 巨潮资讯 | — | `dsh-invest-provider-cninfo` |
+| `coindesk` | CoinDesk | — | `dsh-invest-provider-coindesk` |
+| `coingecko` | CoinGecko | — | `dsh-invest-provider-coingecko` |
+| `eastmoney.bj.stock` | 东方财富·北交所 | stock | `dsh-invest-provider-eastmoney` |
+| `eastmoney.board` | 东财板块 | stock | `dsh-invest-provider-eastmoney` |
+| `eastmoney.hk.stock` | 东方财富·港股 | stock | `dsh-invest-provider-eastmoney` |
+| `eastmoney.index` | 东财指数 | stock | `dsh-invest-provider-eastmoney` |
+| `eastmoney.index.world` | 东财全球指数 | stock | `dsh-invest-provider-eastmoney` |
+| `eastmoney.sh.etf` | 东方财富·沪市 ETF | etf | `dsh-invest-provider-eastmoney` |
+| `eastmoney.sh.stock` | 东方财富·沪市股票 | stock | `dsh-invest-provider-eastmoney` |
+| `eastmoney.sz.etf` | 东方财富·深市 ETF | etf | `dsh-invest-provider-eastmoney` |
+| `eastmoney.sz.stock` | 东方财富·深市股票 | stock | `dsh-invest-provider-eastmoney` |
+| `eastmoney.us.stock` | 东方财富·美股 | stock | `dsh-invest-provider-eastmoney` |
+| `ecb.fx` | ECB 外汇参考汇率 | fx | `dsh-invest-provider-ecb` |
+| `finnhub` | Finnhub 美股 | stock | `dsh-invest-provider-finnhub` |
+| `finnhub.crypto` | Finnhub 加密 | spot | `dsh-invest-provider-finnhub` |
+| `finnhub.forex` | Finnhub 外汇 | fx | `dsh-invest-provider-finnhub` |
+| `fmp` | FMP 美股 | stock | `dsh-invest-provider-fmp` |
+| `fmp-1d` | FMP 美股日线 | stock | `dsh-invest-provider-fmp` |
+| `fmp.fx` | FMP 外汇 | fx | `dsh-invest-provider-fmp` |
+| `fortytwo` | 42.space | prediction | `dsh-invest-provider-fortytwo` |
+| `futu.hk` | Futu 港股 | stock | `dsh-invest-provider-futu` |
+| `futu.sh` | Futu 沪股 | stock | `dsh-invest-provider-futu` |
+| `futu.sz` | Futu 深股 | stock | `dsh-invest-provider-futu` |
+| `futu.us` | Futu 美股 | stock | `dsh-invest-provider-futu` |
+| `infoway.cn` | Infoway A 股 | stock | `dsh-invest-provider-infoway` |
+| `infoway.crypto` | Infoway 加密 | spot、perp | `dsh-invest-provider-infoway` |
+| `infoway.fx` | Infoway 外汇/贵金属 | fx | `dsh-invest-provider-infoway` |
+| `infoway.hk` | Infoway 港股 | stock | `dsh-invest-provider-infoway` |
+| `infoway.in` | Infoway 印股 | stock | `dsh-invest-provider-infoway` |
+| `infoway.jp` | Infoway 日股 | stock | `dsh-invest-provider-infoway` |
+| `infoway.kr` | Infoway 韩股 | stock | `dsh-invest-provider-infoway` |
+| `infoway.tw` | Infoway 台股 | stock | `dsh-invest-provider-infoway` |
+| `infoway.us` | Infoway 美股 | stock | `dsh-invest-provider-infoway` |
+| `jpx` | 东京证交所 | stock | `dsh-invest-provider-jpx` |
+| `kalshi` | Kalshi 预测市场 | prediction | `dsh-invest-provider-kalshi` |
+| `klineshare` | KlineShare | stock、etf | `dsh-invest-provider-klineshare` |
+| `krx` | 韩国交易所 | stock | `dsh-invest-provider-krx` |
+| `lixinger` | 理杏仁 | — | `dsh-invest-provider-lixinger` |
+| `longbridge` | 长桥港股/美股 | stock | `dsh-invest-provider-longbridge` |
+| `nse` | 印度国家证券交易所 | stock | `dsh-invest-provider-nse` |
+| `polygon` | Polygon 美股 | stock | `dsh-invest-provider-polygon` |
+| `polymarket` | Polymarket 预测市场 | prediction | `dsh-invest-provider-polymarket` |
+| `sec` | SEC EDGAR | — | `dsh-invest-provider-sec` |
+| `sina.cn` | 新浪 A 股 | stock | `dsh-invest-provider-sina` |
+| `sina.cn.etf` | 新浪 ETF | etf | `dsh-invest-provider-sina` |
+| `sina.cn.index` | 新浪指数 | stock | `dsh-invest-provider-sina` |
+| `sina.futures` | 新浪期货 | stock | `dsh-invest-provider-sina` |
+| `sse` | 上交所 ETF | etf | `dsh-invest-provider-sse` |
+| `szse` | 深交所 ETF | etf | `dsh-invest-provider-szse` |
+| `tencent` | 腾讯行情 | stock、etf | `dsh-invest-provider-tencent-finance` |
+| `tencent-1d` | 腾讯日线 | stock | `dsh-invest-provider-tencent-finance` |
+| `tencent.bj` | 北交所 | stock | `dsh-invest-provider-tencent-finance` |
+| `tencent.hk` | 港股 | stock | `dsh-invest-provider-tencent-finance` |
+| `tencent.index` | 腾讯指数 | stock | `dsh-invest-provider-tencent-finance` |
+| `tencent.index.world` | 腾讯全球指数 | stock | `dsh-invest-provider-tencent-finance` |
+| `tencent.sh` | 沪市 A 股 | stock | `dsh-invest-provider-tencent-finance` |
+| `tencent.sz` | 深市 A 股 | stock | `dsh-invest-provider-tencent-finance` |
+| `theblock` | The Block | — | `dsh-invest-provider-theblock` |
+| `tickdb` | TickDB | stock | `dsh-invest-provider-tickdb` |
+| `tiingo` | Tiingo 美股 | stock | `dsh-invest-provider-tiingo` |
+| `tiingo.fx` | Tiingo 外汇 | fx | `dsh-invest-provider-tiingo` |
+| `tushare.bj.stock` | TuShare·北交所 | stock | `dsh-invest-provider-tushare` |
+| `tushare.sh.stock` | TuShare·沪市股票 | stock | `dsh-invest-provider-tushare` |
+| `tushare.sz.stock` | TuShare·深市股票 | stock | `dsh-invest-provider-tushare` |
+| `twelvedata` | Twelve Data 美股 | stock | `dsh-invest-provider-twelvedata` |
+| `twelvedata.fx` | Twelve Data 外汇 | fx | `dsh-invest-provider-twelvedata` |
+| `twse` | 台湾证交所 | stock | `dsh-invest-provider-twse` |
+| `yahoo.cn` | Yahoo A 股 | stock | `dsh-invest-provider-yahoo` |
+| `yahoo.hk` | Yahoo 港股 | stock | `dsh-invest-provider-yahoo` |
+| `yahoo.in` | Yahoo 印度股 | stock | `dsh-invest-provider-yahoo` |
+| `yahoo.index` | Yahoo 美股指数 | stock | `dsh-invest-provider-yahoo` |
+| `yahoo.index.world` | Yahoo 全球指数 | stock | `dsh-invest-provider-yahoo` |
+| `yahoo.jp` | Yahoo 日股 | stock | `dsh-invest-provider-yahoo` |
+| `yahoo.kr` | Yahoo 韩股 | stock | `dsh-invest-provider-yahoo` |
+| `yahoo.tw` | Yahoo 台股 | stock | `dsh-invest-provider-yahoo` |
+| `yahoo.us` | Yahoo 美股 | stock | `dsh-invest-provider-yahoo` |
+
+CCXT 的长尾交易所在运行时由 `ccxtLongTailManifests()` 按上游发现结果注册，不在本表。
+
+---
+
+# 数据源与合规
+Source: https://docs.dsh-invest.com/compliance
+
+## 源的四种来路
+
+| 类型 | 例子 | 说明 |
+| --- | --- | --- |
+| 官方公开接口或数据文件 | 上交所、深交所、港交所、SEC、美联储、欧洲央行、BIS、CFTC、World Bank | 发布方自己提供，按各自的条款使用 |
+| 官方但需要凭据 | 理杏仁、TuShare、FMP、Polygon、Twelve Data、Alpaca、Tiingo、Finnhub、Infoway、长桥 | 凭据由你申请；免费档的配额与限制由上游决定 |
+| 上游没有公开文档的接口 | 腾讯、东方财富、新浪、同花顺、巨潮、通达信 | 没有 SLA，可能随时变更或限制访问 |
+| 转口 | 东方财富转载其他发布方的数据 | 按转口标注，不写成首发源 |
+
+## 使用责任
+
+- 每个源的上游条款由使用者自行确认。本项目不授予上游数据的再分发权。
+- 请求频率已经内置限流。不要绕过限流或批量轰炸上游。
+- 数据可能延迟、缺失或错误。交易前自行核对，实盘操作由你承担结果。
+
+## 地区与品种限制
+
+- 预测市场（Polymarket、Kalshi、42.space）与部分 CCXT 交易所在某些司法辖区不可用。
+- 加密货币、期货、期权与杠杆交易的准入与风险因地区而异。
+- 本项目只提供工具，不构成投资建议。
+
+## 下架
+
+如果某个上游或权利人认为接入不合适，发邮件到 `support@dsh-invest.com`。相关 provider 会被移除。
+
+---
+
+# 扩展点
+Source: https://docs.dsh-invest.com/extend
+
+![插件页：投资工作台的组件与偏好。](/blume-assets/content/content/_screenshots/07-extend.png)
+
+插件页：投资工作台的组件与偏好。
+
+## 目标
+
+先有 manifest，才有切面。按这条线往下做：`catalog` / `history` 是行情，`snapshot` / `detail` 是资料，`stream` 是实时，`execution` 是交易；`lake` 是本地回填，图表与页面是展示面，最后测试与发布。
+
+| 你要做的 | 入口 | 页面 |
+| --- | --- | --- |
+| 接一个行情 / 交易源 | `ctx.invest.provideVenue(s)` | [接入 provider](/provider-manifest) |
+| 目录与 K 线 | `catalog` / `history` 切面 | [provider/catalog-history](/provider-catalog-history) |
+| 快照与标的详情 | `snapshot` / `detail` 切面 | [provider/snapshot-detail](/provider-snapshot-detail) |
+| 实时推送 | `stream` 切面 | [provider/streams](/provider-streams) |
+| 下单与账户 | `execution` 切面 | [provider/execution](/provider-execution) |
+| 落盘与回填 | `lake` 切面 | [provider/lake](/provider-lake) |
+| 图表 provider / 周期表 | `ctx.invest.charts` | [图表接缝](/chart-provider) |
+| 页面 / tab 注入 | `ctx.invest.nav`、席位 | [页面与 tab](/page-tabs) |
+| 一致性测试 | `dsh-invest/testing` | [testing](/testing) |
+| 发布 | `latest` / `next` dist-tag | [publishing](/publishing) |
+
+## 要改哪些文件
+
+```text
+src/index.ts              host 半：apply / provideVenue(s) / 动作
+src/client/index.ts       浏览器半：ctx.invest.charts、nav、席位
+src/shared/manifest.ts    venue manifest（身份 + 切面）
+src/shared/descriptor.ts  id / label / origin 等字面量只留一份
+cordis.patch.yml          insert 一行；id/name 都是包名
+tests/                    describeVenue + 假端口的行为用例
+```
+
+只做 host 数据面时可以没有浏览器半；只做图表周期表时可以没有 host 数据面。
+
+## 契约
+
+两条先记住的边界：
+
+1. **provider 不 value-import 核心**（`dsh-invest/identity` 是唯一值例外）。两份核心会各持一份注册表，症状是「注册成功但界面没有」。
+2. **出站只走宿主给的端口**（`EgressPort` / `ExecutorScope.egress` / `ports.fetchJson`）。自己 `fetch` 会绕过代理、缓存与限流。
+
+注册一律挂在 `ctx.effect` 的 disposer 上；HMR 后第二次激活不能抛 `already registered`。
+
+完整的字段与路由表在 [VenueManifest 字段](/provider-manifest-fields)、[数据源](/venues)、[动作](/actions)、[HTTP 路由](/http-routes) 与 [配置](/config)。
+
+## 失败与重试
+
+- 服务没到：用 `ctx.inject(deps, cb)`，不要静态 `inject` 等一个可选服务。
+- 能力缺失：用 `invest.features.includes(...)` 探测，缺了只少一个功能，不要抛。
+- 注册失败：manifest 形状错误是作者错误，记一条可检索的日志并让这个源缺席；`provideVenues` 已经整批回滚。
+- 重复注册：同 id 会被拒绝；注册前先确定稳定 id，不要按会话拼。
+
+## 验证
+
+```bash
+pnpm --filter dsh-invest-provider-demo run check:all
+```
+
+预期依次跑 build / typecheck / verify / verify:plugin / test，退出码 0。
+
+装进 profile 后重启，读一次注册结果：
+
+```bash
+curl -s http://127.0.0.1:<port>/dsh-invest/health | jq '.invest'
+```
+
+预期 `venues` 与对应切面计数都增加；没有增加说明插件没加载或注册被拒。
+
+---
+
+# 接入一个 provider
+Source: https://docs.dsh-invest.com/provider-manifest
+
+![提供商配置：provider 的 manifest 字段。](/blume-assets/content/content/_screenshots/08-provider-manifest.png)
+
+提供商配置：provider 的 manifest 字段。
+
+## 目标
+
+让核心认识一个新 venue：它有 id、双语显示名、市场，以及至少一个切面。跑通后 `/dsh-invest/health` 的 `invest.venues` 会多 1。
+
+## 要改哪些文件
+
+新建一个 `integrations/dsh-invest-provider-<name>/` 包：
+
+```text
+src/index.ts              apply：ctx.effect(() => ctx.invest.provideVenues([...]))
+src/shared/manifest.ts    一份或多份 VenueManifest
+src/shared/descriptor.ts  id / label / origin 等字面量只留一份
+package.json              main 指向 lib/index.js，dsh.bundle.patch 指向 cordis.patch.yml
+cordis.patch.yml          insert 一行，id/name 都是包名
+tsconfig.json             paths 把 dsh-invest 指到核心源码，供 typecheck
+tests/conformance.spec.ts describeVenue(manifest) 的一致性用例
+```
+
+provider 只 `import type` 核心；唯一的 value 例外是 `dsh-invest/identity`（`marketKey` / `executorIdOf`）。
+
+## 契约
+
+```ts
+import type { InvestHostCtx, VenueManifest } from 'dsh-invest';
+
+const demo: VenueManifest = {
+  id: 'demo',
+  display: { zh: '演示源', en: 'Demo feed' },
+  markets: [],
+  facets: {
+    detail: {
+      caps: { sections: ['profile'] },
+      accepts: ({ venue, symbol }) => venue === 'demo' && symbol !== '',
+      async profile(_query, ports) {
+        return {
+          ok: true,
+          data: { title: '演示标的', sections: [
+            { id: 'basic', title: '基本', kind: 'facts', facts: [{ label: '来源', value: 'demo' }] },
+          ] },
+          asOf: ports.now(),
+        };
+      },
+    },
+  },
+};
+
+export function apply(ctx: InvestHostCtx): void {
+  ctx.effect(() => ctx.invest.provideVenues([{ ...demo, plugin: 'dsh-invest-provider-demo' }]), 'demo:venues');
+}
+```
+
+要点：
+
+- `provideVenues` 整批成功或整批失败，返回 disposer。单条用 `provideVenue`，它返回的句柄还能 `replace()`。
+- `markets` 为空只允许 detail-only 源；带市场轴的切面必须声明 `markets`。
+- `marketKey` 不得重复；`display` 必须双语非空；未知切面名会被拒绝。
+- 注册期校验在 `packages/dsh-invest/src/shared/invest/validation.ts`，错误码是 `invalid-manifest` / `capability-conflict` / `unsupported-feature`。
+- 字段表见 [VenueManifest 字段](/provider-manifest-fields)。
+
+## 失败与重试
+
+注册失败是**作者错误**，不要静默吞掉。可选做法是包一层 try/catch，记一条可检索的日志并让这个源缺席，避免炸掉宿主启动链：
+
+```ts
+const logger = (ctx as { logger?: (name: string) => { warn?: (message: string) => void } })
+  .logger?.('dsh-invest-provider-demo');
+
+ctx.effect(() => {
+  try {
+    return ctx.invest.provideVenues(manifests());
+  } catch (error) {
+    logger?.warn?.(`注册失败，源缺席：${String(error)}`);
+    return undefined;
+  }
+}, 'demo:venues');
+```
+
+`provideVenues` 内部已经做了回滚：任何一条挂载失败，本批已挂的湖/执行器/适配器都会撤掉，不会留下半注册。不要自己再补一次注册。
+
+## 验证
+
+```bash
+pnpm --filter dsh-invest-provider-demo run build
+pnpm --filter dsh-invest-provider-demo exec vitest run tests/conformance.spec.ts
+```
+
+预期：`lib/index.js` 生成；vitest 输出 `Test Files 1 passed`，用例为 `describeVenue` 逐条检查的名字。
+
+装进 profile 后重启，读健康检查：
+
+```bash
+curl -s http://127.0.0.1:<port>/dsh-invest/health | jq '.invest.venues'
+```
+
+预期比安装前多 1；`jq '.invest.facets.detail'` 也应增加。
+
+---
+
+# 目录与 K 线
+Source: https://docs.dsh-invest.com/provider-catalog-history
+
+![图表标的搜索：按源筛选目录。](/blume-assets/content/content/_screenshots/09-provider-catalog-history.png)
+
+图表标的搜索：按源筛选目录。
+
+## 目标
+
+`GET /dsh-invest/data/:venue/symbols` 能列出标的，`GET /dsh-invest/data/:venue/bars` 能返回 K 线，图表与自选不需要知道上游长什么样。
+
+## 要改哪些文件
+
+```text
+src/shared/manifest.ts   给 markets 与 facets.catalog / facets.history 填上 caps
+src/host/catalog.ts      list(market, port) → SymbolRow[]
+src/host/history.ts      fetch(query, port) → { bars }
+src/host/descriptor.ts   周期表、origin、页面大小等常量
+tests/conformance.spec.ts 跑 describeVenue；再补目录/历史的行为用例
+```
+
+取数与解析放在 `src/host/`；`shared/manifest.ts` 只做形状转换，不碰网络。
+
+## 契约
+
+```ts
+const manifest: VenueManifest = {
+  id: 'demo',
+  display: { zh: '演示源', en: 'Demo feed' },
+  markets: [{
+    family: 'stock',
+    display: { zh: 'A 股', en: 'A-shares' },
+    symbols: { matches: (ticker) => /^\d{6}$/.test(ticker) },
+    clock: { timezone: 'Asia/Shanghai', sessions: [{ open: '09:30', close: '15:00' }] },
+  }],
+  facets: {
+    catalog: {
+      caps: { names: true },
+      async list(market, port) {
+        const { body } = await port.fetchJson('https://example.invalid/catalog');
+        return (body as Row[]).map((row) => ({ ticker: row.code, description: row.name }));
+      },
+    },
+    history: {
+      caps: {
+        timeframes: ['1d'],
+        pageSize: 500,
+        adjust: ['none', 'qfq'],
+        notCoveredStatus: [404],
+      },
+      async fetch(query, port) {
+        const { body } = await port.fetchJson(`https://example.invalid/bars?code=${query.series.symbol}`);
+        return { bars: (body as Row[]).map(toBar) };
+      },
+      classifyError: (error) => (isRateLimit(error) ? 'rate-limited' : undefined),
+    },
+  },
+};
+```
+
+`Bar` 必填 `eventTime` / `open` / `high` / `low` / `close`；`volume` 缺省表示源不提供，`0` 表示真的没有成交。价格是不复权的，复权在渲染期做。
+
+`history.caps` 的关键字段：
+
+| 字段 | 作用 |
+| --- | --- |
+| `timeframes` | 这个源真能拿到的周期（`1m` / `1h` / `1d` / `1y` 或 `60` / `D` 等，注册时归一为 N+单位） |
+| `pageSize` | 上游单页上限，不是路由的 5000 上限 |
+| `adjust` | 支持的复权方式 |
+| `planes` | 可互换的 K 线分组；按区域 × 品种拆，不要把 A 股和美股放一组 |
+| `synthetic` | 测试网/模拟环境；会退出自动选源 |
+
+`catalog.caps.names` 表示目录行带展示名。有湖的源默认先读湖，湖里只有代码；声明 `names` 后，湖没有名字时会回退到目录切面。
+
+## 失败与重试
+
+- 上游明确没有这个标的：抛/返回 `not-covered`，不要用空数组伪装成「有数据但为 0」。
+- 限流：`classifyError` 返回 `rate-limited`，宿主负责退避；不要在 facet 里自己重试。
+- 其它上游错误：返回 `undefined` 或抛，宿主归为 `upstream-error`。
+- `history.caps.pageSize` 必须是正整数；周期必须能归一为契约周期（N+单位或 Vela 写法），否则注册期就失败。
+
+## 验证
+
+```bash
+curl -s 'http://127.0.0.1:<port>/dsh-invest/data/demo/symbols' | jq '.symbols | length'
+curl -s 'http://127.0.0.1:<port>/dsh-invest/data/demo/bars?ticker=600519&timeframe=D&limit=3' | jq '.bars | length'
+```
+
+预期：第一条大于 0；第二条 ≤ 3 且每根都有 `eventTime` / `close`。
+
+一致性测试：
+
+```bash
+pnpm --filter dsh-invest-provider-demo exec vitest run tests/conformance.spec.ts
+```
+
+`describeVenue` 会检查周期可翻 Vela、`pageSize` 为正、`caps.markets ⊆ markets` 等纯数据约束。
+
+---
+
+# 快照与详情
+Source: https://docs.dsh-invest.com/provider-snapshot-detail
+
+![标的详情：资讯、简况与盘口。](/blume-assets/content/content/_screenshots/10-provider-snapshot-detail.png)
+
+标的详情：资讯、简况与盘口。
+
+## 目标
+
+`/data/:venue/tickers` 返回 24 小时快照；`/detail/:venue/:ticker/:section` 返回 `news` / `announcements` / `profile`。详情面板与 agent 读同一条流水线。
+
+## 要改哪些文件
+
+```text
+src/shared/manifest.ts   声明 facets.snapshot 或 facets.detail
+src/host/snapshot.ts     read(port) → { tickers, asOf }
+src/host/detail.ts       accepts / news / announcements / profile / live
+src/shared/descriptor.ts  section 名、优先级、缓存说明
+tests/conformance.spec.ts describeVenue + 详情 section 的用例
+```
+
+纯资讯源用 detail-only manifest：`markets: []`，只声明 `detail`。
+
+## 契约
+
+### snapshot
+
+```ts
+snapshot: {
+  caps: { markets: ['spot'] },
+  async read(port) {
+    const { body } = await port.fetchJson('https://example.invalid/ticker/24hr');
+    return {
+      asOf: Date.now(),
+      tickers: (body as Row[]).map((row) => ({
+        ticker: row.symbol,
+        price: Number(row.lastPrice),
+        changePct: Number(row.priceChangePercent),
+        quoteVolume: Number(row.quoteVolume),
+      })),
+    };
+  },
+}
+```
+
+`asOf` 是拿到快照的时刻（epoch ms），不是上游行情时间。没有成交额时整个字段缺席，不要填 0。
+
+### detail
+
+```ts
+detail: {
+  caps: { sections: ['news', 'profile'] },
+  priority: 100,
+  accepts: ({ venue, symbol }) => venue === 'demo' && symbol !== '',
+  async news(query, ports) {
+    const { status, body } = await ports.fetchJson(`https://example.invalid/news?code=${query.ticker}`);
+    if (status === 404) return { ok: false, code: 'not-covered', message: '没有这只标的。' };
+    if (status !== 200) return { ok: false, code: 'upstream-error', message: `HTTP ${status}`, retryable: true };
+    return { ok: true, data: { items: toItems(body) }, asOf: ports.now() };
+  },
+}
+```
+
+`accepts` 收的是目标标的 `{ venue, symbol }`，纯函数，抛错按 false。`caps.sections` 必须与方法一一对应。
+
+同一 section 多个 provider 时按 `priority` 升序**回退**，不合并。一个 section 失败不拖垮另外两个；可选段失败写 `ProfileDocument.warnings`，整体仍 `ok: true`。
+
+## 失败与重试
+
+- 没有这个标的：`not-covered`。不要用 K 线编一份盘口，也不要把「没有简况」做成 error。
+- 上游 5xx / 限流：`upstream-error` / `rate-limited`，带 `retryable`。
+- 缓存 TTL 由宿主管：`news` 60 秒、`announcements` 5 分钟、`profile` 10 分钟；失败不缓存。
+- `live` 可选；返回句柄后由宿主关闭。REST provider 不要为了「看起来实时」自己轮询。
+
+## 验证
+
+```bash
+curl -s http://127.0.0.1:<port>/dsh-invest/data/demo/tickers | jq '.tickers | length'
+curl -s http://127.0.0.1:<port>/dsh-invest/detail/demo/600519/profile | jq '.ok'
+```
+
+预期：第一条大于 0；第二条是 `true`。没有 section 时返回 `not-covered`，不是 500。
+
+查看某只标的实际命中了哪些详情源：
+
+```bash
+curl -s 'http://127.0.0.1:<port>/dsh-invest/actions/detail.providers' \
+  -H 'content-type: application/json' \
+  -d '{"args":{"venue":"demo","symbol":"600519"}}' | jq
+```
+
+预期按 `priority` 返回 provider 列表；空列表说明 `accepts` 没认领。
+
+---
+
+# 实时流
+Source: https://docs.dsh-invest.com/provider-streams
+
+![自选状态行：实时、延迟、过期。](/blume-assets/content/content/_screenshots/11-provider-streams.png)
+
+自选状态行：实时、延迟、过期。
+
+## 目标
+
+让自选、图表和盘口收到实时推送。provider 只描述「怎么连、怎么订阅」，连接池、重连、退避、代理和 topic 账本都在宿主的 Hub 里。
+
+## 要改哪些文件
+
+```text
+src/shared/manifest.ts   给 facets.stream 填 caps 与 connect
+src/host/stream.ts       connect(init) → ConnectionDriver
+src/host/stream-driver.ts 上游协议：订阅帧、解帧、心跳
+tests/stream.spec.ts     用假 socket 钉住 connKey、退订与错误帧
+```
+
+## 契约
+
+```ts
+stream: {
+  caps: {
+    channels: ['ticker', 'trades'],
+    markets: ['spot'],
+    timeframes: ['1m'],
+    unwatch: true,
+    push: true,
+    connKey: (spec) => `demo#public`,
+  },
+  async connect(init) {
+    const socket = await init.openSocket('wss://example.invalid/ws');
+    return {
+      ready: openOnce(socket),
+      subscribe(spec) { socket.send(JSON.stringify({ op: 'sub', channel: spec.channel, symbol: spec.series.symbol })); },
+      unsubscribe(spec) { socket.send(JSON.stringify({ op: 'unsub', channel: spec.channel, symbol: spec.series.symbol })); },
+      frames: framesOf(socket, init.specs),
+      async close() { socket.close(); },
+    };
+  },
+}
+```
+
+规则：
+
+- `caps.channels` 至少一个；`caps.markets` 缺省 = manifest 全部市场。只在部分市场存在的通道用 `channelMarkets` 收窄。
+- `connKey` 决定哪些订阅共用一条物理连接。能合并的返回 `${venue}#public`，不能的返回 `${venue}#${symbol}`。必须非空。
+- `unwatch` 必须声明；`false` 时 Hub 不调 `unsubscribe`，只能关连接退订。
+- `push: true` 表示真推送。轮询型驱动声明 true 会把一条批量请求放大成 N 条单标的请求。
+- 帧必须把 `key` 原样带回；`kind: 'status'` 用于报告 `live` / `retrying`。
+- 私有通道（`balance` / `orders` / `positions` / `myTrades`）用 `spec.credentialRef` 取凭据，不要自己按工作区猜。
+
+## 失败与重试
+
+- `ready` 解析 = 连上且首批订阅被上游确认。握手失败时 reject，Hub 决定重连。
+- `frames` 结束（上游断开）由 Hub 决定「重连还是放弃」。provider 不要在驱动里写自己的重连循环。
+- 不支持的 spec 在订阅入口拒绝（`not-covered`），不要让一条坏 spec 把同一连接上的其它订阅一起拖垮。
+- 断线期间的状态要能说清：`status` 帧写 `retrying`，恢复后写 `live`；界面据此显示「实时不可用 / 已恢复实时」。
+
+## 验证
+
+```bash
+curl -s http://127.0.0.1:<port>/dsh-invest/health | jq '.invest.facets.stream'
+```
+
+预期比安装前增加 1。
+
+```bash
+pnpm --filter dsh-invest-provider-demo exec vitest run tests/conformance.spec.ts -t stream
+```
+
+预期通过；`describeVenue` 会逐个 channel × market 调 `connKey`，返回空串或抛错都会失败。
+
+打开自选或图表，观察 `ticker` 通道；状态行显示 `实时不可用` 时先看代理与上游，不要反复刷新页面。
+
+---
+
+# 交易执行
+Source: https://docs.dsh-invest.com/provider-execution
+
+![设置 → 交易账户：交易所连接与执行器。](/blume-assets/content/content/_screenshots/12-provider-execution.png)
+
+设置 → 交易账户：交易所连接与执行器。
+
+## 目标
+
+让一个 venue 能出现在「设置 → 交易账户」与执行会话的执行器列表里，并能 `place` / `cancel` / 查余额与持仓。paper、testnet、live 是同一份契约的三种 mode。
+
+## 要改哪些文件
+
+```text
+src/shared/manifest.ts     给 facets.execution 填 caps / credential / adapter / create
+src/host/execution.ts      create(mode, scope) → TradingExecutor
+src/host/exchange.ts       ExchangeAdapter：探针、账户卡、执行器 id
+src/host/credentials.ts    ProviderCredentials（读写官方凭据域）
+tests/execution.spec.ts    用假 egress 钉住下单参数、错误码与幂等
+```
+
+## 契约
+
+```ts
+const credential = [{ key: 'apiKey', label: 'API Key', required: true, env: 'DEMO_API_KEY' }];
+
+execution: {
+  caps: {
+    modes: ['paper', 'testnet', 'live'],
+    markets: ['spot'],
+    methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'],
+  },
+  credential,
+  create(mode, scope) {
+    const store = scope.credentialStore({
+      scope: 'dsh-invest-provider-demo',
+      fields: credential,
+      idOf: (target) => target.connectionId ?? target.id,
+    });
+    return {
+      id: `demo:${mode}`,
+      modes: [mode],
+      mode,
+      market: 'spot',
+      venue: 'demo',
+      marketType: 'spot',
+      settleCurrency: 'USDT',
+      credentialFields: credential,
+      credentials: store,
+      async place(intent, account) {
+        const values = await store.read(account);
+        const egress = await scope.egress(account.connectionId);
+        return postOrder(intent, values, egress);
+      },
+      async cancel(orderId, account) { /* ... */ },
+      async balance(account) { /* ... */ },
+    };
+  },
+}
+```
+
+要点：
+
+- `id` 与 mode 前缀一致；多市场用 `perMarket: true` + `createIn(mode, market, scope)`，或声明 `executorId(mode, market)`。
+- 账户不是单独注册表：一次交易所连接派生只读账户卡与数据源卡。
+- 密钥由 provider 自己写 DSH 官方凭据域；核心不保存交易所密钥，接口不返回明文。
+- 出站走 `scope.egress(connectionId)`；不要直接 `fetch`，否则会绕过代理、探针与出口 IP。
+
+## 失败与重试
+
+| 码 | 含义 |
+| --- | --- |
+| `approval-pending` / `human-approval` | 等人工批准，不要重提 |
+| `bad-args` | 参数不合法；按消息改 |
+| `mode-unsupported` | 执行器不支持这个 mode |
+| `not-implemented` | 这个方法没实现；不要重试 |
+| `unknown-instrument` | 交易面没有这个标的 |
+| `venue-error` | 上游业务错误；带 HTTP/业务码 |
+
+下单是 `mutable`：用 `clientOrderId` 幂等。重试前先 `trade.status` 查这张单，不要直接再发一次。撤单/查单失败要区分「已经不存在」和「上游失败」。
+
+paper 执行器用 `ExecutorScope.paper` 读湖数据；手续费、保证金、资金费入账仍在执行器里，宿主只提供数据。
+
+## 验证
+
+```bash
+curl -s http://127.0.0.1:<port>/dsh-invest/trading/executors | jq '.executors[] | select(.venue == "demo")'
+```
+
+预期至少一条，`modes` 与 `methods` 与 manifest 一致，`credentialFields` 非空（如果需要 Key）。
+
+`invest_action` 路径：
+
+```json
+{"name":"executor.list","args":{}}
+```
+
+预期列表里出现 `demo:*`。再建一个 paper 执行会话并下一张 `dryRun: true` 的单，确认参数校验与错误码，而不是直接打上游。
+
+---
+
+# 湖与落盘缓存
+Source: https://docs.dsh-invest.com/provider-lake
+
+![Paper trading：执行器的数据台账与补齐入口。](/blume-assets/content/content/_screenshots/13-provider-lake.png)
+
+Paper trading：执行器的数据台账与补齐入口。
+
+## 目标
+
+让一个 venue 的行情能被湖回填到本地，并让热读路径能从同一份身份读回来。湖的调度、并发、限速、压实与文件格式都由宿主负责，provider 只交驱动。
+
+## 要改哪些文件
+
+```text
+src/shared/manifest.ts   给 facets.lake 填 caps / map（或 maps）/ create
+src/host/lake.ts         create(port) → VenueDriver（或数组）
+src/host/bars.ts         BarSource：listInstruments / fetchBars / classifyError / limits
+tests/lake.spec.ts       用假 port 钉住限速、空页与错误分类
+```
+
+## 契约
+
+```ts
+facets: {
+  lake: {
+    caps: {
+      markets: ['stock'],
+      kinds: ['trade'],
+      weightPerMinute: 60,
+      calendars: { stock: { timezone: 'Asia/Shanghai', sessions: [...], holidays: [...] } },
+    },
+    // 热读身份：必须与 create() 里的 venue/marketType 指向同一格
+    map: { venue: 'demo', marketType: 'stock' },
+    create(port) {
+      const bars: BarSource = {
+        id: 'demo',
+        marketTypes: ['stock'],
+        kinds: ['trade'],
+        limits: { weightPerMinute: 60, cost: (request) => request.limit },
+        listInstruments: async () => [...],
+        fetchBars: async (request) => ({ records: [...], nextFrom: request.to + 1 }),
+        classifyError: (error) => ({ kind: isRateLimit(error) ? 'rate-limit' : 'transient' }),
+      };
+      return { id: 'demo', marketTypes: ['stock'], kinds: ['trade'], bars };
+    },
+  },
+}
+```
+
+约束：
+
+- `caps.markets` 必须是 manifest 已声明的市场；`kinds` 只声明驱动真能产出的数据种类。
+- 热读走 `map`（单市场）或 `maps`（多市场）。缺省表示只回填、不供热读。写读身份不一致时，湖里会出现一份没人读得回来的数据。
+- `weightPerMinute` 是硬预算；`cost()` 给每次请求估价。不要在驱动里另起并发池。
+- `emptyIsVerified` 只给稀疏市场（预测市场）。普通 K 线的空页可能是上游截断，不能写成「已核实为空」。
+- 湖目录只在 `<workspace>/.dsh/invest/lake` **已经存在**时启用；否则回落到 `$DSH_HOME/invest/lake`。provider 不创建目录、不写文件。
+
+## 失败与重试
+
+| 情况 | 返回 |
+| --- | --- |
+| 湖被另一个实例持有写锁 | `read-only`；读可以，写不行 |
+| 上游没有这个标的 | `not-covered` |
+| 限流 | `classifyError` 返回 `rate-limited`，让调度器退避 |
+| 上游临时失败 | `upstream-error`；调度器按预算重试 |
+
+不要自己重试到成功。湖的调度器已经按 `weightPerMinute` 与失败退避安排下一轮；provider 里再套一层会放大请求。
+
+## 验证
+
+```bash
+curl -s http://127.0.0.1:<port>/dsh-invest/lake/venues | jq '.drivers[] | select(.id == "demo")'
+```
+
+预期输出一个对象，`marketTypes`、`kinds` 与 `weightPerMinute` 与 manifest 一致。
+
+```bash
+curl -s http://127.0.0.1:<port>/dsh-invest/lake/markets | jq '.markets[] | select(.venue == "demo")'
+```
+
+预期 `symbols` 大于 0、`symbolsIndexed` 为 true；索引还没建时 `symbolsIndexed` 为 false 是正常的，不是失败。
+
+---
+
+# 图表接缝
+Source: https://docs.dsh-invest.com/chart-provider
+
+![图表顶栏：周期、指标与图表设置。](/blume-assets/content/content/_screenshots/14-chart-provider.png)
+
+图表顶栏：周期、指标与图表设置。
+
+## 目标
+
+让自己的源出现在图表的周期表与标的搜索里，并知道哪些图表扩展面是公开的、哪些不开放。
+
+## 要改哪些文件
+
+```text
+src/client/index.ts      浏览器半入口：ctx.inject(['invest']) → ctx.invest.charts.register(...)
+src/client/descriptor.ts  provider id 与周期表（与 host 半共用一份常量）
+package.json              dsh.client：{ platform: "web", inject: ["dsh-invest"] }
+```
+
+没有浏览器半时不需要这一步；只接 host 数据面就够了。
+
+## 契约
+
+```ts
+export function apply(ctx: CtxLike): void {
+  ctx.inject(['invest'], (injected) => {
+    const charts = (injected.get('invest') as { charts?: ChartRegistry } | undefined)?.charts;
+    if (charts === undefined || typeof charts.register !== 'function') return; // 老核心：少一个能力
+    return charts.register({
+      id: 'demo',
+      timeframes: ['1', '5', '15', '30', '60', '240', 'D', 'W', 'M'],
+    });
+  });
+}
+```
+
+`register` 返回 disposer，同 id 重复注册会抛错。`id` 必须与 host 半的 venue id 一致（大小写不敏感），否则 `/sources` 的周期元数据与图表表对不上。
+
+周期用 **Vela 写法**，不是契约层写法：例如 `1` / `5` / `60` / `240` / `D` / `W` / `M`，秒与 tick 用 `10s` / `3t`。host 半的 `history.caps.timeframes` 接受契约 N+单位（`1m` / `1h` / `1d` / `1w` / `1M` / `1y`）与 Vela 写法（`1` / `60` / `D` / `Y`），注册时归一为 N+单位；两边通过 `velaTimeframe()` 翻译。
+
+`create` 可选，返回一个 Vela `DataProvider`。**本仓库的规矩是前端不取数**：数据一律走宿主 `/data/:venue/*`（代理、缓存、湖、计量都在宿主），`create` 只留给真正需要浏览器直连的场景。CCXT 的 Coinbase / Hyperliquid 直连已经退役，只保留周期表。
+
+图表侧另有 `ctx.invest.chart.*` 的接缝：面板、顶栏/右键动作、图标、标的排序、图状态、图表类型、原生指标、渲染层、布局、图例动作/气泡、默认脚本引擎、附件、键盘绑定。id 一律 `<plugin>:<local>`；回调只拿 `ChartApi` / `PanelApi` / `EngineApi`，行情只经 `api.market`。
+
+## 失败与重试
+
+- `ctx.invest.charts` 缺席：记一条 warn 并跳过，不要让整个插件失败。
+- 重复 id：注册抛错；先查是不是 host 半已经注册过同名。
+- `create` 里的上游失败：图表会显示 `暂时没有数据`，由宿主路由与图表页自己退避重试；不要在 provider 里自己轮询。
+- 注册要挂在 `ctx.effect` 或 `inject` 回调的 disposer 上，HMR 后不能重复注册。
+
+## 验证
+
+```bash
+pnpm --filter dsh-invest-provider-demo run build
+curl -s http://127.0.0.1:<port>/dsh-invest/sources | jq '.sources[] | select(.id == "demo") | .venue.timeframes'
+```
+
+预期输出与注册的 `timeframes` 一致（`["1","5",...]`）。打开图表 → 周期菜单，应能看到这几档；没有的档位不要硬写，图表会显示为不可用。
+
+客户端半改动只需要刷新页面；host 半改动必须重启 DSH。
+
+---
+
+# 页面与 tab
+Source: https://docs.dsh-invest.com/page-tabs
+
+![投资导航：首页、图表、行情、自选、资产、策略。](/blume-assets/content/content/_screenshots/15-page-tabs.png)
+
+投资导航：首页、图表、行情、自选、资产、策略。
+
+## 目标
+
+让自己的功能有一个稳定入口：要么是投资 tab 里的一个一级页面，要么是已有页面里的一个页签。不要为边缘功能再开一个右侧栏 tab。
+
+## 要改哪些文件
+
+```text
+src/client/index.ts        浏览器半 apply：ctx.inject(['invest']) → register
+src/client/page.tsx        页面组件；只依赖 props，不读全局会话
+src/client/nav.ts          标题 / 描述 / 图标（跟随语言用 thunk）
+tests/client/nav.spec.tsx  用 jsdom 断言注册、切换与清理
+```
+
+## 契约
+
+```ts
+ctx.inject(['invest'], (injected) => {
+  const invest = injected.get('invest') as InvestService | undefined;
+  if (invest === undefined || !invest.features.includes('nav')) return;
+  return invest.nav.register({
+    id: 'demo',                         // 同时是 ui.ensure 的 path
+    order: 50,
+    title: () => t('nav.title'),
+    description: () => t('nav.description'),
+    icon: (size) => createElement(Box, { size }),
+    component: ({ t, locale, sessionId, workspace }) => createElement(DemoPage, {
+      t, locale, sessionId, workspace,
+    }),
+  });
+});
+```
+
+约定：
+
+- `id` 就是路径；`shell.navigate(id)`、`ui.ensure({ path: id })`、恢复页面都用它。不要再维护第二套映射。
+- 页面只有一个宿主 tab。图、自选、策略都住在「投资」里；你的页面也一样。
+- `title` / `description` 写成 thunk 才会跟随语言。
+- `order` 只是用户没改过时的默认顺序；用户可以在自定义导航里改。
+- 会话/工作区由宿主传入 `InvestNavPageProps`；页面不要自己读 `useSession`。
+- 位置与显隐是用户偏好，存在浏览器 `localStorage`（键 `dsh-invest:nav:v1`）。
+
+其他注入面：
+
+| 面 | 用途 |
+| --- | --- |
+| `ctx.invest.watchlist.registerDetailTab` | 自选详情里的页签 |
+| `ctx.invest.instrumentDetail` | 标的详情的模板 / 插槽 / 全局实例 |
+| `dsh-invest-home.tabs` 席位 | 首页 tablist |
+| `dsh-invest-home.cards` 席位 | 发现页卡片 body |
+
+席位注册用 `ctx.slots.inject(...)`，同样返回 disposer。
+
+## 失败与重试
+
+- 服务没到（`ctx.inject` 回调还没跑）时不要抢先注册；用动态注入，不要静态 `inject(['invest'])`。
+- `features` 里没有 `nav`：记一条 warn 并少一个页面，不要让整个插件失败。
+- 重复 id：宿主会拒绝后来者；注册前先用稳定 id，不要按会话拼。
+- 页面组件抛错会被宿主的错误边界接住并给重试；不要自己吞异常。
+- 注册必须挂 disposer，HMR 后第二次激活不能抛 `already registered`。
+
+## 验证
+
+```bash
+pnpm --filter dsh-invest-provider-demo exec vitest run tests/client/nav.spec.tsx
+```
+
+预期注册返回 disposer；卸载后再注册不抛错；`nav.list()` 里只有一项。
+
+装进 profile 后刷新页面，投资 tab 的导航组里应出现你的页面；长按导航按钮可以在自定义弹窗里隐藏或排序。
+
+---
+
+# 测试
+Source: https://docs.dsh-invest.com/testing
+
+![插件页：插件与组件状态。](/blume-assets/content/content/_screenshots/16-testing.png)
+
+插件页：插件与组件状态。
+
+## 目标
+
+把「这个 provider 合不合格」从人工审查变成可重复的测试：纯数据约束交给 `describeVenue`，取数与错误分类用假端口，真实页面行为留给 e2e。
+
+## 要改哪些文件
+
+```text
+tests/conformance.spec.ts   describeVenue(manifest) 逐条跑
+tests/history.spec.ts       假 EgressPort：URL、参数、错误分类
+tests/client/nav.spec.tsx   jsdom：注册、卸载、重挂
+vitest.config.ts            两个 project：host(node) / client(jsdom)
+```
+
+## 契约
+
+```ts
+import { describe, it } from 'vitest';
+import { describeVenue, type ExistingVenue } from 'dsh-invest/testing';
+import { demoManifests } from '../src/shared/manifest.ts';
+
+const existing: ExistingVenue[] = [];
+for (const manifest of demoManifests()) {
+  const known = [...existing];           // 每次循环快照，否则后一条会看到前一条
+  for (const check of describeVenue(manifest, { existing: known })) {
+    it(`${manifest.id} · ${check.name}`, check.run);
+  }
+  existing.push({ id: manifest.id, markets: [] });
+}
+```
+
+`describeVenue` 只做纯数据检查：注册期校验（V1–V7）、`marketKey` 可重现且不重复、双语 `display`、`caps.markets ⊆ markets`、history 周期可翻 Vela、stream 的 `connKey` / `unwatch`、detail sections、lake ⊆ history、execution adapter、图标 sanitize、caps 可序列化。不建连接、不打网络、不造定时器。
+
+假端口：
+
+```ts
+const port = {
+  fetchJson: async (url: string) => ({ status: 200, body: fixtureFor(url) }),
+  now: () => 1_700_000_000_000,
+  warn: () => {},
+};
+```
+
+## 失败与重试
+
+- **单测不打网络**。上游失败、限流、空页都用 fixture 表达；否则 CI 会随上游抖动。
+- **时间要注入**。`now` / 时钟都从参数来，不要 `Date.now()` 直接进断言。
+- **不要断言日志文案**。断言返回值、错误码、注册表内容；日志措辞会变。
+- **渲染只在 `tests/client/`**。`scripts/verify.mjs` 的替身刻意不装 React 渲染器，在那里写渲染断言只会得到恒真的假绿灯。
+- e2e 只验真实页面：打开、点击、截图；不要拿它替代契约测试。
+
+## 验证
+
+```bash
+pnpm --filter dsh-invest-provider-demo exec vitest run tests/conformance.spec.ts
+pnpm --filter dsh-invest-provider-demo run check:all
+```
+
+预期：第一条输出 `Test Files 1 passed` 与 `Tests N passed`（N 是 `describeVenue` 的检查数）；第二条依次跑 build / typecheck / verify / verify:plugin / test，全部退出码 0。
+
+改过 `pnpm-lock.yaml` 时，最终判据是 CI 的 `pnpm install --frozen-lockfile`，不是本机绿。
+
+---
+
+# 发布
+Source: https://docs.dsh-invest.com/publishing
+
+![插件页：更新通道与检查更新。](/blume-assets/content/content/_screenshots/17-publishing.png)
+
+插件页：更新通道与检查更新。
+
+## 目标
+
+把一个 provider 发到 npm，并让 workbench 能装到它。顺序由 `release.mjs` 从安装边算出来。
+
+## 要改哪些文件
+
+```text
+package.json               version、publishConfig.access、dsh.releaseChannels
+cordis.patch.yml           insert 一行；id/name 都是包名
+scripts/verify-pack.mjs    打包内容自检（按仓库现有 provider 写）
+```
+
+`releaseChannels` 缺省是两条都发；只发预发布的包写 `["next"]`。依赖边是唯一的隔离边界：一个包的发布通道必须是它全部依赖通道的子集。
+
+## 契约
+
+通道名就是 npm dist-tag，不另起「正式版 / 预览版」：
+
+| 通道 | 含义 | 规则 |
+| --- | --- | --- |
+| `latest` | 正式版，`npm install` 的默认落点 | 只收非预发布版本；HEAD 的 tag 必须是 `v<核心版本>` 且在 `main` 上 |
+| `next` | 候选版，滚动线 | 版本必须高于 `latest`；已发布但不在 `next` 上的成员跳过 |
+
+同一个版本同一时刻只占一个 tag；**晋升**是唯一例外，且必须在一条命令里完成。
+
+四步链：
+
+```bash
+node scripts/release.mjs order --channel latest
+node scripts/release.mjs pack --channel latest
+node scripts/release.mjs verify-installed --channel latest
+node scripts/release.mjs publish --channel latest
+```
+
+`pack` 写到 `dist/npm/<channel>/`，带 `publish-order.txt` 与 `channel.json`。`publish` 调 `npm publish <tarball>`，不复打一次包，所以发出去的就是验过的那份字节。
+
+## 失败与重试
+
+- **依赖顺序**：`dsh-invest-workbench` 依赖除 cli 外的全部组件，必须最后发。先发它，用户 `pnpm add` 会在 registry 侧失败，和我们自己的代码无关。
+- **重跑安全**：registry 上已有同版本且 sha512 一致就跳过；不一致则失败 —— 说明改了东西没升版本号。
+- **发到一半断了**：重跑会从断点继续。
+- **`latest` 的 tag 不对**：不要临时给已发布版本补 tag；换通道走 `promote`。
+- **依赖仍在 `next`**：先晋升依赖，再晋升使用者；`promote --only` 只搬一个包，被点名却不在 `next` 上会拒绝。
+- **CI**：手动跑 `release.yml`，第一次把 `dry_run` 打开；`latest` 同样要求 tag 与 `package.json` 一致。
+
+## 验证
+
+```bash
+node scripts/release.mjs order --channel latest
+```
+
+预期打印一条按安装顺序排列的包名列表：provider 在 `dsh-invest-workbench` 之前；出现环、`workspace:` 协议写错、private 包被依赖都会在这里失败。
+
+```bash
+node scripts/release.mjs pack --channel latest
+node scripts/release.mjs verify-installed --channel latest
+```
+
+预期 `dist/npm/latest/` 里有每个包的 tarball；`verify-installed` 把该通道装进一次性消费者，并断言没有把别的通道的包拉进来。
+
+发布前记得在仓库根跑一次 `pnpm run check:all`；这一步不在 `release.mjs` 里替你跑。
+
+---
+
+# VenueManifest 字段
+Source: https://docs.dsh-invest.com/provider-manifest-fields
+
+{/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
+
+![插件页：provider 配置字段。](/blume-assets/content/content/_screenshots/19-provider-manifest-fields.png)
+
+插件页：provider 配置字段。
+
+`VenueManifest` 是 provider 注册的唯一形状：一个身份加可选切面。字段定义来自 `packages/dsh-invest/src/shared/invest/manifest.ts`。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `aliases` | `readonly string[]` | 否 | — |
+| `assetClass` | `'crypto' \| 'equity' \| 'etf' \| 'fund' \| 'index' \| 'bond' \| 'convertible' \| 'future' \| 'option' \| 'fx' \| 'macro' \| 'prediction'` | 否 | 展示/筛股用；与 `markets[].family` 不是同一个轴。 |
+| `defaultInstrument` | `DefaultInstrument` | 否 | — |
+| `defaultMarket` | `MarketKey` | 否 | 未限定市场时用哪个市场解析 `VENUE:TICKER`；缺省 = 唯一匹配（多匹配则 bad-args）。 |
+| `description` | `LocalizedText` | 否 | — |
+| `display` | `LocalizedText` | 是 | — |
+| `dynamicScreen` | `boolean` | 否 | — |
+| `facets` | `Facets` | 是 | — |
+| `icon` | `PluginIcon` | 否 | — |
+| `id` | `VenueId` | 是 | — |
+| `links` | `readonly PluginLink[]` | 否 | — |
+| `marketType` | `'spot' \| 'perp' \| 'future' \| 'option' \| 'stock' \| 'fx'` | 否 | — |
+| `markets` | `readonly MarketDecl[]` | 是 | 声明的市场；`marketKey` 不得重复。 |
+| `order` | `number` | 否 | — |
+| `plugin` | `string` | 否 | 提供它的 npm 包名（`dsh-invest-provider-fmp` 这类）。 |
+| `requiresApiKey` | `boolean` | 否 | 这条源是否需要宿主按工作区注入凭据（`HistoryQuery.credentials`）。 |
+| `symbolIcon` | `string` | 否 | 标的图标 URL 模板，占位符 `{ticker}` / `{base}`；缺省无图标。 |
+
+切面集合见 `Facets`：`catalog` / `history` / `snapshot` / `stream` / `detail` / `quote` / `lake` / `execution`。注册期校验规则见 `packages/dsh-invest/src/shared/invest/validation.ts`。
+
+---
+
+# 动作清单
+Source: https://docs.dsh-invest.com/actions
+
+{/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
+
+![策略页：执行会话与动作入口。](/blume-assets/content/content/_screenshots/20-actions.png)
+
+策略页：执行会话与动作入口。
+
+`invest_action` 能调用的动作，按动作名排序。`执行侧` 为 `host` 的动作在宿主执行；`client` 的动作需要画着本会话的页面。`类别` 缺省时宿主动作按 `headless`、客户端动作按 `render` 归类。
+
+| 动作 | 执行侧 | 类别 | 幂等 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account.create` | host | display | mutable | 创建交易账户 |
+| `account.list` | host | headless | pure | 列出交易账户 |
+| `account.positions` | host | headless | pure | 一个账户的持仓(分页;默认 20 条) |
+| `account.remove` | host | display | mutable | 移除一个交易账户（连它的密钥） |
+| `account.status` | host | display | pure | 读一个交易账户 |
+| `account.summary` | host | headless | pure | 一个账户的余额与权益摘要 |
+| `account.test` | host | display | pure | 测一个账户的连接 |
+| `account.update` | host | display | mutable | 改一个交易账户 |
+| `allocation.list` | host | display | pure | 读归因表 |
+| `allocation.replace` | host | display | mutable | 整表替换归因 |
+| `backtest.engines` | host | headless | pure | 列出已注册的回测引擎（含它们覆盖的数据源） |
+| `backtest.estimate` | host | headless | pure | 估算一组数据源的回测成本（费用/滑点） |
+| `backtest.run` | host | headless | mutable | 在工作区文件上跑一次回测（指标脚本按信号线模拟，带 strategy() 的脚本按其券商账本结算），写出 result.json 并把报告追加进指定图的 chart.json（缺省是当前图） |
+| `catalog.alternatives` | host | headless | pure | 查同一个标的在其它 venue 的等价代码（换源、跨源对照时用） |
+| `catalog.event` | host | headless | pure | 读同一事件（或同一问句）的其它 outcome；预测市场画 Yes/No 时用 |
+| `catalog.instrument` | host | headless | pure | 读一个标的的目录行（名称 / 品种 / 状态 / 价格字段 + asOf / stale） |
+| `catalog.refresh` | host | headless | mutable | 显式刷新一个目录 slot（venue + 可选市场/品种；force 忽略冷却） |
+| `catalog.screen` | host | headless | pure | 对当前目录快照跑一条只读 SQL（筛选/排序/取前 N；表只有 screen_instrument） |
+| `catalog.search` | host | headless | pure | 跨源搜索标的目录（名称/代码/事件；可按 venue / 品种 / 市场过滤，keyset 翻页） |
+| `catalog.slots` | host | headless | pure | 列出目录 slot 的覆盖与状态（行数 / active / stale / 最近错误 / 下次刷新），回答「哪个市场有标的」 |
+| `chart.add_drawing` | host | display | mutable | 加一条画线并保存(后台可执行;用户打开图表页即可看到) |
+| `chart.apply_script` | host | display | mutable | 把脚本指标加到图上并保存(后台可执行;用户打开图表页即可看到) |
+| `chart.backtest.list` | host | headless | pure | 列出图上的回测报告、本会话后台任务与存储索引里的全部运行 |
+| `chart.backtest.result` | host | headless | pure | 读一次回测的指标、成交与净值采样；用于比较策略迭代结果 |
+| `chart.backtest.run` | host | display | mutable | 在图上按策略源码（或已应用的策略指标）跑一次回测，返回指标；可等待或转后台，完成后把摘要投回发起会话 |
+| `chart.backtest.status` | host | headless | pure | 查询后台回测任务或某次运行的状态 |
+| `chart.bars` | host | headless | — | 读最近 N 根 K 线(默认 30 根;offset 往更早翻页) |
+| `chart.close_intraday` | host | display | mutable | 从分时回到进入前的画法与周期(后台可执行;用户打开图表页即可看到) |
+| `chart.get_state` | host | headless | — | 读图表状态摘要(标的/周期/revision/文档路径);要细节用 include 或 detail:"full" |
+| `chart.list` | host | headless | pure | 列出这个工作区的所有图(含当前图与开着的标签) |
+| `chart.open_intraday` | host | display | mutable | 切到分时(1 分钟 + dsh-intraday 画法)并保存(后台可执行;用户打开图表页即可看到) |
+| `chart.remove_drawing` | host | display | mutable | 删一条画线(后台可执行;用户打开图表页即可看到) |
+| `chart.run_script` | host | headless | pure | 在当前图上运行脚本并返回投影(用宿主行情与指标引擎) |
+| `chart.screenshot` | client | render | pure | 截取当前图表(PNG,供 agent 查看) |
+| `chart.set_symbol` | host | display | mutable | 切换标的并保存(后台可执行;用户打开图表页即可看到) |
+| `chart.set_timeframe` | host | display | mutable | 切换周期并保存(后台可执行;用户打开图表页即可看到) |
+| `chart.update_drawing` | host | display | mutable | 改一条画线的锚点/标注/颜色(后台可执行;用户打开图表页即可看到) |
+| `detail.chart.get_state` | client | render | pure | 读详情页当前图表的 VelaWorkspace 状态(指标/画线/图表设置/可视窗口) |
+| `detail.chart.screenshot` | client | render | pure | 截取详情页当前 K 线(PNG,供 agent 查看) |
+| `detail.chart.set_symbol` | client | render | mutable | 切换详情页的标的;详情页/自选跟随选中 |
+| `detail.chart.set_timeframe` | client | render | mutable | 切换详情页当前 K 线的周期;状态会写回详情图表数据库 |
+| `detail.close` | client | render | mutable | 关闭标的详情浮层（实例常驻，不销毁） |
+| `detail.open` | client | render | mutable | 打开标的详情（全局浮层）；无参时恢复最后一只标的 |
+| `detail.providers` | host | headless | pure | 列出详情数据源;给 venue+ticker 时按 accepts 过滤并按优先级排序(回答「为什么没有资讯/简况/盘口」) |
+| `detail.read` | host | headless | — | 读一个标的的详情(资讯 / 公告 / 简况 / 盘口);简况先给段落目录,传 sectionIds 读正文 |
+| `detail.set_tab` | client | render | mutable | 切换当前/聚焦详情实例的活动 tab |
+| `detail.state` | client | render | pure | 读当前/聚焦详情实例的快照与图表状态 |
+| `download.compact` | host | display | mutable | 压实 tail/合并 part（一轮） |
+| `download.create` | host | display | mutable | 创建静态/最新/订阅下载（requestId 幂等） |
+| `download.delete` | host | display | mutable | 删下载 Intent（保留已下载文件） |
+| `download.extend` | host | display | mutable | 延长静态下载，或改 latest/follow 的 kinds/tfs |
+| `download.list` | host | headless | pure | 列出下载 Intent(默认摘要行、游标分页;detail:"full" 才展开 target/selector) |
+| `download.markets` | host | headless | pure | 列出可下载的市场、能力、标的数与健康 |
+| `download.pause` | host | display | mutable | pause 一条下载 Intent |
+| `download.progress` | host | headless | pure | 单条下载的进度估算（按序列水位，不解析覆盖段） |
+| `download.reindex` | host | display | mutable | 补覆盖索引（有界批次） |
+| `download.resume` | host | display | mutable | resume 一条下载 Intent |
+| `download.retry` | host | display | mutable | retry 一条下载 Intent |
+| `download.series` | host | display | pure | 单条下载的序列行（覆盖段分页） |
+| `download.status` | host | headless | pure | 单条下载的状态、序列覆盖分页与最近一次失败 |
+| `download.storage` | host | display | pure | 行情湖存储占用、按市场与压实候选 |
+| `download.symbols` | host | display | pure | 搜索/翻页一个市场的标的 |
+| `download.wait` | host | headless | pure | 短轮询直到 Intent 达到目标状态（超时返回 reached:false） |
+| `executor.actions` | host | headless | pure | 列出执行会话里的 action（默认摘要） |
+| `executor.create` | host | display | mutable | 创建一个新的执行会话 |
+| `executor.events` | host | headless | pure | 读执行会话的原始事件（已脱敏） |
+| `executor.inbox` | host | headless | pure | 列出执行会话的 action 回执(默认 pending,tail 20) |
+| `executor.link` | host | display | mutable | 把执行会话链接到 agent session |
+| `executor.list` | host | headless | pure | 列出已注册执行器:默认只给摘要,建账户要的凭据字段用 id 或 detail:"full" |
+| `executor.market` | host | headless | pure | 读一个标的的现价与合约规格（只读） |
+| `executor.paths` | host | headless | pure | 读执行会话的落盘路径（sqlite/锁） |
+| `executor.reconcile` | host | display | pure | 与 venue 对账一个执行会话 |
+| `executor.sessions` | host | headless | pure | 列出新的执行会话 |
+| `executor.snapshot` | host | headless | pure | 读执行会话视图（默认精简） |
+| `executor.stop` | host | display | mutable | 停止一个执行会话 |
+| `executor.submit` | host | display | mutable | 提交一个执行会话 action |
+| `executor.subscribe` | host | headless | mutable | 订阅执行会话数据 |
+| `executor.unlink` | host | display | mutable | 解除执行会话的 agent link |
+| `executor.unsubscribe` | host | headless | mutable | 退订执行会话数据 |
+| `finnhub.download_filing` | host | headless | pure | 下载 Finnhub 全球公告原文到工作区 |
+| `live.detach` | host | headless | mutable | 释放实盘执行会话的写锁（让另一个 DSH 实例接管） |
+| `network.egress_ip` | host | headless | pure | 探测宿主出口 IP（填交易所白名单用） |
+| `portfolio.list` | host | headless | pure | 列出组合切片(摘要;持仓明细用 portfolio.status) |
+| `portfolio.status` | host | display | pure | 读一个组合切片 |
+| `profile.get` | host | headless | pure | 读取用户初步投资画像（首次引导问卷的产物） |
+| `profile.set` | host | headless | mutable | 写入用户初步投资画像（整份替换；未回答的字段缺席，不填默认值） |
+| `provider.configure` | host | headless | mutable | 写一个 provider 的配置（含 API Key） |
+| `provider.list` | host | headless | pure | 列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full") |
+| `quote.read` | host | headless | — | 批量读行情:最新价、前收、涨跌幅与成交;后台可用,不需要打开面板 |
+| `reconcile.list` | host | display | pure | 列出对账解决策略 |
+| `research.download_pdf` | host | headless | pure | 下载东财研报 PDF 到工作区 |
+| `risk.list` | host | headless | pure | 列出已注册风控规则 |
+| `settings.get` | host | headless | pure | 读当前工作区的设置（数据源/代理） |
+| `settings.set` | host | headless | mutable | 写设置（整份规整后落盘） |
+| `source.configure` | host | headless | mutable | 启用/停用一个数据源 |
+| `source.list` | host | headless | pure | 列出可选的数据源(分页;默认 20 条 + 总数,用 query/marketType 收窄) |
+| `strategy.attach` | host | display | mutable | 把策略挂到一个会话（默认调用方会话） |
+| `strategy.create` | host | display | mutable | 创建策略 |
+| `strategy.detach` | host | display | mutable | 把策略从会话上摘下来 |
+| `strategy.document.get` | host | display | pure | 读 strategy.md 的路径与大小;正文直接读文件 |
+| `strategy.document.set` | host | display | mutable | 写 strategy.md（交易的决策依据） |
+| `strategy.files` | host | display | pure | 列策略目录里的文件 |
+| `strategy.list` | host | headless | pure | 列出策略:默认只给摘要;完整配置用 strategy.status |
+| `strategy.nav` | host | headless | pure | 策略切片的净值序列(默认降采样到 30 点;detail:"full" 到 1000) |
+| `strategy.remove` | host | display | mutable | 删一个还没有执行会话的策略 |
+| `strategy.signal.get` | host | display | pure | 读策略的 Pine 信号脚本 |
+| `strategy.signal.remove` | host | display | mutable | 删策略的 Pine 信号脚本 |
+| `strategy.signal.set` | host | display | mutable | 写策略模板的 Pine 信号脚本（只影响新建执行会话） |
+| `strategy.status` | host | display | pure | 读一个策略 |
+| `strategy.update` | host | display | mutable | 改一个策略的元数据 |
+| `update.check` | host | headless | pure | 检查投资插件（提供首页的 bundle）是否有新版本 |
+
+失败码是封闭集合，见 `packages/dsh-invest/src/shared/actions.ts` 的 `ActionErrorCode`。
+
+---
+
+# HTTP 路由
+Source: https://docs.dsh-invest.com/http-routes
+
+{/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
+
+![插件页：版本与入口。](/blume-assets/content/content/_screenshots/21-http-routes.png)
+
+插件页：版本与入口。
+
+宿主注册的 `/dsh-invest/*` 路由，来自构建期生成的 `packages/dsh-invest/src/generated/http-route-index.ts`。路径按字典序排列；同一路径下按方法排列。
+
+| 方法 | 路径 |
+| --- | --- |
+| GET | `/dsh-invest` |
+| GET | `/dsh-invest/action-catalog` |
+| GET | `/dsh-invest/action-traces` |
+| GET | `/dsh-invest/actions` |
+| POST | `/dsh-invest/actions/:name` |
+| GET | `/dsh-invest/bootstrap` |
+| GET | `/dsh-invest/browser-probe` |
+| GET | `/dsh-invest/catalog/alternatives` |
+| GET | `/dsh-invest/catalog/event` |
+| GET | `/dsh-invest/catalog/instrument` |
+| POST | `/dsh-invest/catalog/refresh` |
+| GET | `/dsh-invest/catalog/search` |
+| GET | `/dsh-invest/catalog/slots` |
+| GET | `/dsh-invest/catalog/status` |
+| GET | `/dsh-invest/catalog/symbol` |
+| POST | `/dsh-invest/catalog/warm` |
+| GET | `/dsh-invest/charts` |
+| POST | `/dsh-invest/charts` |
+| DELETE | `/dsh-invest/charts/:slug` |
+| GET | `/dsh-invest/charts/:slug` |
+| PATCH | `/dsh-invest/charts/:slug` |
+| POST | `/dsh-invest/charts/:slug` |
+| PUT | `/dsh-invest/charts/:slug` |
+| POST | `/dsh-invest/charts/:slug/backtests` |
+| GET | `/dsh-invest/charts/:slug/backtests/:run` |
+| POST | `/dsh-invest/charts/:slug/backtests/:run/commit` |
+| PUT | `/dsh-invest/charts/active` |
+| GET | `/dsh-invest/charts/explore` |
+| POST | `/dsh-invest/client-log` |
+| GET | `/dsh-invest/data/:venue/bars` |
+| GET | `/dsh-invest/data/:venue/calendar` |
+| GET | `/dsh-invest/data/:venue/symbol` |
+| GET | `/dsh-invest/data/:venue/symbols` |
+| GET | `/dsh-invest/data/:venue/tickers` |
+| GET | `/dsh-invest/datasets` |
+| GET | `/dsh-invest/datasets/:id` |
+| GET | `/dsh-invest/detail-chart/:venue/:ticker` |
+| PUT | `/dsh-invest/detail-chart/:venue/:ticker` |
+| GET | `/dsh-invest/detail/:venue/:ticker/:section` |
+| GET | `/dsh-invest/executor-sessions` |
+| POST | `/dsh-invest/executor-sessions` |
+| GET | `/dsh-invest/executor-sessions/:id` |
+| GET | `/dsh-invest/executor-sessions/:id/accounts/:accountId/summary` |
+| POST | `/dsh-invest/executor-sessions/:id/actions` |
+| POST | `/dsh-invest/executor-sessions/:id/approvals/:actionId` |
+| POST | `/dsh-invest/executor-sessions/:id/approvals/:actionId/policy` |
+| GET | `/dsh-invest/executor-sessions/:id/equity` |
+| GET | `/dsh-invest/executor-sessions/:id/history` |
+| POST | `/dsh-invest/executor-sessions/:id/link` |
+| POST | `/dsh-invest/executor-sessions/:id/stop` |
+| POST | `/dsh-invest/executor-sessions/:id/triggers/:triggerId/webhook` |
+| POST | `/dsh-invest/executor-sessions/:id/unlink` |
+| POST | `/dsh-invest/executor-sessions/backtest` |
+| GET | `/dsh-invest/health` |
+| POST | `/dsh-invest/lake/attempts/prune` |
+| GET | `/dsh-invest/lake/attempts/stats` |
+| POST | `/dsh-invest/lake/backfill` |
+| POST | `/dsh-invest/lake/backfill/cancel` |
+| GET | `/dsh-invest/lake/calendar` |
+| PUT | `/dsh-invest/lake/calendar` |
+| POST | `/dsh-invest/lake/compact` |
+| GET | `/dsh-invest/lake/coverage` |
+| POST | `/dsh-invest/lake/downloads/latest` |
+| POST | `/dsh-invest/lake/downloads/static` |
+| GET | `/dsh-invest/lake/installations` |
+| GET | `/dsh-invest/lake/intents` |
+| DELETE | `/dsh-invest/lake/intents/:id` |
+| GET | `/dsh-invest/lake/intents/:id` |
+| POST | `/dsh-invest/lake/intents/:id/extend` |
+| POST | `/dsh-invest/lake/intents/:id/pause` |
+| GET | `/dsh-invest/lake/intents/:id/progress` |
+| POST | `/dsh-invest/lake/intents/:id/resume` |
+| POST | `/dsh-invest/lake/intents/:id/retry` |
+| GET | `/dsh-invest/lake/markets` |
+| GET | `/dsh-invest/lake/markets/:venue/:marketType/coverage` |
+| GET | `/dsh-invest/lake/markets/:venue/:marketType/symbols` |
+| GET | `/dsh-invest/lake/missing-checks` |
+| POST | `/dsh-invest/lake/missing-checks` |
+| POST | `/dsh-invest/lake/pause` |
+| POST | `/dsh-invest/lake/rebuild-cache` |
+| POST | `/dsh-invest/lake/reindex` |
+| POST | `/dsh-invest/lake/resume` |
+| GET | `/dsh-invest/lake/series` |
+| GET | `/dsh-invest/lake/status` |
+| GET | `/dsh-invest/lake/storage` |
+| GET | `/dsh-invest/lake/subscriptions` |
+| POST | `/dsh-invest/lake/subscriptions` |
+| PUT | `/dsh-invest/lake/subscriptions` |
+| GET | `/dsh-invest/lake/suppressions` |
+| POST | `/dsh-invest/lake/symbols/:venue/:marketType/:symbol/pause` |
+| POST | `/dsh-invest/lake/symbols/:venue/:marketType/:symbol/resume` |
+| GET | `/dsh-invest/lake/venues` |
+| GET | `/dsh-invest/onboarding` |
+| PUT | `/dsh-invest/onboarding` |
+| GET | `/dsh-invest/outbox` |
+| POST | `/dsh-invest/outbox` |
+| POST | `/dsh-invest/outbox/read` |
+| GET | `/dsh-invest/profile` |
+| PUT | `/dsh-invest/profile` |
+| GET | `/dsh-invest/provider-config` |
+| GET | `/dsh-invest/provider-config/:id` |
+| POST | `/dsh-invest/provider-config/:id` |
+| PUT | `/dsh-invest/provider-config/:id` |
+| GET | `/dsh-invest/provider-status` |
+| GET | `/dsh-invest/router/catalog` |
+| GET | `/dsh-invest/router/coverage` |
+| GET | `/dsh-invest/router/history` |
+| GET | `/dsh-invest/router/hub` |
+| GET | `/dsh-invest/router/query` |
+| GET | `/dsh-invest/router/quote` |
+| GET | `/dsh-invest/scenes` |
+| PUT | `/dsh-invest/scenes/:id/exclude` |
+| PUT | `/dsh-invest/scenes/:id/pin` |
+| GET | `/dsh-invest/settings` |
+| PUT | `/dsh-invest/settings` |
+| POST | `/dsh-invest/settings/proxy-test` |
+| GET | `/dsh-invest/sources` |
+| GET | `/dsh-invest/sources/:id` |
+| GET | `/dsh-invest/stages` |
+| GET | `/dsh-invest/telemetry` |
+| GET | `/dsh-invest/trading` |
+| POST | `/dsh-invest/trading/accounts` |
+| GET | `/dsh-invest/trading/allocations` |
+| PUT | `/dsh-invest/trading/allocations` |
+| GET | `/dsh-invest/trading/backtest-engines` |
+| POST | `/dsh-invest/trading/backtest/estimate` |
+| POST | `/dsh-invest/trading/backtest/run` |
+| GET | `/dsh-invest/trading/egress-ip` |
+| GET | `/dsh-invest/trading/exchanges` |
+| POST | `/dsh-invest/trading/exchanges` |
+| DELETE | `/dsh-invest/trading/exchanges/:id` |
+| POST | `/dsh-invest/trading/exchanges/:id/refresh` |
+| GET | `/dsh-invest/trading/executors` |
+| GET | `/dsh-invest/trading/live-session` |
+| POST | `/dsh-invest/trading/live-session` |
+| GET | `/dsh-invest/trading/portfolios` |
+| GET | `/dsh-invest/trading/reconcile-policies` |
+| GET | `/dsh-invest/trading/risk-rules` |
+| GET | `/dsh-invest/trading/state` |
+| POST | `/dsh-invest/trading/strategies` |
+| GET | `/dsh-invest/update-check` |
+| GET | `/dsh-invest/watchlist` |
+| POST | `/dsh-invest/watchlist` |
+| PUT | `/dsh-invest/watchlist` |
+| GET | `/dsh-invest/watchlist/fields` |
+| POST | `/dsh-invest/watchlist/quotes` |
+
+---
+
+# 配置字段
+Source: https://docs.dsh-invest.com/config
+
+{/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
+
+![设置 → 通用：外观、回放与更新通道。](/blume-assets/content/content/_screenshots/22-config.png)
+
+设置 → 通用：外观、回放与更新通道。
+
+`packages/dsh-invest/src/config.ts` 的 `Config` schema 字段。用户偏好字段的运行时真源是 `packages/dsh-invest/src/shared/prefs.ts` 的 `PREF_FIELDS`。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `colorScheme` | `cn` \| `intl` | 否 | 涨跌配色。默认 `cn`(红涨绿跌):自选、行情与投顾文案都按国内习惯写, 图表此前用 Vela 默认才显得是绿涨。切到 `intl` 只是把两个语义色对调。 |
+| `experienceImprovement` | `boolean` | 否 | 默认 `true`。只收集崩溃、渲染错误、卡顿、卡死、无响应与恶性 bug 等故障信息；不含账户、持仓、密钥或对话内容。 |
+| `externalLinkOpening` | `browser` \| `in-app` | 否 | 外部链接的打开方式。默认 `browser`:保持改造前的行为(系统浏览器新标签页), 也是「这个部署没有宿主浏览器 tab」时唯一能走通的那条路。 |
+| `injectInvestAction` | `boolean` | 否 | 默认 `true`。向 agent 注册 invest_action 工具；关闭后 agent 不能调用投资动作，界面功能不受影响。 |
+| `logLevel` | `off` \| `error` \| `warn` \| `info` \| `debug` | 否 | 默认 `info` |
+| `otlpEndpoint` | `string` | 否 | 默认空字符串。OTLP logs 端点;空串表示没配。 |
+| `panelSwitch` | `switch` \| `ask` | 否 | 默认 `switch`。后台会话请求打开面板时的处理方式。 |
+| `pinToSidebar` | `boolean` | 否 | 默认 `true`。把投资工作台固定到宿主的**左侧栏**:注册原生 `sidebar.panellist` 入口与配对的 `main` 整页。 |
+| `restoreOnBoot` | `boolean` | 否 | 默认 `false` |
+| `sceneSelection` | `auto` \| `declared` | 否 | 默认 `auto` |
+| `telemetry` | `off` \| `local` \| `otlp` | 否 | 默认 `local` |
+| `updateChannel` | `latest` \| `next` | 否 | 插件更新通道。默认 `latest`:npm 的默认 tag,也就是正式版。 |
+
+---
+
+# 常见问题
+Source: https://docs.dsh-invest.com/faq
+
+![插件页：安装状态、组件开关与详情入口。](/blume-assets/content/content/_screenshots/06-faq.png)
+
+插件页：安装状态、组件开关与详情入口。
+
+## 1. 它和别的看盘软件有什么不一样？
+
+它装在 DSH 里，agent 和你看到的是同一个界面、同一份工作区文件；它调用的动作你也能手动点。
+
+## 2. 不用模型能用吗？
+
+能。建账户、建策略、画图、看自选、下单都是普通界面操作。只有「一句话选股」「AI 列」和「一句话自动交易」需要模型。
+
+## 3. paper 需要真实账户吗？会动我的钱吗？
+
+不需要。paper 用虚拟账本，起始资金在创建执行会话时填。实盘才需要你在图表页右上角设置 → `交易账户` 连交易所 Key；风控设成 `human-approval` 时每笔单都要你批准。
+
+## 4. 密钥存在哪？
+
+DSH 官方凭据域（默认 `~/.dsh/.credentials.yaml`，权限 `0600`），接口永远不返回明文。读取顺序是工作区 `.env` → 启动环境 → 全局凭据域；保存只写全局凭据域。它仍是本地文件；能读你用户目录的人就能读它。
+
+## 5. 数据会丢吗？能迁移吗？
+
+写入是原子的，主文件读不出来会回退到 `.bak`，不会用空文件覆盖。迁移就是拷 `<workspace>/.dsh/invest/` 和 `~/.dsh/invest/` 两个目录；密钥不在里面，要单独备份凭据域。
+
+## 6. 支持哪些市场？
+
+A 股、港股、美股、加密、期货、商品、宏观、预测市场与台股 / 印股 / 日股 / 韩股都有现成数据源。完整清单见 [Venue 清单](/venues)，要 Key 的源见 [数据源](/data-sources)。
+
+## 7. 装完没有投资 tab
+
+先确认装的是 `dsh-invest-workbench` 或核心 `dsh-invest`，不是仓库根目录。装完要重启 DSH（host 是 Node 模块），再刷新页面。桌面端 `desktop` profile 只能在应用内插件页安装。还不行就看插件页里 workbench 的组件开关，以及宿主版本是否满足插件要求。
+
+## 8. 图表一直空白或显示「暂时没有数据」
+
+图表会自己退避重试。持续没有数据时再按这个顺序查：标的写法是不是 `VENUE:TICKER`；对应 provider 是否启用；需要 Key 的源是否已配置；代理是否可用；上游是否限流。卡片会说明是「暂时没有数据」还是「找不到标的」，并给出重试与可换的源。详见 [数据源](/data-sources)。
+
+## 9. 手机上能用吗？
+
+能。窄到手机宽度时导航落到底部，分类条横滑，页面整页左右滑，详情与设置走页面栈；返回手势和浏览器返回都回到上一页。桌面和手机是同一份组件，按容器宽度切换。
+
+## 10. 能多台设备同步吗？
+
+没有内置云同步。数据就是本地文件，要同步就自己把 `.dsh/invest/` 与 `~/.dsh/invest/` 放进同步盘或备份方案；两个实例同时写同一份文件时，后写者会收到 revision 冲突，不会互相覆盖。
+
+## 11. 行情为什么标着「旧数据」？
+
+因为上游失败了。界面会保留上一次的值并标上时间与「旧数据」，或者写「加载失败」并给重试；不会拿旧值冒充实时。
+
+---
+
+# 隐私
+Source: https://docs.dsh-invest.com/privacy
+
+## 本地数据
+
+投资数据都在你自己的机器上：
+
+- 工作区：`<workspace>/.dsh/invest/`（图表、策略、自选、执行会话、客户端日志）。
+- 全局：`~/.dsh/invest/`（自选、行情湖、诊断日志）。
+- 凭据：DSH 官方凭据域（默认 `~/.dsh/.credentials.yaml`，权限 `0600`）。
+
+这些文件不经过本项目运营的服务器。备份、导出与删除都由你控制。
+
+## 体验改善计划
+
+插件详情页的「加入体验改善计划」默认开启，用来定位崩溃、渲染错误、卡顿、无响应与请求失败。
+
+**上报什么**
+
+- 动作名、venue、成功/失败、稳定的错误码、耗时、响应字节数、HTTP 状态码、W3C trace id。
+- 浏览器 `warn` / `error` 的类别与客户端 UI 事件。
+
+**不包含**
+
+- 请求体、响应体、凭据、`x-dsh-invest-token`。
+- 账户 id、持仓、金额、标的代码。
+- 对话内容。
+
+**去向与频率**
+
+- `https://telemetry.dsh-invest.com/v1/traces`，由项目运营方维护的 Cloudflare Worker relay 接收。
+- 每分钟最多 120 条，超出丢弃。
+- 保留期限默认不超过 30 天，只用于故障定位与聚合统计。
+
+**退出**
+
+设置 → 插件 → dsh-invest → 关闭「加入体验改善计划」。关闭后事件流与 provider span 都停，
+本地日志照写。
+
+部署方可以用 `DSH_INVEST_TELEMETRY_*` 把上报指向自己的 OTLP collector，或设成 `off`；
+`dsh-invest-telemetry` 的 README 有完整变量表。
+
+## 第三方服务
+
+- **Token Plan**（`ai.dsh-invest.com`）：账号、余额、套餐与支付由该站点提供，适用该站点的条款。插件只在本机代理账户接口，token 存在 DSH 凭据域。
+- **行情与交易**：请求直接发往你启用的数据源或交易所，适用各自条款。见[数据源与合规](/compliance)。
+
+## 联系
+
+隐私相关问题发到 `support@dsh-invest.com`，或在本仓库开 issue。

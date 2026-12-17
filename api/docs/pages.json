@@ -1,0 +1,293 @@
+{
+  "count": 26,
+  "generator": "blume@2.3.0",
+  "pages": [
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/index.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/index.md",
+      "route": "/",
+      "title": "快速开始",
+      "url": "https://docs.dsh-invest.com/",
+      "description": "安装 dsh-invest-workbench，重启 DSH，打开投资 tab，看到首页与第一张图。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/actions.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/actions.md",
+      "route": "/actions",
+      "title": "动作清单",
+      "url": "https://docs.dsh-invest.com/actions",
+      "description": "invest_action 的动作名、执行侧、类别与幂等性。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/automation.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/automation.md",
+      "route": "/automation",
+      "title": "自动化",
+      "url": "https://docs.dsh-invest.com/automation",
+      "description": "价格触发器、事件提醒、价格预警与定时任务：到点叫醒会话，命中写回会话。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/chart-provider.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/chart-provider.md",
+      "route": "/chart-provider",
+      "title": "图表接缝",
+      "url": "https://docs.dsh-invest.com/chart-provider",
+      "description": "注册图表 provider 与周期表；行情走宿主路由，不在浏览器直连上游。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/charts.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/charts.md",
+      "route": "/charts",
+      "title": "图表",
+      "url": "https://docs.dsh-invest.com/charts",
+      "description": "看 K 线、换周期、挂指标、画线、叠加、回放与多图。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/compliance.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/compliance.md",
+      "route": "/compliance",
+      "title": "数据源与合规",
+      "url": "https://docs.dsh-invest.com/compliance",
+      "description": "数据从哪来、哪些接口没有公开文档、使用时的责任与地区限制。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/config.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/config.md",
+      "route": "/config",
+      "title": "配置字段",
+      "url": "https://docs.dsh-invest.com/config",
+      "description": "Config schema 的字段、取值、默认值与说明。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/data-sources.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/data-sources.md",
+      "route": "/data-sources",
+      "title": "数据源",
+      "url": "https://docs.dsh-invest.com/data-sources",
+      "description": "启用行情源、填凭据、设置代理，以及读不到数据时的排查顺序。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/extend.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/extend.md",
+      "route": "/extend",
+      "title": "扩展点",
+      "url": "https://docs.dsh-invest.com/extend",
+      "description": "provider、图表、页面、测试与发布的扩展点总览。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/faq.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/faq.md",
+      "route": "/faq",
+      "title": "常见问题",
+      "url": "https://docs.dsh-invest.com/faq",
+      "description": "安装、数据源、paper、密钥、迁移、手机与升级的常见问题。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/http-routes.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/http-routes.md",
+      "route": "/http-routes",
+      "title": "HTTP 路由",
+      "url": "https://docs.dsh-invest.com/http-routes",
+      "description": "宿主注册的只读与写入路由清单。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/page-tabs.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/page-tabs.md",
+      "route": "/page-tabs",
+      "title": "页面与 tab",
+      "url": "https://docs.dsh-invest.com/page-tabs",
+      "description": "往投资工作台注入一级页面，或往已有的详情/首页注入一个 tab。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/privacy.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/privacy.md",
+      "route": "/privacy",
+      "title": "隐私",
+      "url": "https://docs.dsh-invest.com/privacy",
+      "description": "dsh-invest 收集什么、存在哪里、怎么退出。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/provider-catalog-history.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/provider-catalog-history.md",
+      "route": "/provider-catalog-history",
+      "title": "目录与 K 线",
+      "url": "https://docs.dsh-invest.com/provider-catalog-history",
+      "description": "实现 catalog 与 history 切面：列标的、取 K 线、把错误折成契约码。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/provider-execution.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/provider-execution.md",
+      "route": "/provider-execution",
+      "title": "交易执行",
+      "url": "https://docs.dsh-invest.com/provider-execution",
+      "description": "实现 execution 切面：执行器、账户、凭据与下单。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/provider-lake.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/provider-lake.md",
+      "route": "/provider-lake",
+      "title": "湖与落盘缓存",
+      "url": "https://docs.dsh-invest.com/provider-lake",
+      "description": "实现 lake 切面：回填、热读映射与限速，不自己写文件。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/provider-manifest.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/provider-manifest.md",
+      "route": "/provider-manifest",
+      "title": "接入一个 provider",
+      "url": "https://docs.dsh-invest.com/provider-manifest",
+      "description": "用 provideVenue(s) 注册一份 venue manifest，并跑通第一条数据面。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/provider-manifest-fields.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/provider-manifest-fields.md",
+      "route": "/provider-manifest-fields",
+      "title": "VenueManifest 字段",
+      "url": "https://docs.dsh-invest.com/provider-manifest-fields",
+      "description": "一份 venue manifest 的全部字段、类型与必填性。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/provider-snapshot-detail.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/provider-snapshot-detail.md",
+      "route": "/provider-snapshot-detail",
+      "title": "快照与详情",
+      "url": "https://docs.dsh-invest.com/provider-snapshot-detail",
+      "description": "实现 snapshot 与 detail 切面：24 小时快照、资讯/公告/简况。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/provider-streams.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/provider-streams.md",
+      "route": "/provider-streams",
+      "title": "实时流",
+      "url": "https://docs.dsh-invest.com/provider-streams",
+      "description": "实现 stream 切面：连接、订阅、帧与重连边界。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/publishing.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/publishing.md",
+      "route": "/publishing",
+      "title": "发布",
+      "url": "https://docs.dsh-invest.com/publishing",
+      "description": "双通道 latest / next、依赖边规则与 order → pack → verify-installed → publish。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/testing.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/testing.md",
+      "route": "/testing",
+      "title": "测试",
+      "url": "https://docs.dsh-invest.com/testing",
+      "description": "用 describeVenue 跑契约检查，用假端口跑数据面，用 e2e 只验真实页面。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/trading.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/trading.md",
+      "route": "/trading",
+      "title": "交易",
+      "url": "https://docs.dsh-invest.com/trading",
+      "description": "建账户、建策略、跑 paper 执行会话、下单，以及审批、轨迹与风控。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/venues.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/venues.md",
+      "route": "/venues",
+      "title": "Venue 清单",
+      "url": "https://docs.dsh-invest.com/venues",
+      "description": "通过 provideVenue(s) 注册的 venue、显示名与市场。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/watchlist.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/watchlist.md",
+      "route": "/watchlist",
+      "title": "自选",
+      "url": "https://docs.dsh-invest.com/watchlist",
+      "description": "自选表、分组、AI 列、动态选股、持仓页签与列设置。"
+    },
+    {
+      "contentType": "doc",
+      "json": "https://docs.dsh-invest.com/api/docs/pages/workspace.json",
+      "lastModified": null,
+      "locale": "",
+      "markdownUrl": "https://docs.dsh-invest.com/workspace.md",
+      "route": "/workspace",
+      "title": "工作台",
+      "url": "https://docs.dsh-invest.com/workspace",
+      "description": "投资 tab 的页面结构：首页、行情、资产、策略与「我的」，以及共用的标的详情。"
+    }
+  ],
+  "site": "https://docs.dsh-invest.com"
+}

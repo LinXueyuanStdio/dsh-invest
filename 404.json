@@ -1,0 +1,26 @@
+{
+  "code": "PAGE_NOT_FOUND",
+  "detail": "We couldn't find the page you're looking for.",
+  "resolution": "Where to look next: https://docs.dsh-invest.com/, https://docs.dsh-invest.com/sitemap.xml, https://docs.dsh-invest.com/llms.txt, https://docs.dsh-invest.com/openapi.json",
+  "status": 404,
+  "title": "Page not found",
+  "type": "about:blank",
+  "links": [
+    {
+      "href": "https://docs.dsh-invest.com/",
+      "label": "Back to home"
+    },
+    {
+      "href": "https://docs.dsh-invest.com/sitemap.xml",
+      "label": "Sitemap"
+    },
+    {
+      "href": "https://docs.dsh-invest.com/llms.txt",
+      "label": "Docs index for AI agents (llms.txt)"
+    },
+    {
+      "href": "https://docs.dsh-invest.com/openapi.json",
+      "label": "JSON API description (openapi.json)"
+    }
+  ]
+}

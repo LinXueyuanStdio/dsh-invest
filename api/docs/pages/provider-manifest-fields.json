@@ -1,0 +1,12 @@
+{
+  "contentType": "doc",
+  "json": "https://docs.dsh-invest.com/api/docs/pages/provider-manifest-fields.json",
+  "lastModified": null,
+  "locale": "",
+  "markdownUrl": "https://docs.dsh-invest.com/provider-manifest-fields.md",
+  "route": "/provider-manifest-fields",
+  "title": "VenueManifest 字段",
+  "url": "https://docs.dsh-invest.com/provider-manifest-fields",
+  "description": "一份 venue manifest 的全部字段、类型与必填性。",
+  "markdown": "---\ntitle: VenueManifest 字段\ndescription: 一份 venue manifest 的全部字段、类型与必填性。\n---\n\n{/* 由 scripts/gen-reference.mjs 生成，不要手改 */}\n\n![插件页：provider 配置字段。](/blume-assets/content/content/_screenshots/19-provider-manifest-fields.png)\n\n插件页：provider 配置字段。\n\n`VenueManifest` 是 provider 注册的唯一形状：一个身份加可选切面。字段定义来自 `packages/dsh-invest/src/shared/invest/manifest.ts`。\n\n| 字段 | 类型 | 必填 | 说明 |\n| --- | --- | --- | --- |\n| `aliases` | `readonly string[]` | 否 | — |\n| `assetClass` | `'crypto' \\| 'equity' \\| 'etf' \\| 'fund' \\| 'index' \\| 'bond' \\| 'convertible' \\| 'future' \\| 'option' \\| 'fx' \\| 'macro' \\| 'prediction'` | 否 | 展示/筛股用；与 `markets[].family` 不是同一个轴。 |\n| `defaultInstrument` | `DefaultInstrument` | 否 | — |\n| `defaultMarket` | `MarketKey` | 否 | 未限定市场时用哪个市场解析 `VENUE:TICKER`；缺省 = 唯一匹配（多匹配则 bad-args）。 |\n| `description` | `LocalizedText` | 否 | — |\n| `display` | `LocalizedText` | 是 | — |\n| `dynamicScreen` | `boolean` | 否 | — |\n| `facets` | `Facets` | 是 | — |\n| `icon` | `PluginIcon` | 否 | — |\n| `id` | `VenueId` | 是 | — |\n| `links` | `readonly PluginLink[]` | 否 | — |\n| `marketType` | `'spot' \\| 'perp' \\| 'future' \\| 'option' \\| 'stock' \\| 'fx'` | 否 | — |\n| `markets` | `readonly MarketDecl[]` | 是 | 声明的市场；`marketKey` 不得重复。 |\n| `order` | `number` | 否 | — |\n| `plugin` | `string` | 否 | 提供它的 npm 包名（`dsh-invest-provider-fmp` 这类）。 |\n| `requiresApiKey` | `boolean` | 否 | 这条源是否需要宿主按工作区注入凭据（`HistoryQuery.credentials`）。 |\n| `symbolIcon` | `string` | 否 | 标的图标 URL 模板，占位符 `{ticker}` / `{base}`；缺省无图标。 |\n\n切面集合见 `Facets`：`catalog` / `history` / `snapshot` / `stream` / `detail` / `quote` / `lake` / `execution`。注册期校验规则见 `packages/dsh-invest/src/shared/invest/validation.ts`。\n"
+}
