@@ -51,6 +51,7 @@ describe('loadQuoteChartData', () => {
       { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' },
       '1',
       expect.objectContaining({ to: NOW, limit: 1440 }),
+      { fresh: true },
     );
     const firstRange = source.loadDetailBars.mock.calls[0]?.[2] as { readonly from?: number };
     expect(firstRange.from).toBeUndefined();

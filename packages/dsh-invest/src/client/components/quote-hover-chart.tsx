@@ -2,7 +2,8 @@
  * 会话面板 hover 里的轻量 K 线 / 分时。
  *
  * 图用 SVG 直接画，只保留数据、视口与实时订阅；组件卸载、卡片收起或页面不可见
- * 时退订。历史由 `quote-chart-data` 预取并短暂复用。
+ * 时退订。分时的取数直接复用自选行的行情 `spark`（与迷你走势列同一条数据），
+ * 只有连续市场/分钟线不可用时才读历史并订阅实时 bar。
  *
  * @module dsh-invest/client/components/quote-hover-chart
  */
@@ -11,12 +12,13 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { OHLCV } from '@luxalgo/vela';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import {
+  loadQuoteChartContext,
   loadQuoteChartData,
   type QuoteChartData,
   type QuoteChartTarget,
 } from '../quote-chart-data.ts';
 import type { QuoteChartPlan } from '../quote-chart-plan.ts';
-import { aggregateBars, quoteHoverDisplayOf } from '../quote-chart-display.ts';
+import { timeframeMsOf } from '../../shared/timeframe.ts';
 import type { HoverTrend } from '../quote-hover-chart-model.ts';
 import { QuoteHoverPlot, type QuoteHoverPlotLabels } from './quote-hover-plot.tsx';
 
@@ -41,10 +43,19 @@ export interface QuoteHoverChartProps {
   readonly previousClose?: number;
   /** 连续市场 24h 窗口的开盘参考线。 */
   readonly openPrice?: number;
+  readonly highPrice?: number;
+  readonly lowPrice?: number;
   /** 卡片头部的当前价；缺省取最后一根 close。 */
   readonly currentPrice?: number;
   /** 卡片涨跌方向；缺省按当前价、参考价与首根判断。 */
   readonly trend?: HoverTrend;
+  /** 自选行迷你走势列的当日 spark；分时图直接用它，不再另取一条历史。 */
+  readonly spark?: readonly number[];
+  /** 自选行已经算好的 VWAP；没有就给 undefined，不要重算。 */
+  readonly sparkAverage?: readonly number[];
+  readonly sparkTimes?: readonly number[];
+  /** 整场交易窗口（含尚未走完的半场），和迷你走势列的横轴一致。 */
+  readonly sparkAxis?: { readonly windows: readonly (readonly [number, number])[] };
   readonly labels: QuoteHoverChartLabels;
 }
 
@@ -95,11 +106,73 @@ function trendOfBars(bars: readonly OHLCV[], reference: number | undefined): Hov
   return last > start ? 'up' : last < start ? 'down' : 'flat';
 }
 
+/** 迷你走势列的颜色规则：最后一点对第一点,不是涨跌幅。 */
+function trendOfSpark(values: readonly number[] | undefined): HoverTrend {
+  const first = values?.[0];
+  const last = values?.[values.length - 1];
+  if (!finiteNumber(first) || !finiteNumber(last)) return 'flat';
+  return last > first ? 'up' : last < first ? 'down' : 'flat';
+}
+
+/**
+ * 把行情 spark 变成 OHLC 条,供现有面积线/纵轴使用。
+ * `shift` 为真时把 bar 时间往前挪一格,让收盘点落在 sparkTimes 上,和迷你走势一致。
+ */
+function sparkBarsOf(
+  values: readonly number[],
+  times: readonly number[],
+  intervalMs: number,
+  shift: boolean,
+): OHLCV[] {
+  const bars: OHLCV[] = [];
+  for (let index = 0; index < values.length; index += 1) {
+    const value = values[index];
+    const time = times[index];
+    if (!finiteNumber(value) || !finiteNumber(time)) continue;
+    bars.push({
+      time: shift ? time - intervalMs : time,
+      open: value,
+      high: value,
+      low: value,
+      close: value,
+      volume: 0,
+    });
+  }
+  return bars.sort((left, right) => left.time - right.time);
+}
+
+function sparkPatch(
+  plan: QuoteChartPlan,
+  values: readonly number[],
+  times: readonly number[],
+): OHLCV[] {
+  const intervalMs = timeframeMsOf(plan.timeframe) ?? 60_000;
+  return sparkBarsOf(values, times, intervalMs, false).filter((bar) => (
+    (plan.from === undefined || bar.time >= plan.from)
+    && (plan.to === undefined || bar.time <= plan.to)
+  ));
+}
+
+function patchBars(
+  history: readonly OHLCV[],
+  patch: readonly OHLCV[],
+  plan: QuoteChartPlan,
+): OHLCV[] {
+  const byTime = new Map<number, OHLCV>();
+  for (const bar of history) byTime.set(bar.time, bar);
+  for (const bar of patch) {
+    if (!byTime.has(bar.time)) byTime.set(bar.time, bar);
+  }
+  const merged = [...byTime.values()].sort((left, right) => left.time - right.time);
+  return merged.length > plan.limit ? merged.slice(-plan.limit) : merged;
+}
+
 interface HoverChartState {
   readonly plan: QuoteChartPlan;
   readonly bars: readonly OHLCV[];
   readonly origin: number;
   readonly intervalMs: number;
+  readonly source: 'quote' | 'history';
 }
 
 /**
@@ -117,13 +190,24 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     active = true,
     colorScheme = 'cn',
     currentPrice,
+    highPrice,
     labels,
     locale,
+    lowPrice,
     openPrice,
     previousClose,
+    spark,
+    sparkAverage,
+    sparkAxis,
+    sparkTimes,
     target,
     trend,
   } = props;
+  const windows = sparkAxis?.windows;
+  const hasQuoteSeries = windows !== undefined
+    && windows.length > 0
+    && (spark?.length ?? 0) > 1
+    && sparkTimes?.length === spark?.length;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -169,7 +253,6 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     let liveData: QuoteChartData | undefined;
     let stopLive: (() => void) | undefined;
     let sourceBars: OHLCV[] = [];
-    let display = { intervalMs: 60_000, origin: 0 };
     let liveTimer: ReturnType<typeof setTimeout> | undefined;
 
     const stopLiveNow = (): void => {
@@ -196,18 +279,18 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
         if (disposed) return;
         sourceBars = mergeBar(sourceBars, bar);
         if (sourceBars.length > data.plan.limit) sourceBars = sourceBars.slice(-data.plan.limit);
-        const next = aggregateBars(sourceBars, display.intervalMs, display.origin);
         container.dataset.sourceBars = String(sourceBars.length);
-        container.dataset.chartBars = String(next.length);
+        container.dataset.chartBars = String(sourceBars.length);
         if (liveTimer !== undefined) return;
         liveTimer = setTimeout(() => {
           liveTimer = undefined;
           if (disposed) return;
           setChart({
             plan: data.plan,
-            bars: aggregateBars(sourceBars, display.intervalMs, display.origin),
-            origin: display.origin,
-            intervalMs: display.intervalMs,
+            bars: sourceBars,
+            origin: data.plan.from ?? sourceBars[0]?.time ?? 0,
+            intervalMs: timeframeMsOf(data.plan.timeframe) ?? 60_000,
+            source: 'history',
           });
         }, 160);
       }, () => {
@@ -231,6 +314,41 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     container.dataset.interval = '';
 
     const run = async (): Promise<void> => {
+      if (hasQuoteSeries) {
+        try {
+          const context = await loadQuoteChartContext(target, locale);
+          if (disposed) return;
+          const axis = props.sparkAxis;
+          const values = props.spark;
+          if (context.plan.mode === 'intraday' && context.plan.clock !== undefined
+            && axis !== undefined && values !== undefined) {
+            const plan: QuoteChartPlan = {
+              mode: 'intraday',
+              timeframe: '1',
+              priceStyle: 'line',
+              from: axis.windows[0]![0],
+              to: axis.windows[axis.windows.length - 1]![1],
+              limit: Math.max(2, values.length),
+              clock: context.plan.clock,
+            };
+            container.dataset.sourceBars = String(values.length);
+            container.dataset.chartBars = String(values.length);
+            container.dataset.interval = '1';
+            setChart({
+              plan,
+              bars: [],
+              origin: plan.from ?? 0,
+              intervalMs: 60_000,
+              source: 'quote',
+            });
+            setMode(plan.mode);
+            setStatus('ready');
+            return;
+          }
+        } catch {
+          // 计划拿不到时按历史走，仍能把图落到数据/失败态。
+        }
+      }
       try {
         const data = await loadQuoteChartData(target, locale);
         if (disposed) return;
@@ -238,21 +356,24 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
           setStatus('empty');
           return;
         }
-        sourceBars = [...data.bars];
-        const shown = quoteHoverDisplayOf(sourceBars, data.plan);
-        display = {
-          intervalMs: shown.intervalMs,
-          origin: shown.origin,
-        };
+        const intervalMs = timeframeMsOf(data.plan.timeframe) ?? 60_000;
+        const patch = data.plan.mode !== 'intraday'
+          && props.spark !== undefined
+          && props.sparkTimes !== undefined
+          && props.sparkTimes.length === props.spark.length
+          ? sparkPatch(data.plan, props.spark, props.sparkTimes)
+          : [];
+        sourceBars = patch.length === 0 ? [...data.bars] : patchBars(data.bars, patch, data.plan);
         liveData = data;
         container.dataset.sourceBars = String(sourceBars.length);
-        container.dataset.chartBars = String(shown.bars.length);
-        container.dataset.interval = shown.timeframe;
+        container.dataset.chartBars = String(sourceBars.length);
+        container.dataset.interval = data.plan.timeframe;
         setChart({
           plan: data.plan,
-          bars: shown.bars,
-          origin: shown.origin,
-          intervalMs: shown.intervalMs,
+          bars: sourceBars,
+          origin: data.plan.from ?? sourceBars[0]?.time ?? 0,
+          intervalMs,
+          source: 'history',
         });
         setMode(data.plan.mode);
         setStatus('ready');
@@ -272,8 +393,10 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
       stopLiveNow();
       if (liveTimer !== undefined) clearTimeout(liveTimer);
     };
+    // hasQuoteSeries 只表示「行情已经带整场 spark」这一事实,spark 数组本身频繁刷新时不能重建历史。
   }, [
     active,
+    hasQuoteSeries,
     locale,
     target.family,
     target.market,
@@ -281,11 +404,27 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     target.venue,
   ]);
 
-  const referencePrice = chart === undefined
+  const quoteSource = chart?.source === 'quote';
+  const quoteSpark = quoteSource ? spark : undefined;
+  const quoteTimes = quoteSource ? sparkTimes : undefined;
+  const quoteAverage = quoteSource ? sparkAverage : undefined;
+  const quoteWindows = quoteSource ? windows : undefined;
+  const displayedBars: readonly OHLCV[] = quoteSource && quoteSpark !== undefined && quoteTimes !== undefined
+    ? sparkBarsOf(quoteSpark, quoteTimes, 60_000, true)
+    : chart?.bars ?? [];
+  const plan = chart?.plan;
+  const referencePrice = plan === undefined
     ? undefined
-    : chart.plan.mode === 'window' ? openPrice : previousClose;
-  const referenceLabel = chart?.plan.mode === 'window' ? labels.open : labels.prevClose;
-  const resolvedTrend = trend ?? (chart === undefined ? 'flat' : trendOfBars(chart.bars, referencePrice));
+    : plan.mode === 'window' ? openPrice : previousClose;
+  const referenceLabel = plan?.mode === 'window' ? labels.open : labels.prevClose;
+  const resolvedTrend = quoteSource
+    ? trendOfSpark(quoteSpark)
+    : trend ?? (plan === undefined ? 'flat' : trendOfBars(displayedBars, referencePrice));
+  const averageValues = quoteSource
+    ? (quoteSpark !== undefined && quoteAverage !== undefined && quoteAverage.length === quoteSpark.length
+      ? quoteAverage
+      : null)
+    : undefined;
   const stateLabel = status === 'loading'
     ? labels.loading
     : status === 'empty'
@@ -299,12 +438,12 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
       data-mode={mode}
     >
       <div ref={containerRef} className="dsh-invest-quote-chart-canvas" aria-hidden="true">
-        {chart === undefined ? null : (
+        {chart === undefined || plan === undefined ? null : (
           <QuoteHoverPlot
-            bars={chart.bars}
-            plan={chart.plan}
-            origin={chart.origin}
-            intervalMs={chart.intervalMs}
+            bars={displayedBars}
+            plan={plan}
+            origin={quoteSource ? (quoteWindows?.[0]?.[0] ?? plan.from ?? 0) : chart.origin}
+            intervalMs={quoteSource ? 60_000 : chart.intervalMs}
             width={size.width}
             height={size.height}
             locale={locale}
@@ -313,6 +452,12 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
             {...(finiteNumber(currentPrice) ? { currentPrice } : {})}
             {...(finiteNumber(referencePrice) ? { referencePrice } : {})}
             {...(referenceLabel === undefined ? {} : { referenceLabel })}
+            {...(finiteNumber(openPrice) ? { factOpen: openPrice } : {})}
+            {...(finiteNumber(highPrice) ? { factHigh: highPrice } : {})}
+            {...(finiteNumber(lowPrice) ? { factLow: lowPrice } : {})}
+            {...(quoteSource ? { averageValues: averageValues ?? null } : {})}
+            {...(quoteSource && quoteWindows !== undefined ? { sessionWindows: quoteWindows } : {})}
+            connectGaps={quoteSource ? true : undefined}
             labels={labels}
           />
         )}

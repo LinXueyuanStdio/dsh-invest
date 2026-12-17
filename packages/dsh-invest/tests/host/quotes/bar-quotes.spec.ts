@@ -2,8 +2,8 @@
  * 自选的真实行情来源:结构化 venue/ticker → HostFeed → quote。
  *
  * 所有上游都是注入的:`read`/`feed` 是替身,所以「1 分钟线定最新价、上一交易日
- * 日线定前收、今日日线定开高低量」「日线窗口显式钉死」「单只失败不拖垮整批」都能
- * 被逐条钉住,而测试不碰网络。
+ * 日线定前收;日线还没今天那根时开高低量也从当日分钟线取」「日线窗口显式钉死」
+ * 「单只失败不拖垮整批」都能被逐条钉住,而测试不碰网络。
  *
  * 假 feed 按 Binance 的真实语义建模:**`from` 含在结果里,`limit` 从 `from` 往后
  * 数**(不是从 `to` 往前数)。所以 `limit:2` + `HostFeed` 的缺省窗口只会返回
@@ -98,6 +98,8 @@ function makeFeed(options: {
   readonly minuteOffsetMs?: number;
   /** 分钟线是否带计价货币成交额（分时均价线需要）。 */
   readonly minuteQuoteVolume?: boolean;
+  /** 分钟线前面带几根上一交易日的尾盘(腾讯 mkline 的真实行为)。 */
+  readonly minutePriorTail?: number;
   readonly calls?: FeedQuery[];
 } = {}): HostFeed {
   const calls = options.calls ?? [];
@@ -144,13 +146,20 @@ function makeFeed(options: {
         };
       }
       if (query.timeframe === '1') {
+        const shift = options.minuteOffsetMs ?? 0;
+        const tail = options.minutePriorTail === undefined
+          ? []
+          : minuteBars().slice(0, options.minutePriorTail).map((bar) => ({ ...bar, time: bar.time + shift - DAY }));
         return {
           asOf: FRESH,
-          bars: minuteBars().map((bar) => ({
-            ...bar,
-            time: bar.time + (options.minuteOffsetMs ?? 0),
-            ...(options.minuteQuoteVolume === true ? { volume: 1, quoteVolume: bar.close } : {}),
-          })),
+          bars: [
+            ...tail,
+            ...minuteBars().map((bar) => ({
+              ...bar,
+              time: bar.time + shift,
+              ...(options.minuteQuoteVolume === true ? { volume: 1, quoteVolume: bar.close } : {}),
+            })),
+          ],
         };
       }
       return { asOf: FRESH, bars: hourlyBars() };
@@ -557,6 +566,10 @@ describe('A 股:日线只到上一交易日', () => {
     expect(quote.prevClose).toBe(19_900);
     expect(quote.chg).toBe(194);
     expect(quote.pct).toBeCloseTo((194 / 19_900) * 100, 10);
+    // 开高低随价格落在今天:日线还停在昨天时从今天的分钟线取,不把昨天的 19,950/20,100/19,800 当今天。
+    expect(quote.open).toBe(19_999);
+    expect(quote.high).toBe(20_095);
+    expect(quote.low).toBe(19_999);
     // 分钟线是今天的实时数据;不能因为日线不是今天就把整屏 A 股标成过期。
     expect(quote.stale).toBe(false);
   });
@@ -608,6 +621,23 @@ describe('分时横轴:开盘到收盘', () => {
         [Date.parse('2023-11-14T13:00:00+08:00'), Date.parse('2023-11-14T15:00:00+08:00')],
       ],
     });
+  });
+
+  it('A 股分钟线带上一交易日尾盘时,均价仍按今天的 spark 算', async () => {
+    const { feed } = makeRuntime({
+      feed: makeFeed({
+        dailyExcludesToday: true,
+        minuteOffsetMs: CN_OPEN_SHIFT,
+        minutePriorTail: 3,
+        minuteQuoteVolume: true,
+      }),
+    });
+    const source = createFeedQuoteSource({ feed, now: () => CN_NOW, clockOf: () => CN_CLOCK });
+    const quote = (await source.quote({ scope, targets: ['tencent:600519'].map(target) }))[0]!;
+    expect(quote.spark).toHaveLength(48);
+    expect(quote.sparkAverage).toHaveLength(48);
+    expect(quote.sparkAverage?.at(-1)).toBeGreaterThan(20_000);
+    expect(quote.sparkAverage?.at(-1)).toBeLessThan(quote.price! + 48);
   });
 
   it('分钟线显式取当天交易时段,收盘后不会只剩下午', async () => {

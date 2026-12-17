@@ -556,18 +556,39 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
    * @param previous - 同 id 的上一份报价。
    * @returns 合并后的报价。
    */
+  const utcDayOf = (time: number | undefined): number | undefined => (
+    typeof time === 'number' && Number.isFinite(time) ? Math.floor(time / 86_400_000) : undefined
+  );
   const keepSlowFields = (incoming: WatchlistQuote, previous: WatchlistQuote | undefined): WatchlistQuote => {
     if (previous === undefined) return incoming;
-    return {
+    const incomingDay = utcDayOf(incoming.asOf) ?? utcDayOf(incoming.fetchedAt);
+    const previousDay = utcDayOf(previous.asOf) ?? utcDayOf(previous.fetchedAt);
+    const dayChanged = incomingDay !== undefined && previousDay !== undefined && incomingDay !== previousDay;
+    // 分时的 spark 是「本场」的；行情只推价格时,它跟开高低一样不能跨交易日保留。
+    // 连续市场的 250 根 1 分钟线本来就是跨日滚动的,不能跟着 UTC 日界一起清掉。
+    const carrySpark = !(dayChanged && previous.sparkAxis !== undefined);
+    const carryDayFacts = !dayChanged;
+    const merged: WatchlistQuote = {
       ...incoming,
-      ...(incoming.spark === undefined && previous.spark !== undefined ? { spark: previous.spark } : {}),
-      ...(incoming.sparkAverage === undefined && previous.sparkAverage !== undefined ? { sparkAverage: previous.sparkAverage } : {}),
-      ...(incoming.sparkTimes === undefined && previous.sparkTimes !== undefined ? { sparkTimes: previous.sparkTimes } : {}),
-      ...(incoming.sparkAxis === undefined && previous.sparkAxis !== undefined ? { sparkAxis: previous.sparkAxis } : {}),
-      // 推送切面不一定带开高低；慢字段快照里的当日事实不能因一帧价格消失。
-      ...(incoming.open === undefined && previous.open !== undefined ? { open: previous.open } : {}),
-      ...(incoming.high === undefined && previous.high !== undefined ? { high: previous.high } : {}),
-      ...(incoming.low === undefined && previous.low !== undefined ? { low: previous.low } : {}),
+      ...(carrySpark && incoming.spark === undefined && previous.spark !== undefined ? { spark: previous.spark } : {}),
+      ...(carrySpark && incoming.sparkAverage === undefined && previous.sparkAverage !== undefined ? { sparkAverage: previous.sparkAverage } : {}),
+      ...(carrySpark && incoming.sparkTimes === undefined && previous.sparkTimes !== undefined ? { sparkTimes: previous.sparkTimes } : {}),
+      ...(carrySpark && incoming.sparkAxis === undefined && previous.sparkAxis !== undefined ? { sparkAxis: previous.sparkAxis } : {}),
+      // 推送切面不一定带开高低；同一交易日内保留慢字段快照里的当日事实。
+      ...(carryDayFacts && incoming.open === undefined && previous.open !== undefined ? { open: previous.open } : {}),
+      ...(carryDayFacts && incoming.high === undefined && previous.high !== undefined ? { high: previous.high } : {}),
+      ...(carryDayFacts && incoming.low === undefined && previous.low !== undefined ? { low: previous.low } : {}),
+    };
+    /*
+     * 一帧价格跑得比慢字段快时,现价可以越过上一份开高低快照。这里按现价把
+     * high/low 单调补齐,避免卡头反复出现「现价高于最高价」；开盘价不能靠现价推。
+     */
+    if (!Number.isFinite(merged.price)) return merged;
+    const price = merged.price as number;
+    return {
+      ...merged,
+      ...(merged.high === undefined ? {} : { high: Math.max(merged.high, price) }),
+      ...(merged.low === undefined ? {} : { low: Math.min(merged.low, price) }),
     };
   };
 

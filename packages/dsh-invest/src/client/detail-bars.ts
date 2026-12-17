@@ -65,6 +65,7 @@ export async function loadDetailBars(
   query: DetailBarsQuery,
   timeframe: string,
   range: BarRange = { limit: DETAIL_BARS },
+  options: { readonly fresh?: boolean } = {},
 ): Promise<readonly OHLCV[]> {
   const venue = query.venue.trim();
   const rawTicker = query.ticker.trim();
@@ -76,8 +77,10 @@ export async function loadDetailBars(
     timeframe,
     ...(range.session === undefined ? {} : { session: range.session }),
   };
-  const cached = await cachedBarsFor(identity, range, { store: barsHistory() });
-  if (cached !== undefined) return cached;
+  if (options.fresh !== true) {
+    const cached = await cachedBarsFor(identity, range, { store: barsHistory() });
+    if (cached !== undefined) return cached;
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => { reject(new Error('K 线读取超时。')); }, BARS_TIMEOUT_MS);

@@ -611,14 +611,77 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     store.setQuotesFields(['price', 'open', 'high', 'low', 'spark']);
     store.setQuotesVisible(rowsOf('cn:0'));
     await vi.advanceTimersByTimeAsync(300);
-    fake.last().onQuotes([{ ...quoteOf('cn:0', 7) }]);
+    fake.last().onQuotes([{ ...quoteOf('cn:0', 90) }]);
     expect(store.getSnapshot().quotes.get(keyOf('cn:0'))).toMatchObject({
-      price: 7,
+      price: 90,
       open: 90,
       high: 100,
       low: 80,
     });
     store.dispose();
+  });
+
+  it('价格帧的现价越过慢字段高/低时,按现价单调补齐', async () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const target = fakeApi();
+    target.state.quoteResult = {
+      ok: true,
+      quotes: [{ ...quoteOf('cn:0', 99), open: 90, high: 100, low: 80 }],
+    };
+    const { store } = makeStore({ api: target, quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesFields(['price', 'open', 'high', 'low', 'spark']);
+    store.setQuotesVisible(rowsOf('cn:0'));
+    await vi.advanceTimersByTimeAsync(300);
+    fake.last().onQuotes([{ ...quoteOf('cn:0', 105) }]);
+    expect(store.getSnapshot().quotes.get(keyOf('cn:0'))).toMatchObject({ price: 105, high: 105, low: 80 });
+    fake.last().onQuotes([{ ...quoteOf('cn:0', 70) }]);
+    expect(store.getSnapshot().quotes.get(keyOf('cn:0'))).toMatchObject({ price: 70, high: 105, low: 70 });
+    store.dispose();
+  });
+
+  it('跨交易日不保留上一场的 spark 与开高低;加密的滚动 spark 不清', async () => {
+    vi.useFakeTimers();
+    const tomorrow = 86_400_000;
+    const initialSpark = { spark: [1, 2], sparkAverage: [1, 1.5], sparkTimes: [1, 2], sparkAxis: { windows: [[1, 2]] as const } };
+    const fakeA = fakeStream();
+    const targetA = fakeApi();
+    targetA.state.quoteResult = {
+      ok: true,
+      quotes: [{ ...quoteOf('cn:0', 99), ...initialSpark, open: 90, high: 100, low: 80 }],
+    };
+    const { store: storeA } = makeStore({ api: targetA, quotesStream: fakeA.stream });
+    storeA.setVisible(true);
+    storeA.setQuotesFields(['price', 'open', 'high', 'low', 'spark']);
+    storeA.setQuotesVisible(rowsOf('cn:0'));
+    await vi.advanceTimersByTimeAsync(300);
+    fakeA.last().onQuotes([{ ...quoteOf('cn:0', 99), asOf: tomorrow }]);
+    const nextA = storeA.getSnapshot().quotes.get(keyOf('cn:0'));
+    expect(nextA).toMatchObject({ price: 99 });
+    expect(nextA?.open).toBeUndefined();
+    expect(nextA?.spark).toBeUndefined();
+    expect(nextA?.sparkAxis).toBeUndefined();
+    storeA.dispose();
+
+    const fakeC = fakeStream();
+    const targetC = fakeApi();
+    targetC.state.quoteResult = {
+      ok: true,
+      quotes: [{ ...quoteOf('cn:0', 99), spark: [1, 2], sparkAverage: [1, 1.5], open: 90, high: 100, low: 80 }],
+    };
+    const { store: storeC } = makeStore({ api: targetC, quotesStream: fakeC.stream });
+    storeC.setVisible(true);
+    storeC.setQuotesFields(['price', 'open', 'high', 'low', 'spark']);
+    storeC.setQuotesVisible(rowsOf('cn:0'));
+    await vi.advanceTimersByTimeAsync(300);
+    fakeC.last().onQuotes([{ ...quoteOf('cn:0', 99), asOf: tomorrow }]);
+    const nextC = storeC.getSnapshot().quotes.get(keyOf('cn:0'));
+    expect(nextC).toMatchObject({ price: 99, spark: [1, 2], sparkAverage: [1, 1.5] });
+    expect(nextC?.open).toBeUndefined();
+    expect(nextC?.high).toBeUndefined();
+    expect(nextC?.low).toBeUndefined();
+    storeC.dispose();
   });
 
   it('同一批标的重复 setQuotesVisible 不重订；换一批才重订，且旧的被退掉', async () => {

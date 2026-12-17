@@ -45,6 +45,16 @@ export interface QuoteHoverPlotProps {
   readonly currentPrice?: number;
   readonly referencePrice?: number;
   readonly referenceLabel?: string;
+  /** 卡片头部的当日事实；即使分时线没扫到，纵轴也要容纳它们。 */
+  readonly factOpen?: number;
+  readonly factHigh?: number;
+  readonly factLow?: number;
+  /** 小走势列已经算好的均价；`null` 表示没有均价线，不要用 bar 再算一条。 */
+  readonly averageValues?: readonly number[] | null;
+  /** 小走势列给的整场横轴；盘中也要把未来的半场留出来。 */
+  readonly sessionWindows?: readonly (readonly [number, number])[];
+  /** 数据断档时是否连线。分时按交易时段压缩，理线；连续市场按真实时间断线。 */
+  readonly connectGaps?: boolean;
   readonly labels: QuoteHoverPlotLabels;
 }
 
@@ -171,6 +181,28 @@ function scaledPoints(
   return points.map((point) => ({ x: xOf(point.ratio), y: yOf(point.value) }));
 }
 
+function contiguousSegments(
+  bars: readonly OHLCV[],
+  intervalMs: number,
+  connect: boolean,
+): readonly (readonly OHLCV[])[] {
+  if (bars.length === 0) return [];
+  if (connect) return [bars];
+  const gap = Math.max(1, intervalMs) * 1.5;
+  const segments: OHLCV[][] = [];
+  let current: OHLCV[] = [];
+  for (const bar of bars) {
+    const previous = current[current.length - 1];
+    if (previous !== undefined && bar.time - previous.time > gap) {
+      if (current.length > 0) segments.push(current);
+      current = [];
+    }
+    current.push(bar);
+  }
+  if (current.length > 0) segments.push(current);
+  return segments;
+}
+
 /**
  * hover K 线 / 分时。
  * @param props - 图的数据、窗口与颜色。
@@ -184,6 +216,9 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
     plan,
     colorScheme,
     currentPrice,
+    factHigh,
+    factLow,
+    factOpen,
     referenceLabel,
     referencePrice,
     trend,
@@ -207,16 +242,21 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
   const lastEnd = last === undefined ? origin : last.time + intervalMs;
   const domainTo = plan.to === undefined ? lastEnd : Math.min(lastEnd, plan.to);
   const hasBars = bars.length > 0 && Number.isFinite(origin) && domainTo > origin;
-  const windows: HoverWindow[] = plan.mode === 'intraday'
+  const suppliedWindows: HoverWindow[] | undefined = props.sessionWindows?.map(([from, to]) => ({ from, to }));
+  const windows: HoverWindow[] = suppliedWindows ?? (plan.mode === 'intraday'
     ? sessionWindowsOf(plan.clock, origin, domainTo)
-    : [];
+    : []);
   const sessionMode = plan.mode === 'intraday' && windows.length > 0;
   const ratioOf = (time: number): number => {
     if (!hasBars) return 0;
     if (sessionMode) return ratioInWindows(time, windows);
     return clamp((time - origin) / (domainTo - origin), 0, 1);
   };
-  const average = plan.mode === 'intraday' && hasBars ? averagePriceSeries(bars) : undefined;
+  const average = props.averageValues === null
+    ? undefined
+    : props.averageValues !== undefined
+      ? (props.averageValues.length === bars.length ? props.averageValues : undefined)
+      : plan.mode === 'intraday' && hasBars ? averagePriceSeries(bars) : undefined;
   const lastClose = last?.close;
   const current = finite(currentPrice) ? currentPrice : lastClose;
   const reference = finite(referencePrice) ? referencePrice : undefined;
@@ -225,6 +265,9 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
   if (average !== undefined) values.push(...average);
   if (finite(current)) values.push(current);
   if (reference !== undefined) values.push(reference);
+  if (finite(factOpen)) values.push(factOpen);
+  if (finite(factHigh)) values.push(factHigh);
+  if (finite(factLow)) values.push(factLow);
   const plotHeight = Math.max(24, height - PLOT_TOP - BOTTOM_AXIS);
   const scale = priceScaleOf(
     values.length === 0 ? 0 : Math.min(...values),
@@ -238,7 +281,6 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
   }));
   const priceAxisWidth = Math.min(
     Math.max(42, Math.ceil(Math.max(
-      currentLabel.length,
       ...tickLabels.map((one) => one.label.length),
     ) * 4.8) + 8),
     Math.max(42, width * 0.42),
@@ -266,14 +308,24 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
     ? `${formatDay(sessionMode ? windows[0]!.from : origin, timezone, locale)} · ${labels.intraday}`
     : plan.mode === 'window' ? labels.window : '';
 
-  const pricePoints: Priced[] = [];
-  if (hasBars && bars[0] !== undefined) {
-    pricePoints.push({ ratio: 0, value: bars[0].open });
-    for (const bar of bars) {
-      pricePoints.push({ ratio: ratioOf(bar.time + intervalMs), value: bar.close });
+  const connectGaps = props.connectGaps ?? plan.mode === 'intraday';
+  const segments = contiguousSegments(bars, intervalMs, connectGaps);
+  const pricePaths: Array<{ readonly line: string; readonly area: string }> = [];
+  if (hasBars) {
+    for (const segment of segments) {
+      const first = segment[0];
+      if (first === undefined) continue;
+      const points: Priced[] = [{ ratio: ratioOf(first.time), value: first.open }];
+      for (const bar of segment) {
+        points.push({ ratio: ratioOf(bar.time + intervalMs), value: bar.close });
+      }
+      const scaled = scaledPoints(points, xOf, yOf);
+      pricePaths.push({
+        line: linePath(scaled),
+        area: areaPath(scaled, plotBottom),
+      });
     }
   }
-  const priceScaled = scaledPoints(pricePoints, xOf, yOf);
   const averagePoints: Priced[] = [];
   if (average !== undefined && hasBars) {
     bars.forEach((bar, index) => {
@@ -283,8 +335,6 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
   const averageScaled = scaledPoints(averagePoints, xOf, yOf);
   const clipIdRef = `url(#${clipId})`;
   const gradientRef = `url(#${gradientId})`;
-  const priceLine = linePath(priceScaled);
-  const priceArea = areaPath(priceScaled, plotBottom);
   const averageLine = linePath(averageScaled);
   const candlesUpWicks: string[] = [];
   const candlesDownWicks: string[] = [];
@@ -391,7 +441,8 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
       );
     }
   }
-  const currentPillWidth = Math.max(0, priceAxisWidth - 4);
+  const currentPillWidth = Math.max(30, estimateWidth(currentLabel, 8) + 8);
+  const currentPillX = Math.max(PLOT_LEFT + 1, plotRight - currentPillWidth - 2);
   return (
     <svg
       className="dsh-invest-quote-hover-svg"
@@ -460,17 +511,26 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
             className="dsh-invest-quote-hover-reference"
           />
         ) : null}
-        {priceArea !== '' ? <path d={priceArea} fill={gradientRef} /> : null}
-        {plan.priceStyle === 'line' && priceLine !== '' ? (
-          <path
-            d={priceLine}
-            fill="none"
-            stroke={trendColor}
-            strokeWidth={1.4}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ) : null}
+        {pricePaths.map((path, index) => (
+          path.area === '' ? null : <path key={`area-${index}`} d={path.area} fill={gradientRef} />
+        ))}
+        {plan.priceStyle === 'line'
+          ? pricePaths.map((path, index) => (
+            path.line === ''
+              ? null
+              : (
+                <path
+                  key={`line-${index}`}
+                  d={path.line}
+                  fill="none"
+                  stroke={trendColor}
+                  strokeWidth={1.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )
+          ))
+          : null}
         {averageLine !== '' ? (
           <path
             d={averageLine}
@@ -536,23 +596,19 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
         </text>
       ))}
       {tickYs.map((one) => (
-        currentY !== undefined && Math.abs(one.y - currentY) < 10
-          ? null
-          : (
-            <text
-              key={`price-${one.tick}`}
-              x={plotRight + 4}
-              y={one.y + 3}
-              className="dsh-invest-quote-hover-axis-text"
-            >
-              {one.label}
-            </text>
-          )
+        <text
+          key={`price-${one.tick}`}
+          x={plotRight + 4}
+          y={one.y + 3}
+          className="dsh-invest-quote-hover-axis-text"
+        >
+          {one.label}
+        </text>
       ))}
-      {currentY !== undefined && currentPillWidth > 0 ? (
+      {currentY !== undefined ? (
         <g>
           <rect
-            x={plotRight + 2}
+            x={currentPillX}
             y={currentY - 7}
             width={currentPillWidth}
             height={14}
@@ -561,7 +617,7 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
           />
           <text
             data-testid="quote-hover-chart-current-price"
-            x={plotRight + 2 + currentPillWidth / 2}
+            x={currentPillX + currentPillWidth / 2}
             y={currentY + 3}
             textAnchor="middle"
             className="dsh-invest-quote-hover-pill-text"

@@ -35,6 +35,12 @@ export interface QuoteChartData {
   readonly identity?: QuoteChartIdentity;
 }
 
+/** 只取计划与时区，不拉历史;给直接复用行情 spark 的分时用。 */
+export interface QuoteChartContext {
+  readonly plan: QuoteChartPlan;
+  readonly identity?: QuoteChartIdentity;
+}
+
 /** 预取结果的短暂保留：跨过 hover 的悬停延迟，不成为永久数据缓存。 */
 const CACHE_MS = 15_000;
 const CACHE_MAX = 12;
@@ -88,6 +94,43 @@ function pageRange(plan: QuoteChartPlan, limit: number, to: number): BarRange {
 }
 
 /**
+ * 只取 hover 图的计划/时区/订阅身份，不读历史。
+ *
+ * 分时图要走自选走势列的 `spark`，不再另起一条 `/router/history`;但画时间轴和
+ * 订阅身份仍需要 venue 的时钟与市场声明，所以单独把这段读出来。
+ * @param target - 结构化标的。
+ * @param locale - 界面语言。
+ * @param now - 当前时刻。
+ * @returns 计划与订阅身份。
+ */
+export async function loadQuoteChartContext(
+  target: QuoteChartTarget,
+  locale: 'zh' | 'en',
+  now = Date.now(),
+): Promise<QuoteChartContext> {
+  const info = await venueInfoOf(target.venue, locale);
+  const plan = quoteChartPlanOf({
+    ...(info?.timeframes === undefined ? {} : { timeframes: info.timeframes }),
+    ...(info?.clock === undefined ? {} : { clock: info.clock }),
+    now,
+  });
+  const declared = target.market === undefined
+    ? (info === undefined ? undefined : venueMarketOf(info, target.market))
+    : marketIdentityIn(info, target.market)
+      ?? (info === undefined ? undefined : venueMarketOf(info, target.market));
+  const identity: QuoteChartIdentity | undefined = declared !== undefined
+    ? {
+      family: declared.family,
+      ...(declared.contract === undefined ? {} : { contract: declared.contract }),
+    }
+    : target.family === undefined ? undefined : { family: target.family };
+  return {
+    plan,
+    ...(identity === undefined ? {} : { identity }),
+  };
+}
+
+/**
  * 读一次 hover 图的数据。相同标的在短缓存窗口内复用同一条 promise。
  * @param target - 结构化标的。
  * @param locale - 界面语言（venue 投影按它登记展示名）。
@@ -103,12 +146,7 @@ export function loadQuoteChartData(
   const cached = CACHE.get(key);
   if (cached !== undefined && now - cached.at < CACHE_MS) return cached.promise;
   const promise = (async (): Promise<QuoteChartData> => {
-    const info = await venueInfoOf(target.venue, locale);
-    const plan = quoteChartPlanOf({
-      ...(info?.timeframes === undefined ? {} : { timeframes: info.timeframes }),
-      ...(info?.clock === undefined ? {} : { clock: info.clock }),
-      now,
-    });
+    const { plan, identity } = await loadQuoteChartContext(target, locale, now);
     const query = {
       venue: target.venue,
       ticker: target.ticker,
@@ -127,7 +165,7 @@ export function loadQuoteChartData(
       const remaining = earliest === undefined || plan.from === undefined
         ? plan.limit
         : Math.max(2, Math.min(plan.limit, Math.ceil((earliest - plan.from) / barMs) + 1));
-      const pageBars = await loadDetailBars(query, plan.timeframe, pageRange(plan, remaining, cursor));
+      const pageBars = await loadDetailBars(query, plan.timeframe, pageRange(plan, remaining, cursor), { fresh: true });
       if (pageBars.length === 0) break;
       const merged = mergeBars(fetched, pageBars);
       if (merged.length === fetched.length) break;
@@ -138,16 +176,6 @@ export function loadQuoteChartData(
       cursor = first.time - 1;
     }
     const bars = withinPlan(fetched, plan);
-    const declared = target.market === undefined
-      ? (info === undefined ? undefined : venueMarketOf(info, target.market))
-      : marketIdentityIn(info, target.market)
-        ?? (info === undefined ? undefined : venueMarketOf(info, target.market));
-    const identity: QuoteChartIdentity | undefined = declared !== undefined
-      ? {
-        family: declared.family,
-        ...(declared.contract === undefined ? {} : { contract: declared.contract }),
-      }
-      : target.family === undefined ? undefined : { family: target.family };
     return {
       plan,
       bars,

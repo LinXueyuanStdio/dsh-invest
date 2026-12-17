@@ -12,6 +12,7 @@ import { flush, mount, type Mounted } from './helpers/kit.ts';
 vi.mock('../../src/client/quote-chart-data.ts', () => data);
 
 const data = vi.hoisted(() => ({
+  loadQuoteChartContext: vi.fn(),
   loadQuoteChartData: vi.fn(),
   preloadQuoteHoverChart: vi.fn(),
 }));
@@ -71,6 +72,7 @@ async function waitReady(mounted: Mounted): Promise<void> {
 }
 
 beforeEach(() => {
+  data.loadQuoteChartContext.mockReset();
   data.loadQuoteChartData.mockReset();
   data.loadQuoteChartData.mockResolvedValue({
     plan: PLAN,
@@ -94,6 +96,8 @@ describe('QuoteHoverChart', () => {
       labels: LABELS,
       currentPrice: 12,
       openPrice: 10,
+      highPrice: 11,
+      lowPrice: 9,
       previousClose: 9.5,
       trend: 'up',
     }));
@@ -173,5 +177,67 @@ describe('QuoteHoverChart', () => {
     expect(text).toContain('14:01');
     expect(text).toContain('Lunch');
     expect(mounted.query('[data-testid="quote-hover-chart-current-price"]')?.textContent).toBe('12.00');
+  });
+
+  it('分时直接复用行情 spark：用整场横轴、报价的均价与开高低，不再取历史也不订阅', async () => {
+    const day = '2026-12-17';
+    const clock = {
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+      holidays: [],
+    };
+    const open = Date.parse(`${day}T09:30:00+08:00`);
+    const close = Date.parse(`${day}T15:00:00+08:00`);
+    const noon = Date.parse(`${day}T11:30:00+08:00`);
+    const afternoon = Date.parse(`${day}T13:00:00+08:00`);
+    data.loadQuoteChartContext.mockResolvedValueOnce({
+      plan: {
+        mode: 'intraday',
+        timeframe: '1',
+        priceStyle: 'line',
+        from: open,
+        to: close,
+        limit: 330,
+        clock,
+      },
+      identity: { family: 'stock' },
+    });
+    const sparkTimes = [open, open + 60_000, open + 2 * 60_000];
+    const mounted = mount(createElement(QuoteHoverChart, {
+      target: { venue: 'tencent', ticker: '600519', market: 'stock', family: 'stock' },
+      locale: 'en',
+      labels: LABELS,
+      currentPrice: 11,
+      previousClose: 9.5,
+      openPrice: 10,
+      highPrice: 12,
+      lowPrice: 9,
+      spark: [10, 10.5, 11],
+      sparkAverage: [10, 10.2, 10.4],
+      sparkTimes,
+      sparkAxis: { windows: [[open, noon], [afternoon, close]] },
+      trend: 'down',
+    }));
+    await waitReady(mounted);
+    const text = mounted.text();
+    expect(text).toContain('12-17 · Intraday');
+    expect(text).toContain('Avg');
+    expect(text).toContain('Prev close 9.50');
+    expect(text).toContain('09:30');
+    expect(text).toContain('11:30');
+    expect(text).toContain('13:00');
+    expect(text).toContain('15:00');
+    expect(text).toContain('Lunch');
+    expect(mounted.query('[data-testid="quote-hover-chart-current-price"]')?.textContent).toBe('11.00');
+    const canvas = mounted.query('.dsh-invest-quote-chart-canvas');
+    expect(canvas?.getAttribute('data-source-bars')).toBe('3');
+    expect(canvas?.getAttribute('data-chart-bars')).toBe('3');
+    expect(canvas?.getAttribute('data-interval')).toBe('1');
+    expect(mounted.query('[data-testid="quote-hover-chart"]')?.getAttribute('data-mode')).toBe('intraday');
+    expect(data.loadQuoteChartData).not.toHaveBeenCalled();
+    expect(stream.subscribe).not.toHaveBeenCalled();
   });
 });

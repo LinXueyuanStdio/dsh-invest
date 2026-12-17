@@ -273,7 +273,13 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
           active={active}
           {...(quote?.prevClose === undefined ? {} : { previousClose: quote.prevClose })}
           {...(quote?.open === undefined ? {} : { openPrice: quote.open })}
+          {...(quote?.high === undefined ? {} : { highPrice: quote.high })}
+          {...(quote?.low === undefined ? {} : { lowPrice: quote.low })}
           {...(quote?.price === undefined ? {} : { currentPrice: quote.price })}
+          {...(quote?.spark === undefined ? {} : { spark: quote.spark })}
+          {...(quote?.sparkAverage === undefined ? {} : { sparkAverage: quote.sparkAverage })}
+          {...(quote?.sparkTimes === undefined ? {} : { sparkTimes: quote.sparkTimes })}
+          {...(quote?.sparkAxis === undefined ? {} : { sparkAxis: quote.sparkAxis })}
           trend={dir}
           labels={{
             loading: t('panel.watch.chart.loading'),
@@ -328,6 +334,8 @@ function WatchPanelRow(props: WatchPanelRowProps): ReactElement {
     preloadTimer.current = undefined;
   };
   const schedulePreload = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    // 分时直接吃行情 spark（与迷你走势同一份数据），不要再预取一条历史。
+    if (quote?.sparkAxis !== undefined) return;
     if (!panelVisible || event.pointerType === 'touch' || preloadTimer.current !== undefined) return;
     preloadTimer.current = setTimeout(() => {
       preloadTimer.current = undefined;

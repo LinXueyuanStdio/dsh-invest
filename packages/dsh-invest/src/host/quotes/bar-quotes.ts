@@ -9,7 +9,8 @@
  *    只会猜错 —— 用户改了别处的设置,`BTCUSDT` 就指向另一个交易所。
  *  · 最新价 = 最近一根 **1 分钟** 收盘价(日线收盘是「昨天的价」,标成最新价就是
  *    在骗人);前收 = **上一交易日**日线收盘价,所以涨跌幅是相对昨收的当日涨跌
- *    (不是 24 小时滑动窗口)。开高低与量来自**今天正在形成的那根**日线。
+ *    (不是 24 小时滑动窗口)。开高低与量优先用今天正在形成的那根日线;日线还停在
+ *    上一交易日时(腾讯 A 股盘中),改从当日分钟线取,和分时/最新价同一天。
  *  · 日线必须取一个**显式窗口** `[今天-30 天, 今天+1 天]` + `limit:40`:
  *    Router 门面背后的 `HostFeed` 缺省窗口以 `floor(now/DAY)` 为 `to`、以 `limit` 往前推,而
  *    Binance 的 `limit` 是从 `startTime`(含)往后数 —— 窗口太窄(或 limit 太小)
@@ -364,6 +365,56 @@ async function displayNameOf(
  * @param clock - 标的交易时段;没有就不带分时横轴。
  * @returns 行情。
  */
+/** 一组分钟线的当日开高低量。日线还没更新时用它,和分时共用同一批 bar。 */
+function barFactsOf(bars: readonly FeedBar[]): {
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly volume?: number;
+  readonly quoteVolume?: number;
+} {
+  const first = bars[0]!;
+  let high = Number.NEGATIVE_INFINITY;
+  let low = Number.POSITIVE_INFINITY;
+  let volume = 0;
+  let quoteVolume = 0;
+  let hasVolume = false;
+  let hasQuoteVolume = false;
+  for (const bar of bars) {
+    if (bar.high > high) high = bar.high;
+    if (bar.low < low) low = bar.low;
+    if (bar.volume !== undefined && Number.isFinite(bar.volume)) {
+      volume += bar.volume;
+      hasVolume = true;
+    }
+    if (bar.quoteVolume !== undefined && Number.isFinite(bar.quoteVolume)) {
+      quoteVolume += bar.quoteVolume;
+      hasQuoteVolume = true;
+    }
+  }
+  return {
+    open: first.open,
+    high,
+    low,
+    ...(hasVolume ? { volume } : {}),
+    ...(hasQuoteVolume ? { quoteVolume } : {}),
+  };
+}
+
+/** 分钟线的交易日是否已经越过最后一根日线,且是盘中的完整交易时段。 */
+function useMinuteFactsOf(
+  clock: VenueClock | undefined,
+  session: { readonly start: number; readonly end: number } | undefined,
+  sparkBars: readonly FeedBar[],
+  priceDate: string,
+  dailyDate: string,
+): boolean {
+  return clock !== undefined
+    && session !== undefined
+    && sparkBars.length > 0
+    && priceDate !== dailyDate;
+}
+
 async function quoteOf(
   feed: HostFeed,
   parsed: ParsedInstrument,
@@ -439,7 +490,7 @@ async function quoteOf(
    */
   const sparkAverage = (() => {
     if (lastMinute === undefined || spark.length === 0) return undefined;
-    const averages = vwapOf(pointsOfBars(minuteBars as never));
+    const averages = vwapOf(pointsOfBars(sparkBars as never));
     if (averages.length !== spark.length) return undefined;
     const out: number[] = [];
     let last: number | undefined;
@@ -462,7 +513,21 @@ async function quoteOf(
   const priceDate = lastMinute === undefined
     ? utcDateOf(lastDaily.time)
     : minuteSessionDateOf(clock, session, lastMinute.time);
-  const prevDaily = priceDate === utcDateOf(lastDaily.time) ? previousDaily : lastDaily;
+  const dailyDate = utcDateOf(lastDaily.time);
+  const sessionBars = useMinuteFactsOf(clock, session, sparkBars, priceDate, dailyDate)
+    ? sparkBars.filter((bar) => minuteSessionDateOf(clock, session, bar.time) === priceDate)
+    : [];
+  const useMinuteFacts = sessionBars.length > 0;
+  const dayFacts = useMinuteFacts
+    ? barFactsOf(sessionBars)
+    : {
+      open: lastDaily.open,
+      high: lastDaily.high,
+      low: lastDaily.low,
+      ...(lastDaily.volume === undefined ? {} : { volume: lastDaily.volume }),
+      ...(lastDaily.quoteVolume === undefined ? {} : { quoteVolume: lastDaily.quoteVolume }),
+    };
+  const prevDaily = priceDate === dailyDate ? previousDaily : lastDaily;
   /*
    * 价格落在最后一根日线那一天、却没有上一根:日线窗口不完整,没有前收可算
    * (编一个 0 比失败更糟)。最后一根本身就是上一交易日时不需要它。
@@ -474,8 +539,8 @@ async function quoteOf(
   const chg = price - prevClose;
   const pct = prevClose === 0 ? 0 : (chg / prevClose) * 100;
   const asOf = lastMinute?.time ?? lastDaily.time;
-  const volume = lastDaily.volume;
-  const quoteVolume = lastDaily.quoteVolume;
+  const volume = dayFacts.volume;
+  const quoteVolume = dayFacts.quoteVolume;
 
   return {
     key,
@@ -489,9 +554,9 @@ async function quoteOf(
     prevClose,
     pct,
     chg,
-    open: lastDaily.open,
-    high: lastDaily.high,
-    low: lastDaily.low,
+    open: dayFacts.open,
+    high: dayFacts.high,
+    low: dayFacts.low,
     ...(volume === undefined ? {} : { volume }),
     // 优先用交易所的计价货币成交额(Binance quoteVolume);没有才用 volume×price 近似。
     ...(quoteVolume !== undefined
