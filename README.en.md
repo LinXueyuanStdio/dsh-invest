@@ -9,7 +9,7 @@
   <a href="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://www.npmjs.com/package/dsh-invest"><img alt="npm" src="https://img.shields.io/npm/v/dsh-invest?label=npm&color=4d6bfe"></a>
   <a href="./packages/dsh-invest/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4d6bfe.svg"></a>
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="Supported kernel" src="https://img.shields.io/badge/dsh-0.1.5--0.3.0--rc.2-2f6f4f"></a>
+  <a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="Supported kernel" src="https://img.shields.io/badge/dsh-0.1.5--0.3.0--rc.3-2f6f4f"></a>
   <a href="https://github.com/LinXueyuanStdio/dsh-invest"><img alt="Status" src="https://img.shields.io/badge/status-beta-f0a441"></a>
 </p>
 

@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-twse",
   "description": "台湾证券交易所（TWSE）上市公司目录、日线与收盘快照；官方开放数据，免 API Key，免费；可选。 | Taiwan Stock Exchange listed companies, daily candles and closing snapshot from official open data; no API key needed, free; optional.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

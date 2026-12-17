@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-blockchain-com",
   "description": "Bitcoin 链上统计与序列，含价格、哈希率、交易数、难度与内存池；无需 API Key，免费；可选。 | Bitcoin on-chain stats and series covering price, hash rate, transactions, difficulty and mempool; no API key needed, free; optional.",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

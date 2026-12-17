@@ -50,7 +50,7 @@ body:
     attributes:
       label: DSH 版本
       description: 终端里跑 `dsh --version`，把输出贴进来（DSH Desktop 用户也请跑一下）。
-      placeholder: 0.3.0-rc.2
+      placeholder: 0.3.0-rc.3
     validations:
       required: true
 
@@ -59,7 +59,7 @@ body:
     attributes:
       label: dsh-invest 版本
       description: "`npm ls dsh-invest` 的输出，或右侧栏页脚上显示的版本。"
-      placeholder: 0.11.0
+      placeholder: 0.12.0
     validations:
       required: true
 

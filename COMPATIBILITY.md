@@ -3,13 +3,14 @@
 本插件与宿主、与各个可选服务之间的**边界**,以及每条边界的证据。只记别的文件
 没有承载的**决定**与**限制**;代码能自证的不重复。
 
-最后核对:**2026-12-15**。已实跑的宿主 `@deepseek-ai/dsh` 有 `0.2.2-rc.5`、
-`0.3.0-rc.1`(桌面应用当前安装的版本)与 **`0.3.0-rc.2`**(npm `latest` / `next`);
-rc.5 与 rc.1 此前在隔离 profile 里跑过,rc.2 上重新验证了 `/dsh-invest/health` 200、
-带令牌的 `/dsh-invest/actions` 200、`/dsh-invest/mux` 可连、CLI `doctor` 能连上,
-并在真实页面打开插件详情页确认设置面板。`@deepseek-ai/schemastery`:rc.5 是 `3.19.x`、
-0.3.0-rc.1 与 0.3.0-rc.2 是 `3.20.x`,我们的 peer `^3.18.2` 覆盖两者。
-本仓库版本:核心 `0.11.1` / 首页 `0.7.4` / 东财 `0.8.4` / Viben `0.7.0`。
+最后核对:**2026-12-18**。已实跑的宿主 `@deepseek-ai/dsh` 有 `0.2.2-rc.5`、
+`0.3.0-rc.1`(桌面应用当前安装的版本)、`0.3.0-rc.2` 与 **`0.3.0-rc.3`**(npm `latest`;
+`next` 已到 `0.3.0-rc.4`);rc.5 与 rc.1 此前在隔离 profile 里跑过,rc.2 上验证过一次,
+rc.3 上重新验证了 `/dsh-invest/health` 200、带令牌的 `/dsh-invest/actions` 200、
+`/dsh-invest/mux` 可连、CLI `doctor` 能连上,并在真实页面打开插件详情页确认设置面板。
+`@deepseek-ai/schemastery`:rc.5 是 `3.19.x`、0.3.0-rc.1 / rc.2 / rc.3 是 `3.20.x`
+(rc.3 为 `3.20.1`),我们的 peer `^3.18.2` 覆盖两者。
+本仓库版本:核心 `0.12.0` / 首页 `0.7.5` / 东财 `0.8.5` / Viben `0.7.0`。
 
 > **路径约定**:核心包住在 [`packages/dsh-invest/`](./packages/dsh-invest),
 > 所以本文里的 `src/...`、`scripts/...`、`lib/...`、`package.json` 一律相对**该目录**;
@@ -62,6 +63,12 @@ peer,声明后三条 peer 会被忽略。继续走 peer 的理由是它同时表
 
 **门禁管「能不能装上」;装上了能不能用由形状再证回答**(`src/client/services.ts`
 在使用点再证一次结构,不符就当没有这个能力)—— 两件事,别互相替代。
+
+**内置聊天预设从 `0.3.0-rc.3` 起只提供 `web_search` / `web_fetch`**
+(`packages/bundle/web-app/presets/chat.patch.yml` 的 `tool-registry-native.allow`):
+`invest_action` 在聊天模式对模型不可见,调用返回 `UNKNOWN_TOOL`。本插件经
+`startCreatorSession` 新建的会话显式选 `cordis` 预设(`src/client/navigation.ts`),
+不受影响;用户要在聊天模式里让模型操作投资时改用标准模式。
 
 **启动期环境分层会挡住整个进程**:宿主从 `0.2.1-rc.2` 起把**调用方目录的 `.env`**
 (与 `$DSH_HOME/.env`)当环境层读,并且拒绝其中的 `DSH_` / `XDG_` / `DYLD_` /
