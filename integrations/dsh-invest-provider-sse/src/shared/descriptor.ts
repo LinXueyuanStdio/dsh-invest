@@ -19,8 +19,8 @@ export const SOURCE_LABEL = { zh: '上交所 ETF', en: 'SSE ETFs' } as const;
 
 /** 一句话说明(设置页的插件数据源列表读它)。 */
 export const SOURCE_DESCRIPTION = {
-  zh: '上交所 ETF 目录 + 日线(周/月由日线聚合)',
-  en: 'SSE ETF catalog + daily bars (weekly/monthly aggregated from daily)',
+  zh: '上交所 ETF 目录 + 5 分钟(当日)/日线(周/月由日线聚合)',
+  en: 'SSE ETF catalog + current-day 5m bars and daily bars (weekly/monthly aggregated from daily)',
 } as const;
 
 /**

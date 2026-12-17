@@ -108,6 +108,82 @@ export function klineUrl(code: string, base: string = KLINE_BASE): string {
 }
 
 /**
+ * 5 分钟线端点的 URL。
+ *
+ * `/min` 只回当前交易日的 5 分钟 OHLCV；它没有日期参数，窗口只能由调用方
+ * 按返回的时间裁。
+ * @param code - 裸 6 位代码。
+ * @param base - 端点 origin（测试/代理镜像可换）。
+ * @returns 完整 URL。
+ */
+export function minUrl(code: string, base: string = KLINE_BASE): string {
+  const params = new URLSearchParams({ begin: '0', end: '-1' });
+  return `${base}/v1/sh1/min/${code}?${params.toString()}`;
+}
+
+/**
+ * 5 分钟行时间 → bar 开始时刻。
+ *
+ * 上游时间是 `YYYYMMDDHHMMSS` 的 bar **结束**标签（首根 09:35 覆盖 09:30–09:35），
+ * 而 `Bar.eventTime` 是开始时刻；按上海时间换算后减 5 分钟。
+ * @param raw - 上游第一列。
+ * @returns epoch 毫秒。
+ */
+function timeOfMinute(raw: unknown): number {
+  const text = typeof raw === 'number' && Number.isInteger(raw) ? String(raw)
+    : typeof raw === 'string' ? raw.trim() : '';
+  const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(text);
+  if (match === null) throw new Error(`上交所 5 分钟 K 线时间形状不符：${String(raw)}`);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year
+    || date.getUTCMonth() !== month - 1
+    || date.getUTCDate() !== day
+    || hour > 23 || minute > 59 || second > 59) {
+    throw new Error(`上交所 5 分钟 K 线时间不合法：${text}`);
+  }
+  return Date.UTC(year, month - 1, day, hour - 8, minute, second) - 5 * 60_000;
+}
+
+/**
+ * 解析 5 分钟 K 线响应。
+ * @param payload - `/min` 的响应。
+ * @param expectedCode - 请求的裸 6 位代码（给了就核对响应里的 `code`）。
+ * @returns 升序 5 分钟 bar。
+ */
+export function parseMinuteKline(payload: unknown, expectedCode?: string): FeedBar[] {
+  const record = recordOf(payload);
+  if (record === undefined) throw new Error('上交所 5 分钟 K 线响应不是对象。');
+  const code = record['code'];
+  if (expectedCode !== undefined && code !== undefined && String(code) !== expectedCode) {
+    throw new Error(`上交所 5 分钟 K 线返回了 ${String(code)}，不是请求的 ${expectedCode}。`);
+  }
+  const rows = record['kline'];
+  if (!Array.isArray(rows)) throw new Error('上交所 5 分钟 K 线缺 kline 数组。');
+  const bars: FeedBar[] = [];
+  for (const raw of rows) {
+    if (!Array.isArray(raw) || raw.length < 7) {
+      throw new Error(`上交所 5 分钟 K 线行不是 7 列数组：${JSON.stringify(raw)}`);
+    }
+    bars.push({
+      time: timeOfMinute(raw[0]),
+      open: numberOf(raw[1], 'open'),
+      high: numberOf(raw[2], 'high'),
+      low: numberOf(raw[3], 'low'),
+      close: numberOf(raw[4], 'close'),
+      volume: numberOf(raw[5], 'volume'),
+      quoteVolume: numberOf(raw[6], 'amount'),
+    });
+  }
+  return bars.sort((left, right) => left.time - right.time);
+}
+
+/**
  * 解析日 K 线响应。
  *
  * 一行坏掉就整份作废（与目录相反）：目录少一只只是搜不到，序列里少一根或错一根
@@ -230,6 +306,7 @@ function toBar(bar: {
   readonly low: number;
   readonly close: number;
   readonly volume?: number;
+  readonly quoteVolume?: number;
 }): Bar {
   return {
     eventTime: bar.time as Bar['eventTime'],
@@ -238,6 +315,7 @@ function toBar(bar: {
     low: bar.low,
     close: bar.close,
     ...(bar.volume === undefined ? {} : { volume: bar.volume }),
+    ...(bar.quoteVolume === undefined ? {} : { amount: bar.quoteVolume }),
   };
 }
 
@@ -248,7 +326,7 @@ function toBar(bar: {
 export function sseHistoryFacet(): HistoryFacet {
   return {
     caps: {
-      timeframes: ['1d', '1w', '1M'],
+      timeframes: ['5m', '1d', '1w', '1M'],
       pageSize: MAX_LIMIT,
       adjust: ['none'],
       notCoveredStatus: [],
@@ -257,6 +335,20 @@ export function sseHistoryFacet(): HistoryFacet {
     async fetch(q, port) {
       const code = sseCodeOf(q.series.symbol);
       if (code === undefined) throw new Error(`${q.series.symbol} 不是上交所 ETF 代码。`);
+      if (q.series.timeframe === '5m') {
+        const response = await port.fetchJson(minUrl(code), {
+          headers: { Referer: REFERER },
+        });
+        if (response.status < 200 || response.status >= 300) {
+          throw httpStatusError(response.status, '上交所 5 分钟 K 线');
+        }
+        const bars = parseMinuteKline(response.body, code);
+        const from = q.from ?? 0;
+        const to = q.to ?? Number.MAX_SAFE_INTEGER;
+        const limit = q.limit ?? MAX_LIMIT;
+        const inside = bars.filter((bar) => bar.time >= from && bar.time <= to);
+        return { bars: (inside.length > limit ? inside.slice(inside.length - limit) : inside).map(toBar) };
+      }
       const timeframe = VELA[q.series.timeframe];
       if (timeframe === undefined) {
         throw new Error(`sse 不支持周期 ${String(q.series.timeframe)}。`);
