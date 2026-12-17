@@ -1,6 +1,5 @@
 /**
- * hover K 线的订阅生命周期：图 ready 后才订阅实时 bar；页面不可见退订，
- * 恢复可见重订；卸载时退订并销毁图。
+ * hover 图：SVG 渲染、A 股分时轴与订阅生命周期。
  * @module tests/client/quote-hover-chart
  */
 
@@ -10,35 +9,12 @@ import type { OHLCV } from '@luxalgo/vela';
 import { QuoteHoverChart } from '../../src/client/components/quote-hover-chart.tsx';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
-const vela = vi.hoisted(() => {
-  class FakeChart {
-    static instances: FakeChart[] = [];
-    readonly renderer = { applyConfig: vi.fn(), set: vi.fn() };
-    readonly setMarket = vi.fn(async () => undefined);
-    readonly setVisibleRangePreset = vi.fn();
-    readonly destroy = vi.fn();
-    constructor(
-      readonly container: HTMLElement,
-      readonly options: unknown,
-    ) {
-      FakeChart.instances.push(this);
-    }
-    async ready(): Promise<void> {}
-  }
-  return { FakeChart };
-});
-
-vi.mock('@luxalgo/vela', () => ({ Vela: vela.FakeChart }));
-vi.mock('../../src/client/chart/vela-locale.ts', () => ({
-  ensureVelaLocales: vi.fn(),
-  velaLocaleOf: (locale: string) => locale,
-}));
+vi.mock('../../src/client/quote-chart-data.ts', () => data);
 
 const data = vi.hoisted(() => ({
   loadQuoteChartData: vi.fn(),
   preloadQuoteHoverChart: vi.fn(),
 }));
-vi.mock('../../src/client/quote-chart-data.ts', () => data);
 
 const stream = vi.hoisted(() => {
   const subscriptions: Array<{ readonly stop: ReturnType<typeof vi.fn> }> = [];
@@ -56,6 +32,18 @@ const stream = vi.hoisted(() => {
 vi.mock('../../src/client/chart/market-stream.ts', () => ({
   sharedMarketStream: stream.sharedMarketStream,
 }));
+
+const LABELS = {
+  loading: 'loading',
+  empty: 'empty',
+  error: 'error',
+  average: 'Avg',
+  prevClose: 'Prev close',
+  open: 'Open',
+  lunch: 'Lunch',
+  intraday: 'Intraday',
+  window: '24H',
+} as const;
 
 const BARS: OHLCV[] = [
   { time: 60_000, open: 10, high: 11, low: 9, close: 10.5, volume: 1 },
@@ -92,7 +80,6 @@ beforeEach(() => {
   data.preloadQuoteHoverChart.mockReset();
   stream.subscriptions.length = 0;
   stream.subscribe.mockClear();
-  vela.FakeChart.instances.length = 0;
 });
 
 afterEach(() => {
@@ -100,15 +87,21 @@ afterEach(() => {
 });
 
 describe('QuoteHoverChart', () => {
-  it('ready 后订阅实时 bar；隐藏退订；恢复可见重订；卸载销毁图', async () => {
+  it('ready 后画 SVG 并订阅实时 bar；隐藏退订；恢复可见重订；卸载退订', async () => {
     const mounted = mount(createElement(QuoteHoverChart, {
       target: target(),
       locale: 'en',
-      labels: { loading: 'loading', empty: 'empty', error: 'error' },
-      previousClose: 10,
+      labels: LABELS,
+      currentPrice: 12,
+      openPrice: 10,
+      previousClose: 9.5,
+      trend: 'up',
     }));
     await waitReady(mounted);
-    expect(vela.FakeChart.instances).toHaveLength(1);
+    expect(mounted.query('svg[data-testid="quote-hover-chart-svg"]')).not.toBeNull();
+    expect(mounted.query('[data-testid="quote-hover-chart-current-price"]')?.textContent).toBe('12.00');
+    expect(mounted.text()).toContain('24H');
+    expect(mounted.text()).toContain('Open 10.00');
     expect(stream.subscribe).toHaveBeenCalledTimes(1);
     const firstStop = stream.subscriptions[0]!.stop;
 
@@ -129,6 +122,56 @@ describe('QuoteHoverChart', () => {
 
     mounted.unmount();
     expect(secondStop).toHaveBeenCalledTimes(1);
-    expect(vela.FakeChart.instances[0]!.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('A 股分时按交易窗口压掉午休，标出时段边界与均价、昨收', async () => {
+    const day = '2026-12-17';
+    const clock = {
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+      holidays: [],
+    };
+    const from = Date.parse(`${day}T09:30:00+08:00`);
+    const bars: OHLCV[] = [
+      { time: from, open: 10, high: 11, low: 9, close: 10.5, volume: 1 },
+      { time: Date.parse(`${day}T13:00:00+08:00`), open: 10.5, high: 12, low: 10, close: 11.5, volume: 2 },
+      { time: Date.parse(`${day}T14:00:00+08:00`), open: 11.5, high: 12, low: 11, close: 11, volume: 1 },
+    ];
+    data.loadQuoteChartData.mockResolvedValueOnce({
+      plan: {
+        mode: 'intraday',
+        timeframe: '1',
+        priceStyle: 'line',
+        from,
+        to: Date.parse(`${day}T15:00:00+08:00`),
+        limit: 330,
+        clock,
+      },
+      bars,
+      identity: { family: 'stock' },
+    });
+    const mounted = mount(createElement(QuoteHoverChart, {
+      target: { venue: 'tencent', ticker: '600519', market: 'stock', family: 'stock' },
+      locale: 'en',
+      labels: LABELS,
+      currentPrice: 12,
+      previousClose: 9.5,
+      openPrice: 10,
+      trend: 'down',
+    }));
+    await waitReady(mounted);
+    const text = mounted.text();
+    expect(text).toContain('12-17 · Intraday');
+    expect(text).toContain('Avg');
+    expect(text).toContain('Prev close 9.50');
+    expect(text).toContain('09:30');
+    expect(text).toContain('11:30');
+    expect(text).toContain('13:00');
+    expect(text).toContain('14:01');
+    expect(text).toContain('Lunch');
+    expect(mounted.query('[data-testid="quote-hover-chart-current-price"]')?.textContent).toBe('12.00');
   });
 });

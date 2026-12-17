@@ -234,11 +234,6 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
   const { active, colorScheme, display, locale, quote, t, target, venue } = props;
   const dir = directionOf(quote);
   const chartLocale = locale === 'zh' ? 'zh' : 'en';
-  const referenceClose = quote === undefined
-    ? undefined
-    : Number.isFinite(quote.price) && Number.isFinite(quote.pct) && quote.pct > -100
-      ? quote.price / (1 + quote.pct / 100)
-      : quote.prevClose;
   const facts = [
     { key: 'high', label: t('panel.watch.high'), value: formatPrice(quote?.high, locale) },
     { key: 'low', label: t('panel.watch.low'), value: formatPrice(quote?.low, locale) },
@@ -258,7 +253,7 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
           </span>
         </div>
         <div className="dsh-invest-watchlist-hover-price" data-dir={dir}>
-          <strong>{formatPrice(quote?.price, locale)}</strong>
+          <strong data-testid="watchlist-panel-hover-price">{formatPrice(quote?.price, locale)}</strong>
           <span>{formatSigned(quote?.pct, locale, '%')}</span>
         </div>
       </div>
@@ -276,11 +271,20 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
           locale={chartLocale}
           colorScheme={colorScheme}
           active={active}
-          {...(referenceClose === undefined ? {} : { previousClose: referenceClose })}
+          {...(quote?.prevClose === undefined ? {} : { previousClose: quote.prevClose })}
+          {...(quote?.open === undefined ? {} : { openPrice: quote.open })}
+          {...(quote?.price === undefined ? {} : { currentPrice: quote.price })}
+          trend={dir}
           labels={{
             loading: t('panel.watch.chart.loading'),
             empty: t('panel.watch.chart.empty'),
             error: t('panel.watch.chart.error'),
+            average: t('panel.watch.chart.average'),
+            prevClose: t('panel.watch.chart.prevClose'),
+            open: t('panel.watch.chart.open'),
+            lunch: t('panel.watch.chart.lunch'),
+            intraday: t('panel.watch.chart.intraday'),
+            window: t('panel.watch.chart.window'),
           }}
         />
       </div>

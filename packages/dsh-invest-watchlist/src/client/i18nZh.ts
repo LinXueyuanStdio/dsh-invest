@@ -559,6 +559,12 @@ export const DICT_ZH = {
   'panel.watch.chart.loading': 'K 线加载中',
   'panel.watch.chart.empty': '暂无 K 线数据',
   'panel.watch.chart.error': 'K 线读取失败',
+  'panel.watch.chart.average': '均价',
+  'panel.watch.chart.prevClose': '昨收',
+  'panel.watch.chart.open': '开盘',
+  'panel.watch.chart.lunch': '午休',
+  'panel.watch.chart.intraday': '分时',
+  'panel.watch.chart.window': '24H',
 } as const;
 
 /** 字典 key 的联合(英文那份用 `satisfies` 对齐)。 */

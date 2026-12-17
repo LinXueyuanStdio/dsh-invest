@@ -562,4 +562,10 @@ export const DICT_EN = {
   'panel.watch.chart.loading': 'Loading chart',
   'panel.watch.chart.empty': 'No chart data',
   'panel.watch.chart.error': 'Could not load chart',
+  'panel.watch.chart.average': 'Avg',
+  'panel.watch.chart.prevClose': 'Prev close',
+  'panel.watch.chart.open': 'Open',
+  'panel.watch.chart.lunch': 'Lunch',
+  'panel.watch.chart.intraday': 'Intraday',
+  'panel.watch.chart.window': '24H',
 } as const satisfies Record<DictKey, string>;

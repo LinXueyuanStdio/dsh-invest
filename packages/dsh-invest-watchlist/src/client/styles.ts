@@ -4000,7 +4000,7 @@ const CSS = `
 
 .dsh-invest-watchlist-hover-chart {
   box-sizing: border-box;
-  height: 140px;
+  height: 156px;
   min-width: 0;
   padding-top: 6px;
   border-top: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));

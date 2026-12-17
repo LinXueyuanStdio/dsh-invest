@@ -163,7 +163,7 @@ export function loadQuoteChartData(
 }
 
 /**
- * hover 前的预取：把 Vela 模块与这段历史先拉到本地。
+ * hover 前的预取：先把这段历史拉到本地。
  *
  * 失败不外抛：卡片打开时会按正常错误态再读一次，预取不该制造未处理的拒绝。
  * @param target - 结构化标的。
@@ -173,8 +173,6 @@ export async function preloadQuoteHoverChart(
   target: QuoteChartTarget,
   locale: 'zh' | 'en',
 ): Promise<void> {
-  void import('@luxalgo/vela').catch(() => undefined);
-  void import('./chart/vela-locale.ts').catch(() => undefined);
   try {
     await loadQuoteChartData(target, locale);
   } catch {

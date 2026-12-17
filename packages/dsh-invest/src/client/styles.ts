@@ -21631,6 +21631,52 @@ const CSS = `
   pointer-events: none;
 }
 
+.dsh-invest-quote-hover-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.dsh-invest-quote-hover-grid {
+  stroke: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  stroke-width: 1;
+}
+
+.dsh-invest-quote-hover-axis {
+  stroke: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  stroke-width: 1;
+}
+
+.dsh-invest-quote-hover-reference {
+  stroke: var(--dsw-alias-label-tertiary, #8a8f98);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.dsh-invest-quote-hover-axis-text {
+  fill: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-quote-hover-date-text {
+  fill: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-quote-hover-legend-text {
+  fill: var(--dsw-alias-label-secondary, #6b7280);
+  font-size: 7.5px;
+}
+
+.dsh-invest-quote-hover-pill-text {
+  fill: #fff;
+  font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
+}
+
 .dsh-invest-quote-chart-state {
   position: absolute;
   inset: 0;

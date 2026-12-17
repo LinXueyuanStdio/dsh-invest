@@ -44,6 +44,18 @@ async function openSessionPanel(page: Page): Promise<void> {
   await expect(panel).toBeVisible({ timeout: 10_000 });
 }
 
+/** A 股最近一场在 15:00 收盘之后的同一日期，保证分时图覆盖完整上午/下午与午休。 */
+function todayAfterClose(): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const value = (type: string): string => parts.find((part) => part.type === type)?.value ?? '';
+  return Date.parse(`${value('year')}-${value('month')}-${value('day')}T16:00:00+08:00`);
+}
+
 function historyInterval(timeframe: string): number {
   const match = /^(\d+)([smhd])$/.exec(timeframe);
   if (match === null) return 60_000;
@@ -356,7 +368,8 @@ test.describe('US-114 会话面板的盯盘与交易组件', () => {
     const hoverChart = page.getByTestId('quote-hover-chart');
     await expect(hoverChart).toHaveAttribute('data-mode', 'window', { timeout: 30_000 });
     await expect(hoverChart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
-    await expect(hoverChart.locator('canvas').first()).toBeVisible({ timeout: 20_000 });
+    const hoverChartSvg = hoverChart.locator('svg[data-testid="quote-hover-chart-svg"]');
+    await expect(hoverChartSvg).toBeVisible({ timeout: 20_000 });
     // 1440 根被单页 1000 根截断后，客户端要再向更早翻一页。
     expect(btcHistoryLimits.some((limit) => limit > 1000)).toBe(true);
     expect(btcHistoryLimits.length).toBeGreaterThanOrEqual(2);
@@ -366,6 +379,13 @@ test.describe('US-114 会话面板的盯盘与交易组件', () => {
     expect(sourceBars).toBeGreaterThan(1400);
     expect(chartBars).toBeLessThanOrEqual(300);
     expect(await canvasHost.getAttribute('data-interval')).toBe('6');
+    await expect(hoverChartSvg).toContainText('24H');
+    await expect(hoverChartSvg).toContainText(/Open|开盘/);
+    await expect.poll(async () => {
+      const header = await hoverCard.getByTestId('watchlist-panel-hover-price').textContent();
+      const current = await hoverChart.getByTestId('quote-hover-chart-current-price').textContent();
+      return current === header;
+    }, { timeout: 10_000 }).toBe(true);
     await page.waitForTimeout(300);
     await shot(page, testInfo, 'us114-session-panel-hover');
     await page.mouse.move(400, 200);
@@ -383,17 +403,32 @@ test.describe('US-114 会话面板的盯盘与交易组件', () => {
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
 
     // A 股走最近一场的日内分时：同一条 hover 入口，图形态由 venue 的时钟决定。
+    // 固定到当天收盘后，分时才覆盖完整上下午与午休。
+    await page.clock.setFixedTime(todayAfterClose());
     await aShareRow.hover();
     await expect(hoverCard).toBeVisible({ timeout: 20_000 });
     await expect(hoverCard).toContainText('贵州茅台');
     await expect(hoverCard).toContainText('600519');
     await expect(hoverChart).toHaveAttribute('data-mode', 'intraday', { timeout: 30_000 });
     await expect(hoverChart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
-    await expect(hoverChart.locator('canvas').first()).toBeVisible({ timeout: 20_000 });
+    await expect(hoverChartSvg).toBeVisible({ timeout: 20_000 });
+    await expect(hoverChartSvg).toContainText('09:30');
+    await expect(hoverChartSvg).toContainText('11:30');
+    await expect(hoverChartSvg).toContainText('13:00');
+    await expect(hoverChartSvg).toContainText('15:00');
+    await expect(hoverChartSvg).toContainText(/午休|Lunch/);
+    await expect(hoverChartSvg).toContainText(/均价|Avg/);
+    await expect(hoverChartSvg).toContainText(/昨收|Prev close/);
+    await expect.poll(async () => {
+      const header = await hoverCard.getByTestId('watchlist-panel-hover-price').textContent();
+      const current = await hoverChart.getByTestId('quote-hover-chart-current-price').textContent();
+      return current === header;
+    }, { timeout: 10_000 }).toBe(true);
     await page.waitForTimeout(300);
     await shot(page, testInfo, 'us114-session-panel-hover-a-share');
     await page.mouse.move(400, 200);
     await expect(hoverCard).toBeHidden({ timeout: 10_000 });
+    await page.clock.setFixedTime(Date.now());
 
     const tradingSection = page.locator('[data-session-panel-section="dsh-invest.trading"]');
     const tradingRow = tradingSection.locator(
