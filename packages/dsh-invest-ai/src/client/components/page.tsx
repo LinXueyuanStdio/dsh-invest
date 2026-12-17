@@ -520,12 +520,12 @@ export function createTokenPlanPage(
     const loading = snapshot.status === 'loading' && status.endpoints.baseUrl === '';
 
     useEffect(() => {
-      if (loggedIn) void store.loadModels();
+      if (loggedIn) void store.loadModels(true);
     }, [loggedIn, store]);
 
     const refresh = async (): Promise<void> => {
       setBusy(true);
-      await store.refresh(true);
+      await Promise.all([store.refresh(true), store.loadModels(true)]);
       setBusy(false);
     };
     const logout = async (): Promise<void> => {
