@@ -86,6 +86,9 @@ const PanelHoverCard = HoverCard as unknown as (props: PanelHoverCardProps) => R
 /** 面板里最多列出来的标的数。 */
 const PANEL_ITEM_LIMIT = 5;
 
+/** 盯盘区整页轮换间隔。 */
+const PANEL_ROTATION_MS = 20_000;
+
 /** 当前会话工作区的自选；未到时作为稳定回退。 */
 const EMPTY_ITEMS: readonly WatchlistItem[] = [];
 const EMPTY_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
@@ -273,8 +276,6 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
           active={active}
           {...(quote?.prevClose === undefined ? {} : { previousClose: quote.prevClose })}
           {...(quote?.open === undefined ? {} : { openPrice: quote.open })}
-          {...(quote?.high === undefined ? {} : { highPrice: quote.high })}
-          {...(quote?.low === undefined ? {} : { lowPrice: quote.low })}
           {...(quote?.price === undefined ? {} : { currentPrice: quote.price })}
           {...(quote?.spark === undefined ? {} : { spark: quote.spark })}
           {...(quote?.sparkAverage === undefined ? {} : { sparkAverage: quote.sparkAverage })}
@@ -520,10 +521,32 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
     };
   }, [store]);
   const document = snapshot.document;
-  const items = useMemo(
-    () => (document === undefined ? EMPTY_ITEMS : watchlistPanelItemsOf(document)),
+  const orderedItems = useMemo(
+    () => (document === undefined ? EMPTY_ITEMS : watchlistPanelItemsOf(document, Number.MAX_SAFE_INTEGER)),
     [document],
   );
+  const pageCount = Math.max(1, Math.ceil(orderedItems.length / PANEL_ITEM_LIMIT));
+  const [page, setPage] = useState(0);
+  const safePage = page % pageCount;
+  /*
+   * 超过一页时整页轮换；最后一页用环形窗口补足到 5 行，避免面板高度每 20 秒
+   * 跳一次。轮换只换可见页，行情订阅跟着新页走，不把整本自选都挂上去。
+   */
+  const items = useMemo(() => {
+    if (orderedItems.length <= PANEL_ITEM_LIMIT) return orderedItems;
+    const start = (safePage * PANEL_ITEM_LIMIT) % orderedItems.length;
+    return Array.from(
+      { length: PANEL_ITEM_LIMIT },
+      (_, index) => orderedItems[(start + index) % orderedItems.length]!,
+    );
+  }, [orderedItems, safePage]);
+  useEffect(() => {
+    if (!panelVisible || pageCount <= 1) return undefined;
+    const timer = setInterval(() => {
+      setPage((value) => (value + 1) % pageCount);
+    }, PANEL_ROTATION_MS);
+    return () => clearInterval(timer);
+  }, [pageCount, panelVisible]);
   useEffect(() => {
     if (store === undefined) return;
     store.setQuotesVisible(items.map((item) => ({

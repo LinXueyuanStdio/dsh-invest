@@ -238,6 +238,31 @@ describe('渲染', () => {
     mounted.unmount();
   });
 
+  it('超过 5 只时每 20 秒整页轮换，行情订阅跟着新页走', async () => {
+    vi.useFakeTimers();
+    try {
+      const items = Array.from({ length: 7 }, (_, index) => item(`i${index}`, `70${String(index).padStart(4, '0')}`, index));
+      fetchDocument(docOf(items));
+      const quotes = items.map((one) => quoteOf(one.ticker, 10 + one.order, 1));
+      const mounted = mount(createElement(WatchlistPanelSection, section({
+        investSource: investSourceOf(fakeInvest(quotes)),
+      })));
+      await flush(async () => { await vi.advanceTimersByTimeAsync(120); });
+      const rowNames = (): string[] => mounted.queryAll('[data-testid="watchlist-panel-row"]')
+        .map((row) => row.textContent?.match(/Name \d+/)?.[0] ?? '');
+      expect(rowNames()).toHaveLength(5);
+      expect(rowNames()[0]).toBe('Name 700000');
+      await flush(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(rowNames()[0]).toBe('Name 700005');
+      expect(rowNames()).toHaveLength(5);
+      await flush(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(rowNames()[0]).toBe('Name 700000');
+      mounted.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('请求 spark/开高低，行内画迷你走势；右侧涨幅在上、最新价在下', async () => {
     fetchDocument(docOf([item('i1', '600000', 0)]));
     const requested: Array<readonly string[]> = [];

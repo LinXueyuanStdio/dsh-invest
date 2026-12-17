@@ -46,10 +46,6 @@ export interface QuoteHoverPlotProps {
   readonly currentPrice?: number;
   readonly referencePrice?: number;
   readonly referenceLabel?: string;
-  /** 卡片头部的当日事实；即使分时线没扫到，纵轴也要容纳它们。 */
-  readonly factOpen?: number;
-  readonly factHigh?: number;
-  readonly factLow?: number;
   /** 小走势列已经算好的均价；`null` 表示没有均价线，不要用 bar 再算一条。 */
   readonly averageValues?: readonly number[] | null;
   /** 小走势列给的整场横轴；盘中也要把未来的半场留出来。 */
@@ -234,9 +230,6 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
     plan,
     colorScheme,
     currentPrice,
-    factHigh,
-    factLow,
-    factOpen,
     referenceLabel,
     referencePrice,
     trend,
@@ -288,14 +281,21 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
   if (average !== undefined) values.push(...average);
   if (finite(current)) values.push(current);
   if (reference !== undefined) values.push(reference);
-  if (finite(factOpen)) values.push(factOpen);
-  if (finite(factHigh)) values.push(factHigh);
-  if (finite(factLow)) values.push(factLow);
-  const scale = priceScaleOf(
-    values.length === 0 ? 0 : Math.min(...values),
-    values.length === 0 ? 1 : Math.max(...values),
-    clamp(Math.floor(priceHeight / 26), 2, 4),
-  );
+  const valueMin = values.length === 0 ? 0 : Math.min(...values);
+  const valueMax = values.length === 0 ? 1 : Math.max(...values);
+  const valueSpan = valueMax - valueMin;
+  const valuePad = valueSpan > 0
+    ? valueSpan * 0.06
+    : Math.max(Math.abs(valueMax), 1) * 0.01;
+  const domainMin = valueMin - valuePad;
+  const domainMax = valueMax + valuePad;
+  const niceScale = priceScaleOf(domainMin, domainMax, clamp(Math.round(priceHeight / 20), 3, 5));
+  const scale = {
+    ...niceScale,
+    min: domainMin,
+    max: domainMax,
+    ticks: niceScale.ticks.filter((tick) => tick >= domainMin && tick <= domainMax),
+  };
   const currentLabel = formatPriceText(current, locale);
   const first = bars[0];
   const percentBase = reference !== undefined && reference > 0

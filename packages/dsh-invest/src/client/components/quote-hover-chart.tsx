@@ -43,8 +43,6 @@ export interface QuoteHoverChartProps {
   readonly previousClose?: number;
   /** 连续市场 24h 窗口的开盘参考线。 */
   readonly openPrice?: number;
-  readonly highPrice?: number;
-  readonly lowPrice?: number;
   /** 卡片头部的当前价；缺省取最后一根 close。 */
   readonly currentPrice?: number;
   /** 卡片涨跌方向；缺省按当前价、参考价与首根判断。 */
@@ -194,10 +192,8 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     active = true,
     colorScheme = 'cn',
     currentPrice,
-    highPrice,
     labels,
     locale,
-    lowPrice,
     openPrice,
     previousClose,
     spark,
@@ -458,9 +454,6 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
             {...(finiteNumber(currentPrice) ? { currentPrice } : {})}
             {...(finiteNumber(referencePrice) ? { referencePrice } : {})}
             {...(referenceLabel === undefined ? {} : { referenceLabel })}
-            {...(finiteNumber(openPrice) ? { factOpen: openPrice } : {})}
-            {...(finiteNumber(highPrice) ? { factHigh: highPrice } : {})}
-            {...(finiteNumber(lowPrice) ? { factLow: lowPrice } : {})}
             {...(quoteSource ? { averageValues: averageValues ?? null } : {})}
             {...(quoteSource && quoteWindows !== undefined ? { sessionWindows: quoteWindows } : {})}
             connectGaps={quoteSource ? true : undefined}

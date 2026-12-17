@@ -96,8 +96,6 @@ describe('QuoteHoverChart', () => {
       labels: LABELS,
       currentPrice: 12,
       openPrice: 10,
-      highPrice: 11,
-      lowPrice: 9,
       previousClose: 9.5,
       trend: 'up',
     }));
@@ -213,8 +211,6 @@ describe('QuoteHoverChart', () => {
       currentPrice: 11,
       previousClose: 9.5,
       openPrice: 10,
-      highPrice: 12,
-      lowPrice: 9,
       spark: [10, 10.5, 11],
       sparkAverage: [10, 10.2, 10.4],
       sparkVolume: [100, 200, 300],

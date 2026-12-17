@@ -1,5 +1,5 @@
 /**
- * hover 图的缺口、事实纵轴与刻度不跳过。
+ * hover 图的缺口、纵轴自适应、0% 基准与成交量。
  * @module tests/client/quote-hover-plot
  */
 
@@ -28,7 +28,7 @@ const PLAN = {
 } as const;
 
 describe('QuoteHoverPlot', () => {
-  it('真实时间轴有缺口时分开画面积；卡头开高低进入纵轴；当前价不删整千刻度', () => {
+  it('真实时间轴有缺口时分开画面积；纵轴按可见序列；当前价不删整千刻度', () => {
     const bars: OHLCV[] = [
       { time: 60_000, open: 42_800, high: 43_200, low: 42_600, close: 43_000, volume: 1 },
       { time: 120_000, open: 43_000, high: 43_300, low: 42_900, close: 43_100, volume: 1 },
@@ -47,9 +47,6 @@ describe('QuoteHoverPlot', () => {
       trend: 'up',
       currentPrice: 44_720,
       referencePrice: 43_000,
-      factOpen: 42_507,
-      factHigh: 45_363,
-      factLow: 42_507,
       connectGaps: false,
       labels: LABELS,
     }));
