@@ -113,6 +113,17 @@ function sparkIntervalOf(timeframe: string | undefined): SparkInterval | undefin
     : undefined;
 }
 
+/** 比 1m 粗的周期给新鲜度阈值补的余量：按 bar 时长超过 1 分钟的部分算。 */
+function sparkFreshnessSlackOf(interval: SparkInterval | undefined): number {
+  switch (interval) {
+    case '5m': return 4 * 60_000;
+    case '15m': return 14 * 60_000;
+    case '30m': return 29 * 60_000;
+    case '1h': return 59 * 60_000;
+    default: return 0;
+  }
+}
+
 /**
  * 一个时间戳落在哪个**沪深交易日**。
  *
@@ -514,14 +525,21 @@ async function quoteOf(
   const previousDaily = dailyBars.at(-2);
   let intradayBars: readonly FeedBar[] = [];
   let sparkTimeframe: string | undefined;
-  if (firstSpark !== undefined && sparkFirstRead.ok && sparkFirstRead.bars.length > 0) {
-    intradayBars = sparkFirstRead.bars;
-    sparkTimeframe = firstSpark;
+  let intradayReadFailed = false;
+  if (firstSpark !== undefined) {
+    if (!sparkFirstRead.ok) {
+      intradayReadFailed = true;
+    } else if (sparkFirstRead.bars.length > 0) {
+      intradayBars = sparkFirstRead.bars;
+      sparkTimeframe = firstSpark;
+    }
   }
   for (const timeframe of sparkCandidates.slice(1)) {
     if (intradayBars.length > 0) break;
     const read = await readSpark(timeframe);
-    if (read.ok && read.bars.length > 0) {
+    if (!read.ok) {
+      intradayReadFailed = true;
+    } else if (read.bars.length > 0) {
       intradayBars = read.bars;
       sparkTimeframe = timeframe;
     }
@@ -540,8 +558,8 @@ async function quoteOf(
    * 可重试的故障画成一条看起来正常的日线走势。
    */
   const dailySpark = venueTimeframes !== undefined
-    && sparkCandidates.length === 0
     && intradayBars.length === 0
+    && !intradayReadFailed
     && dailyBars.length >= 2;
   const sparkSource = dailySpark ? dailyBars : intradayBars;
   const spark = sparkSource.map((bar) => bar.close);
@@ -566,6 +584,7 @@ async function quoteOf(
     : dailySpark
       ? '1d'
       : sparkIntervalOf(sparkTimeframe);
+  const freshnessSlack = sparkFreshnessSlackOf(sparkInterval);
   /*
    * 自选列的均价线：只在这一列真的来自 **1 分钟** bar 时给（其他退路不给）。
    * VWAP 的定义与分时视图/详情页 tab 同一份 `vwapOf`。
@@ -669,7 +688,7 @@ async function quoteOf(
      * 不拿日线的日期判断:A 股盘中(Tencent)日线只到上一交易日,分钟线却是实时
      * 的 —— 按日线判会把整屏 A 股都标成过期。
      */
-    stale: quoteBar === undefined || fetchedAt - asOf > QUOTE_LIVE_WINDOW_MS,
+    stale: quoteBar === undefined || fetchedAt - asOf > QUOTE_LIVE_WINDOW_MS + freshnessSlack,
   };
 }
 

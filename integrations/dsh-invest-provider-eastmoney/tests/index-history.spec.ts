@@ -93,19 +93,7 @@ describe('eastmoney index/board history', () => {
     expect(page.bars[0]!.eventTime).toBe(Date.UTC(2026, 10, 20, 1, 31));
   });
 
-  it('全球指数声明 1m，走 trends2 与 100.<CODE>', async () => {
-    expect(eastmoneyIndexHistoryFacet('world').caps.timeframes).toContain('1m');
-    const fake = fakePort({ rc: 0, data: { trends: ['2026-11-20 09:31,100,100,101,99,1000,2000,100'] } });
-    const base = query('n225');
-    const page = await eastmoneyIndexHistoryFacet('world').fetch({
-      ...base,
-      series: { ...base.series, timeframe: '1m' },
-      from: Date.parse('2026-11-20T00:00:00Z'),
-      to: Date.parse('2026-11-20T08:00:00Z'),
-    }, fake.port);
-    expect(fake.urls[0]).toContain('/api/qt/stock/trends2/get');
-    expect(new URL(fake.urls[0]!).searchParams.get('secid')).toBe('100.N225');
-    expect(page.bars).toHaveLength(1);
-    expect(page.bars[0]!.eventTime).toBe(Date.UTC(2026, 10, 20, 1, 31));
+  it('全球指数不声明 1m：没有可靠的时区映射', () => {
+    expect(eastmoneyIndexHistoryFacet('world').caps.timeframes).toEqual(['1d', '1w', '1M']);
   });
 });

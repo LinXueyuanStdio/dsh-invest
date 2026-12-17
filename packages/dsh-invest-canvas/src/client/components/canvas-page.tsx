@@ -69,6 +69,7 @@ import type {
   CanvasResolvedSubscription,
   Translate,
 } from '../card-contract.ts';
+import { canvasSparkIntervalOf } from '../card-contract.ts';
 import { CanvasAgentContext } from '../cards/builtin.tsx';
 import { boundTranslate, type LocaleSource } from '../i18n.ts';
 import { NARROW_BREAKPOINT, REFRESH_INTERVAL_MS, SAVE_DEBOUNCE_MS } from '../constants.ts';
@@ -138,7 +139,7 @@ function quoteOf(value: unknown): CanvasQuote | undefined {
   const ticker = record['ticker'];
   const price = record['price'];
   if (typeof key !== 'string' || key === '' || typeof price !== 'number') return undefined;
-  const sparkInterval = record['sparkInterval'];
+  const sparkInterval = canvasSparkIntervalOf(record['sparkInterval']);
   return {
     key,
     ...(typeof ticker === 'string' ? { ticker } : {}),
@@ -150,9 +151,7 @@ function quoteOf(value: unknown): CanvasQuote | undefined {
     ...(Array.isArray(record['spark'])
       ? { spark: record['spark'].filter((one): one is number => typeof one === 'number') }
       : {}),
-    ...(sparkInterval === '1m' || sparkInterval === '1h' || sparkInterval === '1d'
-      ? { sparkInterval }
-      : {}),
+    ...(sparkInterval === undefined ? {} : { sparkInterval }),
   };
 }
 

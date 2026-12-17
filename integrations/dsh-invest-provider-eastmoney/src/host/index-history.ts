@@ -67,7 +67,8 @@ export function eastmoneyIndexHistoryFacet(
   return {
     caps: {
       markets: ['stock'],
-      timeframes: ['1m', '1d', '1w', '1M'],
+      // 全球指数跨时区，`trends2` 的本地裸串折不准，所以只有日周月。
+      timeframes: kind === 'world' ? ['1d', '1w', '1M'] : ['1m', '1d', '1w', '1M'],
       pageSize: 1000,
       adjust: ['none'],
       notCoveredStatus: [],

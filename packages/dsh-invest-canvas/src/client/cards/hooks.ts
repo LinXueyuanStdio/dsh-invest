@@ -17,6 +17,7 @@ import type {
   CanvasQuote,
   CanvasResolvedSubscription,
 } from '../card-contract.ts';
+import { canvasSparkIntervalOf } from '../card-contract.ts';
 
 /** 订阅一份 dataset,返回卡片用的四态。 */
 export function useDatasetData(props: CanvasCardProps): CanvasCardData {
@@ -94,7 +95,7 @@ function quoteOf(value: unknown): CanvasQuote | undefined {
   const ticker = record['ticker'];
   const price = record['price'];
   if (typeof key !== 'string' || key === '' || typeof price !== 'number') return undefined;
-  const sparkInterval = record['sparkInterval'];
+  const sparkInterval = canvasSparkIntervalOf(record['sparkInterval']);
   return {
     key,
     ...(typeof ticker === 'string' ? { ticker } : {}),
@@ -107,9 +108,7 @@ function quoteOf(value: unknown): CanvasQuote | undefined {
     ...(Array.isArray(record['spark'])
       ? { spark: record['spark'].filter((one): one is number => typeof one === 'number') }
       : {}),
-    ...(sparkInterval === '1m' || sparkInterval === '1h' || sparkInterval === '1d'
-      ? { sparkInterval }
-      : {}),
+    ...(sparkInterval === undefined ? {} : { sparkInterval }),
   };
 }
 

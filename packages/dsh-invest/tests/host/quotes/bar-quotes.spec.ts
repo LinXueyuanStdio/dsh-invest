@@ -98,6 +98,8 @@ function fiveMinuteBars(): FeedBar[] {
 function makeFeed(options: {
   readonly failVenues?: readonly string[];
   readonly failTimeframes?: readonly string[];
+  /** 这些周期返回成功但空序列（模拟非交易日/窗口内无 bar）。 */
+  readonly emptyTimeframes?: readonly string[];
   /** 抛出**非 Error** 的值(JS 允许这么干,聚合层必须还能说清原因)。 */
   readonly throwRaw?: unknown;
   /** 只给今日一根日线(窗口不完整:没有前收可参考)。 */
@@ -144,6 +146,9 @@ function makeFeed(options: {
       if ((options.failTimeframes ?? []).includes(query.timeframe)) {
         if (options.throwRaw !== undefined) throw options.throwRaw;
         throw new Error(`${query.timeframe} 线挂了`);
+      }
+      if ((options.emptyTimeframes ?? []).includes(query.timeframe)) {
+        return { asOf: FRESH, bars: [] };
       }
       if (query.timeframe === 'D') {
         const closes = options.dailyCloses;
@@ -521,6 +526,31 @@ describe('真实行情', () => {
     expect(quote.price).toBe(20_000);
     expect(quote.spark).toBeUndefined();
     expect(quote.sparkInterval).toBeUndefined();
+  });
+
+  it('已声明日内周期读取成功但窗口内无 bar 时退回日线', async () => {
+    const { feed } = makeRuntime({
+      feed: makeFeed({ venueTimeframes: { sse: ['5', 'D'] }, emptyTimeframes: ['5'] }),
+    });
+    const source = createFeedQuoteSource({ feed, now: () => BASE + 1_000 });
+    const quote = (await source.quote({ scope, targets: ['sse:510300'].map(target) }))[0]!;
+    expect(quote.spark).toHaveLength(3);
+    expect(quote.sparkInterval).toBe('1d');
+  });
+
+  it('5m 走势的新鲜度按周期放宽', async () => {
+    const CN_CLOCK: VenueClock = {
+      timezone: 'Asia/Shanghai',
+      sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+    };
+    const now = Date.parse('2023-11-14T15:01:00+08:00');
+    const { feed } = makeRuntime({
+      feed: makeFeed({ venueTimeframes: { sse: ['5', 'D'] } }),
+    });
+    const source = createFeedQuoteSource({ feed, now: () => now, clockOf: () => CN_CLOCK });
+    const quote = (await source.quote({ scope, targets: ['sse:510300'].map(target) }))[0]!;
+    expect(quote.sparkInterval).toBe('5m');
+    expect(quote.stale).toBe(false);
   });
 
   it('非沪深钟不再按 UTC+8 裁掉上一交易日尾盘', async () => {

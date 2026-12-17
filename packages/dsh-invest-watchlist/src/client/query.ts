@@ -84,6 +84,19 @@ export const QUOTE_LIVE_MS = 5 * 60_000;
 /** 「延迟」的边界:超过它就算过期。 */
 export const QUOTE_DELAYED_MS = 30 * 60_000;
 
+/** 比 1m 粗的走势给新鲜度阈值补的余量；与 host 的 `sparkFreshnessSlackOf` 同一条规则。 */
+const SPARK_FRESHNESS_SLACK_MS: Readonly<Record<string, number>> = {
+  '5m': 4 * 60_000,
+  '15m': 14 * 60_000,
+  '30m': 29 * 60_000,
+  '1h': 59 * 60_000,
+};
+
+function freshnessSlackOf(quote: WatchlistQuote): number {
+  const interval = quote.sparkInterval;
+  return interval === undefined ? 0 : SPARK_FRESHNESS_SLACK_MS[interval] ?? 0;
+}
+
 /**
  * 一份行情在界面上的状态。
  *
@@ -110,9 +123,10 @@ export function quoteStatusKey(status: QuoteStatus): `status.${QuoteStatus}` {
 export function quoteStatusOf(quote: WatchlistQuote | undefined, now: number): QuoteStatus {
   if (quote === undefined) return 'noQuote';
   const age = now - quote.asOf;
-  if (!Number.isFinite(age) || age > QUOTE_DELAYED_MS) return 'stale';
+  const slack = freshnessSlackOf(quote);
+  if (!Number.isFinite(age) || age > QUOTE_DELAYED_MS + slack) return 'stale';
   if (quote.providerId.endsWith(':simulated')) return 'simulated';
-  if (age > QUOTE_LIVE_MS) return 'delayed';
+  if (age > QUOTE_LIVE_MS + slack) return 'delayed';
   return 'live';
 }
 

@@ -48,6 +48,16 @@ export type CanvasCardData =
   | { readonly status: 'empty' }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly retry: () => void };
 
+export type CanvasSparkInterval = '1m' | '5m' | '15m' | '30m' | '1h' | '1d';
+
+/** 运行期只保留核心认识的走势周期。 */
+export function canvasSparkIntervalOf(value: unknown): CanvasSparkInterval | undefined {
+  return value === '1m' || value === '5m' || value === '15m' || value === '30m'
+    || value === '1h' || value === '1d'
+    ? value
+    : undefined;
+}
+
 /** 一条报价(只列卡片用得到的字段)。 */
 export interface CanvasQuote {
   /** 对齐键(`instrumentRefKey`),与订阅行同规则。 */
@@ -61,7 +71,7 @@ export interface CanvasQuote {
   readonly pct: number;
   readonly chg: number;
   readonly spark?: readonly number[];
-  readonly sparkInterval?: '1m' | '5m' | '15m' | '30m' | '1h' | '1d';
+  readonly sparkInterval?: CanvasSparkInterval;
 }
 
 /** 报价订阅的处理器。 */

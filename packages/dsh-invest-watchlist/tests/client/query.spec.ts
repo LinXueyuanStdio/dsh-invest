@@ -382,6 +382,15 @@ describe('行情状态', () => {
     expect(quoteStatusKey(quoteStatusOf(simulated, NOW))).toBe('status.simulated');
   });
 
+  it('5m 走势的新鲜度按周期放宽', () => {
+    const five = quote('cn', '1', 1, undefined, undefined, { sparkInterval: '5m' });
+    const slack = 4 * 60_000;
+    expect(quoteStatusOf(five, NOW + QUOTE_LIVE_MS + slack)).toBe('live');
+    expect(quoteStatusOf(five, NOW + QUOTE_LIVE_MS + slack + 1)).toBe('delayed');
+    expect(quoteStatusOf(five, NOW + QUOTE_DELAYED_MS + slack)).toBe('delayed');
+    expect(quoteStatusOf(five, NOW + QUOTE_DELAYED_MS + slack + 1)).toBe('stale');
+  });
+
   it('averagePctOf:过期/无行情/非有限值都不参与平均', () => {
     const fresh = quote('cn', '1', 3);
     expect(averagePctOf(fresh, NOW)).toBe(3);
