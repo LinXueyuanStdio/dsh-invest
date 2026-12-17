@@ -49,6 +49,7 @@ import {
 } from '../slot-session.ts';
 import { useInvestKit } from '../viewkit.ts';
 import { openExecutorSession } from './session-binding-chip.tsx';
+import { SessionEquityHover } from './session-equity-hover.tsx';
 import {
   clearTradingProjection,
   projectTradingSession,
@@ -220,7 +221,7 @@ function LiveSessionRow({ t, view }: {
 }): ReactElement {
   const title = view.title.trim();
   const label = title === '' ? t('trading.mode.live') : title;
-  const detail = [t('sessionPanel.trading.readOnly'), statusLabelOf(t, view.status)]
+  const tag = [t('sessionPanel.trading.readOnly'), statusLabelOf(t, view.status)]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(' · ');
   return (
@@ -229,9 +230,13 @@ function LiveSessionRow({ t, view }: {
         <span data-row-part="icon" aria-hidden="true">
           <LockKeyhole size={16} strokeWidth={1.8} />
         </span>
-        <span data-row-part="lines">
-          <span data-row-part="content">{label}</span>
-          <span data-row-part="detail">{detail}</span>
+        <span data-row-part="content" className="dsh-invest-session-trading-live-content">
+          <span className="dsh-invest-session-trading-live-title">{label}</span>
+          {tag === '' ? null : (
+            <span className="dsh-invest-session-trading-live-tag" data-testid="session-trading-live-tag">
+              {tag}
+            </span>
+          )}
         </span>
       </div>
     </div>
@@ -243,9 +248,8 @@ function Metrics({ t, view }: { readonly t: Translate; readonly view: ExecutorSe
   const portfolio = view.portfolio;
   const equity = amountOf(portfolio.equity);
   const pnl = amountOf(portfolio.unrealizedPnl);
-  const exposure = amountOf(portfolio.exposure);
   return (
-    <dl className="dsh-invest-session-trading-metrics">
+    <dl className="dsh-invest-session-trading-metrics" data-testid="session-trading-metrics">
       <div className="dsh-invest-session-trading-metric" data-testid="session-trading-metric" data-metric="equity">
         <dt>{t('trading.metric.equity')}</dt>
         <dd>{moneyOf(equity, portfolio.currency)}</dd>
@@ -253,22 +257,6 @@ function Metrics({ t, view }: { readonly t: Translate; readonly view: ExecutorSe
       <div className="dsh-invest-session-trading-metric" data-testid="session-trading-metric" data-metric="upnl">
         <dt>{t('trading.upnl')}</dt>
         <dd data-tone={toneOf(pnl)}>{signedMoneyOf(pnl, portfolio.currency)}</dd>
-      </div>
-      <div className="dsh-invest-session-trading-metric" data-testid="session-trading-metric" data-metric="exposure">
-        <dt>{t('trading.metric.exposure')}</dt>
-        <dd>{moneyOf(exposure, portfolio.currency)}</dd>
-      </div>
-      <div className="dsh-invest-session-trading-metric" data-testid="session-trading-metric" data-metric="positions">
-        <dt>{t('trading.positions')}</dt>
-        <dd>{view.positions.length}</dd>
-      </div>
-      <div className="dsh-invest-session-trading-metric" data-testid="session-trading-metric" data-metric="orders">
-        <dt>{t('chart.trading.tab.orders')}</dt>
-        <dd>{portfolio.openOrders}</dd>
-      </div>
-      <div className="dsh-invest-session-trading-metric" data-testid="session-trading-metric" data-metric="approvals">
-        <dt>{t('activity.approvals')}</dt>
-        <dd>{portfolio.pendingApprovals}</dd>
       </div>
     </dl>
   );
@@ -521,16 +509,19 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
     : bound.find((row) => row.executorSessionId === selectedId);
   const liveView = useExecutorSessionView({
     ...(sessionId === undefined ? {} : { sessionId: LIVE_EXECUTOR_SESSION_ID }),
+    ...(workspace === undefined ? {} : { workspace }),
     ...(props.readSessionView === undefined ? {} : { read: props.readSessionView }),
     ...(props.subscribeSessionView === undefined ? {} : { subscribe: props.subscribeSessionView }),
   });
   const boundView = useExecutorSessionView({
     ...(selectedBound === undefined ? {} : { sessionId: selectedBound.executorSessionId }),
+    ...(workspace === undefined ? {} : { workspace }),
     ...(props.readSessionView === undefined ? {} : { read: props.readSessionView }),
     ...(props.subscribeSessionView === undefined ? {} : { subscribe: props.subscribeSessionView }),
   });
   const showingLive = selectedId === LIVE_EXECUTOR_SESSION_ID;
   const selectedView = showingLive ? liveView : boundView;
+  const selectedSessionId = selectedId ?? (showingLive ? LIVE_EXECUTOR_SESSION_ID : undefined);
   const quotes = props.quotes ?? currentInvestService()?.quotes;
   const scheme = useSyncExternalStore(subscribeColorScheme, currentColorScheme, currentColorScheme);
   const palette = useMemo(() => upDownColorsOf(scheme), [scheme]);
@@ -592,9 +583,6 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
       {showingLive && selectedViewReady && selectedView.view !== undefined
         ? <LiveSessionRow t={t} view={selectedView.view} />
         : null}
-      {selectedView.stale
-        ? <RetryNotice message={t('sessionPanel.trading.viewError')} retryLabel={t('sessionPanel.trading.retry')} onRetry={selectedView.retry} />
-        : null}
       {selectedViewLoading
         ? <LoadingRows label={t('sessionPanel.trading.viewLoading')} />
         : null}
@@ -607,7 +595,18 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
       {selectedViewReady && selectedView.view !== undefined
         ? (
           <>
-            <Metrics t={t} view={selectedView.view} />
+            {selectedSessionId === undefined
+              ? <Metrics t={t} view={selectedView.view} />
+              : (
+                <SessionEquityHover
+                  sessionId={selectedSessionId}
+                  equity={amountOf(selectedView.view.portfolio.equity)}
+                  currency={selectedView.view.portfolio.currency}
+                  t={t}
+                  locale={kit.locale}
+                  anchor={<Metrics t={t} view={selectedView.view} />}
+                />
+              )}
             <Positions t={t} view={selectedView.view} quotes={quotes} palette={palette} />
           </>
         )

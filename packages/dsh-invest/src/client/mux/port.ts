@@ -558,10 +558,10 @@ export interface ExecutorEquityHandlers {
 }
 
 export interface ExecutorPort {
-  subscribeView(sessionId: string, fromSeq: number, handlers: ExecutorViewHandlers): () => void;
-  subscribeJournal(sessionId: string, fromSeq: number, handlers: ExecutorJournalHandlers): () => void;
+  subscribeView(sessionId: string, fromSeq: number, handlers: ExecutorViewHandlers, workspace?: string): () => void;
+  subscribeJournal(sessionId: string, fromSeq: number, handlers: ExecutorJournalHandlers, workspace?: string): () => void;
   /** 权益历史由宿主合成；只在日志变化时推，不由页面轮询。 */
-  subscribeEquity(sessionId: string, handlers: ExecutorEquityHandlers): () => void;
+  subscribeEquity(sessionId: string, handlers: ExecutorEquityHandlers, workspace?: string): () => void;
   readonly connected: boolean;
 }
 
@@ -598,7 +598,7 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
   }
 
   return {
-    subscribeView(sessionId, fromSeq, handlers) {
+    subscribeView(sessionId, fromSeq, handlers, workspace) {
       /*
        * 视图是 patch 流：丢一帧会让 `status`/`orders` 这类字段停在旧值，而 JSON 帧
        * 本身没有校验和。所以按 `seq` 自己看门 —— 跳号就要一份完整快照。
@@ -624,6 +624,7 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
               dataset: SESSION_VIEW_DATASET_ID,
               params: { sessionId, fromSeq: cursor },
             },
+            ...(workspace === undefined ? {} : { workspace }),
           },
           {
             onFrame(payload) {
@@ -680,7 +681,7 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
         sub?.stop();
       };
     },
-    subscribeEquity(sessionId, handlers) {
+    subscribeEquity(sessionId, handlers, workspace) {
       let reported = false;
       let sub: MuxSubscription | undefined;
       const fail = (error: Error): void => {
@@ -689,7 +690,11 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
         sub?.stop();
         handlers.onError?.(error);
       };
-      sub = client.subscribe({ kind: 'exec-equity', key: { sessionId } }, {
+      sub = client.subscribe({
+        kind: 'exec-equity',
+        key: { sessionId },
+        ...(workspace === undefined ? {} : { workspace }),
+      }, {
         onFrame(payload) {
           const record = recordOf(payload);
           const raw = record?.['points'];
@@ -733,7 +738,7 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
         sub?.stop();
       };
     },
-    subscribeJournal(sessionId, fromSeq, handlers) {
+    subscribeJournal(sessionId, fromSeq, handlers, workspace) {
       /*
        * 日志按 `seq` 合并，重放同一段是幂等的（`merge` 按 seq 去重），所以这里
        * 不做过滤：断线后宿主从同一个 `fromSeq` 重开，窗口自己把重复帧吃掉；
@@ -754,6 +759,7 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
             dataset: SESSION_JOURNAL_DATASET_ID,
             params: { sessionId, fromSeq },
           },
+          ...(workspace === undefined ? {} : { workspace }),
         },
         {
           onFrame(payload) {

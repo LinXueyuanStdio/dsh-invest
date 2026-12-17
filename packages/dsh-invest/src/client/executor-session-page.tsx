@@ -429,7 +429,12 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
     const supervisor = createJournalSupervisor({
       startFrom: view.asOfSeq + 1,
       cursor: () => Math.max(view.asOfSeq + 1, journalWindow.snapshot().lastSeq + 1),
-      connect: (fromSeq, sink) => subscribeExecutorJournal(executorSessionId, fromSeq, { onFrame: sink.frame, onError: sink.error }),
+      connect: (fromSeq, sink) => subscribeExecutorJournal(
+        executorSessionId,
+        fromSeq,
+        { onFrame: sink.frame, onError: sink.error },
+        workspace,
+      ),
       onFrame: (frame) => {
         if (frame.type === 'opened') journalWindow.open({ entries: frame.entries, hasMore: frame.hasMore, baseline: frame.chatBaseline });
         else journalWindow.append(frame.entry);
@@ -437,7 +442,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
     });
     supervisor.start();
     return () => { supervisor.stop(); };
-  }, [executorSessionId, journalWindow, view === undefined, view?.asOfSeq === 0]);
+  }, [executorSessionId, journalWindow, view === undefined, view?.asOfSeq === 0, workspace]);
 
   /*
    * 主视图的增量流：从首帧 asOfSeq 之后开始读。断流归订阅层（宿主重开上游、
@@ -447,21 +452,26 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
   useEffect(() => {
     if (view === undefined || view.asOfSeq === 0) return undefined;
     let alive = true;
-    const stop = subscribeExecutorSessionView(executorSessionId, view.asOfSeq + 1, {
-      onView: (next) => {
-        if (alive) setView(next);
+    const stop = subscribeExecutorSessionView(
+      executorSessionId,
+      view.asOfSeq + 1,
+      {
+        onView: (next) => {
+          if (alive) setView(next);
+        },
+        onPatch: (patch) => {
+          if (alive) {
+            setView((current) => current === undefined ? current : ({ ...current, ...patch } as ExecutorSessionView));
+          }
+        },
       },
-      onPatch: (patch) => {
-        if (alive) {
-          setView((current) => current === undefined ? current : ({ ...current, ...patch } as ExecutorSessionView));
-        }
-      },
-    });
+      workspace,
+    );
     return () => {
       alive = false;
       stop();
     };
-  }, [executorSessionId, view === undefined, view?.asOfSeq === 0]);
+  }, [executorSessionId, view === undefined, view?.asOfSeq === 0, workspace]);
 
   /* 换账户/工作区时切到对应的缓存；没有缓存就清空，从实时窗口重新翻。 */
   useEffect(() => {
@@ -538,9 +548,9 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
         if (Number.isFinite(oldest)) bridgeRef.current(oldest);
       },
       onError: (error) => { if (alive) setEquityError(error.message); },
-    });
+    }, workspace);
     return () => { alive = false; stop(); };
-  }, [executorSessionId, equityAttempt]);
+  }, [executorSessionId, equityAttempt, workspace]);
 
   /** 图表拖到最左缘时向宿主翻一页更早的权益点。 */
   const loadOlderEquity = useCallback((): void => {

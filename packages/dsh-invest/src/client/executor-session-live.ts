@@ -137,10 +137,13 @@ export type ExecutorSessionViewSubscriber = (
   sessionId: string,
   fromSeq: number,
   handlers: ExecutorSessionStreamHandlers,
+  workspace?: string,
 ) => () => void;
 
 export interface ExecutorSessionViewOptions {
   readonly sessionId?: string;
+  /** 会话所在工作区；标题尾部与正文都拿它来解析同样的执行会话栈。 */
+  readonly workspace?: string;
   /** 读取实现（测试注入）；缺省走 HTTP 快照。 */
   readonly read?: ExecutorSessionViewReader;
   /** 订阅实现（测试注入）；缺省走 mux 端口。 */
@@ -153,7 +156,7 @@ export interface ExecutorSessionViewOptions {
  * @returns 主视图、状态与重试入口。
  */
 export function useExecutorSessionView(options: ExecutorSessionViewOptions): ExecutorSessionViewResult {
-  const { sessionId } = options;
+  const { sessionId, workspace } = options;
   const read = options.read ?? readExecutorSessionView;
   const subscribe = options.subscribe ?? subscribeExecutorSessionView;
   const [nonce, setNonce] = useState(0);
@@ -194,7 +197,7 @@ export function useExecutorSessionView(options: ExecutorSessionViewOptions): Exe
               ? { ...current, stale: true }
               : current));
           },
-        });
+        }, workspace);
       } catch {
         if (alive) setState((current) => (current.id === sessionId && current.status === 'ready'
           ? { ...current, stale: true }
@@ -215,7 +218,7 @@ export function useExecutorSessionView(options: ExecutorSessionViewOptions): Exe
       alive = false;
       stop?.();
     };
-  }, [read, sessionId, subscribe, nonce]);
+  }, [read, sessionId, subscribe, workspace, nonce]);
   const retry = useCallback(() => { setNonce((value) => value + 1); }, []);
   if (state.id !== sessionId) {
     return { status: sessionId === undefined ? 'idle' : 'loading', stale: false, retry };

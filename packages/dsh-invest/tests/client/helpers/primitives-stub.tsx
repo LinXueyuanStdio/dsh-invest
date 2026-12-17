@@ -58,6 +58,23 @@ export function Tooltip({ children }: {
 }
 
 /**
+ * 宿主 `HoverCard` 的替身：位置、悬停延迟与 portal 归原语自己的测试。
+ * 会话面板只验证锚点与卡的结构，替身只渲染锚点。
+ */
+export function HoverCard(props: {
+  readonly anchor: ReactNode;
+  readonly content?: ReactNode;
+  readonly grouped?: boolean;
+  readonly side?: 'start' | 'end';
+  readonly gap?: number;
+  readonly surface?: 'dark' | 'theme';
+  readonly openDelayMs?: number;
+  readonly disabled?: boolean;
+}): ReturnType<typeof createElement> {
+  return createElement('span', { 'data-hover-card-stub': '' }, props.anchor);
+}
+
+/**
  * 宿主 `MenuSurface` 的最小替身：一张菜单材质的卡片。
  *
  * 真身在 macOS 上还要在卡片后面铺一层不透明背衬；替身只保留 div 与 ref。

@@ -2070,5 +2070,8 @@ export const DICT_EN = {
   'sessionPanel.trading.readOnly': 'Read-only',
   'sessionPanel.trading.liveEmpty': 'No live session',
   'sessionPanel.trading.positionsEmpty': 'No positions',
+  'sessionPanel.trading.equityCurve': 'Equity curve',
+  'sessionPanel.trading.equityLoading': 'Loading equity curve',
+  'sessionPanel.trading.equityEmpty': 'No equity history',
 
 } satisfies Record<DictKey, string>;

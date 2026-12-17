@@ -103,14 +103,16 @@ function executorPort(): ExecutorPort {
  * @param executorSessionId - 会话 id。
  * @param fromSeq - 从这个序号之后续读。
  * @param handlers - 视图与游标信号。
+ * @param workspace - 会话所在工作区；省略时用连接当前工作区。
  * @returns 退订。
  */
 export function subscribeExecutorSessionView(
   executorSessionId: string,
   fromSeq: number,
   handlers: ExecutorSessionStreamHandlers,
+  workspace?: string,
 ): () => void {
-  return executorPort().subscribeView(executorSessionId, fromSeq, handlers);
+  return executorPort().subscribeView(executorSessionId, fromSeq, handlers, workspace);
 }
 
 /** 一条权益点；`EquityPoint` 的 wire 形状。 */
@@ -189,13 +191,15 @@ export function equityStartOf(
  * 宿主按会话日志合成、在日志变化后推一帧新的完整序列；页面不轮询。
  * @param executorSessionId - 会话 id。
  * @param handlers - 点与错误。
+ * @param workspace - 会话所在工作区；省略时用连接当前工作区。
  * @returns 退订。
  */
 export function subscribeExecutorEquity(
   executorSessionId: string,
   handlers: ExecutorEquityHandlers,
+  workspace?: string,
 ): () => void {
-  return executorPort().subscribeEquity(executorSessionId, handlers);
+  return executorPort().subscribeEquity(executorSessionId, handlers, workspace);
 }
 
 /** 权益曲线的分页读取；`before` 是向更早翻的游标（epoch ms）。 */
@@ -297,6 +301,7 @@ export function subscribeExecutorJournal(
   executorSessionId: string,
   fromSeq: number,
   handlers: ExecutorJournalHandlers,
+  workspace?: string,
 ): () => void {
-  return executorPort().subscribeJournal(executorSessionId, fromSeq, handlers);
+  return executorPort().subscribeJournal(executorSessionId, fromSeq, handlers, workspace);
 }

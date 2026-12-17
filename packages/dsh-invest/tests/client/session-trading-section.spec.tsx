@@ -176,9 +176,10 @@ describe('SessionTradingSection', () => {
     await flush(async () => { await Promise.resolve(); });
     expect(mounted.text()).toContain('Read-only');
     expect(mounted.query('[data-testid="session-trading-live"]')).not.toBeNull();
+    expect(mounted.query('[data-testid="session-trading-live-tag"]')?.textContent).toBe('Read-only · Running');
+    expect(mounted.query('[data-testid="session-trading-live"] [data-row-part="detail"]')).toBeNull();
     expect(mounted.query('[data-testid="session-trading-row"]')).toBeNull();
-    expect(mounted.queryAll('[data-testid="session-trading-metric"]')).toHaveLength(6);
-    expect(mounted.text()).toContain('Exposure9,000.00 USDT');
+    expect(mounted.queryAll('[data-testid="session-trading-metric"]')).toHaveLength(2);
     expect(mounted.query('[data-testid="session-trading-picker"]')?.textContent).toContain('Live');
     const position = mounted.query('[data-testid="session-trading-position"]');
     expect(position?.textContent).toContain('Bitcoin');
@@ -257,7 +258,7 @@ describe('SessionTradingSection', () => {
     mounted.unmount();
   });
 
-  test('组合指标给权益、未实现盈亏、敞口、持仓数、挂单与待审批，并列出持仓', async () => {
+  test('组合指标只给权益与未实现盈亏，并列出持仓', async () => {
     const mounted = mount(
       <SessionTradingSection
         sessionId="agent-1"
@@ -276,14 +277,10 @@ describe('SessionTradingSection', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(async () => { await Promise.resolve(); });
     const metrics = mounted.queryAll('[data-testid="session-trading-metric"]');
-    expect(metrics).toHaveLength(6);
+    expect(metrics).toHaveLength(2);
     const metric = (name: string): Element | null => mounted.query(`[data-metric="${name}"]`);
     expect(metric('equity')?.textContent).toBe('Equity1,234.50 USDT');
     expect(metric('upnl')?.textContent).toBe('uPnL+10.00 USDT');
-    expect(metric('exposure')?.textContent).toBe('Exposure22,500.00 USDT');
-    expect(metric('positions')?.textContent).toBe('Positions2');
-    expect(metric('orders')?.textContent).toBe('Orders3');
-    expect(metric('approvals')?.textContent).toBe('Pending approvals1');
     expect(metric('upnl')?.querySelector('dd')?.getAttribute('data-tone')).toBe('up');
     expect(mounted.queryAll('[data-testid="session-trading-position"]')).toHaveLength(2);
     expect(mounted.text()).toContain('Positions2');
@@ -340,6 +337,49 @@ describe('SessionTradingSection', () => {
     await flush(async () => { await Promise.resolve(); });
     expect(attempts).toBe(2);
     expect(mounted.query('[data-testid="session-trading-metric"]')).not.toBeNull();
+    mounted.unmount();
+  });
+
+  test('视图增量订阅带当前会话工作区', async () => {
+    const subscribe = vi.fn(() => () => {});
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-1"
+        useSessions={useSessions}
+        localeSource={createLocaleSource()}
+        listSessions={async () => []}
+        readSessionView={reader(viewOf(), viewOf({ asOfSeq: 1 }))}
+        subscribeSessionView={subscribe}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    expect(subscribe).toHaveBeenCalledWith(
+      LIVE_EXECUTOR_SESSION_ID,
+      2,
+      expect.any(Object),
+      '/tmp/ws',
+    );
+    mounted.unmount();
+  });
+
+  test('增量流断开时保留快照，不把背景降级当成读取失败', async () => {
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-stale"
+        localeSource={createLocaleSource()}
+        listSessions={async () => [row('es_1', ['agent-stale'], { title: '会话', mode: 'paper', status: 'running' })]}
+        readSessionView={reader(viewOf({ asOfSeq: 1 }))}
+        subscribeSessionView={(_id, _fromSeq, handlers) => {
+          handlers.onError?.(new Error('down'));
+          return () => {};
+        }}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    expect(mounted.queryAll('[data-testid="session-trading-metric"]')).toHaveLength(2);
+    expect(mounted.text()).not.toContain('Could not load trading data');
     mounted.unmount();
   });
 

@@ -84,7 +84,7 @@ function follow<T>(
     let attempt = 0;
     while (!stopped && !ctx.signal.aborted) {
       try {
-        const api = await options.sessionsFor({ workspace: ctx.workspace as string });
+        const api = await options.sessionsFor({ workspace: listWorkspaceOf(ctx) });
         attempt = 0;
         for await (const value of open(api)) {
           if (stopped || ctx.signal.aborted) return;
@@ -164,8 +164,7 @@ export function createExecutorDatasets(options: ExecutorDatasetOptions): readonl
     minIntervalMs: 1_000,
     async read(ctx) {
       const sessionId = sessionOf(ctx.params);
-      const workspace = ctx.workspace;
-      if (workspace === undefined) throw Object.assign(new Error('workspace 为空'), { code: 'bad-args' });
+      const workspace = listWorkspaceOf(ctx);
       const api = await options.sessionsFor({ workspace });
       return api.snapshot(sessionId);
     },

@@ -24,6 +24,8 @@ export interface MuxNeed {
   readonly key: unknown;
   /** 只对 dataset 有意义：应用层钉住的载荷版本。 */
   readonly schemaVersion?: number;
+  /** 这条订阅属于哪个工作区；省略时用页面当前工作区。 */
+  readonly workspace?: string;
 }
 
 /** 一帧的附加信息。 */
@@ -186,7 +188,7 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
   /** 发一条 `sub`。 */
   function sendSub(sub: Sub, active?: boolean): void {
     sub.sentGeneration = generation;
-    const workspace = workspaceOf()?.trim();
+    const workspace = sub.need.workspace?.trim() ?? workspaceOf()?.trim();
     transport.send({
       ch: 'sub',
       id: sub.id,

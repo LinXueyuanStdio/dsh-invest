@@ -21931,6 +21931,120 @@ const CSS = `
   }
 }
 
+/* 实盘标题与只读状态挤在同一行；标签只占到行尾的自身宽度。 */
+.dsh-invest-session-trading-live-content {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.dsh-invest-session-trading-live-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-session-trading-live-tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.08));
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.dsh-invest-session-trading-equity-anchor {
+  display: block;
+  min-width: 0;
+}
+
+.dsh-invest-session-equity-hover {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8px;
+}
+
+.dsh-invest-session-equity-hover-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 8px;
+}
+
+.dsh-invest-session-equity-hover-title {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 11px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.dsh-invest-session-equity-hover-value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-session-equity-hover-chart {
+  min-width: 0;
+}
+
+.dsh-invest-session-equity-hover-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 132px;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.dsh-invest-session-equity-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.dsh-invest-session-equity-grid {
+  stroke: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  stroke-width: 0.5;
+}
+
+.dsh-invest-session-equity-axis {
+  fill: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-session-equity-area {
+  stroke: none;
+}
+
+.dsh-invest-session-equity-line {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dsh-invest-session-equity-dot {
+  stroke: var(--dsw-alias-hovercard-bg, #fff);
+  stroke-width: 1;
+}
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

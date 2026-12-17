@@ -2070,6 +2070,9 @@ export const DICT_ZH = {
   'sessionPanel.trading.readOnly': '只读',
   'sessionPanel.trading.liveEmpty': '当前没有实盘会话',
   'sessionPanel.trading.positionsEmpty': '暂无持仓',
+  'sessionPanel.trading.equityCurve': '权益曲线',
+  'sessionPanel.trading.equityLoading': '正在读取权益曲线',
+  'sessionPanel.trading.equityEmpty': '暂无权益曲线',
 
 } satisfies Record<string, string>;
 
