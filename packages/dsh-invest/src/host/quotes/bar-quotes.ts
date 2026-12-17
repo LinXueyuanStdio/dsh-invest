@@ -33,10 +33,12 @@ import { timeframeMsOf } from '../../shared/timeframe.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
 import { openWindows, sessionAt } from '../feed/session.ts';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
+import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
 import { pointsOfBars, vwapOf } from '../../shared/invest/intraday.ts';
 import type { VenueClock } from '../../shared/venue-clock.ts';
 import type { CatalogHit, CatalogLookup } from '../../shared/invest/catalog.ts';
 import type {
+  SparkInterval,
   WatchlistQuote,
   WatchlistQuoteQuery,
   WatchlistQuoteSource,
@@ -67,8 +69,49 @@ const SPARK_MINUTE_BARS = 250;
 /** 分钟线读不到时退到小时线,形状够用即可。 */
 const SPARK_HOURLY_BARS = 48;
 
-/** 沪深源:分时只画最后一个交易日。 */
-const CN_EQUITY_VENUE = /tencent|eastmoney|sina|cninfo|ths/i;
+/**
+ * 场馆声明的周期里，哪些是自选走势可用的日内周期。
+ *
+ * 没有 `venues` 的旧宿主/替身保持旧的 `1` → `60` 尝试顺序；场馆明确声明了
+ * 周期时只在这些声明里挑，外加 5m 等中间档。
+ * @param venueTimeframes - 场馆声明的 Vela 周期；缺席时 undefined。
+ * @returns 由细到粗的 Vela 日内周期。
+ */
+function sparkCandidatesOf(venueTimeframes: readonly string[] | undefined): readonly string[] {
+  if (venueTimeframes === undefined) return ['1', '60'];
+  const declared = new Set(venueTimeframes.flatMap((timeframe) => {
+    const vela = velaTimeframe(timeframe);
+    return vela === undefined ? [] : [vela];
+  }));
+  return SPARK_CANDIDATES.filter((timeframe) => declared.has(timeframe));
+}
+
+/**
+ * 一根日内周期的请求上限：覆盖整场为基准，1m 保持旧下限 250，其余至少 48。
+ * @param timeframe - Vela 日内周期。
+ * @param session - 本场窗口；连续市场为 undefined。
+ * @returns 请求的 limit。
+ */
+function sparkLimitOf(
+  timeframe: string,
+  session: { readonly start: number; readonly end: number } | undefined,
+): number {
+  const floor = timeframe === '1' ? SPARK_MINUTE_BARS : SPARK_HOURLY_BARS;
+  if (session === undefined) return floor;
+  const barMs = timeframeMsOf(timeframe);
+  if (barMs === undefined || barMs <= 0) return floor;
+  return Math.max(floor, Math.ceil((session.end - session.start) / barMs) + 2);
+}
+
+/** Vela 日内周期 → 契约周期；只认候选表里的五档。 */
+function sparkIntervalOf(timeframe: string | undefined): SparkInterval | undefined {
+  if (timeframe === undefined) return undefined;
+  const canonical = timeframeOfVela(timeframe);
+  return canonical === '1m' || canonical === '5m' || canonical === '15m'
+    || canonical === '30m' || canonical === '1h'
+    ? canonical
+    : undefined;
+}
 
 /**
  * 一个时间戳落在哪个**沪深交易日**。
@@ -157,11 +200,8 @@ const MINUTE_TTL_MS = 5_000;
  */
 const DAILY_TTL_MS = 60_000;
 
-/** 最新价与分时先从 1 分钟线取;它比日线更接近「现在」。 */
-const MINUTE = '1';
-
-/** 分钟线读不到时分时的退路(形状与 48 点一致)。 */
-const HOURLY = '60';
+/** 自选走势按由细到粗的日内周期依次读取。 */
+const SPARK_CANDIDATES: readonly string[] = ['1', '5', '15', '30', '60'];
 
 /** 前收 / 开高低 / 成交量都来自日线。 */
 const DAILY = 'D';
@@ -437,26 +477,28 @@ async function quoteOf(
    * 取;没有时钟(24/7)保持缺省窗口。港美的整场比 250 分钟长,limit 跟着放宽。
    */
   const session = clock === undefined ? undefined : sessionAt(clock, fetchedAt);
-  const minuteWindow = session === undefined ? undefined : { from: session.start, to: session.end };
-  const minuteLimit = session === undefined
-    ? SPARK_MINUTE_BARS
-    : Math.max(SPARK_MINUTE_BARS, Math.ceil((session.end - session.start) / 60_000) + 2);
+  const sparkWindow = session === undefined ? undefined : { from: session.start, to: session.end };
   /*
-   * 场馆声明里有没有分钟/小时线。没有时跳过这两次读取，稍后用已取的日线收盘
-   * 画多日走势；场馆声明了分钟线却读失败时仍保持「没有 spark」，不拿日线冒充。
-   * `feed.venues` 缺席（旧宿主/替身）时不做判断，保持原行为。
+   * 场馆声明了哪些日内周期。没有声明（旧宿主/替身）时保持 `1` -> `60` 的旧顺序；
+   * 场馆声明里没有日内周期时，走势退回日线收盘。
    */
   const venueTimeframes = feed.venues?.find((one) => one.id === parsed.venue)?.timeframes;
-  const intradayDeclared = venueTimeframes === undefined
-    ? undefined
-    : venueTimeframes.some((timeframe) => {
-      const ms = timeframeMsOf(timeframe);
-      return ms !== undefined && ms <= 60 * 60_000;
-    });
-  const [minuteRead, dailyRead, displayName] = await Promise.all([
-    intradayDeclared === false
-      ? Promise.resolve<BarRead>({ ok: false, message: `${parsed.venue} 不声明分钟周期` })
-      : readBars(feed, parsed, MINUTE, minuteLimit, '分钟线', warn, minuteWindow, MINUTE_TTL_MS),
+  const sparkCandidates = sparkCandidatesOf(venueTimeframes);
+  const readSpark = (timeframe: string): Promise<BarRead> => readBars(
+    feed,
+    parsed,
+    timeframe,
+    sparkLimitOf(timeframe, session),
+    '日内线',
+    warn,
+    sparkWindow,
+    MINUTE_TTL_MS,
+  );
+  const firstSpark = sparkCandidates[0];
+  const [sparkFirstRead, dailyRead, displayName] = await Promise.all([
+    firstSpark === undefined
+      ? Promise.resolve<BarRead>({ ok: false, message: `${parsed.venue} 不声明日内周期` })
+      : readSpark(firstSpark),
     readBars(feed, parsed, DAILY, DAILY_LIMIT, '日线', warn, {
       from: today - DAILY_LOOKBACK_DAYS * DAY,
       to: today + DAY,
@@ -470,60 +512,67 @@ async function quoteOf(
     throw new Error(`${parsed.venue}:${parsed.ticker} 没有日线数据`);
   }
   const previousDaily = dailyBars.at(-2);
-  const minuteBars = minuteRead.ok ? minuteRead.bars : [];
-  const lastMinute = minuteBars.at(-1);
-  /*
-   * 分钟线读不到时,分时退到小时线(形状一致,时间尺度不同);再失败就干脆不画 ——
-   * 少一张走势图,不少一个价格,也不能拿日线收盘冒充分时。
-   */
-  const sparkRead = lastMinute === undefined
-    ? (intradayDeclared === false
-      ? { ok: false as const, message: `${parsed.venue} 不声明分钟周期` }
-      : await readBars(feed, parsed, HOURLY, SPARK_HOURLY_BARS, '小时线', warn))
-    : { ok: true as const, bars: minuteBars };
+  let intradayBars: readonly FeedBar[] = [];
+  let sparkTimeframe: string | undefined;
+  if (firstSpark !== undefined && sparkFirstRead.ok && sparkFirstRead.bars.length > 0) {
+    intradayBars = sparkFirstRead.bars;
+    sparkTimeframe = firstSpark;
+  }
+  for (const timeframe of sparkCandidates.slice(1)) {
+    if (intradayBars.length > 0) break;
+    const read = await readSpark(timeframe);
+    if (read.ok && read.bars.length > 0) {
+      intradayBars = read.bars;
+      sparkTimeframe = timeframe;
+    }
+  }
   /*
    * 腾讯 mkline 返回的是「最近 N 根」,收盘后/盘前会把上一交易日的尾盘一起带进来,
    * 分时图会接出一段跨天的形状。沪深只保留最后一个交易日;加密 24 小时交易不裁。
    */
-  const sparkBars = !sparkRead.ok
-    ? []
-    : CN_EQUITY_VENUE.test(parsed.venue)
-      ? (() => {
-        const lastDay = tradingDayOf(sparkRead.bars.at(-1)?.time ?? fetchedAt);
-        return sparkRead.bars.filter((bar) => tradingDayOf(bar.time) === lastDay);
-      })()
-      : sparkRead.bars;
+  if (clock?.timezone === 'Asia/Shanghai' && intradayBars.length > 0) {
+    const lastDay = tradingDayOf(intradayBars.at(-1)?.time ?? fetchedAt);
+    intradayBars = intradayBars.filter((bar) => tradingDayOf(bar.time) === lastDay);
+  }
   /*
    * 场馆没有分钟/小时线时，走势退到已取的日线收盘（最近一窗），并标出
    * `sparkInterval: '1d'`。场馆声明了分钟线却读失败时不退回日线：那会把一次
    * 可重试的故障画成一条看起来正常的日线走势。
    */
-  const dailySpark = sparkBars.length === 0 && intradayDeclared === false && dailyBars.length >= 2;
-  const sparkSource = dailySpark ? dailyBars : sparkBars;
+  const dailySpark = venueTimeframes !== undefined
+    && sparkCandidates.length === 0
+    && intradayBars.length === 0
+    && dailyBars.length >= 2;
+  const sparkSource = dailySpark ? dailyBars : intradayBars;
   const spark = sparkSource.map((bar) => bar.close);
   /*
-   * 时间/横轴只对**当日 1 分钟线**成立:小时线退路的点距不是一分钟,跨日的线在
-   * 时间轴上会往回跳。两种情况都不带,界面按点数铺满。
+   * 小时线退路只画 spark，不参与最新价与当日事实：与旧行为一致，分钟线读不到
+   * 时价格仍来自日线收盘。1m/5m/15m/30m 的最后一根才是当前报价。
    */
-  const sparkAxis = lastMinute === undefined ? undefined : sparkAxisOf(clock, session, sparkBars);
+  const quoteBar = sparkTimeframe === '60' ? undefined : intradayBars.at(-1);
+  /*
+   * 时间/横轴:有交易时段且日内 bar 落在窗口内时,界面按真实时间落点;退到小时线
+   * 或日线时没有可靠的本场窗口,按点数铺满。
+   */
+  const sparkAxis = sparkSource.length === 0 || dailySpark
+    ? undefined
+    : sparkAxisOf(clock, session, intradayBars);
   // 时间只在有交易时段时下传:没有窗口,客户端也无从定位。
   const sparkTimes = dailySpark
     ? sparkSource.map((bar) => bar.time)
-    : sparkAxis === undefined ? undefined : sparkBars.map((bar) => bar.time);
-  const sparkInterval: WatchlistQuote['sparkInterval'] = spark.length === 0
+    : sparkAxis === undefined ? undefined : intradayBars.map((bar) => bar.time);
+  const sparkInterval: SparkInterval | undefined = spark.length === 0
     ? undefined
-    : lastMinute !== undefined
-      ? '1m'
-      : dailySpark
-        ? '1d'
-        : '1h';
+    : dailySpark
+      ? '1d'
+      : sparkIntervalOf(sparkTimeframe);
   /*
-   * 自选列的均价线：只在这一列真的来自 **1 分钟** bar 时给（小时线退路不给）。
+   * 自选列的均价线：只在这一列真的来自 **1 分钟** bar 时给（其他退路不给）。
    * VWAP 的定义与分时视图/详情页 tab 同一份 `vwapOf`。
    */
   const sparkAverage = (() => {
-    if (lastMinute === undefined || spark.length === 0) return undefined;
-    const averages = vwapOf(pointsOfBars(sparkBars as never));
+    if (sparkTimeframe !== '1' || spark.length === 0) return undefined;
+    const averages = vwapOf(pointsOfBars(intradayBars as never));
     if (averages.length !== spark.length) return undefined;
     const out: number[] = [];
     let last: number | undefined;
@@ -536,16 +585,16 @@ async function quoteOf(
   })();
 
   /*
-   * 1 分钟成交量与 spark 同长;没有量的分钟给 0。K 线 hover 要画量柱,
-   * 而自选行的 spark 只带收盘;量走同一批分钟 bar,不另起一条读取。
+   * 日内成交量与 spark 同长;没有量的分钟给 0。K 线 hover 要画量柱,
+   * 而自选行的 spark 只带收盘;量走同一批日内 bar,不另起一条读取。
    */
-  const sparkVolume = sparkBars.length === 0
+  const sparkVolume = intradayBars.length === 0
     ? undefined
-    : sparkBars.map((bar) => (
+    : intradayBars.map((bar) => (
       typeof bar.volume === 'number' && Number.isFinite(bar.volume) ? bar.volume : 0
     ));
 
-  const price = lastMinute?.close ?? lastDaily.close;
+  const price = quoteBar?.close ?? lastDaily.close;
   /*
    * 前收是**价格所属交易日**的前一交易日收盘。
    *
@@ -553,12 +602,13 @@ async function quoteOf(
    * 根;最后一根就是上一交易日时(腾讯 A 股盘中只给到昨天),它本身就是前收。
    * 一律取倒数第二根会把今天和昨天的涨幅加在一起 —— A 股自选的涨幅就是这么错的。
    */
-  const priceDate = lastMinute === undefined
+  const quoteBars = quoteBar === undefined ? [] : intradayBars;
+  const priceDate = quoteBar === undefined
     ? utcDateOf(lastDaily.time)
-    : minuteSessionDateOf(clock, session, lastMinute.time);
+    : minuteSessionDateOf(clock, session, quoteBar.time);
   const dailyDate = utcDateOf(lastDaily.time);
-  const sessionBars = useMinuteFactsOf(clock, session, sparkBars, priceDate, dailyDate)
-    ? sparkBars.filter((bar) => minuteSessionDateOf(clock, session, bar.time) === priceDate)
+  const sessionBars = useMinuteFactsOf(clock, session, quoteBars, priceDate, dailyDate)
+    ? quoteBars.filter((bar) => minuteSessionDateOf(clock, session, bar.time) === priceDate)
     : [];
   const useMinuteFacts = sessionBars.length > 0;
   const dayFacts = useMinuteFacts
@@ -581,7 +631,7 @@ async function quoteOf(
   const prevClose = prevDaily.close;
   const chg = price - prevClose;
   const pct = prevClose === 0 ? 0 : (chg / prevClose) * 100;
-  const asOf = lastMinute?.time ?? lastDaily.time;
+  const asOf = quoteBar?.time ?? lastDaily.time;
   const volume = dayFacts.volume;
   const quoteVolume = dayFacts.quoteVolume;
 
@@ -619,7 +669,7 @@ async function quoteOf(
      * 不拿日线的日期判断:A 股盘中(Tencent)日线只到上一交易日,分钟线却是实时
      * 的 —— 按日线判会把整屏 A 股都标成过期。
      */
-    stale: lastMinute === undefined || fetchedAt - asOf > QUOTE_LIVE_WINDOW_MS,
+    stale: quoteBar === undefined || fetchedAt - asOf > QUOTE_LIVE_WINDOW_MS,
   };
 }
 

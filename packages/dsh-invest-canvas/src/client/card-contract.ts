@@ -61,7 +61,7 @@ export interface CanvasQuote {
   readonly pct: number;
   readonly chg: number;
   readonly spark?: readonly number[];
-  readonly sparkInterval?: '1m' | '1h' | '1d';
+  readonly sparkInterval?: '1m' | '5m' | '15m' | '30m' | '1h' | '1d';
 }
 
 /** 报价订阅的处理器。 */

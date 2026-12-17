@@ -28,6 +28,9 @@
 
 import type { MarketFamily } from './invest/identity.ts';
 
+/** 自选走势的周期；`1d` 是场馆不提供日内周期时的日线退路。 */
+export type SparkInterval = '1m' | '5m' | '15m' | '30m' | '1h' | '1d';
+
 /**
  * `watchlist.json` 的当前 schema 版本。
  *
@@ -380,10 +383,10 @@ export interface WatchlistQuote {
    */
   readonly spark?: readonly number[];
   /**
-   * 走势点的周期。缺省按 `1m` 处理；`1h` 是分钟线读不到时的小时线退路，
-   * `1d` 是场馆不声明分钟/小时线时用最近日线画的多日走势。
+   * 走势点的周期。缺省按 `1m` 处理；`5m`/`15m`/`30m`/`1h` 是场馆声明的日内周期，
+   * `1d` 是场馆不声明日内周期时用最近日线画的多日走势。
    */
-  readonly sparkInterval?: '1m' | '1h' | '1d';
+  readonly sparkInterval?: SparkInterval;
   /** 与 `spark` 同长的窗口 VWAP（均价线）；缺省 = 没有均价线。 */
   readonly sparkAverage?: readonly number[];
   /** 与 `spark` 同长的分钟成交量；缺口给 0。缺省 = 没有量数据。 */

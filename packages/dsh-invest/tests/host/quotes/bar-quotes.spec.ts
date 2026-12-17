@@ -76,6 +76,24 @@ function hourlyBars(): FeedBar[] {
   }));
 }
 
+/** 48 根 5 分钟线：09:30–11:25 与 13:00–14:55（上海时间，2023-11-14）。 */
+function fiveMinuteBars(): FeedBar[] {
+  const morning = BASE + 90 * 60_000;
+  const afternoon = BASE + 5 * 3_600_000;
+  const times = [
+    ...Array.from({ length: 24 }, (_, index) => morning + index * 5 * 60_000),
+    ...Array.from({ length: 24 }, (_, index) => afternoon + index * 5 * 60_000),
+  ];
+  return times.map((time, index) => ({
+    time,
+    open: 20_000 + index * 2,
+    high: 20_001 + index * 2,
+    low: 19_999 + index * 2,
+    close: 20_000 + index * 2,
+    volume: 1,
+  }));
+}
+
 /** 一个按 timeframe 分派的假 feed。 */
 function makeFeed(options: {
   readonly failVenues?: readonly string[];
@@ -156,6 +174,7 @@ function makeFeed(options: {
           bars: withoutToday.filter((bar) => bar.time >= from && bar.time <= to).slice(0, limit),
         };
       }
+      if (query.timeframe === '5') return { asOf: FRESH, bars: fiveMinuteBars() };
       if (query.timeframe === '1') {
         const shift = options.minuteOffsetMs ?? 0;
         const tail = options.minutePriorTail === undefined
@@ -471,6 +490,49 @@ describe('真实行情', () => {
     expect(quotes[0]?.price).toBe(20_000);
     expect(quotes[0]?.spark).toBeUndefined();
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('场馆只声明 5m 时按 5m 读走势,不再尝试 1m/1h', async () => {
+    const calls: FeedQuery[] = [];
+    const CN_CLOCK: VenueClock = {
+      timezone: 'Asia/Shanghai',
+      sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+    };
+    const now = Date.parse('2023-11-14T15:05:00+08:00');
+    const { feed } = makeRuntime({
+      feed: makeFeed({ calls, venueTimeframes: { sse: ['5', 'D', 'W', 'M'] } }),
+    });
+    const source = createFeedQuoteSource({ feed, now: () => now, clockOf: () => CN_CLOCK });
+    const quote = (await source.quote({ scope, targets: ['sse:510300'].map(target) }))[0]!;
+    expect(calls.map((call) => call.timeframe).sort()).toEqual(['5', 'D']);
+    expect(quote.spark).toHaveLength(48);
+    expect(quote.sparkInterval).toBe('5m');
+    expect(quote.sparkTimes).toHaveLength(48);
+    expect(quote.sparkTimes?.[0]).toBe(Date.parse('2023-11-14T09:30:00+08:00'));
+    expect(quote.sparkAxis).toBeDefined();
+  });
+
+  it('场馆声明了日内周期但读取失败时不退日线', async () => {
+    const { feed } = makeRuntime({
+      feed: makeFeed({ venueTimeframes: { sse: ['5', 'D'] }, failTimeframes: ['5'] }),
+    });
+    const source = createFeedQuoteSource({ feed, now: () => BASE + 1_000 });
+    const quote = (await source.quote({ scope, targets: ['sse:510300'].map(target) }))[0]!;
+    expect(quote.price).toBe(20_000);
+    expect(quote.spark).toBeUndefined();
+    expect(quote.sparkInterval).toBeUndefined();
+  });
+
+  it('非沪深钟不再按 UTC+8 裁掉上一交易日尾盘', async () => {
+    const HK_CLOCK: VenueClock = {
+      timezone: 'Asia/Hong_Kong',
+      sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }],
+    };
+    const { feed } = makeRuntime({ feed: makeFeed({ minutePriorTail: 3 }) });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH, clockOf: () => HK_CLOCK });
+    const quote = (await source.quote({ scope, targets: ['tencent.hk:hk00700'].map(target) }))[0]!;
+    expect(quote.spark).toHaveLength(51);
+    expect(quote.sparkInterval).toBe('1m');
   });
 
   it('日线窗口不完整(只有今日一根):失败而不是拿今日收盘当前收', async () => {
