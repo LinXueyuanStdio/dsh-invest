@@ -172,17 +172,17 @@ const QUOTE_SPARK_WIDTH = 96;
 /**
  * 一条报价的迷你走势:与自选表的走势列同一套画法。
  *
- * 涨跌按 spark 最后一点对昨收(零点)定;
+ * 涨跌按 spark 最后一点对昨收(零点)定；日线退路没有「昨收零点」，看首尾方向。
  * 配色跟随全局涨跌配色,所以 Intl 部署里不会出现「红色上涨的单元格 + 绿色上涨的
  * 走势」。均价线只在宿主给得出时画(1 分钟线那条路径);横坐标按报价的
  * `sparkTimes` 与本场 `sparkAxis.windows` 算,盘中只占「开盘到此刻」。
  *
- * @param quote - 带 `spark` / `sparkAverage` / `sparkTimes` / `sparkAxis` 的报价。
+ * @param quote - 带 `spark` / `sparkInterval` / `sparkAverage` / `sparkTimes` / `sparkAxis` 的报价。
  * @param options - 宽高;缺省 96×26。
  * @returns data URI;没有分时或点数不足时 undefined。
  */
 export function quoteSparkUri(
-  quote: (Pick<WatchlistQuote, 'spark' | 'sparkAverage' | 'sparkTimes' | 'sparkAxis'> & {
+  quote: (Pick<WatchlistQuote, 'spark' | 'sparkInterval' | 'sparkAverage' | 'sparkTimes' | 'sparkAxis'> & {
     readonly prevClose?: number;
   }) | undefined,
   options: {
@@ -194,7 +194,7 @@ export function quoteSparkUri(
   const values = quote?.spark;
   if (values === undefined || values.length < 2) return undefined;
   const last = values[values.length - 1];
-  const zero = quote?.prevClose;
+  const zero = quote?.sparkInterval === '1d' ? undefined : quote?.prevClose;
   const up = last !== undefined && zero !== undefined && Number.isFinite(last) && Number.isFinite(zero)
     ? last >= zero
     : (last ?? 0) >= (values[0] ?? 0);

@@ -1013,7 +1013,15 @@ export function buildGridPayload(
         const xsPart = xs === undefined
           ? ''
           : `x:${xs.map((ratio) => Math.round(ratio * 1000)).join(',')}`;
-        const zero = quote?.prevClose !== undefined && Number.isFinite(quote.prevClose) ? `z:${quote.prevClose}` : '';
+        /*
+         * 日线退路的走势看多日方向，不能拿昨收当零点（那会让整段日线走势
+         * 只按今天的涨跌染色）；分时的零点是昨收。
+         */
+        const zero = quote?.sparkInterval !== '1d'
+          && quote?.prevClose !== undefined
+          && Number.isFinite(quote.prevClose)
+          ? `z:${quote.prevClose}`
+          : '';
         const parts = [spark, average, xsPart, zero];
         while (parts.length > 1 && parts[parts.length - 1] === '') parts.pop();
         list.push(parts.join(';'));

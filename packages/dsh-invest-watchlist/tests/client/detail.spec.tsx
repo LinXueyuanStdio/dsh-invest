@@ -264,6 +264,23 @@ describe('详情', () => {
     short.unmount();
   });
 
+  it('日线退路的 spark 不进分时/派生 tab', async () => {
+    const view = render({
+      quote: { ...quote(), spark: [19_700, 19_900, 20_000], sparkInterval: '1d' },
+    });
+    await flush(() => {
+      view.queryAll('.dsh-invest-watchlist-detail-tab')[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(view.text()).toContain(DICT_ZH['detail.noSpark']);
+    await flush(() => {
+      view.queryAll('.dsh-invest-watchlist-detail-tab')[2]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(view.queryAll('svg rect')).toHaveLength(0);
+    expect(view.text()).toContain(DICT_ZH['detail.noSpark']);
+    expect(view.text()).not.toContain(DICT_ZH['detail.derived']);
+    view.unmount();
+  });
+
   it('注入 tab 出现在末尾并可切换;render 抛错只坏自己', async () => {
     const tabs: WatchlistDetailTabContribution[] = [
       { id: 'alert:notes', title: '笔记', render: () => createElement('div', null, '插件内容') },

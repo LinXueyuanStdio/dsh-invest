@@ -135,6 +135,7 @@ export function sameQuoteForTable(a: WatchlistQuote, b: WatchlistQuote): boolean
     && a.asOf === b.asOf
     && a.stale === b.stale
     && sameList(a.spark, b.spark)
+    && a.sparkInterval === b.sparkInterval
     && sameList(a.sparkTimes, b.sparkTimes)
     && sameWindows(a.sparkAxis?.windows, b.sparkAxis?.windows)
     && sameMap(a.cells, b.cells)

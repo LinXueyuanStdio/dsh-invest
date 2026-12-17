@@ -931,6 +931,16 @@ describe('buildGridPayload', () => {
     expect(imageOf('12,11,11.5')).toContain('%230ecb81');
   });
 
+  it('日线退路的走势不带昨收零点', () => {
+    const payload = buildGridPayload(
+      [item(0)],
+      new Map([[keyOf(0), quote(0, { spark: [1, 2, 3], sparkInterval: '1d' })]]),
+      columns(),
+      t,
+    );
+    expect(String(payload.data['spark']?.[0])).toBe('1,2,3');
+  });
+
   it('candleColors:true 时 sparkline 换成烛台那对涨跌色', () => {
     /** 蜡烛配色的 spark 背景图(data URI 里颜色是 encodeURIComponent 转义过的)。 */
     const sparkImage = (presentation: typeof DEFAULT_GRID_PRESENTATION): string => {

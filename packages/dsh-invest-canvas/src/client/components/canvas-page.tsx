@@ -138,6 +138,7 @@ function quoteOf(value: unknown): CanvasQuote | undefined {
   const ticker = record['ticker'];
   const price = record['price'];
   if (typeof key !== 'string' || key === '' || typeof price !== 'number') return undefined;
+  const sparkInterval = record['sparkInterval'];
   return {
     key,
     ...(typeof ticker === 'string' ? { ticker } : {}),
@@ -148,6 +149,9 @@ function quoteOf(value: unknown): CanvasQuote | undefined {
     chg: typeof record['chg'] === 'number' ? record['chg'] : 0,
     ...(Array.isArray(record['spark'])
       ? { spark: record['spark'].filter((one): one is number => typeof one === 'number') }
+      : {}),
+    ...(sparkInterval === '1m' || sparkInterval === '1h' || sparkInterval === '1d'
+      ? { sparkInterval }
       : {}),
   };
 }

@@ -100,10 +100,21 @@ function makeFeed(options: {
   readonly minuteQuoteVolume?: boolean;
   /** 分钟线前面带几根上一交易日的尾盘(腾讯 mkline 的真实行为)。 */
   readonly minutePriorTail?: number;
+  /** 场馆声明的周期；缺省不声明 `venues`，按「可能支持分钟线」处理。 */
+  readonly venueTimeframes?: Readonly<Record<string, readonly string[]>>;
   readonly calls?: FeedQuery[];
 } = {}): HostFeed {
   const calls = options.calls ?? [];
   return {
+    ...(options.venueTimeframes === undefined
+      ? {}
+      : {
+        venues: Object.entries(options.venueTimeframes).map(([id, timeframes]) => ({
+          id,
+          provider: id,
+          timeframes,
+        })) as never,
+      }),
     async symbols(): Promise<never> {
       throw new Error('报价测试不列标的');
     },
@@ -338,6 +349,7 @@ describe('真实行情', () => {
     expect(quote.spark).toHaveLength(48);
     expect(quote.spark?.at(0)).toBe(20_000);
     expect(quote.spark?.at(-1)).toBe(quote.price);
+    expect(quote.sparkInterval).toBe('1m');
     // 分钟线没有计价货币成交额时不给均价线（不用 close×volume 冒充）。
     expect(quote.sparkAverage).toBeUndefined();
   });
@@ -432,7 +444,23 @@ describe('真实行情', () => {
     expect(quote.stale).toBe(true);
     expect(quote.spark).toHaveLength(48);
     expect(quote.spark?.at(-1)).toBe(20_547);
+    expect(quote.sparkInterval).toBe('1h');
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('场馆不声明分钟/小时线时:走势退到最近日线收盘,不再请求分钟线', async () => {
+    const calls: FeedQuery[] = [];
+    const { feed } = makeRuntime({
+      feed: makeFeed({ calls, venueTimeframes: { sse: ['D', 'W', 'M'] } }),
+    });
+    const source = createFeedQuoteSource({ feed, now: () => BASE + 1_000 });
+    const quote = (await source.quote({ scope, targets: ['sse:510300'].map(target) }))[0]!;
+    expect(calls.map((call) => call.timeframe)).toEqual(['D']);
+    expect(quote.spark).toEqual([19_700, 19_900, 20_000]);
+    expect(quote.sparkTimes).toEqual([DAY_BEFORE, PREV_DAY, BASE]);
+    expect(quote.sparkInterval).toBe('1d');
+    expect(quote.sparkAxis).toBeUndefined();
+    expect(quote.sparkAverage).toBeUndefined();
   });
 
   it('分钟线与小时线都失败:报价保留,spark 缺席', async () => {

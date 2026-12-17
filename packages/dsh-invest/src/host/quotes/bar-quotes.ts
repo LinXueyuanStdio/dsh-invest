@@ -29,6 +29,7 @@
 
 import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
+import { timeframeMsOf } from '../../shared/timeframe.ts';
 import type { FeedBar, HostFeed } from '../feed/index.ts';
 import { openWindows, sessionAt } from '../feed/session.ts';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
@@ -440,8 +441,22 @@ async function quoteOf(
   const minuteLimit = session === undefined
     ? SPARK_MINUTE_BARS
     : Math.max(SPARK_MINUTE_BARS, Math.ceil((session.end - session.start) / 60_000) + 2);
+  /*
+   * 场馆声明里有没有分钟/小时线。没有时跳过这两次读取，稍后用已取的日线收盘
+   * 画多日走势；场馆声明了分钟线却读失败时仍保持「没有 spark」，不拿日线冒充。
+   * `feed.venues` 缺席（旧宿主/替身）时不做判断，保持原行为。
+   */
+  const venueTimeframes = feed.venues?.find((one) => one.id === parsed.venue)?.timeframes;
+  const intradayDeclared = venueTimeframes === undefined
+    ? undefined
+    : venueTimeframes.some((timeframe) => {
+      const ms = timeframeMsOf(timeframe);
+      return ms !== undefined && ms <= 60 * 60_000;
+    });
   const [minuteRead, dailyRead, displayName] = await Promise.all([
-    readBars(feed, parsed, MINUTE, minuteLimit, '分钟线', warn, minuteWindow, MINUTE_TTL_MS),
+    intradayDeclared === false
+      ? Promise.resolve<BarRead>({ ok: false, message: `${parsed.venue} 不声明分钟周期` })
+      : readBars(feed, parsed, MINUTE, minuteLimit, '分钟线', warn, minuteWindow, MINUTE_TTL_MS),
     readBars(feed, parsed, DAILY, DAILY_LIMIT, '日线', warn, {
       from: today - DAILY_LOOKBACK_DAYS * DAY,
       to: today + DAY,
@@ -462,7 +477,9 @@ async function quoteOf(
    * 少一张走势图,不少一个价格,也不能拿日线收盘冒充分时。
    */
   const sparkRead = lastMinute === undefined
-    ? await readBars(feed, parsed, HOURLY, SPARK_HOURLY_BARS, '小时线', warn)
+    ? (intradayDeclared === false
+      ? { ok: false as const, message: `${parsed.venue} 不声明分钟周期` }
+      : await readBars(feed, parsed, HOURLY, SPARK_HOURLY_BARS, '小时线', warn))
     : { ok: true as const, bars: minuteBars };
   /*
    * 腾讯 mkline 返回的是「最近 N 根」,收盘后/盘前会把上一交易日的尾盘一起带进来,
@@ -476,14 +493,30 @@ async function quoteOf(
         return sparkRead.bars.filter((bar) => tradingDayOf(bar.time) === lastDay);
       })()
       : sparkRead.bars;
-  const spark = sparkBars.map((bar) => bar.close);
+  /*
+   * 场馆没有分钟/小时线时，走势退到已取的日线收盘（最近一窗），并标出
+   * `sparkInterval: '1d'`。场馆声明了分钟线却读失败时不退回日线：那会把一次
+   * 可重试的故障画成一条看起来正常的日线走势。
+   */
+  const dailySpark = sparkBars.length === 0 && intradayDeclared === false && dailyBars.length >= 2;
+  const sparkSource = dailySpark ? dailyBars : sparkBars;
+  const spark = sparkSource.map((bar) => bar.close);
   /*
    * 时间/横轴只对**当日 1 分钟线**成立:小时线退路的点距不是一分钟,跨日的线在
    * 时间轴上会往回跳。两种情况都不带,界面按点数铺满。
    */
   const sparkAxis = lastMinute === undefined ? undefined : sparkAxisOf(clock, session, sparkBars);
   // 时间只在有交易时段时下传:没有窗口,客户端也无从定位。
-  const sparkTimes = sparkAxis === undefined ? undefined : sparkBars.map((bar) => bar.time);
+  const sparkTimes = dailySpark
+    ? sparkSource.map((bar) => bar.time)
+    : sparkAxis === undefined ? undefined : sparkBars.map((bar) => bar.time);
+  const sparkInterval: WatchlistQuote['sparkInterval'] = spark.length === 0
+    ? undefined
+    : lastMinute !== undefined
+      ? '1m'
+      : dailySpark
+        ? '1d'
+        : '1h';
   /*
    * 自选列的均价线：只在这一列真的来自 **1 分钟** bar 时给（小时线退路不给）。
    * VWAP 的定义与分时视图/详情页 tab 同一份 `vwapOf`。
@@ -573,6 +606,7 @@ async function quoteOf(
       ? { amount: quoteVolume }
       : volume === undefined ? {} : { amount: volume * price }),
     ...(spark.length === 0 ? {} : { spark }),
+    ...(spark.length === 0 || sparkInterval === undefined ? {} : { sparkInterval }),
     ...(sparkAverage === undefined ? {} : { sparkAverage }),
     ...(sparkVolume === undefined || sparkVolume.every((one) => one === 0) ? {} : { sparkVolume }),
     ...(sparkTimes === undefined || sparkTimes.length === 0 ? {} : { sparkTimes }),

@@ -247,7 +247,7 @@ function directionOf(quote: WatchlistQuote | undefined): 'up' | 'down' | 'flat' 
 function sparkImageOf(quote: WatchlistQuote | undefined, palette: SparkPalette): string | undefined {
   const values = quote?.spark;
   if (values === undefined || values.length < 2) return undefined;
-  const up = sparkUpOf(values, quote?.prevClose);
+  const up = sparkUpOf(values, quote?.sparkInterval === '1d' ? undefined : quote?.prevClose);
   const xs = sparkXsOfQuote(quote);
   return sparkDataUri(values, up, {
     width: 96,

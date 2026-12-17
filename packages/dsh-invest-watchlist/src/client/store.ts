@@ -571,6 +571,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const merged: WatchlistQuote = {
       ...incoming,
       ...(carrySpark && incoming.spark === undefined && previous.spark !== undefined ? { spark: previous.spark } : {}),
+      ...(carrySpark && incoming.sparkInterval === undefined && previous.sparkInterval !== undefined ? { sparkInterval: previous.sparkInterval } : {}),
       ...(carrySpark && incoming.sparkAverage === undefined && previous.sparkAverage !== undefined ? { sparkAverage: previous.sparkAverage } : {}),
       ...(carrySpark && incoming.sparkVolume === undefined && previous.sparkVolume !== undefined ? { sparkVolume: previous.sparkVolume } : {}),
       ...(carrySpark && incoming.sparkTimes === undefined && previous.sparkTimes !== undefined ? { sparkTimes: previous.sparkTimes } : {}),

@@ -289,17 +289,21 @@ export function DetailPanel(props: DetailPanelProps): ReactElement {
         createElement('span', { className: 'dsh-invest-watchlist-detail-label' }, row.label),
         createElement('span', { className: 'dsh-invest-watchlist-detail-value' }, row.value)))));
   } else if (current === INTRADAY) {
-    const xs = sparkXsOfQuote(quote);
+    const intraday = quote?.sparkInterval === '1d' ? undefined : quote;
+    const xs = sparkXsOfQuote(intraday);
     body = createElement(IntradayChart, {
-      values: quote?.spark ?? [],
+      values: intraday?.spark ?? [],
       up: (quote?.pct ?? 0) >= 0,
       ...(xs === undefined ? {} : { xs }),
       t,
     });
   } else if (current === DAILY) {
+    const derived = quote?.sparkInterval === '1d' ? [] : quote?.spark ?? [];
     body = createElement('div', null,
-      createElement(DailyChart, { values: quote?.spark ?? [], t }),
-      createElement('div', { className: 'dsh-invest-watchlist-hint' }, t('detail.derived')));
+      createElement(DailyChart, { values: derived, t }),
+      ...(derived.length < 8
+        ? []
+        : [createElement('div', { className: 'dsh-invest-watchlist-hint' }, t('detail.derived'))]));
   } else {
     const tab = props.tabs.find((one) => one.id === current);
     body = tab === undefined

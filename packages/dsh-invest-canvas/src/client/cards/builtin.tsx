@@ -315,7 +315,10 @@ export function KlineCard(props: CanvasCardProps): ReactElement {
               <span className="dsh-invest-canvas-price">{quote === undefined ? '—' : formatNumber(quote.price, props.locale)}</span>
               <span className="dsh-invest-canvas-row-pct" data-trend={trendOf(quote?.pct)}>{quote === undefined ? '' : formatPct(quote.pct)}</span>
             </div>
-            <Sparkline values={quote?.spark ?? []} zero={quote?.prevClose} />
+            <Sparkline
+              values={quote?.spark ?? []}
+              zero={quote?.sparkInterval === '1d' ? undefined : quote?.prevClose}
+            />
           </>
         )}
       <button type="button" className="dsh-invest-canvas-link" onClick={() => {

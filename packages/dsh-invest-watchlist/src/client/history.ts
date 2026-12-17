@@ -5,7 +5,8 @@
  * localStorage。现在**持久副本只留在核心的 IndexedDB 历史库**里：写盘前把
  * `spark`/`sparkAverage` 摘掉，重开时再从这里异步水合回来。
  *
- * 键用报价行自带的 venue/ticker，`timeframe: '1m'`、`session: 'spark'`；
+ * 键用报价行自带的 venue/ticker，`timeframe` 取 `sparkInterval`（缺省 `1m`）、
+ * `session: 'spark'`；
  * 点时间优先用 `sparkTimes`（真实 bar 时间），老载荷没有时才按 `asOf` 向前推。
  * 每次写覆盖整条窗口 —— spark 是「最近一窗」，不是可追加的历史。
  *
@@ -52,7 +53,7 @@ function queryOf(quote: WatchlistQuote): {
   const venue = quote.venue?.trim() ?? '';
   const ticker = quote.ticker?.trim() ?? '';
   if (venue === '' || ticker === '') return undefined;
-  return { venue, ticker, timeframe: '1m', session: 'spark' };
+  return { venue, ticker, timeframe: quote.sparkInterval ?? '1m', session: 'spark' };
 }
 
 /** 一份 quote 的 spark/average/volume → 历史库点。 */

@@ -295,6 +295,7 @@ function usePositionQuotes(
           ...slow,
           ...quote,
           ...(quote.spark === undefined && slow.spark !== undefined ? { spark: slow.spark } : {}),
+          ...(quote.sparkInterval === undefined && slow.sparkInterval !== undefined ? { sparkInterval: slow.sparkInterval } : {}),
           ...(quote.sparkAverage === undefined && slow.sparkAverage !== undefined ? { sparkAverage: slow.sparkAverage } : {}),
           ...(quote.sparkTimes === undefined && slow.sparkTimes !== undefined ? { sparkTimes: slow.sparkTimes } : {}),
           ...(quote.sparkAxis === undefined && slow.sparkAxis !== undefined ? { sparkAxis: slow.sparkAxis } : {}),

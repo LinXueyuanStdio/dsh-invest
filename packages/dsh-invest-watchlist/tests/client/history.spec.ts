@@ -74,6 +74,27 @@ describe('spark 历史接缝', () => {
     expect(stripped.price).toBe(10);
   });
 
+  it('日线退路按 1d 写历史库，用 sparkTimes 落点', () => {
+    const port = fakePort();
+    setWatchlistHistory(port);
+    rememberSparks([quote({
+      spark: [1, 2, 3],
+      sparkTimes: [AS_OF - 2 * 86_400_000, AS_OF - 86_400_000, AS_OF],
+      sparkInterval: '1d',
+    })]);
+    expect(port.written[0]!.query).toMatchObject({
+      venue: 'tencent',
+      ticker: '600519',
+      timeframe: '1d',
+      session: 'spark',
+    });
+    expect(port.written[0]!.points.map((point) => (point as { time: number }).time)).toEqual([
+      AS_OF - 2 * 86_400_000,
+      AS_OF - 86_400_000,
+      AS_OF,
+    ]);
+  });
+
   it('重开时从历史库补回 spark 与均价', async () => {
     setWatchlistHistory(fakePort());
     const [restored] = await hydrateSparks([quote()]);

@@ -374,13 +374,21 @@ export interface WatchlistQuote {
   readonly cells?: Readonly<Record<string, number | string>>;
   /** 字段级时间戳（wire field id → epoch ms）；缺席 = 该字段没有更新时间。 */
   readonly fieldAsOf?: Readonly<Record<string, number>>;
-  /** 分时序列(1 分钟收盘价),只取可见窗口。 */
+  /**
+   * 走势序列：分时（1 分钟收盘）或场馆不提供分钟线时的日线收盘退路。
+   * 点的周期见 {@link sparkInterval}。
+   */
   readonly spark?: readonly number[];
+  /**
+   * 走势点的周期。缺省按 `1m` 处理；`1h` 是分钟线读不到时的小时线退路，
+   * `1d` 是场馆不声明分钟/小时线时用最近日线画的多日走势。
+   */
+  readonly sparkInterval?: '1m' | '1h' | '1d';
   /** 与 `spark` 同长的窗口 VWAP（均价线）；缺省 = 没有均价线。 */
   readonly sparkAverage?: readonly number[];
   /** 与 `spark` 同长的分钟成交量；缺口给 0。缺省 = 没有量数据。 */
   readonly sparkVolume?: readonly number[];
-  /** 与 `spark` 同长的分时点时间（epoch ms，bar 开盘时刻）。 */
+  /** 与 `spark` 同长的走势点时间（epoch ms，bar 开盘时刻）。 */
   readonly sparkTimes?: readonly number[];
   /**
    * 分时线的横轴:本场的绝对交易窗口。
