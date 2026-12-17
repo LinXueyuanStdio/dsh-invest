@@ -100,6 +100,7 @@
     "@types/react-dom": "^19.3.0",
     "cryptocurrency-icons": "0.18.1",
     "dsh-invest": "workspace:*",
+    "dsh-invest-ui-primitives": "workspace:^",
     "esbuild": "^0.28.2",
     "jsdom": "^31.2.0",
     "react": "^19.3.1",
@@ -109,7 +110,6 @@
   },
   "dependencies": {
     "@glideapps/glide-data-grid": "6.0.3",
-    "lucide-react": "^1.88.0",
-    "dsh-invest-ui-primitives": "workspace:^"
+    "lucide-react": "^1.88.0"
   }
 }
