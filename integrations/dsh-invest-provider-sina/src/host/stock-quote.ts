@@ -1,5 +1,5 @@
 /**
- * A 股报价：新浪 `hq.sinajs.cn/list=` 的 GBK 文本。
+ * 沪深代码报价：新浪 `hq.sinajs.cn/list=` 的 GBK 文本。
  *
  * 一行 `var hq_str_sh600519="名称,开,昨收,现价,高,低,...";`：价格字段 3、昨收 2、
  * 开 1、高 4、低 5、量 8、额 9、日期 30、时间 31。日期/时间是北京时间。
@@ -62,7 +62,7 @@ function timeOf(date: string | undefined, time: string | undefined): number | un
 }
 
 /**
- * A 股报价切面。
+ * 沪深代码报价切面。
  * @param base - 端点前缀（测试注入）。
  * @returns 报价切面。
  */
@@ -81,7 +81,7 @@ export function sinaStockQuoteFacet(base: string = QUOTE_BASE): QuoteFacet {
         headers: { referer: 'https://finance.sina.com.cn/', 'user-agent': USER_AGENT },
       });
       if (response.status < 200 || response.status >= 300 || !(response.bytes instanceof Uint8Array)) {
-        throw new Error(`新浪 A 股报价返回 HTTP ${response.status}。`);
+        throw new Error(`新浪报价返回 HTTP ${response.status}。`);
       }
       const fieldsOf = assignmentMap(gbkText(response.bytes));
       const rows: QuoteRow[] = [];

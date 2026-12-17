@@ -160,6 +160,16 @@ describe('facets', () => {
     expect(sseHistoryFacet().caps.timeframes).toContain('5m');
   });
 
+  it('5m 的 kline 为空时返回空页', async () => {
+    const { fetchJson } = stub({ code: '510050', total: 0, begin: 0, end: 0, kline: [] });
+    const page = await historyBars('510050', '5m', {
+      from: Date.parse('2026-12-17T09:30:00+08:00'),
+      to: Date.parse('2026-12-17T15:00:00+08:00'),
+      limit: 10,
+    }, fetchJson);
+    expect(page.bars).toEqual([]);
+  });
+
   it('按列序解析:第 3 列是最高价、第 4 列是最低价,时间为该日 00:00 UTC', () => {
     const bars = parseDailyKline(REAL_KLINE, '510050');
     expect(bars).toHaveLength(6);

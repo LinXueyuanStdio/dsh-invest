@@ -298,7 +298,7 @@ export function sseCatalogFacet(): CatalogFacet {
   };
 }
 
-/** 日线 `FeedBar` → 契约层 `Bar`（`time` → `eventTime`）。 */
+/** `FeedBar` → 契约层 `Bar`（`time` → `eventTime`）。 */
 function toBar(bar: {
   readonly time: number;
   readonly open: number;

@@ -346,9 +346,9 @@ export interface WatchlistQuote {
   readonly name?: string;
   /** 市场。 */
   readonly market?: string;
-  /** 最新价:最近一根 **1 分钟** 收盘价(没有分钟线时退回日线收盘)。 */
+  /** 最新价:最近一根**日内**收盘价(没有日内线时退回日线收盘)。 */
   readonly price: number;
-  /** 前收:上一根**日线**收盘价。涨跌幅按它算,所以是 24h 变化而不是 1 分钟变化。 */
+  /** 前收:上一根**日线**收盘价。涨跌幅按它算,所以是 24h 变化。 */
   readonly prevClose: number;
   /** 涨跌幅(百分数,例如 1.23 表示 +1.23%)。 */
   readonly pct: number;
@@ -378,7 +378,7 @@ export interface WatchlistQuote {
   /** 字段级时间戳（wire field id → epoch ms）；缺席 = 该字段没有更新时间。 */
   readonly fieldAsOf?: Readonly<Record<string, number>>;
   /**
-   * 走势序列：分时（1 分钟收盘）或场馆不提供分钟线时的日线收盘退路。
+   * 走势序列：日内收盘（周期见 `sparkInterval`）或场馆不提供日内线时的日线收盘退路。
    * 点的周期见 {@link sparkInterval}。
    */
   readonly spark?: readonly number[];

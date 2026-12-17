@@ -1,5 +1,5 @@
 /**
- * A 股 K 线：新浪 `getKLineData` 的 1m/5m/…/1d/1w。
+ * 沪深代码 K 线：新浪 `getKLineData` 的 1m/5m/…/1d/1w。
  *
  * 上游是 JSON（不是期货那套 JSONP），行 `{ day, open, high, low, close, volume, amount }`。
  * `day` 对分钟是北京时间 `YYYY-MM-DD HH:mm:ss`，对日/周是 `YYYY-MM-DD`；这里按
@@ -109,7 +109,7 @@ export function sinaStockHistoryFacet(options: {
     },
     async fetch(q: HistoryQuery, port: EgressPort) {
       const symbol = q.series.symbol.trim().toLowerCase();
-      if (!sinaStockAccepts(symbol)) throw new Error(`${symbol} 不是新浪 A 股代码（sh/sz + 6 位）。`);
+      if (!sinaStockAccepts(symbol)) throw new Error(`${symbol} 不是新浪代码（sh/sz + 6 位）。`);
       const timeframe = q.series.timeframe;
       const scale = SINA_STOCK_SCALE[timeframe];
       if (scale === undefined) throw new Error(`sina.cn 不支持周期 ${String(timeframe)}。`);
@@ -120,7 +120,7 @@ export function sinaStockHistoryFacet(options: {
         headers: { referer: SINA_REFERER, 'user-agent': USER_AGENT },
       });
       if (response.status < 200 || response.status >= 300) {
-        throw new Error(`新浪 A 股 K 线返回 HTTP ${response.status}。`);
+        throw new Error(`新浪 K 线返回 HTTP ${response.status}。`);
       }
       const rows = Array.isArray(response.body) ? response.body : [];
       const bars = rows

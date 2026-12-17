@@ -528,6 +528,23 @@ describe('真实行情', () => {
     expect(quote.sparkInterval).toBeUndefined();
   });
 
+  it('第一档日内周期失败时继续尝试已声明的更粗档', async () => {
+    const calls: FeedQuery[] = [];
+    const { feed } = makeRuntime({
+      feed: makeFeed({
+        calls,
+        venueTimeframes: { sse: ['1', '5', 'D'] },
+        failTimeframes: ['1'],
+      }),
+    });
+    const source = createFeedQuoteSource({ feed, now: () => BASE + 1_000 });
+    const quote = (await source.quote({ scope, targets: ['sse:510300'].map(target) }))[0]!;
+    expect(calls.filter((call) => call.timeframe === '1')).toHaveLength(1);
+    expect(calls.filter((call) => call.timeframe === '5')).toHaveLength(1);
+    expect(quote.sparkInterval).toBe('5m');
+    expect(quote.spark).toHaveLength(48);
+  });
+
   it('已声明日内周期读取成功但窗口内无 bar 时退回日线', async () => {
     const { feed } = makeRuntime({
       feed: makeFeed({ venueTimeframes: { sse: ['5', 'D'] }, emptyTimeframes: ['5'] }),

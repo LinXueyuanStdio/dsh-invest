@@ -95,6 +95,18 @@ describe('spark 历史接缝', () => {
     ]);
   });
 
+  it('没有 sparkTimes 时按 sparkInterval 推点时间', () => {
+    const port = fakePort();
+    setWatchlistHistory(port);
+    rememberSparks([quote({ spark: [1, 2, 3], sparkInterval: '5m' })]);
+    expect(port.written[0]!.query).toMatchObject({ timeframe: '5m', session: 'spark' });
+    expect(port.written[0]!.points.map((point) => (point as { time: number }).time)).toEqual([
+      AS_OF - 10 * 60_000,
+      AS_OF - 5 * 60_000,
+      AS_OF,
+    ]);
+  });
+
   it('重开时从历史库补回 spark 与均价', async () => {
     setWatchlistHistory(fakePort());
     const [restored] = await hydrateSparks([quote()]);

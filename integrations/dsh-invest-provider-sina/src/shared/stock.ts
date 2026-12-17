@@ -1,5 +1,5 @@
 /**
- * 新浪 A 股的分时身份：venue、交易时段与 `getKLineData` 的 scale。
+ * 新浪沪深代码的分时身份：venue、交易时段与 `getKLineData` 的 scale。
  *
  * `getKLineData` 一个端点同时给分钟与日/周：`scale` 是分钟数（1/5/15/30/60/240/1200）。
  * 1 分钟行带 `amount`（元），这是 A 股分时均价线的来源；日/周只有 volume。

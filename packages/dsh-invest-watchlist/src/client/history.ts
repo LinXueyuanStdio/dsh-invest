@@ -1,7 +1,7 @@
 /**
  * 自选行情里的分时 spark 与核心历史库的接缝。
  *
- * spark 是 `WatchlistQuote` 上的一个 1m 收盘窗口，原来跟着整份行情一起写进
+ * spark 是 `WatchlistQuote` 上的一个收盘窗口，原来跟着整份行情一起写进
  * localStorage。现在**持久副本只留在核心的 IndexedDB 历史库**里：写盘前把
  * `spark`/`sparkAverage` 摘掉，重开时再从这里异步水合回来。
  *
@@ -17,6 +17,16 @@ import type { InvestHistoryApi, WatchlistQuote } from 'dsh-invest/client/service
 
 /** 一分钟。 */
 const MINUTE = 60_000;
+
+/** 没有 `sparkTimes` 时按这个周期推算点间距。 */
+const SPARK_INTERVAL_MS: Readonly<Record<string, number>> = {
+  '1m': MINUTE,
+  '5m': 5 * MINUTE,
+  '15m': 15 * MINUTE,
+  '30m': 30 * MINUTE,
+  '1h': 60 * MINUTE,
+  '1d': 24 * 60 * MINUTE,
+};
 
 /**
  * 历史库；核心没给时为 undefined，调用方回退旧载荷缓存。
@@ -68,10 +78,11 @@ function pointsOf(quote: WatchlistQuote): readonly {
   const average = quote.sparkAverage;
   const volumes = quote.sparkVolume;
   const times = quote.sparkTimes;
-  const start = quote.asOf - (values.length - 1) * MINUTE;
+  const step = (quote.sparkInterval === undefined ? MINUTE : SPARK_INTERVAL_MS[quote.sparkInterval]) ?? MINUTE;
+  const start = quote.asOf - (values.length - 1) * step;
   return values.map((value, index) => ({
-    // 有真实 bar 时间就用它;老载荷没有时才按 1 分钟往回推。
-    time: times?.[index] ?? start + index * MINUTE,
+    // 有真实 bar 时间就用它;老载荷没有时才按走势周期往回推。
+    time: times?.[index] ?? start + index * step,
     value,
     ...(average !== undefined && average.length === values.length && Number.isFinite(average[index])
       ? { average: average[index]! }
