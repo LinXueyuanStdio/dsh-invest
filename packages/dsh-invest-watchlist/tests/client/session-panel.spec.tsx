@@ -339,6 +339,22 @@ describe('渲染', () => {
     mounted.unmount();
   });
 
+  it('迷你走势线色取最后一点对昨收，宽度 96，首点回落仍按昨收方向', async () => {
+    fetchDocument(docOf([item('i1', '600000', 0)]));
+    const quote = {
+      ...quoteOf('600000', 12.34, 2.83),
+      spark: [12.8, 12.5, 12.34],
+    };
+    const mounted = mount(createElement(WatchlistPanelSection, section({
+      investSource: investSourceOf(fakeInvest([quote])),
+    })));
+    await settle();
+    const spark = mounted.query('[data-testid="watchlist-panel-spark"]') as HTMLElement;
+    expect(spark.style.backgroundImage).toContain('%23f6465d');
+    expect(spark.style.backgroundImage).toContain('width%3D%2296%22');
+    mounted.unmount();
+  });
+
   it('hover 卡展示标的 header 与开高低等事实', () => {
     const quote = quoteOf('600000', 12.34, 2.83);
     const mounted = mount(createElement(WatchPanelHoverContent, {

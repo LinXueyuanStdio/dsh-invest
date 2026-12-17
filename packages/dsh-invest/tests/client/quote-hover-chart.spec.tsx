@@ -240,4 +240,49 @@ describe('QuoteHoverChart', () => {
     expect(data.loadQuoteChartData).not.toHaveBeenCalled();
     expect(stream.subscribe).not.toHaveBeenCalled();
   });
+
+  it('分时线色取 spark 最后一点对昨收，首点回落但仍高于昨收按涨色', async () => {
+    const day = '2026-12-17';
+    const clock = {
+      timezone: 'Asia/Shanghai',
+      sessions: [
+        { open: '09:30', close: '11:30' },
+        { open: '13:00', close: '15:00' },
+      ],
+      holidays: [],
+    };
+    const open = Date.parse(`${day}T09:30:00+08:00`);
+    const close = Date.parse(`${day}T15:00:00+08:00`);
+    const noon = Date.parse(`${day}T11:30:00+08:00`);
+    const afternoon = Date.parse(`${day}T13:00:00+08:00`);
+    data.loadQuoteChartContext.mockResolvedValueOnce({
+      plan: {
+        mode: 'intraday',
+        timeframe: '1',
+        priceStyle: 'line',
+        from: open,
+        to: close,
+        limit: 330,
+        clock,
+      },
+      identity: { family: 'stock' },
+    });
+    const sparkTimes = [open, open + 60_000, open + 2 * 60_000];
+    const mounted = mount(createElement(QuoteHoverChart, {
+      target: { venue: 'tencent', ticker: '600519', market: 'stock', family: 'stock' },
+      locale: 'en',
+      labels: LABELS,
+      currentPrice: 11.5,
+      previousClose: 11,
+      openPrice: 10,
+      spark: [12, 11, 11.5],
+      sparkTimes,
+      sparkAxis: { windows: [[open, noon], [afternoon, close]] },
+      trend: 'down',
+    }));
+    await waitReady(mounted);
+    const svg = mounted.query('svg[data-testid="quote-hover-chart-svg"]');
+    expect(svg?.querySelector('path[stroke="#f6465d"]')).not.toBeNull();
+    expect(svg?.textContent).toContain('0.00%');
+  });
 });

@@ -51,6 +51,7 @@ import {
   formatSigned,
   sparkDataUri,
   sparkXsOfQuote,
+  sparkUpOf,
   type SparkPalette,
 } from '../grid.ts';
 import { displayNameOf, groupTreeRows, type DisplayName } from '../query.ts';
@@ -246,10 +247,10 @@ function directionOf(quote: WatchlistQuote | undefined): 'up' | 'down' | 'flat' 
 function sparkImageOf(quote: WatchlistQuote | undefined, palette: SparkPalette): string | undefined {
   const values = quote?.spark;
   if (values === undefined || values.length < 2) return undefined;
-  const up = (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
+  const up = sparkUpOf(values, quote?.prevClose);
   const xs = sparkXsOfQuote(quote);
   return sparkDataUri(values, up, {
-    width: 56,
+    width: 96,
     height: 24,
     palette,
     area: false,

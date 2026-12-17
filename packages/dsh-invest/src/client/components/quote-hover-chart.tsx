@@ -45,7 +45,7 @@ export interface QuoteHoverChartProps {
   readonly openPrice?: number;
   /** 卡片头部的当前价；缺省取最后一根 close。 */
   readonly currentPrice?: number;
-  /** 卡片涨跌方向；缺省按当前价、参考价与首根判断。 */
+  /** 没有 spark/参考窗口时的兜底涨跌方向；线色优先取最后一点对参考价。 */
   readonly trend?: HoverTrend;
   /** 自选行迷你走势列的当日 spark；分时图直接用它，不再另取一条历史。 */
   readonly spark?: readonly number[];
@@ -106,11 +106,14 @@ function trendOfBars(bars: readonly OHLCV[], reference: number | undefined): Hov
   return last > start ? 'up' : last < start ? 'down' : 'flat';
 }
 
-/** 迷你走势列的颜色规则：最后一点对第一点,不是涨跌幅。 */
-function trendOfSpark(values: readonly number[] | undefined): HoverTrend {
+/** 迷你走势列的颜色规则：spark 最后一点对 0% 参考价(零点)。 */
+function trendOfSpark(values: readonly number[] | undefined, reference: number | undefined): HoverTrend {
   const first = values?.[0];
   const last = values?.[values.length - 1];
   if (!finiteNumber(first) || !finiteNumber(last)) return 'flat';
+  if (finiteNumber(reference) && reference > 0) {
+    return last > reference ? 'up' : last < reference ? 'down' : 'flat';
+  }
   return last > first ? 'up' : last < first ? 'down' : 'flat';
 }
 
@@ -419,9 +422,12 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     ? undefined
     : plan.mode === 'window' ? openPrice : previousClose;
   const referenceLabel = plan?.mode === 'window' ? labels.open : labels.prevClose;
-  const resolvedTrend = quoteSource
-    ? trendOfSpark(quoteSpark)
-    : trend ?? (plan === undefined ? 'flat' : trendOfBars(displayedBars, referencePrice));
+  const trendSpark = spark !== undefined && spark.length > 1 ? spark : quoteSpark;
+  const resolvedTrend = trendSpark !== undefined
+    ? trendOfSpark(trendSpark, referencePrice)
+    : plan !== undefined && referencePrice !== undefined
+      ? trendOfBars(displayedBars, referencePrice)
+      : trend ?? 'flat';
   const averageValues = quoteSource
     ? (quoteSpark !== undefined && quoteAverage !== undefined && quoteAverage.length === quoteSpark.length
       ? quoteAverage

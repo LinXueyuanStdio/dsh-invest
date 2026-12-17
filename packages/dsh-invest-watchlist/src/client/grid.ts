@@ -284,6 +284,47 @@ export function sparkDataUri(
   return 'url("data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '")';
 }
 
+/** 走势格的一段原始值拆出的采样、均价、横轴与零点。 */
+export interface SparkCellParts {
+  readonly values: readonly number[];
+  readonly average?: readonly number[];
+  readonly xs?: readonly number[];
+  readonly zero?: number;
+}
+
+/**
+ * 走势格原始值 → 各段。价格、均价、横轴与零点都放进同一个单元格值里，
+ * canvas 与背景图两条渲染路径读同一份，避免一边按昨收、一边按首点。
+ */
+export function sparkPartsOf(raw: string): SparkCellParts {
+  const parts = raw.split(';');
+  const values = (parts[0] ?? '').split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
+  const averagePart = parts[1] ?? '';
+  const average = averagePart === ''
+    ? undefined
+    : averagePart.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
+  const xs = sparkXsOfPart(parts[2] ?? '');
+  const zeroPart = parts.find((part) => part.startsWith('z:'));
+  const zero = zeroPart === undefined ? undefined : Number(zeroPart.slice(2));
+  return {
+    values,
+    ...(average === undefined ? {} : { average }),
+    ...(xs === undefined ? {} : { xs }),
+    ...(zero === undefined || !Number.isFinite(zero) ? {} : { zero }),
+  };
+}
+
+/**
+ * 走势线的涨跌方向：最后一点对零点(昨收/开盘参考价)；零点缺席时退回首点。
+ */
+export function sparkUpOf(values: readonly number[], zero: number | undefined): boolean {
+  const first = values[0];
+  const last = values[values.length - 1];
+  if (first === undefined || last === undefined || !Number.isFinite(first) || !Number.isFinite(last)) return false;
+  if (zero !== undefined && Number.isFinite(zero) && zero > 0) return last >= zero;
+  return last >= first;
+}
+
 /**
  * 分时点在本场里的横坐标比例(0..1)。
  *
@@ -687,17 +728,12 @@ function gridColumnOf(
         formatter() { return ''; },
         style(this: { value: unknown }): Record<string, string> {
           const raw = typeof this.value === 'string' ? this.value : '';
-          const [pricePart = '', averagePart = '', xsPart = ''] = raw.split(';');
-          const values = pricePart.split(',').filter((one) => one !== '').map(Number);
-          const average = averagePart === ''
-            ? undefined
-            : averagePart.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
-          const up = values.length > 1 && (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
-          const xs = sparkXsOfPart(xsPart);
+          const { values, average, xs, zero } = sparkPartsOf(raw);
+          const up = sparkUpOf(values, zero);
           const image = sparkDataUri(values, up, {
             palette: sparkPaletteOf(presentation),
             area: false,
-            ...(average === undefined ? {} : { average }),
+            ...(average === undefined || average.length !== values.length ? {} : { average }),
             ...(xs === undefined ? {} : { xs }),
           });
           return image === undefined
@@ -977,9 +1013,10 @@ export function buildGridPayload(
         const xsPart = xs === undefined
           ? ''
           : `x:${xs.map((ratio) => Math.round(ratio * 1000)).join(',')}`;
-        list.push(xsPart === ''
-          ? (average === '' ? spark : `${spark};${average}`)
-          : `${spark};${average};${xsPart}`);
+        const zero = quote?.prevClose !== undefined && Number.isFinite(quote.prevClose) ? `z:${quote.prevClose}` : '';
+        const parts = [spark, average, xsPart, zero];
+        while (parts.length > 1 && parts[parts.length - 1] === '') parts.pop();
+        list.push(parts.join(';'));
       } else if (kind === 'status') {
         /*
          * 状态在**取数时**定稿成文本(与其他单元格一致:数字原样、格式化在 formatter)。

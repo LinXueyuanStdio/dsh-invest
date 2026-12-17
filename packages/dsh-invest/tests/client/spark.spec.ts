@@ -57,13 +57,21 @@ describe('sparkDataUri', () => {
 });
 
 describe('quoteSparkUri', () => {
-  it('涨跌按分时首尾价定,配色跟随全局方向', () => {
+  it('没有昨收时退回分时首尾价,配色跟随全局方向', () => {
     applyColorScheme('cn');
     // 10 → 9 是下跌:cn 下用绿。
     expect(quoteSparkUri({ spark: [10, 9] })).toContain('%230ecb81');
     applyColorScheme('intl');
     // 同一个序列在 intl 下用红。
     expect(quoteSparkUri({ spark: [10, 9] })).toContain('%23f6465d');
+  });
+
+  it('有昨收时最后一点对昨收定色,首尾回落仍可算涨', () => {
+    applyColorScheme('cn');
+    // 12 → 11.5 按首尾是回落，昨收 11 下仍是上涨(红)。
+    expect(quoteSparkUri({ spark: [12, 11, 11.5], prevClose: 11 })).toContain('%23f6465d');
+    // 昨收 12 时同一段是下跌(绿)。
+    expect(quoteSparkUri({ spark: [12, 11, 11.5], prevClose: 12 })).toContain('%230ecb81');
   });
 
   it('均价线跟着报价画,面积层不画', () => {

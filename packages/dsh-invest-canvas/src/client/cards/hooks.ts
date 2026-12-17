@@ -100,6 +100,7 @@ function quoteOf(value: unknown): CanvasQuote | undefined {
     ...(typeof record['code'] === 'string' ? { code: record['code'] } : {}),
     ...(typeof record['name'] === 'string' ? { name: record['name'] } : {}),
     price,
+    ...(typeof record['prevClose'] === 'number' ? { prevClose: record['prevClose'] } : {}),
     pct: typeof record['pct'] === 'number' ? record['pct'] : 0,
     chg: typeof record['chg'] === 'number' ? record['chg'] : 0,
     ...(Array.isArray(record['spark'])

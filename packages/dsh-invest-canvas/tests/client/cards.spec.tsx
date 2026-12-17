@@ -179,6 +179,28 @@ describe('K 线卡', () => {
     view.unmount();
   });
 
+  it('迷你走势线色取最后一点对昨收，首点回落但仍高于昨收按涨色', async () => {
+    const target = { venue: 'BINANCE', market: 'spot', ticker: 'BTC/USDT' };
+    const port = fakeDataPort({
+      quotes: [{
+        key: instrumentRefKey({ venue: 'BINANCE', ticker: 'BTC/USDT', market: 'spot' }),
+        ticker: 'BTC/USDT',
+        price: 11.5,
+        prevClose: 11,
+        pct: 4.55,
+        chg: 0.5,
+        spark: [12, 11, 11.5],
+      }],
+    });
+    const view = mount(createElement(KlineCard, props({
+      card: card({ type: 'kline', config: { target, timeframe: '1h' } }),
+      data: port,
+    })));
+    await settle();
+    expect(view.query('.dsh-invest-canvas-spark')?.getAttribute('data-trend')).toBe('up');
+    view.unmount();
+  });
+
   it('旧 instrumentId 配置不再被反解:卡片为空,点开只落一级页', async () => {
     const openInstrument = vi.fn(() => true);
     const openPage = vi.fn(() => true);

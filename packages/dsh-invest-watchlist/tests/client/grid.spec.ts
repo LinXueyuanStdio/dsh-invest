@@ -21,6 +21,8 @@ import {
   signOf,
   sparkDataUri,
   sparkPaletteOf,
+  sparkPartsOf,
+  sparkUpOf,
   strengthBucketOf,
   visibleQuoteRows,
   visibleRange,
@@ -212,6 +214,13 @@ describe('sparkline', () => {
     expect(uri).toContain('polyline');
     // 均价长度不匹配时不画。
     expect(sparkDataUri([1, 2, 3], true, { average: [1, 2] })).not.toContain('stroke-dasharray');
+  });
+
+  it('走势方向取最后一点对零点(昨收),零点缺席才退回首点', () => {
+    expect(sparkUpOf([12, 11, 11.5], 11)).toBe(true);
+    expect(sparkUpOf([12, 11, 11.5], 12)).toBe(false);
+    expect(sparkUpOf([12, 11, 11.5], undefined)).toBe(false);
+    expect(sparkPartsOf('12,11,11.5;;;z:11')).toMatchObject({ zero: 11, values: [12, 11, 11.5] });
   });
 
   it('分时横坐标:盘中只占左边一段,右边留白', () => {
@@ -714,7 +723,7 @@ describe('buildGridPayload', () => {
     expect(payload.data['amount']?.[0]).toBe(1.5e8);
     expect(payload.data['turnover']?.[0]).toBe(1.23);
     expect(payload.data['vr']?.[0]).toBe(0.88);
-    expect(payload.data['spark']?.[0]).toBe('1,2,3');
+    expect(payload.data['spark']?.[0]).toBe('1,2,3;;;z:10');
     expect(payload.data['status']?.[0]).toBe('status.live');
     expect(payload.data['name']?.[0]).toBe('股票0\u00000\u0000CN\u0000live');
   });
@@ -793,7 +802,7 @@ describe('buildGridPayload', () => {
       undefined,
       NOW,
     );
-    expect(payload.data['spark']?.[0]).toBe('1,2,3;;x:0,500,1000');
+    expect(payload.data['spark']?.[0]).toBe('1,2,3;;x:0,500,1000;z:10');
     const withAverage = buildGridPayload(
       [item(0)],
       new Map([[keyOf(0), {
@@ -807,7 +816,7 @@ describe('buildGridPayload', () => {
       undefined,
       NOW,
     );
-    expect(withAverage.data['spark']?.[0]).toBe('1,2,3;1,1.5,2;x:0,500,1000');
+    expect(withAverage.data['spark']?.[0]).toBe('1,2,3;1,1.5,2;x:0,500,1000;z:10');
   });
 
   it('旧宿主的分钟轴(没有 windows)也按 start+点数定位', () => {
@@ -819,7 +828,7 @@ describe('buildGridPayload', () => {
       undefined,
       NOW,
     );
-    expect(payload.data['spark']?.[0]).toBe('1,2,3;;x:126,130,134');
+    expect(payload.data['spark']?.[0]).toBe('1,2,3;;x:126,130,134;z:10');
   });
 
   it('没有行情时给出占位,不伪造价格', () => {
@@ -906,6 +915,20 @@ describe('buildGridPayload', () => {
       .toMatchObject({ backgroundRepeat: 'no-repeat' });
     expect(spark?.cells?.style?.call({ value: '', row: { data: {}, index: 0 }, column: { id: 'spark' } }))
       .toEqual({ backgroundImage: 'none' });
+  });
+
+  it('spark 颜色取最后一点对零点，终点低于首点但高于昨收仍算涨', () => {
+    const payload = buildGridPayload([item(0)], new Map([[keyOf(0), quote(0)]]), columns(), t);
+    const spark = payload.columns.find((column) => column.id === 'spark');
+    const imageOf = (value: string): string => {
+      const style = spark?.cells?.style?.call({
+        value, row: { data: {}, index: 0 }, column: { id: 'spark' },
+      }) as Record<string, string> | undefined;
+      return style?.['backgroundImage'] ?? '';
+    };
+    expect(imageOf('12,11,11.5;;;z:11')).toContain('%23f6465d');
+    expect(imageOf('12,11,11.5;;;z:12')).toContain('%230ecb81');
+    expect(imageOf('12,11,11.5')).toContain('%230ecb81');
   });
 
   it('candleColors:true 时 sparkline 换成烛台那对涨跌色', () => {

@@ -21,7 +21,7 @@ import {
 import { isAiColumnId } from '../shared/ai.ts';
 import { columnKind, isBuiltInColumnId, type ResolvedColumn } from './columns.ts';
 import type { AiCellLine } from './ai-columns.ts';
-import { formatCompact, formatPrice, formatSigned, sparkXsOfPart } from './grid.ts';
+import { formatCompact, formatPrice, formatSigned, sparkPartsOf, sparkUpOf } from './grid.ts';
 
 /** 加密货币的市场键:只有它们该把名称格的主标题换成代码。 */
 const CRYPTO_TRADE_TYPES: ReadonlySet<string> = new Set(['spot', 'futures', 'swap', 'perp', 'margin']);
@@ -320,11 +320,7 @@ export function cellOf(
   }
   if (kind === 'spark') {
     const raw = typeof value === 'string' ? value : '';
-    const [pricePart = '', averagePart = '', xsPart = ''] = raw.split(';');
-    const values = pricePart.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
-    const average = averagePart === ''
-      ? undefined
-      : averagePart.split(',').filter((one) => one !== '').map(Number).filter(Number.isFinite);
+    const { values, average, xs, zero } = sparkPartsOf(raw);
     /*
      * 少于两点画不出走势:host 的 spark 依赖分钟线,取不到时会整列为空。空着会被
      * 误读成「这条数据还在加载」,给一个占位符。
@@ -332,8 +328,7 @@ export function cellOf(
     if (values.length < 2) {
       return { kind: GridCellKind.Text, allowOverlay: false, data: '', displayData: '—', copyData: '—' };
     }
-    const up = (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
-    const xs = sparkXsOfPart(xsPart);
+    const up = sparkUpOf(values, zero);
     return {
       kind: GridCellKind.Custom,
       allowOverlay: false,

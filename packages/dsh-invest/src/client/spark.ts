@@ -4,7 +4,7 @@
  * 用 `background-image` 而不是 `<svg>` 元素:列表每行一个,几百个 DOM 节点会让
  * 滚动明显掉帧。低于两个点时返回 undefined(一个点画不出走势)。
  *
- * 画法与自选表的走势列同一套:涨跌按**首尾价**定(不是当日涨跌幅),可选一条
+ * 画法与自选表的走势列同一套:涨跌按 spark 最后一点对昨收(零点)定,可选一条
  * 均价线,面积层可以关掉(表格里关,弹窗行里留着)。SVG 走 data URI,读不到
  * CSS 变量,所以配色只能以字面量传进来 —— 由 {@link quoteSparkUri} 按全局涨跌
  * 配色取。
@@ -172,7 +172,7 @@ const QUOTE_SPARK_WIDTH = 96;
 /**
  * 一条报价的迷你走势:与自选表的走势列同一套画法。
  *
- * 涨跌按分时首尾价定(报价的 `pct` 是相对前收的,两者在跳空开盘时会打架);
+ * 涨跌按 spark 最后一点对昨收(零点)定;
  * 配色跟随全局涨跌配色,所以 Intl 部署里不会出现「红色上涨的单元格 + 绿色上涨的
  * 走势」。均价线只在宿主给得出时画(1 分钟线那条路径);横坐标按报价的
  * `sparkTimes` 与本场 `sparkAxis.windows` 算,盘中只占「开盘到此刻」。
@@ -182,12 +182,18 @@ const QUOTE_SPARK_WIDTH = 96;
  * @returns data URI;没有分时或点数不足时 undefined。
  */
 export function quoteSparkUri(
-  quote: Pick<WatchlistQuote, 'spark' | 'sparkAverage' | 'sparkTimes' | 'sparkAxis'> | undefined,
+  quote: (Pick<WatchlistQuote, 'spark' | 'sparkAverage' | 'sparkTimes' | 'sparkAxis'> & {
+    readonly prevClose?: number;
+  }) | undefined,
   options: { readonly width?: number; readonly height?: number } = {},
 ): string | undefined {
   const values = quote?.spark;
   if (values === undefined || values.length < 2) return undefined;
-  const up = (values[values.length - 1] ?? 0) >= (values[0] ?? 0);
+  const last = values[values.length - 1];
+  const zero = quote?.prevClose;
+  const up = last !== undefined && zero !== undefined && Number.isFinite(last) && Number.isFinite(zero)
+    ? last >= zero
+    : (last ?? 0) >= (values[0] ?? 0);
   const xs = sparkXsOfQuote(quote);
   return sparkDataUri(values, up, {
     width: options.width ?? QUOTE_SPARK_WIDTH,

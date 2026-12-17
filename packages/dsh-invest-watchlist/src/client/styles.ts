@@ -3865,7 +3865,7 @@ const CSS = `
 
 .dsh-invest-watchlist-panel-spark {
   flex: none;
-  width: 56px;
+  width: 96px;
   height: 24px;
   border-radius: 4px;
   background-repeat: no-repeat;

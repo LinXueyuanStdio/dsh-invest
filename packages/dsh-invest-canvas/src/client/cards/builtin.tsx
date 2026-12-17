@@ -222,7 +222,7 @@ export function WatchlistCard(props: CanvasCardProps): ReactElement {
 
 /* ────────────────────────────── K 线 ────────────────────────────── */
 
-function Sparkline({ values }: { readonly values: readonly number[] }): ReactElement | null {
+function Sparkline({ values, zero }: { readonly values: readonly number[]; readonly zero?: number }): ReactElement | null {
   if (values.length < 2) return null;
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -232,7 +232,8 @@ function Sparkline({ values }: { readonly values: readonly number[] }): ReactEle
     const y = 28 - ((value - min) / span) * 26 - 1;
     return `${x.toFixed(2)},${y.toFixed(2)}`;
   }).join(' ');
-  const trend = values[values.length - 1]! >= values[0]! ? 'up' : 'down';
+  const last = values[values.length - 1]!;
+  const trend = last >= (zero ?? values[0]!) ? 'up' : 'down';
   return (
     <svg className="dsh-invest-canvas-spark" viewBox="0 0 100 28" preserveAspectRatio="none" data-trend={trend} aria-hidden="true">
       <polyline points={points} />
@@ -314,7 +315,7 @@ export function KlineCard(props: CanvasCardProps): ReactElement {
               <span className="dsh-invest-canvas-price">{quote === undefined ? '—' : formatNumber(quote.price, props.locale)}</span>
               <span className="dsh-invest-canvas-row-pct" data-trend={trendOf(quote?.pct)}>{quote === undefined ? '' : formatPct(quote.pct)}</span>
             </div>
-            <Sparkline values={quote?.spark ?? []} />
+            <Sparkline values={quote?.spark ?? []} zero={quote?.prevClose} />
           </>
         )}
       <button type="button" className="dsh-invest-canvas-link" onClick={() => {

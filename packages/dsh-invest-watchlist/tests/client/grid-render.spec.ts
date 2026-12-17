@@ -50,6 +50,13 @@ describe('cellOf', () => {
     expect((plain as unknown as { data: { xs?: unknown } }).data.xs).toBeUndefined();
   });
 
+  it('走势方向取最后一点对零点,不是首点', () => {
+    const withZero = cellOf(column('dsh-invest-watchlist:spark'), '12,11,11.5;;;z:11', 0, false, palette, undefined);
+    expect((withZero as unknown as { data: { up: boolean } }).data.up).toBe(true);
+    const firstOnly = cellOf(column('dsh-invest-watchlist:spark'), '12,11,11.5', 0, false, palette, undefined);
+    expect((firstOnly as unknown as { data: { up: boolean } }).data.up).toBe(false);
+  });
+
   it('股票名称做标题,代码与交易所标签退到副行', () => {
     const cell = cellOf(column('dsh-invest-watchlist:name'), '贵州茅台\u0000600519\u0000SH\u0000实时', 0, false, palette, undefined);
     expect(cell.kind).toBe('custom');

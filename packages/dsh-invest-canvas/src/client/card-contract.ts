@@ -57,6 +57,7 @@ export interface CanvasQuote {
   readonly code?: string;
   readonly name?: string;
   readonly price: number;
+  readonly prevClose?: number;
   readonly pct: number;
   readonly chg: number;
   readonly spark?: readonly number[];
