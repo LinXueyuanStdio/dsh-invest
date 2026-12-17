@@ -708,7 +708,7 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
           <WatchPanelFooter
             t={t}
             expanded={expanded}
-            showToggle={hasDocument && orderedItems.length > 0}
+            showToggle={hasDocument && orderedItems.length >= PANEL_ITEM_LIMIT}
             onToggle={() => { setExpanded((value) => !value); }}
             onOpen={openWatchlist}
           />

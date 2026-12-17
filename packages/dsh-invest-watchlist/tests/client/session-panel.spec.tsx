@@ -295,6 +295,20 @@ describe('渲染', () => {
     count.unmount();
   });
 
+  it('不足 5 只不显示展开收起，正好 5 只显示', async () => {
+    for (const [count, visible] of [[4, false], [5, true]] as const) {
+      const items = Array.from({ length: count }, (_, index) => item(`i${index}`, `70${String(index).padStart(4, '0')}`, index));
+      fetchDocument(docOf(items));
+      const mounted = mount(createElement(WatchlistPanelSection, section({
+        investSource: investSourceOf(fakeInvest(items.map((one) => quoteOf(one.ticker, 10, 1)))),
+      })));
+      await settle();
+      expect(mounted.query('[data-testid="watchlist-panel-toggle"]') === null).toBe(!visible);
+      expect(mounted.query('[data-testid="watchlist-panel-open"]')).not.toBeNull();
+      mounted.unmount();
+    }
+  });
+
   it('默认展示 5 条并显示展开；展开后列出全部并按涨幅排序，显示收起', async () => {
     vi.useFakeTimers();
     try {

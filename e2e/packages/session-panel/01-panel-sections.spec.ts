@@ -44,8 +44,14 @@ test.describe('US-115 会话面板的空态分区', () => {
   test.skip(process.env.DSH_E2E_SCRIPTED_MODEL !== '1', '需要脚本化模型（DSH_E2E_SCRIPTED_MODEL=1）');
 
   test.beforeEach(async ({ page }) => {
+    let homeLoads = 0;
+    page.on('console', (message) => {
+      if (message.text().includes('[dsh-invest-home] 首页已注册到导航组')) homeLoads += 1;
+    });
     await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
     await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });
+    // 新构建的客户端插件由宿主在首次加载后重建并重载一次页面；等这次重载落定再建会话。
+    await expect.poll(() => homeLoads, { timeout: 20_000 }).toBeGreaterThanOrEqual(2).catch(() => undefined);
     await dismissStartupGates(page);
   });
 
@@ -67,6 +73,8 @@ test.describe('US-115 会话面板的空态分区', () => {
     await openPanel(page);
     await expect(page.locator(WATCH)).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('watchlist-panel')).toBeVisible();
+    await expect(page.getByTestId('watchlist-panel-toggle')).toHaveCount(0);
+    await expect(page.getByTestId('watchlist-panel-open')).toBeVisible();
     await expect(page.locator(TRADING)).toBeHidden({ timeout: 30_000 });
     await shot(page, testInfo, 'us115-session-panel-empty-session');
   });
