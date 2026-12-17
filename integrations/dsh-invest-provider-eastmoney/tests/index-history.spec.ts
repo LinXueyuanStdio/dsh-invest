@@ -23,7 +23,7 @@ function query(symbol: string): HistoryQuery {
   const venue = symbol.startsWith('BK')
     ? 'eastmoney.board'
     : /^[A-Za-z]/.test(symbol)
-      ? 'eastmoney.world'
+      ? 'eastmoney.index.world'
       : 'eastmoney.index';
   return {
     series: {

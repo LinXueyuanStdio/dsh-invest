@@ -5951,6 +5951,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
     return store;
   };
+  const venueObjectOf = (venue: string) => {
+    const venues = investRuntime.venueObjects();
+    const exact = venues.find((one) => one.id === venue);
+    if (exact !== undefined) return exact;
+    const key = venue.trim().toLowerCase();
+    if (key === '') return undefined;
+    const aliased = venues.filter((one) => (one.aliases ?? [])
+      .some((alias) => alias.trim().toLowerCase() === key));
+    return aliased.length === 1 ? aliased[0] : undefined;
+  };
   const barQuotes = createFeedQuoteSource({
     feed: (hints) => routerFeedFor(hints),
     warn: (message) => log.warn(`${message}`),
@@ -5958,7 +5968,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     catalog: { get: (key) => catalogService?.get(key) },
     // 分时横轴要交易时段:与 `/data/:venue/symbol` 同一条解析(clockOf 优先)。
     clockOf: (venue, ticker) => {
-      const found = investRuntime.venueObjects().find((one) => one.id === venue);
+      const found = venueObjectOf(venue);
       if (found === undefined) return undefined;
       try {
         return found.clockOf?.(ticker) ?? found.clock;
@@ -5972,7 +5982,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 缺省市场。都没有就不给键 —— 订阅退回轮询，不拿 `spot` 冒充。
    */
   const quoteMarketOf = (venue: string, ticker: string): string | undefined => {
-    const found = investRuntime.venueObjects().find((one) => one.id === venue);
+    const found = venueObjectOf(venue);
     if (found === undefined) return undefined;
     const explicit = found.marketOf?.(ticker);
     if (explicit !== undefined) return explicit;
@@ -5981,7 +5991,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   };
   /** venue 声明的缺省市场家族：缺省市场优先，其次唯一市场；多市场且没缺省时 undefined。 */
   const venueFamilyOf = (venue: string): MarketFamily | undefined => {
-    const found = investRuntime.venueObjects().find((one) => one.id === venue);
+    const found = venueObjectOf(venue);
     if (found === undefined) return undefined;
     const declared = found.markets ?? [];
     const key = found.defaultMarket ?? (declared.length === 1 ? declared[0] : undefined);
@@ -6760,9 +6770,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               record: (query, bars) => { liveBarRecorderFor('').record(query, bars); },
               hasBars: (venue) => investRuntime.streamOf(venue)?.caps.channels.includes('bars') === true,
               clockOf: (venue) => {
-                const object = investRuntime.venueObjects().find((one) => one.id === venue);
+                const object = venueObjectOf(venue);
                 if (object?.clock !== undefined) return object.clock;
-                const info = investRuntime.venues().find((one) => one.id === venue);
+                const info = investRuntime.venues().find((one) => one.id === object?.id);
                 return info?.markets[0]?.clock;
               },
               now: Date.now,
@@ -7065,7 +7075,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                * 不会变,日线本身缓存 60 秒。查询不到 venue 时按有分时处理。
                */
               intradayOf: (venue) => {
-                const found = investRuntime.venueObjects().find((one) => one.id === venue);
+                const found = venueObjectOf(venue);
                 return found === undefined
                   || found.timeframes.some((timeframe) => timeframe !== 'D' && timeframe !== 'W' && timeframe !== 'M');
               },

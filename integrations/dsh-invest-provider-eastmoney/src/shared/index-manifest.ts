@@ -60,7 +60,8 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
       },
     },
     {
-      id: 'eastmoney.world',
+      id: 'eastmoney.index.world',
+      aliases: ['eastmoney.world'],
       display: { zh: '东财全球指数', en: 'Eastmoney world indices' },
       description: {
         zh: '海外指数 K 线（日经 / 富时 / DAX / CAC 等，push2his 100.<CODE>）',
@@ -74,7 +75,7 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
       markets: marketsWithoutClock((ticker) => /^[A-Z][A-Z0-9.]{1,9}$/i.test(ticker) && !/^BK\d{4}$/i.test(ticker)),
       facets: {
         history: eastmoneyIndexHistoryFacet('world'),
-        catalog: eastmoneyStaticCatalogFacet('eastmoney.world'),
+        catalog: eastmoneyStaticCatalogFacet('eastmoney.index.world'),
       },
     },
   ];

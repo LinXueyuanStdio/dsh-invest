@@ -118,7 +118,7 @@ export interface PluginSourceInfo {
   readonly links?: readonly PluginLink[];
   /** 新工作区的默认标的；缺省不猜。 */
   readonly defaultInstrument?: DefaultInstrument;
-  /** 旧 venue id / 旧 provider 段;只用于读迁移期数据。 */
+  /** 旧 venue id / 旧 provider 段;迁移期读数据、选择器前缀与宿主结构化引用解析用。 */
   readonly aliases?: readonly string[];
   /**
    * 有它 = 这条源能取数。wire 上只有 {@link ProviderVenueInfo} 那份投影;

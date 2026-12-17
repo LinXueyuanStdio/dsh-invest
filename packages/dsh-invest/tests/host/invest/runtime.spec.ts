@@ -225,6 +225,27 @@ describe('provideVenue(s)', () => {
     expect(runtime.streamIds()).toEqual([]);
   });
 
+  it('streamOf / quoteOf 认 manifest 里的旧 venue 别名', () => {
+    const runtime = harness();
+    const base = sampleManifest();
+    runtime.provideVenue(sampleManifest({
+      aliases: ['old.sse'],
+      facets: {
+        ...base.facets,
+        stream: {
+          caps: { channels: ['bars'], unwatch: true, connKey: () => 'sse#public' },
+          connect: async () => ({
+            ready: Promise.resolve(),
+            subscribe: () => {},
+            frames: (async function* () {})(),
+            close: async () => {},
+          }),
+        },
+      },
+    }));
+    expect(runtime.streamOf('old.sse')?.caps.channels).toEqual(['bars']);
+  });
+
   it('带空格的 id 落库时已经是 trim 后的值', () => {
     const runtime = harness(['sse']);
     expect(codeOf(() => runtime.provideVenue(sampleManifest({ id: ' sse ' })))).toBe('duplicate-venue');

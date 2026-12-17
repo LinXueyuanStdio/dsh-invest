@@ -9,7 +9,7 @@ import { eastmoneyManifests } from '../src/shared/manifest.ts';
 const TARGETS = [
   { id: 'eastmoney.index', min: 13, samples: ['000001', '000300', '399006'] },
   { id: 'eastmoney.board', min: 7, samples: ['BK0475', 'BK0816'] },
-  { id: 'eastmoney.world', min: 9, samples: ['HSI', 'N225', 'SPX'] },
+  { id: 'eastmoney.index.world', min: 9, samples: ['HSI', 'N225', 'SPX'] },
 ] as const;
 
 /** 一调用就抛错的出站面：目录切面不该碰网络。 */

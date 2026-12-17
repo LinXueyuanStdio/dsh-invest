@@ -33,11 +33,13 @@ describe('worldIndexIdOf', () => {
     expect(worldIndexIdOf({ venue: 'tencent.index.world', ticker: 'usDJI' })).toBe('dji');
   });
 
-  it('eastmoney.world 经反表回到全球指数 id', () => {
+  it('eastmoney.index.world 经反表回到全球指数 id', () => {
+    expect(worldIndexIdOf({ venue: 'eastmoney.index.world', ticker: 'N225' })).toBe('nikkei');
+    expect(worldIndexIdOf({ venue: 'eastmoney.index.world', ticker: 'FTSE' })).toBe('ftse');
+    expect(worldIndexIdOf({ venue: 'eastmoney.index.world', ticker: 'GDAXI' })).toBe('dax');
+    expect(worldIndexIdOf({ venue: 'eastmoney.index.world', ticker: 'FCHI' })).toBe('cac');
+    // 旧文档与旧自选行保留旧 venue id。
     expect(worldIndexIdOf({ venue: 'eastmoney.world', ticker: 'N225' })).toBe('nikkei');
-    expect(worldIndexIdOf({ venue: 'eastmoney.world', ticker: 'FTSE' })).toBe('ftse');
-    expect(worldIndexIdOf({ venue: 'eastmoney.world', ticker: 'GDAXI' })).toBe('dax');
-    expect(worldIndexIdOf({ venue: 'eastmoney.world', ticker: 'FCHI' })).toBe('cac');
   });
 
   it('世界指数 target：腾讯六个 + 东财四个都走有图模板，并带结构', () => {
@@ -47,12 +49,12 @@ describe('worldIndexIdOf', () => {
       template: 'market:index',
     });
     expect(worldIndexTargetOf('nikkei')).toEqual({
-      venue: 'eastmoney.world',
+      venue: 'eastmoney.index.world',
       ticker: 'N225',
       template: 'market:index',
     });
     expect(worldIndexTargetOf('dax')).toEqual({
-      venue: 'eastmoney.world',
+      venue: 'eastmoney.index.world',
       ticker: 'GDAXI',
       template: 'market:index',
     });

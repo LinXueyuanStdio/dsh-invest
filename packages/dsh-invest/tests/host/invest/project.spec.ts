@@ -22,6 +22,10 @@ describe('projectVenue', () => {
     expect(venue?.accepts?.('510050')).toBe(true);
     expect(venue?.accepts?.('000001')).toBe(false);
   });
+  it('manifest.aliases 投到旧 Venue.aliases', () => {
+    const venue = projectVenue(sampleManifest({ aliases: ['old.venue'] }));
+    expect(venue?.aliases).toEqual(['old.venue']);
+  });
   it('bars 适配器把 FeedQuery 翻成 HistoryQuery，再把 Bar 翻回 FeedBar', async () => {
     const seen: unknown[] = [];
     const m = withHistory({

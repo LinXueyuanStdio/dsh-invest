@@ -165,6 +165,20 @@ export function createInvestDirectory(
   } = {},
 ): InvestDirectory {
   const allVenues = (): readonly Venue[] => sources.venues();
+  /**
+   * 结构化引用里的 venue：先按规范 id 找；找不到再按 manifest 的旧 id 别名找。
+   * 只有唯一命中才采用，避免把 `SSE` 这类多源共用的前缀猜成某一个源。
+   */
+  const venueOfId = (id: string): Venue | undefined => {
+    const venues = allVenues();
+    const exact = venues.find((venue) => venue.id === id);
+    if (exact !== undefined) return exact;
+    const key = id.trim().toLowerCase();
+    if (key === '') return undefined;
+    const aliased = venues.filter((venue) => (venue.aliases ?? [])
+      .some((alias) => alias.trim().toLowerCase() === key));
+    return aliased.length === 1 ? aliased[0] : undefined;
+  };
   /** 覆盖 `ticker + 周期` 的 venue；`marketHint` 给了就不再从 ticker 前缀猜。 */
   const coveredHistoryVenues = (
     candidates: readonly Venue[],
@@ -216,12 +230,13 @@ export function createInvestDirectory(
     revision: () => String(options.revision?.() ?? 0),
 
     resolveHistoryRef(ref, vela, context) {
-      const candidates = allVenues().filter((venue) => venue.id === ref.venue);
+      const venue = venueOfId(ref.venue);
+      const candidates = venue === undefined ? [] : [venue];
       return historyOf(candidates, ref, vela, context);
     },
 
     resolveHistoryRefCandidates(ref, vela) {
-      const venue = allVenues().find((one) => one.id === ref.venue);
+      const venue = venueOfId(ref.venue);
       return venue === undefined
         ? []
         : coveredHistoryVenues([venue], ref.ticker, ref.market, vela, {
@@ -231,14 +246,16 @@ export function createInvestDirectory(
     },
 
     resolveQuoteRef(ref) {
-      const candidates = allVenues().filter((venue) => venue.id === ref.venue);
+      const venue = venueOfId(ref.venue);
+      const candidates = venue === undefined ? [] : [venue];
       const match = candidates.find((venue) => quoteVenueOf(venue, ref.ticker, ref.market));
       return match === undefined ? { kind: 'no-venue' } : { kind: 'ok', venue: match };
     },
 
     resolveCatalog(venueId, market) {
+      const resolved = venueId === undefined ? undefined : venueOfId(venueId)?.id ?? venueId;
       return allVenues().filter((venue) => {
-        if (venueId !== undefined && venue.id !== venueId) return false;
+        if (resolved !== undefined && venue.id !== resolved) return false;
         if (!enumerates(venue)) return false;
         // manifest 投影带 caps 时用同一个 `supports()` 判据，避免为不覆盖的市场白打一次目录。
         const caps = venue.caps as VenueCaps | undefined;

@@ -156,6 +156,8 @@ export interface Venue {
   readonly defaultMarket?: MarketKey;
   /** venue id,也是路由里的 `:venue`。 */
   readonly id: string;
+  /** 旧 venue id / 旧 provider 段；迁移期读取结构化引用时用。 */
+  readonly aliases?: readonly string[];
   /** Vela 的 provider 名(`coinbase` / `hyperliquid`,或插件注册的任意 id)。 */
   readonly provider: string;
   /**

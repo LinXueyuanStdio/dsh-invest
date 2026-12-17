@@ -190,7 +190,7 @@ describe('GlobalTab', () => {
     const nikkei = mounted.query('[data-quote-id="nikkei"]') as HTMLElement;
     await flush(() => { nikkei.click(); });
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({
-      venue: 'eastmoney.world',
+      venue: 'eastmoney.index.world',
       ticker: 'N225',
       template: 'market:index',
       name: 'Nikkei 225',

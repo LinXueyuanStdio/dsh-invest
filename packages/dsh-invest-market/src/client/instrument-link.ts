@@ -26,7 +26,7 @@ export const GLOBAL_INDEX_TICKER: Partial<Record<GlobalAssetId, string>> = {
  * 全球指数 → 腾讯指数代码（`tencent.index.world` venue）。
  *
  * 腾讯 fqkline 实测有 K 线的六个指数；日经/富时/DAX/CAC 没有，改走东财的
- * `eastmoney.world`（`100.<CODE>`），两组合起来九个都有图。
+ * `eastmoney.index.world`（`100.<CODE>`），两组合起来九个都有图。
  */
 export const TENCENT_GLOBAL_INDEX: Readonly<Record<string, string>> = {
   hsi: 'hkHSI',
@@ -80,7 +80,7 @@ export function worldIndexTargetOf(id: string): {
   }
   const eastmoney = EASTMONEY_WORLD_INDEX[id];
   if (eastmoney !== undefined) {
-    return { venue: 'eastmoney.world', ticker: eastmoney, template: 'market:index' };
+    return { venue: 'eastmoney.index.world', ticker: eastmoney, template: 'market:index' };
   }
   return { venue: 'sina.world-indices', ticker: id, template: 'market:quote' };
 }
@@ -101,7 +101,9 @@ export function worldIndexIdOf(target: InstrumentTargetLike): string | undefined
   if (venue === 'tencent.index' || venue === 'tencent.index.world') {
     return GLOBAL_INDEX_OF_TENCENT[ticker.toUpperCase()];
   }
-  if (venue === 'eastmoney.world') return GLOBAL_INDEX_OF_EASTMONEY[ticker.toUpperCase()];
+  if (venue === 'eastmoney.index.world' || venue === 'eastmoney.world') {
+    return GLOBAL_INDEX_OF_EASTMONEY[ticker.toUpperCase()];
+  }
   return undefined;
 }
 

@@ -3,7 +3,7 @@
  *
  * 与 `sina-global` 的 7 资产不同，这个数据集是行情页「全球」区的九个指数
  * （恒生/国企/日经/富时/DAX/CAC/道指/纳指/标普）。九个指数现在都有 K 线
- * （腾讯六个 + 东财 `eastmoney.world` 四个），走 `market:index` 模板；
+ * （腾讯六个 + 东财 `eastmoney.index.world` 四个），走 `market:index` 模板；
  * `hasChart` 仍保留，给将来某个只有报价的指数兜底，不留一片空白。
  *
  * @module dsh-invest-market/client/detail-tabs/world-quote

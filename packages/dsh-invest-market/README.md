@@ -6,7 +6,7 @@
 港美异动与财经资讯；**详情页**：A 股指数用腾讯指数 venue（`tencent.index`，K 线稳定）；
 恒生/国企/恒生科技/道指/纳指/标普走腾讯的 `tencent.index.world`（仅日 / 周 / 月），
 日经/富时/DAX/CAC 走东财的
-`eastmoney.world`，九个指数都有 K 线；港美股个股走东财的 `eastmoney.hk.stock` /
+`eastmoney.index.world`，九个指数都有 K 线；港美股个股走东财的 `eastmoney.hk.stock` /
 `eastmoney.us.stock`，期货与贵金属走 `sina.futures`，可转债走东财股票 venue，
 点开也都是图；ETF 用腾讯 venue + `market:etf` 模板（行情页自己的 ETF hero
 与持仓 tab；核心 tab 只留 news/profile）。指数页与个股页共用
@@ -76,7 +76,7 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
 | ETF 概况（类型 / 成立 / 最新净值，需 Token） | `lixinger:fund-profile` / `fund-net-value` | `dsh-invest-provider-lixinger` |
 | 指数 K 线（A 股指数） | venue `tencent.index` | `dsh-invest-provider-tencent-finance` |
 | 指数 K 线（港股 / 美股指数，仅日周月） | venue `tencent.index.world` | `dsh-invest-provider-tencent-finance` |
-| 指数 K 线（日经 / 富时 / DAX / CAC） | venue `eastmoney.world` | `dsh-invest-provider-eastmoney` |
+| 指数 K 线（日经 / 富时 / DAX / CAC） | venue `eastmoney.index.world` | `dsh-invest-provider-eastmoney` |
 | 期货 / 贵金属 K 线（中金所、商品主连、外盘） | venue `sina.futures` | `dsh-invest-provider-sina` |
 | 可转债 K 线 | venue `eastmoney.sh.stock` / `eastmoney.sz.stock` | `dsh-invest-provider-eastmoney` |
 | 港美股个股 K 线 | venue `eastmoney.hk.stock` / `eastmoney.us.stock` | `dsh-invest-provider-eastmoney` |
@@ -185,7 +185,7 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
 - **个股榜的行** → `template: 'stock'`，`tencent:<ticker>`。
 - **板块热点** → `template: 'market:board'`（K 线 + 成员），`eastmoney.board:<BKxxxx>`。
 - **全球指数** → 腾讯有 K 线的六个走 `tencent.index.world:<CODE>`，日经/富时/DAX/CAC 走
-  `eastmoney.world:<CODE>`；两者都是 `market:index` 模板（报价 + 图）。
+  `eastmoney.index.world:<CODE>`；两者都是 `market:index` 模板（报价 + 图）。
 - **港美股** → 指数是 `tencent.index.world`（`hkHSI` / `usINX` 等），个股与涨跌榜的行走
   `eastmoney.hk.stock:<5 位>` / `eastmoney.us.stock:<TICKER>`；都是 `market:index`。
 - **期货 / 贵金属** → `template: 'market:index'`，venue `sina.futures:<id>`；周/月线由

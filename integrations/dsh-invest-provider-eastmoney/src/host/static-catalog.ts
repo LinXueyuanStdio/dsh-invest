@@ -19,7 +19,7 @@ interface StaticSymbol {
 export type EastmoneyStaticCatalogVenue =
   | 'eastmoney.index'
   | 'eastmoney.board'
-  | 'eastmoney.world';
+  | 'eastmoney.index.world';
 
 /** 沪深指数（`eastmoney.index`）。 */
 const INDEX: readonly StaticSymbol[] = [
@@ -49,7 +49,7 @@ const BOARD: readonly StaticSymbol[] = [
   { ticker: 'BK0896', description: '白酒', type: 'index' },
 ];
 
-/** 全球指数（`eastmoney.world`）。 */
+/** 全球指数（`eastmoney.index.world`）。 */
 const WORLD: readonly StaticSymbol[] = [
   { ticker: 'HSI', description: '恒生指数', type: 'index' },
   { ticker: 'HSCEI', description: '国企指数', type: 'index' },
@@ -65,7 +65,7 @@ const WORLD: readonly StaticSymbol[] = [
 const SEEDS: Readonly<Record<EastmoneyStaticCatalogVenue, readonly StaticSymbol[]>> = {
   'eastmoney.index': INDEX,
   'eastmoney.board': BOARD,
-  'eastmoney.world': WORLD,
+  'eastmoney.index.world': WORLD,
 };
 
 /**

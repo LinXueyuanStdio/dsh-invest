@@ -229,6 +229,7 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
     ...(manifest.requiresApiKey === true ? { requiresApiKey: true } : {}),
     ...(lake === undefined ? {} : { lake }),
     id: manifest.id,
+    ...(manifest.aliases === undefined ? {} : { aliases: [...manifest.aliases] }),
     provider: manifest.id,
     timeframes,
     maxLimit: history?.caps.pageSize ?? 5000,

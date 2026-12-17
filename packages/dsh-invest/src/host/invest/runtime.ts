@@ -628,6 +628,16 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     options.onVenueRemoved?.(entry.manifest.id);
   };
 
+  const entryOfId = (id: string): Entry | undefined => {
+    const exact = entries.get(id);
+    if (exact !== undefined) return exact;
+    const key = id.trim().toLowerCase();
+    if (key === '') return undefined;
+    const aliased = [...entries.values()].filter((entry) => (entry.manifest.aliases ?? [])
+      .some((alias) => alias.trim().toLowerCase() === key));
+    return aliased.length === 1 ? aliased[0] : undefined;
+  };
+
   return {
     fetchBytes(url, init) {
       if (options.fetchBytes === undefined) {
@@ -805,11 +815,11 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     },
 
     streamOf(venue) {
-      return entries.get(venue)?.manifest.facets.stream;
+      return entryOfId(venue)?.manifest.facets.stream;
     },
 
     quoteOf(venue) {
-      return entries.get(venue)?.manifest.facets.quote;
+      return entryOfId(venue)?.manifest.facets.quote;
     },
 
     streamIds() {

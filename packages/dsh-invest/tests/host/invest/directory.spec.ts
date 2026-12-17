@@ -64,6 +64,21 @@ describe('InvestDirectory', () => {
       .toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'sse' }) });
   });
 
+  it('旧 venue id 通过 aliases 解析到规范 venue', () => {
+    const registry = createTestSources();
+    registry.register({
+      descriptor: { id: 'eastmoney.index.world', label: text('eastmoney.index.world'), aliases: ['eastmoney.world'] },
+      venue: { ...venue('eastmoney.index.world', ['D'], () => true), aliases: ['eastmoney.world'] },
+    } as TestSource);
+    const directory = createInvestDirectory(registry);
+    expect(directory.resolveHistoryRef({ venue: 'eastmoney.world', ticker: 'N225' }, 'D'))
+      .toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'eastmoney.index.world' }) });
+    expect(directory.resolveQuoteRef({ venue: 'eastmoney.world', ticker: 'N225' }))
+      .toEqual({ kind: 'ok', venue: expect.objectContaining({ id: 'eastmoney.index.world' }) });
+    expect(directory.resolveHistoryRefCandidates({ venue: 'eastmoney.world', ticker: 'N225' }, 'D'))
+      .toHaveLength(1);
+  });
+
   it('resolveHistoryRef：venue 与 ticker 分开给', () => {
     const registry = createTestSources();
     registry.register(source('sse', venue('sse', ['D'], (t) => t.startsWith('5'))));

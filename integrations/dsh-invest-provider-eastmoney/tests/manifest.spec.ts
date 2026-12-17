@@ -18,7 +18,7 @@ describe('manifests', () => {
     }
     const extra = manifests.filter((m) => !VENUES.some((v) => v.id === m.id));
     expect(extra.map((m) => m.id)).toEqual([
-      'eastmoney.index', 'eastmoney.board', 'eastmoney.world',
+      'eastmoney.index', 'eastmoney.board', 'eastmoney.index.world',
       'eastmoney.hk.stock', 'eastmoney.us.stock',
     ]);
     for (const manifest of extra) {
@@ -41,7 +41,8 @@ describe('manifests', () => {
     // 否则上证 000001 / 板块 BK0475 都会被判成「不属于该 venue」。
     const index = extra.find((m) => m.id === 'eastmoney.index')!;
     const board = extra.find((m) => m.id === 'eastmoney.board')!;
-    const world = extra.find((m) => m.id === 'eastmoney.world')!;
+    const world = extra.find((m) => m.id === 'eastmoney.index.world')!;
+    expect(world.aliases).toEqual(['eastmoney.world']);
     const matcher = (m: typeof index) =>
       (m.markets[0]?.symbols as { matches?: (ticker: string) => boolean }).matches!;
     expect(matcher(index)('000001')).toBe(true);
@@ -70,7 +71,7 @@ describe('manifests', () => {
   });
 
   it('世界指数保持日/周/月，且不带沪深时钟', () => {
-    const world = eastmoneyManifests().find((m) => m.id === 'eastmoney.world')!;
+    const world = eastmoneyManifests().find((m) => m.id === 'eastmoney.index.world')!;
     expect(world.facets.history?.caps.timeframes).toEqual(['1d', '1w', '1M']);
     expect(world.markets[0]?.clock).toBeUndefined();
   });
@@ -90,6 +91,6 @@ describe('K 线平面按区域/品种声明', () => {
     expect(byId('eastmoney.us.stock')?.facets.history?.caps.planes).toEqual({ stock: 'stock:us' });
     expect(byId('eastmoney.index')?.facets.history?.caps.planes).toEqual({ stock: 'index:cn' });
     expect(byId('eastmoney.board')?.facets.history?.caps.planes).toEqual({ stock: 'board:cn' });
-    expect(byId('eastmoney.world')?.facets.history?.caps.planes).toEqual({ stock: 'index:world' });
+    expect(byId('eastmoney.index.world')?.facets.history?.caps.planes).toEqual({ stock: 'index:world' });
   });
 });

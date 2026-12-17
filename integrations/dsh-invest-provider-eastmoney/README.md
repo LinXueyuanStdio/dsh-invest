@@ -34,7 +34,7 @@
   `eastmoney.sz.etf`（15/16/18）、`eastmoney.sz.stock`（0/2/3/12/13）、`eastmoney.bj.stock`（4/8/920）；
   港股、美股、加密不提供，面板会显示空态。
 - 另有五个 history-only venue：`eastmoney.index`（沪深指数，`1.<code>`）、
-  `eastmoney.board`（板块，`90.BKxxxx`）、`eastmoney.world`（海外指数，
+  `eastmoney.board`（板块，`90.BKxxxx`）、`eastmoney.index.world`（海外指数，
   `100.N225` / `100.FTSE` / `100.GDAXI` / `100.FCHI`）、`eastmoney.hk.stock`
   （港股个股，`116.<5 位>`）、`eastmoney.us.stock`（美股个股，依次探测
   `105/106/107.<代码>`）。它们没有拉取式目录/快照/详情，只给行情页的详情图供 K 线；
@@ -49,7 +49,7 @@
 | `eastmoney.hk.stock` | 有 | 有 | 有（最近 5 个交易日） |
 | `eastmoney.us.stock` | 有 | **无**（上游没有美股分钟 K 线） | 有（最近 5 个交易日） |
 | `eastmoney.index` / `eastmoney.board` | 有 | 无 | 有（最近 5 个交易日） |
-| `eastmoney.world`（海外指数） | 有 | 无 | **无**（时区未核实） |
+| `eastmoney.index.world`（海外指数） | 有 | 无 | **无**（时区未核实） |
 
 一分钟走 `trends2`（上游没有 1 分钟的 `kline`），所以只有最近 5 个交易日；
 更早的窗口返回空页。港美股个股分时的时间戳是**北京时间**（实测美股首根为 `22:30`，
