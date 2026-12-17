@@ -321,7 +321,7 @@ export interface ExecutorSessionSummaryView {
   readonly mode?: 'paper' | 'live' | 'testnet' | 'backtest';
   /** 冻结的风控模式。 */
   readonly riskRuleId?: string;
-  /** link/agent 的会话 id，按 opened 顺序。 */
+  /** link/agent 的会话 id（按 opened 顺序），以及执行会话所属策略挂载的会话。 */
   readonly sessionIds?: readonly string[];
   /** header 里声明的账户 id。 */
   readonly accountIds?: readonly string[];

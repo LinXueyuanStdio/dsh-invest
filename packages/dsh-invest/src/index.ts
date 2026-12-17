@@ -141,6 +141,7 @@ import { registerCatalogActions } from './host/catalog/actions.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
 import { createDetailDatasets } from './host/detail/datasets.ts';
 import { createExecutorDatasets } from './host/trading/executor-datasets.ts';
+import { executorSessionSummaryOf } from './host/trading/executor-session-summaries.ts';
 import { handleDetailRoute } from './host/detail/routes.ts';
 import { createDetailChartStore, type DetailChartStore } from './host/detail-chart-store.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
@@ -5249,23 +5250,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       async list() {
         const host = executorHostFor(root);
         const entries = await host.list();
+        const strategyItems = await tradingRuntimeFor(root).strategies.read()
+          .then((snapshot) => snapshot.items)
+          .catch(() => []);
+        const attachedByStrategy = new Map(strategyItems.map((strategy) => [strategy.id, strategy.attachedSessionId]));
         const rows: ExecutorSessionSummaryView[] = [];
         for (const entry of entries) {
           const inspection = await host.inspect(entry.sessionId).catch(() => undefined);
-          rows.push({
-            executorSessionId: entry.sessionId,
-            createdAt: entry.createdAt,
-            lastSeq: entry.lastSeq,
-            ...(inspection?.title === undefined ? {} : { title: inspection.title }),
-            ...(inspection?.strategyId === undefined ? {} : { strategyId: inspection.strategyId }),
-            ...(inspection?.mode === undefined ? {} : { mode: inspection.mode }),
-            ...(inspection?.riskMode === undefined ? {} : { riskRuleId: inspection.riskMode }),
-            status: entry.state,
-            ...(inspection === undefined || inspection.agents.length === 0 ? {} : { sessionIds: inspection.agents }),
-            ...(inspection === undefined || inspection.header.accounts.length === 0
-              ? {}
-              : { accountIds: inspection.header.accounts.map((account) => account.accountId) }),
-          });
+          rows.push(executorSessionSummaryOf(
+            entry,
+            inspection,
+            inspection?.strategyId === undefined ? undefined : attachedByStrategy.get(inspection.strategyId),
+          ));
         }
         return rows;
       },
