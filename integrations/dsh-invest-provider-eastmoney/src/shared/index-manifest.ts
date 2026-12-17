@@ -24,6 +24,11 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
     ...stockMarket,
     symbols: { matches },
   }];
+  const marketsWithoutClock = (matches: (ticker: string) => boolean) => [{
+    family: stockMarket.family,
+    display: stockMarket.display,
+    symbols: { matches },
+  }];
   return [
     {
       id: 'eastmoney.index',
@@ -66,7 +71,7 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
       defaultMarket: 'stock',
       order: 82,
       // 大写字母代码（`N225` / `GDAXI`）；排除 `BKxxxx` 板块，别让板块从这条轴进来。
-      markets: markets((ticker) => /^[A-Z][A-Z0-9.]{1,9}$/i.test(ticker) && !/^BK\d{4}$/i.test(ticker)),
+      markets: marketsWithoutClock((ticker) => /^[A-Z][A-Z0-9.]{1,9}$/i.test(ticker) && !/^BK\d{4}$/i.test(ticker)),
       facets: {
         history: eastmoneyIndexHistoryFacet('world'),
         catalog: eastmoneyStaticCatalogFacet('eastmoney.world'),

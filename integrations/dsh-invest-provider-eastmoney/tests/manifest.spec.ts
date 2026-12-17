@@ -68,6 +68,12 @@ describe('manifests', () => {
     const withDetail = manifests.filter((m) => m.facets.detail !== undefined);
     expect(withDetail.map((m) => m.id)).toEqual(['eastmoney.sh.stock']);
   });
+
+  it('世界指数声明 1m，且不带沪深时钟', () => {
+    const world = eastmoneyManifests().find((m) => m.id === 'eastmoney.world')!;
+    expect(world.facets.history?.caps.timeframes).toContain('1m');
+    expect(world.markets[0]?.clock).toBeUndefined();
+  });
 });
 
 describe('K 线平面按区域/品种声明', () => {
