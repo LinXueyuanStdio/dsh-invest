@@ -111,7 +111,7 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
 
 describe('apply venue 注册', () => {
   it('核心有 provideVenues 时注册 sina.futures，撤销后清空', () => {
-    const manifests: Array<{ id: string; plugin?: string }> = [];
+    const manifests: Array<{ id: string; plugin?: string; assetClass?: string }> = [];
     const disposers: Array<() => void> = [];
     const ctx = {
       effect(run: () => (() => void) | void) {
@@ -120,15 +120,17 @@ describe('apply venue 注册', () => {
       },
       invest: {
         provideDatasets() { return () => {}; },
-        provideVenues(batch: readonly { id: string; plugin?: string }[]) {
+        provideVenues(batch: readonly { id: string; plugin?: string; assetClass?: string }[]) {
           manifests.push(...batch);
           return () => { manifests.splice(0, manifests.length); };
         },
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(manifests.map((one) => one.id)).toEqual(['sina.cn', 'sina.futures']);
+    expect(manifests.map((one) => one.id)).toEqual(['sina.cn', 'sina.cn.etf', 'sina.cn.index', 'sina.futures']);
     expect(manifests[0]?.plugin).toBe(name);
+    expect(manifests.find((one) => one.id === 'sina.cn.etf')?.assetClass).toBe('etf');
+    expect(manifests.find((one) => one.id === 'sina.cn.index')?.assetClass).toBe('index');
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
   });

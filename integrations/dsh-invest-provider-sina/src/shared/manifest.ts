@@ -19,9 +19,21 @@ import { sinaFuturesHistoryFacet } from '../host/futures-history.ts';
 import { createSinaStream } from '../host/stream.ts';
 import { createSinaQuoteFacet } from '../host/datasets.ts';
 import { sinaFuturesAccepts } from './futures.ts';
-import { SINA_STOCK_CLOCK, SINA_STOCK_VENUE, sinaStockAccepts } from './stock.ts';
+import {
+  SINA_ETF_VENUE,
+  SINA_INDEX_VENUE,
+  SINA_STOCK_CLOCK,
+  SINA_STOCK_VENUE,
+  sinaEtfAccepts,
+  sinaIndexAccepts,
+  sinaStockAccepts,
+} from './stock.ts';
 import { sinaStockHistoryFacet } from '../host/stock-history.ts';
-import { sinaStockCatalogFacet } from '../host/stock-catalog.ts';
+import {
+  sinaEtfCatalogFacet,
+  sinaIndexCatalogFacet,
+  sinaStockCatalogFacet,
+} from '../host/stock-catalog.ts';
 import { sinaStockQuoteFacet } from '../host/stock-quote.ts';
 import { createSinaStockStream } from '../host/stock-stream.ts';
 import { sinaDetailFacet } from '../host/detail.ts';
@@ -57,6 +69,50 @@ export function sinaManifests(): readonly VenueManifest[] {
       quote: sinaStockQuoteFacet(),
       stream: createSinaStockStream(),
       detail: sinaDetailFacet(),
+    },
+  }, {
+    id: SINA_ETF_VENUE,
+    display: { zh: '新浪 ETF', en: 'Sina ETFs' },
+    description: {
+      zh: '沪深场内基金 1 分钟到周线（新浪公开端点；1 分钟带成交额）',
+      en: 'China listed funds from 1-minute to weekly (public Sina endpoint; 1m includes turnover)',
+    },
+    assetClass: 'etf',
+    marketType: 'stock',
+    order: 36,
+    markets: [{
+      family: 'etf',
+      display: { zh: '沪深 ETF', en: 'China ETFs' },
+      symbols: { matches: (ticker: string) => sinaEtfAccepts(ticker) },
+      clock: SINA_STOCK_CLOCK,
+    }],
+    facets: {
+      catalog: sinaEtfCatalogFacet(),
+      history: sinaStockHistoryFacet({ markets: ['etf'], planes: { etf: 'etf:cn' } }),
+      quote: sinaStockQuoteFacet(),
+      stream: createSinaStockStream({ venue: SINA_ETF_VENUE, markets: ['etf'] }),
+    },
+  }, {
+    id: SINA_INDEX_VENUE,
+    display: { zh: '新浪指数', en: 'Sina indices' },
+    description: {
+      zh: '沪深指数 1 分钟到周线（新浪公开端点；1 分钟带成交额）',
+      en: 'China indices from 1-minute to weekly (public Sina endpoint; 1m includes turnover)',
+    },
+    assetClass: 'index',
+    marketType: 'stock',
+    order: 37,
+    markets: [{
+      family: 'stock',
+      display: { zh: '沪深指数', en: 'China indices' },
+      symbols: { matches: (ticker: string) => sinaIndexAccepts(ticker) },
+      clock: SINA_STOCK_CLOCK,
+    }],
+    facets: {
+      catalog: sinaIndexCatalogFacet(),
+      history: sinaStockHistoryFacet({ markets: ['stock'], planes: { stock: 'index:cn' } }),
+      quote: sinaStockQuoteFacet(),
+      stream: createSinaStockStream({ venue: SINA_INDEX_VENUE }),
     },
   }, {
     id: SINA_FUTURES_VENUE,

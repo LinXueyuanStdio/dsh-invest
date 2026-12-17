@@ -14,7 +14,16 @@ dataset:  sina:global   （上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦�
 venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / sina:metals 的资产 id 一致）
 ```
 
-它提供 `catalog` 与 `history` 两个切面：目录是 `src/shared/futures.ts` 里那张
+另有三个新浪行情 venue，复用同一套 `getKLineData` 的 1 分钟到周线：
+
+- `sina.cn`：沪深 A 股（目录 `hs_a`）
+- `sina.cn.etf`：沪深场内基金（目录 `etf_hq_fund`，按 ETF 代码段过滤）
+- `sina.cn.index`：沪深常见指数（静态种子；新浪没有稳定的全量指数节点）
+
+`sina.cn` 的 1 分钟线带成交额；ETF 与指数 venue 的 `history` 分别声明
+`etf:cn` / `index:cn` 平面。
+
+`sina.futures` 提供 `catalog` 与 `history` 两个切面：目录是 `src/shared/futures.ts` 里那张
 显式认过的连续合约表（不联网）；K 线中金所与国内商品走
 `InnerFuturesNewService.getDailyKLine`，外盘走
 `GlobalFuturesService.getGlobalFuturesDailyKLine`；上游只有日线，周/月由本包从

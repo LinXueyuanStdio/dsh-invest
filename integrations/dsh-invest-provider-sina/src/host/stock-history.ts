@@ -11,7 +11,7 @@
  * @module dsh-invest-provider-sina/host/stock-history
  */
 
-import type { Bar, EgressPort, HistoryFacet, HistoryQuery } from 'dsh-invest';
+import type { Bar, EgressPort, HistoryCaps, HistoryFacet, HistoryQuery } from 'dsh-invest';
 import { SINA_REFERER, USER_AGENT } from '../shared/datasets.ts';
 import { SINA_STOCK_SCALE, sinaStockAccepts } from '../shared/stock.ts';
 
@@ -90,17 +90,22 @@ function barOf(row: RawRow): Bar | undefined {
 
 /**
  * `sina.cn` 的 history 切面。
- * @param base - 端点前缀（测试注入）。
+ * @param options - 端点前缀、覆盖的市场与平面。
  * @returns history 切面。
  */
-export function sinaStockHistoryFacet(base: string = KLINE_BASE): HistoryFacet {
+export function sinaStockHistoryFacet(options: {
+  readonly base?: string;
+  readonly markets?: readonly string[];
+  readonly planes?: NonNullable<HistoryCaps['planes']>;
+} = {}): HistoryFacet {
+  const base = options.base ?? KLINE_BASE;
   return {
     caps: {
-      markets: ['stock'],
+      markets: options.markets ?? ['stock'],
       timeframes: ['1m', '5m', '15m', '30m', '1h', '1d', '1w'],
       pageSize: MAX_ROWS,
       adjust: ['none'],
-      planes: { stock: 'stock:cn' },
+      planes: options.planes ?? { stock: 'stock:cn' },
     },
     async fetch(q: HistoryQuery, port: EgressPort) {
       const symbol = q.series.symbol.trim().toLowerCase();

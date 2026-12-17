@@ -84,30 +84,33 @@ export function createSinaStockStream(options: {
   readonly wsUrl?: string;
   readonly barsIntervalMs?: number;
   readonly history?: HistoryFacet;
+  readonly venue?: string;
+  readonly markets?: readonly string[];
 } = {}): StreamFacet {
   const base = options.wsUrl ?? WS_BASE;
   const history = options.history ?? sinaStockHistoryFacet();
   const interval = options.barsIntervalMs ?? BARS_INTERVAL_MS;
+  const venue = options.venue ?? VENUE;
 
   return {
     caps: {
       channels: ['bars', 'ticker'],
-      markets: ['stock'],
+      markets: options.markets ?? ['stock'],
       timeframes: ['1m'],
       unwatch: true,
       channelPush: { ticker: true, bars: false },
-      connKey: (spec: StreamSpec) => `${VENUE}#${spec.channel}#${spec.series.symbol}`,
+      connKey: (spec: StreamSpec) => `${venue}#${spec.channel}#${spec.series.symbol}`,
     },
     async connect(init: ConnectionInit): Promise<ConnectionDriver> {
       const first = init.specs[0];
       if (first === undefined) throw Object.assign(new Error('sina.cn: 这条连接没有可用 spec'), { code: 'bad-args' });
       const symbol = first.series.symbol.trim().toLowerCase();
       if (!sinaStockAccepts(symbol)) {
-        throw Object.assign(new Error(`sina.cn: 不认识 ${first.series.symbol}`), { code: 'not-covered' });
+        throw Object.assign(new Error(`${venue}: 不认识 ${first.series.symbol}`), { code: 'not-covered' });
       }
       if (first.channel === 'ticker') return connectTicker(init, first, symbol, base);
       if (first.channel === 'bars') return connectBars(init, first, history, interval);
-      throw Object.assign(new Error(`sina.cn: 没有通道 ${first.channel}`), { code: 'not-covered' });
+      throw Object.assign(new Error(`${venue}: 没有通道 ${first.channel}`), { code: 'not-covered' });
     },
   };
 }

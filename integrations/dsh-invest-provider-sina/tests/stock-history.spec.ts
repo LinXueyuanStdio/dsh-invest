@@ -39,6 +39,12 @@ function query(symbol: string, timeframe: HistoryQuery['series']['timeframe'], f
 }
 
 describe('sina.cn stock history', () => {
+  it('可按 venue 覆盖 markets 与平面', () => {
+    const facet = sinaStockHistoryFacet({ markets: ['etf'], planes: { etf: 'etf:cn' } });
+    expect(facet.caps.markets).toEqual(['etf']);
+    expect(facet.caps.planes).toEqual({ etf: 'etf:cn' });
+  });
+
   it('1m：scale=1，北京时间折成 epoch，amount 保留', async () => {
     const fake = fakePort(MINUTE);
     const page = await sinaStockHistoryFacet().fetch(query('sh600519', '1m'), fake.port);

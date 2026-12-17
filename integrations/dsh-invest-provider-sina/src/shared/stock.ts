@@ -12,6 +12,12 @@ import type { VenueClock } from 'dsh-invest';
 /** A 股 venue id；行情页/图表用它。 */
 export const SINA_STOCK_VENUE = 'sina.cn';
 
+/** 新浪 ETF venue id。 */
+export const SINA_ETF_VENUE = 'sina.cn.etf';
+
+/** 新浪指数 venue id。 */
+export const SINA_INDEX_VENUE = 'sina.cn.index';
+
 /** 沪深节假日（2024–2026；周末由宿主跳过）。 */
 const A_SHARE_HOLIDAYS = [
   '2024-01-01',
@@ -57,4 +63,14 @@ export const SINA_STOCK_SCALE: Readonly<Record<string, number>> = Object.freeze(
 /** 上游的 A 股代码是 `sh600519` / `sz000001`。 */
 export function sinaStockAccepts(ticker: string): boolean {
   return /^(sh|sz)\d{6}$/iu.test(ticker.trim());
+}
+
+/** 沪深场内基金的代码段：沪 51/52/53/55/56/58，深 158/159。 */
+export function sinaEtfAccepts(ticker: string): boolean {
+  return /^(?:sh5[123568]\d{4}|sz1(?:58|59)\d{3})$/iu.test(ticker.trim());
+}
+
+/** 沪深常见指数：沪 000xxx，深 399xxx。 */
+export function sinaIndexAccepts(ticker: string): boolean {
+  return /^(?:sh000\d{3}|sz399\d{3})$/iu.test(ticker.trim());
 }
