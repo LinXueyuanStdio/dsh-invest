@@ -60,6 +60,7 @@ export interface AdapterGenerateOptions {
   readonly maxTokens?: number;
   readonly stop?: readonly string[];
   readonly signal?: AbortSignal;
+  readonly sessionId?: string;
 }
 
 /** 流式分片(宿主契约的结构重述)。 */
@@ -311,6 +312,9 @@ export function createAiAdapter(options: AdapterOptions): AiAdapter {
             'content-type': 'application/json',
             authorization: `Bearer ${apiKey}`,
             'user-agent': 'dsh-invest-ai/0.1',
+            ...(request.sessionId === undefined || request.sessionId === ''
+              ? {}
+              : { 'x-session-id': request.sessionId }),
           },
           body: JSON.stringify(body),
           ...(request.signal === undefined ? {} : { signal: request.signal }),

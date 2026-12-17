@@ -170,4 +170,14 @@ describe('LLM adapter', () => {
     expect(Array.isArray(body?.['tools'])).toBe(true);
     expect(body?.['tool_choice']).toBe('auto');
   });
+
+  it('把宿主 sessionId 作为 x-session-id 透传', async () => {
+    let headers: Headers | undefined;
+    const ai = adapter(async (_input, init) => {
+      headers = new Headers(init?.headers);
+      return sseResponse(['data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n', 'data: [DONE]\n\n']);
+    });
+    await collect(ai.stream(request({ sessionId: 'session-1' })));
+    expect(headers?.get('x-session-id')).toBe('session-1');
+  });
 });
