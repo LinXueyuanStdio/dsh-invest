@@ -41,7 +41,6 @@ import { currentInvestService } from '../invest/current.ts';
 import { getShell } from '../shell.ts';
 import { readExecutorSessionEquity } from '../executor-session-api.ts';
 import { loadSymbolQuotes } from '../symbol-catalog.ts';
-import { preloadQuoteHoverChart } from '../quote-chart-data.ts';
 import { formatMoney, formatPct } from '../trading-format.ts';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from '../color-scheme.ts';
 import { quoteSparkUri, sparkDataUri, type SparkPalette } from '../spark.ts';
@@ -54,9 +53,8 @@ import { useInvestKit } from '../viewkit.ts';
 import { openExecutorSession } from './session-binding-chip.tsx';
 import { SessionEquityHover } from './session-equity-hover.tsx';
 import { QuoteHoverCard } from './quote-hover-card.tsx';
-import { QuoteHoverChart, type QuoteHoverChartLabels } from './quote-hover-chart.tsx';
-import { ValueHoverChart } from './value-hover-chart.tsx';
-import type { QuoteChartTarget } from '../quote-chart-data.ts';
+import { PositionPriceChart } from './position-price-chart.tsx';
+import { PositionReturnChart } from './position-return-chart.tsx';
 import {
   clearTradingProjection,
   projectTradingSession,
@@ -360,6 +358,9 @@ function usePositionQuotes(
 interface PositionMark {
   readonly at: number;
   readonly mark: number;
+  readonly avg: number;
+  readonly qty: number;
+  readonly volume: number;
 }
 
 /**
@@ -388,7 +389,7 @@ function usePositionMarks(
           if (series.points.length === 0) continue;
           next.set(
             markKeyOf(series.accountId, series.instrument),
-            series.points.map((point) => ({ at: point.at, mark: point.mark })),
+            series.points.map((point) => ({ at: point.at, mark: point.mark, avg: point.avg, qty: point.qty, volume: point.volume })),
           );
         }
         setByKey(next);
@@ -418,97 +419,64 @@ type PositionHoverCardProps = {
 };
 const PositionHoverCard = HoverCard as unknown as (props: PositionHoverCardProps) => ReactElement;
 
-function quoteHoverLabels(t: Translate): QuoteHoverChartLabels {
-  return {
-    loading: t('quoteHover.chart.loading'),
-    empty: t('quoteHover.chart.empty'),
-    error: t('quoteHover.chart.error'),
-    average: t('quoteHover.chart.average'),
-    prevClose: t('quoteHover.chart.prevClose'),
-    open: t('quoteHover.chart.open'),
-    lunch: t('quoteHover.chart.lunch'),
-    intraday: t('quoteHover.chart.intraday'),
-    window: t('quoteHover.chart.window'),
-  };
-}
 
-export function PositionHoverContent({ t, position, quote, marks, name, target, currency, colorScheme, locale }: {
+
+export function PositionHoverContent({ t, position, quote, marks, name, currency, colorScheme, locale }: {
   readonly t: Translate;
   readonly position: PositionView;
   readonly quote: WatchlistQuote | undefined;
   readonly marks: readonly PositionMark[] | undefined;
   readonly name: string;
-  readonly target: QuoteChartTarget;
   readonly currency: string;
   readonly colorScheme: 'cn' | 'intl';
   readonly locale: 'zh' | 'en';
 }): ReactElement {
   const returnPct = returnPctOf(position);
   const dir = dirOf(returnPct);
-  if (quote !== undefined) {
-    const display = {
+  const display = quote === undefined
+    ? { name, code: position.instrument.market ?? position.instrument.ticker }
+    : {
       name: quote.name?.trim() || quote.code?.trim() || name,
       code: quote.code?.trim() || position.instrument.ticker,
     };
-    return (
-      <QuoteHoverCard
-        display={display}
-        venue={position.instrument.venue}
-        price={formatMoney(quote.price, '')}
-        pct={formatPct(quote.pct)}
-        direction={dirOf(quote.pct)}
-        colorScheme={colorScheme}
-        facts={[
-          { key: 'high', label: t('quoteHover.high'), value: formatMoney(quote.high, '') },
-          { key: 'low', label: t('quoteHover.low'), value: formatMoney(quote.low, '') },
-          { key: 'open', label: t('quoteHover.open'), value: formatMoney(quote.open, '') },
-        ]}
-        testId="session-trading-position-hover"
-        priceTestId="session-trading-position-hover-price"
-      >
-        <QuoteHoverChart
-          target={target}
-          locale={locale}
-          colorScheme={colorScheme}
-          {...(quote.prevClose === undefined ? {} : { previousClose: quote.prevClose })}
-          {...(quote.open === undefined ? {} : { openPrice: quote.open })}
-          {...(quote.price === undefined ? {} : { currentPrice: quote.price })}
-          {...(quote.spark === undefined ? {} : { spark: quote.spark })}
-          {...(quote.sparkAverage === undefined ? {} : { sparkAverage: quote.sparkAverage })}
-          {...(quote.sparkVolume === undefined ? {} : { sparkVolume: quote.sparkVolume })}
-          {...(quote.sparkTimes === undefined ? {} : { sparkTimes: quote.sparkTimes })}
-          {...(quote.sparkAxis === undefined ? {} : { sparkAxis: quote.sparkAxis })}
-          trend={dirOf(quote.pct)}
-          labels={quoteHoverLabels(t)}
-        />
-      </QuoteHoverCard>
-    );
-  }
+  const marksValues = (marks ?? []).map((mark) => mark.mark);
+  const open = marksValues[0];
+  const high = marksValues.length === 0 ? undefined : Math.max(...marksValues);
+  const low = marksValues.length === 0 ? undefined : Math.min(...marksValues);
   return (
     <QuoteHoverCard
-      display={{ name, code: position.instrument.market ?? position.instrument.ticker }}
+      display={display}
       venue={position.instrument.venue}
       price={formatMoney(amountOf(position.mark), '')}
       pct={formatPct(returnPct)}
       direction={dir}
       colorScheme={colorScheme}
       facts={[
-        { key: 'upnl', label: t('trading.upnl'), value: signedMoneyOf(amountOf(position.unrealizedPnl), currency) },
-        { key: 'return', label: t('quoteHover.return'), value: formatPct(returnPct) },
+        { key: 'high', label: t('quoteHover.high'), value: formatMoney(high, '') },
+        { key: 'low', label: t('quoteHover.low'), value: formatMoney(low, '') },
+        { key: 'open', label: t('quoteHover.open'), value: formatMoney(open, '') },
       ]}
       testId="session-trading-position-hover"
       priceTestId="session-trading-position-hover-price"
+      secondChart={(
+        <PositionReturnChart
+          points={(marks ?? []).map((point) => ({
+            at: point.at,
+            pnl: (point.mark - point.avg) * point.qty,
+          }))}
+          cost={marks?.[marks.length - 1] === undefined
+            ? undefined
+            : Math.abs(marks[marks.length - 1]!.qty) * marks[marks.length - 1]!.avg}
+          t={t}
+          locale={locale}
+        />
+      )}
     >
-      <ValueHoverChart
-        points={(marks ?? []).map((point) => ({ at: point.at, value: point.mark }))}
+      <PositionPriceChart
+        points={(marks ?? []).map((point) => ({ at: point.at, mark: point.mark, volume: point.volume }))}
+        avg={marks?.[marks.length - 1]?.avg ?? amountOf(position.avg)}
+        t={t}
         locale={locale}
-        labels={{
-          loading: t('quoteHover.chart.loading'),
-          empty: t('quoteHover.chart.empty'),
-          error: t('quoteHover.chart.error'),
-        }}
-        formatValue={(value) => (value === undefined ? '—' : formatMoney(value, ''))}
-        status={(marks?.length ?? 0) === 0 ? 'empty' : 'ready'}
       />
     </QuoteHoverCard>
   );
@@ -539,20 +507,12 @@ function PositionRow({ t, position, quote, marks, currency, palette, colorScheme
       palette,
     });
   const pnl = amountOf(position.unrealizedPnl);
-  const detail = `${t('trading.upnl')} ${signedMoneyOf(pnl, currency)}`;
-  const target: QuoteChartTarget = {
-    venue: position.instrument.venue,
-    ticker: position.instrument.ticker,
-    ...(position.instrument.market === undefined ? {} : { market: position.instrument.market }),
-  };
+  const detail = signedMoneyOf(pnl, currency);
   const row = (
     <div
       className="dsh-invest-session-trading-position"
       data-testid="session-trading-position"
       data-instrument-key={instrumentRefKey(position.instrument)}
-      onPointerEnter={() => {
-        if (quote !== undefined) void preloadQuoteHoverChart(target, locale);
-      }}
     >
       <span className="dsh-invest-session-trading-position-icon" aria-hidden="true">
         <span className="dsh-invest-session-trading-position-dot" data-dir={dir} />
@@ -590,7 +550,6 @@ function PositionRow({ t, position, quote, marks, currency, palette, colorScheme
           quote={quote}
           marks={marks}
           name={name}
-          target={target}
           currency={currency}
           colorScheme={colorScheme}
           locale={locale}
@@ -818,16 +777,18 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
       {selectedViewReady && selectedView.view !== undefined
         ? (
           <>
-            <SessionEquityHover
-              sessionId={selectedSessionId}
-              equity={amountOf(selectedView.view.portfolio.equity)}
-              pnl={amountOf(selectedView.view.portfolio.unrealizedPnl)}
-              totalReturn={totalReturnPctOf(selectedView.view.positions)}
-              currency={selectedView.view.portfolio.currency}
-              sessionLabel={showingLive ? t('trading.mode.live') : selectedBound === undefined ? '' : sessionLabelOf(t, selectedBound)}
-              t={t}
-              locale={kit.locale}
-            />
+            <div className="dsh-invest-session-trading-positions">
+              <SessionEquityHover
+                sessionId={selectedSessionId}
+                equity={amountOf(selectedView.view.portfolio.equity)}
+                pnl={amountOf(selectedView.view.portfolio.unrealizedPnl)}
+                totalReturn={totalReturnPctOf(selectedView.view.positions)}
+                currency={selectedView.view.portfolio.currency}
+                sessionLabel={showingLive ? t('trading.mode.live') : selectedBound === undefined ? '' : sessionLabelOf(t, selectedBound)}
+                t={t}
+                locale={kit.locale}
+              />
+            </div>
             <Positions t={t} view={selectedView.view} quotes={quotes} palette={palette} colorScheme={scheme} locale={kit.locale} />
           </>
         )

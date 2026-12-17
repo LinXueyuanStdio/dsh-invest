@@ -24,13 +24,21 @@ export interface ValueHoverChartProps {
   readonly locale: 'zh' | 'en';
   readonly labels: ValueHoverChartLabels;
   readonly formatValue: (value: number | undefined) => string;
+  /** 与 points 同长的成交量；有值时在价格区下方画柱，价格区相应收窄。 */
+  readonly volumes?: readonly number[];
+  /** 右轴的 0% 对应左轴的值；缺省为第一个点。 */
+  readonly rightReference?: number;
+  /** 右轴 1% 对应的左轴步长；缺省为第一个点的绝对值。 */
+  readonly rightBase?: number;
+  /** 平坦序列的最小纵向留白，避免把小额成本放大成夸张的右轴涨跌。 */
+  readonly minPad?: number;
+  readonly testId?: string;
   readonly status?: 'ready' | 'loading' | 'empty' | 'error';
 }
 
 const VIEW_WIDTH = 212;
 const VIEW_HEIGHT = 156;
-const LEFT = 46;
-const RIGHT = 40;
+const AXIS_INSET = 4;
 const TOP = 8;
 const BOTTOM = 24;
 
@@ -53,42 +61,58 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
       <div className="dsh-invest-value-chart-state" role="status">{text}</div>
     );
   }
-  const values = props.points.map((point) => point.value);
   const first = props.points[0]!;
   const last = props.points[props.points.length - 1]!;
   const current = last.value;
+  const reference = props.rightReference !== undefined && Number.isFinite(props.rightReference)
+    ? props.rightReference
+    : first.value;
+  const base = props.rightBase !== undefined && Number.isFinite(props.rightBase) && props.rightBase !== 0
+    ? Math.abs(props.rightBase)
+    : Math.abs(first.value);
+  const values = [...props.points.map((point) => point.value), reference];
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const pad = Math.max((max - min) * 0.08, Math.abs(max) * 0.002, 0.0001);
+  const pad = Math.max((max - min) * 0.08, Math.abs(max) * 0.002, props.minPad ?? 0.0001);
   const low = min - pad;
   const high = max + pad;
-  const plotWidth = VIEW_WIDTH - LEFT - RIGHT;
+  const plotWidth = VIEW_WIDTH;
   const plotHeight = VIEW_HEIGHT - TOP - BOTTOM;
+  const volumes = props.volumes !== undefined && props.volumes.length === props.points.length
+    ? props.volumes
+    : undefined;
+  const volumeHeight = volumes === undefined ? 0 : Math.min(28, plotHeight * 0.28);
+  const priceHeight = plotHeight - (volumes === undefined ? 0 : volumeHeight + 4);
+  const priceBottom = TOP + priceHeight;
+  const volumeBottom = TOP + plotHeight;
   const span = high - low;
   const timeSpan = last.at - first.at;
   const xOf = (at: number): number => timeSpan <= 0
-    ? LEFT + plotWidth / 2
-    : LEFT + ((at - first.at) / timeSpan) * plotWidth;
-  const yOf = (value: number): number => TOP + (1 - (value - low) / span) * plotHeight;
+    ? plotWidth / 2
+    : ((at - first.at) / timeSpan) * plotWidth;
+  const yOf = (value: number): number => TOP + (1 - (value - low) / span) * priceHeight;
   const line = props.points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${xOf(point.at).toFixed(2)} ${yOf(point.value).toFixed(2)}`).join(' ');
-  const plotBottom = TOP + plotHeight;
-  const area = `${line} L ${xOf(last.at).toFixed(2)} ${plotBottom.toFixed(2)} L ${xOf(first.at).toFixed(2)} ${plotBottom.toFixed(2)} Z`;
-  const up = last.value >= first.value;
+  const area = `${line} L ${xOf(last.at).toFixed(2)} ${priceBottom.toFixed(2)} L ${xOf(first.at).toFixed(2)} ${priceBottom.toFixed(2)} Z`;
+  const up = last.value >= reference;
   const color = up ? 'var(--dsh-invest-up, #f6465d)' : 'var(--dsh-invest-down, #0ecb81)';
-  const ticks = [high, (high + low) / 2, low];
-  const labels = ticks.map((value) => ({ value, label: props.formatValue(value) }));
-  const pctOf = (value: number): number => first.value === 0 ? 0 : ((value - first.value) / Math.abs(first.value)) * 100;
+  const pctOf = (value: number): number => base === 0 ? 0 : ((value - reference) / base) * 100;
+  const tickValues = [...new Set([high, (high + low) / 2, low, reference])];
+  const labels = tickValues.map((value) => ({ value, label: props.formatValue(value) }));
+  const leftLabelWidth = Math.max(0, ...labels.map((tick) => estimateWidth(tick.label)));
   const currentLabel = props.formatValue(current);
   const currentPillWidth = Math.max(30, estimateWidth(currentLabel) + 10);
-  const currentPillX = Math.max(LEFT + 6, Math.min(LEFT + currentPillWidth + 6, VIEW_WIDTH - currentPillWidth - 4));
+  const currentPillX = Math.min(
+    leftLabelWidth + 12,
+    VIEW_WIDTH - currentPillWidth - AXIS_INSET,
+  );
   const currentY = yOf(current);
-  const startY = yOf(first.value);
+  const startY = yOf(reference);
   const startLabel = timeText(first.at, props.locale, timeSpan);
   const endLabel = timeText(last.at, props.locale, timeSpan);
   return (
     <svg
       className="dsh-invest-quote-hover-svg"
-      data-testid="value-hover-chart"
+      data-testid={props.testId ?? 'value-hover-chart'}
       viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
       role="img"
       aria-label={props.formatValue(current)}
@@ -103,14 +127,14 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
         <g key={tick.value}>
           <line
             className="dsh-invest-quote-hover-grid"
-            x1={LEFT}
-            x2={VIEW_WIDTH - RIGHT}
+            x1={0}
+            x2={VIEW_WIDTH}
             y1={yOf(tick.value)}
             y2={yOf(tick.value)}
           />
           <text
             className="dsh-invest-quote-hover-axis-text"
-            x={0}
+            x={AXIS_INSET}
             y={yOf(tick.value) + 3}
             textAnchor="start"
           >
@@ -118,7 +142,7 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
           </text>
           <text
             className="dsh-invest-quote-hover-axis-text"
-            x={VIEW_WIDTH - 2}
+            x={VIEW_WIDTH - AXIS_INSET}
             y={yOf(tick.value) + 3}
             textAnchor="end"
           >
@@ -127,9 +151,23 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
         </g>
       ))}
       <line
+        className="dsh-invest-quote-hover-axis"
+        x1={0}
+        x2={0}
+        y1={TOP}
+        y2={priceBottom}
+      />
+      <line
+        className="dsh-invest-quote-hover-axis"
+        x1={VIEW_WIDTH}
+        x2={VIEW_WIDTH}
+        y1={TOP}
+        y2={priceBottom}
+      />
+      <line
         className="dsh-invest-quote-hover-reference"
-        x1={LEFT}
-        x2={VIEW_WIDTH - RIGHT}
+        x1={0}
+        x2={VIEW_WIDTH}
         y1={startY}
         y2={startY}
       />
@@ -144,8 +182,8 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
       />
       <line
         className="dsh-invest-quote-hover-reference"
-        x1={LEFT}
-        x2={VIEW_WIDTH - RIGHT}
+        x1={0}
+        x2={VIEW_WIDTH}
         y1={currentY}
         y2={currentY}
         stroke={color}
@@ -163,11 +201,31 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
           {currentLabel}
         </text>
       </g>
-      <text className="dsh-invest-quote-hover-date-text" x={LEFT} y={VIEW_HEIGHT - 6} textAnchor="start">
+      {volumes === undefined ? null : (
+        <g data-testid="value-hover-volume">
+          {props.points.map((point, index) => {
+            const maxVolume = Math.max(1, ...volumes);
+            const height = (volumes[index]! / maxVolume) * volumeHeight;
+            const width = Math.max(1, (plotWidth / Math.max(1, props.points.length)) * 0.55);
+            return (
+              <rect
+                key={`vol-${point.at}-${index}`}
+                x={xOf(point.at) - width / 2}
+                y={volumeBottom - height}
+                width={width}
+                height={Math.max(0.5, height)}
+                fill={color}
+                opacity={0.32}
+              />
+            );
+          })}
+        </g>
+      )}
+      <text className="dsh-invest-quote-hover-date-text" x={AXIS_INSET} y={VIEW_HEIGHT - 6} textAnchor="start">
         {startLabel}
       </text>
       {startLabel === endLabel ? null : (
-        <text className="dsh-invest-quote-hover-date-text" x={VIEW_WIDTH - RIGHT} y={VIEW_HEIGHT - 6} textAnchor="end">
+        <text className="dsh-invest-quote-hover-date-text" x={VIEW_WIDTH - AXIS_INSET} y={VIEW_HEIGHT - 6} textAnchor="end">
           {endLabel}
         </text>
       )}

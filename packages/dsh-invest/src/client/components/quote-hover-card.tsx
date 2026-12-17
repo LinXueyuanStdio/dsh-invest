@@ -23,6 +23,7 @@ export interface QuoteHoverCardProps {
   readonly testId?: string;
   readonly priceTestId?: string;
   readonly children: ReactNode;
+  readonly secondChart?: ReactNode;
 }
 
 export function QuoteHoverCard(props: QuoteHoverCardProps): ReactElement {
@@ -54,6 +55,9 @@ export function QuoteHoverCard(props: QuoteHoverCardProps): ReactElement {
         ))}
       </div>
       <div className="dsh-invest-quote-hover-chart">{props.children}</div>
+      {props.secondChart === undefined ? null : (
+        <div className="dsh-invest-quote-hover-chart">{props.secondChart}</div>
+      )}
     </div>
   );
 }

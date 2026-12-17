@@ -75,6 +75,9 @@ export interface EquityRow {
 export interface PositionMarkPoint {
   readonly at: number;
   readonly mark: number;
+  readonly avg: number;
+  readonly qty: number;
+  readonly volume: number;
 }
 
 /** 按账户与结构化标的区分的持仓标记序列。 */
@@ -102,29 +105,42 @@ const POSITION_MARK_POINTS = 240;
  * @returns 按账户与结构化标的聚合、升序的标记序列。
  */
 export function positionMarksOf(events: readonly ExecutorEvent[]): readonly PositionMarkSeries[] {
+  const log = parseLog(events);
+  const fillsByKey = new Map<string, { readonly at: number; readonly qty: number }[]>();
+  for (const fill of log.fills) {
+    const key = `${fill.accountId}\u0000${instrumentKeyOf(fill.instrument)}`;
+    const list = fillsByKey.get(key) ?? [];
+    list.push({ at: fill.at, qty: fill.qty });
+    fillsByKey.set(key, list);
+  }
   const byKey = new Map<string, {
     readonly accountId: string;
     readonly instrument: OrderInstrumentRef;
-    readonly marks: Map<number, number>;
+    readonly marks: Map<number, { readonly mark: number; readonly avg: number; readonly qty: number }>;
   }>();
-  for (const snapshot of parseLog(events).snapshots) {
+  for (const snapshot of log.snapshots) {
     for (const position of snapshot.positions) {
       if (position.mark === undefined || !Number.isFinite(position.mark) || position.mark <= 0) continue;
       const key = `${snapshot.accountId}\u0000${instrumentKeyOf(position.instrument)}`;
       const current = byKey.get(key) ?? {
         accountId: snapshot.accountId,
         instrument: position.instrument,
-        marks: new Map<number, number>(),
+        marks: new Map<number, { readonly mark: number; readonly avg: number; readonly qty: number }>(),
       };
-      current.marks.set(snapshot.at, position.mark);
+      current.marks.set(snapshot.at, { mark: position.mark, avg: position.avg, qty: position.qty });
       byKey.set(key, current);
     }
   }
-  return [...byKey.values()].map((series) => {
-    const points = [...series.marks.entries()]
-      .sort((left, right) => left[0] - right[0])
-      .slice(-POSITION_MARK_POINTS)
-      .map(([at, mark]) => ({ at, mark }));
+  return [...byKey.entries()].map(([key, series]) => {
+    const entries = [...series.marks.entries()].sort((left, right) => left[0] - right[0]);
+    const fills = fillsByKey.get(key) ?? [];
+    const points = entries.map(([at, point], index) => {
+      const previousAt = index === 0 ? Number.NEGATIVE_INFINITY : entries[index - 1]![0];
+      const volume = fills
+        .filter((fill) => fill.at > previousAt && fill.at <= at)
+        .reduce((sum, fill) => sum + fill.qty, 0);
+      return { at, ...point, volume };
+    }).slice(-POSITION_MARK_POINTS);
     return { accountId: series.accountId, instrument: series.instrument, points };
   }).filter((series) => series.points.length > 0);
 }

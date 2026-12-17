@@ -129,7 +129,7 @@ export interface ExecutorEquityPointView {
 export interface ExecutorPositionMarkSeriesView {
   readonly accountId: string;
   readonly instrument: { readonly venue: string; readonly ticker: string; readonly market?: string };
-  readonly points: readonly { readonly at: number; readonly mark: number }[];
+  readonly points: readonly { readonly at: number; readonly mark: number; readonly avg: number; readonly qty: number; readonly volume: number }[];
 }
 
 /** 权益曲线的推送处理面。 */

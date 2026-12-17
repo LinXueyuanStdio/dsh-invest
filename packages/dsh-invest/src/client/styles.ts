@@ -21706,7 +21706,7 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
   font-size: 13px;
   font-weight: 500;
-  line-height: 17px;
+  line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -21718,6 +21718,7 @@ const CSS = `
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary, #8a8f98);
   font-size: 10px;
+  font-weight: 500;
   line-height: 14px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

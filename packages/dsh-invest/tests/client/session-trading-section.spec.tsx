@@ -183,7 +183,7 @@ describe('SessionTradingSection', () => {
     const summary = mounted.query('[data-testid="session-trading-metrics"]');
     expect(summary?.textContent).toContain('Equity');
     expect(summary?.textContent).toContain('+12.50%');
-    expect(summary?.textContent).toContain('uPnL');
+    expect(summary?.textContent).toContain('+12.50 USDT');
     expect(mounted.query('[data-testid="session-trading-picker"]')?.textContent).toContain('Live');
     const position = mounted.query('[data-testid="session-trading-position"]');
     expect(position?.textContent).toContain('Bitcoin');
@@ -208,9 +208,8 @@ describe('SessionTradingSection', () => {
         t={translatorFor('en')}
         position={position}
         quote={undefined}
-        marks={[{ at: 1_000, mark: 120 }, { at: 2_000, mark: 125.61 }]}
+        marks={[{ at: 1_000, mark: 120, avg: 115.41, qty: 0.35, volume: 0.2 }, { at: 2_000, mark: 125.61, avg: 115.41, qty: 0.35, volume: 0.15 }]}
         name="ANT/USDT:USDT"
-        target={{ venue: 'binance', ticker: 'ANT/USDT:USDT', market: 'linear-usdt' }}
         currency="USDT"
         colorScheme="cn"
         locale="en"
@@ -219,10 +218,12 @@ describe('SessionTradingSection', () => {
     expect(mounted.text()).toContain('ANT/USDT:USDT');
     expect(mounted.text()).toContain('125.61');
     expect(mounted.text()).toContain('+8.84%');
-    expect(mounted.text()).toContain('uPnL');
-    expect(mounted.text()).toContain('+3.57 USDT');
-    expect(mounted.text()).toContain('Return');
-    expect(mounted.query('[data-testid="value-hover-chart"]')).not.toBeNull();
+    expect(mounted.text()).toContain('High');
+    expect(mounted.text()).toContain('Low');
+    expect(mounted.text()).toContain('Open');
+    expect(mounted.text()).toContain('+3.57');
+    expect(mounted.query('[data-testid="position-return-chart"]')).not.toBeNull();
+    expect(mounted.query('[data-testid="position-price-chart"]')).not.toBeNull();
     mounted.unmount();
   });
 
@@ -264,7 +265,7 @@ describe('SessionTradingSection', () => {
     const row = mounted.query('[data-testid="session-trading-position"]');
     expect(row?.textContent).toContain('ANT/USDT:USDT');
     expect(row?.textContent).toContain('+8.84%');
-    expect(row?.textContent).toContain('uPnL +3.57 USDT');
+    expect(row?.textContent).toContain('+3.57 USDT');
     expect(row?.textContent).not.toContain('Quantity');
     expect(row?.textContent).not.toContain('Entry');
     expect(row?.querySelector('[data-testid="session-trading-position-spark"]')).not.toBeNull();
@@ -362,7 +363,7 @@ describe('SessionTradingSection', () => {
     expect(summary?.textContent).toContain('Equity');
     expect(summary?.textContent).toContain('1,234.50 USDT');
     expect(summary?.textContent).toContain('+12.50%');
-    expect(summary?.textContent).toContain('uPnL +10.00 USDT');
+    expect(summary?.textContent).toContain('+10.00 USDT');
     expect(mounted.queryAll('[data-testid="session-trading-position"]')).toHaveLength(2);
     expect(mounted.text()).toContain('Positions2');
     mounted.unmount();

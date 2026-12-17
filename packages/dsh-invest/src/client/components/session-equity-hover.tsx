@@ -125,7 +125,7 @@ function EquitySummaryRow({ equity, pnl, totalReturn, currency, spark, t }: {
           </div>
         </div>
         <span className="dsh-invest-session-trading-position-detail" data-tone={toneOf(pnl)}>
-          {`${t('trading.upnl')} ${signedMoneyOf(pnl, currency)}`}
+          {signedMoneyOf(pnl, currency)}
         </span>
       </div>
     </div>
