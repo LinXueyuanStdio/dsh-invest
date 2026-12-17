@@ -1349,10 +1349,13 @@ export { openTradingWorkbench } from './session-navigation.ts';
 export { currentInvestService } from './invest/current.ts';
 export {
   useExecutorSessionList,
+  useExecutorSessionPositions,
   useExecutorSessionView,
   type ExecutorSessionListOptions,
   type ExecutorSessionListReader,
   type ExecutorSessionListResult,
+  type ExecutorSessionPositionsOptions,
+  type ExecutorSessionPositionsResult,
   type ExecutorSessionViewReader,
   type ExecutorSessionViewSubscriber,
 } from './executor-session-live.ts';

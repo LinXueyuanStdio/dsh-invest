@@ -3940,7 +3940,6 @@ const CSS = `
   color: var(--watch-panel-down);
 }
 
-.dsh-invest-watchlist-panel-empty,
 .dsh-invest-watchlist-panel-notice {
   display: flex;
   align-items: center;

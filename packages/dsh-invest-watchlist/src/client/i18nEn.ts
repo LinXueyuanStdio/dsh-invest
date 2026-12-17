@@ -553,7 +553,6 @@ export const DICT_EN = {
   'panel.watch.loading': 'Loading watchlist',
   'panel.watch.error': 'Could not load the watchlist',
   'panel.watch.retry': 'Retry',
-  'panel.watch.empty': 'No instruments in the watchlist',
   'panel.watch.open': 'Open watchlist',
   'panel.watch.expand': 'Expand',
   'panel.watch.collapse': 'Collapse',

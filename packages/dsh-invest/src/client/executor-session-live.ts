@@ -8,7 +8,7 @@
  * @module dsh-invest/client/executor-session-live
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { SESSION_LIST_DATASET_ID } from '../shared/invest/session.ts';
 import type { InvestDataApi } from './data-api.ts';
@@ -230,3 +230,97 @@ export function useExecutorSessionView(options: ExecutorSessionViewOptions): Exe
     retry,
   };
 }
+
+/** 一组执行会话是否有持仓；用于会话面板决定交易区是否值得显示。 */
+export interface ExecutorSessionPositionsOptions {
+  readonly sessionIds: readonly string[];
+  readonly workspace?: string;
+  readonly read?: ExecutorSessionViewReader;
+  readonly subscribe?: ExecutorSessionViewSubscriber;
+}
+
+/** 组内任一视图有持仓，以及所有视图是否都读到了空持仓。 */
+export interface ExecutorSessionPositionsResult {
+  readonly hasPositions: boolean;
+  /** 所有视图都读到了；读取失败时保持 false，避免把未知当成空。 */
+  readonly settled: boolean;
+}
+
+/**
+ * 订阅一组执行会话的主视图，只汇总「有没有持仓」。
+ *
+ * 会话列表本身不带持仓，工作区里有会话不等于有内容；这里按 id 读一遍并
+ * 接上增量，全部视图读到且都没有持仓时调用方才把这组当成空的。
+ * @param options - 会话 id 组、工作区与读取/订阅实现。
+ * @returns 是否有持仓、是否已确认全空。
+ */
+export function useExecutorSessionPositions(options: ExecutorSessionPositionsOptions): ExecutorSessionPositionsResult {
+  const { workspace } = options;
+  const read = options.read ?? readExecutorSessionView;
+  const subscribe = options.subscribe ?? subscribeExecutorSessionView;
+  const idsKey = [...new Set(options.sessionIds.filter((id) => id !== ''))].join('\u0000');
+  const ids = useMemo(() => (idsKey === '' ? [] : idsKey.split('\u0000')), [idsKey]);
+  const [records, setRecords] = useState<Readonly<Record<string, {
+    readonly status: 'loading' | 'ready' | 'error';
+    readonly positions: boolean;
+  }>>>({});
+  useEffect(() => {
+    if (ids.length === 0) {
+      setRecords({});
+      return undefined;
+    }
+    let alive = true;
+    const stops: Array<() => void> = [];
+    const set = (id: string, status: 'loading' | 'ready' | 'error', positions: boolean): void => {
+      if (!alive) return;
+      setRecords((current) => {
+        const previous = current[id];
+        if (previous?.status === status && previous.positions === positions) return current;
+        return { ...current, [id]: { status, positions } };
+      });
+    };
+    setRecords((current) => {
+      const next: Record<string, { readonly status: 'loading' | 'ready' | 'error'; readonly positions: boolean }> = {};
+      for (const id of ids) next[id] = current[id] ?? { status: 'loading', positions: false };
+      return next;
+    });
+    for (const id of ids) {
+      set(id, 'loading', false);
+      const follow = (view: ExecutorSessionView): void => {
+        if (view.asOfSeq === 0) return;
+        try {
+          stops.push(subscribe(id, view.asOfSeq + 1, {
+            onView: (next) => { set(id, 'ready', next.positions.length > 0); },
+            onPatch: (patch) => {
+              if (patch.positions === undefined) return;
+              set(id, 'ready', patch.positions.length > 0);
+            },
+            onError: () => { /* 断流保留上一次快照 */ },
+          }, workspace));
+        } catch {
+          // 没有 mux 时只有快照。
+        }
+      };
+      void read(id).then(
+        (view) => {
+          if (!alive) return;
+          set(id, 'ready', view.positions.length > 0);
+          follow(view);
+        },
+        () => { set(id, 'error', false); },
+      );
+    }
+    return () => {
+      alive = false;
+      for (const stop of stops) stop();
+    };
+    // ids 由 idsKey 派生，key 不变时复用上一轮的订阅。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey, read, subscribe, workspace]);
+  const current = ids.map((id) => records[id]);
+  return {
+    hasPositions: current.some((record) => record?.positions === true),
+    settled: ids.length === 0 || current.every((record) => record?.status === 'ready'),
+  };
+}
+

@@ -516,7 +516,7 @@ function WatchPanelFooter({
 }
 
 /**
- * 「自选」区。工作台服务缺席或会话未就绪时返回 null（宿主会连标题一起隐藏）。
+ * 「自选」区。工作台服务缺席、会话未就绪或工作区自选为空时返回 null（宿主会连标题一起隐藏）。
  * @param props - 会话面、工作台服务持有者与工作台落点。
  * @returns 区内容。
  */
@@ -652,9 +652,9 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
     props.dismissOverlay?.();
   }, [props.dismissOverlay, props.openInstrument]);
   if (invest === undefined || sessionId === undefined) return null;
+  if (document !== undefined && orderedItems.length === 0) return null;
   const state = snapshot.status;
   const hasDocument = document !== undefined;
-  const empty = hasDocument && items.length === 0;
   const palette = prefs.colorScheme === 'intl' ? INTL_SPARK_PALETTE : DEFAULT_SPARK_PALETTE;
   return (
     <div
@@ -668,10 +668,7 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
       {state === 'unavailable' && !hasDocument
         ? <RetryNotice t={t} onRetry={retry} />
         : null}
-      {empty ? (
-        <div className="dsh-invest-watchlist-panel-empty" role="status">{t('panel.watch.empty')}</div>
-      ) : null}
-      {!empty && hasDocument
+      {hasDocument
         ? (
           <HoverCardGroup className="dsh-invest-watchlist-panel-rows">
             {items.map((item) => {

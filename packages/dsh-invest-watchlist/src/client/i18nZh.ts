@@ -550,7 +550,6 @@ export const DICT_ZH = {
   'panel.watch.loading': '正在读取自选',
   'panel.watch.error': '读取自选失败',
   'panel.watch.retry': '重试',
-  'panel.watch.empty': '自选里还没有标的',
   'panel.watch.open': '打开自选',
   'panel.watch.expand': '展开',
   'panel.watch.collapse': '收起',

@@ -31,6 +31,7 @@ import type { InvestQuotesApi } from 'dsh-invest/client/service';
 import { boundExecutorSessionsOf } from 'dsh-invest/client';
 import {
   useExecutorSessionList,
+  useExecutorSessionPositions,
   useExecutorSessionView,
   type ExecutorSessionListReader,
   type ExecutorSessionViewReader,
@@ -710,6 +711,16 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
     ...(props.readSessionView === undefined ? {} : { read: props.readSessionView }),
     ...(props.subscribeSessionView === undefined ? {} : { subscribe: props.subscribeSessionView }),
   });
+  const workspaceIds = useMemo(
+    () => list.rows.map((row) => row.executorSessionId),
+    [list.rows],
+  );
+  const workspacePositions = useExecutorSessionPositions({
+    sessionIds: workspaceIds,
+    ...(workspace === undefined ? {} : { workspace }),
+    ...(props.readSessionView === undefined ? {} : { read: props.readSessionView }),
+    ...(props.subscribeSessionView === undefined ? {} : { subscribe: props.subscribeSessionView }),
+  });
   const showingLive = selectedId === LIVE_EXECUTOR_SESSION_ID;
   const selectedView = showingLive ? liveView : boundView;
   const selectedSessionId = selectedId ?? (showingLive ? LIVE_EXECUTOR_SESSION_ID : undefined);
@@ -743,6 +754,10 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
     dismissOverlay?.();
   }, [dismissOverlay, workbench]);
   if (sessionId === undefined) return null;
+  const liveHasPositions = liveView.status === 'ready' && (liveView.view?.positions.length ?? 0) > 0;
+  const liveEmpty = (liveView.status === 'ready' || liveView.status === 'error') && !liveHasPositions;
+  const workspaceEmpty = listReady && workspacePositions.settled && !workspacePositions.hasPositions;
+  if (liveEmpty && workspaceEmpty) return null;
   const rows = bound;
   const selectedViewReady = selectedView.status === 'ready';
   const selectedViewLoading = selectedView.status === 'loading'

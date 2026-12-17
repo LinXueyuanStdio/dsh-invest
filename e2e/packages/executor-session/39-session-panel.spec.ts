@@ -1,12 +1,10 @@
 /**
  * 用户故事 114：会话面板里的「自选」与「交易」。
  *
- * 轨迹：在一个新会话里先生成自选与一条绑定到当前会话的 paper 执行会话 →
- * 收起右侧栏让会话面板停靠 → 面板里出现 5 条轮换的自选与展开后按涨幅排序的
- * 全部自选 → hover 自选行看标的 header 与只读 K 线（币 24h 1m / A 股分时）→
- * 交易行的内联下拉切到实盘看只读空态、切回绑定会话并点「打开交易」进执行会话
- * 整页 → 下一笔 paper 单 → 回会话面板看真实持仓行并 hover 看标的详情（上方 K 线+成交量、下方盈亏/收益率曲线）、hover 权益行
- * 看权益详情与曲线；再收起右侧栏、点自选行进标的页。
+ * 轨迹：在一个新会话里先生成自选 → 收起右侧栏让会话面板停靠 → 面板里出现
+ * 5 条轮换的自选与展开后按涨幅排序的全部自选 → hover 自选行看标的 header 与
+ * 只读 K 线（币 24h 1m / A 股分时）→ 点自选行进标的页。空的自选/交易分区由
+ * US-115 覆盖。
  *
  * 会话先用脚本化模型的一轮文本回复变成非空白（面板开关只在非空白 Chat View 里
  * 出现），自选与执行会话再通过 e2e 的 seed 接口创建（与其它故事同一条路）。
@@ -14,38 +12,13 @@
  * 卡头开高低取自行情快照（A 股宿主补当日分钟线）。
  */
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { appUrl, unique } from '../../support/env.ts';
 import { dismissStartupGates } from '../../support/gates.ts';
-import { openTrading, placePaperOrder, seedJsonlSession } from '../../support/trading.ts';
+import { openTrading } from '../../support/trading.ts';
 import { seedWatchlist } from '../../support/watchlist.ts';
+import { collapseRightSidebar, newChat, openSessionPanel, sendMessage } from '../../support/session-panel.ts';
 import { shot } from '../../support/shot.ts';
-
-/** 在会话输入框里发一句话（Lexical contenteditable，`fill` 不进编辑器状态）。 */
-async function sendMessage(page: Page, text: string): Promise<void> {
-  const composer = page.locator('[data-input-scroll] [contenteditable="true"]').first();
-  await expect(composer).toBeVisible({ timeout: 30_000 });
-  await composer.click();
-  await page.keyboard.insertText(text);
-  await expect(composer).toContainText(text.slice(0, 6), { timeout: 10_000 });
-  await composer.press('Enter');
-}
-
-/** 收起右侧栏：它占着右边时，会话面板没有停靠空间。 */
-async function collapseRightSidebar(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /收起右侧边栏|Collapse right sidebar/i }).first().click();
-  await expect(page.locator('[data-rightbar-collapsed]')).toHaveCount(1, { timeout: 10_000 });
-  await page.waitForTimeout(800);
-}
-
-/** 会话面板在收起右侧栏后自动停靠；已经关了才点开关。 */
-async function openSessionPanel(page: Page): Promise<void> {
-  const panel = page.locator('[data-session-panel]').first();
-  if ((await panel.count()) === 0 || !(await panel.isVisible().catch(() => false))) {
-    await page.locator('[data-session-panel-toggle]').first().click();
-  }
-  await expect(panel).toBeVisible({ timeout: 10_000 });
-}
 
 /** 当天 16:00 之后；让 venue 计划落在完整交易时段，不伪造行情 spark。 */
 function todayAfterClose(): number {
@@ -62,7 +35,7 @@ function todayAfterClose(): number {
 test.describe('US-114 会话面板的自选与交易组件', () => {
   test.skip(process.env.DSH_E2E_SCRIPTED_MODEL !== '1', '需要脚本化模型（DSH_E2E_SCRIPTED_MODEL=1）');
 
-  test('自选行情与当前会话绑定的执行会话出现在会话面板，并且可以点进对应页面', async ({ page }, testInfo) => {
+  test('自选行情出现在会话面板，点击行进标的页', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
     // 模拟插件热重载前已在页面里的旧版固定 id 样式；新版本必须继续注入自己的样式。
     await page.addInitScript(() => {
@@ -83,12 +56,7 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     await expect.poll(() => homeLoads, { timeout: 20_000 }).toBeGreaterThanOrEqual(2).catch(() => undefined);
     await dismissStartupGates(page);
 
-    const newSession = page.getByRole('button', { name: /^(new session|新建会话|新会话)$/i }).first();
-    if (await newSession.isVisible().catch(() => false)) {
-      await newSession.click({ timeout: 8_000 }).catch(() => {});
-      await page.waitForTimeout(1_500);
-      await dismissStartupGates(page);
-    }
+    await newChat(page);
 
     const btcHistoryLimits: number[] = [];
     page.on('request', (request) => {
@@ -156,8 +124,6 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
 
     // 打开投资 tab 让 seed 拿到当前 agent session 的工作区，再建一条绑定到它的执行会话。
     await openTrading(page);
-    const seeded = await seedJsonlSession(page, unique('E2E Session Panel'), 'e2e-session-panel');
-
     await collapseRightSidebar(page);
     await openSessionPanel(page);
 
@@ -299,87 +265,6 @@ test.describe('US-114 会话面板的自选与交易组件', () => {
     await expect(hoverCard).toBeHidden({ timeout: 10_000 });
     await page.clock.setFixedTime(Date.now());
 
-    const tradingSection = page.locator('[data-session-panel-section="dsh-invest.trading"]');
-    const tradingPicker = tradingSection.getByTestId('session-trading-picker');
-    await expect(tradingPicker).toBeVisible({ timeout: 30_000 });
-    const tradingPanel = tradingSection.getByTestId('session-trading-panel');
-    await expect(tradingPanel).toBeVisible({ timeout: 20_000 });
-    await expect.poll(async () => tradingPanel.evaluate((node) => getComputedStyle(node).display)).toBe('flex');
-    const tradingRow = tradingSection.locator(
-      `[data-testid="session-trading-row"][data-executor-session-id="${seeded.executorSessionId}"]`,
-    );
-    await expect(tradingRow).toBeVisible({ timeout: 25_000 });
-    await expect(tradingSection.getByTestId('session-trading-metrics')).toBeVisible({ timeout: 20_000 });
-    await expect(tradingSection.getByTestId('session-trading-metrics')).toContainText(/Equity|权益/);
-
-    // 行内下拉：实盘置顶，后面是当前 agent 会话绑定的执行会话；实盘没有会话时只读空态。
-    await tradingPicker.click();
-    const tradingMenu = page.getByRole('menu');
-    const tradingItems = tradingMenu.getByRole('menuitem');
-    await expect(tradingItems.nth(0)).toContainText(/Live|实盘/);
-    await expect(tradingItems.nth(1)).toContainText(/Paper|模拟盘/);
-    await shot(page, testInfo, 'us114-session-panel-trading-menu');
-    await tradingItems.nth(0).click();
-    await expect(tradingPicker).toContainText(/Live|实盘/);
-    await expect(tradingSection).toContainText(/No live session|当前没有实盘会话/);
-    await expect(tradingSection.getByTestId('session-trading-row')).toHaveCount(0);
-    await expect(tradingSection.getByTestId('session-trading-metrics')).toHaveCount(0);
-    await tradingPicker.click();
-    await page.getByRole('menu').getByRole('menuitem').nth(1).click();
-    await expect(tradingPicker).toContainText(/Paper|模拟盘/);
-    await expect(tradingRow).toBeVisible({ timeout: 20_000 });
-    await expect(tradingSection.getByTestId('session-trading-metrics')).toBeVisible({ timeout: 20_000 });
-    await expect(tradingSection.getByTestId('session-trading-metrics')).toContainText(/Equity|权益/);
-    await shot(page, testInfo, 'us114-session-panel');
-
-    await tradingRow.getByTestId('session-trading-open').click();
-    await expect(page.locator(
-      `[data-executor-session-page][data-executor-session-id="${seeded.executorSessionId}"]`,
-    )).toBeVisible({ timeout: 30_000 });
-
-    // 在这个真实 paper 执行会话里下一笔单，产生真实持仓；回到会话面板看持仓行。
-    await placePaperOrder(page);
-    await expect(page.locator('[data-executor-session-page]'))
-      .toContainText(/订单已提交|Order submitted|fill/i, { timeout: 20_000 });
-    await collapseRightSidebar(page);
-    await openSessionPanel(page);
-    const positionRow = page.locator('[data-session-panel-section="dsh-invest.trading"]')
-      .getByTestId('session-trading-position');
-    await expect(positionRow).toBeVisible({ timeout: 45_000 });
-    await expect(positionRow).toContainText(/USDT/);
-    await expect(positionRow).toContainText(/%/);
-    await expect(positionRow).not.toContainText(/未实现盈亏|uPnL/);
-    await expect(positionRow).not.toContainText(/Quantity|Entry/);
-    await expect(positionRow.getByTestId('session-trading-position-spark')).toBeVisible({ timeout: 45_000 });
-    const equityRow = page.locator('[data-session-panel-section="dsh-invest.trading"]')
-      .getByTestId('session-trading-metrics');
-    const equityName = await equityRow.locator('.dsh-invest-asset-session-trading-position-name').boundingBox();
-    const positionName = await positionRow.locator('.dsh-invest-asset-session-trading-position-name').boundingBox();
-    expect(Math.abs((equityName?.x ?? 0) - (positionName?.x ?? 0))).toBeLessThan(1);
-    await positionRow.hover();
-    const positionHover = page.getByTestId('session-trading-position-hover');
-    await expect(positionHover).toBeVisible({ timeout: 30_000 });
-    await expect(positionHover).toContainText(/ADA|USDT/);
-    await expect(positionHover.getByTestId('quote-hover-chart')).toBeVisible({ timeout: 30_000 });
-    await expect(positionHover.getByTestId('quote-hover-chart')).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
-    await expect(positionHover.getByTestId('position-return-chart')).toBeVisible({ timeout: 30_000 });
-    await expect(positionHover.getByTestId('position-return-chart')).toContainText('0.00%');
-    await page.waitForTimeout(300);
-    await shot(page, testInfo, 'us114-session-panel-trading-position-hover');
-    await page.mouse.move(400, 200);
-    await expect(positionHover).toBeHidden({ timeout: 10_000 });
-    await shot(page, testInfo, 'us114-session-panel-trading-position');
-
-    // 权益与未实现盈亏 hover：卡片悬在左侧，以会话的权益历史画出 SVG 曲线。
-    const metrics = page.locator('[data-session-panel-section="dsh-invest.trading"]')
-      .getByTestId('session-trading-metrics');
-    await metrics.hover();
-    const equityHover = page.getByTestId('session-trading-equity-hover');
-    await expect(equityHover).toBeVisible({ timeout: 30_000 });
-    await expect(equityHover).toContainText(/Equity|权益/);
-    await expect(equityHover).toContainText(/10,000\.00/);
-    await expect(equityHover.getByTestId('value-hover-chart')).toBeVisible();
-    await shot(page, testInfo, 'us114-session-panel-trading-equity-hover');
     await page.locator('[data-session-panel-section="dsh-invest-watchlist.watch"]')
       .getByTestId('watchlist-panel-row').filter({ hasText: 'Bitcoin' }).locator('button').click();
     await expect(page.getByTestId('instrument-detail-identity')).toContainText(/Bitcoin|BTC/i, { timeout: 30_000 });

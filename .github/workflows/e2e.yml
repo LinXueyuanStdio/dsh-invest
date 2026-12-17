@@ -78,6 +78,8 @@ jobs:
               // 交易故事里的 agent 那条走**脚本化模型**：只替换模型那一层，
               // 工具与订单门都是真的，因此不需要真实模型凭据。
               { id: "trading", path: "e2e/packages/executor-session", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
+              // 会话面板的空态分区:单独一套，保证工作区从空开始。
+              { id: "session-panel", path: "e2e/packages/session-panel", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 页面级 tab 的故事：标的详情以 page.route 注入为主，不需要凭据。
               { id: "detail", path: "e2e/packages/stock-detail", needs: [] },
               // 合并推送：起一个只数 CONNECT 的本地代理，证明宿主只挂一条上游连接。

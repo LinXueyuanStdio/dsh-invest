@@ -132,8 +132,7 @@ afterEach(() => {
 });
 
 describe('SessionTradingSection', () => {
-  test('列表为空且没有实盘：显示实盘空态，入口打开交易', async () => {
-    const openWorkbench = vi.fn();
+  test('没有实盘会话且工作区没有执行会话：交易区不渲染', async () => {
     const mounted = mount(
       <SessionTradingSection
         sessionId="agent-1"
@@ -141,14 +140,68 @@ describe('SessionTradingSection', () => {
         localeSource={createLocaleSource()}
         listSessions={async () => []}
         readSessionView={reader(viewOf())}
-        openWorkbench={openWorkbench}
       />,
     );
     await flush(async () => { await Promise.resolve(); });
+    expect(mounted.query('[data-testid="session-trading-panel"]')).toBeNull();
+    expect(mounted.query('[data-testid="session-trading-open"]')).toBeNull();
+    mounted.unmount();
+  });
+
+  test('实盘会话没有持仓且工作区没有执行会话：交易区不渲染', async () => {
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-1"
+        localeSource={createLocaleSource()}
+        listSessions={async () => []}
+        readSessionView={reader(viewOf(), viewOf())}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    expect(mounted.query('[data-testid="session-trading-panel"]')).toBeNull();
+    mounted.unmount();
+  });
+
+  test('工作区执行会话都为空且没有实盘：交易区不渲染', async () => {
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-1"
+        useSessions={useSessions}
+        localeSource={createLocaleSource()}
+        listSessions={async () => [
+          row('es_a', ['agent-1'], { title: '空会话一', mode: 'paper', status: 'running' }),
+          row('es_b', ['agent-2'], { title: '空会话二', mode: 'paper', status: 'stopped' }),
+        ]}
+        readSessionView={reader(viewOf())}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    expect(mounted.query('[data-testid="session-trading-panel"]')).toBeNull();
+    mounted.unmount();
+  });
+
+  test('工作区里有未绑定的执行会话持仓：交易区仍显示', async () => {
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-1"
+        useSessions={useSessions}
+        localeSource={createLocaleSource()}
+        listSessions={async () => [
+          row('es_other', ['agent-other'], { title: '别的会话', mode: 'paper', status: 'running' }),
+        ]}
+        readSessionView={async (id) => {
+          if (id === LIVE_EXECUTOR_SESSION_ID) throw new Error('no live');
+          return id === 'es_other' ? viewOf({ positions: 1 }) : viewOf();
+        }}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    expect(mounted.query('[data-testid="session-trading-panel"]')).not.toBeNull();
     expect(mounted.text()).toContain('No live session');
-    const button = mounted.query('[data-testid="session-trading-open"]') as HTMLButtonElement;
-    button.click();
-    expect(openWorkbench).toHaveBeenCalledTimes(1);
     mounted.unmount();
   });
 
@@ -248,7 +301,7 @@ describe('SessionTradingSection', () => {
         sessionId="agent-equity-24h"
         localeSource={createLocaleSource()}
         listSessions={async () => []}
-        readSessionView={reader(viewOf(), viewOf({ equity: '1234.5' }))}
+        readSessionView={reader(viewOf(), viewOf({ equity: '1234.5', positions: 1 }))}
       />,
     );
     await flush(async () => { await Promise.resolve(); });
@@ -351,7 +404,7 @@ describe('SessionTradingSection', () => {
           row('es_new', ['agent-menu'], { createdAt: 20, title: '新会话', mode: 'paper', status: 'running' }),
           row('es_other', ['agent-2'], { createdAt: 30, title: '别人的会话' }),
         ]}
-        readSessionView={reader(viewOf(), viewOf())}
+        readSessionView={reader(viewOf({ positions: 1 }), viewOf())}
         openSession={openSession}
       />,
     );
@@ -417,7 +470,7 @@ describe('SessionTradingSection', () => {
           if (attempts === 1) throw new Error('boom');
           return [row('es_1', ['agent-1'], { title: '恢复', mode: 'paper', status: 'running' })];
         }}
-        readSessionView={reader(viewOf())}
+        readSessionView={reader(viewOf({ positions: 1 }))}
       />,
     );
     await flush(async () => { await Promise.resolve(); });
@@ -441,7 +494,7 @@ describe('SessionTradingSection', () => {
         readSessionView={async (id) => {
           if (id === LIVE_EXECUTOR_SESSION_ID) throw new Error('no live');
           attempts += 1;
-          if (attempts === 1) throw new Error('boom');
+          if (attempts <= 2) throw new Error('boom');
           return viewOf();
         }}
       />,
@@ -454,7 +507,7 @@ describe('SessionTradingSection', () => {
     await flush(() => { retry.click(); });
     await flush(async () => { await Promise.resolve(); });
     await flush(async () => { await Promise.resolve(); });
-    expect(attempts).toBe(2);
+    expect(attempts).toBe(3);
     expect(mounted.query('[data-testid="session-trading-metrics"]')).not.toBeNull();
     mounted.unmount();
   });
@@ -488,7 +541,7 @@ describe('SessionTradingSection', () => {
         sessionId="agent-stale"
         localeSource={createLocaleSource()}
         listSessions={async () => [row('es_1', ['agent-stale'], { title: '会话', mode: 'paper', status: 'running' })]}
-        readSessionView={reader(viewOf({ asOfSeq: 1 }))}
+        readSessionView={reader(viewOf({ asOfSeq: 1, positions: 1 }))}
         subscribeSessionView={(_id, _fromSeq, handlers) => {
           handlers.onError?.(new Error('down'));
           return () => {};

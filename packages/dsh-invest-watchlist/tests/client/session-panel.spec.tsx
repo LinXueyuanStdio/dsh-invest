@@ -396,12 +396,12 @@ describe('渲染', () => {
     mounted.unmount();
   });
 
-  it('自选为空时给出空态与自选入口', async () => {
+  it('工作区自选为空时不渲染', async () => {
     fetchDocument(docOf([]));
     const mounted = mount(createElement(WatchlistPanelSection, section()));
     await settle();
-    expect(mounted.text()).toContain('No instruments in the watchlist');
-    expect(mounted.query('[data-testid="watchlist-panel-open"]')).not.toBeNull();
+    expect(mounted.query('[data-testid="watchlist-panel"]')).toBeNull();
+    expect(mounted.query('[data-testid="watchlist-panel-open"]')).toBeNull();
     mounted.unmount();
   });
 

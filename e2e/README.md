@@ -10,7 +10,7 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 e2e/
 ├─ packages/                       packages/dsh-invest-* 与核心面
 │  ├─ asset/ chart/ download/ home/ market/ me/ schedule/
-│  ├─ stock-detail/ executor-session/ watchlist/
+│  ├─ stock-detail/ executor-session/ session-panel/ watchlist/
 │  └─ core/{stream, mux, ui}/
 ├─ integrations/                   integrations/dsh-invest-provider-*
 │  └─ dsh-invest-provider-<name>/
@@ -39,6 +39,7 @@ e2e/
 | `market` | [`packages/market/`](./packages/market/) | 行情页：分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
 | `charts` | [`packages/chart/`](./packages/chart/) | 图表 tab、布局、标的选择 | 公网 |
 | `trading` | [`packages/executor-session/`](./packages/executor-session/) | 交易页、策略/Executor Session、下单与审批 | 公网；agent 那条用脚本化模型 |
+| `session-panel` | [`packages/session-panel/`](./packages/session-panel/) | 会话面板分区按工作区内容显隐 | 脚本化模型 |
 | `detail` | [`packages/stock-detail/`](./packages/stock-detail/) | 标的详情的资讯/简况/盘口/分时与状态 | 默认 `page.route` 注入；东财分时用本地替身；真实源 opt-in |
 | `downloads` | [`packages/download/`](./packages/download/) | 执行器的数据下载全形状：1 年 / 全史 / 6 个月 / 多周期 / 多标的 | binance 公网 + ccxt mock；全矩阵用 `DSH_E2E_DOWNLOAD_MARKETS` 扩 |
 | `home` | [`packages/home/`](./packages/home/) | 首页：发现页卡片网格/详情栈/自定义布局/搜索，以及 OAuth 登录 | 公网（东财/腾讯/新浪；Viben 走 mock） |
