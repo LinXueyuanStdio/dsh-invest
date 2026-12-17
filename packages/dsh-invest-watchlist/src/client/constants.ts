@@ -21,6 +21,9 @@ export const SETTINGS_SLOT = 'plugins.bundle.config';
 /** 宿主会话面板的自定义分区席位。 */
 export const SESSION_PANEL_SECTION_SLOT = 'conversation.session.panel.section';
 
+/** 宿主会话面板分区标题尾部的席位；按分区 id 占位。 */
+export const SESSION_PANEL_SECTION_ACTIONS_SLOT = 'conversation.session.panel.section.actions';
+
 /** 「盯盘」区的注册 id（带包名，避免与别的插件撞 id）。 */
 export const WATCHLIST_PANEL_SECTION_ID = 'dsh-invest-watchlist.watch';
 

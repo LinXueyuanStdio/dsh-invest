@@ -30,6 +30,7 @@ import type {
 import {
   NAMESPACE,
   SETTINGS_SLOT,
+  SESSION_PANEL_SECTION_ACTIONS_SLOT,
   SESSION_PANEL_SECTION_SLOT,
   WATCHLIST_PANEL_SECTION_ID,
   WATCHLIST_PANEL_SECTION_ORDER,
@@ -40,6 +41,7 @@ import {
 import { WatchlistDynamicPage } from './dynamic-page.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import {
+  WatchPanelCount,
   WatchlistPanelSection,
   type WatchPanelSectionProps,
 } from './components/session-panel-section.tsx';
@@ -71,6 +73,7 @@ import type {
   CommandsLike,
   NotificationsLike,
   SlotsLike,
+  TabSessionProps,
 } from './types.ts';
 
 /** Cordis 插件名。 */
@@ -385,6 +388,21 @@ export function apply(ctx: ClientCtx): void {
       }),
     ));
   }, 'dsh-invest-watchlist: session panel');
+
+  // 标题尾部的计数走宿主的 actions 席；与后台任务的总数徽标同一处。
+  ctx.effect(() => {
+    if (entrySeated(slots, SESSION_PANEL_SECTION_ACTIONS_SLOT, WATCHLIST_PANEL_SECTION_ID)) return undefined;
+    return slots.inject(SESSION_PANEL_SECTION_ACTIONS_SLOT, () => slots.register(
+      {
+        name: SESSION_PANEL_SECTION_ACTIONS_SLOT,
+        key: WATCHLIST_PANEL_SECTION_ID,
+      },
+      (props: Record<string, unknown>) => createElement(WatchPanelCount, {
+        ...(props as unknown as TabSessionProps),
+        localeSource,
+      }),
+    ));
+  }, 'dsh-invest-watchlist: session panel count');
 
   // 语言:注册字典 + 把服务面交给界面。缺了走本地默认语言。
   ctx.inject(['locale'], (injected) => {

@@ -139,6 +139,25 @@ test.describe('US-114 会话面板的盯盘与交易组件', () => {
     await expect(aShareRow.getByTestId('watchlist-panel-spark'))
       .toHaveAttribute('data-spark', 'ready', { timeout: 45_000 });
 
+    // 标题尾部是自选总数，底部是行折叠与打开自选两个动作。
+    await expect(watchSection.getByTestId('watchlist-panel-count-value')).toHaveText('2');
+    const watchToggle = watchSection.getByTestId('watchlist-panel-toggle');
+    const watchOpen = watchSection.getByTestId('watchlist-panel-open');
+    await expect(watchToggle).toBeVisible();
+    await expect(watchOpen).toBeVisible();
+    await expect(watchToggle).toContainText(/收起|Collapse/);
+    await expect(watchOpen).toContainText(/打开自选|Open watchlist/);
+    await watchToggle.locator('button').click();
+    await expect(watchRow).toBeHidden();
+    await expect(watchToggle).toContainText(/展开|Expand/);
+    await expect(watchOpen).toBeVisible();
+    await expect(watchSection.getByTestId('watchlist-panel-count-value')).toHaveText('2');
+    await shot(page, testInfo, 'us114-session-panel-watch-collapsed');
+    await watchToggle.locator('button').click();
+    await expect(watchRow).toBeVisible();
+    await expect(watchToggle).toContainText(/收起|Collapse/);
+    await shot(page, testInfo, 'us114-session-panel-watch-expanded');
+
     await watchRow.hover();
     const hoverCard = page.getByTestId('watchlist-panel-hover');
     await expect(hoverCard).toBeVisible({ timeout: 20_000 });

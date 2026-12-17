@@ -20,7 +20,7 @@ import {
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { ListChecks } from 'lucide-react';
+import { ChevronDown, ChevronUp, ListChecks } from 'lucide-react';
 import { HoverCard, HoverCardGroup } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import {
@@ -104,6 +104,25 @@ const EMPTY_SNAPSHOT: WatchlistSnapshot = {
 
 const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init);
 
+const panelCounts = new Map<string, number>();
+const panelCountListeners = new Set<() => void>();
+
+function panelCountOf(sessionId: string | undefined): number | undefined {
+  return sessionId === undefined ? undefined : panelCounts.get(sessionId);
+}
+
+function setPanelCount(sessionId: string, count: number | undefined): void {
+  if (panelCounts.get(sessionId) === count) return;
+  if (count === undefined) panelCounts.delete(sessionId);
+  else panelCounts.set(sessionId, count);
+  for (const listener of panelCountListeners) listener();
+}
+
+function subscribePanelCount(listener: () => void): () => void {
+  panelCountListeners.add(listener);
+  return () => { panelCountListeners.delete(listener); };
+}
+
 /** 工作台服务面的可观察持有者（核心的 `ctx.invest` 可能晚到）。 */
 export interface WatchPanelInvestSource {
   subscribe(listener: () => void): () => void;
@@ -170,6 +189,28 @@ function sessionIdOf(props: TabSessionProps): string | undefined {
   if (direct !== undefined) return direct;
   if (typeof props.useSession !== 'function') return undefined;
   return textOf(props.useSession((snapshot: { sessionId?: unknown }) => snapshot.sessionId));
+}
+
+export interface WatchPanelCountProps extends TabSessionProps {
+  readonly localeSource: LocaleSource;
+}
+
+/** 分区标题尾部的标的计数；按会话跟随自选文档去重后的总数。 */
+export function WatchPanelCount(props: WatchPanelCountProps): ReactElement | null {
+  const face = useSyncExternalStore(props.localeSource.subscribe, props.localeSource.getSnapshot, props.localeSource.getSnapshot);
+  const locale = useActiveLocale(face);
+  const t = useMemo(() => boundTranslate(face), [face, locale]);
+  const sessionId = sessionIdOf(props);
+  const subscribe = useCallback((listener: () => void) => subscribePanelCount(listener), []);
+  const getSnapshot = useCallback(() => panelCountOf(sessionId), [sessionId]);
+  const count = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  if (count === undefined) return null;
+  return (
+    <span className="dsh-invest-watchlist-panel-count" data-testid="watchlist-panel-count">
+      <span aria-hidden="true" data-testid="watchlist-panel-count-value">{count}</span>
+      <span className="dsh-invest-watchlist-panel-sr">{t('panel.watch.count', { count })}</span>
+    </span>
+  );
 }
 
 function useSessionWorkspace(
@@ -438,15 +479,43 @@ function RetryNotice({ t, onRetry }: { readonly t: Translate; readonly onRetry: 
   );
 }
 
-function OpenWatchlistRow({ t, onOpen }: { readonly t: Translate; readonly onOpen: () => void }): ReactElement {
+function WatchPanelFooter({
+  t,
+  expanded,
+  showToggle,
+  onToggle,
+  onOpen,
+}: {
+  readonly t: Translate;
+  readonly expanded: boolean;
+  readonly showToggle: boolean;
+  readonly onToggle: () => void;
+  readonly onOpen: () => void;
+}): ReactElement {
   return (
-    <div data-testid="watchlist-panel-open" data-session-panel-row="">
-      <button type="button" data-row-part="body" aria-label={t('panel.watch.open')} onClick={onOpen}>
-        <span data-row-part="icon" aria-hidden="true">
-          <ListChecks size={16} strokeWidth={1.8} />
-        </span>
-        <span data-row-part="content">{t('panel.watch.open')}</span>
-      </button>
+    <div className="dsh-invest-watchlist-panel-footer" data-testid="watchlist-panel-footer">
+      {showToggle ? (
+        <div data-testid="watchlist-panel-toggle" data-session-panel-row="">
+          <button type="button" data-row-part="body" aria-expanded={expanded} onClick={onToggle}>
+            <span data-row-part="icon" aria-hidden="true">
+              {expanded
+                ? <ChevronUp size={16} strokeWidth={1.8} />
+                : <ChevronDown size={16} strokeWidth={1.8} />}
+            </span>
+            <span data-row-part="content">
+              {t(expanded ? 'panel.watch.collapse' : 'panel.watch.expand')}
+            </span>
+          </button>
+        </div>
+      ) : null}
+      <div data-testid="watchlist-panel-open" data-session-panel-row="">
+        <button type="button" data-row-part="body" aria-label={t('panel.watch.open')} onClick={onOpen}>
+          <span data-row-part="icon" aria-hidden="true">
+            <ListChecks size={16} strokeWidth={1.8} />
+          </span>
+          <span data-row-part="content">{t('panel.watch.open')}</span>
+        </button>
+      </div>
     </div>
   );
 }
@@ -507,6 +576,7 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
   const snapshot = useSyncExternalStore(subscribeStore, getStoreSnapshot, getStoreSnapshot);
   const rootRef = useRef<HTMLDivElement>(null);
   const [panelVisible, setPanelVisible] = useState(true);
+  const [expanded, setExpanded] = useState(true);
   useEffect(() => {
     if (store === undefined) return undefined;
     const visibility = observePanelVisibility(() => rootRef.current);
@@ -525,6 +595,13 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
     () => (document === undefined ? EMPTY_ITEMS : watchlistPanelItemsOf(document, Number.MAX_SAFE_INTEGER)),
     [document],
   );
+  useEffect(() => {
+    if (sessionId === undefined) return;
+    setPanelCount(sessionId, document === undefined ? undefined : orderedItems.length);
+  }, [sessionId, document, orderedItems.length]);
+  useEffect(() => () => {
+    if (sessionId !== undefined) setPanelCount(sessionId, undefined);
+  }, [sessionId]);
   const pageCount = Math.max(1, Math.ceil(orderedItems.length / PANEL_ITEM_LIMIT));
   const [page, setPage] = useState(0);
   const safePage = page % pageCount;
@@ -541,12 +618,12 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
     );
   }, [orderedItems, safePage]);
   useEffect(() => {
-    if (!panelVisible || pageCount <= 1) return undefined;
+    if (!panelVisible || !expanded || pageCount <= 1) return undefined;
     const timer = setInterval(() => {
       setPage((value) => (value + 1) % pageCount);
     }, PANEL_ROTATION_MS);
     return () => clearInterval(timer);
-  }, [pageCount, panelVisible]);
+  }, [pageCount, panelVisible, expanded]);
   useEffect(() => {
     if (store === undefined) return;
     store.setQuotesVisible(items.map((item) => ({
@@ -592,7 +669,7 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
       {empty ? (
         <div className="dsh-invest-watchlist-panel-empty" role="status">{t('panel.watch.empty')}</div>
       ) : null}
-      {!empty && hasDocument
+      {expanded && !empty && hasDocument
         ? (
           <HoverCardGroup className="dsh-invest-watchlist-panel-rows">
             {items.map((item) => {
@@ -628,7 +705,15 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
         ? <RetryNotice t={t} onRetry={retry} />
         : null}
       {state !== 'loading' || hasDocument
-        ? <OpenWatchlistRow t={t} onOpen={openWatchlist} />
+        ? (
+          <WatchPanelFooter
+            t={t}
+            expanded={expanded}
+            showToggle={hasDocument && orderedItems.length > 0}
+            onToggle={() => { setExpanded((value) => !value); }}
+            onOpen={openWatchlist}
+          />
+        )
         : null}
     </div>
   );

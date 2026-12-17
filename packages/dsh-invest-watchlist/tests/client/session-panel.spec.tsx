@@ -16,6 +16,7 @@ import type {
 import { instrumentRefKey } from 'dsh-invest/identity';
 import { apply } from '../../src/client/index.tsx';
 import {
+  WatchPanelCount,
   WatchlistPanelSection,
   WatchPanelHoverContent,
   watchlistPanelItemsOf,
@@ -28,6 +29,7 @@ import { boundTranslate, createLocaleSource } from '../../src/client/i18n.ts';
 import { displayNameOf } from '../../src/client/query.ts';
 import { createWatchlistSettings } from '../../src/client/settings.ts';
 import {
+  SESSION_PANEL_SECTION_ACTIONS_SLOT,
   SESSION_PANEL_SECTION_SLOT,
   WATCHLIST_PANEL_SECTION_ID,
   WATCHLIST_PANEL_SECTION_ORDER,
@@ -183,6 +185,18 @@ describe('注册', () => {
     expect(typeof label).toBe('function');
     expect((label as () => string)()).toBe(DICT_ZH['panel.watch.title']);
   });
+
+  it('在分区标题尾部席位注册计数，按盯盘 id 占位', () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const entries = host.others.get(WATCHLIST_PANEL_SECTION_ID) ?? [];
+    const count = entries.find((entry) => entry.spec?.['name'] === SESSION_PANEL_SECTION_ACTIONS_SLOT);
+    expect(count?.spec).toMatchObject({
+      name: SESSION_PANEL_SECTION_ACTIONS_SLOT,
+      key: WATCHLIST_PANEL_SECTION_ID,
+    });
+    expect(typeof count?.value).toBe('function');
+  });
 });
 
 describe('排序', () => {
@@ -261,6 +275,45 @@ describe('渲染', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('标题尾部计数是全部去重标的数，不随当前五只轮换', async () => {
+    const items = Array.from({ length: 7 }, (_, index) => item(`i${index}`, `70${String(index).padStart(4, '0')}`, index));
+    fetchDocument(docOf(items));
+    const count = mount(createElement(WatchPanelCount, {
+      sessionId: 'agent-1',
+      localeSource: createLocaleSource(),
+    }));
+    const panel = mount(createElement(WatchlistPanelSection, section({
+      investSource: investSourceOf(fakeInvest(items.map((one) => quoteOf(one.ticker, 10 + one.order, 1)))),
+    })));
+    await settle();
+    expect(count.query('[data-testid="watchlist-panel-count-value"]')?.textContent).toBe('7');
+    expect(count.query('[data-testid="watchlist-panel-count"]')?.textContent).toContain('7 instruments');
+    expect(panel.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(5);
+    panel.unmount();
+    count.unmount();
+  });
+
+  it('底部收起只藏行，保留打开自选，展开后恢复', async () => {
+    fetchDocument(docOf([item('i1', '600000', 0)]));
+    const mounted = mount(createElement(WatchlistPanelSection, section({
+      investSource: investSourceOf(fakeInvest([quoteOf('600000', 12.34, 2.83)])),
+    })));
+    await settle();
+    const toggle = mounted.query('[data-testid="watchlist-panel-toggle"] button') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.textContent).toMatch(/收起|Collapse/);
+    expect(mounted.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(1);
+    await flush(async () => { toggle.click(); });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toMatch(/展开|Expand/);
+    expect(mounted.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(0);
+    expect(mounted.query('[data-testid="watchlist-panel-open"] button')).not.toBeNull();
+    await flush(async () => { toggle.click(); });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(mounted.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(1);
+    mounted.unmount();
   });
 
   it('请求 spark/开高低，行内画迷你走势；右侧涨幅在上、最新价在下', async () => {

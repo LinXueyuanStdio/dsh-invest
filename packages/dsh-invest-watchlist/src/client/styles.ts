@@ -3834,6 +3834,35 @@ const CSS = `
   gap: 1px;
 }
 
+.dsh-invest-watchlist-panel-footer {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+
+.dsh-invest-watchlist-panel-footer > [data-testid='watchlist-panel-open'] {
+  margin-left: auto;
+}
+
+.dsh-invest-watchlist-panel-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  margin-right: auto;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.1));
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
 .dsh-invest-watchlist-panel-spark {
   flex: none;
   width: 56px;
