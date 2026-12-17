@@ -17,9 +17,7 @@ import {
 import { HoverCard } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
-import { equitySeriesOf, equityStartOf, readExecutorSessionEquity, type ExecutorEquityPointView, type ExecutorPositionMarkSeriesView } from '../executor-session-api.ts';
-import type { PositionView } from 'dsh-invest-executor-api';
-import { instrumentRefKey } from '../../shared/invest/identity.ts';
+import { equitySeriesOf, equityStartOf, readExecutorSessionEquity, type ExecutorEquityPointView } from '../executor-session-api.ts';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from '../color-scheme.ts';
 import { formatMoney, formatPct } from '../trading-format.ts';
 import { sparkDataUri, type SparkPalette } from '../spark.ts';
@@ -49,7 +47,6 @@ interface EquityState {
   readonly sessionId: string;
   readonly status: EquityStatus;
   readonly points: readonly EquityPoint[];
-  readonly marks: readonly ExecutorPositionMarkSeriesView[];
 }
 
 const SPARK_WIDTH = 96;
@@ -62,7 +59,6 @@ export interface SessionEquityHoverProps {
   readonly totalReturn: number | undefined;
   readonly currency: string;
   readonly sessionLabel: string;
-  readonly positions: readonly PositionView[];
   readonly t: Translate;
   readonly locale: LocaleId;
 }
@@ -74,32 +70,18 @@ function readPoints(rows: readonly ExecutorEquityPointView[]): readonly EquityPo
     .map((point) => ({ at: point.at, equity: point.equity }));
 }
 
-function totalReturnsOf(
-  points: readonly EquityPoint[],
-  marks: readonly ExecutorPositionMarkSeriesView[],
-  positions: readonly PositionView[],
-  fallback: number | undefined,
-): readonly number[] {
-  const series = positions.map((position) => {
-    const mark = marks.find((one) => one.accountId === position.accountId
-      && instrumentRefKey(one.instrument) === instrumentRefKey(position.instrument));
-    return mark === undefined ? undefined : mark.points;
-  });
-  if (series.every((one) => one === undefined)) {
-    return points.map(() => fallback ?? 0);
-  }
+const DAY_MS = 86_400_000;
+
+function equity24hSeriesOf(points: readonly EquityPoint[]): readonly (number | undefined)[] {
   return points.map((point) => {
-    let pnl = 0;
-    let cost = 0;
-    for (const pointsOfPosition of series) {
-      if (pointsOfPosition === undefined) continue;
-      const current = pointsOfPosition.filter((one) => one.at <= point.at).at(-1);
-      if (current === undefined) continue;
-      pnl += (current.mark - current.avg) * current.qty;
-      cost += Math.abs(current.qty) * current.avg;
-    }
-    return cost > 0 ? (pnl / cost) * 100 : fallback ?? 0;
+    const previous = points.filter((one) => one.at <= point.at - DAY_MS).at(-1);
+    if (previous === undefined || previous.equity === 0) return undefined;
+    return ((point.equity - previous.equity) / Math.abs(previous.equity)) * 100;
   });
+}
+
+function equity24hOf(points: readonly EquityPoint[]): number | undefined {
+  return equity24hSeriesOf(points).at(-1);
 }
 
 function moneyLabel(value: number | undefined, currency: string): string {
@@ -124,15 +106,16 @@ function toneOf(value: number | undefined): 'up' | 'down' | 'flat' {
   return dirOf(value);
 }
 
-function EquitySummaryRow({ equity, pnl, totalReturn, currency, spark, t }: {
+function EquitySummaryRow({ equity, pnl, totalReturn, equity24h, currency, spark, t }: {
   readonly equity: number | undefined;
   readonly pnl: number | undefined;
   readonly totalReturn: number | undefined;
+  readonly equity24h: number | undefined;
   readonly currency: string;
   readonly spark: string | undefined;
   readonly t: Translate;
 }): ReactElement {
-  const dir = dirOf(totalReturn);
+  const dir = dirOf(equity24h);
   return (
     <div className="dsh-invest-session-trading-position" data-testid="session-trading-metrics">
       <span className="dsh-invest-session-trading-position-icon" aria-hidden="true">
@@ -141,7 +124,7 @@ function EquitySummaryRow({ equity, pnl, totalReturn, currency, spark, t }: {
       <div className="dsh-invest-session-trading-position-main">
         <span className="dsh-invest-session-trading-position-name">{t('trading.metric.equity')}</span>
         <span className="dsh-invest-session-trading-position-detail" data-tone={toneOf(pnl)}>
-          {signedMoneyOf(pnl, currency)}
+          {`${formatPct(totalReturn)} ${signedMoneyOf(pnl, currency)}`}
         </span>
       </div>
       {spark === undefined ? null : (
@@ -154,7 +137,7 @@ function EquitySummaryRow({ equity, pnl, totalReturn, currency, spark, t }: {
       )}
       <div className="dsh-invest-session-trading-position-quote">
         <span className="dsh-invest-session-trading-position-pct" data-dir={dir}>
-          {formatPct(totalReturn)}
+          {formatPct(equity24h)}
         </span>
         <span className="dsh-invest-session-trading-position-price">{moneyLabel(equity, '')}</span>
       </div>
@@ -162,12 +145,13 @@ function EquitySummaryRow({ equity, pnl, totalReturn, currency, spark, t }: {
   );
 }
 
-function EquityCard({ state, equity, pnl, totalReturn, totalReturns, currency, sessionLabel, t, locale, colorScheme }: {
+function EquityCard({ state, equity, pnl, totalReturn, equity24h, equity24hSeries, currency, sessionLabel, t, locale, colorScheme }: {
   readonly state: EquityState;
   readonly equity: number | undefined;
   readonly pnl: number | undefined;
   readonly totalReturn: number | undefined;
-  readonly totalReturns: readonly number[];
+  readonly equity24h: number | undefined;
+  readonly equity24hSeries: readonly (number | undefined)[];
   readonly currency: string;
   readonly sessionLabel: string;
   readonly t: Translate;
@@ -179,12 +163,12 @@ function EquityCard({ state, equity, pnl, totalReturn, totalReturns, currency, s
       display={{ name: t('trading.metric.equity'), code: currency }}
       venue={sessionLabel}
       price={moneyLabel(equity, '')}
-      pct={formatPct(totalReturn)}
-      direction={dirOf(totalReturn)}
+      pct={formatPct(equity24h)}
+      direction={dirOf(equity24h)}
       colorScheme={colorScheme}
       facts={[
-        { key: 'upnl', label: t('trading.upnl'), value: signedMoneyOf(pnl, currency) },
         { key: 'return', label: t('sessionPanel.trading.totalReturn'), value: formatPct(totalReturn) },
+        { key: 'upnl', label: t('trading.upnl'), value: signedMoneyOf(pnl, currency) },
       ]}
       testId="session-trading-equity-hover"
       priceTestId="session-trading-equity-hover-price"
@@ -198,7 +182,7 @@ function EquityCard({ state, equity, pnl, totalReturn, totalReturns, currency, s
           error: t('quoteHover.chart.error'),
         }}
         formatValue={(value) => (value === undefined ? '—' : formatMoney(value, ''))}
-        rightValues={totalReturns}
+        rightValues={equity24hSeries}
         rightFormat={(value) => formatPct(Math.abs(value) < 0.005 ? 0 : value)}
         status={state.status === 'loading' ? 'loading' : state.status === 'error' ? 'error' : state.points.length === 0 ? 'empty' : 'ready'}
       />
@@ -218,7 +202,6 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
     sessionId: props.sessionId ?? '',
     status: 'idle',
     points: [],
-    marks: [],
   });
   const requestRef = useRef(0);
   const load = useCallback((): void => {
@@ -226,14 +209,14 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
     requestRef.current += 1;
     const request = requestRef.current;
     if (sessionId === undefined) {
-      setState({ sessionId: '', status: 'idle', points: [], marks: [] });
+      setState({ sessionId: '', status: 'idle', points: [] });
       return;
     }
-    setState({ sessionId, status: 'loading', points: [], marks: [] });
+    setState({ sessionId, status: 'loading', points: [] });
     void readExecutorSessionEquity(sessionId, { limit: 240 }).then(
       (page) => {
         if (requestRef.current !== request) return;
-        setState({ sessionId, status: 'ready', points: readPoints(page.points), marks: page.marks });
+        setState({ sessionId, status: 'ready', points: readPoints(page.points) });
       },
       () => {
         if (requestRef.current !== request) return;
@@ -245,9 +228,10 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
     load();
   }, [load]);
   const values = state.points.map((point) => point.equity);
-  const totalReturns = totalReturnsOf(state.points, state.marks, props.positions, props.totalReturn);
+  const equity24hSeries = equity24hSeriesOf(state.points);
+  const equity24h = equity24hOf(state.points);
   const spark = values.length >= 2
-    ? sparkDataUri(values, (props.totalReturn ?? 0) >= 0, {
+    ? sparkDataUri(values, (equity24h ?? 0) >= 0, {
       width: SPARK_WIDTH,
       height: SPARK_HEIGHT,
       palette,
@@ -258,6 +242,7 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
       equity={props.equity}
       pnl={props.pnl}
       totalReturn={props.totalReturn}
+      equity24h={equity24h}
       currency={props.currency}
       spark={spark}
       t={props.t}
@@ -276,7 +261,8 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
           equity={props.equity}
           pnl={props.pnl}
           totalReturn={props.totalReturn}
-          totalReturns={totalReturns}
+          equity24h={equity24h}
+          equity24hSeries={equity24hSeries}
           currency={props.currency}
           sessionLabel={props.sessionLabel}
           t={props.t}

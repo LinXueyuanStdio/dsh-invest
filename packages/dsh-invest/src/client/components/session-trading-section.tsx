@@ -469,9 +469,9 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
     <QuoteHoverCard
       display={display}
       venue={position.instrument.venue}
-      price={formatMoney(amountOf(position.mark), '')}
-      pct={formatPct(returnPct)}
-      direction={dir}
+      price={quote === undefined ? formatMoney(amountOf(position.mark), '') : formatMoney(quote.price, '')}
+      pct={quote === undefined ? formatPct(returnPct) : formatPct(quote.pct)}
+      direction={quote === undefined ? dir : dirOf(quote.pct)}
       colorScheme={colorScheme}
       facts={quote === undefined
         ? [
@@ -533,19 +533,21 @@ function PositionRow({ t, position, quote, marks, family, currency, palette, col
   const name = quote?.name?.trim() || quote?.code?.trim() || position.instrument.ticker;
   const returnPct = returnPctOf(position);
   const dir = dirOf(returnPct);
-  const spark = marks !== undefined && marks.length >= 2
+  const spark = quoteSparkUri(quote, {
+    width: POSITION_SPARK_WIDTH,
+    height: POSITION_SPARK_HEIGHT,
+    palette,
+  }) ?? (marks !== undefined && marks.length >= 2
     ? sparkDataUri(marks.map((point) => point.mark), (returnPct ?? 0) >= 0, {
       width: POSITION_SPARK_WIDTH,
       height: POSITION_SPARK_HEIGHT,
       palette,
     })
-    : quoteSparkUri(quote, {
-      width: POSITION_SPARK_WIDTH,
-      height: POSITION_SPARK_HEIGHT,
-      palette,
-    });
+    : undefined);
   const pnl = amountOf(position.unrealizedPnl);
-  const detail = signedMoneyOf(pnl, currency);
+  const rightPct = quote?.pct ?? returnPct;
+  const rightDir = dirOf(rightPct);
+  const detail = `${formatPct(returnPct)} ${signedMoneyOf(pnl, currency)}`;
   const target: QuoteChartTarget = {
     venue: position.instrument.venue,
     ticker: position.instrument.ticker,
@@ -574,7 +576,7 @@ function PositionRow({ t, position, quote, marks, family, currency, palette, col
         />
       )}
       <div className="dsh-invest-session-trading-position-quote">
-        <span className="dsh-invest-session-trading-position-pct" data-dir={dir}>{formatPct(returnPct)}</span>
+        <span className="dsh-invest-session-trading-position-pct" data-dir={rightDir}>{formatPct(rightPct)}</span>
         <span className="dsh-invest-session-trading-position-price">{positionPriceOf(position, quote)}</span>
       </div>
     </div>
@@ -829,7 +831,6 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
                 totalReturn={totalReturnPctOf(selectedView.view.positions)}
                 currency={selectedView.view.portfolio.currency}
                 sessionLabel={showingLive ? t('trading.mode.live') : selectedBound === undefined ? '' : sessionLabelOf(t, selectedBound)}
-                positions={selectedView.view.positions}
                 t={t}
                 locale={kit.locale}
               />

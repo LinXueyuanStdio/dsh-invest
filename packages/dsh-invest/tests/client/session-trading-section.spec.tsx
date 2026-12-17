@@ -188,6 +188,7 @@ describe('SessionTradingSection', () => {
     const position = mounted.query('[data-testid="session-trading-position"]');
     expect(position?.textContent).toContain('Bitcoin');
     expect(position?.textContent).toContain('+12.50%');
+    expect(position?.textContent).toContain('+2.27%');
     expect(position?.textContent).toContain('45,000.00');
     expect(position?.querySelector('[data-testid="session-trading-position-spark"]')).not.toBeNull();
     mounted.unmount();
@@ -225,6 +226,38 @@ describe('SessionTradingSection', () => {
     expect(mounted.text()).toContain('+3.57');
     expect(mounted.query('[data-testid="position-return-chart"]')).not.toBeNull();
     expect(mounted.query('[data-testid="quote-hover-chart"]')).not.toBeNull();
+    mounted.unmount();
+  });
+
+  test('权益行右上角显示账户权益的 24 小时涨幅', async () => {
+    const now = 1_800_000_000_000;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/equity')) {
+        return new Response(JSON.stringify({
+          points: [
+            { at: now - 86_400_000, equity: 100 },
+            { at: now, equity: 110 },
+          ],
+          hasOlder: false,
+          marks: [],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-equity-24h"
+        localeSource={createLocaleSource()}
+        listSessions={async () => []}
+        readSessionView={reader(viewOf(), viewOf({ equity: '1234.5' }))}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    const summary = mounted.query('[data-testid="session-trading-metrics"]');
+    expect(summary?.textContent).toContain('+10.00%');
+    expect(summary?.textContent).toContain('1,234.50');
     mounted.unmount();
   });
 

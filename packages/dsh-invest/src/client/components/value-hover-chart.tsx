@@ -31,7 +31,7 @@ export interface ValueHoverChartProps {
   /** 右轴 1% 对应的左轴步长；缺省为第一个点的绝对值。 */
   readonly rightBase?: number;
   /** 与 points 同长的右轴独立序列（例如权益的总收益率）；有值时右轴不再由左值推导。 */
-  readonly rightValues?: readonly number[];
+  readonly rightValues?: readonly (number | undefined)[];
   readonly rightFormat?: (value: number) => string;
   /** 平坦序列的最小纵向留白，避免把小额成本放大成夸张的右轴涨跌。 */
   readonly minPad?: number;
@@ -76,6 +76,7 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
   const rightSeries = props.rightValues !== undefined && props.rightValues.length === props.points.length
     ? props.rightValues
     : undefined;
+  const rightDefined = rightSeries === undefined ? [] : rightSeries.filter((value): value is number => value !== undefined);
   const values = [...props.points.map((point) => point.value), reference];
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -105,17 +106,27 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
   const tickValues = [...new Set([high, (high + low) / 2, low, reference])];
   const labels = tickValues.map((value) => ({ value, label: props.formatValue(value) }));
   const formatRight = props.rightFormat ?? ((value: number): string => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`);
-  const rightMinValue = rightSeries === undefined ? 0 : Math.min(0, ...rightSeries);
-  const rightMaxValue = rightSeries === undefined ? 0 : Math.max(0, ...rightSeries);
+  const rightMinValue = rightDefined.length === 0 ? 0 : Math.min(0, ...rightDefined);
+  const rightMaxValue = rightDefined.length === 0 ? 0 : Math.max(0, ...rightDefined);
   const rightPad = Math.max((rightMaxValue - rightMinValue) * 0.06, 0.0001);
   const rightLow = rightMinValue - rightPad;
   const rightHigh = rightMaxValue + rightPad;
   const rightSpan = rightHigh - rightLow;
   const rightYOf = (value: number): number => TOP + (1 - (value - rightLow) / rightSpan) * priceHeight;
   const rightTicks = rightSeries === undefined ? [] : [...new Set([rightHigh, 0, rightLow])];
-  const rightLine = rightSeries === undefined ? '' : rightSeries
-    .map((value, index) => `${index === 0 ? 'M' : 'L'} ${xOf(props.points[index]!.at).toFixed(2)} ${rightYOf(value).toFixed(2)}`)
-    .join(' ');
+  let rightLine = '';
+  let rightPen = false;
+  if (rightSeries !== undefined) {
+    rightSeries.forEach((value, index) => {
+      if (value === undefined) {
+        rightPen = false;
+        return;
+      }
+      const command = rightPen ? 'L' : 'M';
+      rightLine += `${command} ${xOf(props.points[index]!.at).toFixed(2)} ${rightYOf(value).toFixed(2)} `;
+      rightPen = true;
+    });
+  }
   const leftLabelWidth = Math.max(0, ...labels.map((tick) => estimateWidth(tick.label)));
   const currentLabel = props.formatValue(current);
   const currentPillWidth = Math.max(30, estimateWidth(currentLabel) + 10);
