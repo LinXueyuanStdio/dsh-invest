@@ -20,7 +20,7 @@ import {
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { ChevronDown, ChevronUp, ListChecks } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { HoverCard, HoverCardGroup } from '@deepseek-ai/dsh-client-ui-primitives';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import {
@@ -206,9 +206,22 @@ export function WatchPanelCount(props: WatchPanelCountProps): ReactElement | nul
   const subscribe = useCallback((listener: () => void) => subscribePanelCount(listener), []);
   const getSnapshot = useCallback(() => panelCountOf(sessionId), [sessionId]);
   const count = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const section = ref.current?.closest<HTMLElement>('[data-session-panel-section]');
+    if (section === null || section === undefined) return;
+    const mark = (): void => { section.classList.add('dsh-invest-watchlist-section-counted'); };
+    mark();
+    const observer = new MutationObserver(() => { if (!section.classList.contains('dsh-invest-watchlist-section-counted')) mark(); });
+    observer.observe(section, { attributes: true, attributeFilter: ['class'] });
+    return () => {
+      observer.disconnect();
+      section.classList.remove('dsh-invest-watchlist-section-counted');
+    };
+  }, [count]);
   if (count === undefined) return null;
   return (
-    <span className="dsh-invest-watchlist-panel-count" data-testid="watchlist-panel-count">
+    <span ref={ref} className="dsh-invest-watchlist-panel-count" data-testid="watchlist-panel-count">
       <span aria-hidden="true" data-testid="watchlist-panel-count-value">{count}</span>
       <span className="dsh-invest-watchlist-panel-sr">{t('panel.watch.count', { count })}</span>
     </span>
@@ -495,11 +508,9 @@ function WatchPanelFooter({
         </div>
       ) : null}
       <div data-testid="watchlist-panel-open" data-session-panel-row="">
-        <button type="button" data-row-part="body" aria-label={t('panel.watch.open')} onClick={onOpen}>
-          <span data-row-part="icon" aria-hidden="true">
-            <ListChecks size={16} strokeWidth={1.8} />
-          </span>
-          <span data-row-part="content">{t('panel.watch.open')}</span>
+        <button type="button" className="dsh-invest-watchlist-panel-open" aria-label={t('panel.watch.open')} onClick={onOpen}>
+          <span>{t('panel.watch.open')}</span>
+          <ChevronRight size={12} strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
     </div>

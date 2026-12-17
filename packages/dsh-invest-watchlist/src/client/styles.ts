@@ -3845,12 +3845,48 @@ const CSS = `
   margin-left: auto;
 }
 
+.dsh-invest-watchlist-panel-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-panel-open:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-watchlist-panel-open:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
+
+.dsh-invest-watchlist-section-counted > div > :has(> [data-slot] > .dsh-invest-watchlist-panel-count) {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  order: 0;
+  overflow: visible;
+}
+
+.dsh-invest-watchlist-section-counted > div > span:has(+ div [data-slot] .dsh-invest-watchlist-panel-count) {
+  order: 1;
+}
+
 .dsh-invest-watchlist-panel-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  margin-right: auto;
   min-width: 16px;
   height: 16px;
   padding: 0 5px;
