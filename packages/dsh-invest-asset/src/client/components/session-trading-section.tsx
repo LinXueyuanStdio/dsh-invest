@@ -425,7 +425,7 @@ function quoteHoverLabels(t: Translate): QuoteHoverChartLabels {
   };
 }
 
-export function PositionHoverContent({ t, position, quote, marks, name, target, currency, colorScheme, locale }: {
+export function PositionHoverContent({ t, position, quote, marks, name, target, colorScheme, locale }: {
   readonly t: Translate;
   readonly position: PositionView;
   readonly quote: WatchlistQuote | undefined;
