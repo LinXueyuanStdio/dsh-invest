@@ -335,10 +335,13 @@ export function QuoteHoverPlot(props: QuoteHoverPlotProps): ReactElement {
   }
   const priceTicks = [...tickMap.values()].sort((left, right) => left.value - right.value);
   const leftLabelWidth = Math.max(0, ...priceTicks.map((tick) => estimateWidth(tick.label, AXIS_FONT_SIZE)));
-  const rightLabelWidth = Math.max(0, ...priceTicks.map((tick) => estimateWidth(tick.pct ?? '', AXIS_FONT_SIZE)));
   const currentPillWidth = Math.max(30, estimateWidth(currentLabel, PILL_FONT_SIZE) + 10);
+  /*
+   * 最新行情总在最右边。当前价标签压在右侧就会盖住最近几根，贴着左轴放，
+   * 让近期走势整段留在视线里。
+   */
   const currentPillX = clamp(
-    Math.max(leftLabelWidth + 12, width - rightLabelWidth - 18 - currentPillWidth),
+    leftLabelWidth + 12,
     0,
     Math.max(0, width - currentPillWidth),
   );

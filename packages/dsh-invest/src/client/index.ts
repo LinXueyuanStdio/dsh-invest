@@ -1369,6 +1369,8 @@ export { observePanelVisibility, type PanelVisibility } from './panel-visibility
  * 会话面板 hover 的轻量 K 线：自选插件只负责卡片与位置，图与数据由核心这里给。
  * 预取在鼠标停留时先拉历史与 Vela；卡片挂载时复用同一条 promise。
  */
+export { QuoteHoverCard } from './components/quote-hover-card.tsx';
+export type { QuoteHoverCardFact, QuoteHoverCardProps } from './components/quote-hover-card.tsx';
 export { QuoteHoverChart } from './components/quote-hover-chart.tsx';
 export type {
   QuoteHoverChartLabels,

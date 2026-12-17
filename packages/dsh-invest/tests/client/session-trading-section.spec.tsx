@@ -10,7 +10,8 @@ import { instrumentRefKey } from '../../src/shared/invest/identity.ts';
 import type { InvestQuotesApi } from '../../src/client/quotes-api.ts';
 import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
-import { SessionTradingSection } from '../../src/client/components/session-trading-section.tsx';
+import { PositionHoverContent, SessionTradingSection } from '../../src/client/components/session-trading-section.tsx';
+import { translatorFor } from '../../src/client/i18n.ts';
 import type { SessionsSelectorLike } from '../../src/client/types.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -179,13 +180,49 @@ describe('SessionTradingSection', () => {
     expect(mounted.query('[data-testid="session-trading-live-tag"]')?.textContent).toBe('Read-only · Running');
     expect(mounted.query('[data-testid="session-trading-live"] [data-row-part="detail"]')).toBeNull();
     expect(mounted.query('[data-testid="session-trading-row"]')).toBeNull();
-    expect(mounted.queryAll('[data-testid="session-trading-metric"]')).toHaveLength(3);
+    const summary = mounted.query('[data-testid="session-trading-metrics"]');
+    expect(summary?.textContent).toContain('Equity');
+    expect(summary?.textContent).toContain('+12.50%');
+    expect(summary?.textContent).toContain('uPnL');
     expect(mounted.query('[data-testid="session-trading-picker"]')?.textContent).toContain('Live');
     const position = mounted.query('[data-testid="session-trading-position"]');
     expect(position?.textContent).toContain('Bitcoin');
     expect(position?.textContent).toContain('+12.50%');
     expect(position?.textContent).toContain('45,000.00');
     expect(position?.querySelector('[data-testid="session-trading-position-spark"]')).not.toBeNull();
+    mounted.unmount();
+  });
+
+  test('持仓详情在行情缺席时展示会话的标记轨迹与未实现盈亏', () => {
+    const instrument = { venue: 'binance', ticker: 'ANT/USDT:USDT', market: 'linear-usdt' };
+    const position = positionOf('ANT/USDT:USDT', {
+      instrument,
+      qty: '0.35',
+      avg: '115.41',
+      mark: '125.61',
+      unrealizedPnl: '3.57',
+      notional: '43.96',
+    });
+    const mounted = mount(
+      <PositionHoverContent
+        t={translatorFor('en')}
+        position={position}
+        quote={undefined}
+        marks={[{ at: 1_000, mark: 120 }, { at: 2_000, mark: 125.61 }]}
+        name="ANT/USDT:USDT"
+        target={{ venue: 'binance', ticker: 'ANT/USDT:USDT', market: 'linear-usdt' }}
+        currency="USDT"
+        colorScheme="cn"
+        locale="en"
+      />,
+    );
+    expect(mounted.text()).toContain('ANT/USDT:USDT');
+    expect(mounted.text()).toContain('125.61');
+    expect(mounted.text()).toContain('+8.84%');
+    expect(mounted.text()).toContain('uPnL');
+    expect(mounted.text()).toContain('+3.57 USDT');
+    expect(mounted.text()).toContain('Return');
+    expect(mounted.query('[data-testid="value-hover-chart"]')).not.toBeNull();
     mounted.unmount();
   });
 
@@ -321,13 +358,11 @@ describe('SessionTradingSection', () => {
     );
     await flush(async () => { await Promise.resolve(); });
     await flush(async () => { await Promise.resolve(); });
-    const metrics = mounted.queryAll('[data-testid="session-trading-metric"]');
-    expect(metrics).toHaveLength(3);
-    const metric = (name: string): Element | null => mounted.query(`[data-metric="${name}"]`);
-    expect(metric('equity')?.textContent).toBe('Equity1,234.50 USDT');
-    expect(metric('upnl')?.textContent).toBe('uPnL+10.00 USDT');
-    expect(metric('return')?.textContent).toBe('Total return+12.50%');
-    expect(metric('upnl')?.querySelector('dd')?.getAttribute('data-tone')).toBe('up');
+    const summary = mounted.query('[data-testid="session-trading-metrics"]');
+    expect(summary?.textContent).toContain('Equity');
+    expect(summary?.textContent).toContain('1,234.50 USDT');
+    expect(summary?.textContent).toContain('+12.50%');
+    expect(summary?.textContent).toContain('uPnL +10.00 USDT');
     expect(mounted.queryAll('[data-testid="session-trading-position"]')).toHaveLength(2);
     expect(mounted.text()).toContain('Positions2');
     mounted.unmount();
@@ -382,7 +417,7 @@ describe('SessionTradingSection', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(async () => { await Promise.resolve(); });
     expect(attempts).toBe(2);
-    expect(mounted.query('[data-testid="session-trading-metric"]')).not.toBeNull();
+    expect(mounted.query('[data-testid="session-trading-metrics"]')).not.toBeNull();
     mounted.unmount();
   });
 
@@ -424,7 +459,7 @@ describe('SessionTradingSection', () => {
     );
     await flush(async () => { await Promise.resolve(); });
     await flush(async () => { await Promise.resolve(); });
-    expect(mounted.queryAll('[data-testid="session-trading-metric"]')).toHaveLength(3);
+    expect(mounted.query('[data-testid="session-trading-metrics"]')).not.toBeNull();
     expect(mounted.text()).not.toContain('Could not load trading data');
     mounted.unmount();
   });

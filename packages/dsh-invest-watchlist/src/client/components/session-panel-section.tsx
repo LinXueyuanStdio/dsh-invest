@@ -25,6 +25,7 @@ import { HoverCard, HoverCardGroup } from '@deepseek-ai/dsh-client-ui-primitives
 import { instrumentRefKey } from 'dsh-invest/identity';
 import {
   preloadQuoteHoverChart,
+  QuoteHoverCard,
   QuoteHoverChart,
   type QuoteChartTarget,
 } from 'dsh-invest/client';
@@ -285,33 +286,18 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
     { key: 'open', label: t('panel.watch.openPrice'), value: formatPrice(quote?.open, locale) },
   ] as const;
   return (
-    <div
-      className={`dsh-invest-watchlist-hover${colorScheme === 'intl' ? ' is-intl' : ''}`}
-      data-testid="watchlist-panel-hover"
+    <QuoteHoverCard
+      display={display}
+      venue={venue}
+      price={formatPrice(quote?.price, locale)}
+      pct={formatSigned(quote?.pct, locale, '%')}
+      direction={dir}
+      colorScheme={colorScheme}
+      facts={facts}
+      testId="watchlist-panel-hover"
+      priceTestId="watchlist-panel-hover-price"
     >
-      <div className="dsh-invest-watchlist-hover-head">
-        <div className="dsh-invest-watchlist-hover-title">
-          <strong className="dsh-invest-watchlist-hover-name" title={display.name}>{display.name}</strong>
-          <span className="dsh-invest-watchlist-hover-meta">
-            <span className="dsh-invest-watchlist-hover-code">{display.code}</span>
-            <span className="dsh-invest-watchlist-hover-venue">{venue.toUpperCase()}</span>
-          </span>
-        </div>
-        <div className="dsh-invest-watchlist-hover-price" data-dir={dir}>
-          <strong data-testid="watchlist-panel-hover-price">{formatPrice(quote?.price, locale)}</strong>
-          <span>{formatSigned(quote?.pct, locale, '%')}</span>
-        </div>
-      </div>
-      <div className="dsh-invest-watchlist-hover-facts">
-        {facts.map((fact) => (
-          <span key={fact.key} className="dsh-invest-watchlist-hover-fact" data-fact={fact.key}>
-            <span className="dsh-invest-watchlist-hover-fact-label">{fact.label}</span>
-            <span className="dsh-invest-watchlist-hover-fact-value">{fact.value}</span>
-          </span>
-        ))}
-      </div>
-      <div className="dsh-invest-watchlist-hover-chart">
-        <QuoteHoverChart
+      <QuoteHoverChart
           target={target}
           locale={chartLocale}
           colorScheme={colorScheme}
@@ -337,8 +323,7 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
             window: t('panel.watch.chart.window'),
           }}
         />
-      </div>
-    </div>
+    </QuoteHoverCard>
   );
 }
 
