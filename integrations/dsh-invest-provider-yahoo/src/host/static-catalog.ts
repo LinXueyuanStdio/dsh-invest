@@ -56,22 +56,55 @@ const SEEDS: Readonly<Record<YahooMarket, readonly StaticSymbol[]>> = {
   ],
 };
 
-/**
- * 造某个市场的静态目录切面。
- * @param market - 这个 venue 的市场。
- * @returns `CatalogFacet`；`list` 只投影种子，不发请求。
- */
-export function yahooCatalogFacet(market: YahooMarket): CatalogFacet {
-  const rows: readonly SymbolRow[] = SEEDS[market].map(({ ticker, description, type }) => ({
+const INDEX_SEED: readonly StaticSymbol[] = [
+  { ticker: '^GSPC', description: '标普500', type: 'index' },
+  { ticker: '^DJI', description: '道琼斯', type: 'index' },
+  { ticker: '^IXIC', description: '纳斯达克综合', type: 'index' },
+  { ticker: '^RUT', description: '罗素2000', type: 'index' },
+  { ticker: '^VIX', description: '波动率指数', type: 'index' },
+];
+
+const WORLD_INDEX_SEED: readonly StaticSymbol[] = [
+  { ticker: 'N225.JP', description: '日经225', type: 'index' },
+  { ticker: 'HSI.HK', description: '恒生指数', type: 'index' },
+  { ticker: 'HSCEI.HK', description: '国企指数', type: 'index' },
+  { ticker: 'FTSE.UK', description: '英国富时100', type: 'index' },
+  { ticker: 'GDAXI.DE', description: '德国DAX', type: 'index' },
+  { ticker: 'FCHI.FR', description: '法国CAC40', type: 'index' },
+  { ticker: 'GSPC.US', description: '标普500', type: 'index' },
+  { ticker: 'DJI.US', description: '道琼斯', type: 'index' },
+  { ticker: 'IXIC.US', description: '纳斯达克综合', type: 'index' },
+];
+
+function staticCatalog(seed: readonly StaticSymbol[]): CatalogFacet {
+  const rows: readonly SymbolRow[] = seed.map(({ ticker, description, type }) => ({
     ticker,
     description,
     type,
   }));
-
   return {
     caps: { names: true, static: true },
     async list(_market, _port): Promise<readonly SymbolRow[]> {
       return rows;
     },
   };
+}
+
+/**
+ * 造某个市场的静态目录切面。
+ * @param market - 这个 venue 的市场。
+ * @returns `CatalogFacet`；`list` 只投影种子，不发请求。
+ */
+export function yahooCatalogFacet(market: YahooMarket): CatalogFacet {
+  return staticCatalog(SEEDS[market]);
+}
+
+/** 美股指数静态目录。 */
+export function yahooIndexCatalogFacet(): CatalogFacet {
+  return staticCatalog(INDEX_SEED);
+}
+
+/** 全球指数静态目录。 */
+export function yahooWorldIndexCatalogFacet(): CatalogFacet {
+  return staticCatalog(WORLD_INDEX_SEED);
 }

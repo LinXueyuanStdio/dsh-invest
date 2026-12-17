@@ -129,3 +129,24 @@ export function yahooIndexSymbolOf(raw: string): string | undefined {
 export function yahooIndexAccepts(ticker: string): boolean {
   return yahooIndexSymbolOf(ticker) !== undefined;
 }
+
+/** 全球指数后缀 → 当地时间。 */
+export type YahooWorldIndexSuffix = 'JP' | 'HK' | 'UK' | 'DE' | 'FR' | 'US';
+
+/**
+ * 全球指数符号：内部写法带地区后缀（`N225.JP` / `HSI.HK`），Yahoo 用 `^` 前缀。
+ * 地区后缀同时决定时钟，不能省略。
+ * @param raw - 带地区后缀的指数代码。
+ * @returns Yahoo 符号；没有合法后缀时 undefined。
+ */
+export function yahooWorldIndexSymbolOf(raw: string): string | undefined {
+  const match = /^(?:YAHOO:)?([A-Z][A-Z0-9]*)\.(JP|HK|UK|DE|FR|US)$/iu.exec(raw.trim());
+  if (match === null) return undefined;
+  const code = match[1]!.toUpperCase();
+  return `^${code === 'HSCEI' ? 'HSCE' : code}`;
+}
+
+/** 全球指数 venue 的符号谓词。 */
+export function yahooWorldIndexAccepts(ticker: string): boolean {
+  return yahooWorldIndexSymbolOf(ticker) !== undefined;
+}

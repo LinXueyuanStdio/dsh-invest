@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { yahooAccepts, yahooSymbolOf } from '../src/host/symbol.ts';
+import {
+  yahooAccepts,
+  yahooSymbolOf,
+  yahooWorldIndexAccepts,
+  yahooWorldIndexSymbolOf,
+} from '../src/host/symbol.ts';
 
 describe('yahooSymbolOf', () => {
   it('美股：剥前缀与 .US 后缀', () => {
@@ -70,5 +75,21 @@ describe('yahooAccepts', () => {
     expect(yahooAccepts('in')('INFY.IN')).toBe(true);
     expect(yahooAccepts('kr')('005930.KS')).toBe(true);
     expect(yahooAccepts('tw')('2330.TW')).toBe(true);
+  });
+});
+
+describe('yahooWorldIndexSymbolOf', () => {
+  it('带地区后缀的全球指数映射到 Yahoo 符号', () => {
+    expect(yahooWorldIndexSymbolOf('N225.JP')).toBe('^N225');
+    expect(yahooWorldIndexSymbolOf('HSI.HK')).toBe('^HSI');
+    expect(yahooWorldIndexSymbolOf('HSCEI.HK')).toBe('^HSCE');
+    expect(yahooWorldIndexSymbolOf('GSPC.US')).toBe('^GSPC');
+  });
+
+  it('没有时钟后缀不认', () => {
+    expect(yahooWorldIndexSymbolOf('N225')).toBeUndefined();
+    expect(yahooWorldIndexSymbolOf('^N225')).toBeUndefined();
+    expect(yahooWorldIndexAccepts('N225.JP')).toBe(true);
+    expect(yahooWorldIndexAccepts('N225')).toBe(false);
   });
 });

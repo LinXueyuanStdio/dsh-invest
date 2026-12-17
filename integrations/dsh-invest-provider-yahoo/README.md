@@ -12,6 +12,7 @@ Yahoo Finance 的分钟与日线 K 线，免 Key；另带一份静态全量目�
 | `yahoo.tw` | 台股 | `2330.TW` / `6488.TWO` | Asia/Taipei |
 | `yahoo.in` | 印度股 | `INFY.IN` / `INFY.NS` / `500325.BO` | Asia/Kolkata |
 | `yahoo.index` | 美股指数 | `^GSPC` / `^DJI` / `^IXIC` | America/New_York |
+| `yahoo.index.world` | 全球指数 | `N225.JP` / `HSI.HK` / `FTSE.UK` / `GDAXI.DE` / `FCHI.FR` | 后缀分派（JP / HK / UK / DE / FR / US） |
 
 周期：`1m / 5m / 15m / 30m / 1h / 1d`。不复权。
 
@@ -22,9 +23,13 @@ Yahoo Finance 的分钟与日线 K 线，免 Key；另带一份静态全量目�
 
 上游没有可用的目录端点，选择器里的候选来自写死的名单：美股/港股/A 股来自
 `src/host/seed.generated.ts`（7061 / 2824 / 5224 行），日股/韩股/台股/印度股各先给
-5 只蓝筹。目录只影响
+5 只蓝筹；美股指数与全球指数也各有一份静态种子（`^GSPC`；`N225.JP` / `HSI.HK` 等）。
+目录只影响
 「能搜到哪些标的」，不影响行情：手写 `VENUE:TICKER` 仍可访问名单之外的标的。名单
 更新时重新生成该文件。
+
+全球指数 ticker 必须带地区后缀，后缀同时决定交易时段；Yahoo 符号里的 `^` 由本包
+补上（`HSCEI.HK` 映射到 Yahoo 的 `^HSCE`）。
 
 ## 限制
 

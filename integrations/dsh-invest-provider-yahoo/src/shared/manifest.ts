@@ -14,9 +14,19 @@ import {
   SOURCE_DESCRIPTION,
   type YahooMarket,
 } from './descriptor.ts';
-import { yahooCatalogFacet } from '../host/static-catalog.ts';
+import {
+  yahooCatalogFacet,
+  yahooIndexCatalogFacet,
+  yahooWorldIndexCatalogFacet,
+} from '../host/static-catalog.ts';
 import { yahooHistoryFacet } from '../host/venue.ts';
-import { yahooAccepts, yahooIndexAccepts, yahooIndexSymbolOf } from '../host/symbol.ts';
+import {
+  yahooAccepts,
+  yahooIndexAccepts,
+  yahooIndexSymbolOf,
+  yahooWorldIndexAccepts,
+  yahooWorldIndexSymbolOf,
+} from '../host/symbol.ts';
 
 interface VenueSpec {
   readonly id: string;
@@ -81,6 +91,20 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
 };
 
+/** 全球指数按地区后缀分派时钟；US 复用美股假期。 */
+const WORLD_INDEX_CLOCKS = {
+  '.JP': { timezone: VENUES.jp.timezone, sessions: [...VENUES.jp.sessions] },
+  '.HK': { timezone: VENUES.hk.timezone, sessions: [...VENUES.hk.sessions] },
+  '.UK': { timezone: 'Europe/London', sessions: [{ open: '08:00', close: '16:30' }] },
+  '.DE': { timezone: 'Europe/Berlin', sessions: [{ open: '09:00', close: '17:30' }] },
+  '.FR': { timezone: 'Europe/Paris', sessions: [{ open: '09:00', close: '17:30' }] },
+  '.US': {
+    timezone: VENUES.us.timezone,
+    sessions: [...VENUES.us.sessions],
+    holidays: [...US_MARKET_HOLIDAYS],
+  },
+};
+
 /**
  * 股票 venue 的 manifest。
  * @returns 七个股票市场各一份，最后追加美股指数。
@@ -114,7 +138,7 @@ export function yahooManifests(): VenueManifest[] {
   const index: VenueManifest = {
     id: 'yahoo.index',
     display: { zh: 'Yahoo 美股指数', en: 'Yahoo US indices' },
-    description: { zh: '美股指数日线（Yahoo 图表接口，免 Key）', en: 'US index daily candles from the Yahoo chart endpoint' },
+    description: { zh: '美股指数分钟与日线（Yahoo 图表接口，免 Key）', en: 'US index intraday and daily candles from the Yahoo chart endpoint' },
     assetClass: 'index',
     marketType: 'stock',
     order: 36,
@@ -129,11 +153,36 @@ export function yahooManifests(): VenueManifest[] {
       },
     }],
     facets: {
+      catalog: yahooIndexCatalogFacet(),
       history: yahooHistoryFacet('us', {
         symbolOf: yahooIndexSymbolOf,
         planes: { stock: 'index:us' },
       }),
     },
   };
-  return [...stocks, index];
+  const indexWorld: VenueManifest = {
+    id: 'yahoo.index.world',
+    display: { zh: 'Yahoo 全球指数', en: 'Yahoo world indices' },
+    description: {
+      zh: '全球主要指数的分钟与日线（Yahoo 图表接口，免 Key）',
+      en: 'Global index intraday and daily candles from the Yahoo chart endpoint',
+    },
+    assetClass: 'index',
+    marketType: 'stock',
+    order: 37,
+    markets: [{
+      family: 'stock',
+      display: { zh: '全球指数', en: 'World indices' },
+      symbols: { matches: (ticker: string) => yahooWorldIndexAccepts(ticker) },
+      clocks: WORLD_INDEX_CLOCKS,
+    }],
+    facets: {
+      catalog: yahooWorldIndexCatalogFacet(),
+      history: yahooHistoryFacet('us', {
+        symbolOf: yahooWorldIndexSymbolOf,
+        planes: { stock: 'index:world' },
+      }),
+    },
+  };
+  return [...stocks, index, indexWorld];
 }

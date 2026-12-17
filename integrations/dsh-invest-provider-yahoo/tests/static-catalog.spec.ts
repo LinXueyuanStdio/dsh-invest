@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EgressPort } from 'dsh-invest';
 import type { YahooMarket } from '../src/shared/descriptor.ts';
 import { yahooManifests } from '../src/shared/manifest.ts';
-import { yahooAccepts } from '../src/host/symbol.ts';
+import { yahooAccepts, yahooWorldIndexAccepts } from '../src/host/symbol.ts';
 
 /** 任何 fetchJson 调用都视为 bug：目录必须是纯静态的。 */
 const PORT: EgressPort = {
@@ -76,5 +76,13 @@ describe('静态 catalog', () => {
     const tickers = new Set(rows.map((row) => row.ticker));
     expect(tickers.has('BRK-B')).toBe(true);
     expect(tickers.has('BRK.B')).toBe(false);
+  });
+
+  it('指数目录包含美股与全球指数种子', async () => {
+    const usRows = await manifests.get('yahoo.index')!.facets.catalog!.list('stock', PORT);
+    expect(usRows.map((row) => row.ticker)).toContain('^GSPC');
+    const worldRows = await manifests.get('yahoo.index.world')!.facets.catalog!.list('stock', PORT);
+    expect(worldRows.map((row) => row.ticker)).toEqual(expect.arrayContaining(['N225.JP', 'HSI.HK', 'GSPC.US']));
+    expect(worldRows.every((row) => yahooWorldIndexAccepts(row.ticker))).toBe(true);
   });
 });

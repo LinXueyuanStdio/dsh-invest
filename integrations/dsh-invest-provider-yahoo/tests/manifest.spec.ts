@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { EgressPort, HistoryQuery } from 'dsh-invest';
 import { yahooManifests } from '../src/shared/manifest.ts';
 import { yahooHistoryFacet } from '../src/host/venue.ts';
-import { yahooIndexAccepts, yahooIndexSymbolOf } from '../src/host/symbol.ts';
+import {
+  yahooIndexAccepts,
+  yahooIndexSymbolOf,
+  yahooWorldIndexAccepts,
+  yahooWorldIndexSymbolOf,
+} from '../src/host/symbol.ts';
 
 const NOW = Date.UTC(2026, 10, 25, 12);
 
@@ -26,10 +31,12 @@ describe('yahooManifests', () => {
   const manifests = yahooManifests();
 
   const INDEX = 7;
+  const WORLD_INDEX = 8;
 
-  it('八个 venue 的 id 与顺序', () => {
+  it('九个 venue 的 id 与顺序', () => {
     expect(manifests.map((one) => one.id)).toEqual([
-      'yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.jp', 'yahoo.kr', 'yahoo.tw', 'yahoo.in', 'yahoo.index',
+      'yahoo.us', 'yahoo.hk', 'yahoo.cn', 'yahoo.jp', 'yahoo.kr', 'yahoo.tw', 'yahoo.in',
+      'yahoo.index', 'yahoo.index.world',
     ]);
   });
 
@@ -43,6 +50,7 @@ describe('yahooManifests', () => {
       });
     }
     expect(manifests[INDEX]!.facets.history!.caps.planes).toEqual({ stock: 'index:us' });
+    expect(manifests[WORLD_INDEX]!.facets.history!.caps.planes).toEqual({ stock: 'index:world' });
   });
 
   it('指数 venue 认 ^GSPC / GSPC', () => {
@@ -51,6 +59,14 @@ describe('yahooManifests', () => {
     expect(yahooIndexAccepts('^DJI')).toBe(true);
     expect(manifests[INDEX]!.markets[0]!.symbols).toMatchObject({ matches: expect.any(Function) });
     expect(manifests[INDEX]!.facets.history!.caps.planes).toEqual({ stock: 'index:us' });
+  });
+
+  it('全球指数 venue 认带地区后缀的代码并带时钟', () => {
+    expect(yahooWorldIndexSymbolOf('N225.JP')).toBe('^N225');
+    expect(yahooWorldIndexAccepts('N225.JP')).toBe(true);
+    expect(yahooWorldIndexAccepts('N225')).toBe(false);
+    expect(manifests[WORLD_INDEX]!.markets[0]!.clocks?.['.JP']?.timezone).toBe('Asia/Tokyo');
+    expect(manifests[WORLD_INDEX]!.markets[0]!.clocks?.['.US']?.timezone).toBe('America/New_York');
   });
 
   it('history 真的接上了上游（不是空桩）', async () => {
@@ -72,7 +88,7 @@ describe('yahooManifests', () => {
     expect(yahooManifests().map((one) => one.display.zh))
       .toEqual([
         'Yahoo 美股', 'Yahoo 港股', 'Yahoo A 股', 'Yahoo 日股',
-        'Yahoo 韩股', 'Yahoo 台股', 'Yahoo 印度股', 'Yahoo 美股指数',
+        'Yahoo 韩股', 'Yahoo 台股', 'Yahoo 印度股', 'Yahoo 美股指数', 'Yahoo 全球指数',
       ]);
   });
 
