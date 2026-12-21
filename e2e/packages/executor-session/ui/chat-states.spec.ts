@@ -7,6 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 
 interface ManifestRow {
@@ -44,7 +45,7 @@ test.describe('US-UI executor session chat 状态图册', () => {
     mkdirSync(outDir, { recursive: true });
     await page.setViewportSize({ width: 780, height: 900 });
     for (const row of manifest) {
-      await page.goto('file://' + join(outDir, 'html', `${row.id}.html`), { waitUntil: 'load' });
+      await page.goto(pathToFileURL(join(outDir, 'html', `${row.id}.html`)).href, { waitUntil: 'load' });
       await expect(page.locator('[data-chat-session-intro]'), row.id).toBeVisible();
       await expect(page.locator('[data-chat-day]'), row.id).toBeVisible();
       if (row.expectKind !== null) {

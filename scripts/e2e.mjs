@@ -18,10 +18,11 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { copyFile, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDshBin } from '../packages/dsh-invest/scripts/dsh-bin.mjs';
 import { attachMarketCache } from './e2e-market-cache.mjs';
@@ -57,7 +58,11 @@ async function loadLocalEnv() {
     const key = assignment[1];
     // e2e 自己的控制变量留给命令行；进程必需变量也不让 .env 误覆盖。
     if (key.startsWith('DSH_E2E_')) continue;
-    if (['PATH', 'HOME', 'SHELL', 'USER', 'LOGNAME', 'NODE_OPTIONS', 'LD_PRELOAD'].includes(key)) continue;
+    if ([
+      'PATH', 'HOME', 'SHELL', 'USER', 'LOGNAME', 'NODE_OPTIONS', 'LD_PRELOAD',
+      // Windows 上 DSH 用 USERPROFILE 找 home，SystemRoot/COMSPEC 是系统必需项。
+      'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'COMSPEC', 'PATHEXT',
+    ].includes(key)) continue;
     let value = assignment[2].trim();
     if ((value.startsWith('"') && value.endsWith('"'))
       || (value.startsWith("'") && value.endsWith("'"))) {
@@ -224,10 +229,59 @@ async function pinnedPnpmDir(dshHome) {
   return undefined;
 }
 
+/** Windows 上按 PATH/PATHEXT 找可执行文件；其它平台不需要。 */
+function findOnPath(name) {
+  if (process.platform !== 'win32') return undefined;
+  const hasExtension = /\.[^\\/]+$/u.test(name);
+  const extensions = hasExtension ? [''] : (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter((one) => one !== '');
+  for (const dir of (process.env.PATH ?? '').split(delimiter).filter((one) => one !== '')) {
+    for (const extension of extensions) {
+      const candidate = join(dir, name + extension);
+      try {
+        if (statSync(candidate).isFile()) return candidate;
+      } catch {
+        // 这个目录里没有，试下一个。
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 把命令变成可以直接 spawn/execFileSync 的形态。
+ *
+ * Windows 上 npm 装的 CLI 是 `.cmd` 批处理，不经 shell 起不来；`.js` 入口
+ * （DSH_BIN 可以指向它）交给同一个 node 跑，进程树里只剩真正的宿主进程。
+ */
+function launchCommand(command, args) {
+  if (/\.[cm]?js$/iu.test(command)) {
+    return { command: process.execPath, args: [command, ...args], windowsVerbatimArguments: false };
+  }
+  if (process.platform !== 'win32') {
+    return { command, args, windowsVerbatimArguments: false };
+  }
+  const resolved = command.includes('/') || command.includes('\\')
+    ? command
+    : findOnPath(command) ?? command;
+  if (/\.(?:cmd|bat)$/iu.test(resolved)) {
+    const line = [resolved, ...args].map((value) => `"${value.replaceAll('"', '\\"')}"`).join(' ');
+    return {
+      command: process.env.ComSpec ?? 'cmd.exe',
+      args: ['/d', '/s', '/c', `"${line}"`],
+      windowsVerbatimArguments: true,
+    };
+  }
+  return { command: resolved, args, windowsVerbatimArguments: false };
+}
+
 /** 本机/CI 的 dsh 命令是否存在。 */
 function requireDsh() {
   try {
-    return execFileSync(dshBin, ['--version'], { encoding: 'utf8' }).trim();
+    const launch = launchCommand(dshBin, ['--version']);
+    return execFileSync(launch.command, launch.args, {
+      encoding: 'utf8',
+      windowsVerbatimArguments: launch.windowsVerbatimArguments,
+    }).trim();
   } catch {
     throw new Error(
       `找不到可执行的 dsh：${dshBin}。用 DSH_BIN 指定路径，或先 \`npm i -g @deepseek-ai/dsh@next\`（CI 的 e2e workflow 会装）。`,
@@ -251,10 +305,12 @@ async function publishedVersion(name, registry) {
 /** 跑一条命令，失败时抛出。 */
 function run(command, args, options = {}) {
   console.log(`\n[e2e] $ ${command} ${args.join(' ')}`);
-  execFileSync(command, args, {
+  const launch = launchCommand(command, args);
+  execFileSync(launch.command, launch.args, {
     cwd: ROOT,
     stdio: 'inherit',
     env: process.env,
+    windowsVerbatimArguments: launch.windowsVerbatimArguments,
     ...options,
   });
 }
@@ -262,11 +318,13 @@ function run(command, args, options = {}) {
 /** 异步跑一条命令：mock 上游的 HTTP 服务跑在本进程的事件循环里，不能用 execFileSync 阻塞。 */
 function runAsync(command, args, options = {}) {
   console.log(`\n[e2e] $ ${command} ${args.join(' ')}`);
+  const launch = launchCommand(command, args);
   return new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, {
+    const child = spawn(launch.command, launch.args, {
       cwd: ROOT,
       stdio: 'inherit',
       env: process.env,
+      windowsVerbatimArguments: launch.windowsVerbatimArguments,
       ...options,
     });
     child.once('error', reject);
@@ -279,11 +337,13 @@ function runAsync(command, args, options = {}) {
 
 /** 启动 dsh web 并解析带 token 的 URL。 */
 function startDsh({ dshHome, workspace, pnpmDir }) {
-  const child = spawn(dshBin, ['web', '--no-open', '--port', '0'], {
+  const launch = launchCommand(dshBin, ['web', '--no-open', '--port', '0']);
+  const child = spawn(launch.command, launch.args, {
     cwd: workspace,
     env: {
       ...process.env,
       HOME: dshHome,
+      ...(process.platform === 'win32' ? { USERPROFILE: dshHome } : {}),
       DSH_HOME: dshHome,
       DSH_INVEST_WORKSPACE: workspace,
       // 一拍 5 分钟太长：e2e 的每条用例都在等下一拍结算。
@@ -291,9 +351,10 @@ function startDsh({ dshHome, workspace, pnpmDir }) {
       // 指标库官方源用仓库里的 fixture，避免 e2e 首次打开去 GitHub 拉 143 份 Pine。
       DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1',
       DSH_INVEST_INDICATOR_OFFICIAL_INDEX: process.env['DSH_INVEST_INDICATOR_OFFICIAL_INDEX'] ?? join(ROOT, 'docs', 'indicators', 'index.json'),
-      ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
+      ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}${delimiter}${process.env.PATH ?? ''}` }),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
+    windowsVerbatimArguments: launch.windowsVerbatimArguments,
   });
   let logText = '';
   let urlSettled = false;
@@ -326,15 +387,25 @@ function startDsh({ dshHome, workspace, pnpmDir }) {
   return { child, url, output: () => logText };
 }
 
-/** 等进程退出（先 SIGTERM，再兜底 SIGKILL）。 */
+/** 等进程退出（POSIX 先 SIGTERM 再 SIGKILL；Windows 杀整棵进程树）。 */
 async function stopChild(child) {
-  if (child === undefined || child.exitCode !== null) return;
-  child.kill('SIGTERM');
+  if (child === undefined) return;
+  const gone = () => child.exitCode !== null || child.signalCode !== null;
+  if (gone()) return;
+  if (process.platform === 'win32') {
+    try {
+      execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    } catch {
+      // 进程已经退出时 taskkill 也报错，下面的等待会立刻结束。
+    }
+  } else {
+    child.kill('SIGTERM');
+  }
   const deadline = Date.now() + CHILD_STOP_TIMEOUT_MS;
-  while (child.exitCode === null && Date.now() < deadline) {
+  while (!gone() && Date.now() < deadline) {
     await new Promise((resolveWait) => { setTimeout(resolveWait, CHILD_STOP_POLL_MS); });
   }
-  if (child.exitCode === null) child.kill('SIGKILL');
+  if (!gone()) child.kill('SIGKILL');
 }
 
 /**
@@ -507,7 +578,7 @@ async function main() {
     const env = {
       ...process.env,
       DSH_HOME: dshHome,
-      ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}:${process.env.PATH ?? ''}` }),
+      ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}${delimiter}${process.env.PATH ?? ''}` }),
     };
     /*
      * 装包来源就是用户身份的一部分：`local` 装本仓库的包目录（日常故事），
@@ -631,7 +702,10 @@ async function main() {
     console.log(`\n[e2e] DSH: ${appUrl}`);
     console.log(`[e2e] workspace: ${workspace}`);
 
-    const playwrightArgs = ['exec', 'playwright', 'test', '--config', join(ROOT, 'playwright.config.ts')];
+    // 直接用 node 跑 Playwright 的 CLI：pnpm 在 Windows 上是 .cmd，多一层 shell
+    // 只会让退出码与信号更难拿；`playwright.config.ts` 也从仓库根解析，行为一致。
+    const playwrightCli = createRequire(join(ROOT, 'package.json')).resolve('@playwright/test/cli');
+    const playwrightArgs = [playwrightCli, 'test', '--config', join(ROOT, 'playwright.config.ts')];
     // 只跑某个目录（CI 的 watchlist workflow 用），不传则跑 e2e/ 下全部故事。
     if (process.env.DSH_E2E_PATH !== undefined && process.env.DSH_E2E_PATH !== '') {
       playwrightArgs.push(...process.env.DSH_E2E_PATH.split(',').map((entry) => entry.trim()).filter(Boolean));
@@ -644,7 +718,7 @@ async function main() {
         playwrightArgs.push('--project', project);
       }
     }
-    await runAsync('pnpm', playwrightArgs, {
+    await runAsync(process.execPath, playwrightArgs, {
       cwd: ROOT,
       env: {
         ...process.env,

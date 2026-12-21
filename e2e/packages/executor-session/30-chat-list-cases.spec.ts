@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 
 interface ManifestRow {
@@ -34,7 +35,7 @@ test.describe('US-42 Chat 列表 11 个用例', () => {
     expect(manifest).toHaveLength(11);
     await page.setViewportSize({ width: 780, height: 900 });
     for (const row of manifest) {
-      await page.goto('file://' + join(outDir, `${row.id}.html`), { waitUntil: 'load' });
+      await page.goto(pathToFileURL(join(outDir, `${row.id}.html`)).href, { waitUntil: 'load' });
       await expect(page.locator('[data-chat-session-intro]')).toBeVisible();
       await expect(page.locator('[data-chat-day]')).toBeVisible();
       if (row.expectKind !== null) await expect(page.locator(`[data-kind="${row.expectKind}"]:visible`).first()).toBeVisible();

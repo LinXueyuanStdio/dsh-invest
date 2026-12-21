@@ -2,25 +2,28 @@ name: E2E
 
 # 这条 workflow 只回答一个问题：**把包装进一台干净的 DSH 之后，用户真的点得动吗？**
 #
-# 结构：**一个套件 = `e2e/` 下的一个文件夹 = 矩阵里的一个 job。**
+# 结构：**一个套件 = `e2e/` 下的一个文件夹 = 一个平台 = 矩阵里的一个 job。**
 # 另有一条不属于矩阵的 `packed-install` job：把当前提交的每个包打成 tarball，
 # 装进空消费者再自检 —— 矩阵里的套件用链接目录，仓库的 devDependencies 会替
 # 缺声明的包兜底，所以「依赖没被自动装上」只能在这条 job 里测出来。
 # 套件可以嵌在 `packages/` 或 `integrations/` 下；`ccxt`、`longbridge` 同样是
 # 独立 job，用 `DSH_E2E_PROJECTS` 收窄，避免外层套件把子套件一起带上。
 #   · 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；改它就等于改矩阵；
+#   · 平台清单同样只有一份，在 `plan` 里的 `PLATFORMS`：linux / macos / windows
+#     各跑一遍同一套用户故事，平台差异（路径分隔符、进程启动、浏览器、文件系统）
+#     才会在 CI 里露出来；
 #   · 每个 job 只跑自己那一个文件夹（`DSH_E2E_PATH`），各自一套 DSH_HOME /
 #     临时工作区 / 随机端口 / artifact，所以**能真正并行**；
-#   · 构建（`build:all`）只做一次，产物经 artifact 分发给矩阵 —— 二十个套件各建
+#   · 构建（`build:all`）只做一次，产物经 artifact 分发给矩阵 —— 每个平台各建
 #     一遍同一份 lib/ 没有意义；
 #   · `fail-fast: false` —— 一个套件红了不影响其它套件跑完，一次看全。
 #
-# 手动跑：Actions → E2E → Run workflow → `suites` 填 `all`，或 `watchlist,trading`。
+# 手动跑：Actions → E2E → Run workflow → `suites` 填 `all`，或 `watchlist,trading`；
+# `platforms` 填 `all`，或 `linux,windows`（只跑某几个平台）。
 #
 # 隔离：每个 job 都是全新 DSH_HOME + 临时工作区；行情由各套件自己的本地服务或
 # mock 提供，走生产同一条链（settings.json → HostFeed → provider），不 mock 浏览器
 # fetch。截图与 Playwright HTML 报告按套件分别上传，失败也能拿到现场。
-# 只手动触发：Actions → E2E → Run workflow，`suites` 填 all 或逗号分隔的套件。
 on:
   workflow_dispatch:
     inputs:
@@ -29,9 +32,19 @@ on:
         required: false
         type: string
         default: ''
+      platforms:
+        description: '平台，逗号分隔（linux,macos,windows）；all = 全部；留空 = 全部'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
+
+# Windows 上的步骤也走 Git Bash：路径拼接、`tar`、`tee` 与日志文件在三个平台上是同一套写法。
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # 选哪些套件、去掉哪些（缺凭据），都在这里定；矩阵由它的输出喂给下面的 job。
@@ -50,6 +63,8 @@ jobs:
         env:
           # 手动输入的套件列表；留空时跑全部。
           REQUESTED: ${{ inputs.suites }}
+          # 手动输入的平台列表；留空时跑全部。
+          REQUESTED_PLATFORMS: ${{ inputs.platforms }}
           EVENT_NAME: ${{ github.event_name }}
           # 需要凭据的套件：值为空就当它不存在，而不是让 job 红在「没有 Key」上。
           # 注意：fork 来的 PR 拿不到 secrets，所以这条也是 fork PR 能跑的原因。
@@ -119,6 +134,19 @@ jobs:
             ];
             const ALL_IDS = SUITES.map((one) => one.id);
 
+            /*
+             * 平台清单：每个套件在每个平台上各跑一次，同一份故事覆盖三个操作系统的
+             * 路径分隔符、进程启动与浏览器差异。
+             *   id     —— job 名与 artifact 名的一部分
+             *   runner —— actions 的 runs-on 标签
+             */
+            const PLATFORMS = [
+              { id: "linux", runner: "ubuntu-latest" },
+              { id: "macos", runner: "macos-latest" },
+              { id: "windows", runner: "windows-latest" },
+            ];
+            const ALL_PLATFORMS = PLATFORMS.map((one) => one.id);
+
             const fs = await import("node:fs");
             const path = await import("node:path");
             // 套件可以嵌在 packages/ 或 integrations/ 下，所以按「每个 spec 落在哪个
@@ -153,6 +181,16 @@ jobs:
               console.error(`不认识的套件: ${unknown.join(", ")}。可用: ${ALL_IDS.join(", ")}`);
               process.exit(1);
             }
+            const requestedPlatforms = (process.env.REQUESTED_PLATFORMS ?? "").trim();
+            const platformIds = requestedPlatforms === ""
+              ? ALL_PLATFORMS
+              : (requestedPlatforms === "all" ? ALL_PLATFORMS : requestedPlatforms.split(",").map((one) => one.trim()).filter(Boolean));
+            const unknownPlatforms = platformIds.filter((id) => !ALL_PLATFORMS.includes(id));
+            if (unknownPlatforms.length > 0) {
+              console.error(`不认识的平台: ${unknownPlatforms.join(", ")}。可用: ${ALL_PLATFORMS.join(", ")}`);
+              process.exit(1);
+            }
+            const platforms = PLATFORMS.filter((one) => platformIds.includes(one.id));
             // Longbridge 有两条凭据路径：OAuth（token + client id）或 Legacy（access token）。
             // 任意一条齐了就认为这个套件能跑。
             const hasLongbridgeCredentials = () => {
@@ -172,19 +210,27 @@ jobs:
               if (!ids.includes(suite.id)) continue;
               const missing = missingOf(suite);
               if (missing.length > 0) { skipped.push(`${suite.id}(缺 ${missing.join(" + ")})`); continue; }
-              include.push({
-                id: suite.id,
-                path: suite.path,
-                scripted: (suite.env ?? {}).DSH_E2E_SCRIPTED_MODEL ?? "",
-                projects: (suite.env ?? {}).DSH_E2E_PROJECTS ?? "",
-                install: (suite.env ?? {}).DSH_E2E_INSTALL ?? "",
-              });
+              for (const platform of platforms) {
+                include.push({
+                  id: suite.id,
+                  path: suite.path,
+                  platform: platform.id,
+                  os: platform.runner,
+                  scripted: (suite.env ?? {}).DSH_E2E_SCRIPTED_MODEL ?? "",
+                  projects: (suite.env ?? {}).DSH_E2E_PROJECTS ?? "",
+                  install: (suite.env ?? {}).DSH_E2E_INSTALL ?? "",
+                });
+              }
             }
 
             const matrix = JSON.stringify({ include });
+            const selectedIds = [...new Set(include.map((one) => one.id))];
             const lines = [
               `事件: ${process.env.EVENT_NAME}`,
-              `将运行: ${include.map((one) => one.id).join(", ") || "(无)"}`,
+              `平台: ${platforms.map((one) => one.id).join(", ") || "(无)"}`,
+              include.length === 0
+                ? "将运行: (无)"
+                : `将运行: ${selectedIds.length} 个套件（${selectedIds.join(", ")}）× ${platforms.length} 个平台 = ${include.length} 个 job`,
               ...(skipped.length > 0 ? [`跳过: ${skipped.join(", ")}`] : []),
             ];
             console.log(lines.join("\n"));
@@ -276,30 +322,32 @@ jobs:
       - name: 从 tarball 装一遍
         run: pnpm run e2e:packed-install
 
-  # 矩阵：一个套件一个 job，互不等待。
+  # 矩阵：一个「套件 × 平台」一个 job，互不等待。
   e2e:
     needs: [plan, build]
     if: needs.plan.outputs.count != '0'
-    name: e2e / ${{ matrix.id }}
-    runs-on: ubuntu-latest
+    name: e2e / ${{ matrix.id }} / ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
     # 正常一条套件几分钟；上限是「全红时还能拿到报告」的余量，不是正常耗时。
     timeout-minutes: 40
     strategy:
       # 一个套件红不该掐掉其它套件：矩阵的意义就是一次看全。
       fail-fast: false
-      # 构建已经共享，瓶颈变成排队：全矩阵 20 个套件、每个几分钟。上游行情源是
-      # 公网只读接口，各 job 又是不同 IP，并发高一点不会互相踩。
+      # 构建已经共享，瓶颈变成排队：全矩阵是几十个「套件 × 平台」job、每个几分钟。
+      # 上游行情源是公网只读接口，各 job 又是不同 IP，并发高一点不会互相踩。
       max-parallel: 10
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    # 并发键必须带套件 id：放在 workflow 级会让矩阵里的 job 互相取消。
+    # 并发键必须带套件 id 与平台：放在 workflow 级会让矩阵里的 job 互相取消。
     concurrency:
-      group: e2e-${{ github.ref }}-${{ matrix.id }}
+      group: e2e-${{ github.ref }}-${{ matrix.id }}-${{ matrix.platform }}
       cancel-in-progress: true
     # 这些只在对应套件被选中时才有意义；运行器从启动环境把它们传给宿主，
     # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。
     env:
-      # 行情缓存落在工作区里，交给 actions/cache 跨次保留；套件之间按 id 分开。
+      # 行情缓存落在工作区里，交给 actions/cache 跨次保留；按套件与平台分开。
       DSH_E2E_CACHE_DIR: ${{ github.workspace }}/.e2e-cache
+      # npm 的默认缓存目录在 Windows 与 POSIX 不同；显式落到工作区，缓存键只按平台分。
+      npm_config_cache: ${{ github.workspace }}/.npm-cache
       FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
       # TuShare 的 provider 故事在 e2e/integrations 里;没有这个 secret 时它自己跳过。
       # 另外还要 TUSHARE_E2E=1:Token 存在不等于账户有接口权限(2000 积分)。
@@ -343,13 +391,13 @@ jobs:
         id: cache-week
         run: echo "week=$(date -u +%G%V)" >> "$GITHUB_OUTPUT"
 
-      - name: 缓存行情（${{ matrix.id }}）
+      - name: 缓存行情（${{ matrix.id }} / ${{ matrix.platform }}）
         uses: actions/cache@v6
         with:
           path: .e2e-cache
-          key: e2e-market-${{ matrix.id }}-${{ steps.cache-week.outputs.week }}
+          key: e2e-market-${{ matrix.id }}-${{ matrix.platform }}-${{ steps.cache-week.outputs.week }}
           restore-keys: |
-            e2e-market-${{ matrix.id }}-
+            e2e-market-${{ matrix.id }}-${{ matrix.platform }}-
 
       # 宿主从公开 npm 装；`dsh plugin` 需要 PATH 上有 pnpm（上一步已提供）。
       # 与 dsh-git 的部署测试一致用 `@next`：CLI 与 bundle 都对齐到同一 tag。
@@ -362,27 +410,35 @@ jobs:
 
       - uses: actions/cache@v6
         with:
-          path: ~/.npm
-          key: npm-e2e-dsh-${{ steps.dsh-version.outputs.version }}
-          restore-keys: npm-e2e-dsh-
+          path: .npm-cache
+          key: npm-e2e-dsh-${{ runner.os }}-${{ steps.dsh-version.outputs.version }}
+          restore-keys: npm-e2e-dsh-${{ runner.os }}-
 
       - name: 安装 DSH 宿主
         run: npm i -g @deepseek-ai/dsh@next --no-audit --no-fund
 
       # Playwright 只装 npm 包，不下载浏览器；launch 用 runner 自带的
-      # google-chrome（playwright.config.ts 的 channel: 'chrome'）。
+      # Chrome（playwright.config.ts 的 channel: 'chrome'）。三个平台的安装路径
+      # 不同，直接让 Playwright 自己按 channel 启动一次，失败就停在这一步。
       - name: 确认 runner 自带 Chrome
-        run: google-chrome --version
+        run: |
+          node --input-type=module -e '
+            import { chromium } from "@playwright/test";
+            const browser = await chromium.launch({ channel: "chrome" });
+            console.log("Chrome " + browser.version());
+            await browser.close();
+          '
 
       # `pnpm run e2e:run` = 起隔离的 DSH + 本地行情源 + Playwright；构建已经由
       # `build` job 做完并解包在上面，这里不再跑 build:all。
       #
-      # 输出同时写进 /tmp/e2e.log：失败时要拿它找「保留下来的现场目录」，
-      # 再去那个目录里读宿主日志。
+      # 输出同时写进 artifacts/e2e/e2e.log：失败时要拿它找「保留下来的现场目录」，
+      # 再去那个目录里读宿主日志；这个文件随 artifact 一起上传。
       - name: 用户故事（${{ matrix.id }}）
         run: |
+          mkdir -p artifacts/e2e
           set -o pipefail
-          pnpm run e2e:run 2>&1 | tee /tmp/e2e.log
+          pnpm run e2e:run 2>&1 | tee artifacts/e2e/e2e.log
         env:
           CI: 'true'
           # 只跑这一个文件夹；逗号列表也支持，但矩阵里一个 job 只放一个套件。
@@ -400,22 +456,7 @@ jobs:
       # 打出来。它不改判据、也不跑产品代码，只在失败时跑。
       - name: 现场诊断（失败时）
         if: failure()
-        run: |
-          set -uo pipefail
-          home="$(grep -oE 'home=[^ ]+' /tmp/e2e.log | tail -1 | cut -d= -f2-)"
-          echo "临时 DSH_HOME: ${home:-（没打印，可能没走到启动）}"
-          if [ -n "${home:-}" ] && [ -d "$home" ]; then
-            echo "--- 现场文件（前 40）---"
-            find "$home" -maxdepth 4 -type f | head -40
-            echo "--- 目录 / 湖 / 数据源相关日志 ---"
-            grep -rhiE 'catalog|symbols|instrument|tencent|lake|/data/' "$home" \
-              --include='*.log' --include='*.jsonl' 2>/dev/null | tail -60
-          fi
-          echo "--- 运行器日志尾部 ---"
-          tail -40 /tmp/e2e.log
-          # 随截图一起上传：artifact 的路径要在工作区内，就地拷一份。
-          mkdir -p artifacts/e2e
-          cp /tmp/e2e.log artifacts/e2e/e2e.log 2>/dev/null || true
+        run: node scripts/e2e-diagnose.mjs artifacts/e2e/e2e.log
 
       # 截图是这次运行唯一“给人看”的证据（界面出得来、插件在跑），
       # 失败时更要拿到现场，所以 always()。
@@ -426,7 +467,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-${{ matrix.id }}
+          name: e2e-${{ matrix.id }}-${{ matrix.platform }}
           path: artifacts/e2e/
           if-no-files-found: warn
           retention-days: 7
