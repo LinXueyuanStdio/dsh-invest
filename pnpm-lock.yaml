@@ -406,8 +406,8 @@ importers:
   integrations/dsh-invest-provider-ccxt:
     dependencies:
       ccxt:
-        specifier: ^4.5.90
-        version: 4.5.96
+        specifier: ^4.5.98
+        version: 4.5.98
     devDependencies:
       '@types/node':
         specifier: ^26.6.12
@@ -5525,8 +5525,8 @@ packages:
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
 
-  ccxt@4.5.96:
-    resolution: {integrity: sha512-3R4D4hhbvjgpituc1JwLwGWHABYK4h0v2RuQAAw9Xo0dNXTFOvioY6V2LhN07wfjie9defbMG5hJnCiWL8wysQ==}
+  ccxt@4.5.98:
+    resolution: {integrity: sha512-6XUgQBRw9bfN65OBdrNTQRFhcVIEFPwU3cAyazbSEIFjkrsWkmrkAevEuPeTdiXVxihatbkzVpp214uyeAqM8g==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       protobufjs: ^7.5.3
@@ -10621,7 +10621,7 @@ snapshots:
 
   ccount@2.0.1: {}
 
-  ccxt@4.5.96:
+  ccxt@4.5.98:
     dependencies:
       '@noble/curves': 2.2.0
       '@noble/hashes': 2.2.0

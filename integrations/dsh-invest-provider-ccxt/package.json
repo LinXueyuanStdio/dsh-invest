@@ -73,7 +73,7 @@
     "smoke:network": "node scripts/network-smoke.mjs"
   },
   "dependencies": {
-    "ccxt": "^4.5.90"
+    "ccxt": "^4.5.98"
   },
   "peerDependencies": {
     "dsh-invest": "workspace:^",
