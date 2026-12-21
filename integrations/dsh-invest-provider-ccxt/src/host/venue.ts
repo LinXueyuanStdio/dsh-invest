@@ -374,7 +374,7 @@ export async function loadCcxtExchange(
   if (typeof Constructor !== 'function') {
     throw new Error(`ccxt 没有交易所 ${exchange}(是否已安装 ccxt?)`);
   }
-  return new (Constructor as new (options: Record<string, unknown>) => CcxtExchangeLike)({
+  const client = new (Constructor as new (options: Record<string, unknown>) => CcxtExchangeLike)({
     /*
      * 必须开:宿主是一个进程,所有交易所共用同一条出站链路,只能按**各家自己的**
      * rateLimit 节流。关掉它等于让长尾交易所替我们限速 —— 第一次打满就被封。
@@ -386,6 +386,31 @@ export async function loadCcxtExchange(
     fetchImplementation: fetchImpl,
     ...config,
   });
+  return observeCcxtRequests(client);
+}
+
+/**
+ * 部分 ccxt 交易所（如 bitrue）的 `fetchMarkets` 会先创建下一批请求的 promise，
+ * 再按批次逐个 await；前一批失败时后一批仍会在后台拒绝，而没有任何调用方等它。
+ * DSH 宿主把 unhandledRejection 当 fatal 退出，所以这里给每个内部请求的 promise
+ * 挂一个空观察器；返回的 promise 不变，await 它的调用方仍拿到同一个错误。
+ */
+export function observeCcxtRequests<T extends CcxtExchangeLike>(client: T): T {
+  const record = client as unknown as Record<string, unknown>;
+  for (const name of ['fetch', 'fetch2', 'request']) {
+    const original = record[name];
+    if (typeof original !== 'function') continue;
+    const method = original as (...args: unknown[]) => unknown;
+    record[name] = function (this: unknown, ...args: unknown[]): unknown {
+      const result = method.apply(this, args);
+      const promised = result as Promise<unknown> | undefined;
+      if (promised !== undefined && typeof promised.catch === 'function') {
+        void promised.catch(() => { /* 原 promise 仍由调用方 await */ });
+      }
+      return result;
+    };
+  }
+  return client;
 }
 
 /**
@@ -414,11 +439,12 @@ export async function loadCcxtProExchange(
   if (typeof Constructor !== 'function') {
     throw new Error(`ccxt 没有交易所 ${exchange} 的 Pro 实现（ccxt 版本是否包含 ccxt.pro?）`);
   }
-  return new (Constructor as new (options: Record<string, unknown>) => CcxtExchangeLike)({
+  const client = new (Constructor as new (options: Record<string, unknown>) => CcxtExchangeLike)({
     enableRateLimit: true,
     fetchImplementation: fetchImpl,
     ...config,
   });
+  return observeCcxtRequests(client);
 }
 
 /**
