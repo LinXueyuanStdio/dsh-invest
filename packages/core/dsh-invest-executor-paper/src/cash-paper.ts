@@ -259,13 +259,19 @@ function errorWith(code: 'not-covered' | 'rejected' | 'venue-error', message: st
 function multipleOf(value: number, step: number): boolean {
   if (!(step > 0)) return true;
   const ratio = value / step;
-  return Math.abs(ratio - Math.round(ratio)) < 1e-9;
+  const units = Math.round(ratio);
+  return units >= 1 && Math.abs(ratio - units) < Math.max(1e-9, Number.EPSILON * ratio);
 }
 
-/** 金额按 tick 取整（只在 instrument 给了 tickSize 时做）。 */
-function priceOfTick(price: number, tick: number | undefined): number {
+/** 限价只能向更保守的一档对齐。先还原最近档的十进制值，避免 0.3 / 0.1 误差。 */
+function priceOfTick(price: number, tick: number | undefined, side: 'buy' | 'sell'): number {
   if (tick === undefined || !(tick > 0)) return price;
-  return Number((Math.round(price / tick) * tick).toFixed(12));
+  const units = Math.round(price / tick);
+  const at = (n: number) => Number((n * tick).toFixed(12));
+  const nearest = at(units);
+  if (side === 'buy' && nearest > price) return at(units - 1);
+  if (side === 'sell' && nearest < price) return at(units + 1);
+  return nearest;
 }
 
 /**
@@ -466,17 +472,11 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     if (!fullClose && !multipleOf(intent.qty, step)) return { error: 'order-lot-size' };
     if (!fullClose && minQty !== undefined && intent.qty < minQty) return { error: 'order-too-small' };
 
-    if (intent.type === 'market') {
-      const price = intent.referencePrice;
-      if (instrument?.minNotional !== undefined && Number.isFinite(price) && price > 0
-        && intent.qty * price < instrument.minNotional) {
-        return { error: 'order-too-small' };
-      }
-      return { qty: intent.qty };
-    }
+    if (intent.type === 'market') return { qty: intent.qty };
 
     if (!Number.isFinite(intent.limitPrice) || intent.limitPrice <= 0) return { error: 'paper-limit-price-required' };
-    const price = priceOfTick(intent.limitPrice, instrument?.tickSize);
+    const price = priceOfTick(intent.limitPrice, instrument?.tickSize, intent.side);
+    if (!finite(price) || price <= 0) return { error: 'price-out-of-range' };
     if (rules.maxPrice !== undefined && (intent.limitPrice > rules.maxPrice || price > rules.maxPrice)) {
       return { error: 'price-out-of-range' };
     }
@@ -486,8 +486,9 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
 
   /** 下单前的资金/持仓校验；不写账，只在失败时抛。 */
   function validateReservation(book: Book, side: 'buy' | 'sell', qty: number, price: number, position: PositionState | undefined): void {
+    const notional = qty * price;
+    if (!finite(notional) || notional <= 0) throw errorWith('rejected', 'notional-invalid');
     if (side === 'buy') {
-      const notional = qty * price;
       const fee = feeOf(notional, 'buy');
       if (notional + fee > book.cash - book.reservedCash + 1e-9) throw errorWith('rejected', 'insufficient-funds');
       return;
@@ -533,14 +534,12 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       readonly t1?: boolean;
     },
     at: number,
-    resting?: OrderState,
   ): OrderFill {
     const day = shanghaiDay(at);
     settle(book, at);
     const position = book.positions[input.instrumentKey];
     const notional = input.qty * input.price;
     const fee = feeOf(notional, input.side);
-    if (resting !== undefined) release(book, resting);
 
     if (input.side === 'buy') {
       if (notional + fee > book.cash + 1e-9) throw errorWith('rejected', 'insufficient-funds');
@@ -634,6 +633,8 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         bar = ref === undefined ? undefined : await options.barOf(ref).catch(() => undefined);
         bars.set(order.instrumentKey, bar);
       }
+      // 等行情时可能已经撤单，或另一次刷新已完成撮合。
+      if (book.orders[order.clientOrderId] !== order || order.status !== 'open') continue;
       if (bar === undefined || !(bar.at > order.barAt)) continue;
       order.barAt = bar.at;
       if (staleBar(bar, session)) continue;
@@ -642,8 +643,11 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       if (lockedOf(bar, order.side, orderLimitBps) !== undefined) continue;
       const crossed = order.side === 'buy' ? bar.low <= order.price : bar.high >= order.price;
       if (!crossed) continue;
+      // 转终态只解冻一次。再次校验时，其他挂单占用的资金与持仓仍需保留。
+      release(book, order);
       try {
         const fillPrice = matchPrice(order.side, order.price, bar);
+        validateReservation(book, order.side, order.qty, fillPrice, book.positions[order.instrumentKey]);
         applyFill(book, {
           clientOrderId: order.clientOrderId,
           accountId: order.accountId,
@@ -653,14 +657,13 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
           qty: order.qty,
           price: fillPrice,
           ...(order.t1 === undefined ? {} : { t1: order.t1 }),
-        }, at, order);
+        }, at);
         order.filledQty = order.qty;
         order.filledNotional = order.qty * fillPrice;
         order.feeNotional = feeOf(order.filledNotional, order.side);
         order.status = 'filled';
       } catch {
         // 挂单成交时账本已经不允许（例如持仓被别处卖掉）：按拒单收口，不让快照失败。
-        release(book, order);
         order.status = 'rejected';
       }
       delete book.orders[order.clientOrderId];
@@ -857,12 +860,10 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       }
       const position = book.positions[ref.key];
       const sized = sizeOf(ref, instrument, intent, position);
-      if ('error' in sized) {
-        const error = sized.error;
-        throw errorWith(error === 'paper-limit-price-required' ? 'rejected' : 'rejected', error);
-      }
+      if ('error' in sized) throw errorWith('rejected', sized.error);
 
       const bar = await options.barOf(ref).catch(() => undefined);
+      if (Object.hasOwn(book.orders, intent.clientOrderId)) throw errorWith('rejected', 'duplicate-client-order-id');
       const stale = staleBar(bar, session);
       const t1 = rules.t1Of?.(ref, instrument?.name) ?? rules.t1;
       if (intent.type === 'market' && stale) throw errorWith('rejected', 'no-recent-trade');
@@ -881,7 +882,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         const price = sized.price ?? intent.limitPrice;
         checkPriceLimit(price, bandReference, limitBps);
         checkPriceCage(ref, instrument, intent.side, price, bar, open);
-        validateReservation(book, intent.side, sized.qty, price, position);
+        validateReservation(book, intent.side, sized.qty, price, book.positions[ref.key]);
         const crossed = open
           && !stale
           && bar !== undefined
@@ -909,11 +910,14 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       const fallback = (rules.missingBar ?? 'reject') === 'reference' ? reference : 0;
       const price = bar !== undefined && finite(bar.close) && bar.close > 0 ? bar.close : fallback;
       if (!(price > 0)) throw errorWith('not-covered', 'history-not-installed');
+      if (instrument?.minNotional !== undefined && sized.qty * price < instrument.minNotional) {
+        throw errorWith('rejected', 'order-too-small');
+      }
       checkPriceLimit(price, bandReference, limitBps);
       const locked = lockedOf(bar, intent.side, limitBps);
       if (locked === 'up') throw errorWith('rejected', 'limit-up-locked');
       if (locked === 'down') throw errorWith('rejected', 'limit-down-locked');
-      validateReservation(book, intent.side, sized.qty, price, position);
+      validateReservation(book, intent.side, sized.qty, price, book.positions[ref.key]);
       return applyFill(book, {
         clientOrderId: intent.clientOrderId,
         accountId: intent.accountId,
@@ -950,7 +954,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
 
     async cancel(account, clientOrderId): Promise<boolean> {
       const found = findOrder(account, clientOrderId);
-      if (found === undefined) return false;
+      if (found === undefined || found.order.status !== 'open') return false;
       release(found.book, found.order);
       found.order.status = 'canceled';
       delete found.book.orders[clientOrderId];

@@ -362,3 +362,55 @@ describe('cash paper 撮合保真度', () => {
     expect('fillId' in inside).toBe(true);
   });
 });
+
+describe('挂单和成交边界', () => {
+  it('等待新 bar 时撤单，迟到的穿价行情不能复活已撤订单', async () => {
+    let notify!: () => void;
+    let deliver!: (bar: PaperBar) => void;
+    const started = new Promise<void>((resolve) => { notify = resolve; });
+    const pending = new Promise<PaperBar>((resolve) => { deliver = resolve; });
+    let first = true;
+    const ex = paper({}, undefined, undefined, undefined, {
+      barOf: async () => {
+        if (first) {
+          first = false;
+          return bar(10);
+        }
+        notify();
+        return pending;
+      },
+    });
+    const order = await ex.place(limit(9.7), account()) as RestingOrder;
+    const status = ex.orderStatus(account(), order);
+    await started;
+    expect(await ex.cancel(account(), 'c1')).toBe(true);
+    deliver(bar(9.6, { at: T0 + 60_000 }));
+    expect(await status).toMatchObject({ status: 'canceled', filledQty: 0 });
+    expect(await ex.snapshotExecutorSession(account(), 's1')).toMatchObject({ cash: 100_000, availableCash: 100_000, positions: [] });
+  });
+
+  it('同一个挂单号不能覆盖既有挂单或重复冻结', async () => {
+    const ex = paper({ sh600519: 10 });
+    await ex.place(limit(9.7), account());
+    await expect(ex.place(limit(9.5), account())).rejects.toThrow('duplicate-client-order-id');
+    expect(await ex.openOrders(account())).toMatchObject([{ price: 9.7 }]);
+    await ex.cancel(account(), 'c1');
+    expect((await ex.snapshotExecutorSession(account(), 's1')).availableCash).toBe(100_000);
+  });
+
+  it('限价取整不能提高买价、降低卖价，或产生零价挂单', async () => {
+    const ex = paper({ sh600519: 10 }, { tickSize: 0.01 }, undefined, undefined, {
+      rules: { lotSize: 1, t1: false, fee: { commissionBps: 0, commissionMin: 0 } },
+    });
+    await ex.place(intent(), account());
+    await expect(ex.place(limit(9.999, { clientOrderId: 'buy' }), account())).resolves.toMatchObject({ resting: true, price: 9.99 });
+    await expect(ex.place(limit(10.001, { clientOrderId: 'sell', side: 'sell' }), account())).resolves.toMatchObject({ resting: true, price: 10.01 });
+    await expect(ex.place(limit(0.001, { clientOrderId: 'zero' }), account())).rejects.toThrow('price-out-of-range');
+  });
+
+  it('市价单最小成交额按成交行情校验，参考价不能放行不足额订单', async () => {
+    const ex = paper({ sh600519: 9.9 }, { minNotional: 1000 });
+    await expect(ex.place(intent(), account())).rejects.toThrow('order-too-small');
+    expect((await ex.snapshotExecutorSession(account(), 's1')).cash).toBe(100_000);
+  });
+});
