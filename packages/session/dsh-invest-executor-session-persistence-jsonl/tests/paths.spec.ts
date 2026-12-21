@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { resolve } from 'node:path';
 import { encodePathSegment, sessionDirectory, sessionFile } from '../src/paths.ts';
 
 test('encodes ids injectively into one safe segment', () => {
@@ -26,4 +27,12 @@ test('rejects empty and traversal-shaped ids', () => {
 
 test('rejects a relative root', () => {
   expect(() => sessionDirectory('relative', 'es_1')).toThrow('invalid-root');
+});
+
+test('accepts the current platform absolute root', () => {
+  expect(sessionDirectory(resolve('abs-root'), 'es_1')).toBe(resolve('abs-root', 'es_1'));
+});
+
+test.skipIf(process.platform !== 'win32')('accepts a Windows drive-letter root', () => {
+  expect(sessionDirectory('C:\\r', 'es_1')).toBe('C:\\r\\es_1');
 });

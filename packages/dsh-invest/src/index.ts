@@ -37,7 +37,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { hostname } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import {
   type ConfigInput,
@@ -5007,7 +5007,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const value = header.policies['live']?.value;
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
     const workspace = (value as Record<string, unknown>)['workspace'];
-    return typeof workspace === 'string' && workspace.startsWith('/') ? workspace : undefined;
+    return typeof workspace === 'string' && isAbsolute(workspace) ? workspace : undefined;
   }
 
   async function liveWorkspaceFor(fallback: string): Promise<string> {

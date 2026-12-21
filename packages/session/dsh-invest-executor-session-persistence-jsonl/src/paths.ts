@@ -1,4 +1,4 @@
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, resolve, sep } from 'node:path';
 
 export type SessionPathErrorCode = 'invalid-root' | 'invalid-id' | 'escape';
 
@@ -23,7 +23,7 @@ function idOk(id: string): boolean {
 
 /** 会话根；`root` 必须是绝对路径。 */
 export function sessionRoot(root: string): string {
-  if (!root.startsWith('/')) throw new SessionPathError('invalid-root', root);
+  if (!isAbsolute(root)) throw new SessionPathError('invalid-root', root);
   return resolve(root);
 }
 
