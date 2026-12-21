@@ -826,6 +826,7 @@ export function ccxtLongTailManifests(
     const venueId = venueIdOfExchange(info.id);
     const venue = ccxtVenue({ id: venueId, market: 'any', timeframes: vela, maxLimit: 1000 });
     const stream = proStreamOfInfo(venueId, info, resolutions, credentialStore);
+    const execution = executionOf(info, markets, credentialStore);
     const planes = markets.some((one) => one.family === 'spot') ? { spot: 'crypto:spot' } : undefined;
     manifests.push({
       id: venueId,
@@ -840,7 +841,7 @@ export function ccxtLongTailManifests(
       facets: {
         catalog: catalogOf(venue, markets),
         quote: quoteOf(info.id, markets[0] === undefined ? 'spot' : marketKeyOf(markets[0])),
-        // 没有 OHLCV 的交易所只提供目录/详情，不伪造历史或湖能力。
+        // 历史和湖依赖 OHLCV；执行与推送只看各自的能力，不能因为没 K 线就把能下单的交易所藏起来。
         ...(info.hasFetchOHLCV
           ? {
             history: historyOf(venue, {
@@ -849,12 +850,10 @@ export function ccxtLongTailManifests(
               ...(planes === undefined ? {} : { planes }),
             }),
             lake: lakeOf(info, markets),
-            ...(executionOf(info, markets, credentialStore) === undefined
-              ? {}
-              : { execution: executionOf(info, markets, credentialStore)! }),
-            ...(stream === undefined ? {} : { stream }),
           }
           : {}),
+        ...(execution === undefined ? {} : { execution }),
+        ...(stream === undefined ? {} : { stream }),
       },
     });
   }

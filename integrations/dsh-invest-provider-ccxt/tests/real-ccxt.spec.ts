@@ -14,7 +14,8 @@ import { ccxtExecutorModes, createCcxtExchangeAdapter } from '../src/host/exchan
 import { ccxtExecutorMarkets, createCcxtExecutorFactory } from '../src/host/executors.ts';
 import { createCcxtBarSource } from '../src/host/lake.ts';
 import { ccxtVenue } from '../src/host/venue.ts';
-import { CURATED_IDS } from '../src/shared/catalog.ts';
+import { ccxtLongTailManifests, ccxtManifests } from '../src/shared/manifest.ts';
+import { CURATED_IDS, NATIVE_VENUE_IDS } from '../src/shared/catalog.ts';
 import { exchangeIdOfVenue, venueIdOfExchange } from '../src/shared/descriptor.ts';
 
 const http = async () => ({ status: 200, body: {} });
@@ -169,5 +170,20 @@ describe('真实 ccxt 105 所矩阵', () => {
       }, 0),
     );
     expect(factories).toBeGreaterThan(105);
+  }, 60_000);
+
+  it('有下单能力且有可注册市场的交易所都带 execution 切面', async () => {
+    const infos = await discoverExchanges();
+    const byId = new Map(infos.map((info) => [info.id, info]));
+    const byVenue = new Map(
+      [...ccxtManifests(undefined, byId), ...ccxtLongTailManifests(infos)].map((manifest) => [manifest.id, manifest]),
+    );
+    const missing = infos.filter((info) => {
+      if (NATIVE_VENUE_IDS.includes(info.id) || !info.has.createOrder) return false;
+      if (ccxtExecutorMarkets(info).length === 0) return false;
+      const manifest = byVenue.get(venueIdOfExchange(info.id));
+      return manifest !== undefined && manifest.facets.execution === undefined;
+    });
+    expect(missing.map((info) => info.id)).toEqual([]);
   }, 60_000);
 });

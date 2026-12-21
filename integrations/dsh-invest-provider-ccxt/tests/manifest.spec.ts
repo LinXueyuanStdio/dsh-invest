@@ -329,6 +329,43 @@ describe('ccxtLongTailManifests', () => {
     expect(manifests[0]!.facets.catalog).toBeDefined();
     expect(manifests[0]!.facets.execution).toBeUndefined();
   });
+
+  it('没有 OHLCV 的交易所仍注册 execution 与 adapter，只有历史与湖缺席', () => {
+    const manifests = ccxtLongTailManifests([{
+      ...infoOf('no-ohlcv', ['spot'], {
+        createOrder: true,
+        cancelOrder: true,
+        fetchBalance: true,
+      }),
+      hasFetchOHLCV: false,
+      requiredCredentials: ['apiKey', 'secret'],
+    }] as never);
+    const manifest = manifests[0]!;
+    expect(manifest.facets.history).toBeUndefined();
+    expect(manifest.facets.lake).toBeUndefined();
+    expect(manifest.facets.catalog).toBeDefined();
+    expect(manifest.facets.quote).toBeDefined();
+    expect(manifest.facets.execution!.caps).toMatchObject({
+      modes: ['paper', 'live'],
+      markets: ['spot'],
+      methods: ['createOrder', 'cancelOrder', 'fetchBalance'],
+    });
+    expect(manifest.facets.execution!.adapter!.executorIds).toEqual([
+      'paper:ccxt.no-ohlcv:spot',
+      'live:ccxt.no-ohlcv:spot',
+    ]);
+  });
+
+  it('没有 OHLCV 的交易所仍声明 Pro 推送通道', () => {
+    const manifests = ccxtLongTailManifests([{
+      ...infoOf('no-ohlcv-stream', ['spot']),
+      hasFetchOHLCV: false,
+      hasWatchTicker: true,
+      hasWatchTrades: true,
+    } as unknown as CcxtExchangeInfo]);
+    expect(manifests[0]!.facets.stream?.caps.channels).toEqual(['ticker', 'trades']);
+    expect(manifests[0]!.facets.history).toBeUndefined();
+  });
 });
 
 describe('catalogOf 按市场过滤', () => {
