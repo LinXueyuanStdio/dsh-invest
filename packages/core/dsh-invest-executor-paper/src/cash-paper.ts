@@ -58,6 +58,8 @@ export interface CashPaperRules {
   readonly lotSize: number;
   /** 当天买入当天不能卖。 */
   readonly t1: boolean;
+  /** 绝对价格上限，如每份最多兑付 1 美元的事件合约。 */
+  readonly maxPrice?: number;
   /** 涨跌停幅度（基点）；没有涨跌停时 undefined。 */
   readonly priceLimitBps?: number;
   /** 按标的覆盖涨跌停幅度（板块/ST/退市整理期/新股）；返回 undefined 表示没有涨跌停。 */
@@ -475,6 +477,9 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
 
     if (!Number.isFinite(intent.limitPrice) || intent.limitPrice <= 0) return { error: 'paper-limit-price-required' };
     const price = priceOfTick(intent.limitPrice, instrument?.tickSize);
+    if (rules.maxPrice !== undefined && (intent.limitPrice > rules.maxPrice || price > rules.maxPrice)) {
+      return { error: 'price-out-of-range' };
+    }
     if (instrument?.minNotional !== undefined && intent.qty * price < instrument.minNotional) return { error: 'order-too-small' };
     return { qty: intent.qty, price };
   }

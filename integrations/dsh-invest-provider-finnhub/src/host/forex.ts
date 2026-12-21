@@ -1,5 +1,6 @@
 /** 外汇 venue：交易所 × 货币对目录 + 付费 K 线。 */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { CatalogFacet, EgressPort, MarketKey, SymbolRow, VenueManifest } from 'dsh-invest';
 import { FOREX_DESCRIPTION, FOREX_LABEL } from '../shared/descriptor.ts';
 import type { FinnhubAuthOptions } from './auth.ts';
@@ -92,8 +93,9 @@ export function forexManifest(options: {
   readonly base?: string;
   readonly now?: () => number;
 }): VenueManifest {
+  const id = 'finnhub.forex';
   return {
-    id: 'finnhub.forex',
+    id,
     display: FOREX_LABEL,
     description: FOREX_DESCRIPTION,
     assetClass: 'fx',
@@ -118,6 +120,13 @@ export function forexManifest(options: {
         cap: FOREX_EXCHANGE_CAP,
         normalize: forexSymbolOf,
         type: 'fx',
+      }),
+      execution: cashPaperExecution(id, {
+        market: 'fx', currency: 'USD',
+        tickerOf(raw) {
+          const pair = forexSymbolOf(raw);
+          return pair?.endsWith('_USD') && !pair.endsWith('USD_USD') ? pair : undefined;
+        },
       }),
       history: candleHistoryFacet({
         auth: options.auth,

@@ -1,5 +1,6 @@
 /** Finnhub 的 venue：美股目录 / K 线 / 报价 / 详情。 */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import type { FinnhubAuthOptions } from '../host/auth.ts';
 import { cryptoManifest } from '../host/crypto.ts';
@@ -13,7 +14,7 @@ import { finnhubDetailFacet } from '../host/detail.ts';
 import type { TokenGate } from '../host/gate.ts';
 import { finnhubHistoryFacet } from '../host/history.ts';
 import { finnhubQuoteFacet } from '../host/quote.ts';
-import { finnhubAccepts } from '../host/symbol.ts';
+import { finnhubAccepts, finnhubSymbolOf } from '../host/symbol.ts';
 import { US_MARKET_HOLIDAYS } from './calendar.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
@@ -52,6 +53,7 @@ export function stockManifest(options: FinnhubManifestOptions): VenueManifest {
     facets: {
       catalog: finnhubCatalogFacet(options),
       history: finnhubHistoryFacet(options),
+      execution: cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: finnhubSymbolOf }),
       quote: finnhubQuoteFacet(options),
       detail: finnhubDetailFacet(options),
       stream: finnhubTradesFacet({ auth: options.auth, markets: ['stock'] }),

@@ -5,7 +5,7 @@
 
 ```text
 dataset:  tdx:daily-package     某交易日沪深京全市场（一行一只证券）
-venue:    tdx                   沪深京 A 股（裸 6 位代码）的 catalog / history / snapshot / lake
+venue:    tdx                   沪深京 A 股（裸 6 位代码）的 catalog / history / snapshot / lake / execution
 ```
 
 装上它，宿主多出上面的 dataset 与 venue；卸掉它，依赖它的卡片显示 `dataset-missing`，
@@ -135,7 +135,7 @@ GET https://www.tdx.com.cn/products/data/data/g4day/YYYYMMDD.zip
 ## 不接的面
 
 - `quote` / `stream`：盘后包没有盘中行情，硬造一条推送只会让自选显示昨天的价格。
-- `execution`：不是券商通道。
+- 实盘下单。它提供的 `paper:tdx:stock` 只按盘后日线模拟撮合。
 - `detail`：包里只有代码、名称与当日 OHLC，没有公告/简讯/公司资料。
 
 ## 许可

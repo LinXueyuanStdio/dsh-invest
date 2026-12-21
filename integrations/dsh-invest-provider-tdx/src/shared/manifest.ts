@@ -4,6 +4,7 @@
  * @module dsh-invest-provider-tdx/shared/manifest
  */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { DataKind, Timeframe, VenueManifest } from 'dsh-invest';
 import type { TdxDays } from '../host/days.ts';
 import { tdxCatalog, tdxHistory, tdxSnapshot } from '../host/facets.ts';
@@ -49,6 +50,9 @@ export function tdxVenue(options: TdxVenueOptions): VenueManifest {
     facets: {
       catalog: tdxCatalog(options.days),
       history: tdxHistory(options.days),
+      execution: cashPaperExecution(TDX_VENUE, {
+        market: TDX_MARKET, currency: 'CNY', daily: true, tickerOf: (raw) => isEquity(raw) ? raw : undefined,
+      }),
       snapshot: tdxSnapshot(options.days),
       lake: {
         caps: {

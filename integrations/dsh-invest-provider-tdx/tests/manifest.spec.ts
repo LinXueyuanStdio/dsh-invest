@@ -19,9 +19,9 @@ describe('tdx venue manifest', () => {
     expect(manifest.markets[0]?.clock?.holidays).toContain('2026-10-01');
   });
 
-  it('四个切面：catalog / history / snapshot / lake', () => {
+  it('五个切面：catalog / history / snapshot / lake / execution', () => {
     const facets = venue().facets;
-    expect(Object.keys(facets).sort()).toEqual(['catalog', 'history', 'lake', 'snapshot']);
+    expect(Object.keys(facets).sort()).toEqual(['catalog', 'execution', 'history', 'lake', 'snapshot']);
     expect(facets.catalog?.caps.names).toBe(true);
     expect(facets.history?.caps).toMatchObject({
       timeframes: ['1d'], pageSize: 320, adjust: ['none'], planes: { stock: 'stock:cn' },

@@ -1,11 +1,12 @@
 /** Twelve Data 的两个 venue：美股与外汇。 */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import type { TwelveAuth } from '../host/auth.ts';
 import type { TokenGate } from '../host/gate.ts';
 import { twelveCatalogFacet } from '../host/catalog.ts';
 import { twelveFxCatalogFacet } from '../host/fx-catalog.ts';
-import { twelveAccepts } from '../host/symbol.ts';
+import { twelveAccepts, twelveSymbolOf } from '../host/symbol.ts';
 import { twelveHistoryFacet } from '../host/venue.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 import {
@@ -13,6 +14,7 @@ import {
   FX_LABEL,
   FX_VENUE_ID,
   twelveFxAccepts,
+  twelveFxTickerOf,
   twelveFxSymbolOf,
 } from './fx.ts';
 
@@ -46,7 +48,11 @@ export function twelveManifests(options: {
         holidays: US_HOLIDAYS,
       },
     }],
-    facets: { catalog: twelveCatalogFacet({ auth: options.auth }), history: twelveHistoryFacet(options) },
+    facets: {
+      catalog: twelveCatalogFacet({ auth: options.auth }),
+      history: twelveHistoryFacet(options),
+      execution: cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: twelveSymbolOf }),
+    },
   }, {
     id: FX_VENUE_ID,
     display: FX_LABEL,
@@ -65,6 +71,13 @@ export function twelveManifests(options: {
       },
     }],
     facets: {
+      execution: cashPaperExecution(FX_VENUE_ID, {
+        market: 'fx', currency: 'USD',
+        tickerOf(raw) {
+          const pair = twelveFxTickerOf(raw);
+          return pair?.endsWith('USD') && pair !== 'USDUSD' ? pair : undefined;
+        },
+      }),
       catalog: twelveFxCatalogFacet({ auth: options.auth }),
       history: twelveHistoryFacet({
         ...options,

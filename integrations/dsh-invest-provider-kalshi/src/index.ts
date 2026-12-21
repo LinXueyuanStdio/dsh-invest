@@ -1,14 +1,12 @@
 /**
  * 宿主半入口：把 Kalshi 预测市场注册进核心的微内核。
  *
- * 一份 manifest、四个切面（同一个 `ctx.effect`，撤就整批撤）：
+ * 一份 manifest、五个切面（同一个 `ctx.effect`，撤就整批撤）：
  *  · `catalog` —— 活跃、非组合市场（ticker + 问题 · 合约）
  *  · `history` —— 0–1 概率 K 线（1h 原生，1d 本地聚合）
  *  · `quote`   —— 按 ticker 的批量报价（买一 / 卖一 / 最近成交）
  *  · `detail`  —— 简况：结算规则、结算时间、行权价
- *
- * 只读：没有 execution 切面，所以界面上不会出现一个点不动的下单按钮。
- * 下单要 RSA-PSS 签名，v1 不做（ROADMAP §5.1）。
+ *  · `execution` —— 本地模拟盘，只盯市，不自动兑付
  *
  * 本模块**不** value-import 核心，也不被核心 import —— 两侧只共享类型契约。
  *
@@ -59,5 +57,5 @@ export function apply(ctx: InvestHostCtx): void {
     ),
     'kalshi:venues',
   );
-  log.info('数据源 kalshi 已注册（预测市场：目录 / 概率 K 线 / 批量报价 / 简况；只读，不含下单）');
+  log.info('数据源 kalshi 已注册（预测市场：目录 / 概率 K 线 / 批量报价 / 简况 / 本地模拟盘）');
 }

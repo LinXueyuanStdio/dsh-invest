@@ -8,6 +8,7 @@
  * @module dsh-invest-provider-yahoo/shared/manifest
  */
 
+import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { CN_MARKET_HOLIDAYS, US_MARKET_HOLIDAYS } from './calendar.ts';
 import {
@@ -22,6 +23,7 @@ import {
 import { yahooHistoryFacet } from '../host/venue.ts';
 import {
   yahooAccepts,
+  yahooSymbolOf,
   yahooIndexAccepts,
   yahooIndexSymbolOf,
   yahooWorldIndexAccepts,
@@ -131,6 +133,19 @@ export function yahooManifests(): VenueManifest[] {
       facets: {
         catalog: yahooCatalogFacet(market),
         history: yahooHistoryFacet(market),
+        execution: cashPaperExecution(venue.id, {
+          market: 'stock',
+          currency: { us: 'USD', cn: 'CNY', hk: 'HKD', jp: 'JPY', kr: 'KRW', tw: 'TWD', in: 'INR' }[market],
+          lotSize: market === 'jp' ? 100 : market === 'tw' ? 1_000 : undefined,
+          tickerOf(raw) {
+            const ticker = yahooSymbolOf(market, raw);
+            if (market === 'cn' && ticker) {
+              const exchange = ticker.endsWith('.SS') ? 'SH' : 'SZ';
+              if (ashareExchangeOf(ticker.slice(0, 6)) !== exchange) return undefined;
+            }
+            return ticker;
+          },
+        }),
       },
     };
   });

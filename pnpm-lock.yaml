@@ -285,6 +285,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -704,6 +707,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -743,6 +749,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -800,6 +809,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -818,6 +830,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -939,6 +954,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -960,6 +978,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -981,6 +1002,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -999,6 +1023,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1090,6 +1117,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1151,6 +1181,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1241,6 +1274,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1326,6 +1362,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1422,6 +1461,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1440,6 +1482,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1458,6 +1503,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1476,6 +1524,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1494,6 +1545,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1580,6 +1634,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

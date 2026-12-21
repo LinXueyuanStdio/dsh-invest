@@ -3,7 +3,7 @@
  *
  * 上游是 42 的公开只读 REST API（`rest.ft.42.space`，文档标注 Alpha）：市场目录、
  * 结果代币价格/K 线、报价与市场详情都免认证。交易在 BNB Chain 的合约上（mint /
- * redeem / claim），REST 没有下单接口，所以本包只声明读切面。
+ * redeem / claim），REST 没有下单接口，执行面仅提供本地模拟盘。
  *
  * 注意价格语义：42 的 outcome token 价格是 USDT 计价的结果代币价格，不是固定
  * 1 美元结算合约里的概率；核心按原始价格展示，不做 0–1 夹逼，也不要求价格和为 1。
@@ -25,8 +25,8 @@ export const VENUE_LABEL = { zh: '42.space', en: '42.space' } as const;
 
 /** 一句话说明（插件页的数据源列表读它）。 */
 export const VENUE_DESCRIPTION = {
-  zh: '42.space 事件结果代币：目录、USDT 价格 K 线、报价与简况。只读（REST），下单在链上，不含交易。',
-  en: '42.space event outcome tokens: catalog, USDT price candles, quotes and profiles. Read-only over REST; trading lives on-chain and is not included.',
+  zh: '42.space 事件结果代币：目录、USDT 价格 K 线、报价与简况。支持本地模拟盘，不执行链上交易。',
+  en: '42.space event outcome tokens: catalog, USDT price candles, quotes and profiles. Local paper trading only, without on-chain transactions.',
 } as const;
 
 /** 设置页的外链。 */

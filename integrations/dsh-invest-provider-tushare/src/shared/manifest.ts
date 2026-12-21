@@ -1,5 +1,5 @@
 /**
- * TuShare 的 manifest：**按交易所三份 venue** + catalog / history 两个切面。
+ * TuShare 的 manifest：**按交易所三份 venue** + catalog / history / paper。
  *
  * 每份只覆盖一个交易所（`tushare.sh.stock` / `tushare.sz.stock` / `tushare.bj.stock`），
  * 与东财的 `eastmoney.sh.stock` / `eastmoney.sz.stock` / `eastmoney.bj.stock` 同构。
@@ -9,24 +9,24 @@
  * 三份 manifest 共用同一个上游客户端，所以目录与 K 线排在同一条串行队列里 ——
  * TuShare 按「每分钟每接口多少次」限速，一次突发（三家目录 + 几页 K 线）更容易撞线。
  *
- * 没有 `snapshot` / `stream` / `detail` / `lake` / `execution`：
+ * 没有 `snapshot` / `stream` / `detail` / `lake`：
  *
  *  · 快照（24h 涨跌与成交额）TuShare 没有横截面快照接口，`daily` 是逐标的的；
  *  · 推送 TuShare 不提供，图表按 3 秒轮询拿最新一根（上游日线在收盘后入库，
  *    盘中看到的是上一交易日，这是上游的语义）；
  *  · 详情面板的四个 section 本包不认领（资讯/公告/简况/盘口各有专门的 provider）；
- *  · 湖驱动没有：日线一次能拿 6000 行（≈23 年），回填的收益不值一个新驱动；
- *  · 执行面没有：这是数据源，不是券商。
+ *  · 湖驱动没有：日线一次能拿 6000 行（≈23 年），回填的收益不值一个新驱动。
  *
  * @module dsh-invest-provider-tushare/shared/manifest
  */
 
+import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { MarketDecl, VenueManifest } from 'dsh-invest';
 import { createTushareCatalog } from '../host/catalog.ts';
 import { createTushareHistory } from '../host/history.ts';
 import { createTushareClient, type TushareClient } from '../host/http.ts';
 import type { CredentialSeamLike } from '../host/auth.ts';
-import { acceptsOnExchange } from '../host/symbol.ts';
+import { acceptsOnExchange, parseTushareTicker } from '../host/symbol.ts';
 import {
   A_SHARE_HOLIDAYS,
   EXCHANGE_VENUES,
@@ -112,6 +112,13 @@ export function tushareManifests(options: TushareManifestOptions = {}): readonly
       markets: [stockMarket(venue)],
       facets: {
         catalog: createTushareCatalog(common),
+        execution: cashPaperExecution(venue.venue, {
+          market: MARKET_KEY, currency: 'CNY',
+          tickerOf(raw) {
+            const parsed = parseTushareTicker(raw);
+            return parsed?.exchange === venue.exchange && ashareExchangeOf(parsed.code) === venue.exchange ? parsed.code : undefined;
+          },
+        }),
         history: createTushareHistory({
           ...common,
           ...(options.now === undefined ? {} : { now: options.now }),

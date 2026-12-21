@@ -1,14 +1,15 @@
 /**
  * `jpx` venue 的 manifest。
  *
- * 一个身份、一个市场(`stock`)、两个切面:目录(上場銘柄一覧)与日线(J-Quants)。
+ * 一个身份、一个市场(`stock`)、目录(上場銘柄一覧)与日线(J-Quants)，附日线模拟盘。
  * 目录免 Key;日线要 `JQUANTS_API_KEY`。
  *
  * @module dsh-invest-provider-jpx/shared/manifest
  */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
-import { PLUGIN_NAME, VENUE_ID, jpxAccepts } from './descriptor.ts';
+import { PLUGIN_NAME, VENUE_ID, jpxAccepts, jpxCodeOf } from './descriptor.ts';
 import { jpxCatalogFacet } from '../host/catalog.ts';
 import { jpxHistoryFacet } from '../host/history.ts';
 
@@ -42,6 +43,9 @@ export function jpxManifests(): VenueManifest[] {
     facets: {
       catalog: jpxCatalogFacet(),
       history: jpxHistoryFacet(),
+      execution: cashPaperExecution(VENUE_ID, {
+        market: 'stock', currency: 'JPY', tickerOf: jpxCodeOf, daily: true, lotSize: 100,
+      }),
     },
   }];
 }

@@ -5,10 +5,10 @@
 装上它，宿主多出一个行情源：
 
 ```text
-venue:  kalshi   （catalog + history + quote + detail；图表里写 kalshi:KXBTCD-26NOV2817-T58999.99）
+venue:  kalshi   （catalog + history + quote + detail + execution；图表里写 kalshi:KXBTCD-26NOV2817-T58999.99）
 ```
 
-四个切面：**目录**（活跃、非组合市场）、**概率 K 线**（1h 原生 / 1d 本地聚合）、
+四个行情切面：**目录**（活跃、非组合市场）、**概率 K 线**（1h 原生 / 1d 本地聚合）、
 **批量报价**（买一 / 卖一 / 最近成交）、**简况**（结算规则、结算时间、行权价）。
 
 卸掉它，图表里就没有 `Kalshi` 这个源，自选里它的行没有价；其它界面不受影响。
@@ -18,9 +18,9 @@ venue:  kalshi   （catalog + history + quote + detail；图表里写 kalshi:KXB
 1. **公开行情、不需要 key。** 目录、K 线、单市场详情、盘口都在
    `https://api.elections.kalshi.com/trade-api/v2` 下免认证可读（2026-11-28 实测 200）。
    本包**只带一个 UA**，不读凭据、不碰 `KALSHI-ACCESS-*`。
-2. **下单没有实现。** 交易要 `RSA-PSS(SHA256)` 签 `ts + METHOD + path` 并带
+2. **仅支持本地模拟盘。** 实盘交易要 `RSA-PSS(SHA256)` 签 `ts + METHOD + path` 并带
    `KALSHI-ACCESS-KEY-ID` / `-TIMESTAMP` / `-SIGNATURE` 三个头（ROADMAP §5.1 记了形状）。
-   本包不声明 `execution` 切面，所以界面上不会出现一个点不动的下单按钮。
+   `paper:kalshi:prediction` 按美元模拟买卖合约，只盯市，不自动兑付。
 3. **价格就是概率。** `yes_bid_dollars` / `yes_ask_dollars` / `last_price_dollars` 都是
    **美元字符串**（`"0.9100"`），0–1 之间的这个数既是价格也是概率。不要把它当币价做
    缩放：`1.0` 表示市场认为「一定发生」，`0` 表示「一定不发生」。
@@ -123,7 +123,7 @@ KXESOCCERGAME-26NOV280219TRINGIGI-TRIN
 
 ## 它不接什么
 
-- **不下单**（见上）；也不声明 `stream`（上游有公开 WS，但通道语义与退订没验证过）、
+- **不发实盘订单**（见上）；也不声明 `stream`（上游有公开 WS，但通道语义与退订没验证过）、
   `lake`（合约几天就结算，回填价值低）、`snapshot`（全市场快照要翻很多页，自选走
   `quote` 已经够）。
 - **不碰 `KXMVECROSSCATEGORY-*`**：组合市场没有可交易的单一问题，已在目录剔掉；

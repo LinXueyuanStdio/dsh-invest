@@ -1,11 +1,12 @@
 /** Polygon 的 venue：只做美股 history。 */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import type { PolygonAuth } from '../host/auth.ts';
 import type { TokenGate } from '../host/gate.ts';
 import { polygonCatalogFacet } from '../host/catalog.ts';
 import { polygonHistoryFacet } from '../host/venue.ts';
-import { polygonAccepts } from '../host/symbol.ts';
+import { polygonAccepts, polygonSymbolOf } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
 /** NYSE 假期（2024–2026，取自 fmp `shared/calendar.ts`）。 */
@@ -39,6 +40,10 @@ export function polygonManifests(options: {
         holidays: US_HOLIDAYS,
       },
     }],
-    facets: { catalog: polygonCatalogFacet(options), history: polygonHistoryFacet(options) },
+    facets: {
+      catalog: polygonCatalogFacet(options),
+      history: polygonHistoryFacet(options),
+      execution: cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: polygonSymbolOf }),
+    },
   }];
 }

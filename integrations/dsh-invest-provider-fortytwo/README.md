@@ -7,7 +7,7 @@ venue:  fortytwo
 ticker: 0x38d8ca35d8662b2c6c94199497d787c93aa34fee.2
 ```
 
-四个切面：
+四个行情切面：
 
 | 面 | 上游 |
 |---|---|
@@ -21,8 +21,8 @@ ticker: 0x38d8ca35d8662b2c6c94199497d787c93aa34fee.2
 1. **公开只读、不需要 Key。** 目录、K 线、价格与市场详情都在
    `https://rest.ft.42.space` 下免认证可读。文档标注这是 **REST API (Alpha)**，
    字段可能变化。本包只带一个 UA，不读凭据。
-2. **不接交易。** 42 的 mint / redeem / claim 是 BNB Chain（ChainId 56）上的合约调用，
-   REST 没有下单接口。本包不声明 `execution`，所以界面上不会出现下单按钮。
+2. **仅支持本地模拟盘。** 42 的 mint / redeem / claim 是 BNB Chain（ChainId 56）上的合约调用，
+   REST 没有下单接口。`paper:fortytwo:prediction` 按 USDT 模拟买卖，只盯市，不自动兑付。
 3. **价格不是概率。** 42 的 outcome token 用 USDT 计价，结算按资金池比例分配，
    payout 不是固定 1 美元。一个市场里所有 outcome 的价格之和**不必**等于 1；本包把
    上游 `price` 原样交给核心，核心按原始价格展示、不做 0–1 夹逼、不要求价格和为 1。
@@ -66,7 +66,7 @@ ticker: 0x38d8ca35d8662b2c6c94199497d787c93aa34fee.2
 
 ## 不接什么
 
-- `execution`：链上交易需要钱包、合约 ABI、签名与资金管理，不在本包。
+- 实盘交易需要钱包、合约 ABI、签名与资金管理，不在本包。
 - `stream`：公开文档里没有 WebSocket，报价靠轮询。
 - `lake`：先不接（事件市场结算后历史价值有限，且 42 的 OHLC 窗口语义需要单独验证）。
 - `snapshot`：价格走批量 `quote`。

@@ -1,13 +1,12 @@
 /**
  * 宿主半入口：把 42.space 事件结果代币注册进核心的微内核。
  *
- * 一份 manifest、四个切面（同一个 `ctx.effect`，撤就整批撤）：
+ * 一份 manifest、五个切面（同一个 `ctx.effect`，撤就整批撤）：
  *  · `catalog` —— 活跃市场 × outcome（`address.tokenId`）
  *  · `history` —— USDT 价格 K 线（原生桶 `1s/10s/1m/3m/30m/2h/6h/12h/1d`）
  *  · `quote`   —— 按 token 的当前价格（同一市场最多 50 个一批）
  *  · `detail`  —— 简况：问题、全部结果、价格、payout、结算时间
- *
- * 只读：没有 execution 切面。REST 是只读的；交易要 BNB Chain 钱包与合约调用。
+ *  · `execution` —— 本地模拟盘，只盯市，不自动兑付
  *
  * @module dsh-invest-provider-fortytwo
  */
@@ -54,5 +53,5 @@ export function apply(ctx: InvestHostCtx): void {
     ),
     'fortytwo:venues',
   );
-  log.info('数据源 fortytwo（42.space）已注册（事件结果代币：目录 / 价格 K 线 / 报价 / 简况；只读）');
+  log.info('数据源 fortytwo（42.space）已注册（事件结果代币：目录 / 价格 K 线 / 报价 / 简况 / 本地模拟盘）');
 }

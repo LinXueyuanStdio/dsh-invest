@@ -1,15 +1,16 @@
 /**
  * `twse` venue 的 manifest。
  *
- * 一个身份、一个市场(`stock`)、三个切面:目录(官方上市公司名录)、日线(官网
- * 个股日成交资讯)、收盘快照(每日收盘行情)。没有分钟线、没有推送 —— 交易所的
+ * 一个身份、一个市场(`stock`)、目录(官方上市公司名录)、日线(官网
+ * 个股日成交资讯)、收盘快照(每日收盘行情)，附日线模拟盘。没有分钟线、没有推送 —— 交易所的
  * 公开渠道不提供,声明了就是撒谎。
  *
  * @module dsh-invest-provider-twse/shared/manifest
  */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
-import { PLUGIN_NAME, VENUE_ID, twseAccepts } from './descriptor.ts';
+import { PLUGIN_NAME, VENUE_ID, twseAccepts, twseCodeOf } from './descriptor.ts';
 import { twseCatalogFacet } from '../host/catalog.ts';
 import { twseHistoryFacet } from '../host/history.ts';
 import { twseSnapshotFacet } from '../host/snapshot.ts';
@@ -45,6 +46,9 @@ export function twseManifests(): VenueManifest[] {
     facets: {
       catalog: twseCatalogFacet(),
       history: twseHistoryFacet(),
+      execution: cashPaperExecution(VENUE_ID, {
+        market: 'stock', currency: 'TWD', tickerOf: twseCodeOf, daily: true, lotSize: 1000,
+      }),
       snapshot: twseSnapshotFacet(),
     },
   }];

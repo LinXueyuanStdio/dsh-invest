@@ -13,6 +13,7 @@
  * @module dsh-invest-provider-sina/shared/manifest
  */
 
+import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { sinaFuturesCatalogFacet } from '../host/futures-catalog.ts';
 import { sinaFuturesHistoryFacet } from '../host/futures-history.ts';
@@ -66,6 +67,14 @@ export function sinaManifests(): readonly VenueManifest[] {
     facets: {
       catalog: sinaStockCatalogFacet(),
       history: sinaStockHistoryFacet(),
+      execution: cashPaperExecution(SINA_STOCK_VENUE, {
+        market: 'stock', currency: 'CNY',
+        tickerOf(raw) {
+          const ticker = raw.trim().toLowerCase();
+          return sinaStockAccepts(ticker) && ashareExchangeOf(ticker.slice(2)) === ticker.slice(0, 2).toUpperCase()
+            ? ticker : undefined;
+        },
+      }),
       quote: sinaStockQuoteFacet(),
       stream: createSinaStockStream(),
       detail: sinaDetailFacet(),
@@ -88,6 +97,10 @@ export function sinaManifests(): readonly VenueManifest[] {
     }],
     facets: {
       catalog: sinaEtfCatalogFacet(),
+      execution: cashPaperExecution(SINA_ETF_VENUE, {
+        market: 'etf', currency: 'CNY',
+        tickerOf: (raw) => sinaEtfAccepts(raw) ? raw.trim().toLowerCase() : undefined,
+      }),
       history: sinaStockHistoryFacet({ markets: ['etf'], planes: { etf: 'etf:cn' } }),
       quote: sinaStockQuoteFacet(),
       stream: createSinaStockStream({ venue: SINA_ETF_VENUE, markets: ['etf'] }),

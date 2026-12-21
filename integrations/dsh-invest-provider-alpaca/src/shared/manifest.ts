@@ -1,9 +1,10 @@
 /** Alpaca 的 venue：美股 history。 */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import type { AlpacaAuth } from '../host/auth.ts';
 import { alpacaCatalogFacet } from '../host/catalog.ts';
-import { alpacaAccepts } from '../host/symbol.ts';
+import { alpacaAccepts, alpacaSymbolOf } from '../host/symbol.ts';
 import { alpacaHistoryFacet } from '../host/venue.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
@@ -34,6 +35,10 @@ export function alpacaManifests(options: { readonly auth: AlpacaAuth }): VenueMa
         holidays: US_HOLIDAYS,
       },
     }],
-    facets: { catalog: alpacaCatalogFacet({ auth: options.auth }), history: alpacaHistoryFacet(options) },
+    facets: {
+      catalog: alpacaCatalogFacet({ auth: options.auth }),
+      history: alpacaHistoryFacet(options),
+      execution: cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: alpacaSymbolOf }),
+    },
   }];
 }

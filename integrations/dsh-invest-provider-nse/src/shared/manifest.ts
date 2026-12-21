@@ -1,14 +1,15 @@
 /**
  * `nse` venue 的 manifest。
  *
- * 一个身份、一个市场(`stock`)、三个切面:目录(上市名录)、日线(逐日全市场文件)、
- * 收盘快照。没有分钟线、没有推送。
+ * 一个身份、一个市场(`stock`)、目录(上市名录)、日线(逐日全市场文件)、
+ * 收盘快照，附日线模拟盘。没有分钟线、没有推送。
  *
  * @module dsh-invest-provider-nse/shared/manifest
  */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
-import { PLUGIN_NAME, VENUE_ID, nseAccepts } from './descriptor.ts';
+import { PLUGIN_NAME, VENUE_ID, nseAccepts, nseSymbolOf } from './descriptor.ts';
 import { nseCatalogFacet } from '../host/catalog.ts';
 import { nseHistoryFacet } from '../host/history.ts';
 import { nseSnapshotFacet } from '../host/snapshot.ts';
@@ -42,6 +43,9 @@ export function nseManifests(): VenueManifest[] {
     facets: {
       catalog: nseCatalogFacet(),
       history: nseHistoryFacet(),
+      execution: cashPaperExecution(VENUE_ID, {
+        market: 'stock', currency: 'INR', tickerOf: nseSymbolOf, daily: true,
+      }),
       snapshot: nseSnapshotFacet(),
     },
   }];

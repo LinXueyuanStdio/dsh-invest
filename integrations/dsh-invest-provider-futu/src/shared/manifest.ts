@@ -1,9 +1,10 @@
 /** Futu 的四个 venue：港股、美股、沪股、深股。 */
 
+import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { futuHistoryFacet } from '../host/venue.ts';
 import { futuCatalogFacet } from '../host/catalog.ts';
-import { futuAccepts, type FutuMarket } from '../host/symbol.ts';
+import { futuAccepts, futuSymbolOf, type FutuMarket } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
 const CN_HOLIDAYS = [
@@ -72,6 +73,16 @@ export function futuManifests(): VenueManifest[] {
     }],
     facets: {
       catalog: futuCatalogFacet(venue.suffix),
+      execution: cashPaperExecution(venue.id, {
+        market: 'stock',
+        currency: venue.suffix === 'HK' ? 'HKD' : venue.suffix === 'US' ? 'USD' : 'CNY',
+        tickerOf(raw) {
+          const symbol = futuSymbolOf(raw);
+          if (symbol?.market !== venue.suffix) return undefined;
+          if ((symbol.market === 'SH' || symbol.market === 'SZ') && ashareExchangeOf(symbol.code) !== symbol.market) return undefined;
+          return `${symbol.code}.${symbol.market}`;
+        },
+      }),
       history: futuHistoryFacet({
         planes: {
           stock: venue.suffix === 'HK' ? 'stock:hk'

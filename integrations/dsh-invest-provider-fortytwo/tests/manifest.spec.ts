@@ -34,9 +34,9 @@ describe('fortytwo manifest', () => {
     expect(acceptsFortytwoTicker('0x38d8ca35d8662b2c6c94199497d787c93aa34fee.2')).toBe(true);
   });
 
-  it('四个只读切面，其余刻意缺席', () => {
-    expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'history', 'quote']);
-    expect(manifest.facets.execution).toBeUndefined();
+  it('四个只读切面和本地模拟盘，其余刻意缺席', () => {
+    expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'quote']);
+    expect(manifest.facets.execution?.caps.modes).toEqual(['paper']);
     expect(manifest.facets.stream).toBeUndefined();
     expect(manifest.facets.lake).toBeUndefined();
     expect(manifest.facets.snapshot).toBeUndefined();

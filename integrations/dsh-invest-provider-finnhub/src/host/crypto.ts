@@ -1,5 +1,6 @@
 /** 加密 venue：交易所 × 交易对目录、付费 K 线与币种简况。 */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type {
   DetailFacet,
   DetailPorts,
@@ -129,8 +130,9 @@ export function cryptoManifest(options: {
   readonly base?: string;
   readonly now?: () => number;
 }): VenueManifest {
+  const id = 'finnhub.crypto';
   return {
-    id: 'finnhub.crypto',
+    id,
     display: CRYPTO_LABEL,
     description: CRYPTO_DESCRIPTION,
     assetClass: 'crypto',
@@ -152,6 +154,13 @@ export function cryptoManifest(options: {
         normalize: cryptoSymbolOf,
         type: 'crypto',
         timeoutMs: 120_000,
+      }),
+      execution: cashPaperExecution(id, {
+        market: 'spot', currency: 'USDT', lotSize: 0.00000001,
+        tickerOf(raw) {
+          const pair = cryptoSymbolOf(raw);
+          return pair && /:[A-Z0-9]+USDT$/.test(pair) && !pair.endsWith(':USDTUSDT') ? pair : undefined;
+        },
       }),
       history: candleHistoryFacet({
         auth: options.auth,

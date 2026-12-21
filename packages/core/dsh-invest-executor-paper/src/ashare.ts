@@ -54,3 +54,11 @@ export function ashareEtfIsT0(raw: string, name: string | undefined): boolean {
   if (text === '') return false;
   return /(?:跨境|QDII|海外|全球|国际|亚太|东南亚|沙特|印度|越南|美国|日本|韩国|德国|法国|中概|港股|恒生|纳指|标普|日经|黄金|白银|豆粕|有色|能源|原油|商品|国债|地方债|信用债|短融|政金债|债|货币|日利|添益|保证金|现金)/.test(text);
 }
+
+/** 模拟盘按股票号段校验交易所，避免把指数（例如沪市 000001）当成个股。 */
+export function ashareExchangeOf(code: string): 'SH' | 'SZ' | 'BJ' | undefined {
+  if (/^(?:60[0135]|68[89])\d{3}$/.test(code)) return 'SH';
+  if (/^(?:00[0-3]|30[01])\d{3}$/.test(code)) return 'SZ';
+  if (/^(?:[48]\d{5}|92\d{4})$/.test(code)) return 'BJ';
+  return undefined;
+}

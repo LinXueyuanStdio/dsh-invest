@@ -1,19 +1,20 @@
 /**
- * `fortytwo` venue 的 manifest：一个身份 + 四个切面。
+ * `fortytwo` venue 的 manifest：一个身份 + 五个切面。
  *
- * 不声明 `execution`（REST 只读，交易在 BNB Chain 的合约上）；不声明 `stream`
+ * 仅本地模拟盘（不调用链上合约）；不声明 `stream`
  * （没有公开 WS）；不声明 `lake`（还没验证回填价值）；不声明 `snapshot`（价格走
  * 批量 `quote`）。
  *
  * @module dsh-invest-provider-fortytwo/shared/manifest
  */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { createFortytwoCatalog } from '../host/catalog.ts';
 import { createFortytwoDetail } from '../host/detail.ts';
 import { createFortytwoHistory } from '../host/history.ts';
 import { createFortytwoQuote } from '../host/quote.ts';
-import { acceptsFortytwoTicker } from '../host/ticker.ts';
+import { acceptsFortytwoTicker, parseTicker, tickerOf } from '../host/ticker.ts';
 import {
   ASSET_CLASS,
   MARKET_DISPLAY,
@@ -65,6 +66,13 @@ export function fortytwoManifests(options: FortytwoManifestOptions = {}): readon
         ...(base === undefined ? {} : { base }),
         ...(pages === undefined ? {} : { pages }),
         ...(options.warn === undefined ? {} : { warn: options.warn }),
+      }),
+      execution: cashPaperExecution(VENUE_ID, {
+        market: MARKET_KEY, currency: 'USDT',
+        tickerOf(raw) {
+          const parsed = parseTicker(raw);
+          return parsed && tickerOf(parsed.market, parsed.tokenId);
+        },
       }),
       history: createFortytwoHistory({
         ...(base === undefined ? {} : { base }),

@@ -7,10 +7,11 @@
  * @module dsh-invest-provider-ecb/shared/manifest
  */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { ecbFxCatalogFacet } from '../host/fx-catalog.ts';
 import { ecbFxHistoryFacet } from '../host/fx-history.ts';
-import { ECB_FX_DEFAULT_INSTRUMENT, ECB_FX_VENUE, ecbFxAccepts } from './fx.ts';
+import { ECB_FX_DEFAULT_INSTRUMENT, ECB_FX_VENUE, ecbFxAccepts, ecbFxPairOf } from './fx.ts';
 
 /** 外汇的时钟：一天 24 小时；周末休市由宿主的 openWindows 过滤。 */
 const FX_CLOCK = Object.freeze({
@@ -40,6 +41,13 @@ export function ecbManifests(): readonly VenueManifest[] {
     facets: {
       catalog: ecbFxCatalogFacet(),
       history: ecbFxHistoryFacet(),
+      execution: cashPaperExecution(ECB_FX_VENUE, {
+        market: 'fx', currency: 'USD', daily: true,
+        tickerOf(raw) {
+          const pair = ecbFxPairOf(raw);
+          return pair?.quote === 'USD' ? pair.ticker : undefined;
+        },
+      }),
     },
   }];
 }

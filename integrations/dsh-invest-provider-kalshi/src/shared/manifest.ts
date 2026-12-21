@@ -1,12 +1,10 @@
 /**
- * `kalshi` venue 的 manifest：一个身份 + 四个切面。
+ * `kalshi` venue 的 manifest：一个身份 + 五个切面。
  *
  * 身份（`kalshi` / 预测市场）只在这里出现一次；核心把 catalog / history / quote /
  * detail 投影成旧的 `Venue`、报价面与详情面，图表、自选与设置页一行不改。
  *
- * **不声明**的四个切面都是 v1 刻意不做的：
- *  · `execution` —— 下单要 `RSA-PSS(SHA256)` 签 `ts+METHOD+path` 并带
- *    `KALSHI-ACCESS-*`，本包不做（ROADMAP §5.1 记了形状）；
+ * 执行面只做本地模拟盘，不连接交易账户。其余未声明的切面：
  *  · `stream` —— 上游有公开 WS，但没有验证过通道语义与退订；
  *  · `lake` —— 概率 K 线的回填价值低（合约几天就结算），先不接；
  *  · `snapshot` —— 全市场快照要翻很多页，自选的价走批量 `quote` 已经够了。
@@ -14,12 +12,13 @@
  * @module dsh-invest-provider-kalshi/shared/manifest
  */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import { createKalshiCatalog } from '../host/catalog.ts';
 import { createKalshiDetail } from '../host/detail.ts';
 import { createKalshiHistory } from '../host/history.ts';
 import { createKalshiQuote } from '../host/quote.ts';
-import { acceptsKalshiTicker } from '../host/ticker.ts';
+import { acceptsKalshiTicker, parseTicker } from '../host/ticker.ts';
 import {
   ASSET_CLASS,
   MARKET_DISPLAY,
@@ -79,6 +78,9 @@ export function kalshiManifests(options: KalshiManifestOptions = {}): readonly V
         ...(base === undefined ? {} : { base }),
         ...(pages === undefined ? {} : { pages }),
         ...(options.warn === undefined ? {} : { warn: options.warn }),
+      }),
+      execution: cashPaperExecution(VENUE_ID, {
+        market: MARKET_KEY, currency: 'USD', tickerOf: parseTicker, maxPrice: 1,
       }),
       history: createKalshiHistory({
         ...(base === undefined ? {} : { base }),

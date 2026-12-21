@@ -30,7 +30,7 @@ describe('apply', () => {
     apply(ctx);
     expect(venues.map((one) => one.id)).toEqual(['tdx']);
     expect(venues[0]?.plugin).toBe('dsh-invest-provider-tdx');
-    expect(Object.keys(venues[0]?.facets ?? {}).sort()).toEqual(['catalog', 'history', 'lake', 'snapshot']);
+    expect(Object.keys(venues[0]?.facets ?? {}).sort()).toEqual(['catalog', 'execution', 'history', 'lake', 'snapshot']);
     expect(datasets.map((one) => one.id)).toEqual(['tdx:daily-package']);
     expect(datasets.every((one) => one.plugin === 'dsh-invest-provider-tdx')).toBe(true);
     for (const dispose of disposers) dispose();

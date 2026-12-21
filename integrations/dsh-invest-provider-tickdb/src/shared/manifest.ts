@@ -1,3 +1,4 @@
+import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
 import type { Auth } from '../host/auth.ts';
 import { tickDbCatalog } from '../host/catalog.ts';
@@ -32,6 +33,10 @@ export function tickDbManifests(auth: Auth): readonly VenueManifest[] {
     facets: {
       catalog: tickDbCatalog(auth),
       history: tickDbHistory(auth),
+      execution: cashPaperExecution(SOURCE_ID, {
+        market: 'stock', currency: 'CNY',
+        tickerOf: (raw) => A_SHARE_SYMBOL.test(raw) && ashareExchangeOf(raw.slice(0, 6)) === raw.slice(7) ? raw : undefined,
+      }),
       quote: tickDbQuote(auth),
       stream: tickDbStream(auth),
     },

@@ -1,3 +1,4 @@
+import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { MarketDecl, VenueManifest } from 'dsh-invest';
 import type { Auth } from '../host/auth.ts';
 import { klineShareCatalog } from '../host/catalog.ts';
@@ -48,6 +49,19 @@ export function klineShareManifests(auth: Auth): readonly VenueManifest[] {
     facets: {
       catalog: klineShareCatalog(auth),
       history: klineShareHistory(auth),
+      execution: cashPaperExecution(SOURCE_ID,
+        {
+          market: 'stock', currency: 'CNY',
+          tickerOf(raw) {
+            const exchange = raw.endsWith('.SS') ? 'SH' : raw.slice(7);
+            return STOCK_SYMBOL.test(raw) && ashareExchangeOf(raw.slice(0, 6)) === exchange ? raw : undefined;
+          },
+        },
+        {
+          market: 'etf', currency: 'CNY',
+          tickerOf: (raw) => ETF_SYMBOL.test(raw) && raw.endsWith(raw.startsWith('5') ? '.SS' : '.SZ') ? raw : undefined,
+        },
+      ),
       quote: klineShareQuote(auth),
       stream: klineShareStream(auth),
     },

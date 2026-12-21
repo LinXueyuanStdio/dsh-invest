@@ -22,7 +22,7 @@ describe('tushare manifest', () => {
     }
   });
 
-  it('一份 manifest：一个 A 股市场 + catalog / history 两个切面', () => {
+  it('一份 manifest：一个 A 股市场 + catalog / history / paper', () => {
     expect(manifest!.facets.catalog).toBeDefined();
     expect(manifest!.facets.history).toBeDefined();
     // 没有的面不要声明：声明了界面就会画一个点不动的入口。
@@ -30,7 +30,7 @@ describe('tushare manifest', () => {
     expect(manifest!.facets.stream).toBeUndefined();
     expect(manifest!.facets.detail).toBeUndefined();
     expect(manifest!.facets.lake).toBeUndefined();
-    expect(manifest!.facets.execution).toBeUndefined();
+    expect(manifest!.facets.execution?.caps.modes).toEqual(['paper']);
   });
 
   it('周期是契约写法，页宽是上游真实上限，复权只声明兑现得了的两档', () => {

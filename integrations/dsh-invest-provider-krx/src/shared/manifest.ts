@@ -1,14 +1,15 @@
 /**
  * `krx` venue 的 manifest。
  *
- * 一个身份、一个市场(`stock`)、两个切面:目录(KIND 상장법인목록,免 Key)与
- * 日线(公共数据门户「주식시세정보」,需要 `DATA_GO_KR_KEY`)。
+ * 一个身份、一个市场(`stock`)、目录(KIND 상장법인목록,免 Key)与
+ * 日线(公共数据门户「주식시세정보」,需要 `DATA_GO_KR_KEY`)，附日线模拟盘。
  *
  * @module dsh-invest-provider-krx/shared/manifest
  */
 
+import { cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
-import { PLUGIN_NAME, VENUE_ID, krxAccepts } from './descriptor.ts';
+import { PLUGIN_NAME, VENUE_ID, krxAccepts, krxCodeOf } from './descriptor.ts';
 import { krxCatalogFacet } from '../host/catalog.ts';
 import { krxHistoryFacet } from '../host/history.ts';
 
@@ -41,6 +42,9 @@ export function krxManifests(): VenueManifest[] {
     facets: {
       catalog: krxCatalogFacet(),
       history: krxHistoryFacet(),
+      execution: cashPaperExecution(VENUE_ID, {
+        market: 'stock', currency: 'KRW', tickerOf: krxCodeOf, daily: true,
+      }),
     },
   }];
 }

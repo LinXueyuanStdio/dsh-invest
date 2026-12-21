@@ -2,7 +2,7 @@
  * Kalshi 源的身份与出厂参数。
  *
  * 上游是 **公开行情 API**：`/trade-api/v2` 下的 markets / candlesticks / 单市场详情
- * 全部免认证（2026-11-28 实测 200）。下单要 `RSA-PSS(SHA256)` 签 `ts+METHOD+path`
+ * 全部免认证（2026-11-28 实测 200）。实盘下单要 `RSA-PSS(SHA256)` 签 `ts+METHOD+path`
  * 并带 `KALSHI-ACCESS-*` 头，v1 **不实现**（见 ROADMAP §5.1 与本包 README）。
  *
  * 所有常量只在这里写一次：venue id、`/data/:venue/*` 的 venue 段、目录页数与
@@ -25,8 +25,8 @@ export const VENUE_LABEL = { zh: 'Kalshi 预测市场', en: 'Kalshi' } as const;
 
 /** 一句话说明（插件页的数据源列表读它）。 */
 export const VENUE_DESCRIPTION = {
-  zh: 'Kalshi 事件合约：以 0–1 的美元价格成交的「是/否」市场。只读行情（目录、概率 K 线、批量报价、简况），不含下单。',
-  en: 'Kalshi event contracts: yes/no markets that trade between $0 and $1. Read-only market data (catalog, probability candles, batch quotes, profile); order placement is not included.',
+  zh: 'Kalshi 事件合约：以 0–1 的美元价格成交的「是/否」市场。支持公开行情和本地模拟盘，不自动兑付。',
+  en: 'Kalshi event contracts: yes/no markets that trade between $0 and $1. Public market data and local paper trading without automatic payouts.',
 } as const;
 
 /** 设置页的外链。 */
