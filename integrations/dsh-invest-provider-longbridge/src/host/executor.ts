@@ -21,6 +21,7 @@ import type {
   HoldingView,
   OrderForm,
   OrderIntent,
+  OrderModification,
   OrderStatusView,
   RestingOrder,
   ProviderCredentials,
@@ -210,6 +211,8 @@ function openOrderRowOf(row: Record<string, unknown>): Record<string, unknown> |
     filledQty: numberOf(row['executed_quantity']) ?? 0,
     status,
     orderId,
+    venueOrderId: orderId,
+    ...(textOf(row['order_type']) === 'MO' ? { type: 'market' } : { type: 'limit' }),
   };
 }
 
@@ -641,6 +644,92 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
         if (error instanceof LongbridgeApiError && /not.?found|不存在|无效/i.test(error.message)) return false;
         throw error;
       }
+    },
+
+    /**
+     * 原生改单：`PUT /v1/trade/order`（长桥的 replace 保留同一张单）。
+     *
+     * 只改数量/价格/触发价；timeInForce 与 postOnly 不在 replace 协议里，明确拒绝，
+     * 不改写原单的其他条件。`quantity` 是改单后的**总**数量（含已成交）。
+     */
+    async modify(
+      account: TradingAccount,
+      order: RestingOrder,
+      change: OrderModification,
+    ): Promise<OrderStatusView> {
+      if (change.postOnly === true) throw executionError('not-covered', 'longbridge-modify-post-only-unsupported');
+      if (change.timeInForce !== undefined) throw executionError('not-covered', 'longbridge-modify-tif-unsupported');
+      const client = await clientFor(account, await readCredentials(account));
+      const orders = await todayOrders(client);
+      const target = orders.find((row) =>
+        (order.venueOrderId !== undefined && textOf(row['order_id']) === order.venueOrderId)
+        || clientOrderIdOfRemark(row['remark']) === order.clientOrderId
+        || textOf(row['order_id']) === order.clientOrderId);
+      const orderId = (target === undefined ? undefined : textOf(target['order_id']))
+        ?? order.venueOrderId
+        ?? (/^\d+$/.test(order.clientOrderId) ? order.clientOrderId : undefined);
+      if (orderId === undefined) throw executionError('rejected', 'longbridge-modify-order-not-found');
+      let detailRow: Record<string, unknown> | undefined;
+      try {
+        detailRow = await orderDetail(client, orderId);
+      } catch {
+        detailRow = undefined;
+      }
+      const current = detailRow ?? target;
+      if (current === undefined) throw executionError('rejected', 'longbridge-modify-order-not-found');
+      const status = orderStatusOf(current['status']);
+      if (status !== 'open' && status !== 'partial') {
+        throw executionError('rejected', 'longbridge-modify-order-not-open');
+      }
+      const quantity = change.qty ?? numberOf(current['quantity']) ?? order.qty;
+      const price = change.price ?? numberOf(current['price']) ?? order.price;
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        throw executionError('rejected', 'longbridge-modify-quantity-invalid');
+      }
+      // 本地已知的已成交数也不能被改小：两个来源取大的那个。
+      const filledQty = Math.max(numberOf(current['executed_quantity']) ?? 0, order.filledQty ?? 0);
+      if (quantity + 1e-9 < filledQty) {
+        throw executionError('rejected', 'longbridge-modify-quantity-below-filled');
+      }
+      if (price !== undefined && (!Number.isFinite(price) || price <= 0)) {
+        throw executionError('rejected', 'longbridge-modify-price-invalid');
+      }
+      if (change.triggerPrice !== undefined
+        && (!Number.isFinite(change.triggerPrice) || change.triggerPrice <= 0)) {
+        throw executionError('rejected', 'longbridge-modify-trigger-invalid');
+      }
+      const body: Record<string, unknown> = {
+        order_id: orderId,
+        quantity: decimalText(quantity),
+        ...(price === undefined ? {} : { price: decimalText(price) }),
+        ...(change.triggerPrice === undefined ? {} : { trigger_price: decimalText(change.triggerPrice) }),
+        // replace 可能换新单号；把本地 id 继续写进 remark，找回订单的路径不变。
+        remark: remarkOf(order.clientOrderId),
+      };
+      try {
+        await client.request('PUT', '/v1/trade/order', { body });
+      } catch (error) {
+        if (error instanceof LongbridgeApiError) {
+          throw executionError('rejected', `longbridge-modify-rejected: ${error.message}`);
+        }
+        throw error;
+      }
+      let detail: Record<string, unknown> | undefined;
+      try {
+        detail = await orderDetail(client, orderId);
+      } catch {
+        detail = undefined;
+      }
+      const filled = numberOf(detail?.['executed_quantity']) ?? filledQty;
+      const executedPrice = numberOf(detail?.['executed_price']);
+      return {
+        status: orderStatusOf(detail?.['status']),
+        filledQty: filled,
+        filledNotional: filled > 0 && executedPrice !== undefined
+          ? filled * executedPrice
+          : filled * (price ?? order.price),
+        venueOrderId: orderId,
+      };
     },
 
     async reconcile(account: TradingAccount) {
