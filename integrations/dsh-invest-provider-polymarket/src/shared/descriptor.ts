@@ -4,11 +4,12 @@
  * 只留一份字面量:注册表 id、`/data/:venue/*` 的 venue 段、图表标的
  * `polymarket:<marketId>.<outcomeIndex>` 的前半段都读这里。
  *
- * 两个上游:
+ * 三个上游:
  *  · `gamma-api.polymarket.com` —— 市场元数据(问题、outcome 标签、CLOB token id、
  *    成交量、24h 涨跌)。目录与快照都读它。
  *  · `clob.polymarket.com` —— 交易与价格序列。本包只用 `prices-history`(概率序列)
- *    与 `book`(盘口,留给后续版本)。
+ *    与 `book`(盘口)以及原生 CLOB 下单。
+ *  · `data-api.polymarket.com` —— live 账户的持仓(`GET /v2/positions`)。
  *
  * @module dsh-invest-provider-polymarket/shared/descriptor
  */
@@ -27,8 +28,8 @@ export const VENUE_LABEL = { zh: 'Polymarket 预测市场', en: 'Polymarket' } a
 
 /** 一句话说明(设置页的插件数据源列表读它)。 */
 export const VENUE_DESCRIPTION = {
-  zh: 'Polymarket 事件合约:以 0–1 的概率成交的「是/否」市场。只读行情(目录、K 线、快照、简况),不含下单。',
-  en: 'Polymarket event contracts: yes/no markets that trade between 0 and 1. Read-only market data (catalog, bars, snapshot, profile); order placement is not included.',
+  zh: 'Polymarket 事件合约:0–1 概率行情,本地 paper 模拟盘 + 原生 CLOB live(需钱包签名与 CLOB API 凭据)。',
+  en: 'Polymarket event contracts: 0–1 probability markets, local paper trading plus native CLOB live (wallet signature and CLOB API credentials required).',
 } as const;
 
 /** 设置页的外链。 */
@@ -69,6 +70,12 @@ export const GAMMA_BASE = 'https://gamma-api.polymarket.com';
 
 /** CLOB(交易与价格)origin。 */
 export const CLOB_BASE = 'https://clob.polymarket.com';
+
+/** Data API(持仓)origin。 */
+export const DATA_API_BASE = 'https://data-api.polymarket.com';
+
+/** CLOB 用户 WebSocket(订单/成交变化)。 */
+export const CLOB_USER_WS = 'wss://ws-subscriptions-clob.polymarket.com/ws/user';
 
 /**
  * 目录按 24h 成交量取前几页。

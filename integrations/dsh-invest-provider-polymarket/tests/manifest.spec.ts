@@ -6,7 +6,7 @@ import { polymarketManifests } from '../src/shared/manifest.ts';
 describe('polymarket manifest', () => {
   const [manifest] = polymarketManifests();
 
-  it('一份 manifest:预测市场 + 六个切面,只有 paper 执行器', () => {
+  it('一份 manifest:预测市场 + 六个切面,paper + 原生 CLOB live 执行器', () => {
     expect(manifest!.id).toBe('polymarket');
     expect(manifest!.assetClass).toBe('prediction');
     expect(manifest!.marketType).toBe('spot');
@@ -16,9 +16,14 @@ describe('polymarket manifest', () => {
     expect(manifest!.facets.snapshot).toBeDefined();
     expect(manifest!.facets.detail).toBeDefined();
     expect(manifest!.facets.lake).toBeDefined();
-    // 只能模拟，没有实盘：执行器只有 paper。
-    expect(manifest!.facets.execution!.caps.modes).toEqual(['paper']);
+    // 本地模拟盘 + 原生 CLOB live（钱包签名 + L2 API 凭据）。live 需要 adapter。
+    expect(manifest!.facets.execution!.caps.modes).toEqual(['paper', 'live']);
     expect(manifest!.facets.execution!.executorId!('paper', 'prediction')).toBe('paper:polymarket:prediction');
+    expect(manifest!.facets.execution!.executorId!('live', 'prediction')).toBe('live:polymarket:prediction');
+    expect(manifest!.facets.execution!.adapter?.id).toBe('polymarket');
+    expect(manifest!.facets.execution!.credential.map((field) => field.key)).toEqual([
+      'privateKey', 'address', 'funderAddress', 'signatureType', 'apiKey', 'apiSecret', 'passphrase',
+    ]);
     expect(manifest!.facets.stream!.caps.channels).toEqual(['orderbook', 'trades']);
   });
 

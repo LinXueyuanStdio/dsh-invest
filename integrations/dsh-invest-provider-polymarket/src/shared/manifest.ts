@@ -1,8 +1,9 @@
 /**
- * Polymarket 的 manifest:一个身份 + 四个切面。
+ * Polymarket 的 manifest:一个身份 + 数据切面 + 执行切面。
  *
  * 身份(`polymarket` / 预测市场)只在这里出现一次;核心把 catalog / history /
  * snapshot / detail 投影成旧的 `Venue` 与详情面,图表、自选与设置页一行不改。
+ * `execution` 同时投影 paper 与原生 CLOB live。
  *
  * 四个切面**共用同一个 token 回查器**:目录读到的 token id 直接喂给历史,
  * 于是「从目录点开一张图」不会再多打一次 Gamma。
@@ -10,7 +11,20 @@
  * @module dsh-invest-provider-polymarket/shared/manifest
  */
 
-import type { DataKind, ExecutionFacet, LakeFacet, QuoteFacet, QuoteRow, QuoteTarget, SnapshotFacet, VenueManifest } from 'dsh-invest';
+import type {
+  CredentialStoreFactory,
+  DataKind,
+  EgressFetch,
+  ExecutorScope,
+  ExecutionFacet,
+  LakeFacet,
+  QuoteFacet,
+  QuoteRow,
+  QuoteTarget,
+  SnapshotFacet,
+  TradingAccount,
+  VenueManifest,
+} from 'dsh-invest';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from './calendar.ts';
 import { executorIdOf } from 'dsh-invest/identity';
 import { createPolymarketCatalog } from '../host/catalog.ts';
@@ -20,6 +34,10 @@ import { createPolymarketSnapshot } from '../host/snapshot.ts';
 import { createPolymarketStream } from '../host/stream.ts';
 import { createPolymarketDriver } from '../host/lake.ts';
 import { createPolymarketPaperExecutor } from '../host/paper.ts';
+import { createPolymarketLiveExecutor } from '../host/executor.ts';
+import { createPolymarketExchange } from '../host/exchange.ts';
+import { polymarketCredentials } from '../host/credentials.ts';
+import { POLYMARKET_CREDENTIAL_FIELDS } from './credentials.ts';
 import { acceptsPolymarketTicker } from '../host/symbol.ts';
 import { createTokenResolver } from '../host/tokens.ts';
 import {
@@ -50,6 +68,8 @@ export interface PolymarketManifestOptions {
   readonly wsUrl?: string;
   /** 诊断出口(目录提前结束时说明一次)。 */
   readonly warn?: (message: string) => void;
+  /** 宿主注入的凭据工厂；有它才把 live 账户接到凭据存储。 */
+  readonly credentialStore?: CredentialStoreFactory;
 }
 
 /**
@@ -126,7 +146,7 @@ export function polymarketManifests(options: PolymarketManifestOptions = {}): re
         resolver,
       }),
       lake: polymarketLake(options, resolver),
-      execution: polymarketExecution(),
+      execution: polymarketExecutionFacet(options.credentialStore),
       snapshot: createPolymarketSnapshot({
         ...(options.gammaBase === undefined ? {} : { base: options.gammaBase }),
         ...(pages === undefined ? {} : { pages }),
@@ -195,20 +215,59 @@ function polymarketLake(options: PolymarketManifestOptions, resolver: ReturnType
   };
 }
 
-/** 执行切面：只有本地模拟盘（Polymarket 没有公开下单 API）。 */
-function polymarketExecution(): ExecutionFacet {
+/**
+ * 执行切面：本地模拟盘 + 原生 CLOB（live）。
+ *
+ * live 需要钱包私钥（签 EIP-712 订单 / 派生 L1）、CLOB API 三元组与对应
+ * allowance；凭据只经 `credentialStore` 读，绝不在 manifest 里放值。
+ * @param credentialStore - 宿主注入的凭据工厂（可选；没有时 live 构造出来但无凭据）。
+ * @returns 执行切面。
+ */
+export function polymarketExecutionFacet(credentialStore?: CredentialStoreFactory): ExecutionFacet {
+  const credentials = credentialStore === undefined ? undefined : polymarketCredentials(credentialStore);
+  const fetchOf = (scope: ExecutorScope) => async (account: TradingAccount): Promise<EgressFetch> =>
+    await scope.egress(account.connectionId);
   return {
     perMarket: true,
-    caps: { modes: ['paper'], markets: [MARKET_KEY], methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'] },
-    credential: [],
-    modesFor: () => ['paper'],
+    caps: {
+      modes: ['paper', 'live'],
+      markets: [MARKET_KEY],
+      methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions', 'fetchOrders', 'fetchMyTrades'],
+    },
+    credential: POLYMARKET_CREDENTIAL_FIELDS,
+    adapter: createPolymarketExchange(credentialStore === undefined ? {} : { credentialStore }),
+    modesFor: () => ['paper', 'live'],
     executorId: (mode, market) => executorIdOf(mode, VENUE_ID, market),
-    createIn: (mode, market, scope) => createPolymarketPaperExecutor({
-      scope,
-      id: `${mode}:${VENUE_ID}:${market}`,
-      venue: VENUE_ID,
-      market,
-      now: scope.now,
-    }),
+    createIn: (mode, market, scope) => {
+      if (market !== MARKET_KEY) throw new Error(`polymarket: 不认识的执行器市场 ${market}`);
+      const id = `${mode}:${VENUE_ID}:${market}`;
+      if (mode === 'paper') {
+        return createPolymarketPaperExecutor({
+          scope,
+          id,
+          venue: VENUE_ID,
+          market,
+          now: scope.now,
+        });
+      }
+      if (mode !== 'live') throw new Error(`polymarket: 不支持的模式 ${String(mode)}`);
+      return {
+        ...createPolymarketLiveExecutor({
+          ...(credentials === undefined ? {} : { credentials }),
+          fetchOf: fetchOf(scope),
+          now: scope.now,
+          ...(scope.connect === undefined ? {} : { connectOf: scope.connect }),
+          ...(scope.warn === undefined ? {} : { warn: scope.warn }),
+        }),
+        id,
+        mode,
+        modes: [mode],
+        venue: VENUE_ID,
+        marketType: MARKET_KEY,
+        accountKind: 'cash',
+        supportsLeverage: false,
+        supportsShort: false,
+      };
+    },
   };
 }

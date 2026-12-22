@@ -1,19 +1,20 @@
 /**
  * 宿主半入口:把 Polymarket 预测市场注册进核心的微内核。
  *
- * 一份 manifest、四个切面:
+ * 一份 manifest、六个切面:
  *  · `catalog`  —— 按 24h 成交额排序的活跃市场(事件 → 市场 → outcome)
  *  · `history`  —— outcome 的 0–1 概率 K 线(1h / 4h / 1d / 1w / 1M)
  *  · `snapshot` —— 自选用的最新概率与 24h 涨跌
  *  · `detail`   —— 简况:问题、全部 outcome 的概率、结算时间与结算规则
+ *  · `execution` —— 本地 paper + 原生 CLOB live(钱包签名 + L2 API 凭据)
+ *  · `stream` / `lake` / `quote` —— CLOB 盘口 / 成交推送、回填与批量报价
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
- * 只读:没有 execution 切面,所以界面上不会出现一个点不动的下单按钮。
  *
  * @module dsh-invest-provider-polymarket
  */
 
-import type { InvestHostCtx } from 'dsh-invest';
+import type { CredentialStoreFactory, InvestHostCtx } from 'dsh-invest';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { polymarketManifests } from './shared/manifest.ts';
 
@@ -72,9 +73,15 @@ function registerVenueEffect(
  */
 export function apply(ctx: InvestHostCtx): void {
   const log = logOf(ctx, PLUGIN_NAME);
+  const credentialStore: CredentialStoreFactory | undefined = typeof ctx.invest.credentialStore === 'function'
+    ? (options) => ctx.invest.credentialStore!(options)
+    : undefined;
   registerVenueEffect(ctx, 'polymarket:venues', () => ctx.invest.provideVenues(
-    polymarketManifests({ warn: (message) => log.warn(message) })
+    polymarketManifests({
+      warn: (message) => log.warn(message),
+      ...(credentialStore === undefined ? {} : { credentialStore }),
+    })
       .map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
   ));
-  log.info('数据源 polymarket 已注册(预测市场:目录 / 概率 K 线 / 快照 / 简况;只读,不含下单)');
+  log.info('数据源 polymarket 已注册(预测市场:目录 / 概率 K 线 / 快照 / 简况;paper + 原生 CLOB live)');
 }

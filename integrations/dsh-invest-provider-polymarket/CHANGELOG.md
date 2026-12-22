@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- 新增原生 Polymarket CLOB 实盘执行器 `live:polymarket:prediction`：
+  - L1 `ClobAuth` EIP-712、L2 HMAC-SHA256、CLOB v2 `Order` EIP-712 签名
+    （CTF 域版本 2 / Protocol V2 域版本 3，含 Deposit Wallet ERC-7739 包装）；
+  - `GET /balance-allowance`、`POST /order`、`GET /data/order/{id}`、
+    `GET /data/orders`、`DELETE /order`、`GET /data/trades` 与 Data API `/v2/positions`；
+  - `snapshot`（pUSD 余额 + 官方 Data API 持仓）、`orderStatus`、`openOrders`、
+    `cancel`、`probe`、`orderForm`、`previewOrder`、`watch`（用户 WebSocket）；
+  - 交易所适配器（`polymarket`，live 账户卡）、凭据字段
+    `POLYMARKET_PRIVATE_KEY / ADDRESS / FUNDER_ADDRESS / SIGNATURE_TYPE / API_KEY /
+    API_SECRET / PASSPHRASE`，以及缺 API 三元组时的 L1 派生/创建流程；
+  - 新增纯 TS keccak256 / EIP-712 / secp256k1（RFC6979、low-s、公钥恢复）实现，
+    无新增依赖；离线向量测试覆盖官方 `clob-client-v2` 签名/ HMAC / 金额向量与
+    viem 独立生成的订单摘要。
+  - 已知边界：不提交任何链上 allowance / split / merge / redeem；不暴露 GTD、
+    `reduceOnly` 或条件单；本地 `clientOrderId ↔ orderID` 映射只在进程内存。
+
 - `createPolymarketLake` 改名 `createPolymarketDriver`（行为不变）。
 
 

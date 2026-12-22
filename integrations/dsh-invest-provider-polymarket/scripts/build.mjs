@@ -81,8 +81,12 @@ for (const marker of ['ROUTE_PREFIX', 'createInvestHandler', 'LIFECYCLE_STAGES',
 for (const marker of [
   'gamma-api.polymarket.com',
   'clob.polymarket.com',
+  'data-api.polymarket.com',
   '/prices-history',
   '/markets',
+  'POLY_SIGNATURE',
+  '/balance-allowance',
+  'e3333700cA9d93003F00f0F71f8515005F6c00Aa',
   'prediction',
   'Resolution rules',
 ]) {
