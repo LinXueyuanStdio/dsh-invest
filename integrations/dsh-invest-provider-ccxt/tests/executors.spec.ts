@@ -397,3 +397,26 @@ describe('snapshot / funding / probe / reconcile', () => {
     await expect(executor.reconcile!(ACCOUNT)).resolves.toMatchObject({ ok: false });
   });
 });
+
+describe('CCXT 账户边界', () => {
+  it('账户模式与执行器不匹配或沙盒失效均不发单', async () => {
+    const createOrder = vi.fn();
+    const load = vi.fn(async () => fakeExchange({ createOrder, setSandboxMode: undefined }));
+    const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'spot', mode: 'testnet', scope: scope(), load });
+    await expect(executor.place(limitIntent(), ACCOUNT)).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(load).not.toHaveBeenCalled();
+    await expect(executor.place(limitIntent(), { ...ACCOUNT, mode: 'testnet' })).rejects.toMatchObject({ message: 'ccxt-sandbox-unavailable' });
+    expect(createOrder).not.toHaveBeenCalled();
+  });
+
+  it('换密钥或连接时重建客户端，旧密钥尾号相同也不复用', async () => {
+    const values = { ...credentials };
+    const load = vi.fn(async () => fakeExchange());
+    const executor = createCcxtExecutor({ credentials: credentialStore(values), info: INFO, market: 'spot', mode: 'live', scope: scope(), load });
+    await executor.snapshot!(ACCOUNT);
+    values.secret = 'rotated';
+    await executor.snapshot!(ACCOUNT);
+    await executor.snapshot!({ ...ACCOUNT, connectionId: 'conn-2' });
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+});

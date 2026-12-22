@@ -252,3 +252,16 @@ describe('connectCcxtProBars', () => {
     await driver.close();
   });
 });
+
+it('私有流沙盒开关失败时不认证、不订阅', async () => {
+  const watchBalance = vi.fn();
+  const close = vi.fn();
+  const connect = connectCcxtProBalance(async () => ({ apiKey: 'fixture' }), async () => ({
+    has: { watchBalance: true }, fetchOHLCV: async () => [], watchBalance, close,
+    setSandboxMode() { throw new Error('fixture'); },
+  }));
+  await expect(connect({ ...init(), specs: [{ ...spec, channel: 'balance', credentialRef: 'testnet:conn' }] }))
+    .rejects.toThrow('ccxt-sandbox-unavailable');
+  expect(watchBalance).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});

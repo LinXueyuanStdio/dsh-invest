@@ -44,7 +44,7 @@ import type {
 } from 'dsh-invest';
 import { TWENTY_FOUR_SEVEN_CALENDAR } from './calendar.ts';
 import { createCcxtExecutorFactory } from '../host/executors.ts';
-import { ccxtCredentials, type CredentialStoreFactory } from '../host/exchange.ts';
+import { ccxtCredentials, credentialConfig, type CredentialStoreFactory } from '../host/exchange.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf, executorIdFor } from '../host/exchange.ts';
 import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../host/lake.ts';
 import { createCcxtPaperExecutor } from '../host/paper.ts';
@@ -335,7 +335,9 @@ function proStream(
     if (ref === undefined || ref.trim() === '') return undefined;
     const testnet = ref.startsWith('testnet:');
     const id = testnet ? ref.slice('testnet:'.length) : ref;
-    return credentials.read({ id, mode: testnet ? 'testnet' : 'live' });
+    if (id.trim() === '' || (testnet && !info.sandbox)) return undefined;
+    const values = credentialConfig(info, await credentials.read({ id, mode: testnet ? 'testnet' : 'live' }) ?? {});
+    return info.requiredCredentials.length && info.requiredCredentials.every((key) => values[key]) ? values : undefined;
   };
   const balance = authOf === undefined ? undefined : connectCcxtProBalance(authOf, undefined, clients);
   const orders = authOf === undefined ? undefined : connectCcxtProOrders(authOf, undefined, clients);
@@ -733,15 +735,6 @@ function executionOf(
           accountData: createCcxtPaperAccountData({
             egress: () => scope.egress(),
             exchange: exchangeIdOfVenue(venueIdOfExchange(info.id)) ?? info.id,
-            credentials: async () => {
-              const values = await ccxtCredentials(info, credentialStore)
-                .read({ id: 'paper-data', mode: 'live' })
-                .catch(() => undefined);
-              return values?.apiKey !== undefined && values.apiKey !== ''
-                && values?.apiSecret !== undefined && values.apiSecret !== ''
-                ? { apiKey: values.apiKey, apiSecret: values.apiSecret }
-                : undefined;
-            },
             ...(scope.warn === undefined ? {} : { warn: scope.warn }),
           }),
         }),

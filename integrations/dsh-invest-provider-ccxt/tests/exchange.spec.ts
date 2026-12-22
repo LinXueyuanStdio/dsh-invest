@@ -138,7 +138,7 @@ describe('probe', () => {
     const adapter = createCcxtExchangeAdapter(INFO, {
       load: async () => fakeExchange({ fetchBalance }),
     });
-    const result = await adapter.probe(probeInput({ credentials: { apiKey: 'k', secret: 's' } }));
+    const result = await adapter.probe(probeInput({ credentials: { apiKey: 'k', secret: 's', password: 'p' } }));
     expect(fetchBalance).toHaveBeenCalledTimes(1);
     expect(result.capabilities.filter((one) => one.id.endsWith('-account')).map((one) => one.state))
       .toEqual(['connected', 'connected']);
@@ -148,12 +148,12 @@ describe('probe', () => {
     const load = async () => fakeExchange({
       async fetchBalance() { throw new Error('Invalid API-key, please check'); },
     });
-    const denied = await createCcxtExchangeAdapter(INFO, { load }).probe(probeInput({ credentials: { apiKey: 'k' } }));
+    const denied = await createCcxtExchangeAdapter(INFO, { load }).probe(probeInput({ credentials: { apiKey: 'k', secret: 's', password: 'p' } }));
     expect(denied.capabilities.find((one) => one.id === 'spot-account')?.state).toBe('unauthorized');
 
     const network = await createCcxtExchangeAdapter(INFO, {
       load: async () => fakeExchange({ async fetchBalance() { throw new Error('ETIMEDOUT'); } }),
-    }).probe(probeInput({ credentials: { apiKey: 'k' } }));
+    }).probe(probeInput({ credentials: { apiKey: 'k', secret: 's', password: 'p' } }));
     expect(network.capabilities.find((one) => one.id === 'spot-account')?.state).toBe('unreachable');
   });
 
@@ -184,7 +184,7 @@ describe('probe', () => {
 describe('cards', () => {
   it('可用能力 → 账户卡 + 数据源卡;baseUrl 来自发现', async () => {
     const adapter = createCcxtExchangeAdapter(INFO, { load: async () => fakeExchange() });
-    const probe = await adapter.probe(probeInput({ credentials: { apiKey: 'k', secret: 's' } }));
+    const probe = await adapter.probe(probeInput({ credentials: { apiKey: 'k', secret: 's', password: 'p' } }));
     const cards = adapter.cards({
       connectionId: 'conn', label: 'My Gate', mode: 'live',
       capabilities: merged(adapter, probe), probeMeta: probe.meta,
@@ -205,7 +205,7 @@ describe('cards', () => {
         markets: { 'BTC/USDT': { symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', spot: true, active: true } },
       }),
     });
-    const probe = await adapter.probe(probeInput({ credentials: { apiKey: 'k', secret: 's' } }));
+    const probe = await adapter.probe(probeInput({ credentials: { apiKey: 'k', secret: 's', password: 'p' } }));
     const cards = adapter.cards({
       connectionId: 'conn', label: 'My Gate', mode: 'live',
       capabilities: merged(adapter, probe), probeMeta: probe.meta,
@@ -228,5 +228,43 @@ describe('venue', () => {
     // provider 段也是公共身份(命名空间里的 venue id),不泄漏上游 id。
     expect(venue?.provider).toBe('gate_perp_abc');
     expect(venue?.maxLimit).toBe(1000);
+  });
+});
+
+describe('CCXT 环境隔离', () => {
+  it.each([undefined, () => { throw new Error('secret-in-error'); }])('沙盒切换缺失或抛错时不发送探针', async (setSandboxMode) => {
+    const loadMarkets = vi.fn();
+    const fetchBalance = vi.fn();
+    const close = vi.fn();
+    const adapter = createCcxtExchangeAdapter(INFO, {
+      load: async () => fakeExchange({ markets: undefined, setSandboxMode, loadMarkets, fetchBalance, close }),
+    });
+    const result = await adapter.probe(probeInput({ mode: 'testnet', credentials: { apiKey: 'k', secret: 's', password: 'p' } }));
+    expect(result.capabilities.every((cap) => !cap.available)).toBe(true);
+    expect(JSON.stringify(result)).not.toContain('secret-in-error');
+    expect(loadMarkets).not.toHaveBeenCalled();
+    expect(fetchBalance).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('同名连接按交易所与环境隔离，删除单个目标只影响本记录', async () => {
+    const db = new Map<string, Readonly<Record<string, string>>>();
+    const store = (id: string) => createCcxtExchangeAdapter({ ...INFO, id }, {
+      credentialStore: ({ idOf }) => ({
+        async read(target) { return db.get(idOf!(target)); },
+        async write(target, values) { db.set(idOf!(target), values); },
+        async remove(target) { db.delete(idOf!(target)); },
+      }),
+    }).credentials!;
+    const gate = store('gate');
+    const live = { id: 'abc', mode: 'live' } as const;
+    const testnet = { id: 'abc', mode: 'testnet' } as const;
+    await gate.write(live, { apiKey: 'first' });
+    await gate.write(testnet, { apiKey: 'second' });
+    expect(await store('okx').read(live)).toBeUndefined();
+    expect(await gate.read({ ...live, connectionId: 'abc', id: 'managed' })).toEqual({ apiKey: 'first' });
+    await gate.remove(live);
+    expect(await gate.read(live)).toBeUndefined();
+    expect(await gate.read(testnet)).toEqual({ apiKey: 'second' });
   });
 });

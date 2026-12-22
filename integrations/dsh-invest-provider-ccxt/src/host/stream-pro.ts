@@ -18,6 +18,7 @@ import type {
   StreamFrame,
   StreamSpec,
 } from 'dsh-invest';
+import { enableSandbox } from './exchange.ts';
 import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 import {
   ccxtProxyConfig,
@@ -296,16 +297,25 @@ function connectCcxtProWatch<S>(
     if (options.auth !== undefined && credentials === undefined) {
       throw new Error(`ccxt: ${exchangeId} 缺少私有流凭据`);
     }
-    const exchange = await clients(
+    // 私有连接独占 SDK 实例，避免重连时复用旧密钥或旧环境。
+    const privateStream = options.auth !== undefined;
+    const sandbox = privateStream && first.credentialRef?.startsWith('testnet:');
+    const acquire = privateStream ? createClientCache(load) : clients;
+    const exchange = await acquire(
       init.port.fetchJson,
       exchangeId,
       {
         ...ccxtProxyConfig(init.proxyUrl),
         ...(credentials ?? {}),
+        ...(sandbox ? { sandbox: true } : {}),
         ...(first.credentialRef === undefined ? {} : { credentialRef: first.credentialRef }),
       },
-    );
+    ).catch((error: unknown) => {
+      throw privateStream ? new Error('ccxt-private-stream-unavailable') : error;
+    });
+    if (sandbox) await enableSandbox(exchange);
     if (exchange.has?.[options.flag] !== true) {
+      if (privateStream) await exchange.close?.();
       throw new Error(`ccxt: ${exchangeId} 没有 ${options.flag}`);
     }
 
@@ -341,7 +351,7 @@ function connectCcxtProWatch<S>(
     };
     void pump().catch((error: unknown) => {
       ended = true;
-      rejectReady?.(error);
+      rejectReady?.(privateStream ? new Error('ccxt-private-stream-failed') : error);
       rejectReady = undefined;
       notify();
     });
@@ -370,7 +380,8 @@ function connectCcxtProWatch<S>(
       async close() {
         ended = true;
         try {
-          options.unwatch?.(exchange, first);
+          if (privateStream) await exchange.close?.();
+          else options.unwatch?.(exchange, first);
         } catch {
           // 关闭路径不能反过来打断释放。
         }

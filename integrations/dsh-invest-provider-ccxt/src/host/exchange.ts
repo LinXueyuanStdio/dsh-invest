@@ -9,6 +9,7 @@
  * @module dsh-invest-provider-ccxt/host/exchange
  */
 
+import { createHash } from 'node:crypto';
 import type {
   CredentialStoreOptions,
   EgressFetch,
@@ -28,7 +29,7 @@ import { executorIdOf } from 'dsh-invest/identity';
 import type { CcxtExchangeInfo } from './discovery.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
-import { ccxtVenue, loadCcxtExchange, type CcxtFetch, type CcxtLoader } from './venue.ts';
+import { ccxtVenue, loadCcxtExchange, type CcxtFetch, type CcxtLoader, type CcxtExchangeLike } from './venue.ts';
 
 /** 能力目录 id;测试与适配器共用。 */
 export const CCXT_CAPABILITIES = {
@@ -150,28 +151,36 @@ export function ccxtCredentials(
   info: CcxtExchangeInfo,
   credentialStore: CredentialStoreFactory,
 ): ProviderCredentials {
-  const stores = {
-    live: credentialStore({
-      scope: 'dsh-invest-provider-ccxt',
-      fields: credentialFieldsOf(info, 'live'),
-      idOf: (target) => target.connectionId ?? target.id,
-    }),
-    testnet: credentialStore({
-      scope: 'dsh-invest-provider-ccxt',
-      fields: credentialFieldsOf(info, 'testnet'),
-      idOf: (target) => target.connectionId ?? target.id,
-    }),
-  } as const;
-  const pick = (mode: CcxtExecutorMode): ProviderCredentials => (mode === 'testnet' ? stores.testnet : stores.live);
-  return {
-    read: (target) => pick(target.mode === 'testnet' ? 'testnet' : 'live').read(target),
-    write: (target, values) => pick(target.mode === 'testnet' ? 'testnet' : 'live').write(target, values),
-    remove: async (target) => {
-      // 两种模式共用一条连接 id 时清掉两份，避免换模式后旧 secret 还生效。
-      await Promise.all([stores.live.remove(target), stores.testnet.remove(target)]);
-    },
-    describe: (target) => pick(target.mode === 'testnet' ? 'testnet' : 'live').describe?.(target) ?? Promise.resolve([]),
+  // 宿主会小写、替换符号并截断到 64 字符。散列原始身份，避免不同连接写到同一记录。
+  const storeFor = (mode: CcxtExecutorMode) => credentialStore({
+    scope: 'dsh-invest-provider-ccxt',
+    fields: credentialFieldsOf(info, mode),
+    idOf: (target) => 'c' + createHash('sha256')
+      .update(JSON.stringify([info.id, mode, target.connectionId ?? target.id]))
+      .digest('hex').slice(0, 63),
+  });
+  const stores = { live: storeFor('live'), testnet: storeFor('testnet') };
+  const pick = (mode: string): ProviderCredentials => {
+    if (mode !== 'live' && mode !== 'testnet') throw new Error('ccxt-invalid-credential-mode');
+    return stores[mode];
   };
+  return {
+    read: async (target) => pick(target.mode).read(target),
+    write: async (target, values) => pick(target.mode).write(target, values),
+    remove: async (target) => pick(target.mode).remove(target),
+    describe: async (target) => pick(target.mode).describe?.(target) ?? [],
+  };
+}
+
+/** SDK 规定这是构造后第一次调用。开关缺失或失败时禁止继续探测、交易或订阅。 */
+export async function enableSandbox(exchange: CcxtExchangeLike): Promise<void> {
+  try {
+    if (typeof exchange.setSandboxMode !== 'function') throw new Error();
+    await exchange.setSandboxMode(true);
+  } catch {
+    try { await exchange.close?.(); } catch { /* 丢弃不可用的实例。 */ }
+    throw new Error('ccxt-sandbox-unavailable');
+  }
 }
 
 /** 能力目录:即使探针失败，界面也要能按它逐项显示。 */
@@ -214,10 +223,10 @@ export function ccxtFetchOf(fetch: EgressFetch): CcxtFetch {
 }
 
 /** 只看非空的凭据。 */
-function credentialConfig(credentials: Readonly<Record<string, string>>): Record<string, string> {
+export function credentialConfig(info: CcxtExchangeInfo, credentials: Readonly<Record<string, string>>): Record<string, string> {
   const config: Record<string, string> = {};
   for (const [key, value] of Object.entries(credentials)) {
-    if (typeof value === 'string' && value.trim() !== '') config[key] = value.trim();
+    if (info.requiredCredentials.includes(key) && typeof value === 'string' && value.trim() !== '') config[key] = value.trim();
   }
   return config;
 }
@@ -286,26 +295,20 @@ export function createCcxtExchangeAdapter(
     capabilities: CAPABILITY_CATALOG.map((capability) => ({ ...capability })),
 
     async probe(input: ExchangeProbeInput): Promise<ExchangeProbeResult> {
-      const credentials = credentialConfig(input.credentials);
+      const credentials = credentialConfig(info, input.credentials);
       let exchange;
       try {
+        if (!modes.includes(input.mode)) throw new Error('ccxt-mode-unavailable');
         exchange = await load(info.id, ccxtFetchOf(input.fetch), {
           ...credentials,
           ...(input.mode === 'testnet' ? { sandbox: true } : {}),
         });
-      } catch (error) {
-        const message = `无法加载 ${info.id}:${error instanceof Error ? error.message : String(error)}`;
+        if (input.mode === 'testnet') await enableSandbox(exchange);
+      } catch {
+        const message = input.mode === 'testnet' ? 'ccxt-sandbox-unavailable' : '无法加载交易所，可能没有 ccxt 或配置不可用';
         return {
           capabilities: CAPABILITY_CATALOG.map((capability) => unavailable(capability.id, message)),
         };
-      }
-
-      if (input.mode === 'testnet' && typeof exchange.setSandboxMode === 'function') {
-        try {
-          exchange.setSandboxMode(true);
-        } catch {
-          // 有些交易所声明了 sandbox 但实现会抛;探针继续,按真实请求结果回答。
-        }
       }
 
       let markets: readonly import('./venue.ts').CcxtMarket[] = [];
@@ -314,8 +317,8 @@ export function createCcxtExchangeAdapter(
           await exchange.loadMarkets();
         }
         markets = Object.values(exchange.markets ?? {});
-      } catch (error) {
-        const message = `行情目录不可用:${error instanceof Error ? error.message : String(error)}`;
+      } catch {
+        const message = '行情目录不可用';
         return {
           capabilities: CAPABILITY_CATALOG.map((capability) => unavailable(
             capability.id,
@@ -342,7 +345,7 @@ export function createCcxtExchangeAdapter(
         }
       }
 
-      const withCredentials = Object.keys(credentials).length > 0;
+      const withCredentials = info.requiredCredentials.length > 0 && info.requiredCredentials.every((key) => !!credentials[key]);
       /*
        * 账户能力是交易所级的,只探一次。逐市场各调一次 fetchBalance 会把私有端点
        * 的配额翻倍,而且两边的失败原因本来就会一样。
@@ -360,7 +363,7 @@ export function createCcxtExchangeAdapter(
             account = {
               ok: false,
               state: isAuthError(error) ? 'unauthorized' : 'unreachable',
-              message: error instanceof Error ? error.message : String(error),
+              message: isAuthError(error) ? 'ccxt-unauthorized' : 'ccxt-unreachable',
             };
           }
         }
@@ -409,7 +412,7 @@ export function createCcxtExchangeAdapter(
             executorId: executorIdFor(info.id, marketKey, input.mode),
             state: 'connected',
           });
-        } else if (capability.kind === 'data') {
+        } else if (capability.kind === 'data' && input.mode === 'live') {
           sources.push({
             market,
             label: `${input.label} · ${suffix}`,

@@ -30,7 +30,7 @@ import type {
 } from 'dsh-invest';
 import type { CcxtExchangeInfo } from './discovery.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
-import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
+import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor, credentialConfig, enableSandbox } from './exchange.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
 import { amountStepOf, isDerivativeMarketType, loadCcxtExchange, loadCcxtProExchange, mintickOf, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
 import { ccxtOrderFormOf } from './order-form.ts';
@@ -59,15 +59,6 @@ export interface CcxtExecutorOptions {
 /** 订单的参考价(与核心 `shared/trading` 同义)。 */
 function orderPrice(intent: OrderIntent): number {
   return intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-}
-
-/** 只留非空凭据。 */
-function credentialsOf(supplied?: Readonly<Record<string, string>>): Record<string, string> {
-  const values: Record<string, string> = {};
-  for (const [key, value] of Object.entries(supplied ?? {})) {
-    if (typeof value === 'string' && value.trim() !== '') values[key] = value.trim();
-  }
-  return values;
 }
 
 /** 记录形状。 */
@@ -151,17 +142,25 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
   const derivative = isDerivativeMarketType(market);
   const load = options.load ?? loadCcxtExchange;
   const now = scope.now;
-  /** 每个账户/模式/Key 尾号一份客户端:markets 与 ccxt 限速器复用才有意义。 */
-  const clients = new Map<string, Promise<CcxtExchangeLike>>();
+  /** 每个账户一个客户端，换连接或轮换任一凭据都重建:markets 与 ccxt 限速器复用才有意义。 */
+  const clients = new Map<string, {
+    connectionId?: string;
+    credentials: Record<string, string>;
+    pending: Promise<CcxtExchangeLike>;
+  }>();
 
   /** 执行器自己读凭据：核心不再把密钥传来传去。 */
   async function credentialsChecked(account: TradingAccount): Promise<Record<string, string>> {
+    if (account.mode !== mode || !ccxtExecutorModes(info).includes(mode)
+      || (account.executorId !== undefined && account.executorId !== executorIdFor(info.id, market, mode))) {
+      throw executionError('unauthorized', 'ccxt-account-mismatch');
+    }
     const target: CredentialTarget = {
       id: account.id,
       mode,
       ...(account.connectionId === undefined ? {} : { connectionId: account.connectionId }),
     };
-    const credentials = credentialsOf(await options.credentials?.read(target));
+    const credentials = credentialConfig(info, await options.credentials?.read(target) ?? {});
     for (const key of info.requiredCredentials) {
       if ((credentials[key] ?? '') === '') throw executionError('unauthorized', 'ccxt-credentials-missing');
     }
@@ -169,34 +168,32 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
   }
 
   function exchangeOf(account: TradingAccount, credentials: Record<string, string>): Promise<CcxtExchangeLike> {
-    const key = `${account.id}:${mode}:${(credentials['apiKey'] ?? '').slice(-4)}`;
-    let pending = clients.get(key);
-    if (pending === undefined) {
-      pending = (async () => {
-        /*
-         * 晚绑定:客户端按账户复用,出站面**每次请求现解析**。
-         *
-         * `scope.egress` 每次都按当前设置(含代理)造一个新的出站面 —— 把某一次的
-         * 结果钉进长命客户端,等于让旧代理一直生效;账户 id 跨工作区重名时还会把
-         * A 工作区的出口带给 B。
-         */
-        const lateEgress: EgressFetch = async (url, init) =>
-          (await scope.egress(account.connectionId))(url, init);
-        const exchange = await load(info.id, ccxtFetchOf(lateEgress), {
-          ...credentials,
-          ...(mode === 'testnet' ? { sandbox: true } : {}),
-        });
-        if (mode === 'testnet' && typeof exchange.setSandboxMode === 'function') {
-          exchange.setSandboxMode(true);
-        }
-        return exchange;
-      })();
-      clients.set(key, pending);
-      // 加载失败不缓存:下一次可以重试。
-      void pending.catch(() => {
-        if (clients.get(key) === pending) clients.delete(key);
-      });
+    const cached = clients.get(account.id);
+    if (cached !== undefined && cached.connectionId === account.connectionId
+      && info.requiredCredentials.every((key) => cached.credentials[key] === credentials[key])) {
+      return cached.pending;
     }
+    const pending = (async () => {
+      /*
+       * 晚绑定:客户端按账户复用,出站面**每次请求现解析**。
+       *
+       * `scope.egress` 每次都按当前设置(含代理)造一个新的出站面 —— 把某一次的
+       * 结果钉进长命客户端,等于让旧代理一直生效;账户 id 跨工作区重名时还会把
+       * A 工作区的出口带给 B。
+       */
+      const lateEgress: EgressFetch = async (url, init) =>
+        (await scope.egress(account.connectionId))(url, init);
+      const exchange = await load(info.id, ccxtFetchOf(lateEgress), {
+        ...credentials,
+        ...(mode === 'testnet' ? { sandbox: true } : {}),
+      });
+      if (mode === 'testnet') await enableSandbox(exchange);
+      return exchange;
+    })().catch(() => {
+      if (clients.get(account.id)?.pending === pending) clients.delete(account.id);
+      throw executionError('venue-error', mode === 'testnet' ? 'ccxt-sandbox-unavailable' : 'ccxt-load-failed');
+    });
+    clients.set(account.id, { connectionId: account.connectionId, credentials, pending });
     return pending;
   }
 
@@ -233,6 +230,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
   }
 
   const executor: TradingExecutor = {
+    ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
     id: executorIdFor(info.id, market, mode),
     // 行情身份与工厂同一个 venue：执行会话的账户/票据/盘口都按它找数据源。
     venue: venueIdOfExchange(info.id),
@@ -547,9 +545,9 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
             ...credentials,
             ...(mode === 'testnet' ? { sandbox: true } : {}),
           });
-          if (stopped) { void loaded.close?.(); return; }
+          if (mode === 'testnet') await enableSandbox(loaded);
+          if (stopped) { await loaded.close?.(); return; }
           client = loaded;
-          if (mode === 'testnet' && typeof loaded.setSandboxMode === 'function') loaded.setSandboxMode(true);
           const pump = async (watch: () => Promise<unknown>, kind: 'order' | 'account'): Promise<void> => {
             let backoffMs = 1_000;
             while (!stopped) {
@@ -682,7 +680,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
         if (typeof exchange.fetchOpenOrders === 'function') await exchange.fetchOpenOrders();
         return { ok: true };
       } catch (error) {
-        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+        return { ok: false, message: isAuthError(error) ? 'ccxt-unauthorized' : 'ccxt-unreachable' };
       }
     },
 
@@ -698,7 +696,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       } catch (error) {
         return {
           state: isAuthError(error) ? 'unauthorized' : 'unreachable',
-          message: error instanceof Error ? error.message : String(error),
+          message: isAuthError(error) ? 'ccxt-unauthorized' : 'ccxt-unreachable',
         };
       }
     },
