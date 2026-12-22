@@ -11,7 +11,7 @@ name: E2E
 #   · 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；改它就等于改矩阵；
 #   · 平台清单同样只有一份，在 `plan` 里的 `PLATFORMS`：Linux 跑完整套件，
 #     macOS / Windows 跑 `platform` 套件与显式登记了 `platforms` 的套件（目前
-#     `onboarding`）。完整套件是共享工作区的串行故事，对宿主布局、滚动条与时序
+#     `me`、`onboarding`）。完整套件是共享工作区的串行故事，对宿主布局、滚动条与时序
 #     敏感，逐套件在 macOS / Windows 上确认稳定后再加进白名单；
 #   · 每个 job 只跑自己那一个文件夹（`DSH_E2E_PATH`），各自一套 DSH_HOME /
 #     临时工作区 / 随机端口 / artifact，所以**能真正并行**；
