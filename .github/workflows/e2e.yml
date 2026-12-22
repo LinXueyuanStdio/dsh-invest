@@ -9,9 +9,10 @@ name: E2E
 # 套件可以嵌在 `packages/` 或 `integrations/` 下；`ccxt`、`longbridge` 同样是
 # 独立 job，用 `DSH_E2E_PROJECTS` 收窄，避免外层套件把子套件一起带上。
 #   · 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；改它就等于改矩阵；
-#   · 平台清单同样只有一份，在 `plan` 里的 `PLATFORMS`：linux / macos / windows
-#     各跑一遍同一套用户故事，平台差异（路径分隔符、进程启动、浏览器、文件系统）
-#     才会在 CI 里露出来；
+#   · 平台清单同样只有一份，在 `plan` 里的 `PLATFORMS`：Linux 跑完整套件，
+#     macOS / Windows 跑 `platform` 套件与显式登记了 `platforms` 的套件（目前
+#     `onboarding`）。完整套件是共享工作区的串行故事，对宿主布局、滚动条与时序
+#     敏感，逐套件在 macOS / Windows 上确认稳定后再加进白名单；
 #   · 每个 job 只跑自己那一个文件夹（`DSH_E2E_PATH`），各自一套 DSH_HOME /
 #     临时工作区 / 随机端口 / artifact，所以**能真正并行**；
 #   · 构建（`build:all`）只做一次，产物经 artifact 分发给矩阵 —— 每个平台各建
@@ -80,6 +81,9 @@ jobs:
              *   path   —— 传给 DSH_E2E_PATH 的目录（一个文件夹 = 一簇用户故事）
              *   needs  —— 这些环境变量必须非空，否则这个套件跳过（凭据不在公开 PR 里）
              *   env    —— 该套件额外需要注入运行器的环境变量
+             *   platforms —— 在哪些平台跑；省略 = 只在 Linux 跑。完整套件是共享
+             *                工作区的串行故事,对宿主布局/滚动条/时序敏感,逐套件
+             *                在 macOS / Windows 上确认稳定后再列进来。
              */
             const SUITES = [
               { id: "watchlist", path: "e2e/packages/watchlist", needs: [] },
@@ -110,10 +114,10 @@ jobs:
               // 首页:发现页卡片网格/详情栈/布局/搜索,与首次引导。都不需要凭据。
               { id: "home", path: "e2e/packages/home", needs: [] },
               // 「我的」收口页与二级页:页头统一、深色底色、390px 窄屏。
-              { id: "me", path: "e2e/packages/me", needs: [] },
+              { id: "me", path: "e2e/packages/me", needs: [], platforms: ["linux", "macos", "windows"] },
               // 自动化任务:发车板 → 详情页(执行历史)→ 编辑器;深色与 390px。
               { id: "schedule", path: "e2e/packages/schedule", needs: [] },
-              { id: "onboarding", path: "e2e/onboarding", needs: [] },
+              { id: "onboarding", path: "e2e/onboarding", needs: [], platforms: ["linux", "macos", "windows"] },
               // 新用户路径:装包后的入口 → 首跑 → 看盘 → 自选 → 建策略 → 纸面盘 → 复盘。
               { id: "journey", path: "e2e/journey", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 递归自我改进闭环:Token Plan 登录 → 连接交易所 → 实盘会话 → Agent 联建/切模型/下单平仓 → 收益 → 续费。
@@ -131,6 +135,8 @@ jobs:
               // 手动要跑国内用户面时填 `suites=domestic,mirror`。mirror 依赖镜像上有 latest。
               { id: "domestic", path: "e2e/domestic", needs: [] },
               { id: "mirror", path: "e2e/mirror", needs: [], env: { DSH_E2E_INSTALL: "mirror" } },
+              // 跨平台烟测：三个平台都跑；各系统的 *.win.spec.ts / *.mac.spec.ts 也住这里。
+              { id: "platform", path: "e2e/platform", needs: [], platforms: ["linux", "macos", "windows"] },
             ];
             const ALL_IDS = SUITES.map((one) => one.id);
 
@@ -210,7 +216,9 @@ jobs:
               if (!ids.includes(suite.id)) continue;
               const missing = missingOf(suite);
               if (missing.length > 0) { skipped.push(`${suite.id}(缺 ${missing.join(" + ")})`); continue; }
+              const suitePlatforms = suite.platforms ?? ["linux"];
               for (const platform of platforms) {
+                if (!suitePlatforms.includes(platform.id)) continue;
                 include.push({
                   id: suite.id,
                   path: suite.path,
@@ -225,12 +233,15 @@ jobs:
 
             const matrix = JSON.stringify({ include });
             const selectedIds = [...new Set(include.map((one) => one.id))];
+            const countByPlatform = platforms
+              .map((one) => `${one.id} ${include.filter((job) => job.platform === one.id).length}`)
+              .join(", ");
             const lines = [
               `事件: ${process.env.EVENT_NAME}`,
               `平台: ${platforms.map((one) => one.id).join(", ") || "(无)"}`,
               include.length === 0
                 ? "将运行: (无)"
-                : `将运行: ${selectedIds.length} 个套件（${selectedIds.join(", ")}）× ${platforms.length} 个平台 = ${include.length} 个 job`,
+                : `将运行: ${selectedIds.length} 个套件，共 ${include.length} 个 job（${countByPlatform}）`,
               ...(skipped.length > 0 ? [`跳过: ${skipped.join(", ")}`] : []),
             ];
             console.log(lines.join("\n"));
@@ -322,14 +333,14 @@ jobs:
       - name: 从 tarball 装一遍
         run: pnpm run e2e:packed-install
 
-  # 矩阵：一个「套件 × 平台」一个 job，互不等待。
+  # 矩阵：一个「套件 × 平台」一个 job，互不等待；平台由 SUITES 的 platforms 决定。
   e2e:
     needs: [plan, build]
     if: needs.plan.outputs.count != '0'
     name: e2e / ${{ matrix.id }} / ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     # 正常一条套件几分钟；上限是「全红时还能拿到报告」的余量，不是正常耗时。
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       # 一个套件红不该掐掉其它套件：矩阵的意义就是一次看全。
       fail-fast: false

@@ -7,8 +7,8 @@
 import { expect, test } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { workspaceDir } from '../../support/env.ts';
-import { createExecutorSession, createStrategy, openTrading, unique } from '../../support/trading.ts';
+import { workspaceDir } from '../support/env.ts';
+import { createExecutorSession, createStrategy, openTrading, unique } from '../support/trading.ts';
 
 test.describe('US-116 Windows 盘符工作区的执行会话', () => {
   test('新建的 paper 执行会话在工作区内落盘', async ({ page }, testInfo) => {

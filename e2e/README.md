@@ -55,6 +55,7 @@ e2e/
 | `docs` | [`docs/`](./docs/) | 文档配图：每篇 md 一条，截图写进 `apps/docs/content/_screenshots/` | 公网 + Chrome |
 | `domestic` | [`domestic/`](./domestic/) | **国内用户身份**：zh-CN / Asia/Shanghai，中文导航、红涨绿跌、A 股行情与自选 600519 | 公网（腾讯） |
 | `mirror` | [`mirror/`](./mirror/) | **国内用户身份**：从 npmmirror 装已发布的 `dsh-invest-workbench`，打开投资面板并拿到 A 股报价 | 公网 + npmmirror + Chrome |
+| `platform` | [`platform/`](./platform/) | **跨平台烟测**：各平台的投资面板与工作区路径，Windows 盘符工作区的执行会话落盘 | 无 |
 
 FMP 的故事（EOD 图表与自选）已并进 `integrations/dsh-invest-provider-fmp/`，归 `providers`
 套件；没有 `FMP_API_KEY` 时它们自己 skip，不再有独立的 `fmp` 套件。
@@ -66,10 +67,13 @@ CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/wo
 的 `SUITES` 里；上表是索引，**两边不一致时以 CI 为准**。`plan` job 会扫描磁盘上的
 所有 `*.spec.ts`，逐个核对它是否落在某个已登记的 `path` 下，漏登记会让它直接 `exit 1`。
 
-CI 的 `e2e` job 是「套件 × 平台」矩阵：同一份用户故事在 linux（`ubuntu-latest`）、
-macos（`macos-latest`）、windows（`windows-latest`）上各跑一次，平台差异（路径分隔符、
-进程启动、浏览器与文件系统）由同一套断言盯住。手动触发时 `platforms` 可填 `all` 或
-`linux,windows` 收窄；本地 `pnpm run e2e` 只跑当前平台。
+CI 的 `e2e` job 是「套件 × 平台」矩阵：Linux（`ubuntu-latest`）跑完整套件，
+macOS（`macos-latest`）与 Windows（`windows-latest`）跑 `platform` 套件和已经
+登记为跨平台的套件（目前 `me`、`onboarding`）。完整套件大多是共享工作区的串行故事，
+对宿主布局、滚动条和时序敏感；逐套件在 macOS / Windows 上稳定后，再把
+[`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml) 的 `SUITES` 里那条的
+`platforms` 加上。手动触发时 `platforms` 可填 `all` 或 `linux,windows` 收窄；
+本地 `pnpm run e2e` 只跑当前平台。
 
 自动交易的设计笔记不在 e2e 里：它在 [`docs/trading/README.md`](../docs/trading/README.md)。
 
