@@ -73,9 +73,9 @@ const SPARK_HOURLY_BARS = 48;
  * 场馆声明的周期里，哪些是自选走势可用的日内周期。
  *
  * 没有 `venues` 的旧宿主/替身保持旧的 `1` → `60` 尝试顺序；场馆明确声明了
- * 周期时只在这些声明里挑，外加 5m 等中间档。
+ * 周期时默认 5m，再退回 1m 和更粗档。
  * @param venueTimeframes - 场馆声明的 Vela 周期；缺席时 undefined。
- * @returns 由细到粗的 Vela 日内周期。
+ * @returns Vela 日内周期候选（5m 优先）。
  */
 function sparkCandidatesOf(venueTimeframes: readonly string[] | undefined): readonly string[] {
   if (venueTimeframes === undefined) return ['1', '60'];
@@ -97,7 +97,10 @@ function sparkLimitOf(
   session: { readonly start: number; readonly end: number } | undefined,
 ): number {
   const floor = timeframe === '1' ? SPARK_MINUTE_BARS : SPARK_HOURLY_BARS;
-  if (session === undefined) return floor;
+  if (session === undefined) {
+    if (timeframe === '5') return Math.ceil(DAY / timeframeMsOf(timeframe)!) + 2;
+    return floor;
+  }
   const barMs = timeframeMsOf(timeframe);
   if (barMs === undefined || barMs <= 0) return floor;
   return Math.max(floor, Math.ceil((session.end - session.start) / barMs) + 2);
@@ -212,7 +215,7 @@ const MINUTE_TTL_MS = 5_000;
 const DAILY_TTL_MS = 60_000;
 
 /** 自选走势按由细到粗的日内周期依次读取。 */
-const SPARK_CANDIDATES: readonly string[] = ['1', '5', '15', '30', '60'];
+const SPARK_CANDIDATES: readonly string[] = ['5', '1', '15', '30', '60'];
 
 /** 前收 / 开高低 / 成交量都来自日线。 */
 const DAILY = 'D';

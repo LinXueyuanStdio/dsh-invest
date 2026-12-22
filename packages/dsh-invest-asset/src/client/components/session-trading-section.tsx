@@ -636,6 +636,7 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
         openPrice={open}
         {...(quote?.price ?? amountOf(position.mark)) === undefined ? {} : { currentPrice: quote?.price ?? amountOf(position.mark) }}
         {...(quote?.spark === undefined ? {} : { spark: quote.spark })}
+        {...(quote?.sparkInterval === undefined ? {} : { sparkInterval: quote.sparkInterval })}
         {...(sparkAverage === undefined ? {} : { sparkAverage })}
         {...(quote?.sparkVolume === undefined ? {} : { sparkVolume: quote.sparkVolume })}
         {...(quote?.sparkTimes === undefined ? {} : { sparkTimes: quote.sparkTimes })}

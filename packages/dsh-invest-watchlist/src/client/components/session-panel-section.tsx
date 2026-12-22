@@ -317,6 +317,7 @@ export function WatchPanelHoverContent(props: WatchPanelHoverContentProps): Reac
           {...(quote?.open === undefined ? {} : { openPrice: quote.open })}
           {...(quote?.price === undefined ? {} : { currentPrice: quote.price })}
           {...(quote?.spark === undefined ? {} : { spark: quote.spark })}
+          {...(quote?.sparkInterval === undefined ? {} : { sparkInterval: quote.sparkInterval })}
           {...(quote?.sparkAverage === undefined ? {} : { sparkAverage: quote.sparkAverage })}
           {...(quote?.sparkVolume === undefined ? {} : { sparkVolume: quote.sparkVolume })}
           {...(quote?.sparkTimes === undefined ? {} : { sparkTimes: quote.sparkTimes })}
@@ -492,16 +493,12 @@ function WatchPanelFooter({
   return (
     <div className="dsh-invest-watchlist-panel-footer" data-testid="watchlist-panel-footer">
       {showToggle ? (
-        <div data-testid="watchlist-panel-toggle" data-session-panel-row="">
-          <button type="button" data-row-part="body" aria-expanded={expanded} onClick={onToggle}>
-            <span data-row-part="icon" aria-hidden="true">
-              {expanded
-                ? <ChevronUp size={16} strokeWidth={1.8} />
-                : <ChevronDown size={16} strokeWidth={1.8} />}
-            </span>
-            <span data-row-part="content">
-              {t(expanded ? 'panel.watch.collapse' : 'panel.watch.expand')}
-            </span>
+        <div data-testid="watchlist-panel-toggle">
+          <button type="button" className="dsh-invest-watchlist-panel-open" aria-expanded={expanded} onClick={onToggle}>
+            <span>{t(expanded ? 'panel.watch.collapse' : 'panel.watch.expand')}</span>
+            {expanded
+              ? <ChevronUp size={12} strokeWidth={1.8} aria-hidden="true" />
+              : <ChevronDown size={12} strokeWidth={1.8} aria-hidden="true" />}
           </button>
         </div>
       ) : null}

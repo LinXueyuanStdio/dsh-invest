@@ -19,6 +19,7 @@ import {
   type QuoteChartTarget,
 } from '../quote-chart-data.ts';
 import type { QuoteChartPlan } from '../quote-chart-plan.ts';
+import type { SparkInterval } from '../../shared/watchlist.ts';
 import { timeframeMsOf } from '../../shared/timeframe.ts';
 import type { HoverTrend } from '../quote-hover-chart-model.ts';
 import { QuoteHoverPlot, type QuoteHoverPlotLabels } from './quote-hover-plot.tsx';
@@ -57,6 +58,8 @@ export interface QuoteHoverChartProps {
   readonly trend?: HoverTrend;
   /** 自选行迷你走势列的当日 spark；分时图直接用它，不再另取一条历史。 */
   readonly spark?: readonly number[];
+  /** 这份 spark 的粒度；缺省 1m，5m 走势的横轴和间隔按 5 分钟算。 */
+  readonly sparkInterval?: SparkInterval;
   /** 自选行已经算好的 VWAP；没有就给 undefined，不要重算。 */
   readonly sparkAverage?: readonly number[];
   /** 与 spark 同长的分钟成交量。 */
@@ -211,6 +214,7 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     openPrice,
     previousClose,
     spark,
+    sparkInterval,
     sparkAverage,
     sparkAxis,
     sparkTimes,
@@ -388,9 +392,14 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
           const values = props.spark;
           if (context.plan.mode === 'intraday' && context.plan.clock !== undefined
             && axis !== undefined && values !== undefined) {
+            const sparkTimeframe = sparkInterval === '5m' ? '5'
+              : sparkInterval === '15m' ? '15'
+                : sparkInterval === '30m' ? '30'
+                  : sparkInterval === '1h' ? '60'
+                    : '1';
             const plan: QuoteChartPlan = {
               mode: 'intraday',
-              timeframe: '1',
+              timeframe: sparkTimeframe,
               priceStyle: 'line',
               from: axis.windows[0]![0],
               to: axis.windows[axis.windows.length - 1]![1],
@@ -399,12 +408,12 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
             };
             container.dataset.sourceBars = String(values.length);
             container.dataset.chartBars = String(values.length);
-            container.dataset.interval = '1';
+            container.dataset.interval = sparkTimeframe;
             setChart({
               plan,
               bars: [],
               origin: plan.from ?? 0,
-              intervalMs: 60_000,
+              intervalMs: timeframeMsOf(sparkTimeframe) ?? 60_000,
               source: 'quote',
             });
             setMode(plan.mode);

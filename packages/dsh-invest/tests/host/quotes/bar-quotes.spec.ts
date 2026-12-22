@@ -528,19 +528,32 @@ describe('真实行情', () => {
     expect(quote.sparkInterval).toBeUndefined();
   });
 
-  it('第一档日内周期失败时继续尝试已声明的更粗档', async () => {
+  it('5m 失败时退回已声明的 1m', async () => {
     const calls: FeedQuery[] = [];
     const { feed } = makeRuntime({
       feed: makeFeed({
         calls,
         venueTimeframes: { sse: ['1', '5', 'D'] },
-        failTimeframes: ['1'],
+        failTimeframes: ['5'],
       }),
     });
     const source = createFeedQuoteSource({ feed, now: () => BASE + 1_000 });
     const quote = (await source.quote({ scope, targets: ['sse:510300'].map(target) }))[0]!;
     expect(calls.filter((call) => call.timeframe === '1')).toHaveLength(1);
     expect(calls.filter((call) => call.timeframe === '5')).toHaveLength(1);
+    expect(quote.sparkInterval).toBe('1m');
+    expect(quote.spark).toHaveLength(48);
+  });
+
+  it('场馆声明 5m 时默认取 5m；连续市场一次取满 24 小时', async () => {
+    const calls: FeedQuery[] = [];
+    const { feed } = makeRuntime({
+      feed: makeFeed({ calls, venueTimeframes: { binance: ['1', '5', 'D'] } }),
+    });
+    const source = createFeedQuoteSource({ feed, now: () => FRESH });
+    const quote = (await source.quote({ scope, targets: ['binance:BTCUSDT'].map(target) }))[0]!;
+    expect(calls.map((call) => call.timeframe).sort()).toEqual(['5', 'D']);
+    expect(calls.find((call) => call.timeframe === '5')?.limit).toBe(290);
     expect(quote.sparkInterval).toBe('5m');
     expect(quote.spark).toHaveLength(48);
   });

@@ -320,6 +320,7 @@ describe('渲染', () => {
       })));
       await flush(async () => { await vi.advanceTimersByTimeAsync(120); });
       const toggle = mounted.query('[data-testid="watchlist-panel-toggle"] button') as HTMLButtonElement;
+      expect(toggle.className).toContain('dsh-invest-watchlist-panel-open');
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
       expect(toggle.textContent).toMatch(/展开|Expand/);
       expect(mounted.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(5);
