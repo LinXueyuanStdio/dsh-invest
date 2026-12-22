@@ -16,14 +16,14 @@
 | `infoway.crypto` | 加密现货 + 永续 | `BTCUSDT`、`BTCUSDT.P`、`BTCUSDC.P` | `crypto` | 分钟～月线 |
 | `infoway.fx` | 外汇/贵金属 | `EURUSD`、`XAUUSD`、`ZINCSPOT` | `common` | 分钟～日线 |
 
-每个 venue 三个切面:
+每个 venue 有四个切面。
 
 | 切面 | 内容 |
 |---|---|
 | `catalog` | 整个市场的标的目录(带中文名;指数标成 `index`),内存缓存 6 小时 |
 | `history` | `POST /{business}/v2/batch_kline`,单产品单页最多 500 根,未复权 |
-| `detail` | 盘口 `GET /{business}/batch_depth/{codes}`,买卖各最多五档 |
-| `execution` | **本地模拟盘**(`paper`):按本包的最近一根日线撮合,不接真实下单 |
+| `stream` | 轮询 [Infoway 盘口](https://docs.infoway.io/rest-api/http-endpoints/get-depth) `GET /{business}/batch_depth/{codes}`，买卖各最多五档，沿用源站的毫秒时间戳 |
+| `execution` | **本地模拟盘**（`paper`）按盘口估算排队，不接真实下单 |
 
 ## 执行面:本地模拟盘
 
@@ -35,20 +35,18 @@ paper」的切面不带 adapter。
 |---|---|
 | 执行器 id | `paper:infoway.us:stock`、`paper:infoway.crypto:spot`、`paper:infoway.fx:fx` … |
 | 记账币 | 跟随 venue:`USD` / `HKD` / `CNY` / `JPY` / `INR` / `KRW` / `TWD` / `USDT` |
-| 撮合 | 按**本包 history 的最近一根日线**:市价按收盘价;限价只有最后一根日线的振幅穿过才成交(买:`low ≤ 限价`,卖:`high ≥ 限价`) |
+| 撮合 | 市价单逐档成交，深度不足时拒单。限价单仅按可见的对手盘成交，余额继续排队。快照无法还原逐笔成交和真实排队位置 |
 | A 股 | `infoway.cn` 单独走 A 股规则:100 股一手、T+1、涨跌停(主板 10%/创业板科创板 20%/北交所 30%)、佣金最低 5 元、卖出印花税、过户费 |
-| 挂单 | `infoway.cn` 支持限价挂单、撤单与按新 bar 推进成交;其余市场仍**不支持**挂单(数据源没有交易所侧的挂单簿,不假装有) |
-| 账户 | 现金、只做多;A 股按整手,其他股票按整股(`1` 股步长),加密按 `1e-6` 步长 |
+| 挂单 | 九个市场的在线模拟盘均支持本地挂单、部分成交和撤单。买单冻结资金，卖单冻结持仓，撤单释放未成交部分 |
+| 账户 | 现金、只做多;A 股按整手,其他股票按整股(`1` 股步长),加密按 `1e-6` 步长。加密仅模拟 USDT 计价现货，外汇和贵金属仅模拟 USD 计价对，不做跨币种折算 |
 | 手续费 | A 股按佣金/印花税/过户费;其余股票/外汇 `0`;加密 `10 bps`(taker) |
-| 结算 | A 股 `T+1`;其他股票 `T+1`;外汇/加密 `T+0` |
+| 结算 | A 股执行 `T+1` 卖出限制。其他股票只标注交收天数，不模拟卖出等待期。外汇与加密为现金模型 |
 | 永续 | `infoway.crypto` 的 `linear-usdt` / `linear-usdc` **不注册执行器** —— 这里没有保证金、资金费与强平模型,挂一个 perp 执行器会假装有 |
 
-**降级**:取不到行情(缺 Key / 限速 / 网络 / 这段没有 bar)时,按委托里的
-`referencePrice`(市价)或 `limitPrice`(限价)成交;连委托价都没有才拒绝
-(`price-required`)。这是降级路径,不是默认路径。A 股的限价单在没有 bar 时挂起,
-等下一根 bar 再按振幅判定。
+在线盘口缺失、过期或断流时，模拟盘拒绝市价单，已排队委托等待有效快照。
+回放只读冻结窗口的 K 线，独立运行且没有宿主行情端口时使用本包日线。两者都不会订阅实时盘口。
 
-账本按 Executor Session 记(现金 / 持仓 / 已实现盈亏 / 手续费 / seq),通过
+账本按 Executor Session 记(现金 / 持仓 / 已实现盈亏 / 手续费 / 挂单 / 已消耗深度),通过
 `readState` / `restoreState` 交给核心写进该 Executor Session 的 `checkpoint.json`;
 坏状态会**抛错**,不会静默清空一本可能有仓位的账。
 

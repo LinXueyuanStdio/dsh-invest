@@ -1,8 +1,7 @@
 /**
  * 模拟盘执行器:撮合、账户数学、降级与 checkpoint 往返。
  *
- * 不触网:history 切面用固定 bar 的替身;`scope.paper` 缺席(与真实部署一致 ——
- * Infoway 没有湖),所以撮合走 history 分支。
+ * 不触网，分别注入盘口、回放与独立 history 替身。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -13,6 +12,7 @@ import type {
   HistoryQuery,
   OrderIntent,
   PaperMarketRef,
+  RestingOrder,
   TradingAccount,
 } from 'dsh-invest';
 import { createInfowayCnPaperExecutor, createInfowayPaperExecutor } from '../src/host/paper.ts';
@@ -168,6 +168,7 @@ describe('paper executor', () => {
 
     expect(fill.price).toBe(150);
     expect(fill.qty).toBe(10);
+    if ('resting' in fill) throw new Error('市价单不能挂单');
     expect(fill.notional).toBe(1500);
     expect(fill.feeNotional).toBeUndefined();
     // history 只查了一只标的、要的是 1d、往回看了足够覆盖长假的窗口。
@@ -358,6 +359,9 @@ describe('execution facet', () => {
     const crypto = venueSpecOf('infoway.crypto')!;
     const cryptoFacet = infowayExecutionFacet(crypto, historyOf([bar(58_000)]));
     expect(cryptoFacet.caps.markets).toEqual(['spot']);
+    expect(cryptoFacet.modesFor!('linear-usdt')).toEqual([]);
+    expect(() => cryptoFacet.createIn!('live', 'spot', scopeOf(historyOf([])))).toThrow(/不支持 live/);
+    expect(() => cryptoFacet.createIn!('testnet', 'spot', scopeOf(historyOf([])))).toThrow(/不支持 testnet/);
 
     const fx = venueSpecOf('infoway.fx')!;
     expect(infowayExecutionFacet(fx, historyOf([bar(1.1)])).caps.markets).toEqual(['fx']);
@@ -461,5 +465,138 @@ describe('Infoway A 股纸面盘交易时段', () => {
       referencePrice: 1500,
     }), cnAccount)).rejects.toThrow(/market-closed/);
     expect(seen[0]).toMatchObject({ venue: 'infoway.cn', marketType: 'stock', ticker: '600519.SH' });
+  });
+});
+
+describe('Infoway 盘口模拟盘', () => {
+  type ReadFlow = NonNullable<NonNullable<ExecutorScope['paper']>['orderFlow']>;
+  function depth(seq = 1, ask = 100, volume = 40) {
+    return {
+      tier: 'depth' as const, seq, epoch: 'depth-1', trades: [],
+      depth: {
+        asOf: T + seq, bids: [{ price: ask - 1, volume: 100 }],
+        asks: [{ price: ask, volume }, { price: ask + 1, volume: 60 }],
+      },
+    };
+  }
+  function online(venue: string, orderFlow: ReadFlow, balance = 100_000) {
+    const spec = venueSpecOf(venue)!;
+    const history = historyOf([bar(98)]);
+    const facet = infowayExecutionFacet(spec, history);
+    const market = facet.caps.markets[0]!;
+    const executor = facet.createIn!('paper', market, {
+      ...scopeOf(history),
+      paper: {
+        orderFlow,
+        bar: async () => ({ at: T, open: 98, high: 99, low: 95, close: 98 }),
+        instrument: async () => undefined, funding: async () => [],
+      },
+    });
+    const instrument = { venue, ticker: spec.defaultInstrument.ticker };
+    const account = { ...accountOf(balance), executorId: executor.id };
+    return { executor, instrument, account };
+  }
+
+  it.each([
+    ['infoway.cn', 'stock', 'sh'], ['infoway.us', 'stock', 'us'], ['infoway.hk', 'stock', 'hk'],
+    ['infoway.jp', 'stock', 'jp'], ['infoway.in', 'stock', 'in'], ['infoway.kr', 'stock', 'kr'],
+    ['infoway.tw', 'stock', 'tw'], ['infoway.crypto', 'spot', 'crypto'], ['infoway.fx', 'fx', 'fx'],
+  ])('%s 逐档成交，不能再吃同一盘口', async (venue, marketType, exchange) => {
+    const seen: PaperMarketRef[] = [];
+    const { executor, instrument, account } = online(venue, async query => { seen.push(query); return depth(); });
+    const intent = marketIntent({ instrument, qty: 100 });
+    const fill = await executor.place(intent, account);
+    expect(seen).toEqual([{ venue, marketType, exchange, ticker: instrument.ticker }]);
+    expect(fill).toMatchObject({ qty: 100, price: 100.6, notional: 10_060, at: T });
+    if (marketType === 'spot') expect(fill).toMatchObject({ feeNotional: 10.06 });
+    await expect(executor.place({ ...intent, clientOrderId: 'again' }, account)).rejects.toThrow('paper-insufficient-depth');
+    const snapshot = await executor.snapshotExecutorSession!(account, 'es-1');
+    expect(snapshot.positions[0]).toMatchObject({ qty: 100, avgPrice: 100.6 });
+    if (venue === 'infoway.cn') expect(snapshot.positions[0]).toMatchObject({ sellableQty: 0 });
+    else expect(snapshot.cash).toBeCloseTo(marketType === 'spot' ? 89_929.94 : 89_940);
+  });
+
+  it.each(['infoway.cn', 'infoway.us'])('%s 限价只吃可见深度，重启后保持挂单和冻结金额，撤单释放剩余金额', async venue => {
+    let flow = depth();
+    const read = async () => flow;
+    const { executor, instrument, account } = online(venue, read);
+    const placed = await executor.place(limitIntent(100, { instrument, qty: 100 }), account);
+    expect(placed).toMatchObject({ resting: true, filledQty: 40, filledNotional: 4000 });
+    const restored = online(venue, read).executor;
+    restored.restoreState!('es-1', JSON.parse(JSON.stringify(executor.readState!('es-1'))));
+    const [pending] = await restored.openOrders!(account);
+    expect(pending).toMatchObject({ clientOrderId: 'c-limit', filledQty: 40, queueEstimated: true });
+    await expect(restored.place(marketIntent({ instrument, qty: 100 }), account)).rejects.toThrow('paper-insufficient-depth');
+    flow = { ...depth(2, 100, 30), epoch: 'reconnected' };
+    const order = placed as RestingOrder;
+    expect(await restored.orderStatus!(account, order)).toMatchObject({ status: 'partial', filledQty: 40 });
+    flow = { ...flow, seq: 3, depth: { ...flow.depth, asOf: T + 3 } };
+    expect(await restored.orderStatus!(account, order)).toMatchObject({ status: 'partial', filledQty: 70, filledNotional: 7000 });
+    const snapshot = () => restored.snapshotExecutorSession!(account, 'es-1');
+    const before = await snapshot();
+    expect(before.cash).toBeCloseTo(venue === 'infoway.cn' ? 92994.5513 : 93000, 6);
+    expect(before.cash - before.availableCash!).toBeCloseTo(venue === 'infoway.cn' ? 3000.1923 : 3000, 6);
+    expect(await restored.cancel!(account, 'c-limit')).toBe(true);
+    expect(await restored.cancel!(account, 'c-limit')).toBe(false);
+    expect(await restored.openOrders!(account)).toEqual([]);
+    const after = await snapshot();
+    expect(after.cash).toBe(before.cash);
+    expect(after.availableCash).toBe(after.cash);
+    expect(after.positions[0]).toMatchObject({ qty: 70 });
+  });
+
+  it.each(['infoway.cn', 'infoway.us'])('%s 盘口失效不能退回可成交的日线', async venue => {
+    const stale = depth();
+    for (const read of [
+      async () => null, async () => undefined, async () => { throw new Error('断流'); },
+      async () => ({ ...stale, depth: { ...stale.depth, stale: true } }),
+    ]) {
+      const { executor, instrument, account } = online(venue, read);
+      await expect(executor.place(marketIntent({ instrument, qty: 100 }), account)).rejects.toThrow('paper-orderbook-unavailable');
+      expect(await executor.snapshotExecutorSession!(account, 'es-1')).toMatchObject({ cash: 100_000, positions: [] });
+    }
+  });
+
+  it('现货余额按未成交部分连同估算费用冻结，卖单锁定持仓', async () => {
+    const { executor, instrument, account } = online('infoway.crypto', async () => depth(), 10010);
+    await executor.place(limitIntent(100, { instrument, qty: 100 }), account);
+    const snapshot = () => executor.snapshotExecutorSession!(account, 'es-1');
+    expect(await snapshot()).toMatchObject({ cash: 6006, availableCash: 0, frozenCash: 6006, fees: 4 });
+    await expect(executor.place(limitIntent(99, { instrument, clientOrderId: 'cash' }), account))
+      .rejects.toThrow('insufficient-funds');
+    await executor.place(limitIntent(101, { instrument, side: 'sell', qty: 35, clientOrderId: 'sell' }), account);
+    expect((await snapshot()).positions[0]).toMatchObject({ qty: 40, frozenQty: 35, sellableQty: 5 });
+    await expect(executor.place(marketIntent({ instrument, side: 'sell', qty: 6 }), account))
+      .rejects.toThrow('insufficient-position');
+    expect(await executor.cancel!(account, 'sell')).toBe(true);
+    await executor.place(marketIntent({ instrument, side: 'sell', qty: 40 }), account);
+    const after = await snapshot();
+    expect(after.positions).toEqual([]);
+    expect(after.realizedPnl).toBe(-40);
+    expect(after).toMatchObject({ fees: expect.closeTo(7.96, 6) });
+    expect(after.cash).toBeCloseTo(9962.04);
+  });
+
+  it.each([['infoway.crypto', 'BTCUSDT.P'], ['infoway.crypto', 'BTCUSDC'], ['infoway.fx', 'USDJPY']])(
+    '%s 不把永续或不同计价币的 %s 记入现金账户', async (venue, ticker) => {
+      const { executor, account } = online(venue, async () => depth());
+      await expect(executor.place(marketIntent({ instrument: { venue, ticker } }), account))
+        .rejects.toMatchObject({ code: 'not-covered' });
+    },
+  );
+
+  it('没有实时端口的 A 股回放只读冻结窗口，不向线上取价', async () => {
+    const calls: HistoryQuery[] = [];
+    const history = historyOf([bar(100)], calls);
+    const executor = infowayExecutionFacet(venueSpecOf('infoway.cn')!, history).createIn!('paper', 'stock', {
+      ...scopeOf(history),
+      paper: {
+        bar: async () => ({ at: T, open: 98, high: 99, low: 95, close: 98 }),
+        instrument: async () => undefined, funding: async () => [],
+      },
+    });
+    const instrument = { venue: 'infoway.cn', ticker: '600519.SH' };
+    expect(await executor.place(marketIntent({ instrument, qty: 100 }), accountOf())).toMatchObject({ price: 98 });
+    expect(calls).toEqual([]);
   });
 });

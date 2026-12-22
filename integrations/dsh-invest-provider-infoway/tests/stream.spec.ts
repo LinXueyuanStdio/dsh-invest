@@ -54,3 +54,29 @@ describe('infoway orderbook stream', () => {
     await expect(facet.connect(init(spec()))).rejects.toMatchObject({ code: 'not-covered' });
   });
 });
+
+test('连接传递盘口事件时间，不能用本地轮询时刻重置深度', async () => {
+  const facet = createInfowayStream({
+    detail: {
+      accepts: () => true,
+      depth: async () => ({ ok: true, data: { bids: snapshot.bids, asks: snapshot.asks }, asOf: 1_795_202_433_602 }),
+    },
+  });
+  const driver = await facet.connect(init(spec()));
+  try {
+    const { value } = await driver.frames[Symbol.asyncIterator]().next();
+    expect(value).toMatchObject({ kind: 'frame', payload: { asOf: 1_795_202_433_602 } });
+  } finally {
+    await driver.close();
+  }
+});
+
+test('首次轮询限流不应让宿主误判为不支持盘口', async () => {
+  const facet = createInfowayStream({
+    detail: {
+      accepts: () => true,
+      depth: async () => ({ ok: false, code: 'rate-limited', message: '429', retryable: true }),
+    },
+  });
+  await expect(facet.connect(init(spec()))).rejects.toMatchObject({ code: 'rate-limited' });
+});

@@ -1,18 +1,18 @@
 /**
- * manifest:九个 venue 的装配。一个身份 + 三个切面(catalog / history / detail)。
+ * manifest:九个 venue 的装配。每个市场各自提供目录、历史、盘口和模拟盘。
  *
  * 九个 venue 共用**同一个上游客户端**:限速是按 Key 算的,分客户端反而更容易撞线。
  * 每个 venue 的 caps 都由它自己的声明决定(周期表、市场、目录列表类型),所以
  * 外汇少两个周期这件事只体现在 `infoway.fx` 的 caps 上 —— 校验层会先挡掉,
  * 不会出现「菜单里有、点了报错」。
  *
- * 没有 `snapshot` / `stream` / `lake` / dataset:
+ * 没有 `snapshot` / `lake`，`stream` 使用 HTTP 轮询。
  *
  *  · 快照:上游没有横截面快照端点(`batch_trade` 是逐标的的),按标的轮询会立刻
  *    撞上每秒 1 次的免费额度;
  *  · 推送:WebSocket 是另一个协议面,本版没接;图表按 3 秒轮询拿形成中的那根;
  *  · 湖:能回填,但免费档的分钟历史只有约半年,回填的收益不值一个新驱动;
- *  · 执行面只有 `paper`:Infoway 是数据源,没有下单 API;模拟盘按本包的日线撮合,
+ *  · 执行面只有 `paper`:Infoway 是数据源,没有下单 API;在线模拟盘按盘口估算排队,
  *    不声明凭据、不挂 adapter(见 `host/execution.ts`)。
  *
  * @module dsh-invest-provider-infoway/shared/manifest
@@ -72,7 +72,6 @@ function manifestOf(
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.warn === undefined ? {} : { warn: options.warn }),
   };
-  // 执行面复用同一个 history 切面:模拟盘按它最近一根日线撮合。
   const history = createInfowayHistory(spec, shared);
   return {
     id: spec.id,

@@ -1,7 +1,7 @@
 /**
  * Infoway盘口的行情切面：盘口轮询切面。
  *
- * Infoway没有盘口推送，只能按 3s 轮询；连接/宽限/重连仍归 Hub。
+ * 本驱动按 3s 轮询；连接/宽限/重连仍归 Hub。
  *
  * @module dsh-invest-provider-infoway/host/stream
  */
@@ -56,11 +56,14 @@ export function createInfowayStream(options: InfowayStreamOptions): StreamFacet 
       const queue: StreamFrame[] = [];
       let wake: (() => void) | undefined;
       let ended = false;
+      let reading = false;
+      let failure = 'upstream-error';
       let timer: ReturnType<typeof setInterval> | undefined;
       const notify = (): void => { wake?.(); wake = undefined; };
 
       const read = async (): Promise<void> => {
-        if (ended) return;
+        if (ended || reading) return;
+        reading = true;
         try {
           const result = await options.detail.depth!(
             { venue: spec.series.venue, ticker: spec.series.symbol, locale: 'zh' },
@@ -68,13 +71,17 @@ export function createInfowayStream(options: InfowayStreamOptions): StreamFacet 
           );
           if (ended) return;
           if (result.ok) {
-            const payload: DepthSnapshot = result.data;
+            const payload: DepthSnapshot = {
+              ...result.data, asOf: result.asOf, ...(result.stale ? { stale: true } : {}),
+            };
             queue.push({ kind: 'frame', key: spec.key, payload });
             notify();
             return;
           }
+          failure = result.code;
           if (result.code === 'not-covered' || result.code === 'bad-args') {
             ended = true;
+            if (timer !== undefined) clearInterval(timer);
             queue.push({ kind: 'status', state: 'retrying' });
             notify();
             return;
@@ -86,13 +93,15 @@ export function createInfowayStream(options: InfowayStreamOptions): StreamFacet 
           warn(`infoway orderbook 读取失败:${error instanceof Error ? error.message : String(error)}`);
           queue.push({ kind: 'status', state: 'retrying' });
           notify();
+        } finally {
+          reading = false;
         }
       };
 
       await read();
       const first = queue[0];
       if (first === undefined || first.kind !== 'frame') {
-        throw Object.assign(new Error(`infoway: ${spec.series.symbol} 盘口不可用`), { code: 'not-covered' });
+        throw Object.assign(new Error(`infoway: ${spec.series.symbol} 盘口不可用`), { code: failure });
       }
       timer = setInterval(() => { void read(); }, intervalMs);
       (timer as { unref?: () => void }).unref?.();

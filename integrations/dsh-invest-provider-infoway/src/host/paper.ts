@@ -1,18 +1,10 @@
 /**
  * Infoway 的本地模拟盘执行器(`paper:<venue>:<market>`)。
  *
- * Infoway 是**数据源**,没有下单 API —— 所以这里只做 `paper`,不声明凭据、不挂
- * exchange adapter。撮合用的价格来自**本包自己的 history 切面**(最近一根日线):
- *
- *  - 市价:按最后一根日线的收盘价成交;
- *  - 限价:只有最后一根日线的振幅穿过限价才成交(买:low ≤ 限价;卖:high ≥ 限价),
- *    否则拒绝(`paper-limit-not-crossed`)。本执行器**不挂单** —— 挂单是交易所侧
- *    的能力,一个数据源没有它。
- *  - 取不到行情(缺 Key / 限速 / 网络)时退回委托里的参考价/限价,不因为数据面
- *    暂时不可用就让模拟盘不能下单;这条降级写在 README 里。
+ * 在线模拟盘只按宿主提供的盘口估算排队。回放没有实时端口，使用冻结窗口的日线。
  *
  * 记账按 Executor Session:`readState` 交给核心写进该 Executor Session 的
- * `checkpoint.json`,执行器自己不落文件。只做多、现金账户;股票/外汇不计手续费,
+ * `checkpoint.json`,执行器自己不落文件。只做多、现金账户;非 A 股和外汇不计手续费,
  * 加密按 10 bps(与 Binance VIP0 的现货档同口径)。
  *
  * @module dsh-invest-provider-infoway/host/paper
@@ -30,10 +22,15 @@ import type {
   OrderIntent,
   PaperBar,
   PaperMarketData,
+  PaperMarketRef,
+  RestingOrder,
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { createCashPaperExecutor, isChiNext, isStarMarket, ashareQuantityRuleOf, type CashPaperMarketSession } from 'dsh-invest-executor-paper';
+import {
+  createCashPaperExecutor, createFlowOrders, readDepthState,
+  isChiNext, isStarMarket, ashareQuantityRuleOf, type CashPaperMarketSession,
+} from 'dsh-invest-executor-paper';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 订单标的的结构化身份；随账本持久化，持仓重建与展示都用它。 */
@@ -73,6 +70,8 @@ interface PaperBook {
 /** checkpoint 里的形状;核心不解释,只负责原样存回。 */
 interface PaperStateBlob {
   kind: 'spot';
+  orders: readonly unknown[];
+  depthState: ReturnType<typeof readDepthState>;
   cash: number;
   positions: readonly (PaperPosition & { markPrice: number; notional: number })[];
   equity: number;
@@ -85,6 +84,8 @@ interface PaperStateBlob {
 
 /** 一次快照。 */
 export interface InfowayPaperSnapshot {
+  readonly availableCash?: number;
+  readonly frozenCash?: number;
   readonly cash: number;
   readonly positions: readonly HoldingView[];
   readonly equity: number;
@@ -101,7 +102,7 @@ export interface InfowayPaperOptions {
   readonly marketType: string;
   readonly family: MarketFamily;
   readonly settleCurrency: string;
-  /** 本包的 history 切面:模拟盘按它的日线成交。 */
+  /** 独立运行且没有宿主数据面时的日线来源。 */
   readonly history: HistoryFacet;
   /** 展示名(`Infoway 美股`),进执行器说明。 */
   readonly label: LocalizedText;
@@ -110,7 +111,7 @@ export interface InfowayPaperOptions {
 
 /** 模拟盘执行器。 */
 export interface InfowayPaperExecutor extends TradingExecutor {
-  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
+  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill | RestingOrder>;
   snapshot(account: TradingAccount): Promise<InfowayPaperSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<InfowayPaperSnapshot>;
   readState(executorSessionId: string): unknown;
@@ -119,6 +120,13 @@ export interface InfowayPaperExecutor extends TradingExecutor {
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
+}
+
+// 九个市场都声明了盘口。只有回放或独立运行时才没有端口，在线缺帧不能切到日线。
+async function flowOf(data: PaperMarketData | undefined, query: PaperMarketRef) {
+  if (!data?.orderFlow) return undefined;
+  const flow = await data.orderFlow(query);
+  return flow?.depth && !flow.depth.stale && !flow.depth.marketClosed ? flow : null;
 }
 
 /** 一根可用的 bar:四个价都有限、正数,且 high ≥ low。 */
@@ -220,8 +228,11 @@ function parseState(raw: unknown): PaperBook {
  * @returns `TradingExecutor`。
  */
 export function createInfowayPaperExecutor(options: InfowayPaperOptions): InfowayPaperExecutor {
-  const now = options.now ?? (() => Date.now());
+  const now = options.now ?? options.scope.now;
   const data: PaperMarketData | undefined = options.scope.paper;
+  const queryOf = (ticker: string) => ({
+    venue: options.venue, marketType: options.marketType, exchange: options.venue.split('.').pop() ?? '', ticker,
+  });
   const crypto = options.family === 'spot';
   const feeBps = crypto ? CRYPTO_FEE_BPS : 0;
   const quantityStep = crypto ? 0.000001 : 1;
@@ -232,20 +243,9 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
   const marks = new Map<string, { readonly at: number; readonly bar: PaperBar }>();
 
   async function barOf(symbol: string): Promise<PaperBar | undefined> {
-    // 有湖时优先读湖(本地、与图表同源);没有湖才走 Infoway 的 history。
     if (data !== undefined) {
-      try {
-        const lake = await data.bar({
-          venue: options.venue,
-          marketType: options.marketType,
-          exchange: options.venue.split('.').pop() ?? '',
-          ticker: symbol,
-          timeframe: TIMEFRAME,
-        });
-        if (validBar(lake)) return lake;
-      } catch {
-        // 湖没起来/没安装:落到 history。
-      }
+      const bar = await data.bar({ ...queryOf(symbol), timeframe: TIMEFRAME }).catch(() => undefined);
+      return validBar(bar) ? bar : undefined;
     }
     const cached = marks.get(symbol);
     const at = now();
@@ -375,8 +375,38 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     };
   }
 
+  function orderCost(intent: OrderIntent, price: number, qty: number): number {
+    return intent.side === 'buy' ? price * qty + feeOf(price * qty) : qty;
+  }
+
+  const orders = createFlowOrders({
+    books, now,
+    read: async (ticker) => {
+      if (!data?.orderFlow) return undefined;
+      const query = queryOf(ticker);
+      const session = await data.session?.(query, now());
+      if (session && !session.open) return null;
+      return flowOf(data, query);
+    },
+    fill: (book, intent, price) => applyFill(book, intent, price, now()),
+    available: (book, intent) => intent.side === 'buy'
+      ? book.cash : book.positions[instrumentKeyOf(intent.instrument)]?.qty ?? 0,
+    cost: orderCost,
+  });
+
   async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<InfowayPaperSnapshot> {
     const book = bookOf(account, executorSessionId);
+    let frozenCash = 0;
+    const frozen = new Map<string, number>();
+    for (const order of orders.state(book)) {
+      if (order.status !== 'open') continue;
+      const cost = orderCost(order.intent, order.price, order.qty - order.filledQty);
+      if (order.side === 'buy') frozenCash += cost;
+      else {
+        const key = instrumentKeyOf(order.intent.instrument);
+        frozen.set(key, (frozen.get(key) ?? 0) + cost);
+      }
+    }
     let positionsValue = 0;
     const positions: HoldingView[] = [];
     for (const [key, position] of Object.entries(book.positions)) {
@@ -384,7 +414,9 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
       book.marks[key] = mark;
       const notional = position.qty * mark;
       positionsValue += notional;
+      const frozenQty = frozen.get(key) ?? 0;
       positions.push({
+        ...(data?.orderFlow ? { frozenQty, sellableQty: Math.max(0, position.qty - frozenQty) } : {}),
         instrument: position.instrument,
         qty: position.qty,
         avgPrice: position.avgPrice,
@@ -394,6 +426,8 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     }
     return {
       cash: book.cash,
+      frozenCash,
+      availableCash: Math.max(0, book.cash - frozenCash),
       positions,
       equity: book.cash + positionsValue,
       realizedPnl: book.realizedPnl,
@@ -414,8 +448,8 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     timeframe: TIMEFRAME,
     settlementDays: options.family === 'stock' ? 1 : 0,
     description: {
-      zh: `${options.label.zh} 模拟盘：按最近一根日线撮合、只做多${feeBps > 0 ? `、手续费 ${String(feeBps)} bps` : '、不计手续费'}`,
-      en: `${options.label.en} paper: fills on the latest daily bar, long-only${feeBps > 0 ? `, ${String(feeBps)} bps fee` : ', no fees'}`,
+      zh: `${options.label.zh} 模拟盘：${data?.orderFlow ? '按盘口估算排队' : '按日线撮合'}、只做多${feeBps > 0 ? `、手续费 ${String(feeBps)} bps` : '、不计手续费'}`,
+      en: `${options.label.en} paper: ${data?.orderFlow ? 'estimated queue from depth' : 'daily bars'}, long-only${feeBps > 0 ? `, ${String(feeBps)} bps fee` : ', no fees'}`,
     },
     mode: 'paper',
     modes: ['paper'],
@@ -429,7 +463,18 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
       const located = symbolOf(options.venue, intent.instrument);
       if ('error' in located) throw paperExecutionError(located.error);
 
+      if (intent.instrument.market !== undefined && intent.instrument.market !== options.marketType) {
+        throw paperExecutionError('history-venue-mismatch');
+      }
+      if ((crypto && !/^[A-Z0-9]+USDT$/.test(located.symbol)) ||
+          (options.family === 'fx' && !/^[A-Z]{3}USD(?:_S)?$/.test(located.symbol))) {
+        throw executionError('not-covered', 'paper-quote-currency-mismatch');
+      }
+
       const qty = sizeOf(intent.qty);
+      const adjusted: OrderIntent = qty === intent.qty ? intent : { ...intent, qty };
+      const result = await orders.place(book, adjusted, account);
+      if (result !== undefined) return result;
       const bar = await barOf(located.symbol);
       let price: number;
       if (bar !== undefined) {
@@ -448,14 +493,12 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
         }
         price = fallback;
       }
-      const adjusted: OrderIntent = qty === intent.qty ? intent : { ...intent, qty };
       return applyFill(book, adjusted, price, at);
     },
 
-    async cancel() {
-      // 不挂单:没有可撤的订单。
-      return false;
-    },
+    cancel: orders.cancel,
+    orderStatus: orders.orderStatus,
+    openOrders: orders.openOrders,
 
     probe: async () => ({ state: 'connected' }),
     reconcile: async () => ({ ok: true }),
@@ -483,6 +526,8 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
       });
       const state: PaperStateBlob = {
         kind: 'spot',
+        orders: orders.state(book),
+        depthState: readDepthState(book),
         cash: book.cash,
         positions,
         equity: book.cash + positionsValue,
@@ -496,7 +541,9 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     },
 
     restoreState(executorSessionId, state) {
-      books.set(executorSessionId, parseState(state));
+      const book = parseState(state);
+      orders.restore(book, state);
+      books.set(executorSessionId, book);
     },
   };
 }
@@ -516,16 +563,19 @@ export interface InfowayCnPaperOptions {
  * Infoway 的 A 股模拟盘：规则、T+1、整手与费用走核心现金账户引擎。
  *
  * 与通用 `createInfowayPaperExecutor` 的差别全部是 A 股规则：100 股一手、T+1、
- * 涨跌停按板块、佣金/印花税/过户费。行情仍来自本包自己的 history 切面（最近一根
- * 日线），拿不到 bar 时市价单用委托里的参考价兜底。
+ * 涨跌停按板块、佣金/印花税/过户费。日线提供昨收，开市后按盘口逐档成交。
  * @param options - 身份、history 切面与时钟。
  * @returns `TradingExecutor`。
  */
 export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): TradingExecutor {
   const quantityStep = 100;
   const data = options.scope.paper;
+  const queryOf = (ref: { exchange: string; code: string }) => ({
+    venue: options.venue, marketType: options.marketType, exchange: ref.exchange, ticker: ref.code,
+  });
 
   function located(intent: OrderIntent): { symbol: string } | undefined {
+    if (intent.instrument.market !== undefined && intent.instrument.market !== options.marketType) return undefined;
     const found = symbolOf(options.venue, intent.instrument);
     return 'error' in found ? undefined : found;
   }
@@ -561,7 +611,7 @@ export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): Tr
       };
       return validBar(bar) ? bar : undefined;
     } catch {
-      // 缺 Key / 限速 / 网络：市价单退回委托参考价，限价单继续挂着。
+      // 没有盘口且没有日线时，现金账户引擎拒绝市价单。
       return undefined;
     }
   }
@@ -598,23 +648,24 @@ export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): Tr
       const found = located(intent);
       return found === undefined ? undefined : { key: `${options.venue}:${found.symbol}`, code: found.symbol, exchange: found.symbol.slice(-2).toLowerCase() };
     },
-    barOf: async (ref) => await barOfSymbol(ref.code),
-    sessionOf: async (ref): Promise<CashPaperMarketSession | undefined> => {
-      if (data?.session === undefined) return undefined;
-      return await data.session({
-        venue: options.venue,
-        marketType: options.marketType,
-        exchange: ref.exchange,
-        ticker: ref.code,
-      }, options.now?.() ?? Date.now());
+    barOf: async (ref) => {
+      if (!data) return barOfSymbol(ref.code);
+      const bar = await data.bar({ ...queryOf(ref), timeframe: TIMEFRAME });
+      return validBar(bar) ? bar : undefined;
     },
+    flowOf: (ref) => flowOf(data, queryOf(ref)),
+    sessionOf: async (ref): Promise<CashPaperMarketSession | undefined> =>
+      data?.session?.(queryOf(ref), options.now?.() ?? options.scope.now()),
     refOfKey: (key) => {
       const symbol = key.startsWith(`${options.venue}:`) ? key.slice(options.venue.length + 1) : key;
       return /\.(?:SH|SZ)$/i.test(symbol)
         ? { key: `${options.venue}:${symbol}`, code: symbol, exchange: symbol.slice(-2).toLowerCase() }
         : undefined;
     },
-    label: { ...options.label },
+    label: {
+      zh: options.label.zh + (data?.orderFlow ? ' 模拟盘（盘口估算排队）' : ' 模拟盘（日线撮合）'),
+      en: options.label.en + (data?.orderFlow ? ' paper (estimated depth queue)' : ' paper (daily bars)'),
+    },
     ...(options.now === undefined ? {} : { now: options.now }),
   });
 }

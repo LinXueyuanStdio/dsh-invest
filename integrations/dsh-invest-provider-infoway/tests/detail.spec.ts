@@ -80,6 +80,14 @@ describe('detail: depth', () => {
     expect(result.data.bids).toEqual([]);
   });
 
+  it.each([{ s: 'AAPL.US' }, { s: 'TSLA.US', t: 1_795_202_433_602 }, { t: 1_795_202_433_602 }])(
+    '缺少时间或标的不匹配时不开出可成交的盘口 %o', async entry => {
+      const port = portOf(() => ({ status: 200, body: { ret: 200, data: { ...entry, a: [[100], [2]], b: [] } } }));
+      const result = await facetOf('infoway.us').depth(query(), portsOf(port.fetchJson));
+      expect(result).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
+    },
+  );
+
   it('缺 Key 时返回可重试失败,不抛', async () => {
     const spec = venueSpecOf('infoway.us')!;
     const facet = createInfowayDetail(spec, { client: quietClient(), ...keyOptions(null) });

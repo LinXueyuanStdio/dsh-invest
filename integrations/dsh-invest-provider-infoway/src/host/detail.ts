@@ -14,7 +14,6 @@
 import type {
   DepthLevel,
   DepthSnapshot,
-  DetailFacet,
   DetailPorts,
   DetailQuery,
   DetailResult,
@@ -75,17 +74,10 @@ function levelsOf(block: unknown): DepthLevel[] {
  * @returns 条目;没有时 undefined。
  */
 function entryOf(data: unknown, symbol: string): Readonly<Record<string, unknown>> | undefined {
-  if (data === null || data === undefined) return undefined;
-  if (isRecord(data)) {
-    // 有些端点回单个对象而不是数组。
-    return data;
-  }
-  if (!Array.isArray(data)) return undefined;
+  const entries = Array.isArray(data) ? data : [data];
   const wanted = symbol.trim();
-  for (const entry of data) {
-    if (!isRecord(entry)) continue;
-    const label = typeof entry['s'] === 'string' ? entry['s'].trim() : '';
-    if (label === '' || label === wanted) return entry;
+  for (const entry of entries) {
+    if (isRecord(entry) && entry['s'] === wanted) return entry;
   }
   return undefined;
 }
@@ -155,6 +147,10 @@ export function createInfowayDetail(spec: VenueSpec, options: DetailOptions = {}
           };
         }
         const time = optionalNumberOf(entry['t'], 'depth t');
+        // 同一盘口可能轮询多次，不能用取数时间把已消耗的档位重新变成可用量。
+        if (time === undefined || !Number.isSafeInteger(time) || time <= 0) {
+          return { ok: false, code: 'upstream-error', message: 'Infoway 盘口缺少有效时间', retryable: true };
+        }
         return {
           ok: true,
           data: {
@@ -162,7 +158,7 @@ export function createInfowayDetail(spec: VenueSpec, options: DetailOptions = {}
             asks: levelsOf(entry['a']),
             timezone: spec.timezone,
           },
-          asOf: time ?? ports.now(),
+          asOf: time,
         };
       } catch (error) {
         return failureOf(error);

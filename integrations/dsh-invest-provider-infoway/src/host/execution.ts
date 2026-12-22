@@ -29,7 +29,7 @@ function keyOf(market: MarketSpec): MarketKey {
 /**
  * 造 Infoway 的执行切面。
  * @param spec - venue 声明(身份、记账币与市场)。
- * @param history - 同一个 venue 的 history 切面;模拟盘按它的日线撮合。
+ * @param history - 独立运行时提供日线的 history 切面。
  * @returns 只含 `paper` 的执行切面。
  */
 export function infowayExecutionFacet(spec: VenueSpec, history: HistoryFacet): ExecutionFacet {
@@ -43,8 +43,9 @@ export function infowayExecutionFacet(spec: VenueSpec, history: HistoryFacet): E
     },
     // 模拟盘不需要凭据:没有交易所连接可连。
     credential: [],
-    modesFor: () => ['paper'],
+    modesFor: (market) => tradable.some((one) => keyOf(one) === market) ? ['paper'] : [],
     createIn: (mode, market, scope) => {
+      if (mode !== 'paper') throw new Error(`infoway 不支持 ${mode} 交易`);
       const decl = tradable.find((one) => keyOf(one) === market);
       if (decl === undefined) throw new Error(`infoway 没有 ${market} 的现金市场`);
       // A 股单独走「一手/T+1/涨跌停/费用」的现金账户引擎；其余市场保持通用口径。
