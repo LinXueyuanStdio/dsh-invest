@@ -264,7 +264,8 @@ describe('SessionTradingSection', () => {
     mounted.unmount();
   });
 
-  test('持仓详情在行情缺席时展示会话的标记轨迹与未实现盈亏', () => {
+  test('持仓详情在行情缺席时展示会话的标记轨迹与未实现盈亏', async () => {
+    const now = Date.now();
     const instrument = { venue: 'binance', ticker: 'ANT/USDT:USDT', market: 'linear-usdt' };
     const position = positionOf('ANT/USDT:USDT', {
       instrument,
@@ -279,7 +280,10 @@ describe('SessionTradingSection', () => {
         t={fallbackTranslate}
         position={position}
         quote={undefined}
-        marks={[{ at: 1_000, mark: 120, avg: 115.41, qty: 0.35, volume: 0.2 }, { at: 2_000, mark: 125.61, avg: 115.41, qty: 0.35, volume: 0.15 }]}
+        marks={[
+          { at: now - 120_000, mark: 120, avg: 115.41, qty: 0.35, volume: 0.2 },
+          { at: now - 60_000, mark: 125.61, avg: 115.41, qty: 0.35, volume: 0.15 },
+        ]}
         name="ANT/USDT:USDT"
         target={{ venue: 'binance', ticker: 'ANT/USDT:USDT', market: 'linear-usdt', family: 'perp' }}
         currency="USDT"
@@ -287,6 +291,10 @@ describe('SessionTradingSection', () => {
         locale="en"
       />,
     );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(mounted.query('[data-testid="quote-hover-chart"]')?.getAttribute('data-status')).toBe('ready');
+    expect(mounted.query('.dsh-invest-quote-chart-canvas')?.getAttribute('data-chart-bars')).toBe('2');
+    expect(mounted.text()).not.toContain('走势读取失败');
     expect(mounted.text()).toContain('ANT/USDT:USDT');
     expect(mounted.text()).toContain('125.61');
     expect(mounted.text()).toContain('+8.84%');

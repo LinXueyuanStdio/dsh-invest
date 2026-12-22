@@ -14,6 +14,7 @@ import { sharedMarketStream } from '../chart/market-stream.ts';
 import {
   loadQuoteChartContext,
   loadQuoteChartData,
+  type QuoteChartContext,
   type QuoteChartData,
   type QuoteChartTarget,
 } from '../quote-chart-data.ts';
@@ -24,6 +25,13 @@ import { QuoteHoverPlot, type QuoteHoverPlotLabels } from './quote-hover-plot.ts
 
 /** 图表状态；e2e 用 `data-status` 断言。 */
 export type QuoteHoverChartStatus = 'loading' | 'ready' | 'empty' | 'error';
+
+/** 行情历史不可用时，用会话持仓的标记价轨迹补出的折线点。 */
+export interface QuoteHoverFallbackPoint {
+  readonly at: number;
+  readonly mark: number;
+  readonly volume?: number;
+}
 
 /** 卡片传入的文案；核心不拥有这些键。 */
 export interface QuoteHoverChartLabels extends QuoteHoverPlotLabels {
@@ -56,6 +64,8 @@ export interface QuoteHoverChartProps {
   readonly sparkTimes?: readonly number[];
   /** 整场交易窗口（含尚未走完的半场），和迷你走势列的横轴一致。 */
   readonly sparkAxis?: { readonly windows: readonly (readonly [number, number])[] };
+  /** 行情历史读不到时，用会话标记价轨迹画折线。 */
+  readonly fallback?: readonly QuoteHoverFallbackPoint[];
   readonly labels: QuoteHoverChartLabels;
 }
 
@@ -195,6 +205,7 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     active = true,
     colorScheme = 'cn',
     currentPrice,
+    fallback,
     labels,
     locale,
     openPrice,
@@ -317,6 +328,57 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     container.dataset.chartBars = '0';
     container.dataset.interval = '';
 
+    const applyFallback = async (): Promise<boolean> => {
+      if (fallback === undefined || fallback.length === 0) return false;
+      let context: QuoteChartContext | undefined;
+      try {
+        context = await loadQuoteChartContext(target, locale);
+      } catch {
+        context = undefined;
+      }
+      if (disposed) return false;
+      const plan = context?.plan ?? {
+        mode: 'window' as const,
+        timeframe: '1',
+        priceStyle: 'candles' as const,
+        from: fallback[0]!.at,
+        to: fallback[fallback.length - 1]!.at,
+        limit: fallback.length,
+      };
+      const points = fallback.filter((point) => Number.isFinite(point.at)
+        && Number.isFinite(point.mark)
+        && (plan.from === undefined || point.at >= plan.from)
+        && (plan.to === undefined || point.at <= plan.to))
+        .sort((left, right) => left.at - right.at);
+      if (points.length === 0) return false;
+      const bars = points.map((point) => ({
+        time: point.at,
+        open: point.mark,
+        high: point.mark,
+        low: point.mark,
+        close: point.mark,
+        volume: point.volume ?? 0,
+      }));
+      const fallbackPlan: QuoteChartPlan = { ...plan, priceStyle: 'line' };
+      const identity = context?.identity ?? (target.family === undefined ? undefined : { family: target.family });
+      sourceBars = bars;
+      liveData = { plan: fallbackPlan, bars, ...(identity === undefined ? {} : { identity }) };
+      container.dataset.sourceBars = String(bars.length);
+      container.dataset.chartBars = String(bars.length);
+      container.dataset.interval = fallbackPlan.timeframe;
+      setChart({
+        plan: fallbackPlan,
+        bars,
+        origin: fallbackPlan.from ?? bars[0]?.time ?? 0,
+        intervalMs: timeframeMsOf(fallbackPlan.timeframe) ?? 60_000,
+        source: 'history',
+      });
+      setMode(fallbackPlan.mode);
+      setStatus('ready');
+      startLive();
+      return true;
+    };
+
     const run = async (): Promise<void> => {
       if (hasQuoteSeries) {
         try {
@@ -357,6 +419,8 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
         const data = await loadQuoteChartData(target, locale);
         if (disposed) return;
         if (data.bars.length === 0) {
+          if (await applyFallback()) return;
+          if (disposed) return;
           setStatus('empty');
           return;
         }
@@ -384,6 +448,8 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
         startLive();
       } catch {
         if (disposed) return;
+        if (await applyFallback()) return;
+        if (disposed) return;
         setStatus('error');
       }
     };
@@ -400,6 +466,7 @@ export function QuoteHoverChart(props: QuoteHoverChartProps): ReactElement {
     // hasQuoteSeries 只表示「行情已经带整场 spark」这一事实,spark 数组本身频繁刷新时不能重建历史。
   }, [
     active,
+    fallback,
     hasQuoteSeries,
     locale,
     target.family,

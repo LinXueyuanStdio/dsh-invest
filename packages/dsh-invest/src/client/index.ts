@@ -1386,6 +1386,7 @@ export type {
   QuoteHoverChartLabels,
   QuoteHoverChartProps,
   QuoteHoverChartStatus,
+  QuoteHoverFallbackPoint,
 } from './components/quote-hover-chart.tsx';
 export { preloadQuoteHoverChart } from './quote-chart-data.ts';
 export type { QuoteChartData, QuoteChartIdentity, QuoteChartTarget } from './quote-chart-data.ts';

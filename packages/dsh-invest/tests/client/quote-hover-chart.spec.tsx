@@ -19,7 +19,9 @@ const data = vi.hoisted(() => ({
 
 const stream = vi.hoisted(() => {
   const subscriptions: Array<{ readonly stop: ReturnType<typeof vi.fn> }> = [];
-  const subscribe = vi.fn(() => {
+  let onBar: ((bar: unknown) => void) | undefined;
+  const subscribe = vi.fn((_need: unknown, handler: (bar: unknown) => void) => {
+    onBar = handler;
     const entry = { stop: vi.fn() };
     subscriptions.push(entry);
     return entry.stop;
@@ -27,6 +29,7 @@ const stream = vi.hoisted(() => {
   return {
     subscriptions,
     subscribe,
+    emit(bar: unknown) { onBar?.(bar); },
     sharedMarketStream: () => ({ subscribe }),
   };
 });
@@ -175,6 +178,31 @@ describe('QuoteHoverChart', () => {
     expect(text).toContain('14:01');
     expect(text).toContain('Lunch');
     expect(mounted.query('[data-testid="quote-hover-chart-current-price"]')?.textContent).toBe('12.00');
+  });
+
+  it('历史读取失败时用回退的持仓标记折线，并继续订阅实时 K 线', async () => {
+    data.loadQuoteChartData.mockRejectedValueOnce(new Error('HTTP 451'));
+    data.loadQuoteChartContext.mockResolvedValueOnce({ plan: { ...PLAN, limit: 10 }, identity: { family: 'spot' } });
+    const mounted = mount(createElement(QuoteHoverChart, {
+      target: target(),
+      locale: 'en',
+      labels: LABELS,
+      currentPrice: 11,
+      openPrice: 10,
+      previousClose: 9.5,
+      trend: 'up',
+      fallback: [
+        { at: 60_000, mark: 10, volume: 0 },
+        { at: 120_000, mark: 11, volume: 0 },
+      ],
+    }));
+    await waitReady(mounted);
+    expect(mounted.query('[data-testid="quote-hover-chart"]')?.getAttribute('data-status')).toBe('ready');
+    expect(mounted.query('.dsh-invest-quote-chart-canvas')?.getAttribute('data-chart-bars')).toBe('2');
+    expect(stream.subscribe).toHaveBeenCalledTimes(1);
+    stream.emit({ time: 180_000, open: 11, high: 12, low: 11, close: 12, volume: 1 });
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+    expect(mounted.query('.dsh-invest-quote-chart-canvas')?.getAttribute('data-chart-bars')).toBe('3');
   });
 
   it('分时直接复用行情 spark：用整场横轴、报价的均价与开高低，不再取历史也不订阅', async () => {

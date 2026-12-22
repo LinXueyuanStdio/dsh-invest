@@ -21,7 +21,7 @@ import {
 import { ChevronDown, ChevronRight, LockKeyhole, TrendingUp } from 'lucide-react';
 import { HoverCard, Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionSummaryView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
-import { instrumentRefKey, MARKET_FAMILIES, type MarketFamily } from 'dsh-invest/identity';
+import { instrumentRefKey, marketOfKey, MARKET_FAMILIES, type MarketFamily } from 'dsh-invest/identity';
 import { LIVE_EXECUTOR_SESSION_ID } from '../constants.ts';
 import type { WatchlistQuote } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
@@ -504,9 +504,10 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
         target={target}
         locale={locale}
         colorScheme={colorScheme}
+        fallback={marks}
         {...(quote?.prevClose === undefined ? {} : { previousClose: quote.prevClose })}
-        {...(quote?.open === undefined ? {} : { openPrice: quote.open })}
-        {...(quote?.price === undefined ? {} : { currentPrice: quote.price })}
+        openPrice={quote?.open ?? open}
+        {...(quote?.price ?? amountOf(position.mark)) === undefined ? {} : { currentPrice: quote?.price ?? amountOf(position.mark) }}
         {...(quote?.spark === undefined ? {} : { spark: quote.spark })}
         {...(quote?.sparkAverage === undefined ? {} : { sparkAverage: quote.sparkAverage })}
         {...(quote?.sparkVolume === undefined ? {} : { sparkVolume: quote.sparkVolume })}
@@ -519,11 +520,12 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
   );
 }
 
-function PositionRow({ t, position, quote, marks, family, currency, palette, colorScheme, locale }: {
+function PositionRow({ t, position, quote, marks, market, family, currency, palette, colorScheme, locale }: {
   readonly t: Translate;
   readonly position: PositionView;
   readonly quote: WatchlistQuote | undefined;
   readonly marks: readonly PositionMark[] | undefined;
+  readonly market: string | undefined;
   readonly family: MarketFamily | undefined;
   readonly currency: string;
   readonly palette: SparkPalette;
@@ -554,7 +556,7 @@ function PositionRow({ t, position, quote, marks, family, currency, palette, col
   const target: QuoteChartTarget = {
     venue: position.instrument.venue,
     ticker: position.instrument.ticker,
-    ...(position.instrument.market === undefined ? {} : { market: position.instrument.market }),
+    ...(market === undefined ? {} : { market }),
     ...(family === undefined ? {} : { family }),
   };
   const row = (
@@ -631,20 +633,25 @@ function Positions({ t, view, quoteByKey, palette, colorScheme, locale }: {
         <span>{t('trading.positions')}</span>
         <span>{positions.length}</span>
       </div>
-      {positions.map((position, index) => (
-        <PositionRow
-          key={`${position.executorId}:${position.accountId}:${instrumentRefKey(position.instrument)}:${index}`}
-          t={t}
-          position={position}
-          quote={quoteByKey.get(instrumentRefKey(position.instrument))}
-          marks={marksByKey.get(markKeyOf(position.accountId, position.instrument))}
-          family={familyOfKind(view.executors.find((executor) => executor.executorId === position.executorId)?.kind)}
-          currency={view.portfolio.currency}
-          palette={palette}
-          colorScheme={colorScheme}
-          locale={locale}
-        />
-      ))}
+      {positions.map((position, index) => {
+        const executor = view.executors.find((one) => one.executorId === position.executorId);
+        const market = position.instrument.market ?? executor?.marketType;
+        return (
+          <PositionRow
+            key={`${position.executorId}:${position.accountId}:${instrumentRefKey(position.instrument)}:${index}`}
+            t={t}
+            position={position}
+            quote={quoteByKey.get(instrumentRefKey(position.instrument))}
+            marks={marksByKey.get(markKeyOf(position.accountId, position.instrument))}
+            market={market}
+            family={(market === undefined ? undefined : marketOfKey(market)?.family) ?? familyOfKind(executor?.kind)}
+            currency={view.portfolio.currency}
+            palette={palette}
+            colorScheme={colorScheme}
+            locale={locale}
+          />
+        );
+      })}
     </div>
   );
 }
