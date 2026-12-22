@@ -31,7 +31,7 @@ import type { CcxtExchangeInfo } from './discovery.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
-import { amountStepOf, isDerivativeMarketType, loadCcxtExchange, mintickOf, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
+import { amountStepOf, isDerivativeMarketType, loadCcxtExchange, loadCcxtProExchange, mintickOf, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
 import { ccxtOrderFormOf } from './order-form.ts';
 import { executionError } from './execution-error.ts';
 
@@ -49,6 +49,8 @@ export interface CcxtExecutorOptions {
   readonly mode: CcxtExecutorMode;
   readonly scope: ExecutorScope;
   readonly load?: CcxtLoader;
+  /** 私有推送用的 CCXT Pro 加载器（缺省真实加载；测试注入替身）。 */
+  readonly loadWatch?: CcxtLoader;
   /** provider 自己的凭据读写面；没有它时只能从调用方显式传入。 */
   readonly credentials?: ProviderCredentials;
 }
@@ -477,6 +479,68 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       };
     },
 
+    /**
+     * 私有账户推送：CCXT Pro 的 `watchOrders` / `watchBalance`。
+     *
+     * 推送只用来触发一次拉取（`kind` 为主）；断线后按指数退避重连。交易客户端是
+     * REST 的 `load`，推送另起一个 Pro 客户端，两者不共享连接。
+     */
+    watch(account, onEvent) {
+      let stopped = false;
+      let client: CcxtExchangeLike | undefined;
+      const sleep = (ms: number): Promise<void> => new Promise((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        (timer as { unref?: () => void }).unref?.();
+      });
+      void (async () => {
+        try {
+          const credentials = await credentialsChecked(account);
+          if (stopped) return;
+          const lateEgress: EgressFetch = async (url, init) =>
+            (await scope.egress(account.connectionId))(url, init);
+          const loadWatch = options.loadWatch ?? loadCcxtProExchange;
+          const loaded = await loadWatch(info.id, ccxtFetchOf(lateEgress), {
+            ...credentials,
+            ...(mode === 'testnet' ? { sandbox: true } : {}),
+          });
+          if (stopped) { void loaded.close?.(); return; }
+          client = loaded;
+          if (mode === 'testnet' && typeof loaded.setSandboxMode === 'function') loaded.setSandboxMode(true);
+          const pump = async (watch: () => Promise<unknown>, kind: 'order' | 'account'): Promise<void> => {
+            let backoffMs = 1_000;
+            while (!stopped) {
+              try {
+                await watch();
+                backoffMs = 1_000;
+                if (stopped) break;
+                onEvent({ kind, at: now() });
+              } catch {
+                if (stopped) break;
+                await sleep(backoffMs);
+                backoffMs = Math.min(backoffMs * 2, 30_000);
+              }
+            }
+          };
+          const loops: Promise<void>[] = [];
+          if (typeof loaded.watchOrders === 'function') {
+            loops.push(pump(() => loaded.watchOrders!(), 'order'));
+          }
+          if (typeof loaded.watchBalance === 'function') {
+            loops.push(pump(() => loaded.watchBalance!(), 'account'));
+          }
+          await Promise.all(loops);
+        } catch {
+          // 没有 Pro 实现或凭据不可用时不阻断其它能力；下一次 attach 再试。
+        }
+      })();
+      return () => {
+        stopped = true;
+        const done = client?.close?.();
+        if (done instanceof Promise) void done.catch(() => undefined);
+        client = undefined;
+      };
+    },
+
     async snapshot(account: TradingAccount): Promise<{
       readonly cash: number;
       readonly positions: readonly HoldingView[];
@@ -620,7 +684,7 @@ export function createCcxtExecutorFactory(
   info: CcxtExchangeInfo,
   market: string,
   mode: CcxtExecutorMode,
-  options: { readonly load?: CcxtLoader; readonly credentials?: ProviderCredentials } = {},
+  options: { readonly load?: CcxtLoader; readonly loadWatch?: CcxtLoader; readonly credentials?: ProviderCredentials } = {},
 ): ExecutorFactory {
   return {
     // 执行器身份与行情身份是同一个 venue id(ccxt 命名空间),否则账户卡与图表对不上。
@@ -633,6 +697,7 @@ export function createCcxtExecutorFactory(
         mode,
         scope,
         ...(options.load === undefined ? {} : { load: options.load }),
+        ...(options.loadWatch === undefined ? {} : { loadWatch: options.loadWatch }),
         ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
       });
     },

@@ -247,6 +247,8 @@ export interface CcxtExchangeLike {
     params?: Readonly<Record<string, unknown>>,
   ): Promise<unknown>;
   fetchPositions?(symbols?: readonly string[]): Promise<readonly unknown[]>;
+  /** 关闭客户端（CCXT Pro 的 watch 循环靠它唤醒并退出）。 */
+  close?(): Promise<void> | void;
   fetchFundingRate?(symbol: string): Promise<unknown>;
   /** 资金费历史（公开）；paper 的结算记录从这里来。 */
   fetchFundingRateHistory?(symbol: string, since?: number, limit?: number, params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
