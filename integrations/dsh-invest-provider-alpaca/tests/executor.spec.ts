@@ -331,7 +331,13 @@ describe('Alpaca 执行器：账户与探针', () => {
   it('snapshot 映射现金、权益、购买力与多空持仓', async () => {
     const fake = fakeFetch((url) => {
       if (url.endsWith('/v2/account')) {
-        return { status: 200, body: { cash: '1000', equity: '1500', effective_buying_power: '3000', buying_power: '4000' } };
+        return {
+          status: 200,
+          body: {
+            cash: '1000', equity: '1500', effective_buying_power: '3000', buying_power: '4000',
+            initial_margin: '250', maintenance_margin: '100', last_equity: '1400',
+          },
+        };
       }
       return {
         status: 200,
@@ -351,7 +357,11 @@ describe('Alpaca 执行器：账户与探针', () => {
     const snapshot = await executorFor(fake.fetch).snapshot!(account());
     expect(snapshot.cash).toBe(1000);
     expect(snapshot.equity).toBe(1500);
-    expect((snapshot as { availableCash?: number }).availableCash).toBe(3000);
+    expect(snapshot.buyingPower).toBe(3000);
+    expect(snapshot.availableCash).toBeUndefined();
+    expect(snapshot.margin).toBe(250);
+    expect(snapshot.maintenanceMargin).toBe(100);
+    expect(snapshot.dayPnl).toBe(100);
     expect(snapshot.positions).toHaveLength(2);
     expect(snapshot.positions[0]).toEqual({
       instrument: { venue: 'alpaca', ticker: 'AAPL', market: 'stock' },

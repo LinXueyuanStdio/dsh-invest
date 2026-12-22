@@ -825,11 +825,18 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
           notional: Math.abs(marketValue ?? signedQty * markPrice),
         });
       }
-      const availableCash = numberOf(info['effective_buying_power']) ?? numberOf(info['buying_power']);
+      const buyingPower = numberOf(info['effective_buying_power']) ?? numberOf(info['buying_power']);
+      const margin = numberOf(info['initial_margin']);
+      const maintenanceMargin = numberOf(info['maintenance_margin']);
+      const lastEquity = numberOf(info['last_equity']);
+      const dayPnl = lastEquity === undefined ? undefined : equity - lastEquity;
       return {
         cash,
         equity,
-        ...(availableCash === undefined ? {} : { availableCash }),
+        ...(buyingPower === undefined ? {} : { buyingPower }),
+        ...(margin === undefined ? {} : { margin }),
+        ...(maintenanceMargin === undefined ? {} : { maintenanceMargin }),
+        ...(dayPnl === undefined ? {} : { dayPnl }),
         positions,
       };
     },
