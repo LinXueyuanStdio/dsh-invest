@@ -237,7 +237,7 @@ describe('Alpaca 数值与映射', () => {
     expect(oto).not.toHaveProperty('stop_loss');
 
     const oco = alpacaOrderBody(intent({
-      limitPrice: 110, orderClass: 'oco', takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+      side: 'sell', limitPrice: 110, orderClass: 'oco', takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
     } as Partial<OrderIntent>), 'AAPL');
     expect(oco).toMatchObject({
       type: 'limit', limit_price: '110', order_class: 'oco',

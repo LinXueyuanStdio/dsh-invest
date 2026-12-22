@@ -289,6 +289,27 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
       priceText(intent.stopLoss.stopPrice);
       if (intent.stopLoss.limitPrice !== undefined) priceText(intent.stopLoss.limitPrice);
     }
+    // 出场方向：bracket / oto 的腿与入场相反；oco 的顶层单本身就是出场单。
+    const exitSide = orderClass === 'oco' ? intent.side : (intent.side === 'buy' ? 'sell' : 'buy');
+    if (intent.takeProfit !== undefined && intent.stopLoss !== undefined
+      && (exitSide === 'sell'
+        ? intent.takeProfit.limitPrice <= intent.stopLoss.stopPrice
+        : intent.takeProfit.limitPrice >= intent.stopLoss.stopPrice)) {
+      throw executionError('rejected', 'alpaca-take-profit-stop-order-invalid');
+    }
+    if (intent.stopLoss?.limitPrice !== undefined
+      && (exitSide === 'sell'
+        ? intent.stopLoss.limitPrice > intent.stopLoss.stopPrice
+        : intent.stopLoss.limitPrice < intent.stopLoss.stopPrice)) {
+      throw executionError('rejected', 'alpaca-stop-limit-order-invalid');
+    }
+    // 止损腿必须离基准价至少 0.01；限价入场时基准就是入场限价，市价入场的基准是当时市价（交给交易所）。
+    if (intent.type === 'limit' && intent.stopLoss !== undefined
+      && (exitSide === 'sell'
+        ? intent.stopLoss.stopPrice > intent.limitPrice - 0.01 + 1e-9
+        : intent.stopLoss.stopPrice < intent.limitPrice + 0.01 - 1e-9)) {
+      throw executionError('rejected', 'alpaca-stop-loss-threshold');
+    }
     if (intent.timeInForce !== undefined && intent.timeInForce !== 'GTC') {
       throw executionError('not-covered', 'alpaca-order-class-day-or-gtc-only');
     }
@@ -300,6 +321,9 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
       throw executionError('not-covered', 'alpaca-notional-trailing-stop-unsupported');
     }
     if (limit || stopPrice !== undefined) throw executionError('rejected', 'alpaca-trailing-stop-conflicts-with-price');
+    if (intent.trailingStop.activationPrice !== undefined) {
+      throw executionError('not-covered', 'alpaca-trailing-activation-unsupported');
+    }
     const percent = intent.trailingStop.percent;
     if (!Number.isFinite(percent) || percent <= 0) throw executionError('rejected', 'alpaca-trail-percent-invalid');
     return {
@@ -978,6 +1002,12 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       if (currentStatus === 'filled' || currentStatus === 'canceled'
         || currentStatus === 'expired' || currentStatus === 'rejected') {
         throw executionError('rejected', 'alpaca-modify-order-not-open');
+      }
+      const orderClass = textOf(raw['order_class']);
+      if (orderClass === 'oto') throw executionError('not-covered', 'alpaca-modify-order-class-unsupported');
+      if ((orderClass === 'bracket' || orderClass === 'oco')
+        && (change.qty !== undefined || change.timeInForce !== undefined)) {
+        throw executionError('not-covered', 'alpaca-modify-order-class-price-only');
       }
       const orderId = textOf(raw['id']);
       if (orderId === undefined) throw executionError('venue-error', 'alpaca-modify-missing-order-id');

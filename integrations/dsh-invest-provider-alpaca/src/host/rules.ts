@@ -78,6 +78,11 @@ export function checkOrder(
   }
   if (intent.type === 'limit') checkIncrement(intent.limitPrice, asset['price_increment']);
   if (intent.stopPrice !== undefined) checkIncrement(intent.stopPrice, asset['price_increment']);
+  if (intent.takeProfit !== undefined) checkIncrement(intent.takeProfit.limitPrice, asset['price_increment']);
+  if (intent.stopLoss !== undefined) {
+    checkIncrement(intent.stopLoss.stopPrice, asset['price_increment']);
+    if (intent.stopLoss.limitPrice !== undefined) checkIncrement(intent.stopLoss.limitPrice, asset['price_increment']);
+  }
   const power = numberOf(account['effective_buying_power']) ?? numberOf(account['buying_power']);
   if (intent.side === 'sell') {
     const held = position?.['side'] === 'long' ? numberOf(position['qty']) : 0;
