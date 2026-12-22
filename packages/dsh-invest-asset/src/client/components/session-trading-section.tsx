@@ -71,6 +71,7 @@ import {
 
 const POSITION_SPARK_WIDTH = 96;
 const POSITION_SPARK_HEIGHT = 24;
+const SPARK_WINDOW_MS = 86_400_000;
 /** 持仓引用的行情与自选主表同一组字段;只取展示需要的。 */
 const POSITION_QUOTE_FIELDS = ['price', 'prev-close', 'pct', 'chg', 'open', 'high', 'low', 'spark'] as const;
 
@@ -587,17 +588,23 @@ function PositionRow({ t, position, quote, marks, market, family, currency, pale
   const returnPct = returnPctOf(position);
   const dir = dirOf(returnPct);
   const cost = amountOf(position.avg);
+  const sparkTo = Date.now();
+  const sparkFrom = sparkTo - SPARK_WINDOW_MS;
+  const sparkWindow = { from: sparkFrom, to: sparkTo };
+  const sparkMarks = marks?.filter((point) => point.at >= sparkFrom && point.at <= sparkTo);
   const spark = quoteSparkUri(quote, {
     width: POSITION_SPARK_WIDTH,
     height: POSITION_SPARK_HEIGHT,
     palette,
     zeroLine: true,
-  }) ?? (marks !== undefined && marks.length >= 2
-    ? sparkDataUri(marks.map((point) => point.mark), (returnPct ?? 0) >= 0, {
+    window: sparkWindow,
+  }) ?? (sparkMarks !== undefined && sparkMarks.length >= 2
+    ? sparkDataUri(sparkMarks.map((point) => point.mark), (returnPct ?? 0) >= 0, {
       width: POSITION_SPARK_WIDTH,
       height: POSITION_SPARK_HEIGHT,
       palette,
-      reference: cost ?? marks[0]?.mark,
+      reference: cost ?? sparkMarks[0]?.mark,
+      xs: sparkMarks.map((point) => Math.min(1, Math.max(0, (point.at - sparkFrom) / SPARK_WINDOW_MS))),
     })
     : undefined);
   const pnl = amountOf(position.unrealizedPnl);

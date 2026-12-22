@@ -457,7 +457,7 @@ describe('SessionTradingSection', () => {
             { at: now, equity: 110 },
           ]
           : [
-            { at: now - 36 * 3_600_000, equity: 100 },
+            { at: now - 24 * 3_600_000, equity: 100 },
             { at: now - 12 * 3_600_000, equity: 120 },
           ];
         return new Response(JSON.stringify({ points, hasOlder: before === null || before === undefined, marks: [] }), {
@@ -676,6 +676,8 @@ describe('SessionTradingSection', () => {
     }));
     const chart = equityChartWindowOf(points);
     expect(chart.points).toHaveLength(289);
+    expect(chart.from).toBe(end - 24 * 3_600_000);
+    expect(chart.to).toBe(end);
     expect(chart.points[0]?.at).toBe(end - 24 * 3_600_000);
     expect(chart.points[0]?.equity).toBe(10);
     expect(chart.right).toHaveLength(289);
@@ -684,8 +686,23 @@ describe('SessionTradingSection', () => {
     expect(chart.points.every((point) => point.equity < 40)).toBe(true);
   });
 
+  test('最近 24 小时没有可用的 24 小时基准时不编造涨跌幅', () => {
+    const now = Date.now();
+    const points = [
+      { at: now - 111 * 3_600_000, equity: 52.4567722 },
+      { at: now - 20.9 * 3_600_000, equity: 22.52531228 },
+      { at: now, equity: 16.62943442 },
+    ];
+    const chart = equityChartWindowOf(points);
+    expect(chart.from).toBe(now - 24 * 3_600_000);
+    expect(chart.to).toBe(now);
+    expect(chart.points.map((point) => point.at)).toEqual([now - 20.9 * 3_600_000, now]);
+    expect(chart.equity24h).toBeUndefined();
+  });
+
   test('行情报价缺席时，持仓收益率与迷你走势取会话快照', async () => {
     const instrument = { venue: 'binance', ticker: 'ANT/USDT:USDT', market: 'linear-usdt' };
+    const now = Date.now();
     const position = positionOf('ANT/USDT:USDT', {
       instrument,
       qty: '0.35',
@@ -702,7 +719,7 @@ describe('SessionTradingSection', () => {
           marks: [{
             accountId: 'paper:account',
             instrument,
-            points: [{ at: 1, mark: 120 }, { at: 2, mark: 125.61 }],
+            points: [{ at: now - 60_000, mark: 120 }, { at: now - 30_000, mark: 125.61 }],
           }],
         }), { status: 200, headers: { 'content-type': 'application/json' } });
       }

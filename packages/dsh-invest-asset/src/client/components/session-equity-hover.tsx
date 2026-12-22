@@ -100,6 +100,7 @@ function equity24hSeriesOf(points: readonly EquityPoint[]): readonly (number | u
   return points.map((point) => {
     const previous = points.filter((one) => one.at <= point.at - DAY_MS).at(-1);
     if (previous === undefined || previous.equity === 0) return undefined;
+    if (point.at - previous.at > DAY_MS + 3_600_000) return undefined;
     return ((point.equity - previous.equity) / Math.abs(previous.equity)) * 100;
   });
 }
@@ -113,17 +114,21 @@ export interface EquityChartWindow {
   readonly points: readonly EquityPoint[];
   readonly right: readonly (number | undefined)[];
   readonly equity24h: number | undefined;
+  readonly from?: number;
+  readonly to?: number;
 }
 
 /** 图表按时间取最近 24 小时的权益点；24 小时基准仍从完整历史取。 */
 export function equityChartWindowOf(points: readonly EquityPoint[]): EquityChartWindow {
   const full24hSeries = equity24hSeriesOf(points);
   const last = points.at(-1);
-  const chartPoints = last === undefined ? [] : points.filter((point) => point.at >= last.at - DAY_MS);
+  const from = last === undefined ? undefined : last.at - DAY_MS;
+  const chartPoints = from === undefined ? [] : points.filter((point) => point.at >= from);
   return {
     points: chartPoints,
     right: full24hSeries.slice(points.length - chartPoints.length),
     equity24h: full24hSeries.at(-1),
+    ...(from === undefined || last === undefined ? {} : { from, to: last.at }),
   };
 }
 
@@ -194,12 +199,14 @@ function EquitySummaryRow({ equity, pnl, totalReturn, equity24h, currency, spark
   );
 }
 
-function EquityCard({ state, equity, pnl, totalReturn, equity24h, currency, sessionLabel, t, locale, colorScheme }: {
+function EquityCard({ state, equity, pnl, totalReturn, equity24h, from, to, currency, sessionLabel, t, locale, colorScheme }: {
   readonly state: EquityState;
   readonly equity: number | undefined;
   readonly pnl: number | undefined;
   readonly totalReturn: number | undefined;
   readonly equity24h: number | undefined;
+  readonly from?: number;
+  readonly to?: number;
   readonly currency: string;
   readonly sessionLabel: string;
   readonly t: Translate;
@@ -223,6 +230,8 @@ function EquityCard({ state, equity, pnl, totalReturn, equity24h, currency, sess
     >
       <ValueHoverChart
         points={state.points.map((point) => ({ at: point.at, value: point.equity }))}
+        {...(from === undefined ? {} : { from })}
+        {...(to === undefined ? {} : { to })}
         locale={locale === 'zh' ? 'zh' : 'en'}
         labels={{
           loading: t('sessionPanel.trading.equityLoading'),
@@ -298,9 +307,9 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
   const spark = values.length >= 2 ? (() => {
     const first = chart.points[0];
     const last = chart.points.at(-1);
-    const span = first !== undefined && last !== undefined ? last.at - first.at : 0;
-    const xs = first !== undefined && span > 0
-      ? chart.points.map((point) => (point.at - first.at) / span)
+    const span = chart.from !== undefined && chart.to !== undefined ? chart.to - chart.from : 0;
+    const xs = chart.from !== undefined && span > 0
+      ? chart.points.map((point) => (point.at - chart.from!) / span)
       : undefined;
     return sparkDataUri(values, last !== undefined && first !== undefined
       ? last.equity >= first.equity
@@ -337,6 +346,8 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
           pnl={accountPnl}
           totalReturn={totalReturn}
           equity24h={equity24h}
+          {...(chart.from === undefined ? {} : { from: chart.from })}
+          {...(chart.to === undefined ? {} : { to: chart.to })}
           currency={props.currency}
           sessionLabel={props.sessionLabel}
           t={props.t}
