@@ -76,7 +76,7 @@ describe('Kalshi 交易所适配器', () => {
       'testnet:kalshi:prediction',
       'live:kalshi:prediction',
     ]);
-    expect(adapter.credentialFields.map((field) => field.key)).toEqual(['keyId', 'privateKey']);
+    expect(adapter.credentialFields.map((field) => field.key)).toEqual(['keyId', 'privateKey', 'subaccount']);
     expect(adapter.credentialFields).toEqual(KALSHI_EXCHANGE_CREDENTIAL_FIELDS);
     expect(adapter.credentialFields[0]!.env).toBe('KALSHI_API_KEY_ID');
     expect(adapter.credentialFields[1]!.env).toBe('KALSHI_PRIVATE_KEY');
@@ -194,4 +194,26 @@ describe('Kalshi 交易所适配器', () => {
     expect(envs).toContain('KALSHI_DEMO_API_KEY_ID');
     expect(envs).toContain('KALSHI_DEMO_PRIVATE_KEY');
   });
+});
+
+it('相同连接 ID 的两种环境独立存取和删除凭据', async () => {
+  const records = new Map<string, Readonly<Record<string, string>>>();
+  const store = createKalshiExchange({
+    credentialStore({ scope, idOf }) {
+      return {
+        async read(target) { return records.get(scope + '/' + idOf!(target)); },
+        async write(target, values) { records.set(scope + '/' + idOf!(target), values); },
+        async remove(target) { records.delete(scope + '/' + idOf!(target)); },
+      };
+    },
+  }).credentials!;
+  const live = { id: 'acct', connectionId: 'shared', mode: 'live' } as const;
+  const demo = { ...live, mode: 'testnet' } as const;
+  await store.write(live, { keyId: 'production' });
+  await store.write(demo, { keyId: 'demo' });
+  expect(await store.read(live)).toEqual({ keyId: 'production' });
+  expect(await store.read(demo)).toEqual({ keyId: 'demo' });
+  await store.remove(demo);
+  expect(await store.read(live)).toEqual({ keyId: 'production' });
+  expect(await store.read(demo)).toBeUndefined();
 });

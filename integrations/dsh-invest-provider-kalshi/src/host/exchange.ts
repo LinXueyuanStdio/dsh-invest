@@ -26,14 +26,13 @@ import type {
   Venue,
 } from 'dsh-invest';
 import {
-  API_ORIGIN_DEMO,
-  API_ORIGIN_LIVE,
   API_PREFIX,
   MARKET_KEY,
   USER_AGENT,
   VENUE_ID,
 } from '../shared/descriptor.ts';
 import { KALSHI_CREDENTIAL_FIELDS, kalshiCredentials, resolveKalshiCredentials } from './credentials.ts';
+import { tradingOrigin, balanceOfResponse } from './portfolio.ts';
 import { authHeadersOf } from './trading-auth.ts';
 
 /** 能力目录；id 与 market 都满足核心对 ExchangeCapabilityDescriptor 的形状约束。 */
@@ -63,7 +62,7 @@ export interface KalshiExchangeOptions {
 /** 一次读余额的探针结论。 */
 async function probeAccount(
   input: ExchangeProbeInput,
-  credentials: { readonly keyId: string; readonly privateKey: string },
+  credentials: { readonly keyId: string; readonly privateKey: string; readonly subaccount: number },
   origin: string,
 ): Promise<ExchangeProbeCapability> {
   const path = `${API_PREFIX}/portfolio/balance`;
@@ -79,10 +78,11 @@ async function probeAccount(
     };
   }
   try {
-    const response = await input.fetch(`${origin}${path}`, {
-      method: 'GET',
+    const init = {
+      method: 'GET', signal: AbortSignal.timeout(10_000), redirect: 'error',
       headers: { ...headers, Accept: 'application/json', 'User-Agent': USER_AGENT },
-    });
+    };
+    const response = await input.fetch(`${origin}${path}?subaccount=${credentials.subaccount}`, init);
     if (response.status === 401 || response.status === 403) {
       return { id: KALSHI_ACCOUNT_CAPABILITY, available: false, state: 'unauthorized', message: `HTTP ${String(response.status)}` };
     }
@@ -102,16 +102,16 @@ async function probeAccount(
     const record = typeof body === 'object' && body !== null && !Array.isArray(body)
       ? body as Record<string, unknown>
       : undefined;
-    if (record === undefined || (typeof record['balance_dollars'] !== 'string' && typeof record['balance'] !== 'number')) {
+    if (!balanceOfResponse(record)) {
       return { id: KALSHI_ACCOUNT_CAPABILITY, available: false, state: 'unreachable', message: 'kalshi-balance-response-invalid' };
     }
     return { id: KALSHI_ACCOUNT_CAPABILITY, available: true, state: 'connected' };
-  } catch (error) {
+  } catch {
     return {
       id: KALSHI_ACCOUNT_CAPABILITY,
       available: false,
       state: 'unreachable',
-      message: error instanceof Error ? error.message : 'kalshi-probe-failed',
+      message: 'kalshi-probe-failed',
     };
   }
 }
@@ -152,9 +152,9 @@ export function createKalshiExchange(options: KalshiExchangeOptions = {}): Excha
           })),
         };
       }
-      const origin = (options.origin ?? (input.mode === 'testnet' ? API_ORIGIN_DEMO : API_ORIGIN_LIVE)).replace(/\/+$/, '');
+      const origin = tradingOrigin(input.mode, options.origin);
       const capability = await probeAccount(input, credentials, origin);
-      return { capabilities: [capability], meta: { origin } };
+      return { capabilities: [capability], meta: { origin, subaccount: credentials.subaccount } };
     },
 
     cards(input: ExchangeCardsInput): { readonly accounts: readonly ExchangeAccountSpec[]; readonly sources: readonly ExchangeSourceSpec[] } {

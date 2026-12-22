@@ -1070,3 +1070,54 @@ describe('Kalshi 原生改单', () => {
     expect(calls.find((call) => call.method === 'POST')!.body).toMatchObject({ side: 'ask', price: '0.4400' });
   });
 });
+
+describe('Kalshi 环境、账户与不确定结果', () => {
+  it('拒绝跨环境和跨账户调用，Demo 不能使用生产镜像', async () => {
+    const live = makeExecutor(router([]), { extra: { mode: 'live' } });
+    await expect(live.executor.probe(TESTNET_ACCOUNT)).resolves.toMatchObject({ state: 'unauthorized' });
+    await expect(live.executor.place(limitIntent({ accountId: 'other' }), LIVE_ACCOUNT)).rejects.toMatchObject({ code: 'unauthorized' });
+    await expect(live.executor.orderStatus(LIVE_ACCOUNT, restingOrder({ accountId: 'other' }))).rejects.toMatchObject({ code: 'unauthorized' });
+    const demo = makeExecutor(router([]), { extra: { mode: 'testnet', origin: LIVE_ORIGIN } });
+    await expect(demo.executor.probe(TESTNET_ACCOUNT)).resolves.toMatchObject({ state: 'unauthorized' });
+    expect([...live.calls, ...demo.calls]).toHaveLength(0);
+  });
+
+  it('指定子账户读写，不接收其他子账户的挂单', async () => {
+    const { executor, calls } = makeExecutor(router([
+      { method: 'POST', path: ORDER_WRITE_PATH, reply: { status: 201, body: createdBody() } },
+      { method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [orderRow({ subaccount_number: 3 })] } } },
+    ]), { credentials: { keyId: KEY_ID, privateKey: ed.privateKey, subaccount: '2' } });
+    await executor.place(limitIntent(), LIVE_ACCOUNT);
+    expect(calls[0]!.body).toMatchObject({ subaccount: 2 });
+    await expect(executor.openOrders(LIVE_ACCOUNT)).rejects.toMatchObject({ code: 'venue-error' });
+    expect(new URL(calls[1]!.url).searchParams.get('subaccount')).toBe('2');
+  });
+
+  it('分页截断、坏行和别的场内号不能构成完整快照', async () => {
+    const { executor } = makeExecutor(router([
+      { method: 'GET', path: BALANCE_PATH, reply: { status: 200, body: { balance: 1111, portfolio_value: 1200 } } },
+      { method: 'GET', path: POSITIONS_PATH, reply: { status: 200, body: { market_positions: [], cursor: 'loop' } } },
+      { method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [orderRow({ order_id: 'other' })], cursor: 'loop' } } },
+    ]));
+    await expect(executor.snapshot(LIVE_ACCOUNT)).rejects.toMatchObject({ code: 'venue-error' });
+    await expect(executor.openOrders(LIVE_ACCOUNT)).rejects.toMatchObject({ code: 'venue-error' });
+    await expect(executor.orderStatus(LIVE_ACCOUNT, restingOrder())).resolves.toMatchObject({ status: 'unknown' });
+  });
+
+  it.each(['order_already_exists', 'order_in_progress'])('409 %s 不能重发或泄露上游原文', async (code) => {
+    const { executor, calls } = makeExecutor(() => ({ status: 409, body: { error: { code, message: 'sensitive-data' } } }));
+    const error = await errorOf(executor.place(limitIntent(), LIVE_ACCOUNT));
+    expect(error.code).toBe('unknown');
+    expect(error.message).not.toContain('sensitive-data');
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([{}, { order_id: 'ord-1', reduced_by: '1.00' }, { order_id: 'other', reduced_by: '10.00' }])(
+    '无效撤单回执和撤单成交竞态都留给对账', async (body) => {
+      const { executor } = makeExecutor(router([
+        { method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [orderRow()] } } },
+        { method: 'DELETE', path: ORDER_WRITE_PATH + '/ord-1', reply: { status: 200, body } },
+      ]));
+      await expect(executor.cancel(LIVE_ACCOUNT, 'co-1')).rejects.toMatchObject({ code: 'unknown' });
+    });
+});

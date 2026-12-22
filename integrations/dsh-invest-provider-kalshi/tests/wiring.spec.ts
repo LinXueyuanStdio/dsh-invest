@@ -72,7 +72,7 @@ describe('Kalshi execution 切面与 manifest 接线', () => {
         expect(executor.orderEntryTypes).toEqual(['limit', 'market']);
         expect(executor.timeInForces).toEqual(['GTC', 'IOC', 'FOK']);
         expect(executor.postOnly).toBe(true);
-        expect(executor.credentialFields?.map((field) => field.key)).toEqual(['keyId', 'privateKey']);
+        expect(executor.credentialFields?.map((field) => field.key)).toEqual(['keyId', 'privateKey', 'subaccount']);
       }
     }
   });

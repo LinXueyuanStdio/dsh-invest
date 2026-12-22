@@ -81,6 +81,7 @@ export function kalshiExecutionFacet(credentialStore?: CredentialStoreFactory): 
       }
       const credentials = credentialStore === undefined ? undefined : kalshiCredentials(credentialStore);
       const executor = createKalshiExecutor({
+        mode,
         fetchOf: fetchOf(scope),
         now: scope.now,
         ...(scope.warn === undefined ? {} : { warn: scope.warn }),

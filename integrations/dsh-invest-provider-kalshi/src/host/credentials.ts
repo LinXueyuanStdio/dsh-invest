@@ -15,6 +15,7 @@ import type {
   ProviderCredentials,
 } from 'dsh-invest';
 import { DEMO_CREDENTIAL_ENV, LIVE_CREDENTIAL_ENV } from '../shared/descriptor.ts';
+import { executionError } from './execution-error.ts';
 import { normalizePem, type KalshiCredentials } from './trading-auth.ts';
 
 /** 插件作用域；记录键是 `<scope>/<连接 id>`。 */
@@ -22,7 +23,7 @@ const SCOPE = 'dsh-invest-provider-kalshi';
 
 /** live 的字段声明（也是 manifest 的 `execution.credential` / adapter 字段）。 */
 export const KALSHI_CREDENTIAL_FIELDS: readonly ExchangeCredentialField[] = [
-  { key: 'keyId', label: 'Kalshi API Key ID', required: true, env: LIVE_CREDENTIAL_ENV.keyId },
+  { key: 'keyId', label: 'Kalshi API Key ID', secret: true, required: true, env: LIVE_CREDENTIAL_ENV.keyId },
   {
     key: 'privateKey',
     label: 'Kalshi Private Key (PEM)',
@@ -31,6 +32,7 @@ export const KALSHI_CREDENTIAL_FIELDS: readonly ExchangeCredentialField[] = [
     multiline: true,
     env: LIVE_CREDENTIAL_ENV.privateKey,
   },
+  { key: 'subaccount', label: 'Kalshi Subaccount (0–63, default 0)', required: false },
 ];
 
 /**
@@ -40,17 +42,10 @@ export const KALSHI_CREDENTIAL_FIELDS: readonly ExchangeCredentialField[] = [
  */
 export function kalshiCredentialFields(mode: 'live' | 'testnet'): readonly ExchangeCredentialField[] {
   const env = mode === 'testnet' ? DEMO_CREDENTIAL_ENV : LIVE_CREDENTIAL_ENV;
-  return [
-    { key: 'keyId', label: 'Kalshi API Key ID', required: true, env: env.keyId },
-    {
-      key: 'privateKey',
-      label: 'Kalshi Private Key (PEM)',
-      secret: true,
-      required: true,
-      multiline: true,
-      env: env.privateKey,
-    },
-  ];
+  return KALSHI_CREDENTIAL_FIELDS.map((field) => {
+    if (field.key !== 'keyId' && field.key !== 'privateKey') return field;
+    return { ...field, env: env[field.key] };
+  });
 }
 
 /** 缺少凭据时给人看的一句话（不含任何凭据值）。 */
@@ -71,7 +66,7 @@ export function resolveKalshiCredentials(
   supplied: Readonly<Record<string, string>> | undefined,
   mode: 'live' | 'testnet',
   env: Readonly<Record<string, string | undefined>> = process.env,
-): KalshiCredentials | undefined {
+): (KalshiCredentials & { readonly subaccount: number }) | undefined {
   const names = mode === 'testnet' ? DEMO_CREDENTIAL_ENV : LIVE_CREDENTIAL_ENV;
   const pick = (key: 'keyId' | 'privateKey'): string | undefined => {
     const own = supplied?.[key]?.trim();
@@ -84,37 +79,40 @@ export function resolveKalshiCredentials(
   if (keyId === undefined || privateKeyText === undefined) return undefined;
   const privateKey = normalizePem(privateKeyText);
   if (privateKey === '') return undefined;
-  return { keyId, privateKey };
+  const subaccount = supplied?.['subaccount']?.trim() || '0';
+  if (!/^(?:0|[1-9][0-9]?)$/.test(subaccount) || Number(subaccount) > 63) return undefined;
+  return { keyId, privateKey, subaccount: Number(subaccount) };
 }
 
 /**
  * 造一份模式感知的凭据面。
  *
  * 与 Binance 同一条：live/testnet 各自一份字段声明（环境变量名不同），读写时按
- * target.mode 选。删除会同时清掉两边，避免「换模式后旧记录还在」。
+ * target.mode 选。两套记录分开保存和删除，避免 mode 切换导致相同连接 ID 串用密钥。
  * @param credentialStore - 宿主注入的默认存储工厂。
  * @returns provider 自己的凭据读写面。
  */
 export function kalshiCredentials(credentialStore: CredentialStoreFactory): ProviderCredentials {
   const stores = {
     live: credentialStore({
-      scope: SCOPE,
+      scope: SCOPE + '-live',
       fields: kalshiCredentialFields('live'),
       idOf: (target) => target.connectionId ?? target.id,
     }),
     testnet: credentialStore({
-      scope: SCOPE,
+      scope: SCOPE + '-testnet',
       fields: kalshiCredentialFields('testnet'),
       idOf: (target) => target.connectionId ?? target.id,
     }),
   } as const;
-  const pick = (mode: string): ProviderCredentials => (mode === 'testnet' ? stores.testnet : stores.live);
+  const pick = (mode: string): ProviderCredentials => {
+    if (mode !== 'testnet' && mode !== 'live') throw executionError('unauthorized', 'kalshi-mode-invalid');
+    return stores[mode];
+  };
   return {
     read: (target) => pick(target.mode).read(target),
     write: (target, values) => pick(target.mode).write(target, values),
-    remove: async (target) => {
-      await Promise.all([stores.live.remove(target), stores.testnet.remove(target)]);
-    },
+    remove: (target) => pick(target.mode).remove(target),
     describe: (target) => pick(target.mode).describe?.(target) ?? Promise.resolve([]),
   };
 }
