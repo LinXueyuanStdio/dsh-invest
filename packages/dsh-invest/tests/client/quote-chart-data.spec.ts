@@ -62,6 +62,19 @@ describe('loadQuoteChartData', () => {
     expect(source.loadDetailBars).toHaveBeenCalledTimes(2);
   });
 
+  it('可以按 5 分钟粒度读取 mini 走势，和 1 分钟的 hover 缓存互不覆盖', async () => {
+    source.venueInfoOf.mockResolvedValue({ id: 'binance', timeframes: ['1', '5', 'D'], maxLimit: 1000 });
+    const target = { venue: 'binance', ticker: 'SOL/USDT', market: 'spot' } as const;
+    const minutes = await loadQuoteChartData(target, 'en', NOW);
+    const five = await loadQuoteChartData(target, 'en', NOW, { timeframeMs: 5 * 60_000 });
+    expect(source.loadDetailBars).toHaveBeenCalledTimes(2);
+    expect(source.loadDetailBars.mock.calls[0]?.[1]).toBe('1');
+    expect(source.loadDetailBars.mock.calls[1]?.[1]).toBe('5');
+    expect(source.loadDetailBars.mock.calls[1]?.[2]).toMatchObject({ limit: 290 });
+    expect(five.plan.timeframe).toBe('5');
+    expect(minutes.plan.timeframe).toBe('1');
+  });
+
   it('交易所单页少于 24h 时向更早翻页，最终覆盖计划窗口', async () => {
     const all: OHLCV[] = Array.from({ length: 1440 }, (_, index) => ({
       time: NOW - (1440 - index) * 60_000,

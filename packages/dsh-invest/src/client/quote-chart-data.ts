@@ -46,13 +46,14 @@ const CACHE_MS = 15_000;
 const CACHE_MAX = 12;
 const CACHE = new Map<string, { readonly at: number; readonly promise: Promise<QuoteChartData> }>();
 
-function cacheKeyOf(target: QuoteChartTarget, locale: 'zh' | 'en'): string {
+function cacheKeyOf(target: QuoteChartTarget, locale: 'zh' | 'en', timeframeMs?: number): string {
   return [
     locale,
     target.venue,
     target.market ?? '',
     target.ticker,
     target.family ?? '',
+    timeframeMs ?? '',
   ].join('\u0000');
 }
 
@@ -107,13 +108,24 @@ export async function loadQuoteChartContext(
   target: QuoteChartTarget,
   locale: 'zh' | 'en',
   now = Date.now(),
+  timeframeMs?: number,
 ): Promise<QuoteChartContext> {
   const info = await venueInfoOf(target.venue, locale);
-  const plan = quoteChartPlanOf({
+  const basePlan = quoteChartPlanOf({
     ...(info?.timeframes === undefined ? {} : { timeframes: info.timeframes }),
     ...(info?.clock === undefined ? {} : { clock: info.clock }),
     now,
   });
+  const timeframe = timeframeMs === undefined
+    ? undefined
+    : info?.timeframes?.find((one) => timeframeMsOf(one) === timeframeMs);
+  const plan = timeframe === undefined || timeframeMs === undefined
+    ? basePlan
+    : {
+      ...basePlan,
+      timeframe,
+      limit: Math.max(2, Math.ceil(((basePlan.to ?? now) - (basePlan.from ?? now)) / timeframeMs) + 2),
+    };
   const declared = target.market === undefined
     ? (info === undefined ? undefined : venueMarketOf(info, target.market))
     : marketIdentityIn(info, target.market)
@@ -141,12 +153,13 @@ export function loadQuoteChartData(
   target: QuoteChartTarget,
   locale: 'zh' | 'en',
   now = Date.now(),
+  options: { readonly timeframeMs?: number } = {},
 ): Promise<QuoteChartData> {
-  const key = cacheKeyOf(target, locale);
+  const key = cacheKeyOf(target, locale, options.timeframeMs);
   const cached = CACHE.get(key);
   if (cached !== undefined && now - cached.at < CACHE_MS) return cached.promise;
   const promise = (async (): Promise<QuoteChartData> => {
-    const { plan, identity } = await loadQuoteChartContext(target, locale, now);
+    const { plan, identity } = await loadQuoteChartContext(target, locale, now, options.timeframeMs);
     const query = {
       venue: target.venue,
       ticker: target.ticker,
