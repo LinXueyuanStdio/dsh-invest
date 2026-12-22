@@ -9,7 +9,7 @@
  */
 
 import type {
-  ActionTarget,
+  ActionTarget, ComposedAccount,
   ExecutorEvent,
   ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
@@ -18,7 +18,7 @@ import type { RiskGate } from 'dsh-invest-executor-loop';
 import { checkRiskLimits, type RiskInput } from './risk.ts';
 import { orderInstrumentRefOf } from './executor-adapter.ts';
 import { normalizeRiskLimits } from '../../shared/trading/schema.ts';
-import type { OrderIntent, RiskLimits } from '../../shared/trading/types.ts';
+import type { OrderIntent, RiskLimits, OrderInstrumentRef } from '../../shared/trading/types.ts';
 
 const DAY_MS = 86_400_000;
 const APPROVAL_TIMEOUT_MS = 120_000;
@@ -35,7 +35,13 @@ interface SessionBook {
   lastPrice: Map<string, number>;
 }
 
+interface Pricing {
+  readonly market?: string;
+  amount?(instrument: OrderInstrumentRef, side: 'buy' | 'sell', qty: number, price: number): number | Promise<number>;
+}
+
 export interface ExecutorRiskGateOptions {
+  readonly pricingOf?: (account: ComposedAccount) => Promise<Pricing>;
   readonly sessionOfTarget: (target: ActionTarget) => string | undefined;
   readonly headerOf: (executorSessionId: string) => ExecutorSessionHeader | undefined;
   readonly eventsOf: (executorSessionId: string) => Promise<readonly ExecutorEvent[]>;
@@ -102,34 +108,66 @@ function applyFill(book: SessionBook, instrument: import('../../shared/trading/t
   book.positions.set(key, entry);
 }
 
-function foldBook(events: readonly ExecutorEvent[], at: number): SessionBook {
+type Row = Record<string, unknown>;
+
+async function amountOf(pricing: Pricing, instrument: OrderInstrumentRef, side: 'buy' | 'sell', qty: number, price: number) {
+  if (pricing.market && instrument.market && pricing.market !== instrument.market) throw new Error('market-mismatch');
+  if (!pricing.amount && (pricing.market ?? instrument.market)?.startsWith('inverse-')) throw new Error('missing-face-value');
+  const value = pricing.amount ? await pricing.amount(instrument, side, qty, price) : qty * price;
+  if (!Number.isFinite(value) || value <= 0) throw new Error('invalid-notional');
+  return Number(value.toPrecision(15));
+}
+
+/** 按成交去重。只有没有逐笔事实的旧订单才使用累计回报，不能把成交和终态再相加。 */
+async function foldBook(events: readonly ExecutorEvent[], at: number, account: ComposedAccount, pricing: Pricing) {
   const book: SessionBook = {
     positions: new Map(), realized: 0, filledNotional: 0, acceptedOrders: 0, pnl: 0, killSwitch: false, lastPrice: new Map(),
   };
   const today = dayOf(at);
+  const orders = new Map<string, Row>();
+  const seen = new Set<string>();
+  const totals = new Map<string, number>();
+  const counted = new Set<string>();
+  const fills: { data: Row; time: number; id: string }[] = [];
   for (const event of events) {
     const data = record(event.data);
-    if (data === undefined) continue;
-    if (event.type === 'risk/kill-switch') {
-      book.killSwitch = data['latched'] === true;
-      continue;
+    if (!data) continue;
+    if (event.type === 'risk/kill-switch') book.killSwitch = data['latched'] === true;
+    if (data['accountId'] !== account.accountId || data['executorId'] !== account.executorId) continue;
+    const id = String(data['clientOrderId'] ?? data['orderId'] ?? '');
+    if (event.type.startsWith('order/') && id) {
+      const status = event.type.slice(6);
+      orders.set(id, { ...orders.get(id), ...data, status, at: event.at });
+      if (dayOf(event.at) === today && (status === 'ack' || status === 'filled' || status === 'partial')) counted.add(id);
     }
-    if (event.type !== 'order/filled') continue;
-    const price = positive(data['price']);
-    const filled = positive(data['filledQty']) ?? positive(data['qty']);
-    const instrument = data['instrument'];
-    const side = data['side'];
-    if (price === undefined || filled === undefined || instrument === undefined) continue;
-    if (typeof instrument !== 'object' || instrument === null || (side !== 'buy' && side !== 'sell')) continue;
-    const ref = instrument as { venue?: unknown; ticker?: unknown; market?: unknown };
-    if (typeof ref.venue !== 'string' || typeof ref.ticker !== 'string') continue;
-    applyFill(book, { venue: ref.venue, ticker: ref.ticker, ...(typeof ref.market === 'string' ? { market: ref.market } : {}) }, side, filled, price);
-    if (dayOf(event.at) === today) {
-      book.filledNotional += filled * price;
-      book.acceptedOrders += 1;
+    if (event.type !== 'fill/fill') continue;
+    const fillId = String(data['fillId'] ?? event.seq);
+    if (seen.has(fillId)) continue;
+    seen.add(fillId);
+    totals.set(id, (totals.get(id) ?? 0) + (positive(data['qty']) ?? 0));
+    fills.push({ data, time: event.at, id });
+  }
+  for (const [id, order] of orders) {
+    const cumulative = positive(order['filledQty']) ?? (order['status'] === 'filled' ? positive(order['qty']) : undefined);
+    if (!cumulative) continue;
+    const missing = cumulative - (totals.get(id) ?? 0);
+    if (missing > 1e-12) {
+      if (account.mode !== 'paper') throw new Error('missing-execution-price');
+      fills.push({ data: { ...order, qty: missing }, time: Number(order['at']), id });
     }
   }
-  return book;
+  for (const { data, time, id } of fills) {
+    const order = orders.get(id);
+    const instrument = orderInstrumentRefOf(data['instrument'] ?? order?.['instrument'], pricing.market);
+    const side = data['side'] ?? order?.['side'];
+    const qty = positive(data['qty']);
+    const price = positive(data['price']);
+    if (!instrument || !qty || !price || (side !== 'buy' && side !== 'sell')) throw new Error('invalid-fill');
+    applyFill(book, instrument, side, qty, price);
+    if (dayOf(time) === today) book.filledNotional += await amountOf(pricing, instrument, side, qty, price);
+  }
+  book.acceptedOrders = counted.size;
+  return { book, orders, totals };
 }
 
 function limitsOf(header: ExecutorSessionHeader | undefined): { limits: RiskLimits; mode: string } | undefined {
@@ -160,12 +198,20 @@ function intentOf(
 ): OrderIntent | undefined {
   const instrument = orderInstrumentRefOf(args['instrument']);
   const side = args['side'] === 'buy' ? 'buy' as const : args['side'] === 'sell' ? 'sell' as const : undefined;
-  const type = args['type'] === 'limit' ? 'limit' as const : args['type'] === 'market' ? 'market' as const : undefined;
-  const qty = positive(args['qty']);
-  if (instrument === undefined || qty === undefined) return undefined;
-  if (side === undefined || type === undefined) return undefined;
+  const entry = args['type'];
+  const group = entry === 'bracket' || entry === 'oco' || entry === 'oto';
   const price = positive(args['price']);
+  const limit = entry === 'limit' || entry === 'stop-limit' || entry === 'take-profit-limit' || (group && price !== undefined);
+  if (!limit && !group && entry !== 'market' && entry !== 'notional' && entry !== 'stop-market'
+    && entry !== 'take-profit-market' && entry !== 'trailing-stop') return undefined;
+  if (!instrument || !side) return undefined;
   const referencePrice = positive(args['referencePrice']);
+  const notional = positive(args['notional']);
+  if (args['notional'] !== undefined && (!notional || args['qty'] !== undefined)) return undefined;
+  if (entry === 'notional' && !notional) return undefined;
+  const estimate = limit ? price : referencePrice ?? price;
+  const qty = notional && estimate ? notional / estimate : positive(args['qty']);
+  if (!qty || !Number.isFinite(qty)) return undefined;
   const leverage = positive(args['leverage']);
   const base = {
     clientOrderId: typeof args['clientOrderId'] === 'string' ? args['clientOrderId'] : `${executorSessionId}-${item.actionId}`,
@@ -174,11 +220,12 @@ function intentOf(
     instrument,
     side,
     qty,
+    ...(notional === undefined ? {} : { notional }),
     basis: typeof args['basis'] === 'string' ? args['basis'] : (item.rationale ?? ''),
     ...(args['reduceOnly'] === true ? { reduceOnly: true as const } : {}),
     ...(leverage === undefined ? {} : { leverage }),
   };
-  if (type === 'limit') {
+  if (limit) {
     return price === undefined ? undefined : { ...base, type: 'limit', limitPrice: price };
   }
   /*
@@ -216,59 +263,108 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
         },
       };
     }
-    if (item.name !== 'order.place') return { verdict: 'allow' };
+    const modifying = item.name === 'order.modify';
+    if (!modifying && item.name !== 'order.place') return { verdict: 'allow' };
     const executorSessionId = options.sessionOfTarget(item.target);
     if (executorSessionId === undefined) return { verdict: 'deny', reason: 'session-unresolved' };
     const args = record(item.args);
     if (args === undefined) return { verdict: 'deny', reason: 'bad-args' };
     // 预演不产生订单：闸门放行，限额判定由调用方按 snapshot 的 policy 自查。
-    if (args['dryRun'] === true) return { verdict: 'allow' };
+    if (!modifying && args['dryRun'] === true) return { verdict: 'allow' };
     const header = options.headerOf(executorSessionId);
     const policy = limitsOf(header);
     if (policy === undefined) return { verdict: 'deny', reason: 'risk-policy-missing' };
-    const accountId = item.target.kind === 'executor' ? item.target.accountId : '';
+    const target = item.target;
+    if (target.kind !== 'executor') return { verdict: 'deny', reason: 'unsupported-target' };
+    const account = header?.accounts.find((a) => a.accountId === target.accountId && a.executorId === target.executorId);
+    if (!account) return { verdict: 'deny', reason: 'account-mismatch' };
+    const { accountId } = account;
     const at = now();
-    const book = foldBook(await options.eventsOf(executorSessionId), at);
-    const intent = intentOf(args, item, executorSessionId, accountId,
-      (instrument) => lastPriceOf(book, instrument));
-    if (intent === undefined) return { verdict: 'deny', reason: 'bad-args' };
-    const cash = header?.accounts.find((account) => account.accountId === accountId)?.initialCash ?? 0;
-    const equity = cash > 0 ? cash + book.realized : undefined;
-    const positions = [...book.positions.values()].flatMap((entry) => {
-      const average = entry.qty === 0 ? 0 : Math.abs(entry.cost / entry.qty);
-      const notional = Math.abs(entry.qty) * average;
-      return notional > 0 ? [{ instrument: entry.instrument, notional }] : [];
-    });
-    const input: RiskInput = {
-      at,
-      account: { id: accountId, state: 'connected' },
-      executorSession: { id: executorSessionId, status: 'running' },
-      intent,
-      exposure: {
-        positions,
-        drawdownPct: equity === undefined || equity >= cash ? 0 : ((cash - equity) / cash) * 100,
-        consecutiveLosses: 0,
-        ...(equity === undefined ? {} : { equity }),
-      },
-      day: {
-        filledNotional: book.filledNotional,
-        acceptedOrders: book.acceptedOrders,
-        pnl: book.pnl,
-      },
-      market: { sourceState: 'ready', slippageBps: 0 },
-      killSwitch: book.killSwitch,
-    };
-    if (book.killSwitch) return { verdict: 'deny', reason: 'kill-switch: latched' };
-    const verdict = checkRiskLimits(input, policy.limits);
-    if (verdict.decision === 'deny') {
-      return { verdict: 'deny', reason: `${verdict.code}: ${verdict.detail}` };
-    }
-    if (policy.mode === 'human-approval') {
-      return {
-        verdict: 'ask',
-        request: { policy: 'human', deadline: at + APPROVAL_TIMEOUT_MS, summary: '下单前需要人工确认' },
+    try {
+      const pricing = await options.pricingOf?.(account) ?? {};
+      const { book, orders, totals } = await foldBook(await options.eventsOf(executorSessionId), at, account, pricing);
+      if (book.killSwitch) return { verdict: 'deny', reason: 'kill-switch: latched' };
+      const changeId = modifying ? args['clientOrderId'] : undefined;
+      let request = args;
+      let found = false;
+      let openNotional = 0;
+      for (const [id, order] of orders) {
+        if (!modifying && id === (args['clientOrderId'] ?? executorSessionId + '-' + item.actionId)) {
+          return { verdict: 'deny', reason: 'duplicate-order' };
+        }
+        if (order['status'] === 'unknown' || order['status'] === 'intent') return { verdict: 'deny', reason: 'order-unresolved' };
+        if (!['partial', 'ack', 'adopted'].includes(String(order['status']))) continue;
+        const filled = Math.max(positive(order['filledQty']) ?? 0, totals.get(id) ?? 0);
+        const side = order['side'];
+        const instrument = orderInstrumentRefOf(order['instrument'], pricing.market);
+        const qty = positive(id === changeId && args['qty'] !== undefined ? args['qty'] : order['qty']);
+        const price = positive(id === changeId && args['price'] !== undefined ? args['price'] : order['price']);
+        if (!instrument || !qty || !price || (side !== 'buy' && side !== 'sell') || qty <= filled) {
+          return { verdict: 'deny', reason: 'open-order-unpriced' };
+        }
+        if (id === changeId) {
+          request = { instrument, side, type: 'limit', price, qty: qty - filled };
+          found = true;
+        } else {
+          openNotional += await amountOf(pricing, instrument, side, qty - filled, price);
+        }
+      }
+      if (modifying && !found) return { verdict: 'deny', reason: 'unknown-order' };
+      if (account.mode === 'live' && (request['type'] === 'market' || request['type'] === 'notional')) {
+        return { verdict: 'deny', reason: 'market-not-allowed-live' };
+      }
+      const instrument = orderInstrumentRefOf(request['instrument'], pricing.market);
+      const intent = intentOf({ ...request, instrument }, item, executorSessionId, accountId,
+        (ref) => lastPriceOf(book, ref));
+      if (!intent) return { verdict: 'deny', reason: 'bad-args' };
+      const held = book.positions.get(instrumentKey(intent.instrument));
+      if (intent.reduceOnly && held && (held.qty * (intent.side === 'buy' ? 1 : -1) >= 0
+        || intent.qty > Math.abs(held.qty) || intent.notional !== undefined)) {
+        return { verdict: 'deny', reason: 'invalid-reduce-only' };
+      }
+      const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+      const amount = intent.notional ?? await amountOf(pricing, intent.instrument, intent.side, intent.qty, price);
+      const cash = account.initialCash ?? 0;
+      const equity = cash > 0 ? cash + book.realized : undefined;
+      const positions = [];
+      for (const entry of book.positions.values()) {
+        if (!entry.qty) continue;
+        const notional = await amountOf(pricing, entry.instrument, entry.qty > 0 ? 'buy' : 'sell',
+          Math.abs(entry.qty), Math.abs(entry.cost / entry.qty));
+        positions.push({ instrument: entry.instrument, notional });
+      }
+      const input: RiskInput = {
+        at,
+        account: { id: accountId, state: 'connected' },
+        executorSession: { id: executorSessionId, status: 'running' },
+        intent: { ...intent, notional: amount },
+        exposure: {
+          positions,
+          drawdownPct: equity === undefined || equity >= cash ? 0 : ((cash - equity) / cash) * 100,
+          consecutiveLosses: 0,
+          ...(equity === undefined ? {} : { equity }),
+        },
+        day: {
+          filledNotional: book.filledNotional, openNotional,
+          acceptedOrders: book.acceptedOrders,
+          pnl: book.pnl,
+        },
+        market: { sourceState: 'ready', slippageBps: 0 },
+        killSwitch: book.killSwitch,
       };
+      const verdict = checkRiskLimits(input, policy.limits);
+      if (verdict.decision === 'deny') {
+        return { verdict: 'deny', reason: `${verdict.code}: ${verdict.detail}` };
+      }
+      if (policy.mode === 'human-approval') {
+        return {
+          verdict: 'ask',
+          request: { policy: 'human', deadline: at + APPROVAL_TIMEOUT_MS, summary: '下单前需要人工确认' },
+        };
+      }
+      return { verdict: 'allow' };
+    } catch {
+      return { verdict: 'deny', reason: 'risk-data-unavailable' };
     }
-    return { verdict: 'allow' };
   };
 }

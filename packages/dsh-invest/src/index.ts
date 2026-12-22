@@ -4576,7 +4576,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const risk: RiskGate = createExecutorRiskGate({
       sessionOfTarget,
       headerOf: (executorSessionId) => sessionHeaders.get(executorSessionId),
-      eventsOf: (executorSessionId) => logOf(executorSessionId),
+      eventsOf: (executorSessionId) => persistence.read(executorSessionId),
+      pricingOf: async (account) => {
+        const { trading, tradingAccount } = await openTradingExecution(account);
+        const amount = trading.riskNotional;
+        return {
+          ...(trading.marketType === undefined ? {} : { market: trading.marketType }),
+          ...(amount === undefined ? {} : {
+            amount: (instrument, side, qty, price) => amount(instrument.ticker, side, qty, price, tradingAccount),
+          }),
+        };
+      },
     });
     const approval: ApprovalGate = (request, item, signal) => {
       const executorSessionId = sessionOfTarget(item.target);
@@ -4636,6 +4646,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const { items } = await tradingStoresFor(root).accounts.read();
       const tradingAccount = items.find((one) => one.id === entry.accountId);
       if (tradingAccount === undefined) throw new Error(`account-missing: ${entry.accountId}`);
+      if (tradingAccount.mode !== mode || tradingAccount.executorId !== trading.id || !trading.modes.includes(mode)) {
+        throw new Error('executor-account-mismatch');
+      }
       return { trading, tradingAccount };
     };
     /**

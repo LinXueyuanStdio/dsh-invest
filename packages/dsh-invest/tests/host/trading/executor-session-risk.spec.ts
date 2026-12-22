@@ -195,3 +195,46 @@ describe('createExecutorRiskGate', () => {
     expect(decision.verdict === 'deny' ? decision.reason : '').toContain('max-position-notional');
   });
 });
+
+it('金额单按原金额过审批，不能用伪造股数覆盖名义', async () => {
+  const check = gate(header('human-approval', [QQQ]));
+  const request = { ...ORDER, type: 'notional', qty: undefined, notional: '999.99' };
+  expect(await check(item(request))).toMatchObject({ verdict: 'ask' });
+  expect(await check(item({ ...request, notional: '1000.01' }))).toMatchObject({ verdict: 'deny', reason: expect.stringContaining('max-order') });
+  expect(await check(item({ ...request, qty: 1 }))).toMatchObject({ verdict: 'deny' });
+});
+
+it('部分成交、剩余挂单与改单按本账户计算，改单不能绕过审批或限额', async () => {
+  const data = { ...filled(1).data as object, qty: 2, price: 300, status: 'partial' };
+  const events = [
+    { ...filled(1), type: 'order/partial', data },
+    { ...filled(1), seq: 2, type: 'fill/fill', data: { ...data, qty: 1, price: 295, fillId: 'x' } },
+    { ...filled(1), seq: 3, type: 'fill/fill', data: { ...data, qty: 1, price: 295, fillId: 'x' } },
+    { ...filled(8), seq: 4, data: { ...data, accountId: 'other', filledQty: 8 } },
+  ] as ExecutorEvent[];
+  const check = gate(header('human-approval', [QQQ], { maxDailyNotional: 1000 }), events);
+  const change = (price: number) => ({ ...item({ clientOrderId: 'c1', price }), name: 'order.modify' });
+  expect(await check(change(400))).toMatchObject({ verdict: 'ask' });
+  expect(await check(change(800))).toMatchObject({ verdict: 'deny' });
+  expect(await check(item({ ...ORDER, referencePrice: 405 }))).toMatchObject({ verdict: 'ask' });
+  expect(await check(item({ ...ORDER, referencePrice: 406 }))).toMatchObject({ verdict: 'deny' });
+  expect(await check({ ...item({ clientOrderId: 'missing', price: 1, dryRun: true }), name: 'order.modify' })).toMatchObject({ verdict: 'deny' });
+});
+
+it('先用执行器面值算张数风险，缺少面值时拒绝，不能用币价替代', async () => {
+  const check = createExecutorRiskGate({
+    sessionOfTarget: () => SESSION, headerOf: () => header('full-access', []), eventsOf: async () => [],
+    pricingOf: async () => ({ market: 'inverse-btc', amount: (_ref, _side, qty) => qty * 100 }),
+  });
+  const args = { ...ORDER, instrument: { venue: 'test', ticker: 'btc', market: 'inverse-btc' }, qty: 10, referencePrice: 60000 };
+  expect(await check(item(args))).toEqual({ verdict: 'allow' });
+  expect(await check(item({ ...args, qty: 11 }))).toMatchObject({ verdict: 'deny' });
+  expect(await gate(header('full-access', []))(item({ ...args, referencePrice: 1 }))).toMatchObject({ verdict: 'deny' });
+});
+
+it('只减仓必须方向相反且不能反手，条件单仍需审批', async () => {
+  const check = gate(header('human-approval', [QQQ]), [filled(1)]);
+  expect(await check(item({ ...ORDER, reduceOnly: true }))).toMatchObject({ verdict: 'deny' });
+  expect(await check(item({ ...ORDER, reduceOnly: true, side: 'sell', qty: 2 }))).toMatchObject({ verdict: 'deny' });
+  expect(await check(item({ ...ORDER, side: 'sell', reduceOnly: true, type: 'stop-limit', stopPrice: 500, price: 499 }))).toMatchObject({ verdict: 'ask' });
+});
