@@ -33,7 +33,15 @@ function scaled(value: number): bigint {
 }
 
 export function product(qty: number, price: number): number {
-  const amount = Number(`${scaled(qty) * scaled(price)}e-18`);
+  // 成交均价可以比报价档位更精细，按返回精度相乘，最后一次转换成核心的 number。
+  const parts = (value: number) => {
+    const [mantissa = '', exponent = '0'] = String(value).split('e');
+    const [whole = '', fraction = ''] = mantissa.split('.');
+    return { value: BigInt(whole + fraction), exponent: Number(exponent) - fraction.length };
+  };
+  const a = parts(qty);
+  const b = parts(price);
+  const amount = Number(`${a.value * b.value}e${a.exponent + b.exponent}`);
   if (!(amount > 0) || amount > Number.MAX_SAFE_INTEGER) throw executionError('rejected', 'alpaca-amount-invalid');
   return amount;
 }

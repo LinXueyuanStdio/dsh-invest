@@ -124,8 +124,8 @@ describe('Alpaca 数值与映射', () => {
     expect(alpacaOrderStatusOf('canceled')).toBe('canceled');
     expect(alpacaOrderStatusOf('expired')).toBe('expired');
     expect(alpacaOrderStatusOf('rejected')).toBe('rejected');
-    expect(alpacaOrderStatusOf('suspended')).toBe('rejected');
-    expect(alpacaOrderStatusOf('replaced')).toBe('canceled');
+    expect(alpacaOrderStatusOf('suspended')).toBe('unknown');
+    expect(alpacaOrderStatusOf('replaced')).toBe('unknown');
     expect(alpacaOrderStatusOf('some_new_state')).toBe('unknown');
   });
 
@@ -646,6 +646,21 @@ describe('Alpaca 私有推送', () => {
     return socket;
   }
 
+  it.each(['testnet', 'live'] as const)('本地 REST 回放不连远端私有流 %s', async mode => {
+    const connectOf = vi.fn(fakeSocket);
+    const variable = mode === 'testnet' ? 'DSH_INVEST_ALPACA_PAPER_BASE' : 'DSH_INVEST_ALPACA_LIVE_BASE';
+    vi.stubEnv(variable, 'http://127.0.0.1:12345');
+    try {
+      const executor = createAlpacaExecutor({ credentials, mode, connectOf });
+      const dispose = executor.watch!(account(mode), () => {});
+      await new Promise(resolve => setTimeout(resolve, 0));
+      dispose();
+      expect(connectOf).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('连接后认证、订阅并转发订单事件；退订关闭连接', async () => {
     const socket = fakeSocket();
     const executor = executorFor(fakeFetch(() => ({ status: 200 })).fetch, {
@@ -673,6 +688,32 @@ describe('Alpaca 私有推送', () => {
     expect(events).toEqual([{ kind: 'order', at: Date.parse('2026-12-22T10:01:02Z'), clientOrderId: 'co-9' }]);
     dispose();
     expect(socket.closed).toBe(true);
+  });
+
+  it('无订阅确认时重连，断线恢复触发对账并忽略旧连接迟到推送', async () => {
+    vi.useFakeTimers();
+    const sockets: ReturnType<typeof fakeSocket>[] = [];
+    const executor = createAlpacaExecutor({ credentials, timeoutMs: 100, connectOf: () => {
+      const socket = fakeSocket();
+      sockets.push(socket);
+      return socket;
+    } });
+    const events = vi.fn();
+    const dispose = executor.watch!(account(), events);
+    const listening = { data: Buffer.from(JSON.stringify({ stream: 'listening', data: { streams: ['trade_updates'] } })) };
+    try {
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect(sockets[0]?.closed).toBe(true);
+      sockets[1]!.onmessage?.(listening);
+      sockets[1]!.onclose?.({});
+      await vi.advanceTimersByTimeAsync(1_000);
+      sockets[2]!.onmessage?.(listening);
+      sockets[1]!.onmessage?.({ data: JSON.stringify({ stream: 'trade_updates', data: {} }) });
+      expect(events.mock.calls).toEqual([[expect.objectContaining({ kind: 'order' })]]);
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
   });
 
   it('断线后按退避重连，退订后不再重连', async () => {

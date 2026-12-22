@@ -111,6 +111,8 @@ describe('Alpaca native modify', () => {
       return { status: 200, body: order() };
     });
     const first = createAlpacaExecutor({ credentials, fetch: fake.fetch });
+    await first.place(intent, account);
+    expect(first.readState!('another-session')).toBeUndefined();
     await first.modify!(account, resting(), { price: 188 });
     const state = JSON.parse(JSON.stringify(first.readState!('s')));
     const second = createAlpacaExecutor({ credentials, fetch: fake.fetch });
@@ -158,4 +160,62 @@ describe('Alpaca native modify', () => {
     const view = await executor.orderStatus!(account, resting());
     expect(view.status).toBe('open');
   });
+});
+
+it('同名订单在另一账户上查不到别名，恢复时也必须匹配执行会话', async () => {
+  const fake = fakeFetch((url, method) => {
+    if (method === 'PATCH') return { status: 200, body: order({ id: 'o2', client_order_id: 'c2' }) };
+    return { status: 200, body: order() };
+  });
+  const native = createAlpacaExecutor({ credentials, fetch: fake.fetch });
+  await native.place(intent, account);
+  await native.modify!(account, resting(), { price: 190 });
+  const state = native.readState!('s');
+  expect(() => native.restoreState!('other', state)).toThrow();
+  await native.orderStatus!({ ...account, id: 'acc-2' }, resting({ accountId: 'acc-2' }));
+  expect(fake.calls.at(-1)?.url).toContain('client_order_id=co-1');
+});
+
+it('上游已替换的订单沿 replaced_by 查新单，累计量回退不记账', async () => {
+  const fake = fakeFetch(url => url.endsWith('/o2') || url.endsWith('=c2')
+    ? { status: 200, body: order({ id: 'o2', client_order_id: 'c2', replaces: 'order-old' }) }
+    : { status: 200, body: order({ status: 'replaced', replaced_by: 'o2' }) });
+  const native = createAlpacaExecutor({ credentials, fetch: fake.fetch });
+  expect(await native.orderStatus!(account, resting())).toMatchObject({ status: 'open', venueOrderId: 'o2' });
+  expect(await native.orderStatus!(account, resting({ filledQty: 1, filledNotional: 190 })))
+    .toEqual({ status: 'unknown', filledQty: 1, filledNotional: 190 });
+});
+
+it('旧单抢先成交引起的替换拒绝，按原订单成交回报对账', async () => {
+  const fake = fakeFetch(url => url.endsWith('/order-old')
+    ? { status: 200, body: order({ status: 'filled', filled_qty: '2', filled_avg_price: '100' }) }
+    : { status: 200, body: order({ id: 'replacement', status: 'rejected', replaces: 'order-old' }) });
+  const native = createAlpacaExecutor({ credentials, fetch: fake.fetch });
+  expect(await native.orderStatus!(account, resting())).toMatchObject({ status: 'filled', filledNotional: 200 });
+});
+
+it('撤单可按 venue id 回查，pending_cancel 不重复发 DELETE', async () => {
+  const fake = fakeFetch(url => url.includes('by_client_order_id') ? { status: 404 }
+    : { status: 200, body: order({ status: 'pending_cancel' }) });
+  const native = createAlpacaExecutor({ credentials, fetch: fake.fetch });
+  expect(await native.cancel!(account, 'co-1', 'order-old')).toBe(true);
+  expect(fake.calls.map(c => c.method)).toEqual(['GET', 'GET']);
+});
+
+it.each([
+  { status: 'pending_new' }, { status: 'pending_cancel' }, { status: 'pending_replace' },
+  { status: 'accepted' }, { status: 'future' }, { notional: '10' }, { qty: '1.5' },
+])('不可改订单不发 PATCH %o', async fields => {
+  const fake = fakeFetch(() => ({ status: 200, body: order(fields) }));
+  await expect(createAlpacaExecutor({ credentials, fetch: fake.fetch }).modify!(account, resting(), { qty: 3 })).rejects.toThrow();
+  expect(fake.calls.map(c => c.method)).toEqual(['GET']);
+});
+
+it('重复使用的客户编号不可撤销不同的券商订单', async () => {
+  const fake = fakeFetch(url => url.includes('by_client_order_id')
+    ? { status: 200, body: order({ id: 'new-order' }) }
+    : { status: 200, body: order({ status: 'filled', filled_qty: '2', filled_avg_price: '190' }) });
+  const native = createAlpacaExecutor({ credentials, fetch: fake.fetch });
+  expect(await native.cancel!(account, 'co-1', 'order-old')).toBe(false);
+  expect(fake.calls.map(call => call.method)).toEqual(['GET', 'GET']);
 });
