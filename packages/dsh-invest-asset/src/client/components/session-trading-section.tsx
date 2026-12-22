@@ -51,6 +51,7 @@ import {
 import { openExecutorSession, openTradingWorkbench } from 'dsh-invest/client';
 import { useAssetKit } from '../viewkit.ts';
 import { SessionEquityHover } from './session-equity-hover.tsx';
+import { markedSessionViewOf } from './session-trading-marks.ts';
 import { QuoteHoverCard } from 'dsh-invest-ui-primitives';
 import { QuoteHoverChart, type QuoteHoverChartLabels } from 'dsh-invest/client';
 import { PositionReturnChart } from './position-return-chart.tsx';
@@ -70,6 +71,8 @@ const POSITION_SPARK_WIDTH = 96;
 const POSITION_SPARK_HEIGHT = 24;
 /** 持仓引用的行情与自选主表同一组字段;只取展示需要的。 */
 const POSITION_QUOTE_FIELDS = ['price', 'prev-close', 'pct', 'chg', 'open', 'high', 'low', 'spark'] as const;
+
+const EMPTY_POSITIONS: readonly PositionView[] = [];
 
 /** 会话面板席位传下来的额外 owner 值。 */
 export interface SessionTradingPanelOwnerProps {
@@ -448,6 +451,25 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
   const open = marksValues[0];
   const high = marksValues.length === 0 ? undefined : Math.max(...marksValues);
   const low = marksValues.length === 0 ? undefined : Math.min(...marksValues);
+  const livePnl = amountOf(position.unrealizedPnl);
+  const lastMarkAt = marks?.at(-1)?.at;
+  // 历史点停在账本时刻；实时值接在最后。
+  const returnPoints = [
+    ...(marks ?? []).map((point) => ({
+      at: point.at,
+      pnl: (point.mark - point.avg) * point.qty,
+    })),
+    ...(livePnl === undefined ? [] : [{
+      at: Math.max(Date.now(), (lastMarkAt ?? 0) + 1),
+      pnl: livePnl,
+    }]),
+  ];
+  const qty = amountOf(position.qty);
+  const avg = amountOf(position.avg);
+  const liveCost = qty === undefined || avg === undefined ? undefined : Math.abs(qty) * avg;
+  const marksCost = marks?.[marks.length - 1] === undefined
+    ? undefined
+    : Math.abs(marks[marks.length - 1]!.qty) * marks[marks.length - 1]!.avg;
   return (
     <QuoteHoverCard
       display={display}
@@ -471,13 +493,8 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
       priceTestId="session-trading-position-hover-price"
       secondChart={(
         <PositionReturnChart
-          points={(marks ?? []).map((point) => ({
-            at: point.at,
-            pnl: (point.mark - point.avg) * point.qty,
-          }))}
-          cost={marks?.[marks.length - 1] === undefined
-            ? undefined
-            : Math.abs(marks[marks.length - 1]!.qty) * marks[marks.length - 1]!.avg}
+          points={returnPoints}
+          cost={liveCost ?? marksCost}
           t={t}
           locale={locale}
         />
@@ -591,16 +608,15 @@ function PositionRow({ t, position, quote, marks, family, currency, palette, col
   );
 }
 
-function Positions({ t, view, quotes, palette, colorScheme, locale }: {
+function Positions({ t, view, quoteByKey, palette, colorScheme, locale }: {
   readonly t: Translate;
   readonly view: ExecutorSessionView;
-  readonly quotes: InvestQuotesApi | undefined;
+  readonly quoteByKey: ReadonlyMap<string, WatchlistQuote>;
   readonly palette: SparkPalette;
   readonly colorScheme: 'cn' | 'intl';
   readonly locale: 'zh' | 'en';
 }): ReactElement {
   const positions = view.positions;
-  const byKey = usePositionQuotes(positions, quotes);
   const marksByKey = usePositionMarks(view.executorSessionId, positions);
   if (positions.length === 0) {
     return (
@@ -620,7 +636,7 @@ function Positions({ t, view, quotes, palette, colorScheme, locale }: {
           key={`${position.executorId}:${position.accountId}:${instrumentRefKey(position.instrument)}:${index}`}
           t={t}
           position={position}
-          quote={byKey.get(instrumentRefKey(position.instrument))}
+          quote={quoteByKey.get(instrumentRefKey(position.instrument))}
           marks={marksByKey.get(markKeyOf(position.accountId, position.instrument))}
           family={familyOfKind(view.executors.find((executor) => executor.executorId === position.executorId)?.kind)}
           currency={view.portfolio.currency}
@@ -725,6 +741,12 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
   const selectedView = showingLive ? liveView : boundView;
   const selectedSessionId = selectedId ?? (showingLive ? LIVE_EXECUTOR_SESSION_ID : undefined);
   const quotes = props.quotes ?? currentInvestService()?.quotes;
+  const selectedPositions = selectedView.view?.positions ?? EMPTY_POSITIONS;
+  const quoteByKey = usePositionQuotes(selectedPositions, quotes);
+  const pricedView = useMemo(
+    () => (selectedView.view === undefined ? undefined : markedSessionViewOf(selectedView.view, quoteByKey)),
+    [selectedView.view, quoteByKey],
+  );
   const scheme = useSyncExternalStore(subscribeColorScheme, currentColorScheme, currentColorScheme);
   const palette = useMemo(() => upDownColorsOf(scheme), [scheme]);
   const choices = useMemo<readonly TradingSessionChoice[]>(() => [
@@ -820,22 +842,22 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
       {!showingLive && selectedView.status === 'error'
         ? <RetryNotice message={t('sessionPanel.trading.viewError')} retryLabel={t('sessionPanel.trading.retry')} onRetry={selectedView.retry} />
         : null}
-      {selectedViewReady && selectedView.view !== undefined
+      {selectedViewReady && pricedView !== undefined
         ? (
           <>
             <div className="dsh-invest-asset-session-trading-positions">
               <SessionEquityHover
                 sessionId={selectedSessionId}
-                equity={amountOf(selectedView.view.portfolio.equity)}
-                pnl={amountOf(selectedView.view.portfolio.unrealizedPnl)}
-                totalReturn={totalReturnPctOf(selectedView.view.positions)}
-                currency={selectedView.view.portfolio.currency}
+                equity={amountOf(pricedView.portfolio.equity)}
+                pnl={amountOf(pricedView.portfolio.unrealizedPnl)}
+                totalReturn={totalReturnPctOf(pricedView.positions)}
+                currency={pricedView.portfolio.currency}
                 sessionLabel={showingLive ? t('trading.mode.live') : selectedBound === undefined ? '' : sessionLabelOf(t, selectedBound)}
                 t={t}
                 locale={kit.locale}
               />
             </div>
-            <Positions t={t} view={selectedView.view} quotes={quotes} palette={palette} colorScheme={scheme} locale={kit.locale} />
+            <Positions t={t} view={pricedView} quoteByKey={quoteByKey} palette={palette} colorScheme={scheme} locale={kit.locale} />
           </>
         )
         : null}

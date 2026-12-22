@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ExecutorSessionSummaryView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
 import { LIVE_EXECUTOR_SESSION_ID } from '../../src/client/constants.ts';
 import { instrumentRefKey } from 'dsh-invest/identity';
-import type { InvestQuotesApi } from 'dsh-invest/client/service';
+import type { InvestQuotesApi, InvestQuotesHandlers } from 'dsh-invest/client/service';
 import type { WatchlistQuote } from 'dsh-invest/client/service';
 import { createLocaleSource, fallbackTranslate } from '../../src/client/i18n.ts';
 import { PositionHoverContent, SessionTradingSection } from '../../src/client/components/session-trading-section.tsx';
@@ -124,6 +124,24 @@ function quotesOf(quotes: readonly WatchlistQuote[]): InvestQuotesApi {
       handlers.onQuotes(quotes);
       return () => undefined;
     },
+  };
+}
+
+function liveQuotesOf(initial: readonly WatchlistQuote[]): {
+  readonly api: InvestQuotesApi;
+  publish(quotes: readonly WatchlistQuote[]): void;
+} {
+  let handlers: InvestQuotesHandlers | undefined;
+  const api: InvestQuotesApi = {
+    subscribeRows(_need, next) {
+      handlers = next;
+      next.onQuotes(initial);
+      return () => { handlers = undefined; };
+    },
+  };
+  return {
+    api,
+    publish(quotes) { handlers?.onQuotes(quotes); },
   };
 }
 
@@ -301,7 +319,7 @@ describe('SessionTradingSection', () => {
         sessionId="agent-equity-24h"
         localeSource={createLocaleSource()}
         listSessions={async () => []}
-        readSessionView={reader(viewOf(), viewOf({ equity: '1234.5', positions: 1 }))}
+        readSessionView={reader(viewOf(), viewOf({ equity: '110', positions: 1 }))}
       />,
     );
     await flush(async () => { await Promise.resolve(); });
@@ -309,7 +327,7 @@ describe('SessionTradingSection', () => {
     await flush(async () => { await Promise.resolve(); });
     const summary = mounted.query('[data-testid="session-trading-metrics"]');
     expect(summary?.textContent).toContain('+10.00%');
-    expect(summary?.textContent).toContain('1,234.50');
+    expect(summary?.textContent).toContain('110.00');
     const spark = summary?.querySelector('[data-testid="session-trading-equity-spark"]') as HTMLElement;
     expect(decodeURIComponent(spark.style.backgroundImage.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''))).toContain('<line ');
     mounted.unmount();
@@ -358,6 +376,68 @@ describe('SessionTradingSection', () => {
     expect(row?.textContent).not.toContain('Entry');
     const spark = row?.querySelector('[data-testid="session-trading-position-spark"]') as HTMLElement;
     expect(decodeURIComponent(spark.style.backgroundImage.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''))).toContain('<line ');
+    mounted.unmount();
+  });
+
+  test('持仓推送新价后，持仓盈亏、权益与总收益率随即重算，不重读会话视图', async () => {
+    const now = Date.now();
+    const initial = quoteOf('BTC/USDT', 110, 0);
+    const live = liveQuotesOf([initial]);
+    const position = positionOf('BTC/USDT', {
+      qty: '1', avg: '100', mark: '110', unrealizedPnl: '10', notional: '110',
+    });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/watchlist/quotes')) {
+        return new Response(JSON.stringify({ quotes: [initial] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (String(input).includes('/equity')) {
+        return new Response(JSON.stringify({
+          points: [
+            { at: now - 86_400_000, equity: 1000 },
+            { at: now, equity: 1000 },
+          ],
+          marks: [],
+          hasOlder: false,
+        }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const readSessionView = vi.fn(reader(viewOf(), viewOf({ equity: '1000', pnl: '10', positionList: [position] })));
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-live-marks"
+        localeSource={createLocaleSource()}
+        listSessions={async () => []}
+        readSessionView={readSessionView}
+        quotes={live.api}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    const positionRow = () => mounted.query('[data-testid="session-trading-position"]');
+    const summary = () => mounted.query('[data-testid="session-trading-metrics"]');
+    const equity24h = () => summary()?.querySelector('.dsh-invest-asset-session-trading-position-pct')?.textContent;
+    expect(positionRow()?.textContent).toContain('+10.00%');
+    expect(positionRow()?.textContent).toContain('+10.00 USDT');
+    expect(summary()?.textContent).toContain('+10.00%');
+    expect(equity24h()).toBe('0.00%');
+    expect(summary()?.textContent).toContain('1,000.00');
+    const readsBefore = readSessionView.mock.calls.length;
+    await flush(() => { live.publish([quoteOf('BTC/USDT', 120, 9.09)]); });
+    expect(positionRow()?.textContent).toContain('+20.00%');
+    expect(positionRow()?.textContent).toContain('+20.00 USDT');
+    expect(summary()?.textContent).toContain('+20.00%');
+    expect(summary()?.textContent).toContain('+20.00 USDT');
+    expect(equity24h()).toBe('+1.00%');
+    expect(summary()?.textContent).toContain('1,010.00');
+    expect(readSessionView.mock.calls.length).toBe(readsBefore);
     mounted.unmount();
   });
 

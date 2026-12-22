@@ -232,15 +232,25 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
   useEffect(() => {
     load();
   }, [load]);
-  const values = state.points.map((point) => point.equity);
-  const equity24hSeries = equity24hSeriesOf(state.points);
-  const equity24h = equity24hOf(state.points);
+  // 权益历史只在账本更新时追加；当前权益按持仓报价重估后补在曲线末尾。
+  const points = useMemo<readonly EquityPoint[]>(() => {
+    const equity = props.equity;
+    if (equity === undefined || !Number.isFinite(equity)) return state.points;
+    const last = state.points.at(-1);
+    if (last === undefined) return [{ at: Date.now(), equity }];
+    if (last.equity === equity) return state.points;
+    return [...state.points, { at: Math.max(Date.now(), last.at + 1), equity }];
+  }, [props.equity, state.points]);
+  const displayState = useMemo<EquityState>(() => ({ ...state, points }), [points, state]);
+  const values = points.map((point) => point.equity);
+  const equity24hSeries = equity24hSeriesOf(points);
+  const equity24h = equity24hOf(points);
   const spark = values.length >= 2
     ? sparkDataUri(values, (equity24h ?? 0) >= 0, {
       width: SPARK_WIDTH,
       height: SPARK_HEIGHT,
       palette,
-      reference: equity24hStartOf(state.points) ?? values[0],
+      reference: equity24hStartOf(points) ?? values[0],
     })
     : undefined;
   const row = (
@@ -263,7 +273,7 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
       openDelayMs={300}
       content={(
         <EquityCard
-          state={state}
+          state={displayState}
           equity={props.equity}
           pnl={props.pnl}
           totalReturn={props.totalReturn}

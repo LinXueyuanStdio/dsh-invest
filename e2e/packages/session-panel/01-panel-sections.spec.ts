@@ -53,6 +53,13 @@ test.describe('US-115 会话面板的空态分区', () => {
     // 新构建的客户端插件由宿主在首次加载后重建并重载一次页面；等这次重载落定再建会话。
     await expect.poll(() => homeLoads, { timeout: 20_000 }).toBeGreaterThanOrEqual(2).catch(() => undefined);
     await dismissStartupGates(page);
+    // 资产插件的客户端包也由宿主在首次打开投资页时重建并重载一次页面。
+    const loadsBeforeInvest = homeLoads;
+    await openTrading(page);
+    await expect.poll(() => homeLoads, { timeout: 20_000 }).toBeGreaterThan(loadsBeforeInvest).catch(() => undefined);
+    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });
+    await dismissStartupGates(page);
   });
 
   test('自选为空、工作区也没有执行会话时不显示自选与交易区', async ({ page }, testInfo) => {
