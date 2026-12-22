@@ -134,6 +134,8 @@ export interface OrderFormForProps {
   readonly subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: TicketFundingRate) => void) => () => void;
   readonly onInstrumentChange?: (instrument: string) => void;
   readonly onOpenInstrument?: (instrument: string) => void;
+  /** 退出改单态，回到挂单列表。 */
+  readonly onCancelAmend?: () => void;
 }
 
 function OrderFormStatus(props: {
@@ -478,6 +480,22 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
         nonce: 0,
       };
   const Component = resolveExecutorUi(executor.pluginId, action.kind).Ticket;
+  /*
+   * 改单态由目标挂单本身给出基线：上一次改单成功后 view.orders 已经换了新价，
+   * 再点改价时旧价自然变成这一次的「原价」。
+   */
+  const amendId = props.seed?.amendClientOrderId;
+  const amendingOrder = amendId === undefined
+    ? undefined
+    : props.view.orders.find((order) => order.clientOrderId === amendId);
+  const amend = amendId === undefined
+    ? undefined
+    : {
+      clientOrderId: amendId,
+      originalQty: amendingOrder?.qty ?? props.seed?.qty ?? '',
+      ...(amendingOrder?.price === undefined || amendingOrder.price === '' ? {} : { originalPrice: amendingOrder.price }),
+      ...(props.onCancelAmend === undefined ? {} : { onCancel: props.onCancelAmend }),
+    };
   const shownPreview = draft !== undefined && orderFormPreviewRequest(
     form,
     draft,
@@ -502,6 +520,7 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
         action={action}
         form={form}
         instruments={instruments}
+        {...(amend === undefined ? {} : { amend })}
         {...(providerSeed === undefined ? {} : { seed: providerSeed })}
         {...(mappedPosition === undefined ? {} : { position: mappedPosition })}
         {...(props.pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => props.pickSymbol!(executor.pluginId, current, action.kind) })}
@@ -543,6 +562,7 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
       action={action}
       instruments={instruments}
       book={[]}
+      {...(amend === undefined ? {} : { amend })}
       onChange={handleDraftChange}
       submit={submitIntent}
       {...(position === undefined ? {} : {

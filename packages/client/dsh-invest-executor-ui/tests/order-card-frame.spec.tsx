@@ -157,3 +157,20 @@ it('股票类订单把数量标成「股」、价格标成账户币种', () => {
   expect(html).toContain('价格 (CNY)');
   expect(html).toContain('100');
 });
+
+it('改过价的挂单留下「已改单」和原价到新价的摘要', () => {
+  const amended: OrderView = { ...order, price: '68500', previousPrice: '68420', previousQty: '0.05' };
+  const html = renderToStaticMarkup(
+    <OrderCardFrame t={undefined} executor={executor} account={account} order={amended} venue={venue} provider="binance" />,
+  );
+  expect(html).toContain('data-order-amended');
+  expect(html).toContain('已改单');
+  expect(html).toContain('data-order-previous-price');
+  expect(html).toContain('68,420 → 68,500');
+  expect(html).not.toContain('data-order-previous-qty');
+
+  const notAmended = renderToStaticMarkup(
+    <OrderCardFrame t={undefined} executor={executor} account={account} order={order} venue={venue} provider="binance" />,
+  );
+  expect(notAmended).not.toContain('data-order-amended');
+});

@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import type { Translate } from './i18n.ts';
 import type { OrderBookLevel } from './OrderBook.tsx';
 import type { TicketTicker } from './MarketRail.tsx';
-import { OrderFormTicket } from './OrderFormTicket.tsx';
+import { OrderFormTicket, type OrderFormAmend } from './OrderFormTicket.tsx';
 import {
   createOrderFormDraft, orderFormEntries, orderFormEntryOf, orderFormReferencePriceOf, type OrderFormDraft,
 } from './order-form.ts';
@@ -39,6 +39,7 @@ export interface ProviderOrderFormTicketProps {
   readonly onInstrumentChange?: (instrument: string) => void;
   readonly onOpenInstrument?: (instrument: string) => void;
   readonly loadOrderPreview?: (request: OrderFormPreviewRequest) => Promise<OrderFormPreview | null>;
+  readonly amend?: OrderFormAmend;
   submit(intent: { readonly actionName: string; readonly args: Readonly<Record<string, unknown>> }): void;
 }
 
@@ -183,6 +184,7 @@ export function ProviderOrderFormTicket(props: ProviderOrderFormTicketProps): Re
       {...(props.subscribeTicker === undefined ? {} : { subscribeTicker: props.subscribeTicker })}
       {...(props.onPickSymbol === undefined ? {} : { onPickSymbol: props.onPickSymbol })}
       {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
+      {...(props.amend === undefined ? {} : { amend: props.amend })}
     />
   );
 }

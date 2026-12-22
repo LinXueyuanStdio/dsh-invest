@@ -116,6 +116,10 @@ function orderFields(data: Record<string, unknown>): Mutable<OrderFields> {
   const filledQty = number(data['filledQty']);
   if (filledQty !== undefined) patch.filledQty = filledQty;
   if (typeof data['reduceOnly'] === 'boolean') patch.reduceOnly = data['reduceOnly'];
+  const previousQty = number(data['previousQty']);
+  if (previousQty !== undefined) patch.previousQty = previousQty;
+  const previousPrice = number(data['previousPrice']);
+  if (previousPrice !== undefined) patch.previousPrice = previousPrice;
   return patch;
 }
 

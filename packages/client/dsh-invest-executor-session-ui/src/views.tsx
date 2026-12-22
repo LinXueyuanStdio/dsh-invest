@@ -417,6 +417,8 @@ export function buildDockViews(input: {
   readonly ticketSeed?: TicketSeed;
   onPositionAction?(position: PositionView, action: 'close' | 'protect'): void;
   onAmendOrder?(order: import('dsh-invest-executor-api').OrderView): void;
+  /** 改单态里点取消：收起改单票，回到挂单列表。 */
+  onCancelAmend?(): void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   loadOrderForm?: (accountId: string, ticker: string) => Promise<OrderForm | null>;
   loadOrderPreview?: (request: OrderFormPreviewRequest) => Promise<OrderFormPreview | null>;
@@ -562,6 +564,7 @@ export function buildDockViews(input: {
             {...(input.subscribeTicker === undefined ? {} : { subscribeTicker: input.subscribeTicker })}
             {...(input.subscribeMarkPrice === undefined ? {} : { subscribeMarkPrice: input.subscribeMarkPrice })}
             {...(input.subscribeFundingRate === undefined ? {} : { subscribeFundingRate: input.subscribeFundingRate })}
+            {...(input.onCancelAmend === undefined ? {} : { onCancelAmend: input.onCancelAmend })}
             {...(notifyTicketInstrument === undefined ? {} : { onInstrumentChange: notifyTicketInstrument })}
             {...(openInstrument === undefined ? {} : { onOpenInstrument: openInstrument })}
           />

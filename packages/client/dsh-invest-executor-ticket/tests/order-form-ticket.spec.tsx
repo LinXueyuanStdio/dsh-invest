@@ -125,3 +125,33 @@ it('市价单没有参考价时禁用提交', () => {
   );
   expect(html).toMatch(/data-ticket-submit[^>]*disabled/);
 });
+
+it('改单态：锁住标的/方向/类型，主按钮改「保存改单」，显示原价与改动摘要', () => {
+  const html = renderToStaticMarkup(
+    <OrderFormTicket {...formTicketProps({
+      draft: { qty: '200', price: '11' },
+      amend: { clientOrderId: 'es_0123456789abcdef', originalQty: '100', originalPrice: '10', onCancel: () => {} },
+    })} />,
+  );
+  expect(html).toContain('data-ticket-amend="true"');
+  expect(html).toContain('data-ticket-amend-cancel');
+  expect(html).toContain('保存改单');
+  expect(html).toContain('原价 10');
+  expect(html).toContain('原数量 100');
+  expect(html).toContain('价格 10 → 11');
+  expect(html).toContain('数量 100 → 200');
+  expect(html).not.toContain('data-ticket-type-option=');
+  expect(html).not.toContain('data-ticket-side-buy');
+  expect(html).not.toContain('data-ticket-instrument');
+});
+
+it('改单态：还没有改动时禁用「保存改单」', () => {
+  const html = renderToStaticMarkup(
+    <OrderFormTicket {...formTicketProps({
+      draft: { qty: '100', price: '10' },
+      amend: { clientOrderId: 'es_0123456789abcdef', originalQty: '100', originalPrice: '10', onCancel: () => {} },
+    })} />,
+  );
+  expect(html).toContain('都还没改动');
+  expect(html).toMatch(/data-ticket-submit[^>]*disabled/);
+});

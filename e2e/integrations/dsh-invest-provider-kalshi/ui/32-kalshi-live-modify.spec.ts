@@ -93,7 +93,7 @@ async function createLiveSession(page: Page, accountId: string): Promise<string>
   return body.executorSessionId;
 }
 
-type OrderLite = { readonly status?: string; readonly price?: string; readonly venueOrderId?: string };
+type OrderLite = { readonly status?: string; readonly price?: string; readonly previousPrice?: string; readonly previousQty?: string; readonly venueOrderId?: string };
 
 /** 直接从会话视图读订单事实；不依赖页面那一帧的渲染。 */
 async function readOrders(page: Page, sessionId: string): Promise<OrderLite[]> {
@@ -170,13 +170,24 @@ test.describe('Kalshi demo 原生交易与改单', () => {
 
     await rows.first().locator('[data-order-action="amend"]').click();
     const price = page.locator('[data-ticket-price]');
-    await expect(price).toBeVisible({ timeout: 20_000 });
+    const amendTicket = page.locator('[data-ticket-amend="true"]');
+    await expect(amendTicket).toBeVisible({ timeout: 20_000 });
+    await expect(amendTicket).toContainText(/Amend order|改单/);
+    await expect(amendTicket.locator('[data-ticket-type-option]')).toHaveCount(0);
+    await expect(price).toHaveValue('0.5');
     await price.fill('0.52');
-    await expect(page.locator('[data-ticket-submit]')).toBeEnabled({ timeout: 15_000 });
-    await page.locator('[data-ticket-submit]').click();
+    await expect(amendTicket.locator('[data-ticket-amend-summary]')).toContainText(/Price 0.5 → 0.52|价格 0.5 → 0.52/);
+    const amendSubmit = page.locator('[data-ticket-submit]');
+    await expect(amendSubmit).toBeEnabled({ timeout: 15_000 });
+    await expect(amendSubmit).toContainText(/Save amendment|保存改单/);
+    await page.screenshot({ path: testInfo.outputPath('kalshi-order-amend-ticket.png'), fullPage: true });
+    await amendSubmit.click();
     await expect.poll(async () => (await readOrders(page, sessionId))[0]?.price, { timeout: 20_000 }).toBe('0.52');
+    await expect.poll(async () => (await readOrders(page, sessionId))[0]?.previousPrice, { timeout: 20_000 }).toBe('0.5');
     await reopenToOrders(page, sessionId);
     await expect(rows.first()).toContainText('0.52', { timeout: 20_000 });
+    await expect(rows.first().locator('[data-order-amended]')).toContainText(/Amended|已改单/);
+    await expect(rows.first().locator('[data-order-previous-price]')).toContainText('0.5 → 0.52');
     await page.screenshot({ path: testInfo.outputPath('kalshi-order-amended.png'), fullPage: true });
 
     await rows.first().locator('[data-order-action="cancel"]').click();

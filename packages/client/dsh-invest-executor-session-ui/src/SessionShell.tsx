@@ -142,6 +142,10 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     ...(props.pickSymbol === undefined ? {} : { pickSymbol: props.pickSymbol }),
     ticketSeed,
     onPositionAction,
+    onCancelAmend: () => {
+      setTicketSeed(undefined);
+      onUi({ type: 'select-tab', tab: 'orders' });
+    },
     onAmendOrder: (order) => {
       const side = order.side === 'sell' ? 'sell' : 'buy';
       onUi({ type: 'select-executor', id: order.executorId });

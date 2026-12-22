@@ -3,7 +3,7 @@ import type {
   AccountView, ActionView, ExecutorSessionView, ExecutorView, OrderForm, OrderFormPreview,
   OrderFormPreviewRequest, OrderView, PositionView,
 } from 'dsh-invest-executor-api';
-import type { Translate } from 'dsh-invest-executor-ticket';
+import type { OrderFormAmend, Translate } from 'dsh-invest-executor-ticket';
 
 /** 三种可替换的 executor UI 切面。 */
 export type ExecutorUiSlot = 'ticket' | 'position' | 'order';
@@ -121,6 +121,8 @@ export interface TicketUiProps {
   readonly onInstrumentChange?: (instrument: string) => void;
   /** 打开当前标的的详情页（宿主页面栈）；缺席时 provider ticket 不画按钮。 */
   readonly onOpenInstrument?: (instrument: string) => void;
+  /** 改单态：锁住原订单的标的/方向/类型，只改数量与价格。 */
+  readonly amend?: OrderFormAmend;
   submit(intent: TicketIntent): void;
 }
 

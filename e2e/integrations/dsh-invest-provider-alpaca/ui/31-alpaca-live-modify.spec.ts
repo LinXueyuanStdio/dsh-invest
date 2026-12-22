@@ -32,7 +32,7 @@ async function derivedAccountId(page: Page, exchangeId: string, executorId: stri
   return id;
 }
 
-type OrderLite = { readonly status?: string; readonly price?: string; readonly venueOrderId?: string };
+type OrderLite = { readonly status?: string; readonly price?: string; readonly previousPrice?: string; readonly previousQty?: string; readonly venueOrderId?: string };
 
 /** 直接从会话视图读订单事实；不依赖页面那一帧的渲染。 */
 async function readOrders(page: Page, sessionId: string): Promise<OrderLite[]> {
@@ -168,14 +168,27 @@ test.describe('Alpaca Paper 原生交易与改单', () => {
     // 原生改单：点改价 → 票据预填 → 改价 101 → 提交 order.modify（不是撤单重下）。
     await rows.first().locator('[data-order-action="amend"]').click();
     const price = page.locator('[data-ticket-price]');
-    await expect(price).toBeVisible({ timeout: 20_000 });
+    const amendTicket = page.locator('[data-ticket-amend="true"]');
+    await expect(amendTicket).toBeVisible({ timeout: 20_000 });
+    await expect(amendTicket).toContainText(/Amend order|改单/);
+    await expect(amendTicket.locator('[data-ticket-type-option]')).toHaveCount(0);
+    await expect(amendTicket.locator('[data-ticket-side-buy]')).toHaveCount(0);
+    await expect(amendTicket.locator('[data-ticket-instrument]')).toHaveCount(0);
     await expect(price).toHaveValue('100');
+    await expect(amendTicket.locator('[data-ticket-amend-price-was]')).toContainText(/Was 100|原价 100/);
     await price.fill('101');
-    await expect(page.locator('[data-ticket-submit]')).toBeEnabled({ timeout: 15_000 });
-    await page.locator('[data-ticket-submit]').click();
+    await expect(amendTicket.locator('[data-ticket-amend-summary]')).toContainText(/Price 100 → 101|价格 100 → 101/);
+    const amendSubmit = page.locator('[data-ticket-submit]');
+    await expect(amendSubmit).toBeEnabled({ timeout: 15_000 });
+    await expect(amendSubmit).toContainText(/Save amendment|保存改单/);
+    await page.screenshot({ path: testInfo.outputPath('alpaca-order-amend-ticket.png'), fullPage: true });
+    await amendSubmit.click();
     await expect.poll(async () => (await readOrders(page, sessionId))[0]?.price, { timeout: 20_000 }).toBe('101');
+    await expect.poll(async () => (await readOrders(page, sessionId))[0]?.previousPrice, { timeout: 20_000 }).toBe('100');
     await reopenToOrders(page, sessionId);
     await expect(rows.first()).toContainText('101', { timeout: 20_000 });
+    await expect(rows.first().locator('[data-order-amended]')).toContainText(/Amended|已改单/);
+    await expect(rows.first().locator('[data-order-previous-price]')).toContainText('100 → 101');
     await page.screenshot({ path: testInfo.outputPath('alpaca-order-amended.png'), fullPage: true });
 
     await rows.first().locator('[data-order-action="cancel"]').click();

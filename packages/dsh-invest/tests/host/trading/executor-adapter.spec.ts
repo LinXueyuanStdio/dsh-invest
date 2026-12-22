@@ -740,7 +740,7 @@ test('order.modify 从挂单表取当前单，写回新价量并保留交易所�
     change: { qty: 3, price: 99 },
   });
   const ack = sink.events.filter((event) => event.type === 'order/ack').at(-1);
-  expect(ack?.data).toMatchObject({ clientOrderId: 'c1', qty: 3, price: 99, venueOrderId: 'v-1' });
+  expect(ack?.data).toMatchObject({ clientOrderId: 'c1', qty: 3, price: 99, venueOrderId: 'v-1', previousQty: 2, previousPrice: 100 });
   expectOnly(sink.events);
 });
 

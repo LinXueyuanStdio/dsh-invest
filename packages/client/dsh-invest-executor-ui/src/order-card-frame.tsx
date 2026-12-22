@@ -35,6 +35,7 @@ interface OrderCardCopy {
   readonly cancel: string;
   readonly sync: string;
   readonly amend: string;
+  readonly amended: string;
   readonly reduceOnly: string;
   readonly leverage: string;
   readonly venueOrderId: string;
@@ -45,7 +46,7 @@ interface OrderCardCopy {
 }
 const ZH: OrderCardCopy = {
   fallback: '委托', buy: '买入', sell: '卖出', sideUnknown: '方向未知', limit: '限价', market: '市价',
-  qty: '数量', shares: '股', price: '价格', notional: '约合', filled: '成交', remaining: '剩余', cancel: '撤单', sync: '同步', amend: '改价', reduceOnly: '只减仓', leverage: '杠杆',
+  qty: '数量', shares: '股', price: '价格', notional: '约合', filled: '成交', remaining: '剩余', cancel: '撤单', sync: '同步', amend: '改价', amended: '已改单', reduceOnly: '只减仓', leverage: '杠杆',
   venueOrderId: '交易所委托号',
   types: {
     limit: '限价', market: '市价', 'stop-limit': '止损限价', 'stop-market': '止损市价',
@@ -60,7 +61,7 @@ const ZH: OrderCardCopy = {
 };
 const EN: OrderCardCopy = {
   fallback: 'Order', buy: 'Buy', sell: 'Sell', sideUnknown: 'Side n/a', limit: 'Limit', market: 'Market',
-  qty: 'Qty', shares: 'shares', price: 'Price', notional: 'Notional', filled: 'Filled', remaining: 'Left', cancel: 'Cancel', sync: 'Sync', amend: 'Amend', reduceOnly: 'Reduce only', leverage: 'Leverage',
+  qty: 'Qty', shares: 'shares', price: 'Price', notional: 'Notional', filled: 'Filled', remaining: 'Left', cancel: 'Cancel', sync: 'Sync', amend: 'Amend', amended: 'Amended', reduceOnly: 'Reduce only', leverage: 'Leverage',
   venueOrderId: 'Venue order id',
   types: {
     limit: 'Limit', market: 'Market', 'stop-limit': 'Stop limit', 'stop-market': 'Stop market',
@@ -232,6 +233,15 @@ function OrderCardFrameComponent({ t, executor, account, order, onAction, availa
     ? `${copy.price} (${account.currency})`
     : copy.price;
   const filledText = fill === undefined ? undefined : `${formatNumberText(fill.filled, locale)} / ${qtyText}`;
+  const amended = order.previousQty !== undefined || order.previousPrice !== undefined;
+  const numericallyDifferent = (from: string | undefined, to: string): boolean => {
+    if (from === undefined) return false;
+    const fromNumber = Number(from.replaceAll(',', ''));
+    const toNumber = Number(to.replaceAll(',', ''));
+    return Number.isFinite(fromNumber) && Number.isFinite(toNumber) ? fromNumber !== toNumber : from !== to;
+  };
+  const priceChanged = numericallyDifferent(order.previousPrice, order.price);
+  const qtyChanged = numericallyDifferent(order.previousQty, order.qty);
   return (
     <article
       className="dsh-invest-executor-order-card"
@@ -273,6 +283,21 @@ function OrderCardFrameComponent({ t, executor, account, order, onAction, availa
           </div>
         )}
       </div>
+      {amended ? (
+        <div className="dsh-invest-executor-order-amend" data-order-amended>
+          <span className="dsh-invest-executor-order-amend-tag">{copy.amended}</span>
+          {priceChanged ? (
+            <span data-order-previous-price>
+              {copy.price} {formatNumberText(order.previousPrice!, locale)} → {formatNumberText(order.price, locale)}
+            </span>
+          ) : null}
+          {qtyChanged ? (
+            <span data-order-previous-qty>
+              {copy.qty} {formatNumberText(order.previousQty!, locale)} → {qtyText}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {fill === undefined || filledText === undefined ? null : (
         <div className="dsh-invest-executor-order-fill" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fill.pct)} aria-label={copy.filled}>
           <span className="dsh-invest-executor-order-track"><i style={{ width: `${fill.pct}%` }} /></span>
@@ -316,7 +341,9 @@ function sameOrder(left: OrderCardUiProps['order'], right: OrderCardUiProps['ord
     && left.reduceOnly === right.reduceOnly
     && left.leverage === right.leverage
     && left.time === right.time
-    && left.source === right.source;
+    && left.source === right.source
+    && left.previousQty === right.previousQty
+    && left.previousPrice === right.previousPrice;
 }
 
 /**

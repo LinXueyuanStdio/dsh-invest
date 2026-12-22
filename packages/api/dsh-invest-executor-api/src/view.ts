@@ -131,6 +131,9 @@ export interface OrderView {
   readonly price: string;
   readonly filledQty?: string;
   readonly venueOrderId?: string;
+  /** 最近一次改单前的数量 / 价格（改单成功后写入）；界面用它们展示改动摘要。 */
+  readonly previousQty?: string;
+  readonly previousPrice?: string;
   /** 结构化标的；标识、组合与跳转都读它。 */
   readonly instrument?: InstrumentRef;
   readonly side?: 'buy' | 'sell';
@@ -898,6 +901,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       ...(order.venueOrderId === undefined && order.orderId === undefined
         ? {}
         : { venueOrderId: order.venueOrderId ?? order.orderId }),
+      ...(order.previousQty === undefined ? {} : { previousQty: decimalOf(order.previousQty) }),
+      ...(order.previousPrice === undefined ? {} : { previousPrice: decimalOf(order.previousPrice) }),
       ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
       ...(order.side === undefined ? {} : { side: order.side }),
       ...(order.orderType === undefined ? {} : { orderType: order.orderType }),

@@ -29,6 +29,14 @@ export interface OrderFormTicketIntent {
   readonly args: Readonly<Record<string, unknown>>;
 }
 
+/** 改单票据的编辑态信息：锁定原订单的标的 / 方向 / 类型，只让改数量与价格。 */
+export interface OrderFormAmend {
+  readonly clientOrderId: string;
+  readonly originalQty: string;
+  readonly originalPrice?: string;
+  readonly onCancel?: () => void;
+}
+
 export interface OrderFormTicketProps {
   readonly t?: Translate;
   readonly form: OrderForm;
@@ -50,6 +58,7 @@ export interface OrderFormTicketProps {
   readonly position?: { readonly qty: string; readonly instrument: string; readonly sellable?: string };
   readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
   readonly onOpenInstrument?: (instrument: string) => void;
+  readonly amend?: OrderFormAmend;
 }
 
 const KIND_KEY: Readonly<Record<string, string>> = {
@@ -231,6 +240,7 @@ function OpenInstrumentButton({ t, instrument, onOpen }: { readonly t: Translate
  */
 export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const { t = LOCAL_TRANSLATE, form, draft, preview, submitIssue, disabled, onChange, submit } = props;
+  const amend = props.amend;
   const kind = props.action.kind;
   const pluginId = props.executor.pluginId;
   const market = props.executor.marketType;
@@ -368,7 +378,16 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
     ?? (submitField === 'banner' || submitCode === 'insufficient-funds' || submitCode === 't1-not-sellable'
       ? submitIssue
       : undefined);
-  const submitDisabled = disabled === true || !validation.ok || previewBlocked;
+  const changedFrom = (from: string | undefined, to: string | undefined): boolean => {
+    if (from === undefined || to === undefined) return false;
+    const a = numeric(from);
+    const b = numeric(to);
+    return a === undefined || b === undefined ? from !== to : a !== b;
+  };
+  const amendQtyChanged = amend !== undefined && changedFrom(amend.originalQty, draft.qty);
+  const amendPriceChanged = amend !== undefined && changedFrom(amend.originalPrice, draft.price);
+  const submitDisabled = disabled === true || !validation.ok || previewBlocked
+    || (amend !== undefined && !amendQtyChanged && !amendPriceChanged);
 
   const unit = unitOf(t, form, kind, draft.instrument);
   const qtyNumber = numeric(draft.qty);
@@ -458,11 +477,28 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
       })
       : t('executor.ticket.priceLimitPct', { pct: String(bandBps / 100) });
   const settlementDays = form.settlement?.days;
+  const draftTypeLabel = visibleEntries.find((option) => option.type === draft.type) ?? { type: draft.type };
 
   return (
-    <div className="dsh-invest-ticket" data-ticket data-ticket-kind={kind} data-book={bookState} data-side={draft.side}>
+    <div className="dsh-invest-ticket" data-ticket data-ticket-kind={kind} data-book={bookState} data-side={draft.side} data-ticket-amend={amend === undefined ? undefined : 'true'}>
       <div className="dsh-invest-ticket-layout">
         <form className="dsh-invest-ticket-form" onSubmit={(event) => { event.preventDefault(); send(); }}>
+          {amend === undefined ? null : (
+            <div className="dsh-invest-ticket-amend-head" data-ticket-amend-head>
+              <div className="dsh-invest-ticket-amend-title">
+                <span className="dsh-invest-ticket-amend-kicker">{t('executor.ticket.amend.title')}</span>
+                <strong>{displayInstrument(draft.instrument)}</strong>
+                <span className="dsh-invest-ticket-amend-lock">{sideWord(t, kind, draft.side)} · {typeWord(t, draftTypeLabel)}</span>
+                <span className="dsh-invest-ticket-amend-id" title={amend.clientOrderId}>#{amend.clientOrderId.slice(-8)}</span>
+              </div>
+              {amend.onCancel === undefined ? null : (
+                <button className="dsh-invest-ticket-amend-cancel" type="button" data-ticket-amend-cancel onClick={amend.onCancel}>
+                  {t('executor.ticket.amend.cancel')}
+                </button>
+              )}
+            </div>
+          )}
+          {amend === undefined ? (
           <div className="dsh-invest-ticket-symbol">
             <div className="dsh-invest-ticket-symbol-row">
               {props.onPickSymbol === undefined ? (
@@ -521,11 +557,13 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               )}
             </div>
           </div>
-          {(form.hints ?? []).map((hint, index) => (
+          ) : null}
+          {amend !== undefined ? null : (form.hints ?? []).map((hint, index) => (
             <p key={index} className="dsh-invest-ticket-hint" data-ticket-hint role="note">
               {executorText(hint, t.locale ?? 'zh')}
             </p>
           ))}
+          {amend === undefined ? (
           <div className="dsh-invest-ticket-type" role="group" aria-label={t('executor.ticket.orderType')} data-ticket-type={draft.type}>
             {visibleEntries.map((option) => (
               <button
@@ -540,6 +578,8 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               </button>
             ))}
           </div>
+          ) : null}
+          {amend === undefined ? (
           <div className="dsh-invest-ticket-side" role="group" aria-label={t('executor.ticket.side')}>
             <button className="dsh-invest-ticket-side-buy" type="button" data-ticket-side-buy aria-pressed={draft.side === 'buy'} onClick={() => update({ side: 'buy' })}>
               {sideWord(t, kind, 'buy')}
@@ -548,11 +588,17 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               {sideWord(t, kind, 'sell')}
             </button>
           </div>
-          {entry?.fields.map((field) => {
+          ) : null}
+          {(amend === undefined ? entry?.fields ?? [] : (entry?.fields ?? []).filter((field) => field === 'price')).map((field) => {
             if (field === 'price') {
               return (
                 <label key={field} className="dsh-invest-ticket-price">
-                  <span className="dsh-invest-ticket-price-label">{isLimitLikeOrderType(draft.type) ? t('executor.ticket.limitPrice') : t('executor.ticket.price')}</span>
+                  <span className="dsh-invest-ticket-price-label">
+                    {isLimitLikeOrderType(draft.type) ? t('executor.ticket.limitPrice') : t('executor.ticket.price')}
+                    {amend === undefined || amend.originalPrice === undefined ? null : (
+                      <span className="dsh-invest-ticket-amend-was" data-ticket-amend-price-was> · {t('executor.ticket.amend.wasPrice', { price: amend.originalPrice })}</span>
+                    )}
+                  </span>
                   <input data-ticket-price inputMode="decimal" value={draft.price} aria-label={t('executor.ticket.price')} onChange={(event) => editPrice(event.target.value)} />
                   <span className="dsh-invest-ticket-price-unit">{form.currency}</span>
                 </label>
@@ -657,6 +703,9 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
           <label className="dsh-invest-ticket-size">
             <span className="dsh-invest-ticket-size-top">
               <span className="dsh-invest-ticket-size-label">{t('executor.ticket.qty')}</span>
+              {amend === undefined ? null : (
+                <span className="dsh-invest-ticket-amend-was" data-ticket-amend-qty-was> · {t('executor.ticket.amend.wasQty', { qty: amend.originalQty })}</span>
+              )}
             </span>
             <span className="dsh-invest-ticket-size-input">
               {form.quantity.step > 0 ? (
@@ -693,7 +742,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                 <span>{t('executor.ticket.tickSize', { tick: String(form.price.tick), unit: form.currency })}</span>
               )}
             </span>
-            {quickEnabled ? (
+            {quickEnabled && amend === undefined ? (
               <span className="dsh-invest-ticket-quick" data-ticket-quick>
                 {quickAmounts.map((amount) => (
                   <button key={amount} type="button" onClick={() => applyQuick(amount)}>{currencyMark(form.currency)}{amount}</button>
@@ -708,6 +757,20 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             <p className="dsh-invest-ticket-error" data-ticket-issue="price" role="status">
               {isLimitLikeOrderType(draft.type) ? '' : `${t('executor.ticket.price')} · `}{issueText(t, priceIssue)}
             </p>
+          )}
+          {amend === undefined ? null : (
+            <div className="dsh-invest-ticket-amend-summary" data-ticket-amend-summary>
+              <span className="dsh-invest-ticket-amend-summary-title">{t('executor.ticket.amend.summary')}</span>
+              {amendQtyChanged ? (
+                <span data-ticket-amend-qty-diff>{t('executor.ticket.amend.qtyDiff', { from: amend.originalQty, to: draft.qty })}</span>
+              ) : null}
+              {amendPriceChanged && amend.originalPrice !== undefined ? (
+                <span data-ticket-amend-price-diff>{t('executor.ticket.amend.priceDiff', { from: amend.originalPrice, to: draft.price })}</span>
+              ) : null}
+              {amendQtyChanged || amendPriceChanged ? null : (
+                <span className="dsh-invest-ticket-amend-hint">{t('executor.ticket.amend.noChanges')}</span>
+              )}
+            </div>
           )}
           <div className="dsh-invest-ticket-footer">
             <div className="dsh-invest-ticket-summary" data-ticket-summary>
@@ -766,10 +829,14 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               <p className="dsh-invest-ticket-error" data-ticket-error role="status">{issueText(t, bannerIssue)}</p>
             )}
             <button className="dsh-invest-ticket-submit" data-ticket-submit type="submit" disabled={submitDisabled}>
-              {kind === 'perp'
-                ? (draft.side === 'buy' ? t('executor.ticket.submit.perpBuy') : t('executor.ticket.submit.perpSell'))
-                : sideWord(t, kind, draft.side)}
-              {draft.instrument === '' ? '' : ` ${displayInstrument(draft.instrument)}`}
+              {amend === undefined ? (
+                <>
+                  {kind === 'perp'
+                    ? (draft.side === 'buy' ? t('executor.ticket.submit.perpBuy') : t('executor.ticket.submit.perpSell'))
+                    : sideWord(t, kind, draft.side)}
+                  {draft.instrument === '' ? '' : ` ${displayInstrument(draft.instrument)}`}
+                </>
+              ) : t('executor.ticket.amend.save')}
             </button>
           </div>
         </form>

@@ -440,6 +440,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       leverage?: number; filledQty?: number;
       source?: 'session' | 'external' | 'reconciled';
       kind?: 'liquidation';
+      previousQty?: number; previousPrice?: number;
     } = {},
   ): Promise<void> | undefined {
     const shape = orderShapes.get(clientOrderId) ?? {};
@@ -470,6 +471,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ...(extra.reduceOnly === undefined ? {} : { reduceOnly: extra.reduceOnly }),
         ...(extra.leverage === undefined ? {} : { leverage: extra.leverage }),
         ...(extra.filledQty === undefined ? {} : { filledQty: extra.filledQty }),
+        ...(extra.previousQty === undefined ? {} : { previousQty: extra.previousQty }),
+        ...(extra.previousPrice === undefined ? {} : { previousPrice: extra.previousPrice }),
       },
     });
   }
@@ -1068,6 +1071,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         price: price ?? rowPrice,
         ...(view.filledQty > 0 ? { filledQty: view.filledQty } : {}),
         ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
+        /* 改单前的基线：成功后才写，界面据此显示「改单 / 原价 → 新价」。 */
+        ...(rowQty > 0 ? { previousQty: rowQty } : {}),
+        ...(rowPrice > 0 ? { previousPrice: rowPrice } : {}),
       });
       await writeState();
       await writeSnapshot();

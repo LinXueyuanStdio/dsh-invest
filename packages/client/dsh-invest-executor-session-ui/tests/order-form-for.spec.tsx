@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { OrderForm } from 'dsh-invest-executor-api';
+import { createProviderExecutorUi, registerExecutorUi } from 'dsh-invest-executor-ui';
 import { buildDockViews } from '../src/views.tsx';
 import { createSessionUiState } from '../src/state.ts';
 import { flush, HM, mount, sessionView } from './helpers.ts';
@@ -76,4 +77,57 @@ it('草稿变化 300 毫秒后触发预览，费用摘要读预览结果', async
   expect(preview).toHaveBeenCalled();
   expect(view.text()).toContain('executor.ticket.commission');
   view.unmount();
+});
+
+it('改单种子让票据进入改单态：锁住原订单身份，主按钮变成保存改单', async () => {
+  const view = { ...sessionView(), approvals: [] };
+  const ui = { ...createSessionUiState({ executorIds: [HM], accountIds: ['a1'] }), collapsed: false };
+  const dom = buildDockViews({
+    t: (key: string) => key,
+    view,
+    ui,
+    onSubmitTicket: () => {},
+    onCancelAmend: () => {},
+    loadOrderForm: async () => FORM,
+    ticketSeed: {
+      executorId: HM, instrument: 'BTCUSDT', side: 'buy', type: 'limit',
+      qty: '100', price: '10', amendClientOrderId: 'c1', nonce: 1,
+    },
+  });
+  const mounted = mount(<>{dom.order}</>);
+  await flush(() => {});
+  expect(mounted.query('[data-ticket-amend="true"]')).not.toBeNull();
+  expect(mounted.query('[data-ticket-amend-cancel]')).not.toBeNull();
+  expect(mounted.query('[data-ticket-type-option]')).toBeNull();
+  expect(mounted.text()).toContain('executor.ticket.amend.save');
+  mounted.unmount();
+});
+
+
+it('provider 票据也要进入改单态', async () => {
+  const providerUi = createProviderExecutorUi({ provider: 'binance', mark: 'B', accent: '#f0b90b', name: 'Binance' });
+  const dispose = registerExecutorUi({ pluginId: 'binance', Ticket: providerUi.Ticket, PositionCard: providerUi.PositionCard, OrderCard: providerUi.OrderCard });
+  try {
+    const view = { ...sessionView(), approvals: [] };
+    const ui = { ...createSessionUiState({ executorIds: [HM], accountIds: ['a1'] }), collapsed: false };
+    const dom = buildDockViews({
+      t: (key: string) => key,
+      view,
+      ui,
+      onSubmitTicket: () => {},
+      loadOrderForm: async () => FORM,
+      onCancelAmend: () => {},
+      ticketSeed: {
+        executorId: HM, instrument: 'BTCUSDT', side: 'buy', type: 'limit',
+        qty: '100', price: '10', amendClientOrderId: 'c1', nonce: 1,
+      },
+    });
+    const mounted = mount(<>{dom.order}</>);
+    await flush(() => {});
+    expect(mounted.query('[data-ticket-amend="true"]')).not.toBeNull();
+    expect(mounted.query('[data-ticket-amend-cancel]')).not.toBeNull();
+    mounted.unmount();
+  } finally {
+    dispose();
+  }
 });

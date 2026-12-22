@@ -517,6 +517,50 @@ export const TICKET_CSS = `
   .dsh-invest-ticket-ob-mid-price,
   .dsh-invest-ticket-ob-mid-spread { animation: none; }
 }
+.dsh-invest-ticket-amend-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--tk-blue) 35%, var(--tk-line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tk-blue) 8%, var(--tk-bg-2));
+}
+.dsh-invest-ticket-amend-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; min-width: 0; }
+.dsh-invest-ticket-amend-kicker { color: var(--tk-blue); font-size: 10px; font-weight: 700; letter-spacing: .03em; }
+.dsh-invest-ticket-amend-title strong { font-size: 13px; font-weight: 600; }
+.dsh-invest-ticket-amend-lock { color: var(--tk-muted); font-size: 10px; }
+.dsh-invest-ticket-amend-id { color: var(--tk-dim); font-family: var(--tk-mono); font-size: 9px; }
+.dsh-invest-ticket-amend-cancel {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: 1px solid var(--tk-line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--tk-muted);
+  font-size: 10px;
+}
+.dsh-invest-ticket-amend-cancel:hover { border-color: var(--tk-line-2); color: var(--tk-text); }
+.dsh-invest-ticket-amend-was { color: var(--tk-dim); font-size: 9.5px; font-weight: 400; }
+.dsh-invest-ticket-amend-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  padding: 5px 8px;
+  border-left: 2px solid color-mix(in srgb, var(--tk-blue) 55%, var(--tk-line));
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--tk-blue) 6%, transparent);
+  color: var(--tk-text);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-ticket-amend-summary-title { color: var(--tk-dim); font-size: 9px; letter-spacing: .03em; }
+.dsh-invest-ticket-amend-hint { color: var(--tk-dim); font-size: 10px; }
+.dsh-invest-ticket[data-ticket-amend="true"] .dsh-invest-ticket-submit { background: var(--tk-blue); color: #fff; }
+
 `;
 
 const injected = new WeakSet<Document>();

@@ -132,6 +132,27 @@ const ORDER_CARD_CSS = `
   line-height: 1.55;
   white-space: nowrap;
 }
+.dsh-invest-executor-order-amend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  color: var(--dsw-alias-label-secondary, #556070);
+  font-size: 10px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-executor-order-amend-tag {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 12%, transparent);
+  color: var(--dsw-alias-state-business-primary, #4d6bfe);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.55;
+  white-space: nowrap;
+}
 .dsh-invest-executor-order-quote {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) auto;

@@ -113,6 +113,9 @@ export interface Order {
   readonly leverage?: number;
   readonly filledQty?: number;
   readonly source?: OrderSource;
+  /** 最近一次改单前这张单的数量 / 价格；改单成功时写入，之后的同步不清掉。 */
+  readonly previousQty?: number;
+  readonly previousPrice?: number;
   readonly asOfSeq: number;
 }
 
