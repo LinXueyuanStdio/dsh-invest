@@ -455,6 +455,7 @@ function exchangeDescriptorOf(value: unknown): ExchangeDescriptor | undefined {
       ...(item['required'] === true ? { required: true } : {}),
       ...(typeof item['placeholder'] === 'string' ? { placeholder: item['placeholder'] } : {}),
       ...(typeof item['env'] === 'string' ? { env: item['env'] } : {}),
+      ...(item['multiline'] === true ? { multiline: true } : {}),
     }];
   });
   const capabilities = entry['capabilities'].flatMap((capability) => {

@@ -419,24 +419,42 @@ export function ExchangeConnections({ t, api, onCardsChanged, suggestGlobalKey, 
                 onChange={(event) => { setLabel(event.currentTarget.value); }}
               />
             </label>
-            {fields.map((field) => (
-              <label className="dsh-invest-dialog-field" key={field.key}>
-                <span>{field.label}{field.required === true ? ' *' : ''}</span>
-                <input
-                  data-testid={field.key === 'apiKey' ? 'exchange-api-key' : field.key === 'apiSecret' ? 'exchange-api-secret' : `exchange-credential-${field.key}`}
-                  className="dsh-invest-dialog-input"
-                  type={field.secret === true ? 'password' : 'text'}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={field.placeholder ?? (field.env === undefined ? '' : t('prefs.exchange.envDefault', { env: field.env }))}
-                  value={credentials[field.key] ?? ''}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setCredentials((current) => ({ ...current, [field.key]: value }));
-                  }}
-                />
-              </label>
-            ))}
+            {fields.map((field) => {
+              const testId = field.key === 'apiKey' ? 'exchange-api-key' : field.key === 'apiSecret' ? 'exchange-api-secret' : `exchange-credential-${field.key}`;
+              const placeholder = field.placeholder ?? (field.env === undefined ? '' : t('prefs.exchange.envDefault', { env: field.env }));
+              const onChange = (event: { currentTarget: { value: string } }): void => {
+                const value = event.currentTarget.value;
+                setCredentials((current) => ({ ...current, [field.key]: value }));
+              };
+              return (
+                <label className="dsh-invest-dialog-field" key={field.key}>
+                  <span>{field.label}{field.required === true ? ' *' : ''}</span>
+                  {field.multiline === true ? (
+                    <textarea
+                      data-testid={testId}
+                      className="dsh-invest-dialog-input dsh-invest-exchange-multiline"
+                      rows={6}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={placeholder}
+                      value={credentials[field.key] ?? ''}
+                      onChange={onChange}
+                    />
+                  ) : (
+                    <input
+                      data-testid={testId}
+                      className="dsh-invest-dialog-input"
+                      type={field.secret === true ? 'password' : 'text'}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={placeholder}
+                      value={credentials[field.key] ?? ''}
+                      onChange={onChange}
+                    />
+                  )}
+                </label>
+              );
+            })}
             <label className="dsh-invest-dialog-field">
               <span>{t('prefs.exchange.proxy')}</span>
               <select

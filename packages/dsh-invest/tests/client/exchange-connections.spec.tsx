@@ -205,4 +205,49 @@ describe('ExchangeConnections 出口 IP', () => {
     expect(mounted.text()).not.toContain('connection credentials are missing');
   });
 
+  it('multiline 凭据渲染成 textarea，并把 PEM 的换行原样送出去', async () => {
+    const pem = '-----BEGIN PRIVATE KEY-----\nAAAA\nBBBB\n-----END PRIVATE KEY-----';
+    const exchanges = [{
+      ...EXCHANGES[0],
+      id: 'pem-acme',
+      label: 'PEM Acme',
+      credentialFields: [{ key: 'privateKey', label: 'Private Key (PEM)', secret: true, required: true, multiline: true }],
+    }] as const;
+    const createExchange = vi.fn(async () => ({
+      connection: {
+        id: 'pem-acme-live-x', exchangeId: 'pem-acme', exchangeLabel: 'PEM Acme', mode: 'live' as const,
+        label: 'PEM live', createdAt: 1, updatedAt: 1, proxy: { mode: 'global' as const, url: '' },
+        capabilities: [], accountIds: [], sourceIds: [],
+      },
+      exchanges,
+      settings: { exchanges: [], exchangeSources: [] },
+    }));
+    const api = {
+      async readState() {
+        return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, executorSessions: [] };
+      },
+      async listExchanges() { return { connections: [], exchanges }; },
+      async egressIp() { return { ip: '203.0.113.9' }; },
+      createExchange,
+    } as unknown as TradingApi;
+    mounted = mount(<ExchangeConnections t={t} api={api} onCardsChanged={() => {}} />);
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+    const field = mounted.query('[data-testid="exchange-credential-privateKey"]');
+    expect(field?.tagName).toBe('TEXTAREA');
+    await flush(() => {
+      const textarea = field as HTMLTextAreaElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(textarea, pem);
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush(() => {
+      mounted!.query('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(createExchange).toHaveBeenCalledWith(expect.objectContaining({
+      credentials: { privateKey: pem },
+    }));
+  });
+
 });

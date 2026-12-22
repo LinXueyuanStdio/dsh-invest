@@ -14716,6 +14716,14 @@ const CSS = `
   gap: 8px 12px;
 }
 
+.dsh-invest-exchange-multiline {
+  min-height: 132px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .dsh-invest-exchange-security {
   display: flex;
   align-items: flex-start;

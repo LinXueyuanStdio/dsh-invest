@@ -50,6 +50,7 @@ function fetchOf(scope: ExecutorScope): (account: TradingAccount) => Promise<Kal
  * @returns 执行切面。
  */
 export function kalshiExecutionFacet(credentialStore?: CredentialStoreFactory): ExecutionFacet {
+  const origin = process.env['DSH_INVEST_KALSHI_ORIGIN'];
   const paper = cashPaperExecution(VENUE_ID, {
     market: MARKET_KEY,
     currency: 'USD',
@@ -65,7 +66,10 @@ export function kalshiExecutionFacet(credentialStore?: CredentialStoreFactory): 
       methods: [...METHODS],
     },
     credential: KALSHI_CREDENTIAL_FIELDS,
-    adapter: createKalshiExchange(credentialStore === undefined ? {} : { credentialStore }),
+    adapter: createKalshiExchange({
+      ...(credentialStore === undefined ? {} : { credentialStore }),
+      ...(origin === undefined || origin === '' ? {} : { origin }),
+    }),
     createIn(mode, market, scope) {
       if (market !== MARKET_KEY) throw new Error(`kalshi: 不认识的市场 ${market}`);
       if (mode === 'paper') {
@@ -81,6 +85,7 @@ export function kalshiExecutionFacet(credentialStore?: CredentialStoreFactory): 
         now: scope.now,
         ...(scope.warn === undefined ? {} : { warn: scope.warn }),
         ...(credentials === undefined ? {} : { credentials }),
+        ...(origin === undefined || origin === '' ? {} : { origin }),
       });
       return {
         ...executor,

@@ -28,6 +28,7 @@ export const KALSHI_CREDENTIAL_FIELDS: readonly ExchangeCredentialField[] = [
     label: 'Kalshi Private Key (PEM)',
     secret: true,
     required: true,
+    multiline: true,
     env: LIVE_CREDENTIAL_ENV.privateKey,
   },
 ];
@@ -46,6 +47,7 @@ export function kalshiCredentialFields(mode: 'live' | 'testnet'): readonly Excha
       label: 'Kalshi Private Key (PEM)',
       secret: true,
       required: true,
+      multiline: true,
       env: env.privateKey,
     },
   ];

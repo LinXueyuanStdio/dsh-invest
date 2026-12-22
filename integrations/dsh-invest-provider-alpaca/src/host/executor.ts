@@ -302,8 +302,11 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
   const noteAlias = (local: string, upstream: string): void => {
     if (local !== '' && upstream !== '') upstreamByLocal.set(local, upstream);
   };
-  const baseUrlOf = (mode: 'live' | 'testnet'): string =>
-    options.baseUrl?.(mode) ?? (mode === 'testnet' ? ALPACA_PAPER_BASE : ALPACA_LIVE_BASE);
+  const baseUrlOf = (mode: 'live' | 'testnet'): string => {
+    if (options.baseUrl !== undefined) return options.baseUrl(mode);
+    if (mode === 'testnet') return process.env['DSH_INVEST_ALPACA_PAPER_BASE'] ?? ALPACA_PAPER_BASE;
+    return process.env['DSH_INVEST_ALPACA_LIVE_BASE'] ?? ALPACA_LIVE_BASE;
+  };
   const streamUrlOf = (mode: 'live' | 'testnet'): string =>
     options.streamUrl?.(mode) ?? (mode === 'testnet' ? ALPACA_PAPER_STREAM : ALPACA_LIVE_STREAM);
 

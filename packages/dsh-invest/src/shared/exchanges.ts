@@ -18,6 +18,13 @@ export interface ExchangeCredentialField {
   readonly placeholder?: string;
   /** 启动环境里的默认值引用名；界面据此提示「未保存也能从环境读到」。 */
   readonly env?: string;
+  /**
+   * 需要多行输入（例如 PEM 私钥）。
+   *
+   * `<input>` 的 value 会把换行直接剥掉，PEM 就再也解析不出来；所以这类字段
+   * 必须渲染成 textarea。不要凭 secret 猜：单行的密钥同样标了 secret。
+   */
+  readonly multiline?: boolean;
 }
 
 /** 一项能力在目录里的静态描述。 */
