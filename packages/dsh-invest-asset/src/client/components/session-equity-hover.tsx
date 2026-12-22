@@ -35,7 +35,7 @@ type SessionHoverCardProps = {
 };
 const SessionHoverCard = HoverCard as unknown as (props: SessionHoverCardProps) => ReactElement;
 
-interface EquityPoint {
+export interface EquityPoint {
   readonly at: number;
   readonly equity: number;
 }
@@ -50,6 +50,7 @@ interface EquityState {
 
 const SPARK_WIDTH = 96;
 const SPARK_HEIGHT = 24;
+const EQUITY_CHART_POINTS = 240;
 
 export interface SessionAccountPerformance {
   readonly pnl?: number;
@@ -106,6 +107,24 @@ function equity24hSeriesOf(points: readonly EquityPoint[]): readonly (number | u
 
 function equity24hOf(points: readonly EquityPoint[]): number | undefined {
   return equity24hSeriesOf(points).at(-1);
+}
+
+
+export interface EquityChartWindow {
+  readonly points: readonly EquityPoint[];
+  readonly right: readonly (number | undefined)[];
+  readonly equity24h: number | undefined;
+}
+
+/** 图表只画最近一段；24 小时基准仍从完整历史取。 */
+export function equityChartWindowOf(points: readonly EquityPoint[]): EquityChartWindow {
+  const full24hSeries = equity24hSeriesOf(points);
+  const chartPoints = points.length > EQUITY_CHART_POINTS ? points.slice(-EQUITY_CHART_POINTS) : points;
+  return {
+    points: chartPoints,
+    right: full24hSeries.slice(points.length - chartPoints.length),
+    equity24h: full24hSeries.at(-1),
+  };
 }
 
 function equity24hStartOf(points: readonly EquityPoint[]): number | undefined {
@@ -266,10 +285,10 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
     if (last.equity === equity) return state.points;
     return [...state.points, { at: Math.max(Date.now(), last.at + 1), equity }];
   }, [props.equity, state.points]);
-  const displayState = useMemo<EquityState>(() => ({ ...state, points }), [points, state]);
-  const values = points.map((point) => point.equity);
-  const equity24hSeries = equity24hSeriesOf(points);
-  const equity24h = equity24hOf(points);
+  const chart = useMemo(() => equityChartWindowOf(points), [points]);
+  const equity24h = chart.equity24h;
+  const displayState = useMemo<EquityState>(() => ({ ...state, points: chart.points }), [chart, state]);
+  const values = chart.points.map((point) => point.equity);
   const startEquity = state.points.find((point) => point.equity > 0)?.equity;
   const historyPnl = startEquity !== undefined && props.equity !== undefined
     ? props.equity - startEquity
@@ -312,7 +331,7 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
           pnl={accountPnl}
           totalReturn={totalReturn}
           equity24h={equity24h}
-          equity24hSeries={equity24hSeries}
+          equity24hSeries={chart.right}
           currency={props.currency}
           sessionLabel={props.sessionLabel}
           t={props.t}

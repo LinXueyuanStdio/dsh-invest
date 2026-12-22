@@ -11,6 +11,7 @@ import type { InvestPortfoliosApi, InvestQuotesApi, InvestQuotesHandlers } from 
 import type { WatchlistQuote } from 'dsh-invest/client/service';
 import { createLocaleSource, fallbackTranslate } from '../../src/client/i18n.ts';
 import { PositionHoverContent, SessionTradingSection } from '../../src/client/components/session-trading-section.tsx';
+import { equityChartWindowOf } from '../../src/client/components/session-equity-hover.tsx';
 import type { SessionsSelectorLike } from 'dsh-invest/client/service';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -533,6 +534,21 @@ describe('SessionTradingSection', () => {
     expect(summary?.textContent).toContain('+20.00%');
     expect(summary?.textContent).toContain('+200.00 USDT');
     mounted.unmount();
+  });
+
+  test('权益曲线只画最近 240 点，24 小时基准仍取完整历史', () => {
+    const step = 5 * 60_000;
+    const end = 2_000_000_000_000;
+    const points = Array.from({ length: 300 }, (_, index) => ({
+      at: end - (299 - index) * step,
+      equity: index < 60 ? 999 : 10 + (index - 60) / 10,
+    }));
+    const chart = equityChartWindowOf(points);
+    expect(chart.points).toHaveLength(240);
+    expect(chart.points[0]?.equity).toBe(10);
+    expect(chart.right).toHaveLength(240);
+    expect(chart.equity24h).toBeLessThan(-90);
+    expect(chart.points.every((point) => point.equity < 40)).toBe(true);
   });
 
   test('行情报价缺席时，持仓收益率与迷你走势取会话快照', async () => {
