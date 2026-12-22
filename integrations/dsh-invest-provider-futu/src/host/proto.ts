@@ -17,9 +17,9 @@ export interface Field {
   readonly raw?: Uint8Array;
 }
 
-function varintOf(value: number): number[] {
+function varintOf(value: number | bigint): number[] {
   // int32 负数按 64 位二补数编码（-1 是 10 个 0xFF），与 protobuf 的 int32 线格式一致。
-  let left = BigInt.asUintN(64, BigInt(Math.floor(value)));
+  let left = BigInt.asUintN(64, typeof value === 'bigint' ? value : BigInt(Math.floor(value)));
   const out: number[] = [];
   do {
     const byte = Number(left & 0x7fn);
@@ -37,7 +37,7 @@ export class Writer {
     return this;
   }
 
-  int(field: number, value: number): this {
+  int(field: number, value: number | bigint): this {
     this.tag(field, WIRE_VARINT);
     this.parts.push(...varintOf(value));
     return this;
@@ -79,6 +79,18 @@ function readVarint(bytes: Uint8Array, at: number): { value: number; next: numbe
   }
 }
 
+/** uint64 字段可能超过 JS 安全整数；按原始字节或已读数值还原成 bigint。 */
+function bigVarintOf(bytes: Uint8Array): bigint {
+  let value = 0n;
+  let shift = 0n;
+  for (const byte of bytes) {
+    value |= BigInt(byte & 0x7f) << shift;
+    if ((byte & 0x80) === 0) return value;
+    shift += 7n;
+  }
+  throw new Error('protobuf 截断（varint）');
+}
+
 /** 把一段消息拆成字段列表（重复字段就是多条）。 */
 export function fieldsOf(bytes: Uint8Array): Field[] {
   const out: Field[] = [];
@@ -111,6 +123,15 @@ export function fieldsOf(bytes: Uint8Array): Field[] {
 export function numberField(fields: readonly Field[], field: number): number | undefined {
   const one = fields.find((entry) => entry.field === field && entry.wire === WIRE_VARINT);
   return typeof one?.value === 'number' ? one.value : undefined;
+}
+
+/** uint64 字段：保留完整精度（orderID / accID / connID 都会超过 2^53）。 */
+export function uint64Field(fields: readonly Field[], field: number): bigint | undefined {
+  const one = fields.find((entry) => entry.field === field && entry.wire === WIRE_VARINT);
+  if (one === undefined) return undefined;
+  if (one.raw !== undefined) return bigVarintOf(one.raw);
+  if (typeof one.value === 'number') return BigInt(one.value);
+  return undefined;
 }
 
 export function doubleField(fields: readonly Field[], field: number): number | undefined {

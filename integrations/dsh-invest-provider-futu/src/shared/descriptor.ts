@@ -30,3 +30,45 @@ export const CMD_HISTORY_KL = 3103;
 export const CMD_STATIC_INFO = 3202;
 /** 请求头 20 字节、响应头 44 字节（见 docs/protocol.md）。 */
 export const RESPONSE_HEADER_BYTES = 44;
+
+/** 交易协议号（`main.js:148-162`，`futu-api@10.12.7208`）。 */
+export const CMD_GET_ACC_LIST = 2001;
+export const CMD_SUB_ACC_PUSH = 2008;
+export const CMD_GET_FUNDS = 2101;
+export const CMD_GET_POSITION_LIST = 2102;
+export const CMD_GET_ORDER_LIST = 2201;
+export const CMD_PLACE_ORDER = 2202;
+export const CMD_MODIFY_ORDER = 2205;
+export const CMD_UPDATE_ORDER = 2208;
+export const CMD_GET_ORDER_FILL_LIST = 2211;
+export const CMD_UPDATE_ORDER_FILL = 2218;
+export const CMD_GET_HISTORY_ORDER_LIST = 2221;
+export const CMD_GET_HISTORY_ORDER_FILL_LIST = 2222;
+
+/**
+ * Futu 没有 API Key；凭据是「本机 OpenD 已登录并解锁」。这里只放**可选**的连接
+ * 地址与账户选择（都不是秘密），不存交易密码，也绝不自动调用 `Trd_UnlockTrade`。
+ */
+export const FUTU_CREDENTIAL_FIELDS = [
+  {
+    key: 'opendUrl',
+    label: 'OpenD WebSocket URL',
+    required: false,
+    env: 'FUTU_OPEND_URL',
+    placeholder: DEFAULT_WS_URL,
+  },
+  {
+    key: 'accId',
+    label: 'Futu account ID (optional)',
+    required: false,
+    env: 'FUTU_ACC_ID',
+    placeholder: 'auto-select from Trd_GetAccList',
+  },
+  {
+    key: 'trdMarket',
+    label: 'Futu trading market (optional: HK/US/CN)',
+    required: false,
+    env: 'FUTU_TRD_MARKET',
+    placeholder: 'derive from ticker / account',
+  },
+] as const;

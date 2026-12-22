@@ -1,10 +1,11 @@
 /** Futu 的四个 venue：港股、美股、沪股、深股。 */
 
 import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
-import type { VenueManifest } from 'dsh-invest';
+import type { ExecutionFacet, SocketLike, VenueClock, VenueManifest } from 'dsh-invest';
 import { futuStream } from '../host/stream.ts';
 import { futuHistoryFacet } from '../host/venue.ts';
 import { futuCatalogFacet } from '../host/catalog.ts';
+import { futuAllCatalogFacet, futuAllHistoryFacet, futuAllStreamFacet } from '../host/trading-venue.ts';
 import { futuAccepts, futuSymbolOf, type FutuMarket } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
@@ -59,8 +60,33 @@ const VENUES: readonly FutuVenueDecl[] = [
   },
 ];
 
-export function futuManifests(): VenueManifest[] {
-  return VENUES.map((venue) => ({
+export interface FutuManifestOptions {
+  /**
+   * 原生交易切面（paper / testnet / live）。只挂在第一个行情 venue（futu.hk）上：
+   * 一个 adapter id 只能注册一次、执行器 id 也不能在四个 manifest 上重复投影。
+   * 原生执行器自身的 `venue` 是聚合的 `futu`（见 {@link futuTradingVenue}）。
+   */
+  readonly execution?: ExecutionFacet;
+  readonly openWebSocket?: (url: string) => Promise<SocketLike>;
+  readonly url?: string;
+  readonly now?: () => number;
+}
+
+export function futuPaperExecution(venueId: string, suffix: FutuMarket): ExecutionFacet {
+  return cashPaperExecution(venueId, {
+    market: 'stock',
+    currency: suffix === 'HK' ? 'HKD' : suffix === 'US' ? 'USD' : 'CNY',
+    tickerOf(raw) {
+      const symbol = futuSymbolOf(raw);
+      if (symbol?.market !== suffix) return undefined;
+      if ((symbol.market === 'SH' || symbol.market === 'SZ') && ashareExchangeOf(symbol.code) !== symbol.market) return undefined;
+      return `${symbol.code}.${symbol.market}`;
+    },
+  });
+}
+
+export function futuManifests(options: FutuManifestOptions = {}): VenueManifest[] {
+  return VENUES.map((venue, index) => ({
     id: venue.id,
     display: venue.label,
     description: SOURCE_DESCRIPTION,
@@ -75,25 +101,55 @@ export function futuManifests(): VenueManifest[] {
     facets: {
       stream: futuStream(venue.suffix, venue.clock.timezone),
       catalog: futuCatalogFacet(venue.suffix),
-      execution: cashPaperExecution(venue.id, {
-        market: 'stock',
-        currency: venue.suffix === 'HK' ? 'HKD' : venue.suffix === 'US' ? 'USD' : 'CNY',
-        tickerOf(raw) {
-          const symbol = futuSymbolOf(raw);
-          if (symbol?.market !== venue.suffix) return undefined;
-          if ((symbol.market === 'SH' || symbol.market === 'SZ') && ashareExchangeOf(symbol.code) !== symbol.market) return undefined;
-          return `${symbol.code}.${symbol.market}`;
-        },
-      }),
+      execution: index === 0 && options.execution !== undefined ? options.execution : futuPaperExecution(venue.id, venue.suffix),
       history: futuHistoryFacet({
         planes: {
           stock: venue.suffix === 'HK' ? 'stock:hk'
             : venue.suffix === 'US' ? 'stock:us'
               : 'stock:cn',
         },
+        ...(options.openWebSocket === undefined ? {} : { openWebSocket: options.openWebSocket }),
+        ...(options.url === undefined ? {} : { url: options.url }),
+        ...(options.now === undefined ? {} : { now: options.now }),
       }),
     },
   }));
+}
+
+/**
+ * 原生交易账户的聚合行情 venue（`futu`）：四家目录 / K 线 / 推送按 ticker 后缀
+ * 委派。执行器的 `venue` 指向它，图表票据的 `venue` 匹配才能命中。
+ */
+export function futuTradingVenue(options: Omit<FutuManifestOptions, 'execution'> = {}): VenueManifest {
+  const clocks: Record<string, VenueClock> = {};
+  for (const venue of VENUES) {
+    clocks[`.${venue.suffix}`] = {
+      timezone: venue.clock.timezone,
+      sessions: [...venue.clock.sessions],
+      ...(venue.clock.holidays === undefined ? {} : { holidays: [...venue.clock.holidays] }),
+    };
+  }
+  return {
+    id: SOURCE_ID,
+    display: { zh: 'Futu 交易', en: 'Futu trading' },
+    description: {
+      zh: 'Futu OpenD 原生交易账户的行情与标的面（港股 / 美股 / A 股）',
+      en: 'Market and symbol surface for native Futu OpenD trading accounts (HK/US/CN)',
+    },
+    assetClass: 'equity',
+    marketType: 'stock',
+    markets: [{
+      family: 'stock',
+      display: { zh: '港美股 / A 股', en: 'HK/US/CN stocks' },
+      symbols: { matches: (ticker: string) => futuAccepts(ticker) },
+      clocks,
+    }],
+    facets: {
+      catalog: futuAllCatalogFacet(),
+      history: futuAllHistoryFacet(options),
+      stream: futuAllStreamFacet(),
+    },
+  };
 }
 
 export { SOURCE_ID, SOURCE_LABEL };

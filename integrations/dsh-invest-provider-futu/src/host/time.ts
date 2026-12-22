@@ -38,3 +38,12 @@ export function dateOf(ms: number, timeZone: string): string {
   const read = (type: Intl.DateTimeFormatPartTypes): string => parts.find((one) => one.type === type)?.value ?? '00';
   return `${read('year')}-${read('month')}-${read('day')}`;
 }
+
+
+/** epoch 毫秒 → 市场本地 `YYYY-MM-DD HH:mm:ss`（历史订单过滤条件要的格式）。 */
+export function localTimeOf(ms: number, timeZone: string): string {
+  const parts = formatterOf(timeZone).formatToParts(new Date(ms));
+  const read = (type: Intl.DateTimeFormatPartTypes): string => parts.find((one) => one.type === type)?.value ?? '00';
+  const hour = read('hour') === '24' ? '00' : read('hour');
+  return `${read('year')}-${read('month')}-${read('day')} ${hour}:${read('minute')}:${read('second')}`;
+}
