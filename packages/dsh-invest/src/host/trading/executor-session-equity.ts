@@ -159,6 +159,7 @@ interface FillFact {
   readonly qty: number;
   readonly price: number;
   readonly fee: number;
+  readonly source: string;
 }
 
 interface SnapshotPosition {
@@ -262,7 +263,10 @@ function parseLog(events: readonly ExecutorEvent[]): ParsedLog {
       if (accountId === undefined || instrument === undefined || side === undefined) continue;
       if (qty === undefined || qty <= 0 || price === undefined || price <= 0) continue;
       const fee = finite(data['fee']) ?? 0;
-      fills.push({ at: event.at, seq: event.seq, accountId, instrument, side, qty, price, fee });
+      fills.push({
+        at: event.at, seq: event.seq, accountId, instrument, side, qty, price, fee,
+        source: text(data['source']) ?? '',
+      });
       continue;
     }
     if (event.type === 'book/snapshot' || event.type === 'reconcile/snapshot') {
@@ -464,6 +468,11 @@ export async function buildEquityHistory(input: EquityHistoryInput): Promise<rea
     for (const position of snapshot.positions) remember(snapshot.accountId, position.instrument);
   }
 
+  /*
+   * 对账采纳的外部成交把 venue 的仓位记进本地账本；同一轮的快照已经带这份仓位，
+   * 再回放一次会把它算双（权益曲线出现一个瞬间尖峰），它的成交价也不能当标记价。
+   */
+  const replayFills = fills.filter((fill) => fill.source === 'session');
   const marksByAccount = new Map<string, Map<string, MarkSeries>>();
   const allTimes = new Set<number>();
   for (const account of input.accounts) {
@@ -476,7 +485,7 @@ export async function buildEquityHistory(input: EquityHistoryInput): Promise<rea
         const position = snapshot.positions.find((row) => instrumentKeyOf(row.instrument) === key);
         if (position?.mark !== undefined) marks.push({ at: snapshot.at, price: position.mark });
       }
-      for (const fill of fills) {
+      for (const fill of replayFills) {
         if (fill.accountId === account.accountId && instrumentKeyOf(fill.instrument) === key) {
           marks.push({ at: fill.at, price: fill.price });
         }
@@ -495,7 +504,7 @@ export async function buildEquityHistory(input: EquityHistoryInput): Promise<rea
   }
   const start = startCandidates.length === 0 ? undefined : Math.min(...startCandidates);
   for (const snapshot of snapshots) allTimes.add(snapshot.at);
-  for (const fill of fills) allTimes.add(fill.at);
+  for (const fill of replayFills) allTimes.add(fill.at);
   if (start !== undefined) allTimes.add(start);
   allTimes.add(input.now);
 
@@ -509,7 +518,7 @@ export async function buildEquityHistory(input: EquityHistoryInput): Promise<rea
   for (const account of input.accounts) {
     points.push(...accountPoints({
       account,
-      fills,
+      fills: replayFills,
       snapshots,
       times,
       marks: marksByAccount.get(account.accountId) ?? new Map(),

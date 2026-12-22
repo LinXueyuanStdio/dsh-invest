@@ -52,7 +52,31 @@ describe('持仓标记轨迹', () => {
   });
 });
 
+function externalFill(seq: number, at: number, accountId: string, instrument: string, side: 'buy' | 'sell', qty: number, price: number): ExecutorEvent {
+  return ev(seq, at, 'fill/fill', {
+    fillId: `ext_${seq}`, orderId: `ext_${seq}`, clientOrderId: `ext_${seq}`,
+    executorId: 'e1', accountId, mode: 'live',
+    instrument: instrumentOf(instrument), side, qty, price, fee: 0, source: 'external',
+  });
+}
+
 describe('权益历史', () => {
+  it('对账采纳的外部成交不回放，权益跟随交易所快照', async () => {
+    const events = [
+      snapshot(1, 2_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
+      externalFill(2, 3_000, PERP, 'BTC/USDT:USDT', 'buy', 1, 120),
+      snapshot(3, 4_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
+    ];
+    const points = await buildEquityHistory({
+      events,
+      accounts: [PERP_ACCOUNT],
+      marksOf: async () => [{ at: 2_000, price: 110 }, { at: 4_000, price: 110 }],
+      now: 5_000,
+    });
+    expect(points.every((point) => Math.abs(point.equity - 110) < 1e-9)).toBe(true);
+    expect(points.some((point) => point.at === 3_000)).toBe(false);
+  });
+
   it('永续：快照为锚，成交后按浮盈累加，平仓实现计入权益', async () => {
     const events = [
       snapshot(1, 2_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
