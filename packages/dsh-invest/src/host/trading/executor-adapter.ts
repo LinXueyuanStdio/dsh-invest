@@ -318,7 +318,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           reduceOnly: { type: 'boolean' },
           timeInForce: { type: 'string', enum: ['GTC', 'IOC', 'FOK'] },
           postOnly: { type: 'boolean' },
-          extendedHours: { type: 'boolean', description: '允许盘前/盘后成交（仅支持的 provider）。' },
+          session: { type: 'string', description: '交易时段；取值由 OrderForm 的 session 字段声明。' },
           leverage: { type: 'number' },
           clientOrderId: { type: 'string' },
           basis: { type: 'string' },
@@ -682,8 +682,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (timeInForce !== undefined && !limitLike) return badArgs('timeInForce is only valid on limit orders', call.actionId);
     if (args['postOnly'] !== undefined && typeof args['postOnly'] !== 'boolean') return badArgs('postOnly must be boolean', call.actionId);
     if (args['postOnly'] === true && !limitLike) return badArgs('postOnly is only valid on limit orders', call.actionId);
-    if (args['extendedHours'] !== undefined && typeof args['extendedHours'] !== 'boolean') {
-      return badArgs('extendedHours must be boolean', call.actionId);
+    if (args['session'] !== undefined && (typeof args['session'] !== 'string' || args['session'] === '')) {
+      return badArgs('session must be a non-empty string', call.actionId);
     }
     const trailingRaw = args['trailingStop'];
     const trailing = typeof trailingRaw === 'object' && trailingRaw !== null ? trailingRaw as Record<string, unknown> : undefined;
@@ -717,7 +717,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ...(type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market' ? { stopKind } : {}),
       ...(timeInForce === undefined ? {} : { timeInForce }),
       ...(args['postOnly'] === true ? { postOnly: true } : {}),
-      ...(args['extendedHours'] === true ? { extendedHours: true } : {}),
+      ...(typeof args['session'] === 'string' && args['session'] !== '' ? { session: args['session'] } : {}),
       ...(type === 'trailing-stop' ? { trailingStop: { percent: trailingPercent as number, ...(positive(trailing?.['activationPrice']) === undefined ? {} : { activationPrice: positive(trailing?.['activationPrice']) as number }) } } : {}),
     };
     const intent: OrderIntent = limitLike
@@ -1436,7 +1436,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       basis: 'order-preview',
       ...(request.leverage === undefined ? {} : { leverage: request.leverage }),
       ...(request.reduceOnly === true ? { reduceOnly: true } : {}),
-      ...(request.extendedHours === true ? { extendedHours: true } : {}),
+      ...(request.session === undefined ? {} : { session: request.session }),
       ...(request.type === 'take-profit-limit' || request.type === 'take-profit-market' ? { stopKind: 'take-profit' as const } : {}),
     };
     const intent: OrderIntent = limitLike

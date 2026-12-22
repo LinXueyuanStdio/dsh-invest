@@ -228,7 +228,10 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
   if (!Number.isFinite(price) || price <= 0) throw executionError('rejected', 'alpaca-order-price-invalid');
   if (intent.postOnly === true) throw executionError('not-covered', 'alpaca-post-only-unsupported');
   if (intent.reduceOnly === true) throw executionError('not-covered', 'alpaca-reduce-only-unsupported');
-  if (intent.extendedHours === true) {
+  if (intent.session !== undefined && intent.session !== 'regular' && intent.session !== 'extended') {
+    throw executionError('rejected', `alpaca-session-unsupported: ${intent.session}`);
+  }
+  if (intent.session === 'extended') {
     if (intent.type !== 'limit' || intent.stopPrice !== undefined || intent.trailingStop !== undefined) {
       throw executionError('not-covered', 'alpaca-extended-hours-limit-only');
     }
@@ -265,7 +268,7 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
   };
   if (limit) body['limit_price'] = decimalText(intent.limitPrice);
   if (stopPrice !== undefined) body['stop_price'] = decimalText(stopPrice);
-  if (intent.extendedHours === true) body['extended_hours'] = true;
+  if (intent.session === 'extended') body['extended_hours'] = true;
   return body;
 }
 
@@ -497,7 +500,14 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       return {
         currency: 'USD',
         entries: [
-          { type: 'limit', fields: ['price', 'extendedHours'] },
+          {
+            type: 'limit',
+            fields: ['price', 'session'],
+            sessions: [
+              { value: 'regular', label: { zh: '常规时段', en: 'Regular hours' } },
+              { value: 'extended', label: { zh: '盘前盘后', en: 'Extended hours' } },
+            ],
+          },
           { type: 'market', reference: 'last', fields: [] },
           { type: 'stop-limit', fields: ['price', 'triggerPrice'] },
           { type: 'stop-market', fields: ['triggerPrice'] },
@@ -527,7 +537,10 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       if (!Number.isFinite(price) || price <= 0) issues.push('price must be positive');
       if (intent.postOnly === true) issues.push('post-only is not supported by Alpaca');
       if (intent.reduceOnly === true) issues.push('reduce-only is not supported by Alpaca');
-      if (intent.extendedHours === true) {
+      if (intent.session !== undefined && intent.session !== 'regular' && intent.session !== 'extended') {
+        issues.push(`unsupported trading session: ${intent.session}`);
+      }
+      if (intent.session === 'extended') {
         if (!limit) issues.push('extended hours is only supported on limit orders');
         else if (intent.stopPrice !== undefined || intent.trailingStop !== undefined) issues.push('extended hours is only supported on plain limit orders');
         else if (intent.timeInForce === 'IOC' || intent.timeInForce === 'FOK') issues.push('extended hours does not support IOC/FOK');

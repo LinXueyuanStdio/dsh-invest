@@ -215,22 +215,22 @@ test('queues a submit without placing and executes only on pumpOne', async () =>
   expect(executor.inbox()).toEqual([]);
 });
 
-test('order.place 把 extendedHours 原样交给执行器，非布尔值按坏参数拒绝', async () => {
+test('order.place 把 session 原样交给执行器，非字符串按坏参数拒绝', async () => {
   const place = vi.fn(async () => ({ orderId: 'o-1' }));
   const executor = adapt(legacy({ place }));
   await executor.submit(call('order.place', {
     instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1', price: '10',
-    extendedHours: true,
+    session: 'extended',
   }));
   await executor.pumpOne();
-  expect(place).toHaveBeenCalledWith(expect.objectContaining({ extendedHours: true }), expect.anything());
+  expect(place).toHaveBeenCalledWith(expect.objectContaining({ session: 'extended' }), expect.anything());
 
   const rejected = adapt(legacy({ place }));
   const receipt = await rejected.submit({
     actionId: 'act-2', name: 'order.place', actor: 'human', admission: 'next-step', target: TARGET,
     args: {
       instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1', price: '10',
-      extendedHours: 'yes',
+      session: 7,
     },
   });
   expect(receipt).toMatchObject({ status: 'queued' });
@@ -705,15 +705,15 @@ test('预览把执行器的 OrderPreview 折成 ok，并去掉重复问题', asy
     .resolves.toBeNull();
 });
 
-test('预览请求把 extendedHours 带进 OrderIntent，缺省不带', async () => {
+test('预览请求把 session 带进 OrderIntent，缺省不带', async () => {
   const seen: object[] = [];
   const executor = adapt(legacy({
     previewOrder: async (value) => { seen.push(value); return { qty: 100, price: 10, notional: 1_000 }; },
   }));
-  await executor.previewOrder!({ accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10', extendedHours: true });
-  expect(seen[0]).toMatchObject({ extendedHours: true });
+  await executor.previewOrder!({ accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10', session: 'extended' });
+  expect(seen[0]).toMatchObject({ session: 'extended' });
   await executor.previewOrder!({ accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10' });
-  expect(seen[1]).not.toHaveProperty('extendedHours');
+  expect(seen[1]).not.toHaveProperty('session');
 });
 
 test('order.modify 从挂单表取当前单，写回新价量并保留交易所单号', async () => {

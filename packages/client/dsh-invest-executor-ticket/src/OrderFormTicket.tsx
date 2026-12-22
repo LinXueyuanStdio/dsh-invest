@@ -83,6 +83,7 @@ const ERROR_KEY: Readonly<Record<OrderFormErrorCode, string>> = {
   'bad-trigger': 'executor.ticket.error.badTrigger',
   'bad-trailing': 'executor.ticket.error.badTrailing',
   'unsupported-tif': 'executor.ticket.error.unsupportedTif',
+  'unsupported-session': 'executor.ticket.error.unsupportedSession',
   'bad-leverage': 'executor.ticket.error.badLeverage',
 };
 
@@ -402,9 +403,12 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   function chooseType(type: string): void {
     const next = orderFormEntryOf(form, type);
     const allowed = next?.timeInForces ?? ['GTC'];
+    const sessions = next?.sessions ?? [];
     update({
       type,
       ...(fields.has('timeInForce') && !allowed.includes(draft.timeInForce) ? { timeInForce: allowed[0]! } : {}),
+      ...(fields.has('session') && sessions.length > 0 && !sessions.some((option) => option.value === draft.session)
+        ? { session: sessions[0]!.value } : {}),
     });
   }
 
@@ -617,21 +621,24 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                 </button>
               );
             }
-            if (field === 'extendedHours') {
+            if (field === 'session') {
+              const options = entry?.sessions ?? [];
+              if (options.length <= 1) return null;
               return (
-                <button
-                  key={field}
-                  className="dsh-invest-ticket-option"
-                  type="button"
-                  role="switch"
-                  data-ticket-extended-hours
-                  aria-checked={draft.extendedHours}
-                  onClick={() => update({ extendedHours: !draft.extendedHours })}
-                >
-                  <span className="dsh-invest-ticket-option-title">{t('executor.ticket.extendedHours')}</span>
-                  <span className="dsh-invest-ticket-option-key">extendedHours</span>
-                  <span className="dsh-invest-ticket-switch" aria-hidden="true"><i /></span>
-                </button>
+                <label key={field} className="dsh-invest-ticket-price">
+                  <span className="dsh-invest-ticket-price-label">{t('executor.ticket.session')}</span>
+                  <select
+                    data-ticket-session
+                    className="dsh-invest-ticket-symbol-input"
+                    value={draft.session}
+                    aria-label={t('executor.ticket.session')}
+                    onChange={(event) => update({ session: event.target.value })}
+                  >
+                    {options.map((option) => (
+                      <option key={option.value} value={option.value}>{executorText(option.label, t.locale ?? 'zh')}</option>
+                    ))}
+                  </select>
+                </label>
               );
             }
             if (field === 'leverage') {

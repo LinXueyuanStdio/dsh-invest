@@ -89,22 +89,29 @@ describe('order form validation', () => {
     expect(orderFormPreviewRequest(form, draft, 'acc-1', { referencePrice: 10 })).toMatchObject({ referencePrice: '10', reduceOnly: true });
   });
 
-  it('extendedHours 声明后：默认不带，打开时写进 order.place 与预览请求', () => {
+  it('session 声明后：默认第一项，选择写进 order.place 与预览请求', () => {
     const form: OrderForm = {
       ...FORM,
-      entries: [{ type: 'limit', fields: ['price', 'extendedHours'] }],
+      entries: [{
+        type: 'limit',
+        fields: ['price', 'session'],
+        sessions: [
+          { value: 'regular', label: { zh: '常规时段', en: 'Regular hours' } },
+          { value: 'extended', label: { zh: '盘前盘后', en: 'Extended hours' } },
+        ],
+      }],
     };
     const draft = { ...createOrderFormDraft(form), instrument: '600519', type: 'limit', qty: '100', price: '10' };
-    expect(draft.extendedHours).toBe(false);
-    const off = orderFormCall(form, draft);
-    expect(off.ok).toBe(true);
-    if (off.ok) expect(off.call.args).not.toHaveProperty('extendedHours');
-    expect(orderFormPreviewRequest(form, draft, 'acc-1')).not.toHaveProperty('extendedHours');
-
-    const on = orderFormCall(form, { ...draft, extendedHours: true });
-    expect(on.ok).toBe(true);
-    if (on.ok) expect(on.call.args).toMatchObject({ extendedHours: true });
-    expect(orderFormPreviewRequest(form, { ...draft, extendedHours: true }, 'acc-1')).toMatchObject({ extendedHours: true });
+    expect(draft.session).toBe('regular');
+    const regular = orderFormCall(form, draft);
+    expect(regular.ok).toBe(true);
+    if (regular.ok) expect(regular.call.args).toMatchObject({ session: 'regular' });
+    expect(orderFormPreviewRequest(form, draft, 'acc-1')).toMatchObject({ session: 'regular' });
+    const extended = orderFormCall(form, { ...draft, session: 'extended' });
+    expect(extended.ok).toBe(true);
+    if (extended.ok) expect(extended.call.args).toMatchObject({ session: 'extended' });
+    expect(orderFormPreviewRequest(form, { ...draft, session: 'extended' }, 'acc-1')).toMatchObject({ session: 'extended' });
+    expect(orderFormValidation(form, { ...draft, session: 'overnight' })).toMatchObject({ ok: false, code: 'unsupported-session' });
   });
 
   it('routes preview issues to qty, price or banner', () => {

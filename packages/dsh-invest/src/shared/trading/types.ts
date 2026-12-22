@@ -474,12 +474,11 @@ export interface OrderIntentBase {
   /** 追踪止损；与 `stopPrice` 互斥。 */
   readonly trailingStop?: TrailingStop;
   /**
-   * 是否允许盘前/盘后成交（Alpaca `extended_hours`）。
+   * 交易时段：取值来自该执行器 OrderForm 的 `entry.sessions[].value`（缺省 = 常规）。
    *
-   * 只有声明支持的 provider 会消费它；别的执行器看到 true 应拒绝，不能
-   * 静默降级成盘中单。默认 false（仅常规时段）。
+   * 只带声明过的值；不认识的 provider 应拒绝，不能静默降级成常规时段。
    */
-  readonly extendedHours?: boolean;
+  readonly session?: string;
 }
 
 /**

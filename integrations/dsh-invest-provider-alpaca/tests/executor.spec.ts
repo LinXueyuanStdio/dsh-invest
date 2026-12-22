@@ -148,19 +148,21 @@ describe('Alpaca 数值与映射', () => {
     expect(alpacaOrderBody(intent({ timeInForce: 'FOK' }), 'AAPL')['time_in_force']).toBe('fok');
   });
 
-  it('盘前盘后 extendedHours 只放行普通限价单', () => {
-    expect(alpacaOrderBody(intent({ extendedHours: true, timeInForce: 'GTC' }), 'AAPL')).toMatchObject({
+  it('盘前盘后 session: extended 只放行普通限价单', () => {
+    expect(alpacaOrderBody(intent({ session: 'extended', timeInForce: 'GTC' }), 'AAPL')).toMatchObject({
       extended_hours: true, type: 'limit', time_in_force: 'gtc',
     });
-    expect(alpacaOrderBody(intent({ extendedHours: true }), 'AAPL')).toMatchObject({
+    expect(alpacaOrderBody(intent({ session: 'extended' }), 'AAPL')).toMatchObject({
       extended_hours: true, time_in_force: 'day',
     });
     expect(alpacaOrderBody(intent(), 'AAPL')).not.toHaveProperty('extended_hours');
-    expect(() => alpacaOrderBody(intent({ type: 'market', referencePrice: 189, extendedHours: true } as Partial<OrderIntent>), 'AAPL'))
+    expect(alpacaOrderBody(intent({ session: 'regular' }), 'AAPL')).not.toHaveProperty('extended_hours');
+    expect(() => alpacaOrderBody(intent({ session: 'overnight' }), 'AAPL')).toThrowError(/session-unsupported/);
+    expect(() => alpacaOrderBody(intent({ type: 'market', referencePrice: 189, session: 'extended' } as Partial<OrderIntent>), 'AAPL'))
       .toThrowError(/extended-hours-limit-only/);
-    expect(() => alpacaOrderBody(intent({ extendedHours: true, timeInForce: 'IOC' }), 'AAPL'))
+    expect(() => alpacaOrderBody(intent({ session: 'extended', timeInForce: 'IOC' }), 'AAPL'))
       .toThrowError(/extended-hours-tif-unsupported/);
-    expect(() => alpacaOrderBody(intent({ extendedHours: true, stopPrice: 188.5 }), 'AAPL'))
+    expect(() => alpacaOrderBody(intent({ session: 'extended', stopPrice: 188.5 }), 'AAPL'))
       .toThrowError(/extended-hours-limit-only/);
   });
 
@@ -430,7 +432,9 @@ describe('Alpaca 执行器：账户与探针', () => {
     expect(form.price).toEqual({ tick: 0.01 });
     expect(form.settlement).toEqual({ days: 1 });
     expect(form.entries.map((entry) => entry.type)).toContain('trailing-stop');
-    expect(form.entries.find((entry) => entry.type === 'limit')?.fields).toContain('extendedHours');
+    const limitEntry = form.entries.find((entry) => entry.type === 'limit');
+    expect(limitEntry?.fields).toContain('session');
+    expect(limitEntry?.sessions?.map((option) => option.value)).toEqual(['regular', 'extended']);
 
     const untradable = executorFor(fakeFetch(() => ({ status: 200, body: { tradable: false } })).fetch);
     await expect(untradable.orderForm!({ account: account(), ticker: 'AAPL' })).rejects.toMatchObject({ code: 'not-covered' });
@@ -444,9 +448,9 @@ describe('Alpaca 执行器：账户与探针', () => {
     expect(preview!.notional).toBeCloseTo(100.25, 10);
     const unsupported = await executor.previewOrder!(intent({ postOnly: true }), account());
     expect(unsupported!.issues?.some((issue) => /post-only/i.test(issue))).toBe(true);
-    const extended = await executor.previewOrder!(intent({ extendedHours: true }), account());
+    const extended = await executor.previewOrder!(intent({ session: 'extended' }), account());
     expect(extended!.issues).toBeUndefined();
-    const extendedMarket = await executor.previewOrder!(intent({ type: 'market', referencePrice: 189, extendedHours: true }), account());
+    const extendedMarket = await executor.previewOrder!(intent({ type: 'market', referencePrice: 189, session: 'extended' }), account());
     expect(extendedMarket!.issues?.some((issue) => /extended hours/i.test(issue))).toBe(true);
   });
 });

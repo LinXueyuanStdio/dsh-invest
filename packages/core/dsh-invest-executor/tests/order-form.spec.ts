@@ -48,9 +48,25 @@ describe('normalizeOrderForm', () => {
     expect(normalizeOrderForm({ ...valid, entries: [{ type: 'limit', fields: ['price'], timeInForces: ['DAY'] }] })).toBeUndefined();
   });
 
-  it('接受 extendedHours 字段（盘前盘后）', () => {
-    const withHours = { ...valid, entries: [{ type: 'limit', fields: ['price', 'extendedHours'] }] };
-    expect(normalizeOrderForm(withHours)).toEqual(withHours);
+  it('接受 session 字段与 sessions 选项；声明了 session 却没有选项被拒', () => {
+    const withSession = {
+      ...valid,
+      entries: [{
+        type: 'limit',
+        fields: ['price', 'session'],
+        sessions: [
+          { value: 'regular', label: { zh: '常规时段', en: 'Regular hours' } },
+          { value: 'extended', label: { zh: '盘前盘后', en: 'Extended hours' } },
+        ],
+      }],
+    };
+    expect(normalizeOrderForm(withSession)).toEqual(withSession);
+    expect(normalizeOrderForm({ ...valid, entries: [{ type: 'limit', fields: ['price', 'session'] }] })).toBeUndefined();
+    expect(normalizeOrderForm({ ...valid, entries: [{
+      type: 'limit',
+      fields: ['price', 'session'],
+      sessions: [{ value: 'x', label: { zh: 'a', en: 'b' } }, { value: 'x', label: { zh: 'a', en: 'b' } }],
+    }] })).toBeUndefined();
   });
 
   it('拒绝坏标签与非对象', () => {

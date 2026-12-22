@@ -15,9 +15,15 @@ export interface ExecutorText {
 
 export type OrderFormField =
   | 'price' | 'triggerPrice' | 'trailingPercent'
-  | 'timeInForce' | 'postOnly' | 'reduceOnly' | 'leverage' | 'extendedHours';
+  | 'timeInForce' | 'postOnly' | 'reduceOnly' | 'leverage' | 'session';
 
 export type OrderFormFeed = 'book' | 'ticker' | 'markPrice' | 'fundingRate';
+
+/** 交易时段选项。`value` 原样进 order.place 的 `session` 参数。 */
+export interface OrderFormSessionOption {
+  readonly value: string;
+  readonly label: ExecutorText;
+}
 
 export interface OrderFormEntry {
   /** 与 OrderEntryType 同名的字符串；票据只渲染它认识的类型。 */
@@ -30,6 +36,8 @@ export interface OrderFormEntry {
   readonly reference?: 'last' | 'book-mid';
   /** 这一型允许的生效方式；缺省只有 GTC。 */
   readonly timeInForces?: readonly ('GTC' | 'IOC' | 'FOK')[];
+  /** 这一型可选的交易时段（`fields` 含 `session` 时才出现选择器）；第一项是默认。 */
+  readonly sessions?: readonly OrderFormSessionOption[];
 }
 
 export interface OrderFormQuantity {
@@ -85,7 +93,7 @@ export interface OrderFormPreviewRequest {
   readonly referencePrice?: string;
   readonly leverage?: number;
   readonly reduceOnly?: boolean;
-  readonly extendedHours?: boolean;
+  readonly session?: string;
 }
 
 /** 预览结果：规整后的数量 / 价格、名义、费用与拒单理由。 */
@@ -98,7 +106,7 @@ export interface OrderFormPreview {
   readonly issues?: readonly string[];
 }
 
-const FIELDS: readonly string[] = ['price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'extendedHours'];
+const FIELDS: readonly string[] = ['price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'session'];
 const FEEDS: readonly string[] = ['book', 'ticker', 'markPrice', 'fundingRate'];
 const TIME_IN_FORCES: readonly string[] = ['GTC', 'IOC', 'FOK'];
 
@@ -145,12 +153,29 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
   const label = row['label'];
   const normalizedLabel = label === undefined ? undefined : executorTextOf(label);
   if (label !== undefined && normalizedLabel === undefined) return undefined;
+  const sessionsRaw = row['sessions'];
+  let sessions: OrderFormSessionOption[] | undefined;
+  if (sessionsRaw !== undefined) {
+    if (!Array.isArray(sessionsRaw) || sessionsRaw.length === 0) return undefined;
+    sessions = [];
+    const seen = new Set<string>();
+    for (const item of sessionsRaw) {
+      const option = plainRecord(item);
+      const value = option === undefined ? undefined : option['value'];
+      const optionLabel = option === undefined ? undefined : executorTextOf(option['label']);
+      if (typeof value !== 'string' || value === '' || seen.has(value) || optionLabel === undefined) return undefined;
+      seen.add(value);
+      sessions.push({ value, label: optionLabel });
+    }
+  }
+  if ((fields as readonly string[]).includes('session') && (sessions === undefined || sessions.length === 0)) return undefined;
   return {
     type: row['type'],
     ...(normalizedLabel === undefined ? {} : { label: normalizedLabel }),
     fields: fields as readonly OrderFormField[],
     ...(reference === undefined ? {} : { reference: reference as 'last' | 'book-mid' }),
     ...(timeInForces === undefined ? {} : { timeInForces: timeInForces as readonly ('GTC' | 'IOC' | 'FOK')[] }),
+    ...(sessions === undefined ? {} : { sessions }),
   };
 }
 

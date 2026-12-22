@@ -47,7 +47,7 @@ export interface OrderFormDraft {
   readonly timeInForce: OrderFormTimeInForce;
   readonly postOnly: boolean;
   readonly reduceOnly: boolean;
-  readonly extendedHours: boolean;
+  readonly session: string;
   readonly leverage: string;
 }
 
@@ -65,7 +65,7 @@ export function createOrderFormDraft(form: OrderForm): OrderFormDraft {
     timeInForce: entry?.timeInForces?.[0] ?? 'GTC',
     postOnly: false,
     reduceOnly: false,
-    extendedHours: false,
+    session: entry?.sessions?.[0]?.value ?? '',
     leverage: form.leverage === undefined ? '' : String(form.leverage.min),
   };
 }
@@ -85,6 +85,7 @@ export type OrderFormErrorCode =
   | 'bad-trigger'
   | 'bad-trailing'
   | 'unsupported-tif'
+  | 'unsupported-session'
   | 'bad-leverage';
 
 export type OrderFormValidation =
@@ -153,6 +154,12 @@ export function orderFormValidation(
     const allowed = entry.timeInForces ?? ['GTC'];
     if (!allowed.includes(draft.timeInForce)) return { ok: false, code: 'unsupported-tif' };
   }
+  if (fields.has('session')) {
+    const allowed = entry.sessions ?? [];
+    if (allowed.length === 0 || !allowed.some((option) => option.value === draft.session)) {
+      return { ok: false, code: 'unsupported-session' };
+    }
+  }
   if (fields.has('leverage')) {
     const range = form.leverage;
     const leverage = decimalOf(draft.leverage);
@@ -202,7 +209,7 @@ export function orderFormCall(
   if (fields.has('timeInForce')) args['timeInForce'] = draft.timeInForce;
   if (fields.has('postOnly') && draft.postOnly) args['postOnly'] = true;
   if (fields.has('reduceOnly') && draft.reduceOnly) args['reduceOnly'] = true;
-  if (fields.has('extendedHours') && draft.extendedHours) args['extendedHours'] = true;
+  if (fields.has('session') && draft.session !== '') args['session'] = draft.session;
   if (fields.has('leverage')) args['leverage'] = Number(draft.leverage);
   const referencePrice = referencePriceOfEntry(entry, context.referencePrice);
   if (referencePrice !== undefined) args['referencePrice'] = String(referencePrice);
@@ -238,7 +245,7 @@ export function orderFormPreviewRequest(
     ...(referencePrice === undefined ? {} : { referencePrice: String(referencePrice) }),
     ...(fields.has('leverage') ? { leverage: Number(draft.leverage) } : {}),
     ...(fields.has('reduceOnly') ? { reduceOnly: draft.reduceOnly } : {}),
-    ...(fields.has('extendedHours') && draft.extendedHours ? { extendedHours: true } : {}),
+    ...(fields.has('session') && draft.session !== '' ? { session: draft.session } : {}),
   };
 }
 

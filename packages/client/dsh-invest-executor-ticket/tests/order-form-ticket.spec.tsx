@@ -15,16 +15,23 @@ it('只画表单声明的下单类型', () => {
   expect(html).toContain('data-ticket-qty');
 });
 
-it('extendedHours 声明时渲染盘前盘后开关', () => {
+it('session 字段渲染交易时段选择器，选项来自条目声明', () => {
   const form = {
     ...TEST_FORM,
-    entries: [{ type: 'limit', fields: ['price', 'extendedHours'] as const }],
+    entries: [{
+      type: 'limit',
+      fields: ['price', 'session'] as const,
+      sessions: [
+        { value: 'regular', label: { zh: '常规时段', en: 'Regular hours' } },
+        { value: 'extended', label: { zh: '盘前盘后', en: 'Extended hours' } },
+      ],
+    }],
   };
-  const off = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({ form })} />);
-  expect(off).toContain('data-ticket-extended-hours');
-  expect(off).toMatch(/data-ticket-extended-hours[^>]*aria-checked="false"/);
-  const on = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({ form, draft: { extendedHours: true } })} />);
-  expect(on).toMatch(/data-ticket-extended-hours[^>]*aria-checked="true"/);
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({ form })} />);
+  expect(html).toContain('data-ticket-session');
+  expect(html).toContain('常规时段');
+  expect(html).toContain('盘前盘后');
+  expect(html).toContain('value="extended"');
 });
 
 it('form 之外的未知类型不渲染按钮', () => {
