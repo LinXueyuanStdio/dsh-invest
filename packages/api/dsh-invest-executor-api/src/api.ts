@@ -177,7 +177,7 @@ function activityData(data: unknown): unknown {
    */
   const schedule = nestedScalars(source['schedule'], ['kind', 'everyMs', 'expression', 'timeZone', 'rrule']);
   if (schedule !== undefined) out['schedule'] = schedule;
-  const balances = nestedScalars(source['balances'], ['currency', 'cash', 'equity', 'availableCash']);
+  const balances = nestedScalars(source['balances'], ['currency', 'cash', 'equity', 'availableCash', 'buyingPower', 'frozenCash', 'margin', 'maintenanceMargin', 'unrealizedPnl', 'realizedPnl', 'dayPnl', 'riskRatio']);
   if (balances !== undefined) out['balances'] = balances;
   /* 订单意图的结构化标的（venue/ticker/market）原样保留；字符串形态不再被认。 */
   const instrument = source['instrument'];

@@ -384,6 +384,42 @@ it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真�
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
 });
 
+it('book 快照里的购买力/保证金/各类盈亏原样进 AccountView', () => {
+  const events = [
+    ...BASE,
+    event(20, 'book/snapshot', {
+      executorId: PERP, accountId: 'a-perp', source: 'venue',
+      positions: [],
+      balances: {
+        currency: 'USDT', cash: 100, equity: 790, availableCash: 90, buyingPower: 300,
+        frozenCash: 10, margin: 50, maintenanceMargin: 20, unrealizedPnl: 5,
+        realizedPnl: -2, dayPnl: 3, riskRatio: 0.25,
+      },
+    }),
+  ];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: header(),
+    snapshot: projectExecutorSession(events, { agents: header().agents }),
+    events,
+    actions: [listing()],
+    now: 2_000,
+  });
+  expect(view.accounts[0]).toMatchObject({
+    cash: '100',
+    equity: '790',
+    availableCash: '90',
+    buyingPower: '300',
+    frozenCash: '10',
+    margin: '50',
+    maintenanceMargin: '20',
+    unrealizedPnl: '5',
+    realizedPnl: '-2',
+    dayPnl: '3',
+    riskRatio: '0.25',
+  });
+});
+
 it('book 快照的杠杆/强平/保证金模式不会被读侧丢掉，模式取账户而非硬编码', () => {
   const live = liveHeader();
   const events = [

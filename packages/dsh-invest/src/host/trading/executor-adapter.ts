@@ -116,6 +116,14 @@ export function bookSnapshotOf(
     }[];
     readonly equity?: number;
     readonly availableCash?: number;
+    readonly buyingPower?: number;
+    readonly frozenCash?: number;
+    readonly margin?: number;
+    readonly maintenanceMargin?: number;
+    readonly unrealizedPnl?: number;
+    readonly realizedPnl?: number;
+    readonly dayPnl?: number;
+    readonly riskRatio?: number;
   },
   settleCurrency?: string,
 ): {
@@ -129,7 +137,20 @@ export function bookSnapshotOf(
     leverage?: number;
     marginMode?: 'cross' | 'isolated';
   }>;
-  readonly balances: { currency?: string; cash?: number; equity?: number };
+  readonly balances: {
+    currency?: string;
+    cash?: number;
+    equity?: number;
+    availableCash?: number;
+    buyingPower?: number;
+    frozenCash?: number;
+    margin?: number;
+    maintenanceMargin?: number;
+    unrealizedPnl?: number;
+    realizedPnl?: number;
+    dayPnl?: number;
+    riskRatio?: number;
+    };
 } {
   const positions: Array<{
     instrument: OrderInstrumentRef;
@@ -176,6 +197,14 @@ export function bookSnapshotOf(
   const cash = finiteOf(snapshot.cash);
   const equity = finiteOf(snapshot.equity) ?? cash;
   const availableCash = finiteOf(snapshot.availableCash);
+  const buyingPower = finiteOf(snapshot.buyingPower);
+  const frozenCash = finiteOf(snapshot.frozenCash);
+  const margin = finiteOf(snapshot.margin);
+  const maintenanceMargin = finiteOf(snapshot.maintenanceMargin);
+  const unrealizedPnl = finiteOf(snapshot.unrealizedPnl);
+  const realizedPnl = finiteOf(snapshot.realizedPnl);
+  const dayPnl = finiteOf(snapshot.dayPnl);
+  const riskRatio = finiteOf(snapshot.riskRatio);
   return {
     positions,
     balances: {
@@ -183,6 +212,14 @@ export function bookSnapshotOf(
       ...(cash === undefined ? {} : { cash }),
       ...(equity === undefined ? {} : { equity }),
       ...(availableCash === undefined ? {} : { availableCash }),
+      ...(buyingPower === undefined ? {} : { buyingPower }),
+      ...(frozenCash === undefined ? {} : { frozenCash }),
+      ...(margin === undefined ? {} : { margin }),
+      ...(maintenanceMargin === undefined ? {} : { maintenanceMargin }),
+      ...(unrealizedPnl === undefined ? {} : { unrealizedPnl }),
+      ...(realizedPnl === undefined ? {} : { realizedPnl }),
+      ...(dayPnl === undefined ? {} : { dayPnl }),
+      ...(riskRatio === undefined ? {} : { riskRatio }),
     },
   };
 }

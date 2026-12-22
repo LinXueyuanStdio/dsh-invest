@@ -712,7 +712,19 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
             : marginType === 'cross' ? { marginMode: 'cross' as const } : {}),
         });
       }
-      return { cash, equity, positions };
+      const available = rest.numberField(record, 'availableBalance');
+      const unrealized = rest.numberField(record, 'totalUnrealizedProfit');
+      const initialMargin = rest.numberField(record, 'totalInitialMargin');
+      const maintenanceMargin = rest.numberField(record, 'totalMaintMargin');
+      return {
+        cash,
+        equity,
+        ...(available === undefined ? {} : { availableCash: available }),
+        ...(unrealized === undefined ? {} : { unrealizedPnl: unrealized }),
+        ...(initialMargin === undefined ? {} : { margin: initialMargin }),
+        ...(maintenanceMargin === undefined ? {} : { maintenanceMargin }),
+        positions,
+      };
     },
 
     async openOrders(account: TradingAccount): Promise<readonly unknown[]> {

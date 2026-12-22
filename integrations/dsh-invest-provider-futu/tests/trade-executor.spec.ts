@@ -74,12 +74,20 @@ function orderList(orders: readonly Uint8Array[]): Uint8Array {
   return new Writer().int(1, 0).bytes(4, s2c.finish()).finish();
 }
 
-function fundsBody(over: { totalAssets?: number; cash?: number; currency?: number; cashInfos?: readonly { currency: number; cash: number }[] } = {}): Uint8Array {
+function fundsBody(over: {
+  totalAssets?: number; cash?: number; currency?: number;
+  cashInfos?: readonly { currency: number; cash: number }[];
+  power?: number; frozenCash?: number; availableFunds?: number; unrealizedPL?: number; realizedPL?: number;
+} = {}): Uint8Array {
   const funds = new Writer()
-    .double(1, 900)
+    .double(1, over.power ?? 900)
     .double(2, over.totalAssets ?? 150000)
     .double(3, over.cash ?? 120000)
     .double(4, 30000);
+  if (over.frozenCash !== undefined) funds.double(5, over.frozenCash);
+  if (over.availableFunds !== undefined) funds.double(9, over.availableFunds);
+  if (over.unrealizedPL !== undefined) funds.double(10, over.unrealizedPL);
+  if (over.realizedPL !== undefined) funds.double(11, over.realizedPL);
   if (over.currency !== undefined) funds.int(8, over.currency);
   for (const info of over.cashInfos ?? []) {
     funds.bytes(15, new Writer().int(1, info.currency).double(2, info.cash).finish());
@@ -383,6 +391,7 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
           socket.push(responseFrame({ cmd, body: fundsBody({
             currency: 1, cash: 120000, totalAssets: 150000,
             cashInfos: [{ currency: 1, cash: 120000 }, { currency: 2, cash: 5000 }],
+            power: 180000, frozenCash: 2500, availableFunds: 98000, unrealizedPL: 1200, realizedPL: -300,
           }) }));
         }
         if (cmd === 2102) {
@@ -398,6 +407,13 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
     const snapshot = await executor.snapshot!(ACCOUNT_HK);
     expect(snapshot.cash).toBe(120000);
     expect(snapshot.equity).toBe(150000);
+    expect(snapshot.availableCash).toBe(98000);
+    expect(snapshot.buyingPower).toBe(180000);
+    expect(snapshot.frozenCash).toBe(2500);
+    expect(snapshot.unrealizedPnl).toBe(1200);
+    expect(snapshot.realizedPnl).toBe(-300);
+    // 富途没给的字段保持 undefined，不写成 0。
+    expect(snapshot.margin).toBeUndefined();
     expect(snapshot.positions).toHaveLength(3);
     const first = snapshot.positions[0]!;
     expect(first.instrument).toEqual({ venue: 'futu', ticker: '00700.HK', market: 'stock' });

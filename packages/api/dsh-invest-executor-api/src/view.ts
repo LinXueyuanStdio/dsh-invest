@@ -60,6 +60,22 @@ export interface AccountView {
   readonly cash?: string;
   /** 现金账户的可用现金（扣掉挂单冻结）。 */
   readonly availableCash?: string;
+  /** 购买力（券商口径，可能含融资额度；不等于可用现金）。 */
+  readonly buyingPower?: string;
+  /** 已冻结现金。 */
+  readonly frozenCash?: string;
+  /** 已用保证金。 */
+  readonly margin?: string;
+  /** 维持保证金。 */
+  readonly maintenanceMargin?: string;
+  /** 未实现盈亏（账户币种）。 */
+  readonly unrealizedPnl?: string;
+  /** 已实现盈亏（账户币种）。 */
+  readonly realizedPnl?: string;
+  /** 当日盈亏（账户币种）。 */
+  readonly dayPnl?: string;
+  /** 风险率（交易所口径原样）。 */
+  readonly riskRatio?: string;
   /**
    * 会话冻结的起始资金（只从 header 来：paper 是创建时填的现金，live/testnet 没有）。
    *
@@ -601,15 +617,25 @@ function scheduleFromHeader(header: ExecutorSessionHeader): ClockSchedule | unde
   return undefined;
 }
 
+interface BookBalance {
+  currency: string | null;
+  cash: string | null;
+  equity: string | null;
+  availableCash?: string | null;
+  buyingPower?: string | null;
+  frozenCash?: string | null;
+  margin?: string | null;
+  maintenanceMargin?: string | null;
+  unrealizedPnl?: string | null;
+  realizedPnl?: string | null;
+  dayPnl?: string | null;
+  riskRatio?: string | null;
+}
+
 /** book/snapshot 的仓位/余额是本仓写入的已知形状（adapter 侧），坏行只丢自己。 */
 interface BookFacts {
   readonly positions: readonly PositionView[];
-  readonly balances: Readonly<Record<string, {
-    currency: string | null;
-    cash: string | null;
-    equity: string | null;
-    availableCash?: string | null;
-  }>>;
+  readonly balances: Readonly<Record<string, BookBalance>>;
 }
 
 function bookOf(
@@ -625,12 +651,7 @@ function bookOf(
     ? (snapshot.book === undefined ? [] : [snapshot.book])
     : Object.values(snapshot.books);
   const positions: PositionView[] = [];
-  const balances: Record<string, {
-    currency: string | null;
-    cash: string | null;
-    equity: string | null;
-    availableCash?: string | null;
-  }> = {};
+  const balances: Record<string, BookBalance> = {};
   for (const book of books) {
     for (const row of Array.isArray(book.positions) ? book.positions : []) {
       const position = plain(row);
@@ -680,11 +701,20 @@ function bookOf(
     }
     const raw = plain(book.balances);
     if (raw !== undefined) {
+      const money = (key: string): string | null => (typeof raw[key] === 'number' ? String(raw[key]) : null);
       balances[book.accountId] = {
         currency: textOf(raw['currency']) ?? null,
-        cash: typeof raw['cash'] === 'number' ? String(raw['cash']) : null,
-        equity: typeof raw['equity'] === 'number' ? String(raw['equity']) : null,
-        availableCash: typeof raw['availableCash'] === 'number' ? String(raw['availableCash']) : null,
+        cash: money('cash'),
+        equity: money('equity'),
+        availableCash: money('availableCash'),
+        buyingPower: money('buyingPower'),
+        frozenCash: money('frozenCash'),
+        margin: money('margin'),
+        maintenanceMargin: money('maintenanceMargin'),
+        unrealizedPnl: money('unrealizedPnl'),
+        realizedPnl: money('realizedPnl'),
+        dayPnl: money('dayPnl'),
+        riskRatio: money('riskRatio'),
       };
     }
   }
@@ -799,6 +829,14 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       currency: balance?.currency ?? input.executorSettleCurrencyOf?.(entry.executorId) ?? null,
       ...(balance?.cash === undefined || balance.cash === null ? {} : { cash: balance.cash }),
       ...(balance?.availableCash === undefined || balance.availableCash === null ? {} : { availableCash: balance.availableCash }),
+      ...(balance?.buyingPower === undefined || balance.buyingPower === null ? {} : { buyingPower: balance.buyingPower }),
+      ...(balance?.frozenCash === undefined || balance.frozenCash === null ? {} : { frozenCash: balance.frozenCash }),
+      ...(balance?.margin === undefined || balance.margin === null ? {} : { margin: balance.margin }),
+      ...(balance?.maintenanceMargin === undefined || balance.maintenanceMargin === null ? {} : { maintenanceMargin: balance.maintenanceMargin }),
+      ...(balance?.unrealizedPnl === undefined || balance.unrealizedPnl === null ? {} : { unrealizedPnl: balance.unrealizedPnl }),
+      ...(balance?.realizedPnl === undefined || balance.realizedPnl === null ? {} : { realizedPnl: balance.realizedPnl }),
+      ...(balance?.dayPnl === undefined || balance.dayPnl === null ? {} : { dayPnl: balance.dayPnl }),
+      ...(balance?.riskRatio === undefined || balance.riskRatio === null ? {} : { riskRatio: balance.riskRatio }),
       ...(entry.initialCash === undefined ? {} : { initialCash: entry.initialCash }),
       ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
       ...(marginMode === undefined ? {} : { marginMode }),

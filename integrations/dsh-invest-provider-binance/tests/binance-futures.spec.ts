@@ -372,6 +372,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({
       cash: 1000,
       equity: 1015,
+      unrealizedPnl: 15,
       positions: [
         {
           instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
@@ -383,6 +384,27 @@ describe('Binance USDⓈ-M 永续执行器', () => {
         },
       ],
     });
+  });
+
+  it('可用资金 / 保证金字段进快照；交易所没给的字段不出现', async () => {
+    const { fetch } = exchange({
+      '/fapi/v2/account': () => reply({
+        totalWalletBalance: '1000',
+        totalMarginBalance: '1015',
+        totalUnrealizedProfit: '15',
+        availableBalance: '900',
+        totalInitialMargin: '115',
+        totalMaintMargin: '40',
+        positions: [],
+      }),
+    });
+    const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+    const snapshot = await executor.snapshot?.(account('testnet'));
+    expect(snapshot).toMatchObject({
+      cash: 1000, equity: 1015, availableCash: 900, unrealizedPnl: 15, margin: 115, maintenanceMargin: 40,
+    });
+    expect(snapshot?.buyingPower).toBeUndefined();
+    expect(snapshot?.realizedPnl).toBeUndefined();
   });
 
   it('权益缺失时用钱包余额加未实现盈亏,markPrice 缺失时退回开仓价', async () => {
@@ -400,6 +422,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({
       cash: 100,
       equity: 95,
+      unrealizedPnl: -5,
       positions: [{
         instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' },
         qty: 0.001, avgPrice: 60000, markPrice: 60000, notional: 60,

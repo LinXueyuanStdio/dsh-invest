@@ -1245,9 +1245,15 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
           const positions = decodePositionListResponse(positionsResponse);
           const primaryCash = funds.cashInfos.find((one) => one.currency === funds.currency) ?? funds.cashInfos[0];
           const cash = primaryCash?.cash ?? funds.cash;
+          const availableCash = funds.availableFunds ?? primaryCash?.availableBalance;
           return {
             cash,
             equity: funds.totalAssets,
+            ...(availableCash === undefined ? {} : { availableCash }),
+            ...(funds.power === undefined ? {} : { buyingPower: funds.power }),
+            ...(funds.frozenCash === undefined ? {} : { frozenCash: funds.frozenCash }),
+            ...(funds.unrealizedPL === undefined ? {} : { unrealizedPnl: funds.unrealizedPL }),
+            ...(funds.realizedPL === undefined ? {} : { realizedPnl: funds.realizedPL }),
             positions: mapHoldings(positions, selection.trdMarket),
           };
         });

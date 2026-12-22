@@ -75,6 +75,36 @@ export interface OrderModification {
   readonly postOnly?: boolean;
 }
 
+/**
+ * 交易所账户快照。
+ *
+ * 能读到的字段才出现：没读到（或该市场不提供）的保持 undefined，不写成 0。
+ * `cash` 是账户现金，`equity` 是总权益；`availableCash` 是可用现金，`buyingPower`
+ * 是购买力（可能含融资额度），两者不是一回事。
+ */
+export interface TradingAccountSnapshot {
+  readonly cash: number;
+  readonly positions: readonly HoldingView[];
+  readonly equity?: number;
+  readonly availableCash?: number;
+  /** 购买力：券商允许动用的总额度（可能大于可用现金）。 */
+  readonly buyingPower?: number;
+  /** 已冻结（挂单占用）的现金。 */
+  readonly frozenCash?: number;
+  /** 已用保证金（初始/占用）。 */
+  readonly margin?: number;
+  /** 维持保证金。 */
+  readonly maintenanceMargin?: number;
+  /** 未实现盈亏（账户币种）。 */
+  readonly unrealizedPnl?: number;
+  /** 已实现盈亏（账户币种）。 */
+  readonly realizedPnl?: number;
+  /** 当日盈亏（账户币种）。 */
+  readonly dayPnl?: number;
+  /** 风险率：交易所口径，0–1 或百分比均按原样报告。 */
+  readonly riskRatio?: number;
+}
+
 /** 执行器最小面。 */
 export interface TradingExecutor {
   readonly id: string;
@@ -219,7 +249,7 @@ export interface TradingExecutor {
    * `equity` 是给**衍生品**账户的口子：它们的权益不等于 `cash + Σ notional`（仓位是
    * 敞口，不是买下的资产）。缺省时运行时按现货口径 `cash + Σ notional` 汇总。
    */
-  snapshot?(account: TradingAccount): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
+  snapshot?(account: TradingAccount): Promise<TradingAccountSnapshot>;
   /**
    * 可选：**某一条 Executor Session** 的账户快照。
    *
@@ -227,7 +257,7 @@ export interface TradingExecutor {
    * 当宿主明确点名一条 Executor Session（Executor Session 详情页、`result.json` 采样）时优先用它。
    * testnet/live 不需要实现：交易所的账户状态不分 Executor Session。
    */
-  snapshotExecutorSession?(account: TradingAccount, executorSessionId: string): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
+  snapshotExecutorSession?(account: TradingAccount, executorSessionId: string): Promise<TradingAccountSnapshot>;
   /**
    * 可选：账本由执行器持有时，返回一条 Executor Session 的**当前状态**（可 JSON 序列化）。
    *

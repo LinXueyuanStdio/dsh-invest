@@ -434,7 +434,7 @@ export type {
   ExchangeSourceSpec,
   InvestExchanges,
 } from './host/trading/exchange-registry.ts';
-export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, ExecutorText, OrderForm, OrderFormEntry, OrderFormField, OrderFormFeed, OrderFormPreview, OrderFormPreviewRequest, OrderFormPrice, OrderFormQuantity, OrderFormSettlement, OrderModification, OrderPreview, PaperAccountData, PaperAccountFees, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperLeverageBracket, PaperMarketData, PaperOrderFlow, PaperMarketRef, PaperMarketSession, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
+export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, ExecutorText, OrderForm, OrderFormEntry, OrderFormField, OrderFormFeed, OrderFormPreview, OrderFormPreviewRequest, OrderFormPrice, OrderFormQuantity, OrderFormSettlement, OrderModification, OrderPreview, TradingAccountSnapshot, PaperAccountData, PaperAccountFees, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperLeverageBracket, PaperMarketData, PaperOrderFlow, PaperMarketRef, PaperMarketSession, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
 export { paperPresetAccountData } from './host/trading/executors.ts';
 /*
  * 凭据接缝的值与类型一起导出：provider 需要 `createCredentialSeam` /
