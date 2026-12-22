@@ -493,12 +493,14 @@ function WatchPanelFooter({
   return (
     <div className="dsh-invest-watchlist-panel-footer" data-testid="watchlist-panel-footer">
       {showToggle ? (
-        <div data-testid="watchlist-panel-toggle">
-          <button type="button" className="dsh-invest-watchlist-panel-open" aria-expanded={expanded} onClick={onToggle}>
-            <span>{t(expanded ? 'panel.watch.collapse' : 'panel.watch.expand')}</span>
-            {expanded
-              ? <ChevronUp size={12} strokeWidth={1.8} aria-hidden="true" />
-              : <ChevronDown size={12} strokeWidth={1.8} aria-hidden="true" />}
+        <div data-testid="watchlist-panel-toggle" data-session-panel-row="">
+          <button type="button" className="dsh-invest-watchlist-panel-footer-toggle" data-row-part="body" aria-expanded={expanded} onClick={onToggle}>
+            <span data-row-part="icon" aria-hidden="true">
+              {expanded
+                ? <ChevronUp size={12} strokeWidth={1.8} />
+                : <ChevronDown size={12} strokeWidth={1.8} />}
+            </span>
+            <span data-row-part="content">{t(expanded ? 'panel.watch.collapse' : 'panel.watch.expand')}</span>
           </button>
         </div>
       ) : null}

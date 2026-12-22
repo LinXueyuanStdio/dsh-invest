@@ -3839,8 +3839,21 @@ const CSS = `
   align-items: center;
   min-width: 0;
   gap: 8px;
-  /* 和自选行的行首（圆点/正文）左边缘对齐。 */
-  padding-left: 12px;
+}
+
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle {
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle:hover {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
 }
 
 .dsh-invest-watchlist-panel-footer > [data-testid='watchlist-panel-open'] {
