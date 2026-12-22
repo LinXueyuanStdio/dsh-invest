@@ -1,3 +1,4 @@
+import { approved } from './preflight.ts';
 import { describe, expect, it } from 'vitest';
 import type { OrderIntent, ProviderCredentials, RestingOrder, TradingAccount } from 'dsh-invest';
 import { createAlpacaExecutor, type AlpacaFetch } from '../src/host/executor.ts';
@@ -25,7 +26,7 @@ function fakeFetch(handler: (url: string, method: string) => { status: number; b
     const reply = handler(url, method);
     return { status: reply.status, text: async () => reply.body === undefined ? '' : JSON.stringify(reply.body) };
   };
-  return { calls, fetch };
+  return { calls, fetch: approved(fetch) };
 }
 
 const order = (over: Record<string, unknown> = {}): Record<string, unknown> => ({

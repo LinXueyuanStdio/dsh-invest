@@ -1,3 +1,4 @@
+import { active, approved, stock } from './preflight.ts';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   OrderIntent,
@@ -212,7 +213,7 @@ describe('Alpaca 数值与映射', () => {
 describe('Alpaca 执行器：下单', () => {
   it('限价单提交到 POST /v2/orders 并返回挂单，不把受理当成交', async () => {
     const fake = fakeFetch(() => ({ status: 200, body: alpacaOrder() }));
-    const result = await executorFor(fake.fetch).place(intent(), account()) as RestingOrder;
+    const result = await executorFor(approved(fake.fetch)).place(intent(), account()) as RestingOrder;
     expect(fake.calls[0]!.url).toBe('https://paper-api.alpaca.markets/v2/orders');
     expect(fake.calls[0]!.init?.['method']).toBe('POST');
     expect(headerOf(fake.calls[0]!.init)['APCA-API-KEY-ID']).toBe('test-key');
@@ -227,7 +228,7 @@ describe('Alpaca 执行器：下单', () => {
 
   it('live 用 live origin，testnet 用 Paper origin', async () => {
     const fake = fakeFetch(() => ({ status: 200, body: alpacaOrder() }));
-    const executor = executorFor(fake.fetch);
+    const executor = executorFor(approved(fake.fetch));
     await executor.place(intent(), account('live'));
     await executor.place(intent(), account('testnet'));
     expect(fake.calls.map((call) => call.url)).toEqual([
@@ -241,7 +242,7 @@ describe('Alpaca 执行器：下单', () => {
       status: 200,
       body: alpacaOrder({ status: 'filled', filled_qty: '2', filled_avg_price: '190.1' }),
     }));
-    const result = await executorFor(fake.fetch).place(intent(), account()) as Record<string, unknown>;
+    const result = await executorFor(approved(fake.fetch)).place(intent(), account()) as Record<string, unknown>;
     expect(result['qty']).toBe(2);
     expect(result['price']).toBe(190.1);
     expect(result['notional']).toBeCloseTo(380.2, 10);
@@ -253,7 +254,7 @@ describe('Alpaca 执行器：下单', () => {
       status: 200,
       body: alpacaOrder({ status: 'partially_filled', filled_qty: '0.5', filled_avg_price: '190' }),
     }));
-    const result = await executorFor(fake.fetch).place(intent(), account()) as RestingOrder;
+    const result = await executorFor(approved(fake.fetch)).place(intent(), account()) as RestingOrder;
     expect(result.resting).toBe(true);
     expect(result.filledQty).toBe(0.5);
     expect(result.filledNotional).toBe(95);
@@ -261,7 +262,7 @@ describe('Alpaca 执行器：下单', () => {
   });
 
   it('明确拒单抛 rejected；401 抛 unauthorized；断线是未知不是拒单', async () => {
-    const executor = (handler: () => Reply) => executorFor(fakeFetch(handler).fetch);
+    const executor = (handler: () => Reply) => executorFor(approved(fakeFetch(handler).fetch));
     await expect(executor(() => ({ status: 422, body: { code: 40010001, message: 'insufficient buying power' } })).place(intent(), account()))
       .rejects.toMatchObject({ code: 'rejected' });
     await expect(executor(() => ({ status: 401, body: { message: 'unauthorized' } })).place(intent(), account()))
@@ -280,7 +281,7 @@ describe('Alpaca 执行器：下单', () => {
 
   it('订单已取消且未成交时抛 rejected，不写成未知', async () => {
     const fake = fakeFetch(() => ({ status: 200, body: alpacaOrder({ status: 'canceled' }) }));
-    await expect(executorFor(fake.fetch).place(intent(), account())).rejects.toMatchObject({ code: 'rejected' });
+    await expect(executorFor(approved(fake.fetch)).place(intent(), account())).rejects.toMatchObject({ code: 'rejected' });
   });
 });
 
@@ -381,7 +382,7 @@ describe('Alpaca 执行器：账户与探针', () => {
         return {
           status: 200,
           body: {
-            cash: '1000', equity: '1500', effective_buying_power: '3000', buying_power: '4000',
+            ...active, cash: '1000', equity: '1500', effective_buying_power: '3000', buying_power: '4000',
             initial_margin: '250', maintenance_margin: '100', last_equity: '1400',
           },
         };
@@ -441,7 +442,9 @@ describe('Alpaca 执行器：账户与探针', () => {
   });
 
   it('reconcile 读账户成功返回 ok，失败返回具体原因', async () => {
-    expect(await executorFor(fakeFetch(() => ({ status: 200, body: {} })).fetch).reconcile!(account())).toEqual({ ok: true });
+    expect(await executorFor(fakeFetch(url => ({ status: 200, body: url.endsWith('/account')
+      ? { ...active, equity: '1000', cash: '500' } : [] })).fetch).reconcile!(account())).toEqual({ ok: true });
+    expect((await executorFor(fakeFetch(() => ({ status: 200, body: {} })).fetch).reconcile!(account())).ok).toBe(false);
     const failed = await executorFor(fakeFetch(() => ({ status: 500, body: {} })).fetch).reconcile!(account());
     expect(failed.ok).toBe(false);
     expect(failed.message).toContain('500');
@@ -451,7 +454,7 @@ describe('Alpaca 执行器：账户与探针', () => {
     const fake = fakeFetch(() => ({
       status: 200,
       body: {
-        tradable: true, fractionable: true,
+        ...stock,
         min_order_size: '0.001', min_trade_increment: '0.001', price_increment: '0.01',
       },
     }));
@@ -594,4 +597,60 @@ it('HTTP 错误、断线和读响应体失败均不回显私密内容', async ()
   ]) {
     await expect(executorFor(fetch).place(intent(), account())).rejects.toThrow(/^alpaca-(?!.*fixture-private)/);
   }
+});
+
+describe('Alpaca 交易前校验', () => {
+  it.each([
+    { qty: 1.0000000001 }, { qty: 1e-10 }, { limitPrice: 1.001 }, { limitPrice: 0.00001 },
+    { stopPrice: -1 }, { stopPrice: 1.234 }, { qty: 0.5, timeInForce: 'GTC' },
+    { stopPrice: 100, timeInForce: 'FOK' }, { stopPrice: 100, timeInForce: 'IOC' },
+  ] as Partial<OrderIntent>[])('预览和提交都拒绝非法精度或时效 %o', async input => {
+    const fake = fakeFetch(() => ({ status: 200 }));
+    const native = executorFor(fake.fetch);
+    expect((await native.previewOrder(intent(input), account()))?.issues?.length).toBeGreaterThan(0);
+    await expect(native.place(intent(input), account())).rejects.toThrow();
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it.each([
+    [{ trading_blocked: true }, {}, {}],
+    [{ buying_power: '380.49' }, {}, {}],
+    [{ currency: 'CAD' }, {}, {}],
+    [{}, { fractionable: false }, { qty: 1.2 }],
+    [{}, { min_trade_increment: '0.25' }, { qty: 1.2 }],
+    [{}, { price_increment: '0.1' }, {}],
+    [{}, { class: 'crypto' }, {}],
+    [{}, {}, { side: 'sell', qty: 1.5 }],
+    [{}, {}, { qty: 1, notional: 999 }],
+  ] as [Record<string, unknown>, Record<string, unknown>, Partial<OrderIntent>][])('账户、标的或余额不符时只读，不下单 %o %o %o', async (a, asset, input) => {
+    const fake = fakeFetch(url => ({
+      status: 200, body: url.endsWith('/account') ? { ...active, ...a }
+        : url.includes('/assets/') ? { ...stock, ...asset }
+        : { symbol: 'AAPL', side: 'long', qty: '2', qty_available: '1' },
+    }));
+    await expect(executorFor(fake.fetch).place(intent(input), account())).rejects.toThrow();
+    expect(fake.calls.every(c => c.init?.['method'] === 'GET')).toBe(true);
+  });
+
+  it('低于一美元时允许四位小数，股数乘报价不留浮点尾数', async () => {
+    const native = executorFor(approved(fakeFetch(() => ({ status: 200, body: alpacaOrder() })).fetch));
+    expect(alpacaOrderBody(intent({ limitPrice: 0.1234 }), 'AAPL')['limit_price']).toBe('0.1234');
+    expect((await native.previewOrder(intent({ qty: 3, limitPrice: 0.1 }), account()))?.notional).toBe(0.3);
+  });
+});
+
+it('持仓投影可卖、冻结、未实现盈亏，坏行或截断不能报告完整', async () => {
+  const row = {
+    symbol: 'AAPL', asset_class: 'us_equity', side: 'long', qty: '2.3', qty_available: '2.1',
+    avg_entry_price: '50', current_price: '60', unrealized_pl: '23',
+  };
+  const snapshot = (rows: unknown[]) => executorFor(fakeFetch(url => ({
+    status: 200, body: url.endsWith('/account') ? { ...active, equity: '1000', cash: '500' } : rows,
+  })).fetch, { maxPositions: 2 }).snapshot(account());
+  const data = await snapshot([row, { ...row, asset_class: 'crypto', unrealized_pl: '-5' }]);
+  expect(data.positions).toHaveLength(1);
+  expect(data.positions[0]).toMatchObject({ sellableQty: 2.1, frozenQty: 0.2, notional: 138 });
+  expect(data.unrealizedPnl).toBe(18);
+  await expect(snapshot([{}])).rejects.toThrow(/position-invalid/);
+  await expect(snapshot([row, row, row])).rejects.toThrow(/truncated/);
 });

@@ -35,6 +35,8 @@ import type {
 import { alpacaCredentialFields } from './trading-credentials.ts';
 import { AlpacaExecutionError, executionError } from './execution-error.ts';
 import { alpacaSymbolOf } from './symbol.ts';
+import { checkIncrement, checkOrder, decimalText, numberOf, priceText, product, requireAccount, requireTradable } from './rules.ts';
+export { decimalText } from './rules.ts';
 
 export const ALPACA_MARKET = 'stock';
 export const ALPACA_VENUE = 'alpaca';
@@ -100,6 +102,7 @@ interface AlpacaAccountSnapshot {
   readonly margin?: number;
   readonly maintenanceMargin?: number;
   readonly dayPnl?: number;
+  readonly unrealizedPnl?: number;
 }
 
 /** 上游 HTTP 错误；字段名避开 order-gate 认识的 `code`，避免误判成拒单。 */
@@ -121,13 +124,6 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function numberOf(value: unknown): number | undefined {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-  if (typeof value !== 'string' || value.trim() === '') return undefined;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
@@ -136,13 +132,6 @@ function timeOf(value: unknown): number | undefined {
   if (typeof value !== 'string') return undefined;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-/** 十进制字符串（不走指数记法）。Alpaca 的数量与价格都接受最多 9 位小数。 */
-export function decimalText(value: number): string {
-  if (!Number.isFinite(value)) throw executionError('rejected', 'alpaca-decimal-invalid');
-  const fixed = value.toFixed(9);
-  return fixed.replace(/\.?0+$/, '') === '' ? '0' : fixed.replace(/\.?0+$/, '');
 }
 
 /**
@@ -249,12 +238,26 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
       throw executionError('not-covered', 'alpaca-extended-hours-tif-unsupported');
     }
   }
-  const stopPrice = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0 ? intent.stopPrice : undefined;
+  const stopPrice = intent.stopPrice;
+  if (intent.stopKind === 'take-profit') throw executionError('not-covered', 'alpaca-take-profit-unsupported');
+  if (intent.stopKind && stopPrice === undefined) throw executionError('rejected', 'alpaca-stop-price-missing');
+  if (stopPrice !== undefined) priceText(stopPrice);
+  if (limit) priceText(intent.limitPrice);
+  if (intent.side !== 'buy' && intent.side !== 'sell') throw executionError('rejected', 'alpaca-side-invalid');
+  if (!intent.clientOrderId.trim()) throw executionError('rejected', 'alpaca-client-id-required');
+  if (intent.leverage !== undefined && intent.leverage !== 1) throw executionError('not-covered', 'alpaca-leverage-unsupported');
+  if (intent.timeInForce && !Object.hasOwn(TIME_IN_FORCE, intent.timeInForce)) throw executionError('rejected', 'alpaca-tif-invalid');
+  if ((stopPrice !== undefined || intent.trailingStop) && (intent.timeInForce === 'IOC' || intent.timeInForce === 'FOK')) {
+    throw executionError('not-covered', 'alpaca-stop-tif-unsupported');
+  }
+  if (intent.notional === undefined && !Number.isInteger(qty) && (intent.timeInForce || intent.trailingStop)) {
+    throw executionError('not-covered', 'alpaca-fractional-day-only');
+  }
   if (intent.trailingStop !== undefined) {
     if (intent.notional !== undefined) {
       throw executionError('not-covered', 'alpaca-notional-trailing-stop-unsupported');
     }
-    if (stopPrice !== undefined) throw executionError('rejected', 'alpaca-trailing-stop-conflicts-with-stop-price');
+    if (limit || stopPrice !== undefined) throw executionError('rejected', 'alpaca-trailing-stop-conflicts-with-price');
     const percent = intent.trailingStop.percent;
     if (!Number.isFinite(percent) || percent <= 0) throw executionError('rejected', 'alpaca-trail-percent-invalid');
     return {
@@ -266,9 +269,6 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
       trail_percent: decimalText(percent),
       client_order_id: alpacaClientOrderIdOf(intent.clientOrderId),
     };
-  }
-  if (stopPrice !== undefined && intent.stopKind === 'take-profit') {
-    throw executionError('not-covered', 'alpaca-take-profit-unsupported');
   }
   const type = limit ? (stopPrice === undefined ? 'limit' : 'stop_limit') : (stopPrice === undefined ? 'market' : 'stop');
   if (intent.notional !== undefined) {
@@ -313,7 +313,7 @@ export function alpacaOrderViewOf(raw: Record<string, unknown>): OrderStatusView
   const result: OrderStatusView = {
     status: knownPrice ? status : 'unknown',
     filledQty,
-    filledNotional: filledQty > 0 && avg !== undefined && avg > 0 ? filledQty * avg : 0,
+    filledNotional: filledQty > 0 && avg !== undefined && avg > 0 ? product(filledQty, avg) : 0,
     ...(venueOrderId === undefined ? {} : { venueOrderId }),
   };
   return result;
@@ -327,7 +327,7 @@ export function alpacaOrderViewOf(raw: Record<string, unknown>): OrderStatusView
 export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): TradingExecutor {
   const now = options.now ?? (() => Date.now());
   const timeoutMs = options.timeoutMs ?? 15_000;
-  const maxPositions = options.maxPositions ?? 200;
+  const maxPositions = options.maxPositions ?? 5000;
   const maxOpenOrderPages = options.maxOpenOrderPages ?? 5;
   /**
    * Alpaca 的 replace 会给新订单生成新的 client_order_id；本地仍按原
@@ -386,9 +386,10 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     spec: {
       readonly query?: Readonly<Record<string, string | number | undefined>>;
       readonly body?: Record<string, unknown>;
+      readonly credentials?: { apiKey: string; apiSecret: string };
     } = {},
   ): Promise<HttpResult> {
-    const credentials = await readCredentials(account);
+    const credentials = spec.credentials ?? await readCredentials(account);
     if (credentials === undefined) {
       throw executionError('unauthorized', 'alpaca-credentials-missing: 配置 API Key / API Secret');
     }
@@ -456,12 +457,36 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
   }
 
   function symbolOfIntent(intent: OrderIntent): string {
-    if (intent.instrument.venue !== ALPACA_VENUE) {
+    if (intent.instrument.venue !== ALPACA_VENUE || (intent.instrument.market && intent.instrument.market !== 'stock')) {
       throw executionError('not-covered', `alpaca-instrument-invalid: ${intent.instrument.venue}`);
     }
     const symbol = alpacaSymbolOf(intent.instrument.ticker);
     if (symbol === undefined) throw executionError('not-covered', `alpaca-instrument-invalid: ${intent.instrument.ticker}`);
     return symbol;
+  }
+
+  async function preflight(account: TradingAccount, symbol: string, intent: OrderIntent) {
+    const credentials = await readCredentials(account);
+    if (!credentials) throw executionError('unauthorized', 'alpaca-credentials-missing');
+    const [info, asset] = await Promise.all([
+      call(account, 'GET', '/v2/account', { credentials }).then(r => asRecord(r.body)),
+      call(account, 'GET', '/v2/assets/' + encodeURIComponent(symbol), { credentials }).then(r => asRecord(r.body)),
+    ]);
+    requireAccount(info);
+    requireTradable(asset, symbol);
+    let position: Record<string, unknown> | undefined;
+    if (intent.side === 'sell') {
+      try {
+        position = asRecord((await call(account, 'GET', '/v2/positions/' + encodeURIComponent(symbol), { credentials })).body);
+        if (position?.['symbol'] !== symbol || !['long', 'short'].includes(String(position['side']))) {
+          throw executionError('venue-error', 'alpaca-position-invalid');
+        }
+      } catch (error) {
+        if (!(error instanceof AlpacaHttpError && error.status === 404)) throw error;
+      }
+    }
+    checkOrder(intent, asset, info, position);
+    return credentials;
   }
 
   async function fetchOpenOrders(account: TradingAccount): Promise<Record<string, unknown>[]> {
@@ -480,6 +505,9 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       });
       if (!Array.isArray(result.body)) throw executionError('venue-error', 'alpaca-orders-response-invalid');
       const batch = result.body.map(asRecord).filter((row): row is Record<string, unknown> => row !== undefined);
+      if (batch.length !== result.body.length || batch.some(row => !textOf(row['id']))) {
+        throw executionError('venue-error', 'alpaca-orders-response-invalid');
+      }
       for (const row of batch) {
         const id = textOf(row['id']);
         if (id !== undefined) {
@@ -488,13 +516,13 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
         }
         rows.push(row);
       }
-      if (batch.length < 500) break;
+      if (batch.length < 500) return rows;
       const oldest = batch[batch.length - 1];
-      const createdAt = textOf(oldest?.['created_at']);
+      const createdAt = textOf(oldest?.['submitted_at']) ?? textOf(oldest?.['created_at']);
       if (createdAt === undefined || createdAt === until) break;
       until = createdAt;
     }
-    return rows;
+    throw executionError('venue-error', 'alpaca-orders-incomplete');
   }
 
   return {
@@ -508,8 +536,9 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     venue: ALPACA_VENUE,
     marketType: ALPACA_MARKET,
     settleCurrency: 'USD',
-    orderTypes: ['limit', 'market'],
-    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'trailing-stop', 'notional'],
+    orderTypes: options.mode === 'live' ? ['limit'] : ['limit', 'market'],
+    orderEntryTypes: options.mode === 'live' ? ['limit', 'stop-limit', 'stop-market', 'trailing-stop']
+      : ['limit', 'market', 'stop-limit', 'stop-market', 'trailing-stop', 'notional'],
     timeInForces: ['GTC', 'IOC', 'FOK'],
     postOnly: false,
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
@@ -520,16 +549,8 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     async orderForm(input): Promise<OrderForm> {
       const symbol = alpacaSymbolOf(input.ticker);
       if (symbol === undefined) throw executionError('not-covered', `alpaca-instrument-invalid: ${input.ticker}`);
-      let asset: Record<string, unknown> | undefined;
-      try {
-        const result = await call(input.account, 'GET', `/v2/assets/${encodeURIComponent(symbol)}`);
-        asset = asRecord(result.body);
-      } catch {
-        asset = undefined;
-      }
-      if (asset !== undefined && asset['tradable'] === false) {
-        throw executionError('not-covered', `alpaca-instrument-not-tradable: ${symbol}`);
-      }
+      const asset = asRecord((await call(input.account, 'GET', '/v2/assets/' + encodeURIComponent(symbol))).body);
+      requireTradable(asset, symbol);
       const fractionable = asset?.['fractionable'] === true;
       const minOrderSize = numberOf(asset?.['min_order_size']);
       const minIncrement = numberOf(asset?.['min_trade_increment']);
@@ -545,7 +566,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
               { value: 'extended', label: { zh: '盘前盘后', en: 'Extended hours' } },
             ],
           },
-          { type: 'market', reference: 'last', fields: [] },
+          ...(input.account.mode === 'live' ? [] : [{ type: 'market', reference: 'last' as const, fields: [] }]),
           ...(fractionable && input.account.mode !== 'live'
             ? [{
               type: 'notional',
@@ -571,11 +592,14 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
           ...(priceIncrement === undefined ? {} : { tick: priceIncrement }),
         },
         settlement: { days: 1 },
-        feeds: ['ticker', 'book'],
+        hints: [{
+          zh: '默认当日有效。碎股买入至少 1 美元，不能卖空。费用以券商结算为准。',
+          en: 'Day by default. Fractional buys start at $1. No fractional short sales. Fees settle at the broker.',
+        }],
       };
     },
 
-    async previewOrder(intent: OrderIntent) {
+    async previewOrder(intent: OrderIntent, account) {
       const issues: string[] = [];
       const limit = intent.type === 'limit';
       const price = limit ? intent.limitPrice : intent.referencePrice;
@@ -595,10 +619,6 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       if (intent.trailingStop !== undefined && intent.stopPrice !== undefined) {
         issues.push('trailingStop conflicts with stopPrice');
       }
-      const qtyText = Number.isFinite(intent.qty) ? decimalText(intent.qty) : undefined;
-      if (qtyText !== undefined && qtyText.split('.')[1] !== undefined && qtyText.split('.')[1]!.length > 9) {
-        issues.push('qty has more than 9 decimal places');
-      }
       if (intent.notional !== undefined) {
         if (!Number.isFinite(intent.notional) || intent.notional <= 0) issues.push('notional must be positive');
         else if (Math.abs(intent.notional * 100 - Math.round(intent.notional * 100)) > 1e-6) {
@@ -607,8 +627,17 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
         if (intent.timeInForce !== undefined) issues.push('notional orders require day time in force');
         if (intent.trailingStop !== undefined) issues.push('notional orders do not support trailing stops');
       }
-      const notional = intent.notional
-        ?? (Number.isFinite(intent.qty) && Number.isFinite(price) ? intent.qty * price : 0);
+      let notional = 0;
+      try {
+        alpacaOrderBody(intent, symbolOfIntent(intent));
+        if (intent.accountId !== account.id) throw executionError('unauthorized', 'alpaca-account-mismatch');
+        if (account.mode === 'live' && ['market', 'notional'].includes(entryTypeOf(intent))) {
+          throw executionError('not-covered', 'market-not-allowed-live');
+        }
+        notional = intent.notional ?? product(intent.qty, price);
+      } catch (error) {
+        if (!issues.length) issues.push(error instanceof AlpacaExecutionError ? error.message : 'alpaca-order-invalid');
+      }
       return {
         qty: intent.qty,
         price: Number.isFinite(price) ? price : 0,
@@ -621,9 +650,13 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       if (intent.accountId !== account.id) throw executionError('unauthorized', 'alpaca-account-mismatch');
       const symbol = symbolOfIntent(intent);
       const body = alpacaOrderBody(intent, symbol);
+      if (account.mode === 'live' && ['market', 'notional'].includes(entryTypeOf(intent))) {
+        throw executionError('not-covered', 'market-not-allowed-live');
+      }
       let result: HttpResult;
       try {
-        result = await call(account, 'POST', '/v2/orders', { body });
+        const credentials = await preflight(account, symbol, intent);
+        result = await call(account, 'POST', '/v2/orders', { body, credentials });
       } catch (error) {
         placeFailure(error);
       }
@@ -650,8 +683,8 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
           side: intent.side,
           qty: filledQty,
           price: avg,
-          notional: filledQty * avg,
-          at: now(),
+          notional: view.filledNotional,
+          at: timeOf(raw['filled_at']) ?? now(),
         };
       }
       const resting: RestingOrder = {
@@ -719,6 +752,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       const rows = await fetchOpenOrders(account);
       const mapped: Record<string, unknown>[] = [];
       for (const row of rows) {
+        if (row['asset_class'] && row['asset_class'] !== 'us_equity') continue;
         const symbol = textOf(row['symbol']);
         const id = textOf(row['id']);
         const upstreamClientId = textOf(row['client_order_id']);
@@ -889,30 +923,45 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
         call(account, 'GET', '/v2/positions'),
       ]);
       const info = asRecord(accountResult.body);
-      if (info === undefined) throw executionError('venue-error', 'alpaca-account-response-invalid');
+      if (info === undefined || info['currency'] !== 'USD') throw executionError('venue-error', 'alpaca-account-response-invalid');
       const cash = numberOf(info['cash']);
       const equity = numberOf(info['equity']);
       if (cash === undefined || equity === undefined) {
         throw executionError('venue-error', 'alpaca-account-balance-missing');
       }
       if (!Array.isArray(positionsResult.body)) throw executionError('venue-error', 'alpaca-positions-response-invalid');
+      if (positionsResult.body.length > maxPositions) throw executionError('venue-error', 'alpaca-positions-truncated');
       const positions: HoldingView[] = [];
-      for (const item of positionsResult.body.slice(0, maxPositions)) {
+      let unrealizedPnl: number | undefined = 0;
+      for (const item of positionsResult.body) {
         const row = asRecord(item);
-        if (row === undefined) continue;
+        if (!row) throw executionError('venue-error', 'alpaca-position-invalid');
+        const gain = numberOf(row['unrealized_pl']);
+        unrealizedPnl = gain === undefined || unrealizedPnl === undefined ? undefined : unrealizedPnl + gain;
+        // 账户权益含所有资产。其他资产的股数、乘数不能套用美股规则。
+        if (row['asset_class'] && row['asset_class'] !== 'us_equity') continue;
         const symbol = textOf(row['symbol']);
         const rawQty = numberOf(row['qty']);
-        if (symbol === undefined || rawQty === undefined || rawQty === 0) continue;
+        const avgPrice = numberOf(row['avg_entry_price']);
+        if (!symbol || rawQty === undefined || avgPrice === undefined || avgPrice < 0
+          || (row['side'] !== 'long' && row['side'] !== 'short')) {
+          throw executionError('venue-error', 'alpaca-position-invalid');
+        }
+        if (rawQty === 0) continue;
         const signedQty = row['side'] === 'short' ? -Math.abs(rawQty) : Math.abs(rawQty);
-        const avgPrice = numberOf(row['avg_entry_price']) ?? 0;
         const markPrice = numberOf(row['current_price']) ?? avgPrice;
         const marketValue = numberOf(row['market_value']);
+        const available = signedQty > 0 ? numberOf(row['qty_available']) : undefined;
+        if (available !== undefined && (available < 0 || available > signedQty)) {
+          throw executionError('venue-error', 'alpaca-position-available-invalid');
+        }
         positions.push({
           instrument: { venue: ALPACA_VENUE, ticker: symbol.toUpperCase(), market: ALPACA_MARKET },
           qty: signedQty,
           avgPrice,
           markPrice,
           notional: Math.abs(marketValue ?? signedQty * markPrice),
+          ...(available === undefined ? {} : { sellableQty: available, frozenQty: Number((signedQty - available).toFixed(9)) }),
         });
       }
       const buyingPower = numberOf(info['effective_buying_power']) ?? numberOf(info['buying_power']);
@@ -926,6 +975,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
         ...(buyingPower === undefined ? {} : { buyingPower }),
         ...(margin === undefined ? {} : { margin }),
         ...(maintenanceMargin === undefined ? {} : { maintenanceMargin }),
+        ...(unrealizedPnl === undefined ? {} : { unrealizedPnl }),
         ...(dayPnl === undefined ? {} : { dayPnl }),
         positions,
       };
@@ -955,10 +1005,15 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
 
     async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
       try {
-        await call(account, 'GET', '/v2/account');
+        const info = asRecord((await call(account, 'GET', '/v2/account')).body);
+        requireAccount(info);
+        if (numberOf(info['cash']) === undefined || numberOf(info['equity']) === undefined) {
+          throw executionError('venue-error', 'alpaca-account-balance-missing');
+        }
+        await fetchOpenOrders(account);
         return { ok: true };
       } catch (error) {
-        return { ok: false, message: error instanceof Error ? error.message : 'alpaca reconcile failed' };
+        return { ok: false, message: error instanceof AlpacaHttpError || error instanceof AlpacaExecutionError ? error.message : 'alpaca reconcile failed' };
       }
     },
 
