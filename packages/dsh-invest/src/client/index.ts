@@ -1409,7 +1409,7 @@ export {
   type SourcesLoad,
 } from './sources-store.ts';
 export { createSymbolCatalogApi, loadSymbolQuotes } from './symbol-catalog.ts';
-export { quoteSparkUri, sparkDataUri, type SparkOptions, type SparkPalette } from './spark.ts';
+export { quoteSparkUri, sparkDataUri, sparkXsOfQuote, type SparkOptions, type SparkPalette } from './spark.ts';
 export type { SymbolCatalogApiOptions, SymbolQuoteTarget } from './symbol-catalog.ts';
 
 export type {

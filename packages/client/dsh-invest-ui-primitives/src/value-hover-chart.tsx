@@ -27,6 +27,8 @@ export interface ValueHoverChartProps {
   readonly formatValue: (value: number | undefined) => string;
   /** 与 points 同长的成交量；有值时在价格区下方画柱，价格区相应收窄。 */
   readonly volumes?: readonly number[];
+  /** 与 points 同长的横轴比例（0–1）；有交易时段的行情把休市段压掉时用它。 */
+  readonly xs?: readonly number[];
   /** 右轴的 0% 对应左轴的值；缺省为第一个点。 */
   readonly rightReference?: number;
   /** 右轴 1% 对应的左轴步长；缺省为第一个点的绝对值。 */
@@ -96,12 +98,22 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
   const volumeBottom = TOP + plotHeight;
   const span = high - low;
   const timeSpan = last.at - first.at;
-  const xOf = (at: number): number => timeSpan <= 0
-    ? plotWidth / 2
-    : ((at - first.at) / timeSpan) * plotWidth;
+  const xs = props.xs !== undefined && props.xs.length === props.points.length ? props.xs : undefined;
+  const xOfIndex = (index: number): number => {
+    if (xs !== undefined) return Math.min(1, Math.max(0, xs[index]!)) * plotWidth;
+    const point = props.points[index]!;
+    return timeSpan <= 0 ? plotWidth / 2 : ((point.at - first.at) / timeSpan) * plotWidth;
+  };
+  const xOf = (at: number): number => {
+    if (xs !== undefined) {
+      const index = props.points.findIndex((point) => point.at === at);
+      if (index !== -1) return xOfIndex(index);
+    }
+    return timeSpan <= 0 ? plotWidth / 2 : ((at - first.at) / timeSpan) * plotWidth;
+  };
   const yOf = (value: number): number => TOP + (1 - (value - low) / span) * priceHeight;
-  const line = props.points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${xOf(point.at).toFixed(2)} ${yOf(point.value).toFixed(2)}`).join(' ');
-  const area = `${line} L ${xOf(last.at).toFixed(2)} ${priceBottom.toFixed(2)} L ${xOf(first.at).toFixed(2)} ${priceBottom.toFixed(2)} Z`;
+  const line = props.points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${xOfIndex(index).toFixed(2)} ${yOf(point.value).toFixed(2)}`).join(' ');
+  const area = `${line} L ${xOfIndex(props.points.length - 1).toFixed(2)} ${priceBottom.toFixed(2)} L ${xOfIndex(0).toFixed(2)} ${priceBottom.toFixed(2)} Z`;
   const up = last.value >= reference;
   const color = up ? 'var(--dsh-invest-up, #f6465d)' : 'var(--dsh-invest-down, #0ecb81)';
   const pctOf = (value: number): number => base === 0 ? 0 : ((value - reference) / base) * 100;
@@ -125,7 +137,7 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
         return;
       }
       const command = rightPen ? 'L' : 'M';
-      rightLine += `${command} ${xOf(props.points[index]!.at).toFixed(2)} ${rightYOf(value).toFixed(2)} `;
+      rightLine += `${command} ${xOfIndex(index).toFixed(2)} ${rightYOf(value).toFixed(2)} `;
       rightPen = true;
     });
   }
@@ -244,7 +256,7 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
         stroke={color}
         strokeDasharray="3 2"
       />
-      <circle cx={xOf(last.at)} cy={currentY} r="2.2" fill={color} />
+      <circle cx={xOfIndex(props.points.length - 1)} cy={currentY} r="2.2" fill={color} />
       <g data-testid="value-hover-current-pill">
         <rect x={currentPillX} y={currentY - 7} width={currentPillWidth} height="14" rx="2" fill={color} />
         <text
@@ -265,7 +277,7 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
             return (
               <rect
                 key={`vol-${point.at}-${index}`}
-                x={xOf(point.at) - width / 2}
+                x={xOfIndex(index) - width / 2}
                 y={volumeBottom - height}
                 width={width}
                 height={Math.max(0.5, height)}
