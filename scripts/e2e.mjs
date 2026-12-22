@@ -112,6 +112,8 @@ const POLYGON_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-polygon');
 const TWELVEDATA_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-twelvedata');
 // 美股分钟线:Alpaca(需 APCA_API_KEY_ID / APCA_API_SECRET_KEY;没配时故事自己跳过)。
 const ALPACA_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-alpaca');
+// Kalshi 预测市场执行：本地 mock 用真实交易路由走通下单/改单/撤单。
+const KALSHI_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-kalshi');
 // 美股分钟线:Tiingo(需 TIINGO_API_KEY;没配时故事自己跳过)。
 const TIINGO_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tiingo');
 // 美股目录/报价/简况/新闻:Finnhub(需 FINNHUB_API_KEY;没配时故事自己跳过)。
@@ -535,6 +537,23 @@ async function main() {
     process.env.EASTMONEY_TRENDS_ORIGIN = eastmoneyOverrideUrl;
   }
 
+  /*
+   * Alpaca / Kalshi 交易 HTTP 替身：只在 e2e 进程里把两个 provider 的端点指向
+   * 本地服务（真实下单绝不发生）。`DSH_E2E_TRADING_HTTP_OFF=1` 时不启动，
+   * 让测试走真实端点/真实凭据。
+   */
+  let tradingHttpMock;
+  if (process.env.DSH_E2E_TRADING_HTTP_OFF !== '1') {
+    const { startMockAlpaca, startMockKalshi } = await import('../e2e/fixtures/mock-trading-http.mjs');
+    const alpaca = await startMockAlpaca();
+    const kalshi = await startMockKalshi();
+    process.env.DSH_INVEST_ALPACA_PAPER_BASE = alpaca.url;
+    process.env.DSH_INVEST_ALPACA_LIVE_BASE = alpaca.url;
+    process.env.DSH_INVEST_KALSHI_ORIGIN = kalshi.url;
+    tradingHttpMock = { alpaca, kalshi };
+    console.info(`[e2e] mock Alpaca trading: ${alpaca.url}; mock Kalshi: ${kalshi.url}`);
+  }
+
   let dshProcess;
   let exitCode = 1;
   try {
@@ -630,6 +649,9 @@ async function main() {
       const wantsTdx = (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
         || process.env.DSH_E2E_TDX === '1';
       if (wantsTdx) bundles.push(TDX_DIR);
+      // Kalshi 尚未进全量清单（它不提供行情数据）；只有跑它的故事时才装，避免改变
+      // 其它套件的 venue/执行器清单。
+      if ((process.env.DSH_E2E_PATH ?? '').includes('provider-kalshi')) bundles.push(KALSHI_DIR);
       // Binance 是图表故事里的 BINANCE / 交易账户；CCXT 默认用 mock 模块（104 所本地
       // 可点，真实公网烟测用 DSH_E2E_REAL_CCXT=1）；Polymarket 走公开 REST，不要 Key。
       bundles.push(BINANCE_DIR, CCXT_DIR, POLYMARKET_DIR, FMP_DIR);
@@ -740,6 +762,8 @@ async function main() {
     await vibenMock?.close();
     await tushareMock?.close();
     await eastmoneyMock?.close();
+    await tradingHttpMock?.alpaca.close();
+    await tradingHttpMock?.kalshi.close();
     if (process.env.DSH_E2E_KEEP === '1') {
       console.log(`[e2e] 保留现场: dshHome=${dshHome} workspace=${workspace}`);
     } else {
