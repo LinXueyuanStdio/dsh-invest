@@ -7,16 +7,12 @@
 import type { ExecutorSessionView, PositionView, PortfolioSlice } from 'dsh-invest-executor-api';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import type { WatchlistQuote } from 'dsh-invest/client/service';
+import { isInverseInstrument, positionUnrealizedOf, positionValuationOf } from 'dsh-invest/client';
 
 function amountOf(raw: string | null | undefined): number | undefined {
   if (raw === undefined || raw === null || raw.trim() === '') return undefined;
   const value = Number(raw);
   return Number.isFinite(value) ? value : undefined;
-}
-
-/** 反向合约（币本位）：浮盈按张数×面值×(1/均价−1/标记价)算。 */
-function isInversePosition(position: Pick<PositionView, 'instrument'>): boolean {
-  return position.instrument.market?.startsWith('inverse-') === true;
 }
 
 export function positionPnlAt(position: PositionView, price: number): number | undefined {
@@ -25,10 +21,14 @@ export function positionPnlAt(position: PositionView, price: number): number | u
   if (qty === undefined || avg === undefined || qty === 0 || avg <= 0 || !Number.isFinite(price) || price <= 0) {
     return undefined;
   }
-  if (!isInversePosition(position)) return (price - avg) * qty;
   const notional = amountOf(position.notional);
-  if (notional === undefined || notional === 0) return undefined;
-  return Math.sign(qty) * Math.abs(notional) * (1 / avg - 1 / price);
+  return positionUnrealizedOf({
+    instrument: position.instrument,
+    qty,
+    avg,
+    mark: price,
+    ...(notional === undefined ? {} : { notional }),
+  });
 }
 
 function quotePriceOf(quote: WatchlistQuote | undefined): number | undefined {
@@ -44,11 +44,25 @@ export function markedPositionOf(position: PositionView, quote: WatchlistQuote |
   const pnl = positionPnlAt(position, markPrice);
   if (pnl === undefined) return position;
   const notional = amountOf(position.notional);
+  const nextNotional = notional === undefined || isInverseInstrument(position.instrument)
+    ? notional
+    : notional * (markPrice / mark);
+  const valuation = positionValuationOf({
+    instrument: position.instrument,
+    qty: amountOf(position.qty) ?? 0,
+    avg: amountOf(position.avg) ?? 0,
+    mark: markPrice,
+    ...(nextNotional === undefined ? {} : { notional: nextNotional }),
+    ...(position.leverage === undefined ? {} : { leverage: position.leverage }),
+    ...(amountOf(position.margin) === undefined ? {} : { margin: amountOf(position.margin)! }),
+  });
   return {
     ...position,
     mark: String(markPrice),
     unrealizedPnl: String(pnl),
-    ...(notional === undefined || isInversePosition(position) ? {} : { notional: String(notional * (markPrice / mark)) }),
+    ...(nextNotional === undefined ? {} : { notional: String(nextNotional) }),
+    ...(valuation.margin === undefined ? {} : { margin: String(valuation.margin) }),
+    ...(valuation.marginReturn === undefined ? {} : { marginReturn: String(valuation.marginReturn) }),
   };
 }
 

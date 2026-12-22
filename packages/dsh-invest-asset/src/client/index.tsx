@@ -196,6 +196,7 @@ export function apply(ctx: ClientCtx): void {
       ...(invest?.data === undefined ? {} : { data: invest.data }),
       ...(invest?.quotes === undefined ? {} : { quotes: invest.quotes }),
       ...(invest?.portfolios === undefined ? {} : { portfolios: invest.portfolios }),
+      ...(invest?.history === undefined ? {} : { history: invest.history }),
       openSession: openExecutorSession,
       openWorkbench: openTradingWorkbench,
     });

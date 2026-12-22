@@ -23,7 +23,7 @@ import { HoverCard, Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionSummaryView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
 import { instrumentRefKey, marketOfKey, MARKET_FAMILIES, type MarketFamily } from 'dsh-invest/identity';
 import { LIVE_EXECUTOR_SESSION_ID } from '../constants.ts';
-import type { WatchlistQuote, InvestPortfoliosApi } from 'dsh-invest/client/service';
+import type { WatchlistQuote, InvestPortfoliosApi, InvestHistoryApi } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
 import type { LocaleSource } from '../i18n.ts';
 import type { InvestDataApi } from 'dsh-invest/client/service';
@@ -42,7 +42,15 @@ import { readExecutorSessionEquity } from 'dsh-invest/client';
 import { loadSymbolQuotes } from 'dsh-invest/client';
 import { formatMoney, formatPct } from '../format.ts';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
-import { quoteSparkUri, sparkDataUri, sparkXsOfQuote, type SparkPalette } from 'dsh-invest/client';
+import {
+  hydrateQuoteSparks,
+  positionValuationOf,
+  quoteSparkUri,
+  rememberQuoteSparks,
+  sparkDataUri,
+  sparkXsOfQuote,
+  type SparkPalette,
+} from 'dsh-invest/client';
 import {
   sessionIdOfSlot,
   useSessionWorkspaceOfSlot,
@@ -92,6 +100,8 @@ export interface SessionTradingSectionProps extends SessionSlotProps, SessionTra
   readonly quotes?: InvestQuotesApi;
   /** 资产页的实盘账户组合；权益行的账户总盈亏与收益率取这一份交易所快照。 */
   readonly portfolios?: InvestPortfoliosApi;
+  /** 核心行情历史库；和自选迷你走势共用 spark 补水合链路。 */
+  readonly history?: InvestHistoryApi;
   /** 测试/嵌入的替身；缺省走真实 HTTP、mux 与页面导航。 */
   readonly listSessions?: ExecutorSessionListReader;
   readonly readSessionView?: ExecutorSessionViewReader;
@@ -179,18 +189,33 @@ function dirOf(pct: number | undefined): 'up' | 'down' | 'flat' {
 }
 
 function returnPctOf(position: PositionView): number | undefined {
-  const pnl = amountOf(position.unrealizedPnl);
+  const executorReturn = amountOf(position.marginReturn);
+  if (executorReturn !== undefined) return executorReturn * 100;
   const qty = amountOf(position.qty);
   const avg = amountOf(position.avg);
-  if (pnl === undefined || qty === undefined || avg === undefined || qty === 0 || avg <= 0) return undefined;
+  const mark = amountOf(position.mark);
+  if (qty === undefined || avg === undefined || qty === 0 || avg <= 0) return undefined;
+  if (mark !== undefined && mark > 0) {
+    const notional = amountOf(position.notional);
+    const valuation = positionValuationOf({
+      instrument: position.instrument,
+      qty,
+      avg,
+      mark,
+      ...(notional === undefined ? {} : { notional }),
+      ...(position.leverage === undefined ? {} : { leverage: position.leverage }),
+      ...(amountOf(position.margin) === undefined ? {} : { margin: amountOf(position.margin)! }),
+    });
+    if (valuation.marginReturn !== undefined) return valuation.marginReturn * 100;
+  }
   if (position.instrument.market?.startsWith('inverse-') === true) {
-    const mark = amountOf(position.mark);
     return mark === undefined || !Number.isFinite(mark) || mark <= 0
       ? undefined
       : ((mark - avg) / avg) * Math.sign(qty) * 100;
   }
+  const pnl = amountOf(position.unrealizedPnl);
   const cost = Math.abs(qty) * avg;
-  return cost > 0 ? (pnl / cost) * 100 : undefined;
+  return pnl !== undefined && cost > 0 ? (pnl / cost) * 100 : undefined;
 }
 
 function markKeyOf(accountId: string, instrument: PositionView['instrument']): string {
@@ -298,6 +323,7 @@ function useLiveAccountPortfolios(
 function usePositionQuotes(
   positions: readonly PositionView[],
   quotes: InvestQuotesApi | undefined,
+  history: InvestHistoryApi | undefined,
 ): ReadonlyMap<string, WatchlistQuote> {
   const [byKey, setByKey] = useState<ReadonlyMap<string, WatchlistQuote>>(new Map());
   const slowRef = useRef<ReadonlyMap<string, WatchlistQuote>>(new Map());
@@ -343,21 +369,54 @@ function usePositionQuotes(
       onQuotes: (next) => {
         if (!alive) return;
         streamRef.current = new Map(next.map((quote) => [quote.key, quote]));
+        if (history !== undefined) rememberQuoteSparks(next, history);
         publish();
+        const missing = next.filter((quote) => quote.spark === undefined);
+        if (history !== undefined && missing.length > 0) {
+          void hydrateQuoteSparks(missing, history).then((patched) => {
+            if (!alive) return;
+            const updated = new Map(streamRef.current);
+            let changed = false;
+            for (const quote of patched) {
+              if (quote.spark === undefined) continue;
+              updated.set(quote.key, quote);
+              changed = true;
+            }
+            if (changed) {
+              streamRef.current = updated;
+              publish();
+            }
+          });
+        }
       },
     });
-    // 推送帧只保证价格/涨跌；spark、名称等慢字段与自选主表同走一次 HTTP 快照。
-    void loadSymbolQuotes(rows, { signal: controller.signal }).then((snapshot) => {
+    const applySlow = async (snapshot: ReadonlyMap<string, WatchlistQuote>): Promise<void> => {
       if (!alive) return;
-      slowRef.current = snapshot;
-      publish();
-    });
+      slowRef.current = new Map(snapshot);
+      if (history !== undefined) {
+        rememberQuoteSparks([...snapshot.values()], history);
+        const missing = [...snapshot.values()].filter((quote) => quote.spark === undefined);
+        if (missing.length > 0) {
+          const patched = await hydrateQuoteSparks(missing, history);
+          if (!alive) return;
+          const next = new Map(slowRef.current);
+          for (const quote of patched) {
+            if (quote.spark !== undefined) next.set(quote.key, quote);
+          }
+          slowRef.current = next;
+        }
+      }
+      if (alive) publish();
+    };
+    // 推送帧只保证价格/涨跌；spark、名称等慢字段与自选主表同走一次 HTTP 快照，
+    // 缺 spark 时再从核心历史库补齐（与自选迷你走势同一条链路）。
+    void loadSymbolQuotes(rows, { signal: controller.signal }).then(applySlow, () => undefined);
     return () => {
       alive = false;
       controller.abort();
       off?.();
     };
-  }, [quotes, signature]);
+  }, [quotes, signature, history]);
   return byKey;
 }
 
@@ -807,7 +866,7 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
   const selectedSessionId = selectedId ?? (showingLive ? LIVE_EXECUTOR_SESSION_ID : undefined);
   const quotes = props.quotes ?? currentInvestService()?.quotes;
   const selectedPositions = selectedView.view?.positions ?? EMPTY_POSITIONS;
-  const quoteByKey = usePositionQuotes(selectedPositions, quotes);
+  const quoteByKey = usePositionQuotes(selectedPositions, quotes, props.history);
   const pricedView = useMemo(
     () => (selectedView.view === undefined ? undefined : markedSessionViewOf(selectedView.view, quoteByKey)),
     [selectedView.view, quoteByKey],
@@ -925,6 +984,8 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
                 sessionLabel={showingLive ? t('trading.mode.live') : selectedBound === undefined ? '' : sessionLabelOf(t, selectedBound)}
                 t={t}
                 locale={kit.locale}
+                positions={pricedView.positions}
+                quotes={quoteByKey}
               />
             </div>
             <Positions t={t} view={pricedView} quoteByKey={quoteByKey} palette={palette} colorScheme={scheme} locale={kit.locale} />

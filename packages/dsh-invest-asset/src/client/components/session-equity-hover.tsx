@@ -15,13 +15,15 @@ import {
   type ReactNode,
 } from 'react';
 import { HoverCard } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { LocaleId } from 'dsh-invest/client/service';
+import type { LocaleId, WatchlistQuote } from 'dsh-invest/client/service';
+import type { PositionView } from 'dsh-invest-executor-api';
 import type { Translate } from '../i18n.ts';
 import { equitySeriesOf, equityStartOf, readExecutorSessionEquity, type ExecutorEquityPointView } from 'dsh-invest/client';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
 import { formatMoney, formatPct } from '../format.ts';
 import { sparkDataUri, type SparkPalette } from 'dsh-invest/client';
 import { QuoteHoverCard, ValueHoverChart } from 'dsh-invest-ui-primitives';
+import { equityWindowChartOf, equityWindowOf } from './session-equity-window.ts';
 
 type SessionHoverCardProps = {
   readonly anchor: ReactNode;
@@ -65,6 +67,9 @@ export interface SessionEquityHoverProps {
   readonly sessionLabel: string;
   readonly t: Translate;
   readonly locale: LocaleId;
+  /** 当前持仓，用来决定今日时段还是 24 小时窗口。 */
+  readonly positions?: readonly PositionView[];
+  readonly quotes?: ReadonlyMap<string, WatchlistQuote>;
 }
 
 function readPoints(rows: readonly ExecutorEquityPointView[]): readonly EquityPoint[] {
@@ -199,7 +204,7 @@ function EquitySummaryRow({ equity, pnl, totalReturn, equity24h, currency, spark
   );
 }
 
-function EquityCard({ state, equity, pnl, totalReturn, equity24h, from, to, currency, sessionLabel, t, locale, colorScheme }: {
+function EquityCard({ state, equity, pnl, totalReturn, equity24h, from, to, xs, currency, sessionLabel, t, locale, colorScheme }: {
   readonly state: EquityState;
   readonly equity: number | undefined;
   readonly pnl: number | undefined;
@@ -207,6 +212,7 @@ function EquityCard({ state, equity, pnl, totalReturn, equity24h, from, to, curr
   readonly equity24h: number | undefined;
   readonly from?: number;
   readonly to?: number;
+  readonly xs?: readonly number[];
   readonly currency: string;
   readonly sessionLabel: string;
   readonly t: Translate;
@@ -232,6 +238,7 @@ function EquityCard({ state, equity, pnl, totalReturn, equity24h, from, to, curr
         points={state.points.map((point) => ({ at: point.at, value: point.equity }))}
         {...(from === undefined ? {} : { from })}
         {...(to === undefined ? {} : { to })}
+        {...(xs === undefined ? {} : { xs })}
         locale={locale === 'zh' ? 'zh' : 'en'}
         labels={{
           loading: t('sessionPanel.trading.equityLoading'),
@@ -291,7 +298,13 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
     if (last.equity === equity) return state.points;
     return [...state.points, { at: Math.max(Date.now(), last.at + 1), equity }];
   }, [props.equity, state.points]);
-  const chart = useMemo(() => equityChartWindowOf(points), [points]);
+  const window = useMemo(() => equityWindowOf({
+    points,
+    positions: props.positions ?? [],
+    quotes: props.quotes ?? new Map<string, WatchlistQuote>(),
+    now: Date.now(),
+  }), [points, props.positions, props.quotes]);
+  const chart = useMemo(() => equityWindowChartOf(points, window, props.equity), [points, window, props.equity]);
   const equity24h = chart.equity24h;
   const displayState = useMemo<EquityState>(() => ({ ...state, points: chart.points }), [chart, state]);
   const values = chart.points.map((point) => point.equity);
@@ -308,9 +321,9 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
     const first = chart.points[0];
     const last = chart.points.at(-1);
     const span = chart.from !== undefined && chart.to !== undefined ? chart.to - chart.from : 0;
-    const xs = chart.from !== undefined && span > 0
+    const xs = chart.xs ?? (chart.from !== undefined && span > 0
       ? chart.points.map((point) => (point.at - chart.from!) / span)
-      : undefined;
+      : undefined);
     return sparkDataUri(values, last !== undefined && first !== undefined
       ? last.equity >= first.equity
       : (equity24h ?? 0) >= 0, {
@@ -348,6 +361,7 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
           equity24h={equity24h}
           {...(chart.from === undefined ? {} : { from: chart.from })}
           {...(chart.to === undefined ? {} : { to: chart.to })}
+          {...(chart.xs === undefined ? {} : { xs: chart.xs })}
           currency={props.currency}
           sessionLabel={props.sessionLabel}
           t={props.t}

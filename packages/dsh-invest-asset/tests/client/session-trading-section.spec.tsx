@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ExecutorSessionSummaryView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
 import { LIVE_EXECUTOR_SESSION_ID } from '../../src/client/constants.ts';
 import { instrumentRefKey } from 'dsh-invest/identity';
-import type { InvestPortfoliosApi, InvestQuotesApi, InvestQuotesHandlers } from 'dsh-invest/client/service';
+import type { InvestHistoryApi, InvestPortfoliosApi, InvestQuotesApi, InvestQuotesHandlers } from 'dsh-invest/client/service';
 import type { WatchlistQuote } from 'dsh-invest/client/service';
 import { createLocaleSource, fallbackTranslate } from '../../src/client/i18n.ts';
 import { PositionHoverContent, SessionTradingSection } from '../../src/client/components/session-trading-section.tsx';
@@ -277,6 +277,53 @@ describe('SessionTradingSection', () => {
     expect(position?.textContent).toContain('+2.27%');
     expect(position?.textContent).toContain('45,000.00');
     expect(position?.querySelector('[data-testid="session-trading-position-spark"]')).not.toBeNull();
+    mounted.unmount();
+  });
+
+  test('持仓报价缺 spark 时从核心历史库补水合', async () => {
+    const now = Date.now();
+    const instrument = { venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' };
+    const position = positionOf('BTC/USDT:USDT', {
+      instrument,
+      qty: '0.5',
+      avg: '40000',
+      mark: '45000',
+      unrealizedPnl: '2500',
+      notional: '22500',
+    });
+    const full = quoteOf('BTC/USDT:USDT', 45_000, 2.27);
+    const { spark: _spark, sparkTimes: _times, sparkAxis: _axis, ...bare } = full;
+    const quote = { ...bare, key: instrumentRefKey(instrument), market: instrument.market };
+    const readLine = vi.fn(async () => [
+      { time: now - 3_600_000, value: 44_000, average: 44_100, volume: 1 },
+      { time: now - 1_800_000, value: 45_000, average: 44_500, volume: 2 },
+    ]);
+    const history: InvestHistoryApi = {
+      readLine,
+      writeLine: vi.fn(async () => undefined),
+    };
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-history-spark"
+        localeSource={createLocaleSource()}
+        listSessions={async () => []}
+        readSessionView={reader(viewOf(), viewOf({ positionList: [position] }))}
+        quotes={quotesOf([quote])}
+        history={history}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    expect(readLine).toHaveBeenCalledWith({
+      venue: 'binance',
+      ticker: 'BTC/USDT:USDT',
+      timeframe: '1m',
+      session: 'spark',
+    });
+    const row = mounted.query('[data-testid="session-trading-position"]');
+    expect(row?.querySelector('[data-testid="session-trading-position-spark"]')).not.toBeNull();
+    expect(row?.textContent).toContain('+12.50%');
     mounted.unmount();
   });
 
