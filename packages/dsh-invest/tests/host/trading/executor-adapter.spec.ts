@@ -240,8 +240,9 @@ test('writes only current events for an immediately filled limit order (submitte
   expect(sink.events[4]?.data).toEqual({
     fillId: 'es_1-act-1:1:1', orderId: 'o-1', clientOrderId: 'es_1-act-1',
     instrument: { venue: 'binance', ticker: 'BTCUSDT' }, executorId: 'paper:binance:linear-usdt',
-    accountId: 'acc-1', mode: 'paper', side: 'buy', qty: 1, price: 1, fee: 0, source: 'session',
+    accountId: 'acc-1', mode: 'paper', side: 'buy', qty: 1, price: 1, source: 'session',
   });
+  expect(sink.events[4]?.data).not.toHaveProperty('fee');
   expect(sink.events[5]?.data).toMatchObject({ executorId: 'paper:binance:linear-usdt', method: 'order.place', ok: true });
 });
 

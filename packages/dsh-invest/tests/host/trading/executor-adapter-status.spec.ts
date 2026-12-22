@@ -54,3 +54,27 @@ test('order.modify 收到 expired 也折成 canceled', async () => {
   expect(events.map((event) => event.type)).toContain('order/canceled');
   expect(events.map((event) => event.type)).not.toContain('order/rejected');
 });
+
+test('上游没报 feeNotional 时 fill 不带 fee 字段，不写 0 冒充', async () => {
+  const events: PendingExecutorEvent[] = [];
+  const executor = adapt({
+    id: 'paper:binance:linear-usdt', modes: ['paper'],
+    place: async () => ({ orderId: 'o-1' }),
+    orderStatus: async () => ({ status: 'partial', filledQty: 0.4, filledNotional: 40, venueOrderId: 'v-1' }),
+  } as TradingExecutor, events);
+  await executor.recover?.({ orders: [{ clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: 1, price: 100, filledQty: 0 }] });
+  const fill = events.find((event) => event.type === 'fill/fill');
+  expect(fill?.data).toMatchObject({ qty: 0.4, price: 100 });
+  expect(fill?.data).not.toHaveProperty('fee');
+});
+
+test('上游报了 feeNotional 时 fill 正常带 fee', async () => {
+  const events: PendingExecutorEvent[] = [];
+  const executor = adapt({
+    id: 'paper:binance:linear-usdt', modes: ['paper'],
+    place: async () => ({ orderId: 'o-1' }),
+    orderStatus: async () => ({ status: 'partial', filledQty: 0.4, filledNotional: 40, feeNotional: 0.1, venueOrderId: 'v-1' }),
+  } as TradingExecutor, events);
+  await executor.recover?.({ orders: [{ clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: 1, price: 100, filledQty: 0 }] });
+  expect(events.find((event) => event.type === 'fill/fill')?.data).toMatchObject({ fee: 0.1 });
+});
