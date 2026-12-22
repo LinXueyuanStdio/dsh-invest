@@ -1,7 +1,7 @@
 /**
- * dsh-invest-provider-jpx 的 host 单入口构建。
+ * dsh-invest-provider-jpx 的双入口构建。
  *
- * 本包没有浏览器半；产物只有 `lib/index.js`。SheetJS 解析器由运行期依赖
+ * host 半构建 `lib/index.js`，client 半构建 `lib/client.js`。SheetJS 解析器由运行期依赖
  * `dsh-invest-shared` 提供(它把 `xlsx` 编译在自己的产物里),本包不重复打。
  *
  * 自检拦的都是「esbuild 会通过、装进宿主才炸/静默失效」的错误：运行期 import 核心、
