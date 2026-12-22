@@ -1086,13 +1086,13 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
       return {
         currency,
         entries: [
-          { type: 'limit', fields: ['price'] },
-          { type: 'market', reference: 'last', fields: [] },
-          { type: 'stop-limit', fields: ['price', 'triggerPrice'] },
-          { type: 'stop-market', fields: ['triggerPrice'] },
-          { type: 'take-profit-limit', fields: ['price', 'triggerPrice'] },
-          { type: 'take-profit-market', fields: ['triggerPrice'] },
-          { type: 'trailing-stop', fields: ['trailingPercent'] },
+          { type: 'limit', fields: ['price', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
+          { type: 'market', reference: 'last', fields: ['timeInForce'], timeInForces: ['GTC', 'IOC'] },
+          { type: 'stop-limit', fields: ['price', 'triggerPrice', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
+          { type: 'stop-market', fields: ['triggerPrice', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
+          { type: 'take-profit-limit', fields: ['price', 'triggerPrice', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
+          { type: 'take-profit-market', fields: ['triggerPrice', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
+          { type: 'trailing-stop', fields: ['trailingPercent', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
         ],
         // Futu 没有按标的查询最小价位的公开异步接口；数量/价位约束由 OpenD 校验。
         quantity: { unit: 'share', minQty: 0, step: 0 },

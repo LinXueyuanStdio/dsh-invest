@@ -636,6 +636,9 @@ describe('Futu 下单表单与预演', () => {
       'limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop',
     ]);
     expect(hk?.quantity).toMatchObject({ unit: 'share', minQty: 0, step: 0 });
+    const limit = hk?.entries.find((entry) => entry.type === 'limit');
+    expect(limit?.fields).toContain('timeInForce');
+    expect(limit?.timeInForces).toEqual(['GTC', 'IOC']);
     expect((await executor.orderForm!({ account: ACCOUNT_HK, ticker: 'AAPL.US' }))?.currency).toBe('USD');
     expect((await executor.orderForm!({ account: ACCOUNT_HK, ticker: '600519.SH' }))?.currency).toBe('CNY');
     await expect(executor.orderForm!({ account: ACCOUNT_HK, ticker: 'NOPE' })).rejects.toMatchObject({ code: 'not-covered' });
