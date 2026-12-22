@@ -142,6 +142,10 @@ export async function handleAiRoute(
   }
   const route = url.pathname.slice(`${AI_PREFIX}/`.length);
   const method = (req.method ?? 'GET').toUpperCase();
+  if ((method === 'POST' || method === 'PUT' || method === 'PATCH') && !isJsonRequest(req)) {
+    send(res, 415, { ok: false, code: 'unsupported-media-type', message: '只接受 application/json。' });
+    return true;
+  }
   let scope: WatchlistScope;
   try {
     scope = scopeOf(req, deps.sessions);
@@ -203,4 +207,11 @@ export async function handleAiRoute(
   }
   send(res, 404, { ok: false, code: 'not-found' });
   return true;
+}
+
+function isJsonRequest(req: DynamicRequestLike): boolean {
+  const raw = req.headers?.['content-type'];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === undefined || value.trim() === '') return true;
+  return /^application\/json(?:\s*;|$)/iu.test(value.trim());
 }

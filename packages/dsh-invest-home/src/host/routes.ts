@@ -51,6 +51,7 @@ export const HOME_CACHE_BODY_LIMIT = 2 * 1024 * 1024;
 export interface HomeRouteRequest {
   readonly method?: string;
   readonly url?: string;
+  readonly headers?: Readonly<Record<string, string | readonly string[] | undefined>>;
   /** 本机门的判据;读不到时按「不是本机」处理。 */
   readonly socket?: { readonly remoteAddress?: string };
   on?(event: string, listener: (...args: unknown[]) => void): unknown;
@@ -298,6 +299,10 @@ export async function handleHomeRoute(
     return true;
   }
   const method = (req.method ?? 'GET').toUpperCase();
+  if ((method === 'POST' || method === 'PUT' || method === 'PATCH') && !isJsonRequest(req)) {
+    fail(req, res, 415, 'unsupported-media-type', '只接受 application/json。');
+    return true;
+  }
   const allow = (methods: readonly string[]): void => {
     res.setHeader('allow', methods.join(', '));
   };
@@ -432,6 +437,13 @@ export async function handleHomeRoute(
     fail(req, res, failure.status, failure.code, errorMessage(error), failure.revision);
   }
   return true;
+}
+
+function isJsonRequest(req: HomeRouteRequest): boolean {
+  const raw = req.headers?.['content-type'];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === undefined || value.trim() === '') return true;
+  return /^application\/json(?:\s*;|$)/iu.test(value.trim());
 }
 
 /** 人话消息:带上原错误,诊断时不必再去翻日志。 */

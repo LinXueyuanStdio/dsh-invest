@@ -414,7 +414,7 @@ export function apply(ctx: HostCtx): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: HOME_ROUTE_PREFIX,
-        auth: 'anonymous',
+        auth: 'required',
         /*
          * 前缀路由**必须答满**:webServer 不看返回值,谁都不写响应就是挂住连接。
          * `handleHomeRoute` 已经认领整段前缀;这里再兜一次,覆盖「载体把前缀剥掉、

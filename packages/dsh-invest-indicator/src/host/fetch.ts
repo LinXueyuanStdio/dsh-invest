@@ -8,11 +8,12 @@
  * @module dsh-invest/host/indicator/fetch
  */
 
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { lookup } from 'node:dns/promises';
 import {
   INDEX_LIMITS,
@@ -22,6 +23,8 @@ import {
   type ParsedIndex,
   type ParsedIndicator,
 } from './schema.ts';
+
+const execFileAsync = promisify(execFile);
 
 /** 用户添加或官方同步时给来源的输入。 */
 export interface SourceInput {
@@ -180,20 +183,14 @@ async function fetchHttps(url: URL, env: NodeJS.ProcessEnv, max: number, label: 
 }
 
 /** 从 Git 仓库读一个文件到临时目录。 */
-function fetchGit(input: SourceInput, env: NodeJS.ProcessEnv): IndexBytes {
+async function fetchGit(input: SourceInput, env: NodeJS.ProcessEnv): Promise<IndexBytes> {
   let remoteUrl: URL;
   try {
     remoteUrl = new URL(input.url.replace(/^git\+/, ''));
   } catch {
     throw new IndicatorIndexError('Git 指标库地址不是合法 URL');
   }
-  if (!allowLocal(env)) {
-    const host = remoteUrl.hostname.toLowerCase();
-    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')
-      || (host.includes(':') ? privateIPv6(host) : (/^\d+(?:\.\d+){3}$/.test(host) && privateIPv4(host)))) {
-      throw new IndicatorIndexError('Git 指标库地址不能指向本机或私网');
-    }
-  }
+  await assertAllowedUrl(remoteUrl, env);
   const gitPath = input.path ?? remoteUrl.searchParams.get('path') ?? 'index.json';
   const gitRef = input.ref ?? remoteUrl.searchParams.get('ref') ?? undefined;
   remoteUrl.search = '';
@@ -204,15 +201,17 @@ function fetchGit(input: SourceInput, env: NodeJS.ProcessEnv): IndexBytes {
   }
   const dir = mkdtempSync(resolve(tmpdir(), 'dsh-indicator-'));
   try {
-    execFileSync('git', [
+    await execFileAsync('git', [
       'clone', '--depth', '1', '--quiet',
       ...(gitRef === undefined ? [] : ['--branch', gitRef]),
       remote, dir,
-    ], { stdio: 'ignore', timeout: 15_000 });
+    ], { timeout: 15_000, maxBuffer: 1024 * 1024, windowsHide: true });
     const file = resolve(dir, gitPath);
-    const rel = relative(dir, file);
+    const realDir = realpathSync(dir);
+    const realFile = realpathSync(file);
+    const rel = relative(realDir, realFile);
     if (rel.startsWith('..') || isAbsolute(rel)) throw new IndicatorIndexError('Git 索引路径逃出仓库');
-    const bytes = readFileSync(file);
+    const bytes = readFileSync(realFile);
     if (bytes.byteLength > INDEX_LIMITS.indexBytes) throw new IndicatorIndexError('索引超过 8 MB');
     return {
       text: new TextDecoder().decode(bytes),
@@ -242,7 +241,7 @@ function fetchFile(url: URL, label: string, max = INDEX_LIMITS.indexBytes): Uint
 
 /** 读索引；Git 的临时目录在返回后仍需保留，供外置 Pine 读取。 */
 async function readIndex(input: SourceInput, env: NodeJS.ProcessEnv): Promise<IndexBytes> {
-  if (input.url.startsWith('git+https://')) return fetchGit(input, env);
+  if (input.url.startsWith('git+https://')) return await fetchGit(input, env);
   let url: URL;
   try {
     url = new URL(input.url);
@@ -306,9 +305,20 @@ async function readPine(
   env: NodeJS.ProcessEnv,
 ): Promise<{ pine: string; hash: string; sourceUrl: string }> {
   const target = resolveResource(base, raw, env);
-  const bytes = target.kind === 'url'
-    ? await fetchHttps(target.url, env, INDEX_LIMITS.pineBytes, 'Pine 源码')
-    : fetchFile(pathToFileURL(target.path), 'Pine 源码', INDEX_LIMITS.pineBytes);
+  let bytes: Uint8Array;
+  if (target.kind === 'url') {
+    bytes = await fetchHttps(target.url, env, INDEX_LIMITS.pineBytes, 'Pine 源码');
+  } else {
+    let file = target.path;
+    if (base.kind === 'git') {
+      const realDir = realpathSync(base.dir);
+      const realFile = realpathSync(file);
+      const rel = relative(realDir, realFile);
+      if (rel.startsWith('..') || isAbsolute(rel)) throw new IndicatorIndexError('外置 Pine 路径逃出指标库目录');
+      file = realFile;
+    }
+    bytes = fetchFile(pathToFileURL(file), 'Pine 源码', INDEX_LIMITS.pineBytes);
+  }
   const hash = sha256Hex(bytes);
   if (hash !== expected.toLowerCase()) throw new IndicatorIndexError(`Pine sha256 不匹配:${raw}`);
   const sourceUrl = target.kind === 'url' ? target.url.toString() : target.path;

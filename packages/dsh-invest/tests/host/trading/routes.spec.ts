@@ -271,6 +271,10 @@ describe('trading routes', () => {
     await expect(call('/trading/backtest/run', { method: 'POST', backtestEngines: registry, body: { sources: ['NASDAQ'], bars, initialCash: 1000 } })).resolves.toMatchObject({ status: 404 });
     await expect(call('/trading/backtest/run', { method: 'GET', backtestEngines: registry })).resolves.toMatchObject({ status: 405 });
     await expect(call('/trading/backtest/run', { method: 'POST' })).resolves.toMatchObject({ status: 503 });
+    await expect(call('/trading/backtest/run', {
+      method: 'POST', backtestEngines: registry,
+      headers: { 'content-type': 'text/plain' }, rawBody: '{}',
+    })).resolves.toMatchObject({ status: 415 });
   });
 
   it('estimates backtest costs through the covering engine', async () => {

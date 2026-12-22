@@ -55,7 +55,10 @@ async function call(
       url,
       method: options.method ?? 'GET',
       socket: { remoteAddress: options.remote ?? '127.0.0.1' },
-      headers: options.headers ?? {},
+      headers: {
+        ...(options.method === 'POST' ? { 'content-type': 'application/json' } : {}),
+        ...options.headers,
+      },
     },
   ) as unknown as IndicatorRequest;
   const { res, sent } = responseOf();
@@ -139,6 +142,16 @@ describe('指标库路由', () => {
     const { handler } = await setup();
     const sent = await call(handler, '/sources', { method: 'POST', body: '{}' });
     expect(sent.status).toBe(400);
+  });
+
+  it('写接口只接受 application/json', async () => {
+    const { handler } = await setup();
+    const sent = await call(handler, '/save', {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: JSON.stringify({ title: 'x', pine: '//@version=6' }),
+    });
+    expect(sent.status).toBe(415);
   });
 
   it('保存到工作区、读取我的、收藏原生 id、删除', async () => {

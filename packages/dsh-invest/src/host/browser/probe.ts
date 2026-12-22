@@ -19,8 +19,9 @@
  * @module dsh-invest/host/browser/probe
  */
 
+import { lookup } from 'node:dns/promises';
 import type { BrowserProbeResult } from '../../shared/browser.ts';
-import { browserUrlOf, parseFrameAncestors } from '../../shared/browser.ts';
+import { browserUrlOf, isPrivateHostname, parseFrameAncestors } from '../../shared/browser.ts';
 import { describeError } from '../../shared/errors.ts';
 
 /** 探测用的响应面（只声明这条链路会碰的字段）。 */
@@ -45,6 +46,8 @@ export interface BrowserProbeOptions {
   readonly timeoutMs?: number;
   /** 诊断出口。 */
   readonly warn?: (message: string) => void;
+  /** 域名解析面（测试注入）；缺省走系统的 DNS 解析。 */
+  readonly resolve?: (hostname: string) => Promise<readonly string[]>;
 }
 
 /** 缺省时限：够一个正常站点回响应头，又不至于让页面等太久。 */
@@ -71,6 +74,17 @@ export function createBrowserProbe(options: BrowserProbeOptions = {}): (rawUrl: 
   const doFetch: ProbeFetchLike = options.fetchImpl
     ?? ((url, init) => fetch(url, init) as unknown as Promise<ProbeResponseLike>);
   const timeoutMs = options.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const resolve = options.resolve ?? (async (hostname: string) => {
+    const addresses = await lookup(hostname, { all: true });
+    return addresses.map((entry) => entry.address);
+  });
+  const assertPublic = async (url: string): Promise<void> => {
+    const hostname = new URL(url).hostname.replace(/^\[|\]$/g, '');
+    const addresses = await resolve(hostname);
+    if (addresses.some((address) => isPrivateHostname(address))) {
+      throw new Error('解析到了本机或私网地址');
+    }
+  };
   return async (rawUrl) => {
     const target = browserUrlOf(rawUrl);
     if (target.kind !== 'ok') return { reachable: false };
@@ -84,6 +98,7 @@ export function createBrowserProbe(options: BrowserProbeOptions = {}): (rawUrl: 
     const followOf = async (method: 'HEAD' | 'GET'): Promise<ProbeResponseLike> => {
       let url = target.url;
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+        await assertPublic(url);
         const response = await doFetch(url, { method, redirect: 'manual', signal: controller.signal });
         const location = response.status >= 300 && response.status < 400
           ? response.headers.get('location')

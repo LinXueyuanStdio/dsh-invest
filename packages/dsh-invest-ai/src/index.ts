@@ -309,7 +309,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
         dispose = webServer.register?.({
           kind: 'prefix',
           path: ROUTE_PREFIX,
-          auth: 'anonymous',
+          auth: 'required',
           handler: (req, res) => currentRoute.handle(req as AiRequestLike, res as AiResponseLike),
         }) as (() => void) | undefined;
       } catch (error) {

@@ -621,11 +621,18 @@ export type {
 
 
 /**
- * 路由准入策略。宿主 0.3.0 起缺省是 `required`(要已认证的 peer),于是浏览器同源
- * 请求靠 cookie 能过,而 CLI / 脚本 / e2e 一律 401;本插件的准入由 handler 里的
- * loopback 门负责,所以每条路由显式写 `anonymous`。旧宿主忽略这个字段。
+ * 路由准入策略。浏览器消费的路由交给宿主验已认证的 peer;命令行只走
+ * `/actions` 与 `/health`,凭独立令牌放行,其余一律 `required`。
  */
 type RouteAuth = 'anonymous' | 'required' | 'deny';
+
+/** 宿主 `auth` 选择器的入参(WebServer 的 WebAuthRequest 的最小切面)。 */
+interface WebAuthRequestLike {
+  readonly url: URL;
+  readonly headers?: { get(name: string): string | null } | Readonly<Record<string, string | readonly string[] | undefined>>;
+}
+
+type RouteAuthRule = RouteAuth | ((request: WebAuthRequestLike) => RouteAuth);
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade / getOrigin)。 */
 interface WebServerLike {
@@ -633,7 +640,7 @@ interface WebServerLike {
     kind: 'prefix' | 'exact';
     path: string;
     handler: (req: HttpRequestLike, res: HttpResponseLike) => void;
-    auth?: RouteAuth;
+    auth?: RouteAuthRule;
   }): () => void;
   /**
    * 升级路由。不是每个载体都有(老版本/受限部署),所以是可选的:缺了只少
@@ -642,7 +649,7 @@ interface WebServerLike {
   registerUpgrade?(route: {
     path: string;
     handler: (req: HttpRequestLike, socket: UpgradeSocketLike, head: unknown) => void;
-    auth?: RouteAuth;
+    auth?: RouteAuthRule;
   }): () => void;
   /**
    * 本宿主实际监听的 origin(`http://127.0.0.1:1234`)。
@@ -1391,12 +1398,37 @@ function checkCliToken(
   return { ok: true };
 }
 
+function authHeaderOf(request: WebAuthRequestLike, name: string): string | undefined {
+  const headers = request.headers;
+  if (headers === undefined) return undefined;
+  const getter = (headers as { get?: unknown }).get;
+  if (typeof getter === 'function') {
+    const value = (getter as (name: string) => string | null).call(headers, name);
+    return typeof value === 'string' ? value : undefined;
+  }
+  const raw = (headers as Record<string, string | readonly string[] | undefined>)[name];
+  return Array.isArray(raw) ? raw[0] : typeof raw === 'string' ? raw : undefined;
+}
+
+/** 命令行只访问动作与健康检查;令牌正确的请求由独立令牌门接住。 */
+function isCliTokenRequest(request: WebAuthRequestLike, token: string): boolean {
+  const path = request.url.pathname;
+  const cliPath = path === `${ROUTE_PREFIX}/actions` || path.startsWith(`${ROUTE_PREFIX}/actions/`)
+    || path === `${ROUTE_PREFIX}/health`;
+  return cliPath && token !== '' && authHeaderOf(request, CLI_TOKEN_HEADER) === token;
+}
+
 /** 读 body 并解析 JSON；失败时已经回过响应，调用方只需返回。 */
 async function readJsonPayload(
   req: HttpRequestLike,
   res: HttpResponseLike,
   bodyPromise: Promise<BodyResult>,
 ): Promise<{ ok: true; payload: unknown } | { ok: false }> {
+  const contentType = (firstHeader(req.headers?.['content-type']) ?? '').trim().toLowerCase();
+  if (contentType !== '' && !contentType.startsWith('application/json')) {
+    sendJson(res, 415, { code: 'unsupported-media-type', message: '只接受 application/json。' });
+    return { ok: false };
+  }
   const body = await bodyPromise;
   if (body.status === 'too-large') {
     // 先回 413,**再**断开:反过来客户端只看到连接被断,读不到 413 ——
@@ -6766,8 +6798,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
-        // 准入靠下面的 loopback 门:CLI 与脚本不是宿主认证的 peer,不能交给宿主判。
-        auth: 'anonymous',
+        auth: (request) => (isCliTokenRequest(request, token) ? 'anonymous' : 'required'),
         // 只对白名单里的写操作发 `user.action`:GET 与自动保存/下单刻意不埋。
         handler: trackHttpActions(createInvestHandler(prefs, () => store.status, {
           outbox,
@@ -7252,8 +7283,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const muxWs = new WebSocketServer({ noServer: true, maxPayload: MUX_MAX_FRAME_BYTES }) as unknown as UpgradeServerLike;
           const disposeMux = registerUpgrade?.call(webServer, {
             path: MUX_PATH,
-            // 与 HTTP 路由同一条:准入由 handler 的 loopback 门负责。
-            auth: 'anonymous',
+            auth: 'required',
             handler: createUpgradeHandler({
               channel: {
                 attach: (socket) => {

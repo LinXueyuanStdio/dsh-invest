@@ -71,7 +71,7 @@ function sessionInstrumentsOf(
 /**
  * 算出这条会话的 instruments 与 risk policy。
  *
- * 优先级：调用方显式值 > 策略声明 > 缺省（`full-access` / 空清单）。
+ * 优先级：调用方显式值 > 策略声明 > 缺省（`human-approval` / 空清单）。
  * @param input - 策略、账户与调用方覆盖。
  * @returns 账户 instruments 与可写进 header 的 risk policy。
  */
@@ -88,7 +88,7 @@ export function strategySessionDefaults(input: StrategySessionDefaultsInput): St
       version: provided?.version ?? 1,
       value: {
         ...(providedValue ?? {}),
-        mode: input.riskMode ?? providedMode ?? input.strategy?.riskRuleId ?? 'full-access',
+        mode: input.riskMode ?? providedMode ?? input.strategy?.riskRuleId ?? 'human-approval',
         ...(riskLimits === undefined ? {} : { limits: riskLimits }),
       },
     },

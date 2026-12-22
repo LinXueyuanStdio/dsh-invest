@@ -30,7 +30,7 @@ export const BROWSER_PAGE_SANDBOX =
   'allow-scripts allow-forms allow-popups allow-downloads allow-modals allow-popups-to-escape-sandbox';
 
 /** 页面为什么拒绝这个地址。 */
-export type BrowserUrlBlockReason = 'invalid' | 'scheme' | 'credentials' | 'loopback' | 'self-origin';
+export type BrowserUrlBlockReason = 'invalid' | 'scheme' | 'credentials' | 'loopback' | 'private' | 'self-origin';
 
 /** 地址准入结果。 */
 export type BrowserUrlResult =
@@ -55,12 +55,91 @@ export type Embeddability = 'embeddable' | 'blocked' | 'unknown';
 
 /** 本机地址（localhost / [::1] / 0.0.0.0 / 127.0.0.0/8，含 `*.localhost`）。 */
 export function isLoopbackHostname(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/u, '');
   if (host === 'localhost' || host === '::1' || host === '0.0.0.0' || host.endsWith('.localhost')) return true;
   const parts = host.split('.');
   return parts.length === 4
     && parts[0] === '127'
     && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+}
+
+function ipv4Parts(host: string): number[] | undefined {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(host);
+  if (match === null) return undefined;
+  const parts = match.slice(1).map(Number);
+  return parts.every((part) => part <= 255) ? parts : undefined;
+}
+
+function isPrivateIPv4(parts: readonly number[]): boolean {
+  const [a = 0, b = 0, c = 0] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && b === 51 && c === 100) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
+  return a >= 224;
+}
+
+function ipv6Words(host: string): number[] | undefined {
+  let text = host;
+  const lastColon = text.lastIndexOf(':');
+  if (lastColon === -1) return undefined;
+  const tail = ipv4Parts(text.slice(lastColon + 1));
+  if (tail !== undefined) {
+    const high = ((tail[0] ?? 0) << 8) | (tail[1] ?? 0);
+    const low = ((tail[2] ?? 0) << 8) | (tail[3] ?? 0);
+    text = `${text.slice(0, lastColon + 1)}${high.toString(16)}:${low.toString(16)}`;
+  }
+  const parts = text.split('::');
+  if (parts.length > 2) return undefined;
+  const head = parts[0] === '' ? [] : parts[0]!.split(':');
+  const rest = parts.length === 2 && parts[1] !== '' ? parts[1]!.split(':') : [];
+  if (parts.length === 1 && head.length !== 8) return undefined;
+  if (head.length + rest.length > 8) return undefined;
+  const words = [
+    ...head,
+    ...Array.from({ length: 8 - head.length - rest.length }, () => '0'),
+    ...rest,
+  ].map((part) => Number.parseInt(part, 16));
+  return words.every((word) => Number.isInteger(word) && word >= 0 && word <= 0xffff) ? words : undefined;
+}
+
+function isPrivateIPv6(words: readonly number[]): boolean {
+  if (words.length !== 8) return false;
+  const first = words[0] ?? 0;
+  if (words.every((word) => word === 0)) return true;
+  if (words.slice(0, 7).every((word) => word === 0) && words[7] === 1) return true;
+  if ((first & 0xff00) === 0xff00) return true;
+  if ((first & 0xfe00) === 0xfc00) return true;
+  if ((first & 0xffc0) === 0xfe80 || (first & 0xffc0) === 0xfec0) return true;
+  if (words.slice(0, 5).every((word) => word === 0) && words[5] === 0xffff) {
+    const [hi = 0, lo = 0] = words.slice(6);
+    return isPrivateIPv4([hi >> 8, hi & 0xff, lo >> 8, lo & 0xff]);
+  }
+  return false;
+}
+
+/**
+ * 地址是否属于回环、私网、链路本地、组播或其它保留段。
+ *
+ * 主机名不是 IP 字面量时返回 false；DNS 解析后的地址还要再过一次这个判断。
+ * @param hostname - URL 的 hostname（IPv6 可带方括号）。
+ * @returns 不允许探测或加载时为 true。
+ */
+export function isPrivateHostname(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/u, '');
+  if (isLoopbackHostname(host)) return true;
+  const v4 = ipv4Parts(host);
+  if (v4 !== undefined) return isPrivateIPv4(v4);
+  if (host.includes(':')) {
+    const words = ipv6Words(host);
+    return words !== undefined && isPrivateIPv6(words);
+  }
+  return false;
 }
 
 /**
@@ -94,6 +173,7 @@ export function browserUrlOf(raw: string, selfOrigin?: string): BrowserUrlResult
     }
   }
   if (isLoopbackHostname(url.hostname)) return { kind: 'blocked', reason: 'loopback' };
+  if (isPrivateHostname(url.hostname)) return { kind: 'blocked', reason: 'private' };
   return { kind: 'ok', url: url.href };
 }
 

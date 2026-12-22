@@ -62,7 +62,7 @@ describe('strategySessionDefaults', () => {
     }).instruments).toEqual([{ venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }]);
   });
 
-  it('falls back to full-access and no limits when no strategy is given', () => {
+  it('falls back to human-approval and no limits when no strategy is given', () => {
     expect(strategySessionDefaults({
       strategy: undefined,
       accountInstruments: undefined,
@@ -70,7 +70,7 @@ describe('strategySessionDefaults', () => {
       providedPolicies: undefined,
     })).toEqual({
       instruments: [],
-      risk: { version: 1, value: { mode: 'full-access' } },
+      risk: { version: 1, value: { mode: 'human-approval' } },
     });
   });
 

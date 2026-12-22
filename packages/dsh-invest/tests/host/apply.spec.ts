@@ -33,9 +33,13 @@ interface Route {
   kind: 'prefix' | 'exact';
   path: string;
   handler: (req: unknown, res: unknown) => void | Promise<void>;
-  /** 宿主 0.3.0 起缺省 required;本插件的路由必须显式匿名。 */
-  auth?: string;
+  auth?: AuthRule;
 }
+
+type AuthRule = string | ((request: {
+  url: URL;
+  headers?: { get(name: string): string | null } | Record<string, string | readonly string[] | undefined>;
+}) => string);
 
 /** 响应替身。 */
 interface FakeResponse {
@@ -62,7 +66,7 @@ let ctx: ReturnType<typeof fakeCtx> | undefined;
  */
 function fakeCtx(hasOrigin = true) {
   const routes: Route[] = [];
-  const upgrades: Array<{ path: string; auth?: string }> = [];
+  const upgrades: Array<{ path: string; auth?: AuthRule }> = [];
   const cleanups: Array<() => void> = [];
   /** apply 提供过的服务键（顺序即调用顺序）与值。 */
   const provided: string[] = [];
@@ -72,7 +76,7 @@ function fakeCtx(hasOrigin = true) {
       routes.push(route);
       return () => {};
     },
-    registerUpgrade(route: { path: string; handler: (...args: unknown[]) => void; auth?: string }): () => void {
+    registerUpgrade(route: { path: string; handler: (...args: unknown[]) => void; auth?: AuthRule }): () => void {
       upgrades.push({ path: route.path, ...(route.auth === undefined ? {} : { auth: route.auth }) });
       return () => {};
     },
@@ -542,11 +546,26 @@ describe('invest 注册面', () => {
     fake.disposeAll();
   });
 
-  it('HTTP 与 mux 路由都声明匿名准入（CLI 与脚本没有宿主凭据）', () => {
-    const fake = fakeCtx(false);
+  it('浏览器路由要求宿主认证;CLI 动作与健康检查凭令牌放行', async () => {
+    const fake = fakeCtx();
+    ctx = fake;
     apply(fake as never);
-    expect(fake.routes.map((route) => route.auth)).toEqual(['anonymous']);
-    expect(fake.upgrades.map((route) => route.auth)).toEqual(['anonymous']);
+    const route = fake.routes[0];
+    expect(typeof route?.auth).toBe('function');
+    const decide = route?.auth as (request: {
+      url: URL;
+      headers?: Record<string, string>;
+    }) => string;
+    expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/charts') })).toBe('required');
+    expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/health') })).toBe('required');
+    expect(fake.upgrades.map((upgrade) => upgrade.auth)).toEqual(['required']);
+    const record = await readRecord();
+    const token = { 'x-dsh-invest-token': record.token };
+    expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/health'), headers: token })).toBe('anonymous');
+    expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/actions'), headers: token })).toBe('anonymous');
+    expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/actions/order.place'), headers: token })).toBe('anonymous');
+    expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/health'), headers: { 'x-dsh-invest-token': 'nope' } })).toBe('required');
+    expect(decide({ url: new URL('http://127.0.0.1:1234/dsh-invest/charts'), headers: token })).toBe('required');
     fake.disposeAll();
   });
 

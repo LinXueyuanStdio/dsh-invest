@@ -1025,6 +1025,10 @@ export async function handleDynamicRoute(
   if (!url.pathname.startsWith(`${DYNAMIC_PREFIX}/dynamic/`)) return false;
   if (!isLoopback(req)) { send(res, 403, { code: 'forbidden', message: '动态分组路由只允许本机访问。' }); return true; }
   const method = (req.method ?? 'GET').toUpperCase();
+  if ((method === 'POST' || method === 'PUT' || method === 'PATCH') && !isJsonRequest(req)) {
+    send(res, 415, { code: 'unsupported-media-type', message: '只接受 application/json。' });
+    return true;
+  }
   const route = url.pathname.slice(`${DYNAMIC_PREFIX}/dynamic/`.length);
   if (route === 'models') {
     if (method !== 'GET') { send(res, 405, { code: 'method-not-allowed' }); return true; }
@@ -1075,4 +1079,11 @@ export async function handleDynamicRoute(
     send(res, 502, { code: 'dynamic-failed', message: error instanceof Error ? error.message : String(error) });
   }
   return true;
+}
+
+function isJsonRequest(req: DynamicRequestLike): boolean {
+  const raw = req.headers?.['content-type'];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === undefined || value.trim() === '') return true;
+  return /^application\/json(?:\s*;|$)/iu.test(value.trim());
 }

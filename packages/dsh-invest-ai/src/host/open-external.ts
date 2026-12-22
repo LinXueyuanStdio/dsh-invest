@@ -3,7 +3,7 @@
  *
  * DSH 没有暴露一个「打开任意 URL」的插件服务:`open-in-app` 只开目录/应用,
  * `present.open` 只开工作区文件。真正用默认浏览器打开页面的逻辑在宿主的
- * web 启动器里(`open <url>` / `xdg-open` / `cmd /c start`),这里按同一套
+ * web 启动器里(`open <url>` / `xdg-open` / Explorer),这里按同一套
  * 平台命令实现一个小口子。
  *
  * 只在 host 本机执行;远程/SSH 下打开的是服务器那台机器的浏览器,所以直接
@@ -27,7 +27,7 @@ export function browserCommand(
   url: string,
 ): { readonly command: string; readonly args: readonly string[] } | undefined {
   if (platform === 'darwin') return { command: 'open', args: [url] };
-  if (platform === 'win32') return { command: 'cmd', args: ['/c', 'start', '""', url] };
+  if (platform === 'win32') return { command: 'explorer.exe', args: [url] };
   if (platform === 'linux') return { command: 'xdg-open', args: [url] };
   return undefined;
 }

@@ -129,6 +129,13 @@ function isLoopback(req: ScheduleRouteRequest): boolean {
     || address === '::ffff:7f00:1';
 }
 
+function isJsonRequest(req: ScheduleRouteRequest): boolean {
+  const raw = req.headers?.['content-type'];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === undefined || value.trim() === '') return true;
+  return /^application\/json(?:\s*;|$)/iu.test(value.trim());
+}
+
 function pathOf(raw: string | undefined): string {
   const path = (raw ?? '/').split('?')[0] ?? '';
   return path === '' ? '/' : path;
@@ -403,6 +410,11 @@ export async function handleScheduleRoute(
   const method = (req.method ?? 'GET').toUpperCase();
   const path = routeOf(req.url);
   const parts = path.split('/').filter((part) => part !== '');
+
+  if ((method === 'POST' || method === 'PUT' || method === 'PATCH') && !isJsonRequest(req)) {
+    fail(req, res, 415, 'unsupported-media-type', '只接受 application/json。');
+    return true;
+  }
 
   // GET /events —— SSE;不结束响应,直到连接关闭。
   if (method === 'GET' && (path === '/events' || path === '/events/')) {

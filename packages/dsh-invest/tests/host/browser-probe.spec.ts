@@ -6,7 +6,13 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { createBrowserProbe, type ProbeResponseLike } from '../../src/host/browser/probe.ts';
+import { createBrowserProbe, type BrowserProbeOptions, type ProbeResponseLike } from '../../src/host/browser/probe.ts';
+
+const PUBLIC_DNS = async (): Promise<readonly string[]> => ['93.184.216.34'];
+
+function probeWithPublicDns(options: BrowserProbeOptions = {}) {
+  return createBrowserProbe({ resolve: PUBLIC_DNS, ...options });
+}
 
 /** 一次响应替身。 */
 function response(input: {
@@ -27,7 +33,7 @@ function response(input: {
 describe('createBrowserProbe', () => {
   it('HEAD 带 x-frame-options 就直接判，不再补 GET', async () => {
     const fetchImpl = vi.fn(async (_url: string, _init: { method: string }) => response({ headers: { 'x-frame-options': 'DENY' } }));
-    const probe = createBrowserProbe({ fetchImpl });
+    const probe = probeWithPublicDns({ fetchImpl });
     const result = await probe('https://example.com/a');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl.mock.calls[0]?.[1]?.method).toBe('HEAD');
@@ -42,7 +48,7 @@ describe('createBrowserProbe', () => {
       bodies.push(body);
       return response({ headers: { 'content-security-policy': "frame-ancestors 'none'" }, body });
     });
-    const probe = createBrowserProbe({ fetchImpl });
+    const probe = probeWithPublicDns({ fetchImpl });
     const result = await probe('https://example.com/a');
     expect(fetchImpl.mock.calls.map((call) => call[1]?.method)).toEqual(['HEAD', 'GET']);
     expect(result.frameAncestors).toEqual(["'none'"]);
@@ -55,21 +61,21 @@ describe('createBrowserProbe', () => {
       if (init.method === 'HEAD') return response({ status: 200 });
       return response({ status: 200, headers: { 'x-frame-options': 'SAMEORIGIN' } });
     });
-    const probe = createBrowserProbe({ fetchImpl });
+    const probe = probeWithPublicDns({ fetchImpl });
     const result = await probe('https://example.com/a');
     expect(fetchImpl.mock.calls.map((call) => call[1]?.method)).toEqual(['HEAD', 'GET']);
     expect(result).toMatchObject({ reachable: true, xFrameOptions: 'SAMEORIGIN', status: 200 });
   });
 
   it('不可达/超时折成 reachable:false，不让页面等', async () => {
-    const thrown = createBrowserProbe({
+    const thrown = probeWithPublicDns({
       fetchImpl: async () => { throw new Error('ENOTFOUND'); },
       warn: () => {},
     });
     expect(await thrown('https://example.com/a')).toEqual({ reachable: false });
 
     // 探测时限到了就 abort：读取面监听 signal 并以拒约回应。
-    const hanging = createBrowserProbe({
+    const hanging = probeWithPublicDns({
       timeoutMs: 5,
       warn: () => {},
       fetchImpl: (_url, init) => new Promise((_resolve, reject) => {
@@ -81,7 +87,7 @@ describe('createBrowserProbe', () => {
 
   it('重定向自己跟：公网跳公网照跟，跳本机就整次判不可达（不然探测成了本机端口扫）', async () => {
     const seen: string[] = [];
-    const follow = createBrowserProbe({
+    const follow = probeWithPublicDns({
       fetchImpl: async (url) => {
         seen.push(url);
         if (url === 'https://example.com/start') {
@@ -95,7 +101,7 @@ describe('createBrowserProbe', () => {
     expect(followed).toMatchObject({ reachable: true, xFrameOptions: 'DENY' });
 
     seen.length = 0;
-    const blocked = await createBrowserProbe({
+    const blocked = await probeWithPublicDns({
       warn: () => {},
       fetchImpl: async (url) => {
         seen.push(url);
@@ -107,7 +113,7 @@ describe('createBrowserProbe', () => {
   });
 
   it('重定向成环时判不可达', async () => {
-    const loop = createBrowserProbe({
+    const loop = probeWithPublicDns({
       warn: () => {},
       fetchImpl: async (url) => response({
         status: 302,
@@ -119,10 +125,35 @@ describe('createBrowserProbe', () => {
 
   it('loopback / 非 http(s) 一律不探（与页面共用同一套地址准入）', async () => {
     const fetchImpl = vi.fn(async () => response({}));
-    const probe = createBrowserProbe({ fetchImpl });
-    for (const url of ['http://127.0.0.1:3000/', 'http://localhost/', 'file:///etc/passwd', 'mailto:a@b.c']) {
+    const probe = probeWithPublicDns({ fetchImpl });
+    for (const url of ['http://127.0.0.1:3000/', 'http://localhost/', 'http://10.0.0.1/', 'file:///etc/passwd', 'mailto:a@b.c']) {
       expect(await probe(url), url).toEqual({ reachable: false });
     }
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('域名解析到私网地址时不发请求', async () => {
+    const fetchImpl = vi.fn(async () => response({}));
+    const probe = probeWithPublicDns({
+      fetchImpl,
+      resolve: async () => ['10.0.0.5'],
+      warn: () => {},
+    });
+    expect(await probe('https://example.com/a')).toEqual({ reachable: false });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('重定向到解析为私网的域名也不跟', async () => {
+    const seen: string[] = [];
+    const probe = probeWithPublicDns({
+      warn: () => {},
+      resolve: async (hostname) => hostname === 'example.com' ? ['93.184.216.34'] : ['10.0.0.5'],
+      fetchImpl: async (url) => {
+        seen.push(url);
+        return response({ status: 302, headers: { location: 'https://internal.example/admin' } });
+      },
+    });
+    expect(await probe('https://example.com/start')).toEqual({ reachable: false });
+    expect(seen).toEqual(['https://example.com/start']);
   });
 });

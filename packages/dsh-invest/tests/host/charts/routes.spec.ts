@@ -708,6 +708,15 @@ describe('错误路径（每一条都要有话说，不能落进 500 空转）',
     }
   });
 
+  test('带 JSON 主体的写请求拒绝 text/plain（415）', async () => {
+    const store = await readyStore();
+    const res = await invoke(handlerFor(store), {
+      method: 'POST', url: `${ROUTE_PREFIX}/charts`,
+      headers: { 'content-type': 'text/plain' }, chunks: ['{}'],
+    });
+    expect(res.statusCode).toBe(415);
+  });
+
   test('POST /charts/explore → 405；POST /charts/:slug 的未知方法 → 405', async () => {
     const store = await readyStore();
     const explore = await invoke(handlerFor(store), { method: 'POST', url: `${ROUTE_PREFIX}/charts/explore` });

@@ -12,6 +12,7 @@ import {
   browserUrlOf,
   embeddabilityOf,
   isLoopbackHostname,
+  isPrivateHostname,
   parseFrameAncestors,
 } from '../../src/shared/browser.ts';
 
@@ -25,6 +26,24 @@ describe('isLoopbackHostname', () => {
   it('别的地址不是本机', () => {
     for (const host of ['example.com', '192.168.1.1', '10.0.0.1', '127.example.com', '128.0.0.1', '::2']) {
       expect(isLoopbackHostname(host), host).toBe(false);
+    }
+  });
+});
+
+describe('isPrivateHostname', () => {
+  it('认私网、链路本地、组播与 IPv4 映射地址', () => {
+    for (const host of [
+      '10.0.0.1', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254',
+      '100.64.0.1', '224.0.0.1', '255.255.255.255', '[fd00::1]', '[fe80::1]',
+      '[::]', '[::ffff:127.0.0.1]', '[::ffff:10.0.0.1]',
+    ]) {
+      expect(isPrivateHostname(host), host).toBe(true);
+    }
+  });
+
+  it('公网地址与普通域名不受影响', () => {
+    for (const host of ['example.com', '8.8.8.8', '172.32.0.1', '100.128.0.1', '[2001:4860:4860::8888]']) {
+      expect(isPrivateHostname(host), host).toBe(false);
     }
   });
 });
@@ -54,6 +73,8 @@ describe('browserUrlOf', () => {
   it('本机地址拒掉', () => {
     expect(browserUrlOf('http://localhost:3000/')).toEqual({ kind: 'blocked', reason: 'loopback' });
     expect(browserUrlOf('http://127.0.0.1:54847/')).toEqual({ kind: 'blocked', reason: 'loopback' });
+    expect(browserUrlOf('http://10.0.0.1/')).toEqual({ kind: 'blocked', reason: 'private' });
+    expect(browserUrlOf('http://192.168.1.1/')).toEqual({ kind: 'blocked', reason: 'private' });
   });
 
   it('本应用自己的 origin 拒掉（host 侧没有 selfOrigin 时不判这条）', () => {

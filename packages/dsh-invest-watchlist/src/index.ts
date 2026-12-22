@@ -197,7 +197,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const dispose = webServer.register({
       kind: 'prefix',
       path: DYNAMIC_PREFIX,
-      auth: 'anonymous',
+      auth: 'required',
       handler: (req, res) => handleDynamicRoute(req, res, deps),
     });
     log.info(`已注册 ${DYNAMIC_PREFIX}/dynamic/*`);
@@ -245,7 +245,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const dispose = webServer.register({
       kind: 'prefix',
       path: AI_PREFIX,
-      auth: 'anonymous',
+      auth: 'required',
       handler: (req, res) => handleAiRoute(req, res, { service: ai, ...(sessions === undefined ? {} : { sessions }) }),
     });
     log.info(`已注册 ${AI_PREFIX}/values 与 /refresh`);

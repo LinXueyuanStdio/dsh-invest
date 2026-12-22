@@ -190,7 +190,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
       dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
-        auth: 'anonymous',
+        auth: 'required',
         handler: (req, res) => {
           const current = trace;
           if (current === undefined) return handleVibenRoute(req as never, res as never, routeDeps);

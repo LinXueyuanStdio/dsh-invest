@@ -267,6 +267,10 @@ export async function handleCanvasRoute(
   }
   const route = routeOf(req.url);
   const method = (req.method ?? 'GET').toUpperCase();
+  if ((method === 'POST' || method === 'PUT' || method === 'PATCH') && !isJsonRequest(req)) {
+    fail(req, res, 415, 'unsupported-media-type', '只接受 application/json。');
+    return true;
+  }
   const allow = (methods: readonly string[]): void => {
     res.setHeader('allow', methods.join(', '));
   };
@@ -448,4 +452,11 @@ export async function handleCanvasRoute(
     fail(req, res, failure.status, failure.code, errorMessage(error), failure.revision);
   }
   return true;
+}
+
+function isJsonRequest(req: CanvasRouteRequest): boolean {
+  const raw = req.headers?.['content-type'];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === undefined || value.trim() === '') return true;
+  return /^application\/json(?:\s*;|$)/iu.test(value.trim());
 }

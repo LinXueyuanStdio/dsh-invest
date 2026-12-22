@@ -44,6 +44,13 @@ type Body = { readonly ok: true; readonly value: unknown } | { readonly ok: fals
 
 const MAX_BODY = 1024 * 1024;
 
+function isJsonRequest(req: TradingRequest): boolean {
+  const raw = req.headers?.['content-type'];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (value === undefined || value.trim() === '') return true;
+  return /^application\/json(?:\s*;|$)/iu.test(value.trim());
+}
+
 /** 取调用方会话。 */
 function credentialsOf(raw: Record<string, unknown>): Record<string, string> | undefined {
   const value = raw['credentials'];
@@ -174,6 +181,11 @@ export async function handleTradingRoute(
   setApprovalLocale(Array.isArray(localeHeader) ? localeHeader[0] : localeHeader);
   const method = (req.method ?? 'GET').toUpperCase();
   const path = (route.split('?')[0] ?? route).slice('/trading'.length) || '/';
+
+  if ((method === 'POST' || method === 'PUT' || method === 'PATCH') && !isJsonRequest(req)) {
+    send(res, 415, { code: 'unsupported-media-type', message: '只接受 application/json。' });
+    return true;
+  }
 
   try {
     if (path === '/backtest-engines') {

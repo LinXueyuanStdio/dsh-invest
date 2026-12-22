@@ -256,16 +256,15 @@ workbench,发起更新的组件会连同 state 一起消失。
   覆盖新状态。epoch 高水位按会话分开。
 - **缓存**:JSON 响应默认 `cache-control: no-store`;`/sources` 例外 —— 带 ETag 与
   `private, max-age=60`,按注册 revision 失效。
-- **宿主的准入策略是 `anonymous`(2026-12-13 起显式声明)**:`@deepseek-ai/dsh`
-  `0.3.0-rc.1` 给 `WebRoute` / `WebUpgradeRoute` 加了 `auth`,**缺省 `required`** ——
-  浏览器同源请求带登录 cookie 能过,而 CLI、e2e 与被脚本直接打的 `curl` 不是已认证
-  peer,一律 `401 unauthorized`(实测:未加之前 `/dsh-invest/health` 回
-  `401`,`/actions` 同样;来源 `packages/host/webserver/src/index.ts` 的
-  `authPolicy` / `authorize`)。所以全部 9 条注册(核心的 `/dsh-invest` 与
-  `/dsh-invest/mux`,以及 ai / canvas / home / indicator / watchlist ×2 / schedule /
-  viben 各自的前缀)都显式写 `auth: 'anonymous'`:这些路由的准入由上面那条
-  **loopback 门**负责,和 rc.5 之前的行为一字不差。`0.2.2-rc.5` 及更早的宿主不认识
-  这个字段,直接忽略 —— 同一个产物在两个代际上都能用。
+- **宿主准入**:浏览器消费的路由(核心的 `/dsh-invest` 与 `/dsh-invest/mux`,以及 ai /
+  canvas / home / indicator / watchlist ×2 / schedule / viben 各自的前缀)都写
+  `auth: 'required'`,由 DSH 0.3.0 的 `client-connection` 在 `webserver/authorize`
+  上做来源校验(Host、Origin 同源、`Sec-Fetch-Site: cross-site`)。核心前缀用选择器:
+  `/actions` 与 `/health` 带正确的 `x-dsh-invest-token` 时放行,其他路径仍要宿主
+  认证;`/actions` 的处理器另验同一令牌。`0.2.2-rc.x` 不认 `auth` 字段,那一代仍只
+  有上面的 loopback 门 —— 宿主来源校验不在旧代际上生效。
+- **写接口的 Content-Type**:带 JSON 请求体的路由(核心 `/actions`、执行会话、交易、schedule、
+  home、watchlist、canvas、indicator、ai)拒绝非 `application/json` 的请求(415)。
 - **`webServer` 走可选注入**:拿不到只是没有 HTTP 接缝,右侧栏与左栏界面照常渲染。
   实时面在同一个 `webServer` 上用 `registerUpgrade` 注册 `/dsh-invest/mux`(唯一 WS),
   不在本清单里。路由只服务本机页面与 CLI,不是对外 API。

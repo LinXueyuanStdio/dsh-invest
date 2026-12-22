@@ -97,7 +97,7 @@ export function apply(ctx: HostCtx): void {
     const dispose = webServer.register({
       kind: 'prefix',
       path: INDICATOR_ROUTE_PREFIX,
-      auth: 'anonymous',
+      auth: 'required',
       handler: createIndicatorHandler({
         store: storeFor,
         warn: (message) => { log.warn(message); },

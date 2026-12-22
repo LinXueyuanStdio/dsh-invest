@@ -643,7 +643,7 @@ export function apply(ctx: HostCtx): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: SCHEDULE_ROUTE_PREFIX,
-        auth: 'anonymous',
+        auth: 'required',
         handler: async (req, res) => {
           const handled = await handleScheduleRoute(req, res, {
             service: () => service,

@@ -147,7 +147,7 @@ function limitsOf(header: ExecutorSessionHeader | undefined): { limits: RiskLimi
   }
   return {
     limits,
-    mode: typeof value['mode'] === 'string' ? value['mode'] : 'full-access',
+    mode: typeof value['mode'] === 'string' ? value['mode'] : 'human-approval',
   };
 }
 
@@ -223,8 +223,6 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
     if (args === undefined) return { verdict: 'deny', reason: 'bad-args' };
     // 预演不产生订单：闸门放行，限额判定由调用方按 snapshot 的 policy 自查。
     if (args['dryRun'] === true) return { verdict: 'allow' };
-    // 减仓单必须始终能走，否则满仓亏损时平不掉。
-    if (args['reduceOnly'] === true) return { verdict: 'allow' };
     const header = options.headerOf(executorSessionId);
     const policy = limitsOf(header);
     if (policy === undefined) return { verdict: 'deny', reason: 'risk-policy-missing' };

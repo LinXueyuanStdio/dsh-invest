@@ -88,6 +88,18 @@ const ORDER = {
   side: 'buy', type: 'market', qty: 1, referencePrice: 600,
 };
 
+function filled(qty: number): ExecutorEvent {
+  return {
+    v: 2, seq: 1, at: 500, type: 'order/filled',
+    data: {
+      instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'QQQUSDT' },
+      side: 'buy', qty, filledQty: qty, price: 600,
+      status: 'filled', executorId: TARGET.kind === 'executor' ? TARGET.executorId : '',
+      accountId: TARGET.kind === 'executor' ? TARGET.accountId : '', mode: 'paper', clientOrderId: 'c1',
+    },
+  } as ExecutorEvent;
+}
+
 describe('createExecutorRiskGate', () => {
   it('允许白名单内、名义在上限内的单', async () => {
     await expect(gate(header('full-access', [QQQ]))(item(ORDER)))
@@ -112,11 +124,36 @@ describe('createExecutorRiskGate', () => {
     expect(decision.verdict === 'deny' ? decision.reason : '').toContain('max-order-notional');
   });
 
-  it('减仓单不受白名单与上限约束', async () => {
-    const decision = await gate(header('full-access', [], { maxOrderNotional: 1 }))(
-      item({ ...ORDER, reduceOnly: true }),
+  it('已持有对应仓位的减仓单不受白名单与上限约束', async () => {
+    const decision = await gate(header('full-access', [], { maxOrderNotional: 1 }), [filled(1)])(
+      item({ ...ORDER, side: 'sell', reduceOnly: true }),
     );
     expect(decision.verdict).toBe('allow');
+  });
+
+  it('没有对应仓位的减仓单拒单', async () => {
+    const decision = await gate(header('full-access', [QQQ]))(
+      item({ ...ORDER, side: 'sell', reduceOnly: true }),
+    );
+    expect(decision.verdict === 'deny' ? decision.reason : '').toContain('reduce-only-no-position');
+  });
+
+  it('拉闸后减仓单也拒单', async () => {
+    const events = [
+      filled(1),
+      { v: 2, seq: 2, at: 600, type: 'risk/kill-switch', data: { latched: true } },
+    ] as readonly ExecutorEvent[];
+    const decision = await gate(header('full-access', [QQQ]), events)(
+      item({ ...ORDER, side: 'sell', reduceOnly: true }),
+    );
+    expect(decision.verdict === 'deny' ? decision.reason : '').toContain('kill-switch');
+  });
+
+  it('human-approval 下减仓单仍需审批', async () => {
+    const decision = await gate(header('human-approval', [QQQ]), [filled(1)])(
+      item({ ...ORDER, side: 'sell', reduceOnly: true }),
+    );
+    expect(decision.verdict).toBe('ask');
   });
 
   it('human-approval 只回 ask', async () => {
@@ -151,18 +188,9 @@ describe('createExecutorRiskGate', () => {
   });
 
   it('已有持仓计入净额', async () => {
-    const events = [{
-      v: 2, seq: 1, at: 500, type: 'order/filled',
-      data: {
-        instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'QQQUSDT' },
-        side: 'buy', qty: 1, filledQty: 1, price: 600,
-        status: 'filled', executorId: TARGET.kind === 'executor' ? TARGET.executorId : '',
-        accountId: TARGET.kind === 'executor' ? TARGET.accountId : '', mode: 'paper', clientOrderId: 'c1',
-      },
-    }] as readonly ExecutorEvent[];
     const decision = await gate(
       header('full-access', [QQQ], { maxPositionNotional: 900 }),
-      events,
+      [filled(1)],
     )(item(ORDER));
     expect(decision.verdict === 'deny' ? decision.reason : '').toContain('max-position-notional');
   });

@@ -147,7 +147,7 @@ export function apply(ctx: HostCtx): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: CANVAS_ROUTE_PREFIX,
-        auth: 'anonymous',
+        auth: 'required',
         handler: async (req, res) => {
           const handled = await handleCanvasRoute(req, res, {
             store,

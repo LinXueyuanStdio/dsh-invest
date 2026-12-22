@@ -70,6 +70,13 @@ function sendError(res: IndicatorResponse, status: number, code: string, message
   sendJson(res, status, { ok: false, code, message });
 }
 
+function isJson(req: IndicatorRequest): boolean {
+  const raw = req.headers?.['content-type'];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== 'string' || value.trim() === '') return true;
+  return /^application\/json(?:\s*;|$)/iu.test(value.trim());
+}
+
 /** 读 body，最多 64 KB。 */
 function readBody(req: IndicatorRequest): Promise<string> {
   if (typeof req.on !== 'function') return Promise.resolve('');
@@ -91,9 +98,8 @@ function readBody(req: IndicatorRequest): Promise<string> {
   });
 }
 
-/** 读 JSON body；坏 JSON 返回 undefined。 */
-async function readJsonBody(req: IndicatorRequest): Promise<Record<string, unknown> | undefined> {
-  const body = await readBody(req);
+/** 解析 JSON 对象；坏 JSON 或非对象返回 undefined。 */
+function jsonObjectOf(body: string): Record<string, unknown> | undefined {
   if (body.trim() === '') return undefined;
   try {
     const parsed = JSON.parse(body) as unknown;
@@ -160,6 +166,15 @@ export function createIndicatorHandler(
     const route = parsed.pathname === '' ? '/' : parsed.pathname;
     const method = (req.method ?? 'GET').toUpperCase();
     const workspace = workspaceOf(req);
+    let bodyPromise: Promise<string> | undefined;
+    if (method === 'POST') {
+      if (!isJson(req)) {
+        sendError(res, 415, 'unsupported-media-type', '请求体必须是 application/json');
+        return;
+      }
+      bodyPromise = readBody(req);
+    }
+    const bodyText = (): Promise<string> => bodyPromise ?? readBody(req);
     let store: IndicatorStore;
     try {
       store = deps.store(workspace);
@@ -192,7 +207,7 @@ export function createIndicatorHandler(
         return;
       }
       if (route === '/sources' && method === 'POST') {
-        const body = await readBody(req);
+        const body = await bodyText();
         let input: unknown;
         try {
           input = JSON.parse(body) as unknown;
@@ -247,7 +262,7 @@ export function createIndicatorHandler(
         return;
       }
       if (route === '/sources/preview' && method === 'POST') {
-        const parsedBody = await readJsonBody(req);
+        const parsedBody = jsonObjectOf(await bodyText());
         if (parsedBody === undefined || typeof parsedBody['id'] !== 'string') {
           sendError(res, 400, 'bad-args', '缺少 id');
           return;
@@ -256,7 +271,7 @@ export function createIndicatorHandler(
         return;
       }
       if (route === '/sources/rollback' && method === 'POST') {
-        const parsedBody = await readJsonBody(req);
+        const parsedBody = jsonObjectOf(await bodyText());
         if (parsedBody === undefined || typeof parsedBody['id'] !== 'string'
           || typeof parsedBody['revision'] !== 'number') {
           sendError(res, 400, 'bad-args', '需要 id 与 revision');
@@ -267,7 +282,7 @@ export function createIndicatorHandler(
         return;
       }
       if (route === '/sources/refresh' && method === 'POST') {
-        const body = await readBody(req);
+        const body = await bodyText();
         let id: string | undefined;
         if (body.trim() !== '') {
           try {
@@ -283,7 +298,7 @@ export function createIndicatorHandler(
         return;
       }
       if (route === '/save' && method === 'POST') {
-        const parsedBody = await readJsonBody(req);
+        const parsedBody = jsonObjectOf(await bodyText());
         if (parsedBody === undefined) { sendError(res, 400, 'bad-args', '请求体必须是 JSON'); return; }
         const scope = parsedBody['scope'] === 'workspace' ? 'workspace' : 'global';
         if (scope === 'workspace' && workspace === undefined) {
@@ -306,7 +321,7 @@ export function createIndicatorHandler(
         return;
       }
       if (route === '/delete' && method === 'POST') {
-        const parsedBody = await readJsonBody(req);
+        const parsedBody = jsonObjectOf(await bodyText());
         if (parsedBody === undefined || typeof parsedBody['id'] !== 'string') {
           sendError(res, 400, 'bad-args', '缺少 id');
           return;
@@ -316,7 +331,7 @@ export function createIndicatorHandler(
         return;
       }
       if (route === '/favorite' && method === 'POST') {
-        const parsedBody = await readJsonBody(req);
+        const parsedBody = jsonObjectOf(await bodyText());
         if (parsedBody === undefined || typeof parsedBody['id'] !== 'string' || typeof parsedBody['favorite'] !== 'boolean') {
           sendError(res, 400, 'bad-args', '需要 id 与 favorite');
           return;
