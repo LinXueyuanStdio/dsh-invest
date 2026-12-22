@@ -9,7 +9,7 @@ import { registerProviderExecutorUi } from 'dsh-invest-executor-ui';
 /** 注册本提供方的执行器界面。 */
 export function registerFutuExecutorUi(ctx: { readonly effect?: (fn: () => () => void, label?: string) => void }): void {
   registerProviderExecutorUi(ctx, {
-    patterns: ['futu.*'],
+    patterns: ['futu', 'futu.*'],
     effectLabel: 'futu:executor-ui',
     provider: 'futu',
     mark: '富',

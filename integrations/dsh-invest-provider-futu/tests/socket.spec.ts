@@ -42,5 +42,7 @@ it('OpenD 地址只允许本机 loopback 的 ws/wss', () => {
   expect(() => assertFutuWebSocketUrl('ws://127.0.0.1:33333')).not.toThrow();
   expect(() => assertFutuWebSocketUrl('ws://localhost:33333')).not.toThrow();
   expect(() => assertFutuWebSocketUrl('ws://10.0.0.2:33333')).toThrow(/loopback/);
+  expect(() => assertFutuWebSocketUrl('ws://localhost:33333/?token=test')).toThrow(/端口/);
+  expect(() => assertFutuWebSocketUrl('ws://user:secret@localhost:33333')).toThrow(/端口/);
   expect(() => assertFutuWebSocketUrl('http://127.0.0.1:33333')).toThrow(/ws/);
 });

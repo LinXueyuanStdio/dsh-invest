@@ -23,13 +23,16 @@ export function assertFutuWebSocketUrl(raw: string): URL {
   try {
     url = new URL(raw);
   } catch {
-    throw new Error(`Futu OpenD 地址不合法：${raw}`);
+    throw new Error(`Futu OpenD 地址不合法`);
   }
   if (url.protocol !== 'ws:' && url.protocol !== 'wss:') {
     throw new Error(`Futu OpenD 只允许 ws:// 或 wss://（收到 ${url.protocol}）`);
   }
   if (!LOOPBACK.has(url.hostname)) {
     throw new Error(`Futu OpenD 只允许本机 loopback 主机（收到 ${url.hostname}）`);
+  }
+  if (url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+    throw new Error('Futu OpenD 地址只允许协议、主机与端口');
   }
   return url;
 }
@@ -102,7 +105,7 @@ export async function defaultFutuOpenWebSocket(raw: string): Promise<SocketLike>
   const queue = queueOf();
 
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Futu OpenD 连接超时')), DEFAULT_TIMEOUT_MS);
+    const timer = setTimeout(() => { reject(new Error('Futu OpenD 连接超时')); ws.close(); }, DEFAULT_TIMEOUT_MS);
     ws.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
     ws.addEventListener('error', () => {
       clearTimeout(timer);
@@ -153,7 +156,7 @@ export async function liveSocketAsSocketLike(ws: LiveSocketLike): Promise<Socket
       resolve();
       return;
     }
-    const timer = setTimeout(() => reject(new Error('Futu OpenD 连接超时')), DEFAULT_TIMEOUT_MS);
+    const timer = setTimeout(() => { reject(new Error('Futu OpenD 连接超时')); ws.close(); }, DEFAULT_TIMEOUT_MS);
     ws.onopen = () => { clearTimeout(timer); resolve(); };
     ws.onerror = () => { clearTimeout(timer); reject(new Error('Futu OpenD WebSocket 连接失败')); };
     ws.onclose = () => { clearTimeout(timer); reject(new Error('Futu OpenD WebSocket 已关闭')); };

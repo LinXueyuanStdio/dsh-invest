@@ -15,6 +15,7 @@ export class FakeSocket implements SocketLike {
   private failure: Error | undefined;
   private onSend: (cmd: number, c2s: readonly Field[], socket: FakeSocket) => void;
   closed = false;
+  answered = false;
 
   constructor(onSend: (cmd: number, c2s: readonly Field[], socket: FakeSocket) => void) {
     this.onSend = onSend;
@@ -27,6 +28,7 @@ export class FakeSocket implements SocketLike {
     const c2s = c2sRaw === undefined ? [] : fieldsOf(c2sRaw);
     const cmd = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, false);
     this.sent.push({ cmd, c2s });
+    this.answered = false;
     this.onSend(cmd, c2s, this);
   }
 
@@ -40,6 +42,7 @@ export class FakeSocket implements SocketLike {
   }
 
   push(frame: Uint8Array): void {
+    this.answered = true;
     const waiter = this.waiters.shift();
     if (waiter !== undefined) waiter.resolve(frame);
     else this.queue.push(frame);

@@ -62,11 +62,11 @@ export const FUTU_CREDENTIAL_FIELDS = [
     label: 'Futu account ID (optional)',
     required: false,
     env: 'FUTU_ACC_ID',
-    placeholder: 'auto-select from Trd_GetAccList',
+    placeholder: 'Required if multiple accounts match',
   },
   {
     key: 'trdMarket',
-    label: 'Futu trading market (optional: HK/US/CN)',
+    label: 'Futu trading market (optional: HK/US/CN/HKCC)',
     required: false,
     env: 'FUTU_TRD_MARKET',
     placeholder: 'derive from ticker / account',

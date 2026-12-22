@@ -56,7 +56,7 @@ import type { FutuOpenWebSocket } from './socket.ts';
 /* ── 协议枚举（Trd_Common.proto） ─────────────────────────────────────── */
 
 export const TRD_ENV = { testnet: 0, live: 1 } as const;
-export const TRD_MARKET = { HK: 1, US: 2, CN: 3 } as const;
+export const TRD_MARKET = { HK: 1, US: 2, CN: 3, HKCC: 4 } as const;
 
 /** `TrdSecMarket`：A 股要区分沪深。 */
 export const TRD_SEC_MARKET = { HK: 1, US: 2, SH: 31, SZ: 32 } as const;
@@ -76,7 +76,7 @@ export const FUTU_TIME_IN_FORCE = { DAY: 0, GTC: 1, IOC: 2, GTD: 3 } as const;
 export const FUTU_TRAIL_TYPE = { Unknown: 0, Ratio: 1, Amount: 2 } as const;
 export const FUTU_MODIFY_OP = { Unknown: 0, Normal: 1, Cancel: 2, Disable: 3, Enable: 4, Delete: 5 } as const;
 
-const TRD_MARKET_PRIORITY = [TRD_MARKET.HK, TRD_MARKET.US, TRD_MARKET.CN] as const;
+
 
 /* ── 执行面错误（核心只认这五个码） ──────────────────────────────────── */
 
@@ -111,13 +111,15 @@ export function isUnlockMessage(message: string): boolean {
 function mappedError(error: unknown, place = false): Error {
   if (error instanceof FutuExecutionError) return error;
   const message = error instanceof Error ? error.message : String(error);
-  if (isUnlockMessage(message)) return executionError('unauthorized', message);
+  if (isUnlockMessage(message)) return executionError('unauthorized', '请检查 OpenD 登录、交易解锁与账户权限');
+  if (error instanceof FutuProtocolError) return executionError('venue-error', error.message);
+  const reason = error instanceof FutuError ? 'OpenD 请求失败 (' + (error.errCode ?? error.retType ?? 'unknown') + ')' : 'OpenD 连接或数据异常';
   if (error instanceof FutuError) {
-    if (error.notCovered) return executionError('not-covered', message);
-    if (place && (error.retType === -1 || error.retType === -500)) return executionError('rejected', message);
-    return executionError('venue-error', message);
+    if (error.notCovered) return executionError('not-covered', reason);
+    if (place && (error.retType === -1 || error.retType === -500)) return executionError('rejected', reason);
+    return executionError('venue-error', reason);
   }
-  return executionError('venue-error', message);
+  return executionError('venue-error', reason);
 }
 
 /* ── 账户 / 资金 / 持仓 / 订单行 ──────────────────────────────────────── */
@@ -151,6 +153,8 @@ export interface FutuFunds {
   readonly availableFunds?: number;
   readonly unrealizedPL?: number;
   readonly realizedPL?: number;
+  readonly margin?: number;
+  readonly maintenanceMargin?: number;
   readonly cashInfos: readonly FutuCashInfo[];
 }
 
@@ -232,7 +236,7 @@ function suffixOfSecMarket(value: number | undefined): FutuMarket | undefined {
 function suffixOfTrdMarket(value: number | undefined, code: string): FutuMarket | undefined {
   if (value === TRD_MARKET.HK) return 'HK';
   if (value === TRD_MARKET.US) return 'US';
-  if (value === TRD_MARKET.CN) return /^[69]/.test(code) ? 'SH' : 'SZ';
+  if (value === TRD_MARKET.CN || value === TRD_MARKET.HKCC) return /^[69]/.test(code) ? 'SH' : 'SZ';
   return undefined;
 }
 
@@ -272,22 +276,23 @@ export function parseTrdMarket(text: string | undefined): number | undefined {
   if (value === undefined || value === '') return undefined;
   if (value === 'HK' || value === '1') return TRD_MARKET.HK;
   if (value === 'US' || value === '2') return TRD_MARKET.US;
+  if (value === 'HKCC' || value === '4') return TRD_MARKET.HKCC;
   if (value === 'CN' || value === '3') return TRD_MARKET.CN;
   return undefined;
 }
 
 /** 适配器账户卡写进 `TradingAccount.market` 的 token，例如 `hk-9012345`。 */
 export function futuAccountMarketToken(trdMarket: number, accId: bigint): string {
-  const prefix = trdMarket === TRD_MARKET.HK ? 'hk' : trdMarket === TRD_MARKET.US ? 'us' : 'cn';
+  const prefix = trdMarket === TRD_MARKET.HK ? 'hk' : trdMarket === TRD_MARKET.US ? 'us' : trdMarket === TRD_MARKET.HKCC ? 'hkcc' : 'cn';
   return `${prefix}-${accId.toString()}`;
 }
 
 export function parseFutuAccountMarketToken(market: string | undefined): { readonly accId: bigint; readonly trdMarket: number } | undefined {
   if (market === undefined) return undefined;
-  const match = /^(hk|us|cn)-(\d+)$/i.exec(market.trim());
+  const match = /^(hk|us|cn|hkcc)-(\d+)$/i.exec(market.trim());
   if (match === null) return undefined;
   const prefix = match[1]!.toLowerCase();
-  const trdMarket = prefix === 'hk' ? TRD_MARKET.HK : prefix === 'us' ? TRD_MARKET.US : TRD_MARKET.CN;
+  const trdMarket = prefix === 'hk' ? TRD_MARKET.HK : prefix === 'us' ? TRD_MARKET.US : prefix === 'hkcc' ? TRD_MARKET.HKCC : TRD_MARKET.CN;
   return { accId: BigInt(match[2]!), trdMarket };
 }
 
@@ -338,7 +343,7 @@ function decodeFunds(raw: Uint8Array): FutuFunds {
   const fields = fieldsOf(raw);
   const totalAssets = doubleField(fields, 2);
   const cash = doubleField(fields, 3);
-  if (totalAssets === undefined || cash === undefined) throw new FutuProtocolError('Funds 缺少 totalAssets / cash');
+  if (totalAssets === undefined || cash === undefined || !Number.isFinite(totalAssets) || !Number.isFinite(cash)) throw new FutuProtocolError('Funds 缺少 totalAssets / cash');
   const power = doubleField(fields, 1);
   const marketVal = doubleField(fields, 4);
   const frozenCash = doubleField(fields, 5);
@@ -347,6 +352,8 @@ function decodeFunds(raw: Uint8Array): FutuFunds {
   const availableFunds = doubleField(fields, 9);
   const unrealizedPL = doubleField(fields, 10);
   const realizedPL = doubleField(fields, 11);
+  const margin = doubleField(fields, 13);
+  const maintenanceMargin = doubleField(fields, 14);
   const cashInfos = allBytesOf(fields, 15).map(decodeCashInfo);
   return {
     totalAssets,
@@ -359,6 +366,8 @@ function decodeFunds(raw: Uint8Array): FutuFunds {
     ...(availableFunds === undefined ? {} : { availableFunds }),
     ...(unrealizedPL === undefined ? {} : { unrealizedPL }),
     ...(realizedPL === undefined ? {} : { realizedPL }),
+    ...(margin === undefined ? {} : { margin }),
+    ...(maintenanceMargin === undefined ? {} : { maintenanceMargin }),
     cashInfos,
   };
 }
@@ -380,10 +389,12 @@ function decodePosition(raw: Uint8Array): FutuPosition {
   const positionId = uint64Field(fields, 1);
   const positionSide = numberField(fields, 2);
   const name = textOf(bytesField(fields, 4));
-  const canSellQty = doubleField(fields, 6) ?? 0;
-  const price = doubleField(fields, 7) ?? 0;
+  const canSellQty = doubleField(fields, 6);
+  const price = doubleField(fields, 7);
   const costPrice = doubleField(fields, 8);
-  const val = doubleField(fields, 9) ?? 0;
+  const val = doubleField(fields, 9);
+  if (val === undefined || price === undefined || canSellQty === undefined || (positionSide !== 0 && positionSide !== 1)
+    || ![qty, canSellQty, price, val].every(Number.isFinite)) throw new FutuProtocolError('Position 缺少有效数量、方向、市值或价格');
   const plVal = doubleField(fields, 10);
   const secMarket = numberField(fields, 12);
   const trdMarket = numberField(fields, 31);
@@ -658,7 +669,8 @@ export function encodePacketId(packet: { readonly connId: bigint; readonly seria
 }
 
 export function encodeGetAccListC2S(): Uint8Array {
-  return new Writer().int(1, 0).finish();
+  // OpenSecTradeContext 请求证券账户及综合账户。
+  return new Writer().int(1, 0).int(2, 1).int(3, 1).finish();
 }
 
 export function encodeSubAccPushC2S(accIds: readonly bigint[]): Uint8Array {
@@ -787,21 +799,24 @@ interface Selection {
   readonly accId: bigint;
 }
 
-function activeAccount(account: FutuAccount): boolean {
-  return account.accStatus === undefined || account.accStatus === 0;
+/** A 股模拟与实盘使用不同的权限。实盘经北向通，不能使用 CN 模拟账户。 */
+export function stockMarketAllowed(env: number, market: number): boolean {
+  return market === TRD_MARKET.HK || market === TRD_MARKET.US
+    || market === (env === TRD_ENV.live ? TRD_MARKET.HKCC : TRD_MARKET.CN);
 }
 
-function preferredMarket(account: FutuAccount): number | undefined {
-  for (const market of TRD_MARKET_PRIORITY) {
-    if (account.trdMarkets.includes(market)) return market;
-  }
-  return account.trdMarkets[0];
+export function stockAccountActive(account: Pick<FutuAccount, 'trdEnv' | 'simAccType' | 'accStatus'>): boolean {
+  if (account.accStatus !== undefined && account.accStatus !== 0) return false;
+  return account.trdEnv === TRD_ENV.live || account.simAccType === undefined
+    || account.simAccType === 1 || account.simAccType === 4;
 }
 
-/**
- * 选出一个 `TrdHeader`：先认账户卡 token，再看凭据，最后 `Trd_GetAccList` 自动选。
- * 自动选时按账号 + 市场优先级取第一个（同一 OpenD 账户下有多个账户时必须显式选）。
- */
+function tradingMarket(mode: ExecutionMode, symbol: FutuSymbol): number {
+  const market = trdMarketOfSymbol(symbol);
+  return market === TRD_MARKET.CN && mode === 'live' ? TRD_MARKET.HKCC : market;
+}
+
+/** 每次连接重读权限。不能默认选中多个候选中的某一个。 */
 async function selectionOf(
   client: FutuClient,
   account: TradingAccount,
@@ -810,60 +825,28 @@ async function selectionOf(
 ): Promise<Selection> {
   const trdEnv = trdEnvOfMode(account.mode);
   const token = parseFutuAccountMarketToken(account.market);
-  if (token !== undefined) {
-    if (tickerMarket !== undefined && token.trdMarket !== tickerMarket) {
-      throw executionError('not-covered', `futu-account-market-mismatch: account is ${token.trdMarket}, instrument is ${tickerMarket}`);
-    }
-    return { trdEnv, trdMarket: token.trdMarket, accId: token.accId };
-  }
-
-  const credentialAcc = credentials?.['accId']?.trim();
-  if (credentialAcc !== undefined && credentialAcc !== '' && !/^\d+$/.test(credentialAcc)) {
-    throw executionError('unauthorized', `futu-acc-id-invalid: ${credentialAcc}`);
-  }
-  const rawMarket = credentials?.['trdMarket']?.trim();
+  if (account.market && !token && account.market !== 'stock') throw executionError('unauthorized', 'futu-invalid-account-token');
+  const credentialAcc = textOrUndefined(credentials?.['accId']);
+  const rawMarket = textOrUndefined(credentials?.['trdMarket']);
   const credentialMarket = parseTrdMarket(rawMarket);
-  if (rawMarket !== undefined && rawMarket !== '' && credentialMarket === undefined) {
-    throw executionError('rejected', `futu-trd-market-invalid: ${rawMarket}`);
-  }
-
+  if (rawMarket && credentialMarket === undefined) throw executionError('unauthorized', 'futu-invalid-trading-market');
+  const wanted = token?.trdMarket ?? credentialMarket ?? tickerMarket;
+  const acc = token?.accId.toString() ?? credentialAcc;
+  if ((tickerMarket && tickerMarket !== wanted) || (credentialMarket && credentialMarket !== wanted)
+    || (credentialAcc && credentialAcc !== acc)) throw executionError('not-covered', 'futu-account-market-mismatch');
   const accounts = decodeAccListResponse(await client.request(CMD_GET_ACC_LIST, encodeGetAccListC2S()));
-  const inEnv = accounts.filter((one) => one.trdEnv === trdEnv);
-  let chosen = credentialAcc !== undefined && credentialAcc !== ''
-    ? inEnv.find((one) => one.accId.toString() === credentialAcc)
-    : undefined;
-  if (credentialAcc !== undefined && credentialAcc !== '' && chosen === undefined) {
-    throw executionError('unauthorized', `futu-account-not-found: ${credentialAcc} is not available in ${account.mode}`);
-  }
-  const wanted = tickerMarket ?? credentialMarket;
-  if (wanted !== undefined) {
-    if (chosen !== undefined) {
-      if (!chosen.trdMarkets.includes(wanted)) {
-        throw executionError('not-covered', `futu-account-market-unauthorized: account ${chosen.accId.toString()} cannot trade market ${wanted}`);
-      }
-    } else {
-      chosen = inEnv
-        .filter((one) => activeAccount(one) && one.trdMarkets.includes(wanted))
-        .sort((left, right) => (left.accId < right.accId ? -1 : left.accId > right.accId ? 1 : 0))[0];
-      if (chosen === undefined) {
-        throw executionError('unauthorized', `futu-account-unavailable: no ${account.mode} account authorized for market ${wanted}`);
-      }
+  const candidates: Selection[] = [];
+  for (const row of accounts) {
+    if (row.trdEnv !== trdEnv || !stockAccountActive(row) || row.accId <= 0n) continue;
+    if (acc && acc !== row.accId.toString()) continue;
+    for (const trdMarket of new Set(row.trdMarkets)) {
+      if ((wanted && trdMarket !== wanted) || !stockMarketAllowed(trdEnv, trdMarket)) continue;
+      candidates.push({ trdEnv, trdMarket, accId: row.accId });
     }
-    return { trdEnv, trdMarket: wanted, accId: chosen.accId };
   }
-
-  if (chosen === undefined) {
-    chosen = inEnv
-      .filter(activeAccount)
-      .sort((left, right) => (left.accId < right.accId ? -1 : left.accId > right.accId ? 1 : 0))[0];
-    if (chosen === undefined) throw executionError('unauthorized', `futu-account-unavailable: no ${account.mode} trading account`);
-  }
-  const market = credentialMarket ?? preferredMarket(chosen);
-  if (market === undefined) throw executionError('unauthorized', 'futu-account-no-market: account has no trading market');
-  if (!chosen.trdMarkets.includes(market)) {
-    throw executionError('not-covered', `futu-account-market-unauthorized: account ${chosen.accId.toString()} cannot trade market ${market}`);
-  }
-  return { trdEnv, trdMarket: market, accId: chosen.accId };
+  if (candidates.length !== 1) throw executionError('unauthorized', candidates.length
+    ? 'OpenD 有多个交易账户或市场，请指定账户及市场' : 'OpenD 交易账户不可用，请检查账户状态与市场权限');
+  return candidates[0]!;
 }
 
 /* ── 执行器 ───────────────────────────────────────────────────────────── */
@@ -914,6 +897,7 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
   const clientOrderIds = new Map<string, string>();
 
   const readCredentials = async (account: TradingAccount): Promise<Readonly<Record<string, string>> | undefined> => {
+    if (account.mode !== mode || account.executorId !== options.id) throw executionError('unauthorized', 'futu-executor-mismatch');
     if (options.credentials === undefined) return undefined;
     const target: CredentialTarget = {
       id: account.id,
@@ -990,7 +974,8 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
       if (!Number.isFinite(position.qty) || position.qty === 0) continue;
       const ticker = tickerOfPosition(position, trdMarket);
       if (ticker === undefined) continue;
-      const avgPrice = position.averageCostPrice ?? position.dilutedCostPrice ?? position.costPrice ?? 0;
+      const avgPrice = position.averageCostPrice ?? position.dilutedCostPrice ?? position.costPrice;
+      if (avgPrice === undefined || !Number.isFinite(avgPrice)) throw new FutuProtocolError('Position 缺少有效成本价');
       const markPrice = position.price > 0 ? position.price : avgPrice;
       // 核心用 (mark - avg) * qty 算浮盈，空仓必须带符号：Futu 的 positionSide=1
       // 是 Short，qty 本身仍是正数。
@@ -1014,27 +999,11 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
     try {
       const credentials = await readCredentials(account);
       client = makeClient(credentials);
-      const accounts = decodeAccListResponse(await client.request(CMD_GET_ACC_LIST, encodeGetAccListC2S()));
-      const trdEnv = trdEnvOfMode(account.mode);
-      const inEnv = accounts.filter((one) => one.trdEnv === trdEnv);
-      if (inEnv.length === 0) {
-        return { state: 'unauthorized', message: `OpenD 已连接，但没有 ${account.mode} 的 Futu 交易账户` };
-      }
-      const token = parseFutuAccountMarketToken(account.market);
-      if (token !== undefined) {
-        const found = inEnv.find((one) => one.accId === token.accId);
-        if (found === undefined) return { state: 'unauthorized', message: `Futu 账户 ${token.accId.toString()} 不在 Trd_GetAccList 里` };
-        if (!found.trdMarkets.includes(token.trdMarket)) return { state: 'unauthorized', message: 'Futu 账户没有该市场的交易权限' };
-        return { state: 'connected' };
-      }
-      const credentialAcc = textOrUndefined(credentials?.['accId']);
-      if (credentialAcc !== undefined && !inEnv.some((one) => one.accId.toString() === credentialAcc)) {
-        return { state: 'unauthorized', message: `Futu 账户 ${credentialAcc} 不可用` };
-      }
+      await selectionOf(client, account, credentials);
       return { state: 'connected' };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return { state: isUnlockMessage(message) ? 'unauthorized' : 'unreachable', message };
+      const problem = mappedError(error);
+      return { state: problem instanceof FutuExecutionError && problem.code === 'unauthorized' ? 'unauthorized' : 'unreachable', message: problem.message };
     } finally {
       client?.close();
     }
@@ -1138,6 +1107,9 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       try {
+        if (intent.accountId !== account.id || intent.instrument.venue !== venue || (intent.instrument.market && intent.instrument.market !== 'stock')) {
+          throw executionError('unauthorized', 'futu-order-account-mismatch');
+        }
         return await withClient(account, async (client, credentials) => {
           if (intent.side !== 'buy' && intent.side !== 'sell') throw executionError('rejected', 'futu-order-side-invalid');
           if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw executionError('rejected', 'futu-order-qty-invalid');
@@ -1153,10 +1125,9 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
           if (symbol === undefined) throw executionError('not-covered', `futu-instrument-invalid: ${intent.instrument.ticker}`);
           const remark = remarkOf(intent.clientOrderId);
           const timeInForce = timeInForceOfIntent(intent);
-          const trdMarket = trdMarketOfSymbol(symbol);
+          const trdMarket = tradingMarket(mode, symbol);
           const orderType = orderTypeOfIntent(intent);
 
-          await client.ready();
           const selection = await selectionOf(client, account, credentials, trdMarket);
           const header: FutuTrdHeader = { trdEnv: selection.trdEnv, accId: selection.accId, trdMarket: selection.trdMarket };
           const packet = client.nextPacketId();
@@ -1216,6 +1187,7 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
     },
 
     async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
+      if (order.accountId !== account.id || order.instrument.venue !== venue) throw executionError('unauthorized', 'futu-order-account-mismatch');
       try {
         return await withClient(account, async (client, credentials) => {
           const selection = await selectionOf(client, account, credentials);
@@ -1244,18 +1216,20 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
         return await withClient(account, async (client, credentials) => {
           const selection = await selectionOf(client, account, credentials);
           const header: FutuTrdHeader = { trdEnv: selection.trdEnv, accId: selection.accId, trdMarket: selection.trdMarket };
-          const [fundsResponse, positionsResponse] = await Promise.all([
-            client.request(CMD_GET_FUNDS, encodeHeaderRequest(header)),
-            client.request(CMD_GET_POSITION_LIST, encodeHeaderRequest(header)),
-          ]);
+          const currency = selection.trdMarket === TRD_MARKET.HKCC ? 3 : selection.trdMarket;
+          const fundsResponse = await client.request(CMD_GET_FUNDS, new Writer().bytes(1, encodeTrdHeader(header)).int(3, currency).finish());
+          const positionsResponse = await client.request(CMD_GET_POSITION_LIST, encodeHeaderRequest(header));
           const funds = decodeFundsResponse(fundsResponse);
           const positions = decodePositionListResponse(positionsResponse);
-          const primaryCash = funds.cashInfos.find((one) => one.currency === funds.currency) ?? funds.cashInfos[0];
+          if (funds.currency && funds.currency !== currency) throw new FutuProtocolError('Funds 币种与交易市场不一致');
+          const primaryCash = funds.cashInfos.find((one) => one.currency === currency);
           const cash = primaryCash?.cash ?? funds.cash;
           const availableCash = funds.availableFunds ?? primaryCash?.availableBalance;
           return {
             cash,
             equity: funds.totalAssets,
+            ...(funds.margin === undefined ? {} : { margin: funds.margin }),
+            ...(funds.maintenanceMargin === undefined ? {} : { maintenanceMargin: funds.maintenanceMargin }),
             ...(availableCash === undefined ? {} : { availableCash }),
             ...(funds.power === undefined ? {} : { buyingPower: funds.power }),
             ...(funds.frozenCash === undefined ? {} : { frozenCash: funds.frozenCash }),
@@ -1339,6 +1313,7 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
       if (change.timeInForce !== undefined) {
         throw executionError('not-covered', 'futu-modify-time-in-force-unsupported');
       }
+      if (order.accountId !== account.id || order.instrument.venue !== venue) throw executionError('unauthorized', 'futu-order-account-mismatch');
       try {
         return await withClient(account, async (client, credentials) => {
           const selection = await selectionOf(client, account, credentials);

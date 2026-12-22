@@ -57,7 +57,7 @@ describe('Futu 交易所适配器', () => {
     expect(adapter.venue({} as never)).toBeUndefined();
   });
 
-  it('probe 只读 Trd_GetAccList；返回能力和 meta（含 live/testnet 全部账户）', async () => {
+  it('probe 只读 Trd_GetAccList；返回能力和 meta（仅包含所选环境的证券账户）', async () => {
     const server = fakeOpenD({
       connId: 4n,
       onSend(cmd, _fields, socket) {
@@ -69,9 +69,24 @@ describe('Futu 交易所适配器', () => {
     expect(result.capabilities).toEqual([{ id: 'futu-account', available: true, state: 'connected' }]);
     expect(result.meta).toMatchObject({ accounts: expect.arrayContaining([
       expect.objectContaining({ trdEnv: 0, accId: '12345', trdMarketAuthList: [1] }),
-      expect.objectContaining({ trdEnv: 1, accId: '111', trdMarketAuthList: [2] }),
+      expect.objectContaining({ trdEnv: 0, accId: '67890', trdMarketAuthList: [1, 3] }),
     ]) });
+    expect(result.meta).not.toMatchObject({ accounts: expect.arrayContaining([expect.objectContaining({ trdEnv: 1 })]) });
     expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2001]);
+  });
+
+  it('实盘仅使用 HKCC 权限交易 A 股，过滤停用和其他账户', async () => {
+    const server = fakeOpenD({
+      onSend(cmd, _fields, socket) {
+        socket.push(responseFrame({ cmd, body: accList([
+          { env: 1, acc: 1n, markets: [1], status: 1 },
+          { env: 1, acc: 2n, markets: [3] },
+          { env: 1, acc: 3n, markets: [4] },
+        ]) }));
+      },
+    });
+    const result = await createFutuExchange({ openWebSocket: server.opener }).probe(probeInput({ mode: 'live' }));
+    expect(result.meta).toEqual({ accounts: [{ trdEnv: 1, accId: '3', trdMarketAuthList: [4] }] });
   });
 
   it('probe：解锁错误 → unauthorized；连不上 → unreachable', async () => {

@@ -134,6 +134,18 @@ function testExecutor(opener: (url: string) => Promise<import('dsh-invest').Sock
   });
 }
 
+function fakeTradeServer(options: Parameters<typeof fakeOpenD>[0]) {
+  return fakeOpenD({
+    ...options,
+    onSend(cmd, fields, socket) {
+      options.onSend(cmd, fields, socket);
+      if (cmd === 2001 && !socket.answered) {
+        socket.push(responseFrame({ cmd, body: accList([{ env: 0, acc: 12345n, markets: [1] }]) }));
+      }
+    },
+  });
+}
+
 const waitFor = async (cond: () => boolean, timeout = 1_000): Promise<void> => {
   const start = Date.now();
   while (!cond()) {
@@ -145,7 +157,7 @@ const waitFor = async (cond: () => boolean, timeout = 1_000): Promise<void> => {
 describe('Futu 原生执行器：下单', () => {
   it('place 返回 resting（filledQty=0），C2S 带 connID/serialNo 与正确 header', async () => {
     let c2s: readonly Field[] | undefined;
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       connId: 777n,
       onSend(cmd, fields, socket) {
         if (cmd !== 2202) return;
@@ -162,7 +174,7 @@ describe('Futu 原生执行器：下单', () => {
     expect(result.price).toBe(300.5);
     expect(result.entryType).toBe('limit');
     expect(result.createdAt).toBe(1_700_000_000_000);
-    expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2202]);
+    expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2001, 2202]);
 
     const fields = c2s!;
     const packet = fieldsOf(bytesField(fields, 1)!);
@@ -182,7 +194,7 @@ describe('Futu 原生执行器：下单', () => {
 
   it('止损限价单带 auxPrice；追踪止损写 Ratio 百分比', async () => {
     const captured: (readonly Field[])[] = [];
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, fields, socket) {
         if (cmd !== 2202) return;
         captured.push(fields);
@@ -203,7 +215,7 @@ describe('Futu 原生执行器：下单', () => {
   });
 
   it('reduceOnly / postOnly / FOK 明确拒绝，不发单', async () => {
-    const server = fakeOpenD({ onSend() { /* 不应发单 */ } });
+    const server = fakeTradeServer({ onSend() { /* 不应发单 */ } });
     const executor = testExecutor(server.opener);
     await expect(executor.place(intentOf({ reduceOnly: true }), ACCOUNT_HK)).rejects.toMatchObject({ code: 'rejected' });
     await expect(executor.place(intentOf({ postOnly: true }), ACCOUNT_HK)).rejects.toMatchObject({ code: 'rejected' });
@@ -212,7 +224,7 @@ describe('Futu 原生执行器：下单', () => {
   });
 
   it('账户卡 token 与 ticker 市场不匹配时拒绝（not-covered）', async () => {
-    const server = fakeOpenD({ onSend() { throw new Error('不应发单'); } });
+    const server = fakeTradeServer({ onSend() { throw new Error('不应发单'); } });
     const executor = testExecutor(server.opener);
     await expect(executor.place(intentOf({ instrument: { venue: 'futu', ticker: 'AAPL.US', market: 'stock' } }), ACCOUNT_HK))
       .rejects.toMatchObject({ code: 'not-covered' });
@@ -220,7 +232,7 @@ describe('Futu 原生执行器：下单', () => {
 
   it('没有 token 的手工账户按 Trd_GetAccList 自动选账户', async () => {
     let placedHeader: readonly Field[] | undefined;
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, fields, socket) {
         if (cmd === 2001) {
           socket.push(responseFrame({ cmd, body: accList([
@@ -254,7 +266,7 @@ describe('Futu 原生执行器：下单', () => {
 
   it('凭据里的 accId 可选中多账户里的指定账户', async () => {
     let placedHeader: readonly Field[] | undefined;
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, fields, socket) {
         if (cmd === 2001) {
           socket.push(responseFrame({ cmd, body: accList([
@@ -288,7 +300,7 @@ describe('Futu 原生执行器：下单', () => {
   });
 
   it('解锁错误是 unauthorized，不是 rejected', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2202) socket.push(responseFrame({ cmd, body: errorResponse(-1, '请先解锁交易') }));
       },
@@ -298,7 +310,7 @@ describe('Futu 原生执行器：下单', () => {
   });
 
   it('没有可用账户时自动选择失败（unauthorized），不会凭空下单', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2001) socket.push(responseFrame({ cmd, body: accList([]) }));
       },
@@ -315,7 +327,7 @@ describe('Futu 原生执行器：下单', () => {
 
 describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
   it('orderStatus 返回累计部分成交（fillAvgPrice × fillQty）', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2201) {
           socket.push(responseFrame({ cmd, body: orderList([
@@ -333,7 +345,7 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
   });
 
   it('当天查不到时查历史订单，并按 remark 找到终态', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, fields, socket) {
         if (cmd === 2201) {
           socket.push(responseFrame({ cmd, body: orderList([]) }));
@@ -354,11 +366,11 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
     expect(view.status).toBe('filled');
     expect(view.filledQty).toBe(100);
     expect(view.filledNotional).toBeCloseTo(30120);
-    expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2201, 2221]);
+    expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2001, 2201, 2221]);
   });
 
   it('openOrders 只回未终态行，同时带 clientOrderId 与 id', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd !== 2201) return;
         socket.push(responseFrame({ cmd, body: orderList([
@@ -385,7 +397,7 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
   });
 
   it('snapshot 映射资金与持仓（多币种取主币种，不跨币种求和）', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2101) {
           socket.push(responseFrame({ cmd, body: fundsBody({
@@ -435,7 +447,7 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
   });
 
   it('资金读取失败会抛错，绝不返回空账户', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2101) socket.push(responseFrame({ cmd, body: errorResponse(-1, '查询资金失败') }));
       },
@@ -445,7 +457,7 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
   });
 
   it('资金响应缺少 s2c 视为畸形，抛错', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2101) socket.push(responseFrame({ cmd, body: new Writer().int(1, 0).finish() }));
         if (cmd === 2102) socket.push(responseFrame({ cmd, body: positionsBody([]) }));
@@ -457,7 +469,7 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
 
   it('cancel 用 orderID 发 ModifyOrder(Cancel)，PacketID 同样带 connID', async () => {
     let modify: readonly Field[] | undefined;
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, fields, socket) {
         if (cmd === 2201) {
           socket.push(responseFrame({ cmd, body: orderList([
@@ -482,7 +494,7 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
   });
 
   it('已终态的订单 cancel 返回 false，不再发 ModifyOrder', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2201) {
           socket.push(responseFrame({ cmd, body: orderList([
@@ -498,7 +510,7 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
 
   it('上游拒撤后重查为终态则返回 false', async () => {
     let listCalls = 0;
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2201) {
           listCalls += 1;
@@ -512,13 +524,29 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
     });
     const executor = testExecutor(server.opener);
     expect(await executor.cancel!(ACCOUNT_HK, 'cid-x')).toBe(false);
-    expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2201, 2205, 2201]);
+    expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2001, 2201, 2205, 2201]);
   });
 });
 
 describe('Futu 原生执行器：probe / watch', () => {
-  it('probe 只读 Trd_GetAccList', async () => {
+  it('拒绝跨模式、账户错配和停用账户，不发送交易请求', async () => {
     const server = fakeOpenD({
+      onSend(cmd, _fields, socket) {
+        if (cmd !== 2001) throw new Error('unexpected command');
+        const disabled = new Writer().int(1, 0).int(2, 12345n).int(3, 1).int(9, 1).finish();
+        socket.push(responseFrame({ cmd, body: new Writer().int(1, 0).bytes(4, new Writer().bytes(1, disabled).finish()).finish() }));
+      },
+    });
+    const executor = testExecutor(server.opener);
+    await expect(executor.place(intentOf(), { ...ACCOUNT_HK, mode: 'live' })).rejects.toMatchObject({ code: 'unauthorized' });
+    await expect(executor.place(intentOf({ accountId: 'other' }), ACCOUNT_HK)).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(server.sockets).toHaveLength(0);
+    await expect(executor.place(intentOf(), ACCOUNT_HK)).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(server.sockets[0]!.sent.map((request) => request.cmd)).toEqual([1001, 2001]);
+  });
+
+  it('probe 只读 Trd_GetAccList', async () => {
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2001) {
           socket.push(responseFrame({ cmd, body: accList([{ env: 0, acc: 12345n, markets: [1] }]) }));
@@ -531,15 +559,15 @@ describe('Futu 原生执行器：probe / watch', () => {
   });
 
   it('probe：解锁/权限错误 → unauthorized；连不上 → unreachable', async () => {
-    const locked = fakeOpenD({
+    const locked = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2001) socket.push(responseFrame({ cmd, body: errorResponse(-1, '请先解锁交易') }));
       },
     });
     expect(await testExecutor(locked.opener).probe!(ACCOUNT_HK)).toMatchObject({ state: 'unauthorized' });
-    const down = fakeOpenD({ onSend() {}, failOpen: new Error('ECONNREFUSED') });
+    const down = fakeTradeServer({ onSend() {}, failOpen: new Error('ECONNREFUSED') });
     expect(await testExecutor(down.opener).probe!(ACCOUNT_HK)).toMatchObject({ state: 'unreachable' });
-    const noAccounts = fakeOpenD({
+    const noAccounts = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2001) socket.push(responseFrame({ cmd, body: accList([]) }));
       },
@@ -548,13 +576,13 @@ describe('Futu 原生执行器：probe / watch', () => {
   });
 
   it('reconcile 复用 probe：connected 时 ok，未授权时说明原因', async () => {
-    const ready = fakeOpenD({
+    const ready = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2001) socket.push(responseFrame({ cmd, body: accList([{ env: 0, acc: 12345n, markets: [1] }]) }));
       },
     });
     expect(await testExecutor(ready.opener).reconcile!(ACCOUNT_HK)).toEqual({ ok: true });
-    const locked = fakeOpenD({
+    const locked = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2001) socket.push(responseFrame({ cmd, body: errorResponse(-1, '请先解锁交易') }));
       },
@@ -566,7 +594,7 @@ describe('Futu 原生执行器：probe / watch', () => {
     const events: { kind: string; at: number; clientOrderId?: string }[] = [];
     let subRequests = 0;
     let socketsCreated = 0;
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       connId: 5n,
       onSend(cmd, fields, socket) {
         if (cmd !== 2008) return;
@@ -617,7 +645,7 @@ describe('Futu 原生执行器：probe / watch', () => {
   });
 
   it('连接断开时进行中的交易请求失败，不静默成功', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2101) socket.kill('连接中断');
       },
@@ -661,7 +689,7 @@ describe('Futu 下单表单与预演', () => {
 describe('Futu 原生改单', () => {
   it('ModifyOrder(Normal) 带 qty/price 与 PacketID，随后查今日订单取回新状态', async () => {
     let modify: readonly Field[] | undefined;
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, fields, socket) {
         if (cmd === 2201) {
           socket.push(responseFrame({ cmd, body: orderList([
@@ -687,7 +715,7 @@ describe('Futu 原生改单', () => {
   });
 
   it('改单找不到订单 / 已终态时拒绝，不支持语义不发网络请求', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2201 || cmd === 2221) socket.push(responseFrame({ cmd, body: orderList([]) }));
       },
@@ -700,7 +728,7 @@ describe('Futu 原生改单', () => {
   });
 
   it('已成交订单的改单被拒（终态检查在发 ModifyOrder 之前）', async () => {
-    const server = fakeOpenD({
+    const server = fakeTradeServer({
       onSend(cmd, _fields, socket) {
         if (cmd === 2201) {
           socket.push(responseFrame({ cmd, body: orderList([

@@ -73,6 +73,7 @@ function readVarint(bytes: Uint8Array, at: number): { value: number; next: numbe
   for (;;) {
     const byte = bytes[index++];
     if (byte === undefined) throw new Error('protobuf 截断（varint）');
+    if (index - at > 10 || (index - at === 10 && byte > 1)) throw new Error('protobuf varint 溢出');
     value += (byte & 0x7f) * shift;
     if ((byte & 0x80) === 0) return { value, next: index };
     shift *= 128;
@@ -107,6 +108,7 @@ export function fieldsOf(bytes: Uint8Array): Field[] {
     } else if (wire === WIRE_LEN) {
       const length = readVarint(bytes, at);
       at = length.next;
+      if (length.value > bytes.length - at) throw new Error('protobuf 截断（bytes）');
       out.push({ field, wire, value: bytes.subarray(at, at + length.value) });
       at += length.value;
     } else if (wire === WIRE_64BIT) {
@@ -122,6 +124,7 @@ export function fieldsOf(bytes: Uint8Array): Field[] {
 
 export function numberField(fields: readonly Field[], field: number): number | undefined {
   const one = fields.find((entry) => entry.field === field && entry.wire === WIRE_VARINT);
+  if (one?.raw && one.raw.length === 10) return Number(BigInt.asIntN(64, bigVarintOf(one.raw)));
   return typeof one?.value === 'number' ? one.value : undefined;
 }
 

@@ -39,6 +39,9 @@ import {
   futuAccountMarketToken,
   isUnlockMessage,
   serializeFutuAccount,
+  stockAccountActive,
+  stockMarketAllowed,
+  parseTrdMarket,
   trdEnvOfMode,
 } from './trade.ts';
 
@@ -69,7 +72,7 @@ export function futuExecutorIds(): string[] {
 function marketLabel(market: number): string {
   if (market === TRD_MARKET.HK) return 'HK';
   if (market === TRD_MARKET.US) return 'US';
-  return 'CN';
+  return market === TRD_MARKET.HKCC ? 'HKCC' : 'CN';
 }
 
 interface ProbeMeta {
@@ -108,15 +111,20 @@ async function probeAccounts(input: ExchangeProbeInput, options: FutuExchangeOpt
     const fields = await client.request(CMD_GET_ACC_LIST, encodeGetAccListC2S());
     const accounts = decodeAccListResponse(fields);
     const env = trdEnvOfMode(input.mode);
-    const inMode = accounts.filter((one) => one.trdEnv === env);
+    const accountId = textOrUndefined(caller['accId']);
+    const market = textOrUndefined(caller['trdMarket']);
+    const inMode = accounts.filter((row) => row.trdEnv === env && stockAccountActive(row) && row.accId > 0n
+      && (!accountId || accountId === row.accId.toString())).map((row) => ({
+      ...row, trdMarkets: row.trdMarkets.filter((value) => stockMarketAllowed(env, value) && (!market || value === parseTrdMarket(market))),
+    })).filter((row) => row.trdMarkets.length > 0);
     return {
       capabilities: [{
         id: FUTU_ACCOUNT_CAPABILITY.id,
         available: inMode.length > 0,
-        state: 'connected',
+        state: inMode.length > 0 ? 'connected' : 'unauthorized',
         ...(inMode.length > 0 ? {} : { message: `OpenD 已连接，但没有 ${input.mode} 的 Futu 交易账户` }),
       }],
-      meta: { accounts: accounts.map(serializeFutuAccount) } satisfies ProbeMeta,
+      meta: { accounts: inMode.map(serializeFutuAccount) } satisfies ProbeMeta,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -125,7 +133,7 @@ async function probeAccounts(input: ExchangeProbeInput, options: FutuExchangeOpt
         id: FUTU_ACCOUNT_CAPABILITY.id,
         available: false,
         state: isUnlockMessage(message) ? 'unauthorized' : 'unreachable',
-        message,
+        message: isUnlockMessage(message) ? '请检查 OpenD 登录与交易权限' : 'OpenD 连接失败，请检查本机网关',
       }],
     };
   } finally {
@@ -165,7 +173,7 @@ export function createFutuExchange(options: FutuExchangeOptions = {}): ExchangeA
         if (tdEnv !== env || accIdText === undefined || !/^\d+$/.test(accIdText)) continue;
         const accId = BigInt(accIdText);
         for (const market of markets) {
-          if (market !== TRD_MARKET.HK && market !== TRD_MARKET.US && market !== TRD_MARKET.CN) continue;
+          if (!stockMarketAllowed(env, market)) continue;
           const token = futuAccountMarketToken(market, accId);
           if (seen.has(token)) continue;
           seen.add(token);

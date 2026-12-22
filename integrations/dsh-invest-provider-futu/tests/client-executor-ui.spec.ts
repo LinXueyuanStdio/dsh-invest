@@ -6,7 +6,7 @@ it('registerFutuExecutorUi 注册 Ticket / PositionCard / OrderCard', () => {
   let dispose: (() => void) | undefined;
   registerFutuExecutorUi({ effect: (fn) => { dispose = fn(); } });
   try {
-    for (const pluginId of ['futu.hk', 'futu.us', 'futu.sh', 'futu.sz']) {
+    for (const pluginId of ['futu', 'futu.hk', 'futu.us', 'futu.sh', 'futu.sz']) {
       const ui = resolveExecutorUi(pluginId, 'stock');
       expect(ui.Ticket, pluginId).toBeTypeOf('function');
       expect(ui.PositionCard, pluginId).toBeTypeOf('function');
@@ -15,7 +15,7 @@ it('registerFutuExecutorUi 注册 Ticket / PositionCard / OrderCard', () => {
   } finally {
     dispose?.();
   }
-  for (const pluginId of ['futu.hk', 'futu.us', 'futu.sh', 'futu.sz']) {
+  for (const pluginId of ['futu', 'futu.hk', 'futu.us', 'futu.sh', 'futu.sz']) {
     expect(resolveExecutorUi(pluginId, 'stock').Ticket, pluginId).toBeUndefined();
   }
 });
