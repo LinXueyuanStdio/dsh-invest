@@ -497,6 +497,50 @@ describe('SessionTradingSection', () => {
     mounted.unmount();
   });
 
+  test('资产页组合读不到时，实盘总收益率与总盈亏用会话账本兜底', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/equity')) {
+        return new Response(JSON.stringify({
+          points: [
+            { at: 1_000, equity: 1000 },
+            { at: 2_000, equity: 1100 },
+          ],
+          hasOlder: false,
+          marks: [],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const liveView = viewOf({
+      equity: '80',
+      pnl: '20',
+      positions: 1,
+      accounts: [{
+        accountId: 'acct-live',
+        mode: 'live',
+        equity: '80',
+        cash: '50',
+        realizedPnl: '10',
+        currency: 'USDT',
+      }] as unknown as ExecutorSessionView['accounts'],
+    });
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-live-fallback"
+        localeSource={createLocaleSource()}
+        listSessions={async () => []}
+        readSessionView={reader(viewOf(), liveView)}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    const summary = mounted.query('[data-testid="session-trading-metrics"]');
+    expect(summary?.textContent).toContain('+60.00%');
+    expect(summary?.textContent).toContain('+30.00 USDT');
+    mounted.unmount();
+  });
+
   test('paper 账户的总盈亏按初始资金与当前权益算，不取权益历史', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes('/equity')) {

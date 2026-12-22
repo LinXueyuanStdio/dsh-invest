@@ -194,13 +194,12 @@ function EquitySummaryRow({ equity, pnl, totalReturn, equity24h, currency, spark
   );
 }
 
-function EquityCard({ state, equity, pnl, totalReturn, equity24h, equity24hSeries, currency, sessionLabel, t, locale, colorScheme }: {
+function EquityCard({ state, equity, pnl, totalReturn, equity24h, currency, sessionLabel, t, locale, colorScheme }: {
   readonly state: EquityState;
   readonly equity: number | undefined;
   readonly pnl: number | undefined;
   readonly totalReturn: number | undefined;
   readonly equity24h: number | undefined;
-  readonly equity24hSeries: readonly (number | undefined)[];
   readonly currency: string;
   readonly sessionLabel: string;
   readonly t: Translate;
@@ -231,8 +230,6 @@ function EquityCard({ state, equity, pnl, totalReturn, equity24h, equity24hSerie
           error: t('quoteHover.chart.error'),
         }}
         formatValue={(value) => (value === undefined ? '—' : formatMoney(value, ''))}
-        rightValues={equity24hSeries}
-        rightFormat={(value) => formatPct(Math.abs(value) < 0.005 ? 0 : value)}
         status={state.status === 'loading' ? 'loading' : state.status === 'error' ? 'error' : state.points.length === 0 ? 'empty' : 'ready'}
       />
     </QuoteHoverCard>
@@ -331,7 +328,6 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
           pnl={accountPnl}
           totalReturn={totalReturn}
           equity24h={equity24h}
-          equity24hSeries={chart.right}
           currency={props.currency}
           sessionLabel={props.sessionLabel}
           t={props.t}

@@ -61,6 +61,19 @@ export function accountPerformanceOf(
       }
     }
   }
+  /*
+   * 资产页的组合快照可能读不到（交易所区域限制）：此时用会话里最后一次 venue 账本的
+   * 权益、未实现与已实现算，避免总收益率与总盈亏整行留空。
+   */
+  const equity = amountOf(view.portfolio.equity);
+  const unrealized = amountOf(view.portfolio.unrealizedPnl);
+  if (equity !== undefined && unrealized !== undefined
+    && view.portfolio.currency !== '' && view.portfolio.currency !== 'mixed') {
+    const realized = view.accounts.reduce((sum, account) => sum + (amountOf(account.realizedPnl) ?? 0), 0);
+    const pnl = realized + unrealized;
+    const capital = equity - pnl;
+    if (capital > 0) return { pnl, equity, totalReturn: (pnl / capital) * 100 };
+  }
   if (view.accounts.every((account) => account.initialCash !== undefined && Number.isFinite(account.initialCash))) {
     const initial = view.accounts.reduce((sum, account) => sum + (account.initialCash ?? 0), 0);
     const equity = amountOf(view.portfolio.equity) ?? view.accounts.reduce((sum, account) => sum + (amountOf(account.equity) ?? 0), 0);
