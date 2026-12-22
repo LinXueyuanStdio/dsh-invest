@@ -236,6 +236,16 @@ export interface CcxtExchangeLike {
   ): Promise<unknown>;
   fetchOpenOrders?(symbol?: string, since?: number, limit?: number): Promise<readonly unknown[]>;
   cancelOrder?(id: string, symbol?: string): Promise<unknown>;
+  /** CCXT unified 改单（editOrder）；不是每家交易所都支持。 */
+  editOrder?(
+    id: string,
+    symbol: string,
+    type: string,
+    side: string,
+    amount: number,
+    price?: number,
+    params?: Readonly<Record<string, unknown>>,
+  ): Promise<unknown>;
   fetchPositions?(symbols?: readonly string[]): Promise<readonly unknown[]>;
   fetchFundingRate?(symbol: string): Promise<unknown>;
   /** 资金费历史（公开）；paper 的结算记录从这里来。 */

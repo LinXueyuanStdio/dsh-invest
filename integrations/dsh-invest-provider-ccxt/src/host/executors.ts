@@ -19,6 +19,7 @@ import type {
   ExecutorScope,
   HoldingView,
   OrderIntent,
+  OrderModification,
   OrderStatusView,
   PaperInstrument,
   RestingOrder,
@@ -379,9 +380,15 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       return rows.map((row) => {
         const order = recordOf(row);
         const id = stringOf(order, 'id');
+        const symbol = stringOf(order, 'symbol');
+        const type = stringOf(order, 'type');
         return {
-          ...(id === undefined ? {} : { id, orderId: id }),
+          ...(id === undefined ? {} : { id, orderId: id, venueOrderId: id }),
           clientOrderId: stringOf(order, 'clientOrderId') ?? id ?? '',
+          ...(symbol === undefined ? {} : {
+            instrument: { venue: venueIdOfExchange(info.id), ticker: symbol, market },
+          }),
+          ...(type === 'limit' || type === 'market' ? { type } : {}),
           ...(stringOf(order, 'side') === undefined ? {} : { side: stringOf(order, 'side') }),
           ...(numberOf(order, 'amount') === undefined ? {} : { qty: numberOf(order, 'amount') }),
           ...(numberOf(order, 'price') === undefined ? {} : { price: numberOf(order, 'price') }),
@@ -404,6 +411,70 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const symbol = stringOf(target, 'symbol');
       await exchange.cancelOrder(id, symbol);
       return true;
+    },
+
+    /**
+     * 原生改单：CCXT 的 unified `editOrder`。
+     *
+     * 各交易所对改单的支持不同（`has.editOrder` / 有没有该方法）；没有就 not-covered。
+     * `qty` 是改单后的总数量；postOnly 与触发价不在 editOrder 的统一面里，明确拒绝。
+     */
+    async modify(
+      account: TradingAccount,
+      order: RestingOrder,
+      change: OrderModification,
+    ): Promise<OrderStatusView> {
+      if (change.postOnly === true) throw executionError('not-covered', 'ccxt-modify-post-only-unsupported');
+      if (change.triggerPrice !== undefined) throw executionError('not-covered', 'ccxt-modify-trigger-unsupported');
+      const credentials = await credentialsChecked(account);
+      const exchange = await exchangeOf(account, credentials);
+      if (typeof exchange.editOrder !== 'function') {
+        throw executionError('not-covered', `ccxt: ${info.id} 不支持 editOrder`);
+      }
+      if (exchange.has !== undefined && exchange.has['editOrder'] === false) {
+        throw executionError('not-covered', `ccxt: ${info.id} 不支持 editOrder`);
+      }
+      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+      const symbol = order.instrument.ticker;
+      let venueOrderId = order.venueOrderId;
+      if (venueOrderId === undefined) {
+        if (typeof exchange.fetchOpenOrders !== 'function') {
+          throw executionError('rejected', 'ccxt-modify-order-not-found');
+        }
+        const rows = (await exchange.fetchOpenOrders(symbol)).map(recordOf);
+        const target = rows.find((row) =>
+          stringOf(row, 'clientOrderId') === order.clientOrderId || stringOf(row, 'id') === order.clientOrderId);
+        venueOrderId = target === undefined ? undefined : stringOf(target, 'id');
+      }
+      if (venueOrderId === undefined) throw executionError('rejected', 'ccxt-modify-order-not-found');
+      const amount = change.qty ?? order.qty;
+      const price = change.price ?? order.price;
+      if (!(amount > 0)) throw executionError('rejected', 'ccxt-modify-qty-invalid');
+      if (!(price > 0)) throw executionError('rejected', 'ccxt-modify-price-invalid');
+      if (amount + 1e-9 < (order.filledQty ?? 0)) {
+        throw executionError('rejected', 'ccxt-modify-qty-below-filled');
+      }
+      const type = order.type === 'market' ? 'market' : 'limit';
+      const params: Record<string, unknown> = {};
+      if (change.timeInForce !== undefined) params['timeInForce'] = change.timeInForce;
+      const raw = await exchange.editOrder(
+        venueOrderId, symbol, type, order.side, amount,
+        type === 'market' ? undefined : price,
+        Object.keys(params).length === 0 ? undefined : params,
+      );
+      const record = recordOf(raw);
+      const filled = numberOf(record, 'filled') ?? order.filledQty ?? 0;
+      const average = numberOf(record, 'average') ?? numberOf(record, 'price') ?? price;
+      const cost = numberOf(record, 'cost') ?? filled * average;
+      const feeNotional = feeOf(record);
+      const newId = stringOf(record, 'id') ?? venueOrderId;
+      return {
+        status: statusOf(record['status'], filled, amount),
+        filledQty: filled,
+        filledNotional: cost,
+        ...(feeNotional === undefined ? {} : { feeNotional }),
+        venueOrderId: newId,
+      };
     },
 
     async snapshot(account: TradingAccount): Promise<{

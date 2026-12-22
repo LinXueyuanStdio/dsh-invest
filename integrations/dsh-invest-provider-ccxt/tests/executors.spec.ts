@@ -324,7 +324,8 @@ describe('订单同步', () => {
   it('openOrders 映射成核心能读的形状', async () => {
     const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(executor.openOrders!(ACCOUNT)).resolves.toEqual([{
-      id: 'v1', orderId: 'v1', clientOrderId: 'c1', side: 'buy', qty: 2, price: 100, filledQty: 0.5,
+      id: 'v1', orderId: 'v1', venueOrderId: 'v1', clientOrderId: 'c1', side: 'buy', qty: 2, price: 100, filledQty: 0.5,
+      instrument: { venue: 'ccxt.gate', ticker: 'BTC/USDT', market: 'spot' },
     }]);
   });
 
