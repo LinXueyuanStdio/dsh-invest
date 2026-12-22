@@ -50,7 +50,6 @@ it('renders the Longbridge HK form', () => {
       instruments: [{ symbol: '700.HK' }],
       book: [{ price: '380.20', qty: '100', side: 'bid' }, { price: '380.40', qty: '80', side: 'ask' }],
       form: FORM,
-      form: FORM,
     submit: () => {},
     };
     const html = renderToStaticMarkup(<Ticket {...props} />);
