@@ -30,7 +30,7 @@ export function alpacaHistoryFacet(options: {
       if (!(TIMEFRAMES as readonly string[]).includes(timeframe)) {
         throw new Error(`alpaca 不支持周期 ${String(timeframe)}`);
       }
-      const headers = options.auth.headers(q.credentials);
+      const headers = options.auth.headers(q.credentials) ?? options.auth.headers(q.credentials, 'testnet');
       if (headers === undefined) throw new Error('缺少 APCA_API_KEY_ID / APCA_API_SECRET_KEY：在工作区凭据或启动环境里配置');
 
       const to = Number.isFinite(q.to) ? (q.to as number) : now();

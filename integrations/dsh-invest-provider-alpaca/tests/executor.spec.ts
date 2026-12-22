@@ -576,3 +576,22 @@ describe('Alpaca 私有推送', () => {
     }
   });
 });
+
+it('环境和账户不匹配时不会出站', async () => {
+  const fake = fakeFetch(() => ({ status: 200, body: alpacaOrder() }));
+  const native = executorFor(fake.fetch, { mode: 'testnet' });
+  await expect(native.place(intent(), account('live'))).rejects.toMatchObject({ code: 'unauthorized' });
+  await expect(native.place(intent({ accountId: 'other' }), account())).rejects.toMatchObject({ code: 'unauthorized' });
+  expect(fake.calls).toHaveLength(0);
+});
+
+it('HTTP 错误、断线和读响应体失败均不回显私密内容', async () => {
+  const marker = 'fixture-private';
+  for (const fetch of [
+    fakeFetch(() => ({ status: 422, body: { message: marker } })).fetch,
+    async () => { throw Error(marker); },
+    async () => ({ status: 200, text: async () => { throw Error(marker); } }),
+  ]) {
+    await expect(executorFor(fetch).place(intent(), account())).rejects.toThrow(/^alpaca-(?!.*fixture-private)/);
+  }
+});

@@ -67,6 +67,7 @@ export interface AlpacaSocket {
 
 export interface AlpacaExecutorOptions {
   /** provider 自己的凭据存储；核心不读密钥。 */
+  readonly mode?: 'live' | 'testnet';
   readonly credentials?: ProviderCredentials;
   readonly fetch?: AlpacaFetch;
   readonly fetchOf?: (account: TradingAccount) => Promise<AlpacaFetch>;
@@ -346,8 +347,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
   };
   const baseUrlOf = (mode: 'live' | 'testnet'): string => {
     if (options.baseUrl !== undefined) return options.baseUrl(mode);
-    if (mode === 'testnet') return process.env['DSH_INVEST_ALPACA_PAPER_BASE'] ?? ALPACA_PAPER_BASE;
-    return process.env['DSH_INVEST_ALPACA_LIVE_BASE'] ?? ALPACA_LIVE_BASE;
+    return mode === 'testnet' ? ALPACA_PAPER_BASE : ALPACA_LIVE_BASE;
   };
   const streamUrlOf = (mode: 'live' | 'testnet'): string =>
     options.streamUrl?.(mode) ?? (mode === 'testnet' ? ALPACA_PAPER_STREAM : ALPACA_LIVE_STREAM);
@@ -359,13 +359,20 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
   }
 
   async function readCredentials(account: TradingAccount): Promise<{ apiKey: string; apiSecret: string } | undefined> {
+    if ((account.mode !== 'live' && account.mode !== 'testnet')
+      || (options.mode !== undefined && account.mode !== options.mode)
+      || account.executorId !== `${account.mode}:alpaca:stock`) {
+      throw executionError('unauthorized', 'alpaca-account-mode-mismatch');
+    }
     if (options.credentials === undefined) return undefined;
     const target: CredentialTarget = {
       id: account.id,
       mode: account.mode,
       ...(account.connectionId === undefined ? {} : { connectionId: account.connectionId }),
     };
-    const values = await options.credentials.read(target);
+    const values = await options.credentials.read(target).catch(() => {
+      throw executionError('unauthorized', 'alpaca-credentials-unavailable');
+    });
     const apiKey = values?.['apiKey']?.trim();
     const apiSecret = values?.['apiSecret']?.trim();
     if (apiKey === undefined || apiKey === '' || apiSecret === undefined || apiSecret === '') return undefined;
@@ -403,6 +410,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response: AlpacaResponse;
+    let text: string;
     try {
       response = await fetchImpl(url, {
         method,
@@ -410,15 +418,15 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
         ...(spec.body === undefined ? {} : { body: JSON.stringify(spec.body) }),
         signal: controller.signal,
       });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      text = await response.text();
+    } catch {
       // 超时/断线时上游可能已经收到单：这类结果未知，不是拒单。
-      throw executionError('unknown', `alpaca-request-failed: ${message}`);
+      throw executionError('unknown', 'alpaca-request-failed');
     } finally {
       clearTimeout(timer);
     }
 
-    const text = await response.text();
+
     let body: unknown;
     if (text.trim() !== '') {
       try {
@@ -429,9 +437,8 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     }
     if (response.status < 200 || response.status >= 300) {
       const row = asRecord(body);
-      const message = textOf(row?.['message']) ?? (text.slice(0, 200) || `HTTP ${response.status}`);
-      const apiCode = row?.['code'] === undefined ? undefined : String(row['code']);
-      throw new AlpacaHttpError(response.status, `alpaca-http-${response.status}: ${message}`, apiCode);
+      const apiCode = Number.isSafeInteger(row?.['code']) ? String(row?.['code']) : undefined;
+      throw new AlpacaHttpError(response.status, `alpaca-http-${response.status}`, apiCode);
     }
     return { status: response.status, body, text };
   }
@@ -611,6 +618,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
+      if (intent.accountId !== account.id) throw executionError('unauthorized', 'alpaca-account-mismatch');
       const symbol = symbolOfIntent(intent);
       const body = alpacaOrderBody(intent, symbol);
       let result: HttpResult;
@@ -628,8 +636,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       const avg = numberOf(raw['filled_avg_price']);
 
       if (view.status === 'rejected') {
-        const message = textOf(raw['broker_reason']) ?? textOf(raw['message']) ?? 'rejected';
-        throw executionError('rejected', `alpaca-order-rejected: ${message}`);
+        throw executionError('rejected', 'alpaca-order-rejected');
       }
       if (filledQty === 0 && (view.status === 'canceled' || view.status === 'expired')) {
         throw executionError('rejected', `alpaca-order-${view.status}: 未成交且已终结`);
@@ -670,6 +677,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     },
 
     async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
+      if (order.accountId !== account.id) throw executionError('unauthorized', 'alpaca-account-mismatch');
       const clientOrderId = upstreamClientIdOf(order.clientOrderId);
       let raw: Record<string, unknown> | undefined;
       const notFound = (): OrderStatusView => ({ status: 'unknown', filledQty: 0, filledNotional: 0 });
@@ -781,6 +789,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       order: RestingOrder,
       change: OrderModification,
     ): Promise<OrderStatusView> {
+      if (order.accountId !== account.id) throw executionError('unauthorized', 'alpaca-account-mismatch');
       if (change.postOnly === true) throw executionError('not-covered', 'alpaca-post-only-unsupported');
       let raw: Record<string, unknown> | undefined;
       try {
@@ -923,26 +932,24 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     },
 
     async probe(account: TradingAccount): Promise<{ state: 'connected' | 'unauthorized' | 'unreachable' | 'read-only'; message?: string }> {
-      const credentials = await readCredentials(account);
-      if (credentials === undefined) {
-        return { state: 'unauthorized', message: 'Alpaca API Key / API Secret 未配置' };
-      }
       try {
         const result = await call(account, 'GET', '/v2/account');
-        const info = asRecord(result.body) ?? {};
+        const info = asRecord(result.body);
+        if (!info || !textOf(info['status'])) return { state: 'unreachable', message: 'alpaca-account-response-invalid' };
         if (info['account_blocked'] === true || info['trading_blocked'] === true || info['trade_suspended_by_user'] === true) {
           return { state: 'read-only', message: '该 Alpaca 账户当前禁止交易' };
         }
         const status = textOf(info['status']);
         if (status !== undefined && status.toUpperCase() !== 'ACTIVE') {
-          return { state: 'read-only', message: `账户状态：${status}` };
+          return { state: 'read-only', message: '账户未激活' };
         }
         return { state: 'connected' };
       } catch (error) {
         if (error instanceof AlpacaHttpError && (error.status === 401 || error.status === 403)) {
           return { state: 'unauthorized', message: error.message };
         }
-        return { state: 'unreachable', message: error instanceof Error ? error.message : String(error) };
+        if (error instanceof AlpacaExecutionError && error.code === 'unauthorized') return { state: 'unauthorized' };
+        return { state: 'unreachable', message: 'alpaca-account-unavailable' };
       }
     },
 
@@ -1008,13 +1015,13 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
 
       const connectOnce = async (): Promise<void> => {
         if (disposed || options.connectOf === undefined) return;
-        const creds = await readCredentials(account);
+        const creds = await readCredentials(account).catch(() => undefined);
         if (creds === undefined || disposed) return;
         let ws: AlpacaSocket;
         try {
           ws = await options.connectOf(streamUrlOf(account.mode === 'testnet' ? 'testnet' : 'live'));
         } catch (error) {
-          options.warn?.(`alpaca stream connect failed: ${error instanceof Error ? error.message : String(error)}`);
+          options.warn?.('alpaca stream connect failed');
           scheduleReconnect();
           return;
         }

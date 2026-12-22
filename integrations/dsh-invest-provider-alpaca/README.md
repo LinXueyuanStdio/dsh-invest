@@ -9,13 +9,11 @@ Alpaca 的美股分钟与日线 K 线。
 ## 配置
 
 两个 Key：`APCA_API_KEY_ID` 与 `APCA_API_SECRET_KEY`（工作区凭据 → 启动环境）。
-请求头用 `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY`。没有插件配置表单。
+请求头用 `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY`。
 
 ## 目录
 
-全量美股目录：`GET /v2/assets?status=active&asset_class=us_equity`。先试 live
-（`api.alpaca.markets`），401/403 再试 paper（`paper-api.alpaca.markets`）；目录同样需要
-`APCA_API_KEY_ID` / `APCA_API_SECRET_KEY`。
+目录通过 `GET /v2/assets?status=active&asset_class=us_equity` 读取。仅配置 Paper 时只访问 Paper。若同时配置两套环境，实盘鉴权失败后用独立的 Paper 凭据查询目录。
 
 ## 限制
 
@@ -37,7 +35,7 @@ Alpaca 的美股分钟与日线 K 线。
 
 执行器 id：`paper:alpaca:stock` / `testnet:alpaca:stock` / `live:alpaca:stock`。
 
-凭据（工作区凭据 → 启动环境；按账户连接分别保存）：
+创建连接时可使用以下环境默认值。已连接账户只读取本环境保存的凭据。手工账户若之前只使用环境值或未区分模式的记录，需在账户页重新保存密钥。标准受管连接沿用原记录。
 
 - live：`APCA_API_KEY_ID` / `APCA_API_SECRET_KEY`
 - testnet（Paper）：`APCA_PAPER_API_KEY_ID` / `APCA_PAPER_API_SECRET_KEY`

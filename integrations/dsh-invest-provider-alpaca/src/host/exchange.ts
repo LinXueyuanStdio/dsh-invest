@@ -60,6 +60,7 @@ async function probeAccount(
   try {
     const response = await input.fetch(`${baseUrl}/v2/account`, {
       method: 'GET',
+      signal: AbortSignal.timeout(15_000),
       headers: {
         'APCA-API-KEY-ID': credentials.apiKey,
         'APCA-API-SECRET-KEY': credentials.apiSecret,
@@ -79,7 +80,7 @@ async function probeAccount(
     let body: unknown;
     try { body = text.trim() === '' ? undefined : JSON.parse(text); } catch { body = undefined; }
     const account = asRecord(body);
-    if (account === undefined) {
+    if (account === undefined || typeof account['status'] !== 'string' || !account['status'].trim()) {
       return { id: CAPABILITY_ACCOUNT, available: false, state: 'unreachable', message: '账户响应格式不认识' };
     }
     if (account['account_blocked'] === true || account['trading_blocked'] === true
@@ -88,15 +89,15 @@ async function probeAccount(
     }
     const status = typeof account['status'] === 'string' ? account['status'].toUpperCase() : undefined;
     if (status !== undefined && status !== 'ACTIVE') {
-      return { id: CAPABILITY_ACCOUNT, available: true, state: 'read-only', message: `账户状态 ${status}` };
+      return { id: CAPABILITY_ACCOUNT, available: true, state: 'read-only', message: '账户未激活' };
     }
     return { id: CAPABILITY_ACCOUNT, available: true, state: 'connected' };
-  } catch (error) {
+  } catch {
     return {
       id: CAPABILITY_ACCOUNT,
       available: false,
       state: 'unreachable',
-      message: error instanceof Error ? error.message : String(error),
+      message: 'Alpaca 账户请求失败',
     };
   }
 }
@@ -110,8 +111,7 @@ export function createAlpacaExchange(options: AlpacaExchangeOptions = {}): Excha
   const now = options.now ?? (() => Date.now());
   const baseUrlOf = (mode: 'live' | 'testnet'): string => {
     if (options.baseUrl !== undefined) return options.baseUrl(mode);
-    if (mode === 'testnet') return process.env['DSH_INVEST_ALPACA_PAPER_BASE'] ?? ALPACA_PAPER_BASE;
-    return process.env['DSH_INVEST_ALPACA_LIVE_BASE'] ?? ALPACA_LIVE_BASE;
+    return mode === 'testnet' ? ALPACA_PAPER_BASE : ALPACA_LIVE_BASE;
   };
 
   return {

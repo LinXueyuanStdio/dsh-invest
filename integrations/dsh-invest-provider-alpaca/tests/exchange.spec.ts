@@ -116,3 +116,35 @@ describe('Alpaca ExchangeAdapter', () => {
     expect(adapter.venue({ id: 'x', connectionId: 'c', exchangeId: 'alpaca' } as never)).toBeUndefined();
   });
 });
+
+it('同名连接的 grant 隔离，移除 testnet 不影响 live，已保存账户不借用环境默认值', async () => {
+  const records = new Map<string, Readonly<Record<string, string>>>();
+  const store = createAlpacaExchange({
+    credentialStore: ({ scope, fields, idOf }) => ({
+      async read(t) {
+        return records.get(scope + '/' + idOf?.(t)) ?? (fields[0]?.env ? { apiKey: fields[0].env } : undefined);
+      },
+      async write(t, values) { records.set(scope + '/' + idOf?.(t), values); },
+      async remove(t) { records.delete(scope + '/' + idOf?.(t)); },
+    }),
+  }).credentials!;
+  const live = { id: 'same', mode: 'live' } as const;
+  const testnet = { id: 'same', mode: 'testnet' } as const;
+  await store.write(live, { apiKey: 'L' });
+  await store.write(testnet, { apiKey: 'T' });
+  expect(await store.read({ ...live, id: 'stock', connectionId: 'same' })).toEqual({ apiKey: 'L' });
+  expect(await store.read(testnet)).toEqual({ apiKey: 'T' });
+  await store.remove(testnet);
+  expect(await store.read(testnet)).toBeUndefined();
+  expect(await store.read(live)).toEqual({ apiKey: 'L' });
+  expect(await store.read({ id: 'probe-testnet', mode: 'testnet' })).toEqual({ apiKey: 'APCA_PAPER_API_KEY_ID' });
+});
+
+it('探针不泄漏出站异常内容，不将无状态响应当成可交易', async () => {
+  const adapter = createAlpacaExchange();
+  for (const fetch of [async () => { throw Error('fixture-private'); }, async () => response(200, {})]) {
+    const result = await adapter.probe(probeInput('live', { apiKey: 'k', apiSecret: 's' }, fetch));
+    expect(result.capabilities[0]).toMatchObject({ available: false, state: 'unreachable' });
+    expect(JSON.stringify(result)).not.toContain('fixture-private');
+  }
+});

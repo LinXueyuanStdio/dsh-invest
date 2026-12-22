@@ -4,7 +4,7 @@ import { createAlpacaAuth } from '../src/host/auth.ts';
 import { alpacaCatalogFacet, assetsOf, assetsUrl, fetchAssets } from '../src/host/catalog.ts';
 
 const auth = createAlpacaAuth({
-  environment: () => ({ APCA_API_KEY_ID: 'key', APCA_API_SECRET_KEY: 'secret' }),
+  environment: () => ({ APCA_API_KEY_ID: 'key', APCA_API_SECRET_KEY: 'secret', APCA_PAPER_API_KEY_ID: 'pk', APCA_PAPER_API_SECRET_KEY: 'ps' }),
 });
 
 function portOf(body: unknown, status = 200) {
@@ -33,6 +33,7 @@ describe('Alpaca 全量目录', () => {
     const rows = await fetchAssets(http, auth);
     expect(calls.map((call) => call.url)).toEqual([assetsUrl(), assetsUrl('https://paper-api.alpaca.markets')]);
     expect(calls[0]?.headers).toEqual({ 'APCA-API-KEY-ID': 'key', 'APCA-API-SECRET-KEY': 'secret' });
+    expect(calls[1]?.headers).toEqual({ 'APCA-API-KEY-ID': 'pk', 'APCA-API-SECRET-KEY': 'ps' });
     expect(rows).toEqual([{ symbol: 'AAPL', name: 'Apple' }]);
   });
 
@@ -48,4 +49,11 @@ describe('Alpaca 全量目录', () => {
     expect(rows).toEqual([{ ticker: 'AAPL', description: 'Apple', type: 'stock' }]);
     expect(fetchJson.mock.calls[0]![0]).toContain('/v2/assets');
   });
+});
+
+it('只配置 Paper 时目录只访问 Paper', async () => {
+  const paper = createAlpacaAuth({ environment: () => ({ APCA_PAPER_API_KEY_ID: 'k', APCA_PAPER_API_SECRET_KEY: 's' }) });
+  const urls: string[] = [];
+  await fetchAssets(async url => { urls.push(url); return { status: 200, body: [] }; }, paper);
+  expect(urls).toEqual([assetsUrl('https://paper-api.alpaca.markets')]);
 });

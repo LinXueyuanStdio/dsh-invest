@@ -51,11 +51,11 @@ export async function fetchAssets(
   auth: AlpacaAuth,
   options: { readonly bases?: readonly string[] } = {},
 ): Promise<readonly AlpacaAsset[]> {
-  const headers = auth.headers(undefined);
-  if (headers === undefined) throw new Error('缺少 APCA_API_KEY_ID / APCA_API_SECRET_KEY：在启动环境里配置');
   const bases = options.bases ?? [LIVE, PAPER];
   let last: string | undefined;
   for (const base of bases) {
+    const headers = auth.headers(undefined, base === PAPER ? 'testnet' : 'live');
+    if (!headers) continue;
     const response = await http(assetsUrl(base), { headers });
     if (response.status >= 200 && response.status < 300) {
       const seen = new Set<string>();
@@ -70,7 +70,7 @@ export async function fetchAssets(
     last = `HTTP ${response.status}`;
     if (response.status !== 401 && response.status !== 403) break;
   }
-  throw new Error(`Alpaca assets 读取失败（${last ?? '未知错误'}）`);
+  throw new Error(`Alpaca assets 读取失败（${last ?? '缺少 APCA_API_KEY_ID 或 APCA_PAPER_API_KEY_ID 对应的完整凭据'}）`);
 }
 
 /**

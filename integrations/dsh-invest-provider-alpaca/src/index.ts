@@ -47,7 +47,6 @@ function fetchOf(scope: ExecutorScope): (account: TradingAccount) => Promise<Alp
  */
 export function alpacaExecutionFacet(credentialStore?: CredentialStoreFactory): ExecutionFacet {
   const paper = cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: alpacaSymbolOf });
-  const credentials = credentialStore === undefined ? undefined : alpacaCredentials(credentialStore);
   return {
     perMarket: true,
     caps: {
@@ -60,8 +59,10 @@ export function alpacaExecutionFacet(credentialStore?: CredentialStoreFactory): 
     createIn(mode, market, scope) {
       if (market !== 'stock') throw new Error(`alpaca: 不认识的市场 ${market}`);
       if (mode === 'paper') return paper.createIn!(mode, market, scope);
+      const store = scope.credentialStore ?? credentialStore;
       const base = createAlpacaExecutor({
-        ...(credentials === undefined ? {} : { credentials }),
+        mode,
+        credentials: store ? alpacaCredentials(store) : undefined,
         fetchOf: fetchOf(scope),
         ...(scope.connect === undefined ? {} : { connectOf: scope.connect }),
         now: scope.now,
