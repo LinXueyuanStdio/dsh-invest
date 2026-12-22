@@ -50,7 +50,6 @@ interface EquityState {
 
 const SPARK_WIDTH = 96;
 const SPARK_HEIGHT = 24;
-const EQUITY_CHART_POINTS = 240;
 
 export interface SessionAccountPerformance {
   readonly pnl?: number;
@@ -116,10 +115,11 @@ export interface EquityChartWindow {
   readonly equity24h: number | undefined;
 }
 
-/** 图表只画最近一段；24 小时基准仍从完整历史取。 */
+/** 图表按时间取最近 24 小时的权益点；24 小时基准仍从完整历史取。 */
 export function equityChartWindowOf(points: readonly EquityPoint[]): EquityChartWindow {
   const full24hSeries = equity24hSeriesOf(points);
-  const chartPoints = points.length > EQUITY_CHART_POINTS ? points.slice(-EQUITY_CHART_POINTS) : points;
+  const last = points.at(-1);
+  const chartPoints = last === undefined ? [] : points.filter((point) => point.at >= last.at - DAY_MS);
   return {
     points: chartPoints,
     right: full24hSeries.slice(points.length - chartPoints.length),

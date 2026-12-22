@@ -667,18 +667,20 @@ describe('SessionTradingSection', () => {
     mounted.unmount();
   });
 
-  test('权益曲线只画最近 240 点，24 小时基准仍取完整历史', () => {
+  test('权益曲线按时间画最近 24 小时，而不是固定点数', () => {
     const step = 5 * 60_000;
     const end = 2_000_000_000_000;
     const points = Array.from({ length: 300 }, (_, index) => ({
       at: end - (299 - index) * step,
-      equity: index < 60 ? 999 : 10 + (index - 60) / 10,
+      equity: index < 11 ? 999 : 10 + (index - 11) / 10,
     }));
     const chart = equityChartWindowOf(points);
-    expect(chart.points).toHaveLength(240);
+    expect(chart.points).toHaveLength(289);
+    expect(chart.points[0]?.at).toBe(end - 24 * 3_600_000);
     expect(chart.points[0]?.equity).toBe(10);
-    expect(chart.right).toHaveLength(240);
-    expect(chart.equity24h).toBeLessThan(-90);
+    expect(chart.right).toHaveLength(289);
+    expect(chart.equity24h).toBeDefined();
+    expect(chart.points.every((point) => point.at >= end - 24 * 3_600_000)).toBe(true);
     expect(chart.points.every((point) => point.equity < 40)).toBe(true);
   });
 
