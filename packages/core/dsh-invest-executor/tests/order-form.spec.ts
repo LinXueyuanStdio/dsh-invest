@@ -80,3 +80,12 @@ describe('normalizeOrderForm', () => {
     expect(normalizeOrderForm({ ...valid, entries: [{ type: 'limit', fields: [], label: { zh: 'x' } }] })).toBeUndefined();
   });
 });
+
+it('保留合约面值、方向和独立结算币，拒绝错误乘数', () => {
+  const form = { ...valid, currency: 'USD', settlement: { days: 0, currency: 'BTC' },
+    quantity: { unit: 'contract', minQty: 1, step: 1, contractSize: 100, inverse: true } };
+  expect(normalizeOrderForm(form)).toEqual(form);
+  for (const contractSize of [0, -1, NaN]) {
+    expect(normalizeOrderForm({ ...form, quantity: { ...form.quantity, contractSize } })).toBeUndefined();
+  }
+});

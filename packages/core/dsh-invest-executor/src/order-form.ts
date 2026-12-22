@@ -40,11 +40,14 @@ export interface OrderFormEntry {
   /** 这一型可选的交易时段（`fields` 含 `session` 时才出现选择器）；第一项是默认。 */
   readonly sessions?: readonly OrderFormSessionOption[];
   /** 这一型的数量单位；缺省用 `OrderForm.quantity.unit`。`quote` 表示输入的是计价币金额。 */
-  readonly quantityUnit?: 'share' | 'coin' | 'quote';
+  readonly quantityUnit?: 'share' | 'coin' | 'quote' | 'contract';
 }
 
 export interface OrderFormQuantity {
-  readonly unit: 'share' | 'coin' | 'quote';
+  /** 正向合约用每张基础资产数量，反向合约用每张报价币面值。 */
+  readonly contractSize?: number;
+  readonly inverse?: boolean;
+  readonly unit: 'share' | 'coin' | 'quote' | 'contract';
   /** 最小量；0 = 规格未知，不做本地检查，交给预览与提交。 */
   readonly minQty: number;
   /** 递增；0 = 规格未知，不做本地检查。 */
@@ -65,6 +68,7 @@ export interface OrderFormPrice {
 }
 
 export interface OrderFormSettlement {
+  readonly currency?: string;
   /** 0 = T+0、1 = T+1、2 = T+2。 */
   readonly days: number;
 }
@@ -179,7 +183,7 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
   }
   if ((fields as readonly string[]).includes('session') && (sessions === undefined || sessions.length === 0)) return undefined;
   const quantityUnit = row['quantityUnit'];
-  if (quantityUnit !== undefined && quantityUnit !== 'share' && quantityUnit !== 'coin' && quantityUnit !== 'quote') return undefined;
+  if (quantityUnit !== undefined && quantityUnit !== 'share' && quantityUnit !== 'coin' && quantityUnit !== 'quote' && quantityUnit !== 'contract') return undefined;
   return {
     type: row['type'],
     ...(normalizedLabel === undefined ? {} : { label: normalizedLabel }),
@@ -195,7 +199,11 @@ function quantityOf(value: unknown): OrderFormQuantity | undefined {
   const row = plainRecord(value);
   if (row === undefined) return undefined;
   const unit = row['unit'];
-  if (unit !== 'share' && unit !== 'coin' && unit !== 'quote') return undefined;
+  if (unit !== 'share' && unit !== 'coin' && unit !== 'quote' && unit !== 'contract') return undefined;
+  const contractSize = row['contractSize'];
+  const inverse = row['inverse'];
+  if (contractSize !== undefined && (unit !== 'contract' || !positive(contractSize))) return undefined;
+  if (inverse !== undefined && (unit !== 'contract' || typeof inverse !== 'boolean')) return undefined;
   const minQty = row['minQty'];
   const step = row['step'];
   if (!nonNegative(minQty) || !nonNegative(step)) return undefined;
@@ -205,6 +213,8 @@ function quantityOf(value: unknown): OrderFormQuantity | undefined {
   if (precision !== undefined && (!Number.isInteger(precision) || (precision as number) < 0)) return undefined;
   return {
     unit,
+    ...(contractSize === undefined ? {} : { contractSize }),
+    ...(inverse === undefined ? {} : { inverse }),
     minQty,
     step,
     ...(minNotional === undefined ? {} : { minNotional }),
@@ -263,7 +273,9 @@ export function normalizeOrderForm(value: unknown): OrderForm | undefined {
     const dayRow = plainRecord(settlementRaw);
     const days = dayRow?.['days'];
     if (dayRow === undefined || days !== 0 && days !== 1 && days !== 2) return undefined;
-    settlement = { days };
+    const settle = dayRow['currency'];
+    if (settle !== undefined && (typeof settle !== 'string' || settle.trim() === '')) return undefined;
+    settlement = { days, ...(settle === undefined ? {} : { currency: settle }) };
   }
   const leverageRaw = row['leverage'];
   const leverage = leverageRaw === undefined ? undefined : leverageOf(leverageRaw);

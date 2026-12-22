@@ -2,6 +2,14 @@ import type {
   ExecutorText, OrderForm, OrderFormEntry, OrderFormField, OrderFormPreview, OrderFormPreviewRequest,
 } from 'dsh-invest-executor-api';
 
+/** 每份委托单位对应的报价币金额。没有面值时等交易所预览，不能把张数当币数。 */
+export function unitNotional(quantity: OrderForm['quantity'], price: number | undefined): number | undefined {
+  if (quantity.unit !== 'contract') return price;
+  if (quantity.contractSize === undefined || quantity.inverse === undefined) return undefined;
+  if (quantity.inverse) return quantity.contractSize;
+  return price === undefined ? undefined : quantity.contractSize * price;
+}
+
 export type OrderFormSide = 'buy' | 'sell';
 export type OrderFormTimeInForce = 'GTC' | 'IOC' | 'FOK';
 
@@ -217,8 +225,8 @@ export function orderFormValidation(
     if (unit === 'quote') {
       if (qty < minNotional - 1e-9) return { ok: false, code: 'order-too-small' };
     } else {
-    const estimate = price ?? (context.referencePrice !== undefined && context.referencePrice > 0 ? context.referencePrice : null);
-    if (estimate !== null && qty * estimate < minNotional - 1e-9) return { ok: false, code: 'min-notional' };
+      const estimate = unitNotional({ ...form.quantity, unit }, price ?? context.referencePrice);
+      if (estimate !== undefined && qty * estimate < minNotional - 1e-9) return { ok: false, code: 'min-notional' };
     }
   }
   return { ok: true };

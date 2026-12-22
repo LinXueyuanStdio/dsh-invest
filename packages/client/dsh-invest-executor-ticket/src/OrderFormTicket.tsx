@@ -4,7 +4,7 @@ import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
   executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
   orderFormEntryOf, orderFormIssueField, orderFormReferencePriceOf, orderFormValidation,
-  type OrderFormDraft, type OrderFormErrorCode,
+  unitNotional, type OrderFormDraft, type OrderFormErrorCode,
 } from './order-form.ts';
 import type { OrderBookLevel } from './OrderBook.tsx';
 import { MarketRail, type TicketTicker } from './MarketRail.tsx';
@@ -188,7 +188,7 @@ function currencyMark(unit: string): string {
 }
 
 function unitOf(t: Translate, form: OrderForm, kind: string, instrument: string, quantityUnit: OrderForm['quantity']['unit'] = form.quantity.unit): string {
-  if (kind === 'prediction') return t('executor.ticket.unit.contract');
+  if (kind === 'prediction' || quantityUnit === 'contract') return t('executor.ticket.unit.contract');
   if (kind === 'fx') {
     const pair = instrument.split(':').at(-1)?.replace(/[/_-]/g, '').toUpperCase() ?? '';
     return /^[A-Z]{6}$/.test(pair) ? pair.slice(0, 3) : t('executor.ticket.unit.base');
@@ -404,15 +404,17 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const qtyNumber = numeric(draft.qty);
   const priceNumber = numeric(draft.price);
   const estimatePrice = fields.has('price') ? priceNumber : referencePrice;
+  const unitValue = unitNotional({ ...form.quantity, unit: quantityUnit }, estimatePrice);
+  const settle = form.settlement?.currency ?? form.currency;
   const localNotional = quantityUnit === 'quote'
     ? qtyNumber
-    : (qtyNumber !== undefined && estimatePrice !== undefined ? qtyNumber * estimatePrice : undefined);
+    : (qtyNumber !== undefined && unitValue !== undefined ? qtyNumber * unitValue : undefined);
   const displayNotional = preview?.notional ?? localNotional;
   const availableCash = props.account.availableCash ?? props.account.cash;
   const sellableQty = props.position !== undefined && props.position.instrument === draft.instrument
     ? props.position.sellable ?? props.position.qty
     : undefined;
-  const quickPrice = priceNumber;
+  const quickPrice = unitValue;
   const quickEnabled = (kind === 'perp' || kind === 'spot') && isLimitLikeOrderType(draft.type)
     && quickPrice !== undefined && quickPrice > 0;
   const quickAmounts = [25, 50, 100, 250] as const;
@@ -563,7 +565,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             </div>
             <div className="dsh-invest-ticket-product">
               <span className="dsh-invest-ticket-product-badge">{kindLabel(t, kind)}</span>
-              <span>{t('executor.ticket.settlement', { mode: modeWord(t, props.executor.mode), unit: form.currency })}</span>
+              <span>{t('executor.ticket.settlement', { mode: modeWord(t, props.executor.mode), unit: settle })}</span>
               {limitLabel === undefined ? null : <span>{limitLabel}</span>}
               {settlementDays === undefined ? null : (
                 <span data-ticket-t1>{settlementDays === 1 ? t('executor.ticket.t1') : t('executor.ticket.settlementDays', { days: String(settlementDays) })}</span>
@@ -760,7 +762,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               )}
               {quantityUnit !== 'quote' && (form.quantity.minQty > 0 || form.quantity.step > 0) ? (
                 <span data-ticket-quantity-rule>
-                  {t('executor.ticket.quantityRule', { min: String(form.quantity.minQty), step: String(form.quantity.step) })}
+                  {t('executor.ticket.quantityRule', { unit, min: String(form.quantity.minQty), step: String(form.quantity.step) })}
                 </span>
               ) : form.price.tick === undefined ? null : (
                 <span>{t('executor.ticket.tickSize', { tick: String(form.price.tick), unit: form.currency })}</span>
@@ -829,7 +831,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                 <>
                   <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.available')}</span>
                   <span className="dsh-invest-ticket-summary-value" data-ticket-available>
-                    {Number(availableCash).toLocaleString(numberLocale(t), { maximumFractionDigits: 2 })} {form.currency}
+                    {Number(availableCash).toLocaleString(numberLocale(t), { maximumFractionDigits: 8 })} {settle}
                   </span>
                 </>
               )}

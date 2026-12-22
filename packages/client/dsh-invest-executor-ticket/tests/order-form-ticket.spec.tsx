@@ -190,3 +190,12 @@ it('bracket 条目渲染止盈价、止损价与止损限价输入', () => {
   expect(html).toContain('止盈价');
   expect(html).toContain('止损价');
 });
+
+it.each([[true, 100, '200'], [false, 0.001, '120']] as const)('按面值显示合约张数和报价币金额 inverse=%s', (inverse, contractSize, value) => {
+  const form = { ...TEST_FORM, currency: 'USD', settlement: { days: 0, currency: 'BTC' },
+    quantity: { unit: 'contract' as const, minQty: 1, step: 1, contractSize, inverse } };
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({ form, draft: { qty: '2', price: '60000' } })} />);
+  expect(html).toMatch(/data-ticket-unit[^>]*>张</);
+  expect(html).toContain(value + ' USD');
+  expect(html).not.toContain('120,000 USD');
+});
