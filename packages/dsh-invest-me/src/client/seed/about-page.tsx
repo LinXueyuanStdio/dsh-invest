@@ -198,7 +198,13 @@ function AboutBody(props: {
   readonly t: Translate;
 }): ReactElement {
   const { update, t } = props;
-  const check = update?.getSnapshot().check?.check;
+  const subscribe = useCallback(
+    (listener: () => void) => (update === undefined ? () => undefined : update.subscribe(listener)),
+    [update],
+  );
+  const getSnapshot = useCallback(() => update?.getSnapshot(), [update]);
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const check = state?.check?.check;
   const bundle = bundleOf(check);
   const installed = installedOf(check);
   const heroName = bundle?.name ?? 'dsh-invest';
