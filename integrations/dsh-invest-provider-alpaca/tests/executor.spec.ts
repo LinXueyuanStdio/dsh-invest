@@ -430,6 +430,7 @@ describe('Alpaca 执行器：账户与探针', () => {
     expect(form.price).toEqual({ tick: 0.01 });
     expect(form.settlement).toEqual({ days: 1 });
     expect(form.entries.map((entry) => entry.type)).toContain('trailing-stop');
+    expect(form.entries.find((entry) => entry.type === 'limit')?.fields).toContain('extendedHours');
 
     const untradable = executorFor(fakeFetch(() => ({ status: 200, body: { tradable: false } })).fetch);
     await expect(untradable.orderForm!({ account: account(), ticker: 'AAPL' })).rejects.toMatchObject({ code: 'not-covered' });
@@ -443,6 +444,10 @@ describe('Alpaca 执行器：账户与探针', () => {
     expect(preview!.notional).toBeCloseTo(100.25, 10);
     const unsupported = await executor.previewOrder!(intent({ postOnly: true }), account());
     expect(unsupported!.issues?.some((issue) => /post-only/i.test(issue))).toBe(true);
+    const extended = await executor.previewOrder!(intent({ extendedHours: true }), account());
+    expect(extended!.issues).toBeUndefined();
+    const extendedMarket = await executor.previewOrder!(intent({ type: 'market', referencePrice: 189, extendedHours: true }), account());
+    expect(extendedMarket!.issues?.some((issue) => /extended hours/i.test(issue))).toBe(true);
   });
 });
 

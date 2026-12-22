@@ -48,6 +48,11 @@ describe('normalizeOrderForm', () => {
     expect(normalizeOrderForm({ ...valid, entries: [{ type: 'limit', fields: ['price'], timeInForces: ['DAY'] }] })).toBeUndefined();
   });
 
+  it('接受 extendedHours 字段（盘前盘后）', () => {
+    const withHours = { ...valid, entries: [{ type: 'limit', fields: ['price', 'extendedHours'] }] };
+    expect(normalizeOrderForm(withHours)).toEqual(withHours);
+  });
+
   it('拒绝坏标签与非对象', () => {
     expect(normalizeOrderForm(null)).toBeUndefined();
     expect(normalizeOrderForm({ ...valid, entries: [{ type: 'limit', fields: [], label: { zh: 'x' } }] })).toBeUndefined();

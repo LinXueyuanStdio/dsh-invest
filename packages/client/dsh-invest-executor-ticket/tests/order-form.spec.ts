@@ -89,6 +89,24 @@ describe('order form validation', () => {
     expect(orderFormPreviewRequest(form, draft, 'acc-1', { referencePrice: 10 })).toMatchObject({ referencePrice: '10', reduceOnly: true });
   });
 
+  it('extendedHours 声明后：默认不带，打开时写进 order.place 与预览请求', () => {
+    const form: OrderForm = {
+      ...FORM,
+      entries: [{ type: 'limit', fields: ['price', 'extendedHours'] }],
+    };
+    const draft = { ...createOrderFormDraft(form), instrument: '600519', type: 'limit', qty: '100', price: '10' };
+    expect(draft.extendedHours).toBe(false);
+    const off = orderFormCall(form, draft);
+    expect(off.ok).toBe(true);
+    if (off.ok) expect(off.call.args).not.toHaveProperty('extendedHours');
+    expect(orderFormPreviewRequest(form, draft, 'acc-1')).not.toHaveProperty('extendedHours');
+
+    const on = orderFormCall(form, { ...draft, extendedHours: true });
+    expect(on.ok).toBe(true);
+    if (on.ok) expect(on.call.args).toMatchObject({ extendedHours: true });
+    expect(orderFormPreviewRequest(form, { ...draft, extendedHours: true }, 'acc-1')).toMatchObject({ extendedHours: true });
+  });
+
   it('routes preview issues to qty, price or banner', () => {
     expect(orderFormIssueField('order-lot-size')).toBe('qty');
     expect(orderFormIssueField('order-too-small')).toBe('qty');

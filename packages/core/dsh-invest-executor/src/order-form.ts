@@ -15,7 +15,7 @@ export interface ExecutorText {
 
 export type OrderFormField =
   | 'price' | 'triggerPrice' | 'trailingPercent'
-  | 'timeInForce' | 'postOnly' | 'reduceOnly' | 'leverage';
+  | 'timeInForce' | 'postOnly' | 'reduceOnly' | 'leverage' | 'extendedHours';
 
 export type OrderFormFeed = 'book' | 'ticker' | 'markPrice' | 'fundingRate';
 
@@ -85,6 +85,7 @@ export interface OrderFormPreviewRequest {
   readonly referencePrice?: string;
   readonly leverage?: number;
   readonly reduceOnly?: boolean;
+  readonly extendedHours?: boolean;
 }
 
 /** 预览结果：规整后的数量 / 价格、名义、费用与拒单理由。 */
@@ -97,7 +98,7 @@ export interface OrderFormPreview {
   readonly issues?: readonly string[];
 }
 
-const FIELDS: readonly string[] = ['price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage'];
+const FIELDS: readonly string[] = ['price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'extendedHours'];
 const FEEDS: readonly string[] = ['book', 'ticker', 'markPrice', 'fundingRate'];
 const TIME_IN_FORCES: readonly string[] = ['GTC', 'IOC', 'FOK'];
 

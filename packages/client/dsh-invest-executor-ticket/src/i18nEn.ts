@@ -100,6 +100,7 @@ export const DICT_EN = {
   'executor.ticket.tif.IOC': 'IOC',
   'executor.ticket.tif.FOK': 'FOK',
   'executor.ticket.postOnly': 'Post-only',
+  'executor.ticket.extendedHours': 'Extended hours',
   'executor.ticket.limitPrice': 'Limit price',
   'executor.ticket.price': 'Price',
   'executor.ticket.qty': 'Order quantity',

@@ -705,6 +705,17 @@ test('预览把执行器的 OrderPreview 折成 ok，并去掉重复问题', asy
     .resolves.toBeNull();
 });
 
+test('预览请求把 extendedHours 带进 OrderIntent，缺省不带', async () => {
+  const seen: object[] = [];
+  const executor = adapt(legacy({
+    previewOrder: async (value) => { seen.push(value); return { qty: 100, price: 10, notional: 1_000 }; },
+  }));
+  await executor.previewOrder!({ accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10', extendedHours: true });
+  expect(seen[0]).toMatchObject({ extendedHours: true });
+  await executor.previewOrder!({ accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10' });
+  expect(seen[1]).not.toHaveProperty('extendedHours');
+});
+
 test('order.modify 从挂单表取当前单，写回新价量并保留交易所单号', async () => {
   const sink = collector();
   const changes: Array<{ order: unknown; change: unknown }> = [];

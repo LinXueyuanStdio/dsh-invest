@@ -100,6 +100,7 @@ export const DICT_ZH = {
   'executor.ticket.tif.IOC': '立即成交或取消',
   'executor.ticket.tif.FOK': '全部成交或取消',
   'executor.ticket.postOnly': '只做 maker',
+  'executor.ticket.extendedHours': '盘前盘后',
   'executor.ticket.limitPrice': '限价',
   'executor.ticket.price': '价格',
   'executor.ticket.qty': '订单数量',

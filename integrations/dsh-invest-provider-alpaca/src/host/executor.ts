@@ -497,7 +497,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       return {
         currency: 'USD',
         entries: [
-          { type: 'limit', fields: ['price'] },
+          { type: 'limit', fields: ['price', 'extendedHours'] },
           { type: 'market', reference: 'last', fields: [] },
           { type: 'stop-limit', fields: ['price', 'triggerPrice'] },
           { type: 'stop-market', fields: ['triggerPrice'] },
@@ -527,6 +527,11 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       if (!Number.isFinite(price) || price <= 0) issues.push('price must be positive');
       if (intent.postOnly === true) issues.push('post-only is not supported by Alpaca');
       if (intent.reduceOnly === true) issues.push('reduce-only is not supported by Alpaca');
+      if (intent.extendedHours === true) {
+        if (!limit) issues.push('extended hours is only supported on limit orders');
+        else if (intent.stopPrice !== undefined || intent.trailingStop !== undefined) issues.push('extended hours is only supported on plain limit orders');
+        else if (intent.timeInForce === 'IOC' || intent.timeInForce === 'FOK') issues.push('extended hours does not support IOC/FOK');
+      }
       if (intent.stopKind === 'take-profit') issues.push('standalone take-profit is not supported by Alpaca');
       if (intent.trailingStop !== undefined && intent.stopPrice !== undefined) {
         issues.push('trailingStop conflicts with stopPrice');

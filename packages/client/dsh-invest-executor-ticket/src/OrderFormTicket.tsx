@@ -617,6 +617,23 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                 </button>
               );
             }
+            if (field === 'extendedHours') {
+              return (
+                <button
+                  key={field}
+                  className="dsh-invest-ticket-option"
+                  type="button"
+                  role="switch"
+                  data-ticket-extended-hours
+                  aria-checked={draft.extendedHours}
+                  onClick={() => update({ extendedHours: !draft.extendedHours })}
+                >
+                  <span className="dsh-invest-ticket-option-title">{t('executor.ticket.extendedHours')}</span>
+                  <span className="dsh-invest-ticket-option-key">extendedHours</span>
+                  <span className="dsh-invest-ticket-switch" aria-hidden="true"><i /></span>
+                </button>
+              );
+            }
             if (field === 'leverage') {
               return (
                 <label key={field} className="dsh-invest-ticket-price">

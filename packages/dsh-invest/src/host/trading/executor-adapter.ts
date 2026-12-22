@@ -1436,6 +1436,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       basis: 'order-preview',
       ...(request.leverage === undefined ? {} : { leverage: request.leverage }),
       ...(request.reduceOnly === true ? { reduceOnly: true } : {}),
+      ...(request.extendedHours === true ? { extendedHours: true } : {}),
       ...(request.type === 'take-profit-limit' || request.type === 'take-profit-market' ? { stopKind: 'take-profit' as const } : {}),
     };
     const intent: OrderIntent = limitLike

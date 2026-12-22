@@ -47,6 +47,7 @@ export interface OrderFormDraft {
   readonly timeInForce: OrderFormTimeInForce;
   readonly postOnly: boolean;
   readonly reduceOnly: boolean;
+  readonly extendedHours: boolean;
   readonly leverage: string;
 }
 
@@ -64,6 +65,7 @@ export function createOrderFormDraft(form: OrderForm): OrderFormDraft {
     timeInForce: entry?.timeInForces?.[0] ?? 'GTC',
     postOnly: false,
     reduceOnly: false,
+    extendedHours: false,
     leverage: form.leverage === undefined ? '' : String(form.leverage.min),
   };
 }
@@ -200,6 +202,7 @@ export function orderFormCall(
   if (fields.has('timeInForce')) args['timeInForce'] = draft.timeInForce;
   if (fields.has('postOnly') && draft.postOnly) args['postOnly'] = true;
   if (fields.has('reduceOnly') && draft.reduceOnly) args['reduceOnly'] = true;
+  if (fields.has('extendedHours') && draft.extendedHours) args['extendedHours'] = true;
   if (fields.has('leverage')) args['leverage'] = Number(draft.leverage);
   const referencePrice = referencePriceOfEntry(entry, context.referencePrice);
   if (referencePrice !== undefined) args['referencePrice'] = String(referencePrice);
@@ -235,6 +238,7 @@ export function orderFormPreviewRequest(
     ...(referencePrice === undefined ? {} : { referencePrice: String(referencePrice) }),
     ...(fields.has('leverage') ? { leverage: Number(draft.leverage) } : {}),
     ...(fields.has('reduceOnly') ? { reduceOnly: draft.reduceOnly } : {}),
+    ...(fields.has('extendedHours') && draft.extendedHours ? { extendedHours: true } : {}),
   };
 }
 
