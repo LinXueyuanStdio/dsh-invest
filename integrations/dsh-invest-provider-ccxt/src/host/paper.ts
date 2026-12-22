@@ -17,11 +17,13 @@
  * @module dsh-invest-provider-ccxt/host/paper
  */
 
+import { createFlowOrders } from 'dsh-invest-executor-paper';
 import type {
   ExecutorScope,
   HoldingView,
   OrderFill,
   OrderIntent,
+  RestingOrder,
   PaperAccountData,
   PaperBar,
   PaperInstrument,
@@ -91,6 +93,7 @@ interface ExecutorSessionBook {
 }
 
 interface StateBlob {
+  orders?: readonly unknown[];
   cash: number;
   positions: readonly { instrument: InstrumentRef; qty: number; avgPrice: number; leverage?: number; markPrice: number; notional: number }[];
   equity: number;
@@ -184,7 +187,7 @@ function parseState(raw: unknown, derivative: boolean): ExecutorSessionBook | un
 
 /** CCXT 模拟盘执行器。 */
 export interface CcxtPaperExecutor extends TradingExecutor {
-  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
+  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill | RestingOrder>;
   snapshot(account: TradingAccount): Promise<CcxtSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<CcxtSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<CcxtSnapshot>;
@@ -448,7 +451,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         const qty = held + signed;
         const avgPrice = held === 0
           ? price
-          : (Math.abs(held) * (current?.avgPrice ?? price) + Math.abs(signed) * price) / Math.abs(qty);
+          : Math.abs(qty) / (Math.abs(held) / (current?.avgPrice ?? price) + Math.abs(signed) / price);
         book.perp[symbol] = { qty, avgPrice, leverage };
       } else {
         const unrealized = held === 0 ? 0 : (price - (current?.avgPrice ?? price)) * held;
@@ -512,17 +515,32 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     };
   }
 
+  const orders = createFlowOrders({
+    books, now,
+    read: async (ticker) => data?.orderFlow?.({
+      venue: options.venue, marketType: options.market, ticker, exchange: exchangeId,
+    }),
+    inverse,
+    prepare: derivative ? async (book) => settleFunding(book, now()) : undefined,
+    fill: (book, intent, price, account) => derivative
+      ? applyPerpFill(book, intent, price, now(), account.leverage) : applySpotFill(book, intent, price, now()),
+    available: derivative ? undefined : (book, intent) => intent.side === 'buy'
+      ? book.cash : book.spot[intent.instrument.ticker]?.qty ?? 0,
+    cost: (intent, price, qty) => intent.side === 'buy'
+      ? price * qty + feeOf(intent.instrument.ticker, price * qty, price) : qty,
+  });
+
   async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<CcxtSnapshot> {
     const book = bookOf(account, executorSessionId);
     await settleFunding(book, now());
-    let unrealized = 0;
+    let positionValue = 0;
     const positions: HoldingView[] = [];
     if (derivative) {
       for (const [symbol, position] of Object.entries(book.perp)) {
         const mark = await priceOf(symbol, book.marks[symbol] ?? position.avgPrice);
         book.marks[symbol] = mark;
         const size = book.contractSizes[symbol] ?? 1;
-        unrealized += inverse
+        positionValue += inverse
           ? inversePnl(position.qty, position.avgPrice, mark, size)
           : (mark - position.avgPrice) * position.qty;
         positions.push({
@@ -538,7 +556,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       for (const [symbol, position] of Object.entries(book.spot)) {
         const mark = await priceOf(symbol, book.marks[symbol] ?? position.avgPrice);
         book.marks[symbol] = mark;
-        unrealized += (mark - position.avgPrice) * position.qty;
+        positionValue += mark * position.qty;
         positions.push({
           instrument: instrumentOfSymbol(symbol),
           qty: position.qty,
@@ -552,7 +570,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     return {
       cash: book.cash,
       positions,
-      equity: book.cash + unrealized,
+      equity: book.cash + positionValue,
       realizedPnl: book.realizedPnl,
       fees: book.fees,
       funding: book.funding,
@@ -577,6 +595,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],
+    orderEntryTypes: ['limit', 'market'],
     selectable: true,
 
     async place(intent, account) {
@@ -584,10 +603,6 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       const at = now();
       const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
       const barPrice = await barPriceOf(intent.instrument.ticker);
-      if (barPrice === undefined && intent.type === 'limit' && intent.reduceOnly !== true) {
-        // 没有线上价时不能拿限价单自己的价格当成交价（市价单/平仓单仍可兜底）。
-        throw Object.assign(new Error('paper-price-unavailable'), { code: 'rejected' });
-      }
       const price = barPrice ?? reference;
       if (!Number.isFinite(price) || price <= 0) throw Object.assign(new Error('price-required'), { code: 'rejected' });
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
@@ -610,9 +625,18 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         throw Object.assign(new Error('contract-size-unavailable'), { code: 'rejected' });
       }
       if (contractSize !== undefined && contractSize > 0) book.contractSizes[symbol] = contractSize;
-      const sized = sizeOf(instrument, intent.qty, price, book.contractSizes[symbol] ?? 1);
+      const sized = sizeOf(instrument, intent.qty, intent.type === 'limit' ? intent.limitPrice : price, book.contractSizes[symbol] ?? 1);
       if ('error' in sized) throw Object.assign(new Error(sized.error), { code: 'rejected' });
       const adjusted = { ...intent, qty: sized.qty };
+      const result = await orders.place(book, adjusted, account);
+      if (result) return result;
+      if (barPrice === undefined && intent.type === 'limit') {
+        // 没有线上价时不能拿限价单自己的价格当成交价（市价单/平仓单仍可兜底）。
+        throw Object.assign(new Error('paper-price-unavailable'), { code: 'rejected' });
+      }
+      if (intent.type === 'limit' && (intent.side === 'buy' ? price > intent.limitPrice : price < intent.limitPrice)) {
+        throw Object.assign(new Error('paper-limit-not-marketable'), { code: 'rejected' });
+      }
       if (derivative) {
         await settleFunding(book, at);
         return applyPerpFill(book, adjusted, price, at, account.leverage);
@@ -620,9 +644,9 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       return applySpotFill(book, adjusted, price, at);
     },
 
-    async cancel() {
-      return false;
-    },
+    cancel: orders.cancel,
+    orderStatus: orders.orderStatus,
+    openOrders: orders.openOrders,
 
     probe: async () => ({ state: 'connected' }),
     reconcile: async () => ({ ok: true }),
@@ -639,13 +663,13 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     readState(executorSessionId) {
       const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
-      let unrealized = 0;
+      let positionValue = 0;
       const positions: { instrument: InstrumentRef; qty: number; avgPrice: number; leverage?: number; markPrice: number; notional: number }[] = [];
       if (derivative) {
         for (const [symbol, position] of Object.entries(book.perp)) {
           const markPrice = book.marks[symbol] ?? position.avgPrice;
           const size = book.contractSizes[symbol] ?? 1;
-          unrealized += inverse
+          positionValue += inverse
             ? inversePnl(position.qty, position.avgPrice, markPrice, size)
             : (markPrice - position.avgPrice) * position.qty;
           positions.push({
@@ -660,14 +684,15 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       } else {
         for (const [symbol, position] of Object.entries(book.spot)) {
           const markPrice = book.marks[symbol] ?? position.avgPrice;
-          unrealized += (markPrice - position.avgPrice) * position.qty;
+          positionValue += markPrice * position.qty;
           positions.push({ instrument: instrumentOfSymbol(symbol), qty: position.qty, avgPrice: position.avgPrice, markPrice, notional: Math.abs(position.qty) * markPrice });
         }
       }
       return {
         cash: book.cash,
+        orders: orders.state(book),
         positions,
-        equity: book.cash + unrealized,
+        equity: book.cash + positionValue,
         realizedPnl: book.realizedPnl,
         fees: book.fees,
         funding: book.funding,
@@ -680,7 +705,10 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
 
     restoreState(executorSessionId, state) {
       const parsed = parseState(state, derivative);
-      if (parsed !== undefined) books.set(executorSessionId, parsed);
+      if (parsed !== undefined) {
+        orders.restore(parsed, state);
+        books.set(executorSessionId, parsed);
+      }
     },
   };
 }

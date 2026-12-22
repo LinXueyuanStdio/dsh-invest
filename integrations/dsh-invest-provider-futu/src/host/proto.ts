@@ -1,5 +1,5 @@
 /**
- * 最小 protobuf 编解码（只覆盖本包用到的三个消息）。
+ * 最小 protobuf 编解码（只覆盖本包用到的消息）。
  *
  * 不引 protobufjs：包内不许有运行期依赖。字段号来自 `docs/protocol.md`，
  * 由 `futu-api@10.12.7208` 的 `.proto` 转录。
@@ -13,6 +13,8 @@ export interface Field {
   readonly field: number;
   readonly wire: number;
   readonly value: number | Uint8Array;
+  /** 逐笔序号可能超出安全整数范围，保留原始编码供去重。 */
+  readonly raw?: Uint8Array;
 }
 
 function varintOf(value: number): number[] {
@@ -88,7 +90,7 @@ export function fieldsOf(bytes: Uint8Array): Field[] {
     const wire = tag.value % 8;
     if (wire === WIRE_VARINT) {
       const read = readVarint(bytes, at);
-      out.push({ field, wire, value: read.value });
+      out.push({ field, wire, value: read.value, ...(Number.isSafeInteger(read.value) ? {} : { raw: bytes.subarray(at, read.next) }) });
       at = read.next;
     } else if (wire === WIRE_LEN) {
       const length = readVarint(bytes, at);

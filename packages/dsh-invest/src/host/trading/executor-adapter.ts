@@ -492,60 +492,68 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
    * paper 的 bar 推进/撤单释放都在执行器内部；核心看不到。这里按交易所当前的
    * 累计成交与本地看到的累计成交做差，写 `fill/fill` 与终态，让投影跟上。
    */
+  async function syncRows(rows: readonly unknown[]) {
+    let synced = 0;
+    let filled = 0;
+    for (const raw of rows) {
+      const row = record(raw);
+      if (row === undefined) continue;
+      const clientOrderId = payloadText(row['clientOrderId']) ?? payloadText(row['id']);
+      if (clientOrderId === undefined) continue;
+      const side = row['side'] === 'sell' ? 'sell' as const : 'buy' as const;
+      const qty = positive(row['qty']) ?? positive(row['origQty']) ?? 0;
+      const price = positive(row['price']) ?? 0;
+      const baseline = nonNegative(row['filledQty']) ?? nonNegative(row['executedQty']) ?? 0;
+      const instrumentRef = refOf(row['instrument']);
+      if (instrumentRef === undefined) continue;
+      const status = await input.trading.orderStatus!(tradingAccount, {
+        resting: true,
+        clientOrderId,
+        accountId: input.account.accountId,
+        instrument: instrumentRef,
+        side,
+        type: 'limit',
+        qty,
+        price,
+        filledQty: baseline,
+        createdAt: 0,
+      });
+      synced += 1;
+      const delta = status.filledQty - baseline;
+      if (delta > 0 && status.filledNotional > 0) {
+        const previousNotional = nonNegative(row['filledNotional']) ?? baseline * price;
+        const deltaNotional = status.filledNotional - previousNotional;
+        await writeFill(clientOrderId, {
+          qty: delta,
+          price: positive(status.incrementalPrice) ?? (deltaNotional > 0 ? deltaNotional / delta : status.filledNotional / status.filledQty),
+          fee: Math.max(0, (status.feeNotional ?? 0) - (nonNegative(row['feeNotional']) ?? 0)),
+          side,
+          ...(status.venueOrderId === undefined ? {} : { orderId: status.venueOrderId }),
+          ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
+        });
+        filled += 1;
+      }
+      const terminal = status.status === 'filled' || status.status === 'canceled'
+        || status.status === 'expired' || status.status === 'rejected';
+      if (terminal || delta > 0) {
+        await writeOrder(clientOrderId, !terminal ? 'partial'
+          : status.status === 'canceled' || status.status === 'expired' ? 'canceled'
+          : status.status === 'rejected' ? 'rejected' : 'filled', {
+          ...(status.venueOrderId === undefined ? {} : { venueOrderId: status.venueOrderId }),
+          ...(qty > 0 ? { qty } : {}),
+          ...(price > 0 ? { price } : {}),
+          instrument: instrumentRef,
+          ...(status.filledQty > 0 ? { filledQty: status.filledQty } : {}),
+        });
+      }
+    }
+    return { synced, filled };
+  }
+
   async function sync(call: ActionCall): Promise<ExecutorReceipt> {
     try {
       const rows = await input.trading.openOrders!(tradingAccount);
-      let synced = 0;
-      let filled = 0;
-      for (const raw of rows) {
-        const row = record(raw);
-        if (row === undefined) continue;
-        const clientOrderId = payloadText(row['clientOrderId']) ?? payloadText(row['id']);
-        if (clientOrderId === undefined) continue;
-        const side = row['side'] === 'sell' ? 'sell' as const : 'buy' as const;
-        const qty = positive(row['qty']) ?? positive(row['origQty']) ?? 0;
-        const price = positive(row['price']) ?? 0;
-        const baseline = nonNegative(row['filledQty']) ?? nonNegative(row['executedQty']) ?? 0;
-        const instrumentRef = refOf(row['instrument']);
-        if (instrumentRef === undefined) continue;
-        const status = await input.trading.orderStatus!(tradingAccount, {
-          resting: true,
-          clientOrderId,
-          accountId: input.account.accountId,
-          instrument: instrumentRef,
-          side,
-          type: 'limit',
-          qty,
-          price,
-          filledQty: baseline,
-          createdAt: 0,
-        });
-        synced += 1;
-        const delta = status.filledQty - baseline;
-        if (delta > 0 && status.filledNotional > 0) {
-          await writeFill(clientOrderId, {
-            qty: delta,
-            price: status.filledNotional / status.filledQty,
-            fee: status.feeNotional ?? 0,
-            side,
-            ...(status.venueOrderId === undefined ? {} : { orderId: status.venueOrderId }),
-            ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
-          });
-          filled += 1;
-        }
-        const terminal = status.status === 'filled' || status.status === 'canceled'
-          || status.status === 'expired' || status.status === 'rejected';
-        if (terminal) {
-          await writeOrder(clientOrderId, status.status === 'canceled' ? 'canceled'
-            : status.status === 'rejected' ? 'rejected' : 'filled', {
-            ...(status.venueOrderId === undefined ? {} : { venueOrderId: status.venueOrderId }),
-            ...(qty > 0 ? { qty } : {}),
-            ...(price > 0 ? { price } : {}),
-            instrument: instrumentRef,
-            ...(status.filledQty > 0 ? { filledQty: status.filledQty } : {}),
-          });
-        }
-      }
+      const { synced, filled } = await syncRows(rows);
       await writeSnapshot();
       return { requestId: call.actionId, status: 'accepted', data: { synced, filled } };
     } catch (error) {
@@ -696,7 +704,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           });
           const fee = nonNegative(row['feeNotional']) ?? 0;
           await writeFill(clientOrderId, {
-            qty: filledQty, price: filledNotional / filledQty, fee, side,
+            qty: filledQty, price: positive(row['filledPrice']) ?? filledNotional / filledQty, fee, side,
             ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
             ...(orderId === undefined ? {} : { orderId }),
           });
@@ -741,6 +749,27 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     }
   }
 
+  /** 撤单会推进该标的整条队列。留住调用前的累计值，按增量补记同队列各单。 */
+  async function cancelAndRecord(clientOrderId: string) {
+    const rows = mode === 'paper' && input.trading.orderStatus && input.trading.openOrders
+      ? (await input.trading.openOrders(tradingAccount).catch(() => [])).map(record).filter((row) => row?.['queued'] === true)
+      : [];
+    const target = rows.find((row) => row?.['clientOrderId'] === clientOrderId);
+    const instrument = refOf(target?.['instrument']);
+    const cancelled = await input.trading.cancel!(tradingAccount, clientOrderId);
+    if (instrument) {
+      await syncRows(rows.filter((row) => {
+        const other = refOf(row?.['instrument']);
+        return other?.venue === instrument.venue && other.market === instrument.market && other.ticker === instrument.ticker;
+      }));
+      await writeState();
+      await writeSnapshot();
+    } else if (cancelled) {
+      await writeOrder(clientOrderId, 'canceled');
+    }
+    return { cancelled, queued: !!instrument };
+  }
+
   async function cancel(call: ActionCall): Promise<ExecutorReceipt> {
     const args = record(call.args);
     const requested = args?.['clientOrderId'];
@@ -749,9 +778,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       return badArgs('clientOrderId is required', call.actionId);
     }
     try {
-      const cancelled = await input.trading.cancel!(tradingAccount, clientOrderId);
-      if (cancelled) {
-        await writeOrder(clientOrderId, 'canceled');
+      const { cancelled, queued } = await cancelAndRecord(clientOrderId);
+      if (cancelled && !queued) {
         await writeState();
         await writeSnapshot();
       }
@@ -823,8 +851,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       const fee = view.feeNotional;
       const localNotional = order.filledNotional ?? (order.price === undefined ? 0 : order.price * (order.filledQty ?? 0));
       const deltaNotional = view.filledNotional - localNotional;
-      const price = filledQty > (order.filledQty ?? 0) && deltaNotional > 0
-        ? deltaNotional / (filledQty - (order.filledQty ?? 0))
+      const price = filledQty > (order.filledQty ?? 0)
+        ? positive(view.incrementalPrice) ?? (deltaNotional > 0 ? deltaNotional / (filledQty - (order.filledQty ?? 0)) : undefined)
         : order.price;
       const extra = {
         ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
@@ -895,7 +923,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       const deltaQty = view.filledQty - already;
       const localNotional = order.filledNotional ?? (order.price === undefined ? 0 : order.price * already);
       const deltaNotional = view.filledNotional - localNotional;
-      const price = deltaQty > 0 && deltaNotional > 0 ? deltaNotional / deltaQty : undefined;
+      const price = positive(view.incrementalPrice) ?? (deltaQty > 0 && deltaNotional > 0 ? deltaNotional / deltaQty : undefined);
       const feeDelta = view.feeNotional === undefined
         ? 0
         : Math.max(0, view.feeNotional - (order.feeNotional ?? 0));
@@ -1021,8 +1049,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       const clientOrderId = record(row)?.['clientOrderId'];
       if (typeof clientOrderId !== 'string' || clientOrderId === '') continue;
       try {
-        const cancelled = await input.trading.cancel(tradingAccount, clientOrderId);
-        if (cancelled) await writeOrder(clientOrderId, 'canceled');
+        await cancelAndRecord(clientOrderId);
       } catch (error) {
         await writeError(
           'cancel-failed', true,

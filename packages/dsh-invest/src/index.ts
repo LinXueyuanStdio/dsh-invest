@@ -168,6 +168,7 @@ import { executorSchedulesDeclaration } from './host/trading/executor-schedule.t
 import { lakeScheduleDeclaration } from './host/lake/schedule.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
+import { createWebSocketOpener } from './host/feed/ws.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { MUX_PATH } from './shared/mux/wire.ts';
 import { createMuxServer, type MuxSocket } from './host/mux/server.ts';
@@ -201,6 +202,7 @@ import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
 import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { paperLakeSymbolsOf } from './host/trading/paper-symbol.ts';
+import { createPaperOrderFlow } from './host/trading/paper-order-flow.ts';
 import { mergePaperInstrument, onlinePaperBarOf, onlinePaperInstrumentOf, onlinePaperSessionOf, paperBarFromQuote, type PaperQuote } from './host/trading/paper-online.ts';
 import { SESSION_SIGNALS_DATASET_ID } from './shared/invest/session.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
@@ -431,7 +433,7 @@ export type {
   ExchangeSourceSpec,
   InvestExchanges,
 } from './host/trading/exchange-registry.ts';
-export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperAccountData, PaperAccountFees, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperLeverageBracket, PaperMarketData, PaperMarketRef, PaperMarketSession, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
+export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperAccountData, PaperAccountFees, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperLeverageBracket, PaperMarketData, PaperOrderFlow, PaperMarketRef, PaperMarketSession, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
 export { paperPresetAccountData } from './host/trading/executors.ts';
 /*
  * 凭据接缝的值与类型一起导出：provider 需要 `createCredentialSeam` /
@@ -4097,6 +4099,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       seam: () => createCredentialSeam(() => credentialsService, undefined, createProcessWorkspaceCredentials()),
     });
 
+  const paperFlow = createPaperOrderFlow(investHub, (venue) => investRuntime.streamOf(venue)?.caps.channels);
+  ctx.effect(() => () => paperFlow.dispose(), 'invest:paper-order-flow');
+
   const executorsForRoot = (root: string): ExecutorRegistry => {
     const failures = new Map<string, string>();
     executorFailures.set(root, failures);
@@ -4108,6 +4113,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         warn: (message) => log.warn(`${message}`),
         credentialStore: credentialStoreFor,
         paper: {
+          orderFlow: (query) => paperFlow.read(root, query),
           bar: (query) => paperBarOf(root, query),
           instrument: (query) => paperInstrumentOf(root, query),
           funding: paperFundingOf,
@@ -6195,6 +6201,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   };
   hubProxyFor = (workspace) => proxyUrlFor(workspace === undefined ? {} : { workspace });
   hubPortFor = async (workspace) => ({
+    openWebSocket: createWebSocketOpener(),
     fetchJson: await runtime.fetchJson(workspace === undefined ? {} : { workspace }),
   });
   canUseCredential = async (workspace, credentialRef) => {

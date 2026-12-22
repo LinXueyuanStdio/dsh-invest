@@ -84,6 +84,7 @@ describe('Polymarket 公开行情', () => {
     socket.message({
       event_type: 'price_change',
       price_changes: [
+        { asset_id: 'OTHER', price: '.55', size: '99', side: 'BUY' },
         { asset_id: 'TOKEN', price: '.49', size: '0', side: 'BUY' },
         { asset_id: 'TOKEN', price: '.50', size: '5', side: 'BUY' },
         { asset_id: 'TOKEN', price: '.53', size: '7', side: 'SELL' },
@@ -105,6 +106,7 @@ describe('Polymarket 公开行情', () => {
     socket.open();
     await driver.ready;
     const iterator = driver.frames[Symbol.asyncIterator]();
+    socket.message({ event_type: 'last_trade_price', asset_id: 'OTHER', price: '.31', size: '99', side: 'SELL' });
     socket.message({ event_type: 'last_trade_price', asset_id: 'TOKEN', price: '.57', size: '10', side: 'BUY', timestamp: '123456789000' });
     expect(await nextFrame(iterator)).toMatchObject({
       key: 'trades:559652',

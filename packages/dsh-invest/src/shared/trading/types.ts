@@ -612,6 +612,8 @@ export interface RestingOrder {
   readonly filledQty: number;
   /** 受理时已成交部分的成交额；与 `filledQty` 一起算出均价。 */
   readonly filledNotional?: number;
+  /** 受理时的实际成交均价。合约面值记账时，成交额 / 张数不等于交易价格。 */
+  readonly filledPrice?: number;
   /** 受理时已成交部分的手续费（折计价币）；折不出来时缺省。 */
   readonly feeNotional?: number;
   readonly venueOrderId?: string;
@@ -624,6 +626,8 @@ export interface RestingOrder {
  * `filledQty` / `filledNotional` 是**累计**值，不是增量 —— 同步只写差额。
  */
 export interface OrderStatusView {
+  /** 仅在本次新增成交有确定执行价时提供。排队的被动成交按挂单价记账。 */
+  readonly incrementalPrice?: number;
   readonly status: 'open' | 'partial' | 'filled' | 'canceled' | 'expired' | 'rejected' | 'unknown';
   readonly filledQty: number;
   readonly filledNotional: number;

@@ -22,7 +22,7 @@
 - 单次最多 **1000 根**；翻页由核心按 `to` 往回走。
 - 不复权（`rehabType = 0`）。
 - 目录走 OpenD 的 `Qot_GetStaticInfo`（`market + secType=股票`）拉全市场；OpenD 未运行时目录读取失败，不再用内置种子冒充全市场。
-- 没有盘口、交易。
+- 本地模拟盘用现有行情权限订阅 [盘口](https://openapi.futunn.com/futu-api-doc/quote/get-order-book.html) 和 [逐笔成交](https://openapi.futunn.com/futu-api-doc/quote/get-ticker.html)，占用 OpenD 订阅额度。每 3 秒读取最多 10 档和最近 1000 笔，按成交序号去重。只用有主动方向的正常成交推进排队。没有实盘交易。
 - 协议帧与字段号依据 `futu-api@10.12.7208`，见 [docs/protocol.md](docs/protocol.md)；上游改协议只能靠测试发现。
 
 ## 验证

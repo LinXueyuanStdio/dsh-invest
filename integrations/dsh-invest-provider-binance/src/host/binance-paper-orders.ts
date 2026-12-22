@@ -16,12 +16,18 @@
 
 import type {
   OrderIntent,
+  OrderFill,
+  PaperOrderFlow,
+  PaperMarketData,
+  PaperMarketRef,
   OrderStatusView,
   OrderType,
   PaperBar,
   RestingOrder,
 } from 'dsh-invest';
 
+import { advanceQueue, joinQueue, parseQueue, sweepDepth, type QueuePosition } from 'dsh-invest-executor-paper';
+import { paperExecutionError } from './execution-error.ts';
 import { upstreamTickerOf } from '../shared/market.ts';
 
 /** 结构化标的身份；核心没有从公开面导出 `OrderInstrumentRef`，借挂单记录取同形。 */
@@ -88,6 +94,7 @@ export interface PaperOrderState {
   activated: boolean;
   /** 追踪单的极值价（卖单取最高、买单取最低）。 */
   extreme?: number;
+  queue?: QueuePosition;
   filledQty: number;
   filledNotional: number;
   feeNotional: number;
@@ -192,6 +199,7 @@ export function paperOrderOf(
 export function paperRestingOrder(order: PaperOrderState): RestingOrder {
   return {
     resting: true,
+    ...(order.fillPrice === undefined ? {} : { filledPrice: order.fillPrice }),
     clientOrderId: order.clientOrderId,
     accountId: order.accountId,
     instrument: order.instrument,
@@ -206,6 +214,7 @@ export function paperRestingOrder(order: PaperOrderState): RestingOrder {
     ...(order.trailingStop === undefined ? {} : { trailingStop: order.trailingStop }),
     filledQty: order.filledQty,
     filledNotional: order.filledNotional,
+    ...(order.feeNotional > 0 ? { feeNotional: order.feeNotional } : {}),
     createdAt: order.createdAt,
     ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
   };
@@ -214,6 +223,7 @@ export function paperRestingOrder(order: PaperOrderState): RestingOrder {
 /** 挂单状态 → 核心的 `OrderStatusView`（累计值）。 */
 export function paperOrderStatus(order: PaperOrderState): OrderStatusView {
   return {
+    ...(order.queue && order.filledQty > 0 ? { incrementalPrice: order.price } : {}),
     status: order.status === 'open' ? (order.filledQty > 0 ? 'partial' : 'open') : order.status,
     filledQty: order.filledQty,
     filledNotional: order.filledNotional,
@@ -236,6 +246,9 @@ export function paperOpenOrderRow(order: PaperOrderState): Record<string, unknow
     price: order.price,
     filledQty: order.filledQty,
     executedQty: order.filledQty,
+    ...(order.queue ? { queued: true } : {}),
+    filledNotional: order.filledNotional,
+    feeNotional: order.feeNotional,
     ...(order.stopPrice === undefined ? {} : { triggerPrice: order.stopPrice }),
     timeInForce: order.timeInForce,
     ...(order.postOnly ? { postOnly: true } : {}),
@@ -408,7 +421,7 @@ export interface PaperOrderStateBlob {
 
 /** 写盘用的订单切片。 */
 export function paperOrdersBlob(book: PaperOrderBook): PaperOrderStateBlob {
-  return { orders: Object.values(book.orders), history: Object.values(book.history) };
+  return { orders: Object.values(book.orders).map((o) => ({ ...o, queue: parseQueue(o.queue) })), history: Object.values(book.history) };
 }
 
 const STATUSES = new Set<PaperOrderState['status']>(['open', 'filled', 'canceled', 'rejected', 'expired']);
@@ -490,6 +503,7 @@ function parseOrder(raw: unknown): PaperOrderState | undefined {
     ...(numberField(row, 'triggeredAt') === undefined ? {} : { triggeredAt: numberField(row, 'triggeredAt') }),
     activated: row['activated'] === true,
     ...(numberField(row, 'extreme') === undefined ? {} : { extreme: numberField(row, 'extreme') }),
+    queue: parseQueue(row['queue']),
     filledQty: numberField(row, 'filledQty') ?? 0,
     filledNotional: numberField(row, 'filledNotional') ?? 0,
     feeNotional: numberField(row, 'feeNotional') ?? 0,
@@ -521,4 +535,100 @@ export function parsePaperOrders(orders: unknown, history: unknown): PaperOrderB
   read(orders, book.orders, 'orders');
   read(history, book.history, 'history');
   return book;
+}
+
+type Fill = (order: PaperOrderState, price: number, maker: boolean, qty: number) => OrderFill;
+
+/** 币本位盘口供界面展示币数，成交和委托都是张数。 */
+function contractFlow(flow: PaperOrderFlow, size: number): PaperOrderFlow {
+  const convert = (levels: PaperOrderFlow['depth']['bids']) => levels.map((level) => ({
+    price: level.price, volume: Math.round(level.volume * level.price / size),
+  }));
+  return { ...flow, depth: { ...flow.depth, bids: convert(flow.depth.bids), asks: convert(flow.depth.asks) } };
+}
+
+/** 任意一张委托的同步都按同一标的整体推进，查询顺序不决定成交顺序。 */
+function advanceBinanceQueue(book: PaperOrderBook, symbol: string, flow: PaperOrderFlow, fill: Fill) {
+  const orders = paperOpenOrders(book).filter((o) => o.symbol === symbol);
+  for (const [order, qty] of advanceQueue(flow, orders)) {
+    try {
+      fill(order, order.price, true, qty);
+    } catch {
+      paperCloseOrder(book, order, 'rejected');
+    }
+  }
+}
+
+function enterBinanceQueue(book: PaperOrderBook, order: PaperOrderState, flow: PaperOrderFlow | null,
+  inverse: boolean, fill: Fill): RestingOrder | OrderFill {
+  const limit = order.type === 'limit' ? order.price : undefined;
+  const take = flow && sweepDepth(book, flow, order.side, order.qty, limit, inverse);
+  if (take && take.qty > 0 && order.postOnly) throw paperExecutionError('paper-post-only-would-take');
+  if (!take || take.qty < order.qty) {
+    if (order.timeInForce === 'FOK') throw paperExecutionError('paper-fok-not-filled');
+    if (order.timeInForce === 'IOC' && !take?.qty) throw paperExecutionError('paper-ioc-not-filled');
+    if (limit === undefined) throw paperExecutionError('paper-insufficient-depth');
+  }
+  if (take && take.qty > 0) {
+    const result = fill(order, take.price, false, take.qty);
+    take.commit();
+    if (take.qty >= order.qty) return result;
+    if (order.timeInForce === 'IOC') {
+      paperCloseOrder(book, order, 'canceled');
+      return result;
+    }
+  }
+  joinQueue(flow, order, paperOpenOrders(book));
+  book.orders[order.clientOrderId] = order;
+  return paperRestingOrder(order);
+}
+
+export function accumulateFill(book: PaperOrderBook, order: PaperOrderState, qty: number, price: number,
+  notional: number, fee: number, at: number, inverse: boolean) {
+  const old = order.filledQty;
+  order.filledQty += qty;
+  order.filledNotional += notional;
+  order.feeNotional += fee;
+  order.filledAt = at;
+  order.fillPrice = old === 0 ? price : inverse
+    ? order.filledQty / (old / order.fillPrice! + qty / price)
+    : order.filledNotional / order.filledQty;
+  if (order.qty - order.filledQty <= Number.EPSILON * order.qty * 4) {
+    order.filledQty = order.qty;
+    paperCloseOrder(book, order, 'filled');
+  }
+}
+
+
+/** 只由线上非日线执行器调用。条件单以 bar 判断触发，触发后的执行只走盘口。 */
+export async function matchOnlineOrder(
+  book: PaperOrderBook & { touchedAt: number },
+  order: PaperOrderState,
+  data: PaperMarketData | undefined,
+  query: PaperMarketRef,
+  fill: Fill,
+  now: () => number,
+  options: {
+    bar?: PaperBar;
+    immediate: boolean;
+    contractSize?: number;
+    prepare?: () => Promise<void>;
+  },
+): Promise<OrderFill | RestingOrder | undefined> {
+  const { bar, immediate, contractSize } = options;
+  const raw = await data?.orderFlow?.(query).catch(() => null);
+  if (raw === undefined) return undefined;
+  const flow = raw && contractSize !== undefined ? contractFlow(raw, contractSize) : raw;
+  await options.prepare?.();
+  if (flow) advanceBinanceQueue(book, order.symbol, flow, fill);
+  if (!immediate && (order.queue || order.status !== 'open')) return paperRestingOrder(order);
+  if (paperConditional(order) && order.triggeredAt === undefined) {
+    if (bar) matchPaperOrder(order, bar, immediate);
+    if (order.triggeredAt === undefined) {
+      book.orders[order.clientOrderId] = order;
+      return paperRestingOrder(order);
+    }
+  }
+  book.touchedAt = now();
+  return enterBinanceQueue(book, order, flow, contractSize !== undefined, fill);
 }

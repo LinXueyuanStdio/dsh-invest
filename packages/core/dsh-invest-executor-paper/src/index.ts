@@ -20,3 +20,6 @@ export {
 } from './ashare.ts';
 
 export { cashPaperExecution, type CashPaperMarket } from './execution.ts';
+
+export { advanceQueue, joinQueue, parseQueue, sweepDepth, type QueuePosition } from './order-flow.ts';
+export { createFlowOrders } from './flow-orders.ts';

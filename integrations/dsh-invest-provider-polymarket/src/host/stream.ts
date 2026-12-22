@@ -104,12 +104,13 @@ function applyBook(book: Book, value: unknown): void {
   for (const level of levelsOf(recordOf(value)?.['asks'])) book.asks.set(String(level.price), level);
 }
 
-function applyChanges(book: Book, value: unknown): void {
+function applyChanges(book: Book, value: unknown, tokenId: string): void {
   const changes = recordOf(value)?.['price_changes'];
   if (!Array.isArray(changes)) return;
   for (const raw of changes) {
     const row = recordOf(raw);
     if (row === undefined) continue;
+    if (row['asset_id'] !== undefined && row['asset_id'] !== tokenId) continue;
     const price = numberOf(row['price']);
     const size = numberOf(row['size']);
     const side = row['side'];
@@ -160,7 +161,7 @@ export function createPolymarketStream(options: PolymarketStreamOptions): {
       channels: ['orderbook', 'trades'] as const,
       markets: [MARKET_KEY] as const,
       unwatch: true as const,
-      connKey: (spec) => `${VENUE_ID}#${spec.channel}#${spec.series.symbol}`,
+      connKey: (spec) => [VENUE_ID, spec.channel, spec.series.symbol, spec.series.timeframe, spec.session ?? 'regular', spec.depth, spec.limit].join('#'),
     },
     async connect(init) {
       if (init.openSocket === undefined) {
@@ -235,6 +236,7 @@ export function createPolymarketStream(options: PolymarketStreamOptions): {
         }
         const now = Date.now();
         for (const event of eventList(payload)) {
+          if (event['asset_id'] !== undefined && event['asset_id'] !== tokenId) continue;
           const type = event['event_type'];
           if (type === 'book') {
             applyBook(book, event);
@@ -244,7 +246,7 @@ export function createPolymarketStream(options: PolymarketStreamOptions): {
             continue;
           }
           if (type === 'price_change') {
-            applyChanges(book, event);
+            applyChanges(book, event, tokenId);
             if (first.channel === 'orderbook') {
               enqueue({ kind: 'frame', key: first.key, payload: snapshotOf(book, first, timestampOf(event['timestamp'], now)) });
             }

@@ -296,10 +296,28 @@ describe('tencent 逐笔 stream', () => {
 
     for (let index = 90; index < 190; index += 1) server.ticks.push(tick(index, clockAt(DAY1_BASE, index)));
     await vi.advanceTimersByTimeAsync(3_000);
-    const fresh = await drain(iterator, 60);
-    expect(fresh[0]!.payload?.id).toBe('09:32:10-130');
-    expect(fresh[59]!.payload?.id).toBe('09:33:09-189');
+    const fresh = await drain(iterator, 100);
+    expect(fresh[0]!.payload?.id).toBe('09:31:30-90');
+    expect(fresh[99]!.payload?.id).toBe('09:33:09-189');
     expect(server.readBefore).toHaveBeenCalled();
+    await driver.close();
+  });
+
+  test('逐笔翻页也接不上时，先通告缺口再发新成交', async () => {
+    vi.useFakeTimers();
+    const server = tickServer(TRADE_DAY, [tick(0, clockAt(DAY1_BASE, 0))]);
+    const facet = createTencentOrderBookStream({
+      provider: { accepts: () => true, depth: book, ticker: async () => ({ ok: true, data: tradeQuote, asOf: 1 }) },
+      ticks: server, warn: () => {},
+    });
+    const driver = await facet.connect(init([spec('trades')]));
+    const iterator = driver.frames[Symbol.asyncIterator]();
+    await iterator.next();
+    server.ticks = [tick(500, clockAt(DAY1_BASE, 500))];
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await iterator.next()).value).toEqual({ kind: 'status', state: 'retrying' });
+    expect((await iterator.next()).value).toEqual({ kind: 'status', state: 'live' });
+    expect((await iterator.next()).value).toMatchObject({ kind: 'frame', payload: { id: '09:38:20-500' } });
     await driver.close();
   });
 

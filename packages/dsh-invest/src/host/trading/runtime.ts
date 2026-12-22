@@ -927,7 +927,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           instrument: order.instrument,
           side: order.side,
           qty: deltaQty,
-          price: deltaNotional / deltaQty,
+          price: status.incrementalPrice ?? deltaNotional / deltaQty,
           notional: deltaNotional,
           ...(feeDelta > 0 ? { feeNotional: feeDelta } : {}),
           at: now(),

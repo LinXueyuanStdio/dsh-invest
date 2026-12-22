@@ -46,10 +46,10 @@ describe('kalshi manifest', () => {
     expect(matches.matches('-26NOV28')).toBe(false);
   });
 
-  it('五个切面都声明了、其余刻意缺席', () => {
-    expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'quote']);
+  it('六个切面都声明了、其余刻意缺席', () => {
+    expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'quote', 'stream']);
     expect(manifest.facets.execution?.caps.modes).toEqual(['paper']);
-    expect(manifest.facets.stream).toBeUndefined();
+    expect(manifest.facets.stream?.caps.channels).toEqual(['orderbook', 'trades']);
     expect(manifest.facets.lake).toBeUndefined();
     expect(manifest.facets.snapshot).toBeUndefined();
   });

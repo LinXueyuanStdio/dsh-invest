@@ -110,7 +110,7 @@ export function createOrderGate(deps: OrderGateDeps) {
       instrument: order.instrument,
       side: order.side,
       qty: order.filledQty,
-      price: order.filledNotional! / order.filledQty,
+      price: order.filledPrice ?? order.filledNotional! / order.filledQty,
       notional: order.filledNotional!,
       ...(order.feeNotional === undefined ? {} : { feeNotional: order.feeNotional }),
       at: order.createdAt,

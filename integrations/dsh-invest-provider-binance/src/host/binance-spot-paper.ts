@@ -41,6 +41,8 @@ import {
 } from './binance-paper-shared.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
+  accumulateFill,
+  matchOnlineOrder,
   matchPaperOrder,
   paperCloseOrder,
   paperConditional,
@@ -208,6 +210,15 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
   const books = new Map<string, SpotExecutorSessionBook>();
   const marks = new Map<string, { readonly at: number; readonly price: number }>();
 
+  function matchOnline(book: SpotExecutorSessionBook, order: PaperOrderState, _account: TradingAccount,
+    bar: PaperBar | undefined, immediate: boolean) {
+    if (options.timeframe) return undefined;
+    return matchOnlineOrder(book, order, data,
+      { venue: dataVenue, marketType: 'spot', exchange: 'binance', ticker: order.symbol },
+      (pending, price, maker, qty) => applyFill(book, pending, price, now(), maker, qty),
+      now, { bar, immediate });
+  }
+
   async function lastBar(ticker: string): Promise<PaperBar | undefined> {
     if (data === undefined) return undefined;
     try {
@@ -315,8 +326,8 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     price: number,
     at: number,
     maker: boolean,
+    qty = order.qty,
   ): OrderFill {
-    const qty = order.qty;
     const notional = qty * price;
     const symbol = order.symbol;
     const fee = feeOf(symbol, notional, maker);
@@ -343,12 +354,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     // 成交价不是标记价：配了公开数据面时由 markOf 去取 premiumIndex/ticker；
     // 没有公开数据面时才沿用旧口径（最后一根 bar 收盘/成交价）。
     if (options.publicData === undefined) marks.set(symbol, { at, price });
-    order.filledQty = qty;
-    order.filledNotional = notional;
-    order.feeNotional = fee;
-    order.filledAt = at;
-    order.fillPrice = price;
-    paperCloseOrder(book, order, 'filled');
+    accumulateFill(book, order, qty, price, notional, fee, at, false);
     return fillOf(book, order);
   }
 
@@ -470,6 +476,8 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
         market: 'spot',
       });
 
+      const online = await matchOnline(book, order, account, bar, true);
+      if (online) return online;
       if (bar !== undefined) {
         const match = matchPaperOrder(order, bar, true);
         if (match.kind === 'reject') throw paperExecutionError(match.reason);
@@ -506,9 +514,16 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       if (found === undefined) return { status: 'unknown', filledQty: 0, filledNotional: 0 };
       const { book, order } = found;
       if (order.status !== 'open') return paperOrderStatus(order);
-      const ticker = order.symbol;
-      const bar = await lastBar(ticker);
-      if (bar === undefined) return paperOrderStatus(order);
+      const bar = order.queue ? undefined : await lastBar(order.symbol);
+      if (order.status !== 'open') return paperOrderStatus(order);
+      try {
+        const online = await matchOnline(book, order, account, bar, false);
+        if (online || order.queue || !bar) return paperOrderStatus(order);
+      } catch (error) {
+        if ((error as { code?: string })?.code !== 'rejected') throw error;
+        paperCloseOrder(book, order, 'rejected');
+        return paperOrderStatus(order);
+      }
       const match = matchPaperOrder(order, bar, false);
       if (match.kind === 'reject') {
         paperCloseOrder(book, order, 'rejected');
@@ -536,6 +551,10 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     async cancel(account, clientOrderId) {
       const found = bookWithOrder(account, clientOrderId);
       if (found === undefined || found.order.status !== 'open') return false;
+      if (found.order.queue) {
+        await matchOnline(found.book, found.order, account, undefined, false);
+        if (found.order.status !== 'open') return false;
+      }
       paperCloseOrder(found.book, found.order, 'canceled');
       return true;
     },

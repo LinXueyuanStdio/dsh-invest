@@ -169,7 +169,7 @@ describe('CCXT paper 执行器', () => {
       instrument: { venue: 'ccxt.binancecoinm', ticker: 'BTC/USD:BTC', market: 'inverse-btc' },
     }), account(1));
     // 名义 = 1 张 × 100 USD；手续费 10 bps / 50000 = 0.000002 BTC。
-    expect(fill.notional).toBe(100);
+    expect(fill).toMatchObject({ notional: 100 });
     expect(fill.feeNotional).toBeCloseTo(0.000_002, 12);
     clock.value = settlement + 3_600_000;
     const snapshot = await ex.snapshotExecutorSession(account(1), 'es1');

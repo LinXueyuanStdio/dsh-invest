@@ -19,6 +19,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { ashareEtfIsT0, createCashPaperExecutor, isChiNext, isStarMarket, starQuantityRuleOf, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
+import { symbolOf as depthSymbolOf } from './detail.ts';
 import { tencentAshareSymbolOf, tencentEtfSymbolOf, tencentHkSymbolOf } from './symbol.ts';
 
 /** 币种：A 股/ETF 用人民币，港股用港币。 */
@@ -187,6 +188,13 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
 
   return createCashPaperExecutor({
     scope: options.scope,
+    flowOf: options.timeframe || options.currency !== 'CNY' ? undefined : async (ref) => {
+      const ticker = depthSymbolOf(ref.key);
+      if (!ticker) return undefined;
+      return data?.orderFlow?.({
+        venue: options.dataVenue, marketType: options.dataMarketType, exchange: ref.exchange, ticker,
+      });
+    },
     id: options.id,
     venue: options.venue,
     marketType: options.marketType,

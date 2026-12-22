@@ -37,6 +37,8 @@ import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../s
 import { paperCanFillWithoutBar, paperInstrumentOfFilters, paperPriceOf, paperRoundPrice, paperSizeOrder } from './binance-paper-shared.ts';
 import type { BinancePaperPublic } from './binance-paper-public.ts';
 import {
+  accumulateFill,
+  matchOnlineOrder,
   matchPaperOrder,
   paperCloseOrder,
   paperConditional,
@@ -291,6 +293,15 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     options.scope.warn?.(`[binance-paper] ${symbol} 有持仓但${reason}，跳过这次资金费结算（检查资金费下载或线上数据源）`);
   }
 
+  function matchOnline(book: CoinmExecutorSessionBook, order: PaperOrderState, account: TradingAccount,
+    bar: PaperBar | undefined, immediate: boolean) {
+    if (options.timeframe) return undefined;
+    return matchOnlineOrder(book, order, data,
+      { venue: dataVenue, marketType: INVERSE_MARKET, exchange: 'binance', ticker: order.symbol },
+      (pending, price, maker, qty) => applyFill(book, pending, price, now(), maker, account.leverage, qty),
+      now, { bar, immediate, prepare: () => settleFunding(book, now()), contractSize: book.contractSize });
+  }
+
   async function lastBar(ticker: string): Promise<PaperBar | undefined> {
     if (data === undefined) return undefined;
     try {
@@ -484,13 +495,14 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     at: number,
     maker: boolean,
     fallbackLeverage?: number,
+    qty = order.qty,
   ): OrderFill {
     const size = book.contractSize;
     if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
     const symbol = binanceCoinmSymbol(order.instrument.ticker);
     const current = book.positions[symbol];
     const held = current?.qty ?? 0;
-    const signed = order.side === 'buy' ? order.qty : -order.qty;
+    const signed = order.side === 'buy' ? qty : -qty;
     const maxLeverage = brackets.get(symbol)?.maxLeverage ?? MAX_LEVERAGE;
     const leverage = Math.min(maxLeverage, Math.max(1, order.leverage ?? fallbackLeverage ?? 1));
     const notional = Math.abs(signed) * size;
@@ -498,7 +510,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     if (order.reduceOnly) {
       if (held === 0) throw paperExecutionError('reduce-only-no-position');
       if (Math.sign(held) === Math.sign(signed)) throw paperExecutionError('reduce-only-wrong-side');
-      if (order.qty > Math.abs(held)) throw paperExecutionError('reduce-only-exceeds-position');
+      if (qty > Math.abs(held)) throw paperExecutionError('reduce-only-exceeds-position');
     }
     const sameDirection = held === 0 || Math.sign(held) === Math.sign(signed);
     if (sameDirection) {
@@ -511,7 +523,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const nextQty = held + signed;
       const avgPrice = held === 0
         ? price
-        : (Math.abs(held) * (current?.avgPrice ?? price) + Math.abs(signed) * price) / Math.abs(nextQty);
+        : Math.abs(nextQty) / (Math.abs(held) / (current?.avgPrice ?? price) + Math.abs(signed) / price);
       book.positions[symbol] = {
         qty: nextQty,
         avgPrice,
@@ -557,12 +569,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     // 成交价不是标记价：配了公开数据面时由 markOf 去取 premiumIndex/ticker；
     // 没有公开数据面时才沿用旧口径（最后一根 bar 收盘/成交价）。
     if (options.publicData === undefined) marks.set(symbol, { at, price });
-    order.filledQty = order.qty;
-    order.filledNotional = notional;
-    order.feeNotional = fee;
-    order.filledAt = at;
-    order.fillPrice = price;
-    paperCloseOrder(book, order, 'filled');
+    accumulateFill(book, order, qty, price, notional, fee, at, true);
     return fillOf(book, order);
   }
 
@@ -715,6 +722,8 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         market: INVERSE_MARKET,
       });
 
+      const online = await matchOnline(book, order, account, bar, true);
+      if (online) return online;
       if (bar !== undefined) {
         const match = matchPaperOrder(order, bar, true);
         if (match.kind === 'reject') throw paperExecutionError(match.reason);
@@ -750,9 +759,16 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       if (found === undefined) return { status: 'unknown', filledQty: 0, filledNotional: 0 };
       const { book, order } = found;
       if (order.status !== 'open') return paperOrderStatus(order);
-      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
-      const bar = await lastBar(binanceCoinmSymbol(order.instrument.ticker));
-      if (bar === undefined) return paperOrderStatus(order);
+      const bar = order.queue ? undefined : await lastBar(order.symbol);
+      if (order.status !== 'open') return paperOrderStatus(order);
+      try {
+        const online = await matchOnline(book, order, account, bar, false);
+        if (online || order.queue || !bar) return paperOrderStatus(order);
+      } catch (error) {
+        if ((error as { code?: string })?.code !== 'rejected') throw error;
+        paperCloseOrder(book, order, 'rejected');
+        return paperOrderStatus(order);
+      }
       const match = matchPaperOrder(order, bar, false);
       if (match.kind === 'reject') {
         paperCloseOrder(book, order, 'rejected');
@@ -782,6 +798,10 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     async cancel(account, clientOrderId) {
       const found = bookWithOrder(account, clientOrderId);
       if (found === undefined || found.order.status !== 'open') return false;
+      if (found.order.queue) {
+        await matchOnline(found.book, found.order, account, undefined, false);
+        if (found.order.status !== 'open') return false;
+      }
       paperCloseOrder(found.book, found.order, 'canceled');
       return true;
     },

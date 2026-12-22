@@ -317,3 +317,20 @@ describe('Binance 公开行情通道', () => {
       .rejects.toMatchObject({ code: 'not-covered' });
   });
 });
+
+it('模拟盘在已有订阅上追加逐笔通道，释放时只退订它自己的通道', async () => {
+  const socket = new FakeSocket();
+  const connect = connectBinanceMarketStream(binanceStreams().spot, () => '1');
+  const series = { venue: 'binance', family: 'spot' as const, symbol: 'BTCUSDT', timeframe: '1m' as const };
+  const driver = await connect(init([spec('ticker', 'BTCUSDT', { series })], socket));
+  socket.open();
+  await driver.ready;
+  const trades = spec('trades', 'BTCUSDT', { series });
+  driver.subscribe(trades);
+  driver.unsubscribe!({ ...trades });
+  expect(socket.sent).toMatchObject([
+    { method: 'SUBSCRIBE', params: ['btcusdt@aggTrade'] },
+    { method: 'UNSUBSCRIBE', params: ['btcusdt@aggTrade'] },
+  ]);
+  await driver.close();
+});

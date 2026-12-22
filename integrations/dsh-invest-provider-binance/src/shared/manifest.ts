@@ -415,6 +415,10 @@ function mergedStream(privateFacet?: StreamFacet): StreamFacet {
        */
       connKey: (spec) => {
         const market = marketOfSeries(spec.series);
+        // COIN-M 盘口连接建立时必须加载每张面值，不能并入先启动的纯成交流。
+        if (market === INVERSE_MARKET && (spec.channel === 'orderbook' || spec.channel === 'bidsAsks')) {
+          return `${SOURCE_IDS.main}:${market}#depth`;
+        }
         const tier = market !== LINEAR_MARKET
           ? 'all'
           : spec.channel === 'orderbook' || spec.channel === 'bidsAsks' ? 'public' : 'market';

@@ -2,6 +2,7 @@
 
 import { ashareExchangeOf, cashPaperExecution } from 'dsh-invest-executor-paper';
 import type { VenueManifest } from 'dsh-invest';
+import { futuStream } from '../host/stream.ts';
 import { futuHistoryFacet } from '../host/venue.ts';
 import { futuCatalogFacet } from '../host/catalog.ts';
 import { futuAccepts, futuSymbolOf, type FutuMarket } from '../host/symbol.ts';
@@ -72,6 +73,7 @@ export function futuManifests(): VenueManifest[] {
       clock: { timezone: venue.clock.timezone, sessions: [...venue.clock.sessions], ...(venue.clock.holidays === undefined ? {} : { holidays: [...venue.clock.holidays] }) },
     }],
     facets: {
+      stream: futuStream(venue.suffix, venue.clock.timezone),
       catalog: futuCatalogFacet(venue.suffix),
       execution: cashPaperExecution(venue.id, {
         market: 'stock',

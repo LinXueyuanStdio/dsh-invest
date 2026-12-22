@@ -1,7 +1,7 @@
-/** OpenD 会话：初始化 → 请求历史 K 线 / 静态信息。 */
+/** OpenD 会话：初始化 → 请求行情 / 静态信息。 */
 
 import type { SocketLike } from 'dsh-invest';
-import { CMD_HISTORY_KL, CMD_INIT, CMD_STATIC_INFO, DEFAULT_WS_URL } from '../shared/descriptor.ts';
+import { CMD_HISTORY_KL, CMD_INIT, CMD_KEEP_ALIVE, CMD_ORDER_BOOK, CMD_STATIC_INFO, CMD_SUB, CMD_TICKER, DEFAULT_WS_URL } from '../shared/descriptor.ts';
 import { responseOf, requestFrame } from './frame.ts';
 import { Writer, allBytesOf, bytesField, doubleField, fieldsOf, numberField, textOf, type Field } from './proto.ts';
 import type { FutuSymbol } from './symbol.ts';
@@ -25,6 +25,7 @@ export interface StaticInfoRow {
 }
 
 export interface FutuClient {
+  subscribe(symbol: FutuSymbol, channel: 'orderbook' | 'trades'): Promise<() => Promise<readonly Field[]>>;
   historyKLine(input: {
     readonly symbol: FutuSymbol;
     readonly klType: number;
@@ -59,6 +60,8 @@ export function createFutuClient(options: {
   readonly clientId?: string;
 }): FutuClient {
   let socket: SocketLike | undefined;
+  let heartbeatMs = 0;
+  let nextHeartbeat = Infinity;
   let connecting: Promise<SocketLike> | undefined;
 
   const init = async (): Promise<SocketLike> => {
@@ -75,6 +78,11 @@ export function createFutuClient(options: {
         const message = textOf(bytesField(fields, 2)) ?? '未知错误';
         throw new FutuError(`OpenD 初始化失败：${message}`, isEntitlement(message));
       }
+      const initData = bytesField(fields, 4);
+      const interval = initData && numberField(fieldsOf(initData), 5);
+      // 在服务端给定间隔的一半后，随下一次行情轮询串行发送心跳。
+      heartbeatMs = interval ? interval * 500 : 0;
+      nextHeartbeat = heartbeatMs ? Date.now() + heartbeatMs : Infinity;
       return opened;
     } catch (error) {
       // 握手没成交时这条连接无人持有；不关就泄漏到下一次尝试。
@@ -115,6 +123,23 @@ export function createFutuClient(options: {
   };
 
   return {
+    async subscribe(symbol, channel) {
+      const depth = channel === 'orderbook';
+      const security = new Writer().int(1, symbol.marketCode).string(2, symbol.code).finish();
+      // 不注册推送，保证此连接上一次请求只对应一条响应。
+      await call(CMD_SUB, new Writer().bytes(1, security).int(2, depth ? 2 : 4).int(3, 1).int(4, 0).finish());
+      const request = new Writer().bytes(1, security).int(2, depth ? 10 : 1000).finish();
+      return async () => {
+        if (Date.now() >= nextHeartbeat) {
+          await call(CMD_KEEP_ALIVE, new Writer().int(1, Math.floor(Date.now() / 1000)).finish());
+          nextHeartbeat = Date.now() + heartbeatMs;
+        }
+        const fields = await call(depth ? CMD_ORDER_BOOK : CMD_TICKER, request);
+        const s2c = bytesField(fields, 4);
+        if (!s2c) throw new FutuError('OpenD 行情响应缺少 S2C', false);
+        return fieldsOf(s2c);
+      };
+    },
     async historyKLine(input) {
       const security = new Writer().int(1, input.symbol.marketCode).string(2, input.symbol.code).finish();
       const c2s = new Writer()

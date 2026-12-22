@@ -231,14 +231,17 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
             cursor = first.seq - 1;
           }
           if (fresh === undefined) {
-            // 翻不到也发：宁可多几笔重复，也不要整屏停住。
+            // 界面仍可显示最新一批。先通知订阅方重置，避免模拟盘跨缺口沿用原排位。
+            queue.push({ kind: 'status', state: 'retrying' }, { kind: 'status', state: 'live' });
+            notify();
             fresh = latest.ticks.filter((tick) => lastClock === undefined || tick.clock > lastClock);
             warn(`腾讯逐笔 ${symbol} 在 ${lastClock ?? '?'} 之后接不上，可能缺笔`);
           }
         }
 
         const payloads: StreamTrade[] = [];
-        for (const tick of fresh.length > TRADE_TAIL ? fresh.slice(-TRADE_TAIL) : fresh) {
+        // 首屏在上面截断，稳态增量必须完整发给模拟撮合。
+        for (const tick of fresh) {
           payloads.push({
             id: `${tick.clock}-${tick.seq}`,
             price: tick.price,

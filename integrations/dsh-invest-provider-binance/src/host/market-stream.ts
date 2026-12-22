@@ -149,7 +149,7 @@ function tradePayload(data: Record<string, unknown>, now: number): unknown {
     ...(numberOf(data['a']) === undefined ? {} : { id: String(data['a']) }),
     price,
     amount,
-    side: data['m'] === true ? 'sell' : 'buy',
+    ...(typeof data['m'] === 'boolean' ? { side: data['m'] ? 'sell' : 'buy' } : {}),
     timestamp: numberOf(data['T']) ?? now,
   };
 }
@@ -402,6 +402,7 @@ export function connectBinanceMarketStream(
         if (ended) return;
         const channel = channelOf(stream, spec, velaOf);
         if (channel === undefined) return;
+        byKey.set(spec.key, channel);
         const existing = byChannel.get(channel);
         if (existing === undefined) {
           byChannel.set(channel, { channel, specs: new Set([spec]) });
@@ -409,7 +410,6 @@ export function connectBinanceMarketStream(
           return;
         }
         existing.specs.add(spec);
-        byKey.set(spec.key, channel);
       },
       unsubscribe(spec) {
         if (ended) return;
@@ -418,7 +418,7 @@ export function connectBinanceMarketStream(
         byKey.delete(spec.key);
         const entry = byChannel.get(channel);
         if (entry === undefined) return;
-        entry.specs.delete(spec);
+        for (const current of entry.specs) if (current.key === spec.key) entry.specs.delete(current);
         if (entry.specs.size === 0) {
           byChannel.delete(channel);
           socket.send(JSON.stringify({ method: 'UNSUBSCRIBE', params: [channel], id: controlId++ }));

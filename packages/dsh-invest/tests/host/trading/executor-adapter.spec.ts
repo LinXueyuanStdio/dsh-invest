@@ -608,3 +608,47 @@ test('prime 接入时先公布一次账户快照', async () => {
     balances: { currency: 'USDT', cash: 10_000, equity: 10_000 },
   });
 });
+
+test('按面值记账的挂单以执行价写成交，恢复与周期同步只记新增费用', async () => {
+  for (const action of ['recover', 'syncOrders'] as const) {
+    const { append, events } = collector();
+    const executor = adapt(legacy({
+      orderStatus: async () => ({
+        status: 'filled', filledQty: 2, filledNotional: 200, feeNotional: 0.003, incrementalPrice: 45_000,
+      }),
+    }), { append });
+    await executor[action]?.({ orders: [{
+      clientOrderId: 'inverse', instrument: { venue: 'binance', ticker: 'BTCUSD_PERP' },
+      qty: 2, price: 45_000, filledQty: 1, filledNotional: 45_000, feeNotional: 0.001,
+    }] });
+    const fills = events.filter((event) => event.type === 'fill/fill');
+    expect(fills).toHaveLength(1);
+    expect(fills[0]!.data).toMatchObject({ qty: 1, price: 45_000, fee: 0.002 });
+  }
+});
+
+test('排队委托撤单先补同一标的的增量成交，再记撤单终态', async () => {
+  const { append, events } = collector();
+  const instrument = { venue: 'binance', ticker: 'BTCUSDT' };
+  const row = { instrument, side: 'buy', queued: true, qty: 3, price: 10, filledQty: 1, filledNotional: 9, feeNotional: 0.1 };
+  let canceled = false;
+  const executor = adapt(legacy({
+    async openOrders() {
+      return [{ ...row, clientOrderId: 'first' }, { ...row, clientOrderId: 'second' },
+        { ...row, clientOrderId: 'other', instrument: { ...instrument, ticker: 'ETHUSDT' } }];
+    },
+    async cancel() { canceled = true; return true; },
+    async orderStatus(_, order) {
+      expect(canceled).toBe(true);
+      return order.clientOrderId === 'first'
+        ? { status: 'filled', filledQty: 3, filledNotional: 29, feeNotional: 0.5 }
+        : { status: 'canceled', filledQty: 2, filledNotional: 19, feeNotional: 0.2 };
+    },
+  }), { append });
+  await executor.submit(call('order.cancel', { clientOrderId: 'second' }));
+  await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'accepted' });
+  expect(typesOf(events)).toEqual(['venue/call', 'fill/fill', 'order/filled', 'fill/fill', 'order/canceled', 'venue/result']);
+  expect(events[1]?.data).toMatchObject({ clientOrderId: 'first', qty: 2, price: 10, fee: 0.4 });
+  expect(events[3]?.data).toMatchObject({ clientOrderId: 'second', qty: 1, price: 10, fee: 0.1 });
+  expect(events[4]?.data).toMatchObject({ clientOrderId: 'second', filledQty: 2 });
+});

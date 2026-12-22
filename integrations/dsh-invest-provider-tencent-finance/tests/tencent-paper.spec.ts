@@ -223,21 +223,21 @@ describe('Tencent paper 执行器', () => {
     expect(ex.id).toBe('paper:tencent:etf');
   });
 
-  it('限价单要等 bar 振幅穿过，成交价取限价；没穿过就挂单', async () => {
+  it('限价买入按当前价成交，历史低点不触发新单', async () => {
     const ex = paperOf('tencent', 'stock', scope({
       'stock:sh600519': { at: T0, open: 10, high: 10.2, low: 9.8, close: 10 },
     }));
-    const fill = await ex.place(limitIntent(9.9), account());
+    const fill = await ex.place(limitIntent(10.1), account());
     expect('fillId' in fill).toBe(true);
-    expect(fill.price).toBe(9.9);
-    expect(fill.notional).toBeCloseTo(990, 8);
-    const resting = await ex.place(limitIntent(9.7, { clientOrderId: 'c2' }), account());
-    expect(resting).toMatchObject({ resting: true, clientOrderId: 'c2', price: 9.7 });
+    expect(fill.price).toBe(10);
+    expect(fill.notional).toBeCloseTo(1000, 8);
+    const resting = await ex.place(limitIntent(9.9, { clientOrderId: 'c2' }), account());
+    expect(resting).toMatchObject({ resting: true, clientOrderId: 'c2', price: 9.9 });
     expect(await ex.openOrders(account())).toHaveLength(1);
     expect(await ex.cancel(account(), 'c2')).toBe(true);
   });
 
-  it('限价卖出在 high 穿过时按限价成交', async () => {
+  it('限价卖出不回看当前 bar 的历史高点', async () => {
     const buy = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
     await buy.place(intent(), account());
     const day2 = {
@@ -247,7 +247,7 @@ describe('Tencent paper 执行器', () => {
     const sellEx = paperOf('tencent', 'stock', day2);
     sellEx.restoreState('r1', buy.readState('r1'));
     const sell = await sellEx.place(limitIntent(10.1, { clientOrderId: 'c2', side: 'sell' }), account());
-    expect(sell.price).toBe(10.1);
+    expect(sell).toMatchObject({ resting: true, price: 10.1 });
   });
 
   it('主板 10% 涨跌停', async () => {

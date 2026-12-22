@@ -29,10 +29,12 @@ import type {
   OrderStatusView,
   PaperBar,
   PaperInstrument,
+  PaperOrderFlow,
   RestingOrder,
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
+import { advanceQueue, joinQueue, parseQueue, sweepDepth, type QueuePosition } from './order-flow.ts';
 
 /** 费用口径：佣金、过户费、印花税；币种由执行器自己的 `settleCurrency` 决定。 */
 export interface CashPaperFeeSchedule {
@@ -117,6 +119,7 @@ export interface CashPaperOptions {
   readonly instrumentOf: (intent: OrderIntent) => CashPaperInstrumentRef | undefined;
   /** 读一根已安装 bar；没有数据时 undefined。 */
   readonly barOf: (ref: CashPaperInstrumentRef) => Promise<PaperBar | undefined>;
+  readonly flowOf?: (ref: CashPaperInstrumentRef) => Promise<PaperOrderFlow | undefined | null>;
   /** 读标的精度/最小下单量；缺省表示不做取整。 */
   readonly metaOf?: (ref: CashPaperInstrumentRef) => Promise<PaperInstrument | undefined>;
   /**
@@ -189,9 +192,11 @@ interface OrderState {
   feeNotional: number;
   status: 'open' | 'filled' | 'canceled' | 'rejected' | 'expired';
   /** 买单冻结的现金（含预估费用）。 */
-  readonly reserveCash: number;
+  reserveCash: number;
+  queue?: QueuePosition;
+  readonly postOnly?: boolean;
   /** 卖单冻结的持仓。 */
-  readonly reserveQty: number;
+  reserveQty: number;
   /** 下单时解析出的涨跌停幅度；ST 这类按标的走的档位不能到 refresh 时再猜。 */
   readonly limitBps?: number;
   /** 下单时解析出的 T+1；T+0 品种不能到成交时再按规则猜。 */
@@ -534,12 +539,13 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       readonly t1?: boolean;
     },
     at: number,
+    incrementalFee?: number,
   ): OrderFill {
     const day = shanghaiDay(at);
     settle(book, at);
     const position = book.positions[input.instrumentKey];
     const notional = input.qty * input.price;
-    const fee = feeOf(notional, input.side);
+    const fee = incrementalFee ?? feeOf(notional, input.side);
 
     if (input.side === 'buy') {
       if (notional + fee > book.cash + 1e-9) throw errorWith('rejected', 'insufficient-funds');
@@ -611,8 +617,39 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     return cached?.price ?? fallback;
   }
 
-  /** 用更新的 bar 推进挂单；同一根 bar 只撮合一次。返回本轮成交。 */
-  async function refresh(book: Book, at: number): Promise<void> {
+  /** 分笔成交按整单累计金额算费用差额，最低佣金只收一次。 */
+  function fillResting(book: Book, order: OrderState, qty: number, price: number, at: number) {
+    release(book, order);
+    const total = order.filledNotional + qty * price;
+    const fee = feeOf(total, order.side);
+    try {
+      applyFill(book, { ...order, qty, price }, at, fee - order.feeNotional);
+      order.filledQty += qty;
+      order.filledNotional = total;
+      order.feeNotional = fee;
+      const remaining = order.qty - order.filledQty;
+      if (remaining > 1e-9) {
+        const cost = remaining * order.price;
+        order.reserveCash = order.side === 'buy' ? cost + feeOf(total + cost, 'buy') - fee : 0;
+        order.reserveQty = order.side === 'sell' ? remaining : 0;
+        reserve(book, order);
+        return;
+      }
+      order.status = 'filled';
+    } catch {
+      order.status = 'rejected';
+    }
+    delete book.orders[order.clientOrderId];
+    book.history.push(order);
+  }
+
+  function advance(book: Book, key: string, flow: PaperOrderFlow, at: number) {
+    const orders = Object.values(book.orders).filter((o) => o.instrumentKey === key);
+    for (const [order, qty] of advanceQueue(flow, orders)) fillResting(book, order, qty, order.price, at);
+  }
+
+  /** 优先按逐笔推进。只有未提供双通道的标的才用后续 bar。 */
+  async function refresh(book: Book, at: number, onlyKey?: string): Promise<void> {
     /*
      * 闭市时不能用最后一根 bar 撮合：这根 bar 是上一交易时段的，拿它成交等于
      * 用历史价成交。限价单继续挂着，等下一交易时段的新 bar。
@@ -625,9 +662,27 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       if (session !== undefined && !session.open) return;
     }
     const bars = new Map<string, PaperBar | undefined>();
+    const processed = new Set<string>();
     for (const order of Object.values(book.orders)) {
       if (order.status !== 'open') continue;
       const ref = refOf(order.instrumentKey);
+      if (onlyKey !== undefined && order.instrumentKey !== onlyKey) continue;
+      if (processed.has(order.instrumentKey)) continue;
+      if (ref && options.flowOf && !bars.has(order.instrumentKey)) {
+        const flow = await options.flowOf(ref).catch(() => null);
+        if (flow !== undefined) {
+          processed.add(ref.key);
+          if (flow) {
+            for (const pending of Object.values(book.orders)) {
+              if (pending.instrumentKey === ref.key && !pending.queue) joinQueue(flow, pending, Object.values(book.orders));
+            }
+            advance(book, ref.key, flow, at);
+          }
+          continue;
+        }
+      }
+      // 已按盘口入队的挂单，即使数据源暂时卸载也绝不切回 K 线。
+      if (order.queue) continue;
       let bar = bars.get(order.instrumentKey);
       if (!bars.has(order.instrumentKey)) {
         bar = ref === undefined ? undefined : await options.barOf(ref).catch(() => undefined);
@@ -643,31 +698,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       if (lockedOf(bar, order.side, orderLimitBps) !== undefined) continue;
       const crossed = order.side === 'buy' ? bar.low <= order.price : bar.high >= order.price;
       if (!crossed) continue;
-      // 转终态只解冻一次。再次校验时，其他挂单占用的资金与持仓仍需保留。
-      release(book, order);
-      try {
-        const fillPrice = matchPrice(order.side, order.price, bar);
-        validateReservation(book, order.side, order.qty, fillPrice, book.positions[order.instrumentKey]);
-        applyFill(book, {
-          clientOrderId: order.clientOrderId,
-          accountId: order.accountId,
-          instrumentKey: order.instrumentKey,
-          instrument: order.instrument,
-          side: order.side,
-          qty: order.qty,
-          price: fillPrice,
-          ...(order.t1 === undefined ? {} : { t1: order.t1 }),
-        }, at);
-        order.filledQty = order.qty;
-        order.filledNotional = order.qty * fillPrice;
-        order.feeNotional = feeOf(order.filledNotional, order.side);
-        order.status = 'filled';
-      } catch {
-        // 挂单成交时账本已经不允许（例如持仓被别处卖掉）：按拒单收口，不让快照失败。
-        order.status = 'rejected';
-      }
-      delete book.orders[order.clientOrderId];
-      book.history.push(order);
+      fillResting(book, order, order.qty - order.filledQty, matchPrice(order.side, order.price, bar), at);
     }
   }
 
@@ -692,6 +723,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       qty,
       price,
       createdAt: at,
+      ...(intent.postOnly ? { postOnly: true } : {}),
       barAt,
       filledQty: 0,
       filledNotional: 0,
@@ -712,6 +744,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       instrument: order.instrument,
       side: order.side,
       type: 'limit',
+      ...(order.postOnly ? { postOnly: true } : {}),
       qty: order.qty,
       price: order.price,
       timeInForce: 'GTC',
@@ -740,12 +773,16 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       instrument: order.instrument,
       side: order.side,
       type: 'limit',
+      ...(order.postOnly ? { postOnly: true } : {}),
       qty: order.qty,
       origQty: order.qty,
       price: order.price,
       filledQty: order.filledQty,
       executedQty: order.filledQty,
-      status: 'open',
+      ...(order.queue ? { queued: true } : {}),
+      filledNotional: order.filledNotional,
+      feeNotional: order.feeNotional,
+      status: order.filledQty > 0 ? 'partial' : 'open',
       createdAt: order.createdAt,
     };
   }
@@ -833,12 +870,18 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],
+    orderEntryTypes: ['limit', 'market'],
+    timeInForces: ['GTC', 'IOC', 'FOK'],
+    postOnly: true,
     selectable: true,
 
     async place(intent, account): Promise<OrderFill | RestingOrder> {
       if (intent.stopPrice !== undefined || intent.trailingStop !== undefined) {
         throw errorWith('rejected', 'unsupported-order-type');
       }
+      if (intent.reduceOnly && intent.side === 'buy') throw errorWith('rejected', 'reduce-only-wrong-side');
+      const tif = intent.timeInForce ?? 'GTC';
+      if (intent.postOnly && (intent.type !== 'limit' || tif !== 'GTC')) throw errorWith('rejected', 'invalid-post-only');
       const sessionId = sessionIdOf(intent);
       const book = bookOf(account, sessionId);
       const at = now();
@@ -863,10 +906,12 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       if ('error' in sized) throw errorWith('rejected', sized.error);
 
       const bar = await options.barOf(ref).catch(() => undefined);
-      if (Object.hasOwn(book.orders, intent.clientOrderId)) throw errorWith('rejected', 'duplicate-client-order-id');
+      const flow = open && options.flowOf ? await options.flowOf(ref).catch(() => null) : undefined;
+      if (flow) advance(book, ref.key, flow, now());
+      if (Object.hasOwn(book.orders, intent.clientOrderId) || book.history.some((o) => o.clientOrderId === intent.clientOrderId)) throw errorWith('rejected', 'duplicate-client-order-id');
       const stale = staleBar(bar, session);
       const t1 = rules.t1Of?.(ref, instrument?.name) ?? rules.t1;
-      if (intent.type === 'market' && stale) throw errorWith('rejected', 'no-recent-trade');
+      if (intent.type === 'market' && stale && !flow) throw errorWith('rejected', 'no-recent-trade');
       const reference = finite(intent.referencePrice) && intent.referencePrice > 0 ? intent.referencePrice : 0;
       const limitBps = priceLimitBpsOf(ref, instrument?.name, instrument?.listedAt);
       const prevClose = bar?.prevClose !== undefined && bar.prevClose > 0 ? bar.prevClose : undefined;
@@ -883,42 +928,56 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         checkPriceLimit(price, bandReference, limitBps);
         checkPriceCage(ref, instrument, intent.side, price, bar, open);
         validateReservation(book, intent.side, sized.qty, price, book.positions[ref.key]);
-        const crossed = open
-          && !stale
-          && bar !== undefined
+        const take = flow ? sweepDepth(book, flow, intent.side, sized.qty, price) : undefined;
+        const crossed = flow === undefined && open && !stale && bar !== undefined
           && lockedOf(bar, intent.side, limitBps) === undefined
-          && (intent.side === 'buy' ? bar.low <= price : bar.high >= price);
-        if (!crossed) {
-          const order = restingOrderOf(intent, ref, sized.qty, price, bar?.at ?? 0, at, limitBps, t1);
+          && (intent.side === 'buy' ? bar.close <= price : bar.close >= price);
+        const qty = take?.qty ?? (crossed ? sized.qty : 0);
+        if (intent.postOnly && qty > 0) throw errorWith('rejected', 'paper-post-only-would-take');
+        if (tif === 'FOK' && qty < sized.qty) throw errorWith('rejected', 'paper-fok-not-filled');
+        if (tif === 'IOC' && qty === 0) throw errorWith('rejected', 'paper-ioc-not-filled');
+        if (qty < sized.qty && tif === 'GTC') {
+          const order = restingOrderOf(intent, ref, sized.qty, price, bar?.at ?? 0, now(), limitBps, t1);
+          if (flow !== undefined) joinQueue(flow, order, Object.values(book.orders));
           book.orders[order.clientOrderId] = order;
           reserve(book, order);
+          if (take && qty > 0) {
+            fillResting(book, order, qty, take.price, now());
+            take.commit();
+          }
           return restingView(order);
         }
-        const fillPrice = matchPrice(intent.side, price, bar);
-        return applyFill(book, {
+        const fillPrice = take?.price ?? bar!.close;
+        const fill = applyFill(book, {
           clientOrderId: intent.clientOrderId,
           accountId: intent.accountId,
           instrumentKey: ref.key,
           instrument: intent.instrument,
           side: intent.side,
-          qty: sized.qty,
+          qty,
           price: fillPrice,
           t1,
-        }, at);
+        }, now());
+        take?.commit();
+        return fill;
       }
 
+      if (flow === null) throw errorWith('rejected', 'paper-orderbook-unavailable');
+      const take = flow ? sweepDepth(book, flow, intent.side, sized.qty) : undefined;
+      if (take && take.qty < sized.qty) throw errorWith('rejected', 'paper-insufficient-depth');
       const fallback = (rules.missingBar ?? 'reject') === 'reference' ? reference : 0;
-      const price = bar !== undefined && finite(bar.close) && bar.close > 0 ? bar.close : fallback;
+      const price = take?.price ?? (bar !== undefined && finite(bar.close) && bar.close > 0 ? bar.close : fallback);
+      if (price > (rules.maxPrice ?? Infinity)) throw errorWith('rejected', 'price-invalid');
       if (!(price > 0)) throw errorWith('not-covered', 'history-not-installed');
       if (instrument?.minNotional !== undefined && sized.qty * price < instrument.minNotional) {
         throw errorWith('rejected', 'order-too-small');
       }
       checkPriceLimit(price, bandReference, limitBps);
-      const locked = lockedOf(bar, intent.side, limitBps);
+      const locked = take ? undefined : lockedOf(bar, intent.side, limitBps);
       if (locked === 'up') throw errorWith('rejected', 'limit-up-locked');
       if (locked === 'down') throw errorWith('rejected', 'limit-down-locked');
       validateReservation(book, intent.side, sized.qty, price, book.positions[ref.key]);
-      return applyFill(book, {
+      const fill = applyFill(book, {
         clientOrderId: intent.clientOrderId,
         accountId: intent.accountId,
         instrumentKey: ref.key,
@@ -927,7 +986,9 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         qty: sized.qty,
         price,
         t1,
-      }, at);
+      }, now());
+      take?.commit();
+      return fill;
     },
 
     async orderStatus(account, order): Promise<OrderStatusView> {
@@ -937,7 +998,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       }
       const at = now();
       settle(found.book, at);
-      await refresh(found.book, at);
+      if (found.order.status === 'open') await refresh(found.book, at, found.order.instrumentKey);
       return statusOf(found.order);
     },
 
@@ -955,6 +1016,12 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     async cancel(account, clientOrderId): Promise<boolean> {
       const found = findOrder(account, clientOrderId);
       if (found === undefined || found.order.status !== 'open') return false;
+      if (found.order.queue) {
+        const at = now();
+        settle(found.book, at);
+        await refresh(found.book, at, found.order.instrumentKey);
+        if (found.order.status !== 'open') return false;
+      }
       release(found.book, found.order);
       found.order.status = 'canceled';
       delete found.book.orders[clientOrderId];
@@ -1002,8 +1069,8 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         cash: book.cash,
         reservedCash: book.reservedCash,
         positions,
-        orders: Object.values(book.orders),
-        history: book.history,
+        orders: Object.values(book.orders).map((o) => ({ ...o, queue: parseQueue(o.queue) })),
+        history: [...book.history],
         equity: book.cash + positionsValue,
         realizedPnl: book.realizedPnl,
         fees: book.fees,
@@ -1086,6 +1153,8 @@ function parseState(raw: unknown): Book | undefined {
       qty: order['qty'],
       price: order['price'],
       createdAt: order['createdAt'],
+      queue: parseQueue(order['queue']),
+      ...(order['postOnly'] === true ? { postOnly: true } : {}),
       barAt: finite(order['barAt']) ? order['barAt'] : 0,
       filledQty: finite(order['filledQty']) ? order['filledQty'] : 0,
       filledNotional: finite(order['filledNotional']) ? order['filledNotional'] : 0,

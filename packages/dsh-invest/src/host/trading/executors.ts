@@ -8,6 +8,8 @@
  * @module dsh-invest/host/trading/executors
  */
 
+import type { DepthSnapshot } from '../../shared/detail.ts';
+import type { StreamTrade } from '../../shared/invest/stream.ts';
 import type { LocalizedText } from '../../shared/locale.ts';
 import type { AccountState, CredentialField, ExecutionMode, OrderEntryType, OrderIntent, OrderSide, OrderInstrumentRef, OrderStatusView, OrderType, HoldingView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { LiveSocket } from '../feed/live.ts';
@@ -210,7 +212,7 @@ export interface TradingExecutor {
   restoreState?(executorSessionId: string, state: unknown): void;
   /** 可选：真实账户的未成交订单。 */
   openOrders?(account: TradingAccount): Promise<readonly unknown[]>;
-  /** 可选：撤单；paper 立即成交，没有可撤订单。 */
+  /** 撤单。已排队的模拟委托先结算撤单前收到的成交，只撤剩余量。 */
   cancel?(account: TradingAccount, clientOrderId: string): Promise<boolean>;
   /** 可选：启动/恢复前与交易所对账；paper 无外部状态，默认一致。 */
   reconcile?(account: TradingAccount): Promise<{ ok: boolean; message?: string }>;
@@ -388,6 +390,8 @@ export interface PaperMarketSession {
  * 资金费」。
  */
 export interface PaperMarketData {
+  /** 未支持双通道返回 undefined，已支持但尚无可靠盘口返回 null。回放不连接实时流。 */
+  orderFlow?(query: PaperMarketRef): Promise<PaperOrderFlow | null | undefined>;
   /** 线上最后一根 trade bar；读不到新鲜数据时 undefined（不回退本地历史）。 */
   bar(query: PaperBarQuery): Promise<PaperBar | undefined>;
   /** 标的的 tick/step/minNotional；没有 instrument.json 时 undefined（不做取整）。 */
@@ -401,6 +405,14 @@ export interface PaperMarketData {
    * bar 撮合，市价单要明确拒绝，限价单挂到下一交易时段。
    */
   session?(query: PaperMarketRef, at: number): Promise<PaperMarketSession | undefined>;
+}
+
+/** 同一条订阅内的单调序号。断流或重订阅换 epoch，旧队列必须重新定位。 */
+export interface PaperOrderFlow {
+  readonly epoch: string;
+  readonly depth: DepthSnapshot;
+  readonly seq: number;
+  readonly trades: readonly (StreamTrade & { readonly seq: number })[];
 }
 
 /** 一个标的的实际费率（基点）。 */

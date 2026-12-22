@@ -22,6 +22,10 @@ export const KL_TYPE = {
 /** OpenD 的 WebSocket 默认端口。 */
 export const DEFAULT_WS_URL = 'ws://127.0.0.1:33333';
 export const CMD_INIT = 1001;
+export const CMD_KEEP_ALIVE = 1004;
+export const CMD_SUB = 3001;
+export const CMD_TICKER = 3010;
+export const CMD_ORDER_BOOK = 3012;
 export const CMD_HISTORY_KL = 3103;
 export const CMD_STATIC_INFO = 3202;
 /** 请求头 20 字节、响应头 44 字节（见 docs/protocol.md）。 */

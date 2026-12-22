@@ -1,11 +1,10 @@
 /**
- * `kalshi` venue 的 manifest：一个身份 + 五个切面。
+ * `kalshi` venue 的 manifest：一个身份 + 六个切面。
  *
  * 身份（`kalshi` / 预测市场）只在这里出现一次；核心把 catalog / history / quote /
  * detail 投影成旧的 `Venue`、报价面与详情面，图表、自选与设置页一行不改。
  *
  * 执行面只做本地模拟盘，不连接交易账户。其余未声明的切面：
- *  · `stream` —— 上游有公开 WS，但没有验证过通道语义与退订；
  *  · `lake` —— 概率 K 线的回填价值低（合约几天就结算），先不接；
  *  · `snapshot` —— 全市场快照要翻很多页，自选的价走批量 `quote` 已经够了。
  *
@@ -17,6 +16,7 @@ import type { VenueManifest } from 'dsh-invest';
 import { createKalshiCatalog } from '../host/catalog.ts';
 import { createKalshiDetail } from '../host/detail.ts';
 import { createKalshiHistory } from '../host/history.ts';
+import { kalshiStream } from '../host/stream.ts';
 import { createKalshiQuote } from '../host/quote.ts';
 import { acceptsKalshiTicker, parseTicker } from '../host/ticker.ts';
 import {
@@ -74,6 +74,7 @@ export function kalshiManifests(options: KalshiManifestOptions = {}): readonly V
       symbols: { matches: acceptsKalshiTicker },
     }],
     facets: {
+      stream: kalshiStream(base, now),
       catalog: createKalshiCatalog({
         ...(base === undefined ? {} : { base }),
         ...(pages === undefined ? {} : { pages }),

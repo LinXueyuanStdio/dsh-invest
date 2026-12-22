@@ -266,10 +266,11 @@ describe('cash paper 交易时段', () => {
 describe('cash paper 撮合保真度', () => {
   const start = T0;
 
-  it('限价买单穿价时按更优的开盘价成交，不按委托价', async () => {
+  it('新单只看当前价，不能回到下单前的开盘价或低点成交', async () => {
     const ex = paper({ sh600519: { at: T0, open: 9, high: 9.2, low: 8.8, close: 9.1 } });
     const fill = await ex.place(limit(9.5), account());
-    expect('fillId' in fill && fill.price).toBe(9);
+    expect('fillId' in fill && fill.price).toBe(9.1);
+    expect(await ex.place(limit(9, { clientOrderId: 'other' }), account())).toMatchObject({ resting: true });
   });
 
   it('停牌股的最后成交在上一交易日：市价单拒绝，限价单挂着', async () => {

@@ -33,6 +33,10 @@
 | cmd | 协议 | 用途 |
 |---|---|---|
 | 1001 | `InitConnect` | 建连后必须先发；回 `connID`、`keepAliveInterval` |
+| 1004 | [KeepAlive](https://openapi.futunn.com/futu-api-doc/en/ftapi/protocol.html) | 心跳，C2S.time 为 Unix 秒 |
+| 3001 | [Qot_Sub](https://openapi.futunn.com/futu-api-doc/en/quote/sub.html) | 订阅盘口和逐笔，不注册推送 |
+| 3010 | [Qot_GetTicker](https://openapi.futunn.com/futu-api-doc/quote/get-ticker.html) | 逐笔成交，序号为 int64 |
+| 3012 | [Qot_GetOrderBook](https://openapi.futunn.com/futu-api-doc/quote/get-order-book.html) | 卖盘字段 2，买盘字段 3 |
 | 3103 | `Qot_RequestHistoryKL` | 拉历史 K 线 |
 | 3202 | `Qot_GetStaticInfo` | 按市场拉全市场静态信息（目录） |
 

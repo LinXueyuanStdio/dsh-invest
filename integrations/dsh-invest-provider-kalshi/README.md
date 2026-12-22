@@ -5,11 +5,11 @@
 装上它，宿主多出一个行情源：
 
 ```text
-venue:  kalshi   （catalog + history + quote + detail + execution；图表里写 kalshi:KXBTCD-26NOV2817-T58999.99）
+venue:  kalshi   （catalog + history + quote + detail + stream + execution；图表里写 kalshi:KXBTCD-26NOV2817-T58999.99）
 ```
 
-四个行情切面：**目录**（活跃、非组合市场）、**概率 K 线**（1h 原生 / 1d 本地聚合）、
-**批量报价**（买一 / 卖一 / 最近成交）、**简况**（结算规则、结算时间、行权价）。
+五个行情切面包括**目录**（活跃、非组合市场）、**概率 K 线**（1h 原生 / 1d 本地聚合）、
+**批量报价**（买一 / 卖一 / 最近成交）、**简况**（结算规则、结算时间、行权价）和**盘口与逐笔成交**。
 
 卸掉它，图表里就没有 `Kalshi` 这个源，自选里它的行没有价；其它界面不受影响。
 
@@ -20,7 +20,8 @@ venue:  kalshi   （catalog + history + quote + detail + execution；图表里�
    本包**只带一个 UA**，不读凭据、不碰 `KALSHI-ACCESS-*`。
 2. **仅支持本地模拟盘。** 实盘交易要 `RSA-PSS(SHA256)` 签 `ts + METHOD + path` 并带
    `KALSHI-ACCESS-KEY-ID` / `-TIMESTAMP` / `-SIGNATURE` 三个头（ROADMAP §5.1 记了形状）。
-   `paper:kalshi:prediction` 按美元模拟买卖合约，只盯市，不自动兑付。
+   `paper:kalshi:prediction` 按美元模拟买卖 YES 合约，只盯市，不自动兑付。
+   线上每 3 秒轮询盘口与最近 1000 笔场内成交，按同价前方数量估计排位。超出窗口的成交可能遗漏。
 3. **价格就是概率。** `yes_bid_dollars` / `yes_ask_dollars` / `last_price_dollars` 都是
    **美元字符串**（`"0.9100"`），0–1 之间的这个数既是价格也是概率。不要把它当币价做
    缩放：`1.0` 表示市场认为「一定发生」，`0` 表示「一定不发生」。
@@ -32,6 +33,8 @@ venue:  kalshi   （catalog + history + quote + detail + execution；图表里�
 | 目录 | `GET /markets?status=open&mve_filter=exclude&limit=100&cursor=…` |
 | 历史 | `GET /series/{series}/markets/{ticker}/candlesticks?start_ts&end_ts&period_interval=60` |
 | 报价 | `GET /markets/{ticker}`（每只一次） |
+| 盘口 | [GET /markets/{ticker}/orderbook](https://docs.kalshi.com/api-reference/market/get-market-orderbook) |
+| 逐笔成交 | [GET /markets/trades](https://docs.kalshi.com/api-reference/market/get-trades)，排除大宗交易 |
 | 简况 | 同一个 `GET /markets/{ticker}` |
 
 `series` 从 market 详情的 `event_ticker` 推：`KXBTCD-26NOV2817` → `KXBTCD`（第一个 `-`
@@ -123,7 +126,7 @@ KXESOCCERGAME-26NOV280219TRINGIGI-TRIN
 
 ## 它不接什么
 
-- **不发实盘订单**（见上）；也不声明 `stream`（上游有公开 WS，但通道语义与退订没验证过）、
+- **不发实盘订单**。未接入的切面有
   `lake`（合约几天就结算，回填价值低）、`snapshot`（全市场快照要翻很多页，自选走
   `quote` 已经够）。
 - **不碰 `KXMVECROSSCATEGORY-*`**：组合市场没有可交易的单一问题，已在目录剔掉；

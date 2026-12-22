@@ -14,11 +14,13 @@
  */
 
 import { instrumentKeyOf } from 'dsh-invest/identity';
+import { createFlowOrders } from 'dsh-invest-executor-paper';
 import type {
   ExecutorScope,
   HoldingView,
   OrderFill,
   OrderIntent,
+  RestingOrder,
   PaperBar,
   PaperMarketData,
   TradingAccount,
@@ -119,7 +121,7 @@ function parseState(raw: unknown): ExecutorSessionBook | undefined {
 
 /** Polymarket 模拟盘执行器。 */
 export interface PolymarketPaperExecutor extends TradingExecutor {
-  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
+  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill | RestingOrder>;
   snapshot(account: TradingAccount): Promise<PolymarketSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<PolymarketSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<PolymarketSnapshot>;
@@ -210,14 +212,25 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
     };
   }
 
+  const orders = createFlowOrders({
+    books, now,
+    read: async (ticker) => data?.orderFlow?.({
+      venue: options.venue, marketType: options.market, ticker, exchange: 'polymarket',
+    }),
+    maxPrice: MAX_PRICE,
+    fill: (book, intent, price) => applyFill(book, intent, price, now()),
+    available: (book, intent) => intent.side === 'buy' ? book.cash : book.positions[instrumentKeyOf(intent.instrument)]?.qty ?? 0,
+    cost: (intent, price, qty) => intent.side === 'buy' ? price * qty : qty,
+  });
+
   async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<PolymarketSnapshot> {
     const book = bookOf(account, executorSessionId);
-    let unrealized = 0;
+    let positionValue = 0;
     const positions: HoldingView[] = [];
     for (const [key, position] of Object.entries(book.positions)) {
       const mark = await priceOf(position.instrument.ticker, book.marks[key] ?? position.avgPrice);
       book.marks[key] = mark;
-      unrealized += (mark - position.avgPrice) * position.qty;
+      positionValue += mark * position.qty;
       positions.push({
         instrument: position.instrument,
         qty: position.qty,
@@ -227,7 +240,7 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
         leverage: 1,
       });
     }
-    return { cash: book.cash, positions, equity: book.cash + unrealized, realizedPnl: book.realizedPnl, fees: book.fees };
+    return { cash: book.cash, positions, equity: book.cash + positionValue, realizedPnl: book.realizedPnl, fees: book.fees };
   }
 
   return {
@@ -248,6 +261,7 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],
+    orderEntryTypes: ['limit', 'market'],
     selectable: true,
 
     async place(intent, account) {
@@ -255,21 +269,26 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
       const at = now();
       const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
       const barPrice = await barPriceOf(intent.instrument.ticker);
-      if (barPrice === undefined && intent.type === 'limit' && intent.reduceOnly !== true) {
-        // 没有线上价时不能拿限价单自己的价格当成交价（市价单/平仓单仍可兜底）。
-        throw Object.assign(new Error('paper-price-unavailable'), { code: 'rejected' });
-      }
       const price = barPrice ?? reference;
       if (!Number.isFinite(price) || price <= 0 || price > MAX_PRICE) {
         throw Object.assign(new Error('price-required'), { code: 'rejected' });
       }
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
+      const result = await orders.place(book, intent, account);
+      if (result) return result;
+      if (barPrice === undefined && intent.type === 'limit') {
+        // 没有线上价时不能拿限价单自己的价格当成交价（市价单/平仓单仍可兜底）。
+        throw Object.assign(new Error('paper-price-unavailable'), { code: 'rejected' });
+      }
+      if (intent.type === 'limit' && (intent.side === 'buy' ? price > intent.limitPrice : price < intent.limitPrice)) {
+        throw Object.assign(new Error('paper-limit-not-marketable'), { code: 'rejected' });
+      }
       return applyFill(book, intent, price, at);
     },
 
-    async cancel() {
-      return false;
-    },
+    cancel: orders.cancel,
+    orderStatus: orders.orderStatus,
+    openOrders: orders.openOrders,
 
     probe: async () => ({ state: 'connected' }),
     reconcile: async () => ({ ok: true }),
@@ -286,16 +305,17 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
     readState(executorSessionId) {
       const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
-      let unrealized = 0;
+      let positionValue = 0;
       const positions = Object.entries(book.positions).map(([key, position]) => {
         const markPrice = book.marks[key] ?? position.avgPrice;
-        unrealized += (markPrice - position.avgPrice) * position.qty;
+        positionValue += markPrice * position.qty;
         return { ...position, markPrice, notional: Math.abs(position.qty) * markPrice };
       });
       return {
         cash: book.cash,
+        orders: orders.state(book),
         positions,
-        equity: book.cash + unrealized,
+        equity: book.cash + positionValue,
         realizedPnl: book.realizedPnl,
         fees: book.fees,
         seq: book.seq,
@@ -306,7 +326,10 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
 
     restoreState(executorSessionId, state) {
       const parsed = parseState(state);
-      if (parsed !== undefined) books.set(executorSessionId, parsed);
+      if (parsed !== undefined) {
+        orders.restore(parsed, state);
+        books.set(executorSessionId, parsed);
+      }
     },
   };
 }

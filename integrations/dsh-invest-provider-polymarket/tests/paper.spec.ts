@@ -102,6 +102,6 @@ describe('Polymarket paper 执行器', () => {
     later.restoreState('es1', buy.readState('es1'));
     await later.snapshotExecutorSession(account(), 'es1');
     const state = later.readState('es1') as { cash: number; equity: number };
-    expect(state.equity).toBeCloseTo(state.cash + 20, 8);
+    expect(state.equity).toBeCloseTo(state.cash + 60, 8);
   });
 });

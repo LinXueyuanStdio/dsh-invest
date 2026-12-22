@@ -63,6 +63,7 @@ const PAPER_ERROR_CODES: Readonly<Record<string, ExecutionErrorCode>> = {
   'paper-limit-not-crossed': 'rejected',
   'paper-post-only-would-take': 'rejected',
   'paper-ioc-not-filled': 'rejected',
+  'paper-insufficient-depth': 'rejected',
   'paper-fok-not-filled': 'rejected',
   'paper-conditional-not-filled': 'rejected',
   'paper-order-closed': 'rejected',

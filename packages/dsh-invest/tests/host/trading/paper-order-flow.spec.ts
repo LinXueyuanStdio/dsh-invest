@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createPaperOrderFlow } from '../../../src/host/trading/paper-order-flow.ts';
+import type { TopicSink } from '../../../src/host/invest/hub/topics.ts';
+
+const query = { venue: 'unit', marketType: 'linear-usdt', exchange: 'unit', ticker: 'BTC%2FUSDT' };
+
+describe('paper 双通道', () => {
+  it('单通道不订阅，真实订阅隔离工作区，过滤旧盘口、无方向成交、坏价和重复成交', async () => {
+    const stop = vi.fn();
+    const sinks = new Map<string, TopicSink<unknown>>();
+    const tape = createPaperOrderFlow({
+      async subscribe(_, request, sink, topic) {
+        expect(request.series).toMatchObject({ symbol: 'BTC/USDT', family: 'perp', contract: { settle: 'USDT' } });
+        expect(topic?.delivery).toBe(request.channel === 'trades' ? 'journal' : 'latest');
+        const key = request.workspace + request.channel;
+        sinks.set(key, sink);
+        return { key, stop };
+      },
+    }, (venue) => venue === 'unit' ? ['trades', 'orderbook'] : ['orderbook']);
+    expect(await tape.read('x', { ...query, venue: 'no-trades' })).toBeUndefined();
+    expect(sinks.size).toBe(0);
+    const a = tape.read('a', query);
+    const b = tape.read('b', query);
+    const depth = { bids: [{ price: 10, volume: 5 }, { price: 11, volume: 2 }], asks: [] };
+    sinks.get('aorderbook')!.push({ payload: depth });
+    sinks.get('borderbook')!.push({ payload: depth });
+    const first = await a;
+    expect(first?.depth.bids[0]?.price).toBe(11);
+    await b;
+    const trades = sinks.get('atrades')!;
+    const tick = { timestamp: Date.now(), price: 10, side: 'sell', amount: 2, id: '1' };
+    for (const payload of [tick, tick, { ...tick, id: '2', side: undefined }, { ...tick, id: '3', price: -1 }]) {
+      trades.push({ payload });
+    }
+    expect(await tape.read('a', query)).toMatchObject({ seq: 1, trades: [{ ...tick, seq: 1 }] });
+    expect((await tape.read('b', query))?.seq).toBe(0);
+    trades.status!('retrying');
+    expect(await tape.read('a', query)).toBeNull();
+    trades.push({ payload: { ...tick, id: '4' } });
+    sinks.get('aorderbook')!.push({ payload: { ...depth, asOf: Date.now() - 60_000 } });
+    expect(await tape.read('a', query)).toBeNull();
+    sinks.get('aorderbook')!.push({ payload: depth });
+    expect((await tape.read('a', query))?.epoch).not.toBe(first?.epoch);
+    sinks.get('aorderbook')!.push({ payload: { ...depth, stale: true } });
+    expect(await tape.read('a', query)).toBeNull();
+    tape.dispose();
+    expect(stop).toHaveBeenCalledTimes(4);
+  });
+
+  it('明确缺少逐笔权限时报告不覆盖，释放已开的盘口', async () => {
+    const stop = vi.fn();
+    const tape = createPaperOrderFlow({
+      async subscribe(_, request) {
+        if (request.channel === 'trades') throw Object.assign(new Error(), { code: 'not-covered' });
+        return { key: 'depth', stop };
+      },
+    }, () => ['trades', 'orderbook']);
+    expect(await tape.read('a', query)).toBeUndefined();
+    expect(stop).toHaveBeenCalledOnce();
+    tape.dispose();
+  });
+
+  it('单路失败时释放另一条订阅，后续读可重试', async () => {
+    const stop = vi.fn();
+    const tape = createPaperOrderFlow({
+      async subscribe(_, request) {
+        if (request.channel === 'trades') throw new Error('offline');
+        return { key: 'depth', stop };
+      },
+    }, () => ['trades', 'orderbook']);
+    expect(await tape.read('a', query)).toBeNull();
+    expect(await tape.read('a', query)).toBeNull();
+    expect(stop).toHaveBeenCalledTimes(2);
+    tape.dispose();
+  });
+});
+
+it('没有断线通知时，盘口过期后也不能接着使用缺口里的成交', async () => {
+  vi.useFakeTimers();
+  const sinks = new Map<string, TopicSink<unknown>>();
+  const tape = createPaperOrderFlow({
+    async subscribe(_, request, sink) {
+      sinks.set(request.channel, sink);
+      return { key: request.channel, stop() {} };
+    },
+  }, () => ['trades', 'orderbook']);
+  try {
+    const initial = tape.read('a', query);
+    const depth = { bids: [{ price: 10, volume: 5 }], asks: [] };
+    sinks.get('orderbook')!.push({ payload: depth });
+    const first = await initial;
+    vi.advanceTimersByTime(31_000);
+    sinks.get('trades')!.push({ payload: { timestamp: Date.now(), price: 10, amount: 10, side: 'sell' } });
+    sinks.get('orderbook')!.push({ payload: depth });
+    const next = await tape.read('a', query);
+    expect(next?.epoch).not.toBe(first?.epoch);
+    expect(next?.trades).toEqual([]);
+  } finally {
+    tape.dispose();
+    vi.useRealTimers();
+  }
+});

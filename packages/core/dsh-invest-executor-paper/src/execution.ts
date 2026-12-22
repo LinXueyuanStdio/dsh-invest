@@ -107,6 +107,7 @@ export function cashPaperExecution(venue: string, ...markets: readonly CashPaper
           return prices.every((p) => Number.isFinite(p) && p >= 0 && p <= (spec.maxPrice ?? Infinity))
             && bar.close > 0 ? bar : undefined;
         },
+        flowOf: spec.daily ? undefined : async (ref) => scope.paper?.orderFlow?.(query(ref)),
         metaOf: async (ref) => scope.paper?.instrument(query(ref)),
         sessionOf: async (ref) => scope.paper?.session?.(query(ref), scope.now()),
         requireFreshBar: !spec.daily,

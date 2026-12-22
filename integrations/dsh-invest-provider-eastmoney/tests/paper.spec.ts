@@ -240,9 +240,9 @@ describe('撮合：只认湖里的那根 bar', () => {
       .rejects.toMatchObject({ code: 'not-covered', message: 'history-not-installed' });
   });
 
-  it('限价穿越 low/high 才成交，成交价取限价', async () => {
-    const { executor, calls } = executorOf({ '510050': BAR }, { at: NOW });
-    const fill = await executor.place(limitIntent('buy', 100, 9.9), ACCOUNT);
+  it('限价买入只看最新价，按对手价成交并扣费', async () => {
+    const { executor, calls } = executorOf({ '510050': { ...BAR, close: 9.9 } }, { at: NOW });
+    const fill = await executor.place(limitIntent('buy', 100, 10), ACCOUNT);
     expect(calls.length).toBe(1);
     expect(fill.price).toBe(9.9);
     expect(fill.notional).toBeCloseTo(990, 10);
@@ -254,14 +254,14 @@ describe('撮合：只认湖里的那根 bar', () => {
     expect(await executor.cancel(ACCOUNT, 'limit-buy-100-9.7')).toBe(true);
   });
 
-  it('限价卖出同样只在 high 穿过时成交，成交价取限价', async () => {
+  it('限价卖出不回看当前 bar 的历史高点', async () => {
     const { executor, clock } = await afterBuy();
     clock.at = Date.parse('2026-11-19T10:00:00+08:00');
     const resting = await executor.place(limitIntent('sell', 100, 10.3), ACCOUNT);
     expect(resting).toMatchObject({ resting: true, price: 10.3 });
     expect(await executor.cancel(ACCOUNT, 'limit-sell-100-10.3')).toBe(true);
     const sell = await executor.place(limitIntent('sell', 100, 10.1), ACCOUNT);
-    expect(sell.price).toBe(10.1);
+    expect(sell).toMatchObject({ resting: true, price: 10.1 });
   });
 
   it('标的必须属于本执行器的 venue', async () => {

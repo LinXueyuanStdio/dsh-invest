@@ -330,6 +330,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       dsh-invest-executor-ticket:
         specifier: workspace:*
         version: link:../../packages/client/dsh-invest-executor-ticket
@@ -424,6 +427,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       dsh-invest-executor-ticket:
         specifier: workspace:*
         version: link:../../packages/client/dsh-invest-executor-ticket
@@ -1202,6 +1208,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-paper:
+        specifier: workspace:*
+        version: link:../../packages/core/dsh-invest-executor-paper
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

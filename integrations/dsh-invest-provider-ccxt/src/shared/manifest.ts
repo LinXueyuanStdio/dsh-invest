@@ -349,6 +349,11 @@ function proStream(
       unwatch: true,
       push: true,
       connKey: (spec) => {
+        // Pro 驱动每条连接只向首个 spec.key 发帧，票据和模拟盘可能订阅不同深度。
+        if (spec.channel === 'orderbook' || spec.channel === 'trades') {
+          return JSON.stringify([venueId, spec.channel, spec.series.symbol, spec.series.family,
+            spec.series.contract, spec.series.timeframe, spec.session ?? 'regular', spec.depth, spec.limit]);
+        }
         if (spec.channel === 'bars') {
           return `${venueId}#bars#${spec.series.symbol}#${VELA_OF[spec.series.timeframe] ?? ''}`;
         }
