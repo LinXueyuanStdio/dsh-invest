@@ -14,70 +14,11 @@ import {
   TOKEN_PLAN_PASSWORD,
   TOKEN_PLAN_USERNAME,
 } from '../../fixtures/mock-token-plan.mjs';
-import { appUrl } from '../../support/env.ts';
-import { passModalGates } from '../../support/gates.ts';
-import { suppressOnboarding } from '../../support/onboarding.ts';
-import { meSurface } from '../../support/me.ts';
-
-/**
- * 打开「我的」收口页。
- *
- * 这条故事只需要投资面板,不需要图表面:直接打开右栏并点一级导航。
- */
-async function openMePanel(page: Page): Promise<void> {
-  await suppressOnboarding(page);
-  if (!page.url().startsWith('http')) {
-    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-  }
-  await expect(page.locator('body')).toContainText(/Into the Unknown|New Session|新建会话/i, { timeout: 30_000 });
-  await page.waitForTimeout(600);
-  await passModalGates(page);
-  // 上一个故事可能把页面栈留在「我的」二级页;先退回列表,再找一级导航。
-  if (await page.locator('.dsh-invest-page-stack').count() > 0) {
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 10_000 });
-  }
-  const nav = page.locator('.dsh-invest-nav-item[data-nav-id="me"]');
-  if (!(await nav.isVisible().catch(() => false))) {
-    const openSidebar = page.getByRole('button', { name: /打开右侧边栏|Open right sidebar/i }).first();
-    if (await openSidebar.isVisible().catch(() => false)) {
-      await openSidebar.click({ timeout: 8_000 }).catch(() => undefined);
-      await page.waitForTimeout(900);
-    }
-    await passModalGates(page);
-    const guide = page.locator('[data-sidebar-right-guide]');
-    if (await guide.isVisible().catch(() => false)) {
-      const invest = guide.getByRole('button', { name: /投资|Invest/i }).first();
-      await expect(invest).toBeVisible({ timeout: 20_000 });
-      await invest.click();
-      await page.waitForTimeout(600);
-      await passModalGates(page);
-    }
-  }
-  if (!(await nav.isVisible().catch(() => false))) {
-    await nav.waitFor({ state: 'visible', timeout: 20_000 }).catch(() => undefined);
-  }
-  if (!(await nav.isVisible().catch(() => false))) {
-    const investPanel = page.getByRole('button', { name: /^Invest$|^投资$/ }).first();
-    await expect(investPanel).toBeVisible({ timeout: 20_000 });
-    await investPanel.click();
-    await page.waitForTimeout(900);
-    await passModalGates(page);
-  }
-  await expect(nav).toBeVisible({ timeout: 20_000 });
-  if (await meSurface(page).isVisible().catch(() => false)) return;
-  try {
-    await nav.click({ timeout: 8_000 });
-  } catch {
-    // 宿主侧栏的滚动容器偶尔压住导航;点的是元素本身,强制点击等价于用户点它。
-    await nav.click({ force: true });
-  }
-  await expect(meSurface(page)).toBeVisible({ timeout: 20_000 });
-}
+import { meSurface, openMe } from '../../support/me.ts';
 
 /** 打开「我的」并压入 Token Plan 详情页。 */
 async function openTokenPlan(page: Page): Promise<{ row: Locator; stack: Locator }> {
-  await openMePanel(page);
+  await openMe(page);
   const row = meSurface(page).locator('.dsh-invest-me-row[data-entry-id="token-plan"]');
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
@@ -88,7 +29,7 @@ async function openTokenPlan(page: Page): Promise<{ row: Locator; stack: Locator
 
 /** 上一个故事可能留下了登录态;从详情页退出后回到列表。 */
 async function ensureSignedOut(page: Page): Promise<void> {
-  await openMePanel(page);
+  await openMe(page);
   const row = meSurface(page).locator('.dsh-invest-me-row[data-entry-id="token-plan"]');
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
