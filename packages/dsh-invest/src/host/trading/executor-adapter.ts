@@ -277,6 +277,11 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   if (input.mode !== 'paper' && input.mode !== 'live' && input.mode !== 'testnet') throw new Error('unsupported-mode');
   const now = input.now ?? (() => Date.now());
   const mode = input.account.mode;
+  if (mode !== input.tradingAccount.mode || input.account.accountId !== input.tradingAccount.id
+    || (mode !== 'paper' && (input.mode !== mode || !input.trading.modes.includes(mode)
+      || input.tradingAccount.executorId !== input.executorId || input.trading.id !== input.executorId))) {
+    throw new Error('executor-account-mismatch');
+  }
   /* 账户级设置改完后，下一笔单/快照必须看到新事实；这里持一份可更新的账户，不原地改存储。 */
   let tradingAccount: TradingAccount = input.tradingAccount;
   // 股票与 ETF 的 qty 是股数，lotSize 只约束最小申报量，不改变下单单位。
@@ -426,9 +431,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     qty?: number;
     price?: number;
     filledQty?: number;
+    filledNotional?: number;
+    feeNotional?: number;
     venueOrderId?: string;
     orderType?: string;
   }>();
+
+  const owned = new Set<string>();
 
   function write(event: PendingExecutorEvent): Promise<void> | undefined {
     return input.append?.(event);
@@ -785,7 +794,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         },
       };
     }
-    // 先写 intent/ack，再碰交易所：日志 append 自己 fsync，失败就不发单。    // 先写 intent/ack，再碰交易所：日志 append 自己 fsync，失败就不发单。
+    // 同一会话的未知委托只能查证，不能换一份请求体重发。
+    if (mode !== 'paper' && orderShapes.has(clientOrderId)) return badArgs('duplicate clientOrderId', call.actionId);
+    owned.add(clientOrderId);
     await writeOrder(clientOrderId, 'intent', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
     await writeOrder(clientOrderId, 'ack', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
     try {
@@ -823,6 +834,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             filledQty,
           });
           const fee = nonNegative(row['feeNotional']);
+          orderShapes.set(clientOrderId, { ...orderShapes.get(clientOrderId), filledNotional,
+            ...(fee === undefined ? {} : { feeNotional: fee }) });
           await writeFill(clientOrderId, {
             qty: filledQty, price: positive(row['filledPrice']) ?? filledNotional / filledQty,
             ...(fee === undefined ? {} : { fee }), side,
@@ -834,9 +847,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         return { requestId: call.actionId, status: 'accepted' };
       }
       const fill = fillOf(result)
-        ?? (orderPrice === undefined
+        ?? (mode !== 'paper' || orderPrice === undefined
           ? undefined
           : { qty, price: orderPrice, ...(orderId === undefined ? {} : { orderId }) });
+      if (mode !== 'paper' && fill === undefined) {
+        await writeOrder(clientOrderId, 'unknown', { ...orderMeta, ...(venueOrderId ? { venueOrderId } : {}) });
+        return { requestId: call.actionId, status: 'unknown' };
+      }
       await writeOrder(clientOrderId, 'filled', {
         ...(orderId === undefined && fill?.orderId === undefined ? {} : { orderId: orderId ?? fill!.orderId! }),
         ...(venueOrderId === undefined ? {} : { venueOrderId }),
@@ -870,26 +887,12 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     }
   }
 
-  /**
-   * 撤单被交易所受理之后回查一次，按真实状态收口。
-   *
-   * 受理 ≠ 已撤：Alpaca 会先回 pending_cancel。回查还说 open 时不写
-   * order/canceled，等下一次同步把终态落下来；回查不到（没有 orderStatus、
-   * 认不出这张单、或调用报错）仍按旧行为收口。
-   */
+  /** 回查失败保留原单，等下一轮同步。撤单请求受理不代表已经撤成。 */
   async function confirmCancellation(clientOrderId: string): Promise<void> {
     const shape = orderShapes.get(clientOrderId);
-    if (typeof input.trading.orderStatus !== 'function' || shape === undefined) {
-      await writeOrder(clientOrderId, 'canceled');
-      return;
-    }
-    const instrument = shape.instrument;
-    const side = shape.side;
-    const qty = shape.qty;
-    if (instrument === undefined || side === undefined || qty === undefined) {
-      await writeOrder(clientOrderId, 'canceled');
-      return;
-    }
+    if (!input.trading.orderStatus || !shape) return;
+    const { instrument, side, qty } = shape;
+    if (instrument === undefined || side === undefined || qty === undefined) return;
     const resting: RestingOrder = {
       resting: true,
       clientOrderId,
@@ -909,25 +912,24 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     } catch {
       view = undefined;
     }
-    if (view === undefined || view.status === 'unknown') {
-      await writeOrder(clientOrderId, 'canceled');
-      return;
-    }
+    if (view === undefined || view.status === 'unknown') return;
     const already = shape.filledQty ?? 0;
     const deltaQty = view.filledQty - already;
+    if (deltaQty < 0) return;
     if (deltaQty > 0) {
+      const prior = shape.filledNotional ?? (already === 0 ? 0 : undefined);
       const price = positive(view.incrementalPrice)
-        ?? (view.filledNotional > 0 && view.filledQty > 0 ? view.filledNotional / view.filledQty : shape.price);
-      if (price !== undefined) {
-        await writeFill(clientOrderId, {
-          qty: deltaQty,
-          price,
-          side,
-          instrument,
-          ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
-        });
-      }
+        ?? (prior === undefined ? undefined : positive((view.filledNotional - prior) / deltaQty));
+      if (price === undefined) return;
+      const fee = view.feeNotional === undefined || (already > 0 && shape.feeNotional === undefined)
+        ? undefined : Math.max(0, view.feeNotional - (shape.feeNotional ?? 0));
+      await writeFill(clientOrderId, {
+        qty: deltaQty, price, side, instrument,
+        ...(fee === undefined ? {} : { fee }),
+        ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
+      });
     }
+    rememberTotals(clientOrderId, view);
     const extra = {
       instrument,
       side,
@@ -943,6 +945,11 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     // open：撤单还没生效，不在这里写终态，等同步（watch/对账）收口。
   }
 
+  function rememberTotals(id: string, view: OrderStatusView): void {
+    orderShapes.set(id, { ...orderShapes.get(id), filledQty: view.filledQty, filledNotional: view.filledNotional,
+      ...(view.feeNotional === undefined ? {} : { feeNotional: view.feeNotional }) });
+  }
+
   /** 撤单会推进该标的整条队列。留住调用前的累计值，按增量补记同队列各单。 */
   async function cancelAndRecord(clientOrderId: string) {
     const rows = mode === 'paper' && input.trading.orderStatus && input.trading.openOrders
@@ -950,7 +957,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       : [];
     const target = rows.find((row) => row?.['clientOrderId'] === clientOrderId);
     const instrument = refOf(target?.['instrument']);
-    const cancelled = await input.trading.cancel!(tradingAccount, clientOrderId);
+    const venueId = orderShapes.get(clientOrderId)?.venueOrderId;
+    const cancelled = await input.trading.cancel!(tradingAccount, clientOrderId, venueId);
     if (instrument) {
       await syncRows(rows.filter((row) => {
         const other = refOf(row?.['instrument']);
@@ -1141,6 +1149,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const memo = new Map<string, readonly unknown[] | undefined>();
     for (const order of recovery.orders) {
       const id = order.clientOrderId;
+      owned.add(id);
+      orderShapes.set(id, { ...order });
       let view: OrderStatusView | undefined;
       if (order.instrument === undefined) continue;
       if (typeof input.trading.orderStatus === 'function') {
@@ -1185,6 +1195,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         continue;
       }
       const filledQty = view.filledQty;
+      if (filledQty < (order.filledQty ?? 0)) continue;
       const fee = view.feeNotional;
       const localNotional = order.filledNotional ?? (order.price === undefined ? 0 : order.price * (order.filledQty ?? 0));
       const deltaNotional = view.filledNotional - localNotional;
@@ -1209,6 +1220,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
         });
       }
+      if (filledQty > already && price === undefined) continue;
+      rememberTotals(id, view);
       if (view.status === 'open') await writeOrder(id, 'ack', extra);
       else if (view.status === 'partial') await writeOrder(id, 'partial', extra);
       else if (view.status === 'filled') await writeOrder(id, 'filled', extra);
@@ -1257,14 +1270,17 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         continue;
       }
       if (view === undefined || view.status === 'unknown') continue;
-      const already = order.filledQty ?? 0;
+      const recent = orderShapes.get(id);
+      const prior = recent && (recent.filledQty ?? 0) > (order.filledQty ?? 0) ? recent : order;
+      const already = prior.filledQty ?? 0;
       const deltaQty = view.filledQty - already;
-      const localNotional = order.filledNotional ?? (order.price === undefined ? 0 : order.price * already);
+      if (deltaQty < 0) continue;
+      const localNotional = prior.filledNotional ?? (order.price === undefined ? 0 : order.price * already);
       const deltaNotional = view.filledNotional - localNotional;
       const price = positive(view.incrementalPrice) ?? (deltaQty > 0 && deltaNotional > 0 ? deltaNotional / deltaQty : undefined);
       const feeDelta = view.feeNotional === undefined
         ? undefined
-        : Math.max(0, view.feeNotional - (order.feeNotional ?? 0));
+        : Math.max(0, view.feeNotional - (prior.feeNotional ?? 0));
       if (deltaQty > 0 && price !== undefined) {
         await writeFill(id, {
           qty: deltaQty,
@@ -1283,6 +1299,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
         ...(view.filledQty > 0 ? { filledQty: view.filledQty } : {}),
       };
+      if (deltaQty > 0 && price === undefined) continue;
+      rememberTotals(id, view);
       if (view.status === 'filled') {
         await writeOrder(id, 'filled', extra);
         await writeState();
@@ -1386,6 +1404,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     for (const row of rows) {
       const clientOrderId = record(row)?.['clientOrderId'];
       if (typeof clientOrderId !== 'string' || clientOrderId === '') continue;
+      if (mode !== 'paper' && !owned.has(clientOrderId)) continue;
       try {
         await cancelAndRecord(clientOrderId);
       } catch (error) {

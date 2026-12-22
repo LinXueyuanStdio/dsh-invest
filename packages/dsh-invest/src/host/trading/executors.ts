@@ -107,6 +107,8 @@ export interface TradingAccountSnapshot {
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
+  /** 合约面值、互补结果等由执行场所定价。数量为交易单位，返回风控计价币金额。 */
+  riskNotional?(ticker: string, side: 'buy' | 'sell', qty: number, price: number, account: TradingAccount): number | Promise<number>;
   readonly id: string;
   /** 这个执行器支持哪些执行模式；新 id 只支持一个 mode。 */
   readonly modes: readonly ExecutionMode[];
@@ -280,7 +282,7 @@ export interface TradingExecutor {
   /** 可选：真实账户的未成交订单。 */
   openOrders?(account: TradingAccount): Promise<readonly unknown[]>;
   /** 撤单。已排队的模拟委托先结算撤单前收到的成交，只撤剩余量。 */
-  cancel?(account: TradingAccount, clientOrderId: string): Promise<boolean>;
+  cancel?(account: TradingAccount, clientOrderId: string, venueOrderId?: string): Promise<boolean>;
   /** 可选：启动/恢复前与交易所对账；paper 无外部状态，默认一致。 */
   reconcile?(account: TradingAccount): Promise<{ ok: boolean; message?: string }>;
   /** 可选：人类点「测试」时探测连接；不实现则视为不支持测试。 */
