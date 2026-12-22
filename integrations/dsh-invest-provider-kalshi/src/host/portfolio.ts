@@ -33,3 +33,18 @@ export function checkAccountRow(row: Record<string, unknown> | undefined, reques
     throw executionError('venue-error', 'kalshi-portfolio-row-invalid');
   }
 }
+
+export function checkTradeScope(payload: unknown, keyId: string, subaccount: number, now: number): void {
+  const { api_keys: keys, api_key_region_expiration_ts: expiry } = (payload ?? {}) as {
+    api_keys?: readonly { api_key_id?: string; scopes?: readonly string[]; subaccount?: number | null }[];
+    api_key_region_expiration_ts?: number;
+  };
+  const key = Array.isArray(keys) ? keys.find((entry) => entry?.api_key_id === keyId) : undefined;
+  const scopes: unknown = key?.scopes;
+  if (!key || !Array.isArray(scopes) || !scopes.includes('read') ||
+    (!scopes.includes('write') && !scopes.includes('write::trade')) ||
+    (key.subaccount != null && key.subaccount !== subaccount) ||
+    (expiry != null && (!Number.isFinite(expiry) || expiry * 1000 <= now))) {
+    throw executionError('unauthorized', 'kalshi-trade-access-required');
+  }
+}

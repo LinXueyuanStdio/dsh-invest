@@ -40,7 +40,8 @@ import {
   WS_URL_DEMO,
   WS_URL_LIVE,
 } from '../shared/descriptor.ts';
-import { balanceOfResponse, checkAccountRow, tradingOrigin } from './portfolio.ts';
+import { riskNotional, checkMarket } from './rules.ts';
+import { balanceOfResponse, checkTradeScope, checkAccountRow, tradingOrigin } from './portfolio.ts';
 import { parseTicker } from './ticker.ts';
 import { executionError, type ExecutionErrorCode } from './execution-error.ts';
 import {
@@ -577,13 +578,38 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
     return balance;
   }
 
+  async function authorize(client: Client): Promise<void> {
+    const payload = await apiRequest(client, 'GET', API_PREFIX + '/api_keys');
+    checkTradeScope(payload, client.credentials.keyId, client.credentials.subaccount, now());
+  }
+
+  async function preflight(client: Client, ticker: string, side: 'buy' | 'sell', qty: number, price: number, reduceOnly: boolean): Promise<void> {
+    const risk = riskNotional(ticker, side, qty, price);
+    await authorize(client);
+    const response = await apiRequest(client, 'GET', MARKETS_PATH + '/' + encodeURIComponent(ticker));
+    checkMarket(recordOf(recordOf(response)?.['market']), ticker, price, qty, now());
+    const { cash } = await balanceOf(client);
+    if (!reduceOnly && cash >= risk) return;
+
+    // 平掉反向持仓不增加风险。以委托量为上界，跨市场净额和最终费用由撮合引擎裁定。
+    const rows = await positionsOf(client, ticker);
+    const row = rows.find((entry) => entry['ticker'] === ticker);
+    const held = row === undefined ? 0 : fixedOf(row['position_fp']);
+    if (held === undefined) throw executionError('venue-error', 'kalshi-position-invalid');
+    const closing = Math.max(0, side === 'buy' ? -held : held);
+    if (reduceOnly && qty > closing) throw executionError('rejected', 'kalshi-insufficient-position');
+    if (qty > closing && cash < riskNotional(ticker, side, qty - closing, price)) {
+      throw executionError('rejected', 'kalshi-insufficient-balance');
+    }
+  }
+
   /** 读全部持仓页（有界）。 */
-  async function positionsOf(client: Client): Promise<Record<string, unknown>[]> {
+  async function positionsOf(client: Client, ticker?: string): Promise<Record<string, unknown>[]> {
     const rows: Record<string, unknown>[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < maxPositionPages; page += 1) {
       const data = await apiRequest(client, 'GET', POSITIONS_PATH, {
-        count_filter: 'position',
+        count_filter: 'position', ticker,
         limit: pageSize,
         ...(cursor === undefined ? {} : { cursor }),
       });
@@ -635,6 +661,7 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
     if (orderId === undefined || ticker === undefined) return false;
     if (status !== undefined && status !== 'resting') return false;
     try {
+      await authorize(client);
       const canceled = recordOf(await apiRequest(client, 'DELETE', `${ORDERS_WRITE_PATH}/${encodeURIComponent(orderId)}`, {
         // 自动路由分片的关键：只给 order_id 不够（docs 明确要求 market_ticker）。
         market_ticker: ticker,
@@ -652,8 +679,32 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
     }
   }
 
+  async function openOrders(account: TradingAccount): Promise<readonly unknown[]> {
+    const client = await clientFor(account);
+    const out: Record<string, unknown>[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < maxOrderPages; page += 1) {
+      const { rows, nextCursor } = await orderPage(client, {
+        status: 'resting',
+        limit: pageSize,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      for (const row of rows) {
+        if (textOf(row['status'])?.toLowerCase() !== 'resting') continue;
+        const view = openOrderRowOf(row);
+        if (!view) throw executionError('venue-error', 'kalshi-open-order-invalid');
+        out.push(view);
+      }
+      if (nextCursor === undefined) break;
+      if (nextCursor === cursor || page + 1 === maxOrderPages) throw executionError('venue-error', 'kalshi-open-orders-incomplete');
+      cursor = nextCursor;
+    }
+    return out;
+  }
+
   return {
     id: VENUE_ID,
+    riskNotional,
     modes: ['live', 'testnet'],
     credentials: options.credentials,
     venue: VENUE_ID,
@@ -712,7 +763,7 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
         return Promise.resolve({
           qty: terms.countValue,
           price: terms.priceValue,
-          notional: terms.countValue * terms.priceValue,
+          notional: riskNotional(terms.ticker, intent.side, terms.countValue, terms.priceValue),
           issues: [],
         });
       } catch (error) {
@@ -730,6 +781,7 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
       if (intent.accountId !== account.id) throw executionError('unauthorized', 'kalshi-account-mismatch');
       const terms = orderTermsOf(intent);
       const client = await clientFor(account);
+      await preflight(client, terms.ticker, intent.side, terms.countValue, terms.priceValue, terms.reduceOnly);
       const body = {
         ticker: terms.ticker,
         client_order_id: intent.clientOrderId,
@@ -841,28 +893,7 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
       });
     },
 
-    async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
-      const client = await clientFor(account);
-      const out: Record<string, unknown>[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < maxOrderPages; page += 1) {
-        const { rows, nextCursor } = await orderPage(client, {
-          status: 'resting',
-          limit: pageSize,
-          ...(cursor === undefined ? {} : { cursor }),
-        });
-        for (const row of rows) {
-          if (textOf(row['status'])?.toLowerCase() !== 'resting') continue;
-          const view = openOrderRowOf(row);
-          if (!view) throw executionError('venue-error', 'kalshi-open-order-invalid');
-          out.push(view);
-        }
-        if (nextCursor === undefined) break;
-        if (nextCursor === cursor || page + 1 === maxOrderPages) throw executionError('venue-error', 'kalshi-open-orders-incomplete');
-        cursor = nextCursor;
-      }
-      return out;
-    },
+    openOrders,
 
     async cancel(account: TradingAccount, clientOrderId: string, venueOrderId?: string): Promise<boolean> {
       const client = await clientFor(account);
@@ -912,6 +943,9 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
         throw executionError('rejected', 'kalshi-modify-count-invalid: 合约数量必须为正且最多两位小数');
       }
       if (total + 1e-9 < filled) throw executionError('rejected', 'kalshi-modify-count-below-filled');
+      if (side !== order.side || targetTicker !== ticker) throw executionError('rejected', 'kalshi-modify-target-mismatch');
+      if (total <= filled) throw executionError('rejected', 'kalshi-modify-no-remaining');
+      await preflight(client, ticker, side, total - filled, price, false);
       const body = {
         ticker: targetTicker,
         side: side === 'buy' ? 'bid' : 'ask',
@@ -927,13 +961,23 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
       );
       const response = recordOf(data);
       if (response === undefined) throw executionError('unknown', 'kalshi-modify-response-invalid');
-      const fillDelta = Math.max(0, fixedOf(response['fill_count']) ?? 0);
-      const remaining = fixedOf(response['remaining_count']) ?? Math.max(0, total - filled - fillDelta);
+      const fillDelta = fixedOf(response['fill_count']);
+      const remaining = fixedOf(response['remaining_count']);
+      if (textOf(response['order_id']) !== orderId || fillDelta === undefined || remaining === undefined ||
+          fillDelta < 0 || remaining < 0 || Math.abs(filled + fillDelta + remaining - total) > 1e-9) {
+        throw executionError('unknown', 'kalshi-modify-unconfirmed');
+      }
       const filledAfter = filled + fillDelta;
       const avgFill = fixedOf(response['average_fill_price']);
-      const filledNotional = filledAfter > 0
-        ? filled * oldPrice + fillDelta * (avgFill !== undefined && avgFill > 0 ? avgFill : price)
-        : 0;
+      if (fillDelta > 0 && (avgFill === undefined || avgFill <= 0 || avgFill >= 1)) {
+        throw executionError('unknown', 'kalshi-modify-fill-invalid');
+      }
+      const prior = order.filledQty === filled && order.filledNotional ? order.filledNotional : filled * oldPrice;
+      const filledNotional = Number((prior + fillDelta * (avgFill ?? 0)).toFixed(8));
+      const deltaFee = fixedOf(response['average_fee_paid']);
+      const priorFee = order.feeNotional ?? (filled === 0 ? 0 : undefined);
+      const fee = priorFee !== undefined && (deltaFee !== undefined || !fillDelta)
+        ? Number((priorFee + (deltaFee ?? 0) * fillDelta).toFixed(8)) : undefined;
       const finalStatus: OrderStatusView['status'] = remaining > 0
         ? (filledAfter > 0 ? 'partial' : 'open')
         : (filledAfter > 0 ? 'filled' : 'canceled');
@@ -942,6 +986,7 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
         status: finalStatus,
         filledQty: filledAfter,
         filledNotional,
+        ...(fee === undefined ? {} : { feeNotional: fee }),
         ...(fillDelta > 0 && avgFill !== undefined && avgFill > 0 ? { incrementalPrice: avgFill } : {}),
         ...(responseOrderId === undefined && order.venueOrderId === undefined
           ? {}
@@ -949,7 +994,7 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
       };
     },
 
-    async snapshot(account: TradingAccount): Promise<{ cash: number; positions: readonly HoldingView[]; equity: number }> {
+    async snapshot(account: TradingAccount): Promise<{ cash: number; availableCash: number; positions: readonly HoldingView[]; equity: number }> {
       const client = await clientFor(account);
       const balance = await balanceOf(client);
       const rows = await positionsOf(client);
@@ -977,16 +1022,17 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
           avgPrice,
           markPrice,
           // 名义敞口取绝对值（与 Binance 永续一致）；方向由 qty 的符号表达。
-          notional: Math.abs(markPrice * qty),
+          notional: Number(((qty < 0 ? 1 - markPrice : markPrice) * Math.abs(qty)).toFixed(8)),
         });
       }
-      return { cash: balance.cash, equity: balance.equity, positions };
+      return { cash: balance.cash, availableCash: balance.cash, equity: balance.equity, positions };
     },
 
     async probe(account: TradingAccount): Promise<{ state: 'connected' | 'unauthorized' | 'unreachable'; message?: string }> {
       try {
         const client = await clientFor(account);
         await balanceOf(client);
+        await authorize(client);
         return { state: 'connected' };
       } catch (error) {
         const code = (error as { code?: unknown } | null)?.code;
@@ -1000,7 +1046,10 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
     async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
       try {
         const client = await clientFor(account);
+        await authorize(client);
         await balanceOf(client);
+        await positionsOf(client);
+        await openOrders(account);
         return { ok: true };
       } catch (error) {
         return { ok: false, message: error instanceof Error ? error.message : 'kalshi reconcile failed' };

@@ -92,7 +92,24 @@ function router(routes: readonly Route[]): Handler {
   };
 }
 
-function fakeTransport(handler: Handler) {
+const market = {
+  status: 'active', ticker: TICKER, fractional_trading_enabled: true, notional_value_dollars: '1.0000',
+  price_ranges: [{ start: '0.0000', end: '1.0000', step: '0.0100' }],
+};
+
+function fakeTransport(handler: Handler, checks?: Handler) {
+  const preflightCalls: Call[] = [];
+  let placing = false;
+  const allowed: Handler = (call) => {
+    const path = new URL(call.url).pathname;
+    if (path.endsWith('/api_keys')) return {
+      status: 200, body: { api_keys: [{ api_key_id: call.headers['KALSHI-ACCESS-KEY'], scopes: ['read', 'write::trade'] }] },
+    };
+    if (path.endsWith('/markets/' + TICKER)) return { status: 200, body: { market } };
+    if (path === BALANCE_PATH) return { status: 200, body: { balance: 10000, portfolio_value: 10000 } };
+    if (path === POSITIONS_PATH) return { status: 200, body: { market_positions: [{ ticker: TICKER, position_fp: '-10.00' }] } };
+    throw new Error('unexpected preflight');
+  };
   const calls: Call[] = [];
   const fetch: KalshiFetch = async (url, init) => {
     const call: Call = {
@@ -101,6 +118,14 @@ function fakeTransport(handler: Handler) {
       headers: init.headers,
       body: init.body === undefined ? undefined : JSON.parse(init.body) as unknown,
     };
+    const pathname = new URL(call.url).pathname;
+    if (pathname.endsWith('/api_keys')) placing = true;
+    if (call.method !== 'GET') placing = false;
+    if (placing && (pathname.endsWith('/api_keys') || pathname.includes('/markets/') || pathname === BALANCE_PATH || pathname === POSITIONS_PATH)) {
+      preflightCalls.push(call);
+      const result = await (checks ?? allowed)(call);
+      return { status: result.status, text: async () => JSON.stringify(result.body) };
+    }
     calls.push(call);
     let reply: Reply;
     try {
@@ -113,7 +138,7 @@ function fakeTransport(handler: Handler) {
       text: async () => (typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body)),
     };
   };
-  return { fetch, calls };
+  return { fetch, calls, preflightCalls };
 }
 
 function storeOf(values: Record<string, string>): ProviderCredentials {
@@ -128,12 +153,13 @@ function makeExecutor(
   handler: Handler,
   options: {
     readonly account?: TradingAccount;
+    readonly checks?: Handler;
     readonly credentials?: Record<string, string> | null;
     readonly env?: Record<string, string | undefined>;
     readonly extra?: Partial<KalshiExecutorOptions>;
   } = {},
 ) {
-  const transport = fakeTransport(handler);
+  const transport = fakeTransport(handler, options.checks);
   const account = options.account ?? LIVE_ACCOUNT;
   const credentials = options.credentials === null
     ? undefined
@@ -145,7 +171,7 @@ function makeExecutor(
     ...(credentials === undefined ? {} : { credentials }),
     ...options.extra,
   }) as FullExecutor;
-  return { executor, calls: transport.calls, account };
+  return { executor, calls: transport.calls, checks: transport.preflightCalls, account };
 }
 
 function limitIntent(overrides: Partial<OrderIntent> = {}): OrderIntent {
@@ -406,7 +432,7 @@ describe('Kalshi 错误映射 / 未知结果', () => {
   });
 
   it('网络失败：写单折成 unknown；错误消息不含私钥', async () => {
-    const fetch: KalshiFetch = async () => { throw new Error('fetch failed'); };
+    const { fetch } = fakeTransport(() => { throw new Error('fetch failed'); });
     const executor = createKalshiExecutor({
       fetch,
       credentials: storeOf({ keyId: KEY_ID, privateKey: ed.privateKey }),
@@ -770,7 +796,7 @@ describe('Kalshi 账户快照 / 探针', () => {
         qty: -5,
         avgPrice: 0.6,
         markPrice: 0.35,
-        notional: 1.75,
+        notional: 3.25,
       },
     ]);
     const positionsCall = calls.find((call) => new URL(call.url).pathname === POSITIONS_PATH)!;
@@ -1120,4 +1146,57 @@ describe('Kalshi 环境、账户与不确定结果', () => {
       ]));
       await expect(executor.cancel(LIVE_ACCOUNT, 'co-1')).rejects.toMatchObject({ code: 'unknown' });
     });
+});
+
+describe('Kalshi 交易前校验与方向风险', () => {
+  function guarded(overrides: { market?: Record<string, unknown>; scopes?: readonly string[]; cash?: number; held?: number } = {}) {
+    return makeExecutor(router([{ method: 'POST', path: ORDER_WRITE_PATH, reply: { status: 201, body: createdBody() } }]), {
+      checks: router([
+        { method: 'GET', path: '/trade-api/v2/api_keys', reply: { status: 200, body: {
+          api_keys: [{ api_key_id: KEY_ID, scopes: overrides.scopes ?? ['read', 'write'] }],
+        } } },
+        { method: 'GET', path: '/trade-api/v2/markets/' + TICKER, reply: { status: 200, body: { market: { ...market, ...overrides.market } } } },
+        { method: 'GET', path: BALANCE_PATH, reply: { status: 200, body: { balance: overrides.cash ?? 1000, portfolio_value: 1000 } } },
+        { method: 'GET', path: POSITIONS_PATH, reply: { status: 200, body: {
+          market_positions: [{ ticker: TICKER, position_fp: String(overrides.held ?? 0) }],
+        } } },
+      ]),
+    });
+  }
+
+  it.each([
+    ['buy', 10, 0.2, 2], ['sell', 10, 0.2, 8], ['sell', 3.25, 0.5001, 1.624675],
+    ['buy', 0.01, 0.0001, 0.000001], ['sell', 0.01, 0.9999, 0.000001],
+  ] as const)('%s %d × YES %d 最坏开仓损失 %d', async (side, qty, limitPrice, expected) => {
+    const { executor, calls, checks } = guarded();
+    expect(executor.riskNotional!(TICKER, side, qty, limitPrice, LIVE_ACCOUNT)).toBe(expected);
+    await expect(executor.previewOrder!(limitIntent({ side, qty, limitPrice }), LIVE_ACCOUNT)).resolves.toMatchObject({ notional: expected, issues: [] });
+    expect([...calls, ...checks]).toHaveLength(0);
+  });
+
+  it.each([
+    [{ scopes: ['read'] }, {}, 'unauthorized'],
+    [{ scopes: ['read', 'write::transfer'] }, {}, 'unauthorized'],
+    [{ market: { status: 'inactive' } }, {}, 'rejected'],
+    [{ market: { close_time: new Date(NOW - 1).toISOString() } }, {}, 'rejected'],
+    [{ market: { price_ranges: [] } }, {}, 'rejected'],
+    [{ market: { fractional_trading_enabled: false } }, { qty: 0.5 }, 'rejected'],
+    [{}, { limitPrice: 0.4101 }, 'rejected'],
+    [{ cash: 500 }, { side: 'sell', limitPrice: 0.2 }, 'rejected'],
+    [{ held: 1 }, { side: 'sell', timeInForce: 'IOC', reduceOnly: true }, 'rejected'],
+  ] as const)('只读密钥、停市、错档、余额或仓位不足均拒单 %#', async (config, change, code) => {
+    const { executor, calls } = guarded(config);
+    await expect(executor.place(limitIntent(change), LIVE_ACCOUNT)).rejects.toMatchObject({ code });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('签名读取权限、价格网格和余额，允许平仓部分释放风险', async () => {
+    const { executor, checks, calls } = guarded({ cash: 400, held: 5 });
+    await executor.place(limitIntent({ side: 'sell', limitPrice: 0.2 }), LIVE_ACCOUNT);
+    expect(checks.map((call) => new URL(call.url).pathname)).toEqual([
+      '/trade-api/v2/api_keys', '/trade-api/v2/markets/' + TICKER, BALANCE_PATH, POSITIONS_PATH,
+    ]);
+    for (const call of checks) verifyCall(call, 'GET', new URL(call.url).pathname);
+    expect(calls.map((call) => call.method)).toEqual(['POST']);
+  });
 });

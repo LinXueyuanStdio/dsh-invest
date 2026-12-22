@@ -34,7 +34,9 @@ function egressOf(handler: (call: Call) => { status: number; body: unknown }) {
   const fetch: EgressFetch = async (url, init) => {
     const call: Call = { url, ...(init?.method === undefined ? {} : { method: init.method }), ...(init?.headers === undefined ? {} : { headers: init.headers }) };
     calls.push(call);
-    const reply = handler(call);
+    const reply = new URL(url).pathname.endsWith('/api_keys')
+      ? { status: 200, body: { api_keys: [{ api_key_id: init?.headers?.['KALSHI-ACCESS-KEY'], scopes: ['read', 'write::trade'] }] } }
+      : handler(call);
     const text = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body);
     return {
       ok: reply.status >= 200 && reply.status < 300,
@@ -91,7 +93,8 @@ describe('Kalshi 交易所适配器', () => {
     expect(liveResult.capabilities).toEqual([
       { id: KALSHI_ACCOUNT_CAPABILITY, available: true, state: 'connected' },
     ]);
-    expect(live.calls).toHaveLength(1);
+    expect(live.calls).toHaveLength(2);
+    expect(new URL(live.calls[1]!.url).pathname).toBe('/trade-api/v2/api_keys');
     const call = live.calls[0]!;
     expect(new URL(call.url).origin).toBe('https://api.elections.kalshi.com');
     expect(new URL(call.url).pathname).toBe(BALANCE_PATH);

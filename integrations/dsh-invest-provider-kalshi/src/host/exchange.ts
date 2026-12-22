@@ -32,7 +32,7 @@ import {
   VENUE_ID,
 } from '../shared/descriptor.ts';
 import { KALSHI_CREDENTIAL_FIELDS, kalshiCredentials, resolveKalshiCredentials } from './credentials.ts';
-import { tradingOrigin, balanceOfResponse } from './portfolio.ts';
+import { tradingOrigin, balanceOfResponse, checkTradeScope } from './portfolio.ts';
 import { authHeadersOf } from './trading-auth.ts';
 
 /** 能力目录；id 与 market 都满足核心对 ExchangeCapabilityDescriptor 的形状约束。 */
@@ -104,6 +104,21 @@ async function probeAccount(
       : undefined;
     if (!balanceOfResponse(record)) {
       return { id: KALSHI_ACCOUNT_CAPABILITY, available: false, state: 'unreachable', message: 'kalshi-balance-response-invalid' };
+    }
+    const keyPath = API_PREFIX + '/api_keys';
+    const scopeResponse = await input.fetch(origin + keyPath, {
+      ...init,
+      headers: authHeadersOf({ credentials, method: 'GET', path: keyPath, timestampMs: input.now() }),
+    });
+    if (scopeResponse.status !== 200) {
+      const state = [401, 403].includes(scopeResponse.status) ? 'unauthorized' : 'unreachable';
+      return { id: KALSHI_ACCOUNT_CAPABILITY, available: false, state, message: 'kalshi-api-scopes-unavailable' };
+    }
+    const payload = await scopeResponse.json();
+    try {
+      checkTradeScope(payload, credentials.keyId, credentials.subaccount, input.now());
+    } catch {
+      return { id: KALSHI_ACCOUNT_CAPABILITY, available: false, state: 'unauthorized', message: 'kalshi-trade-access-required' };
     }
     return { id: KALSHI_ACCOUNT_CAPABILITY, available: true, state: 'connected' };
   } catch {
