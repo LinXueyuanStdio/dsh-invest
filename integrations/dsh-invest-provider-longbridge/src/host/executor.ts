@@ -71,6 +71,45 @@ export interface LongbridgeExecutorOptions {
   readonly throttle?: TradeThrottle;
   /** 快照里最多回多少条持仓。 */
   readonly maxPositions?: number;
+  /**
+   * 测试注入：构造长桥 SDK 的 `TradeContext` 形状。
+   * 缺省时动态加载官方 `longbridge` 包（只用于私有推送；HTTP 交易仍走本包的 REST）。
+   */
+  readonly watchContextOf?: (input: LongbridgeWatchContextInput) => Promise<LongbridgeWatchContext>;
+}
+
+/** 推送里的订单变更（长桥 SDK 事件里我们用得到的字段）。 */
+export interface LongbridgeOrderPush {
+  readonly orderId?: string;
+  readonly remark?: string;
+  readonly updatedAt?: Date;
+}
+
+/** `TradeContext` 里 watch 用到的子集。 */
+export interface LongbridgeWatchContext {
+  setOnOrderChanged(callback: (error: Error | null, event: LongbridgeOrderPush) => void): void;
+  subscribe(topics: readonly number[]): Promise<void>;
+  unsubscribe?(topics: readonly number[]): Promise<void>;
+  close?(): void;
+}
+
+export interface LongbridgeWatchContextInput {
+  readonly account: TradingAccount;
+  readonly credentials: LongbridgeCredentials;
+  readonly paper: boolean;
+}
+
+/** SDK 的 TopicType.Private（const enum，运行时值是 0）。 */
+const TOPIC_PRIVATE = 0;
+
+async function defaultWatchContext(input: LongbridgeWatchContextInput): Promise<LongbridgeWatchContext> {
+  const sdk = await import('longbridge');
+  const config = input.paper
+    ? sdk.Config.fromApikey(input.credentials.appKey, input.credentials.appSecret, input.credentials.accessToken, {
+      enablePapertrading: true,
+    })
+    : sdk.Config.fromApikey(input.credentials.appKey, input.credentials.appSecret, input.credentials.accessToken);
+  return sdk.TradeContext.new(config) as unknown as LongbridgeWatchContext;
 }
 
 /** 一次请求的上下文(已解析好凭据与出站面)。 */
@@ -644,6 +683,51 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
         if (error instanceof LongbridgeApiError && /not.?found|不存在|无效/i.test(error.message)) return false;
         throw error;
       }
+    },
+
+    /**
+     * 长桥的私有推送（SDK 的 `TradeContext`）：订单变更立刻报一条粗粒度事件。
+     *
+     * HTTP 交易仍走本包的 REST；这里只借 SDK 的推送连接。事件里的 `remark` 是
+     * 下单时写进去的本地 clientOrderId，`updatedAt` 是交易所时间。
+     */
+    watch(account, onEvent) {
+      let stopped = false;
+      let context: LongbridgeWatchContext | undefined;
+      void (async () => {
+        try {
+          const values = await readCredentials(account);
+          if (stopped) return;
+          const credentials = resolveCredentials(values, env);
+          if (credentials === undefined) return;
+          const input: LongbridgeWatchContextInput = {
+            account, credentials, paper: account.mode === 'testnet',
+          };
+          context = await (options.watchContextOf ?? defaultWatchContext)(input);
+          if (stopped) return;
+          context.setOnOrderChanged((error, event) => {
+            if (error !== null || stopped) return;
+            const clientOrderId = clientOrderIdOfRemark(event.remark);
+            const at = event.updatedAt instanceof Date && Number.isFinite(event.updatedAt.getTime())
+              ? event.updatedAt.getTime()
+              : now();
+            onEvent({
+              kind: 'order',
+              at,
+              ...(clientOrderId === undefined ? {} : { clientOrderId }),
+            });
+          });
+          await context.subscribe([TOPIC_PRIVATE]);
+        } catch {
+          // 推送连不上不影响下单/查询；下一次 attach 会再试。
+        }
+      })();
+      return () => {
+        stopped = true;
+        try { void context?.unsubscribe?.([TOPIC_PRIVATE])?.catch(() => undefined); } catch { /* 已断 */ }
+        try { context?.close?.(); } catch { /* 已断 */ }
+        context = undefined;
+      };
     },
 
     /**
