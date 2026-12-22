@@ -489,20 +489,29 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
       : undefined
   );
   const livePnl = amountOf(position.unrealizedPnl);
-  const lastMarkAt = marks?.at(-1)?.at;
-  // 历史点停在账本时刻；实时值接在最后。
+  const qty = amountOf(position.qty);
+  const avg = amountOf(position.avg);
+  const quotePnlPoints = quote?.spark !== undefined && quote.sparkTimes !== undefined
+    && quote.sparkTimes.length === quote.spark.length && qty !== undefined && avg !== undefined
+    ? quote.spark.map((price, index) => ({
+      at: quote.sparkTimes![index]!,
+      pnl: (price - avg) * qty,
+    }))
+    : undefined;
+  const markPnlPoints = (marks ?? []).map((point) => ({
+    at: point.at,
+    pnl: (point.mark - point.avg) * point.qty,
+  }));
+  const pnlPoints = quotePnlPoints ?? markPnlPoints;
+  const lastAt = pnlPoints.at(-1)?.at;
+  // 历史点停在账本/行情时刻；实时值接在最后。
   const returnPoints = [
-    ...(marks ?? []).map((point) => ({
-      at: point.at,
-      pnl: (point.mark - point.avg) * point.qty,
-    })),
+    ...pnlPoints,
     ...(livePnl === undefined ? [] : [{
-      at: Math.max(Date.now(), (lastMarkAt ?? 0) + 1),
+      at: Math.max(Date.now(), (lastAt ?? 0) + 1),
       pnl: livePnl,
     }]),
   ];
-  const qty = amountOf(position.qty);
-  const avg = amountOf(position.avg);
   const liveCost = qty === undefined || avg === undefined ? undefined : Math.abs(qty) * avg;
   const marksCost = marks?.[marks.length - 1] === undefined
     ? undefined

@@ -295,14 +295,23 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
     : undefined;
   const accountPnl = props.accountPerformance !== undefined ? props.accountPerformance.pnl : historyPnl;
   const totalReturn = props.accountPerformance !== undefined ? props.accountPerformance.totalReturn : historyReturn;
-  const spark = values.length >= 2
-    ? sparkDataUri(values, (equity24h ?? 0) >= 0, {
+  const spark = values.length >= 2 ? (() => {
+    const first = chart.points[0];
+    const last = chart.points.at(-1);
+    const span = first !== undefined && last !== undefined ? last.at - first.at : 0;
+    const xs = first !== undefined && span > 0
+      ? chart.points.map((point) => (point.at - first.at) / span)
+      : undefined;
+    return sparkDataUri(values, last !== undefined && first !== undefined
+      ? last.equity >= first.equity
+      : (equity24h ?? 0) >= 0, {
       width: SPARK_WIDTH,
       height: SPARK_HEIGHT,
       palette,
-      reference: equity24hStartOf(points) ?? values[0],
-    })
-    : undefined;
+      reference: values[0],
+      ...(xs === undefined ? {} : { xs }),
+    });
+  })() : undefined;
   const row = (
     <EquitySummaryRow
       equity={props.equity}

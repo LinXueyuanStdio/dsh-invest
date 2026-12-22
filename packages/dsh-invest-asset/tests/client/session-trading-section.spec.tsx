@@ -357,6 +357,42 @@ describe('SessionTradingSection', () => {
     mounted.unmount();
   });
 
+  test('持仓详情的盈亏曲线与报价 24 小时价格共用时间范围', async () => {
+    const start = Date.UTC(2026, 11, 21, 0, 0);
+    const quote = {
+      ...quoteOf('BTC/USDT:USDT', 45_000, 0.46),
+      spark: [44_800, 44_900, 45_000],
+      sparkTimes: [start, start + 12 * 3_600_000, start + 24 * 3_600_000],
+      sparkAxis: { windows: [[start, start + 24 * 3_600_000] as const] },
+    };
+    const position = positionOf('BTC/USDT:USDT', {
+      instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
+      qty: '0.022',
+      avg: '47108.5',
+      mark: '45_000',
+      unrealizedPnl: '-46.39',
+    });
+    const mounted = mount(
+      <PositionHoverContent
+        t={fallbackTranslate}
+        position={position}
+        quote={quote}
+        marks={[{ at: start + 3_600_000, mark: 44_700, avg: 47108.5, qty: 0.022, volume: 1 }]}
+        name="BTC/USDT:USDT"
+        target={{ venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt', family: 'perp' }}
+        currency="USDT"
+        colorScheme="cn"
+        locale="en"
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const startLabel = new Intl.DateTimeFormat('en-US', {
+      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    }).format(start);
+    expect(mounted.query('[data-testid="position-return-chart"]')?.textContent).toContain(startLabel);
+    mounted.unmount();
+  });
+
   test('权益行右上角显示账户权益的 24 小时涨幅', async () => {
     const now = 1_800_000_000_000;
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
