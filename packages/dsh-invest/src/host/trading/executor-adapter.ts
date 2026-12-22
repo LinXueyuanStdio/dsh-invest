@@ -407,6 +407,20 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   const fillCounts = new Map<string, number>();
   /** 本进程已经写进 journal 的 effect；重启后由宿主的 knownOrderIds 补上。 */
   const writtenEffectIds = new Set<string>();
+  /**
+   * 每张单最近一次写进 journal 的形状（instrument/side/qty/price…）。
+   * 撤单受理后要回查 `orderStatus`，它要的 RestingOrder 只能从这里拼；
+   * 重启后的第一轮由 recover 的 writeOrder 重新填上。
+   */
+  const orderShapes = new Map<string, {
+    instrument?: OrderInstrumentRef;
+    side?: 'buy' | 'sell';
+    qty?: number;
+    price?: number;
+    filledQty?: number;
+    venueOrderId?: string;
+    orderType?: string;
+  }>();
 
   function write(event: PendingExecutorEvent): Promise<void> | undefined {
     return input.append?.(event);
@@ -427,6 +441,16 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       kind?: 'liquidation';
     } = {},
   ): Promise<void> | undefined {
+    const shape = orderShapes.get(clientOrderId) ?? {};
+    const next = { ...shape };
+    if (extra.instrument !== undefined) next.instrument = extra.instrument;
+    if (extra.side !== undefined) next.side = extra.side;
+    if (extra.qty !== undefined) next.qty = extra.qty;
+    if (extra.price !== undefined) next.price = extra.price;
+    if (extra.filledQty !== undefined) next.filledQty = extra.filledQty;
+    if (extra.venueOrderId !== undefined) next.venueOrderId = extra.venueOrderId;
+    if (extra.orderType !== undefined) next.orderType = extra.orderType;
+    orderShapes.set(clientOrderId, next);
     return write({
       v: 2,
       type: `order/${status}`,
@@ -802,6 +826,80 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     }
   }
 
+  /**
+   * 撤单被交易所受理之后回查一次，按真实状态收口。
+   *
+   * 受理 ≠ 已撤：Alpaca 会先回 pending_cancel。回查还说 open 时不写
+   * order/canceled，等下一次同步把终态落下来；回查不到（没有 orderStatus、
+   * 认不出这张单、或调用报错）仍按旧行为收口。
+   */
+  async function confirmCancellation(clientOrderId: string): Promise<void> {
+    const shape = orderShapes.get(clientOrderId);
+    if (typeof input.trading.orderStatus !== 'function' || shape === undefined) {
+      await writeOrder(clientOrderId, 'canceled');
+      return;
+    }
+    const instrument = shape.instrument;
+    const side = shape.side;
+    const qty = shape.qty;
+    if (instrument === undefined || side === undefined || qty === undefined) {
+      await writeOrder(clientOrderId, 'canceled');
+      return;
+    }
+    const resting: RestingOrder = {
+      resting: true,
+      clientOrderId,
+      accountId: tradingAccount.id,
+      instrument,
+      side,
+      type: (shape.orderType ?? 'limit') as RestingOrder['type'],
+      qty,
+      price: shape.price ?? 0,
+      filledQty: shape.filledQty ?? 0,
+      ...(shape.venueOrderId === undefined ? {} : { venueOrderId: shape.venueOrderId }),
+      createdAt: 0,
+    };
+    let view: OrderStatusView | undefined;
+    try {
+      view = await input.trading.orderStatus(tradingAccount, resting);
+    } catch {
+      view = undefined;
+    }
+    if (view === undefined || view.status === 'unknown') {
+      await writeOrder(clientOrderId, 'canceled');
+      return;
+    }
+    const already = shape.filledQty ?? 0;
+    const deltaQty = view.filledQty - already;
+    if (deltaQty > 0) {
+      const price = positive(view.incrementalPrice)
+        ?? (view.filledNotional > 0 && view.filledQty > 0 ? view.filledNotional / view.filledQty : shape.price);
+      if (price !== undefined) {
+        await writeFill(clientOrderId, {
+          qty: deltaQty,
+          price,
+          fee: 0,
+          side,
+          instrument,
+          ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
+        });
+      }
+    }
+    const extra = {
+      instrument,
+      side,
+      qty,
+      ...(shape.price === undefined ? {} : { price: shape.price }),
+      ...(view.filledQty > 0 ? { filledQty: view.filledQty } : {}),
+      ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
+    };
+    if (view.status === 'filled') await writeOrder(clientOrderId, 'filled', extra);
+    else if (view.status === 'canceled' || view.status === 'expired') await writeOrder(clientOrderId, 'canceled', extra);
+    else if (view.status === 'rejected') await writeOrder(clientOrderId, 'rejected', extra);
+    else if (view.status === 'partial') await writeOrder(clientOrderId, 'partial', extra);
+    // open：撤单还没生效，不在这里写终态，等同步（watch/对账）收口。
+  }
+
   /** 撤单会推进该标的整条队列。留住调用前的累计值，按增量补记同队列各单。 */
   async function cancelAndRecord(clientOrderId: string) {
     const rows = mode === 'paper' && input.trading.orderStatus && input.trading.openOrders
@@ -818,7 +916,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       await writeState();
       await writeSnapshot();
     } else if (cancelled) {
-      await writeOrder(clientOrderId, 'canceled');
+      if (mode === 'paper') await writeOrder(clientOrderId, 'canceled');
+      else await confirmCancellation(clientOrderId);
     }
     return { cancelled, queued: !!instrument };
   }
