@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { changesPortfolios, createPortfolioSubscription } from '../../../src/host/trading/portfolio-stream.ts';
+import { changesLivePortfolios, changesPortfolios, createPortfolioSubscription } from '../../../src/host/trading/portfolio-stream.ts';
 import type { PortfolioView } from '../../../src/shared/trading/portfolio.ts';
 
 const SNAPSHOT = { portfolios: [] as readonly PortfolioView[], failures: [] as readonly { id: string; message: string }[] };
@@ -129,9 +129,14 @@ describe('失败与停止', () => {
 });
 
 describe('变更判定', () => {
-  test('只有成交会改变组合视图', () => {
+  test('成交与实盘账户快照会改变组合视图', () => {
     expect(changesPortfolios('fill/fill')).toBe(true);
     expect(changesPortfolios('order/filled')).toBe(false);
     expect(changesPortfolios('checkpoint/created')).toBe(false);
+    expect(changesLivePortfolios('book/snapshot')).toBe(true);
+    expect(changesLivePortfolios('reconcile/snapshot')).toBe(true);
+    expect(changesLivePortfolios('fill/fill')).toBe(true);
+    expect(changesLivePortfolios('order/filled')).toBe(false);
+    expect(changesLivePortfolios('checkpoint/created')).toBe(false);
   });
 });

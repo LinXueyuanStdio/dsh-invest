@@ -338,6 +338,8 @@ export interface ExecutorSessionHost {
    * 调用方不需要先问 `size`，这个返回值就是「这次唤醒有没有落到循环上」的答案。
    */
   wake(executorSessionId: string): boolean;
+  /** 对已 attach 的会话立刻跑一次 beforeArm 对账；未 attach 或没有对账端口时返回 false。 */
+  reconcile(executorSessionId: string): Promise<boolean>;
   /** 订阅会话 append（提示流）；不校验存在性，返回幂等 disposer。 */
   watchAppend(executorSessionId: string, listener: (event: ExecutorEvent) => void): () => void;
   /** 订阅本工作区全部会话的 append（组合视图）；返回幂等 disposer。 */
@@ -1336,6 +1338,13 @@ export function createExecutorSessionHost(
     // 唤醒与 bar 都直接问 runtime：只有它知道这条会话此刻还有没有活着的 loop。
     // 宿主这一层不缓存「正在跑」的判断，否则 stop 之后它会先看到过期答案。
     wake: (executorSessionId) => runtime.wake(executorSessionId),
+    reconcile: async (executorSessionId) => {
+      if (options.beforeArm === undefined || !active.has(executorSessionId)) return false;
+      const cached = composes.get(executorSessionId);
+      if (cached === undefined) return false;
+      await options.beforeArm(cached.handle, cached.compose);
+      return true;
+    },
     watchAppend: (executorSessionId, listener) => service.watchAppend(executorSessionId, listener),
     watchAppendAll: (listener) => service.watchAppendAll(listener),
     onBar: (executorSessionId, bar) => runtime.onBar(executorSessionId, bar),

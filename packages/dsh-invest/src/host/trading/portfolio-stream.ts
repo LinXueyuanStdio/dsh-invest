@@ -40,6 +40,11 @@ export function changesPortfolios(eventType: string): boolean {
   return eventType === 'fill/fill';
 }
 
+/** 实盘栈的账户快照与对账同样改变账户视图，不能等下一笔成交。 */
+export function changesLivePortfolios(eventType: string): boolean {
+  return changesPortfolios(eventType) || eventType === 'book/snapshot' || eventType === 'reconcile/snapshot';
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

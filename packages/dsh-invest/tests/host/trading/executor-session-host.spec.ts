@@ -638,6 +638,25 @@ test('writes session/failed when a running recovery cannot reconcile', async () 
   expect(events.at(-1)).toMatchObject({ type: 'session/failed', data: { code: 'recovery-failed' } });
 });
 
+test('reconcile runs beforeArm on demand only for an attached session', async () => {
+  let calls = 0;
+  const { host } = await rig({
+    beforeArm: async (handle) => {
+      expect(handle.id).toBe(SESSION);
+      calls += 1;
+    },
+  });
+  await host.create(header(), 'human:lxy');
+  const before = calls;
+  expect(await host.reconcile(SESSION)).toBe(true);
+  expect(calls).toBe(before + 1);
+  expect(host.activeIds()).toContain(SESSION);
+  expect(await host.reconcile('exs_missing')).toBe(false);
+  await host.stop(SESSION);
+  expect(await host.reconcile(SESSION)).toBe(false);
+  expect(calls).toBe(before + 1);
+});
+
 test('resume attaches a running session in the background exactly once', async () => {
   const first = await rig();
   await first.host.create(header(), 'human:lxy');

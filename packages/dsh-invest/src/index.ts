@@ -191,7 +191,7 @@ import { createExecutorPlanners, EXECUTOR_KIND_INFOS } from './host/mux/kinds/ex
 import { createQuotesPlanner, QUOTES_KIND_INFO } from './host/mux/kinds/quotes.ts';
 import { createPortfoliosPlanner, PORTFOLIOS_KIND_INFO } from './host/mux/kinds/portfolios.ts';
 import { createWatchlistPlanner, WATCHLIST_KIND_INFO } from './host/mux/kinds/watchlist.ts';
-import { changesPortfolios, createPortfolioSubscription } from './host/trading/portfolio-stream.ts';
+import { changesLivePortfolios, changesPortfolios, createPortfolioSubscription } from './host/trading/portfolio-stream.ts';
 import { createQuotesSubscription } from './host/quotes/subscription.ts';
 import { createFeedQuoteSource } from './host/quotes/bar-quotes.ts';
 import { createQuoteService, type QuoteService } from './host/quotes/service.ts';
@@ -5238,6 +5238,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
+    if (isLiveExecutorSession(executorSessionId) && options.before === undefined) {
+      const stack = await liveStackFor(root);
+      await stack.host.reconcile(executorSessionId).catch((error: unknown) => {
+        log.warn(`[dsh-invest] live equity reconcile failed for ${executorSessionId}:${describeError(error)}`);
+      });
+    }
     const [points, marks] = await Promise.all([
       equityHistoryFor(root, executorSessionId).catch(() => []),
       (async () => {
@@ -5272,6 +5278,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(agentSessionId === undefined ? {} : { sessionId: agentSessionId }),
       ...(workspace === undefined ? {} : { workspace }),
     });
+    if (isLiveExecutorSession(executorSessionId)) {
+      const stack = await liveStackFor(root);
+      await stack.host.reconcile(executorSessionId).catch((error: unknown) => {
+        log.warn(`[dsh-invest] live equity reconcile failed for ${executorSessionId}:${describeError(error)}`);
+      });
+    }
     const points = await equityHistoryFor(root, executorSessionId);
     const times = [...new Set(points.map((point) => point.at))].sort((left, right) => left - right);
     const keep = new Set(times.slice(-EQUITY_LIVE_POINTS));
@@ -7192,9 +7204,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 const unwatchAppend = executorHostFor(root).watchAppendAll((_executorSessionId, event) => {
                   if (changesPortfolios(event.type)) listener();
                 });
+                let unwatchLive: (() => void) | undefined;
+                let disposed = false;
+                /*
+                 * 实盘会话在独立的 live 栈里，普通栈的 watchAppendAll 看不到它的
+                 * venue 快照；只监听成交会让资产页的账户权益一直等下一次手动刷新。
+                 */
+                void liveStackFor(root).then((stack) => {
+                  if (disposed) return;
+                  unwatchLive = stack.host.watchAppendAll((executorSessionId, event) => {
+                    if (isLiveExecutorSession(executorSessionId) && changesLivePortfolios(event.type)) listener();
+                  });
+                }).catch(() => undefined);
                 return () => {
+                  disposed = true;
                   unwatchTrading();
                   unwatchAppend();
+                  unwatchLive?.();
                 };
               };
               return createPortfolioSubscription({
