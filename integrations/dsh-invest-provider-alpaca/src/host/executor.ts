@@ -90,12 +90,15 @@ interface HttpResult {
   readonly text: string;
 }
 
-/** 本执行器额外报告 `availableCash`（购买力），供宿主投影到 book/snapshot。 */
+/** 账户快照：cash / equity / 持仓，以及购买力、保证金与当日盈亏。 */
 interface AlpacaAccountSnapshot {
   readonly cash: number;
   readonly positions: readonly HoldingView[];
   readonly equity?: number;
-  readonly availableCash?: number;
+  readonly buyingPower?: number;
+  readonly margin?: number;
+  readonly maintenanceMargin?: number;
+  readonly dayPnl?: number;
 }
 
 /** 上游 HTTP 错误；字段名避开 order-gate 认识的 `code`，避免误判成拒单。 */
