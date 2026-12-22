@@ -42,7 +42,7 @@ import { readExecutorSessionEquity } from 'dsh-invest/client';
 import { loadSymbolQuotes } from 'dsh-invest/client';
 import { formatMoney, formatPct } from '../format.ts';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
-import { quoteSparkUri, sparkDataUri, type SparkPalette } from 'dsh-invest/client';
+import { quoteSparkUri, sparkDataUri, sparkXsOfQuote, type SparkPalette } from 'dsh-invest/client';
 import {
   sessionIdOfSlot,
   useSessionWorkspaceOfSlot,
@@ -51,7 +51,7 @@ import {
 import { openExecutorSession, openTradingWorkbench } from 'dsh-invest/client';
 import { useAssetKit } from '../viewkit.ts';
 import { SessionEquityHover } from './session-equity-hover.tsx';
-import { markedSessionViewOf } from './session-trading-marks.ts';
+import { markedSessionViewOf, positionPnlAt } from './session-trading-marks.ts';
 import { accountPerformanceOf } from './session-account-performance.ts';
 import type { AssetPortfolio } from '../types.ts';
 import { QuoteHoverCard } from 'dsh-invest-ui-primitives';
@@ -182,6 +182,12 @@ function returnPctOf(position: PositionView): number | undefined {
   const qty = amountOf(position.qty);
   const avg = amountOf(position.avg);
   if (pnl === undefined || qty === undefined || avg === undefined || qty === 0 || avg <= 0) return undefined;
+  if (position.instrument.market?.startsWith('inverse-') === true) {
+    const mark = amountOf(position.mark);
+    return mark === undefined || !Number.isFinite(mark) || mark <= 0
+      ? undefined
+      : ((mark - avg) / avg) * Math.sign(qty) * 100;
+  }
   const cost = Math.abs(qty) * avg;
   return cost > 0 ? (pnl / cost) * 100 : undefined;
 }
@@ -495,13 +501,13 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
     && quote.sparkTimes.length === quote.spark.length && qty !== undefined && avg !== undefined
     ? quote.spark.map((price, index) => ({
       at: quote.sparkTimes![index]!,
-      pnl: (price - avg) * qty,
+      pnl: positionPnlAt(position, price) ?? 0,
     }))
     : undefined;
-  const markPnlPoints = (marks ?? []).map((point) => ({
-    at: point.at,
-    pnl: (point.mark - point.avg) * point.qty,
-  }));
+  const markPnlPoints = (marks ?? []).flatMap((point) => {
+    const pnl = positionPnlAt({ ...position, qty: String(point.qty), avg: String(point.avg) }, point.mark);
+    return pnl === undefined ? [] : [{ at: point.at, pnl }];
+  });
   const pnlPoints = quotePnlPoints ?? markPnlPoints;
   const lastAt = pnlPoints.at(-1)?.at;
   // 历史点停在账本/行情时刻；实时值接在最后。
@@ -516,6 +522,10 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
   const marksCost = marks?.[marks.length - 1] === undefined
     ? undefined
     : Math.abs(marks[marks.length - 1]!.qty) * marks[marks.length - 1]!.avg;
+  const quoteXs = quote === undefined ? undefined : sparkXsOfQuote(quote);
+  const returnXs = quotePnlPoints !== undefined && quoteXs !== undefined && quoteXs.length === quotePnlPoints.length
+    ? [...quoteXs, quoteXs.at(-1) ?? 1]
+    : undefined;
   return (
     <QuoteHoverCard
       display={display}
@@ -535,6 +545,7 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
         <PositionReturnChart
           points={returnPoints}
           cost={liveCost ?? marksCost}
+          {...(returnXs === undefined ? {} : { xs: returnXs })}
           t={t}
           locale={locale}
         />

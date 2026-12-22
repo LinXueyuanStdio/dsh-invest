@@ -13,9 +13,10 @@ export interface PositionReturnPoint {
   readonly pnl: number;
 }
 
-export function PositionReturnChart({ points, cost, t, locale }: {
+export function PositionReturnChart({ points, cost, xs, t, locale }: {
   readonly points: readonly PositionReturnPoint[];
   readonly cost: number | undefined;
+  readonly xs?: readonly number[];
   readonly t: Translate;
   readonly locale: 'zh' | 'en';
 }): ReactElement {
@@ -28,6 +29,7 @@ export function PositionReturnChart({ points, cost, t, locale }: {
   return (
     <ValueHoverChart
       points={points.map((point) => ({ at: point.at, value: point.pnl }))}
+      {...(xs === undefined ? {} : { xs })}
       locale={locale}
       labels={{
         loading: t('quoteHover.chart.loading'),

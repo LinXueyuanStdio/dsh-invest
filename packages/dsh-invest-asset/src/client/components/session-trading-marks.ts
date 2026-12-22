@@ -14,6 +14,23 @@ function amountOf(raw: string | null | undefined): number | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
+/** 反向合约（币本位）：浮盈按张数×面值×(1/均价−1/标记价)算。 */
+function isInversePosition(position: Pick<PositionView, 'instrument'>): boolean {
+  return position.instrument.market?.startsWith('inverse-') === true;
+}
+
+export function positionPnlAt(position: PositionView, price: number): number | undefined {
+  const qty = amountOf(position.qty);
+  const avg = amountOf(position.avg);
+  if (qty === undefined || avg === undefined || qty === 0 || avg <= 0 || !Number.isFinite(price) || price <= 0) {
+    return undefined;
+  }
+  if (!isInversePosition(position)) return (price - avg) * qty;
+  const notional = amountOf(position.notional);
+  if (notional === undefined || notional === 0) return undefined;
+  return Math.sign(qty) * Math.abs(notional) * (1 / avg - 1 / price);
+}
+
 function quotePriceOf(quote: WatchlistQuote | undefined): number | undefined {
   const price = quote?.price;
   return price !== undefined && Number.isFinite(price) && price > 0 ? price : undefined;
@@ -24,15 +41,14 @@ export function markedPositionOf(position: PositionView, quote: WatchlistQuote |
   const markPrice = quotePriceOf(quote);
   const mark = amountOf(position.mark);
   if (markPrice === undefined || mark === undefined || mark <= 0 || markPrice === mark) return position;
-  const qty = amountOf(position.qty);
-  const avg = amountOf(position.avg);
-  if (qty === undefined || avg === undefined) return position;
+  const pnl = positionPnlAt(position, markPrice);
+  if (pnl === undefined) return position;
   const notional = amountOf(position.notional);
   return {
     ...position,
     mark: String(markPrice),
-    unrealizedPnl: String((markPrice - avg) * qty),
-    ...(notional === undefined ? {} : { notional: String(notional * (markPrice / mark)) }),
+    unrealizedPnl: String(pnl),
+    ...(notional === undefined || isInversePosition(position) ? {} : { notional: String(notional * (markPrice / mark)) }),
   };
 }
 

@@ -12,6 +12,7 @@ import type { WatchlistQuote } from 'dsh-invest/client/service';
 import { createLocaleSource, fallbackTranslate } from '../../src/client/i18n.ts';
 import { PositionHoverContent, SessionTradingSection } from '../../src/client/components/session-trading-section.tsx';
 import { equityChartWindowOf } from '../../src/client/components/session-equity-hover.tsx';
+import { markedPositionOf, positionPnlAt } from '../../src/client/components/session-trading-marks.ts';
 import type { SessionsSelectorLike } from 'dsh-invest/client/service';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -391,6 +392,21 @@ describe('SessionTradingSection', () => {
     }).format(start);
     expect(mounted.query('[data-testid="position-return-chart"]')?.textContent).toContain(startLabel);
     mounted.unmount();
+  });
+
+  test('币本位反向合约按面值公式重估盈亏', () => {
+    const position = positionOf('BTC/USD:USD', {
+      instrument: { venue: 'binance', ticker: 'BTC/USD:USD', market: 'inverse-btc' },
+      qty: '100',
+      avg: '50000',
+      mark: '50000',
+      notional: '10000',
+      unrealizedPnl: '0',
+    });
+    expect(positionPnlAt(position, 55_000)).toBeCloseTo(0.0181818, 6);
+    const marked = markedPositionOf(position, quoteOf('BTC/USD:USD', 55_000, 10));
+    expect(Number(marked.unrealizedPnl)).toBeCloseTo(0.0181818, 6);
+    expect(marked.notional).toBe('10000');
   });
 
   test('权益行右上角显示账户权益的 24 小时涨幅', async () => {
