@@ -28,8 +28,8 @@ check(pkg.dsh?.bundle?.patch === './cordis.patch.yml', 'dsh.bundle.patch 指向 
 check(pkg.exports?.['.'] === './lib/index.js', 'exports["."] 指向 host 产物');
 check(pkg.exports?.['./locale/*.json'] === './locale/*.json', 'exports["./locale/*.json"] 指向组件展示元数据');
 // 客户端半（有就打开）:
-// check(pkg.exports?.['./client'] === './lib/client.js', 'exports["./client"] 指向浏览器产物');
-// check(pkg.dsh?.client?.platform === 'web', 'dsh.client.platform = web');
+check(pkg.exports?.['./client'] === './lib/client.js', 'exports["./client"] 指向浏览器产物');
+check(pkg.dsh?.client?.platform === 'web', 'dsh.client.platform = web');
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-provider-krx'), 'cordis.patch.yml 里的 insert 用完整包名');
 check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
@@ -51,7 +51,7 @@ try {
 }
 
 if (files !== null) {
-  for (const one of ['lib/index.js', 'cordis.patch.yml', 'package.json', 'locale/en.json', 'locale/zh.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+  for (const one of ['lib/index.js', 'lib/client.js', 'cordis.patch.yml', 'package.json', 'locale/en.json', 'locale/zh.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
     check(files.includes(one), `包里含 ${one}`);
   }
   const leaked = files.filter(

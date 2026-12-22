@@ -1,6 +1,7 @@
 /** Polymarket 浏览器半：注册一条带美元缩写的 24h 成交额列。 */
 
 import type { WatchlistColumnContribution, WatchlistQuote } from 'dsh-invest/client/service';
+import { registerPolymarketExecutorUi } from './executor-ui.tsx';
 
 interface WatchlistFace {
   readonly features?: readonly string[];
@@ -18,6 +19,7 @@ interface LocaleFace {
 }
 
 interface ClientCtx {
+  effect?(fn: () => () => void, label?: string): unknown;
   inject?(deps: readonly string[], callback: (injected: { get(name: string): unknown }) => unknown): unknown;
 }
 
@@ -45,6 +47,7 @@ function amountOf(quote: WatchlistQuote | undefined): number | undefined {
 
 /** 浏览器半入口。 */
 export function apply(ctx: ClientCtx): void {
+  registerPolymarketExecutorUi(ctx);
   if (typeof ctx.inject !== 'function') return;
   ctx.inject(['invest', 'locale'], (injected) => {
     const invest = investOf(injected.get('invest'));

@@ -6,6 +6,7 @@
 
 import type { WatchlistColumnContribution, WatchlistQuote } from 'dsh-invest/client/service';
 import { registerRankings } from './rankings.ts';
+import { registerSinaExecutorUi } from './executor-ui.tsx';
 
 interface WatchlistFace {
   readonly features?: readonly string[];
@@ -29,6 +30,7 @@ interface SlotsLike {
 }
 
 interface ClientCtx {
+  effect?(fn: () => () => void, label?: string): unknown;
   inject?(deps: readonly string[], callback: (injected: { get(name: string): unknown }) => unknown): unknown;
 }
 
@@ -58,6 +60,7 @@ function cellValueOf(quote: WatchlistQuote | undefined, field: 'open' | 'high' |
 
 /** 浏览器半入口。 */
 export function apply(ctx: ClientCtx): void {
+  registerSinaExecutorUi(ctx);
   if (typeof ctx.inject !== 'function') return;
   ctx.inject(['slots'], (injected) => {
     const slots = recordOf(injected.get('slots'));

@@ -12,6 +12,7 @@
 
 import type { LocaleFace } from 'dsh-invest/client/service';
 import { setLocaleFace, translateNow } from './locale.ts';
+import { registerTencentExecutorUi } from './executor-ui.tsx';
 
 /** Cordis 插件名（= 包名，也是 ModuleLoader id）。 */
 export const name = 'dsh-invest-provider-tencent-finance';
@@ -89,5 +90,6 @@ function registerColumns(ctx: ClientCtx): void {
  * @param ctx - 浏览器插件 context。
  */
 export function apply(ctx: ClientCtx): void {
+  registerTencentExecutorUi(ctx);
   registerColumns(ctx);
 }

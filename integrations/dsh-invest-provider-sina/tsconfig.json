@@ -37,5 +37,5 @@
       "dsh-invest-home/client/service": ["../../packages/dsh-invest-home/src/client/service.ts"]
     }
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

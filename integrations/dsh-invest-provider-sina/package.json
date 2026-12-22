@@ -74,7 +74,9 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
-    "dsh-invest": "workspace:^"
+    "dsh-invest": "workspace:^",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
@@ -82,7 +84,20 @@
     "dsh-invest-executor-paper": "workspace:*",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "dsh-invest-executor-ui": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  }
 }

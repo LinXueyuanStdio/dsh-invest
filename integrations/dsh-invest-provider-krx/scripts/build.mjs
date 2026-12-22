@@ -8,8 +8,14 @@
  */
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
+import {
+  CLIENT_EXTERNAL,
+  CLIENT_FOOTER,
+  clientBanner,
+} from '../../../packages/dsh-invest/scripts/esbuild-config.mjs';
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+const CLIENT_BANNER = clientBanner(pkg.name);
 
 /*
  * 上游标记：每个数据面至少一个，写域名 + 关键路径 + 上游字段名。
@@ -40,8 +46,31 @@ await build({
   charset: 'utf8',
 });
 
+await build({
+  absWorkingDir: new URL('..', import.meta.url).pathname,
+  entryPoints: ['src/client/index.ts'],
+  outfile: 'lib/client.js',
+  bundle: true,
+  format: 'cjs',
+  platform: 'browser',
+  target: ['es2022'],
+  jsx: 'automatic',
+  external: [...CLIENT_EXTERNAL, 'dsh-invest/client'],
+  mainFields: ['browser', 'module', 'main'],
+  sourcemap: true,
+  charset: 'utf8',
+  banner: { js: CLIENT_BANNER },
+  footer: { js: CLIENT_FOOTER },
+});
+
 const indexJs = await readFile(new URL('../lib/index.js', import.meta.url), 'utf8');
+const clientJs = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
 const problems = [];
+if (clientJs.trim() === '') problems.push('lib/client.js 为空');
+if (!clientJs.startsWith(CLIENT_BANNER)) problems.push('lib/client.js 的 banner id 与包名不一致 —— Desktop 会拒绝加载。');
+if (!clientJs.includes(CLIENT_FOOTER.trim())) problems.push('lib/client.js 缺少收尾的 factory footer。');
+if (pkg.dsh?.client?.platform !== 'web') problems.push('清单没有声明 dsh.client.platform = web');
+if (!clientJs.includes('data-executor-ui')) problems.push('lib/client.js 里没有执行器界面 —— 提供方界面没被打包。');
 
 if (indexJs.trim() === '') problems.push('lib/index.js 为空');
 if (pkg.name !== 'dsh-invest-provider-krx') {
