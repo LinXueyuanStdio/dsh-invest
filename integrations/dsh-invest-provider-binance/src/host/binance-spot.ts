@@ -38,7 +38,7 @@ import {
   type SymbolFilters,
 } from './binance-rest.ts';
 import { executionError } from './execution-error.ts';
-import { binanceOrderFormOf } from './order-form.ts';
+import { binanceOrderFormOf, binancePreviewOf } from './order-form.ts';
 import {
   watchBinanceUserStream,
   type BinanceAccountEvent,
@@ -214,6 +214,11 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         postOnly: true,
         reduceOnly: false,
       });
+    },
+
+    async previewOrder(intent: OrderIntent, account: TradingAccount) {
+      const filters = await rest.filtersFor(account, upstreamTickerOf(intent.instrument), '/api/v3/exchangeInfo');
+      return binancePreviewOf({ intent, filters, perp: false });
     },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {

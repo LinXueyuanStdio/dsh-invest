@@ -7,8 +7,8 @@
  * @module dsh-invest-provider-binance/host/order-form
  */
 
-import type { OrderForm, OrderFormEntry, OrderFormField } from 'dsh-invest';
-import type { SymbolFilters } from './binance-rest.ts';
+import type { OrderForm, OrderFormEntry, OrderFormField, OrderIntent, OrderPreview } from 'dsh-invest';
+import { formatStep, type SymbolFilters } from './binance-rest.ts';
 
 const LIMIT_LIKE = new Set(['limit', 'stop-limit', 'take-profit-limit']);
 const MARKET_LIKE = new Set(['market', 'stop-market', 'take-profit-market', 'trailing-stop']);
@@ -56,6 +56,54 @@ function fieldsFor(type: string, input: BinanceOrderFormInput): OrderFormField[]
     default:
       return [];
   }
+}
+
+export interface BinancePreviewInput {
+  readonly intent: OrderIntent;
+  readonly filters: SymbolFilters;
+  readonly perp: boolean;
+  /** COIN-M：数量是张数，名义价值要用合约面值而不是 张数 × 价格。 */
+  readonly contracts?: boolean;
+}
+
+/**
+ * 只算不下：用与 `place` 同一套步长/最小值规则给出规整后的量价与拒单理由。
+ *
+ * issues 用票务认识的码（`qty-invalid` / `price-invalid` / `order-too-small`），
+ * 这样票据能把理由挂到对应的输入框下。
+ */
+export function binancePreviewOf(input: BinancePreviewInput): OrderPreview {
+  const { intent, filters } = input;
+  const issues: string[] = [];
+  const limitLike = intent.type === 'limit';
+  const referencePrice = limitLike ? intent.limitPrice : intent.referencePrice;
+  if (!Number.isFinite(intent.qty) || intent.qty <= 0) issues.push('qty-invalid');
+  if (!Number.isFinite(referencePrice) || referencePrice <= 0) issues.push('price-invalid');
+  const stepSize = input.perp && intent.type === 'market'
+    ? filters.marketStepSize ?? filters.stepSize
+    : filters.stepSize;
+  const minQty = input.perp && intent.type === 'market'
+    ? filters.marketMinQty ?? filters.minQty
+    : filters.minQty;
+  const qty = Number(formatStep(Number.isFinite(intent.qty) ? intent.qty : 0, stepSize));
+  const price = Number(formatStep(Number.isFinite(referencePrice) ? referencePrice : 0, filters.tickSize));
+  if (qty <= 0) issues.push('order-too-small');
+  if (minQty !== undefined && qty < minQty) issues.push('order-too-small');
+  const rawNotional = input.contracts === true && filters.contractSize !== undefined
+    ? qty * filters.contractSize
+    : qty * price;
+  // 1.23456 × 100 在 IEEE-754 里是 123.45600000000002；名义价值保留 15 位有效数字即可去掉这种噪声。
+  const notional = Number.isFinite(rawNotional) ? Number(rawNotional.toPrecision(15)) : rawNotional;
+  if (filters.minNotional !== undefined && notional < filters.minNotional) issues.push('order-too-small');
+  return {
+    qty,
+    price,
+    notional,
+    ...(filters.minNotional === undefined ? {} : { minNotional: filters.minNotional }),
+    ...(minQty === undefined ? {} : { minQty }),
+    ...(stepSize === undefined || !(Number(stepSize) > 0) ? {} : { stepSize: Number(stepSize) }),
+    ...(issues.length === 0 ? {} : { issues }),
+  };
 }
 
 /**

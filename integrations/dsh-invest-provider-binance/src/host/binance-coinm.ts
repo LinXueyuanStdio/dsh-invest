@@ -45,7 +45,7 @@ import {
   type SymbolFilters,
 } from './binance-rest.ts';
 import { executionError } from './execution-error.ts';
-import { binanceOrderFormOf } from './order-form.ts';
+import { binanceOrderFormOf, binancePreviewOf } from './order-form.ts';
 import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
 import { parseFuturesUserFrame } from './binance-futures.ts';
 import {
@@ -307,6 +307,11 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         reduceOnly: true,
         leverageMax,
       });
+    },
+
+    async previewOrder(intent: OrderIntent, account: TradingAccount) {
+      const filters = await rest.filtersFor(account, binanceCoinmSymbol(intentTickerOf(intent)), '/dapi/v1/exchangeInfo');
+      return binancePreviewOf({ intent, filters, perp: true, contracts: true });
     },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
