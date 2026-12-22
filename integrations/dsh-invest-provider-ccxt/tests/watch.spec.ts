@@ -64,6 +64,7 @@ function baseExchange(overrides: Partial<CcxtExchangeLike> = {}): CcxtExchangeLi
     markets: {},
     has: {},
     async loadMarkets() { return this.markets; },
+    async fetchOHLCV() { return []; },
     async createOrder() { return { id: 'v1', status: 'open', amount: 1, filled: 0 }; },
     async fetchOpenOrders() { return []; },
     async fetchBalance() { return { total: {} }; },

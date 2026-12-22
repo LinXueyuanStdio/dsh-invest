@@ -20,6 +20,7 @@ import type {
   HoldingView,
   OrderIntent,
   OrderModification,
+  OrderPreview,
   OrderStatusView,
   PaperInstrument,
   RestingOrder,
@@ -121,6 +122,13 @@ function isAuthError(error: unknown): boolean {
 }
 
 const LIMIT_LIKE = new Set(['limit', 'stop-limit', 'take-profit-limit']);
+
+/** 按步长向下取整（15 位有效数字消掉二进制浮点噪声）。 */
+function roundDownStep(value: number, step: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(step) || step <= 0) return value;
+  const steps = Math.floor(Number((value / step).toPrecision(15)));
+  return Number((steps * step).toPrecision(15));
+}
 
 function entryTypeOf(intent: OrderIntent): string {
   if (intent.trailingStop !== undefined) return 'trailing-stop';
@@ -264,6 +272,42 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
         derivative,
         ...(spec.instrument === undefined ? {} : { instrument: spec.instrument }),
       });
+    },
+
+    /**
+     * 只算不下：用与 `place` 一致的步长/最小规则算出规整后的量价与名义。
+     * 交易所的规则来自 `marketSpecOf`（ccxt 市场的 precision / limits）。
+     */
+    async previewOrder(intent: OrderIntent, account: TradingAccount): Promise<OrderPreview> {
+      const issues: string[] = [];
+      const entryType = entryTypeOf(intent);
+      if (!(entryTypes as readonly string[]).includes(entryType)) {
+        issues.push(`ccxt: ${info.id} 不支持 ${entryType}`);
+      }
+      if (intent.postOnly === true && !info.has.createPostOnlyOrder) issues.push('post-only is not supported');
+      if (intent.reduceOnly === true && !derivative) issues.push('reduce-only is not supported on spot');
+      const price = orderPrice(intent);
+      if (!Number.isFinite(intent.qty) || intent.qty <= 0) issues.push('qty-invalid');
+      if (!Number.isFinite(price) || price <= 0) issues.push('price-invalid');
+      const spec = await marketSpecOf(account, intent.instrument.ticker);
+      const step = spec.instrument?.stepSize;
+      const tick = spec.instrument?.tickSize;
+      const qty = step !== undefined ? roundDownStep(intent.qty, step) : intent.qty;
+      const roundedPrice = tick !== undefined ? roundDownStep(price, tick) : price;
+      if (!(qty > 0)) issues.push('order-too-small');
+      if (spec.instrument?.minQty !== undefined && qty < spec.instrument.minQty) issues.push('order-too-small');
+      const rawNotional = Number.isFinite(qty) && Number.isFinite(roundedPrice) ? qty * roundedPrice : 0;
+      const notional = rawNotional > 0 ? Number(rawNotional.toPrecision(15)) : rawNotional;
+      if (spec.instrument?.minNotional !== undefined && notional < spec.instrument.minNotional) issues.push('order-too-small');
+      return {
+        qty,
+        price: roundedPrice,
+        notional,
+        ...(spec.instrument?.minNotional === undefined ? {} : { minNotional: spec.instrument.minNotional }),
+        ...(spec.instrument?.minQty === undefined ? {} : { minQty: spec.instrument.minQty }),
+        ...(step === undefined ? {} : { stepSize: step }),
+        ...(issues.length === 0 ? {} : { issues }),
+      };
     },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
