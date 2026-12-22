@@ -298,3 +298,13 @@ describe('fills', () => {
     expect(request.url.searchParams.get('before')).toBe('200');
   });
 });
+
+it.each([
+  { data: [{ token_id: 'invalid', current_size: 1 }], pagination: { has_more: false } },
+  { data: [], pagination: { has_more: true } },
+  { data: [], pagination: { has_more: true, next_cursor: 'same' } },
+])('refuses to publish an incomplete position snapshot %j', async (body) => {
+  const { executor } = makeExecutor(({ url }) => url.pathname === '/balance-allowance'
+    ? { status: 200, body: { balance: '7000000' } } : { status: 200, body });
+  await expect(executor.snapshot!(ACCOUNT)).rejects.toMatchObject({ code: 'venue-error' });
+});

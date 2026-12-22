@@ -248,6 +248,13 @@ export function createPolymarketLiveExecutor(
   const maxPositionPages = options.maxPositionPages ?? 20;
   const saltOf = options.salt ?? generatedSalt;
 
+  function key(account: TradingAccount, id: string): string {
+    if (account.mode !== 'live') throw executionError('not-covered', 'polymarket-live-account-required');
+    return JSON.stringify([account.connectionId, account.id, id]);
+  }
+
+  // 发送后即使丢失响应也不能重签同一意图，否则随机 salt 会变成另一张单。
+  const sent = new Set<string>();
   const localToVenue = new Map<string, string>();
   const venueToLocal = new Map<string, string>();
   const instrumentByVenueOrder = new Map<string, OrderInstrumentRef>();
@@ -257,12 +264,14 @@ export function createPolymarketLiveExecutor(
   const CACHE_TTL_MS = 60_000;
 
   async function fetchFor(account: TradingAccount): Promise<ClobFetch> {
+    if (account.mode !== 'live') throw executionError('not-covered', 'polymarket-live-account-required');
     if (options.fetchOf !== undefined) return await options.fetchOf(account);
     if (options.fetch !== undefined) return options.fetch;
     throw executionError('venue-error', 'polymarket-fetch-missing: executor has no egress');
   }
 
   async function readCredentialValues(account: TradingAccount): Promise<PolymarketCredentialValues | undefined> {
+    if (account.mode !== 'live') throw executionError('not-covered', 'polymarket-live-account-required');
     if (options.credentials === undefined) return undefined;
     const target: CredentialTarget = {
       id: account.id,
@@ -291,7 +300,7 @@ export function createPolymarketLiveExecutor(
     const identity = await identityOf(account);
     const fetchImpl = await fetchFor(account);
     const fingerprint = fingerprintOf(identity);
-    const cacheKey = `${account.connectionId ?? ''}/${account.id}`;
+    const cacheKey = key(account, 'auth');
     const cached = authCache.get(cacheKey);
     if (cached !== undefined && cached.fingerprint === fingerprint) {
       return { identity, auth: await cached.promise, fetchImpl };
@@ -440,18 +449,19 @@ export function createPolymarketLiveExecutor(
   }
 
   function rememberOrder(
+    account: TradingAccount,
     venueOrderId: string | undefined,
     clientOrderId: string,
     instrument: OrderInstrumentRef,
   ): void {
     if (venueOrderId === undefined || venueOrderId === '') return;
-    localToVenue.set(clientOrderId, venueOrderId);
-    venueToLocal.set(venueOrderId, clientOrderId);
-    instrumentByVenueOrder.set(venueOrderId, instrument);
+    localToVenue.set(key(account, clientOrderId), venueOrderId);
+    venueToLocal.set(key(account, venueOrderId), clientOrderId);
+    instrumentByVenueOrder.set(key(account, venueOrderId), instrument);
   }
 
-  function localIdForVenue(venueOrderId: string): string {
-    return venueToLocal.get(venueOrderId) ?? venueOrderId;
+  function localIdForVenue(account: TradingAccount, venueOrderId: string): string {
+    return venueToLocal.get(key(account, venueOrderId)) ?? venueOrderId;
   }
 
   async function fetchAssetIdForOrder(account: TradingAccount, intent: OrderIntent): Promise<ResolvedOutcome> {
@@ -577,7 +587,7 @@ export function createPolymarketLiveExecutor(
         const constraints = constraintsOf(book, outcome.market);
         const price = intent.type === 'limit'
           ? intent.limitPrice
-          : (marketablePriceOf(book, intent.side, intent.qty) ?? intent.referencePrice);
+          : (marketablePriceOf(book, intent.side, intent.qty) ?? Number.NaN);
         const amounts = orderAmountsOf({
           side: intent.side,
           price,
@@ -601,6 +611,10 @@ export function createPolymarketLiveExecutor(
     },
 
     async place(intent, account): Promise<unknown> {
+      const localKey = key(account, intent.clientOrderId);
+      if (intent.accountId !== account.id) throw executionError('rejected', 'polymarket-account-mismatch');
+      if (intent.notional !== undefined || intent.orderClass !== undefined) throw executionError('not-covered', 'polymarket-order-type');
+      if (sent.has(localKey)) throw executionError('unknown', 'polymarket-already-submitted');
       if (intent.reduceOnly === true) {
         throw executionError('not-covered', 'polymarket-reduce-only-unsupported');
       }
@@ -623,7 +637,7 @@ export function createPolymarketLiveExecutor(
       });
       const price = intent.type === 'limit'
         ? intent.limitPrice
-        : (marketablePriceOf(book, intent.side, intent.qty) ?? intent.referencePrice);
+        : (marketablePriceOf(book, intent.side, intent.qty) ?? Number.NaN);
       if (!Number.isFinite(price) || price <= 0 || price >= 1) {
         throw executionError('rejected', 'polymarket-price-required');
       }
@@ -659,6 +673,26 @@ export function createPolymarketLiveExecutor(
         ...(book.version === undefined ? {} : { bookVersion: book.version }),
         negRisk: book.negRisk,
       });
+      const geo = await clobRequest(client.fetchImpl, 'https://polymarket.com', {
+        method: 'GET', path: '/api/geoblock', now,
+      });
+      if (geo.status !== 200 || recordOf(geo.body)?.['blocked'] !== false) {
+        throw executionError('rejected', 'polymarket-location-unavailable');
+      }
+      // 只读授权。复用本次下单的身份，避免检查期间切换密钥后向另一个钱包发单。
+      const funding = await clobRequest(client.fetchImpl, clobBase, {
+        method: 'GET', path: CLOB_PATHS.balanceAllowance, now,
+        l2: l2CredentialsOf(client.identity, client.auth),
+        query: { signature_type: signatureType, ...(intent.side === 'buy'
+          ? { asset_type: 'COLLATERAL' } : { asset_type: 'CONDITIONAL', token_id: outcome.assetId }) },
+      });
+      if (funding.status !== 200) clobReadError(funding, 'polymarket-preflight');
+      const funds = balanceAllowanceOf(funding.body);
+      const allowance = funds?.allowances[exchange.verifyingContract.toLowerCase()];
+      const required = BigInt(amounts.makerAmount);
+      if (!funds || BigInt(funds.balanceRaw) < required || !allowance || !/^\d+$/.test(allowance)
+        || BigInt(allowance) < required) throw executionError('rejected', 'not enough balance / allowance');
+      if (sent.has(localKey)) throw executionError('unknown', 'polymarket-already-submitted');
       const signature = signOrder(orderFields, exchange, client.identity.privateKey);
       const body = orderWireBodyOf({
         order: orderFields,
@@ -667,6 +701,7 @@ export function createPolymarketLiveExecutor(
         orderType,
         ...(intent.postOnly === true ? { postOnly: true } : {}),
       });
+      sent.add(localKey);
       const result = await clobRequest(client.fetchImpl, clobBase, {
         method: 'POST',
         path: CLOB_PATHS.order,
@@ -677,13 +712,14 @@ export function createPolymarketLiveExecutor(
       if (result.status !== 200) throwPlaceFailure(result);
       const response = recordOf(result.body);
       if (response === undefined) throw executionError('unknown', 'polymarket-order-response-invalid');
+      if (typeof response['success'] !== 'boolean') throw executionError('unknown', 'polymarket-order-unconfirmed');
       if (response['success'] !== true) {
         const message = clobErrorMessage(response, '', 200);
         throw executionError('rejected', `polymarket-order-rejected: ${message}`);
       }
       const venueOrderId = textOf(response['orderID']) ?? textOf(response['orderId']) ?? textOf(response['order_id']);
       if (venueOrderId === undefined) throw executionError('unknown', 'polymarket-order-id-missing');
-      rememberOrder(venueOrderId, intent.clientOrderId, intent.instrument);
+      rememberOrder(account, venueOrderId, intent.clientOrderId, intent.instrument);
       const statusRaw = (textOf(response['status']) ?? '').toLowerCase();
       const tradeIds = Array.isArray(response['tradeIDs']) ? response['tradeIDs'] : [];
       const fillId = textOf(tradeIds[0]);
@@ -775,7 +811,7 @@ export function createPolymarketLiveExecutor(
 
     async orderStatus(account, order): Promise<OrderStatusView> {
       const venueOrderId = order.venueOrderId
-        ?? localToVenue.get(order.clientOrderId)
+        ?? localToVenue.get(key(account, order.clientOrderId))
         ?? venueOrderIdOf(order.clientOrderId);
       if (venueOrderId === undefined) {
         return { status: 'unknown', filledQty: 0, filledNotional: 0 };
@@ -794,8 +830,8 @@ export function createPolymarketLiveExecutor(
       }
       const view = orderStatusViewOf(result.body);
       if (view === undefined) throw executionError('venue-error', 'polymarket-order-status-invalid');
-      instrumentByVenueOrder.set(venueOrderId, order.instrument);
-      if (view.venueOrderId !== undefined) rememberOrder(view.venueOrderId, order.clientOrderId, order.instrument);
+      instrumentByVenueOrder.set(key(account, venueOrderId), order.instrument);
+      if (view.venueOrderId !== undefined) rememberOrder(account, view.venueOrderId, order.clientOrderId, order.instrument);
       return view;
     },
 
@@ -814,10 +850,12 @@ export function createPolymarketLiveExecutor(
         if (!Array.isArray(data)) throw executionError('venue-error', 'polymarket-open-orders-invalid');
         for (const item of data) {
           const row = recordOf(item);
-          if (row !== undefined) rows.push(row);
+          if (row === undefined || !textOf(row['id'])) throw executionError('venue-error', 'polymarket-open-order-invalid');
+          rows.push(row);
         }
         const next = textOf(body?.['next_cursor']);
-        if (next === undefined || next === 'LTE=' || next === '') break;
+        if (next === undefined || next === 'LTE=') break;
+        if (next === cursor || page + 1 >= maxOpenOrderPages) throw executionError('venue-error', 'polymarket-open-orders-incomplete');
         cursor = next;
       }
 
@@ -825,7 +863,7 @@ export function createPolymarketLiveExecutor(
       for (const row of rows) {
         const id = textOf(row['id']);
         if (id === undefined) continue;
-        let instrument = instrumentByVenueOrder.get(id);
+        let instrument = instrumentByVenueOrder.get(key(account, id));
         if (instrument === undefined) {
           const conditionId = textOf(row['market']);
           const assetId = textOf(row['asset_id']);
@@ -835,10 +873,10 @@ export function createPolymarketLiveExecutor(
           } catch {
             instrument = undefined;
           }
-          if (instrument !== undefined) instrumentByVenueOrder.set(id, instrument);
+          if (instrument !== undefined) instrumentByVenueOrder.set(key(account, id), instrument);
         }
         const mappedRow = openOrderOf(row, {
-          clientOrderId: localIdForVenue(id),
+          clientOrderId: localIdForVenue(account, id),
           ...(instrument === undefined ? {} : { instrument }),
         });
         if (mappedRow !== undefined) mapped.push(mappedRow);
@@ -846,8 +884,10 @@ export function createPolymarketLiveExecutor(
       return mapped;
     },
 
-    async cancel(account, clientOrderId): Promise<boolean> {
-      const venueOrderId = localToVenue.get(clientOrderId)
+    async cancel(account, clientOrderId, restoredId): Promise<boolean> {
+      const alias = localToVenue.get(key(account, clientOrderId));
+      if (restoredId !== undefined && alias !== undefined && alias !== restoredId) return false;
+      const venueOrderId = alias ?? (restoredId === undefined ? undefined : venueOrderIdOf(restoredId))
         ?? venueOrderIdOf(clientOrderId);
       if (venueOrderId === undefined) return false;
       const result = await authedRequest(account, {
@@ -867,12 +907,9 @@ export function createPolymarketLiveExecutor(
       const canceled = Array.isArray(body?.['canceled']) ? body['canceled'] : [];
       const notCanceled = recordOf(body?.['not_canceled']);
       if (notCanceled !== undefined && Object.hasOwn(notCanceled, venueOrderId)) return false;
-      const canceledHere = canceled.some((one) => one === venueOrderId)
-        || body === undefined
-        || body['success'] === true;
-      if (!canceledHere) return false;
-      localToVenue.delete(clientOrderId);
-      venueToLocal.delete(venueOrderId);
+      if (!canceled.includes(venueOrderId)) throw executionError('unknown', 'polymarket-cancel-unconfirmed');
+      localToVenue.delete(key(account, clientOrderId));
+      venueToLocal.delete(key(account, venueOrderId));
       return true;
     },
 
@@ -922,7 +959,10 @@ export function createPolymarketLiveExecutor(
         if (!Array.isArray(data)) throw executionError('venue-error', 'polymarket-positions-invalid');
         for (const item of data) {
           const row = positionRowOf(item);
-          if (row === undefined) continue;
+          if (row === undefined) {
+            if (numberOf(recordOf(item)?.['current_size']) === 0) continue;
+            throw executionError('venue-error', 'polymarket-position-invalid');
+          }
           const instrument = await instrumentForConditionAsset(account, row.conditionId, row.assetId, row.outcome)
             ?? (row.conditionId === undefined
               ? undefined
@@ -950,7 +990,10 @@ export function createPolymarketLiveExecutor(
         const pagination = recordOf(body?.['pagination']);
         const hasMore = pagination?.['has_more'] === true;
         const next = textOf(pagination?.['next_cursor']);
-        if (!hasMore || next === undefined) break;
+        if (!hasMore && pagination?.['has_more'] === false) break;
+        if (!hasMore || !next || next === cursor || page + 1 >= maxPositionPages) {
+          throw executionError('venue-error', 'polymarket-positions-incomplete');
+        }
         cursor = next;
       }
       const positionsValue = positions.reduce((sum, position) => sum + position.notional, 0);
@@ -1012,6 +1055,7 @@ export function createPolymarketLiveExecutor(
       let heartbeat: ReturnType<typeof setInterval> | undefined;
       let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
       let backoffMs = 1_000;
+      let opened = false;
       const clearHeartbeat = (): void => {
         if (heartbeat !== undefined) clearInterval(heartbeat);
         heartbeat = undefined;
@@ -1045,7 +1089,7 @@ export function createPolymarketLiveExecutor(
           const eventType = (textOf(row['event_type']) ?? textOf(row['type']) ?? '').toLowerCase();
           if (eventType === 'order' || (eventType === '' && row['original_size'] !== undefined)) {
             const venueOrderId = textOf(row['id']);
-            const local = venueOrderId === undefined ? undefined : venueToLocal.get(venueOrderId);
+            const local = venueOrderId === undefined ? undefined : venueToLocal.get(key(account, venueOrderId));
             const at = timeOf(row['timestamp'] ?? row['created_at'] ?? row['updated_at']) ?? now();
             onEvent({
               kind: 'order',
@@ -1072,7 +1116,7 @@ export function createPolymarketLiveExecutor(
             options.warn?.('polymarket watch: credentials unavailable');
             return;
           }
-          options.warn?.(`polymarket watch: ${error instanceof Error ? error.message.slice(0, 200) : 'auth failed'}`);
+          options.warn?.('polymarket watch: auth failed');
           scheduleReconnect();
           return;
         }
@@ -1080,8 +1124,8 @@ export function createPolymarketLiveExecutor(
         let ws: PolymarketSocket;
         try {
           ws = await connect(options.wsUrl ?? CLOB_USER_WS);
-        } catch (error) {
-          options.warn?.(`polymarket watch connect failed: ${error instanceof Error ? error.message.slice(0, 200) : 'unknown'}`);
+        } catch {
+          options.warn?.('polymarket watch connect failed');
           scheduleReconnect();
           return;
         }
@@ -1090,9 +1134,9 @@ export function createPolymarketLiveExecutor(
           return;
         }
         socket = ws;
+        let lastSeen = now();
         ws.onopen = () => {
-          if (disposed) return;
-          backoffMs = 1_000;
+          if (disposed || socket !== ws) return;
           ws.send(JSON.stringify({
             auth: {
               apiKey: client.auth.apiKey,
@@ -1101,19 +1145,26 @@ export function createPolymarketLiveExecutor(
             },
             type: 'user',
           }));
+          if (opened) onEvent({ kind: 'account', at: now() });
+          opened = true;
           clearHeartbeat();
           heartbeat = setInterval(() => {
-            try { ws.send('PING'); } catch { /* 关闭后由 onclose 重连 */ }
+            if (now() - lastSeen > 30_000) { ws.close(); return; }
+            try { ws.send('PING'); } catch { ws.close(); }
           }, 10_000);
         };
         ws.onmessage = (event) => {
-          if (!disposed) handleMessage(event.data);
+          if (disposed || socket !== ws) return;
+          backoffMs = 1_000;
+          lastSeen = now();
+          handleMessage(event.data);
         };
         ws.onerror = () => {
           try { ws.close(); } catch { /* 已关闭 */ }
         };
         ws.onclose = () => {
-          if (socket === ws) socket = undefined;
+          if (socket !== ws) return;
+          socket = undefined;
           clearHeartbeat();
           if (!disposed) scheduleReconnect();
         };
@@ -1167,24 +1218,25 @@ export function createPolymarketLiveExecutor(
             const dedupe = `${leg.tradeId}|${leg.venueOrderId ?? ''}|${leg.side}|${String(leg.qty)}`;
             if (seen.has(dedupe)) continue;
             seen.add(dedupe);
-            let instrument = leg.venueOrderId === undefined ? undefined : instrumentByVenueOrder.get(leg.venueOrderId);
+            let instrument = leg.venueOrderId === undefined ? undefined : instrumentByVenueOrder.get(key(account, leg.venueOrderId));
             if (instrument === undefined) {
               instrument = await instrumentForConditionAsset(account, leg.conditionId, leg.assetId, leg.outcome);
             }
             if (instrument === undefined) {
               throw executionError('venue-error', `polymarket-fill-instrument-unmapped: ${leg.tradeId}`);
             }
-            const clientOrderId = leg.venueOrderId === undefined ? leg.tradeId : localIdForVenue(leg.venueOrderId);
+            const clientOrderId = leg.venueOrderId === undefined ? leg.tradeId : localIdForVenue(account, leg.venueOrderId);
             fills.push(fillOfTradeLeg(leg, {
               clientOrderId,
               accountId: account.id,
               instrument,
             }));
-            if (leg.venueOrderId !== undefined) instrumentByVenueOrder.set(leg.venueOrderId, instrument);
+            if (leg.venueOrderId !== undefined) instrumentByVenueOrder.set(key(account, leg.venueOrderId), instrument);
           }
         }
         const next = textOf(body?.['next_cursor']);
-        if (next === undefined || next === 'LTE=' || next === '') break;
+        if (next === undefined || next === 'LTE=') break;
+        if (next === cursor || page + 1 >= maxPages) throw executionError('venue-error', 'polymarket-trades-incomplete');
         cursor = next;
       }
       return fills;

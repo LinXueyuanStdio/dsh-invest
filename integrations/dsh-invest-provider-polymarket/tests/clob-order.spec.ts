@@ -384,3 +384,10 @@ describe('positions and balance mapping', () => {
     });
   });
 });
+
+it('excludes failed trades and never attributes anonymous maker legs to the account', () => {
+  const row = { id: 't', status: 'FAILED', trader_side: 'TAKER', side: 'BUY', size: '4', price: '0.4' };
+  expect(tradeLegsOf(row, TEST_ADDRESS)).toEqual([]);
+  expect(tradeLegsOf({ ...row, status: 'CONFIRMED', trader_side: 'MAKER', maker_address: TEST_ADDRESS,
+    maker_orders: [{ side: 'BUY', matched_amount: '4', price: '0.4' }] }, TEST_ADDRESS)).toEqual([]);
+});

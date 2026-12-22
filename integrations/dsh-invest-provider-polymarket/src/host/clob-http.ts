@@ -157,28 +157,13 @@ export function clobUrl(
   return `${base.replace(/\/+$/, '')}${path}${suffix === '' ? '' : `?${suffix}`}`;
 }
 
-/**
- * 从上游错误体里抽一条给人看的短消息（最多 200 字，不含请求头/凭据）。
- * @param body - JSON 解析结果（可能 undefined）。
- * @param text - 原始文本。
- * @param status - HTTP 状态码。
- * @returns 一段短消息。
- */
-export function clobErrorMessage(body: unknown, text: string, status: number): string {
-  const candidates: unknown[] = [];
-  if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
-    const row = body as Record<string, unknown>;
-    candidates.push(row['error'], row['errorMsg'], row['error_msg'], row['message'], row['detail']);
+// 错误体可能回显整个签名请求。只允许固定诊断，不能截取原文。
+export function clobErrorMessage(body: unknown, _text: string, status: number): string {
+  if (typeof body === 'object' && body !== null
+    && (body as Record<string, unknown>)['error'] === 'not enough balance / allowance') {
+    return 'not enough balance / allowance';
   }
-  if (typeof body === 'string') candidates.push(body);
-  candidates.push(text);
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string') {
-      const message = candidate.trim();
-      if (message !== '') return message.slice(0, 200);
-    }
-  }
-  return `HTTP ${String(status)}`;
+  return 'HTTP ' + String(status);
 }
 
 /**
@@ -214,18 +199,18 @@ export async function clobRequest(
   }
 
   let response: ClobResponseLike;
+  let text: string;
   try {
     response = await fetchImpl(clobUrl(base, path, input.query), {
       method,
       headers,
       ...(bodyText === undefined ? {} : { body: bodyText }),
     });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw executionError('unknown', `polymarket-request-failed: ${message.slice(0, 200)}`);
+    text = await response.text();
+  } catch {
+    throw executionError('unknown', 'polymarket-request-failed');
   }
 
-  const text = await response.text();
   let body: unknown;
   if (text.trim() !== '') {
     try {

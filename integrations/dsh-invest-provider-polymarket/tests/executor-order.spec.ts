@@ -23,7 +23,7 @@ import {
 } from './clob-mock.ts';
 import { createPolymarketLiveExecutor } from '../src/host/executor.ts';
 import {
-  ZERO_BYTES32,
+  ZERO_BYTES32, EXCHANGE_STANDARD_V2, EXCHANGE_NEG_RISK_V2, EXCHANGE_V3,
   exchangeDomainOf,
   orderTypedData,
   type PolymarketOrderFields,
@@ -84,6 +84,11 @@ function baseHandler(overrides: Partial<Record<string, (request: MockRequest) =>
     const { pathname } = request.url;
     const custom = overrides[`${request.method} ${pathname}`];
     if (custom !== undefined) return custom(request);
+    if (pathname === '/api/geoblock') return { status: 200, body: { blocked: false } };
+    if (pathname === '/balance-allowance') return { status: 200, body: {
+      balance: '100000000',
+      allowances: Object.fromEntries([EXCHANGE_STANDARD_V2, EXCHANGE_NEG_RISK_V2, EXCHANGE_V3].map((address) => [address, '100000000'])),
+    } };
     if (request.method === 'GET' && pathname === '/markets') {
       const condition = request.url.searchParams.get('condition_ids');
       if (condition === CONDITION) return { status: 200, body: [gammaMarketV1()] };
@@ -155,9 +160,11 @@ describe('live order placement', () => {
     expect(mock.requests.map((request) => `${request.method} ${request.url.pathname}`)).toEqual([
       'GET /markets/559652',
       'GET /book',
+      'GET /api/geoblock',
+      'GET /balance-allowance',
       'POST /order',
     ]);
-    const post = mock.requests[2]!;
+    const post = mock.requests[4]!;
     const body = JSON.parse(post.body!) as Record<string, unknown>;
     expect(body['orderType']).toBe('GTC');
     expect(body['owner']).toBe('test-api-key');
@@ -222,7 +229,7 @@ describe('live order placement', () => {
     expect((first['order'] as Record<string, unknown>)['makerAmount']).toBe('5300000');
     expect((first['order'] as Record<string, unknown>)['takerAmount']).toBe('10000000');
 
-    await executor.place(intentOf({ type: 'market', referencePrice: 0.5, timeInForce: 'FOK' }), ACCOUNT);
+    await executor.place(intentOf({ clientOrderId: 'local-2', type: 'market', referencePrice: 0.5, timeInForce: 'FOK' }), ACCOUNT);
     const posts = mock.requests.filter((request) => request.method === 'POST');
     const second = JSON.parse(posts[1]!.body!) as Record<string, unknown>;
     expect(second['orderType']).toBe('FOK');
@@ -457,4 +464,50 @@ describe('order state and cancellation', () => {
     const { executor } = makeExecutor(handler);
     expect(await executor.cancel!(ACCOUNT, ORDER_ID)).toBe(false);
   });
+});
+
+it.each([
+  ['blocked', '/api/geoblock', { blocked: true }],
+  ['missing', '/api/geoblock', {}],
+  ['balance', '/balance-allowance', { balance: '5299999', allowances: { [EXCHANGE_STANDARD_V2]: '9999999' } }],
+  ['allowance', '/balance-allowance', { balance: '5300000', allowances: { [EXCHANGE_STANDARD_V2]: '5299999' } }],
+  ['spender', '/balance-allowance', { balance: '5300000', allowances: { unrelated: '9999999' } }],
+] as const)('preflight refuses %s before posting', async (_, path, body) => {
+  const { executor, mock } = makeExecutor(baseHandler({ ['GET ' + path]: () => ({ status: 200, body }) }));
+  await expect(executor.place(intentOf(), ACCOUNT)).rejects.toBeDefined();
+  expect(mock.requests.some((r) => r.method === 'POST')).toBe(false);
+  const geo = mock.requests.find((r) => r.url.pathname === '/api/geoblock')!;
+  expect(geo.url.origin).toBe('https://polymarket.com');
+  expect(geo.headers['POLY_API_KEY']).toBeUndefined();
+});
+
+it('scopes aliases by account, accepts restored ids, rejects ambiguous cancellation', async () => {
+  const { executor, mock } = makeExecutor(baseHandler({
+    'DELETE /order': () => ({ status: 200, body: {} }),
+  }));
+  await executor.place(intentOf(), ACCOUNT);
+  expect(await executor.cancel!({ ...ACCOUNT, id: 'other' }, 'local-1')).toBe(false);
+  expect(mock.requests.filter((r) => r.method === 'DELETE')).toHaveLength(0);
+  await expect(executor.cancel!(ACCOUNT, 'local-1')).rejects.toMatchObject({ code: 'unknown' });
+  const fresh = makeExecutor(baseHandler());
+  expect(await fresh.executor.cancel!(ACCOUNT, 'local-1', ORDER_ID)).toBe(true);
+});
+
+it('blocks ambiguous replay and conceals transport context', async () => {
+  const { executor, mock } = makeExecutor(baseHandler({
+    'POST /order': () => { throw new Error('secret-test-marker'); },
+  }));
+  await expect(executor.place(intentOf(), ACCOUNT)).rejects.toMatchObject({ code: 'unknown', message: expect.not.stringContaining('secret-test-marker') });
+  await expect(executor.place(intentOf(), ACCOUNT)).rejects.toMatchObject({ code: 'unknown' });
+  expect(mock.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+});
+
+it('rejects wrong environments and incomplete order pagination', async () => {
+  const { executor, mock } = makeExecutor(baseHandler({
+    'GET /data/orders': () => ({ status: 200, body: { data: [], next_cursor: 'same' } }),
+  }));
+  await expect(executor.place(intentOf(), { ...ACCOUNT, mode: 'testnet' })).rejects.toBeDefined();
+  expect(mock.requests).toEqual([]);
+  await expect(executor.openOrders!(ACCOUNT)).rejects.toMatchObject({ code: 'venue-error' });
+  expect(mock.requests).toHaveLength(2);
 });

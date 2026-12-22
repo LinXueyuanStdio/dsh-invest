@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   CLOB_BASE,
   DATA_API_BASE,
@@ -128,4 +128,40 @@ describe('Polymarket user WebSocket', () => {
     expect(warnings.join(' ')).toContain('credentials');
     off();
   });
+});
+
+it('reconnect requests a fresh snapshot, ignores stale sockets and releases heartbeat', async () => {
+  vi.useFakeTimers();
+  const sockets: FakeSocket[] = [];
+  const events: string[] = [];
+  const executor = createPolymarketLiveExecutor({
+    credentials: credentialsOf(defaultCredentials()),
+    fetch: async () => { throw new Error('no REST'); },
+    connectOf: () => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    },
+  });
+  const stop = executor.watch!(ACCOUNT, (event) => events.push(event.kind));
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    sockets[0]!.open();
+    sockets[0]!.fail();
+    await vi.advanceTimersByTimeAsync(1000);
+    sockets[1]!.open();
+    sockets[0]!.emit(JSON.stringify({ event_type: 'trade' }));
+    sockets[0]!.fail();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(events).toEqual(['account']);
+    expect(sockets[1]!.sent.at(-1)).toBe('PING');
+    stop();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1]!.closed).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
 });

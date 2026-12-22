@@ -442,6 +442,7 @@ export function tradeLegsOf(raw: unknown, makerAddress: string): PolymarketTrade
   const conditionId = textOf(row['market']) ?? textOf(row['condition_id']);
   const at = timeMillisOf(row['match_time'] ?? row['matched_at'] ?? row['timestamp']);
   const status = textOf(row['status']);
+  if (status?.toUpperCase() === 'FAILED') return [];
   const transactionHash = textOf(row['transaction_hash']);
   const outcome = textOf(row['outcome']);
   const assetId = textOf(row['asset_id']);
@@ -462,7 +463,7 @@ export function tradeLegsOf(raw: unknown, makerAddress: string): PolymarketTrade
       const order = recordOf(item);
       if (order === undefined) continue;
       const maker = (textOf(order['maker_address']) ?? '').toLowerCase();
-      if (maker !== '' && maker !== ours) continue;
+      if (maker !== ours) continue;
       const side = sideOf(order['side']);
       const qty = finiteNumberOf(order['matched_amount']);
       const price = finiteNumberOf(order['price']);
@@ -481,7 +482,7 @@ export function tradeLegsOf(raw: unknown, makerAddress: string): PolymarketTrade
         ...tags,
       });
     }
-    if (legs.length > 0) return legs;
+    if (makerOrders.length > 0) return legs;
     // 旧响应/无 maker_orders：只有行本身属于我方时才退回整行。
     if ((textOf(row['maker_address']) ?? '').toLowerCase() !== ours) return [];
   } else if (traderSide !== 'TAKER' && (textOf(row['maker_address']) ?? '').toLowerCase() !== ours) {
@@ -528,8 +529,9 @@ export function positionRowOf(raw: unknown): PolymarketPositionRow | undefined {
   if (assetId === undefined) return undefined;
   const qty = finiteNumberOf(row['current_size']) ?? finiteNumberOf(row['size']);
   if (qty === undefined || qty <= 0) return undefined;
-  const avgPrice = finiteNumberOf(row['avg_price']) ?? 0;
-  const markPrice = finiteNumberOf(row['current_price']) ?? avgPrice;
+  const avgPrice = finiteNumberOf(row['avg_price']);
+  const markPrice = finiteNumberOf(row['current_price']);
+  if (avgPrice === undefined || markPrice === undefined || avgPrice < 0 || markPrice < 0) return undefined;
   const notional = finiteNumberOf(row['current_value']) ?? qty * markPrice;
   const conditionId = textOf(row['condition_id']) ?? textOf(row['conditionId']);
   const rawIndex = finiteNumberOf(row['outcome_index']);
