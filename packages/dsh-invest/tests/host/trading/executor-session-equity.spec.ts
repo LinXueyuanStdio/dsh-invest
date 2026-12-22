@@ -68,22 +68,39 @@ function externalFill(seq: number, at: number, accountId: string, instrument: st
 }
 
 describe('权益历史', () => {
-  it('实盘快照模式只回交易所对账快照，不用成交与收盘价补点', async () => {
-    const events = [
-      snapshot(1, 1_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
-      reconcileSnapshot(2, 2_000, PERP, 100, 120, [positionOf('BTC/USDT:USDT', 1, 100, 120)]),
-      fill(3, 3_000, PERP, 'BTC/USDT:USDT', 'buy', 1, 120),
-      snapshot(4, 4_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
-    ];
+  it('同一账户的股票永续和加密货币永续各按自己的标记价计入权益', async () => {
+    const stock = { instrument: instrumentOf('NVDA/USDT:USDT'), qty: 1, avg: 100, mark: 100 };
+    const crypto = { instrument: instrumentOf('BTC/USDT:USDT'), qty: 1, avg: 1_000, mark: 1_000 };
     const points = await buildEquityHistory({
-      events,
+      events: [snapshot(1, 2_000, PERP, 1_000, 2_100, [stock, crypto])],
       accounts: [PERP_ACCOUNT],
-      marksOf: async () => [{ at: 2_000, price: 120 }],
-      now: 5_000,
-      venueSnapshotsOnly: true,
+      marksOf: async (_accountId, instrument) => instrument.ticker === 'NVDA/USDT:USDT'
+        ? [{ at: 2_000, price: 100 }, { at: 4_000, price: 100 }]
+        : [{ at: 2_000, price: 1_000 }, { at: 3_000, price: 1_100 }, { at: 4_000, price: 1_000 }],
+      now: 4_000,
     });
-    expect(points.map((point) => [point.at, point.equity])).toEqual([[2_000, 120]]);
-    expect(points[0]).toMatchObject({ cash: 100, positionsValue: 120 });
+    const at = (time: number) => points.find((point) => point.at === time)!;
+    expect(at(3_000).equity).toBe(2_200);
+    expect(at(4_000).equity).toBe(2_100);
+  });
+
+  it('币本位反向永续的快照浮盈按面值公式累计', async () => {
+    const inverse = {
+      instrument: { venue: 'binance', ticker: 'BTC/USD:USD', market: 'inverse-btc' },
+      qty: 100,
+      avg: 50_000,
+      mark: 50_000,
+      notional: 10_000,
+    };
+    const points = await buildEquityHistory({
+      events: [snapshot(1, 2_000, PERP, 100, 100, [inverse])],
+      accounts: [PERP_ACCOUNT],
+      marksOf: async () => [{ at: 3_000, price: 55_000 }],
+      now: 4_000,
+    });
+    const at = (time: number) => points.find((point) => point.at === time)!;
+    expect(at(2_000).equity).toBe(100);
+    expect(at(3_000).equity).toBeCloseTo(100 + 10_000 * (1 / 50_000 - 1 / 55_000), 8);
   });
 
   it('对账采纳的外部成交不回放，权益跟随交易所快照', async () => {

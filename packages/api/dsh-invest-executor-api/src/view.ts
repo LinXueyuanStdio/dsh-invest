@@ -1,4 +1,5 @@
 import type { ActionCall, ActionListing, ActionTarget, ExecutorMode } from 'dsh-invest-executor';
+import { positionValuationOf } from 'dsh-invest-executor';
 export type { ActionCall } from 'dsh-invest-executor';
 import type {
   ClockSchedule,
@@ -181,6 +182,10 @@ export interface PositionView {
   readonly leverage?: number;
   /** 这个仓位的保证金模式；没有就沿用账户级 header。 */
   readonly marginMode?: 'cross' | 'isolated';
+  /** 仓位保证金，按结算币。 */
+  readonly margin?: string;
+  /** 未实现盈亏 / 保证金，带方向。 */
+  readonly marginReturn?: string;
   /** 现金账户的可卖数量（已扣 T+1 与挂单冻结）。 */
   readonly sellable?: string;
   /** 今天买入、受 T+1 锁定、不能卖的数量。 */
@@ -665,18 +670,23 @@ function bookOf(
       const avg = numberField(position['avg']);
       const mark = numberField(position['mark']) ?? numberField(position['markPrice']);
       // 反向合约的 qty 是张数，notional 是报价币面值，浮盈用结算币表示。
-      const inverse = (instrument.market ?? marketTypeOf?.(book.executorId))?.startsWith('inverse-');
+      const market = instrument.market ?? marketTypeOf?.(book.executorId);
+      const inverse = market?.startsWith('inverse-');
       const notional = numberField(position['notional'])
         ?? (inverse || qty === undefined || mark === undefined ? undefined : qty * mark);
-      let unrealized: number | undefined;
-      if (qty !== undefined && avg !== undefined && mark !== undefined) {
-        if (!inverse) unrealized = (mark - avg) * qty;
-        else if (notional !== undefined && avg > 0 && mark > 0) {
-          unrealized = Math.sign(qty) * Math.abs(notional) * (1 / avg - 1 / mark);
-        }
-      }
       const liquidationPrice = numberField(position['liquidationPrice']);
       const leverage = numberField(position['leverage']);
+      const valuation = qty !== undefined && avg !== undefined && mark !== undefined
+        ? positionValuationOf({
+          instrument: { ...instrument, ...(market === undefined ? {} : { market }) },
+          qty,
+          avg,
+          mark,
+          ...(notional === undefined ? {} : { notional }),
+          ...(leverage === undefined ? {} : { leverage }),
+        })
+        : {};
+      const unrealized = valuation.unrealizedPnl;
       const sellable = numberField(position['sellable']);
       const todayQty = numberField(position['today']);
       const frozenQty = numberField(position['frozen']);
@@ -697,6 +707,8 @@ function bookOf(
         ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice: String(liquidationPrice) }),
         ...(leverage === undefined || leverage <= 0 ? {} : { leverage }),
         ...(marginMode === undefined ? {} : { marginMode }),
+        ...(valuation.margin === undefined ? {} : { margin: String(valuation.margin) }),
+        ...(valuation.marginReturn === undefined ? {} : { marginReturn: String(valuation.marginReturn) }),
         ...(sellable === undefined ? {} : { sellable: String(Math.max(0, sellable)) }),
         ...(todayQty === undefined ? {} : { todayQty: String(Math.max(0, todayQty)) }),
         ...(frozenQty === undefined ? {} : { frozenQty: String(Math.max(0, frozenQty)) }),

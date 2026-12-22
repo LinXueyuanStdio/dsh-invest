@@ -16,6 +16,7 @@
  */
 
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import { positionUnrealizedOf } from 'dsh-invest-executor';
 import { applyFill } from '../../shared/trading/portfolio.ts';
 import { instrumentKeyOf, type OrderInstrumentRef } from '../../shared/trading/types.ts';
 
@@ -47,8 +48,6 @@ export interface EquityHistoryInput {
   readonly now: number;
   /** 时间轴上限；超出时等距抽样，保留首尾。 */
   readonly maxPoints?: number;
-  /** 只回交易所对账快照，不拿成交与历史收盘价补点（实盘权益要忠实于云端口径）。 */
-  readonly venueSnapshotsOnly?: boolean;
 }
 
 /** 一条历史收盘价。 */
@@ -169,6 +168,7 @@ interface SnapshotPosition {
   readonly qty: number;
   readonly avg: number;
   readonly mark?: number;
+  readonly notional?: number;
 }
 
 interface SnapshotFact {
@@ -222,7 +222,14 @@ function positionsOf(raw: unknown): readonly SnapshotPosition[] {
     const avg = finite(record['avg']);
     if (instrument === undefined || qty === undefined || avg === undefined) continue;
     const mark = finite(record['mark']);
-    positions.push({ instrument, qty, avg, ...(mark === undefined ? {} : { mark }) });
+    const notional = finite(record['notional']);
+    positions.push({
+      instrument,
+      qty,
+      avg,
+      ...(mark === undefined ? {} : { mark }),
+      ...(notional === undefined ? {} : { notional }),
+    });
   }
   return positions;
 }
@@ -364,11 +371,20 @@ function floatingOf(
   positions: ReadonlyMap<string, import('../../shared/trading/portfolio.ts').BookPosition>,
   marks: ReadonlyMap<string, MarkSeries>,
   at: number,
+  notionalPerContract: ReadonlyMap<string, number>,
 ): number {
   let total = 0;
   for (const [key, position] of positions) {
     const mark = priceAt(marks.get(key) ?? { times: [], prices: [] }, at) ?? position.avgPrice;
-    total += position.qty * (mark - position.avgPrice);
+    const notional = notionalPerContract.get(key);
+    const unrealized = positionUnrealizedOf({
+      instrument: position.instrument,
+      qty: position.qty,
+      avg: position.avgPrice,
+      mark,
+      ...(notional === undefined ? {} : { notional: Math.abs(notional * position.qty) }),
+    });
+    if (unrealized !== undefined) total += unrealized;
   }
   return total;
 }
@@ -386,14 +402,20 @@ function accountPoints(input: AccountSeriesInput): AccountEquityPoint[] {
     floatingAnchor: 0,
     realizedSince: 0,
   };
+  const notionalPerContract = new Map<string, number>();
   let started = false;
   const points: AccountEquityPoint[] = [];
 
   const applySnapshot = (snapshot: SnapshotFact): void => {
     state.positions.clear();
+    notionalPerContract.clear();
     for (const position of snapshot.positions) {
       if (position.qty === 0) continue;
-      state.positions.set(instrumentKeyOf(position.instrument), { qty: position.qty, avgPrice: position.avg, instrument: position.instrument });
+      const key = instrumentKeyOf(position.instrument);
+      state.positions.set(key, { qty: position.qty, avgPrice: position.avg, instrument: position.instrument });
+      if (position.instrument.market?.startsWith('inverse-') === true && position.notional !== undefined) {
+        notionalPerContract.set(key, Math.abs(position.notional) / Math.abs(position.qty));
+      }
     }
     const cash = snapshot.cash ?? state.cash;
     state.cash = cash;
@@ -402,7 +424,7 @@ function accountPoints(input: AccountSeriesInput): AccountEquityPoint[] {
       return sum + position.qty * mark;
     }, 0);
     state.anchorEquity = snapshot.equity ?? cash + value;
-    state.floatingAnchor = floatingOf(state.positions, input.marks, snapshot.at);
+    state.floatingAnchor = floatingOf(state.positions, input.marks, snapshot.at, notionalPerContract);
     state.realizedSince = 0;
   };
 
@@ -444,7 +466,7 @@ function accountPoints(input: AccountSeriesInput): AccountEquityPoint[] {
       const mark = priceAt(input.marks.get(instrument) ?? { times: [], prices: [] }, at) ?? position.avgPrice;
       return sum + position.qty * mark;
     }, 0);
-    const floating = floatingOf(state.positions, input.marks, at);
+    const floating = floatingOf(state.positions, input.marks, at, notionalPerContract);
     const equity = account.market === 'spot'
       ? state.cash + positionsValue
       : state.anchorEquity + state.realizedSince + (floating - state.floatingAnchor);
@@ -461,20 +483,6 @@ function accountPoints(input: AccountSeriesInput): AccountEquityPoint[] {
  */
 export async function buildEquityHistory(input: EquityHistoryInput): Promise<readonly AccountEquityPoint[]> {
   const { fills, snapshots, sessionStart } = parseLog(input.events);
-  if (input.venueSnapshotsOnly === true) {
-    const accountIds = new Set(input.accounts.map((account) => account.accountId));
-    return snapshots
-      .filter((snapshot) => snapshot.kind === 'reconcile' && accountIds.has(snapshot.accountId)
-        && snapshot.at <= input.now && snapshot.equity !== undefined && snapshot.cash !== undefined)
-      .map((snapshot) => ({
-        at: snapshot.at,
-        accountId: snapshot.accountId,
-        equity: snapshot.equity!,
-        cash: snapshot.cash!,
-        positionsValue: snapshot.positions.reduce((sum, position) => sum + Math.abs(position.qty) * (position.mark ?? position.avg), 0),
-      }))
-      .sort((left, right) => (left.at === right.at ? (left.accountId < right.accountId ? -1 : 1) : left.at - right.at));
-  }
   const instrumentsByAccount = new Map<string, Map<string, OrderInstrumentRef>>();
   const remember = (accountId: string, instrument: OrderInstrumentRef): void => {
     const map = instrumentsByAccount.get(accountId) ?? new Map<string, OrderInstrumentRef>();

@@ -1410,6 +1410,8 @@ export {
 } from './sources-store.ts';
 export { createSymbolCatalogApi, loadSymbolQuotes } from './symbol-catalog.ts';
 export { quoteSparkUri, sparkDataUri, sparkXsOfQuote, type SparkOptions, type SparkPalette } from './spark.ts';
+export { hydrateQuoteSparks, rememberQuoteSparks, stripQuoteSpark } from './quote-spark-history.ts';
+export { isInverseInstrument, positionUnrealizedOf, positionValuationOf, type PositionValuation, type PositionValuationInput } from 'dsh-invest-executor';
 export type { SymbolCatalogApiOptions, SymbolQuoteTarget } from './symbol-catalog.ts';
 
 export type {

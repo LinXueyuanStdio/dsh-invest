@@ -5198,14 +5198,52 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     ]);
     if (header === undefined || events.length === 0) return [];
     const executors = executorsForRoot(root);
+    const feed = await routerFeedFor({ cwd: root });
     const barsFor = new Map<string, Promise<readonly { readonly at: number; readonly price: number }[]>>();
     const marksOf = (instrument: OrderInstrumentRef): Promise<readonly { readonly at: number; readonly price: number }[]> => {
       const key = instrumentKeyOf(instrument);
       const cached = barsFor.get(key);
       if (cached !== undefined) return cached;
       const bars = barsCacheFor(root).marks({ source: instrument.venue, symbol: instrument.ticker }).catch(() => []);
-      barsFor.set(key, bars);
-      return bars;
+      // 和行情 hover 走同一个 provider 的 K 线；5 分钟采样，一次取满 24 小时。
+      const now = Date.now();
+      const providerBars = feed.bars({
+        venue: instrument.venue,
+        ticker: instrument.ticker,
+        ...(instrument.market === undefined ? {} : { market: instrument.market }),
+        timeframe: '5',
+        from: now - 24 * 60 * 60_000 - 5 * 60_000,
+        to: now,
+        limit: 288 + 4,
+        ttlMs: 5_000,
+      }).then((result) => result.bars.map((bar) => ({
+        at: bar.time + 5 * 60_000,
+        price: bar.close,
+      }))).catch(() => []);
+      // 报价 spark 是短窗口，只作 provider K 线失败时的兜底。
+      const spark = barQuotes.quote({
+        scope: { kind: 'workspace', workspace: root },
+        targets: [{
+          venue: instrument.venue,
+          ticker: instrument.ticker,
+          ...(instrument.market === undefined ? {} : { market: instrument.market }),
+        }],
+      }).then((quotes) => {
+        const quote = quotes[0];
+        const values = quote?.spark;
+        const times = quote?.sparkTimes;
+        if (values === undefined || times === undefined || values.length !== times.length) return [];
+        return times.map((at, index) => ({ at, price: values[index]! }));
+      }).catch(() => []);
+      const merged = Promise.all([bars, providerBars, spark]).then(([cachedBars, feedBars, sparkBars]) => {
+        const byAt = new Map<number, { at: number; price: number }>();
+        for (const mark of cachedBars) byAt.set(mark.at, mark);
+        for (const mark of sparkBars) byAt.set(mark.at, mark);
+        for (const mark of feedBars) byAt.set(mark.at, mark);
+        return [...byAt.values()];
+      });
+      barsFor.set(key, merged);
+      return merged;
     };
     return await buildEquityHistory({
       events,
@@ -5219,7 +5257,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       })),
       marksOf: (_accountId, instrument) => marksOf(instrument),
       now: Date.now(),
-      ...(isLiveExecutorSession(executorSessionId) ? { venueSnapshotsOnly: true } : {}),
     });
   };
   /** HTTP 读：按账户过滤并汇总成一条曲线（agent 参数保留但不再有采样归属）。 */
