@@ -45,6 +45,13 @@ import {
 } from './binance-rest.ts';
 import { executionError } from './execution-error.ts';
 import { binanceOrderFormOf } from './order-form.ts';
+import {
+  watchBinanceUserStream,
+  type BinanceAccountEvent,
+  type BinanceSocket,
+} from './binance-user-stream.ts';
+
+export type { BinanceSocket };
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
 const orderPrice = (intent: OrderIntent): number =>
@@ -67,20 +74,6 @@ function entryTypeOf(intent: OrderIntent): string {
 }
 
 /** 构造参数。 */
-/**
- * 这条流只需要的最小 socket 面。
- *
- * 刻意不 import 核心的 `LiveSocket`：provider 只依赖核心的服务面，
- * 结构性声明一个同形状的类型就够了，也免得把 host 内部类型变成插件契约。
- */
-export interface BinanceSocket {
-  onopen: ((event: unknown) => void) | null;
-  onmessage: ((event: { readonly data: unknown }) => void) | null;
-  onerror: ((event: unknown) => void) | null;
-  onclose: ((event: unknown) => void) | null;
-  close(): void;
-}
-
 export interface BinanceFuturesExecutorOptions {
   readonly env?: Record<string, string | undefined>;
   readonly fetch?: BinanceFetch;
@@ -123,6 +116,24 @@ export function binanceFuturesInstrument(symbol: string): string {
     }
   }
   return symbol;
+}
+
+/** USDⓈ-M 用户数据流的一帧 → 需要去拉一次状态的粗粒度事件。 */
+export function parseFuturesUserFrame(
+  frame: Record<string, unknown>,
+  now: () => number,
+): BinanceAccountEvent | undefined {
+  const event = typeof frame['e'] === 'string' ? frame['e'] : '';
+  const at = typeof frame['E'] === 'number' ? frame['E'] : now();
+  if (event === 'ACCOUNT_UPDATE') return { kind: 'account', at };
+  if (event === 'ORDER_TRADE_UPDATE') {
+    const order = typeof frame['o'] === 'object' && frame['o'] !== null
+      ? frame['o'] as Record<string, unknown>
+      : {};
+    const clientOrderId = typeof order['c'] === 'string' ? order['c'] : undefined;
+    return { kind: 'order', at, ...(clientOrderId === undefined ? {} : { clientOrderId }) };
+  }
+  return undefined;
 }
 
 /**
@@ -745,124 +756,39 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
      *
      * 流程按币安永续的约定：
      *   1. `POST /fapi/v1/listenKey` 取密钥
-     *   2. `wss://fstream.binance.com/ws/<listenKey>` 连上去
+     *   2. `wss://fstream.binance.com/private/ws/<listenKey>` 连上去（USDⓈ-M 已按
+     *      Public / Market / Private 分流；旧的根 `/ws` 已下线）
      *   3. 每 25 分钟 `PUT /fapi/v1/listenKey` 续期（币安 60 分钟不用会失效）
      *   4. 断线按退避重连，重连时重新取密钥
+     *
+     * testnet 仍是 `wss://stream.binancefuture.com/ws/<listenKey>`。
      *
      * 只把事件**粗粒度**地报给 runtime（见 `ExecutorAccountEvent`）：它收到后自己去
      * 拉最新状态、写 `position.csv`。**不在推送里解析成交明细** —— 那会造出第二份
      * 订单账本，而 `transaction.csv` 已经是唯一权威。
      */
     watch(account, onEvent) {
-      /*
-       * 凭据是异步读的（provider 自己的存储），而退订函数必须同步返回：先把清理
-       * 句柄留空，读到密钥后再启动；调用方在启动前就退订时 `cancelled` 挡住后续。
-       */
-      let cleanup: (() => void) | undefined;
+      let stop: (() => void) | undefined;
       let cancelled = false;
       void (async () => {
-      const values = await readCredentials(account);
-      if (cancelled) return;
-      const signed = rest.credentialsOf(account, values);
-      if (signed === undefined) return;
-      let disposed = false;
-      let socket: { onopen: ((e: unknown) => void) | null; onmessage: ((e: { readonly data: unknown }) => void) | null; onerror: ((e: unknown) => void) | null; onclose: ((e: unknown) => void) | null; close(): void } | undefined;
-      let keepAlive: ReturnType<typeof setInterval> | undefined;
-      let reconnect: ReturnType<typeof setTimeout> | undefined;
-      let backoffMs = 1_000;
-
-      const parse = (data: unknown): { kind: 'account' | 'order'; at: number; clientOrderId?: string } | undefined => {
-        const text = typeof data === 'string'
-          ? data
-          : data instanceof Uint8Array ? Buffer.from(data).toString('utf8') : undefined;
-        if (text === undefined || text === '') return undefined;
-        let frame: Record<string, unknown>;
-        try {
-          const parsed = JSON.parse(text) as unknown;
-          if (typeof parsed !== 'object' || parsed === null) return undefined;
-          frame = parsed as Record<string, unknown>;
-        } catch {
-          return undefined;
-        }
-        const event = typeof frame['e'] === 'string' ? frame['e'] : '';
-        const at = typeof frame['E'] === 'number' ? frame['E'] : Date.now();
-        if (event === 'ACCOUNT_UPDATE') return { kind: 'account', at };
-        if (event === 'ORDER_TRADE_UPDATE') {
-          const order = typeof frame['o'] === 'object' && frame['o'] !== null ? frame['o'] as Record<string, unknown> : {};
-          const clientOrderId = typeof order['c'] === 'string' ? order['c'] : undefined;
-          return { kind: 'order', at, ...(clientOrderId === undefined ? {} : { clientOrderId }) };
-        }
-        return undefined;
-      };
-
-      const scheduleReconnect = (): void => {
-        if (disposed || reconnect !== undefined) return;
-        reconnect = setTimeout(() => {
-          reconnect = undefined;
-          void open();
-        }, backoffMs);
-        backoffMs = Math.min(backoffMs * 2, 30_000);
-      };
-
-      const open = async (): Promise<void> => {
-        if (disposed) return;
-        let listenKey: string;
-        try {
-          const body = await rest.request(account, 'POST', '/fapi/v1/listenKey', {}, signed);
-          const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-          const key = typeof record['listenKey'] === 'string' ? record['listenKey'] : '';
-          if (key === '') throw new Error('listenKey missing');
-          listenKey = key;
-        } catch {
-          scheduleReconnect();
-          return;
-        }
-        if (disposed) return;
-        let connected: typeof socket;
-        try {
-          const factory = options.connectOf ?? ((url: string) => new WebSocket(url) as unknown as BinanceSocket);
-          connected = await factory(`wss://fstream.binance.com/ws/${listenKey}`) as typeof socket;
-        } catch {
-          scheduleReconnect();
-          return;
-        }
-        socket = connected;
-        if (socket === undefined) return;
-        socket.onmessage = (event) => {
-          const parsed = parse(event.data);
-          if (parsed !== undefined) onEvent(parsed);
-        };
-        socket.onerror = () => { /* 交给 onclose 走同一条重连路径 */ };
-        socket.onclose = () => {
-          if (disposed) return;
-          scheduleReconnect();
-        };
-        socket.onopen = () => {
-          // 连上就把退避复位，否则一次长连接之后的重连会从很久以后才开始。
-          backoffMs = 1_000;
-        };
-        // 续期：币安要求 60 分钟内至少一次，25 分钟留了两倍余量。
-        if (keepAlive === undefined) {
-          keepAlive = setInterval(() => {
-            void rest.request(account, 'PUT', '/fapi/v1/listenKey', {}, signed).catch(() => { /* 下一次续期再试 */ });
-          }, 25 * 60_000);
-          const handle = keepAlive as unknown as { unref?: () => void };
-          try {
-            if (typeof handle.unref === 'function') handle.unref();
-          } catch { /* 假定时器 */ }
-        }
-      };
-
-      void open();
-      cleanup = () => {
-        disposed = true;
-        if (reconnect !== undefined) { clearTimeout(reconnect); reconnect = undefined; }
-        if (keepAlive !== undefined) { clearInterval(keepAlive); keepAlive = undefined; }
-        try { socket?.close(); } catch { /* 已断开 */ }
-        socket = undefined;
-      };
+        const values = await readCredentials(account);
+        if (cancelled) return;
+        const signed = rest.credentialsOf(account, values);
+        if (signed === undefined) return;
+        stop = watchBinanceUserStream({
+          account,
+          credentials: signed,
+          request: rest.request,
+          listenPath: '/fapi/v1/listenKey',
+          wsUrlOf: (listenKey) => account.mode === 'testnet'
+            ? `wss://stream.binancefuture.com/ws/${encodeURIComponent(listenKey)}`
+            : `wss://fstream.binance.com/private/ws/${encodeURIComponent(listenKey)}`,
+          parse: (frame) => parseFuturesUserFrame(frame, now),
+          onEvent,
+          ...(options.connectOf === undefined ? {} : { connectOf: options.connectOf }),
+        });
       })();
-      return () => { cancelled = true; cleanup?.(); };
+      return () => { cancelled = true; stop?.(); };
     },
   };
 }

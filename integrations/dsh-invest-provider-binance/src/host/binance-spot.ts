@@ -38,6 +38,13 @@ import {
 } from './binance-rest.ts';
 import { executionError } from './execution-error.ts';
 import { binanceOrderFormOf } from './order-form.ts';
+import {
+  watchBinanceUserStream,
+  type BinanceAccountEvent,
+  type BinanceSocket,
+} from './binance-user-stream.ts';
+
+export type { BinanceSocket };
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
 const orderPrice = (intent: OrderIntent): number =>
@@ -71,10 +78,27 @@ export interface BinanceExecutorOptions {
   readonly testnetBaseUrl?: string;
   /** 只读快照里最多取多少个资产的价格。 */
   readonly maxPositions?: number;
+  /** 建 WebSocket（宿主已按设置应用代理）；缺省时退到 `WebSocket` 直连。 */
+  readonly connectOf?: (url: string) => BinanceSocket | Promise<BinanceSocket>;
 }
 
 const LIVE_BASE = 'https://api.binance.com';
 const TESTNET_BASE = 'https://testnet.binance.vision';
+
+/** 现货用户数据流的一帧 → 需要去拉一次状态的粗粒度事件。 */
+export function parseSpotUserFrame(
+  frame: Record<string, unknown>,
+  now: () => number,
+): BinanceAccountEvent | undefined {
+  const event = typeof frame['e'] === 'string' ? frame['e'] : '';
+  const at = typeof frame['E'] === 'number' ? frame['E'] : now();
+  if (event === 'outboundAccountPosition' || event === 'balanceUpdate') return { kind: 'account', at };
+  if (event === 'executionReport') {
+    const clientOrderId = typeof frame['c'] === 'string' ? frame['c'] : undefined;
+    return { kind: 'order', at, ...(clientOrderId === undefined ? {} : { clientOrderId }) };
+  }
+  return undefined;
+}
 
 /** 现货的出厂环境变量前缀。 */
 export const SPOT_PREFIXES: CredentialPrefixDefaults = { live: 'BINANCE', testnet: 'BINANCE_TESTNET' };
@@ -340,6 +364,38 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         origClientOrderId: clientOrderId,
       }, credentials);
       return true;
+    },
+
+    /**
+     * 现货用户数据流：`executionReport`（订单/成交）与 `outboundAccountPosition`
+     * / `balanceUpdate`（余额）都只报粗粒度事件，由 runtime 去拉最新状态。
+     *
+     * listenKey 由 `POST /api/v3/userDataStream` 取，25 分钟 `PUT` 续期；
+     * 断线按退避重连并重新取密钥。
+     */
+    watch(account, onEvent) {
+      let stop: (() => void) | undefined;
+      let cancelled = false;
+      void (async () => {
+        const values = await readCredentials(account);
+        if (cancelled) return;
+        const signed = rest.credentialsOf(account, values);
+        if (signed === undefined) return;
+        stop = watchBinanceUserStream({
+          account,
+          credentials: signed,
+          request: rest.request,
+          listenPath: '/api/v3/userDataStream',
+          wsUrlOf: (listenKey) => account.mode === 'testnet'
+            ? `wss://stream.testnet.binance.vision/ws/${encodeURIComponent(listenKey)}`
+            : `wss://stream.binance.com:9443/ws/${encodeURIComponent(listenKey)}`,
+          keepAliveParamsOf: (listenKey) => ({ listenKey }),
+          parse: (frame) => parseSpotUserFrame(frame, now),
+          onEvent,
+          ...(options.connectOf === undefined ? {} : { connectOf: options.connectOf }),
+        });
+      })();
+      return () => { cancelled = true; stop?.(); };
     },
 
     async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
