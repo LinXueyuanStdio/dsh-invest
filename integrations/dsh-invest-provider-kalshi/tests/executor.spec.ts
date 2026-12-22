@@ -15,6 +15,7 @@ import {
   orderStatusOf,
   orderStatusViewOf,
   orderTermsOf,
+  type KalshiExecutor,
   type KalshiFetch,
   type KalshiExecutorOptions,
 } from '../src/host/executor.ts';
@@ -33,10 +34,14 @@ const LIVE_ORIGIN = 'https://api.elections.kalshi.com';
 const DEMO_ORIGIN = 'https://demo-api.kalshi.co';
 const ORDER_WRITE_PATH = '/trade-api/v2/portfolio/events/orders';
 const ORDERS_PATH = '/trade-api/v2/portfolio/orders';
+const FILLS_PATH = '/trade-api/v2/portfolio/fills';
+const ARCHIVE_PATH = '/trade-api/v2/historical/fills';
+const SETTLEMENTS_PATH = '/trade-api/v2/portfolio/settlements';
+const CUTOFF_PATH = '/trade-api/v2/historical/cutoff';
 const BALANCE_PATH = '/trade-api/v2/portfolio/balance';
 const POSITIONS_PATH = '/trade-api/v2/portfolio/positions';
 
-type FullExecutor = TradingExecutor & {
+type FullExecutor = KalshiExecutor & {
   orderForm: NonNullable<TradingExecutor['orderForm']>;
   orderStatus: NonNullable<TradingExecutor['orderStatus']>;
   openOrders: NonNullable<TradingExecutor['openOrders']>;
@@ -233,6 +238,14 @@ function orderRow(overrides: Record<string, unknown> = {}): Record<string, unkno
   };
 }
 
+function fillRow(overrides: Record<string, unknown> = {}) {
+  return {
+    fill_id: 'fill-1', order_id: 'ord-1', ticker: TICKER, book_side: 'bid',
+    count_fp: '2.00', yes_price_dollars: '0.4100', fee_cost: '0.0300',
+    created_time: new Date(NOW).toISOString(), is_taker: true, ...overrides,
+  };
+}
+
 function restingOrder(overrides: Partial<RestingOrder> = {}): RestingOrder {
   return {
     resting: true,
@@ -372,7 +385,8 @@ describe('Kalshi 下单映射', () => {
     const { executor, calls } = makeExecutor(handler);
     await executor.place(limitIntent({ postOnly: true }), LIVE_ACCOUNT);
     expect(calls[0]!.body).toMatchObject({ post_only: true });
-    await executor.place(limitIntent({ timeInForce: 'IOC', reduceOnly: true }), LIVE_ACCOUNT);
+    await expect(executor.place(limitIntent({ timeInForce: 'IOC', reduceOnly: true }), LIVE_ACCOUNT))
+      .rejects.toMatchObject({ code: 'unknown' });
     expect(calls[1]!.body).toMatchObject({ reduce_only: true, time_in_force: 'immediate_or_cancel' });
 
     const postOnlyIoc = await errorOf(executor.place(limitIntent({ timeInForce: 'IOC', postOnly: true }), LIVE_ACCOUNT));
@@ -530,16 +544,20 @@ describe('Kalshi 查单 / 挂单 / 撤单', () => {
         }
         return { status: 200, body: { orders: [], cursor: 'page-2' } };
       },
+    }, {
+      method: 'GET', path: FILLS_PATH, reply: { status: 200, body: { fills: [fillRow()], cursor: '' } },
     }]));
     const view = await executor.orderStatus(LIVE_ACCOUNT, restingOrder());
     expect(view).toMatchObject({
       status: 'partial',
       filledQty: 2,
-      filledNotional: 0.84,
+      filledNotional: 0.82,
       feeNotional: 0.03,
       venueOrderId: 'ord-1',
     });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
+    expect(new URL(calls[2]!.url).searchParams.get('order_id')).toBe('ord-1');
+    verifyCall(calls[2]!, 'GET', FILLS_PATH);
     const first = new URL(calls[0]!.url);
     const second = new URL(calls[1]!.url);
     expect(first.pathname).toBe(ORDERS_PATH);
@@ -883,6 +901,15 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 describe('Kalshi 账户推送 watch', () => {
+  it.each([LIVE_ACCOUNT, TESTNET_ACCOUNT])('本机 HTTP 夹具不连接远程账户流 $mode', async (account) => {
+    const connect = vi.fn(async () => new FakeSocket());
+    const { executor } = makeExecutor(router([]), { extra: { origin: 'http://127.0.0.1:12345', connect } });
+    const stop = executor.watch(account, () => {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stop();
+    expect(connect).not.toHaveBeenCalled();
+  });
+
   it('握手签名用 /trade-api/ws/v2；订阅 user_orders/fill/market_positions；消息折成粗事件', async () => {
     const sockets: FakeSocket[] = [];
     const urls: string[] = [];
@@ -1050,6 +1077,7 @@ describe('Kalshi 原生改单', () => {
 
   it('部分成交后的改单保留既有的已成交量', async () => {
     const { executor } = makeExecutor(router([
+      { method: 'GET', path: FILLS_PATH, reply: { status: 200, body: { fills: [fillRow()], cursor: '' } } },
       {
         method: 'GET', path: ORDERS_PATH,
         reply: { status: 200, body: { orders: [orderRow({ fill_count_fp: '2.00', remaining_count_fp: '8.00' })], cursor: '' } },
@@ -1061,7 +1089,7 @@ describe('Kalshi 原生改单', () => {
     ]));
     const view = await executor.modify!(LIVE_ACCOUNT, restingOrder({ filledQty: 2 }), { qty: 8, price: 0.4 });
     expect(view).toMatchObject({ status: 'partial', filledQty: 2 });
-    expect(view.filledNotional).toBeCloseTo(2 * 0.42, 10);
+    expect(view).toMatchObject({ filledNotional: 0.82, feeNotional: 0.03 });
   });
 
   it('改单的不支持语义与非法参数明确拒绝，不发出 amend 请求', async () => {
@@ -1198,5 +1226,75 @@ describe('Kalshi 交易前校验与方向风险', () => {
     ]);
     for (const call of checks) verifyCall(call, 'GET', new URL(call.url).pathname);
     expect(calls.map((call) => call.method)).toEqual(['POST']);
+  });
+});
+
+describe('Kalshi 成交与结算对账', () => {
+  it('按子账户合并历史分界两侧、分页去重，保留标量结算的精确净兑付', async () => {
+    const cutoff = new Date(NOW - 10).toISOString();
+    const earlier = fillRow({ fill_id: 'prior', created_time: new Date(NOW - 15).toISOString(), is_taker: false });
+    const latest = fillRow({ book_side: 'ask', subaccount_number: 2 });
+    const settlement = {
+      ticker: TICKER, event_ticker: 'KXBTCD-26NOV2817', market_result: 'scalar',
+      revenue: 111, revenue_dollars: '1.1140', value_dollars: '0.5570',
+      yes_count_fp: '2.00', no_count_fp: '0.00', fee_cost: '0.0100',
+      settled_time: new Date(NOW).toISOString(),
+    };
+    const { executor, calls } = makeExecutor(router([
+      { method: 'GET', path: CUTOFF_PATH, reply: { status: 200, body: { trades_created_ts: cutoff } } },
+      { method: 'GET', path: ARCHIVE_PATH, reply: { status: 200, body: { fills: [earlier], cursor: '' } } },
+      { method: 'GET', path: FILLS_PATH, reply: ({ url }) => new URL(url).searchParams.has('cursor')
+        ? { status: 200, body: { fills: [latest, earlier], cursor: '' } }
+        : { status: 200, body: { fills: [latest], cursor: 'next' } } },
+      { method: 'GET', path: SETTLEMENTS_PATH, reply: { status: 200, body: { settlements: [settlement], cursor: '' } } },
+    ]), { credentials: { keyId: KEY_ID, privateKey: ed.privateKey, subaccount: '2' } });
+    const result = await executor.portfolioHistory(LIVE_ACCOUNT, { from: NOW - 20, to: NOW, ticker: TICKER });
+    expect(result.fills).toMatchObject([{ fillId: 'prior', taker: false }, { fillId: 'fill-1', side: 'sell' }]);
+    expect(result.settlements).toMatchObject([{ result: 'scalar', yesValue: 0.557, payout: 1.114, fee: 0.01 }]);
+    expect(calls).toHaveLength(5);
+    for (const call of calls) {
+      const { pathname, searchParams } = new URL(call.url);
+      verifyCall(call, 'GET', pathname);
+      if (pathname === CUTOFF_PATH) continue;
+      expect(searchParams.get('subaccount')).toBe('2');
+      expect(searchParams.get('ticker')).toBe(TICKER);
+      expect(searchParams.get('min_ts')).toBe(String(NOW / 1000 - 1));
+    }
+  });
+
+  it.each([
+    { fills: [fillRow({ subaccount_number: 7 })], cursor: '' },
+    { fills: [fillRow(), fillRow({ count_fp: '1.00' })], cursor: '' },
+    { fills: [fillRow({ fee_cost: null })], cursor: '' },
+    { fills: [fillRow()], cursor: 'stuck' },
+    { fills: [fillRow()], cursor: 123 },
+  ])('拒绝跨账户、冲突或不完整的逐笔', async (body) => {
+    const { executor } = makeExecutor(router([
+      { method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [orderRow({ fill_count_fp: '2.00' })] } } },
+      { method: 'GET', path: FILLS_PATH, reply: { status: 200, body } },
+    ]));
+    await expect(executor.orderStatus(LIVE_ACCOUNT, restingOrder())).rejects.toMatchObject({ code: 'venue-error' });
+  });
+
+  it('成交读侧落后时保留已知累计值并阻断改单', async () => {
+    const { executor, calls } = makeExecutor(router([
+      { method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [orderRow({ fill_count_fp: '3.00' })] } } },
+      { method: 'GET', path: FILLS_PATH, reply: { status: 200, body: { fills: [fillRow()], cursor: '' } } },
+    ]));
+    const order = restingOrder({ filledQty: 1, filledNotional: 0.4 });
+    expect(await executor.orderStatus(LIVE_ACCOUNT, order)).toMatchObject({ status: 'unknown', filledQty: 1, filledNotional: 0.4 });
+    await expect(executor.modify!(LIVE_ACCOUNT, order, { price: 0.45 })).rejects.toMatchObject({ code: 'unknown' });
+    expect(calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+
+  it('仅改价格时允许省略未变化的数量，子账户在 query 中传递', async () => {
+    const { executor, calls } = makeExecutor(router([
+      { method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [orderRow()] } } },
+      { method: 'POST', path: ORDER_WRITE_PATH + '/ord-1/amend', reply: { status: 200, body: { order_id: 'ord-1', ts_ms: NOW } } },
+    ]), { credentials: { keyId: KEY_ID, privateKey: ed.privateKey, subaccount: '2' } });
+    expect(await executor.modify!(LIVE_ACCOUNT, restingOrder(), { price: 0.46 })).toMatchObject({ status: 'open', filledQty: 0 });
+    const amend = calls.find((call) => call.method === 'POST')!;
+    expect(new URL(amend.url).searchParams.get('subaccount')).toBe('2');
+    expect(amend.body).not.toHaveProperty('subaccount');
   });
 });

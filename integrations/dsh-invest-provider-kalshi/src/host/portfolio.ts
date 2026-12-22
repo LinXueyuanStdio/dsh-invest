@@ -48,3 +48,58 @@ export function checkTradeScope(payload: unknown, keyId: string, subaccount: num
     throw executionError('unauthorized', 'kalshi-trade-access-required');
   }
 }
+
+function requiredNumber(row: Record<string, unknown>, key: string): number {
+  const value = row[key];
+  if (typeof value !== 'string' || !/^-?\d+(?:\.\d{1,6})?$/.test(value) || !Number.isFinite(Number(value))) {
+    throw executionError('venue-error', 'kalshi-portfolio-amount-invalid');
+  }
+  return Number(value);
+}
+
+function requiredText(row: Record<string, unknown>, key: string): string {
+  const value = row[key];
+  if (typeof value !== 'string' || !value.trim()) throw executionError('venue-error', 'kalshi-portfolio-field-invalid');
+  return value;
+}
+
+function timestamp(row: Record<string, unknown>, key: string): number {
+  const value = Date.parse(requiredText(row, key));
+  if (!Number.isFinite(value)) throw executionError('venue-error', 'kalshi-portfolio-date-invalid');
+  return value;
+}
+
+export function parseFill(row: Record<string, unknown>) {
+  const qty = requiredNumber(row, 'count_fp');
+  const price = requiredNumber(row, 'yes_price_dollars');
+  const side = row['book_side'];
+  const taker = row['is_taker'];
+  if (qty <= 0 || price <= 0 || price >= 1 || (side !== 'bid' && side !== 'ask') || typeof taker !== 'boolean' ||
+      Math.round(qty * 100) / 100 !== qty || Math.round(price * 10_000) / 10_000 !== price) {
+    throw executionError('venue-error', 'kalshi-fill-invalid');
+  }
+  return {
+    fillId: requiredText(row, 'fill_id'),
+    venueOrderId: requiredText(row, 'order_id'),
+    ticker: requiredText(row, 'ticker'),
+    side: side === 'bid' ? 'buy' as const : 'sell' as const,
+    qty, price, at: timestamp(row, 'created_time'),
+    fee: requiredNumber(row, 'fee_cost'), taker,
+  };
+}
+
+export function parseSettlement(row: Record<string, unknown>) {
+  const result = row['market_result'];
+  const payout = dollars(row, 'revenue');
+  if (typeof result !== 'string' || !['yes', 'no', 'scalar', ''].includes(result) || payout === undefined) {
+    throw executionError('venue-error', 'kalshi-settlement-invalid');
+  }
+  return {
+    ticker: requiredText(row, 'ticker'), event: requiredText(row, 'event_ticker'),
+    result: result || 'unknown', at: timestamp(row, 'settled_time'),
+    yesQty: requiredNumber(row, 'yes_count_fp'), noQty: requiredNumber(row, 'no_count_fp'),
+    // revenue_dollars 已扣结算舍入费，不再减 fee_cost。
+    payout, fee: requiredNumber(row, 'fee_cost'),
+    yesValue: dollars(row, 'value'),
+  };
+}
