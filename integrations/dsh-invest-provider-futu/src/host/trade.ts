@@ -50,6 +50,7 @@ import {
 import { createFutuClient, FutuError, type FutuClient, type FutuPushFrame } from './client.ts';
 import { Writer, allBytesOf, bytesField, doubleField, fieldsOf, numberField, textOf, uint64Field, type Field } from './proto.ts';
 import { futuSymbolOf, type FutuMarket, type FutuSymbol } from './symbol.ts';
+import { checkTrade, InvalidTrade, stockPreview } from './preflight.ts';
 import { localTimeOf } from './time.ts';
 import type { FutuOpenWebSocket } from './socket.ts';
 
@@ -109,6 +110,7 @@ export function isUnlockMessage(message: string): boolean {
 }
 
 function mappedError(error: unknown, place = false): Error {
+  if (error instanceof InvalidTrade) return executionError('rejected', error.message);
   if (error instanceof FutuExecutionError) return error;
   const message = error instanceof Error ? error.message : String(error);
   if (isUnlockMessage(message)) return executionError('unauthorized', '请检查 OpenD 登录、交易解锁与账户权限');
@@ -659,6 +661,26 @@ export interface FutuTrdHeader {
   readonly trdMarket: number;
 }
 
+function matchesHeader(fields: readonly Field[], selection: FutuTrdHeader): boolean {
+  const s2c = bytesField(fields, 4);
+  const raw = s2c && bytesField(fieldsOf(s2c), 1);
+  if (!raw) return false;
+  const header = fieldsOf(raw);
+  return numberField(header, 1) === selection.trdEnv && uint64Field(header, 2) === selection.accId
+    && numberField(header, 3) === selection.trdMarket;
+}
+
+async function writeRequest(client: FutuClient, cmd: number, body: Uint8Array, selection: Selection) {
+  try {
+    const fields = await client.request(cmd, body);
+    if (!matchesHeader(fields, selection)) throw executionError('unknown', 'futu-write-header-mismatch');
+    return fields;
+  } catch (error) {
+    if (error instanceof FutuError && (error.retType === -1 || error.retType === -500)) throw error;
+    throw executionError('unknown', 'futu-write-unconfirmed');
+  }
+}
+
 export function encodeTrdHeader(header: FutuTrdHeader): Uint8Array {
   return new Writer().int(1, header.trdEnv).int(2, header.accId).int(3, header.trdMarket).finish();
 }
@@ -697,6 +719,7 @@ export interface FutuPlaceOrderInput {
   readonly qty: number;
   readonly price?: number;
   readonly secMarket?: number;
+  readonly session?: number;
   readonly remark?: string;
   readonly timeInForce?: number;
   readonly auxPrice?: number;
@@ -720,6 +743,7 @@ export function encodePlaceOrderC2S(input: FutuPlaceOrderInput): Uint8Array {
   if (input.auxPrice !== undefined) writer.double(14, input.auxPrice);
   if (input.trailType !== undefined) writer.int(15, input.trailType);
   if (input.trailValue !== undefined) writer.double(16, input.trailValue);
+  if (input.session !== undefined) writer.int(18, input.session);
   return writer.finish();
 }
 
@@ -778,7 +802,6 @@ export function timeInForceOfIntent(intent: OrderIntent): number {
   const value: TimeInForce | undefined = intent.timeInForce;
   if (value === undefined) return FUTU_TIME_IN_FORCE.DAY;
   if (value === 'GTC') return FUTU_TIME_IN_FORCE.GTC;
-  if (value === 'IOC') return FUTU_TIME_IN_FORCE.IOC;
   throw executionError('rejected', `futu-order-time-in-force-unsupported: ${String(value)}`);
 }
 
@@ -893,7 +916,9 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
   const watchBaseMs = Math.max(1, options.watchBackoff?.baseMs ?? 1_000);
   const watchMaxMs = Math.max(watchBaseMs, options.watchBackoff?.maxMs ?? 30_000);
   const historyLookbackDays = options.historyLookbackDays ?? 90;
-  const orderIds = new Map<string, string>();
+  const submitted = new Set<string>();
+  const scoped = (selection: Selection, key: string) =>
+    [selection.trdEnv, selection.accId, selection.trdMarket, key].join(':');
   const clientOrderIds = new Map<string, string>();
 
   const readCredentials = async (account: TradingAccount): Promise<Readonly<Record<string, string>> | undefined> => {
@@ -931,12 +956,11 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
     }
   };
 
-  const remember = (order: FutuOrder): void => {
-    const venueOrderId = order.orderId.toString();
-    if (order.remark !== undefined && order.remark !== '') {
-      orderIds.set(order.remark, venueOrderId);
-      clientOrderIds.set(venueOrderId, order.remark);
-    }
+  const remember = (selection: Selection, venueId: string, remark?: string): void => {
+    if (!remark) return;
+    const key = scoped(selection, venueId);
+    if (clientOrderIds.size >= 4096) clientOrderIds.delete(clientOrderIds.keys().next().value!);
+    clientOrderIds.set(key, remark);
   };
 
   const todayOrders = async (client: FutuClient, selection: Selection): Promise<readonly FutuOrder[]> => {
@@ -951,21 +975,17 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
     const zone = timezoneOfTrdMarket(selection.trdMarket);
     return decodeOrderListResponse(await client.request(
       CMD_GET_HISTORY_ORDER_LIST,
-      encodeHistoryOrderListC2S(header, localTimeOf(from, zone), localTimeOf(to + 86_400_000, zone)),
+      encodeHistoryOrderListC2S(header, localTimeOf(from, zone), localTimeOf(to, zone)),
     ));
   };
 
   const findOrder = (orders: readonly FutuOrder[], venueOrderId: string | undefined, clientOrderId: string | undefined): FutuOrder | undefined => {
-    if (venueOrderId !== undefined && venueOrderId !== '') {
-      const hit = orders.find((one) => one.orderId.toString() === venueOrderId || one.orderIdEx === venueOrderId);
-      if (hit !== undefined) return hit;
-    }
-    if (clientOrderId !== undefined && clientOrderId !== '') {
-      return orders.find((one) => one.remark === clientOrderId
-        || one.orderId.toString() === clientOrderId
-        || one.orderIdEx === clientOrderId);
-    }
-    return undefined;
+    // 已知上游号时不能回退到同名 remark，重复备注也不能随意选第一单。
+    const matches = orders.filter((one) => venueOrderId
+      ? one.orderId.toString() === venueOrderId || one.orderIdEx === venueOrderId
+      : clientOrderId && (one.remark === clientOrderId || (!one.remark && one.orderId.toString() === clientOrderId)));
+    if (matches.length > 1) throw executionError('unknown', 'futu-order-ambiguous');
+    return matches[0];
   };
 
   const mapHoldings = (positions: readonly FutuPosition[], trdMarket: number): HoldingView[] => {
@@ -1010,21 +1030,29 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
   };
 
   /** 逐笔 2208/2218 推送 → 核心的粗粒度刷新事件。 */
-  const pushEventsOf = (frame: FutuPushFrame, onEvent: (event: { kind: 'order' | 'account'; at: number; clientOrderId?: string }) => void): void => {
+  const pushEventsOf = (selection: Selection, seen: Set<string>, frame: FutuPushFrame, onEvent: (event: { kind: 'order' | 'account'; at: number; clientOrderId?: string }) => void): void => {
+    if (numberField(frame.fields, 1) !== 0 || !matchesHeader(frame.fields, selection)) return;
+    const repeated = (key: string) => {
+      if (seen.has(key)) return true;
+      if (seen.size >= 1024) seen.delete(seen.values().next().value!);
+      seen.add(key);
+      return false;
+    };
     if (frame.cmd === CMD_UPDATE_ORDER) {
       const order = updateOrderOf(frame.fields);
       if (order === undefined) return;
-      remember(order);
+      if (repeated(['order', order.orderId, order.updateTimestamp, order.updateTime, order.orderStatus, order.fillQty, order.qty, order.price].join(':'))) return;
+      remember(selection, order.orderId.toString(), order.remark);
       const at = millisOf(order.updateTimestamp ?? order.createTimestamp) ?? now();
-      const clientOrderId = order.remark !== undefined && order.remark !== '' ? order.remark : clientOrderIds.get(order.orderId.toString());
+      const clientOrderId = order.remark !== undefined && order.remark !== '' ? order.remark : clientOrderIds.get(scoped(selection, order.orderId.toString()));
       onEvent({ kind: 'order', at, ...(clientOrderId === undefined ? {} : { clientOrderId }) });
       return;
     }
     if (frame.cmd === CMD_UPDATE_ORDER_FILL) {
       const fill = updateOrderFillOf(frame.fields);
-      if (fill === undefined) return;
+      if (fill === undefined || repeated(['fill', fill.fillId, fill.status, fill.qty, fill.price].join(':'))) return;
       const at = millisOf(fill.createTimestamp) ?? now();
-      const clientOrderId = fill.orderId === undefined ? undefined : clientOrderIds.get(fill.orderId.toString());
+      const clientOrderId = fill.orderId === undefined ? undefined : clientOrderIds.get(scoped(selection, fill.orderId.toString()));
       onEvent({ kind: 'order', at, ...(clientOrderId === undefined ? {} : { clientOrderId }) });
     }
   };
@@ -1039,11 +1067,13 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
     accountKind: 'cash',
     supportsLeverage: false,
     supportsShort: false,
-    supportsTpSl: true,
+    supportsTpSl: mode === 'live',
     postOnly: false,
     orderTypes: ['limit', 'market'],
-    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
-    timeInForces: ['GTC', 'IOC'],
+    orderEntryTypes: mode === 'live'
+      ? ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop']
+      : ['limit', 'market'],
+    timeInForces: mode === 'live' ? ['GTC'] : [],
     credentialFields: FUTU_CREDENTIAL_FIELDS as readonly CredentialField[],
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
     description: { zh: '富途 OpenD 原生交易（模拟/实盘）', en: 'Futu OpenD native trading (simulated/live)' },
@@ -1052,48 +1082,41 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
       const symbol = futuSymbolOf(input.ticker);
       if (symbol === undefined) throw executionError('not-covered', `futu-instrument-invalid: ${input.ticker}`);
       const currency = symbol.market === 'HK' ? 'HKD' : symbol.market === 'US' ? 'USD' : 'CNY';
+      const mainland = symbol.market === 'SH' || symbol.market === 'SZ';
+      const advanced = mode === 'live' && !mainland;
+      const sessions = advanced && symbol.market === 'US';
+      const entries: OrderForm['entries'][number][] = [{
+        type: 'limit',
+        fields: sessions ? ['price', 'session'] : ['price'],
+        ...(sessions ? { sessions: [
+          { value: 'RTH', label: { zh: '常规时段', en: 'Regular hours' } },
+          { value: 'ETH', label: { zh: '含盘前盘后', en: 'Extended hours' } },
+        ] } : {}),
+      }];
+      if (mode === 'testnet' || advanced) entries.push({ type: 'market', reference: 'last', fields: [] });
+      if (advanced) entries.push(
+        { type: 'stop-limit', fields: ['price', 'triggerPrice'] },
+        { type: 'stop-market', fields: ['triggerPrice'], reference: 'last' },
+        { type: 'take-profit-limit', fields: ['price', 'triggerPrice'] },
+        { type: 'take-profit-market', fields: ['triggerPrice'], reference: 'last' },
+        { type: 'trailing-stop', fields: ['trailingPercent'], reference: 'last' },
+      );
       return {
-        currency,
-        entries: [
-          { type: 'limit', fields: ['price', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
-          { type: 'market', reference: 'last', fields: ['timeInForce'], timeInForces: ['GTC', 'IOC'] },
-          { type: 'stop-limit', fields: ['price', 'triggerPrice', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
-          { type: 'stop-market', fields: ['triggerPrice', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
-          { type: 'take-profit-limit', fields: ['price', 'triggerPrice', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
-          { type: 'take-profit-market', fields: ['triggerPrice', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
-          { type: 'trailing-stop', fields: ['trailingPercent', 'timeInForce'], timeInForces: ['GTC', 'IOC'] },
-        ],
-        // Futu 没有按标的查询最小价位的公开异步接口；数量/价位约束由 OpenD 校验。
-        quantity: { unit: 'share', minQty: 0, step: 0 },
+        currency, entries,
+        quantity: { unit: 'share', minQty: 1, step: 1 },
         price: {},
-        settlement: { days: 0 },
         feeds: ['book', 'ticker'],
+        hints: [
+          mode === 'live'
+            ? { zh: 'OpenD 实盘。请在本机解锁交易。', en: 'OpenD live. Unlock trading locally.' }
+            : { zh: 'OpenD 模拟账户', en: 'OpenD simulated account' },
+          { zh: '当日有效。按股填写，提交时核对整手与现金额度。', en: 'Day orders. Enter shares. Board lots and cash limits are checked on submission.' },
+        ],
       };
     },
 
     async previewOrder(intent: OrderIntent) {
-      const issues: string[] = [];
-      if (intent.side !== 'buy' && intent.side !== 'sell') issues.push('方向必须是 buy 或 sell');
-      if (!Number.isFinite(intent.qty) || intent.qty <= 0) issues.push('数量必须为正');
-      const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-      if (!Number.isFinite(price) || price <= 0) issues.push('价格必须为正');
-      if (intent.reduceOnly === true) issues.push('富途执行器不支持 reduce-only');
-      if (intent.postOnly === true) issues.push('富途执行器不支持 post-only');
-      if (intent.timeInForce !== undefined && intent.timeInForce !== 'GTC' && intent.timeInForce !== 'IOC') {
-        issues.push('富途执行器不支持 FOK');
-      }
-      if (intent.trailingStop !== undefined
-        && (!Number.isFinite(intent.trailingStop.percent) || intent.trailingStop.percent <= 0)) {
-        issues.push('追踪止损百分比必须为正');
-      }
-      if (futuSymbolOf(intent.instrument.ticker) === undefined) issues.push('不认识的 Futu 标的');
-      const notional = Number.isFinite(intent.qty) && Number.isFinite(price) ? intent.qty * price : 0;
-      return {
-        qty: intent.qty,
-        price: Number.isFinite(price) ? price : 0,
-        notional,
-        ...(issues.length === 0 ? {} : { issues }),
-      };
+      return stockPreview(intent, mode);
     },
 
     probe,
@@ -1111,16 +1134,8 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
           throw executionError('unauthorized', 'futu-order-account-mismatch');
         }
         return await withClient(account, async (client, credentials) => {
-          if (intent.side !== 'buy' && intent.side !== 'sell') throw executionError('rejected', 'futu-order-side-invalid');
-          if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw executionError('rejected', 'futu-order-qty-invalid');
-          if (intent.reduceOnly === true) throw executionError('rejected', 'futu-order-reduce-only-unsupported');
-          if (intent.postOnly === true) throw executionError('rejected', 'futu-order-post-only-unsupported');
-          if (intent.trailingStop !== undefined
-            && (!Number.isFinite(intent.trailingStop.percent) || intent.trailingStop.percent <= 0)) {
-            throw executionError('rejected', 'futu-order-trailing-stop-invalid');
-          }
-          const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
-          if (!Number.isFinite(price) || price <= 0) throw executionError('rejected', 'futu-order-price-invalid');
+          const { price, issues } = stockPreview(intent, mode);
+          if (issues?.length) throw executionError('rejected', issues.join(', '));
           const symbol = futuSymbolOf(intent.instrument.ticker);
           if (symbol === undefined) throw executionError('not-covered', `futu-instrument-invalid: ${intent.instrument.ticker}`);
           const remark = remarkOf(intent.clientOrderId);
@@ -1130,12 +1145,21 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
 
           const selection = await selectionOf(client, account, credentials, trdMarket);
           const header: FutuTrdHeader = { trdEnv: selection.trdEnv, accId: selection.accId, trdMarket: selection.trdMarket };
+          const key = scoped(selection, remark);
+          if (submitted.has(key) || (await todayOrders(client, selection)).some((one) => one.remark === remark)) {
+            throw executionError('unknown', 'futu-duplicate-order-reconcile');
+          }
+          const session = intent.session === 'ETH' ? 2 : intent.session === 'RTH' ? 1 : undefined;
+          await checkTrade(client, {
+            header: encodeTrdHeader(header), code: tradeCodeOf(symbol), quoteMarket: symbol.marketCode,
+            secMarket: secMarketOfSymbol(symbol), orderType, side: intent.side, qty: intent.qty, price,
+            marketOrder: intent.type === 'market',
+            ...(intent.stopPrice === undefined ? {} : { trigger: intent.stopPrice }),
+            ...(session === undefined ? {} : { session }),
+          }, now);
           const packet = client.nextPacketId();
-          const conditionalPrice = hasStop(intent)
-            ? intent.stopPrice
-            : intent.trailingStop?.activationPrice !== undefined && Number.isFinite(intent.trailingStop.activationPrice)
-              ? intent.trailingStop.activationPrice
-              : undefined;
+          if (!packet.connId) throw executionError('venue-error', 'futu-disconnected');
+          const conditionalPrice = intent.stopPrice;
           const c2s = encodePlaceOrderC2S({
             packet,
             header,
@@ -1143,7 +1167,8 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
             orderType,
             code: tradeCodeOf(symbol),
             qty: intent.qty,
-            ...(intent.type === 'limit' ? { price: intent.limitPrice } : {}),
+            ...(intent.type === 'limit' ? { price } : {}),
+            ...(session === undefined ? {} : { session }),
             secMarket: secMarketOfSymbol(symbol),
             remark,
             timeInForce,
@@ -1153,16 +1178,19 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
               trailValue: intent.trailingStop.percent,
             }),
           });
-          const response = await client.request(CMD_PLACE_ORDER, c2s);
+          // 两个并发提交可能都通过了只读查重，写前再原子检查一次。
+          if (submitted.has(key)) throw executionError('unknown', 'futu-duplicate-order-reconcile');
+          if (submitted.size >= 4096) submitted.delete(submitted.values().next().value!);
+          submitted.add(key);
+          const response = await writeRequest(client, CMD_PLACE_ORDER, c2s, selection);
           const s2c = bytesField(response, 4);
-          if (s2c === undefined) throw executionError('venue-error', 'futu-place-missing-s2c');
+          if (s2c === undefined) throw executionError('unknown', 'futu-place-missing-s2c');
           const s2cFields = fieldsOf(s2c);
           const orderId = uint64Field(s2cFields, 2);
           const orderIdEx = textOrUndefined(textOf(bytesField(s2cFields, 3)));
           const venueOrderId = orderId !== undefined ? orderId.toString() : orderIdEx;
-          if (venueOrderId === undefined) throw executionError('venue-error', 'futu-place-missing-order-id');
-          orderIds.set(remark, venueOrderId);
-          clientOrderIds.set(venueOrderId, remark);
+          if (venueOrderId === undefined) throw executionError('unknown', 'futu-place-missing-order-id');
+          remember(selection, venueOrderId, remark);
           return {
             resting: true,
             clientOrderId: intent.clientOrderId,
@@ -1203,7 +1231,7 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
               ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
             };
           }
-          remember(found);
+          remember(selection, found.orderId.toString(), found.remark);
           return orderStatusViewOf(found);
         });
       } catch (error) {
@@ -1250,7 +1278,7 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
           const orders = await todayOrders(client, selection);
           const rows: Record<string, unknown>[] = [];
           for (const order of orders) {
-            remember(order);
+            remember(selection, order.orderId.toString(), order.remark);
             const row = openOrderRowOf(order, selection.trdMarket);
             if (row !== undefined) rows.push(row);
           }
@@ -1261,29 +1289,23 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
       }
     },
 
-    async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
+    async cancel(account: TradingAccount, clientOrderId: string, venueOrderId?: string): Promise<boolean> {
       try {
         return await withClient(account, async (client, credentials) => {
           const selection = await selectionOf(client, account, credentials);
           const header: FutuTrdHeader = { trdEnv: selection.trdEnv, accId: selection.accId, trdMarket: selection.trdMarket };
           const orders = await todayOrders(client, selection);
-          const target = findOrder(orders, undefined, clientOrderId) ?? findOrder(orders, orderIds.get(clientOrderId), undefined);
-          let orderId: bigint | undefined = target?.orderId;
-          if (target !== undefined) {
-            if (isTerminalStatus(orderStatusOf(target.orderStatus))) return false;
-          } else {
-            const known = orderIds.get(clientOrderId) ?? (/^\d+$/.test(clientOrderId) ? clientOrderId : undefined);
-            if (known === undefined) return false;
-            orderId = BigInt(known);
-          }
-          if (orderId === undefined) return false;
+          const target = findOrder(orders, venueOrderId, clientOrderId);
+          if (!target || isTerminalStatus(orderStatusOf(target.orderStatus))) return false;
+          if (target.orderStatus === 12 || target.orderStatus === 13) return true;
+          if (orderStatusOf(target.orderStatus) === 'unknown') throw executionError('unknown', 'futu-order-state-unknown');
+          const orderId = target.orderId;
           const packet = client.nextPacketId();
           try {
-            await client.request(CMD_MODIFY_ORDER, encodeModifyOrderC2S({
+            await writeRequest(client, CMD_MODIFY_ORDER, encodeModifyOrderC2S({
               packet, header, orderId, modifyOrderOp: FUTU_MODIFY_OP.Cancel,
-            }));
-            if (target?.remark !== undefined && target.remark !== '') orderIds.delete(target.remark);
-            else orderIds.delete(clientOrderId);
+            }), selection);
+            // true 仅代表受理，核心随后调用 orderStatus 核对累计成交与终态。
             return true;
           } catch (error) {
             // 上游拒撤（已成交/已撤/已过期等）：重查一次，确认终态就按「没撤成」返回 false。
@@ -1328,15 +1350,27 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
           }
           const nextQty = change.qty ?? target.qty;
           if (!Number.isFinite(nextQty) || nextQty <= 0) throw executionError('rejected', 'futu-modify-qty-invalid');
-          if (nextQty + 1e-9 < target.fillQty) throw executionError('rejected', 'futu-modify-qty-below-filled');
+          if (nextQty <= target.fillQty) throw executionError('rejected', 'futu-modify-qty-below-filled');
           const nextPrice = change.price ?? target.price ?? 0;
           if (!Number.isFinite(nextPrice) || nextPrice <= 0) throw executionError('rejected', 'futu-modify-price-invalid');
           if (change.triggerPrice !== undefined
             && (!Number.isFinite(change.triggerPrice) || change.triggerPrice <= 0)) {
             throw executionError('rejected', 'futu-modify-trigger-invalid');
           }
+          if (selection.trdMarket === TRD_MARKET.HKCC) throw executionError('not-covered', 'futu-hkcc-cancel-only');
+          const symbol = futuSymbolOf(order.instrument.ticker);
+          if (!symbol || tradeCodeOf(symbol) !== target.code || tradingMarket(mode, symbol) !== selection.trdMarket
+            || sideOfTrdSide(target.trdSide) !== order.side || ![5, 10].includes(target.orderStatus)) {
+            throw executionError('rejected', 'futu-modify-invalid-target');
+          }
+          const trigger = change.triggerPrice ?? target.auxPrice;
+          await checkTrade(client, {
+            header: encodeTrdHeader(header), code: target.code, quoteMarket: symbol.marketCode, secMarket: secMarketOfSymbol(symbol),
+            orderId: target.orderId, orderType: target.orderType, side: order.side, qty: nextQty, price: nextPrice,
+            marketOrder: false, ...(trigger === undefined ? {} : { trigger }),
+          }, now);
           const packet = client.nextPacketId();
-          const response = await client.request(CMD_MODIFY_ORDER, encodeModifyOrderC2S({
+          const response = await writeRequest(client, CMD_MODIFY_ORDER, encodeModifyOrderC2S({
             packet,
             header,
             orderId: target.orderId,
@@ -1344,18 +1378,19 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
             qty: nextQty,
             price: nextPrice,
             ...(change.triggerPrice === undefined ? {} : { auxPrice: change.triggerPrice }),
-          }));
+          }), selection);
           const s2c = bytesField(response, 4);
           if (s2c === undefined) throw executionError('unknown', 'futu-modify-missing-s2c');
           const responseOrderId = uint64Field(fieldsOf(s2c), 2);
           const venueOrderId = (responseOrderId ?? target.orderId).toString();
           const after = findOrder(await todayOrders(client, selection), venueOrderId, order.clientOrderId);
-          if (after !== undefined) {
-            remember(after);
+          if (after !== undefined && (isTerminalStatus(orderStatusOf(after.orderStatus))
+            || (after.qty === nextQty && after.price === nextPrice
+              && (change.triggerPrice === undefined || change.triggerPrice === after.auxPrice)))) {
+            remember(selection, after.orderId.toString(), after.remark);
             return orderStatusViewOf(after);
           }
-          const before = orderStatusViewOf(target);
-          return { ...before, venueOrderId };
+          throw executionError('unknown', 'futu-modification-unconfirmed');
         });
       } catch (error) {
         throw mappedError(error, true);
@@ -1370,6 +1405,7 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
       let pushOff: (() => void) | undefined;
       let disconnectOff: (() => void) | undefined;
       let backoffMs = watchBaseMs;
+      const seen = new Set<string>();
 
       const cleanupAttempt = (): void => {
         if (pushOff !== undefined) { pushOff(); pushOff = undefined; }
@@ -1403,14 +1439,16 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
           active = client;
           const selection = await selectionOf(client, account, credentials);
           if (disposed || token !== seq) { client.close(); return; }
-          pushOff = client.onPush((frame) => pushEventsOf(frame, onEvent));
+          pushOff = client.onPush((frame) => pushEventsOf(selection, seen, frame, onEvent));
           disconnectOff = client.onDisconnect(() => {
             if (disposed || token !== seq) return;
             cleanupAttempt();
             scheduleRetry();
           });
           await client.request(CMD_SUB_ACC_PUSH, encodeSubAccPushC2S([selection.accId]));
+          if (disposed || token !== seq) return;
           backoffMs = watchBaseMs;
+          if (token > 1) onEvent({ kind: 'account', at: now() });
         } catch {
           if (disposed || token !== seq) return;
           cleanupAttempt();

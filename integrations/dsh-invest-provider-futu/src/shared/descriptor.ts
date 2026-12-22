@@ -72,3 +72,7 @@ export const FUTU_CREDENTIAL_FIELDS = [
     placeholder: 'derive from ticker / account',
   },
 ] as const;
+
+export const CMD_GET_MAX_TRD_QTYS = 2111;
+export const CMD_GET_ORDER_FEE = 2225;
+export const CMD_GET_SECURITY_SNAPSHOT = 3203;

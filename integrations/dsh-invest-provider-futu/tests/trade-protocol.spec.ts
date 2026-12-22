@@ -118,10 +118,10 @@ describe('订单类型 / 状态 / 账户 token 映射', () => {
     expect(entryTypeOfIntent(intentOf({ stopPrice: 290 }))).toBe('stop-limit');
   });
 
-  it('TimeInForce 只映射 DAY / GTC / IOC，FOK 明确拒绝', () => {
+  it('TimeInForce 只映射 DAY / GTC，股票 IOC 和 FOK 明确拒绝', () => {
     expect(timeInForceOfIntent(intentOf())).toBe(FUTU_TIME_IN_FORCE.DAY);
     expect(timeInForceOfIntent(intentOf({ timeInForce: 'GTC' }))).toBe(FUTU_TIME_IN_FORCE.GTC);
-    expect(timeInForceOfIntent(intentOf({ timeInForce: 'IOC' }))).toBe(FUTU_TIME_IN_FORCE.IOC);
+    expect(() => timeInForceOfIntent(intentOf({ timeInForce: 'IOC' }))).toThrow(/IOC/);
     expect(() => timeInForceOfIntent(intentOf({ timeInForce: 'FOK' }))).toThrow(/FOK/);
   });
 

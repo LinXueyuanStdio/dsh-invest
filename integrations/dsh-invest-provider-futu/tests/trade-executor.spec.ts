@@ -3,7 +3,7 @@ import type { OrderIntent, RestingOrder, TradingAccount } from 'dsh-invest';
 import { responseFrame } from '../src/host/frame.ts';
 import { Writer, bytesField, doubleField, fieldsOf, numberField, uint64Field, type Field } from '../src/host/proto.ts';
 import { createFutuExecutor, FUTU_MODIFY_OP, openOrderRowOf } from '../src/host/trade.ts';
-import { errorResponse, fakeOpenD, type FakeSocket } from './fake-opend.ts';
+import { errorResponse, fakeOpenD, okS2C, type FakeSocket } from './fake-opend.ts';
 
 const ACCOUNT_HK: TradingAccount = {
   id: 'acct-hk', label: 'Futu HK', executorId: 'testnet:futu:stock', mode: 'testnet',
@@ -139,7 +139,16 @@ function fakeTradeServer(options: Parameters<typeof fakeOpenD>[0]) {
     ...options,
     onSend(cmd, fields, socket) {
       options.onSend(cmd, fields, socket);
-      if (cmd === 2001 && !socket.answered) {
+      if (socket.answered) return;
+      if (cmd === 2201) socket.push(responseFrame({ cmd, body: orderList([]) }));
+      if (cmd === 3203) {
+        const basic = new Writer().bytes(1, bytesField(fields, 1)!).int(2, 3).int(3, 0).int(5, 100).double(6, 0.01)
+          .double(12, 300.5).double(17, 1_700_000_000).finish();
+        socket.push(responseFrame({ cmd, body: okS2C((out) => out.bytes(1, new Writer().bytes(1, basic).finish())) }));
+      }
+      if (cmd === 2111) socket.push(responseFrame({ cmd, body: okS2C((out) =>
+        out.bytes(1, bytesField(fields, 1)!).bytes(2, new Writer().double(1, 200).double(3, 100).finish())) }));
+      if (cmd === 2001) {
         socket.push(responseFrame({ cmd, body: accList([{ env: 0, acc: 12345n, markets: [1] }]) }));
       }
     },
@@ -174,7 +183,7 @@ describe('Futu 原生执行器：下单', () => {
     expect(result.price).toBe(300.5);
     expect(result.entryType).toBe('limit');
     expect(result.createdAt).toBe(1_700_000_000_000);
-    expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2001, 2202]);
+    expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2001, 2201, 3203, 2111, 2202]);
 
     const fields = c2s!;
     const packet = fieldsOf(bytesField(fields, 1)!);
@@ -196,20 +205,22 @@ describe('Futu 原生执行器：下单', () => {
     const captured: (readonly Field[])[] = [];
     const server = fakeTradeServer({
       onSend(cmd, fields, socket) {
+        if (cmd === 2001) socket.push(responseFrame({ cmd, body: accList([{ env: 1, acc: 12345n, markets: [1] }]) }));
         if (cmd !== 2202) return;
         captured.push(fields);
-        const s2c = new Writer().bytes(1, trdHeader()).int(2, 11n).finish();
+        const s2c = new Writer().bytes(1, trdHeader(1)).int(2, 11n).finish();
         socket.push(responseFrame({ cmd, body: new Writer().int(1, 0).bytes(4, s2c).finish() }));
       },
     });
-    const executor = testExecutor(server.opener);
-    await executor.place(intentOf({ clientOrderId: 'c1', stopPrice: 290, stopKind: 'stop' }), ACCOUNT_HK);
+    const account = { ...ACCOUNT_HK, mode: 'live' as const, executorId: 'live:futu:stock' };
+    const executor = createFutuExecutor({ id: account.executorId, mode: 'live', openWebSocket: server.opener, now: () => 1_700_000_000_000 });
+    await executor.place(intentOf({ clientOrderId: 'c1', stopPrice: 290, stopKind: 'stop' }), account);
     const stop = captured[0]!;
     expect(numberField(stop, 4)).toBe(11);
     expect(doubleField(stop, 14)).toBe(290);
-    await executor.place(intentOf({ clientOrderId: 'c2', trailingStop: { percent: 5 } }), ACCOUNT_HK);
+    await executor.place(intentOf({ clientOrderId: 'c2', type: 'market', referencePrice: 300.5, trailingStop: { percent: 5 } }), account);
     const trail = captured[1]!;
-    expect(numberField(trail, 4)).toBe(15);
+    expect(numberField(trail, 4)).toBe(14);
     expect(numberField(trail, 15)).toBe(1);
     expect(doubleField(trail, 16)).toBe(5);
   });
@@ -261,7 +272,7 @@ describe('Futu 原生执行器：下单', () => {
     expect(numberField(placedHeader!, 1)).toBe(1);
     expect(uint64Field(placedHeader!, 2)).toBe(222n);
     expect(numberField(placedHeader!, 3)).toBe(2);
-    expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2001, 2202]);
+    expect(server.sockets[0]!.sent.map((one) => one.cmd)).toEqual([1001, 2001, 2201, 3203, 2111, 2202]);
   });
 
   it('凭据里的 accId 可选中多账户里的指定账户', async () => {
@@ -603,6 +614,8 @@ describe('Futu 原生执行器：probe / watch', () => {
         const order = orderBytes({
           status: 5, id: 555n, remark: 'cid-watch', updateTimestamp: 1_700_000_001,
         });
+        const wrongAccount = new Writer().bytes(1, trdHeader(1)).bytes(2, order).finish();
+        socket.push(responseFrame({ cmd: 2208, body: new Writer().int(1, 0).bytes(4, wrongAccount).finish() }));
         // 推送先于 SubAccPush 的响应。
         socket.push(responseFrame({ cmd: 2208, body: pushBody(2, order) }));
         socket.push(responseFrame({ cmd: 2008, body: new Writer().int(1, 0).finish() }));
@@ -626,6 +639,8 @@ describe('Futu 原生执行器：probe / watch', () => {
       const second = server.sockets[1]!;
       expect(second.sent.some((one) => one.cmd === 2008)).toBe(true);
 
+      await waitFor(() => events.some((event) => event.kind === 'account'));
+      expect(events.filter((event) => event.kind === 'order')).toHaveLength(1);
       // 成交推送用 orderID 找回 clientOrderId。
       const fill = new Writer()
         .int(1, 1).int(2, 6001n).string(3, 'exfill').int(4, 555n).string(5, 'ex').string(6, '00700')
@@ -660,13 +675,17 @@ describe('Futu 下单表单与预演', () => {
     const executor = testExecutor(async () => { throw new Error('orderForm 不应建连'); });
     const hk = await executor.orderForm!({ account: ACCOUNT_HK, ticker: '700.HK' });
     expect(hk?.currency).toBe('HKD');
-    expect(hk?.entries.map((entry) => entry.type)).toEqual([
+    expect(hk?.entries.map((entry) => entry.type)).toEqual(['limit', 'market']);
+    expect(hk?.quantity).toMatchObject({ unit: 'share', minQty: 1, step: 1 });
+    expect(hk?.entries[0]?.fields).toEqual(['price']);
+    const live = createFutuExecutor({ id: 'live:futu:stock', mode: 'live', openWebSocket: async () => { throw new Error('no network'); } });
+    const us = await live.orderForm!({ account: { ...ACCOUNT_HK, mode: 'live', market: 'us-1' }, ticker: 'AAPL.US' });
+    expect(us?.entries.map((entry) => entry.type)).toEqual([
       'limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop',
     ]);
-    expect(hk?.quantity).toMatchObject({ unit: 'share', minQty: 0, step: 0 });
-    const limit = hk?.entries.find((entry) => entry.type === 'limit');
-    expect(limit?.fields).toContain('timeInForce');
-    expect(limit?.timeInForces).toEqual(['GTC', 'IOC']);
+    expect(us?.entries[0]?.sessions?.map((opt) => opt.value)).toEqual(['RTH', 'ETH']);
+    expect((await live.orderForm!({ account: { ...ACCOUNT_HK, mode: 'live', market: 'hkcc-1' }, ticker: '600519.SH' }))
+      ?.entries.map((entry) => entry.type)).toEqual(['limit']);
     expect((await executor.orderForm!({ account: ACCOUNT_HK, ticker: 'AAPL.US' }))?.currency).toBe('USD');
     expect((await executor.orderForm!({ account: ACCOUNT_HK, ticker: '600519.SH' }))?.currency).toBe('CNY');
     await expect(executor.orderForm!({ account: ACCOUNT_HK, ticker: 'NOPE' })).rejects.toMatchObject({ code: 'not-covered' });
@@ -674,6 +693,7 @@ describe('Futu 下单表单与预演', () => {
 
   it('previewOrder 独立计算名义并报告不支持的下单语义', async () => {
     const executor = testExecutor(async () => { throw new Error('previewOrder 不应建连'); });
+    expect(await executor.previewOrder!(intentOf({ qty: 3, limitPrice: 0.1 + 0.2 }), ACCOUNT_HK)).toMatchObject({ price: 0.3, notional: 0.9 });
     const good = await executor.previewOrder!(intentOf({ qty: 3, limitPrice: 12.5 }), ACCOUNT_HK);
     expect(good).toMatchObject({ qty: 3, price: 12.5, notional: 37.5 });
     expect(good?.issues).toBeUndefined();
@@ -693,7 +713,7 @@ describe('Futu 原生改单', () => {
       onSend(cmd, fields, socket) {
         if (cmd === 2201) {
           socket.push(responseFrame({ cmd, body: orderList([
-            orderBytes({ id: 9007199254740993n, status: 5, remark: 'coid_test_1', qty: 100, price: 300.5 }),
+            orderBytes({ id: 9007199254740993n, status: 5, remark: 'coid_test_1', qty: modify ? 200 : 100, price: modify ? 301.5 : 300.5 }),
           ]) }));
         }
         if (cmd === 2205) {
@@ -741,5 +761,99 @@ describe('Futu 原生改单', () => {
     const executor = testExecutor(server.opener);
     await expect(executor.modify!(ACCOUNT_HK, restOf(), { price: 301 })).rejects.toMatchObject({ code: 'rejected' });
     expect(server.sockets[0]!.sent.some((one) => one.cmd === 2205)).toBe(false);
+  });
+});
+
+describe('OpenD 下单前只读校验与断线恢复', () => {
+  it.each([
+    [{ qty: 0.5 }, 'quantity'],
+    [{ qty: 101 }, 'lot'],
+    [{ qty: 300 }, 'insufficient-cash'],
+    [{ qty: 200, side: 'sell' }, 'insufficient-sellable'],
+    [{ limitPrice: 300.501 }, 'tick'],
+    [{ limitPrice: 300.5001 }, 'price'],
+    [{ stopPrice: 320 }, 'conditional'],
+    [{ timeInForce: 'GTC' }, 'tif'],
+    [{ timeInForce: 'IOC' }, 'tif'],
+    [{ type: 'market', referencePrice: 1 }, 'reference'],
+  ] as const)('拒绝 %j，不发单', async (over, issue) => {
+    const server = fakeTradeServer({ onSend() {} });
+    await expect(testExecutor(server.opener).place(intentOf(over), ACCOUNT_HK)).rejects.toThrow(issue);
+    expect(server.sockets.flatMap((one) => one.sent).some((request) => request.cmd === 2202)).toBe(false);
+  });
+
+  it('写入断线、并发提交、重建执行器后按 remark 查重，均只写一次', async () => {
+    let sent = 0;
+    const server = fakeTradeServer({
+      onSend(cmd, _fields, socket) {
+        if (cmd === 2201 && sent > 0) {
+          socket.push(responseFrame({ cmd, body: orderList([orderBytes({ remark: 'coid_test_1' })]) }));
+        }
+        if (cmd === 2202) {
+          sent += 1;
+          socket.kill();
+        }
+      },
+    });
+    const executor = testExecutor(server.opener);
+    const attempts = await Promise.allSettled([executor.place(intentOf(), ACCOUNT_HK), executor.place(intentOf(), ACCOUNT_HK)]);
+    expect(attempts).toMatchObject([{ status: 'rejected', reason: { code: 'unknown' } }, { status: 'rejected', reason: { code: 'unknown' } }]);
+    await expect(testExecutor(server.opener).place(intentOf(), ACCOUNT_HK)).rejects.toMatchObject({ code: 'unknown' });
+    expect(sent).toBe(1);
+    expect(server.sockets.every((socket) => socket.closed)).toBe(true);
+  });
+
+  it('已知上游单号不能按重复的 remark 撤另一张单', async () => {
+    const server = fakeTradeServer({
+      onSend(cmd, _fields, socket) {
+        if (cmd === 2201) socket.push(responseFrame({ cmd, body: orderList([
+          orderBytes({ id: 12n, remark: 'same' }), orderBytes({ id: 13n, remark: 'same' }),
+        ]) }));
+      },
+    });
+    const executor = testExecutor(server.opener);
+    await expect(executor.cancel!(ACCOUNT_HK, 'same')).rejects.toMatchObject({ code: 'unknown' });
+    expect(await executor.cancel!(ACCOUNT_HK, 'same', '14')).toBe(false);
+    expect(server.sockets.flatMap((one) => one.sent).some((request) => request.cmd === 2205)).toBe(false);
+  });
+
+  it.each([
+    [0, 1, 'hk', '700.HK', '00700', 1, 1],
+    [0, 2, 'us', 'AAPL.US', 'AAPL', 11, 2],
+    [0, 3, 'cn', '600519.SH', '600519', 21, 31],
+    [0, 3, 'cn', '000001.SZ', '000001', 22, 32],
+    [1, 1, 'hk', '700.HK', '00700', 1, 1],
+    [1, 2, 'us', 'AAPL.US', 'AAPL', 11, 2],
+    [1, 4, 'hkcc', '600519.SH', '600519', 21, 31],
+    [1, 4, 'hkcc', '000001.SZ', '000001', 22, 32],
+  ] as const)('环境 %i 交易市场 %i %s %s 的限价买卖与委托路由', async (env, market, token, ticker, code, qot, sec) => {
+    const mode = env === 1 ? 'live' as const : 'testnet' as const;
+    const account = { ...ACCOUNT_HK, mode, executorId: mode + ':futu:stock', market: token + '-12345' };
+    const server = fakeTradeServer({
+      onSend(cmd, fields, socket) {
+        if (cmd === 2001) socket.push(responseFrame({ cmd, body: accList([{ env, acc: 12345n, markets: [market] }]) }));
+        if (cmd === 3203) expect(numberField(fieldsOf(bytesField(fields, 1)!), 1)).toBe(qot);
+        if (cmd === 2202) {
+          const side = numberField(fields, 3)!;
+          socket.push(responseFrame({ cmd, body: okS2C((s2c) => s2c.bytes(1, trdHeader(env, 12345n, market)).int(2, side)) }));
+        }
+      },
+    });
+    const executor = createFutuExecutor({ id: account.executorId, mode, openWebSocket: server.opener });
+    for (const side of ['buy', 'sell'] as const) {
+      const extended = mode === 'live' && token === 'us';
+      const result = await executor.place(intentOf({
+        side, clientOrderId: side, instrument: { venue: 'futu', ticker, market: 'stock' },
+        ...(extended ? { session: 'ETH' } : {}),
+      }), account);
+      expect(result).toMatchObject({ venueOrderId: side === 'buy' ? '1' : '2', price: 300.5, filledQty: 0 });
+      const requests = server.sockets.at(-1)!.sent;
+      const c2s = requests.find((one) => one.cmd === 2202)!.c2s;
+      expect(bytesField(c2s, 2)).toEqual(trdHeader(env, 12345n, market));
+      expect(new TextDecoder().decode(bytesField(c2s, 5))).toBe(code);
+      expect(numberField(c2s, 10)).toBe(sec);
+      expect(numberField(c2s, 18)).toBe(extended ? 2 : undefined);
+      expect(numberField(requests.find((one) => one.cmd === 2111)!.c2s, 10)).toBe(extended ? 2 : undefined);
+    }
   });
 });
