@@ -182,20 +182,6 @@ function returnPctOf(position: PositionView): number | undefined {
   return cost > 0 ? (pnl / cost) * 100 : undefined;
 }
 
-function totalReturnPctOf(positions: readonly PositionView[]): number | undefined {
-  let pnl = 0;
-  let cost = 0;
-  for (const position of positions) {
-    const value = amountOf(position.unrealizedPnl);
-    const qty = amountOf(position.qty);
-    const avg = amountOf(position.avg);
-    if (value === undefined || qty === undefined || avg === undefined || qty === 0 || avg <= 0) continue;
-    pnl += value;
-    cost += Math.abs(qty) * avg;
-  }
-  return cost > 0 ? (pnl / cost) * 100 : undefined;
-}
-
 function markKeyOf(accountId: string, instrument: PositionView['instrument']): string {
   return `${accountId}\u0000${instrumentRefKey(instrument)}`;
 }
@@ -858,8 +844,6 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
               <SessionEquityHover
                 sessionId={selectedSessionId}
                 equity={amountOf(pricedView.portfolio.equity)}
-                pnl={amountOf(pricedView.portfolio.unrealizedPnl)}
-                totalReturn={totalReturnPctOf(pricedView.positions)}
                 currency={pricedView.portfolio.currency}
                 sessionLabel={showingLive ? t('trading.mode.live') : selectedBound === undefined ? '' : sessionLabelOf(t, selectedBound)}
                 t={t}

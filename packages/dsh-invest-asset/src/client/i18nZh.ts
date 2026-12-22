@@ -155,6 +155,7 @@ export const DICT_ZH = {
   'sessionPanel.trading.positionsEmpty': '暂无持仓',
   'sessionPanel.trading.readOnly': '只读',
   'sessionPanel.trading.retry': '重试',
+  'sessionPanel.trading.totalPnl': '总盈亏',
   'sessionPanel.trading.totalReturn': '总收益率',
   'sessionPanel.trading.viewError': '读取交易数据失败',
   'sessionPanel.trading.viewLoading': '正在读取交易数据',
@@ -168,7 +169,6 @@ export const DICT_ZH = {
   'trading.session.status.failed': '失败',
   'trading.session.status.running': '运行中',
   'trading.session.status.stopped': '已停止',
-  'trading.upnl': '未实现盈亏',
   'sessionPanel.trading.title': '交易',
 } as const;
 

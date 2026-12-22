@@ -224,6 +224,19 @@ describe('SessionTradingSection', () => {
   });
 
   test('没有绑定会话但存在实盘：默认只读展示实盘指标与持仓', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/equity')) {
+        return new Response(JSON.stringify({
+          points: [
+            { at: 1_000, equity: 4987.5 },
+            { at: 2_000, equity: 5000 },
+          ],
+          hasOlder: false,
+          marks: [],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    }));
     const live = viewOf({
       title: 'Live',
       equity: '5000',
@@ -252,7 +265,7 @@ describe('SessionTradingSection', () => {
     expect(mounted.query('[data-testid="session-trading-row"]')).toBeNull();
     const summary = mounted.query('[data-testid="session-trading-metrics"]');
     expect(summary?.textContent).toContain('Equity');
-    expect(summary?.textContent).toContain('+12.50%');
+    expect(summary?.textContent).toContain('+0.25%');
     expect(summary?.textContent).toContain('+12.50 USDT');
     expect(mounted.query('[data-testid="session-trading-picker"]')?.textContent).toContain('Live');
     const position = mounted.query('[data-testid="session-trading-position"]');
@@ -338,6 +351,79 @@ describe('SessionTradingSection', () => {
     expect(summary?.textContent).toContain('110.00');
     const spark = summary?.querySelector('[data-testid="session-trading-equity-spark"]') as HTMLElement;
     expect(decodeURIComponent(spark.style.backgroundImage.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''))).toContain('<line ');
+    mounted.unmount();
+  });
+
+  test('最后一页不足 24 小时时继续读更早的权益历史', async () => {
+    const now = Date.now();
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/equity')) {
+        urls.push(url);
+        const before = new URL(url, 'http://e2e.local').searchParams.get('before');
+        const points = before === null || before === undefined
+          ? [
+            { at: now - 12 * 3_600_000, equity: 120 },
+            { at: now, equity: 110 },
+          ]
+          : [
+            { at: now - 36 * 3_600_000, equity: 100 },
+            { at: now - 12 * 3_600_000, equity: 120 },
+          ];
+        return new Response(JSON.stringify({ points, hasOlder: before === null || before === undefined, marks: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-equity-older"
+        localeSource={createLocaleSource()}
+        listSessions={async () => []}
+        readSessionView={reader(viewOf(), viewOf({ equity: '110', positions: 1 }))}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    const summary = mounted.query('[data-testid="session-trading-metrics"]');
+    expect(summary?.querySelector('.dsh-invest-asset-session-trading-position-pct')?.textContent).toBe('+10.00%');
+    expect(urls.some((url) => url.includes('before='))).toBe(true);
+    mounted.unmount();
+  });
+
+  test('权益历史从 0 起步时，总收益率与总盈亏从第一笔正权益起算', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/equity')) {
+        return new Response(JSON.stringify({
+          points: [
+            { at: 1_000, equity: 0 },
+            { at: 2_000, equity: 50 },
+            { at: 3_000, equity: 60 },
+          ],
+          hasOlder: false,
+          marks: [],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-equity-zero-start"
+        localeSource={createLocaleSource()}
+        listSessions={async () => []}
+        readSessionView={reader(viewOf(), viewOf({ equity: '60', positions: 1 }))}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    const summary = mounted.query('[data-testid="session-trading-metrics"]');
+    expect(summary?.textContent).toContain('+20.00%');
+    expect(summary?.textContent).toContain('+10.00 USDT');
     mounted.unmount();
   });
 
@@ -436,15 +522,16 @@ describe('SessionTradingSection', () => {
     const equity24h = () => summary()?.querySelector('.dsh-invest-asset-session-trading-position-pct')?.textContent;
     expect(positionRow()?.textContent).toContain('+10.00%');
     expect(positionRow()?.textContent).toContain('+10.00 USDT');
-    expect(summary()?.textContent).toContain('+10.00%');
+    expect(summary()?.textContent).toContain('0.00%');
+    expect(summary()?.textContent).toContain('0.00 USDT');
     expect(equity24h()).toBe('0.00%');
     expect(summary()?.textContent).toContain('1,000.00');
     const readsBefore = readSessionView.mock.calls.length;
     await flush(() => { live.publish([quoteOf('BTC/USDT', 120, 9.09)]); });
     expect(positionRow()?.textContent).toContain('+20.00%');
     expect(positionRow()?.textContent).toContain('+20.00 USDT');
-    expect(summary()?.textContent).toContain('+20.00%');
-    expect(summary()?.textContent).toContain('+20.00 USDT');
+    expect(summary()?.textContent).toContain('+1.00%');
+    expect(summary()?.textContent).toContain('+10.00 USDT');
     expect(equity24h()).toBe('+1.00%');
     expect(summary()?.textContent).toContain('1,010.00');
     expect(readSessionView.mock.calls.length).toBe(readsBefore);
@@ -522,7 +609,20 @@ describe('SessionTradingSection', () => {
     mounted.unmount();
   });
 
-  test('组合指标给权益、未实现盈亏与总收益率，并列出持仓', async () => {
+  test('组合指标给权益、总盈亏与总收益率，并列出持仓', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/equity')) {
+        return new Response(JSON.stringify({
+          points: [
+            { at: 1_000, equity: 1200 },
+            { at: 2_000, equity: 1234.5 },
+          ],
+          hasOlder: false,
+          marks: [],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    }));
     const mounted = mount(
       <SessionTradingSection
         sessionId="agent-1"
@@ -543,8 +643,8 @@ describe('SessionTradingSection', () => {
     const summary = mounted.query('[data-testid="session-trading-metrics"]');
     expect(summary?.textContent).toContain('Equity');
     expect(summary?.textContent).toContain('1,234.50');
-    expect(summary?.textContent).toContain('+12.50%');
-    expect(summary?.textContent).toContain('+10.00 USDT');
+    expect(summary?.textContent).toContain('+2.88%');
+    expect(summary?.textContent).toContain('+34.50 USDT');
     expect(mounted.queryAll('[data-testid="session-trading-position"]')).toHaveLength(2);
     expect(mounted.text()).toContain('Positions2');
     mounted.unmount();

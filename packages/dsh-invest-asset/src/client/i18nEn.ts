@@ -156,6 +156,7 @@ export const DICT_EN = {
   'sessionPanel.trading.positionsEmpty': 'No positions',
   'sessionPanel.trading.readOnly': 'Read-only',
   'sessionPanel.trading.retry': 'Retry',
+  'sessionPanel.trading.totalPnl': 'Total P&L',
   'sessionPanel.trading.totalReturn': 'Total return',
   'sessionPanel.trading.viewError': 'Could not load trading data',
   'sessionPanel.trading.viewLoading': 'Loading trading data',
@@ -169,6 +170,5 @@ export const DICT_EN = {
   'trading.session.status.failed': 'Failed',
   'trading.session.status.running': 'Running',
   'trading.session.status.stopped': 'Stopped',
-  'trading.upnl': 'uPnL',
   'sessionPanel.trading.title': 'Trading',
 } satisfies Record<DictKey, string>;

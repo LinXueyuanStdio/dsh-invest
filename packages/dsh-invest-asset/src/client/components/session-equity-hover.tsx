@@ -54,8 +54,6 @@ const SPARK_HEIGHT = 24;
 export interface SessionEquityHoverProps {
   readonly sessionId: string | undefined;
   readonly equity: number | undefined;
-  readonly pnl: number | undefined;
-  readonly totalReturn: number | undefined;
   readonly currency: string;
   readonly sessionLabel: string;
   readonly t: Translate;
@@ -67,6 +65,26 @@ function readPoints(rows: readonly ExecutorEquityPointView[]): readonly EquityPo
   return equitySeriesOf(rows)
     .filter((point) => start === undefined || point.at >= start)
     .map((point) => ({ at: point.at, equity: point.equity }));
+}
+
+const EQUITY_PAGE_LIMIT = 240;
+const EQUITY_MAX_PAGES = 40;
+
+async function readEquityWindow(sessionId: string): Promise<readonly ExecutorEquityPointView[]> {
+  const byAt = new Map<number, ExecutorEquityPointView>();
+  let before: number | undefined;
+  for (let index = 0; index < EQUITY_MAX_PAGES; index += 1) {
+    const page = await readExecutorSessionEquity(sessionId, {
+      limit: EQUITY_PAGE_LIMIT,
+      ...(before === undefined ? {} : { before }),
+    });
+    for (const point of page.points) byAt.set(point.at, point);
+    if (!page.hasOlder || page.points.length === 0) break;
+    const earliest = page.points[0]?.at;
+    if (earliest === undefined || (before !== undefined && earliest >= before)) break;
+    before = earliest;
+  }
+  return [...byAt.values()].sort((left, right) => left.at - right.at);
 }
 
 const DAY_MS = 86_400_000;
@@ -173,7 +191,7 @@ function EquityCard({ state, equity, pnl, totalReturn, equity24h, equity24hSerie
       colorScheme={colorScheme}
       facts={[
         { key: 'return', label: t('sessionPanel.trading.totalReturn'), value: formatPct(totalReturn) },
-        { key: 'upnl', label: t('trading.upnl'), value: signedMoneyOf(pnl, currency) },
+        { key: 'pnl', label: t('sessionPanel.trading.totalPnl'), value: signedMoneyOf(pnl, currency) },
       ]}
       testId="session-trading-equity-hover"
       priceTestId="session-trading-equity-hover-price"
@@ -218,10 +236,10 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
       return;
     }
     setState({ sessionId, status: 'loading', points: [] });
-    void readExecutorSessionEquity(sessionId, { limit: 240 }).then(
-      (page) => {
+    void readEquityWindow(sessionId).then(
+      (rows) => {
         if (requestRef.current !== request) return;
-        setState({ sessionId, status: 'ready', points: readPoints(page.points) });
+        setState({ sessionId, status: 'ready', points: readPoints(rows) });
       },
       () => {
         if (requestRef.current !== request) return;
@@ -245,6 +263,13 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
   const values = points.map((point) => point.equity);
   const equity24hSeries = equity24hSeriesOf(points);
   const equity24h = equity24hOf(points);
+  const startEquity = state.points.find((point) => point.equity > 0)?.equity;
+  const accountPnl = startEquity !== undefined && props.equity !== undefined
+    ? props.equity - startEquity
+    : undefined;
+  const totalReturn = startEquity !== undefined && startEquity !== 0 && props.equity !== undefined
+    ? ((props.equity - startEquity) / Math.abs(startEquity)) * 100
+    : undefined;
   const spark = values.length >= 2
     ? sparkDataUri(values, (equity24h ?? 0) >= 0, {
       width: SPARK_WIDTH,
@@ -256,8 +281,8 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
   const row = (
     <EquitySummaryRow
       equity={props.equity}
-      pnl={props.pnl}
-      totalReturn={props.totalReturn}
+      pnl={accountPnl}
+      totalReturn={totalReturn}
       equity24h={equity24h}
       currency={props.currency}
       spark={spark}
@@ -275,8 +300,8 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
         <EquityCard
           state={displayState}
           equity={props.equity}
-          pnl={props.pnl}
-          totalReturn={props.totalReturn}
+          pnl={accountPnl}
+          totalReturn={totalReturn}
           equity24h={equity24h}
           equity24hSeries={equity24hSeries}
           currency={props.currency}
