@@ -128,14 +128,16 @@ export function feesFromTrades(
   baseAsset: string,
   quoteAsset: string,
 ): number | undefined {
+  if (rows.length === 0) return undefined;
   let total = 0;
   for (const row of rows) {
     const commission = fieldNumber(row, 'commission');
-    if (commission === undefined || commission === 0) continue;
+    if (commission === undefined) return undefined;
+    if (commission === 0) continue;
     const asset = row['commissionAsset'];
     const price = fieldNumber(row, 'price') ?? 0;
     if (asset === quoteAsset) total += commission;
-    else if (asset === baseAsset) total += commission * price;
+    else if (asset === baseAsset && price > 0) total += commission * price;
     else return undefined;
   }
   return total;
@@ -202,7 +204,7 @@ export interface BinanceRestOptions {
  * 误导性的 `binance-order-too-small`。现货会回单行,所以匹配不到时回退第一行。
  * @param body - `exchangeInfo` 的 JSON。
  * @param symbol - 交易面 symbol。
- * @returns 该标的的过滤器；响应里没有 symbol 行时回到第一行。
+ * @returns 该标的的过滤器；只容许省略 symbol 的单行响应。
  */
 export function symbolFiltersOf(body: unknown, symbol: string): SymbolFilters {
   const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
@@ -210,7 +212,9 @@ export function symbolFiltersOf(body: unknown, symbol: string): SymbolFilters {
   const wanted = symbol.toUpperCase();
   const matched = symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null
     && String(row['symbol'] ?? '').toUpperCase() === wanted);
-  const first = matched ?? symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
+  const first = matched ?? (symbols.length === 1
+    ? symbols.find((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && row['symbol'] === undefined)
+    : undefined);
   if (first === undefined) return {};
   let filters: SymbolFilters = {};
   const contractSize = fieldNumber(first, 'contractSize');
@@ -387,7 +391,7 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
     } catch {
       // 拿不到 exchangeInfo 时保留旧行为,由交易所自己校验精度。
     }
-    filterCache.set(cacheKey, filters);
+    if (Object.keys(filters).length > 0) filterCache.set(cacheKey, filters);
     return filters;
   }
 

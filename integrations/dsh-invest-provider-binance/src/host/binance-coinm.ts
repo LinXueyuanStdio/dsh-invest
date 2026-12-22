@@ -45,7 +45,7 @@ import {
   type SymbolFilters,
 } from './binance-rest.ts';
 import { executionError } from './execution-error.ts';
-import { binanceOrderFormOf, binancePreviewOf } from './order-form.ts';
+import { binanceOrderFormOf, binancePreviewOf, coinmNotional } from './order-form.ts';
 import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
 import { parseFuturesUserFrame } from './binance-futures.ts';
 import {
@@ -97,9 +97,22 @@ function coinmAssetsOf(ticker: string): { base: string; quote: string; settle: s
   return { base, quote, settle: settle === '' ? base : settle };
 }
 
-/** 名义价值:COIN-M 的数量是「张」,一张的 USD 价值来自 exchangeInfo。 */
-function coinmNotional(contracts: number, markPrice: number, contractSize: number | undefined): number {
-  return Math.abs(contracts) * (contractSize ?? markPrice);
+// 同一委托可能分多档成交。反向合约的均价按实际交付的币数计算。
+function incrementalPriceOf(rows: Record<string, unknown>[], previous: number, total: number): number | undefined {
+  let contracts = 0;
+  let base = 0;
+  const seen = new Set<number>();
+  for (const row of rows.sort((a, b) => Number(a['id']) - Number(b['id']))) {
+    const id = Number(row['id']);
+    const qty = Number(row['qty']);
+    const price = Number(row['price']);
+    if (!Number.isSafeInteger(id) || seen.has(id) || !Number.isSafeInteger(qty) || qty <= 0
+      || !Number.isFinite(price) || price <= 0) return undefined;
+    seen.add(id);
+    contracts += qty;
+    base += Math.min(qty, Math.max(0, contracts - previous)) / price;
+  }
+  return contracts === total && base > 0 ? (total - previous) / base : undefined;
 }
 
 /** 构造参数。 */
@@ -125,7 +138,7 @@ export interface BinanceCoinmExecutorOptions {
  * @returns 执行器。
  */
 /** 挂单行 → 核心可读的规整形状（保留原始字段）；见现货同名函数的说明。 */
-export function normalizeCoinmOpenOrder(row: Record<string, unknown>): Record<string, unknown> {
+export function normalizeCoinmOpenOrder(row: Record<string, unknown>, size?: number): Record<string, unknown> {
   const symbol = typeof row['symbol'] === 'string' ? row['symbol'] : undefined;
   const ticker = symbol === undefined ? undefined : binanceCoinmInstrument(symbol);
   const side = row['side'] === 'BUY' ? 'buy' : row['side'] === 'SELL' ? 'sell' : undefined;
@@ -144,9 +157,8 @@ export function normalizeCoinmOpenOrder(row: Record<string, unknown>): Record<st
   const qty = number('origQty');
   const price = number('price');
   const filledQty = number('executedQty');
-  const cumBase = number('cumBase');
   const average = number('avgPrice');
-  const filledNotional = cumBase !== undefined && average !== undefined ? cumBase * average : undefined;
+  const filledNotional = filledQty !== undefined && size !== undefined ? coinmNotional(filledQty, size) : undefined;
   return {
     ...row,
     ...(ticker === undefined ? {} : { instrument: { venue: 'binance', ticker, market: INVERSE_MARKET } }),
@@ -154,6 +166,7 @@ export function normalizeCoinmOpenOrder(row: Record<string, unknown>): Record<st
     ...(qty === undefined ? {} : { qty }),
     ...(price === undefined ? {} : { price }),
     ...(filledQty === undefined ? {} : { filledQty }),
+    ...(average === undefined || average <= 0 ? {} : { filledPrice: average }),
     ...(filledNotional === undefined ? {} : { filledNotional }),
     ...(type === 'limit' || type === 'market' ? { type } : {}),
     ...(orderId === undefined ? {} : { venueOrderId: orderId }),
@@ -186,7 +199,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     credentials: BinanceCredentials,
     symbol: string,
   ): Promise<number | undefined> {
-    const key = `${account.id}:${symbol}`;
+    const key = JSON.stringify([account.mode, account.connectionId, account.id, symbol]);
     if (leverageCaps.has(key)) return leverageCaps.get(key);
     let cap: number | undefined;
     try {
@@ -215,7 +228,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     const cap = requestedLeverage === undefined ? undefined : await leverageCapOf(account, credentials, symbol);
     const leverage = requestedLeverage === undefined ? undefined : Math.min(requestedLeverage, cap ?? requestedLeverage);
     const signature = `${leverage ?? ''}:${account.marginMode ?? ''}:${account.positionMode ?? ''}`;
-    const key = `${account.id}:${symbol}`;
+    const key = JSON.stringify([account.mode, account.connectionId, account.id, symbol]);
     if (applied.get(key) === signature) return;
     if (account.positionMode !== undefined) {
       try {
@@ -270,6 +283,42 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
     return await options.credentials.read(target);
   }
 
+  async function statusOf(
+    record: Record<string, unknown>, account: TradingAccount, credentials: BinanceCredentials,
+    symbol: string, order: RestingOrder,
+  ): Promise<OrderStatusView> {
+    const filledQty = rest.numberField(record, 'executedQty');
+    if (filledQty === undefined || filledQty < order.filledQty || !Number.isSafeInteger(filledQty)) {
+      throw executionError('unknown', 'binance-coinm-execution-unconfirmed');
+    }
+    const filledNotional = filledQty === 0 ? 0
+      : coinmNotional(filledQty, (await rest.filtersFor(account, symbol, '/dapi/v1/exchangeInfo')).contractSize);
+    const venueOrderId = typeof record['orderId'] === 'number' || typeof record['orderId'] === 'string'
+      ? String(record['orderId']) : order.venueOrderId;
+    let incrementalPrice = order.filledQty === 0 ? rest.numberField(record, 'avgPrice') : undefined;
+    let feeNotional: number | undefined;
+    if (filledQty > 0 && venueOrderId !== undefined) {
+      const trades = await rest.request(account, 'GET', '/dapi/v1/userTrades', { symbol, orderId: venueOrderId }, credentials)
+        .catch(() => undefined);
+      const rows = rest.arrayOf(trades).filter(row => String(row['orderId']) === venueOrderId);
+      const price = incrementalPriceOf(rows, order.filledQty, filledQty);
+      if (price !== undefined) {
+        incrementalPrice = price;
+        const { base, quote } = coinmAssetsOf(order.instrument.ticker);
+        feeNotional = feesFromTrades(rows, base, quote);
+      }
+    }
+    if (filledQty > order.filledQty && !(incrementalPrice !== undefined && incrementalPrice > 0)) {
+      throw executionError('unknown', 'binance-coinm-fill-price-unconfirmed');
+    }
+    return {
+      status: orderStatusOf(record['status']), filledQty, filledNotional,
+      ...(incrementalPrice === undefined || incrementalPrice <= 0 ? {} : { incrementalPrice }),
+      ...(feeNotional === undefined ? {} : { feeNotional }),
+      ...(venueOrderId === undefined ? {} : { venueOrderId }),
+    };
+  }
+
   return {
     // 行情身份已合并成 `binance`；注册表里的执行器 id 由 manifest 的
     // `executorId(mode, market)` 给（`<mode>:binance:inverse-btc`）。
@@ -299,7 +348,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       }
       return binanceOrderFormOf({
         marketType: INVERSE_MARKET,
-        settleCurrency: 'BTC',
+        settleCurrency: coinmAssetsOf(input.ticker).settle,
         filters,
         entryTypes: ['limit', 'market'],
         timeInForces: ['GTC', 'IOC', 'FOK'],
@@ -307,6 +356,11 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         reduceOnly: true,
         leverageMax,
       });
+    },
+
+    async riskNotional(ticker, _side, qty, _price, account) {
+      const filters = await rest.filtersFor(account, binanceCoinmSymbol(ticker), '/dapi/v1/exchangeInfo');
+      return coinmNotional(qty, filters.contractSize);
     },
 
     async previewOrder(intent: OrderIntent, account: TradingAccount) {
@@ -322,8 +376,13 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
        * 核心没有 COIN-M 条件单的账本模型,所以这里明确拒绝,而不是把 `stopPrice`
        * 丢掉后发一张普通限价单 —— 那会让用户以为止损已经挂上了。
        */
-      if (intent.type === 'limit' && Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0) {
+      if (intent.stopPrice !== undefined || intent.stopKind !== undefined || intent.trailingStop !== undefined
+        || intent.orderClass !== undefined || intent.takeProfit !== undefined || intent.stopLoss !== undefined) {
         throw executionError('not-covered', 'binance-coinm-conditional-unsupported');
+      }
+      if (intent.postOnly || intent.session !== undefined || intent.notional !== undefined
+        || (intent.timeInForce !== undefined && (intent.type !== 'limit' || !['GTC', 'FOK', 'IOC'].includes(intent.timeInForce)))) {
+        throw executionError('not-covered', 'binance-coinm-modifier-unsupported');
       }
       const symbol = binanceCoinmSymbol(intentTickerOf(intent));
       if (symbol === '') throw executionError('not-covered', 'binance-coinm-symbol-missing');
@@ -335,12 +394,12 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       const price = formatStep(referencePrice, filters.tickSize);
       if (Number(quantity) <= 0) throw executionError('rejected', 'binance-order-too-small');
       if (minQty !== undefined && Number(quantity) < minQty) throw executionError('rejected', 'binance-order-too-small');
-      if (filters.minNotional !== undefined) {
-        // 数量是张数;名义价值 = 张数 × 每张 USD,不是 张数 × 币价。
-        const notional = filters.contractSize === undefined
-          ? Number(quantity) * Number(price)
-          : Number(quantity) * filters.contractSize;
-        if (notional < filters.minNotional) throw executionError('rejected', 'binance-order-too-small');
+      const notional = coinmNotional(intent.qty, filters.contractSize);
+      if (!Number.isSafeInteger(intent.qty) || Number(quantity) !== intent.qty || !(Number(price) > 0)
+        || (intent.type === 'limit' && Number(price) !== referencePrice) || !(Number(stepSize) > 0)
+        || !(Number(filters.tickSize) > 0)) throw executionError('rejected', 'binance-coinm-precision');
+      if (filters.minNotional !== undefined && notional < filters.minNotional) {
+        throw executionError('rejected', 'binance-order-too-small');
       }
       await alignAccount(account, credentials, symbol, intent.leverage ?? account.leverage);
       const positionSide = account.positionMode === 'hedge'
@@ -364,7 +423,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
           symbol,
           side: intent.side.toUpperCase(),
           type: 'LIMIT',
-          timeInForce: 'GTC',
+          timeInForce: intent.timeInForce ?? 'GTC',
           quantity,
           price,
           newClientOrderId: intent.clientOrderId,
@@ -375,18 +434,15 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = rest.numberField(record, 'executedQty') ?? 0;
       const averagePrice = rest.numberField(record, 'avgPrice');
-      const cumBase = rest.numberField(record, 'cumBase');
-      /*
-       * COIN-M 的「成交额」有两种口径:
-       *   · cumBase 是成交的基础币数量(BTC),乘 avgPrice(USD/BTC)才是 USD 名义;
-       *   · executedQty 是张数,乘 contractSize(USD/张)也是 USD 名义。
-       * 先认 cumBase×avgPrice,再退到 contractSize;两者都没有时才退回参考价,
-       * 不在这里假装读到了真实成交额。
-       */
-      const quote = (cumBase !== undefined && averagePrice !== undefined ? cumBase * averagePrice : undefined)
-        ?? (filters.contractSize === undefined ? undefined : qty * filters.contractSize)
-        ?? qty * referencePrice;
-      const fillPrice = averagePrice ?? referencePrice;
+      const status = orderStatusOf(record['status']);
+      if (status === 'unknown' || !Number.isSafeInteger(qty) || qty < 0 || qty > intent.qty
+        || (qty > 0 && (averagePrice === undefined || averagePrice <= 0)) || (status === 'filled' && qty !== intent.qty)) {
+        throw executionError('unknown', 'binance-coinm-execution-unconfirmed');
+      }
+      if (qty === 0 && ['rejected', 'expired', 'canceled'].includes(status)) {
+        throw executionError('rejected', 'binance-order-not-filled');
+      }
+      const quote = coinmNotional(qty, filters.contractSize);
       const { base, quote: quoteAsset } = coinmAssetsOf(intentTickerOf(intent));
       const fills = Array.isArray(record['fills']) ? record['fills'] : [];
       const feeNotional = feesFromTrades(
@@ -394,7 +450,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         base,
         quoteAsset,
       );
-      const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : undefined;
+      const venueOrderId = typeof record['orderId'] === 'number' || typeof record['orderId'] === 'string' ? String(record['orderId']) : undefined;
       const complete = qty > 0 && (orderStatusOf(record['status']) === 'filled' || qty >= intent.qty);
       if (!complete && intent.type === 'limit') {
         return {
@@ -407,20 +463,20 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
           qty: intent.qty,
           price: intent.limitPrice,
           filledQty: qty,
-          ...(qty > 0 ? { filledNotional: quote } : {}),
+          ...(qty > 0 ? { filledNotional: quote, filledPrice: averagePrice } : {}),
           ...(feeNotional === undefined ? {} : { feeNotional }),
           ...(venueOrderId === undefined ? {} : { venueOrderId }),
           createdAt: now(),
         };
       }
-      if (qty <= 0) throw executionError('rejected', 'binance-order-not-filled');
+      if (!complete) throw executionError('unknown', 'binance-coinm-execution-unconfirmed');
       return {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
         instrument: intent.instrument,
         side: intent.side,
         qty,
-        price: fillPrice,
+        price: averagePrice,
         notional: quote,
         ...(feeNotional === undefined ? {} : { feeNotional }),
         at: now(),
@@ -438,58 +494,23 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         origClientOrderId: order.clientOrderId,
       }, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-      const filledQty = rest.numberField(record, 'executedQty') ?? 0;
-      const averagePrice = rest.numberField(record, 'avgPrice');
-      const cumBase = rest.numberField(record, 'cumBase');
-      let contractSize: number | undefined;
-      if (filledQty > 0 && (cumBase === undefined || averagePrice === undefined)) {
-        const filters = await rest.filtersFor(account, symbol, '/dapi/v1/exchangeInfo').catch(() => undefined as SymbolFilters | undefined);
-        contractSize = filters?.contractSize;
-      }
-      const filledNotional = (cumBase !== undefined && averagePrice !== undefined ? cumBase * averagePrice : undefined)
-        ?? (contractSize === undefined ? undefined : filledQty * contractSize)
-        ?? filledQty * order.price;
-      const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
-      let feeNotional: number | undefined;
-      if (filledQty > 0 && venueOrderId !== undefined) {
-        try {
-          const trades = await rest.request(account, 'GET', '/dapi/v1/userTrades', { symbol, orderId: venueOrderId }, credentials);
-          const { base, quote } = coinmAssetsOf(order.instrument.ticker);
-          feeNotional = feesFromTrades(rest.arrayOf(trades), base, quote);
-        } catch {
-          // 手续费只是附加信息:读不到就留空,不影响成交与终态。
-          feeNotional = undefined;
-        }
-      }
-      return {
-        status: orderStatusOf(record['status']),
-        filledQty,
-        filledNotional,
-        ...(feeNotional === undefined ? {} : { feeNotional }),
-        ...(venueOrderId === undefined ? {} : { venueOrderId }),
-      };
+      return statusOf(record, account, credentials, symbol, order);
     },
-
 
     async snapshot(account: TradingAccount): Promise<{ cash: number; positions: readonly HoldingView[]; equity: number }> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       const body = await rest.request(account, 'GET', '/dapi/v1/account', {}, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-      /*
-       * COIN-M 账户按资产分账(assets[]),没有 USDⓈ-M 的顶层 totalWalletBalance。
-       * 核心的现金/权益是单标量,这里优先读顶层汇总(如果交易所哪天给了),否则
-       * 对 assets[] 求和。多资产账户的求和不是严格 USD 口径 —— 但这是现有契约
-       * 能表达的全部;读不到就留 0,不回落到 paper 的 10_000。
-       */
-      const assets = rest.rowsOf(record, 'assets');
-      const assetCash = assets.reduce((sum, row) => sum + (rest.numberField(row, 'walletBalance') ?? 0), 0);
-      const assetMargin = assets.reduce((sum, row) => sum + (rest.numberField(row, 'marginBalance') ?? 0), 0);
-      const cash = rest.numberField(record, 'totalWalletBalance') ?? (assets.length === 0 ? 0 : assetCash);
-      const equity = rest.numberField(record, 'totalMarginBalance')
-        ?? (assets.length === 0
-          ? cash + (rest.numberField(record, 'totalUnrealizedProfit') ?? 0)
-          : assetMargin);
+      // 账户的标量余额只代表 BTC 结算分账。缺失快照不能覆盖上次成功同步的持仓。
+      const assets = rest.rowsOf(record, 'assets').filter(row => row['asset'] === 'BTC');
+      const btc = assets.length === 1 ? assets[0] : undefined;
+      const cash = btc && rest.numberField(btc, 'walletBalance');
+      const equity = btc && rest.numberField(btc, 'marginBalance');
+      const rows = record['positions'];
+      if (cash === undefined || equity === undefined || !Array.isArray(rows)) {
+        throw executionError('venue-error', 'binance-coinm-snapshot-incomplete');
+      }
       const risks = await positionRiskOf(account, credentials);
       const riskByKey = new Map<string, Record<string, unknown>>();
       for (const risk of risks) {
@@ -497,24 +518,25 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         if (symbol === '') continue;
         const side = typeof risk['positionSide'] === 'string' ? risk['positionSide'] : 'BOTH';
         riskByKey.set(`${symbol}:${side}`, risk);
-        if (!riskByKey.has(symbol)) riskByKey.set(symbol, risk);
       }
-      const rows = Array.isArray(record['positions']) ? record['positions'] : [];
       const positions: HoldingView[] = [];
       for (const row of rows) {
-        if (positions.length >= maxPositions) break;
-        if (typeof row !== 'object' || row === null) continue;
+        if (typeof row !== 'object' || row === null) throw executionError('venue-error', 'binance-coinm-snapshot-invalid');
         const position = row as Record<string, unknown>;
         const symbol = typeof position['symbol'] === 'string' ? position['symbol'] : '';
-        const qty = rest.numberField(position, 'positionAmt') ?? 0;
+        const qty = rest.numberField(position, 'positionAmt');
+        if (qty === undefined || !Number.isSafeInteger(qty) || !symbol) throw executionError('venue-error', 'binance-coinm-snapshot-invalid');
         // 空仓的 positionAmt 是 0;它们不是「持仓」。
-        if (symbol === '' || qty === 0) continue;
+        if (qty === 0) continue;
+        if (positions.length >= maxPositions) throw executionError('venue-error', 'binance-coinm-snapshot-truncated');
         const side = typeof position['positionSide'] === 'string' ? position['positionSide'] : 'BOTH';
-        const risk = riskByKey.get(`${symbol}:${side}`) ?? riskByKey.get(symbol);
-        const avgPrice = rest.numberField(position, 'entryPrice') ?? 0;
+        const risk = riskByKey.get(`${symbol}:${side}`);
+        const avgPrice = rest.numberField(position, 'entryPrice');
         const markPrice = (risk === undefined ? undefined : rest.numberField(risk, 'markPrice'))
-          ?? rest.numberField(position, 'markPrice')
-          ?? avgPrice;
+          ?? rest.numberField(position, 'markPrice');
+        if (avgPrice === undefined || avgPrice <= 0 || markPrice === undefined || markPrice <= 0) {
+          throw executionError('venue-error', 'binance-coinm-snapshot-price-missing');
+        }
         const liquidationPrice = (risk === undefined ? undefined : rest.numberField(risk, 'liquidationPrice'))
           ?? rest.numberField(position, 'liquidationPrice');
         const leverage = (risk === undefined ? undefined : rest.numberField(risk, 'leverage'))
@@ -530,9 +552,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
           qty,
           avgPrice,
           markPrice,
-          // 张数 × 每张 USD 才是名义价值;没有 contractSize 时退回 markPrice,
-          // 与 USDⓈ-M 的口径一致,但只是降级值。
-          notional: coinmNotional(qty, markPrice, filters?.contractSize),
+          notional: coinmNotional(qty, filters?.contractSize),
           // 强平价 0 表示这个仓位没有强平风险,不画成 "0.00"。
           ...(liquidationPrice === undefined || liquidationPrice <= 0 ? {} : { liquidationPrice }),
           ...(leverage === undefined ? {} : { leverage }),
@@ -549,8 +569,15 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       // COIN-M 的 openOrders 也是裸数组;条件单不在这个账上(本执行器不支持)。
-      return rest.arrayOf(await rest.request(account, 'GET', '/dapi/v1/openOrders', {}, credentials))
-        .map(normalizeCoinmOpenOrder);
+      const raw = await rest.request(account, 'GET', '/dapi/v1/openOrders', {}, credentials);
+      if (!Array.isArray(raw)) throw executionError('venue-error', 'binance-coinm-orders-invalid');
+      const orders = [];
+      for (const row of rest.arrayOf(raw)) {
+        const size = (rest.numberField(row, 'executedQty') ?? 0) > 0
+          ? (await rest.filtersFor(account, String(row['symbol']), '/dapi/v1/exchangeInfo')).contractSize : undefined;
+        orders.push(normalizeCoinmOpenOrder(row, size));
+      }
+      return orders;
     },
 
     async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
@@ -590,6 +617,10 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       const price = formatStep(change.price ?? order.price, filters.tickSize);
       if (!(Number(quantity) > 0)) throw executionError('rejected', 'binance-coinm-modify-qty-invalid');
       if (!(Number(price) > 0)) throw executionError('rejected', 'binance-coinm-modify-price-invalid');
+      coinmNotional(Number(quantity), filters.contractSize);
+      if (!Number.isSafeInteger(Number(quantity)) || Number(quantity) !== (change.qty ?? order.qty)
+        || Number(price) !== (change.price ?? order.price) || !(Number(filters.stepSize) > 0)
+        || !(Number(filters.tickSize) > 0)) throw executionError('rejected', 'binance-coinm-precision');
       const body = await rest.request(account, 'PUT', '/dapi/v1/order', {
         symbol,
         side: order.side === 'sell' ? 'SELL' : 'BUY',
@@ -598,19 +629,7 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         origClientOrderId: order.clientOrderId,
       }, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-      const executed = rest.numberField(record, 'executedQty') ?? (order.filledQty ?? 0);
-      const average = rest.numberField(record, 'avgPrice');
-      const cumBase = rest.numberField(record, 'cumBase');
-      const filledNotional = cumBase !== undefined && average !== undefined
-        ? cumBase * average
-        : (average === undefined ? executed * Number(price) : average * executed);
-      const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
-      return {
-        status: orderStatusOf(record['status']),
-        filledQty: executed,
-        filledNotional,
-        ...(venueOrderId === undefined ? {} : { venueOrderId }),
-      };
+      return statusOf(record, account, credentials, symbol, order);
     },
 
     /**

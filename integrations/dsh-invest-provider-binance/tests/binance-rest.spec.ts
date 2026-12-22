@@ -261,6 +261,8 @@ describe('Binance REST 公共层', () => {
     ], 'BTC', 'USDT')).toBeCloseTo(20.1, 10);
     expect(feesFromTrades([{ commission: '1', commissionAsset: 'BNB', price: '10' }], 'BTC', 'USDT')).toBeUndefined();
     expect(feesFromTrades([{ commission: 1, commissionAsset: 'BTC', price: 10 }], 'BTC', 'USDT')).toBe(10);
-    expect(feesFromTrades([], 'BTC', 'USDT')).toBe(0);
+    expect(feesFromTrades([], 'BTC', 'USDT')).toBeUndefined();
+    expect(feesFromTrades([{}], 'BTC', 'USDT')).toBeUndefined();
+    expect(feesFromTrades([{ commission: '0' }], 'BTC', 'USDT')).toBe(0);
   });
 });

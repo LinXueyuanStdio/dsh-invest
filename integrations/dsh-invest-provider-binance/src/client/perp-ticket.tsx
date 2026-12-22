@@ -22,7 +22,7 @@ import {
   orderFormValidation,
   useOrderFormPreview,
   type OrderFormDraft,
-  type OrderType,
+  type OrderType as TicketOrderType,
 } from 'dsh-invest-executor-ticket';
 import {
   useOrderBookFeed,
@@ -34,6 +34,10 @@ import {
 import { BinancePerpBook } from './perp-book.tsx';
 import { ensureBinancePerpStyles } from './perp-ticket-styles.ts';
 import { PREMIUM_DATASET, premiumData, premiumFactsOf, premiumTickerOf, subscribePremiumData, type PremiumFacts } from './premium-data.ts';
+
+type OrderType = Extract<TicketOrderType,
+  'limit' | 'market' | 'stop-limit' | 'stop-market' | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop'>;
+
 
 type Side = 'buy' | 'sell';
 
@@ -332,7 +336,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   const t = props.t;
   const copy = copyOf(t);
   const form = props.form;
-  const entries = orderFormEntries(form);
+  const entries = orderFormEntries(form).filter(entry => Object.hasOwn(copy.types, entry.type));
   const [draft, setDraft] = useState<OrderFormDraft>(() => {
     const base = createOrderFormDraft(form);
     const seed = props.seed;

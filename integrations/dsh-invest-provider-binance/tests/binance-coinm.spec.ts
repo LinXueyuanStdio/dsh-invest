@@ -49,7 +49,7 @@ const EXCHANGE_INFO = {
       { filterType: 'PRICE_FILTER', tickSize: '0.1' },
       { filterType: 'MIN_NOTIONAL', notional: '100' },
     ],
-  }],
+  }, { symbol: 'ETHUSD_PERP', contractSize: 10 }],
 };
 
 function exchange(
@@ -104,9 +104,11 @@ describe('Binance COIN-M 永续执行器', () => {
       }),
     });
     const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch, now: () => 1000 });
-    await expect(executor.place({ ...intent, qty: 2.9, limitPrice: 60_000.05 }, account('testnet'))).resolves.toMatchObject({
+    await expect(executor.previewOrder!({ ...intent, qty: 2.9, limitPrice: 60_000.05 }, account('testnet')))
+      .resolves.toMatchObject({ qty: 2, price: 60000, issues: ['qty-invalid', 'price-invalid'] });
+    await expect(executor.place(intent, account('testnet'))).resolves.toMatchObject({
       clientOrderId: 'cm-limit', accountId: 'cm1', instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'BTC/USD:BTC' }, side: 'buy',
-      qty: 2, price: 60000, notional: 198, at: 1000, venueOrderId: '31',
+      qty: 2, price: 60000, notional: 200, at: 1000, venueOrderId: '31',
     });
     const post = calls.find((call) => call.init?.method === 'POST')!;
     expect(post.url.startsWith('https://testnet.binancefuture.com/dapi/v1/order?')).toBe(true);
@@ -190,7 +192,7 @@ describe('Binance COIN-M 永续执行器', () => {
         },
         {
           instrument: { venue: 'binance', market: 'inverse-btc', ticker: 'ETH/USD:ETH' },
-          qty: -3, avgPrice: 3000, markPrice: 2900, notional: 300,
+          qty: -3, avgPrice: 3000, markPrice: 2900, notional: 30,
           leverage: 3, marginMode: 'cross',
         },
       ],
@@ -199,7 +201,7 @@ describe('Binance COIN-M 永续执行器', () => {
     expect(calls.some((call) => call.url.startsWith('https://testnet.binancefuture.com/dapi/v1/positionRisk?'))).toBe(true);
   });
 
-  it('账户没有汇总字段时对 assets[] 求和;完全读不到时留 0,不编 10_000', async () => {
+  it('币本位余额只投影 BTC 分账，缺少账户数据时拒绝快照', async () => {
     const { fetch } = exchange({
       '/dapi/v1/account': () => reply({
         assets: [
@@ -212,13 +214,13 @@ describe('Binance COIN-M 永续执行器', () => {
     });
     const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch, now: () => 1 });
     await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({
-      cash: expect.closeTo(0.3, 10),
-      equity: expect.closeTo(0.33, 10),
+      cash: expect.closeTo(0.1, 10),
+      equity: expect.closeTo(0.11, 10),
       positions: [],
     });
 
     const empty = createBinanceCoinmExecutor({ env: testnetCreds, fetch: async () => reply(null) });
-    await expect(empty.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, equity: 0, positions: [] });
+    await expect(empty.snapshot?.(account('testnet'))).rejects.toThrow(/snapshot/);
   });
 
   it('挂单/撤单/探活都走 DAPI 的裸数组与私有账户端点', async () => {
@@ -305,5 +307,51 @@ describe('执行面封闭码', () => {
       'not-covered',
       'binance-coinm-symbol-missing',
     );
+  });
+
+});
+
+describe('反向计价', () => {
+  it('面值贯穿票据、预览、风控、部分成交、改单与同步', async () => {
+    const { fetch, calls } = exchange({
+      '/dapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+      '/dapi/v1/order': (_url, init) => init?.method === 'POST'
+        ? reply({ orderId: 45, status: 'PARTIALLY_FILLED', executedQty: '1', avgPrice: '59000', cumBase: '0.00169' })
+        : reply({ orderId: 45, status: 'FILLED', executedQty: '2', avgPrice: '59495.798' }),
+      '/dapi/v1/userTrades': () => reply([
+        { id: 2, orderId: 45, qty: '1', price: '60000' },
+        { id: 1, orderId: 45, qty: '1', price: '59000' },
+      ]),
+    });
+    const ex = createBinanceCoinmExecutor({ env: testnetCreds, fetch });
+    const acct = account();
+    await expect(ex.orderForm!({ account: acct, ticker: 'BTCUSD_PERP' })).resolves.toMatchObject({
+      currency: 'USD', quantity: { unit: 'contract', inverse: true, contractSize: 100 }, settlement: { currency: 'BTC' },
+    });
+    await expect(ex.previewOrder!(intent, acct)).resolves.toMatchObject({ notional: 200 });
+    expect(await ex.riskNotional!('BTCUSD_PERP', 'buy', 2, 60000, acct)).toBe(200);
+    await expect(ex.place({ ...intent, timeInForce: 'IOC' }, acct)).resolves.toMatchObject({
+      resting: true, filledQty: 1, filledPrice: 59000, filledNotional: 100,
+    });
+    expect(new URL(calls.find(c => c.init?.method === 'POST')!.url).searchParams.get('timeInForce')).toBe('IOC');
+    const order = { ...intent, resting: true as const, filledQty: 1, filledNotional: 100, price: 60000, createdAt: 1 };
+    const result = { filledQty: 2, filledNotional: 200, incrementalPrice: 60000 };
+    await expect(ex.orderStatus!(acct, order)).resolves.toMatchObject(result);
+    await expect(ex.modify!(acct, order, { price: 60100 })).resolves.toMatchObject(result);
+  });
+
+  it('查不到面值不能借另一标的规格，失败后允许重查，非法步长不出站', async () => {
+    let ok = false;
+    const { fetch, calls } = exchange({
+      '/dapi/v1/exchangeInfo': () => reply(ok ? EXCHANGE_INFO : { symbols: [EXCHANGE_INFO.symbols[1]] }),
+    });
+    const ex = createBinanceCoinmExecutor({ env: testnetCreds, fetch });
+    await expect(ex.previewOrder!(intent, account())).rejects.toThrow(/contract-size/);
+    await expect(ex.place(intent, account())).rejects.toThrow(/contract-size/);
+    ok = true;
+    await expect(ex.place({ ...intent, qty: 1.1 }, account())).rejects.toThrow(/precision/);
+    await expect(ex.place({ ...intent, limitPrice: 59999.99 }, account())).rejects.toThrow(/precision/);
+    await expect(ex.place({ ...intent, postOnly: true }, account())).rejects.toThrow(/unsupported/);
+    expect(calls.every(c => c.init?.method === 'GET')).toBe(true);
   });
 });

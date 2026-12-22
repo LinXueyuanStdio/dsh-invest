@@ -57,7 +57,7 @@ import {
 import { intentTickerOf, intentVenueOf } from './intent-instrument.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
 import type { SymbolFilters } from './binance-rest.ts';
-import { binanceOrderFormOf } from './order-form.ts';
+import { binanceOrderFormOf, binancePreviewOf, coinmNotional } from './order-form.ts';
 
 /** 一张反向合约缺省多少 USD；BTCUSD_PERP 就是 100。 */
 const DEFAULT_CONTRACT_SIZE = 100;
@@ -317,6 +317,21 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     } catch {
       return undefined;
     }
+  }
+
+  // 一本模拟账本只持有一种保证金币。避免后来的合约重估已有仓位和挂单。
+  async function contractFilters(symbol: string): Promise<SymbolFilters> {
+    if (!/^BTCUSD_(PERP|[0-9]{6})$/.test(symbol)) {
+      throw executionError('not-covered', 'binance-coinm-paper-settlement-unsupported');
+    }
+    const instrument = await instrumentOf(symbol);
+    return {
+      contractSize: instrument?.contractSize ?? DEFAULT_CONTRACT_SIZE,
+      stepSize: String(instrument?.stepSize ?? 1),
+      minQty: instrument?.minQty ?? 1,
+      ...(instrument?.tickSize === undefined ? {} : { tickSize: String(instrument.tickSize) }),
+      ...(instrument?.minNotional === undefined ? {} : { minNotional: instrument.minNotional }),
+    };
   }
 
   async function instrumentOf(ticker: string): Promise<PaperInstrument | undefined> {
@@ -660,12 +675,18 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     /* paper 不向交易所写保证金/持仓模式；由 account/config 事件记录，票据和视图立即生效。 */
     async configureAccount(): Promise<void> {},
 
+    async riskNotional(ticker, _side, qty) {
+      return coinmNotional(qty, (await contractFilters(binanceCoinmSymbol(ticker))).contractSize);
+    },
+
+    async previewOrder(intent) {
+      const filters = await contractFilters(binanceCoinmSymbol(intentTickerOf(intent)));
+      return binancePreviewOf({ intent, filters, perp: true, contracts: true });
+    },
+
     async orderForm(input) {
       const symbol = binanceCoinmSymbol(input.ticker);
-      let filters: SymbolFilters = {};
-      if (options.publicData !== undefined) {
-        filters = await options.publicData.filters(symbol).catch(() => ({} as SymbolFilters));
-      }
+      const filters = await contractFilters(symbol);
       let leverageMax = MAX_LEVERAGE;
       try {
         const bracket = await options.accountData?.leverageBracket(symbol);
@@ -716,7 +737,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       if (bar !== undefined && (!Number.isFinite(bar.close) || bar.close <= 0)) {
         throw executionError('not-covered', 'history-not-installed');
       }
-      const instrument = await instrumentOf(ticker);
+      const instrument = paperInstrumentOfFilters(await contractFilters(ticker));
       const conditional = paperConditional(intent);
       const reference = intent.type === 'limit' ? intent.limitPrice : paperPriceOf(intent);
       const sizingPrice = intent.type === 'limit'
@@ -728,14 +749,20 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) {
         throw executionError('rejected', 'binance-paper-qty-invalid');
       }
-      if (instrument?.contractSize !== undefined && instrument.contractSize > 0) {
-        book.contractSize = instrument.contractSize;
+      const size = coinmNotional(1, instrument?.contractSize);
+      if (size !== book.contractSize && (Object.keys(book.orders).length || Object.keys(book.positions).length)) {
+        throw executionError('rejected', 'binance-coinm-contract-size-changed');
       }
+      if (!Number.isSafeInteger(intent.qty)) throw executionError('rejected', 'binance-coinm-precision');
+      book.contractSize = size;
       const sized = paperSizeOrder(instrument, intent.qty, sizingPrice);
       if ('error' in sized) throw paperExecutionError(sized.error);
       const orderPrice = intent.type === 'limit'
         ? paperRoundPrice(intent.limitPrice, instrument)
         : paperRoundPrice(sizingPrice, instrument);
+      if (sized.qty !== intent.qty || (intent.type === 'limit' && orderPrice !== intent.limitPrice)) {
+        throw executionError('rejected', 'binance-coinm-precision');
+      }
       const triggerPrice = conditional
         ? paperRoundPrice(intent.stopPrice ?? intent.trailingStop?.activationPrice ?? sizingPrice, instrument)
         : undefined;
@@ -785,21 +812,25 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const found = bookWithOrder(account, resting.clientOrderId);
       if (found === undefined) return { status: 'unknown', filledQty: 0, filledNotional: 0 };
       const { book, order } = found;
-      if (order.status !== 'open') return paperOrderStatus(order);
+      const status = () => ({
+        ...paperOrderStatus(order),
+        ...(order.fillPrice === undefined || order.queue ? {} : { incrementalPrice: order.fillPrice }),
+      });
+      if (order.status !== 'open') return status();
       const bar = order.queue ? undefined : await lastBar(order.symbol);
-      if (order.status !== 'open') return paperOrderStatus(order);
+      if (order.status !== 'open') return status();
       try {
         const online = await matchOnline(book, order, account, bar, false);
-        if (online || order.queue || !bar) return paperOrderStatus(order);
+        if (online || order.queue || !bar) return status();
       } catch (error) {
         if ((error as { code?: string })?.code !== 'rejected') throw error;
         paperCloseOrder(book, order, 'rejected');
-        return paperOrderStatus(order);
+        return status();
       }
       const match = matchPaperOrder(order, bar, false);
       if (match.kind === 'reject') {
         paperCloseOrder(book, order, 'rejected');
-        return paperOrderStatus(order);
+        return status();
       }
       if (match.kind === 'fill') {
         const at = now();
@@ -810,7 +841,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
           paperCloseOrder(book, order, 'rejected');
         }
       }
-      return paperOrderStatus(order);
+      return status();
     },
 
     async openOrders(account) {

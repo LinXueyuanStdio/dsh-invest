@@ -99,10 +99,12 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       }),
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1000 });
-    await expect(executor.place({ ...intent, qty: 0.0123, limitPrice: 60000.05 }, account('testnet'))).resolves.toMatchObject({
+    const fill = await executor.place({ ...intent, qty: 0.0123, limitPrice: 60000.05 }, account('testnet'));
+    expect(fill).not.toHaveProperty('feeNotional');
+    expect(fill).toMatchObject({
       clientOrderId: 'c1', accountId: 'fut1',
       instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT:USDT' }, side: 'buy',
-      qty: 0.012, notional: 720.001, feeNotional: 0, at: 1000, venueOrderId: '11',
+      qty: 0.012, notional: 720.001, at: 1000, venueOrderId: '11',
     });
 
     const post = calls.find((call) => call.init?.method === 'POST')!;

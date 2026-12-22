@@ -40,7 +40,7 @@ export const SOURCE_IDS = {
 /** 执行切面覆盖的市场；顺序与 manifest 的 markets 一致。 */
 export const EXECUTION_MARKETS = [SPOT_MARKET, LINEAR_MARKET, INVERSE_MARKET] as const;
 
-/** 所有市场都支持的模式；COIN-M 由 {@link modesFor} 单独收窄。 */
+/** 所有市场都支持的模式。 */
 export const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
 
 /** 某个市场真正支持的模式：现货、USDⓈ-M 与 COIN-M 都有本地模拟盘。 */

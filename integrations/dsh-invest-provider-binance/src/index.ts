@@ -260,7 +260,7 @@ function coinmExecutor(
     settleCurrency: 'BTC',
     credentialFields: binanceCredentialFields(mode, COINM_PREFIXES),
     settlementDays: 0,
-    description: { zh: 'Binance COIN-M 反向永续（testnet/live）', en: 'Binance COIN-M inverse perpetual (testnet/live)' },
+    description: { zh: 'Binance COIN-M 反向永续（paper/testnet/live）', en: 'Binance COIN-M inverse perpetual (paper/testnet/live)' },
     mode,
     modes: [mode],
   };
@@ -355,7 +355,7 @@ export function binanceExecutionFacet(
     credential: BINANCE_CREDENTIAL_FIELDS,
     adapter: createBinanceExchange(credentialStore === undefined ? {} : { credentialStore }),
     executorId: binanceExecutorId,
-    // COIN-M 没有 paper；全局 caps.modes 表达不了，必须按市场收窄。
+    // 按市场解析可用模式，三类市场都提供本地模拟。
     modesFor: binanceModesFor,
     createIn(mode, market, scope) {
       if (market === SPOT_MARKET) return spotExecutor(mode, scope, credentialsFor(SPOT_PREFIXES), paperData);

@@ -105,6 +105,6 @@ export function paperSizeOrder(
   const roundedQty = paperFloorQty(qty, instrument);
   if (!Number.isFinite(roundedQty) || roundedQty <= 0) return { error: 'order-too-small' };
   if (instrument?.minQty !== undefined && roundedQty < instrument.minQty) return { error: 'order-too-small' };
-  if (instrument?.minNotional !== undefined && roundedQty * roundedPrice < instrument.minNotional) return { error: 'order-too-small' };
+  if (instrument?.minNotional !== undefined && roundedQty * (instrument.contractSize ?? roundedPrice) < instrument.minNotional) return { error: 'order-too-small' };
   return { qty: roundedQty, price: roundedPrice };
 }

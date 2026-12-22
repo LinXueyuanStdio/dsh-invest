@@ -103,6 +103,11 @@ describe('Binance COIN-M paper 执行器', () => {
 
   it('名义是「张数 × contractSize」，不是「张数 × 价格」', async () => {
     const ex = executor({ data: { bars: { 'BTCUSD_PERP': bar(50_000) } } });
+    expect(await ex.riskNotional!('BTCUSD_PERP', 'buy', 2, 50000, account())).toBe(200);
+    await expect(ex.previewOrder!(intent(), account())).resolves.toMatchObject({ notional: 100 });
+    await expect(ex.orderForm!({ account: account(), ticker: 'BTCUSD_PERP' })).resolves.toMatchObject({
+      currency: 'USD', quantity: { unit: 'contract', inverse: true, contractSize: 100 },
+    });
     const fill = await ex.place(intent(), account());
     expect(fill).toMatchObject({ qty: 1, price: 50_000, notional: CONTRACT_SIZE });
     // 手续费按 USD 名义折成币：100 × 5bps / 50000。
