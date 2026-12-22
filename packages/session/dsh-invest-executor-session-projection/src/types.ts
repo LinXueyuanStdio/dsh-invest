@@ -25,7 +25,7 @@ export type OrderStatus =
 export type Mode = 'paper' | 'live' | 'testnet' | 'backtest';
 export type OrderKind = 'standard' | 'protective' | 'liquidation';
 export type OrderSide = 'buy' | 'sell';
-export type OrderType = 'market' | 'limit' | 'stop-limit' | 'stop-market' | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop';
+export type OrderType = 'market' | 'limit' | 'stop-limit' | 'stop-market' | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop' | 'notional';
 export type OrderSource = 'session' | 'external' | 'reconciled';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';

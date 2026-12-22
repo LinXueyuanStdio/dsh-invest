@@ -38,6 +38,8 @@ export interface OrderFormEntry {
   readonly timeInForces?: readonly ('GTC' | 'IOC' | 'FOK')[];
   /** 这一型可选的交易时段（`fields` 含 `session` 时才出现选择器）；第一项是默认。 */
   readonly sessions?: readonly OrderFormSessionOption[];
+  /** 这一型的数量单位；缺省用 `OrderForm.quantity.unit`。`quote` 表示输入的是计价币金额。 */
+  readonly quantityUnit?: 'share' | 'coin' | 'quote';
 }
 
 export interface OrderFormQuantity {
@@ -88,12 +90,14 @@ export interface OrderFormPreviewRequest {
   readonly ticker: string;
   readonly side: 'buy' | 'sell';
   readonly type: string;
-  readonly qty: string;
+  readonly qty?: string;
   readonly price?: string;
   readonly referencePrice?: string;
   readonly leverage?: number;
   readonly reduceOnly?: boolean;
   readonly session?: string;
+  /** 金额下单（`quantityUnit: 'quote'` 的条目）；币种取表单的 `currency`。 */
+  readonly notional?: number;
 }
 
 /** 预览结果：规整后的数量 / 价格、名义、费用与拒单理由。 */
@@ -169,6 +173,8 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
     }
   }
   if ((fields as readonly string[]).includes('session') && (sessions === undefined || sessions.length === 0)) return undefined;
+  const quantityUnit = row['quantityUnit'];
+  if (quantityUnit !== undefined && quantityUnit !== 'share' && quantityUnit !== 'coin' && quantityUnit !== 'quote') return undefined;
   return {
     type: row['type'],
     ...(normalizedLabel === undefined ? {} : { label: normalizedLabel }),
@@ -176,6 +182,7 @@ function entryOf(value: unknown): OrderFormEntry | undefined {
     ...(reference === undefined ? {} : { reference: reference as 'last' | 'book-mid' }),
     ...(timeInForces === undefined ? {} : { timeInForces: timeInForces as readonly ('GTC' | 'IOC' | 'FOK')[] }),
     ...(sessions === undefined ? {} : { sessions }),
+    ...(quantityUnit === undefined ? {} : { quantityUnit }),
   };
 }
 

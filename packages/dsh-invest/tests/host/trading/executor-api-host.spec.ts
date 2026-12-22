@@ -222,3 +222,19 @@ it('order-form 把 not-covered 映射成 400，把 not-found 映射成 404', asy
     expect(JSON.parse(result.body()).code).toBe(error instanceof Error ? error.message : String(error));
   }
 });
+
+it('POST order-preview 只带 notional 也可预览，session 原样转发', async () => {
+  const calls: unknown[] = [];
+  const handler = createExecutorRouteHandler({
+    api: {} as ExecutorSessionApi,
+    body: async () => ({ accountId: 'acc-1', ticker: 'AAPL', side: 'buy', type: 'notional', notional: 250, referencePrice: '100', session: 'extended' }),
+    orderPreview: async (id, request) => {
+      calls.push({ id, request });
+      return { ok: true, qty: 2.5, price: 100, notional: 250 };
+    },
+  });
+  const ok = recorder();
+  await handler({ method: 'POST', url: '/dsh-invest/executor-sessions/es_1/order-preview' }, ok.res, '/executor-sessions/es_1/order-preview');
+  expect(ok.res.statusCode).toBe(200);
+  expect(calls).toEqual([{ id: 'es_1', request: { accountId: 'acc-1', ticker: 'AAPL', side: 'buy', type: 'notional', notional: 250, referencePrice: '100', session: 'extended' } }]);
+});

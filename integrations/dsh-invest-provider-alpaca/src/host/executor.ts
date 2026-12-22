@@ -198,6 +198,7 @@ function coreOrderTypeOf(raw: unknown): 'limit' | 'market' {
 }
 
 function entryTypeOf(intent: OrderIntent): NonNullable<RestingOrder['entryType']> {
+  if (intent.notional !== undefined) return 'notional';
   if (intent.trailingStop !== undefined) return 'trailing-stop';
   const trigger = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
   if (intent.type === 'market') {
@@ -213,6 +214,14 @@ const TIME_IN_FORCE: Readonly<Record<string, string>> = {
   IOC: 'ioc',
   FOK: 'fok',
 };
+
+/** Alpaca 的 USD 金额单最多两位小数；多给精度会直接 400。 */
+export function alpacaNotionalText(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) throw executionError('rejected', 'alpaca-notional-invalid');
+  const cents = Math.round(value * 100);
+  if (Math.abs(value * 100 - cents) > 1e-6) throw executionError('rejected', 'alpaca-notional-precision');
+  return (cents / 100).toFixed(2);
+}
 
 /**
  * 把核心的订单意图翻成 Alpaca `POST /v2/orders` 的 body。
@@ -241,6 +250,9 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
   }
   const stopPrice = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0 ? intent.stopPrice : undefined;
   if (intent.trailingStop !== undefined) {
+    if (intent.notional !== undefined) {
+      throw executionError('not-covered', 'alpaca-notional-trailing-stop-unsupported');
+    }
     if (stopPrice !== undefined) throw executionError('rejected', 'alpaca-trailing-stop-conflicts-with-stop-price');
     const percent = intent.trailingStop.percent;
     if (!Number.isFinite(percent) || percent <= 0) throw executionError('rejected', 'alpaca-trail-percent-invalid');
@@ -258,6 +270,24 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
     throw executionError('not-covered', 'alpaca-take-profit-unsupported');
   }
   const type = limit ? (stopPrice === undefined ? 'limit' : 'stop_limit') : (stopPrice === undefined ? 'market' : 'stop');
+  if (intent.notional !== undefined) {
+    // 官方 fractional 文档：notional 支持 market / limit / stop / stop_limit，
+    // 且 time_in_force 必须是 day；盘前盘后只对 limit 单开放。
+    if (intent.timeInForce !== undefined) throw executionError('not-covered', 'alpaca-notional-day-only');
+    if (intent.session === 'extended' && !limit) throw executionError('not-covered', 'alpaca-extended-hours-limit-only');
+    const notionalBody: Record<string, unknown> = {
+      symbol,
+      side: intent.side,
+      type,
+      time_in_force: 'day',
+      notional: alpacaNotionalText(intent.notional),
+      client_order_id: alpacaClientOrderIdOf(intent.clientOrderId),
+    };
+    if (limit) notionalBody['limit_price'] = decimalText(intent.limitPrice);
+    if (stopPrice !== undefined) notionalBody['stop_price'] = decimalText(stopPrice);
+    if (intent.session === 'extended') notionalBody['extended_hours'] = true;
+    return notionalBody;
+  }
   const body: Record<string, unknown> = {
     symbol,
     side: intent.side,
@@ -472,7 +502,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     marketType: ALPACA_MARKET,
     settleCurrency: 'USD',
     orderTypes: ['limit', 'market'],
-    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'trailing-stop'],
+    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'trailing-stop', 'notional'],
     timeInForces: ['GTC', 'IOC', 'FOK'],
     postOnly: false,
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
@@ -509,6 +539,15 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
             ],
           },
           { type: 'market', reference: 'last', fields: [] },
+          ...(fractionable && input.account.mode !== 'live'
+            ? [{
+              type: 'notional',
+              label: { zh: '金额市价', en: 'Notional market' },
+              fields: [] as const,
+              reference: 'last' as const,
+              quantityUnit: 'quote' as const,
+            }]
+            : []),
           { type: 'stop-limit', fields: ['price', 'triggerPrice'] },
           { type: 'stop-market', fields: ['triggerPrice'] },
           { type: 'trailing-stop', fields: ['trailingPercent'] },
@@ -553,7 +592,16 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       if (qtyText !== undefined && qtyText.split('.')[1] !== undefined && qtyText.split('.')[1]!.length > 9) {
         issues.push('qty has more than 9 decimal places');
       }
-      const notional = Number.isFinite(intent.qty) && Number.isFinite(price) ? intent.qty * price : 0;
+      if (intent.notional !== undefined) {
+        if (!Number.isFinite(intent.notional) || intent.notional <= 0) issues.push('notional must be positive');
+        else if (Math.abs(intent.notional * 100 - Math.round(intent.notional * 100)) > 1e-6) {
+          issues.push('notional has more than 2 decimal places');
+        }
+        if (intent.timeInForce !== undefined) issues.push('notional orders require day time in force');
+        if (intent.trailingStop !== undefined) issues.push('notional orders do not support trailing stops');
+      }
+      const notional = intent.notional
+        ?? (Number.isFinite(intent.qty) && Number.isFinite(price) ? intent.qty * price : 0);
       return {
         qty: intent.qty,
         price: Number.isFinite(price) ? price : 0,

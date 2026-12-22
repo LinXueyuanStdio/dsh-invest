@@ -726,6 +726,7 @@ export const DICT_ZH = {
   'executor.records.orderType.trailingStop': '追踪止损',
   'executor.records.orderType.market': '市价',
   'executor.records.orderType.limit': '限价',
+  'executor.records.orderType.notional': '金额市价',
   'executor.records.reduceOnly': '只减仓',
   'executor.records.leverage': '{value}× 杠杆',
   'executor.records.filled': '已成交 {qty}',

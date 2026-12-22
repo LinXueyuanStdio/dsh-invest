@@ -170,30 +170,38 @@ export function createExecutorRouteHandler(
         const side = row?.['side'];
         const type = row?.['type'];
         const qty = row?.['qty'];
+        const notional = row?.['notional'];
         const price = row?.['price'];
         const referencePrice = row?.['referencePrice'];
         const leverage = row?.['leverage'];
         const reduceOnly = row?.['reduceOnly'];
+        const session = row?.['session'];
         if (row === undefined || typeof accountId !== 'string' || accountId === ''
           || typeof ticker !== 'string' || ticker === ''
           || (side !== 'buy' && side !== 'sell')
           || typeof type !== 'string' || type === ''
-          || typeof qty !== 'string' || qty === ''
+          || (qty !== undefined && (typeof qty !== 'string' || qty === ''))
+          || (notional !== undefined && (typeof notional !== 'number' || !Number.isFinite(notional) || notional <= 0))
+          || (qty === undefined && notional === undefined)
           || (price !== undefined && typeof price !== 'string')
           || (referencePrice !== undefined && typeof referencePrice !== 'string')
           || (leverage !== undefined && (typeof leverage !== 'number' || !Number.isFinite(leverage)))
-          || (reduceOnly !== undefined && typeof reduceOnly !== 'boolean')) {
+          || (reduceOnly !== undefined && typeof reduceOnly !== 'boolean')
+          || (session !== undefined && (typeof session !== 'string' || session === ''))) {
           response.statusCode = 400;
           response.setHeader('content-type', 'application/json; charset=utf-8');
           response.end(JSON.stringify({ code: 'bad-request', message: 'accountId / ticker / side / type / qty 必填' }));
           return true;
         }
         const requestPreview: OrderFormPreviewRequest = {
-          accountId, ticker, side, type, qty,
+          accountId, ticker, side, type,
+          ...(qty === undefined ? {} : { qty }),
+          ...(notional === undefined ? {} : { notional }),
           ...(price === undefined ? {} : { price }),
           ...(referencePrice === undefined ? {} : { referencePrice }),
           ...(leverage === undefined ? {} : { leverage }),
           ...(reduceOnly === undefined ? {} : { reduceOnly }),
+          ...(session === undefined ? {} : { session }),
         };
         try {
           const preview = await options.orderPreview(decodeURIComponent(orderPreviewPath[1]!), requestPreview);

@@ -133,4 +133,27 @@ describe('order form validation', () => {
     expect(orderFormValidation(form, { ...draft, leverage: '11' })).toMatchObject({ ok: false, code: 'bad-leverage' });
     expect(orderFormValidation(form, { ...draft, type: 'stop-limit', leverage: '5' })).toMatchObject({ ok: false, code: 'unsupported-type' });
   });
+
+  it('金额条目以计价币金额为数量，发 notional 而不是 qty', () => {
+    const form: OrderForm = {
+      ...FORM,
+      entries: [{ type: 'notional', quantityUnit: 'quote', reference: 'last', fields: [] }],
+      quantity: { unit: 'share', minQty: 100, step: 100, minNotional: 1 },
+      price: { tick: 0.01 },
+    };
+    const draft = { ...createOrderFormDraft(form), instrument: 'AAPL', type: 'notional', qty: '250.5' };
+    expect(draft.type).toBe('notional');
+    expect(orderFormValidation(form, draft, { referencePrice: 100 }).ok).toBe(true);
+    const call = orderFormCall(form, draft, { referencePrice: 100 });
+    expect(call.ok).toBe(true);
+    if (call.ok) {
+      expect(call.call.args).toMatchObject({ type: 'notional', notional: '250.5', referencePrice: '100' });
+      expect(call.call.args).not.toHaveProperty('qty');
+    }
+    expect(orderFormPreviewRequest(form, draft, 'acc-1', { referencePrice: 100 })).toMatchObject({
+      type: 'notional', notional: 250.5,
+    });
+    expect(orderFormValidation(form, { ...draft, qty: '0.5' }, { referencePrice: 100 }))
+      .toMatchObject({ ok: false, code: 'order-too-small' });
+  });
 });

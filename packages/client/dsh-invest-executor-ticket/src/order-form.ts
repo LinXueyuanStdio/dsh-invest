@@ -8,15 +8,15 @@ export type OrderFormTimeInForce = 'GTC' | 'IOC' | 'FOK';
 /** 票据认识的下单类型。 */
 export type OrderType =
   | 'limit' | 'market' | 'stop-limit' | 'stop-market'
-  | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop';
+  | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop' | 'notional';
 
 /** 表单里的未知类型不渲染按钮；这些是票据认识的下单类型。 */
 export const ORDER_FORM_ORDER_TYPES: readonly OrderType[] = [
-  'limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop',
+  'limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop', 'notional',
 ];
 
 const LIMIT_LIKE = new Set(['limit', 'stop-limit', 'take-profit-limit']);
-const MARKET_LIKE = new Set(['market', 'stop-market', 'take-profit-market', 'trailing-stop']);
+const MARKET_LIKE = new Set(['market', 'stop-market', 'take-profit-market', 'trailing-stop', 'notional']);
 
 export function isLimitLikeOrderType(type: string): boolean {
   return LIMIT_LIKE.has(type);
@@ -125,9 +125,12 @@ export function orderFormValidation(
   const fields = new Set<OrderFormField>(entry.fields);
   const qty = decimalOf(draft.qty);
   if (qty === null) return { ok: false, code: 'bad-qty' };
+  const unit = entry.quantityUnit ?? form.quantity.unit;
   const { minQty, step, minNotional } = form.quantity;
-  if (minQty > 0 && qty < minQty - 1e-9) return { ok: false, code: 'order-too-small' };
-  if (step > 0 && !onStep(qty, minQty, step)) return { ok: false, code: 'order-lot-size' };
+  if (unit !== 'quote') {
+    if (minQty > 0 && qty < minQty - 1e-9) return { ok: false, code: 'order-too-small' };
+    if (step > 0 && !onStep(qty, minQty, step)) return { ok: false, code: 'order-lot-size' };
+  }
 
   let price: number | null = null;
   if (fields.has('price')) {
@@ -171,8 +174,12 @@ export function orderFormValidation(
     return { ok: false, code: 'missing-reference' };
   }
   if (minNotional !== undefined) {
+    if (unit === 'quote') {
+      if (qty < minNotional - 1e-9) return { ok: false, code: 'order-too-small' };
+    } else {
     const estimate = price ?? (context.referencePrice !== undefined && context.referencePrice > 0 ? context.referencePrice : null);
     if (estimate !== null && qty * estimate < minNotional - 1e-9) return { ok: false, code: 'min-notional' };
+    }
   }
   return { ok: true };
 }
@@ -201,8 +208,9 @@ export function orderFormCall(
     instrument: draft.instrument,
     side: draft.side,
     type: draft.type,
-    qty: draft.qty,
   };
+  if ((entry.quantityUnit ?? form.quantity.unit) === 'quote') args['notional'] = draft.qty;
+  else args['qty'] = draft.qty;
   if (fields.has('price')) args['price'] = draft.price;
   if (fields.has('triggerPrice')) args['stopPrice'] = draft.triggerPrice;
   if (fields.has('trailingPercent')) args['trailingStop'] = { percent: Number(draft.trailingPercent) };
@@ -235,12 +243,14 @@ export function orderFormPreviewRequest(
   if (entry === undefined) return undefined;
   const fields = new Set<OrderFormField>(entry.fields);
   const referencePrice = referencePriceOfEntry(entry, context.referencePrice);
+  const unit = entry.quantityUnit ?? form.quantity.unit;
   return {
     accountId,
     ticker: draft.instrument,
     side: draft.side,
     type: draft.type,
     qty: draft.qty,
+    ...(unit === 'quote' ? { notional: Number(draft.qty) } : {}),
     ...(fields.has('price') ? { price: draft.price } : {}),
     ...(referencePrice === undefined ? {} : { referencePrice: String(referencePrice) }),
     ...(fields.has('leverage') ? { leverage: Number(draft.leverage) } : {}),

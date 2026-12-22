@@ -293,6 +293,28 @@ describe('order gate', () => {
     expect(result).toMatchObject({ ok: false, code: 'market-not-allowed-live' });
   });
 
+  it('rejects a live notional order even when advertised; allows paper when advertised', async () => {
+    const notionalIntent: OrderIntent = { ...marketIntent(), qty: 0.008334, notional: 500 };
+    const executorTypes = { orderEntryTypes: ['limit', 'market', 'notional'], place: async () => ({}) };
+    const liveRun: ExecutorSession = { ...executorSession(), execution: { kind: 'live', accountId: 'a1' } };
+    const live = await gateWith(executorTypes).place({
+      account: account(), executorSession: liveRun, intent: notionalIntent, approval: 'allowed-once',
+    });
+    expect(live).toMatchObject({ ok: false, code: 'market-not-allowed-live' });
+    const paper = await gateWith(executorTypes).place({
+      account: account(), executorSession: executorSession(), intent: notionalIntent, approval: 'allowed-once', config: CONFIG,
+    });
+    expect(paper.ok).toBe(true);
+  });
+
+  it('rejects notional when the executor does not advertise it', async () => {
+    const result = await gateWith({ orderEntryTypes: ['limit', 'market'], place: async () => ({}) }).place({
+      account: account(), executorSession: executorSession(),
+      intent: { ...marketIntent(), qty: 0.008334, notional: 500 }, approval: 'allowed-once',
+    });
+    expect(result).toMatchObject({ ok: false, code: 'order-type-not-supported' });
+  });
+
   it('allows an exchange-side stop-market on a live account when advertised', async () => {
     const liveRun: ExecutorSession = { ...executorSession(), execution: { kind: 'live', accountId: 'a1' } };
     const result = await gateWith({

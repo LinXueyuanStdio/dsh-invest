@@ -194,12 +194,14 @@ export function createOrderGate(deps: OrderGateDeps) {
         ...declaredTypes,
         ...(declaredTypes.includes('limit') ? ['stop-limit', 'take-profit-limit'] as const : []),
       ];
-      if (entryType === 'market') {
+      if (entryType === 'market' || entryType === 'notional') {
         if (input.executorSession.execution.kind === 'live' || input.account.mode === 'live') {
           return failure('market-not-allowed-live', 'live accounts only accept limit orders');
         }
-        if (!entryTypes.includes('market')) {
-          return failure('market-not-supported', 'executor does not advertise market orders');
+        if (!entryTypes.includes(entryType)) {
+          return entryType === 'market'
+            ? failure('market-not-supported', 'executor does not advertise market orders')
+            : failure('order-type-not-supported', `executor does not advertise ${entryType} orders`);
         }
       } else if (!entryTypes.includes(entryType)) {
         return failure('order-type-not-supported', `executor does not advertise ${entryType}`);

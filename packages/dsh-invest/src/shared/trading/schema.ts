@@ -496,6 +496,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     ? 'limit' as const
     : (ORDER_ENTRY_TYPES as readonly string[]).includes(value.type as string) ? value.type as OrderEntryType : undefined;
   const qty = amount(value.qty);
+  const notional = amount(value.notional);
   const limitPrice = amount(value.limitPrice);
   const referencePrice = amount(value.referencePrice);
   if (clientOrderId === undefined) return { ok: false, message: 'intent.clientOrderId is required' };
@@ -505,8 +506,12 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   if (side === undefined) return { ok: false, message: 'intent.side is invalid' };
   if (entryType === undefined) return { ok: false, message: 'intent.type is invalid' };
   if (qty === undefined || qty <= 0) return { ok: false, message: 'intent.qty must be positive' };
+  if (value.notional !== undefined && (notional === undefined || notional <= 0)) {
+    return { ok: false, message: 'intent.notional must be positive' };
+  }
   const limitLike = entryType === 'limit' || entryType === 'stop-limit' || entryType === 'take-profit-limit';
-  const marketLike = entryType === 'market' || entryType === 'stop-market' || entryType === 'take-profit-market' || entryType === 'trailing-stop';
+  const marketLike = entryType === 'market' || entryType === 'stop-market' || entryType === 'take-profit-market'
+    || entryType === 'trailing-stop' || entryType === 'notional';
   if (limitLike && (limitPrice === undefined || limitPrice <= 0)) {
     return { ok: false, message: 'intent.limitPrice must be positive' };
   }
@@ -561,6 +566,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     instrument,
     side,
     qty,
+    ...(notional === undefined ? {} : { notional }),
     basis: text(value.basis) ?? '',
     ...(text(value.exitPlan) === undefined ? {} : { exitPlan: text(value.exitPlan) }),
     ...(value.reduceOnly === true ? { reduceOnly: true } : {}),

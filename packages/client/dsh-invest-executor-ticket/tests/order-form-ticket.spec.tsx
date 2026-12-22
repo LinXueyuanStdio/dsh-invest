@@ -155,3 +155,20 @@ it('改单态：还没有改动时禁用「保存改单」', () => {
   expect(html).toContain('都还没改动');
   expect(html).toMatch(/data-ticket-submit[^>]*disabled/);
 });
+
+it('金额条目的数量单位显示表单币种', () => {
+  const form = {
+    ...TEST_FORM,
+    currency: 'USD',
+    entries: [{
+      type: 'notional',
+      label: { zh: '金额市价', en: 'Notional market' },
+      quantityUnit: 'quote' as const,
+      reference: 'last' as const,
+      fields: [] as const,
+    }],
+  };
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({ form })} />);
+  expect(html).toContain('金额市价');
+  expect(html).toMatch(/data-ticket-unit[^>]*>USD</);
+});

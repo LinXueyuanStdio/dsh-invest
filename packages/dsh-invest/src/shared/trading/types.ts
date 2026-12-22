@@ -362,6 +362,7 @@ export interface RiskApprovalRequest {
   readonly type?: 'limit' | 'market';
   readonly limitPrice?: number;
   readonly referencePrice?: number;
+  readonly notional?: number;
   readonly stopPrice?: number;
   readonly stopKind?: StopKind;
   readonly timeInForce?: TimeInForce;
@@ -404,7 +405,7 @@ export type OrderType = 'limit' | 'market';
 
 /** 人读的下单类型；执行时折成 `OrderIntent.type` + 修饰字段。 */
 export const ORDER_ENTRY_TYPES = [
-  'limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop',
+  'limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop', 'notional',
 ] as const;
 
 export type OrderEntryType = typeof ORDER_ENTRY_TYPES[number];
@@ -445,6 +446,11 @@ export interface OrderIntentBase {
   readonly instrument: OrderInstrumentRef;
   readonly side: OrderSide;
   readonly qty: number;
+  /**
+   * 以计价币金额下单，仅声明 `notional` 订单类型的执行器才接受。
+   * 给出时 `qty` 是按参考价折算的估算量，实际成交数量由交易所按金额决定。
+   */
+  readonly notional?: number;
   readonly basis: string;
   /**
    * 下单时的参考价（最新价/昨收）。
@@ -517,6 +523,7 @@ export function isConditionalOrder(intent: OrderIntent): boolean {
 export function orderEntryTypeOf(intent: OrderIntent): OrderEntryType {
   if (intent.trailingStop !== undefined) return 'trailing-stop';
   const conditional = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
+  if (intent.notional !== undefined && intent.type === 'market' && !conditional) return 'notional';
   if (intent.type === 'market') {
     if (!conditional) return 'market';
     return intent.stopKind === 'take-profit' ? 'take-profit-market' : 'stop-market';

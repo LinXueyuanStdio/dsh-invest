@@ -104,6 +104,7 @@ export const DICT_EN = {
   'executor.ticket.session': 'Trading session',
   'executor.ticket.limitPrice': 'Limit price',
   'executor.ticket.price': 'Price',
+  'executor.ticket.amount': 'Order amount',
   'executor.ticket.qty': 'Order quantity',
   'executor.ticket.qtyDecrease': 'Decrease quantity',
   'executor.ticket.qtyIncrease': 'Increase quantity',

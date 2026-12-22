@@ -528,7 +528,7 @@ export function createOrderLedger(options: {
           const entryType = row.entryType ?? (row.trailingPercent === undefined
             ? (row.triggerPrice === undefined ? (row.type === 'market' ? 'market' : 'limit') : (row.type === 'market' ? 'stop-market' : 'stop-limit'))
             : 'trailing-stop');
-          const conditional = entryType !== 'limit' && entryType !== 'market';
+          const conditional = entryType !== 'limit' && entryType !== 'market' && entryType !== 'notional';
           const takeProfit = entryType.startsWith('take-profit');
           const intent = {
             clientOrderId: row.clientOrderId,

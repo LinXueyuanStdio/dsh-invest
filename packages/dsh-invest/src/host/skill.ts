@@ -543,8 +543,8 @@ invest_action { "name": "executor.submit", "args": {
 
 \`order.place\` 的参数（以 \`executor.actions\` 的 schema 为准）：
 
-- 必填 \`instrument/side/type/qty\`。\`side\` = buy/sell；\`type\` = \`limit\` / \`market\` /
-  \`stop-limit\` / \`stop-market\` / \`take-profit-limit\` / \`take-profit-market\` / \`trailing-stop\`。
+- 必填 \`instrument/side/type\`；\`qty\` 与 \`notional\` 二选一（\`notional\` 只有声明该能力的执行器支持，如 Alpaca）。\`side\` = buy/sell；\`type\` = \`limit\` / \`market\` /
+  \`stop-limit\` / \`stop-market\` / \`take-profit-limit\` / \`take-profit-market\` / \`trailing-stop\` / \`notional\`。
 - \`price\` 是限价；\`stopPrice\` 是条件单触发价；\`referencePrice\` 是市价单的参考价
   （paper 没给会回 \`binance-paper-price-required\`）；\`trailingStop = { percent, activationPrice }\`。
 - \`reduceOnly\` 只减仓；\`timeInForce\` = GTC/IOC/FOK；\`postOnly\`；\`leverage\`；\`clientOrderId\`。

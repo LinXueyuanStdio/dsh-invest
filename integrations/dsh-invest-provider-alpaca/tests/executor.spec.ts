@@ -8,6 +8,7 @@ import type {
 } from 'dsh-invest';
 import {
   alpacaClientOrderIdOf,
+  alpacaNotionalText,
   alpacaOrderBody,
   alpacaOrderStatusOf,
   createAlpacaExecutor,
@@ -177,6 +178,34 @@ describe('Alpaca 数值与映射', () => {
     expect(() => alpacaOrderBody(intent({ postOnly: true }), 'AAPL')).toThrowError(/post-only/i);
     expect(() => alpacaOrderBody(intent({ reduceOnly: true }), 'AAPL')).toThrowError(/reduce-only/i);
     expect(() => alpacaOrderBody(intent({ stopPrice: 200, stopKind: 'take-profit' }), 'AAPL')).toThrowError(/take-profit/i);
+  });
+
+  it('金额单用 notional 代替 qty，只用 day，限价 / 止损同样可挂', () => {
+    const market = alpacaOrderBody(intent({ type: 'market', referencePrice: 189, notional: 500.75 } as Partial<OrderIntent>), 'AAPL');
+    expect(market).toEqual({
+      symbol: 'AAPL', side: 'buy', type: 'market', time_in_force: 'day',
+      notional: '500.75', client_order_id: 'co-1',
+    });
+    expect(market).not.toHaveProperty('qty');
+    const limit = alpacaOrderBody(intent({ notional: 1000 } as Partial<OrderIntent>), 'AAPL');
+    expect(limit).toMatchObject({ type: 'limit', limit_price: '190.25', notional: '1000.00', time_in_force: 'day' });
+    expect(limit).not.toHaveProperty('qty');
+    const stop = alpacaOrderBody(
+      intent({ type: 'market', referencePrice: 189, stopPrice: 180, notional: 900 } as Partial<OrderIntent>),
+      'AAPL',
+    );
+    expect(stop).toMatchObject({ type: 'stop', stop_price: '180', notional: '900.00' });
+    const extended = alpacaOrderBody(intent({ session: 'extended', notional: 100 } as Partial<OrderIntent>), 'AAPL');
+    expect(extended).toMatchObject({ extended_hours: true, notional: '100.00' });
+    expect(() => alpacaOrderBody(intent({ timeInForce: 'GTC', notional: 100 } as Partial<OrderIntent>), 'AAPL'))
+      .toThrowError(/notional-day-only/);
+    expect(() => alpacaOrderBody(intent({ notional: 10.123 } as Partial<OrderIntent>), 'AAPL'))
+      .toThrowError(/notional-precision/);
+    expect(() => alpacaOrderBody(
+      intent({ type: 'market', referencePrice: 189, notional: 100, trailingStop: { percent: 5 } } as Partial<OrderIntent>),
+      'AAPL',
+    )).toThrowError(/notional-trailing-stop/);
+    expect(alpacaNotionalText(1234.5)).toBe('1234.50');
   });
 });
 
@@ -435,6 +464,10 @@ describe('Alpaca 执行器：账户与探针', () => {
     const limitEntry = form.entries.find((entry) => entry.type === 'limit');
     expect(limitEntry?.fields).toContain('session');
     expect(limitEntry?.sessions?.map((option) => option.value)).toEqual(['regular', 'extended']);
+    const notionalEntry = form.entries.find((entry) => entry.type === 'notional');
+    expect(notionalEntry).toMatchObject({ quantityUnit: 'quote', reference: 'last', fields: [] });
+    const liveForm = (await executorFor(fake.fetch).orderForm!({ account: account('live'), ticker: 'AAPL' }))!;
+    expect(liveForm.entries.some((entry) => entry.type === 'notional')).toBe(false);
 
     const untradable = executorFor(fakeFetch(() => ({ status: 200, body: { tradable: false } })).fetch);
     await expect(untradable.orderForm!({ account: account(), ticker: 'AAPL' })).rejects.toMatchObject({ code: 'not-covered' });
@@ -452,6 +485,17 @@ describe('Alpaca 执行器：账户与探针', () => {
     expect(extended!.issues).toBeUndefined();
     const extendedMarket = await executor.previewOrder!(intent({ type: 'market', referencePrice: 189, session: 'extended' }), account());
     expect(extendedMarket!.issues?.some((issue) => /extended hours/i.test(issue))).toBe(true);
+    const byNotional = await executor.previewOrder!(
+      intent({ type: 'market', referencePrice: 100, notional: 250, qty: 2.5 } as Partial<OrderIntent>),
+      account(),
+    );
+    expect(byNotional).toMatchObject({ qty: 2.5, price: 100, notional: 250 });
+    expect(byNotional!.issues).toBeUndefined();
+    const badNotional = await executor.previewOrder!(
+      intent({ type: 'market', referencePrice: 100, notional: 1.234 } as Partial<OrderIntent>),
+      account(),
+    );
+    expect(badNotional!.issues?.some((issue) => /2 decimal/.test(issue))).toBe(true);
   });
 });
 

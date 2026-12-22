@@ -294,7 +294,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       name: 'order.place', owner: 'executor', riskClass: 'write', capabilities,
       inputSchema: {
         type: 'object',
-        required: ['instrument', 'side', 'type', 'qty'],
+        required: ['instrument', 'side', 'type'],
         properties: {
           instrument: {
             type: 'object',
@@ -309,9 +309,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           side: { type: 'string', enum: ['buy', 'sell'] },
           type: {
             type: 'string',
-            enum: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
+            enum: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop', 'notional'],
           },
           qty: { type: ['string', 'number'] },
+          notional: { type: ['string', 'number'], description: '以计价币金额下单（支持 notional 的执行器）；与 qty 二选一。' },
           price: { type: ['string', 'number'], description: '限价；条件单的触发价另用 stopPrice。' },
           referencePrice: { type: ['string', 'number'], description: '市价单的参考价。' },
           stopPrice: { type: ['string', 'number'] },
@@ -338,6 +339,12 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         stopPrice: '133.9',
         referencePrice: '137.3',
         reduceOnly: true,
+      }, {
+        instrument: { venue: 'alpaca', ticker: 'AAPL', market: 'stock' },
+        side: 'buy',
+        type: 'notional',
+        notional: '500.75',
+        referencePrice: '189',
       }],
       returns: {
         type: 'object',
@@ -659,14 +666,30 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const type = typeof args['type'] === 'string' && (ORDER_ENTRY_TYPES as readonly string[]).includes(args['type'])
       ? args['type'] as (typeof ORDER_ENTRY_TYPES)[number]
       : undefined;
-    const qty = positive(args['qty']);
+    const qtyArg = positive(args['qty']);
+    const notional = args['notional'] === undefined ? undefined : positive(args['notional']);
     if (instrument === undefined) return badArgs('instrument must be { venue, ticker, market? }', call.actionId);
     if (side !== 'buy' && side !== 'sell') return badArgs('side must be buy or sell', call.actionId);
     if (type === undefined) return badArgs('type must be a supported order type', call.actionId);
-    if (qty === undefined) return badArgs('qty must be a positive decimal', call.actionId);
+    if (args['notional'] !== undefined && notional === undefined) {
+      return badArgs('notional must be a positive decimal', call.actionId);
+    }
+    if (qtyArg !== undefined && notional !== undefined) {
+      return badArgs('qty and notional are mutually exclusive', call.actionId);
+    }
+    if (type === 'notional' && notional === undefined) {
+      return badArgs('notional is required for notional orders', call.actionId);
+    }
+    if (qtyArg === undefined && notional === undefined) {
+      return badArgs('qty must be a positive decimal', call.actionId);
+    }
+    if (notional !== undefined && !(input.trading.orderEntryTypes ?? []).includes('notional')) {
+      return badArgs('executor does not advertise notional orders', call.actionId);
+    }
     const price = positive(args['price']);
     const limitLike = type === 'limit' || type === 'stop-limit' || type === 'take-profit-limit';
-    const marketLike = type === 'market' || type === 'stop-market' || type === 'take-profit-market' || type === 'trailing-stop';
+    const marketLike = type === 'market' || type === 'stop-market' || type === 'take-profit-market'
+      || type === 'trailing-stop' || type === 'notional';
     if (limitLike && price === undefined) return badArgs('limit price must be positive', call.actionId);
     if (marketLike && positive(args['referencePrice']) === undefined && price === undefined) {
       return badArgs('referencePrice must be positive', call.actionId);
@@ -706,6 +729,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ?? call.actionId;
     const stopKind = type === 'take-profit-limit' || type === 'take-profit-market' ? 'take-profit' as const : 'stop' as const;
     const instrumentRef = instrument;
+    const estimatePrice = limitLike ? price : (positive(args['referencePrice']) ?? price);
+    const qty = qtyArg ?? (notional !== undefined && estimatePrice !== undefined && estimatePrice > 0
+      ? Math.floor((notional / estimatePrice) * 1e9) / 1e9
+      : undefined);
+    if (qty === undefined || qty <= 0) {
+      return badArgs(notional === undefined ? 'qty must be a positive decimal' : 'notional is too small to estimate a quantity', call.actionId);
+    }
     const base = {
       clientOrderId,
       executorSessionId: input.executorSessionId,
@@ -713,6 +743,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       instrument: instrumentRef,
       side: side as 'buy' | 'sell',
       qty,
+      ...(notional === undefined ? {} : { notional }),
       basis: typeof args['basis'] === 'string' ? args['basis'] : (call.rationale ?? 'executor session action'),
       ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
       ...(leverage === undefined ? {} : { leverage }),
@@ -726,7 +757,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const intent: OrderIntent = limitLike
       ? { ...base, type: 'limit', limitPrice: price! }
       : { ...base, type: 'market', referencePrice: positive(args['referencePrice']) ?? price ?? 0 };
-    const orderPrice = price ?? (type === 'market' ? positive(args['referencePrice']) ?? positive(args['price']) : undefined);
+    const orderPrice = price ?? (type === 'market' || type === 'notional'
+      ? positive(args['referencePrice']) ?? positive(args['price']) : undefined);
     const orderMeta = {
       ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
       side: side as 'buy' | 'sell',
@@ -1416,12 +1448,19 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   async function previewOrderOf(request: OrderFormPreviewRequest): Promise<OrderFormPreview | null> {
     const preview = input.trading.previewOrder;
     if (preview === undefined) return null;
-    const qty = amountOf(request.qty);
-    if (qty === undefined) return { ok: false, issues: ['bad-qty'] };
+    const notional = typeof request.notional === 'number' && Number.isFinite(request.notional) && request.notional > 0
+      ? request.notional
+      : undefined;
+    if (request.notional !== undefined && notional === undefined) return { ok: false, issues: ['bad-notional'] };
+    const qtyArg = amountOf(request.qty);
+    if (qtyArg === undefined && notional === undefined) return { ok: false, issues: ['bad-qty'] };
     const limitLike = request.type === 'limit' || request.type === 'stop-limit' || request.type === 'take-profit-limit';
     const marketLike = request.type === 'market' || request.type === 'stop-market'
-      || request.type === 'take-profit-market' || request.type === 'trailing-stop';
+      || request.type === 'take-profit-market' || request.type === 'trailing-stop' || request.type === 'notional';
     if (!limitLike && !marketLike) return { ok: false, issues: ['unsupported-order-type'] };
+    if (notional !== undefined && !(input.trading.orderEntryTypes ?? []).includes('notional')) {
+      return { ok: false, issues: ['unsupported-order-type'] };
+    }
     const price = amountOf(request.price);
     const referencePrice = amountOf(request.referencePrice) ?? price;
     if (limitLike && price === undefined) return { ok: false, issues: ['bad-price'] };
@@ -1432,6 +1471,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ...((input.marketType ?? input.trading.marketType) === undefined ? {} : { market: input.marketType ?? input.trading.marketType }),
     }, input.marketType ?? input.trading.marketType);
     if (instrument === undefined) return { ok: false, issues: ['instrument-identity-missing'] };
+    const qty = qtyArg ?? (notional !== undefined && referencePrice !== undefined && referencePrice > 0
+      ? Math.floor((notional / referencePrice) * 1e9) / 1e9
+      : undefined);
+    if (qty === undefined || qty <= 0) return { ok: false, issues: ['bad-qty'] };
     const base = {
       clientOrderId: `preview:${request.accountId}:${request.ticker}`,
       executorSessionId: input.executorSessionId,
@@ -1439,6 +1482,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       instrument,
       side: request.side,
       qty,
+      ...(notional === undefined ? {} : { notional }),
       basis: 'order-preview',
       ...(request.leverage === undefined ? {} : { leverage: request.leverage }),
       ...(request.reduceOnly === true ? { reduceOnly: true } : {}),

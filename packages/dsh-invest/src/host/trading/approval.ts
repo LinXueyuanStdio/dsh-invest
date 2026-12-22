@@ -165,7 +165,8 @@ function detailOf(request: RiskApprovalRequest, zh: boolean): string {
     ? `${pick(zh, '市价', 'Market')} ~ ${moneyOf(request.referencePrice)}`
     : request.limitPrice === undefined ? '—' : `${pick(zh, '限价', 'Limit')} ${moneyOf(request.limitPrice)}`;
   const reference = request.type === 'market' ? request.referencePrice : request.limitPrice;
-  const notional = request.qty === undefined || reference === undefined ? undefined : request.qty * reference;
+  const notional = request.notional
+    ?? (request.qty === undefined || reference === undefined ? undefined : request.qty * reference);
   items.push(`**${sideLabel(request.side, zh)} · ${request.instrument === undefined ? '—' : instrumentLabelOf(request.instrument)}**`);
   items.push(`**${pick(zh, '数量', 'Qty')}** ${numberText(request.qty)}`);
   items.push(`**${pick(zh, '价格', 'Price')}** ${price}`);

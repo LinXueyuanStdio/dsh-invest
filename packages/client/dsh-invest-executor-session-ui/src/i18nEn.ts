@@ -713,6 +713,7 @@ export const DICT_EN = {
   'executor.records.orderType.trailingStop': 'Trailing stop',
   'executor.records.orderType.market': 'Market',
   'executor.records.orderType.limit': 'Limit',
+  'executor.records.orderType.notional': 'Notional',
   'executor.records.reduceOnly': 'Reduce only',
   'executor.records.leverage': '{value}x leverage',
   'executor.records.filled': 'Filled {qty}',

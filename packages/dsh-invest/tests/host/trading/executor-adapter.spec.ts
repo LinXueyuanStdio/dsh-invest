@@ -14,7 +14,7 @@ import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-sessi
 import { adaptTradingExecutor, redactMessage } from '../../../src/host/trading/executor-adapter.ts';
 import { createExecutorSessionService } from '../../../src/host/trading/executor-session-service.ts';
 import { createSessionCompose } from '../../../src/host/trading/executor-session-compose.ts';
-import type { TradingAccount } from '../../../src/shared/trading/index.ts';
+import type { OrderIntent, TradingAccount } from '../../../src/shared/trading/index.ts';
 import type { TradingExecutor } from '../../../src/host/trading/executors.ts';
 
 const NOW = 1;
@@ -813,4 +813,38 @@ test('recover 把持久化的 venueOrderId 交给 orderStatus', async () => {
     }],
   });
   expect(seen[0]?.venueOrderId).toBe('v-9');
+});
+
+test('金额下单接受 notional，按参考价折算 qty；未声明该能力的执行器拒绝', async () => {
+  const seen: OrderIntent[] = [];
+  const place = vi.fn(async (intent: OrderIntent) => { seen.push(intent); return { orderId: 'o-1' }; });
+  const executor = adapt(legacy({ orderEntryTypes: ['limit', 'market', 'notional'], place }));
+  await executor.submit(call('order.place', {
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'notional', notional: '250.5', referencePrice: '100',
+  }));
+  await executor.pumpOne();
+  expect(seen[0]).toMatchObject({ type: 'market', qty: 2.505, notional: 250.5, referencePrice: 100 });
+
+  const unsupported = adapt(legacy({ place }));
+  await unsupported.submit(call('order.place', {
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'notional', notional: '250.5', referencePrice: '100',
+  }));
+  await expect(unsupported.pumpOne()).resolves.toMatchObject({ status: 'rejected' });
+  expect(place).toHaveBeenCalledOnce();
+});
+
+test('预览请求的 notional 走金额意图，未声明该能力返回 unsupported', async () => {
+  const seen: OrderIntent[] = [];
+  const executor = adapt(legacy({
+    orderEntryTypes: ['limit', 'market', 'notional'],
+    previewOrder: async (value) => { seen.push(value); return { qty: 2.5, price: 100, notional: 250 }; },
+  }));
+  await executor.previewOrder!({
+    accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'notional', qty: '', notional: 250, referencePrice: '100',
+  });
+  expect(seen[0]).toMatchObject({ type: 'market', qty: 2.5, notional: 250, referencePrice: 100 });
+  const unsupported = adapt(legacy({ previewOrder: async () => ({ qty: 2.5, price: 100, notional: 250 }) }));
+  await expect(unsupported.previewOrder!({
+    accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'notional', qty: '', notional: 250, referencePrice: '100',
+  })).resolves.toEqual({ ok: false, issues: ['unsupported-order-type'] });
 });

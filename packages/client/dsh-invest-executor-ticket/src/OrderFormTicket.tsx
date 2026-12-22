@@ -178,14 +178,14 @@ function currencyMark(unit: string): string {
   return unit;
 }
 
-function unitOf(t: Translate, form: OrderForm, kind: string, instrument: string): string {
+function unitOf(t: Translate, form: OrderForm, kind: string, instrument: string, quantityUnit: OrderForm['quantity']['unit'] = form.quantity.unit): string {
   if (kind === 'prediction') return t('executor.ticket.unit.contract');
   if (kind === 'fx') {
     const pair = instrument.split(':').at(-1)?.replace(/[/_-]/g, '').toUpperCase() ?? '';
     return /^[A-Z]{6}$/.test(pair) ? pair.slice(0, 3) : t('executor.ticket.unit.base');
   }
-  if (form.quantity.unit === 'share') return t('executor.ticket.unit.share');
-  if (form.quantity.unit === 'quote') return form.currency;
+  if (quantityUnit === 'share') return t('executor.ticket.unit.share');
+  if (quantityUnit === 'quote') return form.currency;
   const clean = displayInstrument(instrument);
   const slash = clean.indexOf('/');
   if (slash > 0) return clean.slice(0, slash);
@@ -389,11 +389,15 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const submitDisabled = disabled === true || !validation.ok || previewBlocked
     || (amend !== undefined && !amendQtyChanged && !amendPriceChanged);
 
-  const unit = unitOf(t, form, kind, draft.instrument);
+  const quantityUnit = entry?.quantityUnit ?? form.quantity.unit;
+  const unit = unitOf(t, form, kind, draft.instrument, quantityUnit);
+  const qtyLabel = quantityUnit === 'quote' ? t('executor.ticket.amount') : t('executor.ticket.qty');
   const qtyNumber = numeric(draft.qty);
   const priceNumber = numeric(draft.price);
   const estimatePrice = fields.has('price') ? priceNumber : referencePrice;
-  const localNotional = qtyNumber !== undefined && estimatePrice !== undefined ? qtyNumber * estimatePrice : undefined;
+  const localNotional = quantityUnit === 'quote'
+    ? qtyNumber
+    : (qtyNumber !== undefined && estimatePrice !== undefined ? qtyNumber * estimatePrice : undefined);
   const displayNotional = preview?.notional ?? localNotional;
   const availableCash = props.account.availableCash ?? props.account.cash;
   const sellableQty = props.position !== undefined && props.position.instrument === draft.instrument
@@ -433,7 +437,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
 
   function applyQuick(amount: number): void {
     if (quickPrice === undefined || quickPrice <= 0) return;
-    const raw = form.quantity.unit === 'quote' ? amount : amount / quickPrice;
+    const raw = quantityUnit === 'quote' ? amount : amount / quickPrice;
     const rounded = Math.floor(raw * 1_000_000) / 1_000_000;
     editQty(String(rounded));
   }
@@ -702,13 +706,13 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
           })}
           <label className="dsh-invest-ticket-size">
             <span className="dsh-invest-ticket-size-top">
-              <span className="dsh-invest-ticket-size-label">{t('executor.ticket.qty')}</span>
+              <span className="dsh-invest-ticket-size-label">{qtyLabel}</span>
               {amend === undefined ? null : (
                 <span className="dsh-invest-ticket-amend-was" data-ticket-amend-qty-was> · {t('executor.ticket.amend.wasQty', { qty: amend.originalQty })}</span>
               )}
             </span>
             <span className="dsh-invest-ticket-size-input">
-              {form.quantity.step > 0 ? (
+              {quantityUnit !== 'quote' && form.quantity.step > 0 ? (
                 <button
                   className="dsh-invest-ticket-size-step"
                   type="button"
@@ -718,8 +722,8 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                   onClick={() => { stepQuantity(-1); }}
                 >−</button>
               ) : null}
-              <input data-ticket-qty inputMode="decimal" value={draft.qty} aria-label={t('executor.ticket.qty')} onChange={(event) => editQty(event.target.value)} />
-              {form.quantity.step > 0 ? (
+              <input data-ticket-qty inputMode="decimal" value={draft.qty} aria-label={qtyLabel} onChange={(event) => editQty(event.target.value)} />
+              {quantityUnit !== 'quote' && form.quantity.step > 0 ? (
                 <button
                   className="dsh-invest-ticket-size-step"
                   type="button"
@@ -734,7 +738,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
               {displayNotional === undefined ? null : (
                 <span data-ticket-value>{t('executor.ticket.orderValue', { value: displayNotional.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 }), unit: form.currency })}</span>
               )}
-              {form.quantity.minQty > 0 || form.quantity.step > 0 ? (
+              {quantityUnit !== 'quote' && (form.quantity.minQty > 0 || form.quantity.step > 0) ? (
                 <span data-ticket-quantity-rule>
                   {t('executor.ticket.quantityRule', { min: String(form.quantity.minQty), step: String(form.quantity.step) })}
                 </span>

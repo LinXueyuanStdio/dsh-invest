@@ -52,6 +52,7 @@ function orderTypeLabel(type: string | undefined): string {
     case 'take-profit-limit': return '止盈限价';
     case 'take-profit-market': return '止盈市价';
     case 'trailing-stop': return '追踪止损';
+    case 'notional': return '金额市价';
     default: return '限价单';
   }
 }

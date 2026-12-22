@@ -233,3 +233,12 @@ describe('risk chain', () => {
   });
 
 });
+
+describe('金额单的风控名义', () => {
+  it('按 notional 计名义，而不是 qty × 价格', () => {
+    const base = input();
+    const intent = { ...base.intent, qty: 1, limitPrice: 60000, notional: 500 };
+    const verdict = checkRiskLimits({ ...base, intent }, { ...DEFAULT_RISK_LIMITS, symbolAllowlist: [BTC], maxOrderNotional: 1000, maxDailyNotional: 1000, maxPositionNotional: 1000 });
+    expect(verdict).toMatchObject({ decision: 'allow' });
+  });
+});

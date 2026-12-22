@@ -18,6 +18,12 @@ describe('normalizeOrderForm', () => {
     expect(normalizeOrderForm(valid)).toEqual(valid);
   });
 
+  it('接受条目级数量单位 quote，拒绝词表外的值', () => {
+    const withQuote = { ...valid, entries: [{ type: 'notional', fields: [], quantityUnit: 'quote' }] };
+    expect(normalizeOrderForm(withQuote)).toEqual(withQuote);
+    expect(normalizeOrderForm({ ...valid, entries: [{ type: 'limit', fields: [], quantityUnit: 'lot' }] })).toBeUndefined();
+  });
+
   it('没有下单类型时拒绝', () => {
     expect(normalizeOrderForm({ ...valid, entries: [] })).toBeUndefined();
   });

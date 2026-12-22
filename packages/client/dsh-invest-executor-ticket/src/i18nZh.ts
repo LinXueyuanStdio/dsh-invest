@@ -104,6 +104,7 @@ export const DICT_ZH = {
   'executor.ticket.session': '交易时段',
   'executor.ticket.limitPrice': '限价',
   'executor.ticket.price': '价格',
+  'executor.ticket.amount': '订单金额',
   'executor.ticket.qty': '订单数量',
   'executor.ticket.qtyDecrease': '减少数量',
   'executor.ticket.qtyIncrease': '增加数量',
