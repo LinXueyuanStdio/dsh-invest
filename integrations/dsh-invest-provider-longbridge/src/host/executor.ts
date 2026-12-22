@@ -9,7 +9,7 @@
  *
  * 1. **订单 id 从原文提取**。`POST /v1/trade/order` 的 `order_id` 是 int64
  *    (官方 docs 的响应示例 `683615454870679600`),`JSON.parse` 会静默截断;
- *    这里用正则从原文取字符串,再交给后续查询。
+ *    这里用 reviver 从原文取字符串,再交给后续查询。
  * 2. **本地 clientOrderId 写进 `remark`**。核心的撤单只给本地 id,而长桥撤单
  *    要的是 `order_id`;`remark` 是唯一能双向核对又不伪造字段的位置。
  *
@@ -45,20 +45,21 @@ import {
   MISSING_CREDENTIALS_MESSAGE,
   numberOf,
   parseEnvelopeText,
-  resolveCredentials,
   textOf,
   type EnvLike,
   type LongbridgeCredentials,
   type LongbridgeFetch,
   type RequestSpec,
 } from './rest.ts';
-import { executionError, type ExecutionErrorCode } from './execution-error.ts';
+import { tradingCredentials } from './credentials.ts';
+import { ExecutionError, executionError, type ExecutionErrorCode } from './execution-error.ts';
 import { normalizeLongbridgeSymbol } from './symbol.ts';
 import { createTradeThrottle, type TradeThrottle } from './throttle.ts';
 
 /** 构造参数。 */
 export interface LongbridgeExecutorOptions {
   /** 执行器自己的凭据存储；核心不读密钥，只把读写委托回来。 */
+  readonly mode?: TradingAccount['mode'];
   readonly credentials?: ProviderCredentials;
   /** 按账户取一次出站面(代理设置随时可改)。 */
   readonly fetchOf?: (account: TradingAccount) => Promise<LongbridgeFetch>;
@@ -125,8 +126,10 @@ export function orderStatusOf(raw: unknown): OrderStatusView['status'] {
     case 'filledstatus':
       return 'filled';
     case 'partialfilledstatus':
-    case 'partialwithdrawal':
       return 'partial';
+    case 'partialwithdrawal':
+      return 'canceled';
+    case 'delayednotreported':
     case 'notreported':
     case 'replacednotreported':
     case 'protectednotreported':
@@ -172,9 +175,9 @@ export function clientOrderIdOfRemark(remark: unknown): string | undefined {
  * @returns 十进制字符串。
  */
 export function orderIdOf(text: string): string {
-  const match = /"order_id"\s*:\s*"?(\d+)"?/.exec(text);
-  if (match === null || match[1] === undefined) throw executionError('venue-error', '长桥下单响应里没有 order_id');
-  return match[1];
+  const id = textOf(asRecord(parseEnvelopeText(text))?.['order_id']);
+  if (!id || !/^\d+$/.test(id)) throw executionError('unknown', '长桥下单响应里没有 order_id');
+  return id;
 }
 
 /** 一个账户快照。 */
@@ -202,7 +205,9 @@ export function primaryBalanceOf(list: readonly Record<string, unknown>[]): {
   buyingPower?: number;
   frozenCash?: number;
 } {
-  if (list.length === 0) return { cash: 0 };
+  if (list.length === 0 || list.some((row) => !textOf(row['currency']) || numberOf(row['total_cash']) === undefined)) {
+    throw executionError('venue-error', 'longbridge-balance-incomplete');
+  }
   const funded = list.filter((row) => (numberOf(row['total_cash']) ?? 0) > 0
     || (numberOf(row['net_assets']) ?? 0) > 0);
   const pool = funded.length > 0 ? funded : list;
@@ -210,13 +215,13 @@ export function primaryBalanceOf(list: readonly Record<string, unknown>[]): {
   const chosen = preferred
     .map((currency) => pool.find((row) => textOf(row['currency'])?.toUpperCase() === currency))
     .find((row) => row !== undefined) ?? pool[0]!;
-  const cash = numberOf(chosen['total_cash']) ?? 0;
+  const cash = numberOf(chosen['total_cash'])!;
   const equity = numberOf(chosen['net_assets']);
   const currency = textOf(chosen['currency']);
   const infos = Array.isArray(chosen['cash_infos'])
     ? chosen['cash_infos'].filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null)
     : [];
-  const cashInfo = infos.find((row) => textOf(row['currency'])?.toUpperCase() === currency?.toUpperCase()) ?? infos[0];
+  const cashInfo = infos.find((row) => textOf(row['currency'])?.toUpperCase() === currency?.toUpperCase());
   const availableCash = cashInfo === undefined ? undefined : numberOf(cashInfo['available_cash']);
   const frozenCash = cashInfo === undefined ? undefined : numberOf(cashInfo['frozen_cash']);
   const buyingPower = numberOf(chosen['buy_power']);
@@ -233,15 +238,17 @@ export function primaryBalanceOf(list: readonly Record<string, unknown>[]): {
 /** 持仓行 → HoldingView(没有行情时 mark = cost)。 */
 function holdingOf(row: Record<string, unknown>, marks: ReadonlyMap<string, number>): HoldingView | undefined {
   const symbol = textOf(row['symbol']);
-  if (symbol === undefined) return undefined;
-  const qty = numberOf(row['quantity']) ?? 0;
+  const qty = numberOf(row['quantity']);
   if (qty === 0) return undefined;
-  const cost = numberOf(row['cost_price']) ?? 0;
+  const cost = numberOf(row['cost_price']);
+  const sellableQty = numberOf(row['available_quantity']);
+  if (!symbol || qty === undefined || cost === undefined) throw executionError('venue-error', 'longbridge-position-incomplete');
   const mark = marks.get(symbol) ?? cost;
   return {
     instrument: { venue: EXCHANGE_ID, ticker: symbol, market: ACCOUNT_MARKET },
     qty,
     avgPrice: cost,
+    ...(sellableQty === undefined ? {} : { sellableQty }),
     markPrice: mark,
     notional: qty * mark,
   };
@@ -301,7 +308,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
   };
 
   async function clientFor(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<Client> {
-    const credentials = resolveCredentials(supplied, env);
+    const credentials = tradingCredentials(account.mode, supplied);
     if (credentials === undefined) throw executionError('unauthorized', MISSING_CREDENTIALS_MESSAGE);
     const fetchImpl = await fetchFor(account);
     const baseUrl = options.baseUrl ?? baseUrlOf(env);
@@ -322,13 +329,16 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
         paper,
       });
       let response;
+      let text: string;
       try {
         response = await fetchImpl(signed.url, signed.init);
-      } catch (error) {
-        // 保留原文:核心按 network/timeout 之类的字样决定「unknown,不重发」。
-        throw executionError('venue-error', `longbridge-request-failed: ${error instanceof Error ? error.message : String(error)}`);
+        text = await response.text();
+      } catch {
+        throw executionError('unknown', 'longbridge-network-error');
       }
-      const text = await response.text();
+      if (response.status >= 500 || response.status === 408) {
+        throw executionError('unknown', `longbridge-http-${response.status}: network response unconfirmed`);
+      }
       if (response.status === 429) throw executionError('venue-error', 'longbridge-rate-limited: HTTP 429');
       let data: unknown;
       try {
@@ -337,10 +347,11 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
         // 网关的 401004 之类是结构化错误:保留 code,probe 才能把它归成 unauthorized。
         if (error instanceof LongbridgeApiError) throw error;
         if (response.status >= 400) {
-          throw executionError(executionCodeOfStatus(response.status), `longbridge-http-${String(response.status)}: ${text.slice(0, 200)}`);
+          throw executionError(executionCodeOfStatus(response.status), `longbridge-http-${String(response.status)}`);
         }
         throw error;
       }
+      if (response.status >= 400) throw executionError(executionCodeOfStatus(response.status), `longbridge-http-${response.status}`);
       return { data, text, status: response.status };
     };
     return { request, credentials };
@@ -348,15 +359,24 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
 
   async function orderDetail(client: Client, orderId: string): Promise<Record<string, unknown> | undefined> {
     const { data } = await client.request('GET', '/v1/trade/order', { query: { order_id: orderId } });
-    return asRecord(data);
+    const detail = asRecord(data);
+    if (!detail || (detail['order_id'] !== undefined && detail['order_id'] !== orderId)) {
+      throw executionError('venue-error', 'longbridge-order-detail-mismatch');
+    }
+    return detail;
+  }
+
+  function recordsOf(value: unknown, name: string): Record<string, unknown>[] {
+    if (!Array.isArray(value) || value.some((row) => !asRecord(row))) {
+      throw executionError('venue-error', `longbridge-${name}-incomplete`);
+    }
+    return value;
   }
 
   async function todayOrders(client: Client): Promise<Record<string, unknown>[]> {
     const { data } = await client.request('GET', '/v1/trade/order/today');
     const orders = asRecord(data)?.['orders'];
-    return Array.isArray(orders)
-      ? orders.map((row) => asRecord(row)).filter((row): row is Record<string, unknown> => row !== undefined)
-      : [];
+    return recordsOf(orders, 'orders');
   }
 
   async function quoteMarks(client: Client, symbols: readonly string[]): Promise<Map<string, number>> {
@@ -380,52 +400,34 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
   }
 
   async function snapshotOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): Promise<AccountSnapshot> {
-    const client = await clientFor(account, await readCredentials(account));
+    const client = await clientFor(account, supplied);
     const [balanceResponse, positionResponse] = await Promise.all([
       client.request('GET', '/v1/asset/account'),
       client.request('GET', '/v1/asset/stock'),
     ]);
     const balances = asRecord(balanceResponse.data)?.['list'];
-    const balanceRows = Array.isArray(balances)
-      ? balances.map((row) => asRecord(row)).filter((row): row is Record<string, unknown> => row !== undefined)
-      : [];
-    const primary = primaryBalanceOf(balanceRows);
-
-    const channels = asRecord(positionResponse.data)?.['list'];
-    const positions: Array<Record<string, unknown>> = [];
-    if (Array.isArray(channels)) {
-      for (const channel of channels) {
-        const record = asRecord(channel);
-        if (record === undefined) continue;
-        const rows = record['stock_info'];
-        if (!Array.isArray(rows)) continue;
-        for (const row of rows) {
-          const position = asRecord(row);
-          if (position !== undefined) positions.push(position);
-        }
-      }
-    }
+    const primary = primaryBalanceOf(recordsOf(balances, 'balances'));
+    const channels = recordsOf(asRecord(positionResponse.data)?.['list'], 'channels');
+    const positions = channels.flatMap((channel) => recordsOf(channel['stock_info'], 'positions'));
     const symbols = positions
       .map((row) => textOf(row['symbol']))
       .filter((symbol): symbol is string => symbol !== undefined)
       .slice(0, maxPositions);
     const marks = await quoteMarks(client, symbols);
     const holdings = positions
-      .slice(0, maxPositions)
       .map((row) => holdingOf(row, marks))
       .filter((holding): holding is HoldingView => holding !== undefined);
     return {
-      cash: primary.cash,
+      ...primary,
       positions: holdings,
-      ...(primary.equity === undefined ? {} : { equity: primary.equity }),
-      ...(primary.availableCash === undefined ? {} : { availableCash: primary.availableCash }),
-      ...(primary.buyingPower === undefined ? {} : { buyingPower: primary.buyingPower }),
-      ...(primary.frozenCash === undefined ? {} : { frozenCash: primary.frozenCash }),
     };
   }
 
   /** 执行器自己读一次凭据（官方凭据域 / provider 记录 / 启动环境）。 */
   async function readCredentials(account: TradingAccount): Promise<Readonly<Record<string, string>> | undefined> {
+    if (options.mode !== undefined && options.mode !== account.mode) {
+      throw executionError('unauthorized', 'longbridge-account-mode-mismatch');
+    }
     if (options.credentials === undefined) return undefined;
     const target: CredentialTarget = {
       id: account.id,
@@ -560,8 +562,28 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
         client_request_id: intent.clientOrderId,
         remark: remarkOf(intent.clientOrderId),
       };
-      const submitted = await client.request('POST', '/v1/trade/order', { body });
-      const orderId = orderIdOf(submitted.text);
+      if (!intent.clientOrderId.trim() || clientOrderIdOfRemark(body.remark) !== intent.clientOrderId) {
+        throw executionError('rejected', 'longbridge-invalid-client-order-id');
+      }
+      let orderId: string;
+      try {
+        const submitted = await client.request('POST', '/v1/trade/order', { body });
+        orderId = orderIdOf(submitted.text);
+      } catch (error) {
+        if (error instanceof LongbridgeApiError || (error instanceof ExecutionError && error.code !== 'unknown')) throw error;
+        // POST 结果不明时只查一次，绝不重发。备注、标的、方向、数量和单型必须唯一匹配。
+        const orders = await todayOrders(client).catch(() => []);
+        const matches = orders.filter((row) => row['remark'] === body.remark);
+        const row = matches.length === 1 ? matches[0] : undefined;
+        const id = textOf(row?.['order_id']);
+        if (!id || !row || row['symbol'] !== symbol || row['side'] !== body.side
+          || row['order_type'] !== orderType || numberOf(row['quantity']) !== intent.qty
+          || (limit && numberOf(row['price']) !== price)
+          || (conditional && (intent.trailingStop || numberOf(row['trigger_price']) !== intent.stopPrice))) {
+          throw executionError('unknown', 'longbridge-order-unknown: network response unconfirmed');
+        }
+        orderId = id;
+      }
 
       let detail: Record<string, unknown> | undefined;
       try {
@@ -591,7 +613,10 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
           at: now(),
         };
       }
-      if (limit || conditional) {
+      if (filledQty > 0 && !(executedPrice !== undefined && executedPrice > 0)) {
+        throw executionError('unknown', 'longbridge-order-unknown: network response missing execution price');
+      }
+      if (limit || conditional || detail !== undefined) {
         /*
          * 挂单是实盘的正常状态。已终结(撤/过期)但**有部分成交**时仍返回挂单快照:
          * 成交额必须进 journal,而「已终结」由下一次同步按交易所的状态收口 ——
@@ -627,31 +652,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
           createdAt: now(),
         } satisfies RestingOrder;
       }
-      if (status === 'canceled' || status === 'expired') {
-        throw executionError('rejected', `longbridge-order-${status}${message === undefined ? '' : `: ${message}`}`);
-      }
-      if (filledQty > 0) {
-        // 市价单只成交了一部分:能记的只有已成交部分;剩下的部分无法用
-        // RestingOrder 表达(type 必须是 limit),交给后续同步/对账。
-        const fillPrice = executedPrice ?? price;
-        return {
-          clientOrderId: intent.clientOrderId,
-          venueOrderId: orderId,
-          accountId: account.id,
-          instrument: intent.instrument,
-          side: intent.side,
-          qty: filledQty,
-          price: fillPrice,
-          notional: filledQty * fillPrice,
-          at: now(),
-        };
-      }
-      if (detail === undefined) {
-        // 单已经提交成功,只是读不到明细。用 timeout 字样让核心记 order-unknown
-        // (而不是 rejected)—— 前者不会自动重发,后者会。
-        throw executionError('venue-error', 'longbridge-order-unknown: timeout reading order detail');
-      }
-      throw executionError('rejected', 'longbridge-order-not-filled');
+      throw executionError('unknown', 'longbridge-order-unknown: timeout reading order detail');
     },
 
     async orderStatus(
@@ -659,13 +660,19 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       order: RestingOrder,
     ): Promise<OrderStatusView> {
       const client = await clientFor(account, await readCredentials(account));
-      const orderId = order.venueOrderId ?? order.clientOrderId;
+      let orderId = order.venueOrderId;
+      if (!orderId) {
+        const matches = (await todayOrders(client)).filter((row) => row['remark'] === remarkOf(order.clientOrderId));
+        orderId = matches.length === 1 ? textOf(matches[0]?.['order_id']) : undefined;
+        if (!orderId) throw executionError('unknown', 'longbridge-order-id-unconfirmed');
+      }
       const detail = await orderDetail(client, orderId);
       const filledQty = numberOf(detail?.['executed_quantity']) ?? 0;
       const executedPrice = numberOf(detail?.['executed_price']);
-      const filledNotional = filledQty > 0 && executedPrice !== undefined
-        ? filledQty * executedPrice
-        : filledQty * order.price;
+      if (filledQty < order.filledQty || (filledQty > 0 && (!executedPrice || executedPrice <= 0))) {
+        throw executionError('venue-error', 'longbridge-execution-incomplete');
+      }
+      const filledNotional = filledQty * (executedPrice ?? 0);
       return {
         status: orderStatusOf(detail?.['status']),
         filledQty,
@@ -691,13 +698,15 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
     ): Promise<boolean> {
       const client = await clientFor(account, await readCredentials(account));
       const orders = await todayOrders(client);
-      const target = orders.find((row) => row['order_id'] === clientOrderId
+      const matches = orders.filter((row) => row['order_id'] === clientOrderId
         || clientOrderIdOfRemark(row['remark']) === clientOrderId);
-      const orderId = textOf(target?.['order_id']) ?? (/^\d+$/.test(clientOrderId) ? clientOrderId : undefined);
-      if (orderId === undefined) return false;
+      const target = matches.length === 1 ? matches[0] : undefined;
+      const orderId = textOf(target?.['order_id']);
+      if (!orderId || !target || !['open', 'partial'].includes(orderStatusOf(target['status']))) return false;
       try {
         await client.request('DELETE', '/v1/trade/order', { query: { order_id: orderId } });
-        return true;
+        const detail = await orderDetail(client, orderId);
+        return orderStatusOf(detail?.['status']) === 'canceled';
       } catch (error) {
         // 「找不到这张单」不是异常:核心据此把本地账本留成未撤销。
         if (error instanceof LongbridgeApiError && /not.?found|不存在|无效/i.test(error.message)) return false;
@@ -718,8 +727,8 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
         try {
           const values = await readCredentials(account);
           if (stopped) return;
-          const credentials = resolveCredentials(values, env);
-          if (credentials === undefined) return;
+          const credentials = tradingCredentials(account.mode, values);
+          if (credentials === undefined || credentials.appSecret === '') return;
           const input: LongbridgeWatchContextInput = {
             account, credentials, paper: account.mode === 'testnet',
           };
@@ -765,13 +774,13 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       if (change.timeInForce !== undefined) throw executionError('not-covered', 'longbridge-modify-tif-unsupported');
       const client = await clientFor(account, await readCredentials(account));
       const orders = await todayOrders(client);
-      const target = orders.find((row) =>
-        (order.venueOrderId !== undefined && textOf(row['order_id']) === order.venueOrderId)
-        || clientOrderIdOfRemark(row['remark']) === order.clientOrderId
-        || textOf(row['order_id']) === order.clientOrderId);
+      const candidates = orders.filter((row) => order.venueOrderId !== undefined
+        ? textOf(row['order_id']) === order.venueOrderId
+        : clientOrderIdOfRemark(row['remark']) === order.clientOrderId || textOf(row['order_id']) === order.clientOrderId);
+      if (candidates.length > 1) throw executionError('rejected', 'longbridge-modify-ambiguous');
+      const target = candidates[0];
       const orderId = (target === undefined ? undefined : textOf(target['order_id']))
-        ?? order.venueOrderId
-        ?? (/^\d+$/.test(order.clientOrderId) ? order.clientOrderId : undefined);
+        ?? order.venueOrderId;
       if (orderId === undefined) throw executionError('rejected', 'longbridge-modify-order-not-found');
       let detailRow: Record<string, unknown> | undefined;
       try {
@@ -826,12 +835,13 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       }
       const filled = numberOf(detail?.['executed_quantity']) ?? filledQty;
       const executedPrice = numberOf(detail?.['executed_price']);
+      if (filled < filledQty || (filled > 0 && (!executedPrice || executedPrice <= 0))) {
+        throw executionError('unknown', 'longbridge-modify-unknown: network response missing execution price');
+      }
       return {
         status: orderStatusOf(detail?.['status']),
         filledQty: filled,
-        filledNotional: filled > 0 && executedPrice !== undefined
-          ? filled * executedPrice
-          : filled * (price ?? order.price),
+        filledNotional: filled * (executedPrice ?? 0),
         venueOrderId: orderId,
       };
     },

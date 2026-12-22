@@ -32,13 +32,11 @@ import {
   CAPABILITY_ACCOUNT,
   CREDENTIAL_FIELDS,
   EXCHANGE_ID,
-  EXECUTOR_ID,
 } from '../shared/descriptor.ts';
-import { longbridgeCredentials } from './credentials.ts';
+import { longbridgeCredentials, tradingCredentials } from './credentials.ts';
 import {
   baseUrlOf,
   buildSignedRequest,
-  credentialsFromRecord,
   isUnauthorized,
   parseEnvelopeText,
   type EnvLike,
@@ -78,7 +76,7 @@ export interface LongbridgeExchangeOptions {
  * @returns 凭据或 undefined。
  */
 function credentialsOf(input: ExchangeProbeInput): LongbridgeCredentials | undefined {
-  return credentialsFromRecord(input.credentials);
+  return tradingCredentials(input.mode, input.credentials);
 }
 
 /** 一次读账户的探针结论。 */
@@ -105,10 +103,11 @@ async function probeAccount(
     if (response.status === 401 || response.status === 403) {
       return { id: CAPABILITY_ACCOUNT, available: false, state: 'unauthorized', message: `HTTP ${String(response.status)}` };
     }
+    if (response.status >= 400) throw new Error('longbridge-http-error');
     parseEnvelopeText(text);
     return { id: CAPABILITY_ACCOUNT, available: true, state: 'connected' };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = '长桥账户探测失败';
     return {
       id: CAPABILITY_ACCOUNT,
       available: false,
@@ -148,7 +147,7 @@ export function createLongbridgeExchange(options: LongbridgeExchangeOptions = {}
             id: capability.id,
             available: false,
             state: 'unauthorized' as const,
-            message: 'App Key / App Secret / Access Token 不完整',
+            message: input.mode === 'testnet' ? '模拟盘需要香港或新加坡账户的模拟盘 API Key 和专用 Token' : 'App Key / App Secret / Access Token 不完整',
           })),
         };
       }

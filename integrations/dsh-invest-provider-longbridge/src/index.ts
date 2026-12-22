@@ -27,7 +27,7 @@ import { createLongbridgeExchange, LONGBRIDGE_CREDENTIAL_FIELDS } from './host/e
 import { longbridgeCredentials } from './host/credentials.ts';
 import { createLongbridgeExecutor } from './host/executor.ts';
 import type { LongbridgeFetch } from './host/rest.ts';
-import { EXECUTOR_ID, PLUGIN_NAME, SOURCE_ID } from './shared/descriptor.ts';
+import { PLUGIN_NAME, SOURCE_ID } from './shared/descriptor.ts';
 import { longbridgeManifests } from './shared/manifest.ts';
 import { createLongbridgeQuoteContext, createLongbridgeStream } from './host/stream.ts';
 import { createLongbridgePrivateStream, createLongbridgeTradeContext } from './host/private-stream.ts';
@@ -126,7 +126,6 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
               : createLongbridgePrivateStream({
                 context: createLongbridgeTradeContext({
                   credentials: longbridgeCredentials(credentialStore),
-                  env: process.env,
                 }),
                 warn: (message) => log.warn(message),
               });
@@ -229,6 +228,7 @@ export function longbridgeExecutionFacet(
     create(mode, scope) {
       return {
         ...createLongbridgeExecutor({
+          mode,
           fetchOf: fetchOf(scope),
           now: scope.now,
           ...(credentialStore === undefined

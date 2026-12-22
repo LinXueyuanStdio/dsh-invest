@@ -103,12 +103,13 @@ export LONGBRIDGE_CLIENT_ID=...      # OAuth client id,作 X-Api-Key
 
 ## 实盘与模拟盘
 
-长桥的模拟盘(paper)在官方 SDK 里就是给请求加 `x-papertrading: true`
-(`longbridge/openapi` 的 `rust/src/config.rs:520-521`),HTTP 路径完全相同。
-本包把它映射到核心的 `testnet` 档:
+实盘和模拟盘共用 HTTP 路径。请在交易所连接中分别保存对应账户的凭据。
+交易凭据按模式与连接隔离，旧连接升级后需重新填写，交易和私有流不再回退行情环境变量。
 
-- 设置页连接选 `live` → 实盘账户卡;
-- 选 `testnet` → 长桥模拟盘账户卡(界面文案是核心的通用「测试网」)。
+- `testnet` 仅接受香港或新加坡账户的模拟盘 API Key 与专用 Access Token，并发送 `x-papertrading: true`。
+  [长桥官方 FAQ](https://open.longbridge.com/docs/qa/general) 说明 OAuth 和美国地区账户可忽略该请求头，因此本插件拒绝这两种模拟盘配置。
+- `live` 需使用实盘凭据。OAuth 仅用于 HTTP，私有推送需要 API Key。
+- 请在开发者后台核实 Token 的账户归属。账户查询成功只代表可读，无法证明交易权限。
 
 账户卡的预算/风控仍由核心决定:live 账户默认 `human-approval`,下单要人确认。
 
@@ -120,7 +121,7 @@ export LONGBRIDGE_CLIENT_ID=...      # OAuth client id,作 X-Api-Key
 | `OrderIntent.type = 'market'` | `order_type = MO`(不提交价格) |
 | `OrderIntent.side` | `Buy` / `Sell` |
 | `clientOrderId` | `client_request_id`(10 分钟幂等)+ `remark = dsh-invest:<id>` |
-| 撤单 | 用 `remark` 反查今天的 `order_id` 再 `DELETE /v1/trade/order` |
+| 撤单 | 用 `remark` 反查今天的 `order_id` 再 `DELETE /v1/trade/order`，回查确认撤销后才返回成功 |
 | 账户现金 | 多币种账户里取主币种(优先 HKD → USD → CNH → SGD)的 `total_cash` |
 | 持仓 | `GET /v1/asset/stock` 的 `stock_info[]`(港股/美股多个 channel 会合并) |
 | 持仓标记价 | `POST /quote/quotes` 的 `last_done`;取不到时退回成本价 |

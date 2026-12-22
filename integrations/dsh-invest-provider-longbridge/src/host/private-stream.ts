@@ -8,6 +8,7 @@
  */
 
 import type { AccountBalance, PushOrderChanged, StockPositionsResponse, TradeContext } from 'longbridge';
+import { tradingCredentials } from './credentials.ts';
 import { normalizeLongbridgeSymbol } from './symbol.ts';
 import type {
   ConnectionDriver,
@@ -31,29 +32,21 @@ export interface LongbridgePrivateStreamOptions {
 /** 凭据存储 → TradeContext 工厂。 */
 export function createLongbridgeTradeContext(options: {
   readonly credentials: ProviderCredentials;
-  readonly env?: Readonly<Record<string, string | undefined>>;
 }): (credentialRef: string) => Promise<TradeContext> {
-  const env = options.env ?? process.env;
-  const cache = new Map<string, TradeContext>();
   return async (credentialRef) => {
-    const cached = cache.get(credentialRef);
-    if (cached !== undefined) return cached;
     const testnet = credentialRef.startsWith('testnet:');
     const id = testnet ? credentialRef.slice('testnet:'.length) : credentialRef;
     const values = await options.credentials.read({ id, mode: testnet ? 'testnet' : 'live' });
-    const appKey = values?.['appKey'] ?? env['LONGBRIDGE_APP_KEY'];
-    const accessToken = values?.['accessToken'] ?? env['LONGBRIDGE_ACCESS_TOKEN'];
-    if (appKey === undefined || appKey === '' || accessToken === undefined || accessToken === '') {
-      throw Object.assign(new Error('longbridge: 交易凭据未配置'), { code: 'forbidden' });
+    const credentials = tradingCredentials(testnet ? 'testnet' : 'live', values);
+    if (credentials === undefined || credentials.appSecret === '') {
+      throw Object.assign(new Error('longbridge: 私有流需要对应环境的 API Key 凭据'), { code: 'forbidden' });
     }
-    const appSecret = values?.['appSecret'] ?? env['LONGBRIDGE_APP_SECRET'] ?? '';
+    const { appKey, appSecret, accessToken } = credentials;
     const { Config, TradeContext: Context } = await import('longbridge');
     const config = testnet
       ? Config.fromApikey(appKey, appSecret, accessToken, { enablePapertrading: true })
       : Config.fromApikey(appKey, appSecret, accessToken);
-    const context = Context.new(config);
-    cache.set(credentialRef, context);
-    return context;
+    return Context.new(config);
   };
 }
 
@@ -176,6 +169,9 @@ export function createLongbridgePrivateStream(options: LongbridgePrivateStreamOp
     async connect(init: ConnectionInit): Promise<ConnectionDriver> {
       const ref = init.specs[0]?.credentialRef?.trim() ?? '';
       if (ref === '') throw Object.assign(new Error('longbridge: 私有流缺少 credentialRef'), { code: 'bad-args' });
+      if (init.specs.some((spec) => spec.credentialRef?.trim() !== ref)) {
+        throw Object.assign(new Error('longbridge: 私有流连接不能混用账户'), { code: 'bad-args' });
+      }
       const context = await options.context(ref);
       const queue: StreamFrame[] = [];
       const executed = new Map<string, number>();

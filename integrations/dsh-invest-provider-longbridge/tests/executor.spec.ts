@@ -141,7 +141,7 @@ describe('订单 id 与状态映射', () => {
   it('长桥的 *Status 字面量折成核心的七档', () => {
     expect(orderStatusOf('FilledStatus')).toBe('filled');
     expect(orderStatusOf('PartialFilledStatus')).toBe('partial');
-    expect(orderStatusOf('PartialWithdrawal')).toBe('partial');
+    expect(orderStatusOf('PartialWithdrawal')).toBe('canceled');
     expect(orderStatusOf('NewStatus')).toBe('open');
     expect(orderStatusOf('WaitToNew')).toBe('open');
     expect(orderStatusOf('PendingCancelStatus')).toBe('open');
@@ -353,7 +353,7 @@ describe('账户快照', () => {
       { currency: 'USD', total_cash: '10', net_assets: '12' },
       { currency: 'HKD', total_cash: '500', net_assets: '600' },
     ])).toEqual({ cash: 500, equity: 600, currency: 'HKD' });
-    expect(primaryBalanceOf([])).toEqual({ cash: 0 });
+    expect(() => primaryBalanceOf([])).toThrow('longbridge-balance-incomplete');
   });
 
   it('可用资金 / 购买力 / 冻结资金取自主币种的账户行', async () => {
@@ -454,8 +454,9 @@ describe('挂单与撤单', () => {
     });
   });
 
-  it('撤单按 remark 找回 order_id,再 DELETE', async () => {
+  it('撤单按 remark 找回 order_id,再 DELETE 并确认撤销', async () => {
     const { executor, calls, account } = makeExecutor({
+      'GET /v1/trade/order': () => ({ status: 200, body: JSON.stringify({ code: 0, data: { order_id: '1', status: 'CanceledStatus' } }) }),
       'GET /v1/trade/order/today': () => ({
         status: 200,
         body: JSON.stringify({ code: 0, data: { orders: today } }),
@@ -464,6 +465,14 @@ describe('挂单与撤单', () => {
     expect(await executor.cancel!(account, 'co-1')).toBe(true);
     const remove = calls.find((call) => call.method === 'DELETE')!;
     expect(new URL(remove.url).searchParams.get('order_id')).toBe('1');
+  });
+
+  it('撤单已受理但未终结时不报告成功', async () => {
+    const { executor, account } = makeExecutor({
+      'GET /v1/trade/order/today': () => ({ status: 200, body: JSON.stringify({ code: 0, data: { orders: today } }) }),
+      'GET /v1/trade/order': () => ({ status: 200, body: JSON.stringify({ code: 0, data: { order_id: '1', status: 'PendingCancelStatus' } }) }),
+    });
+    expect(await executor.cancel!(account, 'co-1')).toBe(false);
   });
 
   it('找不到本地 id 对应的单时返回 false,不盲删', async () => {
@@ -560,5 +569,58 @@ describe('预演与不支持语义', () => {
         .rejects.toMatchObject({ code: 'not-covered' });
     }
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('交易环境与异常对账', () => {
+  it('模拟盘拒绝 OAuth、美区与行情环境凭据', async () => {
+    for (const credentials of [
+      null,
+      { ...CREDENTIALS, accessToken: 'Bearer synthetic' },
+      { ...CREDENTIALS, accessToken: 'us_synthetic' },
+    ]) {
+      const { executor, calls } = makeExecutor({}, {
+        credentials, env: { LONGBRIDGE_APP_KEY: 'a', LONGBRIDGE_APP_SECRET: 'b', LONGBRIDGE_ACCESS_TOKEN: 'c' },
+      });
+      await expect(executor.place(limitIntent({ accountId: PAPER.id }), PAPER)).rejects.toMatchObject({ code: 'unauthorized' });
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it('不借用其他币种的可用或冻结现金', () => {
+    expect(primaryBalanceOf([{ currency: 'HKD', total_cash: '1',
+      cash_infos: [{ currency: 'USD', available_cash: '500', frozen_cash: '2' }] }]))
+      .toEqual({ currency: 'HKD', cash: 1 });
+  });
+
+  it.each(['/v1/asset/account', '/v1/asset/stock'])('缺少 %s 明细时快照失败', async (path) => {
+    const { executor } = makeExecutor({ [`GET ${path}`]: () => ({ status: 200, body: '{"code":0,"data":{}}' }) });
+    await expect(executor.snapshot!(ACCOUNT)).rejects.toMatchObject({ code: 'venue-error' });
+  });
+
+  it('提交断线后只读回查，完整保留交易所 int64 订单号', async () => {
+    const id = '683615454870679601';
+    const { executor, calls } = makeExecutor({
+      'POST /v1/trade/order': () => { throw new Error('private transport detail'); },
+      'GET /v1/trade/order/today': () => ({
+        status: 200, body: `{"code":0,"data":{"orders":[{"order_id":${id},"symbol":"700.HK","side":"Buy","quantity":"100","price":"300","order_type":"LO","remark":"dsh-invest:co-1"}]}}`,
+      }),
+      'GET /v1/trade/order': () => ({ status: 200, body: JSON.stringify({ code: 0, data: {
+        order_id: id, status: 'FilledStatus', executed_quantity: '100', executed_price: '299',
+      } }) }),
+    });
+    await expect(executor.place(limitIntent(), ACCOUNT)).resolves.toMatchObject({ venueOrderId: id, notional: 29900 });
+    expect(calls.map((call) => call.method)).toEqual(['POST', 'GET', 'GET']);
+    expect(new URL(calls[2]!.url).searchParams.get('order_id')).toBe(id);
+  });
+
+  it.each([500, 200])('HTTP %d 且无法确定订单号时保留未知结果，不重发也不回显响应', async (status) => {
+    const { executor, calls } = makeExecutor({
+      'POST /v1/trade/order': () => ({ status, body: 'private transport detail' }),
+    });
+    await expect(executor.place(limitIntent(), ACCOUNT)).rejects.toMatchObject({
+      code: 'unknown', message: 'longbridge-order-unknown: network response unconfirmed',
+    });
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
   });
 });

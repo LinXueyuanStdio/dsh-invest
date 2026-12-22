@@ -7,7 +7,7 @@
  * 凭据的两种来源刻意分开:
  *
  *  · 行情 venue 没有账户上下文(核心的 `Venue` 契约不传凭据),只读环境变量;
- *  · 账户/交易由 core 的 secret store 按账户注入(`supplied`),环境变量只作兜底。
+ *  · 交易只用对应环境的连接凭据。
  *
  * @module dsh-invest-provider-longbridge/host/rest
  */
@@ -349,9 +349,7 @@ export function unwrapEnvelope(value: unknown): unknown {
 /**
  * 从原文读信封(交易路径)。
  *
- * 刻意先 `JSON.parse` 再走 {@link unwrapEnvelope};调用方若需要无损 int64
- * (下单返回的 `order_id`)应另外从原文正则提取 —— 见 `host/executor.ts` 的
- * `orderIdOf`。
+ * Node 22+ 的 reviver 可读取原始数字文本，避免订单列表里的 int64 被舍入。
  * @param text - 响应原文。
  * @returns `data`。
  */
@@ -359,9 +357,10 @@ export function parseEnvelopeText(text: string): unknown {
   if (text.trim() === '') return undefined;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(text, (key: string, value: unknown, context?: { source?: string }) =>
+      key === 'order_id' && typeof value === 'number' ? context?.source : value);
   } catch {
-    throw new Error(`长桥响应不是 JSON:${text.slice(0, 200)}`);
+    throw new Error('长桥响应不是 JSON');
   }
   return unwrapEnvelope(parsed);
 }
