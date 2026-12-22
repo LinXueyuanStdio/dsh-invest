@@ -471,25 +471,11 @@
       "count": 1
     },
     {
-      "file": "packages/client/dsh-invest-executor-ticket/src/Ticket.tsx",
-      "rule": "eslint(no-unused-vars)",
-      "hash": "aba8133c9dc68219",
-      "line": "import { createTicketDraft, ticketActionCall, type TicketDraft } from './call.ts';",
-      "count": 1
-    },
-    {
       "file": "packages/client/dsh-invest-executor-ui/src/registry.ts",
       "rule": "eslint(no-unused-vars)",
       "hash": "65335bc8c92f5cdf",
       "line": "import type { ComponentType } from 'react';",
       "count": 1
-    },
-    {
-      "file": "packages/client/dsh-invest-executor-ui/src/types.ts",
-      "rule": "eslint(no-unused-vars)",
-      "hash": "e2ba7dd99034f293",
-      "line": "import type { TicketDraft, TicketModel, Translate } from 'dsh-invest-executor-ticket';",
-      "count": 2
     },
     {
       "file": "packages/client/dsh-invest-ui-primitives/src/order-book.tsx",
