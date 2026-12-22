@@ -25,6 +25,7 @@ import type {
   CredentialTarget,
   HoldingView,
   OrderIntent,
+  OrderModification,
   OrderStatusView,
   ProviderCredentials,
   RestingOrder,
@@ -123,6 +124,42 @@ export interface BinanceCoinmExecutorOptions {
  * @param options - 注入点;生产环境用默认值。
  * @returns 执行器。
  */
+/** 挂单行 → 核心可读的规整形状（保留原始字段）；见现货同名函数的说明。 */
+export function normalizeCoinmOpenOrder(row: Record<string, unknown>): Record<string, unknown> {
+  const symbol = typeof row['symbol'] === 'string' ? row['symbol'] : undefined;
+  const ticker = symbol === undefined ? undefined : binanceCoinmInstrument(symbol);
+  const side = row['side'] === 'BUY' ? 'buy' : row['side'] === 'SELL' ? 'sell' : undefined;
+  const type = typeof row['type'] === 'string' ? row['type'].toLowerCase() : undefined;
+  const orderId = typeof row['orderId'] === 'number' || typeof row['orderId'] === 'string'
+    ? String(row['orderId']) : undefined;
+  const number = (key: string): number | undefined => {
+    const value = row[key];
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : undefined;
+    }
+    return undefined;
+  };
+  const qty = number('origQty');
+  const price = number('price');
+  const filledQty = number('executedQty');
+  const cumBase = number('cumBase');
+  const average = number('avgPrice');
+  const filledNotional = cumBase !== undefined && average !== undefined ? cumBase * average : undefined;
+  return {
+    ...row,
+    ...(ticker === undefined ? {} : { instrument: { venue: 'binance', ticker, market: INVERSE_MARKET } }),
+    ...(side === undefined ? {} : { side }),
+    ...(qty === undefined ? {} : { qty }),
+    ...(price === undefined ? {} : { price }),
+    ...(filledQty === undefined ? {} : { filledQty }),
+    ...(filledNotional === undefined ? {} : { filledNotional }),
+    ...(type === 'limit' || type === 'market' ? { type } : {}),
+    ...(orderId === undefined ? {} : { venueOrderId: orderId }),
+  };
+}
+
 export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions = {}): TradingExecutor {
   const now = options.now ?? (() => Date.now());
   const liveBase = options.liveBaseUrl ?? LIVE_BASE;
@@ -507,7 +544,8 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
       // COIN-M 的 openOrders 也是裸数组;条件单不在这个账上(本执行器不支持)。
-      return rest.arrayOf(await rest.request(account, 'GET', '/dapi/v1/openOrders', {}, credentials));
+      return rest.arrayOf(await rest.request(account, 'GET', '/dapi/v1/openOrders', {}, credentials))
+        .map(normalizeCoinmOpenOrder);
     },
 
     async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
@@ -521,6 +559,53 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         origClientOrderId: clientOrderId,
       }, credentials);
       return true;
+    },
+
+    /**
+     * 原生改单：`PUT /dapi/v1/order`。CM 迁移后价格与数量必须一起给；只支持 LIMIT。
+     */
+    async modify(
+      account: TradingAccount,
+      order: RestingOrder,
+      change: OrderModification,
+    ): Promise<OrderStatusView> {
+      if (change.postOnly === true) throw executionError('not-covered', 'binance-coinm-modify-post-only-unsupported');
+      if (change.timeInForce !== undefined) throw executionError('not-covered', 'binance-coinm-modify-tif-unsupported');
+      if (change.triggerPrice !== undefined) throw executionError('not-covered', 'binance-coinm-modify-trigger-unsupported');
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
+      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+      if (order.type === 'market') throw executionError('not-covered', 'binance-coinm-modify-market-unsupported');
+      if (change.qty !== undefined && change.qty < (order.filledQty ?? 0)) {
+        throw executionError('rejected', 'binance-coinm-modify-qty-below-filled');
+      }
+      const symbol = binanceCoinmSymbol(order.instrument.ticker);
+      const filters = await rest.filtersFor(account, symbol, '/dapi/v1/exchangeInfo');
+      const quantity = formatStep(change.qty ?? order.qty, filters.stepSize);
+      const price = formatStep(change.price ?? order.price, filters.tickSize);
+      if (!(Number(quantity) > 0)) throw executionError('rejected', 'binance-coinm-modify-qty-invalid');
+      if (!(Number(price) > 0)) throw executionError('rejected', 'binance-coinm-modify-price-invalid');
+      const body = await rest.request(account, 'PUT', '/dapi/v1/order', {
+        symbol,
+        side: order.side === 'sell' ? 'SELL' : 'BUY',
+        quantity,
+        price,
+        origClientOrderId: order.clientOrderId,
+      }, credentials);
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const executed = rest.numberField(record, 'executedQty') ?? (order.filledQty ?? 0);
+      const average = rest.numberField(record, 'avgPrice');
+      const cumBase = rest.numberField(record, 'cumBase');
+      const filledNotional = cumBase !== undefined && average !== undefined
+        ? cumBase * average
+        : (average === undefined ? executed * Number(price) : average * executed);
+      const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
+      return {
+        status: orderStatusOf(record['status']),
+        filledQty: executed,
+        filledNotional,
+        ...(venueOrderId === undefined ? {} : { venueOrderId }),
+      };
     },
 
     /**

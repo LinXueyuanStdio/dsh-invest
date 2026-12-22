@@ -18,6 +18,7 @@ import type {
   CredentialTarget,
   HoldingView,
   OrderIntent,
+  OrderModification,
   OrderStatusView,
   ProviderCredentials,
   RestingOrder,
@@ -25,7 +26,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { intentTickerOf } from './intent-instrument.ts';
-import { baseQuoteOf, SPOT_MARKET, upstreamTickerOf } from '../shared/market.ts';
+import { baseQuoteOf, canonicalSymbolOf, SPOT_MARKET, upstreamTickerOf } from '../shared/market.ts';
 import {
   createBinanceRest,
   credentialPrefixOf,
@@ -86,6 +87,45 @@ const LIVE_BASE = 'https://api.binance.com';
 const TESTNET_BASE = 'https://testnet.binance.vision';
 
 /** 现货用户数据流的一帧 → 需要去拉一次状态的粗粒度事件。 */
+/**
+ * 挂单行 → 核心可读的规整形状（保留原始字段）。
+ *
+ * 适配层的 `syncRows` / 改单按 `instrument`、`qty`、`filledQty` 这类字段读；
+ * 币安原始行只有 `symbol` / `origQty` / `executedQty`，缺了它同步会静默跳过。
+ */
+export function normalizeSpotOpenOrder(row: Record<string, unknown>): Record<string, unknown> {
+  const symbol = typeof row['symbol'] === 'string' ? row['symbol'] : undefined;
+  const ticker = symbol === undefined ? undefined : canonicalSymbolOf(SPOT_MARKET, symbol);
+  const side = row['side'] === 'BUY' ? 'buy' : row['side'] === 'SELL' ? 'sell' : undefined;
+  const type = typeof row['type'] === 'string' ? row['type'].toLowerCase() : undefined;
+  const orderId = typeof row['orderId'] === 'number' || typeof row['orderId'] === 'string'
+    ? String(row['orderId']) : undefined;
+  const number = (key: string): number | undefined => {
+    const value = row[key];
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : undefined;
+    }
+    return undefined;
+  };
+  const qty = number('origQty');
+  const price = number('price');
+  const filledQty = number('executedQty');
+  const filledNotional = number('cummulativeQuoteQty');
+  return {
+    ...row,
+    ...(ticker === undefined ? {} : { instrument: { venue: 'binance', ticker, market: SPOT_MARKET } }),
+    ...(side === undefined ? {} : { side }),
+    ...(qty === undefined ? {} : { qty }),
+    ...(price === undefined ? {} : { price }),
+    ...(filledQty === undefined ? {} : { filledQty }),
+    ...(filledNotional === undefined ? {} : { filledNotional }),
+    ...(type === 'limit' || type === 'market' ? { type } : {}),
+    ...(orderId === undefined ? {} : { venueOrderId: orderId }),
+  };
+}
+
 export function parseSpotUserFrame(
   frame: Record<string, unknown>,
   now: () => number,
@@ -350,7 +390,8 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));
       if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
-      return rest.rowsOf(await rest.request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders');
+      return rest.rowsOf(await rest.request(account, 'GET', '/api/v3/openOrders', {}, credentials), 'openOrders')
+        .map(normalizeSpotOpenOrder);
     },
 
     async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
@@ -364,6 +405,51 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         origClientOrderId: clientOrderId,
       }, credentials);
       return true;
+    },
+
+    /**
+     * 现货改单：`PUT /api/v3/order/amend/keepPriority` 只能**减少**挂单数量并保留
+     * 撮合优先级。改价需要 cancel-replace（撤旧单、新单号），不属于原子改单，明确拒绝。
+     */
+    async modify(
+      account: TradingAccount,
+      order: RestingOrder,
+      change: OrderModification,
+    ): Promise<OrderStatusView> {
+      if (change.postOnly === true) throw executionError('not-covered', 'binance-spot-modify-post-only-unsupported');
+      if (change.timeInForce !== undefined) throw executionError('not-covered', 'binance-spot-modify-tif-unsupported');
+      if (change.triggerPrice !== undefined) throw executionError('not-covered', 'binance-spot-modify-trigger-unsupported');
+      if (change.price !== undefined && Math.abs(change.price - order.price) > 1e-9) {
+        throw executionError('not-covered', 'binance-spot-modify-price-unsupported');
+      }
+      if (change.qty === undefined || change.qty >= order.qty) {
+        throw executionError('not-covered', 'binance-spot-modify-increase-unsupported');
+      }
+      if (change.qty <= (order.filledQty ?? 0)) {
+        throw executionError('rejected', 'binance-spot-modify-qty-below-filled');
+      }
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
+      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+      const symbol = upstreamTickerOf(order.instrument);
+      const filters = await rest.filtersFor(account, symbol, '/api/v3/exchangeInfo');
+      const newQty = formatStep(change.qty, filters.stepSize);
+      if (!(Number(newQty) > 0)) throw executionError('rejected', 'binance-spot-modify-qty-invalid');
+      const body = await rest.request(account, 'PUT', '/api/v3/order/amend/keepPriority', {
+        symbol,
+        origClientOrderId: order.clientOrderId,
+        newQty,
+      }, credentials);
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const executed = rest.numberField(record, 'executedQty') ?? (order.filledQty ?? 0);
+      const filledNotional = rest.numberField(record, 'cummulativeQuoteQty') ?? executed * (order.price ?? 0);
+      const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
+      return {
+        status: orderStatusOf(record['status']),
+        filledQty: executed,
+        filledNotional,
+        ...(venueOrderId === undefined ? {} : { venueOrderId }),
+      };
     },
 
     /**

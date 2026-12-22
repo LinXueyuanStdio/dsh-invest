@@ -24,6 +24,7 @@ import type {
   CredentialTarget,
   HoldingView,
   OrderIntent,
+  OrderModification,
   OrderStatusView,
   ProviderCredentials,
   RestingOrder,
@@ -116,6 +117,40 @@ export function binanceFuturesInstrument(symbol: string): string {
     }
   }
   return symbol;
+}
+
+/** 挂单行 → 核心可读的规整形状（保留原始字段）；见现货同名函数的说明。 */
+export function normalizeFuturesOpenOrder(row: Record<string, unknown>): Record<string, unknown> {
+  const symbol = typeof row['symbol'] === 'string' ? row['symbol'] : undefined;
+  const ticker = symbol === undefined ? undefined : binanceFuturesInstrument(symbol);
+  const side = row['side'] === 'BUY' ? 'buy' : row['side'] === 'SELL' ? 'sell' : undefined;
+  const type = typeof row['type'] === 'string' ? row['type'].toLowerCase() : undefined;
+  const orderId = typeof row['orderId'] === 'number' || typeof row['orderId'] === 'string'
+    ? String(row['orderId']) : undefined;
+  const number = (key: string): number | undefined => {
+    const value = row[key];
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : undefined;
+    }
+    return undefined;
+  };
+  const qty = number('origQty');
+  const price = number('price');
+  const filledQty = number('executedQty');
+  const filledNotional = number('cumQuote');
+  return {
+    ...row,
+    ...(ticker === undefined ? {} : { instrument: { venue: 'binance', ticker, market: LINEAR_MARKET } }),
+    ...(side === undefined ? {} : { side }),
+    ...(qty === undefined ? {} : { qty }),
+    ...(price === undefined ? {} : { price }),
+    ...(filledQty === undefined ? {} : { filledQty }),
+    ...(filledNotional === undefined ? {} : { filledNotional }),
+    ...(type === 'limit' || type === 'market' ? { type } : {}),
+    ...(orderId === undefined ? {} : { venueOrderId: orderId }),
+  };
 }
 
 /** USDⓈ-M 用户数据流的一帧 → 需要去拉一次状态的粗粒度事件。 */
@@ -692,7 +727,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         // 读不到条件单不该让普通挂单也一起消失。
         algo = [];
       }
-      return [...plain, ...algo.map(algoOrderRow)];
+      return [...plain.map(normalizeFuturesOpenOrder), ...algo.map(algoOrderRow).map(normalizeFuturesOpenOrder)];
     },
 
     async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
@@ -720,6 +755,52 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (!algo.some((row) => row['clientAlgoId'] === clientOrderId)) return false;
       await rest.request(account, 'DELETE', '/fapi/v1/algoOrder', { clientAlgoId: clientOrderId }, credentials);
       return true;
+    },
+
+    /**
+     * 原生改单：`PUT /fapi/v1/order`。只支持 LIMIT 挂单，价格与数量必须一起给
+     * （缺省的一项沿用原单，提交时两项都会带上）；改后会在撮合队列里重新排队。
+     */
+    async modify(
+      account: TradingAccount,
+      order: RestingOrder,
+      change: OrderModification,
+    ): Promise<OrderStatusView> {
+      if (change.postOnly === true) throw executionError('not-covered', 'binance-futures-modify-post-only-unsupported');
+      if (change.timeInForce !== undefined) throw executionError('not-covered', 'binance-futures-modify-tif-unsupported');
+      if (change.triggerPrice !== undefined) throw executionError('not-covered', 'binance-futures-modify-trigger-unsupported');
+      const credentials = rest.credentialsOf(account, await readCredentials(account));
+      if (credentials === undefined) throw executionError('unauthorized', 'binance-credentials-missing');
+      if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
+      if (order.type === 'market') throw executionError('not-covered', 'binance-futures-modify-market-unsupported');
+      if (change.qty !== undefined && change.qty < (order.filledQty ?? 0)) {
+        throw executionError('rejected', 'binance-futures-modify-qty-below-filled');
+      }
+      const symbol = upstreamTickerOf(order.instrument);
+      const filters = await rest.filtersFor(account, symbol, '/fapi/v1/exchangeInfo');
+      const quantity = formatStep(change.qty ?? order.qty, filters.stepSize);
+      const price = formatStep(change.price ?? order.price, filters.tickSize);
+      if (!(Number(quantity) > 0)) throw executionError('rejected', 'binance-futures-modify-qty-invalid');
+      if (!(Number(price) > 0)) throw executionError('rejected', 'binance-futures-modify-price-invalid');
+      const body = await rest.request(account, 'PUT', '/fapi/v1/order', {
+        symbol,
+        side: order.side === 'sell' ? 'SELL' : 'BUY',
+        quantity,
+        price,
+        origClientOrderId: order.clientOrderId,
+      }, credentials);
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
+      const executed = rest.numberField(record, 'executedQty') ?? (order.filledQty ?? 0);
+      const average = rest.numberField(record, 'avgPrice');
+      const filledNotional = rest.numberField(record, 'cumQuote')
+        ?? (average === undefined ? executed * Number(price) : average * executed);
+      const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
+      return {
+        status: orderStatusOf(record['status']),
+        filledQty: executed,
+        filledNotional,
+        ...(venueOrderId === undefined ? {} : { venueOrderId }),
+      };
     },
 
     async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {

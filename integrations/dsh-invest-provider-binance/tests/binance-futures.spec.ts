@@ -477,9 +477,9 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       '/fapi/v1/order': (_url, init) => init?.method === 'DELETE' ? reply({ status: 'CANCELED' }) : reply({}),
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
-    await expect(executor.openOrders?.(account('testnet'))).resolves.toEqual([
-      { clientOrderId: 'c1', symbol: 'BTCUSDT' },
-      { clientOrderId: 'c2', symbol: 'ETHUSDT' },
+    await expect(executor.openOrders?.(account('testnet'))).resolves.toMatchObject([
+      { clientOrderId: 'c1', symbol: 'BTCUSDT', instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' } },
+      { clientOrderId: 'c2', symbol: 'ETHUSDT', instrument: { venue: 'binance', ticker: 'ETH/USDT:USDT', market: 'linear-usdt' } },
     ]);
     await expect(executor.cancel?.(account('testnet'), 'c2')).resolves.toBe(true);
     const cancel = calls.find((call) => call.init?.method === 'DELETE')!;

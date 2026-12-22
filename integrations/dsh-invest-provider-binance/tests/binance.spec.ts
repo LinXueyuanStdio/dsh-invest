@@ -374,7 +374,10 @@ describe('Binance Spot executor', () => {
         return reply({ openOrders: [{ clientOrderId: 'c1', symbol: 'BTCUSDT' }] });
       },
     });
-    await expect(executor.openOrders?.(account('testnet'))).resolves.toEqual([{ clientOrderId: 'c1', symbol: 'BTCUSDT' }]);
+    await expect(executor.openOrders?.(account('testnet'))).resolves.toMatchObject([{
+      clientOrderId: 'c1', symbol: 'BTCUSDT',
+      instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' },
+    }]);
     await expect(executor.cancel?.(account('testnet'), 'c1')).resolves.toBe(true);
     expect(calls.some((call) => call.startsWith('DELETE '))).toBe(true);
     await expect(executor.cancel?.(account('testnet'), 'missing')).resolves.toBe(false);

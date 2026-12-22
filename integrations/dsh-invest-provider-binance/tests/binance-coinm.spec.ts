@@ -232,9 +232,9 @@ describe('Binance COIN-M 永续执行器', () => {
       '/dapi/v1/account': () => reply({ canTrade: true }),
     });
     const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch, now: () => 1 });
-    await expect(executor.openOrders?.(account('testnet'))).resolves.toEqual([
-      { clientOrderId: 'c1', symbol: 'BTCUSD_PERP' },
-      { clientOrderId: 'c2', symbol: 'ETHUSD_PERP' },
+    await expect(executor.openOrders?.(account('testnet'))).resolves.toMatchObject([
+      { clientOrderId: 'c1', symbol: 'BTCUSD_PERP', instrument: { venue: 'binance', ticker: 'BTC/USD:BTC', market: 'inverse-btc' } },
+      { clientOrderId: 'c2', symbol: 'ETHUSD_PERP', instrument: { venue: 'binance', ticker: 'ETH/USD:ETH', market: 'inverse-btc' } },
     ]);
     await expect(executor.cancel?.(account('testnet'), 'c2')).resolves.toBe(true);
     const cancel = calls.find((call) => call.init?.method === 'DELETE')!;
