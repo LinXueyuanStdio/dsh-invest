@@ -63,14 +63,14 @@ export interface TicketProps {
 }
 
 const UNIT_KEY: Readonly<Record<TicketModel['quantityUnit'], string>> = {
-  coin: 'executor.ticket.unit.coin', quote: 'executor.ticket.unit.coin',
+  base: 'executor.ticket.unit.base', coin: 'executor.ticket.unit.coin', quote: 'executor.ticket.unit.coin',
   share: 'executor.ticket.unit.share', lot: 'executor.ticket.unit.lot',
 };
 
 const KIND_KEY: Readonly<Record<TicketModel['kind'], string>> = {
   perp: 'executor.ticket.kind.perp', spot: 'executor.ticket.kind.spot',
   hk: 'executor.ticket.kind.hk', ashare: 'executor.ticket.kind.ashare',
-  stock: 'executor.ticket.kind.stock', etf: 'executor.ticket.kind.etf', prediction: 'executor.ticket.kind.prediction',
+  fx: 'executor.ticket.kind.fx', stock: 'executor.ticket.kind.stock', etf: 'executor.ticket.kind.etf', prediction: 'executor.ticket.kind.prediction',
 };
 
 function kindLabel(t: Translate, kind: TicketModel['kind']): string {
@@ -220,6 +220,11 @@ function positionWord(t: Translate, kind: TicketModel['kind'], qty: string): str
  * 目录 ticker 可能是 BTC/USDT、BTCUSDT 或带市场前缀，统一只认展示形态。
  */
 function unitOf(t: Translate, model: TicketModel, instrument: string): string {
+  if (model.kind === 'prediction') return t('executor.ticket.unit.contract');
+  if (model.kind === 'fx') {
+    const pair = instrument.split(':').at(-1)?.replace(/[/_-]/g, '').toUpperCase() ?? '';
+    return /^[A-Z]{6}$/.test(pair) ? pair.slice(0, 3) : t('executor.ticket.unit.base');
+  }
   if (model.quantityUnit === 'share') return t('executor.ticket.unit.share');
   if (model.quantityUnit === 'lot') return t('executor.ticket.unit.lot');
   if (model.quantityUnit === 'quote') return model.priceUnit;

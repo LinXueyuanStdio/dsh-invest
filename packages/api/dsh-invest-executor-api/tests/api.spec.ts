@@ -532,3 +532,45 @@ it('没有新事件也会在动作目录变化时补一帧（会话接入后才�
   expect(frame.patch?.actions).toHaveLength(1);
   await iterator.return?.();
 });
+
+it('多账户只认自己的快照，未读到的实盘仓位和权益不能按零汇总', () => {
+  const base = liveHeader();
+  const other = { ...base.accounts[0]!, executorId: 'live:other:stock', accountId: 'other' };
+  const events = [event(1, 'book/snapshot', {
+    executorId: other.executorId, accountId: other.accountId, source: 'venue', positions: [],
+    balances: { currency: 'USD', cash: 23, equity: 23 },
+  })];
+  const view = createExecutorSessionView({
+    executorSessionId: base.sessionId, header: { ...base, accounts: [...base.accounts, other] },
+    snapshot: projectExecutorSession(events, { agents: [] }), events, actions: [], now: 2000,
+    executorSettleCurrencyOf: () => 'USD',
+  });
+  expect(view.portfolio.byAccount[0]).toMatchObject({ equity: null, unrealizedPnl: '', exposure: '' });
+  expect(view.portfolio.byAccount[1]).toMatchObject({ equity: '23', unrealizedPnl: '0.00', exposure: '0.00' });
+  expect(view.portfolio).toMatchObject({ equity: '', unrealizedPnl: '', exposure: '' });
+});
+
+it('多币种账户保留各自金额，没有汇率不能直接加总', () => {
+  const base = header();
+  const accounts = [base.accounts[0]!, { ...base.accounts[0]!, accountId: 'other', executorId: 'paper:other:stock' }];
+  const view = createExecutorSessionView({
+    executorSessionId: base.sessionId, header: { ...base, accounts },
+    snapshot: projectExecutorSession([], { agents: [] }), events: [], actions: [], now: 2000,
+    executorSettleCurrencyOf: (id) => id === PERP ? 'USDT' : 'CNY',
+  });
+  expect(view.portfolio).toMatchObject({ currency: 'mixed', equity: '', unrealizedPnl: '', exposure: '' });
+  expect(view.portfolio.byAccount.map((a) => a.equity)).toEqual(['10000', '10000']);
+});
+
+it.each([1, -1])('反向仓位按面值计算结算币浮盈和敞口，方向 %s', (direction) => {
+  const view = viewOf([event(1, 'book/snapshot', {
+    executorId: PERP, accountId: 'a-perp', source: 'venue',
+    positions: [{ instrument: { venue: 'binance', ticker: 'BTCUSD', market: 'inverse-btc' }, qty: 2 * direction,
+      avg: 50000, mark: 62500, notional: 200 }],
+    balances: { currency: 'BTC', equity: 1 },
+  })]);
+  expect(Number(view.positions[0]!.unrealizedPnl)).toBeCloseTo(direction * 0.0008, 10);
+  expect(Number(view.portfolio.unrealizedPnl)).toBeCloseTo(direction * 0.0008, 10);
+  expect(Number(view.portfolio.exposure)).toBeCloseTo(0.0032, 10);
+  expect(view.positions[0]!.notional).toBe('200');
+});

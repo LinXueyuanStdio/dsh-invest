@@ -1,8 +1,8 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionView, FillView, InstrumentRef, OrderView } from 'dsh-invest-executor-api';
-import { FillCardFrame, formatDateText, formatNumberText, instrumentTickerOf } from 'dsh-invest-executor-ui';
+import { FillCardFrame, formatDateText, formatNumberText, instrumentTickerOf, tradeAmountText } from 'dsh-invest-executor-ui';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type UIEvent } from 'react';
-import { dateLocale, LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
+import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { executorLabel, executorName, fillSourceLabel, modeLabel, orderStatusLabel } from './labels.ts';
 import { executorOrderCard } from './executor-order-card.tsx';
 import { venueColor, venueGlyph } from './venue.ts';
@@ -275,22 +275,14 @@ interface RecordDetailEntry {
   readonly value: string;
 }
 
-function notionalOf(t: Translate, view: ExecutorSessionView, row: OrderView | FillView): string | undefined {
-  const qty = Number(row.qty);
-  const price = Number(row.price);
-  if (!Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0 || price <= 0) return undefined;
-  const account = view.accounts.find((entry) => entry.accountId === row.accountId);
-  const currency = account?.currency === null || account?.currency === undefined ? '' : ` ${account.currency}`;
-  return `${money(t, qty * price)}${currency}`;
-}
-
 function detailEntriesOf(t: Translate, view: ExecutorSessionView, row: OrderView | FillView): readonly RecordDetailEntry[] {
   const account = view.accounts.find((entry) => entry.accountId === row.accountId);
   const accountValue = account === undefined
     ? row.accountId
     : [account.label === '' ? account.accountId : account.label, account.currency ?? ''].filter((part) => part !== '').join(' · ');
-  const executor = view.executors.find((entry) => entry.executorId === row.executorId);
+  const executor = view.executors.find((entry) => entry.executorId === row.executorId && entry.accountId === row.accountId);
   const side = sideLabel(t, row.side);
+  const notional = tradeAmountText(row, executor?.marketType, account?.currency, dateLocale(t));
   const entries: RecordDetailEntry[] = [
     { key: 'symbol', label: t('executor.records.detail.symbol'), value: instrumentTickerOf(row.instrument) || t('executor.dash') },
     { key: 'side', label: t('executor.records.detail.side'), value: side === '' ? t('executor.dash') : side },
@@ -314,7 +306,6 @@ function detailEntriesOf(t: Translate, view: ExecutorSessionView, row: OrderView
     if (row.leverage !== undefined) {
       entries.push({ key: 'leverage', label: t('executor.records.detail.leverage'), value: `${row.leverage}×` });
     }
-    const notional = notionalOf(t, view, row);
     if (notional !== undefined) {
       entries.push({ key: 'notional', label: t('executor.records.detail.notional'), value: notional });
     }
@@ -323,7 +314,6 @@ function detailEntriesOf(t: Translate, view: ExecutorSessionView, row: OrderView
       entries.push({ key: 'venueOrderId', label: t('executor.records.detail.venueOrderId'), value: row.venueOrderId });
     }
   } else {
-    const notional = notionalOf(t, view, row);
     entries.push(
       { key: 'source', label: t('executor.records.detail.source'), value: fillSourceLabel(t, row.source) },
       { key: 'qty', label: t('executor.records.detail.qty'), value: numberText(t, row.qty) },
@@ -411,7 +401,7 @@ const RecordRow = memo(function RecordRow({ t, view, kind, row, expanded, copied
 }): ReactElement {
   const id = 'clientOrderId' in row ? row.clientOrderId : row.fillId;
   const detailId = recordDomId(kind, id);
-  const executor = view.executors.find((entry) => entry.executorId === row.executorId);
+  const executor = view.executors.find((entry) => entry.executorId === row.executorId && entry.accountId === row.accountId);
   const account = view.accounts.find((entry) => entry.accountId === row.accountId);
   const orderCard = 'clientOrderId' in row ? executorOrderCard({ t, view, order: row, variant: 'history' }) : undefined;
   /*
@@ -425,6 +415,7 @@ const RecordRow = memo(function RecordRow({ t, view, kind, row, expanded, copied
         t={t}
         account={account}
         fill={row}
+        marketType={executor.marketType}
         provider={executor.pluginId}
         venue={{ mark: venueGlyph(executor.pluginId), accent: venueColor(executor.pluginId), name: executorName(executor.pluginId) }}
       />

@@ -332,3 +332,22 @@ it('菜单开合不重渲染未变化的行，展开只重渲染那一行', asyn
     dispose();
   }
 });
+
+it.each(['orders', 'fills'] as const)('反向合约 %s 缺少面值时不以张数乘价格展示金额', async (kind) => {
+  const base = sessionView();
+  const view = {
+    ...base,
+    executors: base.executors.map((entry) => ({ ...entry, marketType: 'inverse-btc' })),
+    accounts: base.accounts.map((entry) => ({ ...entry, currency: 'BTC' })),
+    orders: [{ ...base.orders[0]!, qty: '2', price: '62500', instrument: { venue: 'binance', ticker: 'BTCUSD' } }],
+    fills: [{ ...base.fills[0]!, qty: '2', price: '62500', instrument: { venue: 'binance', ticker: 'BTCUSD' } }],
+  };
+  const shell = mount(<Records view={view} kind={kind} />);
+  try {
+    await flush(() => { (shell.query('[data-record-toggle]') as HTMLElement).click(); });
+    expect(shell.query('[data-record-detail]')?.textContent).toContain('BTCUSD');
+    expect(shell.query('[data-record-row]')?.textContent).not.toContain('125,000');
+  } finally {
+    shell.unmount();
+  }
+});

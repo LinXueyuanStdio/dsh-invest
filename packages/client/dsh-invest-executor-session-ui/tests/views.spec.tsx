@@ -161,3 +161,17 @@ it('停止的会话没有挂单时说清楚是收口后的空', () => {
   expect(html).toContain('data-orders-empty');
   expect(html).toContain('会话已停止，停止前的委托不会再成交');
 });
+
+it('requires an unambiguous account when two order actions share an executor', () => {
+  const base = sessionView();
+  const view = {
+    ...base,
+    executors: [...base.executors, { ...base.executors[0]!, accountId: 'other' }],
+    accounts: [...base.accounts, { ...base.accounts[0]!, accountId: 'other' }],
+    actions: [...base.actions, { ...base.actions[0]!, accountId: 'other', target: { kind: 'executor' as const, executorId: HM, accountId: 'other' } }],
+  };
+  const ui = { ...createSessionUiState({ executorIds: [HM], accountIds: ['a1', 'other'] }), collapsed: false };
+  expect(buildDockViews({ view, ui, onSubmitTicket() {} }).orderPrompt).toBe('select-account');
+  const dock = buildDockViews({ view, ui: { ...ui, selectedAccountIds: ['other'] }, onSubmitTicket() {} });
+  expect(dock.orderSubject?.accountId).toBe('other');
+});

@@ -12,6 +12,8 @@
  * @module dsh-invest-executor-ui/number-format
  */
 
+import type { FillView, OrderView } from 'dsh-invest-executor-api';
+
 const FORMATS = new Map<string, Intl.NumberFormat>();
 
 function formatterOf(locale: string, maximumFractionDigits: number, minimumFractionDigits: number): Intl.NumberFormat {
@@ -41,4 +43,21 @@ export function formatNumberText(
   const parsed = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(parsed)) return String(value);
   return formatterOf(locale, maximumFractionDigits, minimumFractionDigits).format(parsed);
+}
+
+/** 反向合约的订单和成交缺少每张面值，不能把张数乘以价格作为结算币金额。 */
+export function tradeAmountText(
+  row: OrderView | FillView,
+  marketType: string | undefined,
+  currency: string | null | undefined,
+  locale: string,
+  minimumFractionDigits = 2,
+): string | undefined {
+  if ((row.instrument?.market ?? marketType)?.startsWith('inverse-')) return undefined;
+  const qty = Number(row.qty);
+  const price = Number(row.price);
+  const amount = qty * price;
+  if (!Number.isFinite(amount) || qty <= 0 || price <= 0) return undefined;
+  const value = formatNumberText(amount, locale, amount < 0.01 ? 8 : 2, minimumFractionDigits);
+  return currency ? `${value} ${currency}` : value;
 }

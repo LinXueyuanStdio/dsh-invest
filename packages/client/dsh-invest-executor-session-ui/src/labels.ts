@@ -2,11 +2,15 @@ import type { ExecutorView } from 'dsh-invest-executor-api';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 
 /** 品种词的字典 key；未知品种原样显示。 */
-const KIND_KEY: Readonly<Record<string, string>> = {
+export const KIND_KEY: Readonly<Record<string, string>> = {
   perp: 'executor.kind.perp',
   spot: 'executor.kind.spot',
   hk: 'executor.kind.hk',
   ashare: 'executor.kind.ashare',
+  stock: 'executor.kind.stock',
+  etf: 'executor.kind.etf',
+  fx: 'executor.kind.fx',
+  prediction: 'executor.kind.prediction',
 };
 
 export function kindLabel(t: Translate, kind: string): string {

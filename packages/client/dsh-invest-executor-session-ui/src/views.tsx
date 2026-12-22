@@ -3,12 +3,15 @@ import { PositionCardFrame, resolveExecutorUi, type TicketIntent, type TicketTic
 import { createTicketDraft, createTicketModel, resolveTicketVariant, Ticket, type OrderBookLevel, type TicketModel } from 'dsh-invest-executor-ticket';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
+import { executorOrderCard, isShareMarket } from './executor-order-card.tsx';
 import { executorLabel, executorName, kindLabel, modeLabel, orderStatusLabel } from './labels.ts';
+import { venueColor, venueGlyph } from './venue.ts';
 import type { SessionUiState } from './state.ts';
 
 export type DockOrderKind = 'ticket' | 'prompt' | 'hidden';
 export type DockPromptReason =
   | 'multi-executor'
+  | 'select-account'
   | 'no-executor'
   /** 会话已停止/失败：执行器不再接入，没有可提交的动作。 */
   | 'stopped'
@@ -103,21 +106,6 @@ function nextActionId(): string {
   return uuid ?? `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function venueGlyph(pluginId: string): string {
-  return executorName(pluginId).slice(0, 1).toUpperCase();
-}
-
-const VENUE_TONE: Readonly<Record<string, string>> = {
-  binance: '#f0b90b',
-  longbridge: '#e08a3c',
-  eastmoney: '#d95c5c',
-  ccxt: '#5b9dff',
-};
-
-function venueColor(pluginId: string): string {
-  return VENUE_TONE[pluginId] ?? '#5b9dff';
-}
-
 /** 账户条的名字：合约/现货带品种后缀（Binance Perp），股票类只用 venue 名。 */
 function accountNameOf(t: Translate, executor: { readonly pluginId: string; readonly kind: string } | undefined, fallback: string): string {
   if (executor === undefined) return fallback;
@@ -169,7 +157,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
       {view.executors.filter((entry) => visibleAccounts.includes(entry.accountId)).map((executor) => {
         const executorId = executor.executorId;
         const account = view.accounts.find((entry) => entry.accountId === executor?.accountId);
-        const rows = view.positions.filter((position) => position.executorId === executorId);
+        const rows = view.positions.filter((position) => position.executorId === executorId && position.accountId === executor.accountId);
         const notionals = rows.map((row) => numberOrUndefined(row.notional));
         const notional = notionals.some((value) => value !== undefined)
           ? notionals.reduce<number>((sum, value) => sum + (value ?? 0), 0)
@@ -181,13 +169,13 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
         const equity = numberOrUndefined(account?.equity);
         /* 反向合约：名义是 USD、权益是结算币，两个量纲不能直接相除。 */
         const inverse = executor?.marketType?.startsWith('inverse-') === true;
-        const ratio = inverse
-          ? undefined
-          : notional !== undefined && equity !== undefined && equity > 0
-            ? Math.min(100, (notional / equity) * 100)
-            : undefined;
+        const slice = view.portfolio.byAccount.find((row) => row.accountId === executor.accountId);
+        const exposure = inverse ? numberOrUndefined(slice?.exposure) : notional;
+        const ratio = exposure !== undefined && equity !== undefined && equity > 0
+          ? Math.min(100, (exposure / equity) * 100)
+          : undefined;
         return (
-          <section key={executorId} className="dsh-invest-executor-session-pos-group" data-pos-group data-executor={executorId}>
+          <section key={executor.accountId} className="dsh-invest-executor-session-pos-group" data-pos-group data-executor={executorId}>
             <header className="dsh-invest-executor-session-pos-account">
               <span className="dsh-invest-executor-session-venue" style={{ color: venueColor(executor?.pluginId ?? '') }} aria-hidden="true">{venueGlyph(executor?.pluginId ?? executorId)}</span>
               <span className="dsh-invest-executor-session-pos-account-main">
@@ -207,7 +195,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
             <div className="dsh-invest-executor-session-pos-ribbon">
               <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.totalNotional')}</span><b>{money(t, notional)}</b></div>
               <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.unrealizedPnl')}</span><b className={pnl === undefined || pnl === 0 ? '' : pnl < 0 ? 'dsh-invest-executor-session-pos-down' : 'dsh-invest-executor-session-pos-up'}>{pnl === undefined ? t('executor.dash') : `${pnl > 0 ? '+' : ''}${money(t, pnl)}`}</b></div>
-              <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.exposure')}</span><b>{money(t, notional)}</b></div>
+              <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.exposure')}</span><b>{money(t, exposure)}</b></div>
               <div className="dsh-invest-executor-session-pos-metric">
                 <span>{t('executor.positions.share')}</span>
                 <b>{ratio === undefined ? t('executor.dash') : `${ratio.toFixed(1)}%`}</b>
@@ -224,7 +212,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
               const orderAction = view.actions.find((action) => action.name === 'order.place'
                 && action.available
                 && action.target.kind === 'executor'
-                && action.target.executorId === position.executorId);
+                && action.target.executorId === position.executorId && action.target.accountId === position.accountId);
               const plugin = executor === undefined ? undefined : resolveExecutorUi(executor.pluginId, executor.kind).PositionCard;
               if (plugin !== undefined && executor !== undefined && account !== undefined) {
                 const PositionCard = plugin;
@@ -241,12 +229,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
                   />
                 );
               }
-              /*
-               * A 股/场内基金是现金账户：数量以「股」计、没有保护单。
-               * 这里按 capabilities 识别，tencent/sse/szse 没有自己的 client 半时也能对齐。
-               */
-              const cashEquity = orderAction?.capabilities?.quantityUnit === 'lot'
-                && orderAction?.capabilities?.priceUnit === 'CNY';
+              const cashEquity = isShareMarket(executor.kind);
               return (
                 <PositionCardFrame
                   key={`${position.executorId}-${position.instrument.venue}-${position.instrument.market ?? ''}-${position.instrument.ticker}`}
@@ -264,7 +247,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
                   position={position}
                   provider={executor.pluginId}
                   venue={{ mark: venueGlyph(executor.pluginId), accent: venueColor(executor.pluginId), name: executorName(executor.pluginId) }}
-                  {...(cashEquity ? { quantityUnit: 'shares' as const, canProtect: false } : {})}
+                  {...(cashEquity ? { quantityUnit: 'shares' as const } : {})}
                   {...(onPositionAction === undefined || orderAction === undefined
                     ? {}
                     : { onAction: (intent: { readonly kind: 'close' | 'protect' }) => onPositionAction(position, intent.kind) })}
@@ -319,16 +302,12 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
         <span>{t('executor.orders.listSub', { count: rows.length })}</span>
       </div>
       {rows.map((order) => {
-        const executor = view.executors.find((entry) => entry.executorId === order.executorId);
-        const account = view.accounts.find((entry) => entry.accountId === order.accountId);
-        const plugin = executor === undefined ? undefined : resolveExecutorUi(executor.pluginId, executor.kind).OrderCard;
+        const executor = view.executors.find((entry) => entry.executorId === order.executorId && entry.accountId === order.accountId);
         const cancelAction = view.actions.find((action) => action.name === 'order.cancel'
           && action.available
           && action.target.kind === 'executor'
           && action.target.executorId === order.executorId
           && action.target.accountId === order.accountId);
-        const cashEquity = cancelAction?.capabilities?.quantityUnit === 'lot'
-          && cancelAction?.capabilities?.priceUnit === 'CNY';
         const syncAction = view.actions.find((action) => action.name === 'order.sync'
           && action.available
           && action.target.kind === 'executor'
@@ -343,7 +322,7 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
           const selected = name === fallback.name
             ? fallback
             : view.actions.find((entry) => entry.name === name && entry.available
-              && entry.target.kind === 'executor' && entry.target.executorId === order.executorId);
+              && entry.target.kind === 'executor' && entry.target.executorId === order.executorId && entry.target.accountId === order.accountId);
           if (selected === undefined || selected.target.kind !== 'executor') return;
           onSubmitTicket({
             actionId: nextActionId(),
@@ -354,29 +333,19 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
             args: intent.args ?? (intent.kind === 'cancel' ? { clientOrderId: order.clientOrderId } : {}),
           });
         };
-        const onCancel = onSubmitTicket === undefined || cancelAction === undefined || cancelAction.target.kind !== 'executor'
-          ? undefined
-          : (intent: { readonly kind: 'cancel' | 'sync' | 'amend'; readonly actionName?: string; readonly args?: Readonly<Record<string, unknown>> }) => {
-            if (intent.kind === 'amend') {
-              onAmendOrder?.(order);
-              return;
-            }
-            submitOrderAction(intent.kind === 'sync' ? syncAction : cancelAction, intent as { readonly kind: 'cancel' | 'sync'; readonly actionName?: string; readonly args?: Readonly<Record<string, unknown>> });
-          };
-        if (plugin !== undefined && executor !== undefined && account !== undefined) {
-          const OrderCard = plugin;
-          return (
-            <OrderCard
-              key={order.clientOrderId}
-              t={t}
-              executor={executor}
-              account={account}
-              order={order}
-              {...(cashEquity ? { quantityUnit: 'shares' as const } : {})}
-              {...(onCancel === undefined ? {} : { onAction: onCancel })}
-            />
-          );
-        }
+        const availableActions = onSubmitTicket === undefined ? [] : [
+          ...(cancelAction && onAmendOrder ? ['amend' as const] : []),
+          ...(syncAction ? ['sync' as const] : []),
+          ...(cancelAction ? ['cancel' as const] : []),
+        ];
+        const card = executorOrderCard({
+          t, view, order, availableActions,
+          onAction: availableActions.length === 0 ? undefined : (intent) => {
+            if (intent.kind === 'amend') onAmendOrder?.(order);
+            else submitOrderAction(intent.kind === 'sync' ? syncAction : cancelAction, intent);
+          },
+        });
+        if (card) return card;
         return (
           <div key={order.clientOrderId} className="dsh-invest-executor-session-order-row" data-dock-order-row>
             <span className="dsh-invest-executor-session-venue" aria-hidden="true">{venueGlyph(executor?.pluginId ?? order.executorId)}</span>
@@ -405,7 +374,9 @@ function promptOf(t: Translate, reason: DockPromptReason): ReactNode {
             ? { title: t('executor.prompt.created.title'), sub: t('executor.prompt.created.sub') }
             : reason === 'ticket-unavailable'
               ? { title: t('executor.prompt.ticketUnavailable.title'), sub: t('executor.prompt.ticketUnavailable.sub') }
-              : { title: t('executor.prompt.restoring.title'), sub: t('executor.prompt.restoring.sub') };
+              : reason === 'select-account'
+                ? { title: t('executor.prompt.selectAccount.title'), sub: t('executor.prompt.selectAccount.sub') }
+                : { title: t('executor.prompt.restoring.title'), sub: t('executor.prompt.restoring.sub') };
   return (
     <div className="dsh-invest-executor-session-order-prompt" data-dock-prompt data-dock-prompt-reason={reason}>
       <b>{copy.title}</b>
@@ -463,25 +434,31 @@ export function buildDockViews(input: {
     order = promptOf(t, 'multi-executor');
   } else {
     const executorId = ui.selectedExecutorIds[0]!;
+    // 同一执行器挂了多个账户时，不能默认向第一户下单。
+    const accounts = view.accounts.filter((entry) => entry.executorId === executorId);
+    const selected = accounts.filter((entry) => ui.selectedAccountIds.includes(entry.accountId));
+    const ambiguous = accounts.length > 1 && selected.length !== 1;
     const action = view.actions.find((entry) => entry.name === 'order.place' && entry.available
-      && entry.target.kind === 'executor' && entry.target.executorId === executorId);
-    if (action === undefined) {
-      const reason = unavailablePromptOf(view);
+      && entry.target.kind === 'executor' && entry.target.executorId === executorId
+      && (accounts.length <= 1 || entry.target.accountId === selected[0]?.accountId));
+    if (ambiguous || action === undefined) {
+      const reason = ambiguous ? 'select-account' : unavailablePromptOf(view);
       orderKind = 'prompt'; orderPrompt = reason;
       order = promptOf(t, reason);
     } else if (input.instrumentsLoading === true) {
       orderKind = 'prompt'; orderPrompt = 'loading-instruments';
       order = promptOf(t, 'loading-instruments');
     } else {
+      const accountId = action.target.kind === 'executor' ? action.target.accountId : undefined;
       const known: TicketInstrumentRow[] = [];
       for (const existing of view.orders) {
-        if (existing.executorId !== executorId) continue;
+        if (existing.executorId !== executorId || existing.accountId !== accountId) continue;
         const symbol = existing.instrument?.ticker;
         if (symbol === undefined || symbol === '') continue;
         known.push({ symbol, ...(existing.instrument === undefined ? {} : { instrumentRef: existing.instrument }) });
       }
       for (const position of view.positions) {
-        if (position.executorId !== executorId) continue;
+        if (position.executorId !== executorId || position.accountId !== accountId) continue;
         const symbol = position.instrument.ticker;
         if (symbol === '') continue;
         known.push({ symbol, instrumentRef: position.instrument });
@@ -518,8 +495,7 @@ export function buildDockViews(input: {
         ? rawSeed
         : { ...rawSeed, instrument: seeded };
       const enriched = { ...action, capabilities: { ...action.capabilities, instruments } };
-      const accountId = action.target.kind === 'executor' ? action.target.accountId : undefined;
-      const executor = view.executors.find((entry) => entry.executorId === executorId);
+      const executor = view.executors.find((entry) => entry.executorId === executorId && entry.accountId === accountId);
       const account = view.accounts.find((entry) => entry.accountId === accountId);
       const subjectInstrument = seeded ?? instruments[0]?.symbol ?? '';
       const refOf = (symbol: string): InstrumentRef | undefined =>
@@ -554,7 +530,7 @@ export function buildDockViews(input: {
        * 选好的标的丢回目录第一行。执行器/品种/种子变化才需要重置，标的列表更新
        * 交给 Ticket 的 model prop 就地更新。
        */
-      const ticketKey = `${input.sessionId ?? ''}:${executorId}:${enriched.pluginId}:${action.kind}:${seed?.nonce === undefined ? '' : String(seed.nonce)}`;
+      const ticketKey = `${input.sessionId ?? ''}:${executorId}:${accountId ?? ''}:${enriched.pluginId}:${action.kind}:${seed?.nonce === undefined ? '' : String(seed.nonce)}`;
       if (PluginTicket !== undefined && executor !== undefined && account !== undefined) {
         orderKind = 'ticket';
         order = (
@@ -642,7 +618,7 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
   onOpenInstrument?(instrument: string): void;
 }): ReactElement {
   const instrument = seed?.instrument ?? instruments[0]?.symbol ?? '';
-  const position = positions.find((entry) => entry.executorId === executor.executorId
+  const position = positions.find((entry) => entry.executorId === executor.executorId && entry.accountId === executor.accountId
     && entry.instrument?.ticker === instrument);
   const submitIntent = (intent: TicketIntent): void => {
     onSubmitTicket({
@@ -725,7 +701,7 @@ function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbo
       };
     });
   }, [draft.instrument, model]);
-  const position = positions.find((entry) => entry.executorId === model.executorId
+  const position = positions.find((entry) => entry.executorId === model.executorId && entry.accountId === model.accountId
     && entry.instrument?.ticker === draft.instrument);
   const Renderer = resolveTicketVariant(model.pluginId, model.kind) ?? Ticket;
   return (

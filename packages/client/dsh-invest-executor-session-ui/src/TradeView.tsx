@@ -85,39 +85,37 @@ function numeric(value: string | null | undefined): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function sumOf(slices: readonly PortfolioSlice[], pick: (slice: PortfolioSlice) => string | null): string {
-  const values = slices.map((slice) => numeric(pick(slice)));
-  if (values.every((value) => value === undefined)) return '';
-  return values.reduce<number>((sum, value) => sum + (value ?? 0), 0).toFixed(2);
+/** 选中的账户只有币种相同才可以直接相加。 */
+export function comparableSlices(slices: readonly PortfolioSlice[]): boolean {
+  return slices.length === 1 || (slices.length > 1 && slices.every((slice) =>
+    slice.currency !== null && slice.currency === slices[0]?.currency));
 }
 
-/**
- * 交易详情：四个组合级 KPI + 账户账本。
- *
- * 统计优先用宿主补的 `tradeStats`，因为 `view.portfolio` 在「还没有持仓」时把
- * 未实现盈亏/敞口写成空串（未知），会让新会话看起来像读不到数据；账户汇总里
- * 同一时刻是真实的 0。汇总缺席（旧 host / 读取失败）时仍回退 view。
- */
+function sumOf(slices: readonly PortfolioSlice[], pick: (slice: PortfolioSlice) => string | null): number | undefined {
+  let sum = 0;
+  for (const slice of slices) {
+    const value = numeric(pick(slice));
+    if (value === undefined) return undefined;
+    sum += value;
+  }
+  return sum;
+}
+
 export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], tradeStats, equityCard, onDownloadTransactions, onDownloadPositions, sections }: TradeViewProps): ReactElement {
   const portfolio = view.portfolio;
   const slices = selectedAccountIds.length === 0 ? portfolio.byAccount : portfolio.byAccount.filter((slice) => selectedAccountIds.includes(slice.accountId));
-  const scopedEquity = selectedAccountIds.length === 0 ? portfolio.equity : sumOf(slices, (slice) => slice.equity);
-  const scopedPnl = selectedAccountIds.length === 0 ? portfolio.unrealizedPnl : sumOf(slices, (slice) => slice.unrealizedPnl);
-  const scopedExposure = selectedAccountIds.length === 0 ? portfolio.exposure : sumOf(slices, (slice) => slice.exposure);
+  const comparable = comparableSlices(slices);
   const currencies = [...new Set(slices.flatMap((slice) => slice.currency === null ? [] : [slice.currency]))].join(' · ');
-  const statEntries = Object.entries(tradeStats ?? {}).filter(([accountId]) => selectedAccountIds.length === 0 || selectedAccountIds.includes(accountId));
-  const statTotals = statEntries.length === 0 ? undefined : statEntries.reduce((total, [, stat]) => ({
-    equity: total.equity + stat.equity,
-    pnl: total.pnl + stat.pnl,
-    positionsValue: total.positionsValue + stat.positionsValue,
-  }), { equity: 0, pnl: 0, positionsValue: 0 });
-  const startingValues = statEntries.map(([, stat]) => stat.startingEquity);
-  const startingEquity = startingValues.length > 0 && startingValues.every((value) => value !== undefined)
-    ? startingValues.reduce((sum, value) => sum + (value ?? 0), 0)
+  const stats = slices.flatMap((slice) => tradeStats?.[slice.accountId] ?? []);
+  const complete = comparable && stats.length === slices.length;
+  const startingEquity = complete && stats.every((stat) => stat.startingEquity !== undefined)
+    ? stats.reduce((sum, stat) => sum + (stat.startingEquity ?? 0), 0)
     : undefined;
-  const equityValue = statTotals === undefined ? (scopedEquity === '' ? undefined : numeric(scopedEquity)) : statTotals.equity;
-  const pnlValue = statTotals === undefined ? numeric(scopedPnl) : statTotals.pnl;
-  const positionsValue = statTotals === undefined ? numeric(scopedExposure) : statTotals.positionsValue;
+  const valueOf = (pick: (stat: TradeAccountStat) => number, fallback: (slice: PortfolioSlice) => string | null) =>
+    !comparable ? undefined : complete ? stats.reduce((sum, stat) => sum + pick(stat), 0) : sumOf(slices, fallback);
+  const equityValue = valueOf((stat) => stat.equity, (slice) => slice.equity);
+  const pnlValue = valueOf((stat) => stat.pnl, (slice) => slice.unrealizedPnl);
+  const positionsValue = valueOf((stat) => stat.positionsValue, (slice) => slice.exposure);
   const returnPct = pnlValue === undefined
     ? undefined
     : startingEquity !== undefined && startingEquity !== 0
@@ -213,7 +211,7 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
         {slices.length === 0 ? (
           <p className="dsh-invest-executor-session-account-empty">{t('executor.trade.accountEmpty')}</p>
         ) : slices.map((slice) => {
-          const executor = view.executors.find((entry) => entry.executorId === slice.executorId);
+          const executor = view.executors.find((entry) => entry.executorId === slice.executorId && entry.accountId === slice.accountId);
           const stat = tradeStats?.[slice.accountId];
           const equity = stat?.equity ?? numeric(slice.equity);
           const pnl = stat === undefined ? numeric(slice.unrealizedPnl) : stat.pnl;

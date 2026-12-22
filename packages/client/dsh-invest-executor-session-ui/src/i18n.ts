@@ -105,7 +105,9 @@ export function dateLocale(t: Translate | undefined): string {
  */
 export function money(t: Translate | undefined, value: number | undefined, digits = 2): string {
   if (value === undefined || !Number.isFinite(value)) return '—';
-  return formatNumberText(value, dateLocale(t), digits, digits);
+  // 结算币的浮盈和敞口可能小于一分，不能把非零值显示成 0.00。
+  const maximum = Math.abs(value) < 10 ** -digits ? Math.max(8, digits) : digits;
+  return formatNumberText(value, dateLocale(t), maximum, digits);
 }
 
 /**

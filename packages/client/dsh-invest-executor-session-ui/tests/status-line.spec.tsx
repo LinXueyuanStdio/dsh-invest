@@ -13,6 +13,7 @@ function viewWithTurns() {
   const base = sessionView();
   return {
     ...base,
+    portfolio: { ...base.portfolio, currency: 'USDT', byAccount: base.portfolio.byAccount.slice(0, 1) },
     turns: [
       { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, endSeq: 4, time: 1_000_000, endTime: 1_010_000, status: 'closed' as const, reason: 'completed', steps: 2 },
       { turn: 2, anchorSeq: 5, turnSeq: 6, tickSeq: 5, time: 1_020_000, status: 'open' as const, steps: 1 },
@@ -135,4 +136,11 @@ it('shows the attention count only when something is unresolved', () => {
   );
   expect(html).toContain('data-foot="attention"');
   expect(html).toContain('2 项待处理');
+});
+
+it('does not add PnL across settlement currencies', () => {
+  const html = renderToStaticMarkup(<SessionStatusLine view={sessionView()}
+    tradeStats={{ ...stats, a2: stats.a1, a3: stats.a1 }} />);
+  expect(html).not.toContain('+3,000.00');
+  expect(html).not.toContain('+104.56');
 });

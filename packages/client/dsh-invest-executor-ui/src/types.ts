@@ -145,6 +145,8 @@ export interface OrderCardUiProps {
    * 只影响展示密度，不改变 `OrderView`；历史页是只读面，紧凑卡不画撤单。
    */
   readonly variant?: 'dock' | 'history';
+  /** 只提供这张单可执行的动作；缺省沿用组件的全部动作。 */
+  readonly availableActions?: readonly OrderIntent['kind'][];
   onAction?(intent: OrderIntent): void;
 }
 

@@ -9,6 +9,7 @@ it('uses host account summaries for the cards and keeps a slot for the Vela curv
     <TradeView
       t={translatorFor('zh')}
       view={sessionView()}
+      selectedAccountIds={['a1']}
       tradeStats={{ a1: { equity: 1200, pnl: 12.34, dayPnl: -3.21, positionsValue: 200, cash: 800, startingEquity: 1187.66 } }}
       equityCard={<div data-testid="host-equity">vela</div>}
     />,
@@ -39,4 +40,13 @@ it('renders the two CSV download actions when the host provides them', () => {
   expect(html).toContain('data-trade-download="positions"');
   expect(html).toContain('transaction.csv');
   expect(html).toContain('position.csv');
+});
+
+it('选中多个币种时保留账户数字，不加总为组合金额', () => {
+  const stat = { equity: 1234, pnl: 12, positionsValue: 200 };
+  const html = renderToStaticMarkup(<TradeView view={sessionView()} selectedAccountIds={['a1', 'a3']}
+    tradeStats={{ a1: stat, a3: stat }} />);
+  expect(html).toContain('1,234.00');
+  expect(html).not.toContain('2,468.00');
+  expect(html).not.toContain('53,342.20');
 });

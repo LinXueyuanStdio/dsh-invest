@@ -149,7 +149,7 @@ export function bookSnapshotOf(
      * Exposure/Unrealized PnL 永久留成空字符串。
      */
     const mark = finiteOf(position.markPrice);
-    const notional = finiteOf(position.notional) ?? (mark === undefined ? undefined : qty * mark);
+    const notional = finiteOf(position.notional) ?? (mark === undefined || instrument.market?.startsWith('inverse-') ? undefined : qty * mark);
     const liquidationPrice = finiteOf(position.liquidationPrice);
     const leverage = finiteOf(position.leverage);
     const sellable = finiteOf(position.sellableQty);
@@ -240,6 +240,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   const mode = input.account.mode;
   /* 账户级设置改完后，下一笔单/快照必须看到新事实；这里持一份可更新的账户，不原地改存储。 */
   let tradingAccount: TradingAccount = input.tradingAccount;
+  // 股票与 ETF 的 qty 是股数，lotSize 只约束最小申报量，不改变下单单位。
+  const shares = input.trading.marketType === 'stock' || input.trading.marketType === 'etf';
   const capabilities = {
     ...(input.trading.orderTypes === undefined ? {} : { orderTypes: input.trading.orderTypes }),
     ...(input.trading.timeInForces === undefined ? {} : { timeInForces: input.trading.timeInForces }),
@@ -248,7 +250,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     ...(input.trading.settleCurrency === undefined ? {} : { priceUnit: input.trading.settleCurrency }),
     ...(input.trading.lotSize === undefined
       ? {}
-      : { quantityUnit: (input.trading.lotSize > 1 ? 'lot' : 'share') as 'lot' | 'share' }),
+      : { quantityUnit: (!shares && input.trading.lotSize > 1 ? 'lot' : 'share') as 'lot' | 'share' }),
     ...(input.trading.settlementDays === undefined ? {} : { settlementDays: input.trading.settlementDays }),
     ...(input.trading.supportsTpSl === undefined ? {} : { supportsTpSl: input.trading.supportsTpSl }),
     ...(input.trading.priceLimitBps === undefined

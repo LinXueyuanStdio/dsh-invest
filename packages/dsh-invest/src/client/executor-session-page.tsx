@@ -169,8 +169,7 @@ function readFailureOf(reason: unknown, t: Translate): ReadFailure {
 /**
  * 从视图算账户事实（权益、盈亏、持仓市值、现金、起始权益）。
  *
- * 口径与 `/accounts/:id/summary` 的会话投影分支一致：权益取 book 快照，没有
- * 快照时退回持仓市值。盈亏分两种账户：
+ * 直接读取按结算币投影的账户切片。未读到的账户保留未知，不能把面值当成权益。
  * - 有起始资金（paper）：`权益 - 起始资金`，包含已实现盈亏与手续费；
  * - 没有起始资金（live/testnet）：持仓的未实现盈亏之和。拿 `权益 - 0` 会得到
  *   「总资产」，把本金报成盈利。
@@ -186,31 +185,21 @@ export function accountStatsOf(
   if (view === undefined) return {};
   const stats: Record<string, TradeAccountStat> = {};
   for (const account of view.accounts) {
-    let positionsValue = 0;
-    let unrealized = 0;
-    let hasUnrealized = false;
-    for (const position of view.positions) {
-      if (position.accountId !== account.accountId) continue;
-      const qty = Number(position.qty);
-      const mark = position.mark === undefined ? Number(position.avg) : Number(position.mark);
-      const notional = position.notional === undefined ? qty * mark : Number(position.notional);
-      if (Number.isFinite(notional)) positionsValue += notional;
-      const pnl = position.unrealizedPnl === undefined ? Number.NaN : Number(position.unrealizedPnl);
-      if (Number.isFinite(pnl)) {
-        unrealized += pnl;
-        hasUnrealized = true;
-      }
-    }
-    const raw = account.equity === null ? Number.NaN : Number(account.equity);
-    const equity = Number.isFinite(raw) ? raw : positionsValue;
+    const slice = view.portfolio.byAccount.find((row) => row.accountId === account.accountId);
     const starting = account.initialCash;
+    if (slice === undefined || slice.equity === null || slice.equity === '' || slice.exposure === ''
+      || (starting === undefined && slice.unrealizedPnl === '')) continue;
+    const equity = Number(slice.equity);
+    const positionsValue = Number(slice.exposure);
+    const pnl = starting === undefined ? Number(slice.unrealizedPnl) : equity - starting;
+    if (![equity, positionsValue, pnl].every(Number.isFinite)) continue;
     const cash = account.cash === undefined ? Number.NaN : Number(account.cash);
     const available = account.availableCash === undefined ? Number.NaN : Number(account.availableCash);
     const today = dayPnl?.get(account.accountId);
     stats[account.accountId] = {
       equity,
       positionsValue,
-      pnl: starting === undefined ? (hasUnrealized ? unrealized : 0) : equity - starting,
+      pnl,
       ...(Number.isFinite(cash) ? { cash } : {}),
       ...(Number.isFinite(available) ? { availableCash: available } : {}),
       ...(today === undefined ? {} : { dayPnl: today }),

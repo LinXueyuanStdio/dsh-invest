@@ -66,6 +66,7 @@ it('derives account facts from the view instead of reading each account summary'
     ...view,
     asOfSeq: 1,
     accounts: [{ ...view.accounts[0], equity: '1010', initialCash: 1000 }],
+    portfolio: { ...view.portfolio, byAccount: [{ accountId: 'a1', equity: '1010', exposure: '690', unrealizedPnl: '10' }] },
     positions: [{
       executorId: 'paper:binance:linear-usdt', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, mode: 'paper',
       qty: '0.01', avg: '68000', mark: '69000', notional: '690', unrealizedPnl: '10',
@@ -96,6 +97,7 @@ it('does not treat a live account balance as profit and derives today from the s
     ...view,
     asOfSeq: 1,
     accounts: [{ ...view.accounts[0], equity: '31.61', cash: '30.46', currency: 'USDT' }],
+    portfolio: { ...view.portfolio, byAccount: [{ accountId: 'a1', equity: '31.61', exposure: '190.14', unrealizedPnl: '1.15' }] },
     positions: [{
       executorId: 'paper:binance:linear-usdt', accountId: 'a1', instrument: { venue: 'binance', ticker: 'NVDA/USDT:USDT' },
       mode: 'live', qty: '1.47', avg: '128.56', mark: '129.35', notional: '190.14', unrealizedPnl: '1.15',
@@ -572,4 +574,19 @@ it('offers the account filter on the equity card when the session has several ac
   expect(page.query('[data-testid="session-equity-account"]')).not.toBeNull();
   page.unmount();
   vi.unstubAllGlobals();
+});
+
+it('账户统计沿用结算币敞口，跳过未读取的实盘账户', () => {
+  const snapshot = {
+    ...view,
+    accounts: [{ accountId: 'a1' }, { accountId: 'a2' }],
+    positions: [{ accountId: 'a1', notional: '200' }],
+    portfolio: { ...view.portfolio, byAccount: [
+      { accountId: 'a1', equity: '1', exposure: '0.0032', unrealizedPnl: '0.0008' },
+      { accountId: 'a2', equity: null, exposure: '', unrealizedPnl: '' },
+    ] },
+  };
+  expect(accountStatsOf(snapshot as unknown as ExecutorSessionView)).toEqual({
+    a1: { equity: 1, positionsValue: 0.0032, pnl: 0.0008 },
+  });
 });

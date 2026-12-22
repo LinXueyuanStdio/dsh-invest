@@ -97,14 +97,12 @@ export function createExecutorRouteHandler(
           response.end(JSON.stringify({ code: 'not-found', message: '没有这个账户' }));
           return true;
         }
-        const notional = view.positions
-          .filter((position) => position.accountId === accountId)
-          .reduce((sum, position) => sum + (Number(position.notional) || 0), 0);
-        const equity = Number(slice.equity) || 0;
-        const pnl = Number(slice.unrealizedPnl) || 0;
+        const amount = (value: string | null) => value === null || value === '' ? null : Number(value);
         response.statusCode = 200;
-        response.setHeader('content-type', 'application/json; charset=utf-8');
-        response.end(JSON.stringify({ summary: { equity, pnl, dayPnl: 0, positionsValue: notional } }));
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ summary: {
+          equity: amount(slice.equity), pnl: amount(slice.unrealizedPnl), dayPnl: 0, positionsValue: amount(slice.exposure),
+        } }));
         return true;
       }
       const equity = /^\/executor-sessions\/([^/]+)\/equity$/.exec(route);

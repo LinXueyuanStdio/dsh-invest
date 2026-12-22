@@ -3,7 +3,7 @@ import { instrumentTickerOf, sameInstrument } from './instrument-text.ts';
 import type { OrderCardUiProps } from './types.ts';
 import { ensureOrderCardStyles } from './order-card-frame-styles.ts';
 import { formatDateText } from './date-format.ts';
-import { formatNumberText } from './number-format.ts';
+import { formatNumberText, tradeAmountText } from './number-format.ts';
 
 export interface OrderCardVenue {
   readonly mark: string;
@@ -84,14 +84,6 @@ function toneOf(status: string): StatusTone {
   if (status === 'intent' || status === 'partial') return 'warn';
   if (status === 'new' || status === 'submitted' || status === 'ack') return 'working';
   return 'flat';
-}
-
-function notionalOf(order: OrderCardUiProps['order'], account: OrderCardUiProps['account'], locale: string): string | undefined {
-  const qty = Number(order.qty);
-  const price = Number(order.price);
-  if (!Number.isFinite(qty) || !Number.isFinite(price) || price <= 0) return undefined;
-  const value = formatNumberText(qty * price, locale, 2);
-  return account.currency === null || account.currency === '' ? value : `${value} ${account.currency}`;
 }
 
 function fillOf(order: OrderCardUiProps['order']): { filled: string; pct: number; remaining: number | undefined } | undefined {
@@ -218,12 +210,12 @@ function compactCard(input: CompactCardInput): ReactElement {
  * 方向文字与成交进度条上；成交状态一律中性，只有未成交/拒单/异常才用彩色印章，
  * 避免和方向色抢同一套红绿。
  */
-function OrderCardFrameComponent({ t, account, order, onAction, variant, provider, venue, quantityUnit }: OrderCardFrameProps): ReactElement {
+function OrderCardFrameComponent({ t, executor, account, order, onAction, availableActions, variant, provider, venue, quantityUnit }: OrderCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensureOrderCardStyles(document);
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
   const copy = copyOf(t?.locale);
   const side = order.side === 'buy' || order.side === 'sell' ? order.side : 'unknown';
-  const notional = notionalOf(order, account, locale);
+  const notional = tradeAmountText(order, executor.marketType, account.currency, locale, 0);
   const fill = fillOf(order);
   const time = timeText(order.time, locale);
   const typeLabel = typeLabelOf(order, copy);
@@ -298,9 +290,9 @@ function OrderCardFrameComponent({ t, account, order, onAction, variant, provide
         <span className="dsh-invest-executor-order-venue">{venue.name}{time === undefined ? '' : ` · ${time}`}</span>
         {onAction === undefined ? null : (
           <span className="dsh-invest-executor-order-actions">
-            <button className="dsh-invest-executor-order-amend" type="button" data-order-action="amend" onClick={() => { onAction({ kind: 'amend', order }); }}>{copy.amend}</button>
-            <button className="dsh-invest-executor-order-sync" type="button" data-order-action="sync" onClick={() => { onAction({ kind: 'sync', order }); }}>{copy.sync}</button>
-            <button className="dsh-invest-executor-order-cancel" type="button" data-order-action="cancel" onClick={() => { onAction({ kind: 'cancel', order }); }}>{copy.cancel}</button>
+            {availableActions?.includes('amend') === false ? null : <button className="dsh-invest-executor-order-amend" type="button" data-order-action="amend" onClick={() => { onAction({ kind: 'amend', order }); }}>{copy.amend}</button>}
+            {availableActions?.includes('sync') === false ? null : <button className="dsh-invest-executor-order-sync" type="button" data-order-action="sync" onClick={() => { onAction({ kind: 'sync', order }); }}>{copy.sync}</button>}
+            {availableActions?.includes('cancel') === false ? null : <button className="dsh-invest-executor-order-cancel" type="button" data-order-action="cancel" onClick={() => { onAction({ kind: 'cancel', order }); }}>{copy.cancel}</button>}
           </span>
         )}
       </footer>
@@ -336,9 +328,11 @@ function sameFrame(prev: OrderCardFrameProps, next: OrderCardFrameProps): boolea
   return (prev.t?.locale === 'en') === (next.t?.locale === 'en')
     && prev.account.accountId === next.account.accountId
     && prev.account.label === next.account.label
+    && prev.executor.marketType === next.executor.marketType
     && prev.account.currency === next.account.currency
     && sameOrder(prev.order, next.order)
     && prev.onAction === next.onAction
+    && prev.availableActions === next.availableActions
     && (prev.variant ?? 'dock') === (next.variant ?? 'dock')
     && prev.provider === next.provider
     && prev.quantityUnit === next.quantityUnit

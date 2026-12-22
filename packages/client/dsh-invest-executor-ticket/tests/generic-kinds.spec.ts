@@ -10,3 +10,10 @@ it('falls back for providers without a bespoke ticket', () => {
   expect(createTicketModel(actionView({ kind: 'prediction', capabilities: { instruments: [{ symbol: 'yes' }], priceUnit: 'USDC' } })))
     .toMatchObject({ quantityUnit: 'share', priceUnit: 'USDC' });
 });
+
+it('uses base currency for a cash FX ticket and preserves quote precision', () => {
+  const model = createTicketModel(actionView({ kind: 'fx', capabilities: {
+    instruments: [{ symbol: 'OANDA:EUR_USD' }], quantityUnit: 'share', priceUnit: 'USD',
+  } }));
+  expect(model).toMatchObject({ quantityUnit: 'base', tickSize: 0.00001, supportsTpSl: false, priceUnit: 'USD' });
+});

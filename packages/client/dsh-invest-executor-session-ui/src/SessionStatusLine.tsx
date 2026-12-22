@@ -2,7 +2,7 @@ import type { ClockView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { useEffect, useId, useRef, useState, type ComponentType, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { dateLocale, LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
-import type { TradeAccountStat } from './TradeView.tsx';
+import { comparableSlices, type TradeAccountStat } from './TradeView.tsx';
 
 /** 圆环几何:与宿主 ContextMeter 同一口径(14px viewBox、2px 描边)。 */
 const RING_RADIUS = 5.5;
@@ -60,12 +60,14 @@ function totalsOf(view: ExecutorSessionView, tradeStats: SessionStatusLineProps[
   readonly exposurePercent?: number;
   readonly currency?: string;
 } {
-  const stats = Object.values(tradeStats ?? {});
+  const slices = view.portfolio.byAccount;
+  if (!comparableSlices(slices)) return {};
+  const stats = slices.flatMap((slice) => tradeStats?.[slice.accountId] ?? []);
   let equity: number | undefined;
   let pnl: number | undefined;
   let positions: number | undefined;
   let starting: number | undefined;
-  if (stats.length > 0) {
+  if (stats.length === slices.length) {
     equity = sumOf(stats.map((stat) => stat.equity));
     pnl = sumOf(stats.map((stat) => stat.pnl));
     positions = sumOf(stats.map((stat) => stat.positionsValue));

@@ -4,7 +4,7 @@ import { memo, type CSSProperties, type ReactElement } from 'react';
 import { formatDateText } from './date-format.ts';
 import { instrumentTickerOf, sameInstrument } from './instrument-text.ts';
 import { ensureFillCardStyles } from './fill-card-frame-styles.ts';
-import { formatNumberText } from './number-format.ts';
+import { formatNumberText, tradeAmountText } from './number-format.ts';
 
 export interface FillCardVenue {
   readonly mark: string;
@@ -16,6 +16,7 @@ export interface FillCardFrameProps {
   readonly t?: Translate;
   readonly account: AccountView;
   readonly fill: FillView;
+  readonly marketType?: string | undefined;
   readonly provider: string;
   readonly venue: FillCardVenue;
 }
@@ -45,14 +46,6 @@ const EN: FillCardCopy = {
 };
 function copyOf(locale: string | undefined): FillCardCopy {
   return locale === 'en' ? EN : ZH;
-}
-
-function notionalOf(fill: FillCardFrameProps['fill'], account: FillCardFrameProps['account'], locale: string): string | undefined {
-  const qty = Number(fill.qty);
-  const price = Number(fill.price);
-  if (!Number.isFinite(qty) || !Number.isFinite(price) || qty <= 0 || price <= 0) return undefined;
-  const value = formatNumberText(qty * price, locale, 2, 2);
-  return account.currency === null || account.currency === '' ? value : `${value} ${account.currency}`;
 }
 
 function feeOf(fill: FillCardFrameProps['fill'], account: FillCardFrameProps['account'], locale: string): string | undefined {
@@ -85,7 +78,7 @@ function SourceTag({ fill, copy }: { readonly fill: FillCardFrameProps['fill']; 
  * 成交价量与手续费、账户时间与成交号。成交没有「进度」也没有「剩余」，
  * 所以不画订单卡那条成交进度条。
  */
-function FillCardFrameComponent({ t, account, fill, provider, venue }: FillCardFrameProps): ReactElement {
+function FillCardFrameComponent({ t, marketType, account, fill, provider, venue }: FillCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensureFillCardStyles(document);
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
   const copy = copyOf(t?.locale);
@@ -96,7 +89,7 @@ function FillCardFrameComponent({ t, account, fill, provider, venue }: FillCardF
   const qty = qtyText === '' ? '—' : qtyText;
   const price = priceText === '' ? '—' : priceText;
   const amount = `${qty} @ ${price}`;
-  const notional = notionalOf(fill, account, locale);
+  const notional = tradeAmountText(fill, marketType, account.currency, locale);
   const fee = feeOf(fill, account, locale);
   const time = formatDateText(fill.time, locale, 'short');
   const accountLabel = account.label === '' ? account.accountId : account.label;
@@ -162,6 +155,7 @@ function sameFrame(prev: FillCardFrameProps, next: FillCardFrameProps): boolean 
   return (prev.t?.locale === 'en') === (next.t?.locale === 'en')
     && prev.account.accountId === next.account.accountId
     && prev.account.label === next.account.label
+    && prev.marketType === next.marketType
     && prev.account.currency === next.account.currency
     && sameFill(prev.fill, next.fill)
     && prev.provider === next.provider

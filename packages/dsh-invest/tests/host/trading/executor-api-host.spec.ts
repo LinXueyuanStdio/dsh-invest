@@ -129,3 +129,22 @@ it('maps a stop refused by the session lifecycle to 409 instead of 500', async (
   expect(res.statusCode).toBe(409);
   expect(JSON.parse(body())).toEqual({ code: 'invalid-state', message: '当前状态不允许这个操作' });
 });
+
+it('账户摘要用结算币敞口，保留未读状态', async () => {
+  const api = { snapshot: async () => ({
+    positions: [{ accountId: 'a1', notional: '200' }],
+    portfolio: { byAccount: [
+      { accountId: 'a1', equity: '1', exposure: '0.0032', unrealizedPnl: '0.0008' },
+      { accountId: 'a2', equity: null, exposure: '', unrealizedPnl: '' },
+    ] },
+  }) } as unknown as ExecutorSessionApi;
+  const handler = createExecutorRouteHandler({ api });
+  async function summary(accountId: string) {
+    const { res, body } = recorder();
+    await handler({ method: 'GET', url: '/', headers: {} }, res, `/executor-sessions/s/accounts/${accountId}/summary`);
+    expect(res.statusCode).toBe(200);
+    return JSON.parse(body()).summary;
+  }
+  expect(await summary('a1')).toMatchObject({ equity: 1, positionsValue: 0.0032, pnl: 0.0008 });
+  expect(await summary('a2')).toMatchObject({ equity: null, positionsValue: null, pnl: null });
+});

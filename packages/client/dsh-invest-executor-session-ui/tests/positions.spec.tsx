@@ -122,6 +122,7 @@ it('does not divide an inverse position USD notional by BTC equity', () => {
   const base = sessionView();
   const view = {
     ...base,
+    portfolio: { ...base.portfolio, byAccount: [{ ...base.portfolio.byAccount[0]!, currency: 'BTC', exposure: '0.01052632' }] },
     executors: base.executors.map((entry) => entry.executorId === HM ? { ...entry, marketType: 'inverse-btc' } : entry),
     accounts: base.accounts.map((entry) => entry.accountId === 'a1' ? { ...entry, currency: 'BTC', equity: '1.5' } : entry),
     positions: [{
@@ -134,6 +135,8 @@ it('does not divide an inverse position USD notional by BTC equity', () => {
   expect(html).toContain('BTCUSD_PERP');
   expect(html).toContain('保证金 (BTC)');
   expect(html).toContain('强平价格 (USD)');
+  expect(html).toContain('+0.0005');
+  expect(html).toContain('0.7%');
   // 名义 USD ÷ 权益 BTC 无意义；不画 100% 的假持仓占比。
   expect(html).not.toContain('100.0%');
 });

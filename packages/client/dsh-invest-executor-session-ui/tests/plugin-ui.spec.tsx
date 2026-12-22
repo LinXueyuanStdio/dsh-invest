@@ -128,3 +128,26 @@ it('renders the generic ticket for stock, ETF, and prediction executors', () => 
     expect(renderToStaticMarkup(<>{dock.order}</>)).toContain('data-ticket');
   }
 });
+
+it('routes generic order controls to the order account and hides unavailable actions', async () => {
+  const base = sessionView();
+  const place = base.actions[0]!;
+  const view = {
+    ...base, orders: [base.orders[0]!],
+    actions: [place, { ...place, name: 'order.cancel' }, { ...place, name: 'order.sync', available: false }],
+  };
+  const ui = createSessionUiState({ executorIds: [base.executors[0]!.executorId] });
+  const onSubmitTicket = vi.fn();
+  const dock = buildDockViews({ view, ui, onSubmitTicket });
+  const rendered = mount(<>{dock.orders}</>);
+  try {
+    expect(rendered.query('[data-order-action="sync"]')).toBeNull();
+    expect(rendered.query('[data-order-action="amend"]')).toBeNull();
+    await flush(() => { (rendered.query('[data-order-action="cancel"]') as HTMLButtonElement).click(); });
+    expect(onSubmitTicket).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'order.cancel', target: place.target, args: { clientOrderId: 'c1' },
+    }));
+  } finally {
+    rendered.unmount();
+  }
+});

@@ -4,6 +4,7 @@
  */
 import type { ExecutorView } from 'dsh-invest-executor-api';
 import type { Translate } from './i18n.ts';
+import { KIND_KEY } from './labels.ts';
 
 export interface TrajectoryCopy {
   readonly title: string;
@@ -399,12 +400,7 @@ export function createTrajectoryCopy(t: Translate): TrajectoryCopy {
       other: 'executor.order.other',
     }),
     mode: lookup(t, { paper: 'executor.mode.paper', live: 'executor.mode.live', testnet: 'executor.mode.testnet', backtest: 'executor.mode.backtest' }),
-    kind: lookup(t, {
-      perp: 'executor.kind.perp',
-      spot: 'executor.kind.spot',
-      hk: 'executor.kind.hk',
-      ashare: 'executor.kind.ashare',
-    }),
+    kind: lookup(t, KIND_KEY),
     actions: lookup(t, {
       'order.place': 'executor.action.name.orderPlace',
       'order.cancel': 'executor.action.name.orderCancel',

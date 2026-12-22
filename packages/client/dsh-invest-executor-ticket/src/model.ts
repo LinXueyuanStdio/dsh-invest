@@ -1,7 +1,7 @@
 import type { ActionCapabilities, ActionView } from 'dsh-invest-executor-api';
 
-export type TicketKind = 'perp' | 'spot' | 'hk' | 'ashare' | 'stock' | 'etf' | 'prediction';
-export type QuantityUnit = 'coin' | 'quote' | 'share' | 'lot';
+export type TicketKind = 'perp' | 'spot' | 'hk' | 'ashare' | 'stock' | 'etf' | 'fx' | 'prediction';
+export type QuantityUnit = 'coin' | 'quote' | 'share' | 'lot' | 'base';
 export type OrderSide = 'buy' | 'sell';
 export type OrderType =
   | 'limit'
@@ -68,11 +68,13 @@ export const TICKET_VARIANTS: Readonly<Record<TicketKind, VariantDefaults>> = {
   // 具体币种、整手与 tick 由 action.capabilities 覆盖，这里只给能渲染的默认值。
   stock: { kind: 'stock', quantityUnit: 'share', priceUnit: 'USD', lotSize: 1, tickSize: 0.01, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
   etf: { kind: 'etf', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
+  fx: { kind: 'fx', quantityUnit: 'base', priceUnit: 'USD', lotSize: 1, tickSize: 0.00001, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
   prediction: { kind: 'prediction', quantityUnit: 'share', priceUnit: 'USDC', lotSize: 1, tickSize: 0.001, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
 };
 
 function legalUnit(kind: TicketKind, unit: QuantityUnit | undefined, fallback: QuantityUnit): QuantityUnit {
   if (unit === undefined) return fallback;
+  if (kind === 'fx') return 'base';
   if (kind === 'perp' || kind === 'spot') return unit === 'coin' || unit === 'quote' ? unit : fallback;
   if (kind === 'hk') return unit === 'share' || unit === 'lot' ? unit : fallback;
   if (kind === 'stock' || kind === 'prediction') return unit === 'share' ? unit : fallback;

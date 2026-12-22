@@ -17,6 +17,10 @@ export type ActionActor = ActionCall['actor'];
 export type ActionAdmission = ActionCall['admission'];
 
 export type { ActionCapabilities } from 'dsh-invest-executor';
+export type {
+  ExecutorText, OrderForm, OrderFormEntry, OrderFormField, OrderFormFeed, OrderFormPreview,
+  OrderFormPreviewRequest, OrderFormPrice, OrderFormQuantity, OrderFormSettlement,
+} from 'dsh-invest-executor';
 
 export type ActionListingWithCapabilities = ActionListing;
 
@@ -606,7 +610,11 @@ interface BookFacts {
   }>>;
 }
 
-function bookOf(snapshot: ExecutorSessionSnapshot, modeOfAccount: (accountId: string) => ExecutorMode | undefined): BookFacts {
+function bookOf(
+  snapshot: ExecutorSessionSnapshot,
+  modeOfAccount: (accountId: string) => ExecutorMode | undefined,
+  marketTypeOf: ExecutorSessionViewInput['executorMarketTypeOf'],
+): BookFacts {
   /*
    * 一条会话可以有多个账户（实盘会话同时挂现货与永续）。只读 `snapshot.book`
    * 会把最后写入的那一个账户当成全部，其他账户的持仓在对账里就成了「本地没有」。
@@ -630,8 +638,17 @@ function bookOf(snapshot: ExecutorSessionSnapshot, modeOfAccount: (accountId: st
       const qty = numberField(position['qty']);
       const avg = numberField(position['avg']);
       const mark = numberField(position['mark']) ?? numberField(position['markPrice']);
-      const notional = numberField(position['notional']) ?? (qty === undefined || mark === undefined ? undefined : qty * mark);
-      const unrealized = qty === undefined || avg === undefined || mark === undefined ? undefined : (mark - avg) * qty;
+      // 反向合约的 qty 是张数，notional 是报价币面值，浮盈用结算币表示。
+      const inverse = (instrument.market ?? marketTypeOf?.(book.executorId))?.startsWith('inverse-');
+      const notional = numberField(position['notional'])
+        ?? (inverse || qty === undefined || mark === undefined ? undefined : qty * mark);
+      let unrealized: number | undefined;
+      if (qty !== undefined && avg !== undefined && mark !== undefined) {
+        if (!inverse) unrealized = (mark - avg) * qty;
+        else if (notional !== undefined && avg > 0 && mark > 0) {
+          unrealized = Math.sign(qty) * Math.abs(notional) * (1 / avg - 1 / mark);
+        }
+      }
       const liquidationPrice = numberField(position['liquidationPrice']);
       const leverage = numberField(position['leverage']);
       const sellable = numberField(position['sellable']);
@@ -734,7 +751,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   const eventTimes = input.eventTimes ?? new Map((input.events ?? []).map((event) => [event.seq, event.at]));
   const accountModeOf = (accountId: string): ExecutorMode | undefined =>
     header.accounts.find((entry) => entry.accountId === accountId)?.mode;
-  const book = bookOf(snapshot, accountModeOf);
+  const book = bookOf(snapshot, accountModeOf, input.executorMarketTypeOf);
   const actionsFacts = input.actionFacts ?? actionFactsOf(input.events ?? []);
   const modeOf = (target: ActionTarget): ExecutorMode => target.kind === 'executor'
     ? header.accounts.find((entry) => entry.executorId === target.executorId && entry.accountId === target.accountId)?.mode ?? 'paper'
@@ -968,21 +985,23 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
    * 「读不到」：没有持仓时浮盈与敞口就是 0，把空字符串留给界面会让账户行永远
    * 显示「尚未读到」。
    */
+  const inverse = (row: PositionView) =>
+    (row.instrument.market ?? input.executorMarketTypeOf?.(row.executorId))?.startsWith('inverse-');
   const sliceOf = (account: AccountView): PortfolioSlice => {
     const rows = book.positions.filter((position) => position.accountId === account.accountId);
     /*
      * 纸上账户一出生就是空仓，没有 book 也能断言 0；实盘/测试网没有 book 是
      * 「还没读到账户」，不能把未知写成 0 —— 那会让用户以为没有敞口。
      */
-    const unknown = rows.length === 0
-      && (snapshot.books === undefined || Object.keys(snapshot.books).length === 0)
-      && snapshot.book === undefined
-      && account.mode !== 'paper';
+    const reported = snapshot.books?.[account.accountId]
+      ?? (snapshot.book?.accountId === account.accountId ? snapshot.book : undefined);
+    const unknown = rows.length === 0 && !Array.isArray(reported?.positions) && account.mode !== 'paper';
+    const digits = rows.some(inverse) ? 8 : 2;
     const total = (pick: (position: PositionView) => string | undefined): string => {
       if (rows.length === 0) return unknown ? '' : '0.00';
       const values = rows.map(pick);
       if (values.some((value) => value === undefined)) return '';
-      return values.reduce<number>((sum, value) => sum + (Number(value) || 0), 0).toFixed(2);
+      return values.reduce<number>((sum, value) => sum + (Number(value) || 0), 0).toFixed(digits);
     };
     return {
       executorId: account.executorId,
@@ -991,18 +1010,24 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       currency: account.currency,
       equity: account.equity,
       unrealizedPnl: total((position) => position.unrealizedPnl),
-      exposure: total((position) => position.notional),
+      exposure: total((position) => {
+        if (!inverse(position)) return position.notional;
+        const mark = Number(position.mark);
+        return position.notional !== undefined && mark > 0 ? String(Math.abs(Number(position.notional)) / mark) : undefined;
+      }),
     };
   };
   const byAccount = accounts.map(sliceOf);
+  const comparable = accounts.length === 1 || (currencies.length === 1 && accounts.every((account) => account.currency !== null));
+  const digits = book.positions.some(inverse) ? 8 : 2;
   const totalOf = (pick: (slice: PortfolioSlice) => string): string => {
-    if (byAccount.some((slice) => pick(slice) === '')) return '';
-    return byAccount.reduce<number>((sum, slice) => sum + (Number(pick(slice)) || 0), 0).toFixed(2);
+    if (!comparable || byAccount.some((slice) => pick(slice) === '')) return '';
+    return byAccount.reduce<number>((sum, slice) => sum + (Number(pick(slice)) || 0), 0).toFixed(digits);
   };
   const portfolio: PortfolioView = {
     asOfSeq: snapshot.asOfSeq,
     currency: currencies.length === 0 ? '' : currencies.length === 1 ? currencies[0]! : 'mixed',
-    equity: accounts.some((account) => account.equity !== null) ? String(equityTotal) : '',
+    equity: comparable && accounts.every((account) => account.equity !== null) ? String(equityTotal) : '',
     unrealizedPnl: totalOf((slice) => slice.unrealizedPnl),
     exposure: totalOf((slice) => slice.exposure),
     openOrders,
