@@ -765,7 +765,9 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       const handle = (data: unknown, ws: AlpacaSocket): void => {
         const text = typeof data === 'string'
           ? data
-          : data instanceof Uint8Array ? Buffer.from(data).toString('utf8') : undefined;
+          : data instanceof ArrayBuffer
+            ? new TextDecoder().decode(new Uint8Array(data))
+            : data instanceof Uint8Array ? Buffer.from(data).toString('utf8') : undefined;
         if (text === undefined || text.trim() === '') return;
         let message: Record<string, unknown>;
         try {
@@ -814,7 +816,9 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
         }
         socket = ws;
         ws.onopen = () => {
-          ws.send(JSON.stringify({ action: 'authenticate', data: { key_id: creds.apiKey, secret_key: creds.apiSecret } }));
+          // 交易流文档（docs.alpaca.markets/us/docs/websocket-streaming）：
+          // action=auth + key/secret；与行情流的 authenticate 不同。
+          ws.send(JSON.stringify({ action: 'auth', key: creds.apiKey, secret: creds.apiSecret }));
         };
         ws.onmessage = (event) => handle(event.data, ws);
         ws.onerror = () => {

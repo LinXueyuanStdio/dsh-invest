@@ -445,7 +445,7 @@ describe('Alpaca 私有推送', () => {
     for (let index = 0; index < 10; index += 1) await Promise.resolve();
     socket.onopen?.({});
     expect(JSON.parse(socket.sent[0]!)).toEqual({
-      action: 'authenticate', data: { key_id: 'test-key', secret_key: 'test-secret' },
+      action: 'auth', key: 'test-key', secret: 'test-secret',
     });
     socket.onmessage?.({ data: JSON.stringify({ stream: 'authorization', data: { status: 'authorized' } }) });
     expect(JSON.parse(socket.sent[1]!)).toEqual({ action: 'listen', data: { streams: ['trade_updates'] } });

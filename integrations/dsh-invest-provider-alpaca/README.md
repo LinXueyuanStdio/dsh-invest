@@ -51,7 +51,7 @@ Alpaca 的美股分钟与日线 K 线。
 - `GET /v2/orders?status=open`、`GET /v2/orders/{id}`。
 - `DELETE /v2/orders/{id}`（先按 client id 找到订单号再撤单）。
 - `GET /v2/account`、`GET /v2/positions`、`GET /v2/assets/{symbol}`。
-- 用户数据流：`authenticate` → `authorized` → `listen: ["trade_updates"]`。
+- 用户数据流：`{action:"auth",key,secret}` → `authorized` → `listen: ["trade_updates"]`（Paper 的帧是二进制，按 UTF-8 解码）。
 
 **明确不支持**（本执行器拒绝，不会偷偷改名）：原生 post-only、reduce-only、独立止盈单。
 Alpaca 的 `bracket` / `oco` / `oto` 与 extended_hours 本轮未接（核心 OrderIntent 没有对应字段）。
