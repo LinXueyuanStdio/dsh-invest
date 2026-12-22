@@ -125,6 +125,8 @@ function orderFields(data: Record<string, unknown>): Mutable<OrderFields> {
 
 function fillFields(data: Record<string, unknown>): Mutable<FillFields> {
   const patch: Mutable<FillFields> = {};
+  const notional = number(data['notional']);
+  if (notional !== undefined && notional > 0) patch.notional = notional;
   const fee = number(data['fee']);
   if (fee !== undefined) patch.fee = fee;
   const executorId = text(data['executorId']);

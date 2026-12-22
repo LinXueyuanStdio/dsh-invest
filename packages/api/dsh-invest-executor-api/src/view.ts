@@ -154,6 +154,8 @@ export interface FillView {
   readonly mode: ExecutorMode;
   readonly qty: string;
   readonly price: string;
+  /** 执行器给出的报价币成交额。 */
+  readonly notional?: string;
   readonly fee?: string;
   /** 结构化标的；组合与跳转都读它。 */
   readonly instrument?: InstrumentRef;
@@ -944,6 +946,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       mode: fill.mode ?? 'paper',
       qty: decimalOf(fill.qty),
       price: decimalOf(fill.price),
+      ...(fill.notional === undefined ? {} : { notional: decimalOf(fill.notional) }),
       ...(fill.fee === undefined ? {} : { fee: decimalOf(fill.fee) }),
       ...(instrument === undefined ? {} : { instrument }),
       ...((fill.side ?? order?.side) === undefined ? {} : { side: fill.side ?? order?.side }),

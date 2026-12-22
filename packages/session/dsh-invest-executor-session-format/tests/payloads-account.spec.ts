@@ -121,6 +121,10 @@ test('order core fields are typed; the order entity itself stays executor-owned'
 test('fill keeps identity/accounting core; fee and venue fields are executor-owned', () => {
   ok('fill/fill', { fillId: 'fl_31', orderId: 'co_84f1', qty: 0.05, price: 68_420, source: 'external' });
   ok('fill/fill', fill);
+  ok('fill/fill', { ...fill, notional: 200 });
+  for (const notional of [0, -1, '200', NaN, Infinity]) {
+    bad('fill/fill', { ...fill, notional }, 'notional');
+  }
   ok('fill/fill', { ...fill, source: 'reconciled', fee: 0 });
   // 返佣可以是负数；成交实体里还有资金费、合约张数这类执行器字段。
   ok('fill/fill', {

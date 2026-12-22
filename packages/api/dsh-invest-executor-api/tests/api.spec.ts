@@ -447,6 +447,21 @@ it('book 快照的杠杆/强平/保证金模式不会被读侧丢掉，模式取
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'live' });
 });
 
+it('反向成交在视图和活动中保留报价币成交额，不用数量乘价格代替', async () => {
+  const data = {
+    orderId: 'c1', qty: 2, price: 50_000, source: 'session', executorId: PERP, accountId: 'a-perp',
+    instrument: { venue: 'binance', ticker: 'BTCUSD', market: 'inverse-btc' },
+  };
+  const view = await apiOf([
+    ...BASE,
+    event(11, 'fill/fill', { ...data, fillId: 'f1', notional: 200 }),
+    event(12, 'fill/fill', { ...data, fillId: 'f2' }),
+  ]).snapshot('exs_1');
+  expect(view.fills[0]).toMatchObject({ qty: '2', price: '50000', notional: '200' });
+  expect(view.fills[1]).not.toHaveProperty('notional');
+  expect(view.activity.find((row) => row.seq === 11)?.data).toHaveProperty('notional', 200);
+});
+
 it('成交带上标的与方向：成交自己没写标的时按订单补', () => {
   const view = viewOf([
     ...BASE,

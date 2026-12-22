@@ -16,11 +16,12 @@ import { turnsOf } from './turn-outline.ts';
 
 /** 检查点里的状态版本；投影/裁剪口径变了就 +1。 */
 /*
+ * 4：成交投影保留执行器写入的报价币成交额；旧检查点缺失它，需从日志恢复。
  * 3：持仓/订单/成交的 instrument 从展示串改成结构化 { venue, ticker, market? }。
  * 2 的检查点里还是字符串，复用会让组合视图在 instrumentKeyOf 上炸；版本不匹配
  * 就回落到全量重放。
  */
-export const PROJECTION_STATE_VERSION: number = 3;
+export const PROJECTION_STATE_VERSION: number = 4;
 
 const LIVE_ORDER_KEEP = 500;
 const LIVE_FILL_KEEP = 500;

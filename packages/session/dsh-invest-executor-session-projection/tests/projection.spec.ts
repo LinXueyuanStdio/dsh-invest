@@ -389,6 +389,17 @@ it('locks an unknown order until order/adopted closes it', () => {
     expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
   });
 
+  it('保留报价币成交额，缺失时不从张数与价格推算', () => {
+    const data = { orderId: 'c1', qty: 2, price: 50_000, source: 'session' };
+    const snapshot = projectExecutorSession([
+      CREATED, STARTED,
+      ev(3, 'fill/fill', { ...data, fillId: 'f1', notional: 200 }),
+      ev(4, 'fill/fill', { ...data, fillId: 'f2' }),
+    ]);
+    expect(snapshot.fills.f1).toHaveProperty('notional', 200);
+    expect(snapshot.fills.f2).not.toHaveProperty('notional');
+  });
+
   it('keeps each fill by fillId and the latest book snapshot', () => {
     const snapshot = projectExecutorSession([
       CREATED, STARTED,

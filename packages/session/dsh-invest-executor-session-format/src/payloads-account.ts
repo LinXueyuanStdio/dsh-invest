@@ -153,9 +153,9 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   // 资金费、返佣这类字段由执行器定义。
   'fill/fill': shape(
     ['fillId', 'orderId', 'qty', 'price', 'source'],
-    ['executorId', 'accountId', 'mode', 'instrument'],
+    ['executorId', 'accountId', 'mode', 'instrument', 'notional'],
     {
-      fillId: 'text', orderId: 'text', qty: 'positive', price: 'positive', source: 'source',
+      fillId: 'text', orderId: 'text', qty: 'positive', price: 'positive', notional: 'positive', source: 'source',
       executorId: 'text', accountId: 'text', mode: 'mode', instrument: 'instrument',
     },
   ),

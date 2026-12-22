@@ -126,6 +126,8 @@ export interface Fill {
   readonly qty: number;
   readonly price: number;
   readonly source: OrderSource;
+  /** 执行器给出的报价币成交额。反向合约不能用张数乘以成交价补算。 */
+  readonly notional?: number;
   readonly fee?: number;
   readonly executorId?: string;
   readonly accountId?: string;

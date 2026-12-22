@@ -92,7 +92,7 @@ const DEFAULT_POLL_MS = 500;
 const ACTIVITY_KEYS = [
   'actionId', 'name', 'actor', 'admission', 'status', 'verdict', 'reason', 'rationale',
   'policyId', 'policyVersion', 'dueAt', 'deadline',
-  'executorId', 'accountId', 'mode', 'instrument', 'qty', 'price', 'fee', 'avg', 'filledQty',
+  'executorId', 'accountId', 'mode', 'instrument', 'qty', 'price', 'notional', 'fee', 'avg', 'filledQty',
   'clientOrderId', 'orderId', 'venueOrderId', 'fillId', 'source', 'requestId', 'latencyMs',
   'code', 'retryable', 'text', 'message', 'title', 'cause', 'decision',
   'agentSessionId', 'agentSeq', 'cycleId', 'triggerId', 'fireId', 'watchId', 'driftId',
