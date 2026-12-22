@@ -1129,6 +1129,13 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
 
     probe,
 
+    /** 与 probe 同一口径的连通性对账；对账流程只读账户，不发单。 */
+    async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
+      const state = await probe(account);
+      if (state.state === 'connected') return { ok: true };
+      return { ok: false, ...(state.message === undefined ? {} : { message: state.message }) };
+    },
+
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       try {
         return await withClient(account, async (client, credentials) => {

@@ -547,6 +547,21 @@ describe('Futu 原生执行器：probe / watch', () => {
     expect(await testExecutor(noAccounts.opener).probe!(ACCOUNT_HK)).toMatchObject({ state: 'unauthorized' });
   });
 
+  it('reconcile 复用 probe：connected 时 ok，未授权时说明原因', async () => {
+    const ready = fakeOpenD({
+      onSend(cmd, _fields, socket) {
+        if (cmd === 2001) socket.push(responseFrame({ cmd, body: accList([{ env: 0, acc: 12345n, markets: [1] }]) }));
+      },
+    });
+    expect(await testExecutor(ready.opener).reconcile!(ACCOUNT_HK)).toEqual({ ok: true });
+    const locked = fakeOpenD({
+      onSend(cmd, _fields, socket) {
+        if (cmd === 2001) socket.push(responseFrame({ cmd, body: errorResponse(-1, '请先解锁交易') }));
+      },
+    });
+    expect(await testExecutor(locked.opener).reconcile!(ACCOUNT_HK)).toMatchObject({ ok: false });
+  });
+
   it('watch 先分发 2208 推送再处理 2008 响应，断线退避重连并重订阅，退订清理', async () => {
     const events: { kind: string; at: number; clientOrderId?: string }[] = [];
     let subRequests = 0;
