@@ -46,6 +46,42 @@ it('可用资金与购买力来自账户快照，缺省时不渲染这两格', (
   expect(withoutMetrics).not.toContain('data-account-buying-power');
 });
 
+it('冻结资金、当日/已实现盈亏、保证金与风险率按快照字段渲染，缺省时不出现', () => {
+  const withMetrics = renderToStaticMarkup(
+    <TradeView t={translatorFor('zh')} view={sessionView()} selectedAccountIds={['a1']}
+      tradeStats={{ a1: {
+        equity: 1200, pnl: 12, positionsValue: 200, cash: 800,
+        frozenCash: 150, dayPnl: -3.5, realizedPnl: 25, margin: 300, maintenanceMargin: 120, riskRatio: 0.25,
+      } }} />,
+  );
+  expect(withMetrics).toContain('data-account-frozen');
+  expect(withMetrics).toContain('冻结资金');
+  expect(withMetrics).toContain('150.00');
+  expect(withMetrics).toContain('data-account-day-pnl');
+  expect(withMetrics).toContain('当日盈亏');
+  expect(withMetrics).toContain('-3.50');
+  expect(withMetrics).toContain('data-account-realized');
+  expect(withMetrics).toContain('已实现盈亏');
+  expect(withMetrics).toContain('+25.00');
+  expect(withMetrics).toContain('data-account-margin');
+  expect(withMetrics).toContain('保证金');
+  expect(withMetrics).toContain('300.00');
+  expect(withMetrics).toContain('data-account-maintenance');
+  expect(withMetrics).toContain('维持保证金');
+  expect(withMetrics).toContain('120.00');
+  expect(withMetrics).toContain('data-account-risk-ratio');
+  expect(withMetrics).toContain('风险率');
+  expect(withMetrics).toContain('0.25');
+
+  const withoutMetrics = renderToStaticMarkup(
+    <TradeView t={translatorFor('zh')} view={sessionView()} selectedAccountIds={['a1']}
+      tradeStats={{ a1: { equity: 1200, pnl: 12, positionsValue: 200, cash: 800 } }} />,
+  );
+  for (const key of ['frozen', 'day-pnl', 'realized', 'margin', 'maintenance', 'risk-ratio']) {
+    expect(withoutMetrics).not.toContain(`data-account-${key}`);
+  }
+});
+
 it('falls back to the view projection and the placeholder without host data', () => {
   const html = renderToStaticMarkup(<TradeView t={translatorFor('zh')} view={sessionView()} />);
   expect(html).toContain('data-equity-placeholder');

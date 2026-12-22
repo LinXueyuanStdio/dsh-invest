@@ -292,6 +292,12 @@ export const DICT_ZH = {
   'executor.trade.accountCash': '现金',
   'executor.trade.accountAvailable': '可用资金',
   'executor.trade.accountBuyingPower': '购买力',
+  'executor.trade.accountFrozen': '冻结资金',
+  'executor.trade.accountDayPnl': '当日盈亏',
+  'executor.trade.accountRealized': '已实现盈亏',
+  'executor.trade.accountMargin': '保证金',
+  'executor.trade.accountMaintenance': '维持保证金',
+  'executor.trade.accountRiskRatio': '风险率',
   'executor.trade.accountPositions': '持仓市值',
   'executor.trade.accountPnl': '未实现盈亏',
 

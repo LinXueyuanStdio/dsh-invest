@@ -576,6 +576,22 @@ it('offers the account filter on the equity card when the session has several ac
   vi.unstubAllGlobals();
 });
 
+it('accountStatsOf 透传快照里的冻结资金、已实现盈亏、保证金、风险率，并以账户 dayPnl 兜底', () => {
+  const snapshot = {
+    ...view,
+    accounts: [{
+      ...view.accounts[0], availableCash: '90', buyingPower: '200', frozenCash: '10',
+      realizedPnl: '5', dayPnl: '2', margin: '50', maintenanceMargin: '20', riskRatio: '0.25',
+    }],
+    portfolio: { ...view.portfolio, byAccount: [{ accountId: 'a1', equity: '1000', exposure: '0', unrealizedPnl: '0' }] },
+  };
+  const stats = accountStatsOf(snapshot as unknown as ExecutorSessionView);
+  expect(stats['a1']).toMatchObject({
+    availableCash: 90, buyingPower: 200, frozenCash: 10,
+    realizedPnl: 5, dayPnl: 2, margin: 50, maintenanceMargin: 20, riskRatio: 0.25,
+  });
+});
+
 it('账户统计沿用结算币敞口，跳过未读取的实盘账户', () => {
   const snapshot = {
     ...view,

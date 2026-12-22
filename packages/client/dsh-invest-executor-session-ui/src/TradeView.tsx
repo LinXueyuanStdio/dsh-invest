@@ -12,6 +12,11 @@ export interface TradeAccountStat {
   readonly cash?: number;
   readonly availableCash?: number;
   readonly buyingPower?: number;
+  readonly frozenCash?: number;
+  readonly realizedPnl?: number;
+  readonly margin?: number;
+  readonly maintenanceMargin?: number;
+  readonly riskRatio?: number;
   readonly startingEquity?: number;
 }
 
@@ -219,6 +224,12 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
           const cash = stat?.cash;
           const available = stat?.availableCash;
           const buyingPower = stat?.buyingPower;
+          const frozen = stat?.frozenCash;
+          const dayPnl = stat?.dayPnl;
+          const realized = stat?.realizedPnl;
+          const margin = stat?.margin;
+          const maintenance = stat?.maintenanceMargin;
+          const riskRatio = stat?.riskRatio;
           const positions = stat?.positionsValue ?? numeric(slice.exposure);
           return (
             <div key={`${slice.executorId}-${slice.accountId}`} className="dsh-invest-executor-session-account-slice" data-account-slice>
@@ -234,10 +245,28 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
               {buyingPower === undefined ? null : (
                 <span className="dsh-invest-executor-session-account-slice-cell" data-account-buying-power><small>{t('executor.trade.accountBuyingPower')}</small>{money(t, buyingPower)}</span>
               )}
+              {frozen === undefined ? null : (
+                <span className="dsh-invest-executor-session-account-slice-cell" data-account-frozen><small>{t('executor.trade.accountFrozen')}</small>{money(t, frozen)}</span>
+              )}
               <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountPositions')}</small>{money(t, positions)}</span>
               <span className={pnl === undefined || pnl === 0 ? 'dsh-invest-executor-session-account-slice-cell' : pnl < 0 ? 'dsh-invest-executor-session-account-slice-cell dsh-invest-executor-session-trade-down' : 'dsh-invest-executor-session-account-slice-cell dsh-invest-executor-session-trade-up'}>
                 <small>{t('executor.trade.accountPnl')}</small>{pnl === undefined ? t('executor.dash') : signedAmount(t, pnl)}
               </span>
+              {dayPnl === undefined ? null : (
+                <span className="dsh-invest-executor-session-account-slice-cell" data-account-day-pnl><small>{t('executor.trade.accountDayPnl')}</small>{signedAmount(t, dayPnl)}</span>
+              )}
+              {realized === undefined ? null : (
+                <span className="dsh-invest-executor-session-account-slice-cell" data-account-realized><small>{t('executor.trade.accountRealized')}</small>{signedAmount(t, realized)}</span>
+              )}
+              {margin === undefined ? null : (
+                <span className="dsh-invest-executor-session-account-slice-cell" data-account-margin><small>{t('executor.trade.accountMargin')}</small>{money(t, margin)}</span>
+              )}
+              {maintenance === undefined ? null : (
+                <span className="dsh-invest-executor-session-account-slice-cell" data-account-maintenance><small>{t('executor.trade.accountMaintenance')}</small>{money(t, maintenance)}</span>
+              )}
+              {riskRatio === undefined ? null : (
+                <span className="dsh-invest-executor-session-account-slice-cell" data-account-risk-ratio><small>{t('executor.trade.accountRiskRatio')}</small>{String(riskRatio)}</span>
+              )}
             </div>
           );
         })}

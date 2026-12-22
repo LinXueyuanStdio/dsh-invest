@@ -283,6 +283,12 @@ export const DICT_EN = {
   'executor.trade.accountCash': 'Cash',
   'executor.trade.accountAvailable': 'Available cash',
   'executor.trade.accountBuyingPower': 'Buying power',
+  'executor.trade.accountFrozen': 'Frozen cash',
+  'executor.trade.accountDayPnl': 'Day P&L',
+  'executor.trade.accountRealized': 'Realized PnL',
+  'executor.trade.accountMargin': 'Margin',
+  'executor.trade.accountMaintenance': 'Maintenance margin',
+  'executor.trade.accountRiskRatio': 'Risk ratio',
   'executor.trade.accountPositions': 'Positions value',
   'executor.trade.accountPnl': 'Unrealized PnL',
 

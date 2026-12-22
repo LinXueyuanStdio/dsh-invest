@@ -196,7 +196,13 @@ export function accountStatsOf(
     const cash = account.cash === undefined ? Number.NaN : Number(account.cash);
     const available = account.availableCash === undefined ? Number.NaN : Number(account.availableCash);
     const buyingPower = account.buyingPower === undefined ? Number.NaN : Number(account.buyingPower);
-    const today = dayPnl?.get(account.accountId);
+    const frozen = account.frozenCash === undefined ? Number.NaN : Number(account.frozenCash);
+    const realized = account.realizedPnl === undefined ? Number.NaN : Number(account.realizedPnl);
+    const margin = account.margin === undefined ? Number.NaN : Number(account.margin);
+    const maintenance = account.maintenanceMargin === undefined ? Number.NaN : Number(account.maintenanceMargin);
+    const riskRatio = account.riskRatio === undefined ? Number.NaN : Number(account.riskRatio);
+    const snapshotDay = account.dayPnl === undefined ? Number.NaN : Number(account.dayPnl);
+    const today = dayPnl?.get(account.accountId) ?? (Number.isFinite(snapshotDay) ? snapshotDay : undefined);
     stats[account.accountId] = {
       equity,
       positionsValue,
@@ -204,6 +210,11 @@ export function accountStatsOf(
       ...(Number.isFinite(cash) ? { cash } : {}),
       ...(Number.isFinite(available) ? { availableCash: available } : {}),
       ...(Number.isFinite(buyingPower) ? { buyingPower } : {}),
+      ...(Number.isFinite(frozen) ? { frozenCash: frozen } : {}),
+      ...(Number.isFinite(realized) ? { realizedPnl: realized } : {}),
+      ...(Number.isFinite(margin) ? { margin } : {}),
+      ...(Number.isFinite(maintenance) ? { maintenanceMargin: maintenance } : {}),
+      ...(Number.isFinite(riskRatio) ? { riskRatio } : {}),
       ...(today === undefined ? {} : { dayPnl: today }),
       ...(starting === undefined ? {} : { startingEquity: starting }),
     };
