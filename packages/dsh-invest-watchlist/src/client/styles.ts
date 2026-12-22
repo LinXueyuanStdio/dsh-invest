@@ -3847,6 +3847,22 @@ const CSS = `
   line-height: 16px;
 }
 
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle [data-row-part='body'],
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle [data-row-part='icon'],
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle [data-row-part='content'],
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle svg {
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle:hover,
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle:hover [data-row-part='icon'],
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle:hover [data-row-part='content'],
+.dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle:hover svg {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
 .dsh-invest-watchlist-panel .dsh-invest-watchlist-panel-footer .dsh-invest-watchlist-panel-footer-toggle:hover {
   color: var(--dsw-alias-label-primary, inherit);
 }
