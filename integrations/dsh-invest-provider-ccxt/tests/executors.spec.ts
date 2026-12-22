@@ -347,6 +347,18 @@ describe('snapshot / funding / probe / reconcile', () => {
     });
   });
 
+  it('fetchBalance 给了 free/used 时映射为 availableCash / frozenCash', async () => {
+    const executor = createCcxtExecutor({
+      credentials: credentialStore(), info: INFO, market: 'spot', mode: 'live', scope: scope(),
+      load: async () => fakeExchange({
+        async fetchBalance() { return { total: { USDT: 100 }, free: { USDT: 70 }, used: { USDT: 30 } }; },
+      }),
+    });
+    await expect(executor.snapshot!(ACCOUNT)).resolves.toMatchObject({
+      cash: 100, availableCash: 70, frozenCash: 30,
+    });
+  });
+
   it('永续:持仓取 fetchPositions,权益等于现金', async () => {
     const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'linear-usdt', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(executor.snapshot!(ACCOUNT)).resolves.toEqual({

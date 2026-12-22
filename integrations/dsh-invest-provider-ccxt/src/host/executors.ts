@@ -595,11 +595,22 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       if (typeof exchange.fetchBalance !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 fetchBalance`);
       const balance = recordOf(await exchange.fetchBalance());
       const total = recordOf(balance['total']);
+      const free = recordOf(balance['free']);
+      const used = recordOf(balance['used']);
       let cash = 0;
+      let availableCash = 0;
+      let frozenCash = 0;
+      let sawFreeUsed = false;
       for (const stable of STABLES) {
         const value = numberOf(total, stable);
         if (value !== undefined && value > 0) cash += value;
+        // 只有交易所真的给了 free/used 才报可用/冻结；缺省保持 undefined 而不是 0。
+        const available = numberOf(free, stable);
+        if (available !== undefined) { availableCash += available; sawFreeUsed = true; }
+        const frozen = numberOf(used, stable);
+        if (frozen !== undefined) { frozenCash += frozen; sawFreeUsed = true; }
       }
+      const cashSplit = sawFreeUsed ? { availableCash, frozenCash } : {};
 
       if (derivative) {
         const positions: HoldingView[] = [];
@@ -633,7 +644,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
             });
           }
         }
-        return { cash, positions, equity: cash };
+        return { cash, positions, equity: cash, ...cashSplit };
       }
 
       const positions: HoldingView[] = [];
@@ -659,7 +670,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
           notional: qty * markPrice,
         });
       }
-      return { cash, positions };
+      return { cash, positions, ...cashSplit };
     },
 
     async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
