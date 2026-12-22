@@ -13,18 +13,18 @@ const ACCOUNT: TradingAccount = {
   defaultRiskRuleId: 'human-approval', createdAt: 0, updatedAt: 0,
 };
 
-function fakeContext(): LongbridgeWatchContext & {
+interface FakeContext extends LongbridgeWatchContext {
   readonly topics: number[][];
-  readonly unsubscribe: ReturnType<typeof vi.fn>;
-  readonly close: ReturnType<typeof vi.fn>;
   emit(event: LongbridgeOrderPush, error?: Error | null): void;
-} {
+}
+
+function fakeContext(): FakeContext {
   let callback: ((error: Error | null, event: LongbridgeOrderPush) => void) | undefined;
   const topics: number[][] = [];
   return {
     topics,
-    unsubscribe: vi.fn(async () => undefined),
-    close: vi.fn(),
+    unsubscribe: vi.fn(async (_topics: readonly number[]): Promise<void> => undefined),
+    close: vi.fn((): void => undefined),
     setOnOrderChanged(next) { callback = next; },
     async subscribe(value) { topics.push([...value]); },
     emit(event, error = null) { callback?.(error, event); },
