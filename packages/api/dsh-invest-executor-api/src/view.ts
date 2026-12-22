@@ -553,6 +553,30 @@ function decimalOf(value: unknown): string {
   return '';
 }
 
+// 输入都是有限数的十进制表示，可能含科学计数法。对齐小数位后求和，最后才舍入。
+function sumAmounts(values: readonly (string | null | undefined)[], digits?: number): string {
+  let total = 0n;
+  let scale = 0;
+  for (const value of values) {
+    if (!value) return '';
+    const [mantissa, exp = '0'] = value.split('e');
+    const [whole, fraction = ''] = mantissa!.split('.');
+    const places = fraction.length - Number(exp);
+    const next = Math.max(scale, places);
+    total = total * 10n ** BigInt(next - scale) + BigInt(whole! + fraction) * 10n ** BigInt(next - places);
+    scale = next;
+  }
+  const precision = digits ?? scale;
+  const divisor = 10n ** BigInt(Math.max(0, scale - precision));
+  const magnitude = (total < 0n ? -total : total) * 10n ** BigInt(Math.max(0, precision - scale));
+  const rounded = (magnitude + divisor / 2n) / divisor;
+  const sign = total < 0n && rounded !== 0n ? '-' : '';
+  const text = String(rounded).padStart(precision + 1, '0');
+  if (precision === 0) return sign + text;
+  const result = sign + text.slice(0, -precision) + '.' + text.slice(-precision);
+  return digits === undefined ? result.replace(/0+$/, '').replace(/\.$/, '') : result;
+}
+
 function numberField(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
@@ -645,12 +669,14 @@ interface BookBalance {
 /** book/snapshot 的仓位/余额是本仓写入的已知形状（adapter 侧），坏行只丢自己。 */
 interface BookFacts {
   readonly positions: readonly PositionView[];
-  readonly balances: Readonly<Record<string, BookBalance>>;
+  readonly balances: ReadonlyMap<string, BookBalance>;
+  /** 有快照但没有完整仓位列表时记 null；空列表记 0。 */
+  readonly positionCounts: ReadonlyMap<string, number | null>;
 }
 
 function bookOf(
   snapshot: ExecutorSessionSnapshot,
-  modeOfAccount: (accountId: string) => ExecutorMode | undefined,
+  accounts: readonly ComposedAccount[],
   marketTypeOf: ExecutorSessionViewInput['executorMarketTypeOf'],
 ): BookFacts {
   /*
@@ -661,9 +687,14 @@ function bookOf(
     ? (snapshot.book === undefined ? [] : [snapshot.book])
     : Object.values(snapshot.books);
   const positions: PositionView[] = [];
-  const balances: Record<string, BookBalance> = {};
+  const balances = new Map<string, BookBalance>();
+  const positionCounts = new Map<string, number | null>();
   for (const book of books) {
-    for (const row of Array.isArray(book.positions) ? book.positions : []) {
+    const account = accounts.find((entry) => entry.accountId === book.accountId && entry.executorId === book.executorId);
+    if (account === undefined) continue;
+    const rows = Array.isArray(book.positions) ? book.positions : undefined;
+    positionCounts.set(book.accountId, rows?.length ?? null);
+    for (const row of rows ?? []) {
       const position = plain(row);
       if (position === undefined) continue;
       const instrument = instrumentOf(position['instrument']);
@@ -674,8 +705,10 @@ function bookOf(
       // 反向合约的 qty 是张数，notional 是报价币面值，浮盈用结算币表示。
       const market = instrument.market ?? marketTypeOf?.(book.executorId);
       const inverse = market?.startsWith('inverse-');
-      const notional = numberField(position['notional'])
-        ?? (inverse || qty === undefined || mark === undefined ? undefined : qty * mark);
+      const reported = numberField(position['notional']);
+      const notional = inverse
+        ? (reported === 0 ? undefined : reported)
+        : reported ?? (qty === undefined || mark === undefined || mark <= 0 ? undefined : numberField(qty * mark));
       const liquidationPrice = numberField(position['liquidationPrice']);
       const leverage = numberField(position['leverage']);
       const valuation = qty !== undefined && avg !== undefined && mark !== undefined
@@ -688,7 +721,7 @@ function bookOf(
           ...(leverage === undefined ? {} : { leverage }),
         })
         : {};
-      const unrealized = valuation.unrealizedPnl;
+      const unrealized = numberField(valuation.unrealizedPnl);
       const sellable = numberField(position['sellable']);
       const todayQty = numberField(position['today']);
       const frozenQty = numberField(position['frozen']);
@@ -698,9 +731,8 @@ function bookOf(
       positions.push({
         executorId: book.executorId,
         accountId: book.accountId,
-        instrument,
-        // 仓位模式来自账户的出生事实，不是 book 自己：live 的仓位也曾被写成 paper。
-        mode: modeOfAccount(book.accountId) ?? 'paper',
+        instrument: market === undefined ? instrument : { ...instrument, market },
+        mode: account.mode,
         qty: decimalOf(position['qty']),
         avg: decimalOf(position['avg']),
         ...(mark === undefined ? {} : { mark: String(mark) }),
@@ -718,9 +750,9 @@ function bookOf(
     }
     const raw = plain(book.balances);
     if (raw !== undefined) {
-      const money = (key: string): string | null => (typeof raw[key] === 'number' ? String(raw[key]) : null);
-      balances[book.accountId] = {
-        currency: textOf(raw['currency']) ?? null,
+      const money = (key: string): string | null => decimalOf(numberField(raw[key])) || null;
+      balances.set(book.accountId, {
+        currency: textOf(raw['currency'])?.trim() || null,
         cash: money('cash'),
         equity: money('equity'),
         availableCash: money('availableCash'),
@@ -732,10 +764,10 @@ function bookOf(
         realizedPnl: money('realizedPnl'),
         dayPnl: money('dayPnl'),
         riskRatio: money('riskRatio'),
-      };
+      });
     }
   }
-  return { positions, balances };
+  return { positions, balances, positionCounts };
 }
 
 /** 一条 `action/call` 里的下单参数 → 审批卡上的拟下单行；只读，不写入任何事实。 */
@@ -798,9 +830,7 @@ export interface ExecutorSessionViewInput {
 export function createExecutorSessionView(input: ExecutorSessionViewInput): ExecutorSessionView {
   const { header, snapshot } = input;
   const eventTimes = input.eventTimes ?? new Map((input.events ?? []).map((event) => [event.seq, event.at]));
-  const accountModeOf = (accountId: string): ExecutorMode | undefined =>
-    header.accounts.find((entry) => entry.accountId === accountId)?.mode;
-  const book = bookOf(snapshot, accountModeOf, input.executorMarketTypeOf);
+  const book = bookOf(snapshot, header.accounts, input.executorMarketTypeOf);
   const actionsFacts = input.actionFacts ?? actionFactsOf(input.events ?? []);
   const modeOf = (target: ActionTarget): ExecutorMode => target.kind === 'executor'
     ? header.accounts.find((entry) => entry.executorId === target.executorId && entry.accountId === target.accountId)?.mode ?? 'paper'
@@ -834,7 +864,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     const config = projected ?? accountConfig.get(entry.accountId);
     const marginMode = config?.marginMode ?? entry.marginMode;
     const positionMode = config?.positionMode ?? entry.positionMode;
-    const balance = book.balances[entry.accountId];
+    const balance = book.balances.get(entry.accountId);
+    const initial = entry.mode === 'paper' && !book.positionCounts.has(entry.accountId);
     return {
       accountId: entry.accountId,
       executorId: entry.executorId,
@@ -842,8 +873,8 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       mode: entry.mode,
       venue: entry.venue,
       ...(entry.instruments.length === 0 ? {} : { instruments: [...entry.instruments] }),
-      equity: balance?.equity ?? (entry.initialCash === undefined ? null : String(entry.initialCash)),
-      currency: balance?.currency ?? input.executorSettleCurrencyOf?.(entry.executorId) ?? null,
+      equity: balance?.equity ?? (initial && entry.initialCash !== undefined ? decimalOf(entry.initialCash) : null),
+      currency: balance?.currency ?? (input.executorSettleCurrencyOf?.(entry.executorId)?.trim() || null),
       ...(balance?.cash === undefined || balance.cash === null ? {} : { cash: balance.cash }),
       ...(balance?.availableCash === undefined || balance.availableCash === null ? {} : { availableCash: balance.availableCash }),
       ...(balance?.buyingPower === undefined || balance.buyingPower === null ? {} : { buyingPower: balance.buyingPower }),
@@ -1040,60 +1071,45 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     .map((approval) => approval.orderView?.clientOrderId)
     .filter((id): id is string => id !== undefined));
   const currencies = [...new Set(accounts.flatMap((account) => account.currency === null ? [] : [account.currency]))];
-  const equityTotal = accounts.reduce((sum, account) => sum + (Number(account.equity) || 0), 0);
-  /*
-   * 一条 book 只对应一个账户；按 accountId 把仓位归到各自的切片。空账本不是
-   * 「读不到」：没有持仓时浮盈与敞口就是 0，把空字符串留给界面会让账户行永远
-   * 显示「尚未读到」。
-   */
-  const inverse = (row: PositionView) =>
-    (row.instrument.market ?? input.executorMarketTypeOf?.(row.executorId))?.startsWith('inverse-');
-  const sliceOf = (account: AccountView): PortfolioSlice => {
+  const inverse = (row: PositionView) => row.instrument.market?.startsWith('inverse-');
+  const slices = accounts.map((account) => {
     const rows = book.positions.filter((position) => position.accountId === account.accountId);
-    /*
-     * 纸上账户一出生就是空仓，没有 book 也能断言 0；实盘/测试网没有 book 是
-     * 「还没读到账户」，不能把未知写成 0 —— 那会让用户以为没有敞口。
-     */
-    const reported = snapshot.books?.[account.accountId]
-      ?? (snapshot.book?.accountId === account.accountId ? snapshot.book : undefined);
-    const unknown = rows.length === 0 && !Array.isArray(reported?.positions) && account.mode !== 'paper';
-    const digits = rows.some(inverse) ? 8 : 2;
-    const total = (pick: (position: PositionView) => string | undefined): string => {
-      if (rows.length === 0) return unknown ? '' : '0.00';
-      const values = rows.map(pick);
-      if (values.some((value) => value === undefined)) return '';
-      return values.reduce<number>((sum, value) => sum + (Number(value) || 0), 0).toFixed(digits);
-    };
-    return {
+    // 只有还没有第一帧快照的纸上账户可以推定空仓。解析失败的行也不能当空仓。
+    const expected = book.positionCounts.get(account.accountId);
+    const complete = expected === rows.length || (expected === undefined && account.mode === 'paper');
+    const unrealized = account.unrealizedPnl !== undefined
+      ? [account.unrealizedPnl]
+      : complete ? rows.map((position) => position.unrealizedPnl) : [undefined];
+    const exposure = complete ? rows.map((position) => {
+      if (!inverse(position)) return position.notional;
+      const mark = Number(position.mark);
+      return position.notional !== undefined && mark > 0 ? decimalOf(Math.abs(Number(position.notional)) / mark) : undefined;
+    }) : [undefined];
+    const market = input.executorMarketTypeOf?.(account.executorId);
+    const digits = market?.startsWith('inverse-') || rows.some(inverse) ? 8 : 2;
+    const slice: PortfolioSlice = {
       executorId: account.executorId,
       accountId: account.accountId,
       mode: account.mode,
       currency: account.currency,
       equity: account.equity,
-      unrealizedPnl: total((position) => position.unrealizedPnl),
-      exposure: total((position) => {
-        if (!inverse(position)) return position.notional;
-        const mark = Number(position.mark);
-        return position.notional !== undefined && mark > 0 ? String(Math.abs(Number(position.notional)) / mark) : undefined;
-      }),
+      unrealizedPnl: sumAmounts(unrealized, digits),
+      exposure: sumAmounts(exposure, digits),
     };
-  };
-  const byAccount = accounts.map(sliceOf);
-  const comparable = accounts.length === 1 || (currencies.length === 1 && accounts.every((account) => account.currency !== null));
-  const digits = book.positions.some(inverse) ? 8 : 2;
-  const totalOf = (pick: (slice: PortfolioSlice) => string): string => {
-    if (!comparable || byAccount.some((slice) => pick(slice) === '')) return '';
-    return byAccount.reduce<number>((sum, slice) => sum + (Number(pick(slice)) || 0), 0).toFixed(digits);
-  };
+    return { slice, unrealized, exposure, digits };
+  });
+  const comparable = accounts.length === 1 || (currencies.length === 1 && currencies[0] !== 'mixed'
+    && accounts.every((account) => account.currency !== null));
+  const digits = slices.some((row) => row.digits === 8) ? 8 : 2;
   const portfolio: PortfolioView = {
     asOfSeq: snapshot.asOfSeq,
     currency: currencies.length === 0 ? '' : currencies.length === 1 ? currencies[0]! : 'mixed',
-    equity: comparable && accounts.every((account) => account.equity !== null) ? String(equityTotal) : '',
-    unrealizedPnl: totalOf((slice) => slice.unrealizedPnl),
-    exposure: totalOf((slice) => slice.exposure),
+    equity: comparable ? sumAmounts(accounts.map((account) => account.equity)) : '',
+    unrealizedPnl: comparable ? sumAmounts(slices.flatMap((row) => row.unrealized), digits) : '',
+    exposure: comparable ? sumAmounts(slices.flatMap((row) => row.exposure), digits) : '',
     openOrders,
     pendingApprovals,
-    byAccount,
+    byAccount: slices.map((row) => row.slice),
   };
 
   const schedule = scheduleFromHeader(header);

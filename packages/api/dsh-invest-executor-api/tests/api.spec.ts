@@ -625,3 +625,71 @@ it.each([1, -1])('反向仓位按面值计算结算币浮盈和敞口，方向 %
   expect(Number(view.portfolio.exposure)).toBeCloseTo(0.0032, 10);
   expect(view.positions[0]!.notional).toBe('200');
 });
+
+it('缺省市场的反向仓位使用执行器市场，不用张数乘价格补面值', () => {
+  const events = [event(1, 'book/snapshot', {
+    executorId: PERP, accountId: 'a-perp', source: 'venue',
+    positions: [{ instrument: { venue: 'v', ticker: 'X' }, qty: 2, avg: 50_000, mark: 62_500 }],
+    balances: { currency: 'BTC', equity: 1 },
+  })];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1', header: header(), snapshot: projectExecutorSession(events), events,
+    actions: [], now: 2000, executorMarketTypeOf: () => 'inverse-btc',
+  });
+  expect(view.positions[0]?.instrument.market).toBe('inverse-btc');
+  expect(view.positions[0]).not.toHaveProperty('notional');
+  expect(view.portfolio).toMatchObject({ unrealizedPnl: '', exposure: '' });
+});
+
+it('已有快照缺少权益或持仓时，不用起始资金或空仓补值，保留账户报告的浮盈', () => {
+  const view = viewOf([event(1, 'book/snapshot', {
+    executorId: PERP, accountId: 'a-perp', source: 'venue',
+    balances: { currency: 'USD', cash: 10, unrealizedPnl: -0.125 },
+  })]);
+  expect(view.accounts[0]).toMatchObject({ equity: null, cash: '10', initialCash: 10000 });
+  expect(view.portfolio).toMatchObject({ equity: '', unrealizedPnl: '-0.13', exposure: '' });
+});
+
+it('实盘不采用执行器与账户不匹配的快照，也不把无法解析的仓位当空仓', () => {
+  const base = liveHeader();
+  const account = base.accounts[0]!;
+  const read = (executorId: string) => {
+    const events = [event(1, 'book/snapshot', {
+      executorId, accountId: account.accountId, source: 'venue',
+      positions: [{ instrument: 'unknown', qty: 1 }], balances: { currency: 'USD', equity: 100 },
+    })];
+    return createExecutorSessionView({
+      executorSessionId: base.sessionId, header: base, snapshot: projectExecutorSession(events),
+      events, actions: [], now: 2000,
+    });
+  };
+  expect(read('other').accounts[0]?.equity).toBeNull();
+  expect(read(account.executorId).portfolio).toMatchObject({ equity: '100', exposure: '', unrealizedPnl: '' });
+});
+
+it('同币种账户合计在最后一步取显示精度，避免浮点尾数与逐账户舍入', () => {
+  const base = header();
+  const accounts = [base.accounts[0]!, { ...base.accounts[0]!, accountId: 'other', executorId: 'paper:other:stock' }];
+  const events = accounts.map(({ accountId, executorId }, i) => event(i + 1, 'book/snapshot', {
+    executorId, accountId, source: 'venue', positions: [],
+    balances: { currency: 'USD', equity: i === 0 ? 0.1 : 0.2, unrealizedPnl: 0.004 },
+  }));
+  const view = createExecutorSessionView({
+    executorSessionId: base.sessionId, header: { ...base, accounts },
+    snapshot: projectExecutorSession(events), events, actions: [], now: 2000,
+  });
+  expect(view.portfolio).toMatchObject({ currency: 'USD', equity: '0.3', unrealizedPnl: '0.01' });
+});
+
+it('反向账户仅有余额时，保留科学计数法的小额权益与浮盈', () => {
+  const events = [event(1, 'book/snapshot', {
+    executorId: PERP, accountId: 'a-perp', source: 'venue',
+    balances: { currency: 'BTC', equity: 1e-7, unrealizedPnl: -1.5e-8 },
+  })];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1', header: header(), snapshot: projectExecutorSession(events), events,
+    actions: [], now: 2000, executorMarketTypeOf: () => 'inverse-btc',
+  });
+  expect(view.portfolio).toMatchObject({ equity: '0.0000001', unrealizedPnl: '-0.00000002', exposure: '' });
+  expect(view.portfolio.byAccount[0]?.unrealizedPnl).toBe('-0.00000002');
+});
