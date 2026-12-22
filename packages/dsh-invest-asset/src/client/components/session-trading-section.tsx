@@ -39,7 +39,7 @@ import {
 } from 'dsh-invest/client';
 import { currentInvestService } from 'dsh-invest/client';
 import { readExecutorSessionEquity } from 'dsh-invest/client';
-import { loadSymbolQuotes } from 'dsh-invest/client';
+import { loadQuoteChartData, loadSymbolQuotes, type QuoteChartData } from 'dsh-invest/client';
 import { formatMoney, formatPct } from '../format.ts';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
 import {
@@ -60,7 +60,7 @@ import { openExecutorSession, openTradingWorkbench } from 'dsh-invest/client';
 import { useAssetKit } from '../viewkit.ts';
 import { SessionEquityHover } from './session-equity-hover.tsx';
 import { markedSessionViewOf, positionPnlAt } from './session-trading-marks.ts';
-import { accountPerformanceOf } from './session-account-performance.ts';
+import { accountPerformanceOf, accountPerformanceOfAccount } from './session-account-performance.ts';
 import type { AssetPortfolio } from '../types.ts';
 import { QuoteHoverCard } from 'dsh-invest-ui-primitives';
 import { QuoteHoverChart, type QuoteHoverChartLabels } from 'dsh-invest/client';
@@ -522,7 +522,7 @@ function quoteHoverLabels(t: Translate): QuoteHoverChartLabels {
   };
 }
 
-export function PositionHoverContent({ t, position, quote, marks, name, target, colorScheme, locale }: {
+export function PositionHoverContent({ t, position, quote, marks, name, target, colorScheme, locale, priceSeries }: {
   readonly t: Translate;
   readonly position: PositionView;
   readonly quote: WatchlistQuote | undefined;
@@ -532,6 +532,7 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
   readonly currency: string;
   readonly colorScheme: 'cn' | 'intl';
   readonly locale: 'zh' | 'en';
+  readonly priceSeries?: PositionPriceSeries;
 }): ReactElement {
   const returnPct = returnPctOf(position);
   const dir = dirOf(returnPct);
@@ -568,7 +569,15 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
     const pnl = positionPnlAt({ ...position, qty: String(point.qty), avg: String(point.avg) }, point.mark);
     return pnl === undefined ? [] : [{ at: point.at, pnl }];
   });
-  const pnlPoints = quotePnlPoints ?? markPnlPoints;
+  const seriesPnlPoints = priceSeries === undefined
+    ? undefined
+    : priceSeries.points.flatMap((point) => {
+      const pnl = positionPnlAt(position, point.price);
+      return pnl === undefined ? [] : [{ at: point.at, pnl }];
+    });
+  const pnlPoints = seriesPnlPoints !== undefined && seriesPnlPoints.length > 0
+    ? seriesPnlPoints
+    : quotePnlPoints ?? markPnlPoints;
   const lastAt = pnlPoints.at(-1)?.at;
   // 历史点停在账本/行情时刻；实时值接在最后。
   const returnPoints = [
@@ -583,9 +592,16 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
     ? undefined
     : Math.abs(marks[marks.length - 1]!.qty) * marks[marks.length - 1]!.avg;
   const quoteXs = quote === undefined ? undefined : sparkXsOfQuote(quote);
-  const returnXs = quotePnlPoints !== undefined && quoteXs !== undefined && quoteXs.length === quotePnlPoints.length
-    ? [...quoteXs, quoteXs.at(-1) ?? 1]
+  const seriesXs = priceSeries !== undefined && seriesPnlPoints !== undefined
+    && seriesPnlPoints.length === priceSeries.points.length
+    ? priceSeries.points.map((point) => Math.min(1, Math.max(0,
+      (point.at - priceSeries.from) / Math.max(1, priceSeries.to - priceSeries.from))))
     : undefined;
+  const returnXs = seriesXs !== undefined
+    ? (livePnl === undefined ? seriesXs : [...seriesXs, 1])
+    : quotePnlPoints !== undefined && quoteXs !== undefined && quoteXs.length === quotePnlPoints.length
+      ? (livePnl === undefined ? quoteXs : [...quoteXs, quoteXs.at(-1) ?? 1])
+      : undefined;
   return (
     <QuoteHoverCard
       display={display}
@@ -631,7 +647,94 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
   );
 }
 
-function PositionRow({ t, position, quote, marks, market, family, currency, palette, colorScheme, locale }: {
+interface PositionPriceSeries {
+  readonly from: number;
+  readonly to: number;
+  readonly mode: QuoteChartData['plan']['mode'];
+  readonly points: readonly { readonly at: number; readonly price: number }[];
+}
+
+function quoteTargetOfPosition(position: PositionView, view: ExecutorSessionView): QuoteChartTarget {
+  const executor = view.executors.find((one) => one.executorId === position.executorId);
+  const market = position.instrument.market ?? executor?.marketType;
+  const family = (market === undefined ? undefined : marketOfKey(market)?.family) ?? familyOfKind(executor?.kind);
+  return {
+    venue: position.instrument.venue,
+    ticker: position.instrument.ticker,
+    ...(market === undefined ? {} : { market }),
+    ...(family === undefined ? {} : { family }),
+  };
+}
+
+function usePositionPriceSeries(
+  positions: readonly PositionView[],
+  view: ExecutorSessionView,
+  locale: 'zh' | 'en',
+): ReadonlyMap<string, PositionPriceSeries> {
+  const [byKey, setByKey] = useState<ReadonlyMap<string, PositionPriceSeries>>(new Map());
+  const targets = positions.map((position) => ({
+    key: instrumentRefKey(position.instrument),
+    target: quoteTargetOfPosition(position, view),
+  }));
+  const signature = targets.map(({ key, target }) => [
+    key, target.venue, target.market ?? '', target.ticker, target.family ?? '',
+  ].join('\u0000')).join('\u0001');
+  useEffect(() => {
+    setByKey(new Map());
+    if (targets.length === 0) return undefined;
+    let alive = true;
+    for (const { key, target } of targets) {
+      void loadQuoteChartData(target, locale, Date.now(), { timeframeMs: 5 * 60_000 }).then((data) => {
+        if (!alive) return;
+        const barMs = 5 * 60_000;
+        const points = data.bars
+          .map((bar) => ({ at: bar.time + barMs, price: bar.close }))
+          .filter((point) => Number.isFinite(point.at) && Number.isFinite(point.price) && point.price > 0);
+        if (points.length < 2) return;
+        const from = data.plan.from ?? points[0]!.at;
+        const to = data.plan.to ?? points.at(-1)!.at;
+        setByKey((previous) => {
+          const next = new Map(previous);
+          next.set(key, { from, to, mode: data.plan.mode, points });
+          return next;
+        });
+      }).catch(() => undefined);
+    }
+    return () => { alive = false; };
+  }, [signature, locale]);
+  return byKey;
+}
+
+function positionPriceSparkOf(
+  priceSeries: PositionPriceSeries | undefined,
+  quote: WatchlistQuote | undefined,
+  currentPrice: number | undefined,
+  returnPct: number | undefined,
+  palette: SparkPalette,
+): string | undefined {
+  if (priceSeries === undefined) return undefined;
+  const points = [...priceSeries.points];
+  const now = Date.now();
+  if (currentPrice !== undefined && Number.isFinite(currentPrice) && currentPrice > 0
+    && points.length > 0 && now > points.at(-1)!.at) {
+    points.push({ at: now, price: currentPrice });
+  }
+  if (points.length < 2) return undefined;
+  const to = Math.max(priceSeries.to, now);
+  const span = to - priceSeries.from;
+  if (!(span > 0)) return undefined;
+  const values = points.map((point) => point.price);
+  const reference = (priceSeries.mode === 'window' ? quote?.open : quote?.prevClose) ?? values[0]!;
+  return sparkDataUri(values, values.at(-1)! >= reference, {
+    width: POSITION_SPARK_WIDTH,
+    height: POSITION_SPARK_HEIGHT,
+    palette,
+    reference,
+    xs: points.map((point) => Math.min(1, Math.max(0, (point.at - priceSeries.from) / span))),
+  });
+}
+
+function PositionRow({ t, position, quote, marks, market, family, currency, palette, colorScheme, locale, priceSeries }: {
   readonly t: Translate;
   readonly position: PositionView;
   readonly quote: WatchlistQuote | undefined;
@@ -642,6 +745,7 @@ function PositionRow({ t, position, quote, marks, market, family, currency, pale
   readonly palette: SparkPalette;
   readonly colorScheme: 'cn' | 'intl';
   readonly locale: 'zh' | 'en';
+  readonly priceSeries?: PositionPriceSeries;
 }): ReactElement {
   const name = quote?.name?.trim() || quote?.code?.trim() || position.instrument.ticker;
   const returnPct = returnPctOf(position);
@@ -651,7 +755,13 @@ function PositionRow({ t, position, quote, marks, market, family, currency, pale
   const sparkFrom = sparkTo - SPARK_WINDOW_MS;
   const sparkWindow = { from: sparkFrom, to: sparkTo };
   const sparkMarks = marks?.filter((point) => point.at >= sparkFrom && point.at <= sparkTo);
-  const spark = quoteSparkUri(quote, {
+  const spark = positionPriceSparkOf(
+    priceSeries,
+    quote,
+    quote?.price ?? amountOf(position.mark),
+    returnPct,
+    palette,
+  ) ?? quoteSparkUri(quote, {
     width: POSITION_SPARK_WIDTH,
     height: POSITION_SPARK_HEIGHT,
     palette,
@@ -720,6 +830,7 @@ function PositionRow({ t, position, quote, marks, market, family, currency, pale
           currency={currency}
           colorScheme={colorScheme}
           locale={locale}
+          {...(priceSeries === undefined ? {} : { priceSeries })}
         />
       )}
       anchor={row}
@@ -737,6 +848,7 @@ function Positions({ t, view, quoteByKey, palette, colorScheme, locale }: {
 }): ReactElement {
   const positions = view.positions;
   const marksByKey = usePositionMarks(view.executorSessionId, positions);
+  const priceSeriesByKey = usePositionPriceSeries(positions, view, locale);
   if (positions.length === 0) {
     return (
       <div className="dsh-invest-asset-session-trading-positions-empty" role="status">
@@ -766,6 +878,7 @@ function Positions({ t, view, quoteByKey, palette, colorScheme, locale }: {
             palette={palette}
             colorScheme={colorScheme}
             locale={locale}
+            priceSeries={priceSeriesByKey.get(instrumentRefKey(position.instrument))}
           />
         );
       })}
@@ -877,6 +990,36 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
     [pricedView, showingLive, livePortfolios, quoteByKey],
   );
   const accountsPresent = pricedView !== undefined && pricedView.accounts.length > 0;
+  const equityRows = useMemo(() => {
+    if (pricedView === undefined) return [];
+    if (pricedView.portfolio.currency !== 'mixed') {
+      return [{
+        key: 'all',
+        accountId: undefined,
+        label: undefined,
+        equity: accountPerformance?.equity ?? amountOf(pricedView.portfolio.equity),
+        performance: accountPerformance ?? (accountsPresent ? {} : undefined),
+        currency: pricedView.portfolio.currency,
+        positions: pricedView.positions,
+      }];
+    }
+    const portfolios = showingLive ? livePortfolios : undefined;
+    return pricedView.accounts.flatMap((account) => {
+      const accountId = account.accountId ?? '';
+      const currency = account.currency ?? '';
+      if (accountId === '' || currency.trim() === '') return [];
+      const performance = accountPerformanceOfAccount(pricedView, portfolios, quoteByKey, accountId);
+      return [{
+        key: accountId,
+        accountId,
+        label: `${t('trading.metric.equity')} · ${currency}`,
+        equity: performance?.equity ?? amountOf(account.equity ?? undefined),
+        performance,
+        currency,
+        positions: pricedView.positions.filter((position) => position.accountId === accountId),
+      }];
+    });
+  }, [pricedView, accountPerformance, accountsPresent, showingLive, livePortfolios, quoteByKey, t]);
   const scheme = useSyncExternalStore(subscribeColorScheme, currentColorScheme, currentColorScheme);
   const palette = useMemo(() => upDownColorsOf(scheme), [scheme]);
   const choices = useMemo<readonly TradingSessionChoice[]>(() => [
@@ -976,17 +1119,22 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
         ? (
           <>
             <div className="dsh-invest-asset-session-trading-positions">
-              <SessionEquityHover
-                sessionId={selectedSessionId}
-                equity={accountPerformance?.equity ?? amountOf(pricedView.portfolio.equity)}
-                accountPerformance={accountPerformance ?? (accountsPresent ? {} : undefined)}
-                currency={pricedView.portfolio.currency}
-                sessionLabel={showingLive ? t('trading.mode.live') : selectedBound === undefined ? '' : sessionLabelOf(t, selectedBound)}
-                t={t}
-                locale={kit.locale}
-                positions={pricedView.positions}
-                quotes={quoteByKey}
-              />
+              {equityRows.map((row) => (
+                <SessionEquityHover
+                  key={row.key}
+                  sessionId={selectedSessionId}
+                  {...(row.accountId === undefined ? {} : { accountId: row.accountId })}
+                  equity={row.equity}
+                  {...(row.performance === undefined ? {} : { accountPerformance: row.performance })}
+                  currency={row.currency}
+                  sessionLabel={showingLive ? t('trading.mode.live') : selectedBound === undefined ? '' : sessionLabelOf(t, selectedBound)}
+                  {...(row.label === undefined ? {} : { label: row.label })}
+                  t={t}
+                  locale={kit.locale}
+                  positions={row.positions}
+                  quotes={quoteByKey}
+                />
+              ))}
             </div>
             <Positions t={t} view={pricedView} quoteByKey={quoteByKey} palette={palette} colorScheme={scheme} locale={kit.locale} />
           </>

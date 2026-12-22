@@ -84,3 +84,45 @@ export function accountPerformanceOf(
   }
   return undefined;
 }
+
+/** 混合币种会话里的单账户口径；不把人民币与 USDT 直接相加。 */
+export function accountPerformanceOfAccount(
+  view: ExecutorSessionView,
+  portfolios: readonly AssetPortfolio[] | undefined,
+  quotes: ReadonlyMap<string, WatchlistQuote>,
+  accountId: string,
+): AccountPerformance | undefined {
+  const account = view.accounts.find((one) => one.accountId === accountId);
+  if (account === undefined || account.currency === null || account.currency.trim() === '') return undefined;
+  if (portfolios !== undefined) {
+    const slice = portfolios.find((one) => one.scope.kind === 'account' && one.scope.accountId === accountId);
+    if (slice !== undefined) {
+      const marks = new Map<string, number>();
+      for (const [key, quote] of quotes) {
+        if (quote.price !== undefined && Number.isFinite(quote.price) && quote.price > 0) marks.set(key, quote.price);
+      }
+      const marked = viewsWithMarks([slice], marks)[0];
+      if (marked !== undefined && marked.equity !== undefined && Number.isFinite(marked.equity)) {
+        const pnl = marked.realizedPnl + marked.unrealizedPnl;
+        const capital = marked.equity - pnl;
+        return { pnl, equity: marked.equity, totalReturn: capital > 0 ? (pnl / capital) * 100 : undefined };
+      }
+    }
+  }
+  const equity = amountOf(account.equity);
+  const unrealized = view.positions
+    .filter((position) => position.accountId === accountId)
+    .reduce((sum, position) => sum + (amountOf(position.unrealizedPnl) ?? 0), 0);
+  const realized = amountOf(account.realizedPnl) ?? 0;
+  if (equity !== undefined) {
+    const pnl = realized + unrealized;
+    const capital = equity - pnl;
+    return { pnl, equity, totalReturn: capital > 0 ? (pnl / capital) * 100 : undefined };
+  }
+  if (account.initialCash !== undefined && Number.isFinite(account.initialCash) && account.initialCash > 0) {
+    const fallbackEquity = amountOf(account.equity) ?? account.initialCash;
+    const pnl = fallbackEquity - account.initialCash;
+    return { pnl, equity: fallbackEquity, totalReturn: (pnl / account.initialCash) * 100 };
+  }
+  return undefined;
+}

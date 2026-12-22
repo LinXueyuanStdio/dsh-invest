@@ -1067,6 +1067,60 @@ describe('SessionTradingSection', () => {
     mounted.unmount();
   });
 
+  test('混合币种会话按账户和币种分别显示权益，不把人民币与 USDT 相加', async () => {
+    const now = Date.now();
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/equity')) {
+        urls.push(url);
+        return new Response(JSON.stringify({
+          points: [
+            { at: now - 24 * 3_600_000, equity: 100, cash: 10 },
+            { at: now, equity: 110, cash: 10 },
+          ],
+          hasOlder: false,
+          marks: [],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const accounts = [
+      { accountId: 'acct-cny', executorId: 'e-cny', mode: 'live', label: 'a-stock', currency: 'CNY', equity: '1000', cash: '100', realizedPnl: '0' },
+      { accountId: 'acct-usdt', executorId: 'e-usdt', mode: 'live', label: 'crypto', currency: 'USDT', equity: '100', cash: '10', realizedPnl: '0' },
+    ] as unknown as ExecutorSessionView['accounts'];
+    const base = viewOf({
+      accounts,
+      positionList: [positionOf('600519', {
+        accountId: 'acct-cny',
+        instrument: { venue: 'test', ticker: '600519', market: 'spot' },
+      })],
+    });
+    const mixed = {
+      ...base,
+      portfolio: { ...base.portfolio, currency: 'mixed', equity: '' },
+    } as ExecutorSessionView;
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-1"
+        useSessions={useSessions}
+        localeSource={createLocaleSource()}
+        listSessions={async () => [row('es_1', ['agent-1'], { title: '会话', mode: 'paper', status: 'running' })]}
+        readSessionView={reader(mixed, mixed)}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    const text = mounted.text();
+    expect(text).toContain('Equity · CNY');
+    expect(text).toContain('Equity · USDT');
+    expect(urls.some((url) => url.includes('account=acct-cny'))).toBe(true);
+    expect(urls.some((url) => url.includes('account=acct-usdt'))).toBe(true);
+    expect(mounted.queryAll('[data-testid="session-trading-metrics"]')).toHaveLength(2);
+    mounted.unmount();
+  });
+
   test('会话未就绪时不渲染', () => {
     const mounted = mount(
       <SessionTradingSection
