@@ -872,19 +872,22 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
           throw executionError('venue-error', 'kalshi-position-invalid: 缺少 ticker / position_fp / market_exposure_dollars');
         }
         if (qty === 0) continue;
-        // 固定点美元最多 6 位；折成 number 后收一次浮点尾巴，避免 4.2/10 这类
-        // 结果带着 0.42000000000000004 进界面与后续四则运算。
-        const avgPrice = Number((exposure / Math.abs(qty)).toFixed(6));
-        // markPrice 故意用 YES 价：position_fp 是带符号的 YES 张数。空 YES（qty<0）
-        // 的成本口径 avgPrice 是 NO 价，这里不把两套价格混算成「收益」；notional
-        // 就是带符号的 YES 市值，需要绝对敞口的地方自己取绝对值。
+        // markPrice 与 avgPrice 都折成 YES 价：position_fp 是带符号的 YES 张数，
+        // 核心用 (mark - avg) * qty 算浮盈。qty<0（空 YES = 多 NO）时
+        // market_exposure_dollars/|qty| 是 NO 成本，折算成 YES 价是 1 - NO 成本；
+        // 直接拿 NO 成本当 avgPrice 会让浮盈符号相反。固定点美元最多 6 位，
+        // 折成 number 后收一次浮点尾巴。
+        const avgPrice = qty < 0
+          ? Number((1 - exposure / Math.abs(qty)).toFixed(6))
+          : Number((exposure / Math.abs(qty)).toFixed(6));
         const markPrice = (await markPriceOf(client, ticker)) ?? avgPrice;
         positions.push({
           instrument: { venue: VENUE_ID, ticker, market: MARKET_KEY },
           qty,
           avgPrice,
           markPrice,
-          notional: markPrice * qty,
+          // 名义敞口取绝对值（与 Binance 永续一致）；方向由 qty 的符号表达。
+          notional: Math.abs(markPrice * qty),
         });
       }
       return { cash: balance.cash, equity: balance.equity, positions };

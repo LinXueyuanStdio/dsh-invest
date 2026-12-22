@@ -768,9 +768,9 @@ describe('Kalshi 账户快照 / 探针', () => {
       {
         instrument: { venue: 'kalshi', ticker: TICKER_2, market: 'prediction' },
         qty: -5,
-        avgPrice: 0.4,
+        avgPrice: 0.6,
         markPrice: 0.35,
-        notional: -1.75,
+        notional: 1.75,
       },
     ]);
     const positionsCall = calls.find((call) => new URL(call.url).pathname === POSITIONS_PATH)!;
