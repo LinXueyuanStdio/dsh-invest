@@ -365,6 +365,9 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       const body = await rest.request(account, 'GET', '/api/v3/account', {}, credentials);
       const balances = rest.rowsOf(body, 'balances');
       let cash = 0;
+      let availableCash = 0;
+      let frozenCash = 0;
+      let sawUsdt = false;
       const assets: string[] = [];
       for (const balance of balances) {
         const asset = typeof balance['asset'] === 'string' ? balance['asset'] : '';
@@ -372,8 +375,12 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
         const free = rest.numberField(balance, 'free') ?? 0;
         const locked = rest.numberField(balance, 'locked') ?? 0;
         const total = free + locked;
-        if (asset === 'USDT') cash += total;
-        else if (total > 0) assets.push(asset);
+        if (asset === 'USDT') {
+          sawUsdt = true;
+          cash += total;
+          availableCash += free;
+          frozenCash += locked;
+        } else if (total > 0) assets.push(asset);
       }
       const positions: HoldingView[] = [];
       for (const asset of assets.slice(0, maxPositions)) {
@@ -389,7 +396,11 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
           notional: qty * markPrice,
         });
       }
-      return { cash, positions };
+      return {
+        cash,
+        positions,
+        ...(sawUsdt ? { availableCash, frozenCash } : {}),
+      };
     },
 
     async openOrders(account: TradingAccount): Promise<readonly unknown[]> {

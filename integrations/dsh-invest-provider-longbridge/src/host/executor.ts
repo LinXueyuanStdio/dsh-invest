@@ -194,7 +194,14 @@ interface AccountSnapshot {
  * @param list - `GET /v1/asset/account` 的 `data.list`。
  * @returns 现金、净资产与币种。
  */
-export function primaryBalanceOf(list: readonly Record<string, unknown>[]): { cash: number; equity?: number; currency?: string } {
+export function primaryBalanceOf(list: readonly Record<string, unknown>[]): {
+  cash: number;
+  equity?: number;
+  currency?: string;
+  availableCash?: number;
+  buyingPower?: number;
+  frozenCash?: number;
+} {
   if (list.length === 0) return { cash: 0 };
   const funded = list.filter((row) => (numberOf(row['total_cash']) ?? 0) > 0
     || (numberOf(row['net_assets']) ?? 0) > 0);
@@ -206,10 +213,20 @@ export function primaryBalanceOf(list: readonly Record<string, unknown>[]): { ca
   const cash = numberOf(chosen['total_cash']) ?? 0;
   const equity = numberOf(chosen['net_assets']);
   const currency = textOf(chosen['currency']);
+  const infos = Array.isArray(chosen['cash_infos'])
+    ? chosen['cash_infos'].filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null)
+    : [];
+  const cashInfo = infos.find((row) => textOf(row['currency'])?.toUpperCase() === currency?.toUpperCase()) ?? infos[0];
+  const availableCash = cashInfo === undefined ? undefined : numberOf(cashInfo['available_cash']);
+  const frozenCash = cashInfo === undefined ? undefined : numberOf(cashInfo['frozen_cash']);
+  const buyingPower = numberOf(chosen['buy_power']);
   return {
     cash,
     ...(equity === undefined ? {} : { equity }),
     ...(currency === undefined ? {} : { currency }),
+    ...(availableCash === undefined ? {} : { availableCash }),
+    ...(buyingPower === undefined ? {} : { buyingPower }),
+    ...(frozenCash === undefined ? {} : { frozenCash }),
   };
 }
 
@@ -401,6 +418,9 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       cash: primary.cash,
       positions: holdings,
       ...(primary.equity === undefined ? {} : { equity: primary.equity }),
+      ...(primary.availableCash === undefined ? {} : { availableCash: primary.availableCash }),
+      ...(primary.buyingPower === undefined ? {} : { buyingPower: primary.buyingPower }),
+      ...(primary.frozenCash === undefined ? {} : { frozenCash: primary.frozenCash }),
     };
   }
 

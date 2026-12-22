@@ -356,6 +356,33 @@ describe('账户快照', () => {
     expect(primaryBalanceOf([])).toEqual({ cash: 0 });
   });
 
+  it('可用资金 / 购买力 / 冻结资金取自主币种的账户行', async () => {
+    const { executor, account } = makeExecutor({
+      'GET /v1/asset/account': () => ({
+        status: 200,
+        body: JSON.stringify({
+          code: 0,
+          data: {
+            list: [
+              {
+                currency: 'HKD', total_cash: '1000.5', net_assets: '2000', buy_power: '3000',
+                cash_infos: [
+                  { currency: 'USD', available_cash: '12', frozen_cash: '1' },
+                  { currency: 'HKD', available_cash: '900', frozen_cash: '100.5' },
+                ],
+              },
+              { currency: 'USD', total_cash: '0', net_assets: '0' },
+            ],
+          },
+        }),
+      }),
+    });
+    const snapshot = await executor.snapshot!(account);
+    expect(snapshot).toMatchObject({
+      cash: 1000.5, equity: 2000, availableCash: 900, buyingPower: 3000, frozenCash: 100.5,
+    });
+  });
+
   it('现金取主币种(HKD),持仓用 last_done 作标记价', async () => {
     const { executor, account } = makeExecutor();
     const snapshot = await executor.snapshot!(account);

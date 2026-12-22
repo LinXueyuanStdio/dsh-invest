@@ -357,6 +357,8 @@ describe('Binance Spot executor', () => {
     });
     await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({
       cash: 100,
+      availableCash: 100,
+      frozenCash: 0,
       positions: [{
         instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
         qty: 2, avgPrice: 50, markPrice: 50, notional: 100,
@@ -393,7 +395,7 @@ describe('Binance Spot executor', () => {
         return reply({ balances: [{ asset: 'USDT' }, { asset: 'ETH', free: '1' }] });
       },
     });
-    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, positions: [] });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, availableCash: 0, frozenCash: 0, positions: [] });
     await expect(executor.openOrders?.(account('testnet'))).resolves.toEqual([]);
     await expect(executor.place(intent, account('testnet'))).rejects.toThrow('binance-error-500: request failed');
   });
@@ -406,7 +408,7 @@ describe('Binance Spot executor', () => {
         return reply({ balances: [{ asset: 'USDT', free: '5' }, { asset: 'ETH', free: '1' }] });
       },
     });
-    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 5, positions: [] });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 5, availableCash: 5, frozenCash: 0, positions: [] });
   });
 
   it('reads numeric balances and ignores an uncancellable order', async () => {
@@ -459,7 +461,7 @@ describe('Binance Spot executor', () => {
       },
     });
     await expect(executor.place({ ...intent, qty: 1, limitPrice: 2 }, account('testnet'))).resolves.toMatchObject({ price: 2, notional: 2 });
-    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, positions: [] });
+    await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({ cash: 0, availableCash: 0, frozenCash: 0, positions: [] });
   });
 
   it('keeps a probe connected when withdrawals are enabled', async () => {
