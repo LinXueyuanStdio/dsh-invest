@@ -46,6 +46,13 @@ import {
 import { executionError } from './execution-error.ts';
 import { binanceOrderFormOf } from './order-form.ts';
 import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
+import { parseFuturesUserFrame } from './binance-futures.ts';
+import {
+  watchBinanceUserStream,
+  type BinanceSocket,
+} from './binance-user-stream.ts';
+
+export type { BinanceSocket };
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
 const orderPrice = (intent: OrderIntent): number =>
@@ -107,6 +114,8 @@ export interface BinanceCoinmExecutorOptions {
   readonly testnetBaseUrl?: string;
   /** 只读快照里最多取多少个仓位。 */
   readonly maxPositions?: number;
+  /** 建 WebSocket（宿主已按设置应用代理）；缺省时退到 `WebSocket` 直连。 */
+  readonly connectOf?: (url: string) => BinanceSocket | Promise<BinanceSocket>;
 }
 
 /**
@@ -512,6 +521,35 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
         origClientOrderId: clientOrderId,
       }, credentials);
       return true;
+    },
+
+    /**
+     * COIN-M 用户数据流（`/dapi/v1/listenKey`）。COIN-M 没有 USDⓈ-M 的
+     * Public / Market / Private 分流：live 仍是 `wss://dstream.binance.com/ws/<key>`，
+     * testnet 与 USDⓈ-M 共用 `wss://stream.binancefuture.com/ws/<key>`。
+     */
+    watch(account, onEvent) {
+      let stop: (() => void) | undefined;
+      let cancelled = false;
+      void (async () => {
+        const values = await readCredentials(account);
+        if (cancelled) return;
+        const signed = rest.credentialsOf(account, values);
+        if (signed === undefined) return;
+        stop = watchBinanceUserStream({
+          account,
+          credentials: signed,
+          request: rest.request,
+          listenPath: '/dapi/v1/listenKey',
+          wsUrlOf: (listenKey) => account.mode === 'testnet'
+            ? `wss://stream.binancefuture.com/ws/${encodeURIComponent(listenKey)}`
+            : `wss://dstream.binance.com/ws/${encodeURIComponent(listenKey)}`,
+          parse: (frame) => parseFuturesUserFrame(frame, now),
+          onEvent,
+          ...(options.connectOf === undefined ? {} : { connectOf: options.connectOf }),
+        });
+      })();
+      return () => { cancelled = true; stop?.(); };
     },
 
     async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {

@@ -4,6 +4,7 @@ import {
   createBinanceExecutor, type BinanceFetch, type BinanceFetchResponse,
 } from '../src/host/binance-spot.ts';
 import { createBinanceFuturesExecutor } from '../src/host/binance-futures.ts';
+import { createBinanceCoinmExecutor } from '../src/host/binance-coinm.ts';
 import {
   watchBinanceUserStream, type BinanceSocket,
 } from '../src/host/binance-user-stream.ts';
@@ -62,6 +63,8 @@ const SPOT_ENV = { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: '
 const SPOT_LIVE_ENV = { BINANCE_API_KEY: 'key', BINANCE_API_SECRET: 'secret' };
 const FUTURES_ENV = { BINANCE_FUTURES_TESTNET_API_KEY: 'key', BINANCE_FUTURES_TESTNET_API_SECRET: 'secret' };
 const FUTURES_LIVE_ENV = { BINANCE_FUTURES_API_KEY: 'key', BINANCE_FUTURES_API_SECRET: 'secret' };
+const COINM_ENV = { BINANCE_COINM_TESTNET_API_KEY: 'key', BINANCE_COINM_TESTNET_API_SECRET: 'secret' };
+const COINM_LIVE_ENV = { BINANCE_COINM_API_KEY: 'key', BINANCE_COINM_API_SECRET: 'secret' };
 
 function userStreamFetch(path: string, listenKey: string): {
   fetch: BinanceFetch;
@@ -151,6 +154,28 @@ describe('Binance 用户数据流', () => {
     await until(() => factory.sockets.length === 1);
     expect(factory.urls).toEqual(['wss://fstream.binance.com/private/ws/lk-fut-live']);
     stop();
+  });
+
+  it('COIN-M testnet 与 live：/dapi listenKey 与各自的 WS 主机', async () => {
+    const testnetFetch = userStreamFetch('/dapi/v1/listenKey', 'lk-coinm');
+    const testnetFactory = socketFactory();
+    const testnet = createBinanceCoinmExecutor({
+      env: COINM_ENV, fetch: testnetFetch.fetch, now: () => 1_000, connectOf: testnetFactory.connectOf,
+    });
+    const stopTestnet = testnet.watch!(account('testnet'), () => undefined);
+    await until(() => testnetFactory.sockets.length === 1);
+    expect(testnetFactory.urls).toEqual(['wss://stream.binancefuture.com/ws/lk-coinm']);
+    stopTestnet();
+
+    const liveFetch = userStreamFetch('/dapi/v1/listenKey', 'lk-coinm-live');
+    const liveFactory = socketFactory();
+    const live = createBinanceCoinmExecutor({
+      env: COINM_LIVE_ENV, fetch: liveFetch.fetch, now: () => 1_000, connectOf: liveFactory.connectOf,
+    });
+    const stopLive = live.watch!(account('live'), () => undefined);
+    await until(() => liveFactory.sockets.length === 1);
+    expect(liveFactory.urls).toEqual(['wss://dstream.binance.com/ws/lk-coinm-live']);
+    stopLive();
   });
 
   it('按 listenKey 续期，现货的 PUT 带 listenKey 参数', async () => {
