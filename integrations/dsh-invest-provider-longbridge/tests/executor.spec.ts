@@ -501,3 +501,37 @@ describe('下单表单', () => {
     await expect(executor.orderForm!({ account: ACCOUNT, ticker: 'not-a-symbol' })).rejects.toMatchObject({ code: 'not-covered' });
   });
 });
+
+describe('预演与不支持语义', () => {
+  it('previewOrder 只计算不下单，给出名义价值', async () => {
+    const { executor, calls } = makeExecutor();
+    const preview = await executor.previewOrder!(limitIntent({ qty: 2, limitPrice: 300 }), ACCOUNT);
+    expect(preview).toMatchObject({ qty: 2, price: 300, notional: 600 });
+    expect(preview?.issues).toBeUndefined();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('previewOrder 如实报告 post-only / IOC / reduce-only 不支持', async () => {
+    const { executor } = makeExecutor();
+    const preview = await executor.previewOrder!(limitIntent({
+      postOnly: true, reduceOnly: true, timeInForce: 'IOC',
+    } as Partial<OrderIntent>), ACCOUNT);
+    expect(preview?.issues?.length).toBeGreaterThanOrEqual(3);
+    expect(preview?.issues?.join(' ')).toContain('post-only');
+    expect(preview?.issues?.join(' ')).toContain('reduce-only');
+  });
+
+  it('place 不把 post-only / reduce-only / IOC 静默降级，且不发请求', async () => {
+    const { executor, calls } = makeExecutor();
+    for (const overrides of [
+      { postOnly: true },
+      { reduceOnly: true },
+      { timeInForce: 'IOC' as const },
+      { timeInForce: 'FOK' as const },
+    ]) {
+      await expect(executor.place(limitIntent(overrides as Partial<OrderIntent>), ACCOUNT))
+        .rejects.toMatchObject({ code: 'not-covered' });
+    }
+    expect(calls).toHaveLength(0);
+  });
+});

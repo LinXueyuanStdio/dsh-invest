@@ -437,12 +437,44 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       };
     },
 
+    async previewOrder(intent: OrderIntent) {
+      const issues: string[] = [];
+      try {
+        normalizeLongbridgeSymbol(intent.instrument.ticker);
+      } catch {
+        issues.push(`longbridge: 不认识的标的 ${intent.instrument.ticker}`);
+      }
+      if (!Number.isFinite(intent.qty) || intent.qty <= 0) issues.push('数量必须为正');
+      const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+      if (!Number.isFinite(price) || price <= 0) issues.push('价格必须为正');
+      if (intent.postOnly === true) issues.push('长桥不支持 post-only');
+      if (intent.reduceOnly === true) issues.push('长桥不支持 reduce-only');
+      if (intent.timeInForce !== undefined && intent.timeInForce !== 'GTC') {
+        issues.push('长桥执行器只支持 GTC 与缺省的 Day');
+      }
+      if (intent.stopKind === 'take-profit' && !Number.isFinite(intent.stopPrice)) {
+        issues.push('止盈单需要触发价');
+      }
+      const notional = Number.isFinite(intent.qty) && Number.isFinite(price) ? intent.qty * price : 0;
+      return {
+        qty: intent.qty,
+        price: Number.isFinite(price) ? price : 0,
+        notional,
+        ...(issues.length === 0 ? {} : { issues }),
+      };
+    },
+
     async place(
       intent: OrderIntent,
       account: TradingAccount,
     ): Promise<unknown> {
       const client = await clientFor(account, await readCredentials(account));
       const symbol = normalizeLongbridgeSymbol(intent.instrument.ticker);
+      if (intent.postOnly === true) throw executionError('not-covered', 'longbridge-post-only-unsupported');
+      if (intent.reduceOnly === true) throw executionError('not-covered', 'longbridge-reduce-only-unsupported');
+      if (intent.timeInForce !== undefined && intent.timeInForce !== 'GTC') {
+        throw executionError('not-covered', 'longbridge-time-in-force-unsupported');
+      }
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw executionError('rejected', 'longbridge-order-qty-invalid');
       const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
       if (!Number.isFinite(price) || price <= 0) throw executionError('rejected', 'longbridge-order-price-invalid');
