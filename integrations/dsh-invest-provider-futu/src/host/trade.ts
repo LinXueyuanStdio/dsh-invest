@@ -18,6 +18,7 @@ import type {
   CredentialTarget,
   ExecutionMode,
   HoldingView,
+  OrderForm,
   OrderIntent,
   OrderStatusView,
   OrderType,
@@ -1070,6 +1071,54 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
     credentialFields: FUTU_CREDENTIAL_FIELDS as readonly CredentialField[],
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
     description: { zh: '富途 OpenD 原生交易（模拟/实盘）', en: 'Futu OpenD native trading (simulated/live)' },
+
+    async orderForm(input): Promise<OrderForm> {
+      const symbol = futuSymbolOf(input.ticker);
+      if (symbol === undefined) throw executionError('not-covered', `futu-instrument-invalid: ${input.ticker}`);
+      const currency = symbol.market === 'HK' ? 'HKD' : symbol.market === 'US' ? 'USD' : 'CNY';
+      return {
+        currency,
+        entries: [
+          { type: 'limit', fields: ['price'] },
+          { type: 'market', reference: 'last', fields: [] },
+          { type: 'stop-limit', fields: ['price', 'triggerPrice'] },
+          { type: 'stop-market', fields: ['triggerPrice'] },
+          { type: 'take-profit-limit', fields: ['price', 'triggerPrice'] },
+          { type: 'take-profit-market', fields: ['triggerPrice'] },
+          { type: 'trailing-stop', fields: ['trailingPercent'] },
+        ],
+        // Futu 没有按标的查询最小价位的公开异步接口；数量/价位约束由 OpenD 校验。
+        quantity: { unit: 'share', minQty: 0, step: 0 },
+        price: {},
+        settlement: { days: 0 },
+        feeds: ['book', 'ticker'],
+      };
+    },
+
+    async previewOrder(intent: OrderIntent) {
+      const issues: string[] = [];
+      if (intent.side !== 'buy' && intent.side !== 'sell') issues.push('方向必须是 buy 或 sell');
+      if (!Number.isFinite(intent.qty) || intent.qty <= 0) issues.push('数量必须为正');
+      const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+      if (!Number.isFinite(price) || price <= 0) issues.push('价格必须为正');
+      if (intent.reduceOnly === true) issues.push('富途执行器不支持 reduce-only');
+      if (intent.postOnly === true) issues.push('富途执行器不支持 post-only');
+      if (intent.timeInForce !== undefined && intent.timeInForce !== 'GTC' && intent.timeInForce !== 'IOC') {
+        issues.push('富途执行器不支持 FOK');
+      }
+      if (intent.trailingStop !== undefined
+        && (!Number.isFinite(intent.trailingStop.percent) || intent.trailingStop.percent <= 0)) {
+        issues.push('追踪止损百分比必须为正');
+      }
+      if (futuSymbolOf(intent.instrument.ticker) === undefined) issues.push('不认识的 Futu 标的');
+      const notional = Number.isFinite(intent.qty) && Number.isFinite(price) ? intent.qty * price : 0;
+      return {
+        qty: intent.qty,
+        price: Number.isFinite(price) ? price : 0,
+        notional,
+        ...(issues.length === 0 ? {} : { issues }),
+      };
+    },
 
     probe,
 

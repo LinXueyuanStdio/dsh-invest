@@ -595,3 +595,31 @@ describe('Futu 原生执行器：probe / watch', () => {
     await expect(executor.snapshot!(ACCOUNT_HK)).rejects.toMatchObject({ code: 'venue-error' });
   });
 });
+
+describe('Futu 下单表单与预演', () => {
+  it('orderForm 按市场给出币种，并声明全部已支持的原生订单类型', async () => {
+    const executor = testExecutor(async () => { throw new Error('orderForm 不应建连'); });
+    const hk = await executor.orderForm!({ account: ACCOUNT_HK, ticker: '700.HK' });
+    expect(hk?.currency).toBe('HKD');
+    expect(hk?.entries.map((entry) => entry.type)).toEqual([
+      'limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop',
+    ]);
+    expect(hk?.quantity).toMatchObject({ unit: 'share', minQty: 0, step: 0 });
+    expect((await executor.orderForm!({ account: ACCOUNT_HK, ticker: 'AAPL.US' }))?.currency).toBe('USD');
+    expect((await executor.orderForm!({ account: ACCOUNT_HK, ticker: '600519.SH' }))?.currency).toBe('CNY');
+    await expect(executor.orderForm!({ account: ACCOUNT_HK, ticker: 'NOPE' })).rejects.toMatchObject({ code: 'not-covered' });
+  });
+
+  it('previewOrder 独立计算名义并报告不支持的下单语义', async () => {
+    const executor = testExecutor(async () => { throw new Error('previewOrder 不应建连'); });
+    const good = await executor.previewOrder!(intentOf({ qty: 3, limitPrice: 12.5 }), ACCOUNT_HK);
+    expect(good).toMatchObject({ qty: 3, price: 12.5, notional: 37.5 });
+    expect(good?.issues).toBeUndefined();
+    const bad = await executor.previewOrder!(intentOf({
+      postOnly: true, reduceOnly: true, timeInForce: 'FOK',
+    } as Partial<OrderIntent>), ACCOUNT_HK);
+    expect(bad?.issues?.join(' ')).toContain('post-only');
+    expect(bad?.issues?.join(' ')).toContain('reduce-only');
+    expect(bad?.issues?.join(' ')).toContain('FOK');
+  });
+});
