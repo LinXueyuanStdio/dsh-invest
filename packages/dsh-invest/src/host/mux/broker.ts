@@ -53,6 +53,7 @@ interface Entry {
   status?: 'live' | 'retrying' | 'down';
   cancelGrace?: () => void;
   cancelLastTtl?: () => void;
+  retired?: boolean;
 }
 
 /** 构造参数。 */
@@ -131,6 +132,8 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
   function sinkOf(entry: Entry): MuxSink {
     return {
       push(payload, meta) {
+        // 已退役条目的迟到帧（主要来自还在打开中的上游）不能再排 lastTtl 或分发给后来的订阅。
+        if (entry.retired === true) return false;
         // `replay` 只在迟到者补发时临时加，不能进 last。
         entry.last = {
           payload,
@@ -156,6 +159,8 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
 
   /** 停掉一份上游并把它从表里摘掉。 */
   function retire(entry: Entry): void {
+    if (entry.retired === true) return;
+    entry.retired = true;
     entry.cancelGrace?.();
     entry.cancelGrace = undefined;
     entry.cancelLastTtl?.();
@@ -189,6 +194,8 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
     async subscribe(request) {
       if (disposed) throw Object.assign(new Error('mux broker 已停止'), { code: 'internal' });
       const plan = await options.plan(request);
+      if (disposed) throw Object.assign(new Error('mux broker 已停止'), { code: 'internal' });
+      if (request.signal.aborted) throw Object.assign(new Error('mux: 订阅在打开期间已取消'), { code: 'internal' });
       let entry = entries.get(plan.identity);
       /*
        * 宽限期内回来的订阅如果碰上的是一条**已死**的上游，不能复用：退役它、重开一条。
@@ -224,6 +231,30 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
         entry.refs.delete(refId);
         if (entry.refs.size === 0) entries.delete(entry.identity);
         throw error;
+      }
+      const stillCurrent = !disposed && entry.retired !== true && entries.get(plan.identity) === entry;
+      if (!stillCurrent || request.signal.aborted) {
+        entry.refs.delete(refId);
+        const stopLate = (): void => {
+          if (entry.handle !== undefined) return;
+          entry.handle = handle;
+          try {
+            handle.stop();
+          } catch (error) {
+            warn(`[mux] 停晚到的上游失败:${messageOf(error)}`);
+          }
+        };
+        if (!stillCurrent) {
+          stopLate();
+          throw Object.assign(new Error('mux: 订阅在打开期间已被取消'), { code: 'internal' });
+        }
+        if (entry.refs.size === 0) {
+          if (entry.handle === undefined) entry.handle = handle;
+          retire(entry);
+          throw Object.assign(new Error('mux: 订阅在打开期间已被取消'), { code: 'internal' });
+        }
+        if (entry.handle === undefined) entry.handle = handle;
+        throw Object.assign(new Error('mux: 订阅在打开期间已被取消'), { code: 'internal' });
       }
       entry.handle = handle;
       // 迟到者先拿最后一帧（标 replay），再进入正常投递。

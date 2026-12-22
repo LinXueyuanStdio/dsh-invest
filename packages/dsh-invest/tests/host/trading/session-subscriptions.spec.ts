@@ -82,6 +82,29 @@ describe('会话账户通道走会话账本', () => {
   });
 });
 
+describe('行情地板按会话释放', () => {
+  it('closeAll 之后同一会话重新订阅，立即收到下一帧行情', async () => {
+    const fake = fakeBroker();
+    const delivered: MuxSubscriptionDelivery[] = [];
+    const port = portOf({
+      broker: fake.broker,
+      marketFloorMs: 60_000,
+      deliver: async (input) => { delivered.push(input); return {}; },
+    });
+    await port.open({ agentSessionId: 's1', kind: 'ticker', key: KEY });
+    fake.requests[0]!.sink.push({ price: 1 });
+    await flush();
+    expect(delivered).toHaveLength(1);
+    expect(await port.closeAll('s1')).toBe(1);
+
+    await port.open({ agentSessionId: 's1', kind: 'ticker', key: KEY });
+    fake.requests[1]!.sink.push({ price: 2 });
+    await flush();
+    expect(delivered).toHaveLength(2);
+    await port.dispose();
+  });
+});
+
 describe('open/close 与 broker 的对应', () => {
   it('opens one mux subscription and stops it on close', async () => {
     const fake = fakeBroker();

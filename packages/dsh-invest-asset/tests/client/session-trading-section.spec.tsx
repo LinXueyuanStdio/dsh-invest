@@ -389,13 +389,15 @@ describe('SessionTradingSection', () => {
 
   test('持仓推送新价后，持仓盈亏、权益与总收益率随即重算，不重读会话视图', async () => {
     const now = Date.now();
+    let quoteSignal: AbortSignal | undefined;
     const initial = quoteOf('BTC/USDT', 110, 0);
     const live = liveQuotesOf([initial]);
     const position = positionOf('BTC/USDT', {
       qty: '1', avg: '100', mark: '110', unrealizedPnl: '10', notional: '110',
     });
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).includes('/watchlist/quotes')) {
+        quoteSignal = init?.signal ?? undefined;
         return new Response(JSON.stringify({ quotes: [initial] }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
@@ -447,6 +449,7 @@ describe('SessionTradingSection', () => {
     expect(summary()?.textContent).toContain('1,010.00');
     expect(readSessionView.mock.calls.length).toBe(readsBefore);
     mounted.unmount();
+    expect(quoteSignal?.aborted).toBe(true);
   });
 
   test('持仓推送帧只带价格时，spark 由 /watchlist/quotes 慢字段快照补齐', async () => {

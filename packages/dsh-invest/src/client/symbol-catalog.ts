@@ -266,10 +266,12 @@ const QUOTE_BATCH_MAX = 200;
  * 的源才有,后者也不带市场规则)。
  *
  * @param targets - 结构化标的。
+ * @param options - 调用方生命周期信号；卸载/换窗口时中止请求。
  * @returns 按 `instrumentRefKey` 索引的行情;失败时是空 Map(列表少一格价格,不挡渲染)。
  */
 export async function loadSymbolQuotes(
   targets: readonly SymbolQuoteTarget[],
+  options: { readonly signal?: AbortSignal } = {},
 ): Promise<Map<string, WatchlistQuote>> {
   const out = new Map<string, WatchlistQuote>();
   if (targets.length === 0) return out;
@@ -289,6 +291,7 @@ export async function loadSymbolQuotes(
     response = await fetch('/dsh-invest/watchlist/quotes', {
       method: 'POST',
       headers: withSessionHeader({ accept: 'application/json', 'content-type': 'application/json' }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
       body: JSON.stringify({
         targets: clean.map((target) => ({
           venue: target.venue,

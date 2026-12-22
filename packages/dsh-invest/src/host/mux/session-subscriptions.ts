@@ -562,10 +562,13 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
       return true;
     },
     async closeAll(agentSessionId) {
-      return closeWhere((record) => record.owner === agentSessionId);
+      const closed = closeWhere((record) => record.owner === agentSessionId);
+      marketFloor.delete(agentSessionId);
+      return closed;
     },
     async dispose() {
       closeWhere(() => true);
+      marketFloor.clear();
     },
   };
 }

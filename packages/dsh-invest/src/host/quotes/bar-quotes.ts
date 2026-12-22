@@ -350,8 +350,9 @@ async function readBars(
  * @param parsed - venue/ticker。
  * @returns 可读名称,或 undefined。
  */
-/** 已经报过目录未命中的标的(每个只报一次,避免每 5 秒刷一条日志)。 */
+/** 最近报过目录未命中的标的(~每 5 秒一次的上游调用只记一次)；超出上限丢最早的。 */
 const nameMissReported = new Set<string>();
+const NAME_MISS_MAX = 512;
 
 async function displayNameOf(
   feed: HostFeed,
@@ -372,6 +373,10 @@ async function displayNameOf(
    */
   const missKey = `${parsed.venue}:${parsed.ticker}`;
   if (warn !== undefined && !nameMissReported.has(missKey)) {
+    if (nameMissReported.size >= NAME_MISS_MAX) {
+      const oldest = nameMissReported.values().next().value;
+      if (oldest !== undefined) nameMissReported.delete(oldest);
+    }
     nameMissReported.add(missKey);
     warn(`[diag.name] ${missKey} 目录未命中(catalog=${catalog === undefined ? '未接线' : hit === undefined ? 'miss' : JSON.stringify(catalogName ?? '')})`);
   }

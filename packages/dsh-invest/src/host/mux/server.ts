@@ -274,8 +274,10 @@ interface Subscription {
   readonly paused: Array<{ readonly payload: unknown; readonly meta?: FrameMeta }>;
   /** 隐藏期间因为 journal 溢出而丢过帧。 */
   pausedDropped: boolean;
-  /** ack 之前到达的帧，按序补发。 */
+  /** ack 之前到达的帧，按序补发；上限同 `maxQueue`。 */
   readonly pending: string[];
+  /** ack 之前 pending 溢出过；ack 后给客户端一条可重试的说明。 */
+  pendingDropped: boolean;
   /** 页面切换可见性（同一个 sub id 的重复帧）。 */
   setActive(next: boolean): void;
   /** 最近一次真正写出的帧（数据车道丢帧后用它补一帧 `replay`）。 */
@@ -642,6 +644,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
       paused: [],
       pausedDropped: false,
       pending: [],
+      pendingDropped: false,
       replayPending: false,
       setActive: () => {},
       replay: () => {},
@@ -672,7 +675,13 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         return false;
       }
       if (sub.acked) enqueue(conn, 'data', text, frame.id);
-      else sub.pending.push(text);
+      else {
+        if (sub.pending.length >= limits.maxQueue) {
+          sub.pending.shift();
+          sub.pendingDropped = true;
+        }
+        sub.pending.push(text);
+      }
       return true;
     };
     /*
@@ -776,6 +785,10 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         ...(handle.version === undefined ? {} : { version: handle.version }),
         ...(handle.intervalMs === undefined ? {} : { intervalMs: handle.intervalMs }),
       }));
+      if (sub.pendingDropped) {
+        sub.pendingDropped = false;
+        errorFrame(conn, frame.id, 'subscription-overflow', '订阅打开期间的帧超过上限', true);
+      }
       for (const text of sub.pending) enqueue(conn, 'data', text, frame.id);
       sub.pending.length = 0;
     })();

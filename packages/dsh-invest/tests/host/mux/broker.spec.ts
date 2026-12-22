@@ -324,4 +324,47 @@ describe('失败与生命周期', () => {
     expect(stop).toHaveBeenCalledTimes(1);
     expect(broker.stats().shared).toBe(0);
   });
+
+  test('dispose 发生在订阅打开期间：迟到的上游句柄仍会停止', async () => {
+    let release: (handle: MuxHandle) => void = () => {};
+    let started = (): void => {};
+    const openStarted = new Promise<void>((resolve) => { started = resolve; });
+    const opening = new Promise<MuxHandle>((resolve) => { release = resolve; });
+    const stop = vi.fn();
+    const plan: MuxPlanner = async () => ({
+      identity: 'same',
+      open: async () => {
+        started();
+        return await opening;
+      },
+    });
+    const broker = createMuxBroker({ plan });
+    const pending = broker.subscribe(request(recorder().sink));
+    await openStarted;
+    await broker.dispose();
+    release({ stop });
+    await expect(pending).rejects.toThrow();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(broker.stats()).toEqual({ shared: 0, refs: 0 });
+  });
+
+  test('dispose 发生在订阅规划期间：不再创建上游', async () => {
+    let releasePlan: () => void = () => {};
+    let started = (): void => {};
+    const planning = new Promise<void>((resolve) => { started = resolve; });
+    const gate = new Promise<void>((resolve) => { releasePlan = resolve; });
+    const open = vi.fn(async () => ({ stop: () => {} }));
+    const plan: MuxPlanner = async () => {
+      started();
+      await gate;
+      return { identity: 'same', open };
+    };
+    const broker = createMuxBroker({ plan });
+    const pending = broker.subscribe(request(recorder().sink));
+    await planning;
+    await broker.dispose();
+    releasePlan();
+    await expect(pending).rejects.toThrow();
+    expect(open).not.toHaveBeenCalled();
+  });
 });

@@ -101,6 +101,19 @@ describe('loadSymbolQuotes', () => {
     expect((await loadSymbolQuotes([targetOf('binance', 'BTCUSDT')])).size).toBe(0);
   });
 
+  it('把调用方的中止信号交给请求', async () => {
+    const controller = new AbortController();
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal('fetch', vi.fn(async (_input: string, init?: { signal?: AbortSignal }) => {
+      signal = init?.signal;
+      return { ok: true, status: 200, json: async () => ({ quotes: [] }) };
+    }));
+    await loadSymbolQuotes([targetOf('binance', 'BTCUSDT')], { signal: controller.signal });
+    expect(signal).toBe(controller.signal);
+    controller.abort();
+    expect(signal?.aborted).toBe(true);
+  });
+
   it('超过上限时截断', async () => {
     const calls = stubFetch();
     const targets = Array.from({ length: 260 }, (_, index) => targetOf('binance', `T${String(index)}`));

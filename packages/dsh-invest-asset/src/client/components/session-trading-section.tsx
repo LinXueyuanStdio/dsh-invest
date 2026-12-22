@@ -297,6 +297,7 @@ function usePositionQuotes(
     setByKey(new Map());
     if (rows.length === 0) return undefined;
     let alive = true;
+    const controller = new AbortController();
     const publish = (): void => {
       const next = new Map<string, WatchlistQuote>();
       for (const [key, quote] of streamRef.current) {
@@ -329,13 +330,14 @@ function usePositionQuotes(
       },
     });
     // 推送帧只保证价格/涨跌；spark、名称等慢字段与自选主表同走一次 HTTP 快照。
-    void loadSymbolQuotes(rows).then((snapshot) => {
+    void loadSymbolQuotes(rows, { signal: controller.signal }).then((snapshot) => {
       if (!alive) return;
       slowRef.current = snapshot;
       publish();
     });
     return () => {
       alive = false;
+      controller.abort();
       off?.();
     };
   }, [quotes, signature]);

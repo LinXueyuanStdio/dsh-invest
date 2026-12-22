@@ -457,6 +457,30 @@ describe('订阅生命周期', () => {
     server.close();
   });
 
+  test('ack 前上游推来的帧按 maxQueue 限长，溢出补一条可重试说明', async () => {
+    let release: (handle: { stop(): void }) => void = () => {};
+    let sink: MuxSink | undefined;
+    const opened = new Promise<{ stop(): void }>((resolve) => { release = resolve; });
+    const server = createMuxServer({
+      open: async (request) => {
+        sink = request.sink;
+        return await opened;
+      },
+      limits: { maxQueue: 2 },
+    });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:pre-ack', kind: 'bars', key: {} }));
+    await flush();
+    for (let index = 0; index < 5; index += 1) sink?.push({ n: index });
+    release({ stop: () => {} });
+    await flush();
+    const frames = socket.frames();
+    expect(frames.filter((frame) => frame.ch === 'frame' && frame.id === 'bars:pre-ack')).toHaveLength(2);
+    expect(frames.some((frame) => frame.ch === 'err' && frame.id === 'bars:pre-ack'
+      && frame.code === 'subscription-overflow' && frame.retryable === true)).toBe(true);
+    server.close();
+  });
+
   test('hello 没有会话时，page 自报的 workspace 进入 open 请求', async () => {
     /*
      * 真实页面里侧栏晚于 socket 渲染，`hello.sessionId` 常常是空的；市场订阅
