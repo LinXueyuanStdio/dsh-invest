@@ -247,6 +247,7 @@ import {
 } from './host/trading/executor-session-scripts.ts';
 import { canonicalTimeframe } from './shared/market/time.ts';
 import { velaTimeframe } from './shared/invest/timeframe.ts';
+import { timeframeMsOf } from './shared/timeframe.ts';
 import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
 import { EQUITY_LIVE_POINTS, buildEquityHistory, pageEquity, positionMarksOf, type AccountEquityPoint, type EquityPage, type EquityQuery } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
@@ -5207,11 +5208,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const bars = barsCacheFor(root).marks({ source: instrument.venue, symbol: instrument.ticker }).catch(() => []);
       // 和行情 hover 走同一个 provider 的 K 线；5 分钟采样，一次取满 24 小时。
       const now = Date.now();
+      const venueTimeframes = venueObjectOf(instrument.venue)?.timeframes ?? [];
+      const fiveMinute = venueTimeframes.find((timeframe) => timeframeMsOf(timeframe) === 5 * 60_000) ?? '5';
       const providerBars = feed.bars({
         venue: instrument.venue,
         ticker: instrument.ticker,
         ...(instrument.market === undefined ? {} : { market: instrument.market }),
-        timeframe: '5',
+        timeframe: fiveMinute,
         from: now - 24 * 60 * 60_000 - 5 * 60_000,
         to: now,
         limit: 288 + 4,
