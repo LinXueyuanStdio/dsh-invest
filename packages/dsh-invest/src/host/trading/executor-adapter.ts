@@ -952,8 +952,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       }
       const status: OrderStatus = view.status === 'filled' ? 'filled'
         : view.status === 'partial' ? 'partial'
-          : view.status === 'canceled' ? 'canceled'
-            : view.status === 'expired' || view.status === 'rejected' ? 'rejected'
+          : view.status === 'canceled' || view.status === 'expired' ? 'canceled'
+            : view.status === 'rejected' ? 'rejected'
               : 'ack';
       await writeOrder(clientOrderId, status, {
         instrument,
@@ -1069,7 +1069,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       else if (view.status === 'partial') await writeOrder(id, 'partial', extra);
       else if (view.status === 'filled') await writeOrder(id, 'filled', extra);
       else if (view.status === 'canceled') await writeOrder(id, 'canceled', extra);
-      else if (view.status === 'expired') await writeOrder(id, 'rejected', extra);
+      else if (view.status === 'expired') await writeOrder(id, 'canceled', extra);
       else if (view.status === 'rejected') await writeOrder(id, 'rejected', extra);
       else await writeOrder(id, 'unknown');
       /* 成交/终态之后必须落一次执行器账本：少了它，重启恢复的是成交前的仓位与挂单。 */
