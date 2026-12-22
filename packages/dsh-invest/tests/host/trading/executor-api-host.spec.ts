@@ -154,7 +154,7 @@ const ORDER_FORM = {
   entries: [{ type: 'limit', fields: ['price'] }],
   quantity: { unit: 'share', minQty: 100, step: 100 },
   price: { tick: 0.01 },
-};
+} as const;
 
 it('GET order-form 缺参数是 400，正常回 form', async () => {
   const calls: unknown[] = [];

@@ -387,6 +387,20 @@ export function createExecutorSessionHost(
   const triggerChains = new Map<string, Promise<void>>();
   /** market.watch 的跨 bar 基线；按会话分开，重启后第一次 tick 只播种。 */
   const watchCloses = new Map<string, Map<string, number>>();
+  /**
+   * 私有推送（`Executor.watch`）触发的同步。推送只是「可能有变化」，真正的
+   * 事实仍然从 `syncOrders` / `snapshot` 拉；抖动用一次计时器合并，避免一串
+   * 成交推送打满交易所限流。
+   */
+  interface AccountWatch {
+    readonly stops: (() => void)[];
+    timer?: ReturnType<typeof setTimeout>;
+    running: boolean;
+    dirty: boolean;
+    closed: boolean;
+  }
+  const accountWatches = new Map<string, AccountWatch>();
+  const WATCH_SYNC_DEBOUNCE_MS = 250;
   const warn = options.warn ?? (() => undefined);
   const service = createExecutorSessionService({
     persistence: options.persistence,
@@ -621,8 +635,18 @@ export function createExecutorSessionHost(
     ...(options.risk === undefined ? {} : { risk: options.risk }),
     ...(options.approval === undefined ? {} : { approval: options.approval }),
     ...(options.onUnknown === undefined ? {} : { onUnknown: options.onUnknown }),
-    ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
-    ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
+    onAttach: (handle: ExecutorSessionHandle) => {
+      try {
+        attachAccountWatches(handle);
+      } catch (error) {
+        warn(`[dsh-invest] account watch attach failed for ${handle.id}:${describeError(error)}`);
+      }
+      options.onAttach?.(handle);
+    },
+    onDetach: (executorSessionId: string) => {
+      detachAccountWatches(executorSessionId);
+      options.onDetach?.(executorSessionId);
+    },
     ...(options.beforeArm === undefined ? {} : { beforeArm: async (handle: ExecutorSessionHandle, compose: ComposeExecutor) => { await options.beforeArm!(handle, compose); } }),
     evaluateTriggers: (handle: ExecutorSessionHandle, input: { at: number; tickSeq: number; bars: readonly BarAggregate[] }) => evaluateTick(handle, input),
     ...(options.timers === undefined ? {} : { timers: options.timers }),
@@ -753,9 +777,103 @@ export function createExecutorSessionHost(
         ...(order.filledQty === undefined ? {} : { filledQty: order.filledQty }),
         ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
         ...(order.side === undefined ? {} : { side: order.side }),
+        ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
         ...(totals.has(order.clientOrderId) ? { filledNotional: totals.get(order.clientOrderId)!.notional } : {}),
         ...(totals.has(order.clientOrderId) ? { feeNotional: totals.get(order.clientOrderId)!.fee } : {}),
       }));
+  }
+
+  /** 私有推送的一批事件落成一次拉取：挂单增量 + 账户快照。 */
+  async function syncFromPush(handle: ExecutorSessionHandle): Promise<void> {
+    const compose = composes.get(handle.id)?.compose;
+    if (compose === undefined) return;
+    const events: ExecutorEvent[] = [];
+    try {
+      for await (const event of handle.events()) events.push(event);
+    } catch (error) {
+      warn(`[dsh-invest] push sync could not read ${handle.id}:${describeError(error)}`);
+      return;
+    }
+    const snapshot = projectExecutorSession(events);
+    const knownOrderIds = Object.keys(snapshot.orders);
+    for (const account of handle.header.accounts) {
+      const executor = compose.executorOf({
+        kind: 'executor', executorId: account.executorId, accountId: account.accountId,
+      });
+      if (executor === undefined) continue;
+      try {
+        if (executor.syncOrders !== undefined) {
+          await executor.syncOrders({ orders: recoveryOrdersOf(snapshot, account), knownOrderIds });
+        }
+      } catch (error) {
+        warn(`[dsh-invest] push order sync failed for ${handle.id}/${account.accountId}:${describeError(error)}`);
+      }
+      try {
+        await executor.prime?.();
+      } catch (error) {
+        warn(`[dsh-invest] push snapshot failed for ${handle.id}/${account.accountId}:${describeError(error)}`);
+      }
+    }
+  }
+
+  function runAccountWatch(handle: ExecutorSessionHandle, state: AccountWatch): void {
+    if (state.closed) return;
+    state.timer = undefined;
+    state.running = true;
+    state.dirty = false;
+    void syncFromPush(handle).catch((error: unknown) => {
+      warn(`[dsh-invest] push sync failed for ${handle.id}:${describeError(error)}`);
+    }).finally(() => {
+      state.running = false;
+      if (!state.closed && state.dirty) scheduleAccountWatch(handle, state);
+    });
+  }
+
+  function scheduleAccountWatch(handle: ExecutorSessionHandle, state: AccountWatch): void {
+    if (state.closed) return;
+    state.dirty = true;
+    if (state.running || state.timer !== undefined) return;
+    state.timer = setTimeout(() => runAccountWatch(handle, state), WATCH_SYNC_DEBOUNCE_MS);
+    (state.timer as { unref?: () => void }).unref?.();
+  }
+
+  /**
+   * 账户私有推送只在有 watch 的执行器上存在。订阅在 attach 之后、detach 时退订；
+   * 推送里解析出的只是「去看一眼」，绝不会把推送本身写成成交。
+   */
+  function attachAccountWatches(handle: ExecutorSessionHandle): void {
+    if (accountWatches.has(handle.id)) return;
+    const compose = composes.get(handle.id)?.compose;
+    if (compose === undefined) return;
+    const state: AccountWatch = { stops: [], running: false, dirty: false, closed: false };
+    for (const account of handle.header.accounts) {
+      const executor = compose.executorOf({
+        kind: 'executor', executorId: account.executorId, accountId: account.accountId,
+      });
+      if (executor?.watch === undefined) continue;
+      try {
+        state.stops.push(executor.watch(() => scheduleAccountWatch(handle, state)));
+      } catch (error) {
+        warn(`[dsh-invest] account watch failed to start for ${handle.id}/${account.accountId}:${describeError(error)}`);
+      }
+    }
+    if (state.stops.length > 0) accountWatches.set(handle.id, state);
+  }
+
+  function detachAccountWatches(executorSessionId: string): void {
+    const state = accountWatches.get(executorSessionId);
+    if (state === undefined) return;
+    accountWatches.delete(executorSessionId);
+    state.closed = true;
+    if (state.timer !== undefined) clearTimeout(state.timer);
+    state.timer = undefined;
+    for (const stop of state.stops) {
+      try {
+        stop();
+      } catch (error) {
+        warn(`[dsh-invest] account watch stop failed for ${executorSessionId}:${describeError(error)}`);
+      }
+    }
   }
 
   /**

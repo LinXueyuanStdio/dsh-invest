@@ -24,6 +24,7 @@ import type {
   OrderForm,
   OrderFormEntry,
   OrderIntent,
+  OrderModification,
   OrderStatusView,
   ProviderCredentials,
   RestingOrder,
@@ -857,6 +858,82 @@ export function createKalshiExecutor(options: KalshiExecutorOptions = {}): Tradi
       const target = await findOrder(client, (row) => isOurOrder(row, clientOrderId));
       if (target === undefined) return false;
       return await cancelOrderRow(client, target);
+    },
+
+    async modify(
+      account: TradingAccount,
+      order: RestingOrder,
+      change: OrderModification,
+    ): Promise<OrderStatusView> {
+      if (change.postOnly === true) throw executionError('not-covered', 'kalshi-modify-post-only-unsupported');
+      if (change.triggerPrice !== undefined) throw executionError('not-covered', 'kalshi-modify-trigger-unsupported');
+      if (change.timeInForce !== undefined) throw executionError('not-covered', 'kalshi-modify-tif-unsupported');
+      const client = await clientFor(account);
+      const ticker = parseTicker(order.instrument.ticker);
+      const target = await findOrder(
+        client,
+        (row) => isOurOrder(row, order.clientOrderId, order.venueOrderId),
+        ticker,
+      );
+      if (target === undefined) throw executionError('rejected', 'kalshi-modify-order-not-found');
+      const orderId = textOf(target['order_id']);
+      const targetTicker = textOf(target['ticker']) ?? ticker;
+      if (orderId === undefined || targetTicker === undefined) {
+        throw executionError('venue-error', 'kalshi-modify-order-invalid');
+      }
+      const status = orderStatusOf(target);
+      if (status !== 'open' && status !== 'partial') {
+        throw executionError('rejected', 'kalshi-modify-order-not-open');
+      }
+      const side = sideOfOrder(target);
+      if (side === undefined) throw executionError('venue-error', 'kalshi-modify-side-unknown');
+      const filled = Math.max(fixedOf(target['fill_count_fp']) ?? 0, order.filledQty);
+      const oldPrice = fixedOf(target['yes_price_dollars']) ?? order.price;
+      const oldTotal = fixedOf(target['initial_count_fp']) ?? order.qty;
+      const price = change.price ?? oldPrice;
+      const total = change.qty ?? oldTotal;
+      if (!Number.isFinite(price) || price <= 0 || price >= 1) {
+        throw executionError('rejected', 'kalshi-modify-price-invalid: YES 价格必须在 (0,1) 美元之间');
+      }
+      if (!Number.isFinite(total) || total <= 0 || Math.abs(total * 100 - Math.round(total * 100)) > 1e-6) {
+        throw executionError('rejected', 'kalshi-modify-count-invalid: 合约数量必须为正且最多两位小数');
+      }
+      if (total + 1e-9 < filled) throw executionError('rejected', 'kalshi-modify-count-below-filled');
+      const body = {
+        ticker: targetTicker,
+        side: side === 'buy' ? 'bid' : 'ask',
+        price: price.toFixed(4),
+        count: total.toFixed(2),
+      };
+      const data = await apiRequest(
+        client,
+        'POST',
+        `${ORDERS_WRITE_PATH}/${encodeURIComponent(orderId)}/amend`,
+        undefined,
+        body,
+      );
+      const response = recordOf(data);
+      if (response === undefined) throw executionError('unknown', 'kalshi-modify-response-invalid');
+      const fillDelta = Math.max(0, fixedOf(response['fill_count']) ?? 0);
+      const remaining = fixedOf(response['remaining_count']) ?? Math.max(0, total - filled - fillDelta);
+      const filledAfter = filled + fillDelta;
+      const avgFill = fixedOf(response['average_fill_price']);
+      const filledNotional = filledAfter > 0
+        ? filled * oldPrice + fillDelta * (avgFill !== undefined && avgFill > 0 ? avgFill : price)
+        : 0;
+      const finalStatus: OrderStatusView['status'] = remaining > 0
+        ? (filledAfter > 0 ? 'partial' : 'open')
+        : (filledAfter > 0 ? 'filled' : 'canceled');
+      const responseOrderId = textOf(response['order_id']);
+      return {
+        status: finalStatus,
+        filledQty: filledAfter,
+        filledNotional,
+        ...(fillDelta > 0 && avgFill !== undefined && avgFill > 0 ? { incrementalPrice: avgFill } : {}),
+        ...(responseOrderId === undefined && order.venueOrderId === undefined
+          ? {}
+          : { venueOrderId: responseOrderId ?? order.venueOrderId! }),
+      };
     },
 
     async snapshot(account: TradingAccount): Promise<{ cash: number; positions: readonly HoldingView[]; equity: number }> {

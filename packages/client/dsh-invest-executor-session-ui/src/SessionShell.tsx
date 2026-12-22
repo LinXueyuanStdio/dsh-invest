@@ -143,6 +143,28 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     ticketSeed,
     onPositionAction,
     onAmendOrder: (order) => {
+      const side = order.side === 'sell' ? 'sell' : 'buy';
+      onUi({ type: 'select-executor', id: order.executorId });
+      onUi({ type: 'select-tab', tab: 'order' });
+      const modify = view.actions.find((entry) => entry.name === 'order.modify'
+        && entry.available
+        && entry.target.kind === 'executor'
+        && entry.target.executorId === order.executorId
+        && entry.target.accountId === order.accountId);
+      const limitLike = order.orderType === undefined || order.orderType === 'limit';
+      if (modify !== undefined && limitLike && order.instrument !== undefined) {
+        setTicketSeed({
+          executorId: order.executorId,
+          instrument: order.instrument.ticker,
+          side,
+          type: 'limit',
+          qty: order.qty,
+          ...(order.price === '' ? {} : { price: order.price }),
+          amendClientOrderId: order.clientOrderId,
+          nonce: Date.now(),
+        });
+        return;
+      }
       const cancel = view.actions.find((entry) => entry.name === 'order.cancel'
         && entry.available
         && entry.target.kind === 'executor'
@@ -157,9 +179,6 @@ export function SessionShell(props: SessionShellProps): ReactElement {
           args: { clientOrderId: order.clientOrderId },
         });
       }
-      const side = order.side === 'sell' ? 'sell' : 'buy';
-      onUi({ type: 'select-executor', id: order.executorId });
-      onUi({ type: 'select-tab', tab: 'order' });
       setTicketSeed({
         executorId: order.executorId,
         instrument: order.instrument?.ticker ?? '',
@@ -189,7 +208,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
        * 只有真正下单才收起票据；账户级设置（保证金/持仓模式）改完还要继续看票据，
        * 收起会让票据和那两个下拉一起消失，用户以为没生效。
        */
-      if (call.name === 'order.place') {
+      if (call.name === 'order.place' || call.name === 'order.modify') {
         onUi({ type: 'order-submitted' });
         setTicketSeed(undefined);
       }

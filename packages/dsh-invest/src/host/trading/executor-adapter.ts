@@ -1,14 +1,14 @@
 import {
   createExecutorWorker,
   normalizeOrderForm,
-  type ActionCall, type ActionDescriptor, type ExecutorAccount,
+  type ActionCall, type ActionDescriptor, type ExecutorAccount, type ExecutorAccountEvent,
   type ExecutorMode, type ExecutorReceipt, type Executor, type PendingExecutorEvent,
   type OrderForm, type OrderFormPreview, type OrderFormPreviewRequest,
   type RecoveryOrder,
 } from 'dsh-invest-executor';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
 import { ORDER_ENTRY_TYPES, TIME_IN_FORCES } from '../../shared/trading/index.ts';
-import type { OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
+import type { OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
 
 /**
@@ -338,6 +338,26 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         examples: [{}],
         returns: { type: 'object', description: '把已成交/已撤的单收口；没有新填充也返回成功' },
         errors: ['bad-args'],
+      }]
+      : []),
+    ...(typeof input.trading.modify === 'function' && typeof input.trading.openOrders === 'function'
+      ? [{
+        name: 'order.modify', owner: 'executor' as const, riskClass: 'write' as const,
+        inputSchema: {
+          type: 'object',
+          required: ['clientOrderId'],
+          properties: {
+            clientOrderId: { type: 'string', description: '要改的挂单的 clientOrderId。' },
+            qty: { type: ['string', 'number'], description: '改单后的总数量（含已成交）。' },
+            price: { type: ['string', 'number'], description: '改单后的限价。' },
+            stopPrice: { type: ['string', 'number'], description: '改单后的条件触发价。' },
+            timeInForce: { type: 'string', enum: ['GTC', 'IOC', 'FOK'] },
+            postOnly: { type: 'boolean' },
+          },
+        },
+        examples: [{ clientOrderId: 'es_xxx-<下单时的 actionId>', qty: '2', price: '100.5' }],
+        returns: { type: 'object', description: '交易所对改后订单的最新状态（累计口径）' },
+        errors: ['bad-args', 'unknown-order', 'rejected', 'not-covered'],
       }]
       : []),
     ...(typeof input.trading.configureAccount === 'function'
@@ -794,6 +814,145 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   }
 
   /**
+   * 原生改单。
+   *
+   * 目标订单从交易所当前的挂单表读取（`openOrders`），这样动作调用方只需要
+   * `clientOrderId` 与要改的字段，不需要把整张单的其余字段再传一遍。
+   * 改单成功后把交易所返回的最新累计状态写回日志；改单不会重发一张新单。
+   */
+  async function modify(call: ActionCall): Promise<ExecutorReceipt> {
+    const args = record(call.args);
+    if (args === undefined) return badArgs('args must be an object', call.actionId);
+    const clientOrderId = payloadText(args['clientOrderId']);
+    if (clientOrderId === undefined) return badArgs('clientOrderId is required', call.actionId);
+    const qty = args['qty'] === undefined ? undefined : positive(args['qty']);
+    if (args['qty'] !== undefined && qty === undefined) return badArgs('qty must be a positive decimal', call.actionId);
+    const price = args['price'] === undefined ? undefined : positive(args['price']);
+    if (args['price'] !== undefined && price === undefined) return badArgs('price must be a positive decimal', call.actionId);
+    const stopPrice = args['stopPrice'] === undefined ? undefined : positive(args['stopPrice']);
+    if (args['stopPrice'] !== undefined && stopPrice === undefined) return badArgs('stopPrice must be a positive decimal', call.actionId);
+    const timeInForceRaw = args['timeInForce'];
+    const timeInForce = timeInForceRaw === undefined
+      ? undefined
+      : typeof timeInForceRaw === 'string' && (TIME_IN_FORCES as readonly string[]).includes(timeInForceRaw)
+        ? timeInForceRaw as TimeInForce
+        : null;
+    if (timeInForce === null) return badArgs('timeInForce is invalid', call.actionId);
+    if (args['postOnly'] !== undefined && typeof args['postOnly'] !== 'boolean') {
+      return badArgs('postOnly must be boolean', call.actionId);
+    }
+    const postOnly = args['postOnly'] === true;
+    if (qty === undefined && price === undefined && stopPrice === undefined
+      && timeInForce === undefined && args['postOnly'] !== true) {
+      return badArgs('nothing to modify', call.actionId);
+    }
+    const trading = input.trading;
+    if (typeof trading.modify !== 'function' || typeof trading.openOrders !== 'function') {
+      return badArgs('order.modify is not available for this executor', call.actionId);
+    }
+    let rows: readonly unknown[];
+    try {
+      rows = await trading.openOrders(tradingAccount);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await writeError('venue-error', false, message);
+      return { requestId: call.actionId, status: 'unknown', data: { code: 'venue-error', message: redactMessage(message) } };
+    }
+    const row = rows.map(record).find((entry) => entry?.['clientOrderId'] === clientOrderId);
+    if (row === undefined) {
+      return { requestId: call.actionId, status: 'rejected', data: { code: 'unknown-order', message: '没有找到这张挂单' } };
+    }
+    const instrument = refOf(row['instrument']);
+    if (instrument === undefined) return badArgs('order has no instrument identity', call.actionId);
+    const side = row['side'] === 'sell' ? 'sell' as const : row['side'] === 'buy' ? 'buy' as const : undefined;
+    if (typeof args['side'] === 'string' && side !== undefined && args['side'] !== side) {
+      return badArgs('order side cannot be changed by modify', call.actionId);
+    }
+    const rowQty = positive(row['qty']) ?? 0;
+    const rowPrice = positive(row['price']) ?? 0;
+    const filledQty = nonNegative(row['filledQty']) ?? 0;
+    const venueOrderId = payloadText(row['venueOrderId']);
+    const rowType = row['type'] === 'limit' ? 'limit' as const : row['type'] === 'market' ? 'market' as const : undefined;
+    if (rowType === 'market' && price !== undefined) {
+      return badArgs('price cannot be changed on a market order', call.actionId);
+    }
+    const resting: RestingOrder = {
+      resting: true,
+      clientOrderId,
+      accountId: input.account.accountId,
+      instrument,
+      side: side ?? 'buy',
+      type: rowType ?? 'limit',
+      qty: rowQty,
+      price: rowPrice,
+      filledQty,
+      ...(venueOrderId === undefined ? {} : { venueOrderId }),
+      createdAt: 0,
+    };
+    try {
+      const view = await trading.modify(tradingAccount, resting, {
+        ...(qty === undefined ? {} : { qty }),
+        ...(price === undefined ? {} : { price }),
+        ...(stopPrice === undefined ? {} : { triggerPrice: stopPrice }),
+        ...(timeInForce === undefined ? {} : { timeInForce }),
+        ...(postOnly ? { postOnly: true } : {}),
+      });
+      if (view === undefined || view.status === 'unknown') {
+        await writeError('venue-error', false, 'order modify returned an unknown status');
+        return { requestId: call.actionId, status: 'unknown', data: { code: 'venue-error' } };
+      }
+      const deltaQty = view.filledQty - filledQty;
+      if (deltaQty > 0 && view.filledNotional > 0) {
+        const deltaNotional = view.filledQty > 0 ? view.filledNotional * deltaQty / view.filledQty : view.filledNotional;
+        await writeFill(clientOrderId, {
+          qty: deltaQty,
+          price: deltaNotional / deltaQty,
+          fee: 0,
+          ...(side === undefined ? {} : { side }),
+          instrument,
+          ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
+        });
+      }
+      const status: OrderStatus = view.status === 'filled' ? 'filled'
+        : view.status === 'partial' ? 'partial'
+          : view.status === 'canceled' ? 'canceled'
+            : view.status === 'expired' || view.status === 'rejected' ? 'rejected'
+              : 'ack';
+      await writeOrder(clientOrderId, status, {
+        instrument,
+        ...(side === undefined ? {} : { side }),
+        qty: qty ?? rowQty,
+        price: price ?? rowPrice,
+        ...(view.filledQty > 0 ? { filledQty: view.filledQty } : {}),
+        ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
+      });
+      await writeState();
+      await writeSnapshot();
+      return {
+        requestId: call.actionId,
+        status: 'accepted',
+        data: {
+          clientOrderId,
+          status: view.status,
+          qty: qty ?? rowQty,
+          price: price ?? rowPrice,
+          ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
+        },
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const rowError = record(error);
+      const rejected = rowError?.['code'] === 'rejected' || rowError?.['code'] === 'not-covered';
+      await writeError(rejected ? 'venue-rejected' : 'venue-error', false, message);
+      return {
+        requestId: call.actionId,
+        status: rejected ? 'rejected' : 'unknown',
+        data: { code: rejected ? 'venue-rejected' : 'venue-error', message: redactMessage(message) },
+      };
+    }
+  }
+
+  /**
    * 恢复：按 clientOrderId 回查交易所，只补状态，绝不重发。没有 orderStatus 时退回
    * openOrders 的成员判断；两者都不可用就写 unknown，交给对账关闭。
    */
@@ -815,6 +974,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             qty: order.qty ?? 0,
             price: order.price ?? 0,
             filledQty: order.filledQty ?? 0,
+            ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
             createdAt: 0,
           };
           view = await input.trading.orderStatus(tradingAccount, resting);
@@ -908,6 +1068,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           qty: order.qty ?? 0,
           price: order.price ?? 0,
           filledQty: order.filledQty ?? 0,
+          ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
           createdAt: 0,
         };
         view = await orderStatus(tradingAccount, resting);
@@ -1164,9 +1325,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     ...(input.append === undefined ? {} : { append: input.append }),
     execute: (call) => call.name === 'order.cancel' ? cancel(call)
       : call.name === 'order.sync' ? sync(call)
-        : call.name === 'account.setMarginMode' ? configureAccount(call, 'marginMode')
-          : call.name === 'account.setPositionMode' ? configureAccount(call, 'positionMode')
-            : place(call),
+        : call.name === 'order.modify' ? modify(call)
+          : call.name === 'account.setMarginMode' ? configureAccount(call, 'marginMode')
+            : call.name === 'account.setPositionMode' ? configureAccount(call, 'positionMode')
+              : place(call),
   });
   let closePromise: Promise<void> | undefined;
   return {
@@ -1186,6 +1348,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     drain: () => worker.drain?.() ?? Promise.resolve(),
     recover: (input) => worker.recover?.(input) ?? Promise.resolve(),
     syncOrders: (input) => worker.syncOrders?.(input) ?? Promise.resolve(),
+    ...(input.trading.watch === undefined ? {} : {
+      watch: (onEvent: (event: ExecutorAccountEvent) => void) => input.trading.watch!(tradingAccount, onEvent),
+    }),
     close: () => {
       if (closePromise === undefined) {
         closePromise = (async () => { await worker.close(); input.onClose?.(); })();

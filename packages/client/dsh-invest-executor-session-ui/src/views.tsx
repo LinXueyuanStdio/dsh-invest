@@ -63,6 +63,8 @@ export interface TicketSeed {
   readonly price?: string;
   readonly reduceOnly?: boolean;
   readonly tpSlOpen?: boolean;
+  /** 点「改单」进来的原生改单目标；票据提交时改发 `order.modify`。 */
+  readonly amendClientOrderId?: string;
   readonly nonce: number;
 }
 
@@ -314,6 +316,11 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
           && action.target.kind === 'executor'
           && action.target.executorId === order.executorId
           && action.target.accountId === order.accountId);
+        const modifyAction = view.actions.find((action) => action.name === 'order.modify'
+          && action.available
+          && action.target.kind === 'executor'
+          && action.target.executorId === order.executorId
+          && action.target.accountId === order.accountId);
         const submitOrderAction = (
           fallback: typeof cancelAction,
           intent: { readonly kind: 'cancel' | 'sync'; readonly actionName?: string; readonly args?: Readonly<Record<string, unknown>> },
@@ -335,7 +342,7 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, 
           });
         };
         const availableActions = onSubmitTicket === undefined ? [] : [
-          ...(cancelAction && onAmendOrder ? ['amend' as const] : []),
+          ...((modifyAction ?? cancelAction) && onAmendOrder ? ['amend' as const] : []),
           ...(syncAction ? ['sync' as const] : []),
           ...(cancelAction ? ['cancel' as const] : []),
         ];
@@ -574,5 +581,4 @@ export function buildDockViews(input: {
     orders: orderRows(view, ui, t, input.onSubmitTicket, input.onAmendOrder),
   };
 }
-
 

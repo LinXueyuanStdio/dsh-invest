@@ -17,7 +17,7 @@ import type { CredentialStoreOptions, ProviderCredentials } from './credentials.
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch } from '../feed/egress.ts';
 import type {
-  ExecutorText, OrderForm, OrderFormEntry, OrderFormField, OrderFormFeed, OrderFormPreview,
+  ExecutorAccountEvent, ExecutorText, OrderForm, OrderFormEntry, OrderFormField, OrderFormFeed, OrderFormPreview,
   OrderFormPreviewRequest, OrderFormPrice, OrderFormQuantity, OrderFormSettlement,
 } from 'dsh-invest-executor';
 export type {
@@ -60,6 +60,20 @@ export interface TradingEffectLiquidation {
 }
 
 export type TradingEffect = TradingEffectLiquidation;
+
+/**
+ * 原生改单的修改量。
+ *
+ * `qty` 是改单后的**总**数量（含已成交），与交易所 replace/amend 的语义一致；
+ * 未给出的字段沿用原订单。`price` / `triggerPrice` 分别对应限价与条件触发价。
+ */
+export interface OrderModification {
+  readonly qty?: number;
+  readonly price?: number;
+  readonly triggerPrice?: number;
+  readonly timeInForce?: TimeInForce;
+  readonly postOnly?: boolean;
+}
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
@@ -190,6 +204,14 @@ export interface TradingExecutor {
    */
   orderStatus?(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView>;
   /**
+   * 可选：原生改单。
+   *
+   * 只修改给出的字段，返回交易所对这张单的**最新累计状态**；不知道结果时抛错，由
+   * 适配层记成未知并交给对账，不能盲目撤单重发。交易所如果通过「替换」实现改单
+   * （换一个新的 venue 单号），返回的 `venueOrderId` 就是新单号。
+   */
+  modify?(account: TradingAccount, order: RestingOrder, change: OrderModification): Promise<OrderStatusView>;
+  /**
    * 真实账户的现金与持仓。testnet/live **必须**实现它：账户页、组合与风控都读
    * 这一份。不实现时 `snapshotOf` 会明确失败（`snapshot-unavailable`），而不会
    * 回落到 paper 的 10_000。
@@ -258,21 +280,7 @@ export interface TradingExecutor {
   ): Promise<readonly TradingEffect[]>;
 }
 
-/**
- * 账户私有推送里我们关心的事件。
- *
- * 刻意做得比交易所的报文粗：runtime 收到任何一条都只是「去拉一次最新状态」，
- * 不试图在推送里解析成交明细 —— 那样会造出第二份订单账本，而
- * `transaction.csv` 已经是唯一权威。
- */
-export interface ExecutorAccountEvent {
-  /** `account` = 余额/仓位变了；`order` = 某张单的状态变了。 */
-  readonly kind: 'account' | 'order';
-  /** 事件的交易所时间（毫秒）。拿不到时由实现方填本地时间。 */
-  readonly at: number;
-  /** `kind: 'order'` 时带委托编号；拿不到就不带。 */
-  readonly clientOrderId?: string;
-}
+export type { ExecutorAccountEvent };
 
 /** 一根已安装的历史 bar（paper 撮合与估值用）。 */
 export interface PaperBar {

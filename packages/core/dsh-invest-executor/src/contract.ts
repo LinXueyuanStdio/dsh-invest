@@ -29,6 +29,19 @@ export interface ExecutorAccount {
 }
 
 /**
+ * 账户私有推送里关心的事件。
+ *
+ * 刻意做得比交易所的报文粗：收到任何一条都只是「去拉一次最新状态」，不试图在推送里
+ * 解析成交明细 —— 那样会造出第二份订单账本。
+ */
+export interface ExecutorAccountEvent {
+  /** `account` = 余额/仓位变了；`order` = 某张单的状态变了。 */
+  readonly kind: 'account' | 'order';
+  readonly at: number;
+  readonly clientOrderId?: string;
+}
+
+/**
  * 动作的能力声明；保留的非下单事实（标的名录、单位、是否支持止盈止损 / 只减仓）。
  *
  * 下单字段、步长、涨跌停、费用与生效方式都在执行器的 `OrderForm` 里，不再从这里读。
@@ -144,6 +157,8 @@ export interface RecoveryOrder {
   /** 结构化标的身份（venue/market/ticker）；执行器用它定位上游标的。 */
   readonly instrument?: { readonly venue: string; readonly market?: string; readonly ticker: string };
   readonly side?: 'buy' | 'sell';
+  /** 交易所单号；改单（replace）会换号，恢复时按它回查。 */
+  readonly venueOrderId?: string;
   /** 本地账本里已经记过的累计成交额；同步只写差额。 */
   readonly filledNotional?: number;
   /** 本地账本里已经记过的累计手续费；同步只写差额。 */
@@ -194,6 +209,13 @@ export interface Executor {
     /** 投影里已存在的订单 id（含已 filled 的合成强平单），只用于 effect 去重。 */
     readonly knownOrderIds?: readonly string[];
   }): Promise<void>;
+  /**
+   * 可选：订阅账户私有推送。返回退订函数。
+   *
+   * 推送只用来触发一次拉取（`syncOrders` / 快照），不携带成交事实。实现方自己负责
+   * 重连与心跳；调用方在会话 detach 时退订。
+   */
+  watch?(onEvent: (event: ExecutorAccountEvent) => void): () => void;
   close(): Promise<void>;
 }
 

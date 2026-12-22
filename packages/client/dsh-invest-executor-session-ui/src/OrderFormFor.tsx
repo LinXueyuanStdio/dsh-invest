@@ -29,6 +29,7 @@ export interface OrderFormSeed {
   readonly price?: string;
   readonly reduceOnly?: boolean;
   readonly tpSlOpen?: boolean;
+  readonly amendClientOrderId?: string;
   readonly nonce: number;
 }
 
@@ -52,6 +53,22 @@ function isNotCovered(error: unknown): boolean {
 function nextActionId(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
   return uuid ?? `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * 改单票据提交成 `order.modify`：只带改单能改的字段，方向/类型/标的由目标订单决定。
+ * `timeInForce` / `postOnly` 不在改单动作里（各交易所的 amend 支持不一）。
+ */
+function amendIntentOf(
+  clientOrderId: string,
+  args: Readonly<Record<string, unknown>>,
+): { readonly actionName: string; readonly args: Readonly<Record<string, unknown>> } {
+  const next: Record<string, unknown> = { clientOrderId };
+  for (const key of ['qty', 'price', 'stopPrice'] as const) {
+    const value = args[key];
+    if (typeof value === 'string' || typeof value === 'number') next[key] = value;
+  }
+  return { actionName: 'order.modify', args: next };
 }
 
 function numericOf(value: string): number | undefined {
@@ -391,17 +408,22 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
   function submitIntent(intent: { readonly actionName: string; readonly args: Readonly<Record<string, unknown>> }): void {
     const actionId = nextActionId();
     setLastActionId(actionId);
+    const amendId = props.seed?.amendClientOrderId;
+    const nextIntent = amendId !== undefined && intent.actionName === 'order.place'
+      ? amendIntentOf(amendId, intent.args)
+      : intent;
     props.onSubmitTicket({
       actionId,
-      name: intent.actionName,
+      name: nextIntent.actionName,
       actor: 'human',
       admission: 'next-step',
       target: { kind: 'executor', executorId: executor.executorId, accountId: account.accountId },
-      args: structuredArgsOf(intent.args, executor),
+      args: structuredArgsOf(nextIntent.args, executor),
     });
   }
 
   function applyTicker(next: string): void {
+    if (props.seed?.amendClientOrderId !== undefined) return;
     if (next === ticker) return;
     setTicker(next);
     setFormState({ status: 'loading' });
@@ -412,6 +434,10 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
   }
 
   function handleDraftChange(next: OrderFormDraft): void {
+    if (props.seed?.amendClientOrderId !== undefined && draft !== undefined) {
+      // 改单只允许改价/改量；方向、类型与标的保持原订单的值。
+      next = { ...next, instrument: draft.instrument, side: draft.side, type: draft.type };
+    }
     if (next.instrument !== ticker) {
       applyTicker(next.instrument);
       return;

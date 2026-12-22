@@ -25,6 +25,7 @@ import type {
   HoldingView,
   OrderForm,
   OrderIntent,
+  OrderModification,
   OrderStatusView,
   ProviderCredentials,
   RestingOrder,
@@ -282,6 +283,22 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
   const timeoutMs = options.timeoutMs ?? 15_000;
   const maxPositions = options.maxPositions ?? 200;
   const maxOpenOrderPages = options.maxOpenOrderPages ?? 5;
+  /**
+   * Alpaca 的 replace 会给新订单生成新的 client_order_id；本地仍按原
+   * clientOrderId 作为主键，因此把 upstream id ↔ 本地 id 的映射持久化在
+   * executor 状态里（随 checkpoint 一起落盘）。
+   */
+  const upstreamByLocal = new Map<string, string>();
+  const upstreamClientIdOf = (local: string): string => upstreamByLocal.get(local) ?? alpacaClientOrderIdOf(local);
+  const localClientIdOf = (upstream: string): string | undefined => {
+    for (const [local, known] of upstreamByLocal) {
+      if (known === upstream) return local;
+    }
+    return undefined;
+  };
+  const noteAlias = (local: string, upstream: string): void => {
+    if (local !== '' && upstream !== '') upstreamByLocal.set(local, upstream);
+  };
   const baseUrlOf = (mode: 'live' | 'testnet'): string =>
     options.baseUrl?.(mode) ?? (mode === 'testnet' ? ALPACA_PAPER_BASE : ALPACA_LIVE_BASE);
   const streamUrlOf = (mode: 'live' | 'testnet'): string =>
@@ -523,6 +540,8 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       }
       const raw = asRecord(result.body);
       if (raw === undefined) throw executionError('unknown', 'alpaca-order-response-invalid');
+      const upstreamClientId = textOf(raw['client_order_id']);
+      if (upstreamClientId !== undefined) noteAlias(intent.clientOrderId, upstreamClientId);
       const view = alpacaOrderViewOf(raw);
       const filledQty = view.filledQty;
       const avg = numberOf(raw['filled_avg_price']);
@@ -570,7 +589,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     },
 
     async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
-      const clientOrderId = alpacaClientOrderIdOf(order.clientOrderId);
+      const clientOrderId = upstreamClientIdOf(order.clientOrderId);
       let raw: Record<string, unknown> | undefined;
       const notFound = (): OrderStatusView => ({ status: 'unknown', filledQty: 0, filledNotional: 0 });
       try {
@@ -613,7 +632,10 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       for (const row of rows) {
         const symbol = textOf(row['symbol']);
         const id = textOf(row['id']);
-        const clientOrderId = textOf(row['client_order_id']) ?? id;
+        const upstreamClientId = textOf(row['client_order_id']);
+        const clientOrderId = (upstreamClientId === undefined ? undefined : localClientIdOf(upstreamClientId))
+          ?? upstreamClientId
+          ?? id;
         if (clientOrderId === undefined) continue;
         const status = alpacaOrderStatusOf(row['status']);
         if (status === 'filled' || status === 'canceled' || status === 'expired' || status === 'rejected') continue;
@@ -639,7 +661,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     },
 
     async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
-      const upstreamId = alpacaClientOrderIdOf(clientOrderId);
+      const upstreamId = upstreamClientIdOf(clientOrderId);
       let raw: Record<string, unknown> | undefined;
       try {
         const result = await call(account, 'GET', '/v2/orders:by_client_order_id', {
@@ -670,6 +692,104 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
           throw executionError('unauthorized', error.message);
         }
         throw error;
+      }
+    },
+
+    async modify(
+      account: TradingAccount,
+      order: RestingOrder,
+      change: OrderModification,
+    ): Promise<OrderStatusView> {
+      if (change.postOnly === true) throw executionError('not-covered', 'alpaca-post-only-unsupported');
+      let raw: Record<string, unknown> | undefined;
+      try {
+        const result = await call(account, 'GET', '/v2/orders:by_client_order_id', {
+          query: { client_order_id: upstreamClientIdOf(order.clientOrderId) },
+        });
+        raw = asRecord(result.body);
+      } catch (error) {
+        if (error instanceof AlpacaHttpError && error.status === 404 && order.venueOrderId !== undefined) {
+          try {
+            const fallback = await call(account, 'GET', `/v2/orders/${encodeURIComponent(order.venueOrderId)}`);
+            raw = asRecord(fallback.body);
+          } catch (inner) {
+            if (inner instanceof AlpacaHttpError && inner.status === 404) {
+              throw executionError('rejected', 'alpaca-modify-order-not-found');
+            }
+            if (inner instanceof AlpacaHttpError && (inner.status === 401 || inner.status === 403)) {
+              throw executionError('unauthorized', inner.message);
+            }
+            throw inner;
+          }
+        } else if (error instanceof AlpacaHttpError && (error.status === 401 || error.status === 403)) {
+          throw executionError('unauthorized', error.message);
+        } else if (error instanceof AlpacaHttpError && error.status === 404) {
+          throw executionError('rejected', 'alpaca-modify-order-not-found');
+        } else {
+          throw error;
+        }
+      }
+      if (raw === undefined) throw executionError('rejected', 'alpaca-modify-order-not-found');
+      const currentStatus = alpacaOrderStatusOf(raw['status']);
+      if (currentStatus === 'filled' || currentStatus === 'canceled'
+        || currentStatus === 'expired' || currentStatus === 'rejected') {
+        throw executionError('rejected', 'alpaca-modify-order-not-open');
+      }
+      const orderId = textOf(raw['id']);
+      if (orderId === undefined) throw executionError('venue-error', 'alpaca-modify-missing-order-id');
+      const filledQty = numberOf(raw['filled_qty']) ?? 0;
+      if (change.qty !== undefined) {
+        if (!Number.isFinite(change.qty) || change.qty <= 0) throw executionError('rejected', 'alpaca-modify-qty-invalid');
+        if (change.qty < filledQty) throw executionError('rejected', 'alpaca-modify-qty-below-filled');
+      }
+      if (change.price !== undefined && (!Number.isFinite(change.price) || change.price <= 0)) {
+        throw executionError('rejected', 'alpaca-modify-price-invalid');
+      }
+      if (change.triggerPrice !== undefined && (!Number.isFinite(change.triggerPrice) || change.triggerPrice <= 0)) {
+        throw executionError('rejected', 'alpaca-modify-stop-invalid');
+      }
+      const body: Record<string, unknown> = {};
+      if (change.qty !== undefined) body['qty'] = decimalText(change.qty);
+      if (change.price !== undefined) body['limit_price'] = decimalText(change.price);
+      if (change.triggerPrice !== undefined) body['stop_price'] = decimalText(change.triggerPrice);
+      if (change.timeInForce !== undefined) body['time_in_force'] = TIME_IN_FORCE[change.timeInForce];
+      if (Object.keys(body).length === 0) throw executionError('rejected', 'alpaca-modify-empty');
+      let result: HttpResult;
+      try {
+        result = await call(account, 'PATCH', `/v2/orders/${encodeURIComponent(orderId)}`, { body });
+      } catch (error) {
+        if (error instanceof AlpacaExecutionError) throw error;
+        if (error instanceof AlpacaHttpError) {
+          if (error.status === 401 || error.status === 403) throw executionError('unauthorized', error.message);
+          if (error.status === 400 || error.status === 404 || error.status === 409 || error.status === 422) {
+            throw executionError('rejected', error.message);
+          }
+          throw executionError('venue-error', error.message);
+        }
+        throw executionError('unknown', error instanceof Error ? error.message : String(error));
+      }
+      const next = asRecord(result.body);
+      if (next === undefined) throw executionError('unknown', 'alpaca-modify-response-invalid');
+      const nextUpstream = textOf(next['client_order_id']) ?? upstreamClientIdOf(order.clientOrderId);
+      noteAlias(order.clientOrderId, nextUpstream);
+      const view = alpacaOrderViewOf(next);
+      if (view.status === 'unknown') throw executionError('unknown', 'alpaca-modify-status-unknown');
+      return view;
+    },
+
+    readState(): unknown {
+      if (upstreamByLocal.size === 0) return undefined;
+      return { v: 1, aliases: Object.fromEntries(upstreamByLocal) };
+    },
+
+    restoreState(_executorSessionId: string, state: unknown): void {
+      const row = asRecord(state);
+      if (row === undefined || row['v'] !== 1) throw new Error('alpaca-state-invalid');
+      const aliases = asRecord(row['aliases']);
+      if (aliases === undefined) throw new Error('alpaca-state-invalid');
+      for (const [key, value] of Object.entries(aliases)) {
+        if (key === '' || typeof value !== 'string' || value === '') throw new Error('alpaca-state-invalid');
+        upstreamByLocal.set(key, value);
       }
     },
 

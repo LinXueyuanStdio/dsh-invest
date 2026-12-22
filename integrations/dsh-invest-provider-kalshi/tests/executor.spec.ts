@@ -995,3 +995,78 @@ describe('Kalshi 账户推送 watch', () => {
     expect(accountEventOf('nope', NOW)).toBeUndefined();
   });
 });
+
+describe('Kalshi 原生改单', () => {
+  it('POST /portfolio/events/orders/{id}/amend：带 ticker/side/price/count 并映射增量成交', async () => {
+    const { executor, calls } = makeExecutor(router([
+      { method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [orderRow()], cursor: '' } } },
+      {
+        method: 'POST',
+        path: `${ORDER_WRITE_PATH}/ord-1/amend`,
+        reply: {
+          status: 200,
+          body: {
+            order_id: 'ord-1', client_order_id: 'co-1',
+            fill_count: '2.00', remaining_count: '8.00',
+            average_fill_price: '0.4300', average_fee_paid: '0.0100', ts_ms: NOW,
+          },
+        },
+      },
+    ]));
+    const view = await executor.modify!(LIVE_ACCOUNT, restingOrder(), { qty: 10, price: 0.43 });
+    const amend = calls.find((call) => call.method === 'POST')!;
+    expect(new URL(amend.url).pathname).toBe(`${ORDER_WRITE_PATH}/ord-1/amend`);
+    expect(amend.body).toEqual({ ticker: TICKER, side: 'bid', price: '0.4300', count: '10.00' });
+    verifyCall(amend, 'POST', `${ORDER_WRITE_PATH}/ord-1/amend`);
+    expect(view).toMatchObject({ status: 'partial', filledQty: 2, filledNotional: 0.86, venueOrderId: 'ord-1' });
+    expect(view.incrementalPrice).toBe(0.43);
+  });
+
+  it('部分成交后的改单保留既有的已成交量', async () => {
+    const { executor } = makeExecutor(router([
+      {
+        method: 'GET', path: ORDERS_PATH,
+        reply: { status: 200, body: { orders: [orderRow({ fill_count_fp: '2.00', remaining_count_fp: '8.00' })], cursor: '' } },
+      },
+      {
+        method: 'POST', path: `${ORDER_WRITE_PATH}/ord-1/amend`,
+        reply: { status: 200, body: { order_id: 'ord-1', fill_count: '0.00', remaining_count: '6.00', ts_ms: NOW } },
+      },
+    ]));
+    const view = await executor.modify!(LIVE_ACCOUNT, restingOrder({ filledQty: 2 }), { qty: 8, price: 0.4 });
+    expect(view).toMatchObject({ status: 'partial', filledQty: 2 });
+    expect(view.filledNotional).toBeCloseTo(2 * 0.42, 10);
+  });
+
+  it('改单的不支持语义与非法参数明确拒绝，不发出 amend 请求', async () => {
+    const { executor, calls } = makeExecutor(router([
+      { method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [orderRow()], cursor: '' } } },
+    ]));
+    await expect(executor.modify!(LIVE_ACCOUNT, restingOrder(), { postOnly: true })).rejects.toMatchObject({ code: 'not-covered' });
+    await expect(executor.modify!(LIVE_ACCOUNT, restingOrder(), { timeInForce: 'GTC' })).rejects.toMatchObject({ code: 'not-covered' });
+    await expect(executor.modify!(LIVE_ACCOUNT, restingOrder(), { triggerPrice: 0.5 })).rejects.toMatchObject({ code: 'not-covered' });
+    await expect(executor.modify!(LIVE_ACCOUNT, restingOrder(), { price: 1.1 })).rejects.toMatchObject({ code: 'rejected' });
+    await expect(executor.modify!(LIVE_ACCOUNT, restingOrder({ filledQty: 5 }), { qty: 2 })).rejects.toMatchObject({ code: 'rejected' });
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+  });
+
+  it('找不到挂单或订单已终结时拒绝改单', async () => {
+    const gone = makeExecutor(router([{ method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [], cursor: '' } } }]));
+    await expect(gone.executor.modify!(LIVE_ACCOUNT, restingOrder(), { price: 0.43 }))
+      .rejects.toMatchObject({ code: 'rejected' });
+    const closed = makeExecutor(router([
+      { method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [orderRow({ status: 'canceled' })], cursor: '' } } },
+    ]));
+    await expect(closed.executor.modify!(LIVE_ACCOUNT, restingOrder(), { price: 0.43 }))
+      .rejects.toMatchObject({ code: 'rejected' });
+  });
+
+  it('卖 YES 的改单用 ask（不是把价格反算成 NO 价）', async () => {
+    const { executor, calls } = makeExecutor(router([
+      { method: 'GET', path: ORDERS_PATH, reply: { status: 200, body: { orders: [orderRow({ outcome_side: 'no', book_side: 'ask', side: 'no', action: 'sell' })], cursor: '' } } },
+      { method: 'POST', path: `${ORDER_WRITE_PATH}/ord-1/amend`, reply: { status: 200, body: { order_id: 'ord-1', fill_count: '0.00', remaining_count: '10.00', ts_ms: NOW } } },
+    ]));
+    await executor.modify!(LIVE_ACCOUNT, restingOrder({ side: 'sell' }), { price: 0.44 });
+    expect(calls.find((call) => call.method === 'POST')!.body).toMatchObject({ side: 'ask', price: '0.4400' });
+  });
+});

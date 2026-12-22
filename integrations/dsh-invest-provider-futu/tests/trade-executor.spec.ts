@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrderIntent, RestingOrder, TradingAccount } from 'dsh-invest';
 import { responseFrame } from '../src/host/frame.ts';
 import { Writer, bytesField, doubleField, fieldsOf, numberField, uint64Field, type Field } from '../src/host/proto.ts';
-import { createFutuExecutor, openOrderRowOf } from '../src/host/trade.ts';
+import { createFutuExecutor, FUTU_MODIFY_OP, openOrderRowOf } from '../src/host/trade.ts';
 import { errorResponse, fakeOpenD, type FakeSocket } from './fake-opend.ts';
 
 const ACCOUNT_HK: TradingAccount = {
@@ -621,5 +621,63 @@ describe('Futu 下单表单与预演', () => {
     expect(bad?.issues?.join(' ')).toContain('post-only');
     expect(bad?.issues?.join(' ')).toContain('reduce-only');
     expect(bad?.issues?.join(' ')).toContain('FOK');
+  });
+});
+
+describe('Futu 原生改单', () => {
+  it('ModifyOrder(Normal) 带 qty/price 与 PacketID，随后查今日订单取回新状态', async () => {
+    let modify: readonly Field[] | undefined;
+    const server = fakeOpenD({
+      onSend(cmd, fields, socket) {
+        if (cmd === 2201) {
+          socket.push(responseFrame({ cmd, body: orderList([
+            orderBytes({ id: 9007199254740993n, status: 5, remark: 'coid_test_1', qty: 100, price: 300.5 }),
+          ]) }));
+        }
+        if (cmd === 2205) {
+          modify = fields;
+          const s2c = new Writer().bytes(1, trdHeader()).int(2, 9007199254740993n).finish();
+          socket.push(responseFrame({ cmd, body: new Writer().int(1, 0).bytes(4, s2c).finish() }));
+        }
+      },
+    });
+    const executor = testExecutor(server.opener);
+    const view = await executor.modify!(ACCOUNT_HK, restOf(), { qty: 200, price: 301.5 });
+    const fields = modify!;
+    expect(numberField(fields, 4)).toBe(FUTU_MODIFY_OP.Normal);
+    expect(uint64Field(fields, 3)).toBe(9007199254740993n);
+    expect(doubleField(fields, 8)).toBeCloseTo(200, 10);
+    expect(doubleField(fields, 9)).toBeCloseTo(301.5, 10);
+    expect(uint64Field(fieldsOf(bytesField(fields, 1)!), 1)).toBe(77n);
+    expect(view).toMatchObject({ venueOrderId: '9007199254740993', status: 'open', filledQty: 0 });
+  });
+
+  it('改单找不到订单 / 已终态时拒绝，不支持语义不发网络请求', async () => {
+    const server = fakeOpenD({
+      onSend(cmd, _fields, socket) {
+        if (cmd === 2201 || cmd === 2221) socket.push(responseFrame({ cmd, body: orderList([]) }));
+      },
+    });
+    const executor = testExecutor(server.opener);
+    await expect(executor.modify!(ACCOUNT_HK, restOf(), { price: 301 })).rejects.toMatchObject({ code: 'rejected' });
+    await expect(executor.modify!(ACCOUNT_HK, restOf(), { postOnly: true })).rejects.toMatchObject({ code: 'not-covered' });
+    await expect(executor.modify!(ACCOUNT_HK, restOf(), { timeInForce: 'GTC' })).rejects.toMatchObject({ code: 'not-covered' });
+    expect(server.sockets[0]!.sent.some((one) => one.cmd === 2205)).toBe(false);
+  });
+
+  it('已成交订单的改单被拒（终态检查在发 ModifyOrder 之前）', async () => {
+    const server = fakeOpenD({
+      onSend(cmd, _fields, socket) {
+        if (cmd === 2201) {
+          socket.push(responseFrame({ cmd, body: orderList([
+            orderBytes({ id: 9007199254740993n, status: 11, remark: 'coid_test_1' }),
+          ]) }));
+        }
+        if (cmd === 2221) socket.push(responseFrame({ cmd, body: orderList([]) }));
+      },
+    });
+    const executor = testExecutor(server.opener);
+    await expect(executor.modify!(ACCOUNT_HK, restOf(), { price: 301 })).rejects.toMatchObject({ code: 'rejected' });
+    expect(server.sockets[0]!.sent.some((one) => one.cmd === 2205)).toBe(false);
   });
 });

@@ -20,6 +20,7 @@ import type {
   HoldingView,
   OrderForm,
   OrderIntent,
+  OrderModification,
   OrderStatusView,
   OrderType,
   ProviderCredentials,
@@ -716,13 +717,19 @@ export function encodeModifyOrderC2S(input: {
   readonly header: FutuTrdHeader;
   readonly orderId: bigint;
   readonly modifyOrderOp: number;
+  readonly qty?: number;
+  readonly price?: number;
+  readonly auxPrice?: number;
 }): Uint8Array {
-  return new Writer()
+  const writer = new Writer()
     .bytes(1, encodePacketId(input.packet))
     .bytes(2, encodeTrdHeader(input.header))
     .int(3, input.orderId)
-    .int(4, input.modifyOrderOp)
-    .finish();
+    .int(4, input.modifyOrderOp);
+  if (input.qty !== undefined) writer.double(8, input.qty);
+  if (input.price !== undefined) writer.double(9, input.price);
+  if (input.auxPrice !== undefined) writer.double(12, input.auxPrice);
+  return writer.finish();
 }
 
 /* ── 订单意图 → Futu 订单类型 ─────────────────────────────────────────── */
@@ -1307,6 +1314,63 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
         });
       } catch (error) {
         throw mappedError(error);
+      }
+    },
+
+    async modify(
+      account: TradingAccount,
+      order: RestingOrder,
+      change: OrderModification,
+    ): Promise<OrderStatusView> {
+      if (change.postOnly === true) throw executionError('not-covered', 'futu-modify-post-only-unsupported');
+      if (change.timeInForce !== undefined) {
+        throw executionError('not-covered', 'futu-modify-time-in-force-unsupported');
+      }
+      try {
+        return await withClient(account, async (client, credentials) => {
+          const selection = await selectionOf(client, account, credentials);
+          const header: FutuTrdHeader = { trdEnv: selection.trdEnv, accId: selection.accId, trdMarket: selection.trdMarket };
+          let target = findOrder(await todayOrders(client, selection), order.venueOrderId, order.clientOrderId);
+          if (target === undefined) {
+            target = findOrder(await historyOrders(client, selection), order.venueOrderId, order.clientOrderId);
+          }
+          if (target === undefined) throw executionError('rejected', 'futu-modify-order-not-found');
+          if (isTerminalStatus(orderStatusOf(target.orderStatus))) {
+            throw executionError('rejected', 'futu-modify-order-not-open');
+          }
+          const nextQty = change.qty ?? target.qty;
+          if (!Number.isFinite(nextQty) || nextQty <= 0) throw executionError('rejected', 'futu-modify-qty-invalid');
+          if (nextQty + 1e-9 < target.fillQty) throw executionError('rejected', 'futu-modify-qty-below-filled');
+          const nextPrice = change.price ?? target.price ?? 0;
+          if (!Number.isFinite(nextPrice) || nextPrice <= 0) throw executionError('rejected', 'futu-modify-price-invalid');
+          if (change.triggerPrice !== undefined
+            && (!Number.isFinite(change.triggerPrice) || change.triggerPrice <= 0)) {
+            throw executionError('rejected', 'futu-modify-trigger-invalid');
+          }
+          const packet = client.nextPacketId();
+          const response = await client.request(CMD_MODIFY_ORDER, encodeModifyOrderC2S({
+            packet,
+            header,
+            orderId: target.orderId,
+            modifyOrderOp: FUTU_MODIFY_OP.Normal,
+            qty: nextQty,
+            price: nextPrice,
+            ...(change.triggerPrice === undefined ? {} : { auxPrice: change.triggerPrice }),
+          }));
+          const s2c = bytesField(response, 4);
+          if (s2c === undefined) throw executionError('unknown', 'futu-modify-missing-s2c');
+          const responseOrderId = uint64Field(fieldsOf(s2c), 2);
+          const venueOrderId = (responseOrderId ?? target.orderId).toString();
+          const after = findOrder(await todayOrders(client, selection), venueOrderId, order.clientOrderId);
+          if (after !== undefined) {
+            remember(after);
+            return orderStatusViewOf(after);
+          }
+          const before = orderStatusViewOf(target);
+          return { ...before, venueOrderId };
+        });
+      } catch (error) {
+        throw mappedError(error, true);
       }
     },
 

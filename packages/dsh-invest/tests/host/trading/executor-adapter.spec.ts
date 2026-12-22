@@ -681,3 +681,102 @@ test('预览把执行器的 OrderPreview 折成 ok，并去掉重复问题', asy
   await expect(adapt(legacy()).previewOrder!({ accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10' }))
     .resolves.toBeNull();
 });
+
+test('order.modify 从挂单表取当前单，写回新价量并保留交易所单号', async () => {
+  const sink = collector();
+  const changes: Array<{ order: unknown; change: unknown }> = [];
+  const executor = adapt(legacy({
+    async openOrders() {
+      return [{
+        clientOrderId: 'c1', venueOrderId: 'v-1',
+        instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy',
+        qty: 2, price: 100, filledQty: 0, status: 'open', type: 'limit',
+      }];
+    },
+    async modify(_account, order, change) {
+      changes.push({ order, change });
+      return { status: 'open', filledQty: 0, filledNotional: 0, venueOrderId: 'v-1' };
+    },
+  }), { append: sink.append });
+  expect(executor.actions().map((action) => action.name)).toContain('order.modify');
+  await executor.submit(call('order.modify', { clientOrderId: 'c1', qty: 3, price: 99 }));
+  await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'accepted', data: { clientOrderId: 'c1', qty: 3, price: 99 } });
+  expect(changes[0]).toMatchObject({
+    order: { clientOrderId: 'c1', venueOrderId: 'v-1', qty: 2, price: 100 },
+    change: { qty: 3, price: 99 },
+  });
+  const ack = sink.events.filter((event) => event.type === 'order/ack').at(-1);
+  expect(ack?.data).toMatchObject({ clientOrderId: 'c1', qty: 3, price: 99, venueOrderId: 'v-1' });
+  expectOnly(sink.events);
+});
+
+test('order.modify 对空改单 / 未知挂单 / 非法方向给出 bad-args 或 unknown-order', async () => {
+  const sink = collector();
+  const executor = adapt(legacy({
+    async openOrders() { return []; },
+    async modify() { return { status: 'open', filledQty: 0, filledNotional: 0 }; },
+  }), { append: sink.append });
+  await executor.submit(call('order.modify', { clientOrderId: 'c1' }));
+  await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'rejected', data: { code: 'bad-args' } });
+  await executor.submit({ ...call('order.modify', { clientOrderId: 'c1', qty: 1 }), actionId: 'act-2' });
+  await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'rejected', data: { code: 'unknown-order' } });
+});
+
+test('order.modify 把交易所拒单写成 rejected、未知结果写成 unknown，且不伪造订单事件', async () => {
+  const rejectedSink = collector();
+  const rejected = adapt(legacy({
+    async openOrders() {
+      return [{ clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: 1, price: 10, filledQty: 0, status: 'open' }];
+    },
+    async modify() { throw Object.assign(new Error('price invalid'), { code: 'rejected' }); },
+  }), { append: rejectedSink.append });
+  await rejected.submit(call('order.modify', { clientOrderId: 'c1', price: 11 }));
+  await expect(rejected.pumpOne()).resolves.toMatchObject({ status: 'rejected', data: { code: 'venue-rejected' } });
+  expect(rejectedSink.events.some((event) => event.type === 'order/ack')).toBe(false);
+
+  const unknownSink = collector();
+  const unknown = adapt(legacy({
+    async openOrders() {
+      return [{ clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: 1, price: 10, filledQty: 0, status: 'open' }];
+    },
+    async modify() { throw new Error('timeout'); },
+  }), { append: unknownSink.append });
+  await unknown.submit(call('order.modify', { clientOrderId: 'c1', price: 11 }));
+  await expect(unknown.pumpOne()).resolves.toMatchObject({ status: 'unknown', data: { code: 'venue-error' } });
+  expectOnly(unknownSink.events);
+});
+
+test('order.modify 的增量成交按 incrementalPrice 记账', async () => {
+  const sink = collector();
+  const executor = adapt(legacy({
+    async openOrders() {
+      return [{ clientOrderId: 'c1', instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', qty: 2, price: 100, filledQty: 0, status: 'open', type: 'limit' }];
+    },
+    async modify() {
+      return { status: 'filled', filledQty: 2, filledNotional: 198, incrementalPrice: 99, venueOrderId: 'v-1' };
+    },
+  }), { append: sink.append });
+  await executor.submit(call('order.modify', { clientOrderId: 'c1', price: 99 }));
+  await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'accepted' });
+  const fill = sink.events.find((event) => event.type === 'fill/fill');
+  expect(fill?.data).toMatchObject({ clientOrderId: 'c1', qty: 2, price: 99 });
+  expect(typesOf(sink.events)).toContain('order/filled');
+});
+
+test('recover 把持久化的 venueOrderId 交给 orderStatus', async () => {
+  const sink = collector();
+  const seen: Array<{ venueOrderId?: string }> = [];
+  const executor = adapt(legacy({
+    async orderStatus(_account, order) {
+      seen.push({ ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }) });
+      return { status: 'filled', filledQty: 2, filledNotional: 200 };
+    },
+  }), { append: sink.append });
+  await executor.recover?.({
+    orders: [{
+      clientOrderId: 'c1', venueOrderId: 'v-9', instrument: { venue: 'binance', ticker: 'BTCUSDT' },
+      side: 'buy', qty: 2, price: 100, filledQty: 0,
+    }],
+  });
+  expect(seen[0]?.venueOrderId).toBe('v-9');
+});
