@@ -35,7 +35,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { advanceQueue, joinQueue, parseQueue, sweepDepth, type QueuePosition } from './order-flow.ts';
+import { advanceQueue, joinQueue, parseQueue, sweepDepth, readDepthState, restoreDepthState, type QueuePosition } from './order-flow.ts';
 import { cashOrderFormOf } from './order-form.ts';
 
 /** 费用口径：佣金、过户费、印花税；币种由执行器自己的 `settleCurrency` 决定。 */
@@ -224,6 +224,7 @@ interface Book {
 
 /** checkpoint 形状；核心只原样存回。 */
 interface StateBlob {
+  depthState?: ReturnType<typeof readDepthState>;
   kind: 'cash-paper';
   accountId: string;
   cash: number;
@@ -797,7 +798,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       price: order.price,
       filledQty: order.filledQty,
       executedQty: order.filledQty,
-      ...(order.queue ? { queued: true } : {}),
+      ...(order.queue ? { queued: true, queueEstimated: true } : {}),
       filledNotional: order.filledNotional,
       feeNotional: order.feeNotional,
       status: order.filledQty > 0 ? 'partial' : 'open',
@@ -1034,7 +1035,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         checkPriceCage(ref, instrument, intent.side, price, bar, open);
         validateReservation(book, intent.side, sized.qty, price, book.positions[ref.key]);
         const take = hasDepth ? sweepDepth(book, flow!, intent.side, sized.qty, price) : undefined;
-        const crossed = (flow === undefined || (flow !== null && flow.depth === undefined)) && open && !stale && bar !== undefined
+        const crossed = flow === undefined && open && !stale && bar !== undefined
           && lockedOf(bar, intent.side, limitBps) === undefined
           && (intent.side === 'buy' ? bar.close <= price : bar.close >= price);
         const qty = take?.qty ?? (crossed ? sized.qty : 0);
@@ -1170,6 +1171,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         });
       const state: StateBlob = {
         kind: 'cash-paper',
+        depthState: readDepthState(book),
         accountId: book.accountId,
         cash: book.cash,
         reservedCash: book.reservedCash,
@@ -1189,6 +1191,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     restoreState(executorSessionId, state) {
       const parsed = parseState(state);
       if (parsed === undefined) throw errorWith('venue-error', 'cash-paper-state-corrupt');
+      restoreDepthState(parsed, (state as StateBlob).depthState);
       books.set(executorSessionId, parsed);
     },
   };
@@ -1274,9 +1277,11 @@ function parseState(raw: unknown): Book | undefined {
       ...(typeof order['venueOrderId'] === 'string' ? { venueOrderId: order['venueOrderId'] } : {}),
     };
   };
+  if (value['orders'] !== undefined && !Array.isArray(value['orders'])) return undefined;
   for (const row of Array.isArray(value['orders']) ? value['orders'] : []) {
     const order = readOrder(row);
-    if (order === undefined || order.status !== 'open') return undefined;
+    if (order === undefined || order.status !== 'open' || Object.hasOwn(orders, order.clientOrderId)
+      || order.qty <= 0 || order.price <= 0 || order.filledQty < 0 || order.filledQty >= order.qty) return undefined;
     orders[order.clientOrderId] = order;
   }
   for (const row of Array.isArray(value['history']) ? value['history'] : []) {

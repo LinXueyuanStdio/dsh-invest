@@ -181,3 +181,75 @@ describe('paper 订单流数据等级', () => {
     expect(await ex.orderStatus!(account, placed)).toMatchObject({ status: 'filled', filledQty: 1 });
   });
 });
+
+it('同档两张委托共享前方公开量和有限卖量，重启后不重复消费', async () => {
+  const h = harness();
+  h.setFlow(depthFlow(1, [[10, 3]], [[11, 10]], T0));
+  const first = await h.ex.place(h.pending('a'), h.account) as RestingOrder;
+  const second = await h.ex.place(h.pending('b'), h.account) as RestingOrder;
+  h.setFlow(depthFlow(2, [[10, 3]], [[10, 2]], T0 + 100));
+  expect(await h.ex.orderStatus(h.account, second)).toMatchObject({ filledQty: 0 });
+  const next = harness();
+  next.ex.restoreState('s1', JSON.parse(JSON.stringify(h.ex.readState('s1'))));
+  next.setFlow(depthFlow(3, [[10, 3]], [[10, 4]], T0 + 200));
+  expect(await next.ex.orderStatus(h.account, second)).toMatchObject({ status: 'partial', filledQty: 1 });
+  expect(await next.ex.orderStatus(h.account, first)).toMatchObject({ status: 'filled', filledQty: 2 });
+  await expect(next.ex.place(h.pending('c', { type: 'market', qty: 1 }), h.account)).rejects.toThrow(/insufficient-depth/);
+});
+
+it('只有逐笔时同价的 bar 不能让挂单立即成交', async () => {
+  const h = harness(10);
+  h.setFlow(tradesFlow(0, []));
+  expect(await h.ex.place(h.pending('a'), h.account)).toMatchObject({ resting: true, filledQty: 0 });
+});
+
+it('缺少主动方向时只用严格穿价证据，成交量仍受单笔和 FIFO 限制', async () => {
+  const h = harness(10);
+  h.setFlow(tradesFlow(0, []));
+  const first = await h.ex.place(h.pending('a'), h.account) as RestingOrder;
+  const second = await h.ex.place(h.pending('b'), h.account) as RestingOrder;
+  const touch = { price: 10, amount: 10, timestamp: T0 + 1, seq: 1 };
+  const cross = { price: 9.99, amount: 3, timestamp: T0 + 2, seq: 2 };
+  h.setFlow({ epoch: 'T', tier: 'trades', seq: 2, trades: [touch, cross] });
+  expect(await h.ex.orderStatus(h.account, second)).toMatchObject({ filledQty: 1 });
+  expect(await h.ex.orderStatus(h.account, first)).toMatchObject({ filledQty: 2 });
+});
+
+it('已成交的快照跨重连、回放和乱序时不重复使用，独立标的互不影响', async () => {
+  const h = harness();
+  const original = { ...depthFlow(5, [[9, 2]], [[10, 2]], T0), streamKey: 'AAA' };
+  h.setFlow(original);
+  const market = (id: string) => h.ex.place(h.pending(id, { type: 'market' }), h.account);
+  await market('a');
+  h.setFlow({ ...original, epoch: 'reconnected', seq: 1 });
+  await expect(market('b')).rejects.toThrow(/insufficient-depth/);
+  h.setFlow({ ...depthFlow(2, [[9, 2]], [[10, 2]], T0 - 1), streamKey: 'AAA' });
+  await expect(market('c')).rejects.toThrow(/insufficient-depth/);
+  h.setFlow({ ...original, streamKey: 'BBB' });
+  expect(await market('d')).toMatchObject({ qty: 2, price: 10 });
+  h.setFlow({ ...depthFlow(6, [[9, 2]], [[10, 2]], T0 + 1), streamKey: 'AAA' });
+  expect(await market('e')).toMatchObject({ qty: 2, price: 10 });
+});
+
+it('乱序逐笔快照不回退进度，流水中间缺笔时不能补成交', async () => {
+  const h = harness();
+  h.setFlow(tradesFlow(0, []));
+  const order = await h.ex.place(h.pending('a'), h.account) as RestingOrder;
+  const tick = (seq: number) => ({ seq, price: 9.5, amount: 1, timestamp: T0 + seq, side: 'sell' as const });
+  h.setFlow(tradesFlow(3, [tick(1), tick(3)]));
+  expect(await h.ex.orderStatus(h.account, order)).toMatchObject({ filledQty: 0 });
+  h.setFlow(tradesFlow(2, [tick(1), tick(2)]));
+  expect(await h.ex.orderStatus(h.account, order)).toMatchObject({ filledQty: 0 });
+  h.setFlow(tradesFlow(4, [tick(3), tick(4)]));
+  expect(await h.ex.orderStatus(h.account, order)).toMatchObject({ filledQty: 1 });
+});
+
+it('拒绝损坏的深度检查点且保留原有账本', async () => {
+  const h = harness();
+  h.setFlow(depthFlow(1, [[9, 2]], [[10, 2]], T0));
+  await h.ex.place(h.pending('a', { type: 'market' }), h.account);
+  const state = h.ex.readState('s1') as Record<string, unknown>;
+  const depthState = [{ key: 'Ebuy', at: T0, used: [[10, -1]] }];
+  expect(() => h.ex.restoreState('s1', { ...state, depthState })).toThrow(/depth-state-corrupt/);
+  await expect(h.ex.place(h.pending('b', { type: 'market' }), h.account)).rejects.toThrow(/insufficient-depth/);
+});

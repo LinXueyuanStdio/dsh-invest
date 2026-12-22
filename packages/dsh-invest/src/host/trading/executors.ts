@@ -473,6 +473,8 @@ export type PaperOrderFlowTier = 'depth-trades' | 'depth' | 'trades';
 
 /** 同一条订阅内的单调序号。断流或重订阅换 epoch，旧队列必须重新定位。 */
 export interface PaperOrderFlow {
+  /** 稳定的行情身份，跨重连识别同一盘口。epoch 只用于检测逐笔断流。 */
+  readonly streamKey?: string;
   readonly epoch: string;
   /** 缺省按 `depth-trades` 解释（旧生产者与测试）。 */
   readonly tier?: PaperOrderFlowTier;

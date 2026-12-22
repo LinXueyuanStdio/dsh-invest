@@ -39,12 +39,14 @@ function subscribe(
   tier: PaperOrderFlowTier,
 ) {
   const { venue, marketType, ticker } = query;
+  const streamKey = JSON.stringify([venue, marketType, query.exchange, ticker]);
   const series = { venue, ...marketOfKey(marketType)!, symbol: onlinePaperTickerOf(ticker), timeframe: '1m' as const };
   const wantDepth = tier !== 'trades';
   const wantTrades = tier !== 'depth';
   const expected = (wantDepth ? 1 : 0) + (wantTrades ? 1 : 0);
   let epoch = randomUUID();
   let depth: DepthSnapshot | undefined;
+  let latestDepthAt = 0;
   let seq = 0;
   const trades: PaperOrderFlow['trades'][number][] = [];
   const seen = new Set<string>();
@@ -84,13 +86,16 @@ function subscribe(
   }
   function onDepth(value: DepthSnapshot) {
     if (value?.marketClosed || value?.stale) { reset(); return; }
-    if (!Array.isArray(value?.bids) || !Array.isArray(value.asks)) return;
-    const asOf = value.asOf ?? Date.now();
-    if (!Number.isFinite(asOf) || asOf < (depth?.asOf ?? 0) || Math.abs(Date.now() - asOf) > STALE_MS) return;
+    const asOf = value?.asOf ?? Date.now();
+    if (asOf < latestDepthAt) return;
+    if (!Number.isFinite(asOf) || Math.abs(Date.now() - asOf) > STALE_MS
+      || !Array.isArray(value?.bids) || !Array.isArray(value.asks)) { reset(); return; }
+    latestDepthAt = asOf;
     if (depth && asOf - depth.asOf! > STALE_MS) reset();
     const bids = levels(value.bids, -1);
     const asks = levels(value.asks, 1);
-    if ((!bids.length && !asks.length) || (bids[0] && asks[0] && bids[0].price >= asks[0].price)) {
+    if (bids.length !== value.bids.length || asks.length !== value.asks.length
+      || (!bids.length && !asks.length) || (bids[0] && asks[0] && bids[0].price >= asks[0].price)) {
       reset();
       return;
     }
@@ -100,7 +105,9 @@ function subscribe(
     markReady();
   }
   function onTrade(row: StreamTrade) {
-    if (!row || (row.side !== 'buy' && row.side !== 'sell') || !Number.isFinite(row.timestamp)
+    // 无方向逐笔仍能证明严格穿价，但不能按主动方向推进 L2 排队。
+    if (!row || ((wantDepth || row.side !== undefined) && row.side !== 'buy' && row.side !== 'sell')
+      || !Number.isFinite(row.timestamp)
       || !Number.isFinite(row.price) || row.price <= 0 || !Number.isFinite(row.amount) || row.amount <= 0
       || row.timestamp > Date.now() || row.timestamp < Date.now() - IDLE_MS) return;
     const key = row.id || [row.timestamp, row.side, row.price, row.amount].join('/');
@@ -154,6 +161,7 @@ function subscribe(
       if (stopped || connected < expected || offline.size > 0) return null;
       if (wantDepth && (depth === undefined || Date.now() - depth.asOf! > STALE_MS)) return null;
       return {
+        streamKey,
         epoch,
         tier,
         ...(wantDepth && depth !== undefined ? { depth } : {}),

@@ -1,6 +1,6 @@
 /** 无原生挂单账本的本地模拟盘共用。持仓、合约名义和费用仍交给各自的记账函数。 */
 import type { OrderFill, OrderIntent, OrderStatusView, PaperOrderFlow, RestingOrder, TradingAccount } from 'dsh-invest';
-import { advanceQueue, joinQueue, parseQueue, sweepDepth, type QueuePosition } from './order-flow.ts';
+import { advanceQueue, joinQueue, parseQueue, sweepDepth, restoreDepthState, type QueuePosition } from './order-flow.ts';
 
 interface Pending {
   intent: OrderIntent;
@@ -134,7 +134,7 @@ export function createFlowOrders<Book extends object>(options: {
     async openOrders(account: TradingAccount) {
       return [...options.books.values()].flatMap((book) => list(book)
         .filter((o) => o.status === 'open' && o.intent.accountId === account.id)
-        .map((o) => ({ ...resting(o), queued: true, id: o.intent.clientOrderId, executedQty: o.filledQty, origQty: o.qty })));
+        .map((o) => ({ ...resting(o), queued: true, queueEstimated: true, id: o.intent.clientOrderId, executedQty: o.filledQty, origQty: o.qty })));
     },
     async cancel(account: TradingAccount, clientOrderId: string) {
       const match = find(account, clientOrderId);
@@ -149,15 +149,22 @@ export function createFlowOrders<Book extends object>(options: {
       return list(book).map((o) => ({ ...o, queue: parseQueue(o.queue) }));
     },
     restore(book: Book, raw: unknown) {
-      const rows = (raw as { orders?: Pending[] }).orders ?? [];
+      const { orders: rows = [], depthState } = raw as { orders?: Pending[]; depthState?: unknown };
       if (!Array.isArray(rows)) reject('paper-orders-corrupt');
-      pending.set(book, rows.map((o) => {
+      const ids = new Set<string>();
+      const restored = rows.map((o) => {
         if (!o?.intent?.instrument?.ticker || !o.queue || o.intent.type !== 'limit'
           || o.side !== o.intent.side || o.qty !== o.intent.qty || o.price !== o.intent.limitPrice
           || !Number.isFinite(o.qty) || !Number.isFinite(o.price) || !Number.isFinite(o.filledQty)
-          || o.filledQty < 0 || o.filledQty > o.qty) reject('paper-orders-corrupt');
+          || o.qty <= 0 || o.price <= 0 || o.filledQty < 0 || o.filledQty > o.qty
+          || !Number.isFinite(o.createdAt) || !Number.isFinite(o.filledNotional) || !Number.isFinite(o.feeNotional)
+          || !['open', 'canceled', 'rejected', 'filled'].includes(o.status)
+          || !o.intent.clientOrderId || ids.has(o.intent.clientOrderId)) reject('paper-orders-corrupt');
+        ids.add(o.intent.clientOrderId);
         return { ...o, queue: parseQueue(o.queue) };
-      }));
+      });
+      restoreDepthState(book, depthState);
+      pending.set(book, restored);
     },
   };
 }

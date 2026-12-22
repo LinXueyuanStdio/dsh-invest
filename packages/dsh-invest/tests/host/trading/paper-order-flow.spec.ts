@@ -157,3 +157,52 @@ it('没有断线通知时，盘口过期后也不能接着使用缺口里的成�
     vi.useRealTimers();
   }
 });
+
+it('重新订阅后按标的识别同一快照，坏帧使盘口失效，拒收更早的重建快照', async () => {
+  let sink!: TopicSink<unknown>;
+  const tape = createPaperOrderFlow({
+    async subscribe(_, request, receiver) {
+      sink = receiver;
+      return { key: request.channel, stop() {} };
+    },
+  }, () => ['orderbook']);
+  try {
+    const pending = tape.read('a', query);
+    const asOf = Date.now();
+    const depth = { asOf, bids: [{ price: 10, volume: 1 }], asks: [{ price: 12, volume: 2 }] };
+    sink.push({ payload: depth });
+    const first = await pending;
+    expect(first?.streamKey).toBeTruthy();
+    sink.push({ payload: { ...depth, bids: [{ price: 10, volume: NaN }] } });
+    expect(await tape.read('a', query)).toBeNull();
+    sink.push({ payload: { ...depth, asOf: asOf - 1 } });
+    expect(await tape.read('a', query)).toBeNull();
+    sink.push({ payload: depth });
+    const rebuilt = await tape.read('a', query);
+    expect(rebuilt?.streamKey).toBe(first?.streamKey);
+    expect(rebuilt?.epoch).not.toBe(first?.epoch);
+    sink.push({ payload: { ...depth, marketClosed: true } });
+    expect(await tape.read('a', query)).toBeNull();
+  } finally {
+    tape.dispose();
+  }
+});
+
+it('仅有逐笔时保留无方向成交，重复帧只记一次', async () => {
+  let sink!: TopicSink<unknown>;
+  const tape = createPaperOrderFlow({
+    async subscribe(_, request, receiver) {
+      sink = receiver;
+      return { key: request.channel, stop() {} };
+    },
+  }, () => ['trades']);
+  try {
+    const pending = tape.read('a', query);
+    const payload = { price: 11, amount: 1, timestamp: Date.now() };
+    sink.push({ payload });
+    sink.push({ payload });
+    expect(await pending).toMatchObject({ tier: 'trades', seq: 1, trades: [{ ...payload, seq: 1 }] });
+  } finally {
+    tape.dispose();
+  }
+});
