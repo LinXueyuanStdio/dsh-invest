@@ -195,6 +195,7 @@ export function apply(ctx: ClientCtx): void {
       localeSource,
       ...(invest?.data === undefined ? {} : { data: invest.data }),
       ...(invest?.quotes === undefined ? {} : { quotes: invest.quotes }),
+      ...(invest?.portfolios === undefined ? {} : { portfolios: invest.portfolios }),
       openSession: openExecutorSession,
       openWorkbench: openTradingWorkbench,
     });

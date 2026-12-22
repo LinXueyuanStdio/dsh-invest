@@ -23,7 +23,7 @@ import { HoverCard, Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionSummaryView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
 import { instrumentRefKey, marketOfKey, MARKET_FAMILIES, type MarketFamily } from 'dsh-invest/identity';
 import { LIVE_EXECUTOR_SESSION_ID } from '../constants.ts';
-import type { WatchlistQuote } from 'dsh-invest/client/service';
+import type { WatchlistQuote, InvestPortfoliosApi } from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
 import type { LocaleSource } from '../i18n.ts';
 import type { InvestDataApi } from 'dsh-invest/client/service';
@@ -52,6 +52,8 @@ import { openExecutorSession, openTradingWorkbench } from 'dsh-invest/client';
 import { useAssetKit } from '../viewkit.ts';
 import { SessionEquityHover } from './session-equity-hover.tsx';
 import { markedSessionViewOf } from './session-trading-marks.ts';
+import { accountPerformanceOf } from './session-account-performance.ts';
+import type { AssetPortfolio } from '../types.ts';
 import { QuoteHoverCard } from 'dsh-invest-ui-primitives';
 import { QuoteHoverChart, type QuoteHoverChartLabels } from 'dsh-invest/client';
 import { PositionReturnChart } from './position-return-chart.tsx';
@@ -87,6 +89,8 @@ export interface SessionTradingSectionProps extends SessionSlotProps, SessionTra
   readonly localeSource: LocaleSource;
   /** 持仓标的的行情；缺省用页面上的工作台报价面。 */
   readonly quotes?: InvestQuotesApi;
+  /** 资产页的实盘账户组合；权益行的账户总盈亏与收益率取这一份交易所快照。 */
+  readonly portfolios?: InvestPortfoliosApi;
   /** 测试/嵌入的替身；缺省走真实 HTTP、mux 与页面导航。 */
   readonly listSessions?: ExecutorSessionListReader;
   readonly readSessionView?: ExecutorSessionViewReader;
@@ -264,6 +268,26 @@ function SessionOpenButton({ t, onOpen }: {
  * @param quotes - 工作台报价面。
  * @returns 以 `instrumentRefKey` 为键的报价。
  */
+function useLiveAccountPortfolios(
+  api: InvestPortfoliosApi | undefined,
+  workspace: string | undefined,
+  enabled: boolean,
+): readonly AssetPortfolio[] | undefined {
+  const [portfolios, setPortfolios] = useState<readonly AssetPortfolio[] | undefined>(undefined);
+  useEffect(() => {
+    setPortfolios(undefined);
+    if (!enabled || api === undefined) return undefined;
+    const subscription = api.subscribe(
+      { ...(workspace === undefined ? {} : { workspace }) },
+      {
+        onPortfolios(frame) { setPortfolios(frame.portfolios); },
+      },
+    );
+    return () => { subscription?.stop(); };
+  }, [api, workspace, enabled]);
+  return portfolios;
+}
+
 function usePositionQuotes(
   positions: readonly PositionView[],
   quotes: InvestQuotesApi | undefined,
@@ -742,6 +766,12 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
     () => (selectedView.view === undefined ? undefined : markedSessionViewOf(selectedView.view, quoteByKey)),
     [selectedView.view, quoteByKey],
   );
+  const livePortfolios = useLiveAccountPortfolios(props.portfolios, workspace, showingLive);
+  const accountPerformance = useMemo(
+    () => (pricedView === undefined ? undefined : accountPerformanceOf(pricedView, showingLive ? livePortfolios : undefined, quoteByKey)),
+    [pricedView, showingLive, livePortfolios, quoteByKey],
+  );
+  const accountsPresent = pricedView !== undefined && pricedView.accounts.length > 0;
   const scheme = useSyncExternalStore(subscribeColorScheme, currentColorScheme, currentColorScheme);
   const palette = useMemo(() => upDownColorsOf(scheme), [scheme]);
   const choices = useMemo<readonly TradingSessionChoice[]>(() => [
@@ -843,7 +873,8 @@ export function SessionTradingSection(props: SessionTradingSectionProps): ReactE
             <div className="dsh-invest-asset-session-trading-positions">
               <SessionEquityHover
                 sessionId={selectedSessionId}
-                equity={amountOf(pricedView.portfolio.equity)}
+                equity={accountPerformance?.equity ?? amountOf(pricedView.portfolio.equity)}
+                accountPerformance={accountPerformance ?? (accountsPresent ? {} : undefined)}
                 currency={pricedView.portfolio.currency}
                 sessionLabel={showingLive ? t('trading.mode.live') : selectedBound === undefined ? '' : sessionLabelOf(t, selectedBound)}
                 t={t}

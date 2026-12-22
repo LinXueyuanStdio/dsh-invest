@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ExecutorSessionSummaryView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
 import { LIVE_EXECUTOR_SESSION_ID } from '../../src/client/constants.ts';
 import { instrumentRefKey } from 'dsh-invest/identity';
-import type { InvestQuotesApi, InvestQuotesHandlers } from 'dsh-invest/client/service';
+import type { InvestPortfoliosApi, InvestQuotesApi, InvestQuotesHandlers } from 'dsh-invest/client/service';
 import type { WatchlistQuote } from 'dsh-invest/client/service';
 import { createLocaleSource, fallbackTranslate } from '../../src/client/i18n.ts';
 import { PositionHoverContent, SessionTradingSection } from '../../src/client/components/session-trading-section.tsx';
@@ -55,13 +55,14 @@ function viewOf(options: {
   approvals?: number;
   openOrders?: number;
   asOfSeq?: number;
+  accounts?: ExecutorSessionView['accounts'];
 } = {}): ExecutorSessionView {
   return {
     executorSessionId: 'es_1',
     asOfSeq: options.asOfSeq ?? 0,
     status: 'running',
     title: options.title ?? 'Session',
-    accounts: [],
+    accounts: options.accounts ?? [],
     executors: [],
     actions: [],
     inbox: [],
@@ -424,6 +425,113 @@ describe('SessionTradingSection', () => {
     const summary = mounted.query('[data-testid="session-trading-metrics"]');
     expect(summary?.textContent).toContain('+20.00%');
     expect(summary?.textContent).toContain('+10.00 USDT');
+    mounted.unmount();
+  });
+
+  test('实盘账户的盈亏与收益率取资产页组合的已实现与未实现', async () => {
+    const now = Date.now();
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/equity')) {
+        return new Response(JSON.stringify({
+          points: [
+            { at: now - 86_400_000, equity: 100 },
+            { at: now, equity: 80 },
+          ],
+          hasOlder: false,
+          marks: [],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const liveView = viewOf({
+      equity: '80',
+      pnl: '20',
+      positions: 1,
+      accounts: [{
+        accountId: 'acct-live',
+        mode: 'live',
+        equity: '80',
+        cash: '50',
+        currency: 'USDT',
+      }] as unknown as ExecutorSessionView['accounts'],
+    });
+    const slices = [{
+      id: 'acct:acct-live',
+      scope: { kind: 'account', accountId: 'acct-live' },
+      label: 'Live',
+      asOf: 1,
+      cash: 50,
+      equity: 80,
+      positions: [],
+      exposure: { net: 0, gross: 0 },
+      realizedPnl: 10,
+      unrealizedPnl: 20,
+      executor: {
+        executorId: 'live:ex', pluginId: 'binance', kind: 'perp', venue: 'binance', mode: 'live', currency: 'USDT',
+      },
+    }];
+    const portfolios = {
+      subscribe(_options: unknown, handlers: { onPortfolios: (frame: { portfolios: unknown[]; failures: unknown[] }, meta: { asOf: number }) => void }) {
+        handlers.onPortfolios({ portfolios: slices, failures: [] }, { asOf: 1 });
+        return { stop() {}, refresh() {} };
+      },
+    } as unknown as InvestPortfoliosApi;
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-live-account"
+        localeSource={createLocaleSource()}
+        listSessions={async () => []}
+        readSessionView={reader(viewOf(), liveView)}
+        portfolios={portfolios}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    const summary = mounted.query('[data-testid="session-trading-metrics"]');
+    expect(summary?.textContent).toContain('+60.00%');
+    expect(summary?.textContent).toContain('+30.00 USDT');
+    expect(summary?.textContent).toContain('80.00');
+    expect(summary?.querySelector('.dsh-invest-asset-session-trading-position-pct')?.textContent).toBe('-20.00%');
+    mounted.unmount();
+  });
+
+  test('paper 账户的总盈亏按初始资金与当前权益算，不取权益历史', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/equity')) {
+        return new Response(JSON.stringify({
+          points: [
+            { at: 1_000, equity: 1000 },
+            { at: 2_000, equity: 1100 },
+          ],
+          hasOlder: false,
+          marks: [],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+    const bound = viewOf({
+      equity: '1200',
+      pnl: '200',
+      positions: 1,
+      accounts: [
+        { accountId: 'paper-1', mode: 'paper', initialCash: 1000, equity: '1200' },
+      ] as unknown as ExecutorSessionView['accounts'],
+    });
+    const mounted = mount(
+      <SessionTradingSection
+        sessionId="agent-1"
+        localeSource={createLocaleSource()}
+        listSessions={async () => [row('es_paper_perf', ['agent-1'], { title: '模拟盘', mode: 'paper', status: 'running' })]}
+        readSessionView={reader(bound, viewOf())}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    const summary = mounted.query('[data-testid="session-trading-metrics"]');
+    expect(summary?.textContent).toContain('+20.00%');
+    expect(summary?.textContent).toContain('+200.00 USDT');
     mounted.unmount();
   });
 

@@ -51,9 +51,16 @@ interface EquityState {
 const SPARK_WIDTH = 96;
 const SPARK_HEIGHT = 24;
 
+export interface SessionAccountPerformance {
+  readonly pnl?: number;
+  readonly equity?: number;
+  readonly totalReturn?: number;
+}
+
 export interface SessionEquityHoverProps {
   readonly sessionId: string | undefined;
   readonly equity: number | undefined;
+  readonly accountPerformance?: SessionAccountPerformance;
   readonly currency: string;
   readonly sessionLabel: string;
   readonly t: Translate;
@@ -264,12 +271,14 @@ export function SessionEquityHover(props: SessionEquityHoverProps): ReactElement
   const equity24hSeries = equity24hSeriesOf(points);
   const equity24h = equity24hOf(points);
   const startEquity = state.points.find((point) => point.equity > 0)?.equity;
-  const accountPnl = startEquity !== undefined && props.equity !== undefined
+  const historyPnl = startEquity !== undefined && props.equity !== undefined
     ? props.equity - startEquity
     : undefined;
-  const totalReturn = startEquity !== undefined && startEquity !== 0 && props.equity !== undefined
+  const historyReturn = startEquity !== undefined && startEquity !== 0 && props.equity !== undefined
     ? ((props.equity - startEquity) / Math.abs(startEquity)) * 100
     : undefined;
+  const accountPnl = props.accountPerformance !== undefined ? props.accountPerformance.pnl : historyPnl;
+  const totalReturn = props.accountPerformance !== undefined ? props.accountPerformance.totalReturn : historyReturn;
   const spark = values.length >= 2
     ? sparkDataUri(values, (equity24h ?? 0) >= 0, {
       width: SPARK_WIDTH,
