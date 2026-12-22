@@ -22,23 +22,27 @@ const EVERY_MINUTE: ClockSchedule = { kind: 'every', everyMs: 60_000 };
 const ACCOUNT: ExecutorAccount = {
   accountId: 'acc-1', mode: 'testnet', venue: 'alpaca', accountRef: 'vault:alpaca-paper',
 };
+const ACCOUNT2: ExecutorAccount = {
+  accountId: 'acc-2', mode: 'testnet', venue: 'alpaca', accountRef: 'vault:alpaca-paper-2',
+};
+const EXEC2 = 'testnet:alpaca:stock:two';
 
-function header(): ExecutorSessionHeader {
-  return parseExecutorSessionHeader({
-    v: 4,
-    kind: 'header',
+function rawHeader() {
+  return {
+    v: 4 as const,
+    kind: 'header' as const,
     sessionId: SESSION,
     seq: 0,
     createdAt: NOW - 1_000,
     by: 'human:lxy',
     timezone: 'Asia/Shanghai',
-    restore: 'auto',
+    restore: 'auto' as const,
     agents: [],
     accounts: [{
       executorId: EXEC,
       pluginId: 'alpaca',
       kind: 'stock',
-      mode: 'testnet',
+      mode: 'testnet' as const,
       venue: 'alpaca',
       accountId: ACCOUNT.accountId,
       accountRef: ACCOUNT.accountRef,
@@ -46,7 +50,26 @@ function header(): ExecutorSessionHeader {
     }],
     policies: {},
     generation: 1,
+  };
+}
+
+function header(): ExecutorSessionHeader {
+  return parseExecutorSessionHeader(rawHeader());
+}
+
+function twoAccountHeader(): ExecutorSessionHeader {
+  const raw = rawHeader();
+  raw.accounts.push({
+    executorId: EXEC2,
+    pluginId: 'alpaca',
+    kind: 'stock',
+    mode: 'testnet',
+    venue: 'alpaca',
+    accountId: ACCOUNT2.accountId,
+    accountRef: ACCOUNT2.accountRef,
+    instruments: [{ venue: 'alpaca', ticker: 'MSFT' }],
   });
+  return parseExecutorSessionHeader(raw);
 }
 
 interface FakeWatchExecutor {
@@ -67,6 +90,8 @@ function fakeWatchExecutor(options: {
   }) => Promise<void>;
   prime?: () => Promise<void>;
   watch?: (onEvent: (event: ExecutorAccountEvent) => void) => () => void;
+  account?: ExecutorAccount;
+  executorId?: string;
 } = {}): FakeWatchExecutor {
   const callbacks: ((event: ExecutorAccountEvent) => void)[] = [];
   const syncs: FakeWatchExecutor['syncs'][number][] = [];
@@ -76,10 +101,10 @@ function fakeWatchExecutor(options: {
     primeCount: 0,
     stopCount: 0,
     executor: {
-      executorId: EXEC,
+      executorId: options.executorId ?? EXEC,
       pluginId: 'alpaca',
       kind: 'stock',
-      account: ACCOUNT,
+      account: options.account ?? ACCOUNT,
       actions: () => [],
       inbox: () => [],
       claim: () => [],
@@ -127,7 +152,7 @@ async function until(ready: () => boolean): Promise<void> {
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 350));
 
-async function rig(build: () => Executor): Promise<{
+async function rig(build: () => Executor | readonly Executor[]): Promise<{
   host: ExecutorSessionHost;
   persistence: ExecutorSessionPersistence;
   warnings: string[];
@@ -138,7 +163,10 @@ async function rig(build: () => Executor): Promise<{
   const warnings: string[] = [];
   const host = createExecutorSessionHost({
     persistence,
-    buildExecutors: () => [build()],
+    buildExecutors: () => {
+      const built = build();
+      return Array.isArray(built) ? [...built] : [built as Executor];
+    },
     scheduleOf: () => EVERY_MINUTE,
     now: () => NOW,
     warn: (message) => { warnings.push(message); },
@@ -211,6 +239,27 @@ test('stop 时退订并清掉尚未触发的合并计时器', async () => {
   fake.callbacks[0]!({ kind: 'account', at: NOW });
   await settle();
   expect(fake.syncs).toHaveLength(0);
+});
+
+test('私有推送只同步来源账户，不连带刷新同会话的其它账户', async () => {
+  const first = fakeWatchExecutor();
+  const second = fakeWatchExecutor({ executorId: EXEC2, account: ACCOUNT2 });
+  const { host } = await rig(() => [first.executor, second.executor]);
+  await host.create(twoAccountHeader(), 'human:lxy');
+  expect(first.callbacks).toHaveLength(1);
+  expect(second.callbacks).toHaveLength(1);
+
+  first.callbacks[0]!({ kind: 'account', at: NOW });
+  await until(() => first.syncs.length === 1);
+  await settle();
+  expect(first.syncs).toHaveLength(1);
+  expect(first.primeCount).toBe(1);
+  expect(second.syncs).toHaveLength(0);
+  expect(second.primeCount).toBe(0);
+
+  second.callbacks[0]!({ kind: 'order', at: NOW, clientOrderId: 'c2' });
+  await until(() => second.syncs.length === 1);
+  expect(first.syncs).toHaveLength(1);
 });
 
 test('syncOrders 失败只 warn，仍然刷新快照', async () => {

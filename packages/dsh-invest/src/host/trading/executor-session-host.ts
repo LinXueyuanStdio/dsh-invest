@@ -396,7 +396,8 @@ export function createExecutorSessionHost(
     readonly stops: (() => void)[];
     timer?: ReturnType<typeof setTimeout>;
     running: boolean;
-    dirty: boolean;
+    /** 收到推送、还没同步的账户；只刷新来源账户，不连带同会话的其它账户。 */
+    pending: Set<string>;
     closed: boolean;
   }
   const accountWatches = new Map<string, AccountWatch>();
@@ -783,8 +784,8 @@ export function createExecutorSessionHost(
       }));
   }
 
-  /** 私有推送的一批事件落成一次拉取：挂单增量 + 账户快照。 */
-  async function syncFromPush(handle: ExecutorSessionHandle): Promise<void> {
+  /** 私有推送的一批事件落成一次拉取：挂单增量 + 账户快照。只同步来源账户。 */
+  async function syncFromPush(handle: ExecutorSessionHandle, accountIds?: readonly string[]): Promise<void> {
     const compose = composes.get(handle.id)?.compose;
     if (compose === undefined) return;
     const events: ExecutorEvent[] = [];
@@ -797,6 +798,7 @@ export function createExecutorSessionHost(
     const snapshot = projectExecutorSession(events);
     const knownOrderIds = Object.keys(snapshot.orders);
     for (const account of handle.header.accounts) {
+      if (accountIds !== undefined && !accountIds.includes(account.accountId)) continue;
       const executor = compose.executorOf({
         kind: 'executor', executorId: account.executorId, accountId: account.accountId,
       });
@@ -820,19 +822,20 @@ export function createExecutorSessionHost(
     if (state.closed) return;
     state.timer = undefined;
     state.running = true;
-    state.dirty = false;
-    void syncFromPush(handle).catch((error: unknown) => {
+    const accounts = [...state.pending];
+    state.pending.clear();
+    void syncFromPush(handle, accounts).catch((error: unknown) => {
       warn(`[dsh-invest] push sync failed for ${handle.id}:${describeError(error)}`);
     }).finally(() => {
       state.running = false;
-      if (!state.closed && state.dirty) scheduleAccountWatch(handle, state);
+      if (!state.closed && state.pending.size > 0) scheduleAccountWatch(handle, state);
     });
   }
 
-  function scheduleAccountWatch(handle: ExecutorSessionHandle, state: AccountWatch): void {
+  function scheduleAccountWatch(handle: ExecutorSessionHandle, state: AccountWatch, accountId?: string): void {
     if (state.closed) return;
-    state.dirty = true;
-    if (state.running || state.timer !== undefined) return;
+    if (accountId !== undefined) state.pending.add(accountId);
+    if (state.running || state.timer !== undefined || state.pending.size === 0) return;
     state.timer = setTimeout(() => runAccountWatch(handle, state), WATCH_SYNC_DEBOUNCE_MS);
     (state.timer as { unref?: () => void }).unref?.();
   }
@@ -845,14 +848,14 @@ export function createExecutorSessionHost(
     if (accountWatches.has(handle.id)) return;
     const compose = composes.get(handle.id)?.compose;
     if (compose === undefined) return;
-    const state: AccountWatch = { stops: [], running: false, dirty: false, closed: false };
+    const state: AccountWatch = { stops: [], running: false, pending: new Set(), closed: false };
     for (const account of handle.header.accounts) {
       const executor = compose.executorOf({
         kind: 'executor', executorId: account.executorId, accountId: account.accountId,
       });
       if (executor?.watch === undefined) continue;
       try {
-        state.stops.push(executor.watch(() => scheduleAccountWatch(handle, state)));
+        state.stops.push(executor.watch(() => scheduleAccountWatch(handle, state, account.accountId)));
       } catch (error) {
         warn(`[dsh-invest] account watch failed to start for ${handle.id}/${account.accountId}:${describeError(error)}`);
       }
