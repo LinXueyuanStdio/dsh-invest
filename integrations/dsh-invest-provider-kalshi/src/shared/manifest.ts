@@ -4,21 +4,22 @@
  * 身份（`kalshi` / 预测市场）只在这里出现一次；核心把 catalog / history / quote /
  * detail 投影成旧的 `Venue`、报价面与详情面，图表、自选与设置页一行不改。
  *
- * 执行面只做本地模拟盘，不连接交易账户。其余未声明的切面：
+ * 执行面同时挂本地模拟盘（核心的 paper）与 Kalshi 的 testnet/live 原生执行器。
+ * 其余未声明的切面：
  *  · `lake` —— 概率 K 线的回填价值低（合约几天就结算），先不接；
  *  · `snapshot` —— 全市场快照要翻很多页，自选的价走批量 `quote` 已经够了。
  *
  * @module dsh-invest-provider-kalshi/shared/manifest
  */
 
-import { cashPaperExecution } from 'dsh-invest-executor-paper';
-import type { VenueManifest } from 'dsh-invest';
+import type { ExecutionFacet, VenueManifest } from 'dsh-invest';
 import { createKalshiCatalog } from '../host/catalog.ts';
 import { createKalshiDetail } from '../host/detail.ts';
+import { kalshiExecutionFacet } from '../host/execution.ts';
 import { createKalshiHistory } from '../host/history.ts';
 import { kalshiStream } from '../host/stream.ts';
 import { createKalshiQuote } from '../host/quote.ts';
-import { acceptsKalshiTicker, parseTicker } from '../host/ticker.ts';
+import { acceptsKalshiTicker } from '../host/ticker.ts';
 import {
   ASSET_CLASS,
   MARKET_DISPLAY,
@@ -42,6 +43,13 @@ export interface KalshiManifestOptions {
   readonly now?: () => number;
   /** 诊断出口。 */
   readonly warn?: (message: string) => void;
+  /**
+   * 执行切面（可注入 credentialStore 构造的那份）。
+   *
+   * 缺省 = `kalshiExecutionFacet()`：仍包含 paper + testnet/live；只是没有宿主
+   * 凭据存储，真实执行器读环境变量兜底。
+   */
+  readonly execution?: ExecutionFacet;
 }
 
 /**
@@ -80,9 +88,7 @@ export function kalshiManifests(options: KalshiManifestOptions = {}): readonly V
         ...(pages === undefined ? {} : { pages }),
         ...(options.warn === undefined ? {} : { warn: options.warn }),
       }),
-      execution: cashPaperExecution(VENUE_ID, {
-        market: MARKET_KEY, currency: 'USD', tickerOf: parseTicker, maxPrice: 1,
-      }),
+      execution: options.execution ?? kalshiExecutionFacet(),
       history: createKalshiHistory({
         ...(base === undefined ? {} : { base }),
         ...(now === undefined ? {} : { now }),

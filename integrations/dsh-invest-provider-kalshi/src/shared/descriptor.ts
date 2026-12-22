@@ -1,9 +1,9 @@
 /**
  * Kalshi 源的身份与出厂参数。
  *
- * 上游是 **公开行情 API**：`/trade-api/v2` 下的 markets / candlesticks / 单市场详情
- * 全部免认证（2026-11-28 实测 200）。实盘下单要 `RSA-PSS(SHA256)` 签 `ts+METHOD+path`
- * 并带 `KALSHI-ACCESS-*` 头，v1 **不实现**（见 ROADMAP §5.1 与本包 README）。
+ * 公开行情（`/trade-api/v2` 下的 markets / candlesticks / 单市场详情）免认证；
+ * 账户与下单要 `KALSHI-ACCESS-*` 头，签名是 `ts+METHOD+path`（RSA-PSS 或 Ed25519）。
+ * 生产与 demo 的 origin / WebSocket 地址、凭据环境变量名只在这里写一次。
  *
  * 所有常量只在这里写一次：venue id、`/data/:venue/*` 的 venue 段、目录页数与
  * 周期表都读它。
@@ -25,8 +25,8 @@ export const VENUE_LABEL = { zh: 'Kalshi 预测市场', en: 'Kalshi' } as const;
 
 /** 一句话说明（插件页的数据源列表读它）。 */
 export const VENUE_DESCRIPTION = {
-  zh: 'Kalshi 事件合约：以 0–1 的美元价格成交的「是/否」市场。支持公开行情和本地模拟盘，不自动兑付。',
-  en: 'Kalshi event contracts: yes/no markets that trade between $0 and $1. Public market data and local paper trading without automatic payouts.',
+  zh: 'Kalshi 事件合约：以 0–1 的美元价格成交的「是/否」市场。公开行情、本地模拟盘与 testnet/live 交易。',
+  en: 'Kalshi event contracts: yes/no markets that trade between $0 and $1. Public market data, local paper trading and testnet/live trading.',
 } as const;
 
 /** 设置页的外链。 */
@@ -171,3 +171,36 @@ export const DAY_MS = 86_400_000;
 
 /** 一小时（毫秒）。 */
 export const HOUR_MS = 3_600_000;
+
+/** 生产环境的 REST origin（不含 `/trade-api/v2`）。 */
+export const API_ORIGIN_LIVE = 'https://api.elections.kalshi.com';
+
+/** Kalshi demo 环境的 REST origin（不含 `/trade-api/v2`）。 */
+export const API_ORIGIN_DEMO = 'https://demo-api.kalshi.co';
+
+/** REST 路径前缀；签名必须带它，但没有 query string。 */
+export const API_PREFIX = '/trade-api/v2';
+
+/** 生产环境的用户数据 WebSocket 地址（共享 host，全通道）。 */
+export const WS_URL_LIVE = 'wss://api.elections.kalshi.com/trade-api/ws/v2';
+
+/** demo 环境的用户数据 WebSocket 地址。 */
+export const WS_URL_DEMO = 'wss://demo-api.kalshi.co/trade-api/ws/v2';
+
+/** WebSocket 握手要签的 path。 */
+export const WS_PATH = '/trade-api/ws/v2';
+
+/** live 凭据的环境变量默认值。 */
+export const LIVE_CREDENTIAL_ENV = {
+  keyId: 'KALSHI_API_KEY_ID',
+  privateKey: 'KALSHI_PRIVATE_KEY',
+} as const;
+
+/** testnet（Kalshi demo）凭据的环境变量默认值。 */
+export const DEMO_CREDENTIAL_ENV = {
+  keyId: 'KALSHI_DEMO_API_KEY_ID',
+  privateKey: 'KALSHI_DEMO_PRIVATE_KEY',
+} as const;
+
+/** 执行器声明的三种模式；paper 是核心包提供的本地模拟盘。 */
+export const EXECUTION_MODES = ['paper', 'testnet', 'live'] as const;

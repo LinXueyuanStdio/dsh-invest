@@ -1,5 +1,6 @@
 import { describe, it } from 'vitest';
 import { describeVenue, type ExistingVenue } from 'dsh-invest/testing';
+import { kalshiExecutionFacet } from '../src/host/execution.ts';
 import { kalshiManifests } from '../src/shared/manifest.ts';
 
 /*
@@ -11,7 +12,7 @@ import { kalshiManifests } from '../src/shared/manifest.ts';
  * lake ⊆ history、execution adapter、图标 sanitize、caps 可序列化。
  * 不建连接、不打网络、不造定时器。
  */
-const manifests = kalshiManifests();
+const manifests = kalshiManifests({ execution: kalshiExecutionFacet() });
 const existing: ExistingVenue[] = [];
 for (const manifest of manifests) {
   // 用例是延后执行的：每次循环必须快照「此前已注册的」，否则所有 manifest 都会看到彼此。

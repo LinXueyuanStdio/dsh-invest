@@ -48,7 +48,13 @@ describe('kalshi manifest', () => {
 
   it('六个切面都声明了、其余刻意缺席', () => {
     expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'quote', 'stream']);
-    expect(manifest.facets.execution?.caps.modes).toEqual(['paper']);
+    expect(manifest.facets.execution?.caps.modes).toEqual(['paper', 'testnet', 'live']);
+    expect(manifest.facets.execution?.caps.markets).toEqual(['prediction']);
+    expect(manifest.facets.execution?.adapter?.executorIds).toEqual([
+      'paper:kalshi:prediction',
+      'testnet:kalshi:prediction',
+      'live:kalshi:prediction',
+    ]);
     expect(manifest.facets.stream?.caps.channels).toEqual(['orderbook', 'trades']);
     expect(manifest.facets.lake).toBeUndefined();
     expect(manifest.facets.snapshot).toBeUndefined();

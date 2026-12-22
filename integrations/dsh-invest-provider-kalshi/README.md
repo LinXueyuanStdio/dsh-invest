@@ -8,8 +8,9 @@
 venue:  kalshi   （catalog + history + quote + detail + stream + execution；图表里写 kalshi:KXBTCD-26NOV2817-T58999.99）
 ```
 
-五个行情切面包括**目录**（活跃、非组合市场）、**概率 K 线**（1h 原生 / 1d 本地聚合）、
-**批量报价**（买一 / 卖一 / 最近成交）、**简况**（结算规则、结算时间、行权价）和**盘口与逐笔成交**。
+它提供**目录**（活跃、非组合市场）、**概率 K 线**（1h 原生 / 1d 本地聚合）、
+**批量报价**（买一 / 卖一 / 最近成交）、**简况**（结算规则、结算时间、行权价）、
+**盘口与逐笔成交**，以及 **paper / testnet（Kalshi demo）/ live** 三种执行模式。
 
 卸掉它，图表里就没有 `Kalshi` 这个源，自选里它的行没有价；其它界面不受影响。
 
@@ -17,11 +18,11 @@ venue:  kalshi   （catalog + history + quote + detail + stream + execution；�
 
 1. **公开行情、不需要 key。** 目录、K 线、单市场详情、盘口都在
    `https://api.elections.kalshi.com/trade-api/v2` 下免认证可读（2026-11-28 实测 200）。
-   本包**只带一个 UA**，不读凭据、不碰 `KALSHI-ACCESS-*`。
-2. **仅支持本地模拟盘。** 实盘交易要 `RSA-PSS(SHA256)` 签 `ts + METHOD + path` 并带
-   `KALSHI-ACCESS-KEY-ID` / `-TIMESTAMP` / `-SIGNATURE` 三个头（ROADMAP §5.1 记了形状）。
-   `paper:kalshi:prediction` 按美元模拟买卖 YES 合约，只盯市，不自动兑付。
-   线上每 3 秒轮询盘口与最近 1000 笔场内成交，按同价前方数量估计排位。超出窗口的成交可能遗漏。
+   行情请求只带一个 UA。
+2. **交易分三种模式。** `paper:kalshi:prediction` 仍是核心的本地现金模拟盘（只盯市，
+   不自动兑付）；`testnet:kalshi:prediction` 连 Kalshi **demo** 环境；
+   `live:kalshi:prediction` 连生产环境。真账户要签 `ts + METHOD + path` 并带
+   `KALSHI-ACCESS-KEY` / `-TIMESTAMP` / `-SIGNATURE` 三个头；细节见下面「交易执行」。
 3. **价格就是概率。** `yes_bid_dollars` / `yes_ask_dollars` / `last_price_dollars` 都是
    **美元字符串**（`"0.9100"`），0–1 之间的这个数既是价格也是概率。不要把它当币价做
    缩放：`1.0` 表示市场认为「一定发生」，`0` 表示「一定不发生」。
@@ -36,6 +37,10 @@ venue:  kalshi   （catalog + history + quote + detail + stream + execution；�
 | 盘口 | [GET /markets/{ticker}/orderbook](https://docs.kalshi.com/api-reference/market/get-market-orderbook) |
 | 逐笔成交 | [GET /markets/trades](https://docs.kalshi.com/api-reference/market/get-trades)，排除大宗交易 |
 | 简况 | 同一个 `GET /markets/{ticker}` |
+| 下单 / 撤单 | `POST /portfolio/events/orders`、`DELETE /portfolio/events/orders/{order_id}?market_ticker=…`（v2；旧写端点返回 410） |
+| 查单 / 挂单 | `GET /portfolio/orders`（按 `client_order_id` 有界翻页） |
+| 余额 / 持仓 | `GET /portfolio/balance`、`GET /portfolio/positions?count_filter=position` |
+| 账户推送 | WebSocket `user_orders` / `fill` / `market_positions`（`fill` 不是 `user_fills`） |
 
 `series` 从 market 详情的 `event_ticker` 推：`KXBTCD-26NOV2817` → `KXBTCD`（第一个 `-`
 之前的段）。market 详情里**没有** series 字段，这是上游的形状，不是我们的近似。
@@ -124,11 +129,89 @@ KXESOCCERGAME-26NOV280219TRINGIGI-TRIN
 
 `from > to` 是 `bad-args`，`classifyError` 把它折成 `not-covered`（用户写错了，不重试）。
 
+## 交易执行（paper / testnet / live）
+
+三种模式共用同一份执行切面（`market: prediction`）：
+
+| 执行器 id | 环境 | 说明 |
+|---|---|---|
+| `paper:kalshi:prediction` | 本地 | 核心 `cashPaperExecution`，只盯市、不自动兑付 |
+| `testnet:kalshi:prediction` | Kalshi demo | REST `https://demo-api.kalshi.co/trade-api/v2`；WS `wss://demo-api.kalshi.co/trade-api/ws/v2` |
+| `live:kalshi:prediction` | 生产 | REST `https://api.elections.kalshi.com/trade-api/v2`；WS `wss://api.elections.kalshi.com/trade-api/ws/v2` |
+
+### 认证与凭据
+
+- 请求头 `KALSHI-ACCESS-KEY` / `KALSHI-ACCESS-TIMESTAMP`（**毫秒**）/ `KALSHI-ACCESS-SIGNATURE`。
+- 签名原文 `timestamp + METHOD + path`：path **含** `/trade-api/v2`（WS 握手是
+  `/trade-api/ws/v2`）但**不含** query string；METHOD 大写。
+- RSA 私钥用 RSA-PSS / SHA-256 / MGF1-SHA-256 / salt = digest length；Ed25519 直接签原文。
+  PKCS#1 与 PKCS#8 PEM 都认；环境变量里用 `\n` 转成一行的 PEM 也认。
+- 凭据字段：`keyId`（明文）与 `privateKey`（PEM，secret）。走 `ctx.invest.credentialStore`
+  的记录（作用域是插件包名），默认值来自环境变量：
+  - live：`KALSHI_API_KEY_ID` / `KALSHI_PRIVATE_KEY`
+  - testnet（Kalshi demo）：`KALSHI_DEMO_API_KEY_ID` / `KALSHI_DEMO_PRIVATE_KEY`
+- 没有凭据时执行器仍可构造；`probe` / `place` / `snapshot` 以 `unauthorized` 失败（不发网络请求）。
+  错误消息、日志、异常里都不出现私钥或完整 PEM。
+
+### 订单映射
+
+- 核心的方向是「买/卖 YES」，Kalshi 的 `book_side` 也是 YES 单边本：
+  **`buy` → `bid`，`sell` → `ask`**；`price` 永远直接送 YES 价（不乘 100、不做 `1 - p`）。
+  `sell YES` 等价于买 NO，所以 `supportsShort: true`。
+- `count` 是固定点合约数（0.01 张粒度，`"10.00"`）；`price` 是 4 位小数的美元 YES 价
+  （`"0.4200"`，必须落在 (0,1)）。不合精度直接 `rejected`，不隐式取整。
+- `timeInForce`：`GTC` → `good_till_canceled`、`IOC` → `immediate_or_cancel`、
+  `FOK` → `fill_or_kill`。市价单强制 `immediate_or_cancel` 并用下单参考价作为 `price`
+  （Kalshi v2 必须带价格）。`self_trade_prevention_type` 固定送 `taker_at_cross`。
+- `post_only` 只允许 GTC 限价单；`reduce_only` 只允许 IOC（市价单算 IOC）；违反的组合在
+  发单前拒绝。
+- 条件单（`stopPrice` / `trailingStop`）不支持：`orderTypes` / `orderEntryTypes` 只声明
+  `limit` / `market`，`supportsTpSl: false`。不实现 amend / decrease（核心
+  `TradingExecutor` 契约没有对应方法）。
+- 201 响应按 `fill_count` / `remaining_count` 判定：remaining>0 返回 `RestingOrder`
+  （带 `filledQty` / `filledNotional` / 均价 / 费用）；remaining=0 且 fill>0 返回
+  `OrderFill`（`average_fill_price` 是成交均价，`average_fee_paid` 是**每张**均价 →
+  费用 = `fill_count × average_fee_paid`）；201 且两者都是 0 是明确没成交的 IOC/FOK，按
+  `rejected`。201 缺关键字段、写单 408/5xx、网络丢包折成 `unknown`，**绝不伪造为成交**，
+  调用方不得自动重发。
+- `cancel` 先按 `client_order_id` 翻列表找单，再
+  `DELETE /portfolio/events/orders/{order_id}?market_ticker=…`；只给 order_id 不能自动
+  路由分片。找不到 / 已终结 / DELETE 404 返回 `false`。撤单请求被受理不等于已撤，最终
+  状态看 `orderStatus`（读侧有异步延迟，查不到返回 `unknown`，不会当成交）。
+- 外部（别的系统下的）单没有 `client_order_id` 时，`openOrders` 的 `clientOrderId` 退回
+  venue order id，也能按它撤。
+
+### 持仓 / 余额语义
+
+- `snapshot` 的 `cash` 取 `balance_dollars`，`equity` 取 `portfolio_value_dollars`
+  （美元固定点字符串；缺任一字段就抛错，不返回空账户）。持仓读失败也抛错。
+- Kalshi `position_fp` 是**带符号的 YES 张数**：正 = 多 YES，负 = 空 YES（等价于多 NO）。
+  本包保持这个唯一账本，**不**把负仓拆成一行正 NO：
+  - `qty` 保留符号；
+  - `avgPrice = market_exposure_dollars / |qty|`（负仓时这是 NO 方向的成本）；
+  - `markPrice` 取当前 YES 价（`GET /markets/{ticker}` 的 `last_price_dollars`，
+    没有则买卖一中间价；行情读不到退回 `avgPrice`）；
+  - `notional = markPrice × qty`（带符号）。
+- `openOrders` 只返回 `resting`，行里有 `clientOrderId` / `instrument` / `side` / `qty` /
+  `price` / `filledQty` / `status` / `type` / `venueOrderId`。
+- 私有推送 `watch()` 在握手请求头里签名 `GET /trade-api/ws/v2`，订阅 `user_orders` /
+  `fill` / `market_positions`（文档里的 fill 频道就叫 `fill`，不是 `user_fills`）。它把
+  订单/成交帧报成 `kind:'order'`、仓位帧报成 `kind:'account'`，只让 runtime 去拉最新状态，
+  不在推送里解析第二本账。断线按 1s → 2s → … → 30s 的指数退避重连；socket 每 20s 发
+  ping，10s 无 pong 判死；退订清理定时器并关闭连接。
+
 ## 它不接什么
 
-- **不发实盘订单**。未接入的切面有
+- **未接入的行情切面**：
   `lake`（合约几天就结算，回填价值低）、`snapshot`（全市场快照要翻很多页，自选走
   `quote` 已经够）。
+- **不接条件单 / 改单 / 减仓 / 杠杆保证金**：核心执行器没有 amend 接口；本包只实现
+  `limit` / `market`、`GTC` / `IOC` / `FOK`、`post_only` 与 `reduce_only`，不做止盈止损或杠杆。
+- **不通过执行器契约拉历史成交**：`GET /portfolio/fills` 上游有，但
+  `TradingExecutor` 没有 `fetchMyTrades` 对应方法；实时变化由 `watch` 推送。也不设
+  `execution.caps.methods` 里的 `fetchMyTrades` / `fetchOrders`。
+- **连接不派生行情源**：`ExchangeAdapter.venue()` 返回 undefined。行情 venue 是公开的
+  `kalshi`，与连接里的密钥无关，拿不到连接 secret 也就无法给私有请求签名。
 - **不碰 `KXMVECROSSCATEGORY-*`**：组合市场没有可交易的单一问题，已在目录剔掉；
   直接按 ticker 读它们会走 `not-covered`/空页（上游的组合市场 ticker 有时 404）。
 - **不缓存 bar**：内存 LRU、单飞、落盘回退、湖热读都在宿主。只缓存
@@ -140,6 +223,12 @@ KXESOCCERGAME-26NOV280219TRINGIGI-TRIN
 pnpm --filter dsh-invest-provider-kalshi exec vitest run tests/conformance.spec.ts
 pnpm --filter dsh-invest-provider-kalshi run check:all
 ```
+
+交易相关只跑包内单测（**不发真实订单、不用真实凭据**）：测试用 `node:crypto` 现生成的
+RSA / Ed25519 测试密钥、mock 的 `fetch` 与 mock 的 WebSocket，覆盖签名原文/算法、下单
+方向与字符串格式化、成交/挂单/未知结果的区分、查单分页、撤单按 clientOrderId 解析、
+余额/正负持仓映射、探针、凭据缺失/环境变量兜底、watch 的订阅/重连/退订与 manifest
+接线。`tests/wiring.spec.ts` 还跑 `describeVenue` 一致性套件。
 
 2026-11-28 的真实读取（`to` 按核心的算法取到当前 bar 的末尾）：
 

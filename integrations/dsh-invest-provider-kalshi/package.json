@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-kalshi",
-  "description": "Kalshi 事件合约的目录、0–1 概率 K 线与买卖报价；附本地模拟盘，无需 API Key。 | The Kalshi event-contract catalog, 0–1 probability candles and bid/ask quotes; includes local paper trading without an API key.",
+  "description": "Kalshi 事件合约的目录、0–1 概率 K 线与买卖报价；公开行情无需 API Key，支持本地模拟盘与 testnet/live 交易。 | The Kalshi event-contract catalog, 0–1 probability candles and bid/ask quotes; public data needs no API key, plus local paper and testnet/live trading.",
   "version": "0.6.5",
   "type": "module",
   "license": "MIT",
