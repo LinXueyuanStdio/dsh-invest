@@ -47,6 +47,8 @@ export interface EquityHistoryInput {
   readonly now: number;
   /** 时间轴上限；超出时等距抽样，保留首尾。 */
   readonly maxPoints?: number;
+  /** 只回交易所对账快照，不拿成交与历史收盘价补点（实盘权益要忠实于云端口径）。 */
+  readonly venueSnapshotsOnly?: boolean;
 }
 
 /** 一条历史收盘价。 */
@@ -173,6 +175,7 @@ interface SnapshotFact {
   readonly at: number;
   readonly seq: number;
   readonly accountId: string;
+  readonly kind: 'book' | 'reconcile';
   readonly positions: readonly SnapshotPosition[];
   readonly cash?: number;
   readonly equity?: number;
@@ -283,6 +286,7 @@ function parseLog(events: readonly ExecutorEvent[]): ParsedLog {
         at: event.at,
         seq: event.seq,
         accountId,
+        kind: event.type === 'reconcile/snapshot' ? 'reconcile' : 'book',
         positions,
         ...(cash === undefined ? {} : { cash }),
         ...(equity === undefined ? {} : { equity }),
@@ -457,6 +461,20 @@ function accountPoints(input: AccountSeriesInput): AccountEquityPoint[] {
  */
 export async function buildEquityHistory(input: EquityHistoryInput): Promise<readonly AccountEquityPoint[]> {
   const { fills, snapshots, sessionStart } = parseLog(input.events);
+  if (input.venueSnapshotsOnly === true) {
+    const accountIds = new Set(input.accounts.map((account) => account.accountId));
+    return snapshots
+      .filter((snapshot) => snapshot.kind === 'reconcile' && accountIds.has(snapshot.accountId)
+        && snapshot.at <= input.now && snapshot.equity !== undefined && snapshot.cash !== undefined)
+      .map((snapshot) => ({
+        at: snapshot.at,
+        accountId: snapshot.accountId,
+        equity: snapshot.equity!,
+        cash: snapshot.cash!,
+        positionsValue: snapshot.positions.reduce((sum, position) => sum + Math.abs(position.qty) * (position.mark ?? position.avg), 0),
+      }))
+      .sort((left, right) => (left.at === right.at ? (left.accountId < right.accountId ? -1 : 1) : left.at - right.at));
+  }
   const instrumentsByAccount = new Map<string, Map<string, OrderInstrumentRef>>();
   const remember = (accountId: string, instrument: OrderInstrumentRef): void => {
     const map = instrumentsByAccount.get(accountId) ?? new Map<string, OrderInstrumentRef>();

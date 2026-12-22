@@ -5219,6 +5219,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       })),
       marksOf: (_accountId, instrument) => marksOf(instrument),
       now: Date.now(),
+      ...(isLiveExecutorSession(executorSessionId) ? { venueSnapshotsOnly: true } : {}),
     });
   };
   /** HTTP 读：按账户过滤并汇总成一条曲线（agent 参数保留但不再有采样归属）。 */

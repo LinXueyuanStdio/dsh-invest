@@ -32,6 +32,13 @@ function fill(seq: number, at: number, accountId: string, instrument: string, si
   });
 }
 
+function reconcileSnapshot(seq: number, at: number, accountId: string, cash: number, equity: number, positions: readonly unknown[]): ExecutorEvent {
+  return ev(seq, at, 'reconcile/snapshot', {
+    executorId: 'e1', accountId, source: 'venue',
+    positions, balances: { currency: 'USDT', cash, equity },
+  });
+}
+
 const PERP_ACCOUNT: EquityAccount = { accountId: PERP, market: 'perp' };
 const SPOT_ACCOUNT: EquityAccount = { accountId: SPOT, market: 'spot' };
 
@@ -61,6 +68,24 @@ function externalFill(seq: number, at: number, accountId: string, instrument: st
 }
 
 describe('权益历史', () => {
+  it('实盘快照模式只回交易所对账快照，不用成交与收盘价补点', async () => {
+    const events = [
+      snapshot(1, 1_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
+      reconcileSnapshot(2, 2_000, PERP, 100, 120, [positionOf('BTC/USDT:USDT', 1, 100, 120)]),
+      fill(3, 3_000, PERP, 'BTC/USDT:USDT', 'buy', 1, 120),
+      snapshot(4, 4_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
+    ];
+    const points = await buildEquityHistory({
+      events,
+      accounts: [PERP_ACCOUNT],
+      marksOf: async () => [{ at: 2_000, price: 120 }],
+      now: 5_000,
+      venueSnapshotsOnly: true,
+    });
+    expect(points.map((point) => [point.at, point.equity])).toEqual([[2_000, 120]]);
+    expect(points[0]).toMatchObject({ cash: 100, positionsValue: 120 });
+  });
+
   it('对账采纳的外部成交不回放，权益跟随交易所快照', async () => {
     const events = [
       snapshot(1, 2_000, PERP, 100, 110, [positionOf('BTC/USDT:USDT', 1, 100, 110)]),
