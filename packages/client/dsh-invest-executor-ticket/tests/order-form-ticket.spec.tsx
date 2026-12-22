@@ -172,3 +172,21 @@ it('金额条目的数量单位显示表单币种', () => {
   expect(html).toContain('金额市价');
   expect(html).toMatch(/data-ticket-unit[^>]*>USD</);
 });
+
+it('bracket 条目渲染止盈价、止损价与止损限价输入', () => {
+  const form = {
+    ...TEST_FORM,
+    entries: [{
+      type: 'bracket',
+      label: { zh: '括号单', en: 'Bracket' },
+      fields: ['price', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'] as const,
+    }],
+  };
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({ form })} />);
+  expect(html).toContain('括号单');
+  expect(html).toContain('data-ticket-leg-price="takeProfitPrice"');
+  expect(html).toContain('data-ticket-leg-price="stopLossPrice"');
+  expect(html).toContain('data-ticket-leg-price="stopLossLimitPrice"');
+  expect(html).toContain('止盈价');
+  expect(html).toContain('止损价');
+});

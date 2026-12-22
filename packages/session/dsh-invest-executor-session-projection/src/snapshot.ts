@@ -31,7 +31,7 @@ const ORDER_STATUSES = [
 const MODES = ['paper', 'live', 'testnet', 'backtest'] as const;
 const ORDER_KINDS = ['standard', 'protective', 'liquidation'] as const;
 const ORDER_SIDES = ['buy', 'sell'] as const;
-const ORDER_TYPES = ['market', 'limit', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop', 'notional'] as const;
+const ORDER_TYPES = ['market', 'limit', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop', 'notional', 'bracket', 'oco', 'oto'] as const;
 const ORDER_SOURCES = ['session', 'external', 'reconciled'] as const;
 const RECONCILE_DECISIONS = ['adopt', 'ignore', 'halt', 'escalate'] as const;
 

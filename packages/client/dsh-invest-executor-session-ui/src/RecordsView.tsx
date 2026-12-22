@@ -58,6 +58,9 @@ const ORDER_TYPE_KEYS: Readonly<Record<string, string>> = {
   'take-profit-market': 'takeProfitMarket',
   'trailing-stop': 'trailingStop',
   notional: 'notional',
+  bracket: 'bracket',
+  oco: 'oco',
+  oto: 'oto',
 };
 
 /** SSR 下 `useLayoutEffect` 会告警；浏览器里用它避免「筛选后先画整份结果」的一帧。 */

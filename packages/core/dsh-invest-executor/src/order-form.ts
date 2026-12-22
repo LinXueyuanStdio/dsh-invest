@@ -15,7 +15,8 @@ export interface ExecutorText {
 
 export type OrderFormField =
   | 'price' | 'triggerPrice' | 'trailingPercent'
-  | 'timeInForce' | 'postOnly' | 'reduceOnly' | 'leverage' | 'session';
+  | 'timeInForce' | 'postOnly' | 'reduceOnly' | 'leverage' | 'session'
+  | 'takeProfitPrice' | 'stopLossPrice' | 'stopLossLimitPrice';
 
 export type OrderFormFeed = 'book' | 'ticker' | 'markPrice' | 'fundingRate';
 
@@ -96,6 +97,10 @@ export interface OrderFormPreviewRequest {
   readonly leverage?: number;
   readonly reduceOnly?: boolean;
   readonly session?: string;
+  /** 原生条件单组（bracket / oco / oto）的腿价格。 */
+  readonly takeProfitPrice?: string;
+  readonly stopLossPrice?: string;
+  readonly stopLossLimitPrice?: string;
   /** 金额下单（`quantityUnit: 'quote'` 的条目）；币种取表单的 `currency`。 */
   readonly notional?: number;
 }
@@ -110,7 +115,7 @@ export interface OrderFormPreview {
   readonly issues?: readonly string[];
 }
 
-const FIELDS: readonly string[] = ['price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'session'];
+const FIELDS: readonly string[] = ['price', 'triggerPrice', 'trailingPercent', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage', 'session', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'];
 const FEEDS: readonly string[] = ['book', 'ticker', 'markPrice', 'fundingRate'];
 const TIME_IN_FORCES: readonly string[] = ['GTC', 'IOC', 'FOK'];
 

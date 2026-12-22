@@ -194,7 +194,9 @@ export function createOrderGate(deps: OrderGateDeps) {
         ...declaredTypes,
         ...(declaredTypes.includes('limit') ? ['stop-limit', 'take-profit-limit'] as const : []),
       ];
-      if (entryType === 'market' || entryType === 'notional') {
+      const marketEntry = entryType === 'market' || entryType === 'notional'
+        || ((entryType === 'bracket' || entryType === 'oto') && input.intent.type === 'market');
+      if (marketEntry) {
         if (input.executorSession.execution.kind === 'live' || input.account.mode === 'live') {
           return failure('market-not-allowed-live', 'live accounts only accept limit orders');
         }

@@ -848,3 +848,86 @@ test('预览请求的 notional 走金额意图，未声明该能力返回 unsupp
     accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'notional', qty: '', notional: 250, referencePrice: '100',
   })).resolves.toEqual({ ok: false, issues: ['unsupported-order-type'] });
 });
+
+test('bracket / oco / oto 参数折成 orderClass 与腿价；缺腿拒绝', async () => {
+  const seen: OrderIntent[] = [];
+  const executor = adapt(legacy({
+    orderEntryTypes: ['limit', 'market', 'bracket', 'oco', 'oto'],
+    place: async (intent) => { seen.push(intent); return { orderId: 'o-1' }; },
+  }));
+  let next = 0;
+  const place = async (args: Record<string, unknown>) => {
+    await executor.submit({ ...call('order.place', args), actionId: `act-${String(next++)}` });
+    return await executor.pumpOne();
+  };
+  await place({
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'bracket', qty: '1',
+    price: '100', takeProfitPrice: '110', stopLossPrice: '90',
+  });
+  expect(seen[0]).toMatchObject({
+    orderClass: 'bracket', type: 'limit', limitPrice: 100,
+    takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+  });
+
+  await place({
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'sell', type: 'oco', qty: '1',
+    price: '110', stopLossPrice: '90',
+  });
+  expect(seen[1]).toMatchObject({
+    orderClass: 'oco', type: 'limit', limitPrice: 110,
+    takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+  });
+
+  await place({
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'oto', qty: '1',
+    price: '100', takeProfitPrice: '110',
+  });
+  expect(seen[2]).toMatchObject({ orderClass: 'oto', takeProfit: { limitPrice: 110 } });
+  expect(seen[2]).not.toHaveProperty('stopLoss');
+
+  const before = seen.length;
+  await expect(place({
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'bracket', qty: '1',
+    price: '100', takeProfitPrice: '110',
+  })).resolves.toMatchObject({ status: 'rejected' });
+  expect(seen.length).toBe(before);
+});
+
+test('place 结果里的 legs 写成各自的挂单，带 protective 与腿类型', async () => {
+  const sink = collector();
+  const executor = adapt(legacy({
+    orderEntryTypes: ['limit', 'bracket'],
+    place: async () => ({
+      resting: true, clientOrderId: 'c-1', qty: 1, price: 100, filledQty: 0,
+      legs: [
+        {
+          resting: true, clientOrderId: 'leg-tp-client', accountId: 'acc-1',
+          instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'sell', type: 'limit',
+          entryType: 'take-profit-limit', qty: 1, price: 110, filledQty: 0, venueOrderId: 'leg-tp', createdAt: 0,
+        },
+        {
+          resting: true, clientOrderId: 'leg-sl-client', accountId: 'acc-1',
+          instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'sell', type: 'market',
+          entryType: 'stop-market', qty: 1, price: 90, triggerPrice: 90, filledQty: 0, venueOrderId: 'leg-sl', createdAt: 0,
+        },
+      ],
+    }),
+  }), { append: sink.append });
+  await executor.submit(call('order.place', {
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'bracket', qty: '1',
+    price: '100', takeProfitPrice: '110', stopLossPrice: '90',
+  }));
+  await executor.pumpOne();
+  const legs = sink.events.filter((event) => event.type === 'order/ack'
+    && typeof event.data === 'object' && event.data !== null
+    && ['leg-tp-client', 'leg-sl-client'].includes(String((event.data as Record<string, unknown>)['clientOrderId'])));
+  expect(legs).toHaveLength(2);
+  expect(legs[0]?.data).toMatchObject({
+    clientOrderId: 'leg-tp-client', status: 'ack', side: 'sell', orderType: 'take-profit-limit',
+    kind: 'protective', qty: 1, price: 110, venueOrderId: 'leg-tp', filledQty: 0,
+  });
+  expect(legs[1]?.data).toMatchObject({
+    clientOrderId: 'leg-sl-client', status: 'ack', side: 'sell', orderType: 'stop-market',
+    kind: 'protective', qty: 1, price: 90, venueOrderId: 'leg-sl',
+  });
+});

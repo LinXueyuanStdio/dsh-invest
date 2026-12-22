@@ -8,7 +8,7 @@ import {
 } from 'dsh-invest-executor';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
 import { ORDER_ENTRY_TYPES, TIME_IN_FORCES } from '../../shared/trading/index.ts';
-import type { OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
+import type { OrderClass, OrderInstrumentRef, OrderIntent, OrderStatusView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
 
 /**
@@ -314,10 +314,13 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           side: { type: 'string', enum: ['buy', 'sell'] },
           type: {
             type: 'string',
-            enum: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop', 'notional'],
+            enum: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop', 'notional', 'bracket', 'oco', 'oto'],
           },
           qty: { type: ['string', 'number'] },
           notional: { type: ['string', 'number'], description: '以计价币金额下单（支持 notional 的执行器）；与 qty 二选一。' },
+          takeProfitPrice: { type: ['string', 'number'], description: '止盈限价（bracket / oto / oco）。' },
+          stopLossPrice: { type: ['string', 'number'], description: '止损触发价（bracket / oto / oco）；oco 时价格即止盈限价。' },
+          stopLossLimitPrice: { type: ['string', 'number'], description: '止损限价（可选；缺省为止损市价）。' },
           price: { type: ['string', 'number'], description: '限价；条件单的触发价另用 stopPrice。' },
           referencePrice: { type: ['string', 'number'], description: '市价单的参考价。' },
           stopPrice: { type: ['string', 'number'] },
@@ -455,7 +458,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       side?: 'buy' | 'sell'; orderType?: string; reduceOnly?: boolean;
       leverage?: number; filledQty?: number;
       source?: 'session' | 'external' | 'reconciled';
-      kind?: 'liquidation';
+      kind?: 'liquidation' | 'protective';
       previousQty?: number; previousPrice?: number;
     } = {},
   ): Promise<void> | undefined {
@@ -667,6 +670,42 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     }
   }
 
+  /**
+   * 原生条件单组的附属腿单是独立订单（各有 clientOrderId）；给它们各写一条 ack，
+   * 后续 orderStatus 同步才能收敛它们的成交/撤销。
+   */
+  async function writeLegOrders(legs: unknown, intent: OrderIntent): Promise<void> {
+    if (!Array.isArray(legs)) return;
+    for (const raw of legs) {
+      const leg = record(raw);
+      if (leg === undefined || leg['resting'] !== true) continue;
+      const legId = payloadText(leg['clientOrderId']);
+      if (legId === undefined) continue;
+      const legQty = positive(leg['qty']) ?? intent.qty;
+      const legPrice = positive(leg['price']) ?? 0;
+      const legSide = leg['side'] === 'sell' ? 'sell' as const : 'buy' as const;
+      const legInstrument = refOf(leg['instrument']) ?? intent.instrument;
+      const legVenueOrderId = payloadText(leg['venueOrderId']);
+      const legEntryType = typeof leg['entryType'] === 'string' ? leg['entryType'] : undefined;
+      const filledQty = positive(leg['filledQty']) ?? 0;
+      owned.add(legId);
+      orderShapes.set(legId, {
+        instrument: legInstrument, side: legSide, qty: legQty, price: legPrice,
+        ...(legVenueOrderId === undefined ? {} : { venueOrderId: legVenueOrderId }),
+      });
+      await writeOrder(legId, 'ack', {
+        qty: legQty,
+        ...(legPrice > 0 ? { price: legPrice } : {}),
+        instrument: legInstrument,
+        side: legSide,
+        ...(legVenueOrderId === undefined ? {} : { venueOrderId: legVenueOrderId }),
+        ...(legEntryType === undefined ? {} : { orderType: legEntryType }),
+        filledQty,
+        kind: 'protective',
+      });
+    }
+  }
+
   async function place(call: ActionCall): Promise<ExecutorReceipt> {
     const args = record(call.args);
     if (args === undefined) return badArgs('args must be an object', call.actionId);
@@ -696,12 +735,53 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       return badArgs('executor does not advertise notional orders', call.actionId);
     }
     const price = positive(args['price']);
-    const limitLike = type === 'limit' || type === 'stop-limit' || type === 'take-profit-limit';
+    const groupClass: OrderClass | undefined = type === 'bracket' || type === 'oco' || type === 'oto' ? type : undefined;
+    const takeProfitPrice = args['takeProfitPrice'] === undefined ? undefined : positive(args['takeProfitPrice']);
+    if (args['takeProfitPrice'] !== undefined && takeProfitPrice === undefined) {
+      return badArgs('takeProfitPrice must be positive', call.actionId);
+    }
+    const stopLossPrice = args['stopLossPrice'] === undefined ? undefined : positive(args['stopLossPrice']);
+    if (args['stopLossPrice'] !== undefined && stopLossPrice === undefined) {
+      return badArgs('stopLossPrice must be positive', call.actionId);
+    }
+    const stopLossLimitPrice = args['stopLossLimitPrice'] === undefined ? undefined : positive(args['stopLossLimitPrice']);
+    if (args['stopLossLimitPrice'] !== undefined && stopLossLimitPrice === undefined) {
+      return badArgs('stopLossLimitPrice must be positive', call.actionId);
+    }
+    const limitLike = type === 'limit' || type === 'stop-limit' || type === 'take-profit-limit' || type === 'oco'
+      || ((type === 'bracket' || type === 'oto') && price !== undefined);
     const marketLike = type === 'market' || type === 'stop-market' || type === 'take-profit-market'
-      || type === 'trailing-stop' || type === 'notional';
+      || type === 'trailing-stop' || type === 'notional'
+      || ((type === 'bracket' || type === 'oto') && price === undefined);
     if (limitLike && price === undefined) return badArgs('limit price must be positive', call.actionId);
     if (marketLike && positive(args['referencePrice']) === undefined && price === undefined) {
       return badArgs('referencePrice must be positive', call.actionId);
+    }
+    if (groupClass === undefined && (takeProfitPrice !== undefined || stopLossPrice !== undefined || stopLossLimitPrice !== undefined)) {
+      return badArgs('takeProfitPrice / stopLossPrice require a bracket, oco or oto order type', call.actionId);
+    }
+    if (groupClass !== undefined) {
+      if (!(input.trading.orderEntryTypes ?? []).includes(groupClass)) {
+        return badArgs(`executor does not advertise ${groupClass} orders`, call.actionId);
+      }
+      if (args['stopPrice'] !== undefined || args['trailingStop'] !== undefined) {
+        return badArgs('order-class orders use stopLoss instead of stopPrice or trailingStop', call.actionId);
+      }
+      if (groupClass === 'bracket' && (takeProfitPrice === undefined || stopLossPrice === undefined)) {
+        return badArgs('bracket requires takeProfitPrice and stopLossPrice', call.actionId);
+      }
+      if (groupClass === 'oco' && stopLossPrice === undefined) {
+        return badArgs('oco requires stopLossPrice', call.actionId);
+      }
+      if (groupClass === 'oto' && Number(takeProfitPrice !== undefined) + Number(stopLossPrice !== undefined) !== 1) {
+        return badArgs('oto requires exactly one of takeProfitPrice or stopLossPrice', call.actionId);
+      }
+      if (groupClass === 'oco' && takeProfitPrice !== undefined && Math.abs(takeProfitPrice - price!) > 1e-9) {
+        return badArgs('oco takeProfitPrice must equal price', call.actionId);
+      }
+      if (stopLossLimitPrice !== undefined && stopLossPrice === undefined) {
+        return badArgs('stopLossLimitPrice requires stopLossPrice', call.actionId);
+      }
     }
     const stopPrice = args['stopPrice'] === undefined ? undefined : positive(args['stopPrice']);
     if (args['stopPrice'] !== undefined && stopPrice === undefined) return badArgs('stopPrice must be positive', call.actionId);
@@ -753,6 +833,17 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       side: side as 'buy' | 'sell',
       qty,
       ...(notional === undefined ? {} : { notional }),
+      ...(groupClass === undefined
+        ? {}
+        : {
+          orderClass: groupClass,
+          ...(takeProfitPrice === undefined && groupClass !== 'oco'
+            ? {}
+            : { takeProfit: { limitPrice: takeProfitPrice ?? price! } }),
+          ...(stopLossPrice === undefined
+            ? {}
+            : { stopLoss: { stopPrice: stopLossPrice, ...(stopLossLimitPrice === undefined ? {} : { limitPrice: stopLossLimitPrice }) } }),
+        }),
       basis: typeof args['basis'] === 'string' ? args['basis'] : (call.rationale ?? 'executor session action'),
       ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
       ...(leverage === undefined ? {} : { leverage }),
@@ -766,7 +857,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const intent: OrderIntent = limitLike
       ? { ...base, type: 'limit', limitPrice: price! }
       : { ...base, type: 'market', referencePrice: positive(args['referencePrice']) ?? price ?? 0 };
-    const orderPrice = price ?? (type === 'market' || type === 'notional'
+    const orderPrice = price ?? (type === 'market' || type === 'notional' || groupClass !== undefined
       ? positive(args['referencePrice']) ?? positive(args['price']) : undefined);
     const orderMeta = {
       ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }),
@@ -844,6 +935,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           });
           await writeSnapshot();
         }
+        await writeLegOrders(row?.['legs'], intent);
         return { requestId: call.actionId, status: 'accepted' };
       }
       const fill = fillOf(result)
@@ -866,6 +958,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         await writeFill(clientOrderId, { ...fill, side, ...(instrumentRef === undefined ? {} : { instrument: instrumentRef }) });
         await writeSnapshot();
       }
+      await writeLegOrders(row?.['legs'], intent);
       return { requestId: call.actionId, status: 'filled' };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1473,17 +1566,39 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (request.notional !== undefined && notional === undefined) return { ok: false, issues: ['bad-notional'] };
     const qtyArg = amountOf(request.qty);
     if (qtyArg === undefined && notional === undefined) return { ok: false, issues: ['bad-qty'] };
-    const limitLike = request.type === 'limit' || request.type === 'stop-limit' || request.type === 'take-profit-limit';
+    const price = amountOf(request.price);
+    const groupClass: OrderClass | undefined = request.type === 'bracket' || request.type === 'oco' || request.type === 'oto' ? request.type : undefined;
+    const limitLike = request.type === 'limit' || request.type === 'stop-limit' || request.type === 'take-profit-limit'
+      || request.type === 'oco' || ((request.type === 'bracket' || request.type === 'oto') && price !== undefined);
     const marketLike = request.type === 'market' || request.type === 'stop-market'
-      || request.type === 'take-profit-market' || request.type === 'trailing-stop' || request.type === 'notional';
+      || request.type === 'take-profit-market' || request.type === 'trailing-stop' || request.type === 'notional'
+      || ((request.type === 'bracket' || request.type === 'oto') && price === undefined);
     if (!limitLike && !marketLike) return { ok: false, issues: ['unsupported-order-type'] };
     if (notional !== undefined && !(input.trading.orderEntryTypes ?? []).includes('notional')) {
       return { ok: false, issues: ['unsupported-order-type'] };
     }
-    const price = amountOf(request.price);
+    if (groupClass !== undefined && !(input.trading.orderEntryTypes ?? []).includes(groupClass)) {
+      return { ok: false, issues: ['unsupported-order-type'] };
+    }
     const referencePrice = amountOf(request.referencePrice) ?? price;
     if (limitLike && price === undefined) return { ok: false, issues: ['bad-price'] };
     if (marketLike && referencePrice === undefined) return { ok: false, issues: ['bad-price'] };
+    const takeProfitPrice = amountOf(request.takeProfitPrice);
+    if (request.takeProfitPrice !== undefined && takeProfitPrice === undefined) return { ok: false, issues: ['bad-take-profit'] };
+    const stopLossPrice = amountOf(request.stopLossPrice);
+    if (request.stopLossPrice !== undefined && stopLossPrice === undefined) return { ok: false, issues: ['bad-stop-loss'] };
+    const stopLossLimitPrice = amountOf(request.stopLossLimitPrice);
+    if (request.stopLossLimitPrice !== undefined && stopLossLimitPrice === undefined) return { ok: false, issues: ['bad-stop-loss'] };
+    if (groupClass === undefined && (takeProfitPrice !== undefined || stopLossPrice !== undefined || stopLossLimitPrice !== undefined)) {
+      return { ok: false, issues: ['unsupported-order-type'] };
+    }
+    if (groupClass === 'bracket' && (takeProfitPrice === undefined || stopLossPrice === undefined)) {
+      return { ok: false, issues: ['bracket requires takeProfitPrice and stopLossPrice'] };
+    }
+    if (groupClass === 'oco' && stopLossPrice === undefined) return { ok: false, issues: ['oco requires stopLossPrice'] };
+    if (groupClass === 'oto' && Number(takeProfitPrice !== undefined) + Number(stopLossPrice !== undefined) !== 1) {
+      return { ok: false, issues: ['oto requires exactly one of takeProfitPrice or stopLossPrice'] };
+    }
     const instrument = orderInstrumentRefOf({
       venue: input.trading.venue ?? input.account.venue,
       ticker: request.ticker,
@@ -1502,6 +1617,17 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       side: request.side,
       qty,
       ...(notional === undefined ? {} : { notional }),
+      ...(groupClass === undefined
+        ? {}
+        : {
+          orderClass: groupClass,
+          ...(takeProfitPrice === undefined && groupClass !== 'oco'
+            ? {}
+            : { takeProfit: { limitPrice: takeProfitPrice ?? price! } }),
+          ...(stopLossPrice === undefined
+            ? {}
+            : { stopLoss: { stopPrice: stopLossPrice, ...(stopLossLimitPrice === undefined ? {} : { limitPrice: stopLossLimitPrice }) } }),
+        }),
       basis: 'order-preview',
       ...(request.leverage === undefined ? {} : { leverage: request.leverage }),
       ...(request.reduceOnly === true ? { reduceOnly: true } : {}),

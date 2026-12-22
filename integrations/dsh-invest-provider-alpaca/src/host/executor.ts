@@ -188,6 +188,7 @@ function coreOrderTypeOf(raw: unknown): 'limit' | 'market' {
 }
 
 function entryTypeOf(intent: OrderIntent): NonNullable<RestingOrder['entryType']> {
+  if (intent.orderClass !== undefined) return intent.orderClass;
   if (intent.notional !== undefined) return 'notional';
   if (intent.trailingStop !== undefined) return 'trailing-stop';
   const trigger = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
@@ -197,6 +198,13 @@ function entryTypeOf(intent: OrderIntent): NonNullable<RestingOrder['entryType']
   }
   if (!trigger) return 'limit';
   return intent.stopKind === 'take-profit' ? 'take-profit-limit' : 'stop-limit';
+}
+
+/** live 仍然只接受限价入场；带市价入场的 bracket / oto 和普通市价一样拦。 */
+function isLiveMarketEntry(intent: OrderIntent): boolean {
+  const entry = entryTypeOf(intent);
+  return entry === 'market' || entry === 'notional'
+    || ((entry === 'bracket' || entry === 'oto') && intent.type === 'market');
 }
 
 const TIME_IN_FORCE: Readonly<Record<string, string>> = {
@@ -253,6 +261,40 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
   if (intent.notional === undefined && !Number.isInteger(qty) && (intent.timeInForce || intent.trailingStop)) {
     throw executionError('not-covered', 'alpaca-fractional-day-only');
   }
+  if (intent.orderClass !== undefined) {
+    const orderClass = intent.orderClass;
+    if (intent.notional !== undefined) throw executionError('not-covered', 'alpaca-order-class-notional-unsupported');
+    if (intent.session === 'extended') throw executionError('not-covered', 'alpaca-order-class-extended-hours-unsupported');
+    if (stopPrice !== undefined || intent.trailingStop !== undefined) {
+      throw executionError('rejected', 'alpaca-order-class-stop-conflict');
+    }
+    if (orderClass === 'oco') {
+      if (!limit || intent.takeProfit === undefined || intent.stopLoss === undefined
+        || intent.takeProfit.limitPrice !== intent.limitPrice) {
+        throw executionError('rejected', 'alpaca-oco-requires-limit-with-take-profit-and-stop-loss');
+      }
+    } else if (orderClass === 'bracket') {
+      if (intent.takeProfit === undefined || intent.stopLoss === undefined) {
+        throw executionError('rejected', 'alpaca-bracket-requires-take-profit-and-stop-loss');
+      }
+    } else if (orderClass === 'oto') {
+      if (Number(intent.takeProfit !== undefined) + Number(intent.stopLoss !== undefined) !== 1) {
+        throw executionError('rejected', 'alpaca-oto-requires-one-leg');
+      }
+    } else {
+      throw executionError('rejected', 'alpaca-order-class-invalid');
+    }
+    if (intent.takeProfit !== undefined) priceText(intent.takeProfit.limitPrice);
+    if (intent.stopLoss !== undefined) {
+      priceText(intent.stopLoss.stopPrice);
+      if (intent.stopLoss.limitPrice !== undefined) priceText(intent.stopLoss.limitPrice);
+    }
+    if (intent.timeInForce !== undefined && intent.timeInForce !== 'GTC') {
+      throw executionError('not-covered', 'alpaca-order-class-day-or-gtc-only');
+    }
+  } else if (intent.takeProfit !== undefined || intent.stopLoss !== undefined) {
+    throw executionError('rejected', 'alpaca-order-class-required');
+  }
   if (intent.trailingStop !== undefined) {
     if (intent.notional !== undefined) {
       throw executionError('not-covered', 'alpaca-notional-trailing-stop-unsupported');
@@ -271,6 +313,26 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
     };
   }
   const type = limit ? (stopPrice === undefined ? 'limit' : 'stop_limit') : (stopPrice === undefined ? 'market' : 'stop');
+  if (intent.orderClass !== undefined) {
+    const groupBody: Record<string, unknown> = {
+      symbol,
+      side: intent.side,
+      type,
+      time_in_force: intent.timeInForce === undefined ? 'day' : TIME_IN_FORCE[intent.timeInForce],
+      qty: decimalText(qty),
+      client_order_id: alpacaClientOrderIdOf(intent.clientOrderId),
+      order_class: intent.orderClass,
+    };
+    if (limit) groupBody['limit_price'] = decimalText(intent.limitPrice);
+    if (intent.takeProfit !== undefined) groupBody['take_profit'] = { limit_price: decimalText(intent.takeProfit.limitPrice) };
+    if (intent.stopLoss !== undefined) {
+      groupBody['stop_loss'] = {
+        stop_price: decimalText(intent.stopLoss.stopPrice),
+        ...(intent.stopLoss.limitPrice === undefined ? {} : { limit_price: decimalText(intent.stopLoss.limitPrice) }),
+      };
+    }
+    return groupBody;
+  }
   if (intent.notional !== undefined) {
     // 官方 fractional 文档：notional 支持 market / limit / stop / stop_limit，
     // 且 time_in_force 必须是 day；盘前盘后只对 limit 单开放。
@@ -301,6 +363,44 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
   if (stopPrice !== undefined) body['stop_price'] = decimalText(stopPrice);
   if (intent.session === 'extended') body['extended_hours'] = true;
   return body;
+}
+
+/** 原生条件单组的 legs 折成核心的附属挂单：每条腿是独立订单，有自己的 clientOrderId。 */
+export function alpacaLegRestingOrdersOf(raw: Record<string, unknown>, intent: OrderIntent): RestingOrder[] {
+  const legs = raw['legs'];
+  if (!Array.isArray(legs)) return [];
+  const result: RestingOrder[] = [];
+  for (const entry of legs) {
+    const leg = asRecord(entry);
+    if (leg === undefined) continue;
+    const clientOrderId = textOf(leg['client_order_id']);
+    const venueOrderId = textOf(leg['id']);
+    const side = leg['side'] === 'sell' ? 'sell' as const : leg['side'] === 'buy' ? 'buy' as const : undefined;
+    if (clientOrderId === undefined || venueOrderId === undefined || side === undefined) continue;
+    const limitPrice = numberOf(leg['limit_price']);
+    const stopPrice = numberOf(leg['stop_price']);
+    const isLimit = typeof leg['order_type'] === 'string' && leg['order_type'].toLowerCase() === 'limit';
+    const role = textOf(leg['group_role']);
+    const entryType = role === 'take_profit'
+      ? 'take-profit-limit' as const
+      : isLimit ? 'stop-limit' as const : 'stop-market' as const;
+    result.push({
+      resting: true,
+      clientOrderId,
+      accountId: intent.accountId,
+      instrument: intent.instrument,
+      side,
+      type: isLimit ? 'limit' : 'market',
+      entryType,
+      qty: numberOf(leg['qty']) ?? intent.qty,
+      price: limitPrice ?? stopPrice ?? 0,
+      ...(stopPrice === undefined ? {} : { triggerPrice: stopPrice }),
+      filledQty: numberOf(leg['filled_qty']) ?? 0,
+      venueOrderId,
+      createdAt: timeOf(leg['created_at']) ?? 0,
+    });
+  }
+  return result;
 }
 
 /** 把上游订单行翻成核心的 `OrderStatusView`；成交均价缺失时不给假价格。 */
@@ -538,8 +638,9 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     marketType: ALPACA_MARKET,
     settleCurrency: 'USD',
     orderTypes: options.mode === 'live' ? ['limit'] : ['limit', 'market'],
-    orderEntryTypes: options.mode === 'live' ? ['limit', 'stop-limit', 'stop-market', 'trailing-stop']
-      : ['limit', 'market', 'stop-limit', 'stop-market', 'trailing-stop', 'notional'],
+    orderEntryTypes: options.mode === 'live'
+      ? ['limit', 'stop-limit', 'stop-market', 'trailing-stop', 'bracket', 'oco', 'oto']
+      : ['limit', 'market', 'stop-limit', 'stop-market', 'trailing-stop', 'notional', 'bracket', 'oco', 'oto'],
     timeInForces: ['GTC', 'IOC', 'FOK'],
     postOnly: false,
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
@@ -580,6 +681,21 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
           { type: 'stop-limit', fields: ['price', 'triggerPrice'] },
           { type: 'stop-market', fields: ['triggerPrice'] },
           { type: 'trailing-stop', fields: ['trailingPercent'] },
+          {
+            type: 'bracket',
+            label: { zh: '括号单', en: 'Bracket' },
+            fields: ['price', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'],
+          },
+          {
+            type: 'oco',
+            label: { zh: '二选一止盈止损', en: 'OCO' },
+            fields: ['price', 'stopLossPrice', 'stopLossLimitPrice'],
+          },
+          {
+            type: 'oto',
+            label: { zh: '一触发一', en: 'OTO' },
+            fields: ['price', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'],
+          },
         ],
         quantity: {
           unit: 'share',
@@ -632,7 +748,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       try {
         alpacaOrderBody(intent, symbolOfIntent(intent));
         if (intent.accountId !== account.id) throw executionError('unauthorized', 'alpaca-account-mismatch');
-        if (account.mode === 'live' && ['market', 'notional'].includes(entryTypeOf(intent))) {
+        if (account.mode === 'live' && isLiveMarketEntry(intent)) {
           throw executionError('not-covered', 'market-not-allowed-live');
         }
         notional = intent.notional ?? product(intent.qty, price);
@@ -651,7 +767,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       if (intent.accountId !== account.id) throw executionError('unauthorized', 'alpaca-account-mismatch');
       const symbol = symbolOfIntent(intent);
       const body = alpacaOrderBody(intent, symbol);
-      if (account.mode === 'live' && ['market', 'notional'].includes(entryTypeOf(intent))) {
+      if (account.mode === 'live' && isLiveMarketEntry(intent)) {
         throw executionError('not-covered', 'market-not-allowed-live');
       }
       let result: HttpResult;
@@ -668,6 +784,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
       const view = alpacaOrderViewOf(raw);
       const filledQty = view.filledQty;
       const avg = numberOf(raw['filled_avg_price']);
+      const legs = alpacaLegRestingOrdersOf(raw, intent);
 
       if (view.status === 'rejected') {
         throw executionError('rejected', 'alpaca-order-rejected');
@@ -686,6 +803,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
           price: avg,
           notional: view.filledNotional,
           at: timeOf(raw['filled_at']) ?? now(),
+          ...(legs.length === 0 ? {} : { legs }),
         };
       }
       const resting: RestingOrder = {
@@ -706,6 +824,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
         ...(filledQty > 0 && avg !== undefined && avg > 0 ? { filledPrice: avg } : {}),
         ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
         createdAt: timeOf(raw['created_at']) ?? now(),
+        ...(legs.length === 0 ? {} : { legs }),
       };
       return resting;
     },

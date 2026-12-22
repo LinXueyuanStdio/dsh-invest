@@ -91,6 +91,12 @@ const ERROR_KEY: Readonly<Record<OrderFormErrorCode, string>> = {
   'missing-trigger': 'executor.ticket.error.missingTrigger',
   'bad-trigger': 'executor.ticket.error.badTrigger',
   'bad-trailing': 'executor.ticket.error.badTrailing',
+  'missing-take-profit': 'executor.ticket.error.missingTakeProfit',
+  'bad-take-profit': 'executor.ticket.error.badTakeProfit',
+  'missing-stop-loss': 'executor.ticket.error.missingStopLoss',
+  'bad-stop-loss': 'executor.ticket.error.badStopLoss',
+  'missing-oto-leg': 'executor.ticket.error.missingOtoLeg',
+  'oto-one-leg-only': 'executor.ticket.error.otoOneLegOnly',
   'unsupported-tif': 'executor.ticket.error.unsupportedTif',
   'unsupported-session': 'executor.ticket.error.unsupportedSession',
   'bad-leverage': 'executor.ticket.error.badLeverage',
@@ -104,6 +110,9 @@ const TYPE_KEY: Readonly<Record<string, string>> = {
   'take-profit-limit': 'executor.ticket.type.takeProfitLimit',
   'take-profit-market': 'executor.ticket.type.takeProfitMarket',
   'trailing-stop': 'executor.ticket.type.trailingStop',
+  bracket: 'executor.ticket.type.bracket',
+  oco: 'executor.ticket.type.oco',
+  oto: 'executor.ticket.type.oto',
 };
 
 const ISSUE_KEY: Readonly<Record<string, string>> = {
@@ -613,6 +622,17 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                 <label key={field} className="dsh-invest-ticket-price">
                   <span className="dsh-invest-ticket-price-label">{t('executor.ticket.triggerPrice')}</span>
                   <input data-ticket-trigger inputMode="decimal" value={draft.triggerPrice} aria-label={t('executor.ticket.triggerPrice')} onChange={(event) => update({ triggerPrice: event.target.value })} />
+                  <span className="dsh-invest-ticket-price-unit">{form.currency}</span>
+                </label>
+              );
+            }
+            if (field === 'takeProfitPrice' || field === 'stopLossPrice' || field === 'stopLossLimitPrice') {
+              const labelKey = field === 'takeProfitPrice' ? 'executor.ticket.takeProfitPrice'
+                : field === 'stopLossPrice' ? 'executor.ticket.stopLossPrice' : 'executor.ticket.stopLossLimitPrice';
+              return (
+                <label key={field} className="dsh-invest-ticket-price">
+                  <span className="dsh-invest-ticket-price-label">{t(labelKey)}</span>
+                  <input data-ticket-leg-price={field} inputMode="decimal" value={draft[field]} aria-label={t(labelKey)} onChange={(event) => update({ [field]: event.target.value })} />
                   <span className="dsh-invest-ticket-price-unit">{form.currency}</span>
                 </label>
               );

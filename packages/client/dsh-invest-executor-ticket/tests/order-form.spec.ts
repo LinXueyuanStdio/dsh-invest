@@ -156,4 +156,57 @@ describe('order form validation', () => {
     expect(orderFormValidation(form, { ...draft, qty: '0.5' }, { referencePrice: 100 }))
       .toMatchObject({ ok: false, code: 'order-too-small' });
   });
+
+  it('bracket / OTO / OCO 条目校验腿价并映射成 order.place 参数', () => {
+    const form: OrderForm = {
+      ...FORM,
+      entries: [
+        { type: 'bracket', fields: ['price', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'] },
+        { type: 'oco', fields: ['price', 'stopLossPrice', 'stopLossLimitPrice'] },
+        { type: 'oto', fields: ['price', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice'] },
+      ],
+      quantity: { unit: 'share', minQty: 1, step: 1, minNotional: 1 },
+      price: { tick: 0.01 },
+    };
+    const draft = createOrderFormDraft(form);
+    const base = { instrument: 'AAPL', qty: '2', price: '100' };
+
+    expect(orderFormValidation(form, { ...draft, ...base, type: 'bracket', takeProfitPrice: '110' }))
+      .toMatchObject({ ok: false, code: 'missing-stop-loss' });
+    expect(orderFormValidation(form, {
+      ...draft, ...base, type: 'bracket', takeProfitPrice: '110', stopLossPrice: '90',
+    }).ok).toBe(true);
+    const bracket = orderFormCall(form, {
+      ...draft, ...base, type: 'bracket', takeProfitPrice: '110', stopLossPrice: '90', stopLossLimitPrice: '89',
+    });
+    expect(bracket.ok).toBe(true);
+    if (bracket.ok) {
+      expect(bracket.call.args).toMatchObject({
+        type: 'bracket', price: '100', takeProfitPrice: '110', stopLossPrice: '90', stopLossLimitPrice: '89',
+      });
+    }
+
+    const oto = { ...draft, ...base, type: 'oto', takeProfitPrice: '110' };
+    expect(orderFormValidation(form, oto).ok).toBe(true);
+    const otoCall = orderFormCall(form, oto);
+    expect(otoCall.ok).toBe(true);
+    if (otoCall.ok) {
+      expect(otoCall.call.args).toMatchObject({ type: 'oto', takeProfitPrice: '110' });
+      expect(otoCall.call.args).not.toHaveProperty('stopLossPrice');
+    }
+    expect(orderFormValidation(form, { ...draft, ...base, type: 'oto' }))
+      .toMatchObject({ ok: false, code: 'missing-oto-leg' });
+    expect(orderFormValidation(form, {
+      ...draft, ...base, type: 'oto', takeProfitPrice: '110', stopLossPrice: '90',
+    })).toMatchObject({ ok: false, code: 'oto-one-leg-only' });
+    expect(orderFormValidation(form, {
+      ...draft, ...base, type: 'oco', stopLossPrice: '90',
+    }).ok).toBe(true);
+    expect(orderFormValidation(form, {
+      ...draft, ...base, type: 'bracket', takeProfitPrice: 'abc', stopLossPrice: '90',
+    })).toMatchObject({ ok: false, code: 'bad-take-profit' });
+    expect(orderFormPreviewRequest(form, {
+      ...draft, ...base, type: 'bracket', takeProfitPrice: '110', stopLossPrice: '90',
+    }, 'acc-1')).toMatchObject({ type: 'bracket', takeProfitPrice: '110', stopLossPrice: '90' });
+  });
 });

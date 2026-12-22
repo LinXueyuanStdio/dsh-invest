@@ -9,6 +9,7 @@ import {
   TIME_IN_FORCES,
   type AccountState,
   type ExecutionMode,
+  type OrderClass,
   type OrderEntryType,
   type OrderInstrumentRef,
   type OrderIntent,
@@ -559,6 +560,40 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   if (leverage !== undefined && (leverage < 1 || leverage > 125)) {
     return { ok: false, message: 'intent.leverage must be between 1 and 125' };
   }
+  const orderClassRaw = value.orderClass;
+  const orderClass: OrderClass | undefined = orderClassRaw === 'bracket' || orderClassRaw === 'oco' || orderClassRaw === 'oto'
+    ? orderClassRaw : undefined;
+  if (orderClassRaw !== undefined && orderClass === undefined) return { ok: false, message: 'intent.orderClass is invalid' };
+  const takeProfitRaw = typeof value.takeProfit === 'object' && value.takeProfit !== null
+    ? value.takeProfit as Record<string, unknown> : undefined;
+  const takeProfitLimit = amount(takeProfitRaw?.['limitPrice']);
+  if (value.takeProfit !== undefined && (takeProfitLimit === undefined || takeProfitLimit <= 0)) {
+    return { ok: false, message: 'intent.takeProfit.limitPrice must be positive' };
+  }
+  const stopLossRaw = typeof value.stopLoss === 'object' && value.stopLoss !== null
+    ? value.stopLoss as Record<string, unknown> : undefined;
+  const stopLossStop = amount(stopLossRaw?.['stopPrice']);
+  const stopLossLimit = amount(stopLossRaw?.['limitPrice']);
+  if (value.stopLoss !== undefined && (stopLossStop === undefined || stopLossStop <= 0)) {
+    return { ok: false, message: 'intent.stopLoss.stopPrice must be positive' };
+  }
+  if (stopLossRaw?.['limitPrice'] !== undefined && (stopLossLimit === undefined || stopLossLimit <= 0)) {
+    return { ok: false, message: 'intent.stopLoss.limitPrice must be positive' };
+  }
+  if (orderClass === undefined && (value.takeProfit !== undefined || value.stopLoss !== undefined)) {
+    return { ok: false, message: 'takeProfit / stopLoss require orderClass' };
+  }
+  const legCount = Number(takeProfitLimit !== undefined) + Number(stopLossStop !== undefined);
+  if (orderClass === 'bracket' && legCount !== 2) return { ok: false, message: 'bracket requires takeProfit and stopLoss' };
+  if (orderClass === 'oto' && legCount !== 1) return { ok: false, message: 'oto requires exactly one of takeProfit or stopLoss' };
+  if (orderClass === 'oco') {
+    if (entryType !== 'limit' || takeProfitLimit === undefined || stopLossStop === undefined) {
+      return { ok: false, message: 'oco requires a limit order with takeProfit and stopLoss' };
+    }
+    if (Math.abs(takeProfitLimit - limitPrice!) > 1e-9) {
+      return { ok: false, message: 'oco limitPrice must equal takeProfit.limitPrice' };
+    }
+  }
   const common = {
     clientOrderId,
     executorSessionId,
@@ -567,6 +602,9 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     side,
     qty,
     ...(notional === undefined ? {} : { notional }),
+    ...(orderClass === undefined ? {} : { orderClass }),
+    ...(takeProfitLimit === undefined ? {} : { takeProfit: { limitPrice: takeProfitLimit } }),
+    ...(stopLossStop === undefined ? {} : { stopLoss: { stopPrice: stopLossStop, ...(stopLossLimit === undefined ? {} : { limitPrice: stopLossLimit }) } }),
     basis: text(value.basis) ?? '',
     ...(text(value.exitPlan) === undefined ? {} : { exitPlan: text(value.exitPlan) }),
     ...(value.reduceOnly === true ? { reduceOnly: true } : {}),

@@ -406,6 +406,7 @@ export type OrderType = 'limit' | 'market';
 /** 人读的下单类型；执行时折成 `OrderIntent.type` + 修饰字段。 */
 export const ORDER_ENTRY_TYPES = [
   'limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop', 'notional',
+  'bracket', 'oco', 'oto',
 ] as const;
 
 export type OrderEntryType = typeof ORDER_ENTRY_TYPES[number];
@@ -432,6 +433,20 @@ export interface OrderInstrumentRef {
   readonly market?: string;
 }
 
+/** 止盈腿的限价。 */
+export interface TakeProfitPrice {
+  readonly limitPrice: number;
+}
+
+/** 止损腿的触发价；`limitPrice` 给出时是止损限价单。 */
+export interface StopLossPrice {
+  readonly stopPrice: number;
+  readonly limitPrice?: number;
+}
+
+/** 平台原生条件单组：括号单 / 二选一（OCO） / 一触发一。 */
+export type OrderClass = 'bracket' | 'oco' | 'oto';
+
 /** 订单意图的公共字段。 */
 export interface OrderIntentBase {
   readonly clientOrderId: string;
@@ -452,6 +467,17 @@ export interface OrderIntentBase {
    */
   readonly notional?: number;
   readonly basis: string;
+  /**
+   * 平台原生条件单组（Alpaca bracket / oco / oto）：与 `takeProfit` / `stopLoss` 一起给出。
+   *
+   * 订单组由交易所托管：入场成交后腿单才生效，OCO 一边成交另一边自动撤。
+   * 不支持订单组的执行器必须拒绝，不能把它当普通单提交。
+   */
+  readonly orderClass?: OrderClass;
+  /** 止盈腿（限价）；`orderClass` 为 bracket / oto / oco 时按组规则给出。 */
+  readonly takeProfit?: TakeProfitPrice;
+  /** 止损腿（触发价，可带限价）；`orderClass` 为 bracket / oto / oco 时按组规则给出。 */
+  readonly stopLoss?: StopLossPrice;
   /**
    * 下单时的参考价（最新价/昨收）。
    *
@@ -521,6 +547,7 @@ export function isConditionalOrder(intent: OrderIntent): boolean {
 
 /** 把执行意图折回人读类型。 */
 export function orderEntryTypeOf(intent: OrderIntent): OrderEntryType {
+  if (intent.orderClass !== undefined) return intent.orderClass;
   if (intent.trailingStop !== undefined) return 'trailing-stop';
   const conditional = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
   if (intent.notional !== undefined && intent.type === 'market' && !conditional) return 'notional';
@@ -631,6 +658,8 @@ export interface RestingOrder {
   readonly feeNotional?: number;
   readonly venueOrderId?: string;
   readonly createdAt: number;
+  /** 平台原生条件单组带出的附属腿单（各自有 clientOrderId）；入场单不填。 */
+  readonly legs?: readonly RestingOrder[];
 }
 
 /**

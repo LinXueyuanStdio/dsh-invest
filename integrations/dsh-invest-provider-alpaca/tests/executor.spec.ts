@@ -9,6 +9,7 @@ import type {
 } from 'dsh-invest';
 import {
   alpacaClientOrderIdOf,
+  alpacaLegRestingOrdersOf,
   alpacaNotionalText,
   alpacaOrderBody,
   alpacaOrderStatusOf,
@@ -208,6 +209,100 @@ describe('Alpaca 数值与映射', () => {
     )).toThrowError(/notional-trailing-stop/);
     expect(alpacaNotionalText(1234.5)).toBe('1234.50');
   });
+
+  it('bracket / OTO / OCO 用 order_class 与腿价提交', () => {
+    const bracket = alpacaOrderBody(intent({
+      limitPrice: 100, orderClass: 'bracket', takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+    } as Partial<OrderIntent>), 'AAPL');
+    expect(bracket).toMatchObject({
+      type: 'limit', limit_price: '100', time_in_force: 'day', qty: '2', order_class: 'bracket',
+      take_profit: { limit_price: '110' }, stop_loss: { stop_price: '90' },
+    });
+    expect(bracket).not.toHaveProperty('stop_price');
+    const withLimitStop = alpacaOrderBody(intent({
+      limitPrice: 100, orderClass: 'bracket', takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90, limitPrice: 89 },
+    } as Partial<OrderIntent>), 'AAPL');
+    expect(withLimitStop['stop_loss']).toEqual({ stop_price: '90', limit_price: '89' });
+
+    const marketBracket = alpacaOrderBody(intent({
+      type: 'market', referencePrice: 100, orderClass: 'bracket', takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+    } as Partial<OrderIntent>), 'AAPL');
+    expect(marketBracket).toMatchObject({ type: 'market', qty: '2', order_class: 'bracket' });
+    expect(marketBracket).not.toHaveProperty('limit_price');
+
+    const oto = alpacaOrderBody(intent({
+      limitPrice: 100, orderClass: 'oto', takeProfit: { limitPrice: 110 },
+    } as Partial<OrderIntent>), 'AAPL');
+    expect(oto).toMatchObject({ order_class: 'oto', take_profit: { limit_price: '110' } });
+    expect(oto).not.toHaveProperty('stop_loss');
+
+    const oco = alpacaOrderBody(intent({
+      limitPrice: 110, orderClass: 'oco', takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+    } as Partial<OrderIntent>), 'AAPL');
+    expect(oco).toMatchObject({
+      type: 'limit', limit_price: '110', order_class: 'oco',
+      take_profit: { limit_price: '110' }, stop_loss: { stop_price: '90' },
+    });
+  });
+
+  it('订单组校验：缺腿、两个腿、oco 价格不一致、时效力与 extended 都明确拒绝', () => {
+    expect(() => alpacaOrderBody(intent({
+      limitPrice: 100, orderClass: 'bracket', takeProfit: { limitPrice: 110 },
+    } as Partial<OrderIntent>), 'AAPL')).toThrowError(/bracket-requires-take-profit-and-stop-loss/);
+    expect(() => alpacaOrderBody(intent({
+      limitPrice: 100, orderClass: 'oto', takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+    } as Partial<OrderIntent>), 'AAPL')).toThrowError(/oto-requires-one-leg/);
+    expect(() => alpacaOrderBody(intent({
+      limitPrice: 100, orderClass: 'oco', takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+    } as Partial<OrderIntent>), 'AAPL')).toThrowError(/oco-requires-limit/);
+    expect(() => alpacaOrderBody(intent({
+      limitPrice: 100, orderClass: 'bracket', takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+      timeInForce: 'IOC',
+    } as Partial<OrderIntent>), 'AAPL')).toThrowError(/order-class-day-or-gtc-only/);
+    expect(() => alpacaOrderBody(intent({
+      limitPrice: 100, session: 'extended', orderClass: 'bracket',
+      takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+    } as Partial<OrderIntent>), 'AAPL')).toThrowError(/order-class-extended-hours-unsupported/);
+    expect(() => alpacaOrderBody(intent({
+      limitPrice: 100, notional: 100, orderClass: 'bracket',
+      takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+    } as Partial<OrderIntent>), 'AAPL')).toThrowError(/order-class-notional-unsupported/);
+    expect(() => alpacaOrderBody(intent({
+      limitPrice: 100, takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+    } as Partial<OrderIntent>), 'AAPL')).toThrowError(/order-class-required/);
+    expect(() => alpacaOrderBody(intent({
+      limitPrice: 100, stopPrice: 95, orderClass: 'bracket',
+      takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 },
+    } as Partial<OrderIntent>), 'AAPL')).toThrowError(/order-class-stop-conflict/);
+  });
+
+  it('legs 响应折成附属挂单：各自 clientOrderId、止盈限价 / 止损触发价', () => {
+    const raw = {
+      legs: [
+        {
+          id: 'leg-tp', client_order_id: 'leg-tp-client', side: 'sell', order_type: 'limit',
+          qty: '2', limit_price: '110', stop_price: null, filled_qty: '0', filled_avg_price: null,
+          group_role: 'take_profit', created_at: '2026-12-22T10:00:00Z',
+        },
+        {
+          id: 'leg-sl', client_order_id: 'leg-sl-client', side: 'sell', order_type: 'stop',
+          qty: '2', limit_price: null, stop_price: '90', filled_qty: '0', filled_avg_price: null,
+          group_role: 'stop_loss', created_at: '2026-12-22T10:00:00Z',
+        },
+      ],
+    };
+    const legs = alpacaLegRestingOrdersOf(raw, intent({ limitPrice: 100 }));
+    expect(legs).toHaveLength(2);
+    expect(legs[0]).toMatchObject({
+      resting: true, clientOrderId: 'leg-tp-client', venueOrderId: 'leg-tp', side: 'sell',
+      type: 'limit', entryType: 'take-profit-limit', qty: 2, price: 110, filledQty: 0,
+    });
+    expect(legs[1]).toMatchObject({
+      resting: true, clientOrderId: 'leg-sl-client', venueOrderId: 'leg-sl', side: 'sell',
+      type: 'market', entryType: 'stop-market', qty: 2, price: 90, triggerPrice: 90, filledQty: 0,
+    });
+    expect(legs[0]).not.toHaveProperty('triggerPrice');
+  });
 });
 
 describe('Alpaca 执行器：下单', () => {
@@ -224,6 +319,35 @@ describe('Alpaca 执行器：下单', () => {
     expect(result.resting).toBe(true);
     expect(result.venueOrderId).toBe('order-1');
     expect(result.filledQty).toBe(0);
+  });
+
+  it('bracket 响应带出 legs 挂单（各自的 clientOrderId 与止盈/止损类型）', async () => {
+    const bracketOrder = alpacaOrder({
+      status: 'new', qty: '2', type: 'limit', limit_price: '100',
+      order_class: 'bracket', group_id: 'g1', group_role: 'entry',
+      legs: [{
+        id: 'leg-tp', client_order_id: 'leg-tp-client', side: 'sell', order_type: 'limit',
+        qty: '2', limit_price: '110', stop_price: null, filled_qty: '0', filled_avg_price: null,
+        group_role: 'take_profit', created_at: '2026-12-22T10:00:00Z',
+      }, {
+        id: 'leg-sl', client_order_id: 'leg-sl-client', side: 'sell', order_type: 'stop',
+        qty: '2', limit_price: null, stop_price: '90', filled_qty: '0', filled_avg_price: null,
+        group_role: 'stop_loss', created_at: '2026-12-22T10:00:00Z',
+      }],
+    });
+    const fake = fakeFetch(() => ({ status: 200, body: bracketOrder }));
+    const result = await executorFor(approved(fake.fetch)).place(
+      intent({ limitPrice: 100, orderClass: 'bracket', takeProfit: { limitPrice: 110 }, stopLoss: { stopPrice: 90 } } as Partial<OrderIntent>),
+      account(),
+    ) as RestingOrder;
+    expect(bodyOf(fake.calls.at(-1)!.init)).toMatchObject({
+      type: 'limit', limit_price: '100', order_class: 'bracket',
+      take_profit: { limit_price: '110' }, stop_loss: { stop_price: '90' },
+    });
+    expect(result.legs?.map((leg) => [leg.clientOrderId, leg.entryType, leg.price, leg.triggerPrice])).toEqual([
+      ['leg-tp-client', 'take-profit-limit', 110, undefined],
+      ['leg-sl-client', 'stop-market', 90, 90],
+    ]);
   });
 
   it('live 用 live origin，testnet 用 Paper origin', async () => {
@@ -469,8 +593,13 @@ describe('Alpaca 执行器：账户与探针', () => {
     expect(limitEntry?.sessions?.map((option) => option.value)).toEqual(['regular', 'extended']);
     const notionalEntry = form.entries.find((entry) => entry.type === 'notional');
     expect(notionalEntry).toMatchObject({ quantityUnit: 'quote', reference: 'last', fields: [] });
+    expect(form.entries.find((entry) => entry.type === 'bracket')?.fields).toEqual(['price', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice']);
+    expect(form.entries.find((entry) => entry.type === 'oco')?.fields).toEqual(['price', 'stopLossPrice', 'stopLossLimitPrice']);
+    expect(form.entries.find((entry) => entry.type === 'oto')?.fields).toEqual(['price', 'takeProfitPrice', 'stopLossPrice', 'stopLossLimitPrice']);
+    expect(executorFor(fake.fetch).orderEntryTypes).toEqual(expect.arrayContaining(['bracket', 'oco', 'oto']));
     const liveForm = (await executorFor(fake.fetch).orderForm!({ account: account('live'), ticker: 'AAPL' }))!;
     expect(liveForm.entries.some((entry) => entry.type === 'notional')).toBe(false);
+    expect(liveForm.entries.map((entry) => entry.type)).toEqual(expect.arrayContaining(['bracket', 'oco', 'oto']));
 
     const untradable = executorFor(fakeFetch(() => ({ status: 200, body: { tradable: false } })).fetch);
     await expect(untradable.orderForm!({ account: account(), ticker: 'AAPL' })).rejects.toMatchObject({ code: 'not-covered' });

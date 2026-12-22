@@ -176,6 +176,9 @@ export function createExecutorRouteHandler(
         const leverage = row?.['leverage'];
         const reduceOnly = row?.['reduceOnly'];
         const session = row?.['session'];
+        const takeProfitPrice = row?.['takeProfitPrice'];
+        const stopLossPrice = row?.['stopLossPrice'];
+        const stopLossLimitPrice = row?.['stopLossLimitPrice'];
         if (row === undefined || typeof accountId !== 'string' || accountId === ''
           || typeof ticker !== 'string' || ticker === ''
           || (side !== 'buy' && side !== 'sell')
@@ -187,7 +190,10 @@ export function createExecutorRouteHandler(
           || (referencePrice !== undefined && typeof referencePrice !== 'string')
           || (leverage !== undefined && (typeof leverage !== 'number' || !Number.isFinite(leverage)))
           || (reduceOnly !== undefined && typeof reduceOnly !== 'boolean')
-          || (session !== undefined && (typeof session !== 'string' || session === ''))) {
+          || (session !== undefined && (typeof session !== 'string' || session === ''))
+          || (takeProfitPrice !== undefined && typeof takeProfitPrice !== 'string')
+          || (stopLossPrice !== undefined && typeof stopLossPrice !== 'string')
+          || (stopLossLimitPrice !== undefined && typeof stopLossLimitPrice !== 'string')) {
           response.statusCode = 400;
           response.setHeader('content-type', 'application/json; charset=utf-8');
           response.end(JSON.stringify({ code: 'bad-request', message: 'accountId / ticker / side / type / qty 必填' }));
@@ -202,6 +208,9 @@ export function createExecutorRouteHandler(
           ...(leverage === undefined ? {} : { leverage }),
           ...(reduceOnly === undefined ? {} : { reduceOnly }),
           ...(session === undefined ? {} : { session }),
+          ...(takeProfitPrice === undefined ? {} : { takeProfitPrice }),
+          ...(stopLossPrice === undefined ? {} : { stopLossPrice }),
+          ...(stopLossLimitPrice === undefined ? {} : { stopLossLimitPrice }),
         };
         try {
           const preview = await options.orderPreview(decodeURIComponent(orderPreviewPath[1]!), requestPreview);

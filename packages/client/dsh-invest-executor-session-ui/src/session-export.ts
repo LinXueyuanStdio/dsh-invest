@@ -53,6 +53,9 @@ function orderTypeLabel(type: string | undefined): string {
     case 'take-profit-market': return '止盈市价';
     case 'trailing-stop': return '追踪止损';
     case 'notional': return '金额市价';
+    case 'bracket': return '括号单';
+    case 'oco': return '二选一止盈止损';
+    case 'oto': return '一触发一';
     default: return '限价单';
   }
 }

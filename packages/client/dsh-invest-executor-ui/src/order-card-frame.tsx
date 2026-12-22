@@ -50,7 +50,7 @@ const ZH: OrderCardCopy = {
   venueOrderId: '交易所委托号',
   types: {
     limit: '限价', market: '市价', 'stop-limit': '止损限价', 'stop-market': '止损市价',
-    'take-profit-limit': '止盈限价', 'take-profit-market': '止盈市价', 'trailing-stop': '追踪止损', notional: '金额市价',
+    'take-profit-limit': '止盈限价', 'take-profit-market': '止盈市价', 'trailing-stop': '追踪止损', notional: '金额市价', bracket: '括号单', oco: '二选一止盈止损', oto: '一触发一',
   },
   sources: { external: '外部单', reconciled: '对账补记' },
   status: {
@@ -65,7 +65,7 @@ const EN: OrderCardCopy = {
   venueOrderId: 'Venue order id',
   types: {
     limit: 'Limit', market: 'Market', 'stop-limit': 'Stop limit', 'stop-market': 'Stop market',
-    'take-profit-limit': 'TP limit', 'take-profit-market': 'TP market', 'trailing-stop': 'Trailing stop', notional: 'Notional',
+    'take-profit-limit': 'TP limit', 'take-profit-market': 'TP market', 'trailing-stop': 'Trailing stop', notional: 'Notional', bracket: 'Bracket', oco: 'OCO', oto: 'OTO',
   },
   sources: { external: 'External', reconciled: 'Reconciled' },
   status: {

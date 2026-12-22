@@ -8,14 +8,16 @@ export type OrderFormTimeInForce = 'GTC' | 'IOC' | 'FOK';
 /** 票据认识的下单类型。 */
 export type OrderType =
   | 'limit' | 'market' | 'stop-limit' | 'stop-market'
-  | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop' | 'notional';
+  | 'take-profit-limit' | 'take-profit-market' | 'trailing-stop' | 'notional'
+  | 'bracket' | 'oco' | 'oto';
 
 /** 表单里的未知类型不渲染按钮；这些是票据认识的下单类型。 */
 export const ORDER_FORM_ORDER_TYPES: readonly OrderType[] = [
   'limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop', 'notional',
+  'bracket', 'oco', 'oto',
 ];
 
-const LIMIT_LIKE = new Set(['limit', 'stop-limit', 'take-profit-limit']);
+const LIMIT_LIKE = new Set(['limit', 'stop-limit', 'take-profit-limit', 'bracket', 'oco', 'oto']);
 const MARKET_LIKE = new Set(['market', 'stop-market', 'take-profit-market', 'trailing-stop', 'notional']);
 
 export function isLimitLikeOrderType(type: string): boolean {
@@ -49,6 +51,9 @@ export interface OrderFormDraft {
   readonly reduceOnly: boolean;
   readonly session: string;
   readonly leverage: string;
+  readonly takeProfitPrice: string;
+  readonly stopLossPrice: string;
+  readonly stopLossLimitPrice: string;
 }
 
 /** 默认选中第一条可渲染的下单类型；时间效力取这一型允许的第一档，缺省 GTC。 */
@@ -67,6 +72,9 @@ export function createOrderFormDraft(form: OrderForm): OrderFormDraft {
     reduceOnly: false,
     session: entry?.sessions?.[0]?.value ?? '',
     leverage: form.leverage === undefined ? '' : String(form.leverage.min),
+    takeProfitPrice: '',
+    stopLossPrice: '',
+    stopLossLimitPrice: '',
   };
 }
 
@@ -84,6 +92,12 @@ export type OrderFormErrorCode =
   | 'missing-trigger'
   | 'bad-trigger'
   | 'bad-trailing'
+  | 'missing-take-profit'
+  | 'bad-take-profit'
+  | 'missing-stop-loss'
+  | 'bad-stop-loss'
+  | 'missing-oto-leg'
+  | 'oto-one-leg-only'
   | 'unsupported-tif'
   | 'unsupported-session'
   | 'bad-leverage';
@@ -153,6 +167,32 @@ export function orderFormValidation(
     const percent = decimalOf(draft.trailingPercent);
     if (percent === null || percent > 20) return { ok: false, code: 'bad-trailing' };
   }
+  if (fields.has('takeProfitPrice')) {
+    const raw = draft.takeProfitPrice.trim();
+    if (raw === '') {
+      if (entry.type !== 'oto') return { ok: false, code: 'missing-take-profit' };
+    } else if (decimalOf(raw) === null) {
+      return { ok: false, code: 'bad-take-profit' };
+    }
+  }
+  if (fields.has('stopLossPrice')) {
+    const raw = draft.stopLossPrice.trim();
+    if (raw === '') {
+      if (entry.type !== 'oto') return { ok: false, code: 'missing-stop-loss' };
+    } else if (decimalOf(raw) === null) {
+      return { ok: false, code: 'bad-stop-loss' };
+    }
+  }
+  if (fields.has('stopLossLimitPrice') && draft.stopLossLimitPrice.trim() !== ''
+    && decimalOf(draft.stopLossLimitPrice) === null) {
+    return { ok: false, code: 'bad-stop-loss' };
+  }
+  if (entry.type === 'oto' && draft.takeProfitPrice.trim() === '' && draft.stopLossPrice.trim() === '') {
+    return { ok: false, code: 'missing-oto-leg' };
+  }
+  if (entry.type === 'oto' && draft.takeProfitPrice.trim() !== '' && draft.stopLossPrice.trim() !== '') {
+    return { ok: false, code: 'oto-one-leg-only' };
+  }
   if (fields.has('timeInForce')) {
     const allowed = entry.timeInForces ?? ['GTC'];
     if (!allowed.includes(draft.timeInForce)) return { ok: false, code: 'unsupported-tif' };
@@ -213,6 +253,9 @@ export function orderFormCall(
   else args['qty'] = draft.qty;
   if (fields.has('price')) args['price'] = draft.price;
   if (fields.has('triggerPrice')) args['stopPrice'] = draft.triggerPrice;
+  if (fields.has('takeProfitPrice') && draft.takeProfitPrice.trim() !== '') args['takeProfitPrice'] = draft.takeProfitPrice;
+  if (fields.has('stopLossPrice') && draft.stopLossPrice.trim() !== '') args['stopLossPrice'] = draft.stopLossPrice;
+  if (fields.has('stopLossLimitPrice') && draft.stopLossLimitPrice.trim() !== '') args['stopLossLimitPrice'] = draft.stopLossLimitPrice;
   if (fields.has('trailingPercent')) args['trailingStop'] = { percent: Number(draft.trailingPercent) };
   if (fields.has('timeInForce')) args['timeInForce'] = draft.timeInForce;
   if (fields.has('postOnly') && draft.postOnly) args['postOnly'] = true;
@@ -252,6 +295,9 @@ export function orderFormPreviewRequest(
     qty: draft.qty,
     ...(unit === 'quote' ? { notional: Number(draft.qty) } : {}),
     ...(fields.has('price') ? { price: draft.price } : {}),
+    ...(fields.has('takeProfitPrice') && draft.takeProfitPrice.trim() !== '' ? { takeProfitPrice: draft.takeProfitPrice } : {}),
+    ...(fields.has('stopLossPrice') && draft.stopLossPrice.trim() !== '' ? { stopLossPrice: draft.stopLossPrice } : {}),
+    ...(fields.has('stopLossLimitPrice') && draft.stopLossLimitPrice.trim() !== '' ? { stopLossLimitPrice: draft.stopLossLimitPrice } : {}),
     ...(referencePrice === undefined ? {} : { referencePrice: String(referencePrice) }),
     ...(fields.has('leverage') ? { leverage: Number(draft.leverage) } : {}),
     ...(fields.has('reduceOnly') ? { reduceOnly: draft.reduceOnly } : {}),
