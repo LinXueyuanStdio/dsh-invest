@@ -14,6 +14,7 @@ import type {
   OrderIntent,
   PaperBar,
   PaperInstrument,
+  PaperOrderFlow,
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
@@ -154,6 +155,20 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     });
   }
 
+  /**
+   * 东财的盘口只覆盖场内 ETF（`orderbook` 轮询切面）；个股没有盘口时 flowOf
+   * 返回 undefined，仍按原日线路径撮合。返回 null 表示有通道但此刻不可用。
+   */
+  async function flowOf(ref: CashPaperInstrumentRef): Promise<PaperOrderFlow | null | undefined> {
+    if (data?.orderFlow === undefined) return undefined;
+    return await data.orderFlow({
+      venue: options.venue,
+      marketType: options.market,
+      exchange,
+      ticker: ref.code,
+    });
+  }
+
   async function metaOf(ref: CashPaperInstrumentRef): Promise<PaperInstrument | undefined> {
     if (data === undefined) return undefined;
     return await data.instrument({ venue: options.venue, marketType: options.market, exchange, ticker: ref.code });
@@ -203,6 +218,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     },
     instrumentOf: refOfIntent,
     barOf,
+    flowOf,
     metaOf,
     sessionOf,
     requireFreshBar: options.timeframe !== '1d',

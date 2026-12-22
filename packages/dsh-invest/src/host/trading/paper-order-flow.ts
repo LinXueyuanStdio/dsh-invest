@@ -1,24 +1,48 @@
-/** 线上模拟盘复用 Hub 的公共盘口与成交。一个工作区的同一标的只保留一段有界流水。 */
+/**
+ * 线上模拟盘复用 Hub 的公共盘口与成交。一个工作区的同一标的只保留一段有界流水。
+ *
+ * 盘口与逐笔是两个独立通道：只有盘口的 venue 拿到 `depth` 档（保守盘口撮合），
+ * 只有逐笔的 venue 拿到 `trades` 档（成交驱动撮合），两个都没有才返回 undefined
+ * 让 paper 回退 K 线模拟。
+ */
 import { randomUUID } from 'node:crypto';
 import type { DepthLevel, DepthSnapshot } from '../../shared/detail.ts';
 import { marketOfKey } from '../../shared/invest/identity.ts';
 import type { StreamTrade } from '../../shared/invest/stream.ts';
 import type { InvestHub, HubSubscription } from '../invest/hub/index.ts';
-import type { PaperMarketRef, PaperOrderFlow } from './executors.ts';
+import type { PaperMarketRef, PaperOrderFlow, PaperOrderFlowTier } from './executors.ts';
 import { onlinePaperTickerOf } from './paper-online.ts';
 
 const MAX_TRADES = 8192;
 const IDLE_MS = 300_000;
 const STALE_MS = 30_000;
 
+/** 一个 venue 的通道 → 数据等级；两个通道都没有时 undefined。 */
+export function paperFlowTierOf(channels: readonly string[] | undefined): PaperOrderFlowTier | undefined {
+  const depth = channels?.includes('orderbook') === true;
+  const trades = channels?.includes('trades') === true;
+  if (!depth && !trades) return undefined;
+  if (depth && trades) return 'depth-trades';
+  return depth ? 'depth' : 'trades';
+}
+
 function levels(rows: readonly DepthLevel[], sign: number): DepthLevel[] {
   return rows.filter((row) => row && Number.isFinite(row.price) && row.price > 0
     && Number.isFinite(row.volume) && row.volume > 0).sort((a, b) => sign * (a.price - b.price));
 }
 
-function subscribe(hub: Pick<InvestHub, 'subscribe'>, workspace: string, query: PaperMarketRef, remove: () => void) {
+function subscribe(
+  hub: Pick<InvestHub, 'subscribe'>,
+  workspace: string,
+  query: PaperMarketRef,
+  remove: () => void,
+  tier: PaperOrderFlowTier,
+) {
   const { venue, marketType, ticker } = query;
   const series = { venue, ...marketOfKey(marketType)!, symbol: onlinePaperTickerOf(ticker), timeframe: '1m' as const };
+  const wantDepth = tier !== 'trades';
+  const wantTrades = tier !== 'depth';
+  const expected = (wantDepth ? 1 : 0) + (wantTrades ? 1 : 0);
   let epoch = randomUUID();
   let depth: DepthSnapshot | undefined;
   let seq = 0;
@@ -30,15 +54,27 @@ function subscribe(hub: Pick<InvestHub, 'subscribe'>, workspace: string, query: 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let ready!: () => void;
   const initial = new Promise<void>((resolve) => { ready = resolve; });
+  let readySent = false;
   let connected = 0;
   const offline = new Set<string>();
+
+  const markReady = (): void => {
+    if (readySent || connected < expected) return;
+    if (wantDepth && depth === undefined) return;
+    readySent = true;
+    ready();
+  };
+
   function stop() {
     if (stopped) return;
     stopped = true;
     remove();
     clearTimeout(timer);
     for (const subscription of subscriptions) subscription.stop();
-    ready();
+    if (!readySent) {
+      readySent = true;
+      ready();
+    }
   }
   function reset() {
     epoch = randomUUID();
@@ -59,7 +95,9 @@ function subscribe(hub: Pick<InvestHub, 'subscribe'>, workspace: string, query: 
       return;
     }
     depth = { ...value, bids, asks, asOf };
-    if (connected === 2) ready();
+    // 只有盘口时 seq 是快照序号；两档齐全时 seq 属于逐笔序列（见 onTrade）。
+    if (!wantTrades) seq += 1;
+    markReady();
   }
   function onTrade(row: StreamTrade) {
     if (!row || (row.side !== 'buy' && row.side !== 'sell') || !Number.isFinite(row.timestamp)
@@ -72,7 +110,10 @@ function subscribe(hub: Pick<InvestHub, 'subscribe'>, workspace: string, query: 
     if (seen.size > MAX_TRADES) seen.delete(seen.values().next().value!);
     if (trades.length > MAX_TRADES) trades.splice(0, MAX_TRADES / 4);
   }
-  for (const channel of ['orderbook', 'trades'] as const) {
+  const channels: ('orderbook' | 'trades')[] = [];
+  if (wantDepth) channels.push('orderbook');
+  if (wantTrades) channels.push('trades');
+  for (const channel of channels) {
     void hub.subscribe(venue, {
       workspace, series, channel, ...(channel === 'orderbook' ? { depth: 20 } : {}),
     }, {
@@ -93,7 +134,8 @@ function subscribe(hub: Pick<InvestHub, 'subscribe'>, workspace: string, query: 
     }, { delivery: channel === 'trades' ? 'journal' : 'latest' }).then((subscription) => {
       if (stopped) { subscription.stop(); return; }
       subscriptions.push(subscription);
-      if (++connected === 2 && depth) ready();
+      connected += 1;
+      markReady();
     }).catch((error) => {
       if (!stopped && error?.code === 'not-covered') unsupported = true;
       stop();
@@ -109,8 +151,15 @@ function subscribe(hub: Pick<InvestHub, 'subscribe'>, workspace: string, query: 
       await Promise.race([initial, new Promise<void>((resolve) => { timeout = setTimeout(resolve, 3000); })]);
       clearTimeout(timeout);
       if (unsupported) return undefined;
-      if (stopped || connected !== 2 || !depth || Date.now() - depth.asOf! > STALE_MS) return null;
-      return { epoch, depth, seq, trades: trades.slice() };
+      if (stopped || connected < expected || offline.size > 0) return null;
+      if (wantDepth && (depth === undefined || Date.now() - depth.asOf! > STALE_MS)) return null;
+      return {
+        epoch,
+        tier,
+        ...(wantDepth && depth !== undefined ? { depth } : {}),
+        seq,
+        trades: wantTrades ? trades.slice() : [],
+      };
     },
   };
 }
@@ -123,11 +172,12 @@ export function createPaperOrderFlow(
   return {
     async read(root: string, query: PaperMarketRef): Promise<PaperOrderFlow | undefined | null> {
       const channels = channelsOf(query.venue);
-      if (!channels?.includes('orderbook') || !channels.includes('trades') || !marketOfKey(query.marketType)) return undefined;
+      const tier = paperFlowTierOf(channels);
+      if (tier === undefined || !marketOfKey(query.marketType)) return undefined;
       const key = JSON.stringify([root, query.venue, query.marketType, query.exchange, query.ticker]);
       let tape = tapes.get(key);
       if (!tape) {
-        tape = subscribe(hub, root, query, () => tapes.delete(key));
+        tape = subscribe(hub, root, query, () => tapes.delete(key), tier);
         tapes.set(key, tape);
       }
       return tape.read();

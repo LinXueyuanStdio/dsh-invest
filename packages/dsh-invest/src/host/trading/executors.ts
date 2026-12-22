@@ -460,11 +460,24 @@ export interface PaperMarketData {
   session?(query: PaperMarketRef, at: number): Promise<PaperMarketSession | undefined>;
 }
 
+/**
+ * 纸面订单流的行情等级。
+ *
+ * `depth-trades`：盘口 + 逐笔，按排队估算撮合；
+ * `depth`：只有盘口快照，按可见深度做保守撮合；
+ * `trades`：只有逐笔成交，按严格穿越限价的成交驱动撮合。
+ */
+export type PaperOrderFlowTier = 'depth-trades' | 'depth' | 'trades';
+
 /** 同一条订阅内的单调序号。断流或重订阅换 epoch，旧队列必须重新定位。 */
 export interface PaperOrderFlow {
   readonly epoch: string;
-  readonly depth: DepthSnapshot;
+  /** 缺省按 `depth-trades` 解释（旧生产者与测试）。 */
+  readonly tier?: PaperOrderFlowTier;
+  /** 盘口快照；`trades` 档没有。 */
+  readonly depth?: DepthSnapshot;
   readonly seq: number;
+  /** 逐笔成交；`depth` 档是空数组。 */
   readonly trades: readonly (StreamTrade & { readonly seq: number })[];
 }
 

@@ -13,6 +13,8 @@ import type {
   PaperBarQuery,
   PaperInstrument,
   PaperMarketRef,
+  PaperOrderFlow,
+  RestingOrder,
   TradingAccount,
 } from 'dsh-invest';
 import {
@@ -420,5 +422,42 @@ describe('东方财富纸面盘交易时段', () => {
     });
     await expect(executor.place(marketIntent('buy', 100), ACCOUNT)).rejects.toThrow(/market-closed/);
     expect(seen[0]).toMatchObject({ venue: VENUE, marketType: MARKET, exchange: 'sh', ticker: '510050' });
+  });
+});
+
+describe('东财 ETF 的盘口流撮合（depth 档）', () => {
+  it('有盘口时挂单排在公开量之后，对手盘穿越限价才成交', async () => {
+    let flow: PaperOrderFlow | null = {
+      epoch: 'E', tier: 'depth', seq: 1, trades: [],
+      depth: { bids: [{ price: 9.8, volume: 100 }], asks: [{ price: 10.2, volume: 100 }], asOf: NOW },
+    };
+    const scope = {
+      root: '/tmp/eastmoney-paper',
+      now: () => NOW,
+      egress: async () => { throw new Error('egress not used by paper'); },
+      credentialStore: () => { throw new Error('credentials not used by paper'); },
+      paper: {
+        orderFlow: async () => flow,
+        bar: async () => BAR,
+        instrument: async () => undefined,
+        funding: async () => [],
+      },
+    } as unknown as ExecutorScope;
+    const executor = createEastmoneyPaperExecutor({
+      id: `paper:${VENUE}:${MARKET}`, venue: VENUE, market: MARKET, scope, now: () => NOW,
+    });
+    const placed = await executor.place({
+      clientOrderId: 'flow-1', executorSessionId: RUN, accountId: ACCOUNT.id,
+      instrument: { venue: VENUE, ticker: '510050' },
+      side: 'buy', type: 'limit', qty: 100, limitPrice: 10, referencePrice: 10, basis: '测试',
+    }, ACCOUNT);
+    if (!('resting' in placed)) throw new Error('expected resting order');
+    const resting = placed as unknown as RestingOrder;
+    expect(resting.resting).toBe(true);
+    flow = {
+      epoch: 'E', tier: 'depth', seq: 2, trades: [],
+      depth: { bids: [{ price: 9.8, volume: 100 }], asks: [{ price: 9.95, volume: 50 }], asOf: NOW + 1_000 },
+    };
+    expect(await executor.orderStatus!(ACCOUNT, resting)).toMatchObject({ status: 'partial', filledQty: 50 });
   });
 });

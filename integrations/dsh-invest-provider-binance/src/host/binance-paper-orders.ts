@@ -541,10 +541,12 @@ type Fill = (order: PaperOrderState, price: number, maker: boolean, qty: number)
 
 /** 币本位盘口供界面展示币数，成交和委托都是张数。 */
 function contractFlow(flow: PaperOrderFlow, size: number): PaperOrderFlow {
-  const convert = (levels: PaperOrderFlow['depth']['bids']) => levels.map((level) => ({
+  const depth = flow.depth;
+  if (depth === undefined) return flow;
+  const convert = (levels: NonNullable<PaperOrderFlow['depth']>['bids']) => levels.map((level) => ({
     price: level.price, volume: Math.round(level.volume * level.price / size),
   }));
-  return { ...flow, depth: { ...flow.depth, bids: convert(flow.depth.bids), asks: convert(flow.depth.asks) } };
+  return { ...flow, depth: { ...depth, bids: convert(depth.bids), asks: convert(depth.asks) } };
 }
 
 /** 任意一张委托的同步都按同一标的整体推进，查询顺序不决定成交顺序。 */

@@ -663,7 +663,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
 
   function advance(book: Book, key: string, flow: PaperOrderFlow, at: number) {
     const orders = Object.values(book.orders).filter((o) => o.instrumentKey === key);
-    for (const [order, qty] of advanceQueue(flow, orders)) fillResting(book, order, qty, order.price, at);
+    for (const [order, qty] of advanceQueue(flow, orders, book)) fillResting(book, order, qty, order.price, at);
   }
 
   /** 优先按逐笔推进。只有未提供双通道的标的才用后续 bar。 */
@@ -1015,7 +1015,8 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       if (Object.hasOwn(book.orders, intent.clientOrderId) || book.history.some((o) => o.clientOrderId === intent.clientOrderId)) throw errorWith('rejected', 'duplicate-client-order-id');
       const stale = staleBar(bar, session);
       const t1 = rules.t1Of?.(ref, instrument?.name) ?? rules.t1;
-      if (intent.type === 'market' && stale && !flow) throw errorWith('rejected', 'no-recent-trade');
+      const hasDepth = flow !== null && flow !== undefined && flow.depth !== undefined;
+      if (intent.type === 'market' && stale && !hasDepth) throw errorWith('rejected', 'no-recent-trade');
       const reference = finite(intent.referencePrice) && intent.referencePrice > 0 ? intent.referencePrice : 0;
       const limitBps = priceLimitBpsOf(ref, instrument?.name, instrument?.listedAt);
       const prevClose = bar?.prevClose !== undefined && bar.prevClose > 0 ? bar.prevClose : undefined;
@@ -1032,8 +1033,8 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
         checkPriceLimit(price, bandReference, limitBps);
         checkPriceCage(ref, instrument, intent.side, price, bar, open);
         validateReservation(book, intent.side, sized.qty, price, book.positions[ref.key]);
-        const take = flow ? sweepDepth(book, flow, intent.side, sized.qty, price) : undefined;
-        const crossed = flow === undefined && open && !stale && bar !== undefined
+        const take = hasDepth ? sweepDepth(book, flow!, intent.side, sized.qty, price) : undefined;
+        const crossed = (flow === undefined || (flow !== null && flow.depth === undefined)) && open && !stale && bar !== undefined
           && lockedOf(bar, intent.side, limitBps) === undefined
           && (intent.side === 'buy' ? bar.close <= price : bar.close >= price);
         const qty = take?.qty ?? (crossed ? sized.qty : 0);
@@ -1067,7 +1068,7 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       }
 
       if (flow === null) throw errorWith('rejected', 'paper-orderbook-unavailable');
-      const take = flow ? sweepDepth(book, flow, intent.side, sized.qty) : undefined;
+      const take = hasDepth ? sweepDepth(book, flow!, intent.side, sized.qty) : undefined;
       if (take && take.qty < sized.qty) throw errorWith('rejected', 'paper-insufficient-depth');
       const fallback = (rules.missingBar ?? 'reject') === 'reference' ? reference : 0;
       const price = take?.price ?? (bar !== undefined && finite(bar.close) && bar.close > 0 ? bar.close : fallback);

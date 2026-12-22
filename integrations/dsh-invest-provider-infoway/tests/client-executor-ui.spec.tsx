@@ -48,7 +48,6 @@ it('renders the Infoway multi-market form', () => {
       instruments: [{ symbol: 'AAPL' }],
       book: [{ price: '189.40', qty: '120', side: 'bid' }, { price: '189.50', qty: '90', side: 'ask' }],
       form: FORM,
-      form: FORM,
     submit: () => {},
     };
     const html = renderToStaticMarkup(<Ticket {...props} />);

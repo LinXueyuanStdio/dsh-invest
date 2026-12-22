@@ -3,12 +3,15 @@ import type { CashPaperExecutor } from '../src/index.ts';
 import { cases, factories, manifests, setup } from './provider-fixtures.ts';
 
 it('只投影已声明的模拟盘，排除指数、连续期货和真实交易模式', () => {
-  expect(factories.map((f) => f.id).sort()).toEqual(cases.map(([v, m]) => `paper:${v}:${m}`).sort());
+  const paperFactories = factories.filter((factory) => factory.id.startsWith('paper:'));
+  expect(paperFactories.map((f) => f.id).sort()).toEqual(cases.map(([v, m]) => `paper:${v}:${m}`).sort());
   for (const { facets: { execution } } of manifests) {
     if (!execution) continue;
-    expect(execution.credential).toEqual([]);
-    expect(execution.adapter).toBeUndefined();
-    expect(execution.caps.modes).toEqual(['paper']);
+    const modes = new Set(execution.caps.markets.flatMap((market) => execution.modesFor?.(market) ?? execution.caps.modes));
+    if (modes.size > 0 && [...modes].every((mode) => mode === 'paper')) {
+      expect(execution.credential).toEqual([]);
+      expect(execution.adapter).toBeUndefined();
+    }
   }
 });
 

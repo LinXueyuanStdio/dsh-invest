@@ -40,7 +40,7 @@ it('Binance 盘口和 aggTrade 共用真实 Hub，迟到成交、重复帧与同
     };
     const depth = { stream: 'btcusdt@depth20@1000ms', data: { bids: [['100', '3']], asks: [['101', '4']] } };
     await send(depth);
-    expect((await first)?.depth.bids[0]?.volume).toBe(3);
+    expect((await first)?.depth?.bids[0]?.volume).toBe(3);
     const intent: OrderIntent = { type: 'limit', clientOrderId: '1', executorSessionId: 's', accountId: 'a', side: 'buy',
       instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' }, qty: 2, limitPrice: 100, basis: 'test' };
     const order = await executor.place(intent, account) as RestingOrder;

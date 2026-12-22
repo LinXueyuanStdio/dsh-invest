@@ -5,7 +5,7 @@ import type { TopicSink } from '../../../src/host/invest/hub/topics.ts';
 const query = { venue: 'unit', marketType: 'linear-usdt', exchange: 'unit', ticker: 'BTC%2FUSDT' };
 
 describe('paper 双通道', () => {
-  it('单通道不订阅，真实订阅隔离工作区，过滤旧盘口、无方向成交、坏价和重复成交', async () => {
+  it('双通道订阅隔离工作区，过滤旧盘口、无方向成交、坏价和重复成交', async () => {
     const stop = vi.fn();
     const sinks = new Map<string, TopicSink<unknown>>();
     const tape = createPaperOrderFlow({
@@ -16,8 +16,8 @@ describe('paper 双通道', () => {
         sinks.set(key, sink);
         return { key, stop };
       },
-    }, (venue) => venue === 'unit' ? ['trades', 'orderbook'] : ['orderbook']);
-    expect(await tape.read('x', { ...query, venue: 'no-trades' })).toBeUndefined();
+    }, (venue) => venue === 'unit' ? ['trades', 'orderbook'] : venue === 'no-channels' ? [] : ['orderbook']);
+    expect(await tape.read('x', { ...query, venue: 'no-channels' })).toBeUndefined();
     expect(sinks.size).toBe(0);
     const a = tape.read('a', query);
     const b = tape.read('b', query);
@@ -25,7 +25,8 @@ describe('paper 双通道', () => {
     sinks.get('aorderbook')!.push({ payload: depth });
     sinks.get('borderbook')!.push({ payload: depth });
     const first = await a;
-    expect(first?.depth.bids[0]?.price).toBe(11);
+    expect(first?.depth?.bids[0]?.price).toBe(11);
+    expect(first?.tier).toBe('depth-trades');
     await b;
     const trades = sinks.get('atrades')!;
     const tick = { timestamp: Date.now(), price: 10, side: 'sell', amount: 2, id: '1' };
@@ -45,6 +46,62 @@ describe('paper 双通道', () => {
     expect(await tape.read('a', query)).toBeNull();
     tape.dispose();
     expect(stop).toHaveBeenCalledTimes(4);
+  });
+
+  it('只有盘口的 venue 得到 depth 档，只订阅 orderbook，seq 随快照递增', async () => {
+    const stop = vi.fn();
+    const channels: string[] = [];
+    const sinks = new Map<string, TopicSink<unknown>>();
+    const tape = createPaperOrderFlow({
+      async subscribe(_, request, sink) {
+        channels.push(request.channel);
+        sinks.set(request.channel, sink);
+        return { key: request.channel, stop };
+      },
+    }, () => ['orderbook']);
+    const pending = tape.read('a', query);
+    expect(sinks.has('trades')).toBe(false);
+    const depth = { bids: [{ price: 10, volume: 5 }], asks: [{ price: 11, volume: 2 }] };
+    sinks.get('orderbook')!.push({ payload: depth });
+    const flow = await pending;
+    expect(flow).toMatchObject({ tier: 'depth', seq: 1, trades: [] });
+    expect(flow?.depth?.bids).toEqual([{ price: 10, volume: 5 }]);
+    sinks.get('orderbook')!.push({ payload: depth });
+    expect((await tape.read('a', query))?.seq).toBe(2);
+    expect(channels).toEqual(['orderbook']);
+    tape.dispose();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('只有逐笔的 venue 得到 trades 档，不要求盘口', async () => {
+    const stop = vi.fn();
+    const channels: string[] = [];
+    const sinks = new Map<string, TopicSink<unknown>>();
+    const tape = createPaperOrderFlow({
+      async subscribe(_, request, sink) {
+        channels.push(request.channel);
+        sinks.set(request.channel, sink);
+        return { key: request.channel, stop };
+      },
+    }, () => ['trades']);
+    const pending = tape.read('a', query);
+    const tick = { timestamp: Date.now(), price: 10, side: 'sell', amount: 2, id: '1' };
+    sinks.get('trades')!.push({ payload: tick });
+    const flow = await pending;
+    expect(flow).toMatchObject({ tier: 'trades', seq: 1 });
+    expect(flow?.depth).toBeUndefined();
+    expect(flow?.trades).toMatchObject([{ ...tick, seq: 1 }]);
+    expect(channels).toEqual(['trades']);
+    tape.dispose();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('只有一条通道且它 not-covered 时报告不覆盖（回退 K 线模拟）', async () => {
+    const tape = createPaperOrderFlow({
+      async subscribe() { throw Object.assign(new Error(), { code: 'not-covered' }); },
+    }, () => ['trades']);
+    expect(await tape.read('a', query)).toBeUndefined();
+    tape.dispose();
   });
 
   it('明确缺少逐笔权限时报告不覆盖，释放已开的盘口', async () => {

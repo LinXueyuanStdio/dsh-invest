@@ -67,7 +67,7 @@ export function createFlowOrders<Book extends object>(options: {
     if (!flow) return flow;
     await options.prepare?.(book);
     const active = list(book).filter((o) => o.status === 'open' && o.intent.instrument.ticker === symbol);
-    for (const [order, qty] of advanceQueue(flow, active)) {
+    for (const [order, qty] of advanceQueue(flow, active, book)) {
       try {
         record(order, options.fill(book, { ...order.intent, qty }, order.price, account));
       } catch {
@@ -86,14 +86,19 @@ export function createFlowOrders<Book extends object>(options: {
       if (!flow) reject('paper-orderbook-unavailable');
       const rows = list(book);
       if (rows.some((o) => o.intent.clientOrderId === intent.clientOrderId)) reject('duplicate-client-order-id');
-      const take = sweepDepth(book, flow, intent.side, intent.qty, limit, options.inverse);
-      if (take.price > (options.maxPrice ?? Infinity)) reject('price-required');
+      const take = flow.depth === undefined
+        ? undefined
+        : sweepDepth(book, flow, intent.side, intent.qty, limit, options.inverse);
+      // 只有逐笔时没有可吃的盘口；市价单交给调用方的行情面兜底，限价单继续挂队列。
+      if (take === undefined && limit === undefined) return undefined;
+      if (take !== undefined && take.price > (options.maxPrice ?? Infinity)) reject('price-required');
       const tif = intent.timeInForce ?? 'GTC';
-      if (intent.postOnly && (limit === undefined || take.qty || tif !== 'GTC')) reject('paper-post-only-would-take');
-      if (take.qty < intent.qty && (tif === 'FOK' || limit === undefined)) reject('paper-insufficient-depth');
-      if (tif === 'IOC' && take.qty === 0) reject('paper-ioc-not-filled');
-      const price = limit ?? take.price;
-      const qty = tif === 'IOC' ? take.qty : intent.qty;
+      const taken = take?.qty ?? 0;
+      if (intent.postOnly && (limit === undefined || taken > 0 || tif !== 'GTC')) reject('paper-post-only-would-take');
+      if (taken < intent.qty && (tif === 'FOK' || limit === undefined)) reject('paper-insufficient-depth');
+      if (tif === 'IOC' && taken === 0) reject('paper-ioc-not-filled');
+      const price = limit ?? take?.price ?? 0;
+      const qty = tif === 'IOC' ? taken : intent.qty;
       if (options.available && options.cost) {
         if (intent.reduceOnly && intent.side === 'buy') reject('reduce-only-wrong-side');
         const held = rows.filter((o) => o.status === 'open' && o.side === intent.side
@@ -107,7 +112,7 @@ export function createFlowOrders<Book extends object>(options: {
         intent, price, side: intent.side, qty, createdAt: options.now(),
         filledQty: 0, filledNotional: 0, feeNotional: 0, status: 'open',
       };
-      if (take.qty) {
+      if (take !== undefined && take.qty > 0) {
         const fill = options.fill(book, { ...intent, qty: take.qty }, take.price, account);
         order.filledPrice = take.price;
         take.commit();

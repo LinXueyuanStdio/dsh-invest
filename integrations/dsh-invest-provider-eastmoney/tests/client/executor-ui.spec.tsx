@@ -48,7 +48,6 @@ it('renders the Eastmoney A-share form', () => {
       instruments: [{ symbol: '510300.SH' }],
       book: [{ price: '3.980', qty: '1000', side: 'bid' }, { price: '3.984', qty: '800', side: 'ask' }],
       form: FORM,
-      form: FORM,
     submit: () => {},
     };
     const html = renderToStaticMarkup(<Ticket {...props} />);
