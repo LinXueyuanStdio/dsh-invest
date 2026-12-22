@@ -203,6 +203,8 @@ export function quoteSparkUri(
     readonly palette?: SparkPalette;
     /** 画零点横虚线(昨收;1 日走势退回起点)。 */
     readonly zeroLine?: boolean;
+    /** 把 spark 放到固定的时间窗口里；缺省按 spark 自己的窗口铺满。 */
+    readonly window?: { readonly from: number; readonly to: number };
   } = {},
 ): string | undefined {
   const values = quote?.spark;
@@ -212,7 +214,12 @@ export function quoteSparkUri(
   const up = last !== undefined && zero !== undefined && Number.isFinite(last) && Number.isFinite(zero)
     ? last >= zero
     : (last ?? 0) >= (values[0] ?? 0);
-  const xs = sparkXsOfQuote(quote);
+  const window = options.window;
+  const sparkTimes = quote?.sparkTimes;
+  const xs = window !== undefined && window.to > window.from
+    && sparkTimes !== undefined && sparkTimes.length === values.length
+    ? sparkTimes.map((at) => Math.min(1, Math.max(0, (at - window.from) / (window.to - window.from))))
+    : sparkXsOfQuote(quote);
   return sparkDataUri(values, up, {
     width: options.width ?? QUOTE_SPARK_WIDTH,
     height: options.height ?? 26,

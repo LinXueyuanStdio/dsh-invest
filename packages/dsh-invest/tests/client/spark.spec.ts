@@ -83,6 +83,22 @@ describe('quoteSparkUri', () => {
     expect(quoteSparkUri({ spark: [12, 11, 11.5], prevClose: 12 })).toContain('%230ecb81');
   });
 
+  it('固定时间窗口中按 sparkTimes 放置，窗口之前的部分留空', () => {
+    const svgOf = (uri: string | undefined): string => decodeURIComponent(uri!.replace(/^url\("data:image\/svg\+xml;charset=utf-8,/, '').replace(/\"\)$/, ''));
+    const from = 1_000;
+    const day = 86_400_000;
+    const uri = quoteSparkUri({
+      spark: [1, 2, 3],
+      sparkTimes: [from + day / 2, from + day * 0.75, from + day],
+      prevClose: 1,
+    }, { window: { from, to: from + day } });
+    const svg = svgOf(uri);
+    expect(svg).toContain('points="48.00,');
+    expect(svg).toContain(' 72.00,');
+    expect(svg).toContain(' 96.00,');
+    expect(svg).not.toContain('points="0.00,');
+  });
+
   it('均价线跟着报价画,面积层不画', () => {
     const uri = quoteSparkUri({ spark: [10, 9, 11], sparkAverage: [10, 9.6, 10.2] });
     expect(uri).toContain('stroke-dasharray');

@@ -29,6 +29,10 @@ export interface ValueHoverChartProps {
   readonly volumes?: readonly number[];
   /** 与 points 同长的横轴比例（0–1）；有交易时段的行情把休市段压掉时用它。 */
   readonly xs?: readonly number[];
+  /** 横轴时间范围起点；缺省用第一个点。 */
+  readonly from?: number;
+  /** 横轴时间范围终点；缺省用最后一个点。 */
+  readonly to?: number;
   /** 右轴的 0% 对应左轴的值；缺省为第一个点。 */
   readonly rightReference?: number;
   /** 右轴 1% 对应的左轴步长；缺省为第一个点的绝对值。 */
@@ -97,19 +101,21 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
   const priceBottom = TOP + priceHeight;
   const volumeBottom = TOP + plotHeight;
   const span = high - low;
-  const timeSpan = last.at - first.at;
+  const from = props.from !== undefined && Number.isFinite(props.from) ? props.from : first.at;
+  const to = props.to !== undefined && Number.isFinite(props.to) ? props.to : last.at;
+  const timeSpan = to - from;
   const xs = props.xs !== undefined && props.xs.length === props.points.length ? props.xs : undefined;
   const xOfIndex = (index: number): number => {
     if (xs !== undefined) return Math.min(1, Math.max(0, xs[index]!)) * plotWidth;
     const point = props.points[index]!;
-    return timeSpan <= 0 ? plotWidth / 2 : ((point.at - first.at) / timeSpan) * plotWidth;
+    return timeSpan <= 0 ? plotWidth / 2 : ((point.at - from) / timeSpan) * plotWidth;
   };
   const xOf = (at: number): number => {
     if (xs !== undefined) {
       const index = props.points.findIndex((point) => point.at === at);
       if (index !== -1) return xOfIndex(index);
     }
-    return timeSpan <= 0 ? plotWidth / 2 : ((at - first.at) / timeSpan) * plotWidth;
+    return timeSpan <= 0 ? plotWidth / 2 : ((at - from) / timeSpan) * plotWidth;
   };
   const yOf = (value: number): number => TOP + (1 - (value - low) / span) * priceHeight;
   const line = props.points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${xOfIndex(index).toFixed(2)} ${yOf(point.value).toFixed(2)}`).join(' ');
@@ -150,8 +156,8 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
   );
   const currentY = yOf(current);
   const startY = yOf(reference);
-  const startLabel = timeText(first.at, props.locale, timeSpan);
-  const endLabel = timeText(last.at, props.locale, timeSpan);
+  const startLabel = timeText(from, props.locale, timeSpan);
+  const endLabel = timeText(to, props.locale, timeSpan);
   return (
     <svg
       className="dsh-invest-ui-quote-hover-svg"
