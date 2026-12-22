@@ -15,7 +15,6 @@ import type { ActionRunContext } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { optionalEnum, optionalInteger, optionalText } from '../actions/inputs.ts';
 import {
-  ORDER_ENTRY_TYPES,
   parseAccount,
   parseAllocation,
   parseStrategy,
@@ -169,7 +168,7 @@ function executorFullOf(executor: ExecutorInfo): Record<string, unknown> {
     id: executor.id,
     modes: [...executor.modes],
     orderTypes: [...(executor.orderTypes ?? ['limit'])],
-    orderEntryTypes: [...(executor.orderEntryTypes ?? (executor.modes.includes('paper') ? ORDER_ENTRY_TYPES : (executor.orderTypes ?? ['limit'])))],
+    orderEntryTypes: [...(executor.orderEntryTypes ?? executor.orderTypes ?? ['limit'])],
     timeInForces: [...(executor.timeInForces ?? ['GTC'])],
     postOnly: executor.postOnly === true,
     ...(executor.market === undefined ? {} : { market: executor.market }),

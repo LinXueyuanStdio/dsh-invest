@@ -18,6 +18,7 @@
  */
 
 import { createFlowOrders } from 'dsh-invest-executor-paper';
+import { ccxtOrderFormOf } from './order-form.ts';
 import type {
   ExecutorScope,
   HoldingView,
@@ -597,6 +598,39 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     orderTypes: ['limit', 'market'],
     orderEntryTypes: ['limit', 'market'],
     selectable: true,
+
+    async orderForm(input) {
+      const symbol = input.ticker.trim();
+      if (symbol === '') throw Object.assign(new Error('not-covered'), { code: 'not-covered' });
+      let instrument: PaperInstrument | undefined;
+      try {
+        instrument = await options.publicData?.instrument(symbol);
+      } catch {
+        instrument = undefined;
+      }
+      let leverageMax: number | undefined;
+      if (derivative) {
+        try {
+          const bracket = await options.accountData?.leverageBracket(symbol);
+          if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) leverageMax = bracket.maxLeverage;
+        } catch {
+          // 杠杆档位读不到时用执行器的上限，具体由下单时的交易所校验兜底。
+        }
+      }
+      const quote = symbol.split('/')[1]?.split(':')[0]?.toUpperCase();
+      const currency = (derivative ? options.market.split('-')[1]?.toUpperCase() : undefined) ?? quote ?? 'USD';
+      return ccxtOrderFormOf({
+        marketType: options.market,
+        currency,
+        entryTypes: ['limit', 'market'],
+        timeInForces: ['GTC'],
+        postOnly: false,
+        reduceOnly: false,
+        derivative,
+        ...(instrument === undefined ? {} : { instrument }),
+        ...(leverageMax === undefined ? {} : { leverageMax }),
+      });
+    },
 
     async place(intent, account) {
       const book = bookOf(account, sessionIdOf(intent));

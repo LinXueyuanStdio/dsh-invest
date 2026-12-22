@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { SessionShell } from '../src/SessionShell.tsx';
 import { createSessionUiState, reduceSessionUi, type SessionUiState } from '../src/state.ts';
-import { flush, HM, mount, sessionView } from './helpers.ts';
+import { flush, HM, mount, sessionView, ticketFormFor } from './helpers.ts';
 
 function Shell({ view, onSubmit }: { readonly view: ExecutorSessionView; readonly onSubmit?: (call: ActionCall) => void }) {
   const [ui, setUi] = useState<SessionUiState>(() => createSessionUiState({
@@ -14,6 +14,7 @@ function Shell({ view, onSubmit }: { readonly view: ExecutorSessionView; readonl
     <SessionShell
       view={view}
       ui={ui}
+      loadOrderForm={ticketFormFor}
       onUi={(action) => setUi((current) => reduceSessionUi(current, action))}
       onSubmitTicket={onSubmit ?? (() => {})}
     />
@@ -51,8 +52,6 @@ it('opens a reduce-only market ticket from 平仓 and a TP/SL ticket from 保护
   await flush(() => { (shell.query('[data-pos-action="protect"]') as HTMLButtonElement).click(); });
 
   expect((shell.query('[data-ticket-price]') as HTMLInputElement).value).toBe('68420.5');
-  expect(shell.query('[data-ticket-tp]')).not.toBeNull();
-  expect(shell.query('[data-ticket-sl]')).not.toBeNull();
 });
 
 it('持仓带结构化标的时，票据用裸 ticker 而不是人读标签', async () => {

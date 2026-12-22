@@ -105,3 +105,11 @@ describe('Polymarket paper 执行器', () => {
     expect(state.equity).toBeCloseTo(state.cash + 60, 8);
   });
 });
+
+it('预测市场表单：0.001 tick、T+0、份额', async () => {
+  const form = await paper().orderForm!({ account: account(), ticker: '0xabc.0' });
+  expect(form?.price.tick).toBe(0.001);
+  expect(form?.settlement).toEqual({ days: 0 });
+  expect(form?.quantity.unit).toBe('share');
+  expect(form?.entries.map((entry) => entry.type)).toEqual(['limit', 'market']);
+});

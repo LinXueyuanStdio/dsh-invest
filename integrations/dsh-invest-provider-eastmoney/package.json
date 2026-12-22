@@ -103,7 +103,8 @@
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "dsh-invest-executor-paper": "workspace:*",
-    "dsh-invest-executor-ui": "workspace:*"
+    "dsh-invest-executor-ui": "workspace:*",
+    "dsh-invest-executor-ticket": "workspace:*"
   },
   "icon": "icon.svg"
 }

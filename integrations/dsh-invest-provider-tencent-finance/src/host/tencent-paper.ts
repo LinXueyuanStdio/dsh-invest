@@ -18,7 +18,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { ashareEtfIsT0, createCashPaperExecutor, isChiNext, isStarMarket, starQuantityRuleOf, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
+import { ashareEtfIsT0, createCashPaperExecutor, isChiNext, isStarMarket, ashareQuantityRuleOf, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
 import { symbolOf as depthSymbolOf } from './detail.ts';
 import { tencentAshareSymbolOf, tencentEtfSymbolOf, tencentHkSymbolOf } from './symbol.ts';
 
@@ -216,9 +216,9 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
         ...(options.rules.regulatoryBps === undefined ? {} : { regulatoryBps: options.rules.regulatoryBps }),
       },
       ...(options.currency !== 'CNY' ? {} : {
-        quantityRuleOf: (ref: CashPaperInstrumentRef) => starQuantityRuleOf(ref.code),
+        quantityRuleOf: (ref: CashPaperInstrumentRef) => ashareQuantityRuleOf(ref.code),
         ...(options.marketType === 'stock'
-          ? { priceCageBpsOf: (ref: CashPaperInstrumentRef) => isStarMarket(ref.code) || isChiNext(ref.code) ? 200 : undefined }
+          ? { priceCageBpsOf: () => 200 }
           : {}),
       }),
       ...(options.marketType === 'etf'

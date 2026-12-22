@@ -1,7 +1,7 @@
 import { ComposeError } from 'dsh-invest-executor';
 import type {
   ComposeExecutor, Executor, PendingExecutorEvent, PumpAuthorize, RecoveryOrder,
-  ComposeErrorCode, ScriptPort, SubscriptionPort,
+  ComposeErrorCode, OrderForm, OrderFormPreview, OrderFormPreviewRequest, ScriptPort, SubscriptionPort,
 } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type {
@@ -284,6 +284,22 @@ export interface ExecutorSessionHost {
   restoreRunning(): Promise<readonly ExecutorSessionRestoreResult[]>;
   /** 单会话投影；没有 header（不存在或只剩目录）就是 undefined，不是空投影。 */
   inspect(executorSessionId: string): Promise<ExecutorSessionInspection | undefined>;
+
+  /**
+   * 读执行器按「账户 + 标的」产出的下单表单。
+   *
+   * 没有挂着的执行器（恢复在途）/会话不存在时抛 `not-found`，账户不存在时抛
+   * `account-not-found`；执行器不提供表单时返回 null。
+   */
+  orderForm(
+    executorSessionId: string,
+    input: { readonly accountId: string; readonly ticker: string },
+  ): Promise<OrderForm | null>;
+  /** 只算不下：转发给会话里挂着的执行器；没有 previewOrder 时返回 null。 */
+  previewOrder(
+    executorSessionId: string,
+    request: OrderFormPreviewRequest,
+  ): Promise<OrderFormPreview | null>;
   /** 当前仍挂着 clock+loop 的会话 id；runtime 没接住的会话不在里面。 */
   activeIds(): readonly string[];
   /** 每条已 attach 会话的调度读数（下次时点、上次 tick、状态）。 */
@@ -879,6 +895,19 @@ export function createExecutorSessionHost(
     }
   }
 
+
+  async function executorOfSessionAccount(executorSessionId: string, accountId: string): Promise<Executor> {
+    const header = await options.persistence.readHeader(executorSessionId);
+    if (header === undefined) throw new Error('not-found');
+    const account = header.accounts.find((entry) => entry.accountId === accountId);
+    if (account === undefined) throw new Error('account-not-found');
+    const executor = composes.get(executorSessionId)?.compose.executorOf({
+      kind: 'executor', executorId: account.executorId, accountId: account.accountId,
+    });
+    if (executor === undefined) throw new Error('not-found');
+    return executor;
+  }
+
   const host: ExecutorSessionHost = {
     create: createSession,
     createTerminal: createTerminalSession,
@@ -1245,6 +1274,18 @@ export function createExecutorSessionHost(
       };
     },
 
+
+    async orderForm(executorSessionId, input) {
+      const executor = await executorOfSessionAccount(executorSessionId, input.accountId);
+      if (executor.orderForm === undefined) return null;
+      return (await executor.orderForm({ ticker: input.ticker })) ?? null;
+    },
+
+    async previewOrder(executorSessionId, request) {
+      const executor = await executorOfSessionAccount(executorSessionId, request.accountId);
+      if (executor.previewOrder === undefined) return null;
+      return (await executor.previewOrder(request)) ?? null;
+    },
     async close(executorSessionId) {
       // 在途 stop 会自己写终态并关 compose；先等它，免得重复收尾。
       await (stopping.get(executorSessionId) ?? Promise.resolve()).catch(() => undefined);

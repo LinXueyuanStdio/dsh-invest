@@ -16,6 +16,14 @@ import type { LiveSocket } from '../feed/live.ts';
 import type { CredentialStoreOptions, ProviderCredentials } from './credentials.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch } from '../feed/egress.ts';
+import type {
+  ExecutorText, OrderForm, OrderFormEntry, OrderFormField, OrderFormFeed, OrderFormPreview,
+  OrderFormPreviewRequest, OrderFormPrice, OrderFormQuantity, OrderFormSettlement,
+} from 'dsh-invest-executor';
+export type {
+  ExecutorText, OrderForm, OrderFormEntry, OrderFormField, OrderFormFeed, OrderFormPreview,
+  OrderFormPreviewRequest, OrderFormPrice, OrderFormQuantity, OrderFormSettlement,
+};
 
 /* 执行器 id 的构造与解析只有一份实现，host 半与浏览器半共用。 */
 
@@ -142,6 +150,13 @@ export interface TradingExecutor {
    * runtime 仍然要能找到它，所以不能从注册表删掉，只能由路由过滤。
    */
   readonly selectable?: boolean;
+  /**
+   * 按账户与标的产出的下单表单。
+   *
+   * 只含规则，不含账户状态（现金、可卖、持仓）。抛 `not-covered` 表示这个标的
+   * 不能下单；返回 undefined 表示执行器不提供表单，界面显示「没有下单界面」。
+   */
+  orderForm?(input: { readonly account: TradingAccount; readonly ticker: string }): Promise<OrderForm | undefined>;
   /**
    * 只算不下的预演。
    *

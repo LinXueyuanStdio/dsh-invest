@@ -936,4 +936,10 @@ export const DICT_EN = {
   'executor.chat.action.rejectedStatus': 'Rejected',
   'executor.chat.turn.causePush': 'Market push',
   'executor.chat.turn.causeRestore': 'Restored',
+  'executor.ticket.form.loading': 'Loading order settings',
+  'executor.ticket.form.failed': 'Could not load order settings',
+  'executor.ticket.form.retry': 'Retry',
+  'executor.ticket.form.noForm': 'This executor has no order form',
+  'executor.ticket.form.notCovered': 'This instrument cannot be traded',
+  'executor.ticket.form.pickInstrument': 'Change instrument',
 } satisfies Record<DictKey, string>;

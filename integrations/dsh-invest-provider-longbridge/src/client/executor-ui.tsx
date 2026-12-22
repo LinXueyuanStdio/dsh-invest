@@ -8,18 +8,16 @@
  * @module dsh-invest-provider-longbridge/client/executor-ui
  */
 
-import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 import {
-  InstrumentDetailButton,
-  OrderBook,
   OrderCardFrame,
   PositionCardFrame,
   registerExecutorUi,
-  useOrderBookFeed,
   type OrderCardUiProps,
   type PositionCardUiProps,
   type TicketUiProps,
 } from 'dsh-invest-executor-ui';
+import { ProviderOrderFormTicket } from 'dsh-invest-executor-ticket';
 
 const PLUGIN_ID = 'longbridge';
 
@@ -52,95 +50,10 @@ function LongbridgeHeader({ account }: { account: TicketUiProps['account'] }): R
 }
 
 function LongbridgeTicket(props: TicketUiProps): ReactElement {
-  const first = props.instruments[0]?.symbol ?? '';
-  const [instrument, setInstrument] = useState(props.seed?.instrument ?? first);
-  useEffect(() => { props.onInstrumentChange?.(instrument); }, [instrument, props.onInstrumentChange]);
-  const [side, setSide] = useState<'buy' | 'sell'>(props.seed?.side ?? 'buy');
-  const [type, setType] = useState<'limit' | 'market'>(props.seed?.type ?? 'limit');
-  const [qty, setQty] = useState(props.seed?.qty ?? '');
-  const [price, setPrice] = useState(props.seed?.price ?? '');
-  const book = useOrderBookFeed({
-    venue: props.action.pluginId,
-    instrument,
-    market: props.executor.marketType,
-    ...(props.book === undefined ? {} : { book: props.book }),
-    ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
-    ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
-  });
-  const lot = props.action.capabilities?.lotSize ?? 100;
-  const qtyNumber = Number(qty);
-  const priceNumber = Number(price);
-  const lotOk = Number.isFinite(qtyNumber) && qtyNumber > 0 && qtyNumber % lot === 0;
-  const priceOk = type === 'market' || (Number.isFinite(priceNumber) && priceNumber > 0);
-  const valid = instrument !== '' && lotOk && priceOk;
-  const submit = (): void => {
-    if (!valid) return;
-    props.submit({
-      actionName: props.action.name,
-      args: {
-        instrument,
-        side,
-        type,
-        qty,
-        ...(type === 'limit' ? { price } : {}),
-      },
-    });
-  };
   return (
-    <div data-ticket data-executor-ui="longbridge" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
+    <div data-executor-ui="longbridge" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <LongbridgeHeader account={props.account} />
-      <div style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
-        <label style={{ ...field, flex: 1, minWidth: 0 }}>
-          <span style={sub}>标的</span>
-            {props.instruments.length === 0 ? (
-            <input style={input} value={instrument} placeholder="700.HK" onChange={(event) => setInstrument(event.target.value)} aria-label="标的" />
-          ) : (
-            <select style={input} value={instrument} onChange={(event) => setInstrument(event.target.value)} aria-label="标的">
-              {props.instruments.map((entry) => <option key={entry.symbol} value={entry.symbol}>{entry.label ?? entry.symbol}</option>)}
-            </select>
-          )}
-        </label>
-        {props.onOpenInstrument === undefined ? null : (
-          <InstrumentDetailButton disabled={instrument === ''} label={props.t?.('executor.ticket.openDetail') ?? '打开标的详情'} onOpen={() => { props.onOpenInstrument!(instrument); }} />
-        )}
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
-        {(['buy', 'sell'] as const).map((value) => (
-          <button key={value} type="button" data-longbridge-side={value} aria-pressed={side === value}
-            style={{ ...button, height: 28, color: side === value ? (value === 'buy' ? '#079b62' : '#d92d4a') : undefined, background: side === value ? 'color-mix(in srgb, currentColor 9%, transparent)' : undefined }}
-            onClick={() => setSide(value)}>
-            {value === 'buy' ? '买入' : '卖出'}
-          </button>
-        ))}
-      </div>
-      <div style={{ display: 'flex', gap: 4 }}>
-        {(['limit', 'market'] as const).map((value) => (
-          <button key={value} type="button" data-longbridge-type={value} aria-pressed={type === value}
-            style={{ ...button, background: type === value ? 'var(--dsw-alias-bg-layer-3, #eef3f9)' : undefined }}
-            onClick={() => setType(value)}>
-            {value === 'limit' ? '限价' : '市价'}
-          </button>
-        ))}
-        <span style={{ ...sub, marginLeft: 'auto' }}>整手 {lot} 股</span>
-      </div>
-      <label style={field}>
-        <span style={sub}>数量</span>
-        <input style={input} value={qty} inputMode="decimal" aria-label="数量" onChange={(event) => setQty(event.target.value)} />
-        <span style={sub}>股</span>
-      </label>
-      {type === 'limit' ? (
-        <label style={field}>
-          <span style={sub}>价格</span>
-          <input style={input} value={price} inputMode="decimal" aria-label="价格" onChange={(event) => setPrice(event.target.value)} />
-          <span style={sub}>HKD</span>
-        </label>
-      ) : null}
-      {valid ? null : <p style={{ ...sub, color: '#d92d4a' }} data-longbridge-error>请填写整手数量{type === 'limit' ? '和有效价格' : ''}</p>}
-      <button type="button" data-longbridge-submit disabled={!valid} onClick={submit}
-        style={{ height: 34, border: 0, borderRadius: 8, background: side === 'buy' ? '#0a9b62' : '#d92d4a', color: '#fff', fontSize: 12, fontWeight: 650, opacity: valid ? 1 : .5 }}>
-        {side === 'buy' ? '买入' : '卖出'} {instrument}
-      </button>
-      <OrderBook t={props.t} levels={book.levels} loading={book.loading} priceUnit="HKD" quantityUnit="股" instrument={instrument} />
+      <ProviderOrderFormTicket {...props} />
     </div>
   );
 }

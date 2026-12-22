@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import type { AccountView, ActionView, ExecutorView, OrderView, PositionView } from 'dsh-invest-executor-api';
+import type { AccountView, ActionView, ExecutorView, OrderForm, OrderView, PositionView } from 'dsh-invest-executor-api';
 import { createProviderExecutorUi, registerProviderExecutorUi } from '../src/provider-ui.tsx';
 import { resolveExecutorUi } from '../src/registry.ts';
 import type { TicketUiProps } from '../src/types.ts';
@@ -20,9 +20,21 @@ const action = {
   kind: 'stock', pluginId: 'acme', mode: 'paper',
 } as unknown as ActionView;
 
+const FORM: OrderForm = {
+  currency: 'USD',
+  entries: [
+    { type: 'limit', fields: ['price'] },
+    { type: 'market', reference: 'last', fields: [] },
+  ],
+  quantity: { unit: 'share', minQty: 1, step: 1 },
+  price: { tick: 0.01 },
+  settlement: { days: 1 },
+  feeds: ['book', 'ticker'],
+};
+
 function ticketProps(overrides: Partial<TicketUiProps> = {}): TicketUiProps {
   return {
-    executor, account, action, instruments: [{ symbol: 'AAPL' }], submit: () => {},
+    executor, account, action, form: FORM, instruments: [{ symbol: 'AAPL' }], submit: () => {},
     ...overrides,
   };
 }

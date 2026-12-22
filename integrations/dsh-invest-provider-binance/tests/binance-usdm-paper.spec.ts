@@ -713,3 +713,23 @@ describe('执行面封闭码', () => {
 });
 
 type OrderIntent = import('dsh-invest').OrderIntent;
+
+it('U 本位永续表单：杠杆与四条行情', async () => {
+  const ex = createBinanceUsdmPaperExecutor({
+    scope: scope(),
+    id: 'paper:binance:linear-usdt',
+    venue: 'binance',
+    now: () => T0,
+    fundingCheckMs: 0,
+    publicData: {
+      filters: async () => ({ tickSize: '0.1', stepSize: '0.001', minQty: 0.001, minNotional: 5 }),
+      markPrice: async () => undefined,
+    },
+  });
+  const form = await ex.orderForm!({ account: account(), ticker: 'BTCUSDT' });
+  expect(form?.leverage).toMatchObject({ min: 1 });
+  expect(form?.feeds).toEqual(['book', 'ticker', 'markPrice', 'fundingRate']);
+  expect(form?.entries[0]?.fields).toContain('leverage');
+  expect(form?.quantity.minNotional).toBeGreaterThan(0);
+  expect(form?.price.tick).toBe(0.1);
+});

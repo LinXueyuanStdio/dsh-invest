@@ -148,3 +148,77 @@ it('账户摘要用结算币敞口，保留未读状态', async () => {
   expect(await summary('a1')).toMatchObject({ equity: 1, positionsValue: 0.0032, pnl: 0.0008 });
   expect(await summary('a2')).toMatchObject({ equity: null, positionsValue: null, pnl: null });
 });
+
+const ORDER_FORM = {
+  currency: 'CNY',
+  entries: [{ type: 'limit', fields: ['price'] }],
+  quantity: { unit: 'share', minQty: 100, step: 100 },
+  price: { tick: 0.01 },
+};
+
+it('GET order-form 缺参数是 400，正常回 form', async () => {
+  const calls: unknown[] = [];
+  const handler = createExecutorRouteHandler({
+    api: {} as ExecutorSessionApi,
+    orderForm: async (id, input) => {
+      calls.push({ id, input });
+      return ORDER_FORM;
+    },
+  });
+  const bad = recorder();
+  await handler({ method: 'GET', url: '/dsh-invest/executor-sessions/es_1/order-form' }, bad.res, '/executor-sessions/es_1/order-form');
+  expect(bad.res.statusCode).toBe(400);
+  const ok = recorder();
+  await handler(
+    { method: 'GET', url: '/dsh-invest/executor-sessions/es_1/order-form?accountId=acc-1&ticker=600519' },
+    ok.res,
+    '/executor-sessions/es_1/order-form',
+  );
+  expect(ok.res.statusCode).toBe(200);
+  expect(JSON.parse(ok.body())).toEqual({ form: ORDER_FORM });
+  expect(calls).toEqual([{ id: 'es_1', input: { accountId: 'acc-1', ticker: '600519' } }]);
+});
+
+it('POST order-preview 回 { preview }，并校验必填字段', async () => {
+  const body = { accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10' };
+  const calls: unknown[] = [];
+  const handler = createExecutorRouteHandler({
+    api: {} as ExecutorSessionApi,
+    body: async () => body,
+    orderPreview: async (id, request) => {
+      calls.push({ id, request });
+      return { ok: true, qty: 100, price: 10, notional: 1_000 };
+    },
+  });
+  const ok = recorder();
+  await handler({ method: 'POST', url: '/dsh-invest/executor-sessions/es_1/order-preview' }, ok.res, '/executor-sessions/es_1/order-preview');
+  expect(ok.res.statusCode).toBe(200);
+  expect(JSON.parse(ok.body())).toEqual({ preview: { ok: true, qty: 100, price: 10, notional: 1_000 } });
+  expect(calls).toEqual([{ id: 'es_1', request: body }]);
+  const badHandler = createExecutorRouteHandler({
+    api: {} as ExecutorSessionApi,
+    body: async () => ({ accountId: 'acc-1' }),
+    orderPreview: async () => null,
+  });
+  const bad = recorder();
+  await badHandler({ method: 'POST', url: '/dsh-invest/executor-sessions/es_1/order-preview' }, bad.res, '/executor-sessions/es_1/order-preview');
+  expect(bad.res.statusCode).toBe(400);
+});
+
+it('order-form 把 not-covered 映射成 400，把 not-found 映射成 404', async () => {
+  for (const [error, status] of [
+    [Object.assign(new Error('not-covered'), { code: 'not-covered' }), 400],
+    [new Error('not-found'), 404],
+    [new Error('account-not-found'), 404],
+  ] as const) {
+    const handler = createExecutorRouteHandler({ api: {} as ExecutorSessionApi, orderForm: async () => { throw error; } });
+    const result = recorder();
+    await handler(
+      { method: 'GET', url: '/dsh-invest/executor-sessions/es_1/order-form?accountId=acc-1&ticker=600519' },
+      result.res,
+      '/executor-sessions/es_1/order-form',
+    );
+    expect(result.res.statusCode).toBe(status);
+    expect(JSON.parse(result.body()).code).toBe(error instanceof Error ? error.message : String(error));
+  }
+});

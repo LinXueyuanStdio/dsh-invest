@@ -215,6 +215,7 @@ import { instrumentKeyOf } from './shared/trading/index.ts';
 import {
   type ActionCall, type ActionTarget, type ClaimableAdmission, type ComposeExecutor,
   type ExecutorAccount, type ExecutorReceipt, type Executor, type InboxItem,
+  type OrderForm, type OrderFormPreview, type OrderFormPreviewRequest,
   type PendingExecutorEvent, type PumpAuthorize,
 } from 'dsh-invest-executor';
 import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionLinkView, type ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
@@ -433,7 +434,7 @@ export type {
   ExchangeSourceSpec,
   InvestExchanges,
 } from './host/trading/exchange-registry.ts';
-export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, PaperAccountData, PaperAccountFees, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperLeverageBracket, PaperMarketData, PaperOrderFlow, PaperMarketRef, PaperMarketSession, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
+export type { ExecutorFactory, ExecutorRegistry, ExecutorScope, ExecutorText, OrderForm, OrderFormEntry, OrderFormField, OrderFormFeed, OrderFormPreview, OrderFormPreviewRequest, OrderFormPrice, OrderFormQuantity, OrderFormSettlement, PaperAccountData, PaperAccountFees, PaperBar, PaperBarQuery, PaperFundingQuery, PaperFundingRecord, PaperInstrument, PaperInstrumentQuery, PaperLeverageBracket, PaperMarketData, PaperOrderFlow, PaperMarketRef, PaperMarketSession, TradingEffect, TradingExecutor } from './host/trading/executors.ts';
 export { paperPresetAccountData } from './host/trading/executors.ts';
 /*
  * 凭据接缝的值与类型一起导出：provider 需要 `createCredentialSeam` /
@@ -1253,6 +1254,18 @@ export interface InvestHandlerExtras {
     executorSessionId: string,
     query: EquityQuery,
   ) => Promise<EquityPage>;
+  /** 执行器按「账户 + 标的」产出的下单表单。 */
+  executorOrderForm?: (
+    hints: WorkspaceHints,
+    executorSessionId: string,
+    input: { readonly accountId: string; readonly ticker: string },
+  ) => Promise<OrderForm | null>;
+  /** 只算不下的下单预览。 */
+  executorOrderPreview?: (
+    hints: WorkspaceHints,
+    executorSessionId: string,
+    request: OrderFormPreviewRequest,
+  ) => Promise<OrderFormPreview | null>;
   /** 新执行会话的人工审批决定；缺席时 POST approvals 返回 404。 */
   decideExecutorApproval?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   setExecutorApprovalPolicy?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
@@ -2589,6 +2602,14 @@ export function createInvestHandler(
           extras?.executorEquity === undefined
             ? Promise.resolve({ points: [], hasOlder: false })
             : extras.executorEquity(sessionHintOf(req), id, query),
+        ...(extras?.executorOrderForm === undefined ? {} : {
+          orderForm: (id: string, input: { readonly accountId: string; readonly ticker: string }) =>
+            extras.executorOrderForm!(sessionHintOf(req), id, input),
+        }),
+        ...(extras?.executorOrderPreview === undefined ? {} : {
+          orderPreview: (id: string, request: OrderFormPreviewRequest) =>
+            extras.executorOrderPreview!(sessionHintOf(req), id, request),
+        }),
       })(req, res as unknown as Parameters<ReturnType<typeof createExecutorRouteHandler>>[1], route);
       if (!handled) sendError(res, route, 404, 'not-found', '未知的执行会话路由。');
       return;
@@ -5565,6 +5586,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           },
         };
       },
+      async orderForm(id, input) {
+        const stack = await stackOf(id);
+        return { form: await stack.host.orderForm(id, input) };
+      },
       async inspectMarket(id, input) {
         const stack = await stackOf(id);
         const inspection = await stack.host.inspect(id).catch(() => undefined);
@@ -6821,6 +6846,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           liveSessionStatus: liveSessionStatusFor,
           executorSessions: executorSessionsFor,
           executorEquity: executorEquityFor,
+          executorOrderForm: async (hints, id, input) => {
+            const root = await resolveWorkspace.resolve(hints);
+            const stack = isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root);
+            return stack.host.orderForm(id, input);
+          },
+          executorOrderPreview: async (hints, id, request) => {
+            const root = await resolveWorkspace.resolve(hints);
+            const stack = isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root);
+            return stack.host.previewOrder(id, request);
+          },
           decideExecutorApproval: async (hints, id, actionId, outcome) => {
             const root = await resolveWorkspace.resolve(hints);
             const stack = isLiveExecutorSession(id) ? await liveStackFor(root) : executorStackFor(root);

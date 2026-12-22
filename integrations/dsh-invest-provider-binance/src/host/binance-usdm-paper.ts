@@ -53,6 +53,8 @@ import {
 } from './binance-paper-orders.ts';
 import { intentTickerOf, intentVenueOf } from './intent-instrument.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
+import type { SymbolFilters } from './binance-rest.ts';
+import { binanceOrderFormOf } from './order-form.ts';
 
 /** 一个永续持仓；`qty` 带符号（负=空）。 */
 interface PerpPositionState {
@@ -636,6 +638,31 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
 
     /* paper 不向交易所写保证金/持仓模式；由 account/config 事件记录，票据和视图立即生效。 */
     async configureAccount(): Promise<void> {},
+
+    async orderForm(input) {
+      const symbol = upstreamTickerOf({ ticker: input.ticker, market: LINEAR_MARKET });
+      let filters: SymbolFilters = {};
+      if (options.publicData !== undefined) {
+        filters = await options.publicData.filters(symbol).catch(() => ({} as SymbolFilters));
+      }
+      let leverageMax = MAX_LEVERAGE;
+      try {
+        const bracket = await options.accountData?.leverageBracket(symbol);
+        if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) leverageMax = bracket.maxLeverage;
+      } catch {
+        // 杠杆档位读不到：表单给执行器的上限，具体上限由下单时的交易所校验兜底。
+      }
+      return binanceOrderFormOf({
+        marketType: LINEAR_MARKET,
+        settleCurrency: 'USDT',
+        filters,
+        entryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
+        timeInForces: ['GTC', 'IOC', 'FOK'],
+        postOnly: true,
+        reduceOnly: true,
+        leverageMax,
+      });
+    },
 
     /**
      * 只算不下：按交易所步长/最小名义把这单规整一遍，回答「会不会被拒」。

@@ -20,6 +20,7 @@ import type {
   HoldingView,
   OrderIntent,
   OrderStatusView,
+  PaperInstrument,
   RestingOrder,
   ProviderCredentials,
   TradingAccount,
@@ -29,7 +30,8 @@ import type { CcxtExchangeInfo } from './discovery.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor } from './exchange.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
-import { isDerivativeMarketType, loadCcxtExchange, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
+import { amountStepOf, isDerivativeMarketType, loadCcxtExchange, mintickOf, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
+import { ccxtOrderFormOf } from './order-form.ts';
 import { executionError } from './execution-error.ts';
 
 /** 稳定币集合：现货快照把它们当现金。 */
@@ -188,6 +190,37 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
   }
 
   const settleCurrency = derivative ? market.split('-')[1]?.toUpperCase() : undefined;
+  const entryTypes = [
+    'limit', 'market',
+    ...(info.has.createStopLimitOrder ? ['stop-limit'] as const : []),
+    ...(info.has.createStopMarketOrder ? ['stop-market'] as const : []),
+    ...(info.has.createTakeProfitOrder ? ['take-profit-limit', 'take-profit-market'] as const : []),
+    ...(info.has.createTrailingPercentOrder ? ['trailing-stop'] as const : []),
+  ] as const;
+
+  async function marketSpecOf(account: TradingAccount, symbol: string): Promise<{ readonly instrument?: PaperInstrument; readonly quote?: string }> {
+    try {
+      const credentials = await credentialsChecked(account);
+      const exchange = await exchangeOf(account, credentials);
+      if (exchange.markets === undefined && typeof exchange.loadMarkets === 'function') await exchange.loadMarkets();
+      const row = exchange.markets?.[symbol];
+      if (row === undefined) return {};
+      const tickSize = mintickOf(row, exchange.precisionMode);
+      const stepSize = amountStepOf(row, exchange.precisionMode);
+      const minQty = row.limits?.amount?.min;
+      const minNotional = row.limits?.cost?.min;
+      const instrument: PaperInstrument = {
+        ...(tickSize === undefined ? {} : { tickSize }),
+        ...(stepSize === undefined ? {} : { stepSize }),
+        ...(minQty === undefined || !(minQty > 0) ? {} : { minQty }),
+        ...(minNotional === undefined || !(minNotional > 0) ? {} : { minNotional }),
+      };
+      return { instrument, ...(row.quote === undefined ? {} : { quote: row.quote.toUpperCase() }) };
+    } catch {
+      return {};
+    }
+  }
+
   const executor: TradingExecutor = {
     id: executorIdFor(info.id, market, mode),
     // 行情身份与工厂同一个 venue：执行会话的账户/票据/盘口都按它找数据源。
@@ -208,16 +241,27 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       en: `${info.id} ${derivative ? 'perpetual' : 'spot'} (${mode === 'testnet' ? 'sandbox' : 'live'})`,
     },
     orderTypes: ['limit', 'market'],
-    orderEntryTypes: [
-      'limit', 'market',
-      ...(info.has.createStopLimitOrder ? ['stop-limit'] as const : []),
-      ...(info.has.createStopMarketOrder ? ['stop-market'] as const : []),
-      ...(info.has.createTakeProfitOrder ? ['take-profit-limit', 'take-profit-market'] as const : []),
-      ...(info.has.createTrailingPercentOrder ? ['trailing-stop'] as const : []),
-    ] as const,
+    orderEntryTypes: entryTypes,
     timeInForces: ['GTC', 'IOC', 'FOK'],
     postOnly: info.has.createPostOnlyOrder,
     credentialFields: credentialFieldsOf(info, mode),
+
+    async orderForm(input) {
+      const symbol = input.ticker.trim();
+      if (symbol === '') throw executionError('not-covered', 'ccxt-symbol-invalid');
+      const spec = await marketSpecOf(input.account, symbol);
+      const currency = settleCurrency ?? spec.quote ?? symbol.split('/')[1]?.split(':')[0]?.toUpperCase() ?? 'USD';
+      return ccxtOrderFormOf({
+        marketType: market,
+        currency,
+        entryTypes,
+        timeInForces: ['GTC', 'IOC', 'FOK'],
+        postOnly: info.has.createPostOnlyOrder,
+        reduceOnly: derivative,
+        derivative,
+        ...(spec.instrument === undefined ? {} : { instrument: spec.instrument }),
+      });
+    },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = await credentialsChecked(account);

@@ -230,3 +230,28 @@ describe('CCXT paper 执行器', () => {
     expect(after.facets.execution!.caps.modes).toEqual(['paper', 'live']);
   });
 });
+
+it('现货表单：币本位数量、T+0、盘口订阅，规格读公开市场', async () => {
+  const ex = createCcxtPaperExecutor({
+    scope: scope(), id: 'paper:ccxt.coinbase:spot', venue: 'ccxt.coinbase', market: 'spot', now: () => T0,
+    publicData: {
+      market: async () => ({ kind: 'spot' }),
+      instrument: async () => ({ stepSize: 0.001, minQty: 0.001, tickSize: 0.1, minNotional: 5 }),
+      markPrice: async () => undefined,
+      funding: async () => undefined,
+    },
+  });
+  const form = await ex.orderForm!({ account: account(), ticker: 'BTC/USDT' });
+  expect(form?.quantity).toMatchObject({ unit: 'coin', minQty: 0.001, step: 0.001, minNotional: 5 });
+  expect(form?.settlement?.days).toBe(0);
+  expect(form?.feeds).toContain('book');
+  expect(form?.price.tick).toBe(0.1);
+});
+
+it('永续表单带杠杆与标记价 / 资金费订阅', async () => {
+  const ex = perp();
+  const form = await ex.orderForm!({ account: account(), ticker: 'BTC/USDT' });
+  expect(form?.leverage).toMatchObject({ min: 1 });
+  expect(form?.feeds).toEqual(['book', 'ticker', 'markPrice', 'fundingRate']);
+  expect(form?.entries[0]?.fields).toContain('leverage');
+});

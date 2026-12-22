@@ -25,6 +25,7 @@ import type {
   HoldingView,
   LocalizedText,
   OrderFill,
+  OrderForm,
   OrderIntent,
   OrderStatusView,
   PaperBar,
@@ -35,6 +36,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { advanceQueue, joinQueue, parseQueue, sweepDepth, type QueuePosition } from './order-flow.ts';
+import { cashOrderFormOf } from './order-form.ts';
 
 /** 费用口径：佣金、过户费、印花税；币种由执行器自己的 `settleCurrency` 决定。 */
 export interface CashPaperFeeSchedule {
@@ -375,6 +377,21 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
       : `market-closed: next open ${new Date(session.nextOpenAt).toISOString()}`;
   }
 
+  /** 用标的名读表单时没有真实的订单意图；只借 `instrumentOf` 的标的结构化解析。 */
+  function probeIntentOf(account: TradingAccount, ticker: string): OrderIntent {
+    return {
+      clientOrderId: 'order-form',
+      executorSessionId: 'order-form',
+      accountId: account.id,
+      instrument: { venue: options.venue, ticker, market: options.marketType },
+      side: 'buy',
+      qty: 1,
+      basis: 'order-form',
+      type: 'market',
+      referencePrice: 1,
+    };
+  }
+
   /** 开盘后的宽限：第一分钟可能还没有成交，不能因为一根 bar 都没出就判停牌。 */
   const FRESH_GRACE_MS = 5 * 60_000;
 
@@ -423,8 +440,9 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     const bps = rules.priceCageBpsOf?.(ref, instrument?.name);
     if (bps === undefined) return;
     const tick = instrument?.tickSize ?? 0.01;
-    const upper = bar.close * (1 + bps / 10_000) + tick / 2;
-    const lower = bar.close * (1 - bps / 10_000) - tick / 2;
+    // 交易所口径：低价股按 10 个最小变动单位取宽，创业板 / 科创板保留同样的宽容。
+    const upper = Math.max(bar.close * (1 + bps / 10_000), bar.close + 10 * tick);
+    const lower = Math.min(bar.close * (1 - bps / 10_000), bar.close - 10 * tick);
     if (side === 'buy' && price > upper) throw errorWith('rejected', 'price-cage-exceeded');
     if (side === 'sell' && price < lower) throw errorWith('rejected', 'price-cage-exceeded');
   }
@@ -874,6 +892,92 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     timeInForces: ['GTC', 'IOC', 'FOK'],
     postOnly: true,
     selectable: true,
+
+    async orderForm(input): Promise<OrderForm | undefined> {
+      const ticker = input.ticker.trim();
+      const ref = ticker === '' ? undefined : options.instrumentOf(probeIntentOf(input.account, ticker));
+      if (ref === undefined) {
+        throw errorWith('not-covered', `${options.rules.instrumentErrorLabel ?? 'cash-paper-instrument-invalid'}: ${options.venue}:${ticker}`);
+      }
+      let instrument: PaperInstrument | undefined;
+      try {
+        instrument = await options.metaOf?.(ref);
+      } catch {
+        instrument = undefined;
+      }
+      const bar = await options.barOf(ref).catch(() => undefined);
+      return cashOrderFormOf({
+        rules,
+        ref,
+        ...(instrument === undefined ? {} : { instrument }),
+        ...(bar === undefined ? {} : { bar }),
+        currency: options.settleCurrency,
+        marketType: options.marketType,
+      });
+    },
+
+    async previewOrder(intent) {
+      const ref = options.instrumentOf(intent);
+      if (ref === undefined) {
+        throw errorWith('not-covered', `${options.rules.instrumentErrorLabel ?? 'cash-paper-instrument-invalid'}: ${options.venue}:${intent.instrument.ticker}`);
+      }
+      let instrument: PaperInstrument | undefined;
+      try {
+        instrument = await options.metaOf?.(ref);
+      } catch {
+        instrument = undefined;
+      }
+      const bar = await options.barOf(ref).catch(() => undefined);
+      const session = await marketSession(ref);
+      const open = session === undefined || session.open;
+      const tick = instrument?.tickSize;
+      const sized = sizeOf(ref, instrument, intent, undefined);
+      const reference = finite(intent.referencePrice) && intent.referencePrice > 0
+        ? intent.referencePrice
+        : (bar !== undefined && finite(bar.close) && bar.close > 0 ? bar.close : 0);
+      const limitPrice = intent.type === 'limit' ? intent.limitPrice : reference;
+      const price = intent.type === 'limit'
+        ? priceOfTick(limitPrice, tick, intent.side)
+        : reference;
+      const qty = intent.qty;
+      const notional = Number.isFinite(qty * price) ? qty * price : 0;
+      const fee = notional > 0 ? feeOf(notional, intent.side) : 0;
+      const issues: string[] = [];
+      const push = (issue: string): void => {
+        if (issues.length === 0) issues.push(issue);
+      };
+      if ('error' in sized) push(sized.error);
+      else if (intent.type === 'market' && staleBar(bar, session)) push('no-recent-trade');
+      if (issues.length === 0) {
+        const limitBps = priceLimitBpsOf(ref, instrument?.name, instrument?.listedAt);
+        const prevClose = bar?.prevClose !== undefined && bar.prevClose > 0 ? bar.prevClose : undefined;
+        const bandReference = open
+          ? (prevClose ?? (reference > 0 ? reference : (bar?.open ?? 0)))
+          : (bar !== undefined && bar.close > 0 ? bar.close : (prevClose ?? reference));
+        if (!(price > 0)) {
+          push(intent.type === 'market' ? 'history-not-installed' : 'price-out-of-range');
+        } else if (rules.maxPrice !== undefined && price > rules.maxPrice) {
+          push('price-invalid');
+        } else {
+          try {
+            checkPriceLimit(price, bandReference, limitBps);
+            if (intent.type === 'limit') checkPriceCage(ref, instrument, intent.side, price, bar, open);
+          } catch (error) {
+            push(error instanceof Error ? error.message : 'rejected');
+          }
+          if (issues.length === 0 && instrument?.minNotional !== undefined && notional < instrument.minNotional) {
+            push('order-too-small');
+          }
+        }
+      }
+      return {
+        qty,
+        price,
+        notional,
+        ...(fee > 0 ? { fee } : {}),
+        issues,
+      };
+    },
 
     async place(intent, account): Promise<OrderFill | RestingOrder> {
       if (intent.stopPrice !== undefined || intent.trailingStop !== undefined) {

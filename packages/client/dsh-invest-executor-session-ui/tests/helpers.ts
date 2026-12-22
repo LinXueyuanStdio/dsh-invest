@@ -170,3 +170,26 @@ export function mount(element: ReactElement) {
 export async function flush(fn: () => void | Promise<void>): Promise<void> {
   await act(async () => { await fn(); });
 }
+
+import type { OrderForm, OrderFormPreview, OrderFormPreviewRequest } from 'dsh-invest-executor-api';
+
+/** 测试默认的下单表单：限价 / 市价、无整手约束的最小形状。 */
+export const TEST_ORDER_FORM: OrderForm = {
+  currency: 'USDT',
+  entries: [
+    { type: 'limit', fields: ['price', 'reduceOnly'] },
+    { type: 'market', reference: 'last', fields: ['reduceOnly'] },
+  ],
+  quantity: { unit: 'coin', minQty: 0, step: 0 },
+  price: { tick: 0.1 },
+  settlement: { days: 0 },
+  feeds: ['book', 'ticker'],
+};
+
+export function ticketFormFor(_accountId: string, _ticker: string): Promise<OrderForm | null> {
+  return Promise.resolve(TEST_ORDER_FORM);
+}
+
+export function ticketPreviewFor(_request: OrderFormPreviewRequest): Promise<OrderFormPreview | null> {
+  return Promise.resolve({ ok: true });
+}

@@ -1,15 +1,32 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
+import type { OrderForm } from 'dsh-invest-executor-api';
 
-vi.mock('dsh-invest-executor-ticket', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('dsh-invest-executor-ticket')>();
-  return {
-    ...actual,
-    Ticket: (props: { readonly subscribeBook?: unknown }) => <div data-testid="ticket" data-subscribe={props.subscribeBook === undefined ? 'no' : 'yes'} />,
-  };
-});
 import { resolveExecutorUi } from 'dsh-invest-executor-ui';
 import { apply } from '../src/client/index.tsx';
+
+const PERP_FORM: OrderForm = {
+  currency: 'USDT',
+  entries: [
+    { type: 'limit', fields: ['price', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage'], timeInForces: ['GTC', 'IOC', 'FOK'] },
+    { type: 'market', reference: 'last', fields: ['reduceOnly', 'leverage'] },
+  ],
+  quantity: { unit: 'coin', minQty: 0.001, step: 0.001, minNotional: 5 },
+  price: { tick: 0.1 },
+  leverage: { min: 1, max: 125, step: 1 },
+  feeds: ['book', 'ticker', 'markPrice', 'fundingRate'],
+};
+
+const SPOT_FORM: OrderForm = {
+  currency: 'USDT',
+  entries: [
+    { type: 'limit', fields: ['price'] },
+    { type: 'market', reference: 'last', fields: [] },
+  ],
+  quantity: { unit: 'coin', minQty: 0, step: 0 },
+  price: { tick: 0.1 },
+  feeds: ['book', 'ticker'],
+};
 
 it('registers Binance executor UI for perp and spot, and disposes it', () => {
   let cleanup: (() => void) | undefined;
@@ -29,7 +46,7 @@ it('registers Binance executor UI for perp and spot, and disposes it', () => {
 });
 
 
-it('forwards the live order-book subscription into the generic (spot) inner ticket', () => {
+it('renders the generic (spot) inner ticket from the executor form', () => {
   let cleanup: (() => void) | undefined;
   apply({ effect: (fn) => { cleanup = fn(); } });
   try {
@@ -41,15 +58,18 @@ it('forwards the live order-book subscription into the generic (spot) inner tick
     };
     const html = renderToStaticMarkup(
       <TicketComponent
-        executor={{ executorId: 'e1', pluginId: 'binance', kind: 'spot', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' }}
+        executor={{ executorId: 'e1', pluginId: 'binance', kind: 'spot', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok', marketType: 'spot' }}
         account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }}
         action={action as never}
+        form={SPOT_FORM}
         instruments={[{ symbol: 'BTCUSDT' }]}
         submit={() => {}}
         subscribeBook={() => () => {}}
       />,
     );
-    expect(html).toContain('data-subscribe="yes"');
+    expect(html).toContain('data-executor-ui="binance"');
+    expect(html).toContain('data-ticket-qty');
+    expect(html).toContain('BTCUSDT');
   } finally {
     cleanup?.();
   }
@@ -70,6 +90,7 @@ it('renders the Binance perp ticket with open/close, leverage, price/qty and two
         executor={{ executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok', marketType: 'linear-usdt' }}
         account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT', leverage: 20 }}
         action={action as never}
+        form={PERP_FORM}
         instruments={[{ symbol: 'BTCUSDT' }]}
         submit={() => {}}
         book={[]}

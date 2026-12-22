@@ -3,6 +3,18 @@ import { expect, it } from 'vitest';
 import { resolveExecutorUi, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { registerLongbridgeExecutorUi } from '../src/client/executor-ui.tsx';
 
+const FORM = {
+  currency: 'HKD',
+  entries: [
+    { type: 'limit', fields: ['price'] as const },
+    { type: 'market', reference: 'last' as const, fields: [] as const },
+  ],
+  quantity: { unit: 'share' as const, minQty: 100, step: 100 },
+  price: { tick: 0.01 },
+  settlement: { days: 0 },
+  feeds: ['book', 'ticker'] as const,
+};
+
 it('registers Longbridge stock UI and disposes it', () => {
   let cleanup: (() => void) | undefined;
   registerLongbridgeExecutorUi({ effect: (fn) => { cleanup = fn(); } });
@@ -37,7 +49,9 @@ it('renders the Longbridge HK form', () => {
       } as unknown as TicketUiProps['action'],
       instruments: [{ symbol: '700.HK' }],
       book: [{ price: '380.20', qty: '100', side: 'bid' }, { price: '380.40', qty: '80', side: 'ask' }],
-      submit: () => {},
+      form: FORM,
+      form: FORM,
+    submit: () => {},
     };
     const html = renderToStaticMarkup(<Ticket {...props} />);
     expect(html).toContain('data-executor-ui="longbridge"');

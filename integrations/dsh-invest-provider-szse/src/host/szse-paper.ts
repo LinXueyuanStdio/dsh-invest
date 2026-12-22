@@ -16,7 +16,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { ashareEtfIsT0, createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
+import { ashareEtfIsT0, ashareQuantityRuleOf, createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
 
 /** 一个市场的交易规则与费用。 */
 export interface SzseMarketRules {
@@ -132,6 +132,8 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
       },
       mixedSettlement: true,
       t1Of: (ref: CashPaperInstrumentRef, name: string | undefined) => !ashareEtfIsT0(ref.code, name),
+      quantityRuleOf: (ref: CashPaperInstrumentRef) => ashareQuantityRuleOf(ref.code),
+      priceCageBpsOf: () => 200,
     },
     instrumentOf: refOfIntent,
     barOf,

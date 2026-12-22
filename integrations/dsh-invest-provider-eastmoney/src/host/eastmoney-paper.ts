@@ -17,7 +17,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { ashareEtfIsT0, createCashPaperExecutor, isChiNext, isStarMarket, starQuantityRuleOf, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
+import { ashareEtfIsT0, createCashPaperExecutor, isChiNext, isStarMarket, ashareQuantityRuleOf, type CashPaperInstrumentRef, type CashPaperMarketSession, type CashPaperSnapshot } from 'dsh-invest-executor-paper';
 import { venueDeclOf, venueOfCode } from '../shared/descriptor.ts';
 
 /**
@@ -193,13 +193,13 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
         regulatoryBps: EASTMONEY_PAPER_FEES.regulatoryBps,
       },
       settlementDays: 1,
-      quantityRuleOf: (ref: CashPaperInstrumentRef) => starQuantityRuleOf(ref.code),
+      quantityRuleOf: (ref: CashPaperInstrumentRef) => ashareQuantityRuleOf(ref.code),
       ...(etf
         ? {
           mixedSettlement: true,
           t1Of: (ref: CashPaperInstrumentRef, name: string | undefined) => !ashareEtfIsT0(ref.code, name),
         }
-        : { priceCageBpsOf: (ref: CashPaperInstrumentRef) => isStarMarket(ref.code) || isChiNext(ref.code) ? 200 : undefined }),
+        : { priceCageBpsOf: () => 200 }),
     },
     instrumentOf: refOfIntent,
     barOf,

@@ -123,7 +123,7 @@ test('周期同步只写增量成交与终态，未变化/查不到不写成 unk
   expect(events).toHaveLength(seen);
 });
 
-test('执行器的整手/涨跌停/费用声明变成 order.place 的能力，票据不用再猜', () => {
+test('执行器的能力只保留非下单事实；下单规则走 OrderForm', () => {
   const executor = adapt(legacy({
     lotSize: 100,
     settlementDays: 1,
@@ -133,14 +133,10 @@ test('执行器的整手/涨跌停/费用声明变成 order.place 的能力，�
     feeSchedule: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
   }), { mode: 'paper' });
   const place = executor.actions().find((action) => action.name === 'order.place');
-  expect(place?.capabilities).toMatchObject({
-    lotSize: 100,
+  expect(place?.capabilities).toEqual({
     quantityUnit: 'lot',
     priceUnit: 'CNY',
-    settlementDays: 1,
-    priceLimitPct: { up: 10, down: 10 },
     orderTypes: ['limit', 'market'],
-    feeSchedule: { commissionBps: 3, commissionMin: 5, stampDutyBps: 5 },
   });
 });
 
@@ -651,4 +647,37 @@ test('排队委托撤单先补同一标的的增量成交，再记撤单终态',
   expect(events[1]?.data).toMatchObject({ clientOrderId: 'first', qty: 2, price: 10, fee: 0.4 });
   expect(events[3]?.data).toMatchObject({ clientOrderId: 'second', qty: 1, price: 10, fee: 0.1 });
   expect(events[4]?.data).toMatchObject({ clientOrderId: 'second', filledQty: 2 });
+});
+
+const ORDER_FORM = {
+  currency: 'CNY',
+  entries: [{ type: 'limit', fields: ['price'] as const }],
+  quantity: { unit: 'share' as const, minQty: 100, step: 100 },
+  price: { tick: 0.01 },
+};
+
+test('适配层把 orderForm 转给适配器，缺省返回 null', async () => {
+  const executor = adapt(legacy({ orderForm: async () => ORDER_FORM }));
+  await expect(executor.orderForm!({ ticker: '600519' })).resolves.toEqual(ORDER_FORM);
+  await expect(adapt(legacy()).orderForm!({ ticker: '600519' })).resolves.toBeNull();
+});
+
+test('坏表单抛出 order-form-invalid', async () => {
+  const executor = adapt(legacy({ orderForm: async () => ({ entries: [] }) as never }));
+  await expect(executor.orderForm!({ ticker: '600519' })).rejects.toThrow('order-form-invalid');
+});
+
+test('预览把执行器的 OrderPreview 折成 ok，并去掉重复问题', async () => {
+  const executor = adapt(legacy({
+    previewOrder: async () => ({ qty: 100, price: 10, notional: 1_000, fee: 5, issues: ['order-too-small', 'order-too-small'] }),
+  }));
+  await expect(executor.previewOrder!({ accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10' }))
+    .resolves.toEqual({ ok: false, qty: 100, price: 10, notional: 1_000, fee: 5, issues: ['order-too-small'] });
+  const clean = adapt(legacy({
+    previewOrder: async () => ({ qty: 100, price: 10, notional: 1_000, fee: 5 }),
+  }));
+  await expect(clean.previewOrder!({ accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10' }))
+    .resolves.toEqual({ ok: true, qty: 100, price: 10, notional: 1_000, fee: 5 });
+  await expect(adapt(legacy()).previewOrder!({ accountId: 'acc-1', ticker: '600519', side: 'buy', type: 'limit', qty: '100', price: '10' }))
+    .resolves.toBeNull();
 });

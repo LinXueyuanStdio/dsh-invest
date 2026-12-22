@@ -1,0 +1,108 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it } from 'vitest';
+import { OrderFormTicket } from '../src/OrderFormTicket.tsx';
+import { formTicketProps, mount, TEST_FORM } from './helpers.ts';
+
+it('只画表单声明的下单类型', () => {
+  const form = {
+    ...TEST_FORM,
+    entries: [{ type: 'limit', fields: ['price'] as const }],
+  };
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({ form })} />);
+  expect((html.match(/data-ticket-type-option=/g) ?? []).length).toBe(1);
+  expect(html).not.toContain('data-ticket-type-option="stop-limit"');
+  expect(html).toContain('data-ticket-price');
+  expect(html).toContain('data-ticket-qty');
+});
+
+it('form 之外的未知类型不渲染按钮', () => {
+  const form = {
+    ...TEST_FORM,
+    entries: [
+      { type: 'limit', fields: ['price'] as const },
+      { type: 'mystery', fields: [] as const },
+    ],
+  };
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({ form })} />);
+  expect(html).not.toContain('data-ticket-type-option="mystery"');
+});
+
+it('整手不足时禁用提交；T+1 与涨跌停价画在票面', () => {
+  const html = renderToStaticMarkup(
+    <OrderFormTicket {...formTicketProps({ draft: { qty: '50', price: '10' } })} />,
+  );
+  expect(html).toContain('data-ticket-submit');
+  expect(html).toMatch(/data-ticket-submit[^>]*disabled/);
+  expect(html).toContain('T+1');
+  expect(html).toContain('涨停 11.00');
+  expect(html).toContain('跌停 9.00');
+});
+
+it('费用与规整后的数量来自预览', () => {
+  const html = renderToStaticMarkup(
+    <OrderFormTicket {...formTicketProps({
+      draft: { qty: '100', price: '10' },
+      preview: { ok: true, qty: 100, price: 10, notional: 1_000, fee: 5.01, issues: [] },
+    })} />,
+  );
+  expect(html).toContain('data-ticket-fee');
+  expect(html).toContain('5.01');
+  expect(html).toContain('data-ticket-normalized');
+});
+
+it('预览问题落到数量行并禁用提交', () => {
+  const view = mount(<OrderFormTicket {...formTicketProps({
+    draft: { qty: '100', price: '10' },
+    preview: { ok: false, qty: 100, price: 10, notional: 1_000, issues: ['order-too-small'] },
+  })} />);
+  expect(view.query('[data-ticket-issue="qty"]')?.textContent).toContain('最小');
+  expect(view.query('[data-ticket-submit]')?.hasAttribute('disabled')).toBe(true);
+  view.unmount();
+});
+
+it('字段按 entry.fields 渲染；市场单没有价格输入', () => {
+  const form = {
+    ...TEST_FORM,
+    entries: [
+      { type: 'limit', fields: ['price', 'timeInForce', 'postOnly'] as const, timeInForces: ['GTC', 'IOC'] as const },
+      { type: 'market', reference: 'last' as const, fields: [] as const },
+    ],
+  };
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
+    form,
+    draft: { type: 'limit', price: '10', qty: '100' },
+  })} />);
+  expect(html).toContain('data-ticket-price');
+  expect(html).toContain('data-ticket-tif');
+  expect(html).toContain('data-ticket-post-only');
+  const market = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
+    form,
+    draft: { type: 'market', qty: '100' },
+  })} />);
+  expect(market).not.toContain('data-ticket-price');
+  expect(market).not.toContain('data-ticket-tif');
+  expect(market).not.toContain('data-ticket-post-only');
+});
+
+it('提交时产出 order.place 意图；点击按钮调用 submit', () => {
+  let sent: Readonly<Record<string, unknown>> | undefined;
+  let draft = { ...formTicketProps().draft, qty: '100', price: '10' };
+  const view = mount(<OrderFormTicket {...formTicketProps({
+    draft: { qty: '100', price: '10' },
+    submit: (intent) => { sent = intent.args; },
+    onChange: (next) => { draft = next; },
+  })} />);
+  (view.query('[data-ticket-submit]') as HTMLButtonElement).click();
+  expect(sent).toEqual({
+    instrument: '600519', side: 'buy', type: 'limit', qty: '100', price: '10',
+  });
+  expect(draft.qty).toBe('100');
+  view.unmount();
+});
+
+it('市价单没有参考价时禁用提交', () => {
+  const html = renderToStaticMarkup(
+    <OrderFormTicket {...formTicketProps({ draft: { type: 'market', qty: '100' } })} />,
+  );
+  expect(html).toMatch(/data-ticket-submit[^>]*disabled/);
+});

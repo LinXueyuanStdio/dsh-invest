@@ -349,6 +349,18 @@ describe('cash paper 撮合保真度', () => {
     expect('fillId' in fill && fill.feeNotional).toBeCloseTo(5 + 0.01 + 0.0341 + 0.02, 8);
   });
 
+  it('主板也按 2% 价格笼子，低价股按 10 个最小变动单位取宽', async () => {
+    const ex = paper(
+      { sh600519: { at: T0, open: 2, high: 2, low: 2, close: 2, prevClose: 2 } },
+      undefined,
+      () => T0,
+      undefined,
+      { rules: { ...paperRules, priceCageBpsOf: () => 200 } },
+    );
+    await expect(ex.place(limit(2.05, { qty: 100 }), account())).resolves.toBeDefined();
+    await expect(ex.place(limit(2.11, { qty: 100 }), account())).rejects.toMatchObject({ message: 'price-cage-exceeded' });
+  });
+
   it('科创/创业限价单超出 ±2% 价格笼子时拒单', async () => {
     const ex = paper(
       { sh688001: { at: T0, open: 10, high: 10.2, low: 10, close: 10 } },

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import type { OrderForm } from 'dsh-invest-executor-api';
 import { resolveExecutorUi, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { registerCcxtExecutorUi } from '../src/client/executor-ui.tsx';
 
@@ -18,6 +19,18 @@ it('registers one prefix contribution for every ccxt venue', () => {
   expect(resolveExecutorUi('ccxt.binance', 'spot').Ticket).toBeUndefined();
 });
 
+const FORM: OrderForm = {
+  currency: 'USDT',
+  entries: [
+    { type: 'limit', fields: ['price'] },
+    { type: 'market', reference: 'last', fields: [] },
+  ],
+  quantity: { unit: 'coin', minQty: 0, step: 0 },
+  price: { tick: 0.1 },
+  settlement: { days: 0 },
+  feeds: ['book', 'ticker'],
+};
+
 function ticketProps(kind: string, pluginId = 'ccxt.binance', marketType: string | null = kind): TicketUiProps {
   const executorId = `paper:${pluginId}:${kind}`;
   return {
@@ -32,35 +45,41 @@ function ticketProps(kind: string, pluginId = 'ccxt.binance', marketType: string
       capabilities: { instruments: [{ symbol: 'BTC/USDT' }] }, available: true,
       kind, pluginId, mode: 'paper',
     } as unknown as TicketUiProps['action'],
+    form: FORM,
     instruments: [{ symbol: 'BTC/USDT' }],
     submit: () => {},
   };
 }
 
-it('dispatches on the market key, not on executor.kind', () => {
+it('renders the CCXT ticket from the executor form for every market', () => {
   let cleanup: (() => void) | undefined;
   registerCcxtExecutorUi({ effect: (fn) => { cleanup = fn(); } });
   try {
     const Spot = resolveExecutorUi('ccxt.binance', 'spot').Ticket!;
-    expect(renderToStaticMarkup(<Spot {...ticketProps('spot')} />)).toContain('data-executor-ui="ccxt"');
-    // 永续的市场段是 `linear-usdt`，宿主不会把它归一成 `perp`；只认 kind 会掉进最小表单。
+    const spot = renderToStaticMarkup(<Spot {...ticketProps('spot')} />);
+    expect(spot).toContain('data-executor-ui="ccxt"');
+    expect(spot).toContain('data-ticket-submit');
+    expect(spot).toContain('BTC/USDT');
+
     const Perp = resolveExecutorUi('ccxt.binanceusdm', 'linear-usdt').Ticket!;
     expect(renderToStaticMarkup(<Perp {...ticketProps('linear-usdt', 'ccxt.binanceusdm')} />)).toContain('data-ticket-submit');
+
     const Prediction = resolveExecutorUi('ccxt.polymarket', 'prediction').Ticket!;
     expect(renderToStaticMarkup(<Prediction {...ticketProps('prediction', 'ccxt.polymarket')} />)).toContain('data-ticket-submit');
-    // fx 没有品种表；inverse-* 的委托量是「张」，通用票据的「币」会撒谎 —— 都走最小表单。
+
     for (const [market, plugin] of [['fx', 'ccxt.deribit'], ['inverse-btc', 'ccxt.binancecoinm']] as const) {
       const Loose = resolveExecutorUi(plugin, market).Ticket!;
       const html = renderToStaticMarkup(<Loose {...ticketProps(market, plugin)} />);
       expect(html).toContain('data-executor-ui="ccxt"');
-      expect(html).not.toContain('data-ticket-submit');
+      expect(html).toContain('data-ticket-submit');
     }
-    // 执行器已不在注册表 → 视图没有 marketType → 按「市场未知」画最小表单。
+
     const Unknown = resolveExecutorUi('ccxt.binance', 'linear-usdt').Ticket!;
     const unknown = renderToStaticMarkup(<Unknown {...ticketProps('linear-usdt', 'ccxt.binance', null)} />);
     expect(unknown).toContain('data-executor-ui="ccxt"');
-    expect(unknown).not.toContain('data-ticket-submit');
+    expect(unknown).toContain('data-ticket-submit');
   } finally {
     cleanup?.();
   }
 });
+

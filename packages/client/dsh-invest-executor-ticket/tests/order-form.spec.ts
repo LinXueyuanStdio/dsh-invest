@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createOrderFormDraft, orderFormCall, orderFormIssueField, orderFormPreviewRequest, orderFormValidation,
+} from '../src/order-form.ts';
+import type { OrderForm } from 'dsh-invest-executor-api';
+
+const FORM: OrderForm = {
+  currency: 'CNY',
+  entries: [
+    { type: 'limit', fields: ['price'] },
+    { type: 'market', reference: 'last', fields: [] },
+  ],
+  quantity: { unit: 'share', minQty: 100, step: 100, minNotional: 1_000 },
+  price: { tick: 0.01, bandBps: 1_000, prevClose: 10 },
+  settlement: { days: 1 },
+};
+
+describe('order form validation', () => {
+  it('requires an instrument, valid qty and lot grid', () => {
+    const draft = createOrderFormDraft(FORM);
+    expect(orderFormValidation(FORM, draft).ok).toBe(false);
+    expect(orderFormValidation(FORM, { ...draft, instrument: '600519' }).ok).toBe(false);
+    expect(orderFormValidation(FORM, { ...draft, instrument: '600519', type: 'limit', qty: '50', price: '10' }))
+      .toMatchObject({ ok: false, code: 'order-too-small' });
+    expect(orderFormValidation(FORM, { ...draft, instrument: '600519', type: 'limit', qty: '105', price: '10' }))
+      .toMatchObject({ ok: false, code: 'order-lot-size' });
+    expect(orderFormValidation(FORM, { ...draft, instrument: '600519', type: 'limit', qty: '100', price: '10' }).ok).toBe(true);
+  });
+
+  it('rejects prices outside the band and market orders without a reference price', () => {
+    const draft = createOrderFormDraft(FORM);
+    expect(orderFormValidation(FORM, { ...draft, instrument: '600519', type: 'limit', qty: '100', price: '12' }))
+      .toMatchObject({ ok: false, code: 'price-limit-exceeded' });
+    expect(orderFormValidation(FORM, { ...draft, instrument: '600519', type: 'market', qty: '100' }))
+      .toMatchObject({ ok: false, code: 'missing-reference' });
+    expect(orderFormValidation(FORM, { ...draft, instrument: '600519', type: 'market', qty: '100' }, { referencePrice: 10 }).ok).toBe(true);
+  });
+
+  it('checks minNotional with the reference price for market orders', () => {
+    const form: OrderForm = { ...FORM, quantity: { ...FORM.quantity, minNotional: 2_000 } };
+    const draft = createOrderFormDraft(form);
+    expect(orderFormValidation(form, { ...draft, instrument: '600519', type: 'market', qty: '100' }, { referencePrice: 10 }))
+      .toMatchObject({ ok: false, code: 'min-notional' });
+  });
+
+  it('maps declared fields into order.place args', () => {
+    const form: OrderForm = {
+      ...FORM,
+      entries: [{
+        type: 'limit', fields: ['price', 'timeInForce', 'postOnly', 'reduceOnly', 'leverage'],
+        timeInForces: ['GTC', 'IOC'],
+      }],
+      price: { tick: 0.01 },
+      quantity: { unit: 'coin', minQty: 0, step: 0 },
+      leverage: { min: 1, max: 10, step: 1 },
+    };
+    const draft = {
+      ...createOrderFormDraft(form),
+      instrument: 'BTCUSDT', type: 'limit', qty: '0.5', price: '60000',
+      timeInForce: 'IOC' as const, postOnly: true, reduceOnly: true, leverage: '5',
+    };
+    const result = orderFormCall(form, draft);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.call).toEqual({
+      actionName: 'order.place',
+      args: {
+        instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.5', price: '60000',
+        timeInForce: 'IOC', postOnly: true, reduceOnly: true, leverage: 5,
+      },
+    });
+    const request = orderFormPreviewRequest(form, draft, 'acc-1');
+    expect(request).toMatchObject({
+      accountId: 'acc-1', ticker: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.5', price: '60000', leverage: 5, reduceOnly: true,
+    });
+  });
+
+  it('market orders carry the reference price and no price', () => {
+    const form: OrderForm = {
+      ...FORM,
+      entries: [{ type: 'market', reference: 'last', fields: ['reduceOnly'] }],
+    };
+    const draft = { ...createOrderFormDraft(form), instrument: '600519', type: 'market', qty: '100', reduceOnly: true };
+    const result = orderFormCall(form, draft, { referencePrice: 10 });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.call.args).toEqual({ instrument: '600519', side: 'buy', type: 'market', qty: '100', reduceOnly: true, referencePrice: '10' });
+    }
+    expect(orderFormPreviewRequest(form, draft, 'acc-1', { referencePrice: 10 })).toMatchObject({ referencePrice: '10', reduceOnly: true });
+  });
+
+  it('routes preview issues to qty, price or banner', () => {
+    expect(orderFormIssueField('order-lot-size')).toBe('qty');
+    expect(orderFormIssueField('order-too-small')).toBe('qty');
+    expect(orderFormIssueField('price-limit-exceeded')).toBe('price');
+    expect(orderFormIssueField('price-cage-exceeded')).toBe('price');
+    expect(orderFormIssueField('market-closed: next open')).toBe('banner');
+  });
+
+  it('rejects unknown types and bad leverage', () => {
+    const form: OrderForm = {
+      ...FORM,
+      entries: [{ type: 'limit', fields: ['price', 'leverage'] }],
+      leverage: { min: 1, max: 10, step: 1 },
+    };
+    const draft = { ...createOrderFormDraft(form), instrument: '600519', type: 'limit', qty: '100', price: '10' };
+    expect(orderFormValidation(form, { ...draft, leverage: '' })).toMatchObject({ ok: false, code: 'bad-leverage' });
+    expect(orderFormValidation(form, { ...draft, leverage: '11' })).toMatchObject({ ok: false, code: 'bad-leverage' });
+    expect(orderFormValidation(form, { ...draft, type: 'stop-limit', leverage: '5' })).toMatchObject({ ok: false, code: 'unsupported-type' });
+  });
+});

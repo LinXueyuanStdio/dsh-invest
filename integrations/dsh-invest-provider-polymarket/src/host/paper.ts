@@ -19,6 +19,7 @@ import type {
   ExecutorScope,
   HoldingView,
   OrderFill,
+  OrderForm,
   OrderIntent,
   RestingOrder,
   PaperBar,
@@ -263,6 +264,22 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
     orderTypes: ['limit', 'market'],
     orderEntryTypes: ['limit', 'market'],
     selectable: true,
+
+    async orderForm(input): Promise<OrderForm> {
+      const ticker = input.ticker.trim();
+      if (ticker === '') throw Object.assign(new Error('not-covered'), { code: 'not-covered' });
+      return {
+        currency: 'USD',
+        entries: [
+          { type: 'limit', fields: ['price'] },
+          { type: 'market', reference: 'last', fields: [] },
+        ],
+        quantity: { unit: 'share', minQty: 0, step: 0 },
+        price: { tick: 0.001 },
+        settlement: { days: 0 },
+        feeds: ['book', 'ticker'],
+      };
+    },
 
     async place(intent, account) {
       const book = bookOf(account, sessionIdOf(intent));

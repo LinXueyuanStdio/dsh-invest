@@ -44,6 +44,7 @@ import {
   type SymbolFilters,
 } from './binance-rest.ts';
 import { executionError } from './execution-error.ts';
+import { binanceOrderFormOf } from './order-form.ts';
 import { INVERSE_MARKET, binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
@@ -236,6 +237,31 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
     ],
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+
+    async orderForm(input) {
+      const symbol = binanceCoinmSymbol(input.ticker);
+      const filters: SymbolFilters = await rest.filtersFor(input.account, symbol, '/dapi/v1/exchangeInfo');
+      let leverageMax = 125;
+      try {
+        const credentials = rest.credentialsOf(input.account, await readCredentials(input.account));
+        if (credentials !== undefined) {
+          const cap = await leverageCapOf(input.account, credentials, symbol);
+          if (cap !== undefined && cap > 0) leverageMax = cap;
+        }
+      } catch {
+        // 档位读不到时用执行器的上限，具体由下单时的交易所校验兜底。
+      }
+      return binanceOrderFormOf({
+        marketType: INVERSE_MARKET,
+        settleCurrency: 'BTC',
+        filters,
+        entryTypes: ['limit', 'market'],
+        timeInForces: ['GTC', 'IOC', 'FOK'],
+        postOnly: false,
+        reduceOnly: true,
+        leverageMax,
+      });
+    },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));

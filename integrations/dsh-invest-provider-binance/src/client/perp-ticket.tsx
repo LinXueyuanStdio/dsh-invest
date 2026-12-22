@@ -14,15 +14,16 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
-  createTicketDraft,
-  createTicketModel,
+  createOrderFormDraft,
   numberLocale,
-  ticketActionCall,
-  validateTicket,
+  orderFormCall,
+  orderFormEntries,
+  orderFormEntryOf,
+  orderFormValidation,
+  useOrderFormPreview,
+  type OrderFormDraft,
+  type OrderFormErrorCode,
   type OrderType,
-  type TicketDraft,
-  type TicketInput,
-  type TicketModel,
 } from 'dsh-invest-executor-ticket';
 import {
   useOrderBookFeed,
@@ -206,7 +207,9 @@ const ERROR_KEY: Readonly<Record<string, string>> = {
   'missing-instrument': 'executor.ticket.error.missingInstrument',
   'unsupported-type': 'executor.ticket.error.unsupportedType',
   'bad-qty': 'executor.ticket.error.badQty',
-  'lot-size': 'executor.ticket.error.lotSize',
+  'order-lot-size': 'executor.ticket.error.lotSize',
+  'order-too-small': 'executor.ticket.error.tooSmall',
+  'min-notional': 'executor.ticket.error.minNotional',
   'missing-price': 'executor.ticket.error.missingPrice',
   'bad-price': 'executor.ticket.error.badPrice',
   'missing-trigger': 'executor.ticket.error.missingTrigger',
@@ -215,7 +218,9 @@ const ERROR_KEY: Readonly<Record<string, string>> = {
   'unsupported-tif': 'executor.ticket.error.unsupportedTif',
   'post-only-not-supported': 'executor.ticket.error.postOnlyNotSupported',
   'post-only-requires-limit': 'executor.ticket.error.postOnlyRequiresLimit',
-  'price-limit': 'executor.ticket.error.priceLimit',
+  'price-limit-exceeded': 'executor.ticket.error.priceLimit',
+  'missing-reference': 'executor.ticket.error.missingReference',
+  'bad-leverage': 'executor.ticket.error.badLeverage',
   'bad-tp-sl': 'executor.ticket.error.badTpSl',
   'tp-sl-not-supported': 'executor.ticket.error.tpSlNotSupported',
 };
@@ -224,7 +229,9 @@ const ERROR_FALLBACK: Readonly<Record<string, string>> = {
   'missing-instrument': '请选择标的',
   'unsupported-type': '这个执行器不支持该订单类型',
   'bad-qty': '数量格式不对',
-  'lot-size': '数量不符合整手规则',
+  'order-lot-size': '数量不符合整手规则',
+  'order-too-small': '数量低于最小下单量',
+  'min-notional': '低于最小名义金额',
   'missing-price': '请输入价格',
   'bad-price': '价格无效',
   'missing-trigger': '请输入触发价',
@@ -233,7 +240,9 @@ const ERROR_FALLBACK: Readonly<Record<string, string>> = {
   'unsupported-tif': '这个执行器不支持该生效时间',
   'post-only-not-supported': '这个执行器不支持只做 maker',
   'post-only-requires-limit': '只做 maker 只适用于限价类订单',
-  'price-limit': '价格超出涨跌停',
+  'price-limit-exceeded': '价格超出涨跌停',
+  'missing-reference': '缺少参考价',
+  'bad-leverage': '杠杆无效',
   'bad-tp-sl': '止盈止损价格无效',
   'tp-sl-not-supported': '该品种不支持止盈止损',
   'quote-needs-price': '请先填写价格或等盘口到达',
@@ -323,24 +332,33 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   if (typeof document !== 'undefined') ensureBinancePerpStyles(document);
   const t = props.t;
   const copy = copyOf(t);
-  const model = createTicketModel(props.action, undefined, { allowEmptyInstruments: true });
-  const [draft, setDraft] = useState<TicketDraft>(() => {
-    const base = createTicketDraft(model);
-    if (props.seed === undefined) return base;
+  const form = props.form;
+  const entries = orderFormEntries(form);
+  const [draft, setDraft] = useState<OrderFormDraft>(() => {
+    const base = createOrderFormDraft(form);
+    const seed = props.seed;
+    if (seed === undefined) return { ...base, instrument: props.instruments[0]?.symbol ?? '' };
+    const available = entries.map((entry) => entry.type);
+    const type = available.includes(seed.type) ? seed.type : base.type;
+    const entry = orderFormEntryOf(form, type);
+    const tifs = entry?.timeInForces ?? ['GTC'];
     return {
       ...base,
       // 目录还没到时也要认持仓种子。
-      instrument: model.instruments.length === 0 || model.instruments.some((entry) => entry.symbol === props.seed!.instrument)
-        ? props.seed!.instrument
+      instrument: seed.instrument === '' || props.instruments.length === 0 || props.instruments.some((entry) => entry.symbol === seed.instrument)
+        ? seed.instrument
         : base.instrument,
-      side: props.seed.side,
-      type: props.seed.type,
-      qty: props.seed.qty,
-      price: props.seed.price ?? base.price,
-      reduceOnly: props.seed.reduceOnly === true,
-      tpSlOpen: props.seed.tpSlOpen === true,
+      side: seed.side,
+      type,
+      qty: seed.qty,
+      price: seed.price ?? base.price,
+      timeInForce: tifs.includes('GTC') ? 'GTC' : tifs[0]!,
+      reduceOnly: seed.reduceOnly === true,
     };
   });
+  const activeEntry = orderFormEntryOf(form, draft.type);
+  const orderType = draft.type as OrderType;
+  const timeInForces = activeEntry?.timeInForces ?? ['GTC'];
   // 合约页默认按 USDT 报数量；持仓种子里的数量是规范单位（币），不能按显示单位解释。
   const [unit, setUnit] = useState<'coin' | 'quote'>(props.seed !== undefined ? 'coin' : 'quote');
   const [picking, setPicking] = useState(false);
@@ -369,7 +387,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     lastInstrument.current = draft.instrument;
     setDraft((current) => ({
       ...current,
-      qty: '', price: '', triggerPrice: '', trailingPercent: '', takeProfit: '', stopLoss: '',
+      qty: '', price: '', triggerPrice: '', trailingPercent: '',
     }));
   }, [draft.instrument]);
 
@@ -460,11 +478,11 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
   }, [book.levels]);
 
   const typedPrice = numeric(draft.price);
-  const explicitPrice = limitLike(draft.type) || (marketLike(draft.type) && draft.type !== 'market') ? typedPrice : undefined;
+  const explicitPrice = limitLike(orderType) || (marketLike(orderType) && orderType !== 'market') ? typedPrice : undefined;
   const referencePrice = explicitPrice ?? premium?.last ?? ticker?.last ?? best.mid;
   const baseUnit = baseOf(draft.instrument, '');
-  const coinUnit = baseUnit === '' ? (unit === 'quote' ? '' : model.priceUnit) : baseUnit;
-  const quoteUnit = model.priceUnit;
+  const coinUnit = baseUnit === '' ? (unit === 'quote' ? '' : form.currency) : baseUnit;
+  const quoteUnit = form.currency;
   const displayQty = numeric(draft.qty);
   const coinQty = displayQty === undefined
     ? undefined
@@ -499,7 +517,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
    * 价格（包括清空）就不再自动覆盖，校验错误仍然看得见。
    */
   useEffect(() => {
-    if (priceEdited.current || draft.price !== '' || !LIMIT_LIKE.has(draft.type)) return;
+    if (priceEdited.current || draft.price !== '' || !LIMIT_LIKE.has(orderType)) return;
     const price = best.mid ?? premium?.last ?? ticker?.last;
     if (price === undefined || price <= 0) return;
     setDraft((current) => current.price === ''
@@ -507,22 +525,20 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       : current);
   }, [best.mid, best.ask, best.bid, ticker?.last, draft.price, draft.type, book.levels]);
 
-  const input: TicketInput = {
-    instrument: draft.instrument,
-    side: draft.side,
-    type: draft.type,
+  const validationDraft = useMemo<OrderFormDraft>(() => ({
+    ...draft,
     qty: coinQty === undefined ? '' : decimalText(coinQty),
-    price: LIMIT_LIKE.has(draft.type) ? draft.price : undefined,
-    ...(referencePrice !== undefined && referencePrice > 0 ? { referencePrice: String(referencePrice) } : {}),
-    ...(CONDITIONAL.has(draft.type) ? { triggerPrice: draft.triggerPrice } : {}),
-    ...(draft.type === 'trailing-stop' ? { trailingPercent: draft.trailingPercent } : {}),
-    ...(LIMIT_LIKE.has(draft.type) ? { timeInForce: draft.timeInForce, postOnly: draft.postOnly } : {}),
-    ...(draft.tpSlOpen && draft.takeProfit !== '' ? { takeProfit: draft.takeProfit } : {}),
-    ...(draft.tpSlOpen && draft.stopLoss !== '' ? { stopLoss: draft.stopLoss } : {}),
-    ...(closeMode ? { reduceOnly: true } : {}),
-    ...(leverage === undefined ? {} : { leverage }),
-  };
-  const validation = validateTicket(model, input);
+    reduceOnly: closeMode,
+    leverage: leverage === undefined ? '' : String(leverage),
+  }), [draft, coinQty, closeMode, leverage]);
+  const validation = orderFormValidation(form, validationDraft, referencePrice !== undefined && referencePrice > 0 ? { referencePrice } : {});
+  const preview = useOrderFormPreview({
+    form,
+    draft: validationDraft,
+    accountId: props.account.accountId,
+    ...(referencePrice === undefined ? {} : { referencePrice }),
+    ...(props.loadOrderPreview === undefined ? {} : { load: props.loadOrderPreview }),
+  });
   const localError = (() => {
     if (draft.qty === '') return undefined;
     if (closeMode && !hasClosePosition) return 'no-close-position';
@@ -530,7 +546,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     if (unit === 'quote' && coinQty === undefined) return 'quote-needs-price';
     return undefined;
   })();
-  const canSubmit = localError === undefined && validation.ok;
+  const canSubmit = localError === undefined && validation.ok && preview?.ok !== false && (preview?.issues?.length ?? 0) === 0;
   const submitDisabled = props.disabled === true || !canSubmit;
   const errorCode = localError ?? (validation.ok ? undefined : validation.code);
   /* 只点了「最优价」而没填数量时不要弹「数量无效」；有数量才进入校验提示。 */
@@ -546,7 +562,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     : Math.max(0, Math.min(100, Math.round((coinQty / maxCoin) * 100)));
   const selectedStop = Math.round(sliderPercent / 25) * 25;
 
-  function update(patch: Partial<TicketDraft>): void {
+  function update(patch: Partial<OrderFormDraft>): void {
     setTouched(true);
     setDraft((current) => ({ ...current, ...patch }));
   }
@@ -598,9 +614,13 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     setTouched(true);
     setDraft((current) => ({ ...current, side }));
     if (submitDisabled) return;
-    const result = ticketActionCall(model, { ...input, side }, 'binance-perp');
+    const result = orderFormCall(
+      form,
+      { ...validationDraft, side },
+      referencePrice !== undefined && referencePrice > 0 ? { referencePrice } : {},
+    );
     if (!result.ok) return;
-    props.submit({ actionName: 'order.place', args: result.call.args as Readonly<Record<string, unknown>> });
+    props.submit(result.call);
   }
 
   const effectiveLast = premium?.last ?? ticker?.last;
@@ -609,7 +629,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     ? funding
     : { fundingRate: premium.fundingRate, ...(premium.nextFundingTime === undefined ? {} : { nextFundingTime: premium.nextFundingTime }) };
   const changePct = ticker?.changePct;
-  const tifVisible = LIMIT_LIKE.has(draft.type);
+  const tifVisible = LIMIT_LIKE.has(orderType);
   const errorVisible = touched && hasAnyInput && errorCode !== undefined;
   const maxLabel = closeMode ? copy.maxClose : copy.maxOpen;
   const maxValue = closeMode
@@ -623,7 +643,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     <div
       className="dsh-invest-binance-perp"
       data-ticket
-      data-ticket-kind={model.kind}
+      data-ticket-kind={props.action.kind}
       data-book={bookState}
       data-side={draft.side}
       data-executor-ui="binance"
@@ -633,7 +653,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
       <div className="dsh-invest-binance-perp-head">
         <div className="dsh-invest-binance-perp-symbol">
           {props.onPickSymbol === undefined ? (
-            model.instruments.length === 0 ? (
+            props.instruments.length === 0 ? (
               <label className="dsh-invest-binance-perp-symbol-main">
                 <span className="dsh-invest-binance-perp-mark" aria-hidden="true">B</span>
                 <input
@@ -656,7 +676,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                   value={draft.instrument}
                   onChange={(event) => update({ instrument: event.target.value })}
                 >
-                  {model.instruments.map((entry) => (
+                  {props.instruments.map((entry) => (
                     <option key={entry.symbol} value={entry.symbol}>{entry.label ?? entry.symbol}</option>
                   ))}
                 </select>
@@ -774,16 +794,16 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
           {notice === undefined ? null : <p className="dsh-invest-binance-perp-notice" role="status">{notice}</p>}
 
           <div className="dsh-invest-binance-perp-select" data-ticket-type={draft.type}>
-            <span className="dsh-invest-binance-perp-type-value" aria-hidden="true">{copy.types[draft.type] ?? draft.type}</span>
+            <span className="dsh-invest-binance-perp-type-value" aria-hidden="true">{copy.types[orderType] ?? draft.type}</span>
             <select
               className="dsh-invest-binance-perp-type-select"
               data-ticket-type-select
               aria-label={t?.('executor.ticket.orderType') ?? '订单类型'}
               value={draft.type}
-              onChange={(event) => update({ type: event.target.value as OrderType })}
+              onChange={(event) => update({ type: event.target.value })}
             >
-              {model.orderTypes.map((type) => (
-                <option key={type} value={type} data-ticket-type-option={type}>{copy.types[type] ?? type}</option>
+              {entries.map(({ type }) => (
+                <option key={type} value={type} data-ticket-type-option={type}>{copy.types[type as OrderType] ?? type}</option>
               ))}
             </select>
             <button
@@ -798,16 +818,16 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                 <path d="M12 11v5M12 8h.01" strokeLinecap="round" />
               </svg>
             </button>
-            {typeHelp ? <div className="dsh-invest-binance-perp-type-help" role="tooltip">{copy.typeHelp[draft.type] ?? copy.orderTypeInfo}</div> : null}
+            {typeHelp ? <div className="dsh-invest-binance-perp-type-help" role="tooltip">{copy.typeHelp[orderType] ?? copy.orderTypeInfo}</div> : null}
             <i className="dsh-invest-binance-perp-type-divider" aria-hidden="true" />
             <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </div>
 
-          {LIMIT_LIKE.has(draft.type) || (MARKET_LIKE.has(draft.type) && draft.type !== 'market') ? (
+          {LIMIT_LIKE.has(orderType) || (MARKET_LIKE.has(orderType) && orderType !== 'market') ? (
             <div className="dsh-invest-binance-perp-price-row">
               <label className="dsh-invest-binance-perp-price-card">
                 <span className="dsh-invest-binance-perp-field-label">
-                  {LIMIT_LIKE.has(draft.type) ? `${copy.price} (${quoteUnit})` : `${copy.referencePrice} (${quoteUnit})`}
+                  {LIMIT_LIKE.has(orderType) ? `${copy.price} (${quoteUnit})` : `${copy.referencePrice} (${quoteUnit})`}
                 </span>
                 <input
                   className="dsh-invest-binance-perp-price-input"
@@ -818,7 +838,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                   onChange={(event) => { priceEdited.current = true; update({ price: event.target.value }); }}
                 />
               </label>
-              {LIMIT_LIKE.has(draft.type) ? (
+              {LIMIT_LIKE.has(orderType) ? (
                 <button
                   className="dsh-invest-binance-perp-best"
                   type="button"
@@ -832,7 +852,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             </div>
           ) : null}
 
-          {CONDITIONAL.has(draft.type) ? (
+          {CONDITIONAL.has(orderType) ? (
             <label className="dsh-invest-binance-perp-field">
               <span className="dsh-invest-binance-perp-field-label">{t?.('executor.ticket.triggerPrice') ?? '触发价'} ({quoteUnit})</span>
               <input
@@ -846,7 +866,7 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             </label>
           ) : null}
 
-          {draft.type === 'trailing-stop' ? (
+          {orderType === 'trailing-stop' ? (
             <label className="dsh-invest-binance-perp-field">
               <span className="dsh-invest-binance-perp-field-label">{t?.('executor.ticket.trailingPercent') ?? '追踪比例'}</span>
               <input
@@ -905,32 +925,6 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
             <button type="button" className="dsh-invest-binance-perp-plus" title={copy.transfer} aria-label={copy.transfer} onClick={() => setNotice(copy.transferNotice)}>+</button>
           </div>
 
-          {model.supportsTpSl ? (
-            <label className="dsh-invest-binance-perp-check">
-              <input
-                type="checkbox"
-                data-ticket-tpsl-toggle
-                checked={draft.tpSlOpen}
-                onChange={(event) => update({ tpSlOpen: event.target.checked })}
-              />
-              <span>{copy.tpsl}</span>
-            </label>
-          ) : null}
-          {model.supportsTpSl && draft.tpSlOpen ? (
-            <div className="dsh-invest-binance-perp-tpsl-fields">
-              <label className="dsh-invest-binance-perp-tpsl-field">
-                <span>{t?.('executor.ticket.takeProfit') ?? '止盈'}</span>
-                <input data-ticket-tp inputMode="decimal" value={draft.takeProfit} aria-label={t?.('executor.ticket.takeProfitPrice') ?? '止盈价'} onChange={(event) => update({ takeProfit: event.target.value })} />
-                <span className="dsh-invest-binance-perp-tpsl-unit">{quoteUnit}</span>
-              </label>
-              <label className="dsh-invest-binance-perp-tpsl-field">
-                <span>{t?.('executor.ticket.stopLoss') ?? '止损'}</span>
-                <input data-ticket-sl inputMode="decimal" value={draft.stopLoss} aria-label={t?.('executor.ticket.stopLossPrice') ?? '止损价'} onChange={(event) => update({ stopLoss: event.target.value })} />
-                <span className="dsh-invest-binance-perp-tpsl-unit">{quoteUnit}</span>
-              </label>
-            </div>
-          ) : null}
-
           <div className="dsh-invest-binance-perp-tif-row">
             {tifVisible ? (
               <label className="dsh-invest-binance-perp-tif">
@@ -938,15 +932,15 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                   data-ticket-tif
                   aria-label={t?.('executor.ticket.timeInForce') ?? '生效时间'}
                   value={draft.timeInForce}
-                  onChange={(event) => update({ timeInForce: event.target.value as TicketModel['timeInForces'][number] })}
+                  onChange={(event) => update({ timeInForce: event.target.value as OrderFormDraft['timeInForce'] })}
                 >
-                  {model.timeInForces.map((value) => (
+                  {timeInForces.map((value) => (
                     <option key={value} value={value}>{value}</option>
                   ))}
                 </select>
               </label>
             ) : null}
-            {draft.type === 'limit' && model.postOnly ? (
+            {orderType === 'limit' && activeEntry?.fields.includes('postOnly') === true ? (
               <label className="dsh-invest-binance-perp-post">
                 <input type="checkbox" data-ticket-post-only checked={draft.postOnly} onChange={(event) => update({ postOnly: event.target.checked })} />
                 <span>{copy.postOnly}</span>

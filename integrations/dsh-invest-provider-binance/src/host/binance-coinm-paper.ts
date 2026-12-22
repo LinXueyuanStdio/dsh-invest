@@ -56,6 +56,8 @@ import {
 } from './binance-paper-orders.ts';
 import { intentTickerOf, intentVenueOf } from './intent-instrument.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
+import type { SymbolFilters } from './binance-rest.ts';
+import { binanceOrderFormOf } from './order-form.ts';
 
 /** 一张反向合约缺省多少 USD；BTCUSD_PERP 就是 100。 */
 const DEFAULT_CONTRACT_SIZE = 100;
@@ -657,6 +659,31 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
 
     /* paper 不向交易所写保证金/持仓模式；由 account/config 事件记录，票据和视图立即生效。 */
     async configureAccount(): Promise<void> {},
+
+    async orderForm(input) {
+      const symbol = binanceCoinmSymbol(input.ticker);
+      let filters: SymbolFilters = {};
+      if (options.publicData !== undefined) {
+        filters = await options.publicData.filters(symbol).catch(() => ({} as SymbolFilters));
+      }
+      let leverageMax = MAX_LEVERAGE;
+      try {
+        const bracket = await options.accountData?.leverageBracket(symbol);
+        if (bracket?.maxLeverage !== undefined && bracket.maxLeverage > 0) leverageMax = bracket.maxLeverage;
+      } catch {
+        // 杠杆档位读不到：表单给执行器的上限，具体上限由下单时的交易所校验兜底。
+      }
+      return binanceOrderFormOf({
+        marketType: INVERSE_MARKET,
+        settleCurrency: 'BTC',
+        filters,
+        entryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
+        timeInForces: ['GTC', 'IOC', 'FOK'],
+        postOnly: true,
+        reduceOnly: true,
+        leverageMax,
+      });
+    },
 
     async place(intent, account) {
       const prefix = intentVenueOf(intent);

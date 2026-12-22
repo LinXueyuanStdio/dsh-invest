@@ -20,6 +20,7 @@ import type {
   ExecutorScope,
   HoldingView,
   OrderFill,
+  OrderForm,
   OrderIntent,
   PaperBar,
   PaperInstrument,
@@ -299,7 +300,40 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],
+    orderEntryTypes: ['limit', 'market'],
     selectable: true,
+
+    async orderForm(input): Promise<OrderForm> {
+      const symbol = fmpSymbolOf(input.ticker);
+      if (symbol === undefined) throw Object.assign(new Error('not-covered'), { code: 'not-covered' });
+      let instrument: PaperInstrument | undefined;
+      try {
+        instrument = await data?.instrument({ venue: options.venue, marketType: options.marketType, exchange: 'us', ticker: symbol });
+      } catch {
+        instrument = undefined;
+      }
+      const minQty = instrument?.minQty !== undefined && instrument.minQty > 0 ? instrument.minQty : 1;
+      const step = instrument?.stepSize !== undefined && instrument.stepSize > 0 ? instrument.stepSize : 1;
+      return {
+        currency: 'USD',
+        entries: [
+          { type: 'limit', fields: ['price'] },
+          { type: 'market', reference: 'last', fields: [] },
+        ],
+        quantity: {
+          unit: 'share',
+          minQty,
+          step,
+          ...(Number.isInteger(step) ? { precision: 0 } : {}),
+          ...(instrument?.minNotional === undefined || !(instrument.minNotional > 0) ? {} : { minNotional: instrument.minNotional }),
+        },
+        price: {
+          ...(instrument?.tickSize === undefined || !(instrument.tickSize > 0) ? {} : { tick: instrument.tickSize }),
+        },
+        settlement: { days: 1 },
+        feeds: ['ticker'],
+      };
+    },
 
     async place(intent, account) {
       const book = bookOf(account, sessionIdOf(intent));

@@ -1305,3 +1305,38 @@ test('接入时先让每个执行器公布一次账户快照', async () => {
 
   expect(primed).toEqual(['prime']);
 });
+
+test('orderForm 与 previewOrder 走会话里挂着的执行器', async () => {
+  const form = {
+    currency: 'USDT',
+    entries: [{ type: 'market', fields: [] as const }],
+    quantity: { unit: 'coin' as const, minQty: 0, step: 0 },
+    price: {},
+  };
+  const { host } = await rig({
+    build: () => [{
+      ...fakeExecutor().executor,
+      orderForm: async ({ ticker }: { readonly ticker: string }) => ticker === 'BTC/USDT' ? form : null,
+      previewOrder: async () => ({ ok: true, qty: 1, price: 10, notional: 10 }),
+    }],
+  });
+  await host.create(header(), 'human:lxy');
+  await expect(host.orderForm(SESSION, { accountId: ACCOUNT.accountId, ticker: 'BTC/USDT' })).resolves.toEqual(form);
+  await expect(host.orderForm(SESSION, { accountId: ACCOUNT.accountId, ticker: 'ETH/USDT' })).resolves.toBeNull();
+  await expect(host.previewOrder(SESSION, {
+    accountId: ACCOUNT.accountId, ticker: 'BTC/USDT', side: 'buy', type: 'market', qty: '1',
+  })).resolves.toEqual({ ok: true, qty: 1, price: 10, notional: 10 });
+  await expect(host.orderForm('exs_missing', { accountId: ACCOUNT.accountId, ticker: 'BTC/USDT' })).rejects.toThrow('not-found');
+  await expect(host.orderForm(SESSION, { accountId: 'nope', ticker: 'BTC/USDT' })).rejects.toThrow('account-not-found');
+  await host.close(SESSION);
+  await expect(host.orderForm(SESSION, { accountId: ACCOUNT.accountId, ticker: 'BTC/USDT' })).rejects.toThrow('not-found');
+});
+
+test('没有挂着的执行器时不提供表单与预览', async () => {
+  const { host } = await rig();
+  await host.create(header(), 'human:lxy');
+  await expect(host.orderForm(SESSION, { accountId: ACCOUNT.accountId, ticker: 'BTC/USDT' })).resolves.toBeNull();
+  await expect(host.previewOrder(SESSION, {
+    accountId: ACCOUNT.accountId, ticker: 'BTC/USDT', side: 'buy', type: 'limit', qty: '1', price: '10',
+  })).resolves.toBeNull();
+});

@@ -475,3 +475,29 @@ describe('对账与探测', () => {
     expect(result.message).toContain('longbridge-http-500');
   });
 });
+
+describe('下单表单', () => {
+  it('港股表单：限价 / 市价、T+0、HKD、整手与最小价差来自行情', async () => {
+    const { executor } = makeExecutor({
+      'POST /quote/quotes': () => ({
+        status: 200,
+        body: JSON.stringify({ code: 0, data: { secu_quote: [{ symbol: '700.HK', last_done: '350', lot_size: '100', price_spread: '0.1' }] } }),
+      }),
+    });
+    const form = await executor.orderForm!({ account: ACCOUNT, ticker: '700.HK' });
+    expect(form?.entries.map((entry) => entry.type)).toEqual(['limit', 'market']);
+    expect(form?.settlement?.days).toBe(0);
+    expect(form?.currency).toBe('HKD');
+    expect(form?.quantity).toMatchObject({ unit: 'share', minQty: 100, step: 100 });
+    expect(form?.price.tick).toBe(0.1);
+  });
+
+  it('行情里没有规格时按未知处理；不认识的标的抛 not-covered', async () => {
+    const { executor } = makeExecutor();
+    const form = await executor.orderForm!({ account: ACCOUNT, ticker: 'AAPL.US' });
+    expect(form?.quantity).toMatchObject({ minQty: 0, step: 0 });
+    expect(form?.price.tick).toBeUndefined();
+    expect(form?.currency).toBe('USD');
+    await expect(executor.orderForm!({ account: ACCOUNT, ticker: 'not-a-symbol' })).rejects.toMatchObject({ code: 'not-covered' });
+  });
+});

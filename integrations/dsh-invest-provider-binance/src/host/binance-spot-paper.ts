@@ -60,6 +60,8 @@ import {
 } from './binance-paper-orders.ts';
 import { intentTickerOf, intentVenueOf } from './intent-instrument.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
+import type { SymbolFilters } from './binance-rest.ts';
+import { binanceOrderFormOf } from './order-form.ts';
 
 /** 一个现货持仓（只做多）。 */
 interface SpotPositionState {
@@ -416,6 +418,23 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     timeInForces: ['GTC', 'IOC', 'FOK'],
     postOnly: true,
     selectable: true,
+
+    async orderForm(input) {
+      const symbol = upstreamTickerOf({ ticker: input.ticker, market: 'spot' });
+      let filters: SymbolFilters = {};
+      if (options.publicData !== undefined) {
+        filters = await options.publicData.filters(symbol).catch(() => ({} as SymbolFilters));
+      }
+      return binanceOrderFormOf({
+        marketType: 'spot',
+        settleCurrency: 'USDT',
+        filters,
+        entryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market'],
+        timeInForces: ['GTC', 'IOC', 'FOK'],
+        postOnly: true,
+        reduceOnly: false,
+      });
+    },
 
     async place(intent, account) {
       const prefix = intentVenueOf(intent);

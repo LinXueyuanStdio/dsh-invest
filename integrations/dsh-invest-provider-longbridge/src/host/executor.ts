@@ -19,6 +19,7 @@
 import type {
   CredentialTarget,
   HoldingView,
+  OrderForm,
   OrderIntent,
   OrderStatusView,
   RestingOrder,
@@ -372,16 +373,69 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
     return await options.credentials.read(target);
   }
 
+  /** 行情报价里带一手股数与最小价差；读不到时表单按未知规格处理。 */
+  async function quoteSpecOf(account: TradingAccount, symbol: string): Promise<{ readonly lotSize?: number; readonly priceSpread?: number }> {
+    try {
+      const client = await clientFor(account, await readCredentials(account));
+      const { data } = await client.request('POST', '/quote/quotes', { body: { symbol: [symbol] } });
+      const rows = asRecord(data)?.['secu_quote'];
+      const row = Array.isArray(rows) ? asRecord(rows[0]) : undefined;
+      if (row === undefined) return {};
+      const lotSize = numberOf(row['lot_size']);
+      const priceSpread = numberOf(row['price_spread']);
+      return {
+        ...(lotSize === undefined || !(lotSize > 0) ? {} : { lotSize }),
+        ...(priceSpread === undefined || !(priceSpread > 0) ? {} : { priceSpread }),
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  function currencyOfSymbol(symbol: string): string {
+    const suffix = symbol.slice(symbol.lastIndexOf('.') + 1);
+    if (suffix === 'HK') return 'HKD';
+    if (suffix === 'SG') return 'SGD';
+    return 'USD';
+  }
+
   return {
     id: EXECUTOR_ID,
     modes: ['testnet', 'live'],
     credentials: options.credentials,
     market: 'spot',
     orderTypes: ['limit', 'market'],
-    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
+    orderEntryTypes: ['limit', 'market'],
     timeInForces: ['GTC'],
     postOnly: false,
     credentialFields: CREDENTIAL_FIELDS,
+
+    async orderForm(input): Promise<OrderForm> {
+      let symbol: string;
+      try {
+        symbol = normalizeLongbridgeSymbol(input.ticker);
+      } catch {
+        throw executionError('not-covered', `longbridge-instrument-invalid: ${input.ticker}`);
+      }
+      const spec = await quoteSpecOf(input.account, symbol);
+      return {
+        currency: currencyOfSymbol(symbol),
+        entries: [
+          { type: 'limit', fields: ['price'] },
+          { type: 'market', reference: 'last', fields: [] },
+        ],
+        quantity: {
+          unit: 'share',
+          minQty: spec.lotSize ?? 0,
+          step: spec.lotSize ?? 0,
+        },
+        price: {
+          ...(spec.priceSpread === undefined ? {} : { tick: spec.priceSpread }),
+        },
+        settlement: { days: 0 },
+        feeds: ['book', 'ticker'],
+      };
+    },
 
     async place(
       intent: OrderIntent,

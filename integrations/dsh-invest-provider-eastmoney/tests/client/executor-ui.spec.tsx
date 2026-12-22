@@ -3,6 +3,18 @@ import { expect, it } from 'vitest';
 import { resolveExecutorUi, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { registerEastmoneyExecutorUi } from '../../src/client/executor-ui.tsx';
 
+const FORM = {
+  currency: 'CNY',
+  entries: [
+    { type: 'limit', fields: ['price'] as const },
+    { type: 'market', reference: 'last' as const, fields: [] as const },
+  ],
+  quantity: { unit: 'share' as const, minQty: 100, step: 100 },
+  price: { tick: 0.01 },
+  settlement: { days: 1 },
+  feeds: ['book', 'ticker'] as const,
+};
+
 it('registers Eastmoney ETF/stock UI through the venue prefix', () => {
   let cleanup: (() => void) | undefined;
   registerEastmoneyExecutorUi({ effect: (fn) => { cleanup = fn(); } });
@@ -35,7 +47,9 @@ it('renders the Eastmoney A-share form', () => {
       } as unknown as TicketUiProps['action'],
       instruments: [{ symbol: '510300.SH' }],
       book: [{ price: '3.980', qty: '1000', side: 'bid' }, { price: '3.984', qty: '800', side: 'ask' }],
-      submit: () => {},
+      form: FORM,
+      form: FORM,
+    submit: () => {},
     };
     const html = renderToStaticMarkup(<Ticket {...props} />);
     expect(html).toContain('data-executor-ui="eastmoney"');

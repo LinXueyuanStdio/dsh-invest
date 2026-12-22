@@ -1,7 +1,9 @@
 import {
   createExecutorWorker,
+  normalizeOrderForm,
   type ActionCall, type ActionDescriptor, type ExecutorAccount,
   type ExecutorMode, type ExecutorReceipt, type Executor, type PendingExecutorEvent,
+  type OrderForm, type OrderFormPreview, type OrderFormPreviewRequest,
   type RecoveryOrder,
 } from 'dsh-invest-executor';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
@@ -244,19 +246,11 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   const shares = input.trading.marketType === 'stock' || input.trading.marketType === 'etf';
   const capabilities = {
     ...(input.trading.orderTypes === undefined ? {} : { orderTypes: input.trading.orderTypes }),
-    ...(input.trading.timeInForces === undefined ? {} : { timeInForces: input.trading.timeInForces }),
-    ...(input.trading.postOnly === undefined ? {} : { postOnly: input.trading.postOnly }),
-    ...(input.trading.lotSize === undefined ? {} : { lotSize: input.trading.lotSize }),
     ...(input.trading.settleCurrency === undefined ? {} : { priceUnit: input.trading.settleCurrency }),
     ...(input.trading.lotSize === undefined
       ? {}
       : { quantityUnit: (!shares && input.trading.lotSize > 1 ? 'lot' : 'share') as 'lot' | 'share' }),
-    ...(input.trading.settlementDays === undefined ? {} : { settlementDays: input.trading.settlementDays }),
     ...(input.trading.supportsTpSl === undefined ? {} : { supportsTpSl: input.trading.supportsTpSl }),
-    ...(input.trading.priceLimitBps === undefined
-      ? {}
-      : { priceLimitPct: { up: input.trading.priceLimitBps / 100, down: input.trading.priceLimitBps / 100 } }),
-    ...(input.trading.feeSchedule === undefined ? {} : { feeSchedule: input.trading.feeSchedule }),
   };
   const actions: readonly ActionDescriptor[] = Object.freeze([
     {
@@ -1093,6 +1087,69 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     return { requestId: call.actionId, status: 'accepted', data: { positionMode } };
   }
 
+  async function orderFormOf(request: { readonly ticker: string }): Promise<OrderForm | null> {
+    const build = input.trading.orderForm;
+    if (build === undefined) return null;
+    const form = await build.call(input.trading, { account: tradingAccount, ticker: request.ticker });
+    if (form === undefined) return null;
+    const normalized = normalizeOrderForm(form);
+    if (normalized === undefined) throw new Error('order-form-invalid');
+    return normalized;
+  }
+
+  function amountOf(value: string | undefined): number | undefined {
+    if (value === undefined || value === '') return undefined;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  }
+
+  async function previewOrderOf(request: OrderFormPreviewRequest): Promise<OrderFormPreview | null> {
+    const preview = input.trading.previewOrder;
+    if (preview === undefined) return null;
+    const qty = amountOf(request.qty);
+    if (qty === undefined) return { ok: false, issues: ['bad-qty'] };
+    const limitLike = request.type === 'limit' || request.type === 'stop-limit' || request.type === 'take-profit-limit';
+    const marketLike = request.type === 'market' || request.type === 'stop-market'
+      || request.type === 'take-profit-market' || request.type === 'trailing-stop';
+    if (!limitLike && !marketLike) return { ok: false, issues: ['unsupported-order-type'] };
+    const price = amountOf(request.price);
+    const referencePrice = amountOf(request.referencePrice) ?? price;
+    if (limitLike && price === undefined) return { ok: false, issues: ['bad-price'] };
+    if (marketLike && referencePrice === undefined) return { ok: false, issues: ['bad-price'] };
+    const instrument = orderInstrumentRefOf({
+      venue: input.trading.venue ?? input.account.venue,
+      ticker: request.ticker,
+      ...((input.marketType ?? input.trading.marketType) === undefined ? {} : { market: input.marketType ?? input.trading.marketType }),
+    }, input.marketType ?? input.trading.marketType);
+    if (instrument === undefined) return { ok: false, issues: ['instrument-identity-missing'] };
+    const base = {
+      clientOrderId: `preview:${request.accountId}:${request.ticker}`,
+      executorSessionId: input.executorSessionId,
+      accountId: tradingAccount.id,
+      instrument,
+      side: request.side,
+      qty,
+      basis: 'order-preview',
+      ...(request.leverage === undefined ? {} : { leverage: request.leverage }),
+      ...(request.reduceOnly === true ? { reduceOnly: true } : {}),
+      ...(request.type === 'take-profit-limit' || request.type === 'take-profit-market' ? { stopKind: 'take-profit' as const } : {}),
+    };
+    const intent: OrderIntent = limitLike
+      ? { ...base, type: 'limit', limitPrice: price! }
+      : { ...base, type: 'market', referencePrice: referencePrice! };
+    const result = await preview.call(input.trading, intent, tradingAccount);
+    if (result === undefined) return null;
+    const issues = result.issues === undefined ? [] : [...new Set(result.issues)];
+    return {
+      ok: issues.length === 0,
+      qty: result.qty,
+      price: result.price,
+      notional: result.notional,
+      ...(result.fee === undefined ? {} : { fee: result.fee }),
+      ...(issues.length === 0 ? {} : { issues }),
+    };
+  }
+
   const worker = createExecutorWorker({
     executorId: input.executorId,
     pluginId: input.pluginId,
@@ -1124,6 +1181,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     pumpOne: (authorize) => worker.pumpOne(authorize),
     // 接入即公布一次账户事实：账本在执行器手里时，不报就没有持仓/余额可读。
     prime: () => writeSnapshot(),
+    orderForm: orderFormOf,
+    previewOrder: previewOrderOf,
     drain: () => worker.drain?.() ?? Promise.resolve(),
     recover: (input) => worker.recover?.(input) ?? Promise.resolve(),
     syncOrders: (input) => worker.syncOrders?.(input) ?? Promise.resolve(),

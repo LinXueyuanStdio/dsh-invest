@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorJournalFrame, ExecutorSessionCreateInput, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorJournalFrame, ExecutorSessionCreateInput, ExecutorSessionSummaryView, ExecutorSessionView, OrderForm, OrderFormPreview, OrderFormPreviewRequest } from 'dsh-invest-executor-api';
 import { encodeWorkspaceHeader, SESSION_HEADER, WORKSPACE_HEADER } from '../shared/session.ts';
 import { muxExecutorPort, type ExecutorPort } from './mux/port.ts';
 import { withSessionHeader } from './session.ts';
@@ -250,6 +250,27 @@ export function readExecutorSessionEquity(
     hasOlder: body.hasOlder === true,
     marks: Array.isArray(body.marks) ? body.marks : [],
   }));
+}
+
+
+/** 读执行器按「账户 + 标的」产出的下单表单；`form: null` 表示执行器不提供表单。 */
+export function readExecutorOrderForm(
+  executorSessionId: string,
+  input: { readonly accountId: string; readonly ticker: string },
+): Promise<{ readonly form: OrderForm | null }> {
+  const query = new URLSearchParams({ accountId: input.accountId, ticker: input.ticker });
+  return call(`/${encodeURIComponent(executorSessionId)}/order-form?${query.toString()}`, {}, READ_TIMEOUT_MS);
+}
+
+/** 只算不下的下单预览；`preview: null` 表示执行器没有 previewOrder。 */
+export function previewExecutorOrder(
+  executorSessionId: string,
+  request: OrderFormPreviewRequest,
+): Promise<{ readonly preview: OrderFormPreview | null }> {
+  return call(`/${encodeURIComponent(executorSessionId)}/order-preview`, {
+    method: 'POST',
+    body: JSON.stringify(request),
+  });
 }
 
 export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {

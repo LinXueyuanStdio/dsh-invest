@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorSessionView, InstrumentRef, PositionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest, PositionView } from 'dsh-invest-executor-api';
 import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { TicketFundingRate, TicketMarkPrice, TicketTicker } from 'dsh-invest-executor-ui';
 import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
@@ -57,6 +57,8 @@ export interface SessionShellProps {
   onStop?(): void;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
+  loadOrderForm?: (accountId: string, ticker: string) => Promise<OrderForm | null>;
+  loadOrderPreview?: (request: OrderFormPreviewRequest) => Promise<OrderFormPreview | null>;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   /** 盘口推送；首屏仍由 loadBook，后续更新走订阅（market 的 `orderbook` 通道）。 */
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
@@ -130,6 +132,8 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     t,
     view,
     ui,
+    loadOrderForm: props.loadOrderForm,
+    loadOrderPreview: props.loadOrderPreview,
     loadBook: props.loadBook,
     ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
     ...(props.subscribeTicker === undefined ? {} : { subscribeTicker: props.subscribeTicker }),

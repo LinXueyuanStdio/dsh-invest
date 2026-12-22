@@ -16,7 +16,7 @@ export {
   ashareEtfIsT0,
   isChiNext,
   isStarMarket,
-  starQuantityRuleOf,
+  ashareQuantityRuleOf,
 } from './ashare.ts';
 
 export { cashPaperExecution, type CashPaperMarket } from './execution.ts';

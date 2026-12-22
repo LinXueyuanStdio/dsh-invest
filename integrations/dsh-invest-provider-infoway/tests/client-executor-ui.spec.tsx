@@ -3,6 +3,18 @@ import { expect, it } from 'vitest';
 import { resolveExecutorUi, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { registerInfowayExecutorUI } from '../src/client/executor-ui.tsx';
 
+const FORM = {
+  currency: 'USD',
+  entries: [
+    { type: 'limit', fields: ['price'] as const },
+    { type: 'market', reference: 'last' as const, fields: [] as const },
+  ],
+  quantity: { unit: 'share' as const, minQty: 1, step: 1 },
+  price: { tick: 0.01 },
+  settlement: { days: 1 },
+  feeds: ['book', 'ticker'] as const,
+};
+
 it('registers every infoway venue through the prefix', () => {
   let cleanup: (() => void) | undefined;
   registerInfowayExecutorUI({ effect: (fn) => { cleanup = fn(); } });
@@ -35,7 +47,9 @@ it('renders the Infoway multi-market form', () => {
       } as TicketUiProps['action'],
       instruments: [{ symbol: 'AAPL' }],
       book: [{ price: '189.40', qty: '120', side: 'bid' }, { price: '189.50', qty: '90', side: 'ask' }],
-      submit: () => {},
+      form: FORM,
+      form: FORM,
+    submit: () => {},
     };
     const html = renderToStaticMarkup(<Ticket {...props} />);
     expect(html).toContain('data-executor-ui="infoway"');

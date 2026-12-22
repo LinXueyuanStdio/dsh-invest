@@ -41,8 +41,10 @@ import {
   type BinanceCredentials,
   type BinanceFetch,
   type CredentialPrefixDefaults,
+  type SymbolFilters,
 } from './binance-rest.ts';
 import { executionError } from './execution-error.ts';
+import { binanceOrderFormOf } from './order-form.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
 const orderPrice = (intent: OrderIntent): number =>
@@ -345,6 +347,31 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       await alignAccount(account, credentials, symbol, account.leverage, {
         ...(settings.marginMode === undefined ? {} : { marginMode: settings.marginMode }),
         ...(settings.positionMode === undefined ? {} : { positionMode: settings.positionMode }),
+      });
+    },
+
+    async orderForm(input) {
+      const symbol = upstreamTickerOf({ ticker: input.ticker, market: LINEAR_MARKET });
+      const filters: SymbolFilters = await rest.filtersFor(input.account, symbol, '/fapi/v1/exchangeInfo');
+      let leverageMax = 125;
+      try {
+        const credentials = rest.credentialsOf(input.account, await readCredentials(input.account));
+        if (credentials !== undefined) {
+          const cap = await leverageCapOf(input.account, credentials, symbol);
+          if (cap !== undefined && cap > 0) leverageMax = cap;
+        }
+      } catch {
+        // 档位读不到时用执行器的上限，具体由下单时的交易所校验兜底。
+      }
+      return binanceOrderFormOf({
+        marketType: LINEAR_MARKET,
+        settleCurrency: 'USDT',
+        filters,
+        entryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
+        timeInForces: ['GTC', 'IOC', 'FOK'],
+        postOnly: true,
+        reduceOnly: true,
+        leverageMax,
       });
     },
 

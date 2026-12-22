@@ -1,6 +1,6 @@
 /** 把 provider 明确选定的现金市场接到宿主的模拟行情和会话账本。 */
 import type { ExecutionFacet, LocalizedText, PaperMarketRef } from 'dsh-invest';
-import { ashareCodeOf, ashareEtfIsT0, isChiNext, isStarMarket, starQuantityRuleOf } from './ashare.ts';
+import { ashareCodeOf, ashareEtfIsT0, ashareQuantityRuleOf, isChiNext, isStarMarket } from './ashare.ts';
 import { createCashPaperExecutor, type CashPaperInstrumentRef, type CashPaperRules } from './cash-paper.ts';
 
 export interface CashPaperMarket {
@@ -40,13 +40,13 @@ function rulesOf(spec: CashPaperMarket): CashPaperRules {
   }
   return {
     ...common,
-    quantityRuleOf: (ref) => starQuantityRuleOf(ref.code),
+    quantityRuleOf: (ref) => ashareQuantityRuleOf(ref.code),
     priceLimitBpsOf(ref, name) {
       if (/^(?:4|8|92)/.test(ashareCodeOf(ref.code) ?? '')) return 3_000;
       if (isStarMarket(ref.code) || isChiNext(ref.code)) return 2_000;
       return /^\*?ST/i.test(name?.trim() ?? '') ? 500 : 1_000;
     },
-    priceCageBpsOf: spec.daily ? undefined : (ref) => isStarMarket(ref.code) || isChiNext(ref.code) ? 200 : undefined,
+    priceCageBpsOf: spec.daily ? undefined : () => 200,
     fee: { commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true },
   };
 }

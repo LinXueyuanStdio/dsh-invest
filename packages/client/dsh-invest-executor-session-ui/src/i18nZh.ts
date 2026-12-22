@@ -948,6 +948,12 @@ export const DICT_ZH = {
   'executor.chat.action.rejectedStatus': '被拒绝',
   'executor.chat.turn.causePush': '行情推送',
   'executor.chat.turn.causeRestore': '重启恢复',
+  'executor.ticket.form.loading': '正在读取下单设置',
+  'executor.ticket.form.failed': '读取下单设置失败',
+  'executor.ticket.form.retry': '重试',
+  'executor.ticket.form.noForm': '这个执行器没有下单界面',
+  'executor.ticket.form.notCovered': '这个标的不能下单',
+  'executor.ticket.form.pickInstrument': '换标的',
 } as const;
 
 /** 本包的字典 key。 */

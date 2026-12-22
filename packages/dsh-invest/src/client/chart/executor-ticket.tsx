@@ -30,7 +30,7 @@ import {
   translatorFor,
   type Translate,
 } from 'dsh-invest-executor-session-ui';
-import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction } from '../executor-session-api.ts';
+import { createExecutorSession, decideExecutorSessionApproval, previewExecutorOrder, readExecutorOrderForm, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction } from '../executor-session-api.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace } from '../session.ts';
 import { LIVE_EXECUTOR_SESSION_ID } from '../../shared/session.ts';
@@ -406,22 +406,7 @@ export function ChartExecutorTicket({ text, api, locale, instrument, accountsHos
     }
     : undefined;
   const pending = view !== undefined && ui !== undefined ? pendingApprovalOf(view, ui) : [];
-  const surfaceView = view === undefined
-    ? undefined
-    : {
-      ...view,
-      actions: view.actions.map((action) => action.target.kind === 'executor' && action.name === 'order.place'
-        ? {
-          ...action,
-          capabilities: {
-            ...action.capabilities,
-            ...(match?.executor.orderEntryTypes === undefined ? {} : { orderTypes: match.executor.orderEntryTypes }),
-            ...(match?.executor.timeInForces === undefined ? {} : { timeInForces: match.executor.timeInForces }),
-            ...(match?.executor.postOnly === undefined ? {} : { postOnly: match.executor.postOnly }),
-          },
-        }
-        : action),
-    };
+  const surfaceView = view;
   const dock = surfaceView !== undefined && ui !== undefined && seed !== undefined
     ? buildDockViews({
       t,
@@ -432,6 +417,12 @@ export function ChartExecutorTicket({ text, api, locale, instrument, accountsHos
       /* 图表里的下单面板和会话页一样有盘口；少了这一对，ticket 的盘口整块不出现。 */
       loadBook: bookFeed.loadBook,
       subscribeBook: bookFeed.subscribeBook,
+      loadOrderForm: (accountId, ticker) => viewId === undefined
+        ? Promise.resolve(null)
+        : readExecutorOrderForm(viewId, { accountId, ticker }).then((read) => read.form),
+      loadOrderPreview: (request) => viewId === undefined
+        ? Promise.resolve(null)
+        : previewExecutorOrder(viewId, request).then((read) => read.preview),
     })
     : undefined;
   const decide = (actionId: string, outcome: 'approved' | 'rejected'): void => {

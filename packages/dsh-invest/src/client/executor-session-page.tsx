@@ -9,7 +9,7 @@ import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import type { ExecutorEquityPointView } from './executor-session-api.ts';
-import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, equityStartOf, linkExecutorSession, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
+import { controlExecutorSession, decideExecutorSessionApproval, equitySeriesOf, equityStartOf, linkExecutorSession, previewExecutorOrder, readExecutorOrderForm, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorEquity, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { Button, IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ExecutorSessionErrorDialog } from './components/executor-session-error-dialog.tsx';
 import { createBookFeed, createMarketFactsFeed } from './executor-depth.ts';
@@ -741,13 +741,9 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
       const targetId = action.target.executorId;
       const executor = view.executors.find((entry) => entry.executorId === targetId);
       const list = instrumentListOf(executor);
-      const info = executorInfos[targetId];
       const capabilities = {
         ...action.capabilities,
         ...(list === undefined || list.length === 0 ? {} : { instruments: list }),
-        ...(info?.orderEntryTypes === undefined ? {} : { orderTypes: info.orderEntryTypes }),
-        ...(info?.timeInForces === undefined ? {} : { timeInForces: info.timeInForces }),
-        ...(info?.postOnly === undefined ? {} : { postOnly: info.postOnly }),
       };
       return Object.keys(capabilities).length === 0 ? action : { ...action, capabilities };
     }),
@@ -852,7 +848,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
       {...(equityError === undefined ? {} : { error: equityError })}
       status={view.status}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} instrumentsLoading={instrumentsLoading} onOrderInstrumentChange={rememberInstrument} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} subscribeTicker={factsFeed.subscribeTicker} subscribeMarkPrice={factsFeed.subscribeMarkPrice} subscribeFundingRate={factsFeed.subscribeFundingRate} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
+    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'running' && !isLiveExecutorSession(executorSessionId) ? () => control('stop') : undefined} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} instrumentsLoading={instrumentsLoading} onOrderInstrumentChange={rememberInstrument} loadOrderForm={(accountId: string, ticker: string) => readExecutorOrderForm(executorSessionId, { accountId, ticker }).then((read) => read.form)} loadOrderPreview={(request) => previewExecutorOrder(executorSessionId, request).then((read) => read.preview)} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} subscribeTicker={factsFeed.subscribeTicker} subscribeMarkPrice={factsFeed.subscribeMarkPrice} subscribeFundingRate={factsFeed.subscribeFundingRate} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
       {actionError === undefined ? null : (
         <ExecutorSessionErrorDialog
           t={translate}

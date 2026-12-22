@@ -9,7 +9,7 @@ import { expect, it, vi } from 'vitest';
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import { SESSION_UI_CSS, SessionShell } from '../src/index.ts';
 import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
-import { flush, mount, sessionView, withPendingApproval, HM } from './helpers.ts';
+import { flush, mount, sessionView, ticketFormFor, withPendingApproval, HM } from './helpers.ts';
 
 function noApproval(): ExecutorSessionView {
   const base = sessionView();
@@ -26,7 +26,7 @@ function openUi(view: ExecutorSessionView) {
 it('宽屏下单页把图放在 ticket 左侧', () => {
   const view = noApproval();
   const html = renderToStaticMarkup(
-    <SessionShell view={view} ui={openUi(view)} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
+    <SessionShell loadOrderForm={ticketFormFor} view={view} ui={openUi(view)} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
   );
   expect(html).toContain('data-order-wide');
   expect(html).toContain('data-order-chart');
@@ -45,19 +45,19 @@ it('收起 dock、切到持仓/挂单、审批接管时不挂图', () => {
     accountIds: view.accounts.map((entry) => entry.accountId),
   });
   const collapsedHtml = renderToStaticMarkup(
-    <SessionShell view={view} ui={collapsed} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
+    <SessionShell loadOrderForm={ticketFormFor} view={view} ui={collapsed} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
   );
   expect(collapsedHtml).not.toContain('data-order-chart-probe');
 
   const positionsUi = reduceSessionUi(openUi(view), { type: 'select-tab', tab: 'positions' });
   const positionsHtml = renderToStaticMarkup(
-    <SessionShell view={view} ui={positionsUi} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
+    <SessionShell loadOrderForm={ticketFormFor} view={view} ui={positionsUi} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
   );
   expect(positionsHtml).not.toContain('data-order-chart-probe');
 
   const pending = withPendingApproval(view);
   const pendingHtml = renderToStaticMarkup(
-    <SessionShell view={pending} ui={openUi(pending)} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
+    <SessionShell loadOrderForm={ticketFormFor} view={pending} ui={openUi(pending)} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
   );
   expect(pendingHtml).not.toContain('data-order-chart-probe');
 });
@@ -95,7 +95,7 @@ it('ticket 换标的时把新标的交给图', async () => {
 it('分栏把手用键盘调宽，Home 复位', async () => {
   const view = noApproval();
   const shell = mount(
-    <SessionShell view={view} ui={openUi(view)} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
+    <SessionShell loadOrderForm={ticketFormFor} view={view} ui={openUi(view)} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
   );
   await flush(() => {});
   const wide = shell.query('[data-order-wide]') as HTMLElement;
@@ -114,7 +114,7 @@ it('标的右侧的详情按钮把当前 subject 交给宿主', async () => {
   const view = noApproval();
   const onOpenInstrument = vi.fn();
   const shell = mount(
-    <SessionShell view={view} ui={openUi(view)} onUi={() => {}} onOpenInstrument={onOpenInstrument} />,
+    <SessionShell loadOrderForm={ticketFormFor} view={view} ui={openUi(view)} onUi={() => {}} onOpenInstrument={onOpenInstrument} />,
   );
   await flush(() => {});
   const button = shell.query('[data-ticket-open-instrument]') as HTMLButtonElement;

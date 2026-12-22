@@ -11,8 +11,8 @@
  * @module dsh-invest-provider-binance/client
  */
 
-import { useState, type CSSProperties, type ReactElement } from 'react';
-import { createTicketDraft, createTicketModel, Ticket, translatorFor } from 'dsh-invest-executor-ticket';
+import type { CSSProperties, ReactElement } from 'react';
+import { ProviderOrderFormTicket } from 'dsh-invest-executor-ticket';
 import { BinancePerpTicket } from './perp-ticket.tsx';
 import { installPremiumData, premiumDataOf } from './premium-data.ts';
 import {
@@ -66,40 +66,10 @@ function BinanceHeader({ label, kind, equity, currency, copy }: { label: string;
 }
 
 function BinanceGenericTicket(props: TicketUiProps): ReactElement {
-  const model = createTicketModel(props.action, undefined, { allowEmptyInstruments: true });
-  const [draft, setDraft] = useState(() => {
-    const base = createTicketDraft(model);
-    if (props.seed === undefined) return base;
-    return {
-      ...base,
-      instrument: model.instruments.some((entry) => entry.symbol === props.seed!.instrument) ? props.seed!.instrument : base.instrument,
-      side: props.seed.side,
-      type: props.seed.type,
-      qty: props.seed.qty,
-      price: props.seed.price ?? base.price,
-      reduceOnly: props.seed.reduceOnly === true,
-      tpSlOpen: props.seed.tpSlOpen === true,
-    };
-  });
   return (
     <div data-executor-ui="binance" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6, minWidth: 0 }}>
-      <BinanceHeader label={props.account.label} kind={model.kind} equity={props.account.equity} currency={props.account.currency} copy={copyOf(props.t?.locale)} />
-      <Ticket
-        t={props.t ?? translatorFor('zh')}
-        model={model}
-        draft={draft}
-        {...(props.executor.marketType === undefined ? {} : { market: props.executor.marketType })}
-        book={props.book}
-        {...(props.position === undefined ? {} : { position: props.position })}
-        {...(props.disabled === undefined ? {} : { disabled: props.disabled })}
-        {...(props.loadBook === undefined ? {} : { loadBook: props.loadBook })}
-        {...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook })}
-        {...(props.onPickSymbol === undefined ? {} : { onPickSymbol: props.onPickSymbol })}
-        {...(props.onInstrumentChange === undefined ? {} : { onInstrumentChange: props.onInstrumentChange })}
-        {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
-        onChange={setDraft}
-        onSubmit={(call) => { props.submit({ actionName: call.name, args: call.args as Readonly<Record<string, unknown>> }); }}
-      />
+      <BinanceHeader label={props.account.label} kind={props.executor.kind} equity={props.account.equity} currency={props.account.currency} copy={copyOf(props.t?.locale)} />
+      <ProviderOrderFormTicket {...props} />
     </div>
   );
 }

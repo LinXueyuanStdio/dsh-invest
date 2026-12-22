@@ -17,6 +17,8 @@ export interface ActionFact {
   readonly result?: 'accepted' | 'rejected' | 'unknown';
   /** 拒单/失败码或说明；来自 action/result 的 data.error / data.code。 */
   readonly reason?: string;
+  /** 执行器回执的 data.message；比适配层的 code 更具体。 */
+  readonly message?: string;
 }
 
 function plain(value: unknown): Record<string, unknown> | undefined {
@@ -72,8 +74,13 @@ export function foldActionFact(
   if (result === undefined) return undefined;
   const resultData = plain(data?.['data']);
   const reason = textOf(resultData?.['error']) ?? textOf(resultData?.['code']);
+  const message = textOf(resultData?.['message']) ?? reason;
   const next = new Map(facts);
-  next.set(actionId, { ...factsOfAction, result, ...(reason === undefined ? {} : { reason }) });
+  next.set(actionId, {
+    ...factsOfAction, result,
+    ...(reason === undefined ? {} : { reason }),
+    ...(message === undefined ? {} : { message }),
+  });
   return next;
 }
 

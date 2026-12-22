@@ -1,8 +1,9 @@
 import type { ComponentType } from 'react';
 import type {
-  AccountView, ActionView, ExecutorSessionView, ExecutorView, OrderView, PositionView,
+  AccountView, ActionView, ExecutorSessionView, ExecutorView, OrderForm, OrderFormPreview,
+  OrderFormPreviewRequest, OrderView, PositionView,
 } from 'dsh-invest-executor-api';
-import type { TicketDraft, TicketModel, Translate } from 'dsh-invest-executor-ticket';
+import type { Translate } from 'dsh-invest-executor-ticket';
 
 /** 三种可替换的 executor UI 切面。 */
 export type ExecutorUiSlot = 'ticket' | 'position' | 'order';
@@ -85,10 +86,10 @@ export interface TicketFundingRate {
 }
 
 /**
- * provider 自己拥有表单状态与 model。
+ * provider 的下单票据是同一份 `OrderForm` 的另一种排版。
  *
- * 核心只给原始 action、标的目录与可选种子；provider 可以从 action.capabilities
- * 造自己的 model，也可以完全不使用 `dsh-invest-executor-ticket` 的通用模型。
+ * 核心给表单、原始 action、标的目录与可选种子；组件不再从 `action.capabilities`
+ * 读下单事实，字段、校验与提交映射都来自 `form`。
  */
 export interface TicketUiProps {
   /** 当前语言的翻译函数；缺席时 provider 用自己的缺省文案。 */
@@ -96,6 +97,10 @@ export interface TicketUiProps {
   readonly executor: ExecutorView;
   readonly account: AccountView;
   readonly action: ActionView;
+  /** 执行器按账户与标的产出的下单表单；组件拿到时一定非空。 */
+  readonly form: OrderForm;
+  /** 预览（只算不下）；provider 自行防抖调用。 */
+  readonly loadOrderPreview?: (request: OrderFormPreviewRequest) => Promise<OrderFormPreview | null>;
   readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
   readonly seed?: TicketSeed;
   readonly position?: { readonly instrument: string; readonly qty: string; readonly sellable?: string };

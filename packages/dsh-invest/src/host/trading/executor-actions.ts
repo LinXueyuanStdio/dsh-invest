@@ -10,7 +10,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { ActionCall } from 'dsh-invest-executor';
-import type { ActionView, ExecutorSessionApi, ExecutorSessionView, InboxView } from 'dsh-invest-executor-api';
+import type { ActionView, ExecutorSessionApi, ExecutorSessionView, InboxView, OrderForm } from 'dsh-invest-executor-api';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import type { ActionRunContext } from '../../shared/actions.ts';
 import { executorSessionViewOf } from './reveal.ts';
@@ -24,6 +24,10 @@ export interface ExecutorSessionReads {
     readonly instrument: { readonly venue: string; readonly ticker: string; readonly market?: string };
   }) => Promise<unknown>;
   paths?: (executorSessionId: string) => Promise<unknown>;
+  orderForm?: (
+    executorSessionId: string,
+    input: { readonly accountId: string; readonly ticker: string },
+  ) => Promise<{ readonly form: OrderForm | null }>;
 }
 
 export type ExecutorApiFor = (context?: ActionRunContext) => Promise<ExecutorSessionApi & ExecutorSessionReads>;
@@ -310,6 +314,27 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
             : {}),
         },
       });
+    },
+  });
+
+  add({
+    name: 'executor.order_form', side: 'host', title: '读一个账户与标的的下单表单（只读）', idempotency: 'pure',
+    args: {
+      type: 'object', required: ['executorSessionId', 'accountId', 'ticker'],
+      properties: {
+        executorSessionId: { type: 'string' },
+        accountId: { type: 'string' },
+        ticker: { type: 'string' },
+      },
+    },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      const id = text(value['executorSessionId'], 'executorSessionId');
+      const accountId = text(value['accountId'], 'accountId');
+      const ticker = text(value['ticker'], 'ticker');
+      const api = await apiFor(context);
+      if (api.orderForm === undefined) throw new Error('this deployment cannot read executor order forms');
+      return api.orderForm(id, { accountId, ticker });
     },
   });
 

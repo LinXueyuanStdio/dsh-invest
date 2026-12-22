@@ -33,7 +33,7 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { createCashPaperExecutor, isChiNext, isStarMarket, starQuantityRuleOf, type CashPaperMarketSession } from 'dsh-invest-executor-paper';
+import { createCashPaperExecutor, isChiNext, isStarMarket, ashareQuantityRuleOf, type CashPaperMarketSession } from 'dsh-invest-executor-paper';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 订单标的的结构化身份；随账本持久化，持仓重建与展示都用它。 */
@@ -588,7 +588,7 @@ export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): Tr
       t1: true,
       priceLimitBps: 1_000,
       priceLimitBpsOf: (ref, _name, listedAt) => limitBpsOf(ref.code, listedAt, options.now?.() ?? Date.now()),
-      quantityRuleOf: (ref) => starQuantityRuleOf(ref.code),
+      quantityRuleOf: (ref) => ashareQuantityRuleOf(ref.code),
       fee: {
         commissionBps: 3, commissionMin: 5, transferBps: 0.1, stampDutyBps: 5, stampDutyOnSellOnly: true,
         handlingBps: 0.341, regulatoryBps: 0.2,

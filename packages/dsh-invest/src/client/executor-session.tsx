@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorSessionView, InstrumentRef } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
 import { ensureSessionUiStyles, SessionShell, type AgentSessionLink, type ApprovalDecisionError, type OrderChartSubject, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { ensureTicketStyles, type OrderBookLevel } from 'dsh-invest-executor-ticket';
@@ -46,6 +46,8 @@ export interface ExecutorSessionSurfaceProps {
   onJoinAgentSession?(): void;
   /** 加入请求在途。 */
   readonly joining?: boolean;
+  loadOrderForm?: (accountId: string, ticker: string) => Promise<OrderForm | null>;
+  loadOrderPreview?: (request: OrderFormPreviewRequest) => Promise<OrderFormPreview | null>;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: MarketFactTicker) => void) => () => void;

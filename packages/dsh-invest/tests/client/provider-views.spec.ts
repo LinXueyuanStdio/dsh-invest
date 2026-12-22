@@ -5,7 +5,7 @@ import { createExecutorSessionView } from 'dsh-invest-executor-api';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import type { ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { buildDockViews, createSessionUiState, RecordsView, TradeView, TrajectoryView } from 'dsh-invest-executor-session-ui';
-import { createTicketModel, ticketActionCall } from 'dsh-invest-executor-ticket';
+import { createOrderFormDraft, orderFormCall } from 'dsh-invest-executor-ticket';
 import { cases, setup } from '../../../core/dsh-invest-executor-paper/tests/provider-fixtures.ts';
 import { adaptTradingExecutor } from '../../src/host/trading/executor-adapter.ts';
 import { kindOfExecutor } from '../../src/host/trading/execution-kind.ts';
@@ -35,13 +35,29 @@ it.each(cases)('%s / %s 从执行器和事件生成余额、持仓、成交与�
     actions: worker.actions().map((action) => ({ ...action, target, actionId: action.name,
       capabilities: { ...action.capabilities, instruments: [{ symbol: ticker }] } })),
   });
-  const model = createTicketModel(viewOf().actions.find((a) => a.name === 'order.place')!);
-  expect(model).toMatchObject({ priceUnit: currency, kind: market, supportsTpSl: false });
-  if (market === 'stock' || market === 'etf') expect(model.quantityUnit).toBe('share');
+  const form = await worker.orderForm!({ ticker });
+  if (form === undefined || form === null) throw new Error('missing order form');
+  expect(form.currency).toBe(currency);
+  if (market === 'stock' || market === 'etf') expect(form.quantity.unit).toBe('share');
   for (const [actionId, limit] of [['buy', price], ['rest', price * 0.99]] as const) {
-    const result = ticketActionCall(model, { instrument: ticker, side: 'buy', type: 'limit', qty: '1000', price: String(limit) }, actionId);
+    const draft = {
+      ...createOrderFormDraft(form),
+      instrument: ticker,
+      side: 'buy' as const,
+      type: 'limit',
+      qty: '1000',
+      price: String(limit),
+    };
+    const result = orderFormCall(form, draft);
     if (!result.ok) throw new Error(result.code);
-    await worker.submit(result.call);
+    await worker.submit({
+      actionId,
+      name: 'order.place',
+      actor: 'human',
+      admission: 'next-step',
+      target,
+      args: { ...result.call.args, instrument: { venue, market, ticker } },
+    });
     expect(await worker.pumpOne()).toMatchObject({ status: actionId === 'buy' ? 'filled' : 'accepted' });
   }
   const view = viewOf();
@@ -55,7 +71,6 @@ it.each(cases)('%s / %s 从执行器和事件生成余额、持仓、成交与�
   expect(dock.orderKind).toBe('ticket');
   const ticket = renderToStaticMarkup(dock.order);
   expect(ticket).toContain('data-ticket');
-  if (market === 'fx') expect(ticket).toMatch(/data-ticket-unit[^>]*>EUR</);
   expect(renderToStaticMarkup(dock.positions)).toContain('data-pos-group');
   expect(renderToStaticMarkup(createElement(TradeView, { view }))).toContain('data-account-slice');
   expect(renderToStaticMarkup(createElement(TrajectoryView, { view }))).toContain('data-trajectory-seq');

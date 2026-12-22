@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ashareCodeOf, ashareEtfIsT0, isChiNext, isStarMarket, starQuantityRuleOf } from '../src/index.ts';
+import { ashareCodeOf, ashareEtfIsT0, ashareQuantityRuleOf, isChiNext, isStarMarket } from '../src/index.ts';
 
 describe('A 股通用规则', () => {
   it('从三种写法里取 6 位代码', () => {
@@ -14,9 +14,10 @@ describe('A 股通用规则', () => {
     expect(isStarMarket('689009')).toBe(true);
     expect(isStarMarket('688001.SH')).toBe(true);
     expect(isChiNext('300750')).toBe(true);
-    expect(starQuantityRuleOf('688001')).toEqual({ minQty: 200, stepSize: 1 });
-    expect(starQuantityRuleOf('300750')).toBeUndefined();
-    expect(starQuantityRuleOf('600519')).toBeUndefined();
+    expect(ashareQuantityRuleOf('688001')).toEqual({ minQty: 200, stepSize: 1 });
+    expect(ashareQuantityRuleOf('430047')).toEqual({ minQty: 100, stepSize: 1 });
+    expect(ashareQuantityRuleOf('300750')).toBeUndefined();
+    expect(ashareQuantityRuleOf('600519')).toBeUndefined();
   });
 
   it('ETF T+0：沪市按代码段，深市按名称品种；名称缺失按 T+1', () => {

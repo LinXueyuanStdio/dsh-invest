@@ -103,6 +103,15 @@ test.describe('A 股 paper 真实数据', () => {
     await expect(rail.locator('[data-ob-asks]')).toBeVisible({ timeout: 30_000 });
     await expect(rail.locator('[data-ob-bids]')).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath('ashare-market-rail.png'), fullPage: true });
+    // 表单驱动：普通 A 股只有限价 / 市价，没有条件单；T+1 与费用来自执行器表单与预览。
+    await expect(ticket.locator('[data-ticket-type-option]')).toHaveCount(2);
+    await expect(ticket.locator('[data-ticket-type-option="stop-limit"]')).toHaveCount(0);
+    await expect(ticket).toContainText('T+1');
+    await ticket.locator('[data-ticket-qty]').fill('50');
+    await expect(ticket.locator('[data-ticket-submit]')).toBeDisabled();
+    await ticket.locator('[data-ticket-price]').fill('10.00');
+    await expect(ticket.locator('[data-ticket-fee]')).toBeVisible({ timeout: 15_000 });
+    await page.screenshot({ path: testInfo.outputPath('us-ashare-ticket-form.png'), fullPage: true });
     await ticket.locator('[data-ticket-type-option="market"]').click();
     await ticket.locator('[data-ticket-qty]').fill('100');
     const submit = ticket.locator('[data-ticket-submit]');

@@ -2,12 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { buildDockViews } from '../src/views.tsx';
 import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
-import { flush, HM, mount, sessionView } from './helpers.ts';
+import { flush, HM, mount, sessionView, ticketFormFor } from './helpers.ts';
 
 function positionsHtml(view = sessionView(), executorIds = view.executors.map((entry) => entry.executorId)): string {
   const ui = reduceSessionUi(createSessionUiState({ executorIds }), { type: 'select-all-executors' });
   return renderToStaticMarkup(
-    <>{buildDockViews({ view, ui, onSubmitTicket: () => {} }).positions}</>,
+    <>{buildDockViews({ loadOrderForm: ticketFormFor, view, ui, onSubmitTicket: () => {} }).positions}</>,
   );
 }
 
@@ -73,7 +73,7 @@ it('turns a position action into a seeded order ticket', async () => {
   };
   const ui = createSessionUiState({ executorIds: [HM] });
   const actions: string[] = [];
-  const views = buildDockViews({
+  const views = buildDockViews({ loadOrderForm: ticketFormFor,
     view,
     ui,
     onSubmitTicket: () => {},
@@ -83,7 +83,7 @@ it('turns a position action into a seeded order ticket', async () => {
   await flush(() => { (shell.query('[data-pos-action="close"]') as HTMLButtonElement).click(); });
   expect(actions).toEqual(['BTCUSDT:close']);
 
-  const seeded = buildDockViews({
+  const seeded = buildDockViews({ loadOrderForm: ticketFormFor,
     view: { ...view, approvals: [] },
     ui: reduceSessionUi(ui, { type: 'select-tab', tab: 'order' }),
     onSubmitTicket: () => {},
@@ -92,10 +92,13 @@ it('turns a position action into a seeded order ticket', async () => {
       qty: '0.05', reduceOnly: true, nonce: 1,
     },
   });
-  const html = renderToStaticMarkup(<>{seeded.order}</>);
+  const tree = mount(<>{seeded.order}</>);
+  await flush(() => {});
+  const html = tree.container.innerHTML;
   expect(html).toContain('data-side="sell"');
   expect(html).toContain('卖出 / 做空 BTCUSDT');
   expect(html).toContain('data-ticket-position');
+  tree.unmount();
 })
 
 it('盈亏方向挂在涨跌类上,为 0 或缺席时不上色', () => {

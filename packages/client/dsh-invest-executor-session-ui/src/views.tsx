@@ -1,6 +1,7 @@
-import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, ExecutorView, InstrumentRef, PositionView } from 'dsh-invest-executor-api';
-import { PositionCardFrame, resolveExecutorUi, type TicketIntent, type TicketTicker } from 'dsh-invest-executor-ui';
-import { createTicketDraft, createTicketModel, resolveTicketVariant, Ticket, type OrderBookLevel, type TicketModel } from 'dsh-invest-executor-ticket';
+import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, ExecutorView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest, PositionView } from 'dsh-invest-executor-api';
+import { PositionCardFrame, resolveExecutorUi } from 'dsh-invest-executor-ui';
+import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
+import { OrderFormFor } from './OrderFormFor.tsx';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorOrderCard, isShareMarket } from './executor-order-card.tsx';
@@ -410,6 +411,8 @@ export function buildDockViews(input: {
   onPositionAction?(position: PositionView, action: 'close' | 'protect'): void;
   onAmendOrder?(order: import('dsh-invest-executor-api').OrderView): void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
+  loadOrderForm?: (accountId: string, ticker: string) => Promise<OrderForm | null>;
+  loadOrderPreview?: (request: OrderFormPreviewRequest) => Promise<OrderFormPreview | null>;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: import('dsh-invest-executor-ui').TicketTicker) => void) => () => void;
@@ -524,29 +527,30 @@ export function buildDockViews(input: {
       const notifyTicketInstrument = notifyInstrument === undefined
         ? undefined
         : (instrument: string): void => { notifyInstrument(instrument, refOf(instrument)); };
-      const PluginTicket = resolveExecutorUi(enriched.pluginId, action.kind).Ticket;
       /*
        * 标的目录是异步到的；把它拼进 key 会在目录到达时重挂票据，把用户刚在弹窗里
-       * 选好的标的丢回目录第一行。执行器/品种/种子变化才需要重置，标的列表更新
-       * 交给 Ticket 的 model prop 就地更新。
+       * 选好的标的丢回目录第一行。执行器/品种/种子变化才需要重置。
        */
       const ticketKey = `${input.sessionId ?? ''}:${executorId}:${accountId ?? ''}:${enriched.pluginId}:${action.kind}:${seed?.nonce === undefined ? '' : String(seed.nonce)}`;
-      if (PluginTicket !== undefined && executor !== undefined && account !== undefined) {
+      if (executor !== undefined && account !== undefined) {
         orderKind = 'ticket';
         order = (
-          <PluginTicketFor
+          <OrderFormFor
             key={ticketKey}
-            TicketComponent={PluginTicket}
+            t={t}
+            view={view}
+            {...(input.sessionId === undefined ? {} : { sessionId: input.sessionId })}
             executor={executor}
             account={account}
             action={enriched}
             instruments={instruments}
             positions={view.positions}
-            t={t}
             {...(seed === undefined ? {} : { seed })}
-            {...(input.pickSymbol === undefined ? {} : { pickSymbol: input.pickSymbol })}
             onSubmitTicket={input.onSubmitTicket}
-            loadBook={input.loadBook}
+            {...(input.loadOrderForm === undefined ? {} : { loadOrderForm: input.loadOrderForm })}
+            {...(input.loadOrderPreview === undefined ? {} : { loadOrderPreview: input.loadOrderPreview })}
+            {...(input.pickSymbol === undefined ? {} : { pickSymbol: input.pickSymbol })}
+            {...(input.loadBook === undefined ? {} : { loadBook: input.loadBook })}
             {...(input.subscribeBook === undefined ? {} : { subscribeBook: input.subscribeBook })}
             {...(input.subscribeTicker === undefined ? {} : { subscribeTicker: input.subscribeTicker })}
             {...(input.subscribeMarkPrice === undefined ? {} : { subscribeMarkPrice: input.subscribeMarkPrice })}
@@ -556,35 +560,8 @@ export function buildDockViews(input: {
           />
         );
       } else {
-        try {
-          const model = createTicketModel(enriched, undefined, { allowEmptyInstruments: true });
-          orderKind = 'ticket';
-          order = (
-            <TicketFor
-              key={ticketKey}
-              t={t}
-              model={model}
-              market={executor?.marketType}
-              positions={view.positions}
-              {...(seed === undefined ? {} : { seed })}
-              {...(input.pickSymbol === undefined ? {} : { pickSymbol: input.pickSymbol })}
-              onSubmitTicket={input.onSubmitTicket}
-              loadBook={input.loadBook}
-              {...(input.subscribeBook === undefined ? {} : { subscribeBook: input.subscribeBook })}
-              {...(input.subscribeTicker === undefined ? {} : { subscribeTicker: input.subscribeTicker })}
-              {...(account === undefined ? {} : {
-                ...((account.availableCash ?? account.cash) === undefined
-                  ? {}
-                  : { availableCash: account.availableCash ?? account.cash }),
-              })}
-              {...(notifyTicketInstrument === undefined ? {} : { onInstrumentChange: notifyTicketInstrument })}
-              {...(openInstrument === undefined ? {} : { onOpenInstrument: openInstrument })}
-            />
-          );
-        } catch {
-          orderKind = 'prompt'; orderPrompt = 'ticket-unavailable';
-          order = promptOf(t, 'ticket-unavailable');
-        }
+        orderKind = 'prompt'; orderPrompt = 'ticket-unavailable';
+        order = promptOf(t, 'ticket-unavailable');
       }
     }
   }
@@ -598,129 +575,4 @@ export function buildDockViews(input: {
   };
 }
 
-function PluginTicketFor({ TicketComponent, t, executor, account, action, instruments, positions, seed, pickSymbol, onSubmitTicket, loadBook, subscribeBook, subscribeTicker, subscribeMarkPrice, subscribeFundingRate, onInstrumentChange, onOpenInstrument }: {
-  readonly TicketComponent: import('dsh-invest-executor-ui').TicketUiProps extends never ? never : import('react').ComponentType<import('dsh-invest-executor-ui').TicketUiProps>;
-  readonly executor: ExecutorView;
-  readonly account: AccountView;
-  readonly action: import('dsh-invest-executor-api').ActionView;
-  readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
-  readonly positions: readonly PositionView[];
-  readonly t: Translate;
-  readonly seed?: TicketSeed;
-  pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
-  onSubmitTicket(call: ActionCall): void;
-  loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
-  subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: import('dsh-invest-executor-ui').TicketTicker) => void) => () => void;
-  subscribeMarkPrice?: (venue: string, instrument: string, market: string, onPrice: (price: import('dsh-invest-executor-ui').TicketMarkPrice) => void) => () => void;
-  subscribeFundingRate?: (venue: string, instrument: string, market: string, onRate: (rate: import('dsh-invest-executor-ui').TicketFundingRate) => void) => () => void;
-  onInstrumentChange?(instrument: string): void;
-  onOpenInstrument?(instrument: string): void;
-}): ReactElement {
-  const instrument = seed?.instrument ?? instruments[0]?.symbol ?? '';
-  const position = positions.find((entry) => entry.executorId === executor.executorId && entry.accountId === executor.accountId
-    && entry.instrument?.ticker === instrument);
-  const submitIntent = (intent: TicketIntent): void => {
-    onSubmitTicket({
-      actionId: nextActionId(),
-      name: intent.actionName,
-      actor: 'human',
-      admission: 'next-step',
-      target: { kind: 'executor', executorId: executor.executorId, accountId: account.accountId },
-      args: intent.args,
-    });
-  };
-  const TicketComponent_ = TicketComponent;
-  return (
-    <TicketComponent_
-      t={t}
-      executor={executor}
-      account={account}
-      action={action}
-      instruments={instruments}
-      {...(seed === undefined ? {} : { seed })}
-      {...(position === undefined ? {} : { position: { instrument: position.instrument.ticker, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
-      {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(action.pluginId, current, action.kind) })}
-      submit={submitIntent}
-      {...(loadBook === undefined ? {} : { loadBook })}
-      {...(subscribeBook === undefined ? {} : { subscribeBook })}
-      {...(subscribeTicker === undefined ? {} : { subscribeTicker })}
-      {...(subscribeMarkPrice === undefined ? {} : { subscribeMarkPrice })}
-      {...(subscribeFundingRate === undefined ? {} : { subscribeFundingRate })}
-      {...(onInstrumentChange === undefined ? {} : { onInstrumentChange })}
-      {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
-    />
-  );
-}
 
-function TicketFor({ t, model, market, positions, seed, availableCash, pickSymbol, onSubmitTicket, loadBook, subscribeBook, subscribeTicker, onInstrumentChange, onOpenInstrument }: {
-  readonly t: Translate;
-  readonly model: TicketModel;
-  /** `executor.marketType`；老会话没有，Ticker 会退回 `model.kind`。 */
-  readonly market?: string;
-  readonly positions: readonly PositionView[];
-  readonly seed?: TicketSeed;
-  readonly availableCash?: string;
-  pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
-  onSubmitTicket(call: ActionCall): void;
-  loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
-  subscribeTicker?: (venue: string, instrument: string, market: string, onTick: (tick: TicketTicker) => void) => () => void;
-  onInstrumentChange?(instrument: string): void;
-  onOpenInstrument?(instrument: string): void;
-}): ReactElement {
-  const [draft, setDraft] = useState(() => {
-    const base = createTicketDraft(model);
-    if (seed === undefined) return base;
-    return {
-      ...base,
-      instrument: declaredInstrumentOf(model.instruments, seed.instrument) ?? base.instrument,
-      side: seed.side,
-      type: seed.type,
-      qty: seed.qty,
-      price: seed.price ?? base.price,
-      reduceOnly: seed.reduceOnly === true,
-      tpSlOpen: seed.tpSlOpen === true,
-    };
-  });
-  /*
-   * 切品种不继承上一只的数量/价格：单位、一手股数、涨跌停都不同，静默带着旧值提交
-   * 是这张表单最危险的失败方式。切执行器由外层 key 重挂，这里只管品种。
-   */
-  const lastInstrument = useRef(draft.instrument);
-  useEffect(() => {
-    if (lastInstrument.current === draft.instrument) return;
-    lastInstrument.current = draft.instrument;
-    setDraft((current) => {
-      const base = createTicketDraft(model);
-      return {
-        ...base,
-        instrument: current.instrument,
-        type: model.orderTypes.includes(current.type) ? current.type : base.type,
-        timeInForce: model.timeInForces.includes(current.timeInForce) ? current.timeInForce : base.timeInForce,
-      };
-    });
-  }, [draft.instrument, model]);
-  const position = positions.find((entry) => entry.executorId === model.executorId && entry.accountId === model.accountId
-    && entry.instrument?.ticker === draft.instrument);
-  const Renderer = resolveTicketVariant(model.pluginId, model.kind) ?? Ticket;
-  return (
-    <Renderer
-      t={t}
-      model={model}
-      draft={draft}
-      {...(market === undefined ? {} : { market })}
-      book={[]}
-      {...(position === undefined ? {} : { position: { instrument: position.instrument.ticker, qty: position.qty, ...(position.sellable === undefined ? {} : { sellable: position.sellable }) } })}
-      {...(availableCash === undefined ? {} : { availableCash })}
-      {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(model.pluginId, current, model.kind) })}
-      onChange={setDraft}
-      onSubmit={onSubmitTicket}
-      {...(loadBook === undefined ? {} : { loadBook })}
-      {...(subscribeBook === undefined ? {} : { subscribeBook })}
-      {...(subscribeTicker === undefined ? {} : { subscribeTicker })}
-      {...(onInstrumentChange === undefined ? {} : { onInstrumentChange })}
-      {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
-    />
-  );
-}

@@ -1,4 +1,5 @@
 import type { ActionTarget, ExecutorEvent } from 'dsh-invest-executor-session-format';
+import type { OrderForm, OrderFormPreview, OrderFormPreviewRequest } from './order-form.ts';
 
 export type { ActionTarget };
 
@@ -28,34 +29,16 @@ export interface ExecutorAccount {
 }
 
 /**
- * 动作的能力声明；下单票据据此决定字段、单位与校验。
+ * 动作的能力声明；保留的非下单事实（标的名录、单位、是否支持止盈止损 / 只减仓）。
  *
- * 核心只转发，不解释；provider 的执行器把自己的规则填进来（整手、涨跌停、
- * 费用、结算周期）。缺省字段表示「这个动作不提供这项信息」，不是 0。
+ * 下单字段、步长、涨跌停、费用与生效方式都在执行器的 `OrderForm` 里，不再从这里读。
  */
 export interface ActionCapabilities {
-  readonly lotSize?: number;
-  readonly tickSize?: number;
   readonly priceUnit?: string;
   readonly quantityUnit?: 'coin' | 'quote' | 'share' | 'lot';
   readonly supportsTpSl?: boolean;
   readonly supportsReduceOnly?: boolean;
   readonly orderTypes?: readonly string[];
-  readonly timeInForces?: readonly string[];
-  readonly postOnly?: boolean;
-  readonly priceLimit?: { readonly up: string; readonly down: string };
-  /** 涨跌停幅度（百分比，10 = ±10%）；没有 absolute 价格时用它画提示。 */
-  readonly priceLimitPct?: { readonly up: number; readonly down: number };
-  readonly settlementDays?: number;
-  readonly feeSchedule?: {
-    readonly commissionBps: number;
-    readonly commissionMin: number;
-    readonly transferBps?: number;
-    readonly stampDutyBps?: number;
-    readonly stampDutyOnSellOnly?: boolean;
-    readonly handlingBps?: number;
-    readonly regulatoryBps?: number;
-  };
   readonly instruments?: readonly { readonly symbol: string; readonly label?: string }[];
 }
 
@@ -189,6 +172,15 @@ export interface Executor {
   drain?(): Promise<void>;
   /** 恢复：按 clientOrderId 回查交易所并补 ack/fill/unknown；绝不重新下单。 */
   recover?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
+  /**
+   * 按账户与标的产出的下单表单。
+   *
+   * undefined / null 表示这个执行器不提供表单；抛 `not-covered` 表示这个标的
+   * 不能下单。表单只含规则，不含账户状态。
+   */
+  orderForm?(input: { readonly ticker: string }): Promise<OrderForm | null>;
+  /** 只算不下：规整后的数量 / 价格、名义、费用与拒单理由。 */
+  previewOrder?(request: OrderFormPreviewRequest): Promise<OrderFormPreview | null>;
   /**
    * 周期性同步：先补挂单的**增量**成交与终态（未变化的挂单不刷事件），再由适配器
    * 调用执行器的 `advance` 把强平等账户 effect 写成 journal 事件。

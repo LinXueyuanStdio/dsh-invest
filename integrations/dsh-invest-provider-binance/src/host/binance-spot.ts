@@ -34,8 +34,10 @@ import {
   orderStatusOf,
   type BinanceFetch,
   type CredentialPrefixDefaults,
+  type SymbolFilters,
 } from './binance-rest.ts';
 import { executionError } from './execution-error.ts';
+import { binanceOrderFormOf } from './order-form.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
 const orderPrice = (intent: OrderIntent): number =>
@@ -135,6 +137,20 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
     ],
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+
+    async orderForm(input) {
+      const symbol = upstreamTickerOf({ ticker: input.ticker, market: SPOT_MARKET });
+      const filters: SymbolFilters = await rest.filtersFor(input.account, symbol, '/api/v3/exchangeInfo');
+      return binanceOrderFormOf({
+        marketType: SPOT_MARKET,
+        settleCurrency: 'USDT',
+        filters,
+        entryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market'],
+        timeInForces: ['GTC', 'IOC', 'FOK'],
+        postOnly: true,
+        reduceOnly: false,
+      });
+    },
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = rest.credentialsOf(account, await readCredentials(account));

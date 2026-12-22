@@ -1,4 +1,5 @@
 import type { ExecutorSessionApi, ExecutorSessionRecord, ExecutorSessionSource } from 'dsh-invest-executor-api';
+import type { OrderForm, OrderFormPreview, OrderFormPreviewRequest } from 'dsh-invest-executor';
 import { createExecutorSessionRoutes } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import { SessionLifecycleError } from 'dsh-invest-executor-session';
@@ -31,6 +32,16 @@ export interface ExecutorApiHostOptions {
   readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   readonly setApprovalPolicy?: (executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
   readonly controlSession?: (executorSessionId: string) => boolean | Promise<boolean>;
+  /** 执行器按「账户 + 标的」产出的下单表单。 */
+  readonly orderForm?: (
+    executorSessionId: string,
+    input: { readonly accountId: string; readonly ticker: string },
+  ) => Promise<OrderForm | null>;
+  /** 只算不下的下单预览。 */
+  readonly orderPreview?: (
+    executorSessionId: string,
+    request: OrderFormPreviewRequest,
+  ) => Promise<OrderFormPreview | null>;
   /** 执行会话的权益曲线：从日志与历史 bar 合成。 */
   readonly readEquity?: (
     executorSessionId: string,
@@ -42,6 +53,30 @@ export interface ExecutorApiHostOptions {
     triggerId: string,
     input: { readonly headers: Readonly<Record<string, string | string[] | undefined>>; readonly body?: unknown },
   ) => Promise<TriggerFireResult>;
+}
+
+/**
+ * 执行器拒绝（`code: 'not-covered'` 等）是业务失败，不是服务端故障；会话还没挂上
+ * 执行器的 `not-found` / `account-not-found` 走 404，让票据按失败态重试。
+ */
+function replyRouteFailure(error: unknown, response: HostResponseLike): boolean {
+  const message = error instanceof Error ? error.message : '';
+  if (message === 'not-found' || message === 'account-not-found') {
+    response.statusCode = 404;
+    response.setHeader('content-type', 'application/json; charset=utf-8');
+    response.end(JSON.stringify({ code: message, message }));
+    return true;
+  }
+  const code = error !== null && typeof error === 'object'
+    ? (error as { code?: unknown }).code
+    : undefined;
+  if (typeof code === 'string' && code !== '') {
+    response.statusCode = 400;
+    response.setHeader('content-type', 'application/json; charset=utf-8');
+    response.end(JSON.stringify({ code, message: error instanceof Error ? error.message : code }));
+    return true;
+  }
+  return false;
 }
 
 export function createExecutorRouteHandler(
@@ -103,6 +138,71 @@ export function createExecutorRouteHandler(
         response.end(JSON.stringify({ summary: {
           equity: amount(slice.equity), pnl: amount(slice.unrealizedPnl), dayPnl: 0, positionsValue: amount(slice.exposure),
         } }));
+        return true;
+      }
+      const orderFormPath = /^\/executor-sessions\/([^/]+)\/order-form$/.exec(route);
+      if (orderFormPath !== null && (request.method ?? 'GET').toUpperCase() === 'GET' && options.orderForm !== undefined) {
+        const query = new URL(request.url ?? '/', 'http://localhost').searchParams;
+        const accountId = query.get('accountId') ?? '';
+        const ticker = query.get('ticker') ?? '';
+        if (accountId === '' || ticker === '') {
+          response.statusCode = 400;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ code: 'bad-params', message: 'accountId 与 ticker 必填' }));
+          return true;
+        }
+        try {
+          const form = await options.orderForm(decodeURIComponent(orderFormPath[1]!), { accountId, ticker });
+          response.statusCode = 200;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ form }));
+        } catch (error) {
+          if (!replyRouteFailure(error, response)) throw error;
+        }
+        return true;
+      }
+      const orderPreviewPath = /^\/executor-sessions\/([^/]+)\/order-preview$/.exec(route);
+      if (orderPreviewPath !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.orderPreview !== undefined) {
+        const body = await options.body?.();
+        const row = typeof body === 'object' && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : undefined;
+        const accountId = row?.['accountId'];
+        const ticker = row?.['ticker'];
+        const side = row?.['side'];
+        const type = row?.['type'];
+        const qty = row?.['qty'];
+        const price = row?.['price'];
+        const referencePrice = row?.['referencePrice'];
+        const leverage = row?.['leverage'];
+        const reduceOnly = row?.['reduceOnly'];
+        if (row === undefined || typeof accountId !== 'string' || accountId === ''
+          || typeof ticker !== 'string' || ticker === ''
+          || (side !== 'buy' && side !== 'sell')
+          || typeof type !== 'string' || type === ''
+          || typeof qty !== 'string' || qty === ''
+          || (price !== undefined && typeof price !== 'string')
+          || (referencePrice !== undefined && typeof referencePrice !== 'string')
+          || (leverage !== undefined && (typeof leverage !== 'number' || !Number.isFinite(leverage)))
+          || (reduceOnly !== undefined && typeof reduceOnly !== 'boolean')) {
+          response.statusCode = 400;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ code: 'bad-request', message: 'accountId / ticker / side / type / qty 必填' }));
+          return true;
+        }
+        const requestPreview: OrderFormPreviewRequest = {
+          accountId, ticker, side, type, qty,
+          ...(price === undefined ? {} : { price }),
+          ...(referencePrice === undefined ? {} : { referencePrice }),
+          ...(leverage === undefined ? {} : { leverage }),
+          ...(reduceOnly === undefined ? {} : { reduceOnly }),
+        };
+        try {
+          const preview = await options.orderPreview(decodeURIComponent(orderPreviewPath[1]!), requestPreview);
+          response.statusCode = 200;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ preview }));
+        } catch (error) {
+          if (!replyRouteFailure(error, response)) throw error;
+        }
         return true;
       }
       const equity = /^\/executor-sessions\/([^/]+)\/equity$/.exec(route);

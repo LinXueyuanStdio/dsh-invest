@@ -28,12 +28,16 @@ export function isChiNext(raw: string): boolean {
 }
 
 /**
- * 科创板申报数量：200 股起，超过 200 股的部分可以 1 股递增。
+ * 沪深京申报数量：科创板 200 股起、1 股递增；北交所 100 股起、1 股递增。
  *
- * 主板/创业板/北交所仍是 100 股整手，返回 undefined 让执行器用默认值。
+ * 主板/创业板仍是 100 股整手，返回 undefined 让执行器用默认值。
  */
-export function starQuantityRuleOf(raw: string): { readonly minQty: number; readonly stepSize: number } | undefined {
-  return isStarMarket(raw) ? { minQty: 200, stepSize: 1 } : undefined;
+export function ashareQuantityRuleOf(raw: string): { readonly minQty: number; readonly stepSize: number } | undefined {
+  const code = ashareCodeOf(raw);
+  if (code === undefined) return undefined;
+  if (/^68[89]\d{3}$/.test(code)) return { minQty: 200, stepSize: 1 };
+  if (/^(?:4|83|87|92)/.test(code)) return { minQty: 100, stepSize: 1 };
+  return undefined;
 }
 
 /**

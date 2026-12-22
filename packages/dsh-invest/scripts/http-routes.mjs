@@ -140,6 +140,8 @@ export const HTTP_ROUTES = [
   { methods: ['POST'], path: '/executor-sessions/:id/approvals/:actionId/policy', group: 'executor' },
   { methods: ['GET'], path: '/executor-sessions/:id/accounts/:accountId/summary', group: 'executor' },
   { methods: ['GET'], path: '/executor-sessions/:id/equity', group: 'executor' },
+  { methods: ['GET'], path: '/executor-sessions/:id/order-form', group: 'executor' },
+  { methods: ['POST'], path: '/executor-sessions/:id/order-preview', group: 'executor' },
   { methods: ['POST'], path: '/executor-sessions/:id/link', group: 'executor' },
   { methods: ['POST'], path: '/executor-sessions/:id/unlink', group: 'executor' },
   { methods: ['POST'], path: '/executor-sessions/:id/triggers/:triggerId/webhook', group: 'executor' },

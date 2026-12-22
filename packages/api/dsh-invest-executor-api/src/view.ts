@@ -92,6 +92,8 @@ export interface InboxView {
   readonly result?: 'accepted' | 'rejected' | 'unknown';
   /** 被拒的码/说明；人处理待审批时不必再翻事件日志。 */
   readonly reason?: string;
+  /** 执行器回执里的具体原因（`data.message`）。 */
+  readonly message?: string;
   readonly actor: ActionActor;
   readonly admission: ActionAdmission;
   readonly mode: ExecutorMode;
@@ -829,6 +831,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       status: action.result === undefined ? 'pending' : 'settled',
       ...(action.result === undefined ? {} : { result: action.result }),
       ...(action.reason === undefined ? {} : { reason: action.reason }),
+      ...(action.message === undefined ? {} : { message: action.message }),
       actor: action.actor,
       admission: action.admission,
       mode,

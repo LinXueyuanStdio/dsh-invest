@@ -138,3 +138,11 @@ describe('FMP paper 执行器', () => {
     expect(state.equity).toBeCloseTo(state.cash + 100, 8);
   });
 });
+
+it('美股表单：USD、份额、T+1', async () => {
+  const form = await create().orderForm!({ account: account(), ticker: 'AAPL' });
+  expect(form?.currency).toBe('USD');
+  expect(form?.quantity.unit).toBe('share');
+  expect(form?.settlement).toEqual({ days: 1 });
+  expect(form?.entries.map((entry) => entry.type)).toEqual(['limit', 'market']);
+});
