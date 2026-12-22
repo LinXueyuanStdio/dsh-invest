@@ -194,6 +194,11 @@ export async function startMockKalshi() {
       seq = 0;
       return send(res, 200, { ok: true });
     }
+    if (method === 'GET' && pathname === '/trade-api/v2/api_keys') {
+      const id = req.headers['kalshi-access-key'];
+      if (!id) return send(res, 401, { error: { code: 'missing_key' } });
+      return send(res, 200, { api_keys: [{ api_key_id: id, scopes: ['read', 'write::trade'] }] });
+    }
     if (pathname === '/trade-api/v2/portfolio/balance') {
       return send(res, 200, { balance_dollars: '1000.0000', portfolio_value_dollars: '1000.0000', updated_ts: Date.now() });
     }
@@ -247,7 +252,9 @@ export async function startMockKalshi() {
     if (method === 'GET' && pathname === `/trade-api/v2/markets/${ORDER_TICKER}`) {
       return send(res, 200, {
         market: {
-          ticker: ORDER_TICKER, title: 'E2E test market', status: 'open',
+          ticker: ORDER_TICKER, title: 'E2E test market', status: 'active',
+          price_ranges: [{ start: '0.0000', end: '1.0000', step: '0.0100' }],
+          fractional_trading_enabled: false,
           last_price_dollars: '0.5000', yes_bid_dollars: '0.4900', yes_ask_dollars: '0.5100',
           event_ticker: 'KXE2E-26DEC31',
         },
