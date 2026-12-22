@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import type { OrderForm } from 'dsh-invest-executor-api';
+import type { OrderForm } from 'dsh-invest';
 import { resolveExecutorUi, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { registerCcxtExecutorUi } from '../src/client/executor-ui.tsx';
 
