@@ -984,14 +984,17 @@ export function createFutuExecutor(options: FutuExecutorOptions): TradingExecuto
       if (ticker === undefined) continue;
       const avgPrice = position.averageCostPrice ?? position.dilutedCostPrice ?? position.costPrice ?? 0;
       const markPrice = position.price > 0 ? position.price : avgPrice;
-      const notional = position.val > 0 ? position.val : position.qty * markPrice;
+      // 核心用 (mark - avg) * qty 算浮盈，空仓必须带符号：Futu 的 positionSide=1
+      // 是 Short，qty 本身仍是正数。
+      const signedQty = position.positionSide === 1 ? -Math.abs(position.qty) : Math.abs(position.qty);
+      const notional = Math.abs(position.val) > 0 ? Math.abs(position.val) : Math.abs(signedQty) * markPrice;
       holdings.push({
         instrument: { venue, ticker, market: 'stock' },
-        qty: position.qty,
+        qty: signedQty,
         avgPrice,
         markPrice,
         notional,
-        sellableQty: position.canSellQty,
+        sellableQty: Math.abs(position.canSellQty),
         ...(position.tdBuyQty === undefined ? {} : { todayQty: position.tdBuyQty }),
       });
     }

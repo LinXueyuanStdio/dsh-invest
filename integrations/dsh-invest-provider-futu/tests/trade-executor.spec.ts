@@ -90,10 +90,11 @@ function fundsBody(over: { totalAssets?: number; cash?: number; currency?: numbe
 function positionBytes(over: Partial<{
   code: string; qty: number; canSell: number; price: number; val: number;
   secMarket: number; averageCostPrice: number; dilutedCostPrice: number; costPrice: number; tdBuyQty: number;
+  positionSide: number;
 }> = {}): Uint8Array {
   const w = new Writer()
     .int(1, 1)
-    .int(2, 0)
+    .int(2, over.positionSide ?? 0)
     .string(3, over.code ?? '00700')
     .string(4, 'Tencent')
     .double(5, over.qty ?? 100)
@@ -388,6 +389,7 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
           socket.push(responseFrame({ cmd, body: positionsBody([
             positionBytes({ code: '00700', qty: 100, canSell: 80, price: 310.5, val: 31050, secMarket: 1, averageCostPrice: 280.25, dilutedCostPrice: 270.5, tdBuyQty: 20 }),
             positionBytes({ code: 'AAPL', qty: 5, canSell: 5, price: 180, val: 900, secMarket: 2, dilutedCostPrice: 170 }),
+            positionBytes({ code: 'TSLA', qty: 10, canSell: 10, price: 300, val: 3000, secMarket: 2, averageCostPrice: 320, positionSide: 1 }),
           ]) }));
         }
       },
@@ -396,7 +398,7 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
     const snapshot = await executor.snapshot!(ACCOUNT_HK);
     expect(snapshot.cash).toBe(120000);
     expect(snapshot.equity).toBe(150000);
-    expect(snapshot.positions).toHaveLength(2);
+    expect(snapshot.positions).toHaveLength(3);
     const first = snapshot.positions[0]!;
     expect(first.instrument).toEqual({ venue: 'futu', ticker: '00700.HK', market: 'stock' });
     expect(first.qty).toBe(100);
@@ -408,6 +410,12 @@ describe('Futu 原生执行器：查询 / 快照 / 撤单', () => {
     const second = snapshot.positions[1]!;
     expect(second.avgPrice).toBe(170);
     expect(second.instrument.ticker).toBe('AAPL.US');
+    const third = snapshot.positions[2]!;
+    expect(third.instrument.ticker).toBe('TSLA.US');
+    expect(third.qty).toBe(-10);
+    expect(third.avgPrice).toBe(320);
+    expect(third.markPrice).toBe(300);
+    expect(third.notional).toBe(3000);
   });
 
   it('资金读取失败会抛错，绝不返回空账户', async () => {
