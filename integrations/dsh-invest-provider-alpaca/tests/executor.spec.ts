@@ -148,6 +148,22 @@ describe('Alpaca 数值与映射', () => {
     expect(alpacaOrderBody(intent({ timeInForce: 'FOK' }), 'AAPL')['time_in_force']).toBe('fok');
   });
 
+  it('盘前盘后 extendedHours 只放行普通限价单', () => {
+    expect(alpacaOrderBody(intent({ extendedHours: true, timeInForce: 'GTC' }), 'AAPL')).toMatchObject({
+      extended_hours: true, type: 'limit', time_in_force: 'gtc',
+    });
+    expect(alpacaOrderBody(intent({ extendedHours: true }), 'AAPL')).toMatchObject({
+      extended_hours: true, time_in_force: 'day',
+    });
+    expect(alpacaOrderBody(intent(), 'AAPL')).not.toHaveProperty('extended_hours');
+    expect(() => alpacaOrderBody(intent({ type: 'market', referencePrice: 189, extendedHours: true } as Partial<OrderIntent>), 'AAPL'))
+      .toThrowError(/extended-hours-limit-only/);
+    expect(() => alpacaOrderBody(intent({ extendedHours: true, timeInForce: 'IOC' }), 'AAPL'))
+      .toThrowError(/extended-hours-tif-unsupported/);
+    expect(() => alpacaOrderBody(intent({ extendedHours: true, stopPrice: 188.5 }), 'AAPL'))
+      .toThrowError(/extended-hours-limit-only/);
+  });
+
   it('追踪止损用 trail_percent；不支持的原生语义明确拒绝', () => {
     const trailing = intent({
       type: 'market', referencePrice: 189,

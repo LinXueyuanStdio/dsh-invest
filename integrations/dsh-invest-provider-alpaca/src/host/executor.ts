@@ -228,6 +228,14 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
   if (!Number.isFinite(price) || price <= 0) throw executionError('rejected', 'alpaca-order-price-invalid');
   if (intent.postOnly === true) throw executionError('not-covered', 'alpaca-post-only-unsupported');
   if (intent.reduceOnly === true) throw executionError('not-covered', 'alpaca-reduce-only-unsupported');
+  if (intent.extendedHours === true) {
+    if (intent.type !== 'limit' || intent.stopPrice !== undefined || intent.trailingStop !== undefined) {
+      throw executionError('not-covered', 'alpaca-extended-hours-limit-only');
+    }
+    if (intent.timeInForce === 'IOC' || intent.timeInForce === 'FOK') {
+      throw executionError('not-covered', 'alpaca-extended-hours-tif-unsupported');
+    }
+  }
   const stopPrice = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0 ? intent.stopPrice : undefined;
   if (intent.trailingStop !== undefined) {
     if (stopPrice !== undefined) throw executionError('rejected', 'alpaca-trailing-stop-conflicts-with-stop-price');
@@ -257,6 +265,7 @@ export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<str
   };
   if (limit) body['limit_price'] = decimalText(intent.limitPrice);
   if (stopPrice !== undefined) body['stop_price'] = decimalText(stopPrice);
+  if (intent.extendedHours === true) body['extended_hours'] = true;
   return body;
 }
 

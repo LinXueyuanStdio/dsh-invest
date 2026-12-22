@@ -473,6 +473,13 @@ export interface OrderIntentBase {
   readonly postOnly?: boolean;
   /** 追踪止损；与 `stopPrice` 互斥。 */
   readonly trailingStop?: TrailingStop;
+  /**
+   * 是否允许盘前/盘后成交（Alpaca `extended_hours`）。
+   *
+   * 只有声明支持的 provider 会消费它；别的执行器看到 true 应拒绝，不能
+   * 静默降级成盘中单。默认 false（仅常规时段）。
+   */
+  readonly extendedHours?: boolean;
 }
 
 /**

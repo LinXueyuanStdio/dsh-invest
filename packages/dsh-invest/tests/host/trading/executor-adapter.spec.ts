@@ -215,6 +215,28 @@ test('queues a submit without placing and executes only on pumpOne', async () =>
   expect(executor.inbox()).toEqual([]);
 });
 
+test('order.place 把 extendedHours 原样交给执行器，非布尔值按坏参数拒绝', async () => {
+  const place = vi.fn(async () => ({ orderId: 'o-1' }));
+  const executor = adapt(legacy({ place }));
+  await executor.submit(call('order.place', {
+    instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1', price: '10',
+    extendedHours: true,
+  }));
+  await executor.pumpOne();
+  expect(place).toHaveBeenCalledWith(expect.objectContaining({ extendedHours: true }), expect.anything());
+
+  const rejected = adapt(legacy({ place }));
+  const receipt = await rejected.submit({
+    actionId: 'act-2', name: 'order.place', actor: 'human', admission: 'next-step', target: TARGET,
+    args: {
+      instrument: { venue: 'binance', ticker: 'BTCUSDT' }, side: 'buy', type: 'limit', qty: '1', price: '10',
+      extendedHours: 'yes',
+    },
+  });
+  expect(receipt).toMatchObject({ status: 'queued' });
+  await expect(rejected.pumpOne()).resolves.toMatchObject({ status: 'rejected' });
+});
+
 test('writes only current events for an immediately filled limit order (submitted becomes ack)', async () => {
   const sink = collector();
   const executor = adapt(legacy(), { append: sink.append });

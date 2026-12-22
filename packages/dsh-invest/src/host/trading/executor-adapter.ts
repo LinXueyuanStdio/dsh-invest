@@ -318,6 +318,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           reduceOnly: { type: 'boolean' },
           timeInForce: { type: 'string', enum: ['GTC', 'IOC', 'FOK'] },
           postOnly: { type: 'boolean' },
+          extendedHours: { type: 'boolean', description: '允许盘前/盘后成交（仅支持的 provider）。' },
           leverage: { type: 'number' },
           clientOrderId: { type: 'string' },
           basis: { type: 'string' },
@@ -681,6 +682,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (timeInForce !== undefined && !limitLike) return badArgs('timeInForce is only valid on limit orders', call.actionId);
     if (args['postOnly'] !== undefined && typeof args['postOnly'] !== 'boolean') return badArgs('postOnly must be boolean', call.actionId);
     if (args['postOnly'] === true && !limitLike) return badArgs('postOnly is only valid on limit orders', call.actionId);
+    if (args['extendedHours'] !== undefined && typeof args['extendedHours'] !== 'boolean') {
+      return badArgs('extendedHours must be boolean', call.actionId);
+    }
     const trailingRaw = args['trailingStop'];
     const trailing = typeof trailingRaw === 'object' && trailingRaw !== null ? trailingRaw as Record<string, unknown> : undefined;
     const trailingPercent = trailing === undefined ? undefined : positive(trailing['percent']);
@@ -713,6 +717,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ...(type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market' ? { stopKind } : {}),
       ...(timeInForce === undefined ? {} : { timeInForce }),
       ...(args['postOnly'] === true ? { postOnly: true } : {}),
+      ...(args['extendedHours'] === true ? { extendedHours: true } : {}),
       ...(type === 'trailing-stop' ? { trailingStop: { percent: trailingPercent as number, ...(positive(trailing?.['activationPrice']) === undefined ? {} : { activationPrice: positive(trailing?.['activationPrice']) as number }) } } : {}),
     };
     const intent: OrderIntent = limitLike
