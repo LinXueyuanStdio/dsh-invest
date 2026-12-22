@@ -183,7 +183,7 @@ import { ALERTS_KIND_INFO, createAlertsPlanner } from './host/mux/kinds/alerts.t
 import { OUTBOX_KIND_INFO, createOutboxPlanner } from './host/mux/kinds/outbox.ts';
 import { createOutboxService, type OutboxHostService } from './host/outbox/service.ts';
 import { handleOutboxRoute } from './host/outbox/routes.ts';
-import { createPrivatePlanners, PRIVATE_KIND_INFOS, type PrivateKindId } from './host/mux/kinds/private.ts';
+import { canUsePrivateCredential, createPrivatePlanners, PRIVATE_KIND_INFOS, type PrivateKindId } from './host/mux/kinds/private.ts';
 import { createDatasetPlanner } from './host/mux/kinds/dataset.ts';
 import { createCatalogPlanner } from './host/mux/kinds/catalog.ts';
 import { createDetailPlanner } from './host/mux/kinds/detail.ts';
@@ -3721,12 +3721,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return undefined;
     }
   };
-  /**
-   * 私有流凭据归属校验；默认拒绝。工作区账户登记在 tradingRuntime 里，
-   * 该运行时晚于这里建，所以先留一个可替换实现。
-   */
-  let canUseCredential: (workspace: string | undefined, credentialRef: string) => Promise<boolean> =
-    async () => false;
   const detailRegistry = createMergedDetailRegistry({
     providers: () => investRuntime.detailProviders(),
     revision: () => investRuntime.revision(),
@@ -6286,13 +6280,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     openWebSocket: createWebSocketOpener(),
     fetchJson: await runtime.fetchJson(workspace === undefined ? {} : { workspace }),
   });
-  canUseCredential = async (workspace, credentialRef) => {
-    if (workspace === undefined || credentialRef.trim() === '') return false;
-    const id = credentialRef.startsWith('testnet:') ? credentialRef.slice('testnet:'.length) : credentialRef;
-    const accounts = await tradingStoresFor(workspace).accounts.read().catch(() => undefined);
-    if (accounts === undefined) return false;
-    return accounts.items.some((account) => (account.connectionId ?? account.id) === id);
-  };
   /*
    * 所有宿主侧读路径（自选报价、脚本动作、盯盘 warmup、服务端轮询回退）都拿这一层：
    * 它是 Router 的 HostFeed 形状门面，`feed.bars/symbols/tickers/...` 都先经
@@ -7133,7 +7120,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const privatePlanners = createPrivatePlanners({
             hub: investHub,
             workspaceOf: workspaceOfSession,
-            authorizeCredential: (workspace, credentialRef) => canUseCredential(workspace, credentialRef),
+            async authorizeCredential(workspace, credentialRef, _kind, venue) {
+              if (workspace === undefined) return false;
+              const accounts = await tradingStoresFor(workspace).accounts.read();
+              return canUsePrivateCredential(accounts.items, tradingExecutors.factories(), credentialRef, venue);
+            },
           });
           const datasetPlanner = createDatasetPlanner({
             hub: datasetHub,

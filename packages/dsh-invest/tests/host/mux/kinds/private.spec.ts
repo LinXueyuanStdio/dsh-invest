@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createPrivatePlanners } from '../../../../src/host/mux/kinds/private.ts';
+import { canUsePrivateCredential, createPrivatePlanners } from '../../../../src/host/mux/kinds/private.ts';
 import type { InvestHub } from '../../../../src/host/invest/hub/index.ts';
 import type { MuxSink } from '../../../../src/host/mux/server.ts';
 
@@ -43,7 +43,7 @@ describe('createPrivatePlanners', () => {
       signal: new AbortController().signal,
     });
     expect(workspaceOf).not.toHaveBeenCalled();
-    expect(authorizeCredential).toHaveBeenCalledWith('/ws/from-page', 'conn-1', 'balance');
+    expect(authorizeCredential).toHaveBeenCalledWith('/ws/from-page', 'conn-1', 'balance', 'ccxt.okx');
     await plan.open(sink);
   });
 
@@ -63,5 +63,37 @@ describe('createPrivatePlanners', () => {
       venue: 'ccxt.okx', credential: 'conn-1',
     }) as never)).rejects.toMatchObject({ code: 'forbidden' });
     expect(subscribe).not.toHaveBeenCalled();
+  });
+});
+
+describe('私有流账户归属', () => {
+  const account = { id: 'card', connectionId: 'conn', executorId: 'opaque', mode: 'testnet' } as const;
+  const factory = { id: 'opaque', venue: 'broker', mode: 'testnet' } as const;
+
+  it('受管测试账户只接受本交易所、带环境前缀的连接引用', () => {
+    const allowed = (ref: string, venue = 'broker') => canUsePrivateCredential([account], [factory], ref, venue);
+    expect(allowed('testnet:conn')).toBe(true);
+    expect(allowed('conn')).toBe(false);
+    expect(allowed('testnet:conn', 'other')).toBe(false);
+    expect(allowed('testnet:card')).toBe(false);
+  });
+
+  it('手工实盘账户只接受裸账户引用', () => {
+    const manual = { id: 'card', executorId: 'opaque', mode: 'live' } as const;
+    const factories = [{ ...factory, mode: 'live' }] as const;
+    expect(canUsePrivateCredential([manual], factories, 'card', 'broker')).toBe(true);
+    expect(canUsePrivateCredential([manual], factories, 'testnet:card', 'broker')).toBe(false);
+  });
+
+  it('拒绝本地模拟盘、缺失工厂或工厂模式与账户不一致的请求', () => {
+    expect(canUsePrivateCredential([{ ...account, mode: 'paper' }], [{ ...factory, mode: 'paper' }], 'conn', 'broker')).toBe(false);
+    expect(canUsePrivateCredential([account], [], 'testnet:conn', 'broker')).toBe(false);
+    expect(canUsePrivateCredential([account], [{ ...factory, mode: 'live' }], 'testnet:conn', 'broker')).toBe(false);
+  });
+
+  it('不能把不同账户的连接、环境与交易所拼成一次授权', () => {
+    const accounts = [account, { ...account, id: 'second', connectionId: 'other', executorId: 'second' }];
+    const factories = [factory, { ...factory, id: 'second', venue: 'another' }];
+    expect(canUsePrivateCredential(accounts, factories, 'testnet:conn', 'another')).toBe(false);
   });
 });

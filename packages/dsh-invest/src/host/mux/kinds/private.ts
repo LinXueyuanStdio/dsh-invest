@@ -16,7 +16,9 @@ import {
 } from '../../../shared/invest/identity.ts';
 import type { StreamChannel, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
 import type { KindId, KindInfo } from '../../../shared/mux/wire.ts';
+import type { TradingAccount } from '../../../shared/trading/types.ts';
 import type { InvestHub } from '../../invest/hub/index.ts';
+import type { ExecutorFactory } from '../../trading/executors.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxSink } from '../server.ts';
 import { resolveWorkspace } from './workspace.ts';
@@ -60,7 +62,24 @@ export interface PrivatePlannerOptions {
     workspace: string | undefined,
     credentialRef: string,
     kind: PrivateKindId,
+    venue: string,
   ) => Promise<boolean> | boolean;
+}
+
+/** 同一账户必须同时匹配连接、环境和交易所。用注册中的工厂校验，不实例化执行器。 */
+export function canUsePrivateCredential(
+  accounts: readonly Pick<TradingAccount, 'id' | 'connectionId' | 'mode' | 'executorId'>[],
+  factories: readonly Pick<ExecutorFactory, 'id' | 'venue' | 'mode'>[],
+  credentialRef: string,
+  venue: string,
+): boolean {
+  const mode = credentialRef.startsWith('testnet:') ? 'testnet' : 'live';
+  const id = mode === 'testnet' ? credentialRef.slice('testnet:'.length) : credentialRef;
+  if (id.trim() === '') return false;
+  return accounts.some((account) => account.mode === mode
+    && (account.connectionId ?? account.id) === id
+    && factories.some((factory) => factory.id === account.executorId
+      && factory.mode === mode && factory.venue === venue));
 }
 
 function badArgs(message: string): never {
@@ -140,7 +159,7 @@ export function createPrivatePlanners(options: PrivatePlannerOptions): ReadonlyM
       if (options.authorizeCredential === undefined) forbidden('这个部署没有开放私有流');
       let allowed = false;
       try {
-        allowed = await options.authorizeCredential!(workspace, key.credentialRef, kind);
+        allowed = await options.authorizeCredential(workspace, key.credentialRef, kind, key.venue);
       } catch {
         allowed = false;
       }
