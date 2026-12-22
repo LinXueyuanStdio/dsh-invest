@@ -11,6 +11,7 @@ export interface TradeAccountStat {
   readonly positionsValue: number;
   readonly cash?: number;
   readonly availableCash?: number;
+  readonly buyingPower?: number;
   readonly startingEquity?: number;
 }
 
@@ -216,6 +217,8 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
           const equity = stat?.equity ?? numeric(slice.equity);
           const pnl = stat === undefined ? numeric(slice.unrealizedPnl) : stat.pnl;
           const cash = stat?.cash;
+          const available = stat?.availableCash;
+          const buyingPower = stat?.buyingPower;
           const positions = stat?.positionsValue ?? numeric(slice.exposure);
           return (
             <div key={`${slice.executorId}-${slice.accountId}`} className="dsh-invest-executor-session-account-slice" data-account-slice>
@@ -225,6 +228,12 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
               </span>
               <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountEquity')}</small>{money(t, equity)}</span>
               <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountCash')}</small>{money(t, cash)}</span>
+              {available === undefined ? null : (
+                <span className="dsh-invest-executor-session-account-slice-cell" data-account-available><small>{t('executor.trade.accountAvailable')}</small>{money(t, available)}</span>
+              )}
+              {buyingPower === undefined ? null : (
+                <span className="dsh-invest-executor-session-account-slice-cell" data-account-buying-power><small>{t('executor.trade.accountBuyingPower')}</small>{money(t, buyingPower)}</span>
+              )}
               <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountPositions')}</small>{money(t, positions)}</span>
               <span className={pnl === undefined || pnl === 0 ? 'dsh-invest-executor-session-account-slice-cell' : pnl < 0 ? 'dsh-invest-executor-session-account-slice-cell dsh-invest-executor-session-trade-down' : 'dsh-invest-executor-session-account-slice-cell dsh-invest-executor-session-trade-up'}>
                 <small>{t('executor.trade.accountPnl')}</small>{pnl === undefined ? t('executor.dash') : signedAmount(t, pnl)}

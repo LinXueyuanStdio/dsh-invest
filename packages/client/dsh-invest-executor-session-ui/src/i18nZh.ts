@@ -290,6 +290,8 @@ export const DICT_ZH = {
   'executor.trade.accountEmpty': '当前筛选下没有账户。',
   'executor.trade.accountEquity': '权益',
   'executor.trade.accountCash': '现金',
+  'executor.trade.accountAvailable': '可用资金',
+  'executor.trade.accountBuyingPower': '购买力',
   'executor.trade.accountPositions': '持仓市值',
   'executor.trade.accountPnl': '未实现盈亏',
 

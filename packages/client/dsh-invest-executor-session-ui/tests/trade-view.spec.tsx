@@ -26,6 +26,26 @@ it('uses host account summaries for the cards and keeps a slot for the Vela curv
   expect(html).not.toContain('data-equity-placeholder');
 });
 
+it('可用资金与购买力来自账户快照，缺省时不渲染这两格', () => {
+  const withMetrics = renderToStaticMarkup(
+    <TradeView t={translatorFor('zh')} view={sessionView()} selectedAccountIds={['a1']}
+      tradeStats={{ a1: { equity: 1200, pnl: 12, positionsValue: 200, cash: 800, availableCash: 650, buyingPower: 1300 } }} />,
+  );
+  expect(withMetrics).toContain('data-account-available');
+  expect(withMetrics).toContain('可用资金');
+  expect(withMetrics).toContain('650.00');
+  expect(withMetrics).toContain('data-account-buying-power');
+  expect(withMetrics).toContain('购买力');
+  expect(withMetrics).toContain('1,300.00');
+
+  const withoutMetrics = renderToStaticMarkup(
+    <TradeView t={translatorFor('zh')} view={sessionView()} selectedAccountIds={['a1']}
+      tradeStats={{ a1: { equity: 1200, pnl: 12, positionsValue: 200, cash: 800 } }} />,
+  );
+  expect(withoutMetrics).not.toContain('data-account-available');
+  expect(withoutMetrics).not.toContain('data-account-buying-power');
+});
+
 it('falls back to the view projection and the placeholder without host data', () => {
   const html = renderToStaticMarkup(<TradeView t={translatorFor('zh')} view={sessionView()} />);
   expect(html).toContain('data-equity-placeholder');

@@ -195,6 +195,7 @@ export function accountStatsOf(
     if (![equity, positionsValue, pnl].every(Number.isFinite)) continue;
     const cash = account.cash === undefined ? Number.NaN : Number(account.cash);
     const available = account.availableCash === undefined ? Number.NaN : Number(account.availableCash);
+    const buyingPower = account.buyingPower === undefined ? Number.NaN : Number(account.buyingPower);
     const today = dayPnl?.get(account.accountId);
     stats[account.accountId] = {
       equity,
@@ -202,6 +203,7 @@ export function accountStatsOf(
       pnl,
       ...(Number.isFinite(cash) ? { cash } : {}),
       ...(Number.isFinite(available) ? { availableCash: available } : {}),
+      ...(Number.isFinite(buyingPower) ? { buyingPower } : {}),
       ...(today === undefined ? {} : { dayPnl: today }),
       ...(starting === undefined ? {} : { startingEquity: starting }),
     };

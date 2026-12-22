@@ -281,6 +281,8 @@ export const DICT_EN = {
   'executor.trade.accountEmpty': 'No accounts under the current filter.',
   'executor.trade.accountEquity': 'Equity',
   'executor.trade.accountCash': 'Cash',
+  'executor.trade.accountAvailable': 'Available cash',
+  'executor.trade.accountBuyingPower': 'Buying power',
   'executor.trade.accountPositions': 'Positions value',
   'executor.trade.accountPnl': 'Unrealized PnL',
 
