@@ -3839,6 +3839,8 @@ const CSS = `
   align-items: center;
   min-width: 0;
   gap: 8px;
+  /* 和自选行的行首（圆点/正文）左边缘对齐。 */
+  padding-left: 12px;
 }
 
 .dsh-invest-watchlist-panel-footer > [data-testid='watchlist-panel-open'] {
