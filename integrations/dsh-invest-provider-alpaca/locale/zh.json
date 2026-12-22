@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Alpaca 美股",
-    "description": "Alpaca 的美股目录与分钟至日线 K 线；需要 Alpaca API Key，免费档走 IEX 且最近 15 分钟受限；可选。"
+    "description": "Alpaca 美股目录与 K 线，以及 paper / 官方 Paper Trading（testnet）/ live 交易执行器。"
   }
 }

@@ -1,7 +1,7 @@
 /** Alpaca 的 venue：美股 history。 */
 
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
-import type { VenueManifest } from 'dsh-invest';
+import type { ExecutionFacet, VenueManifest } from 'dsh-invest';
 import type { AlpacaAuth } from '../host/auth.ts';
 import { alpacaCatalogFacet } from '../host/catalog.ts';
 import { alpacaAccepts, alpacaSymbolOf } from '../host/symbol.ts';
@@ -17,7 +17,11 @@ const US_HOLIDAYS = [
   '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
 ];
 
-export function alpacaManifests(options: { readonly auth: AlpacaAuth }): VenueManifest[] {
+export function alpacaManifests(options: {
+  readonly auth: AlpacaAuth;
+  /** 传入合并后的 paper/testnet/live 执行切面；不传时与历史行为一样只注册本地 paper。 */
+  readonly execution?: ExecutionFacet;
+}): VenueManifest[] {
   return [{
     id: SOURCE_ID,
     display: SOURCE_LABEL,
@@ -38,7 +42,8 @@ export function alpacaManifests(options: { readonly auth: AlpacaAuth }): VenueMa
     facets: {
       catalog: alpacaCatalogFacet({ auth: options.auth }),
       history: alpacaHistoryFacet(options),
-      execution: cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: alpacaSymbolOf }),
+      execution: options.execution
+        ?? cashPaperExecution(SOURCE_ID, { market: 'stock', currency: 'USD', tickerOf: alpacaSymbolOf }),
     },
   }];
 }

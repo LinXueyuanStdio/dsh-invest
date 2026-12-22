@@ -1,0 +1,841 @@
+/**
+ * Alpaca 股票交易执行器。
+ *
+ * `testnet` 对应 Alpaca 官方的 Paper Trading 环境（券商模拟成交，端点与 Live 不同），
+ * `live` 是真实账户；本地 `paper`（K 线撮合）由 `dsh-invest-executor-paper` 提供，
+ * 二者是不同的模式，不能互相冒充。
+ *
+ * 协议（2026-12-22 的官方 v2 reference）：
+ * - `POST /v2/orders`、`GET /v2/orders:by_client_order_id?client_order_id=…`、
+ *   `GET /v2/orders/{id}`、`PATCH /v2/orders/{id}`、`DELETE /v2/orders/{id}`；
+ * - `GET /v2/account`、`GET /v2/positions`、`GET /v2/assets/{symbol}`；
+ * - 用户数据流 `wss://api.alpaca.markets/stream`（Paper 为
+ *   `wss://paper-api.alpaca.markets/stream`）：先发 `authenticate`，收到
+ *   `authorized` 后 `listen` `trade_updates`。
+ *
+ * 数量与价格都是十进制字符串；碎股最多 9 位小数。Alpaca 不支持原生
+ * post-only / reduce-only，也不支持独立止盈单，本执行器对这些请求**明确拒绝**，
+ * 不把它们偷偷改写成别的订单。
+ *
+ * @module dsh-invest-provider-alpaca/host/executor
+ */
+
+import type {
+  CredentialTarget,
+  HoldingView,
+  OrderForm,
+  OrderIntent,
+  OrderStatusView,
+  ProviderCredentials,
+  RestingOrder,
+  TradingAccount,
+  TradingExecutor,
+} from 'dsh-invest';
+import { alpacaCredentialFields } from './trading-credentials.ts';
+import { AlpacaExecutionError, executionError } from './execution-error.ts';
+import { alpacaSymbolOf } from './symbol.ts';
+
+export const ALPACA_MARKET = 'stock';
+export const ALPACA_VENUE = 'alpaca';
+export const ALPACA_LIVE_BASE = 'https://api.alpaca.markets';
+export const ALPACA_PAPER_BASE = 'https://paper-api.alpaca.markets';
+export const ALPACA_LIVE_STREAM = 'wss://api.alpaca.markets/stream';
+export const ALPACA_PAPER_STREAM = 'wss://paper-api.alpaca.markets/stream';
+
+/** 出站响应：只需要状态码与文本。 */
+export interface AlpacaResponse {
+  readonly status: number;
+  text(): Promise<string>;
+}
+
+/** 出站面（可直接包 `EgressFetch`）。 */
+export type AlpacaFetch = (
+  url: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
+) => Promise<AlpacaResponse>;
+
+/** 用户数据流只需要的最小 socket 面（不 import 核心 host 内部类型）。 */
+export interface AlpacaSocket {
+  onopen: ((event: unknown) => void) | null;
+  onmessage: ((event: { readonly data: unknown }) => void) | null;
+  onerror: ((event: unknown) => void) | null;
+  onclose: ((event: unknown) => void) | null;
+  send(data: string): void;
+  close(): void;
+}
+
+export interface AlpacaExecutorOptions {
+  /** provider 自己的凭据存储；核心不读密钥。 */
+  readonly credentials?: ProviderCredentials;
+  readonly fetch?: AlpacaFetch;
+  readonly fetchOf?: (account: TradingAccount) => Promise<AlpacaFetch>;
+  readonly now?: () => number;
+  /** 模式对应的 REST origin；缺省是 Alpaca 的两个真实 origin。 */
+  readonly baseUrl?: (mode: 'live' | 'testnet') => string;
+  /** 模式对应的私有 WS 地址；缺省是 Alpaca 的两个真实地址。 */
+  readonly streamUrl?: (mode: 'live' | 'testnet') => string;
+  /** 建 WebSocket（宿主已按代理设置包装）。没有它时 watch 不连接。 */
+  readonly connectOf?: (url: string) => AlpacaSocket | Promise<AlpacaSocket>;
+  readonly timeoutMs?: number;
+  readonly maxPositions?: number;
+  readonly maxOpenOrderPages?: number;
+  readonly warn?: (message: string) => void;
+}
+
+/** 一次对 Alpaca 的 HTTP 调用结果。 */
+interface HttpResult {
+  readonly status: number;
+  readonly body: unknown;
+  readonly text: string;
+}
+
+/** 本执行器额外报告 `availableCash`（购买力），供宿主投影到 book/snapshot。 */
+interface AlpacaAccountSnapshot {
+  readonly cash: number;
+  readonly positions: readonly HoldingView[];
+  readonly equity?: number;
+  readonly availableCash?: number;
+}
+
+/** 上游 HTTP 错误；字段名避开 order-gate 认识的 `code`，避免误判成拒单。 */
+class AlpacaHttpError extends Error {
+  readonly status: number;
+  readonly apiCode: string | undefined;
+
+  constructor(status: number, message: string, apiCode?: string) {
+    super(message);
+    this.name = 'AlpacaHttpError';
+    this.status = status;
+    this.apiCode = apiCode;
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+function numberOf(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value !== 'string' || value.trim() === '') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
+function timeOf(value: unknown): number | undefined {
+  if (typeof value !== 'string') return undefined;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/** 十进制字符串（不走指数记法）。Alpaca 的数量与价格都接受最多 9 位小数。 */
+export function decimalText(value: number): string {
+  if (!Number.isFinite(value)) throw executionError('rejected', 'alpaca-decimal-invalid');
+  const fixed = value.toFixed(9);
+  return fixed.replace(/\.?0+$/, '') === '' ? '0' : fixed.replace(/\.?0+$/, '');
+}
+
+/**
+ * Alpaca 的 client_order_id 最多 128 字符。更长的本地 id 折成稳定 hash：
+ * 下单与按 id 回查用同一个函数，重启后也能找到同一张单。
+ */
+export function alpacaClientOrderIdOf(clientOrderId: string): string {
+  if (clientOrderId.length <= 128) return clientOrderId;
+  // 用纯 JS 的 FNV-1a：不引入 node:crypto，浏览器/测试打包也能跑。
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < clientOrderId.length; index += 1) {
+    hash ^= clientOrderId.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `alpaca-${hash.toString(16).padStart(8, '0')}`;
+}
+
+/** Alpaca 的订单状态 → 核心的有限状态。未知字符串一律 `unknown`。 */
+export function alpacaOrderStatusOf(raw: unknown): OrderStatusView['status'] {
+  switch (typeof raw === 'string' ? raw.trim().toLowerCase() : '') {
+    case 'filled':
+      return 'filled';
+    case 'partially_filled':
+      return 'partial';
+    case 'canceled':
+    case 'replaced':
+      return 'canceled';
+    case 'expired':
+      return 'expired';
+    case 'rejected':
+    case 'suspended':
+      return 'rejected';
+    case 'new':
+    case 'accepted':
+    case 'pending_new':
+    case 'accepted_for_bidding':
+    case 'pending_review':
+    case 'stopped':
+    case 'held':
+    case 'pending_cancel':
+    case 'pending_replace':
+    case 'done_for_day':
+    case 'calculated':
+      return 'open';
+    default:
+      return 'unknown';
+  }
+}
+
+/** 订单方向 / 类型的人读映射（给挂单快照用）。 */
+function coreOrderTypeOf(raw: unknown): 'limit' | 'market' {
+  const type = typeof raw === 'string' ? raw.toLowerCase() : '';
+  return type === 'limit' || type === 'stop_limit' ? 'limit' : 'market';
+}
+
+function entryTypeOf(intent: OrderIntent): NonNullable<RestingOrder['entryType']> {
+  if (intent.trailingStop !== undefined) return 'trailing-stop';
+  const trigger = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
+  if (intent.type === 'market') {
+    if (!trigger) return 'market';
+    return intent.stopKind === 'take-profit' ? 'take-profit-market' : 'stop-market';
+  }
+  if (!trigger) return 'limit';
+  return intent.stopKind === 'take-profit' ? 'take-profit-limit' : 'stop-limit';
+}
+
+const TIME_IN_FORCE: Readonly<Record<string, string>> = {
+  GTC: 'gtc',
+  IOC: 'ioc',
+  FOK: 'fok',
+};
+
+/**
+ * 把核心的订单意图翻成 Alpaca `POST /v2/orders` 的 body。
+ *
+ * 未实现的原生语义（post-only / reduce-only / 独立止盈）在这里明确拒绝；
+ * 不会把它们静默降级成普通限价单。
+ */
+export function alpacaOrderBody(intent: OrderIntent, symbol: string): Record<string, unknown> {
+  const qty = intent.qty;
+  if (!Number.isFinite(qty) || qty <= 0) throw executionError('rejected', 'alpaca-order-qty-invalid');
+  const limit = intent.type === 'limit';
+  const price = limit ? intent.limitPrice : intent.referencePrice;
+  if (!Number.isFinite(price) || price <= 0) throw executionError('rejected', 'alpaca-order-price-invalid');
+  if (intent.postOnly === true) throw executionError('not-covered', 'alpaca-post-only-unsupported');
+  if (intent.reduceOnly === true) throw executionError('not-covered', 'alpaca-reduce-only-unsupported');
+  const stopPrice = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0 ? intent.stopPrice : undefined;
+  if (intent.trailingStop !== undefined) {
+    if (stopPrice !== undefined) throw executionError('rejected', 'alpaca-trailing-stop-conflicts-with-stop-price');
+    const percent = intent.trailingStop.percent;
+    if (!Number.isFinite(percent) || percent <= 0) throw executionError('rejected', 'alpaca-trail-percent-invalid');
+    return {
+      symbol,
+      side: intent.side,
+      type: 'trailing_stop',
+      time_in_force: intent.timeInForce === undefined ? 'day' : TIME_IN_FORCE[intent.timeInForce],
+      qty: decimalText(qty),
+      trail_percent: decimalText(percent),
+      client_order_id: alpacaClientOrderIdOf(intent.clientOrderId),
+    };
+  }
+  if (stopPrice !== undefined && intent.stopKind === 'take-profit') {
+    throw executionError('not-covered', 'alpaca-take-profit-unsupported');
+  }
+  const type = limit ? (stopPrice === undefined ? 'limit' : 'stop_limit') : (stopPrice === undefined ? 'market' : 'stop');
+  const body: Record<string, unknown> = {
+    symbol,
+    side: intent.side,
+    type,
+    time_in_force: intent.timeInForce === undefined ? 'day' : TIME_IN_FORCE[intent.timeInForce],
+    qty: decimalText(qty),
+    client_order_id: alpacaClientOrderIdOf(intent.clientOrderId),
+  };
+  if (limit) body['limit_price'] = decimalText(intent.limitPrice);
+  if (stopPrice !== undefined) body['stop_price'] = decimalText(stopPrice);
+  return body;
+}
+
+/** 把上游订单行翻成核心的 `OrderStatusView`；成交均价缺失时不给假价格。 */
+export function alpacaOrderViewOf(raw: Record<string, unknown>): OrderStatusView {
+  const filledQty = numberOf(raw['filled_qty']) ?? 0;
+  const avg = numberOf(raw['filled_avg_price']);
+  const status = alpacaOrderStatusOf(raw['status']);
+  const venueOrderId = textOf(raw['id']);
+  const knownPrice = filledQty === 0 || (avg !== undefined && avg > 0);
+  const result: OrderStatusView = {
+    status: knownPrice ? status : 'unknown',
+    filledQty,
+    filledNotional: filledQty > 0 && avg !== undefined && avg > 0 ? filledQty * avg : 0,
+    ...(venueOrderId === undefined ? {} : { venueOrderId }),
+  };
+  return result;
+}
+
+/**
+ * 造 Alpaca 交易执行器。
+ * @param options - 凭据、出站面与时钟。
+ * @returns 执行器；`id` 由 execution facet 覆盖。
+ */
+export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): TradingExecutor {
+  const now = options.now ?? (() => Date.now());
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const maxPositions = options.maxPositions ?? 200;
+  const maxOpenOrderPages = options.maxOpenOrderPages ?? 5;
+  const baseUrlOf = (mode: 'live' | 'testnet'): string =>
+    options.baseUrl?.(mode) ?? (mode === 'testnet' ? ALPACA_PAPER_BASE : ALPACA_LIVE_BASE);
+  const streamUrlOf = (mode: 'live' | 'testnet'): string =>
+    options.streamUrl?.(mode) ?? (mode === 'testnet' ? ALPACA_PAPER_STREAM : ALPACA_LIVE_STREAM);
+
+  async function fetchFor(account: TradingAccount): Promise<AlpacaFetch> {
+    if (options.fetchOf !== undefined) return await options.fetchOf(account);
+    if (options.fetch !== undefined) return options.fetch;
+    throw executionError('venue-error', 'alpaca-fetch-missing: 执行器没有出站面');
+  }
+
+  async function readCredentials(account: TradingAccount): Promise<{ apiKey: string; apiSecret: string } | undefined> {
+    if (options.credentials === undefined) return undefined;
+    const target: CredentialTarget = {
+      id: account.id,
+      mode: account.mode,
+      ...(account.connectionId === undefined ? {} : { connectionId: account.connectionId }),
+    };
+    const values = await options.credentials.read(target);
+    const apiKey = values?.['apiKey']?.trim();
+    const apiSecret = values?.['apiSecret']?.trim();
+    if (apiKey === undefined || apiKey === '' || apiSecret === undefined || apiSecret === '') return undefined;
+    return { apiKey, apiSecret };
+  }
+
+  async function call(
+    account: TradingAccount,
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    path: string,
+    spec: {
+      readonly query?: Readonly<Record<string, string | number | undefined>>;
+      readonly body?: Record<string, unknown>;
+    } = {},
+  ): Promise<HttpResult> {
+    const credentials = await readCredentials(account);
+    if (credentials === undefined) {
+      throw executionError('unauthorized', 'alpaca-credentials-missing: 配置 API Key / API Secret');
+    }
+    const fetchImpl = await fetchFor(account);
+    const query = spec.query === undefined
+      ? ''
+      : Object.entries(spec.query)
+        .filter((entry): entry is [string, string | number] => entry[1] !== undefined)
+        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
+        .join('&');
+    const url = `${baseUrlOf(account.mode === 'testnet' ? 'testnet' : 'live')}${path}${query === '' ? '' : `?${query}`}`;
+    const headers: Record<string, string> = {
+      'APCA-API-KEY-ID': credentials.apiKey,
+      'APCA-API-SECRET-KEY': credentials.apiSecret,
+      Accept: 'application/json',
+    };
+    if (spec.body !== undefined) headers['Content-Type'] = 'application/json';
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response: AlpacaResponse;
+    try {
+      response = await fetchImpl(url, {
+        method,
+        headers,
+        ...(spec.body === undefined ? {} : { body: JSON.stringify(spec.body) }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // 超时/断线时上游可能已经收到单：这类结果未知，不是拒单。
+      throw executionError('unknown', `alpaca-request-failed: ${message}`);
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const text = await response.text();
+    let body: unknown;
+    if (text.trim() !== '') {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = undefined;
+      }
+    }
+    if (response.status < 200 || response.status >= 300) {
+      const row = asRecord(body);
+      const message = textOf(row?.['message']) ?? (text.slice(0, 200) || `HTTP ${response.status}`);
+      const apiCode = row?.['code'] === undefined ? undefined : String(row['code']);
+      throw new AlpacaHttpError(response.status, `alpaca-http-${response.status}: ${message}`, apiCode);
+    }
+    return { status: response.status, body, text };
+  }
+
+  /** 把上游 HTTP 错误折成执行面的封闭码。 */
+  function placeFailure(error: unknown): never {
+    if (error instanceof AlpacaExecutionError) throw error;
+    if (error instanceof AlpacaHttpError) {
+      if (error.status === 401 || error.status === 403) throw executionError('unauthorized', error.message);
+      if (error.status === 400 || error.status === 422 || error.status === 404) throw executionError('rejected', error.message);
+      throw executionError('venue-error', error.message);
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    throw executionError('unknown', message);
+  }
+
+  function symbolOfIntent(intent: OrderIntent): string {
+    if (intent.instrument.venue !== ALPACA_VENUE) {
+      throw executionError('not-covered', `alpaca-instrument-invalid: ${intent.instrument.venue}`);
+    }
+    const symbol = alpacaSymbolOf(intent.instrument.ticker);
+    if (symbol === undefined) throw executionError('not-covered', `alpaca-instrument-invalid: ${intent.instrument.ticker}`);
+    return symbol;
+  }
+
+  async function fetchOpenOrders(account: TradingAccount): Promise<Record<string, unknown>[]> {
+    const rows: Record<string, unknown>[] = [];
+    const seen = new Set<string>();
+    let until: string | undefined;
+    for (let page = 0; page < maxOpenOrderPages; page += 1) {
+      const result = await call(account, 'GET', '/v2/orders', {
+        query: {
+          status: 'open',
+          limit: 500,
+          direction: 'desc',
+          nested: 'false',
+          ...(until === undefined ? {} : { until }),
+        },
+      });
+      if (!Array.isArray(result.body)) throw executionError('venue-error', 'alpaca-orders-response-invalid');
+      const batch = result.body.map(asRecord).filter((row): row is Record<string, unknown> => row !== undefined);
+      for (const row of batch) {
+        const id = textOf(row['id']);
+        if (id !== undefined) {
+          if (seen.has(id)) continue;
+          seen.add(id);
+        }
+        rows.push(row);
+      }
+      if (batch.length < 500) break;
+      const oldest = batch[batch.length - 1];
+      const createdAt = textOf(oldest?.['created_at']);
+      if (createdAt === undefined || createdAt === until) break;
+      until = createdAt;
+    }
+    return rows;
+  }
+
+  return {
+    id: 'alpaca',
+    modes: ['testnet', 'live'],
+    market: 'spot',
+    accountKind: 'cash',
+    supportsLeverage: false,
+    supportsShort: true,
+    supportsTpSl: false,
+    venue: ALPACA_VENUE,
+    marketType: ALPACA_MARKET,
+    settleCurrency: 'USD',
+    orderTypes: ['limit', 'market'],
+    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'trailing-stop'],
+    timeInForces: ['GTC', 'IOC', 'FOK'],
+    postOnly: false,
+    ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+    credentialFields: alpacaCredentialFields('live'),
+    settlementDays: 1,
+    description: { zh: 'Alpaca 美股（testnet=官方 Paper，live=实盘）', en: 'Alpaca US equities (testnet=Paper, live=live)' },
+
+    async orderForm(input): Promise<OrderForm> {
+      const symbol = alpacaSymbolOf(input.ticker);
+      if (symbol === undefined) throw executionError('not-covered', `alpaca-instrument-invalid: ${input.ticker}`);
+      let asset: Record<string, unknown> | undefined;
+      try {
+        const result = await call(input.account, 'GET', `/v2/assets/${encodeURIComponent(symbol)}`);
+        asset = asRecord(result.body);
+      } catch {
+        asset = undefined;
+      }
+      if (asset !== undefined && asset['tradable'] === false) {
+        throw executionError('not-covered', `alpaca-instrument-not-tradable: ${symbol}`);
+      }
+      const fractionable = asset?.['fractionable'] === true;
+      const minOrderSize = numberOf(asset?.['min_order_size']);
+      const minIncrement = numberOf(asset?.['min_trade_increment']);
+      const priceIncrement = numberOf(asset?.['price_increment']);
+      return {
+        currency: 'USD',
+        entries: [
+          { type: 'limit', fields: ['price'] },
+          { type: 'market', reference: 'last', fields: [] },
+          { type: 'stop-limit', fields: ['price', 'triggerPrice'] },
+          { type: 'stop-market', fields: ['triggerPrice'] },
+          { type: 'trailing-stop', fields: ['trailingPercent'] },
+        ],
+        quantity: {
+          unit: 'share',
+          minQty: minOrderSize ?? 0,
+          step: fractionable ? (minIncrement ?? 0.000000001) : 1,
+          ...(fractionable && minIncrement !== undefined
+            ? { precision: Math.min(9, Math.max(0, decimalText(minIncrement).split('.')[1]?.length ?? 0)) }
+            : {}),
+        },
+        price: {
+          ...(priceIncrement === undefined ? {} : { tick: priceIncrement }),
+        },
+        settlement: { days: 1 },
+        feeds: ['ticker', 'book'],
+      };
+    },
+
+    async previewOrder(intent: OrderIntent) {
+      const issues: string[] = [];
+      const limit = intent.type === 'limit';
+      const price = limit ? intent.limitPrice : intent.referencePrice;
+      if (!Number.isFinite(intent.qty) || intent.qty <= 0) issues.push('qty must be positive');
+      if (!Number.isFinite(price) || price <= 0) issues.push('price must be positive');
+      if (intent.postOnly === true) issues.push('post-only is not supported by Alpaca');
+      if (intent.reduceOnly === true) issues.push('reduce-only is not supported by Alpaca');
+      if (intent.stopKind === 'take-profit') issues.push('standalone take-profit is not supported by Alpaca');
+      if (intent.trailingStop !== undefined && intent.stopPrice !== undefined) {
+        issues.push('trailingStop conflicts with stopPrice');
+      }
+      const qtyText = Number.isFinite(intent.qty) ? decimalText(intent.qty) : undefined;
+      if (qtyText !== undefined && qtyText.split('.')[1] !== undefined && qtyText.split('.')[1]!.length > 9) {
+        issues.push('qty has more than 9 decimal places');
+      }
+      const notional = Number.isFinite(intent.qty) && Number.isFinite(price) ? intent.qty * price : 0;
+      return {
+        qty: intent.qty,
+        price: Number.isFinite(price) ? price : 0,
+        notional,
+        ...(issues.length === 0 ? {} : { issues }),
+      };
+    },
+
+    async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
+      const symbol = symbolOfIntent(intent);
+      const body = alpacaOrderBody(intent, symbol);
+      let result: HttpResult;
+      try {
+        result = await call(account, 'POST', '/v2/orders', { body });
+      } catch (error) {
+        placeFailure(error);
+      }
+      const raw = asRecord(result.body);
+      if (raw === undefined) throw executionError('unknown', 'alpaca-order-response-invalid');
+      const view = alpacaOrderViewOf(raw);
+      const filledQty = view.filledQty;
+      const avg = numberOf(raw['filled_avg_price']);
+
+      if (view.status === 'rejected') {
+        const message = textOf(raw['broker_reason']) ?? textOf(raw['message']) ?? 'rejected';
+        throw executionError('rejected', `alpaca-order-rejected: ${message}`);
+      }
+      if (filledQty === 0 && (view.status === 'canceled' || view.status === 'expired')) {
+        throw executionError('rejected', `alpaca-order-${view.status}: 未成交且已终结`);
+      }
+      if (view.status === 'filled' && filledQty > 0 && avg !== undefined && avg > 0) {
+        return {
+          clientOrderId: intent.clientOrderId,
+          venueOrderId: view.venueOrderId,
+          accountId: account.id,
+          instrument: intent.instrument,
+          side: intent.side,
+          qty: filledQty,
+          price: avg,
+          notional: filledQty * avg,
+          at: now(),
+        };
+      }
+      const resting: RestingOrder = {
+        resting: true,
+        clientOrderId: intent.clientOrderId,
+        accountId: account.id,
+        instrument: intent.instrument,
+        side: intent.side,
+        type: intent.type,
+        entryType: entryTypeOf(intent),
+        qty: intent.qty,
+        price: intent.type === 'limit' ? intent.limitPrice : (intent.referencePrice ?? avg ?? 0),
+        ...(intent.stopPrice === undefined ? {} : { triggerPrice: intent.stopPrice }),
+        ...(intent.timeInForce === undefined ? {} : { timeInForce: intent.timeInForce }),
+        ...(intent.trailingStop === undefined ? {} : { trailingStop: intent.trailingStop }),
+        filledQty,
+        ...(filledQty > 0 && view.filledNotional > 0 ? { filledNotional: view.filledNotional } : {}),
+        ...(filledQty > 0 && avg !== undefined && avg > 0 ? { filledPrice: avg } : {}),
+        ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
+        createdAt: timeOf(raw['created_at']) ?? now(),
+      };
+      return resting;
+    },
+
+    async orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView> {
+      const clientOrderId = alpacaClientOrderIdOf(order.clientOrderId);
+      let raw: Record<string, unknown> | undefined;
+      const notFound = (): OrderStatusView => ({ status: 'unknown', filledQty: 0, filledNotional: 0 });
+      try {
+        const result = await call(account, 'GET', '/v2/orders:by_client_order_id', {
+          query: { client_order_id: clientOrderId },
+        });
+        raw = asRecord(result.body);
+      } catch (error) {
+        if (error instanceof AlpacaHttpError && error.status === 404) {
+          if (order.venueOrderId === undefined) return notFound();
+          try {
+            const result = await call(account, 'GET', `/v2/orders/${encodeURIComponent(order.venueOrderId)}`);
+            raw = asRecord(result.body);
+          } catch (fallback) {
+            if (fallback instanceof AlpacaHttpError && fallback.status === 404) return notFound();
+            if (fallback instanceof AlpacaHttpError && (fallback.status === 401 || fallback.status === 403)) {
+              throw executionError('unauthorized', fallback.message);
+            }
+            throw fallback;
+          }
+        } else if (error instanceof AlpacaHttpError && (error.status === 401 || error.status === 403)) {
+          throw executionError('unauthorized', error.message);
+        } else {
+          throw error;
+        }
+      }
+      if (raw === undefined) return notFound();
+      const symbol = textOf(raw['symbol']);
+      const expected = alpacaSymbolOf(order.instrument.ticker);
+      if (symbol !== undefined && expected !== undefined && symbol.toUpperCase() !== expected) {
+        // 同一 client id 不应该属于另一只标的；宁可报未知也不拿错单的成交。
+        return notFound();
+      }
+      return alpacaOrderViewOf(raw);
+    },
+
+    async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
+      const rows = await fetchOpenOrders(account);
+      const mapped: Record<string, unknown>[] = [];
+      for (const row of rows) {
+        const symbol = textOf(row['symbol']);
+        const id = textOf(row['id']);
+        const clientOrderId = textOf(row['client_order_id']) ?? id;
+        if (clientOrderId === undefined) continue;
+        const status = alpacaOrderStatusOf(row['status']);
+        if (status === 'filled' || status === 'canceled' || status === 'expired' || status === 'rejected') continue;
+        const side = row['side'] === 'sell' ? 'sell' : row['side'] === 'buy' ? 'buy' : undefined;
+        const qty = numberOf(row['qty']);
+        const limitPrice = numberOf(row['limit_price']);
+        const stopPrice = numberOf(row['stop_price']);
+        const avg = numberOf(row['filled_avg_price']);
+        mapped.push({
+          clientOrderId,
+          ...(symbol === undefined ? {} : { instrument: { venue: ALPACA_VENUE, ticker: symbol, market: ALPACA_MARKET } }),
+          ...(side === undefined ? {} : { side }),
+          ...(qty === undefined ? {} : { qty }),
+          price: limitPrice ?? stopPrice ?? avg ?? 0,
+          filledQty: numberOf(row['filled_qty']) ?? 0,
+          status,
+          ...(id === undefined ? {} : { venueOrderId: id }),
+          type: coreOrderTypeOf(row['type']),
+          ...(stopPrice === undefined ? {} : { triggerPrice: stopPrice }),
+        });
+      }
+      return mapped;
+    },
+
+    async cancel(account: TradingAccount, clientOrderId: string): Promise<boolean> {
+      const upstreamId = alpacaClientOrderIdOf(clientOrderId);
+      let raw: Record<string, unknown> | undefined;
+      try {
+        const result = await call(account, 'GET', '/v2/orders:by_client_order_id', {
+          query: { client_order_id: upstreamId },
+        });
+        raw = asRecord(result.body);
+      } catch (error) {
+        if (error instanceof AlpacaHttpError && error.status === 404) return false;
+        if (error instanceof AlpacaHttpError && (error.status === 401 || error.status === 403)) {
+          throw executionError('unauthorized', error.message);
+        }
+        throw error;
+      }
+      if (raw === undefined) return false;
+      const status = alpacaOrderStatusOf(raw['status']);
+      if (status === 'filled' || status === 'canceled' || status === 'expired' || status === 'rejected') return false;
+      const orderId = textOf(raw['id']);
+      if (orderId === undefined) return false;
+      try {
+        await call(account, 'DELETE', `/v2/orders/${encodeURIComponent(orderId)}`);
+        return true;
+      } catch (error) {
+        // 已终结/已无法撤的单返回 false；撤单请求成功也只代表受理，终态靠 orderStatus。
+        if (error instanceof AlpacaHttpError && (error.status === 404 || error.status === 422 || error.status === 400)) {
+          return false;
+        }
+        if (error instanceof AlpacaHttpError && (error.status === 401 || error.status === 403)) {
+          throw executionError('unauthorized', error.message);
+        }
+        throw error;
+      }
+    },
+
+    async snapshot(account: TradingAccount): Promise<AlpacaAccountSnapshot> {
+      const [accountResult, positionsResult] = await Promise.all([
+        call(account, 'GET', '/v2/account'),
+        call(account, 'GET', '/v2/positions'),
+      ]);
+      const info = asRecord(accountResult.body);
+      if (info === undefined) throw executionError('venue-error', 'alpaca-account-response-invalid');
+      const cash = numberOf(info['cash']);
+      const equity = numberOf(info['equity']);
+      if (cash === undefined || equity === undefined) {
+        throw executionError('venue-error', 'alpaca-account-balance-missing');
+      }
+      if (!Array.isArray(positionsResult.body)) throw executionError('venue-error', 'alpaca-positions-response-invalid');
+      const positions: HoldingView[] = [];
+      for (const item of positionsResult.body.slice(0, maxPositions)) {
+        const row = asRecord(item);
+        if (row === undefined) continue;
+        const symbol = textOf(row['symbol']);
+        const rawQty = numberOf(row['qty']);
+        if (symbol === undefined || rawQty === undefined || rawQty === 0) continue;
+        const signedQty = row['side'] === 'short' ? -Math.abs(rawQty) : Math.abs(rawQty);
+        const avgPrice = numberOf(row['avg_entry_price']) ?? 0;
+        const markPrice = numberOf(row['current_price']) ?? avgPrice;
+        const marketValue = numberOf(row['market_value']);
+        positions.push({
+          instrument: { venue: ALPACA_VENUE, ticker: symbol.toUpperCase(), market: ALPACA_MARKET },
+          qty: signedQty,
+          avgPrice,
+          markPrice,
+          notional: Math.abs(marketValue ?? signedQty * markPrice),
+        });
+      }
+      const availableCash = numberOf(info['effective_buying_power']) ?? numberOf(info['buying_power']);
+      return {
+        cash,
+        equity,
+        ...(availableCash === undefined ? {} : { availableCash }),
+        positions,
+      };
+    },
+
+    async probe(account: TradingAccount): Promise<{ state: 'connected' | 'unauthorized' | 'unreachable' | 'read-only'; message?: string }> {
+      const credentials = await readCredentials(account);
+      if (credentials === undefined) {
+        return { state: 'unauthorized', message: 'Alpaca API Key / API Secret 未配置' };
+      }
+      try {
+        const result = await call(account, 'GET', '/v2/account');
+        const info = asRecord(result.body) ?? {};
+        if (info['account_blocked'] === true || info['trading_blocked'] === true || info['trade_suspended_by_user'] === true) {
+          return { state: 'read-only', message: '该 Alpaca 账户当前禁止交易' };
+        }
+        const status = textOf(info['status']);
+        if (status !== undefined && status.toUpperCase() !== 'ACTIVE') {
+          return { state: 'read-only', message: `账户状态：${status}` };
+        }
+        return { state: 'connected' };
+      } catch (error) {
+        if (error instanceof AlpacaHttpError && (error.status === 401 || error.status === 403)) {
+          return { state: 'unauthorized', message: error.message };
+        }
+        return { state: 'unreachable', message: error instanceof Error ? error.message : String(error) };
+      }
+    },
+
+    async reconcile(account: TradingAccount): Promise<{ ok: boolean; message?: string }> {
+      try {
+        await call(account, 'GET', '/v2/account');
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : 'alpaca reconcile failed' };
+      }
+    },
+
+    watch(account, onEvent) {
+      let disposed = false;
+      let socket: AlpacaSocket | undefined;
+      let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+      let backoffMs = 1_000;
+
+      const scheduleReconnect = (): void => {
+        if (disposed || reconnectTimer !== undefined) return;
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = undefined;
+          void connectOnce();
+        }, backoffMs);
+        backoffMs = Math.min(backoffMs * 2, 30_000);
+      };
+
+      const handle = (data: unknown, ws: AlpacaSocket): void => {
+        const text = typeof data === 'string'
+          ? data
+          : data instanceof Uint8Array ? Buffer.from(data).toString('utf8') : undefined;
+        if (text === undefined || text.trim() === '') return;
+        let message: Record<string, unknown>;
+        try {
+          const parsed = JSON.parse(text) as unknown;
+          const row = asRecord(parsed);
+          if (row === undefined) return;
+          message = row;
+        } catch {
+          return;
+        }
+        const stream = textOf(message['stream']);
+        const payload = asRecord(message['data']);
+        if (stream === 'authorization') {
+          if (payload?.['status'] === 'authorized') {
+            backoffMs = 1_000;
+            ws.send(JSON.stringify({ action: 'listen', data: { streams: ['trade_updates'] } }));
+          }
+          return;
+        }
+        if (stream !== 'trade_updates' || payload === undefined) return;
+        const order = asRecord(payload['order']);
+        const clientOrderId = textOf(order?.['client_order_id']);
+        const at = timeOf(payload['timestamp']) ?? now();
+        onEvent({
+          kind: 'order',
+          at,
+          ...(clientOrderId === undefined ? {} : { clientOrderId }),
+        });
+      };
+
+      const connectOnce = async (): Promise<void> => {
+        if (disposed || options.connectOf === undefined) return;
+        const creds = await readCredentials(account);
+        if (creds === undefined || disposed) return;
+        let ws: AlpacaSocket;
+        try {
+          ws = await options.connectOf(streamUrlOf(account.mode === 'testnet' ? 'testnet' : 'live'));
+        } catch (error) {
+          options.warn?.(`alpaca stream connect failed: ${error instanceof Error ? error.message : String(error)}`);
+          scheduleReconnect();
+          return;
+        }
+        if (disposed) {
+          try { ws.close(); } catch { /* 已退订 */ }
+          return;
+        }
+        socket = ws;
+        ws.onopen = () => {
+          ws.send(JSON.stringify({ action: 'authenticate', data: { key_id: creds.apiKey, secret_key: creds.apiSecret } }));
+        };
+        ws.onmessage = (event) => handle(event.data, ws);
+        ws.onerror = () => {
+          try { ws.close(); } catch { /* 连接已关闭 */ }
+        };
+        ws.onclose = () => {
+          if (socket === ws) socket = undefined;
+          if (!disposed) scheduleReconnect();
+        };
+      };
+
+      void connectOnce();
+      return () => {
+        disposed = true;
+        if (reconnectTimer !== undefined) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = undefined;
+        }
+        try { socket?.close(); } catch { /* 已关闭 */ }
+        socket = undefined;
+      };
+    },
+  };
+}
