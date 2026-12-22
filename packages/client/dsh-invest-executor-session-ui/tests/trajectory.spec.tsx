@@ -235,3 +235,23 @@ it('names forced liquidation in the trajectory vocabulary', () => {
   expect(eventTitle(copy, 'risk/liquidation')).toBe('强制平仓');
   expect(copy.orderKind['liquidation']).toBe('强平');
 });
+
+
+it('轨迹事件用可读事件名称展示，不把内部事件 id 摊给用户', () => {
+  const html = viewHtml('zh');
+  expect(html).toContain('data-trajectory-event-type');
+  expect(html).toContain('订单受理');
+  expect(html).not.toContain('>order/ack<');
+});
+
+
+it('action/result 的行摘要用动作名称，不显示 actionId', () => {
+  const view = activityView();
+  view.activity = [...view.activity, {
+    seq: 20, time: BASE_TIME + 2_000, type: 'action/result', data: { actionId: 'act-1', status: 'accepted' },
+  }];
+  const model = buildTrajectoryModel(view, translatorFor('zh'));
+  const row = model.groups.flatMap((group) => group.rows).find((entry) => entry.type === 'action/result')!;
+  expect(row.summary).toBe('提交订单');
+  expect(row.summary).not.toContain('act-1');
+});

@@ -70,3 +70,12 @@ it('skips a plugin record on the node-backed conversation path too', () => {
   const set = buildConversationRowSet({ view, t: LOCAL_TRANSLATE, selectedAccountIds: [], activity: view.activity, conversation });
   expect(set.rows.map((row) => row.title)).toEqual(['Agent 已接入']);
 });
+
+
+it('详细模式的事件标签用可读名称，不显示内部事件 id', () => {
+  const chat = mount(<ChatView view={viewWith({ seq: 1, time: 1, type: 'scheduler/tick', data: { evaluated: 1 } })} mode="detailed" onMode={() => {}} />);
+  expect(chat.text()).toContain('时钟推进');
+  expect(chat.text()).not.toContain('scheduler/tick');
+  expect(chat.text()).not.toContain('event:1');
+  chat.unmount();
+});

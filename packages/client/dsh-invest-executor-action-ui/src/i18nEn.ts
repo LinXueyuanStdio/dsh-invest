@@ -10,6 +10,8 @@ import type { DictKey } from './i18nZh.ts';
 export const DICT_EN = {
   'executor.action.name.orderPlace': 'Place order',
   'executor.action.name.orderCancel': 'Cancel order',
+  'executor.action.name.orderModify': 'Amend order',
+  'executor.action.name.orderSync': 'Sync orders',
   'executor.action.name.protectivePlace': 'Place protective order',
   'executor.action.name.sessionPause': 'Pause session',
   'executor.action.name.sessionStop': 'Stop session',

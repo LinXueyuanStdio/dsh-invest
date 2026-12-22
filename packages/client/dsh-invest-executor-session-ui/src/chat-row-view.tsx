@@ -12,6 +12,7 @@ import { useChatAgentActions } from './chat-agent-actions.tsx';
 import { ChatTurnHeader } from './chat-turn-header.tsx';
 import { ChatUnknownPayload } from './chat-unknown-payload.tsx';
 import { reconcileCopy } from './reconcile-facts.ts';
+import { createTrajectoryCopy, eventTitle } from './trajectory-copy.ts';
 import { type Translate } from './i18n.ts';
 import type { ChatMode } from './state.ts';
 
@@ -104,7 +105,7 @@ function ChatNotice({ row, mode, t }: ChatRowViewProps): ReactElement {
         <span className="dsh-invest-executor-session-chat-notice-text" data-chat-title>{row.title}</span>
         {showDetail && row.body !== undefined ? <span className="dsh-invest-executor-session-chat-notice-detail">{row.body}</span> : null}
         {meta === undefined ? null : <span className="dsh-invest-executor-session-chat-notice-detail">{meta}</span>}
-        {mode === 'detailed' && row.rawType !== undefined ? <code className="dsh-invest-executor-session-chat-notice-raw">{row.rawType}</code> : null}
+        {mode === 'detailed' && row.rawType !== undefined ? <code className="dsh-invest-executor-session-chat-notice-raw" title={row.rawType}>{eventTitle(createTrajectoryCopy(t), row.rawType)}</code> : null}
         {row.status === undefined ? null : <span className="dsh-invest-executor-session-chat-notice-status">{row.status.label}</span>}
         <time className="dsh-invest-executor-session-chat-notice-time">{formatChatClock(row.time, t)}</time>
         <ChatRowActions row={row} t={t} />
@@ -465,10 +466,9 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
             )}
             <time className="dsh-invest-executor-session-chat-card-time" data-chat-time>{formatChatClock(row.time, t)}</time>
           </div>
-          {mode === 'detailed' && (row.rawType !== undefined || row.id !== '') ? (
+          {mode === 'detailed' && row.rawType !== undefined ? (
             <div className="dsh-invest-executor-session-chat-debug" data-chat-debug>
-              {row.rawType === undefined ? null : <span>{row.rawType}</span>}
-              <span>{row.id}</span>
+              <span title={row.id}>{eventTitle(createTrajectoryCopy(t), row.rawType)}</span>
             </div>
           ) : null}
           {row.body === undefined || mode === 'compact' ? null : (

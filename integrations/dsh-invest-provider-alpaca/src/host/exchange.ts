@@ -111,7 +111,8 @@ export function createAlpacaExchange(options: AlpacaExchangeOptions = {}): Excha
   const now = options.now ?? (() => Date.now());
   const baseUrlOf = (mode: 'live' | 'testnet'): string => {
     if (options.baseUrl !== undefined) return options.baseUrl(mode);
-    return mode === 'testnet' ? ALPACA_PAPER_BASE : ALPACA_LIVE_BASE;
+    if (mode === 'testnet') return process.env['DSH_INVEST_ALPACA_PAPER_BASE'] ?? ALPACA_PAPER_BASE;
+    return process.env['DSH_INVEST_ALPACA_LIVE_BASE'] ?? ALPACA_LIVE_BASE;
   };
 
   return {

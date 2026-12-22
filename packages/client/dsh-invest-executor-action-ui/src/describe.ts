@@ -5,6 +5,8 @@ import type { Translate } from './i18n.ts';
 const ACTION_KEY: Readonly<Record<string, string>> = {
   'order.place': 'executor.action.name.orderPlace',
   'order.cancel': 'executor.action.name.orderCancel',
+  'order.modify': 'executor.action.name.orderModify',
+  'order.sync': 'executor.action.name.orderSync',
   'protective.place': 'executor.action.name.protectivePlace',
   'session.pause': 'executor.action.name.sessionPause',
   'session.stop': 'executor.action.name.sessionStop',

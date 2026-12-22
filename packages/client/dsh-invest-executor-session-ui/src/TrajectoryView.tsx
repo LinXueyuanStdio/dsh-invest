@@ -18,7 +18,7 @@ import {
   type TrajectoryGroupModel,
   type TrajectoryRowModel,
 } from './trajectory-model.ts';
-import { createTrajectoryCopy, fill, type TrajectoryCopy } from './trajectory-copy.ts';
+import { createTrajectoryCopy, eventTitle, fill, type TrajectoryCopy } from './trajectory-copy.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 
 export interface TrajectoryViewProps {
@@ -441,9 +441,11 @@ export function TrajectoryView({ view, t }: TrajectoryViewProps): ReactElement {
                             <span className="dsh-invest-executor-session-trajectory-detail" data-trajectory-detail>
                               <Highlight text={row.summary === '' ? copy.dash : row.summary} tokens={tokens} />
                             </span>
-                            <span className="dsh-invest-executor-session-trajectory-raw-type" data-trajectory-event-type>
-                              {row.type}
-                            </span>
+                            {eventTitle(copy, row.type) === row.title ? null : (
+                              <span className="dsh-invest-executor-session-trajectory-raw-type" data-trajectory-event-type title={row.type}>
+                                {eventTitle(copy, row.type)}
+                              </span>
+                            )}
                           </span>
                         </button>
                         {expanded ? (

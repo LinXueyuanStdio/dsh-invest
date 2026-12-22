@@ -94,7 +94,8 @@ export async function startMockAlpaca() {
     if (method === 'GET' && pathname.startsWith('/v2/assets/')) {
       const symbol = decodeURIComponent(pathname.slice('/v2/assets/'.length));
       return send(res, 200, {
-        symbol, tradable: true, fractionable: true,
+        symbol, tradable: true, fractionable: true, status: 'active', class: 'us_equity',
+        shortable: true, easy_to_borrow: true,
         min_order_size: '0.001', min_trade_increment: '0.001', price_increment: '0.01',
       });
     }

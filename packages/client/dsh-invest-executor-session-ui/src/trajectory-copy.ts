@@ -404,6 +404,8 @@ export function createTrajectoryCopy(t: Translate): TrajectoryCopy {
     actions: lookup(t, {
       'order.place': 'executor.action.name.orderPlace',
       'order.cancel': 'executor.action.name.orderCancel',
+      'order.modify': 'executor.action.name.orderModify',
+      'order.sync': 'executor.action.name.orderSync',
       'protective.place': 'executor.action.name.protectivePlace',
       'session.pause': 'executor.action.name.sessionPause',
       'session.stop': 'executor.action.name.sessionStop',

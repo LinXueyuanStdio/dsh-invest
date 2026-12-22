@@ -171,7 +171,8 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-size-label { color: var(--tk-dim); font-size: 10px; }
 .dsh-invest-ticket-size-input { display: flex; align-items: center; gap: 6px; }
 .dsh-invest-ticket-size-input input {
-  width: 100%;
+  flex: 1 1 auto;
+  width: auto;
   min-width: 0;
   padding: 1px 0;
   border: 0;
@@ -184,7 +185,7 @@ export const TICKET_CSS = `
   letter-spacing: -.03em;
 }
 .dsh-invest-ticket-size-input input::placeholder { color: var(--tk-dim); }
-.dsh-invest-ticket-size-input > span { color: var(--tk-dim); font-size: 10px; }
+.dsh-invest-ticket-size-input > span { flex: 0 0 auto; color: var(--tk-dim); font-size: 10px; white-space: nowrap; }
 .dsh-invest-ticket-size-step {
   flex: 0 0 auto;
   display: grid;

@@ -499,6 +499,19 @@ function searchTextOf(row: Omit<TrajectoryRowModel, 'searchText'>, copy: Traject
   ].join(' ').toLowerCase();
 }
 
+function actionNameOf(view: ExecutorSessionView, actionId: string): string | undefined {
+  if (actionId === '') return undefined;
+  for (const event of view.activity ?? []) {
+    if (event.type !== 'action/call') continue;
+    const data = objectOf(event.data);
+    if (textOf(data?.['actionId']) !== actionId) continue;
+    const name = textOf(data?.['name']);
+    if (name !== '') return name;
+  }
+  const name = view.inbox.find((item) => item.actionId === actionId)?.name;
+  return name === undefined || name === '' ? undefined : name;
+}
+
 function buildRow(event: ActivityEventView, view: ExecutorSessionView, copy: TrajectoryCopy): TrajectoryRowModel {
   const data = objectOf(event.data) ?? {};
   const category = categoryOf(event.type);
@@ -506,6 +519,8 @@ function buildRow(event: ActivityEventView, view: ExecutorSessionView, copy: Tra
   const tone = toneOf(event.type, data, status);
   const facts = factsOf(event.type, event.data, copy, view);
   const body = bodyOf(event.type, event.data);
+  const actionId = event.type === 'action/result' ? textOf(data['actionId']) : '';
+  const actionName = actionId === '' ? undefined : actionNameOf(view, actionId);
   const row: Omit<TrajectoryRowModel, 'searchText'> = {
     id: `event:${String(event.seq)}`,
     seq: event.seq,
@@ -513,7 +528,9 @@ function buildRow(event: ActivityEventView, view: ExecutorSessionView, copy: Tra
     type: event.type,
     category,
     title: titleOf(event.type, event.data, copy),
-    summary: summarize(facts),
+    summary: event.type === 'action/result'
+      ? actionName === undefined ? '' : actionLabel(copy, actionName)
+      : summarize(facts),
     tone,
     ...(status === undefined ? {} : { status }),
     facts,

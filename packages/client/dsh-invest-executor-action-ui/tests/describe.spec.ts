@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { executorTargetLabel } from '../src/describe.ts';
+import { actionLabel, executorTargetLabel } from '../src/describe.ts';
 import { translatorFor } from '../src/i18n.ts';
 
 const t = translatorFor('zh');
@@ -24,4 +24,10 @@ it('缺结构字段时不从 executorId 反解', () => {
   const label = executorTargetLabel(t, { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a' });
   expect(label).not.toContain('实盘');
   expect(label).not.toContain('Longbridge');
+});
+
+
+it('order.modify / order.sync 用各自的动作名称，不回落到通用「交易动作」', () => {
+  expect(actionLabel(t, 'order.modify')).toBe('修改订单');
+  expect(actionLabel(t, 'order.sync')).toBe('同步挂单');
 });

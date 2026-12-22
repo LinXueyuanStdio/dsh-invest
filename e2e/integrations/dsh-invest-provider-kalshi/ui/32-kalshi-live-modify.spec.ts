@@ -173,6 +173,9 @@ test.describe('Kalshi demo 原生交易与改单', () => {
     const amendTicket = page.locator('[data-ticket-amend="true"]');
     await expect(amendTicket).toBeVisible({ timeout: 20_000 });
     await expect(amendTicket).toContainText(/Amend order|改单/);
+    const unit = amendTicket.locator('[data-ticket-unit]');
+    await expect(unit).toBeVisible();
+    expect(await unit.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     await expect(amendTicket.locator('[data-ticket-type-option]')).toHaveCount(0);
     await expect(price).toHaveValue('0.5');
     await price.fill('0.52');
@@ -188,6 +191,13 @@ test.describe('Kalshi demo 原生交易与改单', () => {
     await expect(rows.first()).toContainText('0.52', { timeout: 20_000 });
     await expect(rows.first().locator('[data-order-amended]')).toContainText(/Amended|已改单/);
     await expect(rows.first().locator('[data-order-previous-price]')).toContainText('0.5 → 0.52');
+    await page.locator('[data-view-tab="trajectory"]').click();
+    const trajectoryTypes = page.locator('[data-trajectory-event-type]');
+    await expect(trajectoryTypes.first()).toBeVisible({ timeout: 15_000 });
+    const typeLabels = await trajectoryTypes.allTextContents();
+    expect(typeLabels.length).toBeGreaterThan(0);
+    expect(typeLabels.every((label) => !label.includes('/'))).toBe(true);
+    await page.locator('[data-view-tab="chat"]').click();
     await page.screenshot({ path: testInfo.outputPath('kalshi-order-amended.png'), fullPage: true });
 
     await rows.first().locator('[data-order-action="cancel"]').click();

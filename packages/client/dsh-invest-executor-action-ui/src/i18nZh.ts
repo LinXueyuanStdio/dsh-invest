@@ -10,6 +10,8 @@
 export const DICT_ZH = {
   'executor.action.name.orderPlace': '提交订单',
   'executor.action.name.orderCancel': '撤销订单',
+  'executor.action.name.orderModify': '修改订单',
+  'executor.action.name.orderSync': '同步挂单',
   'executor.action.name.protectivePlace': '挂保护单',
   'executor.action.name.sessionPause': '暂停会话',
   'executor.action.name.sessionStop': '停止会话',
