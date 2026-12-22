@@ -2,7 +2,7 @@ import type { AccountView, ActionView, ExecutorView, OrderForm, OrderFormPreview
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
-  executorText, isLimitLikeOrderType, isMarketLikeOrderType, orderFormCall, orderFormEntries,
+  executorText, isLimitLikeOrderType, orderFormCall, orderFormEntries,
   orderFormEntryOf, orderFormIssueField, orderFormReferencePriceOf, orderFormValidation,
   type OrderFormDraft, type OrderFormErrorCode,
 } from './order-form.ts';

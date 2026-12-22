@@ -1,8 +1,8 @@
-import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, ExecutorView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest, PositionView } from 'dsh-invest-executor-api';
+import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, InstrumentRef, OrderForm, OrderFormPreview, OrderFormPreviewRequest, PositionView } from 'dsh-invest-executor-api';
 import { PositionCardFrame, resolveExecutorUi } from 'dsh-invest-executor-ui';
 import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import { OrderFormFor } from './OrderFormFor.tsx';
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorOrderCard, isShareMarket } from './executor-order-card.tsx';
 import { executorLabel, executorName, kindLabel, modeLabel, orderStatusLabel } from './labels.ts';

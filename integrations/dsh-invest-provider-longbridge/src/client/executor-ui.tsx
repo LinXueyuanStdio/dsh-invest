@@ -24,19 +24,6 @@ const PLUGIN_ID = 'longbridge';
 const row: CSSProperties = { display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', minWidth: 0 };
 const strong: CSSProperties = { color: 'var(--dsw-alias-label-primary, #101827)', fontSize: 12, fontWeight: 600 };
 const sub: CSSProperties = { color: 'var(--dsw-alias-label-tertiary, #8794a6)', fontSize: 9, fontFamily: 'ui-monospace, monospace' };
-const field: CSSProperties = {
-  display: 'flex', alignItems: 'center', gap: 6, minWidth: 0,
-  padding: '5px 8px', border: '1px solid var(--dsw-alias-border-l2, #dde5ee)', borderRadius: 7,
-  background: 'var(--dsw-alias-bg-layer-1, #fff)',
-};
-const input: CSSProperties = {
-  flex: 1, minWidth: 0, border: 0, outline: 0, background: 'transparent',
-  color: 'var(--dsw-alias-label-primary, #101827)', fontFamily: 'ui-monospace, monospace', fontSize: 13, textAlign: 'right',
-};
-const button: CSSProperties = {
-  height: 24, padding: '0 9px', border: '1px solid var(--dsw-alias-border-l2, #dde5ee)', borderRadius: 6,
-  background: 'transparent', color: 'var(--dsw-alias-label-secondary, #5d6b7e)', fontSize: 10, cursor: 'pointer',
-};
 
 function LongbridgeHeader({ account }: { account: TicketUiProps['account'] }): ReactElement {
   return (
