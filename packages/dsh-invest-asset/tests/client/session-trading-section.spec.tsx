@@ -322,6 +322,41 @@ describe('SessionTradingSection', () => {
     mounted.unmount();
   });
 
+  test('持仓详情在行情缺最高最低开盘时用 24 小时价格序列补齐', async () => {
+    const quote = {
+      ...quoteOf('BTC/USDT:USDT', 45_000, 0.46),
+      spark: [44_999.5, 44_999.8, 45_000],
+      sparkVolume: [1, 1, 1],
+    };
+    const position = positionOf('BTC/USDT:USDT', {
+      instrument: { venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' },
+      qty: '0.022',
+      avg: '47108.5',
+      mark: '45_000',
+      unrealizedPnl: '-46.39',
+    });
+    const mounted = mount(
+      <PositionHoverContent
+        t={fallbackTranslate}
+        position={position}
+        quote={quote}
+        marks={undefined}
+        name="BTC/USDT:USDT"
+        target={{ venue: 'binance', ticker: 'BTC/USDT:USDT', market: 'linear-usdt', family: 'perp' }}
+        currency="USDT"
+        colorScheme="cn"
+        locale="en"
+      />,
+    );
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(mounted.text()).toContain('High');
+    expect(mounted.text()).toContain('Low');
+    expect(mounted.text()).toContain('Open');
+    expect(mounted.text()).toContain('45,000.00');
+    expect(mounted.text()).toContain('44,999.50');
+    mounted.unmount();
+  });
+
   test('权益行右上角显示账户权益的 24 小时涨幅', async () => {
     const now = 1_800_000_000_000;
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {

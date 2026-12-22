@@ -426,6 +426,22 @@ function familyOfKind(kind: string | undefined): MarketFamily | undefined {
     : undefined;
 }
 
+function vwapSeriesOf(prices: readonly number[], volumes: readonly number[]): readonly number[] {
+  const out: number[] = [];
+  let turnover = 0;
+  let volume = 0;
+  for (let index = 0; index < prices.length; index += 1) {
+    const price = prices[index]!;
+    const qty = volumes[index] ?? 0;
+    if (Number.isFinite(price) && Number.isFinite(qty) && qty > 0) {
+      turnover += price * qty;
+      volume += qty;
+    }
+    out.push(volume > 0 ? turnover / volume : price);
+  }
+  return out;
+}
+
 function quoteHoverLabels(t: Translate): QuoteHoverChartLabels {
   return {
     loading: t('quoteHover.chart.loading'),
@@ -460,9 +476,18 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
       code: quote.code?.trim() || position.instrument.ticker,
     };
   const marksValues = (marks ?? []).map((mark) => mark.mark);
-  const open = marksValues[0];
-  const high = marksValues.length === 0 ? undefined : Math.max(...marksValues);
-  const low = marksValues.length === 0 ? undefined : Math.min(...marksValues);
+  const spark = quote?.spark;
+  const sparkOpen = spark?.[0];
+  const sparkHigh = spark !== undefined && spark.length > 0 ? Math.max(...spark) : undefined;
+  const sparkLow = spark !== undefined && spark.length > 0 ? Math.min(...spark) : undefined;
+  const open = quote?.open ?? sparkOpen ?? marksValues[0];
+  const high = quote?.high ?? sparkHigh ?? (marksValues.length === 0 ? undefined : Math.max(...marksValues));
+  const low = quote?.low ?? sparkLow ?? (marksValues.length === 0 ? undefined : Math.min(...marksValues));
+  const sparkAverage = quote?.sparkAverage ?? (
+    spark !== undefined && quote?.sparkVolume !== undefined && quote.sparkVolume.length === spark.length
+      ? vwapSeriesOf(spark, quote.sparkVolume)
+      : undefined
+  );
   const livePnl = amountOf(position.unrealizedPnl);
   const lastMarkAt = marks?.at(-1)?.at;
   // 历史点停在账本时刻；实时值接在最后。
@@ -490,17 +515,11 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
       pct={quote === undefined ? formatPct(returnPct) : formatPct(quote.pct)}
       direction={quote === undefined ? dir : dirOf(quote.pct)}
       colorScheme={colorScheme}
-      facts={quote === undefined
-        ? [
-          { key: 'high', label: t('quoteHover.high'), value: formatMoney(high, '') },
-          { key: 'low', label: t('quoteHover.low'), value: formatMoney(low, '') },
-          { key: 'open', label: t('quoteHover.open'), value: formatMoney(open, '') },
-        ]
-        : [
-          { key: 'high', label: t('quoteHover.high'), value: formatMoney(quote.high, '') },
-          { key: 'low', label: t('quoteHover.low'), value: formatMoney(quote.low, '') },
-          { key: 'open', label: t('quoteHover.open'), value: formatMoney(quote.open, '') },
-        ]}
+      facts={[
+        { key: 'high', label: t('quoteHover.high'), value: formatMoney(high, '') },
+        { key: 'low', label: t('quoteHover.low'), value: formatMoney(low, '') },
+        { key: 'open', label: t('quoteHover.open'), value: formatMoney(open, '') },
+      ]}
       testId="session-trading-position-hover"
       priceTestId="session-trading-position-hover-price"
       secondChart={(
@@ -518,10 +537,10 @@ export function PositionHoverContent({ t, position, quote, marks, name, target, 
         colorScheme={colorScheme}
         fallback={marks}
         {...(quote?.prevClose === undefined ? {} : { previousClose: quote.prevClose })}
-        openPrice={quote?.open ?? open}
+        openPrice={open}
         {...(quote?.price ?? amountOf(position.mark)) === undefined ? {} : { currentPrice: quote?.price ?? amountOf(position.mark) }}
         {...(quote?.spark === undefined ? {} : { spark: quote.spark })}
-        {...(quote?.sparkAverage === undefined ? {} : { sparkAverage: quote.sparkAverage })}
+        {...(sparkAverage === undefined ? {} : { sparkAverage })}
         {...(quote?.sparkVolume === undefined ? {} : { sparkVolume: quote.sparkVolume })}
         {...(quote?.sparkTimes === undefined ? {} : { sparkTimes: quote.sparkTimes })}
         {...(quote?.sparkAxis === undefined ? {} : { sparkAxis: quote.sparkAxis })}
