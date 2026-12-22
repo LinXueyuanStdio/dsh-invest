@@ -24,6 +24,8 @@ export function stockPreview(intent: OrderIntent, mode: ExecutionMode) {
   if (intent.side !== 'buy' && intent.side !== 'sell') issues.push('futu-invalid-side');
   if (!Number.isSafeInteger(intent.qty) || intent.qty <= 0) issues.push('futu-invalid-share-quantity');
   if (amount === undefined || !Number.isSafeInteger(amount * intent.qty)) issues.push('futu-invalid-stock-price');
+  if (('orderClass' in intent && intent.orderClass !== undefined) || ('takeProfit' in intent && intent.takeProfit !== undefined)
+    || ('stopLoss' in intent && intent.stopLoss !== undefined)) issues.push('futu-unsupported-order-group');
   if (intent.reduceOnly) issues.push('futu-unsupported-reduce-only');
   if (intent.postOnly) issues.push('futu-unsupported-post-only');
   if (intent.notional !== undefined || (intent.leverage !== undefined && intent.leverage !== 1)) issues.push('futu-cash-shares-only');

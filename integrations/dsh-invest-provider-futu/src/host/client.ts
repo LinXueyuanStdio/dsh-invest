@@ -148,6 +148,7 @@ export function createFutuClient(options: {
       const body = new Writer().bytes(1, c2s).finish();
       opened.send(requestFrame(CMD_INIT, body));
       const frame = responseOf(await opened.receive());
+      if (frame.error !== 0) throw new FutuError('OpenD 握手失败', false);
       if (frame.cmd !== CMD_INIT) throw new FutuError(`初始化响应 cmd=${frame.cmd}，期望 ${CMD_INIT}`, false);
       const fields = fieldsOf(frame.body);
       const retType = numberField(fields, 1) ?? -400;
@@ -182,6 +183,10 @@ export function createFutuClient(options: {
     const pendingConnect = connecting;
     try {
       const opened = await pendingConnect;
+      if (connecting !== pendingConnect) {
+        opened.close();
+        throw new FutuError('OpenD 连接已关闭', false);
+      }
       socket = opened;
       return opened;
     } catch (error) {
@@ -208,7 +213,7 @@ export function createFutuClient(options: {
       void request(CMD_KEEP_ALIVE, new Writer().int(1, Math.floor(Date.now() / 1000)).finish()).catch(() => {
         /* 心跳失败交给读循环的断线处理 */
       });
-    }, Math.max(1000, heartbeatMs));
+    }, Math.min(5_000, Math.max(1000, heartbeatMs)));
     (keepAliveTimer as unknown as { unref?: () => void }).unref?.();
   };
 
@@ -255,14 +260,16 @@ export function createFutuClient(options: {
         let frame: ResponseFrame;
         try {
           frame = responseOf(bytes);
+          if (frame.error !== 0) throw new FutuError('OpenD WebSocket 响应头错误', false, { cmd: frame.cmd });
+          dispatch(frame);
         } catch (error) {
           failure = error instanceof Error ? error : new Error(String(error));
           break;
         }
-        dispatch(frame);
       }
       if (reader?.sock !== sock) return;
       reader = undefined;
+      try { sock.close(); } catch { /* 连接已关闭 */ }
       stopKeepAlive();
       if (socket === sock) {
         socket = undefined;
@@ -292,6 +299,13 @@ export function createFutuClient(options: {
           if (pending?.cmd !== cmd) return;
           pending = undefined;
           reject(new FutuError(`OpenD 请求 ${cmd} 超时`, false, { retType: -100, cmd }));
+          // 同一协议号的迟到响应不可分辨，超时后必须在新连接上排队。
+          if (socket === opened) {
+            socket = undefined;
+            connecting = undefined;
+            connId = 0n;
+            opened.close();
+          }
         }, requestTimeoutMs);
         (timer as unknown as { unref?: () => void }).unref?.();
       }

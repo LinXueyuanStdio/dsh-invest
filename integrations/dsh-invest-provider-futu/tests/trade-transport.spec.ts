@@ -33,3 +33,22 @@ it('交易请求在响应前先分发推送，按 cmd 匹配响应，PacketID se
     client.close();
   }
 });
+
+it('超时后丢弃整条连接，同协议号的迟到响应不能匹配下一笔', async () => {
+  let sent = 0;
+  const server = fakeOpenD({
+    onSend(cmd, _fields, socket) {
+      if (++sent === 1) return;
+      socket.push(responseFrame({ cmd, body: new Writer().int(1, 0).finish() }));
+    },
+  });
+  const client = createFutuClient({ openWebSocket: server.opener, requestTimeoutMs: 20 });
+  try {
+    await expect(client.request(2201, new Uint8Array())).rejects.toMatchObject({ retType: -100 });
+    expect(server.sockets[0]!.closed).toBe(true);
+    await expect(client.request(2201, new Uint8Array())).resolves.toHaveLength(1);
+    expect(server.sockets).toHaveLength(2);
+  } finally {
+    client.close();
+  }
+});
