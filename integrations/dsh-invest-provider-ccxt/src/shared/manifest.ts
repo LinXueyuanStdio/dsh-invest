@@ -23,7 +23,6 @@ import type {
   CatalogFacet,
   EgressPort,
   HistoryFacet,
-  DetailFacet,
   QuoteFacet,
   QuoteRow,
   QuoteTarget,

@@ -61,14 +61,17 @@ function scope(accountMode: 'live' | 'testnet' = 'live'): ExecutorScope {
 
 function fakeExchange(overrides: Partial<CcxtExchangeLike> = {}): CcxtExchangeLike {
   return {
-    markets: {},
+    markets: {
+      'BTC/USDT': { symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', spot: true },
+      'BTC/USDT:USDT': { symbol: 'BTC/USDT:USDT', base: 'BTC', quote: 'USDT', swap: true, linear: true, settle: 'USDT', contractSize: 1 },
+    },
     async loadMarkets() { return this.markets; },
     async fetchOHLCV() { return []; },
     async createOrder() {
       return { id: 'v1', clientOrderId: 'c1', status: 'open', amount: 1, filled: 0, cost: 0 };
     },
     async fetchOrder() {
-      return { id: 'v1', status: 'closed', filled: 1, cost: 100, fee: { cost: 0.1 } };
+      return { id: 'v1', status: 'closed', filled: 1, cost: 100, fee: { cost: 0.1, currency: 'USDT' } };
     },
     async fetchOpenOrders() {
       return [{ id: 'v1', clientOrderId: 'c1', symbol: 'BTC/USDT', side: 'buy', amount: 2, price: 100, filled: 0.5 }];
@@ -186,7 +189,7 @@ describe('place', () => {
 
   it('限价成交 → 成交流水(含手续费)', async () => {
     const createOrder = vi.fn(async () => ({
-      id: 'v9', status: 'closed', amount: 1, filled: 1, average: 100, cost: 100, fee: { cost: 0.1 },
+      id: 'v9', status: 'closed', amount: 1, filled: 1, average: 100, cost: 100, fee: { cost: 0.1, currency: 'USDT' },
     }));
     const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange({ createOrder }) });
     const result = await executor.place(limitIntent(), ACCOUNT);
@@ -210,25 +213,25 @@ describe('place', () => {
       info: INFO, market: 'linear-usdt', mode: 'live', scope: scope(),
       load: async () => fakeExchange({ createOrder, setLeverage }),
     });
-    const intent = { ...limitIntent(), stopPrice: 95, leverage: 5 } as OrderIntent;
+    const intent = { ...limitIntent(), instrument: { venue: 'ccxt.gate', ticker: 'BTC/USDT:USDT' }, stopPrice: 95, leverage: 5 } as OrderIntent;
     await executor.place(intent, ACCOUNT);
-    expect(setLeverage).toHaveBeenCalledWith(5, 'BTC/USDT');
-    expect(createOrder).toHaveBeenCalledWith('BTC/USDT', 'limit', 'buy', 1, 100, { clientOrderId: 'c1', stopLossPrice: 95 });
+    expect(setLeverage).toHaveBeenCalledWith(5, 'BTC/USDT:USDT');
+    expect(createOrder).toHaveBeenCalledWith('BTC/USDT:USDT', 'limit', 'buy', 1, 100, { clientOrderId: 'c1', stopLossPrice: 95 });
   });
 
   it('条件市价单保持挂单，并把 trigger/trailing 放进 params', async () => {
     const createOrder = vi.fn(async () => ({ id: 'v4', status: 'open', amount: 1, filled: 0 }));
     const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'linear-usdt', mode: 'live', scope: scope(), load: async () => fakeExchange({ createOrder }) });
     const stop = await executor.place({
-      ...marketIntent(), stopPrice: 95, stopKind: 'stop',
+      ...marketIntent(), instrument: { venue: 'ccxt.gate', ticker: 'BTC/USDT:USDT' }, stopPrice: 95, stopKind: 'stop',
     } as OrderIntent, ACCOUNT) as { resting?: boolean; entryType?: string };
-    expect(createOrder).toHaveBeenLastCalledWith('BTC/USDT', 'market', 'buy', 1, undefined, { clientOrderId: 'c2', stopLossPrice: 95 });
+    expect(createOrder).toHaveBeenLastCalledWith('BTC/USDT:USDT', 'market', 'buy', 1, undefined, { clientOrderId: 'c2', stopLossPrice: 95 });
     expect(stop).toMatchObject({ resting: true, entryType: 'stop-market' });
 
     const trail = await executor.place({
-      ...marketIntent(), trailingStop: { percent: 1.5, activationPrice: 110 },
+      ...marketIntent(), instrument: { venue: 'ccxt.gate', ticker: 'BTC/USDT:USDT' }, trailingStop: { percent: 1.5, activationPrice: 110 },
     } as OrderIntent, ACCOUNT) as { resting?: boolean; entryType?: string };
-    expect(createOrder).toHaveBeenLastCalledWith('BTC/USDT', 'market', 'buy', 1, undefined, {
+    expect(createOrder).toHaveBeenLastCalledWith('BTC/USDT:USDT', 'market', 'buy', 1, undefined, {
       clientOrderId: 'c2', trailingPercent: 1.5, trailingTriggerPrice: 110,
     });
     expect(trail).toMatchObject({ resting: true, entryType: 'trailing-stop' });
@@ -330,7 +333,7 @@ describe('订单同步', () => {
   });
 
   it('cancel 按 clientOrderId 找到交易所订单', async () => {
-    const cancelOrder = vi.fn(async () => ({}));
+    const cancelOrder = vi.fn(async () => ({ status: 'canceled' }));
     const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange({ cancelOrder }) });
     await expect(executor.cancel!(ACCOUNT, 'c1')).resolves.toBe(true);
     expect(cancelOrder).toHaveBeenCalledWith('v1', 'BTC/USDT');
@@ -359,11 +362,10 @@ describe('snapshot / funding / probe / reconcile', () => {
     });
   });
 
-  it('永续:持仓取 fetchPositions,权益等于现金', async () => {
+  it('永续:持仓取 fetchPositions，未报权益时保留缺省', async () => {
     const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'linear-usdt', mode: 'live', scope: scope(), load: async () => fakeExchange() });
     await expect(executor.snapshot!(ACCOUNT)).resolves.toEqual({
       cash: 100,
-      equity: 100,
       positions: [{
         instrument: { venue: 'ccxt.gate', ticker: 'BTC/USDT:USDT', market: 'linear-usdt' }, qty: -2, avgPrice: 100, markPrice: 110, notional: 220,
         liquidationPrice: 150, leverage: 5, marginMode: 'cross',
@@ -418,5 +420,57 @@ describe('CCXT 账户边界', () => {
     await executor.snapshot!(ACCOUNT);
     await executor.snapshot!({ ...ACCOUNT, connectionId: 'conn-2' });
     expect(load).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('合约金额与快照', () => {
+  it.each([
+    { market: 'linear-usdt', ticker: 'BTC/USDT:USDT', quote: 'USDT', settle: 'USDT', size: 0.001, expected: 100 },
+    { market: 'inverse-btc', ticker: 'BTC/USD:BTC', quote: 'USD', settle: 'BTC', size: 100, expected: 200 },
+  ])('$market 按张下单并按报价币计名义金额', async ({ market, ticker, quote, settle, size, expected }) => {
+    const inverse = market.startsWith('inverse');
+    const createOrder = vi.fn(async () => ({
+      id: 'v1', status: 'closed', filled: 2, average: 50000, cost: inverse ? 0.004 : 100,
+      fee: { cost: 0.00001, currency: 'BTC' },
+    }));
+    const exchange = fakeExchange({
+      markets: { [ticker]: {
+        symbol: ticker, base: 'BTC', quote, settle, swap: true, inverse, linear: !inverse,
+        contractSize: size, limits: { amount: { min: 1, max: 10 } },
+      } },
+      createOrder,
+      fetchBalance: async () => ({ total: { BTC: 0.1, USDT: 400 }, free: { BTC: 0.08, USDT: 300 } }),
+      fetchPositions: async () => [{ symbol: ticker, side: 'short', contracts: 2, contractSize: size, markPrice: 50000, entryPrice: 40000 }],
+    });
+    const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market, mode: 'live', scope: scope(), load: async () => exchange });
+    const intent = { ...marketIntent(), qty: 2, referencePrice: 50000, instrument: { venue: 'ccxt.gate', market, ticker } } as OrderIntent;
+    expect(await executor.orderForm!({ account: ACCOUNT, ticker })).toMatchObject({
+      currency: quote, quantity: { unit: 'contract', contractSize: size, inverse }, settlement: { currency: settle },
+    });
+    expect(await executor.riskNotional!(ticker, 'sell', 2, 50000, ACCOUNT)).toBe(expected);
+    expect(await executor.previewOrder!(intent, ACCOUNT)).toMatchObject({ qty: 2, notional: expected });
+    expect(await executor.place(intent, ACCOUNT)).toMatchObject({ qty: 2, notional: expected, price: 50000, feeNotional: 0.5 });
+    const snapshot = await executor.snapshot!(ACCOUNT);
+    expect(snapshot).toMatchObject({
+      cash: inverse ? 0.1 : 400, availableCash: inverse ? 0.08 : 300, positions: [{ qty: -2, notional: expected }],
+    });
+    expect(snapshot).not.toHaveProperty('equity');
+    expect(snapshot).not.toHaveProperty('frozenCash');
+    await expect(executor.place({ ...intent, qty: 11 }, ACCOUNT)).rejects.toMatchObject({ message: 'order-too-large' });
+    expect(createOrder).toHaveBeenCalledOnce();
+  });
+
+  it('不同稳定币按市场汇率估值，不把外币余额直接累加', async () => {
+    const exchange = fakeExchange({
+      fetchBalance: async () => ({ total: { USDT: 10, USDC: 100 } }),
+      fetchTicker: async () => ({ last: 0.95 }),
+    });
+    const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => exchange });
+    expect(await executor.snapshot!(ACCOUNT)).toMatchObject({ cash: 10, positions: [{ qty: 100, notional: 95 }] });
+  });
+
+  it('撤单回执未确认且查单显示已成交时，不报告撤销成功', async () => {
+    const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'spot', mode: 'live', scope: scope(), load: async () => fakeExchange() });
+    expect(await executor.cancel!(ACCOUNT, 'c1')).toBe(false);
   });
 });

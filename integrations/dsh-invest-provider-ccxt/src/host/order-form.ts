@@ -64,7 +64,11 @@ export function ccxtOrderFormOf(input: CcxtOrderFormInput): OrderForm {
     currency: input.currency,
     entries,
     quantity: {
-      unit: 'coin',
+      unit: input.derivative ? 'contract' : 'coin',
+      ...(input.derivative ? {
+        inverse: input.marketType.startsWith('inverse-'),
+        contractSize: positive(input.instrument?.contractSize),
+      } : {}),
       minQty,
       step: step ?? 0,
       ...(minNotional === undefined ? {} : { minNotional }),
@@ -72,7 +76,7 @@ export function ccxtOrderFormOf(input: CcxtOrderFormInput): OrderForm {
     price: {
       ...(tick === undefined ? {} : { tick }),
     },
-    settlement: { days: 0 },
+    settlement: { days: 0, ...(input.derivative ? { currency: input.marketType.split('-')[1]?.toUpperCase() } : {}) },
     ...(input.derivative
       ? { leverage: { min: 1, max: positive(input.leverageMax) ?? 125, step: 1 } }
       : {}),

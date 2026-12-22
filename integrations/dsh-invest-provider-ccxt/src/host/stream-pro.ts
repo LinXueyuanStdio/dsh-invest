@@ -86,7 +86,6 @@ export function connectCcxtProBars(
     const queue: StreamFrame[] = [];
     let wake: (() => void) | undefined;
     let ended = false;
-    let closed = false;
     let last: FeedBar | undefined;
     let lastTime = 0;
     let lastClosedTime = 0;
@@ -170,7 +169,6 @@ export function connectCcxtProBars(
       },
       async close() {
         ended = true;
-        closed = true;
         try {
           const result = exchange.unwatchOHLCV?.(ticker, timeframe);
           if (result !== undefined) void Promise.resolve(result).catch(() => {});

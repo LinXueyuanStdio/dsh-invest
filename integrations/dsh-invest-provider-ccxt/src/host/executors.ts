@@ -12,7 +12,6 @@
 
 import type {
   AccountState,
-  CredentialField,
   CredentialTarget,
   EgressFetch,
   ExecutorFactory,
@@ -32,8 +31,9 @@ import type { CcxtExchangeInfo } from './discovery.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
 import { ccxtExecutorModes, credentialFieldsOf, ccxtFetchOf, executorIdFor, credentialConfig, enableSandbox } from './exchange.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
-import { amountStepOf, isDerivativeMarketType, loadCcxtExchange, loadCcxtProExchange, mintickOf, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
+import { type CcxtMarket, marketTypeOf, amountStepOf, isDerivativeMarketType, loadCcxtExchange, loadCcxtProExchange, mintickOf, type CcxtExchangeLike, type CcxtLoader } from './venue.ts';
 import { ccxtOrderFormOf } from './order-form.ts';
+import { limitIssue, marketOf, quoteAmount } from './amount.ts';
 import { executionError } from './execution-error.ts';
 
 /** 稳定币集合：现货快照把它们当现金。 */
@@ -91,9 +91,13 @@ function stringOf(record: Record<string, unknown>, key: string): string | undefi
 }
 
 /** 一张单的费用(折计价币;ccxt 只给单条 fee 时用它)。 */
-function feeOf(record: Record<string, unknown>): number | undefined {
+function feeOf(record: Record<string, unknown>, row: CcxtMarket, price: number): number | undefined {
   const fee = recordOf(record['fee']);
-  return numberOf(fee, 'cost');
+  const cost = numberOf(fee, 'cost');
+  const currency = stringOf(fee, 'currency');
+  if (cost === undefined || currency === undefined) return undefined;
+  if (currency === row.quote) return cost;
+  return currency === row.base && price > 0 ? cost * price : undefined;
 }
 
 /** ccxt 状态 → 核心状态。 */
@@ -103,7 +107,7 @@ function statusOf(status: unknown, filled: number, amount: number): OrderStatusV
   if (status === 'expired') return 'expired';
   if (status === 'rejected') return 'rejected';
   if (status === 'open' || status === 'new') return filled > 0 || (amount > 0 && filled >= amount) ? 'partial' : 'open';
-  return filled > 0 ? 'partial' : 'open';
+  return 'unknown';
 }
 
 /** 认证类失败。 */
@@ -160,7 +164,8 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       mode,
       ...(account.connectionId === undefined ? {} : { connectionId: account.connectionId }),
     };
-    const credentials = credentialConfig(info, await options.credentials?.read(target) ?? {});
+    if (!info.requiredCredentials.length) throw executionError('unauthorized', 'ccxt-credentials-missing');
+    const credentials = credentialConfig(info, await options.credentials?.read(target).catch(() => undefined) ?? {});
     for (const key of info.requiredCredentials) {
       if ((credentials[key] ?? '') === '') throw executionError('unauthorized', 'ccxt-credentials-missing');
     }
@@ -206,27 +211,36 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     ...(info.has.createTrailingPercentOrder ? ['trailing-stop'] as const : []),
   ] as const;
 
-  async function marketSpecOf(account: TradingAccount, symbol: string): Promise<{ readonly instrument?: PaperInstrument; readonly quote?: string }> {
-    try {
-      const credentials = await credentialsChecked(account);
-      const exchange = await exchangeOf(account, credentials);
-      if (exchange.markets === undefined && typeof exchange.loadMarkets === 'function') await exchange.loadMarkets();
-      const row = exchange.markets?.[symbol];
-      if (row === undefined) return {};
-      const tickSize = mintickOf(row, exchange.precisionMode);
-      const stepSize = amountStepOf(row, exchange.precisionMode);
-      const minQty = row.limits?.amount?.min;
-      const minNotional = row.limits?.cost?.min;
-      const instrument: PaperInstrument = {
-        ...(tickSize === undefined ? {} : { tickSize }),
-        ...(stepSize === undefined ? {} : { stepSize }),
-        ...(minQty === undefined || !(minQty > 0) ? {} : { minQty }),
-        ...(minNotional === undefined || !(minNotional > 0) ? {} : { minNotional }),
-      };
-      return { instrument, ...(row.quote === undefined ? {} : { quote: row.quote.toUpperCase() }) };
-    } catch {
-      return {};
+  async function marketSpecOf(account: TradingAccount, symbol: string) {
+    const exchange = await exchangeOf(account, await credentialsChecked(account));
+    const row = await marketOf(exchange, market, symbol);
+    const instrument: PaperInstrument = {
+      tickSize: mintickOf(row, exchange.precisionMode),
+      stepSize: amountStepOf(row, exchange.precisionMode),
+      minQty: row.limits?.amount?.min ?? undefined,
+      minNotional: row.limits?.cost?.min ?? undefined,
+      contractSize: row.contractSize,
+    };
+    return { instrument, quote: row.quote?.toUpperCase(), row };
+  }
+
+  function checkOrder(exchange: CcxtExchangeLike, row: CcxtMarket, qty: number, price: number, limit: boolean) {
+    const cost = quoteAmount(market, row.contractSize, qty, price);
+    const issue = limitIssue(row, qty, price, cost);
+    if (issue) throw executionError('rejected', issue);
+    const step = amountStepOf(row, exchange.precisionMode);
+    const tick = mintickOf(row, exchange.precisionMode);
+    if ((step && roundDownStep(qty, step) !== qty)
+      || (limit && tick && roundDownStep(price, tick) !== price)
+      || (exchange.amountToPrecision && Number(exchange.amountToPrecision(row.symbol, qty)) !== qty)
+      || (limit && exchange.priceToPrecision && Number(exchange.priceToPrecision(row.symbol, price)) !== price)) {
+      throw executionError('rejected', 'ccxt-precision-invalid');
     }
+  }
+
+  function fillCost(row: CcxtMarket, order: Record<string, unknown>, filled: number, average: number) {
+    if (!derivative && numberOf(order, 'cost') !== undefined) return requiredNumber(order, 'cost');
+    return quoteAmount(market, row.contractSize, filled, average);
   }
 
   const executor: TradingExecutor = {
@@ -255,11 +269,16 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     postOnly: info.has.createPostOnlyOrder,
     credentialFields: credentialFieldsOf(info, mode),
 
+    async riskNotional(ticker, _side, qty, price, account) {
+      const { row } = await marketSpecOf(account, ticker);
+      return quoteAmount(market, row.contractSize, qty, price);
+    },
+
     async orderForm(input) {
       const symbol = input.ticker.trim();
       if (symbol === '') throw executionError('not-covered', 'ccxt-symbol-invalid');
       const spec = await marketSpecOf(input.account, symbol);
-      const currency = settleCurrency ?? spec.quote ?? symbol.split('/')[1]?.split(':')[0]?.toUpperCase() ?? 'USD';
+      const currency = spec.quote ?? settleCurrency ?? symbol.split('/')[1]?.split(':')[0]?.toUpperCase() ?? 'USD';
       return ccxtOrderFormOf({
         marketType: market,
         currency,
@@ -294,9 +313,10 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const roundedPrice = tick !== undefined ? roundDownStep(price, tick) : price;
       if (!(qty > 0)) issues.push('order-too-small');
       if (spec.instrument?.minQty !== undefined && qty < spec.instrument.minQty) issues.push('order-too-small');
-      const rawNotional = Number.isFinite(qty) && Number.isFinite(roundedPrice) ? qty * roundedPrice : 0;
-      const notional = rawNotional > 0 ? Number(rawNotional.toPrecision(15)) : rawNotional;
-      if (spec.instrument?.minNotional !== undefined && notional < spec.instrument.minNotional) issues.push('order-too-small');
+      const notional = qty > 0 && roundedPrice > 0
+        ? quoteAmount(market, spec.row.contractSize, qty, roundedPrice) : 0;
+      const issue = limitIssue(spec.row, qty, roundedPrice, notional);
+      if (issue && !issues.includes(issue)) issues.push(issue);
       return {
         qty,
         price: roundedPrice,
@@ -317,19 +337,23 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       if (!supported.includes(entryType)) throw executionError('not-covered', `ccxt: ${info.id} 不支持 ${entryType}`);
       if (intent.postOnly === true && !info.has.createPostOnlyOrder) throw executionError('not-covered', `ccxt: ${info.id} 不支持 post-only`);
       const symbol = intent.instrument.ticker;
-      if (derivative && intent.leverage !== undefined && typeof exchange.setLeverage === 'function') {
-        // 杠杆设置失败不该挡住下单:交易所可能沿用账户当前档位。
-        await exchange.setLeverage(intent.leverage, symbol).catch(() => undefined);
+      if (intent.accountId !== account.id || (intent.instrument.market && intent.instrument.market !== market)) {
+        throw executionError('unauthorized', 'ccxt-account-mismatch');
       }
-
-      const amount = typeof exchange.amountToPrecision === 'function'
-        ? Number(exchange.amountToPrecision(symbol, intent.qty))
-        : intent.qty;
-      const price = intent.type === 'limit'
-        ? (typeof exchange.priceToPrecision === 'function'
-          ? Number(exchange.priceToPrecision(symbol, intent.limitPrice))
-          : intent.limitPrice)
-        : undefined;
+      if ((!derivative && intent.reduceOnly) || intent.notional !== undefined || intent.orderClass
+        || intent.takeProfit || intent.stopLoss) throw executionError('not-covered', 'ccxt-unsupported-order');
+      if (intent.stopPrice !== undefined && !(intent.stopPrice > 0 && Number.isFinite(intent.stopPrice))) {
+        throw executionError('rejected', 'ccxt-invalid-trigger');
+      }
+      const row = await marketOf(exchange, market, symbol);
+      const amount = intent.qty;
+      const price = intent.type === 'limit' ? intent.limitPrice : undefined;
+      checkOrder(exchange, row, amount, orderPrice(intent), price !== undefined);
+      if (derivative && intent.leverage !== undefined) {
+        if (!info.has.setLeverage || !exchange.setLeverage) throw executionError('not-covered', 'ccxt-leverage-unavailable');
+        if (!(intent.leverage > 0 && Number.isFinite(intent.leverage))) throw executionError('rejected', 'ccxt-leverage-invalid');
+        await exchange.setLeverage(intent.leverage, symbol).catch(() => { throw executionError('venue-error', 'ccxt-leverage-failed'); });
+      }
       const params: Record<string, unknown> = { clientOrderId: intent.clientOrderId };
       if (intent.stopPrice !== undefined && intent.stopPrice > 0) {
         params[intent.stopKind === 'take-profit' ? 'takeProfitPrice' : 'stopLossPrice'] = intent.stopPrice;
@@ -342,15 +366,20 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       if (intent.postOnly === true) params['postOnly'] = true;
       if (intent.reduceOnly === true) params['reduceOnly'] = true;
 
-      const raw = await exchange.createOrder(symbol, LIMIT_LIKE.has(entryType) ? 'limit' : 'market', intent.side, amount, price, params);
+      const raw = await exchange.createOrder(symbol, LIMIT_LIKE.has(entryType) ? 'limit' : 'market', intent.side, amount, price, params)
+        .catch(() => { throw executionError('unknown', 'ccxt-order-outcome-unknown'); });
       const order = recordOf(raw);
       const filled = numberOf(order, 'filled') ?? 0;
       const total = numberOf(order, 'amount') ?? amount;
       const average = numberOf(order, 'average') ?? numberOf(order, 'price') ?? orderPrice(intent);
-      const cost = numberOf(order, 'cost') ?? filled * average;
-      const feeNotional = feeOf(order);
+      const cost = fillCost(row, order, filled, average);
+      const feeNotional = feeOf(order, row, average);
       const venueOrderId = stringOf(order, 'id');
       const status = statusOf(order['status'], filled, total);
+      if (status === 'unknown' || (status === 'filled' && filled <= 0)
+        || (derivative && filled > 0 && numberOf(order, 'average') === undefined)) {
+        throw executionError('unknown', 'ccxt-order-outcome-unknown');
+      }
       const common = {
         clientOrderId: intent.clientOrderId,
         accountId: account.id,
@@ -384,7 +413,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       return {
         ...common,
         qty: filled,
-        price: filled > 0 ? cost / filled : average,
+        price: derivative ? average : cost / filled,
         notional: cost,
         ...(feeNotional === undefined ? {} : { feeNotional }),
         at: now(),
@@ -398,13 +427,17 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       if (typeof exchange.fetchOrder !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 fetchOrder`);
       if (order.instrument === undefined) throw executionError('rejected', 'instrument-identity-missing');
       const symbol = order.instrument.ticker;
+      if (order.accountId !== account.id) throw executionError('unauthorized', 'ccxt-account-mismatch');
+      const row = await marketOf(exchange, market, symbol);
       const id = order.venueOrderId ?? order.clientOrderId;
-      const raw = await exchange.fetchOrder(id, symbol, { clientOrderId: order.clientOrderId });
+      const raw = await exchange.fetchOrder(id, symbol, { clientOrderId: order.clientOrderId })
+        .catch(() => { throw executionError('unknown', 'ccxt-order-query-failed'); });
       const record = recordOf(raw);
-      const filled = numberOf(record, 'filled') ?? 0;
+      const filled = numberOf(record, 'filled');
+      if (filled === undefined || filled < (order.filledQty ?? 0)) throw executionError('unknown', 'ccxt-fill-unconfirmed');
       const average = numberOf(record, 'average') ?? numberOf(record, 'price') ?? order.price;
-      const cost = numberOf(record, 'cost') ?? filled * average;
-      const feeNotional = feeOf(record);
+      const cost = fillCost(row, record, filled, average);
+      const feeNotional = feeOf(record, row, average);
       const venueOrderId = stringOf(record, 'id');
       return {
         status: statusOf(record['status'], filled, order.qty),
@@ -418,10 +451,15 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     async openOrders(account: TradingAccount): Promise<readonly unknown[]> {
       const credentials = await credentialsChecked(account);
       const exchange = await exchangeOf(account, credentials);
-      if (typeof exchange.fetchOpenOrders !== 'function') return [];
+      if (typeof exchange.fetchOpenOrders !== 'function') throw executionError('not-covered', 'ccxt-open-orders-unsupported');
       const rows = await exchange.fetchOpenOrders();
-      if (!Array.isArray(rows)) return [];
-      return rows.map((row) => {
+      if (!Array.isArray(rows)) throw executionError('venue-error', 'ccxt-open-orders-invalid');
+      return rows.filter((row) => {
+        const symbol = stringOf(recordOf(row), 'symbol');
+        const spec = symbol && exchange.markets?.[symbol];
+        if (!spec) throw executionError('venue-error', 'ccxt-order-symbol-unavailable');
+        return marketTypeOf(spec) === market;
+      }).map((row) => {
         const order = recordOf(row);
         const id = stringOf(order, 'id');
         const symbol = stringOf(order, 'symbol');
@@ -448,13 +486,21 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       if (typeof exchange.fetchOpenOrders !== 'function' || typeof exchange.cancelOrder !== 'function') return false;
       const rows = await exchange.fetchOpenOrders();
       const open = rows.map(recordOf);
-      const target = open.find((row) =>
-        stringOf(row, 'clientOrderId') === clientOrderId || stringOf(row, 'id') === clientOrderId);
+      const matches = open.filter((row) =>
+        (stringOf(row, 'clientOrderId') ?? stringOf(row, 'id')) === clientOrderId);
+      if (matches.length !== 1) return false;
+      const target = matches[0];
       if (target === undefined) return false;
       const id = stringOf(target, 'id') ?? clientOrderId;
       const symbol = stringOf(target, 'symbol');
-      await exchange.cancelOrder(id, symbol);
-      return true;
+      if (!symbol) return false;
+      await marketOf(exchange, market, symbol);
+      const answer = recordOf(await exchange.cancelOrder(id, symbol));
+      const status = answer['status'];
+      if (status === 'canceled' || status === 'cancelled') return true;
+      if (!exchange.fetchOrder) return false;
+      const confirmed = recordOf(await exchange.fetchOrder(id, symbol));
+      return confirmed['status'] === 'canceled' || confirmed['status'] === 'cancelled';
     },
 
     /**
@@ -487,7 +533,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
         }
         const rows = (await exchange.fetchOpenOrders(symbol)).map(recordOf);
         const target = rows.find((row) =>
-          stringOf(row, 'clientOrderId') === order.clientOrderId || stringOf(row, 'id') === order.clientOrderId);
+          stringOf(row, 'symbol') === symbol && stringOf(row, 'clientOrderId') === order.clientOrderId);
         venueOrderId = target === undefined ? undefined : stringOf(target, 'id');
       }
       if (venueOrderId === undefined) throw executionError('rejected', 'ccxt-modify-order-not-found');
@@ -498,19 +544,22 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       if (amount + 1e-9 < (order.filledQty ?? 0)) {
         throw executionError('rejected', 'ccxt-modify-qty-below-filled');
       }
+      if (order.accountId !== account.id) throw executionError('unauthorized', 'ccxt-account-mismatch');
+      const row = await marketOf(exchange, market, symbol);
       const type = order.type === 'market' ? 'market' : 'limit';
+      checkOrder(exchange, row, amount, price, type === 'limit');
       const params: Record<string, unknown> = {};
       if (change.timeInForce !== undefined) params['timeInForce'] = change.timeInForce;
       const raw = await exchange.editOrder(
         venueOrderId, symbol, type, order.side, amount,
         type === 'market' ? undefined : price,
         Object.keys(params).length === 0 ? undefined : params,
-      );
+      ).catch(() => { throw executionError('unknown', 'ccxt-edit-outcome-unknown'); });
       const record = recordOf(raw);
       const filled = numberOf(record, 'filled') ?? order.filledQty ?? 0;
       const average = numberOf(record, 'average') ?? numberOf(record, 'price') ?? price;
-      const cost = numberOf(record, 'cost') ?? filled * average;
-      const feeNotional = feeOf(record);
+      const cost = fillCost(row, record, filled, average);
+      const feeNotional = feeOf(record, row, average);
       const newId = stringOf(record, 'id') ?? venueOrderId;
       return {
         status: statusOf(record['status'], filled, amount),
@@ -564,10 +613,10 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
             }
           };
           const loops: Promise<void>[] = [];
-          if (typeof loaded.watchOrders === 'function') {
+          if (loaded.has?.['watchOrders'] !== false && typeof loaded.watchOrders === 'function') {
             loops.push(pump(() => loaded.watchOrders!(), 'order'));
           }
-          if (typeof loaded.watchBalance === 'function') {
+          if (loaded.has?.['watchBalance'] !== false && typeof loaded.watchBalance === 'function') {
             loops.push(pump(() => loaded.watchBalance!(), 'account'));
           }
           await Promise.all(loops);
@@ -591,77 +640,71 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       const credentials = await credentialsChecked(account);
       const exchange = await exchangeOf(account, credentials);
       if (typeof exchange.fetchBalance !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 fetchBalance`);
-      const balance = recordOf(await exchange.fetchBalance());
+      const balance = recordOf(await exchange.fetchBalance({ type: derivative ? 'swap' : 'spot' })
+        .catch(() => { throw executionError('venue-error', 'ccxt-balance-unavailable'); }));
       const total = recordOf(balance['total']);
       const free = recordOf(balance['free']);
       const used = recordOf(balance['used']);
-      let cash = 0;
-      let availableCash = 0;
-      let frozenCash = 0;
-      let sawFreeUsed = false;
-      for (const stable of STABLES) {
-        const value = numberOf(total, stable);
-        if (value !== undefined && value > 0) cash += value;
-        // 只有交易所真的给了 free/used 才报可用/冻结；缺省保持 undefined 而不是 0。
-        const available = numberOf(free, stable);
-        if (available !== undefined) { availableCash += available; sawFreeUsed = true; }
-        const frozen = numberOf(used, stable);
-        if (frozen !== undefined) { frozenCash += frozen; sawFreeUsed = true; }
-      }
-      const cashSplit = sawFreeUsed ? { availableCash, frozenCash } : {};
+      const currency = settleCurrency ?? [...STABLES].find((asset) => numberOf(total, asset) !== undefined);
+      if (!currency) throw executionError('venue-error', 'ccxt-cash-currency-unavailable');
+      const cash = requiredNumber(total, currency);
+      const availableCash = numberOf(free, currency);
+      const frozenCash = numberOf(used, currency);
+      const cashSplit = {
+        ...(availableCash === undefined ? {} : { availableCash }),
+        ...(frozenCash === undefined ? {} : { frozenCash }),
+      };
 
       if (derivative) {
         const positions: HoldingView[] = [];
-        if (typeof exchange.fetchPositions === 'function') {
-          for (const row of await exchange.fetchPositions()) {
-            const position = recordOf(row);
-            const contracts = numberOf(position, 'contracts') ?? 0;
-            if (contracts === 0) continue;
-            const contractSize = numberOf(position, 'contractSize') ?? 1;
-            const markPrice = numberOf(position, 'markPrice') ?? 0;
-            const side = stringOf(position, 'side');
-            const qty = contracts * contractSize * (side === 'short' ? -1 : 1);
-            const notional = Math.abs(numberOf(position, 'notional') ?? qty * markPrice);
-            const symbol = stringOf(position, 'symbol') ?? '';
-            if (symbol === '') continue;
-            positions.push({
-              instrument: { venue: venueIdOfExchange(info.id), ticker: symbol, market },
-              qty,
-              avgPrice: numberOf(position, 'entryPrice') ?? markPrice,
-              markPrice,
-              notional,
-              ...(numberOf(position, 'liquidationPrice') === undefined
-                ? {}
-                : { liquidationPrice: numberOf(position, 'liquidationPrice') }),
-              ...(numberOf(position, 'leverage') === undefined
-                ? {}
-                : { leverage: numberOf(position, 'leverage') }),
-              ...(stringOf(position, 'marginMode') === 'cross' || stringOf(position, 'marginMode') === 'isolated'
-                ? { marginMode: stringOf(position, 'marginMode') as 'cross' | 'isolated' }
-                : {}),
-            });
-          }
+        if (!exchange.fetchPositions) throw executionError('not-covered', 'ccxt-positions-unavailable');
+        const rows = await exchange.fetchPositions().catch(() => { throw executionError('venue-error', 'ccxt-positions-unavailable'); });
+        for (const row of rows) {
+          const position = recordOf(row);
+          const contracts = requiredNumber(position, 'contracts');
+          if (contracts === 0) continue;
+          const symbol = stringOf(position, 'symbol') ?? '';
+          const spec = exchange.markets?.[symbol];
+          if (!spec) throw executionError('venue-error', 'ccxt-position-market-unavailable');
+          if (marketTypeOf(spec) !== market) continue;
+          const markPrice = requiredNumber(position, 'markPrice');
+          const side = stringOf(position, 'side');
+          if (markPrice <= 0 || (side !== 'long' && side !== 'short')) throw executionError('venue-error', 'ccxt-position-invalid');
+          const qty = Math.abs(contracts) * (side === 'short' ? -1 : 1);
+          const notional = quoteAmount(market, numberOf(position, 'contractSize') ?? spec.contractSize, Math.abs(qty), markPrice);
+          positions.push({
+            instrument: { venue: venueIdOfExchange(info.id), ticker: symbol, market },
+            qty,
+            avgPrice: requiredNumber(position, 'entryPrice'),
+            markPrice,
+            notional,
+            ...(numberOf(position, 'liquidationPrice') === undefined
+              ? {}
+              : { liquidationPrice: numberOf(position, 'liquidationPrice') }),
+            ...(numberOf(position, 'leverage') === undefined
+              ? {}
+              : { leverage: numberOf(position, 'leverage') }),
+            ...(stringOf(position, 'marginMode') === 'cross' || stringOf(position, 'marginMode') === 'isolated'
+              ? { marginMode: stringOf(position, 'marginMode') as 'cross' | 'isolated' }
+              : {}),
+          });
         }
-        return { cash, positions, equity: cash, ...cashSplit };
+        return { cash, positions, ...cashSplit };
       }
 
       const positions: HoldingView[] = [];
       for (const asset of Object.keys(total)) {
-        if (STABLES.has(asset)) continue;
-        const qty = numberOf(total, asset) ?? 0;
-        if (qty <= 0) continue;
-        let markPrice = 0;
-        if (typeof exchange.fetchTicker === 'function') {
-          try {
-            const ticker = recordOf(await exchange.fetchTicker(`${asset}/USDT`));
-            markPrice = numberOf(ticker, 'last') ?? numberOf(ticker, 'close') ?? 0;
-          } catch {
-            // 拿不到价格就不把这项当持仓;0 会把组合估值拉错。
-          }
-        }
-        if (markPrice <= 0) continue;
+        if (asset === currency) continue;
+        const qty = requiredNumber(total, asset);
+        if (qty === 0) continue;
+        const symbol = `${asset}/${currency}`;
+        const ticker = recordOf(await exchange.fetchTicker?.(symbol));
+        const markPrice = numberOf(ticker, 'last') ?? numberOf(ticker, 'close');
+        if (!markPrice || markPrice <= 0) throw executionError('venue-error', 'ccxt-conversion-unavailable');
         positions.push({
-          instrument: { venue: venueIdOfExchange(info.id), ticker: `${asset}/USDT`, market: 'spot' },
+          instrument: { venue: venueIdOfExchange(info.id), ticker: symbol, market: 'spot' },
+          ...(numberOf(free, asset) === undefined ? {} : { sellableQty: numberOf(free, asset) }),
+          ...(numberOf(used, asset) === undefined ? {} : { frozenQty: numberOf(used, asset) }),
           qty,
           avgPrice: markPrice,
           markPrice,

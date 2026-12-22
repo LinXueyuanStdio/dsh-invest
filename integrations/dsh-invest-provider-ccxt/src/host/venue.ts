@@ -52,11 +52,11 @@ export interface CcxtMarket {
     readonly price?: number | string;
     readonly amount?: number | string;
   };
-  /** ccxt 的数量/名义下限;只读最小值,用来填 `InstrumentFile`。 */
+  /** ccxt 的数量、价格及名义金额范围。 */
   readonly limits?: {
-    readonly amount?: { readonly min?: number };
-    readonly price?: { readonly min?: number };
-    readonly cost?: { readonly min?: number };
+    readonly amount?: { readonly min?: number; readonly max?: number };
+    readonly price?: { readonly min?: number; readonly max?: number };
+    readonly cost?: { readonly min?: number; readonly max?: number };
   };
   /** 反向/合约市场每张合约的价值（USD 或 base）；ccxt 的 `contractSize`。 */
   readonly contractSize?: number;

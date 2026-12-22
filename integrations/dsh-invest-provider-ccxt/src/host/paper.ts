@@ -8,8 +8,7 @@
  * 两种市场分开记账：
  * - `spot`：计价币现金 + 多头持仓；买入付名义 + 手续费，卖出收名义 − 手续费；
  * - 永续（`linear-*` / `inverse-*`）：结算币钱包 + 有符号持仓 + 保证金；手续费按
- *   名义收，已实现盈亏按 `(price − avg) × qty`。资金费暂不结算（湖里没有回填），
- *   这一点写在执行器的注释里，不假装有。
+ *   名义收，盈亏和资金费按正向或反向合约的乘数与结算币计算。
  *
  * 费率按交易所的公开 taker 档位取一个快照（见 {@link PAPER_FEE_BPS}）；没有
  * 条目的长尾交易所用 10 bps 的保守默认，而不是零费。
@@ -17,6 +16,7 @@
  * @module dsh-invest-provider-ccxt/host/paper
  */
 
+import { quoteAmount } from './amount.ts';
 import { createFlowOrders } from 'dsh-invest-executor-paper';
 import { ccxtOrderFormOf } from './order-form.ts';
 import type {
@@ -242,8 +242,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   }
 
   /** 合约规格：公开 markets 优先，拿不到才回落到宿主的 instrument 面。 */
-  async function instrumentOf(intent: OrderIntent): Promise<PaperInstrument | undefined> {
-    const symbol = intent.instrument.ticker;
+  async function instrumentOf(symbol: string): Promise<PaperInstrument | undefined> {
     const online = options.publicData === undefined ? undefined : await options.publicData.instrument(symbol);
     if (online !== undefined) return online;
     try {
@@ -269,7 +268,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   /**
    * 把游标之后、`at` 之前的资金费入账。
    *
-   * 只在永续上调用；结算金额沿用本执行器的线性名义口径（`qty × mark × rate`），
+   * 只在永续上调用；结算金额沿用本执行器的线性名义口径（`qty × contractSize × mark × rate`），
    * 与它自己的保证金/盈亏算法一致。读不到记录时保留游标，下轮重试。
    */
   async function settleFunding(book: ExecutorSessionBook, at: number): Promise<void> {
@@ -313,7 +312,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         const mark = record.markPrice !== undefined && record.markPrice > 0 ? record.markPrice : fallbackMark;
         const amount = inverse
           ? position.qty * (book.contractSizes[symbol] ?? 1) * record.rate / mark
-          : position.qty * mark * record.rate;
+          : position.qty * (book.contractSizes[symbol] ?? 1) * mark * record.rate;
         if (Number.isFinite(amount) && amount !== 0) {
           // 正费率多头付、空头收：qty 的符号已经包含方向。
           book.cash -= amount;
@@ -371,7 +370,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     if (!Number.isFinite(sized) || sized <= 0) return { error: 'order-too-small' };
     if (instrument?.minQty !== undefined && sized < instrument.minQty) return { error: 'order-too-small' };
     if (instrument?.minNotional !== undefined && instrument.minNotional > 0) {
-      const notional = inverse ? sized * contractSize : sized * price;
+      const notional = inverse ? sized * contractSize : sized * contractSize * price;
       if (notional < instrument.minNotional) return { error: 'order-too-small' };
     }
     return { qty: sized };
@@ -428,7 +427,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     const current = book.perp[symbol];
     const held = current?.qty ?? 0;
     const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
-    const notionalUsd = inverse ? Math.abs(signed) * size : Math.abs(signed) * price;
+    const notionalUsd = inverse ? Math.abs(signed) * size : Math.abs(signed) * size * price;
     const fee = feeOf(symbol, notionalUsd, price);
     const maxLeverage = maxLeverageBySymbol.get(symbol) ?? MAX_LEVERAGE;
     const leverage = Math.min(maxLeverage, Math.max(1, intent.leverage ?? current?.leverage ?? fallbackLeverage ?? 1));
@@ -455,8 +454,8 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
           : Math.abs(qty) / (Math.abs(held) / (current?.avgPrice ?? price) + Math.abs(signed) / price);
         book.perp[symbol] = { qty, avgPrice, leverage };
       } else {
-        const unrealized = held === 0 ? 0 : (price - (current?.avgPrice ?? price)) * held;
-        const marginUsed = held === 0 ? 0 : (Math.abs(held) * (current?.avgPrice ?? price)) / (current?.leverage ?? leverage);
+        const unrealized = held === 0 ? 0 : (price - (current?.avgPrice ?? price)) * held * size;
+        const marginUsed = held === 0 ? 0 : (Math.abs(held) * size * (current?.avgPrice ?? price)) / (current?.leverage ?? leverage);
         const newMargin = notionalUsd / leverage;
         if (newMargin + fee > book.cash + unrealized - marginUsed) {
           throw Object.assign(new Error('insufficient-margin'), { code: 'rejected' });
@@ -472,12 +471,12 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       const closeQty = Math.min(Math.abs(signed), Math.abs(held));
       const realized = inverse
         ? closeQty * size * (1 / (current?.avgPrice ?? price) - 1 / price) * Math.sign(held)
-        : (price - (current?.avgPrice ?? price)) * closeQty * Math.sign(held);
+        : (price - (current?.avgPrice ?? price)) * closeQty * size * Math.sign(held);
       const qty = held + signed;
       const flipping = qty !== 0 && Math.sign(qty) !== Math.sign(held);
       const flipMargin = inverse
         ? (Math.abs(qty) * size) / price / leverage
-        : (Math.abs(qty) * price) / leverage;
+        : (Math.abs(qty) * size * price) / leverage;
       if (flipping && flipMargin + fee > book.cash + realized) {
         throw Object.assign(new Error('insufficient-margin'), { code: 'rejected' });
       }
@@ -543,13 +542,13 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         const size = book.contractSizes[symbol] ?? 1;
         positionValue += inverse
           ? inversePnl(position.qty, position.avgPrice, mark, size)
-          : (mark - position.avgPrice) * position.qty;
+          : (mark - position.avgPrice) * position.qty * size;
         positions.push({
           instrument: instrumentOfSymbol(symbol),
           qty: position.qty,
           avgPrice: position.avgPrice,
           markPrice: mark,
-          notional: inverse ? Math.abs(position.qty) * size : Math.abs(position.qty) * mark,
+          notional: inverse ? Math.abs(position.qty) * size : Math.abs(position.qty) * size * mark,
           leverage: position.leverage,
         });
       }
@@ -599,6 +598,11 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     orderEntryTypes: ['limit', 'market'],
     selectable: true,
 
+    async riskNotional(symbol, _side, qty, price) {
+      const size = derivative ? (await instrumentOf(symbol))?.contractSize : 1;
+      return quoteAmount(options.market, size ?? (inverse ? undefined : 1), qty, price);
+    },
+
     async orderForm(input) {
       const symbol = input.ticker.trim();
       if (symbol === '') throw Object.assign(new Error('not-covered'), { code: 'not-covered' });
@@ -618,7 +622,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
         }
       }
       const quote = symbol.split('/')[1]?.split(':')[0]?.toUpperCase();
-      const currency = (derivative ? options.market.split('-')[1]?.toUpperCase() : undefined) ?? quote ?? 'USD';
+      const currency = quote ?? 'USD';
       return ccxtOrderFormOf({
         marketType: options.market,
         currency,
@@ -640,7 +644,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       const price = barPrice ?? reference;
       if (!Number.isFinite(price) || price <= 0) throw Object.assign(new Error('price-required'), { code: 'rejected' });
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
-      const instrument = await instrumentOf(intent);
+      const instrument = await instrumentOf(intent.instrument.ticker);
       const symbol = intent.instrument.ticker;
       const accountData = options.accountData;
       if (accountData !== undefined && !feeBpsBySymbol.has(symbol)) {
@@ -705,14 +709,14 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
           const size = book.contractSizes[symbol] ?? 1;
           positionValue += inverse
             ? inversePnl(position.qty, position.avgPrice, markPrice, size)
-            : (markPrice - position.avgPrice) * position.qty;
+            : (markPrice - position.avgPrice) * position.qty * size;
           positions.push({
             instrument: instrumentOfSymbol(symbol),
             qty: position.qty,
             avgPrice: position.avgPrice,
             leverage: position.leverage,
             markPrice,
-            notional: inverse ? Math.abs(position.qty) * size : Math.abs(position.qty) * markPrice,
+            notional: inverse ? Math.abs(position.qty) * size : Math.abs(position.qty) * size * markPrice,
           });
         }
       } else {

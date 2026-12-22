@@ -51,7 +51,7 @@ function scope(): ExecutorScope {
 
 function fakeExchange(overrides: Partial<CcxtExchangeLike> = {}): CcxtExchangeLike {
   return {
-    markets: {},
+    markets: { 'BTC/USDT': { symbol: 'BTC/USDT', spot: true } },
     has: { editOrder: true },
     async loadMarkets() { return this.markets; },
     async fetchOHLCV() { return []; },

@@ -255,3 +255,21 @@ it('永续表单带杠杆与标记价 / 资金费订阅', async () => {
   expect(form?.feeds).toEqual(['book', 'ticker', 'markPrice', 'fundingRate']);
   expect(form?.entries[0]?.fields).toContain('leverage');
 });
+
+it('线性合约以张数乘基础币乘数计算费用、保证金与盈亏', async () => {
+  const ex = createCcxtPaperExecutor({
+    scope: scope(), id: 'paper:ccxt.gate:linear-usdt', venue: 'ccxt.gate', market: 'linear-usdt', now: () => T0,
+    publicData: {
+      market: async () => ({ kind: 'linear', settle: 'USDT' }),
+      instrument: async () => ({ contractSize: 0.001 }),
+      markPrice: async () => 51000,
+      funding: async () => [],
+    },
+  });
+  expect(await ex.riskNotional!('BTC/USDT:USDT', 'buy', 2, 50000, account(20))).toBe(100);
+  const fill = await ex.place(intent({ qty: 2, leverage: 10, referencePrice: 50000 }), account(20));
+  expect(fill).toMatchObject({ qty: 2, notional: 100, feeNotional: 0.1 });
+  const snapshot = await ex.snapshotExecutorSession(account(20), 'es1');
+  expect(snapshot.positions[0]).toMatchObject({ qty: 2, notional: 102 });
+  expect(snapshot.equity).toBeCloseTo(21.9);
+});
