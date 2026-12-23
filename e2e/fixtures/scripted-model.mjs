@@ -60,6 +60,66 @@ function issuedCalls(messages) {
 }
 
 /**
+ * `失败(码)` 是 invest_action 对工具层失败的渲染。模板卡的图表动作在页面
+ * 同时写回文档时会撞上 stale-revision；真实 agent 会看码重试，这里也一样。
+ * @param {unknown} messages - 请求体的 messages。
+ * @returns {Set<string>} 失败调用的 tool_use_id。
+ */
+function failedCalls(messages) {
+  const ids = new Set();
+  if (!Array.isArray(messages)) return ids;
+  for (const message of messages) {
+    for (const block of blocksOf(message)) {
+      if (block['type'] !== 'tool_result' || typeof block['tool_use_id'] !== 'string') continue;
+      const content = block['content'];
+      const text = Array.isArray(content)
+        ? content
+          .map((part) => (typeof part === 'object' && part !== null ? part['text'] : undefined))
+          .filter((part) => typeof part === 'string')
+          .join('\n')
+        : typeof content === 'string' ? content : '';
+      if (text.trimStart().startsWith('失败(')) ids.add(block['tool_use_id']);
+    }
+  }
+  return ids;
+}
+
+/**
+ * 已成功完成的 invest_action 数量。模板卡的回合是这个数，不是发出过的数：
+ * 失败重试不能让后续步骤串位。
+ * @param {unknown} messages - 请求体的 messages。
+ * @returns {number} 成功调用数。
+ */
+function completedCallCount(messages) {
+  const failed = failedCalls(messages);
+  return issuedCalls(messages).filter((id) => !failed.has(id)).length;
+}
+
+/**
+ * 最近一次 invest_action 的调用入参；失败后原样重试。
+ * @param {unknown} messages - 请求体的 messages。
+ * @returns {{ action: string, args: Record<string, unknown> } | undefined} 上一次调用。
+ */
+function lastActionOf(messages) {
+  if (!Array.isArray(messages)) return undefined;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    for (const block of blocksOf(messages[index])) {
+      if (block['type'] !== 'tool_use' || block['name'] !== 'invest_action') continue;
+      const input = block['input'];
+      if (typeof input !== 'object' || input === null) continue;
+      if (typeof input['name'] === 'string') {
+        const args = input['args'];
+        return {
+          action: input['name'],
+          args: typeof args === 'object' && args !== null ? args : {},
+        };
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
  * 从工具结果里找 session.create 给的 executorSessionId。
  * @param {unknown} messages - 请求体的 messages。
  * @returns {string | undefined} `es_…`，没找到时 undefined。
@@ -130,7 +190,7 @@ function lastBar(messages) {
  * 报警周期用 60 分钟：价格预警只支持 1m–1h，日线图与预警周期刻意分开。
  */
 function watchTemplateCall(messages) {
-  const count = issuedCalls(messages).length;
+  const count = completedCallCount(messages);
   const ma = '//@version=6\nindicator("MA 20")\nplot(ta.sma(close, 20), "MA20", color.orange)';
   if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'chart' } };
   if (count === 1) return { action: 'chart.set_symbol', args: { venue: 'tencent', market: 'stock', ticker: '600519' } };
@@ -155,7 +215,7 @@ function watchTemplateCall(messages) {
 
 /** 模板二：paper 会话。顺序固定：开面板 → 建策略 → 起 paper 执行会话。 */
 function paperTemplateCall(messages) {
-  const count = issuedCalls(messages).length;
+  const count = completedCallCount(messages);
   if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'strategy' } };
   if (count === 1) {
     return {
@@ -201,7 +261,7 @@ function paperTemplateCall(messages) {
 
 /** 模板三：一句话出图。顺序固定：开面板 → BB → MACD → 读两根 bar → 画一条线。 */
 function chartTemplateCall(messages) {
-  const count = issuedCalls(messages).length;
+  const count = completedCallCount(messages);
   const bollinger = '//@version=6\nindicator("Bollinger Bands")\nbasis = ta.sma(close, 20)\ndev = ta.stdev(close, 20)\nplot(basis, "Basis", color.blue)\nplot(basis + 2 * dev, "Upper", color.gray)\nplot(basis - 2 * dev, "Lower", color.gray)';
   const macd = '//@version=6\nindicator("MACD")\nfast = ta.ema(close, 12)\nslow = ta.ema(close, 26)\nmacd = fast - slow\nsignal = ta.ema(macd, 9)\nplot(macd, "MACD", color.blue)\nplot(signal, "Signal", color.orange)';
   if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'chart' } };
@@ -235,6 +295,13 @@ function callFor(messages) {
   if (JSON.stringify(messages ?? '').includes('e2e-pine')) return undefined;
   // 模板卡的故事走各自固定的回合，不参与下面的账户/策略/下单脚本。
   const template = templateOf(messages);
+  if (template !== undefined) {
+    const last = lastToolResult(messages);
+    if (typeof last === 'string' && last.trimStart().startsWith('失败(')) {
+      const retry = lastActionOf(messages);
+      if (retry !== undefined) return retry;
+    }
+  }
   if (template === 'watch') return watchTemplateCall(messages);
   if (template === 'paper') return paperTemplateCall(messages);
   if (template === 'chart') return chartTemplateCall(messages);

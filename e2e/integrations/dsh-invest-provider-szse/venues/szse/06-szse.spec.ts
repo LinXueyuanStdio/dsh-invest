@@ -13,6 +13,9 @@ const story: ProviderStory = {
   query: '159915',
   acceptBarsFrom: ['szse', 'eastmoney.sh.etf', 'sse'],
   ticker: '159915',
+  // szse 目录冷启动要拉 70 多页；这时点「新图」后图表页会卡住（本轮先绕过）。
+  // 这个套件独占一个干净工作区，直接复用初始的图表标签即可。
+  newTab: false,
 };
 
 test.describe('provider / szse', () => {

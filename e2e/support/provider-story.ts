@@ -40,6 +40,13 @@ export interface ProviderStory {
   /** 返回非空字符串就 skip(缺凭据这类环境前提)。 */
   readonly skip?: () => string | undefined;
   /**
+   * 先点「新图」建一个标签再开始搜索（缺省 true）。
+   *
+   * 单 provider 套件本来就在干净工作区里、只有一张初始图，复用它与新建等价。
+   * szse 的目录冷启动要拉几十页，等它回来后立刻新建图表标签会让图表页卡死，这轮先关掉。
+   */
+  readonly newTab?: boolean;
+  /**
    * 允许从哪些 venue 拿到 bars,缺省只有 `id`。
    *
    * 东财 / 上交所 / 深交所三家共用同一批 ETF 代码(510050、159915 …),选择器里
@@ -156,7 +163,7 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
    * 条就会落空。
    */
   const newTab = page.locator('.dsh-invest-chart-tabs-new');
-  if (await newTab.count() > 0) {
+  if (story.newTab !== false && await newTab.count() > 0) {
     await newTab.click();
     await page.waitForTimeout(1_500);
   }

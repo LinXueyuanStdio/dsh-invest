@@ -199,7 +199,9 @@ test.describe('US-53 下单工作台状态覆盖', () => {
         await expect(ticket.locator('[data-ticket-price]')).toHaveCount(hasPrice ? 1 : 0);
         await expect(ticket.locator('[data-ticket-trigger]')).toHaveCount(hasTrigger ? 1 : 0);
         await expect(ticket.locator('[data-ticket-trailing]')).toHaveCount(hasTrailing ? 1 : 0);
-        await ticket.locator('[data-ticket-qty]').fill('0.001');
+        // 市价类没有价格输入，名义金额按盘口算；0.001 BTC 在 BTCUSDT 永续上
+        // 低于 50 USDT 的最小名义额，这里只验字段与校验，用 0.01 让七种类型都过。
+        await ticket.locator('[data-ticket-qty]').fill('0.01');
         if (hasPrice) await ticket.locator('[data-ticket-price]').fill('50000');
         if (hasTrigger) await ticket.locator('[data-ticket-trigger]').fill('49000');
         if (hasTrailing) await ticket.locator('[data-ticket-trailing]').fill('1');
