@@ -15,7 +15,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from '../../support/chart.ts';
+import { openChartSlug } from '../../support/chart.ts';
 
 const SLUG = 'ashare-orders-panel';
 const SYMBOL = 'tencent:600519';
@@ -63,11 +63,6 @@ async function seed(): Promise<void> {
   };
   await mkdir(join(charts, SLUG), { recursive: true });
   await writeFile(join(charts, SLUG, 'chart.json'), JSON.stringify(document, null, 2));
-  await writeFile(join(charts, 'index.json'), JSON.stringify({
-    schemaVersion: 1,
-    open: [SLUG],
-    active: SLUG,
-  }, null, 2));
 }
 
 test.describe('US 图表交易面板', () => {
@@ -79,7 +74,7 @@ test.describe('US 图表交易面板', () => {
       if (message.text().includes('failed to mount')) warnings.push(message.text());
     });
 
-    await openChartTabs(page);
+    await openChartSlug(page, SLUG);
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 90_000 });
 
     const panel = page.locator('.vela-panel.vela-panel-dsh-invest-orders');
@@ -87,10 +82,10 @@ test.describe('US 图表交易面板', () => {
     const ticket = panel.locator('[data-chart-executor-ticket]');
     await expect(ticket).toBeVisible({ timeout: 30_000 });
     await expect(ticket).toHaveAttribute('data-executor-id', 'paper:tencent:stock');
-    // A 股票据的三条产品事实：涨跌停、T+1、100 股一手。
-    await expect(ticket).toContainText(/±10%/);
+    // A 股票据的产品事实：涨跌停（有昨收时画具体价格，否则画幅度）、T+1、100 股默认手数。
+    await expect(ticket).toContainText(/±10%|涨停|Limit up/);
     await expect(ticket).toContainText(/T\+1/);
-    await expect(ticket).toContainText(/100 (股|shares)/);
+    await expect(ticket.locator('[data-ticket-qty]')).toHaveValue('100');
     await expect(ticket.locator('[data-ticket-instrument]')).toHaveValue('600519');
 
     // 挂载没有失败：Vela 只会在 mount 抛错时留这条 warning。

@@ -10,7 +10,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from '../../support/chart.ts';
+import { openChartSlug } from '../../support/chart.ts';
 
 async function seedPredictionAndCryptoCharts(ticker: string): Promise<void> {
   const root = process.env.DSH_E2E_WORKSPACE;
@@ -72,11 +72,6 @@ async function seedPredictionAndCryptoCharts(ticker: string): Promise<void> {
   await writeFile(join(charts, cryptoSlug, 'chart.json'), JSON.stringify(
     documentOf('BINANCE:spot:BTC/USDT', 'binance', 'Crypto'), null, 2,
   ));
-  await writeFile(join(charts, 'index.json'), JSON.stringify({
-    schemaVersion: 1,
-    open: [predictionSlug, cryptoSlug],
-    active: predictionSlug,
-  }, null, 2));
 }
 
 async function firstPolymarketTicker(): Promise<string | undefined> {
@@ -146,7 +141,7 @@ test.describe('US-14 预测市场价格视图', () => {
         body: JSON.stringify({ ok: true, asOf: Date.now(), data: { bars, venue: 'polymarket' } }),
       });
     });
-    await openChartTabs(page);
+    await openChartSlug(page, 'prediction-e2e');
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
     await expect(page.locator('.dsh-invest-chart-tabs-loading')).toBeHidden({ timeout: 30_000 });
     await page.waitForTimeout(2_000);
@@ -227,7 +222,7 @@ test.describe('US-14 预测市场价格视图', () => {
       const ticker = instrument.split(':').pop() ?? '3215005';
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, asOf: Date.now(), data: { bars: barsOf(ticker), venue: 'polymarket' } }) });
     });
-    await openChartTabs(page);
+    await openChartSlug(page, 'prediction-e2e');
     const panel = page.getByTestId('prediction-panel');
     await expect(panel).toBeVisible({ timeout: 30_000 });
     await expect(panel.getByTestId('prediction-question')).toHaveText(eventTitle, { timeout: 45_000 });

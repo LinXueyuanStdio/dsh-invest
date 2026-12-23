@@ -70,7 +70,9 @@ test.describe('US 图表 Symbol Search', () => {
     await page.waitForTimeout(30_000);
     await page.screenshot({ path: testInfo.outputPath('03-stocks-tab.png'), fullPage: true });
     await input.fill('600519');
-    const row = await findChartSymbolVenue(dialog, '600519');
+    // 同一 ticker 可能在多个 venue 下出现（例如 tencent.bj 与 tencent）；这条故事要的是
+    // 腾讯 A 股主源，必须按 venue 收窄，否则会切到别的交易所。
+    const row = await findChartSymbolVenue(dialog, '600519', ['tencent']);
     // 目录有 5576 只、经代理 8~25s，给足时间；这条断言本身就是「目录真的到了」。
     await expect(row).toBeVisible({ timeout: 120_000 });
     await page.screenshot({ path: testInfo.outputPath('03-rows.png'), fullPage: true });
@@ -84,7 +86,7 @@ test.describe('US 图表 Symbol Search', () => {
     // eslint-disable-next-line no-console
     console.log('data responses:', responses);
     // 顶栏的标的真的换了。
-    await expect(page.getByRole('button', { name: '600519', exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.vela-widget-symbol').first()).toContainText('600519', { timeout: 20_000 });
     // 取数真的发生过，而且成功。
     const tencentBars = (url: string) => url.includes('/router/history')
       ? /venue=tencent\b/u.test(url) && /ticker=600519\b/u.test(url)
@@ -112,7 +114,7 @@ test.describe('US 图表 Symbol Search', () => {
     await openChartTabs(page);
     await page.waitForTimeout(8_000);
     await page.screenshot({ path: testInfo.outputPath('05-after-reload.png'), fullPage: true });
-    await expect(page.getByRole('button', { name: '600519', exact: true }).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.vela-widget-symbol').first()).toContainText('600519', { timeout: 30_000 });
 
     await page.locator('.vela-widget-symbol').first().click();
     const dialog2 = page.locator('.dsh-invest-watchlist-adddialog');
@@ -120,12 +122,12 @@ test.describe('US 图表 Symbol Search', () => {
     const input2 = dialog2.getByTestId('batch-input');
     await expect(input2).toBeVisible({ timeout: 10_000 });
     await input2.fill('600036');
-    const row2 = await findChartSymbolVenue(dialog2, '600036');
+    const row2 = await findChartSymbolVenue(dialog2, '600036', ['tencent']);
     await expect(row2).toBeVisible({ timeout: 60_000 });
     await row2.click();
     await page.waitForTimeout(6_000);
     await page.screenshot({ path: testInfo.outputPath('06-switch-after-reload.png'), fullPage: true });
-    await expect(page.getByRole('button', { name: '600036', exact: true }).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.vela-widget-symbol').first()).toContainText('600036', { timeout: 30_000 });
     expect(responses.some((one) => one.startsWith('200 ') && one.includes('ticker=600036'))).toBe(true);
   });
 });

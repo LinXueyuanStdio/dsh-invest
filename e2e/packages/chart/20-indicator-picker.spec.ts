@@ -140,7 +140,9 @@ test.describe('US 指标选择器', () => {
     await history.locator('.dsh-invest-source-history-head button').click();
 
     // 第三方源：用仓库里的 OpenMarket fixture 走一次「填地址 → 添加 → chip → 只看该源」。
-    const openmarket = pathToFileURL(join(process.cwd(), 'docs', 'indicators', 'openmarket', 'index.json')).toString();
+    const openmarket = pathToFileURL(join(
+      process.cwd(), 'packages', 'dsh-invest-indicator', 'tests', 'fixtures', 'official', 'openmarket', 'index.json',
+    )).toString();
     await source.locator('input').first().fill(openmarket);
     await source.getByRole('button', { name: /添加指标库|Add library/ }).click();
     await expect(source).toContainText(/OpenMarket/, { timeout: 30_000 });

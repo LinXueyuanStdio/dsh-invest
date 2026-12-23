@@ -352,7 +352,8 @@ function startDsh({ dshHome, workspace, pnpmDir }) {
       DSH_INVEST_LAKE_TICK_MS: process.env['DSH_INVEST_LAKE_TICK_MS'] ?? '3000',
       // 指标库官方源用仓库里的 fixture，避免 e2e 首次打开去 GitHub 拉 143 份 Pine。
       DSH_E2E_ALLOW_LOOPBACK_SOURCES: '1',
-      DSH_INVEST_INDICATOR_OFFICIAL_INDEX: process.env['DSH_INVEST_INDICATOR_OFFICIAL_INDEX'] ?? join(ROOT, 'docs', 'indicators', 'index.json'),
+      DSH_INVEST_INDICATOR_OFFICIAL_INDEX: process.env['DSH_INVEST_INDICATOR_OFFICIAL_INDEX']
+        ?? join(ROOT, 'packages', 'dsh-invest-indicator', 'tests', 'fixtures', 'official', 'index.json'),
       ...(pnpmDir === undefined ? {} : { PATH: `${pnpmDir}${delimiter}${process.env.PATH ?? ''}` }),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -633,6 +634,15 @@ async function main() {
      * 带进来。单独跑其它套件时仍按下面的细粒度清单装，免得工作台把没凭据的源也拉进来。
      */
     const docsRun = (process.env.DSH_E2E_PATH ?? '').split(',').some((entry) => entry.trim().includes('e2e/docs'));
+    /*
+     * providers 套件跑的是 `e2e/integrations` 整个目录，它自己的故事就含 tdx 与
+     * kalshi。下面按 provider 目录判断的两个条件只对单跑某个 provider 成立，
+     * 整套 providers 时一个都不匹配 —— 于是 tdx 的湖故事没有 venue、kalshi 的
+     * 交易所下拉没有选项。整套 providers 时这两家都必须装。
+     */
+    const providersSuite = (process.env.DSH_E2E_PATH ?? '')
+      .split(',')
+      .some((entry) => entry.trim().replace(/\\/gu, '/').replace(/\/+$/u, '') === 'e2e/integrations');
     const bundles = [];
     if (installMode === 'mirror') {
       const version = process.env.DSH_E2E_MIRROR_VERSION
@@ -646,12 +656,13 @@ async function main() {
       // 故事里的 tencent:600519 只会得到一行失败。
       bundles.push(CORE_DIR, PINE_DIR, INDICATOR_DIR, TENCENT_DIR);
       // TDX 会作为 A 股日线的候选源参与换源；只在跑它自己的故事时装，别改变其它套件的选源。
-      const wantsTdx = (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
+      const wantsTdx = providersSuite
+        || (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
         || process.env.DSH_E2E_TDX === '1';
       if (wantsTdx) bundles.push(TDX_DIR);
       // Kalshi 尚未进全量清单（它不提供行情数据）；只有跑它的故事时才装，避免改变
       // 其它套件的 venue/执行器清单。
-      if ((process.env.DSH_E2E_PATH ?? '').includes('provider-kalshi')) bundles.push(KALSHI_DIR);
+      if (providersSuite || (process.env.DSH_E2E_PATH ?? '').includes('provider-kalshi')) bundles.push(KALSHI_DIR);
       // Binance 是图表故事里的 BINANCE / 交易账户；CCXT 默认用 mock 模块（104 所本地
       // 可点，真实公网烟测用 DSH_E2E_REAL_CCXT=1）；Polymarket 走公开 REST，不要 Key。
       bundles.push(BINANCE_DIR, CCXT_DIR, POLYMARKET_DIR, FMP_DIR);

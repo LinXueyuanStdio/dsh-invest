@@ -8,7 +8,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from '../../support/chart.ts';
+import { openChartSlug } from '../../support/chart.ts';
 
 const SLUG = 'intraday-vela';
 const SYMBOL = 'sina.cn:sh600519';
@@ -51,14 +51,13 @@ async function seed(mode: 'kline' | 'intraday' = 'kline'): Promise<void> {
   };
   await mkdir(join(charts, SLUG), { recursive: true });
   await writeFile(join(charts, SLUG, 'chart.json'), JSON.stringify(document, null, 2));
-  await writeFile(join(charts, 'index.json'), JSON.stringify({ schemaVersion: 1, open: [SLUG], active: SLUG }, null, 2));
 }
 
 test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
   test('点分时 → priceStyle/1m，K线动作出现', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await seed();
-    await openChartTabs(page);
+    await openChartSlug(page, SLUG);
     const root = page.locator('.dsh-invest-chart-root');
     await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
 
@@ -112,7 +111,7 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
   test('文档已记分时(宿主动作写的)→ 打开图表就是分时', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await seed('intraday');
-    await openChartTabs(page);
+    await openChartSlug(page, SLUG);
     const root = page.locator('.dsh-invest-chart-root');
     await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
 

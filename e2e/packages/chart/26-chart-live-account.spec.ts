@@ -12,7 +12,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from '../../support/chart.ts';
+import { openChartSlug } from '../../support/chart.ts';
 
 const SLUG = 'live-account-orders';
 const LIVE_ACCOUNT = {
@@ -71,7 +71,6 @@ async function seedChart(): Promise<void> {
   };
   await mkdir(join(charts, SLUG), { recursive: true });
   await writeFile(join(charts, SLUG, 'chart.json'), JSON.stringify(document, null, 2));
-  await writeFile(join(charts, 'index.json'), JSON.stringify({ schemaVersion: 1, open: [SLUG], active: SLUG }, null, 2));
 }
 
 test.describe('US 图表交易面板的实盘账户', () => {
@@ -86,7 +85,7 @@ test.describe('US 图表交易面板的实盘账户', () => {
       }
     });
 
-    await openChartTabs(page);
+    await openChartSlug(page, SLUG);
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 90_000 });
 
     const panel = page.locator('.vela-panel.vela-panel-dsh-invest-orders');

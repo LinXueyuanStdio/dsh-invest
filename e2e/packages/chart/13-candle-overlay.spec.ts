@@ -11,7 +11,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from '../../support/chart.ts';
+import { openChartSlug } from '../../support/chart.ts';
 
 const SLUG = 'overlay-e2e';
 const BASE_SYMBOL = 'tencent:stock:600519';
@@ -71,11 +71,6 @@ async function seedOverlayChart(): Promise<void> {
   };
   await mkdir(join(charts, SLUG), { recursive: true });
   await writeFile(join(charts, SLUG, 'chart.json'), JSON.stringify(document, null, 2));
-  await writeFile(join(charts, 'index.json'), JSON.stringify({
-    schemaVersion: 1,
-    open: [SLUG],
-    active: SLUG,
-  }, null, 2));
 }
 
 /** 面板里的一行。 */
@@ -90,7 +85,7 @@ test.describe('US-15 叠加 K 线', () => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(String(error)));
 
-    await openChartTabs(page);
+    await openChartSlug(page, SLUG);
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
     await expect(page.locator('.dsh-invest-chart-tabs-loading')).toBeHidden({ timeout: 30_000 });
 
@@ -173,7 +168,7 @@ test.describe('US-15 叠加 K 线', () => {
 
     // 刷新：剩下的那一条从 workspace 账本里恢复。
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await openChartTabs(page);
+    await openChartSlug(page, SLUG);
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
     const restored = page.locator('.vela-panel.vela-panel-dsh-invest-overlay');
     await expect(restored).toBeVisible({ timeout: 30_000 });

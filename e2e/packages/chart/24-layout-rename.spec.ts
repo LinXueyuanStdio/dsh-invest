@@ -34,8 +34,28 @@ test.describe('US 布局菜单改名', () => {
     const active = page.locator('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]');
     const slug = await active.getAttribute('data-slug');
     expect(slug).not.toBeNull();
-    const oldName = (await active.locator('.dsh-invest-chart-tab-label').textContent())?.trim() ?? '';
+    let oldName = (await active.locator('.dsh-invest-chart-tab-label').textContent())?.trim() ?? '';
     expect(oldName).not.toBe('');
+
+    /*
+     * 共享工作区里这张图可能被前面的故事起过显式名字。本故事要验证的是「跟着标的
+     * 走」的空白状态：先清空一次，拿到回落后的默认名作为基线。
+     */
+    const baseline = await openMenu(page);
+    await baseline.locator('[data-role="rename"]').click();
+    const baselineInput = page.getByTestId('chart-tab-rename-input');
+    await expect(baselineInput).toBeVisible({ timeout: 10_000 });
+    if ((await baselineInput.inputValue()) !== '') {
+      await baselineInput.fill('');
+      await page.getByTestId('chart-tab-rename-save').click();
+      await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10_000 });
+      await expect.poll(async () => (await active.locator('.dsh-invest-chart-tab-label').textContent())?.trim() ?? '')
+        .not.toBe(oldName);
+      oldName = (await active.locator('.dsh-invest-chart-tab-label').textContent())?.trim() ?? '';
+    } else {
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10_000 });
+    }
 
     const menu = await openMenu(page);
     await menu.locator('[data-role="rename"]').click();

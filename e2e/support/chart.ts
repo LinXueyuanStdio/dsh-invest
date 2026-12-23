@@ -131,6 +131,27 @@ export function tabs(page: Page): Locator {
   return page.locator('.dsh-invest-chart-tabs [role="tab"]');
 }
 
+/**
+ * 打开一张落盘好的图并让它成为当前标签。
+ *
+ * tablist 按 agent session 分桶；测试在磁盘上种 chart.json 时拿不到页面那串
+ * session id，不能写死 `index.json` 的 open —— 那样会清掉别的会话的桶，新会话
+ * 也只能得到「全部打开」的默认顺序。这里从「我的全部布局」里真正打开它。
+ * @param page - 页面。
+ * @param slug - 已写盘的图表目录名。
+ */
+export async function openChartSlug(page: Page, slug: string): Promise<void> {
+  await openChartTabs(page);
+  const tab = page.locator(`.dsh-invest-chart-tabs [role="tab"][data-slug="${slug}"]`);
+  if (await tab.count() === 0) {
+    const dialog = await openAllLayouts(page);
+    await layoutRowAction(page, dialog, slug, /打开|Open/);
+  } else if (await tab.getAttribute('aria-selected') !== 'true') {
+    await tab.click();
+  }
+  await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
+}
+
 /** 打开布局菜单（标签条最左的触发器）。 */
 export async function openMenu(page: Page): Promise<Locator> {
   await page.locator('.dsh-invest-chart-tabs-menu').click();

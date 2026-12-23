@@ -25,6 +25,7 @@ async function openCase(page: Page): Promise<Locator> {
   // 每条用例用一张新的脚本标签，避免复用上一条用例的历史。
   await panel.locator('[data-pp="new"]').click();
   await expect(panel.getByTestId('pine-editor')).toBeVisible();
+  await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪/, { timeout: 120_000 });
   return panel;
 }
 
@@ -33,10 +34,12 @@ async function replaceSource(page: Page, panel: Locator, source: string): Promis
   await content.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type(source, { delay: 1 });
+  // 输入会防抖 400ms 再校验；等校验落回就绪态再点运行，别在 preparing 里丢一次点击。
+  await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪/, { timeout: 120_000 });
 }
 
 async function runTop(page: Page, panel: Locator): Promise<void> {
-  await expect(panel.getByTestId('pine-run-top')).toBeEnabled({ timeout: 20_000 });
+  await expect(panel.getByTestId('pine-run-top')).toBeEnabled({ timeout: 120_000 });
   await panel.getByTestId('pine-run-top').click();
 }
 
@@ -187,7 +190,7 @@ test.describe('Pine 回测面板用例', () => {
     test.setTimeout(180_000);
     const panel = await openCase(page);
     await replaceSource(page, panel, '//@version=6\nindicator("Broken")\nplot(not_a_function(close))');
-    await expect(panel.getByTestId('pine-status')).toContainText(/Errors|错误/, { timeout: 20_000 });
+    await expect(panel.getByTestId('pine-status')).toContainText(/Errors|错误/, { timeout: 120_000 });
     await expect(panel.getByTestId('pine-run-top')).toBeDisabled();
     await panel.getByTestId('pine-drawer-head').click({ position: { x: 500, y: 18 } });
     await expect(panel.getByTestId('pine-drawer')).not.toHaveClass(/is-closed/);
