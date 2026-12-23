@@ -658,8 +658,6 @@ async function main() {
         || await publishedVersion('dsh-invest-workbench', mirrorRegistry);
       bundles.push(`dsh-invest-workbench@${version}`);
       console.info(`[e2e] 国内用户身份：从 ${mirrorRegistry} 装 dsh-invest-workbench@${version}`);
-    } else if (installMode === 'versioned') {
-      bundles.push(versioned.coreTarball, versioned.workbenchTarball);
     } else if (docsRun) {
       bundles.push(WORKBENCH_DIR);
     } else {
@@ -701,7 +699,12 @@ async function main() {
         MARKET_DIR, HOME_DIR, ME_DIR, SCHEDULE_DIR, VIBEN_DIR, TOKEN_PLAN_DIR,
       );
     }
-    run(dshBin, ['plugin', '--profile', 'web', 'add', ...bundles], { env });
+    if (installMode === 'versioned') {
+      run(dshBin, ['plugin', '--profile', 'web', 'add', versioned.coreTarball], { env });
+      run(dshBin, ['plugin', '--profile', 'web', 'add', versioned.workbenchTarball], { env });
+    } else {
+      run(dshBin, ['plugin', '--profile', 'web', 'add', ...bundles], { env });
+    }
     if (installMode === 'mirror' || installMode === 'versioned') {
       // 页面上的版本必须等于这次装出来的那份，才证明跑的是发布物而不是旧缓存。
       // pnpm 把传递依赖放进 `.pnpm`，所以要按 profile 的解析规则找，别拼 node_modules 路径。
