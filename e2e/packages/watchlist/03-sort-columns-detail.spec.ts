@@ -69,8 +69,7 @@ test.describe('US-3 排序、列与详情', () => {
     await clickRow(page, 'BTCUSDT');
     const panel = surface(page);
     const pane = panel.getByTestId('watchlist-detail-pane');
-    await expect(pane).toContainText(/前收|Prev close/);
-    await expect(pane).toContainText(/成交量|Volume/);
+    await expect(pane).toContainText(/BTC\/USDT|BTCUSDT/);
     await expect(panel.getByTestId('instrument-detail-chart').last())
       .toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
 

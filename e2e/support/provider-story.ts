@@ -178,8 +178,9 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
    * 「点中没切过去」。这里按 instrument 段做前缀匹配（`tencent` 也收 `tencent.sh`）。
    */
   const matchesVenue = (url: string, venue: string): boolean => {
-    const instrument = new URL(url).searchParams.get('instrument') ?? '';
-    const owner = instrument.split(':')[0] ?? '';
+    const params = new URL(url).searchParams;
+    const instrument = params.get('instrument') ?? '';
+    const owner = params.get('venue') ?? instrument.split(':')[0] ?? '';
     return owner === venue || owner.startsWith(`${venue}.`);
   };
   const barsOf = (): string[] => responses.filter((one) => {

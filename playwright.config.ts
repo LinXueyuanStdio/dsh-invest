@@ -12,7 +12,8 @@ export default defineConfig({
   // DSH 是单进程共享工作区：少数故事会受前一故事残留状态影响，重跑一次是既有 CI 约定。
   retries: 1,
   timeout: 180_000,
-  expect: { timeout: 15_000 },
+  // Windows runner 的宿主加载和首帧明显慢；默认断言窗口给宽一点，显式 timeout 仍优先。
+  expect: { timeout: 30_000 },
   /*
    * ccxt / longbridge 套件挂在 e2e/integrations/dsh-invest-provider-* 下，各有自己的
    * project：它们要按套件单独跑（CI 用 `--project` 收窄），ccxt 还必须**最后**跑 ——

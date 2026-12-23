@@ -7,10 +7,8 @@
  * 来自缓存；再显式推一帧证明覆盖路径。
  */
 
-import { realpathSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { mockPortfolios } from '../asset/helpers.ts';
-import { workspaceDir } from '../../support/env.ts';
 import { openChart } from '../../support/trading.ts';
 import { openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
 
@@ -63,8 +61,13 @@ test.describe('US-22 持仓页签先画缓存', () => {
       items: [{ id: 'i-btc', venue: 'binance', ticker: 'BTCUSDT', family: 'spot', groupId: 'g-core', order: 0, addedAt: 1 }],
     });
     const panel = await openWatchlist(page);
-    // 缓存键就是表面拿到的 workspace（宿主会规范化到 realpath，macOS 上 /var → /private/var）。
-    const key = `workspace:${realpathSync(workspaceDir())}`;
+    // 缓存键就是表面拿到的 workspace；从页面记下的 session 工作区读，别用测试进程的 realpath 猜。
+    const hostWorkspace = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((one) => one.startsWith('dsh-invest:session-workspace:'));
+      return key === undefined ? undefined : localStorage.getItem(key);
+    });
+    expect(hostWorkspace, '页面已记下当前会话的工作区').toBeTruthy();
+    const key = `workspace:${hostWorkspace!}`;
     // 模拟「上次打开过」:页签挂载后、切到持仓前写入缓存,抢占位时走的就是它。
     await page.evaluate(({ cacheKey, portfolios }) => {
       localStorage.setItem(`dsh-invest-watchlist:positions:v2:${cacheKey}`, JSON.stringify({

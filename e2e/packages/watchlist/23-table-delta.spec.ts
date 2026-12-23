@@ -5,10 +5,8 @@
  * 首帧之后推行情增量与组合增量，表格逐格/逐行更新。
  */
 
-import { realpathSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { openChart } from '../../support/trading.ts';
-import { workspaceDir } from '../../support/env.ts';
 import { openWatchlist, seedWatchlist } from '../../support/watchlist.ts';
 
 const CACHED_PORTFOLIOS = [
@@ -151,7 +149,12 @@ test.describe('US-23 表格增量与单元格缓存', () => {
     });
     // 页面已加载、表面尚未挂载:先把上次的持仓与行情单元格写进 localStorage。
     // 宿主把工作区规范化到 realpath（macOS 上 /var → /private/var）；缓存键必须同一条。
-    const key = `workspace:${realpathSync(workspaceDir())}`;
+    const hostWorkspace = await page.evaluate(() => {
+      const found = Object.keys(localStorage).find((one) => one.startsWith('dsh-invest:session-workspace:'));
+      return found === undefined ? undefined : localStorage.getItem(found);
+    });
+    expect(hostWorkspace, '页面已记下当前会话的工作区').toBeTruthy();
+    const key = `workspace:${hostWorkspace!}`;
     await page.evaluate(({ key, portfolios, quote }) => {
       localStorage.setItem(`dsh-invest-watchlist:positions:v2:${key}`, JSON.stringify({
         portfolios,

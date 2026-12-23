@@ -71,7 +71,8 @@ test.describe('US-MUX-10 详情切标宽限命中 last', () => {
 
     // A → B：不刷新。binance 的 ticker 写法带市场段（`spot:ETH/USDT`）。
     const detailSubA = (await page.evaluate(() => (window as unknown as { __muxSent?: string[] }).__muxSent ?? []))
-      .filter((one) => one.startsWith('{"ch":"sub"') && one.includes('"kind":"detail"'))
+      .filter((one) => one.startsWith('{"ch":"sub"')
+        && (one.includes('"kind":"detail"') || one.includes('"kind":"dataset"')))
       .at(-1) ?? '';
     await pickSymbol(page, 'ETH/USDT', 'ETH/USDT', 'binance');
     /*

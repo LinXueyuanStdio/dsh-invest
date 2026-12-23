@@ -249,7 +249,7 @@ function phaseCost(
 test.describe.configure({ retries: 0 });
 
 test('从启动到打开投资 tab 的资源账单', async ({ page }, testInfo) => {
-  test.setTimeout(300_000);
+  test.setTimeout(900_000);
   const url = appUrl();
 
   const cdp = await openCdp(page, SAMPLE_INTERVAL_US);

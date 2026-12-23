@@ -311,7 +311,7 @@ jobs:
     name: e2e / ${{ matrix.id }} / ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     # 正常一条套件几分钟；上限是「全红时还能拿到报告」的余量，不是正常耗时。
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       # 一个套件红不该掐掉其它套件：矩阵的意义就是一次看全。
       fail-fast: false

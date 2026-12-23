@@ -16,6 +16,69 @@ import { workspaceDir } from './env.ts';
 
 export { shot } from './shot.ts';
 
+type MockedSection = 'news' | 'profile';
+
+interface DetailMuxMock {
+  readonly section: MockedSection;
+  readonly ticker: string;
+  readonly body: unknown;
+}
+
+/** 详情内容走 mux dataset；HTTP mock 之外也要挡掉后续推送，否则真实数据会覆盖 mock。 */
+const detailMuxMocks = new WeakMap<Page, DetailMuxMock[]>();
+const detailMuxRoutes = new WeakSet<Page>();
+const DETAIL_SECTION_BY_DATASET: Readonly<Record<string, MockedSection>> = {
+  'dsh-invest:detail-news': 'news',
+  'dsh-invest:detail-profile': 'profile',
+};
+
+function registerDetailMuxMock(page: Page, mock: DetailMuxMock): void {
+  const list = detailMuxMocks.get(page) ?? [];
+  const existing = list.findIndex((one) => one.section === mock.section && one.ticker === mock.ticker);
+  if (existing >= 0) list[existing] = mock;
+  else list.push(mock);
+  detailMuxMocks.set(page, list);
+  if (detailMuxRoutes.has(page)) return;
+  detailMuxRoutes.add(page);
+  void page.routeWebSocket(/\/dsh-invest\/mux(?:\?|$)/u, (ws) => {
+    const server = ws.connectToServer();
+    let seq = 0;
+    const answer = (id: string, mock: DetailMuxMock): void => {
+      seq += 1;
+      ws.send(JSON.stringify({ ch: 'ack', id, mode: 'stream' }));
+      ws.send(JSON.stringify({ ch: 'frame', id, seq, payload: mock.body, asOf: Date.now() }));
+    };
+    ws.onMessage((message) => {
+      const text = typeof message === 'string' ? message : message.toString();
+      let decoded: { ch?: string; id?: unknown; kind?: string; key?: Record<string, unknown> } | undefined;
+      try {
+        decoded = JSON.parse(text) as typeof decoded;
+      } catch {
+        server.send(message);
+        return;
+      }
+      const id = typeof decoded?.id === 'string' ? decoded.id : undefined;
+      if (decoded?.ch === 'sub' && id !== undefined) {
+        const key = decoded.key ?? {};
+        const params = (key['params'] ?? {}) as Record<string, unknown>;
+        const dataset = typeof key['dataset'] === 'string' ? key['dataset'] : undefined;
+        const section = decoded.kind === 'dataset' && dataset !== undefined
+          ? DETAIL_SECTION_BY_DATASET[dataset]
+          : decoded.kind === 'detail' ? key['section'] as MockedSection : undefined;
+        const ticker = decoded.kind === 'dataset' ? params['ticker'] : key['ticker'];
+        const mock = (detailMuxMocks.get(page) ?? []).find((one) =>
+          one.section === section && (one.ticker === '*' || one.ticker === ticker));
+        if (mock !== undefined) {
+          answer(id, mock);
+          return;
+        }
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => { ws.send(message); });
+  });
+}
+
 /** 当前 chart.json 的 symbol / activeTab（直接读临时工作区，避免绕 API）。 */
 export async function readChartState(page?: Page): Promise<{ symbol?: string; activeTab?: string }> {
   const { readdir, readFile } = await import('node:fs/promises');
@@ -180,6 +243,7 @@ export async function mockDetail(
   status = 200,
   ticker = '*',
 ): Promise<void> {
+  registerDetailMuxMock(page, { section, ticker, body });
   await page.route(`**/dsh-invest/detail/*/${ticker}/${section}*`, (route) => route.fulfill({
     status,
     contentType: 'application/json',
@@ -196,6 +260,7 @@ export async function mockDetailSequence(
   ticker = '*',
 ): Promise<() => number> {
   let calls = 0;
+  registerDetailMuxMock(page, { section, ticker, body: bodies[0] });
   await page.route(`**/dsh-invest/detail/*/${ticker}/${section}*`, (route) => {
     const index = Math.min(calls, bodies.length - 1);
     calls += 1;

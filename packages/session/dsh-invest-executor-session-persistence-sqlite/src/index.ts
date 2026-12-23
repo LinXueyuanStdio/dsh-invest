@@ -225,7 +225,8 @@ export function createSqliteExecutorSessionPersistence(
     stores.set(file, store);
     for (const [key, value] of stores) {
       if (stores.size <= MAX_OPEN_DATABASES) break;
-      if (busy.has(key)) continue;
+      // 新开的这条正在被调用方使用，不能在同一拍被 LRU 关掉。
+      if (key === file || busy.has(key)) continue;
       try {
         value.db.close();
       } catch {

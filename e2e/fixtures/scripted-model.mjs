@@ -133,7 +133,7 @@ function watchTemplateCall(messages) {
   const count = issuedCalls(messages).length;
   const ma = '//@version=6\nindicator("MA 20")\nplot(ta.sma(close, 20), "MA20", color.orange)';
   if (count === 0) return { action: 'list_actions', args: { auto_open_path: 'chart' } };
-  if (count === 1) return { action: 'chart.set_symbol', args: { symbol: 'tencent:600519' } };
+  if (count === 1) return { action: 'chart.set_symbol', args: { venue: 'tencent', market: 'stock', ticker: '600519' } };
   if (count === 2) return { action: 'chart.set_timeframe', args: { timeframe: 'D' } };
   if (count === 3) return { action: 'chart.apply_script', args: { source: ma, title: 'MA 20' } };
   if (count === 4) return { action: 'chart.bars', args: { limit: 2 } };

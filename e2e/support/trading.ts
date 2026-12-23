@@ -81,8 +81,15 @@ async function openInvestTab(page: Page): Promise<void> {
     await page.waitForTimeout(500);
   }
   // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
-  await expect(guide.getByRole('button', { name: /投资|Invest/i }).first()).toBeVisible({ timeout: 20_000 });
-  await guide.getByRole('button', { name: /投资|Invest/i }).first().click();
+  // 右侧栏打开后宿主可能才挂上登录/预览门，点之前再过一遍，别被遮罩吃掉点击。
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await passModalGates(page);
+    const invest = guide.getByRole('button', { name: /投资|Invest/i }).first();
+    await expect(invest).toBeVisible({ timeout: 20_000 });
+    const clicked = await invest.click({ timeout: 8_000 }).then(() => true).catch(() => false);
+    if (clicked) break;
+    await page.waitForTimeout(600);
+  }
   /*
    * 投资 tab 的默认落点现在是「首页」(order 0)。这个 helper 的所有调用方都要
    * 图表,所以打开 tab 之后再切一次一级导航 —— 否则每个故事都会停在首页上等
