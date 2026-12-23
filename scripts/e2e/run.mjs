@@ -609,17 +609,19 @@ async function main() {
      */
     const installMode = process.env.DSH_E2E_INSTALL || 'local';
     const mirrorRegistry = process.env.DSH_E2E_REGISTRY || 'https://registry.npmmirror.com';
-    if (installMode === 'mirror') {
-      env.npm_config_registry = mirrorRegistry;
-      env.NPM_CONFIG_REGISTRY = mirrorRegistry;
-      // `dsh plugin add` 会起自己的 pnpm,并且只从 profile 目录读配置 ——
-      // 只设环境变量不够(实测它仍然走用户全局的镜像配置)。
-      const profileDir = join(dshHome, 'profiles', 'web');
-      await mkdir(profileDir, { recursive: true });
-      await writeFile(join(profileDir, '.npmrc'), `registry=${mirrorRegistry}\n`, 'utf8');
+    if (installMode === 'mirror' || installMode === 'versioned') {
       // 这份文件与 DSH 自己的 profile 模板同形(少了它 pnpm 会在根上加依赖报错),
       // 加上仓库对两个带安装脚本的依赖的既定口径:ccxt / bufferutil 不跑脚本。
       // e2e 没有 DSH 的「批准构建」界面,先按这个口径定下来。
+      const profileDir = join(dshHome, 'profiles', 'web');
+      await mkdir(profileDir, { recursive: true });
+      if (installMode === 'mirror') {
+        env.npm_config_registry = mirrorRegistry;
+        env.NPM_CONFIG_REGISTRY = mirrorRegistry;
+        // `dsh plugin add` 会起自己的 pnpm,并且只从 profile 目录读配置 ——
+        // 只设环境变量不够(实测它仍然走用户全局的镜像配置)。
+        await writeFile(join(profileDir, '.npmrc'), `registry=${mirrorRegistry}\n`, 'utf8');
+      }
       await writeFile(join(profileDir, 'pnpm-workspace.yaml'), [
         'packages:',
         '  - .',
@@ -700,7 +702,6 @@ async function main() {
       );
     }
     if (installMode === 'versioned') {
-      run(dshBin, ['plugin', '--profile', 'web', 'add', versioned.coreTarball], { env });
       run(dshBin, ['plugin', '--profile', 'web', 'add', versioned.workbenchTarball], { env });
     } else {
       run(dshBin, ['plugin', '--profile', 'web', 'add', ...bundles], { env });
