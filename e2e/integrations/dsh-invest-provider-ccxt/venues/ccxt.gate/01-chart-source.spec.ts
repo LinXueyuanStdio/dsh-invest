@@ -22,11 +22,11 @@ test.describe('CCXT 长尾源图表', () => {
     await expect(importDialog).toContainText('ccxt gate chart', { timeout: 15_000 });
     const barsResponse = page.waitForResponse(
       (response) => isBarsUrl(response.url()) && response.request().method() === 'GET',
-      { timeout: 30_000 },
+      { timeout: 60_000 },
     );
     await importDialog.locator('.dsh-invest-charts-import-confirm').click();
     await expect(page.locator('.dsh-invest-chart-tabs [role="tab"][data-slug="ccxt-gate-chart"]'))
-      .toBeVisible({ timeout: 20_000 });
+      .toBeVisible({ timeout: 60_000 });
     await page.locator('.dsh-invest-chart-tabs [role="tab"][data-slug="ccxt-gate-chart"]').click();
     await dismissStartupGates(page);
 

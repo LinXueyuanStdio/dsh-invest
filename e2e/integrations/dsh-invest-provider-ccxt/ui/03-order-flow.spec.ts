@@ -11,7 +11,7 @@
 import { expect, test } from '@playwright/test';
 import {
   closeSettings, createExecutorSession, createStrategy, enterTrading,
-  openExchangeTab, openManualOrder, selectRun, startExecutorSession,
+  openExchangeTab, openManualOrder, startExecutorSession,
 } from '../../../support/trading.ts';
 
 test.describe('CCXT 账户下单', () => {
@@ -25,6 +25,9 @@ test.describe('CCXT 账户下单', () => {
 
     const panel = await openExchangeTab(page);
     await panel.getByTestId('exchange-id').selectOption('gate');
+    // live 账户只进实盘会话(策略会话不能选 live 账户)；策略会话用 gate 的 testnet。
+    // 先选交易所再选模式：chooseExchange 会把模式重置到该所的可用档。
+    await panel.getByTestId('exchange-mode').selectOption('testnet');
     await panel.getByTestId('exchange-label').fill(`E2E Trade ${Date.now().toString(36)}`);
     await panel.getByTestId('exchange-api-key').fill('mock-key');
     await panel.getByTestId('exchange-credential-secret').fill('mock-secret');
@@ -32,7 +35,8 @@ test.describe('CCXT 账户下单', () => {
     await expect(panel.locator('.dsh-invest-exchange-probe')).toHaveAttribute('data-kind', 'done', { timeout: 30_000 });
 
     await openExchangeTab(page);
-    // 故事共享工作区:只认**这一次**连接派生出的两张卡,不数历史连接。
+    // 故事共享工作区:只认**这一次**连接派生出的卡,不数历史连接。gate 的静态元数据
+    // 没给 settle,本 provider 只注册 spot,所以只有一张。
     const connections = await page.evaluate(async () => (await fetch('/dsh-invest/trading/exchanges')).json()) as {
       connections?: Array<{ id?: string; exchangeId?: string; createdAt?: number }>;
     };
@@ -44,20 +48,19 @@ test.describe('CCXT 账户下单', () => {
       accounts?: { items?: Array<{ id?: string; executorId?: string; connectionId?: string }> };
     };
     const derived = (state.accounts?.items ?? []).filter((one) => one.connectionId === latest?.id);
-    expect(derived).toHaveLength(2);
-    const accountId = derived.find((one) => one.executorId?.endsWith(':ccxt:gate:spot'))?.id;
+    expect(derived).toHaveLength(1);
+    const accountId = derived.find((one) => one.executorId?.endsWith(':ccxt.gate:spot'))?.id;
     expect(accountId).toBeTruthy();
     if (accountId === undefined) return;
 
     await closeSettings(page);
     await enterTrading(page);
     const strategy = await createStrategy(page, `e2e-ccxt-${Date.now().toString(36)}`, 'E2E CCXT Strategy');
-    // 真实账户（CCXT gate 的两张派生卡）在 Executor Session 表单里选；paper 才有 session-paper-executor。
+    // 真实账户（CCXT gate 的派生卡）在 Executor Session 表单里选；paper 才有 session-paper-executor。
     await page.getByTestId('session-account').selectOption(accountId);
     await createExecutorSession(page, 'E2E CCXT Executor Session', 'full-access');
-    // Executor Session 页的「开始交易」只复制连接提示词;启动走 host 路由,live 自动风控要 allowed-once。
-    await startExecutorSession(page, { allowedOnce: true });
-    await selectRun(page, 'E2E CCXT Executor Session');
+    // 执行会话页按 session id 定域，创建时 loop 已 attach，不再有平铺页的选择器。
+    await startExecutorSession(page);
 
     await openManualOrder(page);
     await page.getByTestId('order-qty').fill('0.0001');

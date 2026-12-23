@@ -51,6 +51,26 @@ const US: Story = {
 };
 
 /**
+ * 只看长桥自己的 K 线响应。
+ *
+ * `/router/history` 是所有 venue 共用的路径;不按 venue 收窄会拿到还在轮询的
+ * 上一张图的响应(200 但未必是这张图的 bars)。
+ */
+function isLongbridgeBarsUrl(url: string): boolean {
+  if (url.includes('/data/longbridge/bars')) return true;
+  if (!url.includes('/router/history')) return false;
+  try {
+    const params = new URL(url).searchParams;
+    const venue = (params.get('venue') ?? '').toLowerCase();
+    if (venue === 'longbridge' || venue.startsWith('longbridge.')) return true;
+    const instrument = (params.get('instrument') ?? '').toLowerCase();
+    return instrument === 'longbridge' || instrument.startsWith('longbridge:');
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 导入一张布局、等真实 bars 200、断言画布。
  * @param page - Playwright 页面。
  * @param testInfo - 截图输出目录。
@@ -76,9 +96,7 @@ async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Prom
 
   // 响应监听要在点 tab 之前挂好:图表一挂载就会取数。
   const barsResponse = page.waitForResponse(
-    (response) => (response.url().includes('/data/longbridge/bars')
-      || response.url().includes('/router/history'))
-      && response.request().method() === 'GET',
+    (response) => isLongbridgeBarsUrl(response.url()) && response.request().method() === 'GET',
     { timeout: 60_000 },
   );
   await importDialog.locator('.dsh-invest-charts-import-confirm').click();
@@ -110,10 +128,7 @@ async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Prom
 
   // eslint-disable-next-line no-console
   console.log('data responses:', responses.filter((one) => one.includes('longbridge')));
-  const lbBars = (url: string) => url.includes('/router/history')
-    ? /(?:instrument=longbridge(%3A|:)|venue=longbridge)/u.test(url)
-    : url.includes('/data/longbridge/bars');
-  expect(responses.some((one) => one.startsWith('200 ') && lbBars(one))).toBe(true);
+  expect(responses.some((one) => one.startsWith('200 ') && isLongbridgeBarsUrl(one.slice(4)))).toBe(true);
 }
 
 /** 清场:这个故事往共享工作区里塞了一张图,后续故事不该被它影响。 */

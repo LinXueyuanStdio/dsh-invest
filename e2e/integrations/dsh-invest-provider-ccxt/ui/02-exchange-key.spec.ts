@@ -37,9 +37,11 @@ test.describe('CCXT 交易所 Key', () => {
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('ccxt-gate-connected.png'), fullPage: true });
 
-    // 连接卡里是两张由 Key 探针派生的账户卡。
+    // gate 的 ccxt 静态元数据没给 settle，按「不猜 settle」只注册 spot 市场，
+    // 所以探针虽报出四项能力，连接卡只派生一张 spot 账户卡。
     const accounts = card.locator('.dsh-invest-exchange-derived[data-kind="account"]');
-    await expect(accounts).toHaveCount(2, { timeout: 20_000 });
+    await expect(accounts).toHaveCount(1, { timeout: 20_000 });
+    await expect(accounts.first()).toContainText(/Spot/i);
     await page.screenshot({ path: testInfo.outputPath('ccxt-gate-accounts.png'), fullPage: true });
 
     await closeSettings(page);

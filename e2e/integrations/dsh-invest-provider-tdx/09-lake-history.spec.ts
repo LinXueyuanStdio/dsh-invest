@@ -21,6 +21,14 @@ import {
 
 test('tdx:stock 600519 最近两周的日线全部下完', async ({ page }) => {
   test.setTimeout(900_000);
+  /*
+   * 测试进程自己的 fetch 只在页面先走一次带 token 的入口后才有会话 cookie；
+   * 宿主只把 `?token=` 换成本页的认证 cookie，不认 API 请求 URL 上的 token。
+   * 别的湖故事都是先 openManager 再 waitForMarket，这里少了这一步会立刻 401。
+   */
+  const base = process.env.DSH_E2E_URL;
+  if (base === undefined || base === '') throw new Error('DSH_E2E_URL is not set');
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
   const market = await waitForMarket(page, 'tdx:stock');
 
   const created = await lakePost(page, '/dsh-invest/lake/downloads/static', {

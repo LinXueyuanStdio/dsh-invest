@@ -28,6 +28,19 @@ test.describe('FMP-2 自选', () => {
     await openWatchlist(page);
     await resetWatchlist(page);
 
+    /*
+     * FMP 免费档按日限流,额度用尽后自选永远等不到报价。先用宿主自己的读接口
+     * 探一次:429 说明是上游配额,不是界面;和其它 provider 的 429 一样跳过。
+     */
+    const probe = await page.evaluate(async () => {
+      const response = await fetch('/dsh-invest/router/history?venue=fmp&ticker=AAPL&timeframe=1d&limit=30');
+      const body = await response.json().catch(() => null) as { ok?: boolean; code?: string } | null;
+      return { status: response.status, code: body?.code };
+    });
+    if (probe.status === 429 || probe.code === 'rate-limited') {
+      test.skip(true, 'FMP 限速(HTTP 429)，跳过自选行情断言');
+    }
+
     const panel = surface(page);
     const dialog = page.getByTestId('batch-dialog');
     await panel.getByTestId('batch-add-button').click();

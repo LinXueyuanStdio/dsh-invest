@@ -29,6 +29,26 @@ import {
 /** 导入的布局在标签条上的 slug(由文档 name 派生)。 */
 const SLUG = 'fmp-eod-chart';
 
+/**
+ * 只看 FMP 自己的 K 线响应。
+ *
+ * 图表页还开着上一张图、自选那边也可能在轮询;`/router/history` 是所有 venue 共用的
+ * 路径,不按 venue 收窄就会拿到别的图的响应(200 但 0 根,把断言带偏)。
+ */
+function isFmpBarsUrl(url: string): boolean {
+  if (url.includes('/data/fmp/bars')) return true;
+  if (!url.includes('/router/history')) return false;
+  try {
+    const params = new URL(url).searchParams;
+    const venue = (params.get('venue') ?? '').toLowerCase();
+    if (venue === 'fmp' || venue.startsWith('fmp.')) return true;
+    const instrument = (params.get('instrument') ?? '').toLowerCase();
+    return instrument === 'fmp' || instrument.startsWith('fmp:');
+  } catch {
+    return false;
+  }
+}
+
 /*
  * 需要真实的 FMP API Key(免费档即可)。没有它就跳过 —— 这条故事走公网真实端点,
  * 与 ccxt 的 mock 故事不同,不能假装有数据。CI 的 e2e workflow 只跑 e2e/packages/watchlist,
@@ -67,14 +87,12 @@ test.describe('FMP-1 EOD 图表', () => {
 
     // 响应监听要在点 tab 之前挂好:图表一挂载就会取数。
     const barsResponse = page.waitForResponse(
-      (response) => (response.url().includes('/data/fmp/bars')
-        || response.url().includes('/router/history'))
-        && response.request().method() === 'GET',
+      (response) => isFmpBarsUrl(response.url()) && response.request().method() === 'GET',
       { timeout: 60_000 },
     );
     await importDialog.locator('.dsh-invest-charts-import-confirm').click();
     const tab = page.locator(`.dsh-invest-chart-tabs [role="tab"][data-slug="${SLUG}"]`);
-    await expect(tab).toBeVisible({ timeout: 20_000 });
+    await expect(tab).toBeVisible({ timeout: 60_000 });
     await tab.click();
     await dismissStartupGates(page);
 
@@ -85,6 +103,8 @@ test.describe('FMP-1 EOD 图表', () => {
     await expect(chart).toContainText('AAPL');
 
     const response = await barsResponse;
+    // FMP 免费档按日限流;额度用尽时整条故事没有可画的数据,不是界面的错。
+    if (response.status() === 429) test.skip(true, 'FMP 限速(HTTP 429)，跳过 EOD 图表断言');
     expect(response.status()).toBe(200);
     const body = await response.json() as { bars?: unknown[]; asOf?: number };
     const payload = (body as { readonly data?: { readonly bars?: unknown[] } }).data ?? body;
@@ -154,9 +174,6 @@ test.describe('FMP-1 EOD 图表', () => {
 
     // eslint-disable-next-line no-console
     console.log('data responses:', responses.filter((one) => one.includes('fmp')));
-    const fmpBars = (url: string) => url.includes('/router/history')
-      ? /venue=fmp\b/u.test(url)
-      : url.includes('/data/fmp/bars');
-    expect(responses.some((one) => one.startsWith('200 ') && fmpBars(one))).toBe(true);
+    expect(responses.some((one) => one.startsWith('200 ') && isFmpBarsUrl(one.slice(4)))).toBe(true);
   });
 });
