@@ -54,7 +54,10 @@ function CoinRows(props: {
       ...row,
       symbol,
       target: {
-        ticker: symbol,
+        // 榜单只有币种符号；K 线 / 盘口由 Binance 现货 venue 提供，ticker 要写成交价对。
+        venue: 'binance',
+        market: 'spot',
+        ticker: `${symbol}/USDT`,
         template: 'stock',
         name: row.name,
         price: row.price,

@@ -96,7 +96,8 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     id: 'market:etf-holdings-view',
     titleKey: 'detail.etfHoldings',
     templates: ['market:etf'],
-    order: 11,
+    // 行情页自己的 ETF 模板要求「持仓」排第一：东财分时 tab 的 order 是 5。
+    order: 4,
     when: (ctx) => etfHoldingsOf(ctx.target) !== undefined,
     render: (ctx, deps) => createElement(EtfHoldingsTab, { ctx, deps }),
   },

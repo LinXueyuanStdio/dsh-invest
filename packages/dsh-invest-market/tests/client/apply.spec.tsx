@@ -280,10 +280,10 @@ describe('apply', () => {
     expect(etf.when({ target: { venue: 'eastmoney.sh.etf', ticker: '510050' } })).toBe(true);
     expect(etf.when({ target: { venue: 'fmp', ticker: 'SPY' } })).toBe(true);
 
-    // 行情页自己的 ETF 模板把持仓放在第一位（order 11）。
+    // 行情页自己的 ETF 模板把持仓放在第一位（order 4，仍在东财分时 tab 的 5 之前）。
     const etfView = all.find((one) => one.id === 'market:etf-holdings-view')!;
     expect(etfView.templates).toEqual(['market:etf']);
-    expect(etfView.order).toBe(11);
+    expect(etfView.order).toBe(4);
 
     const fundamentals = all.find((one) => one.id === 'market:fundamentals')!;
     expect(fundamentals.templates).toEqual(['stock']);
