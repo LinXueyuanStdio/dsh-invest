@@ -83,6 +83,7 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `executor.link` | host | display | mutable | 把执行会话链接到 agent session |
 | `executor.list` | host | headless | pure | 列出已注册执行器:默认只给摘要,建账户要的凭据字段用 id 或 detail:"full" |
 | `executor.market` | host | headless | pure | 读一个标的的现价与合约规格（只读） |
+| `executor.order_form` | host | display | pure | 读一个账户与标的的下单表单（只读） |
 | `executor.paths` | host | headless | pure | 读执行会话的落盘路径（sqlite/锁） |
 | `executor.reconcile` | host | display | pure | 与 venue 对账一个执行会话 |
 | `executor.sessions` | host | headless | pure | 列出新的执行会话 |
