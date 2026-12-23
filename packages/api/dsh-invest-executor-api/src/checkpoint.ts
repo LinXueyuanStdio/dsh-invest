@@ -12,16 +12,16 @@ import {
 import { foldActionFact, type ActionFact } from './action-facts.ts';
 import { EMPTY_SCHEDULER, foldScheduler, type SchedulerState } from './scheduler-facts.ts';
 import type { ExecutorTurnView } from './view.ts';
-import { turnsOf } from './turn-outline.ts';
 
 /** 检查点里的状态版本；投影/裁剪口径变了就 +1。 */
 /*
+ * 5：保留各账户的同编号订单与成交，避免读到已合并的旧索引。
  * 4：成交投影保留执行器写入的报价币成交额；旧检查点缺失它，需从日志恢复。
  * 3：持仓/订单/成交的 instrument 从展示串改成结构化 { venue, ticker, market? }。
  * 2 的检查点里还是字符串，复用会让组合视图在 instrumentKeyOf 上炸；版本不匹配
  * 就回落到全量重放。
  */
-export const PROJECTION_STATE_VERSION: number = 4;
+export const PROJECTION_STATE_VERSION: number = 5;
 
 const LIVE_ORDER_KEEP = 500;
 const LIVE_FILL_KEEP = 500;
@@ -209,11 +209,14 @@ function referencedTimes(
 function pruneSnapshot(
   snapshot: ExecutorSessionSnapshot,
 ): ExecutorSessionSnapshot {
-  const orders = Object.values(snapshot.orders)
-    .filter((order) => OPEN_ORDER.has(order.status))
-    .concat(Object.values(snapshot.orders).slice(-LIVE_ORDER_KEEP))
-    .filter((order, index, all) => all.findIndex((row) => row.clientOrderId === order.clientOrderId) === index);
-  const fills = Object.values(snapshot.fills).slice(-LIVE_FILL_KEEP);
+  // 保留投影给出的内部键；按场所编号重建会覆盖其他账户的同编号记录。
+  // 纯数字编号的对象键按数值枚举，不能把枚举顺序当成日志顺序。
+  const orders = Object.entries(snapshot.orders)
+    .sort(([, left], [, right]) => left.asOfSeq - right.asOfSeq)
+    .filter(([, order], index, all) => OPEN_ORDER.has(order.status) || index >= all.length - LIVE_ORDER_KEEP);
+  const fills = Object.entries(snapshot.fills)
+    .sort(([, left], [, right]) => left.asOfSeq - right.asOfSeq)
+    .slice(-LIVE_FILL_KEEP);
   const injects = snapshot.injects
     .filter((inject) => inject.status === 'prepared' || inject.status === 'sent')
     .concat(snapshot.injects.slice(-LIVE_INJECT_KEEP))
@@ -230,8 +233,6 @@ function pruneSnapshot(
     .filter((row) => row.status === 'pending' || row.status === 'open')
     .concat(snapshot.subscriptions.slice(-LIVE_ACTION_KEEP))
     .filter((row, index, all) => all.findIndex((item) => item.actionId === row.actionId) === index);
-  const orderMap = Object.fromEntries(orders.map((order) => [order.clientOrderId, order]));
-  const fillMap = Object.fromEntries(fills.map((fill) => [fill.fillId, fill]));
   const attention = [
     ...approvals.filter((row) => row.status === 'pending').map((row) => ({
       kind: 'approval' as const, id: row.approvalId, since: row.requestedAt, actionId: row.actionId,
@@ -245,8 +246,8 @@ function pruneSnapshot(
   ].sort((left, right) => left.since - right.since || left.id.localeCompare(right.id));
   return {
     ...snapshot,
-    orders: orderMap,
-    fills: fillMap,
+    orders: Object.fromEntries(orders),
+    fills: Object.fromEntries(fills),
     approvals,
     subscriptions,
     injects,

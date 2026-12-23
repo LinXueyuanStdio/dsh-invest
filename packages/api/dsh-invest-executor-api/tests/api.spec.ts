@@ -449,7 +449,7 @@ it('book 快照的杠杆/强平/保证金模式不会被读侧丢掉，模式取
 
 it('反向成交在视图和活动中保留报价币成交额，不用数量乘价格代替', async () => {
   const data = {
-    orderId: 'c1', qty: 2, price: 50_000, source: 'session', executorId: PERP, accountId: 'a-perp',
+    clientOrderId: 'local', orderId: 'c1', qty: 2, price: 50_000, source: 'session', executorId: PERP, accountId: 'a-perp',
     instrument: { venue: 'binance', ticker: 'BTCUSD', market: 'inverse-btc' },
   };
   const view = await apiOf([
@@ -457,7 +457,7 @@ it('反向成交在视图和活动中保留报价币成交额，不用数量乘�
     event(11, 'fill/fill', { ...data, fillId: 'f1', notional: 200 }),
     event(12, 'fill/fill', { ...data, fillId: 'f2' }),
   ]).snapshot('exs_1');
-  expect(view.fills[0]).toMatchObject({ qty: '2', price: '50000', notional: '200' });
+  expect(view.fills[0]).toMatchObject({ clientOrderId: 'local', qty: '2', price: '50000', notional: '200' });
   expect(view.fills[1]).not.toHaveProperty('notional');
   expect(view.activity.find((row) => row.seq === 11)?.data).toHaveProperty('notional', 200);
 });
@@ -692,4 +692,18 @@ it('反向账户仅有余额时，保留科学计数法的小额权益与浮盈'
   });
   expect(view.portfolio).toMatchObject({ equity: '0.0000001', unrealizedPnl: '-0.00000002', exposure: '' });
   expect(view.portfolio.byAccount[0]?.unrealizedPnl).toBe('-0.00000002');
+});
+
+it('外部成交不借用其他账户的同编号订单补标的或买卖方向', () => {
+  const view = viewOf([
+    event(1, 'order/filled', {
+      clientOrderId: 'co', venueOrderId: '123', status: 'filled', executorId: 'other', accountId: 'other',
+      side: 'sell', instrument: { venue: 'v', ticker: 'X' },
+    }),
+    event(2, 'fill/fill', {
+      fillId: 'f', orderId: '123', qty: 1, price: 10, source: 'external', executorId: PERP, accountId: 'a-perp',
+    }),
+  ]);
+  expect(view.fills[0]).not.toHaveProperty('side');
+  expect(view.fills[0]).not.toHaveProperty('instrument');
 });

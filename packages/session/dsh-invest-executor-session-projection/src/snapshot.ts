@@ -188,6 +188,37 @@ export interface ProjectExecutorSessionOptions {
   readonly initial?: ExecutorSessionSnapshot;
 }
 
+type Owner = Pick<Fill, 'accountId' | 'executorId' | 'mode'>;
+
+// 远端编号只在同一账户内唯一。无归属的后续事件只有在唯一命中时才可合并。
+function rowKeyOf<T extends Owner>(rows: ReadonlyMap<string, T>, idOf: (row: T) => string) {
+  const keys = new Map<string, string[]>();
+  for (const [key, row] of rows) {
+    const id = idOf(row);
+    const existing = keys.get(id);
+    if (existing === undefined) keys.set(id, [key]);
+    else existing.push(key);
+  }
+  return (id: string, owner: Owner, seq: number): string | undefined => {
+    const candidates = keys.get(id);
+    if (candidates === undefined) {
+      keys.set(id, [id]);
+      return id;
+    }
+    const matches = candidates.filter((key) => {
+      const row = rows.get(key)!;
+      return (owner.accountId === undefined || row.accountId === undefined || owner.accountId === row.accountId)
+        && (owner.executorId === undefined || row.executorId === undefined || owner.executorId === row.executorId)
+        && (owner.mode === undefined || row.mode === undefined || owner.mode === row.mode);
+    });
+    if (matches.length > 0) return matches.length === 1 ? matches[0] : undefined;
+    // 格式层禁止编号含控制字符；仅冲突时给内部索引追加首次出现的序号。
+    const key = id + '\u0000' + String(seq);
+    candidates.push(key);
+    return key;
+  };
+}
+
 /** 一次有序投影；`state` 由 状态机折叠，非法转换直接抛 `SessionLifecycleError`。 */
 export function projectExecutorSession(
   events: readonly ExecutorEvent[],
@@ -221,6 +252,8 @@ export function projectExecutorSession(
 
   const orders = new Map<string, Order>(Object.entries(initial?.orders ?? {}));
   const fills = new Map<string, Fill>(Object.entries(initial?.fills ?? {}));
+  const orderKeyOf = rowKeyOf(orders, (row) => row.clientOrderId);
+  const fillKeyOf = rowKeyOf(fills, (row) => row.fillId);
   let book: Book | undefined = initial?.book;
   /** 每个账户各自的最后一帧；`book` 只是其中最后写入的一条，读侧要按账户取。 */
   const books = new Map<string, Book>(Object.entries(initial?.books ?? {}));
@@ -461,12 +494,15 @@ export function projectExecutorSession(
       const clientOrderId = text(data['clientOrderId']);
       const status = oneOf(data['status'], ORDER_STATUSES);
       if (clientOrderId === undefined || status === undefined) continue;
-      const previous = orders.get(clientOrderId);
+      const fields = orderFields(data);
+      const key = orderKeyOf(clientOrderId, fields, event.seq);
+      if (key === undefined) continue;
+      const previous = orders.get(key);
       // unknown 是「等后续事实来收口」的锁定态；里只有 adopted 能把它关掉。
       if (previous?.status === 'unknown' && event.type !== 'order/adopted') continue;
-      orders.set(clientOrderId, {
+      orders.set(key, {
         ...previous,
-        ...orderFields(data),
+        ...fields,
         clientOrderId,
         status,
         asOfSeq: event.seq,
@@ -482,15 +518,14 @@ export function projectExecutorSession(
       const price = number(data['price']);
       const source = oneOf(data['source'], ORDER_SOURCES);
       if (fillId === undefined || orderId === undefined || qty === undefined || price === undefined || source === undefined) continue;
-      fills.set(fillId, {
-        fillId,
-        orderId,
-        qty,
-        price,
-        source,
-        ...fillFields(data),
-        asOfSeq: event.seq,
-      });
+      const fields = fillFields(data);
+      const key = fillKeyOf(fillId, fields, event.seq);
+      if (key === undefined) continue;
+      // 重复回报可以补报手续费，但不能移动成交时点或改写已入账的金额。
+      const previous = fills.get(key);
+      fills.set(key, previous === undefined
+        ? { fillId, orderId, qty, price, source, ...fields, asOfSeq: event.seq }
+        : { ...fields, ...previous });
       continue;
     }
 

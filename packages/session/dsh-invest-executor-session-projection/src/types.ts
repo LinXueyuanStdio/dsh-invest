@@ -205,7 +205,9 @@ export interface ExecutorSessionSnapshot {
   readonly subscriptions: readonly Subscription[];
   readonly approvals: readonly Approval[];
   readonly reconcile: readonly Reconcile[];
+  /** 跨账户可重号，键仅供投影内部索引；业务编号读行内的 clientOrderId。 */
   readonly orders: Readonly<Record<string, Order>>;
+  /** 与 orders 一样，成交编号只读行内的 fillId。 */
   readonly fills: Readonly<Record<string, Fill>>;
   /** 最后写入的那一帧；多账户会话用它拿不到全部账户，按账户读 `books`。 */
   readonly book?: Book;

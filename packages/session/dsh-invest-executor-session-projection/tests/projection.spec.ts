@@ -618,3 +618,30 @@ it('folds account/config into per-account accountConfigs', () => {
     marginMode: 'isolated', positionMode: 'hedge', asOfSeq: 4,
   });
 });
+
+it('订单和成交编号按账户隔离，热重放的迟到重复成交只补缺失字段', () => {
+  const first = { accountId: 'one', executorId: 'x', mode: 'live' };
+  const second = { accountId: 'two', executorId: 'y', mode: 'testnet' };
+  const fill = { fillId: '17', orderId: '123', qty: 2, price: 10, source: 'session' };
+  const before = [
+    CREATED, STARTED,
+    ev(3, 'order/unknown', { ...first, clientOrderId: 'c', status: 'unknown' }),
+    ev(4, 'order/ack', { ...second, clientOrderId: 'c', status: 'ack' }),
+    ev(5, 'fill/fill', { ...fill, ...first, notional: 200 }),
+    ev(6, 'fill/fill', { ...fill, ...second, notional: 20 }),
+  ];
+  const after = [
+    ev(7, 'order/filled', { ...second, clientOrderId: 'c', status: 'filled' }),
+    ev(8, 'fill/fill', { ...fill, ...first, fee: 0.01 }),
+    ev(9, 'order/adopted', { clientOrderId: 'c', status: 'adopted' }),
+  ];
+  const snapshot = projectExecutorSession(after, { initial: projectExecutorSession(before) });
+  expect(snapshot).toEqual(projectExecutorSession([...before, ...after]));
+  expect(Object.values(snapshot.orders)).toMatchObject([
+    { accountId: 'one', status: 'unknown' }, { accountId: 'two', status: 'filled' },
+  ]);
+  expect(Object.values(snapshot.fills)).toMatchObject([
+    { accountId: 'one', notional: 200, fee: 0.01, asOfSeq: 5 },
+    { accountId: 'two', notional: 20, asOfSeq: 6 },
+  ]);
+});

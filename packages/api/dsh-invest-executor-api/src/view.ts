@@ -148,6 +148,7 @@ export interface OrderView {
 
 export interface FillView {
   readonly fillId: string;
+  readonly clientOrderId?: string;
   readonly orderId?: string;
   readonly executorId: string;
   readonly accountId: string;
@@ -932,13 +933,19 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   }
   inbox.sort((left, right) => right.time - left.time);
 
-  const orders: OrderView[] = Object.values(snapshot.orders).map((order) => {
+  const rowMode = (row: { mode?: ExecutorMode; executorId?: string; accountId?: string }) =>
+    row.mode ?? accountEntries.find((entry) =>
+      (accountEntries.length === 1 || row.executorId !== undefined || row.accountId !== undefined)
+      && (row.executorId === undefined || entry.executorId === row.executorId)
+      && (row.accountId === undefined || entry.accountId === row.accountId))?.mode ?? 'paper';
+  const orderFacts = Object.values(snapshot.orders);
+  const orders: OrderView[] = orderFacts.map((order) => {
     const time = eventTimes.get(order.asOfSeq);
     return {
       clientOrderId: order.clientOrderId,
       executorId: order.executorId ?? '',
       accountId: order.accountId ?? '',
-      mode: order.mode ?? 'paper',
+      mode: rowMode(order),
       status: order.status,
       qty: decimalOf(order.qty),
       price: decimalOf(order.price),
@@ -958,23 +965,36 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       ...(time === undefined ? {} : { time }),
     };
   });
+  const orderIndex = new Map<string, OrderView[]>();
+  for (const [index, order] of orders.entries()) {
+    for (const id of new Set([order.clientOrderId, order.venueOrderId, orderFacts[index]?.orderId])) {
+      if (id === undefined) continue;
+      const existing = orderIndex.get(id);
+      if (existing === undefined) orderIndex.set(id, [order]);
+      else existing.push(order);
+    }
+  }
   const fills: FillView[] = Object.values(snapshot.fills).map((fill) => {
     const time = eventTimes.get(fill.asOfSeq);
-    /*
-     * 组合视图按「标的 + 方向」归集成交。成交只带 orderId（venue 单号），所以
-     * 先按 clientOrderId 找订单，再按 venueOrderId / orderId 兜一次；都没有就
-     * 只给成交自带的 instrument（方向仍缺，组合侧会丢弃这一条）。
-     */
-    const order = (fill.clientOrderId === undefined ? undefined : snapshot.orders[fill.clientOrderId])
-      ?? snapshot.orders[fill.orderId]
-      ?? Object.values(snapshot.orders).find((row) => row.venueOrderId === fill.orderId || row.orderId === fill.orderId);
+    // 同编号跨账户可能指向完全不同的标的；归属不明确时只展示成交自己的字段。
+    const matched = (id: string, client: boolean) => {
+      const candidates = orderIndex.get(id)?.filter((order) =>
+        (!client || order.clientOrderId === id)
+        && (fill.accountId === undefined || order.accountId === fill.accountId)
+        && (fill.executorId === undefined || order.executorId === fill.executorId)
+        && (fill.mode === undefined || order.mode === fill.mode));
+      return candidates?.length === 1 ? candidates[0] : undefined;
+    };
+    const order = (fill.clientOrderId === undefined ? undefined : matched(fill.clientOrderId, true))
+      ?? matched(fill.orderId, false);
     const instrument = fill.instrument ?? order?.instrument;
     return {
       fillId: fill.fillId,
+      ...(fill.clientOrderId === undefined ? {} : { clientOrderId: fill.clientOrderId }),
       orderId: fill.orderId,
       executorId: fill.executorId ?? '',
       accountId: fill.accountId ?? '',
-      mode: fill.mode ?? 'paper',
+      mode: fill.mode ?? order?.mode ?? rowMode(fill),
       qty: decimalOf(fill.qty),
       price: decimalOf(fill.price),
       ...(fill.notional === undefined ? {} : { notional: decimalOf(fill.notional) }),

@@ -239,3 +239,47 @@ it('gives the same view from a cold fold and a checkpoint', async () => {
   });
   expect(await warmApi.snapshot('exs_1')).toEqual(await coldApi.snapshot('exs_1'));
 });
+
+it('实盘检查点保留跨账户同编号订单和成交，按账户补方向与标的', async () => {
+  const base = liveHeader();
+  const one = base.accounts[0]!;
+  const two = { ...one, accountId: 'other', executorId: 'live:other:stock' };
+  const head = { ...base, accounts: [one, two] };
+  const events = [one, two].flatMap(({ executorId, accountId }, index) => [
+    event(1 + index * 2, 'order/filled', {
+      executorId, accountId, status: 'filled', clientOrderId: 'local', venueOrderId: '17',
+      side: index ? 'sell' : 'buy', instrument: { venue: 'v', ticker: index ? 'B' : 'A' },
+    }),
+    event(2 + index * 2, 'fill/fill', {
+      executorId, accountId, orderId: '17', fillId: '42', qty: 1, price: 10, source: 'session',
+    }),
+  ]);
+  const state = checkpointStateOf(events, { purpose: 'live' });
+  expect(Object.values(state.snapshot.orders)).toHaveLength(2);
+  expect(Object.values(state.snapshot.fills)).toHaveLength(2);
+  const api = createExecutorSessionApi({
+    bridge: bridgeOf([]), sessions: { get: async () => rangeRecordOf(events, () => head) },
+  });
+  const view = await api.snapshot(head.sessionId);
+  expect(view.orders.map((order) => order.mode)).toEqual(['live', 'live']);
+  expect(view.fills).toMatchObject([
+    { accountId: one.accountId, mode: 'live', side: 'buy', instrument: { ticker: 'A' } },
+    { accountId: two.accountId, mode: 'live', side: 'sell', instrument: { ticker: 'B' } },
+  ]);
+});
+
+it('实盘检查点按事件先后保留最近订单与成交，纯数字编号不会挤掉新记录', () => {
+  const events = Array.from({ length: 501 }, (_, index) => {
+    const id = String(501 - index);
+    return [
+      event(index * 2 + 1, 'order/filled', { clientOrderId: id, status: 'filled' }),
+      event(index * 2 + 2, 'fill/fill', { fillId: id, orderId: id, qty: 1, price: 10, source: 'session' }),
+    ];
+  }).flat();
+  const { snapshot } = checkpointStateOf(events, { purpose: 'live' });
+  for (const rows of [snapshot.orders, snapshot.fills]) {
+    expect(Object.keys(rows)).toHaveLength(500);
+    expect(rows['1']).toBeDefined();
+    expect(rows['501']).toBeUndefined();
+  }
+});
