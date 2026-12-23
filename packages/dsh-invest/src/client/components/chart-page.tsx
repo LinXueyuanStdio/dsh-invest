@@ -685,8 +685,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     const controller = controllerRef.current;
     if (controller === undefined) return;
     controllerDestroyedRef.current = true;
-    controller.destroy();
     controllerRef.current = undefined;
+    // 等 React 提交完子树移除再销毁 Vela，避免它先拆掉 React 之后还要 removeChild 的节点。
+    queueMicrotask(() => { controller.destroy(); });
   }, []);
   /** 数据没来时自动重试的次数；`ready` 或换标的时清零。 */
   const retryAttemptsRef = useRef(0);
@@ -1982,10 +1983,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           /*
-           * **先落盘再停**:`stop()` 会丢掉未提交的变化(见 drawings.ts),而拖动后的
-           * 1 秒内正好是"最容易被卸载打断"的窗口。但 flush 是一次真实 POST ——
-           * 挂住时不能让它把整棵 Vela 留在内存里,所以与一个上限赛跑;无论谁先到,
-           * `finally` 里都一定 stop + destroy。
+           * 卸载时把同步器里挂起的画线送出去:`stop()` 会丢掉未提交的变化(见
+           * drawings.ts),而拖动后的 1 秒内正好是"最容易被卸载打断"的窗口。
+           * 控制器已在提交阶段的 layout cleanup 里销毁;这里只等 flush 这次真实 POST,
+           * 挂住时不能让它占着同步器,所以与一个上限赛跑;无论谁先到,`finally`
+           * 里都一定 stop。
            */
           await Promise.race([
             (async () => { await sync?.flush(); })(),
