@@ -169,7 +169,8 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
   失败用例与错误，并链接 HTML 报告 artifact）；本地没有 `GITHUB_STEP_SUMMARY` 时打印到终端。
   CI 收尾 job 还会把所有套件的 HTML 报告与压缩后的截图收进 docs 分支的
   `e2e/<run>/`，静态地址是 `https://docs.dsh-invest.com/e2e/<run>/<套件>/<平台>/`；
-  trace zip 留在 Actions artifact，不进入静态站。
+  trace zip 留在 Actions artifact，不进入静态站；成功运行最多保留 3 个，当前失败
+  运行也会保留一份用于排查，旧 run 在超量或超体积时自动删除。
 - **隔离**：`scripts/e2e/run.mjs` 用临时 `DSH_HOME` + 临时工作区；不碰开发机 profile。
   host 半改动必须重启 dsh，浏览器半刷新页面即可。
 

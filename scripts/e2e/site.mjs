@@ -2,11 +2,12 @@
  * 汇总本次 e2e 的 HTML 报告与截图，放进 docs 分支的 e2e/<run>/ 目录并压缩截图。
  *
  * artifact 里仍保留 trace.zip；静态站只带走 HTML 报告与截图，避免 trace 的
- * 大文件挤进 GitHub Pages 的 1 GB 站点上限。旧 run 按数量与总大小裁剪。
+ * 大文件挤进 GitHub Pages 的 1 GB 站点上限。成功 run 最多保留 `keepRuns` 个，
+ * 当前失败的 run 也会留一份用于排查；另外总大小超过上限时继续删旧 run。
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const artifactRoot = resolve(process.env.E2E_ARTIFACT_DIR ?? 'ci-artifacts');
@@ -14,6 +15,7 @@ const docsRoot = resolve(process.env.E2E_DOCS_DIR ?? 'docs-site');
 const siteRoot = join(docsRoot, 'e2e');
 const runId = (process.env.E2E_RUN_ID ?? '').trim() || 'local';
 const runUrl = (process.env.E2E_RUN_URL ?? '').trim();
+const runSuccess = process.env.E2E_RUN_SUCCESS === 'true';
 const siteBaseUrl = (process.env.E2E_SITE_BASE_URL ?? '').replace(/\/+$/u, '');
 const keepRuns = Math.max(1, Number.parseInt(process.env.E2E_KEEP_RUNS ?? '3', 10) || 3);
 const maxBytes = Number.parseInt(process.env.E2E_SITE_MAX_BYTES ?? '900000000', 10) || 900_000_000;
@@ -178,11 +180,33 @@ if (artifacts.length === 0) {
     .map((entry) => entry.name)
     .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
 
+  const metadataPath = join(siteRoot, 'runs.json');
+  let successByRun = {};
+  try {
+    const parsed = JSON.parse(await readFile(metadataPath, 'utf8'));
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) successByRun = parsed;
+  } catch {
+    successByRun = {};
+  }
+  successByRun[runId] = runSuccess;
+
+  const kept = new Set([runId]);
+  const successAllowance = Math.max(0, keepRuns - (runSuccess ? 1 : 0));
+  let keptSuccesses = 0;
+  for (const run of runs) {
+    if (run === runId || successByRun[run] !== true) continue;
+    if (keptSuccesses >= successAllowance) break;
+    kept.add(run);
+    keptSuccesses += 1;
+  }
   let removed = 0;
-  for (const run of runs.slice(keepRuns)) {
+  for (const run of runs) {
+    if (kept.has(run)) continue;
     await rm(join(siteRoot, run), { recursive: true, force: true });
+    delete successByRun[run];
     removed += 1;
   }
+  await writeFile(metadataPath, `${JSON.stringify(successByRun, null, 2)}\n`, 'utf8');
 
   let siteBytes = await pathSize(docsRoot, new Set(['.git']));
   while (siteBytes > maxBytes) {

@@ -503,6 +503,7 @@ jobs:
           E2E_DOCS_DIR: docs-site
           E2E_RUN_ID: ${{ github.run_id }}
           E2E_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          E2E_RUN_SUCCESS: ${{ needs.e2e.result == 'success' }}
           E2E_SITE_BASE_URL: https://docs.dsh-invest.com
           E2E_KEEP_RUNS: '3'
           E2E_SITE_MAX_BYTES: '900000000'
