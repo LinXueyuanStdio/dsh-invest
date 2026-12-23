@@ -7,7 +7,9 @@
     "paths": {
       "dsh-invest": ["./src/index.ts"],
       "dsh-invest/identity": ["./src/identity.ts"],
-      "dsh-invest-shared": ["../dsh-invest-shared/src/index.ts"]
+      "dsh-invest-shared": ["../dsh-invest-shared/src/index.ts"],
+      "dsh-invest-home": ["../dsh-invest-home/src/index.ts"],
+      "dsh-invest-market/scenes": ["../dsh-invest-market/src/shared/scenes.ts"]
     }
   },
   "include": [

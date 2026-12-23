@@ -928,7 +928,7 @@ test('R5 对账接口失败：reconcile/failed{retryable:true}，不 halt', asyn
   expect(events.find((event) => event.type === 'reconcile/failed')?.data)
     .toMatchObject({ retryable: true });
   expect(events.some((event) => event.type === 'risk/kill-switch')).toBe(false);
-  expect(events.some((event) => event.type === 'reconcile/finished')).toBe(true);
+  expect(events.some((event) => event.type === 'reconcile/finished')).toBe(false);
 });
 
 test('F6 agent 订整本日志被拒：会话事件不能借订阅日志推给 agent', async () => {

@@ -12,9 +12,10 @@
 `ccxt.coinbase`、`tushare.sh.stock`）。一个故事跨多个交易所时放到对应口径最窄的那个
 venue 下；没有目录面的源（Yahoo）放 `data/`。
 
-`dsh-invest-provider-ccxt/` 与 `dsh-invest-provider-longbridge/` 还是 CI 里的独立套件
-（各自一个 Playwright project）；其余 provider 由 `providers` 套件用 `--project main`
-一起跑。索引与运行方式见 [`../README.md`](../README.md)。
+每个 provider 目录在 CI 里都是一个独立套件，id 是它的完整路径（如
+`integrations-dsh-invest-provider-ccxt`、`integrations-dsh-invest-provider-longbridge`），
+各自一个 Playwright project；`integrations` 分组把它们全部送进并行矩阵。索引与运行
+方式见 [`../README.md`](../README.md)。
 
 ## 行情故事（搜到 → 点中 → 画出 K 线）
 
@@ -83,8 +84,9 @@ DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-fmp pnpm run e2e:run
 DSH_E2E_PATH=e2e/integrations/dsh-invest-provider-yahoo/data/15-yahoo.spec.ts pnpm run e2e:run
 ```
 
-CI 里 `providers` 是矩阵的一个套件（`gh workflow run E2E -f suites=providers`）；
-`ccxt` 与 `longbridge` 各自是独立套件，用 `--project` 收窄。
+CI 里每个 provider 目录是矩阵的一个套件：跑全部用
+`gh workflow run E2E -f suites=integrations`，跑一个用
+`gh workflow run E2E -f suites=integrations-dsh-invest-provider-ccxt`。
 
 ## 已知的「在这里跳过」
 

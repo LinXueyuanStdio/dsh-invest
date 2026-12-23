@@ -255,8 +255,10 @@ read_image("/Users/<you>/<repo>/artifacts/e2e/results-1792.../watchlist-13-my-pa
 - 在 `e2e/<dir>/README.md` 的表格里加一行：故事、用户轨迹、关键断言 + 截图名。
   临时写来验证一次的故事删掉即可，不必进 README/CI；要留下的回归故事才做这一步。
 - 新目录要进 CI：在 [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml) 的 `SUITES`
-  里登记 `path`。`plan` job 会拿磁盘目录对账，漏登记直接 `exit 1`。push/PR 默认只跑
-  `watchlist`，其余套件在手动 `suites=all` 或显式列 id 时才跑。
+  里登记 `path`（每个含 `*.spec.ts` 的套件目录一条）。套件 id 由 `path` 推导
+  （去掉 `e2e/`、`/` 换成 `-`），不要再登记简称或把多个目录合成一个套件。`plan`
+  job 会拿磁盘目录对账，漏登记直接 `exit 1`。手动触发时 `suites` 填 `all`、分组名
+  （`packages`、`integrations` 等）或具体套件 id；整组会送进矩阵并行。
 - 截图只进 `artifacts/`（已 gitignore）：不要提交大图，也不要写 `e2e/<dir>/screenshots/`
   —— 它同样在 gitignore 里，而且固定路径会在每次运行后改写工作区、让旧图看起来像这次的证据。
   `shot()`（`e2e/support/shot.ts`）必须是 `testInfo.outputPath()` 的薄包装。把本次截图的路径贴进报告。

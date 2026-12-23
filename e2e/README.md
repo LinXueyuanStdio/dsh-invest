@@ -25,40 +25,75 @@ e2e/
 ```
 
 `packages/core/ui/` 是核心插件详情页（通用/回放/代理分组、外部链接）与首页搜索面板的
-价格/走势，它不在任何其它套件的目录下，所以单独登记成 `core-ui`。
+价格/走势，它不在任何其它套件的目录下，所以单独登记成 `packages-core-ui`。
 
 ## 套件
 
+套件 id 就是目录相对 `e2e/` 的路径，把 `/` 换成 `-`（例：`packages/core/mux` →
+`packages-core-mux`，`integrations/dsh-invest-provider-longbridge` →
+`integrations-dsh-invest-provider-longbridge`）。路径的第一段是分组名（`packages`、
+`integrations`，以及各跨包目录），手动触发时 `suites` 填分组名会把整组套件一起
+放进矩阵并行。
+
+### packages/
+
 | 套件（CI id） | 目录 | 回答什么 | 需要 |
 |---|---|---|---|
-| `watchlist` | [`packages/watchlist/`](./packages/watchlist/) | 自选表、分组、表格设置、A 股源 | 公网（腾讯） |
-| `mux` | [`packages/core/mux/`](./packages/core/mux/) | 订阅平面：一页一条 `/dsh-invest/mux`、自选不再轮询报价 | 公网（Binance/腾讯） |
-| `stream` | [`packages/core/stream/`](./packages/core/stream/) | 合并推送：宿主只挂一条上游连接 | 公网；起本地 CONNECT 代理 |
-| `core-ui` | [`packages/core/ui/`](./packages/core/ui/) | 投资核心插件详情页的偏好分组、更新通道、外部链接；首页搜索行的价格与走势 | 公网（新浪 A 股） |
-| `asset` | [`packages/asset/`](./packages/asset/) | 资产页：账户空态、策略组合、空持仓 | 无（自己建 paper Executor Session，不启动） |
-| `market` | [`packages/market/`](./packages/market/) | 行情页：分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
-| `charts` | [`packages/chart/`](./packages/chart/) | 图表 tab、布局、标的选择 | 公网 |
-| `trading` | [`packages/executor-session/`](./packages/executor-session/) | 交易页、策略/Executor Session、下单与审批 | 公网；agent 那条用脚本化模型 |
-| `session-panel` | [`packages/session-panel/`](./packages/session-panel/) | 会话面板分区按工作区内容显隐 | 脚本化模型 |
-| `detail` | [`packages/stock-detail/`](./packages/stock-detail/) | 标的详情的资讯/简况/盘口/分时与状态 | 默认 `page.route` 注入；东财分时用本地替身；真实源 opt-in |
-| `downloads` | [`packages/download/`](./packages/download/) | 执行器的数据下载全形状：1 年 / 全史 / 6 个月 / 多周期 / 多标的 | binance 公网 + ccxt mock；全矩阵用 `DSH_E2E_DOWNLOAD_MARKETS` 扩 |
-| `home` | [`packages/home/`](./packages/home/) | 首页：发现页卡片网格/详情栈/自定义布局/搜索，以及 OAuth 登录 | 公网（东财/腾讯/新浪；Viben 走 mock） |
-| `me` | [`packages/me/`](./packages/me/) | 「我的」收口页与二级页：页头统一、深色底色、390px 窄屏 | 无（只用本地页面与路由） |
-| `schedule` | [`packages/schedule/`](./packages/schedule/) | 事件提醒：发车板 → 详情页（执行历史与命中）→ 编辑器；价格预警的穿线、outbox 消息页、toast 与暂停；深色与 390px | 无（事件提醒与价格预警由故事自己建） |
+| `packages-watchlist` | [`packages/watchlist/`](./packages/watchlist/) | 自选表、分组、表格设置、A 股源 | 公网（腾讯） |
+| `packages-core-mux` | [`packages/core/mux/`](./packages/core/mux/) | 订阅平面：一页一条 `/dsh-invest/mux`、自选不再轮询报价 | 公网（Binance/腾讯） |
+| `packages-core-stream` | [`packages/core/stream/`](./packages/core/stream/) | 合并推送：宿主只挂一条上游连接 | 公网；起本地 CONNECT 代理 |
+| `packages-core-ui` | [`packages/core/ui/`](./packages/core/ui/) | 投资核心插件详情页的偏好分组、更新通道、外部链接；首页搜索行的价格与走势 | 公网（新浪 A 股） |
+| `packages-asset` | [`packages/asset/`](./packages/asset/) | 资产页：账户空态、策略组合、空持仓 | 无（自己建 paper Executor Session，不启动） |
+| `packages-market` | [`packages/market/`](./packages/market/) | 行情页：分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
+| `packages-chart` | [`packages/chart/`](./packages/chart/) | 图表 tab、布局、标的选择 | 公网 |
+| `packages-executor-session` | [`packages/executor-session/`](./packages/executor-session/) | 交易页、策略/Executor Session、下单与审批 | 公网；agent 那条用脚本化模型 |
+| `packages-session-panel` | [`packages/session-panel/`](./packages/session-panel/) | 会话面板分区按工作区内容显隐 | 脚本化模型 |
+| `packages-stock-detail` | [`packages/stock-detail/`](./packages/stock-detail/) | 标的详情的资讯/简况/盘口/分时与状态 | 默认 `page.route` 注入；东财分时用本地替身；真实源 opt-in |
+| `packages-download` | [`packages/download/`](./packages/download/) | 执行器的数据下载全形状：1 年 / 全史 / 6 个月 / 多周期 / 多标的 | binance 公网 + ccxt mock；全矩阵用 `DSH_E2E_DOWNLOAD_MARKETS` 扩 |
+| `packages-home` | [`packages/home/`](./packages/home/) | 首页：发现页卡片网格/详情栈/自定义布局/搜索，以及 OAuth 登录 | 公网（东财/腾讯/新浪；Viben 走 mock） |
+| `packages-me` | [`packages/me/`](./packages/me/) | 「我的」收口页与二级页：页头统一、深色底色、390px 窄屏 | 无（只用本地页面与路由） |
+| `packages-schedule` | [`packages/schedule/`](./packages/schedule/) | 事件提醒：发车板 → 详情页（执行历史与命中）→ 编辑器；价格预警的穿线、outbox 消息页、toast 与暂停；深色与 390px | 无（事件提醒与价格预警由故事自己建） |
+
+### integrations/
+
+每个 provider 目录各一个套件；目录名就是它的 npm 包名 `dsh-invest-provider-<name>`。
+`needs` 里的凭据缺失时，`plan` job 会跳过整个套件。
+
+| 套件（CI id） | 目录 | 回答什么 | 需要 |
+|---|---|---|---|
+| `integrations-dsh-invest-provider-alpaca` | [`...provider-alpaca/`](./integrations/dsh-invest-provider-alpaca/) | 美股 5m | `APCA_API_KEY_ID` + `APCA_API_SECRET_KEY` |
+| `integrations-dsh-invest-provider-binance` | [`...provider-binance/`](./integrations/dsh-invest-provider-binance/) | Binance 现货与 COIN-M 行情 | 公网 |
+| `integrations-dsh-invest-provider-ccxt` | [`...provider-ccxt/`](./integrations/dsh-invest-provider-ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |
+| `integrations-dsh-invest-provider-eastmoney` | [`...provider-eastmoney/`](./integrations/dsh-invest-provider-eastmoney/) | 东方财富 ETF 行情 | 公网 |
+| `integrations-dsh-invest-provider-finnhub` | [`...provider-finnhub/`](./integrations/dsh-invest-provider-finnhub/) | 目录、报价、简况、新闻与免费 dataset | `FINNHUB_API_KEY` |
+| `integrations-dsh-invest-provider-fmp` | [`...provider-fmp/`](./integrations/dsh-invest-provider-fmp/) | EOD 图表与自选 | `FMP_API_KEY` |
+| `integrations-dsh-invest-provider-futu` | [`...provider-futu/`](./integrations/dsh-invest-provider-futu/) | 港股 5m | 本机 FutuOpenD + `FUTU_E2E=1` |
+| `integrations-dsh-invest-provider-infoway` | [`...provider-infoway/`](./integrations/dsh-invest-provider-infoway/) | 美股目录与日线，以及插件详情页 | 公网；缺少 `INFOWAY_API_KEY` 时 venue 故事自己 skip |
+| `integrations-dsh-invest-provider-kalshi` | [`...provider-kalshi/`](./integrations/dsh-invest-provider-kalshi/) | Kalshi 预测市场下单、改单、撤单 | 本地替身 |
+| `integrations-dsh-invest-provider-longbridge` | [`...provider-longbridge/`](./integrations/dsh-invest-provider-longbridge/) | 长桥行情与账户 | 长桥 token |
+| `integrations-dsh-invest-provider-polygon` | [`...provider-polygon/`](./integrations/dsh-invest-provider-polygon/) | 美股 5m | `POLYGON_API_KEY` |
+| `integrations-dsh-invest-provider-polymarket` | [`...provider-polymarket/`](./integrations/dsh-invest-provider-polymarket/) | Polymarket 预测市场行情 | 公网 |
+| `integrations-dsh-invest-provider-sse` | [`...provider-sse/`](./integrations/dsh-invest-provider-sse/) | 上交所 ETF | 公网 |
+| `integrations-dsh-invest-provider-szse` | [`...provider-szse/`](./integrations/dsh-invest-provider-szse/) | 深交所 ETF | 公网 |
+| `integrations-dsh-invest-provider-tdx` | [`...provider-tdx/`](./integrations/dsh-invest-provider-tdx/) | 通达信盘后数据的下载与选源 | 公网 |
+| `integrations-dsh-invest-provider-tencent-finance` | [`...provider-tencent-finance/`](./integrations/dsh-invest-provider-tencent-finance/) | 腾讯 A 股 | 公网 |
+| `integrations-dsh-invest-provider-tiingo` | [`...provider-tiingo/`](./integrations/dsh-invest-provider-tiingo/) | 美股 5m | `TIINGO_API_KEY` |
+| `integrations-dsh-invest-provider-tushare` | [`...provider-tushare/`](./integrations/dsh-invest-provider-tushare/) | TuShare A 股（沪市） | `TUSHARE_TOKEN` + `TUSHARE_E2E=1` |
+| `integrations-dsh-invest-provider-twelvedata` | [`...provider-twelvedata/`](./integrations/dsh-invest-provider-twelvedata/) | 美股 5m | `TWELVEDATA_API_KEY` |
+| `integrations-dsh-invest-provider-yahoo` | [`...provider-yahoo/`](./integrations/dsh-invest-provider-yahoo/) | 美股/港股/A 股三档周期 | 公网 |
+
+### 跨包目录
+
+| 套件（CI id） | 目录 | 回答什么 | 需要 |
+|---|---|---|---|
 | `onboarding` | [`onboarding/`](./onboarding/) | 首次引导：首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
 | `journey` | [`journey/`](./journey/) | 新用户路径：装包后入口、首跑、看盘、自选、建策略、纸面盘、复盘 | 公网（行情）+ 本地 mock Viben |
 | `rsi` | [`rsi/`](./rsi/) | 递归自我改进闭环：Token Plan 登录 → 连接交易所 → 实盘会话 → Agent 联建/切模型/下单平仓 → 收益 → 续费 | 无（Token Plan 与 ccxt 都是本地替身） |
-| `perf` | [`performance/`](./performance/) | 资源账单：启动 → 打开投资 tab、5000 行自选的空帧/滚动/隐藏、隐藏页行情停推 | 无（数字随机器负载抖动，只做对比） |
-| `providers` | [`integrations/`](./integrations/) | 所有数据源/交易所：每个源一条「搜到 → 点中 → 画出 K 线」，外加 ui/data 故事 | 公网；部分源要凭据（没有时自己 skip） |
-| `ccxt` | [`integrations/dsh-invest-provider-ccxt/`](./integrations/dsh-invest-provider-ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |
-| `longbridge` | [`integrations/dsh-invest-provider-longbridge/`](./integrations/dsh-invest-provider-longbridge/) | 长桥行情与账户 | 长桥 token |
+| `performance` | [`performance/`](./performance/) | 资源账单：启动 → 打开投资 tab、5000 行自选的空帧/滚动/隐藏、隐藏页行情停推 | 无（数字随机器负载抖动，只做对比） |
 | `docs` | [`docs/`](./docs/) | 文档配图：每篇 md 一条，截图写进 `apps/docs/content/_screenshots/` | 公网 + Chrome |
 | `domestic` | [`domestic/`](./domestic/) | **国内用户身份**：zh-CN / Asia/Shanghai，中文导航、红涨绿跌、A 股行情与自选 600519 | 公网（腾讯） |
 | `mirror` | [`mirror/`](./mirror/) | **国内用户身份**：从 npmmirror 装已发布的 `dsh-invest-workbench`，打开投资面板并拿到 A 股报价 | 公网 + npmmirror + Chrome |
 | `platform` | [`platform/`](./platform/) | **跨平台烟测**：各平台的投资面板与工作区路径，Windows 盘符工作区的执行会话落盘 | 无 |
-
-FMP 的故事（EOD 图表与自选）已并进 `integrations/dsh-invest-provider-fmp/`，归 `providers`
-套件；没有 `FMP_API_KEY` 时它们自己 skip，不再有独立的 `fmp` 套件。
 
 整合包（`integrations/`）的索引、`ui/data/venues` 的落位规则和每个源的已知跳过，
 见 [`integrations/README.md`](./integrations/README.md)。
@@ -69,7 +104,8 @@ CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/wo
 
 CI 的 `e2e` job 是「套件 × 平台」矩阵：全部套件在 Linux（`ubuntu-latest`）、
 macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手动触发时
-`platforms` 可填 `all` 或 `linux,windows` 收窄；本地 `pnpm run e2e` 只跑当前平台。
+`suites` 可填 `all`、分组名或具体套件 id，`platforms` 可填 `all` 或
+`linux,windows` 收窄；本地 `pnpm run e2e` 只跑当前平台。
 
 自动交易的设计笔记不在 e2e 里：它在 [`docs/trading/README.md`](../docs/trading/README.md)。
 
@@ -100,17 +136,17 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
   落位规则 —— `venues/<venue-id>/`（搜到→点中→画 K 线）、`data/`（直接打路由）、
   `ui/`（插件页/设置/账户/下单/自选）。目录名就是 provider 的 npm 包名
   `dsh-invest-provider-<name>`。
-- **嵌套套件**：套件目录嵌在另一个已登记套件的 `path` 下时（`ccxt`、`longbridge`
-  都在 `integrations/` 底下），除了登记 `SUITES`，还要在
-  [`playwright.config.ts`](../playwright.config.ts) 给它一个 project，并让 CI 那条套件用
-  `DSH_E2E_PROJECTS` 只跑这个 project —— 否则外层套件的路径会把子套件一起带上。
+- **独立 Playwright project**：套件目录有自己的 project 时（如
+  `integrations-dsh-invest-provider-ccxt`、`integrations-dsh-invest-provider-longbridge`），
+  在 [`playwright.config.ts`](../playwright.config.ts) 里登记即可；CI 的矩阵 job
+  只传该套件的目录，Playwright 会按目录筛完项目，不需要再指定 project。
 - **命名**：`NN-kebab-slug.spec.ts`；编号只要求**唯一**，不要求连续（历史缺号不用补）。
   测试标题用 `test.describe('US-<N> <中文标题>')`，读故事时应能直接看到用户做了什么。
 - **串行**：`workers: 1`，所有故事共用同一份 profile 与工作区。每条故事自己建数据
   （`unique()` 后缀），不要依赖执行顺序。
 - **顺序**：`ccxt` 是独立的 Playwright project 且**最后**跑 —— 它会留下交易所连接、账户
-  与策略；`longbridge` 也是独立 project，排在它前面。其它套件都在 `main` project 里，
-  所以 `providers` 套件在 CI 里用 `--project main` 排除两个子套件。
+  与策略；`longbridge` 也是独立 project，排在它前面。其它 provider 套件都在 `main`
+  project 里，各自一个矩阵 job，目录筛选已经把它们分开了。
 - **共享入口轨迹**：跨套件动作统一放 [`support/`](./support/)，import 直接指向具体模块
   （导航 → `support/trading.ts`，图表标签 → `support/chart.ts`，自选 → `support/watchlist.ts`，
   provider 故事 → `support/provider-story.ts`，完整表见技能文档）。套件 `helpers.ts` 只留

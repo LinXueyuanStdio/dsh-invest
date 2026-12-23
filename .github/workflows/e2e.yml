@@ -2,9 +2,10 @@ name: E2E
 
 # 这条 workflow 只回答一个问题：**把包装进一台干净的 DSH 之后，用户真的点得动吗？**
 #
-# 结构：**一个套件 = `e2e/` 下的一个文件夹；每个套件在每个平台上各一个 job。**
-# 全部套件在 Linux / macOS / Windows 上并行跑，平台差异（路径分隔符、进程启动、
-# 浏览器、文件系统、宿主布局）由同一份用户故事盯住。
+# 结构：**一个套件 = `e2e/` 下的一个套件目录；每个套件在每个平台上各一个 job。**
+# 套件按路径分组（`packages`、`integrations` 与各跨包目录）；分组内每个套件各自
+# 一个 job 并行。全部套件在 Linux / macOS / Windows 上并行跑，平台差异（路径
+# 分隔符、进程启动、浏览器、文件系统、宿主布局）由同一份用户故事盯住。
 #
 # 可复用步骤在 `.github/actions/`：
 #   · `setup-deps`    —— pnpm 版本、Node 24、pnpm store 缓存与依赖安装
@@ -15,14 +16,16 @@ name: E2E
 # 可并行的部分：build 只做一次（产物经 artifact 分发）；e2e 是「套件 × 平台」矩阵，
 # `fail-fast: false`，一个套件红了不影响其它套件跑完。
 #
-# 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；平台清单在 `PLATFORMS` 里。
-# 手动跑：Actions → E2E → Run workflow → `suites` 填 `all`，或 `watchlist,trading`；
+# 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；id 由目录路径推导，不另起
+# 简称。平台清单在 `PLATFORMS` 里。手动跑：Actions → E2E → Run workflow →
+# `suites` 填 `all`、一个分组（`integrations`）或具体套件
+# （`packages-watchlist,integrations-dsh-invest-provider-longbridge`）；
 # `platforms` 填 `all`，或 `linux,windows`；`grep` 按用例名收窄（调试用）。
 on:
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,core-ui,ccxt,home,me,schedule,onboarding,journey,rsi,perf,providers,longbridge,docs,domestic,mirror,platform）；all = 全部；留空 = 全部'
+        description: '套件或分组，逗号分隔（分组：packages / integrations / docs / domestic / journey / mirror / onboarding / performance / platform / rsi；套件 id 如 packages-watchlist、integrations-dsh-invest-provider-longbridge）；all = 全部；留空 = 全部'
         required: false
         type: string
         default: ''
@@ -66,74 +69,104 @@ jobs:
           REQUESTED_PLATFORMS: ${{ inputs.platforms }}
           EVENT_NAME: ${{ github.event_name }}
           # 需要凭据的套件：值为空就当它不存在，而不是让 job 红在「没有 Key」上。
-          # 注意：fork 来的 PR 拿不到 secrets，所以这条也是 fork PR 能跑的原因。
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+          FUTU_E2E: ${{ vars.FUTU_E2E }}
+          POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
+          TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
+          TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
+          TUSHARE_E2E: ${{ vars.TUSHARE_E2E }}
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           LONGBRIDGE_OAUTH_TOKEN: ${{ secrets.LONGBRIDGE_OAUTH_TOKEN }}
           LONGBRIDGE_CLIENT_ID: ${{ secrets.LONGBRIDGE_CLIENT_ID }}
           LONGBRIDGE_ACCESS_TOKEN: ${{ secrets.LONGBRIDGE_ACCESS_TOKEN }}
         run: |
           node --input-type=module -e '
             /*
-             * 套件清单：唯一事实源。
-             *   id     —— 矩阵里显示的 job 名、artifact 名的一部分
+             * 套件清单：唯一事实源。每个含 spec 的套件目录登记一条，一条就是一个
+             * 矩阵 job；id 一律由 path 推导（去掉 `e2e/` 前缀、`/` 换成 `-`），不再
+             * 另起简称。`group` 是 path 的第一段：按分组名填 `suites` 会把它下面
+             * 的全部套件一起送进矩阵，各 job 并行。
              *   path   —— 传给 DSH_E2E_PATH 的目录（一个文件夹 = 一簇用户故事）
              *   needs  —— 这些环境变量必须非空，否则这个套件跳过（凭据不在公开 PR 里）
              *   env    —— 该套件额外需要注入运行器的环境变量
              */
             const SUITES = [
-              { id: "watchlist", path: "e2e/packages/watchlist", needs: [] },
+              // packages/ —— 页面插件与核心面
+              { path: "e2e/packages/watchlist" },
               // 订阅平面的传输层判据:一页一条 /dsh-invest/mux、自选不再轮询报价。
-              { id: "mux", path: "e2e/packages/core/mux", needs: [] },
+              { path: "e2e/packages/core/mux" },
               // 资产页:交易页建一条 paper Executor Session,再回投资导航组点「资产」;不依赖公网行情。
-              { id: "asset", path: "e2e/packages/asset", needs: [] },
+              { path: "e2e/packages/asset" },
               // 行情页:消费 sina/tencent/eastmoney 的 dataset;不要求九个分区全绿。
-              { id: "market", path: "e2e/packages/market", needs: [] },
-              { id: "charts", path: "e2e/packages/chart", needs: [] },
+              { path: "e2e/packages/market" },
+              { path: "e2e/packages/chart" },
               // 交易故事里的 agent 那条走**脚本化模型**：只替换模型那一层，
               // 工具与订单门都是真的，因此不需要真实模型凭据。
-              { id: "trading", path: "e2e/packages/executor-session", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
+              { path: "e2e/packages/executor-session", env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 会话面板的空态分区:单独一套，保证工作区从空开始。
-              { id: "session-panel", path: "e2e/packages/session-panel", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
+              { path: "e2e/packages/session-panel", env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 页面级 tab 的故事：标的详情以 page.route 注入为主，不需要凭据。
-              { id: "detail", path: "e2e/packages/stock-detail", needs: [] },
+              { path: "e2e/packages/stock-detail" },
               // 合并推送：起一个只数 CONNECT 的本地代理，证明宿主只挂一条上游连接。
-              { id: "stream", path: "e2e/packages/core/stream", needs: [] },
+              { path: "e2e/packages/core/stream" },
               // 核心插件详情页:通用/回放/代理分组、外部链接与应用内浏览器。
-              { id: "core-ui", path: "e2e/packages/core/ui", needs: [] },
-              // ccxt 与 longbridge 各自是一个 provider 目录；providers 的目录会递归
-              // 收进它们，所以三个套件各自用 --project 收窄，互不重复跑。
-              { id: "ccxt", path: "e2e/integrations/dsh-invest-provider-ccxt", needs: [], env: { DSH_E2E_PROJECTS: "ccxt" } },
+              { path: "e2e/packages/core/ui" },
               // 下载链路的全形状：代表执行器的 1 年 / 全史 / 6 个月 / 多周期 / 多标的。
               // 默认矩阵只用 binance 公网 + ccxt mock 两个市场；DSH_E2E_DOWNLOAD_MARKETS 可扩。
-              { id: "downloads", path: "e2e/packages/download", needs: [] },
-              // 首页:发现页卡片网格/详情栈/布局/搜索,与首次引导。都不需要凭据。
-              { id: "home", path: "e2e/packages/home", needs: [] },
+              { path: "e2e/packages/download" },
+              // 首页:发现页卡片网格/详情栈/布局/搜索,与首次引导。
+              { path: "e2e/packages/home" },
               // 「我的」收口页与二级页:页头统一、深色底色、390px 窄屏。
-              { id: "me", path: "e2e/packages/me", needs: [] },
+              { path: "e2e/packages/me" },
               // 自动化任务:发车板 → 详情页(执行历史)→ 编辑器;深色与 390px。
-              { id: "schedule", path: "e2e/packages/schedule", needs: [] },
-              { id: "onboarding", path: "e2e/onboarding", needs: [] },
+              { path: "e2e/packages/schedule" },
+
+              // integrations/ —— 每个 provider 一个文件夹、一个套件
+              { path: "e2e/integrations/dsh-invest-provider-alpaca", needs: ["APCA_API_KEY_ID", "APCA_API_SECRET_KEY"] },
+              { path: "e2e/integrations/dsh-invest-provider-binance" },
+              { path: "e2e/integrations/dsh-invest-provider-ccxt" },
+              { path: "e2e/integrations/dsh-invest-provider-eastmoney" },
+              { path: "e2e/integrations/dsh-invest-provider-finnhub", needs: ["FINNHUB_API_KEY"] },
+              { path: "e2e/integrations/dsh-invest-provider-fmp", needs: ["FMP_API_KEY"] },
+              { path: "e2e/integrations/dsh-invest-provider-futu", needs: ["FUTU_E2E"] },
+              { path: "e2e/integrations/dsh-invest-provider-infoway" },
+              { path: "e2e/integrations/dsh-invest-provider-kalshi" },
+              { path: "e2e/integrations/dsh-invest-provider-longbridge" },
+              { path: "e2e/integrations/dsh-invest-provider-polygon", needs: ["POLYGON_API_KEY"] },
+              { path: "e2e/integrations/dsh-invest-provider-polymarket" },
+              { path: "e2e/integrations/dsh-invest-provider-sse" },
+              { path: "e2e/integrations/dsh-invest-provider-szse" },
+              { path: "e2e/integrations/dsh-invest-provider-tdx" },
+              { path: "e2e/integrations/dsh-invest-provider-tencent-finance" },
+              { path: "e2e/integrations/dsh-invest-provider-tiingo", needs: ["TIINGO_API_KEY"] },
+              { path: "e2e/integrations/dsh-invest-provider-tushare", needs: ["TUSHARE_TOKEN", "TUSHARE_E2E"] },
+              { path: "e2e/integrations/dsh-invest-provider-twelvedata", needs: ["TWELVEDATA_API_KEY"] },
+              { path: "e2e/integrations/dsh-invest-provider-yahoo" },
+
+              // 跨包用户路径与文档配图
+              { path: "e2e/onboarding" },
               // 新用户路径:装包后的入口 → 首跑 → 看盘 → 自选 → 建策略 → 纸面盘 → 复盘。
-              { id: "journey", path: "e2e/journey", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
+              { path: "e2e/journey", env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 递归自我改进闭环:Token Plan 登录 → 连接交易所 → 实盘会话 → Agent 联建/切模型/下单平仓 → 收益 → 续费。
               // Token Plan 与 ccxt 都是本地替身(见 e2e/fixtures),agent 的模型请求也发到替身。
-              { id: "rsi", path: "e2e/rsi", needs: [] },
+              { path: "e2e/rsi" },
               // 资源账单:启动 → 打开投资 tab 的 CPU/堆/DOM/网络,不设耗时阈值。
-              { id: "perf", path: "e2e/performance", needs: [] },
-              // 所有整合包:每个源一条「搜到 → 点中 → 画出 K 线」,外加各自的 ui/data 故事。
-              // 需要凭据的源自己 skip;providers 用 main project 排除 ccxt/longbridge。
-              { id: "providers", path: "e2e/integrations", needs: [], env: { DSH_E2E_PROJECTS: "main" } },
-              { id: "longbridge", path: "e2e/integrations/dsh-invest-provider-longbridge", needs: ["LONGBRIDGE_OAUTH_TOKEN", "LONGBRIDGE_ACCESS_TOKEN"], env: { DSH_E2E_PROJECTS: "longbridge" } },
+              { path: "e2e/performance" },
               // 文档配图：每个 md 一条，截图写回 apps/docs/content/_screenshots。
-              { id: "docs", path: "e2e/docs", needs: [] },
+              { path: "e2e/docs" },
               // 国内用户身份:产品面(zh-CN / 红涨绿跌 / A 股)与装包来源(npmmirror)。
-              // 手动要跑国内用户面时填 `suites=domestic,mirror`。mirror 依赖镜像上有 latest。
-              { id: "domestic", path: "e2e/domestic", needs: [] },
-              { id: "mirror", path: "e2e/mirror", needs: [], env: { DSH_E2E_INSTALL: "mirror" } },
+              { path: "e2e/domestic" },
+              { path: "e2e/mirror", env: { DSH_E2E_INSTALL: "mirror" } },
               // 跨平台烟测：各系统的 *.win.spec.ts / *.mac.spec.ts 也住这里。
-              { id: "platform", path: "e2e/platform", needs: [] },
+              { path: "e2e/platform" },
             ];
-            const ALL_IDS = SUITES.map((one) => one.id);
+            const suiteIdOf = (path) => path.replace(/^e2e\//, "").replaceAll("/", "-");
+            const groupOf = (path) => path.split("/")[1];
+            const ALL_IDS = SUITES.map((one) => suiteIdOf(one.path));
+            const ALL_GROUPS = [...new Set(SUITES.map((one) => groupOf(one.path)))];
 
             /*
              * 平台清单：每个套件在每个平台上各跑一次，同一份故事覆盖三个操作系统的
@@ -161,25 +194,40 @@ jobs:
               }
             };
             walk("e2e");
-            const registered = SUITES.map((one) => one.path);
             const missingDir = SUITES.filter((one) => !fs.existsSync(one.path));
             const emptySuite = SUITES.filter((one) => !specFiles.some((file) => file.startsWith(`${one.path}/`)));
-            const unregistered = specFiles.filter((file) => !registered.some((one) => file.startsWith(`${one}/`)));
-            if (missingDir.length > 0 || emptySuite.length > 0 || unregistered.length > 0) {
+            const covering = (file) => SUITES.filter((one) => file.startsWith(`${one.path}/`));
+            const unregistered = specFiles.filter((file) => covering(file).length === 0);
+            const duplicated = specFiles.filter((file) => covering(file).length > 1);
+            if (missingDir.length > 0 || emptySuite.length > 0 || unregistered.length > 0 || duplicated.length > 0) {
               if (missingDir.length > 0) console.error(`清单里的套件没有对应目录: ${missingDir.map((one) => one.path).join(", ")}`);
-              if (emptySuite.length > 0) console.error(`清单里的套件没有 *.spec.ts: ${emptySuite.map((one) => one.id).join(", ")}`);
+              if (emptySuite.length > 0) console.error(`清单里的套件没有 *.spec.ts: ${emptySuite.map((one) => suiteIdOf(one.path)).join(", ")}`);
               if (unregistered.length > 0) console.error(`e2e/ 下有未登记的 spec: ${unregistered.join(", ")} —— 加进上面的 SUITES`);
+              if (duplicated.length > 0) console.error(`这些 spec 被多个套件的 path 同时覆盖: ${duplicated.join(", ")}`);
               process.exit(1);
             }
 
             const requested = (process.env.REQUESTED ?? "").trim();
-            const ids = requested === ""
-              ? ALL_IDS
-              : (requested === "all" ? ALL_IDS : requested.split(",").map((one) => one.trim()).filter(Boolean));
-
-            const unknown = ids.filter((id) => !SUITES.some((one) => one.id === id));
+            const tokens = requested === "" || requested === "all"
+              ? ["all"]
+              : requested.split(",").map((one) => one.trim()).filter(Boolean);
+            const ids = [];
+            const unknown = [];
+            for (const token of tokens) {
+              if (token === "all") {
+                for (const id of ALL_IDS) if (!ids.includes(id)) ids.push(id);
+                continue;
+              }
+              const byId = ALL_IDS.filter((id) => id === token);
+              const byGroup = SUITES.filter((one) => groupOf(one.path) === token).map((one) => suiteIdOf(one.path));
+              if (byId.length === 0 && byGroup.length === 0) {
+                unknown.push(token);
+                continue;
+              }
+              for (const id of [...byId, ...byGroup]) if (!ids.includes(id)) ids.push(id);
+            }
             if (unknown.length > 0) {
-              console.error(`不认识的套件: ${unknown.join(", ")}。可用: ${ALL_IDS.join(", ")}`);
+              console.error(`不认识的套件或分组: ${unknown.join(", ")}。可用分组: ${ALL_GROUPS.join(", ")}；可用套件: ${ALL_IDS.join(", ")}`);
               process.exit(1);
             }
             const requestedPlatforms = (process.env.REQUESTED_PLATFORMS ?? "").trim();
@@ -199,7 +247,7 @@ jobs:
               return (filled("LONGBRIDGE_OAUTH_TOKEN") && filled("LONGBRIDGE_CLIENT_ID")) || filled("LONGBRIDGE_ACCESS_TOKEN");
             };
             const missingOf = (suite) => {
-              if (suite.id === "longbridge") {
+              if (suite.path.endsWith("/dsh-invest-provider-longbridge")) {
                 return hasLongbridgeCredentials() ? [] : ["LONGBRIDGE_OAUTH_TOKEN+CLIENT_ID | LONGBRIDGE_ACCESS_TOKEN"];
               }
               return (suite.needs ?? []).filter((name) => (process.env[name] ?? "") === "");
@@ -208,12 +256,14 @@ jobs:
             const include = [];
             const skipped = [];
             for (const suite of SUITES) {
-              if (!ids.includes(suite.id)) continue;
+              const id = suiteIdOf(suite.path);
+              if (!ids.includes(id)) continue;
               const missing = missingOf(suite);
-              if (missing.length > 0) { skipped.push(`${suite.id}(缺 ${missing.join(" + ")})`); continue; }
+              if (missing.length > 0) { skipped.push(`${id}(缺 ${missing.join(" + ")})`); continue; }
               for (const platform of platforms) {
                 include.push({
-                  id: suite.id,
+                  id,
+                  group: groupOf(suite.path),
                   path: suite.path,
                   platform: platform.id,
                   os: platform.runner,
@@ -234,7 +284,7 @@ jobs:
               `平台: ${platforms.map((one) => one.id).join(", ") || "(无)"}`,
               include.length === 0
                 ? "将运行: (无)"
-                : `将运行: ${selectedIds.length} 个套件，共 ${include.length} 个 job（${countByPlatform}）`,
+                : `将运行: ${selectedIds.length} 个套件 / ${new Set(include.map((one) => one.group)).size} 个分组，共 ${include.length} 个 job（${countByPlatform}）`,
               ...(skipped.length > 0 ? [`跳过: ${skipped.join(", ")}`] : []),
             ];
             console.log(lines.join("\n"));
