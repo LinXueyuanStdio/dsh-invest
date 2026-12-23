@@ -26,6 +26,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
 import { attachMarketCache } from './market-cache.mjs';
+import { packVersionedWorkbench } from './versioned-packages.mjs';
 import { redactToken } from './redact.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -630,6 +631,13 @@ async function main() {
         '',
       ].join('\n'), 'utf8');
     }
+    let versioned;
+    if (installMode === 'versioned') {
+      versioned = await packVersionedWorkbench(ROOT, join(ROOT, '.tmp', 'e2e-versioned'));
+      process.env.DSH_E2E_VERSIONED_WORKBENCH_VERSION = versioned.workbenchVersion;
+      process.env.DSH_E2E_VERSIONED_CORE_VERSION = versioned.coreVersion;
+      console.info(`[e2e] 打成正式包：dsh-invest-workbench@${versioned.workbenchVersion} + dsh-invest@${versioned.coreVersion}`);
+    }
     /*
      * 文档配图拍的是用户真实装法：只装 workbench，核心与各 provider 由它的依赖闭包
      * 带进来。单独跑其它套件时仍按下面的细粒度清单装，免得工作台把没凭据的源也拉进来。
@@ -650,12 +658,15 @@ async function main() {
         || await publishedVersion('dsh-invest-workbench', mirrorRegistry);
       bundles.push(`dsh-invest-workbench@${version}`);
       console.info(`[e2e] 国内用户身份：从 ${mirrorRegistry} 装 dsh-invest-workbench@${version}`);
+    } else if (installMode === 'versioned') {
+      bundles.push(versioned.coreTarball, versioned.workbenchTarball);
     } else if (docsRun) {
       bundles.push(WORKBENCH_DIR);
     } else {
       // Pine 引擎是图表脚本/编辑器故事的前置；tencent 缺席时 /sources 里就没有它，
       // 故事里的 tencent:600519 只会得到一行失败。
       bundles.push(CORE_DIR, PINE_DIR, INDICATOR_DIR, TENCENT_DIR);
+      bundles.push(join(ROOT, 'packages', 'dsh-invest-executor-context'));
       // TDX 会作为 A 股日线的候选源参与换源；只在跑它自己的故事时装，别改变其它套件的选源。
       const wantsTdx = providersSuite
         || (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')
@@ -691,20 +702,13 @@ async function main() {
       );
     }
     run(dshBin, ['plugin', '--profile', 'web', 'add', ...bundles], { env });
-    if (installMode === 'mirror') {
-      // 页面上的版本必须等于这次从镜像装出来的那份，才证明跑的是发布物而不是旧缓存。
+    if (installMode === 'mirror' || installMode === 'versioned') {
+      // 页面上的版本必须等于这次装出来的那份，才证明跑的是发布物而不是旧缓存。
       // pnpm 把传递依赖放进 `.pnpm`，所以要按 profile 的解析规则找，别拼 node_modules 路径。
       const requireFromProfile = createRequire(join(dshHome, 'profiles', 'web', 'package.json'));
-      const coreManifest = requireFromProfile.resolve('dsh-invest/package.json');
-      const installed = JSON.parse(await readFile(coreManifest, 'utf8'));
+      const installed = JSON.parse(await readFile(requireFromProfile.resolve('dsh-invest/package.json'), 'utf8'));
       process.env.DSH_E2E_EXPECT_CORE_VERSION = String(installed.version);
-      console.info(`[e2e] 镜像装出来的核心版本：${installed.version}`);
-      const coreOverlay = process.env.DSH_E2E_CORE_OVERLAY ?? '';
-      if (coreOverlay !== '') {
-        const source = resolve(ROOT, coreOverlay, 'lib', 'index.js');
-        await copyFile(source, join(dirname(coreManifest), 'lib', 'index.js'));
-        console.info(`[e2e] 用本地构建的 ${coreOverlay}/lib/index.js 覆盖已发布核心`);
-      }
+      console.info(`[e2e] 装出来的核心版本：${installed.version}`);
     }
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     const patchRows = [

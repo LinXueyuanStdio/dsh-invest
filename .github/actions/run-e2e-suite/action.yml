@@ -30,10 +30,6 @@ inputs:
     description: 'DSH_E2E_REGISTRY 的值。'
     required: false
     default: ''
-  core-overlay:
-    description: 'DSH_E2E_CORE_OVERLAY 的值。'
-    required: false
-    default: ''
   grep:
     description: 'DSH_E2E_GREP 的值，用于手动收窄用例。'
     required: false
@@ -73,7 +69,6 @@ runs:
         DSH_E2E_INSTALL: ${{ inputs.install }}
         DSH_E2E_MIRROR_VERSION: ${{ inputs.mirror-version }}
         DSH_E2E_REGISTRY: ${{ inputs.registry }}
-        DSH_E2E_CORE_OVERLAY: ${{ inputs.core-overlay }}
         DSH_E2E_GREP: ${{ inputs.grep }}
         DSH_E2E_KEEP: '1'
 
