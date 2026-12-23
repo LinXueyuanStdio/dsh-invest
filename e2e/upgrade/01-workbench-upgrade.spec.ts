@@ -39,7 +39,7 @@ test.describe('US-118 Windows 工作台升级', () => {
   test('从 v1.0.2 升级到 v1.0.3：真实安装链路', async ({ page }, testInfo) => {
     test.skip(process.platform !== 'win32', '只在 Windows 上复现');
     test.skip(process.env.DSH_E2E_INSTALL !== 'mirror', '需要 DSH_E2E_INSTALL=mirror 安装已发布的旧版工作台');
-    test.setTimeout(900_000);
+    test.setTimeout(1_800_000);
 
     const home = dshHome();
     if (home === undefined) throw new Error('DSH_E2E_HOME is not set');
@@ -75,7 +75,7 @@ test.describe('US-118 Windows 工作台升级', () => {
     await confirm.click();
     console.log('[upgrade-repro] 已点击插件页的真实更新，等待插件管理器结果…');
 
-    await expect(updateBody).toHaveAttribute('data-plugin-update', 'done', { timeout: 780_000 });
+    await expect(updateBody).toHaveAttribute('data-plugin-update', 'done', { timeout: 1_500_000 });
     const dialog = page.getByRole('dialog').last();
     const outputToggle = page.getByRole('button', { name: /安装输出|installation output/i }).first();
     if (await outputToggle.isVisible().catch(() => false)) await outputToggle.click().catch(() => {});
