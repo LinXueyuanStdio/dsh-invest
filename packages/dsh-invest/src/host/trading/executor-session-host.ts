@@ -749,40 +749,49 @@ export function createExecutorSessionHost(
    * 订单投影只有 `filledQty`；成交额与手续费在成交行上。不汇总它们，周期同步
    * 会把整笔成交额/手续费再写一遍。
    */
-  function cumulativeFillsOf(snapshot: ReturnType<typeof projectExecutorSession>): Map<string, { notional: number; fee: number }> {
-    const totals = new Map<string, { notional: number; fee: number }>();
-    for (const fill of Object.values(snapshot.fills)) {
-      const clientOrderId = fill.clientOrderId;
-      if (clientOrderId === undefined) continue;
-      const current = totals.get(clientOrderId) ?? { notional: 0, fee: 0 };
-      current.notional += fill.qty * fill.price;
-      current.fee += fill.fee ?? 0;
-      totals.set(clientOrderId, current);
-    }
-    return totals;
+  type WatchAccount = ExecutorSessionHeader['accounts'][number];
+  type WatchSnapshot = ReturnType<typeof projectExecutorSession>;
+
+  function belongsTo(row: { accountId?: string; executorId?: string; mode?: string }, account: WatchAccount) {
+    return row.accountId === account.accountId && row.executorId === account.executorId
+      && (row.mode === undefined || row.mode === account.mode);
   }
 
-  /** 某个账户还开着的订单 → 恢复/同步所需的增量事实。 */
-  function recoveryOrdersOf(
-    snapshot: ReturnType<typeof projectExecutorSession>,
-    account: ExecutorSessionHeader['accounts'][number],
-  ): readonly RecoveryOrder[] {
-    const totals = cumulativeFillsOf(snapshot);
+  function knownOrderIdsOf(snapshot: WatchSnapshot, account: WatchAccount): string[] {
+    return Object.values(snapshot.orders).filter(order => belongsTo(order, account)).map(order => order.clientOrderId);
+  }
+
+  /** 同编号只在当前执行器、账户和环境中有效。缺一笔费用时不能推断整单费用。 */
+  function recoveryOrdersOf(snapshot: WatchSnapshot, account: WatchAccount): readonly RecoveryOrder[] {
+    const totals = new Map<string, { qty: number; notional: number | undefined; fee: number | undefined }>();
+    for (const fill of Object.values(snapshot.fills)) {
+      const id = fill.clientOrderId;
+      if (!id || !belongsTo(fill, account)) continue;
+      const current = totals.get(id) ?? { qty: 0, notional: 0, fee: 0 };
+      const amount = fill.notional ?? (fill.instrument?.market?.startsWith('inverse-') ? undefined : fill.qty * fill.price);
+      current.qty += fill.qty;
+      current.notional = current.notional === undefined || amount === undefined ? undefined : current.notional + amount;
+      current.fee = current.fee === undefined || fill.fee === undefined ? undefined : current.fee + fill.fee;
+      totals.set(id, current);
+    }
     return Object.values(snapshot.orders)
-      .filter((order) => OPEN_ORDER.has(order.status)
-        && order.executorId === account.executorId
-        && order.accountId === account.accountId)
-      .map((order) => ({
-        clientOrderId: order.clientOrderId,
-        ...(order.qty === undefined ? {} : { qty: order.qty }),
-        ...(order.price === undefined ? {} : { price: order.price }),
-        ...(order.filledQty === undefined ? {} : { filledQty: order.filledQty }),
-        ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
-        ...(order.side === undefined ? {} : { side: order.side }),
-        ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
-        ...(totals.has(order.clientOrderId) ? { filledNotional: totals.get(order.clientOrderId)!.notional } : {}),
-        ...(totals.has(order.clientOrderId) ? { feeNotional: totals.get(order.clientOrderId)!.fee } : {}),
-      }));
+      .filter(order => OPEN_ORDER.has(order.status) && belongsTo(order, account))
+      .map(order => {
+        const total = totals.get(order.clientOrderId);
+        const filledQty = Math.max(total?.qty ?? 0, order.filledQty ?? 0);
+        const complete = total !== undefined && total.qty === filledQty;
+        return {
+          clientOrderId: order.clientOrderId,
+          ...(order.qty === undefined ? {} : { qty: order.qty }),
+          ...(order.price === undefined ? {} : { price: order.price }),
+          ...(filledQty === 0 && order.filledQty === undefined ? {} : { filledQty }),
+          ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+          ...(order.side === undefined ? {} : { side: order.side }),
+          ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
+          ...(!complete || total.notional === undefined ? {} : { filledNotional: total.notional }),
+          ...(!complete || total.fee === undefined ? {} : { feeNotional: total.fee }),
+        };
+      });
   }
 
   /** 私有推送的一批事件落成一次拉取：挂单增量 + 账户快照。只同步来源账户。 */
@@ -797,7 +806,6 @@ export function createExecutorSessionHost(
       return;
     }
     const snapshot = projectExecutorSession(events);
-    const knownOrderIds = Object.keys(snapshot.orders);
     for (const account of handle.header.accounts) {
       if (accountIds !== undefined && !accountIds.includes(account.accountId)) continue;
       const executor = compose.executorOf({
@@ -806,7 +814,7 @@ export function createExecutorSessionHost(
       if (executor === undefined) continue;
       try {
         if (executor.syncOrders !== undefined) {
-          await executor.syncOrders({ orders: recoveryOrdersOf(snapshot, account), knownOrderIds });
+          await executor.syncOrders({ orders: recoveryOrdersOf(snapshot, account), knownOrderIds: knownOrderIdsOf(snapshot, account) });
         }
       } catch (error) {
         warn(`[dsh-invest] push order sync failed for ${handle.id}/${account.accountId}:${describeError(error)}`);
@@ -980,7 +988,7 @@ export function createExecutorSessionHost(
         if (executor?.syncOrders === undefined) continue;
         try {
           // 即使没有 open order 也要推进：持仓期间强平检查只能靠这一条。
-          await executor.syncOrders({ orders, knownOrderIds: Object.keys(snapshot.orders) });
+          await executor.syncOrders({ orders, knownOrderIds: knownOrderIdsOf(snapshot, account) });
         } catch (error) {
           warn(`[dsh-invest] paper order sync failed for ${handle.id}:${describeError(error)}`);
         }

@@ -1330,7 +1330,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       };
       const already = order.filledQty ?? 0;
       if (filledQty > already && price !== undefined) {
-        const feeDelta = fee === undefined ? undefined : Math.max(0, fee - (order.feeNotional ?? 0));
+        const feeDelta = fee === undefined || (already > 0 && order.feeNotional === undefined) ? undefined : Math.max(0, fee - (order.feeNotional ?? 0));
         await writeFill(id, {
           qty: filledQty - already, price, notional: positive(deltaNotional), ...(feeDelta === undefined ? {} : { fee: feeDelta }),
           ...(order.side === undefined ? {} : { side: order.side }),
@@ -1396,7 +1396,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       const localNotional = prior.filledNotional ?? (already === 0 ? 0 : NaN);
       const deltaNotional = view.filledNotional - localNotional;
       const price = executionPrice(order.instrument, view, deltaQty, deltaNotional);
-      const feeDelta = view.feeNotional === undefined
+      const feeDelta = view.feeNotional === undefined || (already > 0 && prior.feeNotional === undefined)
         ? undefined
         : Math.max(0, view.feeNotional - (prior.feeNotional ?? 0));
       if (deltaQty > 0 && price !== undefined) {

@@ -283,3 +283,26 @@ test('watch 启动失败不阻断 attach，只记一条 warn', async () => {
   expect(handle.state).toBe('running');
   expect(warnings.some((message) => message.includes('account watch failed to start'))).toBe(true);
 });
+
+test('同编号成交恢复时只取本账户的面值和费用，私有同步不传投影内部键', async () => {
+  const first = fakeWatchExecutor();
+  const second = fakeWatchExecutor({ executorId: EXEC2, account: ACCOUNT2 });
+  const { host } = await rig(() => [first.executor, second.executor]);
+  await host.create(twoAccountHeader(), 'human:lxy');
+  const compose = host.composeOf(SESSION)!;
+  for (const [executorId, accountId, notional] of [[EXEC, ACCOUNT.accountId, 100], [EXEC2, ACCOUNT2.accountId, 10]] as const) {
+    const owner = { executorId, accountId, clientOrderId: 'cm', mode: 'testnet' };
+    await compose.append({ v: 2, type: 'order/partial', data: { ...owner, status: 'partial', qty: 3, filledQty: 1 } });
+    await compose.append({ v: 2, type: 'fill/fill', data: {
+      ...owner, fillId: 'trade-1', orderId: 'order-1', source: 'session', qty: 1, price: 60000, notional,
+      ...(executorId === EXEC ? { fee: 0.1 } : {}),
+    } });
+  }
+  first.callbacks[0]!({ kind: 'order', at: NOW });
+  second.callbacks[0]!({ kind: 'order', at: NOW });
+  await until(() => second.syncs.length === 1);
+  expect(first.syncs[0]?.knownOrderIds).toEqual(['cm']);
+  expect(first.syncs[0]?.orders).toMatchObject([{ filledQty: 1, filledNotional: 100, feeNotional: 0.1 }]);
+  expect(second.syncs[0]?.orders).toMatchObject([{ filledQty: 1, filledNotional: 10 }]);
+  expect(second.syncs[0]?.orders[0]).not.toHaveProperty('feeNotional');
+});
