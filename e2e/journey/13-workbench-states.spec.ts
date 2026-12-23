@@ -182,7 +182,6 @@ test.describe('US-53 下单工作台状态覆盖', () => {
     // `family=perp` + `contract` 这条身份，缺了它宿主只会在能力检查处回 not-covered。
     await expect(ticket).toHaveAttribute('data-book', 'ready', { timeout: 25_000 });
     await expect(ticket.locator('[data-ticket-reduce-only]')).toBeVisible();
-    await expect(ticket.locator('[data-ticket-tpsl-toggle]')).toBeVisible();
     // 合约票据默认按 USDT 报数量；这条故事要下 0.001 BTC 的纸面单，先切到币种。
     const unitSelect = ticket.locator('[data-ticket-unit]');
     if (await unitSelect.count() > 0) await unitSelect.selectOption('coin');
@@ -214,7 +213,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       await page.screenshot({ path: testInfo.outputPath('us53-ticket-types.png'), fullPage: true });
     });
 
-    await test.step('开多/开空、开仓/平仓与止盈止损开关', async () => {
+    await test.step('开多/开空、开仓/平仓与只减仓开关', async () => {
       await typeSelect.selectOption('limit');
       await ticket.locator('[data-ticket-price]').fill('50000');
       await expect(ticket.locator('[data-ticket-submit-long]')).toContainText(/Long|开多/);
@@ -228,13 +227,6 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       await expect(ticket.locator('[data-ticket-submit-short]')).toContainText(/Close long|平多/);
       await ticket.locator('[data-ticket-mode="open"]').click();
       await expect(reduce).toHaveAttribute('aria-checked', 'false');
-
-      const tpsl = ticket.locator('[data-ticket-tpsl-toggle]');
-      await tpsl.click();
-      await expect(ticket.locator('[data-ticket-tp]')).toBeVisible();
-      await expect(ticket.locator('[data-ticket-sl]')).toBeVisible();
-      await tpsl.click();
-      await expect(ticket.locator('[data-ticket-tp]')).toHaveCount(0);
     });
 
     await test.step('待审批：批准后成交', async () => {

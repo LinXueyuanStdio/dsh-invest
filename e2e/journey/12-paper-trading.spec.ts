@@ -121,7 +121,7 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
         .replaceAll(/[^0-9.]/gu, ''));
       expect(equityValue).toBeGreaterThan(9_000);
       expect(equityValue).toBeLessThan(11_000);
-      await expect(page.locator('[data-kpi="exposure"]')).toContainText(/%/u);
+      await expect(page.locator('[data-kpi="positions"]')).toContainText(/%/u);
       await page.screenshot({ path: testInfo.outputPath('us52-equity.png'), fullPage: true });
       return holding;
     });
@@ -168,7 +168,7 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
       await page.screenshot({ path: testInfo.outputPath('us52-fills.png'), fullPage: true });
 
       await page.locator('[data-view-tab="trade"]').click();
-      await expect(page.locator('[data-kpi="exposure"]')).toContainText('0.00%');
+      await expect(page.locator('[data-kpi="positions"]')).toContainText('0.00%');
       const pnl = page.locator('[data-kpi="pnl"]');
       await expect(pnl).not.toContainText(/unread|尚未读取|—/);
       await expect(pnl.locator('.dsh-invest-executor-session-trade-kpi-value')).toContainText(/\d/u);

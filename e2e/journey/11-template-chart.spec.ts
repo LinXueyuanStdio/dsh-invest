@@ -39,14 +39,18 @@ test(
     const path = join(workspaceDir(), '.dsh', 'invest', 'charts', slug!, 'chart.json');
     await expect.poll(async () => {
       const doc = JSON.parse(await readFile(path, 'utf8')) as {
-        studies?: { title?: string }[];
+        studies?: { title?: string; source?: string }[];
         drawings?: unknown[];
       };
-      const names = (doc.studies ?? []).map((one) => one.title ?? '').join(' ');
+      /*
+       * 页面恢复图上的指标时会把 Vela 句柄上的 title 写回文档（脚本指标统一是
+       * "Indicator"），模板给标题会被覆盖；产出物认脚本文本，标题只作补充。
+       */
+      const text = (doc.studies ?? []).map((one) => `${one.title ?? ''}\n${one.source ?? ''}`).join('\n');
       return {
         studies: doc.studies?.length ?? 0,
-        hasBb: /bollinger|BB/iu.test(names),
-        hasMacd: /macd/iu.test(names),
+        hasBb: /bollinger/iu.test(text),
+        hasMacd: /macd/iu.test(text),
         drawings: doc.drawings?.length ?? 0,
       };
     }, { timeout: 60_000 }).toMatchObject({ hasBb: true, hasMacd: true, drawings: 1 });
