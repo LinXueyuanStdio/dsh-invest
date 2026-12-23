@@ -411,6 +411,7 @@ jobs:
     # 这些只在对应套件被选中时才有意义；运行器从启动环境传给宿主，
     # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。
     env:
+      E2E_STATIC_BASE_URL: https://docs.dsh-invest.com/e2e/${{ github.run_id }}
       APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
       APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
       BINANCE_API_KEY: ${{ secrets.BINANCE_API_KEY }}
@@ -457,21 +458,73 @@ jobs:
           grep: ${{ inputs.grep }}
           dsh-version: ${{ steps.setup-dsh.outputs.version }}
 
-  # 保留期只管「7 天前的」。一天里反复重跑同一个套件照样能堆出几十份，
-  # 所以再按「每个套件只留最新两份」收一次 —— 排序键是 created_at 的降序，
-  # 新产物刚上传，永远不会被这一刀删掉。
-  #
-  # 删除失败不拦 workflow —— 它的产出是存储，不是判据。
+  # 收尾：把本次所有套件的 HTML 报告与截图收集成 docs 分支下的静态报告，
+  # 同时清理历史 Actions artifact。静态站只留 HTML 与压缩后的截图，trace zip
+  # 留在 Actions artifact 里 —— 全部塞进静态站会让 GitHub Pages 超过 1 GB 上限。
   cleanup:
     needs: e2e
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       actions: write
-    continue-on-error: true
+      contents: write
+    # 与 Docs workflow 同一个并发组，避免两边同时改写 docs 分支。
+    concurrency:
+      group: docs-${{ github.ref }}
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: 下载本次 e2e 报告与截图
+        uses: actions/download-artifact@v8.0.2
+        continue-on-error: true
+        with:
+          pattern: e2e-*-*
+          path: ci-artifacts
+
+      - name: 检出 docs 分支
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: docs
+          path: docs-site
+          fetch-depth: 1
+
+      - name: 安装截图压缩工具
+        run: |
+          if ! command -v pngquant >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq pngquant
+          fi
+
+      - name: 生成 e2e 静态报告
+        env:
+          E2E_ARTIFACT_DIR: ci-artifacts
+          E2E_DOCS_DIR: docs-site
+          E2E_RUN_ID: ${{ github.run_id }}
+          E2E_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          E2E_SITE_BASE_URL: https://docs.dsh-invest.com
+          E2E_KEEP_RUNS: '3'
+          E2E_SITE_MAX_BYTES: '900000000'
+        run: node scripts/e2e/site.mjs
+
+      - name: 发布 e2e 静态报告到 docs 分支
+        working-directory: docs-site
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add e2e
+          if git diff --cached --quiet; then
+            echo "e2e 静态报告没有变化"
+            exit 0
+          fi
+          git commit -m "ci(e2e): publish run ${GITHUB_RUN_ID}"
+          git push origin HEAD:docs
+
       - name: 删除每个套件多余的历史产物
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

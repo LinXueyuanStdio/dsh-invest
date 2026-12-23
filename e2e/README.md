@@ -167,6 +167,9 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
 - **汇总**：`reporters/summary-reporter.ts` 把用例结果写成 `artifacts/e2e/summary.json`，
   `scripts/e2e/summary.mjs` 在 CI 里生成 job summary（环境、通过/失败/跳过/重试统计、
   失败用例与错误，并链接 HTML 报告 artifact）；本地没有 `GITHUB_STEP_SUMMARY` 时打印到终端。
+  CI 收尾 job 还会把所有套件的 HTML 报告与压缩后的截图收进 docs 分支的
+  `e2e/<run>/`，静态地址是 `https://docs.dsh-invest.com/e2e/<run>/<套件>/<平台>/`；
+  trace zip 留在 Actions artifact，不进入静态站。
 - **隔离**：`scripts/e2e/run.mjs` 用临时 `DSH_HOME` + 临时工作区；不碰开发机 profile。
   host 半改动必须重启 dsh，浏览器半刷新页面即可。
 
@@ -189,7 +192,7 @@ DSH_E2E_KEEP=1 pnpm run e2e:run                         # 保留临时 HOME/工�
 接到 `.tmp/e2e-cache`，下一次运行直接命中；设置、自选、日志与凭据仍留在临时 HOME。
 `DSH_E2E_NO_CACHE=1` 跑冷启动，`DSH_E2E_CACHE_DIR=...` 换目录（CI 用工作区里的
 `.e2e-cache` 交给 actions/cache，按套件与平台每周滚动）。两个 e2e 抢同一个目录时，
-后到的自动冷启动。e2e 的截图与报告只作为 artifact 上传，不进入缓存。
+后到的自动冷启动。e2e 的截图与报告会进入静态站点，原始 trace 留在 artifact，不进入缓存。
 
 ## 装一遍（不属于套件矩阵）
 

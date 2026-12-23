@@ -13,6 +13,7 @@ const platform = process.env.E2E_PLATFORM ?? '(unknown)';
 const suitePath = process.env.E2E_PATH ?? '';
 const dshVersion = process.env.E2E_DSH_VERSION ?? '';
 const artifactUrl = process.env.E2E_ARTIFACT_URL ?? '';
+const staticBase = (process.env.E2E_STATIC_BASE_URL ?? '').replace(/\/+$/u, '');
 const repo = process.env.GITHUB_REPOSITORY ?? '';
 const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
 const runId = process.env.GITHUB_RUN_ID ?? '';
@@ -93,6 +94,10 @@ if (summary === undefined) {
 
   if (artifactUrl !== '') {
     lines.push(`${link('下载 HTML 报告与截图', artifactUrl)}（含 trace 与失败截图）`, '');
+  }
+  if (staticBase !== '') {
+    const staticUrl = `${staticBase}/${encodeURIComponent(suite)}/${encodeURIComponent(platform)}/`;
+    lines.push(`${link('打开静态报告', staticUrl)}（截图已压缩，trace 留在 Actions artifact）`, '');
   }
 
   if (failed.length > 0) {

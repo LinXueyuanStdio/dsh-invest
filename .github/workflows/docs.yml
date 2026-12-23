@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: docs-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-deploy:
@@ -53,6 +53,14 @@ jobs:
           test -d apps/docs/dist/data-sources
           test -d apps/docs/dist/provider-manifest
           test -d apps/docs/dist/venues
+      # e2e 收尾 job 会把静态报告写进 docs 分支的 e2e/；重发布文档时一起带上。
+      - name: 保留 e2e 静态报告
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin docs
+          if git cat-file -e FETCH_HEAD:e2e 2>/dev/null; then
+            git archive FETCH_HEAD e2e | tar -x -C apps/docs/dist
+          fi
       - name: 发布到 docs 分支
         uses: peaceiris/actions-gh-pages@v4.1.0
         with:
