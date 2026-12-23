@@ -1,0 +1,29 @@
+name: Dependency Review
+
+# 依赖只在 PR 上判：新加或升级的依赖里有没有高危漏洞。
+# 不做许可证黑名单 —— 仓库自己就带 AGPL 子插件（dsh-invest-pine 依赖 pinets 与
+# @luxalgo/vela-pinets），deny-licenses 会把本来合法的依赖升级也拦下来。
+on:
+  pull_request:
+    paths:
+      - pnpm-lock.yaml
+      - "**/package.json"
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  dependency-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure

@@ -82,6 +82,7 @@ jobs:
           LONGBRIDGE_CLIENT_ID: ${{ secrets.LONGBRIDGE_CLIENT_ID }}
           LONGBRIDGE_ACCESS_TOKEN: ${{ secrets.LONGBRIDGE_ACCESS_TOKEN }}
         run: |
+          # shellcheck disable=SC2016
           node --input-type=module -e '
             /*
              * 套件清单：唯一事实源。每个含 spec 的套件目录登记一条，一条就是一个

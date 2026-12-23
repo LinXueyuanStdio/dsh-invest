@@ -1,0 +1,31 @@
+name: Actionlint
+
+# 工作流自己也是代码：e2e 的套件矩阵是手写脚本，release 的输入与权限写得错一个键，
+# 只在 Actions 上跑红一次才会发现。这里只盯工作流改动的提交，不拦其它 PR。
+on:
+  pull_request:
+    paths:
+      - .github/workflows/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/**
+  workflow_dispatch:
+
+concurrency:
+  group: actionlint-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: GitHub Actions 工作流静态检查
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
