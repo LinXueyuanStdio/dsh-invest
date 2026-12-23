@@ -30,7 +30,6 @@ import {
   SESSION_SCRIPT_MAX_COUNT, checkScriptInput, foldScripts, scriptDigest, scriptMetaOf, seedScriptEvent,
   type SeedSessionScript,
 } from './executor-session-scripts.ts';
-import { buildExecutorSessionHeader } from './executor-session-header.ts';
 import { createExecutorSessionService } from './executor-session-service.ts';
 import {
   ExecutorRecoveryError,
@@ -1295,6 +1294,8 @@ export function createExecutorSessionHost(
         await inFlight.catch(() => undefined);
         return false;
       }
+      // stop 受理时立即取消排队的同步。等落盘和撤单都完成才退订会与最终对账竞争。
+      detachAccountWatches(executorSessionId);
       const run = (async (): Promise<boolean> => {
         // release 会补 scheduler/stopped（经 compose 落盘），必须排在 session/stopped 之前。
         try {

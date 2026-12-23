@@ -613,7 +613,7 @@ test('prime 接入时先公布一次账户快照', async () => {
   const executor = adapt(legacy({
     settleCurrency: 'USDT',
     async snapshot() {
-      return { cash: 10_000, positions: [] };
+      return { cash: 10_000, equity: 10_000, positions: [] };
     },
   }), { append });
 
@@ -930,4 +930,34 @@ test('place 结果里的 legs 写成各自的挂单，带 protective 与腿类�
     clientOrderId: 'leg-sl-client', status: 'ack', side: 'sell', orderType: 'stop-market',
     kind: 'protective', qty: 1, price: 90, venueOrderId: 'leg-sl',
   });
+});
+
+test('反向合约改单同步新增成交价、面值、手续费，重复同步不重记', async () => {
+  const sink = collector();
+  const instrument = { venue: 'binance', ticker: 'BTC/USD:BTC', market: 'inverse-btc' };
+  const order = { clientOrderId: 'cm', instrument, qty: 3, price: 60000, filledQty: 1, filledNotional: 100, feeNotional: 0.2 };
+  const view = { status: 'partial' as const, filledQty: 2, filledNotional: 200, incrementalPrice: 59100, feeNotional: 0.5 };
+  const executor = adapt(legacy({
+    async openOrders() { return [{ ...order, side: 'buy', type: 'limit' }]; },
+    async modify() { return view; },
+    async orderStatus() { return view; },
+  }), { append: sink.append, marketType: 'inverse-btc' });
+  await executor.submit(call('order.modify', { clientOrderId: 'cm', price: 59900 }));
+  await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'accepted' });
+  await executor.syncOrders?.({ orders: [order] });
+  const fills = sink.events.filter(event => event.type === 'fill/fill');
+  expect(fills).toHaveLength(1);
+  expect(fills[0]?.data).toMatchObject({ price: 59100, qty: 1, fee: 0.3, notional: 100 });
+});
+
+test('反向合约未给成交价时保留待对账状态，不能把面值当作成交价', async () => {
+  const sink = collector();
+  const executor = adapt(legacy({
+    async orderStatus() { return { status: 'filled', filledQty: 2, filledNotional: 200 }; },
+  }), { append: sink.append, marketType: 'inverse-btc' });
+  const order = { clientOrderId: 'cm', instrument: { venue: 'binance', ticker: 'BTC/USD:BTC', market: 'inverse-btc' }, qty: 2, price: 60000, filledQty: 0 };
+  await executor.recover?.({ orders: [order] });
+  await executor.syncOrders?.({ orders: [order] });
+  expect(sink.events.map(event => event.type)).not.toContain('fill/fill');
+  expect(sink.events.map(event => event.type)).not.toContain('order/filled');
 });
