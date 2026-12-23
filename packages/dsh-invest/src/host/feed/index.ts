@@ -213,6 +213,13 @@ export interface FetchJsonInit {
   body?: string;
   /** 只要原始字节；不解析 JSON/文本。 */
   binary?: true;
+  /**
+   * 本次请求的超时（毫秒）；缺省用宿主统一的 {@link DEFAULT_TIMEOUT_MS}。
+   *
+   * 只给确知「一个合法响应本来就要很久」的大文件读取用（如 TDX 盘后包约
+   * 2.7MB / 9s）：它们会稳定超过 10s 的默认值，失败一次还会把主机推进退避。
+   */
+  timeoutMs?: number;
 }
 
 /** `fetch` 的可注入面(比 {@link FetchJson} 多一个 signal)。 */
@@ -382,6 +389,11 @@ export function createFetchJson(
     let bytes: Uint8Array | undefined;
     /** 真正拨了几枪(重拨算在内),错误消息据此说清「试过几次」。 */
     let dials = 0;
+    const requestTimeoutMs = init?.timeoutMs !== undefined
+      && Number.isFinite(init.timeoutMs)
+      && init.timeoutMs > 0
+      ? init.timeoutMs
+      : timeoutMs;
     try {
       /*
        * 超时**从真正拨号那一刻**开始算,不是从排队那一刻。
@@ -391,7 +403,7 @@ export function createFetchJson(
        * 于是慢链路上图表会整分钟不动。这正是要消灭的那种假失败。
        */
       const dial = (): Promise<Awaited<ReturnType<FetchImpl>>> => {
-        signal = AbortSignal.timeout(timeoutMs);
+        signal = AbortSignal.timeout(requestTimeoutMs);
         dials += 1;
         return doFetch(url, { ...init, signal });
       };
@@ -465,7 +477,7 @@ export function createFetchJson(
       if (isAbortError(error)) {
         // 带核心错误码：驱动自己的 classifyError 只认识各自上游的异常，不该让它
         // 把一条中文超时提示猜成 fatal（湖里曾因此把超时写成永久 error attempt）。
-        throw new FeedError('upstream-error', `上游请求超时(${timeoutMs}ms),请稍后重试。`);
+        throw new FeedError('upstream-error', `上游请求超时(${String(requestTimeoutMs)}ms),请稍后重试。`);
       }
       /*
        * 原文只有一句 `fetch failed`（实际的 errno 在 `cause.code` 里），面板上

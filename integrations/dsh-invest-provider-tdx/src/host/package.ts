@@ -50,6 +50,11 @@ export async function readPackage(port: TdxPort, date: string): Promise<Map<stri
     response = await port.fetchJson(packageUrl(date), {
       binary: true,
       headers: { 'user-agent': USER_AGENT, accept: 'application/zip' },
+      /*
+       * 全市场盘后包约 2.7MB，实测单次 9s 上下，贴着宿主默认的 10s 超时。
+       * 慢一点就被判超时：一次失败还会把主机推进退避，下载 Intent 直接卡死。
+       */
+      timeoutMs: 30_000,
     });
   } catch (error) {
     throw new TdxError(

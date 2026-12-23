@@ -190,3 +190,18 @@ export const HOME_RANKING_SEED: readonly HomeRankingSeed[] = Object.freeze([
 
   seed('sina:world-indices', 'global', '全球指数', 'World indices', 10, 'quotes', 'sina:world-indices', undefined, 'sina'),
 ]);
+
+const SCENE_BY_RANKING = new Map(HOME_RANKING_SEED.map((one) => [one.id, one.dataset.scene]));
+
+/**
+ * 内置榜的 scene id。
+ *
+ * 控制 dataset 缺帧时浏览器靠它兜底：同义多源的榜必须继续按 scene 订阅，
+ * 不能退回条目上的主导出 dataset —— 那会绕过场景层的 pin/exclude 选择。
+ * 不在共享目录里的下游榜没有这个兜底，仍按宿主视图的 resolved 订阅。
+ * @param id - 榜单 id。
+ * @returns scene id；不是内置榜时 undefined。
+ */
+export function rankingSceneOf(id: string): string | undefined {
+  return SCENE_BY_RANKING.get(id);
+}

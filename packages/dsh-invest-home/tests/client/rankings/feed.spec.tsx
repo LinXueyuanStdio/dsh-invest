@@ -28,6 +28,7 @@ const ENTRY: RankingEntry = {
 interface Fake {
   readonly api: InvestDataApi;
   readonly subscribe: ReturnType<typeof vi.fn>;
+  readonly sceneSubscribe: ReturnType<typeof vi.fn>;
   readonly off: ReturnType<typeof vi.fn>;
   emit(data: unknown): void;
   fail(error: unknown): void;
@@ -39,7 +40,7 @@ function makeData(): Fake {
   let onError: ((error: unknown) => void) | undefined;
   let onStatus: ((value: 'live' | 'retrying' | 'down') => void) | undefined;
   const off = vi.fn();
-  const subscribe = vi.fn((
+  const wire = () => vi.fn((
     _dataset: string,
     _params: unknown,
     next: (event: { data: unknown; asOf: number }) => void,
@@ -52,19 +53,22 @@ function makeData(): Fake {
     status?.('live');
     return off;
   });
+  const subscribe = wire();
+  const sceneSubscribe = wire();
   return {
     api: {
       subscribe: subscribe as unknown as InvestDataApi['subscribe'],
       refresh: vi.fn(),
       peek: vi.fn(),
       scene: {
-        subscribe: subscribe as unknown as InvestDataApi['subscribe'],
+        subscribe: sceneSubscribe as unknown as InvestDataApi['subscribe'],
         refresh: vi.fn(),
         peek: vi.fn(),
       },
       status: () => 'live' as const,
     },
     subscribe,
+    sceneSubscribe,
     off,
     emit(data) { onData?.({ data, asOf: 1 }); },
     fail(error) { onError?.(error); },
@@ -94,6 +98,37 @@ describe('榜单数据 hook', () => {
     const next = makeData();
     mounted.rerender(createElement(Probe, { data: next.api, active: false }));
     expect(next.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('控制 dataset 缺帧时按共享目录的 scene 订阅，不退回主导出 dataset', async () => {
+    const fake = makeData();
+    const entry: RankingEntry = {
+      ...ENTRY,
+      id: 'eastmoney:a-share-losers',
+      dataset: { id: 'eastmoney:a-share-movers', params: { limit: 100 } },
+      itemsPath: 'losers',
+    };
+    mounted = mount(createElement(Probe, { data: fake.api, entry, active: true }));
+    await flush();
+    expect(fake.subscribe).not.toHaveBeenCalled();
+    expect(fake.sceneSubscribe).toHaveBeenCalledTimes(1);
+    expect(fake.sceneSubscribe.mock.calls[0]?.[0]).toBe('home:ranking:eastmoney.a-share-losers');
+    expect(fake.sceneSubscribe.mock.calls[0]?.[1]).toEqual({ limit: 100 });
+  });
+
+  it('旧宿主的数据面没有 scene 时仍按条目自己的 dataset 订阅', async () => {
+    const fake = makeData();
+    const oldApi = { ...fake.api, scene: undefined } as unknown as InvestDataApi;
+    const entry: RankingEntry = {
+      ...ENTRY,
+      id: 'eastmoney:a-share-losers',
+      dataset: { id: 'eastmoney:a-share-movers', params: { limit: 100 } },
+      itemsPath: 'losers',
+    };
+    mounted = mount(createElement(Probe, { data: oldApi, entry, active: true }));
+    await flush();
+    expect(fake.subscribe).toHaveBeenCalledTimes(1);
+    expect(fake.subscribe.mock.calls[0]?.[0]).toBe('eastmoney:a-share-movers');
   });
 
   it('载荷点名 unavailable 时给可重试的 unavailable，不是 empty', async () => {

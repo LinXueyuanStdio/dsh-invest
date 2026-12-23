@@ -158,6 +158,8 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const [selectedHandle, setSelectedHandle] = useState<string | undefined>();
   const [loadingNative, setLoadingNative] = useState(true);
   const [loadingLibrary, setLoadingLibrary] = useState(true);
+  /** 同步标记：防止滚动哨兵在换源/换搜索的同一个提交里，用旧的 nextOffset 抢先发 loadMore。 */
+  const loadingLibraryRef = useRef(false);
   const [libraryError, setLibraryError] = useState<string | undefined>();
   const [nativeError, setNativeError] = useState<string | undefined>();
   const [sources, setSources] = useState<readonly LibrarySource[]>([]);
@@ -213,12 +215,14 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   }, []);
 
   /** 读一页指标库。 */
-  const loadLibrary = useCallback(async (offset = 0): Promise<void> => {
+  const loadLibrary = useCallback(async (offset = 0, preserveRows = false): Promise<void> => {
     const seq = requestSeq.current + 1;
     requestSeq.current = seq;
+    loadingLibraryRef.current = true;
     setLoadingLibrary(true);
     setLibraryError(undefined);
-    if (offset === 0) setLibrary([]);
+    // 收藏后原地刷新时保留旧行：先清空会让「选中项」短暂不存在，选中态被重置回第一行。
+    if (offset === 0 && !preserveRows) setLibrary([]);
     try {
       const categories = [...families];
       const shared = {
@@ -265,7 +269,10 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       setLibraryError(reason instanceof Error ? reason.message : String(reason));
       if (offset === 0) setLibrary([]);
     } finally {
-      if (seq === requestSeq.current) setLoadingLibrary(false);
+      if (seq === requestSeq.current) {
+        loadingLibraryRef.current = false;
+        setLoadingLibrary(false);
+      }
     }
   }, [api.locale, families, query, sort, sourceId, tab]);
 
@@ -327,7 +334,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
     const root = listRef.current;
     if (sentinel === null || root === null || typeof IntersectionObserver === 'undefined') return undefined;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
+      if (entries.some((entry) => entry.isIntersecting) && !loadingLibraryRef.current) {
         void loadLibrary(libraryPage.nextOffset ?? library.length);
       }
     }, { root, rootMargin: '240px' });
@@ -558,7 +565,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       } else {
         setLibrary((current) => current.map((item) => item.id === entry.id ? { ...item, favorite: next } : item));
       }
-      await loadLibrary(0);
+      await loadLibrary(0, true);
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : String(reason));
     }

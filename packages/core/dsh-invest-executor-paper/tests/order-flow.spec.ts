@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { joinQueue } from '../src/index.ts';
 import type { ExecutorScope, OrderIntent, PaperOrderFlow, RestingOrder, TradingAccount, TradingExecutor } from 'dsh-invest';
 import { createBinanceSpotPaperExecutor } from '../../../../integrations/dsh-invest-provider-binance/src/host/binance-spot-paper.ts';
 import { createBinanceUsdmPaperExecutor } from '../../../../integrations/dsh-invest-provider-binance/src/host/binance-usdm-paper.ts';
@@ -220,4 +221,19 @@ it.each(cases)('%s %s %s 重启后不能再吃同一张盘口中的已成交档�
   expect(single).toMatchObject({ qty: unit });
   expect((single as { price: number }).price).toBeCloseTo(price * 1.02);
   expect((await restored.snapshotExecutorSession!(account, 's')).positions[0]?.qty).toBe(3 * unit);
+});
+
+
+it('盘口看不到前方排队量时 queue 不写出 ahead: undefined（会话事件不能带 undefined）', () => {
+  const flow: PaperOrderFlow = {
+    epoch: 'A', seq: 0, tier: 'depth-trades', trades: [],
+    depth: { bids: [{ price: 101, volume: 1 }], asks: [] },
+  };
+  const order = {
+    side: 'buy' as const, price: 100, qty: 1, createdAt: 0, filledQty: 0,
+  };
+  joinQueue(flow, order, []);
+  expect(order.queue).toMatchObject({ epoch: 'A', seq: 0, priority: 1 });
+  expect(Object.hasOwn(order.queue!, 'ahead')).toBe(false);
+  expect(JSON.parse(JSON.stringify(order.queue))).not.toHaveProperty('ahead');
 });

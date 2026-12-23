@@ -18,6 +18,14 @@ interface QueueOrder {
   queue?: QueuePosition;
 }
 
+/**
+ * `ahead` 未知时**不能**把 undefined 写进对象：会话事件按 lossless JSON 校验，
+ * 带 undefined 的键会被整条拒绝（invalid-envelope）。
+ */
+function queuePosition(epoch: string, seq: number, priority: number, ahead: number | undefined): QueuePosition {
+  return ahead === undefined ? { epoch, seq, priority } : { epoch, seq, ahead, priority };
+}
+
 export function parseQueue(value: unknown): QueuePosition | undefined {
   if (value === undefined) return undefined;
   const q = value as QueuePosition;
@@ -61,7 +69,7 @@ export function joinQueue(flow: PaperOrderFlow | null, order: QueueOrder, others
   const priority = others.reduce((n, other) => Math.max(n, other.queue?.priority ?? 0), 0) + 1;
   const tier = flow?.tier ?? 'depth-trades';
   const ahead = flow === null ? undefined : tier === 'depth' ? depthAhead(flow, order) : visible(flow, order);
-  order.queue = flow ? { epoch: flow.epoch, seq: flow.seq, ahead, priority }
+  order.queue = flow ? queuePosition(flow.epoch, flow.seq, priority, ahead)
     : { epoch: '', seq: 0, priority };
 }
 
@@ -142,7 +150,7 @@ function advanceDepth<T extends QueueOrder>(
     const q = order.queue;
     if (!q) continue;
     if (q.epoch !== flow.epoch) {
-      order.queue = { epoch: flow.epoch, seq: flow.seq, priority: q.priority, ahead: depthAhead(flow, order) };
+      order.queue = queuePosition(flow.epoch, flow.seq, q.priority, depthAhead(flow, order));
       continue;
     }
     if (q.seq >= flow.seq) continue;
@@ -194,10 +202,13 @@ function advanceDepthTrades<T extends QueueOrder>(flow: PaperOrderFlow, orders: 
     if (q.epoch === flow.epoch && q.seq > flow.seq) return false;
     if (q.epoch !== flow.epoch || q.seq < start - 1) {
       // 断线、重启、丢帧都重新排在可见量之后，跳过缺口期间的成交。
-      order.queue = { epoch: flow.epoch, seq: flow.seq, priority: q.priority, ahead: visible(flow, order) };
+      order.queue = queuePosition(flow.epoch, flow.seq, q.priority, visible(flow, order));
       return false;
     }
-    if (q.seq === flow.seq) q.ahead ??= visible(flow, order);
+    if (q.seq === flow.seq) {
+      const ahead = visible(flow, order);
+      if (q.ahead === undefined && ahead !== undefined) q.ahead = ahead;
+    }
     return q.seq < flow.seq;
   }).sort((a, b) => a.side !== b.side ? (a.side === 'buy' ? -1 : 1)
     : (a.side === 'buy' ? b.price - a.price : a.price - b.price)
@@ -232,7 +243,10 @@ function advanceDepthTrades<T extends QueueOrder>(flow: PaperOrderFlow, orders: 
   }
   for (const order of active) {
     order.queue!.seq = flow.seq;
-    order.queue!.ahead ??= visible(flow, order);
+    if (order.queue!.ahead === undefined) {
+      const ahead = visible(flow, order);
+      if (ahead !== undefined) order.queue!.ahead = ahead;
+    }
   }
   return fills;
 }

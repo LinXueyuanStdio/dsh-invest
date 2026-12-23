@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DatasetVia, InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeRankingView } from '../../shared/rankings.ts';
+import { rankingSceneOf } from '../../shared/rankings.ts';
 import { canonicalDatasetKey, staleAfterMs } from '../discover/use-card-data.ts';
 import { asRecord } from '../services.ts';
 import { rowsOf } from './rows.ts';
@@ -153,10 +154,18 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
   const entryRef = useRef(entry);
   entryRef.current = entry;
   const entryKey = `${entry.id}\u0000${entry.itemsPath}\u0000${entry.unavailablePath ?? ''}\u0000${entry.section ?? ''}`;
-  const target = view?.resolved
-    ?? (entry.dataset === undefined
-      ? undefined
-      : { id: entry.dataset.id, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }), via: 'dataset' as const });
+  /*
+   * 控制 dataset 缺帧时不能退回主导出 dataset：多源榜的候选与 pin/exclude 只在
+   * 场景层，直订主源会绕过它。共享目录已经声明了这条榜的 scene，先按 scene 订阅，
+   * 等宿主视图到了再用 resolved。
+   */
+  const scene = data?.scene === undefined ? undefined : rankingSceneOf(entry.id);
+  const fallbackTarget = entry.dataset === undefined
+    ? undefined
+    : scene === undefined
+      ? { id: entry.dataset.id, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }), via: 'dataset' as const }
+      : { id: scene, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }), via: 'scene' as const };
+  const target = view?.resolved ?? fallbackTarget;
   /*
    * 兜底身份：宿主把订阅切到场景后，上一轮会话可能是按 dataset 身份缓存的
    * （控制 dataset 晚到、换源、旧宿主）。只按解析后的身份读会在那种时候整片漏掉，
