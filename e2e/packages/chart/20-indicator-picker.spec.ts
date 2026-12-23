@@ -73,7 +73,11 @@ test.describe('US 指标选择器', () => {
     // 收藏：官方源 EMA 详情星标 → 收藏 tab 出现。
     await dialog.getByRole('tab', { name: /全部|All/ }).click();
     await search.fill('ema');
-    const ema = dialog.locator('.dsh-invest-indicator-row').filter({ hasText: /EMA|指数均线/ }).first();
+    // 热门排序里内置 EMA 也叫 EMA，会被先选中；这条要验证的是官方源的收藏。
+    const ema = dialog.locator('.dsh-invest-indicator-row')
+      .filter({ hasText: /EMA|指数均线/ })
+      .filter({ hasText: /Official source|官方源/ })
+      .first();
     await expect(ema).toBeVisible({ timeout: 20_000 });
     await ema.click();
     const star = dialog.locator('.dsh-invest-indicator-favorite');

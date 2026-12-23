@@ -27,7 +27,7 @@ test.describe('US-42 待审批接管 composer 与 dock', () => {
     await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ok: true, rows: [{ ticker: 'BTC/USDT', description: 'BTC / USDT' }] }),
+      body: JSON.stringify({ ok: true, rows: [{ ticker: 'BTC/USDT', venue: 'binance', market: 'spot', description: 'BTC / USDT' }] }),
     }));
 
     await openTrading(page);
@@ -43,6 +43,8 @@ test.describe('US-42 待审批接管 composer 与 dock', () => {
     await ticket.locator('[data-ticket-instrument-picker]').click();
     const picker = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
     await expect(picker).toBeVisible({ timeout: 15_000 });
+    // 先点列表行聚焦到该标的，右侧场馆行才会出现。
+    await picker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'BTC/USDT' }).click();
     await picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' }).click();
     await expect(picker).toBeHidden({ timeout: 10_000 });
     await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('BTC/USDT', { timeout: 10_000 });

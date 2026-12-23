@@ -23,7 +23,7 @@ test('审批卡出现，批准请求打到 host，随后 composer 折叠', async
     const parts = url.pathname.split('/').filter((part) => part !== '');
     if (parts.length !== 3) { await route.fallback(); return; }
     const response = await route.fetch();
-    const body = await response.json() as { approvals?: unknown[]; executors?: { executorId: string; accountId: string }[] };
+    const body = await response.json() as { approvals?: unknown[]; executors?: { executorId: string; accountId: string }[]; asOfSeq?: number };
     const executor = body.executors?.[0];
     if (executor !== undefined) {
       body.approvals = approved ? [] : [{
@@ -33,6 +33,8 @@ test('审批卡出现，批准请求打到 host，随后 composer 折叠', async
         reason: '超过本会话单笔上限', remainingMs: 300_000, policy: 'human', deadline: Date.now() + 300_000,
       }];
     }
+    // 替身只在首帧；不订阅 view 流，否则实时流的 view/replace 会把它盖掉。
+    body.asOfSeq = 0;
     await route.fulfill({ response, json: body });
   });
 
@@ -49,6 +51,8 @@ test('审批卡出现，批准请求打到 host，随后 composer 折叠', async
   await shell.locator('[data-approval-action="allow"]').click();
   await expect(shell.locator('[data-approval-composer]')).toHaveCount(0, { timeout: 15_000 });
   expect(approvalPosts).toBe(1);
-  await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'true');
+  // composer 退场后 dock 回到画面（审批期间它被 composer-dock 的 hidden 带走）。
+  await expect(shell.locator('.dsh-invest-executor-session-composer-dock')).not.toHaveAttribute('hidden', '');
+  await expect(shell.locator('[data-dock]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('approval-collapsed.png'), fullPage: true });
 });

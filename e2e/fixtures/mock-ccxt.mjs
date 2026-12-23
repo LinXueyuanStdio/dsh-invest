@@ -173,7 +173,7 @@ class MockExchange {
   async unwatchOrderBook() {}
 
   async fetchOrderBook(symbol, limit = 20) {
-    const base = priceOf(symbol);
+    const base = priceOf(symbol) * (this.state.markRise.get(symbol) ?? 1);
     const count = Math.max(1, Math.min(Number(limit) || 20, 20));
     const bids = [];
     const asks = [];
@@ -204,9 +204,22 @@ class MockExchange {
      */
     if (this.markets === undefined) await this.loadMarkets();
     const id = `mock-${this.nextOrder++}`;
-    const filled = type === 'market' ? amount : 0;
     /* 市价成交用当前标记价（含买入后的上行），否则平仓永远按原始价成交、收益恒为 0。 */
     const mark = priceOf(symbol) * (this.state.markRise.get(symbol) ?? 1);
+    /*
+     * 限价单只在穿价时成交（与真实交易所一致）：买价 ≥ 卖一 / 卖价 ≤ 买一。
+     *
+     * 实盘账户只接受限价单（order-gate 的 market-not-allowed-live），所以 RSI 故事
+     * 的 agent 必须下会成交的限价单，而不是市价单。
+     */
+    const bestAsk = Number((mark * 1.001).toFixed(2));
+    const bestBid = Number((mark * 0.999).toFixed(2));
+    const filled = type === 'market'
+      ? amount
+      : (typeof price === 'number' && price > 0
+        && (side === 'buy' ? price >= bestAsk : price <= bestBid)
+        ? amount
+        : 0);
     const average = price ?? mark;
     const cost = filled * average;
     const fee = cost * 0.001;

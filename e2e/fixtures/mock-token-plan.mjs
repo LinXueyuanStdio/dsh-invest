@@ -124,6 +124,22 @@ function orderTargetOf(text) {
 }
 
 /**
+ * 目标账户能下的标的。
+ *
+ * `executorId` 是 `mode:venue:market`（例如 `live:ccxt.gate:spot`）：账户连的是
+ * 哪家，就只能下那家的标的 —— 风控按账户的 `market` 校验，硬写 binance
+ * linear-usdt 会撞 `market-mismatch`。
+ */
+function instrumentOf(target) {
+  const parts = String(target?.executorId ?? '').split(':');
+  return {
+    venue: parts[1] ?? 'binance',
+    market: parts[2] ?? 'linear-usdt',
+    ticker: 'BTC/USDT',
+  };
+}
+
+/**
  * 一轮里模型要做的下一步。
  *
  * 两条用户消息（买入 / 平仓）各走「读动作 → 提交 → 收尾」；靠历史里的工具
@@ -142,6 +158,7 @@ function chatTurnOf(messages) {
   if (calls === 1) {
     const target = orderTargetOf(lastToolText(messages));
     if (target === undefined) return { text: '没有找到可下单的实盘执行会话。' };
+    const instrument = instrumentOf(target);
     return {
       tool: {
         name: 'executor.submit',
@@ -149,9 +166,14 @@ function chatTurnOf(messages) {
           executorSessionId: 'live',
           name: 'order.place',
           target,
+          /*
+           * 实盘账户只接受限价单（`market-not-allowed-live`）。价格取会穿价成交的
+           * 一档：买 61,000（卖一 60,060），买入后 mock 标记价上行 10%，再以
+           * 65,000 的限价卖出（买一 65,934）。
+           */
           args: close
-            ? { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }, side: 'sell', type: 'market', qty: closeQty, referencePrice: 66_000 }
-            : { instrument: { venue: 'binance', market: 'linear-usdt', ticker: 'BTC/USDT' }, side: 'buy', type: 'market', qty: RSI_QTY, referencePrice: 60_000 },
+            ? { instrument, side: 'sell', type: 'limit', qty: closeQty, price: 65_000 }
+            : { instrument, side: 'buy', type: 'limit', qty: RSI_QTY, price: 61_000 },
           admission: 'immediate',
           rationale: close ? 'rsi e2e: 平掉 BTC/USDT 仓位' : 'rsi e2e: 买入 BTC/USDT',
         },

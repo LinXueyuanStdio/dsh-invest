@@ -53,10 +53,16 @@ test('Infoway 的插件详情页展示接入说明、外链与设置', async ({ 
   await page.screenshot({ path: testInfo.outputPath('infoway-plugin-settings.png'), fullPage: true });
 
   // 保存 → 刷新 → 重开:值真的写进了 profile 的 config(不是只改在内存里)。
+  // 登录门会在加载后过一拍才挂上来；它盖住表单时输入框是 inert，先再过一遍宿主门。
+  await passModalGates(page);
   await interval.fill('1100');
   const save = page.getByRole('button', { name: /^(Save|保存)$/ }).first();
   await expect(save).toBeEnabled({ timeout: 10_000 });
-  await save.click();
+  /*
+   * 宿主的「Get started」登录门会在加载后过一拍才挂上来（本机/CI 的 mac 上都
+   * 能撞到它盖住 Save）。每次点之前先过一遍宿主门。
+   */
+  await clickThroughGates(page, save);
   await expect(save).toBeDisabled({ timeout: 15_000 });
 
   await page.reload({ waitUntil: 'domcontentloaded' });

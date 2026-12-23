@@ -13,7 +13,7 @@ test.describe('US-41 Chat 列表两行轮次头', () => {
     await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ok: true, rows: [{ ticker: 'BTC/USDT', description: 'BTC / USDT' }] }),
+      body: JSON.stringify({ ok: true, rows: [{ ticker: 'BTC/USDT', venue: 'binance', market: 'spot', description: 'BTC / USDT' }] }),
     }));
     await openTrading(page);
     const seeded = await seedJsonlSession(page, unique('e2e-chat-list'), 'e2e-chat-list');
@@ -40,6 +40,8 @@ test.describe('US-41 Chat 列表两行轮次头', () => {
       await picker.click();
       const dialog = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
       await expect(dialog).toBeVisible({ timeout: 10_000 });
+      // 先点列表行聚焦到该标的，右侧场馆行才会出现。
+      await dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'BTC/USDT' }).click();
       await dialog.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' }).click();
       await expect(dialog).toBeHidden({ timeout: 10_000 });
       await expect(picker).toContainText('BTC/USDT');

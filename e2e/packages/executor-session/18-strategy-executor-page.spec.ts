@@ -61,7 +61,11 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
           ...(agentSessionId === '' ? {} : { agentSessionId }),
           scheduler: { kind: 'every', everyMs: 300_000 },
           riskMode: 'full-access',
-          accounts: [{ executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'paper', venue: 'binance', initialCash: 10000 }],
+          accounts: [{
+            executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'paper', venue: 'binance',
+            accountId: `paper:${strategyId}:binance:spot`, accountRef: `paper:${strategyId}:paper:binance:spot`,
+            instruments: [], initialCash: 10000,
+          }],
         }),
       });
       if (!createdSession.ok) throw new Error(`session ${createdSession.status}: ${await createdSession.text()}`);

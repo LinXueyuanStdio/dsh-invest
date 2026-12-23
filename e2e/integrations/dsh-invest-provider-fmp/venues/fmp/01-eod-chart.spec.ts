@@ -73,7 +73,7 @@ test.describe('FMP-1 EOD 图表', () => {
     const symbolsResponse = page.waitForResponse(
       (response) => response.url().includes('/data/fmp/symbols'),
       { timeout: 120_000 },
-    );
+    ).catch(() => undefined);
 
     await openChartTabs(page);
     const menu = await openMenu(page);
@@ -87,7 +87,13 @@ test.describe('FMP-1 EOD 图表', () => {
 
     // 响应监听要在点 tab 之前挂好:图表一挂载就会取数。
     const barsResponse = page.waitForResponse(
-      (response) => isFmpBarsUrl(response.url()) && response.request().method() === 'GET',
+      /*
+       * 图表首帧是「先画后补」的 partial 读：盘上没有数据时它**有意**回 200 +
+       * 空 bars，不会回源。判据要等随后那次补数据的完整读，不然永远读到空数组。
+       */
+      (response) => isFmpBarsUrl(response.url())
+        && !new URL(response.url()).searchParams.has('partial')
+        && response.request().method() === 'GET',
       { timeout: 60_000 },
     );
     await importDialog.locator('.dsh-invest-charts-import-confirm').click();
@@ -127,7 +133,7 @@ test.describe('FMP-1 EOD 图表', () => {
     const catalog = await symbolsResponse;
     // FMP 免费档的 active lists 偶发 402/429；目录接缝另有 provider/07 覆盖，
     // 这条故事的硬判据是图表和插件安装，目录只在 200 时追加拿证。
-    if (catalog.status() === 200) {
+    if (catalog !== undefined && catalog.status() === 200) {
       const symbolsBody = await catalog.json() as { symbols?: Array<{ ticker?: unknown; type?: unknown }> };
       const tickers = (symbolsBody.symbols ?? [])
         .map((one) => (typeof one.ticker === 'string' ? one.ticker : ''))
@@ -147,7 +153,7 @@ test.describe('FMP-1 EOD 图表', () => {
       await page.keyboard.press('Escape');
     } else {
       // eslint-disable-next-line no-console
-      console.log(`[e2e] FMP symbols HTTP ${catalog.status()}；跳过目录搜索断言`);
+      console.log(`[e2e] FMP symbols HTTP ${catalog?.status() ?? '—'}；跳过目录搜索断言`);
     }
 
     // 安装证据:设置 → 提供商配置 → 选择器里真的有它。

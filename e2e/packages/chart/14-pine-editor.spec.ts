@@ -2,7 +2,7 @@
  * 用户故事：在真实图表页打开 Pine 面板，写策略、运行、看历史、打开结果视图。
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { isBarsUrl, openChartTabs } from '../../support/chart.ts';
+import { isBarsUrl, openChartSlug, openChartTabs, seedPlainChart } from '../../support/chart.ts';
 
 async function openPinePanel(page: Page): Promise<Locator> {
   const panel = page.locator('.vela-panel.vela-panel-dsh-invest-pine');
@@ -39,8 +39,10 @@ test.describe('US-15 Pine 面板', () => {
   test('写策略、运行、历史、结果视图、新建与关闭标签', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width: 1440, height: 900 });
+    const slug = 'pine-editor-e2e';
+    await seedPlainChart(slug);
     const bars = page.waitForResponse((response) => isBarsUrl(response.url()), { timeout: 45_000 }).catch(() => undefined);
-    await openChartTabs(page);
+    await openChartSlug(page, slug);
     await bars;
 
     const panel = await openPinePanel(page);

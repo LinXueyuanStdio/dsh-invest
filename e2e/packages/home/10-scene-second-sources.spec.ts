@@ -3,10 +3,12 @@
  *
  * 做法：排除其余候选、钉住第二源、刷新页面，再打开对应的榜单/卡片。
  *
- * ⚠️ 已知限制：在隔离 e2e 里首页的**控制 dataset 没到达页面**（榜单目录与布局都
- * 停在默认值，`selection.sqlite` 里没有 `home:ranking:*` 样本），所以榜单面板回落到
- * 条目自己的主源。这条故事因此只能证明「面板出数 + pin/exclude 生效（/scenes）」，
- * 不能证明页面用的是第二源；`market:breadth` 那条不受影响，换源验证看它。
+ * 榜单页不能依赖控制 dataset 才走场景：它只补可用性与刷新下限，缺帧时客户端按
+ * 共享目录里声明的 scene 兜底（不能退回主导出 dataset，否则会绕过场景选择）。
+ * 出数后还看 `/scenes` 候选的 `lastSampleAt` 是否前进 —— 这证明页面确实通过场景
+ * 读了钉住的第二源，而不是碰巧从主源拿到了行。
+ * 若页面确实走了场景、但第二源自己返回 `upstream-error`/`rate-limited`，出数超时
+ * 按上游故障 skip；拿不到这条证据就照常判失败（不能拿 skip 盖住换源回归）。
  */
 
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
@@ -25,6 +27,16 @@ interface SceneCase {
   readonly chip?: RegExp;
   /** 截图文件名（ASCII）。 */
   readonly slug: string;
+}
+
+interface SceneView {
+  readonly id: string;
+  readonly next: string | null;
+  readonly candidates: readonly {
+    readonly source: string;
+    readonly lastSampleAt: number | null;
+    readonly lastError: { readonly code: string; readonly at: number } | null;
+  }[];
 }
 
 const HOME_CASES: readonly SceneCase[] = [
@@ -95,19 +107,42 @@ async function pageHeaders(page: Page): Promise<Record<string, string>> {
   return headers;
 }
 
+/** 场景当前读数；`next` 是新订阅会选的候选。 */
+async function sceneOf(
+  request: APIRequestContext,
+  scene: string,
+  headers: Record<string, string>,
+): Promise<SceneView | undefined> {
+  const response = await request.get(new URL('/dsh-invest/scenes', appUrl()).toString(), { headers });
+  expect(response.ok()).toBe(true);
+  const body = await response.json() as {
+    data?: { scenes?: SceneView[] };
+  };
+  return body.data?.scenes?.find((one) => one.id === scene);
+}
+
 /** 场景的候选 source 列表。 */
 async function candidatesOf(
   request: APIRequestContext,
   scene: string,
   headers: Record<string, string>,
 ): Promise<readonly string[]> {
-  const response = await request.get(new URL('/dsh-invest/scenes', appUrl()).toString(), { headers });
-  expect(response.ok()).toBe(true);
-  const body = await response.json() as {
-    data?: { scenes?: Array<{ id: string; candidates: Array<{ source: string }> }> };
-  };
-  const found = body.data?.scenes?.find((one) => one.id === scene);
+  const found = await sceneOf(request, scene, headers);
   return found?.candidates.map((one) => one.source) ?? [];
+}
+
+/** 某个候选最近一次样本的时刻；页面没走这条场景读时不会前进。 */
+async function lastSampleAtOf(
+  request: APIRequestContext,
+  scene: string,
+  source: string,
+  headers: Record<string, string>,
+): Promise<number> {
+  const response = await request.get(new URL('/dsh-invest/scenes', appUrl()).toString(), { headers });
+  if (!response.ok()) return 0;
+  const body = await response.json() as { data?: { scenes?: SceneView[] } };
+  return body.data?.scenes?.find((one) => one.id === scene)
+    ?.candidates.find((one) => one.source === source)?.lastSampleAt ?? 0;
 }
 
 /** 钉住一个源（`source: null` 回到自动）。 */
@@ -157,11 +192,9 @@ for (const one of HOME_CASES) {
     for (const source of others) await setExcluded(page.request, one.scene, source, true, headers);
     await pin(page.request, one.scene, one.source, headers);
     try {
-      const check = await (await page.request.get(new URL('/dsh-invest/scenes', appUrl()).toString(), { headers })).json() as {
-        data: { scenes: Array<{ id: string; next: string | null; candidates: Array<{ source: string }> }> };
-      };
-      const pinnedScene = check.data.scenes.find((s) => s.id === one.scene);
+      const pinnedScene = await sceneOf(page.request, one.scene, headers);
       expect(pinnedScene?.next).toBe(one.source);
+      const sampleAt = pinnedScene?.candidates.find((candidate) => candidate.source === one.source)?.lastSampleAt ?? 0;
       await page.reload();
       const { ranking } = await openRanking(page);
       const category = ranking.locator('.dsh-invest-home-ranking-cats')
@@ -180,16 +213,29 @@ for (const one of HOME_CASES) {
         await expect(rows.first()).toBeVisible({ timeout: 90_000 });
       } catch (error) {
         // 诊断：钉住之后宿主到底选了谁、面板上贴的是谁的错误。
-        const scenes = await (await page.request.get(new URL('/dsh-invest/scenes', appUrl()).toString(), { headers })).json() as {
-          data: { scenes: Array<{ id: string; next: string | null }> };
-        };
+        const report = await sceneOf(page.request, one.scene, headers);
         const alert = await panel.locator('[role="alert"]').allTextContents();
-        console.log('DIAG', one.scene, 'next=', scenes.data.scenes.find((s) => s.id === one.scene)?.next,
+        const candidate = report?.candidates.find((item) => item.source === one.source);
+        console.log('DIAG', one.scene, 'next=', report?.next, 'candidate=', JSON.stringify(candidate),
           'alert=', JSON.stringify(alert));
+        const usedPinned = (candidate?.lastSampleAt ?? 0) > sampleAt;
+        const failedPinned = candidate?.lastError !== null
+          && candidate?.lastError !== undefined
+          && candidate.lastError.at > sampleAt;
+        const upstreamFailed = candidate?.lastError?.code === 'rate-limited'
+          || candidate?.lastError?.code === 'upstream-error';
+        if (usedPinned && failedPinned && upstreamFailed) {
+          const reason = alert.join(' ').trim() || `lastError=${candidate?.lastError?.code ?? 'unknown'}`;
+          test.skip(true, `页面已按场景选中钉住的 ${one.source}，但该源上游失败/限流：${reason.slice(0, 160)}`);
+        }
         throw error;
       }
       expect(await rows.count()).toBeGreaterThan(0);
       await expectPrimaryValues(panel);
+      await expect.poll(() => lastSampleAtOf(page.request, one.scene, one.source, headers), {
+        timeout: 20_000,
+        message: `页面没有通过场景读到钉住的 ${one.source}`,
+      }).toBeGreaterThan(sampleAt);
       await page.screenshot({ path: testInfo.outputPath(`${one.slug}.png`), fullPage: true });
     } finally {
       await pin(page.request, one.scene, null, headers).catch(() => undefined);

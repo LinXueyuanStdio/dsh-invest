@@ -49,12 +49,6 @@ function readJson<T>(path: string): T | undefined {
   }
 }
 
-interface AccountRow {
-  id: string;
-  label: string;
-  mode: string;
-}
-
 interface StrategyRow {
   id: string;
   slug: string;
@@ -64,12 +58,18 @@ interface StrategyRow {
   riskRuleConfig?: { limits?: { symbolAllowlist?: { venue: string; ticker: string; market?: string }[]; maxOrderNotional?: number } };
 }
 
+interface PaperAccountSpec {
+  accountId?: string;
+  executorId?: string;
+  initialCash?: number;
+}
+
 interface Checkpoint {
   executorSessionId?: string;
   status?: string;
   riskRuleId?: string;
   strategyId?: string;
-  execution?: { kind?: string; accountId?: string };
+  execution?: { kind?: string; accountId?: string; accounts?: readonly PaperAccountSpec[] };
 }
 
 /**
@@ -203,7 +203,7 @@ async function answerOneQuestion(page: Page): Promise<boolean> {
  * @returns 本次运行创建（或复用）的账户、策略与 Executor Session 目录。
  */
 async function waitForOutcome(page: Page, token: string): Promise<{
-  account: AccountRow;
+  account: PaperAccountSpec;
   strategy: StrategyRow;
   executorSessionDir: string;
   checkpoint: Checkpoint;
@@ -217,7 +217,7 @@ async function waitForOutcome(page: Page, token: string): Promise<{
     while (guard < 20 && await answerOneQuestion(page)) { answered += 1; guard += 1; await page.waitForTimeout(300); }
     try {
       // 文件形状是 `{ accounts: [...] }` / `{ strategies: [...] }`（动作返回的才是 `{items}`）。
-      const accounts = readJson<{ accounts: AccountRow[] }>(join(investDir(), 'accounts.json'));
+      // paper 账户不落 accounts.json：它在 checkpoint.execution.accounts 里随会话自带。
       const strategies = readJson<{ strategies: StrategyRow[] }>(join(investDir(), 'strategies.json'));
       const strategy = strategies?.strategies.find((item) => item.slug === token || item.name.includes(token));
       if (strategy !== undefined) {
@@ -227,10 +227,8 @@ async function waitForOutcome(page: Page, token: string): Promise<{
             const executorSessionDir = join(runsDir, executorSessionSlug);
             const checkpoint = readJson<Checkpoint>(join(executorSessionDir, 'checkpoint.json'));
             if (checkpoint?.execution?.kind !== 'paper') continue;
-            const accountId = checkpoint.execution.accountId;
-            if (accountId === undefined) continue;
-            const account = accounts?.accounts.find((item) => item.id === accountId);
-            if (account === undefined) continue;
+            const account = checkpoint.execution.accounts?.[0];
+            if (account?.accountId === undefined) continue;
             const ledger = existsSync(join(executorSessionDir, 'transaction.csv'))
               ? readFileSync(join(executorSessionDir, 'transaction.csv'), 'utf8')
               : '';
@@ -253,10 +251,9 @@ test.describe('US-14 一句话开仓', () => {
     '需要真实模型凭据（DSH_E2E_REAL_MODEL=1），或脚本化模型（DSH_E2E_SCRIPTED_MODEL=1）');
   test.setTimeout(300_000);
 
-  test('agent 自己开面板、建账户与策略、起 paper Executor Session 并下单', async ({ page }, testInfo) => {
+  test('agent 自己开面板、建策略、起 paper Executor Session 并下单', async ({ page }, testInfo) => {
     // 脚本化模型在 `e2e/fixtures/scripted-model.mjs` 里写死了这组 id；真实模型用 uuid 隔离。
     const token = scripted ? 'us14-scripted' : unique('us14');
-    const accountLabel = `${token}-acct`;
     const strategyName = `${token}-strategy`;
 
     await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
@@ -273,7 +270,7 @@ test.describe('US-14 一句话开仓', () => {
 
     await sendMessage(page, [
       '帮我交易。请全部用 invest_action 自己完成，不要让我去点界面：',
-      `1) 新建一个 paper 交易账户，label 用 ${accountLabel}，起始资金 10000；`,
+      `1) 用 paper Executor Session 自带的模拟账户（起始资金 10000）；`,
       `2) 新建策略，name 用 ${strategyName}，slug 用 ${token}，交易逻辑写进 strategy.md：只做 BTC/USDT，突破时买入 0.001；风控规则用 full-access（不要逐单审批），riskRuleConfig.limits 设单笔上限 100、白名单 BTC/USDT；`,
       '3) 建一个 paper Executor Session 并启动；',
       '4) 用市价买入 0.001 BTC/USDT，参考价 60000；',
@@ -285,9 +282,8 @@ test.describe('US-14 一句话开仓', () => {
 
     const outcome = await waitForOutcome(page, token);
 
-    // R6：账户是 agent 建的那个 paper 账户；上限/白名单属于策略的规则配置。
-    expect(outcome.account.mode).toBe('paper');
-    expect(outcome.account.label).toContain(accountLabel);
+    // R6：paper 账户随会话自带（起始资金 10000，paper:binance:spot 执行器）。
+    expect(outcome.account).toMatchObject({ executorId: 'paper:binance:spot', initialCash: 10000 });
 
     expect(outcome.strategy.riskRuleId).toBe('full-access');
     expect(outcome.strategy.riskRuleConfig?.limits?.symbolAllowlist?.some((instrument) => instrument.ticker === 'BTC/USDT')).toBe(true);

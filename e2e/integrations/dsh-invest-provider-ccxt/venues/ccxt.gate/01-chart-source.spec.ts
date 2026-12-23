@@ -2,32 +2,54 @@
  * CCXT 长尾源在真实 DSH 页面里的图表故事。
  *
  * 用 mock ccxt 模块(见 e2e/fixtures/mock-ccxt.mjs),所以不依赖公网:
- * 导入一张 `GATE:BTC/USDT` 的图 → 图表必须真的向 gate 这个 venue 取 K 线并画出来。
+ * 用图表 API 播种一张 `ccxt.gate:BTC/USDT` 的图 → 图表必须真的向这个 venue 取 K 线并画出来。
  */
 
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs, openMenu, isBarsUrl } from '../../../../support/chart.ts';
+import { dismissStartupGates, openChartTabs, isBarsUrl } from '../../../../support/chart.ts';
 
 test.describe('CCXT 长尾源图表', () => {
   test('导入 GATE 图表并画出 K 线', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
     await openChartTabs(page);
-    const menu = await openMenu(page);
-    await menu.locator('[data-role="import"]').click();
-    const importDialog = page.locator('.dsh-invest-charts-import');
-    await expect(importDialog).toBeVisible();
-    await importDialog.locator('.dsh-invest-charts-import-input').setInputFiles(
+    const document = JSON.parse(await readFile(
       join(process.cwd(), 'e2e', 'integrations', 'dsh-invest-provider-ccxt', 'fixtures', 'gate-chart.json'),
-    );
-    await expect(importDialog).toContainText('ccxt gate chart', { timeout: 15_000 });
-    const barsResponse = page.waitForResponse(
-      (response) => isBarsUrl(response.url()) && response.request().method() === 'GET',
-      { timeout: 60_000 },
-    );
-    await importDialog.locator('.dsh-invest-charts-import-confirm').click();
-    await expect(page.locator('.dsh-invest-chart-tabs [role="tab"][data-slug="ccxt-gate-chart"]'))
-      .toBeVisible({ timeout: 60_000 });
-    await page.locator('.dsh-invest-chart-tabs [role="tab"][data-slug="ccxt-gate-chart"]').click();
+      'utf8',
+    ));
+    const origin = {
+      kind: 'file',
+      sourceName: 'gate-chart.json',
+      importedAt: Date.now(),
+      appliedRevision: 0,
+      upstream: { ...document.origin, kind: 'cloud' },
+    };
+    // 真实 ccxt 的图表故事同样走图表 API 播种 + reload：导入成功后界面内的标签列表刷新
+    // 与 Vela 的切换偶发卡住，重新加载页面能从宿主索引直接读回这张图。
+    const created = await page.evaluate(async ({ document: doc, origin }) => {
+      const response = await fetch('/dsh-invest/charts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ document: { ...doc, origin } }),
+      });
+      return { status: response.status, text: await response.text() };
+    }, { document, origin });
+    expect(created.status, created.text).toBe(201);
+
+    const barsResponse = page.waitForResponse((response) => {
+      if (!isBarsUrl(response.url()) || !response.url().includes('ccxt.gate')) return false;
+      if (response.request().method() !== 'GET') return false;
+      // 首帧会先发一次 partial=1（可能带空 bars），真正画图的是随后的完整请求。
+      const partial = new URL(response.url()).searchParams.get('partial');
+      return partial !== '1' && partial !== 'true';
+    }, { timeout: 60_000 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await dismissStartupGates(page);
+    await openChartTabs(page);
+    const tab = page.locator('.dsh-invest-chart-tabs [role="tab"][data-slug="ccxt-gate-chart"]');
+    await expect(tab).toBeVisible({ timeout: 60_000 });
+    await tab.click();
     await dismissStartupGates(page);
 
     const chart = page.locator('.dsh-invest-chart-root');

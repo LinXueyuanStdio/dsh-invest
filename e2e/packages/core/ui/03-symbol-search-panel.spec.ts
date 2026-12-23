@@ -18,14 +18,24 @@ test('首页搜索行的价格与迷你走势', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   const root = await openDiscover(page);
 
-  // 等目录索引里出现任意一条 A 股（sina 的 sh600000 是最早落库的那批）。
+  /*
+   * 等目录索引里出现**新浪**的 sh600000。目录预热是各源并行落库的，先冒出来的
+   * 可能是 Yahoo A 股；而 Yahoo 的 `interval + period1/period2` chart 请求会回
+   * HTTP 429（本机与 CI 的 mac 上都能复现），那行的价格就只剩占位符 —— 那是上游
+   * 限速，不是搜索行的缺陷。新浪是这个标的有分时的那条源。
+   */
   const venue = await page.evaluate(async () => {
     try {
+      /* `/catalog/warm` 只回报后台刷新进度，不排队；要让这个源立刻可搜得用 refresh。 */
+      await fetch('/dsh-invest/catalog/refresh?venue=sina.cn', { method: 'POST' });
       for (let attempt = 0; attempt < 120; attempt += 1) {
-        const response = await fetch('/dsh-invest/catalog/search?q=600000&limit=5');
+        const response = await fetch('/dsh-invest/catalog/search?q=600000&limit=20');
         if (response.ok) {
           const body = await response.json();
-          if (Array.isArray(body?.rows) && body.rows.length > 0) return String(body.rows[0].venue ?? '');
+          const rows = Array.isArray(body?.rows) ? body.rows : [];
+          const sina = rows.find((row: { venue?: unknown; ticker?: unknown }) =>
+            row.venue === 'sina.cn' && row.ticker === 'sh600000');
+          if (sina !== undefined) return 'sina.cn';
         }
         await new Promise((resolve) => { setTimeout(resolve, 1_000); });
       }

@@ -10,6 +10,12 @@ import { openTrading, seedJsonlSession } from '../../support/trading.ts';
 test.describe('US-35 真实 rich 对话流', () => {
   test('订单/成交卡、加载更早与三种密度', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
+    // 票据只认目录里的结构化标的（venue/ticker）；固定成一只，避免目录此刻的默认标的变来变去。
+    await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, rows: [{ ticker: 'BTC/USDT', venue: 'binance', market: 'spot', description: 'BTC / USDT' }] }),
+    }));
     await openTrading(page);
     const seeded = await seedJsonlSession(page, 'Rich Chat Strategy', 'e2e-rich');
 
@@ -27,7 +33,18 @@ test.describe('US-35 真实 rich 对话流', () => {
     const dock = page.locator('[data-dock]');
     if ((await dock.getAttribute('data-collapsed')) === 'true') await page.locator('[data-dock-fold]').click();
     await page.locator('[data-dock-tab="order"]').click();
-    await expect(page.locator('[data-ticket]')).toBeVisible({ timeout: 15_000 });
+    const ticket = page.locator('[data-ticket]');
+    await expect(ticket).toBeVisible({ timeout: 15_000 });
+    // 账户出生名单是空的，票据的默认标的取自目录；显式选 BTC/USDT 才能用 0.001 的下限数量。
+    await ticket.locator('[data-ticket-instrument-picker]').click();
+    const picker = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
+    await expect(picker).toBeVisible({ timeout: 15_000 });
+    const btcRow = picker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'BTC/USDT' });
+    await expect(btcRow).toBeVisible({ timeout: 15_000 });
+    await btcRow.click();
+    await picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' }).click();
+    await expect(picker).toBeHidden({ timeout: 10_000 });
+    await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('BTC/USDT');
     await page.locator('[data-ticket-qty]').fill('0.001');
     await page.locator('[data-ticket-price]').fill('200000');
     const submit = page.locator('[data-ticket-submit]');
@@ -39,10 +56,11 @@ test.describe('US-35 真实 rich 对话流', () => {
     await expect(shell.locator('[data-chat-fill]:visible').first()).toBeVisible({ timeout: 30_000 });
 
     // 事件已超过一页：加载更早，行数增加。
-    const earlier = shell.locator('[data-load-earlier]');
-    await expect(earlier).toBeVisible({ timeout: 15_000 });
+    // 远端 journal 流的分页入口是 [data-chat-history]（不是旧的 pageSize 折叠按钮）。
+    const earlier = shell.locator('[data-chat-history]');
+    await expect(earlier).toHaveAttribute('data-chat-history', 'more', { timeout: 15_000 });
     const before = await shell.locator('[data-chat-row]').count();
-    await earlier.click();
+    await earlier.getByRole('button').click();
     await expect.poll(async () => shell.locator('[data-chat-row]').count()).toBeGreaterThan(before);
     await page.screenshot({ path: testInfo.outputPath('rich-balanced.png'), fullPage: true });
 

@@ -610,7 +610,7 @@ export async function seedJsonlSession(
   const now = Date.now();
   const accountId = `paper:${executorSessionId}:paper-binance-spot`;
   const header = {
-    v: 2, kind: 'header', sessionId: executorSessionId, seq: 0, createdAt: now,
+    v: 4, kind: 'header', sessionId: executorSessionId, seq: 0, createdAt: now,
     by: 'agent', timezone: 'UTC', restore: 'auto',
     agents: seeded.agentSessionId === '' ? [] : [seeded.agentSessionId],
     accounts: [{

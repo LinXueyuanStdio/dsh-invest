@@ -18,6 +18,12 @@ test.describe('US 导航图表浮层', () => {
   test('悬停/再次点击展开，选一行切图，点空白收起，换档后锚点仍贴着按钮', async ({ page }, testInfo) => {
     await openChartTabs(page);
 
+    // 共享工作区里前面故事可能留下很多打开的图；把标签数收回到本故事需要的两张。
+    for (let index = 0; index < 20 && await tabs(page).count() > 2; index += 1) {
+      const count = await tabs(page).count();
+      await tabs(page).last().locator('.dsh-invest-chart-tab-close').click();
+      await expect(tabs(page)).toHaveCount(count - 1, { timeout: 15_000 });
+    }
     // 至少两张图，才有「换到另一张」可点。
     if (await tabs(page).count() < 2) {
       await page.locator('.dsh-invest-chart-tabs-new').click();

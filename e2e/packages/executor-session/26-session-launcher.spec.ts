@@ -29,7 +29,12 @@ async function createStrategy(page: import('@playwright/test').Page, name: strin
   await wizard.getByTestId('wizard-name').fill(name);
   await wizard.getByTestId('wizard-next').click();
   const source = wizard.getByTestId('wizard-source-binance');
-  if (await source.isVisible().catch(() => false)) await source.check();
+  if (!(await source.isVisible().catch(() => false))) {
+    const group = wizard.getByTestId('wizard-source-group-title-public');
+    if (await group.isVisible().catch(() => false)) await group.click();
+  }
+  await expect(source).toBeVisible();
+  await source.check();
   await wizard.getByTestId('wizard-next').click();
   await wizard.getByTestId('wizard-allowlist-venue').fill('binance');
   await wizard.getByTestId('wizard-allowlist-ticker').fill('BTC/USDT');
@@ -103,14 +108,16 @@ test.describe('US-40 新建执行会话弹窗', () => {
     const chips = page.getByTestId('session-symbol-chips');
     await expect(chips).toContainText('BTC/USDT');
     await page.getByTestId('session-symbol-pick').click();
-    const picker = page.locator('.dsh-invest-symbol-dialog');
+    // 统一的 symbol search 面板：role=dialog 名称是「搜索标的」；多选走底部确认按钮。
+    const picker = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
     await expect(picker).toBeVisible({ timeout: 15_000 });
-    await picker.getByTestId('symbol-search-input').fill('ETH');
-    await expect(picker.locator('[data-ticker="ETH/USDT"]')).toBeVisible({ timeout: 15_000 });
+    await picker.getByTestId('batch-input').fill('ETH');
+    const ethRow = picker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'ETH/USDT' });
+    await expect(ethRow).toBeVisible({ timeout: 15_000 });
     expect(catalogUrls.at(-1)).toContain('venues=binance');
-    await picker.locator('[data-ticker="ETH/USDT"] input').click();
+    await ethRow.locator('input[type="checkbox"]').click();
     await page.screenshot({ path: testInfo.outputPath('us40-live-symbols.png'), fullPage: true });
-    await picker.locator('.dsh-invest-symbol-apply').click();
+    await picker.getByTestId('batch-submit').click();
     await expect(picker).toBeHidden({ timeout: 10_000 });
     await expect(chips).toContainText('ETH/USDT');
 
@@ -125,11 +132,15 @@ test.describe('US-40 新建执行会话弹窗', () => {
     // 历史回测:标的收成单选;引擎/数据源/标的/区间来自策略配置,费用是引擎估算。
     await dialog.getByRole('tab', { name: /历史回测|backtest/i }).click();
     await dialog.getByTestId('session-backtest-symbol').click();
-    const backtestPicker = page.locator('.dsh-invest-symbol-dialog');
+    const backtestPicker = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
     await expect(backtestPicker).toBeVisible({ timeout: 15_000 });
-    await expect(backtestPicker.locator('[data-ticker="BTC/USDT"] input')).toHaveAttribute('type', 'radio');
-    await backtestPicker.locator('[data-ticker="ETH/USDT"] input').click();
-    await backtestPicker.locator('.dsh-invest-symbol-apply').click();
+    // 单选：点列表行聚焦到标的，再在右侧场馆行里选中它（点完即关窗）。
+    await backtestPicker.getByTestId('batch-input').fill('ETH');
+    const backtestEth = backtestPicker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'ETH/USDT' });
+    await expect(backtestEth).toBeVisible({ timeout: 15_000 });
+    await backtestEth.click();
+    await backtestPicker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'ETH/USDT' }).click();
+    await expect(backtestPicker).toBeHidden({ timeout: 10_000 });
     const receipt = dialog.locator('.dsh-invest-session-receipt');
     await expect(receipt).toContainText('ETH/USDT');
     await expect(dialog.getByTestId('backtest-start')).toBeVisible();

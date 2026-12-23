@@ -9,10 +9,24 @@
  */
 
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
   closeSettings, createExecutorSession, createStrategy, enterTrading,
   openExchangeTab, openManualOrder, startExecutorSession,
 } from '../../../support/trading.ts';
+
+/** 直接从会话视图读订单事实，作为「下单真的进了 Executor Session」的证据。 */
+async function readOrders(page: Page, sessionId: string): Promise<Array<{
+  status?: string; price?: string; instrument?: { ticker?: string };
+}>> {
+  return await page.evaluate(async (id) => {
+    const response = await fetch(`/dsh-invest/executor-sessions/${id}`);
+    const view = await response.json() as {
+      orders?: Array<{ status?: string; price?: string; instrument?: { ticker?: string } }>;
+    };
+    return view.orders ?? [];
+  }, sessionId);
+}
 
 test.describe('CCXT 账户下单', () => {
   test('gate 账户在 Executor Session 里提交一笔限价单', async ({ page }, testInfo) => {
@@ -55,35 +69,38 @@ test.describe('CCXT 账户下单', () => {
 
     await closeSettings(page);
     await enterTrading(page);
-    const strategy = await createStrategy(page, `e2e-ccxt-${Date.now().toString(36)}`, 'E2E CCXT Strategy');
+    // 白名单里的标的要属于 ccxt.gate；票据按它预选标的。
+    await createStrategy(page, `e2e-ccxt-${Date.now().toString(36)}`, 'E2E CCXT Strategy', 'BTC/USDT', '100000', 'ccxt.gate');
     // 真实账户（CCXT gate 的派生卡）在 Executor Session 表单里选；paper 才有 session-paper-executor。
     await page.getByTestId('session-account').selectOption(accountId);
-    await createExecutorSession(page, 'E2E CCXT Executor Session', 'full-access');
+    const { executorSessionId } = await createExecutorSession(page, 'E2E CCXT Executor Session', 'full-access');
     // 执行会话页按 session id 定域，创建时 loop 已 attach，不再有平铺页的选择器。
     await startExecutorSession(page);
 
     await openManualOrder(page);
-    await page.getByTestId('order-qty').fill('0.0001');
-    await page.getByTestId('order-price').fill('60000');
-    await expect(page.getByTestId('order-place')).toBeEnabled({ timeout: 15_000 });
-    await page.getByTestId('order-place').click();
-    await expect(page.locator('.dsh-invest-trade-root'))
-      .toContainText(/订单已提交|Order submitted|order-accepted|fill/i, { timeout: 20_000 });
+    await expect(page.locator('[data-ticket-qty]')).toBeVisible({ timeout: 20_000 });
+    // mock 的 BTC/USDT 最小名义金额是 10 USDT：0.001 * 60,000 = 60。
+    await page.locator('[data-ticket-qty]').fill('0.001');
+    await page.locator('[data-ticket-price]').fill('60000');
+    const submit = page.locator('[data-ticket-submit]');
+    await expect(submit).toBeEnabled({ timeout: 15_000 });
+    await submit.click();
+
+    // 未成交的限价单出现在挂单页，且 host 的会话事实里有同一张单。
+    await page.locator('[data-dock-tab="orders"]').click();
+    const rows = page.locator('[data-dock-order-row]');
+    await expect(rows.first()).toBeVisible({ timeout: 20_000 });
+    await expect(rows.first()).toContainText('BTC/USDT');
+    await expect(rows.first()).toContainText(/60,?000/);
     await page.screenshot({ path: testInfo.outputPath('ccxt-order-placed.png'), fullPage: true });
+    await expect.poll(async () => (await readOrders(page, executorSessionId))[0]?.status, { timeout: 20_000 })
+      .toBe('ack');
 
-    // 订单号来自 mock 的 createOrder 返回值;它必须真的进了 Executor Session 的事实面。
-    await page.getByTestId('session-tab-trades').click();
-    await expect(page.locator('.dsh-invest-trade-root')).toContainText(/BTC\/USDT/, { timeout: 15_000 });
-
-    // 未成交的限价单必须出现在挂单页,并且能从界面撤掉。
-    await page.getByTestId('session-tab-orders').click();
-    const orders = page.getByTestId('session-panel-orders');
-    await expect(orders).toContainText(/manual_|Buy|Cancel/i, { timeout: 15_000 });
-    const cancel = orders.getByRole('button', { name: /取消|Cancel/i }).first();
-    await expect(cancel).toBeVisible({ timeout: 10_000 });
-    await cancel.click();
-    // 提示 toast 在 portal 里、转瞬即逝;挂单页归零是更稳的证据。
-    await expect(orders).toContainText(/No open orders|暂无挂单/i, { timeout: 20_000 });
+    // 从界面撤单：挂单页归零，会话事实里的状态也变成 canceled。
+    await rows.first().locator('[data-order-action="cancel"]').click();
+    await expect.poll(async () => (await readOrders(page, executorSessionId))[0]?.status, { timeout: 20_000 })
+      .toBe('canceled');
+    await expect(rows).toHaveCount(0, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('ccxt-order-cancelled.png'), fullPage: true });
 
     // 资金费没有独立的 host 路由；executor.funding 由单元测试覆盖。

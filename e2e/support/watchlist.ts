@@ -159,6 +159,12 @@ export async function clickRowAt(page: Page, panel: Locator, index: number): Pro
   if (raw === null) throw new Error('自选表没有 data-grid');
   const { rowHeight } = JSON.parse(raw) as GridLayout;
   await page.mouse.click(box.x + 60, box.y + HEADER_HEIGHT + index * rowHeight + rowHeight / 2);
+  /*
+   * 表格的键盘处理器挂在 Glide 的 canvas 上，而 Glide 是在下一帧的
+   * requestAnimationFrame 里才 focus 它。点完就按键（如 Delete）在慢机器上会
+   * 落到 body，删除确认框永远不出现 —— 等焦点真的到了再交给调用方。
+   */
+  await expect(canvas).toBeFocused();
 }
 
 /** 点一行（按文本找行号后落到 canvas 上）。 */

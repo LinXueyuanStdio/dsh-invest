@@ -26,7 +26,7 @@ const BASE = Date.now();
 function syntheticView(executorSessionId: string): SessionViewLike {
   return {
     executorSessionId,
-    asOfSeq: 12,
+    asOfSeq: 0,
     status: 'running',
     title: 'E2E trajectory',
     clock: {

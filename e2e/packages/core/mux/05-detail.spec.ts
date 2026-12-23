@@ -15,12 +15,27 @@ import { openDetail, seedTencentSymbol, closeDetail } from '../../../support/det
 import { passStartupGates } from '../../../support/watchlist.ts';
 import { openPanel } from './helpers.ts';
 
-async function logical(page: import('@playwright/test').Page): Promise<number> {
-  return page.evaluate(async () => {
-    const response = await fetch('/dsh-invest/health');
-    if (!response.ok) return -1;
-    const body = await response.json() as { mux?: { logical?: number } };
-    return body.mux?.logical ?? -1;
+interface MuxFrame {
+  readonly ch?: unknown;
+  readonly id?: unknown;
+  readonly kind?: unknown;
+  readonly key?: unknown;
+}
+
+/**
+ * 这些帧里详情面板的订阅 id。
+ *
+ * 现在的详情 section 走 `dataset` kind（`dsh-invest:detail-news` 等），
+ * `detail` kind 只是老宿主的回退；两种都收。
+ */
+function detailSubIds(frames: readonly MuxFrame[]): string[] {
+  return frames.flatMap((frame) => {
+    if (frame.ch !== 'sub' || typeof frame.id !== 'string') return [];
+    if (frame.kind === 'detail') return [frame.id];
+    const key = frame.key as { readonly dataset?: unknown } | undefined;
+    if (frame.kind === 'dataset' && typeof key?.dataset === 'string'
+      && key.dataset.startsWith('dsh-invest:detail-')) return [frame.id];
+    return [];
   });
 }
 
@@ -32,11 +47,24 @@ test.describe('US-MUX-5 详情：首屏 HTTP、后续订阅', () => {
     });
     const pageErrors: string[] = [];
     page.on('pageerror', (error) => { pageErrors.push(error.message); });
+    /*
+     * 只盯 `/health.mux.logical` 会撞上目录预热：它还在陆续开/关 catalog 订阅，
+     * 打开前取的基线过一会儿就变了（CI 上 5 → 7）。真正要证的是「详情那条订阅
+     * 退掉了」，所以直接看 mux 的 sub/unsub 帧。
+     */
+    const sent: MuxFrame[] = [];
+    page.on('websocket', (socket) => {
+      if (!socket.url().includes('/dsh-invest/mux')) return;
+      socket.on('framesent', (event) => {
+        const text = typeof event.payload === 'string' ? event.payload : String(event.payload);
+        try { sent.push(JSON.parse(text) as MuxFrame); } catch { /* 不是 JSON 的帧不关这条故事 */ }
+      });
+    });
 
     await openPanel(page);
     await passStartupGates(page);
     await seedTencentSymbol(page, '600519');
-    const baseline = await logical(page);
+    const seenBeforeOpen = sent.length;
 
     const panel = await openDetail(page);
     await expect(panel).toBeVisible({ timeout: 20_000 });
@@ -44,11 +72,13 @@ test.describe('US-MUX-5 详情：首屏 HTTP、后续订阅', () => {
     // 首屏是 HTTP：打开面板这件事本身必须打一次 detail 路由。
     await expect.poll(() => detailRequests.length, { timeout: 30_000 }).toBeGreaterThan(0);
     // 面板开着时订阅在（detail kind 被真实消费）。
-    await expect.poll(() => logical(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(baseline + 1);
+    await expect.poll(() => detailSubIds(sent.slice(seenBeforeOpen)).length, { timeout: 30_000 }).toBeGreaterThan(0);
+    const detailIds = detailSubIds(sent.slice(seenBeforeOpen));
 
     await closeDetail(page);
-    // 退订：详情那一条逻辑订阅消失，回到打开前的基线（图表自身的订阅仍保留）。
-    await expect.poll(() => logical(page), { timeout: 30_000 }).toBe(baseline);
+    // 退订：刚才开着的那些 detail 订阅逐个发了 unsub。
+    await expect.poll(() => detailIds.every((id) =>
+      sent.some((frame) => frame.ch === 'unsub' && frame.id === id)), { timeout: 30_000 }).toBe(true);
     expect(pageErrors).toEqual([]);
   });
 });

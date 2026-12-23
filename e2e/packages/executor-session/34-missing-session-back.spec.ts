@@ -2,8 +2,8 @@
  * 用户故事 US-EXEC-MISSING：被删掉的执行会话不能把人困在整页里。
  *
  * 轨迹：种一条 Strategy/Executor Session → 让这条会话的 GET 回 404（模拟列表还
- * 留着、会话已经被删掉）→ 从策略列表点开它 → 整页说「不存在」并给「返回」，
- * 不给一个永远读不回来的「重试」→ 点返回，整页退栈，回到策略列表。
+ * 留着、会话已经被删掉）→ 从策略列表点开它 → 整页说「不存在」并给出回首页，
+ * 不给一个永远读不回来的「重试」→ 点回首页，整页退栈，落到首页。
  *
  * 为什么拦 GET 而不是删会话文件：要证明的是**客户端在 404 时给不给退路**。
  * 文件被删时宿主往往同时把列表更新掉，页面根本打不开，反而测不到这段兜底。
@@ -12,7 +12,7 @@ import { expect, test } from '@playwright/test';
 import { openStrategyList, openTrading, persistWorkspaceView, seedJsonlSession } from '../../support/trading.ts';
 
 test.describe('US-EXEC-MISSING 不存在的执行会话给出退路', () => {
-  test('读 404 时整页给出返回而不是重试，点返回回到策略列表', async ({ page }, testInfo) => {
+  test('读 404 时整页给出回首页而不是重试，点了就离开这一页', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openTrading(page);
     const seeded = await seedJsonlSession(page, 'Missing Session Strategy', 'e2e-missing');
@@ -47,10 +47,10 @@ test.describe('US-EXEC-MISSING 不存在的执行会话给出退路', () => {
     await expect(stack).toBeVisible({ timeout: 20_000 });
     await expect(error).toBeVisible({ timeout: 20_000 });
 
-    // 弹窗说清原因，主按钮是返回；这条会话已经没了，重试没有任何意义。
+    // 弹窗说清原因，主按钮是「回首页」；这条会话已经没了，重试没有任何意义。
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText(/这条执行会话不存在|does not exist/);
-    await expect(dialog.locator('[data-executor-session-error-leave]')).toBeVisible();
+    await expect(dialog.locator('[data-executor-session-error-home]')).toBeVisible();
     await expect(dialog.locator('[data-executor-session-error-retry]')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('exec-missing-dialog.png'), fullPage: true });
 
@@ -59,14 +59,14 @@ test.describe('US-EXEC-MISSING 不存在的执行会话给出退路', () => {
     await expect(dialog).toBeHidden();
     await expect(stack).toBeVisible();
     await expect(error).toContainText(/这条执行会话不存在|does not exist/);
-    await expect(error.locator('[data-executor-session-error-back]')).toBeVisible();
+    await expect(error.locator('[data-executor-session-error-home]')).toBeVisible();
     await expect(error.getByRole('button', { name: /重试|Retry/i })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('exec-missing-page.png'), fullPage: true });
 
-    // 返回：整页退栈，回到策略列表（不是又一层会话页）。
-    await error.locator('[data-executor-session-error-back]').click();
+    // 回首页：整页退栈并切到首页（不是又一层会话页，也不是停在策略列表）。
+    await error.locator('[data-executor-session-error-home]').click();
     await expect(stack).toHaveCount(0, { timeout: 15_000 });
-    await expect(list).toBeVisible();
+    await expect(page.locator('.dsh-invest-home-root')).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('exec-missing-back-to-list.png'), fullPage: true });
   });
 

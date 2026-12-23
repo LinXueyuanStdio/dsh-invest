@@ -47,7 +47,8 @@ function withSyntheticRecords(view: SessionViewLike, now: number): SessionViewLi
       side,
       qty: '0.001',
       price: String(60_000 + index * 10),
-      instrument: side === 'buy' ? 'BTC/USDT' : 'ETH/USDT',
+      // 记录只认结构化标的（venue/ticker），旧展示串不再被解析。
+      instrument: { venue: 'binance', ticker: side === 'buy' ? 'BTC/USDT' : 'ETH/USDT' },
       // 新到旧：第一行永远是最新那笔。
       time: now - index * HOUR,
     };
@@ -65,14 +66,15 @@ function withSyntheticRecords(view: SessionViewLike, now: number): SessionViewLi
       qty: '0.001',
       price: String(60_000 + index * 10),
       fee: '0.01',
-      instrument: side === 'buy' ? 'BTC/USDT' : 'ETH/USDT',
+      instrument: { venue: 'binance', ticker: side === 'buy' ? 'BTC/USDT' : 'ETH/USDT' },
       side,
       source: index % 5 === 0 ? 'external' : 'session',
       time: now - index * (HOUR / 2),
     };
   });
 
-  return { ...view, orders, fills };
+  // asOfSeq: 0 让页面不订阅 view 流（否则首帧 view/replace 会把替身盖掉）。
+  return { ...view, orders, fills, asOfSeq: 0 };
 }
 
 /** 只匹配 `GET /dsh-invest/executor-sessions/:id`，不碰 /pause、/actions 等子路由。 */
@@ -119,7 +121,7 @@ test.describe('US-EXEC-RECORDS 订单历史 / 成交历史的分页、预加载�
 
     const shell = page.locator('[data-executor-session-page]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
-    await expect(shell.locator('[data-session-status="running"]')).toBeVisible({ timeout: 20_000 });
+    await expect(shell.locator('[data-view-tab="history"]')).toBeVisible({ timeout: 20_000 });
 
     await shell.locator('[data-view-tab="history"]').click();
     const orders = shell.locator('[data-records="orders"]');
@@ -138,10 +140,13 @@ test.describe('US-EXEC-RECORDS 订单历史 / 成交历史的分页、预加载�
     await expect(orders.locator('[data-record-more]')).toContainText(/更早|earlier/i);
 
     // 手动补到「已加载全部」，顺带证明末尾有终止状态，不会无限追加。
+    // 最后一下点击会让按钮随 hasMore=false 被卸载；用 DOM click 避免 Playwright
+    // 在点击后仍等待那个已被替换的元素而迟滞到超时。
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const button = orders.locator('[data-load-more]');
       if (await button.count() === 0) break;
-      await button.click();
+      await button.evaluate((element) => { (element as HTMLButtonElement).click(); });
+      await page.waitForTimeout(200);
     }
     await expect(orders.locator('[data-record-row]')).toHaveCount(ORDER_COUNT);
     const end = orders.locator('[data-record-end]');

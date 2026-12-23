@@ -6,7 +6,7 @@ test('perp ticket controls react', async ({ page }) => {
   test.setTimeout(240_000);
   await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
     status: 200, contentType: 'application/json',
-    body: JSON.stringify({ ok: true, rows: [{ ticker: 'BTCUSDT', description: 'BTC / USDT' }] }),
+    body: JSON.stringify({ ok: true, rows: [{ ticker: 'BTCUSDT', venue: 'binance', market: 'linear-usdt', description: 'BTC / USDT' }] }),
   }));
   await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2200);
@@ -34,6 +34,8 @@ test('perp ticket controls react', async ({ page }) => {
     await picker.click();
     const dialog = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
     await expect(dialog).toBeVisible({ timeout: 15_000 });
+    // 先点列表行聚焦到该标的，右侧场馆行才会出现。
+    await dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'BTCUSDT' }).click();
     await dialog.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTCUSDT' }).click();
     await expect(dialog).toBeHidden({ timeout: 10_000 });
   }

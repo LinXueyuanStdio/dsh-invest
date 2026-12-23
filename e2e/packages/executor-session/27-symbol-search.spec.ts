@@ -60,6 +60,8 @@ function withDockFacts(view: SessionViewLike): SessionViewLike {
     orders: [],
     fills: [],
     positions: [{ ...BTC_POSITION, executorId: primary.executorId, accountId: primary.accountId }],
+    // 替身只看首帧；asOfSeq=0 让页面不订阅实时视图流（首帧 view/replace 会盖掉替身）。
+    asOfSeq: 0,
   };
 }
 
@@ -81,7 +83,10 @@ async function mockDock(page: Page): Promise<void> {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mocked) });
   });
 
-  const rows = [{ ticker: 'BTC/USDT', description: 'BTC / USDT' }, { ticker: 'ETH/USDT', description: 'ETH / USDT' }];
+  const rows = [
+    { ticker: 'BTC/USDT', venue: 'binance', market: 'spot', description: 'BTC / USDT' },
+    { ticker: 'ETH/USDT', venue: 'binance', market: 'spot', description: 'ETH / USDT' },
+  ];
   await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rows }),
   }));
@@ -102,7 +107,7 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
     const shell = page.locator('[data-executor-session-page]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
     // 会话状态现在是 chat row 的文本，不再是 data-session-status；用可见文案确认 running。
-    await expect(shell.getByText(/Session started running|Executor session running/i).first()).toBeVisible({ timeout: 20_000 });
+    await expect(shell.locator('[data-chat-session-intro]')).toContainText(/执行会话已启动|Executor session started/i, { timeout: 20_000 });
 
     // 下单：展开 dock，确认价格在数量上方、快捷金额、只减仓与当前仓位。
     await shell.locator('[data-dock-tab="order"]').click();
@@ -114,20 +119,27 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
     await expect(ticket.locator('[data-ticket-percent-stop]')).toHaveCount(5);
     // 点标的行打开核心的 symbol search（按 executor 的 market 作用域），选中后回到票面。
     await ticket.locator('[data-ticket-instrument-picker]').click();
-    const picker = page.locator('.dsh-invest-symbol-search-card');
+    // 票据的 symbol search 现在也走统一面板：role=dialog「搜索标的」，单选点两下（列表行 → 场馆行）。
+    const picker = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
     await expect(picker).toBeVisible({ timeout: 10_000 });
-    await expect(picker.locator('.dsh-invest-symbol-search-count')).toHaveText('2');
+    await expect(picker.locator('.dsh-invest-watchlist-add-row')).toHaveCount(2);
     await page.screenshot({ path: testInfo.outputPath('symbol-search-open.png'), fullPage: true });
-    await picker.locator('.dsh-invest-symbol-search-input').fill('ETH');
-    const ethRow = picker.locator('.dsh-invest-symbol-search-row').filter({ hasText: 'ETH/USDT' });
+    await picker.getByTestId('batch-input').fill('ETH');
+    const ethRow = picker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'ETH/USDT' });
     await expect(ethRow).toBeVisible({ timeout: 10_000 });
-    await expect(picker.locator('.dsh-invest-symbol-search-hit').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('symbol-search-query.png'), fullPage: true });
     await ethRow.click();
+    await picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'ETH/USDT' }).click();
+    await expect(picker).toBeHidden({ timeout: 10_000 });
     await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('ETH/USDT');
     await ticket.locator('[data-ticket-instrument-picker]').click();
-    await expect(page.locator('.dsh-invest-symbol-search-card')).toBeVisible();
-    await page.locator('.dsh-invest-symbol-search-row').filter({ hasText: 'BTC/USDT' }).click();
+    await expect(picker).toBeVisible();
+    await picker.getByTestId('batch-input').fill('BTC');
+    const btcRow = picker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'BTC/USDT' });
+    await expect(btcRow).toBeVisible({ timeout: 10_000 });
+    await btcRow.click();
+    await picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' }).click();
+    await expect(picker).toBeHidden({ timeout: 10_000 });
     await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('BTC/USDT');
 
   });

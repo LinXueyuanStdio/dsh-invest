@@ -171,9 +171,10 @@ test.describe('US-14 预测市场价格视图', () => {
     await page.screenshot({ path: testInfo.outputPath('02-switched-outcome.png'), fullPage: true });
 
     // 切到同页的 crypto 标签：预测面板关闭，图表回普通标的。
+    // 共享会话的标签桶里不一定已经有它（别的故事可能只留下了自己的打开集合）。
+    await openChartSlug(page, 'crypto-e2e');
     const cryptoTab = page.locator('.dsh-invest-chart-tabs [role="tab"]').filter({ hasText: /Crypto|BTCUSDT/ }).first();
-    await expect(cryptoTab).toBeVisible({ timeout: 20_000 });
-    await cryptoTab.click();
+    await expect(cryptoTab).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
     await expect(page.locator('.dsh-invest-chart-tabs-loading')).toBeHidden({ timeout: 30_000 });
     await expect(panel).toBeHidden({ timeout: 30_000 });

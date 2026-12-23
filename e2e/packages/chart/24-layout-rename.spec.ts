@@ -14,7 +14,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { openChartTabs, openMenu } from '../../support/chart.ts';
+import { openChartSlug, openMenu, seedPlainChart } from '../../support/chart.ts';
 
 /** 这次运行的工作区（由 scripts/e2e/run.mjs 注入）。 */
 function workspace(): string {
@@ -30,7 +30,9 @@ function renameDialog(page: Page) {
 
 test.describe('US 布局菜单改名', () => {
   test('重命名：菜单收起点开弹窗、留空跟随标的、保存与清空', async ({ page }, testInfo) => {
-    await openChartTabs(page);
+    const slugName = 'layout-rename-e2e';
+    await seedPlainChart(slugName);
+    await openChartSlug(page, slugName);
     const active = page.locator('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]');
     const slug = await active.getAttribute('data-slug');
     expect(slug).not.toBeNull();
@@ -50,7 +52,7 @@ test.describe('US 布局菜单改名', () => {
       await page.getByTestId('chart-tab-rename-save').click();
       await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10_000 });
       await expect.poll(async () => (await active.locator('.dsh-invest-chart-tab-label').textContent())?.trim() ?? '')
-        .not.toBe(oldName);
+        .not.toBe(oldName, { timeout: 20_000 });
       oldName = (await active.locator('.dsh-invest-chart-tab-label').textContent())?.trim() ?? '';
     } else {
       await page.keyboard.press('Escape');
@@ -128,7 +130,9 @@ test.describe('US 布局菜单改名 · 深色', () => {
   test.use({ colorScheme: 'dark' });
 
   test('深色下改名弹窗、留空提示与保存按钮仍可读', async ({ page }, testInfo) => {
-    await openChartTabs(page);
+    const slugName = 'layout-rename-dark-e2e';
+    await seedPlainChart(slugName);
+    await openChartSlug(page, slugName);
     await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(true);
     const menu = await openMenu(page);
     await menu.locator('[data-role="rename"]').click();

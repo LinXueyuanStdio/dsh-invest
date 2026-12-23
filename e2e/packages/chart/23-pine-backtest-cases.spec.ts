@@ -2,7 +2,9 @@
  * Pine 回测面板的多条真实用例：无输入策略、参数两次运行、指标运行记录、语法错误。
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openChartTabs } from '../../support/chart.ts';
+import { openChartSlug, seedPlainChart } from '../../support/chart.ts';
+
+const SLUG = 'pine-backtest-e2e';
 
 async function openPinePanel(page: Page): Promise<Locator> {
   const panel = page.locator('.vela-panel.vela-panel-dsh-invest-pine');
@@ -18,7 +20,8 @@ async function openPinePanel(page: Page): Promise<Locator> {
 }
 
 async function openCase(page: Page): Promise<Locator> {
-  await openChartTabs(page);
+  await seedPlainChart(SLUG);
+  await openChartSlug(page, SLUG);
   const panel = await openPinePanel(page);
   await expect(panel.getByTestId('pine-editor')).toBeVisible({ timeout: 20_000 });
   await expect(panel.getByTestId('pine-tabs')).toBeVisible();
@@ -34,8 +37,8 @@ async function replaceSource(page: Page, panel: Locator, source: string): Promis
   await content.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type(source, { delay: 1 });
-  // 输入会防抖 400ms 再校验；等校验落回就绪态再点运行，别在 preparing 里丢一次点击。
-  await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪/, { timeout: 120_000 });
+  // 输入会防抖 400ms 再校验；等校验停下（就绪或报错）再继续，别在 preparing 里丢一次点击。
+  await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪|Errors|错误/, { timeout: 120_000 });
 }
 
 async function runTop(page: Page, panel: Locator): Promise<void> {

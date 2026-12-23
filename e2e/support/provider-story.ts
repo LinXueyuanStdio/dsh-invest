@@ -139,6 +139,18 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   }
 
   /*
+   * 选择器的搜索读的是目录索引，而索引是后台整轮预热陆续落库的（几十个源，
+   * 可能跑好几分钟）。只等 `findChartSymbolVenue` 的 60 秒，冷启动时会在索引
+   * 轮到这家之前就报「搜不到」。先给这个源排一次刷新 —— `/catalog/warm` 只回报
+   * 后台进度、不排队。
+   */
+  await page.evaluate(async (venue: string) => {
+    try {
+      await fetch(`/dsh-invest/catalog/refresh?venue=${encodeURIComponent(venue)}`, { method: 'POST' });
+    } catch { /* 刷新排队失败就退回原来的搜索等待 */ }
+  }, story.id);
+
+  /*
    * 每条故事**建一张新图**再开始:新图的默认标的是 `BTCUSDT`,与上一条故事切到
    * 哪只无关(同一份工作区里,图会记住上次的标的)。不这么做,按名字找入口的第二
    * 条就会落空。

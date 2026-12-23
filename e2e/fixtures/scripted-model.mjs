@@ -252,17 +252,6 @@ function callFor(messages) {
   if (/"connected"\s*:\s*false/.test(last)) return list;
   if (last.includes('"groups"')) {
     return {
-      action: 'account.create',
-      args: {
-        id: ACCOUNT_ID,
-        label: ACCOUNT_LABEL,
-        mode: 'paper',
-        balance: 10_000,
-      },
-    };
-  }
-  if (last.includes(`"id":"${ACCOUNT_ID}"`)) {
-    return {
       action: 'strategy.create',
       args: {
         id: STRATEGY_ID,
@@ -275,35 +264,47 @@ function callFor(messages) {
       },
     };
   }
-  if (last.includes(`"id":"${STRATEGY_ID}"`)) {
+  if (last.includes(`"id":"${STRATEGY_ID}"`) && !last.includes('executorSessionId')) {
+    // paper 账户随 Executor Session 自带（不再有全局 paper 账户）。
     return {
-      action: 'session.create',
+      action: 'executor.create',
       args: {
         strategyId: STRATEGY_ID,
-        accountId: ACCOUNT_ID,
-        name: `${SCRIPTED_TOKEN} session`,
-        slug: `${SCRIPTED_TOKEN}-session`,
+        purpose: 'strategy',
+        riskMode: 'full-access',
+        accounts: [{
+          executorId: 'paper:binance:spot',
+          pluginId: 'binance',
+          kind: 'spot',
+          mode: 'paper',
+          venue: 'binance',
+          accountId: ACCOUNT_ID,
+          accountRef: `paper:${SCRIPTED_TOKEN}:paper:binance:spot`,
+          instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
+          initialCash: 10000,
+        }],
       },
     };
   }
   const executorSessionId = findExecutorSessionId(messages);
-  // session.start 的结果同样带 executor session id；先认「已经 running」，否则会重复 start。
-  if (last.includes('"status":"running"')) {
+  if (/"executorSessionId"\s*:\s*"es_/.test(last) && !/"ok"\s*:\s*true/.test(last)) {
     return {
-      action: 'trade.place',
+      action: 'executor.submit',
       args: {
         executorSessionId: executorSessionId ?? 'pending',
-        instrumentId: 'BTC/USDT',
-        side: 'buy',
-        type: 'market',
-        qty: 0.001,
-        referencePrice: 60_000,
-        basis: 'scripted-agent',
+        name: 'order.place',
+        target: {
+          kind: 'executor', executorId: 'paper:binance:spot', accountId: ACCOUNT_ID,
+          pluginId: 'binance', mode: 'paper', kindLabel: 'spot',
+        },
+        args: {
+          instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 'spot' },
+          side: 'buy', type: 'market', qty: '0.001', referencePrice: '60000',
+        },
+        admission: 'immediate',
+        rationale: 'scripted-agent breakout',
       },
     };
-  }
-  if (executorSessionId !== undefined && last.includes(`"id":"${executorSessionId}"`)) {
-    return { action: 'session.start', args: { executorSessionId } };
   }
   return undefined;
 }

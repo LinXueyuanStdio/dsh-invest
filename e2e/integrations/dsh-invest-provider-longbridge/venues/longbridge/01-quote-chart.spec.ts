@@ -96,7 +96,13 @@ async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Prom
 
   // 响应监听要在点 tab 之前挂好:图表一挂载就会取数。
   const barsResponse = page.waitForResponse(
-    (response) => isLongbridgeBarsUrl(response.url()) && response.request().method() === 'GET',
+    /*
+     * 图表首帧是「先画后补」的 partial 读：盘上没有数据时它**有意**回 200 +
+     * 空 bars，不会回源。判据要等随后那次补数据的完整读，不然永远读到空数组。
+     */
+    (response) => isLongbridgeBarsUrl(response.url())
+      && !new URL(response.url()).searchParams.has('partial')
+      && response.request().method() === 'GET',
     { timeout: 60_000 },
   );
   await importDialog.locator('.dsh-invest-charts-import-confirm').click();

@@ -94,7 +94,12 @@ test.describe('US 图表交易面板的实盘账户', () => {
     await expect(notice).toBeVisible({ timeout: 30_000 });
     await expect(notice).toContainText(/实盘会话|live session/);
     // 没有替实盘账户另建会话 —— 宿主会拒绝，旧版正是这样露出 HTTP 400 的。
-    expect(creates).toEqual([]);
+    // 只认实盘账户的建会话请求；共享工作区里切到本图前可能短暂挂载过上一张图
+    // （比如 25 的 paper:tencent:stock），它在切图期间发出的请求不属于这条断言。
+    const liveCreates = (): string[] => creates.filter(
+      (body) => body.includes('live:binance:spot') || body.includes('"mode":"live"') || body.includes('"mode": "live"'),
+    );
+    expect(liveCreates()).toEqual([]);
 
     // 账户条仍列出实盘与模拟两格；切到模拟账户后票据可用。
     const accounts = panel.locator('[data-dock-account]');
@@ -108,6 +113,7 @@ test.describe('US 图表交易面板的实盘账户', () => {
     await expect(notice).toBeHidden();
     // 这一次是模拟账户，允许新建；用户不该看到 HTTP 400。
     await expect.poll(() => creates.length, { timeout: 30_000 }).toBe(1);
+    expect(liveCreates()).toEqual([]);
     await expect(panel).not.toContainText('executor-session-http-400');
     await page.waitForTimeout(1_000);
     await page.screenshot({ path: testInfo.outputPath('live-account-paper-ticket.png'), fullPage: true });

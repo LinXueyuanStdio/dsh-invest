@@ -18,6 +18,16 @@ async function openCardPage(page: Page) {
   await card.locator('.dsh-invest-home-card-title').click();
   const stack = page.locator('[data-dsh-invest-page-stack]');
   await expect(stack).toBeVisible({ timeout: 15_000 });
+  /*
+   * 入场动画把整页从 x=24 移到 0（120ms）。动画中量到的 boundingBox 会偏右，
+   * 按它算「左缘 + 5px」就可能落到 28px 起手区之外，手势根本没开始。
+   */
+  await expect.poll(() => stack.evaluate((node) => {
+    const transform = getComputedStyle(node).transform;
+    if (transform === 'none') return 0;
+    const matrix = new DOMMatrixReadOnly(transform);
+    return Math.abs(matrix.m41) + Math.abs(matrix.m42);
+  }), { timeout: 5_000, message: '页面入场动画还没落位' }).toBeLessThan(0.5);
   return stack;
 }
 

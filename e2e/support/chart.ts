@@ -7,6 +7,8 @@
  * @module e2e/support/chart
  */
 
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { dismissStartupGates } from './gates.ts';
 import { openChart, revealRailNav } from './trading.ts';
@@ -150,6 +152,62 @@ export async function openChartSlug(page: Page, slug: string): Promise<void> {
     await tab.click();
   }
   await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
+  if (await page.locator('.dsh-invest-nav-popover').isVisible().catch(() => false)) {
+    await page.keyboard.press('Escape');
+  }
+}
+
+/**
+ * 种一张干净的 Binance BTC/USDT 图。
+ *
+ * Pine 测试要一个「一定能取到 K 线」的标的面；前面的故事可能把当前标签换成了
+ * 预测市场/分时/别的 venue，默认脚本在那个标的上验证会被判错。此文件每次覆盖，
+ * 连 workspace（Pine 面板的脚本与历史）一起回到干净的初始状态。
+ * @param slug - 图表目录名。
+ */
+export async function seedPlainChart(slug: string): Promise<void> {
+  const root = process.env.DSH_E2E_WORKSPACE;
+  if (root === undefined || root === '') throw new Error('DSH_E2E_WORKSPACE 未设置');
+  const charts = join(root, '.dsh', 'invest', 'charts');
+  const instrument = { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' };
+  const document = {
+    schemaVersion: 2,
+    revision: 0,
+    instrument,
+    timeframe: '60',
+    view: { from: 0, to: 0 },
+    studies: [],
+    drawings: [],
+    reports: [],
+    name: 'Pine E2E',
+    workspaceInstruments: { c1: instrument },
+    workspace: {
+      version: 1,
+      layout: '1',
+      timezone: 'Asia/Shanghai',
+      sync: {},
+      charts: [{
+        id: 'c1',
+        symbol: 'binance:BTC/USDT',
+        provider: 'binance',
+        timeframe: '60',
+        priceStyle: 'candles',
+        bars: 300,
+        watermark: true,
+        replayWatermark: true,
+        indicatorTitles: true,
+        indicatorValues: true,
+        statuslineParts: { logo: true, name: true, market: true, ohlc: true, change: true },
+        drawings: { version: 1, drawings: [] },
+        indicators: { manifest: [], natives: [] },
+      }],
+      activeCellId: 'c1',
+      timeframeFavorites: ['15', '60', '240', 'D', 'W'],
+      panels: { open: '' },
+    },
+  };
+  await mkdir(join(charts, slug), { recursive: true });
+  await writeFile(join(charts, slug, 'chart.json'), JSON.stringify(document, null, 2));
 }
 
 /** 打开布局菜单（标签条最左的触发器）。 */

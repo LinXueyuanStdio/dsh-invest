@@ -27,13 +27,16 @@ test.describe('US-9 图表/自选/策略是同一个投资 tab 的三个页面',
     await expect(investChip).toBeVisible();
     await expect(strip.getByRole('tab')).toHaveCount(1);
 
-    // 导航组：三项，顺序固定；默认 660px 侧栏走底部横排（左侧竖排见 04-mobile 的全屏档）。
+    // 导航组：核心三项相对顺序固定；默认 660px 侧栏走底部横排（左侧竖排见 04-mobile 的全屏档）。
+    // 其它页面插件（Home / Market / Assets / Me）也会注册进来，而且注册是异步的 ——
+    // 不能把「此刻有哪几项」写成硬约束。
     const nav = page.locator('.dsh-invest-nav');
     await expect(nav).toBeVisible();
-    const ids = await page.locator('.dsh-invest-nav-item').evaluateAll(
-      (nodes) => nodes.map((node) => node.getAttribute('data-nav-id')),
-    );
-    expect(ids).toEqual(['chart', 'watchlist', 'strategy']);
+    await expect.poll(() => page.locator('.dsh-invest-nav-item').evaluateAll(
+      (nodes) => nodes
+        .map((node) => node.getAttribute('data-nav-id'))
+        .filter((id): id is string => id === 'chart' || id === 'watchlist' || id === 'strategy'),
+    )).toEqual(['chart', 'watchlist', 'strategy']);
     await expect(page.locator('.dsh-invest-nav-item[data-nav-id="chart"]')).toContainText(/图表|Chart/);
     await expect(page.locator('.dsh-invest-nav-item[data-nav-id="watchlist"]')).toContainText(/自选|Watchlist/);
     await expect(page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]')).toContainText(/策略|Strategy/);

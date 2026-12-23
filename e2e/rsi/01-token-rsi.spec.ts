@@ -55,6 +55,16 @@ async function liveViewOf(page: Page): Promise<Record<string, unknown> | undefin
   });
 }
 
+/** 结构化标的（`{ venue, market, ticker }`）里取 ticker；兼容旧的字符串写法。 */
+function tickerOf(instrument: unknown): string {
+  if (typeof instrument === 'string') return instrument;
+  if (typeof instrument === 'object' && instrument !== null) {
+    const ticker = (instrument as { readonly ticker?: unknown }).ticker;
+    if (typeof ticker === 'string') return ticker;
+  }
+  return '';
+}
+
 /**
  * 等到 BTC/USDT 持仓出现/消失;同时把模型回合的失败提前报出来。
  *
@@ -69,7 +79,7 @@ async function waitForPosition(page: Page, want: boolean, timeout = 180_000): Pr
   while (Date.now() < deadline) {
     const view = await liveViewOf(page);
     const positions = Array.isArray(view?.['positions']) ? view['positions'] as Array<Record<string, unknown>> : [];
-    const held = positions.some((position) => String(position['instrument'] ?? '').includes('BTC/USDT') && Number(position['qty']) > 0);
+    const held = positions.some((position) => tickerOf(position['instrument']).includes('BTC/USDT') && Number(position['qty']) > 0);
     if (held === want) return;
     const failure = await turnError(page);
     if (failure !== undefined) throw new Error(`模型回合失败：${failure}`);
@@ -215,7 +225,7 @@ test.describe('US-101 Token RSI 路径:从 Token Plan 到实盘盈利再续费',
      */
     const heldView = await liveViewOf(page);
     const heldQty = (Array.isArray(heldView?.['positions']) ? heldView['positions'] as Array<Record<string, unknown>> : [])
-      .filter((position) => String(position['instrument'] ?? '').includes('BTC/USDT'))
+      .filter((position) => tickerOf(position['instrument']).includes('BTC/USDT'))
       .reduce((sum, position) => sum + Number(position['qty']), 0);
     expect(heldQty).toBeGreaterThan(0);
     await sendChat(page, `现在平仓：卖出 qty=${heldQty} BTC/USDT。`);
@@ -233,7 +243,7 @@ test.describe('US-101 Token RSI 路径:从 Token Plan 到实盘盈利再续费',
      */
     const finalView = await liveViewOf(page);
     const fills = (Array.isArray(finalView?.['fills']) ? finalView['fills'] as Array<Record<string, unknown>> : [])
-      .filter((fill) => String(fill['instrument'] ?? '').includes('BTC/USDT'));
+      .filter((fill) => tickerOf(fill['instrument']).includes('BTC/USDT'));
     const buys = fills.filter((fill) => fill['side'] === 'buy');
     const sells = fills.filter((fill) => fill['side'] === 'sell');
     expect(buys.length).toBeGreaterThan(0);
