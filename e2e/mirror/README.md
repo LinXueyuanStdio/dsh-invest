@@ -39,5 +39,6 @@ profile 的 `.npmrc` 写镜像源，`pnpm-workspace.yaml` 与 DSH 的模板同�
 ## 跑在 CI 的哪里
 
 `.github/workflows/e2e.yml` 每天 02:00 UTC 自动跑这一个套件；手动触发时
-`suites=mirror`。依赖版本在镜像上是否齐全由发布门的
-`node scripts/release.mjs verify-mirror` 在发布前判，这条故事补发布后的实机结果。
+`suites=mirror`。第三方依赖在镜像上是否齐全由发布门的 `verify-mirror` 在发布前判；
+自家包的新版本则由发布工作流在发布之后跑 `node scripts/release.mjs sync-mirror`，
+触发 npmmirror 同步并等清单就绪。这条故事补发布后的实机结果。

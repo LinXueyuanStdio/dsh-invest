@@ -167,6 +167,14 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      # npmmirror 的版本清单是按需同步的：新版本发到 npmjs 后不会自动进镜像。
+      # 2026-12-17 的 chinamoney@0.5.5 就一直没同步，用镜像装 workbench@1.0.3 的
+      # pnpm 在依赖边上报 ERR_PNPM_NO_MATCHING_VERSION。发完必须自己触发镜像同步，
+      # 并等普通清单里真的出现——否则「国内用户能否装上新版本」只能等 e2e 隔天发现。
+      - name: 触发国内镜像同步
+        if: ${{ !inputs.dry_run }}
+        run: node scripts/release.mjs sync-mirror --channel "${{ inputs.channel }}"
+
       # 演练不建 Release：dry_run 第一次跑就建出来，会留下一个指向旧提交、
       # notes 还重复的 release（v0.4.0 真发前就踩过）。
       #

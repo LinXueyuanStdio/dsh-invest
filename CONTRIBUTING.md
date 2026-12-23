@@ -101,6 +101,7 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 | `node scripts/release.mjs verify-installed --channel latest\|next` | 把该通道的 tarball 装进一次性消费者，并断言别的通道的包没被拉进来 | 网络 |
 | `node scripts/release.mjs verify-mirror --channel latest\|next` | 把 tarball 解成 workspace 成员，用 pnpm 从 npmmirror 装一遍，再跑一次 `--frozen-lockfile`（用户更新时 pnpm 会按 `minimumReleaseAge` 校验整份锁文件） | 网络 |
 | `node scripts/release.mjs publish --channel latest\|next` | 按次序上传；对着 registry 决定发、跳过还是拒绝 | npm 凭据 |
+| `node scripts/release.mjs sync-mirror --channel latest\|next` | 发布后让 npmmirror 同步这批版本，并等普通清单里真的出现（镜像的版本清单按需同步，不触发的话新版本不会自动进镜像） | 网络 |
 
 - **顺序为什么是硬的**：`dsh-invest-workbench` 的 `dependencies` 指着除 `cli` 外的全部组件。它先发，
   用户 `pnpm add` 就会失败 —— 而那个错报在 registry 那一侧，和我们自己的代码无关。

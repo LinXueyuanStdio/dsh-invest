@@ -7,6 +7,7 @@
  *   verify-installed  把那个目录装进一次性消费者,证明用户装得上(要网络,要几分钟)
  *   verify-mirror     用 pnpm 从国内镜像装一遍并把锁文件再校验一遍(要网络,要几分钟)
  *   publish           按次序上传;对着 registry 三态决定"发还是跳过"(要凭据)
+ *   sync-mirror       发布完让 npmmirror 同步这批版本,并等清单里真的出现(要网络)
  *
  * 分成四步而不是一条命令,是因为它们需要的东西不一样:前两步只要 checkout,第三步
  * 要网络,第四步要 token。混在一起会让"只想看一眼顺序"的人也被迫提供 token。
@@ -17,6 +18,7 @@
  *   node scripts/release.mjs verify-installed  --channel latest|next [--from dist/npm/<channel>]
  *   node scripts/release.mjs verify-mirror     --channel latest|next [--registry <url>] [--from dist/npm/<channel>]
  *   node scripts/release.mjs publish           --channel latest|next [--from ...] [--dry-run] [--provenance]
+ *   node scripts/release.mjs sync-mirror       --channel latest|next [--registry <url>] [--from dist/npm/<channel>]
  *   node scripts/release.mjs promote           [--from dist/npm/next] [--only pkg,...] [--dry-run]
  *
  * 两条通道的名字就是 npm dist-tag:`latest`(npm 默认安装目标)与 `next`。
@@ -38,6 +40,7 @@ import { reportPlan } from './release/report.mjs';
 import { latestSourceTag } from './release/source-tag.mjs';
 import { packedMembers } from './release/tarball.mjs';
 import { assertPnpm, verifyMirror } from './release/verify-mirror.mjs';
+import { syncMirrorRelease } from './release/sync-mirror.mjs';
 import { verifyInstalled } from './release/verify-installed.mjs';
 import { readWorkspace } from './release/workspace.mjs';
 
@@ -223,6 +226,15 @@ async function main() {
     return;
   }
 
+  if (command === 'sync-mirror') {
+    const channel = requiredChannel(values.channel, 'sync-mirror');
+    await syncMirrorRelease({
+      directory: resolve(root, values.from ?? channelDirectory(channel)),
+      ...(values.registry === undefined ? {} : { registry: values.registry }),
+    });
+    return;
+  }
+
   if (command === 'verify-mirror') {
     const channel = requiredChannel(values.channel, 'verify-mirror');
     assertPnpm();
@@ -235,7 +247,7 @@ async function main() {
     return;
   }
 
-  throw new Error(`不认识的命令 ${JSON.stringify(command)};可用:order | pack | verify-installed | verify-mirror | publish | promote`);
+  throw new Error(`不认识的命令 ${JSON.stringify(command)};可用:order | pack | verify-installed | verify-mirror | publish | sync-mirror | promote`);
 }
 
 if (isEntry(import.meta.url)) {
