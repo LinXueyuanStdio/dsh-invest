@@ -474,3 +474,23 @@ describe('合约金额与快照', () => {
     expect(await executor.cancel!(ACCOUNT, 'c1')).toBe(false);
   });
 });
+
+it.each([
+  { market: 'inverse-btc', symbol: 'BTC/USD:BTC', size: 100, quote: 'USD', settle: 'BTC', total: 200 },
+  { market: 'linear-usdt', symbol: 'BTC/USDT:USDT', size: 0.001, quote: 'USDT', settle: 'USDT', total: 100 },
+])('$market 部分成交后仅按新增成交反推实际价格', async ({ market, symbol, size, quote, settle, total }) => {
+  const inverse = market.startsWith('inverse-');
+  const exchange = fakeExchange({
+    markets: { [symbol]: { symbol, base: 'BTC', quote, settle, swap: true, inverse, linear: !inverse, contractSize: size } },
+    createOrder: async () => ({ id: 'v1', status: 'open', amount: 2, filled: 1, average: 40000 }),
+    fetchOrder: async () => ({ id: 'v1', status: 'closed', amount: 2, filled: 2, average: inverse ? 48000 : 50000,
+      trades: [{ id: 't1', amount: 1, price: 40000, timestamp: 1 }, { id: 't2', amount: 1, price: 60000, timestamp: 2 }] }),
+  });
+  const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market, mode: 'live', scope: scope(), load: async () => exchange });
+  const order = await executor.place({ ...marketIntent(), instrument: { venue: 'ccxt.gate', market, ticker: symbol },
+    type: 'limit', limitPrice: 61000, qty: 2 }, ACCOUNT) as RestingOrder;
+  expect(order).toMatchObject({ filledPrice: 40000, filledQty: 1, filledNotional: inverse ? 100 : 40 });
+  const view = await executor.orderStatus!(ACCOUNT, order);
+  expect(view.filledNotional).toBe(total);
+  expect(view.incrementalPrice).toBeCloseTo(60000, 7);
+});

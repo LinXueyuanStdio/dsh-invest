@@ -243,6 +243,33 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     return quoteAmount(market, row.contractSize, filled, average);
   }
 
+  // 反向合约的成交额除以张数是面值。用完整的逐笔记录计算新增部分的实际均价。
+  function executionPrice(record: Record<string, unknown>, previous: number, filled: number) {
+    if (!derivative || filled === previous) return {};
+    const average = numberOf(record, 'average');
+    if (previous === 0 && average !== undefined && average > 0) return { incrementalPrice: average };
+    if (filled < previous || !Array.isArray(record['trades'])) throw executionError('unknown', 'ccxt-trades-incomplete');
+    const trades = record['trades'].map(recordOf);
+    const seen = new Set<string>();
+    let qty = 0;
+    let cost = 0;
+    const inverse = market.startsWith('inverse-');
+    for (const trade of trades.sort((a, b) => Number(a['timestamp']) - Number(b['timestamp']))) {
+      const id = stringOf(trade, 'id');
+      const amount = numberOf(trade, 'amount');
+      const price = numberOf(trade, 'price');
+      if (!id || seen.has(id) || !amount || amount < 0 || !price || price < 0 || numberOf(trade, 'timestamp') === undefined
+        || (trade['order'] !== undefined && trade['order'] !== record['id'])) {
+        throw executionError('unknown', 'ccxt-trades-invalid');
+      }
+      seen.add(id);
+      qty = Number((qty + amount).toPrecision(15));
+      cost += Math.min(amount, Math.max(0, qty - previous)) * (inverse ? 1 / price : price);
+    }
+    if (qty !== filled || !(cost > 0)) throw executionError('unknown', 'ccxt-trades-incomplete');
+    return { incrementalPrice: inverse ? (qty - previous) / cost : cost / (qty - previous) };
+  }
+
   const executor: TradingExecutor = {
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
     id: executorIdFor(info.id, market, mode),
@@ -401,7 +428,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
           ...(intent.postOnly === true ? { postOnly: true } : {}),
           ...(intent.trailingStop === undefined ? {} : { trailingStop: intent.trailingStop }),
           filledQty: filled,
-          ...(filled > 0 ? { filledNotional: cost } : {}),
+          ...(filled > 0 ? { filledNotional: cost, filledPrice: derivative ? average : cost / filled } : {}),
           ...(feeNotional === undefined ? {} : { feeNotional }),
           ...(venueOrderId === undefined ? {} : { venueOrderId }),
           createdAt: now(),
@@ -443,6 +470,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
         status: statusOf(record['status'], filled, order.qty),
         filledQty: filled,
         filledNotional: cost,
+        ...executionPrice(record, order.filledQty, filled),
         ...(feeNotional === undefined ? {} : { feeNotional }),
         ...(venueOrderId === undefined ? {} : { venueOrderId }),
       };
@@ -565,6 +593,7 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
         status: statusOf(record['status'], filled, amount),
         filledQty: filled,
         filledNotional: cost,
+        ...executionPrice(record, order.filledQty, filled),
         ...(feeNotional === undefined ? {} : { feeNotional }),
         venueOrderId: newId,
       };
