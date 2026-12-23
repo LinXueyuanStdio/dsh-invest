@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs, isBarsUrl } from '../../../../support/chart.ts';
+import { dismissStartupGates, openChartSlug, openChartTabs, isBarsUrl } from '../../../../support/chart.ts';
 
 test.describe('CCXT 长尾源图表', () => {
   test('导入 GATE 图表并画出 K 线', async ({ page }, testInfo) => {
@@ -46,10 +46,10 @@ test.describe('CCXT 长尾源图表', () => {
     }, { timeout: 60_000 });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await dismissStartupGates(page);
-    await openChartTabs(page);
-    const tab = page.locator('.dsh-invest-chart-tabs [role="tab"][data-slug="ccxt-gate-chart"]');
-    await expect(tab).toBeVisible({ timeout: 60_000 });
-    await tab.click();
+    // API 创建不会自动把图挂成 tab；从「我的全部布局」打开它。
+    await openChartSlug(page, 'ccxt-gate-chart');
+    await expect(page.locator('.dsh-invest-chart-tabs [role="tab"][data-slug="ccxt-gate-chart"]'))
+      .toBeVisible({ timeout: 60_000 });
     await dismissStartupGates(page);
 
     const chart = page.locator('.dsh-invest-chart-root');
