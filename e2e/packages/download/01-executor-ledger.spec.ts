@@ -10,7 +10,6 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  ensureExecutorRow,
   executorRows,
   lakeJson,
   openDownloadDialog,
@@ -42,7 +41,6 @@ test.describe('US-DL1 全部本地模拟执行器的数据台账入口', () => {
     test.setTimeout(300_000);
     let manager = await openManager(page);
     // 行是 `listInstallations` + `/executors` 拼出来的；等最后一批（ccxt 长尾）落下来。
-    manager = await ensureExecutorRow(page, manager, 'ccxt.okx:spot');
     await expect(manager.locator('tr[data-installation="ccxt.okx:spot"]')).toHaveCount(1, { timeout: 90_000 });
     const rows = await executorRows(page, manager);
     expect(rows.length).toBeGreaterThan(20);

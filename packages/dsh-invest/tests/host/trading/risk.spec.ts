@@ -30,6 +30,7 @@ function input(overrides: {
   slippage?: number;
   source?: RiskInput['market']['sourceState'];
   reduceOnly?: boolean;
+  instrument?: OrderInstrumentRef;
 } = {}): RiskInput {
   const limits: RiskLimits = {
     ...DEFAULT_RISK_LIMITS,
@@ -42,7 +43,8 @@ function input(overrides: {
     account: { id: 'a1', state: overrides.state ?? 'connected' },
     executorSession: { id: 'r1', status: overrides.status ?? 'running' },
     intent: {
-      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrument: { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1',
+      instrument: overrides.instrument ?? { venue: 'binance', ticker: 'BTC/USDT' }, side: 'buy',
       type: 'limit', qty, limitPrice: 60000, basis: 'sig',
       ...(overrides.reduceOnly === true ? { reduceOnly: true } : {}),
     },
@@ -122,6 +124,13 @@ describe('risk chain', () => {
       .resolves.toMatchObject({ decision: 'deny', code: 'symbol-not-allowed' });
     await expect(core({ limits: { symbolAllowlist: [{ venue: 'coinbase', ticker: 'BTC/USDT' }] } }))
       .resolves.toMatchObject({ decision: 'deny', code: 'symbol-not-allowed' });
+  });
+
+  it('matches a market-less allowlist entry against a market-qualified instrument', async () => {
+    await expect(core({
+      limits: { symbolAllowlist: [BTC] },
+      instrument: { ...BTC, market: 'spot' },
+    })).resolves.toMatchObject({ decision: 'allow' });
   });
 
   it('denies symbol, position, loss, drawdown, consecutive loss and slippage', async () => {

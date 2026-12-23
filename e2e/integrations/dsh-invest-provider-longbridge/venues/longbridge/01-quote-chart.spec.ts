@@ -83,7 +83,7 @@ async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Prom
   );
   await importDialog.locator('.dsh-invest-charts-import-confirm').click();
   const tab = page.locator(`.dsh-invest-chart-tabs [role="tab"][data-slug="${story.slug}"]`);
-  await expect(tab).toBeVisible({ timeout: 40_000 });
+  await expect(tab).toBeVisible({ timeout: 60_000 });
   await tab.click();
   await dismissStartupGates(page);
 

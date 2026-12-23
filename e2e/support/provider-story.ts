@@ -12,7 +12,10 @@
  */
 
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { findChartSymbolVenue, openChartSymbolSearch, openChartTabs } from './chart.ts';
+import { workspaceDir } from './env.ts';
 
 /** 一条 provider 故事。 */
 export interface ProviderStory {
@@ -204,9 +207,23 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
     return;
   }
 
-  // 顶栏标的换成了它。
-  await expect(page.getByRole('button', { name: ticker, exact: true }).first())
-    .toBeVisible({ timeout: 20_000 });
+  // 顶栏切换后人类看到的是本地化名称（例如 700.HK → 腾讯控股），不一定带 ticker；
+  // 图形的标的以当前 chart.json 的 instrument 为准。
+  await expect(page.locator('.vela-widget-symbol').first()).toBeVisible({ timeout: 20_000 });
+  const slug = await page
+    .locator('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]')
+    .getAttribute('data-slug');
+  expect(slug, '当前图表 tab 有 slug').toBeTruthy();
+  await expect.poll(async () => {
+    try {
+      const doc = JSON.parse(await readFile(
+        join(workspaceDir(), '.dsh', 'invest', 'charts', slug!, 'chart.json'), 'utf8',
+      )) as { instrument?: { ticker?: string } };
+      return doc.instrument?.ticker;
+    } catch {
+      return undefined;
+    }
+  }, { timeout: 30_000 }).toBe(ticker);
   /*
    * 顶栏比画布早：标的按钮换了不等于图已经画出来。等图表自报 ready（有数据落盘），
    * 04 这张截图才是「画出来了」的证据 —— 只等卡片消失是不够的：卡片在控制器挂上

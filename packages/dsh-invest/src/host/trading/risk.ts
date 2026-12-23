@@ -173,7 +173,15 @@ export function checkRiskLimits(input: RiskInput, limits: RiskLimits): RiskVerdi
    * 结果是从策略继承到空 allowlist 的会话一张单都下不了。
    */
   const allowed = limits.symbolAllowlist.length === 0
-    || limits.symbolAllowlist.some((entry) => instrumentKeyOf(entry) === key);
+    || limits.symbolAllowlist.some((entry) => instrumentKeyOf(entry) === key
+      // 白名单只写了 venue + ticker 时，表示这个标的在该场所下（不限市场）；
+      // 显式写了 market 的条目仍只匹配那个市场。
+      || ((entry.market === undefined || entry.market === '')
+        && instrumentKeyOf({
+          venue: entry.venue,
+          ticker: entry.ticker,
+          ...(intent.instrument.market === undefined ? {} : { market: intent.instrument.market }),
+        }) === key));
   if (!allowed) {
     const allowedTickers = limits.symbolAllowlist.slice(0, 8).map((entry) => entry.ticker).join(', ');
     const rest = limits.symbolAllowlist.length > 8 ? ` (+${limits.symbolAllowlist.length - 8} more)` : '';

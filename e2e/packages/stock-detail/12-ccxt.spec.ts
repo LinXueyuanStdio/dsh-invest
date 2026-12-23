@@ -36,7 +36,7 @@ async function seedGateSymbol(page: Page): Promise<void> {
       body: JSON.stringify({
         patch: {
           symbol: target,
-          instrument: { venue: 'gate', ticker: 'BTC/USDT' },
+          instrument: { venue: 'ccxt.gate', ticker: 'BTC/USDT' },
         },
         baseRevision: doc.revision,
       }),
@@ -71,7 +71,7 @@ test.describe('US 标的详情 · CCXT 长尾盘口', () => {
     await seedGateSymbol(page);
 
     const panel = await openDetail(page);
-    await expect(panel).toHaveAttribute('data-venue', 'gate');
+    await expect(panel).toHaveAttribute('data-venue', 'ccxt.gate');
     await expect(panel).toHaveAttribute('data-ticker', 'BTC/USDT');
 
     // 只验证本 provider 的 section：`news` / `profile` 没有 provider，不归这条故事。
