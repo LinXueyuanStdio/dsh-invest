@@ -766,7 +766,7 @@ export async function openSeededExecutorSession(
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     // 上一次点击已经打开这条会话时，reload 会直接恢复到会话页，不再回策略列表。
-    if (await opened.isVisible({ timeout: 5_000 }).catch(() => false)) return;
+    if (await opened.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) return;
     await openStrategyList(page);
     const legacyBack = page.getByTestId('manage-back');
     if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
@@ -775,9 +775,9 @@ export async function openSeededExecutorSession(
     await expect(row).toBeVisible({ timeout: 20_000 });
     await row.locator('.dsh-invest-strategy-expand').click();
     const open = page.getByTestId(`session-open-${seeded.executorSessionId}`);
-    if (await open.isVisible({ timeout: 10_000 }).catch(() => false)) {
+    if (await open.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) {
       await open.click();
-      if (await opened.isVisible({ timeout: 20_000 }).catch(() => false)) return;
+      if (await opened.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true, () => false)) return;
     }
   }
   throw new Error(`seeded executor session ${seeded.executorSessionId} did not open`);
