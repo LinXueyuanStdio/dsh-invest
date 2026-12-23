@@ -57,11 +57,14 @@ test.describe('US-43 聊天页 header 的执行会话入口', () => {
 
     /*
      * `executor.create` 成功后宿主会推一条 view 请求，把会话页压进页面栈。
-     * 先退栈回到策略列表，这样后面的点击才是一次「从入口打开」。
+     * 如果右侧栏当时还没挂上投资页，reveal 落不到眼前；这时从 header 的入口点开一次。
      */
     const surface = page.locator(
       `[data-executor-session-page][data-executor-session-id="${executorSessionId!}"]`,
     );
+    if (!(await surface.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false))) {
+      await chip.click();
+    }
     await expect(surface).toBeVisible({ timeout: 30_000 });
     await passModalGates(page);
     await surface.locator('[data-session-back]').first().click();

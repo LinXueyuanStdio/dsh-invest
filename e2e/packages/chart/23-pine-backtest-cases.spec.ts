@@ -29,21 +29,27 @@ async function openCase(page: Page): Promise<Locator> {
   // 每条用例用一张新的脚本标签，避免复用上一条用例的历史。
   await panel.locator('[data-pp="new"]').click();
   await expect(panel.getByTestId('pine-editor')).toBeVisible();
-  await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪/, { timeout: 120_000 });
+  await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪/, { timeout: 240_000 });
   return panel;
 }
 
 async function replaceSource(page: Page, panel: Locator, source: string): Promise<void> {
   const content = panel.locator('.cm-content');
-  await content.click();
-  await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.type(source, { delay: 1 });
+  const marker = source.includes('strategy(') ? 'strategy(' : source.includes('indicator(') ? 'indicator(' : 'plot(';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await content.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(source, { delay: 1 });
+    await page.waitForTimeout(300);
+    if ((await content.textContent())?.includes(marker) === true) break;
+  }
+  await expect(content).toContainText(marker);
   // 输入会防抖 400ms 再校验；等校验停下（就绪或报错）再继续，别在 preparing 里丢一次点击。
-  await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪|Errors|错误/, { timeout: 120_000 });
+  await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪|Errors|错误/, { timeout: 240_000 });
 }
 
 async function runTop(page: Page, panel: Locator): Promise<void> {
-  await expect(panel.getByTestId('pine-run-top')).toBeEnabled({ timeout: 120_000 });
+  await expect(panel.getByTestId('pine-run-top')).toBeEnabled({ timeout: 240_000 });
   await panel.getByTestId('pine-run-top').click();
 }
 

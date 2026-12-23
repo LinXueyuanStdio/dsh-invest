@@ -8,7 +8,7 @@
  * 仍然来自真实会话；盘口和目录也换成确定性的返回，避免依赖交易所此刻的深度。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { openTrading, persistWorkspaceView, seedJsonlSession, unique } from '../../support/trading.ts';
+import { openSeededExecutorSession, openTrading, persistWorkspaceView, seedJsonlSession, unique } from '../../support/trading.ts';
 
 interface ExecutorRef {
   readonly executorId: string;
@@ -90,6 +90,19 @@ async function mockDock(page: Page): Promise<void> {
   await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rows }),
   }));
+  const form = {
+    currency: 'USDT',
+    entries: [
+      { type: 'limit', fields: ['price', 'timeInForce', 'postOnly'], timeInForces: ['GTC', 'IOC', 'FOK'] },
+      { type: 'market', fields: [], reference: 'last' },
+    ],
+    quantity: { unit: 'coin', minQty: 0.00001, step: 0.00001, minNotional: 5 },
+    price: { tick: 0.01 },
+    feeds: ['book', 'ticker'],
+  };
+  await page.route('**/dsh-invest/executor-sessions/*/order-form**', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ form }),
+  }));
 }
 
 test.describe('US-SYMBOL-SEARCH 执行票据', () => {
@@ -101,8 +114,7 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
     await persistWorkspaceView(page, seeded);
 
     await mockDock(page);
-    await page.reload();
-    await openTrading(page);
+    await openSeededExecutorSession(page, seeded);
 
     const shell = page.locator('[data-executor-session-page]');
     await expect(shell).toBeVisible({ timeout: 25_000 });

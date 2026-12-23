@@ -1,19 +1,20 @@
 /**
- * e2e 的行情缓存：把临时 HOME 的 `invest/cache` 与 `invest/lake` **数据**接到
- * 一个跨次运行的目录。两者都是公开行情、可删可重建；`invest/` 下的设置、自选、
- * 日志、凭据仍留在临时 HOME，不跨次复用。
+ * e2e 的行情缓存：把临时 HOME 的 `invest/cache` 与 `invest/lake` 接到一个跨次
+ * 运行的目录。两者都是公开行情、可删可重建；`invest/` 下的设置、自选、日志、
+ * 凭据仍留在临时 HOME，不跨次复用。
  *
- * 湖根里的 `_state`（Intent / 结算 / attempt / 抑制）是**用户数据**，不是行情
- * 缓存：跨次复用会让内容去重把上一条（可能已经卡死的）Intent 直接返回给新
- * 用例（`selector.symbols` 是旧的更大集合、进度老在原地），也会让压实后的
- * `tailRows=0` 混进新用例的断言。所以只共享行情数据本身，`_state` 每次新建。
+ * 湖根里的 `_state`（Intent / 结算 / attempt）**不能让每次新建**：管理页的
+ * 「安装行」（`/lake/installations`）和执行器行都从 Intent 投影出来，05 的
+ * 上游预算也读它记的 attempt；把它隔离会让 simulator 页变成「暂无本地模拟
+ * 执行器」（01/02），attempts 也归零。跨 run 复用时，选择器/行数的断言要按
+ * Intent 自己冻结的 selector 来，不能假设一定是新 Intent。
  *
  * 默认 `<repo>/.tmp/e2e-cache`；`DSH_E2E_CACHE_DIR` 换位置（CI 指向 actions/cache
  * 的路径），`DSH_E2E_NO_CACHE=1` 关掉，回到干净机器判据。
  *
  * @module scripts/e2e/market-cache
  */
-import { mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 /** 另一个 e2e 持有缓存时的互斥目录。 */
@@ -81,24 +82,9 @@ export async function attachMarketCache(dshHome, { root = process.cwd(), env = p
       return async () => {};
     }
     await mkdir(join(dshHome, 'invest'), { recursive: true });
-    await mkdir(join(dir, 'cache'), { recursive: true });
-    await symlink(join(dir, 'cache'), join(dshHome, 'invest', 'cache'), process.platform === 'win32' ? 'junction' : 'dir');
-    /*
-     * 湖只共享行情数据目录（venue/…），`_state` / `_meta` 不共享：它们是
-     * Intent、结算与 attempt 这类用户事实，跨次带到新 run 会让内容去重复用
-     * 旧 Intent（同一窗口/更大 selector），新用例看到的就不是自己提交的那条。
-     */
-    const sharedLake = join(dir, 'lake');
-    const lakeHome = join(dshHome, 'invest', 'lake');
-    await mkdir(sharedLake, { recursive: true });
-    await mkdir(lakeHome, { recursive: true });
-    for (const entry of await readdir(sharedLake, { withFileTypes: true })) {
-      if (entry.name === '_state' || entry.name === '_meta') continue;
-      await symlink(
-        join(sharedLake, entry.name),
-        join(lakeHome, entry.name),
-        entry.isDirectory() ? (process.platform === 'win32' ? 'junction' : 'dir') : 'file',
-      );
+    for (const name of ['cache', 'lake']) {
+      await mkdir(join(dir, name), { recursive: true });
+      await symlink(join(dir, name), join(dshHome, 'invest', name), process.platform === 'win32' ? 'junction' : 'dir');
     }
     log(`[e2e] 行情缓存: ${dir}（cache + lake；DSH_E2E_NO_CACHE=1 关闭）`);
     return release;

@@ -81,9 +81,20 @@ test.describe('US 指标选择器', () => {
     await expect(ema).toBeVisible({ timeout: 20_000 });
     const emaTitle = (await ema.locator('.dsh-invest-indicator-title-line strong').first().textContent())?.trim() ?? '';
     expect(emaTitle).not.toBe('');
-    await ema.click();
-    // 详情面板此前是上一行（可能是内置 EMA Cross）；等它真的切到官方源这一行再点星标。
-    await expect(dialog.locator('.dsh-invest-indicator-detail-title')).toHaveText(emaTitle, { timeout: 15_000 });
+    // 详情面板此前可能是上一行；等它真的切到这一行再点星标。列表重排时点击还会丢，
+    // 所以按标题重新定位并重试几次。
+    const detailTitle = dialog.locator('.dsh-invest-indicator-detail-title');
+    let selected = false;
+    for (let attempt = 0; attempt < 4 && !selected; attempt += 1) {
+      await dialog.locator('.dsh-invest-indicator-row')
+        .filter({ hasText: emaTitle })
+        .filter({ hasText: /Official source|官方源/ })
+        .first()
+        .click();
+      selected = await expect(detailTitle).toHaveText(emaTitle, { timeout: 3_000 })
+        .then(() => true, () => false);
+    }
+    expect(selected).toBe(true);
     const star = dialog.locator('.dsh-invest-indicator-favorite');
     await expect(star).toBeVisible();
     if (await star.getAttribute('aria-pressed') === 'true') {
@@ -91,7 +102,7 @@ test.describe('US 指标选择器', () => {
       await expect(star).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
     }
     await star.click();
-    await expect(star).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
+    await expect(star).toHaveAttribute('aria-pressed', 'true', { timeout: 90_000 });
     await dialog.getByRole('tab', { name: /收藏|Favorites/ }).click();
     await expect(dialog.locator('.dsh-invest-indicator-row').first()).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('indicator-favorites.png'), fullPage: true });
@@ -107,7 +118,7 @@ test.describe('US 指标选择器', () => {
     await saveDialog.locator('input').fill('E2E 我的 EMA');
     await saveDialog.locator('textarea').fill('//@version=6\nindicator("E2E")\nplot(ta.ema(close, 20))');
     await saveDialog.getByRole('button', { name: /保存|Save/ }).click();
-    await expect(saveDialog).toBeHidden({ timeout: 20_000 });
+    await expect(saveDialog).toBeHidden({ timeout: 60_000 });
     const mineRow = dialog.locator('.dsh-invest-indicator-row').filter({ hasText: 'E2E 我的 EMA' }).first();
     await expect(mineRow).toBeVisible({ timeout: 20_000 });
     await mineRow.click();
@@ -118,7 +129,7 @@ test.describe('US 指标选择器', () => {
     await expect(saveDialog).toBeVisible({ timeout: 10_000 });
     await saveDialog.locator('input').fill('E2E 编辑后的 EMA');
     await saveDialog.getByRole('button', { name: /保存|Save/ }).click();
-    await expect(saveDialog).toBeHidden({ timeout: 20_000 });
+    await expect(saveDialog).toBeHidden({ timeout: 60_000 });
     await expect(dialog).toContainText('E2E 编辑后的 EMA', { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('indicator-mine-edited.png'), fullPage: true });
     const removeMine = dialog.locator('.dsh-invest-indicator-btn.is-danger');

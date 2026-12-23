@@ -58,6 +58,16 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     test.setTimeout(240_000);
     await seed();
     await openChartSlug(page, SLUG);
+    const symbol = page.locator('.vela-widget-symbol').first();
+    let symbolOk = await expect(symbol).toContainText(/600519|贵州茅台|Kweichow/i, { timeout: 15_000 })
+      .then(() => true, () => false);
+    if (!symbolOk) {
+      // 共享会话桶里切图偶尔只改了标签/状态而没换掉画布；重读页面重新打开同一张图自愈。
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await openChartSlug(page, SLUG);
+      symbolOk = true;
+    }
+    expect(symbolOk).toBe(true);
     await expect(page.locator('.vela-widget-symbol').first()).toContainText(/600519|贵州茅台|Kweichow/i, { timeout: 60_000 });
     const root = page.locator('.dsh-invest-chart-root');
     await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
@@ -89,7 +99,8 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     await page.waitForTimeout(200);
     const box = await root.boundingBox();
     expect(box).not.toBeNull();
-    const clip = { x: box!.x + 6, y: box!.y + 95, width: box!.width - 12, height: box!.height - 180 };
+    // 只比历史区左半：最右的实时 tick 会改最后一根/价格轴，和「范围是否被拖动」无关。
+    const clip = { x: box!.x + 6, y: box!.y + 95, width: Math.floor(box!.width * 0.5), height: box!.height - 180 };
     // 实时 tick 会改最后一根/价格轴；先等基线自身连续两帧一致，抗住首次分时数据落地的尾巴。
     let before = await page.screenshot({ clip });
     for (let settle = 0; settle < 8; settle += 1) {

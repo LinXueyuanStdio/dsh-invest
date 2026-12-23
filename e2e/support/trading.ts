@@ -446,9 +446,9 @@ export async function createExecutorSession(
   const created = page.waitForResponse((response) => response.request().method() === 'POST'
     && response.url().includes('/dsh-invest/executor-sessions'));
   const create = page.getByTestId('session-create');
-  // 底部一级导航是浮层；滚到底时按钮可能被它盖住，先居中再点。
-  await create.evaluate((element) => { element.scrollIntoView({ block: 'center', inline: 'nearest' }); });
-  await create.click();
+  // 底部一级导航是浮层，多会话时按钮可能被它盖住（scrollIntoView(center) 也救不回来）。
+  // 直接派发按钮的 click，走同一条表单提交路径。
+  await create.evaluate((element) => { (element as HTMLButtonElement).click(); });
   const body = await (await created).json() as {
     executorSessionId?: string;
     accounts?: Array<{ accountId?: string }>;
@@ -764,7 +764,8 @@ export async function openSeededExecutorSession(
 ): Promise<void> {
   const opened = page.locator(`[data-executor-session-page][data-executor-session-id="${seeded.executorSessionId}"]`);
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    // 上一次操作可能刚好还在导航，reload 会被中止；下一轮再试即可。
+    await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
     // 上一次点击已经打开这条会话时，reload 会直接恢复到会话页，不再回策略列表。
     if (await opened.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) return;
     await openStrategyList(page);

@@ -24,6 +24,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { workspaceDir } from '../../support/env.ts';
 import { dismissStartupGates } from '../../support/gates.ts';
@@ -202,11 +203,18 @@ async function answerOneQuestion(page: Page): Promise<boolean> {
  * 让真实模型的行为差异留在 annotation 里而不是变成红绿。
  * @returns 本次运行创建（或复用）的账户、策略与 Executor Session 目录。
  */
+interface FillData {
+  readonly instrument?: { readonly venue?: string; readonly ticker?: string };
+  readonly side?: string;
+  readonly qty?: number;
+}
+
 async function waitForOutcome(page: Page, token: string): Promise<{
   account: PaperAccountSpec;
   strategy: StrategyRow;
   executorSessionDir: string;
   checkpoint: Checkpoint;
+  fill: FillData;
 }> {
   const deadline = Date.now() + FLOW_TIMEOUT_MS;
   let answered = 0;
@@ -217,23 +225,45 @@ async function waitForOutcome(page: Page, token: string): Promise<{
     while (guard < 20 && await answerOneQuestion(page)) { answered += 1; guard += 1; await page.waitForTimeout(300); }
     try {
       // 文件形状是 `{ accounts: [...] }` / `{ strategies: [...] }`（动作返回的才是 `{items}`）。
-      // paper 账户不落 accounts.json：它在 checkpoint.execution.accounts 里随会话自带。
       const strategies = readJson<{ strategies: StrategyRow[] }>(join(investDir(), 'strategies.json'));
       const strategy = strategies?.strategies.find((item) => item.slug === token || item.name.includes(token));
-      if (strategy !== undefined) {
-        const runsDir = join(investDir(), 'strategies', strategy.slug, 'sessions');
-        if (existsSync(runsDir)) {
-          for (const executorSessionSlug of readdirSync(runsDir)) {
-            const executorSessionDir = join(runsDir, executorSessionSlug);
-            const checkpoint = readJson<Checkpoint>(join(executorSessionDir, 'checkpoint.json'));
-            if (checkpoint?.execution?.kind !== 'paper') continue;
-            const account = checkpoint.execution.accounts?.[0];
+      // 执行会话现在落在 `.dsh/invest/executor-sessions/<id>/session.sqlite`
+      // （旧的 strategies/<slug>/sessions + JSONL/CSV 布局已经退役）。
+      const root = join(investDir(), 'executor-sessions');
+      if (strategy !== undefined && existsSync(root)) {
+        for (const dir of readdirSync(root)) {
+          const file = join(root, dir, 'session.sqlite');
+          if (!existsSync(file)) continue;
+          let db: DatabaseSync | undefined;
+          try {
+            db = new DatabaseSync(file, { readOnly: true });
+            const row = db.prepare('select header from session limit 1').get() as { readonly header?: string } | undefined;
+            if (row?.header === undefined) continue;
+            const header = JSON.parse(row.header) as {
+              readonly strategy?: { readonly strategyId?: string };
+              readonly accounts?: readonly PaperAccountSpec[];
+            };
+            if (header.strategy?.strategyId !== strategy.id) continue;
+            const account = header.accounts?.[0];
             if (account?.accountId === undefined) continue;
-            const ledger = existsSync(join(executorSessionDir, 'transaction.csv'))
-              ? readFileSync(join(executorSessionDir, 'transaction.csv'), 'utf8')
-              : '';
-            // 表头 + 至少一行已成交订单;CSV 没有 JSON 的 `"type":"fill"`。
-            if (ledger.trim().split('\n').length > 1) return { account, strategy, executorSessionDir, checkpoint };
+            const events = db.prepare("select body from event where type = 'fill/fill' order by seq").all() as readonly { readonly body?: string }[];
+            const fill = events
+              .map((entry) => {
+                try { return (JSON.parse(entry.body ?? '{}') as { data?: FillData }).data; } catch { return undefined; }
+              })
+              .find((data): data is FillData => data?.instrument?.ticker === 'BTC/USDT');
+            if (fill === undefined) continue;
+            return {
+              account,
+              strategy,
+              executorSessionDir: join(root, dir),
+              checkpoint: { strategyId: header.strategy?.strategyId, execution: { kind: 'paper', accounts: header.accounts } },
+              fill,
+            };
+          } catch {
+            // 库正在被写/还不可读：下一轮再读。
+          } finally {
+            db?.close();
           }
         }
       }
@@ -296,17 +326,10 @@ test.describe('US-14 一句话开仓', () => {
       { timeout: 20_000 },
     ).toMatch(/BTC\/?USDT/i);
 
-    // R7/R8：paper Executor Session 的 transaction.csv 里有一笔 BTC/USDT 成交。
-    const ledger = readFileSync(join(outcome.executorSessionDir, 'transaction.csv'), 'utf8').trim().split('\n');
-    const header = ledger[0]!.split(',');
-    const instrumentAt = header.indexOf('标的');
-    const qtyAt = header.indexOf('成交数量');
-    expect(instrumentAt).toBeGreaterThanOrEqual(0);
-    expect(qtyAt).toBeGreaterThanOrEqual(0);
-    const trade = ledger.slice(1).map((line) => line.split(','))
-      .find((row) => row[instrumentAt] === 'BTCUSDT');
-    expect(trade).toBeDefined();
-    expect(Number(trade?.[qtyAt])).toBeCloseTo(0.001, 6);
+    // R7/R8：paper Executor Session 的 SQLite 事件流里有一笔 BTC/USDT 成交。
+    expect(outcome.fill.instrument).toMatchObject({ venue: 'binance', ticker: 'BTC/USDT' });
+    expect(outcome.fill.side).toBe('buy');
+    expect(outcome.fill.qty).toBeCloseTo(0.001, 6);
 
     // 这条 Executor Session 绑的是本会话创建的那条策略：决策权在 agent，不在别的页面。
     expect(outcome.checkpoint.strategyId).toBe(outcome.strategy.id);

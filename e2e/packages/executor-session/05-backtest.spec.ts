@@ -108,12 +108,11 @@ test.describe('US-7 策略回测', () => {
     await expect(sessionPage).toContainText(/967\.05/);
     await page.screenshot({ path: testInfo.outputPath('us7-backtest-session.png'), fullPage: true });
 
-    // 回到策略详情,从 Runs 表里打开同一条 Executor Session:结果来自 result.json,不是弹窗里的临时值。
-    await page.getByTestId('trading-breadcrumb-root').click();
-    await expect(list).toBeVisible();
-    await list.locator(`[data-testid="strategy-open-${slug}"]`).click();
-    await expect(page.locator('.dsh-invest-strategy-detail')).toBeVisible();
-    const createdRun = page.locator('.dsh-invest-strategy-row').filter({ hasText: /Backtest \d+/ }).last();
+    // 整页在宿主页面栈上：用会话的返回键退栈，底页仍是策略详情（面包屑被整页盖住且 inert）。
+    await sessionPage.locator('[data-session-back]').first().click();
+    await expect(sessionPage).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator('.dsh-invest-strategy-detail')).toBeVisible({ timeout: 15_000 });
+    const createdRun = page.locator('[data-testid^="detail-session-row-"]').filter({ hasText: /Backtest/i }).last();
     await expect(createdRun).toBeVisible({ timeout: 15_000 });
     await createdRun.click();
     await expect(page.locator('.dsh-invest-session-page')).toBeVisible({ timeout: 15_000 });

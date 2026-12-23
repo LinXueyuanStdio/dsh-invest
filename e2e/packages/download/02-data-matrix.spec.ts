@@ -14,7 +14,6 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { lakeSymbolOf } from '../../../packages/dsh-invest/src/host/lake/symbol-wire.ts';
 import {
   catalogSymbols,
   dayAgo,
@@ -217,7 +216,8 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
           expect(facts.selector.symbols.length).toBeLessThanOrEqual(spec.rank ?? 20);
         } else {
           expect(facts.selector.symbols.length).toBeGreaterThanOrEqual(useSymbols.length);
-          for (const symbol of useSymbols) expect(facts.selector.symbols).toContain(lakeSymbolOf(symbol));
+          // 视图把湖内的路径安全写法 decode 回原始写法（`BTC/USDT`），不是 encode 后的。
+          for (const symbol of useSymbols) expect(facts.selector.symbols).toContain(symbol);
         }
         submitted.push({ market: config.installation, c: { ...spec, symbols: useSymbols }, id, symbols: facts.selector.symbols, tfs: facts.tfs });
         console.info(`[dl2] ${config.installation} ${spec.id} -> ${id} (${facts.selector.symbols.length} symbols × ${facts.tfs.join('+')})`);
