@@ -50,9 +50,10 @@ runs:
       uses: actions/cache@v6.1.0
       with:
         path: .e2e-cache
-        key: e2e-market-${{ inputs.suite }}-${{ inputs.platform }}-${{ steps.cache-week.outputs.week }}
+        # v2：旧缓存里有 fix 前卡死的 Intent / blocked 窗口，不能被新代码复用。
+        key: e2e-market-v2-${{ inputs.suite }}-${{ inputs.platform }}-${{ steps.cache-week.outputs.week }}
         restore-keys: |
-          e2e-market-${{ inputs.suite }}-${{ inputs.platform }}-
+          e2e-market-v2-${{ inputs.suite }}-${{ inputs.platform }}-
 
     - name: 用户故事（${{ inputs.suite }}）
       shell: bash

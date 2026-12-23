@@ -16,15 +16,7 @@ test.describe('US-DL3 按成交量前 N', () => {
     test.setTimeout(900_000);
     await openChart(page);
 
-    /*
-     * 比「近 30 天」多要一天。
-     *
-     * e2e 的湖 `_state` 跨 run 共享，里面可能留着上一轮同窗口卡住的 rank Intent；
-     * `dedupeIntent` 按「已有 Intent 覆盖本次窗口」复用，会直接把那条卡死的旧
-     * Intent 还给这次请求。起点提前一天就不被它覆盖，会新建一条；新 Intent 在
-     * 读取前先写入「新上市标的的首根之前 = verified-empty」的台账。
-     */
-    const from = Date.parse(`${dayAgo(31)}T00:00:00+08:00`);
+    const from = Date.parse(`${dayAgo(30)}T00:00:00+08:00`);
     // 终点取已收盘的日线：本地 00:00-08:00 之间「昨天」的 UTC 日线还没收。
     const to = Date.parse(`${dayAgo(2)}T23:59:59.999+08:00`);
     const body = {

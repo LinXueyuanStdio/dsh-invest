@@ -81,20 +81,9 @@ test.describe('US 指标选择器', () => {
     await expect(ema).toBeVisible({ timeout: 90_000 });
     const emaTitle = (await ema.locator('.dsh-invest-indicator-title-line strong').first().textContent())?.trim() ?? '';
     expect(emaTitle).not.toBe('');
-    // 详情面板此前可能是上一行；等它真的切到这一行再点星标。列表重排时点击还会丢，
-    // 所以按标题重新定位并重试几次。
     const detailTitle = dialog.locator('.dsh-invest-indicator-detail-title');
-    let selected = false;
-    for (let attempt = 0; attempt < 4 && !selected; attempt += 1) {
-      await dialog.locator('.dsh-invest-indicator-row')
-        .filter({ hasText: emaTitle })
-        .filter({ hasText: /Official source|官方源/ })
-        .first()
-        .click();
-      selected = await expect(detailTitle).toHaveText(emaTitle, { timeout: 3_000 })
-        .then(() => true, () => false);
-    }
-    expect(selected).toBe(true);
+    await ema.click();
+    await expect(detailTitle).toHaveText(emaTitle, { timeout: 15_000 });
     const star = dialog.locator('.dsh-invest-indicator-favorite');
     await expect(star).toBeVisible();
     if (await star.getAttribute('aria-pressed') === 'true') {

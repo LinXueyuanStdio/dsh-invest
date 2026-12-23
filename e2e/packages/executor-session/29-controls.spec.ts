@@ -22,8 +22,8 @@ test('perp ticket controls react', async ({ page }) => {
   await page.getByTestId('session-risk').selectOption('full-access');
   const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/dsh-invest/executor-sessions'));
   const create = page.getByTestId('session-create');
-  // 底部一级导航是浮层，多会话时按钮可能被它盖住；直接派发 click，走同一条表单提交路径。
-  await create.evaluate((element) => { (element as HTMLButtonElement).click(); });
+  await create.scrollIntoViewIfNeeded();
+  await create.click();
   await created;
   await expect(page.locator('[data-session-shell]')).toBeVisible({ timeout: 25_000 });
   const dock = page.locator('[data-dock]');

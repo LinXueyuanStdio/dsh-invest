@@ -446,9 +446,8 @@ export async function createExecutorSession(
   const created = page.waitForResponse((response) => response.request().method() === 'POST'
     && response.url().includes('/dsh-invest/executor-sessions'));
   const create = page.getByTestId('session-create');
-  // 底部一级导航是浮层，多会话时按钮可能被它盖住（scrollIntoView(center) 也救不回来）。
-  // 直接派发按钮的 click，走同一条表单提交路径。
-  await create.evaluate((element) => { (element as HTMLButtonElement).click(); });
+  await create.scrollIntoViewIfNeeded();
+  await create.click();
   const body = await (await created).json() as {
     executorSessionId?: string;
     accounts?: Array<{ accountId?: string }>;

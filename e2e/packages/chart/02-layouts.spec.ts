@@ -11,24 +11,8 @@
  * @module e2e/packages/chart/layouts
  */
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { layoutRowAction, openAllLayouts, openChartTabs, tabs } from '../../support/chart.ts';
-
-/**
- * 等标签条数量；偶尔新建后的摘要刷新会被更早的响应盖掉（接口与磁盘都已有新图），
- * 这时重读页面一次恢复。
- */
-async function expectTabsWithReload(page: Page, count: number): Promise<void> {
-  try {
-    await expect(tabs(page)).toHaveCount(count, { timeout: 5_000 });
-    return;
-  } catch {
-    // 下面重载页面重读权威 index。
-  }
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {});
-  await openChartTabs(page);
-  await expect(tabs(page)).toHaveCount(count, { timeout: 30_000 });
-}
 
 test.describe('US 我的布局管理弹窗', () => {
   test('列表 / 行尾菜单 / 详情 / 打开 / 新建与删除', async ({ page }, testInfo) => {
@@ -41,7 +25,7 @@ test.describe('US 我的布局管理弹窗', () => {
     // 至少两张，列表才有得看。
     if (await tabs(page).count() < 2) {
       await page.locator('.dsh-invest-chart-tabs-new').click();
-      await expectTabsWithReload(page, 2);
+      await expect(tabs(page)).toHaveCount(2, { timeout: 20_000 });
     }
 
     const dialog = await openAllLayouts(page);
@@ -119,7 +103,7 @@ test.describe('US 我的布局管理弹窗', () => {
     await page.waitForTimeout(800);
     const before = await tabs(page).count();
     await (await openAllLayouts(page)).locator('.dsh-invest-layouts-new').click();
-    await expectTabsWithReload(page, before + 1);
+    await expect(tabs(page)).toHaveCount(before + 1, { timeout: 20_000 });
     const afterCreate = await openAllLayouts(page);
     const newSlug = await afterCreate.locator('.dsh-invest-all-charts-row[data-active="true"]').getAttribute('data-slug');
     expect(newSlug).not.toBeNull();

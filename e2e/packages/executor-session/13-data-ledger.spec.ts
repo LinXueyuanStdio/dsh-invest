@@ -334,13 +334,6 @@ async function downloadsEntry(page: Page): Promise<Locator> {
 test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
   test('种下真数据后从管理页进台账：矩阵、缺口与覆盖率都是湖里的事实', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
-    // GitHub runner 上 Binance COIN-M 可能被地域限制（HTTP 451）；这条故事的真实下载链路
-    // 必须访问 dapi，上游拒绝时没有可断言的事实，显式 skip 并留下状态证据。
-    const coinmProbe = await fetch('https://dapi.binance.com/dapi/v1/time', { signal: AbortSignal.timeout(15_000) }).catch(() => undefined);
-    if (coinmProbe !== undefined && (coinmProbe.status === 451 || coinmProbe.status === 403)) {
-      test.skip(true, `Binance COIN-M 上游拒绝（HTTP ${String(coinmProbe.status)}）`);
-    }
-
     // ── 入口：右侧栏「投资」→ 图表 → 交易页 ────────────────────────────────
     await openChart(page);
     await passModalGates(page);

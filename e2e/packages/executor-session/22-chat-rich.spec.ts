@@ -2,13 +2,14 @@
  * US-35：真实 rich 对话流。
  *
  * 用 paper 会话下一笔可成交限价单，等一个 clock tick 让订单/成交事件落库：
- * 验证 venue 卡、成交卡、分页「加载更早」和三种密度在真实页面上的行为。
+ * 验证 venue 卡、成交卡、短会话完整加载和三种密度在真实页面上的行为。
+ * 加载更早由 23-chat-history 在超过窗口的合成会话上覆盖。
  */
 import { expect, test } from '@playwright/test';
 import { openTrading, seedJsonlSession } from '../../support/trading.ts';
 
 test.describe('US-35 真实 rich 对话流', () => {
-  test('订单/成交卡、加载更早与三种密度', async ({ page }, testInfo) => {
+  test('订单/成交卡、短会话完整加载与三种密度', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     // 票据只认目录里的结构化标的（venue/ticker）；固定成一只，避免目录此刻的默认标的变来变去。
     await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
@@ -56,14 +57,9 @@ test.describe('US-35 真实 rich 对话流', () => {
     await expect(shell.locator('[data-chat-fill]:visible').first()).toBeVisible({ timeout: 30_000 });
 
     // 远端 journal 流的分页入口是 [data-chat-history]（不是旧的 pageSize 折叠按钮）。
-    // 窗口上限 500 条：这条短会话通常一次加载完，此时控件根本不渲染。
-    // 只有确实存在且有更早一页时才验证点击后行数增长。
     const earlier = shell.locator('[data-chat-history]');
-    if (await earlier.count() > 0 && await earlier.getAttribute('data-chat-history') === 'more') {
-      const before = await shell.locator('[data-chat-row]').count();
-      await earlier.getByRole('button').click();
-      await expect.poll(async () => shell.locator('[data-chat-row]').count()).toBeGreaterThan(before);
-    }
+    // 短会话在窗口内全部加载完，因此不分页入口也不显示。
+    await expect(earlier).toHaveCount(0, { timeout: 15_000 });
     await page.screenshot({ path: testInfo.outputPath('rich-balanced.png'), fullPage: true });
 
     // detailed 展开全部过程；compact 折叠过程，只留 high。
