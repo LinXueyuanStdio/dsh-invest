@@ -34,10 +34,12 @@ function profileState(home: string): { dependency?: string; installed?: string }
 }
 
 test.describe('US-118 Windows 工作台升级', () => {
+  test.describe.configure({ retries: 0 });
+
   test('从 v1.0.2 升级到 v1.0.3：真实安装链路', async ({ page }, testInfo) => {
     test.skip(process.platform !== 'win32', '只在 Windows 上复现');
     test.skip(process.env.DSH_E2E_INSTALL !== 'mirror', '需要 DSH_E2E_INSTALL=mirror 安装已发布的旧版工作台');
-    test.setTimeout(600_000);
+    test.setTimeout(900_000);
 
     const home = dshHome();
     if (home === undefined) throw new Error('DSH_E2E_HOME is not set');
@@ -75,11 +77,12 @@ test.describe('US-118 Windows 工作台升级', () => {
 
     await expect(updateBody).toHaveAttribute('data-plugin-update', 'done', { timeout: 780_000 });
     const dialog = page.getByRole('dialog').last();
-    const dialogText = await dialog.innerText().catch(() => '');
-    const outputToggle = page.getByRole('button', { name: /查看安装输出|View install output/ }).first();
+    const outputToggle = page.getByRole('button', { name: /安装输出|installation output/i }).first();
     if (await outputToggle.isVisible().catch(() => false)) await outputToggle.click().catch(() => {});
+    await page.waitForTimeout(300);
+    const dialogText = await dialog.innerText().catch(() => '');
     const after = profileState(home);
-    const output = await page.locator('.dsh-invest-plugin-update-output, pre').last().innerText().catch(() => '');
+    const output = await page.locator('pre').last().innerText().catch(() => '');
     const snapshot = JSON.stringify({ dialogText, output, before, after }, null, 2);
     console.log(`[upgrade-repro] result: ${snapshot}`);
     await testInfo.attach('upgrade-result.json', { body: snapshot, contentType: 'application/json' });
