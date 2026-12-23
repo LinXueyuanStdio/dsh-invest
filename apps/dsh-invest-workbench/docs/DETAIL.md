@@ -1,10 +1,10 @@
-![dsh-invest-workbench: let DeepSeek Harness create wealth](./assets/hero.png)
+![dsh-invest-workbench: One line, DeepSeek Harness scales returns.](./assets/hero.png)
 
 [![CI](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml/badge.svg)](https://github.com/LinXueyuanStdio/dsh-invest/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/dsh-invest?label=npm&color=4d6bfe)](https://www.npmjs.com/package/dsh-invest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](https://github.com/LinXueyuanStdio/dsh-invest/blob/main/packages/dsh-invest/LICENSE)
 
-**One sentence, and DeepSeek Harness creates wealth.**
+**One line, DeepSeek Harness scales returns.**
 
 **dsh-invest-workbench (大烧货 · 投资工作台)** is an investing plugin for [DSH (DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness).
 

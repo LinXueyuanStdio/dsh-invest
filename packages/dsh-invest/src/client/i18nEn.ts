@@ -18,7 +18,7 @@ export const COMMON_EN = {
 
 export const DICT_EN = {
   'tab.invest': 'Invest',
-  'sidebar.guideDescription': 'Let DeepSeek Harness create wealth.',
+  'sidebar.guideDescription': 'One line, DeepSeek Harness scales returns.',
   'nav.label': 'Invest pages',
   'nav.chart': 'Chart',
   'nav.chartQuick': 'Switch chart',
