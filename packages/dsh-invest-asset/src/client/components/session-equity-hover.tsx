@@ -114,11 +114,6 @@ function equity24hSeriesOf(points: readonly EquityPoint[]): readonly (number | u
   });
 }
 
-function equity24hOf(points: readonly EquityPoint[]): number | undefined {
-  return equity24hSeriesOf(points).at(-1);
-}
-
-
 export interface EquityChartWindow {
   readonly points: readonly EquityPoint[];
   readonly right: readonly (number | undefined)[];
@@ -139,12 +134,6 @@ export function equityChartWindowOf(points: readonly EquityPoint[]): EquityChart
     equity24h: full24hSeries.at(-1),
     ...(from === undefined || last === undefined ? {} : { from, to: last.at }),
   };
-}
-
-function equity24hStartOf(points: readonly EquityPoint[]): number | undefined {
-  const last = points.at(-1);
-  if (last === undefined) return undefined;
-  return points.filter((one) => one.at <= last.at - DAY_MS).at(-1)?.equity;
 }
 
 function moneyLabel(value: number | undefined, currency: string): string {

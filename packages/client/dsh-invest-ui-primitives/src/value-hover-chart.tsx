@@ -110,13 +110,6 @@ export function ValueHoverChart(props: ValueHoverChartProps): ReactElement {
     const point = props.points[index]!;
     return timeSpan <= 0 ? plotWidth / 2 : ((point.at - from) / timeSpan) * plotWidth;
   };
-  const xOf = (at: number): number => {
-    if (xs !== undefined) {
-      const index = props.points.findIndex((point) => point.at === at);
-      if (index !== -1) return xOfIndex(index);
-    }
-    return timeSpan <= 0 ? plotWidth / 2 : ((at - from) / timeSpan) * plotWidth;
-  };
   const yOf = (value: number): number => TOP + (1 - (value - low) / span) * priceHeight;
   const line = props.points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${xOfIndex(index).toFixed(2)} ${yOf(point.value).toFixed(2)}`).join(' ');
   const area = `${line} L ${xOfIndex(props.points.length - 1).toFixed(2)} ${priceBottom.toFixed(2)} L ${xOfIndex(0).toFixed(2)} ${priceBottom.toFixed(2)} Z`;
