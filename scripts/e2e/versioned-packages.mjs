@@ -49,7 +49,11 @@ async function packOne(source, destination, manifest, versions) {
   rewriteWorkspaceSpecs(manifest, versions);
   await writeFile(join(temp, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  execFileSync(npm, ['pack', '--pack-destination', destination], { cwd: temp, stdio: 'ignore' });
+  execFileSync(npm, ['pack', '--pack-destination', destination], {
+    cwd: temp,
+    stdio: 'ignore',
+    shell: process.platform === 'win32',
+  });
   const filename = `${manifest.name.replace(/^@/u, '').replace('/', '-')}-${manifest.version}.tgz`;
   return join(destination, filename);
 }
