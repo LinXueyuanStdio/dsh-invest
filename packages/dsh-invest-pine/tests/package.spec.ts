@@ -55,7 +55,7 @@ describe('package.json', () => {
     expect(manifest.devDependencies?.['dsh-invest']).toBe('workspace:*');
     // 引擎与 Vela 都打进 lib/client.js;写成运行期依赖会让每个用户都去 registry 上
     // 解析它们 —— Vela UI 的 @zag-js 版本就曾让国内镜像上的安装整体失败。
-    expect(manifest.devDependencies?.['@luxalgo/vela']).toBe('^0.11.2');
+    expect(manifest.devDependencies?.['@luxalgo/vela']).toBe('^0.11.4');
     expect(manifest.devDependencies?.['@luxalgo/vela-pinets']).toBe('^0.3.6');
     expect(manifest.devDependencies?.pinets).toBe('^0.13.1');
   });
