@@ -85,8 +85,8 @@ test.describe('US 图表 Symbol Search', () => {
     console.log('data requests:', requests);
     // eslint-disable-next-line no-console
     console.log('data responses:', responses);
-    // 顶栏的标的真的换了。
-    await expect(page.locator('.vela-widget-symbol').first()).toContainText('600519', { timeout: 20_000 });
+    // 顶栏可能显示本地化名称（贵州茅台），不再一定是 ticker。
+    await expect(page.locator('.vela-widget-symbol').first()).toContainText(/600519|贵州茅台|Moutai/i, { timeout: 20_000 });
     // 取数真的发生过，而且成功。
     const tencentBars = (url: string) => url.includes('/router/history')
       ? /venue=tencent\b/u.test(url) && /ticker=600519\b/u.test(url)
@@ -114,7 +114,7 @@ test.describe('US 图表 Symbol Search', () => {
     await openChartTabs(page);
     await page.waitForTimeout(8_000);
     await page.screenshot({ path: testInfo.outputPath('05-after-reload.png'), fullPage: true });
-    await expect(page.locator('.vela-widget-symbol').first()).toContainText('600519', { timeout: 30_000 });
+    await expect(page.locator('.vela-widget-symbol').first()).toContainText(/600519|贵州茅台|Moutai/i, { timeout: 30_000 });
 
     await page.locator('.vela-widget-symbol').first().click();
     const dialog2 = page.locator('.dsh-invest-watchlist-adddialog');
@@ -127,7 +127,7 @@ test.describe('US 图表 Symbol Search', () => {
     await row2.click();
     await page.waitForTimeout(6_000);
     await page.screenshot({ path: testInfo.outputPath('06-switch-after-reload.png'), fullPage: true });
-    await expect(page.locator('.vela-widget-symbol').first()).toContainText('600036', { timeout: 30_000 });
+    await expect(page.locator('.vela-widget-symbol').first()).toContainText(/600036|招商银行|China Merchants/i, { timeout: 30_000 });
     expect(responses.some((one) => one.startsWith('200 ') && one.includes('ticker=600036'))).toBe(true);
   });
 });
