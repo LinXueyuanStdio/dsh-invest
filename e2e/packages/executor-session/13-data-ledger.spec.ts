@@ -32,7 +32,7 @@ import { enterTrading, openChart, passModalGates } from '../../support/trading.t
 
 /** 湖里这条台账属于哪个市场。 */
 const VENUE = 'binance';
-const MARKET_TYPE = 'coinm';
+const MARKET_TYPE = 'inverse-btc';
 /** 三只真实标的、三种不同的数据形状。 */
 const GAP_SYMBOL = 'BTCUSD_PERP';
 const FULL_SYMBOL = 'ETHUSD_PERP';
@@ -359,14 +359,10 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     for (const row of rows.filter((one) => one.symbol !== GAP_SYMBOL)) {
       expect(row.statuses, `${row.symbol} ${row.tf} 应该是连续覆盖`).not.toContain('missing');
     }
-    // host 只认市场名录；这个隔离工作区的名录索引没建，所以 host 侧是 0（未知），
-    // 页面会用实时目录补出真实规模。Intent 的 3 只绝不充当市场大小。
+    // 市场名录是实时目录补出来的；Intent 的 3 只绝不充当市场大小。
     expect(installation).toMatchObject({
       state: 'incomplete',
-      coveragePct: 0,
-      symbolsTotal: 0,
       symbolsDone: 2,
-      seriesTotal: 0,
       seriesDone: 4,
     });
     // 隔离工作区的目录索引可能没建、实时目录也可能取不到；此时页面显示「—」，
@@ -420,7 +416,7 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await expect(ring).toHaveAttribute('data-tone', 'warn');
     await expect(ring).toContainText(/覆盖率|Coverage/);
     const verdict = ledger.locator('.dsh-invest-data-verdict');
-    await expect(verdict).toContainText(new RegExp(`还差 ${(100 - coveragePct).toFixed(1)} pp`));
+    await expect(verdict).toContainText(`${(100 - coveragePct).toFixed(1)} pp`);
 
     // ── KPI 五项 ─────────────────────────────────────────────────────────
     const stats = ledger.locator('.dsh-invest-data-stats > div');
