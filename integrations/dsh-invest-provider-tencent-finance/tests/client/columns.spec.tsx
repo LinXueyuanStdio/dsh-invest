@@ -2,9 +2,14 @@
  * 腾讯的参考自选列：声明 data、读 cells、标题跟随 locale 服务。
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WatchlistColumnContribution, WatchlistItem } from 'dsh-invest/client/service';
 import { apply } from '../../src/client/index.tsx';
+
+const disposers: Array<() => void> = [];
+const collect = (result: unknown): void => {
+  if (typeof result === 'function') disposers.push(result as () => void);
+};
 
 function fakeContext(active: 'zh' | 'en') {
   const columns: WatchlistColumnContribution[] = [];
@@ -25,13 +30,17 @@ function fakeContext(active: 'zh' | 'en') {
     subscribe: () => () => {},
   };
   const ctx = {
-    effect: (fn: () => (() => void) | void) => fn(),
-    inject: (_deps: readonly string[], fn: (injected: { get(name: string): unknown }) => unknown) => fn({
-      get: (name: string) => (name === 'invest' ? invest : name === 'locale' ? locale : undefined),
-    }),
+    effect: (fn: () => (() => void) | void) => { collect(fn()); },
+    inject: (_deps: readonly string[], fn: (injected: { get(name: string): unknown }) => unknown) => {
+      collect(fn({
+        get: (name: string) => (name === 'invest' ? invest : name === 'locale' ? locale : undefined),
+      }));
+    },
   };
   return { ctx, columns };
 }
+
+afterEach(() => { for (const dispose of disposers.splice(0)) dispose(); });
 
 const ITEM = {
   id: 'm-1',

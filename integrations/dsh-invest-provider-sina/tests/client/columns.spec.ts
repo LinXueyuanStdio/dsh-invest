@@ -1,6 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WatchlistColumnContribution, WatchlistItem } from 'dsh-invest/client/service';
 import { apply } from '../../src/client/index.ts';
+
+const disposers: Array<() => void> = [];
+const collect = (result: unknown): void => {
+  if (typeof result === 'function') disposers.push(result as () => void);
+};
 
 function fakeContext(active: 'zh' | 'en') {
   const columns: WatchlistColumnContribution[] = [];
@@ -21,11 +26,15 @@ function fakeContext(active: 'zh' | 'en') {
   return {
     columns,
     ctx: {
-      inject: (_deps: readonly string[], callback: (injected: { get(name: string): unknown }) => unknown) =>
-        callback({ get: (name) => (name === 'invest' ? invest : name === 'locale' ? locale : undefined) }),
+      effect: (fn: () => (() => void) | void) => { collect(fn()); },
+      inject: (_deps: readonly string[], callback: (injected: { get(name: string): unknown }) => unknown) => {
+        collect(callback({ get: (name) => (name === 'invest' ? invest : name === 'locale' ? locale : undefined) }));
+      },
     },
   };
 }
+
+afterEach(() => { for (const dispose of disposers.splice(0)) dispose(); });
 
 const ITEM = {} as WatchlistItem;
 
