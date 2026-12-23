@@ -266,3 +266,31 @@ describe('Binance REST 公共层', () => {
     expect(feesFromTrades([{ commission: '0' }], 'BTC', 'USDT')).toBe(0);
   });
 });
+
+it('受管连接丢失记录时不借用全局账户，paper 拒绝签名凭据', () => {
+  const rest = createBinanceRest({
+    env: { DEFAULT_API_KEY: 'env', DEFAULT_API_SECRET: 'env' },
+    baseUrlOf: () => 'https://rest.test', credentialPrefixOf: () => 'DEFAULT',
+  });
+  expect(rest.credentialsOf({ ...account(), connectionId: 'managed' })).toBeUndefined();
+  expect(rest.credentialsOf(account('paper'), { apiKey: 'K', apiSecret: 'S' })).toBeUndefined();
+});
+
+it('签名请求拒绝重定向，错误不带签名 URL、密钥或上游原文，写入超时保留未知', async () => {
+  const redirects: unknown[] = [];
+  const rest = createBinanceRest({
+    env: {}, baseUrlOf: () => 'https://rest.test', credentialPrefixOf: () => 'DEFAULT',
+    fetch: async (url, init) => {
+      redirects.push(Reflect.get(init!, 'redirect'));
+      if (init?.method === 'POST') throw new Error('private ' + url);
+      return reply({ code: -2010, msg: 'private ' + url }, 400);
+    },
+  });
+  const credentials = { key: 'K', secret: 'S' };
+  for (const method of ['GET', 'POST']) {
+    await expect(rest.request(account(), method, '/order', {}, credentials)).rejects.toMatchObject({
+      code: method === 'GET' ? 'rejected' : 'unknown', message: expect.not.stringMatching(/private|signature|rest\.test/),
+    });
+  }
+  expect(redirects).toEqual(['error', 'error']);
+});

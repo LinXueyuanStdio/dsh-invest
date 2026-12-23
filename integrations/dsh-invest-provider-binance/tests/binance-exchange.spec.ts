@@ -115,3 +115,25 @@ describe('Binance exchange adapter', () => {
     expect(request.url.startsWith('https://spot.mirror.test/api/v3/klines?')).toBe(true);
   });
 });
+it('同名连接的 grant 隔离，移除 testnet 不影响 live，已保存账户不借用环境默认值', async () => {
+  const records = new Map<string, Readonly<Record<string, string>>>();
+  const store = createBinanceExchange({
+    credentialStore: ({ scope, fields, idOf }) => ({
+      async read(t) {
+        return records.get(scope + '/' + idOf?.(t)) ?? (fields[0]?.env ? { apiKey: fields[0].env } : undefined);
+      },
+      async write(t, values) { records.set(scope + '/' + idOf?.(t), values); },
+      async remove(t) { records.delete(scope + '/' + idOf?.(t)); },
+    }),
+  }).credentials!;
+  const live = { id: 'same', mode: 'live' } as const;
+  const testnet = { id: 'same', mode: 'testnet' } as const;
+  await store.write(live, { apiKey: 'L' });
+  await store.write(testnet, { apiKey: 'T' });
+  expect(await store.read({ ...live, id: 'stock', connectionId: 'same' })).toEqual({ apiKey: 'L' });
+  expect(await store.read(testnet)).toEqual({ apiKey: 'T' });
+  await store.remove(testnet);
+  expect(await store.read(testnet)).toBeUndefined();
+  expect(await store.read(live)).toEqual({ apiKey: 'L' });
+  expect(await store.read({ id: 'probe-testnet', mode: 'testnet' })).toEqual({ apiKey: expect.stringContaining('TESTNET') });
+});

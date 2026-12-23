@@ -501,8 +501,8 @@ describe('Binance Spot executor', () => {
       env: { BINANCE_TESTNET_API_KEY: 'k', BINANCE_TESTNET_API_SECRET: 's' },
       fetch: async () => { throw 'offline'; },
     });
-    await expect(executor.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unreachable', message: 'binance probe failed' });
-    await expect(executor.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false, message: 'binance reconcile failed' });
+    await expect(executor.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unreachable', message: 'binance-transport-failed' });
+    await expect(executor.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false, message: 'binance-transport-failed' });
   });
 
   it('requires credentials for snapshots and order queries', async () => {
@@ -527,7 +527,7 @@ describe('Binance Spot executor', () => {
       fetch: async () => { throw new Error('offline'); },
     });
     await expect(unreachable.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unreachable' });
-    await expect(unreachable.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false, message: 'offline' });
+    await expect(unreachable.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false, message: 'binance-transport-failed' });
   });
 
   it('queries a resting order and sums fees from myTrades', async () => {

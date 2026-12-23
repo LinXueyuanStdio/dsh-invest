@@ -597,8 +597,8 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       env: creds,
       fetch: async () => { throw new Error('offline'); },
     });
-    await expect(unreachable.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unreachable', message: 'offline' });
-    await expect(unreachable.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false, message: 'offline' });
+    await expect(unreachable.probe?.(account('testnet'))).resolves.toMatchObject({ state: 'unreachable', message: 'binance-transport-failed' });
+    await expect(unreachable.reconcile?.(account('testnet'))).resolves.toMatchObject({ ok: false, message: 'binance-transport-failed' });
   });
 
   it('sapi 权限接口不可用时仍判连接成功;缺凭据时 reconcile 失败', async () => {
@@ -628,10 +628,10 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       fetch: async () => { throw 'offline'; },
     });
     await expect(executor.probe?.(account('testnet'))).resolves.toEqual({
-      state: 'unreachable', message: 'binance futures probe failed',
+      state: 'unreachable', message: 'binance-transport-failed',
     });
     await expect(executor.reconcile?.(account('testnet'))).resolves.toEqual({
-      ok: false, message: 'binance futures reconcile failed',
+      ok: false, message: 'binance-transport-failed',
     });
   });
 
@@ -848,7 +848,9 @@ describe('Binance USDⓈ-M 永续执行器', () => {
         return reply({ status: 'FILLED', executedQty: '0.01', cumQuote: '600' });
       },
     });
-    await expect(throwing.place(intent, { ...account('testnet'), marginMode: 'cross' })).rejects.toBe('margin down');
+    await expect(throwing.place(intent, { ...account('testnet'), marginMode: 'cross' })).rejects.toMatchObject({
+      code: 'unknown', message: 'binance-transport-failed',
+    });
 
     const leverageFails = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),

@@ -7,7 +7,9 @@
  * @module dsh-invest-provider-binance/host/credentials
  */
 
+import { createHash } from 'node:crypto';
 import type {
+  CredentialTarget,
   CredentialStoreFactory,
   ExchangeCredentialField,
   ProviderCredentials,
@@ -39,25 +41,34 @@ export function binanceCredentials(
   credentialStore: CredentialStoreFactory,
   prefixes: CredentialPrefixDefaults,
 ): ProviderCredentials {
-  const stores = {
-    live: credentialStore({
+  function forMode(mode: 'live' | 'testnet') {
+    const fields = binanceCredentialFields(mode, prefixes);
+    const probe = credentialStore({ scope: SCOPE + '-' + mode + '-probe', fields });
+    const stored = credentialStore({
       scope: SCOPE,
-      fields: binanceCredentialFields('live', prefixes),
-      idOf: (target) => target.connectionId ?? target.id,
-    }),
-    testnet: credentialStore({
-      scope: SCOPE,
-      fields: binanceCredentialFields('testnet', prefixes),
-      idOf: (target) => target.connectionId ?? target.id,
-    }),
-  } as const;
-  const pick = (mode: 'live' | 'testnet'): ProviderCredentials => (mode === 'testnet' ? stores.testnet : stores.live);
+      fields: fields.map(({ env: _env, ...field }) => field),
+      idOf: (target) => {
+        const id = target.connectionId ?? target.id;
+        // 标准连接号自身带环境，其他名称在宿主截断、转小写前固定身份。
+        if (new RegExp('^binance-' + mode + '-[a-f0-9]{8}$').test(id)) return id;
+        return mode + '-' + createHash('sha256').update(id).digest('hex').slice(0, 48);
+      },
+    });
+    return { probe, stored };
+  }
+  const stores = { live: forMode('live'), testnet: forMode('testnet') };
+  function pick(target: CredentialTarget) {
+    if (target.mode !== 'testnet' && target.mode !== 'live') throw new Error('binance-mode-invalid');
+    return stores[target.mode];
+  }
   return {
-    read: (target) => pick(target.mode === 'testnet' ? 'testnet' : 'live').read(target),
-    write: (target, values) => pick(target.mode === 'testnet' ? 'testnet' : 'live').write(target, values),
-    remove: async (target) => {
-      await Promise.all([stores.live.remove(target), stores.testnet.remove(target)]);
+    read: (target) => {
+      const { probe, stored } = pick(target);
+      return target.connectionId === undefined && target.id === 'probe-' + target.mode
+        ? probe.read(target) : stored.read(target);
     },
-    describe: (target) => pick(target.mode === 'testnet' ? 'testnet' : 'live').describe?.(target) ?? Promise.resolve([]),
+    write: (target, values) => pick(target).stored.write(target, values),
+    remove: (target) => pick(target).stored.remove(target),
+    describe: (target) => pick(target).stored.describe?.(target) ?? Promise.resolve([]),
   };
 }

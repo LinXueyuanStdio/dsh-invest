@@ -25,7 +25,7 @@ export interface BinanceFetchResponse {
 /** fetch 形状。 */
 export type BinanceFetch = (
   url: string,
-  init?: { method?: string; headers?: Record<string, string>; signal?: AbortSignal },
+  init?: { method?: string; redirect?: 'error'; headers?: Record<string, string>; signal?: AbortSignal },
 ) => Promise<BinanceFetchResponse>;
 
 /** 一个账户的凭据。 */
@@ -285,10 +285,12 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
   }
 
   function credentialsOf(account: TradingAccount, supplied?: Readonly<Record<string, string>>): BinanceCredentials | undefined {
+    if (account.mode !== 'live' && account.mode !== 'testnet') return undefined;
     if (supplied?.['apiKey'] !== undefined && supplied['apiSecret'] !== undefined
       && supplied['apiKey'] !== '' && supplied['apiSecret'] !== '') {
       return { key: supplied['apiKey'], secret: supplied['apiSecret'] };
     }
+    if (account.connectionId !== undefined) return undefined;
     const prefix = options.credentialPrefixOf(account);
     const key = env[`${prefix}_API_KEY`];
     const secret = env[`${prefix}_API_SECRET`];
@@ -347,12 +349,19 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
       const url = `${options.baseUrlOf(account)}${path}?${query.toString()}`;
       const headers: Record<string, string> = {};
       if (credentials !== undefined) headers['X-MBX-APIKEY'] = credentials.key;
-      const response = await (await fetchFor(account))(url, { method, headers, signal: AbortSignal.timeout(timeoutMs) });
+      let response: BinanceFetchResponse;
+      try {
+        response = await (await fetchFor(account))(url, { method, headers, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+      } catch {
+        throw executionError(method === 'GET' ? 'venue-error' : 'unknown', 'binance-transport-failed');
+      }
       const body = await response.json().catch(() => undefined);
       if (!response.ok) {
         const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
         const code = typeof record['code'] === 'number' ? record['code'] : response.status;
-        const message = typeof record['msg'] === 'string' ? record['msg'] : 'request failed';
+        const msg = record['msg'];
+        const message = msg === 'insufficient balance' || msg === 'Margin is insufficient.' || msg === 'Order does not exist.'
+          ? msg : 'request failed';
         // -1021 = timestamp 落在 recvWindow 之外。丢缓存、重新对时,只重试一次。
         if (code === -1021 && credentials !== undefined && attempt === 0) {
           timeOffsets.delete(options.baseUrlOf(account));
