@@ -147,8 +147,8 @@ test.describe('US-17h 全球指数的宽度', () => {
     expectColumns(ultra);
     await page.screenshot({ path: testInfo.outputPath('global-ultra-wide.png') });
 
-    // ── 中宽（约 840px）：回到上下叠、每块一行三格 ──
-    await page.setViewportSize({ width: 900, height: 900 });
+    // ── 中宽（880px，低于宽栏 900px 阈值）：回到上下叠、每块一行三格 ──
+    await page.setViewportSize({ width: 880, height: 900 });
     await page.waitForTimeout(400);
     const medium = await measure(indicesSection(page));
     expect(medium.rootWidth).toBeGreaterThan(680);

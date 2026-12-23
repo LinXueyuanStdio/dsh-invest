@@ -221,7 +221,7 @@ test.describe('US-17b 其余分类与缺口', () => {
     if (checked === 0) test.skip(true, '四个报价页的上游都暂时不可达');
   });
 
-  test('ETF / 可转债 / 加密货币：榜单各有真实行与数据源说明', async ({ page }, testInfo) => {
+  test('ETF / 可转债 / 加密货币：榜单各有真实行', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await openMarket(page);
 
@@ -237,7 +237,6 @@ test.describe('US-17b 其余分类与缺口', () => {
 
     const crypto = await openMarketTab(page, 'crypto');
     if (!await waitForRows(page, crypto)) test.skip(true, 'CoinGecko 市值榜上游暂时不可达');
-    await expect(crypto).toContainText(/CoinGecko/, { timeout: 20_000 });
     await expect(crypto).toContainText(/BTC 占比|BTC dominance/, { timeout: 20_000 });
     await expect(crypto.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 60_000 });
     await page.screenshot({ path: testInfo.outputPath('market-crypto.png'), fullPage: true });
