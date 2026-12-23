@@ -68,15 +68,20 @@ export async function findChartSymbolVenue(
   const deadline = Date.now() + 180_000;
   let target: Locator | undefined;
   while (Date.now() < deadline && target === undefined) {
-    const count = await rows.count();
-    for (let index = 0; index < count; index += 1) {
-      const row = rows.nth(index);
-      const id = await row.getAttribute('data-instrument-id') ?? '';
-      const parts = id.split('\u0000');
+    /*
+     * 一次 evaluateAll 取完这批行的 id，不要 count() 之后再逐行 getAttribute：
+     * 搜索面板在目录 revision / sources 到达时会重建列表，count() 之后第 N 行
+     * 可能已经不存在，那个 getAttribute 会一直等到整个用例超时（之前是 5 分钟）。
+     */
+    const ids = await rows.evaluateAll((elements) =>
+      elements.map((element) => element.getAttribute('data-instrument-id') ?? ''));
+    for (let index = 0; index < ids.length; index += 1) {
+      const parts = (ids[index] ?? '').split('\u0000');
       const venue = parts[0] ?? '';
       const rowTicker = parts[parts.length - 1] ?? '';
       if (rowTicker !== ticker) continue;
       if (venues !== undefined && !venues.includes(venue)) continue;
+      const row = rows.nth(index);
       if (await row.isVisible().catch(() => false)) {
         target = row;
         break;
