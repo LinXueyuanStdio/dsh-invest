@@ -168,7 +168,7 @@ jobs:
               {
                 path: "e2e/upgrade",
                 platforms: ["windows"],
-                env: { DSH_E2E_INSTALL: "mirror", DSH_E2E_MIRROR_VERSION: "1.0.2", DSH_E2E_REGISTRY: "https://registry.npmjs.org" },
+                env: { DSH_E2E_INSTALL: "mirror", DSH_E2E_MIRROR_VERSION: "1.0.2", DSH_E2E_REGISTRY: "https://registry.npmjs.org", DSH_E2E_CORE_OVERLAY: "packages/dsh-invest" },
               },
               // 跨平台烟测：各系统的 *.win.spec.ts / *.mac.spec.ts 也住这里。
               { path: "e2e/platform" },
@@ -283,6 +283,7 @@ jobs:
                   install: (suite.env ?? {}).DSH_E2E_INSTALL ?? "",
                   mirrorVersion: (suite.env ?? {}).DSH_E2E_MIRROR_VERSION ?? "",
                   registry: (suite.env ?? {}).DSH_E2E_REGISTRY ?? "",
+                  coreOverlay: (suite.env ?? {}).DSH_E2E_CORE_OVERLAY ?? "",
                 });
               }
             }
@@ -470,6 +471,7 @@ jobs:
           install: ${{ matrix.install }}
           mirror-version: ${{ matrix.mirrorVersion }}
           registry: ${{ matrix.registry }}
+          core-overlay: ${{ matrix.coreOverlay }}
           grep: ${{ inputs.grep }}
           dsh-version: ${{ steps.setup-dsh.outputs.version }}
 

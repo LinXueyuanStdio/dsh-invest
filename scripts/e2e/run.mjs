@@ -695,9 +695,16 @@ async function main() {
       // 页面上的版本必须等于这次从镜像装出来的那份，才证明跑的是发布物而不是旧缓存。
       // pnpm 把传递依赖放进 `.pnpm`，所以要按 profile 的解析规则找，别拼 node_modules 路径。
       const requireFromProfile = createRequire(join(dshHome, 'profiles', 'web', 'package.json'));
-      const installed = JSON.parse(await readFile(requireFromProfile.resolve('dsh-invest/package.json'), 'utf8'));
+      const coreManifest = requireFromProfile.resolve('dsh-invest/package.json');
+      const installed = JSON.parse(await readFile(coreManifest, 'utf8'));
       process.env.DSH_E2E_EXPECT_CORE_VERSION = String(installed.version);
       console.info(`[e2e] 镜像装出来的核心版本：${installed.version}`);
+      const coreOverlay = process.env.DSH_E2E_CORE_OVERLAY ?? '';
+      if (coreOverlay !== '') {
+        const source = resolve(ROOT, coreOverlay, 'lib', 'index.js');
+        await copyFile(source, join(dirname(coreManifest), 'lib', 'index.js'));
+        console.info(`[e2e] 用本地构建的 ${coreOverlay}/lib/index.js 覆盖已发布核心`);
+      }
     }
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。
     const patchRows = [
