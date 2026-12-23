@@ -23,7 +23,7 @@
  * @module dsh-invest/client/components/chart-page
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
@@ -554,6 +554,23 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const [status, setStatus] = useState<ChartStatus>({ kind: 'loading' });
   /** 控制器初始化失败后原地重建的次数（`重试` 不刷新页面）。 */
   const [initAttempt, setInitAttempt] = useState(0);
+  /*
+   * 卸载 / 重建后，旧的那一轮异步初始化必须立刻知道自己作废。
+   *
+   * 等 passive 的 `useEffect` cleanup 才置 `disposed` 太晚：新的 tab 已经提交，
+   * 旧页在 await 之后恢复执行会接着 import / createVelaController / mount，把
+   * 已卸载的 Vela 再建一遍。layout cleanup 在提交阶段同步跑，给还没有走完的
+   * 初始化一个收手的时机。
+   */
+  const aliveRef = useRef(false);
+  const initAttemptRef = useRef(initAttempt);
+  initAttemptRef.current = initAttempt;
+  useLayoutEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
   /** 文档里的 venue 已不在当前源表里：卡片改成「换标的」，重试没有对象。 */
   const [venueMissing, setVenueMissing] = useState(false);
   /**
@@ -656,6 +673,21 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const [detail, setDetail] = useState<string | undefined>(undefined);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ChartController | undefined>(undefined);
+  /** 控制器是否已在提交阶段销毁;passive cleanup 不再重复调 destroy。 */
+  const controllerDestroyedRef = useRef(false);
+  /*
+   * 换 tab / 切会话时旧页的控制器要在**提交阶段**就停掉。
+   * passive cleanup 要等浏览器画完这一帧才跑；在那之前 Vela 的 rAF 还会对着
+   * 已经拿掉的 DOM 跑，实测会把整条主线程卡住，标签条来不及提交。完整的落盘
+   * （先 flush 再 stop）仍由下面的 passive cleanup 做。
+   */
+  useLayoutEffect(() => () => {
+    const controller = controllerRef.current;
+    if (controller === undefined) return;
+    controllerDestroyedRef.current = true;
+    controller.destroy();
+    controllerRef.current = undefined;
+  }, []);
   /** 数据没来时自动重试的次数；`ready` 或换标的时清零。 */
   const retryAttemptsRef = useRef(0);
   /** true 之后 Vela 的 workspace 文档是唯一写入者,root 字段不再重复提交。 */
@@ -1046,6 +1078,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     };
 
     let disposed = false;
+    const attempt = initAttempt;
+    /** 本实例 / 本轮初始化是否已经作废（layout cleanup 会先于 await 恢复执行）。 */
+    const stale = (): boolean => disposed || !aliveRef.current || initAttemptRef.current !== attempt;
     let controller: ChartController | undefined;
     let sync: DrawingSync | undefined;
     let unsubscribeStatus: (() => void) | undefined;
@@ -1404,6 +1439,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     void (async () => {
       // 首帧聚合若带回本 slug 的文档，会在 shell 里预热 documentsFor 的缓存。
       const boot = await shell.bootstrap(props.slug);
+      if (stale()) return;
       let read: ReadResult;
       let degraded = false;
       try {
@@ -1414,6 +1450,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         read = { document: DEFAULT_CHART_DOCUMENT, revision: 0, source: 'default' };
       }
 
+      if (stale()) return;
       const document = read.document;
       /*
        * 默认文档是刻意的 fail-open：文档不存在时先画 `BINANCE:BTCUSDT`。但那个标的
@@ -1428,7 +1465,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           // 读不到源 = 无法校验标的身份；不据此判「源没了」，也不另外炸一页。
         }
       }
-      if (disposed) return;
+      if (stale()) return;
       /*
        * 先登记再建图:状态栏在 `data.ready` 后只重刷一次图标，晚到就画不出 logo。
        */
@@ -1465,6 +1502,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         setVenueMissing(false);
       }
       if (marketRepaired) await persistMarket(document.timeframe, instrument);
+      if (stale()) return;
       const symbol = velaSymbolOf(instrument);
       const prepared = prepareWorkspace({ ...document, instrument, symbol });
       const workspaceSymbolList = Object.values(prepared.instruments).map(velaSymbolOf);
@@ -1474,7 +1512,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       let created: ChartController | undefined;
       try {
         const vela = await import('../chart/vela-controller.ts');
-        if (disposed) return;
+        if (stale()) return;
         symbolsRef.current = [...new Set([symbol, ...workspaceSymbolList, ...symbolsRef.current])];
         documentStateRef.current = {
           instrument,
@@ -1741,6 +1779,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
 
         controller = created;
         controllerRef.current = created;
+        controllerDestroyedRef.current = false;
         // 先订阅状态再 mount:数据源命中的第一次 load:start/end 可能在 mount 内
         // 同步发生,晚订阅会永远停在"加载中"。
         unsubscribeStatus = created.onStatus((next) => {
@@ -1955,7 +1994,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         } finally {
           if (timer !== undefined) clearTimeout(timer);
           sync?.stop();
-          controller?.destroy();
+          if (!controllerDestroyedRef.current) {
+            controllerDestroyedRef.current = true;
+            controller?.destroy();
+          }
         }
       })();
     };

@@ -88,3 +88,57 @@ describe('会话头', () => {
     expect(calls[0]?.headers).not.toHaveProperty(SESSION_HEADER);
   });
 });
+
+describe('写入顺序', () => {
+  test('连续写请求按调用顺序落地：关 tab 的 setActive 没回来，新建不会先发', async () => {
+    const calls: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const client = createChartsApi({
+      fetchImpl: async (url, init) => {
+        const method = (init?.method ?? 'GET').toUpperCase();
+        calls.push(`${method} ${url}`);
+        if (url === '/dsh-invest/charts/active') {
+          await gate;
+          return { ok: true, status: 200, json: async () => ({ schemaVersion: 1, open: [], active: null }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ slug: 's-1' }) };
+      },
+      epoch: 1,
+      timeoutMs: 1_000,
+      isReadonly: () => false,
+    });
+
+    const first = client.setActive({ active: null, open: [] });
+    const second = client.create();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual(['PUT /dsh-invest/charts/active']);
+    release();
+    await Promise.all([first, second]);
+    expect(calls).toEqual(['PUT /dsh-invest/charts/active', 'POST /dsh-invest/charts']);
+  });
+
+  test('前一次写失败不堵住后面的写', async () => {
+    const calls: string[] = [];
+    const client = createChartsApi({
+      fetchImpl: async (url, init) => {
+        const method = (init?.method ?? 'GET').toUpperCase();
+        calls.push(`${method} ${url}`);
+        if (url === '/dsh-invest/charts/active') {
+          return { ok: false, status: 500, json: async () => ({ message: '索引写不进去' }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ slug: 's-1' }) };
+      },
+      epoch: 1,
+      timeoutMs: 1_000,
+      isReadonly: () => false,
+    });
+
+    const first = client.setActive({ active: null, open: [] });
+    const second = client.create();
+    await expect(first).rejects.toThrow('索引写不进去');
+    await expect(second).resolves.toEqual({ slug: 's-1' });
+    expect(calls).toEqual(['PUT /dsh-invest/charts/active', 'POST /dsh-invest/charts']);
+  });
+});

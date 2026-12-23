@@ -160,6 +160,18 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   const [loadingLibrary, setLoadingLibrary] = useState(true);
   /** 同步标记：防止滚动哨兵在换源/换搜索的同一个提交里，用旧的 nextOffset 抢先发 loadMore。 */
   const loadingLibraryRef = useRef(false);
+  /** 当前条件；与 pageCriteriaRef 一起把「翻页」钉在产出该页的那套筛选条件上。 */
+  const criteriaKey = JSON.stringify({
+    locale: api.locale,
+    families: [...families].sort(),
+    query,
+    sort,
+    sourceId,
+    tab,
+  });
+  const criteriaRef = useRef(criteriaKey);
+  criteriaRef.current = criteriaKey;
+  const pageCriteriaRef = useRef<string | undefined>(undefined);
   const [libraryError, setLibraryError] = useState<string | undefined>();
   const [nativeError, setNativeError] = useState<string | undefined>();
   const [sources, setSources] = useState<readonly LibrarySource[]>([]);
@@ -216,6 +228,12 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
 
   /** 读一页指标库。 */
   const loadLibrary = useCallback(async (offset = 0, preserveRows = false): Promise<void> => {
+    /*
+     * 滚动哨兵挂着的是**上一页**的 nextOffset。换搜索/换来源后，旧观察器可能
+     * 在新一轮 offset=0 之前回调；若拿旧偏移去查新条件，拿回来的只是尾部几行，
+     * 还会拿到更大的 seq 把第一页顶掉。翻页必须只认产出当前页的那套条件。
+     */
+    if (offset > 0 && pageCriteriaRef.current !== criteriaKey) return;
     const seq = requestSeq.current + 1;
     requestSeq.current = seq;
     loadingLibraryRef.current = true;
@@ -255,6 +273,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
           setLibraryPage(cached);
           setNativeFavoriteIds(cached.nativeFavoriteIds);
           setNativeFavoriteAt(cached.nativeFavoriteAt);
+          pageCriteriaRef.current = criteriaKey;
           setLoadingLibrary(false);
         }
       }
@@ -262,6 +281,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
       if (seq !== requestSeq.current) return;
       setLibrary((current) => offset === 0 ? page.items : [...current, ...page.items]);
       setLibraryPage(page);
+      pageCriteriaRef.current = criteriaKey;
       setNativeFavoriteIds(page.nativeFavoriteIds);
       setNativeFavoriteAt(page.nativeFavoriteAt);
     } catch (reason) {
@@ -274,7 +294,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
         setLoadingLibrary(false);
       }
     }
-  }, [api.locale, families, query, sort, sourceId, tab]);
+  }, [api.locale, criteriaKey, families, query, sort, sourceId, tab]);
 
   const loadNative = useCallback((): void => {
     setLoadingNative(true);
@@ -314,6 +334,7 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
   }, [detail, reloadSources]);
 
   useEffect(() => {
+    pageCriteriaRef.current = undefined;
     if (detail || tab === 'onChart') return;
     setLibrary([]);
     setLibraryPage(undefined);
@@ -334,13 +355,13 @@ export function IndicatorPicker({ api, t, close, initialTab, initialQuery }: Ind
     const root = listRef.current;
     if (sentinel === null || root === null || typeof IntersectionObserver === 'undefined') return undefined;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting) && !loadingLibraryRef.current) {
-        void loadLibrary(libraryPage.nextOffset ?? library.length);
-      }
+      if (!entries.some((entry) => entry.isIntersecting) || loadingLibraryRef.current) return;
+      if (criteriaRef.current !== criteriaKey || pageCriteriaRef.current !== criteriaKey) return;
+      void loadLibrary(libraryPage.nextOffset ?? library.length);
     }, { root, rootMargin: '240px' });
     observer.observe(sentinel);
     return () => { observer.disconnect(); };
-  }, [library.length, libraryPage, loadLibrary, tab, detail]);
+  }, [criteriaKey, library.length, libraryPage, loadLibrary, tab, detail]);
 
   useEffect(() => {
     if (tab === 'onChart') {

@@ -11,7 +11,8 @@
  * @module tests/client/chart/page
  */
 
-import { createElement } from 'react';
+import { act, createElement, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /*
@@ -1343,6 +1344,27 @@ describe('卸载', () => {
     resolveRead?.(okDocument(DEFAULT_CHART_DOCUMENT));
     await settle();
     expect(fake.created).toHaveLength(0);
+  });
+
+  it('切到另一张图时旧控制器在提交阶段就销毁,不等 passive cleanup', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    let setSlug: (slug: string) => void = () => { /* 挂载后才有效 */ };
+    function Host(): ReturnType<typeof createElement> {
+      const [slug, set] = useState('btc-1h');
+      setSlug = set;
+      return createElement(ChartPage, { key: slug, slug, t });
+    }
+    const view = mount(createElement(Host));
+    await settle();
+    expect(fake.created).toHaveLength(1);
+    const first = controller();
+    let destroyedDuringCommit = -1;
+    act(() => {
+      flushSync(() => { setSlug('eth-1h'); });
+      destroyedDuringCommit = first.calls.destroy;
+    });
+    expect(destroyedDuringCommit).toBe(1);
+    view.unmount();
   });
 });
 

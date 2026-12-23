@@ -55,6 +55,18 @@ function shapeError(what: string): Error {
 export function createChartsApi(options: ChartsApiOptions): ChartsClient {
   const doFetch: WireFetch = options.fetchImpl
     ?? ((input, init) => globalThis.fetch(input, init) as unknown as ReturnType<WireFetch>);
+  /*
+   * 建图 / 删图 / 改名 / 写 tab 状态都改同一份 `index.json`，而调用方不一定等上
+   * 一次写完就发下一次（关最后一个 tab 后立刻新建、连续点 +）。服务端每次更新都是
+   * 读-改-写，请求到得太乱会让后到的旧 open 盖掉新图，或让新建基于旧 open 建出
+   * 多一个 tab。只串行写请求，列表照旧可以并发（摘要刷新不需要等它）。
+   */
+  let writeTail: Promise<void> = Promise.resolve();
+  const serializeWrite = <T>(run: () => Promise<T>): Promise<T> => {
+    const result = writeTail.then(run, run);
+    writeTail = result.then(() => undefined, () => undefined);
+    return result;
+  };
 
   /** 一次带会话头与时限的请求；失败折成可读 Error。 */
   const call = async (
@@ -107,35 +119,43 @@ export function createChartsApi(options: ChartsApiOptions): ChartsClient {
       return { ...(body as unknown as ChartsList), capabilities };
     },
 
-    async create(input = {}) {
-      const body = await call('/dsh-invest/charts', {
-        method: 'POST',
-        body: JSON.stringify(input),
-      }, true);
-      if (typeof body.slug !== 'string' || body.slug === '') throw shapeError('新建结果');
-      return { slug: body.slug };
+    create(input = {}) {
+      return serializeWrite(async () => {
+        const body = await call('/dsh-invest/charts', {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }, true);
+        if (typeof body.slug !== 'string' || body.slug === '') throw shapeError('新建结果');
+        return { slug: body.slug };
+      });
     },
 
-    async rename(slug, name) {
-      const body = await call(`/dsh-invest/charts/${encodeURIComponent(slug)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ name }),
-      }, true);
-      if (typeof body.name !== 'string') throw shapeError('改名结果');
-      return { name: body.name };
+    rename(slug, name) {
+      return serializeWrite(async () => {
+        const body = await call(`/dsh-invest/charts/${encodeURIComponent(slug)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ name }),
+        }, true);
+        if (typeof body.name !== 'string') throw shapeError('改名结果');
+        return { name: body.name };
+      });
     },
 
-    async remove(slug) {
-      await call(`/dsh-invest/charts/${encodeURIComponent(slug)}`, { method: 'DELETE' }, true);
+    remove(slug) {
+      return serializeWrite(async () => {
+        await call(`/dsh-invest/charts/${encodeURIComponent(slug)}`, { method: 'DELETE' }, true);
+      });
     },
 
-    async setActive(input) {
-      const body = await call('/dsh-invest/charts/active', {
-        method: 'PUT',
-        body: JSON.stringify(input),
-      }, true);
-      if (!Array.isArray(body.open)) throw shapeError('标签状态');
-      return body as unknown as ChartIndex;
+    setActive(input) {
+      return serializeWrite(async () => {
+        const body = await call('/dsh-invest/charts/active', {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        }, true);
+        if (!Array.isArray(body.open)) throw shapeError('标签状态');
+        return body as unknown as ChartIndex;
+      });
     },
   };
 }
