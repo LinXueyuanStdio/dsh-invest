@@ -78,11 +78,14 @@ test.describe('US-118 Windows 工作台升级', () => {
     await expect(updateBody).toHaveAttribute('data-plugin-update', 'done', { timeout: 1_500_000 });
     const dialog = page.getByRole('dialog').last();
     const outputToggle = page.getByRole('button', { name: /安装输出|installation output/i }).first();
-    if (await outputToggle.isVisible().catch(() => false)) await outputToggle.click().catch(() => {});
-    await page.waitForTimeout(300);
+    let output = '';
+    if (await outputToggle.isVisible().catch(() => false)) {
+      await outputToggle.click().catch(() => {});
+      await page.waitForTimeout(300);
+      output = await page.locator('pre').last().innerText({ timeout: 5_000 }).catch(() => '');
+    }
     const dialogText = await dialog.innerText().catch(() => '');
     const after = profileState(home);
-    const output = await page.locator('pre').last().innerText().catch(() => '');
     const snapshot = JSON.stringify({ dialogText, output, before, after }, null, 2);
     console.log(`[upgrade-repro] result: ${snapshot}`);
     await testInfo.attach('upgrade-result.json', { body: snapshot, contentType: 'application/json' });
