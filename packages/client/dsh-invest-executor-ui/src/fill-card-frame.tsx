@@ -144,6 +144,7 @@ function sameFill(left: FillCardFrameProps['fill'], right: FillCardFrameProps['f
     && left.mode === right.mode
     && left.qty === right.qty
     && left.price === right.price
+    && left.notional === right.notional
     && left.fee === right.fee
     && sameInstrument(left.instrument, right.instrument)
     && left.side === right.side

@@ -53,11 +53,14 @@ export function tradeAmountText(
   locale: string,
   minimumFractionDigits = 2,
 ): string | undefined {
-  if ((row.instrument?.market ?? marketType)?.startsWith('inverse-')) return undefined;
+  const inverse = (row.instrument?.market ?? marketType)?.startsWith('inverse-');
+  const reported = 'notional' in row ? row.notional : undefined;
+  if (inverse && reported === undefined) return undefined;
   const qty = Number(row.qty);
   const price = Number(row.price);
-  const amount = qty * price;
+  const amount = reported === undefined ? qty * price : Number(reported);
   if (!Number.isFinite(amount) || qty <= 0 || price <= 0) return undefined;
   const value = formatNumberText(amount, locale, amount < 0.01 ? 8 : 2, minimumFractionDigits);
-  return currency ? `${value} ${currency}` : value;
+  const unit = inverse ? row.instrument?.ticker.match(/\/([A-Z0-9]+)(?:[:\-]|$)/u)?.[1] : currency;
+  return unit ? `${value} ${unit}` : value;
 }

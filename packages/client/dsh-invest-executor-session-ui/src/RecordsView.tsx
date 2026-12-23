@@ -110,7 +110,7 @@ function numberText(t: Translate, value: string | number | undefined): string {
 }
 
 function priceTextOf(t: Translate, row: OrderView | FillView): string {
-  if ('clientOrderId' in row && row.orderType === 'market') return t('executor.records.orderType.market');
+  if ('status' in row && row.orderType === 'market') return t('executor.records.orderType.market');
   return row.price === '' ? t('executor.dash') : numberText(t, row.price);
 }
 
@@ -144,7 +144,7 @@ function matchesQuery(row: OrderView | FillView, query: string | undefined): boo
   const needle = query?.trim().toLowerCase() ?? '';
   if (needle === '') return true;
   const instrument = instrumentTickerOf(row.instrument);
-  const values = 'clientOrderId' in row
+  const values = 'status' in row
     ? [row.clientOrderId, row.venueOrderId, instrument]
     : [row.fillId, row.orderId, instrument];
   return values.some((value) => value !== undefined && value.toLowerCase().includes(needle));
@@ -190,7 +190,7 @@ function pushUnique(set: Set<string>, value: string | undefined): void {
 }
 
 function optionValueOf(key: string, row: OrderView | FillView): string | undefined {
-  if (key === 'status') return 'clientOrderId' in row ? row.status : undefined;
+  if (key === 'status') return 'status' in row ? row.status : undefined;
   if (key === 'liquidity') return 'fillId' in row ? row.source : undefined;
   if (key === 'side') return row.side;
   if (key === 'symbol') return instrumentTickerOf(row.instrument);
@@ -258,7 +258,7 @@ function accountLabelOf(view: ExecutorSessionView, accountId: string): string {
 }
 
 function compactTitleOf(t: Translate, row: OrderView | FillView): string {
-  const instrument = instrumentTickerOf(row.instrument) || ('clientOrderId' in row ? t('executor.records.orderFallback') : row.orderId ?? row.fillId);
+  const instrument = instrumentTickerOf(row.instrument) || ('status' in row ? t('executor.records.orderFallback') : row.orderId ?? row.fillId);
   const side = sideLabel(t, row.side);
   return side === '' ? instrument : `${instrument} · ${side}`;
 }
@@ -280,7 +280,7 @@ interface RecordDetailEntry {
 }
 
 function detailEntriesOf(t: Translate, view: ExecutorSessionView, row: OrderView | FillView): readonly RecordDetailEntry[] {
-  const account = view.accounts.find((entry) => entry.accountId === row.accountId);
+  const account = view.accounts.find((entry) => entry.accountId === row.accountId && entry.executorId === row.executorId);
   const accountValue = account === undefined
     ? row.accountId
     : [account.label === '' ? account.accountId : account.label, account.currency ?? ''].filter((part) => part !== '').join(' · ');
@@ -294,7 +294,7 @@ function detailEntriesOf(t: Translate, view: ExecutorSessionView, row: OrderView
     { key: 'executor', label: t('executor.records.detail.executor'), value: executor === undefined ? row.executorId : executorLabel(t, executor) },
     { key: 'mode', label: t('executor.records.detail.mode'), value: modeLabel(t, row.mode) },
   ];
-  if ('clientOrderId' in row) {
+  if ('status' in row) {
     const type = orderTypeLabel(t, row.orderType);
     if (type !== undefined) entries.push({ key: 'type', label: t('executor.records.detail.type'), value: type });
     entries.push(
@@ -403,11 +403,12 @@ const RecordRow = memo(function RecordRow({ t, view, kind, row, expanded, copied
   onToggle(id: string): void;
   onCopy(id: string): void;
 }): ReactElement {
-  const id = 'clientOrderId' in row ? row.clientOrderId : row.fillId;
-  const detailId = recordDomId(kind, id);
+  const id = 'status' in row ? row.clientOrderId : row.fillId;
+  const rowKey = JSON.stringify([row.executorId, row.accountId, row.mode, id]);
+  const detailId = recordDomId(kind, rowKey);
   const executor = view.executors.find((entry) => entry.executorId === row.executorId && entry.accountId === row.accountId);
-  const account = view.accounts.find((entry) => entry.accountId === row.accountId);
-  const orderCard = 'clientOrderId' in row ? executorOrderCard({ t, view, order: row, variant: 'history' }) : undefined;
+  const account = view.accounts.find((entry) => entry.accountId === row.accountId && entry.executorId === row.executorId);
+  const orderCard = 'status' in row ? executorOrderCard({ t, view, order: row, variant: 'history' }) : undefined;
   /*
    * 成交没有可替换的 provider 卡：字段与场馆无关，也不产出动作，所以直接画
    * 共享回单骨架。执行器/账户不在视图里时退回通用紧凑行 —— 那行至少还能给出
@@ -444,13 +445,13 @@ const RecordRow = memo(function RecordRow({ t, view, kind, row, expanded, copied
         onClick={(event) => {
           const target = event.target as Element;
           if (target.closest('button, a, input, select, textarea, [data-record-interactive]') !== null) return;
-          onToggle(id);
+          onToggle(rowKey);
         }}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
           if (event.key !== 'Enter' && event.key !== ' ') return;
           event.preventDefault();
-          onToggle(id);
+          onToggle(rowKey);
         }}
       >
         {customCard === undefined ? (
@@ -465,7 +466,7 @@ const RecordRow = memo(function RecordRow({ t, view, kind, row, expanded, copied
             <span className="dsh-invest-executor-session-record-compact-id" title={id}>
               {id}
             </span>
-            {'clientOrderId' in row ? (
+            {'status' in row ? (
               <span className="dsh-invest-executor-session-record-status" data-order-status={row.status}>{orderStatusLabel(t, row.status)}</span>
             ) : (
               <span className="dsh-invest-executor-session-record-status" data-fill-source={row.source}>{fillSourceLabel(t, row.source)}</span>
@@ -724,15 +725,16 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
               <b>{t('executor.records.count', { count: group.rows.length })}</b>
             </div>
             {group.rows.map((row) => {
-              const id = 'clientOrderId' in row ? row.clientOrderId : row.fillId;
+              const id = 'status' in row ? row.clientOrderId : row.fillId;
+              const rowKey = JSON.stringify([row.executorId, row.accountId, row.mode, id]);
               return (
                 <RecordRow
-                  key={id}
+                  key={rowKey}
                   t={t}
                   view={view}
                   kind={kind}
                   row={row}
-                  expanded={expandedId === id}
+                  expanded={expandedId === rowKey}
                   copied={copiedId === id}
                   onToggle={toggleRow}
                   onCopy={copyId}

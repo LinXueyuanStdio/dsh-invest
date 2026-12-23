@@ -26,3 +26,23 @@ it('writes position.csv with positions and a cash row', () => {
   expect(csv).toContain('Cash');
   expect(csv).toContain('10000');
 });
+
+it('按账户与场内单号合并反向合约部分成交，均价、面值和现金分开导出', () => {
+  const instrument = { venue: 'v', ticker: 'BTC/USD:BTC', market: 'inverse-btc' };
+  const example: ExecutorSessionView = {
+    ...view,
+    accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', label: 'test', mode: 'paper', venue: 'v', cash: '0.125', equity: '1', currency: 'BTC' }],
+    orders: [{ ...view.orders[0]!, instrument, venueOrderId: 'venue-1' }],
+    fills: [
+      { ...view.fills[0]!, instrument, orderId: 'venue-1', qty: '1', price: '40000', notional: '100' },
+      { ...view.fills[0]!, instrument, orderId: 'venue-1', fillId: 'f2', qty: '1', price: '60000', notional: '100', fee: '0.2' },
+      { ...view.fills[0]!, instrument, orderId: 'venue-1', accountId: 'a2', qty: '3', price: '60000' },
+    ],
+  };
+  const rows = transactionCsv(example).trim().split('\n');
+  expect(rows).toHaveLength(3);
+  expect(rows[1]!.split(',').slice(6, 9)).toEqual(['2', '48000', '200']);
+  expect(rows[1]!.split(',')[12]).toBe('0.3');
+  expect(rows[2]!.split(',').slice(6, 9)).toEqual(['3', '60000', '']);
+  expect(positionCsv(example).trim().split('\n').at(-1)!.split(',')[7]).toBe('0.125');
+});

@@ -82,3 +82,13 @@ it('keeps direction color on the side label and the filled stamp neutral', () =>
   expect(FILL_CARD_CSS).toContain('background: color-mix(in srgb, var(--dsw-alias-label-secondary, #5d6673) 8%, transparent);');
   expect(FILL_CARD_CSS).toContain('@container (max-width: 420px)');
 });
+
+it('只按反向合约成交事实显示报价币金额，不用账户结算币标注面值', () => {
+  const html = renderToStaticMarkup(
+    <FillCardFrame account={{ ...account, currency: 'BTC' }} provider="binance" venue={venue}
+      fill={{ ...fill, qty: '2', price: '60000', notional: '200', instrument: { venue: 'v', market: 'inverse-btc', ticker: 'BTC/USD:BTC' } }} />,
+  );
+  expect(html).toContain('200.00 USD');
+  expect(html).not.toContain('200.00 BTC');
+  expect(html).not.toContain('120,000');
+});
