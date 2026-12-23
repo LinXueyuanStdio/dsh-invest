@@ -28,14 +28,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       # 版本不在 workflow 里写：由 package.json 的 `packageManager` 钉住（与 ci.yml 同一约定）。
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6.1.1
 
       # Node 24 与 ci.yml 对齐；oxlint / oxlint-tsgolint 的 linux 二进制由 lockfile 固定，
       # `--frozen-lockfile` 保证这里装的就是本机验证过的那一版。
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: pnpm

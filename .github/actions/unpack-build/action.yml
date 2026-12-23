@@ -3,7 +3,7 @@ description: '下载 build job 上传的 lib 产物并解包到当前工作区�
 runs:
   using: composite
   steps:
-    - uses: actions/download-artifact@v8
+    - uses: actions/download-artifact@v8.0.2
       with:
         name: e2e-build
         path: .

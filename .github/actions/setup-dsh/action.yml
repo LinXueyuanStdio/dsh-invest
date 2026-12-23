@@ -1,9 +1,5 @@
 name: '准备 DSH 宿主'
-description: '解析 @next 版本、缓存安装树、安装并验证 Chrome。'
-inputs:
-  platform:
-    description: '平台 id，用来隔离各平台的安装缓存。'
-    required: true
+description: '解析 @next 版本、安装 DSH 宿主并验证 Chrome。'
 runs:
   using: composite
   steps:
@@ -15,26 +11,9 @@ runs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "DSH 版本: $version"
 
-    - name: 恢复 DSH 安装树
-      id: cache
-      uses: actions/cache/restore@v6
-      with:
-        path: .dsh-cli
-        key: dsh-cli-${{ inputs.platform }}-${{ steps.version.outputs.version }}
-
     - name: 安装 DSH 宿主
-      if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      env:
-        npm_config_cache: ${{ github.workspace }}/.npm-cache
       run: npm install --prefix "$GITHUB_WORKSPACE/.dsh-cli" --no-audit --no-fund "@deepseek-ai/dsh@${{ steps.version.outputs.version }}"
-
-    - name: 保存 DSH 安装树
-      if: steps.cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6
-      with:
-        path: .dsh-cli
-        key: dsh-cli-${{ inputs.platform }}-${{ steps.version.outputs.version }}
 
     - name: 把 dsh 加入 PATH
       shell: bash

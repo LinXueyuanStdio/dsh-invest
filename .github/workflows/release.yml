@@ -46,18 +46,18 @@ jobs:
     timeout-minutes: 45
     steps:
       # fetch-depth: 0 —— GitHub Release 的「完整变更」要指向上一个 tag,得先有那些 tag。
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
       # pnpm 版本由 package.json 的 `packageManager` 钉住，这里不再写一遍
       # （两处都写会让 action-setup 报 ERR_PNPM_BAD_PM_VERSION）。
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6.1.1
 
       # registry-url 让 setup-node 写出一份带 `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}`
       # 的临时 .npmrc —— 这一步是必需的：本包发布到公开源，而开发机与 runner 的
       # 默认源都可能指向镜像。pnpm 读同一份 .npmrc。
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
@@ -174,7 +174,7 @@ jobs:
       # 不靠 PR,GitHub 的自动 notes 在这里只会生成一行 Full Changelog。
       - name: 建 GitHub Release
         if: ${{ inputs.channel == 'latest' && !inputs.dry_run && inputs.only == '' }}
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@v3.1.0
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           body_path: .tmp/release-notes.md

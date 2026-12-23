@@ -181,10 +181,10 @@ DSH_E2E_KEEP=1 pnpm run e2e:run                         # 保留临时 HOME/工�
 
 `e2e:run` 不会构建：改过 `src/` 却只跑它，测的是旧 `lib/`。
 
-行情缓存跨次复用：临时 HOME 的 `invest/cache`（目录、数据集、K 线）与 `invest/lake`
-接到 `.tmp/e2e-cache`，下一次运行直接命中；设置、自选、日志与凭据仍留在临时 HOME。
-`DSH_E2E_NO_CACHE=1` 跑冷启动，`DSH_E2E_CACHE_DIR=...` 换目录（CI 用工作区里的
-`.e2e-cache` 交给 actions/cache）。两个 e2e 抢同一个目录时，后到的自动冷启动。
+行情缓存跨次复用只用于本机：临时 HOME 的 `invest/cache`（目录、数据集、K 线）与
+`invest/lake` 接到 `.tmp/e2e-cache`，下一次运行直接命中；设置、自选、日志与凭据仍
+留在临时 HOME。`DSH_E2E_NO_CACHE=1` 跑冷启动，`DSH_E2E_CACHE_DIR=...` 换目录。
+两个 e2e 抢同一个目录时，后到的自动冷启动。CI 每个 job 都是新工作区，不跨次复用。
 
 ## 装一遍（不属于套件矩阵）
 

@@ -273,11 +273,7 @@ node_modules/
 **/lib/
 **/node_modules/
 **/.tmp/
-# e2e 的行情缓存（本地默认在 .tmp，CI 用工作区里的这一份）
-/.e2e-cache/
-# e2e CI 的 npm 缓存（用工作区里的固定目录，三个平台同一个位置）
-/.npm-cache/
-# e2e CI 缓存的 DSH 安装树（setup-dsh 复用）
+# e2e CI 安装 DSH 的目录
 /.dsh-cli/
 coverage/
 *.tsbuildinfo

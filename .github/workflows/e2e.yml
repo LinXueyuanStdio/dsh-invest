@@ -10,8 +10,8 @@ name: E2E
 # 可复用步骤在 `.github/actions/`：
 #   · `setup-deps`    —— pnpm 版本、Node 24、pnpm store 缓存与依赖安装
 #   · `unpack-build`  —— 解包 build job 上传的 lib 产物
-#   · `setup-dsh`     —— 按 @next 解析版本、缓存 DSH 安装树、安装、验证 Chrome
-#   · `run-e2e-suite` —— 行情缓存、运行一个套件、失败取证、上传产物
+#   · `setup-dsh`     —— 按 @next 解析版本、安装 DSH、验证 Chrome
+#   · `run-e2e-suite` —— 运行一个套件、失败取证、上传产物
 #
 # 可并行的部分：build 只做一次（产物经 artifact 分发）；e2e 是「套件 × 平台」矩阵，
 # `fail-fast: false`，一个套件红了不影响其它套件跑完。
@@ -58,7 +58,7 @@ jobs:
     steps:
       # 只为核对「磁盘上有哪些套件」——避免新增一个 e2e/xxx/ 之后忘了登记，
       # 结果它静静地不进矩阵。
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: 选套件
         id: select
@@ -308,7 +308,7 @@ jobs:
       group: e2e-build-${{ github.ref }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - uses: ./.github/actions/setup-deps
 
@@ -326,7 +326,7 @@ jobs:
           tar -czf e2e-build.tgz -T /tmp/e2e-libs.txt
           echo "产物目录 $(wc -l < /tmp/e2e-libs.txt) 个，$(du -h e2e-build.tgz | cut -f1)"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: e2e-build
           path: e2e-build.tgz
@@ -344,7 +344,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       # 打包要 `lib/`；产物来自 `build` job，和矩阵里解的是同一份。
       - uses: ./.github/actions/unpack-build
@@ -401,15 +401,13 @@ jobs:
       TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
       TUSHARE_E2E: ${{ vars.TUSHARE_E2E }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - uses: ./.github/actions/unpack-build
 
       - uses: ./.github/actions/setup-deps
 
       - uses: ./.github/actions/setup-dsh
-        with:
-          platform: ${{ matrix.platform }}
 
       - uses: ./.github/actions/run-e2e-suite
         with:

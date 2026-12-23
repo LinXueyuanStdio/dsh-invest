@@ -46,19 +46,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       # pnpm 的版本**不在 workflow 里写**：它由 package.json 的 `packageManager`
       # （pnpm@11.8.0）钉住，action 从那里读。两处都写会让 action-setup 主动报
       # ERR_PNPM_BAD_PM_VERSION —— 这是它刻意设计的，为的就是不让"CI 上跑的那个
       # pnpm"与"开发者本机 corepack 启用的那个"漂移。
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6.1.1
 
       # Node 24 与本机 dsh desktop 对齐：Electron 44.7.0 内置 Node 24.21.0，
       # 也在 engines 的 `^22.19.0 || >=24.0.0` 区间内。CI 与用户实际跑的 Node 线
       # 一致，测试才不会被「只有某个版本才有的全局对象行为」左右。
       # `cache: pnpm` 缓存 pnpm store（key 由 pnpm-lock.yaml 的哈希决定）。
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -118,11 +118,11 @@ jobs:
         shard: [1, 2, 3]
     name: test / ${{ matrix.shard }} of ${{ strategy.job-total }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: pnpm

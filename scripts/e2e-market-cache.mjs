@@ -3,8 +3,8 @@
  * 运行的目录。两者都是公开行情、可删可重建；`invest/` 下的设置、自选、日志、
  * 凭据仍留在临时 HOME，不跨次复用。
  *
- * 默认 `<repo>/.tmp/e2e-cache`；`DSH_E2E_CACHE_DIR` 换位置（CI 指向 actions/cache
- * 的路径），`DSH_E2E_NO_CACHE=1` 关掉，回到干净机器判据。
+ * 默认 `<repo>/.tmp/e2e-cache`；`DSH_E2E_CACHE_DIR` 换位置，`DSH_E2E_NO_CACHE=1`
+ * 关掉，回到干净机器判据。CI 每个 job 的工作区都是一次性的，不跨次复用。
  *
  * @module scripts/e2e-market-cache
  */

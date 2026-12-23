@@ -3,8 +3,8 @@ description: '按仓库钉的 pnpm 版本安装依赖；build、packed-install �
 runs:
   using: composite
   steps:
-    - uses: pnpm/action-setup@v6
-    - uses: actions/setup-node@v7
+    - uses: pnpm/action-setup@v6.1.1
+    - uses: actions/setup-node@v7.2.0
       with:
         node-version: 24
         cache: pnpm
