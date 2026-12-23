@@ -26,6 +26,10 @@ inputs:
     description: 'DSH_E2E_GREP 的值，用于手动收窄用例。'
     required: false
     default: ''
+  dsh-version:
+    description: 'DSH 版本，写进 job summary。'
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -64,6 +68,7 @@ runs:
       run: node scripts/e2e-diagnose.mjs artifacts/e2e/e2e.log
 
     - name: 上传截图与报告（${{ inputs.suite }} / ${{ inputs.platform }}）
+      id: upload
       if: always()
       uses: actions/upload-artifact@v7.0.2
       with:
@@ -74,3 +79,14 @@ runs:
           artifacts/e2e/e2e.log
         if-no-files-found: warn
         retention-days: 7
+
+    - name: 写 job summary（${{ inputs.suite }} / ${{ inputs.platform }}）
+      if: always()
+      shell: bash
+      run: node scripts/e2e-summary.mjs
+      env:
+        E2E_SUITE: ${{ inputs.suite }}
+        E2E_PLATFORM: ${{ inputs.platform }}
+        E2E_PATH: ${{ inputs.path }}
+        E2E_DSH_VERSION: ${{ inputs.dsh-version }}
+        E2E_ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}

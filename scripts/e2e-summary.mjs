@@ -1,0 +1,133 @@
+/**
+ * 把一个 e2e 套件的运行结果写进 GitHub Actions job summary。
+ *
+ * 数据来自 `e2e/reporters/summary-reporter.ts` 生成的紧凑 JSON；报告和截图仍由
+ * artifact 里的 HTML 报告提供。summary 缺失时回退到运行日志，保证红灯也有说明。
+ */
+import { appendFile, readFile } from 'node:fs/promises';
+
+const summaryPath = process.env.E2E_SUMMARY_PATH ?? 'artifacts/e2e/summary.json';
+const logPath = process.env.E2E_LOG ?? 'artifacts/e2e/e2e.log';
+const suite = process.env.E2E_SUITE ?? '(unknown)';
+const platform = process.env.E2E_PLATFORM ?? '(unknown)';
+const suitePath = process.env.E2E_PATH ?? '';
+const dshVersion = process.env.E2E_DSH_VERSION ?? '';
+const artifactUrl = process.env.E2E_ARTIFACT_URL ?? '';
+const repo = process.env.GITHUB_REPOSITORY ?? '';
+const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
+const runId = process.env.GITHUB_RUN_ID ?? '';
+const sha = process.env.GITHUB_SHA ?? '';
+const ref = process.env.GITHUB_REF_NAME ?? '';
+
+const textOf = (error) => (error === undefined ? '' : String(error));
+
+const inline = (text) => textOf(text).replace(/\|/gu, '\\|').replace(/\r?\n/gu, ' ');
+const code = (text) => `\`${String(text).replace(/`/gu, '\\`')}\``;
+const link = (label, url) => `[${label}](${url})`;
+
+function duration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${(seconds - minutes * 60).toFixed(0)}s`;
+}
+
+function push(errorLines, text, limit = 2000) {
+  const clipped = textOf(text).replace(/\u001b\[[0-9;]*m/gu, '').trim();
+  if (clipped === '') return;
+  const body = clipped.length > limit ? `${clipped.slice(0, limit)}\n…（截断）` : clipped;
+  const fence = body.includes('```') ? '~~~~' : '```';
+  errorLines.push(`${fence}text`, body, fence);
+}
+
+let summary;
+try {
+  summary = JSON.parse(await readFile(summaryPath, 'utf8'));
+} catch {
+  summary = undefined;
+}
+let log = '';
+try {
+  log = await readFile(logPath, 'utf8');
+} catch {
+  log = '';
+}
+
+const lines = [`## E2E · ${inline(suite)} · ${inline(platform)}`, ''];
+lines.push('### 测试环境', '', '| 配置 | 值 |', '|---|---|');
+lines.push(`| 套件 | ${code(suite)} |`);
+if (suitePath !== '') lines.push(`| 目录 | ${code(suitePath)} |`);
+lines.push(`| 平台 | ${inline(platform)} |`);
+if (dshVersion !== '') lines.push(`| DSH 版本 | ${code(dshVersion)} |`);
+if (runId !== '' && repo !== '') {
+  lines.push(`| 运行 | ${link(`#${runId}`, `${server}/${repo}/actions/runs/${runId}`)} |`);
+}
+if (sha !== '') lines.push(`| 提交 | ${code(sha.slice(0, 12))}${ref === '' ? '' : ` (${inline(ref)})`} |`);
+lines.push('');
+
+if (summary === undefined) {
+  lines.push('### 测试结果', '', '没有读到 Playwright 结果文件，测试可能没有启动。', '');
+  if (log !== '') {
+    lines.push('<details><summary>运行日志尾部</summary>', '');
+    push(lines, log.split(/\r?\n/u).slice(-60).join('\n'));
+    lines.push('', '</details>', '');
+  }
+} else {
+  const { counts, tests, errors } = summary;
+  const failed = tests.filter((test) => test.outcome === 'failed');
+  const flaky = tests.filter((test) => test.outcome === 'flaky');
+  const statusText = summary.status === 'passed' && counts.failed === 0 && errors.length === 0
+    ? '通过'
+    : summary.status === 'timedout' ? '超时'
+      : summary.status === 'interrupted' ? '中断'
+        : '失败';
+  lines.push(`### 测试${statusText}`, '', '| 指标 | 数量 |', '|---|---:|');
+  lines.push(`| 用例 | ${counts.total} |`);
+  lines.push(`| 通过 | ${counts.passed} |`);
+  lines.push(`| 失败 | ${counts.failed} |`);
+  lines.push(`| 跳过 | ${counts.skipped} |`);
+  lines.push(`| 重试后通过 | ${counts.flaky} |`);
+  lines.push(`| 耗时 | ${duration(summary.durationMs)} |`);
+  lines.push('');
+
+  if (artifactUrl !== '') {
+    lines.push(`${link('下载 HTML 报告与截图', artifactUrl)}（含 trace 与失败截图）`, '');
+  }
+
+  if (failed.length > 0) {
+    lines.push(`### 失败用例（${failed.length}）`, '');
+    for (const test of failed) {
+      const title = test.titlePath.slice(3).join(' › ') || test.title;
+      const where = test.file === '' ? '' : ` · ${code(`${test.file}:${test.line}`)}`;
+      lines.push(`- **${inline(title)}**${where} · 尝试 ${test.attempts} 次`);
+      if (test.errors.length > 0) {
+        lines.push('', '<details><summary>错误</summary>', '');
+        for (const error of test.errors.slice(0, 3)) push(lines, error);
+        lines.push('', '</details>');
+      }
+      lines.push('');
+    }
+    lines.push('');
+  }
+  if (flaky.length > 0) {
+    lines.push(`### 重试后通过（${flaky.length}）`, '');
+    for (const test of flaky) {
+      const title = test.titlePath.slice(3).join(' › ') || test.title;
+      lines.push(`- ${inline(title)} · ${test.attempts} 次尝试`);
+    }
+    lines.push('');
+  }
+  if (errors.length > 0) {
+    lines.push('### 运行错误', '', '<details><summary>错误</summary>', '');
+    for (const error of errors.slice(0, 5)) push(lines, error);
+    lines.push('', '</details>', '');
+  }
+}
+
+const output = `${lines.join('\n')}\n`;
+if (process.env.GITHUB_STEP_SUMMARY !== undefined && process.env.GITHUB_STEP_SUMMARY !== '') {
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, output, 'utf8');
+} else {
+  process.stdout.write(output);
+}

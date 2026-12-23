@@ -36,6 +36,7 @@ export default defineConfig({
   reporter: [
     ['list'],
     ['html', { outputFolder: 'artifacts/e2e/html', open: 'never' }],
+    ['./e2e/reporters/summary-reporter.ts', { outputFile: 'artifacts/e2e/summary.json' }],
   ],
   outputDir: `artifacts/e2e/results${process.env.DSH_E2E_RUN_ID ? `-${process.env.DSH_E2E_RUN_ID}` : ''}`,
   use: {

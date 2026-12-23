@@ -20,6 +20,7 @@ e2e/
 ├─ docs/                          文档配图
 ├─ journey/ onboarding/ performance/  跨包的路径、首跑与资源账单
 ├─ support/                       跨套件共用动作：导航/图表/自选/行情/首页/我的/详情/设置/provider 故事
+├─ reporters/                     Playwright 自定义 reporter（生成 job summary 的紧凑结果）
 ├─ fixtures/                      mock 上游与脚本化模型
 └─ README.md
 ```
@@ -163,6 +164,9 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
 - **截图**：一律走 `testInfo.outputPath()`（或 `support/shot.ts` 的 `shot()`），落在
   `artifacts/e2e/results-<RUN_ID>/`；`e2e/*/screenshots/` 已 gitignore，**截图不进仓库**。
   固定路径会在每次运行后改写工作区，旧图还会被当成这次运行的证据。
+- **汇总**：`reporters/summary-reporter.ts` 把用例结果写成 `artifacts/e2e/summary.json`，
+  `scripts/e2e-summary.mjs` 在 CI 里生成 job summary（环境、通过/失败/跳过/重试统计、
+  失败用例与错误，并链接 HTML 报告 artifact）；本地没有 `GITHUB_STEP_SUMMARY` 时打印到终端。
 - **隔离**：`scripts/e2e.mjs` 用临时 `DSH_HOME` + 临时工作区；不碰开发机 profile。
   host 半改动必须重启 dsh，浏览器半刷新页面即可。
 

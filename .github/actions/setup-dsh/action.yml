@@ -4,6 +4,10 @@ inputs:
   platform:
     description: '平台 id（缓存键的一部分）。'
     required: true
+outputs:
+  version:
+    description: '解析到的 DSH 版本。'
+    value: ${{ steps.version.outputs.version }}
 runs:
   using: composite
   steps:

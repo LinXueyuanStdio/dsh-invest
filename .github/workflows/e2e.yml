@@ -288,8 +288,40 @@ jobs:
               ...(skipped.length > 0 ? [`跳过: ${skipped.join(", ")}`] : []),
             ];
             console.log(lines.join("\n"));
+            const selectedByGroup = ALL_GROUPS
+              .map((group) => ({
+                group,
+                ids: SUITES
+                  .filter((suite) => groupOf(suite.path) === group && selectedIds.includes(suiteIdOf(suite.path)))
+                  .map((suite) => suiteIdOf(suite.path)),
+              }))
+              .filter((one) => one.ids.length > 0);
+            const summaryLines = [
+              "### E2E 套件",
+              "",
+              `- 事件: ${process.env.EVENT_NAME}`,
+              `- 平台: ${platforms.map((one) => one.id).join(", ") || "(无)"}`,
+              include.length === 0
+                ? "- 将运行: (无)"
+                : `- 将运行: ${selectedIds.length} 个套件 / ${selectedByGroup.length} 个分组，共 ${include.length} 个 job`,
+            ];
+            if (selectedByGroup.length > 0) {
+              summaryLines.push(
+                "",
+                "| 平台 | job 数 |",
+                "|---|---:|",
+                ...platforms.map((platform) => `| ${platform.id} | ${include.filter((job) => job.platform === platform.id).length} |`),
+                "",
+                "| 分组 | 套件 |",
+                "|---|---|",
+                ...selectedByGroup.map((one) => `| ${one.group} | ${one.ids.map((id) => `\`${id}\``).join("、")} |`),
+              );
+            }
+            if (skipped.length > 0) {
+              summaryLines.push("", "跳过:", "", ...skipped.map((one) => `- ${one}`));
+            }
             await import("node:fs").then((fs) => {
-              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### E2E 套件\n\n${lines.map((one) => `- ${one}`).join("\n")}\n`);
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summaryLines.join("\n")}\n`);
               fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${matrix}\ncount=${include.length}\n`);
             });
           '
@@ -410,6 +442,7 @@ jobs:
       - uses: ./.github/actions/unpack-build
 
       - uses: ./.github/actions/setup-dsh
+        id: setup-dsh
         with:
           platform: ${{ matrix.platform }}
 
@@ -422,6 +455,7 @@ jobs:
           projects: ${{ matrix.projects }}
           install: ${{ matrix.install }}
           grep: ${{ inputs.grep }}
+          dsh-version: ${{ steps.setup-dsh.outputs.version }}
 
   # 保留期只管「7 天前的」。一天里反复重跑同一个套件照样能堆出几十份，
   # 所以再按「每个套件只留最新两份」收一次 —— 排序键是 created_at 的降序，
