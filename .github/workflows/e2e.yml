@@ -8,10 +8,9 @@ name: E2E
 # 分隔符、进程启动、浏览器、文件系统、宿主布局）由同一份用户故事盯住。
 #
 # 可复用步骤在 `.github/actions/`：
-#   · `setup-deps`    —— pnpm 版本、Node 24、pnpm store 缓存与依赖安装
 #   · `unpack-build`  —— 解包 build job 上传的 lib 产物
-#   · `setup-dsh`     —— 按 @next 解析版本、安装 DSH、验证 Chrome
-#   · `run-e2e-suite` —— 运行一个套件、失败取证、上传产物
+#   · `setup-dsh`     —— pnpm 依赖与 DSH 宿主（共用一份缓存）、验证 Chrome
+#   · `run-e2e-suite` —— 行情缓存、运行一个套件、失败取证、上传产物
 #
 # 可并行的部分：build 只做一次（产物经 artifact 分发）；e2e 是「套件 × 平台」矩阵，
 # `fail-fast: false`，一个套件红了不影响其它套件跑完。
@@ -310,7 +309,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: ./.github/actions/setup-deps
+      - uses: ./.github/actions/setup-dsh
+        with:
+          platform: linux
 
       # 顺序同根 `check:all`：build:all 已经按依赖排好，别改成并行 —— 子插件的
       # 浏览器半在构建期会 resolve 上游包的导出（例如 tencent 的 client 要读
@@ -349,7 +350,9 @@ jobs:
       # 打包要 `lib/`；产物来自 `build` job，和矩阵里解的是同一份。
       - uses: ./.github/actions/unpack-build
 
-      - uses: ./.github/actions/setup-deps
+      - uses: ./.github/actions/setup-dsh
+        with:
+          platform: linux
 
       - name: 从 tarball 装一遍
         run: pnpm run e2e:packed-install
@@ -405,9 +408,9 @@ jobs:
 
       - uses: ./.github/actions/unpack-build
 
-      - uses: ./.github/actions/setup-deps
-
       - uses: ./.github/actions/setup-dsh
+        with:
+          platform: ${{ matrix.platform }}
 
       - uses: ./.github/actions/run-e2e-suite
         with:

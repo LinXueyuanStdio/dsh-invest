@@ -1,5 +1,5 @@
 name: '运行一个 e2e 套件'
-description: '运行一个套件的用户故事、失败取证并上传产物。'
+description: '缓存行情、运行一个套件的用户故事、失败取证并上传产物。'
 inputs:
   suite:
     description: '套件 id（job 名与 artifact 名的一部分）。'
@@ -8,7 +8,7 @@ inputs:
     description: '传给 DSH_E2E_PATH 的目录。'
     required: true
   platform:
-    description: '平台 id（artifact 名的一部分）。'
+    description: '平台 id（artifact 名与缓存键的一部分）。'
     required: true
   scripted:
     description: 'DSH_E2E_SCRIPTED_MODEL 的值。'
@@ -29,6 +29,19 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: 本周缓存键
+      id: cache-week
+      shell: bash
+      run: echo "week=$(date -u +%G%V)" >> "$GITHUB_OUTPUT"
+
+    - name: 缓存行情（${{ inputs.suite }} / ${{ inputs.platform }}）
+      uses: actions/cache@v6.1.0
+      with:
+        path: .e2e-cache
+        key: e2e-market-${{ inputs.suite }}-${{ inputs.platform }}-${{ steps.cache-week.outputs.week }}
+        restore-keys: |
+          e2e-market-${{ inputs.suite }}-${{ inputs.platform }}-
+
     - name: 用户故事（${{ inputs.suite }}）
       shell: bash
       run: |
@@ -37,6 +50,7 @@ runs:
         pnpm run e2e:run 2>&1 | tee artifacts/e2e/e2e.log
       env:
         CI: 'true'
+        DSH_E2E_CACHE_DIR: ${{ github.workspace }}/.e2e-cache
         DSH_E2E_PATH: ${{ inputs.path }}
         DSH_E2E_SCRIPTED_MODEL: ${{ inputs.scripted }}
         DSH_E2E_PROJECTS: ${{ inputs.projects }}

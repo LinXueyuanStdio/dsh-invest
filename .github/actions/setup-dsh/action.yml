@@ -1,8 +1,18 @@
 name: '准备 DSH 宿主'
-description: '解析 @next 版本、安装 DSH 宿主并验证 Chrome。'
+description: '安装依赖与 DSH 宿主（pnpm store 与宿主安装树共用一份缓存），并验证 Chrome。'
+inputs:
+  platform:
+    description: '平台 id（缓存键的一部分）。'
+    required: true
 runs:
   using: composite
   steps:
+    - uses: pnpm/action-setup@v6.1.1
+
+    - uses: actions/setup-node@v7.2.0
+      with:
+        node-version: 24
+
     - name: 解析 DSH 版本
       id: version
       shell: bash
@@ -11,9 +21,33 @@ runs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "DSH 版本: $version"
 
+    - name: pnpm store 路径
+      id: pnpm-store
+      shell: bash
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+    - name: 缓存 pnpm store 与 DSH 宿主
+      uses: actions/cache@v6.1.0
+      with:
+        path: |
+          ${{ steps.pnpm-store.outputs.path }}
+          .dsh-cli
+        key: e2e-deps-${{ inputs.platform }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ steps.version.outputs.version }}
+        restore-keys: |
+          e2e-deps-${{ inputs.platform }}-
+
+    - name: 安装依赖
+      shell: bash
+      run: pnpm install --frozen-lockfile --prefer-offline
+
     - name: 安装 DSH 宿主
       shell: bash
-      run: npm install --prefix "$GITHUB_WORKSPACE/.dsh-cli" --no-audit --no-fund "@deepseek-ai/dsh@${{ steps.version.outputs.version }}"
+      run: |
+        installed="$(node -p "require('./.dsh-cli/node_modules/@deepseek-ai/dsh/package.json').version" 2>/dev/null || true)"
+        if [ "$installed" != "${{ steps.version.outputs.version }}" ]; then
+          rm -rf .dsh-cli
+          npm install --prefix "$GITHUB_WORKSPACE/.dsh-cli" --no-audit --no-fund "@deepseek-ai/dsh@${{ steps.version.outputs.version }}"
+        fi
 
     - name: 把 dsh 加入 PATH
       shell: bash
