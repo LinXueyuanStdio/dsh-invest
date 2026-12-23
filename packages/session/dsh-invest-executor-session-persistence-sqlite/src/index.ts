@@ -544,9 +544,11 @@ export function createSqliteExecutorSessionPersistence(
    *
    * 库不存在时先把同目录的 JSONL 导进来（那是旧后端的日志）；`create` 为真时再建空库。
    * `create` 为假且两边都没有时返回 undefined，读路径不留下空目录或空库。
+   *
+   * 调用方要先 `await ensureMigration()`；拿到 store 到用完 statements 之间不能
+   * 再有 await——库超过打开上限时，并发读之间的 await 会让 LRU 关掉刚拿到的库。
    */
-  async function storeForSession(sessionId: string, create: boolean): Promise<Store | undefined> {
-    await ensureMigration();
+  function storeForSession(sessionId: string, create: boolean): Store | undefined {
     const directory = directoryOf(sessionId);
     const file = databaseFileOf(directory);
     let store = storeAt(file, false);
@@ -759,7 +761,8 @@ export function createSqliteExecutorSessionPersistence(
       return summaries.sort((left, right) => left.createdAt - right.createdAt || left.sessionId.localeCompare(right.sessionId));
     },
     async read(sessionId, readOptions = {}) {
-      const store = await storeForSession(sessionId, false);
+      await ensureMigration();
+      const store = storeForSession(sessionId, false);
       if (store === undefined) throw new PersistenceError('not-found', sessionId);
       const { statements } = store;
       rowOf(statements, sessionId);
@@ -769,13 +772,15 @@ export function createSqliteExecutorSessionPersistence(
       return rows.map((row) => structuredClone(parseExecutorEvent(JSON.parse(row.body) as unknown)));
     },
     async readHeader(sessionId) {
-      const store = await storeForSession(sessionId, false);
+      await ensureMigration();
+      const store = storeForSession(sessionId, false);
       if (store === undefined) return undefined;
       const row = store.statements.selectSession.get(sessionId) as SessionRow | undefined;
       return row === undefined ? undefined : parseExecutorSessionHeader(JSON.parse(row.header) as unknown);
     },
     async stat(sessionId): Promise<ExecutorSessionStat> {
-      const store = await storeForSession(sessionId, false);
+      await ensureMigration();
+      const store = storeForSession(sessionId, false);
       if (store === undefined) throw new PersistenceError('not-found', sessionId);
       const row = rowOf(store.statements, sessionId);
       return {
@@ -787,17 +792,20 @@ export function createSqliteExecutorSessionPersistence(
       };
     },
     async readCheckpoint(sessionId) {
-      const store = await storeForSession(sessionId, false);
+      await ensureMigration();
+      const store = storeForSession(sessionId, false);
       if (store === undefined) return undefined;
       return checkpointOf(store.statements.selectCheckpoint.get(sessionId));
     },
     async readCheckpointAt(sessionId, asOfSeq) {
-      const store = await storeForSession(sessionId, false);
+      await ensureMigration();
+      const store = storeForSession(sessionId, false);
       if (store === undefined) return undefined;
       return checkpointOf(store.statements.selectCheckpointAt.get(sessionId, asOfSeq));
     },
     async writeCheckpoint(checkpoint) {
-      const store = await storeForSession(checkpoint.sessionId, true);
+      await ensureMigration();
+      const store = storeForSession(checkpoint.sessionId, true);
       if (store === undefined) throw io('cannot open session database');
       store.statements.upsertCheckpoint.run(
         checkpoint.sessionId,
