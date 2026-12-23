@@ -56,7 +56,7 @@ test.describe('provider / tushare 分钟线', () => {
     const result = await page.evaluate(async () => {
       const to = Date.now();
       const from = to - 5 * 86_400_000;
-      const url = `/dsh-invest/router/history?instrument=tushare.sh.stock%3A600519`
+      const url = `/dsh-invest/router/history?venue=tushare.sh.stock&ticker=600519`
         + `&timeframe=5m&from=${from}&to=${to}&limit=300`;
       const response = await fetch(url);
       const body = await response.json().catch(() => ({})) as { data?: { bars?: unknown[] } };

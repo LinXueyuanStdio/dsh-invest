@@ -33,7 +33,10 @@ test.describe('provider / yahoo', () => {
       const result = await page.evaluate(async (input) => {
         const to = Date.now();
         const from = to - input.days * 86_400_000;
-        const url = `/dsh-invest/router/history?instrument=${encodeURIComponent(input.instrument)}`
+        const split = input.instrument.indexOf(':');
+        const venue = input.instrument.slice(0, split);
+        const ticker = input.instrument.slice(split + 1);
+        const url = `/dsh-invest/router/history?venue=${encodeURIComponent(venue)}&ticker=${encodeURIComponent(ticker)}`
           + `&timeframe=${encodeURIComponent(input.timeframe)}`
           + `&from=${from}&to=${to}&limit=300`;
         const response = await fetch(url);

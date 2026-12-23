@@ -12,7 +12,7 @@ test.describe('provider / alpaca', () => {
     const result = await page.evaluate(async () => {
       const to = Date.now();
       const from = to - 10 * 86_400_000;
-      const url = `/dsh-invest/router/history?instrument=alpaca%3AAAPL&timeframe=5m&from=${from}&to=${to}&limit=300`;
+      const url = `/dsh-invest/router/history?venue=alpaca&ticker=AAPL&timeframe=5m&from=${from}&to=${to}&limit=300`;
       const response = await fetch(url);
       const body = await response.json().catch(() => ({})) as { data?: { bars?: unknown[] } };
       const bars = body.data?.bars;

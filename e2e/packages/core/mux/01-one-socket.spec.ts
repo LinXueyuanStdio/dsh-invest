@@ -70,9 +70,10 @@ test.describe('US-MUX-1 一个页面只维护一条 mux socket', () => {
       'bars', 'orderbook', 'ticker', 'trades',
       'markPrice', 'fundingRate', 'liquidations', 'bidsAsks',
       'balance', 'orders', 'positions', 'myTrades',
-      'dataset', 'detail', 'exec-view', 'exec-journal', 'quotes',
+      'dataset', 'catalog', 'detail', 'exec-view', 'exec-journal',
+      'exec-equity', 'quotes', 'portfolios', 'watchlist', 'alerts', 'outbox',
     ]);
-    expect(health.mux?.kinds).toBe(17);
+    expect(health.mux?.kinds).toBe(23);
     /*
      * `/health.channel`：动作通道此刻的账本 —— 「这一页自报了哪个会话、带多少动作」。
      * `invest_action` 说「动作不存在」时，第一个要看的就是这里（动作表是空的，

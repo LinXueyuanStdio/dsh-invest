@@ -14,6 +14,7 @@
 import type { FeedBar, FetchJson, Venue, VenueSymbol } from 'dsh-invest';
 import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 import { encodeLakeSymbol } from './lake.ts';
+import { ccxtModuleSpecifier } from './module-specifier.ts';
 
 /** ccxt 的一个市场。 */
 export interface CcxtMarket {
@@ -379,8 +380,7 @@ export async function loadCcxtExchange(
    * ccxt 加载失败时这里抛一句话,由 HostFeed 折成 upstream-error 的可读说明。
    * E2E 用 DSH_INVEST_CCXT_MODULE 指向 mock 模块,这样不碰真实网络也能走完整条链。
    */
-  const specifier = process.env.DSH_INVEST_CCXT_MODULE ?? 'ccxt';
-  const module = await import(specifier) as { default?: unknown };
+  const module = await import(ccxtModuleSpecifier()) as { default?: unknown };
   const table = (module.default ?? module) as Record<string, unknown>;
   const Constructor = table[exchange];
   if (typeof Constructor !== 'function') {
@@ -441,8 +441,7 @@ export async function loadCcxtProExchange(
   fetchImpl: CcxtFetch,
   config: Readonly<Record<string, unknown>> = {},
 ): Promise<CcxtExchangeLike> {
-  const specifier = process.env.DSH_INVEST_CCXT_MODULE ?? 'ccxt';
-  const module = await import(specifier) as { default?: unknown };
+  const module = await import(ccxtModuleSpecifier()) as { default?: unknown };
   const table = (module.default ?? module) as Record<string, unknown>;
   const pro = table['pro'];
   const Constructor = typeof pro === 'object' && pro !== null

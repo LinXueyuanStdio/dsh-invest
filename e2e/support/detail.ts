@@ -10,7 +10,7 @@
 
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { dismissStartupGates, openChartTabs } from './chart.ts';
+import { dismissStartupGates, openChartTabs, pickChartSymbol } from './chart.ts';
 import { closeVelaPanel, openVelaPanel } from './vela-panels.ts';
 import { workspaceDir } from './env.ts';
 
@@ -37,10 +37,16 @@ export async function readChartState(page?: Page): Promise<{ symbol?: string; ac
   for (const slug of slugs) {
     try {
       const doc = JSON.parse(await readFile(join(dir, slug, 'chart.json'), 'utf8')) as {
-        symbol?: string;
+        instrument?: { venue?: string; ticker?: string };
         extensions?: { dshInvest?: { detail?: { activeTab?: string } } };
       };
-      return { ...(doc.symbol === undefined ? {} : { symbol: doc.symbol }), ...(doc.extensions?.dshInvest?.detail?.activeTab === undefined ? {} : { activeTab: doc.extensions.dshInvest.detail.activeTab }) };
+      const symbol = doc.instrument?.venue === undefined || doc.instrument.ticker === undefined
+        ? undefined
+        : `${doc.instrument.venue}:${doc.instrument.ticker}`;
+      return {
+        ...(symbol === undefined ? {} : { symbol }),
+        ...(doc.extensions?.dshInvest?.detail?.activeTab === undefined ? {} : { activeTab: doc.extensions.dshInvest.detail.activeTab }),
+      };
     } catch {
       // 继续找下一张
     }
@@ -90,15 +96,8 @@ async function seedByApi(page: Page, symbol: string): Promise<boolean> {
 
 /** 回退：真实 symbol picker。 */
 async function seedByPicker(page: Page, ticker: string): Promise<void> {
-  const symbolButton = page.locator('.vela-widget-symbol').first();
-  await expect(symbolButton).toBeVisible({ timeout: 20_000 });
-  await symbolButton.click();
-  const input = page.locator('.vela-sp-input');
-  await expect(input).toBeVisible({ timeout: 10_000 });
-  await input.fill(ticker);
-  const row = page.locator(`.vela-sp-row[data-ticker="${ticker}"]`).first();
-  await expect(row).toBeVisible({ timeout: 120_000 });
-  await row.click();
+  await expect(page.locator('.vela-widget-symbol').first()).toBeVisible({ timeout: 20_000 });
+  await pickChartSymbol(page, { query: ticker, ticker });
   await page.waitForTimeout(2_000);
 }
 

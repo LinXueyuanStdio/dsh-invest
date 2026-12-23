@@ -27,6 +27,7 @@ import {
   openProviderSettings,
   openTrading,
   passModalGates,
+  unique,
 } from '../support/trading.ts';
 import { openWatchlist, seedWatchlist } from '../support/watchlist.ts';
 import { appUrl } from '../support/env.ts';
@@ -244,7 +245,7 @@ export async function prepareSurface(page: Page, surfaceName: DocsSurface): Prom
         ['a-share-rotate', 'A 股轮动策略'],
       ] as const;
       for (const [id, name] of fill) {
-        await createStrategy(page, id, name);
+        await createStrategy(page, unique(`docs-${id}`), name);
         if (await back.isVisible().catch(() => false)) await back.click({ timeout: 8_000 });
         await page.waitForTimeout(600);
       }

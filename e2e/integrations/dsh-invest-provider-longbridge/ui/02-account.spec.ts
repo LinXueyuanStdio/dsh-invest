@@ -16,7 +16,7 @@ import { closeSettings, openExchangeTab } from '../../../support/trading.ts';
 
 /** OAuth 优先;否则用 Legacy 三项。 */
 function credentials(): { clientId: string; secret: string; token: string } | undefined {
-  const clientId = process.env.LONGBRIDGE_CLIENT_ID ?? process.env.LONGBRIDGE_APP_KEY ?? '';
+  const clientId = (process.env.LONGBRIDGE_CLIENT_ID ?? '') || (process.env.LONGBRIDGE_APP_KEY ?? '');
   const oauth = process.env.LONGBRIDGE_OAUTH_TOKEN ?? '';
   const legacy = process.env.LONGBRIDGE_ACCESS_TOKEN ?? '';
   const secret = process.env.LONGBRIDGE_APP_SECRET ?? '';

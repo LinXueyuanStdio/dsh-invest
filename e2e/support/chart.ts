@@ -16,6 +16,78 @@ export { revealRailNav };
 export { dismissStartupGates };
 
 /**
+ * 打开图表顶栏的标的搜索（自选插件的搜索面板，不是 Vela 自带的旧 picker）。
+ * @param page - 页面。
+ * @returns 搜索对话框。
+ */
+export async function openChartSymbolSearch(page: Page): Promise<Locator> {
+  await page.locator('.vela-widget-symbol').first().click();
+  const dialog = page.locator('.dsh-invest-watchlist-adddialog');
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  return dialog;
+}
+
+/**
+ * 用图表顶栏的搜索面板选一只标的。
+ *
+ * 搜索结果按「一个代码对应多个 venue」分组展示，点的是右侧的具体 venue 行；
+ * `ticker` 是源侧 ticker（如 `BTC/USDT`），`venues` 是允许的 venue id 前缀集合。
+ * @param page - 页面。
+ * @param options - 检索词、源侧 ticker 与允许的 venue。
+ */
+export async function pickChartSymbol(
+  page: Page,
+  options: { readonly query: string; readonly ticker: string; readonly venues?: readonly string[] },
+): Promise<void> {
+  const dialog = await openChartSymbolSearch(page);
+  const input = dialog.getByTestId('batch-input');
+  await expect(input).toBeVisible({ timeout: 15_000 });
+  await input.fill(options.query);
+  const target = await findChartSymbolVenue(dialog, options.ticker, options.venues);
+  await target.click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+}
+
+/**
+ * 在已打开的标的搜索对话框里找目标 venue 行。
+ * @param dialog - 搜索对话框。
+ * @param ticker - 源侧 ticker。
+ * @param venues - 允许的 venue id；缺省取第一条匹配的。
+ * @returns 该 venue 行。
+ */
+export async function findChartSymbolVenue(
+  dialog: Locator,
+  ticker: string,
+  venues?: readonly string[],
+): Promise<Locator> {
+  const page = dialog.page();
+  const rows = dialog.locator('.dsh-invest-watchlist-add-venue[data-instrument-id]');
+  const deadline = Date.now() + 60_000;
+  let target: Locator | undefined;
+  while (Date.now() < deadline && target === undefined) {
+    const count = await rows.count();
+    for (let index = 0; index < count; index += 1) {
+      const row = rows.nth(index);
+      const id = await row.getAttribute('data-instrument-id') ?? '';
+      const parts = id.split('\u0000');
+      const venue = parts[0] ?? '';
+      const rowTicker = parts[parts.length - 1] ?? '';
+      if (rowTicker !== ticker) continue;
+      if (venues !== undefined && !venues.includes(venue)) continue;
+      if (await row.isVisible().catch(() => false)) {
+        target = row;
+        break;
+      }
+    }
+    if (target === undefined) await page.waitForTimeout(500);
+  }
+  if (target === undefined) {
+    throw new Error(`标的搜索里没有 ${ticker}${venues === undefined ? '' : `（venue: ${venues.join(', ')}）`}`);
+  }
+  return target;
+}
+
+/**
  * 这条 URL 是不是一次 K 线读取。
  *
  * 图表常规时段走 `/router/history`，扩展时段/未映射周期仍走 `/data/:venue/bars`；

@@ -11,6 +11,7 @@
 
 import { marketKey } from 'dsh-invest/identity';
 import { exchangeIdOfVenue, SOURCES } from '../shared/descriptor.ts';
+import { ccxtModuleSpecifier } from './module-specifier.ts';
 
 /** 结算币未知时的后缀（与 venue 的规范 marketType 同一约定）。 */
 const UNKNOWN_SETTLE = 'unknown';
@@ -21,8 +22,7 @@ export type ExchangeListLoader = () => Promise<unknown>;
 /** 默认加载器:说明符是变量,ccxt 因此既不进类型图也不进产物。 */
 async function loadCcxtExchanges(): Promise<unknown> {
   // 与 venue 的加载器共用同一个测试缝:E2E 指向 mock 模块时,发现与取数必须看到同一份表。
-  const specifier = process.env.DSH_INVEST_CCXT_MODULE ?? 'ccxt';
-  return import(specifier);
+  return import(ccxtModuleSpecifier());
 }
 
 /**

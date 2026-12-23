@@ -70,8 +70,14 @@ export interface DownloadCase {
 /** 默认超时：湖的调度器一拍 60s，一批 50 个请求。 */
 export const TICK_WAIT_MS = 1_800_000;
 
+/** 测试进程自己的 fetch 不在浏览器里，带上当前页面的 DSH 会话 cookie。 */
+async function cookieHeader(page: Page, url: string): Promise<Record<string, string>> {
+  const cookies = await page.context().cookies(url).catch(() => []);
+  return cookies.length === 0 ? {} : { cookie: cookies.map((one) => `${one.name}=${one.value}`).join('; ') };
+}
+
 /** 页面侧 fetch 一个湖接口并解析 JSON。 */
-export async function lakeJson(_page: Page, path: string): Promise<Record<string, unknown>> {
+export async function lakeJson(page: Page, path: string): Promise<Record<string, unknown>> {
   /*
    * 走测试进程自己的 fetch，而不是 page.evaluate：客户端在下载期间会同时渲染
    * 进度卡/图表/IndexedDB，主线程一忙，evaluate 的往返能拖到分钟级。
@@ -88,7 +94,10 @@ export async function lakeJson(_page: Page, path: string): Promise<Record<string
   let last: unknown;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      const response = await fetch(url, {
+        headers: await cookieHeader(page, url.toString()),
+        signal: AbortSignal.timeout(30_000),
+      });
       const text = await response.text();
       if (!response.ok) throw new Error(`GET ${path} 失败（HTTP ${String(response.status)}）：${text.slice(0, 400)}`);
       return JSON.parse(text) as Record<string, unknown>;
@@ -104,7 +113,7 @@ export async function lakeJson(_page: Page, path: string): Promise<Record<string
 
 /** 页面侧 POST 一个湖接口（测试进程自己的 fetch，理由同 {@link lakeJson}）。 */
 export async function lakePost(
-  _page: Page,
+  page: Page,
   path: string,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -115,7 +124,7 @@ export async function lakePost(
   if (token !== null) url.searchParams.set('token', token);
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(await cookieHeader(page, url.toString())) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(60_000),
   });

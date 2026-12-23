@@ -36,6 +36,7 @@ test.describe('US-MUX-5 详情：首屏 HTTP、后续订阅', () => {
     await openPanel(page);
     await passStartupGates(page);
     await seedTencentSymbol(page, '600519');
+    const baseline = await logical(page);
 
     const panel = await openDetail(page);
     await expect(panel).toBeVisible({ timeout: 20_000 });
@@ -43,11 +44,11 @@ test.describe('US-MUX-5 详情：首屏 HTTP、后续订阅', () => {
     // 首屏是 HTTP：打开面板这件事本身必须打一次 detail 路由。
     await expect.poll(() => detailRequests.length, { timeout: 30_000 }).toBeGreaterThan(0);
     // 面板开着时订阅在（detail kind 被真实消费）。
-    await expect.poll(() => logical(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+    await expect.poll(() => logical(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(baseline + 1);
 
     await closeDetail(page);
-    // 退订：逻辑订阅回到 0（宿主的 30s 宽限只影响上游，不影响 logical）。
-    await expect.poll(() => logical(page), { timeout: 30_000 }).toBe(0);
+    // 退订：详情那一条逻辑订阅消失，回到打开前的基线（图表自身的订阅仍保留）。
+    await expect.poll(() => logical(page), { timeout: 30_000 }).toBe(baseline);
     expect(pageErrors).toEqual([]);
   });
 });

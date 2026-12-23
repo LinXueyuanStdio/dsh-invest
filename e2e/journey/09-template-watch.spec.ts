@@ -59,8 +59,8 @@ test(
         return 0;
       }
     }, { timeout: 60_000 }).toBeGreaterThanOrEqual(1);
-    const chart = JSON.parse(await readFile(chartPath, 'utf8')) as { symbol?: string };
-    expect(chart.symbol ?? '').toContain('600519');
+    const chart = JSON.parse(await readFile(chartPath, 'utf8')) as { instrument?: { ticker?: string } };
+    expect(chart.instrument?.ticker).toBe('600519');
 
     // 产出 2：「我的 → 价格预警」里多一条等待中的预警。
     await page.locator('.dsh-invest-nav-item[data-nav-id="me"]').click();

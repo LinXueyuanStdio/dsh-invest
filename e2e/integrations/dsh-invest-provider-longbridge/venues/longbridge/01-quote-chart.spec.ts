@@ -111,7 +111,7 @@ async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Prom
   // eslint-disable-next-line no-console
   console.log('data responses:', responses.filter((one) => one.includes('longbridge')));
   const lbBars = (url: string) => url.includes('/router/history')
-    ? /instrument=longbridge(%3A|:)/u.test(url)
+    ? /(?:instrument=longbridge(%3A|:)|venue=longbridge)/u.test(url)
     : url.includes('/data/longbridge/bars');
   expect(responses.some((one) => one.startsWith('200 ') && lbBars(one))).toBe(true);
 }

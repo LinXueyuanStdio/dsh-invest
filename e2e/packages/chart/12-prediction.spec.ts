@@ -42,10 +42,18 @@ async function seedPredictionAndCryptoCharts(ticker: string): Promise<void> {
     timeframeFavorites: ['15', '60', '240', 'D', 'W'],
     panels: { open: '' },
   });
+  const instrumentOf = (symbol: string): { venue: string; market?: string; ticker: string } => {
+    const parts = symbol.split(':');
+    if (parts.length >= 3) {
+      return { venue: parts[0].toLowerCase(), market: parts[1], ticker: parts.slice(2).join(':') };
+    }
+    return { venue: (parts[0] ?? '').toLowerCase(), ticker: parts.slice(1).join(':') };
+  };
   const documentOf = (symbol: string, provider: string, name: string): Record<string, unknown> => ({
     schemaVersion: 1,
     revision: 0,
     symbol,
+    instrument: instrumentOf(symbol),
     timeframe: '60',
     view: { from: 0, to: 0 },
     studies: [],
@@ -53,6 +61,7 @@ async function seedPredictionAndCryptoCharts(ticker: string): Promise<void> {
     reports: [],
     priceStyle: 'line',
     name,
+    workspaceInstruments: { c1: instrumentOf(symbol) },
     workspace: workspaceOf(symbol, provider),
   });
   await mkdir(join(charts, predictionSlug), { recursive: true });

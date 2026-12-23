@@ -12,7 +12,7 @@
  */
 
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { openChartTabs } from './chart.ts';
+import { findChartSymbolVenue, openChartSymbolSearch, openChartTabs } from './chart.ts';
 
 /** 一条 provider 故事。 */
 export interface ProviderStory {
@@ -145,22 +145,22 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
     await newTab.click();
     await page.waitForTimeout(1_500);
   }
-  // 顶栏标的按钮的文案随「默认标的」变（现在是 `spot:BTC/USDT`）：按 Vela 的
-  // 类名定位，不写死某个 ticker 的字面量。
-  const symbolButton = page.locator('.vela-widget-symbol').first();
-  await expect(symbolButton).toBeVisible({ timeout: 20_000 });
-  await symbolButton.click();
-
-  const input = page.locator('.vela-sp-input');
-  await expect(input).toBeVisible({ timeout: 10_000 });
+  // 顶栏标的按钮的文案随「默认标的」变：按 Vela 的类名定位，不写死 ticker。
+  await expect(page.locator('.vela-widget-symbol').first()).toBeVisible({ timeout: 20_000 });
+  const dialog = await openChartSymbolSearch(page);
+  const input = dialog.getByTestId('batch-input');
+  await expect(input).toBeVisible({ timeout: 15_000 });
   await input.fill(query);
   await page.screenshot({ path: testInfo.outputPath(`02-search-${story.id}.png`), fullPage: true });
-
-  const row = page.locator(`.vela-sp-row[data-ticker="${ticker}"]`).first();
-  await expect(row).toBeVisible({ timeout: 60_000 });
+  const target = await findChartSymbolVenue(
+    dialog,
+    ticker,
+    story.acceptBarsFrom === undefined ? [story.id] : [story.id, ...story.acceptBarsFrom],
+  );
+  await expect(target).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: testInfo.outputPath(`03-hit-${story.id}.png`), fullPage: true });
-
-  await row.click();
+  await target.click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
 
   /*
    * 取数真的发生过 —— 这是"图切过去了"和"只是标签变了"的分界。
@@ -223,7 +223,10 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   if (story.assertBarCount !== false) {
     const instrument = `${story.acceptBarsFrom?.[0] ?? story.id}:${ticker}`;
     const probe = await page.evaluate(async (value: string) => {
-      const response = await fetch(`/dsh-invest/router/history?instrument=${encodeURIComponent(value)}&timeframe=1d&limit=100`);
+      const split = value.indexOf(':');
+      const venue = value.slice(0, split);
+      const ticker = value.slice(split + 1);
+      const response = await fetch(`/dsh-invest/router/history?venue=${encodeURIComponent(venue)}&ticker=${encodeURIComponent(ticker)}&timeframe=1d&limit=100`);
       // `/router/history` 的成功信封是 `{ ok: true, data: { bars, venue, … } }`。
       const body = await response.json().catch(() => ({})) as { data?: { bars?: unknown } };
       const bars = body.data?.bars;

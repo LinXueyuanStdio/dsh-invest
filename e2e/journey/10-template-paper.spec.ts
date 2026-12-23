@@ -65,7 +65,8 @@ test(
     expect(created?.purpose).toBe('strategy');
     expect(created?.accounts?.[0]?.['mode']).toBe('paper');
     expect(created?.accounts?.[0]?.['executorId']).toBe('paper:binance:linear-usdt');
-    expect(created?.accounts?.[0]?.['instruments']).toContain('BTC/USDT');
+    const instruments = created?.accounts?.[0]?.['instruments'] as readonly { ticker?: string }[] | undefined;
+    expect(instruments?.some((one) => one.ticker === 'BTC/USDT')).toBe(true);
 
     await page.screenshot({ path: testInfo.outputPath('journey-template-paper.png'), fullPage: true });
   },

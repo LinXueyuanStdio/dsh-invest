@@ -21,7 +21,7 @@ test.describe('provider / finnhub premium', () => {
       const list = await dataset('finnhub:transcript-list', { ticker: 'AAPL' });
       const transcriptId = list.body?.data?.transcripts?.[0]?.id;
       return {
-        candle: await call(`/dsh-invest/router/history?instrument=finnhub%3AAAPL&timeframe=1d&from=${from}&to=${to}&limit=10`),
+        candle: await call(`/dsh-invest/router/history?venue=finnhub&ticker=AAPL&timeframe=1d&from=${from}&to=${to}&limit=10`),
         financials: await dataset('finnhub:financials', { ticker: 'AAPL', statement: 'ic', freq: 'annual' }),
         eps: await dataset('finnhub:estimate-eps', { ticker: 'AAPL' }),
         etf: await dataset('finnhub:etf-holdings', { ticker: 'SPY' }),

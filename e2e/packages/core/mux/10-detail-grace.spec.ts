@@ -12,6 +12,7 @@
 import { expect, test } from '@playwright/test';
 import { openVelaPanel } from '../../../support/vela-panels.ts';
 import { openChart } from '../../../support/trading.ts';
+import { pickChartSymbol } from '../../../support/chart.ts';
 import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
 import { passStartupGates } from '../../../support/watchlist.ts';
 
@@ -23,21 +24,9 @@ async function health(page: import('@playwright/test').Page): Promise<{ logical?
   });
 }
 
-/**
- * 用图表顶栏的 picker 切标的（不刷新页面）。
- *
- * 行的 `data-ticker` **带 venue 自己的写法**：binance 是 `spot:ETH/USDT`，ccxt 系是
- * `ETH/USDT`；同名 ticker 会在多个 venue 各有一行，所以按 `data-ticker` + 行文本里的
- * venue 名一起选中，避免切到另一个交易所。
- */
+/** 用图表顶栏的 picker 切标的（不刷新页面）；同名 ticker 按 venue 选行。 */
 async function pickSymbol(page: import('@playwright/test').Page, query: string, ticker: string, venue: string): Promise<void> {
-  await page.locator('.vela-widget-symbol').first().click();
-  const input = page.locator('.vela-sp-input');
-  await expect(input).toBeVisible({ timeout: 10_000 });
-  await input.fill(query);
-  const row = page.locator(`.vela-sp-row[data-ticker="${ticker}"]`).filter({ hasText: venue }).first();
-  await expect(row).toBeVisible({ timeout: 60_000 });
-  await row.click();
+  await pickChartSymbol(page, { query, ticker, venues: [venue] });
   await page.waitForTimeout(3_000);
 }
 
@@ -84,7 +73,7 @@ test.describe('US-MUX-10 详情切标宽限命中 last', () => {
     const detailSubA = (await page.evaluate(() => (window as unknown as { __muxSent?: string[] }).__muxSent ?? []))
       .filter((one) => one.startsWith('{"ch":"sub"') && one.includes('"kind":"detail"'))
       .at(-1) ?? '';
-    await pickSymbol(page, 'ETH/USDT', 'spot:ETH/USDT', 'binance');
+    await pickSymbol(page, 'ETH/USDT', 'ETH/USDT', 'binance');
     /*
      * **切标即退订旧标的**：新订阅建立之前/之后，旧标的的 detail 订阅必须被显式退掉。
      * 否则宽限里那条上游会一直活着，而"切回来命中 last"也就永远测不到。
@@ -100,7 +89,7 @@ test.describe('US-MUX-10 详情切标宽限命中 last', () => {
 
     // B → A（仍在宽限内）：切回后几秒内必须继续有帧 —— 命中 last 的 replay。
     const beforeBack = await page.evaluate(() => (window as unknown as { __muxSeen?: string[] }).__muxSeen ?? []);
-    await pickSymbol(page, 'BTC/USDT', 'spot:BTC/USDT', 'binance');
+    await pickSymbol(page, 'BTC/USDT', 'BTC/USDT', 'binance');
     const frames = (await health(page))?.framesOut ?? 0;
     await expect.poll(async () => (await health(page))?.framesOut ?? 0, { timeout: 20_000 }).toBeGreaterThan(frames);
     expect((await health(page))?.sockets).toBe(1);

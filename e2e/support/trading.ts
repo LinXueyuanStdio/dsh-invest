@@ -49,44 +49,40 @@ export async function ensureRailNav(page: Page): Promise<void> {
 
 /** 打开右侧栏，并从指南里点「投资」；标签跟随界面语言（投资 / Invest）。 */
 async function openInvestTab(page: Page): Promise<void> {
-  // API-key 引导可能在首屏之后才挂到 DOM 上,遮罩会拦住右侧栏点击。重试几次,
-  // 每次先把已经出现的启动门关掉。
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    await passModalGates(page);
-    const openSidebar = page.getByRole('button', { name: /打开右侧边栏|Open right sidebar/i }).first();
-    if (!(await openSidebar.isVisible().catch(() => false))) {
-      await page.waitForTimeout(1000);
-      continue;
-    }
-    const clicked = await openSidebar.click({ timeout: 8000 }).then(() => true).catch(() => false);
-    if (clicked) break;
-    await page.waitForTimeout(1000);
-  }
-  await page.waitForTimeout(900);
-  await passModalGates(page);
-
   /*
-   * 宿主会恢复上次打开的 tab,首屏就可能已经停在图表上:这时右侧栏里没有
-   * 指南入口,再等「投资」按钮会一直等到超时。先等「图表或指南」出现,
-   * 已经在图表上就直接返回。
+   * 只从右侧栏入口打开投资 tab。左栏的「投资」是宿主整页面板，点它会占满主区、
+   * 把聊天输入框与宿主模型选择器挤走 —— 多数故事都按右侧栏布局断言，不能退到那里。
    */
-  await page.locator('.dsh-invest-chart-root, [data-sidebar-right-guide]').first()
-    .waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
-  if (await page.locator('.dsh-invest-chart-root').isVisible().catch(() => false)) {
-    await ensureRailNav(page);
-    return;
-  }
-
-  // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
+  const chartRoot = page.locator('.dsh-invest-chart-root');
   const guide = page.locator('[data-sidebar-right-guide]');
-  // 右侧栏只有一个「投资」tab；图表/自选/策略是它内部的一级页面。
-  const chartTab = /投资|Invest/i;
-  let invest = guide.getByRole('button', { name: chartTab }).first();
-  if (await invest.count() === 0) {
-    invest = page.getByRole('button', { name: chartTab }).first();
+  const openSidebar = page.getByRole('button', { name: /打开右侧边栏|Open right sidebar/i }).first();
+  const rightTab = page.locator('[data-dockkit-strip]').getByRole('tab', { name: /投资|Invest/i }).first();
+  const deadline = Date.now() + 45_000;
+  while (Date.now() < deadline) {
+    await passModalGates(page);
+    if (await chartRoot.isVisible().catch(() => false)) {
+      await ensureRailNav(page);
+      return;
+    }
+    if (await rightTab.isVisible().catch(() => false)) {
+      await rightTab.click({ timeout: 8_000 }).catch(() => undefined);
+      await page.waitForTimeout(600);
+      if (await chartRoot.isVisible().catch(() => false)) {
+        await ensureRailNav(page);
+        return;
+      }
+    }
+    if (await guide.isVisible().catch(() => false)) break;
+    if (await openSidebar.isVisible().catch(() => false)) {
+      await openSidebar.click({ timeout: 8_000 }).catch(() => undefined);
+      await page.waitForTimeout(900);
+      if (await guide.isVisible().catch(() => false)) break;
+    }
+    await page.waitForTimeout(500);
   }
-  await expect(invest).toBeVisible({ timeout: 20_000 });
-  await invest.click();
+  // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
+  await expect(guide.getByRole('button', { name: /投资|Invest/i }).first()).toBeVisible({ timeout: 20_000 });
+  await guide.getByRole('button', { name: /投资|Invest/i }).first().click();
   /*
    * 投资 tab 的默认落点现在是「首页」(order 0)。这个 helper 的所有调用方都要
    * 图表,所以打开 tab 之后再切一次一级导航 —— 否则每个故事都会停在首页上等

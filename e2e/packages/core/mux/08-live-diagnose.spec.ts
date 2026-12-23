@@ -82,7 +82,13 @@ test.describe('诊断：图表的实时数据路径', () => {
       const response = await fetch(`/dsh-invest/charts/${encodeURIComponent(slug)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ patch: { symbol: 'binance:BTC/USDT' }, baseRevision: doc.revision }),
+        body: JSON.stringify({
+          patch: {
+            symbol: 'binance:BTC/USDT',
+            instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
+          },
+          baseRevision: doc.revision,
+        }),
       });
       return response.ok;
     });

@@ -34,7 +34,13 @@ async function seedBinanceSymbol(page: Page): Promise<void> {
       const response = await fetch(`/dsh-invest/charts/${encodeURIComponent(slug)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ patch: { symbol: target }, baseRevision: doc.revision }),
+        body: JSON.stringify({
+          patch: {
+            symbol: target,
+            instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
+          },
+          baseRevision: doc.revision,
+        }),
       });
       return response.ok;
     } catch {

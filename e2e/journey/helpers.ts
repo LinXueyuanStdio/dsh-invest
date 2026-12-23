@@ -320,7 +320,7 @@ export async function seedPaperSession(
           accountId,
           accountRef: `paper:${plannedSessionId}:paper:binance:spot`,
           initialCash: 10000,
-          instruments: ['BTC/USDT'],
+          instruments: [{ venue: 'binance', ticker: 'BTC/USDT' }],
         }],
       }),
     });

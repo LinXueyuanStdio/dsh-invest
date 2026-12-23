@@ -8,6 +8,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import { passModalGates } from '../../support/gates.ts';
 import { openChart } from '../../support/trading.ts';
 
 /** 资产页根节点。 */
@@ -28,6 +29,7 @@ export async function openAssets(
   await openChart(page);
   const nav = page.locator('.dsh-invest-nav-item[data-nav-id="assets"]');
   await expect(nav).toBeVisible({ timeout: 20_000 });
+  await passModalGates(page);
   await nav.click();
   const root = assetsSurface(page);
   await expect(root).toBeVisible({ timeout: 20_000 });

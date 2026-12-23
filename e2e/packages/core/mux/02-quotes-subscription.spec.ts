@@ -10,7 +10,7 @@
 
 import { expect, test } from '@playwright/test';
 import { enterInvest, traceRequests } from './helpers.ts';
-import { addSymbol, resetWatchlist } from '../../../support/watchlist.ts';
+import { addSymbol, resetWatchlist, rowOf } from '../../../support/watchlist.ts';
 
 /** E6 的观察窗口；与规格里写的一致。 */
 const WINDOW_MS = 60_000;
@@ -23,7 +23,8 @@ test.describe('US-MUX-2 自选报价走订阅，不再轮询', () => {
     let row;
     try {
       // 目录里的 ticker 是 `BTC/USDT`（venue 段在候选行里）；裸 `BTCUSDT` 搜不到。
-      row = await addSymbol(page, 'BTC/USDT');
+      await addSymbol(page, 'BTC/USDT');
+      row = rowOf(page, 'BTC/USDT');
     } catch (error) {
       /*
        * 加标的要靠 Binance 目录（搜索 → 勾选 → 添加）。这个环境的目录拿不到时，

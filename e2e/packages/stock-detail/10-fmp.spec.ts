@@ -92,7 +92,13 @@ async function seedFmpSymbol(page: Page, ticker: string): Promise<void> {
       const response = await fetch(`/dsh-invest/charts/${encodeURIComponent(slug)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ patch: { symbol: `FMP:${target}` }, baseRevision: doc.revision }),
+        body: JSON.stringify({
+          patch: {
+            symbol: `FMP:${target}`,
+            instrument: { venue: 'fmp', ticker: target },
+          },
+          baseRevision: doc.revision,
+        }),
       });
       return response.ok;
     } catch {
@@ -102,13 +108,14 @@ async function seedFmpSymbol(page: Page, ticker: string): Promise<void> {
 
   if (!seeded) {
     // 回退：真实 symbol picker（需要 FMP 的目录里今天有这只票）。
-    const symbolButton = page.locator('.vela-widget-symbol').first();
-    await expect(symbolButton).toBeVisible({ timeout: 20_000 });
-    await symbolButton.click();
-    const input = page.locator('.vela-sp-input');
+    await expect(page.locator('.vela-widget-symbol').first()).toBeVisible({ timeout: 20_000 });
+    await page.locator('.vela-widget-symbol').first().click();
+    const dialog = page.locator('.dsh-invest-watchlist-adddialog');
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const input = dialog.getByTestId('batch-input');
     await expect(input).toBeVisible({ timeout: 10_000 });
     await input.fill(ticker);
-    const row = page.locator(`.vela-sp-row[data-ticker="${ticker}"]`).first();
+    const row = dialog.locator('.dsh-invest-watchlist-add-venue[data-instrument-id]').filter({ hasText: ticker }).first();
     await expect(row).toBeVisible({ timeout: 120_000 });
     await row.click();
     await page.waitForTimeout(2_000);

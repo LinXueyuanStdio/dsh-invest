@@ -100,6 +100,8 @@ test.describe('US 合并推送', () => {
      */
     const base = process.env['DSH_E2E_URL'] ?? '';
     const api = (path: string): string => new URL(path, base).toString();
+    // 先换出浏览器上下文里的 DSH 认证 cookie；不加载页面，避免提前建 Hub slot。
+    await page.request.get(base);
     const headers = { 'x-dsh-invest-workspace': workspace };
     const sessionsResponse = await page.request.get(api('/dsh-invest/executor-sessions'), { headers });
     const sessions = await sessionsResponse.json() as Array<{ executorSessionId?: string; status?: string }>;

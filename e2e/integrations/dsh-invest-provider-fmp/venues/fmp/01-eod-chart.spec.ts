@@ -115,11 +115,13 @@ test.describe('FMP-1 EOD 图表', () => {
       expect(tickers.length).toBeGreaterThan(0);
       const probe = tickers[0]!;
 
-      await page.getByRole('button', { name: 'AAPL', exact: true }).first().click();
-      const search = page.locator('.vela-sp-input');
+      await page.locator('.vela-widget-symbol').first().click();
+      const dialog = page.locator('.dsh-invest-watchlist-adddialog');
+      await expect(dialog).toBeVisible({ timeout: 10_000 });
+      const search = dialog.getByTestId('batch-input');
       await expect(search).toBeVisible({ timeout: 10_000 });
       await search.fill(probe);
-      await expect(page.locator(`.vela-sp-row[data-ticker="${probe}"]`).first()).toBeVisible({ timeout: 20_000 });
+      await expect(dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: probe }).first()).toBeVisible({ timeout: 20_000 });
       await page.waitForTimeout(500);
       await page.screenshot({ path: testInfo.outputPath('fmp-symbol-search.png'), fullPage: true });
       await page.keyboard.press('Escape');
@@ -153,7 +155,7 @@ test.describe('FMP-1 EOD 图表', () => {
     // eslint-disable-next-line no-console
     console.log('data responses:', responses.filter((one) => one.includes('fmp')));
     const fmpBars = (url: string) => url.includes('/router/history')
-      ? /instrument=fmp(%3A|:)/u.test(url)
+      ? /venue=fmp\b/u.test(url)
       : url.includes('/data/fmp/bars');
     expect(responses.some((one) => one.startsWith('200 ') && fmpBars(one))).toBe(true);
   });

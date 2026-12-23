@@ -18,7 +18,10 @@ test.describe('US 标的详情 · 持久化与切标的', () => {
     await clickTab(page, 'profile');
     await page.waitForTimeout(1_000);
     // dock 实例的 tab 持久化在 localStorage（chart.json 不再承担）；
-    const storedTab = await page.evaluate(() => localStorage.getItem('dsh-invest:detail:tab:dock:dock'));
+    const storedTab = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((one) => one.startsWith('dsh-invest:detail:tab:dock:dock'));
+      return key === undefined ? null : localStorage.getItem(key);
+    });
     expect(storedTab).toBe('core:profile');
     await shot(page, testInfo, 's6-persist');
 

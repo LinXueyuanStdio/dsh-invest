@@ -15,7 +15,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openChartTabs, isBarsUrl } from '../../support/chart.ts';
+import { findChartSymbolVenue, openChartSymbolSearch, openChartTabs, isBarsUrl } from '../../support/chart.ts';
 
 /** 工作区里所有 chart.json 的 `symbol`（调试持久化用）。 */
 async function chartSymbols(): Promise<string[]> {
@@ -26,8 +26,10 @@ async function chartSymbols(): Promise<string[]> {
   const out: string[] = [];
   for (const slug of slugs) {
     try {
-      const doc = JSON.parse(await readFile(join(dir, slug, 'chart.json'), 'utf8')) as { symbol?: string };
-      out.push(`${slug}:${doc.symbol ?? '?'}`);
+      const doc = JSON.parse(await readFile(join(dir, slug, 'chart.json'), 'utf8')) as {
+        instrument?: { venue?: string; ticker?: string };
+      };
+      out.push(`${slug}:${doc.instrument === undefined ? '?' : `${doc.instrument.venue ?? ''}:${doc.instrument.ticker ?? ''}`}`);
     } catch {
       out.push(`${slug}:unreadable`);
     }
@@ -58,21 +60,17 @@ test.describe('US 图表 Symbol Search', () => {
     await page.screenshot({ path: testInfo.outputPath('01-before.png'), fullPage: true });
 
     // 顶栏的标的就是搜索入口（Vela 的 symbol 控件，点它开 picker）。
-    const symbolButton = page.getByRole('button', { name: 'BTCUSDT', exact: true }).first();
-    await expect(symbolButton).toBeVisible({ timeout: 20_000 });
-    await symbolButton.click();
-    const input = page.locator('.vela-sp-input');
+    await expect(page.locator('.vela-widget-symbol').first()).toBeVisible({ timeout: 20_000 });
+    const dialog = await openChartSymbolSearch(page);
+    const input = dialog.getByTestId('batch-input');
     await expect(input).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: testInfo.outputPath('02-dialog.png'), fullPage: true });
 
-    // Stocks 页签（Vela 的页签文本是英文）。
-    const stocks = page.locator('.vela-sp-tab', { hasText: /^Stocks$/ });
-    if (await stocks.count()) await stocks.first().click();
     // 索引是页面加载后异步建的；先等宿主那条目录请求落地，再筛。
     await page.waitForTimeout(30_000);
     await page.screenshot({ path: testInfo.outputPath('03-stocks-tab.png'), fullPage: true });
     await input.fill('600519');
-    const row = page.locator('.vela-sp-row[data-ticker="600519"]').first();
+    const row = await findChartSymbolVenue(dialog, '600519');
     // 目录有 5576 只、经代理 8~25s，给足时间；这条断言本身就是「目录真的到了」。
     await expect(row).toBeVisible({ timeout: 120_000 });
     await page.screenshot({ path: testInfo.outputPath('03-rows.png'), fullPage: true });
@@ -116,11 +114,13 @@ test.describe('US 图表 Symbol Search', () => {
     await page.screenshot({ path: testInfo.outputPath('05-after-reload.png'), fullPage: true });
     await expect(page.getByRole('button', { name: '600519', exact: true }).first()).toBeVisible({ timeout: 30_000 });
 
-    await page.getByRole('button', { name: '600519', exact: true }).first().click();
-    const input2 = page.locator('.vela-sp-input');
+    await page.locator('.vela-widget-symbol').first().click();
+    const dialog2 = page.locator('.dsh-invest-watchlist-adddialog');
+    await expect(dialog2).toBeVisible({ timeout: 10_000 });
+    const input2 = dialog2.getByTestId('batch-input');
     await expect(input2).toBeVisible({ timeout: 10_000 });
     await input2.fill('600036');
-    const row2 = page.locator('.vela-sp-row[data-ticker="600036"]').first();
+    const row2 = await findChartSymbolVenue(dialog2, '600036');
     await expect(row2).toBeVisible({ timeout: 60_000 });
     await row2.click();
     await page.waitForTimeout(6_000);
