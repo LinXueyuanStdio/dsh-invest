@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { setup } from './provider-fixtures.ts';
 import type { ExecutorScope, OrderIntent, RestingOrder, TradingAccount } from 'dsh-invest';
 import { createInvestHub } from '../../../dsh-invest/src/host/invest/hub/index.ts';
 import { createPaperOrderFlow } from '../../../dsh-invest/src/host/trading/paper-order-flow.ts';
@@ -88,10 +89,31 @@ it('Kalshi 公开接口经真实 Hub 将 NO 买价转成 YES 卖价，排除大�
     expect((await first)?.depth).toMatchObject({
       bids: [{ price: 0.4, volume: 3 }, { price: 0.3, volume: 100 }], asks: [{ price: 0.55, volume: 5 }],
     });
+    const { factory, scope, account: demo } = setup('kalshi', 'prediction', ticker, 0.5);
+    const trading = factory.create({
+      ...scope, now: Date.now,
+      paper: {
+        ...scope.paper!, orderFlow: q => tape.read('.', q),
+        bar: async () => ({ at: Date.now(), open: 0.5, high: 0.5, low: 0.5, close: 0.5 }),
+      },
+    });
+    const order = await trading.place({
+      type: 'limit', clientOrderId: 'yes', executorSessionId: 's', accountId: demo.id, side: 'buy',
+      instrument: { venue: manifest.id, market: 'prediction', ticker }, qty: 2, limitPrice: 0.4, basis: 'test',
+    }, demo) as RestingOrder;
+    expect(order.resting).toBe(true);
+    await vi.advanceTimersByTimeAsync(5);
     const row = { trade_id: 'id', ticker, yes_price_dollars: '0.4', count_fp: '4', created_time: new Date().toISOString(), taker_outcome_side: 'no' };
     trades.push(row, { ...row, trade_id: 'block', is_block_trade: true });
     await vi.advanceTimersByTimeAsync(6001);
     expect((await tape.read('.', query))?.trades).toMatchObject([{ price: 0.4, side: 'sell', amount: 4, id: 'id' }]);
+    // 同价位前方 3 张，4 张卖出只应轮到 1 张。轮询重复页不重复推进。
+    expect(await trading.orderStatus!(demo, order)).toMatchObject({ status: 'partial', filledQty: 1, filledNotional: 0.4 });
+    await vi.advanceTimersByTimeAsync(6001);
+    expect(await trading.orderStatus!(demo, order)).toMatchObject({ status: 'partial', filledQty: 1 });
+    trades.unshift({ ...row, trade_id: 'second', count_fp: '1', created_time: new Date().toISOString() });
+    await vi.advanceTimersByTimeAsync(6001);
+    expect(await trading.orderStatus!(demo, order)).toMatchObject({ status: 'filled', filledQty: 2, filledNotional: 0.8 });
   } finally {
     tape.dispose();
     await hub.dispose();
