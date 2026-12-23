@@ -5,6 +5,7 @@
  * 再由 `dsh plugin add` 像普通包一样安装。这里不覆盖已发布的旧版本。
  */
 import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dshHome } from '../support/env.ts';
@@ -62,8 +63,19 @@ test.describe('US-118 Windows 工作台版本安装', () => {
 
     await page.screenshot({ path: testInfo.outputPath('versioned-install-loaded.png'), timeout: 15_000 })
       .catch(() => {});
+
+    // 1.0.4 进程里再跑一次真实的 pnpm 包操作；bufferutil 没被加载时才能替换成功。
+    const profile = join(home, 'profiles', 'web');
+    execFileSync(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['add', 'dsh-invest-workbench@1.0.3'], {
+      cwd: profile,
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    expect(installedVersion(home, 'dsh-invest-workbench'), '运行中的 1.0.4 进程不应阻止后续 pnpm 包操作').toBe('1.0.3');
+
     await testInfo.attach('versioned-install.json', {
-      body: JSON.stringify({ workbench, core, health: health.body }, null, 2),
+      body: JSON.stringify({ workbench, core, health: health.body, followUp: 'pnpm add dsh-invest-workbench@1.0.3 → OK' }, null, 2),
       contentType: 'application/json',
     });
   });
