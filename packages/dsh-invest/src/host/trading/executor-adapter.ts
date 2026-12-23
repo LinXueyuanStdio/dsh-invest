@@ -904,7 +904,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (mode !== 'paper' && orderShapes.has(clientOrderId)) return badArgs('duplicate clientOrderId', call.actionId);
     owned.add(clientOrderId);
     await writeOrder(clientOrderId, 'intent', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
-    await writeOrder(clientOrderId, 'ack', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
+    // 只有本地撮合由本进程受理。远端响应到达前只持久化意图，断电后按客户单号查证。
+    if (mode === 'paper') await writeOrder(clientOrderId, 'ack', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
     try {
       const result = await input.trading.place(intent, tradingAccount);
       if (result === null || result === undefined) {
@@ -914,6 +915,27 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       const row = record(result);
       const venueOrderId = payloadText(row?.['venueOrderId']);
       const orderId = venueOrderId ?? payloadText(row?.['orderId']);
+      if (mode !== 'paper') {
+        const returned = record(row?.['fill']);
+        const conflict = [row, returned].some(one => one && (
+          (one['accountId'] !== undefined && one['accountId'] !== tradingAccount.id)
+          || (one['clientOrderId'] !== undefined && one['clientOrderId'] !== clientOrderId)
+          || (one['side'] !== undefined && one['side'] !== side)
+        ));
+        const filled = nonNegative(row?.['filledQty']);
+        const total = positive(row?.['qty']);
+        // 返回委托原文也含价格、数量。没有成交金额时不能用委托限价制造成交。
+        const invalid = row?.['resting'] === true
+          ? !total || filled === undefined || filled > total || (filled > 0 && !positive(row['filledNotional']))
+          : !positive(returned?.['notional'] ?? row?.['notional'] ?? row?.['filledNotional'])
+            || (filled !== undefined && (filled === 0 || (total !== undefined && filled !== total)));
+        if (conflict || invalid) {
+          await writeOrder(clientOrderId, 'unknown', {
+            ...orderMeta, ...(!conflict && venueOrderId ? { venueOrderId } : {}),
+          });
+          return { requestId: call.actionId, status: 'unknown' };
+        }
+      }
       if (row?.['resting'] === true) {
         if (inverse(instrumentRef) && positive(row['filledQty']) && (!positive(row['filledPrice']) || !positive(row['filledNotional']))) {
           await writeOrder(clientOrderId, 'unknown', { ...orderMeta, ...(venueOrderId ? { venueOrderId } : {}) });
@@ -964,6 +986,12 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       if (mode !== 'paper' && fill === undefined) {
         await writeOrder(clientOrderId, 'unknown', { ...orderMeta, ...(venueOrderId ? { venueOrderId } : {}) });
         return { requestId: call.actionId, status: 'unknown' };
+      }
+      if (mode !== 'paper') {
+        await writeOrder(clientOrderId, 'ack', {
+          ...orderMeta, qty, ...(orderPrice === undefined ? {} : { price: orderPrice }),
+          ...(orderId ? { orderId } : {}), ...(venueOrderId ? { venueOrderId } : {}),
+        });
       }
       await writeOrder(clientOrderId, 'filled', {
         ...(orderId === undefined && fill?.orderId === undefined ? {} : { orderId: orderId ?? fill!.orderId! }),

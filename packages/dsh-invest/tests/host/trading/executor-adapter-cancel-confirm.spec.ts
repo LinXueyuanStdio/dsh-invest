@@ -156,3 +156,44 @@ test('停止实盘会话不撤掉其他会话与手工挂单', async () => {
   await executor.drain?.();
   expect(canceled).toEqual(['c1']);
 });
+
+test.each([
+  ['timeout', undefined],
+  ['echo', { ...ORDER, venueOrderId: 'v1' }],
+  ['wrong-owner', { ...ORDER, resting: true, accountId: 'other', venueOrderId: 'v1' }],
+  ['missing-cost', { ...ORDER, resting: true, filledQty: 1, venueOrderId: 'v1' }],
+  ['overfill', { ...ORDER, resting: true, filledQty: 3, filledNotional: 300, venueOrderId: 'v1' }],
+] as const)('实盘 %s 未经确认不能产生受理、成交或终态', async (_, response) => {
+  const events: PendingExecutorEvent[] = [];
+  let before: string[] = [];
+  const executor = adapt({
+    id: account.executorId, modes: ['live'],
+    async place() {
+      before = events.map(event => event.type);
+      if (!response) throw new Error('timeout');
+      return response;
+    },
+  }, events);
+  await executor.submit(call('order.place', { ...ORDER, type: 'limit' }));
+  const receipt = await executor.pumpOne();
+  expect(before.filter(t => t.startsWith('order/'))).toEqual(['order/intent']);
+  expect(receipt).toMatchObject({ status: 'unknown' });
+  expect(events.map(e => e.type).filter(t => /^(order|fill)\//.test(t))).toEqual(['order/intent', 'order/unknown']);
+});
+
+test('实盘挂单和即时成交各只确认一次，受理事件带上游编号', async () => {
+  for (const resting of [true, false]) {
+    const events: PendingExecutorEvent[] = [];
+    const executor = adapt({
+      id: account.executorId, modes: ['live'],
+      async place() {
+        return { ...ORDER, resting, accountId: account.id, venueOrderId: 'v1',
+          ...(resting ? {} : { filledQty: 2, notional: 200 }) };
+      },
+    }, events);
+    await executor.submit(call('order.place', { ...ORDER, type: 'limit' }));
+    expect(await executor.pumpOne()).toMatchObject({ status: resting ? 'accepted' : 'filled' });
+    expect(events.filter(event => event.type === 'order/ack')).toMatchObject([{ data: { venueOrderId: 'v1' } }]);
+    expect(events.filter(event => event.type === 'fill/fill')).toHaveLength(resting ? 0 : 1);
+  }
+});
