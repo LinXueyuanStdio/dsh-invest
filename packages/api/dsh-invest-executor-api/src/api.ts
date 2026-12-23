@@ -7,7 +7,6 @@
 import type { ActionCall } from 'dsh-invest-executor';
 import type { BridgeResult, ExecutorBridge } from 'dsh-invest-executor-bridge';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
-import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import {
   ExecutorApiError,
   createExecutorSessionView,

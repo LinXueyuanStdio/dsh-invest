@@ -15,7 +15,7 @@ import {
   type MarketFamily,
 } from '../../../shared/invest/identity.ts';
 import type { StreamChannel, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
-import type { KindId, KindInfo } from '../../../shared/mux/wire.ts';
+import type { KindInfo } from '../../../shared/mux/wire.ts';
 import type { TradingAccount } from '../../../shared/trading/types.ts';
 import type { InvestHub } from '../../invest/hub/index.ts';
 import type { ExecutorFactory } from '../../trading/executors.ts';

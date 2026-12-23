@@ -38,7 +38,7 @@ import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
+import { WebSocketServer } from 'ws';
 import {
   type ConfigInput,
   resolveExperienceImprovement,
@@ -146,7 +146,6 @@ import { handleDetailRoute } from './host/detail/routes.ts';
 import { createDetailChartStore, type DetailChartStore } from './host/detail-chart-store.ts';
 import { ChartsError, createChartsStore, type ChartsStore } from './host/charts/index.ts';
 import { CLOUD_CAPABILITIES, CLOUD_UNAVAILABLE, type CloudProvider } from './host/cloud/index.ts';
-import { BUILTIN_PROVIDERS } from './shared/settings.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerChartDocumentActions } from './host/charts/actions.ts';
 import { registerInvestSkills } from './host/skill.ts';
@@ -166,7 +165,6 @@ import { createVenueHealth } from './host/invest/venue-health.ts';
 import type { ProviderUsageCounts } from './shared/provider-status.ts';
 import { executorSchedulesDeclaration } from './host/trading/executor-schedule.ts';
 import { lakeScheduleDeclaration } from './host/lake/schedule.ts';
-import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
 import { createWebSocketOpener } from './host/feed/ws.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
@@ -209,16 +207,16 @@ import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type PaperBar, type PaperBarQuery, type PaperFundingQuery, type PaperFundingRecord, type PaperInstrument, type PaperInstrumentQuery, type PaperMarketSession } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
-import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
+import { createExchangeRegistry, type ExchangeAdapter } from './host/trading/exchange-registry.ts';
 import type { ExecutionMode, OrderInstrumentRef } from './shared/trading/index.ts';
 import { instrumentKeyOf } from './shared/trading/index.ts';
 import {
-  type ActionCall, type ClaimableAdmission, type ComposeExecutor,
+  type ActionCall, type ClaimableAdmission,
   type ExecutorAccount, type ExecutorReceipt, type Executor, type InboxItem,
   type OrderForm, type OrderFormPreview, type OrderFormPreviewRequest,
   type PendingExecutorEvent, type PumpAuthorize,
 } from 'dsh-invest-executor';
-import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionLinkView, type ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
+import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorSessionApi, type ExecutorSessionLinkView, type ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import { createExecutorBridge, type ExecutorBridge } from 'dsh-invest-executor-bridge';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import { PersistenceError, type ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
@@ -639,7 +637,7 @@ interface WebServerLike {
   register(route: {
     kind: 'prefix' | 'exact';
     path: string;
-    handler: (req: HttpRequestLike, res: HttpResponseLike) => void;
+    handler: (req: HttpRequestLike, res: HttpResponseLike) => void | Promise<void>;
     auth?: RouteAuthRule;
   }): () => void;
   /**
@@ -4438,17 +4436,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         },
       });
       tradingRuntimes.set(path, runtime);
-      // 收窄到 const：下面的闭包在 `if` 之外执行，拿不到 let 的收窄。
-      const created = runtime;
-      /**
-       * 一条 Executor Session 的行情 venue。
-       *
-       * 顺序是刻意的:执行器声明的优先 —— 永续账户的代码不在现货源上存在,拿账户
-       * 绑定的现货源去订阅只会得到一串 not-covered。执行器没声明时才用 Executor Session 创建时
-       * 绑定的数据源(源 id 与 venue id 是同一个字符串:内置源、交易所派生源、插件
-       * venue 都遵守这条约定)。都没有就是 undefined,由盯盘循环跳过并告警 ——
-       * 不再回退到某个全局默认源。
-       */
     }
     return runtime;
   };
