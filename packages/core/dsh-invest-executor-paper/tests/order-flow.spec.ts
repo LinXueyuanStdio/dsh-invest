@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { joinQueue } from '../src/index.ts';
+import { joinQueue, type QueuePosition } from '../src/index.ts';
 import type { ExecutorScope, OrderIntent, PaperOrderFlow, RestingOrder, TradingAccount, TradingExecutor } from 'dsh-invest';
 import { createBinanceSpotPaperExecutor } from '../../../../integrations/dsh-invest-provider-binance/src/host/binance-spot-paper.ts';
 import { createBinanceUsdmPaperExecutor } from '../../../../integrations/dsh-invest-provider-binance/src/host/binance-usdm-paper.ts';
@@ -229,9 +229,10 @@ it('盘口看不到前方排队量时 queue 不写出 ahead: undefined（会话�
     epoch: 'A', seq: 0, tier: 'depth-trades', trades: [],
     depth: { bids: [{ price: 101, volume: 1 }], asks: [] },
   };
-  const order = {
-    side: 'buy' as const, price: 100, qty: 1, createdAt: 0, filledQty: 0,
-  };
+  const order: {
+    side: 'buy'; price: number; qty: number; createdAt: number; filledQty: number;
+    queue?: QueuePosition;
+  } = { side: 'buy', price: 100, qty: 1, createdAt: 0, filledQty: 0 };
   joinQueue(flow, order, []);
   expect(order.queue).toMatchObject({ epoch: 'A', seq: 0, priority: 1 });
   expect(Object.hasOwn(order.queue!, 'ahead')).toBe(false);
