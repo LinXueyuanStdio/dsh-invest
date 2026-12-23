@@ -37,12 +37,17 @@ it('registers Binance executor UI for perp and spot, and disposes it', () => {
       expect(ui.Ticket).toBeTypeOf('function');
       expect(ui.PositionCard).toBeTypeOf('function');
       expect(ui.OrderCard).toBeTypeOf('function');
+      expect(ui.symbolIdentity).toBeTypeOf('function');
     }
+    expect(resolveExecutorUi('binance', 'perp').symbolIdentity!({ ticker: 'BTC/USDT:USDT', name: 'BTC/USDT Perpetual' })).toEqual({
+      name: 'BTC/USDT Perpetual', code: 'BTC/USDT:USDT', title: 'BTC/USDT Perpetual (BTC/USDT:USDT)',
+    });
     expect(resolveExecutorUi('binance', 'hk').Ticket).toBeUndefined();
   } finally {
     cleanup?.();
   }
   expect(resolveExecutorUi('binance', 'perp').Ticket).toBeUndefined();
+  expect(resolveExecutorUi('binance', 'perp').symbolIdentity).toBeUndefined();
 });
 
 
@@ -91,7 +96,8 @@ it('renders the Binance perp ticket with open/close, leverage, price/qty and two
         account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT', leverage: 20 }}
         action={action as never}
         form={PERP_FORM}
-        instruments={[{ symbol: 'BTCUSDT' }]}
+        instruments={[{ symbol: 'BTCUSDT', label: 'BTCUSDT Perpetual' }]}
+        symbolIdentity={resolveExecutorUi('binance', 'perp').symbolIdentity}
         submit={() => {}}
         book={[]}
       />,
@@ -103,6 +109,7 @@ it('renders the Binance perp ticket with open/close, leverage, price/qty and two
     expect(html).toContain('开空');
     expect(html).toContain('20x');
     expect(html).toContain('可用');
+    expect(html).toContain('BTCUSDT Perpetual (BTCUSDT)');
   } finally {
     cleanup?.();
   }

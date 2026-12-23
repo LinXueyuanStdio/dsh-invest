@@ -4,6 +4,7 @@ import type { Translate } from './i18n.ts';
 import type { OrderBookLevel } from './OrderBook.tsx';
 import type { TicketTicker } from './MarketRail.tsx';
 import { OrderFormTicket, type OrderFormAmend } from './OrderFormTicket.tsx';
+import type { SymbolIdentityOf } from './symbol-identity.ts';
 import {
   createOrderFormDraft, orderFormEntries, orderFormEntryOf, orderFormReferencePriceOf, type OrderFormDraft,
 } from './order-form.ts';
@@ -28,6 +29,8 @@ export interface ProviderOrderFormTicketProps {
   readonly account: AccountView;
   readonly action: ActionView;
   readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
+  /** 当前 executor 对旗下标的的标识实现。 */
+  readonly symbolIdentity?: SymbolIdentityOf;
   readonly seed?: ProviderOrderFormTicketSeed;
   readonly position?: { readonly instrument: string; readonly qty: string; readonly sellable?: string };
   readonly book?: readonly OrderBookLevel[];
@@ -175,6 +178,7 @@ export function ProviderOrderFormTicket(props: ProviderOrderFormTicketProps): Re
       action={props.action}
       instruments={props.instruments}
       book={props.book}
+      {...(props.symbolIdentity === undefined ? {} : { symbolIdentity: props.symbolIdentity })}
       disabled={props.disabled === true}
       onChange={(next) => { setDraft(next); }}
       submit={props.submit}

@@ -1,11 +1,11 @@
-import {
-  symbolIdentityOf, symbolIdentityOptionLabel,
-  type AccountView, type ActionCall, type ActionView, type ExecutorSessionView, type ExecutorView, type OrderForm,
-  type OrderFormPreview, type OrderFormPreviewRequest, type PositionView, type SymbolIdentity,
+import type {
+  AccountView, ActionCall, ActionView, ExecutorSessionView, ExecutorView, OrderForm,
+  OrderFormPreview, OrderFormPreviewRequest, PositionView,
 } from 'dsh-invest-executor-api';
 import {
   OrderFormTicket, createOrderFormDraft, orderFormEntries, orderFormEntryOf, orderFormPreviewRequest,
-  orderFormReferencePriceOf, type OrderFormDraft,
+  orderFormReferencePriceOf, resolveSymbolIdentity, symbolIdentityOptionLabel,
+  type OrderFormDraft, type SymbolIdentity, type SymbolIdentityOf,
 } from 'dsh-invest-executor-ticket';
 import {
   resolveExecutorUi, useOrderBookFeed, useTickerFeed,
@@ -41,17 +41,16 @@ type FormLoadState =
   | { readonly status: 'none' }
   | { readonly status: 'ready'; readonly form: OrderForm };
 
-/** 票据状态页上的名称 / 代码关系，与默认票据同一套规则。 */
-function ticketSymbolIdentity(executor: ExecutorView, ticker: string, name?: string): SymbolIdentity {
-  return symbolIdentityOf({
-    instrument: {
-      venue: executor.venue,
-      ticker,
-      ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
-      ...(name === undefined || name.trim() === '' ? {} : { name }),
-    },
-    kind: executor.kind,
-    ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
+function ticketSymbolIdentity(
+  symbolIdentity: SymbolIdentityOf | undefined,
+  executor: ExecutorView,
+  ticker: string,
+  name?: string,
+): SymbolIdentity {
+  return resolveSymbolIdentity(symbolIdentity, {
+    ticker,
+    ...(name === undefined || name.trim() === '' ? {} : { name }),
+    executor,
   });
 }
 
@@ -158,6 +157,7 @@ function OrderFormStatus(props: {
   readonly state: 'loading' | 'failed' | 'none' | 'not-covered';
   readonly executor: ExecutorView;
   readonly instruments: readonly OrderFormInstrumentRow[];
+  readonly symbolIdentity?: SymbolIdentityOf;
   readonly ticker: string;
   onTickerChange(next: string): void;
   readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
@@ -165,8 +165,9 @@ function OrderFormStatus(props: {
   readonly onOpenInstrument?: (instrument: string) => void;
 }): ReactElement {
   const { t, state, executor, instruments, ticker } = props;
-  const selectedInstrument = instruments.find((entry) => entry.symbol === ticker);
-  const symbol = ticketSymbolIdentity(executor, ticker, selectedInstrument?.label);
+  const selectedInstrument = instruments.find((entry) => entry.symbol === ticker && entry.label !== undefined && entry.label.trim() !== '')
+    ?? instruments.find((entry) => entry.symbol === ticker);
+  const symbol = ticketSymbolIdentity(props.symbolIdentity, executor, ticker, selectedInstrument?.label);
   const [picking, setPicking] = useState(false);
   const message = state === 'loading'
     ? t('executor.ticket.form.loading')
@@ -215,7 +216,7 @@ function OrderFormStatus(props: {
                       : null}
                     {instruments.map((instrument) => (
                       <option key={instrument.symbol} value={instrument.symbol}>
-                        {symbolIdentityOptionLabel(ticketSymbolIdentity(executor, instrument.symbol, instrument.label))}
+                        {symbolIdentityOptionLabel(ticketSymbolIdentity(props.symbolIdentity, executor, instrument.symbol, instrument.label))}
                       </option>
                     ))}
                   </select>
@@ -279,6 +280,7 @@ function OrderFormStatus(props: {
  */
 export function OrderFormFor(props: OrderFormForProps): ReactElement {
   const { t, executor, account, action, instruments } = props;
+  const executorUi = resolveExecutorUi(executor.pluginId, action.kind);
   const seededTicker = props.seed !== undefined
     && (instruments.length === 0 || instruments.some((instrument) => instrument.symbol === props.seed!.instrument))
     ? props.seed.instrument
@@ -486,6 +488,7 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
         state={state}
         executor={executor}
         instruments={instruments}
+        {...(executorUi.symbolIdentity === undefined ? {} : { symbolIdentity: executorUi.symbolIdentity })}
         ticker={ticker}
         onTickerChange={applyTicker}
         {...(props.pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => props.pickSymbol!(executor.pluginId, current, action.kind) })}
@@ -507,7 +510,7 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
         qty: '',
         nonce: 0,
       };
-  const Component = resolveExecutorUi(executor.pluginId, action.kind).Ticket;
+  const Component = executorUi.Ticket;
   /*
    * 改单态由目标挂单本身给出基线：上一次改单成功后 view.orders 已经换了新价，
    * 再点改价时旧价自然变成这一次的「原价」。
@@ -548,6 +551,7 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
         action={action}
         form={form}
         instruments={instruments}
+        {...(executorUi.symbolIdentity === undefined ? {} : { symbolIdentity: executorUi.symbolIdentity })}
         {...(amend === undefined ? {} : { amend })}
         {...(providerSeed === undefined ? {} : { seed: providerSeed })}
         {...(mappedPosition === undefined ? {} : { position: mappedPosition })}
@@ -571,6 +575,7 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
         state="loading"
         executor={executor}
         instruments={instruments}
+        {...(executorUi.symbolIdentity === undefined ? {} : { symbolIdentity: executorUi.symbolIdentity })}
         ticker={ticker}
         onTickerChange={applyTicker}
       />
@@ -589,6 +594,7 @@ export function OrderFormFor(props: OrderFormForProps): ReactElement {
       account={account}
       action={action}
       instruments={instruments}
+      {...(executorUi.symbolIdentity === undefined ? {} : { symbolIdentity: executorUi.symbolIdentity })}
       book={[]}
       {...(amend === undefined ? {} : { amend })}
       onChange={handleDraftChange}

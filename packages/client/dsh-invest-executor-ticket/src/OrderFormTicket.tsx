@@ -1,4 +1,5 @@
-import { symbolIdentityOf, symbolIdentityOptionLabel, type AccountView, type ActionView, type ExecutorView, type OrderForm, type OrderFormPreview, type SymbolIdentity } from 'dsh-invest-executor-api';
+import type { AccountView, ActionView, ExecutorView, OrderForm, OrderFormPreview } from 'dsh-invest-executor-api';
+import { resolveSymbolIdentity, symbolIdentityOptionLabel, type SymbolIdentityOf } from './symbol-identity.ts';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
@@ -48,6 +49,8 @@ export interface OrderFormTicketProps {
   readonly account: AccountView;
   readonly action: ActionView;
   readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
+  /** 当前 executor 对旗下标的的标识实现。 */
+  readonly symbolIdentity?: SymbolIdentityOf;
   readonly book?: readonly OrderBookLevel[];
   readonly disabled?: boolean;
   onChange(next: OrderFormDraft): void;
@@ -151,17 +154,16 @@ function displayInstrument(symbol: string): string {
   return symbol.replace(/^(?:[a-z][a-z0-9-]*(?::|\.))+/, '');
 }
 
-/** 票据上的名称 / 代码关系：目录名做名称，源侧 ticker 做代码；预测市场拆问题与 outcome。 */
-function ticketSymbolIdentity(executor: ExecutorView, ticker: string, name?: string): SymbolIdentity {
-  return symbolIdentityOf({
-    instrument: {
-      venue: executor.venue,
-      ticker,
-      ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
-      ...(name === undefined || name.trim() === '' ? {} : { name }),
-    },
-    kind: executor.kind,
-    ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
+function ticketSymbolIdentity(
+  symbolIdentity: SymbolIdentityOf | undefined,
+  executor: ExecutorView,
+  ticker: string,
+  name?: string,
+) {
+  return resolveSymbolIdentity(symbolIdentity, {
+    ticker,
+    ...(name === undefined || name.trim() === '' ? {} : { name }),
+    executor,
   });
 }
 
@@ -267,8 +269,9 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const kind = props.action.kind;
   const pluginId = props.executor.pluginId;
   const market = props.executor.marketType;
-  const selectedInstrument = props.instruments.find((entry) => entry.symbol === draft.instrument);
-  const symbol = ticketSymbolIdentity(props.executor, draft.instrument, selectedInstrument?.label);
+  const selectedInstrument = props.instruments.find((entry) => entry.symbol === draft.instrument && entry.label !== undefined && entry.label.trim() !== '')
+    ?? props.instruments.find((entry) => entry.symbol === draft.instrument);
+  const symbol = ticketSymbolIdentity(props.symbolIdentity, props.executor, draft.instrument, selectedInstrument?.label);
   const [loadedBook, setLoadedBook] = useState<{ readonly key: string; readonly levels: readonly OrderBookLevel[] } | undefined>(undefined);
   const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
   const [touched, setTouched] = useState(false);
@@ -554,7 +557,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                     >
                       {props.instruments.map((instrument) => (
                         <option key={instrument.symbol} value={instrument.symbol}>
-                          {symbolIdentityOptionLabel(ticketSymbolIdentity(props.executor, instrument.symbol, instrument.label))}
+                          {symbolIdentityOptionLabel(ticketSymbolIdentity(props.symbolIdentity, props.executor, instrument.symbol, instrument.label))}
                         </option>
                       ))}
                     </select>

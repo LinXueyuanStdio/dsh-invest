@@ -4,6 +4,7 @@ import type { AccountView, ActionView, ExecutorView, OrderForm, OrderView, Posit
 import { createProviderExecutorUi, registerProviderExecutorUi } from '../src/provider-ui.tsx';
 import { resolveExecutorUi } from '../src/registry.ts';
 import type { TicketUiProps } from '../src/types.ts';
+import { nameAndCodeIdentity } from 'dsh-invest-executor-ticket';
 
 const executor: ExecutorView = {
   executorId: 'paper:acme:stock', pluginId: 'acme', kind: 'stock', mode: 'paper',
@@ -44,6 +45,7 @@ it('registers every plugin pattern and removes them on dispose', () => {
   registerProviderExecutorUi({ effect: (fn) => { dispose = fn(); } }, {
     patterns: ['acme', 'acme.*'], effectLabel: 'acme:executor-ui',
     provider: 'acme', mark: 'A', accent: '#123456', name: 'Acme',
+    symbolIdentity: nameAndCodeIdentity,
   });
   try {
     for (const pluginId of ['acme', 'acme.sub']) {
@@ -51,12 +53,14 @@ it('registers every plugin pattern and removes them on dispose', () => {
       expect(ui.Ticket, pluginId).toBeTypeOf('function');
       expect(ui.PositionCard, pluginId).toBeTypeOf('function');
       expect(ui.OrderCard, pluginId).toBeTypeOf('function');
+      expect(ui.symbolIdentity, pluginId).toBe(nameAndCodeIdentity);
     }
   } finally {
     dispose?.();
   }
   expect(resolveExecutorUi('acme', 'stock').Ticket).toBeUndefined();
   expect(resolveExecutorUi('acme.sub', 'stock').Ticket).toBeUndefined();
+  expect(resolveExecutorUi('acme', 'stock').symbolIdentity).toBeUndefined();
 });
 
 it('renders the generic ticket with the provider header', () => {

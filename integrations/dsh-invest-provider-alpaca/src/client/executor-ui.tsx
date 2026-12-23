@@ -4,7 +4,7 @@
  * @module dsh-invest-provider-alpaca/client/executor-ui
  */
 
-import { registerProviderExecutorUi } from 'dsh-invest-executor-ui';
+import { nameAndCodeIdentity, registerProviderExecutorUi } from 'dsh-invest-executor-ui';
 
 /** 注册本提供方的执行器界面。 */
 export function registerAlpacaExecutorUi(ctx: { readonly effect?: (fn: () => () => void, label?: string) => void }): void {
@@ -15,5 +15,6 @@ export function registerAlpacaExecutorUi(ctx: { readonly effect?: (fn: () => () 
     mark: 'A',
     accent: '#f5c542',
     name: "Alpaca",
+    symbolIdentity: nameAndCodeIdentity,
   });
 }

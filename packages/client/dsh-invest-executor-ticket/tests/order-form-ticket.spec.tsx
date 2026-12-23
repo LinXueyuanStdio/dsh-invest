@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { OrderFormTicket } from '../src/OrderFormTicket.tsx';
+import { nameAndCodeIdentity, predictionIdentity } from '../src/symbol-identity.ts';
 import { formTicketProps, mount, TEST_FORM } from './helpers.ts';
 
 it('只画表单声明的下单类型', () => {
@@ -204,6 +205,7 @@ it('股票下单：名称做主标题，代码做副行', () => {
   const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
     instruments: [{ symbol: '603667', label: '富春股份' }],
     executor: { kind: 'stock', pluginId: 'tencent', venue: 'tencent' },
+    symbolIdentity: nameAndCodeIdentity,
   })} />);
   expect(html).toContain('富春股份');
   expect(html).toContain('603667');
@@ -214,6 +216,7 @@ it('加密现货：名字就是交易对时只画一次', () => {
   const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
     instruments: [{ symbol: 'BTC/USDT', label: 'BTC/USDT' }],
     executor: { kind: 'spot', pluginId: 'binance', venue: 'binance', marketType: 'spot' },
+    symbolIdentity: nameAndCodeIdentity,
   })} />);
   expect(html).toContain('BTC/USDT');
   expect(html).not.toContain('BTC/USDT (BTC/USDT)');
@@ -223,6 +226,7 @@ it('加密永续：交易对 Perpetual 做主标题，合约代码做副行', ()
   const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
     instruments: [{ symbol: 'BTC/USDT:USDT', label: 'BTC/USDT Perpetual' }],
     executor: { kind: 'perp', pluginId: 'binance', venue: 'binance', marketType: 'linear-usdt' },
+    symbolIdentity: nameAndCodeIdentity,
   })} />);
   expect(html).toContain('BTC/USDT Perpetual');
   expect(html).toContain('BTC/USDT:USDT');
@@ -233,16 +237,27 @@ it('预测市场下单：问题做主标题，outcome 做副行', () => {
   const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
     instruments: [{ symbol: 'token-123', label: 'Will Gavin Newsom win? · Yes' }],
     executor: { kind: 'prediction', pluginId: 'polymarket', venue: 'polymarket', marketType: 'prediction' },
+    symbolIdentity: predictionIdentity,
   })} />);
   expect(html).toContain('Will Gavin Newsom win?');
   expect(html).toContain('Yes');
   expect(html).toContain('Will Gavin Newsom win? (Yes)');
 });
 
+it('同一 ticker 有一行没标签、一行有目录名时用有名字的那行', () => {
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
+    instruments: [{ symbol: '603667' }, { symbol: '603667', label: '富春股份' }],
+    executor: { kind: 'stock', pluginId: 'tencent', venue: 'tencent' },
+    symbolIdentity: nameAndCodeIdentity,
+  })} />);
+  expect(html).toContain('富春股份 (603667)');
+});
+
 it('标的搜索入口同样显示名称和代码', () => {
   const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
     instruments: [{ symbol: '603667', label: '富春股份' }],
     executor: { kind: 'stock', pluginId: 'tencent', venue: 'tencent' },
+    symbolIdentity: nameAndCodeIdentity,
     onPickSymbol: async () => undefined,
   })} />);
   const picker = /data-ticket-instrument-picker[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? '';

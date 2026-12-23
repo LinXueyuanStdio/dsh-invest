@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { executorUiKeys, registerExecutorUi, resolveExecutorUi } from '../src/index.ts';
+import { executorUiKeys, nameAndCodeIdentity, predictionIdentity, registerExecutorUi, resolveExecutorUi } from '../src/index.ts';
 
 const Ticket = () => <span>ticket</span>;
 const Position = () => <span>position</span>;
@@ -27,6 +27,19 @@ it('rejects duplicate slots and supports registering different slots later', () 
   expect(resolveExecutorUi('venue', 'spot')).toMatchObject({ Ticket, OrderCard: Order });
   disposeOrder();
   dispose();
+});
+
+it('resolves symbol identity per executor, with exact kind over wildcard', () => {
+  const disposeWildcard = registerExecutorUi({ pluginId: 'venue', symbolIdentity: nameAndCodeIdentity });
+  const disposeExact = registerExecutorUi({ pluginId: 'venue', kind: 'prediction', symbolIdentity: predictionIdentity });
+  try {
+    expect(resolveExecutorUi('venue', 'stock').symbolIdentity).toBe(nameAndCodeIdentity);
+    expect(resolveExecutorUi('venue', 'prediction').symbolIdentity).toBe(predictionIdentity);
+  } finally {
+    disposeExact();
+    disposeWildcard();
+  }
+  expect(resolveExecutorUi('venue', 'prediction').symbolIdentity).toBeUndefined();
 });
 
 it('renders a registered component with the expected props shape', () => {

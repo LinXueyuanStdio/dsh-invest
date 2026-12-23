@@ -20,6 +20,8 @@ import {
   orderFormEntries,
   orderFormEntryOf,
   orderFormValidation,
+  resolveSymbolIdentity,
+  symbolIdentityOptionLabel,
   useOrderFormPreview,
   type OrderFormDraft,
   type OrderType as TicketOrderType,
@@ -632,6 +634,14 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
     ? funding
     : { fundingRate: premium.fundingRate, ...(premium.nextFundingTime === undefined ? {} : { nextFundingTime: premium.nextFundingTime }) };
   const changePct = ticker?.changePct;
+  const selectedInstrument = props.instruments.find((entry) => entry.symbol === draft.instrument
+    && entry.label !== undefined && entry.label.trim() !== '')
+    ?? props.instruments.find((entry) => entry.symbol === draft.instrument);
+  const symbol = resolveSymbolIdentity(props.symbolIdentity, {
+    ticker: draft.instrument,
+    ...(selectedInstrument?.label === undefined || selectedInstrument.label.trim() === '' ? {} : { name: selectedInstrument.label }),
+    executor: props.executor,
+  });
   const tifVisible = LIMIT_LIKE.has(orderType);
   const errorVisible = touched && hasAnyInput && errorCode !== undefined;
   const maxLabel = closeMode ? copy.maxClose : copy.maxOpen;
@@ -680,7 +690,13 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
                   onChange={(event) => update({ instrument: event.target.value })}
                 >
                   {props.instruments.map((entry) => (
-                    <option key={entry.symbol} value={entry.symbol}>{entry.label ?? entry.symbol}</option>
+                    <option key={entry.symbol} value={entry.symbol}>
+                      {symbolIdentityOptionLabel(resolveSymbolIdentity(props.symbolIdentity, {
+                        ticker: entry.symbol,
+                        ...(entry.label === undefined || entry.label.trim() === '' ? {} : { name: entry.label }),
+                        executor: props.executor,
+                      }))}
+                    </option>
                   ))}
                 </select>
                 <span className="dsh-invest-binance-perp-badge">{copy.perpBadge}</span>
@@ -694,12 +710,13 @@ export function BinancePerpTicket(props: TicketUiProps): ReactElement {
               data-ticket-instrument-picker
               aria-haspopup="dialog"
               aria-busy={picking}
-              aria-label={draft.instrument === '' ? '选择标的' : `选择标的：${displayInstrument(draft.instrument)}`}
+              aria-label={draft.instrument === '' ? '选择标的' : `选择标的：${symbol.title}`}
               disabled={picking}
               onClick={() => { void pickSymbol(); }}
             >
               <span className="dsh-invest-binance-perp-mark" aria-hidden="true">B</span>
-              <span className="dsh-invest-binance-perp-symbol-name">{draft.instrument === '' ? '选择标的' : displayInstrument(draft.instrument)}</span>
+              <span className="dsh-invest-binance-perp-symbol-name" title={symbol.title}>{draft.instrument === '' ? '选择标的' : symbol.name}</span>
+              {draft.instrument === '' || symbol.code === undefined ? null : <span className="dsh-invest-binance-perp-symbol-code">{symbol.code}</span>}
               <span className="dsh-invest-binance-perp-badge">{copy.perpBadge}</span>
               <svg className="dsh-invest-binance-perp-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </button>

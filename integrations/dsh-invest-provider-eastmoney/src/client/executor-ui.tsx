@@ -8,7 +8,7 @@
  */
 
 import type { CSSProperties, ReactElement } from 'react';
-import { OrderCardFrame, PositionCardFrame, registerExecutorUi, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
+import { OrderCardFrame, PositionCardFrame, nameAndCodeIdentity, registerExecutorUi, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { ProviderOrderFormTicket } from 'dsh-invest-executor-ticket';
 
 const row: CSSProperties = { display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap', minWidth: 0 };
@@ -42,7 +42,7 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
 }
 
 function EastmoneyPositionCard(props: PositionCardUiProps): ReactElement {
-  return <PositionCardFrame {...props} provider="eastmoney" quantityUnit="shares" canProtect={false} venue={{ mark: '东', accent: '#d95c5c', name: '东方财富' }} />;
+  return <PositionCardFrame {...props} provider="eastmoney" quantityUnit="shares" canProtect={false} symbolIdentity={nameAndCodeIdentity} venue={{ mark: '东', accent: '#d95c5c', name: '东方财富' }} />;
 }
 
 function EastmoneyOrderCard(props: OrderCardUiProps): ReactElement {
@@ -60,6 +60,7 @@ export function registerEastmoneyExecutorUi(ctx: { effect?: (fn: () => () => voi
       Ticket: EastmoneyTicket,
       PositionCard: EastmoneyPositionCard,
       OrderCard: EastmoneyOrderCard,
+      symbolIdentity: nameAndCodeIdentity,
     });
     activeRegistration = () => { activeRegistration = undefined; dispose(); };
     return activeRegistration;

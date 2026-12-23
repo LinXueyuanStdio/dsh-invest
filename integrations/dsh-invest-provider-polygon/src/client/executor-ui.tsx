@@ -4,7 +4,7 @@
  * @module dsh-invest-provider-polygon/client/executor-ui
  */
 
-import { registerProviderExecutorUi } from 'dsh-invest-executor-ui';
+import { nameAndCodeIdentity, registerProviderExecutorUi } from 'dsh-invest-executor-ui';
 
 /** 注册本提供方的执行器界面。 */
 export function registerPolygonExecutorUi(ctx: { readonly effect?: (fn: () => () => void, label?: string) => void }): void {
@@ -15,5 +15,6 @@ export function registerPolygonExecutorUi(ctx: { readonly effect?: (fn: () => ()
     mark: 'P',
     accent: '#805ad5',
     name: "Polygon",
+    symbolIdentity: nameAndCodeIdentity,
   });
 }

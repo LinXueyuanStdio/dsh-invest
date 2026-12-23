@@ -1,5 +1,5 @@
 import { memo, type CSSProperties, type ReactElement } from 'react';
-import { symbolIdentityOf } from 'dsh-invest-executor-api';
+import { resolveSymbolIdentity, type SymbolIdentityOf } from 'dsh-invest-executor-ticket';
 import { sameInstrument } from './instrument-text.ts';
 import type { PositionCardUiProps } from './types.ts';
 import { ensurePositionCardStyles } from './position-card-frame-styles.ts';
@@ -15,6 +15,8 @@ export interface PositionCardVenue {
 export interface PositionCardFrameProps extends PositionCardUiProps {
   readonly provider: string;
   readonly venue: PositionCardVenue;
+  /** 当前 executor 对旗下标的的标识实现。 */
+  readonly symbolIdentity?: SymbolIdentityOf;
   /**
    * `false` = 执行器不支持保护单（TP/SL）；缺省画。
    * 这是能力差异，不是视觉开关，所以仍然画「平仓」。
@@ -154,16 +156,16 @@ function ModeTag({ mode, copy }: { readonly mode: string; readonly copy: Positio
  * 投影缺字段时一律画占位符，不用 0 或开仓价推算「看起来像真的」的数。
  */
 function PositionCardFrameComponent({
-  t, venue, provider, executor, position, account, onAction, readOnly, canProtect, quantityUnit,
+  t, venue, provider, executor, position, account, onAction, readOnly, canProtect, quantityUnit, symbolIdentity,
 }: PositionCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensurePositionCardStyles(document);
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
   const copy = copyOf(t?.locale);
   const side = sideOf(position, executor.kind);
-  const symbol = symbolIdentityOf({
-    instrument: position.instrument,
-    kind: executor.kind,
-    ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
+  const symbol = resolveSymbolIdentity(symbolIdentity, {
+    ticker: position.instrument.ticker,
+    ...(position.instrument.name === undefined ? {} : { name: position.instrument.name }),
+    executor,
   });
   const qty = numberOf(position.qty);
   const qtyText = qty === undefined ? position.qty : formatNumberText(Math.abs(qty), locale);

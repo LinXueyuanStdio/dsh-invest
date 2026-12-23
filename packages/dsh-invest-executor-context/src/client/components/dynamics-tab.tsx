@@ -9,8 +9,8 @@
  * 传进来,这里不轮询、不请求、不写存储。
  * @module dsh-invest-executor-context/client/components/dynamics-tab
  */
-import { symbolIdentityOf, type ExecutorSessionView } from 'dsh-invest-executor-api';
-import { resolveExecutorUi, type ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
+import type { ExecutorView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import { resolveExecutorUi, resolveSymbolIdentity, type ExecutorSessionTabProps, type SymbolIdentityOf } from 'dsh-invest-executor-ui';
 import { useMasonrySpan } from 'dsh-invest-ui-primitives';
 import { useMemo, useRef, useSyncExternalStore, type ReactElement } from 'react';
 import {
@@ -90,16 +90,18 @@ function GridSlot({ children }: { readonly children: ReactElement }): ReactEleme
   );
 }
 
-function PositionLine({ position, kind, t, locale }: {
+function PositionLine({ position, executor, symbolIdentity, t, locale }: {
   readonly position: PositionRow;
-  readonly kind?: string;
+  readonly executor?: ExecutorView;
+  readonly symbolIdentity?: SymbolIdentityOf;
   readonly t: LocaleHub['t'];
   readonly locale: LocaleId;
 }): ReactElement {
   const tone = pnlTone(position.pnl);
-  const symbol = symbolIdentityOf({
-    instrument: position.instrument,
-    ...(kind === undefined ? {} : { kind }),
+  const symbol = resolveSymbolIdentity(symbolIdentity, {
+    ticker: position.instrument.ticker,
+    ...(position.instrument.name === undefined ? {} : { name: position.instrument.name }),
+    ...(executor === undefined ? {} : { executor }),
   });
   return (
     <div className="dsh-invest-executor-context-position" data-position>
@@ -147,9 +149,18 @@ function PositionEntry({ row, view, t, locale }: {
     && one.instrument.ticker === row.instrument.ticker);
   const executor = position === undefined ? undefined : view.executors.find((one) => one.executorId === position.executorId);
   const account = position === undefined ? undefined : view.accounts.find((one) => one.accountId === position.accountId);
-  const PositionCard = executor === undefined ? undefined : resolveExecutorUi(executor.pluginId, executor.kind).PositionCard;
+  const ui = executor === undefined ? undefined : resolveExecutorUi(executor.pluginId, executor.kind);
+  const PositionCard = ui?.PositionCard;
   if (PositionCard === undefined || position === undefined || executor === undefined || account === undefined) {
-    return <PositionLine position={row} {...(executor === undefined ? {} : { kind: executor.kind })} t={t} locale={locale} />;
+    return (
+      <PositionLine
+        position={row}
+        {...(executor === undefined ? {} : { executor })}
+        {...(ui?.symbolIdentity === undefined ? {} : { symbolIdentity: ui.symbolIdentity })}
+        t={t}
+        locale={locale}
+      />
+    );
   }
   return <PositionCard t={t} executor={executor} account={account} position={position} readOnly />;
 }

@@ -18,6 +18,7 @@ import { installPremiumData, premiumDataOf } from './premium-data.ts';
 import {
   OrderCardFrame,
   PositionCardFrame,
+  nameAndCodeIdentity,
   registerExecutorUi,
   type OrderCardUiProps,
   type PositionCardUiProps,
@@ -88,7 +89,7 @@ function BinanceTicket(props: TicketUiProps): ReactElement {
 }
 
 function BinancePositionCard(props: PositionCardUiProps): ReactElement {
-  return <PositionCardFrame {...props} provider="binance" venue={{ mark: 'B', accent: '#f0b90b', name: 'Binance' }} />;
+  return <PositionCardFrame {...props} provider="binance" venue={{ mark: 'B', accent: '#f0b90b', name: 'Binance' }} symbolIdentity={nameAndCodeIdentity} />;
 }
 
 function BinanceOrderCard(props: OrderCardUiProps): ReactElement {
@@ -137,8 +138,8 @@ export function apply(ctx: {
   const register = (): (() => void) => {
     if (activeRegistration !== undefined) return activeRegistration;
     const dispose = [
-      registerExecutorUi({ pluginId: 'binance', kind: 'perp', Ticket: BinanceTicket, PositionCard: BinancePositionCard, OrderCard: BinanceOrderCard }),
-      registerExecutorUi({ pluginId: 'binance', kind: 'spot', Ticket: BinanceTicket, PositionCard: BinancePositionCard, OrderCard: BinanceOrderCard }),
+      registerExecutorUi({ pluginId: 'binance', kind: 'perp', Ticket: BinanceTicket, PositionCard: BinancePositionCard, OrderCard: BinanceOrderCard, symbolIdentity: nameAndCodeIdentity }),
+      registerExecutorUi({ pluginId: 'binance', kind: 'spot', Ticket: BinanceTicket, PositionCard: BinancePositionCard, OrderCard: BinanceOrderCard, symbolIdentity: nameAndCodeIdentity }),
     ];
     activeRegistration = () => {
       activeRegistration = undefined;

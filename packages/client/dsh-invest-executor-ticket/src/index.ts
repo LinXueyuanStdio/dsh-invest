@@ -1,5 +1,6 @@
 export * from './i18n.ts';
 export * from './order-form.ts';
+export * from './symbol-identity.ts';
 export * from './OrderFormTicket.tsx';
 export * from './ProviderOrderFormTicket.tsx';
 export * from './useOrderFormPreview.ts';

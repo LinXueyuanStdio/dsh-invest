@@ -1,10 +1,11 @@
-import { createProviderExecutorUi, registerExecutorUi } from 'dsh-invest-executor-ui';
+import { createProviderExecutorUi, nameAndCodeIdentity, registerExecutorUi } from 'dsh-invest-executor-ui';
 
 const components = createProviderExecutorUi({
   provider: 'infoway',
   mark: 'I',
   accent: '#5b9dff',
   name: (pluginId) => `Infoway ${pluginId.slice('infoway.'.length).toUpperCase()}`,
+  symbolIdentity: nameAndCodeIdentity,
 });
 
 let activeRegistration: (() => void) | undefined;

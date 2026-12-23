@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { AccountView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
+import { nameAndCodeIdentity, predictionIdentity } from 'dsh-invest-executor-ticket';
 import { PositionCardFrame, type PositionCardFrameProps } from '../src/position-card-frame.tsx';
 import { POSITION_CARD_CSS } from '../src/position-card-frame-styles.ts';
 
@@ -170,6 +171,7 @@ it('持仓卡的名称与代码：股票名称做主标题，代码做副行', (
   const html = render({
     executor: { ...executor, executorId: 'paper:tencent:stock', pluginId: 'tencent', kind: 'stock', venue: 'tencent' },
     account: { ...account, executorId: 'paper:tencent:stock', venue: 'tencent', currency: 'CNY' },
+    symbolIdentity: nameAndCodeIdentity,
     position: {
       ...position,
       executorId: 'paper:tencent:stock',
@@ -184,6 +186,7 @@ it('持仓卡的名称与代码：股票名称做主标题，代码做副行', (
 it('持仓卡的名称与代码：预测市场显示问题与 outcome，不露代币代码', () => {
   const html = render({
     executor: { ...executor, kind: 'prediction', marketType: 'prediction' },
+    symbolIdentity: predictionIdentity,
     position: {
       ...position,
       instrument: { venue: 'polymarket', market: 'prediction', ticker: 'token-123', name: 'Will the market close higher? · Yes' },

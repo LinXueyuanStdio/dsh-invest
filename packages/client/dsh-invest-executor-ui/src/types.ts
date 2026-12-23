@@ -3,7 +3,7 @@ import type {
   AccountView, ActionView, ExecutorSessionView, ExecutorView, OrderForm, OrderFormPreview,
   OrderFormPreviewRequest, OrderView, PositionView,
 } from 'dsh-invest-executor-api';
-import type { OrderFormAmend, Translate } from 'dsh-invest-executor-ticket';
+import type { OrderFormAmend, SymbolIdentityOf, Translate } from 'dsh-invest-executor-ticket';
 
 /** 三种可替换的 executor UI 切面。 */
 export type ExecutorUiSlot = 'ticket' | 'position' | 'order';
@@ -102,6 +102,8 @@ export interface TicketUiProps {
   /** 预览（只算不下）；provider 自行防抖调用。 */
   readonly loadOrderPreview?: (request: OrderFormPreviewRequest) => Promise<OrderFormPreview | null>;
   readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
+  /** 当前 executor 对旗下标的的标识实现。 */
+  readonly symbolIdentity?: SymbolIdentityOf;
   readonly seed?: TicketSeed;
   readonly position?: { readonly instrument: string; readonly qty: string; readonly sellable?: string };
   readonly book?: readonly OrderBookLevel[];
@@ -162,6 +164,8 @@ export interface ExecutorUiContribution extends ExecutorUiKey {
   readonly Ticket?: ComponentType<TicketUiProps>;
   readonly PositionCard?: ComponentType<PositionCardUiProps>;
   readonly OrderCard?: ComponentType<OrderCardUiProps>;
+  /** 这个 executor 自己的标的标识实现。 */
+  readonly symbolIdentity?: SymbolIdentityOf;
 }
 
 /** 解析结果：每个切面独立回退。 */
@@ -169,6 +173,7 @@ export interface ResolvedExecutorUi {
   readonly Ticket?: ComponentType<TicketUiProps>;
   readonly PositionCard?: ComponentType<PositionCardUiProps>;
   readonly OrderCard?: ComponentType<OrderCardUiProps>;
+  readonly symbolIdentity?: SymbolIdentityOf;
 }
 
 /**

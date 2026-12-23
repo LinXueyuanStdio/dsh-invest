@@ -11,11 +11,16 @@ it('registerPolymarketExecutorUi 注册 Ticket / PositionCard / OrderCard', () =
       expect(ui.Ticket, pluginId).toBeTypeOf('function');
       expect(ui.PositionCard, pluginId).toBeTypeOf('function');
       expect(ui.OrderCard, pluginId).toBeTypeOf('function');
+      expect(ui.symbolIdentity, pluginId).toBeTypeOf('function');
     }
+    expect(resolveExecutorUi('polymarket', 'prediction').symbolIdentity!({
+      ticker: 'token-12', name: 'Will it rain today? · Yes',
+    })).toEqual({ name: 'Will it rain today?', code: 'Yes', title: 'Will it rain today? · Yes' });
   } finally {
     dispose?.();
   }
   for (const pluginId of ['polymarket']) {
     expect(resolveExecutorUi(pluginId, 'stock').Ticket, pluginId).toBeUndefined();
+    expect(resolveExecutorUi(pluginId, 'stock').symbolIdentity, pluginId).toBeUndefined();
   }
 });

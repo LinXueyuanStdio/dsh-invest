@@ -5,6 +5,7 @@ type Stored = {
   Ticket?: ExecutorUiContribution['Ticket'];
   PositionCard?: ExecutorUiContribution['PositionCard'];
   OrderCard?: ExecutorUiContribution['OrderCard'];
+  symbolIdentity?: ExecutorUiContribution['symbolIdentity'];
 };
 
 /**
@@ -53,6 +54,7 @@ export function registerExecutorUi(contribution: ExecutorUiContribution): () => 
   if (contribution.Ticket !== undefined) slots.push('Ticket');
   if (contribution.PositionCard !== undefined) slots.push('PositionCard');
   if (contribution.OrderCard !== undefined) slots.push('OrderCard');
+  if (contribution.symbolIdentity !== undefined) slots.push('symbolIdentity');
   if (slots.length === 0) throw new Error('executor-ui: contribution needs at least one component');
   const key = keyOf(contribution.pluginId, contribution.kind);
   const current = store().entries.get(key);
@@ -65,6 +67,7 @@ export function registerExecutorUi(contribution: ExecutorUiContribution): () => 
   if (contribution.Ticket !== undefined) next.Ticket = contribution.Ticket;
   if (contribution.PositionCard !== undefined) next.PositionCard = contribution.PositionCard;
   if (contribution.OrderCard !== undefined) next.OrderCard = contribution.OrderCard;
+  if (contribution.symbolIdentity !== undefined) next.symbolIdentity = contribution.symbolIdentity;
   store().entries.set(key, next);
   let disposed = false;
   return () => {
@@ -76,7 +79,8 @@ export function registerExecutorUi(contribution: ExecutorUiContribution): () => 
     if (contribution.Ticket !== undefined && after.Ticket === contribution.Ticket) delete after.Ticket;
     if (contribution.PositionCard !== undefined && after.PositionCard === contribution.PositionCard) delete after.PositionCard;
     if (contribution.OrderCard !== undefined && after.OrderCard === contribution.OrderCard) delete after.OrderCard;
-    if (after.Ticket === undefined && after.PositionCard === undefined && after.OrderCard === undefined) store().entries.delete(key);
+    if (contribution.symbolIdentity !== undefined && after.symbolIdentity === contribution.symbolIdentity) delete after.symbolIdentity;
+    if (after.Ticket === undefined && after.PositionCard === undefined && after.OrderCard === undefined && after.symbolIdentity === undefined) store().entries.delete(key);
     else store().entries.set(key, after);
   };
 }
@@ -106,6 +110,7 @@ export function resolveExecutorUi(pluginId: string, kind: string | undefined): R
     ...(candidates.find((entry) => entry.Ticket !== undefined) === undefined ? {} : { Ticket: candidates.find((entry) => entry.Ticket !== undefined)!.Ticket }),
     ...(candidates.find((entry) => entry.PositionCard !== undefined) === undefined ? {} : { PositionCard: candidates.find((entry) => entry.PositionCard !== undefined)!.PositionCard }),
     ...(candidates.find((entry) => entry.OrderCard !== undefined) === undefined ? {} : { OrderCard: candidates.find((entry) => entry.OrderCard !== undefined)!.OrderCard }),
+    ...(candidates.find((entry) => entry.symbolIdentity !== undefined) === undefined ? {} : { symbolIdentity: candidates.find((entry) => entry.symbolIdentity !== undefined)!.symbolIdentity }),
   };
 }
 

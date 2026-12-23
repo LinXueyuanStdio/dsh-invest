@@ -4,7 +4,7 @@
  * @module dsh-invest-provider-tiingo/client/executor-ui
  */
 
-import { registerProviderExecutorUi } from 'dsh-invest-executor-ui';
+import { nameAndCodeIdentity, registerProviderExecutorUi } from 'dsh-invest-executor-ui';
 
 /** 注册本提供方的执行器界面。 */
 export function registerTiingoExecutorUi(ctx: { readonly effect?: (fn: () => () => void, label?: string) => void }): void {
@@ -15,5 +15,6 @@ export function registerTiingoExecutorUi(ctx: { readonly effect?: (fn: () => () 
     mark: 'T',
     accent: '#10b981',
     name: (pluginId) => pluginId === 'tiingo.fx' ? 'Tiingo 外汇' : 'Tiingo',
+    symbolIdentity: nameAndCodeIdentity,
   });
 }

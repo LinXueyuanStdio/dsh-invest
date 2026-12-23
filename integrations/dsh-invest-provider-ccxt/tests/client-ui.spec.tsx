@@ -12,6 +12,13 @@ it('registers one prefix contribution for every ccxt venue', () => {
       expect(resolveExecutorUi(pluginId, 'spot').Ticket).toBeTypeOf('function');
       expect(resolveExecutorUi(pluginId, 'perp').PositionCard).toBeTypeOf('function');
     }
+    expect(resolveExecutorUi('ccxt.binance', 'spot').symbolIdentity!({ ticker: 'BTC/USDT', name: 'BTC/USDT' })).toEqual({
+      name: 'BTC/USDT', title: 'BTC/USDT',
+    });
+    const prediction = resolveExecutorUi('ccxt.polymarket', 'prediction').symbolIdentity!({
+      ticker: 'token-1', name: 'Will it rain? · No', executor: { kind: 'prediction' } as never,
+    });
+    expect(prediction).toEqual({ name: 'Will it rain?', code: 'No', title: 'Will it rain? · No' });
     expect(resolveExecutorUi('binance', 'spot').Ticket).toBeUndefined();
   } finally {
     cleanup?.();

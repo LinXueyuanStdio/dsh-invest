@@ -12,6 +12,7 @@ import type { CSSProperties, ReactElement } from 'react';
 import {
   OrderCardFrame,
   PositionCardFrame,
+  nameAndCodeIdentity,
   registerExecutorUi,
   type OrderCardUiProps,
   type PositionCardUiProps,
@@ -46,7 +47,7 @@ function LongbridgeTicket(props: TicketUiProps): ReactElement {
 }
 
 function LongbridgePositionCard(props: PositionCardUiProps): ReactElement {
-  return <PositionCardFrame {...props} provider="longbridge" quantityUnit="shares" venue={{ mark: 'L', accent: '#e08a3c', name: '长桥' }} />;
+  return <PositionCardFrame {...props} provider="longbridge" quantityUnit="shares" symbolIdentity={nameAndCodeIdentity} venue={{ mark: 'L', accent: '#e08a3c', name: '长桥' }} />;
 }
 
 function LongbridgeOrderCard(props: OrderCardUiProps): ReactElement {
@@ -64,6 +65,7 @@ export function registerLongbridgeExecutorUi(ctx: { effect?: (fn: () => () => vo
       Ticket: LongbridgeTicket,
       PositionCard: LongbridgePositionCard,
       OrderCard: LongbridgeOrderCard,
+      symbolIdentity: nameAndCodeIdentity,
     }));
     activeRegistration = () => {
       activeRegistration = undefined;

@@ -8,7 +8,7 @@
  */
 
 import type { CSSProperties, ReactElement } from 'react';
-import { ProviderOrderFormTicket } from 'dsh-invest-executor-ticket';
+import { ProviderOrderFormTicket, nameAndCodeIdentity, type SymbolIdentityOf } from 'dsh-invest-executor-ticket';
 import type { OrderCardUiProps, PositionCardUiProps, TicketUiProps } from './types.ts';
 import { OrderCardFrame } from './order-card-frame.tsx';
 import { PositionCardFrame } from './position-card-frame.tsx';
@@ -26,6 +26,8 @@ export interface ProviderExecutorUiOptions {
   readonly mark: string;
   readonly accent: string;
   readonly name: string | ((pluginId: string) => string);
+  /** 这个 executor 自己对标的标识的实现；缺席时用「名称 + 代码」兜底。 */
+  readonly symbolIdentity?: SymbolIdentityOf;
   readonly canProtect?: boolean;
   /** 缺省按市场种类判断：stock / etf / hk / ashare 以「股」计。 */
   readonly quantityUnit?: 'shares' | ((kind: string) => 'shares' | undefined);
@@ -84,7 +86,7 @@ function ProviderTicket(props: TicketRenderProps): ReactElement {
   return (
     <div data-executor-ui={props.options.provider} data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <ProviderHeader props={props} options={props.options} />
-      <ProviderOrderFormTicket {...props} />
+      <ProviderOrderFormTicket {...props} symbolIdentity={props.symbolIdentity ?? props.options.symbolIdentity ?? nameAndCodeIdentity} />
     </div>
   );
 }
@@ -95,6 +97,7 @@ function ProviderPositionCard(props: PositionCardUiProps & { readonly options: P
     <PositionCardFrame
       {...rest}
       provider={options.provider}
+      symbolIdentity={options.symbolIdentity ?? nameAndCodeIdentity}
       canProtect={options.canProtect ?? false}
       venue={{ mark: options.mark, accent: options.accent, name: nameOf(options, props.executor.pluginId) }}
       {...(sharesOf(options, props.executor.kind) ? { quantityUnit: 'shares' as const } : {})}
@@ -123,11 +126,13 @@ export function createProviderExecutorUi(options: ProviderExecutorUiOptions): {
   readonly Ticket: (props: TicketUiProps) => ReactElement;
   readonly PositionCard: (props: PositionCardUiProps) => ReactElement;
   readonly OrderCard: (props: OrderCardUiProps) => ReactElement;
+  readonly symbolIdentity: SymbolIdentityOf;
 } {
   return {
     Ticket: (props) => <ProviderTicket {...props} options={options} />,
     PositionCard: (props) => <ProviderPositionCard {...props} options={options} />,
     OrderCard: (props) => <ProviderOrderCard {...props} options={options} />,
+    symbolIdentity: options.symbolIdentity ?? nameAndCodeIdentity,
   };
 }
 
@@ -151,6 +156,7 @@ export function registerProviderExecutorUi(
         Ticket: components.Ticket,
         PositionCard: components.PositionCard,
         OrderCard: components.OrderCard,
+        symbolIdentity: components.symbolIdentity,
       }));
     }
     active = () => {

@@ -90,6 +90,13 @@ export const BINANCE_PERP_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.dsh-invest-binance-perp-symbol-code {
+  flex: 0 0 auto;
+  color: var(--bp-dim);
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  white-space: nowrap;
+}
 .dsh-invest-binance-perp-badge {
   flex: 0 0 auto;
   padding: 1px 6px;

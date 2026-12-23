@@ -29,6 +29,10 @@ export * from './date-format.ts';
 export * from './order-book.ts';
 export * from './instrument-detail-button.tsx';
 export { MarketRail, OrderBook } from 'dsh-invest-executor-ticket';
+export {
+  nameAndCodeIdentity, predictionIdentity, resolveSymbolIdentity, symbolIdentityOptionLabel,
+  type SymbolIdentity, type SymbolIdentityInput, type SymbolIdentityOf,
+} from 'dsh-invest-executor-ticket';
 export * from './provider-ui.tsx';
 export * from './session-tabs.ts';
 export * from './trade-sections.ts';

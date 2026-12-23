@@ -4,7 +4,7 @@
  * @module dsh-invest-provider-fortytwo/client/executor-ui
  */
 
-import { registerProviderExecutorUi } from 'dsh-invest-executor-ui';
+import { predictionIdentity, registerProviderExecutorUi } from 'dsh-invest-executor-ui';
 
 /** 注册本提供方的执行器界面。 */
 export function registerFortyTwoExecutorUi(ctx: { readonly effect?: (fn: () => () => void, label?: string) => void }): void {
@@ -15,5 +15,6 @@ export function registerFortyTwoExecutorUi(ctx: { readonly effect?: (fn: () => (
     mark: '42',
     accent: '#8b5cf6',
     name: "42.space",
+    symbolIdentity: predictionIdentity,
   });
 }

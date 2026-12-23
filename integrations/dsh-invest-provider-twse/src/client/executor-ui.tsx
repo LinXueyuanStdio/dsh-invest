@@ -4,7 +4,7 @@
  * @module dsh-invest-provider-twse/client/executor-ui
  */
 
-import { registerProviderExecutorUi } from 'dsh-invest-executor-ui';
+import { nameAndCodeIdentity, registerProviderExecutorUi } from 'dsh-invest-executor-ui';
 
 /** 注册本提供方的执行器界面。 */
 export function registerTwseExecutorUi(ctx: { readonly effect?: (fn: () => () => void, label?: string) => void }): void {
@@ -15,5 +15,6 @@ export function registerTwseExecutorUi(ctx: { readonly effect?: (fn: () => () =>
     mark: '台',
     accent: '#2563eb',
     name: "台交所",
+    symbolIdentity: nameAndCodeIdentity,
   });
 }

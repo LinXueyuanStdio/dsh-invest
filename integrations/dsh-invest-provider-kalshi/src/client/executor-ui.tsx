@@ -4,7 +4,7 @@
  * @module dsh-invest-provider-kalshi/client/executor-ui
  */
 
-import { registerProviderExecutorUi } from 'dsh-invest-executor-ui';
+import { predictionIdentity, registerProviderExecutorUi } from 'dsh-invest-executor-ui';
 
 /** 注册本提供方的执行器界面。 */
 export function registerKalshiExecutorUi(ctx: { readonly effect?: (fn: () => () => void, label?: string) => void }): void {
@@ -15,5 +15,6 @@ export function registerKalshiExecutorUi(ctx: { readonly effect?: (fn: () => () 
     mark: 'K',
     accent: '#2f855a',
     name: "Kalshi",
+    symbolIdentity: predictionIdentity,
   });
 }

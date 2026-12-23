@@ -9,7 +9,10 @@
  */
 
 import type { CSSProperties, ReactElement } from 'react';
-import { OrderCardFrame, PositionCardFrame, registerExecutorUi, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
+import {
+  OrderCardFrame, PositionCardFrame, nameAndCodeIdentity, predictionIdentity, registerExecutorUi,
+  type OrderCardUiProps, type PositionCardUiProps, type SymbolIdentityOf, type TicketUiProps,
+} from 'dsh-invest-executor-ui';
 import { ProviderOrderFormTicket } from 'dsh-invest-executor-ticket';
 import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 
@@ -20,6 +23,10 @@ const sub: CSSProperties = { color: 'var(--dsw-alias-label-tertiary, #8794a6)', 
 function exchangeOf(pluginId: string): string {
   return exchangeIdOfVenue(pluginId) ?? pluginId;
 }
+
+const symbolIdentity: SymbolIdentityOf = (input) => (
+  input.executor?.kind === 'prediction' ? predictionIdentity(input) : nameAndCodeIdentity(input)
+);
 
 /** 市场键 → 账户条上的名字（`linear-usdt` → `USDT 永续`）。 */
 function marketLabelOf(market: string | undefined): string {
@@ -54,7 +61,7 @@ function CcxtTicket(props: TicketUiProps): ReactElement {
 }
 
 function CcxtPositionCard(props: PositionCardUiProps): ReactElement {
-  return <PositionCardFrame {...props} provider="ccxt" venue={{ mark: 'C', accent: '#5b9dff', name: exchangeOf(props.executor.pluginId) }} />;
+  return <PositionCardFrame {...props} provider="ccxt" venue={{ mark: 'C', accent: '#5b9dff', name: exchangeOf(props.executor.pluginId) }} symbolIdentity={symbolIdentity} />;
 }
 
 function CcxtOrderCard(props: OrderCardUiProps): ReactElement {
@@ -72,6 +79,7 @@ export function registerCcxtExecutorUi(ctx: { effect?: (fn: () => () => void, la
       Ticket: CcxtTicket,
       PositionCard: CcxtPositionCard,
       OrderCard: CcxtOrderCard,
+      symbolIdentity,
     });
     activeRegistration = () => { activeRegistration = undefined; dispose(); };
     return activeRegistration;

@@ -70,6 +70,30 @@ it('票据状态页同样显示名称和代码', () => {
   mounted.unmount();
 });
 
+it('状态页用 executor 注册的标的标识实现', () => {
+  const dispose = registerExecutorUi({
+    pluginId: 'binance', kind: 'perp',
+    symbolIdentity: () => ({ name: '自定义永续', code: 'CUSTOM', title: '自定义永续 (CUSTOM)' }),
+  });
+  try {
+    const base = sessionView();
+    const view = {
+      ...base,
+      actions: base.actions.map((action) => action.executorId === HM && action.name === 'order.place'
+        ? { ...action, capabilities: { ...action.capabilities, instruments: [{ symbol: 'BTCUSDT', label: 'BTC 永续' }] } }
+        : action),
+    };
+    const ui = { ...createSessionUiState({ executorIds: [HM], accountIds: ['a1'] }), collapsed: false };
+    const dom = buildDockViews({ t: (key: string) => key, view, ui, onSubmitTicket: () => {}, loadOrderForm: () => new Promise(() => {}) });
+    const mounted = mount(<>{dom.order}</>);
+    expect(mounted.text()).toContain('自定义永续');
+    expect(mounted.text()).toContain('CUSTOM');
+    mounted.unmount();
+  } finally {
+    dispose();
+  }
+});
+
 it('not-covered 是终态，没有重试按钮', async () => {
   const covered = mount(<>{dock(async () => { throw Object.assign(new Error('x'), { code: 'not-covered' }); }).order}</>);
   await flush(() => {});

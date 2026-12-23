@@ -4,7 +4,7 @@
  * @module dsh-invest-provider-krx/client/executor-ui
  */
 
-import { registerProviderExecutorUi } from 'dsh-invest-executor-ui';
+import { nameAndCodeIdentity, registerProviderExecutorUi } from 'dsh-invest-executor-ui';
 
 /** 注册本提供方的执行器界面。 */
 export function registerKrxExecutorUi(ctx: { readonly effect?: (fn: () => () => void, label?: string) => void }): void {
@@ -15,5 +15,6 @@ export function registerKrxExecutorUi(ctx: { readonly effect?: (fn: () => () => 
     mark: 'K',
     accent: '#e53e3e',
     name: "KRX",
+    symbolIdentity: nameAndCodeIdentity,
   });
 }

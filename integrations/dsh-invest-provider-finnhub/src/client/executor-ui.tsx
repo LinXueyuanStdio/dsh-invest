@@ -4,7 +4,7 @@
  * @module dsh-invest-provider-finnhub/client/executor-ui
  */
 
-import { registerProviderExecutorUi } from 'dsh-invest-executor-ui';
+import { nameAndCodeIdentity, registerProviderExecutorUi } from 'dsh-invest-executor-ui';
 
 /** 注册本提供方的执行器界面。 */
 export function registerFinnhubExecutorUi(ctx: { readonly effect?: (fn: () => () => void, label?: string) => void }): void {
@@ -15,5 +15,6 @@ export function registerFinnhubExecutorUi(ctx: { readonly effect?: (fn: () => ()
     mark: 'F',
     accent: '#22b573',
     name: (pluginId) => pluginId === 'finnhub.crypto' ? 'Finnhub 加密' : pluginId === 'finnhub.forex' ? 'Finnhub 外汇' : 'Finnhub',
+    symbolIdentity: nameAndCodeIdentity,
   });
 }

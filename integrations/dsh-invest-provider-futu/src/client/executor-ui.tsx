@@ -4,7 +4,7 @@
  * @module dsh-invest-provider-futu/client/executor-ui
  */
 
-import { registerProviderExecutorUi } from 'dsh-invest-executor-ui';
+import { nameAndCodeIdentity, registerProviderExecutorUi } from 'dsh-invest-executor-ui';
 
 /** 注册本提供方的执行器界面。 */
 export function registerFutuExecutorUi(ctx: { readonly effect?: (fn: () => () => void, label?: string) => void }): void {
@@ -15,5 +15,6 @@ export function registerFutuExecutorUi(ctx: { readonly effect?: (fn: () => () =>
     mark: '富',
     accent: '#f08c3a',
     name: (pluginId) => { const part = pluginId.split('.').at(-1); return part === 'hk' ? '富途港股' : part === 'us' ? '富途美股' : part === 'sh' ? '富途沪市' : part === 'sz' ? '富途深市' : '富途'; },
+    symbolIdentity: nameAndCodeIdentity,
   });
 }
