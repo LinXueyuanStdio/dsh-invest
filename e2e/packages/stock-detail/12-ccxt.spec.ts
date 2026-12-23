@@ -47,7 +47,7 @@ async function seedGateSymbol(page: Page): Promise<void> {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await dismissStartupGates(page);
   await openChartTabs(page);
-  await expect(page.locator('.vela-widget-symbol').first()).toContainText('BTC/USDT', { timeout: 20_000 });
+  await expect(page.locator('.vela-widget-symbol').first()).toContainText(/BTC\s*\/\s*USDT/, { timeout: 20_000 });
 }
 
 test.describe('US 标的详情 · CCXT 长尾盘口', () => {

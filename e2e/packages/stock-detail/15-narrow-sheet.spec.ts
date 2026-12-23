@@ -188,8 +188,8 @@ test.describe('US 标的详情 · 窄档底部抽屉', () => {
     expect(Math.abs(wide.panel!.h - wide.main!.h)).toBeLessThanOrEqual(2);
     await shot(page, testInfo, 's17-wide-column');
 
-    // 低于 900px 宽档阈值时退回抽屉，画布重新占满整行（900 本身是宽档）。
-    await page.setViewportSize({ width: 880, height: 800 });
+    // 图表容器低于 860px 时退回抽屉，画布重新占满整行。
+    await page.setViewportSize({ width: 820, height: 800 });
     await page.waitForTimeout(800);
     const mid = await factsOf(page);
     expect(mid.main).not.toBeNull();
