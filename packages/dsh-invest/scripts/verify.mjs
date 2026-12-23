@@ -519,10 +519,10 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   );
   // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  // 十八条 effect:交易动作、详情动作、目录动作、行情动作、设置动作、图表文档动作、回测动作、
+  // 十九条 effect:模拟盘订单流、交易动作、详情动作、目录动作、行情动作、设置动作、图表文档动作、回测动作、
   // 图表回测动作、invest 运行时、provider 配置注册表、invest Hub、dataset hub/reader、scene 账本、
   // 实盘 detach 动作、消息中心、最后那条清理链(其余两条随宿主服务到位/缺席增减)。
-  check(cleanups.length === 18 && typeof cleanups[0] === 'function',
+  check(cleanups.length === 19 && typeof cleanups[0] === 'function',
     'apply 登记了清理函数(交易/详情/目录/设置/图表/回测/实盘动作 + invest 运行时 + 路由内部 + 最后那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
@@ -637,8 +637,8 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
       return { dispose() {} };
     },
   });
-  // Hub + dataset hub/reader + scene 账本 + provider 配置 + 交易动作 + 详情动作 + 目录动作 + 行情动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 消息中心 + 最后那条清理链。
-  check(cleanups.length === 18, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  // Hub + dataset hub/reader + scene 账本 + 模拟盘订单流 + provider 配置 + 交易动作 + 详情动作 + 目录动作 + 行情动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 消息中心 + 最后那条清理链。
+  check(cleanups.length === 19, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));
@@ -647,6 +647,8 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   check(health?.storage?.persistent === true, '存储可持久化时 persistent 为真',
     JSON.stringify(health?.storage));
   // 按标签找存储那条:顺序会随 apply 里的接线变化,标签不会。
+  check(typeof cleanups[effectLabels.indexOf('invest:paper-order-flow')] === 'function',
+    '模拟盘订单流随工作区释放', String(cleanups.length));
   const storageCleanup = cleanups[effectLabels.indexOf('dsh-invest: storage')];
   storageCleanup?.();
   await new Promise((resolve) => { setTimeout(resolve, 0); });

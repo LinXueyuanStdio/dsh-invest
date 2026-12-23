@@ -10,5 +10,23 @@
     "line": 446,
     "text": "const prefix = code.lastIndexOf(':');",
     "reason": "provider 自己的交易对语法（ccxt 结算段）"
+  },
+  {
+    "file": "packages/client/dsh-invest-executor-ticket/src/OrderFormTicket.tsx",
+    "line": 193,
+    "text": "const pair = instrument.split(':').at(-1)?.replace(/[/_-]/g, '').toUpperCase() ?? '';",
+    "reason": "外汇票据的数量单位从展示标的取货币对，不是标的身份解析"
+  },
+  {
+    "file": "packages/dsh-invest/src/shared/browser.ts",
+    "line": 89,
+    "text": "const lastColon = text.lastIndexOf(':');",
+    "reason": "IPv6 地址解析的冒号，不是标的"
+  },
+  {
+    "file": "packages/dsh-invest/src/shared/browser.ts",
+    "line": 97,
+    "text": "const parts = text.split('::');",
+    "reason": "IPv6 地址压缩段的拆分，不是标的"
   }
 ]

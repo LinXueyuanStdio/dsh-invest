@@ -21,6 +21,18 @@ const primitiveStubAlias = [{
 }];
 
 /*
+ * 核心测试会 import provider 的 src（例如统一的模拟盘 fixture），它们从包的导出面
+ * 取 `dsh-invest/identity` 等子路径、从 `dsh-invest-shared` 取 SheetJS。vitest
+ * 还没构建 `lib/`，所以和 provider 自己的 vitest 配置一样把这些路径指向源码。
+ */
+const workspaceSourceAlias = [
+  { find: /^dsh-invest\/identity$/, replacement: fileURLToPath(new URL('./src/identity.ts', import.meta.url)) },
+  { find: /^dsh-invest\/testing$/, replacement: fileURLToPath(new URL('./src/testing.ts', import.meta.url)) },
+  { find: /^dsh-invest\/client\/service$/, replacement: fileURLToPath(new URL('./src/client/service.ts', import.meta.url)) },
+  { find: /^dsh-invest-shared$/, replacement: fileURLToPath(new URL('../dsh-invest-shared/src/index.ts', import.meta.url)) },
+];
+
+/*
  * 两个项目而不是一个:host 侧是纯 node,浏览器侧要 jsdom 与 React 的 act 环境。
  * 用 `projects` 而不是按文件加 `@vitest-environment` 文档块,是为了让「哪一侧的
  * 代码坏了」在报告里一眼可辨。
@@ -42,6 +54,7 @@ export default defineConfig({
           // 出站闸门是进程级的,用例之间必须清空(见 tests/host/setup.ts)。
           setupFiles: ['tests/host/setup.ts'],
         },
+        resolve: { alias: workspaceSourceAlias },
       },
       {
         test: {
@@ -52,7 +65,7 @@ export default defineConfig({
         },
         // 只有浏览器半会 value-import 宿主原语,所以 alias 也只进这个项目:
         // host 项目的模块图里没有它,给它一条 alias 只会让人以为那边也用。
-        resolve: { alias: primitiveStubAlias },
+        resolve: { alias: [...workspaceSourceAlias, ...primitiveStubAlias] },
       },
     ],
   },
