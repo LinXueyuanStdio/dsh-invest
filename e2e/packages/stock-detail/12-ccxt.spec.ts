@@ -36,7 +36,7 @@ async function seedGateSymbol(page: Page): Promise<void> {
       body: JSON.stringify({
         patch: {
           symbol: target,
-          instrument: { venue: 'ccxt.gate', ticker: 'BTC/USDT' },
+          instrument: { venue: 'ccxt.gate', market: 'spot', ticker: 'BTC/USDT' },
         },
         baseRevision: doc.revision,
       }),

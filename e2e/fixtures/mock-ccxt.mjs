@@ -164,8 +164,9 @@ class MockExchange {
    * 只回一帧，之后挂住（真实 `watchOrderBook` 也是长等待，不会每次立刻 resolve）。
    */
   async watchOrderBook(symbol, limit) {
-    if (this.bookWatched === true) return new Promise(() => {});
-    this.bookWatched = true;
+    // 与真实推送一致：每次 watch 等待一拍再返回最新快照；多个订阅者各自都能拿到，
+    // 不能只服务第一个然后挂住（面板重建/重试会产生新的订阅）。
+    await new Promise((resolve) => { setTimeout(resolve, 250); });
     return this.fetchOrderBook(symbol, limit ?? 5);
   }
 
@@ -282,6 +283,10 @@ for (const id of IDS) {
     constructor(config) { super(id, config); }
   };
 }
+
+// 真 ccxt 的 Pro 命名空间有 WebSocket 的 watch* 实现；mock 的 REST 类已实现
+// watchOrderBook，把它同时挂到 pro 上，订阅侧的能力探测才会声明 orderbook。
+table.pro = table;
 
 export default table;
 export const exchanges = IDS;
