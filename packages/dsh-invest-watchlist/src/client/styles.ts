@@ -2514,7 +2514,9 @@ const CSS = `
   --wl-accent: #4d8dff;
   position: fixed;
   inset: 0;
-  z-index: 9000;
+  /* 高于宿主 Modal(1000)，但低于宿主 Menu 门户(1100)：管理页里的分享菜单
+     必须能在遮罩之上点到；再往上抬会把菜单埋掉。 */
+  z-index: 1050;
   display: flex;
   align-items: center;
   justify-content: center;

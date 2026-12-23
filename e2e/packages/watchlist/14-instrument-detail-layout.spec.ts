@@ -44,7 +44,7 @@ test.describe('US-14 标的详情主从布局', () => {
     await expect(topbar.locator('.vela-widget-tf').filter({ hasText: /^1D$/ }).first()).toBeVisible();
     await expect(topbar.locator('.vela-widget-tf').filter({ hasText: /^1M$/ }).first()).toBeVisible();
     await expect(topbar.locator('.vela-widget-symbol')).toHaveCount(0);
-    await expect(topbar.locator('.vela-widget-indicators')).toBeVisible();
+    await expect(topbar.locator('[data-action-id="dsh-invest-indicator--picker"]')).toBeVisible();
     await expect(topbar.locator('.vela-widget-style')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us14-default-sidebar.png'), fullPage: true });
 
