@@ -19,6 +19,7 @@ import type {
   LocalizedText,
   MarketFamily,
   OrderFill,
+  OrderForm,
   OrderIntent,
   PaperBar,
   PaperMarketData,
@@ -28,7 +29,7 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import {
-  createCashPaperExecutor, createFlowOrders, readDepthState,
+  createCashPaperExecutor, createFlowOrders, readDepthState, restoreDepthState, sweepDepth,
   isChiNext, isStarMarket, ashareQuantityRuleOf, type CashPaperMarketSession,
 } from 'dsh-invest-executor-paper';
 import { executionError, paperExecutionError } from './execution-error.ts';
@@ -379,15 +380,16 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     return intent.side === 'buy' ? price * qty + feeOf(price * qty) : qty;
   }
 
+  async function readFlow(ticker: string) {
+    if (!data?.orderFlow) return undefined;
+    const query = queryOf(ticker);
+    const session = await data.session?.(query, now());
+    if (session && !session.open) return null;
+    return flowOf(data, query);
+  }
+
   const orders = createFlowOrders({
-    books, now,
-    read: async (ticker) => {
-      if (!data?.orderFlow) return undefined;
-      const query = queryOf(ticker);
-      const session = await data.session?.(query, now());
-      if (session && !session.open) return null;
-      return flowOf(data, query);
-    },
+    books, now, read: readFlow,
     fill: (book, intent, price) => applyFill(book, intent, price, now()),
     available: (book, intent) => intent.side === 'buy'
       ? book.cash : book.positions[instrumentKeyOf(intent.instrument)]?.qty ?? 0,
@@ -435,6 +437,20 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     };
   }
 
+  function checkedTicker(instrument: InstrumentRef): string {
+    const located = symbolOf(options.venue, instrument);
+    if ('error' in located) throw paperExecutionError(located.error);
+    if (instrument.market !== undefined && instrument.market !== options.marketType) {
+      throw paperExecutionError('history-venue-mismatch');
+    }
+    if ((crypto && !/^[A-Z0-9]+USDT$/.test(located.symbol)) ||
+        (options.family === 'fx' && !/^[A-Z]{3}USD(?:_S)?$/.test(located.symbol))) {
+      throw executionError('not-covered', 'paper-quote-currency-mismatch');
+    }
+    return located.symbol;
+  }
+
+  const settlementDays = options.family === 'stock' ? 1 : 0;
   return {
     id: options.id,
     venue: options.venue,
@@ -446,7 +462,7 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     supportsShort: false,
     fees: { makerBps: feeBps, takerBps: feeBps },
     timeframe: TIMEFRAME,
-    settlementDays: options.family === 'stock' ? 1 : 0,
+    settlementDays,
     description: {
       zh: `${options.label.zh} 模拟盘：${data?.orderFlow ? '按盘口估算排队' : '按日线撮合'}、只做多${feeBps > 0 ? `、手续费 ${String(feeBps)} bps` : '、不计手续费'}`,
       en: `${options.label.en} paper: ${data?.orderFlow ? 'estimated queue from depth' : 'daily bars'}, long-only${feeBps > 0 ? `, ${String(feeBps)} bps fee` : ', no fees'}`,
@@ -456,26 +472,58 @@ export function createInfowayPaperExecutor(options: InfowayPaperOptions): Infowa
     orderTypes: ['limit', 'market'],
     selectable: true,
 
+    async orderForm({ ticker }): Promise<OrderForm> {
+      checkedTicker({ venue: options.venue, ticker });
+      return {
+        currency: options.settleCurrency,
+        entries: [
+          { type: 'limit', fields: ['price'] },
+          { type: 'market', fields: [], reference: data?.orderFlow ? 'book-mid' : 'last' },
+        ],
+        quantity: {
+          unit: options.family === 'stock' ? 'share' : 'coin', minQty, step: quantityStep,
+          ...(crypto ? { precision: 6 } : {}),
+        },
+        price: {},
+        settlement: { days: settlementDays },
+        feeds: data?.orderFlow ? ['book'] : [],
+      };
+    },
+
+    async previewOrder(intent) {
+      const ticker = checkedTicker(intent.instrument);
+      const qty = sizeOf(intent.qty);
+      let price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+      const issues: string[] = [];
+      if (data?.orderFlow && intent.type === 'market') {
+        const flow = await readFlow(ticker).catch(() => null);
+        if (!flow) issues.push('paper-orderbook-unavailable');
+        else {
+          // 预演不能更新账本里的盘口时间，也不能再用已经吃掉的档位。
+          const scratch = {};
+          const book = books.get(intent.executorSessionId || 'default');
+          if (book) restoreDepthState(scratch, readDepthState(book));
+          const take = sweepDepth(scratch, flow, intent.side, qty);
+          if (take.qty < qty) issues.push('paper-insufficient-depth');
+          else price = take.price;
+        }
+      }
+      if (!finite(price) || price <= 0 || !Number.isFinite(qty * price)) issues.push('price-required');
+      if (issues.length > 0) return { qty, price: 0, notional: 0, issues };
+      const notional = qty * price;
+      return { qty, price, notional, fee: feeOf(notional), issues };
+    },
+
     async place(intent, account) {
       const sessionId = intent.executorSessionId === '' ? 'default' : intent.executorSessionId;
       const book = bookOf(account, sessionId);
       const at = now();
-      const located = symbolOf(options.venue, intent.instrument);
-      if ('error' in located) throw paperExecutionError(located.error);
-
-      if (intent.instrument.market !== undefined && intent.instrument.market !== options.marketType) {
-        throw paperExecutionError('history-venue-mismatch');
-      }
-      if ((crypto && !/^[A-Z0-9]+USDT$/.test(located.symbol)) ||
-          (options.family === 'fx' && !/^[A-Z]{3}USD(?:_S)?$/.test(located.symbol))) {
-        throw executionError('not-covered', 'paper-quote-currency-mismatch');
-      }
-
+      const ticker = checkedTicker(intent.instrument);
       const qty = sizeOf(intent.qty);
       const adjusted: OrderIntent = qty === intent.qty ? intent : { ...intent, qty };
       const result = await orders.place(book, adjusted, account);
       if (result !== undefined) return result;
-      const bar = await barOf(located.symbol);
+      const bar = await barOf(ticker);
       let price: number;
       if (bar !== undefined) {
         const matched = matchOf(intent, bar);
@@ -625,7 +673,7 @@ export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): Tr
     return 1_000;
   }
 
-  return createCashPaperExecutor({
+  const executor = createCashPaperExecutor({
     scope: options.scope,
     id: options.id,
     venue: options.venue,
@@ -668,4 +716,17 @@ export function createInfowayCnPaperExecutor(options: InfowayCnPaperOptions): Tr
     },
     ...(options.now === undefined ? {} : { now: options.now }),
   });
+  return {
+    ...executor,
+    async orderForm(input) {
+      const form = await executor.orderForm!(input);
+      if (!form) return undefined;
+      return {
+        ...form,
+        feeds: data?.orderFlow ? ['book'] : [],
+        entries: form.entries.map((entry) => entry.type === 'market' && data?.orderFlow
+          ? { ...entry, reference: 'book-mid' as const } : entry),
+      };
+    },
+  };
 }

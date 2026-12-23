@@ -557,6 +557,16 @@ describe('Infoway 盘口模拟盘', () => {
     }
   });
 
+  it('预演按现货步长与盘口估算跨档费用，不占用深度也不写账本', async () => {
+    const { executor, account, instrument } = online('infoway.crypto', async () => depth());
+    const intent = marketIntent({ instrument, qty: 100.0000009, referencePrice: 99 });
+    const preview = await executor.previewOrder!(intent, account);
+    expect(preview).toMatchObject({ qty: 100, price: 100.6, notional: 10060, fee: 10.06, issues: [] });
+    expect(executor.readState!('es-1')).toBeUndefined();
+    expect(await executor.place(intent, account)).toMatchObject({ qty: 100, notional: 10060, feeNotional: 10.06 });
+    expect(await executor.previewOrder!(intent, account)).toMatchObject({ issues: ['paper-insufficient-depth'] });
+  });
+
   it('现货余额按未成交部分连同估算费用冻结，卖单锁定持仓', async () => {
     const { executor, instrument, account } = online('infoway.crypto', async () => depth(), 10010);
     await executor.place(limitIntent(100, { instrument, qty: 100 }), account);
