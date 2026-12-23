@@ -391,7 +391,7 @@ export function createIndicatorStore(options: {
   const workspaceKey = options.workspaceKey ?? '';
   ensureMySource(db);
   if (workspaceDb !== undefined) ensureMySource(workspaceDb);
-  let officialAttempted = false;
+  let officialAttempt: Promise<void> | undefined;
 
   const sourceOfRow = (row: Row): IndicatorSourceRecord => ({
     id: String(row['id']),
@@ -638,17 +638,23 @@ export function createIndicatorStore(options: {
     return { source, inserted, updated, removed, skipped: false };
   };
 
-  const ensureOfficial = async (): Promise<void> => {
-    if (officialAttempted) return;
-    officialAttempted = true;
-    const input = officialSourceInput(env);
-    if (input === undefined) return;
-    try {
-      await importSource(input, { official: true, trusted: true });
-    } catch (error) {
-      recordFailure(input, error);
-      warn(`[dsh-invest] 官方指标源不可用:${error instanceof Error ? error.message : String(error)}`);
-    }
+  /*
+   * 缓存的是在飞的那次 promise，不只是「尝试过」的布尔：多个路由（首次打开
+   * 选择器会并发 /sources 与 /search）同时调用时，后来的必须等同一次导入写完
+   * 再读，否则会看到只有原生 6 条的半成品。
+   */
+  const ensureOfficial = (): Promise<void> => {
+    officialAttempt ??= (async () => {
+      const input = officialSourceInput(env);
+      if (input === undefined) return;
+      try {
+        await importSource(input, { official: true, trusted: true });
+      } catch (error) {
+        recordFailure(input, error);
+        warn(`[dsh-invest] 官方指标源不可用:${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
+    return officialAttempt;
   };
 
   /** 当前所有来源 revision 的摘要。 */

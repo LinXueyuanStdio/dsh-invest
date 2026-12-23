@@ -185,9 +185,20 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     const owner = identity;
     try {
       const next = await shell.charts.list();
-      setLoaded((current) => (current === null || current.identity !== owner
-        ? { identity: owner, list: next }
-        : { identity: owner, list: { ...next, open: current.list.open, active: current.list.active } }));
+      setLoaded((current) => {
+        if (current === null || current.identity !== owner) return { identity: owner, list: next };
+        /*
+         * 这是「摘要刷新」，可能是更早发出的一次 list —— 新建刚回来的图它没见过。
+         * 直接以它的 charts 为准会把 open 里已经有的新图过滤掉（openedCharts 找不到
+         * 摘要就不画），表现就是点了 + 但标签没多。保留当前打开着、这次响应还没带的。
+         */
+        const seen = new Set(next.charts.map((chart) => chart.slug));
+        const charts = [...next.charts];
+        for (const chart of current.list.charts) {
+          if (current.list.open.includes(chart.slug) && !seen.has(chart.slug)) charts.push(chart);
+        }
+        return { identity: owner, list: { ...next, charts, open: current.list.open, active: current.list.active } };
+      });
     } catch {
       // 名字刷新失败不该盖掉已经画出来的标签；下一次列表请求会纠正。
     }

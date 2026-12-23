@@ -607,7 +607,7 @@ async function main() {
      * 镜像装的时候 pnpm 的 registry 也必须跟着换，否则只是把 tarball 换了来源。
      */
     const installMode = process.env.DSH_E2E_INSTALL || 'local';
-    const mirrorRegistry = process.env.DSH_E2E_REGISTRY ?? 'https://registry.npmmirror.com';
+    const mirrorRegistry = process.env.DSH_E2E_REGISTRY || 'https://registry.npmmirror.com';
     if (installMode === 'mirror') {
       env.npm_config_registry = mirrorRegistry;
       env.NPM_CONFIG_REGISTRY = mirrorRegistry;
@@ -646,8 +646,8 @@ async function main() {
       .some((entry) => entry.trim().replace(/\\/gu, '/').replace(/\/+$/u, '') === 'e2e/integrations');
     const bundles = [];
     if (installMode === 'mirror') {
-      const version = process.env.DSH_E2E_MIRROR_VERSION
-        ?? await publishedVersion('dsh-invest-workbench', mirrorRegistry);
+      const version = process.env.DSH_E2E_MIRROR_VERSION?.trim()
+        || await publishedVersion('dsh-invest-workbench', mirrorRegistry);
       bundles.push(`dsh-invest-workbench@${version}`);
       console.info(`[e2e] 国内用户身份：从 ${mirrorRegistry} 装 dsh-invest-workbench@${version}`);
     } else if (docsRun) {
