@@ -469,3 +469,33 @@ it('withdraws unresolved approvals while recovering', async () => {
   expect(appended.filter((entry) => entry.type === 'approval/withdrawn').map((entry) => entry.data))
     .toEqual([{ approvalId: 'a1@cy_1', by: 'policy', reason: 'recovered' }]);
 });
+
+it('同一执行目标的两个 loop 各自使用本会话的风控和审批', async () => {
+  const deps: LoopDeps[] = [];
+  const decisions: string[] = [];
+  const time = fakeTimers();
+  const runtime = createExecutorSessionRuntime({
+    composeOf: () => ({ inbox: () => [], async append() {} }) as unknown as ComposeExecutor,
+    scheduleOf: () => EVERY_MINUTE, timers: time.timers, now: time.now,
+    gatesOf: handle => ({
+      risk: () => ({ verdict: 'deny', reason: handle.id }),
+      approval: async request => {
+        decisions.push(handle.id);
+        return { outcome: 'timeout', decidedBy: 'policy', decidedAt: NOW, decisionSource: 'timeout', policy: request.policy, deadline: request.deadline };
+      },
+    }),
+    createLoop: value => { deps.push(value); return fakeLoop().loop; },
+  });
+  const ids = ['session-first', 'session-second'];
+  for (const id of ids) await runtime.created({ ...handleOf(), id, header: headerOf(id) });
+  const item = {
+    actionId: 'a1', name: 'order.place', actor: 'human', admission: 'immediate', owner: 'executor', args: {},
+    seq: 1, status: 'pending', time: NOW, target: { kind: 'executor', executorId: 'same', accountId: 'same' },
+  } as const;
+  for (const [index, loop] of deps.entries()) {
+    expect(await loop.risk!(item)).toEqual({ verdict: 'deny', reason: ids[index] });
+    await loop.approval!({ policy: 'human', deadline: NOW, summary: 'order' }, item, new AbortController().signal);
+  }
+  expect(decisions).toEqual(ids);
+  for (const id of ids) await runtime.release(id);
+});

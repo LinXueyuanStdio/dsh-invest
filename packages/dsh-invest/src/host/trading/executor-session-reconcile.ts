@@ -117,9 +117,12 @@ function impliedPrice(position: NonNullable<Drift['position']>): number | undefi
   const delta = position.venueQty - position.localQty;
   if (delta === 0) return undefined;
   if (position.localQty === 0) return position.venueAvg > 0 ? position.venueAvg : undefined;
-  const price = (position.venueAvg * position.venueQty - position.localAvg * position.localQty) / delta;
-  if (Number.isFinite(price) && price > 0) return price;
-  return position.venueAvg > 0 ? position.venueAvg : undefined;
+  // 减仓、反手或缺失成本时，首尾均价不足以证明期间的成交价格。
+  if (delta * position.localQty <= 0 || position.localAvg <= 0 || position.venueAvg <= 0) return undefined;
+  const price = position.instrument.market?.startsWith('inverse-')
+    ? delta / (position.venueQty / position.venueAvg - position.localQty / position.localAvg)
+    : (position.venueAvg * position.venueQty - position.localAvg * position.localQty) / delta;
+  return Number.isFinite(price) && price > 0 ? price : undefined;
 }
 
 /**
@@ -192,14 +195,14 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
         : typeof opened.trading.snapshot === 'function'
           ? () => opened.trading.snapshot!(opened.tradingAccount)
           : undefined;
-      const snapshot = read === undefined ? undefined : await read();
-      if (snapshot !== undefined) {
-        venueBook = bookSnapshotOf(snapshot, (opened.trading as { readonly settleCurrency?: string }).settleCurrency);
+      if (read !== undefined) {
+        const snapshot = await read();
+        if (!snapshot || !Array.isArray(snapshot.positions) || !Number.isFinite(snapshot.cash)) {
+          throw new Error('account-snapshot-incomplete');
+        }
+        venueBook = bookSnapshotOf(snapshot, opened.trading.settleCurrency, opened.trading.marketType);
+        if (venueBook.positions.length !== snapshot.positions.length) throw new Error('position-snapshot-incomplete');
       }
-    } catch {
-      venueBook = undefined;
-    }
-    try {
       if (typeof opened.trading.reconcile === 'function') {
         const result = await opened.trading.reconcile(opened.tradingAccount);
         if (!result.ok) {
@@ -211,7 +214,12 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
       }
       if (typeof opened.trading.openOrders === 'function') {
         externalOrders = await opened.trading.openOrders(opened.tradingAccount);
-        const externalIds = new Set(externalOrders.map(idOf).filter((id): id is string => id !== undefined));
+        const externalIds = new Set<string>();
+        for (const order of externalOrders) {
+          const id = idOf(order);
+          if (id === undefined) throw new Error('open-order-identity-missing');
+          externalIds.add(id);
+        }
         const local = Object.values(snapshot.orders).filter((order) =>
           order.executorId === account.executorId
           && order.accountId === account.accountId
@@ -254,7 +262,6 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
           executorId: account.executorId, accountId: account.accountId,
         },
       });
-      await options.append({ v: 2, type: 'reconcile/finished', data: { driftCount: 0, unresolvedCount: 0 } });
       continue;
     }
 
@@ -339,7 +346,8 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
          */
         if (diff.driftClass === 'external-position' && diff.position !== undefined) {
           const delta = diff.position.venueQty - diff.position.localQty;
-          const price = impliedPrice(diff.position);
+          // 真实账户的快照只能证明持仓变化，成交由成交回报或成交查询确认。
+          const price = account.mode === 'paper' ? impliedPrice(diff.position) : undefined;
           if (price !== undefined && Math.abs(delta) > 1e-9) {
             await options.append({
               v: 2,
@@ -355,7 +363,6 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
                 mode: account.mode,
                 qty: Math.abs(delta),
                 price,
-                fee: 0,
                 source: 'external',
               },
             });

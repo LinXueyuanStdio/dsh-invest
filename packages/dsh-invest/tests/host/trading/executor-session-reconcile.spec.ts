@@ -163,12 +163,12 @@ it('adopts an external position: venue 快照写回账本，不再只是挂一�
     side: 'buy',
     qty: 1,
     price: 3_000,
-    fee: 0,
     source: 'external',
     executorId: ACCOUNT.executorId,
     accountId: ACCOUNT.accountId,
     mode: 'paper',
   });
+  expect(fill?.data).not.toHaveProperty('fee');
   const book = appended.find((event) => event.type === 'book/snapshot');
   expect(book?.data).toMatchObject({
     executorId: ACCOUNT.executorId,
@@ -312,4 +312,20 @@ it('adopts an external order into the book once per account', async () => {
   expect(appended.find((event) => event.type === 'book/snapshot')?.data).toMatchObject({
     source: 'venue', positions: [{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 1, avg: 100 }],
   });
+});
+
+it('持仓读取异常不可宣告已完成对账或覆盖上一次快照', async () => {
+  const { appended, run } = rig({ events: [localFilled], snapshot: { cash: 100, positions: [null] } });
+  expect(await run()).toMatchObject({ checked: 1, failed: 1 });
+  expect(typesOf(appended)).toEqual(['reconcile/started', 'reconcile/failed']);
+});
+
+it('减仓只凭仓位均价无法还原成交价，不构造外部成交和手续费', async () => {
+  const { appended, run } = rig({ events: [localFilled], snapshot: {
+    cash: 9950, positions: [{ instrument: { venue: 'binance', ticker: 'BTC/USDT' }, qty: 0.5, avgPrice: 100 }],
+  } });
+  await run();
+  expect(typesOf(appended)).toContain('reconcile/drift');
+  expect(typesOf(appended)).not.toContain('fill/fill');
+  expect(typesOf(appended)).toContain('book/snapshot');
 });

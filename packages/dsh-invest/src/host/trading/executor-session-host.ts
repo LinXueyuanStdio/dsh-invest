@@ -115,6 +115,8 @@ export interface ExecutorSessionHostOptions {
   readonly market?: MarketObservationPort;
   readonly series?: (handle: ExecutorSessionHandle) => readonly MarketSeries[];
   readonly authorize?: PumpAuthorize;
+  /** 在创建循环时绑定会话，两个会话可以使用相同的交易目标。 */
+  readonly gatesOf?: (handle: ExecutorSessionHandle) => { risk: RiskGate; approval: ApprovalGate };
   readonly risk?: RiskGate;
   readonly approval?: ApprovalGate;
   /**
@@ -634,6 +636,7 @@ export function createExecutorSessionHost(
     ...(options.market === undefined ? {} : { market: options.market }),
     ...(options.series === undefined ? {} : { series: options.series }),
     ...(options.authorize === undefined ? {} : { authorize: options.authorize }),
+    ...(options.gatesOf === undefined ? {} : { gatesOf: options.gatesOf }),
     ...(options.risk === undefined ? {} : { risk: options.risk }),
     ...(options.approval === undefined ? {} : { approval: options.approval }),
     ...(options.onUnknown === undefined ? {} : { onUnknown: options.onUnknown }),
