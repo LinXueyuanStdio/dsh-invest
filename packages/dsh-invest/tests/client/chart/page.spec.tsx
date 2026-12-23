@@ -1322,7 +1322,7 @@ describe('卸载', () => {
     await settle();
     expect(fake.created).toHaveLength(1);
     first.unmount();
-    // 清理是异步的(先 flush 再 stop/destroy),所以等一轮微任务再断言。
+    // 控制器在微任务里销毁，所以等一轮微任务再断言。
     await settle();
     expect(controller().calls.destroy).toBe(1);
 
@@ -1346,7 +1346,7 @@ describe('卸载', () => {
     expect(fake.created).toHaveLength(0);
   });
 
-  it('切到另一张图时旧控制器在提交阶段就销毁,不等 passive cleanup', async () => {
+  it('切到另一张图时旧控制器在提交后的微任务里销毁,不等 passive cleanup', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     let setSlug: (slug: string) => void = () => { /* 挂载后才有效 */ };
     function Host(): ReturnType<typeof createElement> {
@@ -1363,7 +1363,10 @@ describe('卸载', () => {
       flushSync(() => { setSlug('eth-1h'); });
       destroyedDuringCommit = first.calls.destroy;
     });
-    expect(destroyedDuringCommit).toBe(1);
+    // 提交阶段先排队：React 还要清理旧子树，Vela 不能抢先对已移除的节点 removeChild。
+    expect(destroyedDuringCommit).toBe(0);
+    await settle();
+    expect(first.calls.destroy).toBe(1);
     view.unmount();
   });
 });

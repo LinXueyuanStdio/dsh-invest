@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-forex-factory",
   "description": "本周全球经济日历，含时间、国家、影响级别、预期与前值；无需 API Key，免费；可选。 | This week's global economic calendar with time, country, impact level, forecast and previous values; no API key needed, free; optional.",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
