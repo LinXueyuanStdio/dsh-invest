@@ -2352,9 +2352,6 @@ importers:
       motion:
         specifier: ^12.43.0
         version: 12.43.0(@emotion/is-prop-valid@1.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      ws:
-        specifier: ^8.23.4
-        version: 8.23.4(bufferutil@4.1.0)
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -2458,6 +2455,9 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4(bufferutil@4.1.0)
 
   packages/dsh-invest-ai:
     dependencies:

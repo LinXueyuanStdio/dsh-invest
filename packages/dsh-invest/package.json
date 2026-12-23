@@ -114,7 +114,8 @@
     "@deepseek-ai/dsh-client-ui-slots": ">=0.2.2-rc.1",
     "@deepseek-ai/schemastery": "^3.18.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "ws": ">=8.18.0 <9"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-client-ui-dockkit": {
@@ -127,6 +128,9 @@
       "optional": true
     },
     "react-dom": {
+      "optional": true
+    },
+    "ws": {
       "optional": true
     }
   },
@@ -163,7 +167,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.5",
@@ -177,7 +182,6 @@
     "lucide": "^1.91.0",
     "lucide-react": "^1.88.0",
     "motion": "^12.43.0",
-    "ws": "^8.23.4",
     "zod": "4.6.6"
   }
 }

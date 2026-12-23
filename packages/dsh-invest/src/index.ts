@@ -38,7 +38,7 @@ import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer } from './host/ws-runtime.ts';
 import {
   type ConfigInput,
   resolveExperienceImprovement,

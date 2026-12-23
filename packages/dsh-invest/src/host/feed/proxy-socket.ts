@@ -8,7 +8,7 @@
  * @module dsh-invest/host/feed/proxy-socket
  */
 
-import { WebSocket } from 'ws';
+import { WebSocket } from '../ws-runtime.ts';
 import type { LiveSocket } from './live.ts';
 import { openProxiedTunnel, parseProxyUrl } from './proxy.ts';
 import type { ProxySettings } from '../../shared/settings.ts';
