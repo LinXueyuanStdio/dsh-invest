@@ -4529,8 +4529,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         eventsOf: () => persistence.read(handle.id),
         pricingOf: async (account) => {
           const { trading, tradingAccount } = await openTradingExecution(account);
+          const state = account.mode === 'paper' ? 'connected'
+            : (await trading.probe?.(tradingAccount))?.state ?? 'unreachable';
           const amount = trading.riskNotional;
           return {
+            state,
+            equity: async () => (await trading.snapshot?.(tradingAccount))?.equity,
             ...(trading.marketType === undefined ? {} : { market: trading.marketType }),
             ...(amount === undefined ? {} : {
               amount: (instrument, side, qty, price) => amount(instrument.ticker, side, qty, price, tradingAccount),

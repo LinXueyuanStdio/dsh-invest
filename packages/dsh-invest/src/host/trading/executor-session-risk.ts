@@ -27,6 +27,7 @@ const APPROVAL_TIMEOUT_MS = 120_000;
 interface SessionBook {
   readonly positions: Map<string, { qty: number; cost: number; instrument: import('../../shared/trading/types.ts').OrderInstrumentRef }>;
   realized: number;
+  consecutiveLosses: number;
   filledNotional: number;
   acceptedOrders: number;
   pnl: number;
@@ -36,6 +37,8 @@ interface SessionBook {
 }
 
 interface Pricing {
+  readonly state?: RiskInput['account']['state'];
+  equity?(): Promise<number | undefined>;
   readonly market?: string;
   amount?(instrument: OrderInstrumentRef, side: 'buy' | 'sell', qty: number, price: number): number | Promise<number>;
 }
@@ -84,28 +87,32 @@ function lastPriceOf(book: SessionBook, instrument: import('../../shared/trading
   return undefined;
 }
 
-function applyFill(book: SessionBook, instrument: import('../../shared/trading/types.ts').OrderInstrumentRef, side: string, qty: number, price: number): void {
+/** 反向合约的成本保存为价格倒数，平仓损益直接以结算币计。 */
+function applyFill(book: SessionBook, instrument: OrderInstrumentRef, side: string, qty: number, price: number,
+  size: number, inverse: boolean): number | undefined {
   const key = instrumentKey(instrument);
   book.lastPrice.set(key, price);
   const entry = book.positions.get(key) ?? { qty: 0, cost: 0, instrument };
+  const unit = inverse ? 1 / price : price;
   let remaining = qty;
   const sign = side === 'buy' ? 1 : -1;
+  let realized: number | undefined;
   if (entry.qty !== 0 && Math.sign(entry.qty) !== sign) {
-    const held = Math.abs(entry.qty);
-    const closed = Math.min(held, remaining);
+    const closed = Math.min(Math.abs(entry.qty), remaining);
     const average = entry.cost / entry.qty;
-    const realized = (price - average) * closed * Math.sign(entry.qty);
+    realized = (inverse ? average - unit : unit - average) * size * closed * Math.sign(entry.qty);
+    if (!Number.isFinite(realized)) throw new Error('invalid-pnl');
     book.realized += realized;
-    book.pnl += realized;
     entry.qty -= closed * Math.sign(entry.qty);
-    entry.cost -= average * closed * Math.sign(entry.qty);
+    entry.cost = entry.qty * average;
     remaining -= closed;
   }
   if (remaining > 0) {
     entry.qty += sign * remaining;
-    entry.cost += sign * remaining * price;
+    entry.cost += sign * remaining * unit;
   }
   book.positions.set(key, entry);
+  return realized;
 }
 
 type Row = Record<string, unknown>;
@@ -121,7 +128,7 @@ async function amountOf(pricing: Pricing, instrument: OrderInstrumentRef, side: 
 /** 按成交去重。只有没有逐笔事实的旧订单才使用累计回报，不能把成交和终态再相加。 */
 async function foldBook(events: readonly ExecutorEvent[], at: number, account: ComposedAccount, pricing: Pricing) {
   const book: SessionBook = {
-    positions: new Map(), realized: 0, filledNotional: 0, acceptedOrders: 0, pnl: 0, killSwitch: false, lastPrice: new Map(),
+    positions: new Map(), realized: 0, consecutiveLosses: 0, filledNotional: 0, acceptedOrders: 0, pnl: 0, killSwitch: false, lastPrice: new Map(),
   };
   const today = dayOf(at);
   const orders = new Map<string, Row>();
@@ -156,6 +163,7 @@ async function foldBook(events: readonly ExecutorEvent[], at: number, account: C
       fills.push({ data: { ...order, qty: missing }, time: Number(order['at']), id });
     }
   }
+  const outcomes = new Map<string, number>();
   for (const { data, time, id } of fills) {
     const order = orders.get(id);
     const instrument = orderInstrumentRefOf(data['instrument'] ?? order?.['instrument'], pricing.market);
@@ -163,9 +171,23 @@ async function foldBook(events: readonly ExecutorEvent[], at: number, account: C
     const qty = positive(data['qty']);
     const price = positive(data['price']);
     if (!instrument || !qty || !price || (side !== 'buy' && side !== 'sell')) throw new Error('invalid-fill');
-    applyFill(book, instrument, side, qty, price);
-    if (dayOf(time) === today) book.filledNotional += await amountOf(pricing, instrument, side, qty, price);
+    const market = pricing.market ?? instrument.market;
+    const inverse = market?.startsWith('inverse-') === true;
+    const linear = market?.startsWith('linear-') === true;
+    const amount = await amountOf(pricing, instrument, side, qty, price);
+    const size = inverse ? amount / qty : linear ? amount / (qty * price) : 1;
+    const realized = applyFill(book, instrument, side, qty, price, size, inverse);
+    if (dayOf(time) === today) {
+      book.filledNotional += amount;
+      book.pnl += realized ?? 0;
+    }
+    if (realized !== undefined) {
+      const net = (outcomes.get(id) ?? 0) + realized;
+      outcomes.delete(id);
+      outcomes.set(id, net);
+    }
   }
+  for (const net of outcomes.values()) book.consecutiveLosses = net < 0 ? book.consecutiveLosses + 1 : 0;
   book.acceptedOrders = counted.size;
   return { book, orders, totals };
 }
@@ -244,33 +266,15 @@ function intentOf(
 export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGate {
   const now = options.now ?? Date.now;
   return async (item) => {
-    /*
-     * 账户级设置也跟随会话的风控规则：full-access 直接过，human-approval 仍然 ask。
-     * 票据里不允许再另写一套「账户设置永远免审」的旁路。
-     */
-    if (item.name === 'account.setMarginMode' || item.name === 'account.setPositionMode') {
-      const executorSessionId = options.sessionOfTarget(item.target);
-      if (executorSessionId === undefined) return { verdict: 'deny', reason: 'session-unresolved' };
-      const policy = limitsOf(options.headerOf(executorSessionId));
-      if (policy === undefined) return { verdict: 'deny', reason: 'risk-policy-missing' };
-      if (policy.mode !== 'human-approval') return { verdict: 'allow' };
-      return {
-        verdict: 'ask',
-        request: {
-          policy: 'human',
-          deadline: (options.now ?? Date.now)() + APPROVAL_TIMEOUT_MS,
-          summary: '账户设置前需要人工确认',
-        },
-      };
-    }
+    const setting = item.name === 'account.setMarginMode' || item.name === 'account.setPositionMode';
     const modifying = item.name === 'order.modify';
-    if (!modifying && item.name !== 'order.place') return { verdict: 'allow' };
+    if (!setting && !modifying && item.name !== 'order.place') return { verdict: 'allow' };
     const executorSessionId = options.sessionOfTarget(item.target);
     if (executorSessionId === undefined) return { verdict: 'deny', reason: 'session-unresolved' };
     const args = record(item.args);
     if (args === undefined) return { verdict: 'deny', reason: 'bad-args' };
     // 预演不产生订单：闸门放行，限额判定由调用方按 snapshot 的 policy 自查。
-    if (!modifying && args['dryRun'] === true) return { verdict: 'allow' };
+    if (!setting && !modifying && args['dryRun'] === true) return { verdict: 'allow' };
     const header = options.headerOf(executorSessionId);
     const policy = limitsOf(header);
     if (policy === undefined) return { verdict: 'deny', reason: 'risk-policy-missing' };
@@ -282,12 +286,23 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
     const at = now();
     try {
       const pricing = await options.pricingOf?.(account) ?? {};
-      const { book, orders, totals } = await foldBook(await options.eventsOf(executorSessionId), at, account, pricing);
+      const state = account.mode === 'paper' ? 'connected' : pricing.state;
+      if (state !== 'connected') return { verdict: 'deny', reason: 'account-unavailable' };
+      const events = await options.eventsOf(executorSessionId);
+      if (setting) {
+        const latched = events.reduce((prior, event) => event.type === 'risk/kill-switch'
+          ? record(event.data)?.['latched'] === true : prior, false);
+        if (latched) return { verdict: 'deny', reason: 'kill-switch: latched' };
+        if (policy.mode !== 'human-approval') return { verdict: 'allow' };
+        return { verdict: 'ask', request: { policy: 'human', deadline: at + APPROVAL_TIMEOUT_MS, summary: '账户设置前需要人工确认' } };
+      }
+      const { book, orders, totals } = await foldBook(events, at, account, pricing);
       if (book.killSwitch) return { verdict: 'deny', reason: 'kill-switch: latched' };
       const changeId = modifying ? args['clientOrderId'] : undefined;
       let request = args;
       let found = false;
       let openNotional = 0;
+      const pending = new Map<string, number>();
       for (const [id, order] of orders) {
         if (!modifying && id === (args['clientOrderId'] ?? executorSessionId + '-' + item.actionId)) {
           return { verdict: 'deny', reason: 'duplicate-order' };
@@ -306,7 +321,10 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
           request = { instrument, side, type: 'limit', price, qty: qty - filled };
           found = true;
         } else {
-          openNotional += await amountOf(pricing, instrument, side, qty - filled, price);
+          const value = await amountOf(pricing, instrument, side, qty - filled, price);
+          openNotional += value;
+          const key = instrumentKey(instrument);
+          pending.set(key, (pending.get(key) ?? 0) + value);
         }
       }
       if (modifying && !found) return { verdict: 'deny', reason: 'unknown-order' };
@@ -325,27 +343,35 @@ export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGa
       const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
       const amount = intent.notional ?? await amountOf(pricing, intent.instrument, intent.side, intent.qty, price);
       const cash = account.initialCash ?? 0;
-      const equity = cash > 0 ? cash + book.realized : undefined;
+      const cap = policy.limits.maxLeverage;
+      const equity = account.mode !== 'paper' && cap !== undefined && !intent.reduceOnly
+        ? await pricing.equity?.() : cash > 0 ? cash + book.realized : undefined;
+      if (!intent.reduceOnly && cap !== undefined) {
+        if (!positive(equity)) return { verdict: 'deny', reason: 'equity-unavailable' };
+        if ((intent.leverage ?? account.leverage ?? 1) > cap) return { verdict: 'deny', reason: 'max-leverage' };
+      }
+      const inverse = (pricing.market ?? intent.instrument.market)?.startsWith('inverse-');
       const positions = [];
       for (const entry of book.positions.values()) {
         if (!entry.qty) continue;
         const notional = await amountOf(pricing, entry.instrument, entry.qty > 0 ? 'buy' : 'sell',
-          Math.abs(entry.qty), Math.abs(entry.cost / entry.qty));
+          Math.abs(entry.qty), inverse ? entry.qty / entry.cost : entry.cost / entry.qty);
         positions.push({ instrument: entry.instrument, notional });
       }
       const input: RiskInput = {
         at,
-        account: { id: accountId, state: 'connected' },
+        account: { id: accountId, state },
         executorSession: { id: executorSessionId, status: 'running' },
         intent: { ...intent, notional: amount },
         exposure: {
           positions,
           drawdownPct: equity === undefined || equity >= cash ? 0 : ((cash - equity) / cash) * 100,
-          consecutiveLosses: 0,
-          ...(equity === undefined ? {} : { equity }),
+          consecutiveLosses: book.consecutiveLosses,
+          ...(equity === undefined ? {} : { equity: inverse ? equity * price : equity }),
         },
         day: {
           filledNotional: book.filledNotional, openNotional,
+          pendingForSymbol: pending.get(instrumentKey(intent.instrument)) ?? 0,
           acceptedOrders: book.acceptedOrders,
           pnl: book.pnl,
         },

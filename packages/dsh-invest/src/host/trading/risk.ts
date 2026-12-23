@@ -59,6 +59,8 @@ export interface RiskInput {
     readonly filledNotional: number;
     /** 还挂在交易所、尚未成交的名义；与 filledNotional 一起计入日上限。 */
     readonly openNotional?: number;
+    /** 已在 openNotional 中统计，本字段仅用于单标的持仓上限。 */
+    readonly pendingForSymbol?: number;
     readonly acceptedOrders: number;
     readonly pnl: number;
   };
@@ -206,7 +208,7 @@ export function checkRiskLimits(input: RiskInput, limits: RiskLimits): RiskVerdi
   }
   const current = input.exposure.positions
     .filter((position) => instrumentKeyOf(position.instrument) === key)
-    .reduce((sum, position) => sum + position.notional, 0);
+    .reduce((sum, position) => sum + position.notional, input.day.pendingForSymbol ?? 0);
   if (current + notional > limits.maxPositionNotional) {
     return deny('max-position-notional', `${current + notional} > ${limits.maxPositionNotional}`);
   }

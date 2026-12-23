@@ -238,3 +238,66 @@ it('只减仓必须方向相反且不能反手，条件单仍需审批', async (
   expect(await check(item({ ...ORDER, reduceOnly: true, side: 'sell', qty: 2 }))).toMatchObject({ verdict: 'deny' });
   expect(await check(item({ ...ORDER, side: 'sell', reduceOnly: true, type: 'stop-limit', stopPrice: 500, price: 499 }))).toMatchObject({ verdict: 'ask' });
 });
+
+function roundTrip(market: string, exit: number) {
+  return [600, exit].map((price, i) => ({
+    ...filled(1), type: 'fill/fill', seq: i + 1, at: 500 + i,
+    data: { ...filled(1).data as object, instrument: { ...QQQ, market }, side: i ? 'sell' : 'buy',
+      price, fillId: 'f' + i, clientOrderId: 'order' + i },
+  })) as ExecutorEvent[];
+}
+
+it('只累计当日平仓损益，连续亏损按已平的委托计算', async () => {
+  const events = roundTrip('linear-usdt', 580);
+  const config = header('full-access', [], { maxDailyLoss: 10 });
+  expect(await gate(config, events, 86_401_000)(item(ORDER))).toEqual({ verdict: 'allow' });
+  expect(await gate(config, events)(item(ORDER))).toMatchObject({ reason: expect.stringContaining('max-daily-loss') });
+  expect(await gate(header('full-access', [], { pauseAfterConsecutiveLosses: 1 }), events)(item(ORDER)))
+    .toMatchObject({ reason: expect.stringContaining('consecutive-losses') });
+});
+
+it.each([
+  ['linear-usdt', 0.01, 0.2], // 1 张 × 0.01 × (600 - 580)
+  ['inverse-btc', 100, 100 * (1 / 580 - 1 / 600)],
+] as const)('%s 按结算币计算实际亏损', async (market, size, loss) => {
+  const check = (maxDailyLoss: number) => createExecutorRiskGate({
+    sessionOfTarget: () => SESSION, headerOf: () => header('full-access', [], { maxDailyLoss }),
+    eventsOf: async () => roundTrip(market, 580), now: () => 1000,
+    pricingOf: async () => ({ market, amount: (_ref, _side, qty, price) => qty * size * (market === 'inverse-btc' ? 1 : price) }),
+  })(item({ ...ORDER, instrument: { ...QQQ, market } }));
+  expect(await check(loss * 1.01)).toEqual({ verdict: 'allow' });
+  expect(await check(loss * 0.99)).toMatchObject({ reason: expect.stringContaining('max-daily-loss') });
+});
+
+it('挂单同样占用单标的仓位，不能拆单绕过', async () => {
+  const event = { ...filled(1), type: 'order/ack', data: { ...filled(1).data as object, status: 'ack', filledQty: 0 } } as ExecutorEvent;
+  expect(await gate(header('full-access', []), [event])(item(ORDER)))
+    .toMatchObject({ reason: expect.stringContaining('max-position-notional') });
+});
+
+it('无法确认远端账户可写时，下单和账户设置都拒绝', async () => {
+  const h = header('full-access', []);
+  const remote = { ...h, accounts: h.accounts.map(a => ({ ...a, mode: 'testnet' as const })) };
+  for (const state of [undefined, 'read-only', 'unauthorized', 'unreachable', 'connected'] as const) {
+    const check = createExecutorRiskGate({
+      sessionOfTarget: () => SESSION, headerOf: () => remote, eventsOf: async () => [],
+      pricingOf: async () => state ? { state } : {},
+    });
+    for (const name of ['order.place', 'account.setMarginMode']) {
+      expect(await check({ ...item(ORDER), name })).toMatchObject({ verdict: state === 'connected' ? 'allow' : 'deny' });
+    }
+  }
+});
+
+it('限制杠杆时不能用起始现金替代远端权益，反向合约用报价币比较总敞口', async () => {
+  const h = header('full-access', [], { maxLeverage: 3 });
+  const remote = { ...h, accounts: h.accounts.map(a => ({ ...a, initialCash: 0.001, mode: 'testnet' as const })) };
+  const check = (equity: number | undefined, leverage: number) => createExecutorRiskGate({
+    sessionOfTarget: () => SESSION, headerOf: () => remote, eventsOf: async () => [],
+    pricingOf: async () => ({ state: 'connected', market: 'inverse-btc', amount: () => 100, equity: async () => equity }),
+  })(item({ ...ORDER, instrument: { ...QQQ, market: 'inverse-btc' }, leverage, referencePrice: 50000 }));
+  expect(await check(undefined, 1)).toMatchObject({ reason: 'equity-unavailable' });
+  expect(await check(0.001, 2)).toEqual({ verdict: 'allow' });
+  expect(await check(0.0005, 2)).toMatchObject({ reason: expect.stringContaining('max-leverage') });
+  expect(await check(0.001, 4)).toMatchObject({ reason: 'max-leverage' });
+});
