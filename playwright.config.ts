@@ -44,7 +44,9 @@ export default defineConfig({
     headless: true,
     viewport: { width: 1440, height: 900 },
     screenshot: 'only-on-failure',
-    trace: 'retain-on-failure',
+    // trace 的 screencast 每帧都是一张 JPEG，失败多了产物能到 GB 级；DOM 快照足够定位，
+    // 失败截图仍由上面的 screenshot 保留。重试不再重复录一份 trace。
+    trace: { mode: 'retain-on-first-failure', screenshots: false },
     video: 'off',
   },
 });

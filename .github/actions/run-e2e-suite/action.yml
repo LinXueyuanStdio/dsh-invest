@@ -68,6 +68,9 @@ runs:
       uses: actions/upload-artifact@v7.0.2
       with:
         name: e2e-${{ inputs.suite }}-${{ inputs.platform }}
-        path: artifacts/e2e/
+        # HTML 报告会把 trace/截图复制到 html/data；只传报告即可，避免与 results 目录各传一份。
+        path: |
+          artifacts/e2e/html
+          artifacts/e2e/e2e.log
         if-no-files-found: warn
         retention-days: 7
