@@ -64,14 +64,14 @@ test.describe('US-118 Windows 工作台升级', () => {
 
     const updateButton = detail.getByRole('button', { name: /^(更新到 1\.0\.3|Update to 1\.0\.3)$/ }).first();
     await expect(updateButton).toBeVisible({ timeout: 120_000 });
-    await page.screenshot({ path: testInfo.outputPath('upgrade-detail-before.png') });
+    await page.screenshot({ path: testInfo.outputPath('upgrade-detail-before.png'), timeout: 15_000 });
     await clickThroughGates(page, updateButton, { timeout: 10_000 });
 
     const updateBody = page.locator('[data-plugin-update]');
     await expect(updateBody).toHaveAttribute('data-plugin-update', 'confirm', { timeout: 30_000 });
     const confirm = page.getByRole('button', { name: /^(更新|Update)$/ }).last();
     await expect(confirm).toBeVisible({ timeout: 10_000 });
-    await page.screenshot({ path: testInfo.outputPath('upgrade-confirm.png') });
+    await page.screenshot({ path: testInfo.outputPath('upgrade-confirm.png'), timeout: 15_000 });
     await clickThroughGates(page, confirm, { timeout: 10_000 });
     console.log('[upgrade-repro] 已点击插件页的真实更新，等待插件管理器结果…');
 
@@ -86,7 +86,7 @@ test.describe('US-118 Windows 工作台升级', () => {
     const snapshot = JSON.stringify({ dialogText, output, before, after }, null, 2);
     console.log(`[upgrade-repro] result: ${snapshot}`);
     await testInfo.attach('upgrade-result.json', { body: snapshot, contentType: 'application/json' });
-    await page.screenshot({ path: testInfo.outputPath('upgrade-after.png') }).catch(() => {});
+    await page.screenshot({ path: testInfo.outputPath('upgrade-after.png'), timeout: 15_000 }).catch(() => {});
 
     expect(after.installed ?? '', snapshot).toBe('1.0.3');
   });
