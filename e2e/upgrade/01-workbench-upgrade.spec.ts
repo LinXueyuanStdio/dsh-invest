@@ -1,22 +1,14 @@
 /**
  * 复现 Windows 上 dsh-invest-workbench 从 1.0.2 升级 1.0.3 的真实更新链路。
  *
- * 运行器以 `DSH_E2E_INSTALL=mirror` + `DSH_E2E_MIRROR_VERSION=1.0.2` 装已发布的旧版，
- * 页面点击首页更新按钮后由 DSH 插件管理器真的执行 updateBundle。
+ * 运行器以 `DSH_E2E_INSTALL=mirror` + `DSH_E2E_MIRROR_VERSION=1.0.2` 装已发布的旧版；
+ * 走 DSH 宿主自己的插件页「更新到 1.0.3」，由插件管理器真的执行 updateBundle。
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dshHome } from '../support/env.ts';
-import { openHome } from '../support/home.ts';
-
-interface UpdateReceipt {
-  outcome: string;
-  message?: string;
-  restored?: boolean;
-  from?: string;
-  to?: string;
-}
+import { appUrl, clickThroughGates, passModalGates, suppressOnboarding } from '../support/trading.ts';
 
 function profileState(home: string): { dependency?: string; installed?: string } {
   const profile = join(home, 'profiles', 'web');
@@ -41,34 +33,6 @@ function profileState(home: string): { dependency?: string; installed?: string }
   return { ...(dependency === undefined ? {} : { dependency }), ...(installed === undefined ? {} : { installed }) };
 }
 
-async function waitForReceipt(page: Page, timeoutMs: number): Promise<UpdateReceipt | undefined> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const found = await page.evaluate(() => {
-        const captured = (() => {
-          try {
-            const raw = sessionStorage.getItem('__e2e_update_receipts');
-            const list = raw === null ? [] : JSON.parse(raw) as unknown[];
-            return Array.isArray(list) && list.length > 0 ? list[list.length - 1] : undefined;
-          } catch {
-            return undefined;
-          }
-        })();
-        if (captured !== undefined && captured !== null) return captured;
-        const raw = sessionStorage.getItem('dsh-invest:update:receipt:v1');
-        if (raw === null) return undefined;
-        return JSON.parse(raw) as unknown;
-      });
-      if (found !== undefined) return found as UpdateReceipt;
-    } catch {
-      // 更新可能把当前页面/工作台拆掉，等下一个已经重新挂载的页面再读。
-    }
-    await page.waitForTimeout(2000);
-  }
-  return undefined;
-}
-
 test.describe('US-118 Windows 工作台升级', () => {
   test('从 v1.0.2 升级到 v1.0.3：真实安装链路', async ({ page }, testInfo) => {
     test.skip(process.platform !== 'win32', '只在 Windows 上复现');
@@ -82,59 +46,45 @@ test.describe('US-118 Windows 工作台升级', () => {
     expect(before.dependency ?? '', '启动时应安装 1.0.2').toContain('1.0.2');
     expect(before.installed ?? '', '启动时磁盘上的工作台版本应是 1.0.2').toBe('1.0.2');
 
-    await page.addInitScript(() => {
-      window.addEventListener('dsh-invest:update-result', (event) => {
-        const detail = (event as CustomEvent<{ receipt?: unknown }>).detail;
-        if (detail?.receipt === undefined) return;
-        try {
-          const key = '__e2e_update_receipts';
-          const list = JSON.parse(sessionStorage.getItem(key) ?? '[]') as unknown[];
-          list.push(detail.receipt);
-          sessionStorage.setItem(key, JSON.stringify(list));
-        } catch {
-          /* 存储不可用时仍然可以靠页面状态判断 */
-        }
-      });
-    });
+    await suppressOnboarding(page);
+    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1_200);
+    await passModalGates(page);
 
-    // 固定检查结论，让更新按钮无需等 registry 检查；确认后的 updateBundle 是真实调用。
-    await page.route('**/dsh-invest/update-check*', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          check: {
-            state: 'available',
-            bundle: { name: 'dsh-invest-workbench', title: { zh: '大烧货投资', en: 'Invest workbench' }, installed: '1.0.2' },
-            latest: '1.0.3',
-          },
-          checkedAt: Date.now(),
-          cached: false,
-        }),
-      });
-    });
+    const plugins = page.getByRole('button', { name: /^Plugins$|^插件$/ }).first();
+    await clickThroughGates(page, plugins);
 
-    const root = await openHome(page);
-    const button = root.locator('.dsh-invest-home-update');
-    await expect(button).toBeVisible({ timeout: 90_000 });
-    await expect(button).toContainText(/新版本|Update/);
-    await button.click();
-    const dialog = page.locator('.dsh-invest-home-update-dialog');
-    await expect(dialog).toBeVisible();
+    const card = page.locator('[data-plugin-package="dsh-invest-workbench"]').first();
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await card.locator('button').first().click();
+    const detail = page.locator('[data-plugin-detail="dsh-invest-workbench"]');
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+
+    const updateButton = detail.getByRole('button', { name: /^(更新到 1\.0\.3|Update to 1\.0\.3)$/ }).first();
+    await expect(updateButton).toBeVisible({ timeout: 120_000 });
+    await page.screenshot({ path: testInfo.outputPath('upgrade-detail-before.png') });
+    await updateButton.click();
+
+    const updateBody = page.locator('[data-plugin-update]');
+    await expect(updateBody).toHaveAttribute('data-plugin-update', 'confirm', { timeout: 30_000 });
+    const confirm = page.getByRole('button', { name: /^(更新|Update)$/ }).last();
+    await expect(confirm).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: testInfo.outputPath('upgrade-confirm.png') });
+    await confirm.click();
+    console.log('[upgrade-repro] 已点击插件页的真实更新，等待插件管理器结果…');
 
-    await dialog.locator('button[data-primary="true"]').click();
-    console.log('[upgrade-repro] 已点击真实更新，等待插件管理器结果…');
-
-    const receipt = await waitForReceipt(page, 780_000);
+    await expect(updateBody).toHaveAttribute('data-plugin-update', 'done', { timeout: 780_000 });
+    const dialog = page.getByRole('dialog').last();
+    const dialogText = await dialog.innerText().catch(() => '');
+    const outputToggle = page.getByRole('button', { name: /查看安装输出|View install output/ }).first();
+    if (await outputToggle.isVisible().catch(() => false)) await outputToggle.click().catch(() => {});
     const after = profileState(home);
-    const snapshot = JSON.stringify({ receipt, before, after }, null, 2);
+    const output = await page.locator('.dsh-invest-plugin-update-output, pre').last().innerText().catch(() => '');
+    const snapshot = JSON.stringify({ dialogText, output, before, after }, null, 2);
     console.log(`[upgrade-repro] result: ${snapshot}`);
     await testInfo.attach('upgrade-result.json', { body: snapshot, contentType: 'application/json' });
     await page.screenshot({ path: testInfo.outputPath('upgrade-after.png') }).catch(() => {});
 
-    expect(receipt, '没有等到更新结果').toBeDefined();
-    expect(receipt?.outcome, snapshot).toMatch(/^(applied|restart-required)$/);
-    await expect.poll(() => profileState(home).installed, { timeout: 60_000 }).toBe('1.0.3');
+    expect(after.installed ?? '', snapshot).toBe('1.0.3');
   });
 });
