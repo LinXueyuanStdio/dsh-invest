@@ -62,8 +62,10 @@ test.describe('US-43 聊天页 header 的执行会话入口', () => {
     const surface = page.locator(
       `[data-executor-session-page][data-executor-session-id="${executorSessionId!}"]`,
     );
-    if (!(await surface.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false))) {
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      if (await surface.isVisible()) break;
       await chip.click();
+      await surface.waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {});
     }
     await expect(surface).toBeVisible({ timeout: 30_000 });
     await passModalGates(page);
