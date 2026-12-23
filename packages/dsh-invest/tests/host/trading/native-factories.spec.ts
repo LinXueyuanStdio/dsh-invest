@@ -16,22 +16,37 @@ import { polymarketManifests } from '../../../../../integrations/dsh-invest-prov
 import { discoverExchanges } from '../../../../../integrations/dsh-invest-provider-ccxt/src/host/discovery.ts';
 import { ccxtLongTailManifests } from '../../../../../integrations/dsh-invest-provider-ccxt/src/shared/manifest.ts';
 
+import { eastmoneyManifests } from '../../../../../integrations/dsh-invest-provider-eastmoney/src/shared/manifest.ts';
+import { fmpManifests } from '../../../../../integrations/dsh-invest-provider-fmp/src/shared/manifest.ts';
+import { infowayManifests } from '../../../../../integrations/dsh-invest-provider-infoway/src/shared/manifest.ts';
+import { sseManifests } from '../../../../../integrations/dsh-invest-provider-sse/src/shared/manifest.ts';
+import { szseManifests } from '../../../../../integrations/dsh-invest-provider-szse/src/shared/manifest.ts';
+import { tencentManifests } from '../../../../../integrations/dsh-invest-provider-tencent-finance/src/shared/manifest.ts';
+import { manifests as cashVenues } from '../../../../core/dsh-invest-executor-paper/tests/provider-fixtures.ts';
+
 const blocked = async (): Promise<never> => { throw new Error('unexpected network or credential access'); };
 const scope: ExecutorScope = {
   root: '.', now: () => 100, egress: blocked, connect: blocked,
   credentialStore: () => ({ read: blocked, write: blocked, remove: blocked }),
 };
 const auth = { headers: () => undefined, resolve: blocked, refName: () => '' };
-const exchanges = await discoverExchanges(async () => ({
-  exchanges: ['fixture'],
-  fixture: class {
+class OfflineExchange {
     has = { sandbox: true, spot: true, fetchOHLCV: true, createOrder: true, cancelOrder: true, fetchBalance: true };
     timeframes = { '1m': '1m' };
     urls = { test: { public: 'https://example.invalid' } };
     requiredCredentials = { apiKey: true, secret: true };
+}
+const exchanges = await discoverExchanges(async () => ({
+  exchanges: ['fixture', 'coinfixture'],
+  fixture: class extends OfflineExchange {
+    options = { fetchMarkets: { types: ['spot', 'linear'] }, defaultSettle: 'USDT' };
+  },
+  coinfixture: class extends OfflineExchange {
+    options = { fetchMarkets: { types: ['inverse'] }, defaultSettle: 'BTC' };
+    constructor() { super(); this.has.spot = false; }
   },
 }));
-const manifests: readonly VenueManifest[] = [
+const nativeVenues: readonly VenueManifest[] = [
   ...alpacaManifests({ auth, execution: alpacaExecutionFacet(scope.credentialStore) }),
   ...binanceManifests(binanceExecutionFacet(scope.credentialStore)),
   ...futuManifests({ execution: futuExecutionFacet(scope.credentialStore) }),
@@ -39,10 +54,18 @@ const manifests: readonly VenueManifest[] = [
   ...longbridgeManifests({}, longbridgeExecutionFacet(scope.credentialStore)),
   ...ccxtLongTailManifests(exchanges, scope.credentialStore),
 ];
+const manifests = [
+  ...nativeVenues, ...eastmoneyManifests(), ...fmpManifests({ auth, intraday: false }),
+  ...infowayManifests(), ...sseManifests(), ...szseManifests(), ...tencentManifests(),
+  ...cashVenues.filter(cash => !nativeVenues.some(native => native.id === cash.id)),
+];
 const factories = manifests.flatMap((m) => m.facets.execution ? projectExecution(m, m.facets.execution) : []);
 it('七家原生注册面都能发现，环境与市场不会覆盖同名工厂', () => {
   const ids = factories.map((f) => f.id);
   expect(new Set(ids).size).toBe(ids.length);
+  for (const id of ['ccxt.fixture:linear-usdt', 'ccxt.coinfixture:inverse-btc']) {
+    for (const mode of ['paper', 'live', 'testnet']) expect(ids).toContain(mode + ':' + id);
+  }
   for (const venue of ['alpaca', 'binance', 'futu', 'kalshi', 'longbridge', 'ccxt.fixture', 'polymarket']) {
     for (const mode of venue === 'polymarket' ? ['live'] : ['live', 'testnet']) {
       expect(ids.some((id) => id.startsWith(`${mode}:${venue}:`)), ids.join(',')).toBe(true);
