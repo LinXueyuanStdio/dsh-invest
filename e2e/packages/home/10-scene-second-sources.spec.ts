@@ -7,7 +7,8 @@
  * 共享目录里声明的 scene 兜底（不能退回主导出 dataset，否则会绕过场景选择）。
  * 出数后还看该 scene 订阅帧上的 `source` 是否等于钉住的第二源 —— 这证明页面确实
  * 通过场景读了第二源，而不是碰巧从主源拿到了行。不能要求 `lastSampleAt` 必须前进：
- * 读缓存命中时场景照常供数但不记新样本。
+ * 读缓存命中时场景照常供数但不记新样本；旧源 topic 的 last 帧还会先以 stale replay
+ * 到达，rows 可见不代表钉住的新源已供数，所以必须等 `source` 匹配。
  * 若页面确实走了场景、但第二源自己返回 `upstream-error`/`rate-limited`，出数超时
  * 按上游故障 skip；拿不到这条证据就照常判失败（不能拿 skip 盖住换源回归）。
  */
@@ -215,6 +216,33 @@ async function expectPrimaryValues(panel: Locator): Promise<void> {
   expect(values.some((one) => one !== '' && one !== '—')).toBe(true);
 }
 
+/**
+ * 出数/出帧失败时收集证据：只有「页面已按场景选中钉住的源，且该源本轮确实报
+ * rate-limited/upstream-error」才返回 skip 理由；否则返回 undefined 让调用方照常失败。
+ */
+async function pinnedUpstreamFailure(
+  page: Page,
+  panel: Locator,
+  one: SceneCase,
+  headers: Record<string, string>,
+  sampleAt: number,
+): Promise<string | undefined> {
+  const report = await sceneOf(page.request, one.scene, headers);
+  const alert = await panel.locator('[role="alert"]').allTextContents();
+  const candidate = report?.candidates.find((item) => item.source === one.source);
+  console.log('DIAG', one.scene, 'next=', report?.next, 'candidate=', JSON.stringify(candidate),
+    'alert=', JSON.stringify(alert));
+  const usedPinned = (candidate?.lastSampleAt ?? 0) > sampleAt;
+  const failedPinned = candidate?.lastError !== null
+    && candidate?.lastError !== undefined
+    && candidate.lastError.at > sampleAt;
+  const upstreamFailed = candidate?.lastError?.code === 'rate-limited'
+    || candidate?.lastError?.code === 'upstream-error';
+  if (!usedPinned || !failedPinned || !upstreamFailed) return undefined;
+  const reason = alert.join(' ').trim() || `lastError=${candidate?.lastError?.code ?? 'unknown'}`;
+  return `页面已按场景选中钉住的 ${one.source}，但该源上游失败/限流：${reason.slice(0, 160)}`;
+}
+
 for (const one of HOME_CASES) {
   test(`US-20 第二源出数：${one.scene} ← ${one.source}`, async ({ page }, testInfo) => {
     test.setTimeout(240_000);
@@ -246,30 +274,27 @@ for (const one of HOME_CASES) {
       try {
         await expect(rows.first()).toBeVisible({ timeout: 90_000 });
       } catch (error) {
-        // 诊断：钉住之后宿主到底选了谁、面板上贴的是谁的错误。
-        const report = await sceneOf(page.request, one.scene, headers);
-        const alert = await panel.locator('[role="alert"]').allTextContents();
-        const candidate = report?.candidates.find((item) => item.source === one.source);
-        console.log('DIAG', one.scene, 'next=', report?.next, 'candidate=', JSON.stringify(candidate),
-          'alert=', JSON.stringify(alert));
-        const usedPinned = (candidate?.lastSampleAt ?? 0) > sampleAt;
-        const failedPinned = candidate?.lastError !== null
-          && candidate?.lastError !== undefined
-          && candidate.lastError.at > sampleAt;
-        const upstreamFailed = candidate?.lastError?.code === 'rate-limited'
-          || candidate?.lastError?.code === 'upstream-error';
-        if (usedPinned && failedPinned && upstreamFailed) {
-          const reason = alert.join(' ').trim() || `lastError=${candidate?.lastError?.code ?? 'unknown'}`;
-          test.skip(true, `页面已按场景选中钉住的 ${one.source}，但该源上游失败/限流：${reason.slice(0, 160)}`);
-        }
+        const reason = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt);
+        if (reason !== undefined) test.skip(true, reason);
         throw error;
       }
       expect(await rows.count()).toBeGreaterThan(0);
       await expectPrimaryValues(panel);
-      await expect.poll(() => watched.saw(one.source), {
-        timeout: 20_000,
-        message: `页面没有通过场景读到钉住的 ${one.source}（订阅帧 source）`,
-      }).toBe(true);
+      try {
+        await expect.poll(() => watched.saw(one.source), {
+          timeout: 90_000,
+          message: `页面没有通过场景读到钉住的 ${one.source}（订阅帧 source）`,
+        }).toBe(true);
+      } catch (error) {
+        /*
+         * 上一轮/上次订阅的 last 帧会先以 stale replay 到达（source 是旧源），
+         * 所以 rows 可见不代表钉住的新源已供数。若新源自己只是上游失败/限流，
+         * 同样带证据 skip。
+         */
+        const reason = await pinnedUpstreamFailure(page, panel, one, headers, sampleAt);
+        if (reason !== undefined) test.skip(true, reason);
+        throw error;
+      }
       await page.screenshot({ path: testInfo.outputPath(`${one.slug}.png`), fullPage: true });
     } finally {
       await pin(page.request, one.scene, null, headers).catch(() => undefined);
