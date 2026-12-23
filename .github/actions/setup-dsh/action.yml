@@ -21,7 +21,8 @@ runs:
       id: version
       shell: bash
       run: |
-        version="$(npm view @deepseek-ai/dsh@next version)"
+        # 固定到已知可安装的版本；留空再跟随 @next（发布批次未齐时仍可能缺依赖）。
+        version="${DSH_VERSION:-$(npm view @deepseek-ai/dsh@next version)}"
         echo "version=$version" >> "$GITHUB_OUTPUT"
         echo "DSH 版本: $version"
 
