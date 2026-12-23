@@ -26,6 +26,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
 import { attachMarketCache } from './market-cache.mjs';
+import { redactToken } from './redact.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -365,7 +366,7 @@ function startDsh({ dshHome, workspace, pnpmDir }) {
     const timeout = setTimeout(() => {
       if (!urlSettled) {
         urlSettled = true;
-        reject(new Error(`dsh web ${DSH_URL_TIMEOUT_MS / 1000} 秒内没有打印 URL。输出:\n${logText}`));
+        reject(new Error(`dsh web ${DSH_URL_TIMEOUT_MS / 1000} 秒内没有打印 URL。输出:\n${redactToken(logText)}`));
       }
     }, DSH_URL_TIMEOUT_MS);
     const onData = (chunk) => {
@@ -383,7 +384,7 @@ function startDsh({ dshHome, workspace, pnpmDir }) {
       if (!urlSettled) {
         urlSettled = true;
         clearTimeout(timeout);
-        reject(new Error(`dsh web 提前退出（${String(code)}）。输出:\n${logText}`));
+        reject(new Error(`dsh web 提前退出（${String(code)}）。输出:\n${redactToken(logText)}`));
       }
     });
   });
@@ -732,7 +733,7 @@ async function main() {
     process.env.DSH_E2E_PRICE_ALERT = '1';
     dshProcess = startDsh({ dshHome, workspace, pnpmDir });
     const appUrl = await dshProcess.url;
-    console.log(`\n[e2e] DSH: ${appUrl}`);
+    console.log(`\n[e2e] DSH: ${redactToken(appUrl)}`);
     console.log(`[e2e] workspace: ${workspace}`);
 
     // 直接用 node 跑 Playwright 的 CLI：pnpm 在 Windows 上是 .cmd，多一层 shell
@@ -764,7 +765,7 @@ async function main() {
     exitCode = 0;
   } catch (error) {
     console.error(`\n[e2e] 失败: ${error instanceof Error ? error.message : String(error)}`);
-    if (dshProcess !== undefined) console.error(`\n[e2e] dsh 输出:\n${dshProcess.output()}`);
+    if (dshProcess !== undefined) console.error(`\n[e2e] dsh 输出:\n${redactToken(dshProcess.output())}`);
   } finally {
     await stopChild(dshProcess?.child);
     await releaseMarketCache();

@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { redactToken } from './redact.mjs';
 
 const artifactRoot = resolve(process.env.E2E_ARTIFACT_DIR ?? 'ci-artifacts');
 const docsRoot = resolve(process.env.E2E_DOCS_DIR ?? 'docs-site');
@@ -144,7 +145,9 @@ if (artifacts.length === 0) {
     await mkdir(outDir, { recursive: true });
     await cp(join(artifact.artifactDir, 'html'), outDir, { recursive: true });
     const logFile = join(artifact.artifactDir, 'e2e.log');
-    if (existsSync(logFile)) await cp(logFile, join(outDir, 'e2e.log'));
+    if (existsSync(logFile)) {
+      await writeFile(join(outDir, 'e2e.log'), redactToken(await readFile(logFile, 'utf8')), 'utf8');
+    }
 
     await walkFiles(outDir, async (file) => {
       if (file.endsWith('.zip')) {
