@@ -69,15 +69,15 @@ test.describe('US-36 对话历史分页与折叠', () => {
     await expect(shell.locator('[data-chat-turn-key="1"]').first()).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('chat-turn-nav-loaded.png'), fullPage: true });
 
-    // Turn controls are auto-folded after cycle/end.
+    // 带审批/动作的关注轮次保持展开（turn 1），例行完成的轮次自动折叠 —— 取一条折叠的轮次来验。
     await expect(shell.locator('[data-chat-turn-control]').first()).toBeVisible({ timeout: 20_000 });
-    await expect(shell.locator('[data-chat-turn-control]').first()).toHaveAttribute('aria-expanded', 'false');
     await expect(shell.locator('[data-approval-thread]').first()).toBeVisible();
+    const firstTurn = shell.locator('[data-chat-turn-control][aria-expanded="false"]').first();
+    await expect(firstTurn).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('chat-turn-folded.png'), fullPage: true });
 
     // Expanding the whole turn reveals its category group; expanding the group
     // reveals the process rows that auto-fold hid.
-    const firstTurn = shell.locator('[data-chat-turn-control]').first();
     await firstTurn.click();
     await expect(firstTurn).toHaveAttribute('aria-expanded', 'true');
     const firstGroup = shell.locator('[data-chat-fold-header]').first();

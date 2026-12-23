@@ -21,7 +21,10 @@ test('perp ticket controls react', async ({ page }) => {
   if (await leverage.count() > 0) await leverage.fill('20');
   await page.getByTestId('session-risk').selectOption('full-access');
   const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/dsh-invest/executor-sessions'));
-  await page.getByTestId('session-create').click();
+  const create = page.getByTestId('session-create');
+  // 底部一级导航是浮层；滚到底时按钮可能被它盖住，先居中再点。
+  await create.evaluate((element) => { element.scrollIntoView({ block: 'center', inline: 'nearest' }); });
+  await create.click();
   await created;
   await expect(page.locator('[data-session-shell]')).toBeVisible({ timeout: 25_000 });
   const dock = page.locator('[data-dock]');
@@ -35,7 +38,6 @@ test('perp ticket controls react', async ({ page }) => {
     const dialog = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
     await expect(dialog).toBeVisible({ timeout: 15_000 });
     // 先点列表行聚焦到该标的，右侧场馆行才会出现。
-    await dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'BTCUSDT' }).click();
     await dialog.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTCUSDT' }).click();
     await expect(dialog).toBeHidden({ timeout: 10_000 });
   }

@@ -52,7 +52,12 @@ test('follow 暂停/恢复/删除，静态任务暂停/恢复/延长', async ({ 
   const done = settled.get(id)!;
   expectIntentDone(done);
   const rows = await intentSeries(page, id);
-  expectSeriesComplete(rows, 1, 1);
+  /*
+   * 共享湖缓存里可能留着更早的、覆盖同一窗口的多标的 Intent；内容去重会直接
+   * 复用那条 old Intent。行数按 Intent 自己冻结的 selector 断言，而不是写死 1。
+   */
+  expect(done.selector.symbols).toContain('BTC/USDT');
+  expectSeriesComplete(rows, done.selector.symbols.length, done.tfs.length);
   for (const row of rows) {
     await expectSeriesData('ccxt.okx:spot', row, { from: done.target.from, ...(done.target.to === undefined ? {} : { to: done.target.to }) }, market);
   }
@@ -66,7 +71,8 @@ test('follow 暂停/恢复/删除，静态任务暂停/恢复/延长', async ({ 
   const nextDone = settledNext.get(next.id as string)!;
   expectIntentDone(nextDone);
   const nextRows = await intentSeries(page, next.id as string);
-  expectSeriesComplete(nextRows, 1, 1);
+  expect(nextDone.selector.symbols).toContain('BTC/USDT');
+  expectSeriesComplete(nextRows, nextDone.selector.symbols.length, nextDone.tfs.length);
   for (const row of nextRows) {
     await expectSeriesData('ccxt.okx:spot', row, { from: nextDone.target.from, ...(nextDone.target.to === undefined ? {} : { to: nextDone.target.to }) }, market);
   }

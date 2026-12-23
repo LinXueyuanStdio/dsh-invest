@@ -108,8 +108,9 @@ test.describe('US-40 新建执行会话弹窗', () => {
     const chips = page.getByTestId('session-symbol-chips');
     await expect(chips).toContainText('BTC/USDT');
     await page.getByTestId('session-symbol-pick').click();
-    // 统一的 symbol search 面板：role=dialog 名称是「搜索标的」；多选走底部确认按钮。
-    const picker = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
+    // 多选模式的面板标题是「添加标的 / Add symbol」；单选（回测）才是「搜索标的」。
+    // 多选走底部确认按钮。
+    const picker = page.getByRole('dialog', { name: /添加标的|Add symbol/i });
     await expect(picker).toBeVisible({ timeout: 15_000 });
     await picker.getByTestId('batch-input').fill('ETH');
     const ethRow = picker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'ETH/USDT' });
@@ -134,12 +135,11 @@ test.describe('US-40 新建执行会话弹窗', () => {
     await dialog.getByTestId('session-backtest-symbol').click();
     const backtestPicker = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
     await expect(backtestPicker).toBeVisible({ timeout: 15_000 });
-    // 单选：点列表行聚焦到标的，再在右侧场馆行里选中它（点完即关窗）。
+    // 单选：命中后右侧直接给场馆行（点完即关窗）。
     await backtestPicker.getByTestId('batch-input').fill('ETH');
-    const backtestEth = backtestPicker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'ETH/USDT' });
-    await expect(backtestEth).toBeVisible({ timeout: 15_000 });
-    await backtestEth.click();
-    await backtestPicker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'ETH/USDT' }).click();
+    const backtestVenue = backtestPicker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'ETH/USDT' });
+    await expect(backtestVenue).toBeVisible({ timeout: 15_000 });
+    await backtestVenue.click();
     await expect(backtestPicker).toBeHidden({ timeout: 10_000 });
     const receipt = dialog.locator('.dsh-invest-session-receipt');
     await expect(receipt).toContainText('ETH/USDT');

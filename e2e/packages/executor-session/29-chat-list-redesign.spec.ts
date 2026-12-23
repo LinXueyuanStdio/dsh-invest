@@ -41,7 +41,6 @@ test.describe('US-41 Chat 列表两行轮次头', () => {
       const dialog = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
       await expect(dialog).toBeVisible({ timeout: 10_000 });
       // 先点列表行聚焦到该标的，右侧场馆行才会出现。
-      await dialog.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'BTC/USDT' }).click();
       await dialog.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' }).click();
       await expect(dialog).toBeHidden({ timeout: 10_000 });
       await expect(picker).toContainText('BTC/USDT');

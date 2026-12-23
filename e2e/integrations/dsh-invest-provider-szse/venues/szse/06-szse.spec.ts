@@ -16,10 +16,16 @@ const story: ProviderStory = {
   // szse 目录冷启动要拉 70 多页；这时点「新图」后图表页会卡住（本轮先绕过）。
   // 这个套件独占一个干净工作区，直接复用初始的图表标签即可。
   newTab: false,
+  // szse 目录要拉 77 页；冷启动的 probe 可能把主机闸门打到退避，索引的第一次
+  // force 刷新会撞上冷却、被记成 15 分钟后重试。等索引真的搜到这只 ETF（期间
+  // 反复排 force 刷新），再去开搜索面板。
+  catalogWaitMs: 120_000,
 };
 
 test.describe('provider / szse', () => {
   test('搜到、点中、画出 K 线', async ({ page }, testInfo) => {
+    // 等目录索引（可能撞上主机退避）要几分钟；缺省 180s 不够。
+    test.setTimeout(300_000);
     await runProviderStory(page, testInfo, story);
   });
 });

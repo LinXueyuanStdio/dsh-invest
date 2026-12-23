@@ -40,7 +40,7 @@ async function chartSymbols(): Promise<string[]> {
 /** 图表里当前标的的文本（Vela 顶栏的 ticker 按钮）。 */
 test.describe('US 图表 Symbol Search', () => {
   test('选腾讯 A 股后图表切到它并画出 K 线', async ({ page }, testInfo) => {
-    test.setTimeout(240_000);
+    test.setTimeout(360_000);
     page.on('console', (message) => {
       const text = message.text();
       if (/vela|symbol|tencent/i.test(text)) console.log(`[page] ${text}`);

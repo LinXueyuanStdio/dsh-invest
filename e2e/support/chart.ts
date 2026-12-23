@@ -64,7 +64,8 @@ export async function findChartSymbolVenue(
 ): Promise<Locator> {
   const page = dialog.page();
   const rows = dialog.locator('.dsh-invest-watchlist-add-venue[data-instrument-id]');
-  const deadline = Date.now() + 60_000;
+  // 目录首次索引/代理慢时 60s 不够；调用方的目录故事本来就是慢慢等。
+  const deadline = Date.now() + 180_000;
   let target: Locator | undefined;
   while (Date.now() < deadline && target === undefined) {
     const count = await rows.count();
@@ -152,6 +153,9 @@ export async function openChartSlug(page: Page, slug: string): Promise<void> {
     await tab.click();
   }
   await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
+  // 标签已选中不代表新图的文档已经读完：等新 ChartPage 真正 ready 再交给调用方。
+  await expect(page.locator('.dsh-invest-chart-root')).toHaveCount(1, { timeout: 60_000 });
+  await expect(page.locator('.dsh-invest-chart-root')).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
   if (await page.locator('.dsh-invest-nav-popover').isVisible().catch(() => false)) {
     await page.keyboard.press('Escape');
   }

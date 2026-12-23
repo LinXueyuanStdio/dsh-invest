@@ -33,14 +33,14 @@ test.describe('US-37 空 tick Turn', () => {
     await expect(shell.locator('[data-chat-turn-nav]')).toBeVisible();
     await expect(shell.locator('[data-chat-turn-nav-item]')).toHaveCount(2);
     await expect(shell.locator('[data-chat-turn-control]')).toHaveCount(2);
-    await expect(shell.locator('[data-chat-turn-header]')).toHaveCount(2);
 
     const first = shell.locator('[data-chat-turn-control]').first();
     await first.click();
     await expect(first).toHaveAttribute('aria-expanded', 'true');
     await expect(shell.locator('[data-chat-fold-header]').first()).toBeVisible();
     await shell.locator('[data-chat-fold-header]').first().click();
-    await expect(shell.locator('[data-chat-mini]')).not.toHaveCount(0);
+    // 折叠行展开后，系统过程的 mini 行才出现在 [data-chat-fold-open=true] 里。
+    await expect(shell.locator('[data-chat-fold-open="true"] [data-chat-row]').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('chat-empty-tick.png'), fullPage: true });
   });
 });

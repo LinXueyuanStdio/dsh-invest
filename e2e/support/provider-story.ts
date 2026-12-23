@@ -47,6 +47,15 @@ export interface ProviderStory {
    */
   readonly newTab?: boolean;
   /**
+   * 打开搜索面板前，最多等多久让目录索引能搜到这条标的（毫秒，缺省 0 = 不等）。
+   *
+   * `probeCatalog` 读的是 HostFeed 的 symbols 缓存，搜索面板读的是目录索引
+   * （`/catalog/search`）。几十页的目录（szse）冷启动会撞上出站主机退避，一次
+   * `catalog/refresh` 失败后要等 15 分钟才会重试；这里在等待期间反复排 force
+   * 刷新，直到索引里真的出现这条标的。
+   */
+  readonly catalogWaitMs?: number;
+  /**
    * 允许从哪些 venue 拿到 bars,缺省只有 `id`。
    *
    * 东财 / 上交所 / 深交所三家共用同一批 ETF 代码(510050、159915 …),选择器里
@@ -90,6 +99,56 @@ async function probeCatalog(page: Page, venue: string): Promise<CatalogProbe | u
     }, venue);
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * 等目录索引里真的能搜到这条标的。
+ *
+ * 期间每隔几秒再排一次 force 刷新：协调器把 `rate-limited` 的失败按 15 分钟
+ * 退避（目录 backoff），而主机闸门的冷却只有几秒，干等那一次刷新就等于错过窗口。
+ * @param page - 页面。
+ * @param story - 故事定义（取允许的 venue）。
+ * @param ticker - 要找的源侧 ticker。
+ * @param query - 搜索词。
+ * @param timeoutMs - 最多等多久。
+ */
+async function waitForCatalogRow(
+  page: Page,
+  story: ProviderStory,
+  ticker: string,
+  query: string,
+  timeoutMs: number,
+): Promise<void> {
+  const venues = story.acceptBarsFrom === undefined ? [story.id] : [story.id, ...story.acceptBarsFrom];
+  const deadline = Date.now() + timeoutMs;
+  let refreshedAt = 0;
+  for (;;) {
+    const rows = await page.evaluate(async (q: string) => {
+      try {
+        const response = await fetch(`/dsh-invest/catalog/search?q=${encodeURIComponent(q)}&limit=50`);
+        if (!response.ok) return [];
+        const body = await response.json() as { rows?: unknown };
+        return Array.isArray(body.rows) ? body.rows as unknown[] : [];
+      } catch { return []; }
+    }, query);
+    const hit = rows.some((row) => {
+      const record = row as { readonly ticker?: unknown; readonly venue?: unknown };
+      return record.ticker === ticker
+        && typeof record.venue === 'string'
+        && venues.includes(record.venue);
+    });
+    if (hit) return;
+    if (Date.now() >= deadline) return;
+    if (Date.now() - refreshedAt >= 5_000) {
+      refreshedAt = Date.now();
+      await page.evaluate(async (venue: string) => {
+        try {
+          await fetch(`/dsh-invest/catalog/refresh?venue=${encodeURIComponent(venue)}`, { method: 'POST' });
+        } catch { /* 下一次循环再排 */ }
+      }, story.id);
+    }
+    await page.waitForTimeout(1_000);
   }
 }
 
@@ -156,6 +215,10 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
       await fetch(`/dsh-invest/catalog/refresh?venue=${encodeURIComponent(venue)}`, { method: 'POST' });
     } catch { /* 刷新排队失败就退回原来的搜索等待 */ }
   }, story.id);
+
+  if (story.catalogWaitMs !== undefined && story.catalogWaitMs > 0) {
+    await waitForCatalogRow(page, story, ticker, query, story.catalogWaitMs);
+  }
 
   /*
    * 每条故事**建一张新图**再开始:新图的默认标的是 `BTCUSDT`,与上一条故事切到

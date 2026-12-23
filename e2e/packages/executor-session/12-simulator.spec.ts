@@ -1,6 +1,6 @@
 /**
  * 用户故事：从策略页右上角「模拟交易」进入本地模拟执行器管理页；管理页按
- * 插件 → 市场 → 品种分层，e2e profile 装的 Binance 现货安装行在「安装中」。
+ * 插件 → 市场 → 品种分层，e2e profile 装的 Binance 现货安装行会列出来。
  * 返回策略列表后新建一条策略，它的 Executor Session 弹窗给出「没有可用的本地模拟执行器」
  * 空态，并可一键跳回管理页。
  *
@@ -56,11 +56,13 @@ test.describe('US-22 模拟交易入口、管理页与 Executor Session 空态',
     await expect(pluginRow).toBeVisible({ timeout: 20_000 });
     await expect(pluginRow).toContainText(/市场|Markets/i);
     await expect(manager.locator('tr[data-level="market"]')).toHaveCount(0);
-    const installing = manager.locator('tr.dsh-invest-simulator-row[data-state="installing"]').filter({ hasText: /binance:spot/i }).first();
-    await expect(installing).toBeVisible({ timeout: 20_000 });
-    await expect(installing).toContainText(/Binance/);
-    await expect(installing).toContainText(/现货|Spot/);
-    await expect(installing).toContainText(/安装中|Installing/);
+    // 状态随湖有没有数据而变：刚开是 installing，很快落到 incomplete（Needs data）。
+    // 这条故事只钉「品种行真的列出来」；不把某一时刻的安装状态写成契约。
+    const spotRow = manager.locator('tr.dsh-invest-simulator-row[data-installation="binance:spot"]').first();
+    await expect(spotRow).toBeVisible({ timeout: 20_000 });
+    await expect(spotRow).toContainText(/Binance/);
+    await expect(spotRow).toContainText(/现货|Spot/);
+    await expect(spotRow).toContainText(/安装中|Installing|需准备|Needs data/);
     await page.screenshot({ path: testInfo.outputPath('us22-simulator-manager.png'), fullPage: true });
 
     // 返回策略：管理页卸掉，入口重新出现（它只在列表视图渲染）。

@@ -365,7 +365,8 @@ test.describe('图表的桌面回归', () => {
       expect(wide.navItems[index]!.centerY).toBeGreaterThan(wide.navItems[index - 1]!.centerY);
     }
     // 竖栏收窄到 60px；再宽就会把 Vela 往手机布局挤。它离左缘有一小段间距。
-    expect(wide.nav!.w).toBeLessThanOrEqual(60);
+    // 布局小数像素会给出 60.0000038 这类值，按亚像素误差收口而不是要求严格 ≤ 60。
+    expect(wide.nav!.w).toBeLessThanOrEqual(60.5);
     expect(wide.nav!.x - wide.app!.x).toBeGreaterThanOrEqual(4);
     // 胶囊高度跟着条目走，不拉满整栏。
     expect(wide.nav!.h).toBeLessThan(wide.app!.h - 8);

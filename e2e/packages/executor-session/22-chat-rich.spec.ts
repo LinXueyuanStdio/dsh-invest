@@ -39,10 +39,10 @@ test.describe('US-35 真实 rich 对话流', () => {
     await ticket.locator('[data-ticket-instrument-picker]').click();
     const picker = page.getByRole('dialog', { name: /搜索标的|Search symbol/i });
     await expect(picker).toBeVisible({ timeout: 15_000 });
-    const btcRow = picker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'BTC/USDT' });
-    await expect(btcRow).toBeVisible({ timeout: 15_000 });
-    await btcRow.click();
-    await picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' }).click();
+    // 单选面板按基础标的聚合；命中后右侧直接给出可点的场馆行。
+    const btcVenue = picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' });
+    await expect(btcVenue).toBeVisible({ timeout: 15_000 });
+    await btcVenue.click();
     await expect(picker).toBeHidden({ timeout: 10_000 });
     await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('BTC/USDT');
     await page.locator('[data-ticket-qty]').fill('0.001');

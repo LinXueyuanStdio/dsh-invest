@@ -14,6 +14,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
+import { lakeSymbolOf } from '../../../packages/dsh-invest/src/host/lake/symbol-wire.ts';
 import {
   catalogSymbols,
   dayAgo,
@@ -205,11 +206,18 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
         // 提交的就是我选的那几只：少一只等于这条用例没测到「多标的」。
         // rank 解析到的数量取决于目录里可交易的标的数（每个市场不同）；这里只
         // 钉「非空且不超过请求数」。binance rank 100 的精确 100 由 03-rank-api 钉。
+        /*
+         * e2e 的湖缓存跨运行共享（cache + lake 都挂在 actions cache 下），Intent
+         * 也在里面；内容去重会复用一条覆盖本次窗口的旧 Intent。复用出来的
+         * selector 可以是更大的集合（例如之前 multi-symbol 留下的 3 只），所以
+         * 只能要求本次选的标的一个不少，不能要求数量恰好相等。
+         */
         if (spec.selector === 'rank') {
           expect(facts.selector.symbols.length).toBeGreaterThan(0);
           expect(facts.selector.symbols.length).toBeLessThanOrEqual(spec.rank ?? 20);
         } else {
-          expect(facts.selector.symbols.length).toBe(useSymbols.length);
+          expect(facts.selector.symbols.length).toBeGreaterThanOrEqual(useSymbols.length);
+          for (const symbol of useSymbols) expect(facts.selector.symbols).toContain(lakeSymbolOf(symbol));
         }
         submitted.push({ market: config.installation, c: { ...spec, symbols: useSymbols }, id, symbols: facts.selector.symbols, tfs: facts.tfs });
         console.info(`[dl2] ${config.installation} ${spec.id} -> ${id} (${facts.selector.symbols.length} symbols × ${facts.tfs.join('+')})`);

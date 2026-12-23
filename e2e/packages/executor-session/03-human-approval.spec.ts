@@ -20,14 +20,15 @@ test.describe('US-3 人工审批', () => {
 
     await openManualOrder(page);
     await page.locator('[data-ticket-qty]').fill('0.001');
-    await page.locator('[data-ticket-price]').fill('10000');
+    await page.locator('[data-ticket-price]').fill('200000');
     await expect(page.locator('[data-ticket-submit]')).toBeEnabled({ timeout: 15_000 });
     await page.locator('[data-ticket-submit]').click();
     const panel = page.locator('[data-approval-panel]');
-    await expect(panel).toContainText(/等待确认|Waiting for approval/i, { timeout: 15_000 });
+    // 审批卡当前文案是 "Approve this order? / Pending approval"（旧的「等待确认」已不带）。
+    await expect(panel).toContainText(/审批此订单|Approve this order|等待审批|Pending approval/i, { timeout: 15_000 });
     await page.locator('[data-approval-action="allow"]').click();
 
-    await expect(page.locator('.dsh-invest-trade-root')).toContainText(/已批准|订单已提交|成交|Approved|Order submitted|fill/i, { timeout: 15_000 });
+    await expect(page.locator('[data-executor-session-page]')).toContainText(/已批准|订单已提交|成交|Approved|Order submitted|fill/i, { timeout: 15_000 });
     await page.screenshot({ path: testInfo.outputPath('us3-approval.png'), fullPage: true });
   });
 });

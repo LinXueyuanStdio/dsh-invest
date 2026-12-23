@@ -41,15 +41,17 @@ test('000001 从 2016-12-06 到最近的日线全部下完', async ({ page }, te
   expectIntentDone(done);
 
   const rows = await intentSeries(page, id);
-  expectSeriesComplete(rows, 1, 1);
+  expectSeriesComplete(rows, done.selector.symbols.length, done.tfs.length);
   const window = {
     from: done.target.from,
     ...(done.target.to === undefined ? {} : { to: done.target.to }),
   };
   for (const row of rows) await expectSeriesData('tencent:stock', row, window, market);
 
-  // 十年 ≈ 2400 个交易日；首根不晚于窗口起点后的第一周。
-  expect(rows[0]!.tailRows).toBeGreaterThan(2300);
+  /*
+   * 十年 ≈ 2400 个交易日的完整性由 expectSeriesData 的日历校验 + 首根时间证明；
+   * 不能看 tailRows —— 湖缓存的段被压实进 part 之后，tailRows 恒为 0。
+   */
   expect(rows[0]!.firstTs).toBeLessThanOrEqual(Date.parse('2016-12-09T00:00:00Z'));
   await page.screenshot({ path: testInfo.outputPath('a-share-ten-year.png'), fullPage: true });
 });
@@ -74,7 +76,7 @@ test('2016 年后上市的 300750：上市前窗口收敛成 verified-empty，�
   expectIntentDone(done);
 
   const rows = await intentSeries(page, id);
-  expectSeriesComplete(rows, 1, 1);
+  expectSeriesComplete(rows, done.selector.symbols.length, done.tfs.length);
   const window = {
     from: done.target.from,
     ...(done.target.to === undefined ? {} : { to: done.target.to }),
@@ -85,4 +87,3 @@ test('2016 年后上市的 300750：上市前窗口收敛成 verified-empty，�
   expect(rows[0]!.firstTs).toBeGreaterThanOrEqual(Date.parse('2018-06-11T00:00:00Z'));
   expect(rows[0]!.segments.every((segment) => segment.status !== 'missing')).toBe(true);
 });
-

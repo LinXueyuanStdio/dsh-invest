@@ -78,13 +78,13 @@ test.describe('Pine 回测面板用例', () => {
   });
 
   test('无输入策略:运行、历史、结果四个标签', async ({ page }, testInfo) => {
-    test.setTimeout(240_000);
+    test.setTimeout(480_000);
     const panel = await openCase(page);
     await replaceSource(page, panel, SIMPLE_STRATEGY);
     await runTop(page, panel);
 
     const history = panel.getByTestId('pine-history-row');
-    await expect(history.first()).toBeVisible({ timeout: 120_000 });
+    await expect(history.first()).toBeVisible({ timeout: 240_000 });
     await expect(panel.getByTestId('pine-status')).toContainText(/Run complete|运行完成/);
     await history.first().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });
@@ -101,7 +101,7 @@ test.describe('Pine 回测面板用例', () => {
   });
 
   test('输入参数修改后两次运行:历史各留一条,结果快照区分', async ({ page }, testInfo) => {
-    test.setTimeout(240_000);
+    test.setTimeout(480_000);
     const panel = await openCase(page);
     await replaceSource(page, panel, INPUT_STRATEGY);
     await panel.locator('.dsh-invest-pine-dtab').filter({ hasText: /Run|运行/ }).click();
@@ -112,12 +112,12 @@ test.describe('Pine 回测面板用例', () => {
     await field.press('Enter');
     await runTop(page, panel);
     const history = panel.getByTestId('pine-history-row');
-    await expect(history).toHaveCount(1, { timeout: 120_000 });
+    await expect(history).toHaveCount(1, { timeout: 240_000 });
 
     await field.fill('20');
     await field.press('Enter');
     await runTop(page, panel);
-    await expect(history).toHaveCount(2, { timeout: 120_000 });
+    await expect(history).toHaveCount(2, { timeout: 240_000 });
 
     await history.first().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });

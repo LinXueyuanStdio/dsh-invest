@@ -445,7 +445,10 @@ export async function createExecutorSession(
   await page.getByTestId('session-risk').selectOption(riskRuleId);
   const created = page.waitForResponse((response) => response.request().method() === 'POST'
     && response.url().includes('/dsh-invest/executor-sessions'));
-  await page.getByTestId('session-create').click();
+  const create = page.getByTestId('session-create');
+  // 底部一级导航是浮层；滚到底时按钮可能被它盖住，先居中再点。
+  await create.evaluate((element) => { element.scrollIntoView({ block: 'center', inline: 'nearest' }); });
+  await create.click();
   const body = await (await created).json() as {
     executorSessionId?: string;
     accounts?: Array<{ accountId?: string }>;

@@ -22,7 +22,7 @@ interface SessionViewLike {
 }
 
 const BTC_POSITION = {
-  instrument: 'BTC/USDT',
+  instrument: { venue: 'binance', ticker: 'BTC/USDT' },
   mode: 'paper',
   qty: '0.05',
   avg: '68000',
@@ -125,20 +125,18 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
     await expect(picker.locator('.dsh-invest-watchlist-add-row')).toHaveCount(2);
     await page.screenshot({ path: testInfo.outputPath('symbol-search-open.png'), fullPage: true });
     await picker.getByTestId('batch-input').fill('ETH');
-    const ethRow = picker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'ETH/USDT' });
-    await expect(ethRow).toBeVisible({ timeout: 10_000 });
+    const ethVenue = picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'ETH/USDT' });
+    await expect(ethVenue).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: testInfo.outputPath('symbol-search-query.png'), fullPage: true });
-    await ethRow.click();
-    await picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'ETH/USDT' }).click();
+    await ethVenue.click();
     await expect(picker).toBeHidden({ timeout: 10_000 });
     await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('ETH/USDT');
     await ticket.locator('[data-ticket-instrument-picker]').click();
     await expect(picker).toBeVisible();
     await picker.getByTestId('batch-input').fill('BTC');
-    const btcRow = picker.locator('.dsh-invest-watchlist-add-row').filter({ hasText: 'BTC/USDT' });
-    await expect(btcRow).toBeVisible({ timeout: 10_000 });
-    await btcRow.click();
-    await picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' }).click();
+    const btcVenue = picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' });
+    await expect(btcVenue).toBeVisible({ timeout: 10_000 });
+    await btcVenue.click();
     await expect(picker).toBeHidden({ timeout: 10_000 });
     await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('BTC/USDT');
 

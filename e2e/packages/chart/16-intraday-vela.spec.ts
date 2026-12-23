@@ -55,10 +55,10 @@ async function seed(mode: 'kline' | 'intraday' = 'kline'): Promise<void> {
 
 test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
   test('点分时 → priceStyle/1m，K线动作出现', async ({ page }, testInfo) => {
-    test.setTimeout(180_000);
+    test.setTimeout(240_000);
     await seed();
     await openChartSlug(page, SLUG);
-    await expect(page.locator('.vela-widget-symbol').first()).toContainText(/600519|贵州茅台|Kweichow/i, { timeout: 30_000 });
+    await expect(page.locator('.vela-widget-symbol').first()).toContainText(/600519|贵州茅台|Kweichow/i, { timeout: 60_000 });
     const root = page.locator('.dsh-invest-chart-root');
     await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
 
@@ -90,7 +90,14 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     const box = await root.boundingBox();
     expect(box).not.toBeNull();
     const clip = { x: box!.x + 6, y: box!.y + 95, width: box!.width - 12, height: box!.height - 180 };
-    const before = await page.screenshot({ clip });
+    // 实时 tick 会改最后一根/价格轴；先等基线自身连续两帧一致，抗住首次分时数据落地的尾巴。
+    let before = await page.screenshot({ clip });
+    for (let settle = 0; settle < 8; settle += 1) {
+      await page.waitForTimeout(300);
+      const next = await page.screenshot({ clip });
+      if (next.equals(before)) break;
+      before = next;
+    }
     await page.mouse.move(box!.x + box!.width * 0.75, box!.y + box!.height * 0.45);
     await page.mouse.down();
     await page.mouse.move(box!.x + box!.width * 0.35, box!.y + box!.height * 0.45, { steps: 10 });
@@ -99,7 +106,11 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     await page.mouse.wheel(0, -300);
     await page.mouse.move(700, 700);
     await page.waitForTimeout(300);
-    const after = await page.screenshot({ clip });
+    let after = await page.screenshot({ clip });
+    for (let retry = 0; retry < 4 && !after.equals(before); retry += 1) {
+      await page.waitForTimeout(300);
+      after = await page.screenshot({ clip });
+    }
     expect(after.equals(before)).toBe(true);
 
     // 退出：K线动作出现、分时动作消失，图表仍 ready。

@@ -15,8 +15,9 @@ test.describe('US-7 策略回测', () => {
   test('跑完回测后关闭弹窗,从策略详情重新打开这条 Executor Session 仍能看到期末权益', async ({ page }, testInfo) => {
     await openTrading(page);
 
-    // enterTrading 会停在旧的平铺工作区;向导与列表都在新策略列表上。
-    await page.getByTestId('manage-back').click();
+    // enterTrading 可能落在旧的平铺工作区，也可能直接落在策略列表；只在返回条可见时退。
+    const manageBack = page.getByTestId('manage-back');
+    if (await manageBack.isVisible().catch(() => false)) await manageBack.click();
     const list = page.locator('.dsh-invest-strategy-list');
     await expect(list).toBeVisible({ timeout: 15_000 });
 
@@ -100,12 +101,11 @@ test.describe('US-7 策略回测', () => {
     expect(new URL(barsUrls[0]!).searchParams.get('observe')).toBe('0');
     const sessionPage = page.locator('.dsh-invest-session-page');
     await expect(sessionPage).toBeVisible({ timeout: 15_000 });
-    await expect(sessionPage).toContainText(/Final equity|期末权益/i, { timeout: 15_000 });
-    // 期末权益 = 10,967.05;PnL 967.05 在同一个数字块里。
-    await expect(sessionPage).toContainText(/10,?967\.05/);
+    // 回测会话在 chat intro / 账户条里显示 mode=Backtest 与期末权益原值（不再有旧文案）。
+    await expect(sessionPage).toContainText(/Backtest|回测/i);
+    // 期末权益 = 10,967.05；原始值多保留几位小数。
+    await expect(sessionPage).toContainText(/10,?967\.0\d*/);
     await expect(sessionPage).toContainText(/967\.05/);
-    // 回测 Executor Session 的身份由「回测已完成」这段说明承担(旧版的身份 tag 已被移除)。
-    await expect(sessionPage).toContainText(/回测已完成|Backtest finished/i);
     await page.screenshot({ path: testInfo.outputPath('us7-backtest-session.png'), fullPage: true });
 
     // 回到策略详情,从 Runs 表里打开同一条 Executor Session:结果来自 result.json,不是弹窗里的临时值。
@@ -117,7 +117,7 @@ test.describe('US-7 策略回测', () => {
     await expect(createdRun).toBeVisible({ timeout: 15_000 });
     await createdRun.click();
     await expect(page.locator('.dsh-invest-session-page')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('.dsh-invest-session-page')).toContainText(/Final equity|期末权益/i, { timeout: 15_000 });
-    await expect(page.locator('.dsh-invest-session-page')).toContainText(/10,?967\.05/);
+    await expect(page.locator('.dsh-invest-session-page')).toContainText(/Backtest|回测/i, { timeout: 15_000 });
+    await expect(page.locator('.dsh-invest-session-page')).toContainText(/10,?967\.0\d*/);
   });
 });

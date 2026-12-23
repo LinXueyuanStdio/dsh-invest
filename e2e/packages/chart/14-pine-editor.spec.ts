@@ -44,6 +44,7 @@ test.describe('US-15 Pine 面板', () => {
     const bars = page.waitForResponse((response) => isBarsUrl(response.url()), { timeout: 45_000 }).catch(() => undefined);
     await openChartSlug(page, slug);
     await bars;
+    await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
 
     const panel = await openPinePanel(page);
     await expect(panel.getByTestId('pine-editor')).toBeVisible();
