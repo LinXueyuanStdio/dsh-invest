@@ -37,7 +37,7 @@ test.describe('US-118 Windows 工作台升级', () => {
   test('从 v1.0.2 升级到 v1.0.3：真实安装链路', async ({ page }, testInfo) => {
     test.skip(process.platform !== 'win32', '只在 Windows 上复现');
     test.skip(process.env.DSH_E2E_INSTALL !== 'mirror', '需要 DSH_E2E_INSTALL=mirror 安装已发布的旧版工作台');
-    test.setTimeout(900_000);
+    test.setTimeout(600_000);
 
     const home = dshHome();
     if (home === undefined) throw new Error('DSH_E2E_HOME is not set');
@@ -56,7 +56,7 @@ test.describe('US-118 Windows 工作台升级', () => {
 
     const card = page.locator('[data-plugin-package="dsh-invest-workbench"]').first();
     await expect(card).toBeVisible({ timeout: 30_000 });
-    await card.locator('button').first().click();
+    await clickThroughGates(page, card.locator('button').first(), { timeout: 10_000 });
     const detail = page.locator('[data-plugin-detail="dsh-invest-workbench"]');
     await expect(detail).toBeVisible({ timeout: 20_000 });
 
