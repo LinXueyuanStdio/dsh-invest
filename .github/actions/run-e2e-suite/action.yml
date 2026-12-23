@@ -1,0 +1,73 @@
+name: '运行一个 e2e 套件'
+description: '缓存行情、运行一个套件的用户故事、失败取证并上传产物。'
+inputs:
+  suite:
+    description: '套件 id（job 名与 artifact 名的一部分）。'
+    required: true
+  path:
+    description: '传给 DSH_E2E_PATH 的目录。'
+    required: true
+  platform:
+    description: '平台 id（artifact 名与缓存键的一部分）。'
+    required: true
+  scripted:
+    description: 'DSH_E2E_SCRIPTED_MODEL 的值。'
+    required: false
+    default: ''
+  projects:
+    description: 'DSH_E2E_PROJECTS 的值。'
+    required: false
+    default: ''
+  install:
+    description: 'DSH_E2E_INSTALL 的值。'
+    required: false
+    default: ''
+  grep:
+    description: 'DSH_E2E_GREP 的值，用于手动收窄用例。'
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: 本周缓存键
+      id: cache-week
+      shell: bash
+      run: echo "week=$(date -u +%G%V)" >> "$GITHUB_OUTPUT"
+
+    - name: 缓存行情（${{ inputs.suite }} / ${{ inputs.platform }}）
+      uses: actions/cache@v6
+      with:
+        path: .e2e-cache
+        key: e2e-market-${{ inputs.suite }}-${{ inputs.platform }}-${{ steps.cache-week.outputs.week }}
+        restore-keys: |
+          e2e-market-${{ inputs.suite }}-${{ inputs.platform }}-
+
+    - name: 用户故事（${{ inputs.suite }}）
+      shell: bash
+      run: |
+        mkdir -p artifacts/e2e
+        set -o pipefail
+        pnpm run e2e:run 2>&1 | tee artifacts/e2e/e2e.log
+      env:
+        CI: 'true'
+        DSH_E2E_CACHE_DIR: ${{ github.workspace }}/.e2e-cache
+        DSH_E2E_PATH: ${{ inputs.path }}
+        DSH_E2E_SCRIPTED_MODEL: ${{ inputs.scripted }}
+        DSH_E2E_PROJECTS: ${{ inputs.projects }}
+        DSH_E2E_INSTALL: ${{ inputs.install }}
+        DSH_E2E_GREP: ${{ inputs.grep }}
+        DSH_E2E_KEEP: '1'
+
+    - name: 现场诊断（失败时）
+      if: failure()
+      shell: bash
+      run: node scripts/e2e-diagnose.mjs artifacts/e2e/e2e.log
+
+    - name: 上传截图与报告（${{ inputs.suite }} / ${{ inputs.platform }}）
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: e2e-${{ inputs.suite }}-${{ inputs.platform }}
+        path: artifacts/e2e/
+        if-no-files-found: warn
+        retention-days: 7

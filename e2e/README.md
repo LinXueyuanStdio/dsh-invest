@@ -67,13 +67,9 @@ CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/wo
 的 `SUITES` 里；上表是索引，**两边不一致时以 CI 为准**。`plan` job 会扫描磁盘上的
 所有 `*.spec.ts`，逐个核对它是否落在某个已登记的 `path` 下，漏登记会让它直接 `exit 1`。
 
-CI 的 `e2e` job 是「套件 × 平台」矩阵：Linux（`ubuntu-latest`）跑完整套件，
-macOS（`macos-latest`）与 Windows（`windows-latest`）跑 `platform` 套件和已经
-登记为跨平台的套件（目前 `me`、`onboarding`）。完整套件大多是共享工作区的串行故事，
-对宿主布局、滚动条和时序敏感；逐套件在 macOS / Windows 上稳定后，再把
-[`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml) 的 `SUITES` 里那条的
-`platforms` 加上。手动触发时 `platforms` 可填 `all` 或 `linux,windows` 收窄；
-本地 `pnpm run e2e` 只跑当前平台。
+CI 的 `e2e` job 是「套件 × 平台」矩阵：全部套件在 Linux（`ubuntu-latest`）、
+macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手动触发时
+`platforms` 可填 `all` 或 `linux,windows` 收窄；本地 `pnpm run e2e` 只跑当前平台。
 
 自动交易的设计笔记不在 e2e 里：它在 [`docs/trading/README.md`](../docs/trading/README.md)。
 

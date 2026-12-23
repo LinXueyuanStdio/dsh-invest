@@ -2,39 +2,37 @@ name: E2E
 
 # 这条 workflow 只回答一个问题：**把包装进一台干净的 DSH 之后，用户真的点得动吗？**
 #
-# 结构：**一个套件 = `e2e/` 下的一个文件夹 = 一个平台 = 矩阵里的一个 job。**
-# 另有一条不属于矩阵的 `packed-install` job：把当前提交的每个包打成 tarball，
-# 装进空消费者再自检 —— 矩阵里的套件用链接目录，仓库的 devDependencies 会替
-# 缺声明的包兜底，所以「依赖没被自动装上」只能在这条 job 里测出来。
-# 套件可以嵌在 `packages/` 或 `integrations/` 下；`ccxt`、`longbridge` 同样是
-# 独立 job，用 `DSH_E2E_PROJECTS` 收窄，避免外层套件把子套件一起带上。
-#   · 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；改它就等于改矩阵；
-#   · 平台清单同样只有一份，在 `plan` 里的 `PLATFORMS`：Linux 跑完整套件，
-#     macOS / Windows 跑 `platform` 套件与显式登记了 `platforms` 的套件（目前
-#     `me`、`onboarding`）。完整套件是共享工作区的串行故事，对宿主布局、滚动条与时序
-#     敏感，逐套件在 macOS / Windows 上确认稳定后再加进白名单；
-#   · 每个 job 只跑自己那一个文件夹（`DSH_E2E_PATH`），各自一套 DSH_HOME /
-#     临时工作区 / 随机端口 / artifact，所以**能真正并行**；
-#   · 构建（`build:all`）只做一次，产物经 artifact 分发给矩阵 —— 每个平台各建
-#     一遍同一份 lib/ 没有意义；
-#   · `fail-fast: false` —— 一个套件红了不影响其它套件跑完，一次看全。
+# 结构：**一个套件 = `e2e/` 下的一个文件夹；每个套件在每个平台上各一个 job。**
+# 全部套件在 Linux / macOS / Windows 上并行跑，平台差异（路径分隔符、进程启动、
+# 浏览器、文件系统、宿主布局）由同一份用户故事盯住。
 #
+# 可复用步骤在 `.github/actions/`：
+#   · `setup-deps`    —— pnpm 版本、Node 24、pnpm store 缓存与依赖安装
+#   · `unpack-build`  —— 解包 build job 上传的 lib 产物
+#   · `setup-dsh`     —— 按 @next 解析版本、缓存 DSH 安装树、安装、验证 Chrome
+#   · `run-e2e-suite` —— 行情缓存、运行一个套件、失败取证、上传产物
+#
+# 可并行的部分：build 只做一次（产物经 artifact 分发）；e2e 是「套件 × 平台」矩阵，
+# `fail-fast: false`，一个套件红了不影响其它套件跑完。
+#
+# 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；平台清单在 `PLATFORMS` 里。
 # 手动跑：Actions → E2E → Run workflow → `suites` 填 `all`，或 `watchlist,trading`；
-# `platforms` 填 `all`，或 `linux,windows`（只跑某几个平台）。
-#
-# 隔离：每个 job 都是全新 DSH_HOME + 临时工作区；行情由各套件自己的本地服务或
-# mock 提供，走生产同一条链（settings.json → HostFeed → provider），不 mock 浏览器
-# fetch。截图与 Playwright HTML 报告按套件分别上传，失败也能拿到现场。
+# `platforms` 填 `all`，或 `linux,windows`；`grep` 按用例名收窄（调试用）。
 on:
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,core-ui,ccxt,home,me,schedule,onboarding,journey,rsi,perf,providers,longbridge,docs,domestic,mirror）；all = 全部；留空 = 全部'
+        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,core-ui,ccxt,home,me,schedule,onboarding,journey,rsi,perf,providers,longbridge,docs,domestic,mirror,platform）；all = 全部；留空 = 全部'
         required: false
         type: string
         default: ''
       platforms:
         description: '平台，逗号分隔（linux,macos,windows）；all = 全部；留空 = 全部'
+        required: false
+        type: string
+        default: ''
+      grep:
+        description: '只跑标题匹配这个 Playwright 正则的用例（调试用；留空 = 套件全部）'
         required: false
         type: string
         default: ''
@@ -81,9 +79,6 @@ jobs:
              *   path   —— 传给 DSH_E2E_PATH 的目录（一个文件夹 = 一簇用户故事）
              *   needs  —— 这些环境变量必须非空，否则这个套件跳过（凭据不在公开 PR 里）
              *   env    —— 该套件额外需要注入运行器的环境变量
-             *   platforms —— 在哪些平台跑；省略 = 只在 Linux 跑。完整套件是共享
-             *                工作区的串行故事,对宿主布局/滚动条/时序敏感,逐套件
-             *                在 macOS / Windows 上确认稳定后再列进来。
              */
             const SUITES = [
               { id: "watchlist", path: "e2e/packages/watchlist", needs: [] },
@@ -114,10 +109,10 @@ jobs:
               // 首页:发现页卡片网格/详情栈/布局/搜索,与首次引导。都不需要凭据。
               { id: "home", path: "e2e/packages/home", needs: [] },
               // 「我的」收口页与二级页:页头统一、深色底色、390px 窄屏。
-              { id: "me", path: "e2e/packages/me", needs: [], platforms: ["linux", "macos", "windows"] },
+              { id: "me", path: "e2e/packages/me", needs: [] },
               // 自动化任务:发车板 → 详情页(执行历史)→ 编辑器;深色与 390px。
               { id: "schedule", path: "e2e/packages/schedule", needs: [] },
-              { id: "onboarding", path: "e2e/onboarding", needs: [], platforms: ["linux", "macos", "windows"] },
+              { id: "onboarding", path: "e2e/onboarding", needs: [] },
               // 新用户路径:装包后的入口 → 首跑 → 看盘 → 自选 → 建策略 → 纸面盘 → 复盘。
               { id: "journey", path: "e2e/journey", needs: [], env: { DSH_E2E_SCRIPTED_MODEL: "1" } },
               // 递归自我改进闭环:Token Plan 登录 → 连接交易所 → 实盘会话 → Agent 联建/切模型/下单平仓 → 收益 → 续费。
@@ -135,8 +130,8 @@ jobs:
               // 手动要跑国内用户面时填 `suites=domestic,mirror`。mirror 依赖镜像上有 latest。
               { id: "domestic", path: "e2e/domestic", needs: [] },
               { id: "mirror", path: "e2e/mirror", needs: [], env: { DSH_E2E_INSTALL: "mirror" } },
-              // 跨平台烟测：三个平台都跑；各系统的 *.win.spec.ts / *.mac.spec.ts 也住这里。
-              { id: "platform", path: "e2e/platform", needs: [], platforms: ["linux", "macos", "windows"] },
+              // 跨平台烟测：各系统的 *.win.spec.ts / *.mac.spec.ts 也住这里。
+              { id: "platform", path: "e2e/platform", needs: [] },
             ];
             const ALL_IDS = SUITES.map((one) => one.id);
 
@@ -216,9 +211,7 @@ jobs:
               if (!ids.includes(suite.id)) continue;
               const missing = missingOf(suite);
               if (missing.length > 0) { skipped.push(`${suite.id}(缺 ${missing.join(" + ")})`); continue; }
-              const suitePlatforms = suite.platforms ?? ["linux"];
               for (const platform of platforms) {
-                if (!suitePlatforms.includes(platform.id)) continue;
                 include.push({
                   id: suite.id,
                   path: suite.path,
@@ -252,7 +245,7 @@ jobs:
           '
 
   # 构建只做一次。矩阵里每个套件都要 lib/，而 `pnpm run e2e` 里的 build:all 是
-  # 一份同样的产物；二十个 job 各建一遍，等于把同一件事重复二十次。
+  # 一份同样的产物；每个 job 各建一遍，等于把同一件事重复很多次。
   # 这里建一次、打成单文件 artifact（几十个 lib/ 目录逐个上传要多出上百次往返），
   # 矩阵只负责解包。
   build:
@@ -267,15 +260,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: 安装依赖
-        run: pnpm install --frozen-lockfile --prefer-offline
+      - uses: ./.github/actions/setup-deps
 
       # 顺序同根 `check:all`：build:all 已经按依赖排好，别改成并行 —— 子插件的
       # 浏览器半在构建期会 resolve 上游包的导出（例如 tencent 的 client 要读
@@ -312,28 +297,14 @@ jobs:
       - uses: actions/checkout@v7
 
       # 打包要 `lib/`；产物来自 `build` job，和矩阵里解的是同一份。
-      - uses: actions/download-artifact@v8
-        with:
-          name: e2e-build
-          path: .
+      - uses: ./.github/actions/unpack-build
 
-      - name: 解包构建产物
-        run: tar -xzf e2e-build.tgz && rm e2e-build.tgz
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: 安装依赖
-        run: pnpm install --frozen-lockfile --prefer-offline
+      - uses: ./.github/actions/setup-deps
 
       - name: 从 tarball 装一遍
         run: pnpm run e2e:packed-install
 
-  # 矩阵：一个「套件 × 平台」一个 job，互不等待；平台由 SUITES 的 platforms 决定。
+  # 矩阵：一个「套件 × 平台」一个 job，互不等待。
   e2e:
     needs: [plan, build]
     if: needs.plan.outputs.count != '0'
@@ -344,26 +315,29 @@ jobs:
     strategy:
       # 一个套件红不该掐掉其它套件：矩阵的意义就是一次看全。
       fail-fast: false
-      # 构建已经共享，瓶颈变成排队：全矩阵是几十个「套件 × 平台」job、每个几分钟。
-      # 上游行情源是公网只读接口，各 job 又是不同 IP，并发高一点不会互相踩。
-      max-parallel: 10
+      # 构建已经共享，瓶颈变成排队；每个 job 是不同 runner，上下游各自隔离。
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     # 并发键必须带套件 id 与平台：放在 workflow 级会让矩阵里的 job 互相取消。
     concurrency:
       group: e2e-${{ github.ref }}-${{ matrix.id }}-${{ matrix.platform }}
       cancel-in-progress: true
-    # 这些只在对应套件被选中时才有意义；运行器从启动环境把它们传给宿主，
+    # 这些只在对应套件被选中时才有意义；运行器从启动环境传给宿主，
     # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。
     env:
-      # 行情缓存落在工作区里，交给 actions/cache 跨次保留；按套件与平台分开。
-      DSH_E2E_CACHE_DIR: ${{ github.workspace }}/.e2e-cache
-      # npm 的默认缓存目录在 Windows 与 POSIX 不同；显式落到工作区，缓存键只按平台分。
-      npm_config_cache: ${{ github.workspace }}/.npm-cache
+      APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+      APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+      BINANCE_API_KEY: ${{ secrets.BINANCE_API_KEY }}
+      BINANCE_API_SECRET: ${{ secrets.BINANCE_API_SECRET }}
+      BINANCE_TESTNET_API_KEY: ${{ secrets.BINANCE_TESTNET_API_KEY }}
+      BINANCE_TESTNET_API_SECRET: ${{ secrets.BINANCE_TESTNET_API_SECRET }}
       FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
-      # TuShare 的 provider 故事在 e2e/integrations 里;没有这个 secret 时它自己跳过。
-      # 另外还要 TUSHARE_E2E=1:Token 存在不等于账户有接口权限(2000 积分)。
-      TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
-      TUSHARE_E2E: ${{ vars.TUSHARE_E2E }}
+      FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      FINNHUB_PREMIUM: ${{ vars.FINNHUB_PREMIUM }}
+      FUTU_E2E: ${{ vars.FUTU_E2E }}
+      INFOWAY_API_KEY: ${{ secrets.INFOWAY_API_KEY }}
+      JQUANTS_API_KEY: ${{ secrets.JQUANTS_API_KEY }}
+      LIXINGER_TOKEN: ${{ secrets.LIXINGER_TOKEN }}
       LONGBRIDGE_OAUTH_TOKEN: ${{ secrets.LONGBRIDGE_OAUTH_TOKEN }}
       LONGBRIDGE_CLIENT_ID: ${{ secrets.LONGBRIDGE_CLIENT_ID }}
       LONGBRIDGE_ACCESS_TOKEN: ${{ secrets.LONGBRIDGE_ACCESS_TOKEN }}
@@ -371,117 +345,31 @@ jobs:
       LONGBRIDGE_APP_SECRET: ${{ secrets.LONGBRIDGE_APP_SECRET }}
       # 账户那条故事要求显式开关；缺 scope 时按 skip 处理。
       LONGBRIDGE_E2E_ACCOUNT: '1'
+      POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
+      TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
+      TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+      TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
+      TUSHARE_E2E: ${{ vars.TUSHARE_E2E }}
     steps:
       - uses: actions/checkout@v7
 
-      # 构建产物来自 `build` job：解包出来的就是当前提交的 lib/。
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/unpack-build
+
+      - uses: ./.github/actions/setup-deps
+
+      - uses: ./.github/actions/setup-dsh
         with:
-          name: e2e-build
-          path: .
+          platform: ${{ matrix.platform }}
 
-      - name: 解包构建产物
-        run: tar -xzf e2e-build.tgz && rm e2e-build.tgz
-
-      # pnpm 版本由根 package.json 的 `packageManager`（pnpm@11.8.0）钉住；
-      # 这里不再写版本，避免与开发者本机 corepack 漂移。
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/run-e2e-suite
         with:
-          node-version: 24
-          cache: pnpm
-
-      # lockfile 与清单不一致时必须红，而不是悄悄改 lockfile。
-      - name: 安装依赖
-        run: pnpm install --frozen-lockfile --prefer-offline
-
-      # 有行情缓存就不再每次重下目录/历史 K 线；周粒度做 key，同一周内命中同一份，
-      # 跨周靠 restore-keys 接上。保存是 actions/cache 的 post 步骤，只有成功才存。
-      - name: 本周缓存键
-        id: cache-week
-        run: echo "week=$(date -u +%G%V)" >> "$GITHUB_OUTPUT"
-
-      - name: 缓存行情（${{ matrix.id }} / ${{ matrix.platform }}）
-        uses: actions/cache@v6
-        with:
-          path: .e2e-cache
-          key: e2e-market-${{ matrix.id }}-${{ matrix.platform }}-${{ steps.cache-week.outputs.week }}
-          restore-keys: |
-            e2e-market-${{ matrix.id }}-${{ matrix.platform }}-
-
-      # 宿主从公开 npm 装；`dsh plugin` 需要 PATH 上有 pnpm（上一步已提供）。
-      # 与 dsh-git 的部署测试一致用 `@next`：CLI 与 bundle 都对齐到同一 tag。
-      #
-      # `@next` 是浮动 tag，每次都按它重新解析；按解析到的版本缓存 npm 的
-      # tarball 缓存，同版本再跑就只剩本地解包（CI 上省 ~30s/套件）。
-      - name: 解析 DSH 版本
-        id: dsh-version
-        run: echo "version=$(npm view @deepseek-ai/dsh@next version)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache@v6
-        with:
-          path: .npm-cache
-          key: npm-e2e-dsh-${{ runner.os }}-${{ steps.dsh-version.outputs.version }}
-          restore-keys: npm-e2e-dsh-${{ runner.os }}-
-
-      - name: 安装 DSH 宿主
-        run: npm i -g @deepseek-ai/dsh@next --no-audit --no-fund
-
-      # Playwright 只装 npm 包，不下载浏览器；launch 用 runner 自带的
-      # Chrome（playwright.config.ts 的 channel: 'chrome'）。三个平台的安装路径
-      # 不同，直接让 Playwright 自己按 channel 启动一次，失败就停在这一步。
-      - name: 确认 runner 自带 Chrome
-        run: |
-          node --input-type=module -e '
-            import { chromium } from "@playwright/test";
-            const browser = await chromium.launch({ channel: "chrome" });
-            console.log("Chrome " + browser.version());
-            await browser.close();
-          '
-
-      # `pnpm run e2e:run` = 起隔离的 DSH + 本地行情源 + Playwright；构建已经由
-      # `build` job 做完并解包在上面，这里不再跑 build:all。
-      #
-      # 输出同时写进 artifacts/e2e/e2e.log：失败时要拿它找「保留下来的现场目录」，
-      # 再去那个目录里读宿主日志；这个文件随 artifact 一起上传。
-      - name: 用户故事（${{ matrix.id }}）
-        run: |
-          mkdir -p artifacts/e2e
-          set -o pipefail
-          pnpm run e2e:run 2>&1 | tee artifacts/e2e/e2e.log
-        env:
-          CI: 'true'
-          # 只跑这一个文件夹；逗号列表也支持，但矩阵里一个 job 只放一个套件。
-          DSH_E2E_PATH: ${{ matrix.path }}
-          DSH_E2E_SCRIPTED_MODEL: ${{ matrix.scripted }}
-          # 目录里还嵌着别的套件时（providers/{ccxt,longbridge}）用它收窄到本项目。
-          DSH_E2E_PROJECTS: ${{ matrix.projects }}
-          # 装包来源（mirror = 国内用户，从 npmmirror 装已发布版本）。
-          DSH_E2E_INSTALL: ${{ matrix.install }}
-          # 失败时**别删现场**：下面那步要靠临时 DSH_HOME 里的宿主日志判断
-          # 「标的目录为什么是空的」，猜是没有用的。
-          DSH_E2E_KEEP: '1'
-
-      # 只为「红了，但看不出为什么」准备的取证步骤：把现场里的目录/湖相关日志
-      # 打出来。它不改判据、也不跑产品代码，只在失败时跑。
-      - name: 现场诊断（失败时）
-        if: failure()
-        run: node scripts/e2e-diagnose.mjs artifacts/e2e/e2e.log
-
-      # 截图是这次运行唯一“给人看”的证据（界面出得来、插件在跑），
-      # 失败时更要拿到现场，所以 always()。
-      #
-      # 保留期必须显式写短：trace 会把行情响应体一起录进去，一次失败的
-      # 产物能到 GB 级；默认 90 天会把 Actions 存储配额撑爆。
-      - name: 上传截图与报告（${{ matrix.id }}）
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-${{ matrix.id }}-${{ matrix.platform }}
-          path: artifacts/e2e/
-          if-no-files-found: warn
-          retention-days: 7
+          suite: ${{ matrix.id }}
+          path: ${{ matrix.path }}
+          platform: ${{ matrix.platform }}
+          scripted: ${{ matrix.scripted }}
+          projects: ${{ matrix.projects }}
+          install: ${{ matrix.install }}
+          grep: ${{ inputs.grep }}
 
   # 保留期只管「7 天前的」。一天里反复重跑同一个套件照样能堆出几十份，
   # 所以再按「每个套件只留最新两份」收一次 —— 排序键是 created_at 的降序，

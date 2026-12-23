@@ -1,0 +1,12 @@
+name: '解包共享构建产物'
+description: '下载 build job 上传的 lib 产物并解包到当前工作区。'
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: e2e-build
+        path: .
+    - name: 解包构建产物
+      shell: bash
+      run: tar -xzf e2e-build.tgz && rm e2e-build.tgz

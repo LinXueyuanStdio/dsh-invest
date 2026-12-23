@@ -277,6 +277,8 @@ node_modules/
 /.e2e-cache/
 # e2e CI 的 npm 缓存（用工作区里的固定目录，三个平台同一个位置）
 /.npm-cache/
+# e2e CI 缓存的 DSH 安装树（setup-dsh 复用）
+/.dsh-cli/
 coverage/
 *.tsbuildinfo
 .pnpm-store/

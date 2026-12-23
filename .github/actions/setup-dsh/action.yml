@@ -1,0 +1,51 @@
+name: '准备 DSH 宿主'
+description: '解析 @next 版本、缓存安装树、安装并验证 Chrome。'
+inputs:
+  platform:
+    description: '平台 id，用来隔离各平台的安装缓存。'
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: 解析 DSH 版本
+      id: version
+      shell: bash
+      run: |
+        version="$(npm view @deepseek-ai/dsh@next version)"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "DSH 版本: $version"
+
+    - name: 恢复 DSH 安装树
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: .dsh-cli
+        key: dsh-cli-${{ inputs.platform }}-${{ steps.version.outputs.version }}
+
+    - name: 安装 DSH 宿主
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        npm_config_cache: ${{ github.workspace }}/.npm-cache
+      run: npm install --prefix "$GITHUB_WORKSPACE/.dsh-cli" --no-audit --no-fund "@deepseek-ai/dsh@${{ steps.version.outputs.version }}"
+
+    - name: 保存 DSH 安装树
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: .dsh-cli
+        key: dsh-cli-${{ inputs.platform }}-${{ steps.version.outputs.version }}
+
+    - name: 把 dsh 加入 PATH
+      shell: bash
+      run: echo "$GITHUB_WORKSPACE/.dsh-cli/node_modules/.bin" >> "$GITHUB_PATH"
+
+    - name: 确认 runner 自带 Chrome
+      shell: bash
+      run: |
+        node --input-type=module -e '
+          import { chromium } from "@playwright/test";
+          const browser = await chromium.launch({ channel: "chrome" });
+          console.log("Chrome " + browser.version());
+          await browser.close();
+        '
