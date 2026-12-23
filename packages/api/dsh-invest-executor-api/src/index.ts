@@ -1,4 +1,5 @@
 export * from './view.ts';
+export * from './symbol-identity.ts';
 export * from './source.ts';
 export * from './api.ts';
 export * from './routes.ts';

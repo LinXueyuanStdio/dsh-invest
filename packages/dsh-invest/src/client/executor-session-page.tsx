@@ -33,6 +33,8 @@ import { getShell } from './shell.ts';
 import type { ExecutorInfo } from './trading-api.ts';
 import { openPluginList, startCreatorSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
+import { useNamedExecutorView } from './symbol-names.ts';
+import { instrumentRefKey } from '../shared/invest/identity.ts';
 import { downloadCsv, positionCsv, transactionCsv } from './session-exports.ts';
 
 /**
@@ -644,6 +646,8 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
     }
   }, [view, instruments, executorInfos, currentSessionId, workspace, executorSessionId]);
 
+  const named = useNamedExecutorView(view, instruments);
+
   if (readFailure !== undefined) {
     const retryRead = (): void => { setNonce((value) => value + 1); };
     /*
@@ -747,16 +751,22 @@ export function ExecutorSessionPage({ executorSessionId, onBack, onHome, t, loca
     ? view.executors.find((entry) => entry.executorId === ui.selectedExecutorIds[0])
     : undefined;
   const instrumentsLoading = selectedExecutor !== undefined && instrumentListOf(selectedExecutor) === undefined;
+  const viewWithNames = named.view ?? view;
   const surfaceView = {
-    ...view,
-    actions: view.actions.map((action) => {
+    ...viewWithNames,
+    actions: viewWithNames.actions.map((action) => {
       if (action.target.kind !== 'executor') return action;
       const targetId = action.target.executorId;
-      const executor = view.executors.find((entry) => entry.executorId === targetId);
+      const executor = viewWithNames.executors.find((entry) => entry.executorId === targetId);
       const list = instrumentListOf(executor);
+      const namedList = list?.map((row) => {
+        if (row.label !== undefined && row.label.trim() !== '') return row;
+        const name = named.names.get(instrumentRefKey(row));
+        return name === undefined ? row : { ...row, label: name };
+      });
       const capabilities = {
         ...action.capabilities,
-        ...(list === undefined || list.length === 0 ? {} : { instruments: list }),
+        ...(namedList === undefined || namedList.length === 0 ? {} : { instruments: namedList }),
       };
       return Object.keys(capabilities).length === 0 ? action : { ...action, capabilities };
     }),

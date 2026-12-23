@@ -1,5 +1,6 @@
 import { memo, type CSSProperties, type ReactElement } from 'react';
-import { instrumentTickerOf, sameInstrument } from './instrument-text.ts';
+import { symbolIdentityOf } from 'dsh-invest-executor-api';
+import { sameInstrument } from './instrument-text.ts';
 import type { PositionCardUiProps } from './types.ts';
 import { ensurePositionCardStyles } from './position-card-frame-styles.ts';
 import { pnlColorOf } from './price-tone.ts';
@@ -159,6 +160,11 @@ function PositionCardFrameComponent({
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
   const copy = copyOf(t?.locale);
   const side = sideOf(position, executor.kind);
+  const symbol = symbolIdentityOf({
+    instrument: position.instrument,
+    kind: executor.kind,
+    ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
+  });
   const qty = numberOf(position.qty);
   const qtyText = qty === undefined ? position.qty : formatNumberText(Math.abs(qty), locale);
   const sellable = numberOf(position.sellable);
@@ -232,7 +238,10 @@ function PositionCardFrameComponent({
     >
       <header className="dsh-invest-executor-pos-head">
         <span className="dsh-invest-executor-pos-mark" aria-hidden="true">{venue.mark}</span>
-        <b className="dsh-invest-executor-pos-ticker" title={instrumentTickerOf(position.instrument)}>{instrumentTickerOf(position.instrument) ?? ''}</b>
+        <span className="dsh-invest-executor-pos-identity" title={symbol.title}>
+          <b className="dsh-invest-executor-pos-name">{symbol.name}</b>
+          {symbol.code === undefined ? null : <span className="dsh-invest-executor-pos-code">{symbol.code}</span>}
+        </span>
         <span className="dsh-invest-executor-pos-side" data-pos-side={side}>{sideLabel(copy, side)}</span>
         <MarginTag copy={copy} leverage={isPerp ? leverage : undefined} marginMode={isPerp ? marginMode : undefined} />
         <ModeTag mode={position.mode} copy={copy} />

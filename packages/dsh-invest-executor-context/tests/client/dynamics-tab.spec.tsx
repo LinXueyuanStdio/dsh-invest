@@ -60,6 +60,22 @@ describe('交易动态页签', () => {
     }
   });
 
+  it('通用持仓行也画名称和代码（没有 provider 卡时）', () => {
+    const hub = createLocaleHub('zh');
+    const base = singleCurrencyView();
+    const view = {
+      ...base,
+      positions: base.positions.map((position) => ({
+        ...position,
+        instrument: { ...position.instrument, name: '比特币永续' },
+      })),
+    };
+    const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} stats={{ a1: STATS.a1 }} hub={hub} />);
+    expect(tree.text()).toContain('比特币永续');
+    expect(tree.text()).toContain('BTCUSDT');
+    tree.unmount();
+  });
+
   it('多币种账户不做合并汇总', () => {
     const view = sessionView();
     const hub = createLocaleHub('zh');

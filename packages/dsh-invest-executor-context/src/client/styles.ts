@@ -354,11 +354,30 @@ export const DYNAMICS_CSS = `
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   font-size: 12px;
   font-weight: 600;
+}
+.dsh-invest-executor-context-pos-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
+}
+.dsh-invest-executor-context-pos-identity b {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-executor-context-pos-identity small {
+  flex: none;
+  color: var(--ctx-dim);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 500;
 }
 .dsh-invest-executor-context-pos-side {
   padding: 0 4px;

@@ -47,6 +47,8 @@ test.describe('US-42 待审批接管 composer 与 dock', () => {
     await picker.locator('.dsh-invest-watchlist-add-venue.is-pick').filter({ hasText: 'BTC/USDT' }).click();
     await expect(picker).toBeHidden({ timeout: 10_000 });
     await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('BTC/USDT', { timeout: 10_000 });
+    await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('BTC / USDT');
+    await page.screenshot({ path: testInfo.outputPath('ticket-symbol-name.png'), fullPage: true });
     await page.locator('[data-ticket-qty]').fill('0.001');
     await page.locator('[data-ticket-price]').fill('10000');
     const submit = page.locator('[data-ticket-submit]');

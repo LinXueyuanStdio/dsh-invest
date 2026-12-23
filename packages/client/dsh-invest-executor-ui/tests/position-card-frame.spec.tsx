@@ -165,3 +165,31 @@ it('A 股现金账户按三列对齐，可卖/今日买入带股，动作为卖�
   expect(html).toContain('>卖出<');
   expect(html).not.toContain('>平仓<');
 });
+
+it('持仓卡的名称与代码：股票名称做主标题，代码做副行', () => {
+  const html = render({
+    executor: { ...executor, executorId: 'paper:tencent:stock', pluginId: 'tencent', kind: 'stock', venue: 'tencent' },
+    account: { ...account, executorId: 'paper:tencent:stock', venue: 'tencent', currency: 'CNY' },
+    position: {
+      ...position,
+      executorId: 'paper:tencent:stock',
+      instrument: { venue: 'tencent', market: 'stock', ticker: '603667', name: '富春股份' },
+    },
+  });
+  expect(html).toContain('富春股份');
+  expect(html).toContain('603667');
+  expect(html).toContain('title="富春股份 (603667)"');
+});
+
+it('持仓卡的名称与代码：预测市场显示问题与 outcome，不露代币代码', () => {
+  const html = render({
+    executor: { ...executor, kind: 'prediction', marketType: 'prediction' },
+    position: {
+      ...position,
+      instrument: { venue: 'polymarket', market: 'prediction', ticker: 'token-123', name: 'Will the market close higher? · Yes' },
+    },
+  });
+  expect(html).toContain('Will the market close higher?');
+  expect(html).toContain('Yes');
+  expect(html).not.toContain('token-123');
+});

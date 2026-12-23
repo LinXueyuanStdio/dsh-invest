@@ -32,14 +32,31 @@ const POSITION_CARD_CSS = `
   font-weight: 750;
   letter-spacing: 0.02em;
 }
-.dsh-invest-executor-pos-ticker {
+.dsh-invest-executor-pos-identity {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+.dsh-invest-executor-pos-name {
   min-width: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-primary, #101827);
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 13px;
   font-weight: 650;
   letter-spacing: 0.01em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-executor-pos-code {
+  flex: none;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, #8794a6);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 10px;
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;

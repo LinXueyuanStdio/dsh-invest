@@ -93,6 +93,8 @@ export interface InstrumentRef {
   readonly venue: string;
   readonly market?: string;
   readonly ticker: string;
+  /** 展示名（目录 / 标的元数据）；不参与身份比较，也不写进日志。 */
+  readonly name?: string;
 }
 
 export interface Order {

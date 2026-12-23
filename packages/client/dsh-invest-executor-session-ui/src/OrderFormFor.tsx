@@ -1,6 +1,7 @@
-import type {
-  AccountView, ActionCall, ActionView, ExecutorSessionView, ExecutorView, OrderForm, OrderFormPreview,
-  OrderFormPreviewRequest, PositionView,
+import {
+  symbolIdentityOf, symbolIdentityOptionLabel,
+  type AccountView, type ActionCall, type ActionView, type ExecutorSessionView, type ExecutorView, type OrderForm,
+  type OrderFormPreview, type OrderFormPreviewRequest, type PositionView, type SymbolIdentity,
 } from 'dsh-invest-executor-api';
 import {
   OrderFormTicket, createOrderFormDraft, orderFormEntries, orderFormEntryOf, orderFormPreviewRequest,
@@ -39,6 +40,20 @@ type FormLoadState =
   | { readonly status: 'not-covered' }
   | { readonly status: 'none' }
   | { readonly status: 'ready'; readonly form: OrderForm };
+
+/** 票据状态页上的名称 / 代码关系，与默认票据同一套规则。 */
+function ticketSymbolIdentity(executor: ExecutorView, ticker: string, name?: string): SymbolIdentity {
+  return symbolIdentityOf({
+    instrument: {
+      venue: executor.venue,
+      ticker,
+      ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
+      ...(name === undefined || name.trim() === '' ? {} : { name }),
+    },
+    kind: executor.kind,
+    ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
+  });
+}
 
 function cacheKeyOf(sessionId: string | undefined, accountId: string, ticker: string): string {
   return `${sessionId ?? ''}\u0000${accountId}\u0000${ticker}`;
@@ -150,6 +165,8 @@ function OrderFormStatus(props: {
   readonly onOpenInstrument?: (instrument: string) => void;
 }): ReactElement {
   const { t, state, executor, instruments, ticker } = props;
+  const selectedInstrument = instruments.find((entry) => entry.symbol === ticker);
+  const symbol = ticketSymbolIdentity(executor, ticker, selectedInstrument?.label);
   const [picking, setPicking] = useState(false);
   const message = state === 'loading'
     ? t('executor.ticket.form.loading')
@@ -194,10 +211,12 @@ function OrderFormStatus(props: {
                     onChange={(event) => props.onTickerChange(event.target.value)}
                   >
                     {ticker !== '' && !instruments.some((instrument) => instrument.symbol === ticker)
-                      ? <option value={ticker}>{ticker}</option>
+                      ? <option value={ticker}>{symbolIdentityOptionLabel(symbol)}</option>
                       : null}
                     {instruments.map((instrument) => (
-                      <option key={instrument.symbol} value={instrument.symbol}>{instrument.label ?? instrument.symbol}</option>
+                      <option key={instrument.symbol} value={instrument.symbol}>
+                        {symbolIdentityOptionLabel(ticketSymbolIdentity(executor, instrument.symbol, instrument.label))}
+                      </option>
                     ))}
                   </select>
                 )}
@@ -210,12 +229,21 @@ function OrderFormStatus(props: {
                   data-ticket-instrument-picker
                   aria-haspopup="dialog"
                   aria-busy={picking}
-                  aria-label={t('executor.ticket.pickSymbolLabel', { symbol: ticker === '' ? t('executor.ticket.notPicked') : ticker })}
+                  aria-label={t('executor.ticket.pickSymbolLabel', { symbol: ticker === '' ? t('executor.ticket.notPicked') : symbol.title })}
                   disabled={picking}
                   onClick={() => { void pick(); }}
                 >
                   <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{executor.pluginId.slice(0, 1).toUpperCase()}</span>
-                  <span className="dsh-invest-ticket-symbol-picked">{ticker === '' ? t('executor.ticket.pickSymbol') : ticker}</span>
+                  <span className="dsh-invest-ticket-symbol-picked" title={symbol.title}>
+                    {ticker === ''
+                      ? t('executor.ticket.pickSymbol')
+                      : (
+                        <>
+                          <b className="dsh-invest-ticket-symbol-name">{symbol.name}</b>
+                          {symbol.code === undefined ? null : <span className="dsh-invest-ticket-symbol-code">{symbol.code}</span>}
+                        </>
+                      )}
+                  </span>
                 </button>
                 <button
                   className="dsh-invest-ticket-symbol-open"

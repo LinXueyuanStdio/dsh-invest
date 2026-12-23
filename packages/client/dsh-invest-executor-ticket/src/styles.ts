@@ -73,14 +73,29 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-symbol-trigger:focus-visible { outline: 2px solid color-mix(in srgb, var(--tk-blue) 45%, transparent); outline-offset: 1px; }
 .dsh-invest-ticket-symbol-trigger:disabled { opacity: .65; cursor: progress; }
 .dsh-invest-ticket-symbol-picked {
+  display: flex;
   flex: 1;
+  align-items: baseline;
+  gap: 5px;
   min-width: 0;
   overflow: hidden;
   color: var(--tk-text);
   font-family: var(--tk-mono);
   font-size: 12.5px;
   font-weight: 650;
+  white-space: nowrap;
+}
+.dsh-invest-ticket-symbol-name {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-ticket-symbol-code {
+  flex: none;
+  color: var(--tk-dim);
+  font-size: 10px;
+  font-weight: 500;
   white-space: nowrap;
 }
 .dsh-invest-ticket-symbol-venue {

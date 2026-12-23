@@ -199,3 +199,53 @@ it.each([[true, 100, '200'], [false, 0.001, '120']] as const)('按面值显示�
   expect(html).toContain(value + ' USD');
   expect(html).not.toContain('120,000 USD');
 });
+
+it('股票下单：名称做主标题，代码做副行', () => {
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
+    instruments: [{ symbol: '603667', label: '富春股份' }],
+    executor: { kind: 'stock', pluginId: 'tencent', venue: 'tencent' },
+  })} />);
+  expect(html).toContain('富春股份');
+  expect(html).toContain('603667');
+  expect(html).toContain('富春股份 (603667)');
+});
+
+it('加密现货：名字就是交易对时只画一次', () => {
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
+    instruments: [{ symbol: 'BTC/USDT', label: 'BTC/USDT' }],
+    executor: { kind: 'spot', pluginId: 'binance', venue: 'binance', marketType: 'spot' },
+  })} />);
+  expect(html).toContain('BTC/USDT');
+  expect(html).not.toContain('BTC/USDT (BTC/USDT)');
+});
+
+it('加密永续：交易对 Perpetual 做主标题，合约代码做副行', () => {
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
+    instruments: [{ symbol: 'BTC/USDT:USDT', label: 'BTC/USDT Perpetual' }],
+    executor: { kind: 'perp', pluginId: 'binance', venue: 'binance', marketType: 'linear-usdt' },
+  })} />);
+  expect(html).toContain('BTC/USDT Perpetual');
+  expect(html).toContain('BTC/USDT:USDT');
+  expect(html).toContain('BTC/USDT Perpetual (BTC/USDT:USDT)');
+});
+
+it('预测市场下单：问题做主标题，outcome 做副行', () => {
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
+    instruments: [{ symbol: 'token-123', label: 'Will Gavin Newsom win? · Yes' }],
+    executor: { kind: 'prediction', pluginId: 'polymarket', venue: 'polymarket', marketType: 'prediction' },
+  })} />);
+  expect(html).toContain('Will Gavin Newsom win?');
+  expect(html).toContain('Yes');
+  expect(html).toContain('Will Gavin Newsom win? (Yes)');
+});
+
+it('标的搜索入口同样显示名称和代码', () => {
+  const html = renderToStaticMarkup(<OrderFormTicket {...formTicketProps({
+    instruments: [{ symbol: '603667', label: '富春股份' }],
+    executor: { kind: 'stock', pluginId: 'tencent', venue: 'tencent' },
+    onPickSymbol: async () => undefined,
+  })} />);
+  const picker = /data-ticket-instrument-picker[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? '';
+  expect(picker).toContain('富春股份');
+  expect(picker).toContain('603667');
+});

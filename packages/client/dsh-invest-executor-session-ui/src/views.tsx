@@ -467,13 +467,21 @@ export function buildDockViews(input: {
         if (existing.executorId !== executorId || existing.accountId !== accountId) continue;
         const symbol = existing.instrument?.ticker;
         if (symbol === undefined || symbol === '') continue;
-        known.push({ symbol, ...(existing.instrument === undefined ? {} : { instrumentRef: existing.instrument }) });
+        known.push({
+          symbol,
+          ...(existing.instrument?.name === undefined || existing.instrument.name === '' ? {} : { label: existing.instrument.name }),
+          ...(existing.instrument === undefined ? {} : { instrumentRef: existing.instrument }),
+        });
       }
       for (const position of view.positions) {
         if (position.executorId !== executorId || position.accountId !== accountId) continue;
         const symbol = position.instrument.ticker;
         if (symbol === '') continue;
-        known.push({ symbol, instrumentRef: position.instrument });
+        known.push({
+          symbol,
+          ...(position.instrument.name === undefined || position.instrument.name === '' ? {} : { label: position.instrument.name }),
+          instrumentRef: position.instrument,
+        });
       }
       const capabilityInstruments = action.capabilities?.instruments ?? [];
       /*
@@ -488,8 +496,14 @@ export function buildDockViews(input: {
         const index = instruments.findIndex((entry) => looseSymbolKey(entry.symbol) === looseSymbolKey(row.symbol));
         if (index < 0) {
           instruments.push(row);
-        } else if (instruments[index]!.instrumentRef === undefined && row.instrumentRef !== undefined) {
-          instruments[index] = { ...instruments[index]!, instrumentRef: row.instrumentRef };
+        } else {
+          const current = instruments[index]!;
+          const patched = {
+            ...current,
+            ...(current.label === undefined && row.label !== undefined ? { label: row.label } : {}),
+            ...(current.instrumentRef === undefined && row.instrumentRef !== undefined ? { instrumentRef: row.instrumentRef } : {}),
+          };
+          if (patched !== current) instruments[index] = patched;
         }
       }
       const rawSeed = input.ticketSeed?.executorId === executorId ? input.ticketSeed : undefined;

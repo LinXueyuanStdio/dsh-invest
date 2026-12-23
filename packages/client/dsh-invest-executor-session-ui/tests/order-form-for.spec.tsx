@@ -54,6 +54,22 @@ it('表单读取四种状态都有文案，失败可重试', async () => {
   failed.unmount();
 });
 
+it('票据状态页同样显示名称和代码', () => {
+  const base = sessionView();
+  const view = {
+    ...base,
+    actions: base.actions.map((action) => action.executorId === HM && action.name === 'order.place'
+      ? { ...action, capabilities: { ...action.capabilities, instruments: [{ symbol: 'BTCUSDT', label: 'BTC 永续' }] } }
+      : action),
+  };
+  const ui = { ...createSessionUiState({ executorIds: [HM], accountIds: ['a1'] }), collapsed: false };
+  const dom = buildDockViews({ t: (key: string) => key, view, ui, onSubmitTicket: () => {}, loadOrderForm: () => new Promise(() => {}) });
+  const mounted = mount(<>{dom.order}</>);
+  expect(mounted.text()).toContain('BTC 永续');
+  expect(mounted.text()).toContain('BTCUSDT');
+  mounted.unmount();
+});
+
 it('not-covered 是终态，没有重试按钮', async () => {
   const covered = mount(<>{dock(async () => { throw Object.assign(new Error('x'), { code: 'not-covered' }); }).order}</>);
   await flush(() => {});

@@ -1,4 +1,4 @@
-import type { AccountView, ActionView, ExecutorView, OrderForm, OrderFormPreview } from 'dsh-invest-executor-api';
+import { symbolIdentityOf, symbolIdentityOptionLabel, type AccountView, type ActionView, type ExecutorView, type OrderForm, type OrderFormPreview, type SymbolIdentity } from 'dsh-invest-executor-api';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import {
@@ -151,6 +151,20 @@ function displayInstrument(symbol: string): string {
   return symbol.replace(/^(?:[a-z][a-z0-9-]*(?::|\.))+/, '');
 }
 
+/** 票据上的名称 / 代码关系：目录名做名称，源侧 ticker 做代码；预测市场拆问题与 outcome。 */
+function ticketSymbolIdentity(executor: ExecutorView, ticker: string, name?: string): SymbolIdentity {
+  return symbolIdentityOf({
+    instrument: {
+      venue: executor.venue,
+      ticker,
+      ...(executor.marketType === undefined ? {} : { market: executor.marketType }),
+      ...(name === undefined || name.trim() === '' ? {} : { name }),
+    },
+    kind: executor.kind,
+    ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
+  });
+}
+
 function numeric(value: string): number | undefined {
   if (value.trim() === '') return undefined;
   const parsed = Number(value.replaceAll(',', ''));
@@ -253,6 +267,8 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
   const kind = props.action.kind;
   const pluginId = props.executor.pluginId;
   const market = props.executor.marketType;
+  const selectedInstrument = props.instruments.find((entry) => entry.symbol === draft.instrument);
+  const symbol = ticketSymbolIdentity(props.executor, draft.instrument, selectedInstrument?.label);
   const [loadedBook, setLoadedBook] = useState<{ readonly key: string; readonly levels: readonly OrderBookLevel[] } | undefined>(undefined);
   const [ticker, setTicker] = useState<TicketTicker | undefined>(undefined);
   const [touched, setTouched] = useState(false);
@@ -502,7 +518,7 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
             <div className="dsh-invest-ticket-amend-head" data-ticket-amend-head>
               <div className="dsh-invest-ticket-amend-title">
                 <span className="dsh-invest-ticket-amend-kicker">{t('executor.ticket.amend.title')}</span>
-                <strong>{displayInstrument(draft.instrument)}</strong>
+                <strong title={symbol.title}>{symbolIdentityOptionLabel(symbol)}</strong>
                 <span className="dsh-invest-ticket-amend-lock">{sideWord(t, kind, draft.side)} · {typeWord(t, draftTypeLabel)}</span>
                 <span className="dsh-invest-ticket-amend-id" title={amend.clientOrderId}>#{amend.clientOrderId.slice(-8)}</span>
               </div>
@@ -537,7 +553,9 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                       onChange={(event) => update({ instrument: event.target.value })}
                     >
                       {props.instruments.map((instrument) => (
-                        <option key={instrument.symbol} value={instrument.symbol}>{instrument.label ?? instrument.symbol}</option>
+                        <option key={instrument.symbol} value={instrument.symbol}>
+                          {symbolIdentityOptionLabel(ticketSymbolIdentity(props.executor, instrument.symbol, instrument.label))}
+                        </option>
                       ))}
                     </select>
                   )}
@@ -552,12 +570,21 @@ export function OrderFormTicket(props: OrderFormTicketProps): ReactElement {
                   data-ticket-instrument-picker
                   aria-haspopup="dialog"
                   aria-busy={picking}
-                  aria-label={t('executor.ticket.pickSymbolLabel', { symbol: draft.instrument === '' ? t('executor.ticket.notPicked') : displayInstrument(draft.instrument) })}
+                  aria-label={t('executor.ticket.pickSymbolLabel', { symbol: draft.instrument === '' ? t('executor.ticket.notPicked') : symbol.title })}
                   disabled={picking}
                   onClick={() => { void pickSymbol(); }}
                 >
                   <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{pluginId.slice(0, 1).toUpperCase()}</span>
-                  <span className="dsh-invest-ticket-symbol-picked">{draft.instrument === '' ? t('executor.ticket.pickSymbol') : displayInstrument(draft.instrument)}</span>
+                  <span className="dsh-invest-ticket-symbol-picked" title={symbol.title}>
+                    {draft.instrument === ''
+                      ? t('executor.ticket.pickSymbol')
+                      : (
+                        <>
+                          <b className="dsh-invest-ticket-symbol-name">{symbol.name}</b>
+                          {symbol.code === undefined ? null : <span className="dsh-invest-ticket-symbol-code">{symbol.code}</span>}
+                        </>
+                      )}
+                  </span>
                   <svg className="dsh-invest-ticket-symbol-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                 </button>
               )}
