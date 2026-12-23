@@ -1304,7 +1304,6 @@ export const DICT_ZH = {
   'trading.session.equity.empty': '还没有足够的账户快照。',
   'trading.session.equity.emptyRange': '这个时间范围还没有数据。',
   'trading.session.equity.error': '账户市值读取失败:{message}',
-  'trading.session.equity.mountError': '市值曲线渲染失败:{message}',
   'trading.session.equity.backfilling': '正在回填历史…',
   'trading.session.equity.fit': '自适应显示当前范围',
   'trading.session.equity.startingLine': '初始资金 {value}',

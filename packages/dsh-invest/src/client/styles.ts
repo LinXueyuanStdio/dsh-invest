@@ -6948,7 +6948,7 @@ const CSS = `
 
 /*
  * 账户市值卡：标题行 → 大数字 + 区间变化 → 曲线 → 四个事实。
- * 曲线高度固定：Vela 需要容器有确定高度，否则第一帧量到 0。
+ * 曲线高度固定：SVG 用容器的实测尺寸当 viewBox，窄栏时跟着 CSS 变矮。
  */
 .dsh-invest-session-equity {
   display: grid;
@@ -7190,6 +7190,56 @@ const CSS = `
   height: 196px;
   min-width: 0;
   overflow: hidden;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.dsh-invest-session-equity-canvas:active {
+  cursor: grabbing;
+}
+
+.dsh-invest-session-equity-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.dsh-invest-session-equity-grid {
+  stroke: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  stroke-width: 1;
+}
+
+.dsh-invest-session-equity-axis-text {
+  fill: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--dsw-alias-bg-layer-1, #fff);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+.dsh-invest-session-equity-crosshair {
+  stroke: var(--dsw-alias-border-l3, rgba(128, 128, 128, 0.5));
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.dsh-invest-session-equity-line,
+.dsh-invest-session-equity-area,
+.dsh-invest-session-equity-dot,
+.dsh-invest-session-equity-guide,
+.dsh-invest-session-equity-hover-dot,
+.dsh-invest-session-equity-hover-pill {
+  pointer-events: none;
+}
+
+.dsh-invest-session-equity-hover-text {
+  fill: #fff;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-session-equity-notice {

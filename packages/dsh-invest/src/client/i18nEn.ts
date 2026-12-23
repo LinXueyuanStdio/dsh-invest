@@ -770,7 +770,6 @@ export const DICT_EN = {
   'trading.session.equity.empty': 'Not enough account snapshots yet.',
   'trading.session.equity.emptyRange': 'No data in this time range yet.',
   'trading.session.equity.error': 'Could not read the account-value series: {message}',
-  'trading.session.equity.mountError': 'The account-value chart failed to render: {message}',
   'trading.session.equity.backfilling': 'Backfilling history…',
   'trading.session.equity.fit': 'Fit the current range',
   'trading.session.equity.startingLine': 'Initial capital {value}',

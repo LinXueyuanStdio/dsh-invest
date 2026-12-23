@@ -178,6 +178,22 @@ test.describe('US-38 交易详情', () => {
     await expect(card.locator('[data-testid="session-equity-canvas"]')).toBeVisible();
     await expect(card.locator('[data-testid="session-equity-range-1d"]')).toHaveAttribute('aria-pressed', 'true');
 
+    // 曲线是直接画的 SVG（没有 Vela 的 canvas）；悬停有读数、滚轮能缩放、自适应能还原。
+    await expect(card.locator('canvas')).toHaveCount(0);
+    await expect(card.locator('[data-testid="session-equity-svg"]')).toBeVisible();
+    const canvasBox = await card.locator('[data-testid="session-equity-canvas"]').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    await page.mouse.move(canvasBox!.x + canvasBox!.width * 0.6, canvasBox!.y + canvasBox!.height * 0.5);
+    await expect(card.locator('[data-testid="session-equity-hover"]')).toBeVisible();
+    await expect(card.locator('[data-testid="session-equity-hover"]')).toContainText(/\$/);
+    await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-hover.png') });
+    const fullPath = await card.locator('.dsh-invest-session-equity-line').getAttribute('d');
+    await page.mouse.move(canvasBox!.x + canvasBox!.width / 2, canvasBox!.y + canvasBox!.height / 2);
+    await page.mouse.wheel(0, -240);
+    await expect.poll(async () => card.locator('.dsh-invest-session-equity-line').getAttribute('d')).not.toBe(fullPath);
+    await card.locator('[data-testid="session-equity-fit"]').click();
+    await expect.poll(async () => card.locator('.dsh-invest-session-equity-line').getAttribute('d')).toBe(fullPath);
+
     // 窄栏：卡片不横向溢出，事实条折成两行。
     await page.setViewportSize({ width: 900, height: 900 });
     await page.waitForTimeout(300);

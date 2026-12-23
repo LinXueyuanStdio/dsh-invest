@@ -33,7 +33,7 @@ export interface ExecutorSessionSurfaceProps {
   readonly approvalError?: ApprovalDecisionError;
   /** composer 折叠图标的第三方图标组件(核心用 lucide 注入)。 */
   readonly foldIcon?: import('react').ComponentType<{ readonly size?: number }>;
-  /** 交易详情里的账户市值曲线卡；Vela 留在 core，会话 UI 只提供位置。 */
+  /** 交易详情里的账户市值曲线卡；曲线留在 core，会话 UI 只提供位置。 */
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;

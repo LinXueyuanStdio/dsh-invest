@@ -26,7 +26,7 @@ export interface TradeViewProps {
   readonly selectedAccountIds?: readonly string[];
   /** 宿主读到的账户汇总（权益/盈亏/持仓市值/现金）；旧详情页的统计卡口径。 */
   readonly tradeStats?: Readonly<Record<string, TradeAccountStat>>;
-  /** 账户市值曲线卡；由宿主提供（Vela 留在 core，本包只给它一个位置）。 */
+  /** 账户市值曲线卡；由宿主提供（曲线留在 core，本包只给它一个位置）。 */
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;

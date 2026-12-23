@@ -1,7 +1,7 @@
 /**
  * 下单 dock 左侧的只读 K 线。
  *
- * 与 `equity-chart.ts` 一样是 bare `Vela`：不装 workspace 顶栏/指标/画线/持久化。
+ * 一个 bare `Vela`：不装 workspace 顶栏/指标/画线/持久化。
  * 行情接线复用图表 tab 的 provider 表与状态事件；订单/成交/持仓标注由
  * `order-chart-model.ts` 算好，这里只负责画。
  *

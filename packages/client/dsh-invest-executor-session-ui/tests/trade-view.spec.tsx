@@ -4,7 +4,7 @@ import { translatorFor } from '../src/i18n.ts';
 import { TradeView } from '../src/TradeView.tsx';
 import { sessionView } from './helpers.ts';
 
-it('uses host account summaries for the cards and keeps a slot for the Vela curve', () => {
+it('uses host account summaries for the cards and keeps a slot for the equity curve', () => {
   const html = renderToStaticMarkup(
     <TradeView
       t={translatorFor('zh')}

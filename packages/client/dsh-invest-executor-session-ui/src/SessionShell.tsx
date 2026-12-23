@@ -41,7 +41,7 @@ export interface SessionShellProps {
   readonly footIcons?: SessionFootIcons;
   /** 折叠/展开图标由核心注入(lucide)。 */
   readonly foldIcon?: import('react').ComponentType<{ readonly size?: number }>;
-  /** 交易详情里的账户市值曲线卡；宿主渲染（Vela 不进入本包）。 */
+  /** 交易详情里的账户市值曲线卡；宿主渲染（曲线在 core，本包只给它一个位置）。 */
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;

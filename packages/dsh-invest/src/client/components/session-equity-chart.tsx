@@ -1,23 +1,39 @@
 /**
  * Executor Session 页的账户市值曲线卡。
  *
- * 数据由 host 采样(`GET /executor-sessions/:id/equity`),组件只负责「把这个序列交给 Vela」。
+ * 数据由 host 采样(`GET /executor-sessions/:id/equity`),组件只负责把序列画成 SVG。
  * 不拿成交重算权益:入金/出金、资金费率与手续费都会让成交重放和真实权益对不上。
  *
- * 曲线实例**不随每次轮询重建**:点变了走 `setMarket({ data })`,用户拖过的缩放
- * 与十字光标留在原处;只有从「不够两个点」变成「够画线」时才新建。
+ * 视口用绝对时间保存:轮询追加新点时只有贴着右缘才跟随;拖到最左缘时向宿主
+ * 要一页更早的历史。缩放、拖动与悬停都由这里处理,绘图部分在 `session-equity-plot`。
  *
  * @module dsh-invest/client/components/session-equity-chart
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+} from 'react';
 import { ChevronDown, Maximize2 } from 'lucide-react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { EquityPoint, ExecutorSessionStatus } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
-import type { EquityChartHandle, EquityGuide } from '../chart/equity-chart.ts';
-import { readDocumentTheme } from '../chart/theme.ts';
+import {
+  clampEquityDomain,
+  equityTimeDomain,
+  nextEquityViewport,
+  panEquityDomain,
+  shouldLoadOlder,
+  zoomEquityDomain,
+  type EquityGuide,
+  type EquityTimeDomain,
+} from '../chart/equity-chart.ts';
 import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
+import { SessionEquityPlot } from './session-equity-plot.tsx';
 
 /** 账户下拉的一行。 */
 export interface EquityAccountOption {
@@ -71,6 +87,17 @@ const RANGES: readonly { readonly id: EquityRange; readonly label: string; reado
 /** 对账/成交之后超过这么久没有新点，就不再标「实时」。 */
 const STALE_AFTER_MS = 15 * 60_000;
 
+/** 拖动开始时的视口；`moved` 超过一个像素阈才算拖动。 */
+interface DragState {
+  readonly startX: number;
+  readonly startDomain: EquityTimeDomain;
+  moved: boolean;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 function rangeOf(points: readonly EquityPoint[], range: EquityRange): readonly EquityPoint[] {
   if (range === 'all' || points.length === 0) return points;
   const latest = points[points.length - 1]!.at;
@@ -99,27 +126,34 @@ function sumOf(values: readonly (number | undefined)[]): number | undefined {
  * @returns 一张卡片;数据不足/不可用时画可断言的说明。
  */
 export function ExecutorSessionEquityChart({ t, points, accounts, account, onAccountChange, loading, backfilling, hasOlder, onLoadOlder, error, onRetry, startingEquity, fees, status }: ExecutorSessionEquityChartProps): ReactElement {
-  const canvas = useRef<HTMLDivElement | null>(null);
-  const chart = useRef<EquityChartHandle | undefined>(undefined);
-  const [mountError, setMountError] = useState<string | undefined>(undefined);
   const [range, setRange] = useState<EquityRange>('all');
   const [accountOpen, setAccountOpen] = useState(false);
   /** 「实时 / 待更新」要有自己的节拍：没有新事件时订阅不会推帧，卡片就不重渲染。 */
   const [nowTick, setNowTick] = useState(() => Date.now());
-  const guidesRef = useRef<readonly EquityGuide[]>([]);
-  /** Vela 的界面语言:曲线不重建,只把新标签推给 setLocale。 */
-  const locale = t.locale ?? 'en';
-  const localeRef = useRef(locale);
-  localeRef.current = locale;
-  /* 拖到最左缘的回调在图表挂载时就要有；用 ref 保持最新，不重建实例。 */
-  const loadOlderRef = useRef(onLoadOlder);
-  loadOlderRef.current = onLoadOlder;
+  const [viewport, setViewport] = useState<EquityTimeDomain | undefined>(undefined);
+  const [hoverIndex, setHoverIndex] = useState<number | undefined>(undefined);
+  const [size, setSize] = useState({ width: 600, height: 196 });
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<DragState | undefined>(undefined);
+  const lastOlderAtRef = useRef(0);
+  const wheelRef = useRef<(event: WheelEvent) => void>(() => undefined);
   const hasOlderRef = useRef(hasOlder);
   hasOlderRef.current = hasOlder;
+  const onLoadOlderRef = useRef(onLoadOlder);
+  onLoadOlderRef.current = onLoadOlder;
 
-  const visiblePoints = useMemo(() => rangeOf(points, range), [points, range]);
-  const pointsRef = useRef(visiblePoints);
-  pointsRef.current = visiblePoints;
+  const sortedPoints = useMemo(
+    () => [...points]
+      .filter((point) => Number.isFinite(point.at) && Number.isFinite(point.equity))
+      .sort((left, right) => left.at - right.at),
+    [points],
+  );
+  const visiblePoints = useMemo(() => rangeOf(sortedPoints, range), [sortedPoints, range]);
+  const dataDomain = useMemo(() => equityTimeDomain(visiblePoints), [visiblePoints]);
+  const domain = dataDomain === undefined
+    ? undefined
+    : viewport === undefined ? dataDomain : clampEquityDomain(viewport, dataDomain);
+
   const latest = points[points.length - 1];
   const first = visiblePoints[0];
   const delta = first === undefined || latest === undefined ? undefined : latest.equity - first.equity;
@@ -156,106 +190,96 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
     }
     return items;
   })();
-  const guideKey = guides.map((guide) => `${guide.price}:${guide.label}`).join('|');
-  guidesRef.current = guides;
-  const guideKeyRef = useRef(guideKey);
-  guideKeyRef.current = guideKey;
 
   /*
-   * 只有这一种组合会真的画 canvas。错误/不可用/首次加载时 canvas 不在树里,
-   * 挂载 effect 必须跟着它一起拆,否则 chart 实例会挂在一个已经卸载的 div 上,
-   * 错误恢复后也不会重新挂。
+   * 错误/不可用/首次加载时画布不在树里。canvas 的尺寸测量和滚轮监听要跟着它
+   * 一起拆装，否则会挂在一个已经卸载的节点上。
    */
-  const visible = drawable && error === undefined && !(loading === true && points.length === 0);
+  const showPlot = drawable && error === undefined && !(loading === true && points.length === 0);
 
-  /* 够画线时挂一次;从不够变够才新建,轮询不会拆掉用户的缩放。 */
+  /* 数据换了（轮询追加、回填更早、切时间范围）：视口按贴边规则决定是否跟随。 */
+  const previousDataRef = useRef<EquityTimeDomain | undefined>(undefined);
   useEffect(() => {
-    if (!visible) {
-      chart.current?.destroy();
-      chart.current = undefined;
-      return undefined;
+    const previous = previousDataRef.current;
+    previousDataRef.current = dataDomain;
+    if (dataDomain === undefined) {
+      setViewport(undefined);
+      return;
     }
-    const element = canvas.current;
-    if (element === null) return undefined;
-    const initialGuideKey = guideKey;
-    let disposed = false;
-    setMountError(undefined);
-    void import('../chart/equity-chart.ts').then(async (module) => {
-      if (disposed) return;
-      try {
-        const handle = await module.mountEquityChart(element, {
-          points: visiblePoints,
-          guides,
-          locale: localeRef.current,
-          onReachStart: () => { if (hasOlderRef.current === true) loadOlderRef.current?.(); },
-        });
-        if (disposed) { handle.destroy(); return; }
-        chart.current = handle;
-        // import 期间可能已经切过语言;后赋值的 locale 要补推一次。
-        handle.setLocale?.(localeRef.current);
-        // import 是异步的:等待期间 props 可能已经变了,只有变了才补一次。
-        if (pointsRef.current !== visiblePoints) void handle.setPoints(pointsRef.current);
-        if (guideKeyRef.current !== initialGuideKey) handle.setGuides(guidesRef.current);
-      } catch (caught) {
-        if (!disposed) setMountError(caught instanceof Error ? caught.message : String(caught));
-      }
+    if (previous === undefined) return;
+    if (previous.from === dataDomain.from && previous.to === dataDomain.to) return;
+    setHoverIndex(undefined);
+    setViewport((current) => {
+      if (current === undefined) return undefined;
+      const next = nextEquityViewport(current, previous, dataDomain);
+      return next === undefined ? undefined : clampEquityDomain(next, dataDomain);
     });
+  }, [dataDomain]);
+
+  /* 量画布尺寸；jsdom 里没有布局，保留默认值。 */
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (element === null) return undefined;
+    let disposed = false;
+    const applySize = (width: number, height: number): void => {
+      if (disposed || !(width > 0) || !(height > 0)) return;
+      setSize((previous) => Math.abs(previous.width - width) < 0.5 && Math.abs(previous.height - height) < 0.5
+        ? previous
+        : { width, height });
+    };
+    const measure = (): void => {
+      const rect = element.getBoundingClientRect();
+      applySize(rect.width, rect.height);
+    };
+    measure();
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver((entries) => {
+        const rect = entries[0]?.contentRect;
+        if (rect !== undefined) applySize(rect.width, rect.height);
+      });
+      observer.observe(element);
+      return () => {
+        disposed = true;
+        observer.disconnect();
+      };
+    }
+    window.addEventListener('resize', measure);
     return () => {
       disposed = true;
-      chart.current?.destroy();
-      chart.current = undefined;
+      window.removeEventListener('resize', measure);
     };
-    // points 只在第一次挂载时用;后续变化走下面的 setPoints。
-  }, [visible]);
+  }, [showPlot]);
 
-  /* 语言切换:Vela 的十字光标读数/时间轴跟着换,曲线本身不动。 */
-  useEffect(() => {
-    chart.current?.setLocale?.(locale);
-  }, [locale]);
-
-  /* 宿主深浅色切换:Vela 的底色/文字色是构造参数,要显式推一次。 */
-  useEffect(() => {
-    const target = document.body;
-    const sync = (): void => { chart.current?.setTheme?.(readDocumentTheme()); };
-    const observer = new MutationObserver(sync);
-    const options: MutationObserverInit = { attributes: true, attributeFilter: ['data-ds-dark-theme', 'data-theme', 'class'] };
-    observer.observe(target, options);
-    observer.observe(document.documentElement, options);
-    return () => { observer.disconnect(); };
-  }, []);
-
-  /*
-   * 新采样点或时间范围变化:原地换数据,不重建实例。
-   * 切范围后把视口交回「全部」——用户刚换了窗口,不该停在上一段缩放里。
-   */
-  const appliedRange = useRef(range);
-  useEffect(() => {
-    if (chart.current === undefined) return;
-    const changed = appliedRange.current !== range;
-    appliedRange.current = range;
-    void chart.current.setPoints(visiblePoints).then(() => {
-      if (changed) chart.current?.fitToAll();
-    }).catch((caught: unknown) => {
-      setMountError(caught instanceof Error ? caught.message : String(caught));
-    });
-  }, [visiblePoints, range]);
-
-  /*
-   * 参考线随初始资金/手续费变化。依赖用两端拼出来的字符串,而不是每次渲染都
-   * 新建的 `guides` 数组 —— 那会让每一次轮询都重画两条线。
-   */
-  useEffect(() => {
-    chart.current?.setGuides(guides);
-  }, [guideKey]);
-
-  /** 一键把视口拉回当前区间的全部采样点;渲染器不支持时只留下一条可读的错误,不抛到页面上。 */
-  const fitToAll = (): void => {
-    try {
-      chart.current?.fitToAll();
-    } catch (caught) {
-      setMountError(caught instanceof Error ? caught.message : String(caught));
-    }
+  const requestOlder = (nextDomain: EquityTimeDomain): void => {
+    if (hasOlderRef.current !== true || dataDomain === undefined) return;
+    if (!shouldLoadOlder(nextDomain, dataDomain)) return;
+    const now = Date.now();
+    if (now - lastOlderAtRef.current < 400) return;
+    lastOlderAtRef.current = now;
+    onLoadOlderRef.current?.();
   };
+
+  /* 滚轮缩放：用原生监听才能 preventDefault，避免整页滚动。 */
+  wheelRef.current = (event: WheelEvent): void => {
+    if (dataDomain === undefined || domain === undefined) return;
+    event.preventDefault();
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const x = clamp(event.clientX - (rect?.left ?? 0), 0, size.width);
+    const ratio = size.width > 0 ? x / size.width : 0.5;
+    const factor = Math.exp(clamp(event.deltaY, -240, 240) * 0.0015);
+    const next = zoomEquityDomain(domain, ratio, factor, dataDomain);
+    setViewport(next);
+    setHoverIndex(undefined);
+    requestOlder(next);
+  };
+
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (element === null || !showPlot) return undefined;
+    const listener = (event: WheelEvent): void => { wheelRef.current(event); };
+    element.addEventListener('wheel', listener, { passive: false });
+    return () => { element.removeEventListener('wheel', listener); };
+  }, [showPlot]);
 
   useEffect(() => {
     if (status !== 'running') return undefined;
@@ -276,6 +300,78 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
   const accountLabel = account === undefined || account === ''
     ? t('trading.session.equity.allAccounts')
     : (accounts ?? []).find((entry) => entry.accountId === account)?.label ?? account;
+  const locale: 'zh' | 'en' = t.locale === 'zh' ? 'zh' : 'en';
+
+  const pointerX = (clientX: number): number => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    return clamp(clientX - (rect?.left ?? 0), 0, size.width);
+  };
+
+  const nearestIndex = (x: number): number | undefined => {
+    if (domain === undefined || visiblePoints.length === 0) return undefined;
+    const ratio = size.width > 0 ? clamp(x / size.width, 0, 1) : 0.5;
+    const time = domain.from + ratio * (domain.to - domain.from);
+    let best: number | undefined;
+    let distance = Number.POSITIVE_INFINITY;
+    for (let index = 0; index < visiblePoints.length; index += 1) {
+      const point = visiblePoints[index]!;
+      if (point.at < domain.from || point.at > domain.to) continue;
+      const gap = Math.abs(point.at - time);
+      if (gap < distance) {
+        best = index;
+        distance = gap;
+      }
+    }
+    return best;
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== undefined && event.button !== 0) return;
+    if (domain === undefined) return;
+    dragRef.current = { startX: event.clientX, startDomain: domain, moved: false };
+    setViewport(domain);
+    try { (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId); } catch { /* jsdom 没有指针捕获 */ }
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (domain === undefined || dataDomain === undefined) return;
+    const dragging = dragRef.current;
+    if (dragging !== undefined) {
+      const dx = event.clientX - dragging.startX;
+      if (Math.abs(dx) > 2) dragging.moved = true;
+      if (dragging.moved) {
+        const span = dragging.startDomain.to - dragging.startDomain.from;
+        const shift = -(dx / Math.max(1, size.width)) * span;
+        setViewport(panEquityDomain(dragging.startDomain, shift, dataDomain));
+        setHoverIndex(undefined);
+        return;
+      }
+    }
+    setHoverIndex(nearestIndex(pointerX(event.clientX)));
+  };
+
+  const finishDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const dragging = dragRef.current;
+    dragRef.current = undefined;
+    if (dragging === undefined) return;
+    try { (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId); } catch { /* 已释放 */ }
+    if (!dragging.moved || dataDomain === undefined) return;
+    const dx = event.clientX - dragging.startX;
+    const span = dragging.startDomain.to - dragging.startDomain.from;
+    const shift = -(dx / Math.max(1, size.width)) * span;
+    const next = panEquityDomain(dragging.startDomain, shift, dataDomain);
+    setViewport(next);
+    requestOlder(next);
+  };
+
+  const handlePointerLeave = (): void => {
+    if (dragRef.current === undefined) setHoverIndex(undefined);
+  };
+
+  const fitToAll = (): void => {
+    setViewport(undefined);
+    setHoverIndex(undefined);
+  };
 
   return (
     <section className="dsh-invest-session-card dsh-invest-session-equity" data-testid="session-equity">
@@ -332,7 +428,7 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
                 data-active={range === entry.id ? 'true' : undefined}
                 data-testid={`session-equity-range-${entry.id}`}
                 aria-pressed={range === entry.id}
-                onClick={() => { setRange(entry.id); }}
+                onClick={() => { setRange(entry.id); setViewport(undefined); setHoverIndex(undefined); }}
               >
                 {t(entry.label)}
               </button>
@@ -375,18 +471,37 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
         <div className="dsh-invest-session-equity-notice">
           <span>{range === 'all' || points.length < 2 ? t('trading.session.equity.empty') : t('trading.session.equity.emptyRange')}</span>
           {range === 'all' || points.length < 2 ? null : (
-            <button type="button" onClick={() => { setRange('all'); }}>{t('trading.session.equity.range.all')}</button>
+            <button type="button" onClick={() => { setRange('all'); setViewport(undefined); }}>{t('trading.session.equity.range.all')}</button>
           )}
         </div>
       ) : (
-        <>
-          {mountError === undefined ? null : (
-            <p className="dsh-invest-trade-muted" role="alert">{t('trading.session.equity.mountError', { message: mountError })}</p>
-          )}
-          <div className="dsh-invest-session-equity-plot">
-            <div ref={canvas} className="dsh-invest-session-equity-canvas" data-testid="session-equity-canvas" />
+        <div className="dsh-invest-session-equity-plot">
+          <div
+            ref={canvasRef}
+            className="dsh-invest-session-equity-canvas"
+            data-testid="session-equity-canvas"
+            data-domain-from={domain?.from}
+            data-domain-to={domain?.to}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+            onPointerLeave={handlePointerLeave}
+          >
+            {domain === undefined ? null : (
+              <SessionEquityPlot
+                points={visiblePoints}
+                domain={domain}
+                guides={guides}
+                width={size.width}
+                height={size.height}
+                locale={locale}
+                {...(hoverIndex === undefined ? {} : { hoverIndex })}
+                label={t('trading.session.equity.title')}
+              />
+            )}
           </div>
-        </>
+        </div>
       )}
 
       {baseEquity === undefined || guides.length === 0 ? null : (
