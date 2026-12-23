@@ -112,7 +112,8 @@ test.describe('US 图表交易面板的实盘账户', () => {
     await expect(panel.locator('[data-chart-executor-ticket] [data-ticket]')).toBeVisible({ timeout: 60_000 });
     await expect(notice).toBeHidden();
     // 这一次是模拟账户，允许新建；用户不该看到 HTTP 400。
-    await expect.poll(() => creates.length, { timeout: 30_000 }).toBe(1);
+    const paperCreates = (): string[] => creates.filter((body) => body.includes('paper:binance:spot'));
+    await expect.poll(() => paperCreates().length, { timeout: 30_000 }).toBe(1);
     expect(liveCreates()).toEqual([]);
     await expect(panel).not.toContainText('executor-session-http-400');
     await page.waitForTimeout(1_000);

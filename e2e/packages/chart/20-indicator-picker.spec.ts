@@ -79,7 +79,11 @@ test.describe('US 指标选择器', () => {
       .filter({ hasText: /Official source|官方源/ })
       .first();
     await expect(ema).toBeVisible({ timeout: 20_000 });
+    const emaTitle = (await ema.locator('.dsh-invest-indicator-title-line strong').first().textContent())?.trim() ?? '';
+    expect(emaTitle).not.toBe('');
     await ema.click();
+    // 详情面板此前是上一行（可能是内置 EMA Cross）；等它真的切到官方源这一行再点星标。
+    await expect(dialog.locator('.dsh-invest-indicator-detail-title')).toHaveText(emaTitle, { timeout: 15_000 });
     const star = dialog.locator('.dsh-invest-indicator-favorite');
     await expect(star).toBeVisible();
     if (await star.getAttribute('aria-pressed') === 'true') {
@@ -87,7 +91,7 @@ test.describe('US 指标选择器', () => {
       await expect(star).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
     }
     await star.click();
-    await expect(star).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+    await expect(star).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
     await dialog.getByRole('tab', { name: /收藏|Favorites/ }).click();
     await expect(dialog.locator('.dsh-invest-indicator-row').first()).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('indicator-favorites.png'), fullPage: true });

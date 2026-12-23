@@ -58,11 +58,12 @@ test.describe('US-31 Vela 原生分时 · 真实联网（新浪）', () => {
     test.setTimeout(180_000);
     await seed();
     await openChartSlug(page, SLUG);
+    await expect(page.locator('.vela-widget-symbol').first()).toContainText(/600519|贵州茅台|Kweichow/i, { timeout: 30_000 });
     const root = page.locator('.dsh-invest-chart-root');
     await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
 
     const enter = page.locator('[data-action-id="dsh-invest.intraday"]').first();
-    await expect(enter).toBeVisible({ timeout: 30_000 });
+    await expect(enter).toBeVisible({ timeout: 60_000 });
     await enter.click();
 
     const exit = page.locator('[data-action-id="dsh-invest.kline"]').first();

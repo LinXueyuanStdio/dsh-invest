@@ -17,6 +17,7 @@ import { openChartTabs, revealRailNav, tabs } from '../../support/chart.ts';
 test.describe('US 导航图表浮层', () => {
   test('悬停/再次点击展开，选一行切图，点空白收起，换档后锚点仍贴着按钮', async ({ page }, testInfo) => {
     await openChartTabs(page);
+    await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
 
     // 共享工作区里前面故事可能留下很多打开的图；把标签数收回到本故事需要的两张。
     for (let index = 0; index < 20 && await tabs(page).count() > 2; index += 1) {

@@ -22,6 +22,7 @@ async function openPinePanel(page: Page): Promise<Locator> {
 async function openCase(page: Page): Promise<Locator> {
   await seedPlainChart(SLUG);
   await openChartSlug(page, SLUG);
+  await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
   const panel = await openPinePanel(page);
   await expect(panel.getByTestId('pine-editor')).toBeVisible({ timeout: 20_000 });
   await expect(panel.getByTestId('pine-tabs')).toBeVisible();

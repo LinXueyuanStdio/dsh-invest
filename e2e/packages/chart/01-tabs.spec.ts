@@ -33,6 +33,8 @@ async function chartSlugs(): Promise<string[]> {
 test.describe('US 图表标签页', () => {
   test('建/切/改/关/重开/导入/删除，刷新后 active 还在', async ({ page }, testInfo) => {
     await openChartTabs(page);
+    // 等当前图真画完再点新建：首帧的 market 落盘/摘要刷新会和新建后的列表刷新抢状态。
+    await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
     const before = await tabs(page).count();
     expect(before).toBeGreaterThanOrEqual(1);
     const firstSlug = await tabs(page).first().getAttribute('data-slug');
