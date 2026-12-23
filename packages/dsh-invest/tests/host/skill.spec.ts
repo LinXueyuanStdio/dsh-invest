@@ -59,6 +59,14 @@ describe('invest skill', () => {
     expect(SKILL_CONTENT).toContain('没有「降级」');
   });
 
+  it('正文教模型在 seed_positions 前分清初始资金与可用现金', () => {
+    expect(SKILL_CONTENT).toContain('## 7c. 复刻已有持仓');
+    expect(SKILL_CONTENT).toContain('"name": "executor.seed_positions"');
+    expect(SKILL_CONTENT).toContain('initialCash');
+    expect(SKILL_CONTENT).toContain('portfolio.status');
+    expect(SKILL_CONTENT).toContain('不是总资产');
+  });
+
   it('服务缺失/形状不符/注册抛错都只是少一份说明书', () => {
     // 没有服务时返回的 disposer 也会被挂进清理链，必须可调用。
     expect(() => registerInvestSkill(undefined)()).not.toThrow();

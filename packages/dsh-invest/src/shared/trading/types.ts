@@ -737,6 +737,27 @@ export interface HoldingView {
   readonly marginMode?: 'cross' | 'isolated';
 }
 
+/** 复刻持仓时写入纸面账本的一笔期初持仓。 */
+export interface SeedPositionInput {
+  readonly instrument: OrderInstrumentRef;
+  readonly qty: number;
+  /** 券商成本价，不是现价。 */
+  readonly avgPrice: number;
+  /** 当前可卖数量；缺省等于 qty。 */
+  readonly sellableQty?: number;
+  /** 今日买入、受 T+1 锁定的数量；缺省 0。 */
+  readonly todayQty?: number;
+  readonly frozenQty?: number;
+  /** 快照时的现价；缺省按当前行情标记。 */
+  readonly markPrice?: number;
+}
+
+/** 复刻一条纸面账户所需的现金与期初持仓。 */
+export interface SeedPositionsInput {
+  readonly cash: number;
+  readonly positions: readonly SeedPositionInput[];
+}
+
 /** 账户聚合视图。 */
 export interface AccountSummary {
   readonly cash: number;

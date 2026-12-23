@@ -13,6 +13,7 @@ import type { ActionCall } from 'dsh-invest-executor';
 import type { ActionView, ExecutorSessionApi, ExecutorSessionView, InboxView, OrderForm } from 'dsh-invest-executor-api';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import type { ActionRunContext } from '../../shared/actions.ts';
+import type { SeedPositionInput, SeedPositionsInput } from '../../shared/trading/index.ts';
 import { executorSessionViewOf } from './reveal.ts';
 
 /**
@@ -28,9 +29,20 @@ export interface ExecutorSessionReads {
     executorSessionId: string,
     input: { readonly accountId: string; readonly ticker: string },
   ) => Promise<{ readonly form: OrderForm | null }>;
+  seedPositions?: (executorSessionId: string, input: SeedPositionsRequest) => Promise<ExecutorSessionView>;
 }
 
 export type ExecutorApiFor = (context?: ActionRunContext) => Promise<ExecutorSessionApi & ExecutorSessionReads>;
+
+/** `executor.seed_positions` 的一个账户快照。 */
+export interface SeedPositionsAccount extends SeedPositionsInput {
+  readonly accountId: string;
+}
+
+/** `executor.seed_positions` 的参数体。 */
+export interface SeedPositionsRequest {
+  readonly accounts: readonly SeedPositionsAccount[];
+}
 
 /** `executor.snapshot` 默认不回的大段：要看必须显式 include。 */
 const HEAVY_VIEW_KEYS = new Set(['actions', 'activity', 'turns']);
@@ -137,12 +149,141 @@ function objectOf(value: unknown, key: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+const SESSION_INSTRUMENT_SCHEMA = {
+  type: 'object',
+  required: ['venue', 'ticker'],
+  properties: {
+    venue: { type: 'string', description: '行情 venue，例如 tencent / binance。' },
+    ticker: { type: 'string', description: '交易面 ticker（源侧代码），例如 603667、sh588950、BTC/USDT。' },
+    market: { type: 'string', description: '规范市场键，例如 stock / etf / spot / linear-usdt；多市场 venue 必填。' },
+  },
+} as const;
+
+const EXECUTOR_CREATE_ACCOUNTS_SCHEMA = {
+  type: 'array',
+  minItems: 1,
+  description: '执行会话里的账户，每项都是执行体。字段写全；executorId 从 executor.list 取。',
+  items: {
+    type: 'object',
+    required: ['executorId', 'pluginId', 'kind', 'mode', 'venue', 'accountId', 'accountRef'],
+    properties: {
+      executorId: { type: 'string', description: '执行器 id，从 executor.list 取，例如 paper:tencent:stock。' },
+      pluginId: { type: 'string', description: '执行器 provider 的插件 id，例如 tencent / binance。' },
+      kind: { type: 'string', description: '账户品种，例如 stock / etf / spot / perp。' },
+      mode: { type: 'string', enum: ['paper', 'testnet'], description: 'executor.create 只收 paper / testnet；live 账户在资产页连接。' },
+      venue: { type: 'string', description: '行情 venue 与交易所/数据源身份，例如 tencent / binance。' },
+      accountId: { type: 'string', description: '会话内的唯一账户 id（1–200 字符，不会自动生成），例如 paper:es_xxx:paper-tencent-stock。' },
+      accountRef: { type: 'string', description: '宿主侧账户引用（1–200 字符，不会自动生成）；paper 可写 `paper:es_xxx:paper:tencent:stock`。' },
+      instruments: {
+        type: 'array',
+        items: SESSION_INSTRUMENT_SCHEMA,
+        description: '这个账户允许的标的；省略时按 strategy 的 symbolAllowlist 中同 venue 的项推导。',
+      },
+      initialCash: { type: 'number', minimum: 0, description: 'paper 账户的起始资金（权益对比基准）。live / testnet 忽略。' },
+      leverage: { type: 'number', description: '衍生品账户的建议杠杆；现货账户省略。' },
+      marginMode: { type: 'string', enum: ['cross', 'isolated'], description: '衍生品账户的保证金模式。' },
+      positionMode: { type: 'string', enum: ['one-way', 'hedge'], description: '衍生品账户的持仓模式。' },
+    },
+  },
+} as const;
+
+const SEED_ACCOUNTS_SCHEMA = {
+  type: 'array',
+  minItems: 1,
+  description: '要复刻的账户快照；必须覆盖这条会话里的每个账户，每个 accountId 只出现一次。',
+  items: {
+    type: 'object',
+    required: ['accountId', 'cash', 'positions'],
+    properties: {
+      accountId: { type: 'string', description: '会话里的账户 id（executor.snapshot.accounts[].accountId）。' },
+      cash: { type: 'number', description: '该账户当前的可用现金（不是初始资金）。' },
+      positions: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['instrument', 'qty', 'avgPrice'],
+          properties: {
+            instrument: SESSION_INSTRUMENT_SCHEMA,
+            qty: { type: 'number', description: '持仓数量（股 / 份），不是手数。' },
+            avgPrice: { type: 'number', description: '券商成本价；不要填现价。' },
+            sellableQty: { type: 'number', description: '当前可卖数量；缺省 = qty − todayQty。' },
+            todayQty: { type: 'number', description: '今日买入、受 T+1 锁定的数量；缺省 0。' },
+            frozenQty: { type: 'number', description: '挂单冻结的数量；缺省 0。' },
+            markPrice: { type: 'number', description: '快照时的现价；缺省按当前行情标记。' },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+function finiteNumber(value: unknown, key: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${key} must be a finite number`);
+  return value;
+}
+
+function seedPositionsOf(value: unknown): SeedPositionsRequest {
+  const input = objectOf(value, 'args');
+  const rawAccounts = input['accounts'];
+  if (!Array.isArray(rawAccounts) || rawAccounts.length === 0) {
+    throw new Error('accounts must be a non-empty array');
+  }
+  const seenAccounts = new Set<string>();
+  const accounts = rawAccounts.map((entry, index) => {
+    const row = objectOf(entry, `accounts[${index}]`);
+    const accountId = text(row['accountId'], `accounts[${index}].accountId`);
+    if (seenAccounts.has(accountId)) throw new Error(`duplicate accountId ${accountId}`);
+    seenAccounts.add(accountId);
+    const cash = finiteNumber(row['cash'], `accounts[${index}].cash`);
+    if (cash < 0) throw new Error(`accounts[${index}].cash must be non-negative`);
+    const rawPositions = row['positions'];
+    if (!Array.isArray(rawPositions)) throw new Error(`accounts[${index}].positions must be an array`);
+    const positions = rawPositions.map((rawPosition, positionIndex): SeedPositionInput => {
+      const prefix = `accounts[${index}].positions[${positionIndex}]`;
+      const position = objectOf(rawPosition, prefix);
+      const rawInstrument = objectOf(position['instrument'], `${prefix}.instrument`);
+      const venue = text(rawInstrument['venue'], `${prefix}.instrument.venue`);
+      const ticker = text(rawInstrument['ticker'], `${prefix}.instrument.ticker`);
+      const market = rawInstrument['market'];
+      if (market !== undefined && typeof market !== 'string') {
+        throw new Error(`${prefix}.instrument.market must be a string`);
+      }
+      const qty = finiteNumber(position['qty'], `${prefix}.qty`);
+      const avgPrice = finiteNumber(position['avgPrice'], `${prefix}.avgPrice`);
+      if (qty <= 0) throw new Error(`${prefix}.qty must be positive`);
+      if (avgPrice <= 0) throw new Error(`${prefix}.avgPrice must be positive`);
+      const optional = (key: 'sellableQty' | 'todayQty' | 'frozenQty' | 'markPrice'): number | undefined => {
+        const value = position[key];
+        if (value === undefined) return undefined;
+        const number = finiteNumber(value, `${prefix}.${key}`);
+        if (number < 0 || (key === 'markPrice' && number === 0)) throw new Error(`${prefix}.${key} is out of range`);
+        return number;
+      };
+      const sellableQty = optional('sellableQty');
+      const todayQty = optional('todayQty');
+      const frozenQty = optional('frozenQty');
+      const markPrice = optional('markPrice');
+      return {
+        instrument: { venue, ticker, ...(market === undefined || market === '' ? {} : { market }) },
+        qty,
+        avgPrice,
+        ...(sellableQty === undefined ? {} : { sellableQty }),
+        ...(todayQty === undefined ? {} : { todayQty }),
+        ...(frozenQty === undefined ? {} : { frozenQty }),
+        ...(markPrice === undefined ? {} : { markPrice }),
+      };
+    });
+    return { accountId, cash, positions };
+  });
+  return { accounts };
+}
+
 /** 注册 `executor.*` 动作；返回 disposer。 */
 export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: ExecutorApiFor): () => void {
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'executor',
-    '执行会话:executor.*;create/link 后先用 snapshot 读状态(默认精简,detail=full 才全量);动作 schema 用 actions(name=…),原始事件用 events,落盘路径用 paths,现价/合约规格用 market;submit 提交的是执行会话里的 action,不是直接下单;subscribe/unsubscribe 一步开/关会话订阅(kind=alerts 收预警)。',
+    '执行会话:executor.*;create/link 后先用 snapshot 读状态(默认精简,detail=full 才全量);动作 schema 用 actions(name=…),原始事件用 events,落盘路径用 paths,现价/合约规格用 market;复刻已有持仓用 executor.seed_positions(仅新建的空 paper 会话);submit 提交的是执行会话里的 action,不是直接下单;subscribe/unsubscribe 一步开/关会话订阅(kind=alerts 收预警)。',
   ));
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
@@ -343,7 +484,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
     args: {
       type: 'object', required: ['accounts'],
       properties: {
-        accounts: { type: 'array' },
+        accounts: EXECUTOR_CREATE_ACCOUNTS_SCHEMA,
         sessionId: { type: 'string' },
         timezone: { type: 'string' },
         scheduler: { type: 'object' },
@@ -373,6 +514,24 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
         ...(typeof value['strategyId'] === 'string' && value['strategyId'] !== '' ? { strategyId: value['strategyId'] } : {}),
         ...(value['purpose'] === 'live' || value['purpose'] === 'strategy' ? { purpose: value['purpose'] } : {}),
       });
+    },
+  });
+
+  add({
+    name: 'executor.seed_positions', side: 'host', title: '把纸面执行会话设成一份持仓快照（复刻持仓）', idempotency: 'mutable', class: 'display',
+    args: {
+      type: 'object', required: ['executorSessionId', 'accounts'],
+      properties: {
+        executorSessionId: { type: 'string', description: '刚创建、还没有成交的纸面执行会话 id。' },
+        accounts: SEED_ACCOUNTS_SCHEMA,
+      },
+    },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      const id = text(value['executorSessionId'], 'executorSessionId');
+      const api = await apiFor(context);
+      if (api.seedPositions === undefined) throw new Error('this deployment cannot seed executor positions');
+      return api.seedPositions(id, seedPositionsOf(value));
     },
   });
 

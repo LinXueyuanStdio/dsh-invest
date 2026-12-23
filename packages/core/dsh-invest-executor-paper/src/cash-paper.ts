@@ -32,6 +32,7 @@ import type {
   PaperInstrument,
   PaperOrderFlow,
   RestingOrder,
+  SeedPositionsInput,
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
@@ -157,6 +158,7 @@ export interface CashPaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill | RestingOrder>;
   snapshot(account: TradingAccount): Promise<CashPaperSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<CashPaperSnapshot>;
+  seedPositions(account: TradingAccount, executorSessionId: string, input: SeedPositionsInput): Promise<CashPaperSnapshot>;
   orderStatus(account: TradingAccount, order: RestingOrder): Promise<OrderStatusView>;
   openOrders(account: TradingAccount): Promise<readonly unknown[]>;
   cancel(account: TradingAccount, clientOrderId: string): Promise<boolean>;
@@ -1141,6 +1143,69 @@ export function createCashPaperExecutor(options: CashPaperOptions): CashPaperExe
     },
 
     async snapshotExecutorSession(account, executorSessionId) {
+      return await snapshotOf(account, executorSessionId);
+    },
+
+    async seedPositions(account, executorSessionId, input) {
+      if (!Number.isFinite(input.cash) || input.cash < 0) {
+        throw errorWith('rejected', 'cash must be a non-negative finite number');
+      }
+      const book = bookOf(account, executorSessionId);
+      settle(book, now());
+      if (book.seq !== 0 || Object.keys(book.orders).length > 0 || book.history.length > 0
+        || Object.values(book.positions).some((position) => position.qty > 0)) {
+        throw errorWith('rejected', 'paper-ledger-not-empty');
+      }
+
+      const rows: Array<{ key: string; position: PositionState; markPrice?: number }> = [];
+      const seen = new Set<string>();
+      for (const row of input.positions) {
+        if (!Number.isFinite(row.qty) || row.qty <= 0 || !Number.isFinite(row.avgPrice) || row.avgPrice <= 0) {
+          throw errorWith('rejected', 'seed position qty and avgPrice must be positive finite numbers');
+        }
+        if (row.sellableQty !== undefined && (!Number.isFinite(row.sellableQty) || row.sellableQty < 0 || row.sellableQty > row.qty)) {
+          throw errorWith('rejected', 'seed position sellableQty must be between 0 and qty');
+        }
+        if (row.todayQty !== undefined && (!Number.isFinite(row.todayQty) || row.todayQty < 0 || row.todayQty > row.qty)) {
+          throw errorWith('rejected', 'seed position todayQty must be between 0 and qty');
+        }
+        if (row.frozenQty !== undefined && (!Number.isFinite(row.frozenQty) || row.frozenQty < 0 || row.frozenQty > row.qty)) {
+          throw errorWith('rejected', 'seed position frozenQty must be between 0 and qty');
+        }
+        if (row.markPrice !== undefined && (!Number.isFinite(row.markPrice) || row.markPrice <= 0)) {
+          throw errorWith('rejected', 'seed position markPrice must be a positive finite number');
+        }
+        const intent = {
+          clientOrderId: 'seed', executorSessionId, accountId: account.id,
+          instrument: row.instrument, side: 'buy', type: 'limit', qty: row.qty,
+          limitPrice: row.avgPrice, basis: 'seed',
+        } as OrderIntent;
+        const ref = options.instrumentOf(intent);
+        if (ref === undefined) throw errorWith('not-covered', `${options.venue}:${row.instrument.ticker}`);
+        if (seen.has(ref.key)) throw errorWith('rejected', `duplicate seed position ${ref.key}`);
+        seen.add(ref.key);
+        const todayQty = row.todayQty ?? 0;
+        rows.push({ key: ref.key, markPrice: row.markPrice, position: {
+          instrument: row.instrument,
+          qty: row.qty,
+          avgPrice: row.avgPrice,
+          sellable: row.sellableQty ?? Math.max(0, row.qty - todayQty),
+          boughtToday: todayQty,
+          boughtOn: todayQty > 0 ? shanghaiDay(now()) : '',
+          frozenQty: row.frozenQty ?? 0,
+        } });
+      }
+
+      for (const key of Object.keys(book.positions)) delete book.positions[key];
+      for (const key of Object.keys(book.marks)) delete book.marks[key];
+      for (const row of rows) {
+        book.positions[row.key] = row.position;
+        book.marks[row.key] = row.markPrice ?? row.position.avgPrice;
+      }
+      book.cash = input.cash;
+      book.reservedCash = 0;
+      book.realizedPnl = 0;
+      book.fees = 0;
       return await snapshotOf(account, executorSessionId);
     },
 

@@ -144,6 +144,22 @@ export const ACTION_DOCS: Readonly<Record<string, ActionDoc>> = Object.freeze({
     links: ['executor.actions', 'order.place'],
     errors: ['bad-args', 'strategy-in-use'],
   },
+  'executor.seed_positions': {
+    examples: [{
+      executorSessionId: 'es_xxx',
+      accounts: [{
+        accountId: 'paper:es_xxx:paper-tencent-stock',
+        cash: 80,
+        positions: [{
+          instrument: { venue: 'tencent', ticker: '603667', market: 'stock' },
+          qty: 2200, avgPrice: 52.405, sellableQty: 2200,
+        }],
+      }],
+    }],
+    returns: { type: 'object', description: '同 executor.snapshot：seed 完成后重新读到的会话视图' },
+    links: ['executor.snapshot'],
+    errors: ['bad-args', 'executor-not-seedable', 'executor-session-not-empty', 'executor-session-not-running'],
+  },
   'executor.submit': {
     links: ['executor.snapshot', 'executor.inbox', 'order.sync'],
     errors: ['bad-args', 'action-unknown', 'blocked-session', 'timeout'],

@@ -408,6 +408,55 @@ invest_action { "name": "executor.create", "args": {
 拿不到拒单原因时读 \`executor.inbox\` 的 settled 行（带 \`reason\`）；A 股常见码见
 §11 的对照表。
 
+## 7c. 复刻已有持仓（\`executor.seed_positions\`）
+
+用户发来券商持仓截图或持仓明细，要「复刻我的持仓」时，把同一批标的、数量、成本与现金
+放进一条 paper 执行会话。这里不涉及实盘，也不自己下单。顺序是
+\`strategy.create\` → \`executor.create\` → \`executor.seed_positions\` → \`executor.snapshot\` 验收。
+
+1. 从截图抄下每笔持仓的代码、名称、数量、成本价、现价，以及可用现金。成本价来自券商，
+   不是现价。截图里的「浮动盈亏」可能和「(现价 − 成本价) × 数量」差几元到几十元（费用口径）；
+   不要改成本价去凑这个差额，直接把差额说明。
+2. **初始资金要问用户，或等用户给出**；它不是总资产，也不是总市值。记在
+   \`executor.create\` 的 \`accounts[].initialCash\`。截图里的「可用」是
+   \`executor.seed_positions\` 的 \`cash\`。多个账户时，\`initialCash\` 合计对应初始资金，
+   \`cash\` 合计对应可用，拆分口径要写出来。
+3. 用 \`executor.list\` 找执行器。A 股股票与场内基金属于不同执行器（如
+   \`paper:tencent:stock\`、\`paper:tencent:etf\`），一笔 \`executor.create\` 可以带多个
+   \`accounts\`。账户字段按调用时的 schema 写全：\`executorId\` / \`pluginId\` / \`kind\` /
+   \`mode\` / \`venue\` / \`accountId\` / \`accountRef\` 必填，\`instruments\` 可省略并回落到
+   策略的白名单，\`initialCash\` 是纸面起始资金。
+4. 建完立刻调用一次 \`executor.seed_positions\`。它只接受还没有成交、委托或持仓的
+   running paper 会话，一条会话只能调用一次；已有数据会被拒。
+
+\`\`\`json
+{
+  "name": "executor.seed_positions",
+  "args": {
+    "executorSessionId": "es_...",
+    "accounts": [{
+      "accountId": "paper:es_...:paper-tencent-stock",
+      "cash": 80,
+      "positions": [{
+        "instrument": { "venue": "tencent", "ticker": "603667", "market": "stock" },
+        "qty": 2200, "avgPrice": 52.405, "sellableQty": 2200, "markPrice": 60.34
+      }]
+    }]
+  }
+}
+\`\`\`
+
+\`positions[].avgPrice\` 是成本价；\`sellableQty\` 缺省为 \`qty − todayQty\`，
+\`todayQty\`、\`frozenQty\` 缺省为 0，\`markPrice\` 缺省按当前行情。\`accounts\` 必须覆盖
+会话里的每个账户，每个 \`accountId\` 只出现一次。seed 会同时写出账本快照和策略切片
+所需的成交基线。
+5. 用 \`executor.snapshot\` 验收：\`positions\` 对得上数量、成本、现价；
+   \`portfolio.equity\` 是现金加持仓市值，\`equity − Σaccounts[].initialCash\` 是相对初始
+   资金的盈亏。不要把 \`portfolio.status\` 的 \`markPrice\` 当现价：没有行情报价时它会落回
+   成本价，持仓页的现价由客户端报价订阅补；核对市价用 \`executor.snapshot\` 的持仓或
+   \`quote.read\`。
+6. 复刻仓位只是记录；用户只想记录时不要下单。用户要继续交易时，再按 §9 走。
+
 ## 8. 数据与叫醒
 
 先读 \`executor.actions { executorSessionId }\` 看这条会话暴露了哪些 action（默认摘要；某一条的完整 schema 加 \`name\`）。

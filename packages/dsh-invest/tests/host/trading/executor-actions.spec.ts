@@ -42,7 +42,7 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   const dispose = registerExecutorBridgeActions(registry, async () => api);
   expect(registry.list().map((action) => action.name)).toEqual([
     'executor.sessions', 'executor.snapshot', 'executor.actions', 'executor.inbox',
-    'executor.events', 'executor.paths', 'executor.market', 'executor.order_form', 'executor.create', 'executor.submit',
+    'executor.events', 'executor.paths', 'executor.market', 'executor.order_form', 'executor.create', 'executor.seed_positions', 'executor.submit',
     'executor.subscribe', 'executor.unsubscribe', 'executor.link', 'executor.unlink', 'executor.reconcile', 'executor.stop',
   ]);
 
@@ -343,4 +343,63 @@ it('读诊断事件、落盘路径与市场规格', async () => {
   await expect(registry.get('executor.market')!.run({
     executorSessionId: 'es_1', instrument: { venue: 'binance' },
   })).rejects.toThrow('instrument.ticker');
+});
+
+it('executor.create 的 accounts 带完整的账户字段 schema', () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => api);
+  const schema = registry.get('executor.create')!.args as unknown as {
+    properties: { accounts: { items: { required: string[]; properties: Record<string, unknown> } } };
+  };
+  const item = schema.properties.accounts.items;
+  expect(item.required).toEqual([
+    'executorId', 'pluginId', 'kind', 'mode', 'venue', 'accountId', 'accountRef',
+  ]);
+  expect(Object.keys(item.properties)).toEqual([
+    'executorId', 'pluginId', 'kind', 'mode', 'venue', 'accountId', 'accountRef',
+    'instruments', 'initialCash', 'leverage', 'marginMode', 'positionMode',
+  ]);
+});
+
+it('executor.seed_positions 把每个账户的现金与持仓传给 API', async () => {
+  const seeded: Array<{ id: string; input: unknown }> = [];
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => ({
+    ...api,
+    async seedPositions(id: string, input: unknown) {
+      seeded.push({ id, input });
+      return { executorSessionId: id } as never;
+    },
+  }));
+
+  const result = await registry.get('executor.seed_positions')!.run({
+    executorSessionId: 'es_1',
+    accounts: [{
+      accountId: 'paper:es_1:paper-tencent-stock',
+      cash: 80,
+      positions: [{
+        instrument: { venue: 'tencent', ticker: '603667', market: 'stock' },
+        qty: 2200, avgPrice: 52.405, sellableQty: 2200, markPrice: 60.34,
+      }],
+    }],
+  }, { sessionId: 'agent-1' });
+  expect(result).toEqual({ executorSessionId: 'es_1' });
+  expect(seeded[0]).toEqual({
+    id: 'es_1',
+    input: {
+      accounts: [{
+        accountId: 'paper:es_1:paper-tencent-stock',
+        cash: 80,
+        positions: [{
+          instrument: { venue: 'tencent', ticker: '603667', market: 'stock' },
+          qty: 2200, avgPrice: 52.405, sellableQty: 2200, markPrice: 60.34,
+        }],
+      }],
+    },
+  });
+  await expect(registry.get('executor.seed_positions')!.run({
+    executorSessionId: 'es_1', accounts: [],
+  })).rejects.toThrow('non-empty array');
 });

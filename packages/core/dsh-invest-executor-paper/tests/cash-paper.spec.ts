@@ -426,4 +426,35 @@ describe('挂单和成交边界', () => {
     await expect(ex.place(intent(), account())).rejects.toThrow('order-too-small');
     expect((await ex.snapshotExecutorSession(account(), 's1')).cash).toBe(100_000);
   });
+
+  it('seedPositions 把空账设成持仓快照，现金、成本、可卖与市值一起就位', async () => {
+    const ex = paper({ sh600519: 12 });
+    const seeded = await ex.seedPositions(account(1000), 's1', {
+      cash: 80,
+      positions: [{
+        instrument: { venue: 'test', ticker: 'sh600519' }, qty: 100, avgPrice: 10, sellableQty: 100,
+      }],
+    });
+    expect(seeded).toMatchObject({ cash: 80, availableCash: 80, equity: 1280 });
+    expect(seeded.positions[0]).toMatchObject({
+      qty: 100, avgPrice: 10, markPrice: 12, notional: 1200, sellableQty: 100,
+    });
+    expect(ex.readState('s1')).toMatchObject({ cash: 80, startingEquity: 1000 });
+    // 复刻进来的持仓可以继续交易：成本与可卖不是展示数字。
+    await expect(ex.place(limit(12, { clientOrderId: 'sell-seeded', side: 'sell', referencePrice: 12 }), account(1000)))
+      .resolves.toBeDefined();
+    expect((await ex.snapshotExecutorSession(account(1000), 's1')).positions).toEqual([]);
+  });
+
+  it('seedPositions 拒绝覆盖已有持仓的账本', async () => {
+    const ex = paper({ sh600519: 10 });
+    await ex.seedPositions(account(1000), 's1', {
+      cash: 0,
+      positions: [{ instrument: { venue: 'test', ticker: 'sh600519' }, qty: 100, avgPrice: 10 }],
+    });
+    await expect(ex.seedPositions(account(1000), 's1', {
+      cash: 0,
+      positions: [{ instrument: { venue: 'test', ticker: 'sh600519' }, qty: 100, avgPrice: 10 }],
+    })).rejects.toThrow('paper-ledger-not-empty');
+  });
 });

@@ -216,7 +216,7 @@ import {
   type OrderForm, type OrderFormPreview, type OrderFormPreviewRequest,
   type PendingExecutorEvent, type PumpAuthorize,
 } from 'dsh-invest-executor';
-import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorSessionApi, type ExecutorSessionLinkView, type ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
+import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorSessionApi, type ExecutorSessionLinkView, type ExecutorSessionSummaryView, type ExecutorSessionView } from 'dsh-invest-executor-api';
 import { createExecutorBridge, type ExecutorBridge } from 'dsh-invest-executor-bridge';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import { PersistenceError, type ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
@@ -227,7 +227,7 @@ import {
   sessionDirectory,
 } from 'dsh-invest-executor-session-persistence-jsonl';
 import type { ReconcileReport } from './host/trading/executor-session-contract.ts';
-import { adaptTradingExecutor } from './host/trading/executor-adapter.ts';
+import { adaptTradingExecutor, bookSnapshotOf } from './host/trading/executor-adapter.ts';
 import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trading/executor-session-host.ts';
 import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
@@ -258,7 +258,7 @@ import {
   type ExecutorEvent,
   type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
-import { registerExecutorBridgeActions, type ExecutorSessionReads } from './host/trading/executor-actions.ts';
+import { registerExecutorBridgeActions, type ExecutorSessionReads, type SeedPositionsRequest } from './host/trading/executor-actions.ts';
 import { deliverTriggerFire } from './host/trading/executor-session-trigger-delivery.ts';
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
 import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
@@ -467,6 +467,8 @@ export type {
   OrderStatusView,
   OrderType,
   RestingOrder,
+  SeedPositionInput,
+  SeedPositionsInput,
   TradingAccount,
   ExecutorSession,
 } from './shared/trading/index.ts';
@@ -4480,6 +4482,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       readonly minQty?: number;
       readonly stepSize?: number;
     } | undefined>;
+    /** 给一条空的纸面执行会话录入持仓与现金快照（复刻持仓）。 */
+    seedPositions(executorSessionId: string, input: SeedPositionsRequest): Promise<ExecutorSessionView>;
     /** 关掉某个 agent 的全部订阅（unlink 用）；返回关闭条数。 */
     closeAgentSubscriptions(agentSessionId: string): Promise<number>;
     dispose(): void;
@@ -4945,6 +4949,91 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           ...(preview.stepSize === undefined ? {} : { stepSize: preview.stepSize }),
         };
       },
+      async seedPositions(executorSessionId, input) {
+        const inspection = await host.inspect(executorSessionId);
+        if (inspection === undefined) throw new ExecutorApiError('not-found', executorSessionId);
+        if (inspection.state !== 'running') {
+          throw new ExecutorApiError('bad-body', 'executor-seed-requires-running-session');
+        }
+        const compose = host.composeOf(executorSessionId);
+        if (compose === undefined) throw new ExecutorApiError('bad-body', 'executor-session-not-attached');
+        const api = await executorApiFor(root, executorSessionId);
+        const before = await api.snapshot(executorSessionId);
+        if (before.fills.length > 0 || before.orders.length > 0 || before.positions.length > 0) {
+          throw new ExecutorApiError('bad-body', 'executor-session-not-empty');
+        }
+        const wanted = new Map(input.accounts.map((account) => [account.accountId, account]));
+        if (wanted.size !== input.accounts.length || wanted.size !== inspection.header.accounts.length) {
+          throw new ExecutorApiError('bad-body', 'seed accounts must cover every session account exactly once');
+        }
+        for (const account of inspection.header.accounts) {
+          if (account.mode !== 'paper') {
+            throw new ExecutorApiError('bad-body', `seed_positions only supports paper accounts: ${account.accountId}`);
+          }
+          if (!wanted.has(account.accountId)) {
+            throw new ExecutorApiError('bad-body', `seed_positions is missing account ${account.accountId}`);
+          }
+        }
+
+        let fillIndex = 0;
+        for (const account of inspection.header.accounts) {
+          const seed = wanted.get(account.accountId)!;
+          const opened = await openTradingExecution(account);
+          if (typeof opened.trading.seedPositions !== 'function') {
+            throw new ExecutorApiError('bad-body', `executor-not-seedable: ${account.executorId}`);
+          }
+          const snapshot = await opened.trading.seedPositions(
+            opened.tradingAccount,
+            executorSessionId,
+            { cash: seed.cash, positions: seed.positions },
+          );
+          const book = bookSnapshotOf(snapshot, opened.trading.settleCurrency, opened.trading.marketType);
+          await compose.append({
+            v: 2,
+            type: 'book/snapshot',
+            data: {
+              executorId: account.executorId,
+              accountId: account.accountId,
+              source: 'venue',
+              positions: book.positions,
+              balances: book.balances,
+            },
+          });
+          const state = opened.trading.readState?.(executorSessionId);
+          if (state !== undefined) {
+            await compose.append({
+              v: 2,
+              type: 'plugin:executor-state',
+              ignorable: true,
+              data: { executorId: account.executorId, state },
+            });
+          }
+          for (const position of seed.positions) {
+            const fillId = `seed:${executorSessionId}:${fillIndex}`;
+            fillIndex += 1;
+            await compose.append({
+              v: 2,
+              type: 'fill/fill',
+              data: {
+                fillId,
+                orderId: fillId,
+                clientOrderId: fillId,
+                instrument: position.instrument,
+                side: 'buy',
+                executorId: account.executorId,
+                accountId: account.accountId,
+                mode: 'paper',
+                qty: position.qty,
+                price: position.avgPrice,
+                notional: position.qty * position.avgPrice,
+                fee: 0,
+                source: 'external',
+              },
+            });
+          }
+        }
+        return await api.snapshot(executorSessionId);
+      },
       closeAgentSubscriptions,
       dispose() {
         clearInterval(reconcileTimer);
@@ -5334,6 +5423,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         return changed;
       },
       async reconcile(id) { return (await stackOf(id)).reconcile(id); },
+      async seedPositions(id, input) { return await (await stackOf(id)).seedPositions(id, input); },
       async link(id, agentSessionId) { return (await stackOf(id)).host.link(id, agentSessionId); },
       async unlink(id, agentSessionId) {
         const stack = await stackOf(id);

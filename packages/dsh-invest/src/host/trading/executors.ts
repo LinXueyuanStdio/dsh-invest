@@ -11,7 +11,7 @@
 import type { DepthSnapshot } from '../../shared/detail.ts';
 import type { StreamTrade } from '../../shared/invest/stream.ts';
 import type { LocalizedText } from '../../shared/locale.ts';
-import type { AccountState, CredentialField, ExecutionMode, OrderEntryType, OrderIntent, OrderSide, OrderInstrumentRef, OrderStatusView, OrderType, HoldingView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
+import type { AccountState, CredentialField, ExecutionMode, OrderEntryType, OrderIntent, OrderSide, OrderInstrumentRef, OrderStatusView, OrderType, HoldingView, RestingOrder, SeedPositionsInput, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { LiveSocket } from '../feed/live.ts';
 import type { CredentialStoreOptions, ProviderCredentials } from './credentials.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -260,6 +260,13 @@ export interface TradingExecutor {
    * testnet/live 不需要实现：交易所的账户状态不分 Executor Session。
    */
   snapshotExecutorSession?(account: TradingAccount, executorSessionId: string): Promise<TradingAccountSnapshot>;
+  /**
+   * 可选：把一条纸面执行会话的账本设成一份现金与持仓快照（复刻已有持仓）。
+   *
+   * 只允许在尚未发生任何交易的账本上调用；实现方必须拒绝已有持仓、挂单或成交历史的
+   * 账本，不能静默覆盖。只给按 Executor Session 记账的 paper 执行器实现。
+   */
+  seedPositions?(account: TradingAccount, executorSessionId: string, input: SeedPositionsInput): Promise<TradingAccountSnapshot>;
   /**
    * 可选：账本由执行器持有时，返回一条 Executor Session 的**当前状态**（可 JSON 序列化）。
    *
