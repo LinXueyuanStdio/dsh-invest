@@ -148,3 +148,9 @@ it('探针不泄漏出站异常内容，不将无状态响应当成可交易', a
     expect(JSON.stringify(result)).not.toContain('fixture-private');
   }
 });
+
+it('账户探测也拒绝使用实盘地址验证 Paper 凭据', async () => {
+  const adapter = createAlpacaExchange({ baseUrl: () => 'https://api.alpaca.markets' });
+  await expect(adapter.probe(probeInput('testnet', { apiKey: 'fixture', apiSecret: 'fixture' },
+    async () => response(200, { status: 'ACTIVE' })))).rejects.toThrow('alpaca-origin-environment-mismatch');
+});

@@ -21,7 +21,7 @@ import type {
   ExchangeSourceSpec,
   Venue,
 } from 'dsh-invest';
-import { ALPACA_LIVE_BASE, ALPACA_PAPER_BASE } from './executor.ts';
+import { alpacaTradingOrigin } from './executor.ts';
 import { ALPACA_TRADING_CREDENTIAL_FIELDS, alpacaCredentials } from './trading-credentials.ts';
 
 export const CAPABILITY_ACCOUNT = 'alpaca-account';
@@ -58,15 +58,16 @@ async function probeAccount(
   baseUrl: string,
 ): Promise<ExchangeProbeCapability> {
   try {
-    const response = await input.fetch(`${baseUrl}/v2/account`, {
-      method: 'GET',
+    const init = {
+      method: 'GET', redirect: 'error' as const,
       signal: AbortSignal.timeout(15_000),
       headers: {
         'APCA-API-KEY-ID': credentials.apiKey,
         'APCA-API-SECRET-KEY': credentials.apiSecret,
         Accept: 'application/json',
       },
-    });
+    };
+    const response = await input.fetch(`${baseUrl}/v2/account`, init);
     const text = await response.text();
     if (response.status === 429) {
       return { id: CAPABILITY_ACCOUNT, available: false, state: 'unreachable', message: 'Alpaca 返回 429（限速）' };
@@ -109,12 +110,6 @@ async function probeAccount(
  */
 export function createAlpacaExchange(options: AlpacaExchangeOptions = {}): ExchangeAdapter {
   const now = options.now ?? (() => Date.now());
-  const baseUrlOf = (mode: 'live' | 'testnet'): string => {
-    if (options.baseUrl !== undefined) return options.baseUrl(mode);
-    if (mode === 'testnet') return process.env['DSH_INVEST_ALPACA_PAPER_BASE'] ?? ALPACA_PAPER_BASE;
-    return process.env['DSH_INVEST_ALPACA_LIVE_BASE'] ?? ALPACA_LIVE_BASE;
-  };
-
   return {
     id: 'alpaca',
     label: 'Alpaca',
@@ -137,7 +132,7 @@ export function createAlpacaExchange(options: AlpacaExchangeOptions = {}): Excha
           })),
         };
       }
-      const baseUrl = baseUrlOf(input.mode);
+      const baseUrl = alpacaTradingOrigin(input.mode, options.baseUrl?.(input.mode));
       const capability = await probeAccount({ ...input, now: input.now ?? now }, credentials, baseUrl);
       return { capabilities: [capability], meta: { baseUrl, mode: input.mode } };
     },

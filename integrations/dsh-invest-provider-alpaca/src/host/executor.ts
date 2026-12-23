@@ -46,6 +46,16 @@ export const ALPACA_PAPER_BASE = 'https://paper-api.alpaca.markets';
 export const ALPACA_LIVE_STREAM = 'wss://api.alpaca.markets/stream';
 export const ALPACA_PAPER_STREAM = 'wss://paper-api.alpaca.markets/stream';
 
+/** 两种环境分别固定目的地。仅允许显式指定回环端口用于本地协议回放。 */
+export function alpacaTradingOrigin(mode: 'live' | 'testnet', override?: string): string {
+  const paper = mode === 'testnet';
+  const expected = paper ? ALPACA_PAPER_BASE : ALPACA_LIVE_BASE;
+  const base = override ?? process.env[paper ? 'DSH_INVEST_ALPACA_PAPER_BASE' : 'DSH_INVEST_ALPACA_LIVE_BASE'];
+  if (base === undefined || base.replace(/\/+$/, '') === expected) return expected;
+  if (/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+\/?$/.test(base)) return new URL(base).origin;
+  throw executionError('unauthorized', 'alpaca-origin-environment-mismatch');
+}
+
 /** 出站响应：只需要状态码与文本。 */
 export interface AlpacaResponse {
   readonly status: number;
@@ -55,7 +65,7 @@ export interface AlpacaResponse {
 /** 出站面（可直接包 `EgressFetch`）。 */
 export type AlpacaFetch = (
   url: string,
-  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
+  init?: { method?: string; redirect?: 'error'; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<AlpacaResponse>;
 
 /** 用户数据流只需要的最小 socket 面（不 import 核心 host 内部类型）。 */
@@ -471,16 +481,15 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     const key = keyOf(owner, local);
     aliases.set(key, { owner, local, upstream, session: session ?? aliases.get(key)?.session });
   };
-  const baseUrlOf = (mode: 'live' | 'testnet'): string => {
-    if (options.baseUrl !== undefined) return options.baseUrl(mode);
-    if (mode === 'testnet') return process.env['DSH_INVEST_ALPACA_PAPER_BASE'] ?? ALPACA_PAPER_BASE;
-    return process.env['DSH_INVEST_ALPACA_LIVE_BASE'] ?? ALPACA_LIVE_BASE;
-  };
+  const baseUrlOf = (mode: 'live' | 'testnet') => alpacaTradingOrigin(mode, options.baseUrl?.(mode));
   const streamUrlOf = (mode: 'live' | 'testnet'): string | undefined => {
-    // 自定义 REST（含本地回放）不能携带同一凭据去连接默认的远端交易流。
-    const base = baseUrlOf(mode).replace(/\/+$/, '');
-    if (base !== (mode === 'testnet' ? ALPACA_PAPER_BASE : ALPACA_LIVE_BASE)) return undefined;
-    return options.streamUrl?.(mode) ?? (mode === 'testnet' ? ALPACA_PAPER_STREAM : ALPACA_LIVE_STREAM);
+    try {
+      if (baseUrlOf(mode) !== (mode === 'testnet' ? ALPACA_PAPER_BASE : ALPACA_LIVE_BASE)) return undefined;
+      const expected = mode === 'testnet' ? ALPACA_PAPER_STREAM : ALPACA_LIVE_STREAM;
+      return (options.streamUrl?.(mode) ?? expected) === expected ? expected : undefined;
+    } catch {
+      return undefined;
+    }
   };
 
   async function fetchFor(account: TradingAccount): Promise<AlpacaFetch> {
@@ -545,7 +554,7 @@ export function createAlpacaExecutor(options: AlpacaExecutorOptions = {}): Tradi
     let text: string;
     try {
       response = await fetchImpl(url, {
-        method,
+        method, redirect: 'error',
         headers,
         ...(spec.body === undefined ? {} : { body: JSON.stringify(spec.body) }),
         signal: controller.signal,

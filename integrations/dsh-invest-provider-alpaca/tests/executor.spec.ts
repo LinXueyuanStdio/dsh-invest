@@ -824,3 +824,16 @@ it('持仓投影可卖、冻结、未实现盈亏，坏行或截断不能报告�
   await expect(snapshot([{}])).rejects.toThrow(/position-invalid/);
   await expect(snapshot([row, row, row])).rejects.toThrow(/truncated/);
 });
+
+it.each(['testnet', 'live'] as const)('拒绝把 %s 凭据发往另一个环境或镜像', async mode => {
+  const send = vi.fn(async () => Response.json({ status: 'ACTIVE' }));
+  for (const base of [mode === 'live' ? 'https://paper-api.alpaca.markets' : 'https://api.alpaca.markets',
+    'https://paper-api.alpaca.markets.example.org', 'http://127.0.0.1:80@other.invalid']) {
+    const executor = createAlpacaExecutor({ mode, credentials, baseUrl: () => base, fetch: send });
+    expect((await executor.probe!(account(mode))).state).not.toBe('connected');
+    expect(send).not.toHaveBeenCalled();
+  }
+  const executor = createAlpacaExecutor({ mode, credentials, fetch: send });
+  expect((await executor.probe!(account(mode))).state).toBe('connected');
+  expect(send).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ redirect: 'error' }));
+});
