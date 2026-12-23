@@ -208,3 +208,16 @@ it.each(cases)('%s %s %s 撤单先结算已收到的逐笔，不能抢在成交�
   expect(await ex.orderStatus!(account, second)).toMatchObject({ status: 'canceled', filledQty: unit });
   expect((await ex.snapshotExecutorSession!(account, 's')).positions[0]?.qty).toBe(3 * unit);
 });
+
+it.each(cases)('%s %s %s 重启后不能再吃同一张盘口中的已成交档位', async (venue, market, ticker, price, unit) => {
+  const { account, ex, create, intent } = setup(venue, market, ticker, price, unit);
+  const request = (id: string) => intent(id, { qty: unit * 2, type: 'market' });
+  await ex.place(request('one'), account);
+  const restored = create();
+  restored.restoreState!('s', JSON.parse(JSON.stringify(ex.readState!('s'))));
+  await expect(restored.place(request('two'), account)).rejects.toThrow(/insufficient-depth/);
+  const single = await restored.place({ ...request('three'), qty: unit }, account);
+  expect(single).toMatchObject({ qty: unit });
+  expect((single as { price: number }).price).toBeCloseTo(price * 1.02);
+  expect((await restored.snapshotExecutorSession!(account, 's')).positions[0]?.qty).toBe(3 * unit);
+});

@@ -12,6 +12,7 @@
  * @module dsh-invest-provider-binance/host/binance-usdm-paper
  */
 
+import { readDepthState, restoreDepthState } from 'dsh-invest-executor-paper';
 import type {
   ExecutorScope,
   HoldingView,
@@ -90,6 +91,7 @@ interface PerpExecutorSessionBook extends PaperOrderBook {
 
 /** checkpoint 里的形状；核心不解释，只负责原样存回。 */
 interface PerpStateBlob {
+  depthState?: ReturnType<typeof readDepthState>;
   cash: number;
   positions: readonly (PerpPositionState & { instrument: PaperInstrumentRef; markPrice: number; notional: number })[];
   positionsValue: number;
@@ -991,6 +993,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
         openedAt: book.openedAt,
         accountId: book.accountId,
         touchedAt: book.touchedAt,
+        depthState: readDepthState(book),
         orders: orders.orders,
         history: orders.history,
       };
@@ -999,6 +1002,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
 
     restoreState(executorSessionId, state) {
       const parsed = parseState(state);
+      restoreDepthState(parsed.book, (state as PerpStateBlob).depthState);
       books.set(executorSessionId, parsed.book);
       for (const [symbol, price] of parsed.marks) marks.set(symbol, { at: now(), price });
     },

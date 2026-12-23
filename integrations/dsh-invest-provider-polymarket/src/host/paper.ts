@@ -14,7 +14,7 @@
  */
 
 import { instrumentKeyOf } from 'dsh-invest/identity';
-import { createFlowOrders } from 'dsh-invest-executor-paper';
+import { createFlowOrders, readDepthState } from 'dsh-invest-executor-paper';
 import type {
   ExecutorScope,
   HoldingView,
@@ -330,6 +330,7 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
       });
       return {
         cash: book.cash,
+        depthState: readDepthState(book),
         orders: orders.state(book),
         positions,
         equity: book.cash + positionValue,

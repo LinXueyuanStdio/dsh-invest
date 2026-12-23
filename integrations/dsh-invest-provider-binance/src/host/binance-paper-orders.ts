@@ -246,7 +246,7 @@ export function paperOpenOrderRow(order: PaperOrderState): Record<string, unknow
     price: order.price,
     filledQty: order.filledQty,
     executedQty: order.filledQty,
-    ...(order.queue ? { queued: true } : {}),
+    ...(order.queue ? { queued: true, queueEstimated: true } : {}),
     filledNotional: order.filledNotional,
     feeNotional: order.feeNotional,
     ...(order.stopPrice === undefined ? {} : { triggerPrice: order.stopPrice }),
@@ -552,7 +552,7 @@ function contractFlow(flow: PaperOrderFlow, size: number): PaperOrderFlow {
 /** 任意一张委托的同步都按同一标的整体推进，查询顺序不决定成交顺序。 */
 function advanceBinanceQueue(book: PaperOrderBook, symbol: string, flow: PaperOrderFlow, fill: Fill) {
   const orders = paperOpenOrders(book).filter((o) => o.symbol === symbol);
-  for (const [order, qty] of advanceQueue(flow, orders)) {
+  for (const [order, qty] of advanceQueue(flow, orders, book)) {
     try {
       fill(order, order.price, true, qty);
     } catch {

@@ -15,6 +15,7 @@
  * @module dsh-invest-provider-binance/host/binance-spot-paper
  */
 
+import { readDepthState, restoreDepthState } from 'dsh-invest-executor-paper';
 import type {
   ExecutorScope,
   HoldingView,
@@ -85,6 +86,7 @@ interface SpotExecutorSessionBook extends PaperOrderBook {
 
 /** checkpoint 里的形状；核心不解释，只负责原样存回。 */
 interface SpotStateBlob {
+  depthState?: ReturnType<typeof readDepthState>;
   cash: number;
   positions: readonly (SpotPositionState & { instrument: PaperInstrumentRef; markPrice: number; notional: number })[];
   positionsValue: number;
@@ -622,6 +624,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
         startingEquity: book.startingEquity,
         accountId: book.accountId,
         touchedAt: book.touchedAt,
+        depthState: readDepthState(book),
         orders: orders.orders,
         history: orders.history,
       };
@@ -630,6 +633,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
 
     restoreState(executorSessionId, state) {
       const parsed = parseState(state);
+      restoreDepthState(parsed.book, (state as SpotStateBlob).depthState);
       books.set(executorSessionId, parsed.book);
       for (const [symbol, price] of parsed.marks) marks.set(symbol, { at: now(), price });
     },

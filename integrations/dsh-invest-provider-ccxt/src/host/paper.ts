@@ -17,7 +17,7 @@
  */
 
 import { quoteAmount } from './amount.ts';
-import { createFlowOrders } from 'dsh-invest-executor-paper';
+import { createFlowOrders, readDepthState } from 'dsh-invest-executor-paper';
 import { ccxtOrderFormOf } from './order-form.ts';
 import type {
   ExecutorScope,
@@ -94,6 +94,7 @@ interface ExecutorSessionBook {
 }
 
 interface StateBlob {
+  depthState?: ReturnType<typeof readDepthState>;
   orders?: readonly unknown[];
   cash: number;
   positions: readonly { instrument: InstrumentRef; qty: number; avgPrice: number; leverage?: number; markPrice: number; notional: number }[];
@@ -728,6 +729,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       }
       return {
         cash: book.cash,
+        depthState: readDepthState(book),
         orders: orders.state(book),
         positions,
         equity: book.cash + positionValue,
