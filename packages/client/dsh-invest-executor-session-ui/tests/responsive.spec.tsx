@@ -139,6 +139,27 @@ it('scopes every selector, uses container queries, and injects once', () => {
   expect(document.querySelectorAll('style[data-dsh-invest-executor="session-ui"]')).toHaveLength(1);
 });
 
+it('lets the account ledger scroll sideways with a pinned account column', () => {
+  const scrollRule = /\.dsh-invest-executor-session-ledger-scroll \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(scrollRule).toContain('max-width: 100%');
+  expect(scrollRule).toContain('overflow-x: auto');
+  expect(scrollRule).toContain('overscroll-behavior-x: contain');
+  const tableRule = /\.dsh-invest-executor-session-ledger-table \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(tableRule).toContain('border-collapse: separate');
+  expect(SESSION_UI_CSS).toMatch(/\.dsh-invest-executor-session-ledger-table th,\s+\.dsh-invest-executor-session-ledger-table td \{[\s\S]*?white-space: nowrap/);
+  const stickyRule = /\.dsh-invest-executor-session-ledger-table th\[data-ledger-account-col\] \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(stickyRule).toContain('position: sticky');
+  expect(stickyRule).toContain('left: 0');
+  expect(stickyRule).toContain('background: var(--ex-panel)');
+  // 窄栏靠横向滚动而不是压碎列；触屏下排序头与分组按钮仍有 40px 命中区。
+  const narrow = SESSION_UI_CSS.slice(SESSION_UI_CSS.indexOf('@container (max-width: 560px)'));
+  expect(narrow).toContain('.dsh-invest-executor-session-ledger-table th[data-ledger-account-col] { min-width: 132px;');
+  const coarseStart = SESSION_UI_CSS.indexOf('@media (pointer: coarse)');
+  const coarse = SESSION_UI_CSS.slice(coarseStart, SESSION_UI_CSS.indexOf('@media (prefers-reduced-motion', coarseStart));
+  expect(coarse).toContain('.dsh-invest-executor-session-ledger-group-trigger { height: 40px;');
+  expect(coarse).toContain('.dsh-invest-executor-session-ledger-sort { min-height: 40px; }');
+});
+
 it('collapses keyed fold bodies with their own grid rule', () => {
   /*
    * 收起的 group 体必须真的变成 0 高。它曾和 legacy `<details>` 共用

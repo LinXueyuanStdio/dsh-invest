@@ -147,7 +147,8 @@ test.describe('US-38 交易详情', () => {
     await expect(card).toContainText('$40.46');
     await expect(card).toContainText('$230.53');
     await expect(card).toContainText(/Range high \/ low|区间高低/);
-    await expect(card).toContainText('$42.39 / $41.61');
+    // 区间高点来自历史价格回算，会随行情变动；起点才是这条快照序列的定值。
+    await expect(card).toContainText(/\$\d[\d,.]* \/ \$41\.61/);
     // 时间轴跟着浏览器时区（不再是 Vela 默认的 UTC）。
     const localHour = await page.evaluate(() => new Date().toLocaleTimeString('en-US', { hour: '2-digit', hour12: false }).slice(0, 2));
     await expect(card).toContainText(new RegExp(`Updated (${String(Number(localHour))}|${localHour}):`));
@@ -159,9 +160,33 @@ test.describe('US-38 交易详情', () => {
     await expect(perp).toContainText('30.46');
     await expect(perp).toContainText('230.53');
     await expect(perp).toContainText('+1.15');
-    await expect(perp).toContainText(/Cash|现金/);
     const spot = trade.locator('[data-account-slice]').filter({ hasText: /binance\/spot|Binance Spot/i });
     await expect(spot).toContainText('10.00');
+
+    // 账户权益表：列头排序、按品种/执行器分组，再回到不分组。
+    const ledger = trade.locator('[data-account-ledger]');
+    await expect(ledger.locator('[data-account-ledger-table]')).toBeVisible();
+    await expect(ledger.locator('[data-ledger-col="cash"]')).toContainText(/Cash|现金/i);
+    await expect(ledger.locator('[data-ledger-account-col]').first()).toBeVisible();
+    await ledger.locator('[data-ledger-sort="equity"]').click();
+    await expect(ledger.locator('[data-ledger-col="equity"]')).toHaveAttribute('aria-sort', 'descending');
+    await expect(ledger.locator('[data-account-slice]').first()).toContainText('32.39');
+    await ledger.locator('[data-ledger-sort="equity"]').click();
+    await expect(ledger.locator('[data-ledger-col="equity"]')).toHaveAttribute('aria-sort', 'ascending');
+    await expect(ledger.locator('[data-account-slice]').first()).toContainText('10.00');
+
+    await ledger.locator('[data-ledger-group-trigger]').click();
+    await page.locator('[data-ledger-group-option="kind"]').click();
+    await expect(ledger.locator('[data-ledger-group-row]')).toHaveCount(2);
+    await expect(ledger.locator('[data-ledger-group-row="kind:perp"]')).toContainText(/1 account|1 个账户/i);
+    await expect(ledger.locator('[data-ledger-group-row="kind:spot"]')).toBeVisible();
+    await ledger.locator('[data-ledger-group-trigger]').click();
+    await page.locator('[data-ledger-group-option="executor"]').click();
+    await expect(ledger.locator('[data-ledger-group-row^="executor:"]')).toHaveCount(2);
+    await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-ledger-grouped.png') });
+    await ledger.locator('[data-ledger-group-trigger]').click();
+    await page.locator('[data-ledger-group-option="none"]').click();
+    await expect(ledger.locator('[data-ledger-group-row]')).toHaveCount(0);
 
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail.png') });
 
@@ -201,6 +226,26 @@ test.describe('US-38 交易详情', () => {
     expect(overflow).toBeLessThanOrEqual(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-narrow.png') });
+
+    // 390 宽：账户权益表在自己的滚动区里横向滑动，首列账户固定，页面本身不溢出。
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.waitForTimeout(300);
+    const ledgerScroll = trade.locator('[data-account-ledger-scroll]');
+    await expect(ledgerScroll).toBeVisible();
+    const ledgerMetrics = await ledgerScroll.evaluate((element) => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
+    expect(ledgerMetrics.scrollWidth).toBeGreaterThan(ledgerMetrics.clientWidth);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await ledgerScroll.evaluate((element) => {
+      element.scrollIntoView({ block: 'center' });
+      element.scrollLeft = element.scrollWidth;
+    });
+    const pinnedBox = await ledger.locator('thead th[data-ledger-account-col]').boundingBox();
+    const scrollBox = await ledgerScroll.boundingBox();
+    expect(pinnedBox).not.toBeNull();
+    expect(scrollBox).not.toBeNull();
+    expect(pinnedBox!.x - scrollBox!.x).toBeGreaterThanOrEqual(-1);
+    expect(pinnedBox!.x - scrollBox!.x).toBeLessThan(4);
+    await ledger.screenshot({ path: testInfo.outputPath('us38-trade-detail-ledger-390.png') });
     await page.setViewportSize({ width: 1440, height: 900 });
 
     /*

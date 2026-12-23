@@ -1,24 +1,10 @@
 import type { ExecutorSessionView, PortfolioSlice } from 'dsh-invest-executor-api';
 import type { ReactElement, ReactNode } from 'react';
 import { LOCAL_TRANSLATE, dateLocale, money, type Translate } from './i18n.ts';
-import { executorLabel, executorName } from './labels.ts';
+import { AccountLedger } from './AccountLedger.tsx';
+import { numeric, type TradeAccountStat } from './account-ledger.ts';
 
-/** 每个账户由宿主读到的账户汇总；缺失时回退到 view 里的投影。 */
-export interface TradeAccountStat {
-  readonly equity: number;
-  readonly pnl: number;
-  readonly dayPnl?: number;
-  readonly positionsValue: number;
-  readonly cash?: number;
-  readonly availableCash?: number;
-  readonly buyingPower?: number;
-  readonly frozenCash?: number;
-  readonly realizedPnl?: number;
-  readonly margin?: number;
-  readonly maintenanceMargin?: number;
-  readonly riskRatio?: number;
-  readonly startingEquity?: number;
-}
+export type { TradeAccountStat } from './account-ledger.ts';
 
 export interface TradeViewProps {
   readonly t?: Translate;
@@ -83,12 +69,6 @@ function ClockGlyph(): ReactElement {
       <path d="M12 7.5V12l3 2" />
     </svg>
   );
-}
-
-function numeric(value: string | null | undefined): number | undefined {
-  if (value === null || value === undefined || value === '') return undefined;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 /** 选中的账户只有币种相同才可以直接相加。 */
@@ -200,77 +180,14 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
           </div>
         </div>
       )}
-      <div className="dsh-invest-executor-session-account-ledger">
-        <div className="dsh-invest-executor-session-account-ledger-head">
-          <b>{t('executor.trade.accountLedger')}</b>
-          {onDownloadTransactions === undefined && onDownloadPositions === undefined ? null : (
-            <span className="dsh-invest-executor-session-trade-exports" data-trade-exports>
-              {onDownloadTransactions === undefined ? null : (
-                <button type="button" data-trade-download="transactions" onClick={onDownloadTransactions}>{t('executor.trade.downloadTransactions')}</button>
-              )}
-              {onDownloadPositions === undefined ? null : (
-                <button type="button" data-trade-download="positions" onClick={onDownloadPositions}>{t('executor.trade.downloadPositions')}</button>
-              )}
-            </span>
-          )}
-        </div>
-        {slices.length === 0 ? (
-          <p className="dsh-invest-executor-session-account-empty">{t('executor.trade.accountEmpty')}</p>
-        ) : slices.map((slice) => {
-          const executor = view.executors.find((entry) => entry.executorId === slice.executorId && entry.accountId === slice.accountId);
-          const stat = tradeStats?.[slice.accountId];
-          const equity = stat?.equity ?? numeric(slice.equity);
-          const pnl = stat === undefined ? numeric(slice.unrealizedPnl) : stat.pnl;
-          const cash = stat?.cash;
-          const available = stat?.availableCash;
-          const buyingPower = stat?.buyingPower;
-          const frozen = stat?.frozenCash;
-          const dayPnl = stat?.dayPnl;
-          const realized = stat?.realizedPnl;
-          const margin = stat?.margin;
-          const maintenance = stat?.maintenanceMargin;
-          const riskRatio = stat?.riskRatio;
-          const positions = stat?.positionsValue ?? numeric(slice.exposure);
-          return (
-            <div key={`${slice.executorId}-${slice.accountId}`} className="dsh-invest-executor-session-account-slice" data-account-slice>
-              <span className="dsh-invest-executor-session-account-slice-main">
-                <b>{executor === undefined ? executorName(slice.executorId) : executorLabel(t, executor)}</b>
-                <span>{slice.mode === 'paper' ? t('executor.mode.paper') : slice.accountId} · {slice.currency ?? t('executor.currency.unknown')}</span>
-              </span>
-              <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountEquity')}</small>{money(t, equity)}</span>
-              <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountCash')}</small>{money(t, cash)}</span>
-              {available === undefined ? null : (
-                <span className="dsh-invest-executor-session-account-slice-cell" data-account-available><small>{t('executor.trade.accountAvailable')}</small>{money(t, available)}</span>
-              )}
-              {buyingPower === undefined ? null : (
-                <span className="dsh-invest-executor-session-account-slice-cell" data-account-buying-power><small>{t('executor.trade.accountBuyingPower')}</small>{money(t, buyingPower)}</span>
-              )}
-              {frozen === undefined ? null : (
-                <span className="dsh-invest-executor-session-account-slice-cell" data-account-frozen><small>{t('executor.trade.accountFrozen')}</small>{money(t, frozen)}</span>
-              )}
-              <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountPositions')}</small>{money(t, positions)}</span>
-              <span className={pnl === undefined || pnl === 0 ? 'dsh-invest-executor-session-account-slice-cell' : pnl < 0 ? 'dsh-invest-executor-session-account-slice-cell dsh-invest-executor-session-trade-down' : 'dsh-invest-executor-session-account-slice-cell dsh-invest-executor-session-trade-up'}>
-                <small>{t('executor.trade.accountPnl')}</small>{pnl === undefined ? t('executor.dash') : signedAmount(t, pnl)}
-              </span>
-              {dayPnl === undefined ? null : (
-                <span className="dsh-invest-executor-session-account-slice-cell" data-account-day-pnl><small>{t('executor.trade.accountDayPnl')}</small>{signedAmount(t, dayPnl)}</span>
-              )}
-              {realized === undefined ? null : (
-                <span className="dsh-invest-executor-session-account-slice-cell" data-account-realized><small>{t('executor.trade.accountRealized')}</small>{signedAmount(t, realized)}</span>
-              )}
-              {margin === undefined ? null : (
-                <span className="dsh-invest-executor-session-account-slice-cell" data-account-margin><small>{t('executor.trade.accountMargin')}</small>{money(t, margin)}</span>
-              )}
-              {maintenance === undefined ? null : (
-                <span className="dsh-invest-executor-session-account-slice-cell" data-account-maintenance><small>{t('executor.trade.accountMaintenance')}</small>{money(t, maintenance)}</span>
-              )}
-              {riskRatio === undefined ? null : (
-                <span className="dsh-invest-executor-session-account-slice-cell" data-account-risk-ratio><small>{t('executor.trade.accountRiskRatio')}</small>{String(riskRatio)}</span>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      <AccountLedger
+        t={t}
+        view={view}
+        slices={slices}
+        {...(tradeStats === undefined ? {} : { tradeStats })}
+        {...(onDownloadTransactions === undefined ? {} : { onDownloadTransactions })}
+        {...(onDownloadPositions === undefined ? {} : { onDownloadPositions })}
+      />
       {(view.subscriptions ?? []).length === 0 ? null : (
         <div className="dsh-invest-executor-session-account-ledger" data-subscriptions>
           <div className="dsh-invest-executor-session-account-ledger-head">
