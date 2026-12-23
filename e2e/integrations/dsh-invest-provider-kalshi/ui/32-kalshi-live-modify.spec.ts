@@ -1,7 +1,7 @@
 /**
  * Kalshi demo（testnet）账户在真实页面里的完整交易闭环。
  *
- * `scripts/e2e.mjs` 把 `DSH_INVEST_KALSHI_ORIGIN` 指到
+ * `scripts/e2e/run.mjs` 把 `DSH_INVEST_KALSHI_ORIGIN` 指到
  * `e2e/fixtures/mock-trading-http.mjs` 的本地 Kalshi 替身；这里用真实生成的
  * RSA 私钥填设置表单（替身不校验签名），证明 probe → 账户卡 → 下单 → 原生
  * amend → 撤单 的 UI/后端/执行会话链路是通的。

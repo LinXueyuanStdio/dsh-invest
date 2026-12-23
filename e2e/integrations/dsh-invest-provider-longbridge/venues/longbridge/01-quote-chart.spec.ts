@@ -7,7 +7,7 @@
  * venue 也能取。
  *
  * 需要 OpenAPI 凭据（`LONGBRIDGE_OAUTH_TOKEN` + `LONGBRIDGE_CLIENT_ID`，或 Legacy
- * 三项），由 `scripts/e2e.mjs` 从启动环境传给宿主；不写进 profile/设置文件。
+ * 三项），由 `scripts/e2e/run.mjs` 从启动环境传给宿主；不写进 profile/设置文件。
  *
  * @module e2e/integrations/dsh-invest-provider-longbridge/01-quote-chart
  */

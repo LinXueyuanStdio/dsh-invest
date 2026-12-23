@@ -1,6 +1,6 @@
 # Longbridge E2E 故事
 
-真实 DSH 页面点击 + 截图。`scripts/e2e.mjs` 把启动环境里的 Longbridge 凭据传给
+真实 DSH 页面点击 + 截图。`scripts/e2e/run.mjs` 把启动环境里的 Longbridge 凭据传给
 `dsh web`,宿主里的插件再按 `LONGBRIDGE_OAUTH_TOKEN` / `LONGBRIDGE_CLIENT_ID`
 (或 Legacy 三项)解析;凭据**不写进** profile、设置文件或仓库。
 

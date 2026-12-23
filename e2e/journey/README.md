@@ -3,7 +3,7 @@
 回答的问题：**一个刚装好 dsh-invest 的人，按「首跑 → 看盘 → 自选 → 建策略 →
 纸面盘 → 复盘」走一遍，每一步都走得通吗？**
 
-这套故事按安装顺序编号，但每条自己建数据，可以单独跑。共用 `scripts/e2e.mjs`
+这套故事按安装顺序编号，但每条自己建数据，可以单独跑。共用 `scripts/e2e/run.mjs`
 起的隔离 DSH（临时 `DSH_HOME` + 临时工作区 + mock Viben），行情走公网。
 
 | 文件 | 用户轨迹 | 钉住什么 | 截图（`testInfo.outputPath`） |
@@ -68,7 +68,7 @@ DSH_E2E_GREP='US-44' pnpm run e2e:run
 
 ## 已知边界
 
-- 「装包」本身由 `scripts/e2e.mjs` 的 `dsh plugin add` 完成；`01` 钉的是装完后的
+- 「装包」本身由 `scripts/e2e/run.mjs` 的 `dsh plugin add` 完成；`01` 钉的是装完后的
   可观察结果（入口、七个页面、health），不是再点一遍安装。
 - 首跑引导里的「开始引导」只把用户带到模板卡；点卡才开 agent 会话并预填 prompt。
   `02` 只验问卷与关闭，不验模型对话。

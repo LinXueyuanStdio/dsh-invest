@@ -3,7 +3,7 @@
  *
  * 这条故事走**真实 FMP 端点**：panel → Host `/dsh-invest/detail/fmp/AAPL/profile`
  * → manifest 的 `detail` 切面 → `stable/profile`。所以它需要
- * `FMP_API_KEY`（`scripts/e2e.mjs` 从启动环境传给宿主，Key 不写进 profile /
+ * `FMP_API_KEY`（`scripts/e2e/run.mjs` 从启动环境传给宿主，Key 不写进 profile /
  * 设置文件）；没有 Key 时整条跳过，不假装通过。
  *
  * 免费订阅的代码覆盖由 FMP 划：`AAPL` 是免费的常用样本。若当天 402/429/网络失败，

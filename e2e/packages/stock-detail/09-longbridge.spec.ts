@@ -8,7 +8,7 @@
  * 运行：
  * ```bash
  * LONGBRIDGE_APP_KEY=… LONGBRIDGE_APP_SECRET=… LONGBRIDGE_ACCESS_TOKEN=…
- * DSH_E2E_PATH=e2e/packages/stock-detail/09-longbridge.spec.ts node scripts/e2e.mjs
+ * DSH_E2E_PATH=e2e/packages/stock-detail/09-longbridge.spec.ts node scripts/e2e/run.mjs
  * ```
  */
 import { expect, test } from '@playwright/test';

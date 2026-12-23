@@ -6,7 +6,7 @@
  * 默认 `<repo>/.tmp/e2e-cache`；`DSH_E2E_CACHE_DIR` 换位置（CI 指向 actions/cache
  * 的路径），`DSH_E2E_NO_CACHE=1` 关掉，回到干净机器判据。
  *
- * @module scripts/e2e-market-cache
+ * @module scripts/e2e/market-cache
  */
 import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';

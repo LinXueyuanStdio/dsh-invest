@@ -6,7 +6,7 @@
  * 按「文件 + 行文本」记进 baseline，只减不增；每删掉一处就重写 baseline。
  *
  * 为什么按行文本而不是行号：行号会随文件增删漂移，行文本变了才说明这条违规
- * 真的变了。和 `scripts/lint.mjs` 同一套思路。
+ * 真的变了。和 `scripts/gates/lint.mjs` 同一套思路。
  *
  * 判据分两档，避免把 provider 的上游符号语法（ccxt `BTC/USDT:USDT`、腾讯
  * `sh600519`）算进来：
@@ -15,25 +15,25 @@
  *    Vela 串、旧文档与客户端投影。
  *
  * 用法：
- *   node scripts/identity-parsing.mjs            # 新增违规 → 退出码 1
- *   node scripts/identity-parsing.mjs --json     # 机器可读，给 tests/build 用
- *   node scripts/identity-parsing.mjs --write    # 重写 baseline（修复/删除后）
- *   node scripts/identity-parsing.mjs --templates        # 只看模板拼 identity
- *   node scripts/identity-parsing.mjs --write-templates  # 重写模板基线
- *   node scripts/identity-parsing.mjs --stale-allows     # 只查失效的解析器白名单
- *   node scripts/identity-parsing.mjs --symbols          # 只看把结构拼成身份串的调用
- *   node scripts/identity-parsing.mjs --stale-symbol-allows  # 只查失效的拼串白名单
+ *   node scripts/gates/identity-parsing.mjs            # 新增违规 → 退出码 1
+ *   node scripts/gates/identity-parsing.mjs --json     # 机器可读，给 tests/build 用
+ *   node scripts/gates/identity-parsing.mjs --write    # 重写 baseline（修复/删除后）
+ *   node scripts/gates/identity-parsing.mjs --templates        # 只看模板拼 identity
+ *   node scripts/gates/identity-parsing.mjs --write-templates  # 重写模板基线
+ *   node scripts/gates/identity-parsing.mjs --stale-allows     # 只查失效的解析器白名单
+ *   node scripts/gates/identity-parsing.mjs --symbols          # 只看把结构拼成身份串的调用
+ *   node scripts/gates/identity-parsing.mjs --stale-symbol-allows  # 只查失效的拼串白名单
  *
- * @module scripts/identity-parsing
+ * @module scripts/gates/identity-parsing
  */
 
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** 仓库根：本文件在 `scripts/`。 */
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const BASELINE = join(ROOT, 'scripts/identity-parsing-baseline.json');
+/** 仓库根：本文件在 `scripts/gates/`。 */
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const BASELINE = join(ROOT, 'scripts/gates/identity-parsing-baseline.json');
 
 /** 跳过的构建产物与测试夹具。 */
 const SKIP = new Set(['lib', 'dist', 'node_modules', 'tests', '.vite', 'bin']);
@@ -304,7 +304,7 @@ export function staleBaseline(offenders, baseline) {
  */
 
 /** 形状推断的基线：与冒号基线分开，因为两类的消解节奏不同。 */
-const SHAPE_BASELINE = join(ROOT, 'scripts/identity-shape-baseline.json');
+const SHAPE_BASELINE = join(ROOT, 'scripts/gates/identity-shape-baseline.json');
 
 /** 身份变量名；只在这些名字上判形状，避免误伤版本号、颜色这类字符串。 */
 const SHAPE_ID = String.raw`(?:instrumentId|instrument|symbol|ticker|code|raw|text|bare|id)`;
@@ -387,7 +387,7 @@ export async function shapeBaselineOf() {
  */
 
 /** 模板拼身份的基线。 */
-const TEMPLATE_BASELINE = join(ROOT, 'scripts/identity-template-baseline.json');
+const TEMPLATE_BASELINE = join(ROOT, 'scripts/gates/identity-template-baseline.json');
 
 /** 一行是否用模板拼 `instrumentId`。 */
 const TEMPLATE_ID = /instrumentId\s*[:=]\s*`[^`]*\$\{[^}]*\}[^`]*:[^`]*\$\{/;

@@ -1,6 +1,6 @@
 /**
  * US-42：ui-next 的 10 个 chat case，真实 ChatView 在浏览器里逐页渲染。
- * 由 scripts/chat-case-fixtures.mjs 用 esbuild 生成 HTML；不依赖 DSH journal。
+ * 由 scripts/e2e/chat-case-fixtures.mjs 用 esbuild 生成 HTML；不依赖 DSH journal。
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -30,7 +30,7 @@ test.describe.configure({ retries: 0 });
 test.describe('US-42 Chat 列表 11 个用例', () => {
   test('each case renders with its key content', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
-    execFileSync(process.execPath, [join(root, 'scripts', 'chat-case-fixtures.mjs')], { cwd: root, stdio: 'pipe' });
+    execFileSync(process.execPath, [join(root, 'scripts', 'e2e', 'chat-case-fixtures.mjs')], { cwd: root, stdio: 'pipe' });
     const manifest = JSON.parse(readFileSync(join(outDir, 'manifest.json'), 'utf8')) as readonly ManifestRow[];
     expect(manifest).toHaveLength(11);
     await page.setViewportSize({ width: 780, height: 900 });

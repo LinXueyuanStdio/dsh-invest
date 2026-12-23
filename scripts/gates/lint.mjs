@@ -1,5 +1,5 @@
 /**
- * oxlint 门禁：只拦**新增**，存量记在 `scripts/lint-baseline.json`。
+ * oxlint 门禁：只拦**新增**，存量记在 `scripts/gates/lint-baseline.json`。
  *
  * 为什么不是 `oxlint` 直接跑：本项目已经有一批存量违规（未使用的 import/变量、
  * 少数 `any` 与丢失的 promise）。一次性修完不现实，而"把规则关掉"等于没有规则。
@@ -16,7 +16,7 @@
  *   pnpm run lint -- --strict        # 旧条目也失败（CI 想更严时用）
  *   pnpm run lint:update-baseline    # 重写 baseline（只该在修复或删除后跑）
  *
- * @module scripts/lint
+ * @module scripts/gates/lint
  */
 
 import { spawnSync } from 'node:child_process';
@@ -25,8 +25,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const BASELINE = join(ROOT, 'scripts/lint-baseline.json');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const BASELINE = join(ROOT, 'scripts/gates/lint-baseline.json');
 const OXLINT = join(ROOT, 'node_modules/oxlint/bin/oxlint');
 const SCOPE = ['packages', 'integrations', 'apps'];
 

@@ -12,13 +12,13 @@
  *   2. Markdown 相对链接 `[x](./y.md)` 的目标必须存在。
  *
  * 短路径（`shared/invest/identity.ts:30`）按唯一后缀解析；命中多个视为歧义并报错。
- * 用法：node scripts/check-skill-refs.mjs [目录…]（缺省 `.dsh/skills`）
+ * 用法：node scripts/gates/check-skill-refs.mjs [目录…]（缺省 `.dsh/skills`）
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
-const ROOT = resolve(new URL('..', import.meta.url).pathname);
+const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const TARGETS = process.argv.slice(2);
 const SCAN_DIRS = (TARGETS.length > 0 ? TARGETS : ['.dsh/skills']).map((one) => resolve(ROOT, one));
 

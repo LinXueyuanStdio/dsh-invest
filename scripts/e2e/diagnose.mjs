@@ -5,7 +5,7 @@
  * 用 Node 而不是 shell 的 grep/find：macOS、Linux、Windows 的 runner 只有 Node
  * 是同一份行为，路径分隔符与 `[ -d ]` 的 Windows 写法都不该让取证这一步自己失败。
  *
- * 用法：`node scripts/e2e-diagnose.mjs [artifacts/e2e/e2e.log]`。
+ * 用法：`node scripts/e2e/diagnose.mjs [artifacts/e2e/e2e.log]`。
  */
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';

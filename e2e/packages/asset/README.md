@@ -28,4 +28,4 @@ US-2 / US-3 / US-4 / US-5 用 [`helpers.ts`](./helpers.ts) 的 `mockPortfolios` 
 DSH_E2E_PATH=e2e/packages/asset pnpm run e2e
 ```
 
-`scripts/e2e.mjs` 会把 `packages/dsh-invest-asset` 注册进隔离的 `web` profile。
+`scripts/e2e/run.mjs` 会把 `packages/dsh-invest-asset` 注册进隔离的 `web` profile。

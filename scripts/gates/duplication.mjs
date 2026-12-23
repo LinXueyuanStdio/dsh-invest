@@ -1,5 +1,5 @@
 /**
- * 重复代码门禁：jscpd 的**重复行总数**与 `scripts/duplication-baseline.json` 对齐。
+ * 重复代码门禁：jscpd 的**重复行总数**与 `scripts/gates/duplication-baseline.json` 对齐。
  *
  * 为什么用绝对值而不是百分比：删掉一段不重复的代码会让百分比上升，但那不是新增
  * 重复；重复行总数只随"真的复制了代码"变化。阈值固定为 60 tokens / 6 行，
@@ -13,7 +13,7 @@
  *   pnpm run duplication
  *   pnpm run duplication:update-baseline
  *
- * @module scripts/duplication
+ * @module scripts/gates/duplication
  */
 
 import { spawnSync } from 'node:child_process';
@@ -22,8 +22,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const BASELINE = join(ROOT, 'scripts/duplication-baseline.json');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const BASELINE = join(ROOT, 'scripts/gates/duplication-baseline.json');
 const JSCPD = join(ROOT, 'node_modules/jscpd/run-jscpd.js');
 const SCOPE = ['packages', 'integrations', 'apps'];
 const MIN_TOKENS = 60;

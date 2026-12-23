@@ -17,7 +17,7 @@ import { expect, test } from '@playwright/test';
 import { ensureRailNav } from '../../support/trading.ts';
 import { dismissStartupGates, layoutRowAction, openAllLayouts, openChartTabs, openMenu, tabs } from '../../support/chart.ts';
 
-/** 这次运行的工作区（由 scripts/e2e.mjs 注入）。 */
+/** 这次运行的工作区（由 scripts/e2e/run.mjs 注入）。 */
 function workspace(): string {
   const dir = process.env.DSH_E2E_WORKSPACE;
   if (dir === undefined || dir === '') throw new Error('DSH_E2E_WORKSPACE is not set');

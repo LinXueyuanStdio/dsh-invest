@@ -1,7 +1,7 @@
 # 真实 DSH 用户故事点击验证 —— 交易
 
 这里存的是**在真实 DSH Web 页面上点出来**的交易回归轨迹，不是组件测试。
-`scripts/e2e.mjs` 会：
+`scripts/e2e/run.mjs` 会：
 
 1. 建一个**临时 DSH_HOME**，默认工作区也落在临时目录里；
 2. 把 `packages/dsh-invest` 与 `packages/dsh-invest-watchlist` 注册进 `web` profile；

@@ -3,7 +3,7 @@
 回答的问题：**一个 registry 指向 npmmirror 的用户，能从镜像装上已发布的
 `dsh-invest-workbench` 并打开吗？**
 
-与其它套件的区别：其它套件由 `scripts/e2e.mjs` 把本仓库的包**目录**注册进 profile；
+与其它套件的区别：其它套件由 `scripts/e2e/run.mjs` 把本仓库的包**目录**注册进 profile；
 这里注册的是 npm 上**已发布**的 `dsh-invest-workbench@latest`（镜像解析），pnpm 的
 registry 也换成 `https://registry.npmmirror.com`。所以它测的是发布物 + 镜像，
 不是当前工作树。
@@ -19,7 +19,7 @@ DSH_E2E_INSTALL=mirror DSH_E2E_MIRROR_VERSION=0.7.1 DSH_E2E_PATH=e2e/mirror pnpm
 DSH_E2E_INSTALL=mirror DSH_E2E_REGISTRY=https://registry.npmjs.org DSH_E2E_PATH=e2e/mirror pnpm run e2e:run
 ```
 
-`scripts/e2e.mjs` 在 `DSH_E2E_INSTALL=mirror` 时：
+`scripts/e2e/run.mjs` 在 `DSH_E2E_INSTALL=mirror` 时：
 
 1. 读 `<registry>/dsh-invest-workbench` 的 `dist-tags.latest`（或 `DSH_E2E_MIRROR_VERSION`）；
 2. 用**精确版本** `dsh-invest-workbench@<version>` 装进干净的 `DSH_HOME`

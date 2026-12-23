@@ -2,7 +2,7 @@
  * 国内用户身份：中文界面、红涨绿跌、A 股行情与自选。
  *
  * 身份来自 `support/personas.ts`：浏览器语言 zh-CN、时区 Asia/Shanghai。
- * 装包来源由 `scripts/e2e.mjs` 决定；从镜像装的那条在 `e2e/mirror`。
+ * 装包来源由 `scripts/e2e/run.mjs` 决定；从镜像装的那条在 `e2e/mirror`。
  */
 import { expect, test } from '@playwright/test';
 import { openChart } from '../support/trading.ts';

@@ -1,6 +1,6 @@
 # CCXT E2E 故事
 
-真实 DSH 页面点击 + 截图。默认由 `scripts/e2e.mjs` 把
+真实 DSH 页面点击 + 截图。默认由 `scripts/e2e/run.mjs` 把
 `DSH_INVEST_CCXT_MODULE` 指到 `e2e/fixtures/mock-ccxt.mjs`（104 个交易所的本地
 mock），所以这些故事**不需要公网、不需要 API Key**。
 

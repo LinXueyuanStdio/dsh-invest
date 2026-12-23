@@ -1,7 +1,7 @@
 /**
  * 标的身份解析门禁：**只减不增**。
  *
- * 判据与扫描规则在 `scripts/identity-parsing.mjs`。这个测试只回答两件事：
+ * 判据与扫描规则在 `scripts/gates/identity-parsing.mjs`。这个测试只回答两件事：
  *  1. 当前代码有没有 baseline 之外的新增解析；
  *  2. baseline 里有没有已经修掉、但忘了删的条目。
  *
@@ -18,9 +18,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
-const SCRIPT = fileURLToPath(new URL('../../../../scripts/identity-parsing.mjs', import.meta.url));
-const BASELINE = fileURLToPath(new URL('../../../../scripts/identity-parsing-baseline.json', import.meta.url));
-const SHAPE_BASELINE = fileURLToPath(new URL('../../../../scripts/identity-shape-baseline.json', import.meta.url));
+const SCRIPT = fileURLToPath(new URL('../../../../scripts/gates/identity-parsing.mjs', import.meta.url));
+const BASELINE = fileURLToPath(new URL('../../../../scripts/gates/identity-parsing-baseline.json', import.meta.url));
+const SHAPE_BASELINE = fileURLToPath(new URL('../../../../scripts/gates/identity-shape-baseline.json', import.meta.url));
 
 interface Entry {
   readonly file: string;

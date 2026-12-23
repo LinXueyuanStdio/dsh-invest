@@ -7,7 +7,7 @@
  * @module e2e/support/env
  */
 
-/** 当前这次运行的、带 token 的 DSH 地址（由 scripts/e2e.mjs 注入）。 */
+/** 当前这次运行的、带 token 的 DSH 地址（由 scripts/e2e/run.mjs 注入）。 */
 export function appUrl(): string {
   const url = process.env.DSH_E2E_URL;
   if (url === undefined || url === '') throw new Error('DSH_E2E_URL is not set');

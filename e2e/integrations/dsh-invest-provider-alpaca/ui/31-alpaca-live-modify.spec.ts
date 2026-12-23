@@ -1,7 +1,7 @@
 /**
  * Alpaca 官方 Paper 账户（testnet）在真实页面里的完整交易闭环。
  *
- * mock 由 `e2e/fixtures/mock-trading-http.mjs` 起在本地；`scripts/e2e.mjs` 把
+ * mock 由 `e2e/fixtures/mock-trading-http.mjs` 起在本地；`scripts/e2e/run.mjs` 把
  * `DSH_INVEST_ALPACA_PAPER_BASE` 指过去。这里证明：设置页探针 → 派生账户卡 →
  * 建策略/执行会话 → 票据下单 → 挂单 → 原生改单（PATCH replace 换单号）→ 撤单，
  * 每一步都是真实点击，订单事实来自执行会话日志。

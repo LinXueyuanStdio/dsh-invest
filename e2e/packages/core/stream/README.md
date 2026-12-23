@@ -36,5 +36,5 @@ pnpm e2e                                        # 全量（会先 build:all）
 DSH_E2E_PATH=e2e/packages/core/stream/01-single-upstream.spec.ts pnpm e2e   # 只跑这条
 ```
 
-`scripts/e2e.mjs` 建临时 `DSH_HOME` + 临时工作区、注册各包、起 `dsh web --no-open`，
+`scripts/e2e/run.mjs` 建临时 `DSH_HOME` + 临时工作区、注册各包、起 `dsh web --no-open`，
 再把带 token 的 URL 与工作区路径交给 Playwright。

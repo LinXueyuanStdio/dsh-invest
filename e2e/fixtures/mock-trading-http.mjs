@@ -3,7 +3,7 @@
  *
  * 只实现执行器真正会打到的端点：下单、改单、查单、账户/持仓。它不校验签名
  * （测试凭据是专门生成的），只要求请求形状对。两个服务都监听 127.0.0.1 的
- * 随机端口，由 `scripts/e2e.mjs` 注入 provider 的 endpoint 环境变量。
+ * 随机端口，由 `scripts/e2e/run.mjs` 注入 provider 的 endpoint 环境变量。
  *
  * @module e2e/fixtures/mock-trading-http
  */

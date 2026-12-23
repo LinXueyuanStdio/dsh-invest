@@ -7,7 +7,7 @@
  * 所以它同时能证明「不是我们在拉」。
  *
  * 用法:
- *   node scripts/measure-egress.mjs [--host fapi.binance.com] [--seconds 60] [--controller http://127.0.0.1:39798]
+ *   node scripts/tools/measure-egress.mjs [--host fapi.binance.com] [--seconds 60] [--controller http://127.0.0.1:39798]
  *
  * 注意:采样间隔 0.4 秒,**短于一个间隔就开合的连接会漏计** —— 所以输出是下限。
  */

@@ -1,6 +1,6 @@
 /**
  * Produce the ten ui-next vs implementation side-by-side PNGs.
- * Requires the fixture pages from scripts/chat-case-fixtures.mjs.
+ * Requires the fixture pages from scripts/e2e/chat-case-fixtures.mjs.
  */
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -8,14 +8,14 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const cases = ['main', 'risk', 'rejected', 'approval', 'reconcile', 'stop', 'external', 'agent', 'agentOffline', 'failed'];
 const require = createRequire(join(root, 'packages', 'dsh-invest', 'package.json'));
 const { chromium } = require('@playwright/test');
 const out = join(root, 'artifacts', 'e2e', 'chat-case-pairs');
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-execFileSync(process.execPath, [join(root, 'scripts', 'chat-case-fixtures.mjs')], { cwd: root, stdio: 'pipe' });
+execFileSync(process.execPath, [join(root, 'scripts', 'e2e', 'chat-case-fixtures.mjs')], { cwd: root, stdio: 'pipe' });
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const mock = await browser.newPage({ viewport: { width: 1440, height: 1000 } });

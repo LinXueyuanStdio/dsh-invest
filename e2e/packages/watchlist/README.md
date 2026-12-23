@@ -1,7 +1,7 @@
 # 真实 DSH 用户故事点击验证
 
 这里存的是**在真实 DSH Web 页面上点出来**的回归轨迹，不是组件测试。
-`scripts/e2e.mjs` 会：
+`scripts/e2e/run.mjs` 会：
 
 1. 建一个**临时 DSH_HOME** 和临时工作区；
 2. 把 `packages/dsh-invest`、`integrations/dsh-invest-provider-tencent-finance` 与

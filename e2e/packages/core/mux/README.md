@@ -19,7 +19,7 @@
 ## 依赖
 
 - 公网（`addSymbol` 要 Binance / 腾讯真行情）。
-- `dsh` 0.2.2-rc.3+（`scripts/e2e.mjs` 会打印解析到的版本）。
+- `dsh` 0.2.2-rc.3+（`scripts/e2e/run.mjs` 会打印解析到的版本）。
 - 干净的工作区：本套件自己 `resetWatchlist`。
 
 ## 注意

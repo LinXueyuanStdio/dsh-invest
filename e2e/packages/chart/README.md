@@ -43,23 +43,23 @@
 
 ```bash
 pnpm run build:all
-DSH_E2E_PATH=e2e/packages/chart/01-tabs.spec.ts node scripts/e2e.mjs
-DSH_E2E_PATH=e2e/packages/chart/24-layout-rename.spec.ts node scripts/e2e.mjs   # 布局菜单改名
-DSH_E2E_PATH=e2e/packages/chart/16-intraday-vela.spec.ts node scripts/e2e.mjs # Vela 原生分时（新浪 A 股）
-DSH_E2E_PATH=e2e/packages/chart/02-layouts.spec.ts node scripts/e2e.mjs   # 管理弹窗
-DSH_E2E_PATH=e2e/packages/chart/04-mobile.spec.ts node scripts/e2e.mjs    # 手机/平板 + 桌面回归
-DSH_E2E_PATH=e2e/packages/chart/06-vela-language.spec.ts node scripts/e2e.mjs  # Vela 跟随宿主语言
-DSH_E2E_PATH=e2e/packages/chart/07-drawing-tools.spec.ts node scripts/e2e.mjs   # 画线工具开关
-DSH_E2E_PATH=e2e/packages/chart/08-preferences-providers.spec.ts node scripts/e2e.mjs  # 设置分区
-DSH_E2E_PATH=e2e/packages/chart/09-topbar-more.spec.ts node scripts/e2e.mjs            # 顶栏窄档折叠
-DSH_E2E_PATH=e2e/packages/chart/10-update-channel.spec.ts node scripts/e2e.mjs          # 关于页的发布通道
-DSH_E2E_PATH=e2e/packages/chart/11-nav-chart-switch.spec.ts node scripts/e2e.mjs       # 导航图表浮层
-DSH_E2E_PATH=e2e/packages/chart/12-prediction.spec.ts node scripts/e2e.mjs         # 预测市场价格视图
-DSH_E2E_PATH=e2e/packages/chart/17-polymarket-search.spec.ts node scripts/e2e.mjs  # 预测市场 Symbol Search
-DSH_E2E_PATH=e2e/packages/chart/13-candle-overlay.spec.ts node scripts/e2e.mjs    # 叠加 K 线
-DSH_E2E_PATH=e2e/packages/chart/14-pine-editor.spec.ts node scripts/e2e.mjs      # Pine 编辑器
-DSH_E2E_PATH=e2e/packages/chart/19-backtest.spec.ts node scripts/e2e.mjs       # 回测对话框
+DSH_E2E_PATH=e2e/packages/chart/01-tabs.spec.ts node scripts/e2e/run.mjs
+DSH_E2E_PATH=e2e/packages/chart/24-layout-rename.spec.ts node scripts/e2e/run.mjs   # 布局菜单改名
+DSH_E2E_PATH=e2e/packages/chart/16-intraday-vela.spec.ts node scripts/e2e/run.mjs # Vela 原生分时（新浪 A 股）
+DSH_E2E_PATH=e2e/packages/chart/02-layouts.spec.ts node scripts/e2e/run.mjs   # 管理弹窗
+DSH_E2E_PATH=e2e/packages/chart/04-mobile.spec.ts node scripts/e2e/run.mjs    # 手机/平板 + 桌面回归
+DSH_E2E_PATH=e2e/packages/chart/06-vela-language.spec.ts node scripts/e2e/run.mjs  # Vela 跟随宿主语言
+DSH_E2E_PATH=e2e/packages/chart/07-drawing-tools.spec.ts node scripts/e2e/run.mjs   # 画线工具开关
+DSH_E2E_PATH=e2e/packages/chart/08-preferences-providers.spec.ts node scripts/e2e/run.mjs  # 设置分区
+DSH_E2E_PATH=e2e/packages/chart/09-topbar-more.spec.ts node scripts/e2e/run.mjs            # 顶栏窄档折叠
+DSH_E2E_PATH=e2e/packages/chart/10-update-channel.spec.ts node scripts/e2e/run.mjs          # 关于页的发布通道
+DSH_E2E_PATH=e2e/packages/chart/11-nav-chart-switch.spec.ts node scripts/e2e/run.mjs       # 导航图表浮层
+DSH_E2E_PATH=e2e/packages/chart/12-prediction.spec.ts node scripts/e2e/run.mjs         # 预测市场价格视图
+DSH_E2E_PATH=e2e/packages/chart/17-polymarket-search.spec.ts node scripts/e2e/run.mjs  # 预测市场 Symbol Search
+DSH_E2E_PATH=e2e/packages/chart/13-candle-overlay.spec.ts node scripts/e2e/run.mjs    # 叠加 K 线
+DSH_E2E_PATH=e2e/packages/chart/14-pine-editor.spec.ts node scripts/e2e/run.mjs      # Pine 编辑器
+DSH_E2E_PATH=e2e/packages/chart/19-backtest.spec.ts node scripts/e2e/run.mjs       # 回测对话框
 ```
 
-`scripts/e2e.mjs` 会建临时 `DSH_HOME` + 临时工作区、注册核心包、起 `dsh web --no-open`，
+`scripts/e2e/run.mjs` 会建临时 `DSH_HOME` + 临时工作区、注册核心包、起 `dsh web --no-open`，
 再把带 token 的 URL 与工作区路径（`DSH_E2E_WORKSPACE`）交给 Playwright。

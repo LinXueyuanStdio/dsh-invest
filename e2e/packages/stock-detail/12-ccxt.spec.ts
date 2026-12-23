@@ -1,7 +1,7 @@
 /**
  * US-CCXT：长尾加密交易所的盘口 tab。
  *
- * 默认 e2e 的 ccxt 是 `e2e/fixtures/mock-ccxt.mjs`（`scripts/e2e.mjs` 注入），
+ * 默认 e2e 的 ccxt 是 `e2e/fixtures/mock-ccxt.mjs`（`scripts/e2e/run.mjs` 注入），
  * 所以这条故事走的是**真实 provider 链**：页面 → mux `orderbook` 通道 →
  * `ccxt.gate` 的 `watchOrderBook`（mock），不碰公网、不需要 Key。
  *

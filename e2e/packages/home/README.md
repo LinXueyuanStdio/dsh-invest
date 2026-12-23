@@ -4,7 +4,7 @@
 头像/搜索/消息、可注入 tablist、滑页/粘滞/视差、发现页卡片网格与详情栈、自定义布局、
 热榜(二级类目 + 类目内榜单 chips + 滚动自动加载)、创造模式引导页、以及**每张卡片的详情页**。
 
-上游是 `e2e/fixtures/mock-viben.mjs`（真实 HTTP，固定演示数据；`scripts/e2e.mjs` 把
+上游是 `e2e/fixtures/mock-viben.mjs`（真实 HTTP，固定演示数据；`scripts/e2e/run.mjs` 把
 Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开端点。所以断言可以落到可读文案
 与形状，但**不**绑定真实 Viben 部署的排序/计数，也不绑定某一刻的行情数字。
 

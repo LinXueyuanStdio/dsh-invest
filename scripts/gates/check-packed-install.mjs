@@ -12,15 +12,15 @@
  *   2. 声明了宿主入口的包，`import` 得动（静态依赖缺失会在这里炸）；
  *   3. 动态加载的 ccxt 只能靠跑一次发现来证明：curated 六个之外还有长尾。
  *
- * 用法：`pnpm run e2e:packed-install`，或 `node scripts/check-packed-install.mjs`。
+ * 用法：`pnpm run e2e:packed-install`，或 `node scripts/gates/check-packed-install.mjs`。
  */
 import { spawnSync } from 'node:child_process';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { npmCommand, pnpmCommand } from './release/process.mjs';
-import { readWorkspace } from './release/workspace.mjs';
+import { npmCommand, pnpmCommand } from '../release/process.mjs';
+import { readWorkspace } from '../release/workspace.mjs';
 
-const root = resolve(import.meta.dirname, '..');
+const root = resolve(import.meta.dirname, '..', '..');
 const workdir = join(root, '.tmp', 'packed-install');
 const tarballDir = join(workdir, 'tarballs');
 const consumerDir = join(workdir, 'consumer');
@@ -63,7 +63,7 @@ function hasEntry(manifest) {
  * 生成的 JSON 只放 name / deps / entry，不放路径。
  */
 function probeSource(packages) {
-  return `// 由 scripts/check-packed-install.mjs 生成：装完之后的运行期依赖自检。
+  return `// 由 scripts/gates/check-packed-install.mjs 生成：装完之后的运行期依赖自检。
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 

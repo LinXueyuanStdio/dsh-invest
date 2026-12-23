@@ -1,6 +1,6 @@
 # e2e —— 真实 DSH 页面里的用户故事
 
-一个文件夹 = 一个套件。套件里放的是 `scripts/e2e.mjs` 起一台隔离 DSH 之后，
+一个文件夹 = 一个套件。套件里放的是 `scripts/e2e/run.mjs` 起一台隔离 DSH 之后，
 Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线由 `packages/*/tests`、
 `verify` 负责，这里不重复。
 
@@ -160,14 +160,14 @@ macOS（`macos-latest`）、Windows（`windows-latest`）上各跑一次。手�
   关宿主门（用完整版会关掉被测对象）。
   会被宿主门挡住的按钮（例如 Plugins 页的插件卡）用 `clickThroughGates`，别自己复制重试循环。
 - **公共 fixture**：`fixtures/mock-*.mjs`、`fixtures/scripted-model.mjs` 由
-  `scripts/e2e.mjs` 注入，别在 spec 里自己起。
+  `scripts/e2e/run.mjs` 注入，别在 spec 里自己起。
 - **截图**：一律走 `testInfo.outputPath()`（或 `support/shot.ts` 的 `shot()`），落在
   `artifacts/e2e/results-<RUN_ID>/`；`e2e/*/screenshots/` 已 gitignore，**截图不进仓库**。
   固定路径会在每次运行后改写工作区，旧图还会被当成这次运行的证据。
 - **汇总**：`reporters/summary-reporter.ts` 把用例结果写成 `artifacts/e2e/summary.json`，
-  `scripts/e2e-summary.mjs` 在 CI 里生成 job summary（环境、通过/失败/跳过/重试统计、
+  `scripts/e2e/summary.mjs` 在 CI 里生成 job summary（环境、通过/失败/跳过/重试统计、
   失败用例与错误，并链接 HTML 报告 artifact）；本地没有 `GITHUB_STEP_SUMMARY` 时打印到终端。
-- **隔离**：`scripts/e2e.mjs` 用临时 `DSH_HOME` + 临时工作区；不碰开发机 profile。
+- **隔离**：`scripts/e2e/run.mjs` 用临时 `DSH_HOME` + 临时工作区；不碰开发机 profile。
   host 半改动必须重启 dsh，浏览器半刷新页面即可。
 
 ## 跑

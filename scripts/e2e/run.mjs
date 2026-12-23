@@ -14,7 +14,7 @@
  *    顺序/计数”，不绑定某一刻的具体数字；
  *  · Chrome 用 runner 自带的 `channel: 'chrome'`，不下载浏览器。
  *
- * @module scripts/e2e
+ * @module scripts/e2e/run
  */
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -24,10 +24,10 @@ import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveDshBin } from '../packages/dsh-invest/scripts/dsh-bin.mjs';
-import { attachMarketCache } from './e2e-market-cache.mjs';
+import { resolveDshBin } from '../../packages/dsh-invest/scripts/dsh-bin.mjs';
+import { attachMarketCache } from './market-cache.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 /** `dsh web` 从启动到打印带 token URL 的等待上限。 */
 const DSH_URL_TIMEOUT_MS = 90_000;
@@ -160,7 +160,7 @@ const TOKEN_PLAN_DIR = join(ROOT, 'packages', 'dsh-invest-ai');
  *
  *   1. `npm_execpath` —— `pnpm run` 一定会设，它就是启动本脚本的那个 pnpm；
  *   2. `corepack pnpm@<packageManager>` —— 没有 `npm_execpath` 时（直接
- *      `node scripts/e2e.mjs`）按仓库钉的版本解析；
+ *      `node scripts/e2e/run.mjs`）按仓库钉的版本解析；
  *   3. 都没有就沿用 PATH，并告警一句 —— 别让版本问题装成"插件注册失败"。
  *
  * @param dshHome - 本次运行的临时 DSH_HOME。
@@ -455,7 +455,7 @@ async function main() {
    */
   let scriptedModel;
   if (process.env.DSH_E2E_SCRIPTED_MODEL === '1') {
-    const { startScriptedModel } = await import('../e2e/fixtures/scripted-model.mjs');
+    const { startScriptedModel } = await import('../../e2e/fixtures/scripted-model.mjs');
     scriptedModel = await startScriptedModel({ log: (line) => { console.info(line); } });
     process.env.DEEPSEEK_BASE_URL = scriptedModel.url;
     process.env.DEEPSEEK_API_KEY = 'scripted-key';
@@ -488,7 +488,7 @@ async function main() {
   let vibenMock;
   const vibenOverrideUrl = process.env.DSH_E2E_VIBEN_BASE_URL;
   if (vibenOverrideUrl === undefined || vibenOverrideUrl === '') {
-    const { startMockViben } = await import('../e2e/fixtures/mock-viben.mjs');
+    const { startMockViben } = await import('../../e2e/fixtures/mock-viben.mjs');
     vibenMock = await startMockViben();
     process.env.DSH_E2E_VIBEN_BASE_URL = vibenMock.url;
     console.info(`[e2e] mock Viben: ${vibenMock.url}(登录 ${'demo@viben.test'} / viben)`);
@@ -501,7 +501,7 @@ async function main() {
   let tokenPlanMock;
   const tokenPlanOverrideUrl = process.env.DSH_E2E_TOKEN_PLAN_BASE_URL;
   if (tokenPlanOverrideUrl === undefined || tokenPlanOverrideUrl === '') {
-    const { startTokenPlan } = await import('../e2e/fixtures/mock-token-plan.mjs');
+    const { startTokenPlan } = await import('../../e2e/fixtures/mock-token-plan.mjs');
     tokenPlanMock = await startTokenPlan();
     process.env.DSH_E2E_TOKEN_PLAN_BASE_URL = tokenPlanMock.url;
     console.info(`[e2e] mock Token Plan: ${tokenPlanMock.url}`);
@@ -514,7 +514,7 @@ async function main() {
   let tushareMock;
   const tushareOverrideUrl = process.env.DSH_E2E_TUSHARE_BASE_URL;
   if (tushareOverrideUrl === undefined || tushareOverrideUrl === '') {
-    const { startMockTushare } = await import('../e2e/fixtures/mock-tushare.mjs');
+    const { startMockTushare } = await import('../../e2e/fixtures/mock-tushare.mjs');
     tushareMock = await startMockTushare();
     process.env.TUSHARE_ORIGIN = tushareMock.url;
     process.env.DSH_E2E_TUSHARE_MOCK = '1';
@@ -530,7 +530,7 @@ async function main() {
   let eastmoneyMock;
   const eastmoneyOverrideUrl = process.env.DSH_E2E_EASTMONEY_TRENDS_ORIGIN;
   if (eastmoneyOverrideUrl === undefined || eastmoneyOverrideUrl === '') {
-    const { startMockEastmoney } = await import('../e2e/fixtures/mock-eastmoney.mjs');
+    const { startMockEastmoney } = await import('../../e2e/fixtures/mock-eastmoney.mjs');
     eastmoneyMock = await startMockEastmoney();
     process.env.EASTMONEY_TRENDS_ORIGIN = eastmoneyMock.url;
     console.info(`[e2e] mock Eastmoney trends: ${eastmoneyMock.url}`);
@@ -545,7 +545,7 @@ async function main() {
    */
   let tradingHttpMock;
   if (process.env.DSH_E2E_TRADING_HTTP_OFF !== '1') {
-    const { startMockAlpaca, startMockKalshi } = await import('../e2e/fixtures/mock-trading-http.mjs');
+    const { startMockAlpaca, startMockKalshi } = await import('../../e2e/fixtures/mock-trading-http.mjs');
     const alpaca = await startMockAlpaca();
     const kalshi = await startMockKalshi();
     process.env.DSH_INVEST_ALPACA_PAPER_BASE = alpaca.url;

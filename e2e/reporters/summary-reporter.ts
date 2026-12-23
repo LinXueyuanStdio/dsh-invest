@@ -1,6 +1,6 @@
 /**
  * Playwright 结果摘要：只写用例状态、位置与错误文本，供
- * `scripts/e2e-summary.mjs` 落成 GitHub job summary。
+ * `scripts/e2e/summary.mjs` 落成 GitHub job summary。
  *
  * 不抄 trace / 截图正文；那部分已经由 HTML 报告和 artifact 承载。
  */

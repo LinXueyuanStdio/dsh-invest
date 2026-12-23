@@ -1,7 +1,7 @@
 /**
  * 用户故事 J1：装好之后第一次打开，能不能找到投资面板。
  *
- * 「装包」本身是宿主插件管理器/命令行的事（e2e 由 `scripts/e2e.mjs` 完成），这里
+ * 「装包」本身是宿主插件管理器/命令行的事（e2e 由 `scripts/e2e/run.mjs` 完成），这里
  * 钉的是装完后的可观察结果：入口在左栏、七个页面都在、host 路由真的在应答。
  */
 import { expect, test } from '@playwright/test';

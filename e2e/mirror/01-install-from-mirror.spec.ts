@@ -1,7 +1,7 @@
 /**
  * 用户故事 M1（国内用户）：从 npmmirror 装**已发布**的 workbench，再打开投资面板。
  *
- * 身份由 `DSH_E2E_INSTALL=mirror` 决定：`scripts/e2e.mjs` 从镜像解析 latest、
+ * 身份由 `DSH_E2E_INSTALL=mirror` 决定：`scripts/e2e/run.mjs` 从镜像解析 latest、
  * 用 pnpm 装进干净的 DSH_HOME，并把装出来的核心版本传进来。依赖版本是否在镜像上
  * 由发布门的 `verify-mirror` 提前判；这条故事回答「装得上、打得开、有行情」。
  */

@@ -8,9 +8,9 @@
  * 公共行情端点可达时验证「回填 → 落盘 → 覆盖」；不可达时把它标成 SKIP，
  * 控制面与文件布局仍然照验。
  *
- * 用法：`node scripts/e2e-lake.mjs`
+ * 用法：`node scripts/e2e/lake.mjs`
  *
- * @module scripts/e2e-lake
+ * @module scripts/e2e/lake
  */
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -18,9 +18,9 @@ import { access, mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachMarketCache } from './e2e-market-cache.mjs';
+import { attachMarketCache } from './market-cache.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
 const BINANCE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-binance');
 const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');

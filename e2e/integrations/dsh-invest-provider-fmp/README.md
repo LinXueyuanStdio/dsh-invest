@@ -1,7 +1,7 @@
 # FMP E2E 故事
 
 真实 DSH 页面点击 + 截图。与其它 provider 故事不同,这两条需要**真实的
-Financial Modeling Prep API Key**(免费档即可):`scripts/e2e.mjs` 把
+Financial Modeling Prep API Key**(免费档即可):`scripts/e2e/run.mjs` 把
 `FMP_API_KEY` 从启动环境传给 `dsh web`,宿主里的插件再按
 `apiKeyEnv`(默认就是 `FMP_API_KEY`)解析。Key **不写进** profile、设置文件或
 仓库。

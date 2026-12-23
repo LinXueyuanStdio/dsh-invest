@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const outDir = join(root, 'artifacts', 'e2e', 'chat-cases');
 const entry = join(root, '.tmp', 'chat-cases-entry.ts');
 const bundle = join(root, '.tmp', 'chat-cases-renderer.cjs');

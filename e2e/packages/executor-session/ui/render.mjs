@@ -1,6 +1,6 @@
 /**
  * 把 `cases.ts` 的每个状态渲染成静态 HTML，供 `chat-states.spec.ts` 逐页截图。
- * 与 scripts/chat-case-fixtures.mjs 同一做法：esbuild 打包真实的 ChatView。
+ * 与 scripts/e2e/chat-case-fixtures.mjs 同一做法：esbuild 打包真实的 ChatView。
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';

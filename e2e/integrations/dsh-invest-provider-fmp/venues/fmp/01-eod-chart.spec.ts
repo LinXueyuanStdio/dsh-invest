@@ -10,7 +10,7 @@
  * 无关。名录那一段从宿主**真的**返回的 `/data/fmp/symbols` 里取一个 ticker 去搜,
  * 而不是写死 —— 活跃榜每天都在变,写死会让这条故事隔天就红。
  *
- * 需要 `FMP_API_KEY`(由 `scripts/e2e.mjs` 从启动环境传给宿主;免费档即可)。
+ * 需要 `FMP_API_KEY`(由 `scripts/e2e/run.mjs` 从启动环境传给宿主;免费档即可)。
  *
  * @module e2e/integrations/dsh-invest-provider-fmp/01-eod-chart
  */

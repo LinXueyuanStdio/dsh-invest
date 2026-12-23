@@ -135,7 +135,7 @@ async function expectColumnOrder(
  * runner 临时工作区里 `watchlist.json` 的分组顺序（文档才是权威）。
  *
  * 拖动后的 UI 顺序是乐观回显；写盘是异步的，所以要证明「排序真的存下来了」，
- * 得等文件。环境变量由 `scripts/e2e.mjs` 注入；缺省时返回空表，让 poll 失败而不是静默跳过。
+ * 得等文件。环境变量由 `scripts/e2e/run.mjs` 注入；缺省时返回空表，让 poll 失败而不是静默跳过。
  */
 async function persistedGroupIds(): Promise<string[]> {
   const workspace = process.env.DSH_E2E_WORKSPACE;

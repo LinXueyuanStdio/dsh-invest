@@ -5,19 +5,19 @@
  * 用湖自己的读取器把每条 `symbol × kind × tf` 的落盘内容读出来，逐项核对行数、时间序、
  * 窗口、OHLC/量、1d 日期集合（A 股/ETF 按 provider 日历，加密按每天）与分钟网格。
  *
- *   node --experimental-strip-types scripts/audit-lake-content.mjs --log logs/e2e-xxx.log
+ *   node --experimental-strip-types scripts/tools/audit-lake-content.mjs --log logs/e2e-xxx.log
  *
- * @module scripts/audit-lake-content
+ * @module scripts/tools/audit-lake-content
  */
 
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readSeries } from '../packages/dsh-invest/src/host/lake/read.ts';
-import { seriesDir } from '../packages/dsh-invest/src/host/lake/paths.ts';
-import { wireSymbolOf } from '../packages/dsh-invest/src/host/lake/symbol-wire.ts';
-import { LAKE_CALENDAR as TENCENT_CALENDAR } from '../integrations/dsh-invest-provider-tencent-finance/src/host/lake.ts';
-import { LAKE_CALENDAR as SSE_CALENDAR } from '../integrations/dsh-invest-provider-sse/src/host/lake.ts';
+import { readSeries } from '../../packages/dsh-invest/src/host/lake/read.ts';
+import { seriesDir } from '../../packages/dsh-invest/src/host/lake/paths.ts';
+import { wireSymbolOf } from '../../packages/dsh-invest/src/host/lake/symbol-wire.ts';
+import { LAKE_CALENDAR as TENCENT_CALENDAR } from '../../integrations/dsh-invest-provider-tencent-finance/src/host/lake.ts';
+import { LAKE_CALENDAR as SSE_CALENDAR } from '../../integrations/dsh-invest-provider-sse/src/host/lake.ts';
 
 const TF_MS = {
   '1m': 60_000, '5m': 300_000, '15m': 900_000, '30m': 1_800_000, '1h': 3_600_000,
@@ -31,7 +31,7 @@ function arg(name) {
 }
 
 const logPath = arg('--log');
-if (logPath === undefined) throw new Error('用法：node scripts/audit-lake-content.mjs --log <e2e 日志> [--json <输出>]');
+if (logPath === undefined) throw new Error('用法：node scripts/tools/audit-lake-content.mjs --log <e2e 日志> [--json <输出>]');
 const text = readFileSync(logPath, 'utf8');
 const homeMatch = /[^\s"']*dsh-invest-e2e-home-[A-Za-z0-9]+/.exec(text);
 if (homeMatch === null) throw new Error('日志里找不到 e2e home');

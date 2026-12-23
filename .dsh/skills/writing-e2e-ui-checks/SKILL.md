@@ -18,7 +18,7 @@ description: 'Use when you implemented or changed a UI surface in this repo (pan
 | 东西 | 路径 |
 |---|---|
 | Playwright 全局配置（testDir / 串行 / 超时 / 产物目录） | [`playwright.config.ts`](../../../playwright.config.ts) |
-| 起隔离 DSH、注入带 token URL、调 Playwright | [`scripts/e2e.mjs`](../../../scripts/e2e.mjs) |
+| 起隔离 DSH、注入带 token URL、调 Playwright | [`scripts/e2e/run.mjs`](../../../scripts/e2e/run.mjs) |
 | **套件索引与规则（先读）** | [`e2e/README.md`](../../../e2e/README.md) |
 | 交易故事 | [`e2e/packages/executor-session/`](../../../e2e/packages/executor-session/) |
 | 自选故事 | [`e2e/packages/watchlist/`](../../../e2e/packages/watchlist/) |
@@ -37,7 +37,7 @@ description: 'Use when you implemented or changed a UI surface in this repo (pan
 | CI 的 e2e | [`.github/workflows/e2e.yml`](../../../.github/workflows/e2e.yml) |
 | 临时 DSH_HOME / 工作区 | `mkdtemp` 出来的 `/tmp/dsh-invest-e2e-home-*`（macOS 在 `/var/folders/...`）；`DSH_E2E_KEEP=1` 会打印确切路径 |
 
-环境变量（都由 `scripts/e2e.mjs` 注入或读取）：
+环境变量（都由 `scripts/e2e/run.mjs` 注入或读取）：
 
 | 变量 | 用途 |
 |---|---|
@@ -56,7 +56,7 @@ description: 'Use when you implemented or changed a UI surface in this repo (pan
 
 ### 本地 `.env`（Token / API Key）
 
-`scripts/e2e.mjs` 启动时会读**仓库根**的 `.env`（已 gitignore），把键值放进这次 DSH 与 Playwright 的环境；**工作区 `.env` 的值优先于启动环境**，空值不覆盖已有值，`DSH_E2E_*` 控制变量不会被 `.env` 覆盖。日志只打印载入了多少个变量，不打印值。
+`scripts/e2e/run.mjs` 启动时会读**仓库根**的 `.env`（已 gitignore），把键值放进这次 DSH 与 Playwright 的环境；**工作区 `.env` 的值优先于启动环境**，空值不覆盖已有值，`DSH_E2E_*` 控制变量不会被 `.env` 覆盖。日志只打印载入了多少个变量，不打印值。
 
 - 把 `LIXINGER_TOKEN` / `TUSHARE_TOKEN` / `FMP_API_KEY` / `INFOWAY_API_KEY` 等放进 `.env`，`pnpm run e2e` 就能跑需要凭据的故事；故事用 `process.env.XXX` 自己决定跳过。
 - 要验证「没配 Token 时入口隐藏」，加 `DSH_E2E_DISABLE_DOTENV=1`，并确保 shell 里也没有同名变量。
@@ -114,7 +114,7 @@ createElement('div', { className: 'dsh-invest-my-dialog', 'data-testid': 'my-dia
 `journey/` 的向导动作）。加新 support 模块前先看现有模块能不能放下。
 
 **新插件** → 新建 `e2e/packages/<pkg-short>/`（数据源则建
-`e2e/integrations/dsh-invest-provider-<slug>/`），同时在 [`scripts/e2e.mjs`](../../../scripts/e2e.mjs) 里
+`e2e/integrations/dsh-invest-provider-<slug>/`），同时在 [`scripts/e2e/run.mjs`](../../../scripts/e2e/run.mjs) 里
 `dsh plugin --profile web add ...` 那一组加上包目录（`CORE_DIR`/`PLUGIN_DIR` 目前是单个常量，
 多插件时改成数组），否则页面里根本没有你的插件。
 
@@ -214,7 +214,7 @@ find artifacts/e2e -name 'us13-settings.png' -mmin -30 -exec ls -l {} +
 
 **不要用 `ls -td artifacts/e2e/results-* | head -1` 认本次运行**：并发/中断的运行会留下只有
 `.playwright-artifacts-*` 的空目录，mtime 比你的结果还新，`head -1` 就指到它。
-`scripts/e2e.mjs` 也不打印 `DSH_E2E_RUN_ID`（只打印 URL 与 workspace），
+`scripts/e2e/run.mjs` 也不打印 `DSH_E2E_RUN_ID`（只打印 URL 与 workspace），
 所以「本次」只能靠**截图文件名 + 写入时间**确认。
 
 真实目录长这样（所以必须 find，不能拼）：
@@ -280,7 +280,7 @@ read_image("/Users/<you>/<repo>/artifacts/e2e/results-1792.../watchlist-13-my-pa
 | 用 `tbody tr` 第 N 行 | 排序/虚拟化会变；用 `data-row-index` / 内容过滤 / 稳定 testid。 |
 | 干净 profile 首进投资不关 Welcome | 遮罩会吃掉导航点击；`openChart` 默认会抑制引导，故事中途 reload 后再调 `dismissStartupGates`（`e2e/support/gates.ts`）。**测引导本身**才用 `openChart(page, { suppressOnboarding: false })` + `dismissHostGates`。 |
 | 截图放在断言之前 | 拍到 loading/半截状态；先断言，再截图。 |
-| 新插件只写 spec | `scripts/e2e.mjs` 没注册它，页面里根本没有入口。 |
+| 新插件只写 spec | `scripts/e2e/run.mjs` 没注册它，页面里根本没有入口。 |
 | 两个 e2e 并行 | 共用 profile/工作区，互相清状态。串行跑。 |
 
 ## 完成前自检

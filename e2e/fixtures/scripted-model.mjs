@@ -10,7 +10,7 @@
  * `{ messages, tools, stream: true }`，工具结果以
  * `{type:'tool_result', tool_use_id, content:[{type:'text'}]}` 回到下一轮。
  *
- * 用法（由 `scripts/e2e.mjs` 在 DSH_E2E_SCRIPTED_MODEL=1 时启动）：
+ * 用法（由 `scripts/e2e/run.mjs` 在 DSH_E2E_SCRIPTED_MODEL=1 时启动）：
  *   const model = await startScriptedModel();
  *   process.env.DEEPSEEK_BASE_URL = model.url;
  *   process.env.DEEPSEEK_API_KEY = 'scripted-key';

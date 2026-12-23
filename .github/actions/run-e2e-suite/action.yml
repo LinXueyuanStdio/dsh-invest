@@ -65,7 +65,7 @@ runs:
     - name: 现场诊断（失败时）
       if: failure()
       shell: bash
-      run: node scripts/e2e-diagnose.mjs artifacts/e2e/e2e.log
+      run: node scripts/e2e/diagnose.mjs artifacts/e2e/e2e.log
 
     - name: 上传截图与报告（${{ inputs.suite }} / ${{ inputs.platform }}）
       id: upload
@@ -83,7 +83,7 @@ runs:
     - name: 写 job summary（${{ inputs.suite }} / ${{ inputs.platform }}）
       if: always()
       shell: bash
-      run: node scripts/e2e-summary.mjs
+      run: node scripts/e2e/summary.mjs
       env:
         E2E_SUITE: ${{ inputs.suite }}
         E2E_PLATFORM: ${{ inputs.platform }}

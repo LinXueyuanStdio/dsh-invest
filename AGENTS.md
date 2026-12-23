@@ -110,7 +110,7 @@ apps/                      ★ 应用:开箱即用的组合包、命令行与文
   └─ docs/                 公开文档站(dsh-invest-docs,Blume + Astro)
 e2e/                      Playwright 用例与截图产物:packages/ 与 integrations/ 按包分层,
                           docs/ journey/ onboarding/ perf/ 为跨包套件,见 e2e/README.md
-scripts/                  根级脚本:e2e、release、skill 引用检查
+scripts/                  仓库级脚本:e2e/、release/、gates/、tools/,索引见 scripts/README.md
 references/                19 个参照项目的 symlink(只读)
 ```
 
@@ -600,6 +600,9 @@ pnpm dev:watch      # esbuild 监听两半;会说明「该重启 dsh」还是「
 pnpm dev:web        # 重启 dsh web(先杀旧实例),打印带 token 的 URL
 pnpm dev:register   # 把包目录 packages/dsh-invest 注册到 profile(默认 web,可用 DSH_PROFILE 覆盖)
 ```
+
+`pnpm install` 会把 `core.hooksPath` 指到 `.githooks`;`pre-commit` 只在清单或锁文件
+被暂存时跑 `pnpm run check:lockfile`(`scripts/gates/lockfile.mjs`)。
 
 **host 半改动必须重启 dsh**(Node 模块不参与页面刷新);浏览器半刷新页面即可。
 `dev:watch` 每次重建后都会把这句话再说一遍 —— 因为这是唯一会触发重建的地方。

@@ -530,7 +530,7 @@ cordis.patch.yml             在 profile 里插入插件行的 bundle patch
 
 ```bash
 # 1) 从**代理**那一侧看:按 host 汇总最近 60 秒的下载量(下限,0.4s 内的短连接会漏计)
-node scripts/measure-egress.mjs --host fapi.binance.com --seconds 60
+node scripts/tools/measure-egress.mjs --host fapi.binance.com --seconds 60
 
 # 2) 从**插件自己**那一侧看:最近一分钟经过我们出站面的请求数与响应字节,按 host/route 分组
 curl -s http://127.0.0.1:<port>/dsh-invest/health | jq .traffic

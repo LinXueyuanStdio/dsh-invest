@@ -194,7 +194,7 @@ reader 读路径仍走 REST。当月、归档还没发布的月份、以及归�
 用例里的 L3 已经逐条读 parquet；跑完还可以用同一条读取器把每个 Intent 的最终落盘再独立核对一遍：
 
 ```bash
-node --experimental-strip-types scripts/audit-lake-content.mjs --log logs/e2e-dl2-rest-20261205f.log [--json .tmp/audit.json]
+node --experimental-strip-types scripts/tools/audit-lake-content.mjs --log logs/e2e-dl2-rest-20261205f.log [--json .tmp/audit.json]
 ```
 
 它按日志里的 home 与 `[dl2] <市场> <用例> -> in_...` 找出每条下载，再对每条 `symbol × kind × tf` 核：
