@@ -2338,8 +2338,8 @@ importers:
         specifier: ^6.0.2
         version: 6.0.2
       hyparquet:
-        specifier: 1.35.1
-        version: 1.35.1
+        specifier: 1.35.2
+        version: 1.35.2
       hyparquet-writer:
         specifier: 0.17.0
         version: 0.17.0
@@ -6616,8 +6616,8 @@ packages:
   hyparquet@1.31.5:
     resolution: {integrity: sha512-KPVfaxW8xOiO2/4fjeiBfFNEXhGVw9tfcb9ha2iNZdJ3J/yBjEwIeAnTyyuhllFFTb9YO9wg0DfRAOnm6KCvBg==}
 
-  hyparquet@1.35.1:
-    resolution: {integrity: sha512-dFXyV240qENWh0KIcfBoZLvVJlV5cHIn7s+YugA4s/qceJdS/MzOQenNrM74gaM+8MCCJZm2ZasbJpHDGT8/0A==}
+  hyparquet@1.35.2:
+    resolution: {integrity: sha512-ujMaGyAjBYrwtncVc51/E28vpKoSiAi2Cy6XT6XGb1Ghm2Dn/AIr/za4NOrLz2zMyudS61r9sPHdIbhqzsNr1A==}
 
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
@@ -11855,7 +11855,7 @@ snapshots:
 
   hyparquet@1.31.5: {}
 
-  hyparquet@1.35.1: {}
+  hyparquet@1.35.2: {}
 
   iconv-lite@0.7.3:
     dependencies:
