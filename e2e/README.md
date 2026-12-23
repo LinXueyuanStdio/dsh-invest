@@ -94,6 +94,7 @@ e2e/
 | `docs` | [`docs/`](./docs/) | 文档配图：每篇 md 一条，截图写进 `apps/docs/content/_screenshots/` | 公网 + Chrome |
 | `domestic` | [`domestic/`](./domestic/) | **国内用户身份**：zh-CN / Asia/Shanghai，中文导航、红涨绿跌、A 股行情与自选 600519 | 公网（腾讯） |
 | `mirror` | [`mirror/`](./mirror/) | **国内用户身份**：从 npmmirror 装已发布的 `dsh-invest-workbench`，打开投资面板并拿到 A 股报价 | 公网 + npmmirror + Chrome |
+| `upgrade` | [`upgrade/`](./upgrade/) | **Windows 工作台升级**：装已发布的 1.0.2，再从首页更新按钮真的升到 1.0.3 | 仅 Windows；npm 官方源 + 公网 |
 | `platform` | [`platform/`](./platform/) | **跨平台烟测**：各平台的投资面板与工作区路径，Windows 盘符工作区的执行会话落盘 | 无 |
 
 整合包（`integrations/`）的索引、`ui/data/venues` 的落位规则和每个源的已知跳过，

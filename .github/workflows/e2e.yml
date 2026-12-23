@@ -160,6 +160,12 @@ jobs:
               // 国内用户身份:产品面(zh-CN / 红涨绿跌 / A 股)与装包来源(npmmirror)。
               { path: "e2e/domestic" },
               { path: "e2e/mirror", env: { DSH_E2E_INSTALL: "mirror" } },
+              // Windows 工作台升级复现：先装 1.0.2，再从首页更新按钮真的升到 1.0.3。
+              {
+                path: "e2e/upgrade",
+                platforms: ["windows"],
+                env: { DSH_E2E_INSTALL: "mirror", DSH_E2E_MIRROR_VERSION: "1.0.2", DSH_E2E_REGISTRY: "https://registry.npmjs.org" },
+              },
               // 跨平台烟测：各系统的 *.win.spec.ts / *.mac.spec.ts 也住这里。
               { path: "e2e/platform" },
             ];
@@ -261,6 +267,7 @@ jobs:
               const missing = missingOf(suite);
               if (missing.length > 0) { skipped.push(`${id}(缺 ${missing.join(" + ")})`); continue; }
               for (const platform of platforms) {
+                if (suite.platforms !== undefined && !suite.platforms.includes(platform.id)) continue;
                 include.push({
                   id,
                   group: groupOf(suite.path),
@@ -270,6 +277,8 @@ jobs:
                   scripted: (suite.env ?? {}).DSH_E2E_SCRIPTED_MODEL ?? "",
                   projects: (suite.env ?? {}).DSH_E2E_PROJECTS ?? "",
                   install: (suite.env ?? {}).DSH_E2E_INSTALL ?? "",
+                  mirrorVersion: (suite.env ?? {}).DSH_E2E_MIRROR_VERSION ?? "",
+                  registry: (suite.env ?? {}).DSH_E2E_REGISTRY ?? "",
                 });
               }
             }
@@ -455,6 +464,8 @@ jobs:
           scripted: ${{ matrix.scripted }}
           projects: ${{ matrix.projects }}
           install: ${{ matrix.install }}
+          mirror-version: ${{ matrix.mirrorVersion }}
+          registry: ${{ matrix.registry }}
           grep: ${{ inputs.grep }}
           dsh-version: ${{ steps.setup-dsh.outputs.version }}
 
