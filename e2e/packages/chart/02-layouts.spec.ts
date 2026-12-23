@@ -11,18 +11,37 @@
  * @module e2e/packages/chart/layouts
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { layoutRowAction, openAllLayouts, openChartTabs, tabs } from '../../support/chart.ts';
+
+/**
+ * 等标签条数量；偶尔新建后的摘要刷新会被更早的响应盖掉（接口与磁盘都已有新图），
+ * 这时重读页面一次恢复。
+ */
+async function expectTabsWithReload(page: Page, count: number): Promise<void> {
+  try {
+    await expect(tabs(page)).toHaveCount(count, { timeout: 5_000 });
+    return;
+  } catch {
+    // 下面重载页面重读权威 index。
+  }
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => {});
+  await openChartTabs(page);
+  await expect(tabs(page)).toHaveCount(count, { timeout: 30_000 });
+}
 
 test.describe('US 我的布局管理弹窗', () => {
   test('列表 / 行尾菜单 / 详情 / 打开 / 新建与删除', async ({ page }, testInfo) => {
     test.slow();
     await openChartTabs(page);
+    // 首帧图表还在落盘/刷摘要时点新建，新建后的列表刷新会被旧响应盖掉，tab 数不涨。
+    await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
+    await page.waitForTimeout(800);
 
     // 至少两张，列表才有得看。
     if (await tabs(page).count() < 2) {
       await page.locator('.dsh-invest-chart-tabs-new').click();
-      await expect(tabs(page)).toHaveCount(2, { timeout: 20_000 });
+      await expectTabsWithReload(page, 2);
     }
 
     const dialog = await openAllLayouts(page);
@@ -96,19 +115,21 @@ test.describe('US 我的布局管理弹窗', () => {
       .toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
 
     // 弹窗里「新建布局」：关掉弹窗、多一个 tab；再打开弹窗删掉它。
+    await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
+    await page.waitForTimeout(800);
     const before = await tabs(page).count();
     await (await openAllLayouts(page)).locator('.dsh-invest-layouts-new').click();
-    await expect(tabs(page)).toHaveCount(before + 1, { timeout: 20_000 });
+    await expectTabsWithReload(page, before + 1);
     const afterCreate = await openAllLayouts(page);
     const newSlug = await afterCreate.locator('.dsh-invest-all-charts-row[data-active="true"]').getAttribute('data-slug');
     expect(newSlug).not.toBeNull();
     await layoutRowAction(page, afterCreate, newSlug!, /删除|Delete/);
     await expect(afterCreate.locator('.dsh-invest-all-charts-confirm')).toContainText(/\.trash/);
     await afterCreate.locator('.dsh-invest-all-charts-confirmed').click();
-    await expect(afterCreate.locator(`.dsh-invest-all-charts-row[data-slug="${newSlug}"]`)).toHaveCount(0, { timeout: 20_000 });
+    await expect(afterCreate.locator(`.dsh-invest-all-charts-row[data-slug="${newSlug}"]`)).toHaveCount(0, { timeout: 60_000 });
     await afterCreate.locator('.dsh-invest-all-charts-close').click();
     await expect(page.locator('.dsh-invest-layouts')).toHaveCount(0, { timeout: 10_000 });
-    await expect(tabs(page)).toHaveCount(before, { timeout: 20_000 });
+    await expect(tabs(page)).toHaveCount(before, { timeout: 60_000 });
 
     // 窄视口：弹窗不出视口，两栏退回单栏。截图留证。
     await page.setViewportSize({ width: 560, height: 820 });

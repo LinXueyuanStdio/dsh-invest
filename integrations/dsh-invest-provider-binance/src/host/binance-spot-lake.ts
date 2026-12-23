@@ -117,6 +117,12 @@ export function createBinanceSpotLakeDriver(
       weightPerMinute: 1200,
       cost: () => 2,
     },
+    /*
+     * 现货 klines 按 startTime 起的区间返回，新上市标的会在窗口前段缺 bar。
+     * 不声明的话，rank 选中的新币（如 MONTRY 2026-12-02 才上市）会在窗口前段
+     * 反复拿到空页、三次后被 blockedWindows 挡住，Intent 永远不 done。
+     */
+    startsAtFirstBar: true,
     async listInstruments(): Promise<readonly InstrumentFile[]> {
       const response = await http(`${SPOT_DATA_BASE}/api/v3/exchangeInfo`);
       assertHttpOk(response);

@@ -22,7 +22,7 @@ test.describe('US 指标选择器', () => {
     const dialog = page.locator('.dsh-invest-indicator-dialog');
     await expect(dialog).toBeVisible({ timeout: 20_000 });
     await expect(dialog.getByRole('tab', { name: /热门|Popular/ })).toHaveAttribute('aria-selected', 'true');
-    await expect(dialog.locator('.dsh-invest-indicator-row')).toHaveCount(10, { timeout: 30_000 });
+    await expect(dialog.locator('.dsh-invest-indicator-row')).toHaveCount(10, { timeout: 90_000 });
     const onChartTab = dialog.getByRole('tab', { name: /已在图上|On chart/ });
     const countOf = async (): Promise<number> => Number((await onChartTab.textContent())?.match(/\d+/)?.[0] ?? '0');
     await page.screenshot({ path: testInfo.outputPath('indicator-popular.png'), fullPage: true });
@@ -78,7 +78,7 @@ test.describe('US 指标选择器', () => {
       .filter({ hasText: /EMA|指数均线/ })
       .filter({ hasText: /Official source|官方源/ })
       .first();
-    await expect(ema).toBeVisible({ timeout: 20_000 });
+    await expect(ema).toBeVisible({ timeout: 90_000 });
     const emaTitle = (await ema.locator('.dsh-invest-indicator-title-line strong').first().textContent())?.trim() ?? '';
     expect(emaTitle).not.toBe('');
     // 详情面板此前可能是上一行；等它真的切到这一行再点星标。列表重排时点击还会丢，

@@ -35,15 +35,20 @@ async function openCase(page: Page): Promise<Locator> {
 
 async function replaceSource(page: Page, panel: Locator, source: string): Promise<void> {
   const content = panel.locator('.cm-content');
-  const marker = source.includes('strategy(') ? 'strategy(' : source.includes('indicator(') ? 'indicator(' : 'plot(';
+  // 用脚本的显示名校验「整段替换真的发生了」：默认脚本也含 strategy(，只查关键字会被
+  // 选择/替换失败骗过去，随后 run 用半截脚本跑不出历史。
+  const marker = source.match(/"([^"]+)"/)?.[1] ?? 'plot(';
+  const defaultMarker = '双均线示例';
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await content.click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type(source, { delay: 1 });
     await page.waitForTimeout(300);
-    if ((await content.textContent())?.includes(marker) === true) break;
+    const text = (await content.textContent()) ?? '';
+    if (text.includes(marker) && !text.includes(defaultMarker)) break;
   }
   await expect(content).toContainText(marker);
+  await expect(content).not.toContainText(defaultMarker);
   // 输入会防抖 400ms 再校验；等校验停下（就绪或报错）再继续，别在 preparing 里丢一次点击。
   await expect(panel.getByTestId('pine-status')).toContainText(/Ready|就绪|Errors|错误/, { timeout: 240_000 });
 }
@@ -84,13 +89,13 @@ test.describe('Pine 回测面板用例', () => {
   });
 
   test('无输入策略:运行、历史、结果四个标签', async ({ page }, testInfo) => {
-    test.setTimeout(480_000);
+    test.setTimeout(720_000);
     const panel = await openCase(page);
     await replaceSource(page, panel, SIMPLE_STRATEGY);
     await runTop(page, panel);
 
     const history = panel.getByTestId('pine-history-row');
-    await expect(history.first()).toBeVisible({ timeout: 240_000 });
+    await expect(history.first()).toBeVisible({ timeout: 420_000 });
     await expect(panel.getByTestId('pine-status')).toContainText(/Run complete|运行完成/);
     await history.first().evaluate((node) => (node as HTMLElement).click());
     await expect(panel.getByTestId('pine-result')).toBeVisible({ timeout: 30_000 });

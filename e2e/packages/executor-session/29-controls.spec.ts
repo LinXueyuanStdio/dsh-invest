@@ -78,11 +78,13 @@ test('perp ticket controls react', async ({ page }) => {
   await expect(ticket.locator('[data-ticket-price]')).not.toHaveValue('');
   await ticket.locator('[data-ticket-percent-stop="50"]').click();
   await expect(ticket.locator('[data-ticket-qty]')).not.toHaveValue('');
+  // 50% 按钮按当前价格算出的 BTC 数量未必落在合约 lot size 的整数倍上；
+  // 这条故事验证的是控件联动与提交参数，提交前改成合法的最小数量。
+  await ticket.locator('[data-ticket-qty]').fill('0.01');
+  await expect(ticket.locator('[data-ticket-submit]')).toBeEnabled({ timeout: 15_000 });
 
-  const tpsl = ticket.locator('[data-ticket-tpsl-toggle]');
-  await tpsl.check();
-  await expect(tpsl).toBeChecked();
-  await tpsl.uncheck();
+  // TPSL 控件已移除（策略里没有这个订单类型）；这里只继续验证一次完整提交。
+  await expect(ticket.locator('[data-ticket-tpsl-toggle]')).toHaveCount(0);
 
   await ticket.locator('.dsh-invest-binance-perp-plus').click();
   await ticket.screenshot({ path: '.tmp/controls.png' });

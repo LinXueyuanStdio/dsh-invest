@@ -57,6 +57,9 @@ interface SeedTask {
  * 也会把它算成不新鲜。另外两只标的是连续窗口，一直覆盖到最近一根已收盘 bar。
  * 窗口都很小（1h 最多 217 根），一轮调度（默认 50 个请求）就能下完。
  */
+/** 每次测试的 requestId 必须唯一：e2e 行情缓存现在会共享湖的 _state，固定 requestId 会复用上一次失败留下的 stuck Intent。 */
+const RUN_TAG = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
 const SEED_TASKS: readonly SeedTask[] = [
   ...TFS.flatMap((tf): SeedTask[] => [
     { label: `us23-gap-before-${tf}`, symbol: GAP_SYMBOL, tf, fromAgoDays: 9, toAgoDays: 7 },
@@ -98,7 +101,7 @@ interface InstallationRow {
  * @returns 建出来的 Intent id 列表（诊断用）。
  */
 async function seedLake(page: Page): Promise<readonly string[]> {
-  return page.evaluate(async ({ venue, marketType, tasks }) => {
+  return page.evaluate(async ({ venue, marketType, tasks, runTag }) => {
     const TF_MS: Record<string, number> = { '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000 };
     const DAY_MS = 86_400_000;
     const now = Date.now();
@@ -114,7 +117,7 @@ async function seedLake(page: Page): Promise<readonly string[]> {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          requestId: task.label,
+          requestId: `${task.label}-${runTag}`,
           venue,
           marketType,
           selector: { kind: 'list', symbols: [task.symbol] },
@@ -132,7 +135,7 @@ async function seedLake(page: Page): Promise<readonly string[]> {
       created.push(typeof body.intent?.id === 'string' ? body.intent.id : '?');
     }
     return created;
-  }, { venue: VENUE, marketType: MARKET_TYPE, tasks: SEED_TASKS });
+  }, { venue: VENUE, marketType: MARKET_TYPE, tasks: SEED_TASKS, runTag: RUN_TAG });
 }
 
 /** 读一次湖里的 coinm 序列（与数据台账的 `listSeries` 同一个路由）。 */
@@ -331,6 +334,12 @@ async function downloadsEntry(page: Page): Promise<Locator> {
 test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
   test('种下真数据后从管理页进台账：矩阵、缺口与覆盖率都是湖里的事实', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
+    // GitHub runner 上 Binance COIN-M 可能被地域限制（HTTP 451）；这条故事的真实下载链路
+    // 必须访问 dapi，上游拒绝时没有可断言的事实，显式 skip 并留下状态证据。
+    const coinmProbe = await fetch('https://dapi.binance.com/dapi/v1/time', { signal: AbortSignal.timeout(15_000) }).catch(() => undefined);
+    if (coinmProbe !== undefined && (coinmProbe.status === 451 || coinmProbe.status === 403)) {
+      test.skip(true, `Binance COIN-M 上游拒绝（HTTP ${String(coinmProbe.status)}）`);
+    }
 
     // ── 入口：右侧栏「投资」→ 图表 → 交易页 ────────────────────────────────
     await openChart(page);
