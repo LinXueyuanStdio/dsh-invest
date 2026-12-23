@@ -5,8 +5,9 @@
  *
  * 榜单页不能依赖控制 dataset 才走场景：它只补可用性与刷新下限，缺帧时客户端按
  * 共享目录里声明的 scene 兜底（不能退回主导出 dataset，否则会绕过场景选择）。
- * 出数后还看 `/scenes` 候选的 `lastSampleAt` 是否前进 —— 这证明页面确实通过场景
- * 读了钉住的第二源，而不是碰巧从主源拿到了行。
+ * 出数后还看该 scene 订阅帧上的 `source` 是否等于钉住的第二源 —— 这证明页面确实
+ * 通过场景读了第二源，而不是碰巧从主源拿到了行。不能要求 `lastSampleAt` 必须前进：
+ * 读缓存命中时场景照常供数但不记新样本。
  * 若页面确实走了场景、但第二源自己返回 `upstream-error`/`rate-limited`，出数超时
  * 按上游故障 skip；拿不到这条证据就照常判失败（不能拿 skip 盖住换源回归）。
  */
@@ -131,18 +132,50 @@ async function candidatesOf(
   return found?.candidates.map((one) => one.source) ?? [];
 }
 
-/** 某个候选最近一次样本的时刻；页面没走这条场景读时不会前进。 */
-async function lastSampleAtOf(
-  request: APIRequestContext,
-  scene: string,
-  source: string,
-  headers: Record<string, string>,
-): Promise<number> {
-  const response = await request.get(new URL('/dsh-invest/scenes', appUrl()).toString(), { headers });
-  if (!response.ok()) return 0;
-  const body = await response.json() as { data?: { scenes?: SceneView[] } };
-  return body.data?.scenes?.find((one) => one.id === scene)
-    ?.candidates.find((one) => one.source === source)?.lastSampleAt ?? 0;
+interface FrameMessage {
+  readonly ch?: string;
+  readonly kind?: string;
+  readonly id?: string;
+  readonly key?: { readonly dataset?: string; readonly scene?: boolean };
+  readonly source?: string;
+}
+
+/** 解一帧 mux 文本；Playwright 给的 payload 可能是跨 realm 的二进制视图。 */
+function frameOf(payload: unknown): FrameMessage | undefined {
+  let text: string;
+  if (typeof payload === 'string') text = payload;
+  else if (ArrayBuffer.isView(payload)) text = new TextDecoder().decode(payload as unknown as Uint8Array);
+  else if (payload instanceof ArrayBuffer) text = new TextDecoder().decode(new Uint8Array(payload));
+  else return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === 'object' && parsed !== null ? parsed as FrameMessage : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 记录某个 scene 订阅实际收到的供数 `source`（缓存回放也会带）。 */
+function watchSceneSource(page: Page, scene: string): { saw(source: string): boolean } {
+  const sceneById = new Map<string, string>();
+  const sources = new Set<string>();
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => {
+      const frame = frameOf(payload);
+      if (frame?.ch === 'sub' && frame.kind === 'dataset' && frame.id !== undefined
+        && frame.key?.scene === true && frame.key.dataset === scene) {
+        sceneById.set(frame.id, scene);
+      }
+    });
+    socket.on('framereceived', ({ payload }) => {
+      const frame = frameOf(payload);
+      if (frame?.ch === 'frame' && frame.id !== undefined && frame.source !== undefined
+        && sceneById.get(frame.id) === scene) {
+        sources.add(frame.source);
+      }
+    });
+  });
+  return { saw: (source) => sources.has(source) };
 }
 
 /** 钉住一个源（`source: null` 回到自动）。 */
@@ -195,6 +228,7 @@ for (const one of HOME_CASES) {
       const pinnedScene = await sceneOf(page.request, one.scene, headers);
       expect(pinnedScene?.next).toBe(one.source);
       const sampleAt = pinnedScene?.candidates.find((candidate) => candidate.source === one.source)?.lastSampleAt ?? 0;
+      const watched = watchSceneSource(page, one.scene);
       await page.reload();
       const { ranking } = await openRanking(page);
       const category = ranking.locator('.dsh-invest-home-ranking-cats')
@@ -232,10 +266,10 @@ for (const one of HOME_CASES) {
       }
       expect(await rows.count()).toBeGreaterThan(0);
       await expectPrimaryValues(panel);
-      await expect.poll(() => lastSampleAtOf(page.request, one.scene, one.source, headers), {
+      await expect.poll(() => watched.saw(one.source), {
         timeout: 20_000,
-        message: `页面没有通过场景读到钉住的 ${one.source}`,
-      }).toBeGreaterThan(sampleAt);
+        message: `页面没有通过场景读到钉住的 ${one.source}（订阅帧 source）`,
+      }).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`${one.slug}.png`), fullPage: true });
     } finally {
       await pin(page.request, one.scene, null, headers).catch(() => undefined);

@@ -118,7 +118,11 @@ export function rankingScenes(seed = HOME_RANKING_SEED): readonly SceneDeclarati
         const rows = rowsAt(data, entry.itemsPath);
         return Array.isArray(rows) ? true : `榜单载荷缺少 ${entry.itemsPath} 数组`;
       },
-      ...(entry.sceneOrder === undefined ? {} : { order: entry.sceneOrder }),
+      /*
+       * 没显式写候选顺序时也把种子自己的主源排第一：否则按 provider 注册顺序排，
+       * 先装好的第二源（东财可转债）会压过主源（新浪可转债）。
+       */
+      order: entry.sceneOrder ?? [entry.dataset.id],
     });
   }
   return scenes;

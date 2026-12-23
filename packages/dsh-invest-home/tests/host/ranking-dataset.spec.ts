@@ -28,6 +28,15 @@ describe('榜单控制 dataset 与场景声明', () => {
       .toEqual(['czce:futures-daily', 'sina:futures-movers']);
   });
 
+  it('没有显式候选顺序的榜也把种子主源排在第一位', () => {
+    const byId = new Map(rankingScenes().map((scene) => [scene.id, scene]));
+    for (const seed of HOME_RANKING_SEED) {
+      expect(byId.get(seed.dataset.scene!)?.order?.[0]).toBe(seed.dataset.id);
+    }
+    expect(byId.get('home:ranking:sina.convertible-gainers')?.order)
+      .toEqual(['sina:convertibles']);
+  });
+
   it('场景标题写成界面路径，类目与榜名都在', () => {
     const titles = new Map(rankingScenes().map((scene) => [scene.id, scene.title]));
     expect(titles.get('home:ranking:eastmoney.a-share-gainers')).toEqual({
