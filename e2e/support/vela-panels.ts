@@ -31,6 +31,13 @@ async function firstVisible(locator: Locator): Promise<Locator | undefined> {
 /** 点一次「这个面板的开关」。 */
 async function clickToggle(page: Page, panelId: string): Promise<void> {
   const toggle = page.locator(`button.vela-widget-panel-${panelId}`);
+  const moreTrigger = page.locator('[data-action-id^="dsh-invest.chart-more-"]');
+  // openChartTabs 返回的那一帧顶栏可能还在投影动作；先等两种入口之一出现，别立刻落到旧名字查找。
+  await expect.poll(async () => {
+    if (await firstVisible(toggle) !== undefined) return 'direct';
+    if (await firstVisible(moreTrigger) !== undefined) return 'more';
+    return '';
+  }, { timeout: 30_000 }).not.toBe('');
   const label = (await toggle.count()) > 0 ? await toggle.first().getAttribute('aria-label') : null;
   const direct = await firstVisible(toggle);
   if (direct !== undefined) {
@@ -42,7 +49,7 @@ async function clickToggle(page: Page, panelId: string): Promise<void> {
   }
 
   // 窄档:顶栏「面板」菜单。
-  const more = await firstVisible(page.locator('[data-action-id^="dsh-invest.chart-more-"]'));
+  const more = await firstVisible(moreTrigger);
   if (more !== undefined) {
     await more.click();
     const menu = page.locator('.vela-menu').last();

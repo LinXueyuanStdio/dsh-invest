@@ -42,6 +42,8 @@ test.describe('首次引导（左栏入口）', () => {
       .toBeVisible({ timeout: 20_000 });
 
     await expect(onboardingDialog(page)).toBeVisible({ timeout: 20_000 });
+    // 宿主的 Get started 门可能在这一刻才盖上来；不先关掉，Esc 关的是它而不是引导。
+    await dismissHostGates(page);
     await page.screenshot({ path: testInfo.outputPath('onboarding-left-panel.png') });
 
     // Esc（等同点遮罩/返回）= 用户跳过：关掉后刷新再进，不应再弹。
