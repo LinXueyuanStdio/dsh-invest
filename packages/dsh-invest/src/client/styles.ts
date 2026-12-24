@@ -44,6 +44,7 @@ const CSS = `
   height: 100%;
   min-height: 0;
   overflow-y: auto;
+  scroll-padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px);
   box-sizing: border-box;
   padding: 16px 14px 28px;
   font-size: 13px;
@@ -10854,6 +10855,7 @@ const CSS = `
   padding-left: calc(12px + var(--dsh-invest-nav-inset-left, 0px));
   padding-bottom: calc(20px + var(--dsh-invest-nav-inset-bottom, 0px));
   overflow-y: auto;
+  scroll-padding-bottom: calc(20px + var(--dsh-invest-nav-inset-bottom, 0px));
   overscroll-behavior: contain;
 }
 
