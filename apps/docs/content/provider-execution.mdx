@@ -68,6 +68,19 @@ execution: {
 - 密钥由 provider 自己写 DSH 官方凭据域；核心不保存交易所密钥，接口不返回明文。
 - 出站走 `scope.egress(connectionId)`；不要直接 `fetch`，否则会绕过代理、探针与出口 IP。
 
+`execution` 切面、连接与执行器的关系：
+
+```mermaid
+flowchart LR
+  FACET["execution 切面"] --> ADAPTER["ExchangeAdapter<br/>探针 · 执行器 id"]
+  FACET --> CREATE["create(mode, scope)"]
+  ADAPTER --> CONN["交易所连接"]
+  CONN --> ACCT["账户卡"]
+  CONN --> SRC["数据源卡"]
+  CREATE --> EXEC["TradingExecutor"]
+  EXEC --> M["place · cancel · balance · positions"]
+```
+
 ## 失败与重试
 
 | 码 | 含义 |

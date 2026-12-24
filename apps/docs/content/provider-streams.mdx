@@ -54,6 +54,28 @@ stream: {
 - 帧必须把 `key` 原样带回；`kind: 'status'` 用于报告 `live` / `retrying`。
 - 私有通道（`balance` / `orders` / `positions` / `myTrades`）用 `spec.credentialRef` 取凭据，不要自己按工作区猜。
 
+一条上游订阅在宿主里的路径：
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant S as 订阅者
+  participant H as Hub slot
+  participant T as topic
+  participant D as provider 驱动
+  S->>H: subscribe(venue, spec)
+  H->>H: 按 workspace + connKey 分组
+  H->>T: 登记 sink（refs + 1）
+  alt 首次订阅
+    H->>D: connect(init) → subscribe(spec)
+  end
+  D-->>T: frames
+  T-->>S: frame / status
+  S->>H: stop()
+  H->>T: refs - 1
+  Note over H: 1→0 后宽限；连接或 topic 才停
+```
+
 ## 失败与重试
 
 - `ready` 解析 = 连上且首批订阅被上游确认。握手失败时 reject，Hub 决定重连。

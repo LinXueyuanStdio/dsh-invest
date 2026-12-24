@@ -40,6 +40,15 @@ export function apply(ctx: CtxLike): void {
 
 周期用 **Vela 写法**，不是契约层写法：例如 `1` / `5` / `60` / `240` / `D` / `W` / `M`，秒与 tick 用 `10s` / `3t`。host 半的 `history.caps.timeframes` 接受契约 N+单位（`1m` / `1h` / `1d` / `1w` / `1M` / `1y`）与 Vela 写法（`1` / `60` / `D` / `Y`），注册时归一为 N+单位；两边通过 `velaTimeframe()` 翻译。
 
+两个半必须在同一个 venue id 上对齐：
+
+```mermaid
+flowchart LR
+  MANIFEST["host 半<br/>history.caps.timeframes"] --> SOURCES["/sources<br/>周期元数据"]
+  CLIENT["client 半<br/>charts.register({ id, timeframes })"] --> MENU["图表周期表"]
+  SOURCES -.->|"同一个 venue id"| MENU
+```
+
 `create` 可选，返回一个 Vela `DataProvider`。**本仓库的规矩是前端不取数**：数据一律走宿主 `/data/:venue/*`（代理、缓存、湖、计量都在宿主），`create` 只留给真正需要浏览器直连的场景。CCXT 的 Coinbase / Hyperliquid 直连已经退役，只保留周期表。
 
 图表侧另有 `ctx.invest.chart.*` 的接缝：面板、顶栏/右键动作、图标、标的排序、图状态、图表类型、原生指标、渲染层、布局、图例动作/气泡、默认脚本引擎、附件、键盘绑定。id 一律 `<plugin>:<local>`；回调只拿 `ChartApi` / `PanelApi` / `EngineApi`，行情只经 `api.market`。

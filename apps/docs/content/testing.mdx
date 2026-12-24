@@ -11,6 +11,13 @@ description: 用 describeVenue 跑契约检查，用假端口跑数据面，用 
 
 把「这个 provider 合不合格」从人工审查变成可重复的测试：纯数据约束交给 `describeVenue`，取数与错误分类用假端口，真实页面行为留给 e2e。
 
+```mermaid
+flowchart TB
+  A["describeVenue<br/>纯数据契约 · 不联网"] --> B["假 EgressPort / 假时钟<br/>切面行为与错误分类"]
+  B --> C["tests/client · jsdom<br/>注册 / 卸载 / 重挂"]
+  C --> D["e2e · 真实 DSH 页面<br/>打开 / 点击 / 截图"]
+```
+
 ## 要改哪些文件
 
 ```text

@@ -66,6 +66,26 @@ export function apply(ctx: InvestHostCtx): void {
 - 注册期校验在 `packages/dsh-invest/src/shared/invest/validation.ts`，错误码是 `invalid-manifest` / `capability-conflict` / `unsupported-feature`。
 - 字段表见 [VenueManifest 字段](./provider-manifest-fields)。
 
+注册是一次事务：
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as provider 插件
+  participant C as ctx.invest
+  participant R as 投影 / 注册表
+  P->>C: provideVenues([manifest])
+  C->>C: 校验 id · markets · caps
+  alt 校验或挂载失败
+    C-->>P: 抛错，本批回滚
+  else 成功
+    C->>R: 投影 venue / detail / lake / executors
+    C-->>P: disposer
+    P->>C: dispose()
+    C->>R: 撤销注册
+  end
+```
+
 ## 失败与重试
 
 注册失败是**作者错误**，不要静默吞掉。可选做法是包一层 try/catch，记一条可检索的日志并让这个源缺席，避免炸掉宿主启动链：

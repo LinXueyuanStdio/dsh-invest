@@ -16,6 +16,24 @@ description: 价格触发器、事件提醒、价格预警与定时任务：到�
 | 价格预警 | 我的 → 价格预警 | 已收盘 K 线的收盘价穿线 |
 | 定时任务 | 我的 → 自动化任务 | cron / rrule / once / every / daily / weekly |
 
+```mermaid
+flowchart LR
+  subgraph T["四种自动化"]
+    TRIG["价格触发器<br/>价格穿越 / 涨跌幅"]
+    EVENT["事件提醒<br/>按 every 回看"]
+    ALERT["价格预警<br/>已收盘 K 线 close 穿线"]
+    CRON["定时任务<br/>cron / rrule / once / every"]
+  end
+  TRIG --> SESSION["执行会话"]
+  EVENT --> JUDGE["模型判定"]
+  JUDGE -->|"命中"| SESSION
+  JUDGE -->|"未命中"| LOG["记一次运行"]
+  ALERT --> HITS["hits / 消息中心"]
+  HITS -->|"绑定了会话时"| SESSION
+  CRON --> SCHED["宿主调度器"]
+  SCHED --> HANDLER["处理器"]
+```
+
 ## 价格触发器
 
 在执行会话里添加，方向选高于或低于，条件选价格穿越或百分比变化。到点会话自己醒来干活，页面关着也生效。触发记录留在会话里。

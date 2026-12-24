@@ -87,6 +87,32 @@ paper 不需要账户：创建执行会话时选 paper 执行器与起始资金�
 
 界面字段随品种变化：股票有整手与价格限制，永续有全仓/逐仓、资金费率与强平价。不确定某个字段时，让 agent 先用 `executor.actions` 列出这个账户能用的 action 与参数，或看 [动作清单](./actions)。
 
+一张单从意图到账本的路径：
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as 你 / agent
+  participant S as 执行会话
+  participant R as 风控规则
+  participant E as 执行器
+  participant V as 交易所
+  U->>S: 提交订单意图
+  S->>R: 检查
+  alt human-approval
+    R-->>U: 待审批
+    U->>S: 批准
+  else full-access
+    S->>S: 硬性上限仍生效
+  end
+  S->>E: place(intent, account)
+  E->>V: 提交订单
+  V-->>E: 受理 / 成交 / unknown
+  E-->>S: 结果
+  S->>S: 写 journal · 更新账本
+  Note over E,V: unknown 不是失败；继续对账
+```
+
 ## 失败码
 
 | 码 | 含义 | 处理 |

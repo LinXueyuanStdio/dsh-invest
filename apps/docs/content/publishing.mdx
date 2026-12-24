@@ -43,6 +43,16 @@ node scripts/release.mjs publish --channel latest
 
 `pack` 写到 `dist/npm/<channel>/`，带 `publish-order.txt` 与 `channel.json`。`publish` 调 `npm publish <tarball>`，不复打一次包，所以发出去的就是验过的那份字节。
 
+```mermaid
+flowchart TB
+  ORDER["order --channel"] --> PACK["pack --channel"]
+  PACK --> VERIFY["verify-installed --channel"]
+  VERIFY --> PUBLISH["publish --channel"]
+  PUBLISH --> TAG["npm dist-tag<br/>latest / next"]
+  NEXT["next 上的版本"] --> PROMOTE["promote --from dist/npm/next"]
+  PROMOTE --> TAG
+```
+
 ## 失败与重试
 
 - **依赖顺序**：`dsh-invest-workbench` 依赖除 cli 外的全部组件，必须最后发。先发它，用户 `pnpm add` 会在 registry 侧失败，和我们自己的代码无关。

@@ -65,7 +65,16 @@ detail: {
 
 `accepts` 收的是目标标的 `{ venue, symbol }`，纯函数，抛错按 false。`caps.sections` 必须与方法一一对应。
 
-同一 section 多个 provider 时按 `priority` 升序**回退**，不合并。一个 section 失败不拖垮另外两个；可选段失败写 `ProfileDocument.warnings`，整体仍 `ok: true`。
+同一 section 多个 provider 时，`news` / `announcements` 按 `priority` 升序**回退**，`profile` 则是**合并**（同 id 的段先到先得）。一个 section 失败不拖垮另外两个；可选段失败写 `ProfileDocument.warnings`，整体仍 `ok: true`。
+
+```mermaid
+flowchart TB
+  Q["DetailService.read(section)"] --> C["候选 provider<br/>按 priority"]
+  C -->|"news / announcements"| F["依次尝试，取首个成功"]
+  C -->|"profile"| M["合并所有成功文档<br/>同 id 段先到先得"]
+  F --> R["DetailResult"]
+  M --> R
+```
 
 ## 失败与重试
 

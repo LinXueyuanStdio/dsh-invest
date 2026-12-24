@@ -109,4 +109,25 @@ Pine 脚本里的 `BUY` / `SELL` 标注会直接画在 K 线上。图下方的�
 | `无法解析标的` | venue/ticker 不认识，或对应 provider 没装 |
 | `实时不可用` | 历史还在，但推送断了；恢复后显示 `已恢复实时` |
 
+常见状态之间的变化：
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "加载中" as Loading
+  state "就绪" as Ready
+  state "暂时没有数据" as Unavailable
+  state "这个源没有该周期" as Unsupported
+  state "无法解析标的" as Unresolved
+  state "实时不可用" as LiveDown
+  [*] --> Loading
+  Loading --> Ready: 读取成功
+  Loading --> Unavailable: 上游 / 代理 / 凭据失败
+  Loading --> Unsupported: 周期不支持
+  Loading --> Unresolved: venue / ticker 不认识
+  Unavailable --> Loading: 自动退避 / 卡片重试
+  Ready --> LiveDown: 推送断开
+  LiveDown --> Ready: 推送恢复
+```
+
 卡片一直停在 `暂时没有数据` 时再按 [数据源](./data-sources) 的顺序排查，不要反复刷新页面。

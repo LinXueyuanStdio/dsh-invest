@@ -57,6 +57,17 @@ facets: {
 - `emptyIsVerified` 只给稀疏市场（预测市场）。普通 K 线的空页可能是上游截断，不能写成「已核实为空」。
 - 湖目录只在 `<workspace>/.dsh/invest/lake` **已经存在**时启用；否则回落到 `$DSH_HOME/invest/lake`。provider 不创建目录、不写文件。
 
+回填与热读各走一条路，共用同一个湖：
+
+```mermaid
+flowchart TB
+  SCHED["湖调度器<br/>配额 · 退避 · 压实"] -->|"安排 work"| DRIVER["VenueDriver<br/>BarSource"]
+  DRIVER -->|"fetchBars"| UP["上游"]
+  DRIVER -->|"回填"| LAKE["行情湖<br/>Parquet + SQLite 索引"]
+  ROUTER["Router / 共享行情面"] -->|"热读 readSeries"| LAKE
+  LAKE -->|"已收盘 K 线"| ROUTER
+```
+
 ## 失败与重试
 
 | 情况 | 返回 |

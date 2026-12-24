@@ -30,6 +30,15 @@ description: 自选表、分组、AI 列、动态选股、持仓页签与列设�
 
 自选有两个入口：右侧栏的 `自选` tab，和工作台里的 `自选` 窗口。它们读同一份文档，改一处两处都变。
 
+```mermaid
+flowchart LR
+  TAB["右侧栏 · 自选 tab"] --> HOST["宿主文档服务"]
+  WIN["工作台 · 自选窗口"] --> HOST
+  HOST -->|"整份文档推送"| TAB
+  HOST -->|"整份文档推送"| WIN
+  HOST <-->|"读 / 写"| FILE["watchlist.json<br/>工作区 / 全局"]
+```
+
 - 工作区自选：`<workspace>/.dsh/invest/watchlist.json`
 - 全局自选：`~/.dsh/invest/watchlist.json`
 

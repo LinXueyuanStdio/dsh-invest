@@ -74,6 +74,20 @@ const manifest: VenueManifest = {
 
 `catalog.caps.names` 表示目录行带展示名。有湖的源默认先读湖，湖里只有代码；声明 `names` 后，湖没有名字时会回退到目录切面。
 
+一次 K 线读取在 Router 里的去向：
+
+```mermaid
+flowchart TB
+  REQ["GET /data/:venue/bars"] --> R["Router<br/>身份解析"]
+  R --> C{"候选：accepts · caps"}
+  C -->|"覆盖"| S["bars:history 场景排序"]
+  C -->|"不覆盖"| N["not-covered"]
+  S --> SF["共享行情面 → HostFeed"]
+  SF -->|"上游"| F["history.fetch(query, port)"]
+  SF -->|"缓存 / 湖命中"| B["BarPage"]
+  F --> B
+```
+
 ## 失败与重试
 
 - 上游明确没有这个标的：抛/返回 `not-covered`，不要用空数组伪装成「有数据但为 0」。
