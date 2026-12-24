@@ -180,8 +180,8 @@ CoinGlass API Terms of Use（<https://www.coinglass.com/api-terms>）：
 - 展示或使用数据时必须署名 **“Data Source: CoinGlass”** 或 “Powered by CoinGlass”，
   条件允许时附上官网链接。
 
-本包不打包、不缓存、也不共享任何 CoinGlass 数据与 API Key：每个用户用自己的 Key
-本机直连。使用前请阅读 CoinGlass 的条款与隐私政策。
+本包不打包或再分发任何 CoinGlass 数据，也不共享 API Key：每个用户用自己的 Key
+本机直连（宿主的短时内存缓存只为同一次展示）。使用前请阅读 CoinGlass 的条款与隐私政策。
 
 ## 端点
 
