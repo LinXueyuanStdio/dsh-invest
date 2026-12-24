@@ -293,13 +293,13 @@ export function registerSettingsActions(
     add({
       name: 'provider.list',
       side: 'host',
-      title: '列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full")',
+      title: '列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full";query 也匹配字段的 env 名)',
       idempotency: 'pure',
       args: {
         type: 'object',
         properties: {
           id: { type: 'string', description: '只看这一个 provider(完整字段、值、脱敏后的 secret 状态)' },
-          query: { type: 'string', description: '按 id / 双语名 / 插件名子串过滤' },
+          query: { type: 'string', description: '按 id / 双语名 / 插件名 / 字段的 env 名子串过滤' },
           limit: { type: 'integer', minimum: 1, description: '每页条数,默认 20,最大 100' },
           offset: { type: 'integer', minimum: 0 },
           detail: { type: 'string', enum: ['compact', 'full'], description: 'full = 整页完整字段' },
