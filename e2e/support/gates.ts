@@ -52,7 +52,10 @@ async function closeConfigureLater(page: Page): Promise<boolean> {
 async function closePreview(page: Page): Promise<boolean> {
   const preview = page.getByRole('button', { name: /^Continue$|^继续$/u }).first();
   if (!(await preview.isVisible().catch(() => false))) return false;
-  if (await preview.isEnabled().catch(() => false)) await preview.click({ timeout: 4_000 }).catch(() => undefined);
+  // isVisible 是快照;紧接着的重渲染可能让按钮消失,isEnabled 不给时限会吃默认 30s。
+  if (await preview.isEnabled({ timeout: 1_000 }).catch(() => false)) {
+    await preview.click({ timeout: 4_000 }).catch(() => undefined);
+  }
   await page.waitForTimeout(400);
   return true;
 }

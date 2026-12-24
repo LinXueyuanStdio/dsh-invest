@@ -113,7 +113,7 @@ export async function closeOnboardingDialog(page: Page): Promise<boolean> {
   const dialog = onboardingDialog(page);
   if (!(await dialog.isVisible().catch(() => false))) return false;
   const skip = dialog.getByRole('button', { name: /Later|稍后|Just look around|随便看看/iu }).first();
-  if (await skip.isVisible().catch(() => false) && await skip.isEnabled().catch(() => false)) {
+  if (await skip.isVisible().catch(() => false) && await skip.isEnabled({ timeout: 1_000 }).catch(() => false)) {
     await skip.click({ timeout: 4_000 }).catch(() => undefined);
   } else {
     const close = dialog.getByRole('button', { name: /^Close$|^关闭$/u }).first();
