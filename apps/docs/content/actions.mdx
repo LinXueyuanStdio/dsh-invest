@@ -86,6 +86,7 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `executor.order_form` | host | display | pure | 读一个账户与标的的下单表单（只读） |
 | `executor.paths` | host | headless | pure | 读执行会话的落盘路径（sqlite/锁） |
 | `executor.reconcile` | host | display | pure | 与 venue 对账一个执行会话 |
+| `executor.seed_positions` | host | display | mutable | 把纸面执行会话设成一份持仓快照（复刻持仓） |
 | `executor.sessions` | host | headless | pure | 列出新的执行会话 |
 | `executor.snapshot` | host | headless | pure | 读执行会话视图（默认精简） |
 | `executor.stop` | host | display | mutable | 停止一个执行会话 |
