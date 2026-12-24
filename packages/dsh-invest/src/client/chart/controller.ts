@@ -174,6 +174,9 @@ export interface ChartController {
   /** 把可见范围收到最近一场（分时进场的 1D 取景）。 */
   fitVisibleRange?(): void;
 
+  /** 把最近几场的 5 日分时窗口交给图表（1m 深度 + 整段可见范围）。 */
+  showFiveDayWindow?(window: { readonly from: number; readonly to: number; readonly bars: number }): void;
+
   /** 分时里隐藏原生 OHLC 状态行（workspace cell 的 statuslineParts）。 */
   setStatuslineOhlc?(visible: boolean): void;
 

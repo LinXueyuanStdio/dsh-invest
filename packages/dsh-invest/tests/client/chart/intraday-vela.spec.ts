@@ -6,6 +6,7 @@ import type { OHLCV } from '@luxalgo/vela';
 import {
   intradayBarTransform,
   intradayPriceAxisTicks,
+  showIntraday5DayWindow,
 } from '../../../src/client/chart/intraday-vela.ts';
 
 type Bar = OHLCV & { prevClose?: number; quoteVolume?: number };
@@ -55,5 +56,41 @@ describe('intradayPriceAxisTicks', () => {
 
   it('percent 模式不抢原生刻度', () => {
     expect(intradayPriceAxisTicks(100)({ ...context, mode: 'percent' })).toBeNull();
+  });
+
+  it('副图指标的轴保持自己的数值刻度', () => {
+    expect(intradayPriceAxisTicks(100)({
+      ...context,
+      pane: { id: 'pane-native-2', kind: 'study' },
+    })).toBeNull();
+  });
+});
+
+describe('showIntraday5DayWindow', () => {
+  it('深度不够时一次 setMarket 带齐 1m 深度与可见范围', () => {
+    const calls: unknown[] = [];
+    const chart = {
+      market: { timeframe: '60', bars: 300 },
+      setMarket: async (next: unknown) => { calls.push(['market', next]); },
+      setVisibleRange: (range: unknown) => { calls.push(['range', range]); },
+    };
+    showIntraday5DayWindow(chart as never, { from: 10, to: 20, bars: 1260 });
+    expect(calls).toEqual([['market', {
+      timeframe: '1',
+      bars: 1260,
+      visibleRange: { from: 10, to: 20 },
+      force: true,
+    }]]);
+  });
+
+  it('已经够深就只框定可见范围', () => {
+    const calls: unknown[] = [];
+    const chart = {
+      market: { timeframe: '1', bars: 1260 },
+      setMarket: async (next: unknown) => { calls.push(['market', next]); },
+      setVisibleRange: (range: unknown) => { calls.push(['range', range]); },
+    };
+    showIntraday5DayWindow(chart as never, { from: 10, to: 20, bars: 1260 });
+    expect(calls).toEqual([['range', { from: 10, to: 20 }]]);
   });
 });

@@ -8,6 +8,7 @@
  */
 
 import type { VenueClock } from '../venue-clock.ts';
+import { openWindows, recentSessions } from '../venue-session.ts';
 import type { ContractSpec, MarketFamily } from './identity.ts';
 
 /**
@@ -16,6 +17,45 @@ import type { ContractSpec, MarketFamily } from './identity.ts';
  * 顶栏与宿主动作都靠它识别「当前是不是分时」,所以放在双半共享层而不是只留在客户端。
  */
 export const INTRADAY_PRICE_STYLE = 'dsh-intraday';
+
+/** 5 日分时的 Vela `priceStyle`：同样用 1 分钟周期，横轴拼最近 5 个交易日。 */
+export const INTRADAY_5D_PRICE_STYLE = 'dsh-intraday-5d';
+
+/** 5 日分时覆盖的交易日数。 */
+export const INTRADAY_5D_SESSIONS = 5;
+
+/** 是否任一分时画法。 */
+export function isIntradayPriceStyle(style: string): boolean {
+  return style === INTRADAY_PRICE_STYLE || style === INTRADAY_5D_PRICE_STYLE;
+}
+
+/** 5 日分时的读取窗口：最近几场的起止时间，以及装下这些 1m bar 的深度。 */
+export interface Intraday5DayWindow {
+  readonly from: number;
+  readonly to: number;
+  readonly bars: number;
+}
+
+/**
+ * 最近 N 场的分时范围。
+ * @param clock - venue 时钟；24x7、无时钟或非法时 undefined。
+ * @param now - 当前时刻（epoch 毫秒）。
+ * @param count - 场数，缺省 5。
+ * @returns 首场开盘到末场收盘，以及按开市分钟估算的 1m bar 深度。
+ */
+export function intraday5DayWindow(
+  clock: VenueClock | undefined,
+  now: number,
+  count = INTRADAY_5D_SESSIONS,
+): Intraday5DayWindow | undefined {
+  const sessions = recentSessions(clock, now, count);
+  if (sessions.length === 0) return undefined;
+  const from = sessions[0]!.start;
+  const to = sessions[sessions.length - 1]!.end;
+  const minutes = openWindows(clock, { from, to }, 'regular')
+    .reduce((sum, [start, end]) => sum + Math.max(0, end - start) / 60_000, 0);
+  return { from, to, bars: Math.max(1, Math.ceil(minutes) + 60) };
+}
 
 /** 分时的唯一身份：结构化字段，不解析 `instrument` 串。 */
 export interface IntradaySubject {
@@ -317,6 +357,8 @@ export function intradayCacheKey(subject: IntradaySubject, sessionDate: string):
   return `dsh-invest:intraday:v1:${subject.venue}:${subject.ticker}:${sessionDate}`;
 }
 
+const LOCAL_DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
 /**
  * 某个时刻在时区里的当地日期 `YYYY-MM-DD`。
  * @param time - epoch 毫秒。
@@ -324,11 +366,15 @@ export function intradayCacheKey(subject: IntradaySubject, sessionDate: string):
  * @returns 当地日期。
  */
 export function localDateOf(time: number, timezone: string): string {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
+  let formatter = LOCAL_DATE_FORMATTERS.get(timezone);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    LOCAL_DATE_FORMATTERS.set(timezone, formatter);
+  }
   return formatter.format(time);
 }

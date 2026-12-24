@@ -7,7 +7,7 @@
  * @module dsh-invest/client/chart/intraday-entry
  */
 
-import type { IntradaySubject } from '../../shared/invest/intraday.ts';
+import type { Intraday5DayWindow, IntradaySubject } from '../../shared/invest/intraday.ts';
 import type { VenueClock } from '../../shared/venue-clock.ts';
 
 const SUPPORT = new WeakMap<HTMLElement, boolean>();
@@ -21,6 +21,7 @@ interface IntradayHostContext {
 }
 
 const CONTEXT = new WeakMap<HTMLElement, IntradayHostContext>();
+const FIVE_DAY_APPLIED = new WeakMap<HTMLElement, Intraday5DayWindow>();
 
 /**
  * 写一个 host 的支持状态。
@@ -53,4 +54,17 @@ export function setIntradayContext(
 /** 读一个 host 的分时上下文；动作不解析 instrument 串。 */
 export function intradayContextOf(host: Element | undefined): IntradayHostContext | undefined {
   return host instanceof HTMLElement ? CONTEXT.get(host) : undefined;
+}
+
+/** 记录顶栏动作刚下发的 5 日窗口，页面恢复副作用据此跳过重复取景。 */
+export function noteIntraday5DayWindow(host: Element | undefined, window: Intraday5DayWindow): void {
+  if (host instanceof HTMLElement) FIVE_DAY_APPLIED.set(host, window);
+}
+
+/** 取走一次性 5 日窗口记录（消费即删）。 */
+export function takeIntraday5DayWindow(host: Element | undefined): Intraday5DayWindow | undefined {
+  if (!(host instanceof HTMLElement)) return undefined;
+  const window = FIVE_DAY_APPLIED.get(host);
+  if (window !== undefined) FIVE_DAY_APPLIED.delete(host);
+  return window;
 }

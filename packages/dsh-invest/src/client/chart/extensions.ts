@@ -55,9 +55,10 @@ import type { DropdownMenu, MenuItemDescriptor } from '@luxalgo/vela-ui/dropdown
 import { registerLayoutPresets } from './layout-presets.ts';
 import { ensureVelaLocales, VELA_MESSAGES } from './vela-locale.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
-import { hostSupportsIntraday, intradayContextOf } from './intraday-entry.ts';
+import { hostSupportsIntraday, intradayContextOf, noteIntraday5DayWindow } from './intraday-entry.ts';
 import { readPreviousCloseOf } from './previous-close.ts';
-import { INTRADAY_PRICE_STYLE, intradayPriceAxisTicks } from './intraday-vela.ts';
+import { intradayPriceAxisTicks, showIntraday5DayWindow } from './intraday-vela.ts';
+import { INTRADAY_5D_PRICE_STYLE, INTRADAY_PRICE_STYLE, intraday5DayWindow, isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { sessionAt } from '../../shared/venue-session.ts';
 import { predictionPanelContribution } from './prediction-panel.ts';
 import { predictionOverlayContribution } from './prediction-overlay.ts';
@@ -736,10 +737,35 @@ export function openIntradayDetailPanel(
   ctx.togglePanel(VELA_PANELS.detail, true);
 }
 
+/** 记下从 K 线进入前的 style/timeframe；在分时两种模式间切换时不覆盖。 */
+function rememberIntradayPrevious(ctx: WidgetContext): void {
+  if (isIntradayPriceStyle(ctx.priceStyle)) return;
+  INTRADAY_PREVIOUS.set(ctx.host, { style: ctx.priceStyle, timeframe: ctx.timeframe });
+}
+
+/** 异步取昨收，把右侧原生轴换成涨跌幅；取不到就保留原生刻度。 */
+function applyIntradayPercentAxis(
+  ctx: WidgetContext,
+  context: NonNullable<ReturnType<typeof intradayContextOf>>,
+): void {
+  void (async () => {
+    try {
+      const previousClose = await readPreviousCloseOf(context.subject.venue, context.subject.ticker, context.clock, {
+        ...(context.subject.market === undefined ? {} : { market: context.subject.market }),
+        ...(context.subject.type === undefined ? {} : { type: context.subject.type }),
+      });
+      if (!isIntradayPriceStyle(ctx.priceStyle)) return;
+      ctx.chart.renderer.set('priceAxisTicks', intradayPriceAxisTicks(previousClose));
+    } catch {
+      // 取不到昨收就保留原生价格刻度；分时线仍有 host provider 带的 prevClose。
+    }
+  })();
+}
+
 /** 进入分时：切 style + 1m，异步取昨收后把右侧原生轴换成涨跌幅。 */
 function enterIntraday(ctx: WidgetContext): void {
   openIntradayDetailPanel(ctx);
-  INTRADAY_PREVIOUS.set(ctx.host, { style: ctx.priceStyle, timeframe: ctx.timeframe });
+  rememberIntradayPrevious(ctx);
   ctx.setPriceStyle(INTRADAY_PRICE_STYLE);
   ctx.setTimeframe('1');
   intradayContextOf(ctx.host)?.setStatuslineOhlc?.(false);
@@ -756,18 +782,30 @@ function enterIntraday(ctx: WidgetContext): void {
     }
   }, 600);
   if (context === undefined) return;
-  void (async () => {
-    try {
-      const previousClose = await readPreviousCloseOf(context.subject.venue, context.subject.ticker, context.clock, {
-        ...(context.subject.market === undefined ? {} : { market: context.subject.market }),
-        ...(context.subject.type === undefined ? {} : { type: context.subject.type }),
-      });
-      if (ctx.priceStyle !== INTRADAY_PRICE_STYLE) return;
-      ctx.chart.renderer.set('priceAxisTicks', intradayPriceAxisTicks(previousClose));
-    } catch {
-      // 取不到昨收就保留原生价格刻度；分时线仍有 host provider 带的 prevClose。
-    }
-  })();
+  applyIntradayPercentAxis(ctx, context);
+}
+
+/** 进入 5 日分时：同一份 1m history/订阅，深度按最近 5 场估算后一次取齐。 */
+function enterFiveDay(ctx: WidgetContext): void {
+  openIntradayDetailPanel(ctx);
+  rememberIntradayPrevious(ctx);
+  ctx.setPriceStyle(INTRADAY_5D_PRICE_STYLE);
+  const context = intradayContextOf(ctx.host);
+  context?.setStatuslineOhlc?.(false);
+  context?.setInteractionLock?.(true);
+  if (context === undefined) {
+    ctx.setTimeframe('1');
+    return;
+  }
+  const window = intraday5DayWindow(context.clock, Date.now());
+  if (window === undefined) {
+    ctx.setTimeframe('1');
+  } else {
+    ctx.chart.renderer.set('priceAxisTicks', null);
+    showIntraday5DayWindow(ctx.chart, window);
+    noteIntraday5DayWindow(ctx.host, window);
+  }
+  applyIntradayPercentAxis(ctx, context);
 }
 
 /** 退出分时：清掉百分比刻度，恢复进入前的 style/timeframe。 */
@@ -776,12 +814,12 @@ function exitIntraday(ctx: WidgetContext): void {
   intradayContextOf(ctx.host)?.setStatuslineOhlc?.(true);
   intradayContextOf(ctx.host)?.setInteractionLock?.(false);
   ctx.chart.renderer.set('priceAxisTicks', null);
-  ctx.setPriceStyle(previous !== undefined && previous.style !== INTRADAY_PRICE_STYLE ? previous.style : 'candles');
+  ctx.setPriceStyle(previous !== undefined && !isIntradayPriceStyle(previous.style) ? previous.style : 'candles');
   if (previous !== undefined) ctx.setTimeframe(previous.timeframe);
 }
 
 /**
- * 顶栏「分时 / K线」动作：主图与详情图都要装。
+ * 顶栏「分时 / 5日 / K线」动作：主图与详情图都要装。
  *
  * 只注册一次（Vela 的注册表按 id last-wins）。`when` 只查宿主支持表与当前
  * priceStyle，不解析 ctx.symbol；分时的「模式」就是 priceStyle + 1m。
@@ -801,6 +839,16 @@ export function installVelaIntradayAction(): () => void {
     when: (ctx: WidgetContext) => hostSupportsIntraday(ctx.host) && ctx.priceStyle !== INTRADAY_PRICE_STYLE,
     run: (ctx: WidgetContext) => { enterIntraday(ctx); },
   });
+  const disposeFiveDay = registerWidgetAction({
+    id: 'dsh-invest.intraday5d',
+    target: 'topbar',
+    label: VELA_MESSAGES.intradayFiveDay,
+    align: 'left',
+    order: -5,
+    mobile: 'menu',
+    when: (ctx: WidgetContext) => hostSupportsIntraday(ctx.host) && ctx.priceStyle !== INTRADAY_5D_PRICE_STYLE,
+    run: (ctx: WidgetContext) => { enterFiveDay(ctx); },
+  });
   const disposeExit = registerWidgetAction({
     id: 'dsh-invest.kline',
     target: 'topbar',
@@ -808,12 +856,13 @@ export function installVelaIntradayAction(): () => void {
     align: 'left',
     order: -5,
     mobile: 'menu',
-    when: (ctx: WidgetContext) => ctx.priceStyle === INTRADAY_PRICE_STYLE,
+    when: (ctx: WidgetContext) => isIntradayPriceStyle(ctx.priceStyle),
     run: (ctx: WidgetContext) => { exitIntraday(ctx); },
   });
   return () => {
     intradayActionInstalled = false;
     disposeEnter();
+    disposeFiveDay();
     disposeExit();
   };
 }

@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { nextOpenAt, sessionAt } from '../../src/shared/venue-session.ts';
+import { nextOpenAt, recentSessions, sessionAt } from '../../src/shared/venue-session.ts';
 
 const A_SHARE = {
   timezone: 'Asia/Shanghai',
@@ -77,5 +77,25 @@ describe('nextOpenAt', () => {
   it('盘中返回下一场开盘（明天）', () => {
     const now = Date.UTC(2026, 10, 5, 2, 0);
     expect(nextOpenAt(A_SHARE, now)).toBe(Date.UTC(2026, 10, 6, 1, 30));
+  });
+});
+
+describe('recentSessions', () => {
+  it('最近 5 个交易日按时间升序，跳过周末，只有当前一场标 open', () => {
+    const now = Date.UTC(2026, 10, 5, 2, 0); // 2026-11-05（周四）10:00 上海
+    const sessions = recentSessions(A_SHARE, now, 5);
+    expect(sessions.map((session) => session.date)).toEqual([
+      '2026-10-30',
+      '2026-11-02',
+      '2026-11-03',
+      '2026-11-04',
+      '2026-11-05',
+    ]);
+    expect(sessions.map((session) => session.open)).toEqual([false, false, false, false, true]);
+  });
+
+  it('24x7 / 无时钟：空数组', () => {
+    expect(recentSessions({ timezone: 'Etc/UTC', sessions: [{ open: '00:00', close: '24:00' }] }, Date.now(), 5)).toEqual([]);
+    expect(recentSessions(undefined, Date.now(), 5)).toEqual([]);
   });
 });

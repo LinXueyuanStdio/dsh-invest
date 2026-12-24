@@ -1568,6 +1568,7 @@ describe('顶栏入口换位', () => {
       'symbol',
       'timeframes',
       'dsh-invest.intraday',
+      'dsh-invest.intraday5d',
       'style',
       'dsh-invest.layout',
       'indicators',

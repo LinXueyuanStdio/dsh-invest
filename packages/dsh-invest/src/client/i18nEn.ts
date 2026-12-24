@@ -125,6 +125,8 @@ export const DICT_EN = {
   'chart.status.ready': 'Ready',
   'chart.status.unavailable': 'No data right now',
   'chart.intraday.title': 'Intraday',
+  'chart.intraday.fiveDay': '5D',
+  'chart.intraday.fiveDayTitle': '5-Day',
   'chart.intraday.kline': 'Candles',
   'chart.intraday.price': 'Price',
   'chart.intraday.pct': 'Change',

@@ -24,20 +24,20 @@ import {
   type RendererLayerArgs,
   type RendererLayerInstance,
 } from '@luxalgo/vela/plugin';
-import { INTRADAY_PRICE_STYLE } from '../../shared/invest/intraday.ts';
+import { INTRADAY_5D_PRICE_STYLE, INTRADAY_PRICE_STYLE } from '../../shared/invest/intraday.ts';
 
-export { INTRADAY_PRICE_STYLE };
-
-const LAYER_ID = 'dsh-intraday';
+export { INTRADAY_5D_PRICE_STYLE, INTRADAY_PRICE_STYLE };
 
 /** host provider 附在 1m bar 上的自定义字段。 */
 type IntradayBar = OHLCV & {
   readonly prevClose?: number;
   readonly quoteVolume?: number;
+  readonly sessionDate?: string;
 };
 
 const LABELS = {
   title: msg('dsh-invest.vela.intraday', 'Intraday'),
+  fiveDayTitle: msg('dsh-invest.vela.intraday5d', '5-Day'),
   price: msg('dsh-invest.vela.intraday.price', 'Price'),
   average: msg('dsh-invest.vela.intraday.average', 'Avg'),
   prevClose: msg('dsh-invest.vela.intraday.prevClose', 'Prev'),
@@ -75,6 +75,43 @@ function anchored(bar: OHLCV, previousClose: number, half: number): IntradayBar 
   };
 }
 
+interface DaySegment {
+  readonly start: number;
+  readonly end: number;
+  readonly date?: string;
+}
+
+/** 一根 1m bar 与上一根隔了这么久，就一定是新的一天（午休远小于它）。 */
+const DAY_GAP_MS = 4 * 60 * 60 * 1000;
+
+/** 把 5 日分时的 bar 按交易日分段；有 sessionDate 用它，否则退回时间空档。 */
+function daySegmentsOf(bars: readonly OHLCV[]): DaySegment[] {
+  if (bars.length === 0) return [];
+  const segments: DaySegment[] = [];
+  let start = 0;
+  let currentDate = (bars[0] as IntradayBar).sessionDate;
+  for (let index = 1; index <= bars.length; index += 1) {
+    const nextDate = index < bars.length ? (bars[index] as IntradayBar).sessionDate : undefined;
+    const boundary = index === bars.length
+      || (currentDate !== undefined && nextDate !== undefined
+        ? nextDate !== currentDate
+        : bars[index]!.time - bars[index - 1]!.time > DAY_GAP_MS);
+    if (!boundary) {
+      if (currentDate === undefined && nextDate !== undefined) currentDate = nextDate;
+      continue;
+    }
+    segments.push({ start, end: index, ...(currentDate === undefined ? {} : { date: currentDate }) });
+    start = index;
+    currentDate = nextDate;
+  }
+  return segments;
+}
+
+function dayLabelOf(segment: DaySegment, barTime: number, locale: string): string {
+  if (segment.date !== undefined) return segment.date.slice(5);
+  return new Intl.DateTimeFormat(locale, { month: '2-digit', day: '2-digit' }).format(new Date(barTime));
+}
+
 /** barTransform：只改 high/low 的对称范围，close/时间/量原样保留。 */
 export const intradayBarTransform = {
   full: (raw: readonly OHLCV[]): OHLCV[] => {
@@ -90,6 +127,41 @@ export const intradayBarTransform = {
     return anchored(bar, previousClose, half);
   },
 };
+
+/** 驱动 5 日分时只需要 Vela 的这几项；测试可以给替身。 */
+export interface Intraday5DayChart {
+  readonly market: { readonly timeframe?: string; readonly bars?: number };
+  setMarket(next: {
+    timeframe?: string;
+    bars?: number;
+    visibleRange?: { from: number; to: number };
+    force?: boolean;
+  }): Promise<void>;
+  setVisibleRange(range: { from: number; to: number }): void;
+}
+
+/**
+ * 把 5 日分时的 1m 深度和整段取景交给现有 Vela 数据面。
+ *
+ * 深度不够时用一次带 `visibleRange` 的 `setMarket` 重载（仍走已有 history 与订阅），
+ * 已经够深就只框定可见范围。
+ */
+export function showIntraday5DayWindow(
+  chart: Intraday5DayChart,
+  window: { readonly from: number; readonly to: number; readonly bars: number },
+): void {
+  const needsDepth = chart.market.timeframe !== '1' || (chart.market.bars ?? 0) < window.bars;
+  if (needsDepth) {
+    void chart.setMarket({
+      timeframe: '1',
+      bars: window.bars,
+      visibleRange: { from: window.from, to: window.to },
+      force: true,
+    });
+    return;
+  }
+  chart.setVisibleRange({ from: window.from, to: window.to });
+}
 
 function formatNumber(value: number, digits = 2): string {
   return value.toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -124,7 +196,8 @@ function drawLine(
 function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: CanvasRenderingContext2D): void {
   const { bars, bounds, coords, i18n, priceStyle, scale, theme, cursor } = args;
   context.clearRect(0, 0, canvas.width, canvas.height);
-  if (priceStyle !== INTRADAY_PRICE_STYLE || bars.length === 0) return;
+  const fiveDay = priceStyle === INTRADAY_5D_PRICE_STYLE;
+  if ((!fiveDay && priceStyle !== INTRADAY_PRICE_STYLE) || bars.length === 0) return;
   const width = canvas.clientWidth;
   const dpr = canvas.width / Math.max(1, width);
   context.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -132,9 +205,13 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
 
   const previousClose = previousCloseOf(bars);
   const last = bars[bars.length - 1]!;
+  const segments = fiveDay ? daySegmentsOf(bars) : [{ start: 0, end: bars.length }];
+  const xOf = (index: number): number => coords.logicalToX(index);
+  const visibleDays = segments.filter((segment) => xOf(segment.end - 1) >= 0 && xOf(segment.start) <= width).length;
+  canvas.dataset['intradayMode'] = fiveDay ? '5d' : '1d';
+  canvas.dataset['intradayDays'] = String(fiveDay ? visibleDays : 1);
   const up = previousClose === undefined ? true : last.close >= previousClose;
   const lineColor = up ? theme.upColor : theme.downColor;
-  const xOf = (index: number): number => coords.logicalToX(index);
   const yOf = (price: number): number => coords.priceToY(price, scale, bounds);
   const top = bounds.top;
   const bottom = bounds.top + bounds.height;
@@ -143,16 +220,41 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
   const priceBottom = bottom - volumeHeight - 4;
 
   // 顶部事实条：分时字段；原生 OHLC 状态行由页面在分时里隐藏。
-  const averageValues: Array<number | undefined> = [];
-  let amount = 0;
-  let volume = 0;
-  for (const bar of bars) {
-    const value = bar as IntradayBar;
-    amount += value.quoteVolume ?? 0;
-    volume += bar.volume ?? 0;
-    averageValues.push(volume > 0 && amount > 0 ? amount / volume : undefined);
+  const averageValues: Array<number | undefined> = new Array(bars.length).fill(undefined);
+  let totalVolume = 0;
+  for (const segment of segments) {
+    let amount = 0;
+    let volume = 0;
+    let latest: number | undefined;
+    for (let index = segment.start; index < segment.end; index += 1) {
+      const value = bars[index] as IntradayBar;
+      const addAmount = value.quoteVolume ?? 0;
+      const addVolume = bars[index]!.volume ?? 0;
+      amount += addAmount;
+      volume += addVolume;
+      totalVolume += addVolume;
+      if (volume > 0 && amount > 0) latest = amount / volume;
+      averageValues[index] = latest;
+    }
   }
+  const lastSegment = segments[segments.length - 1]!;
   const average = averageValues[averageValues.length - 1];
+  let factsOpen = last.open;
+  let factsHigh = last.high;
+  let factsLow = last.low;
+  let factsVolume = totalVolume;
+  if (fiveDay) {
+    factsOpen = bars[lastSegment.start]!.open;
+    factsHigh = Number.NEGATIVE_INFINITY;
+    factsLow = Number.POSITIVE_INFINITY;
+    factsVolume = 0;
+    for (let index = lastSegment.start; index < lastSegment.end; index += 1) {
+      const bar = bars[index]!;
+      factsHigh = Math.max(factsHigh, bar.high);
+      factsLow = Math.min(factsLow, bar.low);
+      factsVolume += bar.volume ?? 0;
+    }
+  }
   const pct = previousClose === undefined || previousClose <= 0 ? undefined : ((last.close - previousClose) / previousClose) * 100;
   context.save();
   context.font = `11px ${theme.fontFamily}`;
@@ -160,14 +262,14 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
   context.fillStyle = theme.textColor;
   context.globalAlpha = 0.92;
   const facts = [
-    `${i18n.t(LABELS.title)} ${formatNumber(last.close)}`,
+    `${i18n.t(fiveDay ? LABELS.fiveDayTitle : LABELS.title)} ${formatNumber(last.close)}`,
     ...(pct === undefined ? [] : [`${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`]),
     ...(average === undefined ? [] : [`${i18n.t(LABELS.average)} ${formatNumber(average)}`]),
     ...(previousClose === undefined ? [] : [`${i18n.t(LABELS.prevClose)} ${formatNumber(previousClose)}`]),
-    `${i18n.t(LABELS.open)} ${formatNumber(last.open)}`,
-    `${i18n.t(LABELS.high)} ${formatNumber(last.high)}`,
-    `${i18n.t(LABELS.low)} ${formatNumber(last.low)}`,
-    `${i18n.t(LABELS.volume)} ${formatCompact(volume)}`,
+    `${i18n.t(LABELS.open)} ${formatNumber(factsOpen)}`,
+    `${i18n.t(LABELS.high)} ${formatNumber(factsHigh)}`,
+    `${i18n.t(LABELS.low)} ${formatNumber(factsLow)}`,
+    `${i18n.t(LABELS.volume)} ${formatCompact(factsVolume)}`,
   ];
   context.fillText(facts.join('   '), 6, top + 46, Math.max(10, width - 12));
   context.restore();
@@ -191,7 +293,7 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
     context.globalAlpha = 1;
   }
 
-  if (previousClose !== undefined) {
+  if (!fiveDay && previousClose !== undefined) {
     const y = yOf(previousClose);
     context.save();
     context.strokeStyle = theme.gridColor;
@@ -204,28 +306,66 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
     context.restore();
   }
 
-  // 价格面积 + 线；y 限制在价格区（量柱在其下）。
+  // 价格面积 + 线；y 限制在价格区（量柱在其下）。多日按段画，跨夜不连线。
   const clampY = (value: number): number => Math.min(priceBottom, Math.max(top + 22, value));
-  const pricePoints = bars.map((bar, index) => ({ x: xOf(index), y: clampY(yOf(bar.close)) }));
-  if (pricePoints.length > 1) {
+  for (const segment of segments) {
+    const pricePoints: { x: number; y: number }[] = [];
+    for (let index = segment.start; index < segment.end; index += 1) {
+      pricePoints.push({ x: xOf(index), y: clampY(yOf(bars[index]!.close)) });
+    }
+    if (pricePoints.length > 1) {
+      context.save();
+      const gradientTop = pricePoints.reduce((min, point) => Math.min(min, point.y), Number.POSITIVE_INFINITY);
+      const gradient = context.createLinearGradient(0, gradientTop, 0, priceBottom);
+      gradient.addColorStop(0, up ? 'rgba(8,153,129,0.22)' : 'rgba(242,54,69,0.22)');
+      gradient.addColorStop(1, 'rgba(0,0,0,0)');
+      context.fillStyle = gradient;
+      context.beginPath();
+      context.moveTo(pricePoints[0]!.x, priceBottom);
+      for (const point of pricePoints) context.lineTo(point.x, point.y);
+      context.lineTo(pricePoints[pricePoints.length - 1]!.x, priceBottom);
+      context.closePath();
+      context.fill();
+      context.restore();
+    }
+    drawLine(context, pricePoints, lineColor, 1.4);
+  }
+
+  for (const segment of segments) {
+    const averagePoints: { x: number; y: number }[] = [];
+    for (let index = segment.start; index < segment.end; index += 1) {
+      const value = averageValues[index];
+      if (value === undefined) continue;
+      averagePoints.push({ x: xOf(index), y: clampY(yOf(value)) });
+    }
+    drawLine(context, averagePoints, '#f0a020', 1, [4, 3]);
+  }
+
+  if (fiveDay) {
     context.save();
-    const gradientTop = pricePoints.reduce((min, point) => Math.min(min, point.y), Number.POSITIVE_INFINITY);
-    const gradient = context.createLinearGradient(0, gradientTop, 0, priceBottom);
-    gradient.addColorStop(0, up ? 'rgba(8,153,129,0.22)' : 'rgba(242,54,69,0.22)');
-    gradient.addColorStop(1, 'rgba(0,0,0,0)');
-    context.fillStyle = gradient;
+    context.strokeStyle = theme.gridColor;
+    context.globalAlpha = 0.9;
+    context.lineWidth = 1;
     context.beginPath();
-    context.moveTo(pricePoints[0]!.x, priceBottom);
-    for (const point of pricePoints) context.lineTo(point.x, point.y);
-    context.lineTo(pricePoints[pricePoints.length - 1]!.x, priceBottom);
-    context.closePath();
-    context.fill();
+    for (let index = 1; index < segments.length; index += 1) {
+      const boundaryX = (xOf(segments[index - 1]!.end - 1) + xOf(segments[index]!.start)) / 2;
+      if (boundaryX < 0 || boundaryX > width) continue;
+      context.moveTo(boundaryX, top);
+      context.lineTo(boundaryX, bottom);
+    }
+    context.stroke();
+    context.globalAlpha = 0.62;
+    context.fillStyle = theme.textColor;
+    context.font = `10px ${theme.fontFamily}`;
+    context.textBaseline = 'middle';
+    for (const segment of segments) {
+      const startX = Math.max(4, xOf(segment.start) + 4);
+      const endX = xOf(segment.end - 1) - 4;
+      if (endX < 0 || startX > width) continue;
+      context.fillText(dayLabelOf(segment, bars[segment.start]!.time, i18n.locale), startX, top + 12, Math.max(10, endX - startX));
+    }
     context.restore();
   }
-  drawLine(context, pricePoints, lineColor, 1.4);
-
-  const averagePoints = averageValues.flatMap((value, index) => (value === undefined ? [] : [{ x: xOf(index), y: clampY(yOf(value)) }]));
-  drawLine(context, averagePoints, '#f0a020', 1, [4, 3]);
 
   // 左侧价格刻度（原生轴在右侧显示涨跌幅）。
   context.save();
@@ -285,8 +425,6 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
     });
     context.restore();
 
-    // 水平十字线 + 右侧涨跌幅标签：原生的水平轴标签是价格，进入分时时被
-    // crosshairOverride 隐藏，这里补百分比。
     const price = coords.yToPrice(cursor.y, scale, bounds);
     if (previousClose !== undefined && previousClose > 0) {
       context.save();
@@ -328,29 +466,37 @@ export function registerIntradayVela(): void {
     barTransform: intradayBarTransform,
     supports: (facts) => facts.ohlc !== false,
   });
-  registerRendererLayer({
-    id: LAYER_ID,
-    placement: 'above-data',
-    repaintOnCursor: true,
-    create: (): RendererLayerInstance => {
-      let canvas: HTMLCanvasElement | undefined;
-      let context: CanvasRenderingContext2D | undefined;
-      return {
-        mount(next) {
-          canvas = next;
-          context = next.getContext('2d') ?? undefined;
-        },
-        render(args) {
-          if (canvas === undefined || context === undefined) return;
-          paint(args, canvas, context);
-        },
-        destroy() {
-          canvas = undefined;
-          context = undefined;
-        },
-      };
-    },
+  registerChartType({
+    id: INTRADAY_5D_PRICE_STYLE,
+    label: LABELS.fiveDayTitle,
+    basePainting: 'none',
+    supports: (facts) => facts.ohlc !== false,
   });
+  for (const id of [INTRADAY_PRICE_STYLE, INTRADAY_5D_PRICE_STYLE]) {
+    registerRendererLayer({
+      id,
+      placement: 'above-data',
+      repaintOnCursor: true,
+      create: (): RendererLayerInstance => {
+        let canvas: HTMLCanvasElement | undefined;
+        let context: CanvasRenderingContext2D | undefined;
+        return {
+          mount(next) {
+            canvas = next;
+            context = next.getContext('2d') ?? undefined;
+          },
+          render(args) {
+            if (canvas === undefined || context === undefined) return;
+            paint(args, canvas, context);
+          },
+          destroy() {
+            canvas = undefined;
+            context = undefined;
+          },
+        };
+      },
+    });
+  }
 }
 
 /**
@@ -363,10 +509,12 @@ export function registerIntradayVela(): void {
 export function intradayPriceAxisTicks(previousClose: number | undefined): (context: {
   readonly mode: string;
   readonly baseline?: number;
+  readonly pane?: { readonly id?: string; readonly kind: 'price' | 'study' };
   readonly defaults: readonly { readonly price: number; readonly label: string; readonly major?: boolean }[];
 }) => { readonly price: number; readonly label: string; readonly major?: boolean }[] | null {
   return (context) => {
-    if (context.mode !== 'price') return null;
+    // 分时的百分比轴只属于主图；副图指标的轴要保留自己的数值刻度。
+    if (context.mode !== 'price' || (context.pane !== undefined && context.pane.kind !== 'price')) return null;
     const baseline = previousClose ?? context.baseline;
     if (baseline === undefined || baseline <= 0) return [...context.defaults];
     return context.defaults.map((tick) => ({

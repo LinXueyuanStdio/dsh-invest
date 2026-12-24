@@ -31,6 +31,7 @@
 | **图表页回测** | 打开图表 → Pine 编辑器写一段带 `strategy()` 的脚本并添加 → 顶栏「回测」→ 清空日期 → 运行两次 → 点历史里的旧运行 → 切深色 → 收到 390 → 另开一张新图再打开回测 | 弹窗是宿主 modal；策略下拉列出脚本声明的名字；结果有收益率、期末净值、回撤、夏普、成交笔数、结算方式与净值曲线；两次运行各进历史，点旧运行仍读回明细；深色下卡片与日期框不再是白底；390 下按 设置 → 结果 → 历史 堆叠且运行按钮在视口内；新图没有策略时给出空状态、运行禁用；截图 `backtest-result.png` / `backtest-result-dark.png` / `backtest-result-narrow.png` / `backtest-empty.png` |
 | **分时（Vela 原生）** | seed 一张 `sina.cn:sh600519` → 打开图表 → 点顶栏「分时」 | 图表在 Vela workspace 内切到 `priceStyle=dsh-intraday` + 1m；右轴涨跌幅、左轴价格、均价/昨收/量柱/事实条由 layer 画；K线动作出现；截图 `us31-intraday-vela.png` |
 | **分时自动打开标的详情** | 宽屏打开贵州茅台 → 点「分时」→ 详情面板自己出现 → 点「K线」退出，面板仍留着；390 宽在底栏「更多」点「分时」详情不出现；从画法菜单进入分时（与 `chart.open_intraday` 同一条事件路径）也打开详情 | 宽屏详情可见、退出分时后仍可见；窄屏进入分时（K线动作出现）后详情保持隐藏；截图 `intraday-detail-wide.png`/`intraday-detail-after-exit.png`/`intraday-detail-narrow.png`/`intraday-detail-style.png` |
+| **5 日分时与副图指标** | route 替身喂最近 5 场 1m/1d 历史 → 打开图表 → 点顶栏「5日」→ 打开已有指标选择器加 MACD → 切回「分时」→「K线」 | 1m 请求深度覆盖 5 场（≥1200）、画布记 5 个交易日分段、界面语言为 5日/5D；MACD 进入独立副图 pane（`pane-*` 一个、MACD 图例）；截图 `intraday-five-day.png`/`intraday-five-day-macd.png` |
 
 
 
@@ -48,6 +49,7 @@ DSH_E2E_PATH=e2e/packages/chart/01-tabs.spec.ts node scripts/e2e/run.mjs
 DSH_E2E_PATH=e2e/packages/chart/24-layout-rename.spec.ts node scripts/e2e/run.mjs   # 布局菜单改名
 DSH_E2E_PATH=e2e/packages/chart/16-intraday-vela.spec.ts node scripts/e2e/run.mjs # Vela 原生分时（新浪 A 股）
 DSH_E2E_PATH=e2e/packages/chart/27-intraday-detail.spec.ts node scripts/e2e/run.mjs # 分时自动打开标的详情
+DSH_E2E_PATH=e2e/packages/chart/28-intraday-five-day.spec.ts node scripts/e2e/run.mjs # 5 日分时与副图指标
 DSH_E2E_PATH=e2e/packages/chart/02-layouts.spec.ts node scripts/e2e/run.mjs   # 管理弹窗
 DSH_E2E_PATH=e2e/packages/chart/04-mobile.spec.ts node scripts/e2e/run.mjs    # 手机/平板 + 桌面回归
 DSH_E2E_PATH=e2e/packages/chart/06-vela-language.spec.ts node scripts/e2e/run.mjs  # Vela 跟随宿主语言

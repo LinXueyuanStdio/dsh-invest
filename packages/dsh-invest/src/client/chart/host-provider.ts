@@ -49,6 +49,7 @@ import {
   type VenueClock,
 } from '../../shared/venue-clock.ts';
 import { splitTickerMarket } from '../../shared/invest/identity.ts';
+import { localDateOf } from '../../shared/invest/intraday.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { Timeframe } from '../../shared/invest/timeframe.ts';
 import { timeframeMs } from '../../shared/timeframe.ts';
@@ -851,12 +852,16 @@ export function createHostProvider(
     const mapped = bars.map((bar, index) => barOf(bar, index));
     // 分时的昨收：所有 1m bar 带同一个自定义字段，chart type 的 barTransform 用它居中。
     if (resolution === '1m') {
+      const clock = normalizeVenueClock(metaOf(venueId)?.clock);
       const previousClose = await readPreviousCloseOf(venueId, identity.ticker, metaOf(venueId)?.clock, {
         ...(identity.market === undefined ? {} : { market: identity.market }),
         ...(identity.type === undefined ? {} : { type: identity.type }),
       });
       if (previousClose !== undefined) {
         for (const bar of mapped) (bar as OHLCV & { prevClose?: number }).prevClose = previousClose;
+      }
+      if (clock !== undefined) {
+        for (const bar of mapped) (bar as OHLCV & { sessionDate?: string }).sessionDate = localDateOf(bar.time, clock.timezone);
       }
     }
     last = asOf;
@@ -1111,12 +1116,19 @@ export function createHostProvider(
      */
     subscribe(ticker, timeframe, onBar, opts) {
       const meta = metaOf(venueId);
+      const clock = normalizeVenueClock(meta?.clock);
       /*
        * Vela 的周期写法（`1` / `60` / `D`）在订阅口要翻成契约写法（`1m` / `1h` / `1d`）：
        * 宿主 Hub 的 `SeriesKey.timeframe` 只认后者，直接把 `60` 发过去会被拒，
        * 图表随即退回轮询。
        */
       const resolution = timeframeOfVela(timeframe as Timeframe);
+      const withSessionDate = (bar: OHLCV): OHLCV => {
+        if (resolution !== '1m' || clock === undefined) return bar;
+        const dated: OHLCV & { sessionDate?: string } = { ...bar };
+        dated.sessionDate = localDateOf(bar.time, clock.timezone);
+        return dated;
+      };
       const live = resolution === undefined
         ? undefined
         : stream ?? (meta?.capabilities?.stream === true ? hubStreamFor(venueId) : undefined);
@@ -1134,7 +1146,7 @@ export function createHostProvider(
             ...(session === undefined ? {} : { session }),
           });
           if (stopped) return;
-          for (const bar of bars) onBar(bar);
+          for (const bar of bars) onBar(withSessionDate(bar));
         } catch {
           // 轮询失败保持沉默:下一拍再试(与 Vela 自己的 poll 一致)。
         }
@@ -1198,7 +1210,7 @@ export function createHostProvider(
         ...(identity === undefined ? {} : { family: identity.family }),
         ...(identity?.contract === undefined ? {} : { contract: identity.contract }),
       }, (bar) => {
-        if (!stopped) onBar(bar);
+        if (!stopped) onBar(withSessionDate(bar));
       }, () => {
         // 宿主明确拒绝这条订阅(源不可用):先回退轮询,等下次重连再试推送。
         startPolling();

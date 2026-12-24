@@ -121,6 +121,8 @@ export const DICT_ZH = {
   'chart.status.ready': '就绪',
   'chart.status.unavailable': '暂时没有数据',
   'chart.intraday.title': '分时',
+  'chart.intraday.fiveDay': '5日',
+  'chart.intraday.fiveDayTitle': '5日分时',
   'chart.intraday.kline': 'K线',
   'chart.intraday.price': '价',
   'chart.intraday.pct': '涨跌',

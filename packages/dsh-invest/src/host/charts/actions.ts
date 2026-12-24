@@ -46,7 +46,7 @@ import type {
 } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import type { IndicatorEngineRegistry } from '../../shared/indicator/registry.ts';
-import { INTRADAY_PRICE_STYLE } from '../../shared/invest/intraday.ts';
+import { INTRADAY_PRICE_STYLE, isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import type { ProviderVenueInfo } from '../../shared/sources.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { DocumentStore, LoadResult } from '../document/index.ts';
@@ -735,7 +735,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         const store = await deps.charts(context ?? {});
         const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const { revision, previous, instrument } = await commitIntraday(target.store, (doc) => {
-          if (doc.priceStyle === INTRADAY_PRICE_STYLE) {
+          if (isIntradayPriceStyle(doc.priceStyle ?? '')) {
             throw codedError('bad-args', '这张图已经是分时;要回 K 线用 chart.close_intraday');
           }
           const unsupported = intradayUnsupported(deps, doc);
@@ -787,7 +787,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         const store = await deps.charts(context ?? {});
         const target = await targetOf(store, optionalText(args, 'chart'), context?.sessionId);
         const { revision, previous, instrument } = await commitIntraday(target.store, (doc) => {
-          if (doc.priceStyle !== INTRADAY_PRICE_STYLE) {
+          if (!isIntradayPriceStyle(doc.priceStyle ?? '')) {
             throw codedError('bad-args', '这张图不在分时模式');
           }
           const before = intradayPreviousOf(doc.intradayPrevious);

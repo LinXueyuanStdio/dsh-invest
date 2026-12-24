@@ -312,6 +312,35 @@ export function sessionAt(clock: VenueClock | undefined, now: number): VenueSess
 }
 
 /**
+ * 最近几个交易日（含当前进行中的那一场），按时间升序。
+ * @param clock - venue 时钟（可未规整）。
+ * @param now - 当前时刻（epoch 毫秒）。
+ * @param count - 要几场。
+ * @returns 交易日列表；24x7、无时钟或时钟非法时为空。
+ */
+export function recentSessions(
+  clock: VenueClock | undefined,
+  now: number,
+  count: number,
+): VenueSession[] {
+  const normalized = normalizeVenueClock(clock);
+  if (normalized === undefined || velaSessionOf(normalized).session === '24x7') return [];
+  const wanted = Math.floor(count);
+  if (!(wanted > 0)) return [];
+  // 长假时一个窗口可能跨到 14 天以外；按要的场数放宽回看，仍然只取最后几场。
+  const lookback = Math.max(SESSION_LOOKBACK_MS, wanted * 14 * 86_400_000);
+  const windows = openWindows(normalized, {
+    from: now - lookback,
+    to: now + SESSION_LOOKBACK_MS,
+  }, 'regular');
+  const days = tradingDaysOf(normalized, windows).filter((day) => day.start <= now);
+  return days.slice(-wanted).map((day) => ({
+    ...day,
+    open: now >= day.start && now < day.end,
+  }));
+}
+
+/**
  * 下一次开盘的时刻（严格晚于 now）。
  *
  * 盘中返回下一个交易日的开盘（不是当天下午那一段）；盘前返回当天开盘。

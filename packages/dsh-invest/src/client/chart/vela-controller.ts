@@ -95,7 +95,8 @@ import {
   setVelaPanelVisible,
   VELA_PANELS,
 } from './extensions.ts';
-import { INTRADAY_PRICE_STYLE } from './intraday-vela.ts';
+import { showIntraday5DayWindow } from './intraday-vela.ts';
+import { isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
@@ -915,6 +916,8 @@ export function createVelaController(
     if (destroyed) return;
     // 回放时画布上是被截断的历史:这时候的"左边界"与真实深度不是一回事。
     if (workspace?.replay.state?.active === true) return;
+    // 分时固定整场、交互已锁，深度由进入时一次给齐；临时的视口事件不该触发回填。
+    if (isIntradayPriceStyle(active.priceStyle)) return;
     const key = depthKeyOf(active);
     if (deepening.has(key) || exhausted.has(key)) return;
     const bars = cachedBarsOf(active);
@@ -1295,7 +1298,7 @@ export function createVelaController(
         // 内置 layout picker 只有 4×4 画布;宿主提供带 1/2/3/4/6/8/9/12/16
         // 预设的菜单,避免两个布局入口。
         topbar: {
-          left: ['symbol', 'timeframes', 'dsh-invest.intraday', 'style', 'dsh-invest.layout', 'indicators', 'actions', 'dsh-invest.detail', 'undo-redo'],
+          left: ['symbol', 'timeframes', 'dsh-invest.intraday', 'dsh-invest.intraday5d', 'style', 'dsh-invest.layout', 'indicators', 'actions', 'dsh-invest.detail', 'undo-redo'],
           right: ['actions', 'dsh-invest.outbox', 'panels', 'screenshot', drawToolsActionId],
         },
         ...(storage === undefined
@@ -2095,7 +2098,9 @@ export function createVelaController(
         const report = options.onPriceStyleChange;
         unsubscribePriceStyle = cell.chart.on('priceStyle:change', ({ to }) => {
           report(to);
-          if (to === INTRADAY_PRICE_STYLE) {
+          // 1 日与 5 日分时共用 1m，切过去时 market 不一定变；顶栏动作的 when 要重投影。
+          setTimeout(() => { workspace?.refreshActions(); }, 0);
+          if (isIntradayPriceStyle(to)) {
             const context = workspace?.context();
             if (context !== undefined) openIntradayDetailPanel(context);
           }
@@ -2271,6 +2276,10 @@ export function createVelaController(
 
     fitVisibleRange() {
       currentCell().chart.setVisibleRangePreset('1D');
+    },
+
+    showFiveDayWindow(window) {
+      showIntraday5DayWindow(currentCell().chart, window);
     },
 
     setStatuslineOhlc(visible) {

@@ -27,14 +27,20 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactEl
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
-import { intradayContextOf, setIntradayContext, setIntradaySupport } from '../chart/intraday-entry.ts';
-import { INTRADAY_PRICE_STYLE, intradayPriceAxisTicks } from '../chart/intraday-vela.ts';
+import { intradayContextOf, setIntradayContext, setIntradaySupport, takeIntraday5DayWindow } from '../chart/intraday-entry.ts';
+import { intradayPriceAxisTicks } from '../chart/intraday-vela.ts';
 import { readPreviousCloseOf } from '../chart/previous-close.ts';
 import { venueClockOf, venueStreamChannelsOf, venueTimeframesOf } from '../chart/venue-timeframes.ts';
 import { hostVenueTimeframes } from '../chart/host-provider.ts';
 import type { VenueClock } from '../../shared/venue-clock.ts';
 import type { StreamChannel } from '../../shared/invest/stream.ts';
-import type { IntradaySubject } from '../../shared/invest/intraday.ts';
+import {
+  INTRADAY_5D_PRICE_STYLE,
+  INTRADAY_PRICE_STYLE,
+  intraday5DayWindow,
+  isIntradayPriceStyle,
+  type IntradaySubject,
+} from '../../shared/invest/intraday.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
@@ -947,6 +953,23 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     return () => { cancelled = true; };
   }, [documentState.instrument.venue, documentState.instrument.ticker, pageLocale]);
 
+  /*
+   * 5 日分时的文档恢复：等 venue 时钟到位后按最近 5 场重新框定 1m 深度与可见范围。
+   * 动作进入时已经下过同样的窗口；这里再调一次是幂等的（已够深就只补可见范围）。
+   */
+  useEffect(() => {
+    if (documentState.priceStyle !== INTRADAY_5D_PRICE_STYLE) return;
+    const controller = controllerRef.current;
+    const clock = intradayMeta.clock;
+    if (controller?.showFiveDayWindow === undefined || clock === undefined) return;
+    const window = intraday5DayWindow(clock, Date.now());
+    if (window === undefined) return;
+    const applied = takeIntraday5DayWindow(controller.workspaceHost?.());
+    if (applied !== undefined && applied.from === window.from && applied.to === window.to && applied.bars === window.bars) return;
+    controller.showFiveDayWindow(window);
+    applyIntradayTicks();
+  }, [documentState.priceStyle, documentState.instrument.venue, documentState.instrument.ticker, intradayMeta.clock, painted]);
+
   useEffect(() => {
     const shell = getShell();
     // 没有壳(组件被单独挂载,或壳已卸载)时只画框架:这不是可重试的错误。
@@ -1611,13 +1634,16 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              * `persistPriceStyle` 自己会在值没变时早返回。
              */
             void persistPriceStyle(style);
-            controllerRef.current?.setStatuslineOhlc?.(style !== INTRADAY_PRICE_STYLE);
-            controllerRef.current?.setInteractionLock?.(style === INTRADAY_PRICE_STYLE);
+            const intradayStyle = isIntradayPriceStyle(style);
+            controllerRef.current?.setStatuslineOhlc?.(!intradayStyle);
+            controllerRef.current?.setInteractionLock?.(intradayStyle);
             if (style === INTRADAY_PRICE_STYLE) {
               void controllerRef.current?.setTimeframe('1');
               window.setTimeout(() => { controllerRef.current?.fitVisibleRange?.(); }, 500);
               // 状态行重建会换掉 chart，刻度要写在重建之后。
               window.setTimeout(() => { applyIntradayTicks(); }, 120);
+            } else if (style === INTRADAY_5D_PRICE_STYLE) {
+              controllerRef.current?.setPriceAxisTicks?.(null);
             } else {
               controllerRef.current?.setPriceAxisTicks?.(null);
             }
@@ -1801,7 +1827,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           label: tRef.current('chart.panel.resizeHeight'),
         });
         setIntradaySupport(created.workspaceHost?.(), intradaySupportedRef.current);
-        if (documentStateRef.current.priceStyle === INTRADAY_PRICE_STYLE) {
+        if (isIntradayPriceStyle(documentStateRef.current.priceStyle ?? '')) {
           created.setStatuslineOhlc?.(false);
           created.setInteractionLock?.(true);
           void created.setTimeframe('1');

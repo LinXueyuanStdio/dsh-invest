@@ -388,7 +388,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
      * undo-redo/alerts/screenshot 都是 Vela 自带,保留。
      */
     topbar: {
-      left: ['timeframes', 'dsh-invest.intraday', 'style', pickerActionId, 'undo-redo'],
+      left: ['timeframes', 'dsh-invest.intraday', 'dsh-invest.intraday5d', 'style', pickerActionId, 'undo-redo'],
       right: ['alerts', 'screenshot', drawToolsActionId, settingsActionId],
     },
     statusline: false,
