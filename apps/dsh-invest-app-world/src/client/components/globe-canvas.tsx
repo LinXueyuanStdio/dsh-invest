@@ -28,6 +28,8 @@ const INITIAL_VIEW: GlobeView = { lon: 32, lat: 18, zoom: 1 };
 const MIN_ZOOM = 0.88;
 const MAX_ZOOM = 2.8;
 const AUTO_ROTATE_DEG_PER_SECOND = 2.0;
+const GLOBE_RADIUS_FRACTION = 0.46;
+const GLOBE_CENTER_Y_FRACTION = 0.48;
 
 export interface GlobeHandle {
   zoomIn(): void;
@@ -270,15 +272,15 @@ function renderGlobe(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
   const centerX = width / 2;
-  const centerY = height / 2;
-  const radius = Math.min(width, height) * 0.43;
+  const centerY = height * GLOBE_CENTER_Y_FRACTION;
+  const radius = Math.min(width, height) * GLOBE_RADIUS_FRACTION;
   const scaled = radius * view.zoom;
 
   drawStarField(ctx, width, height, centerX, centerY, scaled);
 
   const halo = ctx.createRadialGradient(centerX, centerY, scaled * 0.94, centerX, centerY, scaled * 1.2);
-  halo.addColorStop(0, 'rgba(94, 190, 255, 0.19)');
-  halo.addColorStop(0.52, 'rgba(65, 148, 235, 0.09)');
+  halo.addColorStop(0, 'rgba(94, 190, 255, 0.26)');
+  halo.addColorStop(0.52, 'rgba(65, 148, 235, 0.12)');
   halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = halo;
   ctx.fillRect(0, 0, width, height);
@@ -291,10 +293,10 @@ function renderGlobe(
     centerY,
     scaled * 1.04,
   );
-  ocean.addColorStop(0, '#28536f');
-  ocean.addColorStop(0.44, '#123650');
-  ocean.addColorStop(0.8, '#0a2237');
-  ocean.addColorStop(1, '#04121f');
+  ocean.addColorStop(0, '#387b9d');
+  ocean.addColorStop(0.44, '#1d5676');
+  ocean.addColorStop(0.8, '#113b57');
+  ocean.addColorStop(1, '#08243a');
   ctx.beginPath();
   ctx.arc(centerX, centerY, scaled, 0, Math.PI * 2);
   ctx.fillStyle = ocean;
@@ -328,7 +330,7 @@ function renderGlobe(
   );
   shade.addColorStop(0, 'rgba(255, 255, 255, 0.06)');
   shade.addColorStop(0.5, 'rgba(0, 0, 0, 0)');
-  shade.addColorStop(1, 'rgba(0, 4, 10, 0.51)');
+  shade.addColorStop(1, 'rgba(0, 4, 10, 0.38)');
   ctx.fillStyle = shade;
   ctx.fillRect(centerX - scaled, centerY - scaled, scaled * 2, scaled * 2);
 
@@ -532,8 +534,8 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     const size = sizeRef.current;
     if (size.width < 2) return undefined;
     const centerX = size.width / 2;
-    const centerY = size.height / 2;
-    const radius = Math.min(size.width, size.height) * 0.43;
+    const centerY = size.height * GLOBE_CENTER_Y_FRACTION;
+    const radius = Math.min(size.width, size.height) * GLOBE_RADIUS_FRACTION;
     return countryUnderPoint(
       x,
       y,
@@ -613,7 +615,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
       const dy = y - drag.startY;
       if (Math.hypot(dx, dy) > 4) drag.moved = true;
       const size = sizeRef.current;
-      const radius = Math.max(1, Math.min(size.width, size.height) * 0.43);
+      const radius = Math.max(1, Math.min(size.width, size.height) * GLOBE_RADIUS_FRACTION);
       const degreesPerPx = 180 / (Math.PI * radius * viewRef.current.zoom);
       viewRef.current.lon = normalizeLon(drag.startView.lon - dx * degreesPerPx);
       viewRef.current.lat = clamp(drag.startView.lat + dy * degreesPerPx, -80, 80);
@@ -709,7 +711,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
         break;
       case 'Enter': {
         const size = sizeRef.current;
-        const hit = pickAt(size.width / 2, size.height / 2);
+        const hit = pickAt(size.width / 2, size.height * GLOBE_CENTER_Y_FRACTION);
         if (hit !== undefined) props.onSelect(hit);
         break;
       }

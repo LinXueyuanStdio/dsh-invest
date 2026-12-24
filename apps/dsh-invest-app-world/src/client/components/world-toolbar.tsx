@@ -20,6 +20,7 @@ export interface WorldToolbarProps {
   readonly onModeChange: (mode: WorldMode) => void;
   readonly onYearChange: (year: string | null) => void;
   readonly onSelectMetric: (id: string, officialName?: string) => void;
+  readonly onInteract?: () => void;
 }
 
 /** 当前指标、水平 / 变化切换、年份步进、当前议题的指标条与全量 WDI 搜索。 */
@@ -38,6 +39,7 @@ export function WorldToolbar({
   onModeChange,
   onYearChange,
   onSelectMetric,
+  onInteract,
 }: WorldToolbarProps) {
   const numericYear = year === null ? undefined : Number(year);
   const canPrev = numericYear === undefined ? latestYear > 1960 : numericYear > 1960;
@@ -123,7 +125,7 @@ export function WorldToolbar({
             >{one.name[locale]}</button>
           ))}
         </div>
-        <IndicatorSearch data={data} t={t} locale={locale} onSelect={onSelectMetric} />
+        <IndicatorSearch data={data} t={t} locale={locale} onSelect={onSelectMetric} onInteract={onInteract} />
       </div>
     </div>
   );

@@ -31,7 +31,7 @@ describe('WorldPage', () => {
   it('读取真实形状的数据，呈现世界脉搏、排行、图例与收入组', async () => {
     const data = worldData();
     const mounted = mount(
-      <WorldPage
+      <WorldPage autoTour={false}
         data={data.api}
         t={translatorFor('zh')}
         locale="zh"
@@ -59,7 +59,7 @@ describe('WorldPage', () => {
   it('点击排行进入国家档案，画像指标与当前趋势都可读到', async () => {
     const data = worldData();
     const mounted = mount(
-      <WorldPage data={data.api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+      <WorldPage autoTour={false} data={data.api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
     );
     await settle();
     const row = byTestId(mounted.container, 'world-rank-top-CHN');
@@ -88,7 +88,7 @@ describe('WorldPage', () => {
   it('切换着色方式、议题与年份；回到最新可用的开关生效', async () => {
     const data = worldData();
     const mounted = mount(
-      <WorldPage data={data.api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+      <WorldPage autoTour={false} data={data.api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
     );
     await settle();
     act(() => { byTestId(mounted.container, 'world-mode-change')!.click(); });
@@ -116,7 +116,7 @@ describe('WorldPage', () => {
 
   it('沉浸页默认只留地球；数据面板可按需展开，选国家时自动打开', async () => {
     const mounted = mount(
-      <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+      <WorldPage autoTour={false} data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
     );
     await settle();
     const page = byTestId(mounted.container, 'world-page')!;
@@ -140,9 +140,38 @@ describe('WorldPage', () => {
     mounted.unmount();
   });
 
-  it('国家搜索选中美国，进入美国档案', async () => {
+  it('默认自动播放：下一幕自动切换指标、国家和同国画像', async () => {
     const mounted = mount(
       <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+    );
+    await settle();
+    await settle();
+    const page = byTestId(mounted.container, 'world-page')!;
+    expect(page.dataset['tourActive']).toBe('true');
+    expect(page.dataset['indicator']).toBe('NY.GDP.PCAP.CD');
+    expect(byTestId(mounted.container, 'world-tour')?.dataset['scene']).toBe('world-gdp');
+
+    act(() => { byTestId(mounted.container, 'world-tour-next')!.click(); });
+    await settle();
+    await settle();
+    expect(page.dataset['tourActive']).toBe('true');
+    expect(page.dataset['indicator']).toBe('NY.GDP.MKTP.KD.ZG');
+    expect(page.dataset['selectedCountry']).toBe('CHN');
+    expect(byTestId(mounted.container, 'world-tour')?.dataset['scene']).toBe('china-growth');
+    expect(byTestId(mounted.container, 'world-tour')?.textContent).toContain('中国');
+    expect(byTestId(mounted.container, 'world-dossier')).not.toBeNull();
+
+    act(() => { byTestId(mounted.container, 'world-tour-head-toggle')!.click(); });
+    expect(page.dataset['tourMode']).toBe('paused');
+    act(() => { byTestId(mounted.container, 'world-lens-health')!.click(); });
+    expect(page.dataset['tourActive']).toBe('false');
+    expect(byTestId(mounted.container, 'world-tour')).toBeNull();
+    mounted.unmount();
+  });
+
+  it('国家搜索选中美国，进入美国档案', async () => {
+    const mounted = mount(
+      <WorldPage autoTour={false} data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
     );
     await settle();
     const input = byTestId(mounted.container, 'world-country-search') as HTMLInputElement;
@@ -181,7 +210,7 @@ describe('WorldPage', () => {
     const askAi = vi.fn((_prompt: string) => true);
     const data = worldData();
     const mounted = mount(
-      <WorldPage
+      <WorldPage autoTour={false}
         data={data.api}
         t={translatorFor('zh')}
         locale="zh"
@@ -210,7 +239,7 @@ describe('WorldPage', () => {
   it('宿主涨跌配色切换时根标记立即跟随', async () => {
     applyColorScheme('cn', document.documentElement);
     const mounted = mount(
-      <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+      <WorldPage autoTour={false} data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
     );
     await settle();
     expect(byTestId(mounted.container, 'world-page')?.dataset['colorScheme']).toBe('cn');
@@ -225,7 +254,7 @@ describe('WorldPage', () => {
   it('页面栈实例自带一条返回入口，一级导航实例没有', async () => {
     const close = vi.fn();
     const inStack = mount(
-      <WorldPage
+      <WorldPage autoTour={false}
         data={worldData().api}
         t={translatorFor('zh')}
         locale="zh"
@@ -241,7 +270,7 @@ describe('WorldPage', () => {
     inStack.unmount();
 
     const inNav = mount(
-      <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+      <WorldPage autoTour={false} data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
     );
     await settle();
     expect(inNav.query('.dsh-invest-world-stack-back')).toBeNull();

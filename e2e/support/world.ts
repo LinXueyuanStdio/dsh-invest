@@ -40,6 +40,17 @@ export async function openWorld(page: Page): Promise<Locator> {
  */
 export async function waitForWorldData(page: Page, timeoutMs = 150_000): Promise<Locator> {
   const root = worldRoot(page);
+  const tourToggle = root.getByTestId('world-tour-head-toggle');
+  if ((await tourToggle.getAttribute('aria-pressed').catch(() => null)) === 'true') {
+    await tourToggle.click({ timeout: 3_000 }).catch(() => undefined);
+  }
+  if ((await root.getByTestId('world-tour').count()) > 0) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if ((await root.getAttribute('data-indicator')) === 'NY.GDP.PCAP.CD') break;
+      await root.getByTestId('world-tour-prev').click({ timeout: 3_000 }).catch(() => undefined);
+      await page.waitForTimeout(150);
+    }
+  }
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const deckToggle = root.getByTestId('world-deck-toggle');
@@ -59,6 +70,28 @@ export async function waitForWorldData(page: Page, timeoutMs = 150_000): Promise
     await page.waitForTimeout(2_500);
   }
   throw new Error(`世界页在 ${timeoutMs}ms 内没有拿到世界银行横截面`);
+}
+
+/**
+ * 不暂停自动播放，等第一幕的横截面、国界与游标真正落定。
+ * 上游慢时仍走页面自己的重试按钮。
+ */
+export async function waitForWorldTour(page: Page, timeoutMs = 150_000): Promise<Locator> {
+  const root = worldRoot(page);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const ready = await root.getByTestId('world-tour').getAttribute('data-loading').catch(() => null);
+    if (ready === 'false') {
+      await page.waitForTimeout(300);
+      return root;
+    }
+    const retry = root.locator('.dsh-invest-world-inline-error .dsh-invest-world-text-button').first();
+    if (await retry.isVisible().catch(() => false)) {
+      await retry.click({ timeout: 3_000 }).catch(() => undefined);
+    }
+    await page.waitForTimeout(2_500);
+  }
+  throw new Error(`世界页在 ${timeoutMs}ms 内没有完成第一幕自动播放`);
 }
 
 /** 在国家搜索里输入并选中国家；等根节点的选择属性落下。 */

@@ -11,13 +11,14 @@ export interface IndicatorSearchProps {
   readonly t: Translate;
   readonly locale: LocaleId;
   readonly onSelect: (id: string, name: string) => void;
+  readonly onInteract?: () => void;
 }
 
 /**
  * 全量 WDI 指标搜索：服务端没有关键字过滤，provider 按既有 dataset 契约在内部筛。
  * 输入不足 2 个字符时不发请求，避免空查询把 1498 条目录拖回来。
  */
-export function IndicatorSearch({ data, t, locale, onSelect }: IndicatorSearchProps) {
+export function IndicatorSearch({ data, t, locale, onSelect, onInteract }: IndicatorSearchProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -65,7 +66,7 @@ export function IndicatorSearch({ data, t, locale, onSelect }: IndicatorSearchPr
         autoComplete="off"
         placeholder={t('search.indicator.placeholder')}
         value={query}
-        onFocus={() => { setOpen(true); }}
+        onFocus={() => { setOpen(true); onInteract?.(); }}
         onChange={(event) => {
           setQuery(event.target.value);
           setOpen(true);

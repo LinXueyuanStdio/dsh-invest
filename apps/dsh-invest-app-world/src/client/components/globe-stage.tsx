@@ -76,6 +76,7 @@ export interface GlobeStageProps {
   readonly onSelectCountry: (id: string | null) => void;
   readonly onAutoRotateChange: (next: boolean) => void;
   readonly onShowLabelsChange: (next: boolean) => void;
+  readonly onInteract?: () => void;
 }
 
 interface HoverState {
@@ -131,6 +132,7 @@ export function GlobeStage({
   onSelectCountry,
   onAutoRotateChange,
   onShowLabelsChange,
+  onInteract,
 }: GlobeStageProps) {
   const handleRef = useRef<GlobeHandle | null>(null);
   const stageRef = useRef<HTMLElement | null>(null);
@@ -192,7 +194,9 @@ export function GlobeStage({
     tooltipLeft = Math.max(minLeft, Math.min(tooltipLeft, Math.max(minLeft, stageWidth - 8 - tooltipWidth)));
   }
   const viewportHeight = typeof window === 'undefined' ? 900 : window.innerHeight;
-  const minTooltipTop = Math.max(56, stageTop + 8);
+  const rootElement = stageRef.current?.closest('.dsh-invest-world-root') as HTMLElement | null;
+  const hudHeight = Number.parseFloat(rootElement?.style.getPropertyValue('--world-hud-height') ?? '') || 0;
+  const minTooltipTop = Math.max(56, stageTop + hudHeight + 8);
   const preferredMax = Math.min(viewportHeight - 330, stageTop + stageHeight - 280);
   const maxTooltipTop = Math.max(minTooltipTop, preferredMax);
   const tooltipTop = hover === null
@@ -225,6 +229,14 @@ export function GlobeStage({
       className="dsh-invest-world-stage"
       data-testid="world-globe-stage"
       aria-label={t('nav.title')}
+      onPointerDownCapture={(event) => {
+        if ((event.target as Element | null)?.closest('.dsh-invest-world-globe-state, .dsh-invest-world-globe-note')) return;
+        onInteract?.();
+      }}
+      onKeyDownCapture={(event) => {
+        if ((event.target as Element | null)?.closest('.dsh-invest-world-globe-state, .dsh-invest-world-globe-note')) return;
+        onInteract?.();
+      }}
     >
       <div className="dsh-invest-world-globe">
         <GlobeCanvas

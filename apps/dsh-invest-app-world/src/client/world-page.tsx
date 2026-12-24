@@ -9,6 +9,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -20,6 +21,8 @@ import {
   Maximize2,
   Minimize2,
   PanelRight,
+  Pause,
+  Play,
 } from 'lucide-react';
 import type { InvestDataApi, LocaleId } from 'dsh-invest/client/service';
 import type {
@@ -76,6 +79,8 @@ import { ComparePanel } from './components/compare-panel.tsx';
 import { CountrySearch } from './components/country-search.tsx';
 import { AiPrompts, type AiPrompt } from './components/ai-prompts.tsx';
 import type { CenterRequest } from './components/globe-canvas.tsx';
+import { WorldTourCard } from './components/world-tour.tsx';
+import { WORLD_TOUR_INTERVAL_MS, WORLD_TOUR_SCENES, type WorldTourMode } from './tour.ts';
 
 const PULSE_PARAMS = {
   country: 'WLD',
@@ -186,6 +191,8 @@ export interface WorldPageProps {
   readonly askAi?: (prompt: string) => boolean;
   /** 从页面栈打开时，页面自己画返回；一级导航没有这一层。 */
   readonly onCloseStack?: () => void;
+  /** 页面默认自动播放数据；关闭后仍可由标题栏的「自动播放」重新开始。 */
+  readonly autoTour?: boolean;
 }
 
 /**
@@ -199,6 +206,7 @@ export function WorldPage({
   initialFocus,
   askAi,
   onCloseStack,
+  autoTour = true,
 }: WorldPageProps) {
   const [prefs, setPrefs] = useState<WorldPrefs>(() => initialPrefsOf(storage, initialFocus));
   const [metricHint, setMetricHint] = useState<{ readonly id: string; readonly name: string } | null>(null);
@@ -209,16 +217,36 @@ export function WorldPage({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const centerSeq = useRef(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const hudRef = useRef<HTMLDivElement | null>(null);
   const initialFocusCentered = useRef(false);
   const deckId = useId();
   const { colors, scheme } = useHostColors();
   const reducedMotion = useReducedMotion();
+  const [tourMode, setTourMode] = useState<WorldTourMode>(() => (
+    initialFocus === undefined && autoTour && !reducedMotion ? 'playing' : 'off'
+  ));
+  const [tourStep, setTourStep] = useState(0);
+  const [tourCardHover, setTourCardHover] = useState(false);
   // 指针扫过几十个国家时不要每个都发一条 12 指标的档案读；停稳 350ms 再取。
   const deferredHoveredId = useDebounced(hoveredId, 350);
 
   useEffect(() => {
     saveWorldPrefs(prefs, storage);
   }, [prefs, storage]);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const hud = hudRef.current;
+    if (root === null || hud === null) return undefined;
+    const write = () => {
+      root.style.setProperty('--world-hud-height', `${hud.getBoundingClientRect().height}px`);
+    };
+    write();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(write);
+    observer.observe(hud);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const onChange = (): void => { setIsFullscreen(document.fullscreenElement === rootRef.current); };
@@ -313,7 +341,9 @@ export function WorldPage({
   const patchPrefs = useCallback((patch: Partial<WorldPrefs>) => {
     setPrefs((previous) => ({ ...previous, ...patch }));
   }, []);
+  const stopTour = useCallback(() => { setTourMode('off'); }, []);
   const selectMetric = useCallback((id: string, name?: string) => {
+    stopTour();
     const curated = curatedMetricOf(id);
     setPrefs((previous) => ({
       ...previous,
@@ -323,14 +353,15 @@ export function WorldPage({
     const hintName = name ?? curated?.name.en;
     setMetricHint(hintName === undefined ? null : { id, name: hintName });
     setHoveredId(null);
-  }, []);
+  }, [stopTour]);
   const selectLens = useCallback((id: WorldLensId) => {
+    stopTour();
     const first = WORLD_LENSES.find((lens) => lens.id === id)?.metrics[0];
     if (first === undefined) return;
     setPrefs((previous) => ({ ...previous, lens: id, indicator: first.id }));
     setMetricHint(null);
     setHoveredId(null);
-  }, []);
+  }, [stopTour]);
 
   const centerCountry = useCallback((id: string) => {
     const info = countryById.get(id);
@@ -342,6 +373,7 @@ export function WorldPage({
   }, [countryById, shapeById]);
 
   const selectCountry = useCallback((id: string | null, center = true) => {
+    stopTour();
     if (id === null) {
       patchPrefs({ selectedCountry: null });
       setHoveredId(null);
@@ -354,9 +386,10 @@ export function WorldPage({
     if (center) {
       centerCountry(id);
     }
-  }, [countryById, centerCountry, patchPrefs]);
+  }, [countryById, centerCountry, patchPrefs, stopTour]);
 
   const toggleCompare = useCallback(() => {
+    stopTour();
     if (selectedId === null) return;
     setPrefs((previous) => {
       if (compareIds.includes(selectedId)) {
@@ -365,13 +398,15 @@ export function WorldPage({
       if (compareIds.length >= 3) return previous;
       return { ...previous, compare: [...compareIds, selectedId] };
     });
-  }, [compareIds, selectedId]);
+  }, [compareIds, selectedId, stopTour]);
   const removeCompare = useCallback((id: string) => {
+    stopTour();
     setPrefs((previous) => ({ ...previous, compare: compareIds.filter((one) => one !== id) }));
-  }, [compareIds]);
+  }, [compareIds, stopTour]);
   const clearCompare = useCallback(() => {
+    stopTour();
     setPrefs((previous) => ({ ...previous, compare: [] }));
-  }, []);
+  }, [stopTour]);
 
   useEffect(() => {
     if (initialFocusCentered.current || initialFocus?.country === undefined) return;
@@ -383,6 +418,43 @@ export function WorldPage({
       setDeckOpen(true);
     }
   }, [initialFocus, countriesReady, shapesState.value, usableCountries, shapeById, centerCountry]);
+
+  const tourActive = tourMode !== 'off';
+  const tourScene = WORLD_TOUR_SCENES[tourStep % WORLD_TOUR_SCENES.length]!;
+  const tourReady = currentSnapshot !== undefined && model !== null;
+  const tourHeld = hoveredId !== null || tourCardHover;
+
+  useEffect(() => {
+    if (!tourActive) return;
+    setPrefs((previous) => ({
+      ...previous,
+      indicator: tourScene.indicator,
+      lens: tourScene.lens,
+      mode: tourScene.mode,
+      year: null,
+      selectedCountry: tourScene.country,
+    }));
+    setMetricHint(null);
+    setHoveredId(null);
+    if (tourScene.country !== null) centerCountry(tourScene.country);
+  }, [tourActive, tourScene, centerCountry]);
+
+  useEffect(() => {
+    if (!reducedMotion) return;
+    setTourMode((mode) => mode === 'playing' ? 'paused' : mode);
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    if (!tourActive) setTourCardHover(false);
+  }, [tourActive]);
+
+  useEffect(() => {
+    if (tourMode !== 'playing' || tourHeld || !tourReady) return undefined;
+    const timer = window.setTimeout(() => {
+      setTourStep((step) => (step + 1) % WORLD_TOUR_SCENES.length);
+    }, WORLD_TOUR_INTERVAL_MS);
+    return () => window.clearTimeout(timer);
+  }, [tourMode, tourHeld, tourReady, tourStep]);
 
   const randomCountry = useCallback(() => {
     const pool = usableCountries.filter((info) => info.id !== selectedId && (model === null || model.byId.has(info.id)));
@@ -396,6 +468,11 @@ export function WorldPage({
   const countryName = selectedInfo === undefined
     ? ''
     : countryNameOf(selectedInfo, selectedShape, locale);
+  const countryNameOfId = useCallback((id: string): string => {
+    const info = countryById.get(id);
+    const shape = shapeById.get(id);
+    return countryNameOf(info, shape, locale) || model?.byId.get(id)?.name || id;
+  }, [countryById, shapeById, locale, model]);
   const selectedRow = selectedId === null
     ? undefined
     : currentSnapshot?.rows.find((row) => row.id === selectedId);
@@ -444,7 +521,27 @@ export function WorldPage({
     selectedProfile, compareIds, countryById, shapeById, countryName, locale, t,
   ]);
 
-  const toggleDeck = useCallback(() => { setDeckOpen((open) => !open); }, []);
+  const toggleDeck = useCallback(() => {
+    if (!deckOpen) stopTour();
+    setDeckOpen(!deckOpen);
+  }, [deckOpen, stopTour]);
+  const toggleTour = useCallback(() => {
+    if (tourMode === 'off') {
+      setDeckOpen(false);
+      setTourStep(0);
+      setHoveredId(null);
+      setTourMode('playing');
+      return;
+    }
+    setTourMode(tourMode === 'playing' ? 'paused' : 'playing');
+  }, [tourMode]);
+  const tourMove = useCallback((delta: number) => {
+    setTourStep((step) => (step + delta + WORLD_TOUR_SCENES.length) % WORLD_TOUR_SCENES.length);
+  }, []);
+  const tourOpenData = useCallback(() => {
+    stopTour();
+    setDeckOpen(true);
+  }, [stopTour]);
   const toggleFullscreen = useCallback(() => {
     const root = rootRef.current;
     if (root === null) return;
@@ -457,9 +554,10 @@ export function WorldPage({
   }, []);
   const canFullscreen = typeof document !== 'undefined'
     && typeof document.documentElement.requestFullscreen === 'function';
-  const onModeChange = useCallback((mode: WorldMode) => { patchPrefs({ mode }); }, [patchPrefs]);
-  const onYearChange = useCallback((year: string | null) => { patchPrefs({ year }); }, [patchPrefs]);
+  const onModeChange = useCallback((mode: WorldMode) => { stopTour(); patchPrefs({ mode }); }, [patchPrefs, stopTour]);
+  const onYearChange = useCallback((year: string | null) => { stopTour(); patchPrefs({ year }); }, [patchPrefs, stopTour]);
   const latestYear = latestYearSeen ?? 0;
+  const tourProgressKey = `${tourStep}:${tourMode}:${tourReady ? 'ready' : 'loading'}:${tourHeld ? 'hold' : 'run'}`;
 
   return (
     <div
@@ -472,9 +570,11 @@ export function WorldPage({
       data-color-scheme={scheme}
       data-deck-open={deckOpen}
       data-fullscreen={isFullscreen}
+      data-tour-active={tourActive}
+      data-tour-mode={tourMode}
     >
       {profileStore.probes}
-      <div className="dsh-invest-world-hud">
+      <div ref={hudRef} className="dsh-invest-world-hud">
         {onCloseStack === undefined ? null : (
           <div className="dsh-invest-world-stackbar">
             <button type="button" className="dsh-invest-world-stack-back" onClick={onCloseStack}>
@@ -499,6 +599,7 @@ export function WorldPage({
               t={t}
               locale={locale}
               onSelect={(id) => { selectCountry(id, true); }}
+              onInteract={stopTour}
             />
             <button
               type="button"
@@ -523,6 +624,18 @@ export function WorldPage({
             >
               <PanelRight size={15} aria-hidden="true" />
               <span>{t('header.data')}</span>
+            </button>
+            <button
+              type="button"
+              className="dsh-invest-world-hud-button"
+              data-testid="world-tour-head-toggle"
+              aria-label={tourMode === 'playing' ? t('tour.pause') : tourMode === 'paused' ? t('tour.resume') : t('tour.start')}
+              aria-pressed={tourMode === 'playing'}
+              onClick={toggleTour}
+              title={tourMode === 'playing' ? t('tour.pause') : tourMode === 'paused' ? t('tour.resume') : t('tour.start')}
+            >
+              {tourMode === 'playing' ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+              <span>{t('tour.title')}</span>
             </button>
             <button
               type="button"
@@ -554,6 +667,7 @@ export function WorldPage({
           onModeChange={onModeChange}
           onYearChange={onYearChange}
           onSelectMetric={selectMetric}
+          onInteract={stopTour}
         />
       </div>
 
@@ -580,6 +694,7 @@ export function WorldPage({
           onSelectCountry={(id) => { selectCountry(id, false); }}
           onAutoRotateChange={(next) => { patchPrefs({ autoRotate: next }); }}
           onShowLabelsChange={(next) => { patchPrefs({ showLabels: next }); }}
+          onInteract={stopTour}
         />
         <LensRail
           activeLens={activeLens}
@@ -587,6 +702,37 @@ export function WorldPage({
           locale={locale}
           onSelectLens={selectLens}
         />
+        {tourActive ? (
+          <div
+            className="dsh-invest-world-tour-wrap"
+            onPointerEnter={() => { setTourCardHover(true); }}
+            onPointerLeave={() => { setTourCardHover(false); }}
+          >
+            <WorldTourCard
+              key={tourScene.id}
+              scene={tourScene}
+              index={tourStep % WORLD_TOUR_SCENES.length}
+              total={WORLD_TOUR_SCENES.length}
+              playing={tourMode === 'playing'}
+              held={tourHeld}
+              ready={tourReady}
+              metric={effectiveMetric}
+              model={model}
+              row={selectedRow}
+              rank={selectedRank}
+              countryName={selectedInfo === undefined ? undefined : countryName}
+              profile={selectedProfile}
+              locale={locale}
+              t={t}
+              progressKey={tourProgressKey}
+              nameOf={countryNameOfId}
+              onPrev={() => { tourMove(-1); }}
+              onNext={() => { tourMove(1); }}
+              onTogglePlay={toggleTour}
+              onOpenData={tourOpenData}
+            />
+          </div>
+        ) : null}
         <aside
           id={deckId}
           className="dsh-invest-world-side"

@@ -11,12 +11,13 @@ export interface CountrySearchProps {
   readonly t: Translate;
   readonly locale: LocaleId;
   readonly onSelect: (id: string) => void;
+  readonly onInteract?: () => void;
 }
 
 const MAX_RESULTS = 8;
 
 /** 国家搜索：名称、ISO2 / ISO3 与首都都能找到。 */
-export function CountrySearch({ countries, shapes, t, locale, onSelect }: CountrySearchProps) {
+export function CountrySearch({ countries, shapes, t, locale, onSelect, onInteract }: CountrySearchProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -66,7 +67,7 @@ export function CountrySearch({ countries, shapes, t, locale, onSelect }: Countr
         autoComplete="off"
         placeholder={t('search.country.placeholder')}
         value={query}
-        onFocus={() => { setOpen(true); }}
+        onFocus={() => { setOpen(true); onInteract?.(); }}
         onChange={(event) => {
           setQuery(event.target.value);
           setOpen(true);

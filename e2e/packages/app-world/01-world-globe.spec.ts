@@ -8,13 +8,37 @@ import {
   openWorld,
   selectWorldCountry,
   waitForWorldData,
+  waitForWorldTour,
+  worldRoot,
 } from '../../support/world.ts';
 
 test.describe('US-41 世界：一颗可探索的发展地球', () => {
   test('数据着色、悬停联动、国家档案与对比', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await openWorld(page);
-    const root = await waitForWorldData(page);
+    const root = worldRoot(page);
+    const tour = root.getByTestId('world-tour');
+    await expect(tour).toBeVisible({ timeout: 20_000 });
+    await expect(root).toHaveAttribute('data-tour-active', 'true');
+    await expect(tour).toHaveAttribute('data-scene', 'world-gdp');
+    await waitForWorldTour(page);
+    await expect(tour).toContainText(/全球|World/);
+
+    await expect(tour).toHaveAttribute('data-scene', 'china-growth', { timeout: 25_000 });
+    await expect(root).toHaveAttribute('data-selected-country', 'CHN', { timeout: 20_000 });
+    await expect(root).toHaveAttribute('data-indicator', 'NY.GDP.MKTP.KD.ZG');
+    await expect(tour).toHaveAttribute('data-loading', 'false', { timeout: 90_000 });
+    await expect(tour).toContainText(/中国|China/);
+    await expect(tour).toContainText(/国内生产总值增速|GDP growth/);
+
+    await root.getByTestId('world-tour-toggle').click();
+    await expect(root.getByTestId('world-tour-toggle')).toHaveAttribute('aria-pressed', 'false');
+    const pausedScene = await tour.getAttribute('data-scene');
+    await page.waitForTimeout(9_000);
+    await expect(tour).toHaveAttribute('data-scene', pausedScene ?? 'china-growth');
+    await page.screenshot({ path: testInfo.outputPath('world-06-autoplay-paused.png'), fullPage: true });
+
+    await waitForWorldData(page);
     await expect(root).toHaveAttribute('data-indicator', 'NY.GDP.PCAP.CD');
     await expect(root.getByTestId('world-globe-canvas')).toHaveAttribute('data-globe-rendered', 'true', { timeout: 30_000 });
     await expect(root.getByTestId('world-legend')).toContainText(/World Bank|世界银行/);
@@ -116,23 +140,18 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await page.waitForTimeout(250);
     await page.screenshot({ path: testInfo.outputPath('world-05-dark-theme.png'), fullPage: true });
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
-  });
-});
 
-test.describe('US-41 世界：窄屏的沉浸页', () => {
-  test.use({ viewport: { width: 390, height: 844 } });
-
-  test('没有横向溢出，数据面板仍可打开', async ({ page }, testInfo) => {
-    test.setTimeout(240_000);
-    await openWorld(page);
-    const root = await waitForWorldData(page);
-    await expect(root.getByTestId('world-globe-canvas')).toHaveAttribute('data-globe-rendered', 'true', { timeout: 30_000 });
-    await expect(root.getByTestId('world-deck-toggle')).toHaveAttribute('aria-expanded', 'true');
-    expect(await root.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-    await page.screenshot({ path: testInfo.outputPath('world-04-narrow-overview.png'), fullPage: true });
-    await root.getByTestId('world-deck-toggle').click();
+    await deck.click();
     await expect(root).toHaveAttribute('data-deck-open', 'false');
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(350);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(450);
+    await expect(root.getByTestId('world-globe-canvas')).toHaveAttribute('data-globe-rendered', 'true', { timeout: 30_000 });
+    expect(await root.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath('world-04-narrow-immersive.png'), fullPage: true });
+    await deck.click();
+    await expect(root).toHaveAttribute('data-deck-open', 'true');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('world-04-narrow-data.png'), fullPage: true });
   });
 });
