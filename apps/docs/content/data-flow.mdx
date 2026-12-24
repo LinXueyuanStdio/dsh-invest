@@ -7,12 +7,47 @@ description: 从 provider 的切面到界面上的数据：一次读取、持续
 
 ```mermaid
 flowchart TB
-  source["上游接口<br/>HTTP · WebSocket<br/>本地文件"] --> provider["provider 插件<br/>manifest 切面<br/>dataset · scene 绑定"]
-  provider -->|"注册"| registry["核心注册表<br/>ctx.invest"]
-  registry --> read["读一次<br/>Router → 共享行情面 → HostFeed"]
-  registry --> stream["持续订阅<br/>mux → broker → kind → Hub / DatasetHub"]
-  read --> out["界面组件 · 插件<br/>agent 动作"]
-  stream --> out
+  subgraph CLIENT["消费方"]
+    UI["界面组件 · 插件 · agent 动作"]
+  end
+
+  subgraph CORE["核心（每部署一份）"]
+    REG["ctx.invest 注册表"]
+    ROUTER["Router"]
+    SHARED["共享行情面"]
+    HOST["HostFeed"]
+    MUX["mux/server → broker"]
+    KIND["kind 规划器"]
+    DSHUB["DatasetHub / DatasetReader"]
+    DETAIL["DetailService"]
+    HUB["InvestHub"]
+    LAKE["行情湖"]
+  end
+
+  subgraph PROV["provider 插件"]
+    FACET["VenueManifest 切面"]
+    DATASET["DatasetProvider"]
+    SCENE["SceneBinding"]
+  end
+
+  API["上游接口<br/>HTTP · WebSocket · 本地文件"]
+
+  UI -->|"HTTP"| ROUTER
+  UI -->|"WebSocket"| MUX
+  ROUTER --> SHARED --> HOST --> FACET
+  SHARED -->|"热读"| LAKE
+  LAKE -->|"回填"| FACET
+  MUX --> KIND
+  KIND -->|"行情 / 私有"| HUB --> FACET
+  KIND -->|"dataset"| DSHUB --> DATASET
+  KIND -->|"detail"| DETAIL --> FACET
+  FACET --> API
+  DATASET --> API
+  SCENE --> DATASET
+  PROV -->|"provideVenue(s) · provideDataset(s) · provideSceneBinding"| REG
+  REG --> ROUTER
+  REG --> DSHUB
+  REG --> DETAIL
 ```
 
 ## 注册
@@ -24,6 +59,62 @@ flowchart TB
 `plugin` 字段用于 `/dsh-invest/provider-status` 的归属表：manifest、dataset provider 与 provider 配置后端各带自己的 `plugin`。漏写不影响取数，但这个包不会出现在 provider 状态表里。
 
 provider 能把数据带进接口的扩展点包括：manifest 的切面、dataset provider，以及场景候选。`/dsh-invest/mux` 的 kind 清单由核心固定，provider 不能注册新的传输 kind；完整的 kind 清单以 `/dsh-invest/health` 的 `mux.kindIds` 为准。
+
+契约对象之间的关系：
+
+```mermaid
+classDiagram
+  direction LR
+  class VenueManifest {
+    <<contract>>
+    id
+    display
+    markets
+    facets
+  }
+  class DatasetProvider {
+    <<contract>>
+    id
+    plugin
+    delivery
+    read(ctx)
+    subscribe(ctx)
+  }
+  class SceneDeclaration {
+    <<contract>>
+    id
+    version
+    validate(data)
+  }
+  class SceneBinding {
+    <<contract>>
+    scene
+    sceneVersion
+    source
+    available()
+  }
+  class HistoryFacet {
+    caps
+    fetch(query, port)
+  }
+  class StreamFacet {
+    caps
+    connect(init)
+  }
+  class LakeFacet {
+    caps
+    create(port)
+  }
+  SceneDeclaration "1" o-- "*" SceneBinding : 候选
+  SceneBinding --> "1" DatasetProvider : source
+  SceneBinding ..> SceneDeclaration : sceneVersion = version
+  VenueManifest "1" *-- "0..1" HistoryFacet
+  VenueManifest "1" *-- "0..1" StreamFacet
+  VenueManifest "1" *-- "0..1" LakeFacet
+  note for VenueManifest "八种可选切面：<br/>catalog · history · snapshot · quote<br/>detail · stream · lake · execution"
+```
+
+`VenueManifest` 的切面由 provider 提供；`DatasetProvider` 供命名数据集，`SceneBinding` 通过 `source` 指向供数的 dataset，并用 `sceneVersion` 对齐场景声明的 `version`。完整的字段在 [VenueManifest 字段](./provider-manifest-fields)。
 
 ## 读一次
 
@@ -40,13 +131,17 @@ sequenceDiagram
   C->>R: GET /data/:venue/bars
   R->>R: 身份解析 · 候选过滤 · 场景排序
   R->>S: feed.bars(query)
-  S->>S: 5 秒内存窗口 · 实时尾巴 · 湖
-  S->>F: 未命中或需要上游
-  F->>F: LRU · 单飞
-  F->>P: fetch(query, port)
-  P-->>F: bars
-  F-->>S: bars + sources
-  S-->>R: asOf · stale
+  Note over S: 5 秒内存窗口 · 实时尾巴 · 湖热读
+  alt 命中
+    S-->>R: bars · asOf
+  else 未命中
+    S->>F: 同窗口单飞 · LRU
+    F->>P: fetch(query, port)
+    Note over P: 出站经 EgressPort
+    P-->>F: bars
+    F-->>S: bars · sources
+    S-->>R: bars · asOf / stale
+  end
   R-->>C: DataResult
 ```
 
@@ -73,27 +168,53 @@ sequenceDiagram
 
 页面只建一条 WebSocket：`/dsh-invest/mux`。实时数据都是这条连接上的逻辑订阅，由一个 `kind` 分派：
 
-```text
-界面组件 / 插件
-  → ctx.invest.data.subscribe(dataset, params) 或 .scene.subscribe(scene, params)
-  → 页面内按身份合并 need
-  → sub 帧（kind + key）
-  → host/mux/server：连接级订阅表、心跳、控制与数据两条队列
-  → host/mux/broker：身份去重、引用计数、30 秒宽限、last 回放
-  → kind 规划器
-       dataset      → DatasetHub → DatasetReader → provider
-       行情（8 种） → InvestHub → provider 的 stream 切面
-       私有（4 种） → InvestHub（身份里含凭据引用）
-       detail       → DetailService
-       执行会话     → ExecutorSessionApi
-       其它         → quotes / portfolios / watchlist / catalog / alerts / outbox
-  → frame（asOf / stale / source / degraded）/ status / err
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as 页面<br/>插件
+  participant M as mux/server
+  participant B as mux/broker
+  participant K as kind<br/>规划器
+  participant H as Hub<br/>DatasetHub
+  participant P as provider
+  U->>M: sub {kind, key}
+  M->>B: subscribe(req)
+  B->>K: plan(req)
+  K-->>B: identity · open
+  alt 同身份已有上游
+    B->>B: refs + 1（复用）
+  else 首次，或旧上游已死
+    B->>H: open(sink)
+    H->>P: read / subscribe / connect
+  end
+  P-->>H: 数据
+  H-->>B: frame
+  B-->>M: frame · status
+  M-->>U: frame · status
+  U->>M: 退订
+  M->>B: refs - 1
+  Note over B: 最后引用离开后等 30 秒；期间回来拿 replay
+  Note over M,B: 一条订阅的 err 只影响它自己
 ```
+
+页面内先按 need 合并，再由 `kind` 规划器分派：`dataset` 到 `DatasetHub`，行情与私有通道到 `InvestHub`，`detail` 到 `DetailService`，执行会话到 `ExecutorSessionApi`。闭集里还有 `quotes`、`portfolios`、`watchlist`、`catalog`、`alerts`、`outbox`。页面收到的帧带 `asOf` / `stale` / `source` / `degraded`，状态与失败分别是 `status` 与 `err` 帧。
 
 - **同身份只开一份上游。** 页面内先合并 need；宿主 broker 再按身份跨页面、跨标签页共享。最后一个引用离开后有 30 秒宽限；宽限内回来的订阅者拿到 `replay` 的最后一帧。
 - **两种投递。** `latest` 只留最后一帧，`journal` 按序投递每一帧；每个 `kind` 的投递语义在目录里声明。
 - **失败是一条帧。** 某条订阅的 `err` 或 `status` 不会打断同一连接上的其它订阅。连接的心跳、重连与退避在 mux 的传输层。页面隐藏时客户端把订阅标成 `active: false`，宿主停止投递。
 - **provider 只管连接。** `stream` 切面交出 `connect` 驱动；连接复用、断线重连、退订与宽限由 Hub 负责（见[实时流](./provider-streams)）。没有 `stream` 切面的源，图表按 3 秒间隔轮询 HTTP 的 `getBars`。
+
+broker 对同一订阅身份的引用计数与宽限：
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> Active: 首个 sub，open 上游
+  Active --> Active: 同身份 sub，refs + 1
+  Active --> Grace: 最后一个 ref 离开
+  Grace --> Active: 30 秒内回来，复用 last
+  Grace --> [*]: 30 秒到期，停上游
+```
 
 ## 数据集与场景
 
