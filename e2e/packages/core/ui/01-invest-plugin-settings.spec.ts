@@ -35,6 +35,8 @@ test('投资插件详情页里的通用、回放、代理分组', async ({ page 
   await expect(channelRow.getByTestId('settings-channel-update')).toBeVisible();
   const channelMenu = channelRow.getByTestId('settings-channel-menu');
   await expect(channelMenu).toHaveText(/latest/);
+  // 宿主的首次启动门可能在设置页画出来后过一拍再挂上来。
+  await passModalGates(page);
   await channelMenu.click();
   await page.getByRole('menuitem', { name: 'next', exact: true }).click();
   await expect(channelMenu).toHaveText(/next/, { timeout: 30_000 });

@@ -285,6 +285,9 @@ jobs:
                   path: suite.path,
                   platform: platform.id,
                   os: platform.runner,
+                  // 需要共享凭据的上游有全局配额；三平台同时打会互相吃 429。
+                  // 这类 suite 按 suite 串行，其余仍按平台并行。
+                  serial: (suite.needs?.length ?? 0) > 0,
                   scripted: (suite.env ?? {}).DSH_E2E_SCRIPTED_MODEL ?? "",
                   projects: (suite.env ?? {}).DSH_E2E_PROJECTS ?? "",
                   install: (suite.env ?? {}).DSH_E2E_INSTALL ?? "",
@@ -375,7 +378,7 @@ jobs:
       - name: 打包构建产物
         run: |
           set -euo pipefail
-          find packages integrations -type d -name lib -not -path '*/node_modules/*' -prune -print \
+          find packages integrations apps -type d -name lib -not -path '*/node_modules/*' -prune -print \
             | sort > /tmp/e2e-libs.txt
           tar -czf e2e-build.tgz -T /tmp/e2e-libs.txt
           echo "产物目录 $(wc -l < /tmp/e2e-libs.txt) 个，$(du -h e2e-build.tgz | cut -f1)"
@@ -426,8 +429,8 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     # 并发键必须带套件 id 与平台：放在 workflow 级会让矩阵里的 job 互相取消。
     concurrency:
-      group: e2e-${{ github.ref }}-${{ matrix.id }}-${{ matrix.platform }}
-      cancel-in-progress: true
+      group: e2e-${{ github.ref }}-${{ matrix.id }}-${{ matrix.serial && 'serial' || matrix.platform }}
+      cancel-in-progress: ${{ !matrix.serial }}
     # 这些只在对应套件被选中时才有意义；运行器从启动环境传给宿主，
     # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。
     env:

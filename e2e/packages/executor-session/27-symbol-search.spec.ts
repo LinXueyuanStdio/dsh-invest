@@ -87,9 +87,13 @@ async function mockDock(page: Page): Promise<void> {
     { ticker: 'BTC/USDT', venue: 'binance', market: 'spot', description: 'BTC / USDT' },
     { ticker: 'ETH/USDT', venue: 'binance', market: 'spot', description: 'ETH / USDT' },
   ];
-  await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rows }),
-  }));
+  await page.route('**/dsh-invest/catalog/search**', (route) => {
+    const q = (new URL(route.request().url()).searchParams.get('q') ?? '').toUpperCase();
+    const matches = q === '' ? rows : rows.filter((row) => row.ticker.includes(q));
+    return route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rows: matches }),
+    });
+  });
   const form = {
     currency: 'USDT',
     entries: [

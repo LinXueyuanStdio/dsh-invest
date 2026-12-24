@@ -5438,7 +5438,8 @@ const CSS = `
 @container dsh-invest-chart (max-width: 700px) {
   .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id^='dsh-invest.chart-more-'] {
     padding: 4px 5px;
-    gap: 5px;
+    gap: 0;
+    font-size: 0;
   }
 
   .dsh-invest-chart-canvas .vela-widget-topbar .vela-widget-tf {

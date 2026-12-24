@@ -98,7 +98,7 @@ test.describe('诊断：图表的实时数据路径', () => {
     }
     await openChart(page);
     await dismissOnboarding(page);
-    await expect(page.locator('.vela-widget-symbol')).toContainText('BTC/USDT', { timeout: 30_000 });
+    await expect(page.locator('.vela-widget-symbol')).toContainText(/BTC\s*\/\s*USDT/, { timeout: 30_000 });
     await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 30_000 });
 
     /*
