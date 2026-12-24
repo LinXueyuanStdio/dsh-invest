@@ -102,7 +102,7 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 | `profile.get` | host | headless | pure | 读取用户初步投资画像（首次引导问卷的产物） |
 | `profile.set` | host | headless | mutable | 写入用户初步投资画像（整份替换；未回答的字段缺席，不填默认值） |
 | `provider.configure` | host | headless | mutable | 写一个 provider 的配置（含 API Key） |
-| `provider.list` | host | headless | pure | 列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full") |
+| `provider.list` | host | headless | pure | 列出 provider 配置(默认只给 id/label/是否已配置;字段与值用 id 或 detail:"full";query 也匹配字段的 env 名) |
 | `quote.read` | host | headless | — | 批量读行情:最新价、前收、涨跌幅与成交;后台可用,不需要打开面板 |
 | `reconcile.list` | host | display | pure | 列出对账解决策略 |
 | `research.download_pdf` | host | headless | pure | 下载东财研报 PDF 到工作区 |
