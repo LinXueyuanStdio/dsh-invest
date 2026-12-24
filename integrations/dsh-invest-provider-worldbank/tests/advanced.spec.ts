@@ -315,7 +315,51 @@ describe('read worldbank:indicator（多维）', () => {
       },
       port: fake.port,
       signal: SIGNAL,
-    })).rejects.toThrow(/只有 3 个维度/);
+    })).rejects.toThrow(/没有额外维度/);
+  });
+});
+
+describe('非 Country 地区维度的三维库（SNM / CPS / IDD）', () => {
+  it('平铺被拒后按 concept 名走高级接口，Admin Region 当作 country 解析', async () => {
+    const fake = fakePort((url) => {
+      if (url.pathname.endsWith('/concepts')) {
+        return { body: conceptsBody(['Admin Region', 'Series', 'Time'], '5') };
+      }
+      if (url.pathname.includes('/v2/country/')) {
+        return { body: [{ message: [{ id: '120', key: 'Invalid value', value: 'invalid' }] }] };
+      }
+      return {
+        body: {
+          page: 1, pages: 1, per_page: 5000, total: 1, lastupdated: '2016-03-21',
+          source: {
+            id: '5', name: 'Subnational Malnutrition Database',
+            data: [{
+              variable: [
+                { concept: 'Admin Region', id: 'ALB_Central_AGG008', value: 'Albania, Central' },
+                { concept: 'Series', id: 'SN.SH.STA.MALN.ZS', value: 'Prevalence of underweight' },
+                { concept: 'Time', id: 'YR2014', value: '2014' },
+              ],
+              value: 4.9,
+            }],
+          },
+        },
+      };
+    });
+    const payload = await providerOf(INDICATOR_DATASET).read({
+      params: {
+        source: '5', indicator: 'SN.SH.STA.MALN.ZS', country: 'ALB_Central_AGG008',
+        from: '2014', to: '2014',
+      },
+      port: fake.port,
+      signal: SIGNAL,
+    }) as IndicatorPayload;
+    expect(fake.calls).toHaveLength(3);
+    expect(fake.calls[2]).toContain('/v2/sources/5/admin%20region/ALB_Central_AGG008/series/');
+    expect(payload.readings).toEqual([{
+      country: { id: 'ALB_Central_AGG008', name: 'Albania, Central' },
+      indicator: { id: 'SN.SH.STA.MALN.ZS', name: 'Prevalence of underweight' },
+      points: [{ date: '2014', value: 4.9 }],
+    }]);
   });
 });
 

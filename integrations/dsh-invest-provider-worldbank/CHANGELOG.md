@@ -30,6 +30,12 @@
   次国家 Population，要按它的码表给具体国家）、14 个 4 维库走多维接口、1 个无数据（85 SNG）。
 - `country` 参数的 `all` 保持小写（上游 `country/ALL` 回 400 HTML，`country/all` 才是全部
   国家）—— 17 个只有 `country/all` 才有数据的库靠它。
+- 复核 70 个可读 source 时补的健壮性：非标准时间标签（`2011-21W` / `2030 Target` /
+  `2001-2011`）原样保留、按开头年份落位；窗口按时间序号比较（季度库用缺省 frequency 也能
+  读到）；缺 country / indicator id 的行用名称兜底；`country` 接受次国家码
+  （`ALB_Central_AGG008` / `ID.AC` / `IND_...`）；非 Country 的地区维度（SNM 的
+  Admin Region、CPS 的 States、IDD 的 Provinces）按 concepts 的维度名走高级接口。
+  完整复核见 `docs/superpowers/specs/2026-12-24-worldbank-coverage-audit.md`。
 - `worldbank:sources` 每行加 `conceptCount`（3 = 平铺接口，4 = 多维接口）。
 - 宿主 `DatasetProvider` 新增可选 `readTimeoutMs`：worldbank 的 indicator / indicators /
   dimensions 分别放宽到 60 / 20 / 90 秒（多维库冷请求 6–24 秒、50 SNT 39 秒，8 秒缺省会把

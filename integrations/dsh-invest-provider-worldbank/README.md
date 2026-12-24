@@ -111,7 +111,7 @@ World Bank 的指标有两种读法，由 `source` 有多少个维度决定：
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `indicator` | 是 | 指标代码，如 `NY.GDP.MKTP.CD`。多个用 `;`（或 `,`）分隔；**指标数 × 国家数 ≤ 12** |
-| `country` | 是 | 国家或聚合地区代码：ISO 3166-1 alpha-3（`CHN`、`USA`），或 World Bank 的聚合码（`WLD`、`EAS`）。多个用 `;` / `,` 分隔 |
+| `country` | 是 | 国家或聚合地区代码：ISO 3166-1 alpha-3（`CHN`、`USA`），或 World Bank 的聚合码（`WLD`、`EAS`）；也收次国家区域码（`ALB_Central_AGG008`、`ID.AC`、`IND_Andhra_Pradesh_IN.AP_1485_IND002`）。多个用 `;` / `,` 分隔 |
 | `source` | 否 | 数据库 id，缺省 `2`（World Development Indicators）；清单见 `worldbank:sources` |
 | `frequency` | 否 | `year`（缺省）/ `quarter` / `month`；缺省由 `from` / `to` 的形状推断 |
 | `from` | 否 | 起始期：`YYYY`（年）/ `YYYY-MM`（月）/ `YYYY-Qn`（季）；也收上游写法 `2024M06` / `2024Q2`。缺省回看 `max(60, 4×limit)` 个周期（不早于 1960） |
@@ -135,6 +135,14 @@ World Bank 的指标有两种读法，由 `source` 有多少个维度决定：
   或缩小 `from` / 减少指标 / 国家。上游 CDN 会缓存响应，同一个请求热了以后是毫秒级。
 - 上游不支持服务端排序：本包按 `(country.id, indicator.id)` 排 readings，`points`
   升序（旧 → 新）。`value: null` 是缺测，跳过，绝不当 0。
+- 少数行的时间标签不是时间点（GSP 的 `2011-21W` / `2011-21S`、GPE 的 `2030 Target`、
+  CPS 的 `2001-2011`）：`date` 原样保留上游字符串，窗口按开头的 4 位年份判断（GSP 的非空
+  值只在这两个波次标签上）。没有年份的标签才跳过。
+- 窗口过滤按时间序号（年 / 季 / 月都换算成月份区间），不按粒度排除：季度库用缺省的
+  `frequency=year` 也能读到窗口内的季度点；`frequency` 只决定向 API 请求的 date 写法。
+- 次国家库（SNM 的 Admin Region、CPS 的 States、IDD 的 Provinces）的地区维度不叫 Country ——
+  `country` 参数填它们的区域码；平铺接口拒绝时按 concepts 的维度名（空格编码）改走高级接口。
+  有的行没有 `country.id` / `indicator.id`（SNP、IDD），用同行的 `value`（名称）兜底。
 
 ### 多维库（4 维）
 

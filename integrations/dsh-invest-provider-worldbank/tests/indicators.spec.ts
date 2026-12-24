@@ -202,6 +202,10 @@ describe('indicatorParamsOf', () => {
     expect(parsed.indicators).toEqual(['1.0.HCount.1.90usd']);
     expect(parsed.countries).toEqual(['CHN', 'USA']);
     expect(indicatorParamsOf({ indicator: 'SP.POP.TOTL', country: 'ALL' }).countries).toEqual(['all']);
+    // 次国家码原样保留（大小写敏感）：SNM / CPS / IDD 的码表。
+    expect(indicatorParamsOf({ indicator: 'SN.SH.STA.MALN.ZS', country: 'ALB_Central_AGG008' }).countries)
+      .toEqual(['ALB_Central_AGG008']);
+    expect(indicatorParamsOf({ indicator: 'BPK.AUD.SUBN', country: 'ID.AC' }).countries).toEqual(['ID.AC']);
   });
 
   it('日期形状推断粒度；from 与 to 形状必须一致', () => {
@@ -348,9 +352,12 @@ describe('parseIndicatorRows', () => {
     const gdp = payload.readings[0]!;
     expect(gdp.indicator.name).toBe('GDP (current US$)');
     expect(gdp.country.name).toBe('CHN');
+    // 窗口内的季度行也保留（窗口按时间序号比较，不再按粒度丢弃）—— 这是季度库
+    // 用缺省年度 frequency 也能读到的原因。
     expect(gdp.points).toEqual([
       { date: '2023', value: 18270356654533.2 },
       { date: '2024', value: 18729668435848 },
+      { date: '2024-06', value: 1 },
     ]);
     expect(payload.readings[1]!.points).toEqual([{ date: '2024', value: 1408975000 }]);
   });
@@ -381,11 +388,52 @@ describe('parseIndicatorRows', () => {
     expect(payload.readings[0]!.points.map((one) => one.date)).toEqual(['2024-01', '2024-02', '2024-03']);
   });
 
-  it('行形状变了（缺 id / 日期不是时间标签）→ upstream-error', () => {
+  it('缺 id → upstream-error；非时间标签（GSP 的 2011-21W / GPE 的 2030 Target）跳过', () => {
     expect(() => parseIndicatorRows([{ date: '2024', value: 1 }], params, window))
       .toThrow(DatasetError);
-    expect(() => parseIndicatorRows([row('CHN', 'NY.GDP.MKTP.CD', 'not a date', 1)], params, window))
-      .toThrow(/日期形状/);
+    expect(parseIndicatorRows([
+      row('CHN', 'NY.GDP.MKTP.CD', '2024', 1),
+      row('CHN', 'NY.GDP.MKTP.CD', 'not a date', 2),
+      row('CHN', 'NY.GDP.MKTP.CD', '2011-21W', 3),
+    ], params, window).readings[0]!.points).toEqual([{ date: '2024', value: 1 }]);
+  });
+
+  it('波次 / 目标这类非时间标签保留原字符串，按开头年份判断窗口与排序', () => {
+    const params = indicatorParamsOf({
+      indicator: 'per_allsp.adq_ep_preT_tot', country: 'EAS', source: '29', from: '2011', to: '2011',
+    });
+    const payload = parseIndicatorRows([
+      row('EAS', 'per_allsp.adq_ep_preT_tot', '2011-21W', 115.6),
+      row('EAS', 'per_allsp.adq_ep_preT_tot', '2011', 7),
+      row('EAS', 'per_allsp.adq_ep_preT_tot', '2011-21S', 115.6),
+    ], params, { from: '2011', to: '2011' });
+    expect(payload.readings[0]!.points).toEqual([
+      { date: '2011', value: 7 },
+      { date: '2011-21S', value: 115.6 },
+      { date: '2011-21W', value: 115.6 },
+    ]);
+  });
+
+  it('季度数据在缺省 frequency=year 下也能读到（窗口按时间序号比较）', () => {
+    const params = indicatorParamsOf({ indicator: 'DP.DOD.DECD.CR.BC', country: 'AUT', source: '20' });
+    expect(params.granularity).toBe('year');
+    const payload = parseIndicatorRows([
+      row('AUT', 'DP.DOD.DECD.CR.BC', '2024Q2', 69842739141.8),
+      row('AUT', 'DP.DOD.DECD.CR.BC', '1990Q1', 1),
+    ], params, indicatorWindowOf(params, NOW));
+    expect(payload.readings[0]!.points.at(-1)).toEqual({ date: '2024-Q2', value: 69842739141.8 });
+  });
+
+  it('country id 缺失时用 country 名称兜底（SNP / IDD 的次国家行）', () => {
+    const payload = parseIndicatorRows([{
+      indicator: { id: 'BPK.AUD.SUBN', value: 'BPK Audit' },
+      country: { id: '', value: 'Aceh' },
+      countryiso3code: '',
+      date: '2020',
+      value: 7,
+    }], indicatorParamsOf({ indicator: 'BPK.AUD.SUBN', country: 'ID.AC', source: '45', from: '2020', to: '2020' }), { from: '2020', to: '2020' });
+    expect(payload.readings[0]!.country).toEqual({ id: 'Aceh', name: 'Aceh' });
+    expect(payload.readings[0]!.points).toEqual([{ date: '2020', value: 7 }]);
   });
 });
 

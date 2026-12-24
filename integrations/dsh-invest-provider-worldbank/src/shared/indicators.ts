@@ -41,8 +41,8 @@ export const SERIES_MAX = 12;
 /** 指标代码的最大长度。 */
 export const INDICATOR_CODE_MAX = 64;
 
-/** 国家代码的最大长度。 */
-export const COUNTRY_CODE_MAX = 8;
+/** 国家 / 次国家区域代码的最大长度。 */
+export const COUNTRY_CODE_MAX = 128;
 
 /** 关键字参数的最大长度。 */
 export const QUERY_MAX = 64;

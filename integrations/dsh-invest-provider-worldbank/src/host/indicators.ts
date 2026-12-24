@@ -235,9 +235,9 @@ function conceptKey(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-/** concept 名 → URL 段（`Counterpart-Area` → `counterpart-area`）。 */
+/** concept 名 → URL 段（原样小写；空格由调用方编码成 `%20`）。 */
 function conceptPath(concept: string): string {
-  return concept.toLowerCase().replace(/\s+/g, '-');
+  return concept.toLowerCase();
 }
 
 /**
@@ -288,17 +288,23 @@ function indicatorCodesOf(raw: unknown): readonly string[] {
 }
 
 /**
- * 国家 / 聚合地区代码列表（统一大写）。
+ * 国家 / 聚合地区 / 次国家区域代码列表。
  *
- * 例外：`all` 必须保持小写 —— 上游 `country/ALL` 回 400 HTML，`country/all` 才是
- * 「所有国家」。它也是读 17 个只有 `country/all` 才有数据的库的唯一入口。
+ * 2–4 位纯字母统一大写（ISO3 与聚合码）；次国家码（`ALB_Central_AGG008`、`ID.AC`、
+ * `IN-TOTST`）原样保留 —— 它们来自 SNM / CPS / IDD 这类库自己的码表，大小写敏感。
+ * `all` 必须保持小写：上游 `country/ALL` 回 400 HTML，`country/all` 才是「所有国家」。
  */
 function countryCodesOf(raw: unknown): readonly string[] {
-  const codes = [...new Set(codesOf(raw, 'country')
-    .map((one) => (one.toLowerCase() === 'all' ? 'all' : one.toUpperCase())))];
+  const codes = [...new Set(codesOf(raw, 'country').map((one) => {
+    if (one.toLowerCase() === 'all') return 'all';
+    return /^[A-Za-z]{2,4}$/.test(one) ? one.toUpperCase() : one;
+  }))];
   for (const code of codes) {
-    if (code.length > COUNTRY_CODE_MAX || !(code === 'all' || /^[A-Z]{2,4}$/.test(code))) {
-      throw new DatasetError('bad-args', `country 不是合法的国家 / 地区代码（如 CHN、USA、WLD）：${code}`);
+    if (code === 'all') continue;
+    const iso = /^[A-Z]{2,4}$/.test(code);
+    const region = /^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$/.test(code);
+    if (code.length > COUNTRY_CODE_MAX || !(iso || region)) {
+      throw new DatasetError('bad-args', `country 不是合法的国家 / 地区代码（如 CHN、USA、WLD、ALB_Central_AGG008）：${code}`);
     }
   }
   return codes;
@@ -552,20 +558,24 @@ export function parseIndicatorRows(
     if (!isRecord(raw)) throw new DatasetError('upstream-error', 'World Bank 指标响应里有不是对象的行。');
     const indicatorNode = raw['indicator'];
     const countryNode = raw['country'];
-    const indicatorId = isRecord(indicatorNode) ? textOf(indicatorNode['id']) : undefined;
-    const countryId = textOf(raw['countryiso3code']) ?? (isRecord(countryNode) ? textOf(countryNode['id']) : undefined);
+    const indicatorId = isRecord(indicatorNode)
+      ? (textOf(indicatorNode['id']) ?? textOf(indicatorNode['value']))
+      : undefined;
+    const countryId = textOf(raw['countryiso3code'])
+      ?? (isRecord(countryNode) ? (textOf(countryNode['id']) ?? textOf(countryNode['value'])) : undefined);
     if (!isRecord(indicatorNode) || !isRecord(countryNode) || indicatorId === undefined || countryId === undefined) {
       throw new DatasetError('upstream-error', 'World Bank 指标响应缺 indicator / country id。');
     }
     const rawDate = raw['date'];
-    const period = typeof rawDate === 'string' ? normalizePeriod(rawDate) : undefined;
-    if (period === undefined) {
-      throw new DatasetError('upstream-error', `World Bank 指标的日期形状变了：${String(rawDate)}`);
-    }
+    if (typeof rawDate !== 'string') continue;
+    const normalized = normalizePeriod(rawDate);
+    const span = normalized !== undefined ? ordinalOf(normalized) : looseYearSpan(rawDate);
+    // 少数库有非时间标签的行（GSP 的 `2011-21W`、GPE 的 `2030 Target`、CPS 的
+    // `2001-2011`）：日期原样保留，窗口按开头的年份判断。连年份都没有的跳过。
+    if (span === undefined || !spanInWindow(span, window)) continue;
+    const period = normalized ?? rawDate.trim();
     const value = numberOf(raw['value']);
     if (value === undefined) continue;
-    if (granularityOf(period) !== params.granularity) continue;
-    if (period < window.from || period > window.to) continue;
 
     const indicator: NamedRef = {
       id: indicatorId,
@@ -584,11 +594,15 @@ export function parseIndicatorRows(
     group.points.push({ date: period, value });
   }
 
+  const startOf = (date: string): number => {
+    const normalized = normalizePeriod(date);
+    return ordinalOf(normalized ?? date)?.start ?? looseYearSpan(date)?.start ?? 0;
+  };
   const readings: IndicatorReading[] = [...groups.values()].map((group) => ({
     country: group.country,
     indicator: group.indicator,
     points: group.points
-      .sort((left, right) => compareText(left.date, right.date))
+      .sort((left, right) => startOf(left.date) - startOf(right.date) || compareText(left.date, right.date))
       .slice(-params.limit),
   }));
   readings.sort((left, right) => compareText(left.country.id, right.country.id)
@@ -660,6 +674,34 @@ function inWindow(period: string, window: IndicatorWindow): boolean {
   const from = ordinalOf(window.from);
   const to = ordinalOf(window.to);
   if (span === undefined || from === undefined || to === undefined) return false;
+  return span.end >= from.start && span.start <= to.end;
+}
+
+/**
+ * 非标准时间标签按开头的 4 位年份落位。
+ *
+ * GSP 的 `2011-21W` / `2011-21S`（调查波次）、GPE 的 `2030 Target`（预测目标）、
+ * CPS 的 `2001-2011`（区间）都不是时间点；丢掉它们会让 GSP 整个源读出来是空的
+ * （实测它的非空值只在这两个波次标签上）。日期原样返回，窗口按年份判断。
+ * @param label - 上游的 date 字符串。
+ * @returns 年份的月份区间；没有合理年份时 undefined。
+ */
+function looseYearSpan(label: string): { readonly start: number; readonly end: number } | undefined {
+  const match = /^\s*(\d{4})/.exec(label);
+  if (match === null) return undefined;
+  const year = Number(match[1]);
+  if (year < 1900 || year > 2200) return undefined;
+  return { start: year * 12, end: year * 12 + 11 };
+}
+
+/** 一个月份区间是否与窗口相交。 */
+function spanInWindow(
+  span: { readonly start: number; readonly end: number },
+  window: IndicatorWindow,
+): boolean {
+  const from = ordinalOf(window.from);
+  const to = ordinalOf(window.to);
+  if (from === undefined || to === undefined) return false;
   return span.end >= from.start && span.start <= to.end;
 }
 
@@ -740,31 +782,40 @@ export function parseAdvancedRows(
   for (const raw of data) {
     if (!isRecord(raw)) throw new DatasetError('upstream-error', 'World Bank 多维指标响应里有不是对象的行。');
     const vars = variablesOf(raw['variable']);
-    const country = vars.get('country');
     const series = vars.get('series');
     const time = vars.get('time');
-    if (country === undefined || series === undefined || time === undefined) {
-      throw new DatasetError('upstream-error', 'World Bank 多维指标行缺 Country / Series / Time 维度。');
+    const nonCore = [...vars.values()].filter((one) => {
+      const key = conceptKey(one.concept);
+      return key !== 'series' && key !== 'time';
+    });
+    // 多数库的地区维度叫 Country；SNM / CPS / IDD 叫 Admin Region / States / Provinces。
+    const region = nonCore.find((one) => conceptKey(one.concept) === 'country') ?? nonCore[0];
+    if (region === undefined || series === undefined || time === undefined) {
+      throw new DatasetError('upstream-error', 'World Bank 多维指标行缺区域 / Series / Time 维度。');
     }
     const period = periodOfTimeId(time.id, time.value);
     const value = numberOf(raw['value']);
     if (period === undefined || value === undefined) continue;
     if (!inWindow(period, window)) continue;
 
-    const dimensions: ReadingDimension[] = [...vars.values()]
-      .filter((one) => {
-        const key = conceptKey(one.concept);
-        return key !== 'country' && key !== 'series' && key !== 'time';
-      })
+    const dimensions: ReadingDimension[] = nonCore
+      .filter((one) => one !== region)
       .map((one) => ({ concept: one.concept, id: one.id, label: one.value }))
       .sort((left, right) => compareText(left.concept, right.concept) || compareText(left.id, right.id));
 
-    const key = [country.id, series.id, ...dimensions.map((one) => `${one.concept}\u0001${one.id}`)]
+    // SNM 的数据行把 Admin Region 的 id 一律写成 "Subnational level data."（实测），
+    // 不能拿它分组；单区域请求用调用方的 code，多区域 / all 用名称兜底。
+    const singleCountry = params.countries.length === 1 && params.countries[0] !== 'all'
+      ? params.countries[0]
+      : undefined;
+    const regionId = singleCountry
+      ?? (/^[A-Za-z0-9._-]+$/.test(region.id) && !region.id.endsWith('.') ? region.id : region.value);
+    const key = [regionId, series.id, ...dimensions.map((one) => `${one.concept}\u0001${one.id}`)]
       .join('\u0000');
     let group = groups.get(key);
     if (group === undefined) {
       group = {
-        country: { id: country.id, name: country.value },
+        country: { id: regionId, name: region.value },
         indicator: { id: series.id, name: series.value },
         dimensions,
         points: [],
@@ -809,7 +860,7 @@ function advancedUrl(
   perPage: number,
 ): string {
   const path = segments
-    .map(([concept, value]) => `/${concept}/${encodeURIComponent(value)}`)
+    .map(([concept, value]) => `/${encodeURIComponent(concept)}/${encodeURIComponent(value)}`)
     .join('');
   return `${API_BASE}/sources/${source}${path}/data?format=json&per_page=${perPage}&page=${page}`;
 }
@@ -854,26 +905,50 @@ async function readAdvancedOnce(
   return payload;
 }
 
+/** 一个数据库的维度角色：地区（Country / Admin Region / States …）与额外维度。 */
+interface ConceptRoles {
+  readonly region?: WbConcept;
+  readonly extras: readonly WbConcept[];
+}
+
 /**
- * 按 concepts 校验 dimensions（少了哪个、哪个不存在），全部合法时返回额外维度。
+ * 把 concepts 分成「地区」和「额外维度」。
+ *
+ * 多数库的地区维度叫 Country；SNM / CPS / IDD / RWR 那几个叫 Admin Region / States /
+ * Provinces / Receiving Countries —— 它们同样由 `country` 参数给值。没有 Country 时，
+ * 剩下的唯一一个非 Series/Time 维度就当地区。
+ * @param concepts - 该库的维度。
+ * @returns 地区与额外维度。
+ */
+function conceptRoles(concepts: readonly WbConcept[]): ConceptRoles {
+  const rest = concepts.filter((one) => {
+    const key = conceptKey(one.id);
+    return key !== 'series' && key !== 'time';
+  });
+  const named = rest.find((one) => conceptKey(one.id) === 'country');
+  if (named !== undefined) return { region: named, extras: rest.filter((one) => one !== named) };
+  if (rest.length === 1) return { region: rest[0]!, extras: [] };
+  return { extras: rest };
+}
+
+/**
+ * 按 concepts 校验 dimensions（少了哪个、哪个不存在），全部合法时返回维度角色。
  * @param concepts - 该库的维度。
  * @param params - 规范化后的参数。
- * @returns 额外维度。
+ * @returns 维度角色。
  * @throws DatasetError `bad-args`。
  */
 function validateDimensions(
   concepts: readonly WbConcept[],
   params: IndicatorParams,
-): readonly WbConcept[] {
-  const extra = concepts.filter((one) => {
-    const key = conceptKey(one.id);
-    return key !== 'country' && key !== 'series' && key !== 'time';
-  });
+): ConceptRoles {
+  const roles = conceptRoles(concepts);
+  const extra = roles.extras;
   if (extra.length === 0) {
-    throw new DatasetError(
-      'bad-args',
-      `数据库 ${params.source} 只有 3 个维度，走平铺接口，不要传 dimensions。`,
-    );
+    if (params.dimensions !== undefined) {
+      throw new DatasetError('bad-args', `数据库 ${params.source} 没有额外维度，不要传 dimensions。`);
+    }
+    return roles;
   }
   const extraKeys = new Set(extra.map((one) => conceptKey(one.id)));
   const unknown = Object.keys(params.dimensions ?? {})
@@ -893,7 +968,7 @@ function validateDimensions(
       + `先用 worldbank:dimensions（source=${params.source}）查维度取值，再用 dimensions: { ${hint} } 指定。`,
     );
   }
-  return extra;
+  return roles;
 }
 
 /**
@@ -932,12 +1007,14 @@ async function readAdvancedIndicator(
       throw error;
     }
   }
-  validateDimensions(listed.concepts, params);
+  const roles = validateDimensions(listed.concepts, params);
   const segments: (readonly [string, string])[] = listed.concepts.map((concept) => {
     const key = conceptKey(concept.id);
-    if (key === 'country') return [conceptPath(concept.id), params.countries.join(';')] as const;
     if (key === 'series') return [conceptPath(concept.id), params.indicators.join(';')] as const;
     if (key === 'time') return [conceptPath(concept.id), 'all'] as const;
+    if (roles.region !== undefined && concept.id === roles.region.id) {
+      return [conceptPath(concept.id), params.countries.join(';')] as const;
+    }
     return [conceptPath(concept.id), dimensionValue(params.dimensions, concept.id) ?? 'all'] as const;
   });
   return readAdvancedOnce(fetch, params, window, segments);
@@ -971,7 +1048,8 @@ async function readIndicator(
     } catch {
       throw error;
     }
-    if (listed.concepts.length <= 3) throw error;
+    const roles = conceptRoles(listed.concepts);
+    if (roles.extras.length === 0 && conceptKey(roles.region?.id ?? '') === 'country') throw error;
     return readAdvancedIndicator(fetch, params, window, listed);
   }
 }
