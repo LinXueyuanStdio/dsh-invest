@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { LayoutFooter } from '../components/layout-footer.tsx';
+import { CryptoDerivatives } from '../components/modules/crypto-derivatives.tsx';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import { SCENE_CRYPTO_TOP } from '../../shared/scenes.ts';
 import { SCENE_CRYPTO_GLOBAL } from '../../shared/surface-scenes.ts';
@@ -184,6 +185,12 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
           <ModuleSlot prefs={prefs} id="crypto.losers">{board(t('crypto.losers'), 'coin-losers', losers)}</ModuleSlot>
         </div>
       </Section>
+      <CryptoDerivatives
+        data={data}
+        localeSource={localeSource}
+        nonce={nonce}
+        {...(props.onDataTime === undefined ? {} : { onDataTime: props.onDataTime })}
+      />
       <LayoutFooter pageKey="crypto" localeSource={localeSource} />
     </div>
   );

@@ -74,6 +74,17 @@ describe('分类注册表', () => {
     expect(byId.get('gold')?.datasets).toEqual(['market:metals']);
     expect(byId.get('convertible')?.datasets).toEqual(['market:convertible-ranking']);
     expect(byId.get('etf')?.datasets).toEqual(['market:etf-ranking']);
-    expect(byId.get('crypto')?.datasets).toEqual(['market:crypto-top', 'market:crypto-global']);
+    expect(byId.get('crypto')?.datasets).toEqual([
+      'market:crypto-top',
+      'market:crypto-global',
+      'market:crypto-liquidation-rank',
+      'market:crypto-exchange-rank',
+      'market:crypto-perp-pairs',
+      'market:crypto-long-short',
+      'market:crypto-etf-flows',
+      'market:crypto-max-pain',
+      'market:crypto-exchange-balance',
+      'market:crypto-basis',
+    ]);
   });
 });

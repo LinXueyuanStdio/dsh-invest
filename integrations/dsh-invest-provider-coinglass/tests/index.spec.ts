@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { DatasetProvider, InvestHostCtx, ProviderConfigBackend } from 'dsh-invest';
+import type { DatasetProvider, InvestHostCtx, ProviderConfigBackend, SceneBinding } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
 interface Harness {
   readonly ctx: InvestHostCtx;
   readonly datasets: DatasetProvider[];
   readonly configs: ProviderConfigBackend[];
+  readonly bindings: SceneBinding[];
   readonly dispose: () => void;
 }
 
 function harness(options: { readonly config?: boolean } = {}): Harness {
   const datasets: DatasetProvider[] = [];
   const configs: ProviderConfigBackend[] = [];
+  const bindings: SceneBinding[] = [];
   const disposers: Array<() => void> = [];
   const ctx = {
     logger: () => ({ warn: () => { /* 诊断在这一层不断言 */ } }),
@@ -25,6 +27,12 @@ function harness(options: { readonly config?: boolean } = {}): Harness {
         datasets.push(...batch);
         return () => {
           datasets.length = 0;
+        };
+      },
+      provideSceneBinding(binding: SceneBinding) {
+        bindings.push(binding);
+        return () => {
+          bindings.length = 0;
         };
       },
       ...(options.config === false ? {} : {
@@ -41,6 +49,7 @@ function harness(options: { readonly config?: boolean } = {}): Harness {
     ctx,
     datasets,
     configs,
+    bindings,
     dispose: () => { for (const one of disposers) one(); },
   };
 }
@@ -51,7 +60,7 @@ describe('apply', () => {
     expect(inject).toEqual(['invest']);
   });
 
-  it('注册四个 dataset，全部带 plugin 归属；撤销后清空', () => {
+  it('注册 18 个 dataset，全部带 plugin 归属；撤销后清空', () => {
     const h = harness();
     apply(h.ctx);
     expect(h.datasets.map((one) => one.id)).toEqual([
@@ -59,6 +68,20 @@ describe('apply', () => {
       'coinglass:open-interest',
       'coinglass:funding-rate',
       'coinglass:etf-flows',
+      'coinglass:exchange-rank',
+      'coinglass:pairs-markets',
+      'coinglass:liquidation-coins',
+      'coinglass:liquidation-exchanges',
+      'coinglass:open-interest-exchanges',
+      'coinglass:long-short-ratio',
+      'coinglass:funding-rate-weighted',
+      'coinglass:option-max-pain',
+      'coinglass:option-info',
+      'coinglass:basis',
+      'coinglass:cgdi',
+      'coinglass:cdri',
+      'coinglass:coinbase-premium',
+      'coinglass:exchange-balance-list',
     ]);
     for (const one of h.datasets) expect(one.plugin).toBe('dsh-invest-provider-coinglass');
     h.dispose();
@@ -76,10 +99,34 @@ describe('apply', () => {
     expect(h.configs).toEqual([]);
   });
 
+  it('注册八个场景绑定（source → scene 一一对应），撤销后清空', () => {
+    const h = harness();
+    apply(h.ctx);
+    expect(h.bindings).toHaveLength(8);
+    expect(h.bindings.map((one) => one.scene)).toEqual([
+      'market:crypto-liquidation-rank',
+      'market:crypto-exchange-rank',
+      'market:crypto-perp-pairs',
+      'market:crypto-long-short',
+      'market:crypto-etf-flows',
+      'market:crypto-max-pain',
+      'market:crypto-exchange-balance',
+      'market:crypto-basis',
+    ]);
+    for (const one of h.bindings) {
+      expect(one.plugin).toBe('dsh-invest-provider-coinglass');
+      expect(one.sceneVersion).toBe(1);
+    }
+    expect(h.bindings.find((one) => one.scene === 'market:crypto-liquidation-rank')?.source)
+      .toBe('coinglass:liquidation-coins');
+    h.dispose();
+    expect(h.bindings).toEqual([]);
+  });
+
   it('宿主没有 provider 配置面时仍注册 dataset，不抛错', () => {
     const h = harness({ config: false });
     expect(() => apply(h.ctx)).not.toThrow();
-    expect(h.datasets).toHaveLength(4);
+    expect(h.datasets).toHaveLength(18);
     expect(h.configs).toEqual([]);
   });
 });

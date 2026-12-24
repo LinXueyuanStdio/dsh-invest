@@ -69,7 +69,7 @@ describe('PAGE_MODULES', () => {
 
   it('默认顺序就是表里的顺序，全部显示', () => {
     expect(defaultOrderOf('global')).toEqual(['global.cross-asset', 'global.indices', 'global.futures', 'global.movers', 'global.news']);
-    expect(defaultOrderOf('crypto')).toHaveLength(5);
+    expect(defaultOrderOf('crypto')).toHaveLength(13);
   });
 });
 

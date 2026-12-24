@@ -3942,6 +3942,95 @@ export const MARKET_CSS = `
     font-size: 16px;
   }
 }
+
+/* ── 加密衍生品卡片 ───────────────────────────────────────────────────── */
+
+.dsh-invest-market-section-note {
+  margin: -2px 0 0;
+  color: var(--market-muted);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.dsh-invest-market-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.dsh-invest-market-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--market-text);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-table th {
+  padding: 0 0 3px 8px;
+  color: var(--market-muted);
+  font-size: 9.5px;
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-table th:first-child,
+.dsh-invest-market-table td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.dsh-invest-market-table td {
+  padding: 4px 0 4px 8px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-table tbody tr + tr td {
+  border-top: 1px solid var(--market-border);
+}
+
+.dsh-invest-market-table td.is-up {
+  color: var(--market-up);
+}
+
+.dsh-invest-market-table td.is-down {
+  color: var(--market-down);
+}
+
+.dsh-invest-market-table-title {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.dsh-invest-market-table-sub {
+  display: block;
+  color: var(--market-muted);
+  font-size: 9.5px;
+  line-height: 1.3;
+}
+
+.dsh-invest-market-crypto-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dsh-invest-market-crypto-metric-value {
+  color: var(--market-text);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-crypto-metric-caption {
+  color: var(--market-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
 `;
 
 /** 样式元素 id（幂等注入的判据）。 */

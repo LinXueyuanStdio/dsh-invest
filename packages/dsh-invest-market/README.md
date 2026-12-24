@@ -21,7 +21,7 @@
 A 股页内分「大盘 / 板块 / 个股」三段（指数含分时、脉搏、涨跌分布、大小盘、涨跌停、
 昨日涨停表现、资金、涨停、龙虎榜、排行、板块热力与热点）；港股/美股是分组报价板 + 涨跌榜（指数与个股点开都有 K 线），期货/黄金是分组报价板（同样有 K 线）；ETF 是一张行情板
 （读数带 + 成交额/涨幅/跌幅切换，宽栏并排），可转债画三张榜，加密货币是总览 +
-四张榜单，点一行打开 Binance 详情（有 K 线）。配了理杏仁
+四张榜单 + 一组「加密衍生品」卡（CoinGlass，需 Key），点一行打开 Binance 详情（有 K 线）。配了理杏仁
 Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息率 + 十年分位），ETF 页多
 一段「ETF 概况」（类型 / 成立日 / 最新净值）。十个分类都有真实数据源。
 
@@ -70,6 +70,7 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
 | 场内 ETF（成交额 / 涨幅 / 跌幅各前 10） | `eastmoney:etf-quotes` | `dsh-invest-provider-eastmoney` |
 | 加密货币（市值 / 成交额 / 24h 涨跌） | `coingecko:top-coins` | `dsh-invest-provider-coingecko` |
 | 加密市场总览（总市值 / 24h 成交额 / BTC 占比） | `coingecko:global-stats` | `dsh-invest-provider-coingecko` |
+| 加密衍生品（清算榜 / 交易所排行 / BTC 永续 / 多空比 / ETF 流量 / 最大痛点 / 交易所余额 / 基差） | 8 个 `market:crypto-*` 场景 → `coinglass:*` | `dsh-invest-provider-coinglass`（需 API Key） |
 | 要闻 / 快讯 | `eastmoney:headlines` / `flash` | `dsh-invest-provider-eastmoney` |
 | 指数成分股（详情页 tab） | `eastmoney:index-constituents` | `dsh-invest-provider-eastmoney` |
 | 指数估值（A 股 / 港股 / 美股，需 Token） | `lixinger:index-fundamental` | `dsh-invest-provider-lixinger` |

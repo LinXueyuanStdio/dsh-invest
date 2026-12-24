@@ -26,6 +26,7 @@ import { LIVE_SCENES } from './live-scenes.ts';
 import { MARGIN_SCENES } from './margin-scene.ts';
 import { MOVERS_SCENES } from './movers-scene.ts';
 import { SIZE_STYLE_SCENES } from './size-scene.ts';
+import { CRYPTO_DERIVATIVE_SCENES } from './crypto-derivative-scenes.ts';
 import { scenePath } from './scene-title.ts';
 import { SURFACE_SCENES } from './surface-scenes.ts';
 import { isNumber, isRecord, isText, type Verdict } from './scene-validate.ts';
@@ -246,4 +247,5 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   ...CROSS_ASSET_SCENES,
   ...LIVE_SCENES,
   ...SURFACE_SCENES,
+  ...CRYPTO_DERIVATIVE_SCENES,
 ];

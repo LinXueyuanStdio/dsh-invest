@@ -29,7 +29,7 @@ function bad(message: string): never {
 }
 
 /** 币种符号（大写）。 */
-function coinOf(params: Readonly<Record<string, unknown>>): string {
+export function coinOf(params: Readonly<Record<string, unknown>>): string {
   const raw = params['coin'];
   if (typeof raw !== 'string' || raw.trim() === '') bad('coin 必填，例如 BTC');
   const coin = raw.trim().toUpperCase();
@@ -38,7 +38,7 @@ function coinOf(params: Readonly<Record<string, unknown>>): string {
 }
 
 /** 交易所名。 */
-function exchangeOf(params: Readonly<Record<string, unknown>>, key: 'exchange'): string {
+export function exchangeOf(params: Readonly<Record<string, unknown>>, key: 'exchange'): string {
   const raw = params[key];
   if (typeof raw !== 'string' || raw.trim() === '') bad(`${key} 必填，例如 Binance`);
   const value = raw.trim();
@@ -47,7 +47,7 @@ function exchangeOf(params: Readonly<Record<string, unknown>>, key: 'exchange'):
 }
 
 /** 交易对符号。 */
-function symbolOf(params: Readonly<Record<string, unknown>>): string {
+export function symbolOf(params: Readonly<Record<string, unknown>>): string {
   const raw = params['symbol'];
   if (typeof raw !== 'string' || raw.trim() === '') bad('symbol 必填，例如 BTCUSDT');
   const value = raw.trim();
@@ -69,7 +69,7 @@ function exchangesOf(params: Readonly<Record<string, unknown>>): readonly string
 }
 
 /** `interval`；缺省 `1d`。 */
-function intervalOf(params: Readonly<Record<string, unknown>>): CoinglassInterval {
+export function intervalOf(params: Readonly<Record<string, unknown>>): CoinglassInterval {
   const raw = params['interval'];
   if (raw === undefined) return DEFAULT_INTERVAL;
   if (typeof raw !== 'string') bad(`interval 只接受 ${INTERVALS.join(' / ')}`);
@@ -81,7 +81,7 @@ function intervalOf(params: Readonly<Record<string, unknown>>): CoinglassInterva
 }
 
 /** `limit`（整数，带上下限与缺省）。 */
-function limitOf(raw: unknown, range: LimitRange, label = 'limit'): number {
+export function limitOf(raw: unknown, range: LimitRange, label = 'limit'): number {
   if (raw === undefined) return range.default;
   if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < range.min || raw > range.max) {
     bad(`${label} 必须是 ${range.min}–${range.max} 的整数`);
@@ -192,7 +192,7 @@ export function etfFlowsParamsOf(params: Readonly<Record<string, unknown>>): Etf
 }
 
 /** 拼一个 CoinGlass 请求 URL。 */
-function urlOf(path: string, query: Readonly<Record<string, string | number>> = {}): string {
+export function urlOf(path: string, query: Readonly<Record<string, string | number>> = {}): string {
   const url = new URL(path, API_BASE);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, String(value));
   return url.toString();

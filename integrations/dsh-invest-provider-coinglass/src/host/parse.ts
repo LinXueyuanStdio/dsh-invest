@@ -16,14 +16,14 @@ import type {
 } from '../shared/datasets.ts';
 
 /** 普通对象（不含数组）。 */
-function recordOf(value: unknown): Record<string, unknown> | undefined {
+export function recordOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown>
     : undefined;
 }
 
 /** 有限数；上游把数值给成字符串。 */
-function numberOf(value: unknown): number | undefined {
+export function numberOf(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   if (typeof value === 'string' && value.trim() !== '') {
     const parsed = Number(value);
@@ -40,7 +40,7 @@ function codeText(value: unknown): string | undefined {
 }
 
 /** 毫秒时间戳（正整数）。 */
-function timeOf(value: unknown): number | undefined {
+export function timeOf(value: unknown): number | undefined {
   const parsed = numberOf(value);
   return parsed !== undefined && Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
@@ -76,7 +76,7 @@ export function dataArrayOf(body: unknown): readonly unknown[] | undefined {
  *
  * 混入的坏行直接丢掉；如果 `rows` 非空却一行都认不出，返回 undefined（形状可能变了）。
  */
-function parsePoints<T extends { readonly time: number }>(
+export function parsePoints<T extends { readonly time: number }>(
   rows: readonly unknown[],
   parse: (record: Record<string, unknown>) => T | undefined,
 ): T[] | undefined {

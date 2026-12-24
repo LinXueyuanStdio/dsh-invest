@@ -2,7 +2,7 @@
 
 把 **CoinGlass** 的加密衍生品指标注册进核心 `dsh-invest` 的数据面。
 
-装上它，宿主多出四个可订阅的 dataset（全部只读）：
+装上它，宿主多出一组可订阅的 dataset（全部只读）。最常用的四张：
 
 ```text
 dataset:  coinglass:liquidation-history   按币种聚合的清算金额（USD）
@@ -139,6 +139,32 @@ dataset:  coinglass:etf-flows              加密 ETF 的每日净流入与逐�
 - `flowUsd` 为正表示净流入，为负表示净流出。
 - `etfFlows[].flowUsd` 缺失时是 `null`：上游部分记录没有这个字段，**不能当 0 用**。
 - `priceUsd` 是当日 UTC 的对应资产（`asset`）日线开盘价，不是 ETF 份额价格，也不是美股收盘价。
+
+## 扩展 dataset（Hobbyist 档）
+
+除上面四张外，还注册了这些只读 dataset（均走同一个令牌闸、同样的错误口径）：
+
+| dataset | 上游 | 内容 |
+|---|---|---|
+| `coinglass:exchange-rank` | `/api/futures/exchange-rank` | 各交易所的未平仓、24h 成交额、24h 清算 |
+| `coinglass:pairs-markets` | `/api/futures/pairs-markets` | 某币种各交易所永续交易对的价格、涨跌、未平仓、资金费率 |
+| `coinglass:liquidation-coins` | `/api/futures/liquidation/coin-list` | 按币种 1 / 4 / 12 / 24 小时的清算拆分 |
+| `coinglass:liquidation-exchanges` | `/api/futures/liquidation/exchange-list` | 按交易所的清算额（可限币种与时间窗） |
+| `coinglass:open-interest-exchanges` | `/api/futures/open-interest/exchange-list` | 某币种各交易所未平仓与变化 |
+| `coinglass:long-short-ratio` | `/api/futures/global-long-short-account-ratio/history` 等三条 | 全局账户 / 大户账户 / 大户持仓多空比（`kind`） |
+| `coinglass:funding-rate-weighted` | `/api/futures/funding-rate/oi-weight-history` 等 | 未平仓加权 / 成交量加权资金费率（`weight`） |
+| `coinglass:option-max-pain` | `/api/option/max-pain` | 各到期日最大痛点与看涨 / 看跌名义持仓 |
+| `coinglass:option-info` | `/api/option/info` | 各交易所期权未平仓汇总 |
+| `coinglass:basis` | `/api/futures/basis/history` | 交易对的基差百分比历史 |
+| `coinglass:cgdi` | `/api/futures/cgdi-index/history` | CoinGlass 衍生品指数日序列 |
+| `coinglass:cdri` | `/api/futures/cdri-index/history` | CoinGlass 衍生品风险指数日序列 |
+| `coinglass:coinbase-premium` | `/api/coinbase-premium-index` | Coinbase 相对 Binance 的 BTC 溢价历史（时间已折成毫秒） |
+| `coinglass:exchange-balance-list` | `/api/exchange/balance/list` | 各交易所某币种的链上余额与 1 / 7 / 30 天变化 |
+
+行情的「加密货币」页里，`coinglass:liquidation-coins`、`exchange-rank`、
+`pairs-markets`、`long-short-ratio`、`etf-flows`、`option-max-pain`、
+`exchange-balance-list`、`basis` 分别由 `market:crypto-*` 场景绑定到对应的衍生品卡片。
+场景没有候选或都未配置时卡片隐藏。
 
 ## 周期、时点与覆盖
 

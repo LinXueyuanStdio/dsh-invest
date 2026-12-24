@@ -68,7 +68,7 @@ export function errorOfBusinessCode(code: string, message: string): CoinglassErr
 }
 
 /** 取 Key、过闸、请求、判业务码，返回 `data` 数组。 */
-async function readRows(
+export async function readRows(
   ctx: DatasetReadContext,
   url: string,
   options: CoinglassDatasetOptions,

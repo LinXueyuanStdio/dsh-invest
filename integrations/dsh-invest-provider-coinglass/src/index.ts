@@ -10,7 +10,9 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { COINGLASS_SCENE_BINDINGS } from './host/bindings.ts';
 import { coinglassDatasets } from './host/datasets.ts';
+import { coinglassExtendedDatasets } from './host/extended.ts';
 import { createCoinglassGate } from './host/gate.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
@@ -44,11 +46,20 @@ function warnOf(ctx: unknown): (message: string) => void {
  */
 export function apply(ctx: InvestHostCtx): void {
   const gate = createCoinglassGate();
+  const auth = { credentials: () => ctx.invest.credentials, environment: () => process.env };
   ctx.effect(() => ctx.invest.provideDatasets(
-    coinglassDatasets({
-      auth: { credentials: () => ctx.invest.credentials, environment: () => process.env },
-      gate,
-    }).map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
+    [...coinglassDatasets({ auth, gate }), ...coinglassExtendedDatasets({ auth, gate })]
+      .map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
   ), 'coinglass:datasets');
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => {
+      const disposers = COINGLASS_SCENE_BINDINGS.map((binding) => ctx.invest.provideSceneBinding!(binding));
+      return () => {
+        for (const dispose of disposers) {
+          if (typeof dispose === 'function') dispose();
+        }
+      };
+    }, 'coinglass:scenes');
+  }
   registerProviderConfig(ctx, warnOf(ctx));
 }

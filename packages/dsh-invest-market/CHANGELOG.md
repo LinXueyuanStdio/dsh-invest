@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **加密货币页新增「加密衍生品」区**：清算榜、交易所排行、BTC 永续合约、多空比、
+  ETF 流量、期权最大痛点、交易所 BTC 余额、期货基差八张卡。每张卡走自己的
+  `market:crypto-*` 场景，CoinGlass provider 通过 `provideSceneBinding` 自荐；
+  场景没有候选或全部未配置时整张卡（以及只有它的分区）不画。新增八个模块开关。
 - **A 股「大盘」新增三块横截面**：全市场涨跌分布（13 档柱形，`market:a-share-distribution`）、
   大小盘对比（四个规模指数 + 小盘减大盘，`market:a-share-size`）、昨日涨停表现
   （均涨/中位/晋级率/涨跌平，`market:a-share-limit-up-review`）。行情设置对应

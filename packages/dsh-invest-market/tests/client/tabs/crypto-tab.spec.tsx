@@ -103,12 +103,22 @@ describe('CryptoTab', () => {
     }));
   });
 
-  it('四张榜：市值 / 成交额 / 24h 涨幅 / 24h 跌幅', async () => {
+  it('四张榜 + 八张衍生品卡', async () => {
     const { view } = mountCrypto();
     mounted = view;
     await flush();
     const cards = view.queryAll('.dsh-invest-market-card');
-    expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['coin-cap', 'coin-volume', 'coin-gainers', 'coin-losers']);
+    expect(cards.map((one) => one.getAttribute('data-module'))).toEqual([
+      'coin-cap', 'coin-volume', 'coin-gainers', 'coin-losers',
+      'crypto-liquidation-rank',
+      'crypto-exchange-rank',
+      'crypto-perp-pairs',
+      'crypto-long-short',
+      'crypto-etf-flows',
+      'crypto-max-pain',
+      'crypto-exchange-balance',
+      'crypto-basis',
+    ]);
   });
 
   it('总览条画总市值 / 24h 成交额 / BTC 占比 / 24h 变动', async () => {
