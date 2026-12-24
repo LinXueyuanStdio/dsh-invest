@@ -159,7 +159,11 @@ export async function openChartSlug(page: Page, slug: string): Promise<void> {
   }
   await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
   // 标签已选中不代表新图的文档已经读完：等新 ChartPage（按 slug 定身份）真正 ready。
-  const root = page.locator(`.dsh-invest-chart-root[data-chart-slug="${slug}"]`);
+  // mirror 套件装在 npm 上的旧版本还没有 data-chart-slug，退回旧的全局 root 判据。
+  const slugged = page.locator('.dsh-invest-chart-root[data-chart-slug]');
+  const root = await slugged.count() > 0
+    ? page.locator(`.dsh-invest-chart-root[data-chart-slug="${slug}"]`)
+    : page.locator('.dsh-invest-chart-root');
   await expect(root).toHaveCount(1, { timeout: 60_000 });
   await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
   if (await page.locator('.dsh-invest-nav-popover').isVisible().catch(() => false)) {
