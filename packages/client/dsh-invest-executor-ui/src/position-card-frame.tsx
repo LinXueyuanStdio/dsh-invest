@@ -1,4 +1,4 @@
-import { memo, type CSSProperties, type ReactElement } from 'react';
+import { memo, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react';
 import { resolveSymbolIdentity, type SymbolIdentityOf } from 'dsh-invest-executor-ticket';
 import { sameInstrument } from './instrument-text.ts';
 import type { PositionCardUiProps } from './types.ts';
@@ -54,6 +54,7 @@ interface PositionCardCopy {
   readonly marginHintInverse: string;
   readonly close: string;
   readonly protect: string;
+  readonly openDetail: string;
   readonly dash: string;
   readonly mode: Readonly<Record<string, string>>;
 }
@@ -64,7 +65,7 @@ const ZH: PositionCardCopy = {
   margin: '保证金', liquidation: '强平价格', cross: '全仓', isolated: '逐仓',
   roiOnMargin: '盈亏 / 保证金', roiOnCost: '盈亏 / 成本',
   marginHint: '按名义价值 ÷ 杠杆估算', marginHintInverse: '按名义价值 ÷ 杠杆 ÷ 标记价格估算',
-  close: '平仓', protect: '保护单', dash: '—',
+  close: '平仓', protect: '保护单', openDetail: '打开标的详情', dash: '—',
   mode: { paper: '模拟', live: '实盘', testnet: '测试网', backtest: '回测' },
 };
 const EN: PositionCardCopy = {
@@ -73,7 +74,7 @@ const EN: PositionCardCopy = {
   margin: 'Margin', liquidation: 'Liquidation price', cross: 'Cross', isolated: 'Isolated',
   roiOnMargin: 'PnL / margin', roiOnCost: 'PnL / cost',
   marginHint: 'Estimated as notional / leverage', marginHintInverse: 'Estimated as notional / leverage / mark',
-  close: 'Close', protect: 'Protect', dash: '—',
+  close: 'Close', protect: 'Protect', openDetail: 'Open instrument details', dash: '—',
   mode: { paper: 'Paper', live: 'Live', testnet: 'Testnet', backtest: 'Backtest' },
 };
 function copyOf(locale: string | undefined): PositionCardCopy {
@@ -156,7 +157,7 @@ function ModeTag({ mode, copy }: { readonly mode: string; readonly copy: Positio
  * 投影缺字段时一律画占位符，不用 0 或开仓价推算「看起来像真的」的数。
  */
 function PositionCardFrameComponent({
-  t, venue, provider, executor, position, account, onAction, readOnly, canProtect, quantityUnit, symbolIdentity,
+  t, venue, provider, executor, position, account, onAction, onOpenInstrument, readOnly, canProtect, quantityUnit, symbolIdentity,
 }: PositionCardFrameProps): ReactElement {
   if (typeof document !== 'undefined') ensurePositionCardStyles(document);
   const locale = t?.locale === 'en' ? 'en-US' : 'zh-CN';
@@ -229,21 +230,48 @@ function PositionCardFrameComponent({
   // 反向合约的「成本」= 价格 × 张数不是同一个量纲；宁可不画，也不画错。
   const showCost = !inverse;
   const showFooter = showCost || (readOnly !== true && onAction !== undefined);
+  const onCardClick = onOpenInstrument === undefined
+    ? undefined
+    : (event: ReactMouseEvent<HTMLElement>): void => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('button') !== null) return;
+      onOpenInstrument(position);
+    };
+  const identity = (
+    <>
+      <b className="dsh-invest-executor-pos-name">{symbol.name}</b>
+      {symbol.code === undefined ? null : <span className="dsh-invest-executor-pos-code">{symbol.code}</span>}
+    </>
+  );
   return (
     <article
       className="dsh-invest-executor-pos-card"
       data-pos-row
+      {...(onOpenInstrument === undefined ? {} : { 'data-pos-clickable': 'true' })}
       data-executor-ui={provider}
       data-executor-ui-slot="position"
       data-pos-side={side}
       style={{ '--dsh-pos-venue': venue.accent } as CSSProperties}
+      onClick={onCardClick}
     >
       <header className="dsh-invest-executor-pos-head">
         <span className="dsh-invest-executor-pos-mark" aria-hidden="true">{venue.mark}</span>
-        <span className="dsh-invest-executor-pos-identity" title={symbol.title}>
-          <b className="dsh-invest-executor-pos-name">{symbol.name}</b>
-          {symbol.code === undefined ? null : <span className="dsh-invest-executor-pos-code">{symbol.code}</span>}
-        </span>
+        {onOpenInstrument === undefined ? (
+          <span className="dsh-invest-executor-pos-identity" title={symbol.title}>{identity}</span>
+        ) : (
+          <button
+            type="button"
+            className="dsh-invest-executor-pos-identity dsh-invest-executor-pos-identity-action"
+            title={symbol.title}
+            aria-label={`${copy.openDetail} ${symbol.title}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenInstrument(position);
+            }}
+          >
+            {identity}
+          </button>
+        )}
         <span className="dsh-invest-executor-pos-side" data-pos-side={side}>{sideLabel(copy, side)}</span>
         <MarginTag copy={copy} leverage={isPerp ? leverage : undefined} marginMode={isPerp ? marginMode : undefined} />
         <ModeTag mode={position.mode} copy={copy} />
@@ -371,6 +399,7 @@ function sameFrame(prev: PositionCardFrameProps, next: PositionCardFrameProps): 
     && prev.canProtect === next.canProtect
     && prev.quantityUnit === next.quantityUnit
     && prev.onAction === next.onAction
+    && prev.onOpenInstrument === next.onOpenInstrument
     && samePosition(prev.position, next.position);
 }
 

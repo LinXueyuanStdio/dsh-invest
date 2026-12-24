@@ -46,6 +46,20 @@ export interface OrderChartSubject {
   readonly marketType?: string;
 }
 
+/** 一条持仓 → 宿主打开详情用的执行器/标的上下文。 */
+export function positionSubjectOf(view: ExecutorSessionView, position: PositionView): OrderChartSubject {
+  const executor = view.executors.find((entry) => entry.executorId === position.executorId);
+  return {
+    executorId: position.executorId,
+    accountId: position.accountId,
+    instrument: position.instrument.ticker,
+    instrumentRef: position.instrument,
+    pluginId: executor?.pluginId ?? '',
+    venue: executor?.venue ?? position.instrument.venue,
+    ...(executor?.marketType === undefined ? {} : { marketType: executor.marketType }),
+  };
+}
+
 /** 票据标的的扁平形状；结构化身份随行一起带，不再从 `symbol` 拆。 */
 type TicketInstrumentRow = {
   readonly symbol: string;
@@ -127,7 +141,13 @@ function bookReported(account: AccountView | undefined): boolean {
   return account !== undefined && (account.cash !== undefined || account.availableCash !== undefined);
 }
 
-function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onPositionAction?: (position: PositionView, action: 'close' | 'protect') => void): ReactNode {
+function positionRows(
+  view: ExecutorSessionView,
+  ui: SessionUiState,
+  t: Translate,
+  onPositionAction?: (position: PositionView, action: 'close' | 'protect') => void,
+  onOpenInstrument?: (position: PositionView) => void,
+): ReactNode {
   /* 持仓页的账户过滤在 dock 顶部的卡片行里；缺省（undefined）表示不过滤。 */
   const visibleAccounts = ui.positionAccountIds ?? view.accounts.map((account) => account.accountId);
   if (visibleAccounts.length === 0) {
@@ -226,6 +246,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
                     executor={executor}
                     account={account}
                     position={position}
+                    {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
                     {...(onPositionAction === undefined || orderAction === undefined
                       ? {}
                       : { onAction: (intent: { readonly kind: 'close' | 'protect' }) => onPositionAction(position, intent.kind) })}
@@ -251,6 +272,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
                   provider={executor.pluginId}
                   venue={{ mark: venueGlyph(executor.pluginId), accent: venueColor(executor.pluginId), name: executorName(executor.pluginId) }}
                   {...(cashEquity ? { quantityUnit: 'shares' as const } : {})}
+                  {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
                   {...(onPositionAction === undefined || orderAction === undefined
                     ? {}
                     : { onAction: (intent: { readonly kind: 'close' | 'protect' }) => onPositionAction(position, intent.kind) })}
@@ -432,6 +454,9 @@ export function buildDockViews(input: {
 }): DockViews {
   const t = input.t ?? LOCAL_TRANSLATE;
   const { view, ui } = input;
+  const openPosition = input.onOpenInstrument === undefined
+    ? undefined
+    : (position: PositionView): void => { input.onOpenInstrument!(positionSubjectOf(view, position)); };
   let order: ReactNode = null;
   let orderKind: DockOrderKind = 'hidden';
   let orderPrompt: DockPromptReason | undefined;
@@ -594,8 +619,7 @@ export function buildDockViews(input: {
     ...(orderPrompt === undefined ? {} : { orderPrompt }),
     order,
     ...(orderSubject === undefined ? {} : { orderSubject }),
-    positions: positionRows(view, ui, t, input.onPositionAction),
+    positions: positionRows(view, ui, t, input.onPositionAction, openPosition),
     orders: orderRows(view, ui, t, input.onSubmitTicket, input.onAmendOrder),
   };
 }
-

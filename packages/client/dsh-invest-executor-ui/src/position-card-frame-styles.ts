@@ -18,6 +18,8 @@ const POSITION_CARD_CSS = `
 .dsh-invest-executor-pos-card[data-pos-side="long"] { --dsh-pos-side: var(--dsh-invest-up, #f6465d); }
 .dsh-invest-executor-pos-card[data-pos-side="short"] { --dsh-pos-side: var(--dsh-invest-down, #0ecb81); }
 .dsh-invest-executor-pos-card[data-pos-side="flat"] { --dsh-pos-side: var(--dsw-alias-border-l3, #c8d0db); }
+.dsh-invest-executor-pos-card[data-pos-clickable="true"] { cursor: pointer; }
+.dsh-invest-executor-pos-card[data-pos-clickable="true"]:hover { border-color: var(--dsw-alias-border-l3, #c8d0db); }
 .dsh-invest-executor-pos-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .dsh-invest-executor-pos-mark {
   display: grid;
@@ -39,6 +41,20 @@ const POSITION_CARD_CSS = `
   gap: 5px;
   min-width: 0;
   overflow: hidden;
+}
+.dsh-invest-executor-pos-identity-action {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dsh-invest-executor-pos-identity-action:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary, #2f6fed);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 .dsh-invest-executor-pos-name {
   min-width: 0;

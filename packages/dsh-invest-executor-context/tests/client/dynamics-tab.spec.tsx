@@ -60,6 +60,37 @@ describe('交易动态页签', () => {
     }
   });
 
+  it('provider 持仓卡把点击交给宿主打开标的详情', async () => {
+    const hub = createLocaleHub('zh');
+    const opened: unknown[] = [];
+    const view = singleCurrencyView();
+    const dispose = registerExecutorUi({
+      pluginId: 'binance',
+      kind: 'perp',
+      PositionCard: ({ position, onOpenInstrument }) => (
+        <button type="button" data-provider-position onClick={() => { onOpenInstrument?.(position); }}>
+          {position.instrument.ticker}
+        </button>
+      ),
+    });
+    try {
+      const tree = mount(
+        <DynamicsTab
+          view={view}
+          selectedAccountIds={[]}
+          stats={{ a1: STATS.a1 }}
+          hub={hub}
+          onOpenInstrument={(position) => { opened.push(position); }}
+        />,
+      );
+      await flush(() => { (tree.query('[data-provider-position]') as HTMLButtonElement).click(); });
+      expect(opened).toEqual([view.positions[0]]);
+      tree.unmount();
+    } finally {
+      dispose();
+    }
+  });
+
   it('通用持仓行也画名称和代码（没有 provider 卡时）', () => {
     const hub = createLocaleHub('zh');
     const base = singleCurrencyView();

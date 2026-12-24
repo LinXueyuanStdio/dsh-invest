@@ -80,6 +80,15 @@ it('only draws actions when the caller can submit them', () => {
   expect(noProtect).not.toContain('data-pos-action="protect"');
 });
 
+it('exposes the instrument opener on the card and its identity button', () => {
+  const html = render({ onOpenInstrument: vi.fn() });
+  expect(html).toContain('data-pos-clickable="true"');
+  expect(html).toContain('dsh-invest-executor-pos-identity-action');
+  expect(html).toContain('aria-label="打开标的详情 BTCUSDT"');
+  expect(render()).not.toContain('data-pos-clickable');
+  expect(render()).not.toContain('dsh-invest-executor-pos-identity-action');
+});
+
 it('keeps missing fields as em dashes instead of inventing numbers', () => {
   const html = render({
     position: { executorId: executor.executorId, accountId: account.accountId, instrument: { venue: 'binance', ticker: 'BTCUSDT' }, mode: 'paper', qty: '0.05', avg: '68418' },

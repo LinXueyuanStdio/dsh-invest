@@ -9,6 +9,7 @@ import { ASSET_NAV_ID, ASSET_WINDOW_ID, SETTINGS_SLOT } from '../../src/client/c
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import type { LocaleFace, SettingsScopeLike } from '../../src/client/types.ts';
 import { flush, mount, settle } from './helpers/kit.ts';
+import { BODY } from './helpers/fixtures.ts';
 
 /** 一个够真的宿主替身。 */
 function makeHost(options: { omit?: readonly string[]; investPatch?: Record<string, unknown> } = {}) {
@@ -298,5 +299,38 @@ describe('连接交易账户', () => {
     await settle();
     expect(view.query('[data-testid="asset-connect-account"]')).toBeNull();
     view.unmount();
+  });
+});
+
+describe('资产页 · 标的详情', () => {
+  it('持仓点击走核心页面栈，不打开全局详情浮层', async () => {
+    window.localStorage.clear();
+    const openInstrument = vi.fn(() => true);
+    const overlayOpen = vi.fn();
+    const host = makeHost({
+      investPatch: {
+        openInstrument,
+        instrumentDetail: { open: overlayOpen },
+        portfolios: {
+          subscribe(_options: unknown, handlers: { onPortfolios(frame: unknown, meta: { asOf: number }): void }) {
+            queueMicrotask(() => { handlers.onPortfolios(BODY, { asOf: 1_760_000_000_000 }); });
+            return { stop: () => undefined, refresh: () => undefined };
+          },
+        },
+      },
+    });
+    apply(host.ctx as never);
+    const entry = host.navEntries.find((one) => one['id'] === ASSET_NAV_ID);
+    const view = mount(createElement(entry!['component'] as never, { t: (key: string) => key, seat: 'main' }));
+    try {
+      await settle();
+      const button = view.query('.dsh-invest-asset-symbol-button') as HTMLElement | null;
+      expect(button).not.toBeNull();
+      await flush(() => { button?.click(); });
+      expect(openInstrument).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTC/USDT' });
+      expect(overlayOpen).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+    }
   });
 });

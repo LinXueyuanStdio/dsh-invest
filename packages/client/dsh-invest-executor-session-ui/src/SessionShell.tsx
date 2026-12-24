@@ -16,7 +16,7 @@ import { TradeView, type TradeAccountStat } from './TradeView.tsx';
 import { TrajectoryView } from './TrajectoryView.tsx';
 import { ViewTabs } from './ViewTabs.tsx';
 import type { CollapseTiming, SessionUiAction, SessionUiState } from './state.ts';
-import { buildDockViews, pendingApprovalOf, type OrderChartSubject, type TicketSeed } from './views.tsx';
+import { buildDockViews, pendingApprovalOf, positionSubjectOf, type OrderChartSubject, type TicketSeed } from './views.tsx';
 import { translatorFor, type Translate } from './i18n.ts';
 
 export interface SessionShellProps {
@@ -101,6 +101,9 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const [orderChartWidth, setOrderChartWidth] = useState<number | undefined>(undefined);
   const [resizingChart, setResizingChart] = useState(false);
   const pendingApprovals = pendingApprovalOf(view, ui);
+  const openPosition = props.onOpenInstrument === undefined
+    ? undefined
+    : (position: PositionView): void => { props.onOpenInstrument!(positionSubjectOf(view, position)); };
   /** 决定失败时卡片要留在原地；不在这里乐观地写 approval-decided。 */
   const decideApproval = (actionId: string, outcome: 'approved' | 'rejected'): void => {
     props.onDecideApproval?.(actionId, outcome);
@@ -261,7 +264,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       {...(tradeSections.length === 0 ? {} : {
         sections: tradeSections.map((entry) => {
           const Section = entry.component;
-          return <Section key={entry.id} view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} />;
+          return <Section key={entry.id} view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} {...(openPosition === undefined ? {} : { onOpenInstrument: openPosition })} />;
         }),
       })}
     />
@@ -273,7 +276,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     chat
   ) : (
     <div className="dsh-invest-executor-session-plugin-pane" data-plugin-pane>
-      <PluginTab view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} />
+      <PluginTab view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} {...(openPosition === undefined ? {} : { onOpenInstrument: openPosition })} />
     </div>
   );
   const chartSubject: OrderChartSubject | undefined = (() => {

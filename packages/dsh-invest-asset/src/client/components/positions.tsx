@@ -11,7 +11,7 @@
  * @module dsh-invest-asset/client/components/positions
  */
 
-import type { ComponentType, ReactElement } from 'react';
+import { useCallback, type ComponentType, type ReactElement } from 'react';
 import type { AccountView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
 import type { PositionCardUiProps } from 'dsh-invest-executor-ui';
 import { resolveExecutorUi } from 'dsh-invest-executor-ui/registry';
@@ -313,6 +313,16 @@ export function PositionsTable(props: PositionsTableProps): ReactElement {
   const total = all.length;
   const rows = visibleRowsOf(all, sort, side);
   const context = cardContextOf(view, t, locale);
+  const openPosition = useCallback((position: PositionView): void => {
+    if (onOpenInstrument === undefined) return;
+    const ticker = position.instrument.ticker.trim();
+    if (ticker === '') return;
+    onOpenInstrument({
+      venue: position.instrument.venue,
+      ticker,
+      ...(position.instrument.market === undefined ? {} : { market: position.instrument.market }),
+    });
+  }, [onOpenInstrument]);
   let body: ReactElement;
   if (rows.length === 0) {
     body = (
@@ -339,6 +349,7 @@ export function PositionsTable(props: PositionsTableProps): ReactElement {
             executor={context.executor}
             account={context.account}
             position={positionViewOf(row, context)}
+            {...(onOpenInstrument === undefined ? {} : { onOpenInstrument: openPosition })}
             readOnly
           />
         ))}

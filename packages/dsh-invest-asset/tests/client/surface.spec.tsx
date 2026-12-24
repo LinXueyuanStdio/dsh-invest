@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instrumentRefKey } from 'dsh-invest/identity';
 import { createElement } from 'react';
-import { registerExecutorUi } from 'dsh-invest-executor-ui';
+import { PositionCardFrame, registerExecutorUi } from 'dsh-invest-executor-ui';
 import { AssetSurface } from '../../src/client/components/asset-surface.tsx';
 import { RECON_TTL_MS } from '../../src/client/components/warnings.tsx';
 import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
@@ -342,6 +342,59 @@ describe('持仓账目', () => {
       expect(view.queryAll('[data-provider-position]')).toHaveLength(2);
       expect(view.text()).toContain('0.1');
       expect(seen).toEqual(['BTC/USDT:readonly:en', 'ETH/USDT:readonly:en']);
+    } finally {
+      dispose();
+    }
+  });
+
+  it('点 provider 持仓卡（含标的按钮）把结构化目标交给详情入口', async () => {
+    const onOpenInstrument = vi.fn();
+    const dispose = registerExecutorUi({
+      pluginId: 'test',
+      kind: 'perp',
+      PositionCard: (props) => createElement(PositionCardFrame, {
+        ...props,
+        provider: 'test',
+        venue: { mark: 'T', accent: '#5b9dff', name: 'Test' },
+      }),
+    });
+    try {
+      mounted = mount(createElement(AssetSurface, {
+        localeSource: createLocaleSource(),
+        settings: readySettings(),
+        visible: true,
+        portfolios: fakeApi({
+          portfolios: [{
+            ...ACCOUNT_WIRE,
+            id: 'acct:live',
+            scope: { kind: 'account', accountId: 'live' },
+            label: 'Test · Live',
+            executor: {
+              executorId: 'live:test:linear-usdt',
+              pluginId: 'test',
+              kind: 'perp',
+              venue: 'test',
+              mode: 'live',
+              marketType: 'linear-usdt',
+              currency: 'USDT',
+            },
+          }],
+          failures: [],
+        }).api,
+        workspace: '/work/demo',
+        onOpenInstrument,
+      }));
+      await settle();
+      const card = mounted.query('[data-executor-ui-slot="position"]') as HTMLElement | null;
+      expect(card).not.toBeNull();
+      await flush(() => { card?.click(); });
+      expect(onOpenInstrument).toHaveBeenLastCalledWith({ venue: 'binance', ticker: 'BTC/USDT' });
+
+      const identity = card?.querySelector('.dsh-invest-executor-pos-identity-action') as HTMLElement | null;
+      expect(identity).not.toBeNull();
+      await flush(() => { identity?.click(); });
+      expect(onOpenInstrument).toHaveBeenCalledTimes(2);
+      expect(onOpenInstrument).toHaveBeenLastCalledWith({ venue: 'binance', ticker: 'BTC/USDT' });
     } finally {
       dispose();
     }

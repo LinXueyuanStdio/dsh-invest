@@ -55,7 +55,8 @@ function fakePortfolios(frame: PortfoliosFrameFixture): InvestPortfoliosApi {
 /** 窗口需要的宿主面。 */
 interface FakeInvest {
   readonly value: InvestWorkbenchServiceLike;
-  readonly instruments: string[];
+  readonly pageInstruments: string[];
+  readonly overlayInstruments: string[];
   readonly pages: unknown[];
   readonly guides: number;
   /** 请求打开偏好对话框时记下的页签。 */
@@ -63,7 +64,8 @@ interface FakeInvest {
 }
 
 function fakeInvest(options: { readonly preferences?: boolean } = {}): FakeInvest {
-  const instruments: string[] = [];
+  const pageInstruments: string[] = [];
+  const overlayInstruments: string[] = [];
   const pages: unknown[] = [];
   const preferenceTabs: string[] = [];
   let guides = 0;
@@ -72,9 +74,13 @@ function fakeInvest(options: { readonly preferences?: boolean } = {}): FakeInves
     pages: {
       open: (page: unknown) => { pages.push(page); return 'page:1'; },
     },
+    openInstrument: (target: { readonly ticker: string }) => {
+      pageInstruments.push(target.ticker);
+      return true;
+    },
     instrumentDetail: {
       open: (target: { readonly ticker: string }) => {
-        instruments.push(target.ticker);
+        overlayInstruments.push(target.ticker);
         return true;
       },
     },
@@ -94,7 +100,8 @@ function fakeInvest(options: { readonly preferences?: boolean } = {}): FakeInves
   } as unknown as InvestWorkbenchServiceLike;
   return {
     value,
-    instruments,
+    pageInstruments,
+    overlayInstruments,
     pages,
     preferenceTabs,
     get guides() { return guides; },
@@ -150,14 +157,15 @@ function renderWindow(options: {
 }
 
 describe('资产窗口', () => {
-  it('和页面一样画持仓,标的可点开详情', async () => {
+  it('和页面一样画持仓,标的走页面栈打开详情', async () => {
     const { view, invest } = renderWindow();
     await settle();
     expect(view.text()).toContain('Paper · Main');
     const button = view.query('.dsh-invest-asset-symbol-button') as HTMLElement | null;
     expect(button).not.toBeNull();
     await flush(() => { button?.click(); });
-    expect(invest.instruments).toEqual(['BTC/USDT']);
+    expect(invest.pageInstruments).toEqual(['BTC/USDT']);
+    expect(invest.overlayInstruments).toEqual([]);
   });
 
   it('实盘按钮在窗口里也在,并把窗口作用域的会话带过去', async () => {

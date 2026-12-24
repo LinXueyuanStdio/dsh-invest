@@ -59,6 +59,7 @@ import {
   layoutOf,
   localeFaceOf,
   notificationsOf,
+  openAssetInstrument,
   shortcutsOf,
   slotsOf,
 } from './services.ts';
@@ -317,9 +318,7 @@ export function apply(ctx: ClientCtx): void {
       },
       onNotify: (message) => notify(message),
       onOpenInstrument: (target) => {
-        const invest = investHolder.getSnapshot();
-        if (invest?.instrumentDetail === undefined) return;
-        void invest.instrumentDetail.open(target);
+        openAssetInstrument(investHolder.getSnapshot(), target);
       },
       onRestartGuide: () => { investHolder.getSnapshot()?.onboarding.request(); },
     });

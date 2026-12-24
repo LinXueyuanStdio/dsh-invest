@@ -22,6 +22,7 @@ import { EXECUTOR_SESSION_PAGE, LIVE_EXECUTOR_SESSION_ID } from './constants.ts'
 import { createLiveSessionApi, type LiveSessionApi } from './live-session-api.ts';
 import type { LocaleSource } from './viewkit.ts';
 import type { AssetSettingsStore } from './settings.ts';
+import { openAssetInstrument } from './services.ts';
 
 /** 窗口组件需要的额外依赖。 */
 export interface AssetWindowDeps {
@@ -70,7 +71,7 @@ export function makeAssetWindow(
         });
       },
       onOpenInstrument: (target) => {
-        void invest.instrumentDetail?.open(target);
+        openAssetInstrument(invest, target);
       },
       onRestartGuide: () => { invest.onboarding.request(); },
     });

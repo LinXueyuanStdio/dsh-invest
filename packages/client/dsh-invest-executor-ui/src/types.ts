@@ -135,6 +135,8 @@ export interface PositionCardUiProps {
   readonly account: AccountView;
   readonly position: PositionView;
   onAction?(intent: PositionIntent): void;
+  /** 打开这条持仓的标的详情（宿主页面栈）；缺席时卡片不响应点击。 */
+  readonly onOpenInstrument?: (position: PositionView) => void;
   /**
    * 只读概览（资产页的组合）。此时没有可提交的 action 上下文，
    * provider 不应画平仓/保护单按钮。
@@ -191,6 +193,8 @@ export interface ExecutorSessionTabProps {
    * view 里没有未实现盈亏与持仓市值的可靠投影时以它为准。缺席时页签回退 view。
    */
   readonly stats?: Readonly<Record<string, ExecutorAccountStat>>;
+  /** 打开某条持仓的标的详情（宿主页面栈）；缺席时持仓卡不响应点击。 */
+  readonly onOpenInstrument?: (position: PositionView) => void;
 }
 
 /** 一个账户的汇总读数；与 session-ui 的 TradeAccountStat 同形（结构兼容）。 */

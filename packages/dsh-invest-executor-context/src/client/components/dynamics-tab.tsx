@@ -9,7 +9,7 @@
  * 传进来,这里不轮询、不请求、不写存储。
  * @module dsh-invest-executor-context/client/components/dynamics-tab
  */
-import type { ExecutorView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ExecutorView, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
 import { resolveExecutorUi, resolveSymbolIdentity, type ExecutorSessionTabProps, type SymbolIdentityOf } from 'dsh-invest-executor-ui';
 import { useMasonrySpan } from 'dsh-invest-ui-primitives';
 import { useMemo, useRef, useSyncExternalStore, type ReactElement } from 'react';
@@ -137,11 +137,12 @@ function PositionLine({ position, executor, symbolIdentity, t, locale }: {
  * @param locale - 数值格式化的语言。
  * @returns 持仓卡。
  */
-function PositionEntry({ row, view, t, locale }: {
+function PositionEntry({ row, view, t, locale, onOpenInstrument }: {
   readonly row: PositionRow;
   readonly view: ExecutorSessionView;
   readonly t: LocaleHub['t'];
   readonly locale: LocaleId;
+  readonly onOpenInstrument?: (position: PositionView) => void;
 }): ReactElement {
   const position = view.positions.find((one) => one.accountId === row.accountId
     && one.instrument.venue === row.instrument.venue
@@ -162,7 +163,16 @@ function PositionEntry({ row, view, t, locale }: {
       />
     );
   }
-  return <PositionCard t={t} executor={executor} account={account} position={position} readOnly />;
+  return (
+    <PositionCard
+      t={t}
+      executor={executor}
+      account={account}
+      position={position}
+      {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
+      readOnly
+    />
+  );
 }
 
 /**
@@ -342,7 +352,16 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
               <Empty title={t('executor.dynamics.positions.empty')} hint={t('executor.dynamics.positions.emptyHint')} compact />
             ) : (
               <div className="dsh-invest-executor-context-positions">
-                {model.positions.map((position) => <PositionEntry key={position.id} row={position} view={view} t={t} locale={locale} />)}
+                {model.positions.map((position) => (
+                  <PositionEntry
+                    key={position.id}
+                    row={position}
+                    view={view}
+                    t={t}
+                    locale={locale}
+                    {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
+                  />
+                ))}
               </div>
             )}
           </section>

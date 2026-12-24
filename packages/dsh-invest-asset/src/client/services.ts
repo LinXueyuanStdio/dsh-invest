@@ -8,6 +8,7 @@
  */
 
 import type {
+  AssetInstrumentTarget,
   ClientCtx,
   CommandUiLike,
   CommandsLike,
@@ -110,6 +111,26 @@ export function investOf(value: unknown): InvestWorkbenchServiceLike | undefined
     }
   }
   return value as InvestWorkbenchServiceLike;
+}
+
+/**
+ * 打开标的详情:优先走核心页面栈,老核心没有页面栈时退回详情浮层。
+ * @param invest - 核心服务面。
+ * @param target - 结构化标的。
+ */
+export function openAssetInstrument(
+  invest: InvestWorkbenchServiceLike | undefined,
+  target: AssetInstrumentTarget,
+): void {
+  if (invest === undefined) return;
+  if (typeof invest.openInstrument === 'function') {
+    try {
+      if (invest.openInstrument(target)) return;
+    } catch {
+      /* 页面栈不可用时退回详情浮层 */
+    }
+  }
+  void invest.instrumentDetail?.open(target);
 }
 
 /** 席位账本里是否已有同一 id 的注册（跨两次挂载的重复注册守卫）。 */

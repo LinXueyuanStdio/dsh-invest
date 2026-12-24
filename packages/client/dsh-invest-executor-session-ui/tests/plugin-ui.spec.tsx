@@ -120,6 +120,33 @@ it('passes position close intent back to session-ui instead of submitting inside
   }
 });
 
+it('passes the position to the host instrument opener', async () => {
+  const view = sessionView();
+  const base = createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId), accountIds: view.accounts.map((entry) => entry.accountId) });
+  const ui = reduceSessionUi(base, { type: 'toggle-executor', id: view.executors[2]!.executorId });
+  const onOpenInstrument = vi.fn();
+  const dispose = registerExecutorUi({
+    pluginId: 'longbridge', kind: 'hk',
+    PositionCard: (props) => (
+      <button type="button" data-plugin-open onClick={() => { props.onOpenInstrument?.(props.position); }}>open</button>
+    ),
+  });
+  try {
+    const dock = buildDockViews({ loadOrderForm: ticketFormFor, t: (key: string) => key, view, ui, onSubmitTicket: () => {}, onOpenInstrument });
+    const tree = mount(<>{dock.positions}</>);
+    await flush(() => { (tree.query('[data-plugin-open]') as HTMLButtonElement).click(); });
+    expect(onOpenInstrument).toHaveBeenCalledWith(expect.objectContaining({
+      executorId: view.executors[2]!.executorId,
+      accountId: 'a3',
+      instrument: '0700.HK',
+      instrumentRef: { venue: 'longbridge', market: 'stock', ticker: '0700.HK' },
+    }));
+    tree.unmount();
+  } finally {
+    dispose();
+  }
+});
+
 it('renders the generic ticket for stock, ETF, and prediction executors', () => {
   const base = { ...sessionView(), approvals: [] };
   const baseUi = reduceSessionUi(createSessionUiState({ executorIds: base.executors.map((entry) => entry.executorId), accountIds: base.accounts.map((entry) => entry.accountId) }), { type: 'open' });

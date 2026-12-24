@@ -71,6 +71,17 @@ test.describe('US-4 provider 持仓卡', () => {
     await expect(surface.locator('[data-pos-action]')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('asset-provider-cards.png'), fullPage: true });
 
+    // 整张卡可点：详情压进宿主页面栈，不是全局浮层。
+    await cards.first().click();
+    const stack = page.locator('[data-dsh-invest-page-stack]');
+    await expect(stack).toBeVisible({ timeout: 15_000 });
+    await expect(stack.locator('.dsh-invest-instrument-page')).toBeVisible();
+    await expect(stack).toContainText('BTC/USDT:USDT');
+    await page.screenshot({ path: testInfo.outputPath('asset-provider-card-detail.png'), fullPage: false });
+    await stack.getByRole('button', { name: /返回|Back/i }).click();
+    await expect(stack).toHaveCount(0, { timeout: 10_000 });
+    await expect(surface).toBeVisible();
+
     // 深色:卡片面板不能还是浅色底。
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     await page.waitForTimeout(200);
