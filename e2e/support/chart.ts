@@ -158,9 +158,10 @@ export async function openChartSlug(page: Page, slug: string): Promise<void> {
     await tab.click();
   }
   await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
-  // 标签已选中不代表新图的文档已经读完：等新 ChartPage 真正 ready 再交给调用方。
-  await expect(page.locator('.dsh-invest-chart-root')).toHaveCount(1, { timeout: 60_000 });
-  await expect(page.locator('.dsh-invest-chart-root')).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
+  // 标签已选中不代表新图的文档已经读完：等新 ChartPage（按 slug 定身份）真正 ready。
+  const root = page.locator(`.dsh-invest-chart-root[data-chart-slug="${slug}"]`);
+  await expect(root).toHaveCount(1, { timeout: 60_000 });
+  await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
   if (await page.locator('.dsh-invest-nav-popover').isVisible().catch(() => false)) {
     await page.keyboard.press('Escape');
   }
