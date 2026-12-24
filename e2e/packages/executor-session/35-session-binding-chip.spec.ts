@@ -49,7 +49,7 @@ test.describe('US-43 聊天页 header 的执行会话入口', () => {
 
     // 绑定落盘后列表推送会把入口画出来；同时 executor.create 的 reveal 会打开会话页。
     await expect(chip).toBeVisible({ timeout: 120_000 });
-    const executorSessionId = await chip.getAttribute('data-executor-session-id');
+    let executorSessionId = await chip.getAttribute('data-executor-session-id');
     expect(executorSessionId).toBeTruthy();
     // 入口只有 icon；名字（这里还没有标题，用执行方式）走可访问名称。
     await expect(chip.locator('svg')).toHaveCount(1);
@@ -59,11 +59,17 @@ test.describe('US-43 聊天页 header 的执行会话入口', () => {
      * `executor.create` 成功后宿主会推一条 view 请求，把会话页压进页面栈。
      * 如果右侧栏当时还没挂上投资页，reveal 落不到眼前；这时从 header 的入口点开一次。
      */
-    const surface = page.locator(
+    let surface = page.locator(
       `[data-executor-session-page][data-executor-session-id="${executorSessionId!}"]`,
     );
     if (!(await surface.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false))) {
       await chip.click();
+      // 绑定列表可能刚好又推来一条新会话；点击解析到的是最新的 chip，跟着它。
+      const currentId = await chip.getAttribute('data-executor-session-id');
+      if (currentId !== null && currentId !== executorSessionId) {
+        executorSessionId = currentId;
+        surface = page.locator(`[data-executor-session-page][data-executor-session-id="${currentId}"]`);
+      }
     }
     await expect(surface).toBeVisible({ timeout: 30_000 });
     await passModalGates(page);
