@@ -1168,7 +1168,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, []);
   useEffect(() => {
     addSurface.current?.update(buildAddRender());
-  }, [buildAddRender, sources, sourcesFailed]);
+  }, [buildAddRender, document, sources, sourcesFailed]);
   useEffect(() => () => {
     addSurface.current?.close();
     addSurface.current = null;

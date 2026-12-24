@@ -1688,20 +1688,22 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   const symbols = useMemo(() => {
     const byBase = new Map<string, SymbolSearchEntry[]>();
-    // 代表条目按源声明顺序选(而不是网络返回顺序/字母序):同一 base 优先落
-    // Binance(order 0),不落注册更早的 Coinbase;同一源里优先常见计价币。
     const rows = tab === WATCHLIST_TAB ? watchlistCatalog : catalog;
-    const ordered = [...rows].sort((a, b) => (a.sourceOrder ?? Number.MAX_SAFE_INTEGER)
-      - (b.sourceOrder ?? Number.MAX_SAFE_INTEGER)
-      || quoteRankOf(a.quote) - quoteRankOf(b.quote)
-      || a.ticker.localeCompare(b.ticker));
+    // 目录 tab 的代表条目按源声明顺序选(而不是网络返回顺序/字母序):同一 base 优先落
+    // Binance(order 0),不落注册更早的 Coinbase;同一源里优先常见计价币。
+    const ordered = tab === WATCHLIST_TAB
+      ? rows
+      : [...rows].sort((a, b) => (a.sourceOrder ?? Number.MAX_SAFE_INTEGER)
+        - (b.sourceOrder ?? Number.MAX_SAFE_INTEGER)
+        || quoteRankOf(a.quote) - quoteRankOf(b.quote)
+        || a.ticker.localeCompare(b.ticker));
     for (const entry of ordered) {
       const key = identityOf(entry, sourceById.get(entry.venue));
       const list = byBase.get(key);
       if (list === undefined) byBase.set(key, [entry]);
       else list.push(entry);
     }
-    return [...byBase.values()]
+    const grouped = [...byBase.values()]
       .map((entries): CatalogSymbol => {
         const event = entries.find((entry) => entry.eventId !== undefined);
         const name = event?.eventTitle ?? entries.find((entry) => entry.name !== undefined)?.name;
@@ -1712,8 +1714,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
           ...(event?.eventTitle === undefined ? {} : { eventTitle: event.eventTitle }),
           entries,
         };
-      })
-      .sort((a, b) => (a.name ?? a.base).localeCompare(b.name ?? b.base));
+      });
+    // 自选 tab 保留自选文档里的顺序;目录 tab 按名称排。
+    return tab === WATCHLIST_TAB
+      ? grouped
+      : grouped.sort((a, b) => (a.name ?? a.base).localeCompare(b.name ?? b.base));
   }, [catalog, sourceById, tab, watchlistCatalog]);
 
   const filtered = useMemo(() => {
@@ -1767,7 +1772,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    * 筛选条件(词 / 市场 / 自选 / 源)一变就先按表头画这一帧,滚动条在 layout
    * effect 里拉回顶部 —— 不先按旧位置渲染一遍,也不额外多一帧。
    */
-  const layoutKey = `${query}\u0000${tab}\u0000${venueFilter}`;
+  const layoutKey = `${query}\u0000${tab}\u0000${venueFilter}\u0000${watchlistGroup ?? ''}`;
   const resetPending = layoutKeyRef.current !== layoutKey;
   const filteredRef = useRef(0);
   filteredRef.current = filtered.length;

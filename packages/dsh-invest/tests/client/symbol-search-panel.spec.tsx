@@ -913,19 +913,23 @@ describe('SymbolSearchPanel 的自选 tab', () => {
     await clickTab(view, 'add.tabWatchlist');
     // 自选文档直接供列表，切换 tab 不再向目录索引发一次搜索。
     expect(searchCalls).toHaveLength(searchesBefore);
-    expect(names(view)).toHaveLength(3);
-    expect(names(view)).toEqual(expect.arrayContaining(['贵州茅台', '平安银行', 'Bitcoin']));
+    // 顺序也来自自选文档，不按目录的字母序重排。
+    expect(names(view)).toEqual(['贵州茅台', 'Bitcoin', '平安银行']);
 
     const lists = view.query('[data-testid="add-watchlist-lists"]');
     expect(lists?.getAttribute('role')).toBe('tablist');
     expect(view.queryAll('.dsh-invest-watchlist-add-sublist-tab').map((node) => node.textContent))
       .toEqual(['add.tabAll', '核心', '科技']);
 
+    const list = view.query('[data-testid="add-list"]') as HTMLElement;
+    list.scrollTop = 120;
     await clickListTab(view, 'g-tech');
     expect(names(view)).toEqual(['Bitcoin']);
+    // 换自选列表会回到表头，不沿用上一个列表的滚动位置。
+    expect(list.scrollTop).toBe(0);
 
     await clickListTab(view, null);
-    expect(names(view)).toHaveLength(3);
+    expect(names(view)).toEqual(['贵州茅台', 'Bitcoin', '平安银行']);
 
     await clickTab(view, 'add.tabAll');
     expect(view.query('[data-testid="add-watchlist-lists"]')).toBeNull();
