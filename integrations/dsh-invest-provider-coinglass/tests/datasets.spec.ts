@@ -325,3 +325,39 @@ describe('凭据', () => {
     expect(calls[0]!.headers?.['CG-API-KEY']).toBe('env-key');
   });
 });
+
+describe('共享令牌闸', () => {
+  it('四个 dataset 共用一个默认闸：30 次之后第 31 次 rate-limited', async () => {
+    const calls: Call[] = [];
+    const port = {
+      async fetchJson(url: string) {
+        calls.push({ url });
+        return { status: 200, body: { code: '0', data: [] } };
+      },
+    } as unknown as EgressPort;
+    const datasets = coinglassDatasets({ auth: { environment: () => ({ COINGLASS_API_KEY: 'k' }) } });
+    const byId = (id: string): DatasetProvider => {
+      const found = datasets.find((one) => one.id === id);
+      if (found === undefined) throw new Error(`少了 dataset ${id}`);
+      return found;
+    };
+    const ctxOf = (params: Record<string, unknown>): DatasetReadContext => ({
+      params,
+      port,
+      signal: new AbortController().signal,
+    });
+    const reads: Array<{ readonly id: string; readonly params: Record<string, unknown> }> = [
+      { id: 'coinglass:liquidation-history', params: { coin: 'BTC' } },
+      { id: 'coinglass:open-interest', params: { coin: 'BTC' } },
+      { id: 'coinglass:funding-rate', params: { exchange: 'Binance', symbol: 'BTCUSDT' } },
+      { id: 'coinglass:etf-flows', params: {} },
+    ];
+    for (let i = 0; i < 30; i += 1) {
+      const read = reads[i % reads.length]!;
+      await byId(read.id).read(ctxOf(read.params));
+    }
+    expect(calls).toHaveLength(30);
+    expect(await codeOfRead(byId('coinglass:etf-flows'), ctxOf({}))).toBe('rate-limited');
+    expect(calls).toHaveLength(30);
+  });
+});

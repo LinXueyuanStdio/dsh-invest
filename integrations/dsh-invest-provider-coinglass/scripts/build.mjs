@@ -15,7 +15,7 @@ const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url
  * 上游标记：每个数据面至少一个，写域名 + 关键路径 + 上游字段名。
  * 少一个面时构建会成功、装上会静默少数据 —— 这是唯一能发现它的闸。
  */
-const MARKERS = ['open-api-v4.coinglass.com', '/api/futures/liquidation/aggregated-history', 'aggregated_long_liquidation_usd', '/api/etf/'];
+const MARKERS = ['open-api-v4.coinglass.com', '/api/futures/liquidation/aggregated-history', 'aggregated_long_liquidation_usd', '/api/futures/open-interest/aggregated-history', '/api/futures/funding-rate/history', '/api/etf/'];
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });

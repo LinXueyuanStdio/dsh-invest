@@ -138,7 +138,7 @@ dataset:  coinglass:etf-flows              加密 ETF 的每日净流入与逐�
   截取后再返回，避免超过 dataset 的 512 KiB 载荷上限。
 - `flowUsd` 为正表示净流入，为负表示净流出。
 - `etfFlows[].flowUsd` 缺失时是 `null`：上游部分记录没有这个字段，**不能当 0 用**。
-- `priceUsd` 是当日 UTC 的 BTC 日线开盘价，不是 ETF 份额价格，也不是美股收盘价。
+- `priceUsd` 是当日 UTC 的对应资产（`asset`）日线开盘价，不是 ETF 份额价格，也不是美股收盘价。
 
 ## 周期、时点与覆盖
 
