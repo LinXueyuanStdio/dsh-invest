@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-krx/host/history
  */
 
-import type { Bar, EgressPort, HistoryFacet, HistoryQuery } from 'dsh-invest';
+import type { Bar, CredentialSeam, EgressPort, HistoryFacet, HistoryQuery } from 'dsh-invest';
 import {
   DATA_GO_KR_BASE,
   KEY_ENV,
@@ -33,6 +33,8 @@ export interface HistoryOptions {
   readonly environment?: () => Record<string, string | undefined>;
   /** 时钟;测试注入。 */
   readonly now?: () => number;
+  /** 宿主的凭据缝;读不到凭据时再退到启动环境。 */
+  readonly credentials?: () => CredentialSeam | undefined;
   /** 两次请求之间的最小间隔;测试传 0。 */
   readonly intervalMs?: number;
 }
@@ -71,7 +73,15 @@ export function krxHistoryFacet(options: HistoryOptions = {}): HistoryFacet {
       if (!(TIMEFRAMES as readonly string[]).includes(q.series.timeframe)) {
         throw new KrxError('not-covered', `KRX 只有日线,没有 ${q.series.timeframe}`);
       }
-      const key = environment()[KEY_ENV]?.trim();
+      let key = environment()[KEY_ENV]?.trim();
+      if (key === undefined || key === '') {
+        try {
+          const resolved = await options.credentials?.()?.resolve(KEY_ENV);
+          if (typeof resolved?.value === 'string' && resolved.value.trim() !== '') key = resolved.value.trim();
+        } catch {
+          // 凭据域坏了就退到启动环境：缺 Key 的错误由下面统一给出。
+        }
+      }
       if (key === undefined || key === '') {
         throw new KrxError(
           'not-covered',

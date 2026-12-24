@@ -5,6 +5,7 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { createProviderConfig } from './host/provider-config.ts';
 import { PLUGIN_NAME } from './shared/descriptor.ts';
 import { krxManifests } from './shared/manifest.ts';
 
@@ -21,8 +22,16 @@ export const inject = ['invest'];
 export function apply(ctx: InvestHostCtx): void {
   ctx.effect(
     () => ctx.invest.provideVenues(
-      krxManifests().map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
+      krxManifests({ credentials: () => ctx.invest.credentials }).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
     ),
     'krx:venues',
   );
+  if (typeof ctx.invest.provideProviderConfig === 'function') {
+    try {
+      const backend = createProviderConfig(() => ctx.invest.credentials, () => process.env);
+      ctx.effect(() => ctx.invest.provideProviderConfig!(backend), 'krx:provider-config');
+    } catch (error) {
+      console.warn(`[${PLUGIN_NAME}] provider 配置未注册:${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }

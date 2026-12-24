@@ -8,7 +8,7 @@
  */
 
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
-import type { VenueManifest } from 'dsh-invest';
+import type { CredentialSeam, VenueManifest } from 'dsh-invest';
 import { PLUGIN_NAME, VENUE_ID, krxAccepts, krxCodeOf } from './descriptor.ts';
 import { krxCatalogFacet } from '../host/catalog.ts';
 import { krxHistoryFacet } from '../host/history.ts';
@@ -17,7 +17,12 @@ import { krxHistoryFacet } from '../host/history.ts';
  * KRX 的 manifest。
  * @returns 单元素数组。
  */
-export function krxManifests(): VenueManifest[] {
+export interface KrxManifestOptions {
+  /** 宿主的凭据缝；日线 Key 从它读（写进官方凭据域的 Key 才能在数据面生效）。 */
+  readonly credentials?: () => CredentialSeam | undefined;
+}
+
+export function krxManifests(options: KrxManifestOptions = {}): VenueManifest[] {
   return [{
     id: VENUE_ID,
     plugin: PLUGIN_NAME,
@@ -42,7 +47,9 @@ export function krxManifests(): VenueManifest[] {
     }],
     facets: {
       catalog: krxCatalogFacet(),
-      history: krxHistoryFacet(),
+      history: krxHistoryFacet({
+        ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+      }),
       execution: cashPaperExecution(VENUE_ID, {
         market: 'stock', currency: 'KRW', tickerOf: krxCodeOf, daily: true,
       }),
