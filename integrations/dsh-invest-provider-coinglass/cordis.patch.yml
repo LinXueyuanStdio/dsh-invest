@@ -1,0 +1,10 @@
+# dsh-invest-provider-coinglass:把 CoinGlass 的加密衍生品指标注册进核心的微内核。
+#
+# 本包只有 host 半(没有浏览器半),只向 `ctx.invest.provideDatasets` 注册四个
+# dataset,并注册 `COINGLASS_API_KEY` 的配置字段。
+#
+# 需要用户自备 CoinGlass API Key(最低 Hobbyist 档);API Terms 要求界面署名
+# "Data Source: CoinGlass",详见 README。
+- insert:
+    - id: dsh-invest-provider-coinglass
+      name: dsh-invest-provider-coinglass

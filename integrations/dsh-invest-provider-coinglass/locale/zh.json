@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CoinGlass 加密衍生品",
+    "description": "CoinGlass 的加密永续清算、未平仓合约、资金费率历史与加密 ETF 日流量；需自备 CoinGlass API Key，数据来源 CoinGlass。"
+  }
+}

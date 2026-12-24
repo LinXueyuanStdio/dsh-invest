@@ -1,0 +1,193 @@
+# dsh-invest-provider-coinglass
+
+把 **CoinGlass** 的加密衍生品指标注册进核心 `dsh-invest` 的数据面。
+
+装上它，宿主多出四个可订阅的 dataset（全部只读）：
+
+```text
+dataset:  coinglass:liquidation-history   按币种聚合的清算金额（USD）
+dataset:  coinglass:open-interest          按币种聚合的未平仓合约开高低收
+dataset:  coinglass:funding-rate           按交易所 / 交易对的资金费率开高低收
+dataset:  coinglass:etf-flows              加密 ETF 的每日净流入与逐只 ETF 明细
+```
+
+本包**只有 host 半**，不注册 venue / K 线 / 推送 / 执行面：CoinGlass 是数据平台，
+没有可交易标的与市场轴。
+
+> 数据来源：**Data Source: CoinGlass**。CoinGlass 聚合自多家交易所，聚合值与自算
+> 指标按其口径发布；使用或展示数据时必须保留这条署名，见「条款」。
+
+## 配置
+
+在插件页的 CoinGlass 一行填 **CoinGlass API Key**，或在环境里提供 `COINGLASS_API_KEY`：
+
+- 读取顺序：工作区 `.env` → 启动环境 → 官方凭据域（由宿主的凭据接缝完成）；
+- 请求头：`CG-API-KEY`，不进 URL；
+- 保存空值不会清掉已有的 Key；
+- 写入只落官方凭据域，本包不落自己的文件。
+
+**没有免费层。** 最低档 Hobbyist 是 35 美元/月（年付折算 29 美元/月），30 次/分，
+`interval` 最短 4 小时；1 分钟粒度要 Standard（379 美元/月）。个人档只允许个人使用，
+商业用途需 CoinGlass Enterprise 授权。价格与权限以
+<https://docs.coinglass.com/reference/plans-and-permissions> 为准。
+
+## 四个 dataset
+
+### `coinglass:liquidation-history`
+
+按币种聚合多个交易所的多头 / 空头清算金额（USD）。
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `coin` | 是 | 币种符号，例如 `BTC`（大小写不敏感，回显为大写） |
+| `exchanges` | 否 | 逗号分隔的交易所，缺省 `Binance,OKX,Bybit`；拼错的名字会被上游静默忽略 |
+| `interval` | 否 | 缺省 `1d`；可用值见下表 |
+| `limit` | 否 | 1–1000，缺省 90 |
+
+```json
+{
+  "coin": "BTC",
+  "interval": "1d",
+  "exchanges": ["Binance", "OKX", "Bybit"],
+  "points": [
+    { "time": 1792458000000, "longUsd": 12165585.73, "shortUsd": 120906.06 }
+  ]
+}
+```
+
+`points` 按 `time` 升序（UTC 起点，毫秒）；`time` 是区间的**开始**时刻。
+
+### `coinglass:open-interest`
+
+按币种聚合的未平仓合约（Open Interest）开高低收。
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `coin` | 是 | 币种符号，例如 `BTC` |
+| `interval` | 否 | 缺省 `1d` |
+| `limit` | 否 | 1–1000，缺省 365 |
+| `unit` | 否 | `usd`（缺省）或 `coin` |
+
+```json
+{
+  "coin": "BTC",
+  "interval": "1d",
+  "unit": "usd",
+  "points": [
+    { "time": 1792458000000, "open": 52535242819, "high": 52637733397, "low": 52281644124, "close": 52637733397 }
+  ]
+}
+```
+
+`unit: "coin"` 是按合约面值与价格折算的币数量，**不能**当作交易所直接上报的原生
+币数量。聚合值由 CoinGlass 算，覆盖哪些交易所以其口径为准。
+
+### `coinglass:funding-rate`
+
+单个交易所 / 交易对的资金费率开高低收。
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `exchange` | 是 | 交易所名，例如 `Binance`、`OKX` |
+| `symbol` | 是 | 交易所的交易对写法，例如 `BTCUSDT` |
+| `interval` | 否 | 缺省 `1d` |
+| `limit` | 否 | 1–1000，缺省 90 |
+
+```json
+{
+  "exchange": "Binance",
+  "symbol": "BTCUSDT",
+  "interval": "4h",
+  "points": [
+    { "time": 1792458000000, "open": 0.008789, "high": 0.009085, "low": 0.008441, "close": 0.009059 }
+  ]
+}
+```
+
+资金费率是**百分数**（`0.01` 表示 0.01%，不要再乘 100）。`close` 是区间结束时的
+**预测**资金费率，不是最终结算值；`interval` 只是开高低收的周期，不代表结算周期。
+
+### `coinglass:etf-flows`
+
+加密 ETF 的每日净流入 / 流出与逐只 ETF 明细。
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `asset` | 否 | `bitcoin`（缺省）/ `ethereum` / `solana` / `xrp` / `hype` |
+| `days` | 否 | 1–365，缺省 90；本地截取最近 N 天 |
+
+```json
+{
+  "asset": "bitcoin",
+  "days": 90,
+  "points": [
+    {
+      "time": 1704931200000,
+      "flowUsd": 655300000,
+      "priceUsd": 46663,
+      "etfFlows": [
+        { "ticker": "GBTC", "flowUsd": -95100000 },
+        { "ticker": "IBIT", "flowUsd": 111700000 }
+      ]
+    }
+  ]
+}
+```
+
+- 上游一次返回**全量历史**（2026-10 时为 712 天，约 415 KiB），本包在本地按 `days`
+  截取后再返回，避免超过 dataset 的 512 KiB 载荷上限。
+- `flowUsd` 为正表示净流入，为负表示净流出。
+- `etfFlows[].flowUsd` 缺失时是 `null`：上游部分记录没有这个字段，**不能当 0 用**。
+- `priceUsd` 是当日 UTC 的 BTC 日线开盘价，不是 ETF 份额价格，也不是美股收盘价。
+
+## 周期、时点与覆盖
+
+所有带 `interval` 的端点接受：`1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1d, 1w`。
+**可用范围取决于套餐**：Hobbyist 最短 4 小时、`1d` 可查全历史；Startup 最短 30 分钟；
+Standard 起才有 1 分钟。超过套餐权限时上游返回业务码 `403`，本包折成 `not-covered`。
+
+- `limit` 的单位是点；同一时间窗内给 `start_time` / `end_time` 时条数由时间窗决定，
+  不一定等于 `limit`（本包不传时间窗参数，只读最近的 `limit` 条）。
+- 未结束的最后一根会继续变化，**已结束的区间也可能被上游回补修订**；不要把它当最终值。
+- CoinGlass 的聚合端点会把没有数据 / 没有该交易对的交易所排除，聚合值不一定覆盖所有所。
+- 本包把轮询下限与缓存生存期都设为 5 分钟。
+
+## 限流与错误
+
+- 共享一个按 **30 次/分**（Hobbyist 档）计的滑动窗口闸，四个 dataset 共用；
+  窗口满时最多等 2 秒，等不到就报 `rate-limited`。
+- 收到 `429` 后冷却 60 秒，冷却期内不再向上游发请求。
+- **HTTP 200 不代表成功**：响应 JSON 的字符串 `code` 必须等于 `"0"`。
+  本包的错误映射：
+
+| 情形 | 数据面错误码 |
+|---|---|
+| 没配 Key / `401` / `400 Invalid API key provided` | `unconfigured` |
+| `403`（套餐或周期无权限） | `not-covered` |
+| `429` / HTTP 429 | `rate-limited` |
+| 参数不合法（本地校验） | `bad-request` |
+| 其它业务错误、HTTP 非 2xx、响应形状不认识 | `upstream-error` |
+
+- 上游 `data: []` 是合法空页，返回 `points: []`，不是错误。
+
+## 条款
+
+CoinGlass API Terms of Use（<https://www.coinglass.com/api-terms>）：
+
+- 数据只能作为应用内的**辅助组件**，不能成为核心价值或主要服务；
+- 未经事先书面同意，不得再分发、出售、代理转发或批量建库；
+- 不得向第三方共享 API Key；
+- 展示或使用数据时必须署名 **“Data Source: CoinGlass”** 或 “Powered by CoinGlass”，
+  条件允许时附上官网链接。
+
+本包不打包、不缓存、也不共享任何 CoinGlass 数据与 API Key：每个用户用自己的 Key
+本机直连。使用前请阅读 CoinGlass 的条款与隐私政策。
+
+## 端点
+
+- 文档首页：<https://docs.coinglass.com/reference/getting-started-with-your-api>
+- 端点总览：<https://docs.coinglass.com/reference/endpoint-overview>
+- 按币聚合清算历史：`GET /api/futures/liquidation/aggregated-history`
+- 按币聚合未平仓合约：`GET /api/futures/open-interest/aggregated-history`
+- 资金费率开高低收：`GET /api/futures/funding-rate/history`
+- ETF 流量历史：`GET /api/etf/{asset}/flow-history`

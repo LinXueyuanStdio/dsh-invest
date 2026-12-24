@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CoinGlass crypto derivatives",
+    "description": "CoinGlass crypto perpetual liquidation, open interest, funding-rate history and daily crypto ETF flows; bring your own CoinGlass API key. Data Source: CoinGlass."
+  }
+}
