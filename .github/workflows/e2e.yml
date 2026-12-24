@@ -429,8 +429,8 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     # 并发键必须带套件 id 与平台：放在 workflow 级会让矩阵里的 job 互相取消。
     concurrency:
-      group: e2e-${{ github.ref }}-${{ matrix.id }}-${{ matrix.serial && 'serial' || matrix.platform }}
-      cancel-in-progress: ${{ !matrix.serial }}
+      group: e2e-${{ github.ref }}-${{ matrix.id }}-${{ matrix.platform }}
+      cancel-in-progress: true
     # 这些只在对应套件被选中时才有意义；运行器从启动环境传给宿主，
     # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。
     env:
@@ -469,6 +469,15 @@ jobs:
         id: setup-dsh
         with:
           platform: ${{ matrix.platform }}
+
+      # 共享凭据的套件错开同一个一分钟配额窗口；先前的并发组会把排队中的平台取消。
+      - name: 错开共享凭据配额
+        if: matrix.serial
+        run: |
+          case "${{ matrix.platform }}" in
+            macos) sleep 75 ;;
+            windows) sleep 150 ;;
+          esac
 
       - uses: ./.github/actions/run-e2e-suite
         with:
