@@ -8,7 +8,7 @@
  * 真实页面、真实 Vela、真实宿主路由都还在。
  */
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from '../../support/chart.ts';
+import { openChartTabs, openPredictionSearch } from '../../support/chart.ts';
 
 const eventId = 'evt-dem-2028';
 const eventTitle = 'Democratic Presidential Nominee 2028';
@@ -117,16 +117,13 @@ test.describe('US-15 预测市场 Symbol Search', () => {
 
     await openChartTabs(page);
     await page.waitForTimeout(4_000);
+    // 首帧若在 Polymarket 源注册前读了 /sources，客户端会缓存 60 秒；清掉这份快照再重来。
+    await page.evaluate(() => localStorage.removeItem('dsh-invest:sources:v1'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await openChartTabs(page);
 
     const predictionToggle = page.locator('button.vela-widget-panel-dsh-invest--prediction');
-    const symbolButton = page.locator('.vela-widget-symbol').first();
-    await expect(symbolButton).toBeVisible({ timeout: 20_000 });
-    await symbolButton.click();
-
-    const dialog = page.getByTestId('batch-dialog');
-    await expect(dialog).toBeVisible({ timeout: 20_000 });
-    const predictionTab = dialog.getByRole('button', { name: /Predict/i }).first();
-    if (await predictionTab.count()) await predictionTab.click();
+    const dialog = await openPredictionSearch(page);
     const input = dialog.getByTestId('batch-input');
     await input.fill('Presidential');
     await page.waitForTimeout(600);

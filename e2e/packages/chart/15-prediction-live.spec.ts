@@ -6,9 +6,12 @@
  * profile。公共端点慢，所以这条故事给足超时。
  */
 import { expect, test } from '@playwright/test';
-import { openChartTabs } from '../../support/chart.ts';
+import { openChartTabs, openPredictionSearch } from '../../support/chart.ts';
 
 test.describe('US-16 预测市场真实数据', () => {
+  test.skip(process.env.DSH_E2E_LIVE_POLYMARKET !== '1',
+    '真实 Gamma / CLOB 数据会随外部事件与公共接口漂移；只在显式要求时跑，稳定流程由 17-polymarket-search 覆盖');
+
   test('搜索 Presidential 事件并选候选，看到真实价格与叠加', async ({ page }, testInfo) => {
     test.setTimeout(600_000);
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -17,15 +20,12 @@ test.describe('US-16 预测市场真实数据', () => {
 
     await openChartTabs(page);
     await page.waitForTimeout(5_000);
+    // 首帧若在 Polymarket 源注册前读了 /sources，客户端会缓存 60 秒；清掉这份快照再重来。
+    await page.evaluate(() => localStorage.removeItem('dsh-invest:sources:v1'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await openChartTabs(page);
 
-    const symbolButton = page.locator('.vela-widget-symbol').first();
-    await expect(symbolButton).toBeVisible({ timeout: 20_000 });
-    await symbolButton.click();
-
-    const dialog = page.getByTestId('batch-dialog');
-    await expect(dialog).toBeVisible({ timeout: 20_000 });
-    const predictionTab = dialog.getByRole('button', { name: /Predict/i }).first();
-    if (await predictionTab.count()) await predictionTab.click();
+    const dialog = await openPredictionSearch(page);
     const input = dialog.getByTestId('batch-input');
     await input.fill('Presidential');
     await page.waitForTimeout(8_000);

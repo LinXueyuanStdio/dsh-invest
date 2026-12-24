@@ -17,11 +17,11 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openChartSlug } from '../../support/chart.ts';
 
-const SLUG = 'ashare-orders-panel';
 const SYMBOL = 'tencent:600519';
+let caseSeq = 0;
 
 /** 种一张已经开着「交易」面板的贵州茅台日线图。 */
-async function seed(): Promise<void> {
+async function seed(slug: string): Promise<void> {
   const root = process.env.DSH_E2E_WORKSPACE;
   if (root === undefined || root === '') throw new Error('DSH_E2E_WORKSPACE 未设置');
   const charts = join(root, '.dsh', 'invest', 'charts');
@@ -61,20 +61,22 @@ async function seed(): Promise<void> {
       panels: { open: 'dsh-invest-orders' },
     },
   };
-  await mkdir(join(charts, SLUG), { recursive: true });
-  await writeFile(join(charts, SLUG, 'chart.json'), JSON.stringify(document, null, 2));
+  await mkdir(join(charts, slug), { recursive: true });
+  await writeFile(join(charts, slug, 'chart.json'), JSON.stringify(document, null, 2));
 }
 
 test.describe('US 图表交易面板', () => {
   test('腾讯 A 股图恢复「交易」面板时正文是执行器票据', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
-    await seed();
+    const slug = `ashare-orders-panel-${process.pid}-${caseSeq}`;
+    caseSeq += 1;
+    await seed(slug);
     const warnings: string[] = [];
     page.on('console', (message) => {
       if (message.text().includes('failed to mount')) warnings.push(message.text());
     });
 
-    await openChartSlug(page, SLUG);
+    await openChartSlug(page, slug);
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 90_000 });
 
     const panel = page.locator('.vela-panel.vela-panel-dsh-invest-orders');
@@ -145,7 +147,7 @@ test.describe('US 图表交易面板', () => {
     await page.mouse.up();
     await expect.poll(async () => (await panel.boundingBox())?.height ?? 0)
       .toBeGreaterThan(before!.height + 60);
-    const stored = await page.evaluate(() => window.localStorage.getItem('dsh-invest:chart-panel-height:ashare-orders-panel:dsh-invest-orders'));
+    const stored = await page.evaluate((chartSlug) => window.localStorage.getItem(`dsh-invest:chart-panel-height:${chartSlug}:dsh-invest-orders`), slug);
     expect(Number(stored)).toBeGreaterThan(before!.height + 60);
     await page.screenshot({ path: testInfo.outputPath('ashare-panel-resized.png'), clip: { x: 800, y: 0, width: 640, height: 900 } });
 

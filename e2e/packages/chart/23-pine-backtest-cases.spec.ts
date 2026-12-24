@@ -4,7 +4,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openChartSlug, seedPlainChart } from '../../support/chart.ts';
 
-const SLUG = 'pine-backtest-e2e';
+let caseSeq = 0;
 
 async function openPinePanel(page: Page): Promise<Locator> {
   const panel = page.locator('.vela-panel.vela-panel-dsh-invest-pine');
@@ -20,8 +20,11 @@ async function openPinePanel(page: Page): Promise<Locator> {
 }
 
 async function openCase(page: Page): Promise<Locator> {
-  await seedPlainChart(SLUG);
-  await openChartSlug(page, SLUG);
+  // 每个用例、每次重跑都换 slug：上一条测试卸载时写回的旧文档不能盖掉新种的数据。
+  const slug = `pine-backtest-e2e-${process.pid}-${caseSeq}`;
+  caseSeq += 1;
+  await seedPlainChart(slug);
+  await openChartSlug(page, slug);
   await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
   const panel = await openPinePanel(page);
   await expect(panel.getByTestId('pine-editor')).toBeVisible({ timeout: 20_000 });

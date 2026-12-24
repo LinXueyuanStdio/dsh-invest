@@ -168,6 +168,29 @@ export async function openChartSlug(page: Page, slug: string): Promise<void> {
 }
 
 /**
+ * 打开顶栏标的搜索并切到 Predictions。源清单在图表首帧之后才到齐时，
+ * 第一次打开可能还没有这个 tab；关掉重开让面板重新读一次 `/sources`。
+ */
+export async function openPredictionSearch(page: Page): Promise<Locator> {
+  const symbolButton = page.locator('.vela-widget-symbol').first();
+  await expect(symbolButton).toBeVisible({ timeout: 20_000 });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await symbolButton.click();
+    const dialog = page.getByTestId('batch-dialog');
+    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    const tab = dialog.getByRole('button', { name: /Predict/i }).first();
+    if (await tab.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) {
+      await tab.click();
+      return dialog;
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden({ timeout: 10_000 });
+    await page.waitForTimeout(500);
+  }
+  throw new Error('标的搜索里没有 Predictions 标签：/sources 没有就绪');
+}
+
+/**
  * 种一张干净的 Binance BTC/USDT 图。
  *
  * Pine 测试要一个「一定能取到 K 线」的标的面；前面的故事可能把当前标签换成了

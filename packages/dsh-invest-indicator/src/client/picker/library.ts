@@ -130,12 +130,12 @@ export class IndicatorApiError extends Error {
 }
 
 /** 一次 JSON 请求。 */
-async function call(path: string, init: RequestInit = {}): Promise<Wire> {
+async function call(path: string, init: RequestInit = {}, timeoutMs = 15_000): Promise<Wire> {
   let response: Response;
   try {
     response = await fetch(`${INDICATOR_API}${path}`, {
       ...init,
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeoutMs),
       headers: {
         ...requestHeaders(),
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
@@ -378,7 +378,8 @@ export interface LibrarySourcePreview {
 
 /** 预检来源更新，不写数据库。 */
 export async function previewLibrarySource(id: string): Promise<LibrarySourcePreview> {
-  const body = await call('/sources/preview', { method: 'POST', body: JSON.stringify({ id }) });
+  // 预检要重读整份远程索引与全部 Pine；比普通列表请求慢，不能沿用 15 秒的列表超时。
+  const body = await call('/sources/preview', { method: 'POST', body: JSON.stringify({ id }) }, 60_000);
   const preview = typeof body['preview'] === 'object' && body['preview'] !== null
     ? body['preview'] as Record<string, unknown> : {};
   return {

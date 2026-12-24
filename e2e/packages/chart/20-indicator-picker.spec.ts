@@ -9,12 +9,17 @@
 
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
-import { openChartTabs } from '../../support/chart.ts';
+import { expect, test, type Page } from '@playwright/test';
+import { openChartSlug, seedPlainChart } from '../../support/chart.ts';
+
+async function openIndicatorChart(page: Page): Promise<void> {
+  await seedPlainChart('indicator-picker-e2e');
+  await openChartSlug(page, 'indicator-picker-e2e');
+}
 
 test.describe('US 指标选择器', () => {
   test('热门、全部与来源分组、搜索、添加与移除、指标库管理', async ({ page }, testInfo) => {
-    await openChartTabs(page);
+    await openIndicatorChart(page);
     const trigger = page.locator('[data-action-id="dsh-invest-indicator--picker"]:visible').first();
     await expect(trigger).toBeVisible({ timeout: 20_000 });
     await trigger.click();
@@ -137,7 +142,7 @@ test.describe('US 指标选择器', () => {
     await source.locator('[aria-label="检查更新"], [aria-label="Check for updates"]').first().click();
     const preview = source.locator('.dsh-invest-source-preview');
     await expect(preview).toBeVisible({ timeout: 20_000 });
-    await expect(preview).toContainText(/r1 → r1|r\d+ → r\d+/);
+    await expect(preview).toContainText(/r1 → r1|r\d+ → r\d+/, { timeout: 60_000 });
     await page.screenshot({ path: testInfo.outputPath('indicator-source-preview.png'), fullPage: true });
     await preview.locator('.dsh-invest-source-preview-head button').click();
     await source.locator('[aria-label="历史版本"], [aria-label="Version history"]').first().click();
@@ -182,7 +187,7 @@ test.describe('US 指标选择器', () => {
 
   test('390 窄屏走页面栈，5 个视图与来源下拉不出横向溢出', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await openChartTabs(page);
+    await openIndicatorChart(page);
     if (await page.locator('.dsh-invest-nav-popover').count() > 0) {
       await page.keyboard.press('Escape');
       await expect(page.locator('.dsh-invest-nav-popover')).toHaveCount(0, { timeout: 5_000 });
@@ -217,7 +222,7 @@ test.describe('US 指标选择器', () => {
 
   test('768 平板与 844 横屏都能打开且不裁切', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 768, height: 1024 });
-    await openChartTabs(page);
+    await openIndicatorChart(page);
     if (await page.locator('.dsh-invest-nav-popover').count() > 0) await page.keyboard.press('Escape');
     const trigger = page.locator('[data-action-id="dsh-invest-indicator--picker"]:visible').first();
     await expect(trigger).toBeVisible({ timeout: 20_000 });
@@ -240,7 +245,7 @@ test.describe('US 指标选择器', () => {
 
   test('320 窄屏仍保留 5 个视图与来源行', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 320, height: 568 });
-    await openChartTabs(page);
+    await openIndicatorChart(page);
     if (await page.locator('.dsh-invest-nav-popover').count() > 0) {
       await page.keyboard.press('Escape');
     }
@@ -269,7 +274,7 @@ test('指标库读取失败时原生仍可用，重试后恢复', async ({ page 
   await page.route('**/dsh-invest-indicator/search**', async (route) => {
     await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, message: 'boom' }) });
   });
-  await openChartTabs(page);
+  await openIndicatorChart(page);
   const trigger = page.locator('[data-action-id="dsh-invest-indicator--picker"]:visible').first();
   await expect(trigger).toBeVisible({ timeout: 20_000 });
   await trigger.click();
@@ -286,7 +291,7 @@ test('指标库读取失败时原生仍可用，重试后恢复', async ({ page 
 test.describe('深色主题', () => {
   test.use({ colorScheme: 'dark' });
   test('指标选择器在深色下仍可读', async ({ page }, testInfo) => {
-    await openChartTabs(page);
+    await openIndicatorChart(page);
     const trigger = page.locator('[data-action-id="dsh-invest-indicator--picker"]:visible').first();
     await expect(trigger).toBeVisible({ timeout: 20_000 });
     await trigger.click();
