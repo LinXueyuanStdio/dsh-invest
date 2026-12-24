@@ -303,3 +303,46 @@ describe('catalog service: 配置类错误', () => {
     service.close();
   });
 });
+
+describe('catalog service: 跨源分组搜索', () => {
+  it('searchSymbols 把多个 venue 的同一只港股聚成一组并按组排序', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-symbol-search-'));
+    dirs.push(dir);
+    const service = createCatalogService({
+      file: join(dir, 'catalog.sqlite'),
+      archiveFile: join(dir, 'archive.sqlite'),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      warn: () => {},
+    });
+    const hkManifest = (id: string, display: string, ticker: string, cap?: number): VenueManifest => ({
+      id,
+      display: { zh: display, en: display },
+      assetClass: 'equity',
+      marketType: 'stock',
+      markets: [{
+        family: 'stock',
+        display: { zh: '港股', en: 'Hong Kong stocks' },
+        symbols: [ticker],
+      }],
+      facets: {
+        catalog: {
+          caps: { names: true },
+          list: async () => [{
+            ticker, description: '腾讯控股', type: 'stock',
+            ...(cap === undefined ? {} : { marketCap: cap }),
+          }],
+        },
+      },
+    } as unknown as VenueManifest);
+    service.registerVenue({ manifest: hkManifest('em', '东方财富·港股', '00700', 3e12), marketKeys: ['stock'] });
+    service.registerVenue({ manifest: hkManifest('yh', 'Yahoo 港股', '0700.HK'), marketKeys: ['stock'] });
+    service.start();
+    expect(service.refresh(['em:stock', 'yh:stock']).accepted).toEqual(['em:stock', 'yh:stock']);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const page = service.searchSymbols({ q: '', limit: 10 });
+    expect(page.rows.map((row) => row.groupKey)).toEqual(['hk:700', 'hk:700']);
+    expect(new Set(page.rows.map((row) => row.venue))).toEqual(new Set(['em', 'yh']));
+    expect(page.total).toBe(2);
+    service.close();
+  });
+});

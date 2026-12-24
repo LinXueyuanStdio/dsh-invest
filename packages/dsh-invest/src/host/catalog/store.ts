@@ -154,6 +154,8 @@ export interface CatalogStore {
   /** 当前提交版本；客户端只靠它判断内容变没变。 */
   revision(): number;
   search(query: CatalogSearchQuery): CatalogPage;
+  /** 一次取回全部匹配行（不分页、不排序）；跨源分组与排序在它上面做。 */
+  searchAll(query: CatalogSearchQuery): CatalogPage;
   get(key: CatalogLookup): CatalogHit | undefined;
   /** text2sql：只读 `screen_instrument`，最多返回 `limit` 行。 */
   screen(sql: string, limit: number): CatalogScreenResult;
@@ -817,6 +819,60 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     }
   };
 
+  /**
+   * 搜索的过滤面：FTS/LIKE 条件、分页过滤与它们的参数。
+   *
+   * `search`（单行分页）与 `searchAll`（全量给跨源分组）共用它，否则两边
+   * 的命中集合会各说一套。
+   */
+  function searchScopeOf(query: CatalogSearchQuery) {
+    const q = query.q.trim();
+    const venues = query.venues;
+    const classes = query.classes !== undefined && query.classes.length > 0 ? query.classes : undefined;
+    const market = query.market?.trim();
+    const pageFilters: string[] = [];
+    if (venues !== undefined) {
+      pageFilters.push(`a.venue IN (${venues.map(() => '?').join(',')})`);
+    }
+    if (classes !== undefined) {
+      pageFilters.push(`a.asset_class IN (${classes.map(() => '?').join(',')})`);
+    }
+    if (market !== undefined && market !== '') pageFilters.push('a.market = ?');
+    const filterArgs: string[] = [
+      ...(venues ?? []),
+      ...(classes ?? []),
+      ...(market === undefined || market === '' ? [] : [market]),
+    ];
+    const needle = q.toUpperCase();
+    const contains = likePattern(needle, false);
+    const prefix = likePattern(needle, true);
+    const description = likePattern(q, false);
+    /*
+     * 3 个字符以上走 FTS5(trigram):它是子串匹配,`pepe` 仍能命中
+     * `1000PEPEUSDT`,`prime minister` 仍是短语。更短的查询切不出三元组,
+     * 退回 LIKE。
+     */
+    const useFts = q.length >= FTS_MIN_QUERY;
+    const from = useFts
+      ? `(SELECT slot, ticker FROM instrument_fts WHERE instrument_fts MATCH ?) m
+         JOIN active_instrument a ON a.slot = m.slot AND a.ticker = m.ticker`
+      : 'active_instrument a';
+    const match = q === '' || useFts
+      ? ''
+      : `(a.ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR a.base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
+         OR a.name LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR a.description LIKE ? ESCAPE '${SEARCH_ESCAPE}'
+         OR a.event_title LIKE ? ESCAPE '${SEARCH_ESCAPE}')`;
+    const whereParts = [match, ...pageFilters].filter((one) => one !== '');
+    const whereBody = whereParts.join(' AND ');
+    const where = whereBody === '' ? '' : `WHERE ${whereBody}`;
+    const matchArgs = q === ''
+      ? []
+      : useFts
+        ? [ftsQueryOf(q)]
+        : [contains, contains, description, description, description];
+    return { q, pageFilters, filterArgs, needle, prefix, useFts, from, whereBody, where, matchArgs };
+  }
+
   return {
     available() {
       return hotDb() !== undefined;
@@ -1122,56 +1178,13 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     },
     search(query) {
       const database = hotDb();
-      const q = query.q.trim();
+      const scope = searchScopeOf(query);
+      const { q, needle, prefix, useFts, from, where, whereBody, matchArgs, filterArgs, pageFilters } = scope;
       const limit = clamp(query.limit, SEARCH_LIMIT_DEFAULT, 1, SEARCH_LIMIT_MAX);
       if (database === undefined) {
         return { q, rows: [], total: 0, limit, revision: 0, staleSlots: [] };
       }
       const revision = Number((database.prepare("SELECT value FROM meta WHERE key='revision'").get() as Row | undefined)?.['value'] ?? 0);
-      const venues = query.venues;
-      const classes = query.classes !== undefined && query.classes.length > 0 ? query.classes : undefined;
-      const market = query.market?.trim();
-      /** 页面与计数共用同一组过滤；两张来源表都别名成 `a`。 */
-      const pageFilters: string[] = [];
-      if (venues !== undefined) {
-        pageFilters.push(`a.venue IN (${venues.map(() => '?').join(',')})`);
-      }
-      if (classes !== undefined) {
-        pageFilters.push(`a.asset_class IN (${classes.map(() => '?').join(',')})`);
-      }
-      if (market !== undefined && market !== '') pageFilters.push('a.market = ?');
-      const filterArgs: string[] = [
-        ...(venues ?? []),
-        ...(classes ?? []),
-        ...(market === undefined || market === '' ? [] : [market]),
-      ];
-      const needle = q.toUpperCase();
-      const contains = likePattern(needle, false);
-      const prefix = likePattern(needle, true);
-      const description = likePattern(q, false);
-      /*
-       * 3 个字符以上走 FTS5(trigram):它是子串匹配,`pepe` 仍能命中
-       * `1000PEPEUSDT`,`prime minister` 仍是短语。更短的查询切不出三元组,
-       * 退回 LIKE。
-       */
-      const useFts = q.length >= FTS_MIN_QUERY;
-      const from = useFts
-        ? `(SELECT slot, ticker FROM instrument_fts WHERE instrument_fts MATCH ?) m
-           JOIN active_instrument a ON a.slot = m.slot AND a.ticker = m.ticker`
-        : 'active_instrument a';
-      const match = q === '' || useFts
-        ? ''
-        : `(a.ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR a.base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
-           OR a.name LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR a.description LIKE ? ESCAPE '${SEARCH_ESCAPE}'
-           OR a.event_title LIKE ? ESCAPE '${SEARCH_ESCAPE}')`;
-      const whereParts = [match, ...pageFilters].filter((one) => one !== '');
-      const whereBody = whereParts.join(' AND ');
-      const where = whereBody === '' ? '' : `WHERE ${whereBody}`;
-      const matchArgs = q === ''
-        ? []
-        : useFts
-          ? [ftsQueryOf(q)]
-          : [contains, contains, description, description, description];
       const rank = q === ''
         ? '0'
         : `CASE
@@ -1259,6 +1272,37 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         limit,
         revision,
         ...(nextCursor === undefined ? {} : { nextCursor }),
+        staleSlots,
+        ...(typeof asOfRow?.['at'] === 'number' ? { asOf: asOfRow['at'] } : {}),
+      };
+    },
+    searchAll(query) {
+      const database = hotDb();
+      const scope = searchScopeOf(query);
+      const { q, from, where, matchArgs, filterArgs } = scope;
+      if (database === undefined) {
+        return { q, rows: [], total: 0, limit: 0, revision: 0, staleSlots: [] };
+      }
+      const revision = Number((database.prepare("SELECT value FROM meta WHERE key='revision'").get() as Row | undefined)?.['value'] ?? 0);
+      const rawRows = database.prepare(
+        `SELECT a.venue, a.market, a.ticker, a.base, a.quote, a.asset_class, a.type, a.name,
+                a.description, a.status, a.mintick, a.price, a.market_cap, a.float_market_cap,
+                a.turnover, a.volume, a.change_pct, a.event_id, a.event_title, a.outcome_index
+           FROM ${from}
+           ${where}
+          ORDER BY a.venue, a.ticker`,
+      ).all(...matchArgs, ...filterArgs) as Row[];
+      const staleSlots = (database.prepare(
+        "SELECT id FROM slot WHERE state = 'stale' OR (hard_deadline_at IS NOT NULL AND hard_deadline_at < ?)",
+      ).all(now()) as Row[]).map((row) => String(row['id']));
+      const asOfRow = database.prepare('SELECT MAX(as_of) AS at FROM slot').get() as Row | undefined;
+      const rows = rawRows.map((row) => rowOf(row, staleSlots.length > 0));
+      return {
+        q,
+        rows,
+        total: rows.length,
+        limit: rows.length,
+        revision,
         staleSlots,
         ...(typeof asOfRow?.['at'] === 'number' ? { asOf: asOfRow['at'] } : {}),
       };

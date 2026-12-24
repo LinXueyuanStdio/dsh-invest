@@ -79,6 +79,18 @@ function service(capture: Capture, overrides: Partial<CatalogService> = {}): Cat
         staleSlots: [],
       };
     },
+    searchSymbols: (query) => {
+      capture.searches.push(query);
+      return {
+        q: query.q,
+        rows: [{ venue: 'sse', ticker: '510050', market: 'etf', assetClass: 'etf', name: '50ETF' }],
+        total: 1,
+        limit: query.limit ?? 500,
+        revision: 7,
+        nextCursor: 'n2',
+        staleSlots: [],
+      };
+    },
     get: (key) => key.ticker === '510050'
       ? {
         row: { venue: 'sse', ticker: '510050', market: 'etf', assetClass: 'etf', name: '50ETF' },

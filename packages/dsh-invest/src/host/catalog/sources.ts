@@ -20,6 +20,7 @@ import type {
 } from '../../shared/invest/catalog.ts';
 import { splitCatalogSymbol } from '../../shared/invest/catalog.ts';
 import type { LakeMap, SymbolRow, VenueManifest } from '../../shared/invest/manifest.ts';
+import type { SymbolSearchSource } from '../../shared/invest/symbol-search.ts';
 import type { VenueSymbol } from '../feed/index.ts';
 import { deriveCatalogSlots } from './slots.ts';
 
@@ -50,7 +51,29 @@ export interface CatalogSourceRegistry {
   slotFor(venue: string, market?: string): CatalogSlotDecl | undefined;
   sources(slot: string): readonly CatalogSource[];
   all(): readonly CatalogSource[];
+  /** 跨源分组要用的源元数据；与 `/sources` 上看到的是同一份 manifest 投影。 */
+  symbolSource(venue: string): SymbolSearchSource | undefined;
   dispose(): void;
+}
+
+/**
+ * manifest → 标的搜索认地区/排序需要的源元数据。
+ *
+ * 与客户端 `/sources` 的投影同形：显示名、描述、别名与市场展示名都来自 manifest。
+ * @param manifest - 已注册的 venue manifest。
+ * @returns 源元数据。
+ */
+export function symbolSourceOfManifest(manifest: VenueManifest): SymbolSearchSource {
+  return {
+    id: manifest.id,
+    label: manifest.display,
+    ...(manifest.description === undefined ? {} : { description: manifest.description }),
+    ...(manifest.assetClass === undefined ? {} : { assetClass: manifest.assetClass }),
+    ...(manifest.marketType === undefined ? {} : { marketType: manifest.marketType }),
+    ...(manifest.order === undefined ? {} : { order: manifest.order }),
+    ...(manifest.aliases === undefined ? {} : { aliases: manifest.aliases }),
+    venue: { marketNames: manifest.markets.map((market) => market.display) },
+  };
 }
 
 /** 构造参数。 */
@@ -262,6 +285,7 @@ export function createCatalogSourceRegistry(
   const warn = options.warn ?? (() => { /* 静默 */ });
   const slots = new Map<string, CatalogSlotDecl>();
   const bySlot = new Map<string, CatalogSource[]>();
+  const symbolSources = new Map<string, SymbolSearchSource>();
   const registrations = new Map<string, { sources: Set<string>; slots: Set<string> }>();
 
   const removeVenue = (venue: string): void => {
@@ -271,6 +295,7 @@ export function createCatalogSourceRegistry(
       slots.delete(slot);
       bySlot.delete(slot);
     }
+    symbolSources.delete(venue);
     registrations.delete(venue);
   };
 
@@ -294,6 +319,7 @@ export function createCatalogSourceRegistry(
         return () => { /* 空注册 */ };
       }
       const record = { sources: new Set<string>(), slots: new Set<string>() };
+      symbolSources.set(manifest.id, symbolSourceOfManifest(manifest));
       for (const slot of derived) {
         slots.set(slot.id, slot);
         record.slots.add(slot.id);
@@ -319,6 +345,7 @@ export function createCatalogSourceRegistry(
         slot.venue === venue && (market === undefined || slot.market === market));
       return matches.length === 1 ? matches[0] : undefined;
     },
+    symbolSource: (venue) => symbolSources.get(venue),
     sources: (slot) => bySlot.get(slot) ?? [],
     all: () => [...bySlot.values()].flat(),
     dispose() {

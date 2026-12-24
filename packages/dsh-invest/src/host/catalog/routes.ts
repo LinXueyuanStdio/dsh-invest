@@ -345,7 +345,7 @@ export async function handleCatalogRoute(
     }
     const limit = intOf(url, 'limit');
     const offset = intOf(url, 'offset');
-    const page = service.search({
+    const query = {
       q: url.searchParams.get('q') ?? '',
       limit: limit === undefined ? LIMIT_DEFAULT : Math.min(LIMIT_MAX, Math.max(1, Math.trunc(limit))),
       ...(url.searchParams.get('cursor') === null ? {} : { cursor: url.searchParams.get('cursor')! }),
@@ -353,7 +353,11 @@ export async function handleCatalogRoute(
       ...(venues === undefined ? {} : { venues }),
       ...(classes.length === 0 ? {} : { classes }),
       ...(market === '' ? {} : { market }),
-    });
+    };
+    // 标的搜索面板按跨源标的聚合；其它调用方（执行会话选标的等）仍要行级结果。
+    const page = url.searchParams.get('group') === '1'
+      ? service.searchSymbols(query)
+      : service.search(query);
     sendJson(res, 200, { ok: true, ...page });
     return true;
   }

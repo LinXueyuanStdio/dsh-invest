@@ -6,6 +6,7 @@ function service(): CatalogService {
   return {
     available: () => true, start: () => {}, close: () => {},
     search: () => ({ q: '', rows: [], total: 0, limit: 1, revision: 1, staleSlots: [] }),
+    searchSymbols: () => ({ q: '', rows: [], total: 0, limit: 1, revision: 1, staleSlots: [] }),
     get: () => undefined, eventRows: () => undefined, snapshot: () => undefined, snapshotFor: () => undefined,
     screen: () => ({ rows: [], truncated: false }),
     catalogRowsForVenue: async () => undefined,

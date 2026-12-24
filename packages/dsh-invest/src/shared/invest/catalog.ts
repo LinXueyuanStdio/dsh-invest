@@ -293,6 +293,13 @@ export interface CatalogSearchQuery {
 /** 搜索结果里的一行。 */
 export interface CatalogHitRow extends CatalogRow {
   readonly venue: string;
+  /**
+   * 跨源分组键（只在按标的聚合的搜索里出现）。
+   *
+   * 同一个键的行属于同一只标的（不同交易场所），宿主已按组分好顺序；客户端
+   * 只按这个键折叠，不再自己算代码归属。
+   */
+  readonly groupKey?: string;
 }
 
 /** 一页搜索结果。 */

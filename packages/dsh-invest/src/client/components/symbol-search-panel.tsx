@@ -29,7 +29,14 @@ import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
 import { priceText as predictionPriceText } from '../chart/prediction-view.ts';
-import { MARKET_ORDER, compareSymbolSearchRows, foldSearchText, quoteRankOf, type MarketOrderKey } from '../symbol-search-order.ts';
+import {
+  MARKET_ORDER,
+  ROW_SPLIT_TABS,
+  foldSearchText,
+  identityOf,
+  marketKeysOfSource,
+  regionOfEntry,
+} from '../../shared/invest/symbol-search.ts';
 
 /** 首屏先加载多少个源(按声明的 order)。其余长尾源在主源预热完后自动补。 */
 const PRIMARY_SOURCE_LIMIT = 20;
@@ -213,6 +220,8 @@ export interface SymbolCatalogRow {
   readonly volume?: number;
   /** 涨跌幅（百分数）。 */
   readonly changePct?: number;
+  /** 宿主的跨源分组键；按标的聚合搜索时由宿主给出。 */
+  readonly groupKey?: string;
 }
 
 /** 目录预热进度。 */
@@ -292,6 +301,8 @@ export interface SymbolCatalogPort {
     limit?: number,
     offset?: number,
     venues?: readonly string[],
+    /** 宿主按跨源标的聚合排序（同一只标的的多个场所行相邻并按组分页）。 */
+    grouped?: boolean,
   ): Promise<SymbolSearchResult>;
   catalogStatus(): Promise<SymbolStatusResult>;
   catalogWarm(venues: readonly string[], force?: boolean): Promise<SymbolWarmResult>;
@@ -342,6 +353,8 @@ export interface SymbolSearchEntry {
   readonly sourceMarketType?: string;
   /** 目录边界算出的市场区域；图标只读它，不在下游重新猜。 */
   readonly region?: string;
+  /** 宿主的跨源分组键；目录索引搜索给出，自选树没有时在本地按身份补。 */
+  readonly groupKey?: string;
   readonly ticker: string;
   readonly base: string;
   readonly quote: string;
@@ -647,8 +660,6 @@ function sourceLabelOf(source: SymbolSourceInfo, locale: string | undefined): st
   return (locale === 'zh' ? source.label.zh : source.label.en) || source.id;
 }
 
-type MarketKey = MarketOrderKey | 'all';
-
 /** 市场 tab 之外的自选席:只留当前自选里的标的。 */
 const WATCHLIST_TAB = 'watchlist';
 
@@ -671,202 +682,6 @@ function watchlistGroupRowsOf(
   };
   layer(null, 0);
   return rows;
-}
-
-/** 一个源/一段文本里出现的股票地区；`港美股` 就是一种同时包含港股与美股的写法。 */
-const COMBINED_EQUITY = /(港美股|hk\s*\/\s*us)/u;
-
-/** 期货源的说明里出现这些词，说明它同时供大宗商品：商品行与股指/国债行要分席。 */
-const COMMODITY_TEXT = /(商品|commodit)/u;
-
-/** 行自己的品种类别：同一个源里商品与股指/国债是两种行。 */
-const COMMODITY_ROW = 'commodity';
-
-/** 地区关键词按优先级排列：同一个名字里出现多个词时先认靠前的（`hkUs` 另行先认）。 */
-const REGION_PATTERNS: ReadonlyArray<{ readonly key: MarketOrderKey; readonly pattern: RegExp }> = [
-  { key: 'hk', pattern: /(港股|hong\s*kong|\bhk\b)/u },
-  { key: 'us', pattern: /(美股|us\s+equities|united\s+states|\bus\b|nasdaq|nyse)/u },
-  { key: 'cn', pattern: /(a\s*股|a-shares|china\s+a|沪市|深市|沪股|深股|沪深|北交所|\bcn\b|\bsse\b|\bszse\b|\bbse\b|tencent|eastmoney|cninfo|tushare)/u },
-  { key: 'jp', pattern: /(日股|japan|\bjp\b|tse)/u },
-  { key: 'in', pattern: /(印股|india|\bin\b|nse)/u },
-  { key: 'kr', pattern: /(韩股|korea|\bkr\b|krx)/u },
-  { key: 'tw', pattern: /(台股|taiwan|\btw\b|twse)/u },
-  { key: 'sg', pattern: /(新加坡|singapore|\bsg\b)/u },
-];
-
-const REGION_KEYS: ReadonlySet<string> = new Set([
-  'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg',
-]);
-
-/**
- * 下推之后还要按行自己的 region 筛的 tab。
- *
- * 这些 tab 的源可能同时产出两种行：跨市场源的港股/美股行，期货源的商品/
- * 股指国债行。其余 tab 一个源只产一种行，venue 子集已经够用。
- */
-const ROW_SPLIT_TABS: ReadonlySet<string> = new Set([...REGION_KEYS, 'futures', 'commodity']);
-
-/** 源 id + 展示名 + alias,用于认市场;统一小写。 */
-function sourceTextOf(source: SymbolSourceInfo): string {
-  const markets = (source.venue?.marketNames ?? []).flatMap((name) => [name.zh, name.en]);
-  return [source.id, source.label.zh, source.label.en, ...(source.aliases ?? []), ...markets]
-    .join(' ').toLowerCase();
-}
-
-/** 源的说明文字：展示名认不出地区时（`通达信盘后包`）用它兜底。 */
-function sourceDescriptionOf(source: SymbolSourceInfo): string {
-  return source.description === undefined
-    ? ''
-    : `${source.description.zh} ${source.description.en}`.toLowerCase();
-}
-
-/**
- * 一段文本能认出的市场 tab。
- *
- * `hkUs` 先认：一个源同时写「港股/美股」时，先被当成跨市场源，再由
- * {@link marketKeysOfSource} 拆成两席，而不是留在「港美股」这一席里重复。
- * @param text - 已小写的源文本。
- * @returns 市场键；认不出时 undefined。
- */
-function marketKeyOfText(text: string): Exclude<MarketKey, 'all'> | undefined {
-  if (COMBINED_EQUITY.test(text)) return 'hkUs';
-  for (const { key, pattern } of REGION_PATTERNS) {
-    if (pattern.test(text)) return key;
-  }
-  // 没声明 assetClass 的指数源（旧宿主）：展示名里的「指数」是最后一档。
-  if (/(指数|indices|index)/u.test(text)) return 'index';
-  return undefined;
-}
-
-/**
- * 一个源归到哪个市场 tab。
- *
- * 先看 `assetClass`(ETF / 加密 / 期货…),股票再按源 id、展示名与 alias 认
- * A 股 / 港股 / 美股 / 日股…；展示名认不出时才读说明文字（`通达信盘后包` 的
- * 「沪深京 A 股」在那里）。两处都认不出的股票落到「股票」。
- */
-function marketKeyOfSource(source: SymbolSourceInfo): Exclude<MarketKey, 'all'> {
-  const asset = (source.assetClass ?? '').toLowerCase();
-  const marketType = (source.marketType ?? '').toLowerCase();
-  if (asset === 'etf') return 'etf';
-  if (asset === 'crypto') return 'crypto';
-  if (asset === 'future' || asset === 'option') return 'futures';
-  if (asset === 'fx' || marketType === 'fx') return 'fx';
-  if (asset === 'prediction') return 'prediction';
-  if (asset === 'macro') return 'macro';
-  if (asset === 'bond' || asset === 'convertible') return 'bond';
-  if (asset === 'fund') return 'fund';
-  if (asset === 'index') return 'index';
-  return marketKeyOfText(sourceTextOf(source))
-    ?? marketKeyOfText(sourceDescriptionOf(source))
-    ?? 'equity';
-}
-
-/**
- * 一个源占哪几个市场 tab。
- *
- * 单市场源占一席；跨市场的源按它自己声明的地区/品种拆开：
- *  · `港美股` 按展示名里的港股/美股各占一席；
- *  · 同时供商品与股指/国债的期货源（`国内商品…`）拆出大宗商品一席。
- * 拆不出时保留它自己的市场键（至少不丢内容）。
- * @param source - `/sources` 的一条源。
- * @returns 至少一项的市场键。
- */
-function marketKeysOfSource(source: SymbolSourceInfo): readonly Exclude<MarketKey, 'all'>[] {
-  const key = marketKeyOfSource(source);
-  if (key === 'hkUs') {
-    const text = sourceTextOf(source);
-    const keys = new Set<MarketOrderKey>();
-    if (COMBINED_EQUITY.test(text)) {
-      keys.add('hk');
-      keys.add('us');
-    }
-    for (const { key: region, pattern } of REGION_PATTERNS) {
-      if (pattern.test(text)) keys.add(region);
-    }
-    return keys.size === 0
-      ? ['hkUs']
-      : MARKET_ORDER.filter((region) => keys.has(region));
-  }
-  if (key === 'futures' && COMMODITY_TEXT.test(`${sourceTextOf(source)} ${sourceDescriptionOf(source)}`)) {
-    return ['futures', 'commodity'];
-  }
-  return [key];
-}
-
-/** 从文本认地区;港美股先认,避免被「港股」抢先。 */
-function regionOfText(text: string): string | undefined {
-  if (COMBINED_EQUITY.test(text)) return 'hkUs';
-  for (const { key, pattern } of REGION_PATTERNS) {
-    if (pattern.test(text)) return key;
-  }
-  return undefined;
-}
-
-/** 代码自身带的市场:前缀(`hk09988`)或后缀(`000002.SZ`)。 */
-function regionOfTicker(ticker: string): string | undefined {
-  const prefix = /^(HK|SH|SZ|BJ)(?=\d)/iu.exec(ticker);
-  if (prefix !== null) {
-    const key = prefix[1]!.toUpperCase();
-    return key === 'HK' ? 'hk' : key === 'US' ? 'us' : 'cn';
-  }
-  const suffix = /\.(HK|SZ|SS|SH|BJ|US|T|KS|KQ|TW|NS|BO|SG)$/iu.exec(ticker);
-  if (suffix === null) return undefined;
-  const key = suffix[1]!.toUpperCase();
-  if (key === 'HK') return 'hk';
-  if (key === 'SZ' || key === 'SS' || key === 'SH' || key === 'BJ') return 'cn';
-  if (key === 'US') return 'us';
-  if (key === 'T') return 'jp';
-  if (key === 'KS' || key === 'KQ') return 'kr';
-  if (key === 'TW') return 'tw';
-  if (key === 'NS' || key === 'BO') return 'in';
-  if (key === 'SG') return 'sg';
-  return undefined;
-}
-
-/** 一条候选属于哪个市场:行自己的品种类别 → 代码前缀/后缀 → 行 market → 源文本 → 源的资产类别。 */
-function regionOfEntry(entry: CategoryMarkEntry, source: SymbolSourceInfo | undefined): string {
-  // 商品行优先于源的 `future`：新浪期货一个源里既有商品也有股指/国债。
-  if ((entry.type ?? '').trim().toLowerCase() === COMMODITY_ROW) return COMMODITY_ROW;
-  // ETF / 指数 / 期货 / 加密等按资产类别分桶;股票再按代码与地区分。
-  const sourceMarket = source === undefined ? undefined : marketKeyOfSource(source);
-  if (sourceMarket !== undefined && !REGION_KEYS.has(sourceMarket)
-    && sourceMarket !== 'equity' && sourceMarket !== 'other') return sourceMarket;
-  const byTicker = regionOfTicker(entry.ticker);
-  if (byTicker !== undefined) return byTicker;
-  const market = (entry.market ?? '').toLowerCase();
-  if (REGION_KEYS.has(market)) return market;
-  if (market === 'ashare' || market === 'a-share' || market === 'sh' || market === 'sz'
-    || market === 'bj' || market === 'sse' || market === 'szse') return 'cn';
-  if (source === undefined) return 'other';
-  const byText = regionOfText(sourceTextOf(source));
-  if (byText !== undefined) return byText;
-  return marketKeyOfSource(source);
-}
-
-/**
- * 同一只股票在不同源里的代码规范化。
- *
- * 港交所代码统一去前导零(`00005` / `0005` / `hk09988` → `5` / `9988`);
- * A 股保留六位(`000002` / `000002.SZ` → `000002`);交易所前后缀先剥掉。
- */
-function canonicalCode(base: string, region: string): string {
-  let code = base.trim().toUpperCase();
-  code = code.replace(/^(HK|SH|SZ|BJ)(?=\d)/u, '');
-  code = code.replace(/\.(HK|SZ|SS|SH|BJ|US|T|KS|KQ|TW|NS|BO|SG)$/u, '');
-  if (region === 'hk') {
-    const digits = code.replace(/^0+(?=\d)/u, '');
-    return digits === '' ? code : digits;
-  }
-  if (region === 'cn' && /^\d+$/u.test(code)) return code.padStart(6, '0');
-  return code;
-}
-
-/** 跨源聚合键:预测市场按事件,其余按「市场 + 规范代码」。 */
-function identityOf(entry: SymbolSearchEntry, source: SymbolSourceInfo | undefined): string {
-  if (entry.eventId !== undefined) return `event:${entry.venue}:${entry.eventId}`;
-  const region = regionOfEntry(entry, source);
-  return `${region}:${canonicalCode(entry.base, region)}`;
 }
 
 /**
@@ -896,6 +711,7 @@ function entryOf(
     readonly turnover?: number;
     readonly volume?: number;
     readonly changePct?: number;
+    readonly groupKey?: string;
   },
 ): SymbolSearchEntry {
   const description = row.description?.trim() ?? '';
@@ -936,6 +752,7 @@ function entryOf(
     ...(row.turnover === undefined ? {} : { turnover: row.turnover }),
     ...(row.volume === undefined ? {} : { volume: row.volume }),
     ...(row.changePct === undefined ? {} : { changePct: row.changePct }),
+    ...(row.groupKey === undefined ? {} : { groupKey: row.groupKey }),
     ...(source.order === undefined ? {} : { sourceOrder: source.order }),
   };
   return { ...entry, region: regionOfEntry(entry, source) };
@@ -1386,7 +1203,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     setLoadMoreFailed(false);
     const offset = page.offset;
     try {
-      const result = await api.catalogSearch(q, PAGE_LIMIT, offset, venues);
+      const result = await api.catalogSearch(q, PAGE_LIMIT, offset, venues, true);
       if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
       if (!result.ok) { setLoadMoreFailed(true); return; }
       const pageIds = result.rows.map((row) => `${row.venue}:${row.ticker}`);
@@ -1431,7 +1248,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const gen = generation.current;
     page.busy = true;
     try {
-      const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues);
+      const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues, true);
       if (!alive.current || gen !== generation.current || pageRef.current !== page || pageRef.current.key !== key) return;
       if (!result.ok) return;
       appendEntries(rowsToEntries(result.rows));
@@ -1477,7 +1294,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       setCatalogFailed(false);
       setCatalogLoading(false);
     }
-    const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues);
+    const result = await api.catalogSearch(q, FIRST_PAGE_LIMIT, 0, venues, true);
     if (!alive.current || gen !== generation.current || seq !== searchSeq.current) return;
     if (!result.ok) {
       setCatalogFailed(true);
@@ -1689,21 +1506,15 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const symbols = useMemo(() => {
     const byBase = new Map<string, SymbolSearchEntry[]>();
     const rows = tab === WATCHLIST_TAB ? watchlistCatalog : catalog;
-    // 目录 tab 的代表条目按源声明顺序选(而不是网络返回顺序/字母序):同一 base 优先落
-    // Binance(order 0),不落注册更早的 Coinbase;同一源里优先常见计价币。
-    const ordered = tab === WATCHLIST_TAB
-      ? rows
-      : [...rows].sort((a, b) => (a.sourceOrder ?? Number.MAX_SAFE_INTEGER)
-        - (b.sourceOrder ?? Number.MAX_SAFE_INTEGER)
-        || quoteRankOf(a.quote) - quoteRankOf(b.quote)
-        || a.ticker.localeCompare(b.ticker));
-    for (const entry of ordered) {
-      const key = identityOf(entry, sourceById.get(entry.venue));
+    for (const entry of rows) {
+      // 目录搜索的分组键与顺序由宿主在分页前给出；自选 tab 的条目没有宿主分组键，
+      // 按同一份身份判据补一次（它来自客户端手里的自选文档，不经目录索引）。
+      const key = entry.groupKey ?? identityOf(entry, sourceById.get(entry.venue));
       const list = byBase.get(key);
       if (list === undefined) byBase.set(key, [entry]);
       else list.push(entry);
     }
-    const grouped = [...byBase.values()]
+    return [...byBase.values()]
       .map((entries): CatalogSymbol => {
         const event = entries.find((entry) => entry.eventId !== undefined);
         const name = event?.eventTitle ?? entries.find((entry) => entry.name !== undefined)?.name;
@@ -1715,10 +1526,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
           entries,
         };
       });
-    // 自选 tab 保留自选文档里的顺序;目录 tab 按名称排。
-    return tab === WATCHLIST_TAB
-      ? grouped
-      : grouped.sort((a, b) => (a.name ?? a.base).localeCompare(b.name ?? b.base));
   }, [catalog, sourceById, tab, watchlistCatalog]);
 
   const filtered = useMemo(() => {
@@ -1748,9 +1555,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         || foldSearchText(entry.name ?? '').includes(needle)
         || foldSearchText(entry.venueLabel).includes(needle));
     });
-    // 自选 tab 的候选本来就在自选文档的顺序里，不再按目录的行情标量重排。
-    if (tab === WATCHLIST_TAB) return list;
-    return [...list].sort((left, right) => compareSymbolSearchRows(query, left, right));
+    // 目录结果的顺序由宿主给（已按跨源标的排好）；自选 tab 保持文档顺序。
+    return list;
   }, [mode, symbols, query, tab, tabVenues]);
 
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];

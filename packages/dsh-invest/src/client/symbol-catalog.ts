@@ -103,6 +103,7 @@ function rowOf(value: unknown): SymbolCatalogRow | undefined {
     ...(typeof row['turnover'] === 'number' ? { turnover: row['turnover'] } : {}),
     ...(typeof row['volume'] === 'number' ? { volume: row['volume'] } : {}),
     ...(typeof row['changePct'] === 'number' ? { changePct: row['changePct'] } : {}),
+    ...(typeof row['groupKey'] === 'string' ? { groupKey: row['groupKey'] } : {}),
   };
 }
 
@@ -166,11 +167,12 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
       if (loaded === undefined) throw new Error('读取数据源失败');
       return loaded.sources;
     },
-    async catalogSearch(q, limit, offset, venues): Promise<SymbolSearchResult> {
+    async catalogSearch(q, limit, offset, venues, grouped): Promise<SymbolSearchResult> {
       const params = new URLSearchParams({ q });
       if (limit !== undefined) params.set('limit', String(limit));
       if (offset !== undefined && offset > 0) params.set('offset', String(offset));
       if (venues !== undefined) params.set('venues', venues.join(','));
+      if (grouped === true) params.set('group', '1');
       const response = await send(`/dsh-invest/catalog/search?${params.toString()}`, {
         headers: withSessionHeader({ accept: 'application/json' }),
       });

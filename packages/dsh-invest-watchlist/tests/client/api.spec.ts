@@ -256,6 +256,11 @@ describe('标的目录索引', () => {
     expect(warm).toMatchObject({ ok: true, warming: { running: true, total: 2 } });
     expect(fetch.calls[3]?.url).toBe('/dsh-invest/catalog/warm?venues=binance%2Ccoinbase&force=1');
     expect(fetch.calls[3]?.init?.method).toBe('POST');
+
+    // 标的搜索面板按跨源标的聚合：第五个参数才会把 group=1 发给宿主。
+    await api.catalogSearch('BTC / USDT', 20, 0, ['binance'], true);
+    expect(fetch.calls[4]?.url)
+      .toBe('/dsh-invest/catalog/search?q=BTC+%2F+USDT&limit=20&venues=binance&group=1');
   });
 
   it('失败与形状不对折成 ok:false;status 不接受缺 index 的响应', async () => {

@@ -64,6 +64,8 @@ export interface CatalogRowInfo {
   readonly status?: string;
   /** 目录里的资产类别（`crypto` / `equity` / `etf` …）。 */
   readonly assetClass?: string;
+  /** 宿主的跨源分组键（按标的聚合的搜索才有）。 */
+  readonly groupKey?: string;
 }
 
 /** 预热进度。 */
@@ -185,12 +187,14 @@ export interface WatchlistApi {
    * @param limit - 最多几行。
    * @param offset - 跳过多少行(默认 0)。
    * @param venues - 只在这些源里搜(资产类别 tab);`undefined` = 全部。
+   * @param grouped - 让宿主按跨源标的聚合排序。
    */
   catalogSearch(
     q: string,
     limit?: number,
     offset?: number,
     venues?: readonly string[],
+    grouped?: boolean,
   ): Promise<CatalogSearchResult>;
   /** 目录索引状态与预热进度。 */
   catalogStatus(): Promise<CatalogStatusResult>;
@@ -289,12 +293,13 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
   };
 
   return {
-    async catalogSearch(q, limit, offset, venues) {
+    async catalogSearch(q, limit, offset, venues, grouped) {
       const params = new URLSearchParams({ q });
       if (limit !== undefined) params.set('limit', String(limit));
       if (offset !== undefined && offset > 0) params.set('offset', String(offset));
       // 显式空列表要发 `venues=`(空集),不能因为 join 成空串就当成「不传」。
       if (venues !== undefined) params.set('venues', venues.join(','));
+      if (grouped === true) params.set('group', '1');
       const response = await send(`/dsh-invest/catalog/search?${params.toString()}`, {
         headers: headersOf({ accept: 'application/json' }),
       });

@@ -49,6 +49,13 @@ function service(): CatalogService {
         total: 1, limit: 500, revision: 7, staleSlots: [],
       };
     },
+    searchSymbols: (query) => {
+      searchCalls.push(query);
+      return {
+        q: query.q, rows: [{ venue: 'sse', ticker: '510050', market: 'etf', assetClass: 'etf' }],
+        total: 1, limit: 500, revision: 7, staleSlots: [],
+      };
+    },
     get: (key) => key.ticker === '510050'
       ? { row: { venue: 'sse', ticker: '510050', market: 'etf', assetClass: 'etf' }, asOf: 1, stale: false, generation: 1 }
       : undefined,
@@ -100,6 +107,34 @@ describe('catalog routes', () => {
     expect((await call('/catalog/search?venues=binance&market=linear-usdt')).status).toBe(200);
     expect(searchCalls.at(-1)?.market).toBe('linear-usdt');
     expect((await call('/catalog/search?venues=binance&market=BAD!')).status).toBe(400);
+  });
+
+  it('group=1 走跨源聚合搜索，返回带 groupKey 的行', async () => {
+    const grouped: CatalogSearchQuery[] = [];
+    const rows = [
+      { venue: 'eastmoney.hk.stock', ticker: '00700', market: 'stock', assetClass: 'equity' as const, groupKey: 'hk:700' },
+      { venue: 'yahoo.hk', ticker: '0700.HK', market: 'stock', assetClass: 'equity' as const, groupKey: 'hk:700' },
+    ];
+    const fake: CatalogService = {
+      ...service(),
+      search: () => { throw new Error('group=1 不该走单行搜索'); },
+      searchSymbols: (query) => {
+        grouped.push(query);
+        return { q: query.q, rows, total: rows.length, limit: 500, revision: 7, staleSlots: [] };
+      },
+    };
+    const res = response();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/search?group=1&q=腾讯', method: 'GET' } as never,
+      res,
+      '/catalog/search',
+      { service: fake },
+    );
+    expect(res.status).toBe(200);
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0]?.q).toBe('腾讯');
+    expect((res.body as { rows: Array<{ groupKey?: string }> }).rows.map((row) => row.groupKey))
+      .toEqual(['hk:700', 'hk:700']);
   });
 
   it('event 命中同组 outcome；未知标的 404；坏参数 400', async () => {

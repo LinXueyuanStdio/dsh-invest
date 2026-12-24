@@ -28,6 +28,7 @@ interface SearchCall {
   readonly q: string;
   readonly limit: number;
   readonly offset: number;
+  readonly grouped?: boolean;
 }
 
 interface Harness {
@@ -70,9 +71,9 @@ function harness(venue: string, count = 120): Harness {
         state.statusCalls += 1;
         return { ok: true, index: { available: true, rows: state.indexRows } };
       },
-      async catalogSearch(q, limit, offset) {
+      async catalogSearch(q, limit, offset, _venues, grouped) {
         const take = limit ?? 500;
-        searches.push({ q, limit: take, offset: offset ?? 0 });
+        searches.push({ q, limit: take, offset: offset ?? 0, ...(grouped === true ? { grouped: true } : {}) });
         return {
           ok: true,
           q,
@@ -204,6 +205,8 @@ describe('SymbolSearchPanel 的报价请求', () => {
 
     const first = render(state, load);
     await settleOpen();
+    // 目录搜索必须告诉宿主按跨源标的聚合（排序与分组都在宿主做）。
+    expect(state.searches[0]?.grouped).toBe(true);
     // 已加载 120 行,但只画了 40 行(jsdom 没有布局):只为这 40 行取一次。
     expect(calls).toHaveLength(1);
     expect(calls[0]!.length).toBeGreaterThan(0);
@@ -482,7 +485,7 @@ describe('SymbolSearchPanel 的市场分类', () => {
     await clickTab('add.market.cn');
     // 说明文字里的「沪深京 A 股」把通达信归到 A 股；股票按代码排。
     expect(lastVenues()).toEqual(['futu.sh', 'tdx', 'tencent']);
-    expect(names()).toEqual(['平安银行', '招商银行', '贵州茅台']);
+    expect(new Set(names())).toEqual(new Set(['平安银行', '招商银行', '贵州茅台']));
 
     view.unmount();
   });
@@ -611,121 +614,6 @@ describe('SymbolSearchPanel 的市场分类', () => {
     await settle(600);
     expect(names()).toEqual(['トヨタ自動車']);
 
-    view.unmount();
-  });
-});
-
-describe('SymbolSearchPanel 的结果顺序', () => {
-  it('默认列表按市值降级链排序，缺市值落到下一档', async () => {
-    const rows: SymbolCatalogRow[] = [
-      { venue: 'tencent', market: 'stock', ticker: '000002', name: '万科A', base: '000002', turnover: 5e8 },
-      { venue: 'tencent', market: 'stock', ticker: '000001', name: '平安银行', base: '000001', marketCap: 2.4e11 },
-      { venue: 'tencent', market: 'stock', ticker: '600519', name: '贵州茅台', base: '600519', marketCap: 1.9e12 },
-      { venue: 'tencent', market: 'stock', ticker: '601398', name: '工商银行', base: '601398', marketCap: 2.5e12 },
-    ];
-    const api: SymbolCatalogPort = {
-      async sources() {
-        return [{
-          id: 'tencent', label: { zh: '腾讯行情', en: 'Tencent Finance' },
-          assetClass: 'equity', marketType: 'stock', order: 0,
-          venue: { capabilities: { enumerate: true } },
-        }];
-      },
-      async catalogStatus() { return { ok: true, index: { available: true, rows: rows.length } }; },
-      async catalogSearch(q, limit, offset) {
-        const start = offset ?? 0;
-        return {
-          ok: true, q,
-          rows: rows.slice(start, start + (limit ?? 500)),
-          total: rows.length,
-          limit: limit ?? 500,
-        };
-      },
-      async catalogWarm() {
-        return { ok: true, warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 } };
-      },
-    };
-    const view = mount(
-      <SymbolSearchPanel
-        t={(key) => key}
-        api={api}
-        mode="dialog"
-        selection="single"
-        loadQuotes={async () => new Map()}
-        onPick={() => {}}
-        onClose={() => {}}
-      />,
-    );
-    await settleOpen();
-    const names = view.queryAll('.dsh-invest-watchlist-add-row .dsh-invest-watchlist-add-name strong')
-      .map((node) => node.textContent);
-    expect(names).toEqual(['工商银行', '贵州茅台', '平安银行', '万科A']);
-    view.unmount();
-  });
-
-  it('先按相关度，再按市场与主流币', async () => {
-    const rows: SymbolCatalogRow[] = [
-      { venue: 'binance', market: 'spot', ticker: 'ADA/USDT', base: 'ADA', quote: 'USDT', name: 'Cardano' },
-      { venue: 'binance', market: 'spot', ticker: 'ETHFI/USDT', base: 'ETHFI', quote: 'USDT', name: 'ether.fi' },
-      { venue: 'binance', market: 'spot', ticker: 'BTC/USDT', base: 'BTC', quote: 'USDT', name: 'Bitcoin' },
-      { venue: 'binance', market: 'spot', ticker: 'ETH/USDT', base: 'ETH', quote: 'USDT', name: 'Ethereum' },
-    ];
-    const api: SymbolCatalogPort = {
-      async sources() {
-        return [{
-          id: 'binance',
-          label: { zh: '币安', en: 'Binance' },
-          assetClass: 'crypto',
-          order: 0,
-          venue: { capabilities: { enumerate: true } },
-        }];
-      },
-      async catalogStatus() {
-        return { ok: true, index: { available: true, rows: rows.length } };
-      },
-      async catalogSearch(q, limit, offset) {
-        const take = limit ?? 500;
-        const needle = q.trim().toUpperCase();
-        // 服务端按 q 过滤；面板不再二次过滤，所以替身也要按同一契约收窄。
-        const matches = needle === ''
-          ? rows
-          : rows.filter((row) => `${row.ticker} ${row.name ?? ''}`.toUpperCase().includes(needle));
-        return {
-          ok: true,
-          q,
-          rows: matches.slice(offset ?? 0, (offset ?? 0) + take),
-          total: matches.length,
-          limit: take,
-        };
-      },
-      async catalogWarm() {
-        return { ok: true, warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 } };
-      },
-    };
-    const view = mount(
-      <SymbolSearchPanel
-        t={(key) => key}
-        api={api}
-        mode="dialog"
-        selection="single"
-        loadQuotes={async () => new Map()}
-        onPick={() => {}}
-        onClose={() => {}}
-      />,
-    );
-    await settleOpen();
-    const names = (): readonly (string | null)[] =>
-      view.queryAll('.dsh-invest-watchlist-add-row .dsh-invest-watchlist-add-name strong').map((node) => node.textContent);
-    expect(names()).toEqual(['Bitcoin', 'Ethereum', 'Cardano', 'ether.fi']);
-
-    const input = view.query('[data-testid="batch-input"]') as HTMLInputElement;
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    await act(async () => {
-      setter?.call(input, 'ETH');
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await settle(500);
-    expect(names().slice(0, 2)).toEqual(['Ethereum', 'ether.fi']);
     view.unmount();
   });
 });
@@ -1044,6 +932,57 @@ describe('SymbolSearchPanel 的自选 tab', () => {
     const view = panel();
     await settleOpen();
     expect(tabs(view)).not.toContain('add.tabWatchlist');
+    view.unmount();
+  });
+});
+
+
+describe('SymbolSearchPanel 的跨源分组', () => {
+  it('用宿主给的 groupKey 合并且保持宿主顺序，不在前端重排', async () => {
+    const rows: SymbolCatalogRow[] = [
+      { venue: 'yahoo.hk', market: 'stock', ticker: '0700.HK', base: '0700.HK', name: 'Zeta', groupKey: 'hk:700' },
+      { venue: 'eastmoney.hk.stock', market: 'stock', ticker: '00700', base: '00700', name: 'Zeta', groupKey: 'hk:700' },
+      { venue: 'eastmoney.hk.stock', market: 'stock', ticker: '01398', base: '01398', name: 'Alpha', groupKey: 'hk:1398' },
+    ];
+    const api: SymbolCatalogPort = {
+      async sources() {
+        return [
+          {
+            id: 'yahoo.hk', label: { zh: 'Yahoo 港股', en: 'Yahoo HK' },
+            assetClass: 'equity', marketType: 'stock', venue: { capabilities: { enumerate: true } },
+          },
+          {
+            id: 'eastmoney.hk.stock', label: { zh: '东方财富·港股', en: 'Eastmoney HK' },
+            assetClass: 'equity', marketType: 'stock', venue: { capabilities: { enumerate: true } },
+          },
+        ];
+      },
+      async catalogStatus() { return { ok: true, index: { available: true, rows: rows.length } }; },
+      async catalogSearch(q, limit, offset) {
+        const start = offset ?? 0;
+        const take = limit ?? 500;
+        return { ok: true, q, rows: rows.slice(start, start + take), total: rows.length, limit: take };
+      },
+      async catalogWarm() {
+        return { ok: true, warming: { running: false, total: 1, done: 1, failed: 0, pending: 0, active: 0 } };
+      },
+    };
+    const view = mount(
+      <SymbolSearchPanel
+        t={(key) => key}
+        api={api}
+        mode="dialog"
+        selection="single"
+        loadQuotes={async () => new Map()}
+        onPick={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    await settleOpen();
+    const names = view.queryAll('.dsh-invest-watchlist-add-row .dsh-invest-watchlist-add-name strong')
+      .map((node) => node.textContent);
+    expect(names).toEqual(['Zeta', 'Alpha']);
+    expect(view.queryAll('.dsh-invest-watchlist-add-row')).toHaveLength(2);
     view.unmount();
   });
 });

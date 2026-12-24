@@ -24,6 +24,7 @@ import { createCatalogCoordinator, type CatalogCoordinator, type CatalogCoordina
 import { createCatalogEventHub, type CatalogEvent } from './events.ts';
 import { createCatalogSourceRegistry, type CatalogLakeIndex, type CatalogVenueRegistration } from './sources.ts';
 import { createCatalogStore, type CatalogStore } from './store.ts';
+import { orderSymbolSearchRows } from './symbols.ts';
 
 /** 目录行描述里的 question:最后一个 ` · ` 之前的部分。 */
 function questionOf(text: string): string {
@@ -44,12 +45,22 @@ export interface CatalogServiceOptions {
   readonly credentialsReady?: (venue: string) => boolean | Promise<boolean>;
 }
 
+/** 跨源分组后的整表最多留多少行在内存里给翻页复用；再大就每次重算。 */
+const SYMBOL_ORDER_CACHE_MAX_ROWS = 50_000;
+
 /** 服务面。 */
 export interface CatalogService {
   available(): boolean;
   start(): void;
   close(): void;
   search(query: CatalogSearchQuery): CatalogPage;
+  /**
+   * 按跨源标的聚合并排序后的搜索：一组同一只标的的所有场所行相邻、同组。
+   *
+   * 排序在分页之前完成，所以第一页就能看到同一只标的在各个源上的行；
+   * `limit` / `offset` 仍按行计。
+   */
+  searchSymbols(query: CatalogSearchQuery): CatalogPage;
   get(key: CatalogLookup): CatalogHit | undefined;
   /**
    * 与某个标的同属一个事件（或同一 question）的目录行。
@@ -102,6 +113,11 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
     ...(options.warn === undefined ? {} : { warn: options.warn }),
   });
   const events = createCatalogEventHub(options.warn === undefined ? {} : { warn: options.warn });
+  /**
+   * 上一份跨源分组结果的整表：同一查询的 `loadNextPage` 只改 offset，
+   * 不该每次把几十万行重新聚一遍、排一遍。超出预算的结果不常驻。
+   */
+  let symbolOrderCache: { readonly key: string; readonly page: CatalogPage } | undefined;
   const arbiter = createCatalogArbiter({
     ledger: {
       samples: (slot, source) => store.samples(slot, source),
@@ -150,6 +166,36 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       store.close();
     },
     search: (query) => store.search(query),
+    searchSymbols(query) {
+      const revision = store.revision();
+      const cacheKey = JSON.stringify([
+        revision, query.q.trim(), query.venues ?? null, query.classes ?? null, query.market ?? null,
+      ]);
+      let page = symbolOrderCache?.key === cacheKey ? symbolOrderCache.page : undefined;
+      if (page === undefined) {
+        const all = store.searchAll(query);
+        const ordered = orderSymbolSearchRows(
+          all.rows,
+          all.q,
+          (venue) => registry.symbolSource(venue),
+        );
+        page = { ...all, rows: ordered, limit: ordered.length };
+        symbolOrderCache = ordered.length <= SYMBOL_ORDER_CACHE_MAX_ROWS
+          ? { key: cacheKey, page }
+          : undefined;
+      }
+      const limit = Math.min(2_000, Math.max(1, Math.trunc(query.limit ?? 500)));
+      const offset = Math.min(1_000_000, Math.max(0, Math.trunc(query.offset ?? 0)));
+      return {
+        q: page.q,
+        rows: page.rows.slice(offset, offset + limit),
+        total: page.total,
+        limit,
+        revision: page.revision,
+        staleSlots: page.staleSlots,
+        ...(page.asOf === undefined ? {} : { asOf: page.asOf }),
+      };
+    },
     get: (key) => store.get(key),
     eventRows(venue, ticker, market) {
       const hit = store.get({ venue, ticker, ...(market === undefined ? {} : { market }) });
