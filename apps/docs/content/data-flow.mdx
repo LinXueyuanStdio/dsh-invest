@@ -5,20 +5,14 @@ description: 从 provider 的切面到界面上的数据：一次读取、持续
 
 界面、插件和 agent 用到的数据都从核心的取数层来。入口只有两种：读一次（HTTP 或宿主服务），以及持续订阅（一条 `/dsh-invest/mux` WebSocket）。provider 只声明自己供什么、按要求回答一次；选源、缓存、重试、合并与扇出都由宿主完成。
 
-```text
-上游 HTTP / WebSocket / 本地文件
-        │
-        ▼
-provider 的切面：catalog / history / snapshot / quote / detail / stream / lake / execution
-        │  ctx.invest.provideVenue(s) · provideDataset(s) · provideSceneBinding
-        ▼
-    核心注册表（ctx.invest）
-        │
-        ├─ 读一次：Router → 共享行情面 → HostFeed → 切面 ──────────────┐
-        │                                                              │
-        └─ 持续订阅：/dsh-invest/mux → broker → kind → Hub / DatasetHub ─┤
-                                                                        ▼
-                                                          界面组件 · 插件 · agent 动作
+```mermaid
+flowchart TB
+  source["上游接口<br/>HTTP · WebSocket<br/>本地文件"] --> provider["provider 插件<br/>manifest 切面<br/>dataset · scene 绑定"]
+  provider -->|"注册"| registry["核心注册表<br/>ctx.invest"]
+  registry --> read["读一次<br/>Router → 共享行情面 → HostFeed"]
+  registry --> stream["持续订阅<br/>mux → broker → kind → Hub / DatasetHub"]
+  read --> out["界面组件 · 插件<br/>agent 动作"]
+  stream --> out
 ```
 
 ## 注册
@@ -35,18 +29,28 @@ provider 能把数据带进接口的扩展点包括：manifest 的切面、datas
 
 K 线是一条完整的读路径：
 
-```text
-图表 / 自选 / 盯盘 / agent
-  → GET /dsh-invest/data/:venue/bars 或 /dsh-invest/router/history
-  → Router
-       解析身份 → 找覆盖这个标的、市场与周期的候选 → 按场景样本排序
-  → 共享行情面 shared-feed
-       5 秒内存窗口 → 实时尾巴 → 行情湖热读
-  → HostFeed
-       LRU → 单飞 → provider.history.fetch(query, port)
-  → EgressPort
-       代理、超时、并发闸、计量
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as 调用方
+  participant R as Router
+  participant S as 行情面
+  participant F as HostFeed
+  participant P as provider.history
+  C->>R: GET /data/:venue/bars
+  R->>R: 身份解析 · 候选过滤 · 场景排序
+  R->>S: feed.bars(query)
+  S->>S: 5 秒内存窗口 · 实时尾巴 · 湖
+  S->>F: 未命中或需要上游
+  F->>F: LRU · 单飞
+  F->>P: fetch(query, port)
+  P-->>F: bars
+  F-->>S: bars + sources
+  S-->>R: asOf · stale
+  R-->>C: DataResult
 ```
+
+出站请求都经过 `EgressPort`：代理、超时、并发闸与计量在那一层。
 
 `/data/:venue/*` 与 `/router/*` 共用同一个 Router 与同一份参数校验、选源、错误码；路由层只把结果折成 HTTP 状态。完整路径见 [HTTP 路由](./http-routes)。
 
