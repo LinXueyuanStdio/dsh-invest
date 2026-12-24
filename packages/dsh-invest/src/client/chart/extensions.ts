@@ -58,7 +58,15 @@ import { chartContributionRegistry } from './contributions/registry.ts';
 import { hostSupportsIntraday, intradayContextOf, noteIntraday5DayWindow } from './intraday-entry.ts';
 import { readPreviousCloseOf } from './previous-close.ts';
 import { intradayPriceAxisTicks, showIntraday5DayWindow } from './intraday-vela.ts';
-import { INTRADAY_5D_PRICE_STYLE, INTRADAY_PRICE_STYLE, intraday5DayWindow, isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
+import {
+  INTRADAY_5D_PRICE_STYLE,
+  INTRADAY_5D_SESSIONS,
+  INTRADAY_5D_TIMEFRAME,
+  INTRADAY_PRICE_STYLE,
+  intraday5DayTimeframeOf,
+  intraday5DayWindow,
+  isIntradayPriceStyle,
+} from '../../shared/invest/intraday.ts';
 import { sessionAt } from '../../shared/venue-session.ts';
 import { predictionPanelContribution } from './prediction-panel.ts';
 import { predictionOverlayContribution } from './prediction-overlay.ts';
@@ -805,12 +813,13 @@ function enterFiveDay(ctx: WidgetContext): void {
   context?.setStatuslineOhlc?.(false);
   context?.setInteractionLock?.(true);
   if (context === undefined) {
-    ctx.setTimeframe('1');
+    ctx.setTimeframe(INTRADAY_5D_TIMEFRAME);
     return;
   }
-  const window = intraday5DayWindow(context.clock, Date.now());
+  const timeframe = intraday5DayTimeframeOf(context.timeframes);
+  const window = intraday5DayWindow(context.clock, Date.now(), INTRADAY_5D_SESSIONS, timeframe);
   if (window === undefined) {
-    ctx.setTimeframe('1');
+    ctx.setTimeframe(timeframe);
   } else {
     ctx.chart.renderer.set('priceAxisTicks', null);
     showIntraday5DayWindow(ctx.chart, window, {

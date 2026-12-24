@@ -36,7 +36,9 @@ import type { VenueClock } from '../../shared/venue-clock.ts';
 import type { StreamChannel } from '../../shared/invest/stream.ts';
 import {
   INTRADAY_5D_PRICE_STYLE,
+  INTRADAY_5D_SESSIONS,
   INTRADAY_PRICE_STYLE,
+  intraday5DayTimeframeOf,
   intraday5DayWindow,
   isIntradayPriceStyle,
   type IntradaySubject,
@@ -592,6 +594,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   /** 分时的 venue 元数据；模式本身是 priceStyle + 1m，不是这个状态。 */
   const [intradayMeta, setIntradayMeta] = useState<{
     readonly clock?: VenueClock;
+    readonly timeframes?: readonly string[];
     readonly supported: boolean;
   }>({ supported: false });
   /** 元数据可能先于控制器到达：记下结论，控制器建好后再写入口表。 */
@@ -941,6 +944,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       intradaySupportedRef.current = supported;
       setIntradayMeta({
         ...(clock === undefined ? {} : { clock }),
+        ...(timeframes === undefined ? {} : { timeframes }),
         supported,
       });
       const host = controllerRef.current?.workspaceHost?.();
@@ -954,6 +958,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       setIntradayContext(host, clock === undefined ? undefined : {
         subject,
         clock,
+        ...(timeframes === undefined ? {} : { timeframes }),
         setStatuslineOhlc: (visible) => { controllerRef.current?.setStatuslineOhlc?.(visible); },
         setInteractionLock: (locked) => { controllerRef.current?.setInteractionLock?.(locked); },
       });
@@ -973,7 +978,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     const controller = controllerRef.current;
     const clock = intradayMeta.clock;
     if (controller?.showFiveDayWindow === undefined || clock === undefined) return;
-    const window = intraday5DayWindow(clock, Date.now());
+    const timeframe = intraday5DayTimeframeOf(intradayMeta.timeframes);
+    const window = intraday5DayWindow(clock, Date.now(), INTRADAY_5D_SESSIONS, timeframe);
     if (window === undefined) return;
     const applied = takeIntraday5DayWindow(controller.workspaceHost?.());
     if (applied !== undefined && applied.from === window.from && applied.to === window.to && applied.bars === window.bars) return;
@@ -1841,7 +1847,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         if (isIntradayPriceStyle(documentStateRef.current.priceStyle ?? '')) {
           created.setStatuslineOhlc?.(false);
           created.setInteractionLock?.(true);
-          void created.setTimeframe('1');
+          if (documentStateRef.current.priceStyle === INTRADAY_PRICE_STYLE) {
+            void created.setTimeframe('1');
+          }
           window.setTimeout(() => { applyIntradayTicks(); }, 200);
         }
         setIntradayContext(created.workspaceHost?.(), intradayMeta.clock === undefined ? undefined : {

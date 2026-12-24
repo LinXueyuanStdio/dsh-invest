@@ -9,6 +9,7 @@
 
 import type { VenueClock } from '../venue-clock.ts';
 import { openWindows, recentSessions } from '../venue-session.ts';
+import { timeframeMsOf } from '../timeframe.ts';
 import type { ContractSpec, MarketFamily } from './identity.ts';
 
 /**
@@ -24,6 +25,14 @@ export const INTRADAY_5D_PRICE_STYLE = 'dsh-intraday-5d';
 /** 5 日分时覆盖的交易日数。 */
 export const INTRADAY_5D_SESSIONS = 5;
 
+/** 5 日分时优先使用的周期（Vela 写法）；源没有 5m 时才退回 1m。 */
+export const INTRADAY_5D_TIMEFRAME = '5';
+
+/** 5 日分时实际使用的周期。 */
+export function intraday5DayTimeframeOf(supported: readonly string[] | undefined): string {
+  return supported === undefined || supported.includes(INTRADAY_5D_TIMEFRAME) ? INTRADAY_5D_TIMEFRAME : '1';
+}
+
 /** 是否任一分时画法。 */
 export function isIntradayPriceStyle(style: string): boolean {
   return style === INTRADAY_PRICE_STYLE || style === INTRADAY_5D_PRICE_STYLE;
@@ -34,6 +43,7 @@ export interface Intraday5DayWindow {
   readonly from: number;
   readonly to: number;
   readonly bars: number;
+  readonly timeframe: string;
 }
 
 /**
@@ -41,12 +51,13 @@ export interface Intraday5DayWindow {
  * @param clock - venue 时钟；24x7、无时钟或非法时 undefined。
  * @param now - 当前时刻（epoch 毫秒）。
  * @param count - 场数，缺省 5。
- * @returns 首场开盘到末场收盘，以及按开市分钟估算的 1m bar 深度。
+ * @returns 首场开盘到末场收盘、对应周期与按开市分钟估算的 bar 深度。
  */
 export function intraday5DayWindow(
   clock: VenueClock | undefined,
   now: number,
   count = INTRADAY_5D_SESSIONS,
+  timeframe = INTRADAY_5D_TIMEFRAME,
 ): Intraday5DayWindow | undefined {
   const sessions = recentSessions(clock, now, count);
   if (sessions.length === 0) return undefined;
@@ -54,7 +65,14 @@ export function intraday5DayWindow(
   const to = sessions[sessions.length - 1]!.end;
   const minutes = openWindows(clock, { from, to }, 'regular')
     .reduce((sum, [start, end]) => sum + Math.max(0, end - start) / 60_000, 0);
-  return { from, to, bars: Math.max(1, Math.ceil(minutes) + 60) };
+  const barMinutes = Math.max(1, (timeframeMsOf(timeframe) ?? 300_000) / 60_000);
+  const bufferBars = Math.max(1, Math.ceil(60 / barMinutes));
+  return {
+    from,
+    to,
+    bars: Math.max(1, Math.ceil(minutes / barMinutes) + bufferBars),
+    timeframe,
+  };
 }
 
 /** 分时的唯一身份：结构化字段，不解析 `instrument` 串。 */

@@ -1,8 +1,8 @@
 /**
- * 5 日分时的窗口：最近 5 场的起止与 1 分钟 bar 深度。
+ * 5 日分时的窗口：最近 5 场的起止与周期深度。
  */
 import { describe, expect, it } from 'vitest';
-import { intraday5DayWindow } from '../../src/shared/invest/intraday.ts';
+import { intraday5DayTimeframeOf, intraday5DayWindow } from '../../src/shared/invest/intraday.ts';
 
 const A_SHARE = {
   timezone: 'Asia/Shanghai',
@@ -13,12 +13,24 @@ const A_SHARE = {
 } as const;
 
 describe('intraday5DayWindow', () => {
-  it('首场开盘到末场收盘，深度按 5 场开市分钟加一点余量', () => {
+  it('默认用 5min，深度按 5 场开市分钟加一小时余量', () => {
     const now = Date.UTC(2026, 10, 5, 2, 0); // 2026-11-05（周四）10:00 上海
     expect(intraday5DayWindow(A_SHARE, now)).toEqual({
       from: Date.UTC(2026, 9, 30, 1, 30),
       to: Date.UTC(2026, 10, 5, 7, 0),
+      bars: 5 * 48 + 12,
+      timeframe: '5',
+    });
+  });
+
+  it('源没有 5min 时回退 1min', () => {
+    const now = Date.UTC(2026, 10, 5, 2, 0);
+    expect(intraday5DayTimeframeOf(['1', '15'])).toBe('1');
+    expect(intraday5DayTimeframeOf(['1', '5'])).toBe('5');
+    expect(intraday5DayTimeframeOf(undefined)).toBe('5');
+    expect(intraday5DayWindow(A_SHARE, now, 5, '1')).toMatchObject({
       bars: 5 * 240 + 60,
+      timeframe: '1',
     });
   });
 

@@ -67,7 +67,7 @@ describe('intradayPriceAxisTicks', () => {
 });
 
 describe('showIntraday5DayWindow', () => {
-  it('深度不够时先取齐 1m，historyComplete 后再框定可见范围', async () => {
+  it('深度不够时先取齐对应周期，historyComplete 后再框定可见范围', async () => {
     const calls: unknown[] = [];
     let finish: (() => void) | undefined;
     const complete = new Promise<void>((resolve) => { finish = resolve; });
@@ -77,13 +77,13 @@ describe('showIntraday5DayWindow', () => {
       historyComplete: () => complete,
       setVisibleRange: (range: unknown) => { calls.push(['range', range]); },
     };
-    showIntraday5DayWindow(chart as never, { from: 10, to: 20, bars: 1260 });
+    showIntraday5DayWindow(chart as never, { from: 10, to: 20, bars: 252, timeframe: '5' });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(calls).toEqual([['market', { timeframe: '1', bars: 1260, force: true }]]);
+    expect(calls).toEqual([['market', { timeframe: '5', bars: 252, force: true }]]);
     finish?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(calls).toEqual([
-      ['market', { timeframe: '1', bars: 1260, force: true }],
+      ['market', { timeframe: '5', bars: 252, force: true }],
       ['range', { from: 10, to: 20 }],
     ]);
   });
@@ -91,11 +91,11 @@ describe('showIntraday5DayWindow', () => {
   it('已经够深就只框定可见范围', () => {
     const calls: unknown[] = [];
     const chart = {
-      market: { timeframe: '1', bars: 1260 },
+      market: { timeframe: '5', bars: 252 },
       setMarket: async (next: unknown) => { calls.push(['market', next]); },
       setVisibleRange: (range: unknown) => { calls.push(['range', range]); },
     };
-    showIntraday5DayWindow(chart as never, { from: 10, to: 20, bars: 1260 });
+    showIntraday5DayWindow(chart as never, { from: 10, to: 20, bars: 252, timeframe: '5' });
     expect(calls).toEqual([['range', { from: 10, to: 20 }]]);
   });
 });

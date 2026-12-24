@@ -148,24 +148,23 @@ export interface Intraday5DayChart {
 }
 
 /**
- * 把 5 日分时的 1m 深度和整段取景交给现有 Vela 数据面。
+ * 把 5 日分时的周期深度和整段取景交给现有 Vela 数据面。
  *
- * 深度不够时用一次带 `visibleRange` 的 `setMarket` 重载（仍走已有 history 与订阅），
- * 已经够深就只框定可见范围。
+ * 深度不够时先重载周期与深度（仍走已有 history 与订阅），等历史落定再框定可见范围。
  */
 export function showIntraday5DayWindow(
   chart: Intraday5DayChart,
-  window: { readonly from: number; readonly to: number; readonly bars: number },
+  window: { readonly from: number; readonly to: number; readonly bars: number; readonly timeframe: string },
   options: { readonly isCurrent?: () => boolean } = {},
 ): void {
-  const needsDepth = chart.market.timeframe !== '1' || (chart.market.bars ?? 0) < window.bars;
+  const needsDepth = chart.market.timeframe !== window.timeframe || (chart.market.bars ?? 0) < window.bars;
   if (!needsDepth) {
     chart.setVisibleRange({ from: window.from, to: window.to });
     return;
   }
   void (async () => {
     try {
-      await chart.setMarket({ timeframe: '1', bars: window.bars, force: true });
+      await chart.setMarket({ timeframe: window.timeframe, bars: window.bars, force: true });
       await chart.historyComplete?.();
       if (options.isCurrent !== undefined && !options.isCurrent()) return;
       chart.setVisibleRange({ from: window.from, to: window.to });

@@ -356,6 +356,34 @@ describe('1m 缺省窗口', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('5m 缺省窗口按 5 分钟 bar 数倒推，并走同一个 session 窗口', async () => {
+    const { fetchImpl, calls } = stubFetch({
+      body: { ok: true, data: { bars: [] }, asOf: 1_700_000_000_000 },
+    });
+    registerHostVenue({
+      id: 'sina.cn',
+      timeframes: ['1', '5', '60'],
+      maxLimit: 0,
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+      },
+    } as never);
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 404, json: async () => ({}) }));
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(Date.UTC(2026, 10, 5, 2, 0)));
+      await createHostProvider('sina.cn', fetchImpl, { router: true }).getBars('sh600519', '5', { limit: 48 });
+      const url = calls.map((call) => new URL(call.url, 'http://localhost'))
+        .find((candidate) => candidate.searchParams.get('timeframe') === '5m');
+      expect(url).toBeDefined();
+      expect(Number(url?.searchParams.get('from'))).toBeLessThan(Date.UTC(2026, 10, 4, 20, 0));
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('getBarsProgressive', () => {

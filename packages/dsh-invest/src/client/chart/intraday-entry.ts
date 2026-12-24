@@ -14,6 +14,7 @@ const SUPPORT = new WeakMap<HTMLElement, boolean>();
 interface IntradayHostContext {
   readonly subject: IntradaySubject;
   readonly clock?: VenueClock;
+  readonly timeframes?: readonly string[];
   /** 分时进入/退出时隐藏/恢复原生 OHLC 状态行。 */
   setStatuslineOhlc?(visible: boolean): void;
   /** 分时进入/退出时锁住/恢复图表的平移、缩放与触摸滑动。 */

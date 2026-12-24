@@ -902,6 +902,7 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
       chartRef.current?.setIntradayContext?.({
         subject: intradaySubject,
         ...(clock === undefined ? {} : { clock }),
+        ...(timeframes === undefined ? {} : { timeframes }),
         setStatuslineOhlc: (visible) => { chartRef.current?.setStatuslineOhlc?.(visible); },
         setInteractionLock: (locked) => { chartRef.current?.setInteractionLock?.(locked); },
       });

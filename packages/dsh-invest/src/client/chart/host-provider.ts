@@ -399,23 +399,24 @@ function tradingMinutesBetween(
   return minutes;
 }
 
-function tradingMinuteWindowFrom(
+function tradingBarWindowFrom(
   clock: VenueClock | undefined,
   to: number,
-  limit: number,
+  count: number,
+  barMs: number,
   session: 'regular' | 'extended' = 'regular',
 ): number | undefined {
   const normalized = normalizeVenueClock(clock);
   if (normalized === undefined || velaSessionOf(normalized).session === '24x7') return undefined;
-  const wanted = Math.max(1, limit);
-  const lookback = wanted * 60_000 * 4 + 30 * 86_400_000;
+  const wantedMs = Math.max(1, count) * barMs;
+  const lookback = wantedMs * 4 + 30 * 86_400_000;
   const windows = openWindows(normalized, { from: to - lookback, to }, session);
-  let remaining = wanted;
+  let remainingMs = wantedMs;
   for (let index = windows.length - 1; index >= 0; index -= 1) {
     const [start, end] = windows[index]!;
-    const span = (end - start) / 60_000;
-    if (span >= remaining) return end - remaining * 60_000;
-    remaining -= span;
+    const span = end - start;
+    if (span >= remainingMs) return end - remainingMs;
+    remainingMs -= span;
   }
   return windows[0]?.[0];
 }
@@ -849,12 +850,14 @@ export function createHostProvider(
     let windowFrom = range.from;
     let windowTo = range.to;
     let transportLimit = limit;
-    if (resolution === '1m') {
+    const sessionBar = resolution === '1m' || resolution === '5m';
+    if (sessionBar && resolution !== undefined) {
       const clock = metaOf(venueId)?.clock;
       const session = range.session === 'extended' ? 'extended' : 'regular';
+      const barMs = timeframeMs(resolution);
       if (windowFrom === undefined) {
         const end = windowTo ?? minuteWindowEnd(clock, range.session, Date.now());
-        const from = tradingMinuteWindowFrom(clock, end, limit, session);
+        const from = tradingBarWindowFrom(clock, end, limit, barMs, session);
         if (from !== undefined) {
           windowFrom = from;
           windowTo = end;
@@ -866,8 +869,11 @@ export function createHostProvider(
          * 根数必须覆盖到当前最新一根，否则它只会在最新数据里过滤出空。
          */
         const reach = tradingMinutesBetween(clock, windowFrom, Math.max(Date.now(), windowTo ?? 0), session);
-        if (reach !== undefined && reach > transportLimit) {
-          transportLimit = Math.min(MAX_TRANSPORT_LIMIT, Math.ceil(reach) + 1);
+        if (reach !== undefined) {
+          const reachBars = Math.ceil(reach / (barMs / 60_000)) + 1;
+          if (reachBars > transportLimit) {
+            transportLimit = Math.min(MAX_TRANSPORT_LIMIT, reachBars);
+          }
         }
       }
     }
@@ -934,8 +940,8 @@ export function createHostProvider(
     // 先映射再记录 asOf:一根坏 bar 会让整次读取失败,失败的响应不该推进
     // 「宿主缓存 · asOf」—— 否则状态行会把一次坏响应说成新鲜数据。
     const mapped = bars.map((bar, index) => barOf(bar, index));
-    // 分时的昨收：所有 1m bar 带同一个自定义字段，chart type 的 barTransform 用它居中。
-    if (resolution === '1m') {
+    // 分时的昨收与交易日：1m/5m bar 都带自定义字段，分时 layer 与 barTransform 用它们。
+    if (sessionBar) {
       const clock = normalizeVenueClock(metaOf(venueId)?.clock);
       const previousClose = await readPreviousCloseOf(venueId, identity.ticker, metaOf(venueId)?.clock, {
         ...(identity.market === undefined ? {} : { market: identity.market }),
@@ -1208,7 +1214,7 @@ export function createHostProvider(
        */
       const resolution = timeframeOfVela(timeframe as Timeframe);
       const withSessionDate = (bar: OHLCV): OHLCV => {
-        if (resolution !== '1m' || clock === undefined) return bar;
+        if ((resolution !== '1m' && resolution !== '5m') || clock === undefined) return bar;
         const dated: OHLCV & { sessionDate?: string } = { ...bar };
         dated.sessionDate = localDateOf(bar.time, clock.timezone);
         return dated;

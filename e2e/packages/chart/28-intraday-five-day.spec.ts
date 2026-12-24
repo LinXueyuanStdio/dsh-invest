@@ -1,8 +1,8 @@
 /**
- * 用户故事：5 日分时用现有 1m 历史拼最近 5 场，并在分时里接入已有的副图指标。
+ * 用户故事：5 日分时用现有 5m 历史拼最近 5 场，并在分时里接入已有的副图指标。
  *
- * route 替身喂最近 5 场的 1m 与 1d 历史（按真实 venue 时钟生成，不依赖上游）：
- * 点顶栏「5日」→ 1m 请求深度覆盖 5 场、画布记 5 个交易日分段 → 截图；
+ * route 替身喂最近 5 场的 5m/1m 与 1d 历史（按真实 venue 时钟生成，不依赖上游）：
+ * 点顶栏「5日」→ 5m 请求带窗口覆盖 5 场、画布记 5 个交易日分段 → 截图；
  * 再从已有「指标」入口添加 MACD → 出现独立副图 pane 与 MACD 图例 → 截图；
  * 切回「分时」再点「K线」退出，原周期恢复。
  */
@@ -26,8 +26,8 @@ interface FakeBar {
   readonly quoteVolume: number;
 }
 
-function fakeHistory(now: number): { minute: FakeBar[]; daily: FakeBar[]; span: { from: number; to: number } } {
-  // 多喂一场：5 日深度请求会带 60 根缓冲，真实历史里同样会多出前一日的尾巴。
+function fakeHistory(now: number): { minute: FakeBar[]; fiveMinute: FakeBar[]; daily: FakeBar[]; span: { from: number; to: number } } {
+  // 多喂一场：5 日深度请求会带一小时缓冲，真实历史里同样会多出前一日的尾巴。
   const sessions = recentSessions(SINA_STOCK_CLOCK, now, 6);
   const minute: FakeBar[] = [];
   const daily: FakeBar[] = [];
@@ -65,7 +65,23 @@ function fakeHistory(now: number): { minute: FakeBar[]; daily: FakeBar[]; span: 
       quoteVolume: 0,
     });
   }
-  return { minute, daily, span: { from: sessions[Math.max(0, sessions.length - 5)]!.start, to: sessions[sessions.length - 1]!.end } };
+  const fiveMinute: FakeBar[] = [];
+  for (let index = 0; index < minute.length; index += 5) {
+    const group = minute.slice(index, index + 5);
+    const first = group[0]!;
+    const last = group[group.length - 1]!;
+    const volume = group.reduce((sum, bar) => sum + bar.volume, 0);
+    fiveMinute.push({
+      time: first.time,
+      open: first.open,
+      high: Math.max(...group.map((bar) => bar.high)),
+      low: Math.min(...group.map((bar) => bar.low)),
+      close: last.close,
+      volume,
+      quoteVolume: group.reduce((sum, bar) => sum + bar.quoteVolume, 0),
+    });
+  }
+  return { minute, fiveMinute, daily, span: { from: sessions[Math.max(0, sessions.length - 5)]!.start, to: sessions[sessions.length - 1]!.end } };
 }
 
 async function seed(mode: 'kline' | 'fiveDay' = 'kline'): Promise<void> {
@@ -78,7 +94,7 @@ async function seed(mode: 'kline' | 'fiveDay' = 'kline'): Promise<void> {
     revision: 0,
     instrument: { venue: 'sina.cn', ticker: 'sh600519' },
     symbol: SYMBOL,
-    timeframe: fiveDay ? '1' : '60',
+    timeframe: fiveDay ? '5' : '60',
     ...(fiveDay ? { priceStyle: 'dsh-intraday-5d' } : {}),
     view: { from: 0, to: 0 },
     studies: [],
@@ -94,7 +110,7 @@ async function seed(mode: 'kline' | 'fiveDay' = 'kline'): Promise<void> {
         id: 'c1',
         symbol: SYMBOL,
         provider: 'sina.cn',
-        timeframe: fiveDay ? '1' : '60',
+        timeframe: fiveDay ? '5' : '60',
         priceStyle: fiveDay ? 'dsh-intraday-5d' : 'candles',
         bars: 300,
         watermark: true,
@@ -115,7 +131,7 @@ async function seed(mode: 'kline' | 'fiveDay' = 'kline'): Promise<void> {
 }
 
 async function mockHistory(page: Page): Promise<{ limits: number[]; urls: string[]; span: { from: number; to: number } }> {
-  const { minute, daily, span } = fakeHistory(Date.now());
+  const { minute, fiveMinute, daily, span } = fakeHistory(Date.now());
   const limits: number[] = [];
   const urls: string[] = [];
   await page.route('**/dsh-invest/router/history*', (route) => {
@@ -133,7 +149,7 @@ async function mockHistory(page: Page): Promise<{ limits: number[]; urls: string
     urls.push(url.toString());
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
-    let bars = minute;
+    let bars = timeframe === '5m' ? fiveMinute : minute;
     if (from !== null) bars = bars.filter((bar) => bar.time >= Number(from));
     if (to !== null) bars = bars.filter((bar) => bar.time <= Number(to));
     if (bars.length > limit) bars = bars.slice(-limit);
@@ -182,7 +198,7 @@ test.describe('US-32 Vela 分时 · 5 日与副图指标', () => {
     await expect(page.locator('[data-action-id="dsh-invest.intraday5d"]')).toHaveCount(0);
     await expect.poll(() => requests.urls.length > 0, { timeout: 30_000 }).toBe(true);
     const minuteRequests = requests.urls.map((value) => new URL(value))
-      .filter((url) => url.searchParams.get('timeframe') === '1m');
+      .filter((url) => url.searchParams.get('timeframe') === '5m');
     const froms = minuteRequests.map((url) => Number(url.searchParams.get('from'))).filter(Number.isFinite);
     const tos = minuteRequests.map((url) => Number(url.searchParams.get('to'))).filter(Number.isFinite);
     expect(froms.length).toBeGreaterThan(0);
