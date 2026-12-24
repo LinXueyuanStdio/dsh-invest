@@ -20144,7 +20144,6 @@ const CSS = `
   display: none;
 }
 
-.dsh-invest-watchlist-add-star,
 .dsh-invest-watchlist-add-tab {
   box-sizing: border-box;
   flex: none;
@@ -20159,8 +20158,44 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-watchlist-add-star.is-active,
 .dsh-invest-watchlist-add-tab.is-active {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+  font-weight: 600;
+}
+
+.dsh-invest-watchlist-add-sublist {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 34px;
+  padding: 0 18px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--wl-border);
+  scrollbar-width: none;
+}
+
+.dsh-invest-watchlist-add-sublist::-webkit-scrollbar {
+  display: none;
+}
+
+.dsh-invest-watchlist-add-sublist-tab {
+  box-sizing: border-box;
+  flex: none;
+  padding: 3px 9px;
+  color: var(--wl-text-mute);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-add-sublist-tab.is-active {
   color: var(--wl-text);
   background: var(--wl-bg-hover);
   font-weight: 600;
@@ -21126,8 +21161,15 @@ const CSS = `
     height: 40px;
   }
 
-  .dsh-invest-watchlist-add-star,
   .dsh-invest-watchlist-add-tab {
+    min-height: 40px;
+  }
+
+  .dsh-invest-watchlist-add-sublist {
+    height: 40px;
+  }
+
+  .dsh-invest-watchlist-add-sublist-tab {
     min-height: 40px;
   }
 

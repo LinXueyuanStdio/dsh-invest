@@ -92,7 +92,12 @@ import {
   Settings2,
   SlidersHorizontal,
 } from 'lucide-react';
-import { openSymbolSearchSurface, type SymbolSearchSurfaceHandle, type SymbolSearchSurfaceRender } from 'dsh-invest/client';
+import {
+  openSymbolSearchSurface,
+  type SymbolSearchSurfaceHandle,
+  type SymbolSearchSurfaceRender,
+  type SymbolSearchWatchlist,
+} from 'dsh-invest/client';
 import type {
   InstrumentDetailInstance,
   InstrumentDetailTarget,
@@ -120,6 +125,7 @@ interface AddSymbolSurfaceState {
   readonly sourcesFailed: boolean;
   readonly reloadSources: () => Promise<readonly WatchlistSourceInfo[] | undefined>;
   readonly watchlistIds: ReadonlySet<string>;
+  readonly watchlist: SymbolSearchWatchlist | undefined;
   readonly existingIds: ReadonlySet<string>;
   readonly onAdd: (items: ReadonlyArray<{
     venue: string;
@@ -1154,6 +1160,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       sourcesFailed: current.sourcesFailed,
       onReloadSources: current.reloadSources,
       watchlistIds: current.watchlistIds,
+      ...(current.watchlist === undefined ? {} : { watchlist: current.watchlist }),
       existingIds: current.existingIds,
       onAdd: current.onAdd,
       onClose: close,
@@ -3245,6 +3252,24 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     sourcesFailed,
     reloadSources,
     watchlistIds: new Set((document?.items ?? []).map((item) => instrumentRefKey(item))),
+    watchlist: document === undefined
+      ? undefined
+      : {
+        groups: document.groups.map((group) => ({
+          id: group.id,
+          name: group.name,
+          parentId: group.parentId,
+          order: group.order,
+          ...(group.dynamic === undefined ? {} : { dynamic: true }),
+        })),
+        items: document.items.map((item) => ({
+          venue: item.venue,
+          ticker: item.ticker,
+          ...(item.market === undefined || item.market === '' ? {} : { market: item.market }),
+          ...(item.name === undefined || item.name === '' ? {} : { name: item.name }),
+          groupId: item.groupId,
+        })),
+      },
     existingIds: addExisting,
     onAdd: async (list) => {
       const ok = await store.add(list);

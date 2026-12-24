@@ -2776,11 +2776,12 @@ describe('批量加入', () => {
     expect(rows[0]?.querySelector('.dsh-invest-watchlist-add-name strong')?.textContent).toBe('贵州茅台');
     expect(rows[0]?.querySelector('.dsh-invest-watchlist-add-name small')?.textContent).toContain('600519');
 
-    // tab 由源打平生成:All / A 股 / 加密;没有源的类别不画空 tab。
+    // 「全部」之后是自选席;其余由源打平生成:All / A 股 / 加密;没有源的类别不画空 tab。
     const tabLabels = [...document.querySelectorAll('.dsh-invest-watchlist-add-tab')]
       .map((one) => (one.textContent ?? '').trim());
     expect(tabLabels).toEqual([
       DICT_EN['add.tabAll'],
+      DICT_EN['add.tabWatchlist'],
       DICT_EN['add.market.cn'],
       DICT_EN['add.market.crypto'],
     ]);

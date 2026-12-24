@@ -245,6 +245,51 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
       if (warming === undefined) return { ok: false, code: 'invalid-response', message: '核心返回的预热状态形状不对' };
       return { ok: true, warming };
     },
+    async loadWatchlist() {
+      const response = await send('/dsh-invest/watchlist', {
+        headers: withSessionHeader({ accept: 'application/json' }),
+      });
+      if (!response.ok) throw new Error(`读取自选失败(HTTP ${response.status})`);
+      const document = (response.payload as {
+        document?: { groups?: unknown; items?: unknown };
+      })?.document;
+      if (document === undefined || !Array.isArray(document.groups) || !Array.isArray(document.items)) {
+        throw new Error('核心返回的自选形状不对');
+      }
+      const groups = document.groups.flatMap((raw) => {
+        if (typeof raw !== 'object' || raw === null) return [];
+        const row = raw as Record<string, unknown>;
+        const id = typeof row['id'] === 'string' ? row['id'].trim() : '';
+        if (id === '') return [];
+        const name = typeof row['name'] === 'string' ? row['name'].trim() : '';
+        const parentId = typeof row['parentId'] === 'string' ? row['parentId'] : null;
+        return [{
+          id,
+          name: name === '' ? id : name,
+          parentId,
+          ...(typeof row['order'] === 'number' ? { order: row['order'] } : {}),
+          ...(row['dynamic'] === undefined ? {} : { dynamic: true }),
+        }];
+      });
+      const items = document.items.flatMap((raw) => {
+        if (typeof raw !== 'object' || raw === null) return [];
+        const item = raw as Record<string, unknown>;
+        const venue = typeof item['venue'] === 'string' ? item['venue'].trim() : '';
+        const ticker = typeof item['ticker'] === 'string' ? item['ticker'].trim() : '';
+        const groupId = typeof item['groupId'] === 'string' ? item['groupId'].trim() : '';
+        if (venue === '' || ticker === '' || groupId === '') return [];
+        const market = typeof item['market'] === 'string' ? item['market'].trim() : '';
+        const name = typeof item['name'] === 'string' ? item['name'].trim() : '';
+        return [{
+          venue,
+          ticker,
+          ...(market === '' ? {} : { market }),
+          ...(name === '' ? {} : { name }),
+          groupId,
+        }];
+      });
+      return { groups, items };
+    },
   };
 }
 

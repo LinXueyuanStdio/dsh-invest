@@ -16,6 +16,9 @@ import {
   type SymbolQuoteTarget,
   type SymbolScopedSearch,
   type SymbolSourceInfo,
+  type SymbolSearchWatchlist,
+  type SymbolSearchWatchlistGroup,
+  type SymbolSearchWatchlistItem,
 } from '../../src/client/components/symbol-search-panel.tsx';
 import type { WatchlistQuote } from '../../src/shared/watchlist.ts';
 import { instrumentRefKey } from '../../src/shared/invest/identity.ts';
@@ -765,6 +768,278 @@ describe('SymbolSearchPanel 的限定 venue 模式', () => {
     expect(calls.some((one) => one.q === 'BTC')).toBe(true);
     // 名字与 ticker 都不含 BTC，只有服务端按 description 命中；前端不再过滤。
     expect(view.text()).toContain('Unknown token');
+    view.unmount();
+  });
+});
+
+describe('SymbolSearchPanel 的自选 tab', () => {
+  const sources: readonly SymbolSourceInfo[] = [
+    {
+      id: 'tencent',
+      label: { zh: '腾讯行情', en: 'Tencent Finance' },
+      assetClass: 'equity',
+      marketType: 'stock',
+      order: 0,
+      venue: { capabilities: { enumerate: true } },
+    },
+    {
+      id: 'binance',
+      label: { zh: '币安', en: 'Binance' },
+      assetClass: 'crypto',
+      marketType: 'spot',
+      order: 1,
+      venue: { capabilities: { enumerate: true } },
+    },
+  ];
+  const rows: readonly SymbolCatalogRow[] = [
+    { venue: 'tencent', market: 'stock', ticker: '600519', name: '贵州茅台', base: '600519' },
+    { venue: 'tencent', market: 'stock', ticker: '000001', name: '平安银行', base: '000001' },
+    { venue: 'binance', market: 'spot', ticker: 'BTC/USDT', name: 'Bitcoin', base: 'BTC', quote: 'USDT' },
+  ];
+
+  function makeApi(extra: Pick<SymbolCatalogPort, 'loadWatchlist'> = {}): SymbolCatalogPort {
+    return {
+      async sources() { return sources; },
+      async catalogStatus() { return { ok: true, index: { available: true, rows: rows.length } }; },
+      async catalogSearch(q, limit, offset) {
+        const start = offset ?? 0;
+        const take = limit ?? 500;
+        return { ok: true, q, rows: rows.slice(start, start + take), total: rows.length, limit: take };
+      },
+      async catalogWarm() {
+        return { ok: true, warming: { running: false, total: 2, done: 2, failed: 0, pending: 0, active: 0 } };
+      },
+      ...extra,
+    };
+  }
+
+  interface EntrySeed {
+    readonly venue: string;
+    readonly market: string;
+    readonly ticker: string;
+    readonly name: string;
+    readonly groupId: string;
+  }
+
+  function snapshot(
+    entries: readonly EntrySeed[],
+    groups: readonly SymbolSearchWatchlistGroup[] = [{ id: 'g-core', name: '核心' }],
+  ): SymbolSearchWatchlist {
+    return {
+      groups,
+      items: entries.map((entry): SymbolSearchWatchlistItem => ({
+        venue: entry.venue,
+        market: entry.market,
+        ticker: entry.ticker,
+        name: entry.name,
+        groupId: entry.groupId,
+      })),
+    };
+  }
+
+  function panel(options: {
+    readonly api?: SymbolCatalogPort;
+    readonly watchlist?: SymbolSearchWatchlist;
+  } = {}): Mounted {
+    return mount(
+      <SymbolSearchPanel
+        t={(key) => key}
+        api={options.api ?? makeApi()}
+        mode="dialog"
+        selection="single"
+        {...(options.watchlist === undefined ? {} : { watchlist: options.watchlist })}
+        loadQuotes={async () => new Map()}
+        onPick={() => {}}
+        onClose={() => {}}
+      />,
+    );
+  }
+
+  function tabs(view: Mounted): readonly (string | null)[] {
+    return view.queryAll('.dsh-invest-watchlist-add-tab').map((node) => node.textContent);
+  }
+
+  async function clickTab(view: Mounted, label: string): Promise<void> {
+    const button = view.queryAll('.dsh-invest-watchlist-add-tab')
+      .find((node) => node.textContent === label) as HTMLButtonElement | undefined;
+    expect(button).toBeDefined();
+    await act(async () => { button!.click(); });
+    await settle(600);
+  }
+
+  async function clickListTab(view: Mounted, id: string | null): Promise<void> {
+    const testId = id === null ? 'add-watchlist-list-all' : `add-watchlist-list-${id}`;
+    const button = view.query(`[data-testid="${testId}"]`) as HTMLButtonElement | null;
+    expect(button).not.toBeNull();
+    await act(async () => { button!.click(); });
+    await settle(200);
+  }
+
+  function names(view: Mounted): readonly (string | null)[] {
+    return view.queryAll('.dsh-invest-watchlist-add-row .dsh-invest-watchlist-add-name strong')
+      .map((node) => node.textContent);
+  }
+
+  it('自选 tab 直接列出自选文档，二级 tablist 按自选列表收窄', async () => {
+    const searchCalls: string[] = [];
+    const base = makeApi();
+    const api: SymbolCatalogPort = {
+      ...base,
+      async catalogSearch(q, limit, offset, venues) {
+        searchCalls.push(q);
+        return base.catalogSearch(q, limit, offset, venues);
+      },
+    };
+    const view = panel({
+      api,
+      watchlist: snapshot([
+        { venue: 'tencent', market: 'stock', ticker: '600519', name: '贵州茅台', groupId: 'g-core' },
+        { venue: 'binance', market: 'spot', ticker: 'BTC/USDT', name: 'Bitcoin', groupId: 'g-tech' },
+        { venue: 'tencent', market: 'stock', ticker: '000001', name: '平安银行', groupId: 'g-core' },
+      ], [
+        { id: 'g-core', name: '核心', parentId: null, order: 0 },
+        { id: 'g-tech', name: '科技', parentId: null, order: 1 },
+      ]),
+    });
+    await settleOpen();
+
+    expect(tabs(view)).toEqual([
+      'add.tabAll',
+      'add.tabWatchlist',
+      'add.market.cn',
+      'add.market.crypto',
+    ]);
+    const searchesBefore = searchCalls.length;
+    await clickTab(view, 'add.tabWatchlist');
+    // 自选文档直接供列表，切换 tab 不再向目录索引发一次搜索。
+    expect(searchCalls).toHaveLength(searchesBefore);
+    expect(names(view)).toHaveLength(3);
+    expect(names(view)).toEqual(expect.arrayContaining(['贵州茅台', '平安银行', 'Bitcoin']));
+
+    const lists = view.query('[data-testid="add-watchlist-lists"]');
+    expect(lists?.getAttribute('role')).toBe('tablist');
+    expect(view.queryAll('.dsh-invest-watchlist-add-sublist-tab').map((node) => node.textContent))
+      .toEqual(['add.tabAll', '核心', '科技']);
+
+    await clickListTab(view, 'g-tech');
+    expect(names(view)).toEqual(['Bitcoin']);
+
+    await clickListTab(view, null);
+    expect(names(view)).toHaveLength(3);
+
+    await clickTab(view, 'add.tabAll');
+    expect(view.query('[data-testid="add-watchlist-lists"]')).toBeNull();
+    view.unmount();
+  });
+
+  it('入口没给自选快照时从目录端口读自选文档', async () => {
+    const api = makeApi({
+      loadWatchlist: async () => snapshot([
+        { venue: 'tencent', market: 'stock', ticker: '600519', name: '贵州茅台', groupId: 'g-core' },
+      ]),
+    });
+    const view = panel({ api });
+    await settleOpen();
+
+    expect(tabs(view)).toContain('add.tabWatchlist');
+    await clickTab(view, 'add.tabWatchlist');
+    expect(names(view)).toEqual(['贵州茅台']);
+    view.unmount();
+  });
+
+  it('自选为空时给空态', async () => {
+    const view = panel({ watchlist: snapshot([]) });
+    await settleOpen();
+    await clickTab(view, 'add.tabWatchlist');
+
+    expect(view.queryAll('.dsh-invest-watchlist-add-row')).toHaveLength(0);
+    expect(view.query('[data-testid="add-watchlist-empty"]')?.textContent).toBe('add.watchlistEmpty');
+    view.unmount();
+  });
+
+  it('选中的自选列表为空时单独说明', async () => {
+    const view = panel({
+      watchlist: snapshot([
+        { venue: 'tencent', market: 'stock', ticker: '600519', name: '贵州茅台', groupId: 'g-core' },
+      ], [
+        { id: 'g-core', name: '核心', parentId: null, order: 0 },
+        { id: 'g-tech', name: '科技', parentId: null, order: 1 },
+      ]),
+    });
+    await settleOpen();
+    await clickTab(view, 'add.tabWatchlist');
+    await clickListTab(view, 'g-tech');
+
+    expect(view.queryAll('.dsh-invest-watchlist-add-row')).toHaveLength(0);
+    expect(view.query('[data-testid="add-watchlist-empty"]')?.textContent).toBe('add.watchlistGroupEmpty');
+    view.unmount();
+  });
+
+  it('读取自选时显示加载态', async () => {
+    const api = makeApi({ loadWatchlist: () => new Promise<SymbolSearchWatchlist>(() => {}) });
+    const view = panel({ api });
+    await clickTab(view, 'add.tabWatchlist');
+
+    expect(view.query('[data-testid="add-watchlist-loading"]')?.textContent).toContain('add.watchlistLoading');
+    view.unmount();
+  });
+
+  it('读取自选失败给可重试的空态', async () => {
+    let attempt = 0;
+    const api = makeApi({
+      loadWatchlist: async () => {
+        attempt += 1;
+        if (attempt === 1) throw new Error('offline');
+        return snapshot([
+          { venue: 'tencent', market: 'stock', ticker: '600519', name: '贵州茅台', groupId: 'g-core' },
+        ]);
+      },
+    });
+    const view = panel({ api });
+    await settleOpen();
+    await clickTab(view, 'add.tabWatchlist');
+
+    expect(view.query('[data-testid="add-watchlist-failed"]')?.textContent).toContain('add.watchlistFailed');
+    const retry = view.query('[data-testid="add-watchlist-retry"]') as HTMLButtonElement;
+    await act(async () => { retry.click(); });
+    await settle(400);
+    expect(names(view)).toContain('贵州茅台');
+    view.unmount();
+  });
+
+  it('自选 tab 里输入词只留匹配的自选条目', async () => {
+    const view = panel({
+      watchlist: snapshot([
+        { venue: 'tencent', market: 'stock', ticker: '600519', name: '贵州茅台', groupId: 'g-core' },
+        { venue: 'binance', market: 'spot', ticker: 'BTC/USDT', name: 'Bitcoin', groupId: 'g-core' },
+      ]),
+    });
+    await settleOpen();
+    await clickTab(view, 'add.tabWatchlist');
+
+    const input = view.query('[data-testid="batch-input"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setter?.call(input, '600519');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await settle(300);
+    expect(names(view)).toEqual(['贵州茅台']);
+
+    await act(async () => {
+      setter?.call(input, 'NOPE');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await settle(300);
+    expect(view.queryAll('.dsh-invest-watchlist-add-row')).toHaveLength(0);
+    expect(view.query('[data-testid="add-watchlist-empty"]')?.textContent).toBe('add.empty');
+    view.unmount();
+  });
+
+  it('没有自选面时不出现自选 tab', async () => {
+    const view = panel();
+    await settleOpen();
+    expect(tabs(view)).not.toContain('add.tabWatchlist');
     view.unmount();
   });
 });

@@ -14,6 +14,7 @@ import {
   loadSymbolQuotes,
   quoteSparkUri,
   type SymbolCatalogPort,
+  type SymbolSearchWatchlist,
 } from 'dsh-invest/client';
 import type { WatchlistApi, WatchlistSourceInfo } from '../api.ts';
 import type { Translate } from '../i18n.ts';
@@ -31,6 +32,7 @@ export interface AddSymbolDialogProps {
   readonly api: WatchlistApi;
   readonly groupId?: string;
   readonly watchlistIds: ReadonlySet<string>;
+  readonly watchlist?: SymbolSearchWatchlist;
   readonly existingIds: ReadonlySet<string>;
   /** 当前语言:数据源 label 是双语的,只在这里折平。 */
   readonly locale?: string;
@@ -69,6 +71,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       mode={props.mode}
       existingIds={props.existingIds}
       watchlistIds={props.watchlistIds}
+      {...(props.watchlist === undefined ? {} : { watchlist: props.watchlist })}
       onAdd={props.onAdd}
       {...(props.groupId === undefined ? {} : { groupId: props.groupId })}
       iconFor={(base) => CRYPTO_ICON_SVG[base.toUpperCase()]}
