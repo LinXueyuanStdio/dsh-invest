@@ -1,0 +1,9 @@
+# 发布白名单由 package.json 的 files 给出；这里再挡住开发期文件。
+node_modules/
+scripts/
+screenshots.json
+coverage/
+.tmp/
+*.tgz
+*.log
+.DS_Store

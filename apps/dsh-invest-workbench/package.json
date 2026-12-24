@@ -12,6 +12,15 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.2-rc.5": "compatible",
+        "0.3.0-rc.1": "compatible",
+        "0.3.0-rc.2": "compatible",
+        "0.3.0-rc.3": "compatible",
+        "0.3.0-rc.4": "compatible"
+      }
     }
   },
   "files": [
@@ -44,7 +53,8 @@
     "url": "https://github.com/LinXueyuanStdio/dsh-invest/issues"
   },
   "engines": {
-    "node": "^22.19.0 || >=24.0.0"
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": ">=0.2.2-rc.1"
   },
   "publishConfig": {
     "access": "public",

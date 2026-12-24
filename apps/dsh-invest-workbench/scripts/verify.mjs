@@ -109,6 +109,14 @@ console.log('清单:');
 check(pkg.name === 'dsh-invest-workbench', `包名是 dsh-invest-workbench(${pkg.name})`);
 check(pkg.private !== true, '是发给用户装的包(private 不为 true)');
 check(pkg.dsh?.bundle?.patch === './cordis.patch.yml', 'dsh.bundle.patch 指向 cordis.patch.yml');
+check(typeof pkg.engines?.dsh === 'string' && pkg.engines.dsh.trim() !== '', 'engines.dsh 声明 DSH 兼容范围');
+const dshReleases = pkg.dsh?.compatibility?.dshReleases;
+check(
+  dshReleases !== null && typeof dshReleases === 'object'
+    && Object.keys(dshReleases).length > 0
+    && Object.values(dshReleases).every((status) => status === 'compatible'),
+  'dsh.compatibility.dshReleases 记录已验证的 DSH 版本',
+);
 check(pkg.icon === 'icon.svg', 'icon 指向 icon.svg(插件页读的是清单字段)');
 check(pkg.exports?.['./locale/*.json'] === './locale/*.json', 'exports 暴露 ./locale/*.json');
 check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);

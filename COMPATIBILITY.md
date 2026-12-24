@@ -65,6 +65,11 @@ peer 不满足时宿主把整层放进 `skippedBundles` —— patch 不加载�
 peer,声明后三条 peer 会被忽略。继续走 peer 的理由是它同时表达「这些包要在运行时
 被解析」;`schemastery` 也是同一逻辑下的 peer(要同一实例),而不是 dependency。
 
+**`dsh-invest-workbench` 是例外**:它没有运行期代码,也没有自己的 DSH peer;作为组合包
+安装时只能由它自己的清单回答兼容门,所以它声明 `engines.dsh: >=0.2.2-rc.1`,并以
+`dsh.compatibility.dshReleases` 记下已验收的宿主版本(官方安装器不读后者,DSH Store
+目录读作逐版本证据)。
+
 **门禁管「能不能装上」;装上了能不能用由形状再证回答**(`src/client/services.ts`
 在使用点再证一次结构,不符就当没有这个能力)—— 两件事,别互相替代。
 
