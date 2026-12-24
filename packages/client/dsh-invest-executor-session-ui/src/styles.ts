@@ -2058,6 +2058,8 @@ export const SESSION_UI_CSS = `
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  /* 对齐宿主 InputBar 的 --dsh-composer-side-clearance：宽面板 16px，窄容器 8px。 */
+  --ex-composer-side-gap: 16px;
 }
 /* composer 覆盖在滚动视口底部（而不是作为 flex 兄弟把视口截短），滚动条因此能贯穿到 footer 之前。
    seat 必须靠内容撑高：SessionShell 拿它的 offsetHeight 当 composer 高度；加 top:0 / height:100% 会让底部留白变成整屏。 */
@@ -2079,22 +2081,33 @@ export const SESSION_UI_CSS = `
   pointer-events: none;
 }
 .dsh-invest-executor-session-composer-seat > * { pointer-events: auto; }
-.dsh-invest-executor-session-approval-composer { margin: 8px 12px 0; }
+.dsh-invest-executor-session-approval-composer {
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--ex-composer-side-gap, 16px));
+  max-width: 760px;
+  margin: 8px auto 0;
+}
 .dsh-invest-executor-session-composer-dock[hidden] { display: none; }
 .dsh-invest-executor-session-dock {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   min-height: 0;
   /*
    * 对齐 DSH 0.2.3-alpha.4 的 InputBar：
    * 状态条上方 4px、页面底部 4px；composer stack 的卡片间距是 6px，clock 行归状态条，按状态条算。
    */
-  margin: 8px 12px 0;
+  width: calc(100% - 2 * var(--ex-composer-side-gap, 16px));
+  max-width: 760px;
+  margin: 8px auto 0;
   max-height: 100%;
-  border: 1px solid var(--ex-line);
+  /* 对齐宿主 InputBar：描边画进 elevation 的发丝线，投影用 soft 一档。 */
+  --dsw-elevation-stroke-color: var(--ex-line);
+  border: 0;
   border-radius: var(--ex-radius-panel);
   background: var(--ex-panel-2);
+  box-shadow: var(--dsw-elevation-soft, 0 0 0 0.5px var(--ex-line), 0 4px 16px rgba(0, 0, 0, .06), 0 0 24px rgba(0, 0, 0, .04));
   overflow: hidden;
 }
 .dsh-invest-executor-session-order-wide {
@@ -2287,8 +2300,8 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-foot-item[aria-expanded="true"] { background: var(--ex-panel-3); color: var(--ex-text); }
 .dsh-invest-executor-session-foot-item:focus-visible { outline: 2px solid color-mix(in srgb, var(--ex-blue) 55%, transparent); outline-offset: 1px; }
 .dsh-invest-executor-session-foot-item svg { display: block; flex: 0 0 auto; }
-.dsh-invest-executor-session-foot-up { color: var(--ex-up); }
-.dsh-invest-executor-session-foot-down { color: var(--ex-down); }
+.dsh-invest-executor-session-foot-up { color: var(--ex-up) !important; }
+.dsh-invest-executor-session-foot-down { color: var(--ex-down) !important; }
 .dsh-invest-executor-session-foot-sep { color: var(--ex-line-2); }
 .dsh-invest-executor-session-foot-ring { width: 14px; height: 14px; flex: 0 0 auto; }
 .dsh-invest-executor-session-foot-ring-track { fill: none; stroke: var(--ex-line-2); stroke-width: 2; }
@@ -2729,6 +2742,7 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-tabs-scroll { gap: 8px; }
 }
 @container (max-width: 560px) {
+  .dsh-invest-executor-session-stage { --ex-composer-side-gap: 8px; }
   .dsh-invest-executor-session-header { padding: 10px 12px 0; }
   .dsh-invest-executor-session-title-line { flex-wrap: wrap; }
   .dsh-invest-executor-session-title-main { flex: 1 1 100%; }
@@ -2740,7 +2754,7 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-chat-bubble { max-width: 80%; }
   .dsh-invest-executor-session-chat-row[data-align="end"] .dsh-invest-executor-session-chat-bubble { max-width: 74%; }
   .dsh-invest-executor-session-chat-aside { flex-basis: 24%; max-width: 30%; }
-  .dsh-invest-executor-session-dock { margin: 8px 8px 0; border-radius: var(--ex-radius-panel); }
+  .dsh-invest-executor-session-dock { margin: 8px auto 0; border-radius: var(--ex-radius-panel); }
   .dsh-invest-executor-session-dock-body { max-height: min(62vh, 520px); }
   .dsh-invest-executor-session-dock-bar { min-height: 40px; padding: 3px 6px; gap: 5px; }
   .dsh-invest-executor-session-dock-tabs { gap: 10px; }
@@ -2865,10 +2879,10 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-debug { display: flex; gap: 8px; margin-top: 2px; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 8.5px; overflow-wrap: anywhere; }
 .dsh-invest-executor-session-chat-debug span + span::before { content: "·"; margin-right: 8px; color: var(--ex-line-2); }
 
-/* dock follows the same 760px run-log seat: 10px page inset, 16px shell, 42px head. */
+/* run-log 的 dock 壳：42px 头高与 16px 圆角；左右留白读 --ex-composer-side-gap（同宿主 InputBar）。 */
 .dsh-invest-executor-session-composer-seat { padding-bottom: 6px; }
 .dsh-invest-executor-session-dock,
-.dsh-invest-executor-session-approval-composer { width: calc(100% - 8px); max-width: 760px; margin: 8px auto 0; border-radius: 16px; }
+.dsh-invest-executor-session-approval-composer { border-radius: 16px; }
 .dsh-invest-executor-session-dock-bar { min-height: 42px; padding: 0 6px; gap: 8px; }
 .dsh-invest-executor-session-dock-fold { width: 26px; height: 26px; border-radius: 8px; background: var(--ex-panel-3); }
 .dsh-invest-executor-session-dock-tabs { gap: 12px; }

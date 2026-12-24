@@ -22,9 +22,9 @@ it('orders plugin tabs among the core tabs and falls back after the core five', 
     { id: 'demo:late', label: 'late', component: Body },
     { id: 'demo:early', label: 'early', order: 5, component: Body },
   ]);
-  expect(tabs.slice(0, 3).map((tab) => tab.id)).toEqual(['chat', 'demo:early', 'trajectory']);
+  expect(tabs.slice(0, 3).map((tab) => tab.id)).toEqual(['trade', 'demo:early', 'chat']);
   expect(tabs.at(-1)?.id).toBe('demo:late');
-  expect(CORE_SESSION_TABS.map((tab) => tab.id)).toEqual(['chat', 'trajectory', 'trade', 'history', 'fills']);
+  expect(CORE_SESSION_TABS.map((tab) => tab.id)).toEqual(['trade', 'chat', 'trajectory', 'history', 'fills']);
 });
 
 it('falls back to chat when the active plugin tab disappears', () => {

@@ -25,7 +25,7 @@
 - 持仓卡的「平仓 / 保护单」只在有可用 `order.place` 时渲染；点击走 `select-executor`（只留该执行器）+ `select-tab order` + `ticketSeed`。种子只允许来自真实持仓，平仓是只减仓市价单，保护单是标记价限价 + 打开 TP/SL；提交或再次操作都要让 nonce 变。不要在持仓卡里直接发单。
 - 账户条只显示 view 里真实有的字段：权益、持仓市值。可用/保证金/强平/杠杆没有投影，不要用权益减市值猜。
 - 记录页的顺序与窗口是契约：新到旧、首屏一页、距底 240px 预加载、撑不满一屏自动补页、滚到底逐页追加到「已加载全部」；切账户/过滤器回到第一页顶部。过滤器候选值取账户作用域内的全部记录，不是当前页。
-- 底部 composer 不画 `box-shadow`（用户明确要求）：`.dsh-invest-executor-session-dock` 只保留边框、圆角与背景；圆角用 `--ex-radius-panel`（DSH `--dsw-radius-panel`，28px），`.session-body::after` 的底部渐变压暗已删除。
+- 底部 composer 对齐宿主 InputBar：左右留白读 `--ex-composer-side-gap`（宽面板 16px，窄容器 8px）；描边走 `--dsw-elevation-stroke-color` + `--dsw-elevation-soft`，不再叠 1px border；`.session-body::after` 的底部渐变压暗已删除。
 - 样式只往 `SESSION_UI_CSS` 里加。顶层选择器必须以 `.dsh-invest-executor-session` 开头；`.dsh-invest-executor-session` 是 `container-type: inline-size` 容器，响应式只能用 `@container`，`@media` 只允许 `prefers-reduced-motion`。`tests/responsive.spec.tsx` 扫 CSS：前缀、两个 `@container`（1000 / 560）、`max-height: 0`、不得出现 `@media (max-width`。
 - `ensureSessionUiStyles` 每个 `Document` 只注入一次；返回的 disposer 会移除两个 `<style>` 并解除注入标记（重新挂载可再注入）。下游在模块级只调一次，不要在渲染期反复调。
 - 界面文案在 `src/i18nZh.ts` / `i18nEn.ts`（key 以 `executor.` 开头），组件只接受 `t?: Translate`；

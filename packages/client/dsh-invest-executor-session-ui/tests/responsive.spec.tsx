@@ -87,10 +87,15 @@ it('scopes every selector, uses container queries, and injects once', () => {
   expect(SESSION_UI_CSS).toContain('@container (max-width: 560px)');
   expect(SESSION_UI_CSS).toContain('max-height: 0');
   expect(SESSION_UI_CSS).not.toContain('@media (max-width');
-  // 底部 composer 不画外阴影（用户明确要求）；只保留 1px 边框与圆角。
+  // 对齐宿主 InputBar：左右留白读 --ex-composer-side-gap，投影用 soft 一档，描边走 elevation 发丝线。
   const dockRule = /\.dsh-invest-executor-session-dock \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
   expect(dockRule).not.toBe('');
-  expect(dockRule).not.toContain('box-shadow');
+  expect(dockRule).toContain('box-shadow: var(--dsw-elevation-soft');
+  expect(dockRule).toContain('--dsw-elevation-stroke-color: var(--ex-line)');
+  expect(dockRule).toContain('border: 0');
+  expect(dockRule).toContain('var(--ex-composer-side-gap, 16px)');
+  expect(SESSION_UI_CSS).toMatch(/\.dsh-invest-executor-session-stage \{[^}]*--ex-composer-side-gap: 16px/);
+  expect(SESSION_UI_CSS).toMatch(/@container \(max-width: 560px\) \{\s*\.dsh-invest-executor-session-stage \{ --ex-composer-side-gap: 8px; \}/);
   // 对齐 DSH chat InputBar 的 radius-panel（28px），并且不再用 body 底部的渐变压暗。
   expect(dockRule).toContain('border-radius: var(--ex-radius-panel)');
   expect(SESSION_UI_CSS).toContain('--ex-radius-panel: var(--dsw-radius-panel, 28px)');

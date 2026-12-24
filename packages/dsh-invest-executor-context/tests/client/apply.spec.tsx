@@ -46,7 +46,7 @@ describe('上下文插件入口', () => {
     const host = makeCtx();
     apply(host.ctx);
     expect(tab()).toBeDefined();
-    expect(tab()?.order).toBe(17);
+    expect(tab()?.order).toBe(25);
     // 没有语言面时回退英文(与核心 shared/locale 的缺省一致)。
     expect(tab()?.label).toBe('Context');
     expect(section()).toBeDefined();

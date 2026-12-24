@@ -44,9 +44,9 @@ export const PLUGIN_TAB_ORDER = 100;
  * 它们和 provider 自己给文案的插件页签分开（见那里的 labelOf）。
  */
 const CORE_TAB_DEFINITIONS = [
+  ['trade', 'executor.tab.trade'],
   ['chat', 'executor.tab.chat'],
   ['trajectory', 'executor.tab.trajectory'],
-  ['trade', 'executor.tab.trade'],
   ['history', 'executor.tab.history'],
   ['fills', 'executor.tab.fills'],
 ] as const satisfies readonly (readonly [BuiltinSessionView, string])[];

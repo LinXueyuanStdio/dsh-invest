@@ -15,5 +15,5 @@ export const TAB_ORDER = 15;
 /** 唯一页签:上下文(动作目录 / 调用痕迹)。 */
 export const ACTIONS_TAB_ID = 'executor-context:actions';
 
-/** 轨迹之后、交易详情之前。 */
-export const ACTIONS_TAB_ORDER = 17;
+/** 轨迹之后、订单历史之前。 */
+export const ACTIONS_TAB_ORDER = 25;

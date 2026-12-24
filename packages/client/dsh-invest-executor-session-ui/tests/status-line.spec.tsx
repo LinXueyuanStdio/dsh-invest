@@ -1,5 +1,7 @@
+import type { CSSProperties } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import { ensureSessionUiStyles } from '../src/index.ts';
 import { translatorFor } from '../src/i18n.ts';
 import { SessionStatusLine, type SessionFootIcons } from '../src/SessionStatusLine.tsx';
 import { flush, mount, sessionView } from './helpers.ts';
@@ -34,6 +36,31 @@ it('shows third-party icons, turns/steps, the countdown, pnl/return and the expo
   expect(html).toContain('+10.00%');
   expect(html).toContain('36%');
   for (const foot of ['counts', 'clock', 'pnl', 'exposure']) expect(html).toContain(`data-foot="${foot}"`);
+});
+
+it('colors the footer pnl from the configured up/down palette', () => {
+  ensureSessionUiStyles(document);
+  const palette = { '--dsh-invest-up': '#0ecb81', '--dsh-invest-down': '#f6465d' } as CSSProperties;
+  const up = mount(
+    <div className="dsh-invest-executor-session" style={palette}>
+      <SessionStatusLine t={translatorFor('zh')} view={viewWithTurns()} tradeStats={stats} now={() => 1_000_000} />
+    </div>,
+  );
+  expect(getComputedStyle(up.query('[data-foot="pnl"]') as HTMLElement).color).toBe('rgb(14, 203, 129)');
+  up.unmount();
+
+  const down = mount(
+    <div className="dsh-invest-executor-session" style={palette}>
+      <SessionStatusLine
+        t={translatorFor('zh')}
+        view={viewWithTurns()}
+        tradeStats={{ a1: { ...stats.a1, pnl: -1000 } }}
+        now={() => 1_000_000}
+      />
+    </div>,
+  );
+  expect(getComputedStyle(down.query('[data-foot="pnl"]') as HTMLElement).color).toBe('rgb(246, 70, 93)');
+  down.unmount();
 });
 
 it('opens a detail dialog for every footer item and closes it', async () => {

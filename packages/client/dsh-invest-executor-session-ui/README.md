@@ -2,7 +2,7 @@
 
 [English](README.en.md) | 中文
 
-执行会话的右侧栏工作台：五个 tab（对话 / 轨迹 / 交易详情 / 订单历史 / 成交历史）、标题后的账户多选、三档对话模式，以及底部可折叠的「下单 / 持仓 / 挂单」dock 与执行器多选。它把 [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) 的按品种 ticket 装进底部 dock；待审批时由 composer 席位的 `SessionApprovalComposer` 接管 [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) 的审批卡，dock 不卸载、只隐藏。
+执行会话的右侧栏工作台：五个 tab（交易详情 / 对话 / 轨迹 / 订单历史 / 成交历史）、标题后的账户多选、三档对话模式，以及底部可折叠的「下单 / 持仓 / 挂单」dock 与执行器多选。它把 [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) 的按品种 ticket 装进底部 dock；待审批时由 composer 席位的 `SessionApprovalComposer` 接管 [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) 的审批卡，dock 不卸载、只隐藏。
 
 ## 职责
 
@@ -138,7 +138,7 @@ ctx.effect(() => registerExecutorTradeSection({
 - 状态层（reducer 与选择器）全是纯函数，`SessionUiState` 只读。本包唯一的副作用在 `styles.ts`：`ensureSessionUiStyles` 每个 `Document` 只注入一次 `<style data-dsh-invest-executor="session-ui">` 与第二个 motion `<style>`，返回的 disposer 会移除两者并解除注入标记（之后可再次注入）。
 - 所有顶层选择器以 `.dsh-invest-executor-session*` 开头；`.dsh-invest-executor-session` 是 `container-type: inline-size` 容器，响应式只允许 `@container`，`@media` 只用于 `prefers-reduced-motion`。
 - 组件内的 `useState` 只放视觉态（菜单开合、`ChatView` 的 `visibleCount`、`RecordsView` 的分页窗口、`SessionShell` 的订单/成交筛选草稿与 `ticketSeed`）；跨组件或需要回放的 UI 状态必须进 reducer。
-- 底部 composer（`.dsh-invest-executor-session-dock`）只用 1px 边框、圆角与背景，**不画外阴影**；原来的 `--ex-shadow` 已删除。
+- 底部 composer（`.dsh-invest-executor-session-dock`）对齐宿主 InputBar：左右留白读 `--ex-composer-side-gap`（宽面板 16px，窄容器 8px），描边与柔和投影用 `--dsw-elevation-soft`，不再叠 1px 边框；原来的 `--ex-shadow` 已删除。
 - `ChatView` 有两套数据源：`chatHistory` 存在时只渲染页面级 history store 已加载的窗口（不再本地切 8 条），历史控制五态为 `more / loading / processing / error / start`；缺省时保留旧的本地分页，供未迁移的局部 surface 使用。
 - 页面级 history store 跨 ChatView 卸载存活；切模式/账户/视图页签不丢窗口。历史请求只允许一页在飞，请求前抓 `[data-chat-anchor-key]` 的语义锚点，消费后恢复 scrollTop；向上滚动距顶两个视口高度、停留 500ms 才预取。
 - 一轮以 `turn/end` 收口后自动折叠；整轮控制展开后只显示分类组头（不直接铺过程行），组头再用 grid-rows 过渡展开。审批/用户/错误/high 行永远在折叠外。关闭整轮会清掉该轮组头的手动展开态。

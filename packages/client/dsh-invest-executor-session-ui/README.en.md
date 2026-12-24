@@ -2,7 +2,7 @@
 
 [中文](README.md) | English
 
-The right-side workbench for an executor session: five tabs (chat / trajectory / trade details / order history / fill history), an account multi-select next to the title, three chat modes, and a collapsible bottom dock holding order / positions / orders plus the executor multi-select. It mounts the per-product ticket from [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) in the bottom dock; while an approval is pending, a composer-seat `SessionApprovalComposer` takes over the [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) card and the dock stays mounted but hidden.
+The right-side workbench for an executor session: five tabs (trade details / chat / trajectory / order history / fill history), an account multi-select next to the title, three chat modes, and a collapsible bottom dock holding order / positions / orders plus the executor multi-select. It mounts the per-product ticket from [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) in the bottom dock; while an approval is pending, a composer-seat `SessionApprovalComposer` takes over the [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) card and the dock stays mounted but hidden.
 
 ## Responsibility
 

@@ -20,7 +20,7 @@ test.describe('US-46 纸面盘', () => {
     await expect(shell.locator('[data-chat-session-intro]')).toContainText(/Executor session started|执行会话已启动/);
     // 五个内建页 + executor-context 注入的 Actions 页。
     await expect(page.locator('[data-view-tab]')).toHaveCount(6);
-    for (const id of ['chat', 'trajectory', 'executor-context:actions', 'trade', 'history', 'fills']) {
+    for (const id of ['trade', 'chat', 'trajectory', 'executor-context:actions', 'history', 'fills']) {
       await expect(page.locator(`[data-view-tab="${id}"]`)).toBeVisible();
     }
     // 还没有第一次 tick 时不能显示 1970：那是坏日期，不是「刚启动」。
