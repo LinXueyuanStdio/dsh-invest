@@ -12,8 +12,11 @@ import type { WatchlistQuote } from 'dsh-invest/client/service';
 import { createLocaleSource, fallbackTranslate } from '../../src/client/i18n.ts';
 import { PositionHoverContent, SessionTradingSection } from '../../src/client/components/session-trading-section.tsx';
 import { equityChartWindowOf } from '../../src/client/components/session-equity-hover.tsx';
+import { disposeSessionEquityCache } from '../../src/client/components/session-equity-cache.ts';
+import { disposeSessionQuotesCache } from '../../src/client/components/session-quotes-cache.ts';
 import { markedPositionOf, positionPnlAt } from '../../src/client/components/session-trading-marks.ts';
 import type { SessionsSelectorLike } from 'dsh-invest/client/service';
+import { disposeExecutorSessionLivePools } from 'dsh-invest/client';
 import { flush, mount } from './helpers/kit.ts';
 
 function row(
@@ -149,6 +152,9 @@ function liveQuotesOf(initial: readonly WatchlistQuote[]): {
 }
 
 afterEach(() => {
+  disposeExecutorSessionLivePools();
+  disposeSessionEquityCache();
+  disposeSessionQuotesCache();
   vi.unstubAllGlobals();
 });
 
@@ -1006,8 +1012,8 @@ describe('SessionTradingSection', () => {
         readSessionView={async (id) => {
           if (id === LIVE_EXECUTOR_SESSION_ID) throw new Error('no live');
           attempts += 1;
-          if (attempts <= 2) throw new Error('boom');
-          return viewOf();
+          if (attempts <= 1) throw new Error('boom');
+          return viewOf({ positions: 1 });
         }}
       />,
     );
@@ -1017,10 +1023,94 @@ describe('SessionTradingSection', () => {
     expect(mounted.query('[data-testid="session-trading-row"]')).not.toBeNull();
     const retry = mounted.query('.dsh-invest-asset-session-trading-retry') as HTMLButtonElement;
     await flush(() => { retry.click(); });
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     await flush(async () => { await Promise.resolve(); });
-    await flush(async () => { await Promise.resolve(); });
-    expect(attempts).toBe(3);
+    // 同一个执行会话的视图被「有没有持仓」与正文共用一次读取；重试只再读一次。
+    expect(attempts).toBe(2);
     expect(mounted.query('[data-testid="session-trading-metrics"]')).not.toBeNull();
+    mounted.unmount();
+  });
+
+  test('卸载后重挂同一会话复用共享的列表与视图，不重新读取', async () => {
+    let reads = 0;
+    const readSessionView = async (id: string): Promise<ExecutorSessionView> => {
+      reads += 1;
+      return id === LIVE_EXECUTOR_SESSION_ID ? viewOf() : viewOf({ positions: 1 });
+    };
+    const listSessions = vi.fn(async () => [
+      row('es_shared', ['agent-1'], { title: '共享会话', mode: 'paper', status: 'running' }),
+    ]);
+    const localeSource = createLocaleSource();
+    const render = () => (
+      <SessionTradingSection
+        sessionId="agent-1"
+        localeSource={localeSource}
+        listSessions={listSessions}
+        readSessionView={readSessionView}
+      />
+    );
+    const first = mount(render());
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(reads).toBe(2);
+    expect(first.query('[data-testid="session-trading-positions"]')).not.toBeNull();
+    first.unmount();
+
+    const second = mount(render());
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(reads).toBe(2);
+    expect(listSessions).toHaveBeenCalledTimes(1);
+    expect(second.query('[data-testid="session-trading-positions"]')).not.toBeNull();
+    second.unmount();
+
+    disposeExecutorSessionLivePools();
+    const third = mount(render());
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(reads).toBe(4);
+    expect(listSessions).toHaveBeenCalledTimes(2);
+    expect(third.query('[data-testid="session-trading-positions"]')).not.toBeNull();
+    third.unmount();
+  });
+
+  test('同一工作区切换 agent 会话复用列表与视图读取', async () => {
+    let listCalls = 0;
+    let reads = 0;
+    const readSessionView = async (id: string): Promise<ExecutorSessionView> => {
+      reads += 1;
+      return id === LIVE_EXECUTOR_SESSION_ID ? viewOf() : viewOf({ positions: 1 });
+    };
+    const listSessions = vi.fn(async () => {
+      listCalls += 1;
+      return [row('es_workspace', ['agent-1', 'agent-2'], { title: '共享会话', mode: 'paper', status: 'running' })];
+    });
+    const selectors: SessionsSelectorLike = (selector) => selector({
+      byId: {
+        'agent-1': { cwd: '/tmp/ws' },
+        'agent-2': { cwd: '/tmp/ws' },
+      },
+    });
+    const localeSource = createLocaleSource();
+    const render = (sessionId: string) => (
+      <SessionTradingSection
+        sessionId={sessionId}
+        useSessions={selectors}
+        localeSource={localeSource}
+        listSessions={listSessions}
+        readSessionView={readSessionView}
+      />
+    );
+    const mounted = mount(render('agent-1'));
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(reads).toBe(2);
+    expect(listCalls).toBe(1);
+    expect(mounted.query('[data-testid="session-trading-positions"]')).not.toBeNull();
+
+    mounted.rerender(render('agent-2'));
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(reads).toBe(2);
+    expect(listCalls).toBe(1);
+    expect(mounted.query('[data-testid="session-trading-positions"]')).not.toBeNull();
     mounted.unmount();
   });
 

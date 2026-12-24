@@ -66,6 +66,7 @@ import {
   shortcutsOf,
   slotsOf,
 } from './services.ts';
+import { disposePanelWatchlistStores } from './panel-store.ts';
 import { createWatchlistSettings, type WatchlistSettingsStore } from './settings.ts';
 import { ensureStyles } from './styles.ts';
 import type {
@@ -212,6 +213,7 @@ export function apply(ctx: ClientCtx): void {
   }
   mountedHosts.add(slots);
   ctx.effect(() => () => { mountedHosts.delete(slots); }, 'dsh-invest-watchlist: mount guard');
+  ctx.effect(() => () => { disposePanelWatchlistStores(); }, 'dsh-invest-watchlist: session panel stores');
 
   const localeSource = createLocaleSource();
   const settings: WatchlistSettingsStore = createWatchlistSettings();

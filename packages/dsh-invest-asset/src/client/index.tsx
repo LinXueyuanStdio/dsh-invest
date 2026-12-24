@@ -24,7 +24,9 @@ import type {
   InvestWorkbenchServiceLike,
   WindowComponentProps,
 } from 'dsh-invest/client/service';
-import { openExecutorSession, openTradingWorkbench } from 'dsh-invest/client';
+import { disposeExecutorSessionLivePools, openExecutorSession, openTradingWorkbench } from 'dsh-invest/client';
+import { disposeSessionEquityCache } from './components/session-equity-cache.ts';
+import { disposeSessionQuotesCache } from './components/session-quotes-cache.ts';
 import {
   ASSET_NAV_ID,
   ASSET_WINDOW_ID,
@@ -182,6 +184,11 @@ export function apply(ctx: ClientCtx): void {
   }
   mountedHosts.add(slots);
   ctx.effect(() => () => { mountedHosts.delete(slots); }, 'dsh-invest-asset: mount guard');
+  ctx.effect(() => () => {
+    disposeExecutorSessionLivePools();
+    disposeSessionEquityCache();
+    disposeSessionQuotesCache();
+  }, 'dsh-invest-asset: session panel caches');
 
   const localeSource: LocaleSource = createLocaleSource();
   const settings: AssetSettingsStore = createAssetSettings();

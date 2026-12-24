@@ -16,6 +16,19 @@ const projectionListeners = new Set<() => void>();
 const selections = new Map<string, string>();
 const selectionListeners = new Set<() => void>();
 
+/** 长会话列表里来回切过很多 agent 会话：只留最近用过的，避免按会话无限增长。 */
+const MAX_SESSIONS = 256;
+
+function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_SESSIONS) {
+    const oldest = map.keys().next().value as K | undefined;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
 function sameChoices(left: readonly TradingSessionChoice[], right: readonly TradingSessionChoice[]): boolean {
   if (left.length !== right.length) return false;
   for (let index = 0; index < left.length; index += 1) {
@@ -33,7 +46,7 @@ export function projectTradingSession(sessionId: string, projection: TradingSess
   if (current !== undefined
     && current.selectedId === projection.selectedId
     && sameChoices(current.choices, projection.choices)) return;
-  projections.set(sessionId, projection);
+  remember(projections, sessionId, projection);
   notify(projectionListeners);
 }
 
@@ -53,7 +66,7 @@ export function subscribeTradingProjection(listener: () => void): () => void {
 
 export function selectTradingSession(sessionId: string, choiceId: string): void {
   if (selections.get(sessionId) === choiceId) return;
-  selections.set(sessionId, choiceId);
+  remember(selections, sessionId, choiceId);
   notify(selectionListeners);
 }
 

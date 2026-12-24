@@ -24,6 +24,7 @@ import {
   type WatchPanelSectionProps,
 } from '../../src/client/components/session-panel-section.tsx';
 import { watchlistCache } from '../../src/client/cache.ts';
+import { disposePanelWatchlistStores } from '../../src/client/panel-store.ts';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
 import { boundTranslate, createLocaleSource } from '../../src/client/i18n.ts';
 import { displayNameOf } from '../../src/client/query.ts';
@@ -167,6 +168,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  disposePanelWatchlistStores();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -250,6 +252,36 @@ describe('渲染', () => {
     (mounted.query('[data-testid="watchlist-panel-open"] button') as HTMLButtonElement).click();
     expect(openWatchlist).toHaveBeenCalled();
     mounted.unmount();
+  });
+
+  it('卸载后立即重挂同一工作区：复用共享 store，不重新读文档', async () => {
+    const fetchMock = fetchDocument(docOf([item('i1', '600000', 0)]));
+    const invest = fakeInvest([quoteOf('600000', 12.34, 2.83)]);
+    const investSource = investSourceOf(invest);
+    const localeSource = createLocaleSource();
+    const render = () => createElement(WatchlistPanelSection, section({ localeSource, investSource }));
+    const documentReads = (): number => fetchMock.mock.calls
+      .filter(([input]) => String(input).includes('/watchlist') && !String(input).includes('/quotes')).length;
+
+    const first = mount(render());
+    await settle();
+    expect(first.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(1);
+    const reads = documentReads();
+    expect(reads).toBe(1);
+    first.unmount();
+
+    const second = mount(render());
+    await settle();
+    expect(second.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(1);
+    expect(documentReads()).toBe(reads);
+    second.unmount();
+
+    disposePanelWatchlistStores();
+    const third = mount(render());
+    await settle();
+    expect(third.queryAll('[data-testid="watchlist-panel-row"]')).toHaveLength(1);
+    expect(documentReads()).toBe(reads + 1);
+    third.unmount();
   });
 
   it('超过 5 只时每 20 秒整页轮换，行情订阅跟着新页走', async () => {

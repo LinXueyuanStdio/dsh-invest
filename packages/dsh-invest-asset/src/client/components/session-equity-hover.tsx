@@ -18,12 +18,13 @@ import { HoverCard } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { LocaleId, WatchlistQuote } from 'dsh-invest/client/service';
 import type { PositionView } from 'dsh-invest-executor-api';
 import type { Translate } from '../i18n.ts';
-import { equitySeriesOf, equityStartOf, readExecutorSessionEquity, type ExecutorEquityPointView } from 'dsh-invest/client';
+import { equitySeriesOf, equityStartOf, type ExecutorEquityPointView } from 'dsh-invest/client';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
 import { formatMoney, formatPct } from '../format.ts';
 import { sparkDataUri, type SparkPalette } from 'dsh-invest/client';
 import { QuoteHoverCard, ValueHoverChart } from 'dsh-invest-ui-primitives';
 import { equityWindowChartOf, equityWindowOf } from './session-equity-window.ts';
+import { readExecutorEquityPage } from './session-equity-cache.ts';
 
 type SessionHoverCardProps = {
   readonly anchor: ReactNode;
@@ -89,7 +90,7 @@ async function readEquityWindow(sessionId: string, accountId?: string): Promise<
   const byAt = new Map<number, ExecutorEquityPointView>();
   let before: number | undefined;
   for (let index = 0; index < EQUITY_MAX_PAGES; index += 1) {
-    const page = await readExecutorSessionEquity(sessionId, {
+    const page = await readExecutorEquityPage(sessionId, {
       limit: EQUITY_PAGE_LIMIT,
       ...(before === undefined ? {} : { before }),
       ...(accountId === undefined ? {} : { account: accountId }),

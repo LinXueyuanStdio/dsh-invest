@@ -51,6 +51,7 @@ DSH_E2E_PATH=e2e/performance/04-sources-read-budget.spec.ts pnpm run e2e:run
 | `02-watchlist-quotes-budget.spec.ts` | 5000 行自选 → 空增量帧 → 价格帧 → 连续滚动 → 切到图表再切回 | 报价订阅只覆盖可见窗口（按 100 行块对齐）、滚完不泄漏、隐藏即退订；账单 JSON 写出 | `watchlist-5k.png` |
 | `03-hidden-page-push-budget.spec.ts` | 自选 5 只 Binance 标的 → 静置 → 切到图表 → 切回 | 可见期有 quotes 推帧、隐藏期 0 帧、恢复期恢复；`mux.sockets === 1` | `hidden-page-push.png` |
 | `04-sources-read-budget.spec.ts` | 不打开 tab；在真实页面上下文里交替冷读 `/sources` 与 `/sources/:id`，再在 4G + CPU 4x 下重复 | 两条都 200；整表 > 1 行、单条恰 1 行且命中 `tencent`；整表文本 ≥ 10× 单条；账单 JSON 写出 | — |
+| `05-session-panel-remount-budget.spec.ts` | 自选 5 只 + 带持仓的执行会话 → 停靠会话面板 → 反复打开/收起右侧栏（面板卸载/重建）6 轮 | 自选与交易区仍在；稳态轮 mux 逻辑订阅与 dataset topic 不增长；账单 JSON 写出 | `session-panel-remount.png` |
 
 ## 共用采集面
 
@@ -62,3 +63,5 @@ DSH_E2E_PATH=e2e/performance/04-sources-read-budget.spec.ts pnpm run e2e:run
 mux，用 `/health.mux.pushedByKind.quotes` 的累计值判定隐藏页是否真的停推。
 `04` 不碰 UI：只借页面上下文打两条只读路由，所以不受图表缓存与 WS 订阅干扰；
 它回答的是「详情/详情 K 线为一个 venue 拉整表」与「只读一条」的差距。
+`05` 直接驱动宿主会话面板：打开右侧栏会让停靠的面板整体卸载，收起后重建；
+它量的就是这段重建路径里共享的读取/订阅有没有被复用、重复建出来的订阅有没有回落。

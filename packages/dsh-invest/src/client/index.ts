@@ -50,6 +50,7 @@ import { makeSettingsCard } from './components/settings-card.tsx';
 import { installDiagnostics, observeLongTasks } from './diagnostics.ts';
 import { installTracePropagation } from './trace-context.ts';
 import { createLogger, type InvestLogger } from '../shared/log.ts';
+import { disposeExecutorSessionLivePools } from './executor-session-live.ts';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
 import { InvestToastHost } from './components/toast-host.tsx';
 import { outboxStore, startOutbox } from './outbox/singleton.ts';
@@ -246,6 +247,7 @@ export function apply(ctx: ClientCtx): void {
    * 下面任何一条 return 正在发生的时候。
    */
   ctx.effect(() => installDiagnostics(ctx.logger), 'dsh-invest: diagnostics');
+  ctx.effect(() => () => { disposeExecutorSessionLivePools(); }, 'dsh-invest: executor session live pools');
   observeLongTasks();
   /*
    * 外部链接的点击拦截装在最前面:它不依赖 slots/locale/壳,任何一条早退都不该
@@ -1348,6 +1350,7 @@ export { openExecutorSession } from './components/session-binding-chip.tsx';
 export { openTradingWorkbench } from './session-navigation.ts';
 export { currentInvestService } from './invest/current.ts';
 export {
+  disposeExecutorSessionLivePools,
   useExecutorSessionList,
   useExecutorSessionPositions,
   useExecutorSessionView,

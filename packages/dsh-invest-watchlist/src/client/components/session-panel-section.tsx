@@ -10,6 +10,7 @@
  */
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -39,8 +40,6 @@ import {
   type Translate,
 } from '../i18n.ts';
 import type { LocaleFace, SessionsSnapshotLike, TabSessionProps } from '../types.ts';
-import { createWatchlistApi, type FetchLike } from '../api.ts';
-import { createWatchlistChanges } from '../changes.ts';
 import {
   DEFAULT_SPARK_PALETTE,
   INTL_SPARK_PALETTE,
@@ -52,16 +51,12 @@ import {
   type SparkPalette,
 } from '../grid.ts';
 import { displayNameOf, groupTreeRows, type DisplayName } from '../query.ts';
-import { quotesStreamOf } from '../quotes-window.ts';
 import {
   useWatchlistSettings,
   type WatchlistSettingsStore,
 } from '../settings.ts';
-import {
-  createWatchlistStore,
-  type WatchlistStore,
-  type WatchlistSnapshot,
-} from '../store.ts';
+import { type WatchlistSnapshot } from '../store.ts';
+import { usePanelWatchlistStore } from '../panel-store.ts';
 import { observePanelVisibility } from '../visibility.ts';
 
 /**
@@ -99,8 +94,6 @@ const EMPTY_SNAPSHOT: WatchlistSnapshot = {
   refreshing: false,
   visible: false,
 };
-
-const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init);
 
 const panelCounts = new Map<string, number>();
 const panelCountListeners = new Set<() => void>();
@@ -519,7 +512,7 @@ function WatchPanelFooter({
  * @param props - 会话面、工作台服务持有者与工作台落点。
  * @returns 区内容。
  */
-export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactElement | null {
+function WatchlistPanelSectionInner(props: WatchPanelSectionProps): ReactElement | null {
   const face = useSyncExternalStore(props.localeSource.subscribe, props.localeSource.getSnapshot, props.localeSource.getSnapshot);
   const locale = useActiveLocale(face);
   const t = useMemo(() => boundTranslate(face), [face, locale]);
@@ -533,32 +526,16 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
   const workspace = useSessionWorkspace(props.useSessions, sessionId);
   const sessionKey = sessionId ?? '';
   const workspaceKey = workspace ?? '';
-  const api = useMemo(() => createWatchlistApi({
-    fetcher: browserFetch,
-    sessionId: () => sessionId,
-    workspace: () => workspace,
-  }), [sessionId, workspace]);
-  const quotesStream = useMemo(() => quotesStreamOf(invest?.quotes, invest?.features), [invest]);
-  const changesStream = useMemo(() => (invest === undefined ? undefined : createWatchlistChanges({
-    ...(invest.watchlistDocument === undefined ? {} : { document: invest.watchlistDocument }),
-    scope: 'workspace',
-    ...(workspace === undefined ? {} : { workspace }),
-    delta: invest.features.includes('tableDelta'),
-  })), [invest, workspace]);
   const cacheKey = workspaceKey !== ''
     ? `workspace:${workspaceKey}`
     : sessionKey !== '' ? `session:${sessionKey}` : 'workspace';
-  const store = useMemo<WatchlistStore | undefined>(() => {
-    if (invest === undefined || sessionId === undefined) return undefined;
-    return createWatchlistStore({
-      api,
-      refreshSec: prefs.refreshSec,
-      scope: 'workspace',
-      cacheKey,
-      ...(quotesStream === undefined ? {} : { quotesStream }),
-      ...(changesStream === undefined ? {} : { changesStream }),
-    });
-  }, [invest, sessionId, api, prefs.refreshSec, cacheKey, quotesStream, changesStream]);
+  const store = usePanelWatchlistStore({
+    invest,
+    cacheKey,
+    sessionId,
+    workspace,
+    refreshSec: prefs.refreshSec,
+  });
   const subscribeStore = useMemo(
     () => (listener: () => void) => (store === undefined ? () => undefined : store.subscribe(listener)),
     [store],
@@ -581,7 +558,6 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
     return () => {
       off();
       visibility.dispose();
-      store.dispose();
     };
   }, [store]);
   const document = snapshot.document;
@@ -716,3 +692,6 @@ export function WatchlistPanelSection(props: WatchPanelSectionProps): ReactEleme
     </div>
   );
 }
+
+/** 宿主的活动/语言 tick 会让父面板重渲染；分区 props 未变时不再重算整块。 */
+export const WatchlistPanelSection = memo(WatchlistPanelSectionInner);

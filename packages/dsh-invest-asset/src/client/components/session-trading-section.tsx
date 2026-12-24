@@ -9,6 +9,7 @@
  */
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -38,7 +39,6 @@ import {
   type ExecutorSessionViewSubscriber,
 } from 'dsh-invest/client';
 import { currentInvestService } from 'dsh-invest/client';
-import { readExecutorSessionEquity } from 'dsh-invest/client';
 import { loadQuoteChartData, loadSymbolQuotes, type QuoteChartData } from 'dsh-invest/client';
 import { formatMoney, formatPct } from '../format.ts';
 import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from 'dsh-invest/client';
@@ -59,6 +59,8 @@ import {
 import { openExecutorSession, openTradingWorkbench } from 'dsh-invest/client';
 import { useAssetKit } from '../viewkit.ts';
 import { SessionEquityHover } from './session-equity-hover.tsx';
+import { readExecutorEquityPage } from './session-equity-cache.ts';
+import { peekCachedSymbolQuotes, rememberCachedSymbolQuotes } from './session-quotes-cache.ts';
 import { markedSessionViewOf, positionPnlAt } from './session-trading-marks.ts';
 import { accountPerformanceOf, accountPerformanceOfAccount } from './session-account-performance.ts';
 import type { AssetPortfolio } from '../types.ts';
@@ -409,8 +411,18 @@ function usePositionQuotes(
       if (alive) publish();
     };
     // 推送帧只保证价格/涨跌；spark、名称等慢字段与自选主表同走一次 HTTP 快照，
-    // 缺 spark 时再从核心历史库补齐（与自选迷你走势同一条链路）。
-    void loadSymbolQuotes(rows, { signal: controller.signal }).then(applySlow, () => undefined);
+    // 缺 spark 时再从核心历史库补齐（与自选迷你走势同一条链路）。同一批持仓的
+    // 慢字段在短 TTL 内复用，重建面板不重发这笔读取。
+    const cached = peekCachedSymbolQuotes(rows);
+    if (cached !== undefined) {
+      void applySlow(cached);
+    } else {
+      void loadSymbolQuotes(rows, { signal: controller.signal }).then((snapshot) => {
+        if (!alive) return;
+        rememberCachedSymbolQuotes(rows, snapshot);
+        return applySlow(snapshot);
+      }, () => undefined);
+    }
     return () => {
       alive = false;
       controller.abort();
@@ -446,7 +458,7 @@ function usePositionMarks(
     setByKey(new Map());
     if (positions.length === 0) return undefined;
     let alive = true;
-    void readExecutorSessionEquity(sessionId, { limit: 1 }).then(
+    void readExecutorEquityPage(sessionId, { limit: 1 }).then(
       (page) => {
         if (!alive) return;
         const next = new Map<string, readonly PositionMark[]>();
@@ -927,7 +939,7 @@ function RetryNotice({ message, retryLabel, onRetry }: {
  * @param props - 会话面、数据面与可替换的导航。
  * @returns 区内容；会话 id 未就绪时返回 null。
  */
-export function SessionTradingSection(props: SessionTradingSectionProps): ReactElement | null {
+function SessionTradingSectionInner(props: SessionTradingSectionProps): ReactElement | null {
   const kit = useAssetKit(props.localeSource);
   const t = kit.t;
   const sessionId = sessionIdOfSlot(props);
@@ -1198,3 +1210,6 @@ function SessionTradingActions(props: SessionTradingActionsProps): ReactElement 
     />
   );
 }
+
+/** 宿主的活动/语言 tick 会让父面板重渲染；分区 props 未变时不再重算整块。 */
+export const SessionTradingSection = memo(SessionTradingSectionInner);
