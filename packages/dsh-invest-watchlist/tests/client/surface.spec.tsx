@@ -2667,7 +2667,7 @@ describe('批量加入', () => {
     // 首屏只取 120 行,画的是一屏的量(jsdom 没有布局,按兜底 40 行)。
     expect(rowsNow()).toBe(40);
     expect(fake.calls.filter((call) => call.url.includes('/catalog/search'))[0]?.url)
-      .toBe('/dsh-invest/catalog/search?q=&limit=120');
+      .toBe('/dsh-invest/catalog/search?q=&limit=120&group=1');
 
     /*
      * jsdom 没有布局:把列表与行块的位置补成真实浏览器里的关系 —— 行块在滚动内容
