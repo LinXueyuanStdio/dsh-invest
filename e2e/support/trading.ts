@@ -446,7 +446,8 @@ export async function createExecutorSession(
   const created = page.waitForResponse((response) => response.request().method() === 'POST'
     && response.url().includes('/dsh-invest/executor-sessions'));
   const create = page.getByTestId('session-create');
-  await create.scrollIntoViewIfNeeded();
+  // 底部导航是覆盖层；scrollIntoViewIfNeeded 只保证进入 scrollport，仍可能被它挡住。
+  await create.evaluate((element) => element.scrollIntoView({ block: 'end', inline: 'nearest' }));
   await create.click();
   const body = await (await created).json() as {
     executorSessionId?: string;

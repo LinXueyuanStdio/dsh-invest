@@ -9467,6 +9467,7 @@ const CSS = `
 }
 
 .dsh-invest-manage-form-actions {
+  scroll-margin-bottom: calc(var(--dsh-invest-nav-inset-bottom, 0px) + 16px);
   display: flex;
   align-items: center;
   gap: 8px;

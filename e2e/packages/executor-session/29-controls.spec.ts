@@ -22,7 +22,7 @@ test('perp ticket controls react', async ({ page }) => {
   await page.getByTestId('session-risk').selectOption('full-access');
   const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/dsh-invest/executor-sessions'));
   const create = page.getByTestId('session-create');
-  await create.scrollIntoViewIfNeeded();
+  await create.evaluate((element) => element.scrollIntoView({ block: 'end', inline: 'nearest' }));
   await create.click();
   await created;
   await expect(page.locator('[data-session-shell]')).toBeVisible({ timeout: 25_000 });
