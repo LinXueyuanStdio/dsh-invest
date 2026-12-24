@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   created: 0,
   options: undefined as unknown,
   cell: undefined as unknown,
+  suspends: 0,
+  resumes: 0,
 }));
 
 vi.mock('@luxalgo/vela/workspace', () => {
@@ -57,6 +59,8 @@ vi.mock('@luxalgo/vela/workspace', () => {
     refreshActions(): void { /* 假实现 */ }
     context(): unknown { return undefined; }
     cell(): unknown { return this.cellValue; }
+    suspend(): void { state.suspends += 1; }
+    resume(): void { state.resumes += 1; }
     destroy(): void { /* 假实现 */ }
   }
   return { VelaWorkspace: Workspace, registerLayout: vi.fn() };
@@ -74,6 +78,9 @@ vi.mock('@luxalgo/vela/providers/hyperliquid', () => ({ HyperliquidProvider: cla
 import { createVelaController } from '../../../src/client/chart/vela-controller.ts';
 import { defaultChartTimezone } from '../../../src/client/chart/timezone.ts';
 import type { Study } from '../../../src/shared/document.ts';
+import { installMuxMarketPort, type MarketPort } from '../../../src/client/mux/port.ts';
+import { resetSharedMarketStream } from '../../../src/client/chart/market-stream.ts';
+import { registerHostVenue } from '../../../src/client/chart/host-provider.ts';
 
 /** 一条指标句柄。 */
 function handle(id: string, source?: string, nativeType?: string) {
@@ -136,6 +143,7 @@ function fakeChart(symbol?: { readonly description?: string }) {
       renderer: {
         config: { grid: true } as unknown,
         get() { return undefined; },
+        set: vi.fn(),
         getConfig() { return this.config; },
         applyConfig(next: unknown) { this.config = next; return this; },
         onConfigChanged(cb: () => void) {
@@ -149,7 +157,12 @@ function fakeChart(symbol?: { readonly description?: string }) {
   };
 }
 
-beforeEach(() => { state.created = 0; state.options = undefined; });
+beforeEach(() => {
+  state.created = 0;
+  state.options = undefined;
+  state.suspends = 0;
+  state.resumes = 0;
+});
 
 describe('指标与图表类型事件', () => {
   it('脚本/原生指标走不同入口,事件上报完整清单与 priceStyle', async () => {
@@ -343,5 +356,85 @@ describe('顶栏/状态栏显示名', () => {
     expect(node.textContent).toBe('600519');
     expect(node.hasAttribute('title')).toBe(false);
     controller.destroy();
+  });
+});
+
+describe('页面不可见时挂起工作区', () => {
+  it('初始隐藏立即挂起,回到可见再恢复;文档失焦时跟着挂起', () => {
+    const fake = fakeChart();
+    state.chart = fake.chart;
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      const controller = createVelaController(document.createElement('div'), {
+        theme: 'light',
+        providers: {},
+        engines: {},
+        symbol: 'BINANCE:BTCUSDT',
+        timeframe: '60',
+        visibilityRoot: () => document.createElement('div'),
+      });
+      controller.mount(document.createElement('div'));
+      expect(state.suspends).toBe(1);
+      expect(state.resumes).toBe(0);
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(state.suspends).toBe(1);
+      expect(state.resumes).toBe(1);
+
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(state.suspends).toBe(2);
+      expect(state.resumes).toBe(1);
+      controller.destroy();
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+});
+
+describe('买卖价（Vela quote 特征）', () => {
+  it('有 bidsAsks 通道的源订阅当前标的,换标的后改订新标的', () => {
+    registerHostVenue({
+      id: 'quote-test',
+      timeframes: ['1'],
+      maxLimit: 1,
+      caps: { stream: { channels: ['bidsAsks'], unwatch: false } },
+    });
+    const queries: unknown[] = [];
+    let push: ((quote: { bid?: number; ask?: number; timestamp: number }) => void) | undefined;
+    const offPort = installMuxMarketPort({
+      connected: true,
+      onStatus: () => () => {},
+      subscribeBidsAsks(query: unknown, onQuote: typeof push) {
+        queries.push(query);
+        push = onQuote;
+        return () => {};
+      },
+    } as unknown as MarketPort);
+    resetSharedMarketStream();
+    try {
+      const fake = fakeChart();
+      state.chart = fake.chart;
+      const controller = createVelaController(document.createElement('div'), {
+        theme: 'light',
+        providers: {},
+        engines: {},
+        symbol: 'quote-test:BTCUSDT',
+        timeframe: '60',
+      });
+      controller.mount(document.createElement('div'));
+      expect(queries).toEqual([{ venue: 'quote-test', ticker: 'BTCUSDT' }]);
+
+      push?.({ bid: 1, ask: 2, timestamp: 1 });
+      expect(fake.chart.renderer.set).toHaveBeenCalledWith('quote', { bid: 1, ask: 2 });
+
+      fake.chart.emit('market:changed', { symbol: 'quote-test:ETHUSDT', timeframe: '60' });
+      expect(queries.at(-1)).toEqual({ venue: 'quote-test', ticker: 'ETHUSDT' });
+      controller.destroy();
+    } finally {
+      offPort();
+      resetSharedMarketStream();
+    }
   });
 });

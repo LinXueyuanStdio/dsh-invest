@@ -21,7 +21,9 @@ const SYNC_KINDS: readonly { kind: WorkspaceSyncKind; label: string }[] = [
   { kind: 'symbol', label: 'layout.sync.symbol' },
   { kind: 'timeframe', label: 'layout.sync.timeframe' },
   { kind: 'crosshair', label: 'layout.sync.crosshair' },
-  { kind: 'style', label: 'layout.sync.time' },
+  { kind: 'viewport', label: 'layout.sync.viewport' },
+  { kind: 'drawings', label: 'layout.sync.drawings' },
+  { kind: 'style', label: 'layout.sync.style' },
 ];
 
 /** 从 area 文本里按出现顺序收集 area 名。 */

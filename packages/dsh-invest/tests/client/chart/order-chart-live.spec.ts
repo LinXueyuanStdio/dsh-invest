@@ -16,6 +16,8 @@ const h = vi.hoisted(() => {
     opens: 0,
     closes: 0,
     destroyed: false,
+    suspends: 0,
+    resumes: 0,
   };
   return { state };
 });
@@ -42,6 +44,8 @@ vi.mock('@luxalgo/vela', () => ({
     async historyComplete(): Promise<void> {}
     resize(): void {}
     setLocale(): void {}
+    suspend(): void { h.state.suspends += 1; }
+    resume(): void { h.state.resumes += 1; }
     destroy(): void { h.state.destroyed = true; }
   },
 }));
@@ -105,6 +109,8 @@ describe('下单 dock 迷你图的订阅', () => {
     h.state.opens = 0;
     h.state.closes = 0;
     h.state.destroyed = false;
+    h.state.suspends = 0;
+    h.state.resumes = 0;
     FakeIntersectionObserver.all.length = 0;
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
   });
@@ -131,19 +137,23 @@ describe('下单 dock 迷你图的订阅', () => {
 
     const provider = h.state.provider as DataProvider;
     expect(provider).toBeDefined();
+    expect(h.state.suspends).toBe(1);
     const stop = provider.subscribe!('NVDA/USDT:USDT', '60', () => {});
     expect(h.state.opens).toBe(0);
 
     const observer = FakeIntersectionObserver.all.at(-1)!;
     observer.set(true);
     expect(h.state.opens).toBe(1);
+    expect(h.state.resumes).toBe(1);
 
     observer.set(false);
     expect(h.state.closes).toBe(1);
     expect(h.state.opens).toBe(1);
+    expect(h.state.suspends).toBe(2);
 
     observer.set(true);
     expect(h.state.opens).toBe(2);
+    expect(h.state.resumes).toBe(2);
 
     stop();
     expect(h.state.closes).toBe(2);

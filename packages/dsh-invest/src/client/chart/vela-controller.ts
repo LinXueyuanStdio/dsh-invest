@@ -61,6 +61,7 @@ import {
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import {
   createHostProvider,
+  hostVenueInfo,
   hostVenueIsPrediction,
   hostVenueSupportsExecution,
   subscribeHostVenues,
@@ -109,11 +110,14 @@ import { surfaceApiOf } from './surface-api.ts';
 import { createChartDialog } from './chart-dialog.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
-import { createLiveGate, gateProvider, type LiveGate } from './live-gate.ts';
+import { bindVisibilitySuspend, createLiveGate, gateProvider, type LiveGate } from './live-gate.ts';
 import { observePanelVisibility } from '../panel-visibility.ts';
 import { createSymbolLabels, type SymbolLabels } from './symbol-labels.ts';
 import { publishChartAlert } from '../outbox/publish.ts';
-import { bareTickerOf } from './venue-market.ts';
+import { marketIdentityIn, marketIdentityOfTicker, venueMarketOf } from './venue-market.ts';
+import { sharedMarketStream } from './market-stream.ts';
+import { watchCellQuote, type CellQuoteHandle } from './chart-quote.ts';
+import type { BidsAsksQuery } from '../stream-types.ts';
 import { createChartSymbolSearchPanel, type ChartSymbolSearchPanelHandle, type ChartSymbolSearchPick } from './symbol-search/panel.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
@@ -660,6 +664,8 @@ export function createVelaController(
   let symbolLabels: SymbolLabels | undefined;
   /** 每个 cell 的脚本 alert 订阅，以及 cell 增删的接线。 */
   const alertCellOffs = new Map<string, () => void>();
+  /** 每张 cell 的买卖价（Vela 的 `quote` 特征）接线。 */
+  const cellQuotes = new Map<string, CellQuoteHandle>();
   let offCellCreated: (() => void) | undefined;
   let offCellDestroyed: (() => void) | undefined;
   /** 标的搜索弹窗(首次打开时惰性创建)。 */
@@ -1331,6 +1337,7 @@ export function createVelaController(
           ? {}
           : { visibleRange: options.visibleRange }),
       });
+      if (liveGate !== undefined) bindVisibilitySuspend(workspace, liveGate);
       /*
        * 配色是页级偏好,图可以开很多张:每张图订阅同一条源,切一次色一起跟随。
        * 回调在 workspace 还没建好时也不会触发(订阅在构造之后才登记)。
@@ -1418,8 +1425,61 @@ export function createVelaController(
         }
       };
       attachCellAlerts();
-      offCellCreated = workspace.on('cell:created', () => { attachCellAlerts(); });
-      offCellDestroyed = workspace.on('cell:destroyed', () => { attachCellAlerts(); });
+      /*
+       * Vela 的 `quote` 特征（买一/卖一标签与线）由宿主喂数。每张 cell 一条
+       * bidsAsks 订阅；没有这个通道的源不订阅，原生的价格轴开关保持用户自己的选择。
+       */
+      const quoteQueryOf = (
+        instrument: ChartInstrument,
+        session: string | undefined,
+      ): BidsAsksQuery | undefined => {
+        const info = hostVenueInfo(instrument.venue);
+        if (info === undefined) return undefined;
+        const channels = info.caps?.stream?.channels;
+        if (channels === undefined || !channels.includes('bidsAsks')) return undefined;
+        const provider = hostProviderFor(instrument.venue);
+        let market: string | undefined;
+        try { market = provider.resolveIdentity(instrument.ticker).market; } catch { market = undefined; }
+        const identity = marketIdentityIn(info, market ?? instrument.market)
+          ?? marketIdentityOfTicker(instrument.ticker, info)
+          ?? venueMarketOf(info);
+        return {
+          venue: instrument.venue,
+          ticker: instrument.ticker,
+          ...(session === 'regular' || session === 'extended' ? { session } : {}),
+          ...(identity === undefined ? {} : { family: identity.family }),
+          ...(identity?.contract === undefined ? {} : { contract: identity.contract }),
+        };
+      };
+      const attachCellQuotes = (): void => {
+        if (destroyed || workspace === undefined) return;
+        const live = new Set(workspace.cells().map((each) => each.id));
+        for (const [id, handle] of cellQuotes) {
+          if (live.has(id)) continue;
+          handle.stop();
+          cellQuotes.delete(id);
+        }
+        for (const each of workspace.cells()) {
+          if (cellQuotes.has(each.id)) continue;
+          cellQuotes.set(each.id, watchCellQuote({
+            chart: each.chart,
+            initialSymbol: each.symbol,
+            feed: sharedMarketStream(),
+            ...(liveGate === undefined ? {} : { gate: liveGate }),
+            replaying: () => workspace?.replay.state?.active === true,
+            queryOf: (symbol) => {
+              const instrument = resolvedInstrumentOf(each, symbol);
+              return instrument === undefined ? undefined : quoteQueryOf(instrument, each.session);
+            },
+          }));
+        }
+      };
+      const refreshCellQuotes = (): void => {
+        for (const handle of cellQuotes.values()) handle.refresh();
+      };
+      attachCellQuotes();
+      offCellCreated = workspace.on('cell:created', () => { attachCellAlerts(); attachCellQuotes(); });
+      offCellDestroyed = workspace.on('cell:destroyed', () => { attachCellAlerts(); attachCellQuotes(); });
       mounted = true;
       /*
        * 插件贡献：注册表里的东西在这里接上 Vela，之后表变了就增量同步并重投影。
@@ -1663,7 +1723,10 @@ export function createVelaController(
       });
       stopContributions = bootContributions();
       syncPanels();
-      unsubscribeHostVenues = subscribeHostVenues(() => { syncPanels(); });
+      unsubscribeHostVenues = subscribeHostVenues(() => {
+        syncPanels();
+        refreshCellQuotes();
+      });
       refreshContributions = () => {
         stopContributions?.();
         stopContributions = bootContributions();
@@ -2113,16 +2176,20 @@ export function createVelaController(
           report(stripThemeEchoes(cell!.chart.renderer.getConfig()));
         });
       }
-      if (options.onReplayChange !== undefined) {
-        const report = options.onReplayChange;
+      {
         const replay = workspace.replay;
+        const report = options.onReplayChange;
+        const onReplay = (): void => {
+          report?.(replayStateOf());
+          refreshCellQuotes();
+        };
         const offs = [
-          replay.on('replay:start', () => { report(replayStateOf()); }),
-          replay.on('replay:step', () => { report(replayStateOf()); }),
-          replay.on('replay:tick', () => { report(replayStateOf()); }),
-          replay.on('replay:play', () => { report(replayStateOf()); }),
-          replay.on('replay:pause', () => { report(replayStateOf()); }),
-          replay.on('replay:end', () => { report(replayStateOf()); }),
+          replay.on('replay:start', onReplay),
+          replay.on('replay:step', onReplay),
+          replay.on('replay:tick', onReplay),
+          replay.on('replay:play', onReplay),
+          replay.on('replay:pause', onReplay),
+          replay.on('replay:end', onReplay),
         ];
         unsubscribeReplay = () => { for (const off of offs) off(); };
       }
@@ -2204,6 +2271,8 @@ export function createVelaController(
         try { off(); } catch { /* 图已销毁 */ }
       }
       alertCellOffs.clear();
+      for (const handle of cellQuotes.values()) handle.stop();
+      cellQuotes.clear();
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;

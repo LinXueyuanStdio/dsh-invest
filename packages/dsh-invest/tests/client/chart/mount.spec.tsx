@@ -204,7 +204,10 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly layout = { id: '1', label: '1', rows: [1], cols: [1], cells: [{ id: 'c1' }] };
     readonly sync = { state: () => ({ symbol: true }), set: vi.fn() };
     /** 回放状态:补历史在回放期间不参与(画布上的"左边界"不是真实深度)。 */
-    readonly replay = { state: { active: false } };
+    readonly replay = {
+      state: { active: false },
+      on: (_event: string, _cb: () => void) => () => {},
+    };
     readonly setLayout = vi.fn();
     readonly applyState = vi.fn();
     readonly refreshActions = vi.fn();
@@ -344,7 +347,7 @@ interface MockWorkspaceLike {
   getState(): unknown;
   readonly layout: { id: string; label: string; rows: number[]; cols: number[]; cells: Array<{ id: string }> };
   readonly sync: { state(): Record<string, unknown>; set(kind: string, enabled: boolean): void };
-  readonly replay: { state: { active: boolean } };
+  readonly replay: { state: { active: boolean }; on(event: string, cb: () => void): () => void };
   setLayout(id: string): void;
   applyState(state: unknown): void;
   refreshActions(): void;

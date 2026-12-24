@@ -102,3 +102,31 @@ export function gateProvider(provider: DataProvider, gate: LiveGate): DataProvid
   };
   return gated;
 }
+
+/** 可挂起的 Vela 图表与工作区共同那一面。 */
+export interface Suspendable {
+  suspend(): unknown;
+  resume(): unknown;
+}
+
+/**
+ * 让 Vela 的挂起跟着同一道可见性闸门。
+ *
+ * 退订实时数据只省掉上游请求；后台标签仍会排帧，画布也按全尺寸占着显存。
+ * 挂起会连帧调度与画布一起收掉，回到可见时恢复并补齐这期间收盘的 K 线。
+ * 撤掉绑定不恢复目标：调用方接下来就会销毁它，提前恢复只会短暂重开订阅。
+ * @param target - Vela 图表或工作区。
+ * @param gate - 页面已有的可见性闸门。
+ * @returns 解除绑定的函数。
+ */
+export function bindVisibilitySuspend(target: Suspendable, gate: LiveGate): () => void {
+  let suspended = false;
+  const apply = (visible: boolean): void => {
+    if (visible === !suspended) return;
+    suspended = !visible;
+    if (suspended) target.suspend();
+    else target.resume();
+  };
+  apply(gate.isVisible());
+  return gate.subscribe(apply);
+}

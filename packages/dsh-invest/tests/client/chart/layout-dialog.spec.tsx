@@ -34,8 +34,12 @@ describe('LayoutDialog', () => {
     await flush(() => { (document.querySelector('[data-layout="2h"]') as HTMLButtonElement).click(); });
     expect(onSelect).toHaveBeenCalledWith('2h');
     const switches = document.querySelectorAll<HTMLButtonElement>('[role="switch"]');
-    expect(switches).toHaveLength(4);
+    expect(switches).toHaveLength(6);
     expect(switches[0]!.getAttribute('aria-checked')).toBe('true');
+    expect(switches[4]!.getAttribute('aria-checked')).toBe('false');
+    expect(document.querySelectorAll('.dsh-invest-layout-sync-row')[4]!.textContent).toContain('Drawings');
+    expect(document.querySelectorAll('.dsh-invest-layout-sync-row')[5]!.textContent).toContain('Style');
+    expect(document.querySelectorAll('.dsh-invest-layout-sync-row')[5]!.textContent).not.toContain('Time');
     await flush(() => { switches[1]!.click(); });
     expect(onSync).toHaveBeenCalledWith('timeframe', true);
     const customCells = document.querySelectorAll<HTMLButtonElement>('.dsh-invest-layout-custom-cell');

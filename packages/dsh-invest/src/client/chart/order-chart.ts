@@ -13,7 +13,7 @@ import type { OrderChartAnnotations } from './order-chart-model.ts';
 import type { ChartInstrument } from '../../shared/document.ts';
 import { withHistory } from '../history/provider.ts';
 import { observePanelVisibility } from '../panel-visibility.ts';
-import { createLiveGate, gateProvider, type LiveGate } from './live-gate.ts';
+import { bindVisibilitySuspend, createLiveGate, gateProvider, type LiveGate } from './live-gate.ts';
 import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
 
 /** 初始深度；与图表 tab 的 INITIAL_BARS 一致。 */
@@ -166,6 +166,7 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
     chart.data.registerProvider(venue, withHistory(venue, gateProvider(resolved, gate), resolveIdentity === undefined
       ? {}
       : { identityOf: resolveIdentity.bind(resolved) }));
+    bindVisibilitySuspend(chart, gate);
   } catch (caught) {
     liveGate?.dispose();
     liveGate = undefined;

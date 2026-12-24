@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { DataProvider } from '@luxalgo/vela';
-import { createLiveGate, gateProvider } from '../../../src/client/chart/live-gate.ts';
+import { bindVisibilitySuspend, createLiveGate, gateProvider } from '../../../src/client/chart/live-gate.ts';
 import type { PanelVisibility } from '../../../src/client/panel-visibility.ts';
 
 /** 可手动置位的可见性面。 */
@@ -91,6 +91,55 @@ describe('图表实时订阅的可见性闸门', () => {
     visibility.set(true);
     expect(rec.opened()).toBe(1);
     stop();
+    gate.dispose();
+  });
+});
+
+describe('Vela 挂起跟随可见性', () => {
+  it('隐藏时挂起一次,可见时恢复一次,重复通知不重复调用', () => {
+    const visibility = fakeVisibility(true);
+    const gate = createLiveGate(visibility);
+    let suspends = 0;
+    let resumes = 0;
+    const target = {
+      suspend() { suspends += 1; },
+      resume() { resumes += 1; },
+    };
+
+    const off = bindVisibilitySuspend(target, gate);
+    expect([suspends, resumes]).toEqual([0, 0]);
+
+    visibility.set(false);
+    expect([suspends, resumes]).toEqual([1, 0]);
+    visibility.set(false);
+    expect([suspends, resumes]).toEqual([1, 0]);
+
+    visibility.set(true);
+    expect([suspends, resumes]).toEqual([1, 1]);
+    visibility.set(true);
+    expect([suspends, resumes]).toEqual([1, 1]);
+
+    off();
+    visibility.set(false);
+    expect([suspends, resumes]).toEqual([1, 1]);
+    gate.dispose();
+  });
+
+  it('一开始就不可见时立即挂起', () => {
+    const visibility = fakeVisibility(false);
+    const gate = createLiveGate(visibility);
+    const calls: string[] = [];
+    const target = {
+      suspend() { calls.push('suspend'); },
+      resume() { calls.push('resume'); },
+    };
+
+    const off = bindVisibilitySuspend(target, gate);
+    expect(calls).toEqual(['suspend']);
+
+    visibility.set(true);
+    expect(calls).toEqual(['suspend', 'resume']);
+    off();
     gate.dispose();
   });
 });

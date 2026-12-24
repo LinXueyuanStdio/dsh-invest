@@ -672,6 +672,8 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     },
     setPaused(paused) {
       pausable.setPaused(paused);
+      if (paused) workspace.suspend();
+      else workspace.resume();
     },
     setIntradaySupport(supported) {
       try {
