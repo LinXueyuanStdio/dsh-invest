@@ -33,6 +33,9 @@ type IntradayBar = OHLCV & {
   readonly prevClose?: number;
   readonly quoteVolume?: number;
   readonly sessionDate?: string;
+  readonly rawOpen?: number;
+  readonly rawHigh?: number;
+  readonly rawLow?: number;
 };
 
 const LABELS = {
@@ -70,6 +73,9 @@ function anchored(bar: OHLCV, previousClose: number, half: number): IntradayBar 
     ...bar,
     high: previousClose + half,
     low: previousClose - half,
+    rawOpen: value.rawOpen ?? bar.open,
+    rawHigh: value.rawHigh ?? bar.high,
+    rawLow: value.rawLow ?? bar.low,
     ...(value.prevClose === undefined ? {} : { prevClose: value.prevClose }),
     ...(value.quoteVolume === undefined ? {} : { quoteVolume: value.quoteVolume }),
   };
@@ -138,6 +144,7 @@ export interface Intraday5DayChart {
     force?: boolean;
   }): Promise<void>;
   setVisibleRange(range: { from: number; to: number }): void;
+  historyComplete?(): Promise<void>;
 }
 
 /**
@@ -149,18 +156,23 @@ export interface Intraday5DayChart {
 export function showIntraday5DayWindow(
   chart: Intraday5DayChart,
   window: { readonly from: number; readonly to: number; readonly bars: number },
+  options: { readonly isCurrent?: () => boolean } = {},
 ): void {
   const needsDepth = chart.market.timeframe !== '1' || (chart.market.bars ?? 0) < window.bars;
-  if (needsDepth) {
-    void chart.setMarket({
-      timeframe: '1',
-      bars: window.bars,
-      visibleRange: { from: window.from, to: window.to },
-      force: true,
-    });
+  if (!needsDepth) {
+    chart.setVisibleRange({ from: window.from, to: window.to });
     return;
   }
-  chart.setVisibleRange({ from: window.from, to: window.to });
+  void (async () => {
+    try {
+      await chart.setMarket({ timeframe: '1', bars: window.bars, force: true });
+      await chart.historyComplete?.();
+      if (options.isCurrent !== undefined && !options.isCurrent()) return;
+      chart.setVisibleRange({ from: window.from, to: window.to });
+    } catch {
+      // 图表自己会显示这次加载的失败状态并保留重试入口。
+    }
+  })();
 }
 
 function formatNumber(value: number, digits = 2): string {
@@ -172,6 +184,13 @@ function formatCompact(value: number): string {
   if (Math.abs(value) >= 1e8) return `${(value / 1e8).toFixed(2)}亿`;
   if (Math.abs(value) >= 1e4) return `${(value / 1e4).toFixed(2)}万`;
   return value.toFixed(0);
+}
+
+function colorWithAlpha(color: string, alpha: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (match === null) return color;
+  const value = Number.parseInt(match[1]!, 16);
+  return `rgba(${(value >> 16) & 255},${(value >> 8) & 255},${value & 255},${alpha})`;
 }
 
 function drawLine(
@@ -205,7 +224,7 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
 
   const previousClose = previousCloseOf(bars);
   const last = bars[bars.length - 1]!;
-  const segments = fiveDay ? daySegmentsOf(bars) : [{ start: 0, end: bars.length }];
+  const segments = daySegmentsOf(bars);
   const xOf = (index: number): number => coords.logicalToX(index);
   const visibleDays = segments.filter((segment) => xOf(segment.end - 1) >= 0 && xOf(segment.start) <= width).length;
   canvas.dataset['intradayMode'] = fiveDay ? '5d' : '1d';
@@ -214,6 +233,7 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
   const lineColor = up ? theme.upColor : theme.downColor;
   const yOf = (price: number): number => coords.priceToY(price, scale, bounds);
   const top = bounds.top;
+  let contentTop = fiveDay ? top + 80 : top + 22;
   const bottom = bounds.top + bounds.height;
   const plotHeight = bounds.height;
   const volumeHeight = Math.max(18, Math.min(56, plotHeight * 0.16));
@@ -221,7 +241,6 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
 
   // 顶部事实条：分时字段；原生 OHLC 状态行由页面在分时里隐藏。
   const averageValues: Array<number | undefined> = new Array(bars.length).fill(undefined);
-  let totalVolume = 0;
   for (const segment of segments) {
     let amount = 0;
     let volume = 0;
@@ -232,28 +251,22 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
       const addVolume = bars[index]!.volume ?? 0;
       amount += addAmount;
       volume += addVolume;
-      totalVolume += addVolume;
       if (volume > 0 && amount > 0) latest = amount / volume;
       averageValues[index] = latest;
     }
   }
   const lastSegment = segments[segments.length - 1]!;
   const average = averageValues[averageValues.length - 1];
-  let factsOpen = last.open;
-  let factsHigh = last.high;
-  let factsLow = last.low;
-  let factsVolume = totalVolume;
-  if (fiveDay) {
-    factsOpen = bars[lastSegment.start]!.open;
-    factsHigh = Number.NEGATIVE_INFINITY;
-    factsLow = Number.POSITIVE_INFINITY;
-    factsVolume = 0;
-    for (let index = lastSegment.start; index < lastSegment.end; index += 1) {
-      const bar = bars[index]!;
-      factsHigh = Math.max(factsHigh, bar.high);
-      factsLow = Math.min(factsLow, bar.low);
-      factsVolume += bar.volume ?? 0;
-    }
+  const firstFactBar = bars[lastSegment.start]! as IntradayBar;
+  let factsOpen = firstFactBar.rawOpen ?? firstFactBar.open;
+  let factsHigh = Number.NEGATIVE_INFINITY;
+  let factsLow = Number.POSITIVE_INFINITY;
+  let factsVolume = 0;
+  for (let index = lastSegment.start; index < lastSegment.end; index += 1) {
+    const bar = bars[index]! as IntradayBar;
+    factsHigh = Math.max(factsHigh, bar.rawHigh ?? bar.high);
+    factsLow = Math.min(factsLow, bar.rawLow ?? bar.low);
+    factsVolume += bar.volume ?? 0;
   }
   const pct = previousClose === undefined || previousClose <= 0 ? undefined : ((last.close - previousClose) / previousClose) * 100;
   context.save();
@@ -271,7 +284,30 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
     `${i18n.t(LABELS.low)} ${formatNumber(factsLow)}`,
     `${i18n.t(LABELS.volume)} ${formatCompact(factsVolume)}`,
   ];
-  context.fillText(facts.join('   '), 6, top + 46, Math.max(10, width - 12));
+  const factsWidth = Math.max(10, width - 12);
+  const factRows: string[] = [];
+  if (fiveDay) {
+    let row = '';
+    for (const fact of facts) {
+      const candidate = row === '' ? fact : `${row}   ${fact}`;
+      if (row !== '' && context.measureText(candidate).width > factsWidth) {
+        factRows.push(row);
+        row = fact;
+      } else {
+        row = candidate;
+      }
+    }
+    if (row !== '') factRows.push(row);
+  } else {
+    factRows.push(facts.join('   '));
+  }
+  const firstFactY = top + (factRows.length > 1 ? 34 : 46);
+  factRows.forEach((row, index) => {
+    context.fillText(row, 6, firstFactY + index * 14, factsWidth);
+  });
+  if (fiveDay) {
+    contentTop = Math.max(top + 80, firstFactY + (factRows.length - 1) * 14 + 28);
+  }
   context.restore();
 
   // 量柱。
@@ -307,7 +343,7 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
   }
 
   // 价格面积 + 线；y 限制在价格区（量柱在其下）。多日按段画，跨夜不连线。
-  const clampY = (value: number): number => Math.min(priceBottom, Math.max(top + 22, value));
+  const clampY = (value: number): number => Math.min(priceBottom, Math.max(contentTop, value));
   for (const segment of segments) {
     const pricePoints: { x: number; y: number }[] = [];
     for (let index = segment.start; index < segment.end; index += 1) {
@@ -317,8 +353,8 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
       context.save();
       const gradientTop = pricePoints.reduce((min, point) => Math.min(min, point.y), Number.POSITIVE_INFINITY);
       const gradient = context.createLinearGradient(0, gradientTop, 0, priceBottom);
-      gradient.addColorStop(0, up ? 'rgba(8,153,129,0.22)' : 'rgba(242,54,69,0.22)');
-      gradient.addColorStop(1, 'rgba(0,0,0,0)');
+      gradient.addColorStop(0, colorWithAlpha(lineColor, 0.22));
+      gradient.addColorStop(1, colorWithAlpha(lineColor, 0));
       context.fillStyle = gradient;
       context.beginPath();
       context.moveTo(pricePoints[0]!.x, priceBottom);
@@ -362,7 +398,7 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
       const startX = Math.max(4, xOf(segment.start) + 4);
       const endX = xOf(segment.end - 1) - 4;
       if (endX < 0 || startX > width) continue;
-      context.fillText(dayLabelOf(segment, bars[segment.start]!.time, i18n.locale), startX, top + 12, Math.max(10, endX - startX));
+      context.fillText(dayLabelOf(segment, bars[segment.start]!.time, i18n.locale), startX, contentTop - 16, Math.max(10, endX - startX));
     }
     context.restore();
   }
@@ -376,7 +412,7 @@ function paint(args: RendererLayerArgs, canvas: HTMLCanvasElement, context: Canv
   for (let step = 1; step <= 4; step += 1) {
     const value = scale.min + ((scale.max - scale.min) * step) / 5;
     const y = clampY(yOf(value));
-    if (y <= top + 22 || y >= priceBottom) continue;
+    if (y <= contentTop || y >= priceBottom) continue;
     context.fillText(formatNumber(value), 4, y);
   }
   context.restore();

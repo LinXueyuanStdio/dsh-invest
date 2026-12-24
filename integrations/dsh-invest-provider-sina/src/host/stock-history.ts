@@ -18,8 +18,8 @@ import { SINA_STOCK_SCALE, sinaStockAccepts } from '../shared/stock.ts';
 /** 端点前缀；测试/镜像可换。 */
 const KLINE_BASE = 'https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData';
 
-/** 上游一次最多认多少根；请求大了会截断，所以自己留上限。 */
-const MAX_ROWS = 1023;
+/** 上游一次最多认多少根；5 日 1m 要 1200 根，留出回看余量。 */
+const MAX_ROWS = 1500;
 
 /** 上游一行。 */
 interface RawRow {

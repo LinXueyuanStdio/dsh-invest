@@ -96,7 +96,7 @@ import {
   VELA_PANELS,
 } from './extensions.ts';
 import { showIntraday5DayWindow } from './intraday-vela.ts';
-import { isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
+import { INTRADAY_5D_PRICE_STYLE, isIntradayPriceStyle } from '../../shared/invest/intraday.ts';
 import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
@@ -2279,7 +2279,10 @@ export function createVelaController(
     },
 
     showFiveDayWindow(window) {
-      showIntraday5DayWindow(currentCell().chart, window);
+      const cell = currentCell();
+      showIntraday5DayWindow(cell.chart, window, {
+        isCurrent: () => cell.priceStyle === INTRADAY_5D_PRICE_STYLE && !destroyed,
+      });
     },
 
     setStatuslineOhlc(visible) {

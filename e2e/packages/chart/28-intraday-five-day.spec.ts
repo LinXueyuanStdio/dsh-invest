@@ -26,7 +26,7 @@ interface FakeBar {
   readonly quoteVolume: number;
 }
 
-function fakeHistory(now: number): { minute: FakeBar[]; daily: FakeBar[] } {
+function fakeHistory(now: number): { minute: FakeBar[]; daily: FakeBar[]; span: { from: number; to: number } } {
   // 多喂一场：5 日深度请求会带 60 根缓冲，真实历史里同样会多出前一日的尾巴。
   const sessions = recentSessions(SINA_STOCK_CLOCK, now, 6);
   const minute: FakeBar[] = [];
@@ -65,10 +65,11 @@ function fakeHistory(now: number): { minute: FakeBar[]; daily: FakeBar[] } {
       quoteVolume: 0,
     });
   }
-  return { minute, daily };
+  return { minute, daily, span: { from: sessions[Math.max(0, sessions.length - 5)]!.start, to: sessions[sessions.length - 1]!.end } };
 }
 
-async function seed(): Promise<void> {
+async function seed(mode: 'kline' | 'fiveDay' = 'kline'): Promise<void> {
+  const fiveDay = mode === 'fiveDay';
   const root = process.env.DSH_E2E_WORKSPACE;
   if (root === undefined || root === '') throw new Error('DSH_E2E_WORKSPACE 未设置');
   const charts = join(root, '.dsh', 'invest', 'charts');
@@ -77,7 +78,8 @@ async function seed(): Promise<void> {
     revision: 0,
     instrument: { venue: 'sina.cn', ticker: 'sh600519' },
     symbol: SYMBOL,
-    timeframe: '60',
+    timeframe: fiveDay ? '1' : '60',
+    ...(fiveDay ? { priceStyle: 'dsh-intraday-5d' } : {}),
     view: { from: 0, to: 0 },
     studies: [],
     drawings: [],
@@ -92,8 +94,8 @@ async function seed(): Promise<void> {
         id: 'c1',
         symbol: SYMBOL,
         provider: 'sina.cn',
-        timeframe: '60',
-        priceStyle: 'candles',
+        timeframe: fiveDay ? '1' : '60',
+        priceStyle: fiveDay ? 'dsh-intraday-5d' : 'candles',
         bars: 300,
         watermark: true,
         replayWatermark: true,
@@ -112,9 +114,10 @@ async function seed(): Promise<void> {
   await writeFile(join(charts, SLUG, 'chart.json'), JSON.stringify(document, null, 2));
 }
 
-async function mockHistory(page: Page): Promise<{ limits: number[] }> {
-  const { minute, daily } = fakeHistory(Date.now());
+async function mockHistory(page: Page): Promise<{ limits: number[]; urls: string[]; span: { from: number; to: number } }> {
+  const { minute, daily, span } = fakeHistory(Date.now());
   const limits: number[] = [];
+  const urls: string[] = [];
   await page.route('**/dsh-invest/router/history*', (route) => {
     const url = new URL(route.request().url());
     const timeframe = url.searchParams.get('timeframe') ?? '1m';
@@ -127,6 +130,7 @@ async function mockHistory(page: Page): Promise<{ limits: number[] }> {
     }
     const limit = Number(url.searchParams.get('limit') ?? '300');
     limits.push(limit);
+    urls.push(url.toString());
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
     let bars = minute;
@@ -150,7 +154,7 @@ async function mockHistory(page: Page): Promise<{ limits: number[] }> {
       clock: SINA_STOCK_CLOCK,
     }),
   }));
-  return { limits };
+  return { limits, urls, span };
 }
 
 async function closeDetailPanel(page: Page): Promise<void> {
@@ -176,7 +180,14 @@ test.describe('US-32 Vela 分时 · 5 日与副图指标', () => {
 
     await expect(page.locator('[data-action-id="dsh-invest.kline"]').first()).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-action-id="dsh-invest.intraday5d"]')).toHaveCount(0);
-    await expect.poll(() => requests.limits.some((limit) => limit >= 1200), { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => requests.urls.length > 0, { timeout: 30_000 }).toBe(true);
+    const minuteRequests = requests.urls.map((value) => new URL(value))
+      .filter((url) => url.searchParams.get('timeframe') === '1m');
+    const froms = minuteRequests.map((url) => Number(url.searchParams.get('from'))).filter(Number.isFinite);
+    const tos = minuteRequests.map((url) => Number(url.searchParams.get('to'))).filter(Number.isFinite);
+    expect(froms.length).toBeGreaterThan(0);
+    expect(Math.min(...froms)).toBeLessThanOrEqual(requests.span.from);
+    expect(Math.max(...tos)).toBeGreaterThanOrEqual(requests.span.to);
     await expect(page.locator('canvas[data-intraday-mode="5d"]').first()).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('canvas[data-intraday-days="5"]').first()).toBeVisible({ timeout: 30_000 });
     await closeDetailPanel(page);
@@ -214,5 +225,18 @@ test.describe('US-32 Vela 分时 · 5 日与副图指标', () => {
     await expect(page.locator('[data-action-id="dsh-invest.intraday5d"]').first()).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-action-id="dsh-invest.kline"]')).toHaveCount(0);
     await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 30_000 });
+  });
+
+  test('文档已记 5 日分时 → 重开按最近 5 场恢复', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await mockHistory(page);
+    await seed('fiveDay');
+    await openChartSlug(page, SLUG);
+    const root = page.locator('.dsh-invest-chart-root');
+    await expect(root).toHaveAttribute('data-chart-state', 'ready', { timeout: 60_000 });
+    await expect(page.locator('[data-action-id="dsh-invest.kline"]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('canvas[data-intraday-mode="5d"]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('canvas[data-intraday-days="5"]').first()).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath('intraday-five-day-restored.png') });
   });
 });

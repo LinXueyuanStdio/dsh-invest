@@ -327,6 +327,37 @@ describe('readSymbols', () => {
   });
 });
 
+describe('1m 缺省窗口', () => {
+  it('按 venue 的开市分钟倒推，而不是按连续 24 小时倒推', async () => {
+    const { fetchImpl, calls } = stubFetch({
+      body: { ok: true, data: { bars: [] }, asOf: 1_700_000_000_000 },
+    });
+    registerHostVenue({
+      id: 'sina.cn',
+      timeframes: ['1', '60'],
+      maxLimit: 0,
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+      },
+    } as never);
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 404, json: async () => ({}) }));
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(Date.UTC(2026, 10, 5, 2, 0))); // 10:00 上海
+      await createHostProvider('sina.cn', fetchImpl, { router: true }).getBars('sh600519', '1', { limit: 240 });
+      const url = calls.map((call) => new URL(call.url, 'http://localhost'))
+        .find((candidate) => candidate.searchParams.get('timeframe') === '1m');
+      expect(url).toBeDefined();
+      const from = Number(url?.searchParams.get('from'));
+      expect(from).toBeLessThan(Date.UTC(2026, 10, 4, 20, 0));
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('getBarsProgressive', () => {
   /** 一页 bar。 */
   function page(times: number[]): unknown {

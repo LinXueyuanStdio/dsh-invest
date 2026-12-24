@@ -67,20 +67,25 @@ describe('intradayPriceAxisTicks', () => {
 });
 
 describe('showIntraday5DayWindow', () => {
-  it('深度不够时一次 setMarket 带齐 1m 深度与可见范围', () => {
+  it('深度不够时先取齐 1m，historyComplete 后再框定可见范围', async () => {
     const calls: unknown[] = [];
+    let finish: (() => void) | undefined;
+    const complete = new Promise<void>((resolve) => { finish = resolve; });
     const chart = {
       market: { timeframe: '60', bars: 300 },
       setMarket: async (next: unknown) => { calls.push(['market', next]); },
+      historyComplete: () => complete,
       setVisibleRange: (range: unknown) => { calls.push(['range', range]); },
     };
     showIntraday5DayWindow(chart as never, { from: 10, to: 20, bars: 1260 });
-    expect(calls).toEqual([['market', {
-      timeframe: '1',
-      bars: 1260,
-      visibleRange: { from: 10, to: 20 },
-      force: true,
-    }]]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual([['market', { timeframe: '1', bars: 1260, force: true }]]);
+    finish?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual([
+      ['market', { timeframe: '1', bars: 1260, force: true }],
+      ['range', { from: 10, to: 20 }],
+    ]);
   });
 
   it('已经够深就只框定可见范围', () => {

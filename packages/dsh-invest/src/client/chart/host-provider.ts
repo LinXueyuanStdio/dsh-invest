@@ -48,6 +48,7 @@ import {
   type ProviderVenueCapabilities,
   type VenueClock,
 } from '../../shared/venue-clock.ts';
+import { openWindows, sessionAt } from '../../shared/venue-session.ts';
 import { splitTickerMarket } from '../../shared/invest/identity.ts';
 import { localDateOf } from '../../shared/invest/intraday.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
@@ -359,6 +360,64 @@ function nearestTimeframe(requested: string, supported: readonly string[]): stri
     distance = next;
   }
   return best;
+}
+
+/**
+ * `1m` 读的缺省窗口要从交易时段往回数，不能用连续 24 小时往回数。
+ *
+ * 连续窗口跨过午休、隔夜与周末后只剩当天；从最近的开市分钟倒推 `limit` 分钟，
+ * 才能让不同日期的 1m bar 真正进同一个查询窗口。
+ * @param clock - venue 时钟；24x7 / 缺失时 undefined（保留原窗口）。
+ * @param to - 窗口末端。
+ * @param limit - 要多少根 1 分钟 bar。
+ * @returns 窗口起点。
+ */
+function minuteWindowEnd(
+  clock: VenueClock | undefined,
+  session: string | undefined,
+  now: number,
+): number {
+  const bucketEnd = Math.floor(now / 60_000) * 60_000 + 59_999;
+  if (session === 'extended' || session === 'all') return bucketEnd;
+  const current = sessionAt(clock, now);
+  if (current === undefined || current.open) return bucketEnd;
+  return current.end;
+}
+
+function tradingMinutesBetween(
+  clock: VenueClock | undefined,
+  from: number,
+  to: number,
+  session: 'regular' | 'extended' = 'regular',
+): number | undefined {
+  const normalized = normalizeVenueClock(clock);
+  if (normalized === undefined || velaSessionOf(normalized).session === '24x7') return undefined;
+  let minutes = 0;
+  for (const [start, end] of openWindows(normalized, { from, to }, session)) {
+    minutes += Math.max(0, end - start) / 60_000;
+  }
+  return minutes;
+}
+
+function tradingMinuteWindowFrom(
+  clock: VenueClock | undefined,
+  to: number,
+  limit: number,
+  session: 'regular' | 'extended' = 'regular',
+): number | undefined {
+  const normalized = normalizeVenueClock(clock);
+  if (normalized === undefined || velaSessionOf(normalized).session === '24x7') return undefined;
+  const wanted = Math.max(1, limit);
+  const lookback = wanted * 60_000 * 4 + 30 * 86_400_000;
+  const windows = openWindows(normalized, { from: to - lookback, to }, session);
+  let remaining = wanted;
+  for (let index = windows.length - 1; index >= 0; index -= 1) {
+    const [start, end] = windows[index]!;
+    const span = (end - start) / 60_000;
+    if (span >= remaining) return end - remaining * 60_000;
+    remaining -= span;
+  }
+  return windows[0]?.[0];
 }
 
 /**
@@ -787,12 +846,37 @@ export function createHostProvider(
      */
     const resolution = timeframeOfVela(timeframe as Timeframe);
     const routerPath = options.router === true && resolution !== undefined;
+    let windowFrom = range.from;
+    let windowTo = range.to;
+    let transportLimit = limit;
+    if (resolution === '1m') {
+      const clock = metaOf(venueId)?.clock;
+      const session = range.session === 'extended' ? 'extended' : 'regular';
+      if (windowFrom === undefined) {
+        const end = windowTo ?? minuteWindowEnd(clock, range.session, Date.now());
+        const from = tradingMinuteWindowFrom(clock, end, limit, session);
+        if (from !== undefined) {
+          windowFrom = from;
+          windowTo = end;
+        }
+      }
+      if (windowFrom !== undefined) {
+        /*
+         * 只给「最近 N 根」的上游（新浪、腾讯）不认识 to：要读历史窗口，请求
+         * 根数必须覆盖到当前最新一根，否则它只会在最新数据里过滤出空。
+         */
+        const reach = tradingMinutesBetween(clock, windowFrom, Math.max(Date.now(), windowTo ?? 0), session);
+        if (reach !== undefined && reach > transportLimit) {
+          transportLimit = Math.min(MAX_TRANSPORT_LIMIT, Math.ceil(reach) + 1);
+        }
+      }
+    }
     // `partial` 只有 Router 认：先画后补是 `/router/history` 的参数。
     const partial = readOptions?.partial === true && routerPath;
     const common = new URLSearchParams();
-    if (range.from !== undefined && range.from > 0) common.set('from', String(range.from));
-    if (range.to !== undefined && range.to > 0) common.set('to', String(range.to));
-    common.set('limit', String(limit));
+    if (windowFrom !== undefined && windowFrom > 0) common.set('from', String(windowFrom));
+    if (windowTo !== undefined && windowTo > 0) common.set('to', String(windowTo));
+    common.set('limit', String(transportLimit));
     if (partial) common.set('partial', '1');
 
     /*
@@ -813,9 +897,9 @@ export function createHostProvider(
         return `${ROUTE_PREFIX}/router/history?${params.toString()}&${common.toString()}`;
       })()
       : (() => {
-        const legacy = new URLSearchParams({ ticker: identity.ticker, timeframe, limit: String(limit) });
-        if (range.from !== undefined && range.from > 0) legacy.set('from', String(range.from));
-        if (range.to !== undefined && range.to > 0) legacy.set('to', String(range.to));
+        const legacy = new URLSearchParams({ ticker: identity.ticker, timeframe, limit: String(transportLimit) });
+        if (windowFrom !== undefined && windowFrom > 0) legacy.set('from', String(windowFrom));
+        if (windowTo !== undefined && windowTo > 0) legacy.set('to', String(windowTo));
         if (range.session === 'regular' || range.session === 'extended') legacy.set('session', range.session);
         if (identity.market !== undefined) legacy.set('market', identity.market);
         if (identity.type !== undefined) legacy.set('type', identity.type);

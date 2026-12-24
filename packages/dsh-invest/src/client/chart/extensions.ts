@@ -718,7 +718,7 @@ export function installVelaDrawToolsAction(options: {
 let intradayActionInstalled = false;
 
 /** 进入分时前记下的 style/timeframe，退出时恢复。按 host 隔离。 */
-const INTRADAY_PREVIOUS = new WeakMap<HTMLElement, { readonly style: string; readonly timeframe: string }>();
+const INTRADAY_PREVIOUS = new WeakMap<HTMLElement, { readonly style: string; readonly timeframe: string; readonly bars?: number }>();
 
 /** 宽屏下限：styles.ts 在容器 <=1000px 时把面板开关收进「面板」菜单。 */
 const WIDE_CHART_MIN_WIDTH = 1001;
@@ -743,7 +743,11 @@ export function openIntradayDetailPanel(
 /** 记下从 K 线进入前的 style/timeframe；在分时两种模式间切换时不覆盖。 */
 function rememberIntradayPrevious(ctx: WidgetContext): void {
   if (isIntradayPriceStyle(ctx.priceStyle)) return;
-  INTRADAY_PREVIOUS.set(ctx.host, { style: ctx.priceStyle, timeframe: ctx.timeframe });
+  INTRADAY_PREVIOUS.set(ctx.host, {
+    style: ctx.priceStyle,
+    timeframe: ctx.timeframe,
+    ...(ctx.chart.market.bars === undefined ? {} : { bars: ctx.chart.market.bars }),
+  });
 }
 
 /** 异步取昨收，把右侧原生轴换成涨跌幅；取不到就保留原生刻度。 */
@@ -771,6 +775,10 @@ function enterIntraday(ctx: WidgetContext): void {
   rememberIntradayPrevious(ctx);
   ctx.setPriceStyle(INTRADAY_PRICE_STYLE);
   ctx.setTimeframe('1');
+  const previous = INTRADAY_PREVIOUS.get(ctx.host);
+  if (previous?.bars !== undefined && ctx.chart.market.bars !== previous.bars) {
+    void ctx.chart.setMarket({ bars: previous.bars });
+  }
   intradayContextOf(ctx.host)?.setStatuslineOhlc?.(false);
   intradayContextOf(ctx.host)?.setInteractionLock?.(true);
   // 1m 数据到屏后收景到最近一场；没有公开的「等这次 setMarket 完成」回调。
@@ -805,7 +813,9 @@ function enterFiveDay(ctx: WidgetContext): void {
     ctx.setTimeframe('1');
   } else {
     ctx.chart.renderer.set('priceAxisTicks', null);
-    showIntraday5DayWindow(ctx.chart, window);
+    showIntraday5DayWindow(ctx.chart, window, {
+      isCurrent: () => ctx.priceStyle === INTRADAY_5D_PRICE_STYLE,
+    });
     noteIntraday5DayWindow(ctx.host, window);
   }
   applyIntradayPercentAxis(ctx, context);
@@ -819,6 +829,9 @@ function exitIntraday(ctx: WidgetContext): void {
   ctx.chart.renderer.set('priceAxisTicks', null);
   ctx.setPriceStyle(previous !== undefined && !isIntradayPriceStyle(previous.style) ? previous.style : 'candles');
   if (previous !== undefined) ctx.setTimeframe(previous.timeframe);
+  if (previous?.bars !== undefined && ctx.chart.market.bars !== previous.bars) {
+    void ctx.chart.setMarket({ bars: previous.bars });
+  }
 }
 
 /**

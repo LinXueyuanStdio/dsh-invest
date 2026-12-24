@@ -844,6 +844,17 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     }).catch(() => { /* 取不到就保留原生轴 */ });
   }, []);
 
+  /*
+   * Vela workspace 的状态是异步恢复的，挂载初次的 setStatuslineOhlc 可能被持久化的
+   * statuslineParts 盖回去。数据 ready 后再按当前分时画法补一次。
+   */
+  useEffect(() => {
+    if (status.kind !== 'ready') return;
+    if (!isIntradayPriceStyle(documentStateRef.current.priceStyle ?? '')) return;
+    controllerRef.current?.setStatuslineOhlc?.(false);
+    controllerRef.current?.setInteractionLock?.(true);
+  }, [status.kind, status.kind === 'ready' ? status.bars : 0, documentState.priceStyle]);
+
   useEffect(() => {
     const shell = getShell();
     // 没有壳 = 没有 HTTP 客户端(组件被单独挂载)。这不是可重试的错误:不画错误,
