@@ -111,7 +111,7 @@ describe('ExecutorSessionEquityChart', () => {
     live.unmount();
   });
 
-  test('shows the hovered point on pointer move', async () => {
+  test('shows the hovered point with its time and return on pointer move', async () => {
     const view = mount(<ExecutorSessionEquityChart t={t} points={[point(0, 1000), point(60_000, 1010), point(120_000, 1020)]} />);
     expect(view.query('[data-testid="session-equity-hover"]')).toBeNull();
     const canvas = canvasOf(view);
@@ -119,6 +119,38 @@ describe('ExecutorSessionEquityChart', () => {
     const hover = view.query('[data-testid="session-equity-hover"]');
     expect(hover).not.toBeNull();
     expect(hover?.textContent).toContain('$1,010.00');
+    expect(hover?.textContent).toContain('+1.00%');
+    expect(view.query('[data-testid="session-equity-hover-time"]')?.textContent).not.toBe('');
+    expect(view.query('[data-testid="session-equity-latest-pill"]')).toBeNull();
+    view.unmount();
+  });
+
+  test('keeps nearby axis ticks apart and always labels the zero-percent reference', () => {
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(0, 41.61), point(60_000, 42.39)]} />);
+    const ys = view.queryAll('[data-testid="session-equity-value-axis"] text')
+      .map((node) => Number(node.getAttribute('y')))
+      .sort((left, right) => left - right);
+    expect(ys.length).toBeGreaterThanOrEqual(3);
+    for (let index = 1; index < ys.length; index += 1) {
+      expect(ys[index]! - ys[index - 1]!).toBeGreaterThanOrEqual(10);
+    }
+    expect(view.query('[data-testid="session-equity-percent-axis"]')?.textContent).toContain('0.00%');
+    view.unmount();
+  });
+
+  test('draws the right percent axis, the latest value pill and the trend tone', () => {
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(0, 1000), point(60_000, 1010)]} />);
+    expect(svgOf(view).getAttribute('data-tone')).toBe('up');
+    const percents = view.query('[data-testid="session-equity-percent-axis"]');
+    expect(percents).not.toBeNull();
+    expect(percents?.textContent).toContain('%');
+    expect(percents?.textContent).toContain('0.00%');
+    expect(view.query('[data-testid="session-equity-latest-pill"]')?.textContent).toContain('$1,010.00');
+    expect(view.queryAll('[data-testid="session-equity-value-axis"] text').length).toBeGreaterThanOrEqual(2);
+    expect(view.queryAll('[data-testid="session-equity-value-axis"] text').length).toBeLessThanOrEqual(5);
+
+    view.rerender(<ExecutorSessionEquityChart t={t} points={[point(0, 1000), point(60_000, 990)]} />);
+    expect(svgOf(view).getAttribute('data-tone')).toBe('down');
     view.unmount();
   });
 
@@ -137,6 +169,25 @@ describe('ExecutorSessionEquityChart', () => {
     await flush(() => { (view.query('[data-testid="session-equity-fit"]') as HTMLButtonElement).click(); });
     expect(domainOf(view)).toEqual({ from: 0, to: 100_000 });
     expect(linePathOf(view)).toBe(initial);
+    view.unmount();
+  });
+
+  test('a press shows the nearest point and double click fits the full range', async () => {
+    const view = mount(<ExecutorSessionEquityChart t={t} points={SERIES} />);
+    const canvas = canvasOf(view);
+    await flush(() => {
+      canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -240, clientX: 300, clientY: 80, bubbles: true, cancelable: true }));
+    });
+    expect(domainOf(view).from).toBeGreaterThan(0);
+    await flush(() => {
+      canvas.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 300, clientY: 80, button: 0 }));
+    });
+    expect(view.query('[data-testid="session-equity-hover"]')).not.toBeNull();
+    await flush(() => {
+      canvas.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 300, clientY: 80 }));
+      canvas.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: 300, clientY: 80 }));
+    });
+    expect(domainOf(view)).toEqual({ from: 0, to: 100_000 });
     view.unmount();
   });
 

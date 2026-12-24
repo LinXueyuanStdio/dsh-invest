@@ -330,6 +330,8 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
     if (domain === undefined) return;
     dragRef.current = { startX: event.clientX, startDomain: domain, moved: false };
     setViewport(domain);
+    const pointed = nearestIndex(pointerX(event.clientX));
+    if (pointed !== undefined) setHoverIndex(pointed);
     try { (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId); } catch { /* jsdom 没有指针捕获 */ }
   };
 
@@ -487,6 +489,7 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
             onPointerUp={finishDrag}
             onPointerCancel={finishDrag}
             onPointerLeave={handlePointerLeave}
+            onDoubleClick={fitToAll}
           >
             {domain === undefined ? null : (
               <SessionEquityPlot
@@ -496,6 +499,8 @@ export function ExecutorSessionEquityChart({ t, points, accounts, account, onAcc
                 width={size.width}
                 height={size.height}
                 locale={locale}
+                tone={pnlTone(delta ?? 0)}
+                {...(first === undefined ? {} : { percentBase: first.equity })}
                 {...(hoverIndex === undefined ? {} : { hoverIndex })}
                 label={t('trading.session.equity.title')}
               />

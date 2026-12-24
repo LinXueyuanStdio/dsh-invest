@@ -7214,7 +7214,7 @@ const CSS = `
 
 .dsh-invest-session-equity-axis-text {
   fill: var(--dsw-alias-label-tertiary, #8a8f98);
-  font-size: 9px;
+  font-size: 8.5px;
   font-variant-numeric: tabular-nums;
   paint-order: stroke;
   stroke: var(--dsw-alias-bg-layer-1, #fff);
@@ -7222,25 +7222,52 @@ const CSS = `
   stroke-linejoin: round;
 }
 
-.dsh-invest-session-equity-crosshair {
+.dsh-invest-session-equity-axis-line {
+  stroke: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  stroke-width: 1;
+}
+
+.dsh-invest-session-equity-crosshair,
+.dsh-invest-session-equity-crosshair-horizontal {
   stroke: var(--dsw-alias-border-l3, rgba(128, 128, 128, 0.5));
   stroke-width: 1;
   stroke-dasharray: 3 3;
 }
 
-.dsh-invest-session-equity-line,
-.dsh-invest-session-equity-area,
-.dsh-invest-session-equity-dot,
-.dsh-invest-session-equity-guide,
-.dsh-invest-session-equity-hover-dot,
-.dsh-invest-session-equity-hover-pill {
+.dsh-invest-session-equity-current-line {
+  stroke-width: 1;
   pointer-events: none;
 }
 
-.dsh-invest-session-equity-hover-text {
+.dsh-invest-session-equity-line,
+.dsh-invest-session-equity-area,
+.dsh-invest-session-equity-dot,
+.dsh-invest-session-equity-dot-halo,
+.dsh-invest-session-equity-guide,
+.dsh-invest-session-equity-current-pill,
+.dsh-invest-session-equity-hover-dot,
+.dsh-invest-session-equity-hover-halo,
+.dsh-invest-session-equity-hover-box {
+  pointer-events: none;
+}
+
+.dsh-invest-session-equity-current-text {
   fill: #fff;
-  font-size: 9px;
+  font-size: 9.5px;
   font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-session-equity-hover-time {
+  fill: #fff;
+  font-size: 8.5px;
+  opacity: 0.82;
+}
+
+.dsh-invest-session-equity-hover-value {
+  fill: #fff;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .dsh-invest-session-equity-notice {

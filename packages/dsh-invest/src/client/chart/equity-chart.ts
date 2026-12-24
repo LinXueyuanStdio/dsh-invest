@@ -157,7 +157,14 @@ export function shouldLoadOlder(domain: EquityTimeDomain, data: EquityTimeDomain
   return domain.from <= data.from + span * 0.12;
 }
 
-function timeLabel(time: number, span: number, locale: 'zh' | 'en'): string {
+/**
+ * 时间点在该跨度下的显示文案；横轴刻度与 hover 共用。
+ * @param time - 时刻。
+ * @param span - 当前视口跨度（毫秒）。
+ * @param locale - 界面语言。
+ * @returns 时间标签。
+ */
+export function equityTimeText(time: number, span: number, locale: 'zh' | 'en'): string {
   const tag = locale === 'zh' ? 'zh-CN' : 'en-US';
   const options: Intl.DateTimeFormatOptions = span <= 10 * MINUTE
     ? { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }
@@ -209,5 +216,5 @@ export function equityTimeTicks(domain: EquityTimeDomain, target: number, locale
     const first = Math.ceil((from + offset) / step) * step - offset;
     for (let time = first; time <= to; time += step) times.push(time);
   }
-  return times.map((time) => ({ time, label: timeLabel(time, span, locale) }));
+  return times.map((time) => ({ time, label: equityTimeText(time, span, locale) }));
 }

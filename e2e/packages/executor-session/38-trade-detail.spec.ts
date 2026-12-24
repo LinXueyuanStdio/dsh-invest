@@ -153,6 +153,12 @@ test.describe('US-38 交易详情', () => {
     const localHour = await page.evaluate(() => new Date().toLocaleTimeString('en-US', { hour: '2-digit', hour12: false }).slice(0, 2));
     await expect(card).toContainText(new RegExp(`Updated (${String(Number(localHour))}|${localHour}):`));
     await expect(card.locator('[data-testid="session-equity-canvas"]')).toBeVisible();
+    // 曲线沿用会话面板 hover SVG 的双轴：左值轴、右相对区间起点的百分比轴，当前值贴着左轴。
+    await expect(card.locator('[data-testid="session-equity-svg"]')).toHaveAttribute('data-tone', 'up');
+    await expect(card.locator('[data-testid="session-equity-percent-axis"]')).toContainText('%');
+    await expect(card.locator('[data-testid="session-equity-value-axis"]')).toContainText('$41.61');
+    await expect(card.locator('[data-testid="session-equity-time-axis"]')).toContainText(':');
+    await expect(card.locator('[data-testid="session-equity-latest-pill"]')).toContainText('$');
 
     // 账户账本：现金、持仓市值、未实现盈亏都是真值，不是破折号。
     const perp = trade.locator('[data-account-slice]').filter({ hasText: /binance\/perp|Binance Perp/i });
@@ -211,6 +217,9 @@ test.describe('US-38 交易详情', () => {
     await page.mouse.move(canvasBox!.x + canvasBox!.width * 0.6, canvasBox!.y + canvasBox!.height * 0.5);
     await expect(card.locator('[data-testid="session-equity-hover"]')).toBeVisible();
     await expect(card.locator('[data-testid="session-equity-hover"]')).toContainText(/\$/);
+    await expect(card.locator('[data-testid="session-equity-hover"]')).toContainText(/%/);
+    await expect(card.locator('[data-testid="session-equity-hover-time"]')).toHaveText(/\d/);
+    await expect(card.locator('[data-testid="session-equity-latest-pill"]')).toHaveCount(0);
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-hover.png') });
     const fullPath = await card.locator('.dsh-invest-session-equity-line').getAttribute('d');
     await page.mouse.move(canvasBox!.x + canvasBox!.width / 2, canvasBox!.y + canvasBox!.height / 2);
@@ -254,6 +263,8 @@ test.describe('US-38 交易详情', () => {
      */
     await setTheme(page, true);
     await page.waitForTimeout(500);
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({ path: testInfo.outputPath('us38-equity-dark.png') });
     await trade.screenshot({ path: testInfo.outputPath('us38-trade-detail-dark.png') });
     await setTheme(page, false);
     await page.waitForTimeout(200);
