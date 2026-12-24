@@ -17,6 +17,7 @@
  *    会只拿到 D-2/D-1,前收变成 D-2 收盘、开高低变成 D-1,整行晚一天。30 天是为了
  *    非 24/7 市场:周末、节后、盘前,最后一根日线不是今天,但仍是最近一次收盘。
  *  · 分时按场馆声明的最细日内周期取(1 分钟 → 5 分钟 → … → 小时线),读不到才退回日线。
+ *    日线本身也取自同一份声明表,不拿场馆没声明的周期去试。
  *  · `asOf` 是**最后一根 bar 的开盘时间**,不是取数时间;`stale` 按它到现在的
  *    距离算。行情健康时必须显示「实时」,而不是常年「过期」。
  *  · 两次读取都走 `HostFeed` 的 LRU/单飞/代理/限速,所以自选不会成为绕过服务面
@@ -30,7 +31,7 @@
 import { homedir } from 'node:os';
 import { describeError } from '../../shared/errors.ts';
 import { timeframeMsOf } from '../../shared/timeframe.ts';
-import type { FeedBar, HostFeed } from '../feed/index.ts';
+import type { FeedBar, HostFeed, Venue } from '../feed/index.ts';
 import { openWindows, sessionAt } from '../feed/session.ts';
 import { instrumentRefKey } from '../../shared/invest/identity.ts';
 import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
@@ -70,20 +71,50 @@ const SPARK_MINUTE_BARS = 250;
 const SPARK_HOURLY_BARS = 48;
 
 /**
+ * 场馆声明过哪些历史周期，统一折成契约写法。
+ *
+ * 能力只认 manifest 的声明：新投影以 `caps.history.timeframes` 为准（契约写法），
+ * 旧 `Venue.timeframes` 只是同一个声明表的 Vela 兼容面。两者都没有时 undefined。
+ * @param venue - 场馆的取数投影；缺席时 undefined。
+ * @returns 契约写法周期；没有声明面时 undefined。
+ */
+function declaredTimeframesOf(venue: Venue | undefined): readonly string[] | undefined {
+  if (venue === undefined) return undefined;
+  const caps = venue.caps?.history?.timeframes;
+  const declared = caps ?? venue.timeframes;
+  if (declared === undefined) return undefined;
+  return declared.flatMap((timeframe) => {
+    const canonical = timeframeOfVela(timeframe);
+    return canonical === undefined ? [] : [canonical];
+  });
+}
+
+/**
  * 场馆声明的周期里，哪些是自选走势可用的日内周期。
  *
- * 没有 `venues` 的旧宿主/替身保持旧的 `1` → `60` 尝试顺序；场馆明确声明了
- * 周期时默认 5m，再退回 1m 和更粗档。
- * @param venueTimeframes - 场馆声明的 Vela 周期；缺席时 undefined。
+ * 没有声明的旧宿主保持旧的 `1` → `60` 尝试顺序；声明了周期时只在声明里挑，
+ * 默认 5m，再退回 1m 和更粗档。
+ * @param declared - 场馆声明的契约周期；缺席时 undefined。
  * @returns Vela 日内周期候选（5m 优先）。
  */
-function sparkCandidatesOf(venueTimeframes: readonly string[] | undefined): readonly string[] {
-  if (venueTimeframes === undefined) return ['1', '60'];
-  const declared = new Set(venueTimeframes.flatMap((timeframe) => {
+function sparkCandidatesOf(declared: readonly string[] | undefined): readonly string[] {
+  if (declared === undefined) return ['1', '60'];
+  const supported = new Set(declared);
+  return SPARK_TIMEFRAMES.flatMap((timeframe) => {
+    if (!supported.has(timeframe)) return [];
     const vela = velaTimeframe(timeframe);
     return vela === undefined ? [] : [vela];
-  }));
-  return SPARK_CANDIDATES.filter((timeframe) => declared.has(timeframe));
+  });
+}
+
+/**
+ * 前收来自哪一档日线；声明里没有日线时 undefined。
+ * @param declared - 场馆声明的契约周期；缺席时 undefined。
+ * @returns Vela 日线周期；声明没有 1d 时 undefined。
+ */
+function dailyTimeframeOf(declared: readonly string[] | undefined): string | undefined {
+  if (declared === undefined) return 'D';
+  return declared.includes('1d') ? velaTimeframe('1d') : undefined;
 }
 
 /**
@@ -214,11 +245,8 @@ const MINUTE_TTL_MS = 5_000;
  */
 const DAILY_TTL_MS = 60_000;
 
-/** 自选走势按由细到粗的日内周期依次读取。 */
-const SPARK_CANDIDATES: readonly string[] = ['5', '1', '15', '30', '60'];
-
-/** 前收 / 开高低 / 成交量都来自日线。 */
-const DAILY = 'D';
+/** 自选走势按由细到粗的日内周期依次读取（契约写法）。 */
+const SPARK_TIMEFRAMES: readonly string[] = ['5m', '1m', '15m', '30m', '1h'];
 
 /** 一天的毫秒数:日线窗口按 UTC 日界对齐。 */
 const DAY = 86_400_000;
@@ -289,15 +317,6 @@ function hintsFor(scope: WatchlistScope): { cwd: string } {
 /** 行情名的查询上限:超过就先显示 ticker(目录读取在后台继续)。 */
 const NAME_LOOKUP_TIMEOUT_MS = 1_500;
 
-/**
- * 场所明确说不支持的周期。
- *
- * 每次询价都会重读分钟线(读不到再退小时线),对不支持的场所就是每 5 秒两次必败
- * 的上游调用 —— 它们不会自己变好。记一段时间,期间不再问。
- */
-const unsupportedTimeframes = new Map<string, number>();
-const UNSUPPORTED_TTL_MS = 10 * 60_000;
-
 /** 一次可选读取的结果:调用方决定失败是致命还是降级。 */
 type BarRead =
   | { readonly ok: true; readonly bars: readonly FeedBar[] }
@@ -314,14 +333,6 @@ async function readBars(
   window?: { readonly from: number; readonly to: number },
   ttlMs?: number,
 ): Promise<BarRead> {
-  const unsupportedKey = `${parsed.venue}\u0000${timeframe}`;
-  const unsupportedUntil = unsupportedTimeframes.get(unsupportedKey);
-  if (unsupportedUntil !== undefined) {
-    if (Date.now() < unsupportedUntil) {
-      return { ok: false, message: `${parsed.venue} 不支持周期 ${timeframe}` };
-    }
-    unsupportedTimeframes.delete(unsupportedKey);
-  }
   try {
     const result = await feed.bars({
       venue: parsed.venue,
@@ -335,10 +346,6 @@ async function readBars(
     return { ok: true, bars: result.bars };
   } catch (error) {
     const message = describeError(error);
-    const code = typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { readonly code?: unknown }).code)
-      : '';
-    if (code === 'not-covered') unsupportedTimeframes.set(unsupportedKey, Date.now() + UNSUPPORTED_TTL_MS);
     warn(`[dsh-invest] 自选 ${parsed.venue}:${parsed.ticker} 的${label}读取失败:${message}`);
     return { ok: false, message };
   }
@@ -498,11 +505,14 @@ async function quoteOf(
   const session = clock === undefined ? undefined : sessionAt(clock, fetchedAt);
   const sparkWindow = session === undefined ? undefined : { from: session.start, to: session.end };
   /*
-   * 场馆声明了哪些日内周期。没有声明（旧宿主/替身）时保持 `1` -> `60` 的旧顺序；
+   * 场馆声明了哪些历史周期。没有声明（旧宿主/替身）时保持 `1` -> `60` 的旧顺序；
    * 场馆声明里没有日内周期时，走势退回日线收盘。
    */
-  const venueTimeframes = feed.venues?.find((one) => one.id === parsed.venue)?.timeframes;
+  const venueTimeframes = declaredTimeframesOf(
+    feed.venues?.find((one) => one.id === parsed.venue),
+  );
   const sparkCandidates = sparkCandidatesOf(venueTimeframes);
+  const dailyTimeframe = dailyTimeframeOf(venueTimeframes);
   const readSpark = (timeframe: string): Promise<BarRead> => readBars(
     feed,
     parsed,
@@ -518,10 +528,12 @@ async function quoteOf(
     firstSpark === undefined
       ? Promise.resolve<BarRead>({ ok: false, message: `${parsed.venue} 不声明日内周期` })
       : readSpark(firstSpark),
-    readBars(feed, parsed, DAILY, DAILY_LIMIT, '日线', warn, {
-      from: today - DAILY_LOOKBACK_DAYS * DAY,
-      to: today + DAY,
-    }, DAILY_TTL_MS),
+    dailyTimeframe === undefined
+      ? Promise.resolve<BarRead>({ ok: false, message: `${parsed.venue} 不声明日线周期` })
+      : readBars(feed, parsed, dailyTimeframe, DAILY_LIMIT, '日线', warn, {
+        from: today - DAILY_LOOKBACK_DAYS * DAY,
+        to: today + DAY,
+      }, DAILY_TTL_MS),
     displayNameOf(feed, parsed, catalog, warn),
   ]);
   if (!dailyRead.ok) throw new Error(dailyRead.message);

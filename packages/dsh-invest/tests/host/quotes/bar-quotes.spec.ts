@@ -230,14 +230,18 @@ describe('标的串解析', () => {
 });
 
 describe('真实行情', () => {
-  it('场所说不支持的周期不再每轮重问(自选每 5 秒会询一次价)', async () => {
+  it('按场馆声明的周期取数,不问未声明的档', async () => {
     const calls: string[] = [];
     const feed: HostFeed = {
+      venues: [{
+        id: 'nofeed',
+        provider: 'nofeed',
+        timeframes: ['1', '60', 'D'],
+        caps: { history: { timeframes: ['5m', '1d'] } },
+      }],
       async bars(query: FeedQuery): Promise<FeedResult> {
         calls.push(query.timeframe);
-        if (query.timeframe === '1' || query.timeframe === '60') {
-          throw Object.assign(new Error(`venue ${query.venue} 不支持周期 ${query.timeframe}`), { code: 'not-covered' });
-        }
+        if (query.timeframe === '5') return { asOf: FRESH, bars: fiveMinuteBars() };
         return { asOf: FRESH, bars: dailyBars() };
       },
       async symbolInfo() { return { description: 'NOFEED' }; },
@@ -245,12 +249,48 @@ describe('真实行情', () => {
     const source = createFeedQuoteSource({ feed: async () => feed, now: () => FRESH });
     const first = await source.quote({ scope, targets: ['nofeed:510300'].map(target) });
     expect(first).toHaveLength(1);
-    const afterFirst = calls.length;
     await source.quote({ scope, targets: ['nofeed:510300'].map(target) });
-    expect(calls.filter((timeframe) => timeframe === '1')).toHaveLength(1);
-    expect(calls.filter((timeframe) => timeframe === '60')).toHaveLength(1);
-    expect(calls.filter((timeframe) => timeframe === 'D')).toHaveLength(2);
-    expect(afterFirst).toBe(3);
+    expect(calls.sort()).toEqual(['5', '5', 'D', 'D']);
+  });
+
+  it('场馆未声明日线时不请求 D,并说明缺的是日线', async () => {
+    const calls: string[] = [];
+    const feed = {
+      venues: [{
+        id: 'acme',
+        provider: 'acme',
+        timeframes: ['5', 'D'],
+        caps: { history: { timeframes: ['5m'] } },
+      }],
+      async bars(query: FeedQuery): Promise<FeedResult> {
+        calls.push(query.timeframe);
+        return { asOf: FRESH, bars: fiveMinuteBars() };
+      },
+    } as unknown as HostFeed;
+    const source = createFeedQuoteSource({ feed: async () => feed, now: () => FRESH });
+    await expect(source.quote({ scope, targets: ['acme:GOOD'].map(target) }))
+      .rejects.toThrow('acme 不声明日线周期');
+    expect(calls).toEqual(['5']);
+  });
+
+  it('一只标的不被覆盖,不会把同场所其他标的的周期判成「不支持」', async () => {
+    const feed = {
+      venues: [{ id: 'acme', provider: 'acme', timeframes: ['1', 'D'] }],
+      async bars(query: FeedQuery): Promise<FeedResult> {
+        if (query.ticker === 'BAD') {
+          throw Object.assign(new Error('acme 不认识标的 BAD。'), { code: 'not-covered' });
+        }
+        if (query.timeframe === 'D') return { asOf: FRESH, bars: dailyBars() };
+        if (query.timeframe === '1') return { asOf: FRESH, bars: minuteBars() };
+        return { asOf: FRESH, bars: [] };
+      },
+    } as unknown as HostFeed;
+    const source = createFeedQuoteSource({ feed: async () => feed, now: () => FRESH });
+    await expect(source.quote({ scope, targets: ['acme:BAD'].map(target) }))
+      .rejects.toThrow('acme 不认识标的 BAD。');
+    const quotes = await source.quote({ scope, targets: ['acme:GOOD'].map(target) });
+    expect(quotes).toHaveLength(1);
+    expect(quotes[0]!.price).toBe(20_094);
   });
 
   it('最新价来自 1 分钟线;前收来自 D-1;开高低量来自 D', async () => {
