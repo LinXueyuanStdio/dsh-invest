@@ -719,8 +719,26 @@ let intradayActionInstalled = false;
 /** 进入分时前记下的 style/timeframe，退出时恢复。按 host 隔离。 */
 const INTRADAY_PREVIOUS = new WeakMap<HTMLElement, { readonly style: string; readonly timeframe: string }>();
 
+/**
+ * 进入分时后在宽屏上打开右侧标的详情。
+ *
+ * 详情页内嵌图没有右侧详情栏，不能再在它旁边开一扇；Vela 的 mobile 档自动弹面板
+ * 会盖住图。退出分时不关这块面板，由用户自己决定。
+ * @param ctx - 分时动作拿到的 widget context。
+ */
+export function openIntradayDetailPanel(
+  ctx: Pick<WidgetContext, 'host' | 'panels' | 'togglePanel'>,
+): void {
+  const host = ctx.host as HTMLElement;
+  if (host.dataset['layout'] === 'mobile') return;
+  if (host.closest('.dsh-invest-instrument-chart-block') !== null) return;
+  if (ctx.panels.openId() === VELA_PANELS.detail) return;
+  ctx.togglePanel(VELA_PANELS.detail, true);
+}
+
 /** 进入分时：切 style + 1m，异步取昨收后把右侧原生轴换成涨跌幅。 */
 function enterIntraday(ctx: WidgetContext): void {
+  openIntradayDetailPanel(ctx);
   INTRADAY_PREVIOUS.set(ctx.host, { style: ctx.priceStyle, timeframe: ctx.timeframe });
   ctx.setPriceStyle(INTRADAY_PRICE_STYLE);
   ctx.setTimeframe('1');

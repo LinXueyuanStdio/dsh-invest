@@ -90,10 +90,12 @@ import {
   installVelaExtensions,
   installVelaMoreAction,
   openVelaTopbarMoreMenu,
+  openIntradayDetailPanel,
   currentVelaExtensionsBridge,
   setVelaPanelVisible,
   VELA_PANELS,
 } from './extensions.ts';
+import { INTRADAY_PRICE_STYLE } from './intraday-vela.ts';
 import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
@@ -2091,7 +2093,13 @@ export function createVelaController(
       }
       if (options.onPriceStyleChange !== undefined) {
         const report = options.onPriceStyleChange;
-        unsubscribePriceStyle = cell.chart.on('priceStyle:change', ({ to }) => { report(to); });
+        unsubscribePriceStyle = cell.chart.on('priceStyle:change', ({ to }) => {
+          report(to);
+          if (to === INTRADAY_PRICE_STYLE) {
+            const context = workspace?.context();
+            if (context !== undefined) openIntradayDetailPanel(context);
+          }
+        });
       }
       if (options.onConfigChange !== undefined) {
         const report = options.onConfigChange;

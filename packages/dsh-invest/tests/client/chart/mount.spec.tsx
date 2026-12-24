@@ -218,12 +218,22 @@ vi.mock('@luxalgo/vela/workspace', () => {
     };
     /** `ctx.topbar.setVisible` 的调用账本(默认收起/切换撤销重做)。 */
     readonly topbarCalls: Array<[string, boolean]> = [];
+    readonly panelCalls: Array<[string, boolean]> = [];
+    openPanelId: string | null = null;
     cells(): MockCell[] { return [this.cellObject]; }
 
     context(): unknown {
       return {
+        host: this.container,
         topbar: {
           setVisible: (id: string, visible: boolean) => { this.topbarCalls.push([id, visible]); },
+        },
+        panels: { openId: () => this.openPanelId },
+        togglePanel: (id: string, open?: boolean) => {
+          const next = open ?? this.openPanelId !== id;
+          this.panelCalls.push([id, next]);
+          if (next) this.openPanelId = id;
+          else if (this.openPanelId === id) this.openPanelId = null;
         },
       };
     }
@@ -308,7 +318,7 @@ import {
 } from '../../../src/client/chart/vela-controller.ts';
 import { applyColorScheme, clearColorScheme } from '../../../src/client/color-scheme.ts';
 import { isActionErrorCode } from '../../../src/shared/actions.ts';
-import { configureVelaExtensions } from '../../../src/client/chart/extensions.ts';
+import { configureVelaExtensions, VELA_PANELS } from '../../../src/client/chart/extensions.ts';
 import { VELA_MESSAGES } from '../../../src/client/chart/vela-locale.ts';
 import { setCurrentInvestService } from '../../../src/client/invest/current.ts';
 import { SYMBOL_SEARCH_PAGE_KIND } from '../../../src/client/symbol-search/surface.tsx';
@@ -344,6 +354,8 @@ interface MockWorkspaceLike {
   cells(): MockWorkspaceLike['cellObject'][];
   context(): unknown;
   readonly topbarCalls: Array<[string, boolean]>;
+  readonly panelCalls: Array<[string, boolean]>;
+  openPanelId: string | null;
   cellObject: {
     symbol: string;
     timeframe: string;
@@ -1582,6 +1594,40 @@ describe('顶栏入口换位', () => {
   });
 });
 
+
+describe('分时自动打开标的详情', () => {
+  it('priceStyle 变成分时时宽屏打开详情', () => {
+    const { controller } = mounted({
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      onPriceStyleChange: () => {},
+    });
+    const ws = workspace();
+    ws.container.dataset['layout'] = 'desktop';
+    ws.cellObject.chart.emit('priceStyle:change', { from: 'candles', to: 'dsh-intraday' });
+    expect(ws.panelCalls).toEqual([[VELA_PANELS.detail, true]]);
+    controller.destroy();
+  });
+
+  it('priceStyle 变成分时时窄屏不开详情', () => {
+    const { controller } = mounted({
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+      onPriceStyleChange: () => {},
+    });
+    const ws = workspace();
+    ws.container.dataset['layout'] = 'mobile';
+    ws.cellObject.chart.emit('priceStyle:change', { from: 'candles', to: 'dsh-intraday' });
+    expect(ws.panelCalls).toEqual([]);
+    controller.destroy();
+  });
+});
 
 describe('Vela 语言跟随宿主', () => {
   it('未给语言时构造选项是 Vela 的英文缺省', () => {
