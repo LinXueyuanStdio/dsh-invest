@@ -28,6 +28,7 @@ export function cboeManifests(): VenueManifest[] {
     },
     assetClass: 'index',
     marketType: 'stock',
+    defaultInstrument: { ticker: 'VIX', market: 'stock', region: 'us' },
     markets: [{
       family: 'stock',
       display: { zh: 'Cboe 波动率指数', en: 'Cboe volatility indices' },

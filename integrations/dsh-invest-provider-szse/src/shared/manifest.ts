@@ -51,6 +51,7 @@ export function szseManifests(options: SzseManifestOptions = {}): readonly Venue
     marketType: 'stock',
     // 与东财、上交所等 ETF 源同一族；数字只决定设置页的排列顺序。
     order: 22,
+    defaultInstrument: { ticker: '159915', market: 'etf', region: 'cn' },
     markets: szseMarkets(),
     facets: {
       catalog: szseCatalogFacet(SITE_BASE, options.warn === undefined ? {} : { warn: options.warn }),

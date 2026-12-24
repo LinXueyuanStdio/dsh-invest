@@ -38,6 +38,7 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
       marketType: 'stock',
       defaultMarket: 'stock',
       order: 80,
+      defaultInstrument: { ticker: '000300', market: 'stock', region: 'cn' },
       markets: markets((ticker) => /^\d{6}$/.test(ticker)),
       facets: {
         history: eastmoneyIndexHistoryFacet('index'),
@@ -53,6 +54,7 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
       marketType: 'stock',
       defaultMarket: 'stock',
       order: 81,
+      defaultInstrument: { ticker: 'BK0475', market: 'stock', region: 'cn' },
       markets: markets((ticker) => /^BK\d{4}$/.test(ticker)),
       facets: {
         history: eastmoneyIndexHistoryFacet('board'),
@@ -71,6 +73,7 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
       marketType: 'stock',
       defaultMarket: 'stock',
       order: 82,
+      defaultInstrument: { ticker: 'N225', market: 'stock', region: 'global' },
       // 大写字母代码（`N225` / `GDAXI`）；排除 `BKxxxx` 板块，别让板块从这条轴进来。
       markets: marketsWithoutClock((ticker) => /^[A-Z][A-Z0-9.]{1,9}$/i.test(ticker) && !/^BK\d{4}$/i.test(ticker)),
       facets: {

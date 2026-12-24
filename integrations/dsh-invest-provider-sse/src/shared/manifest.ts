@@ -45,6 +45,7 @@ export function sseManifests(): readonly VenueManifest[] {
     marketType: 'stock',
     // 东财 20、腾讯 10：沪市 ETF 排在它们之后，设置页不抢前面两行。
     order: 30,
+    defaultInstrument: { ticker: '510050', market: 'etf', region: 'cn' },
     markets: sseMarkets(),
     facets: {
       catalog: sseCatalogFacet(),

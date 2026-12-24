@@ -58,6 +58,7 @@ export function sinaManifests(): readonly VenueManifest[] {
     assetClass: 'equity',
     marketType: 'stock',
     order: 35,
+    defaultInstrument: { ticker: 'sh600519', market: 'stock', region: 'cn' },
     markets: [{
       family: 'stock',
       display: { zh: 'A 股', en: 'China A-shares' },
@@ -89,6 +90,7 @@ export function sinaManifests(): readonly VenueManifest[] {
     assetClass: 'etf',
     marketType: 'stock',
     order: 36,
+    defaultInstrument: { ticker: 'sh510300', market: 'etf', region: 'cn' },
     markets: [{
       family: 'etf',
       display: { zh: '沪深 ETF', en: 'China ETFs' },
@@ -115,6 +117,7 @@ export function sinaManifests(): readonly VenueManifest[] {
     assetClass: 'index',
     marketType: 'stock',
     order: 37,
+    defaultInstrument: { ticker: 'sh000001', market: 'stock', region: 'cn' },
     markets: [{
       family: 'stock',
       display: { zh: '沪深指数', en: 'China indices' },
@@ -138,6 +141,7 @@ export function sinaManifests(): readonly VenueManifest[] {
     marketType: 'future',
     // 腾讯 10、东财 20 起：期货排在它们之后，设置页不抢前面几行。
     order: 40,
+    defaultInstrument: { ticker: 'AU0', market: 'stock', region: 'cn' },
     markets: [{
       family: 'stock',
       display: { zh: '期货连续合约', en: 'Futures continuous contracts' },

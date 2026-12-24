@@ -29,6 +29,7 @@ export function alpacaManifests(options: {
     assetClass: 'equity',
     marketType: 'stock',
     requiresApiKey: true,
+    defaultInstrument: { ticker: 'AAPL', market: 'stock', region: 'us' },
     markets: [{
       family: 'stock',
       display: { zh: '美股', en: 'US equities' },

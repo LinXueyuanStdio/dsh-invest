@@ -34,6 +34,7 @@ export function twseManifests(): VenueManifest[] {
     assetClass: 'equity',
     marketType: 'stock',
     order: 24,
+    defaultInstrument: { ticker: '2330', market: 'stock', region: 'tw' },
     markets: [{
       family: 'stock',
       display: { zh: '台股', en: 'Taiwan stocks' },

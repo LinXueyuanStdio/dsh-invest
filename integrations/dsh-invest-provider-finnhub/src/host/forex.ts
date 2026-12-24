@@ -101,6 +101,7 @@ export function forexManifest(options: {
     assetClass: 'fx',
     marketType: 'fx',
     requiresApiKey: true,
+    defaultInstrument: { ticker: 'OANDA:EUR_USD', market: 'fx', region: 'fx' },
     markets: [{
       family: 'fx',
       display: { zh: '外汇', en: 'Foreign exchange' },

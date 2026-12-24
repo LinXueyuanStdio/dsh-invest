@@ -93,6 +93,16 @@ const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   },
 };
 
+const DEFAULTS: Readonly<Record<YahooMarket, { readonly ticker: string; readonly region: string }>> = {
+  us: { ticker: 'AAPL', region: 'us' },
+  hk: { ticker: '0700.HK', region: 'hk' },
+  cn: { ticker: '600519.SS', region: 'cn' },
+  jp: { ticker: '7203.T', region: 'jp' },
+  kr: { ticker: '005930.KS', region: 'kr' },
+  tw: { ticker: '2330.TW', region: 'tw' },
+  in: { ticker: 'RELIANCE.NS', region: 'in' },
+};
+
 /** 全球指数按地区后缀分派时钟；US 复用美股假期。 */
 const WORLD_INDEX_CLOCKS = {
   '.JP': { timezone: VENUES.jp.timezone, sessions: [...VENUES.jp.sessions] },
@@ -120,6 +130,7 @@ export function yahooManifests(): VenueManifest[] {
       description: SOURCE_DESCRIPTION,
       assetClass: 'equity',
       marketType: 'stock',
+      defaultInstrument: { ...DEFAULTS[market], market: 'stock' },
       markets: [{
         family: 'stock',
         display: venue.display,
@@ -157,6 +168,7 @@ export function yahooManifests(): VenueManifest[] {
     assetClass: 'index',
     marketType: 'stock',
     order: 36,
+    defaultInstrument: { ticker: '^GSPC', market: 'stock', region: 'us' },
     markets: [{
       family: 'stock',
       display: { zh: '美股指数', en: 'US indices' },
@@ -185,6 +197,7 @@ export function yahooManifests(): VenueManifest[] {
     assetClass: 'index',
     marketType: 'stock',
     order: 37,
+    defaultInstrument: { ticker: 'N225.JP', market: 'stock', region: 'global' },
     markets: [{
       family: 'stock',
       display: { zh: '全球指数', en: 'World indices' },

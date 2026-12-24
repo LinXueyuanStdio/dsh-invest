@@ -634,6 +634,7 @@ function testnetManifest(): VenueManifest {
     dynamicScreen: true,
     marketType: 'spot',
     order: 4,
+    defaultInstrument: { market: SPOT_MARKET, ticker: 'BTC/USDT', region: 'crypto' },
     markets: [{
       family: 'spot',
       display: { zh: '测试网现货', en: 'Testnet spot' },

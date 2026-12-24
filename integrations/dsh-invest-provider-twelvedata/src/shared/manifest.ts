@@ -38,6 +38,7 @@ export function twelveManifests(options: {
     assetClass: 'equity',
     marketType: 'stock',
     requiresApiKey: true,
+    defaultInstrument: { ticker: 'AAPL', market: 'stock', region: 'us' },
     markets: [{
       family: 'stock',
       display: { zh: '美股', en: 'US equities' },
@@ -61,6 +62,7 @@ export function twelveManifests(options: {
     marketType: 'fx',
     requiresApiKey: true,
     order: 18,
+    defaultInstrument: { ticker: 'EURUSD', market: 'fx', region: 'fx' },
     markets: [{
       family: 'fx',
       display: { zh: '外汇', en: 'Foreign exchange' },

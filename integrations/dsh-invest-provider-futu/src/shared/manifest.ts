@@ -60,6 +60,13 @@ const VENUES: readonly FutuVenueDecl[] = [
   },
 ];
 
+const DEFAULTS: Readonly<Record<FutuMarket, { readonly ticker: string; readonly market: string; readonly region: string }>> = {
+  HK: { ticker: '00700.HK', market: 'stock', region: 'hk' },
+  US: { ticker: 'AAPL.US', market: 'stock', region: 'us' },
+  SH: { ticker: '600519.SH', market: 'stock', region: 'cn' },
+  SZ: { ticker: '000001.SZ', market: 'stock', region: 'cn' },
+};
+
 export interface FutuManifestOptions {
   /**
    * 原生交易切面（paper / testnet / live）。只挂在第一个行情 venue（futu.hk）上：
@@ -92,6 +99,7 @@ export function futuManifests(options: FutuManifestOptions = {}): VenueManifest[
     description: SOURCE_DESCRIPTION,
     assetClass: 'equity',
     marketType: 'stock',
+    defaultInstrument: DEFAULTS[venue.suffix],
     markets: [{
       family: 'stock' as const,
       display: { zh: venue.label.zh.replace('Futu ', ''), en: venue.label.en.replace('Futu ', '') },
@@ -138,6 +146,7 @@ export function futuTradingVenue(options: Omit<FutuManifestOptions, 'execution'>
     },
     assetClass: 'equity',
     marketType: 'stock',
+    defaultInstrument: { ticker: '00700.HK', market: 'stock', region: 'hk' },
     markets: [{
       family: 'stock',
       display: { zh: '港美股 / A 股', en: 'HK/US/CN stocks' },

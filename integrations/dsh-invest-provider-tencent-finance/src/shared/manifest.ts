@@ -138,6 +138,13 @@ function executionOf(
   };
 }
 
+const SUBVENUE_DEFAULTS: Readonly<Record<string, { readonly ticker: string; readonly region: string }>> = {
+  'tencent.sh': { ticker: '600519', region: 'cn' },
+  'tencent.sz': { ticker: '000001', region: 'cn' },
+  'tencent.bj': { ticker: '430047', region: 'cn' },
+  'tencent.hk': { ticker: 'hk00700', region: 'hk' },
+};
+
 /** 一个腾讯子 venue 的 manifest 骨架（只有 stock 的 4 个）。 */
 function subVenue(
   id: string,
@@ -155,6 +162,9 @@ function subVenue(
     marketType: 'stock',
     order: 10,
     aliases: [...aliases],
+    ...(SUBVENUE_DEFAULTS[id] === undefined
+      ? {}
+      : { defaultInstrument: { ...SUBVENUE_DEFAULTS[id], market: 'stock' } }),
     markets: [{
       family: 'stock',
       display,
@@ -268,6 +278,7 @@ function dailyVenue(): VenueManifest {
     marketType: 'stock',
     order: 11,
     aliases: [],
+    defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
     markets: [{
       family: 'stock',
       display: { zh: 'A 股（日线）', en: 'A-shares (daily)' },
@@ -309,6 +320,7 @@ function indexVenue(): VenueManifest {
     assetClass: 'index',
     marketType: 'stock',
     order: 12,
+    defaultInstrument: { ticker: 'sh000001', market: 'stock', region: 'cn' },
     markets: [{
       ...stockMarket,
       display: { zh: '指数', en: 'Indices' },
@@ -344,6 +356,7 @@ function worldIndexVenue(): VenueManifest {
     marketType: 'stock',
     order: 13,
     aliases: [],
+    defaultInstrument: { ticker: 'hkHSI', market: 'stock', region: 'hk' },
     markets: [{
       family: 'stock',
       display: { zh: '全球指数', en: 'Global indices' },

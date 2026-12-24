@@ -44,6 +44,22 @@ describe('preferredDefaultInstrument', () => {
     expect(preferredDefaultInstrument([crypto, cn], ['cn', 'crypto'])?.ticker).toBe('600519');
   });
 
+  it('A 股优先股票源，指数和场内基金不抢默认；没有股票源时退到场内基金', () => {
+    const index = sourceOf({
+      id: 'cboe',
+      assetClass: 'index',
+      defaultInstrument: { ticker: 'VIX', region: 'us' },
+    });
+    const etf = sourceOf({
+      id: 'sse',
+      assetClass: 'etf',
+      defaultInstrument: { ticker: '510050', market: 'etf', region: 'cn' },
+    });
+    expect(preferredDefaultInstrument([index, etf, cn], ['cn'])?.venue).toBe('tencent');
+    expect(preferredDefaultInstrument([index, etf], ['cn'])).toMatchObject({ venue: 'sse', ticker: '510050' });
+    expect(preferredDefaultInstrument([index, cn], ['us'])).toBeUndefined();
+  });
+
   it('只认源声明的默认标的，不从 venue id 或 stock 类别猜 A 股默认', () => {
     const withoutRegion = sourceOf({
       id: 'tencent',

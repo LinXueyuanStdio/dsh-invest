@@ -73,6 +73,8 @@ export interface CcxtSource {
   readonly order: number;
   /** 只在这个市场身份里枚举标的;`bars` 不受它限制。 */
   readonly market: CcxtMarketKind;
+  /** 该交易所自己最常看的标的；缺省表示发现时还没有可确定的写法。 */
+  readonly defaultTicker?: string;
   /** Vela 周期;缺省用 {@link DEFAULT_TIMEFRAMES}(保守 9 档,不是 ccxt 全集)。 */
   readonly timeframes?: readonly string[];
   /** 单页上限;缺省 1000。 */
@@ -104,6 +106,7 @@ export const SOURCES: readonly CcxtSource[] = [
     description: 'Coinbase USD spot public data (ccxt)',
     order: 1,
     market: 'spot',
+    defaultTicker: 'BTC/USD',
     // Coinbase Exchange 只提供这六档;多写会让用户点到就报错。
     timeframes: ['1', '5', '15', '60', '360', 'D'],
     maxLimit: 300,
@@ -115,6 +118,7 @@ export const SOURCES: readonly CcxtSource[] = [
     order: 2,
     // Hyperliquid 的永续以 USDC 结算；这是这家交易所的协议知识，不能当默认值。
     market: 'linear-usdc',
+    defaultTicker: 'BTC/USDC:USDC',
     timeframes: DEFAULT_TIMEFRAMES,
     maxLimit: 5000,
   },
@@ -128,11 +132,12 @@ export const SOURCES: readonly CcxtSource[] = [
     // 上游 instruments 的 quote_asset 是 pUSD(1:1 抵押/结算代币),价格却以 USD 计。
     // 这不是「默认 USDT」式的猜测:ccxt 的 parseMarket 就是这么给 settle 的。
     market: 'linear-pusd',
+    defaultTicker: 'BTC/USD:PUSD',
     // ccxt 这家交易所声明了 1m/5m/15m/30m/1h/4h/6h/12h/1d/1w(没有月线)。
     timeframes: ['1', '5', '15', '30', '60', '240', '360', '720', 'D', 'W'],
     maxLimit: 1000,
   },
-  { id: venueIdOfExchange('okx'), label: 'OKX', description: 'OKX spot public data (ccxt)', order: 20, market: 'spot', sandbox: true },
-  { id: venueIdOfExchange('bybit'), label: 'Bybit', description: 'Bybit spot public data (ccxt)', order: 21, market: 'spot', sandbox: true },
-  { id: venueIdOfExchange('kraken'), label: 'Kraken', description: 'Kraken spot public data (ccxt)', order: 22, market: 'spot', sandbox: true },
+  { id: venueIdOfExchange('okx'), label: 'OKX', description: 'OKX spot public data (ccxt)', order: 20, market: 'spot', defaultTicker: 'BTC/USDT', sandbox: true },
+  { id: venueIdOfExchange('bybit'), label: 'Bybit', description: 'Bybit spot public data (ccxt)', order: 21, market: 'spot', defaultTicker: 'BTC/USDT', sandbox: true },
+  { id: venueIdOfExchange('kraken'), label: 'Kraken', description: 'Kraken spot public data (ccxt)', order: 22, market: 'spot', defaultTicker: 'BTC/USD', sandbox: true },
 ];

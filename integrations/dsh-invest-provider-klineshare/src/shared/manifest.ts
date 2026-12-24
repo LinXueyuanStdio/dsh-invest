@@ -45,6 +45,7 @@ export function klineShareManifests(auth: Auth): readonly VenueManifest[] {
     marketType: 'stock',
     order: 12,
     requiresApiKey: true,
+    defaultInstrument: { ticker: '600519.SS', market: 'stock', region: 'cn' },
     markets: markets(),
     facets: {
       catalog: klineShareCatalog(auth),

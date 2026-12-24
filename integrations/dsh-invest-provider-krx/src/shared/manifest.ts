@@ -30,6 +30,7 @@ export function krxManifests(): VenueManifest[] {
     marketType: 'stock',
     order: 27,
     requiresApiKey: true,
+    defaultInstrument: { ticker: '005930', market: 'stock', region: 'kr' },
     markets: [{
       family: 'stock',
       display: { zh: '韩股', en: 'Korea stocks' },

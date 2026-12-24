@@ -138,6 +138,7 @@ export function cryptoManifest(options: {
     assetClass: 'crypto',
     marketType: 'spot',
     requiresApiKey: true,
+    defaultInstrument: { ticker: 'BINANCE:BTCUSDT', market: 'spot', region: 'crypto' },
     markets: [{
       family: 'spot',
       display: { zh: '加密货币', en: 'Crypto' },

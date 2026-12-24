@@ -280,6 +280,7 @@ function fxManifest(options: FmpVenueOptions): VenueManifest {
     assetClass: 'fx',
     marketType: 'fx',
     order: 19,
+    defaultInstrument: { ticker: 'EURUSD', market: 'fx', region: 'fx' },
     markets: [{
       family: 'fx',
       display: { zh: '外汇', en: 'Foreign exchange' },
@@ -319,6 +320,7 @@ function dailyManifest(options: FmpVenueOptions, venue: ReturnType<typeof create
     assetClass: 'equity',
     marketType: 'stock',
     order: 15,
+    defaultInstrument: { ticker: 'AAPL', market: 'stock', region: 'us' },
     markets: [market],
     facets: {
       catalog: catalogOf(venue),

@@ -579,6 +579,9 @@ function manifestOf(
     dynamicScreen: true,
     marketType: source.market === 'spot' ? 'spot' : 'perp',
     order: source.order,
+    ...(source.defaultTicker === undefined
+      ? {}
+      : { defaultInstrument: { ticker: source.defaultTicker, market: source.market, region: 'crypto' } }),
     markets,
     facets: {
       catalog: catalogOf(venue, markets),

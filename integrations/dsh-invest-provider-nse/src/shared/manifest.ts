@@ -30,6 +30,7 @@ export function nseManifests(): VenueManifest[] {
     assetClass: 'equity',
     marketType: 'stock',
     order: 26,
+    defaultInstrument: { ticker: 'RELIANCE', market: 'stock', region: 'in' },
     markets: [{
       family: 'stock',
       display: { zh: '印股', en: 'India stocks' },

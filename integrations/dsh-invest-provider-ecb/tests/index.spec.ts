@@ -42,7 +42,7 @@ describe('apply', () => {
     expect(venues[0]?.assetClass).toBe('fx');
     expect(venues[0]?.facets.catalog).toBeDefined();
     expect(venues[0]?.facets.history).toBeDefined();
-    expect(venues[0]?.defaultInstrument).toEqual({ ticker: 'EURUSD' });
+    expect(venues[0]?.defaultInstrument).toEqual({ ticker: 'EURUSD', region: 'fx' });
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
     expect(venues).toEqual([]);

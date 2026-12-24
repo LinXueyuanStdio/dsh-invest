@@ -89,7 +89,7 @@ export interface ProviderVenueInfo {
 export interface DefaultInstrument {
   readonly ticker: string;
   readonly market?: string;
-  /** 标的所在市场区域（`cn` / `us` / `hk` …），与引导里的市场偏好同一词表。 */
+  /** 标的所属市场区域（`cn` / `us` / `hk` / `crypto` 等）；引导市场偏好按它匹配，不从 id 猜。 */
   readonly region?: string;
 }
 

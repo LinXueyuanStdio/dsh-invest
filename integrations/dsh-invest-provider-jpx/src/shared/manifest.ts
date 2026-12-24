@@ -30,6 +30,7 @@ export function jpxManifests(): VenueManifest[] {
     marketType: 'stock',
     order: 25,
     requiresApiKey: true,
+    defaultInstrument: { ticker: '7203', market: 'stock', region: 'jp' },
     markets: [{
       family: 'stock',
       display: { zh: '日股', en: 'Japan stocks' },

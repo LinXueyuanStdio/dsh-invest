@@ -20,6 +20,19 @@ import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, VENUES } from './descripto
 import { eastmoneyIndexManifests } from './index-manifest.ts';
 import { eastmoneyOverseasManifests } from './overseas-manifest.ts';
 
+/** 各 venue 自己最常看的默认标的；区域按 A 股 / 港股 / 美股等市场写全。 */
+const DEFAULT_INSTRUMENTS: Readonly<Record<string, {
+  readonly ticker: string;
+  readonly market: string;
+  readonly region: string;
+}>> = {
+  'eastmoney.sh.etf': { ticker: '510050', market: 'etf', region: 'cn' },
+  'eastmoney.sh.stock': { ticker: '600519', market: 'stock', region: 'cn' },
+  'eastmoney.sz.etf': { ticker: '159915', market: 'etf', region: 'cn' },
+  'eastmoney.sz.stock': { ticker: '000001', market: 'stock', region: 'cn' },
+  'eastmoney.bj.stock': { ticker: '430047', market: 'stock', region: 'cn' },
+};
+
 /**
  * 造东方财富的详情切面。
  *
@@ -74,6 +87,7 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
     assetClass: venue.marketType === 'etf' ? 'etf' : 'equity',
     marketType: 'stock',
     order: 20 + index,
+    ...(DEFAULT_INSTRUMENTS[venue.id] === undefined ? {} : { defaultInstrument: DEFAULT_INSTRUMENTS[venue.id] }),
     markets: eastmoneyMarkets(venue.id),
     facets: {
       catalog: eastmoneyCatalogFacet(venue.id),

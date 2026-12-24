@@ -18,16 +18,29 @@ function servesHistoryOf(source: PluginSourceInfo): boolean {
   return venue.caps === undefined ? venue.timeframes.length > 0 : venue.caps.history !== undefined;
 }
 
-/** 源声明的默认标的是否属于这个引导市场。 */
+/**
+ * 每个引导市场可用的源类别，按优先级排列。
+ *
+ * A 股优先股票源、其次场内基金；指数与期货不能替用户选成默认。没有资产类别
+ * 声明的旧源只能在最后兜底。
+ */
+const MARKET_ASSET_CLASSES: Readonly<Partial<Record<OnboardingMarket, readonly (string | undefined)[]>>> = {
+  cn: ['equity', 'etf', undefined],
+  us: ['equity', undefined],
+  hk: ['equity', undefined],
+  crypto: ['crypto', undefined],
+  prediction: ['prediction', undefined],
+};
+
+/** 源声明的默认标的是否属于这个引导市场（资产类别已由外层按优先级筛选）。 */
 function matchesMarket(
   source: PluginSourceInfo,
   defaultInstrument: NonNullable<PluginSourceInfo['defaultInstrument']>,
   market: OnboardingMarket,
 ): boolean {
-  if (defaultInstrument.region === market) return true;
-  if (market === 'crypto') return source.assetClass === 'crypto';
-  if (market === 'prediction') return source.assetClass === 'prediction';
-  return false;
+  if (market === 'crypto') return source.assetClass === 'crypto' || defaultInstrument.region === 'crypto';
+  if (market === 'prediction') return source.assetClass === 'prediction' || defaultInstrument.region === 'prediction';
+  return defaultInstrument.region === market;
 }
 
 /**
@@ -41,18 +54,21 @@ export function preferredDefaultInstrument(
   markets: readonly OnboardingMarket[],
 ): ChartInstrument | undefined {
   for (const market of markets) {
-    for (const source of sources) {
-      if (!servesHistoryOf(source)) continue;
-      const declared = source.defaultInstrument;
-      if (declared === undefined || declared.ticker.trim() === '') continue;
-      if (!matchesMarket(source, declared, market)) continue;
-      return {
-        venue: source.id,
-        ticker: declared.ticker,
-        ...(declared.market === undefined ? {} : { market: declared.market }),
-        ...(declared.region === undefined ? {} : { region: declared.region }),
-        ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
-      };
+    for (const assetClass of MARKET_ASSET_CLASSES[market] ?? [undefined]) {
+      for (const source of sources) {
+        if (source.assetClass !== assetClass) continue;
+        if (!servesHistoryOf(source)) continue;
+        const declared = source.defaultInstrument;
+        if (declared === undefined || declared.ticker.trim() === '') continue;
+        if (!matchesMarket(source, declared, market)) continue;
+        return {
+          venue: source.id,
+          ticker: declared.ticker,
+          ...(declared.market === undefined ? {} : { market: declared.market }),
+          ...(declared.region === undefined ? {} : { region: declared.region }),
+          ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+        };
+      }
     }
   }
   return undefined;

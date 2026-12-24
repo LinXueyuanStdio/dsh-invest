@@ -40,6 +40,7 @@ export function tdxVenue(options: TdxVenueOptions): VenueManifest {
     marketType: 'stock',
     // 热读的冷启动要逐日包，排在 tencent 之后；显式 `tdx:600519` 不受影响。
     order: 50,
+    defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
     markets: [{
       family: 'stock',
       display: { zh: '沪深京 A 股', en: 'A-shares (SSE/SZSE/BSE)' },

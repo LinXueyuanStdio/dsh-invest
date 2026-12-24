@@ -52,6 +52,7 @@ export function eastmoneyOverseasManifests(): readonly VenueManifest[] {
       marketType: 'stock',
       defaultMarket: 'stock',
       order: 83,
+      defaultInstrument: { ticker: '00700', market: 'stock', region: 'hk' },
       markets: market({ zh: '港股', en: 'Hong Kong stocks' }, (ticker) => /^\d{5}$/.test(ticker), HK_CLOCK),
       facets: {
         history: eastmoneyOverseasHistoryFacet('hk'),
@@ -69,6 +70,7 @@ export function eastmoneyOverseasManifests(): readonly VenueManifest[] {
       marketType: 'stock',
       defaultMarket: 'stock',
       order: 84,
+      defaultInstrument: { ticker: 'AAPL', market: 'stock', region: 'us' },
       markets: market(
         { zh: '美股', en: 'US stocks' },
         (ticker) => /^[A-Za-z][A-Za-z0-9.-]{0,9}$/.test(ticker),

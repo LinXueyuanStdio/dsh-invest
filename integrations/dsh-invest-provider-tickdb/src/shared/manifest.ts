@@ -19,6 +19,7 @@ export function tickDbManifests(auth: Auth): readonly VenueManifest[] {
     marketType: 'stock',
     order: 11,
     requiresApiKey: true,
+    defaultInstrument: { ticker: '600519.SH', market: 'stock', region: 'cn' },
     markets: [{
       family: 'stock',
       display: { zh: '沪深京 A 股', en: 'China A-shares' },
