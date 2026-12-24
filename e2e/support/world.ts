@@ -42,10 +42,17 @@ export async function waitForWorldData(page: Page, timeoutMs = 150_000): Promise
   const root = worldRoot(page);
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    const deckToggle = root.getByTestId('world-deck-toggle');
+    if ((await deckToggle.getAttribute('aria-expanded').catch(() => null)) === 'false') {
+      await deckToggle.click({ timeout: 3_000 }).catch(() => undefined);
+    }
     const stats = await root.getByTestId('world-overview-stats').isVisible().catch(() => false);
     const pulse = await root.getByTestId('world-pulse-NY.GDP.MKTP.CD').isVisible().catch(() => false);
-    if (stats && pulse) return root;
-    const retry = root.locator('.dsh-invest-world-side .dsh-invest-world-inline-error .dsh-invest-world-text-button').first();
+    if (stats && pulse) {
+      await page.waitForTimeout(450);
+      return root;
+    }
+    const retry = root.locator('.dsh-invest-world-inline-error .dsh-invest-world-text-button').first();
     if (await retry.isVisible().catch(() => false)) {
       await retry.click({ timeout: 3_000 }).catch(() => undefined);
     }

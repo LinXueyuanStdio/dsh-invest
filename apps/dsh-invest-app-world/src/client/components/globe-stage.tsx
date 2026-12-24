@@ -187,7 +187,9 @@ export function GlobeStage({
   if (hover !== null) {
     tooltipLeft = hover.x + 12;
     if (tooltipLeft + tooltipWidth > stageWidth - 8) tooltipLeft = hover.x - 12 - tooltipWidth;
-    tooltipLeft = Math.max(8, Math.min(tooltipLeft, Math.max(8, stageWidth - 8 - tooltipWidth)));
+    // 左侧是固定的议题图标栏；悬停卡回到左侧时不能钻到它下面。
+    const minLeft = Math.min(58, Math.max(8, stageWidth - 8 - tooltipWidth));
+    tooltipLeft = Math.max(minLeft, Math.min(tooltipLeft, Math.max(minLeft, stageWidth - 8 - tooltipWidth)));
   }
   const viewportHeight = typeof window === 'undefined' ? 900 : window.innerHeight;
   const minTooltipTop = Math.max(56, stageTop + 8);

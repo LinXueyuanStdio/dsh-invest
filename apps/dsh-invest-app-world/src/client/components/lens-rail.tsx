@@ -60,8 +60,9 @@ export function LensRail({ activeLens, t, locale, onSelectLens }: LensRailProps)
               className="dsh-invest-world-lens"
               data-testid={`world-lens-${lens.id}`}
               aria-pressed={active}
+              aria-label={lens.name[locale]}
               onClick={() => { onSelectLens(lens.id); }}
-              title={lens.blurb[locale]}
+              title={`${lens.name[locale]} · ${lens.blurb[locale]}`}
             >
               <span className="dsh-invest-world-lens-icon" aria-hidden="true"><Icon size={17} strokeWidth={1.7} /></span>
               <span className="dsh-invest-world-lens-copy">

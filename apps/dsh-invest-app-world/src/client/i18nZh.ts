@@ -17,6 +17,11 @@ export const DICT_ZH = {
   'page.sourceLink': '数据来源',
   'page.opensInBrowser': '在新窗口打开',
   'header.random': '随机看看',
+  'header.data': '数据',
+  'header.openData': '打开数据面板',
+  'header.hideData': '收起数据面板',
+  'header.fullscreen': '全屏',
+  'header.exitFullscreen': '退出全屏',
 
   'search.country.label': '搜索国家或地区',
   'search.country.placeholder': '国家 / 地区',

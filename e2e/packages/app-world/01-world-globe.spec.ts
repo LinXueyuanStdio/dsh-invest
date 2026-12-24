@@ -22,6 +22,29 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await expect(root.locator('.dsh-invest-world-rank-row').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('world-01-overview.png'), fullPage: true });
 
+    const deck = root.getByTestId('world-deck-toggle');
+    await expect(deck).toHaveAttribute('aria-expanded', 'true');
+    await deck.click();
+    await expect(root).toHaveAttribute('data-deck-open', 'false');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('world-01-immersive.png'), fullPage: true });
+
+    const fullscreen = root.getByTestId('world-fullscreen-toggle');
+    await expect(fullscreen).toBeEnabled();
+    await fullscreen.click();
+    await expect(root).toHaveAttribute('data-fullscreen', 'true');
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: testInfo.outputPath('world-01-fullscreen.png'), fullPage: true });
+    await deck.click();
+    await expect(root).toHaveAttribute('data-deck-open', 'true');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('world-01-fullscreen-data.png'), fullPage: true });
+    await deck.click();
+    await expect(root).toHaveAttribute('data-deck-open', 'false');
+    await page.evaluate(async () => { await document.exitFullscreen(); });
+    await expect(root).toHaveAttribute('data-fullscreen', 'false');
+    await page.waitForTimeout(350);
+
     const canvas = root.getByTestId('world-globe-canvas');
     const autoRotate = root.getByTestId('world-autorotate');
     await expect(autoRotate).toBeEnabled();
@@ -85,5 +108,31 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
       return (text ?? '').match(/\$/g)?.length ?? 0;
     }, { timeout: 90_000, intervals: [500, 1_000] }).toBeGreaterThanOrEqual(2);
     await page.screenshot({ path: testInfo.outputPath('world-03-compare.png'), fullPage: true });
+
+    const lightBackground = await root.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
+    await expect.poll(async () => root.evaluate((element) => getComputedStyle(element).backgroundColor))
+      .not.toBe(lightBackground);
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: testInfo.outputPath('world-05-dark-theme.png'), fullPage: true });
+    await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
+  });
+});
+
+test.describe('US-41 世界：窄屏的沉浸页', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('没有横向溢出，数据面板仍可打开', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    await openWorld(page);
+    const root = await waitForWorldData(page);
+    await expect(root.getByTestId('world-globe-canvas')).toHaveAttribute('data-globe-rendered', 'true', { timeout: 30_000 });
+    await expect(root.getByTestId('world-deck-toggle')).toHaveAttribute('aria-expanded', 'true');
+    expect(await root.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('world-04-narrow-overview.png'), fullPage: true });
+    await root.getByTestId('world-deck-toggle').click();
+    await expect(root).toHaveAttribute('data-deck-open', 'false');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('world-04-narrow-immersive.png'), fullPage: true });
   });
 });

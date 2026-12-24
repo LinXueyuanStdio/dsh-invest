@@ -8,11 +8,19 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { ArrowLeft, Compass, Globe2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Compass,
+  Globe2,
+  Maximize2,
+  Minimize2,
+  PanelRight,
+} from 'lucide-react';
 import type { InvestDataApi, LocaleId } from 'dsh-invest/client/service';
 import type {
   CountriesPayload,
@@ -197,9 +205,12 @@ export function WorldPage({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [centerOn, setCenterOn] = useState<CenterRequest | null>(null);
   const [latestYearSeen, setLatestYearSeen] = useState<number | undefined>(undefined);
+  const [deckOpen, setDeckOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const centerSeq = useRef(0);
-  const sideRef = useRef<HTMLElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const initialFocusCentered = useRef(false);
+  const deckId = useId();
   const { colors, scheme } = useHostColors();
   const reducedMotion = useReducedMotion();
   // 指针扫过几十个国家时不要每个都发一条 12 指标的档案读；停稳 350ms 再取。
@@ -209,8 +220,14 @@ export function WorldPage({
     saveWorldPrefs(prefs, storage);
   }, [prefs, storage]);
 
+  useEffect(() => {
+    const onChange = (): void => { setIsFullscreen(document.fullscreenElement === rootRef.current); };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => { document.removeEventListener('fullscreenchange', onChange); };
+  }, []);
+
   const countriesState = useDataset<CountriesPayload>(data, 'worldbank:countries', {}, { timeoutMs: 25_000 });
-  const shapesState = useDataset<NaturalEarthCountriesPayload>(data, 'natural-earth:countries', {});
+  const shapesState = useDataset<NaturalEarthCountriesPayload>(data, 'natural-earth:countries', {}, { timeoutMs: 25_000 });
   const sourcesState = useDataset<SourcesPayload>(data, 'worldbank:sources', {}, { timeoutMs: 25_000 });
   const pulseState = useDataset<IndicatorPayload>(data, 'worldbank:indicator', PULSE_PARAMS, { timeoutMs: 25_000 });
 
@@ -333,17 +350,9 @@ export function WorldPage({
     const info = countryById.get(id);
     if (info === undefined || info.aggregate) return;
     patchPrefs({ selectedCountry: id });
+    setDeckOpen(true);
     if (center) {
       centerCountry(id);
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => {
-          const side = sideRef.current;
-          if (side === null) return;
-          if (side.getBoundingClientRect().top > window.innerHeight * 0.62) {
-            side.scrollIntoView({ block: 'start', behavior: 'smooth' });
-          }
-        });
-      }
     }
   }, [countryById, centerCountry, patchPrefs]);
 
@@ -369,7 +378,10 @@ export function WorldPage({
     if (!countriesReady || shapesState.value === undefined) return;
     initialFocusCentered.current = true;
     const id = resolveCountryInput(initialFocus.country, usableCountries, shapeById);
-    if (id !== undefined) centerCountry(id);
+    if (id !== undefined) {
+      centerCountry(id);
+      setDeckOpen(true);
+    }
   }, [initialFocus, countriesReady, shapesState.value, usableCountries, shapeById, centerCountry]);
 
   const randomCountry = useCallback(() => {
@@ -432,109 +444,155 @@ export function WorldPage({
     selectedProfile, compareIds, countryById, shapeById, countryName, locale, t,
   ]);
 
+  const toggleDeck = useCallback(() => { setDeckOpen((open) => !open); }, []);
+  const toggleFullscreen = useCallback(() => {
+    const root = rootRef.current;
+    if (root === null) return;
+    if (document.fullscreenElement === root) {
+      void document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    if (typeof root.requestFullscreen !== 'function') return;
+    void root.requestFullscreen().catch(() => undefined);
+  }, []);
+  const canFullscreen = typeof document !== 'undefined'
+    && typeof document.documentElement.requestFullscreen === 'function';
   const onModeChange = useCallback((mode: WorldMode) => { patchPrefs({ mode }); }, [patchPrefs]);
   const onYearChange = useCallback((year: string | null) => { patchPrefs({ year }); }, [patchPrefs]);
   const latestYear = latestYearSeen ?? 0;
 
   return (
     <div
+      ref={rootRef}
       className="dsh-invest-world-root"
       data-testid="world-page"
       data-indicator={prefs.indicator}
       data-mode={prefs.mode}
       data-selected-country={selectedId ?? ''}
       data-color-scheme={scheme}
+      data-deck-open={deckOpen}
+      data-fullscreen={isFullscreen}
     >
       {profileStore.probes}
-      {onCloseStack === undefined ? null : (
-        <div className="dsh-invest-world-stackbar">
-          <button type="button" className="dsh-invest-world-stack-back" onClick={onCloseStack}>
-            <ArrowLeft size={14} aria-hidden="true" />{t('country.return')}
-          </button>
-          <span className="dsh-invest-world-stack-crumb">{t('nav.title')}</span>
-        </div>
-      )}
-      <header className="dsh-invest-world-header">
-        <div className="dsh-invest-world-brand">
-          <span className="dsh-invest-world-brand-mark" aria-hidden="true"><Globe2 size={24} strokeWidth={1.5} /></span>
-          <div>
-            <span className="dsh-invest-world-overline">{t('page.eyebrow')}</span>
-            <h1 className="dsh-invest-world-title">{t('nav.title')}</h1>
-            <p className="dsh-invest-world-subtitle">{t('page.subtitle')}</p>
+      <div className="dsh-invest-world-hud">
+        {onCloseStack === undefined ? null : (
+          <div className="dsh-invest-world-stackbar">
+            <button type="button" className="dsh-invest-world-stack-back" onClick={onCloseStack}>
+              <ArrowLeft size={14} aria-hidden="true" />{t('country.return')}
+            </button>
+            <span className="dsh-invest-world-stack-crumb">{t('nav.title')}</span>
           </div>
-        </div>
-        <div className="dsh-invest-world-header-tools">
-          <CountrySearch
-            countries={usableCountries}
-            shapes={shapeById}
-            t={t}
-            locale={locale}
-            onSelect={(id) => { selectCountry(id, true); }}
-          />
-          <button
-            type="button"
-            className="dsh-invest-world-random"
-            data-testid="world-random-country"
-            disabled={usableCountries.length === 0}
-            onClick={randomCountry}
-            title={t('header.random')}
-          >
-            <Compass size={15} aria-hidden="true" />
-            <span>{t('header.random')}</span>
-          </button>
-        </div>
-      </header>
+        )}
+        <header className="dsh-invest-world-header">
+          <div className="dsh-invest-world-brand">
+            <span className="dsh-invest-world-brand-mark" aria-hidden="true"><Globe2 size={24} strokeWidth={1.5} /></span>
+            <div>
+              <span className="dsh-invest-world-overline">{t('page.eyebrow')}</span>
+              <h1 className="dsh-invest-world-title">{t('nav.title')}</h1>
+              <p className="dsh-invest-world-subtitle">{t('page.subtitle')}</p>
+            </div>
+          </div>
+          <div className="dsh-invest-world-header-tools">
+            <CountrySearch
+              countries={usableCountries}
+              shapes={shapeById}
+              t={t}
+              locale={locale}
+              onSelect={(id) => { selectCountry(id, true); }}
+            />
+            <button
+              type="button"
+              className="dsh-invest-world-random"
+              data-testid="world-random-country"
+              disabled={usableCountries.length === 0}
+              onClick={randomCountry}
+              title={t('header.random')}
+            >
+              <Compass size={15} aria-hidden="true" />
+              <span>{t('header.random')}</span>
+            </button>
+            <button
+              type="button"
+              className="dsh-invest-world-hud-button"
+              data-testid="world-deck-toggle"
+              aria-expanded={deckOpen}
+              aria-controls={deckId}
+              aria-label={deckOpen ? t('header.hideData') : t('header.openData')}
+              onClick={toggleDeck}
+              title={deckOpen ? t('header.hideData') : t('header.openData')}
+            >
+              <PanelRight size={15} aria-hidden="true" />
+              <span>{t('header.data')}</span>
+            </button>
+            <button
+              type="button"
+              className="dsh-invest-world-hud-button"
+              data-testid="world-fullscreen-toggle"
+              aria-label={isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')}
+              aria-pressed={isFullscreen}
+              onClick={toggleFullscreen}
+              title={isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')}
+              disabled={!canFullscreen}
+            >
+              {isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+              <span>{isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')}</span>
+            </button>
+          </div>
+        </header>
+        <WorldToolbar
+          data={data}
+          metric={effectiveMetric}
+          indicatorId={prefs.indicator}
+          isCustom={selectedCurated === undefined}
+          lensId={lensId}
+          lensMetrics={lensMetrics}
+          year={prefs.year}
+          latestYear={latestYear}
+          mode={prefs.mode}
+          t={t}
+          locale={locale}
+          onModeChange={onModeChange}
+          onYearChange={onYearChange}
+          onSelectMetric={selectMetric}
+        />
+      </div>
 
-      <LensRail
-        activeLens={activeLens}
-        t={t}
-        locale={locale}
-        onSelectLens={selectLens}
-      />
-
-      <div className="dsh-invest-world-grid">
-        <div className="dsh-invest-world-main">
-          <WorldToolbar
-            data={data}
-            metric={effectiveMetric}
-            indicatorId={prefs.indicator}
-            isCustom={selectedCurated === undefined}
-            lensId={lensId}
-            lensMetrics={lensMetrics}
-            year={prefs.year}
-            latestYear={latestYear}
-            mode={prefs.mode}
-            t={t}
-            locale={locale}
-            onModeChange={onModeChange}
-            onYearChange={onYearChange}
-            onSelectMetric={selectMetric}
-          />
-          <GlobeStage
-            shapesState={shapesState}
-            snapshotState={snapshotState}
-            snapshot={snapshotForStage}
-            model={model}
-            metric={effectiveMetric}
-            mode={prefs.mode}
-            colors={colors}
-            selectedId={selectedId}
-            countryById={countryById}
-            shapeById={shapeById}
-            profileOf={profileStore.viewOf}
-            centerOn={centerOn}
-            autoRotate={prefs.autoRotate}
-            reducedMotion={reducedMotion}
-            showLabels={prefs.showLabels}
-            t={t}
-            locale={locale}
-            onHoverCountry={setHoveredId}
-            onSelectCountry={(id) => { selectCountry(id, false); }}
-            onAutoRotateChange={(next) => { patchPrefs({ autoRotate: next }); }}
-            onShowLabelsChange={(next) => { patchPrefs({ showLabels: next }); }}
-          />
-        </div>
-        <aside ref={sideRef} className="dsh-invest-world-side" data-testid="world-side">
+      <div className="dsh-invest-world-body">
+        <GlobeStage
+          shapesState={shapesState}
+          snapshotState={snapshotState}
+          snapshot={snapshotForStage}
+          model={model}
+          metric={effectiveMetric}
+          mode={prefs.mode}
+          colors={colors}
+          selectedId={selectedId}
+          countryById={countryById}
+          shapeById={shapeById}
+          profileOf={profileStore.viewOf}
+          centerOn={centerOn}
+          autoRotate={prefs.autoRotate}
+          reducedMotion={reducedMotion}
+          showLabels={prefs.showLabels}
+          t={t}
+          locale={locale}
+          onHoverCountry={setHoveredId}
+          onSelectCountry={(id) => { selectCountry(id, false); }}
+          onAutoRotateChange={(next) => { patchPrefs({ autoRotate: next }); }}
+          onShowLabelsChange={(next) => { patchPrefs({ showLabels: next }); }}
+        />
+        <LensRail
+          activeLens={activeLens}
+          t={t}
+          locale={locale}
+          onSelectLens={selectLens}
+        />
+        <aside
+          id={deckId}
+          className="dsh-invest-world-side"
+          data-testid="world-side"
+          aria-hidden={!deckOpen}
+        >
           {compareIds.length > 0 ? (
             <ComparePanel
               ids={compareIds}
@@ -595,26 +653,24 @@ export function WorldPage({
               <AiPrompts t={t} prompts={aiPrompts} askAi={askAi} />
             </>
           )}
+          <WorldPulse
+            state={pulseState}
+            t={t}
+            locale={locale}
+            onSelectMetric={(id) => { selectMetric(id); }}
+          />
+          <footer className="dsh-invest-world-foot">
+            <span>
+              {t('source.data')}: <a href="https://data.worldbank.org/" target="_blank" rel="noreferrer">World Bank WDI</a>
+              {wdiSource === undefined ? '' : ` · ${wdiSource.name}`}
+              {wdiSource?.lastUpdated === null || wdiSource?.lastUpdated === undefined ? '' : ` · ${wdiSource.lastUpdated}`}
+            </span>
+            <span>
+              {t('source.boundaries')}: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> · {t('source.license')}
+            </span>
+          </footer>
         </aside>
       </div>
-
-      <WorldPulse
-        state={pulseState}
-        t={t}
-        locale={locale}
-        onSelectMetric={(id) => { selectMetric(id); }}
-      />
-
-      <footer className="dsh-invest-world-foot">
-        <span>
-          {t('source.data')}: <a href="https://data.worldbank.org/" target="_blank" rel="noreferrer">World Bank WDI</a>
-          {wdiSource === undefined ? '' : ` · ${wdiSource.name}`}
-          {wdiSource?.lastUpdated === null || wdiSource?.lastUpdated === undefined ? '' : ` · ${wdiSource.lastUpdated}`}
-        </span>
-        <span>
-          {t('source.boundaries')}: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> · {t('source.license')}
-        </span>
-      </footer>
     </div>
   );
 }

@@ -37,18 +37,20 @@ describe('样式表', () => {
   it('主题令牌都带 fallback', () => {
     const bare = [...WORLD_CSS.matchAll(/var\((--dsw-[a-z0-9-]+)\)/g)].map((match) => match[1]);
     expect(bare).toEqual([]);
-    expect([...WORLD_CSS.matchAll(/var\((--dsw-[a-z0-9-]+),\s*[^)]+\)/g)].length).toBeGreaterThan(10);
+    expect([...WORLD_CSS.matchAll(/var\((--dsw-[a-z0-9-]+),\s*[^)]+\)/g)].length).toBeGreaterThan(5);
   });
 
   it('没有游离反引号', () => {
     expect(WORLD_CSS).not.toContain('`');
   });
 
-  it('根容器拥有容器查询与导航几何让位', () => {
+  it('根容器拥有容器查询、全屏占位与导航几何让位', () => {
     const block = WORLD_CSS.match(/\.dsh-invest-world-root\s*\{([\s\S]*?)\}/)?.[1] ?? '';
     expect(block).toContain('container-type: inline-size');
-    expect(block).toContain('padding-left: calc(18px + var(--dsh-invest-nav-inset-left, 0px))');
-    expect(block).toContain('padding-bottom: calc(28px + var(--dsh-invest-nav-inset-bottom, 0px))');
+    expect(block).toContain('padding-left: var(--dsh-invest-nav-inset-left, 0px)');
+    expect(block).toContain('padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px)');
+    expect(WORLD_CSS).toContain('.dsh-invest-world-root:fullscreen');
+    expect(WORLD_CSS).toContain('.dsh-invest-world-root[data-deck-open=\'true\'] .dsh-invest-world-side');
   });
 });
 

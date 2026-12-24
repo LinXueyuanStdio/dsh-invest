@@ -114,6 +114,32 @@ describe('WorldPage', () => {
     mounted.unmount();
   });
 
+  it('沉浸页默认只留地球；数据面板可按需展开，选国家时自动打开', async () => {
+    const mounted = mount(
+      <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+    );
+    await settle();
+    const page = byTestId(mounted.container, 'world-page')!;
+    const toggle = byTestId(mounted.container, 'world-deck-toggle')!;
+    expect(page.dataset['deckOpen']).toBe('false');
+    expect(byTestId(mounted.container, 'world-side')?.getAttribute('aria-hidden')).toBe('true');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => { toggle.click(); });
+    expect(page.dataset['deckOpen']).toBe('true');
+    expect(byTestId(mounted.container, 'world-side')?.getAttribute('aria-hidden')).toBe('false');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(byTestId(mounted.container, 'world-overview-stats')).not.toBeNull();
+
+    act(() => { toggle.click(); });
+    expect(page.dataset['deckOpen']).toBe('false');
+    act(() => { byTestId(mounted.container, 'world-rank-top-CHN')!.click(); });
+    await settle();
+    expect(page.dataset['deckOpen']).toBe('true');
+    expect(byTestId(mounted.container, 'world-dossier')).not.toBeNull();
+    mounted.unmount();
+  });
+
   it('国家搜索选中美国，进入美国档案', async () => {
     const mounted = mount(
       <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,

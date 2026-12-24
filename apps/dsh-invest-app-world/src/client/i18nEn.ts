@@ -19,6 +19,11 @@ export const DICT_EN: Record<DictKey, string> = {
   'page.sourceLink': 'Data source',
   'page.opensInBrowser': 'Opens in a new window',
   'header.random': 'Surprise me',
+  'header.data': 'Data',
+  'header.openData': 'Open data panel',
+  'header.hideData': 'Hide data panel',
+  'header.fullscreen': 'Full screen',
+  'header.exitFullscreen': 'Exit full screen',
 
   'search.country.label': 'Search countries and areas',
   'search.country.placeholder': 'Country / area',
