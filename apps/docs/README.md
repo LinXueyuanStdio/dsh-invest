@@ -26,6 +26,7 @@ apps/docs/
     index.mdx            快速开始；站点首页就是这一页
     workspace.mdx        用户向：工作台总览（首页、行情、资产、策略、我的）
     data-sources.mdx     用户向：数据源
+    data-flow.mdx        开发者向：数据链路（读一次、持续订阅、缓存与失败归属）
     charts.mdx           用户向：图表
     watchlist.mdx        用户向：自选
     trading.mdx          用户向：交易

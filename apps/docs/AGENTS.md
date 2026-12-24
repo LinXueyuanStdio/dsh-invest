@@ -9,7 +9,7 @@
 内容只按读者分两类，不按目录分：
 
 - 用户向：`index` / `workspace` / `data-sources` / `charts` / `watchlist` / `trading` / `automation` / `faq` / `privacy` / `compliance`。只写「装什么、点什么、看到什么、出错怎么办」。
-- 开发者向：`extend` / `provider-*` / `chart-provider` / `page-tabs` / `testing` / `publishing`。必须能照着做：契约、字段、可复制命令、预期输出；provider 页保持五段：`## 目标` / `## 要改哪些文件` / `## 契约` / `## 失败与重试` / `## 验证`。
+- 开发者向：`extend` / `data-flow` / `provider-*` / `chart-provider` / `page-tabs` / `testing` / `publishing`。必须能照着做：契约、字段、可复制命令、预期输出；provider 页保持五段：`## 目标` / `## 要改哪些文件` / `## 契约` / `## 失败与重试` / `## 验证`。
 
 `internal`（superpowers、mvp 设计稿）不在本站范围。
 

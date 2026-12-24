@@ -18,7 +18,7 @@ export default defineConfig({
         label: "工作台",
         items: ["/workspace", "/charts", "/watchlist", "/trading", "/automation"],
       },
-      { label: "数据", items: ["/venues", "/compliance"] },
+      { label: "数据", items: ["/data-flow", "/venues", "/compliance"] },
       {
         label: "扩展",
         items: [
