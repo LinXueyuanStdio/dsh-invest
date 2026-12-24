@@ -6,27 +6,34 @@ function context(host: HTMLElement, openId: string | null = null) {
   return { host, panels: { openId: () => openId }, togglePanel };
 }
 
+function hostOf(width: number, layout = 'desktop'): HTMLElement {
+  const host = document.createElement('div');
+  host.dataset['layout'] = layout;
+  vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({ width } as DOMRect);
+  return host;
+}
+
 describe('分时自动打开标的详情', () => {
   it('宽屏打开详情面板', () => {
-    const host = document.createElement('div');
-    host.dataset['layout'] = 'desktop';
-    const ctx = context(host);
+    const ctx = context(hostOf(1200));
     openIntradayDetailPanel(ctx as never);
     expect(ctx.togglePanel).toHaveBeenCalledWith(VELA_PANELS.detail, true);
   });
 
+  it('中等宽度不打开', () => {
+    const ctx = context(hostOf(900));
+    openIntradayDetailPanel(ctx as never);
+    expect(ctx.togglePanel).not.toHaveBeenCalled();
+  });
+
   it('窄屏不打开', () => {
-    const host = document.createElement('div');
-    host.dataset['layout'] = 'mobile';
-    const ctx = context(host);
+    const ctx = context(hostOf(390, 'mobile'));
     openIntradayDetailPanel(ctx as never);
     expect(ctx.togglePanel).not.toHaveBeenCalled();
   });
 
   it('详情已经打开时不重复请求', () => {
-    const host = document.createElement('div');
-    host.dataset['layout'] = 'desktop';
-    const ctx = context(host, VELA_PANELS.detail);
+    const ctx = context(hostOf(1200), VELA_PANELS.detail);
     openIntradayDetailPanel(ctx as never);
     expect(ctx.togglePanel).not.toHaveBeenCalled();
   });
@@ -34,8 +41,7 @@ describe('分时自动打开标的详情', () => {
   it('详情页内嵌图不打开侧栏详情', () => {
     const block = document.createElement('div');
     block.className = 'dsh-invest-instrument-chart-block';
-    const host = document.createElement('div');
-    host.dataset['layout'] = 'desktop';
+    const host = hostOf(1200);
     block.append(host);
     const ctx = context(host);
     openIntradayDetailPanel(ctx as never);

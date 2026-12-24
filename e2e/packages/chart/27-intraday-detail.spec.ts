@@ -2,7 +2,8 @@
  * 用户故事：进入分时，宽屏自动露出右侧标的详情。
  *
  * 轨迹：宽屏打开贵州茅台 → 点顶栏「分时」→ 详情面板自己出现 → 点「K线」退出，
- * 面板仍留着 → 另起一张 390 宽的图，在底栏「更多」里点「分时」→ 详情不出现。
+ * 面板仍留着 → 中等宽度（900）不进详情 → 390 宽的窄屏在底栏「更多」里点「分时」
+ * 也不进详情。宽屏判据是图表容器宽度，不是 Vela 的 desktop/mobile 两档。
  * 画法菜单进入分时（与宿主动作 `chart.open_intraday` 同一条 `priceStyle:change`
  * 路径）也自动打开详情。
  *
@@ -74,11 +75,31 @@ function detailPanel(page: Page) {
   return page.locator('.vela-panel.vela-panel-dsh-invest-stock-detail');
 }
 
+function chartRoot(page: Page, slug: string) {
+  return page.locator(`.dsh-invest-chart-root[data-chart-slug="${slug}"]`);
+}
+
+/** 点全屏把 Invest 页撑开；默认右侧栏约 660px，不是宽屏。 */
+async function goFullscreen(page: Page): Promise<void> {
+  const fullscreen = page.getByRole('button', { name: /^(Fullscreen|全屏)$/ }).first();
+  await expect(fullscreen).toBeVisible({ timeout: 10_000 });
+  await fullscreen.click();
+}
+
+async function leaveFullscreen(page: Page): Promise<void> {
+  const exit = page.getByRole('button', { name: /^(Exit fullscreen|退出全屏)$/ }).first();
+  if (await exit.isVisible().catch(() => false)) await exit.click();
+}
+
 test.describe('US 分时自动打开标的详情', () => {
   test('宽屏点分时出现详情；退出分时不强行关', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     const slug = unique('intraday-detail-wide');
     await openSeeded(page, slug);
+    await goFullscreen(page);
+    await expect.poll(async () => (await chartRoot(page, slug).boundingBox())?.width ?? 0, {
+      timeout: 15_000,
+    }).toBeGreaterThan(1000);
 
     const detail = detailPanel(page);
     await expect(detail).toBeHidden();
@@ -96,6 +117,29 @@ test.describe('US 分时自动打开标的详情', () => {
     await expect(page.locator('[data-action-id="dsh-invest.intraday"]').first()).toBeVisible({ timeout: 15_000 });
     await expect(detail).toBeVisible({ timeout: 15_000 });
     await page.screenshot({ path: testInfo.outputPath('intraday-detail-after-exit.png') });
+    await leaveFullscreen(page);
+  });
+
+  test('中等宽度点分时不开详情', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: 900, height: 900 });
+    const slug = unique('intraday-detail-medium');
+    await openSeeded(page, slug);
+    await goFullscreen(page);
+    await expect.poll(async () => (await chartRoot(page, slug).boundingBox())?.width ?? 0, {
+      timeout: 15_000,
+    }).toBeGreaterThan(860);
+    await expect.poll(async () => (await chartRoot(page, slug).boundingBox())?.width ?? 0, {
+      timeout: 15_000,
+    }).toBeLessThanOrEqual(1000);
+
+    const enter = page.locator('[data-action-id="dsh-invest.intraday"]').first();
+    await expect(enter).toBeVisible({ timeout: 60_000 });
+    await enter.click();
+    await expect(page.locator('[data-action-id="dsh-invest.kline"]').first()).toBeVisible({ timeout: 15_000 });
+    await expect(detailPanel(page)).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('intraday-detail-medium.png') });
+    await leaveFullscreen(page);
   });
 
   test('窄屏点分时不开详情', async ({ page }, testInfo) => {
@@ -128,6 +172,10 @@ test.describe('US 分时自动打开标的详情', () => {
     test.setTimeout(240_000);
     const slug = unique('intraday-detail-action');
     await openSeeded(page, slug);
+    await goFullscreen(page);
+    await expect.poll(async () => (await chartRoot(page, slug).boundingBox())?.width ?? 0, {
+      timeout: 15_000,
+    }).toBeGreaterThan(1000);
     const detail = detailPanel(page);
     await expect(detail).toBeHidden();
     await page.locator(`.dsh-invest-chart-root[data-chart-slug="${slug}"] .vela-widget-style`).first().click();
@@ -137,5 +185,6 @@ test.describe('US 分时自动打开标的详情', () => {
     await expect(page.locator('[data-action-id="dsh-invest.kline"]').first()).toBeVisible({ timeout: 20_000 });
     await expect(detail).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath('intraday-detail-style.png') });
+    await leaveFullscreen(page);
   });
 });

@@ -1597,8 +1597,8 @@ describe('顶栏入口换位', () => {
 
 
 describe('分时自动打开标的详情', () => {
-  it('priceStyle 变成分时时宽屏打开详情', () => {
-    const { controller } = mounted({
+  function mountedForPriceStyle() {
+    return mounted({
       theme: 'light',
       providers: createVelaProviders(),
       engines: {},
@@ -1606,24 +1606,33 @@ describe('分时自动打开标的详情', () => {
       timeframe: '60',
       onPriceStyleChange: () => {},
     });
+  }
+
+  it('priceStyle 变成分时时宽屏打开详情', () => {
+    const { controller } = mountedForPriceStyle();
     const ws = workspace();
     ws.container.dataset['layout'] = 'desktop';
+    vi.spyOn(ws.container, 'getBoundingClientRect').mockReturnValue({ width: 1200 } as DOMRect);
     ws.cellObject.chart.emit('priceStyle:change', { from: 'candles', to: 'dsh-intraday' });
     expect(ws.panelCalls).toEqual([[VELA_PANELS.detail, true]]);
     controller.destroy();
   });
 
+  it('priceStyle 变成分时时中等宽度不开详情', () => {
+    const { controller } = mountedForPriceStyle();
+    const ws = workspace();
+    ws.container.dataset['layout'] = 'desktop';
+    vi.spyOn(ws.container, 'getBoundingClientRect').mockReturnValue({ width: 900 } as DOMRect);
+    ws.cellObject.chart.emit('priceStyle:change', { from: 'candles', to: 'dsh-intraday' });
+    expect(ws.panelCalls).toEqual([]);
+    controller.destroy();
+  });
+
   it('priceStyle 变成分时时窄屏不开详情', () => {
-    const { controller } = mounted({
-      theme: 'light',
-      providers: createVelaProviders(),
-      engines: {},
-      symbol: 'BINANCE:BTCUSDT',
-      timeframe: '60',
-      onPriceStyleChange: () => {},
-    });
+    const { controller } = mountedForPriceStyle();
     const ws = workspace();
     ws.container.dataset['layout'] = 'mobile';
+    vi.spyOn(ws.container, 'getBoundingClientRect').mockReturnValue({ width: 390 } as DOMRect);
     ws.cellObject.chart.emit('priceStyle:change', { from: 'candles', to: 'dsh-intraday' });
     expect(ws.panelCalls).toEqual([]);
     controller.destroy();

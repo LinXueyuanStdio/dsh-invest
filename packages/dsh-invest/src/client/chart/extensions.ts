@@ -720,11 +720,13 @@ let intradayActionInstalled = false;
 /** 进入分时前记下的 style/timeframe，退出时恢复。按 host 隔离。 */
 const INTRADAY_PREVIOUS = new WeakMap<HTMLElement, { readonly style: string; readonly timeframe: string }>();
 
+/** 宽屏下限：styles.ts 在容器 <=1000px 时把面板开关收进「面板」菜单。 */
+const WIDE_CHART_MIN_WIDTH = 1001;
+
 /**
  * 进入分时后在宽屏上打开右侧标的详情。
  *
- * 详情页内嵌图没有右侧详情栏，不能再在它旁边开一扇；Vela 的 mobile 档自动弹面板
- * 会盖住图。退出分时不关这块面板，由用户自己决定。
+ * 只有宽屏自动开；中等宽度、窄屏和详情页内嵌图都不开。退出分时不关这块面板。
  * @param ctx - 分时动作拿到的 widget context。
  */
 export function openIntradayDetailPanel(
@@ -733,6 +735,7 @@ export function openIntradayDetailPanel(
   const host = ctx.host as HTMLElement;
   if (host.dataset['layout'] === 'mobile') return;
   if (host.closest('.dsh-invest-instrument-chart-block') !== null) return;
+  if (host.getBoundingClientRect().width < WIDE_CHART_MIN_WIDTH) return;
   if (ctx.panels.openId() === VELA_PANELS.detail) return;
   ctx.togglePanel(VELA_PANELS.detail, true);
 }
