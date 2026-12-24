@@ -143,9 +143,7 @@ test.describe('US 图表顶栏窄档折叠', () => {
 
     // 再收到 660：截图 / 画线工具 / 回放 / 布局也让位给「更多」，顶栏仍不越界。
     await page.setViewportSize({ width: 660, height: 800 });
-    await page.waitForTimeout(600);
-    const tight = await barFacts(page);
-    expect(tight.overflow).toEqual([]);
+    await expect.poll(async () => (await barFacts(page)).overflow, { timeout: 10_000 }).toEqual([]);
     const tightMenu = await openMoreMenu(page);
     await expect(tightMenu.locator('.vela-menu-item').filter({ hasText: /Replay|回放/ })).toHaveCount(1);
     await expect(tightMenu.locator('.vela-menu-item').filter({ hasText: /Layout|布局/ })).toHaveCount(1);

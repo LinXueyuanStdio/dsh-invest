@@ -484,6 +484,7 @@ function writeStoredSources(sources: readonly InvestSourceInfo[], now = Date.now
 function publish(rows: readonly unknown[], at: number): void {
   const sources = projectRows(rows);
   cached = { sources, at };
+  seededInfos = undefined;
   writeStoredSources(sources, at);
 }
 
@@ -567,8 +568,8 @@ async function readSourceRows(id: string, fetchImpl: SourcesFetch): Promise<read
   return rows;
 }
 
-/** `/bootstrap` 带回的完整清单：直接命中，不再为首帧另打 `/sources`。 */
-let seededInfos: readonly PluginSourceInfo[] | undefined;
+/** `/bootstrap` 带回的完整清单：60 秒内直接命中，之后由下一次真实读替换。 */
+let seededInfos: { readonly infos: readonly PluginSourceInfo[]; readonly at: number } | undefined;
 
 /**
  * 用 `/bootstrap` 的 sources 预热本 store。
@@ -578,7 +579,7 @@ let seededInfos: readonly PluginSourceInfo[] | undefined;
  * @param infos - 完整源投影。
  */
 export function seedSourceInfos(infos: readonly PluginSourceInfo[]): void {
-  seededInfos = infos;
+  seededInfos = { infos, at: Date.now() };
 }
 
 /** 传输层对应的缓存桶；同一个 fetch 实现共用一份。 */
@@ -667,7 +668,7 @@ function infosOfRows(rows: readonly unknown[]): readonly PluginSourceInfo[] {
  * @returns 完整投影；请求失败且无快照时抛 {@link SourcesReadError}。
  */
 export async function loadSourceInfos(fetchImpl?: SourcesFetch): Promise<readonly PluginSourceInfo[]> {
-  if (seededInfos !== undefined) return seededInfos;
+  if (seededInfos !== undefined && Date.now() - seededInfos.at < SOURCES_FRESH_MS) return seededInfos.infos;
   const loaded = await loadSourceRows(fetchImpl);
   return infosOfRows(loaded.rows);
 }
@@ -704,7 +705,9 @@ export async function loadSourceInfo(
   const state = stateOf(fetchImpl);
   const find = (rows: readonly unknown[]): PluginSourceInfo | undefined =>
     infosOfRows(rows).find((one) => matchesSourceId(one, key));
-  if (seededInfos !== undefined) return seededInfos.find((one) => matchesSourceId(one, key));
+  if (seededInfos !== undefined && Date.now() - seededInfos.at < SOURCES_FRESH_MS) {
+    return seededInfos.infos.find((one) => matchesSourceId(one, key));
+  }
 
   const snapshot = state.snapshot;
   if (snapshot !== undefined && Date.now() - snapshot.at < SOURCES_FRESH_MS) {

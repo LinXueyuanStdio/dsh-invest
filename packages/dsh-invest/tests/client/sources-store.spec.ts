@@ -12,6 +12,7 @@ import {
   peekSources,
   projectSourceInfo,
   resetSourcesStore,
+  seedSourceInfos,
   SOURCES_STORAGE_KEY,
 } from '../../src/client/sources-store.ts';
 
@@ -249,6 +250,23 @@ describe('loadSourceInfo（单条）', () => {
 });
 
 describe('loadSourceInfos（整表）', () => {
+  it('bootstrap 种子只在 60 秒内代替首帧读，过期后重新读 /sources', async () => {
+    const calls = stubFetch({ sources: [row('polymarket')] });
+    seedSourceInfos([{ id: 'seeded-only', label: { zh: '种子', en: 'Seeded' } }]);
+
+    expect((await loadSourceInfos()).map((one) => one.id)).toEqual(['seeded-only']);
+    expect(calls).toHaveLength(0);
+
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 61_000);
+    try {
+      expect((await loadSourceInfos()).map((one) => one.id)).toEqual(['polymarket']);
+      expect(calls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('GET /dsh-invest/sources,过滤坏条目', async () => {
     const { fetch, calls } = fakeFetch(ok({
       sources: [
