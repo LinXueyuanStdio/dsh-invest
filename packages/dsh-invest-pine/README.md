@@ -32,7 +32,8 @@ pnpm add dsh-invest-pine
       name: dsh-invest-pine
 ```
 
-`pinets` 是 **peer dependency**:host 半在运行时从 profile 解析它,本包不重复安装一份。
+`pinets` 是 **运行期依赖**:profile 安装本包时一并装上,host 半在运行时从 profile 解析它。
+DSH 的 profile 不自动安装 peer,所以它不能写成 peer dependency。
 浏览器半把 `pinets` 打进 `lib/client.js` —— DSH 的浏览器模块表解析不到它(见
 `THIRD-PARTY-NOTICES.md`)。
 

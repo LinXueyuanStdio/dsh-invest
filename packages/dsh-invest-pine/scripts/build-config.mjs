@@ -25,7 +25,7 @@ export { CLIENT_EXTERNAL, CLIENT_FOOTER };
 /** 浏览器半的 banner:包名必须是本包,否则 Desktop 拒绝加载。 */
 export const CLIENT_BANNER = clientBanner(pkg.name);
 
-/** host 半:node 20 ESM;pinets 由 peer 提供,核心只有类型 import。 */
+/** host 半:node 20 ESM;pinets 是运行期依赖(不打包),核心只有类型 import。 */
 export const HOST_BUILD = {
   entryPoints: ['src/index.ts'],
   outfile: 'lib/index.js',

@@ -46,10 +46,12 @@ describe('package.json', () => {
     });
   });
 
-  it('把核心与 pinets 声明为 peer,AGPL 引擎只在构建期声明', () => {
+  it('核心声明为 peer,pinets 声明为运行期依赖,AGPL 引擎只在构建期声明', () => {
     // workspace:^ 发布时变成 ^0.1.0(不是精确 0.1.0):子插件要接受核心的补丁版本。
-    expect(manifest.peerDependencies?.['dsh-invest']).toBe('workspace:^');
-    expect(manifest.peerDependencies?.pinets).toBe('>=0.13');
+    expect(manifest.peerDependencies).toEqual({ 'dsh-invest': 'workspace:^' });
+    // DSH 的 profile 关掉 autoInstallPeers:host 半运行时要 import 的包放进 peer
+    // 就会「装得上、第一次运行报缺少 pinets」,必须写进 dependencies。
+    expect(manifest.dependencies?.pinets).toBe('^0.13.2');
     // 核心是 peer(由宿主提供);写进 dependencies 会让同一个进程里装进第二份核心。
     expect(manifest.dependencies?.['dsh-invest']).toBeUndefined();
     expect(manifest.devDependencies?.['dsh-invest']).toBe('workspace:*');
@@ -57,7 +59,7 @@ describe('package.json', () => {
     // 解析它们 —— Vela UI 的 @zag-js 版本就曾让国内镜像上的安装整体失败。
     expect(manifest.devDependencies?.['@luxalgo/vela']).toBe('^0.11.4');
     expect(manifest.devDependencies?.['@luxalgo/vela-pinets']).toBe('^0.3.6');
-    expect(manifest.devDependencies?.pinets).toBe('^0.13.1');
+    expect(manifest.devDependencies?.pinets).toBeUndefined();
   });
 
   it('声明 DSH 客户端装载面与 bundle patch', () => {

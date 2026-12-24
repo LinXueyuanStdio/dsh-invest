@@ -41,7 +41,7 @@ export interface PineRunner {
   ): Promise<{ plots?: unknown; warnings?: unknown; strategy?: unknown }>;
 }
 
-/** 构造 runner。默认是真 pinets;测试可以换掉。可以异步(懒加载 peer)。 */
+/** 构造 runner。默认是真 pinets;测试可以换掉。可以异步(懒加载依赖)。 */
 export type PineFactory = (bars: PineBar[]) => PineRunner | Promise<PineRunner>;
 
 /** 一次批量运行的选项(与 `IndicatorEngine.run` 的 opts 兼容)。 */
@@ -372,7 +372,7 @@ function projectStrategy(
  * pinets 缺失时的编码错误。
  *
  * `code` 是宿主动作层的错误码(`engine-missing` 已经在核心的错误码表里)——
- * 装了这个包却没装 peer,症状应该是一句「请安装 pinets」,而不是模块解析栈。
+ * 装了这个包却缺 pinets(安装不完整),症状应该是一句「请安装 pinets」,而不是模块解析栈。
  * @param cause - 动态 import 的原始错误。
  * @returns 带 `code: 'engine-missing'` 的 Error。
  */
@@ -388,7 +388,7 @@ function engineMissingError(cause: unknown): Error {
 /**
  * 默认 runner:真的 pinets,且**懒加载**。
  *
- * 顶层 import 会让 host 半在 pinets peer 缺席时直接加载失败 —— 连 `apply` 都到不了,
+ * 顶层 import 会让 host 半在 pinets 缺席时直接加载失败 —— 连 `apply` 都到不了,
  * 注册表里就不会有 `pine`。动态 import 把失败推迟到第一次真正运行脚本,并且能给出
  * 可识别的 `engine-missing`。
  * @param bars - pinets 的 K 线。

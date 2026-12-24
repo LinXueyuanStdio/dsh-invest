@@ -2802,13 +2802,17 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/dsh-invest-pine:
+    dependencies:
+      pinets:
+        specifier: ^0.13.2
+        version: 0.13.2
     devDependencies:
       '@luxalgo/vela':
         specifier: ^0.11.4
         version: 0.11.4
       '@luxalgo/vela-pinets':
         specifier: ^0.3.6
-        version: 0.3.6(@luxalgo/vela@0.11.4)(pinets@0.13.1)
+        version: 0.3.6(@luxalgo/vela@0.11.4)(pinets@0.13.2)
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -2818,9 +2822,6 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
-      pinets:
-        specifier: ^0.13.1
-        version: 0.13.1
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
@@ -7458,8 +7459,8 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
-  pinets@0.13.1:
-    resolution: {integrity: sha512-iBIWiuapykqPHHg0EFByRFpuwHX17etDoFN8HNsG7Idqd5fwjawkl7Fxb3Y2dAJSiXniluJHrD+NFLrAdDj2Ow==}
+  pinets@0.13.2:
+    resolution: {integrity: sha512-DWaPZ7Hibg0kx2vJi5tpQq+F8P9Xi0yAJ1RzFkg/GcBUe9aCUL0z69eJyphJUHQyzxsaqoHUhG/bzxwXwoMfrA==}
 
   pirates@4.0.7:
     resolution: {integrity: sha512-TfySrs/5nm8fQJDcBDuUng3VOUKsd7S+zqvbOTiGXHfxX4wK31ard+hoNuvkicM/2YFzlpDgABOevKSsB4G/FA==}
@@ -9377,10 +9378,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@luxalgo/vela-pinets@0.3.6(@luxalgo/vela@0.11.4)(pinets@0.13.1)':
+  '@luxalgo/vela-pinets@0.3.6(@luxalgo/vela@0.11.4)(pinets@0.13.2)':
     dependencies:
       '@luxalgo/vela': 0.11.4
-      pinets: 0.13.1
+      pinets: 0.13.2
 
   '@luxalgo/vela-ui@0.4.7':
     dependencies:
@@ -12769,7 +12770,7 @@ snapshots:
 
   picomatch@4.0.7: {}
 
-  pinets@0.13.1:
+  pinets@0.13.2:
     dependencies:
       acorn: 8.19.0
       acorn-walk: 8.3.5

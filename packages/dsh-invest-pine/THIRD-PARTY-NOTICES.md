@@ -2,11 +2,11 @@
 
 `dsh-invest-pine` 以 AGPL-3.0-only 发布。它的浏览器产物 `lib/client.js` **打包**了下面
 这些库(不是 external),所以随本包一起分发;host 产物只把 `pinets` 标为 external,
-由 profile 里的 peer dependency 提供。
+由 profile 里的运行期依赖提供。
 
 | 包 | 版本范围 | 许可证 | 分发方式 |
 |---|---|---|---|
-| [`pinets`](https://www.npmjs.com/package/pinets) | `>=0.13`(开发用 `^0.13.1`) | AGPL-3.0-only | host 半 external(peer);client 半**打包** |
+| [`pinets`](https://www.npmjs.com/package/pinets) | `^0.13.2` | AGPL-3.0-only | host 半 external(运行期依赖);client 半**打包** |
 | [`@luxalgo/vela-pinets`](https://www.npmjs.com/package/@luxalgo/vela-pinets) | `^0.3.6` | AGPL-3.0-only | client 半**打包** |
 | [`@luxalgo/vela`](https://www.npmjs.com/package/@luxalgo/vela) | `^0.11.2` | Apache-2.0 | 只打包 `@luxalgo/vela/plugin` 这个 chunk(由 `@luxalgo/vela-pinets` 依赖) |
 | [`acorn`](https://www.npmjs.com/package/acorn) | `^8.14.0`(pinets 的 dist 内联 **8.16.0**) | MIT | client 半**打包**(pinets 的转译器依赖) |
@@ -15,8 +15,8 @@
 
 说明:
 
-- `pinets` 在 `package.json` 里是 **peerDependency**(契约:宿主提供),但浏览器产物
-  必须把它打进去 —— DSH 浏览器模块表只解析宿主种子的模块(`react`、`@deepseek-ai/*`),
+- `pinets` 在 `package.json` 里是 **dependency**(host 半运行期依赖;DSH 的 profile
+  不自动安装 peer),而浏览器产物必须把它打进去 —— DSH 浏览器模块表只解析宿主种子的模块(`react`、`@deepseek-ai/*`),
   解析不到 `pinets`。两份 Vela 代码不互相 import:核心若另带一份 Vela,是两份产物,
   不是两套图表实例。
 - `acorn` / `acorn-walk` / `astring` 是 `pinets` 自己的依赖,随它的浏览器构建一并进入
@@ -31,7 +31,7 @@
 
 ## MIT — `pinets` 的转译器依赖
 
-`lib/client.js` 打包的 `pinets@0.13.1` 依赖下面三个 MIT 包,它们随 pinets 的浏览器构建
+`lib/client.js` 打包的 `pinets@0.13.2` 依赖下面三个 MIT 包,它们随 pinets 的浏览器构建
 一并进入产物:
 
 | 包 | 版本 | 版权 |

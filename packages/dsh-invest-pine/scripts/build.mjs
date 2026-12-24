@@ -2,7 +2,7 @@
  * dsh-invest-pine 双入口构建。
  *
  *   1) lib/index.js  —— host 半,ESM,node20;`pinets` 与核心都标 external
- *      (`pinets` 是 peer dependency,由 profile 解析;核心只有类型 import,产物里
+ *      (`pinets` 是运行期依赖,由 profile 安装并解析;核心只有类型 import,产物里
  *      根本不该出现它)。
  *   2) lib/client.js —— 浏览器半,CJS,包在 `window.__ModuleLoader__.load` 工厂里。
  *      `pinets` / `@luxalgo/vela-pinets` / `@luxalgo/vela/plugin` **必须打进来**:

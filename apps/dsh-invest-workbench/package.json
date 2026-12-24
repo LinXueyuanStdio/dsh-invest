@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-workbench",
   "description": "DSH 投资插件（大烧货投资）：图表、自选、资产、策略执行与二十多个数据源；数据存本地，模型自己选，插件按需安装。 | DSH investment plugin (dsh-invest): charts, watchlist, portfolio, strategy execution and twenty-plus data sources; data stays local, you choose the model, and plugins are optional.",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "icon": "icon.svg",
   "type": "module",
   "license": "MIT",

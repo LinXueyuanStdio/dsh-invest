@@ -38,13 +38,19 @@ on:
         required: false
         type: string
         default: ''
+      dsh_version:
+        description: 'DSH 宿主版本（例如 0.3.0-rc.5）；留空 = 默认钉住已验证的版本'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 env:
   # @next 0.3.0-rc.5 发布不完整（依赖里的若干 rc.5 包还不存在），先钉住最近能装的版本。
-  DSH_VERSION: 0.3.0-rc.4
+  # 手动跑别的版本时用 workflow_dispatch 的 dsh_version 覆盖。
+  DSH_VERSION: ${{ inputs.dsh_version || '0.3.0-rc.4' }}
 
 # Windows 上的步骤也走 Git Bash：路径拼接、`tar`、`tee` 与日志文件在三个平台上是同一套写法。
 defaults:
