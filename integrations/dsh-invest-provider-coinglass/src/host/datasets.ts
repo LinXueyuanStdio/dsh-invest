@@ -38,7 +38,7 @@ import {
 } from './params.ts';
 import {
   businessCodeOf,
-  dataArrayOf,
+  recordOf,
   parseEtfFlowPoints,
   parseFundingRatePoints,
   parseLiquidationPoints,
@@ -68,12 +68,12 @@ export function errorOfBusinessCode(code: string, message: string): CoinglassErr
 }
 
 /** 取 Key、过闸、请求、判业务码，返回 `data` 数组。 */
-export async function readRows(
+export async function readData(
   ctx: DatasetReadContext,
   url: string,
   options: CoinglassDatasetOptions,
   gate: RateGate,
-): Promise<readonly unknown[]> {
+): Promise<unknown> {
   const key = await resolveKey({
     ...options.auth,
     ...(ctx.workspace === undefined ? {} : { workspaceRoot: ctx.workspace }),
@@ -110,11 +110,25 @@ export async function readRows(
   if (business === undefined) {
     throw new CoinglassError('upstream-error', 'CoinGlass 响应缺少 code，接口可能已变。');
   }
-  const rows = dataArrayOf(response.body);
-  if (rows === undefined) {
+  const record = recordOf(response.body);
+  if (record === undefined || !('data' in record)) {
+    throw new CoinglassError('upstream-error', 'CoinGlass 响应缺少 data，接口可能已变。');
+  }
+  return record['data'];
+}
+
+/** 取 Key、过闸、请求、判业务码，返回 `data` 数组。 */
+export async function readRows(
+  ctx: DatasetReadContext,
+  url: string,
+  options: CoinglassDatasetOptions,
+  gate: RateGate,
+): Promise<readonly unknown[]> {
+  const data = await readData(ctx, url, options, gate);
+  if (!Array.isArray(data)) {
     throw new CoinglassError('upstream-error', 'CoinGlass 响应的 data 不是数组，接口可能已变。');
   }
-  return rows;
+  return data as readonly unknown[];
 }
 
 /** 周期参数的文档形状。 */

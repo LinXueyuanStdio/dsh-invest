@@ -40,7 +40,7 @@ import {
   parseOptionMaxPain,
   parsePairsMarkets,
 } from '../src/host/extended.ts';
-import { coinglassExtendedDatasets } from '../src/host/extended.ts';
+import { apiParamsOf, apiUrl, coinglassExtendedDatasets } from '../src/host/extended.ts';
 
 /** 抓 bad-args。 */
 function badCodeOf(run: () => unknown): string | undefined {
@@ -253,9 +253,10 @@ describe('扩展数据集解析', () => {
 });
 
 describe('扩展 dataset 的注册与读取', () => {
-  it('14 个扩展 dataset，全部有 5 分钟轮询下限', () => {
+  it('15 个扩展 dataset（含通用端点），全部有 5 分钟轮询下限', () => {
     const datasets = coinglassExtendedDatasets({ auth: { environment: () => ({}) } });
     expect(datasets.map((one) => one.id)).toEqual([
+      'coinglass:api',
       'coinglass:exchange-rank',
       'coinglass:pairs-markets',
       'coinglass:liquidation-coins',
@@ -331,5 +332,51 @@ describe('扩展 dataset 的注册与读取', () => {
     const url = new URL(seen);
     expect(url.searchParams.get('symbol')).toBe('BTC');
     expect(url.searchParams.get('exchange')).toBe('Deribit');
+  });
+});
+
+
+describe('coinglass:api（通用端点）', () => {
+  it('缺省 query 与 URL；路径必须在白名单；query 只收标量或标量数组', () => {
+    expect(apiParamsOf({ path: '/api/futures/liquidation/coin-list' })).toEqual({
+      path: '/api/futures/liquidation/coin-list',
+      query: {},
+    });
+    expect(() => apiParamsOf({ path: '/api/nope' })).toThrow(/bad-args|path|CoinGlass/u);
+    expect(apiParamsOf({ path: '/api/futures/liquidation/coin-list', query: { exchange: 'Binance', limit: 10 } }).query)
+      .toEqual({ exchange: 'Binance', limit: 10 });
+    expect(apiParamsOf({ path: '/api/futures/liquidation/coin-list', query: { keys: ['a', 'b'] } }).query)
+      .toEqual({ keys: ['a', 'b'] });
+    expect(() => apiParamsOf({ path: '/api/futures/liquidation/coin-list', query: { x: { nested: 1 } } }))
+      .toThrow(/query/u);
+    const url = new URL(apiUrl(apiParamsOf({
+      path: '/api/futures/liquidation/coin-list',
+      query: { exchange: 'Binance', limit: 10 },
+    })));
+    expect(url.origin).toBe('https://open-api-v4.coinglass.com');
+    expect(url.pathname).toBe('/api/futures/liquidation/coin-list');
+    expect(url.searchParams.get('exchange')).toBe('Binance');
+    expect(url.searchParams.get('limit')).toBe('10');
+  });
+
+  it('原始 data 可以是对象；maxRows 只截数组；返回 { path, data }', async () => {
+    const bodies = new Map<string, unknown>([
+      ['/api/futures/taker-buy-sell-volume/exchange-list', { symbol: 'BTC' }],
+      ['/api/futures/liquidation/coin-list', [{ symbol: 'A' }, { symbol: 'B' }, { symbol: 'C' }]],
+    ]);
+    const port = {
+      async fetchJson(url: string) {
+        return { status: 200, body: { code: '0', data: bodies.get(new URL(url).pathname) } };
+      },
+    } as unknown as EgressPort;
+    const datasets = coinglassExtendedDatasets({ auth: { environment: () => ({ COINGLASS_API_KEY: 'k' }) } });
+    const api = datasets.find((one) => one.id === 'coinglass:api')!;
+    const ctxOf = (params: Record<string, unknown>): DatasetReadContext => ({
+      params, port, signal: new AbortController().signal,
+    });
+    await expect(api.read(ctxOf({ path: '/api/futures/taker-buy-sell-volume/exchange-list' })))
+      .resolves.toEqual({ path: '/api/futures/taker-buy-sell-volume/exchange-list', data: { symbol: 'BTC' } });
+    await expect(api.read(ctxOf({ path: '/api/futures/liquidation/coin-list', maxRows: 2 })))
+      .resolves.toEqual({ path: '/api/futures/liquidation/coin-list', data: [{ symbol: 'B' }, { symbol: 'C' }] });
   });
 });

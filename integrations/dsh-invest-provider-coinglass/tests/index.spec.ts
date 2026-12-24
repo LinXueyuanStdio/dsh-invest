@@ -60,7 +60,7 @@ describe('apply', () => {
     expect(inject).toEqual(['invest']);
   });
 
-  it('注册 18 个 dataset，全部带 plugin 归属；撤销后清空', () => {
+  it('注册 19 个 dataset，全部带 plugin 归属；撤销后清空', () => {
     const h = harness();
     apply(h.ctx);
     expect(h.datasets.map((one) => one.id)).toEqual([
@@ -68,6 +68,7 @@ describe('apply', () => {
       'coinglass:open-interest',
       'coinglass:funding-rate',
       'coinglass:etf-flows',
+      'coinglass:api',
       'coinglass:exchange-rank',
       'coinglass:pairs-markets',
       'coinglass:liquidation-coins',
@@ -126,7 +127,7 @@ describe('apply', () => {
   it('宿主没有 provider 配置面时仍注册 dataset，不抛错', () => {
     const h = harness({ config: false });
     expect(() => apply(h.ctx)).not.toThrow();
-    expect(h.datasets).toHaveLength(18);
+    expect(h.datasets).toHaveLength(19);
     expect(h.configs).toEqual([]);
   });
 });

@@ -144,6 +144,9 @@ export interface EtfFlowsPayload {
   readonly points: readonly EtfFlowPoint[];
 }
 
+/** 通用：按 CoinGlass REST 路径直读（Hobbyist 及以上的全部端点）。 */
+export const API_DATASET = 'coinglass:api';
+
 /** 交易所排行。 */
 export const EXCHANGE_RANK_DATASET = 'coinglass:exchange-rank';
 

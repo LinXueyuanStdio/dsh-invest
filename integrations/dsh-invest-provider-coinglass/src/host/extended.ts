@@ -9,8 +9,10 @@
  */
 
 import type { DatasetProvider } from 'dsh-invest';
-import { ATTRIBUTION } from '../shared/descriptor.ts';
+import { API_BASE, ATTRIBUTION } from '../shared/descriptor.ts';
+import { COINGLASS_ENDPOINTS } from '../shared/endpoints.ts';
 import {
+  API_DATASET,
   BASIS_DATASET,
   BASIS_LIMIT,
   CDRI_DATASET,
@@ -71,7 +73,7 @@ import {
 } from '../shared/datasets.ts';
 import { CoinglassError } from './errors.ts';
 import type { CoinglassDatasetOptions } from './datasets.ts';
-import { readRows } from './datasets.ts';
+import { readData, readRows } from './datasets.ts';
 import { createCoinglassGate } from './gate.ts';
 import { coinOf, exchangeOf, intervalOf, limitOf, symbolOf, urlOf } from './params.ts';
 import { numberOf, parseFundingRatePoints, parsePoints, recordOf, timeOf } from './parse.ts';
@@ -353,6 +355,66 @@ export function exchangeBalanceParamsOf(params: Params): ExchangeBalanceParams {
     coin: coinOf(params),
     limit: limitOf(params['limit'], EXCHANGE_BALANCE_LIMIT),
   };
+}
+
+/** 通用端点参数：一个白名单内的 CoinGlass 路径 + query。 */
+export interface ApiParams {
+  readonly path: string;
+  readonly query: Readonly<Record<string, string | number | boolean | readonly (string | number | boolean)[]>>;
+  readonly maxRows?: number;
+}
+
+/**
+ * 校验通用端点参数。
+ * @param params - 参数。
+ * @returns 规范化参数。
+ */
+export function apiParamsOf(params: Params): ApiParams {
+  const path = params['path'];
+  if (typeof path !== 'string' || !COINGLASS_ENDPOINTS.includes(path)) {
+    throw new CoinglassError('bad-args', 'path 必须是 CoinGlass 文档列出的 /api/… 路径');
+  }
+  const rawQuery = params['query'];
+  if (rawQuery !== undefined && (typeof rawQuery !== 'object' || rawQuery === null || Array.isArray(rawQuery))) {
+    throw new CoinglassError('bad-args', 'query 必须是普通对象');
+  }
+  const query: Record<string, string | number | boolean | readonly (string | number | boolean)[]> = {};
+  for (const [key, value] of Object.entries((rawQuery ?? {}) as Record<string, unknown>)) {
+    if (typeof value === 'string' || typeof value === 'boolean'
+      || (typeof value === 'number' && Number.isFinite(value))) {
+      query[key] = value;
+      continue;
+    }
+    if (Array.isArray(value) && value.every((one) =>
+      typeof one === 'string' || typeof one === 'boolean'
+      || (typeof one === 'number' && Number.isFinite(one)))) {
+      query[key] = value as readonly (string | number | boolean)[];
+      continue;
+    }
+    throw new CoinglassError('bad-args', `query.${key} 只接受字符串、数字、布尔或它们的数组`);
+  }
+  const rawMaxRows = params['maxRows'];
+  let maxRows: number | undefined;
+  if (rawMaxRows !== undefined) {
+    if (typeof rawMaxRows !== 'number' || !Number.isInteger(rawMaxRows) || rawMaxRows < 1 || rawMaxRows > 10000) {
+      throw new CoinglassError('bad-args', 'maxRows 必须是 1–10000 的整数');
+    }
+    maxRows = rawMaxRows;
+  }
+  return { path, query, ...(maxRows === undefined ? {} : { maxRows }) };
+}
+
+/**
+ * 通用端点 URL。
+ * @param params - 规范化参数。
+ * @returns 完整 URL。
+ */
+export function apiUrl(params: ApiParams): string {
+  const url = new URL(params.path, API_BASE);
+  for (const [key, value] of Object.entries(params.query)) {
+    url.searchParams.set(key, Array.isArray(value) ? value.map(String).join(',') : String(value));
+  }
+  return url.toString();
 }
 
 /** 交易所排行端点。 */
@@ -1148,7 +1210,31 @@ export function coinglassExtendedDatasets(options: CoinglassDatasetOptions): rea
     },
   };
 
+  const api: DatasetProvider = {
+    id: API_DATASET,
+    title: { zh: 'CoinGlass 通用端点', en: 'CoinGlass raw endpoint' },
+    description: {
+      zh: `按 CoinGlass 文档的 REST 路径直接读取；query 原样透传，返回 { path, data }；请先看 https://docs.coinglass.com/reference/endpoint-overview 的参数。${ATTRIBUTION}`,
+      en: `Read a documented CoinGlass REST path directly; query is passed through and the payload is { path, data }. See https://docs.coinglass.com/reference/endpoint-overview for parameters. ${ATTRIBUTION}`,
+    },
+    ...HISTORY,
+    params: {
+      path: { type: 'string', enum: [...COINGLASS_ENDPOINTS], description: 'CoinGlass 文档里的 /api/… 路径' },
+      query: { type: 'object', description: '该端点的查询参数（键值对）' },
+      maxRows: { type: 'integer', minimum: 1, maximum: 10000, description: '可选：数组结果只留最后 N 条' },
+    },
+    async read(ctx) {
+      const params = apiParamsOf(ctx.params);
+      const data = await readData(ctx, apiUrl(params), options, gate);
+      const sliced = params.maxRows === undefined || !Array.isArray(data)
+        ? data
+        : data.slice(-params.maxRows);
+      return { path: params.path, data: sliced };
+    },
+  };
+
   return [
+    api,
     exchangeRank,
     pairsMarkets,
     liquidationCoins,

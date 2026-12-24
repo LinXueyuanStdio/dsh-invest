@@ -161,6 +161,10 @@ dataset:  coinglass:etf-flows              加密 ETF 的每日净流入与逐�
 | `coinglass:coinbase-premium` | `/api/coinbase-premium-index` | Coinbase 相对 Binance 的 BTC 溢价历史（时间已折成毫秒） |
 | `coinglass:exchange-balance-list` | `/api/exchange/balance/list` | 各交易所某币种的链上余额与 1 / 7 / 30 天变化 |
 
+另有一个通用入口 `coinglass:api`：`path` 取端点总览里的 168 条 REST 路径之一，`query`
+原样进查询串，`maxRows` 可把数组结果截到尾部 N 条，返回 `{ path, data }`。它同样走
+Key、令牌闸与业务码判定；响应超过 512 KiB 时核心会拒收（先收窄 query 或减少 `maxRows`）。
+
 行情的「加密货币」页里，`coinglass:liquidation-coins`、`exchange-rank`、
 `pairs-markets`、`long-short-ratio`、`etf-flows`、`option-max-pain`、
 `exchange-balance-list`、`basis` 分别由 `market:crypto-*` 场景绑定到对应的衍生品卡片。
