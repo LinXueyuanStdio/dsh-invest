@@ -105,7 +105,7 @@ function RiskTags({ t, modes }: { readonly t: Translate; readonly modes: readonl
  * @returns 树形表格。
  */
 export function StrategyList({
-  t, strategies, onOpenStrategy, onOpenExecutorSession, onRunStrategy, onNewStrategy, summaries, locale, onRefresh,
+  t, strategies, onOpenStrategy, onOpenExecutorSession, onRunStrategy, onNewStrategy: _onNewStrategy, summaries, locale, onRefresh,
   sourceLabels,
 }: StrategyListProps): ReactElement {
   /*
