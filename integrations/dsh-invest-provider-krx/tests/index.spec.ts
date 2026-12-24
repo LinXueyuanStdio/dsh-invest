@@ -33,4 +33,16 @@ describe('插件入口', () => {
     for (const dispose of disposers) dispose();
     expect(venues).toEqual([]);
   });
+  it('注册 provider 配置后端，供 provider.list / provider.configure 使用', () => {
+    const backends: Array<{ id: string }> = [];
+    const ctx = {
+      effect(callback: () => (() => void) | void) { callback(); },
+      invest: {
+        provideVenues() { return () => undefined; },
+        provideProviderConfig(backend: { id: string }) { backends.push(backend); return () => undefined; },
+      },
+    };
+    apply(ctx as never);
+    expect(backends.map((backend) => backend.id)).toEqual(['krx']);
+  });
 });

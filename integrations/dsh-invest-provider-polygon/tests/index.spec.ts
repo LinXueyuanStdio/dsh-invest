@@ -14,4 +14,16 @@ describe('插件入口', () => {
     expect(batches[0]![0]!.plugin).toBe(name);
     expect(inject).toEqual(['invest']);
   });
+  it('注册 provider 配置后端，供 provider.list / provider.configure 使用', () => {
+    const backends: Array<{ id: string }> = [];
+    const ctx = {
+      effect(callback: () => (() => void) | void) { callback(); },
+      invest: {
+        provideVenues() { return () => undefined; },
+        provideProviderConfig(backend: { id: string }) { backends.push(backend); return () => undefined; },
+      },
+    };
+    apply(ctx as never);
+    expect(backends.map((backend) => backend.id)).toEqual(['polygon']);
+  });
 });
