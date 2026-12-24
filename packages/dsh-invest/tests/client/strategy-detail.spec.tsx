@@ -47,7 +47,6 @@ function detail(overrides: {
   onOpenJsonlExecutorSession?: (executorSessionId: string, title?: string) => void;
   locale?: string;
   onRefresh?: () => void;
-  onManage?: () => void;
 } = {}): ReturnType<typeof mount> {
   return mount(
     <StrategyDetail
@@ -69,7 +68,6 @@ function detail(overrides: {
       }))}
       locale={overrides.locale}
       onRefresh={overrides.onRefresh}
-      onManage={overrides.onManage}
     />,
   );
 }
@@ -527,23 +525,16 @@ describe('StrategyDetail / 工具条', () => {
     view.unmount();
   });
 
-  test('刷新/更多只在有入口时画,且每个按钮都真的做事', async () => {
+  test('刷新只在有入口时画,而且按钮真的做事', async () => {
     const absent = detail();
     expect(absent.query('[data-testid="detail-refresh"]')).toBeNull();
-    expect(absent.query('[data-testid="detail-more"]')).toBeNull();
     absent.unmount();
 
     const onRefresh = vi.fn();
-    const onManage = vi.fn();
-    const view = detail({ onRefresh, onManage });
+    const view = detail({ onRefresh });
     expect(view.query('[data-testid="detail-export"]')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="detail-refresh"]') as HTMLButtonElement).click(); });
     expect(onRefresh).toHaveBeenCalledTimes(1);
-
-    await flush(() => { (view.query('[data-testid="detail-more"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="detail-manage-workspace"]')).not.toBeNull();
-    await flush(() => { (view.query('[data-testid="detail-manage-workspace"]') as HTMLButtonElement).click(); });
-    expect(onManage).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 
@@ -616,16 +607,6 @@ describe('StrategyDetail / 导出与菜单焦点', () => {
     view.unmount();
   });
 
-  test('Escape closes the more menu and returns focus to its trigger', async () => {
-    const view = detail({ onManage: vi.fn() });
-    const more = view.query('[data-testid="detail-more"]') as HTMLButtonElement;
-    await flush(() => { more.click(); });
-    expect(view.query('[data-testid="detail-manage-workspace"]')).not.toBeNull();
-    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
-    expect(view.query('[data-testid="detail-manage-workspace"]')).toBeNull();
-    expect(document.activeElement).toBe(more);
-    view.unmount();
-  });
 });
 
 describe('StrategyDetail / 文件页签', () => {

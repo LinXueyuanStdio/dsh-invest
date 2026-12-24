@@ -693,13 +693,8 @@ export const DICT_ZH = {
   'trading.strategies.executorSession': '执行会话',
 
   'trading.workspace.newStrategy': '新建策略',
-  'trading.workspace.manage': '管理工作区',
   'trading.workspace.backToStrategies': '返回策略',
 
-  'trading.manage.target': '执行目标',
-  'trading.manage.newSession': '新建执行会话',
-  'trading.manage.noTarget': '没有可用的执行目标。',
-  'trading.manage.noAccount': '还没有可用的交易账户，先到「设置 → 交易账户」添加。',
 
   'trading.workspace.editStrategy': '编辑策略',
   'trading.workspace.runStrategy': '运行新实例',
@@ -733,8 +728,6 @@ export const DICT_ZH = {
   'trading.sessions': '执行会话',
   'trading.session.name': '执行会话名称',
   'trading.session.slug': '执行会话 slug',
-  'trading.session.create': '创建执行会话',
-  'trading.session.created': '执行会话已创建。',
   'trading.session.start': '创建并启动',
   'trading.session.pause': '暂停',
   'trading.session.stop': '停止',

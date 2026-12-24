@@ -293,20 +293,6 @@ export async function enterTrading(page: Page): Promise<Locator> {
     await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8000 });
     await expect(root).toBeVisible({ timeout: 20_000 });
   }
-  // 新工作区默认是策略列表；旧平铺页收在工具条的「更多」菜单里。
-  const manage = page.getByTestId('trading-manage-workspace');
-  if (await manage.isVisible().catch(() => false)) {
-    await manage.click();
-    await expect(page.getByTestId('manage-page')).toBeVisible({ timeout: 15_000 });
-  } else {
-    const more = page.getByTestId('trading-more');
-    if (await more.isVisible().catch(() => false)) {
-      await more.click();
-      await expect(manage).toBeVisible({ timeout: 8_000 });
-      await manage.click();
-      await expect(page.getByTestId('manage-page')).toBeVisible({ timeout: 15_000 });
-    }
-  }
   return root;
 }
 
@@ -332,47 +318,12 @@ export async function openTrading(page: Page, options: OpenTradingOptions = {}):
   return options.accounts === true ? openExchangeTab(page) : enterTrading(page);
 }
 
-/** 关掉创建策略前的免责确认；确认后会打开向导，由调用方决定是否关它。 */
-async function passStrategyDisclaimer(page: Page): Promise<void> {
-  const dialog = page.getByRole('dialog')
-    .filter({ hasText: /Confirm before creating a trading strategy|创建交易策略前请先确认/ });
-  if (!(await dialog.isVisible().catch(() => false))) return;
-  await page.getByTestId('disclaimer-ack').click();
-  await page.getByTestId('disclaimer-confirm').click();
-  await expect(dialog).toBeHidden({ timeout: 10_000 });
-}
-
-/** 打开「管理工作区」页（策略列表 → 更多 → 管理工作区）。 */
-export async function openManageWorkspace(page: Page): Promise<void> {
-  const manage = page.getByTestId('manage-page');
-  if (await manage.isVisible().catch(() => false)) return;
-  await passStrategyDisclaimer(page);
-  const wizard = page.getByTestId('strategy-wizard');
-  if (await wizard.isVisible().catch(() => false)) {
-    await page.getByTestId('wizard-close').click();
-    await expect(wizard).toBeHidden({ timeout: 10_000 });
-  }
-  // 详情与执行会话视图没有列表工具条；先回到列表。
-  if (!(await page.getByTestId('trading-more').isVisible().catch(() => false))) {
-    const root = page.getByTestId('trading-breadcrumb-root');
-    if (await root.isVisible().catch(() => false)) await root.click();
-  }
-  const more = page.getByTestId('trading-more');
-  await expect(more).toBeVisible({ timeout: 20_000 });
-  await more.click();
-  const entry = page.getByTestId('trading-manage-workspace');
-  await expect(entry).toBeVisible({ timeout: 10_000 });
-  await entry.click();
-  await expect(manage).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId('manage-refresh')).toBeVisible({ timeout: 15_000 });
-}
-
 /**
  * 创建一个 Strategy。
  *
  * 策略的创建入口是列表上的「新建策略」向导；故事只关心拿到一条可交易的策略时，直接写
  * `/trading/strategies`（与 {@link seedJsonlSession} 同一份种子），省掉向导里与本故事
- * 无关的几步。结束时停在管理工作区，调用方可以接着建执行会话。
+ * 无关的几步。结束时停在策略列表，调用方可以接着建执行会话。
  *
  * @param allowlist - 逗号分隔的 ticker；它们都属于 `venue`（缺省 binance）。
  * @param venue - 白名单的 venue，A 股故事要显式传 tencent。
@@ -385,7 +336,7 @@ export async function createStrategy(
   maxOrder = '100000',
   venue = 'binance',
 ): Promise<string> {
-  await openManageWorkspace(page);
+  await openStrategyList(page);
   const token = await readCliToken();
   if (token === undefined) throw new Error('缺少 CLI token，无法 seed 策略');
   const tickers = allowlist.split(',').map((ticker) => ticker.trim()).filter((ticker) => ticker !== '');
@@ -421,10 +372,8 @@ export async function createStrategy(
     });
     if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
   }, { id, name, token, tickers, maxOrder, venue });
-  await page.getByTestId('manage-refresh').click();
-  await expect(page.getByTestId('session-strategy').locator(`option[value="${id}"]`)).toHaveCount(1, { timeout: 20_000 });
-  // 与旧的页内建策略一致：新建的这条留在「新建执行会话」的下拉里，调用方可以直接建会话。
-  await page.getByTestId('session-strategy').selectOption(id);
+  await page.getByTestId('trading-refresh').click();
+  await expect(page.getByTestId(`strategy-row-${id}`)).toBeVisible({ timeout: 20_000 });
   return id;
 }
 
@@ -435,20 +384,25 @@ export async function createExecutorSession(
   riskRuleId: 'full-access' | 'human-approval' = 'full-access',
   paper?: { readonly executorId: string; readonly cash?: string },
   strategyId?: string,
+  accountChoice?: string,
 ): Promise<{ readonly executorSessionId: string; readonly accountId?: string }> {
-  if (strategyId !== undefined) await page.getByTestId('session-strategy').selectOption(strategyId);
+  if (strategyId === undefined) throw new Error('createExecutorSession 需要 strategyId（管理工作区页面已移除）');
+  await openStrategyList(page);
+  const row = page.getByTestId(`strategy-row-${strategyId}`);
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await row.locator('.dsh-invest-strategy-session').click();
+  const dialog = page.locator('.dsh-invest-session-dialog');
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   if (paper !== undefined) {
-    await page.locator('#manage-target-paper').click();
-    await page.getByTestId(`session-paper-executor-${paper.executorId}`).check();
-    await page.getByTestId('session-paper-cash').fill(paper.cash ?? '10000');
+    await dialog.locator(`[data-paper-executor="${paper.executorId}"]`).click();
+    if (paper.cash !== undefined) await dialog.getByTestId('session-paper-cash').fill(paper.cash);
+  } else if (accountChoice !== undefined) {
+    await dialog.locator(`[data-account="${accountChoice}"]`).click();
   }
-  await page.getByTestId('session-risk').selectOption(riskRuleId);
+  await dialog.locator(`[data-rule="${riskRuleId}"]`).click();
   const created = page.waitForResponse((response) => response.request().method() === 'POST'
     && response.url().includes('/dsh-invest/executor-sessions'));
-  const create = page.getByTestId('session-create');
-  // 底部导航是覆盖层；scrollIntoViewIfNeeded 只保证进入 scrollport，仍可能被它挡住。
-  await create.evaluate((element) => element.scrollIntoView({ block: 'end', inline: 'nearest' }));
-  await create.click();
+  await dialog.locator('.dsh-invest-session-start').click();
   const body = await (await created).json() as {
     executorSessionId?: string;
     accounts?: Array<{ accountId?: string }>;
@@ -769,8 +723,6 @@ export async function openSeededExecutorSession(
     // 上一次点击已经打开这条会话时，reload 会直接恢复到会话页，不再回策略列表。
     if (await opened.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) return;
     await openStrategyList(page);
-    const legacyBack = page.getByTestId('manage-back');
-    if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
     const row = page.locator(`[data-testid="strategy-row-${seeded.strategyId}"]`);
     await expect(row).toBeVisible({ timeout: 20_000 });

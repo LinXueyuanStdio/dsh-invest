@@ -9,7 +9,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  closeSettings, enterTrading, openExchangeTab, openManageWorkspace, openManualOrder,
+  closeSettings, enterTrading, createExecutorSession, openExchangeTab, openManualOrder, openSeededExecutorSession, openStrategyList,
   readCliToken, unique,
 } from '../../../support/trading.ts';
 import type { Page } from '@playwright/test';
@@ -44,18 +44,13 @@ async function readOrders(page: Page, sessionId: string): Promise<OrderLite[]> {
 }
 
 /** 离开会话页再经管理列表打开它，拿一份重新读取的视图。 */
-async function reopenToOrders(page: Page, sessionId: string): Promise<void> {
+async function reopenToOrders(page: Page, sessionId: string, strategyId: string): Promise<void> {
   const back = page.getByRole('button', { name: /^Back$/ }).first();
   if (await back.isVisible().catch(() => false)) {
     await back.click({ timeout: 8_000 });
     await page.waitForTimeout(600);
   }
-  await openManageWorkspace(page);
-  const row = page.locator('li').filter({ hasText: sessionId }).first();
-  await expect(row).toBeVisible({ timeout: 20_000 });
-  await row.getByRole('button', { name: /^(Open|打开)$/i }).first().click();
-  await expect(page.locator(`[data-executor-session-page][data-executor-session-id="${sessionId}"]`))
-    .toBeVisible({ timeout: 20_000 });
+  await openSeededExecutorSession(page, { executorSessionId: sessionId, strategyId });
   const dock = page.locator('[data-dock]');
   await expect(dock).toBeVisible({ timeout: 15_000 });
   if (await dock.getAttribute('data-collapsed') === 'true') await page.locator('[data-dock-fold]').click();
@@ -64,7 +59,7 @@ async function reopenToOrders(page: Page, sessionId: string): Promise<void> {
 
 /** 建一条带结构化标的 allowlist 的股票策略（venue + market + ticker 一并带上）。 */
 async function createStockStrategy(page: Page, id: string, name: string, ticker: string, venue: string): Promise<string> {
-  await openManageWorkspace(page);
+  await openStrategyList(page);
   const token = await readCliToken();
   if (token === undefined) throw new Error('missing CLI token');
   await page.evaluate(async ({ id, name, token, ticker, venue }) => {
@@ -93,9 +88,8 @@ async function createStockStrategy(page: Page, id: string, name: string, ticker:
     });
     if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
   }, { id, name, token, ticker, venue });
-  await page.getByTestId('manage-refresh').click();
-  await expect(page.getByTestId('session-strategy').locator(`option[value="${id}"]`)).toHaveCount(1, { timeout: 20_000 });
-  await page.getByTestId('session-strategy').selectOption(id);
+  await page.getByTestId('trading-refresh').click();
+  await expect(page.getByTestId(`strategy-row-${id}`)).toBeVisible({ timeout: 20_000 });
   return id;
 }
 
@@ -103,24 +97,9 @@ async function createStockStrategy(page: Page, id: string, name: string, ticker:
  * 建一条绑定账户的 Executor Session。创建后页面通常自动打开；列表没刷新时
  * 点一次 Refresh 再从列表的 Open 进去，避免把慢一步的跳转当失败。
  */
-async function createLiveSession(page: Page, accountId: string): Promise<string> {
-  await page.getByTestId('session-account').selectOption(accountId);
-  await page.getByTestId('session-risk').selectOption('full-access');
-  const created = page.waitForResponse((response) => response.request().method() === 'POST'
-    && response.url().includes('/dsh-invest/executor-sessions'));
-  await page.getByTestId('session-create').click();
-  const body = await (await created).json() as { executorSessionId?: string };
-  if (body.executorSessionId === undefined) throw new Error('executor session create returned no id');
-  const shell = page.locator('.dsh-invest-session-page');
-  const opened = await shell.waitFor({ state: 'visible', timeout: 12_000 }).then(() => true).catch(() => false);
-  if (opened) return body.executorSessionId;
-  const refresh = page.getByRole('button', { name: /^(Refresh|刷新)$/i }).first();
-  if (await refresh.isVisible().catch(() => false)) await refresh.click();
-  const row = page.locator('li').filter({ hasText: body.executorSessionId }).first();
-  await expect(row).toBeVisible({ timeout: 20_000 });
-  await row.getByRole('button', { name: /^(Open|打开)$/i }).first().click();
-  await expect(shell).toBeVisible({ timeout: 20_000 });
-  return body.executorSessionId;
+async function createLiveSession(page: Page, accountId: string, strategyId: string): Promise<string> {
+  const created = await createExecutorSession(page, 'E2E Live Executor Session', 'full-access', undefined, strategyId, accountId);
+  return created.executorSessionId;
 }
 
 test.describe('Alpaca Paper 原生交易与改单', () => {
@@ -147,8 +126,8 @@ test.describe('Alpaca Paper 原生交易与改单', () => {
     const accountId = await derivedAccountId(page, 'alpaca', 'testnet:alpaca:stock');
     await closeSettings(page);
     await enterTrading(page);
-    await createStockStrategy(page, unique('e2e-alpaca'), 'E2E Alpaca Strategy', 'AAPL', 'alpaca');
-    const sessionId = await createLiveSession(page, accountId);
+    const strategyId = await createStockStrategy(page, unique('e2e-alpaca'), 'E2E Alpaca Strategy', 'AAPL', 'alpaca');
+    const sessionId = await createLiveSession(page, accountId, strategyId);
 
     await openManualOrder(page);
     await expect(page.locator('[data-ticket-qty]')).toBeVisible({ timeout: 20_000 });
@@ -188,7 +167,7 @@ test.describe('Alpaca Paper 原生交易与改单', () => {
     await amendSubmit.click();
     await expect.poll(async () => (await readOrders(page, sessionId))[0]?.price, { timeout: 20_000 }).toBe('101');
     await expect.poll(async () => (await readOrders(page, sessionId))[0]?.previousPrice, { timeout: 20_000 }).toBe('100');
-    await reopenToOrders(page, sessionId);
+    await reopenToOrders(page, sessionId, strategyId);
     await expect(rows.first()).toContainText('101', { timeout: 20_000 });
     await expect(rows.first().locator('[data-order-amended]')).toContainText(/Amended|已改单/);
     await expect(rows.first().locator('[data-order-previous-price]')).toContainText('100 → 101');
@@ -204,7 +183,7 @@ test.describe('Alpaca Paper 原生交易与改单', () => {
 
     await rows.first().locator('[data-order-action="cancel"]').click();
     await expect.poll(async () => (await readOrders(page, sessionId))[0]?.status, { timeout: 20_000 }).toBe('canceled');
-    await reopenToOrders(page, sessionId);
+    await reopenToOrders(page, sessionId, strategyId);
     await expect(rows).toHaveCount(0, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('alpaca-order-cancelled.png'), fullPage: true });
   });

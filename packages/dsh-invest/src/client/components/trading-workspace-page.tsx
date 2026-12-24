@@ -2,7 +2,6 @@
  * /strategy 的工作区壳:策略列表 → 策略详情 → Executor Session 状态。
  *
  * 列表/详情/Executor Session 各自是独立组件;Executor Session 页拥有下单、审批、触发器和 journal 行为。
- * 管理工作区只建 Executor Session,策略由列表上的新建向导负责。
  *
  * @module dsh-invest/client/components/trading-workspace-page
  */
@@ -28,7 +27,6 @@ import type { InvestPagesApi } from '../invest/pages.ts';
 import { EXECUTOR_SESSION_PAGE, executorSessionPageTitle, type ExecutorSessionPageParams } from '../pages/executor-session-page.tsx';
 import { listStrategies, mergeSessionRows, resolveView, sessionRowsOfStrategy, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { ExecutorSessionLauncher } from './session-launcher.tsx';
-import { StrategyManage } from './strategy-manage.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
 import { StrategyEditor } from './strategy-editor.tsx';
 import { StrategyDisclaimer, disclaimerAcknowledged, rememberDisclaimer } from './strategy-disclaimer.tsx';
@@ -212,7 +210,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const openPage = useRef<string | undefined>(undefined);
   const pagesRef = useRef<InvestPagesApi | undefined>(pages);
   pagesRef.current = pages;
-  const [legacy, setLegacy] = useState(false);
   /*
    * 模拟交易是**同一 tab 正文里的局部视图**,不是 shell 路由:投资策略页是固定 page,
    * 切路由就没有「回到策略」的入口。manager 与单执行器台账共用这一层开关。
@@ -888,28 +885,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     />
   );
 
-  if (legacy) {
-    return (
-      <>
-      <div className="dsh-invest-workspace-legacy" ref={attachPageRoot}>
-        <StrategyManage
-          t={t}
-          api={client}
-          onBack={() => { setLegacy(false); void load(); }}
-          onOpenExecutorSession={(executorSessionId, strategyId) => {
-            void load().then((next) => {
-              if (next === undefined) return;
-              setLegacy(false);
-              openJsonlExecutorSession(executorSessionId, undefined, strategyId);
-            });
-          }}
-          {...(client === undefined ? {} : { onNewStrategy: () => { setLegacy(false); openWizard(); } })}
-        />
-      </div>
-      </>
-    );
-  }
-
   if (simulatorOpen) {
     return (
       <>
@@ -979,7 +954,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           // 列表页没有「当前策略」:必须用行自己的 id,不能碰 strategy!。
           onRunStrategy={(strategyId) => { setBacktest(strategyId); }}
           onNewStrategy={openWizard}
-          onManage={() => { setLegacy(true); }}
           onRefresh={() => { void load(); }}
         />
       ) : (
@@ -996,7 +970,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           onRunStrategy={() => { setBacktest(detailStrategy.id); }}
           onBack={() => { setView({ kind: 'list' }); }}
           onRefresh={() => { void load(); }}
-          onManage={() => { setLegacy(true); }}
         />
       )}
       <StrategyDisclaimer

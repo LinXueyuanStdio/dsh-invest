@@ -29,8 +29,6 @@ test.describe('US-8 创建策略向导', () => {
   test('用提示词创建策略并出现在列表里', async ({ page }, testInfo) => {
     await openTrading(page);
     // openTrading 会停在「管理工作区」；向导在策略列表上，所以先返回列表。
-    const back = page.getByTestId('manage-back');
-    if (await back.isVisible().catch(() => false)) await back.click();
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 15_000 });
 
     await page.getByTestId('trading-new-strategy').click();
@@ -148,8 +146,6 @@ test.describe('US-8 模板下拉', () => {
     /** 进入策略列表(旧平铺工作区上多一步「返回策略」)。 */
     const openList = async (): Promise<void> => {
       await openTrading(page);
-      const legacy = page.getByTestId('manage-back');
-      if (await legacy.isVisible().catch(() => false)) await legacy.click();
       await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
     };
 

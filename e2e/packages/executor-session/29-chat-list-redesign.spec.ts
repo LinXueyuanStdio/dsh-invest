@@ -19,8 +19,6 @@ test.describe('US-41 Chat 列表两行轮次头', () => {
     const seeded = await seedJsonlSession(page, unique('e2e-chat-list'), 'e2e-chat-list');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openTrading(page);
-    const legacyBack = page.getByTestId('manage-back');
-    if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
     await page.locator(`[data-testid="strategy-row-${seeded.strategyId}"] .dsh-invest-strategy-expand`).click();
     await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });

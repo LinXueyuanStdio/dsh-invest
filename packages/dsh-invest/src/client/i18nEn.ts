@@ -697,13 +697,8 @@ export const DICT_EN = {
   'trading.strategies.executorSession': 'Executor Session',
 
   'trading.workspace.newStrategy': 'New strategy',
-  'trading.workspace.manage': 'Manage workspace',
   'trading.workspace.backToStrategies': 'Back to strategies',
 
-  'trading.manage.target': 'Target',
-  'trading.manage.newSession': 'New executor session',
-  'trading.manage.noTarget': 'No execution target available.',
-  'trading.manage.noAccount': 'No trading account yet. Add one in Settings → Trading accounts.',
 
   'trading.workspace.editStrategy': 'Edit strategy',
   'trading.workspace.runStrategy': 'Start new instance',
@@ -737,8 +732,6 @@ export const DICT_EN = {
   'trading.sessions': 'Executor Sessions',
   'trading.session.name': 'Executor Session name',
   'trading.session.slug': 'Executor Session slug',
-  'trading.session.create': 'Create executor session',
-  'trading.session.created': 'Executor Session created.',
   'trading.session.start': 'Create and start',
   'trading.session.pause': 'Pause',
   'trading.session.stop': 'Stop',

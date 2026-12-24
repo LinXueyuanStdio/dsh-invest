@@ -22,11 +22,11 @@ test.describe('US-1 打开资产页', () => {
   test('默认落在有数据的策略切片,账户空态可读', async ({ page }, testInfo) => {
     const strategyName = 'E2E Assets';
     await openTrading(page);
-    await createStrategy(page, unique('e2e-asset'), strategyName);
+    const strategyId = await createStrategy(page, unique('e2e-asset'), strategyName);
     await createExecutorSession(page, 'E2E Assets Executor Session', 'full-access', {
       executorId: 'paper:binance:spot',
       cash: '10000',
-    });
+    }, strategyId);
 
     const root = await openAssets(page);
     const surface = assetsSurface(page);

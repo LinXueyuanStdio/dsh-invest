@@ -21,8 +21,6 @@ test.describe('US-47 复盘', () => {
     // 让底页读到刚种下的策略/执行会话。
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openTrading(page);
-    const legacyBack = page.getByTestId('manage-back');
-    if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
     const list = page.locator('.dsh-invest-strategy-list');
     if (!(await list.isVisible().catch(() => false))) {
       await ensureRailNav(page);

@@ -14,10 +14,9 @@
  */
 
 import { useCallback, useMemo, useRef, useState, type ReactElement } from 'react';
-import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   ArrowUpDown, CalendarDays, ChevronDown, ChevronRight, Columns3, Download,
-  Ellipsis, FolderCog, Play, RefreshCw, Search, SlidersHorizontal,
+  Play, RefreshCw, Search, SlidersHorizontal,
 } from 'lucide-react';
 import type { ExecutorSessionStatus, ExecutorSessionSummary } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
@@ -44,7 +43,6 @@ export interface StrategyListProps {
   readonly onOpenExecutorSession: (strategyId: string, executorSessionId: string) => void;
   readonly onRunStrategy: (strategyId: string) => void;
   readonly onNewStrategy: () => void;
-  readonly onManage?: () => void;
   /**
    * Executor Session 聚合指标,键是 executorSessionId(页面读一次,列表与详情共用)。
    *
@@ -107,7 +105,7 @@ function RiskTags({ t, modes }: { readonly t: Translate; readonly modes: readonl
  * @returns 树形表格。
  */
 export function StrategyList({
-  t, strategies, onOpenStrategy, onOpenExecutorSession, onRunStrategy, onNewStrategy, onManage, summaries, locale, onRefresh,
+  t, strategies, onOpenStrategy, onOpenExecutorSession, onRunStrategy, onNewStrategy, summaries, locale, onRefresh,
   sourceLabels,
 }: StrategyListProps): ReactElement {
   /*
@@ -120,7 +118,6 @@ export function StrategyList({
   const [statusFilter, setStatusFilter] = useState<'all' | ExecutorSessionStatus>('all');
   const [range, setRange] = useState<(typeof RANGES)[number]['id']>('all');
   const [columnsOpen, setColumnsOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<ColumnId>>(new Set());
   const columnsButton = useRef<HTMLButtonElement | null>(null);
   const columnsPanel = useRef<HTMLDivElement | null>(null);
@@ -215,7 +212,6 @@ export function StrategyList({
               aria-expanded={columnsOpen}
               title={t('trading.strategies.columns')}
               onClick={() => {
-                setMoreOpen(false);
                 setColumnsOpen((current) => !current);
               }}
             >
@@ -250,43 +246,6 @@ export function StrategyList({
             </>
           )}
           <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="trading-export" aria-label={t('trading.strategies.export')} title={t('trading.strategies.export')} onClick={exportCsv}><Download size={12} aria-hidden="true" /></button>
-          {onManage === undefined ? null : (
-            <div className="dsh-invest-strategy-more">
-              <Menu
-                open={moreOpen}
-                portal
-                align="end"
-                listClassName="dsh-invest-strategy-more-menu"
-                items={[{
-                  id: 'manage',
-                  icon: <FolderCog size={12} aria-hidden="true" />,
-                  label: <span data-testid="trading-manage-workspace">{t('trading.workspace.manage')}</span>,
-                }]}
-                onSelect={(id) => {
-                  setMoreOpen(false);
-                  if (id === 'manage') onManage();
-                }}
-                onClose={() => { setMoreOpen(false); }}
-                anchor={(
-                  <button
-                    type="button"
-                    className="dsh-invest-strategy-tool is-icon"
-                    data-testid="trading-more"
-                    aria-label={t('trading.strategies.more')}
-                    aria-haspopup="menu"
-                    aria-expanded={moreOpen}
-                    title={t('trading.strategies.more')}
-                    onClick={() => {
-                      setColumnsOpen(false);
-                      setMoreOpen((current) => !current);
-                    }}
-                  >
-                    <Ellipsis size={12} aria-hidden="true" />
-                  </button>
-                )}
-              />
-            </div>
-          )}
         </div>
       </header>
       <div className="dsh-invest-strategy-table-wrap">

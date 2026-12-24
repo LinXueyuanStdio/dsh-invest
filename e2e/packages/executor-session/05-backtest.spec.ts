@@ -16,8 +16,6 @@ test.describe('US-7 策略回测', () => {
     await openTrading(page);
 
     // enterTrading 可能落在旧的平铺工作区，也可能直接落在策略列表；只在返回条可见时退。
-    const manageBack = page.getByTestId('manage-back');
-    if (await manageBack.isVisible().catch(() => false)) await manageBack.click();
     const list = page.locator('.dsh-invest-strategy-list');
     await expect(list).toBeVisible({ timeout: 15_000 });
 

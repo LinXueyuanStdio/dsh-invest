@@ -70,10 +70,9 @@ test.describe('CCXT 账户下单', () => {
     await closeSettings(page);
     await enterTrading(page);
     // 白名单里的标的要属于 ccxt.gate；票据按它预选标的。
-    await createStrategy(page, `e2e-ccxt-${Date.now().toString(36)}`, 'E2E CCXT Strategy', 'BTC/USDT', '100000', 'ccxt.gate');
+    const strategyId = await createStrategy(page, `e2e-ccxt-${Date.now().toString(36)}`, 'E2E CCXT Strategy', 'BTC/USDT', '100000', 'ccxt.gate');
     // 真实账户（CCXT gate 的派生卡）在 Executor Session 表单里选；paper 才有 session-paper-executor。
-    await page.getByTestId('session-account').selectOption(accountId);
-    const { executorSessionId } = await createExecutorSession(page, 'E2E CCXT Executor Session', 'full-access');
+    const { executorSessionId } = await createExecutorSession(page, 'E2E CCXT Executor Session', 'full-access', undefined, strategyId, accountId);
     // 执行会话页按 session id 定域，创建时 loop 已 attach，不再有平铺页的选择器。
     await startExecutorSession(page);
 

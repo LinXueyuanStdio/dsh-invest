@@ -141,7 +141,7 @@ test.describe('US 合并推送', () => {
       await createStrategy(page, strategyId, 'E2E Stream', 'BTC/USDT,ETH/USDT');
 
       // Executor Session 走界面：HTTP 建 Executor Session 没有 sessionId，盯盘会按默认工作区解析代理。
-      await createExecutorSession(page, 'E2E Stream Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
+      await createExecutorSession(page, 'E2E Stream Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' }, strategyId);
       await startExecutorSession(page);
 
       // 3) 等盯盘订阅生效：上游隧道必须出现，而且**只能**有一条。

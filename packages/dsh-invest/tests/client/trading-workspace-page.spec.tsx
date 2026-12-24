@@ -523,19 +523,6 @@ describe('TradingWorkspacePage', () => {
     view.unmount();
   });
 
-  test('management keeps the existing flat workspace reachable and returns to the list', async () => {
-    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
-    await flush(() => {});
-    await flush(() => { (view.query('[data-testid="trading-more"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="trading-manage-workspace"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="manage-page"]')).not.toBeNull();
-    expect(view.query('[data-testid="session-create"]')).not.toBeNull();
-    await flush(() => { (view.query('[data-testid="manage-back"]') as HTMLButtonElement).click(); });
-    await flush(() => {});
-    expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
-    view.unmount();
-  });
-
   test('the header new-strategy action opens the wizard and creation reloads the list', async () => {
     // 新建出来的策略没有 riskRuleConfig；显式收宽元素类型，别让字面量推断把它钉死。
     let items: Array<Record<string, unknown>> = [strategy];
@@ -585,21 +572,6 @@ describe('TradingWorkspacePage', () => {
     // 成功后关闭向导并重读 state:新行来自重新读到的数据,不是本地乐观插入。
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).toBeNull();
     expect(view.query('[data-testid="strategy-row-wizard-created"]')).not.toBeNull();
-    view.unmount();
-  });
-
-  test('the manage workspace can open the same wizard', async () => {
-    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
-    await flush(() => {});
-    await flush(() => { (view.query('[data-testid="trading-more"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="trading-manage-workspace"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="manage-new-strategy"]') as HTMLButtonElement).click(); });
-    await passDisclaimer();
-    expect(document.body.querySelector('[data-testid="strategy-wizard"]')).not.toBeNull();
-    // 向导打开时退回策略列表,避免两个「新建」入口叠在一起。
-    expect(view.query('[data-testid="manage-page"]')).toBeNull();
-    await flush(() => { (document.body.querySelector('[data-testid="wizard-close"]') as HTMLButtonElement).click(); });
-    expect(document.body.querySelector('[data-testid="strategy-wizard"]')).toBeNull();
     view.unmount();
   });
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { appUrl, createStrategy, openTrading, unique } from '../../support/trading.ts';
+import { appUrl, createExecutorSession, createStrategy, openTrading, unique } from '../../support/trading.ts';
 import { dismissStartupGates } from '../../support/gates.ts';
 
 test('perp ticket controls react', async ({ page }) => {
@@ -13,19 +13,13 @@ test('perp ticket controls react', async ({ page }) => {
   for (let i = 0; i < 4; i += 1) { await dismissStartupGates(page); await page.waitForTimeout(400); }
   await openTrading(page);
   const id = await createStrategy(page, unique('e2e-ctl'), 'E2E Controls');
-  await page.getByTestId('session-strategy').selectOption(id);
-  await page.locator('#manage-target-paper').click();
-  await page.getByTestId('session-paper-executor-paper:binance:linear-usdt').check();
-  await page.getByTestId('session-paper-cash').fill('10000');
-  const leverage = page.getByTestId('session-paper-leverage');
-  if (await leverage.count() > 0) await leverage.fill('20');
-  await page.getByTestId('session-risk').selectOption('full-access');
-  const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/dsh-invest/executor-sessions'));
-  const create = page.getByTestId('session-create');
-  await create.evaluate((element) => element.scrollIntoView({ block: 'end', inline: 'nearest' }));
-  await create.click();
-  await created;
-  await expect(page.locator('[data-session-shell]')).toBeVisible({ timeout: 25_000 });
+  await createExecutorSession(
+    page,
+    'E2E Controls',
+    'full-access',
+    { executorId: 'paper:binance:linear-usdt', cash: '10000' },
+    id,
+  );
   const dock = page.locator('[data-dock]');
   if ((await dock.getAttribute('data-collapsed')) === 'true') await page.locator('[data-dock-fold]').click();
   await page.locator('[data-dock-tab="order"]').click();

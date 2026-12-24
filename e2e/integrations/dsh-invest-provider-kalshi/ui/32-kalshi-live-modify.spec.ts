@@ -11,7 +11,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import {
-  closeSettings, enterTrading, openExchangeTab, openManageWorkspace, openManualOrder,
+  closeSettings, enterTrading, createExecutorSession, openExchangeTab, openManualOrder, openSeededExecutorSession, openStrategyList,
   readCliToken, unique,
 } from '../../../support/trading.ts';
 
@@ -37,7 +37,7 @@ async function derivedAccountId(page: Page, exchangeId: string, executorId: stri
 
 /** 建一条带预测市场 allowlist 的策略（venue + market + ticker）。 */
 async function createPredictionStrategy(page: Page, id: string, name: string, ticker: string, venue: string): Promise<string> {
-  await openManageWorkspace(page);
+  await openStrategyList(page);
   const token = await readCliToken();
   if (token === undefined) throw new Error('missing CLI token');
   await page.evaluate(async ({ id, name, token, ticker, venue }) => {
@@ -66,31 +66,15 @@ async function createPredictionStrategy(page: Page, id: string, name: string, ti
     });
     if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
   }, { id, name, token, ticker, venue });
-  await page.getByTestId('manage-refresh').click();
-  await expect(page.getByTestId('session-strategy').locator(`option[value="${id}"]`)).toHaveCount(1, { timeout: 20_000 });
-  await page.getByTestId('session-strategy').selectOption(id);
+  await page.getByTestId('trading-refresh').click();
+  await expect(page.getByTestId(`strategy-row-${id}`)).toBeVisible({ timeout: 20_000 });
   return id;
 }
 
 /** 建一条绑定账户的 Executor Session；创建后未自动打开时从列表 Open 进去。 */
-async function createLiveSession(page: Page, accountId: string): Promise<string> {
-  await page.getByTestId('session-account').selectOption(accountId);
-  await page.getByTestId('session-risk').selectOption('full-access');
-  const created = page.waitForResponse((response) => response.request().method() === 'POST'
-    && response.url().includes('/dsh-invest/executor-sessions'));
-  await page.getByTestId('session-create').click();
-  const body = await (await created).json() as { executorSessionId?: string };
-  if (body.executorSessionId === undefined) throw new Error('executor session create returned no id');
-  const shell = page.locator('.dsh-invest-session-page');
-  const opened = await shell.waitFor({ state: 'visible', timeout: 12_000 }).then(() => true).catch(() => false);
-  if (opened) return body.executorSessionId;
-  const refresh = page.getByRole('button', { name: /^(Refresh|刷新)$/i }).first();
-  if (await refresh.isVisible().catch(() => false)) await refresh.click();
-  const row = page.locator('li').filter({ hasText: body.executorSessionId }).first();
-  await expect(row).toBeVisible({ timeout: 20_000 });
-  await row.getByRole('button', { name: /^(Open|打开)$/i }).first().click();
-  await expect(shell).toBeVisible({ timeout: 20_000 });
-  return body.executorSessionId;
+async function createLiveSession(page: Page, accountId: string, strategyId: string): Promise<string> {
+  const created = await createExecutorSession(page, 'E2E Live Executor Session', 'full-access', undefined, strategyId, accountId);
+  return created.executorSessionId;
 }
 
 type OrderLite = { readonly status?: string; readonly price?: string; readonly previousPrice?: string; readonly previousQty?: string; readonly venueOrderId?: string };
@@ -105,18 +89,13 @@ async function readOrders(page: Page, sessionId: string): Promise<OrderLite[]> {
 }
 
 /** 离开会话页再经管理列表打开它，拿一份重新读取的视图。 */
-async function reopenToOrders(page: Page, sessionId: string): Promise<void> {
+async function reopenToOrders(page: Page, sessionId: string, strategyId: string): Promise<void> {
   const back = page.getByRole('button', { name: /^Back$/ }).first();
   if (await back.isVisible().catch(() => false)) {
     await back.click({ timeout: 8_000 });
     await page.waitForTimeout(600);
   }
-  await openManageWorkspace(page);
-  const row = page.locator('li').filter({ hasText: sessionId }).first();
-  await expect(row).toBeVisible({ timeout: 20_000 });
-  await row.getByRole('button', { name: /^(Open|打开)$/i }).first().click();
-  await expect(page.locator(`[data-executor-session-page][data-executor-session-id="${sessionId}"]`))
-    .toBeVisible({ timeout: 20_000 });
+  await openSeededExecutorSession(page, { executorSessionId: sessionId, strategyId });
   const dock = page.locator('[data-dock]');
   await expect(dock).toBeVisible({ timeout: 15_000 });
   if (await dock.getAttribute('data-collapsed') === 'true') await page.locator('[data-dock-fold]').click();
@@ -152,8 +131,8 @@ test.describe('Kalshi demo 原生交易与改单', () => {
     const accountId = await derivedAccountId(page, 'kalshi', 'testnet:kalshi:prediction');
     await closeSettings(page);
     await enterTrading(page);
-    await createPredictionStrategy(page, unique('e2e-kalshi'), 'E2E Kalshi Strategy', TICKER, 'kalshi');
-    const sessionId = await createLiveSession(page, accountId);
+    const strategyId = await createPredictionStrategy(page, unique('e2e-kalshi'), 'E2E Kalshi Strategy', TICKER, 'kalshi');
+    const sessionId = await createLiveSession(page, accountId, strategyId);
 
     await openManualOrder(page);
     await expect(page.locator('[data-ticket-qty]')).toBeVisible({ timeout: 20_000 });
@@ -187,7 +166,7 @@ test.describe('Kalshi demo 原生交易与改单', () => {
     await amendSubmit.click();
     await expect.poll(async () => (await readOrders(page, sessionId))[0]?.price, { timeout: 20_000 }).toBe('0.52');
     await expect.poll(async () => (await readOrders(page, sessionId))[0]?.previousPrice, { timeout: 20_000 }).toBe('0.5');
-    await reopenToOrders(page, sessionId);
+    await reopenToOrders(page, sessionId, strategyId);
     await expect(rows.first()).toContainText('0.52', { timeout: 20_000 });
     await expect(rows.first().locator('[data-order-amended]')).toContainText(/Amended|已改单/);
     await expect(rows.first().locator('[data-order-previous-price]')).toContainText('0.5 → 0.52');
@@ -202,7 +181,7 @@ test.describe('Kalshi demo 原生交易与改单', () => {
 
     await rows.first().locator('[data-order-action="cancel"]').click();
     await expect.poll(async () => (await readOrders(page, sessionId))[0]?.status, { timeout: 20_000 }).toBe('canceled');
-    await reopenToOrders(page, sessionId);
+    await reopenToOrders(page, sessionId, strategyId);
     await expect(rows).toHaveCount(0, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('kalshi-order-cancelled.png'), fullPage: true });
   });

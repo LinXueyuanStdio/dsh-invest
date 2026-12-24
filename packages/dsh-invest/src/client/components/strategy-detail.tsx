@@ -14,10 +14,9 @@
 
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
-  ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, Ellipsis, FileText,
-  Folder, FolderCog, RefreshCw, Search, SlidersHorizontal,
+  ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, FileText,
+  Folder, RefreshCw, Search, SlidersHorizontal,
 } from 'lucide-react';
 import { accountIdOfExecutorSession, executionModeOf, instrumentLabelOf, riskLimitsOf, type ExecutorSessionStatus, type ExecutorSessionSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
@@ -116,8 +115,6 @@ export interface StrategyDetailProps {
   readonly locale?: string;
   /** 刷新入口;缺省时不画 Auto/Refresh,而不是画一个点了没反应的按钮。 */
   readonly onRefresh?: () => void;
-  /** 「更多」里的管理工作区入口;缺省时不画「更多」。 */
-  readonly onManage?: () => void;
   /** 源 id → 当前语言的 label（来自 `/sources`）；缺省时显示 id。 */
   readonly sourceLabels?: Readonly<Record<string, string>>;
 }
@@ -148,7 +145,7 @@ function sizeText(bytes: number): string {
  * @returns 详情页面。
  */
 export function StrategyDetail({
-  t, strategy, onOpenExecutorSession, onOpenJsonlExecutorSession, api, summaries, sessions, locale, onRefresh, onManage, sourceLabels,
+  t, strategy, onOpenExecutorSession, onOpenJsonlExecutorSession, api, summaries, sessions, locale, onRefresh, sourceLabels,
 }: StrategyDetailProps): ReactElement {
   const [strategyDocument, setStrategyDocument] = useState<DocumentState>(
     () => api?.readStrategyDocument === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
@@ -170,7 +167,6 @@ export function StrategyDetail({
   const [sessionSort, setExecutorSessionSort] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<ExecutorSessionColumn>>(new Set());
   const [columnsOpen, setColumnsOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const columnsButton = useRef<HTMLButtonElement | null>(null);
   const columnsPanel = useRef<HTMLDivElement | null>(null);
 
@@ -433,7 +429,7 @@ export function StrategyDetail({
                 aria-label={t('trading.strategies.columns')}
                 aria-expanded={columnsOpen}
                 title={t('trading.strategies.columns')}
-                onClick={() => { setMoreOpen(false); setColumnsOpen((current) => !current); }}
+                onClick={() => { setColumnsOpen((current) => !current); }}
               >
                 <Columns3 size={12} aria-hidden="true" /><span className="dsh-invest-strategy-label">{t('trading.strategies.columns')}</span>
               </button>
@@ -466,40 +462,6 @@ export function StrategyDetail({
               </>
             )}
             <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="detail-export" aria-label={t('trading.strategies.export')} title={t('trading.strategies.export')} onClick={exportCsv}><Download size={12} aria-hidden="true" /></button>
-            {onManage === undefined ? null : (
-              <div className="dsh-invest-strategy-more">
-                <Menu
-                  open={moreOpen}
-                  portal
-                  align="end"
-                  listClassName="dsh-invest-strategy-more-menu"
-                  items={[{
-                    id: 'manage',
-                    icon: <FolderCog size={12} aria-hidden="true" />,
-                    label: <span data-testid="detail-manage-workspace">{t('trading.workspace.manage')}</span>,
-                  }]}
-                  onSelect={(id) => {
-                    setMoreOpen(false);
-                    if (id === 'manage') onManage();
-                  }}
-                  onClose={() => { setMoreOpen(false); }}
-                  anchor={(
-                    <button
-                      type="button"
-                      className="dsh-invest-strategy-tool is-icon"
-                      data-testid="detail-more"
-                      aria-label={t('trading.strategies.more')}
-                      aria-haspopup="menu"
-                      aria-expanded={moreOpen}
-                      title={t('trading.strategies.more')}
-                      onClick={() => { setColumnsOpen(false); setMoreOpen((current) => !current); }}
-                    >
-                      <Ellipsis size={12} aria-hidden="true" />
-                    </button>
-                  )}
-                />
-              </div>
-            )}
           </div>
         </header>
         <div className="dsh-invest-strategy-table-wrap">

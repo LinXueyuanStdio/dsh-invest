@@ -317,12 +317,9 @@ async function dragSidebar(page: Page, deltaX: number): Promise<void> {
  */
 async function downloadsEntry(page: Page): Promise<Locator> {
   const entry = page.getByTestId('trading-downloads');
-  const legacyBack = page.getByTestId('manage-back');
   const crumbRoot = page.getByTestId('trading-breadcrumb-root');
   for (let attempt = 0; attempt < 10 && !(await entry.isVisible().catch(() => false)); attempt += 1) {
-    if (await legacyBack.isVisible().catch(() => false)) {
-      await legacyBack.click({ timeout: 8_000 }).catch(() => {});
-    } else if (await crumbRoot.isVisible().catch(() => false)) {
+    if (await crumbRoot.isVisible().catch(() => false)) {
       await crumbRoot.click({ timeout: 8_000 }).catch(() => {});
     }
     await page.waitForTimeout(400);

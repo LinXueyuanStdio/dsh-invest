@@ -167,8 +167,6 @@ describe('StrategyList', () => {
 
     const bare = mount(<StrategyList {...props()} />);
     expect(bare.query('[data-testid="trading-refresh"]')).toBeNull();
-    // 没有额外动作时不画「更多」:一个空菜单比没有菜单更像坏了。
-    expect(bare.query('[data-testid="trading-more"]')).toBeNull();
     bare.unmount();
   });
 
@@ -298,37 +296,8 @@ describe('StrategyList', () => {
     view.unmount();
   });
 
-  test('the more menu owns the legacy management entry and only one popup opens at a time', async () => {
-    const onManage = vi.fn();
-    const view = mount(<StrategyList {...props({ onManage })} />);
-    const more = view.query('[data-testid="trading-more"]') as HTMLButtonElement;
-    expect(more).not.toBeNull();
-    more.focus();
-
-    await flush(() => { more.click(); });
-    expect(view.query('[data-testid="trading-manage-workspace"]')).not.toBeNull();
-    await flush(() => { (view.query('[data-testid="trading-columns"]') as HTMLButtonElement).click(); });
-    // 打开列设置会收起「更多」;再打开「更多」也会收起列设置。
-    expect(view.query('[data-testid="trading-manage-workspace"]')).toBeNull();
-    expect(view.query('[data-testid="trading-column-sources"]')).not.toBeNull();
-    await flush(() => { more.click(); });
-    expect(view.query('[data-testid="trading-column-sources"]')).toBeNull();
-    expect(view.query('[data-testid="trading-manage-workspace"]')).not.toBeNull();
-
-    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-    expect(view.query('[data-testid="trading-manage-workspace"]')).toBeNull();
-    // Esc 关闭后焦点回到触发器,键盘用户不会掉到文档开头。
-    expect(document.activeElement).toBe(more);
-
-    await flush(() => { more.click(); });
-    await flush(() => { (view.query('[data-testid="trading-manage-workspace"]') as HTMLButtonElement).click(); });
-    expect(onManage).toHaveBeenCalledTimes(1);
-    expect(view.query('[data-testid="trading-manage-workspace"]')).toBeNull();
-    view.unmount();
-  });
-
   test('pointerdown outside an open popup dismisses it', async () => {
-    const view = mount(<StrategyList {...props({ onManage: vi.fn() })} />);
+    const view = mount(<StrategyList {...props()} />);
     await flush(() => { (view.query('[data-testid="trading-columns"]') as HTMLButtonElement).click(); });
     expect(view.query('[data-testid="trading-column-sources"]')).not.toBeNull();
     await flush(() => { document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
