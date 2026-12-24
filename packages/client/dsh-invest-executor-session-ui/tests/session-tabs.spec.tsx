@@ -27,9 +27,9 @@ it('orders plugin tabs among the core tabs and falls back after the core five', 
   expect(CORE_SESSION_TABS.map((tab) => tab.id)).toEqual(['trade', 'chat', 'trajectory', 'history', 'fills']);
 });
 
-it('falls back to chat when the active plugin tab disappears', () => {
+it('falls back to trade when the active plugin tab disappears', () => {
   const tabs = buildSessionTabs([]);
-  expect(resolveActiveSessionView(tabs, 'demo:gone')).toBe('chat');
+  expect(resolveActiveSessionView(tabs, 'demo:gone')).toBe('trade');
   expect(resolveActiveSessionView(tabs, 'history')).toBe('history');
 });
 
@@ -120,9 +120,9 @@ it('shows a tab registered after mount, renders its body on selection, and falls
     expect(shell.query('[data-plugin-tab="demo:depth"]')).toBeNull();
     // 没有注入页签、也没有宿主给的 More 动作时，不画空 More 入口。
     expect(shell.query('[data-more-trigger]')).toBeNull();
-    // 活动 id 还停在已撤销的页签上：正文必须回退到对话，不能落进最后那个内建分支。
+    // 活动 id 还停在已撤销的页签上：正文必须回退到交易详情，不能落进最后那个内建分支。
     expect(shell.query('[data-plugin-session-tab]')).toBeNull();
-    expect(shell.query('[data-chat]')).not.toBeNull();
+    expect(shell.query('[data-trade]')).not.toBeNull();
   } finally {
     dispose();
     shell.unmount();

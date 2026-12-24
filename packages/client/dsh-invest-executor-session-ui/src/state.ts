@@ -72,7 +72,7 @@ export function createSessionUiState(options: CreateSessionUiStateOptions): Sess
     selectedAccountIds: [...(options.accountIds ?? [])],
     collapsed: pendingApprovalIds.length === 0,
     dockTab: 'order',
-    activeView: 'chat',
+    activeView: 'trade',
     chatMode: options.chatMode ?? 'balanced',
     collapseTiming: options.collapseTiming ?? 'completion',
     pendingApproval: pendingApprovalIds.length > 0,

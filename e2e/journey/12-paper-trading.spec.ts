@@ -53,6 +53,7 @@ test.describe('US-52 真实用户 paper 交易过程', () => {
         },
       });
       await expect(page.locator('[data-executor-session-page]')).toBeVisible({ timeout: 30_000 });
+      await surface.locator('[data-chat-trigger]').click();
       // Chat 改版后，会话启动是一条 session intro 卡，不再是居中的「开始运行」通知。
       await expect(surface.locator('[data-chat-session-intro]')).toBeVisible({ timeout: 20_000 });
       await expect(surface.locator('[data-chat-session-intro]')).toContainText(/Executor session started|执行会话已启动/);

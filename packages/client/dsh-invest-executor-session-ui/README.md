@@ -110,7 +110,7 @@ ctx.effect(() => registerExecutorTradeSection({
 
 正文组件只拿只读投影（`ExecutorSessionView` 与账户筛选选中项），不提交、不轮询；
 提交仍在 composer dock。`SessionShell` 订阅注册表，所以 provider 晚于页面加载也会
-出现；撤销后菜单里的页签消失，活动 id 若停在被撤销的页签上，正文回退「对话」。
+默认活动页签是「交易详情」；撤销后菜单里的页签消失，活动 id 若停在被撤销的页签上，正文回退「交易详情」。
 
 
 ## 轨迹 tab

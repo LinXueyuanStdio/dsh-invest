@@ -36,6 +36,7 @@ test.describe('US-42 待审批接管 composer 与 dock', () => {
     await startPaperRun(page, name, { riskRuleId: 'human-approval' });
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
+    await shell.locator('[data-chat-trigger]').click();
 
     // 从 dock 票据下真单：risk gate 是 human-approval，审批由宿主发起。
     await openManualOrder(page);

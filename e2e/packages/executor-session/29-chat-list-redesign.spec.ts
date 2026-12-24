@@ -24,6 +24,7 @@ test.describe('US-41 Chat 列表两行轮次头', () => {
     await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
+    await shell.locator('[data-chat-trigger]').click();
 
     const dock = page.locator('[data-dock]');
     if ((await dock.getAttribute('data-collapsed')) === 'true') await page.locator('[data-dock-fold]').click();

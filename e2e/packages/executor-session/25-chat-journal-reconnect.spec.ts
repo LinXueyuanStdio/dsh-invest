@@ -19,6 +19,7 @@ test('journal reconnect', async ({ page, context }) => {
   await openSeededExecutorSession(page, seeded);
   const shell = page.locator(`[data-executor-session-page][data-executor-session-id="${seeded.executorSessionId}"]`);
   await expect(shell).toBeVisible({ timeout: 25_000 });
+  await shell.locator('[data-chat-trigger]').click();
   const turn = shell.locator('[data-chat-turn-control]').first();
   await expect(turn).toBeVisible({ timeout: 20_000 });
   const before = await shell.locator('[data-chat-row]').count();

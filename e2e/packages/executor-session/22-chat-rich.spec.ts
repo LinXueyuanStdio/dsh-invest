@@ -27,6 +27,7 @@ test.describe('US-35 真实 rich 对话流', () => {
     await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
+    await shell.locator('[data-chat-trigger]').click();
 
     // 下一笔可成交的限价买单；paper 执行器在下一个 clock tick 处理。
     const dock = page.locator('[data-dock]');

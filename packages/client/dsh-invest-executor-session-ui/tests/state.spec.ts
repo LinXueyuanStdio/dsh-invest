@@ -11,11 +11,11 @@ const executors: ExecutorView[] = [
   { executorId: HK, pluginId: 'longbridge', kind: 'hk', mode: 'live', accountId: 'a3', venue: 'longbridge', health: 'ok' },
 ];
 
-it('starts with one executor, all accounts, collapsed with no approval, order tab, chat, balanced', () => {
+it('starts with one executor, all accounts, collapsed with no approval, order tab, trade, balanced', () => {
   const s = createSessionUiState({ executorIds: [HM, SPOT, HK], accountIds: ['a1', 'a2'] });
   expect(s).toMatchObject({
     selectedExecutorIds: [HM], selectedAccountIds: ['a1', 'a2'], collapsed: true,
-    dockTab: 'order', activeView: 'chat', chatMode: 'balanced', pendingApproval: false,
+    dockTab: 'order', activeView: 'trade', chatMode: 'balanced', pendingApproval: false,
   });
   // 会话还没投影出执行器时允许空集合；界面自己画空态，而不是在构造状态时抛错。
   const empty = createSessionUiState({ executorIds: [] });

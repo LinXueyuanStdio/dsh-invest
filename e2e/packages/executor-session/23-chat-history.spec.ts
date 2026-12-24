@@ -56,6 +56,7 @@ test.describe('US-36 对话历史分页与折叠', () => {
     await openSeededExecutorSession(page, seeded);
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
+    await shell.locator('[data-chat-trigger]').click();
     const history = shell.locator('[data-chat-history]');
     await expect(history).toBeVisible({ timeout: 20_000 });
     await expect(history).toContainText(/events|条事件/);

@@ -10,7 +10,7 @@
  *    「表里只有一种条目」。插件页签 `component` 必填，内建页签没有它，正文归属
  *    一眼可分。
  *  · **活动页签要能回退**。插件在页面打开后才注册是正常时序，撤销也正常；活动
- *    id 一旦不在表里就回「对话」，否则正文会落进最后那个内建分支。
+ *    id 一旦不在表里就回「交易详情」，否则正文会落进最后那个内建分支。
  *
  * @module dsh-invest-executor-session-ui/session-tabs
  */
@@ -86,15 +86,15 @@ export function buildSessionTabs(pluginTabs: readonly ExecutorSessionTabContribu
 }
 
 /**
- * 解析当前该画哪一页：活动页签还在就用它，否则回「对话」。
+ * 解析当前该画哪一页：活动页签还在就用它，否则回「交易详情」。
  * @param tabs - 当前页签表。
  * @param active - reducer 里的活动页签 id。
  * @returns 一定存在于 `tabs` 里的 id。
  */
 export function resolveActiveSessionView(tabs: readonly SessionTabEntry[], active: SessionView): SessionView {
   if (tabs.some((tab) => tab.id === active)) return active;
-  if (tabs.some((tab) => tab.id === 'chat')) return 'chat';
-  return tabs[0]?.id ?? 'chat';
+  if (tabs.some((tab) => tab.id === 'trade')) return 'trade';
+  return tabs[0]?.id ?? 'trade';
 }
 
 /**

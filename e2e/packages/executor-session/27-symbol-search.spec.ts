@@ -118,6 +118,7 @@ test.describe('US-SYMBOL-SEARCH 执行票据', () => {
 
     const shell = page.locator('[data-executor-session-page]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
+    await shell.locator('[data-chat-trigger]').click();
     // 会话状态现在是 chat row 的文本，不再是 data-session-status；用可见文案确认 running。
     await expect(shell.locator('[data-chat-session-intro]')).toContainText(/执行会话已启动|Executor session started/i, { timeout: 20_000 });
 

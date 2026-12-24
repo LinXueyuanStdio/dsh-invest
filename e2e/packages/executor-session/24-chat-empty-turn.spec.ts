@@ -30,6 +30,7 @@ test.describe('US-37 空 tick Turn', () => {
     await openSeededExecutorSession(page, seeded);
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
+    await shell.locator('[data-chat-trigger]').click();
     await expect(shell.locator('[data-chat-turn-nav]')).toBeVisible();
     await expect(shell.locator('[data-chat-turn-nav-item]')).toHaveCount(2);
     await expect(shell.locator('[data-chat-turn-control]')).toHaveCount(2);

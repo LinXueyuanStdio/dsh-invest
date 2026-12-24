@@ -99,10 +99,12 @@ describe('ExecutorSessionPageView', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(paged), { status: 200, headers: { 'content-type': 'application/json' } })));
     const view = mount(<ExecutorSessionPageView params={params()} back={() => {}} t={t} />);
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await flush(() => { (view.query('[data-chat-trigger]') as HTMLButtonElement).click(); });
     expect(view.queryAll('[data-chat-row]').length).toBeGreaterThan(50);
     view.unmount();
     const again = mount(<ExecutorSessionPageView params={params()} back={() => {}} t={t} />);
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await flush(() => { (again.query('[data-chat-trigger]') as HTMLButtonElement).click(); });
     expect(again.queryAll('[data-chat-row]').length).toBeGreaterThan(50);
   });
 

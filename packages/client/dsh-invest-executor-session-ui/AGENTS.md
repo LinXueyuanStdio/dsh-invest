@@ -40,7 +40,7 @@
 - 公共出口只从 `src/index.ts` 增加（现在是 19 个 `export *`）；外部只认包名，不要 deep import `src/*`。
 - 加依赖前确认它真被 import：`clsx` 就是一条没被用到的声明，别复制。
 - 已知没人读的接口：`SessionShellProps.now`。改到它时要么接线、要么删掉，不要在新代码里继续传。
-- 页签注入面在 `dsh-invest-executor-ui` 的 `registerExecutorSessionTab`；本包不自己建注册表，内建五页也不经过它（没有 `component` 的就是内建页）。活动 id 可能指向一个已被撤销的插件页签，正文必须先回退「对话」再决定画什么。
+- 页签注入面在 `dsh-invest-executor-ui` 的 `registerExecutorSessionTab`；本包不自己建注册表，内建五页也不经过它（没有 `component` 的就是内建页）。默认活动页签是「交易详情」；活动 id 可能指向一个已被撤销的插件页签，正文必须先回退「交易详情」再决定画什么。
 
 ## 验证
 

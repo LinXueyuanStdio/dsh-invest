@@ -53,6 +53,11 @@ function syntheticView(executorSessionId: string): SessionViewLike {
     },
     approvals: [],
     reconcile: [],
+    subscriptions: [],
+    injects: [],
+    attention: [],
+    connectivity: { scheduler: 'unknown', venue: 'unknown', watch: 'unknown' },
+    link: { status: 'none' },
     activity: trajectoryActivity(EXECUTOR_ID, ACCOUNT_ID),
   };
 }
@@ -115,7 +120,7 @@ test.describe('US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容', () => {
 
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
-    await expect(shell.locator('[data-chat]')).toBeVisible({ timeout: 20_000 });
+    await expect(shell.locator('[data-trade]')).toBeVisible({ timeout: 20_000 });
 
     // tablist 与右侧暂停/停止共用 26px 行高；tab 间距收到 20px。
     const tablist = shell.locator('[role="tablist"]').first();

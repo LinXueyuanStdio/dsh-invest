@@ -123,9 +123,9 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
      */
     const metrics = await stack.evaluate((root) => {
       const back = root.querySelector('[data-session-back]')!;
-      const chat = root.querySelector('[data-chat-trigger]')!;
+      const firstTab = root.querySelector('[data-view-tab="trade"]')!;
       const range = document.createRange();
-      range.selectNodeContents(chat);
+      range.selectNodeContents(firstTab);
       const download = root.querySelector('[data-header-action="download"]')!;
       const actionButtons = root.querySelectorAll('.dsh-invest-executor-session-tabs-actions .dsh-invest-executor-session-action-button');
       const lastAction = actionButtons[actionButtons.length - 1]!;
@@ -147,6 +147,7 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
     await page.screenshot({ path: testInfo.outputPath('us29-executor-page.png'), fullPage: true });
 
     // 同一张真实页面上的三种对话密度：详细展开被折叠的过程，精简只留 high 事件。
+    await shell.locator('[data-chat-trigger]').click();
     await shell.locator('[data-chat-mode-trigger]').click();
     await page.locator('[data-chat-mode-option="detailed"]').click();
     await expect(shell.locator('[data-chat-fold]')).toHaveCount(0);

@@ -49,7 +49,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
 
     const dock = page.locator('[data-dock]');
     await expect(dock).toHaveAttribute('data-collapsed', 'true');
-    await expect(page.locator('[data-view-tab="chat"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[data-view-tab="trade"]')).toHaveAttribute('aria-selected', 'true');
 
     await page.locator('[data-dock-fold]').click();
     await expect(dock).toHaveAttribute('data-collapsed', 'false');
@@ -249,7 +249,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       await approval.locator('[data-approval-action="allow"]').click();
       await expect(page.locator('[data-approval-panel]')).toHaveCount(0, { timeout: 20_000 });
       await openDockTab(page, 'positions');
-      const position = page.locator('[data-pos-row]').filter({ hasText: 'BTC/USDT' });
+      const position = page.locator('[data-dock] [data-pos-row]').filter({ hasText: 'BTC/USDT' });
       await expect(position).toBeVisible({ timeout: 20_000 });
       await expect(position).toContainText('0.001');
 
@@ -282,7 +282,7 @@ test.describe('US-53 下单工作台状态覆盖', () => {
       const filled = page.locator('[data-records="orders"] [data-record-row]').filter({ hasText: /Filled|已成交/ });
       await expect(filled).toHaveCount(1, { timeout: 20_000 });
       await openDockTab(page, 'positions');
-      await expect(page.locator('[data-pos-row]').filter({ hasText: 'BTC/USDT' })).toContainText('0.001');
+      await expect(page.locator('[data-dock] [data-pos-row]').filter({ hasText: 'BTC/USDT' })).toContainText('0.001');
     });
 
     await page.locator('[data-session-stop]').click();
