@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-ccxt",
   "description": "CCXT 接入的加密交易所行情，精选 6 家并自动发现长尾；公开行情无需 API Key，交易需要对应交易所的 Key；可选。 | Crypto exchange quotes through CCXT, with six curated venues and long-tail discovery; public market data needs no API key, trading requires that exchange key; optional.",
-  "version": "0.8.6",
+  "version": "0.8.7",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

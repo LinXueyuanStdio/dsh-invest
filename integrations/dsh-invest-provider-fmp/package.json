@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-fmp",
   "description": "美股与外汇日线、标的目录、简况、资讯、ETF 持仓、指数成分与涨跌榜；需要 FMP API Key；可选。 | US and FX daily bars, symbol directories, profiles, news, ETF holdings, index constituents and movers; requires an FMP API key; optional.",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

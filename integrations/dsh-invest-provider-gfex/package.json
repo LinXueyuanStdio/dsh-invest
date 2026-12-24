@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-gfex",
   "description": "广州期货交易所（广期所）期货与商品期权的日行情；无需 API Key，免费；可选。 | GFEX (Guangzhou Futures Exchange) daily futures and commodity option quotes; no API key needed, free; optional.",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

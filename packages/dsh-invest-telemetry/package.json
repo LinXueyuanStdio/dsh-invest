@@ -2,7 +2,7 @@
   "name": "dsh-invest-telemetry",
   "description": "DSH 插件:把 invest 的遥测事件与 provider 请求链路送到 OTLP 端点;没配端点时不发任何请求;可选。 | DSH plugin: sends invest telemetry events and provider request traces to an OTLP endpoint; makes no requests when no endpoint is configured; optional.",
   "icon": "icon.svg",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

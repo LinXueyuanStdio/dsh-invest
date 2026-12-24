@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-natural-earth",
   "description": "Natural Earth 的全球国界简化面（public domain），供 dsh-invest 的地球与地图视图按国家着色；无需 API Key，免费。 | Natural Earth's simplified global country boundaries (public domain), keyed for country-level colouring in dsh-invest globe and map views; no API key needed, free.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

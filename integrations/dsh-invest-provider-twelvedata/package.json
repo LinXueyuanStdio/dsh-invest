@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-twelvedata",
   "description": "Twelve Data 的美股与外汇目录及分钟至日线 K 线；需要 Twelve Data API Key，免费档限 8 次/分，行情不复权；可选。 | Twelve Data US and FX symbol directories plus intraday-to-daily candles; requires a Twelve Data API key, the free tier is limited to 8 requests per minute, and prices are unadjusted; optional.",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "type": "module",
   "license": "MIT",
   "author": {

@@ -2,7 +2,7 @@
   "name": "dsh-invest-ai",
   "description": "DSH 插件:Token Plan —— ai.dsh-invest.com 的登录、模型清单、余额与充值入口,并作为 dsh-invest-home 的首页账号;登录态模型直接进入宿主模型选择器 | DSH plugin: the Token Plan for ai.dsh-invest.com — sign-in, model catalog, balance and top-up, the home account for dsh-invest-home, with logged-in models injected into the host model picker.",
   "icon": "icon.svg",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",

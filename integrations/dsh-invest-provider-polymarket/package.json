@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-polymarket",
   "description": "Polymarket 事件合约的目录、概率 K 线、快照与简况，本地模拟盘，以及原生 CLOB 实盘（需钱包私钥、CLOB API 凭据与 allowance）；可选。 | The Polymarket event-contract catalog, probability candles, snapshots and profiles, plus paper trading and a native CLOB live executor (wallet key, CLOB API credentials and allowances required); optional.",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
