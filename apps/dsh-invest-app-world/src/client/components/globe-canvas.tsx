@@ -30,6 +30,7 @@ const MAX_ZOOM = 2.8;
 const AUTO_ROTATE_DEG_PER_SECOND = 2.0;
 const GLOBE_RADIUS_FRACTION = 0.46;
 const GLOBE_CENTER_Y_FRACTION = 0.48;
+const SELECTION_PULSE_MS = 900;
 
 export interface GlobeHandle {
   zoomIn(): void;
@@ -187,30 +188,6 @@ function drawGraticule(
   ctx.restore();
 }
 
-function drawStarField(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  centerX: number,
-  centerY: number,
-  radius: number,
-): void {
-  ctx.save();
-  for (let index = 0; index < 120; index += 1) {
-    const x = ((index * 0.61803398875) % 1) * width;
-    const y = ((index * 0.75487766625) % 1) * height;
-    if (Math.hypot(x - centerX, y - centerY) < radius * 1.06) continue;
-    const radiusPx = index % 11 === 0 ? 1.15 : index % 4 === 0 ? 0.8 : 0.55;
-    ctx.fillStyle = index % 7 === 0
-      ? 'rgba(171, 221, 255, 0.45)'
-      : `rgba(197, 223, 246, ${0.16 + (index % 5) * 0.055})`;
-    ctx.beginPath();
-    ctx.arc(x, y, radiusPx, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
 function drawLabels(
   ctx: CanvasRenderingContext2D,
   props: GlobeCanvasProps,
@@ -266,6 +243,7 @@ function renderGlobe(
   size: Size,
   view: GlobeView,
   props: GlobeCanvasProps,
+  selectionPulse: { readonly id: string; readonly at: number } | null,
 ): void {
   const { width, height, dpr } = size;
   if (width < 2 || height < 2) return;
@@ -276,11 +254,9 @@ function renderGlobe(
   const radius = Math.min(width, height) * GLOBE_RADIUS_FRACTION;
   const scaled = radius * view.zoom;
 
-  drawStarField(ctx, width, height, centerX, centerY, scaled);
-
-  const halo = ctx.createRadialGradient(centerX, centerY, scaled * 0.94, centerX, centerY, scaled * 1.2);
-  halo.addColorStop(0, 'rgba(94, 190, 255, 0.26)');
-  halo.addColorStop(0.52, 'rgba(65, 148, 235, 0.12)');
+  const halo = ctx.createRadialGradient(centerX, centerY, scaled * 0.93, centerX, centerY, scaled * 1.16);
+  halo.addColorStop(0, 'rgba(74, 151, 200, 0.12)');
+  halo.addColorStop(0.48, 'rgba(70, 136, 176, 0.055)');
   halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = halo;
   ctx.fillRect(0, 0, width, height);
@@ -293,10 +269,10 @@ function renderGlobe(
     centerY,
     scaled * 1.04,
   );
-  ocean.addColorStop(0, '#387b9d');
-  ocean.addColorStop(0.44, '#1d5676');
-  ocean.addColorStop(0.8, '#113b57');
-  ocean.addColorStop(1, '#08243a');
+  ocean.addColorStop(0, '#3b7f9b');
+  ocean.addColorStop(0.42, '#225c78');
+  ocean.addColorStop(0.78, '#123950');
+  ocean.addColorStop(1, '#071b2b');
   ctx.beginPath();
   ctx.arc(centerX, centerY, scaled, 0, Math.PI * 2);
   ctx.fillStyle = ocean;
@@ -321,17 +297,33 @@ function renderGlobe(
   }
 
   const shade = ctx.createRadialGradient(
-    centerX - scaled * 0.28,
-    centerY - scaled * 0.3,
-    scaled * 0.08,
+    centerX - scaled * 0.3,
+    centerY - scaled * 0.34,
+    scaled * 0.06,
     centerX,
     centerY,
-    scaled * 1.06,
+    scaled * 1.08,
   );
-  shade.addColorStop(0, 'rgba(255, 255, 255, 0.06)');
-  shade.addColorStop(0.5, 'rgba(0, 0, 0, 0)');
-  shade.addColorStop(1, 'rgba(0, 4, 10, 0.38)');
+  shade.addColorStop(0, 'rgba(255, 237, 197, 0.12)');
+  shade.addColorStop(0.27, 'rgba(255, 229, 183, 0.025)');
+  shade.addColorStop(0.48, 'rgba(0, 0, 0, 0)');
+  shade.addColorStop(0.72, 'rgba(1, 7, 12, 0.13)');
+  shade.addColorStop(1, 'rgba(1, 6, 11, 0.58)');
   ctx.fillStyle = shade;
+  ctx.fillRect(centerX - scaled, centerY - scaled, scaled * 2, scaled * 2);
+
+  const glow = ctx.createRadialGradient(
+    centerX - scaled * 0.4,
+    centerY - scaled * 0.46,
+    0,
+    centerX - scaled * 0.34,
+    centerY - scaled * 0.39,
+    scaled * 0.48,
+  );
+  glow.addColorStop(0, 'rgba(255, 241, 211, 0.13)');
+  glow.addColorStop(0.3, 'rgba(255, 232, 190, 0.045)');
+  glow.addColorStop(1, 'rgba(255, 232, 190, 0)');
+  ctx.fillStyle = glow;
   ctx.fillRect(centerX - scaled, centerY - scaled, scaled * 2, scaled * 2);
 
   const highlight = props.hoveredId !== null && props.hoveredId !== props.selectedId
@@ -354,18 +346,54 @@ function renderGlobe(
     }
     ctx.restore();
   }
+
+  const atmosphere = ctx.createRadialGradient(centerX, centerY, scaled * 0.79, centerX, centerY, scaled);
+  atmosphere.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  atmosphere.addColorStop(0.82, 'rgba(0, 0, 0, 0)');
+  atmosphere.addColorStop(1, 'rgba(135, 215, 250, 0.18)');
+  ctx.fillStyle = atmosphere;
+  ctx.fillRect(centerX - scaled, centerY - scaled, scaled * 2, scaled * 2);
+
+  if (selectionPulse !== null && !props.reducedMotion) {
+    const country = props.countries.find((one) => one.id === selectionPulse.id);
+    if (country !== undefined) {
+      const [lon, lat] = labelPointOf(country);
+      const point = projectPoint(lon, lat, view, centerX, centerY, radius);
+      const elapsed = performance.now() - selectionPulse.at;
+      if (point.visible && point.depth > 0.16 && elapsed >= 0 && elapsed < SELECTION_PULSE_MS) {
+        const phase = elapsed / SELECTION_PULSE_MS;
+        const ringRadius = 5 + (1 - Math.pow(1 - phase, 3)) * Math.min(34, scaled * 0.095);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, ringRadius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(238, 197, 128, ${0.58 * (1 - phase)})`;
+        ctx.lineWidth = 1.5 - phase * 0.75;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 232, 187, ${0.72 * (1 - phase * 0.5)})`;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
   ctx.restore();
 
   ctx.save();
   ctx.beginPath();
   ctx.arc(centerX, centerY, scaled, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(143, 217, 255, 0.28)';
+  ctx.strokeStyle = 'rgba(164, 224, 250, 0.3)';
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(centerX, centerY, scaled - 1.5, Math.PI * 1.08, Math.PI * 1.82);
-  ctx.strokeStyle = 'rgba(199, 238, 255, 0.25)';
-  ctx.lineWidth = 1.4;
+  ctx.arc(centerX, centerY, scaled - 1.2, Math.PI * 1.02, Math.PI * 1.46);
+  ctx.strokeStyle = 'rgba(238, 193, 118, 0.4)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(centerX, centerY, scaled - 1.2, Math.PI * 0.08, Math.PI * 0.3);
+  ctx.strokeStyle = 'rgba(160, 224, 250, 0.25)';
+  ctx.lineWidth = 1.1;
   ctx.stroke();
   ctx.restore();
 
@@ -392,12 +420,14 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
   const pinchRef = useRef<PinchState | null>(null);
   const insideRef = useRef(false);
   const lastKeyboardAtRef = useRef(0);
+  const selectedPulseRef = useRef<{ id: string; at: number } | null>(null);
+  const lastSelectedRef = useRef<string | null>(props.selectedId);
 
   const draw = useCallback((): void => {
     const ctx = ctxRef.current;
     const canvas = canvasRef.current;
     if (ctx === null || canvas === null) return;
-    renderGlobe(ctx, canvas, sizeRef.current, viewRef.current, propsRef.current);
+    renderGlobe(ctx, canvas, sizeRef.current, viewRef.current, propsRef.current, selectedPulseRef.current);
   }, []);
 
   const applyZoom = useCallback((factor: number): void => {
@@ -469,6 +499,14 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
   ]);
 
   useEffect(() => {
+    if (lastSelectedRef.current === props.selectedId) return;
+    lastSelectedRef.current = props.selectedId;
+    selectedPulseRef.current = props.selectedId !== null && !props.reducedMotion
+      ? { id: props.selectedId, at: performance.now() }
+      : null;
+  }, [props.selectedId, props.reducedMotion]);
+
+  useEffect(() => {
     if (props.centerOn === undefined || props.centerOn === null) return;
     inertiaRef.current = null;
     targetRef.current = {
@@ -522,6 +560,10 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
       ) {
         view.lon = normalizeLon(view.lon + AUTO_ROTATE_DEG_PER_SECOND * dt);
         dirty = true;
+      }
+      if (selectedPulseRef.current !== null) {
+        if (performance.now() - selectedPulseRef.current.at < SELECTION_PULSE_MS && !p.reducedMotion) dirty = true;
+        else selectedPulseRef.current = null;
       }
       if (dirty) draw();
       raf = requestAnimationFrame(tick);

@@ -111,10 +111,20 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await root.getByTestId('world-mode-change').click();
     await expect(root).toHaveAttribute('data-mode', 'change');
     await expect(root.getByTestId('world-legend')).toContainText(/较上期变化|Change from previous period/);
+    await root.getByTestId('world-lens-trigger').click();
+    await expect(root.getByTestId('world-lens-menu')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('world-07-lens-menu.png'), fullPage: true });
     await root.getByTestId('world-lens-health').click();
+    await expect(root.getByTestId('world-lens-trigger')).toHaveAttribute('aria-expanded', 'false');
     await expect(root).toHaveAttribute('data-indicator', 'SH.DYN.MORT');
     await root.getByTestId('world-mode-level').click();
     await expect(root).toHaveAttribute('data-mode', 'level');
+    await root.getByTestId('world-metric-trigger').click();
+    await expect(root.getByTestId('world-metric-menu')).toBeVisible();
+    await expect(root.getByTestId('world-metric-SH.DYN.MORT')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('world-08-metric-menu.png'), fullPage: true });
+    await page.keyboard.press('Escape');
+    await expect(root.getByTestId('world-metric-menu')).toBeHidden();
 
     const compare = root.getByTestId('world-compare-toggle');
     await compare.click();

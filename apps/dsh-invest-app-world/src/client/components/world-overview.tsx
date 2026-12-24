@@ -9,7 +9,6 @@ import type {
 import type { CuratedMetric } from '../../shared/metrics.ts';
 import type { Translate } from '../i18n.ts';
 import type { SnapshotModel } from '../snapshot-model.ts';
-import type { UpDownColors } from '../color.ts';
 import { levelColor } from '../color.ts';
 import { countryNameOf, incomeGroupOf, INCOME_GROUPS } from '../country-utils.ts';
 import {
@@ -23,7 +22,6 @@ export interface WorldOverviewProps {
   readonly model: SnapshotModel | null;
   readonly metric: CuratedMetric;
   readonly mode: 'level' | 'change';
-  readonly colors: UpDownColors;
   readonly status: 'loading' | 'ready' | 'empty' | 'error';
   readonly stale: boolean;
   readonly errorMessage?: string;
@@ -110,7 +108,6 @@ export function WorldOverview({
   model,
   metric,
   mode,
-  colors,
   status,
   stale,
   errorMessage,
@@ -213,14 +210,13 @@ export function WorldOverview({
         <div className="dsh-invest-world-hist-bars" role="img" aria-label={`${t('overview.distribution')} · ${metric.name[locale]}`}>
           {model.histogram.map((count, index) => {
             const position = model.histogram.length <= 1 ? 0.5 : index / (model.histogram.length - 1);
-            const goodness = metric.better === 'low' ? 1 - position : position;
             return (
               <span
                 key={index}
                 className="dsh-invest-world-hist-bar"
                 style={{
                   height: `${Math.max(4, (count / maxBin) * 100)}%`,
-                  background: levelColor(goodness, colors),
+                  background: levelColor(position),
                 }}
                 title={`${count}`}
               />

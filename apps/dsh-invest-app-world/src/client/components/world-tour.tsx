@@ -43,6 +43,7 @@ export interface WorldTourCardProps {
   readonly locale: LocaleId;
   readonly t: Translate;
   readonly progressKey: string;
+  readonly onProgressEnd: () => void;
   readonly nameOf: (id: string) => string;
   readonly onPrev: () => void;
   readonly onNext: () => void;
@@ -67,6 +68,7 @@ export function WorldTourCard({
   locale,
   t,
   progressKey,
+  onProgressEnd,
   nameOf,
   onPrev,
   onNext,
@@ -108,6 +110,7 @@ export function WorldTourCard({
               animationDuration: `${WORLD_TOUR_INTERVAL_MS}ms`,
               animationPlayState: playing && !held && ready ? 'running' : 'paused',
             }}
+            onAnimationEnd={onProgressEnd}
           />
         </span>
         <div className="dsh-invest-world-tour-controls">

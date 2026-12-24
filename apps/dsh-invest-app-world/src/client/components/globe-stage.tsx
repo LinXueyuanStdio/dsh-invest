@@ -155,10 +155,10 @@ export function GlobeStage({
     for (const row of model.rows) {
       const fraction = levelFraction(row.value, model);
       if (fraction === undefined) continue;
-      map.set(row.id, levelColor(metric.better === 'low' ? 1 - fraction : fraction, colors));
+      map.set(row.id, levelColor(fraction));
     }
     return map;
-  }, [snapshot, model, mode, colors, metric.better]);
+  }, [snapshot, model, mode, colors]);
 
   const dataReady = snapshot !== undefined && snapshot.rows.length > 0 && model !== null;
   const hasShapes = countries.length > 0;
@@ -189,9 +189,7 @@ export function GlobeStage({
   if (hover !== null) {
     tooltipLeft = hover.x + 12;
     if (tooltipLeft + tooltipWidth > stageWidth - 8) tooltipLeft = hover.x - 12 - tooltipWidth;
-    // 左侧是固定的议题图标栏；悬停卡回到左侧时不能钻到它下面。
-    const minLeft = Math.min(58, Math.max(8, stageWidth - 8 - tooltipWidth));
-    tooltipLeft = Math.max(minLeft, Math.min(tooltipLeft, Math.max(minLeft, stageWidth - 8 - tooltipWidth)));
+    tooltipLeft = Math.max(8, Math.min(tooltipLeft, Math.max(8, stageWidth - 8 - tooltipWidth)));
   }
   const viewportHeight = typeof window === 'undefined' ? 900 : window.innerHeight;
   const rootElement = stageRef.current?.closest('.dsh-invest-world-root') as HTMLElement | null;
@@ -204,8 +202,14 @@ export function GlobeStage({
     : Math.min(Math.max(stageTop + hover.y - 18, minTooltipTop), maxTooltipTop) - stageTop;
   const stops = mode === 'change'
     ? changeScaleStops(colors)
-    : levelScaleStops(colors, metric.better);
+    : levelScaleStops();
   const gradient = `linear-gradient(90deg, ${stops[0]} 0%, ${stops[1]} 52%, ${stops[2]} 100%)`;
+  const legendSource = [
+    snapshot?.lastUpdated === undefined || snapshot?.lastUpdated === null
+      ? t('source.worldbank')
+      : t('source.worldbankUpdated', { date: snapshot.lastUpdated }),
+    snapshot?.year === null ? t('globe.latest') : snapshot?.year,
+  ].filter((part): part is string => part !== undefined && part !== '').join(' · ');
   const showEmptyChange = mode === 'change' && dataReady && fills.size === 0;
   const ariaLabel = `${t('globe.aria', { count: countries.length })} ${t('globe.keyboardHint')}`;
 
@@ -353,7 +357,7 @@ export function GlobeStage({
         ) : null}
 
         {hasShapes ? (
-          <div className="dsh-invest-world-legend" data-testid="world-legend">
+          <div className="dsh-invest-world-legend" data-testid="world-legend" title={legendSource}>
             <div className="dsh-invest-world-legend-head">
               <span>{mode === 'change' ? t('globe.legend.change') : t('globe.legend.level')}</span>
               <span className="dsh-invest-world-legend-better">
@@ -366,19 +370,16 @@ export function GlobeStage({
                       : t('globe.legend.neutral')}
               </span>
             </div>
-            <div className="dsh-invest-world-legend-bar" style={{ backgroundImage: gradient }} />
-            <div className="dsh-invest-world-legend-labels">
+            <div className="dsh-invest-world-legend-scale">
               <span>{mode === 'change' ? t('globe.legend.fall') : t('globe.legend.low')}</span>
-              <span className="dsh-invest-world-legend-nodata"><i aria-hidden="true" />{t('globe.legend.noData')}</span>
+              <div className="dsh-invest-world-legend-bar" style={{ backgroundImage: gradient }} />
               <span>{mode === 'change' ? t('globe.legend.rise') : t('globe.legend.high')}</span>
             </div>
-            {showEmptyChange ? <p className="dsh-invest-world-legend-note">{t('overview.noMovers')}</p> : null}
-            <div className="dsh-invest-world-legend-source">
-              {snapshot?.lastUpdated === undefined || snapshot?.lastUpdated === null
-                ? t('source.worldbank')
-                : t('source.worldbankUpdated', { date: snapshot.lastUpdated })}
-              {snapshot?.year === null ? ` · ${t('globe.latest')}` : snapshot?.year === undefined ? '' : ` · ${snapshot.year}`}
+            <div className="dsh-invest-world-legend-foot">
+              <span className="dsh-invest-world-legend-nodata"><i aria-hidden="true" />{t('globe.legend.noData')}</span>
+              <span className="dsh-invest-world-legend-source">{t('source.worldbank')}</span>
             </div>
+            {showEmptyChange ? <p className="dsh-invest-world-legend-note">{t('overview.noMovers')}</p> : null}
           </div>
         ) : null}
         {hasShapes ? (

@@ -71,7 +71,6 @@ import {
 } from './format.ts';
 import { GlobeStage } from './components/globe-stage.tsx';
 import { WorldToolbar } from './components/world-toolbar.tsx';
-import { LensRail } from './components/lens-rail.tsx';
 import { WorldPulse } from './components/world-pulse.tsx';
 import { WorldOverview } from './components/world-overview.tsx';
 import { CountryDossier } from './components/country-dossier.tsx';
@@ -80,7 +79,7 @@ import { CountrySearch } from './components/country-search.tsx';
 import { AiPrompts, type AiPrompt } from './components/ai-prompts.tsx';
 import type { CenterRequest } from './components/globe-canvas.tsx';
 import { WorldTourCard } from './components/world-tour.tsx';
-import { WORLD_TOUR_INTERVAL_MS, WORLD_TOUR_SCENES, type WorldTourMode } from './tour.ts';
+import { WORLD_TOUR_SCENES, type WorldTourMode } from './tour.ts';
 
 const PULSE_PARAMS = {
   country: 'WLD',
@@ -313,7 +312,6 @@ export function WorldPage({
     return buildSnapshotModel(currentSnapshot.rows, effectiveMetric, allowedIds);
   }, [currentSnapshot, countriesReady, effectiveMetric, allowedIds]);
   const snapshotForStage = model === null ? undefined : currentSnapshot;
-  const activeLens: WorldLensId | null = selectedCurated?.lens ?? null;
   const lensId = selectedCurated?.lens ?? prefs.lens;
   const lensMetrics = useMemo(
     () => WORLD_LENSES.find((lens) => lens.id === lensId)?.metrics ?? [],
@@ -422,7 +420,7 @@ export function WorldPage({
   const tourActive = tourMode !== 'off';
   const tourScene = WORLD_TOUR_SCENES[tourStep % WORLD_TOUR_SCENES.length]!;
   const tourReady = currentSnapshot !== undefined && model !== null;
-  const tourHeld = hoveredId !== null || tourCardHover;
+  const tourHeld = tourCardHover;
 
   useEffect(() => {
     if (!tourActive) return;
@@ -447,14 +445,6 @@ export function WorldPage({
   useEffect(() => {
     if (!tourActive) setTourCardHover(false);
   }, [tourActive]);
-
-  useEffect(() => {
-    if (tourMode !== 'playing' || tourHeld || !tourReady) return undefined;
-    const timer = window.setTimeout(() => {
-      setTourStep((step) => (step + 1) % WORLD_TOUR_SCENES.length);
-    }, WORLD_TOUR_INTERVAL_MS);
-    return () => window.clearTimeout(timer);
-  }, [tourMode, tourHeld, tourReady, tourStep]);
 
   const randomCountry = useCallback(() => {
     const pool = usableCountries.filter((info) => info.id !== selectedId && (model === null || model.byId.has(info.id)));
@@ -557,7 +547,7 @@ export function WorldPage({
   const onModeChange = useCallback((mode: WorldMode) => { stopTour(); patchPrefs({ mode }); }, [patchPrefs, stopTour]);
   const onYearChange = useCallback((year: string | null) => { stopTour(); patchPrefs({ year }); }, [patchPrefs, stopTour]);
   const latestYear = latestYearSeen ?? 0;
-  const tourProgressKey = `${tourStep}:${tourMode}:${tourReady ? 'ready' : 'loading'}:${tourHeld ? 'hold' : 'run'}`;
+  const tourProgressKey = `${tourStep}:${tourReady ? 'ready' : 'loading'}`;
 
   return (
     <div
@@ -667,6 +657,7 @@ export function WorldPage({
           onModeChange={onModeChange}
           onYearChange={onYearChange}
           onSelectMetric={selectMetric}
+          onSelectLens={selectLens}
           onInteract={stopTour}
         />
       </div>
@@ -696,12 +687,6 @@ export function WorldPage({
           onShowLabelsChange={(next) => { patchPrefs({ showLabels: next }); }}
           onInteract={stopTour}
         />
-        <LensRail
-          activeLens={activeLens}
-          t={t}
-          locale={locale}
-          onSelectLens={selectLens}
-        />
         {tourActive ? (
           <div
             className="dsh-invest-world-tour-wrap"
@@ -725,6 +710,9 @@ export function WorldPage({
               locale={locale}
               t={t}
               progressKey={tourProgressKey}
+              onProgressEnd={() => {
+                if (tourMode === 'playing' && !tourHeld && tourReady) tourMove(1);
+              }}
               nameOf={countryNameOfId}
               onPrev={() => { tourMove(-1); }}
               onNext={() => { tourMove(1); }}
@@ -784,7 +772,6 @@ export function WorldPage({
                 model={model}
                 metric={effectiveMetric}
                 mode={prefs.mode}
-                colors={colors}
                 status={snapshotState.status}
                 stale={snapshotState.stale}
                 errorMessage={snapshotState.error?.message}

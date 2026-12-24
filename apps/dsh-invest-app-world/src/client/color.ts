@@ -1,9 +1,11 @@
 /**
- * 地球与图例的色阶。两套语义色直接来自宿主涨跌配色，切换不用重载。
+ * 地球与图例的色阶。水平值用单色相发展色阶，年度变化沿用宿主涨跌配色。
  */
 
 const HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
-const LEVEL_MID = '#2d4356';
+const LEVEL_LOW = '#173b4a';
+const LEVEL_MID = '#2e7381';
+const LEVEL_HIGH = '#9fe2ce';
 const CHANGE_MID = '#31424e';
 
 export interface UpDownColors {
@@ -33,12 +35,12 @@ export function rgba(value: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${Math.min(1, Math.max(0, alpha))})`;
 }
 
-/** 水平的 0..1 位置映射为「低值 / 高值」颜色（不是好坏）。 */
-export function levelColor(fraction: number, colors: UpDownColors): string {
+/** 水平的 0..1 位置映射为「低值 / 高值」颜色；亮度随数值增加。 */
+export function levelColor(fraction: number): string {
   const t = Math.min(1, Math.max(0, fraction));
-  const target = t < 0.5 ? colors.down : colors.up;
-  const strength = Math.pow(Math.abs(t - 0.5) * 2, 0.86) * 0.94;
-  return mixHex(LEVEL_MID, target, strength);
+  return t < 0.5
+    ? mixHex(LEVEL_LOW, LEVEL_MID, t * 2)
+    : mixHex(LEVEL_MID, LEVEL_HIGH, (t - 0.5) * 2);
 }
 
 /** 变化值 −1..1 映射到「跌 / 平 / 涨」的语义色。 */
@@ -49,13 +51,8 @@ export function changeColor(fraction: number, colors: UpDownColors): string {
 }
 
 /** 图例的三个色点（左低值、中、右高值）。 */
-export function levelScaleStops(
-  colors: UpDownColors,
-  better: 'high' | 'low' | 'neutral',
-): readonly [string, string, string] {
-  return better === 'low'
-    ? [levelColor(1, colors), levelColor(0.5, colors), levelColor(0, colors)]
-    : [levelColor(0, colors), levelColor(0.5, colors), levelColor(1, colors)];
+export function levelScaleStops(): readonly [string, string, string] {
+  return [LEVEL_LOW, LEVEL_MID, LEVEL_HIGH];
 }
 
 /** 变化图例的三个色点（左跌、中平、右涨）。 */

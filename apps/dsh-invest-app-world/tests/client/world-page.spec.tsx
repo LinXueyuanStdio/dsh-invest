@@ -96,6 +96,7 @@ describe('WorldPage', () => {
     expect(byTestId(mounted.container, 'world-page')?.dataset['mode']).toBe('change');
     expect(byTestId(mounted.container, 'world-legend')?.textContent).toContain('较上期变化');
 
+    act(() => { byTestId(mounted.container, 'world-lens-trigger')!.click(); });
     act(() => { byTestId(mounted.container, 'world-lens-health')!.click(); });
     await settle();
     expect(byTestId(mounted.container, 'world-page')?.dataset['indicator']).toBe('SH.DYN.MORT');
@@ -111,6 +112,24 @@ describe('WorldPage', () => {
     act(() => { byTestId(mounted.container, 'world-year-latest')!.click(); });
     await settle();
     expect(byTestId(mounted.container, 'world-year-label')?.textContent).toBe('最新可用');
+    mounted.unmount();
+  });
+
+  it('指标选择器展开当前议题的指标，选中后切换并收起', async () => {
+    const mounted = mount(
+      <WorldPage autoTour={false} data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+    );
+    await settle();
+    expect(byTestId(mounted.container, 'world-metric-menu')).toBeNull();
+    act(() => { byTestId(mounted.container, 'world-metric-trigger')!.click(); });
+    expect(byTestId(mounted.container, 'world-metric-menu')).not.toBeNull();
+    const option = byTestId(mounted.container, 'world-metric-NY.GDP.PCAP.PP.CD');
+    expect(option).not.toBeNull();
+    act(() => { option!.click(); });
+    await settle();
+    expect(byTestId(mounted.container, 'world-page')?.dataset['indicator']).toBe('NY.GDP.PCAP.PP.CD');
+    expect(byTestId(mounted.container, 'world-metric-menu')).toBeNull();
+    expect(byTestId(mounted.container, 'world-metric-trigger')?.textContent).toContain('购买力平价');
     mounted.unmount();
   });
 
@@ -163,6 +182,7 @@ describe('WorldPage', () => {
 
     act(() => { byTestId(mounted.container, 'world-tour-head-toggle')!.click(); });
     expect(page.dataset['tourMode']).toBe('paused');
+    act(() => { byTestId(mounted.container, 'world-lens-trigger')!.click(); });
     act(() => { byTestId(mounted.container, 'world-lens-health')!.click(); });
     expect(page.dataset['tourActive']).toBe('false');
     expect(byTestId(mounted.container, 'world-tour')).toBeNull();

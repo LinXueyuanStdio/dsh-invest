@@ -3,7 +3,8 @@ import type { InvestDataApi, LocaleId } from 'dsh-invest/client/service';
 import type { CuratedMetric, WorldLensId } from '../../shared/metrics.ts';
 import type { Translate } from '../i18n.ts';
 import type { WorldMode } from '../prefs.ts';
-import { IndicatorSearch } from './indicator-search.tsx';
+import { WorldLensPicker } from './world-lens-picker.tsx';
+import { WorldMetricPicker } from './world-metric-picker.tsx';
 
 export interface WorldToolbarProps {
   readonly data: InvestDataApi;
@@ -17,6 +18,7 @@ export interface WorldToolbarProps {
   readonly mode: WorldMode;
   readonly t: Translate;
   readonly locale: LocaleId;
+  readonly onSelectLens: (id: WorldLensId) => void;
   readonly onModeChange: (mode: WorldMode) => void;
   readonly onYearChange: (year: string | null) => void;
   readonly onSelectMetric: (id: string, officialName?: string) => void;
@@ -36,6 +38,7 @@ export function WorldToolbar({
   mode,
   t,
   locale,
+  onSelectLens,
   onModeChange,
   onYearChange,
   onSelectMetric,
@@ -47,12 +50,19 @@ export function WorldToolbar({
   return (
     <div className="dsh-invest-world-toolbar" data-testid="world-toolbar" data-lens={lensId}>
       <div className="dsh-invest-world-toolbar-main">
-        <div className="dsh-invest-world-metric-summary">
-          <span className="dsh-invest-world-overline">{t('globe.current')}</span>
-          <span className="dsh-invest-world-metric-title">{metric.name[locale]}</span>
-          <span className="dsh-invest-world-metric-code" title={metric.id}>{metric.id}</span>
-          {isCustom ? <span className="dsh-invest-world-tag">{t('lens.custom')}</span> : null}
-        </div>
+        <WorldLensPicker activeLens={lensId} t={t} locale={locale} onSelectLens={onSelectLens} onInteract={onInteract} />
+        <WorldMetricPicker
+          data={data}
+          metric={metric}
+          indicatorId={indicatorId}
+          isCustom={isCustom}
+          lensId={lensId}
+          lensMetrics={lensMetrics}
+          t={t}
+          locale={locale}
+          onSelectMetric={onSelectMetric}
+          onInteract={onInteract}
+        />
         <div className="dsh-invest-world-toolbar-controls">
           <div className="dsh-invest-world-segmented" role="group" aria-label={t('globe.modeAria')}>
             <button
@@ -110,22 +120,6 @@ export function WorldToolbar({
             ) : null}
           </div>
         </div>
-      </div>
-      <div className="dsh-invest-world-toolbar-filter">
-        <div className="dsh-invest-world-metric-chips" role="group" aria-label={t('lens.title')}>
-          {lensMetrics.map((one) => (
-            <button
-              key={one.id}
-              type="button"
-              className={`dsh-invest-world-chip${one.id === indicatorId ? ' is-active' : ''}`}
-              data-testid={`world-metric-${one.id}`}
-              aria-pressed={one.id === indicatorId}
-              onClick={() => { onSelectMetric(one.id); }}
-              title={one.id}
-            >{one.name[locale]}</button>
-          ))}
-        </div>
-        <IndicatorSearch data={data} t={t} locale={locale} onSelect={onSelectMetric} onInteract={onInteract} />
       </div>
     </div>
   );

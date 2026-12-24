@@ -13,17 +13,17 @@ const CN = { up: '#f6465d', down: '#0ecb81' };
 const INTL = { up: '#0ecb81', down: '#f6465d' };
 
 describe('地球色阶', () => {
-  it('水平色阶的两端跟随宿主涨跌色：CN 红涨绿跌，INTL 互换', () => {
-    expect(levelColor(1, CN)).toBe(mixHex('#2d4356', CN.up, 0.94));
-    expect(levelColor(0, CN)).toBe(mixHex('#2d4356', CN.down, 0.94));
-    expect(levelColor(1, INTL)).toBe(levelColor(0, CN));
-    expect(levelColor(0, INTL)).toBe(levelColor(1, CN));
-  });
-
-  it('低值更好的图例把涨色放在低值那一端', () => {
-    expect(levelScaleStops(CN, 'high')[0]).toBe(levelColor(0, CN));
-    expect(levelScaleStops(CN, 'low')[0]).toBe(levelColor(1, CN));
-    expect(levelScaleStops(CN, 'low')[2]).toBe(levelColor(0, CN));
+  it('水平色阶用单色相亮度表达数值，与宿主涨跌配色无关', () => {
+    const stops = levelScaleStops();
+    expect(stops).toEqual([levelColor(0), levelColor(0.5), levelColor(1)]);
+    const luminance = (hex: string): number => {
+      const [r, g, b] = hexRgb(hex);
+      return r * 0.2126 + g * 0.7152 + b * 0.0722;
+    };
+    expect(luminance(stops[2])).toBeGreaterThan(luminance(stops[1]));
+    expect(luminance(stops[1])).toBeGreaterThan(luminance(stops[0]));
+    expect(levelColor(-1)).toBe(stops[0]);
+    expect(levelColor(2)).toBe(stops[2]);
   });
 
   it('变化色阶正用涨色、负用跌色，平色居中', () => {
