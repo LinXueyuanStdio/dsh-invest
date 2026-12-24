@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { InvestWorkbenchServiceLike } from 'dsh-invest/client/service';
-import { createWatchlistApi } from './api.ts';
+import { createWatchlistApi, type FetchLike } from './api.ts';
 import { createWatchlistChanges } from './changes.ts';
 import { quotesStreamOf } from './quotes-window.ts';
 import { createWatchlistStore, type WatchlistStore } from './store.ts';
@@ -80,7 +80,7 @@ function ensureEntry(invest: InvestWorkbenchServiceLike, cacheKey: string, scope
   }
   const entryScope: PanelScope = { ...scope };
   const api = createWatchlistApi({
-    fetcher: (input, init) => (globalThis.fetch as unknown as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>)(input, init),
+    fetcher: (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init),
     sessionId: () => entryScope.sessionId,
     workspace: () => entryScope.workspace,
   });
