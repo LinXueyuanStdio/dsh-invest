@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "World Bank 数据",
-    "description": "World Bank 的宏观与发展指标（WDI、GEM 等）与 71 个数据库的清单、Pink Sheet 商品月度价；无需 API Key，免费；可选。"
+    "description": "World Bank 的宏观与发展指标（71 个数据库，含 IDS / ICP / PEFA 等多维库）、数据库清单与 Pink Sheet 商品月度价；无需 API Key，免费；可选。"
   }
 }

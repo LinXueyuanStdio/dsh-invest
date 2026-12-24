@@ -692,8 +692,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     group: 'macro',
     order: 85,
     chips: ['fundamental'],
-    summary: { zh: 'WDI、GEM 等数据库的宏观指标（年 / 季 / 月）与 Pink Sheet 商品月度价；免 Key。', en: 'Macro indicators from databases such as WDI and GEM (annual/quarterly/monthly) plus Pink Sheet monthly commodity prices; no key needed.' },
-    coverage: { zh: '指标序列（按指标 / 国家 / 时间，WDI、GEM、WGI、QPSD 等可走平铺接口的数据库）、指标目录、国家与 71 个数据库清单；Pink Sheet 商品月度价与 2010=100 指数', en: 'Indicator series by indicator, country and period (flat-query databases such as WDI, GEM, WGI and QPSD), the indicator catalogue, countries and the list of 71 databases; Pink Sheet monthly commodity prices and 2010=100 indices' },
+    summary: { zh: 'World Bank 全部 71 个数据库的指标（含 IDS / ICP / PEFA 多维库）与 Pink Sheet 商品月度价；免 Key。', en: 'Indicators from all 71 World Bank databases (including multidimensional IDS / ICP / PEFA) plus Pink Sheet monthly commodity prices; no key needed.' },
+    coverage: { zh: '指标序列（按指标 / 国家 / 时间；WDI、GEM 等平铺，IDS、WDA、ICP、PEFA 等用 dimensions 选第 4 维）、指标目录、国家、71 个数据库清单、维度取值；Pink Sheet 商品月度价与 2010=100 指数', en: 'Indicator series by indicator, country and period (flat for WDI/GEM; dimensions for the 4-dimension IDS/WDA/ICP/PEFA), the indicator catalogue, countries, the list of 71 databases and dimension values; Pink Sheet monthly commodity prices and 2010=100 indices' },
     docs: `${REPO}/integrations/dsh-invest-provider-worldbank`,
   },
 ];

@@ -139,6 +139,11 @@ export interface DatasetProvider {
   readonly cacheTtlMs?: number;
   /** 单份载荷上限，缺省 {@link DATASET_PAYLOAD_MAX_BYTES}。 */
   readonly maxBytes?: number;
+  /**
+   * 单次读的超时（毫秒）。缺省用 reader 的全局超时（8s）；上游冷启动要十几秒的
+   * 数据源可以在这里放宽。非正数 / NaN 按没给处理。
+   */
+  readonly readTimeoutMs?: number;
   /** 现在读到的最新载荷版本；缺省 1。 */
   readonly current?: number;
   /**

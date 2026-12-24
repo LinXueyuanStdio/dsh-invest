@@ -20,6 +20,20 @@
   message 元素）→ 折 `bad-args`；429 → `rate-limited`；其它 HTTP / 形状变化 → `upstream-error`。
 - `from` 缺省从 1960 起（不按 limit 往前推：QPSD / GEM 的数据有滞后，推出来的窗口可能
   整个落在数据之后）。
+- **多维数据库也能读了**：4 维库（IDS / WDA / ICP / PEFA / GDL / DSI / FPN / FPA …）走
+  `/v2/sources/{source}/{concept}/{value}/.../data`；`worldbank:indicator` 新增 `dimensions`
+  参数（如 `{ "counterpartArea": "730" }`）指定第 4 个维度，reading 多一个 `dimensions`
+  数组（concept / id / label）。平铺接口被 message 120 / 175 拒绝时自动查 concepts 并提示
+  缺哪个维度；多维 XML `<wb:error id="160">` 折成 `not-covered`。
+- 新增 `worldbank:dimensions`：一个数据库的维度清单，以及某个维度的取值表（`dimension`
+  参数；`limit` / `offset` 翻页）。至此 71 个 source 全有读路径：56 个平铺（含 50 SNT
+  次国家 Population，要按它的码表给具体国家）、14 个 4 维库走多维接口、1 个无数据（85 SNG）。
+- `country` 参数的 `all` 保持小写（上游 `country/ALL` 回 400 HTML，`country/all` 才是全部
+  国家）—— 17 个只有 `country/all` 才有数据的库靠它。
+- `worldbank:sources` 每行加 `conceptCount`（3 = 平铺接口，4 = 多维接口）。
+- 宿主 `DatasetProvider` 新增可选 `readTimeoutMs`：worldbank 的 indicator / indicators /
+  dimensions 分别放宽到 60 / 20 / 90 秒（多维库冷请求 6–24 秒、50 SNT 39 秒，8 秒缺省会把
+  它们砍掉；CDN 热了以后是毫秒级）。
 
 ## 0.6.3 - 2026-12-14
 

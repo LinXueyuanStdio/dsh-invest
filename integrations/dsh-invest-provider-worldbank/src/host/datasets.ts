@@ -52,9 +52,9 @@ import {
 
 /** 带数据面错误码的异常；核心按 `code` 折成客户端错误码。 */
 export class DatasetError extends Error {
-  readonly code: 'bad-args' | 'rate-limited' | 'upstream-error';
+  readonly code: 'bad-args' | 'rate-limited' | 'not-covered' | 'upstream-error';
 
-  constructor(code: 'bad-args' | 'rate-limited' | 'upstream-error', message: string) {
+  constructor(code: 'bad-args' | 'rate-limited' | 'not-covered' | 'upstream-error', message: string) {
     super(message);
     this.name = 'DatasetError';
     this.code = code;

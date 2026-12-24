@@ -167,6 +167,14 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
   const timeoutMs = options.readTimeoutMs ?? DEFAULT_READ_TIMEOUT_MS;
   const warn = options.warn ?? ((): void => {});
 
+  /** 单次读的超时：provider 可以声明更长，坏值回退到 reader 的缺省。 */
+  const timeoutOf = (provider: DatasetProvider): number => {
+    const declared = provider.readTimeoutMs;
+    return typeof declared === 'number' && Number.isFinite(declared) && declared > 0
+      ? declared
+      : timeoutMs;
+  };
+
   const entries = new Map<string, CacheEntry>();
   const failures = new Map<string, FailureEntry>();
   const inFlight = new Map<string, Promise<DatasetReadResult>>();
@@ -342,6 +350,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       else outer.addEventListener('abort', onOuterAbort, { once: true });
     }
 
+    const limitMs = timeoutOf(provider);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timed = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
@@ -349,7 +358,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
         // （它不响应 signal 也不影响本次返回值 —— race 已经落定）。
         controller.abort();
         reject(READ_TIMEOUT);
-      }, timeoutMs);
+      }, limitMs);
     });
 
     /**
@@ -416,7 +425,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       }
       const code = error === READ_TIMEOUT ? 'upstream-error' : classify(provider, error);
       const message = error === READ_TIMEOUT
-        ? `${provider.id}: 读取超时(${timeoutMs}ms)`
+        ? `${provider.id}: 读取超时(${limitMs}ms)`
         : `${provider.id}: ${describeError(error)}`;
       return settleFailure(code, message);
     } finally {

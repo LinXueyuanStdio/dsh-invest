@@ -11,6 +11,7 @@ dataset:  worldbank:indicator      （按指标 + 国家 / 地区取年 / 季 / 
 dataset:  worldbank:indicators     （一个数据库的指标目录，可按关键字过滤）
 dataset:  worldbank:countries      （国家与聚合地区的代码 / 地区 / 收入组 / 首都）
 dataset:  worldbank:sources        （71 个数据库的 id / 代码 / 名称 / 更新时间）
+dataset:  worldbank:dimensions     （一个数据库的维度，以及某个维度的取值表）
 ```
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
@@ -96,9 +97,14 @@ dataset:  worldbank:sources        （71 个数据库的 id / 代码 / 名称 / 
 
 ## `worldbank:indicator`（指标序列）
 
-Open Data API v2 的 `GET /v2/country/{country}/indicator/{indicator}`：同一指标在一组
-国家上的观测。指标 id 不硬编码，任何数据库里的任何指标都能用
-（代码先从 `worldbank:indicators` 找）。
+World Bank 的指标有两种读法，由 `source` 有多少个维度决定：
+
+- **3 维库（55 个：WDI / GEM / WGI / QPSD …）**：`GET /v2/country/{country}/indicator/{indicator}`。
+- **4 维库（IDS / WDA / ICP / PEFA / GDL / DSI / FPN / FPA 等）**：第 4 个维度
+  （Counterpart-Area / Version / Classification / Sector）由 `dimensions` 参数指定，走
+  `GET /v2/sources/{source}/{concept}/{value}/.../data`。见下「多维库」。
+
+指标 id 不硬编码，代码先从 `worldbank:indicators` 找。
 
 ### 参数
 
@@ -111,6 +117,7 @@ Open Data API v2 的 `GET /v2/country/{country}/indicator/{indicator}`：同一�
 | `from` | 否 | 起始期：`YYYY`（年）/ `YYYY-MM`（月）/ `YYYY-Qn`（季）；也收上游写法 `2024M06` / `2024Q2`。缺省回看 `max(60, 4×limit)` 个周期（不早于 1960） |
 | `to` | 否 | 结束期，格式同 `from`；缺省当前周期（UTC） |
 | `limit` | 否 | **每条序列**保留最新多少个观测，1–500，缺省 60 |
+| `dimensions` | 否 | 4 维库的额外维度过滤，如 `{ "counterpartArea": "730" }`、`{ "classification": "CD" }`；键名大小写不敏感（`counterpartArea` 与 `Counterpart-Area` 等价），值可多个用 `;` 分隔。**4 维库必须给**，3 维库不要传 |
 
 - **日期形状或 `frequency` 决定频率**：`/v2/...?date=2024` 回年度，`date=2024M06` 回月度，
   `date=2024Q2` 回季度 —— 不是由指标决定。同一个 GEM 指标既能取年度也能取月度。
@@ -122,11 +129,29 @@ Open Data API v2 的 `GET /v2/country/{country}/indicator/{indicator}`：同一�
   完成。给了 `from` 就按给的来。
 - 一次 read 最多 12 条序列（指标数 × 国家数）。超过 25000 行观测会以 `bad-args` 拒绝，
   要求缩小 `from` / `to` 或减少指标 / 国家。
-- **dataset 读超时是 8 秒**：`from` 给得很早 + 月度 / 季度 + 12 条序列时，上游一次可能要
-  十几秒（实测 GEM 月度从 1960 起的冷请求 12.76 s）→ `upstream-error`。先用缺省窗口，
-  或缩小 `from` / 减少指标 / 国家。
+- **读超时放宽到 60 秒**（`readTimeoutMs = 60_000`）：多维库冷请求实测 6–24 秒、
+  50 SNT 的冷读 39 秒、GEM 月度从 1960 起 12.76 s，宿主缺省的 8 秒直接把它们砍掉。
+  `from` 给得很早 + 月度 / 季度 + 12 条序列仍可能超时 → `upstream-error`；先用缺省窗口，
+  或缩小 `from` / 减少指标 / 国家。上游 CDN 会缓存响应，同一个请求热了以后是毫秒级。
 - 上游不支持服务端排序：本包按 `(country.id, indicator.id)` 排 readings，`points`
   升序（旧 → 新）。`value: null` 是缺测，跳过，绝不当 0。
+
+### 多维库（4 维）
+
+- 维度名因库而异：IDS / DSI = `Counterpart-Area`、WDA = `Version`、ICP / PEFA / FPN /
+  FPA = `Classification`、GDL = `Sector`。`worldbank:dimensions` 能查某个库有哪些维度、
+  每个维度有哪些取值 id（例如 IDS 的 Counterpart-Area `730` = China、`994` = Multiple Lenders）。
+- 给了 `dimensions` 时一次请求直达：`/v2/sources/6/country/CHN/series/DT.AMT.DECB.CD/time/all/counterpart-area/730/data`。
+  `time` 固定 `all`，由本包按 `from` / `to` 窗口过滤（Time 是 `YR…` 码，接口没有区间语法）。
+- 没有 `dimensions` 时先试平铺接口：被上游 message 120 / 175 拒绝、而该库 concepts 多于 3 个时，
+  查 concepts 并提示缺哪个维度。
+- 额外维度**必须明说**（没有「省略 = all」的默认）：`all` 是笛卡尔积，IDS 单国单指标全取
+  就是 19,456 行 / 6.3 MB。显式写 `all` 也会被 5000 行的上限挡住（本包 `ADVANCED_ROWS_MAX`）。
+- 多维响应的 reading 多一个 `dimensions` 数组（concept / id / label）；`country` /
+  `indicator` 主结构相同。Time 的 `YR2024` → `2024`，PEFA 的 `YR200506` → `2005-06`。
+- 多维接口的响应是对象 `{page,pages,total,source:{data:[{variable:[…],value}]}}`，不是
+  `[meta, rows]`；错误是 HTTP 200 的 XML `<wb:error id="160">` → 本包折成 `not-covered`
+  （这组维度没有数据，或维度值无效）。维度给错时本包会查 concepts 给出可操作的 `bad-args`。
 
 ### 载荷
 
@@ -231,13 +256,59 @@ Open Data API v2 的 `GET /v2/country/{country}/indicator/{indicator}`：同一�
 ```json
 {
   "sources": [
-    { "id": "2", "code": "WDI", "name": "World Development Indicators", "lastUpdated": "2026-12-16" }
+    { "id": "2", "code": "WDI", "name": "World Development Indicators", "lastUpdated": "2026-12-16", "conceptCount": 3 }
   ]
 }
 ```
 
+`conceptCount` = 这个库有几个维度：**3** 走平铺接口，**4** 要走多维接口（`dimensions` 参数）。
+
 用来挑 `worldbank:indicator` / `worldbank:indicators` 的 `source`：2 = WDI、15 = GEM
 （Global Economic Monitor，月度）、3 = WGI、6 = IDS、16 = HNP、20 = QPSD、22 = QEDS……
+
+## 覆盖（71 个 source）
+
+- **56 个**走平铺接口（WDI / GEM / WGI / HNP / GDS / QPSD / QEDS / ESG …，含 `50 SNT`）。
+  `50 SNT`（Subnational Population）的 Country 是 2033 个次国家单元，且 `country=all`
+  一次 34,561 行超过单次 25,000 行上限 —— 要按它的码表给具体国家（如 `AFG`）；冷读
+  实测 39 秒。
+- **14 个 4 维库**要多维接口：6 IDS、57 WDA、62 ICP 2011、67 PF1、68 PEFA 2016、
+  71 ICP 2005、78 ICP 2017、79 GRP、80 GDL、81 DSI、88 FPN、90 ICP 2021、91 CRP、93 FPA。
+- **1 个无数据**：`85 SNG`（PEFA_2021_SNG，0 个指标）。
+- 完整清单、按库的额外维度与实测样例见仓库本地调研文档
+  `docs/superpowers/specs/2026-12-24-worldbank-all-sources-inventory.md`。
+
+## `worldbank:dimensions`（维度与维度取值）
+
+4 维库的 `dimensions` 参数要填维度值的 id，这个 dataset 就是查它用的。
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `source` | 否 | 数据库 id，缺省 2（WDI）；4 维库要显式给 |
+| `dimension` | 否 | 维度名（`Counterpart-Area` / `classification` / `sector` / `version`；大小写不敏感）。不给时只列这个库有哪些维度 |
+| `limit` | 否 | 每页取值条数，1–500，缺省 100 |
+| `offset` | 否 | 偏移，须为 `limit` 的整数倍 |
+
+载荷：
+
+```json
+{
+  "source": { "id": "6", "name": "International Debt Statistics" },
+  "concepts": ["Country", "Series", "Time", "Counterpart-Area"],
+  "dimension": "Counterpart-Area",
+  "total": 304,
+  "matched": 304,
+  "offset": 0,
+  "limit": 3,
+  "values": [{ "id": "001", "name": "Austria" }]
+}
+```
+
+- `concepts` 是这个数据库的维度列表；没给 `dimension` 时 `total` 0、`values` 为空。
+- 维度取值表上游没有服务端按名查找（`search=` 被忽略），只能按 `limit` / `offset` 翻。
+  IDS 的 Counterpart-Area 是 304 条（`730` = China、`994` = Multiple Lenders）；WDA 的
+  Series 码表 2836 条，单页最多 500 条，冷请求可能十几到几十秒 —— 所以这个 dataset 的
+  读超时放宽到 90 秒。
 
 ## 缓存与限流
 
@@ -245,7 +316,9 @@ Open Data API v2 的 `GET /v2/country/{country}/indicator/{indicator}`：同一�
   一次，文件 ~0.6 MB）。一次 read 只下载一次 xlsx：链接逐次读取（页面改版会换 doc hash），
   解析、组筛、时间裁剪与 `limit` 全在内存里做。
 - `worldbank:indicator` / `worldbank:indicators`：**6 小时**；`worldbank:countries` /
-  `worldbank:sources`：**24 小时**（上游 metadata 少变）。
+  `worldbank:sources` / `worldbank:dimensions`：**24 小时**（上游 metadata 少变）。
+- 读超时（provider 声明的 `readTimeoutMs`，宿主缺省 8 秒）：指标 60 秒、指标目录 20 秒、
+  维度 90 秒；其它 dataset 用缺省。
 - 不设 API Key。出站一律走宿主 `port.fetchJson`（代理、超时归核心），本包只补
   `user-agent`。
 - 错误映射：

@@ -23,6 +23,9 @@ export const COUNTRIES_DATASET = 'worldbank:countries';
 /** `worldbank:sources`：世界银行的数据库（source）清单。 */
 export const SOURCES_DATASET = 'worldbank:sources';
 
+/** `worldbank:dimensions`：一个数据库的维度（concept）与某个维度的取值表。 */
+export const DIMENSIONS_DATASET = 'worldbank:dimensions';
+
 /** 上游根地址。 */
 export const API_BASE = 'https://api.worldbank.org/v2';
 
@@ -74,11 +77,34 @@ export const CATALOG_SCAN_MAX = 2000;
 /** 指标数据每次请求的上游分页大小（API 接受 25000）。 */
 export const INDICATOR_PAGE_SIZE = 25000;
 
-/** 一次 read 最多从上游收多少行观测（超过就要求缩小查询）。 */
+/** 平铺接口一次 read 最多从上游收多少行观测（超过就要求缩小查询）。 */
 export const INDICATOR_ROWS_MAX = 25000;
+
+/**
+ * 多维接口一次 read 最多收多少行。
+ *
+ * 多维查询的 `all` 是笛卡尔积：IDS 的 `time=all` × `counterpart-area=all` 是
+ * 19,456 行 / 6.3 MB。这个上限比平铺接口低得多 —— 多维行更胖，而且没有 `date`
+ * 参数能先让上游把时间裁掉。
+ */
+export const ADVANCED_ROWS_MAX = 5000;
 
 /** 序列类 dataset 的轮询下限与读缓存：六小时。 */
 export const INDICATOR_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * 指标序列的单次读超时。
+ *
+ * 多维库冷请求实测 6–24 秒，50 SNT 的冷读 39 秒（CDN 变热后 < 1 秒）—— 宿主缺省的
+ * 8 秒会直接把它砍掉；放宽到 60 秒，热 cache 仍然是毫秒级。
+ */
+export const INDICATOR_READ_TIMEOUT_MS = 60_000;
+
+/** 指标目录的单次读超时（整份 source 指标表 4–8 秒）。 */
+export const CATALOG_READ_TIMEOUT_MS = 20_000;
+
+/** 维度取值表的单次读超时（WDA 的 2836 个 series 码表实测 58 秒）。 */
+export const DIMENSION_READ_TIMEOUT_MS = 90_000;
 
 /** 目录类 dataset 的轮询下限与读缓存：六小时。 */
 export const CATALOG_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -98,10 +124,20 @@ export interface NamedRef {
   readonly name: string;
 }
 
+/** 多维库的额外维度取值（Country / Series / Time 以外的那几个）。 */
+export interface ReadingDimension {
+  /** 上游的 concept 名，如 `Counterpart-Area`。 */
+  readonly concept: string;
+  readonly id: string;
+  readonly label: string;
+}
+
 /** `worldbank:indicator` 的一条序列。 */
 export interface IndicatorReading {
   readonly country: NamedRef;
   readonly indicator: NamedRef;
+  /** 多维库的额外维度；3 维库没有这个字段。 */
+  readonly dimensions?: readonly ReadingDimension[];
   /** 升序（旧 → 新）。 */
   readonly points: readonly SeriesPoint[];
 }
@@ -162,11 +198,34 @@ export interface SourceInfo {
   readonly code: string;
   readonly name: string;
   readonly lastUpdated: string | null;
+  /** 这个库有几个维度：3 走平铺接口，4 要走多维接口（见 worldbank:dimensions）。 */
+  readonly conceptCount: number;
 }
 
 /** `worldbank:sources` 的载荷。 */
 export interface SourcesPayload {
   readonly sources: readonly SourceInfo[];
+}
+
+/** `worldbank:dimensions` 的一个维度取值。 */
+export interface DimensionValueInfo {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** `worldbank:dimensions` 的载荷。 */
+export interface DimensionsPayload {
+  readonly source: NamedRef;
+  /** 这个数据库的全部维度（concept id，如 Country / Series / Time / Counterpart-Area）。 */
+  readonly concepts: readonly string[];
+  /** 问到的是哪个维度（`dimension` 参数原样）。 */
+  readonly dimension?: string;
+  /** 该维度的取值总数；没问维度时为 0。 */
+  readonly total: number;
+  readonly matched: number;
+  readonly offset: number;
+  readonly limit: number;
+  readonly values: readonly DimensionValueInfo[];
 }
 
 /**
@@ -250,3 +309,12 @@ export function currentPeriod(now: Date, granularity: Granularity): string {
   if (granularity === 'quarter') return `${year}-Q${Math.floor(month / 3) + 1}`;
   return `${year}-${String(month + 1).padStart(2, '0')}`;
 }
+
+/** 维度取值的每页条数下限。 */
+export const DIMENSION_LIMIT_MIN = 1;
+
+/** 维度取值的每页条数上限。 */
+export const DIMENSION_LIMIT_MAX = 500;
+
+/** 维度取值缺省每页条数。 */
+export const DIMENSION_LIMIT_DEFAULT = 100;

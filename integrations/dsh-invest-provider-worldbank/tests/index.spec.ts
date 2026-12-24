@@ -28,6 +28,7 @@ describe('apply', () => {
       'worldbank:indicators',
       'worldbank:countries',
       'worldbank:sources',
+      'worldbank:dimensions',
     ]);
     expect(datasets[0]!.plugin).toBe('dsh-invest-provider-worldbank');
     for (const dispose of disposers) dispose();

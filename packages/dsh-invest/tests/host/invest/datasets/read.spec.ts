@@ -103,6 +103,32 @@ it('times out a hanging read with a retryable error', async () => {
   expect(await pending).toMatchObject({ ok: false, error: { code: 'upstream-error', retryable: true } });
 });
 
+it('lets a provider declare a longer read timeout (slow upstream)', async () => {
+  vi.useFakeTimers();
+  let finish: (value: unknown) => void = () => {};
+  const provider = {
+    ...makeProvider(),
+    readTimeoutMs: 20_000,
+    read: () => new Promise((resolve) => { finish = resolve; }),
+  };
+  const reader = createDatasetReader({ port, readTimeoutMs: 8_000 });
+  const pending = reader.read(provider, {});
+  await vi.advanceTimersByTimeAsync(9_000);
+  finish({ rows: [] });
+  expect(await pending).toMatchObject({ ok: true });
+});
+
+it('ignores a bad provider read timeout (0 / NaN / negative) and falls back to the default', async () => {
+  vi.useFakeTimers();
+  for (const declared of [0, -1, Number.NaN]) {
+    const provider = { ...makeProvider(), id: `x:bad-${declared}`, readTimeoutMs: declared, read: () => new Promise(() => {}) };
+    const reader = createDatasetReader({ port, readTimeoutMs: 8_000 });
+    const pending = reader.read(provider, {});
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(await pending).toMatchObject({ ok: false, error: { code: 'upstream-error' } });
+  }
+});
+
 it('treats missing params as an empty object when keying and validating', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(1_000);

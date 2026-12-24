@@ -23,6 +23,7 @@ import {
   INDICATOR_DATASET,
   INDICATORS_DATASET,
   SOURCES_DATASET,
+  DIMENSIONS_DATASET,
   apiPeriod,
   currentPeriod,
   granularityOf,
@@ -94,13 +95,14 @@ function providerOf(id: string): DatasetProvider {
 const SIGNAL = new AbortController().signal;
 
 describe('声明', () => {
-  it('四个只读 dataset，id 与周期都对', () => {
+  it('五个只读 dataset，id 与周期都对', () => {
     const all = worldbankOpenDatasets({ now: () => NOW });
     expect(all.map((one) => one.id)).toEqual([
       INDICATOR_DATASET,
       INDICATORS_DATASET,
       COUNTRIES_DATASET,
       SOURCES_DATASET,
+      DIMENSIONS_DATASET,
     ]);
     for (const one of all) expect(one.subscribe).toBeUndefined();
     const indicator = providerOf(INDICATOR_DATASET);
@@ -108,8 +110,16 @@ describe('声明', () => {
     expect(indicator.cacheTtlMs).toBe(6 * 60 * 60 * 1000);
     expect(providerOf(COUNTRIES_DATASET).minIntervalMs).toBe(24 * 60 * 60 * 1000);
     expect(providerOf(SOURCES_DATASET).minIntervalMs).toBe(24 * 60 * 60 * 1000);
+    // 慢源（多维库冷请求 6–24 秒）用 provider 自己声明的读超时，不缺省 8 秒。
+    expect(indicator.readTimeoutMs).toBe(60_000);
+    expect(providerOf(INDICATORS_DATASET).readTimeoutMs).toBe(20_000);
+    expect(providerOf(DIMENSIONS_DATASET).readTimeoutMs).toBe(90_000);
+    expect(providerOf(COUNTRIES_DATASET).readTimeoutMs).toBeUndefined();
+    expect(Object.keys(providerOf(DIMENSIONS_DATASET).params ?? {}).sort()).toEqual(
+      ['dimension', 'limit', 'offset', 'source'],
+    );
     expect(Object.keys(indicator.params ?? {}).sort()).toEqual(
-      ['country', 'frequency', 'from', 'indicator', 'limit', 'source', 'to'],
+      ['country', 'dimensions', 'frequency', 'from', 'indicator', 'limit', 'source', 'to'],
     );
     expect(Object.keys(providerOf(INDICATORS_DATASET).params ?? {}).sort()).toEqual(
       ['limit', 'offset', 'query', 'source'],
@@ -184,13 +194,14 @@ describe('indicatorParamsOf', () => {
     });
   });
 
-  it('指标代码保留大小写、国家代码转大写、重复去重', () => {
+  it('指标代码保留大小写、国家代码转大写、重复去重；all 保持小写', () => {
     const parsed = indicatorParamsOf({
       indicator: '1.0.HCount.1.90usd',
       country: 'chn; CHN ; usa',
     });
     expect(parsed.indicators).toEqual(['1.0.HCount.1.90usd']);
     expect(parsed.countries).toEqual(['CHN', 'USA']);
+    expect(indicatorParamsOf({ indicator: 'SP.POP.TOTL', country: 'ALL' }).countries).toEqual(['all']);
   });
 
   it('日期形状推断粒度；from 与 to 形状必须一致', () => {
@@ -662,16 +673,16 @@ describe('worldbank:sources', () => {
   it('读数据库清单并保留 id / code / name / lastUpdated', async () => {
     const fake = fakePort(() => ({
       body: [meta(2), [
-        { id: '2', lastupdated: '2026-12-16', name: 'World Development Indicators', code: 'WDI' },
-        { id: '15', lastupdated: '2026-12-09', name: 'Global Economic Monitor', code: 'GEM' },
+        { id: '2', lastupdated: '2026-12-16', name: 'World Development Indicators', code: 'WDI', concepts: '3' },
+        { id: '15', lastupdated: '2026-12-09', name: 'Global Economic Monitor', code: 'GEM', concepts: '3' },
       ]],
     }));
     const provider = providerOf(SOURCES_DATASET);
     const payload = await provider.read({ params: {}, port: fake.port, signal: SIGNAL }) as SourcesPayload;
     expect(payload).toEqual({
       sources: [
-        { id: '2', code: 'WDI', name: 'World Development Indicators', lastUpdated: '2026-12-16' },
-        { id: '15', code: 'GEM', name: 'Global Economic Monitor', lastUpdated: '2026-12-09' },
+        { id: '2', code: 'WDI', name: 'World Development Indicators', lastUpdated: '2026-12-16', conceptCount: 3 },
+        { id: '15', code: 'GEM', name: 'Global Economic Monitor', lastUpdated: '2026-12-09', conceptCount: 3 },
       ],
     });
     expect(new URL(fake.calls[0]!.url).pathname).toBe('/v2/sources');

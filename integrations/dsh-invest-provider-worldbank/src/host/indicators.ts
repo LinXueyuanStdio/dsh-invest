@@ -21,6 +21,7 @@
 
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
 import {
+  ADVANCED_ROWS_MAX,
   API_BASE,
   CATALOG_INTERVAL_MS,
   CATALOG_LIMIT_DEFAULT,
@@ -29,10 +30,17 @@ import {
   CATALOG_SCAN_MAX,
   COUNTRIES_DATASET,
   COUNTRY_CODE_MAX,
+  DIMENSIONS_DATASET,
+  DIMENSION_LIMIT_DEFAULT,
+  DIMENSION_LIMIT_MAX,
+  DIMENSION_LIMIT_MIN,
   GRANULARITIES,
   INDICATOR_CODE_MAX,
   INDICATOR_DATASET,
   INDICATOR_INTERVAL_MS,
+  INDICATOR_READ_TIMEOUT_MS,
+  CATALOG_READ_TIMEOUT_MS,
+  DIMENSION_READ_TIMEOUT_MS,
   INDICATOR_PAGE_SIZE,
   INDICATOR_ROWS_MAX,
   INDICATORS_DATASET,
@@ -53,12 +61,15 @@ import {
   shiftPeriod,
   type CountriesPayload,
   type CountryInfo,
+  type DimensionValueInfo,
+  type DimensionsPayload,
   type Granularity,
   type IndicatorCatalogPayload,
   type IndicatorInfo,
   type IndicatorPayload,
   type IndicatorReading,
   type NamedRef,
+  type ReadingDimension,
   type SourceInfo,
   type SourcesPayload,
 } from '../shared/indicators.ts';
@@ -108,6 +119,10 @@ function messageProblem(body: unknown): string | undefined {
   return parts.length === 0 ? 'Invalid value' : parts.join('; ');
 }
 
+/** 上游 `message` 错误体（HTTP 200 的 JSON）：4 维库会被平铺接口用它挡住。 */
+class WbRejectedError extends DatasetError {
+}
+
 /**
  * 把 `[meta, rows]` 解成一页；识别 `message` 错误体。
  * @param body - 响应体。
@@ -118,7 +133,7 @@ function messageProblem(body: unknown): string | undefined {
 function wbPageOf(body: unknown, what: string): WbPage {
   const problem = messageProblem(body);
   if (problem !== undefined) {
-    throw new DatasetError('bad-args', `World Bank 拒绝这次查询：${problem}（检查指标 / 国家 / 数据库 id 是否存在）。`);
+    throw new WbRejectedError('bad-args', `World Bank 拒绝这次查询：${problem}（检查指标 / 国家 / 数据库 id 是否存在）。`);
   }
   if (!Array.isArray(body) || body.length !== 2 || !isRecord(body[0])
     || (body[1] !== null && !Array.isArray(body[1]))) {
@@ -133,14 +148,12 @@ function wbPageOf(body: unknown, what: string): WbPage {
 }
 
 /**
- * 取一页 JSON；状态码 + 响应形状一起判。
+ * 发一次出站请求，把 HTTP 层错误折成数据面错误；响应体原样返回。
  * @param fetch - 出站面。
  * @param url - 完整地址。
- * @param what - 诊断里用的面名字。
- * @returns 解出来的一页。
- * @throws DatasetError `rate-limited` / `upstream-error`（`bad-args` 由 wbPageOf 抛）。
+ * @returns 响应体（JSON 对象 / 数组，或上游的 XML 文本）。
  */
-async function getPage(fetch: FetchJson, url: string, what: string): Promise<WbPage> {
+async function fetchBody(fetch: FetchJson, url: string): Promise<unknown> {
   let response: Awaited<ReturnType<FetchJson>>;
   try {
     response = await fetch(url, { headers: { 'user-agent': USER_AGENT } });
@@ -153,7 +166,105 @@ async function getPage(fetch: FetchJson, url: string, what: string): Promise<WbP
   if (response.status < 200 || response.status >= 300) {
     throw new DatasetError('upstream-error', `World Bank 返回 HTTP ${response.status}。`);
   }
-  return wbPageOf(response.body, what);
+  return response.body;
+}
+
+/**
+ * 取一页 JSON；状态码 + 响应形状一起判。
+ * @param fetch - 出站面。
+ * @param url - 完整地址。
+ * @param what - 诊断里用的面名字。
+ * @returns 解出来的一页。
+ * @throws DatasetError `rate-limited` / `upstream-error`（`bad-args` 由 wbPageOf 抛）。
+ */
+async function getPage(fetch: FetchJson, url: string, what: string): Promise<WbPage> {
+  return wbPageOf(await fetchBody(fetch, url), what);
+}
+
+/**
+ * 上游多维接口（concepts / 维度取值 / 高级数据）的错误是 HTTP 200 的 XML，
+ * 即便 URL 带了 `format=json`。
+ * @param body - 响应体。
+ * @returns 提取出的错误文本；不是 XML 错误时 undefined。
+ */
+function xmlErrorOf(body: unknown): string | undefined {
+  if (typeof body !== 'string' || !body.includes('<wb:error')) return undefined;
+  const key = /<wb:message\b[^>]*\bkey="([^"]*)"/.exec(body)?.[1];
+  const message = />([^<]*)<\/wb:message>/.exec(body)?.[1]?.trim();
+  const parts = [key, message].filter((one): one is string => one !== undefined && one !== '');
+  return parts.length === 0 ? 'World Bank error' : parts.join(': ');
+}
+
+/** 对象形状的一页（`{page,pages,per_page,total,source:[…]}`）。 */
+interface WbObjectPage {
+  readonly page: number;
+  readonly pages: number;
+  readonly total: number;
+  readonly body: Record<string, unknown>;
+}
+
+/**
+ * 解对象形状的响应。多维接口的 concepts / 维度取值 / 高级数据都是这个形状。
+ * @param body - 响应体。
+ * @param what - 诊断里用的面名字。
+ * @param code - XML 160 折成的数据面码（数据查询是 not-covered，码表查询是 bad-args）。
+ * @returns 对象页。
+ */
+function objectPageOf(
+  body: unknown,
+  what: string,
+  code: 'bad-args' | 'not-covered' = 'not-covered',
+): WbObjectPage {
+  const xml = xmlErrorOf(body);
+  if (xml !== undefined) {
+    throw new DatasetError(code, `World Bank ${what}：${xml}（这组维度组合没有数据，或维度值无效）。`);
+  }
+  if (!isRecord(body)) {
+    throw new DatasetError('upstream-error', `World Bank ${what}响应形状不认识（上游改版？）。`);
+  }
+  return {
+    page: numberOf(body['page']) ?? 1,
+    pages: numberOf(body['pages']) ?? 1,
+    total: numberOf(body['total']) ?? 0,
+    body,
+  };
+}
+
+/** concept 名 → 参数键：忽略大小写与非字母数字（`Counterpart-Area` ↔ `counterpartArea`）。 */
+function conceptKey(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/** concept 名 → URL 段（`Counterpart-Area` → `counterpart-area`）。 */
+function conceptPath(concept: string): string {
+  return concept.toLowerCase().replace(/\s+/g, '-');
+}
+
+/**
+ * 调用方给的维度键 → URL 段。
+ *
+ * 不查 concepts 时要靠它把 `counterpartArea` / `counterpart_area` / `Counterpart-Area`
+ * 都翻成 `counterpart-area`。全小写作键（`counterpartarea`）会翻错，那条路会 160，
+ * 再由 concepts 兜底给出提示。
+ */
+function dimensionPath(name: string): string {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/[\s_]+/g, '-')
+    .toLowerCase();
+}
+
+/** 在 dimensions 里按 conceptKey 找某个概念的值。 */
+function dimensionValue(
+  dimensions: Readonly<Record<string, string>> | undefined,
+  concept: string,
+): string | undefined {
+  if (dimensions === undefined) return undefined;
+  const key = conceptKey(concept);
+  for (const [name, value] of Object.entries(dimensions)) {
+    if (conceptKey(name) === key) return value;
+  }
+  return undefined;
 }
 
 /** 必填的字符串列表参数（`;` 或 `,` 分隔）。 */
@@ -176,11 +287,17 @@ function indicatorCodesOf(raw: unknown): readonly string[] {
   return codes;
 }
 
-/** 国家 / 聚合地区代码列表（统一大写）。 */
+/**
+ * 国家 / 聚合地区代码列表（统一大写）。
+ *
+ * 例外：`all` 必须保持小写 —— 上游 `country/ALL` 回 400 HTML，`country/all` 才是
+ * 「所有国家」。它也是读 17 个只有 `country/all` 才有数据的库的唯一入口。
+ */
 function countryCodesOf(raw: unknown): readonly string[] {
-  const codes = [...new Set(codesOf(raw, 'country').map((one) => one.toUpperCase()))];
+  const codes = [...new Set(codesOf(raw, 'country')
+    .map((one) => (one.toLowerCase() === 'all' ? 'all' : one.toUpperCase())))];
   for (const code of codes) {
-    if (code.length > COUNTRY_CODE_MAX || !/^[A-Z]{2,4}$/.test(code)) {
+    if (code.length > COUNTRY_CODE_MAX || !(code === 'all' || /^[A-Z]{2,4}$/.test(code))) {
       throw new DatasetError('bad-args', `country 不是合法的国家 / 地区代码（如 CHN、USA、WLD）：${code}`);
     }
   }
@@ -240,6 +357,45 @@ function frequencyOf(raw: unknown): Granularity | undefined {
   return raw as Granularity;
 }
 
+/**
+ * 多维库的额外维度过滤参数。键按 {@link conceptKey} 规范化（`Counterpart-Area` 与
+ * `counterpartArea` 等价），值是 `;` 连接的维度 id 列表。
+ * @param raw - 调用方参数。
+ * @returns 规范化后的映射；没给时 undefined。
+ * @throws DatasetError `bad-args`。
+ */
+function dimensionsOf(raw: unknown): Readonly<Record<string, string>> | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    throw new DatasetError('bad-args', 'dimensions 必须是对象，如 { "counterpartArea": "730" }。');
+  }
+  const out: Record<string, string> = {};
+  for (const [rawName, value] of Object.entries(raw)) {
+    const name = rawName.trim();
+    const key = conceptKey(name);
+    if (key === '') throw new DatasetError('bad-args', 'dimensions 的键不能是空串。');
+    if (key === 'country' || key === 'series' || key === 'time') {
+      throw new DatasetError(
+        'bad-args',
+        `dimensions 里不要写 ${name}：国家用 country，指标用 indicator，时间用 from / to。`,
+      );
+    }
+    const parts: string[] = [];
+    for (const one of Array.isArray(value) ? value : [value]) {
+      if (typeof one !== 'string' && typeof one !== 'number') {
+        throw new DatasetError('bad-args', `dimensions.${name} 的值必须是字符串或字符串数组。`);
+      }
+      for (const piece of String(one).split(';')) {
+        const token = piece.trim();
+        if (token !== '') parts.push(token);
+      }
+    }
+    if (parts.length === 0) throw new DatasetError('bad-args', `dimensions.${name} 不能为空。`);
+    out[name] = parts.join(';');
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
+}
+
 /** `worldbank:indicator` 规范化后的参数。 */
 export interface IndicatorParams {
   readonly indicators: readonly string[];
@@ -249,6 +405,8 @@ export interface IndicatorParams {
   readonly from?: string;
   readonly to?: string;
   readonly limit: number;
+  /** 多维库的额外维度（见 {@link dimensionsOf}）；3 维库没有这个字段。 */
+  readonly dimensions?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -283,6 +441,7 @@ export function indicatorParamsOf(params: Readonly<Record<string, unknown>>): In
   if (from !== undefined && to !== undefined && from > to) {
     throw new DatasetError('bad-args', `from（${from}）不能晚于 to（${to}）。`);
   }
+  const dimensions = dimensionsOf(params['dimensions']);
   return {
     indicators,
     countries,
@@ -291,6 +450,7 @@ export function indicatorParamsOf(params: Readonly<Record<string, unknown>>): In
     ...(from === undefined ? {} : { from }),
     ...(to === undefined ? {} : { to }),
     limit: integerOf(params['limit'], 'limit', LIMIT_MIN, LIMIT_MAX, LIMIT_DEFAULT),
+    ...(dimensions === undefined ? {} : { dimensions }),
   };
 }
 
@@ -436,14 +596,395 @@ export function parseIndicatorRows(
   return { readings };
 }
 
+/** 上游一个维度（concept）。 */
+interface WbConcept {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** 一个数据库的维度清单。 */
+interface ConceptList {
+  readonly source: NamedRef;
+  readonly concepts: readonly WbConcept[];
+}
+
 /**
- * 取 `worldbank:indicator` 的全部数据行；超过上限就报参数错而不是硬拉。
+ * 取一个数据库的维度清单（`/v2/sources/{id}/concepts`）。
+ * @param fetch - 出站面。
+ * @param source - 数据库 id。
+ * @returns 数据库名与维度。
+ */
+async function conceptsOf(fetch: FetchJson, source: string): Promise<ConceptList> {
+  const body = await fetchBody(fetch, `${API_BASE}/sources/${source}/concepts?format=json`);
+  const page = objectPageOf(body, '维度清单', 'bad-args');
+  const sourceNode = Array.isArray(page.body['source']) ? page.body['source'][0] : undefined;
+  if (!isRecord(sourceNode)) {
+    throw new DatasetError('upstream-error', 'World Bank 维度清单响应里没有 source。');
+  }
+  const sourceId = textOf(sourceNode['id']) ?? source;
+  const rawConcepts = Array.isArray(sourceNode['concept']) ? sourceNode['concept'] : [];
+  const concepts: WbConcept[] = [];
+  for (const entry of rawConcepts) {
+    if (!isRecord(entry)) continue;
+    const id = textOf(entry['id']);
+    if (id === undefined) continue;
+    concepts.push({ id, name: textOf(entry['value']) ?? id });
+  }
+  if (concepts.length === 0) {
+    throw new DatasetError('upstream-error', `World Bank 数据库 ${source} 的维度清单是空的。`);
+  }
+  return { source: { id: sourceId, name: textOf(sourceNode['name']) ?? sourceId }, concepts };
+}
+
+/** 规范时间 → 月序号区间（年 / 季 / 月 / 日各按整段算）。 */
+function ordinalOf(period: string): { readonly start: number; readonly end: number } | undefined {
+  if (/^\d{4}$/.test(period)) {
+    const year = Number(period);
+    return { start: year * 12, end: year * 12 + 11 };
+  }
+  if (/^\d{4}-\d{2}$/.test(period)) {
+    const one = Number(period.slice(0, 4)) * 12 + (Number(period.slice(5)) - 1);
+    return { start: one, end: one };
+  }
+  const quarter = /^(\d{4})-Q([1-4])$/.exec(period);
+  if (quarter !== null) {
+    const one = Number(quarter[1]) * 12 + (Number(quarter[2]) - 1) * 3;
+    return { start: one, end: one + 2 };
+  }
+  return undefined;
+}
+
+/** 一个规范时间是否落在窗口里（窗口两端按整段含端点，跨粒度也成立）。 */
+function inWindow(period: string, window: IndicatorWindow): boolean {
+  const span = ordinalOf(period);
+  const from = ordinalOf(window.from);
+  const to = ordinalOf(window.to);
+  if (span === undefined || from === undefined || to === undefined) return false;
+  return span.end >= from.start && span.start <= to.end;
+}
+
+/**
+ * 高级接口 Time 的 id → 规范时间。
+ *
+ * IDS 是 `YR2024`；PEFA 是 `YR200506`（2005 年 6 月，`value` 是 `Jun.05` 这种无法解析
+ * 的标签）—— 所以从 id 取。认不出时退回 `value` 的规范写法。
+ * @param id - Time 维度变量的 id。
+ * @param value - Time 维度变量的展示值。
+ * @returns 规范时间；都没有时为 undefined。
+ */
+function periodOfTimeId(id: string, value: string): string | undefined {
+  const match = /^YR(\d{4})(\d{2})?$/i.exec(id.trim());
+  if (match !== null) {
+    if (match[2] === undefined) return match[1];
+    const month = Number(match[2]);
+    return month >= 1 && month <= 12 ? `${match[1]}-${String(month).padStart(2, '0')}` : undefined;
+  }
+  return normalizePeriod(value);
+}
+
+/** 多维响应里的一条 `variable`。 */
+interface RawVariable {
+  readonly concept: string;
+  readonly id: string;
+  readonly value: string;
+}
+
+/** 多维响应的 `variable` 数组 → conceptKey → 变量。 */
+function variablesOf(raw: unknown): Map<string, RawVariable> {
+  const vars = new Map<string, RawVariable>();
+  if (!Array.isArray(raw)) return vars;
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const concept = textOf(entry['concept']);
+    const id = textOf(entry['id']);
+    if (concept === undefined || id === undefined) continue;
+    vars.set(conceptKey(concept), { concept, id, value: textOf(entry['value']) ?? id });
+  }
+  return vars;
+}
+
+/**
+ * 把多维接口的行折成 `{ readings }`。
+ *
+ * 多维响应是对象 `{page,pages,total,source:{name,data:[{variable:[{concept,id,value}],value}]}}`；
+ * `variable` 的顺序不稳定，所以按 `concept` 名取。Country / Series / Time 之外的概念
+ * 进 reading 的 `dimensions`（保留 concept / id / 标签）。
+ *
+ * @param body - 响应体。
+ * @param params - 规范化后的参数。
+ * @param window - 时间窗口。
+ * @returns 载荷。
+ * @throws DatasetError `upstream-error`（行的形状变了）。
+ */
+export function parseAdvancedRows(
+  body: unknown,
+  params: IndicatorParams,
+  window: IndicatorWindow,
+): IndicatorPayload {
+  const page = objectPageOf(body, '多维指标', 'not-covered');
+  const sourceNode = page.body['source'];
+  const data = isRecord(sourceNode) && Array.isArray(sourceNode['data'])
+    ? sourceNode['data']
+    : undefined;
+  if (data === undefined) {
+    throw new DatasetError('upstream-error', 'World Bank 多维指标响应里没有 source.data。');
+  }
+
+  const groups = new Map<string, {
+    country: NamedRef;
+    indicator: NamedRef;
+    dimensions: ReadingDimension[];
+    points: Array<{ date: string; value: number }>;
+  }>();
+
+  for (const raw of data) {
+    if (!isRecord(raw)) throw new DatasetError('upstream-error', 'World Bank 多维指标响应里有不是对象的行。');
+    const vars = variablesOf(raw['variable']);
+    const country = vars.get('country');
+    const series = vars.get('series');
+    const time = vars.get('time');
+    if (country === undefined || series === undefined || time === undefined) {
+      throw new DatasetError('upstream-error', 'World Bank 多维指标行缺 Country / Series / Time 维度。');
+    }
+    const period = periodOfTimeId(time.id, time.value);
+    const value = numberOf(raw['value']);
+    if (period === undefined || value === undefined) continue;
+    if (!inWindow(period, window)) continue;
+
+    const dimensions: ReadingDimension[] = [...vars.values()]
+      .filter((one) => {
+        const key = conceptKey(one.concept);
+        return key !== 'country' && key !== 'series' && key !== 'time';
+      })
+      .map((one) => ({ concept: one.concept, id: one.id, label: one.value }))
+      .sort((left, right) => compareText(left.concept, right.concept) || compareText(left.id, right.id));
+
+    const key = [country.id, series.id, ...dimensions.map((one) => `${one.concept}\u0001${one.id}`)]
+      .join('\u0000');
+    let group = groups.get(key);
+    if (group === undefined) {
+      group = {
+        country: { id: country.id, name: country.value },
+        indicator: { id: series.id, name: series.value },
+        dimensions,
+        points: [],
+      };
+      groups.set(key, group);
+    }
+    group.points.push({ date: period, value });
+  }
+
+  const readings: IndicatorReading[] = [...groups.values()].map((group) => ({
+    country: group.country,
+    indicator: group.indicator,
+    ...(group.dimensions.length === 0 ? {} : { dimensions: group.dimensions }),
+    points: group.points
+      .sort((left, right) => (ordinalOf(left.date)?.start ?? 0) - (ordinalOf(right.date)?.start ?? 0))
+      .slice(-params.limit),
+  }));
+  readings.sort((left, right) => compareText(left.country.id, right.country.id)
+    || compareText(left.indicator.id, right.indicator.id)
+    || compareText(
+      (left.dimensions ?? []).map((one) => `${one.concept}=${one.id}`).join('|'),
+      (right.dimensions ?? []).map((one) => `${one.concept}=${one.id}`).join('|'),
+    ));
+  return { readings };
+}
+
+/**
+ * 拼多维数据地址：`/v2/sources/{source}/{concept}/{value}/.../data`。
+ *
+ * 段顺序不影响结果（实测），这里按调用方给的顺序拼。多值用 `%3B`（分号编码）——
+ * 实测 URI 里直接写 `;` 也可以，编码后最稳。
+ * @param source - 数据库 id。
+ * @param segments - concept 段与值（已转成 URL 段名）。
+ * @param page - 页码（从 1 起）。
+ * @param perPage - 每页条数。
+ * @returns 完整地址。
+ */
+function advancedUrl(
+  source: string,
+  segments: readonly (readonly [string, string])[],
+  page: number,
+  perPage: number,
+): string {
+  const path = segments
+    .map(([concept, value]) => `/${concept}/${encodeURIComponent(value)}`)
+    .join('');
+  return `${API_BASE}/sources/${source}${path}/data?format=json&per_page=${perPage}&page=${page}`;
+}
+
+/**
+ * 多维接口的一次读：一次请求最多 `ADVANCED_ROWS_MAX` 行。
+ *
+ * `per_page` 直接给上限（不再用 per_page=1 探 total —— 多维请求本身就要 5–7 秒，
+ * 多一次探针就撞 8 秒读超时）。`meta.total` 超过上限就报参数错。
+ * @param fetch - 出站面。
+ * @param params - 规范化后的参数。
+ * @param window - 时间窗口。
+ * @param segments - concept 段与值。
+ * @returns 载荷。
+ */
+async function readAdvancedOnce(
+  fetch: FetchJson,
+  params: IndicatorParams,
+  window: IndicatorWindow,
+  segments: readonly (readonly [string, string])[],
+): Promise<IndicatorPayload> {
+  const page = objectPageOf(
+    await fetchBody(fetch, advancedUrl(params.source, segments, 1, ADVANCED_ROWS_MAX)),
+    '多维指标',
+    'not-covered',
+  );
+  if (page.total > ADVANCED_ROWS_MAX) {
+    throw new DatasetError(
+      'bad-args',
+      `这组维度组合有 ${page.total} 行观测，超过多维查询上限 ${ADVANCED_ROWS_MAX}；`
+      + '请收窄 dimensions（或减少 time）。',
+    );
+  }
+  if (page.total === 0) return { readings: [] };
+  const payload = parseAdvancedRows(page.body, params, window);
+  if (JSON.stringify(payload).length > 400_000) {
+    throw new DatasetError(
+      'bad-args',
+      '多维查询的结果载荷过大（超过约 400 KB）；请收窄 dimensions、缩小 from/to 或降低 limit。',
+    );
+  }
+  return payload;
+}
+
+/**
+ * 按 concepts 校验 dimensions（少了哪个、哪个不存在），全部合法时返回额外维度。
+ * @param concepts - 该库的维度。
+ * @param params - 规范化后的参数。
+ * @returns 额外维度。
+ * @throws DatasetError `bad-args`。
+ */
+function validateDimensions(
+  concepts: readonly WbConcept[],
+  params: IndicatorParams,
+): readonly WbConcept[] {
+  const extra = concepts.filter((one) => {
+    const key = conceptKey(one.id);
+    return key !== 'country' && key !== 'series' && key !== 'time';
+  });
+  if (extra.length === 0) {
+    throw new DatasetError(
+      'bad-args',
+      `数据库 ${params.source} 只有 3 个维度，走平铺接口，不要传 dimensions。`,
+    );
+  }
+  const extraKeys = new Set(extra.map((one) => conceptKey(one.id)));
+  const unknown = Object.keys(params.dimensions ?? {})
+    .filter((name) => !extraKeys.has(conceptKey(name)));
+  if (unknown.length > 0) {
+    throw new DatasetError(
+      'bad-args',
+      `数据库 ${params.source} 没有维度 ${unknown.join(' / ')}；它的额外维度是 ${extra.map((one) => one.id).join(' / ')}。`,
+    );
+  }
+  const missing = extra.filter((one) => dimensionValue(params.dimensions, one.id) === undefined);
+  if (missing.length > 0) {
+    const hint = missing.map((one) => `"${one.id}": "<维度值 id>"`).join('，');
+    throw new DatasetError(
+      'bad-args',
+      `数据库 ${params.source} 还有额外维度 ${missing.map((one) => one.id).join(' / ')}；`
+      + `先用 worldbank:dimensions（source=${params.source}）查维度取值，再用 dimensions: { ${hint} } 指定。`,
+    );
+  }
+  return extra;
+}
+
+/**
+ * 走多维接口读一个数据库。
+ *
+ * 给了 dimensions 时不先取 concepts：按 `country / series / time / 额外维度` 直接拼
+ * URL（省一次请求 —— 多维读本来就接近 8 秒读超时）。上游回 XML 160 时才去查
+ * concepts，把「少了哪个维度 / 维度名不对」讲清楚。没给 dimensions 时（从平铺失败
+ * 转过来）用已经取到的 concepts 校验并拼段。
+ * @param fetch - 出站面。
+ * @param params - 规范化后的参数。
+ * @param window - 时间窗口。
+ * @param listed - 已经取到的维度清单（省一次请求）。
+ * @returns 载荷。
+ */
+async function readAdvancedIndicator(
+  fetch: FetchJson,
+  params: IndicatorParams,
+  window: IndicatorWindow,
+  listed?: ConceptList,
+): Promise<IndicatorPayload> {
+  if (listed === undefined) {
+    const segments: (readonly [string, string])[] = [
+      ['country', params.countries.join(';')],
+      ['series', params.indicators.join(';')],
+      ['time', 'all'],
+      ...Object.entries(params.dimensions ?? {})
+        .map(([name, value]) => [dimensionPath(name), value] as const),
+    ];
+    try {
+      return await readAdvancedOnce(fetch, params, window, segments);
+    } catch (error) {
+      if (!(error instanceof DatasetError) || error.code !== 'not-covered') throw error;
+      const checked = await conceptsOf(fetch, params.source);
+      validateDimensions(checked.concepts, params);
+      throw error;
+    }
+  }
+  validateDimensions(listed.concepts, params);
+  const segments: (readonly [string, string])[] = listed.concepts.map((concept) => {
+    const key = conceptKey(concept.id);
+    if (key === 'country') return [conceptPath(concept.id), params.countries.join(';')] as const;
+    if (key === 'series') return [conceptPath(concept.id), params.indicators.join(';')] as const;
+    if (key === 'time') return [conceptPath(concept.id), 'all'] as const;
+    return [conceptPath(concept.id), dimensionValue(params.dimensions, concept.id) ?? 'all'] as const;
+  });
+  return readAdvancedOnce(fetch, params, window, segments);
+}
+
+/**
+ * `worldbank:indicator` 的读路径：3 维库走平铺接口。
+ *
+ * 不给 `dimensions` 时先按平铺读；上游用 message 120/175 拒绝、且这个库的 concepts
+ * 多于 3 个（4 维库）时改走多维接口。给了 `dimensions` 直接走多维。
  * @param fetch - 出站面。
  * @param params - 规范化后的参数。
  * @param window - 时间窗口。
  * @returns 载荷。
  */
 async function readIndicator(
+  fetch: FetchJson,
+  params: IndicatorParams,
+  window: IndicatorWindow,
+): Promise<IndicatorPayload> {
+  if (params.dimensions !== undefined) {
+    return readAdvancedIndicator(fetch, params, window);
+  }
+  try {
+    return await readFlatIndicator(fetch, params, window);
+  } catch (error) {
+    if (!(error instanceof WbRejectedError)) throw error;
+    let listed: ConceptList;
+    try {
+      listed = await conceptsOf(fetch, params.source);
+    } catch {
+      throw error;
+    }
+    if (listed.concepts.length <= 3) throw error;
+    return readAdvancedIndicator(fetch, params, window, listed);
+  }
+}
+
+/**
+ * 走平铺接口（`/v2/country/{country}/indicator/{indicator}`）取全部数据行；
+ * 超过上限就报参数错而不是硬拉。
+ * @param fetch - 出站面。
+ * @param params - 规范化后的参数。
+ * @param window - 时间窗口。
+ * @returns 载荷。
+ */
+async function readFlatIndicator(
   fetch: FetchJson,
   params: IndicatorParams,
   window: IndicatorWindow,
@@ -714,9 +1255,97 @@ async function readSources(fetch: FetchJson): Promise<SourcesPayload> {
       code: textOf(raw['code']) ?? '',
       name,
       lastUpdated: textOf(raw['lastupdated']) ?? null,
+      conceptCount: numberOf(raw['concepts']) ?? 0,
     };
   });
   return { sources };
+}
+
+/** `worldbank:dimensions` 规范化后的参数。 */
+export interface DimensionsParams {
+  readonly source: string;
+  readonly dimension?: string;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+/**
+ * 校验 `worldbank:dimensions` 的参数。
+ * @param params - 调用方参数。
+ * @returns 规范化后的参数。
+ * @throws DatasetError `bad-args`。
+ */
+export function dimensionsParamsOf(params: Readonly<Record<string, unknown>>): DimensionsParams {
+  const dimension = queryOf(params['dimension'], 'dimension');
+  return {
+    source: sourceOf(params['source']),
+    ...(dimension === undefined ? {} : { dimension }),
+    limit: integerOf(params['limit'], 'limit', DIMENSION_LIMIT_MIN, DIMENSION_LIMIT_MAX, DIMENSION_LIMIT_DEFAULT),
+    offset: integerOf(params['offset'], 'offset', 0, 1_000_000, 0),
+  };
+}
+
+/**
+ * 读一个数据库的维度，或某个维度的取值表。
+ *
+ * 取值表没有服务端按名过滤（`search=` 被忽略），所以只能按 `limit` / `offset`
+ * 直接翻上游页；`offset` 须为 `limit` 的整数倍。
+ * @param fetch - 出站面。
+ * @param params - 规范化后的参数。
+ * @returns 载荷。
+ */
+async function readDimensions(fetch: FetchJson, params: DimensionsParams): Promise<DimensionsPayload> {
+  const listed = await conceptsOf(fetch, params.source);
+  const concepts = listed.concepts.map((one) => one.id);
+  if (params.dimension === undefined) {
+    return {
+      source: listed.source,
+      concepts,
+      total: 0,
+      matched: 0,
+      offset: params.offset,
+      limit: params.limit,
+      values: [],
+    };
+  }
+  const wanted = listed.concepts.find((one) => conceptKey(one.id) === conceptKey(params.dimension as string));
+  if (wanted === undefined) {
+    throw new DatasetError(
+      'bad-args',
+      `数据库 ${params.source} 没有维度「${params.dimension}」；它有：${concepts.join(' / ')}。`,
+    );
+  }
+  if (params.offset % params.limit !== 0) {
+    throw new DatasetError('bad-args', 'offset 必须是 limit 的整数倍。');
+  }
+  const url = new URL(`${API_BASE}/sources/${params.source}/${encodeURIComponent(conceptPath(wanted.id))}/data`);
+  url.searchParams.set('format', 'json');
+  url.searchParams.set('per_page', String(params.limit));
+  url.searchParams.set('page', String(params.offset / params.limit + 1));
+  const page = objectPageOf(await fetchBody(fetch, url.toString()), '维度取值', 'bad-args');
+  const sourceNode = Array.isArray(page.body['source']) ? page.body['source'][0] : undefined;
+  const conceptNode = isRecord(sourceNode) && Array.isArray(sourceNode['concept'])
+    ? sourceNode['concept'][0]
+    : undefined;
+  const variable = isRecord(conceptNode) && Array.isArray(conceptNode['variable'])
+    ? conceptNode['variable']
+    : [];
+  const values: DimensionValueInfo[] = variable.map((raw) => {
+    if (!isRecord(raw)) throw new DatasetError('upstream-error', 'World Bank 维度取值里有不是对象的行。');
+    const id = textOf(raw['id']);
+    if (id === undefined) throw new DatasetError('upstream-error', 'World Bank 维度取值行缺 id。');
+    return { id, name: textOf(raw['value']) ?? id };
+  });
+  return {
+    source: listed.source,
+    concepts,
+    dimension: wanted.id,
+    total: page.total,
+    matched: page.total,
+    offset: params.offset,
+    limit: params.limit,
+    values,
+  };
 }
 
 /** 五个新 dataset 的构造选项（测试注入出站与时钟）。 */
@@ -726,9 +1355,9 @@ export interface WorldbankOpenDataOptions {
 }
 
 /**
- * 造 Open Data API 的四个 dataset（指标序列 / 指标目录 / 国家 / 数据库）。
+ * 造 Open Data API 的五个 dataset（指标序列 / 指标目录 / 国家 / 数据库 / 维度取值）。
  * @param options - 出站与时钟可注入（测试）。
- * @returns 四个只读 dataset。
+ * @returns 五个只读 dataset。
  */
 export function worldbankOpenDatasets(
   options: WorldbankOpenDataOptions = {},
@@ -739,11 +1368,12 @@ export function worldbankOpenDatasets(
     id: INDICATOR_DATASET,
     title: { zh: 'World Bank 指标数据', en: 'World Bank indicator data' },
     description: {
-      zh: '按指标与国家 / 地区取年 / 季 / 月观测（WDI、GEM 等可走平铺接口的数据库，1960 起）',
-      en: 'Annual, quarterly and monthly observations by indicator and country/area (flat-query World Bank databases such as WDI and GEM, since 1960)',
+      zh: '按指标与国家 / 地区取年 / 季 / 月观测；WDI、GEM 等走平铺接口，IDS 等 4 维库用 dimensions 选维度',
+      en: 'Annual, quarterly and monthly observations by indicator and country/area; flat for WDI/GEM and dimension-filtered for IDS and other 4-dimension databases',
     },
     minIntervalMs: INDICATOR_INTERVAL_MS,
     cacheTtlMs: INDICATOR_INTERVAL_MS,
+    readTimeoutMs: INDICATOR_READ_TIMEOUT_MS,
     params: {
       indicator: {
         type: 'string',
@@ -770,6 +1400,11 @@ export function worldbankOpenDatasets(
         maximum: LIMIT_MAX,
         description: `每条序列保留最新几个观测，缺省 ${LIMIT_DEFAULT}`,
       },
+      dimensions: {
+        type: 'object',
+        description: '4 维库的额外维度过滤，如 { "counterpartArea": "730" } 或 { "classification": "CD" }；'
+          + '键见 worldbank:dimensions，值可多个用 ; 分隔或 all。3 维库不要传',
+      },
     },
     async read(ctx) {
       const params = indicatorParamsOf(ctx.params);
@@ -787,6 +1422,7 @@ export function worldbankOpenDatasets(
     },
     minIntervalMs: CATALOG_INTERVAL_MS,
     cacheTtlMs: CATALOG_INTERVAL_MS,
+    readTimeoutMs: CATALOG_READ_TIMEOUT_MS,
     params: {
       source: {
         type: 'string',
@@ -841,5 +1477,38 @@ export function worldbankOpenDatasets(
     },
   };
 
-  return [indicator, indicators, countries, sources];
+  const dimensions: DatasetProvider = {
+    id: DIMENSIONS_DATASET,
+    title: { zh: 'World Bank 维度取值', en: 'World Bank dimension values' },
+    description: {
+      zh: '一个数据库的维度清单；给 dimension 时列出该维度的取值（4 维库的 dimensions 参数就靠它找 id）',
+      en: 'The dimensions of a database; give dimension to list its values (the ids used by dimensions on 4-dimension databases)',
+    },
+    minIntervalMs: META_INTERVAL_MS,
+    cacheTtlMs: META_INTERVAL_MS,
+    readTimeoutMs: DIMENSION_READ_TIMEOUT_MS,
+    params: {
+      source: {
+        type: 'string',
+        description: `数据库 id（见 worldbank:sources），缺省 ${SOURCE_DEFAULT} = World Development Indicators`,
+      },
+      dimension: {
+        type: 'string',
+        description: '维度名（如 Counterpart-Area / classification / sector / version；大小写不敏感）；不给时只列维度清单',
+      },
+      limit: {
+        type: 'integer',
+        minimum: DIMENSION_LIMIT_MIN,
+        maximum: DIMENSION_LIMIT_MAX,
+        description: `每页取值条数，缺省 ${DIMENSION_LIMIT_DEFAULT}`,
+      },
+      offset: { type: 'integer', minimum: 0, description: '偏移；须为 limit 的整数倍' },
+    },
+    async read(ctx) {
+      const params = dimensionsParamsOf(ctx.params);
+      return readDimensions(options.fetch ?? ctx.port.fetchJson, params);
+    },
+  };
+
+  return [indicator, indicators, countries, sources, dimensions];
 }
