@@ -7,7 +7,7 @@
 
 ### Added
 
-- **「世界」应用**：新增 `dsh-invest-app-world`，一级导航「世界」提供按 World Bank 发展指标着色的可旋转地球、十个议题与七十个策展指标（可搜索完整 WDI 目录）、国家档案、最多三国的对比、世界脉搏与全球分布切面；悬停时联动发展画像，可生成 AI 研究提示，并提供 `world.focus` 与 `world.compare` 两条动作。新增 `dsh-invest-provider-natural-earth`，提供 Natural Earth 的 177 个国家 / 地区简化国界。
+- **「世界」应用**：新增 `dsh-invest-app-world`，一级导航「世界」提供按 World Bank 发展指标着色的可旋转地球。地球占满工作区，HUD、议题栏、数据卡与数据面板覆盖在球面上；默认自动播放十一幕，联动指标、国家与着色方式，悬停时暂停并由用户操作接管。页面包含十个议题与七十个策展指标（可搜索完整 WDI 目录）、国家档案、最多三国的对比、世界脉搏与全球分布切面；悬停时联动发展画像，可生成 AI 研究提示，并提供 `world.focus` 与 `world.compare` 两条动作。新增 `dsh-invest-provider-natural-earth`，提供 Natural Earth 的 177 个国家 / 地区简化国界。
 - **World Bank 数据面**：`dsh-invest-provider-worldbank` 新增指标序列与目录、国家、71 个数据库的元数据、四维数据库维度和全球横截面六个 dataset；支持次国家区域、季度与月度期以及缺失 id。
 - **CoinGlass 加密衍生品**：新增 `dsh-invest-provider-coinglass`，提供清算、未平仓、资金费率、ETF 流量等 18 个 dataset，以及可从 168 条 REST 路径中任选一项的 `coinglass:api` 通用入口；加密货币页新增加密衍生品卡片区，覆盖清算榜、交易所排行、永续交易对、多空比、ETF 流量、期权最大痛点、交易所余额与期货基差。
 - **分时图扩展**：分时新增 5 日窗口与副图指标；5 日优先使用 5 分钟周期，缺源时回退到 1 分钟；进入分时在宽屏自动打开标的详情。
