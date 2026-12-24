@@ -70,7 +70,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 62 个数据源。 */
+/** 63 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -351,6 +351,17 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '币种简介、市场数据与相关链接；免 Key。', en: 'Coin profiles, market data and links; no key needed.' },
     coverage: { zh: '币种概况、市场数据与相关链接', en: 'Coin overview, market data and links' },
     docs: `${REPO}/integrations/dsh-invest-provider-coingecko`,
+    configurable: true,
+  },
+  {
+    package: 'dsh-invest-provider-coinglass',
+    title: { zh: 'CoinGlass 加密衍生品', en: 'CoinGlass crypto derivatives' },
+    group: 'crypto',
+    order: 35,
+    chips: ['snapshot'],
+    summary: { zh: '加密永续的清算、未平仓合约、资金费率历史与加密 ETF 日流量；需自备 CoinGlass API Key（数据来源 CoinGlass）。', en: 'Crypto perpetual liquidation, open interest, funding-rate history and daily crypto ETF flows; bring your own CoinGlass API key (Data Source: CoinGlass).' },
+    coverage: { zh: '按币种聚合的清算与未平仓合约、按交易所 / 交易对的资金费率、加密 ETF 日流量', en: 'Coin-aggregated liquidations and open interest, per-exchange and per-pair funding rates, and daily crypto ETF flows' },
+    docs: `${REPO}/integrations/dsh-invest-provider-coinglass`,
     configurable: true,
   },
   {

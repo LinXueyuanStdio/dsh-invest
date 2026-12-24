@@ -208,6 +208,10 @@
     - id: dsh-invest-provider-coingecko
       name: dsh-invest-provider-coingecko
 
+    # ── 加密衍生品指标:清算、未平仓合约、资金费率与 ETF 流量(需 API Key)────
+    - id: dsh-invest-provider-coinglass
+      name: dsh-invest-provider-coinglass
+
     # ── 券商:长桥(行情 + 交易执行器)──────────────────────────────────────
     - id: dsh-invest-provider-longbridge
       name: dsh-invest-provider-longbridge

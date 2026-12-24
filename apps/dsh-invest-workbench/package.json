@@ -81,6 +81,7 @@
     "dsh-invest-provider-cninfo": "workspace:^",
     "dsh-invest-provider-coindesk": "workspace:^",
     "dsh-invest-provider-coingecko": "workspace:^",
+    "dsh-invest-provider-coinglass": "workspace:^",
     "dsh-invest-provider-czce": "workspace:^",
     "dsh-invest-provider-defillama": "workspace:^",
     "dsh-invest-provider-dexscreener": "workspace:^",
