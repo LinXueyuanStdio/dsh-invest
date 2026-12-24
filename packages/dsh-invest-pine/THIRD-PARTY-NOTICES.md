@@ -7,8 +7,8 @@
 | 包 | 版本范围 | 许可证 | 分发方式 |
 |---|---|---|---|
 | [`pinets`](https://www.npmjs.com/package/pinets) | `^0.13.2` | AGPL-3.0-only | host 半 external(运行期依赖);client 半**打包** |
-| [`@luxalgo/vela-pinets`](https://www.npmjs.com/package/@luxalgo/vela-pinets) | `^0.3.6` | AGPL-3.0-only | client 半**打包** |
-| [`@luxalgo/vela`](https://www.npmjs.com/package/@luxalgo/vela) | `^0.11.2` | Apache-2.0 | 只打包 `@luxalgo/vela/plugin` 这个 chunk(由 `@luxalgo/vela-pinets` 依赖) |
+| [`@luxalgo/vela-pinets`](https://www.npmjs.com/package/@luxalgo/vela-pinets) | `^0.3.7` | AGPL-3.0-only | client 半**打包** |
+| [`@luxalgo/vela`](https://www.npmjs.com/package/@luxalgo/vela) | `^0.11.6` | Apache-2.0 | 只打包 `@luxalgo/vela/plugin` 这个 chunk(由 `@luxalgo/vela-pinets` 依赖) |
 | [`acorn`](https://www.npmjs.com/package/acorn) | `^8.14.0`(pinets 的 dist 内联 **8.16.0**) | MIT | client 半**打包**(pinets 的转译器依赖) |
 | [`acorn-walk`](https://www.npmjs.com/package/acorn-walk) | `^8.3.4`(pinets 的 dist 内联;产物里无版本字面量) | MIT | 同上 |
 | [`astring`](https://www.npmjs.com/package/astring) | `^1.9.0`(同上) | MIT | 同上 |
@@ -70,7 +70,7 @@ SOFTWARE.
 
 ## Apache-2.0 NOTICE — `@luxalgo/vela/plugin`
 
-`lib/client.js` 打包了 `@luxalgo/vela@0.11.2`(Apache-2.0)的 `plugin` 入口。
+`lib/client.js` 打包了 `@luxalgo/vela@0.11.6`(Apache-2.0)的 `plugin` 入口。
 Apache License 2.0 §4(d) 要求再分发包含该包的 NOTICE;以下逐字复制自
 `node_modules/@luxalgo/vela/NOTICE`:
 
