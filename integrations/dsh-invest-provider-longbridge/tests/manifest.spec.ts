@@ -15,7 +15,7 @@ describe('longbridgeManifests', () => {
     expect(manifest!.facets.history).toBeDefined();
     expect(manifest!.facets.catalog).toBeDefined();
     expect(manifest!.facets.stream).toBeUndefined();
-    expect(manifest!.defaultInstrument).toEqual({ ticker: '700.HK' });
+    expect(manifest!.defaultInstrument).toEqual({ ticker: '700.HK', region: 'hk' });
     // 行情与详情都要宿主按工作区注入凭据；不声明会让设置页的连接永远到不了签名。
     expect(manifest!.requiresApiKey).toBe(true);
   });

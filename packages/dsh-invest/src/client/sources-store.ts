@@ -397,7 +397,12 @@ function defaultInstrumentOf(value: unknown): DefaultInstrument | undefined {
   const ticker = typeof row['ticker'] === 'string' ? row['ticker'].trim() : '';
   if (ticker === '') return undefined;
   const market = typeof row['market'] === 'string' ? row['market'].trim() : '';
-  return { ticker, ...(market === '' ? {} : { market }) };
+  const region = typeof row['region'] === 'string' ? row['region'].trim() : '';
+  return {
+    ticker,
+    ...(market === '' ? {} : { market }),
+    ...(region === '' ? {} : { region }),
+  };
 }
 
 /**

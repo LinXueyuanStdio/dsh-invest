@@ -28,6 +28,7 @@ export function oneChartCharts(store: DocumentStore, slug = 'main'): ChartsStore
     ensure: async () => {},
     list: async () => list,
     create: async () => ({ slug }),
+    adoptDefaultInstrument: async () => false,
     open: async (one) => (one === slug ? store : undefined),
     rename: async (_one, name) => ({ name }),
     remove: async () => false,

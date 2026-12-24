@@ -19,7 +19,7 @@ describe('apply', () => {
     expect(manifests).toHaveLength(1);
     const manifest = manifests[0]!;
     expect(manifest.id).toBe('longbridge');
-    expect(manifest.defaultInstrument).toEqual({ ticker: '700.HK' });
+    expect(manifest.defaultInstrument).toEqual({ ticker: '700.HK', region: 'hk' });
     expect(manifest.display.zh).toBeTruthy();
     expect(manifest.display.en).toBeTruthy();
     expect(manifest.markets[0]!.family).toBe('stock');

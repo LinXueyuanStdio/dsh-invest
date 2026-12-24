@@ -89,6 +89,8 @@ export interface ProviderVenueInfo {
 export interface DefaultInstrument {
   readonly ticker: string;
   readonly market?: string;
+  /** 标的所在市场区域（`cn` / `us` / `hk` …），与引导里的市场偏好同一词表。 */
+  readonly region?: string;
 }
 
 /** 一条数据源。核心内置源与插件源共用同一形状。 */

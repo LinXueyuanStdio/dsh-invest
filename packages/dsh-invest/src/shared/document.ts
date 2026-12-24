@@ -138,6 +138,11 @@ export interface ChartDocument {
    */
   workspaceInstruments?: Readonly<Record<string, ChartInstrument>>;
   /**
+   * 自动建出来、标的还是内置默认的图；用户偏好首次落定后只改一次。
+   * 用户已经换过标的时不再改写。
+   */
+  defaultInstrumentPending?: boolean;
+  /**
    * 显示名(用户起过的名字)。缺省时界面用标的的 ticker(`BINANCE:BTCUSDT` → `BTCUSDT`),
    * 同名时列表层再加序号(`BTCUSDT 2`);序号与目录名都不写进这份文件 —— 没起过名字的图
    * 应当继续跟着标的走。

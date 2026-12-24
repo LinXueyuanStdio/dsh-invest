@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createChartsStore, ChartsError } from '../../../src/host/charts/store.ts';
 import { chartsRoot } from '../../../src/host/charts/paths.ts';
 import { readIndex, readIndexFile } from '../../../src/host/charts/index-store.ts';
-import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
+import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type ChartInstrument } from '../../../src/shared/document.ts';
 
 let dir: string;
 
@@ -50,6 +50,81 @@ describe('ensure', () => {
     expect(list.charts[0]?.name).toBe('BTC/USDT');
     expect(list.active).toBe('binance-btc-usdt-60');
     expect(list.open).toEqual(['binance-btc-usdt-60']);
+  });
+});
+
+describe('默认标的跟随引导偏好', () => {
+  const cn = {
+    venue: 'tencent',
+    market: 'stock',
+    ticker: '600519',
+    assetClass: 'equity',
+    region: 'cn',
+  };
+
+  test('初始图与新图都用偏好的默认标的', async () => {
+    const store = createChartsStore({ root: dir, defaultInstrument: () => cn });
+    const first = await store.list();
+    expect(first.charts[0]?.instrument).toEqual(cn);
+    expect(first.charts[0]?.slug).toBe('tencent-600519-60');
+
+    const created = await store.create({ name: 'second' });
+    const opened = await store.open(created.slug);
+    const loaded = await opened?.load();
+    expect(loaded?.ok && loaded.doc.instrument).toEqual(cn);
+  });
+
+  test('偏好晚到时，自动建出来的初始图补一次默认标的，之后不再跟着偏好变', async () => {
+    let preferred: ChartInstrument | undefined;
+    const store = createChartsStore({ root: dir, defaultInstrument: () => preferred });
+    const first = await store.list();
+    const slug = first.charts[0]!.slug;
+    expect(first.charts[0]?.instrument).toEqual(DEFAULT_CHART_DOCUMENT.instrument);
+
+    preferred = cn;
+    expect(await store.adoptDefaultInstrument()).toBe(true);
+    const adjusted = await store.list();
+    expect(adjusted.charts[0]?.instrument).toEqual(cn);
+    const opened = await store.open(slug);
+    const loaded = await opened?.load();
+    expect(loaded?.ok && loaded.doc.defaultInstrumentPending).toBeUndefined();
+
+    preferred = {
+      venue: 'binance',
+      market: 'spot',
+      ticker: 'BTC/USDT',
+      assetClass: 'crypto',
+    };
+    expect(await store.adoptDefaultInstrument()).toBe(false);
+    expect((await store.list()).charts[0]?.instrument).toEqual(cn);
+  });
+
+  test('自动图里的标的被用户换掉后，偏好晚到也不覆盖它', async () => {
+    let preferred: ChartInstrument | undefined;
+    const store = createChartsStore({ root: dir, defaultInstrument: () => preferred });
+    const first = await store.list();
+    const slug = first.charts[0]!.slug;
+    const opened = await store.open(slug);
+    const before = await opened?.load();
+    if (opened === undefined || before?.ok !== true) throw new Error('自动图没有建出来');
+    const eth = { venue: 'binance', market: 'spot', ticker: 'ETH/USDT' };
+    await opened.commit({ instrument: eth }, before.doc.revision);
+
+    preferred = cn;
+    expect(await store.adoptDefaultInstrument()).toBe(false);
+    const loaded = await opened.load();
+    expect(loaded.ok && loaded.doc.instrument).toEqual(eth);
+    expect(loaded.ok && loaded.doc.defaultInstrumentPending).toBeUndefined();
+  });
+
+  test('显式文档建图不套偏好，也不留待补标记', async () => {
+    const store = createChartsStore({ root: dir, defaultInstrument: () => cn });
+    const imported = { ...DEFAULT_CHART_DOCUMENT, defaultInstrumentPending: true };
+    const created = await store.create({ document: imported });
+    const opened = await store.open(created.slug);
+    const loaded = await opened?.load();
+    expect(loaded?.ok && loaded.doc.instrument).toEqual(DEFAULT_CHART_DOCUMENT.instrument);
+    expect(loaded?.ok && loaded.doc.defaultInstrumentPending).toBeUndefined();
   });
 });
 

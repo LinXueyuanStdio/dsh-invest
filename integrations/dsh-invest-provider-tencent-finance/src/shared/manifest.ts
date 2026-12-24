@@ -210,6 +210,7 @@ export function tencentManifests(): readonly VenueManifest[] {
        * 同一批代码，行情本身也同一条序列，所以缺省取股票。
        */
       defaultMarket: 'stock',
+      defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
       facets: {
         catalog: tencentCatalogFacet(),
         history: tencentHistoryFacet(undefined, undefined, tencentTradableSymbolOf, {

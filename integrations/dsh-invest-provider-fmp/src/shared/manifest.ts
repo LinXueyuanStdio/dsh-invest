@@ -250,6 +250,7 @@ export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[]
     symbolIcon: 'https://financialmodelingprep.com/image-stock/{ticker}.png',
     marketType: 'stock',
     order: 14,
+    defaultInstrument: { ticker: 'AAPL', market: 'stock', region: 'us' },
     markets: [market],
     facets: {
       catalog: catalogOf(venue),

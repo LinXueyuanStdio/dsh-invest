@@ -108,7 +108,7 @@ export function tushareManifests(options: TushareManifestOptions = {}): readonly
       marketType: 'stock',
       order: venue.order,
       defaultMarket: MARKET_KEY,
-      defaultInstrument: { ticker: venue.defaultTicker },
+      defaultInstrument: { ticker: venue.defaultTicker, market: MARKET_KEY, region: 'cn' },
       markets: [stockMarket(venue)],
       facets: {
         catalog: createTushareCatalog(common),

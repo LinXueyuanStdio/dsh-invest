@@ -48,6 +48,14 @@ export interface CreateChartInput {
   origin?: ChartOrigin;
 }
 
+/** 图库依赖：工作区根、诊断出口与可选的用户默认标的。 */
+export interface CreateChartsStoreOptions {
+  readonly root: string;
+  readonly warn?: (message: string) => void;
+  /** 当前常用市场对应的默认标的；缺省或返回 undefined 时用内置默认。 */
+  readonly defaultInstrument?: () => ChartInstrument | undefined | Promise<ChartInstrument | undefined>;
+}
+
 /** 图库里可以直接拒绝的业务失败（路由据此给 400/409，而不是 500）。 */
 export class ChartsError extends Error {
   readonly code: 'bad-args' | 'not-implemented';
@@ -66,6 +74,11 @@ export interface ChartsStore {
   /** `open`/`active` 是**调用方 agent session** 的 tablist；`charts` 仍是整个工作区的图库。 */
   list(sessionId?: string): Promise<ChartsList>;
   create(input?: CreateChartInput, sessionId?: string): Promise<{ slug: string }>;
+  /**
+   * 把自动建出来、仍待定的默认图改成当前偏好的标的。
+   * @returns 是否真的改了图（调用方据此提示活动图表页刷新）。
+   */
+  adoptDefaultInstrument(): Promise<boolean>;
   /** 取一张图的文档存储；slug 非法或目录不存在时 undefined（路由据此 404）。 */
   open(slug: string): Promise<DocumentStore | undefined>;
   rename(slug: string, name: string): Promise<{ name: string } | undefined>;
@@ -89,6 +102,34 @@ export interface ChartsStore {
 function defaultNameOf(instrument: ChartInstrument): string {
   const name = instrument.name?.trim() ?? '';
   return name === '' ? instrument.ticker : name;
+}
+
+/** 两份标的的身份是否相同（默认种子是否被用户换掉）。 */
+function sameInstrumentIdentity(left: ChartInstrument, right: ChartInstrument): boolean {
+  return left.venue.trim().toLowerCase() === right.venue.trim().toLowerCase()
+    && (left.market ?? '').trim().toLowerCase() === (right.market ?? '').trim().toLowerCase()
+    && left.ticker === right.ticker;
+}
+
+/** 自动建图用的全新文档；共享常量里的数组不交给后续写入。 */
+function freshDefaultDocument(instrument: ChartInstrument, pending: boolean): ChartDocument {
+  return {
+    ...DEFAULT_CHART_DOCUMENT,
+    instrument,
+    view: { ...DEFAULT_CHART_DOCUMENT.view },
+    studies: [],
+    drawings: [],
+    reports: [],
+    ...(pending ? { defaultInstrumentPending: true } : {}),
+  };
+}
+
+/** 显式带来的文档不再保留本机的待定标记（导入/复制不该被下一次偏好改写）。 */
+function withoutPendingDefault(document: ChartDocument): ChartDocument {
+  if (document.defaultInstrumentPending === undefined) return document;
+  const copy = { ...document };
+  delete copy.defaultInstrumentPending;
+  return copy;
 }
 
 /** 一条摘要,外加「这个名字是用户起的吗」—— 去重时谁先占位靠它。 */
@@ -175,10 +216,7 @@ function stamp(): string {
  * @param options - 工作区根与告警出口。
  * @returns 图库门面。
  */
-export function createChartsStore(options: {
-  root: string;
-  warn?: (message: string) => void;
-}): ChartsStore {
+export function createChartsStore(options: CreateChartsStoreOptions): ChartsStore {
   const root = chartsRoot(options.root);
   const indexFile = join(root, 'index.json');
   /** 按 `chart.json` 的绝对路径缓存：同一份文件的 CAS 不分裂。 */
@@ -204,6 +242,17 @@ export function createChartsStore(options: {
     summaries.delete(slug);
   };
   let ensuring: Promise<void> | undefined;
+
+  /** 读当前偏好；偏好不可用只影响默认选哪只，不该让建图/建库失败。 */
+  const preferredInstrument = async (): Promise<ChartInstrument | undefined> => {
+    if (options.defaultInstrument === undefined) return undefined;
+    try {
+      return await options.defaultInstrument();
+    } catch (error) {
+      options.warn?.(`读取默认图表偏好失败：${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  };
 
   /** 目录下可寻址的图（点开头跳过，非法 slug 跳过）。 */
   const slugs = async (): Promise<string[]> => {
@@ -406,13 +455,17 @@ export function createChartsStore(options: {
 
   const createInternal = async (input?: CreateChartInput, sessionId?: string): Promise<{ slug: string }> => {
     const source = input?.document;
+    const preferred = source === undefined ? await preferredInstrument() : undefined;
+    const pending = source === undefined && options.defaultInstrument !== undefined && preferred === undefined;
     /*
      * **不**先单独校验传入的文档：朋友发来的那份文件可能自带一个 `origin`（别人的
      * 发布记录，没有我们要求的 `importedAt`/`appliedRevision`）。本进程的 `origin`
      * 由导入方重新写一次、别人的那份挪进 `origin.upstream`；所以校验对象是**合并后**
      * 的最终文档 —— 先校验原件会把一份完全正常的分享文件拒掉。
      */
-    const base = (source ?? DEFAULT_CHART_DOCUMENT) as ChartDocument;
+    const base = source === undefined
+      ? freshDefaultDocument(preferred ?? DEFAULT_CHART_DOCUMENT.instrument, pending)
+      : withoutPendingDefault(source);
     const name = input?.name ?? base.name;
     const origin = input?.origin ?? base.origin;
     const final = parseDocument({
@@ -477,8 +530,41 @@ export function createChartsStore(options: {
     return ensuring;
   };
 
+  const adoptDefaultInstrument = async (): Promise<boolean> => {
+    const preferred = await preferredInstrument();
+    if (preferred === undefined) return false;
+    const existing = await slugs();
+    if (existing.length === 0) {
+      await ensure();
+      return (await slugs()).length > 0;
+    }
+    let changed = false;
+    for (const slug of existing) {
+      const store = storeFor(slug);
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const loaded = await store.load();
+        if (!loaded.ok || loaded.doc.defaultInstrumentPending !== true) break;
+        const seed = sameInstrumentIdentity(loaded.doc.instrument, DEFAULT_CHART_DOCUMENT.instrument);
+        const result = await store.commit(
+          seed
+            ? { instrument: preferred, defaultInstrumentPending: undefined }
+            : { defaultInstrumentPending: undefined },
+          loaded.doc.revision,
+        );
+        if (result.ok) {
+          if (seed) changed = true;
+          forgetSummary(slug);
+          break;
+        }
+        if (result.code !== 'stale-revision') break;
+      }
+    }
+    return changed;
+  };
+
   return {
     ensure,
+    adoptDefaultInstrument,
 
     async list(sessionId) {
       await ensure();
@@ -605,4 +691,3 @@ export function createChartsStore(options: {
     },
   };
 }
-

@@ -169,7 +169,7 @@ export function longbridgeManifests(
     assetClass: 'equity',
     marketType: 'stock',
     order: 11,
-    defaultInstrument: { ticker: '700.HK' },
+    defaultInstrument: { ticker: '700.HK', region: 'hk' },
     markets: [market],
     facets: {
       catalog: longbridgeCatalogFacet(),

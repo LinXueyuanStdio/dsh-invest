@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { preferredDefaultInstrument } from '../../src/shared/chart-defaults.ts';
+import { sourceInfoOf } from '../../src/host/sources/project.ts';
+import { projectVenue } from '../../src/host/invest/project.ts';
+import { sampleManifest } from './invest/helpers.ts';
+import type { PluginSourceInfo } from '../../src/shared/sources.ts';
+
+function sourceOf(over: Parameters<typeof sampleManifest>[0]): PluginSourceInfo {
+  const manifest = sampleManifest(over);
+  return sourceInfoOf(manifest, projectVenue(manifest), false);
+}
+
+const cn = sourceOf({
+  id: 'tencent',
+  assetClass: 'equity',
+  defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
+});
+
+const crypto = sourceOf({
+  id: 'binance',
+  assetClass: 'crypto',
+  defaultInstrument: { ticker: 'BTC/USDT', market: 'spot' },
+});
+
+describe('preferredDefaultInstrument', () => {
+  it('按引导里的市场偏好选源声明的默认标的', () => {
+    expect(preferredDefaultInstrument([crypto, cn], ['cn'])).toEqual({
+      venue: 'tencent',
+      ticker: '600519',
+      market: 'stock',
+      region: 'cn',
+      assetClass: 'equity',
+    });
+    expect(preferredDefaultInstrument([cn, crypto], ['crypto'])).toEqual({
+      venue: 'binance',
+      ticker: 'BTC/USDT',
+      market: 'spot',
+      assetClass: 'crypto',
+    });
+  });
+
+  it('多个偏好按顺序选第一个有默认标的的市场', () => {
+    expect(preferredDefaultInstrument([crypto, cn], ['crypto', 'cn'])?.ticker).toBe('BTC/USDT');
+    expect(preferredDefaultInstrument([crypto, cn], ['cn', 'crypto'])?.ticker).toBe('600519');
+  });
+
+  it('只认源声明的默认标的，不从 venue id 或 stock 类别猜 A 股默认', () => {
+    const withoutRegion = sourceOf({
+      id: 'tencent',
+      assetClass: 'equity',
+      defaultInstrument: { ticker: '600519', market: 'stock' },
+    });
+    expect(preferredDefaultInstrument([withoutRegion], ['cn'])).toBeUndefined();
+  });
+
+  it('跳过没有历史行情的源', () => {
+    const catalogOnly = sourceOf({
+      id: 'catalog-only',
+      assetClass: 'crypto',
+      defaultInstrument: { ticker: 'BTC/USDT', market: 'spot' },
+      facets: { catalog: { caps: {}, list: async () => [] } },
+    });
+    expect(preferredDefaultInstrument([catalogOnly, crypto], ['crypto'])?.venue).toBe('binance');
+  });
+
+  it('没有匹配的默认标的时交回内置默认文档的现况', () => {
+    expect(preferredDefaultInstrument([crypto, cn], ['us'])).toBeUndefined();
+    expect(preferredDefaultInstrument([crypto, cn], [])).toBeUndefined();
+  });
+});

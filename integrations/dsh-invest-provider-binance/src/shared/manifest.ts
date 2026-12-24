@@ -590,7 +590,7 @@ function mainManifest(execution: ExecutionFacet | undefined, privateStream?: Str
     marketType: 'spot',
     order: 0,
     defaultMarket: SPOT_MARKET,
-    defaultInstrument: { market: SPOT_MARKET, ticker: 'BTC/USDT' },
+    defaultInstrument: { market: SPOT_MARKET, ticker: 'BTC/USDT', region: 'crypto' },
     markets: [
       {
         family: 'spot',

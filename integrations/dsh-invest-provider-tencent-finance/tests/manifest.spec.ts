@@ -31,6 +31,15 @@ describe('tencent manifest 的市场轴', () => {
     const main = tencentManifests().find((one) => one.id === 'tencent');
     expect(main?.markets.find((decl) => decl.family === 'etf')?.assetClass).toBe('etf');
   });
+
+  it('主 venue 声明的默认标的是 A 股，并带结构化区域', () => {
+    const main = tencentManifests().find((one) => one.id === 'tencent');
+    expect(main?.defaultInstrument).toEqual({
+      ticker: '600519',
+      market: 'stock',
+      region: 'cn',
+    });
+  });
 });
 
 describe('分钟周期按市场声明', () => {

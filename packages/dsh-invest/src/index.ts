@@ -289,7 +289,8 @@ import {
   type WorkspaceHints,
   type WorkspaceRegistryLike,
 } from './host/workspace.ts';
-import type { ChartDocument, ChartOrigin } from './shared/document.ts';
+import type { ChartDocument, ChartInstrument, ChartOrigin } from './shared/document.ts';
+import { preferredDefaultInstrument } from './shared/chart-defaults.ts';
 import type { WatchlistHostService, WatchlistScope } from './shared/watchlist.ts';
 import { watchlistFieldCatalog, type WatchlistFieldDecl } from './shared/watchlist-fields.ts';
 import { describeError } from './shared/errors.ts';
@@ -1114,6 +1115,8 @@ export interface InvestHandlerExtras {
   onboarding?: () => import('./host/onboarding/store.ts').OnboardingStore | undefined;
   /** 运行时 skill 是否注册成功（`/onboarding` 用它回答 `skill` 字段）。 */
   skillAvailable?: () => boolean;
+  /** 后台已写落盘：通知该会话的活动图表页刷新（与 display 类动作同一个信号）。 */
+  notifyDisplay?: (sessionId: string | undefined, action: string) => void;
   /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
   pluginSources?: () => readonly PluginSourceInfo[];
   /** 单个源的元数据；`/sources/:id` 用它避免为一条源投影整表。 */
@@ -1980,6 +1983,7 @@ async function writeProfileRoute(
     : {};
   try {
     const profile = await store.writeProfile(input['profile'] as import('./shared/onboarding.ts').InvestmentProfile);
+    await adoptDefaultChartInstrument(req, extras, log);
     sendJson(res, 200, { profile });
   } catch (error) {
     if (error instanceof TypeError) {
@@ -2002,6 +2006,23 @@ async function serveOnboarding(res: HttpResponseLike, extras: InvestHandlerExtra
     sendJson(res, 200, await onboardingBody(await store.readOnboarding(), extras));
   } catch (error) {
     sendJson(res, 500, { code: 'script-error', message: `读取引导状态失败:${describeError(error)}` });
+  }
+}
+
+/** 偏好写成功后补一次自动默认图的标的；失败只记诊断，不回滚已落盘的偏好。 */
+async function adoptDefaultChartInstrument(
+  req: HttpRequestLike,
+  extras: InvestHandlerExtras | undefined,
+  log: InvestLogger,
+): Promise<void> {
+  try {
+    const charts = await extras?.charts?.(sessionHintOf(req));
+    if (charts === undefined) return;
+    if (await charts.adoptDefaultInstrument()) {
+      extras?.notifyDisplay?.(agentSessionOf(req), 'chart.set_symbol');
+    }
+  } catch (error) {
+    log.warn(`按市场偏好更新默认图表失败：${describeError(error)}`);
   }
 }
 
@@ -2040,6 +2061,7 @@ async function writeOnboarding(
       ...(answers === undefined ? {} : { answers }),
       ...(templates === undefined ? {} : { templates }),
     });
+    if (state.answers !== undefined) await adoptDefaultChartInstrument(req, extras, log);
     sendJson(res, 200, await onboardingBody(state, extras));
   } catch (error) {
     if (error instanceof TypeError) {
@@ -6246,11 +6268,28 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   };
   const detailChart = async (hints: WorkspaceHints): Promise<DetailChartStore> =>
     detailChartFor(await resolveWorkspace.resolve(hints));
+  /**
+   * 新图默认标的。画像比引导弹窗的答案新；两个都没有时交回内置默认（BTC）。
+   */
+  const chartDefaultInstrument = async (): Promise<ChartInstrument | undefined> => {
+    const profile = await onboardingStore.readProfile();
+    if (profile !== undefined) {
+      return preferredDefaultInstrument(sourceRegistry.list(), profile.markets);
+    }
+    const onboarding = await onboardingStore.readOnboarding();
+    return onboarding.answers === undefined
+      ? undefined
+      : preferredDefaultInstrument(sourceRegistry.list(), onboarding.answers.markets);
+  };
   const chartsByRoot = new Map<string, ChartsStore>();
   const chartsStoreFor = (root: string): ChartsStore => {
     let charts = chartsByRoot.get(root);
     if (charts === undefined) {
-      charts = createChartsStore({ root, warn: (message) => log.warn(message) });
+      charts = createChartsStore({
+        root,
+        warn: (message) => log.warn(message),
+        defaultInstrument: chartDefaultInstrument,
+      });
       chartsByRoot.set(root, charts);
     }
     return charts;
@@ -6956,6 +6995,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           catalog: catalogFor,
           settings: (hints) => runtime.settings(hints),
           onboarding: () => onboardingStore,
+          notifyDisplay: (sessionId, action) => channel.notifyDisplay(sessionId, action),
           skillAvailable: () => skillsAvailable,
           trading: tradingFor,
           liveSession: (hints, input) => liveSessionFor(hints, input.agentSessionId, input.force === true),

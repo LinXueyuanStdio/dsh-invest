@@ -11,8 +11,14 @@ import { describe, expect, it } from 'vitest';
 import { createInvestHandler } from '../../src/index.ts';
 import { createOnboardingStore } from '../../src/host/onboarding/store.ts';
 import { registerOnboardingActions } from '../../src/host/onboarding/actions.ts';
+import { createChartsStore } from '../../src/host/charts/index.ts';
 import { createActionRegistry } from '../../src/shared/actions/registry.ts';
+import { preferredDefaultInstrument } from '../../src/shared/chart-defaults.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
+import type { PluginSourceInfo } from '../../src/shared/sources.ts';
+import { sourceInfoOf } from '../../src/host/sources/project.ts';
+import { projectVenue } from '../../src/host/invest/project.ts';
+import { sampleManifest } from '../shared/invest/helpers.ts';
 
 type Handler = (req: never, res: never) => void | Promise<void>;
 
@@ -158,6 +164,81 @@ describe('PUT /onboarding', () => {
     expect((await request(handler as Handler, { method: 'PUT', body: JSON.stringify({ status: 'dismissed' }) })).status).toBe(200);
     expect((await request(handler as Handler, { method: 'PUT', body: '{oops' })).status).toBe(400);
     expect((await request(handler as Handler, { method: 'PUT', body: JSON.stringify({ status: 'new' }) })).status).toBe(400);
+  });
+});
+
+describe('引导偏好 → 默认图表标的', () => {
+  const manifest = sampleManifest({
+    id: 'tencent',
+    assetClass: 'equity',
+    defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
+  });
+  const sources: readonly PluginSourceInfo[] = [
+    sourceInfoOf(manifest, projectVenue(manifest), false),
+  ];
+
+  async function setup() {
+    const onboarding = await tempStore();
+    const root = await mkdtemp(join(tmpdir(), 'invest-chart-defaults-'));
+    const charts = createChartsStore({
+      root,
+      defaultInstrument: async () => {
+        const profile = await onboarding.readProfile();
+        const answers = profile === undefined ? (await onboarding.readOnboarding()).answers : undefined;
+        return preferredDefaultInstrument(sources, profile?.markets ?? answers?.markets ?? []);
+      },
+    });
+    await charts.list();
+    const displayed: Array<{ sessionId: string | undefined; action: string }> = [];
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, {
+      onboarding: () => onboarding,
+      charts: () => charts,
+      notifyDisplay: (sessionId, action) => { displayed.push({ sessionId, action }); },
+    });
+    return { charts, displayed, handler };
+  }
+
+  it('答案落盘后把已经自动建出来的初始图补成偏好的 A 股标的', async () => {
+    const { charts, displayed, handler } = await setup();
+    const before = await charts.list();
+    expect(before.charts[0]?.instrument).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
+
+    const written = await request(handler as Handler, {
+      method: 'PUT',
+      body: JSON.stringify({ status: 'dismissed', answers: { markets: ['cn'], goal: 'watch' } }),
+    });
+    expect(written.status).toBe(200);
+
+    const after = await charts.list();
+    expect(after.charts[0]?.instrument).toMatchObject({
+      venue: 'tencent',
+      market: 'stock',
+      ticker: '600519',
+      region: 'cn',
+    });
+    expect(displayed).toEqual([{ sessionId: undefined, action: 'chart.set_symbol' }]);
+  });
+
+  it('设置页改画像里的常用市场也会更新待定的初始图', async () => {
+    const { charts, displayed, handler } = await setup();
+    const written = await request(handler as Handler, {
+      method: 'PUT',
+      url: '/dsh-invest/profile',
+      body: JSON.stringify({
+        profile: {
+          version: 1,
+          updatedAt: '2026-11-18T00:00:00.000Z',
+          markets: ['cn'],
+          goal: 'watch',
+        },
+      }),
+    });
+    expect(written.status).toBe(200);
+    expect((await charts.list()).charts[0]?.instrument).toMatchObject({
+      venue: 'tencent',
+      ticker: '600519',
+    });
+    expect(displayed).toEqual([{ sessionId: undefined, action: 'chart.set_symbol' }]);
   });
 });
 

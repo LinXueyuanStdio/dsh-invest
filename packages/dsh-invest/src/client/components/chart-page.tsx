@@ -453,6 +453,7 @@ export function defaultInstrumentOf(sources: readonly PluginSourceInfo[]): Chart
       venue: source.id,
       ticker: instrument.ticker,
       ...(instrument.market === undefined ? {} : { market: instrument.market }),
+      ...(instrument.region === undefined ? {} : { region: instrument.region }),
       ...(source.assetClass === undefined ? {} : { assetClass: source.assetClass }),
     };
   }
@@ -1146,7 +1147,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       }
       const pushed = read.document;
       const current = documentStateRef.current;
-      if (!sameInstrument(pushed.instrument, current.instrument)) await target.setSymbol(pushed.instrument);
+      const marketChanged = !sameInstrument(pushed.instrument, current.instrument);
+      if (marketChanged) await target.setSymbol(pushed.instrument);
       if (pushed.priceStyle !== undefined && pushed.priceStyle !== current.priceStyle) {
         target.setPriceStyle?.(pushed.priceStyle);
       }
@@ -1158,6 +1160,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         ...(pushed.priceStyle === undefined ? {} : { priceStyle: pushed.priceStyle }),
       };
       setDocumentState(documentStateRef.current);
+      if (marketChanged) props.onMarketPersisted?.(pushed.instrument, pushed.timeframe);
       /*
        * 画线交给同步器:它同时换画布与 revision 锚。没有同步器(降级启动或少见
        * 的无 workspace 路径)时只把文档里的画线铺上去。

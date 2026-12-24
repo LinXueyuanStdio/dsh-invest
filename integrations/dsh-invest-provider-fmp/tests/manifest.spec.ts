@@ -61,6 +61,15 @@ describe('fmpManifests', () => {
     expect(manifest!.requiresApiKey).toBe(true);
   });
 
+  it('声明美股默认标的，并带结构化区域', () => {
+    const [manifest] = fmpManifests({ auth, intraday: true });
+    expect(manifest!.defaultInstrument).toEqual({
+      ticker: 'AAPL',
+      market: 'stock',
+      region: 'us',
+    });
+  });
+
   it('intraday=false 时分钟周期在发请求前抛 not-covered', async () => {
     const [manifest] = fmpManifests({ auth, intraday: false });
     const http = vi.fn();

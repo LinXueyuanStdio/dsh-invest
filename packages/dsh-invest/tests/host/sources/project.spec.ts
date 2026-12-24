@@ -125,6 +125,22 @@ describe('/sources 的客户端 round-trip', () => {
     expect(source!.aliases).toEqual(['financialmodelingprep']);
     expect(source!.venue?.requiresApiKey).toBe(true);
   });
+
+  it('defaultInstrument.region 过 JSON 后客户端仍读得到', async () => {
+    const manifest = sampleManifest({
+      defaultInstrument: { ticker: '600519', market: 'stock', region: 'cn' },
+    });
+    const info = sourceInfoOf(manifest, projectVenue(manifest), false);
+    const wire = JSON.parse(JSON.stringify(info)) as unknown;
+    const [source] = await loadSourceInfos(async () => ({
+      ok: true, status: 200, json: async () => ({ sources: [wire] }),
+    }));
+    expect(source!.defaultInstrument).toEqual({
+      ticker: '600519',
+      market: 'stock',
+      region: 'cn',
+    });
+  });
 });
 
 describe('caps 的 wire 投影', () => {

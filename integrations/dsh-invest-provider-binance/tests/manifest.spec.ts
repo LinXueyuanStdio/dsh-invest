@@ -98,7 +98,7 @@ describe('binanceManifests', () => {
     expect(main.markets[1]!.contract).toEqual({ margin: 'linear', settle: 'USDT' });
     expect(main.markets[2]!.contract).toEqual({ margin: 'inverse', settle: 'BTC' });
     expect(main.defaultMarket).toBe('spot');
-    expect(main.defaultInstrument).toEqual({ market: 'spot', ticker: 'BTC/USDT' });
+    expect(main.defaultInstrument).toEqual({ market: 'spot', ticker: 'BTC/USDT', region: 'crypto' });
     // 旧四份里的 coinm/futures 不再是独立身份。
     expect(main.facets.lake).toBeDefined();
     expect(main.facets.execution).toBeUndefined();
