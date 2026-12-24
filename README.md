@@ -244,7 +244,6 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 
 | 名称 | 供应商插件包 | API KEY | 功能支持 |
 | ---- | ---- | ---- | ---- |
-| [World Bank](https://www.worldbank.org/en/research/commodity-markets) | [dsh-invest-provider-worldbank](./integrations/dsh-invest-provider-worldbank) | 免费 | Pink Sheet 商品月度价,1960 起、70+ 品种 |
 | [CFTC](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm) | [dsh-invest-provider-cftc](./integrations/dsh-invest-provider-cftc) | 免费 | 美国期货持仓周报:商业 / 非商业 / 管理基金的多空与周变化;legacy / 拆解 / TFF 三份报表 |
 | [中金所](http://www.cffex.com.cn) | [dsh-invest-provider-cffex](./integrations/dsh-invest-provider-cffex) | 免费 | 期货与期权日行情(含 Delta)、会员持仓前 20 名 |
 | [上期所](https://www.shfe.com.cn) | [dsh-invest-provider-shfe](./integrations/dsh-invest-provider-shfe) | 免费 | 期货与期权日行情(含 Delta)、会员持仓前 20 名 |
@@ -265,6 +264,7 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 | [中国货币网](https://www.chinamoney.com.cn) | [dsh-invest-provider-chinamoney](./integrations/dsh-invest-provider-chinamoney) | 免费 | 回购定盘利率 FR / FDR、人民币汇率中间价(25 个币种)、Shibor |
 | [人民银行](http://www.pbc.gov.cn) | [dsh-invest-provider-pbc](./integrations/dsh-invest-provider-pbc) | 免费 | 社会融资规模增量与 M2 / M1 / M0 余额及同比 |
 | [国家统计局](https://www.stats.gov.cn) | [dsh-invest-provider-nbs](./integrations/dsh-invest-provider-nbs) | 免费 | 制造业 / 非制造业 / 综合 PMI、CPI、PPI 最新一期 |
+| [World Bank](https://data.worldbank.org) | [dsh-invest-provider-worldbank](./integrations/dsh-invest-provider-worldbank) | 免费 | WDI、GEM 等数据库的宏观与发展指标(按指标 / 国家 / 时间取年季月)、指标目录、国家与 71 个数据库的清单;Pink Sheet 商品月度价与 2010=100 指数 |
 
 ### 🔮 预测市场
 

@@ -62,19 +62,19 @@ export class DatasetError extends Error {
 }
 
 /** 诊断消息里的异常文本。 */
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 /** 非空字符串（原样保留，仅去首尾空白）。 */
-function textOf(value: unknown): string | undefined {
+export function textOf(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed === '' ? undefined : trimmed;
 }
 
 /** 数值：数字原样，字符串去千分位后解析；`…` / `...` / 空串都不是数。 */
-function numberOf(value: unknown): number | undefined {
+export function numberOf(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   if (typeof value !== 'string') return undefined;
   const text = value.replace(/,/g, '').trim();

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "World Bank Commodity Prices (Pink Sheet)",
-    "description": "World Bank monthly commodity prices (Pink Sheet) since 1960 across more than 70 commodities; no API key needed, free; optional."
+    "title": "World Bank data",
+    "description": "World Bank macro and development indicators (WDI, GEM and others), the list of 71 databases, and Pink Sheet monthly commodity prices; no API key needed, free; optional."
   }
 }

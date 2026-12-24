@@ -474,16 +474,6 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     docs: `${REPO}/integrations/dsh-invest-provider-cboe`,
   },
   {
-    package: 'dsh-invest-provider-worldbank',
-    title: { zh: 'World Bank 商品价格', en: 'World Bank commodity prices' },
-    group: 'futures',
-    order: 20,
-    chips: ['fundamental'],
-    summary: { zh: 'Pink Sheet 商品月度价（1960 起，70+ 品种）；免 Key。', en: 'Pink Sheet monthly commodity prices (since 1960, 70+ commodities); no key needed.' },
-    coverage: { zh: '商品月度价与 2010=100 指数；按组/品种/月份区间取', en: 'Monthly commodity prices and 2010=100 indices; by group, commodity and month range' },
-    docs: `${REPO}/integrations/dsh-invest-provider-worldbank`,
-  },
-  {
     package: 'dsh-invest-provider-cftc',
     title: { zh: 'CFTC 持仓报告', en: 'CFTC Commitments of Traders' },
     group: 'futures',
@@ -695,6 +685,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: 'PMI、CPI、PPI 的最新一期；免 Key。', en: "The latest PMI, CPI and PPI; no key needed." },
     coverage: { zh: '最新一期 PMI（50 为荣枯线）与大 / 中 / 小型企业分档；CPI 的全国同比 / 环比与城市/农村/食品/非食品分项；PPI 出厂价与购进价', en: 'The latest PMI (50 is the break-even line) with size buckets, CPI headline and category YoY, and PPI ex-factory and purchase prices' },
     docs: `${REPO}/integrations/dsh-invest-provider-nbs`,
+  },
+  {
+    package: 'dsh-invest-provider-worldbank',
+    title: { zh: 'World Bank 数据', en: 'World Bank data' },
+    group: 'macro',
+    order: 85,
+    chips: ['fundamental'],
+    summary: { zh: 'WDI、GEM 等数据库的宏观指标（年 / 季 / 月）与 Pink Sheet 商品月度价；免 Key。', en: 'Macro indicators from databases such as WDI and GEM (annual/quarterly/monthly) plus Pink Sheet monthly commodity prices; no key needed.' },
+    coverage: { zh: '指标序列（按指标 / 国家 / 时间，WDI、GEM、WGI、QPSD 等可走平铺接口的数据库）、指标目录、国家与 71 个数据库清单；Pink Sheet 商品月度价与 2010=100 指数', en: 'Indicator series by indicator, country and period (flat-query databases such as WDI, GEM, WGI and QPSD), the indicator catalogue, countries and the list of 71 databases; Pink Sheet monthly commodity prices and 2010=100 indices' },
+    docs: `${REPO}/integrations/dsh-invest-provider-worldbank`,
   },
 ];
 

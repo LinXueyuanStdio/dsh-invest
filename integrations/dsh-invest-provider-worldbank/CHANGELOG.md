@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- **新增 World Bank Open Data API v2 的四个 dataset**（免 Key，同一个 provider 包）：
+  - `worldbank:indicator`：按指标 + 国家 / 聚合地区取观测；`from` / `to` 的形状（或
+    `frequency`）决定年 / 季 / 月（上游的 date 写法决定频率，不是指标）；`indicator`
+    可给多个（`;` / `,` 分隔），指标数 × 国家数 ≤ 12；`limit` 每条序列保留最新 N 个点。
+  - `worldbank:indicators`：一个数据库的指标目录（id / name / unit / topics）与 `query`
+    子串过滤；上游没有服务端搜索，带 query 时整份 source 指标表拉下来筛，扫描上限
+    2000 条（WDI 1498 条可全量；Education Statistics 8450 条 / Global Findex 3313 条
+    超过上限 → `bad-args`，去掉 query 仍可翻页）。
+  - `worldbank:countries`：296 条国家 / 聚合地区（region、incomeLevel、lendingType、
+    首都、经纬度、aggregate），可按 query / region / income 过滤。
+  - `worldbank:sources`：71 个数据库的 id / code / name / lastUpdated。
+- 指标载荷 `{ readings: [{ country, indicator, points }] }`；`country.id` 取上游数据行的
+  `countryiso3code`（行里的 `country.id` 是 ISO2），同一条序列按 (country, indicator)
+  分组、points 升序；`value: null` 跳过；月度 / 季度日期归一成 `YYYY-MM` / `YYYY-Qn`。
+- 上游的「Invalid value」是 HTTP 200 + `[{"message":[...]}]`（无效 source 回两个
+  message 元素）→ 折 `bad-args`；429 → `rate-limited`；其它 HTTP / 形状变化 → `upstream-error`。
+- `from` 缺省从 1960 起（不按 limit 往前推：QPSD / GEM 的数据有滞后，推出来的窗口可能
+  整个落在数据之后）。
+
 ## 0.6.3 - 2026-12-14
 
 - **xlsx 改由共享包提供**：SheetJS 0.20.3 移到 devDependencies，运行期改为依赖

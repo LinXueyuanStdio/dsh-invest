@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-worldbank",
-  "description": "World Bank 的商品月度价（Pink Sheet），1960 年至今、70 多个品种；无需 API Key，免费；可选。 | World Bank monthly commodity prices (Pink Sheet) since 1960 across more than 70 commodities; no API key needed, free; optional.",
+  "description": "World Bank 的宏观与发展指标（WDI、GEM 等）与 71 个数据库的清单、Pink Sheet 商品月度价；无需 API Key，免费；可选。 | World Bank macro and development indicators (WDI, GEM and others), the list of 71 databases, and Pink Sheet monthly commodity prices; no API key needed, free; optional.",
   "version": "0.6.7",
   "type": "module",
   "license": "MIT",
@@ -37,7 +37,12 @@
     "worldbank",
     "commodities",
     "pink-sheet",
-    "monthly"
+    "monthly",
+    "macro",
+    "wdi",
+    "world-development-indicators",
+    "countries",
+    "statistics"
   ],
   "repository": {
     "type": "git",

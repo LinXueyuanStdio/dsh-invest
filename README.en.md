@@ -244,7 +244,6 @@ boundary, and picking one is a guess).
 
 | Name | Provider package | API KEY | What it provides |
 | ---- | ---- | ---- | ---- |
-| [World Bank](https://www.worldbank.org/en/research/commodity-markets) | [dsh-invest-provider-worldbank](./integrations/dsh-invest-provider-worldbank) | Free | Pink Sheet monthly commodity prices, 1960 onwards, 70+ commodities |
 | [CFTC](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm) | [dsh-invest-provider-cftc](./integrations/dsh-invest-provider-cftc) | Free | US futures positioning weekly report: commercial / non-commercial / managed-money longs, shorts and weekly changes; legacy, disaggregated and TFF reports |
 | [CFFEX](http://www.cffex.com.cn) | [dsh-invest-provider-cffex](./integrations/dsh-invest-provider-cffex) | Free | Futures and options daily quotes (including Delta), top 20 member positions |
 | [SHFE](https://www.shfe.com.cn) | [dsh-invest-provider-shfe](./integrations/dsh-invest-provider-shfe) | Free | Futures and options daily quotes (including Delta), top 20 member positions |
@@ -265,6 +264,7 @@ boundary, and picking one is a guess).
 | [ChinaMoney (CFETS)](https://www.chinamoney.com.cn) | [dsh-invest-provider-chinamoney](./integrations/dsh-invest-provider-chinamoney) | Free | Repo fixing rates FR / FDR, the CNY central parity against 25 currencies, and Shibor |
 | [People's Bank of China](http://www.pbc.gov.cn) | [dsh-invest-provider-pbc](./integrations/dsh-invest-provider-pbc) | Free | Aggregate social financing and M2 / M1 / M0 balances with YoY growth |
 | [National Bureau of Statistics](https://www.stats.gov.cn) | [dsh-invest-provider-nbs](./integrations/dsh-invest-provider-nbs) | Free | The latest manufacturing / non-manufacturing / composite PMI, CPI and PPI |
+| [World Bank](https://data.worldbank.org) | [dsh-invest-provider-worldbank](./integrations/dsh-invest-provider-worldbank) | Free | Macro and development indicators from databases such as WDI and GEM (indicator / country / period, annual / quarterly / monthly), the indicator catalogue, countries and the list of 71 databases; Pink Sheet monthly commodity prices and 2010=100 indices |
 
 ### 🔮 Prediction markets
 
