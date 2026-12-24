@@ -1371,7 +1371,9 @@ export {
   equitySeriesOf,
   equityStartOf,
   readExecutorSessionEquity,
+  type ExecutorEquityQuery,
   type ExecutorEquityPointView,
+  type ExecutorPositionMarkSeriesView,
 } from './executor-session-api.ts';
 export {
   sessionIdOfSlot,
