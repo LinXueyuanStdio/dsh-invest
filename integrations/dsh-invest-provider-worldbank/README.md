@@ -1,9 +1,9 @@
 # dsh-invest-provider-worldbank
 
 把 World Bank 的两套公开数据面注册进核心 `dsh-invest`：**Pink Sheet** 商品月度价，与
-**Open Data API v2** 的四个 dataset（指标序列、指标目录、国家、数据库）。
+**Open Data API v2** 的六个 dataset（指标序列、指标目录、国家、数据库、维度取值与世界横截面）。
 
-装上它，宿主多出五个可订阅的 dataset：
+装上它，宿主多出七个可订阅的 dataset：
 
 ```text
 dataset:  worldbank:commodities    （Pink Sheet 商品月度价 / 2010=100 指数，1960 至今）
@@ -12,6 +12,7 @@ dataset:  worldbank:indicators     （一个数据库的指标目录，可按关
 dataset:  worldbank:countries      （国家与聚合地区的代码 / 地区 / 收入组 / 首都）
 dataset:  worldbank:sources        （71 个数据库的 id / 代码 / 名称 / 更新时间）
 dataset:  worldbank:dimensions     （一个数据库的维度，以及某个维度的取值表）
+dataset:  worldbank:snapshot       （一个指标在所有经济体上的最新 / 指定年份横截面）
 ```
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
@@ -273,6 +274,46 @@ World Bank 的指标有两种读法，由 `source` 有多少个维度决定：
 
 用来挑 `worldbank:indicator` / `worldbank:indicators` 的 `source`：2 = WDI、15 = GEM
 （Global Economic Monitor，月度）、3 = WGI、6 = IDS、16 = HNP、20 = QPSD、22 = QEDS……
+
+## `worldbank:snapshot`（单指标全球横截面）
+
+`country/all` 的横截面读法。给一个指标，一次返回所有经济体的观测；`worldbank:indicator`
+每次最多 12 条国家序列，画「按国家着色的地图」需要这一条。
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `indicator` | 是 | 单个指标代码（如 `NY.GDP.PCAP.CD`），不能带 `;` |
+| `source` | 否 | 数据库 id，缺省 2（WDI） |
+| `year` | 否 | 四位年份；省略时每个经济体各取**最新非空**观测，并与它的上一期配对；给了年份则取当年和上一年 |
+
+载荷：
+
+```json
+{
+  "indicator": { "id": "NY.GDP.PCAP.CD", "name": "GDP per capita (current US$)" },
+  "source": "2",
+  "lastUpdated": "2026-12-16",
+  "year": null,
+  "rows": [
+    {
+      "id": "CHN", "name": "China", "value": 13800, "date": "2024",
+      "previous": { "value": 12700, "date": "2023" },
+      "change": 1100, "changePct": 8.66
+    }
+  ]
+}
+```
+
+- 省略 `year` 时上游读法是 `country/all/indicator/{indicator}?mrnev=2&per_page=2000`：
+  `mrnev=2` 跳过 null，每个经济体保留最近两个非空年度观测（实测 2026-12 全世行约 524 行、
+  106 KiB）。显式 `year` 用 `date={year}` 和 `date={year-1}` 两次读再合并。
+- `rows` 按 `id` 升序；`id` 是 `countryiso3code`（空了退回 `country.id`），与
+  `worldbank:indicator`、`worldbank:countries` 同一个口径。聚合地区（`WLD`、`EAS`）
+  也会在行里，由消费方决定是否过滤；`worldbank:countries` 的 `aggregate` 可用来判。
+- `previous` / `change` / `changePct` 在上期缺失时为 `null`；`value` 为 null 的观测被跳过。
+  日期只接受四位年份，非标准标签跳过。
+- 空横截面是合法载荷（`rows: []`），载荷里的 `indicator.name` 退回请求里的代码。
+- 读超时 60 秒、轮询与读缓存 6 小时；这是一次真实的跨全球查询，不保证秒回。
 
 ## 覆盖（71 个 source）
 

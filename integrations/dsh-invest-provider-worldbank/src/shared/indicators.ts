@@ -26,6 +26,9 @@ export const SOURCES_DATASET = 'worldbank:sources';
 /** `worldbank:dimensions`：一个数据库的维度（concept）与某个维度的取值表。 */
 export const DIMENSIONS_DATASET = 'worldbank:dimensions';
 
+/** `worldbank:snapshot`：一个指标在全球所有经济体上的最新横截面。 */
+export const SNAPSHOT_DATASET = 'worldbank:snapshot';
+
 /** 上游根地址。 */
 export const API_BASE = 'https://api.worldbank.org/v2';
 
@@ -111,6 +114,15 @@ export const CATALOG_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /** 国家 / 数据库清单的轮询下限与读缓存：一天。 */
 export const META_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** 横截面与指标序列同频：六小时。 */
+export const SNAPSHOT_INTERVAL_MS = INDICATOR_INTERVAL_MS;
+
+/** 横截面一次读最多页数；所有经济体 × 最近两点约 530 行，一页足够。 */
+export const SNAPSHOT_MAX_PAGES = 4;
+
+/** 横截面单页大小。世界银行实测 296 个经济体 × 2 点约 524 行。 */
+export const SNAPSHOT_PAGE_SIZE = 2000;
 
 /** 数据的时间粒度。 */
 export const GRANULARITIES = ['year', 'quarter', 'month'] as const;
@@ -226,6 +238,32 @@ export interface DimensionsPayload {
   readonly offset: number;
   readonly limit: number;
   readonly values: readonly DimensionValueInfo[];
+}
+
+/** `worldbank:snapshot` 的一行：一个经济体的最新观测与上一期观测。 */
+export interface SnapshotRow {
+  /** ISO3 或世界银行聚合码；与 `worldbank:indicator` 的 `country.id` 同口径。 */
+  readonly id: string;
+  readonly name: string;
+  readonly value: number;
+  /** 本期观测的年份，如 `2025`。 */
+  readonly date: string;
+  /** 上一期非空观测；本年只读或首期时缺省 / null。 */
+  readonly previous: { readonly value: number; readonly date: string } | null;
+  /** 本期减上期；缺上期时为 null。 */
+  readonly change: number | null;
+  /** 变化百分比；上期为 0 或缺失时为 null。 */
+  readonly changePct: number | null;
+}
+
+/** `worldbank:snapshot` 的载荷。 */
+export interface SnapshotPayload {
+  readonly indicator: NamedRef;
+  readonly source: string;
+  readonly lastUpdated: string | null;
+  /** 显式查询的年份；`null` 表示各国最新可用观测（年份可能不同）。 */
+  readonly year: string | null;
+  readonly rows: readonly SnapshotRow[];
 }
 
 /**

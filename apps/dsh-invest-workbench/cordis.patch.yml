@@ -43,6 +43,8 @@
       name: dsh-invest-asset
     - id: dsh-invest-market
       name: dsh-invest-market
+    - id: dsh-invest-app-world
+      name: dsh-invest-app-world
     - id: dsh-invest-pine
       name: dsh-invest-pine
     - id: dsh-invest-indicator
@@ -131,6 +133,8 @@
     # ── 期货/商品:World Bank 商品月度价(dataset,免 Key)─────────────────────
     - id: dsh-invest-provider-worldbank
       name: dsh-invest-provider-worldbank
+    - id: dsh-invest-provider-natural-earth
+      name: dsh-invest-provider-natural-earth
 
     # ── 波动率:Cboe 指数日线(VIX 等,免 Key)─────────────────────────────
     - id: dsh-invest-provider-cboe

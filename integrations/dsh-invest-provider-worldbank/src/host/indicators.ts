@@ -53,6 +53,10 @@ import {
   SOURCE_DEFAULT,
   SOURCE_PATTERN,
   SOURCES_DATASET,
+  SNAPSHOT_DATASET,
+  SNAPSHOT_INTERVAL_MS,
+  SNAPSHOT_MAX_PAGES,
+  SNAPSHOT_PAGE_SIZE,
   apiPeriod,
   currentPeriod,
   earliestPeriod,
@@ -72,6 +76,8 @@ import {
   type ReadingDimension,
   type SourceInfo,
   type SourcesPayload,
+  type SnapshotPayload,
+  type SnapshotRow,
 } from '../shared/indicators.ts';
 import { USER_AGENT } from '../shared/datasets.ts';
 import { DatasetError, messageOf, numberOf, textOf } from './datasets.ts';
@@ -92,6 +98,7 @@ interface WbPage {
   readonly pages: number;
   readonly total: number;
   readonly rows: readonly unknown[];
+  readonly lastUpdated: string | null;
 }
 
 /**
@@ -144,7 +151,7 @@ function wbPageOf(body: unknown, what: string): WbPage {
   const page = numberOf(meta['page']) ?? 1;
   const pages = numberOf(meta['pages']) ?? 1;
   const total = numberOf(meta['total']) ?? rows.length;
-  return { page, pages, total, rows };
+  return { page, pages, total, rows, lastUpdated: textOf(meta['lastupdated']) ?? null };
 }
 
 /**
@@ -1311,6 +1318,224 @@ async function readCountries(fetch: FetchJson, params: CountriesParams): Promise
   return { total: all.length, matched: countries.length, countries };
 }
 
+/** `worldbank:snapshot` 规范化后的参数。 */
+export interface SnapshotParams {
+  readonly indicator: string;
+  readonly source: string;
+  readonly year?: string;
+}
+
+/**
+ * 校验 `worldbank:snapshot` 的参数。
+ * @param params - 调用方参数。
+ * @returns 规范化后的参数。
+ */
+export function snapshotParamsOf(params: Readonly<Record<string, unknown>>): SnapshotParams {
+  const rawIndicator = params['indicator'];
+  if (typeof rawIndicator !== 'string') {
+    throw new DatasetError('bad-args', 'indicator 必须是单个 World Bank 指标代码（如 NY.GDP.MKTP.CD）。');
+  }
+  const indicator = rawIndicator.trim();
+  if (indicator === '' || indicator.length > INDICATOR_CODE_MAX || !/^[A-Za-z0-9_.-]+$/.test(indicator)) {
+    throw new DatasetError('bad-args', 'indicator 必须是单个 World Bank 指标代码（如 NY.GDP.MKTP.CD）。');
+  }
+  const rawSource = params['source'];
+  const source = rawSource === undefined ? SOURCE_DEFAULT : String(rawSource).trim();
+  if (!SOURCE_PATTERN.test(source)) {
+    throw new DatasetError('bad-args', 'source 必须是数据库 id（正整数，清单见 worldbank:sources）。');
+  }
+  const rawYear = params['year'];
+  let year: string | undefined;
+  if (rawYear !== undefined) {
+    const text = typeof rawYear === 'number' ? String(rawYear) : rawYear;
+    if (typeof text !== 'string' || !/^\d{4}$/.test(text.trim())) {
+      throw new DatasetError('bad-args', 'year 必须是四位年份（如 2024）。');
+    }
+    year = text.trim();
+  }
+  return {
+    indicator,
+    source,
+    ...(year === undefined ? {} : { year }),
+  };
+}
+
+/**
+ * 世界银行横截面查询地址。
+ * @param params - 规范化后的参数。
+ * @returns 不带 `page` 的第一页地址。
+ */
+export function snapshotUrl(params: SnapshotParams): string {
+  const url = new URL(`${API_BASE}/country/all/indicator/${encodeURIComponent(params.indicator)}`);
+  url.searchParams.set('format', 'json');
+  url.searchParams.set('source', params.source);
+  url.searchParams.set('per_page', String(SNAPSHOT_PAGE_SIZE));
+  if (params.year === undefined) {
+    // mrnev 跳过 null，每个经济体只回最近两个非空观测 —— 横截面不再逐国补取。
+    url.searchParams.set('mrnev', '2');
+  } else {
+    url.searchParams.set('date', params.year);
+  }
+  return url.toString();
+}
+
+/** 一条横截面观测（已经过数值与年度校验）。 */
+interface SnapshotObservation {
+  readonly id: string;
+  readonly name: string;
+  readonly date: string;
+  readonly value: number;
+  readonly indicator: NamedRef | undefined;
+}
+
+/** 解析一条上游观测；非年度或空值返回 undefined。 */
+function snapshotObservationOf(raw: unknown): SnapshotObservation | undefined {
+  if (!isRecord(raw)) throw new DatasetError('upstream-error', 'World Bank 横截面里有不是对象的行。');
+  const country = isRecord(raw['country']) ? raw['country'] : undefined;
+  const id = textOf(raw['countryiso3code']) ?? (country === undefined ? undefined : textOf(country['id']));
+  const date = textOf(raw['date']);
+  const value = numberOf(raw['value']);
+  if (id === undefined || date === undefined || !/^\d{4}$/.test(date) || value === undefined) return undefined;
+  const indicatorNode = isRecord(raw['indicator']) ? raw['indicator'] : undefined;
+  const indicatorId = indicatorNode === undefined ? undefined : textOf(indicatorNode['id']);
+  const indicatorName = indicatorNode === undefined ? undefined : textOf(indicatorNode['value']);
+  const indicator = indicatorId === undefined
+    ? undefined
+    : { id: indicatorId, name: indicatorName ?? indicatorId };
+  return {
+    id,
+    name: (country === undefined ? undefined : textOf(country['value'])) ?? id,
+    date,
+    value,
+    indicator,
+  };
+}
+
+/** 读一份横截面的所有页。 */
+async function snapshotPages(
+  fetch: FetchJson,
+  url: string,
+  what: string,
+): Promise<{ readonly rows: readonly unknown[]; readonly lastUpdated: string | null }> {
+  const first = await getPage(fetch, url, what);
+  if (first.pages > SNAPSHOT_MAX_PAGES) {
+    throw new DatasetError('upstream-error', `World Bank ${what}分页超过 ${SNAPSHOT_MAX_PAGES} 页（上游形状变化？）。`);
+  }
+  const rows: unknown[] = [...first.rows];
+  for (let page = 2; page <= first.pages; page += 1) {
+    const next = new URL(url);
+    next.searchParams.set('page', String(page));
+    rows.push(...(await getPage(fetch, next.toString(), what)).rows);
+  }
+  return { rows, lastUpdated: first.lastUpdated };
+}
+
+/** 按经济体分组，每个日期只留一条，按日期从新到旧。 */
+function observationsByCountry(rows: readonly unknown[]): Map<string, SnapshotObservation[]> {
+  const grouped = new Map<string, Map<string, SnapshotObservation>>();
+  for (const raw of rows) {
+    const observation = snapshotObservationOf(raw);
+    if (observation === undefined) continue;
+    let byDate = grouped.get(observation.id);
+    if (byDate === undefined) {
+      byDate = new Map();
+      grouped.set(observation.id, byDate);
+    }
+    if (!byDate.has(observation.date)) byDate.set(observation.date, observation);
+  }
+  const sorted = new Map<string, SnapshotObservation[]>();
+  for (const [id, byDate] of grouped) {
+    sorted.set(id, [...byDate.values()].sort((left, right) => right.date.localeCompare(left.date)));
+  }
+  return sorted;
+}
+
+/** 每个经济体只留最新一条。 */
+function latestByCountry(rows: readonly unknown[]): Map<string, SnapshotObservation> {
+  return new Map(
+    [...observationsByCountry(rows)].map(([id, observations]) => [id, observations[0] as SnapshotObservation]),
+  );
+}
+
+/** 把「本期 / 上一期」两张表折成横截面行。 */
+function snapshotRowsOf(
+  current: ReadonlyMap<string, SnapshotObservation>,
+  previous: ReadonlyMap<string, SnapshotObservation>,
+): SnapshotRow[] {
+  return [...current.values()]
+    .map((observation): SnapshotRow => {
+      const before = previous.get(observation.id);
+      const hasPrevious = before !== undefined;
+      const change = hasPrevious ? observation.value - before.value : null;
+      const changePct = hasPrevious && before.value !== 0
+        ? (change as number) / Math.abs(before.value) * 100
+        : null;
+      return {
+        id: observation.id,
+        name: observation.name,
+        value: observation.value,
+        date: observation.date,
+        previous: hasPrevious ? { value: before.value, date: before.date } : null,
+        change,
+        changePct,
+      };
+    })
+    .sort((left, right) => left.id.localeCompare(right.id));
+}
+
+/**
+ * 读一个指标在所有经济体上的最新（或指定年份）横截面。
+ * @param fetch - 出站面。
+ * @param params - 规范化后的参数。
+ * @returns 载荷。
+ */
+export async function readSnapshot(fetch: FetchJson, params: SnapshotParams): Promise<SnapshotPayload> {
+  const url = snapshotUrl(params);
+  let currentRows: readonly unknown[];
+  let previousRows: readonly unknown[] = [];
+  let lastUpdated: string | null;
+  if (params.year === undefined) {
+    const page = await snapshotPages(fetch, url, '指标横截面');
+    currentRows = page.rows;
+    lastUpdated = page.lastUpdated;
+  } else {
+    const current = await snapshotPages(fetch, url, '指标横截面');
+    currentRows = current.rows;
+    lastUpdated = current.lastUpdated;
+    const year = Number(params.year);
+    if (year > 1960) {
+      const before = await snapshotPages(
+        fetch,
+        snapshotUrl({ ...params, year: String(year - 1) }),
+        '指标横截面',
+      );
+      previousRows = before.rows;
+    }
+  }
+  let current: ReadonlyMap<string, SnapshotObservation>;
+  let previous: ReadonlyMap<string, SnapshotObservation>;
+  if (params.year === undefined) {
+    const grouped = observationsByCountry(currentRows);
+    current = new Map([...grouped].map(([id, observations]) => [id, observations[0] as SnapshotObservation]));
+    previous = new Map([...grouped]
+      .filter(([, observations]) => observations[1] !== undefined)
+      .map(([id, observations]) => [id, observations[1] as SnapshotObservation]));
+  } else {
+    current = latestByCountry(currentRows);
+    previous = latestByCountry(previousRows);
+  }
+  const rows = snapshotRowsOf(current, previous);
+  const reference = [...current.values()].find((one) => one.indicator !== undefined)?.indicator
+    ?? { id: params.indicator, name: params.indicator };
+  return {
+    indicator: reference,
+    source: params.source,
+    lastUpdated,
+    year: params.year ?? null,
+    rows,
+  };
+}
+
 /**
  * 读数据库清单。
  * @param fetch - 出站面。
@@ -1588,5 +1813,35 @@ export function worldbankOpenDatasets(
     },
   };
 
-  return [indicator, indicators, countries, sources, dimensions];
+  const snapshot: DatasetProvider = {
+    id: SNAPSHOT_DATASET,
+    title: { zh: 'World Bank 全球横截面', en: 'World Bank global snapshot' },
+    description: {
+      zh: '一个指标在全球所有经济体上的最新观测与上一期变化；可指定年份，按国家 / 聚合码取行',
+      en: 'Latest observation and prior-period change for one indicator across every economy; optional year, keyed by country or aggregate code',
+    },
+    minIntervalMs: SNAPSHOT_INTERVAL_MS,
+    cacheTtlMs: SNAPSHOT_INTERVAL_MS,
+    readTimeoutMs: INDICATOR_READ_TIMEOUT_MS,
+    params: {
+      indicator: {
+        type: 'string',
+        description: '单个 World Bank 指标代码（如 NY.GDP.MKTP.CD）',
+      },
+      source: {
+        type: 'string',
+        description: `数据库 id（见 worldbank:sources），缺省 ${SOURCE_DEFAULT} = World Development Indicators`,
+      },
+      year: {
+        type: 'string',
+        description: '四位年份；省略时每个经济体各取最新非空观测，给了则固定年份并与上一年比较',
+      },
+    },
+    async read(ctx) {
+      const params = snapshotParamsOf(ctx.params);
+      return readSnapshot(options.fetch ?? ctx.port.fetchJson, params);
+    },
+  };
+
+  return [indicator, indicators, countries, sources, dimensions, snapshot];
 }

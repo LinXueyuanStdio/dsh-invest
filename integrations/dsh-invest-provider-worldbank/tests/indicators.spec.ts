@@ -15,6 +15,9 @@ import {
   indicatorUrl,
   indicatorWindowOf,
   parseIndicatorRows,
+  readSnapshot,
+  snapshotParamsOf,
+  snapshotUrl,
   worldbankOpenDatasets,
 } from '../src/host/indicators.ts';
 import {
@@ -24,6 +27,7 @@ import {
   INDICATORS_DATASET,
   SOURCES_DATASET,
   DIMENSIONS_DATASET,
+  SNAPSHOT_DATASET,
   apiPeriod,
   currentPeriod,
   granularityOf,
@@ -33,6 +37,7 @@ import {
   type IndicatorCatalogPayload,
   type IndicatorPayload,
   type SourcesPayload,
+  type SnapshotPayload,
 } from '../src/shared/indicators.ts';
 
 const NOW = new Date('2026-12-24T00:00:00Z');
@@ -95,7 +100,7 @@ function providerOf(id: string): DatasetProvider {
 const SIGNAL = new AbortController().signal;
 
 describe('声明', () => {
-  it('五个只读 dataset，id 与周期都对', () => {
+  it('六个只读 dataset，id 与周期都对', () => {
     const all = worldbankOpenDatasets({ now: () => NOW });
     expect(all.map((one) => one.id)).toEqual([
       INDICATOR_DATASET,
@@ -103,6 +108,7 @@ describe('声明', () => {
       COUNTRIES_DATASET,
       SOURCES_DATASET,
       DIMENSIONS_DATASET,
+      SNAPSHOT_DATASET,
     ]);
     for (const one of all) expect(one.subscribe).toBeUndefined();
     const indicator = providerOf(INDICATOR_DATASET);
@@ -114,6 +120,8 @@ describe('声明', () => {
     expect(indicator.readTimeoutMs).toBe(60_000);
     expect(providerOf(INDICATORS_DATASET).readTimeoutMs).toBe(20_000);
     expect(providerOf(DIMENSIONS_DATASET).readTimeoutMs).toBe(90_000);
+    expect(providerOf(SNAPSHOT_DATASET).readTimeoutMs).toBe(60_000);
+    expect(providerOf(SNAPSHOT_DATASET).minIntervalMs).toBe(6 * 60 * 60 * 1000);
     expect(providerOf(COUNTRIES_DATASET).readTimeoutMs).toBeUndefined();
     expect(Object.keys(providerOf(DIMENSIONS_DATASET).params ?? {}).sort()).toEqual(
       ['dimension', 'limit', 'offset', 'source'],
@@ -128,6 +136,9 @@ describe('声明', () => {
       ['income', 'query', 'region'],
     );
     expect(providerOf(SOURCES_DATASET).params).toBeUndefined();
+    expect(Object.keys(providerOf(SNAPSHOT_DATASET).params ?? {}).sort()).toEqual(
+      ['indicator', 'source', 'year'],
+    );
   });
 });
 
@@ -734,5 +745,139 @@ describe('worldbank:sources', () => {
       ],
     });
     expect(new URL(fake.calls[0]!.url).pathname).toBe('/v2/sources');
+  });
+});
+
+describe('worldbank:snapshot', () => {
+  it('参数只收单个指标、数据库与四位年份', () => {
+    expect(snapshotParamsOf({ indicator: 'NY.GDP.MKTP.CD' })).toEqual({
+      indicator: 'NY.GDP.MKTP.CD',
+      source: '2',
+    });
+    expect(snapshotParamsOf({ indicator: 'SP.POP.TOTL', source: 2, year: '2024' })).toEqual({
+      indicator: 'SP.POP.TOTL',
+      source: '2',
+      year: '2024',
+    });
+    expect(() => snapshotParamsOf({})).toThrow(/indicator/);
+    expect(() => snapshotParamsOf({ indicator: 'SP.POP.TOTL;NY.GDP.MKTP.CD' })).toThrow(/单个/);
+    expect(() => snapshotParamsOf({ indicator: 'SP.POP.TOTL', source: 'bad' })).toThrow(/source/);
+    expect(() => snapshotParamsOf({ indicator: 'SP.POP.TOTL', year: '24' })).toThrow(/year/);
+  });
+
+  it('最新横截面用 mrnev=2 取每个经济体的最近两个非空点', async () => {
+    const fake = fakePort(() => ({
+      body: [meta(7), [
+        row('CHN', 'NY.GDP.MKTP.CD', '2025', 100, { country: 'China', indicator: 'GDP (current US$)' }),
+        row('CHN', 'NY.GDP.MKTP.CD', '2024', 80, { country: 'China' }),
+        row('USA', 'NY.GDP.MKTP.CD', '2025', 50, { country: 'United States' }),
+        row('USA', 'NY.GDP.MKTP.CD', '2024', 100, { country: 'United States' }),
+        row('AFG', 'NY.GDP.MKTP.CD', '2024', 5, { country: 'Afghanistan' }),
+        row('CHN', 'NY.GDP.MKTP.CD', '2023', null, { country: 'China' }),
+        {
+          ...row('CHN', 'NY.GDP.MKTP.CD', '2025', 1, { country: 'China' }),
+          countryiso3code: '',
+          country: { id: 'XKX', value: 'Kosovo' },
+        },
+      ]],
+    }));
+    const provider = providerOf(SNAPSHOT_DATASET);
+    const payload = await provider.read({
+      params: { indicator: 'NY.GDP.MKTP.CD' }, port: fake.port, signal: SIGNAL,
+    }) as SnapshotPayload;
+    const url = new URL(fake.calls[0]!.url);
+    expect(url.pathname).toBe('/v2/country/all/indicator/NY.GDP.MKTP.CD');
+    expect(url.searchParams.get('mrnev')).toBe('2');
+    expect(url.searchParams.get('date')).toBeNull();
+    expect(url.searchParams.get('source')).toBe('2');
+    expect(payload.indicator).toEqual({ id: 'NY.GDP.MKTP.CD', name: 'GDP (current US$)' });
+    expect(payload.source).toBe('2');
+    expect(payload.year).toBeNull();
+    expect(payload.lastUpdated).toBe('2026-12-16');
+    expect(payload.rows.map((one) => one.id)).toEqual(['AFG', 'CHN', 'USA', 'XKX']);
+    expect(payload.rows.find((one) => one.id === 'CHN')).toEqual({
+      id: 'CHN',
+      name: 'China',
+      value: 100,
+      date: '2025',
+      previous: { value: 80, date: '2024' },
+      change: 20,
+      changePct: 25,
+    });
+    expect(payload.rows.find((one) => one.id === 'AFG')).toMatchObject({
+      previous: null, change: null, changePct: null,
+    });
+    expect(payload.rows.find((one) => one.id === 'USA')).toMatchObject({
+      change: -50, changePct: -50,
+    });
+  });
+
+  it('固定年份读取当年与上一年，没有上期时留空', async () => {
+    const fake = fakePort((url) => {
+      const year = url.searchParams.get('date');
+      if (year === '2024') {
+        return {
+          body: [meta(2), [
+            row('CHN', 'SP.POP.TOTL', '2024', 140, { country: 'China' }),
+            row('USA', 'SP.POP.TOTL', '2024', 33, { country: 'United States' }),
+          ]],
+        };
+      }
+      return {
+        body: [meta(1), [
+          row('CHN', 'SP.POP.TOTL', '2023', 130, { country: 'China' }),
+        ]],
+      };
+    });
+    const provider = providerOf(SNAPSHOT_DATASET);
+    const payload = await provider.read({
+      params: { indicator: 'SP.POP.TOTL', year: '2024' }, port: fake.port, signal: SIGNAL,
+    }) as SnapshotPayload;
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.calls.map((one) => new URL(one.url).searchParams.get('date'))).toEqual(['2024', '2023']);
+    expect(fake.calls.map((one) => new URL(one.url).searchParams.get('mrnev'))).toEqual([null, null]);
+    expect(payload.year).toBe('2024');
+    expect(payload.rows.find((one) => one.id === 'CHN')).toMatchObject({
+      value: 140, previous: { value: 130, date: '2023' }, change: 10, changePct: 10 / 130 * 100,
+    });
+    expect(payload.rows.find((one) => one.id === 'USA')).toMatchObject({
+      value: 33, previous: null, change: null, changePct: null,
+    });
+  });
+
+  it('空横截面不是错误，指标名称退回请求里的代码', async () => {
+    const fake = fakePort(() => ({ body: [meta(0), null] }));
+    const payload = await readSnapshot(fake.port.fetchJson, {
+      indicator: 'XX.NO.DATA', source: '2',
+    });
+    expect(payload).toMatchObject({
+      indicator: { id: 'XX.NO.DATA', name: 'XX.NO.DATA' },
+      year: null,
+      rows: [],
+    });
+    expect(snapshotUrl({ indicator: 'XX.NO.DATA', source: '2' })).toContain('mrnev=2');
+  });
+
+  it('横截面续页并受页数上限保护', async () => {
+    const fake = fakePort((url) => {
+      if (url.searchParams.get('page') === '2') {
+        return {
+          body: [{ ...meta(2), pages: 2 }, [
+            row('USA', 'SP.POP.TOTL', '1960', 33, { country: 'United States' }),
+          ]],
+        };
+      }
+      return {
+        body: [{ ...meta(2), pages: 2 }, [
+          row('CHN', 'SP.POP.TOTL', '1960', 140, { country: 'China' }),
+        ]],
+      };
+    });
+    const payload = await readSnapshot(fake.port.fetchJson, {
+      indicator: 'SP.POP.TOTL', source: '2', year: '1960',
+    });
+    expect(payload.rows.map((one) => one.id)).toEqual(['CHN', 'USA']);
+    expect(fake.calls.every((one) => new URL(one.url).searchParams.get('date') === '1960')).toBe(true);
+    expect(fake.calls).toHaveLength(2);
   });
 });

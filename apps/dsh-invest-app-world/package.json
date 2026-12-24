@@ -1,0 +1,106 @@
+{
+  "name": "dsh-invest-app-world",
+  "description": "DSH 投资「世界」应用：按真实发展指标着色的可交互地球，联动世界银行 71 个数据库的指标、国家档案、对比与 AI 研究提示；下游应用的参考实现。 | DSH Invest World app: an interactive globe coloured by real development indicators, linked to World Bank data, country profiles, comparisons and AI research prompts; a reference for downstream apps.",
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "dsh-invest"
+      ]
+    }
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client.js",
+    "lib/**/*.d.ts",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.md",
+    "LICENSE"
+  ],
+  "author": {
+    "name": "兮尘",
+    "url": "https://github.com/LinXueyuanStdio"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "invest",
+    "world",
+    "globe",
+    "development",
+    "worldbank"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LinXueyuanStdio/dsh-invest.git"
+  },
+  "homepage": "https://github.com/LinXueyuanStdio/dsh-invest#readme",
+  "bugs": {
+    "url": "https://github.com/LinXueyuanStdio/dsh-invest/issues"
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "node --check lib/index.js && node --check lib/client.js",
+    "verify": "node scripts/verify.mjs",
+    "verify:plugin": "node scripts/verify-plugin.mjs",
+    "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify && pnpm run verify:plugin && pnpm run test",
+    "prepublishOnly": "pnpm run check:all"
+  },
+  "peerDependencies": {
+    "dsh-invest": "workspace:^",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "dsh-invest": "workspace:*",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "lucide-react": "^1.88.0"
+  }
+}

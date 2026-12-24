@@ -70,7 +70,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 61 个数据源。 */
+/** 62 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -696,13 +696,24 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     coverage: { zh: '指标序列（按指标 / 国家 / 时间；WDI、GEM 等平铺，IDS、WDA、ICP、PEFA 等用 dimensions 选第 4 维）、指标目录、国家、71 个数据库清单、维度取值；Pink Sheet 商品月度价与 2010=100 指数', en: 'Indicator series by indicator, country and period (flat for WDI/GEM; dimensions for the 4-dimension IDS/WDA/ICP/PEFA), the indicator catalogue, countries, the list of 71 databases and dimension values; Pink Sheet monthly commodity prices and 2010=100 indices' },
     docs: `${REPO}/integrations/dsh-invest-provider-worldbank`,
   },
+  {
+    package: 'dsh-invest-provider-natural-earth',
+    title: { zh: 'Natural Earth 国界', en: 'Natural Earth boundaries' },
+    group: 'macro',
+    order: 86,
+    chips: ['snapshot'],
+    summary: { zh: 'Natural Earth 的 1:110m 全球国界，按 ISO3 对齐 World Bank 国家代码；public domain，免 Key。', en: 'Natural Earth 1:110m global country boundaries keyed to World Bank ISO3 codes; public domain, no key needed.' },
+    coverage: { zh: '177 个国家 / 地区的简化轮廓、双语名称与标注中心；供地球和国家地图按指标着色', en: 'Simplified outlines, bilingual names and label centres for 177 countries and areas, for indicator-coloured globe and country maps' },
+    docs: `${REPO}/integrations/dsh-invest-provider-natural-earth`,
+  },
 ];
 
-/** 六个工作台组件（不是数据源）。 */
+/** 七个工作台组件（不是数据源）。 */
 export const WORKBENCH_COMPONENTS: readonly ProviderCatalogEntry[] = [
   { package: 'dsh-invest', title: { zh: '投资内核', en: 'Invest core' }, group: 'workbench', order: 10, chips: [], summary: { zh: '投资页、图表库、窗口与数据源服务面。', en: 'Invest page, chart library, windows and the data-source surface.' }, coverage: { zh: '投资页、图表库、窗口与数据源服务面', en: 'Invest page, chart library, windows and the data-source service surface' }, docs: `${REPO}/packages/dsh-invest` },
   { package: 'dsh-invest-home', title: { zh: '首页', en: 'Home' }, group: 'workbench', order: 20, chips: [], summary: { zh: '首页：头像 / 搜索 / 消息与可注入 tablist。', en: 'Home: account/search/messages and an injectable tab list.' }, coverage: { zh: '首页：头像 / 搜索 / 消息与可注入 tablist', en: 'Home: account/search/messages and an injectable tab list' }, docs: `${REPO}/packages/dsh-invest-home` },
   { package: 'dsh-invest-market', title: { zh: '行情', en: 'Market' }, group: 'workbench', order: 30, chips: [], summary: { zh: '行情页：全球 / 指数 / 分时 / 排行 / 热点 / 资讯。', en: 'Market page: global / indices / intraday / rankings / themes / news.' }, coverage: { zh: '行情页：全球 / 指数 / 分时 / 排行 / 热点 / 资讯', en: 'Market page: global / indices / intraday / rankings / themes / news' }, docs: `${REPO}/packages/dsh-invest-market` },
+  { package: 'dsh-invest-app-world', title: { zh: '世界', en: 'World' }, group: 'workbench', order: 35, chips: [], summary: { zh: '按真实发展指标着色的可交互地球，联动国家档案、全球对比与 AI 研究提示。', en: 'An interactive globe coloured by real development indicators, linked to country profiles, global comparisons and AI research prompts.' }, coverage: { zh: '世界页：地球 / 十个议题 / 国家档案 / 对比 / AI 提示；下游应用参考实现', en: 'World page: globe, ten themes, country profiles, comparison and AI prompts; a reference downstream app' }, docs: `${REPO}/apps/dsh-invest-app-world` },
   { package: 'dsh-invest-watchlist', title: { zh: '自选', en: 'Watchlist' }, group: 'workbench', order: 40, chips: [], summary: { zh: '自选主表、分组与表格设置。', en: 'Watchlist table, groups and table settings.' }, coverage: { zh: '自选主表、分组与表格设置', en: 'Watchlist table, groups and table settings' }, docs: `${REPO}/packages/dsh-invest-watchlist` },
   { package: 'dsh-invest-asset', title: { zh: '资产', en: 'Portfolio' }, group: 'workbench', order: 50, chips: [], summary: { zh: '账户 / 策略组合的持仓、敞口与盈亏。', en: 'Holdings, exposure and P&L for accounts and strategy portfolios.' }, coverage: { zh: '账户 / 策略组合的持仓、敞口与盈亏', en: 'Holdings, exposure and P&L for accounts and strategy portfolios' }, docs: `${REPO}/packages/dsh-invest-asset` },
   { package: 'dsh-invest-pine', title: { zh: 'Pine 指标引擎', en: 'Pine engines' }, group: 'workbench', order: 60, chips: [], summary: { zh: 'Pine Script 指标引擎（AGPL-3.0-only）。', en: 'Pine Script indicator engines (AGPL-3.0-only).' }, coverage: { zh: 'Pine Script 指标引擎（AGPL-3.0-only）', en: 'Pine Script indicator engines (AGPL-3.0-only)' }, docs: `${REPO}/packages/dsh-invest-pine` },

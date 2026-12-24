@@ -1,0 +1,89 @@
+/**
+ * 用户故事：打开「世界」，看一颗由 World Bank 指标着色的地球，悬停联动国家，
+ * 进入国家档案，换议题与着色方式，并和其他国家并排比较。
+ */
+import { expect, test } from '@playwright/test';
+import {
+  canvasChecksum,
+  openWorld,
+  selectWorldCountry,
+  waitForWorldData,
+} from '../../support/world.ts';
+
+test.describe('US-41 世界：一颗可探索的发展地球', () => {
+  test('数据着色、悬停联动、国家档案与对比', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    await openWorld(page);
+    const root = await waitForWorldData(page);
+    await expect(root).toHaveAttribute('data-indicator', 'NY.GDP.PCAP.CD');
+    await expect(root.getByTestId('world-globe-canvas')).toHaveAttribute('data-globe-rendered', 'true', { timeout: 30_000 });
+    await expect(root.getByTestId('world-legend')).toContainText(/World Bank|世界银行/);
+    await expect(root.getByTestId('world-pulse-NY.GDP.MKTP.CD')).toContainText(/\d/);
+    await expect(root.locator('.dsh-invest-world-rank-row').first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('world-01-overview.png'), fullPage: true });
+
+    const canvas = root.getByTestId('world-globe-canvas');
+    const autoRotate = root.getByTestId('world-autorotate');
+    await expect(autoRotate).toBeEnabled();
+    if ((await autoRotate.getAttribute('aria-pressed')) !== 'true') await autoRotate.click();
+    await page.mouse.move(4, 4);
+    await page.waitForTimeout(1_000);
+    const turning = await canvasChecksum(canvas);
+    await expect.poll(async () => canvasChecksum(canvas), {
+      timeout: 8_000,
+      intervals: [500, 800],
+    }).not.toBe(turning);
+
+    await selectWorldCountry(root, 'China', 'CHN');
+    await expect(root.getByTestId('world-dossier')).toContainText(/中国|China/);
+    // 让定位动画落定，随后把指针放到球心（中国）—— 这同时暂停自转。
+    await page.waitForTimeout(1_200);
+    await canvas.scrollIntoViewIfNeeded();
+    const box = await canvas.boundingBox();
+    if (box === null) throw new Error('globe canvas has no bounding box');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const tooltip = root.getByTestId('world-hover-card');
+    await expect(tooltip).toBeVisible({ timeout: 15_000 });
+    await expect(tooltip).toContainText(/中华人民共和国|中国|China/);
+    await expect(root.getByTestId('world-profile-metric-NY.GDP.PCAP.PP.CD')).toContainText(/\$/, { timeout: 90_000 });
+    await expect(root.locator('[data-testid^="world-profile-metric-"]')).toHaveCount(12);
+    await expect(root.getByTestId('world-profile-metric-SG.GEN.PARL.ZS')).toBeVisible();
+    await expect(root.getByTestId('world-selected-trend').locator('svg')).toBeVisible();
+    await expect(root.getByTestId('world-dossier').locator('.dsh-invest-world-measure-value')).toContainText(/[\d$]/);
+
+    await expect(tooltip).toContainText(/发展画像|Development profile/);
+    await page.waitForTimeout(300);
+    const paused = await canvasChecksum(canvas);
+    await page.waitForTimeout(1_000);
+    expect(await canvasChecksum(canvas)).toBe(paused);
+    await page.screenshot({ path: testInfo.outputPath('world-02-china-hover.png'), fullPage: true });
+    expect(await root.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await root.getByTestId('world-dossier').screenshot({ path: testInfo.outputPath('world-02b-dossier.png') });
+    await root.getByTestId('world-profile').screenshot({ path: testInfo.outputPath('world-02c-profile.png') });
+
+    await root.getByTestId('world-mode-change').click();
+    await expect(root).toHaveAttribute('data-mode', 'change');
+    await expect(root.getByTestId('world-legend')).toContainText(/较上期变化|Change from previous period/);
+    await root.getByTestId('world-lens-health').click();
+    await expect(root).toHaveAttribute('data-indicator', 'SH.DYN.MORT');
+    await root.getByTestId('world-mode-level').click();
+    await expect(root).toHaveAttribute('data-mode', 'level');
+
+    const compare = root.getByTestId('world-compare-toggle');
+    await compare.click();
+    await expect(root.getByTestId('world-compare')).toBeVisible();
+    await selectWorldCountry(root, 'United States', 'USA');
+    await compare.click();
+    await expect(root.getByTestId('world-compare')).toContainText(/中国|China/);
+    await expect(root.getByTestId('world-compare')).toContainText(/美国|United States/);
+    await expect(root.getByTestId('world-compare')).not.toContainText(
+      /正在读取对比国家|Reading the comparison countries/,
+      { timeout: 90_000 },
+    );
+    await expect.poll(async () => {
+      const text = await root.getByTestId('world-compare-row-NY.GDP.PCAP.PP.CD').textContent();
+      return (text ?? '').match(/\$/g)?.length ?? 0;
+    }, { timeout: 90_000, intervals: [500, 1_000] }).toBeGreaterThanOrEqual(2);
+    await page.screenshot({ path: testInfo.outputPath('world-03-compare.png'), fullPage: true });
+  });
+});

@@ -132,6 +132,10 @@ const SZSE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-szse');
 const WATCHLIST_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
 const ASSET_DIR = join(ROOT, 'packages', 'dsh-invest-asset');
 const MARKET_DIR = join(ROOT, 'packages', 'dsh-invest-market');
+// 世界应用:可旋转地球 + 国家档案;依赖 World Bank 的横截面与世界银行指标、Natural Earth 国界。
+const WORLD_APP_DIR = join(ROOT, 'apps', 'dsh-invest-app-world');
+const WORLDBANK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-worldbank');
+const NATURAL_EARTH_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-natural-earth');
 const SINA_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-sina');
 // A 股人气热榜:首页「热榜」tab 的同花顺 dataset(`ths:hot-list`)。
 const THS_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ths');
@@ -667,6 +671,11 @@ async function main() {
       // 故事里的 tencent:600519 只会得到一行失败。
       bundles.push(CORE_DIR, PINE_DIR, INDICATOR_DIR, TENCENT_DIR);
       bundles.push(join(ROOT, 'packages', 'dsh-invest-executor-context'));
+      // 「世界」页只在跑它自己的套件时安装它依赖的两条 dataset provider；
+      // 其它套件不额外拉 World Bank 的长读，避免拖慢无关故事。
+      if ((process.env.DSH_E2E_PATH ?? '').includes('app-world')) {
+        bundles.push(WORLDBANK_DIR, NATURAL_EARTH_DIR, WORLD_APP_DIR);
+      }
       // TDX 会作为 A 股日线的候选源参与换源；只在跑它自己的故事时装，别改变其它套件的选源。
       const wantsTdx = providersSuite
         || (process.env.DSH_E2E_PATH ?? '').includes('provider-tdx')

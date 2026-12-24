@@ -1,0 +1,224 @@
+import { act } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { WorldPage } from '../../src/client/world-page.tsx';
+import { translatorFor } from '../../src/client/i18n.ts';
+import {
+  DEFAULT_WORLD_PREFS,
+  WORLD_PREF_KEY,
+  type PrefsStorage,
+  type WorldPrefs,
+} from '../../src/client/prefs.ts';
+import { applyColorScheme } from './helpers/core-client.ts';
+import { mount, settle, typeInto } from './helpers/kit.ts';
+import { worldData } from './helpers/world-data.ts';
+
+function memoryStorage(prefs?: Partial<WorldPrefs>): PrefsStorage {
+  const values = new Map<string, string>();
+  if (prefs !== undefined) {
+    values.set(WORLD_PREF_KEY, JSON.stringify({ ...DEFAULT_WORLD_PREFS, ...prefs }));
+  }
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => { values.set(key, value); },
+  };
+}
+
+function byTestId(root: ParentNode, id: string): HTMLElement | null {
+  return root.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+}
+
+describe('WorldPage', () => {
+  it('读取真实形状的数据，呈现世界脉搏、排行、图例与收入组', async () => {
+    const data = worldData();
+    const mounted = mount(
+      <WorldPage
+        data={data.api}
+        t={translatorFor('zh')}
+        locale="zh"
+        storage={memoryStorage()}
+      />,
+    );
+    await settle();
+    const page = byTestId(mounted.container, 'world-page')!;
+    expect(page.dataset['indicator']).toBe('NY.GDP.PCAP.CD');
+    expect(mounted.text()).toContain('世界脉搏');
+    expect(mounted.text()).toContain('世界切面');
+    expect(mounted.text()).toContain('人均国内生产总值');
+    expect(byTestId(mounted.container, 'world-legend')).not.toBeNull();
+    expect(mounted.queryAll('.dsh-invest-world-rank-row')).toHaveLength(6);
+    expect(byTestId(mounted.container, 'world-pulse-NY.GDP.MKTP.CD')?.textContent).toContain('110');
+    expect(byTestId(mounted.container, 'world-pulse-NY.GDP.MKTP.CD')?.textContent).toContain('万亿');
+    expect(byTestId(mounted.container, 'world-overview-stats')?.textContent).toContain('$25,000');
+    expect(byTestId(mounted.container, 'world-overview-stats')?.textContent).toContain('$39,667');
+    expect(data.countOf('worldbank:snapshot')).toBe(1);
+    expect(data.countOf('worldbank:countries')).toBe(1);
+    expect(data.countOf('natural-earth:countries')).toBe(1);
+    mounted.unmount();
+  });
+
+  it('点击排行进入国家档案，画像指标与当前趋势都可读到', async () => {
+    const data = worldData();
+    const mounted = mount(
+      <WorldPage data={data.api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+    );
+    await settle();
+    const row = byTestId(mounted.container, 'world-rank-top-CHN');
+    expect(row).not.toBeNull();
+    act(() => { row!.click(); });
+    await settle();
+    await settle();
+    expect(byTestId(mounted.container, 'world-page')?.dataset['selectedCountry']).toBe('CHN');
+    expect(byTestId(mounted.container, 'world-dossier')).not.toBeNull();
+    expect(byTestId(mounted.container, 'world-dossier')?.textContent).toContain('中国');
+    expect(byTestId(mounted.container, 'world-dossier')?.textContent).toContain('中高收入');
+    expect(mounted.queryAll('[data-testid^="world-profile-metric-"]')).toHaveLength(12);
+    expect(byTestId(mounted.container, 'world-profile-metric-NY.GDP.PCAP.PP.CD')?.textContent).toContain('$23,000');
+    expect(byTestId(mounted.container, 'world-selected-trend')?.querySelector('svg')).not.toBeNull();
+
+    const compare = byTestId(mounted.container, 'world-compare-toggle')!;
+    expect(compare.getAttribute('aria-pressed')).toBe('false');
+    act(() => { compare.click(); });
+    await settle();
+    expect(byTestId(mounted.container, 'world-compare')).not.toBeNull();
+    expect(byTestId(mounted.container, 'world-compare-toggle')?.getAttribute('aria-pressed')).toBe('true');
+    expect(mounted.text()).toContain('已加入对比');
+    mounted.unmount();
+  });
+
+  it('切换着色方式、议题与年份；回到最新可用的开关生效', async () => {
+    const data = worldData();
+    const mounted = mount(
+      <WorldPage data={data.api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+    );
+    await settle();
+    act(() => { byTestId(mounted.container, 'world-mode-change')!.click(); });
+    await settle();
+    expect(byTestId(mounted.container, 'world-page')?.dataset['mode']).toBe('change');
+    expect(byTestId(mounted.container, 'world-legend')?.textContent).toContain('较上期变化');
+
+    act(() => { byTestId(mounted.container, 'world-lens-health')!.click(); });
+    await settle();
+    expect(byTestId(mounted.container, 'world-page')?.dataset['indicator']).toBe('SH.DYN.MORT');
+    expect(byTestId(mounted.container, 'world-toolbar')?.textContent).toContain('5 岁以下儿童死亡率');
+
+    act(() => { byTestId(mounted.container, 'world-year-prev')!.click(); });
+    await settle();
+    expect(byTestId(mounted.container, 'world-year-label')?.textContent).toBe('2023');
+    expect(byTestId(mounted.container, 'world-page')?.dataset['mode']).toBe('change');
+    act(() => { byTestId(mounted.container, 'world-year-next')!.click(); });
+    await settle();
+    expect(byTestId(mounted.container, 'world-year-label')?.textContent).toBe('2024');
+    act(() => { byTestId(mounted.container, 'world-year-latest')!.click(); });
+    await settle();
+    expect(byTestId(mounted.container, 'world-year-label')?.textContent).toBe('最新可用');
+    mounted.unmount();
+  });
+
+  it('国家搜索选中美国，进入美国档案', async () => {
+    const mounted = mount(
+      <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+    );
+    await settle();
+    const input = byTestId(mounted.container, 'world-country-search') as HTMLInputElement;
+    act(() => { input.focus(); });
+    typeInto(input, 'United');
+    await settle();
+    const result = byTestId(mounted.container, 'world-country-result-USA');
+    expect(result).not.toBeNull();
+    act(() => { result!.click(); });
+    await settle();
+    await settle();
+    expect(byTestId(mounted.container, 'world-page')?.dataset['selectedCountry']).toBe('USA');
+    expect(byTestId(mounted.container, 'world-dossier')?.textContent).toContain('美国');
+  });
+
+  it('全量指标搜索：防抖后返回 WDI 结果并切换到该指标', async () => {
+    const data = worldData();
+    const onSelect = vi.fn();
+    const { IndicatorSearch } = await import('../../src/client/components/indicator-search.tsx');
+    const mounted = mount(
+      <IndicatorSearch data={data.api} t={translatorFor('zh')} locale="zh" onSelect={onSelect} />,
+    );
+    const input = byTestId(mounted.container, 'world-indicator-search') as HTMLInputElement;
+    act(() => { input.focus(); });
+    typeInto(input, 'gdp');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 330)); });
+    await settle();
+    const result = byTestId(mounted.container, 'world-indicator-result-NY.GDP.PCAP.CD');
+    expect(result).not.toBeNull();
+    act(() => { result!.click(); });
+    expect(onSelect).toHaveBeenCalledWith('NY.GDP.PCAP.CD', 'GDP per capita (current US$)');
+    mounted.unmount();
+  });
+
+  it('预置两个对比国家：对照表出现；AI 按钮把当前选择交给宿主的新对话入口', async () => {
+    const askAi = vi.fn((_prompt: string) => true);
+    const data = worldData();
+    const mounted = mount(
+      <WorldPage
+        data={data.api}
+        t={translatorFor('zh')}
+        locale="zh"
+        storage={memoryStorage({ selectedCountry: 'CHN', compare: ['CHN', 'USA'] })}
+        askAi={askAi}
+      />,
+    );
+    await settle();
+    await settle();
+    expect(byTestId(mounted.container, 'world-compare')).not.toBeNull();
+    expect(byTestId(mounted.container, 'world-compare')?.textContent).toContain('中国');
+    expect(byTestId(mounted.container, 'world-compare')?.textContent).toContain('美国');
+    expect(byTestId(mounted.container, 'world-compare-row-NY.GDP.PCAP.PP.CD')).not.toBeNull();
+
+    act(() => { byTestId(mounted.container, 'world-ai-country')!.click(); });
+    await settle();
+    expect(askAi).toHaveBeenCalledTimes(1);
+    const prompt = askAi.mock.calls[0]?.[0] ?? '';
+    expect(prompt).toContain('中国');
+    expect(prompt).toContain('人均国内生产总值');
+    expect(prompt).toContain('世界银行');
+    expect(byTestId(mounted.container, 'world-ai')?.textContent).toContain('已在新对话中填入提示词');
+    mounted.unmount();
+  });
+
+  it('宿主涨跌配色切换时根标记立即跟随', async () => {
+    applyColorScheme('cn', document.documentElement);
+    const mounted = mount(
+      <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+    );
+    await settle();
+    expect(byTestId(mounted.container, 'world-page')?.dataset['colorScheme']).toBe('cn');
+    act(() => { applyColorScheme('intl', document.documentElement); });
+    await settle();
+    expect(byTestId(mounted.container, 'world-page')?.dataset['colorScheme']).toBe('intl');
+    mounted.unmount();
+    await settle();
+    act(() => { applyColorScheme('cn', document.documentElement); });
+  });
+
+  it('页面栈实例自带一条返回入口，一级导航实例没有', async () => {
+    const close = vi.fn();
+    const inStack = mount(
+      <WorldPage
+        data={worldData().api}
+        t={translatorFor('zh')}
+        locale="zh"
+        storage={memoryStorage()}
+        onCloseStack={close}
+      />,
+    );
+    await settle();
+    const back = inStack.query('.dsh-invest-world-stack-back') as HTMLButtonElement | null;
+    expect(back).not.toBeNull();
+    act(() => { back!.click(); });
+    expect(close).toHaveBeenCalledTimes(1);
+    inStack.unmount();
+
+    const inNav = mount(
+      <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+    );
+    await settle();
+    expect(inNav.query('.dsh-invest-world-stack-back')).toBeNull();
+    inNav.unmount();
+  });
+});

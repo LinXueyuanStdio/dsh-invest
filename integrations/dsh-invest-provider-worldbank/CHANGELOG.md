@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **新增 `worldbank:snapshot`**：单个指标在所有经济体上的横截面。省略 `year` 时用
+  `mrnev=2` 取各国最近两个非空年度点（值、上期、变化、变化百分比一次给出）；显式
+  年份则合并当年与上一年。供「世界」地图按指标着色与全球排名使用。
 - **新增 World Bank Open Data API v2 的四个 dataset**（免 Key，同一个 provider 包）：
   - `worldbank:indicator`：按指标 + 国家 / 聚合地区取观测；`from` / `to` 的形状（或
     `frequency`）决定年 / 季 / 月（上游的 date 写法决定频率，不是指标）；`indicator`

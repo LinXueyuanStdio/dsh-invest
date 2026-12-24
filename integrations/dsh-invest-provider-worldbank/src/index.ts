@@ -3,8 +3,9 @@
  *
  * 两个面，同一个 `ctx.invest.provideDatasets`：
  *  - Pink Sheet 商品月度价 xlsx → `worldbank:commodities`；
- *  - Open Data API v2 的四个 dataset → `worldbank:indicator` / `worldbank:indicators` /
- *    `worldbank:countries` / `worldbank:sources`。
+ *  - Open Data API v2 的六个 dataset → `worldbank:indicator` / `worldbank:indicators` /
+ *    `worldbank:countries` / `worldbank:sources` / `worldbank:dimensions` /
+ *    `worldbank:snapshot`。
  *
  * 它们都是「一张表 = 一个横截面」或按指标取序列，没有可交易标的与周期轴；塞进 venue
  * 会把指标写成标的。

@@ -103,6 +103,9 @@ importers:
       dsh-invest-ai:
         specifier: workspace:^
         version: link:../../packages/dsh-invest-ai
+      dsh-invest-app-world:
+        specifier: workspace:^
+        version: link:../dsh-invest-app-world
       dsh-invest-asset:
         specifier: workspace:^
         version: link:../../packages/dsh-invest-asset
@@ -232,6 +235,9 @@ importers:
       dsh-invest-provider-longbridge:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-longbridge
+      dsh-invest-provider-natural-earth:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-natural-earth
       dsh-invest-provider-nbs:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-nbs

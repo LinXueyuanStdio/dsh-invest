@@ -1,0 +1,620 @@
+/**
+ * 「世界」页：数据订阅、状态编排与三块界面的组合。
+ *
+ * 数据来自 `worldbank:countries`、`worldbank:sources`、`worldbank:snapshot`、
+ * `worldbank:indicator`、`worldbank:indicators`（搜索）与 `natural-earth:countries`。
+ * 页面不 fetch，也不自己缓存；重试只重订阅。
+ */
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { ArrowLeft, Compass, Globe2 } from 'lucide-react';
+import type { InvestDataApi, LocaleId } from 'dsh-invest/client/service';
+import type {
+  CountriesPayload,
+  IndicatorPayload,
+  NaturalEarthCountriesPayload,
+  SnapshotPayload,
+  SourcesPayload,
+  WorldFocus,
+} from '../shared/contracts.ts';
+import {
+  WORLD_LENSES,
+  WORLD_PULSE_IDS,
+  curatedMetricOf,
+  type CuratedMetric,
+  type WorldLensId,
+} from '../shared/metrics.ts';
+import type { Translate } from './i18n.ts';
+import {
+  applyFocusToPrefs,
+  loadWorldPrefs,
+  saveWorldPrefs,
+  type PrefsStorage,
+  type WorldPrefs,
+  type WorldMode,
+} from './prefs.ts';
+import { useDataset, requestIdentityOf } from './use-dataset.ts';
+import { useCountryProfiles, type CountryProfileView } from './use-country-profiles.tsx';
+import {
+  buildSnapshotModel,
+  type SnapshotModel,
+} from './snapshot-model.ts';
+import { effectiveMetricOf } from './effective-metric.ts';
+import {
+  countryNameOf,
+  focusPointOf,
+  localizedRef,
+  resolveCountryInput,
+} from './country-utils.ts';
+import { useDebounced, useHostColors, useReducedMotion } from './hooks.ts';
+import {
+  formatMetricValue,
+  formatSignedPercent,
+  formatSignedValue,
+  yearLabel,
+} from './format.ts';
+import { GlobeStage } from './components/globe-stage.tsx';
+import { WorldToolbar } from './components/world-toolbar.tsx';
+import { LensRail } from './components/lens-rail.tsx';
+import { WorldPulse } from './components/world-pulse.tsx';
+import { WorldOverview } from './components/world-overview.tsx';
+import { CountryDossier } from './components/country-dossier.tsx';
+import { ComparePanel } from './components/compare-panel.tsx';
+import { CountrySearch } from './components/country-search.tsx';
+import { AiPrompts, type AiPrompt } from './components/ai-prompts.tsx';
+import type { CenterRequest } from './components/globe-canvas.tsx';
+
+const PULSE_PARAMS = {
+  country: 'WLD',
+  indicator: WORLD_PULSE_IDS.join(';'),
+  source: '2',
+  frequency: 'year',
+  limit: 25,
+};
+
+const PROMPT_FACTS = [
+  'NY.GDP.PCAP.PP.CD',
+  'SP.DYN.LE00.IN',
+  'SE.SEC.ENRR',
+  'IT.NET.USER.ZS',
+  'EG.ELC.ACCS.ZS',
+  'EN.GHG.CO2.PC.CE.AR5',
+  'SH.DYN.MORT',
+] as const;
+
+/** 把本地偏好与 AI / 页面栈带来的聚焦合并，页面只读一次。 */
+function initialPrefsOf(storage: PrefsStorage | undefined, focus: WorldFocus | undefined): WorldPrefs {
+  return applyFocusToPrefs(loadWorldPrefs(storage), focus);
+}
+
+function promptFactsOf(
+  profile: CountryProfileView | undefined,
+  locale: LocaleId,
+): string {
+  if (profile === undefined) return '';
+  const facts: string[] = [];
+  for (const id of PROMPT_FACTS) {
+    const metric = curatedMetricOf(id);
+    const reading = profile.readings.get(id);
+    const point = reading?.points[reading.points.length - 1];
+    if (metric === undefined || point === undefined) continue;
+    facts.push(`${metric.name[locale]} ${formatMetricValue(point.value, metric.unit, locale)}（${yearLabel(point.date)}）`);
+  }
+  return facts.join(locale === 'zh' ? '；' : '; ');
+}
+
+function countryPromptOf(input: {
+  readonly locale: LocaleId;
+  readonly countryName: string;
+  readonly metric: CuratedMetric;
+  readonly row: SnapshotPayload['rows'][number] | undefined;
+  readonly rank: number | undefined;
+  readonly total: number | undefined;
+  readonly inferredFacts: string;
+  readonly income: string;
+  readonly region: string;
+  readonly mode: WorldMode;
+  readonly year: string | null;
+}): string {
+  const { locale, countryName, metric, row, rank, total, inferredFacts, income, region, mode, year } = input;
+  if (locale === 'zh') {
+    return [
+      `请分析${countryName}的「${metric.name.zh}」。`,
+      row === undefined
+        ? '当前界面在这个指标上没有该国的观测值。'
+        : `世界银行 WDI 观测为 ${formatMetricValue(row.value, metric.unit, 'zh')}（${row.date}）${rank !== undefined && total !== undefined ? `，在 ${total} 个有数据的国家 / 地区中排第 ${rank}` : ''}${row.change === null ? '' : `，较上期 ${formatSignedValue(row.change, metric.unit, 'zh')}${row.changePct === null ? '' : `（${formatSignedPercent(row.changePct, 'zh')}）`}`}。`,
+      `该国收入组为${income}，位于${region}${inferredFacts === '' ? '' : `。同国画像：${inferredFacts}`}。`,
+      `当前着色方式是${mode === 'change' ? '年度变化' : '指标水平'}${year === null ? '，未指定年份（各国取最新可用观测）' : `，参考年份 ${year}`}。`,
+      '请用 3 条重点说明这个国家的发展状态、最明显的短板与可能的解释，区分事实、推断和数据缺口，不要编造缺失数据。',
+    ].join('');
+  }
+  return [
+    `Please analyse ${countryName}'s ${metric.name.en}. `,
+    row === undefined
+      ? 'The current view has no observation for this indicator. '
+      : `The World Bank WDI observation is ${formatMetricValue(row.value, metric.unit, 'en')} (${row.date})${rank !== undefined && total !== undefined ? `, ranked ${rank} of ${total} countries and areas with data` : ''}${row.change === null ? '' : `, a change of ${formatSignedValue(row.change, metric.unit, 'en')}${row.changePct === null ? '' : ` (${formatSignedPercent(row.changePct, 'en')})`} from the previous period`}. `,
+    `Its income group is ${income} and its region is ${region}${inferredFacts === '' ? '' : `. Related indicators: ${inferredFacts}`}. `,
+    `The globe is coloured by ${mode === 'change' ? 'annual change' : 'level'}${year === null ? ', using each country’s latest available survey year' : ` for ${year}`}. `,
+    'Give three key observations about development status, the most visible gaps and possible explanations. Separate facts, inference and data gaps; never invent missing values.',
+  ].join('');
+}
+
+function comparePromptOf(
+  locale: LocaleId,
+  names: readonly string[],
+  metric: CuratedMetric,
+): string {
+  if (locale === 'zh') {
+    return `请比较${names.join('、')}在「${metric.name.zh}」上的差距，并解释这些差距与发展阶段、收入组、区域以及健康、教育、能源可及性之间的关系。请列出共用的最新可比值、各国差异最大的维度、不能直接比较的口径与年份，最后给出 3 条可继续追问的问题。不要编造数字。`;
+  }
+  return `Compare ${names.join(', ')} on ${metric.name.en}, and explain how the gaps relate to development stage, income group, region, health, education and energy access. State the latest comparable values, the dimensions with the widest gaps and any year or definition limits. End with three follow-up questions. Do not invent numbers.`;
+}
+
+function worldPromptOf(
+  locale: LocaleId,
+  metric: CuratedMetric,
+  model: SnapshotModel | null,
+  year: string | null,
+): string {
+  const top = model?.top[0];
+  const bottom = model?.bottom[0];
+  if (locale === 'zh') {
+    return `请解读「${metric.name.zh}」当前的世界分布${year === null ? '（各国最新可用观测）' : `（${year} 年）`}：中位数 ${model?.stats === null || model?.stats === undefined ? '未知' : formatMetricValue(model.stats.median, metric.unit, 'zh')}，有数据国家 ${model?.stats?.count ?? 0} 个${top !== undefined ? `，领先者是 ${top.name}` : ''}${bottom !== undefined ? `，末位是 ${bottom.name}` : ''}。请说明主要地理差异、可能的结构原因、不能从横截面推出的因果，以及三个值得继续查看的指标或国家。不要编造数字。`;
+  }
+  return `Interpret the current world distribution of ${metric.name.en}${year === null ? ' (latest available per country)' : ` for ${year}`}: median ${model?.stats === null || model?.stats === undefined ? 'unknown' : formatMetricValue(model.stats.median, metric.unit, 'en')}, ${model?.stats?.count ?? 0} countries with data${top === undefined ? '' : `, led by ${top.name}`}${bottom === undefined ? '' : ` and trailing ${bottom.name}`}. Explain the main geographic patterns, plausible structural drivers, what a cross-section cannot establish about causality, and three indicators or countries worth checking next. Do not invent numbers.`;
+}
+
+export interface WorldPageProps {
+  readonly data: InvestDataApi;
+  readonly t: Translate;
+  readonly locale: LocaleId;
+  readonly storage?: PrefsStorage;
+  readonly initialFocus?: WorldFocus;
+  readonly askAi?: (prompt: string) => boolean;
+  /** 从页面栈打开时，页面自己画返回；一级导航没有这一层。 */
+  readonly onCloseStack?: () => void;
+}
+
+/**
+ * 世界页本体。所有地图交互与侧栏都从这里的状态派生。
+ */
+export function WorldPage({
+  data,
+  t,
+  locale,
+  storage,
+  initialFocus,
+  askAi,
+  onCloseStack,
+}: WorldPageProps) {
+  const [prefs, setPrefs] = useState<WorldPrefs>(() => initialPrefsOf(storage, initialFocus));
+  const [metricHint, setMetricHint] = useState<{ readonly id: string; readonly name: string } | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [centerOn, setCenterOn] = useState<CenterRequest | null>(null);
+  const [latestYearSeen, setLatestYearSeen] = useState<number | undefined>(undefined);
+  const centerSeq = useRef(0);
+  const sideRef = useRef<HTMLElement | null>(null);
+  const initialFocusCentered = useRef(false);
+  const { colors, scheme } = useHostColors();
+  const reducedMotion = useReducedMotion();
+  // 指针扫过几十个国家时不要每个都发一条 12 指标的档案读；停稳 350ms 再取。
+  const deferredHoveredId = useDebounced(hoveredId, 350);
+
+  useEffect(() => {
+    saveWorldPrefs(prefs, storage);
+  }, [prefs, storage]);
+
+  const countriesState = useDataset<CountriesPayload>(data, 'worldbank:countries', {}, { timeoutMs: 25_000 });
+  const shapesState = useDataset<NaturalEarthCountriesPayload>(data, 'natural-earth:countries', {});
+  const sourcesState = useDataset<SourcesPayload>(data, 'worldbank:sources', {}, { timeoutMs: 25_000 });
+  const pulseState = useDataset<IndicatorPayload>(data, 'worldbank:indicator', PULSE_PARAMS, { timeoutMs: 25_000 });
+
+  const countries = useMemo(() => countriesState.value?.countries ?? [], [countriesState.value]);
+  const shapes = useMemo(() => shapesState.value?.countries ?? [], [shapesState.value]);
+  const countryById = useMemo(() => new Map(countries.map((info) => [info.id, info])), [countries]);
+  const shapeById = useMemo(() => new Map(shapes.map((shape) => [shape.id, shape])), [shapes]);
+  const usableCountries = useMemo(() => countries.filter((info) => !info.aggregate), [countries]);
+  const countriesReady = countriesState.value !== undefined;
+  const allowedIds = useMemo(() => new Set(usableCountries.map((info) => info.id)), [usableCountries]);
+
+  const selectedId = useMemo(() => {
+    if (prefs.selectedCountry === null) return null;
+    if (countryById.has(prefs.selectedCountry)) {
+      return countryById.get(prefs.selectedCountry)?.aggregate === true ? null : prefs.selectedCountry;
+    }
+    return resolveCountryInput(prefs.selectedCountry, usableCountries, shapeById) ?? null;
+  }, [prefs.selectedCountry, countryById, usableCountries, shapeById]);
+  const compareIds = useMemo(() => {
+    const out: string[] = [];
+    for (const value of prefs.compare) {
+      const id = countryById.has(value)
+        ? (countryById.get(value)?.aggregate === true ? undefined : value)
+        : resolveCountryInput(value, usableCountries, shapeById);
+      if (id !== undefined && !out.includes(id)) out.push(id);
+      if (out.length >= 3) break;
+    }
+    return out;
+  }, [prefs.compare, countryById, usableCountries, shapeById]);
+  const selectedInfo = selectedId === null ? undefined : countryById.get(selectedId);
+  const selectedShape = selectedId === null ? undefined : shapeById.get(selectedId);
+  const selectedCurated = curatedMetricOf(prefs.indicator);
+
+  const snapshotParams = useMemo(() => ({
+    indicator: prefs.indicator,
+    source: '2',
+    ...(prefs.year === null ? {} : { year: prefs.year }),
+  }), [prefs.indicator, prefs.year]);
+  const snapshotState = useDataset<SnapshotPayload>(data, 'worldbank:snapshot', snapshotParams, { timeoutMs: 30_000 });
+  const snapshotIdentity = useMemo(
+    () => requestIdentityOf('worldbank:snapshot', snapshotParams),
+    [snapshotParams],
+  );
+  const currentSnapshot = snapshotState.identity === snapshotIdentity ? snapshotState.value : undefined;
+  const officialName = currentSnapshot?.indicator.name
+    ?? (metricHint?.id === prefs.indicator ? metricHint.name : undefined);
+  const effectiveMetric = useMemo<CuratedMetric>(() => effectiveMetricOf(
+    prefs.indicator,
+    officialName,
+    currentSnapshot?.rows ?? [],
+    prefs.lens,
+  ), [prefs.indicator, officialName, currentSnapshot, prefs.lens]);
+  const model = useMemo<SnapshotModel | null>(() => {
+    if (currentSnapshot === undefined || !countriesReady) return null;
+    return buildSnapshotModel(currentSnapshot.rows, effectiveMetric, allowedIds);
+  }, [currentSnapshot, countriesReady, effectiveMetric, allowedIds]);
+  const snapshotForStage = model === null ? undefined : currentSnapshot;
+  const activeLens: WorldLensId | null = selectedCurated?.lens ?? null;
+  const lensId = selectedCurated?.lens ?? prefs.lens;
+  const lensMetrics = useMemo(
+    () => WORLD_LENSES.find((lens) => lens.id === lensId)?.metrics ?? [],
+    [lensId],
+  );
+
+  const profileIds = useMemo(() => {
+    const ids = [selectedId, deferredHoveredId, ...compareIds].filter((id): id is string => id !== null && id !== undefined);
+    return [...new Set(ids)];
+  }, [selectedId, deferredHoveredId, compareIds]);
+  const profileStore = useCountryProfiles(data, profileIds, true);
+  const selectedProfile = profileStore.viewOf(selectedId);
+
+  const wdiSource = sourcesState.value?.sources.find((one) => one.id === '2');
+  const lastUpdated = currentSnapshot?.lastUpdated ?? wdiSource?.lastUpdated ?? null;
+
+  useEffect(() => {
+    const rows = snapshotState.value?.rows ?? [];
+    if (rows.length === 0) return;
+    const newest = Math.max(...rows.map((row) => Number(row.date)).filter(Number.isFinite));
+    if (!Number.isFinite(newest) || newest <= 0) return;
+    setLatestYearSeen((previous) => previous === undefined || newest > previous ? newest : previous);
+  }, [snapshotState.value]);
+
+  const patchPrefs = useCallback((patch: Partial<WorldPrefs>) => {
+    setPrefs((previous) => ({ ...previous, ...patch }));
+  }, []);
+  const selectMetric = useCallback((id: string, name?: string) => {
+    const curated = curatedMetricOf(id);
+    setPrefs((previous) => ({
+      ...previous,
+      indicator: id,
+      ...(curated === undefined ? {} : { lens: curated.lens }),
+    }));
+    const hintName = name ?? curated?.name.en;
+    setMetricHint(hintName === undefined ? null : { id, name: hintName });
+    setHoveredId(null);
+  }, []);
+  const selectLens = useCallback((id: WorldLensId) => {
+    const first = WORLD_LENSES.find((lens) => lens.id === id)?.metrics[0];
+    if (first === undefined) return;
+    setPrefs((previous) => ({ ...previous, lens: id, indicator: first.id }));
+    setMetricHint(null);
+    setHoveredId(null);
+  }, []);
+
+  const centerCountry = useCallback((id: string) => {
+    const info = countryById.get(id);
+    const shape = shapeById.get(id);
+    const point = focusPointOf(info, shape);
+    if (point === undefined) return;
+    centerSeq.current += 1;
+    setCenterOn({ ...point, seq: centerSeq.current });
+  }, [countryById, shapeById]);
+
+  const selectCountry = useCallback((id: string | null, center = true) => {
+    if (id === null) {
+      patchPrefs({ selectedCountry: null });
+      setHoveredId(null);
+      return;
+    }
+    const info = countryById.get(id);
+    if (info === undefined || info.aggregate) return;
+    patchPrefs({ selectedCountry: id });
+    if (center) {
+      centerCountry(id);
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          const side = sideRef.current;
+          if (side === null) return;
+          if (side.getBoundingClientRect().top > window.innerHeight * 0.62) {
+            side.scrollIntoView({ block: 'start', behavior: 'smooth' });
+          }
+        });
+      }
+    }
+  }, [countryById, centerCountry, patchPrefs]);
+
+  const toggleCompare = useCallback(() => {
+    if (selectedId === null) return;
+    setPrefs((previous) => {
+      if (compareIds.includes(selectedId)) {
+        return { ...previous, compare: compareIds.filter((id) => id !== selectedId) };
+      }
+      if (compareIds.length >= 3) return previous;
+      return { ...previous, compare: [...compareIds, selectedId] };
+    });
+  }, [compareIds, selectedId]);
+  const removeCompare = useCallback((id: string) => {
+    setPrefs((previous) => ({ ...previous, compare: compareIds.filter((one) => one !== id) }));
+  }, [compareIds]);
+  const clearCompare = useCallback(() => {
+    setPrefs((previous) => ({ ...previous, compare: [] }));
+  }, []);
+
+  useEffect(() => {
+    if (initialFocusCentered.current || initialFocus?.country === undefined) return;
+    if (!countriesReady || shapesState.value === undefined) return;
+    initialFocusCentered.current = true;
+    const id = resolveCountryInput(initialFocus.country, usableCountries, shapeById);
+    if (id !== undefined) centerCountry(id);
+  }, [initialFocus, countriesReady, shapesState.value, usableCountries, shapeById, centerCountry]);
+
+  const randomCountry = useCallback(() => {
+    const pool = usableCountries.filter((info) => info.id !== selectedId && (model === null || model.byId.has(info.id)));
+    const fallback = usableCountries.filter((info) => info.id !== selectedId);
+    const list = pool.length > 0 ? pool : fallback;
+    if (list.length === 0) return;
+    const pick = list[Math.floor(Math.random() * list.length)];
+    if (pick !== undefined) selectCountry(pick.id, true);
+  }, [usableCountries, selectedId, model, selectCountry]);
+
+  const countryName = selectedInfo === undefined
+    ? ''
+    : countryNameOf(selectedInfo, selectedShape, locale);
+  const selectedRow = selectedId === null
+    ? undefined
+    : currentSnapshot?.rows.find((row) => row.id === selectedId);
+  const selectedRank = selectedId === null ? undefined : model?.ranks.get(selectedId);
+
+  const aiPrompts = useMemo<readonly AiPrompt[]>(() => {
+    if (selectedInfo === undefined) {
+      return [{
+        id: 'world',
+        label: t('country.aiWorld'),
+        prompt: worldPromptOf(locale, effectiveMetric, model, prefs.year),
+      }];
+    }
+    const prompts: AiPrompt[] = [{
+      id: 'country',
+      label: t('country.aiCountry'),
+      prompt: countryPromptOf({
+        locale,
+        countryName,
+        metric: effectiveMetric,
+        row: selectedRow,
+        rank: selectedRank,
+        total: model?.stats?.count,
+        inferredFacts: promptFactsOf(selectedProfile, locale),
+        income: localizedRef('income', selectedInfo.incomeLevel, locale, t),
+        region: localizedRef('region', selectedInfo.region, locale, t),
+        mode: prefs.mode,
+        year: prefs.year,
+      }),
+    }];
+    if (compareIds.length >= 2) {
+      const names = compareIds.map((id) => {
+        const info = countryById.get(id);
+        const shape = shapeById.get(id);
+        return countryNameOf(info, shape, locale) || id;
+      });
+      prompts.push({
+        id: 'compare',
+        label: t('country.aiCompare'),
+        prompt: comparePromptOf(locale, names, effectiveMetric),
+      });
+    }
+    return prompts;
+  }, [
+    selectedInfo, selectedRow, selectedRank, effectiveMetric, model, prefs.year, prefs.mode,
+    selectedProfile, compareIds, countryById, shapeById, countryName, locale, t,
+  ]);
+
+  const onModeChange = useCallback((mode: WorldMode) => { patchPrefs({ mode }); }, [patchPrefs]);
+  const onYearChange = useCallback((year: string | null) => { patchPrefs({ year }); }, [patchPrefs]);
+  const latestYear = latestYearSeen ?? 0;
+
+  return (
+    <div
+      className="dsh-invest-world-root"
+      data-testid="world-page"
+      data-indicator={prefs.indicator}
+      data-mode={prefs.mode}
+      data-selected-country={selectedId ?? ''}
+      data-color-scheme={scheme}
+    >
+      {profileStore.probes}
+      {onCloseStack === undefined ? null : (
+        <div className="dsh-invest-world-stackbar">
+          <button type="button" className="dsh-invest-world-stack-back" onClick={onCloseStack}>
+            <ArrowLeft size={14} aria-hidden="true" />{t('country.return')}
+          </button>
+          <span className="dsh-invest-world-stack-crumb">{t('nav.title')}</span>
+        </div>
+      )}
+      <header className="dsh-invest-world-header">
+        <div className="dsh-invest-world-brand">
+          <span className="dsh-invest-world-brand-mark" aria-hidden="true"><Globe2 size={24} strokeWidth={1.5} /></span>
+          <div>
+            <span className="dsh-invest-world-overline">{t('page.eyebrow')}</span>
+            <h1 className="dsh-invest-world-title">{t('nav.title')}</h1>
+            <p className="dsh-invest-world-subtitle">{t('page.subtitle')}</p>
+          </div>
+        </div>
+        <div className="dsh-invest-world-header-tools">
+          <CountrySearch
+            countries={usableCountries}
+            shapes={shapeById}
+            t={t}
+            locale={locale}
+            onSelect={(id) => { selectCountry(id, true); }}
+          />
+          <button
+            type="button"
+            className="dsh-invest-world-random"
+            data-testid="world-random-country"
+            disabled={usableCountries.length === 0}
+            onClick={randomCountry}
+            title={t('header.random')}
+          >
+            <Compass size={15} aria-hidden="true" />
+            <span>{t('header.random')}</span>
+          </button>
+        </div>
+      </header>
+
+      <LensRail
+        activeLens={activeLens}
+        t={t}
+        locale={locale}
+        onSelectLens={selectLens}
+      />
+
+      <div className="dsh-invest-world-grid">
+        <div className="dsh-invest-world-main">
+          <WorldToolbar
+            data={data}
+            metric={effectiveMetric}
+            indicatorId={prefs.indicator}
+            isCustom={selectedCurated === undefined}
+            lensId={lensId}
+            lensMetrics={lensMetrics}
+            year={prefs.year}
+            latestYear={latestYear}
+            mode={prefs.mode}
+            t={t}
+            locale={locale}
+            onModeChange={onModeChange}
+            onYearChange={onYearChange}
+            onSelectMetric={selectMetric}
+          />
+          <GlobeStage
+            shapesState={shapesState}
+            snapshotState={snapshotState}
+            snapshot={snapshotForStage}
+            model={model}
+            metric={effectiveMetric}
+            mode={prefs.mode}
+            colors={colors}
+            selectedId={selectedId}
+            countryById={countryById}
+            shapeById={shapeById}
+            profileOf={profileStore.viewOf}
+            centerOn={centerOn}
+            autoRotate={prefs.autoRotate}
+            reducedMotion={reducedMotion}
+            showLabels={prefs.showLabels}
+            t={t}
+            locale={locale}
+            onHoverCountry={setHoveredId}
+            onSelectCountry={(id) => { selectCountry(id, false); }}
+            onAutoRotateChange={(next) => { patchPrefs({ autoRotate: next }); }}
+            onShowLabelsChange={(next) => { patchPrefs({ showLabels: next }); }}
+          />
+        </div>
+        <aside ref={sideRef} className="dsh-invest-world-side" data-testid="world-side">
+          {compareIds.length > 0 ? (
+            <ComparePanel
+              ids={compareIds}
+              countryById={countryById}
+              shapeById={shapeById}
+              metric={effectiveMetric}
+              snapshot={currentSnapshot}
+              profileOf={profileStore.viewOf}
+              t={t}
+              locale={locale}
+              onRemove={removeCompare}
+              onClear={clearCompare}
+              onSelectCountry={(id) => { selectCountry(id, true); }}
+            />
+          ) : null}
+          {selectedInfo !== undefined ? (
+            <CountryDossier
+              data={data}
+              info={selectedInfo}
+              shape={selectedShape}
+              metric={effectiveMetric}
+              snapshot={snapshotForStage}
+              model={model}
+              profile={selectedProfile}
+              snapshotStatus={snapshotState.status}
+              snapshotError={snapshotState.error}
+              snapshotRetry={snapshotState.retry}
+              inCompare={compareIds.includes(selectedInfo.id)}
+              compareFull={compareIds.length >= 3}
+              t={t}
+              locale={locale}
+              lastUpdated={lastUpdated}
+              aiPrompts={aiPrompts}
+              askAi={askAi}
+              onBack={() => { selectCountry(null); }}
+              onToggleCompare={toggleCompare}
+              onSelectMetric={(id) => { selectMetric(id); }}
+            />
+          ) : (
+            <>
+              <WorldOverview
+                snapshot={snapshotForStage}
+                model={model}
+                metric={effectiveMetric}
+                mode={prefs.mode}
+                colors={colors}
+                status={snapshotState.status}
+                stale={snapshotState.stale}
+                errorMessage={snapshotState.error?.message}
+                countries={usableCountries}
+                countryById={countryById}
+                shapeById={shapeById}
+                t={t}
+                locale={locale}
+                onSelectCountry={(id) => { selectCountry(id, true); }}
+                onRetry={snapshotState.retry}
+              />
+              <AiPrompts t={t} prompts={aiPrompts} askAi={askAi} />
+            </>
+          )}
+        </aside>
+      </div>
+
+      <WorldPulse
+        state={pulseState}
+        t={t}
+        locale={locale}
+        onSelectMetric={(id) => { selectMetric(id); }}
+      />
+
+      <footer className="dsh-invest-world-foot">
+        <span>
+          {t('source.data')}: <a href="https://data.worldbank.org/" target="_blank" rel="noreferrer">World Bank WDI</a>
+          {wdiSource === undefined ? '' : ` · ${wdiSource.name}`}
+          {wdiSource?.lastUpdated === null || wdiSource?.lastUpdated === undefined ? '' : ` · ${wdiSource.lastUpdated}`}
+        </span>
+        <span>
+          {t('source.boundaries')}: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> · {t('source.license')}
+        </span>
+      </footer>
+    </div>
+  );
+}

@@ -3,7 +3,7 @@ import type { DatasetProvider, InvestHostCtx } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
 describe('apply', () => {
-  it('注册五个 dataset，撤销后清空', () => {
+  it('注册六个 dataset，撤销后清空', () => {
     const datasets: DatasetProvider[] = [];
     const disposers: Array<() => void> = [];
     const ctx = {
@@ -29,6 +29,7 @@ describe('apply', () => {
       'worldbank:countries',
       'worldbank:sources',
       'worldbank:dimensions',
+      'worldbank:snapshot',
     ]);
     expect(datasets[0]!.plugin).toBe('dsh-invest-provider-worldbank');
     for (const dispose of disposers) dispose();

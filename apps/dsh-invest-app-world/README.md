@@ -1,0 +1,77 @@
+# dsh-invest-app-world
+
+DSH 投资插件「世界」：一个按真实发展指标着色的可旋转地球，与 World Bank 的国家目录、
+指标序列、指标目录、横截面和 Natural Earth 国界联动。它同时是 `dsh-invest` 下游应用的
+参考实现：一级导航、host 动作、页面栈、dataset 订阅、宿主涨跌色、AI 提示词入口与真实
+浏览器测试都在这一个包里。
+
+## 功能
+
+- **地球**：drag / wheel / touch / 键盘；空闲时缓慢自转，悬停暂停，支持减弱动效。
+  国家填充跟随当前指标和宿主 `colorScheme`（红涨绿跌 / 绿涨红跌），提供水平与年度变化
+  两种色阶。
+- **十个议题、七十个策展指标**；也可以搜索完整 WDI 目录里的 1,498 个指标。
+- **世界脉搏**：世界银行 WLD 的五条全球年度序列。
+- **悬停联动**：当前指标值、变化、排名，加上国家的六项发展画像；指针停稳 350ms 才取
+  档案，避免扫过几十个国家时连发全球请求；点击进入完整档案。
+- **国家档案**：当前指标趋势、12 项发展画像、年度序列、世界排名和国家对比（最多三个）。
+- **世界切面**：中位数 / 均值 / 有效国家数、分布、领先与落后、收入组构成。
+- **AI 研究提示**：用当前国家 / 指标 / 对比生成一段提示词，优先送进宿主的新对话；
+  没有该能力时复制到剪贴板。
+- **agent 动作**：`world.focus` 与 `world.compare`，用 `reveal` 在页面栈里打开世界页。
+
+## 数据依赖
+
+页面消费的 dataset：
+
+| dataset | 提供方 | 用途 |
+|---|---|---|
+| `worldbank:countries` | `dsh-invest-provider-worldbank` | 国家元数据、收入组、区域、首都 |
+| `worldbank:sources` | 同上 | WDI 的名称与更新时间 |
+| `worldbank:snapshot` | 同上 | 一个指标在所有经济体上的最新横截面 |
+| `worldbank:indicator` | 同上 | 国家画像、年度趋势、世界脉搏 |
+| `worldbank:indicators` | 同上 | 全量 WDI 指标搜索 |
+| `natural-earth:countries` | `dsh-invest-provider-natural-earth` | 177 个国家 / 地区的简化边界 |
+
+安装 workbench 时这些依赖一并装好。单独安装本插件时，请同时启用
+`dsh-invest-provider-worldbank` 与 `dsh-invest-provider-natural-earth`。
+
+## 安装
+
+本地开发：
+
+```bash
+dsh plugin --profile web add apps/dsh-invest-app-world
+```
+
+或通过 `dsh-invest-workbench` 开箱安装。host 半改动需要重启 DSH；浏览器半刷新页面即可。
+
+## 开发
+
+```bash
+pnpm --filter dsh-invest-app-world run build
+pnpm --filter dsh-invest-app-world run typecheck
+pnpm --filter dsh-invest-app-world run test
+pnpm --filter dsh-invest-app-world run check:all
+```
+
+### 模块
+
+- `src/shared/metrics.ts`：十个议题、七十个指标的策展表与画像 / 对比分组。
+- `src/client/projection.ts`：正交投影、反投影与经纬度命中判断（无第三方地球库）。
+- `src/client/components/globe-canvas.tsx`：Canvas 绘制、自动旋转、拖动 / 滚轮 / 触控 / 键盘。
+- `src/client/snapshot-model.ts`：横截面派生统计、排名、分布。
+- `src/client/use-dataset.ts`：把 `ctx.invest.data` 推送折成页面状态（缓存、超时、重试）。
+- `src/client/world-page.tsx`：状态编排与数据订阅。
+- `src/host/actions.ts`：`world.focus` / `world.compare`。
+
+### 新增一个指标
+
+在 `src/shared/metrics.ts` 的对应议题 `metric(...)` 项里加入官方 WDI 代码、双语名称、
+单位、好坏方向与色阶。项会被指标条、国家画像或搜索自动接入；不在策展表里的指标仍能
+从搜索里直接着色。
+
+### 新增一个议题
+
+在 `WORLD_LENSES` 增加一项并给它一个 `WorldLensIcon` 名字（先在 `lens-rail.tsx` 的
+`ICONS` 里映射到 Lucide 图标）。议题的指标必须放进 `CURATED_METRICS` 的派生集合。

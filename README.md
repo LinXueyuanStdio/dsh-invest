@@ -86,6 +86,21 @@
 - **叠加**：别的 K 线叠上来，相关与相对收益一眼可见。
 - **多图**：想开几张开几张，能导入、能找回。
 
+## 🌍 世界：把发展数据放到一颗地球上
+
+<p align="center"><img src="./assets/readme/world.png" width="100%" alt="世界页：按发展指标着色的地球、悬停国家档案与发展画像"></p>
+
+- **可旋转地球**：空闲慢转，拖动 / 滚轮 / 触控 / 键盘都能转；国家颜色跟着 World Bank 指标走，
+  并跟随宿主「红涨绿跌 / 绿涨红跌」。
+- **不止于经济总量**：十个议题、七十个策展指标，也能搜完整的 WDI 目录；从寿命、教育、电力到
+  森林与治理，换一个问题就换一种地球。
+- **悬停就联动**：当前指标值、变化、世界排名和六项发展画像在一张卡里；点进去是国家档案、
+  年度趋势、十二项画像与最多三个国家并排比较。
+- **留给 AI 的入口**：把当前国家和指标写成研究提示，一键带给新对话；`world.focus` /
+  `world.compare` 也给 agent 用。
+- **给下游的样例**：一级导航、页面栈、dataset 订阅、宿主配色、动作 reveal、可访问的 Canvas
+  交互与真实页面验收都在 [`apps/dsh-invest-app-world`](./apps/dsh-invest-app-world) 里。
+
 ## 🔎 自选：从一句话到一组票
 
 <p align="center"><img src="./assets/readme/watchlist.png" width="100%" alt="自选表：动态分组与 AI 列"></p>
@@ -117,6 +132,7 @@
 |---|---|
 | 首页 | 发现卡片、热榜、引导 |
 | 行情 | 全球到 A 股，指数、板块、个股 |
+| 世界 | World Bank 指标着色的可旋转地球、国家档案、对比与 AI 提示 |
 | 图表 | 指标、画线、叠加、多图 |
 | 自选 | 一句话选股、动态分组、AI 列、大表 |
 | 资产 | 账户与策略两种视角，敞口与盈亏 |
@@ -264,7 +280,13 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 | [中国货币网](https://www.chinamoney.com.cn) | [dsh-invest-provider-chinamoney](./integrations/dsh-invest-provider-chinamoney) | 免费 | 回购定盘利率 FR / FDR、人民币汇率中间价(25 个币种)、Shibor |
 | [人民银行](http://www.pbc.gov.cn) | [dsh-invest-provider-pbc](./integrations/dsh-invest-provider-pbc) | 免费 | 社会融资规模增量与 M2 / M1 / M0 余额及同比 |
 | [国家统计局](https://www.stats.gov.cn) | [dsh-invest-provider-nbs](./integrations/dsh-invest-provider-nbs) | 免费 | 制造业 / 非制造业 / 综合 PMI、CPI、PPI 最新一期 |
-| [World Bank](https://data.worldbank.org) | [dsh-invest-provider-worldbank](./integrations/dsh-invest-provider-worldbank) | 免费 | WDI、GEM 等数据库的宏观与发展指标(按指标 / 国家 / 时间取年季月)、指标目录、国家与 71 个数据库的清单;Pink Sheet 商品月度价与 2010=100 指数 |
+| [World Bank](https://data.worldbank.org) | [dsh-invest-provider-worldbank](./integrations/dsh-invest-provider-worldbank) | 免费 | WDI、GEM 等数据库的宏观与发展指标(按指标 / 国家 / 时间取年季月)、指标目录、国家与 71 个数据库的清单、单指标全球横截面(`worldbank:snapshot`);Pink Sheet 商品月度价与 2010=100 指数 |
+
+### 🗺 地理与国界
+
+| 名称 | 供应商插件包 | API KEY | 功能支持 |
+| ---- | ---- | ---- | ---- |
+| [Natural Earth](https://www.naturalearthdata.com/) | [dsh-invest-provider-natural-earth](./integrations/dsh-invest-provider-natural-earth) | 免费 | 177 个国家 / 地区的 1:110m 简化国界、双语名称与标注中心，按 ISO3 对齐 World Bank 国家代码；供地球与国家地图按指标着色 |
 
 ### 🔮 预测市场
 

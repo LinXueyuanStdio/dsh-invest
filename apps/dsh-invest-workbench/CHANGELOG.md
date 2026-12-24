@@ -1,5 +1,10 @@
 # 更新日志
 
+## Unreleased
+
+- **新增「世界」应用**：`dsh-invest-app-world`，按 World Bank 发展指标着色的可交互地球、国家档案、对比与 AI 研究提示。
+- **新增国界 provider**：`dsh-invest-provider-natural-earth`，177 个国家 / 地区的 1:110m 简化边界。
+
 ## 1.0.0 - 2026-12-14
 
 - **新增数据源**：`dsh-invest-provider-fortytwo` —— 42.space 事件结果代币的目录 / 价格 K 线 / 批量报价 / 简况，只读、免 Key，按原始 USDT 价格交付。

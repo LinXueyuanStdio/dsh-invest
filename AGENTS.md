@@ -104,6 +104,8 @@ apps/                      ★ 应用:开箱即用的组合包、命令行与文
   │                        Pine + indicator + schedule + executor-context 与各内置 provider。
   │                        **没有运行期代码**,全部内容是 cordis.patch.yml 与 dependencies;
   │                        改法(行 ↔ 依赖双向一致、发布顺序)见该包 README
+  ├─ dsh-invest-app-world/  「世界」应用样例:可旋转地球、World Bank 指标联动、国家档案与
+  │                        AI 动作;下游应用可从这里抄一级导航 / 页面栈 / dataset 订阅
   ├─ dsh-invest-cli/       命令行(bin 只有 `dsh-invest`;对核心只有类型依赖):
   │                        连上运行中的宿主或自起一个,把动作注册表投影成命令。
   │                        `bin/` 是构建产物、不进版本库,发布时要先 build

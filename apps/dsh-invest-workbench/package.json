@@ -58,6 +58,7 @@
   "dependencies": {
     "dsh-invest": "workspace:^",
     "dsh-invest-ai": "workspace:^",
+    "dsh-invest-app-world": "workspace:^",
     "dsh-invest-asset": "workspace:^",
     "dsh-invest-executor-context": "workspace:^",
     "dsh-invest-home": "workspace:^",
@@ -101,6 +102,7 @@
     "dsh-invest-provider-klineshare": "workspace:^",
     "dsh-invest-provider-lixinger": "workspace:^",
     "dsh-invest-provider-longbridge": "workspace:^",
+    "dsh-invest-provider-natural-earth": "workspace:^",
     "dsh-invest-provider-nbs": "workspace:^",
     "dsh-invest-provider-nse": "workspace:^",
     "dsh-invest-provider-openfigi": "workspace:^",

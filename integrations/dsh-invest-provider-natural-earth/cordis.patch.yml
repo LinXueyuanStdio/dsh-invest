@@ -1,0 +1,4 @@
+# 本插件是独立 entry:insert 的 id/name 都必须是完整包名。
+- insert:
+    - id: dsh-invest-provider-natural-earth
+      name: dsh-invest-provider-natural-earth
