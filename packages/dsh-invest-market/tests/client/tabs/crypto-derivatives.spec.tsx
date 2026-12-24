@@ -9,7 +9,7 @@ import { createElement } from 'react';
 import { CryptoTab } from '../../../src/client/tabs/crypto-tab.tsx';
 import { createLocaleSource } from '../../../src/client/i18n.ts';
 import { CATEGORY_META } from '../../../src/client/category-meta.ts';
-import { MODULE_PREFS_KEY, syncFromStorage } from '../../../src/client/module-prefs.ts';
+import { MODULE_PREFS_KEY, defaultOrderOf, syncFromStorage } from '../../../src/client/module-prefs.ts';
 import type { MarketCategory, MarketTabProps } from '../../../src/client/types.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 import { framesData } from '../helpers/data.ts';
@@ -99,9 +99,11 @@ const FRAMES = {
 function mountCrypto(options: {
   readonly frames?: Record<string, unknown>;
   readonly errors?: Record<string, unknown>;
+  readonly silent?: boolean;
 } = {}): { view: Mounted; callsOf: (id: string) => number } {
   const fake = framesData(options.frames ?? FRAMES, {
     ...(options.errors === undefined ? {} : { errors: options.errors }),
+    ...(options.silent === true ? { silent: true } : {}),
   });
   const props: MarketTabProps = {
     data: fake.api,
@@ -163,6 +165,25 @@ describe('加密货币页的衍生品卡片', () => {
     await flush();
     expect(view.query('[data-section="crypto-derivatives"]')).toBeNull();
     expect(view.text()).not.toContain('Data Source: CoinGlass');
+  });
+
+  it('首帧还在 loading：整个衍生品分区不画，避免先闪一下骨架', async () => {
+    const { view } = mountCrypto({ silent: true });
+    mounted = view;
+    await flush();
+    expect(view.query('[data-section="crypto-derivatives"]')).toBeNull();
+  });
+
+  it('所有加密模块都关掉：衍生品分区不画', async () => {
+    storage.setItem(MODULE_PREFS_KEY, JSON.stringify({
+      version: 1,
+      pages: { crypto: defaultOrderOf('crypto').map((id) => ({ id, enabled: false })) },
+    }));
+    syncFromStorage();
+    const { view } = mountCrypto();
+    mounted = view;
+    await flush();
+    expect(view.query('[data-section="crypto-derivatives"]')).toBeNull();
   });
 
   it('关掉一张衍生品卡：不订阅那个场景，也不画卡', async () => {

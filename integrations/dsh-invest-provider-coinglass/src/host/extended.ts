@@ -1221,14 +1221,12 @@ export function coinglassExtendedDatasets(options: CoinglassDatasetOptions): rea
     params: {
       path: { type: 'string', enum: [...COINGLASS_ENDPOINTS], description: 'CoinGlass 文档里的 /api/… 路径' },
       query: { type: 'object', description: '该端点的查询参数（键值对）' },
-      maxRows: { type: 'integer', minimum: 1, maximum: 10000, description: '可选：数组结果只留最后 N 条' },
+      maxRows: { type: 'integer', minimum: 1, maximum: 10000, description: '可选：数组结果只留最后 N 条，缺省 1000' },
     },
     async read(ctx) {
       const params = apiParamsOf(ctx.params);
       const data = await readData(ctx, apiUrl(params), options, gate);
-      const sliced = params.maxRows === undefined || !Array.isArray(data)
-        ? data
-        : data.slice(-params.maxRows);
+      const sliced = Array.isArray(data) ? data.slice(-(params.maxRows ?? 1000)) : data;
       return { path: params.path, data: sliced };
     },
   };

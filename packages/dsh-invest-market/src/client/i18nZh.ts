@@ -159,7 +159,7 @@ export const DICT_ZH = {
   'crypto.longShort.latest': '最新多空比',
   'crypto.etf.flow': '净流入',
   'crypto.basis.latest': '最新基差',
-  'crypto.basis.change': '基差变动',
+  'crypto.basis.change': '现货−期货',
   'section.etf': '活跃 ETF',
   'section.convertibles': '可转债',
   'section.crypto': '市值榜',

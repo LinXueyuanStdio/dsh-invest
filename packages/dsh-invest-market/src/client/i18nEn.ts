@@ -159,7 +159,7 @@ export const DICT_EN = {
   'crypto.longShort.latest': 'Latest ratio',
   'crypto.etf.flow': 'Net flow',
   'crypto.basis.latest': 'Latest basis',
-  'crypto.basis.change': 'Basis change',
+  'crypto.basis.change': 'Spot − futures',
   'section.etf': 'Active ETFs',
   'section.convertibles': 'Convertible bonds',
   'section.crypto': 'By market cap',

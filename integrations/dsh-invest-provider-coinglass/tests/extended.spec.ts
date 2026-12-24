@@ -379,4 +379,22 @@ describe('coinglass:api（通用端点）', () => {
     await expect(api.read(ctxOf({ path: '/api/futures/liquidation/coin-list', maxRows: 2 })))
       .resolves.toEqual({ path: '/api/futures/liquidation/coin-list', data: [{ symbol: 'B' }, { symbol: 'C' }] });
   });
+
+  it('数组结果缺省只留最后 1000 条', async () => {
+    const rows = Array.from({ length: 1200 }, (_, i) => ({ symbol: `C${i}` }));
+    const port = {
+      async fetchJson() {
+        return { status: 200, body: { code: '0', data: rows } };
+      },
+    } as unknown as EgressPort;
+    const datasets = coinglassExtendedDatasets({ auth: { environment: () => ({ COINGLASS_API_KEY: 'k' }) } });
+    const api = datasets.find((one) => one.id === 'coinglass:api')!;
+    const result = await api.read({
+      params: { path: '/api/futures/liquidation/coin-list' },
+      port,
+      signal: new AbortController().signal,
+    }) as { data: unknown[] };
+    expect(result.data).toHaveLength(1000);
+    expect(result.data[0]).toEqual({ symbol: 'C200' });
+  });
 });

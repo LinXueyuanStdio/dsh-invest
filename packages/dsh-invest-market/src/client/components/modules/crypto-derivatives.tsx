@@ -10,7 +10,7 @@
 import type { ReactNode } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { LocaleSource, Translate } from '../../i18n.ts';
-import { formatAmount, formatPct, toneOf, type Tone } from '../../format.ts';
+import { formatAmount, formatPct, formatSigned, toneOf, type Tone } from '../../format.ts';
 import { hiddenByConfiguration, useDataset, type DatasetState } from '../../use-dataset.ts';
 import { useModulePrefs } from '../../module-prefs.ts';
 import { ModuleSlot } from '../module-slot.tsx';
@@ -325,14 +325,15 @@ function EtfFlowsBody(props: {
 function BasisBody(props: {
   readonly value: CryptoBasisPayload;
   readonly t: Translate;
+  readonly locale: string;
 }): ReactNode {
-  const { value, t } = props;
+  const { value, t, locale } = props;
   const last = value.points[value.points.length - 1];
   if (last === undefined) return <EmptyState t={t} closed={false} />;
   return (
     <Metric
       value={`${last.closeBasis.toFixed(4)}%`}
-      caption={`${t('crypto.basis.change')} ${formatPct(last.closeChange)}`}
+      caption={`${t('crypto.basis.change')} ${formatSigned(last.closeChange, locale)}`}
       series={value.points.map((point) => point.closeBasis)}
       tone={toneOf(last.closeBasis)}
       label={t('crypto.basis.latest')}
@@ -420,7 +421,7 @@ export function CryptoDerivatives(props: CryptoDerivativesProps): ReactNode {
   const states = [liquidation, exchangeRank, perpPairs, longShort, etfFlows, maxPain, balance, basis] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], onDataTime);
 
-  if (states.every((state) => hiddenByConfiguration(state))) return null;
+  if (states.every((state) => state.status === 'loading' || hiddenByConfiguration(state))) return null;
 
   return (
     <Section kind="crypto-derivatives" title={t('section.cryptoDerivatives')}>
@@ -471,7 +472,7 @@ export function CryptoDerivatives(props: CryptoDerivativesProps): ReactNode {
         {hiddenByConfiguration(basis) ? null : (
           <Board prefs={prefs} id="crypto.basis" module="crypto-basis"
             title={t('crypto.basis')} state={basis} t={t} locale={locale} rows={2}>
-            {(value) => <BasisBody value={value} t={t} />}
+            {(value) => <BasisBody value={value} t={t} locale={locale} />}
           </Board>
         )}
       </div>
