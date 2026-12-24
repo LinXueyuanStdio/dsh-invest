@@ -160,6 +160,7 @@ import { createCredentialSeam, createSeamCredentialStore, type CredentialStoreOp
 import { createProcessWorkspaceCredentials, processWorkspaceRoot } from './host/trading/workspace-credentials.ts';
 import { createProviderConfigRegistry, type ProviderConfigRegistry } from './host/invest/provider-config.ts';
 import { handleProviderConfigRoute, projectProviderConfig } from './host/invest/provider-config-routes.ts';
+import type { ProviderSecretDescribe } from './shared/provider-config.ts';
 import { handleProviderStatusRoute } from './host/invest/provider-status-routes.ts';
 import { createVenueHealth } from './host/invest/venue-health.ts';
 import type { ProviderUsageCounts } from './shared/provider-status.ts';
@@ -483,6 +484,7 @@ export type {
   ProviderConfigPanelProps,
   ProviderConfigPanelRegistry,
   ProviderConfigView,
+  ProviderSecretDescribe,
   ProviderSecretState,
 } from './shared/provider-config.ts';
 export type { ProviderConfigRegistry } from './host/invest/provider-config.ts';
@@ -1132,6 +1134,8 @@ export interface InvestHandlerExtras {
    * 桌面端因此看不到用户打开的工作区里的 `.env`。
    */
   workspaceRoot?: (hints: WorkspaceHints) => Promise<string>;
+  /** 查 secret 字段的来源层；`/provider-config*` 的投影把它并进 `secrets[].source`。 */
+  providerSecretDescribe?: ProviderSecretDescribe;
   /** provider 配置写成功后：让活着的场景 topic 重读一次（Token 补上了）。 */
   providerConfigChanged?: (id: string) => void;
   /**
@@ -3054,6 +3058,7 @@ export function createInvestHandler(
         : await extras.workspaceRoot(sessionHintOf(req)).catch(() => undefined);
       await handleProviderConfigRoute(
         req, res, route, method, extras.providerConfigs, extras.providerConfigChanged, workspaceRoot,
+        extras.providerSecretDescribe,
       );
       return;
     }
@@ -6676,6 +6681,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     pluginSources: () => sourceRegistry.list(),
     providerConfigs,
     workspaceRoot: (hints) => resolveWorkspace.resolve(hints),
+    describeSecret: (ref, workspaceRoot) => investRuntime.credentials.describe(ref, workspaceRoot),
 }), 'dsh-invest: settings actions');
   ctx.effect(
     () => registerOnboardingActions(hostActions, () => onboardingStore, log),
@@ -7038,6 +7044,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           pluginSourcesRevision: () => investRuntime.revision(),
           providerConfigs,
           workspaceRoot: (hints) => resolveWorkspace.resolve(hints),
+          providerSecretDescribe: (ref, workspaceRoot) => investRuntime.credentials.describe(ref, workspaceRoot),
           providerConfigChanged: (id) => {
             // 配置写入后恢复被暂停的目录；没有匹配的 slot 时是 no-op。
             catalogService?.resume(id);

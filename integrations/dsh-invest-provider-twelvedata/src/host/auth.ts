@@ -4,7 +4,7 @@ import type { CredentialSeam } from 'dsh-invest';
 import { CREDENTIAL_ENV } from '../shared/descriptor.ts';
 
 export interface TwelveAuth {
-  resolve(supplied: Readonly<Record<string, string>> | undefined): Promise<string | undefined>;
+  resolve(supplied: Readonly<Record<string, string>> | undefined, workspaceRoot?: string): Promise<string | undefined>;
 }
 
 export function createTwelveAuth(options: {
@@ -14,11 +14,11 @@ export function createTwelveAuth(options: {
   readonly credentials?: () => CredentialSeam | undefined;
 }): TwelveAuth {
   return {
-    async resolve(supplied) {
+    async resolve(supplied, workspaceRoot) {
       const fromQuery = supplied?.[CREDENTIAL_ENV];
       if (typeof fromQuery === 'string' && fromQuery.trim() !== '') return fromQuery.trim();
       try {
-        const resolved = await options.credentials?.()?.resolve(CREDENTIAL_ENV);
+        const resolved = await options.credentials?.()?.resolve(CREDENTIAL_ENV, workspaceRoot);
         const value = resolved?.value;
         if (typeof value === 'string' && value.trim() !== '') return value.trim();
       } catch {

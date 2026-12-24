@@ -42,6 +42,21 @@ describe('tushare 配置卡片', () => {
     expect(await backend.read()).toEqual({ token: 'from-env' });
   });
 
+  it('把调用方工作区传给凭据缝，才读得到该工作区的 .env', async () => {
+    const roots: Array<string | undefined> = [];
+    const backend = createProviderConfig(
+      () => ({
+        resolve(_ref, root) {
+          roots.push(root);
+          return root === '/ws' ? { value: 'workspace-token' } : undefined;
+        },
+      }),
+      () => ({}),
+    );
+    expect(await backend.read('/ws')).toEqual({ token: 'workspace-token' });
+    expect(roots).toEqual(['/ws']);
+  });
+
   it('写：进官方凭据域', async () => {
     const host = seam();
     const backend = createProviderConfig(() => host, () => ({}));

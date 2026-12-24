@@ -19,8 +19,10 @@ let registry: ActionRegistry;
 let broker: ReturnType<typeof createBroker>;
 let dispose: () => void;
 let providerConfigs: ProviderConfigRegistry;
+let describeSecret: ((ref: string, root?: string) => Promise<{ configured?: boolean; source?: string } | undefined>) | undefined;
 
 beforeEach(async () => {
+  describeSecret = undefined;
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-settings-actions-'));
   runtime = createInvestRuntime({
     resolveRoot: async () => root,
@@ -38,6 +40,7 @@ beforeEach(async () => {
   dispose = registerSettingsActions(registry, runtime, {
     providerConfigs,
     workspaceRoot: async (hints) => (typeof hints.cwd === 'string' ? hints.cwd : root),
+    describeSecret: async (ref, workspaceRoot) => await describeSecret?.(ref, workspaceRoot),
     // 两条插件源：一条带资产类别/市场类型，一条不带（缺字段时不该被伪造）。
     pluginSources: () => [{
       id: 'plugin-bare', label: { zh: 'Plugin Bare', en: 'Plugin Bare' }, description: { zh: 'b', en: 'b' }, builtin: false,
@@ -111,11 +114,17 @@ describe('settings actions', () => {
     };
     providerConfigs.register(backend);
     await writeFile(join(root, '.env'), 'WS_DEMO_TOKEN=from-workspace-env\n', 'utf8');
+    describeSecret = (ref, workspaceRoot) => seam.describe(ref, workspaceRoot);
 
-    const listed = await broker.dispatch('provider.list', {}, { cwd: root });
+    const listed = await broker.dispatch('provider.list', { detail: 'full' }, { cwd: root });
     expect(listed).toMatchObject({
       ok: true,
-      result: { providers: [expect.objectContaining({ id: 'workspace-demo', configured: true })] },
+      result: {
+        providers: [expect.objectContaining({
+          id: 'workspace-demo', configured: true,
+          secrets: { token: { configured: true, masked: expect.any(String), source: 'workspace-env' } },
+        })],
+      },
     });
     expect(JSON.stringify(listed)).not.toContain('from-workspace-env');
   });
@@ -138,6 +147,26 @@ describe('settings actions', () => {
     if (!full.ok) throw new Error(full.message);
     expect((full.result as { providers: Array<Record<string, unknown>> }).providers[0])
       .toHaveProperty('fields');
+  });
+
+  it('provider.list 给 secret 带上来源层，并能按字段的 env 名搜到 provider', async () => {
+    describeSecret = async (ref, workspaceRoot) =>
+      ref === 'SOURCE_DEMO_API_KEY' ? { configured: true, source: 'workspace-env' } : undefined;
+    const backend: ProviderConfigBackend = {
+      id: 'source-demo',
+      label: { zh: '来源示例', en: 'Source demo' },
+      fields: [{ key: 'apiKey', label: { zh: 'API Key', en: 'API Key' }, kind: 'secret', env: 'SOURCE_DEMO_API_KEY' }],
+      async read() { return { apiKey: 'from-workspace' }; },
+      async write() { return { apiKey: 'from-workspace' }; },
+    };
+    providerConfigs.register(backend);
+    const listed = await broker.dispatch('provider.list', {
+      query: 'source_demo_api_key', detail: 'full',
+    }, { cwd: root });
+    if (!listed.ok) throw new Error(listed.message);
+    expect((listed.result as { providers: Array<Record<string, unknown>> }).providers).toHaveLength(1);
+    expect((listed.result as { providers: Array<Record<string, unknown>> }).providers[0])
+      .toMatchObject({ secrets: { apiKey: { configured: true, source: 'workspace-env' } } });
   });
 
   it('读当前设置', async () => {

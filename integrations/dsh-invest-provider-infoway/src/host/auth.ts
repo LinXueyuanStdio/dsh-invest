@@ -20,7 +20,7 @@ import { KEY_REF } from '../shared/descriptor.ts';
 
 /** 凭据缝里真正用到的两个方法。 */
 export interface CredentialSeamLike {
-  resolve(ref: string): Promise<unknown> | unknown;
+  resolve(ref: string, workspaceRoot?: string): Promise<unknown> | unknown;
   set?(ref: string, value: string): Promise<unknown> | unknown;
 }
 
@@ -32,6 +32,8 @@ export interface KeySourceOptions {
   readonly environment?: () => Record<string, string | undefined>;
   /** 凭据引用名(默认 `INFOWAY_API_KEY`);插件设置里可改,每次解析重新读。 */
   readonly credentialRef?: () => string;
+  /** 本次读取所属的工作区；传了才查该工作区的 `.env`。 */
+  readonly workspaceRoot?: string;
 }
 
 /** 非空字符串才算配了。 */
@@ -61,7 +63,7 @@ export async function resolveKey(options: KeySourceOptions = {}): Promise<string
   const host = options.credentials?.();
   if (host !== undefined) {
     try {
-      const resolved = valueOf(await host.resolve(ref));
+      const resolved = valueOf(await host.resolve(ref, options.workspaceRoot));
       if (resolved !== undefined) return resolved;
     } catch {
       // 凭据域自己坏了(文件不可读、权限不对)按「这一层没有」处理,继续退到启动环境。

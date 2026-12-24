@@ -200,6 +200,9 @@ invest_action { "name": "account.create", "args": {
   \`ccxt-binance\`），优先用 \`provider.configure\` 把 API Key 写进 DSH 官方凭据域，
   而不是在会话里贴明文：\`{"id":"ccxt-binance","values":{"apiKey":"…","apiSecret":"…"}}\`。
   这些卡片声明的 \`env\` 是默认值，保存值会覆盖启动环境；secret 不会被 \`provider.list\` 回读。
+  \`provider.list { "detail": "full" }\` 的 \`fields[].env\` 可直接对照用户的 \`.env\`，
+  \`query\` 也搜 env 名；\`secrets[].source\` 说明值来自工作区 \`.env\`、启动环境还是凭据域。
+  写完用 \`quote.read\` 取一次该源验证。
 - 衍生品账户（永续/合约）有三项执行设置，建账户时给全、之后用 \`account.update\` 改：
   \`leverage\`（1–125）、\`marginMode\`（\`cross\`/\`isolated\`）、
   \`positionMode\`（\`one-way\`/\`hedge\`）。\`leverage\` 会**按标的的杠杆档位自动收敛**

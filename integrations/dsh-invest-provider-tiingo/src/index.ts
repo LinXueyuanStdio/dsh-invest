@@ -1,5 +1,6 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { createTiingoAuth } from './host/auth.ts';
+import { createProviderConfig } from './host/provider-config.ts';
 import { createTokenGate } from './host/gate.ts';
 import { GATE_LIMIT, GATE_WAIT_MS, GATE_WINDOW_MS, PLUGIN_NAME } from './shared/descriptor.ts';
 import { tiingoManifests } from './shared/manifest.ts';
@@ -22,4 +23,12 @@ export function apply(ctx: InvestHostCtx): void {
     () => ctx.invest.provideVenues(tiingoManifests({ auth, gate, credentials }).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME }))),
     'tiingo:venues',
   );
+  if (typeof ctx.invest.provideProviderConfig === 'function') {
+    try {
+      const backend = createProviderConfig(() => ctx.invest.credentials, () => process.env);
+      ctx.effect(() => ctx.invest.provideProviderConfig!(backend), 'tiingo:provider-config');
+    } catch (error) {
+      console.warn(`[${PLUGIN_NAME}] provider 配置未注册:${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }

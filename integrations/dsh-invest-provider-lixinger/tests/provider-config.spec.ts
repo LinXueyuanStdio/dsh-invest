@@ -48,6 +48,19 @@ describe('理杏仁配置后端', () => {
     await expect(backendOf(undefined, {}).read()).resolves.toEqual({ token: '' });
   });
 
+  it('把调用方工作区传给凭据缝，才读得到该工作区的 .env', async () => {
+    const roots: Array<string | undefined> = [];
+    const seam: CredentialSeamLike = {
+      resolve: async (_ref, root) => {
+        roots.push(root);
+        return root === '/ws' ? { value: 'workspace-token' } : undefined;
+      },
+      set: async () => undefined,
+    };
+    await expect(backendOf(seam).read('/ws')).resolves.toEqual({ token: 'workspace-token' });
+    expect(roots).toEqual(['/ws']);
+  });
+
   it('write 只写凭据域，并返回写后的值', async () => {
     const { seam, store, writes } = harness();
     const backend = backendOf(seam);

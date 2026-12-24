@@ -52,11 +52,16 @@ export function createProviderConfig(
     },
     plugin: PLUGIN_NAME,
     fields,
-    async read() {
+    async read(workspaceRoot) {
       // 只写了 `.env` 的部署也要显示「已配置」:resolveKey 的第二级来源就是它。
-      return { apiKey: (await resolveKey({ credentials, environment, credentialRef: ref })) ?? '' };
+      return {
+        apiKey: (await resolveKey({
+          credentials, environment, credentialRef: ref,
+          ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
+        })) ?? '',
+      };
     },
-    async write(values) {
+    async write(values, workspaceRoot) {
       const value = typeof values['apiKey'] === 'string' ? values['apiKey'].trim() : '';
       if (value !== '') {
         const host = credentials();
@@ -65,7 +70,7 @@ export function createProviderConfig(
         }
         await host.set(ref(), value);
       }
-      return await backend.read();
+      return await backend.read(workspaceRoot);
     },
   };
   return backend;

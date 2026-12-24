@@ -16,6 +16,7 @@ import type { InvestRuntime } from '../settings/runtime.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import type { ProviderConfigRegistry } from '../invest/provider-config.ts';
 import { projectProviderConfig, writeProviderConfig } from '../invest/provider-config-routes.ts';
+import type { ProviderSecretDescribe } from '../../shared/provider-config.ts';
 import { optionalEnum, optionalInteger, optionalText } from './inputs.ts';
 
 /** 注册选项。 */
@@ -36,6 +37,8 @@ export interface SettingsActionsOptions {
    * 进程 cwd，而在桌面端 cwd 是 profile 目录 —— 用户仓库里的 `.env` 会被漏掉。
    */
   readonly workspaceRoot?: (hints: WorkspaceHints) => Promise<string>;
+  /** 查 secret 字段的当前来源层；`provider.list` 把它并进 `secrets[].source`。 */
+  readonly describeSecret?: ProviderSecretDescribe;
 }
 
 /** 会话线索 → 工作区解析入参。 */
@@ -61,7 +64,8 @@ export function registerSettingsActions(
   const disposers: Array<() => void> = [];
   disposers.push(registry.describe(
     'settings',
-    '设置与凭据:settings.* / source.* / provider.* / update.check;provider.configure 的 secret 只写不读。',
+    '设置与凭据:settings.* / source.* / provider.* / update.check;'
+    + 'provider.configure 的 secret 只写不读;provider.list 的 fields[].env 可对照 .env,secrets[].source 说明来源层;写后用 quote.read 验证。',
   ));
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
@@ -331,7 +335,7 @@ export function registerSettingsActions(
         const full: unknown[] = [];
         for (const backend of registry.list()) {
           try {
-            full.push(await projectProviderConfig(backend, workspaceRoot));
+            full.push(await projectProviderConfig(backend, workspaceRoot, options.describeSecret));
           } catch (error) {
             errors.push({ id: backend.id, message: error instanceof Error ? error.message : String(error) });
           }
@@ -345,9 +349,11 @@ export function registerSettingsActions(
           : matched.filter((entry) => {
             const view = entry as {
               id: string; plugin?: string; label?: { zh?: string; en?: string };
+              fields?: Array<{ env?: string }>;
             };
             return [view.id, view.plugin ?? '', view.label?.zh ?? '', view.label?.en ?? '']
-              .some((text) => text.toLowerCase().includes(query));
+              .some((text) => text.toLowerCase().includes(query))
+              || (view.fields ?? []).some((field) => field.env?.toLowerCase().includes(query) === true);
           });
         const page = filtered.slice(offset, offset + limit);
         const isFull = detail === 'full' || id !== undefined;
@@ -394,7 +400,7 @@ export function registerSettingsActions(
       run: async (args, context) => {
         const value = args as { id: string; values: Record<string, unknown> };
         const workspaceRoot = await options.workspaceRoot?.(hintsOf(context));
-        return await writeProviderConfig(registry, value.id, value.values, workspaceRoot);
+        return await writeProviderConfig(registry, value.id, value.values, workspaceRoot, options.describeSecret);
       },
     });
   }

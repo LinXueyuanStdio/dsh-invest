@@ -191,8 +191,8 @@ manifest 顶层的 `requiresApiKey?: boolean` 只影响两件事：Vela 的
 
 - 非 secret 的值进 `values`；`kind: 'secret'` 的字段**从 `values` 移除**，只在
   `secrets[key]` 留 `{ configured, masked? }`。
-- `ProviderSecretState` 声明了 `source?`，但配置投影**不填**它；带 `source` 的是
-  `credentialStore.describe` 那条路。
+- `ProviderSecretState.source` 由宿主的凭据接缝 `describe` 填入（`workspace-env` /
+  `env` / 凭据域自己的层）；`provider.list {detail:"full"}` 能看见它。
 - 掩码是 `••••`（≤8 位）或 `••••末四位`。
 - 界面能知道的只有状态与掩码；需要值的地方都在 host 侧**当场**解。
 - 值只在调用点活着：`ProviderCredentials.read` 的契约就是「读一次」，调用方不缓存。

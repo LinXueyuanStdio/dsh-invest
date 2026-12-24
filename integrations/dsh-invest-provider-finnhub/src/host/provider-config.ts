@@ -33,18 +33,18 @@ export function createProviderConfig(
     required: true,
     env: CREDENTIAL_ENV,
   }];
-  const read = async (): Promise<Record<string, string>> => ({
-    apiKey: (await resolveKey({ credentials, environment })) ?? '',
+  const read = async (workspaceRoot?: string): Promise<Record<string, string>> => ({
+    apiKey: (await resolveKey({ credentials, environment, ...(workspaceRoot === undefined ? {} : { workspaceRoot }) })) ?? '',
   });
   return {
     id: 'finnhub',
     label: { ...SOURCE_LABEL },
     plugin: PLUGIN_NAME,
     fields,
-    async read() {
-      return await read();
+    async read(workspaceRoot) {
+      return await read(workspaceRoot);
     },
-    async write(values) {
+    async write(values, workspaceRoot) {
       const value = typeof values['apiKey'] === 'string' ? values['apiKey'].trim() : '';
       if (value !== '') {
         const host = credentials();
@@ -53,7 +53,7 @@ export function createProviderConfig(
         }
         await host.set(CREDENTIAL_ENV, value);
       }
-      return await read();
+      return await read(workspaceRoot);
     },
   };
 }

@@ -25,6 +25,22 @@ describe('createProviderConfig', () => {
     expect(await config.read()).toEqual({ apiKey: 'env-key' });
   });
 
+  it('把调用方工作区传给凭据缝，才读得到该工作区的 .env', async () => {
+    const roots: Array<string | undefined> = [];
+    const seam: CredentialFace = {
+      async resolve(_ref, root) {
+        roots.push(root);
+        return root === '/ws' ? { value: 'workspace-key' } : undefined;
+      },
+      async set() {},
+    };
+    const config = createProviderConfig(() => seam, () => ({}));
+    await expect(config.read('/ws')).resolves.toEqual({ apiKey: 'workspace-key' });
+    expect(roots).toEqual(['/ws']);
+    await config.read();
+    expect(roots).toEqual(['/ws', undefined]);
+  });
+
   it('写空串 = 不改', async () => {
     const writes: { ref: string; value: string }[] = [];
     const config = createProviderConfig(() => seamOf('seam-key', writes), () => ({}));

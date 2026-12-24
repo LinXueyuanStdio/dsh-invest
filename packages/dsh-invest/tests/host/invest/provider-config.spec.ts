@@ -136,6 +136,19 @@ describe('provider config projection', () => {
   });
 });
 
+describe('provider config secret source', () => {
+  it('把凭据层的来源并进 projection；没有 env 的 secret 仍不猜来源', async () => {
+    const calls: Array<[string, string | undefined]> = [];
+    const view = await projectProviderConfig(demoBackend(), '/ws', async (ref, root) => {
+      calls.push([ref, root]);
+      return { configured: true, source: 'workspace-env' };
+    });
+    expect(view.secrets['apiKey']).toMatchObject({ configured: true, source: 'workspace-env' });
+    expect(view.secrets['apiSecret']?.source).toBeUndefined();
+    expect(calls).toEqual([['DEMO_API_KEY', '/ws']]);
+  });
+});
+
 describe('provider config HTTP', () => {
   it('GET 列表与单条都不返回 secret 值', async () => {
     const registry = createProviderConfigRegistry();

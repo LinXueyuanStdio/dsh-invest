@@ -17,7 +17,7 @@ import type { FmpCredentialOptions } from './auth.ts';
 
 /** 凭据缝里这个后端真正用到的两个方法(读值与写值)。 */
 export interface CredentialsFace {
-  resolve(ref: string): Promise<{ readonly value?: string } | undefined>;
+  resolve(ref: string, workspaceRoot?: string): Promise<{ readonly value?: string } | undefined>;
   set(ref: string, value: string): Promise<void>;
 }
 
@@ -46,7 +46,7 @@ export function createProviderConfig(
     },
     plugin: PLUGIN_NAME,
     fields,
-    async read() {
+    async read(workspaceRoot) {
       const current = options();
       // 明文配置优先(与 auth.ts 的三级来源一致),否则界面会显示「未配置」而请求是通的。
       if (current.literalApiKey !== undefined) return { apiKey: current.literalApiKey };
@@ -54,7 +54,7 @@ export function createProviderConfig(
       let value = '';
       if (host !== undefined) {
         try {
-          value = (await host.resolve(refOf()))?.value ?? '';
+          value = (await host.resolve(refOf(), workspaceRoot))?.value ?? '';
         } catch {
           // 凭据域坏了不该让界面变成「保存成功」:如实答「没读到」,再退到启动环境。
           value = '';
@@ -63,7 +63,7 @@ export function createProviderConfig(
       // 只导出环境变量的部署也要显示「已配置」:auth 的第三级来源就是它。
       return { apiKey: value === '' ? environment()[refOf()] ?? '' : value };
     },
-    async write(values) {
+    async write(values, workspaceRoot) {
       if (options().literalApiKey !== undefined) {
         throw new Error('配置里的明文 apiKey 优先级更高;请先在 cordis.yml 里清掉它,再在这里保存。');
       }
@@ -73,7 +73,7 @@ export function createProviderConfig(
         if (host === undefined) throw new Error('当前部署没有凭据域,无法保存 Key');
         await host.set(refOf(), value);
       }
-      return await backend.read();
+      return await backend.read(workspaceRoot);
     },
   };
   return backend;

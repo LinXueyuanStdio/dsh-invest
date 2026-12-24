@@ -11,6 +11,7 @@
 import type {
   ProviderConfigBackend,
   ProviderConfigField,
+  ProviderSecretDescribe,
   ProviderConfigView,
 } from '../../shared/provider-config.ts';
 import { maskSecret } from '../trading/credentials.ts';
@@ -103,6 +104,7 @@ function valueOf(field: ProviderConfigField, raw: unknown): string | number | bo
 export async function projectProviderConfig(
   backend: ProviderConfigBackend,
   workspaceRoot?: string,
+  describeSecret?: ProviderSecretDescribe,
 ): Promise<ProviderConfigView> {
   const raw = await backend.read(workspaceRoot);
   const values: Record<string, string | number | boolean> = {};
@@ -118,6 +120,20 @@ export async function projectProviderConfig(
     }
     const resolved = value ?? field.default;
     if (resolved !== undefined) values[field.key] = resolved;
+  }
+  if (describeSecret !== undefined) {
+    for (const field of backend.fields) {
+      const state = field.kind === 'secret' ? secrets[field.key] : undefined;
+      if (state?.configured !== true || field.env === undefined) continue;
+      try {
+        const described = await describeSecret(field.env, workspaceRoot);
+        if (described?.configured === true && described.source !== undefined && described.source !== '') {
+          secrets[field.key] = { ...state, source: described.source };
+        }
+      } catch {
+        // 来源只是诊断：读不到来源层不能把已经读到的值变成「未配置」。
+      }
+    }
   }
   /*
    * 已配置 = 至少一个 secret 有值；纯非 secret 的 provider 看是否读到了值
@@ -165,11 +181,12 @@ export async function writeProviderConfig(
   id: string,
   raw: Record<string, unknown>,
   workspaceRoot?: string,
+  describeSecret?: ProviderSecretDescribe,
 ): Promise<ProviderConfigView> {
   const backend = registry.get(id);
   if (backend === undefined) throw new Error(`provider-config-not-found: ${id}`);
   await backend.write(sanitizeProviderConfig(backend, raw), workspaceRoot);
-  return await projectProviderConfig(backend, workspaceRoot);
+  return await projectProviderConfig(backend, workspaceRoot, describeSecret);
 }
 
 /**
@@ -191,6 +208,7 @@ export async function handleProviderConfigRoute(
   registry: ProviderConfigRegistry,
   onChanged?: (id: string) => void,
   workspaceRoot?: string,
+  describeSecret?: ProviderSecretDescribe,
 ): Promise<boolean> {
   if (path !== '/provider-config' && !path.startsWith('/provider-config/')) return false;
 
@@ -203,7 +221,7 @@ export async function handleProviderConfigRoute(
     const errors: Array<{ id: string; message: string }> = [];
     for (const backend of registry.list()) {
       try {
-        providers.push(await projectProviderConfig(backend, workspaceRoot));
+        providers.push(await projectProviderConfig(backend, workspaceRoot, describeSecret));
       } catch (error) {
         // 一个 provider 读失败不该让整张列表变空；把失败单独列出来。
         errors.push({ id: backend.id, message: error instanceof Error ? error.message : String(error) });
@@ -222,7 +240,7 @@ export async function handleProviderConfigRoute(
 
   if (method === 'GET' || method === 'HEAD') {
     try {
-      send(res, 200, { provider: await projectProviderConfig(backend, workspaceRoot) });
+      send(res, 200, { provider: await projectProviderConfig(backend, workspaceRoot, describeSecret) });
     } catch (error) {
       send(res, 502, { code: 'provider-config-unreadable', message: error instanceof Error ? error.message : String(error) });
     }
@@ -244,7 +262,7 @@ export async function handleProviderConfigRoute(
     : {};
   try {
     await backend.write(sanitizeProviderConfig(backend, raw), workspaceRoot);
-    send(res, 200, { provider: await projectProviderConfig(backend, workspaceRoot) });
+    send(res, 200, { provider: await projectProviderConfig(backend, workspaceRoot, describeSecret) });
     try {
       onChanged?.(id);
     } catch {

@@ -13,7 +13,7 @@ import type { CoingeckoCredentialOptions } from './auth.ts';
 
 /** 凭据缝里这个后端真正用到的两个方法(读值与写值)。 */
 export interface CredentialsFace {
-  resolve(ref: string): Promise<{ readonly value?: string } | undefined>;
+  resolve(ref: string, workspaceRoot?: string): Promise<{ readonly value?: string } | undefined>;
   set(ref: string, value: string): Promise<void>;
 }
 
@@ -45,21 +45,21 @@ export function createProviderConfig(
     },
     plugin: PLUGIN_NAME,
     fields,
-    async read() {
+    async read(workspaceRoot) {
       const current = options();
       if (current.literalApiKey !== undefined) return { apiKey: current.literalApiKey };
       const host = credentials();
       let value = '';
       if (host !== undefined) {
         try {
-          value = (await host.resolve(refOf()))?.value ?? '';
+          value = (await host.resolve(refOf(), workspaceRoot))?.value ?? '';
         } catch {
           value = '';
         }
       }
       return { apiKey: value === '' ? environment()[refOf()] ?? '' : value };
     },
-    async write(values) {
+    async write(values, workspaceRoot) {
       if (options().literalApiKey !== undefined) {
         throw new Error('配置里的明文 apiKey 优先级更高;请先在 cordis.yml 里清掉它,再在这里保存。');
       }
@@ -69,7 +69,7 @@ export function createProviderConfig(
         if (host === undefined) throw new Error('当前部署没有凭据域,无法保存 Key');
         await host.set(refOf(), value);
       }
-      return await backend.read();
+      return await backend.read(workspaceRoot);
     },
   };
   return backend;

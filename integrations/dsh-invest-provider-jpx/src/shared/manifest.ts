@@ -8,7 +8,7 @@
  */
 
 import { cashPaperExecution } from 'dsh-invest-executor-paper';
-import type { VenueManifest } from 'dsh-invest';
+import type { CredentialSeam, VenueManifest } from 'dsh-invest';
 import { PLUGIN_NAME, VENUE_ID, jpxAccepts, jpxCodeOf } from './descriptor.ts';
 import { jpxCatalogFacet } from '../host/catalog.ts';
 import { jpxHistoryFacet } from '../host/history.ts';
@@ -17,7 +17,12 @@ import { jpxHistoryFacet } from '../host/history.ts';
  * JPX 的 manifest。
  * @returns 单元素数组。
  */
-export function jpxManifests(): VenueManifest[] {
+export interface JpxManifestOptions {
+  /** 宿主的凭据缝；日线 Key 从它读（写进官方凭据域的 Key 才能在数据面生效）。 */
+  readonly credentials?: () => CredentialSeam | undefined;
+}
+
+export function jpxManifests(options: JpxManifestOptions = {}): VenueManifest[] {
   return [{
     id: VENUE_ID,
     plugin: PLUGIN_NAME,
@@ -43,7 +48,9 @@ export function jpxManifests(): VenueManifest[] {
     }],
     facets: {
       catalog: jpxCatalogFacet(),
-      history: jpxHistoryFacet(),
+      history: jpxHistoryFacet({
+        ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+      }),
       execution: cashPaperExecution(VENUE_ID, {
         market: 'stock', currency: 'JPY', tickerOf: jpxCodeOf, daily: true, lotSize: 100,
       }),

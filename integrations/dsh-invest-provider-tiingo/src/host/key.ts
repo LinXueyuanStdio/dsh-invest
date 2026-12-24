@@ -20,14 +20,16 @@ export interface KeyOptions {
  * 把凭据缝里的 Key 包成 `{ TIINGO_API_KEY: value }`。
  * @param options - 凭据缝。
  * @param supplied - 嵌入方显式注入的值（优先级最高）。
+ * @param workspaceRoot - 本次读取所属的工作区；传了才查该工作区的 `.env`。
  * @returns 注入值；都没有时 undefined，由 `auth` 回退启动环境。
  */
 export async function suppliedKey(
   options: KeyOptions,
   supplied?: Readonly<Record<string, string>>,
+  workspaceRoot?: string,
 ): Promise<Readonly<Record<string, string>> | undefined> {
   try {
-    const resolved = await options.credentials?.()?.resolve(CREDENTIAL_ENV);
+    const resolved = await options.credentials?.()?.resolve(CREDENTIAL_ENV, workspaceRoot);
     const value = resolved?.value?.trim();
     if (value !== undefined && value !== '') return { [CREDENTIAL_ENV]: value };
   } catch {

@@ -38,6 +38,16 @@ export interface ProviderSecretState {
   readonly masked?: string;
 }
 
+/**
+ * 查一个 secret 字段的当前来源层。
+ *
+ * 宿主把凭据接缝的 describe 接进来；provider 自己不用为「来源」再读一遍值。
+ */
+export type ProviderSecretDescribe = (
+  ref: string,
+  workspaceRoot?: string,
+) => Promise<{ readonly configured?: boolean; readonly source?: string } | undefined>;
+
 /** 一份 provider 配置的投影。 */
 export interface ProviderConfigView {
   readonly id: string;

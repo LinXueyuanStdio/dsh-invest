@@ -20,7 +20,7 @@ import { TOKEN_REF } from '../shared/descriptor.ts';
 
 /** 凭据缝里真正用到的两个方法。 */
 export interface CredentialSeamLike {
-  resolve(ref: string): Promise<unknown> | unknown;
+  resolve(ref: string, workspaceRoot?: string): Promise<unknown> | unknown;
   set?(ref: string, value: string): Promise<unknown> | unknown;
 }
 
@@ -30,6 +30,8 @@ export interface TokenSourceOptions {
   readonly credentials?: () => CredentialSeamLike | undefined;
   /** 启动环境；缺省 `process.env`。 */
   readonly environment?: () => Record<string, string | undefined>;
+  /** 本次读取所属的工作区；传了才查该工作区的 `.env`。 */
+  readonly workspaceRoot?: string;
 }
 
 /** 非空字符串才算配了。 */
@@ -58,7 +60,7 @@ export async function resolveToken(options: TokenSourceOptions = {}): Promise<st
   const host = options.credentials?.();
   if (host !== undefined) {
     try {
-      const resolved = valueOf(await host.resolve(TOKEN_REF));
+      const resolved = valueOf(await host.resolve(TOKEN_REF, options.workspaceRoot));
       if (resolved !== undefined) return resolved;
     } catch {
       // 凭据域自己坏了（文件不可读、权限不对）按「这一层没有」处理，继续退到启动环境；

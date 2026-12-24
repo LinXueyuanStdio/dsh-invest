@@ -18,6 +18,8 @@ export interface CredentialSeamLike {
 export interface FinnhubAuthOptions {
   readonly credentials?: () => CredentialSeamLike | undefined;
   readonly environment?: () => Record<string, string | undefined>;
+  /** 本次读取所属的工作区；传了才查该工作区的 `.env`。 */
+  readonly workspaceRoot?: string;
 }
 
 /** 嵌入方显式注入的凭据。 */
@@ -49,7 +51,7 @@ export async function resolveKey(
   const seam = options.credentials?.();
   if (seam !== undefined) {
     try {
-      const resolved = await seam.resolve(CREDENTIAL_ENV);
+      const resolved = await seam.resolve(CREDENTIAL_ENV, options.workspaceRoot);
       const value = clean(resolved?.value);
       if (value !== undefined) return value;
     } catch {

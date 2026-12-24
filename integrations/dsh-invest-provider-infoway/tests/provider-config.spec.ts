@@ -32,6 +32,22 @@ describe('provider config', () => {
     await expect(backend.read()).resolves.toEqual({ apiKey: 'vault-key' });
   });
 
+  it('把调用方工作区传给凭据缝，才读得到该工作区的 .env', async () => {
+    const roots: Array<string | undefined> = [];
+    const backend = createProviderConfig(
+      () => ({
+        resolve: async (_ref, root) => {
+          roots.push(root);
+          return root === '/ws' ? { value: 'workspace-key' } : undefined;
+        },
+        set: async () => undefined,
+      }),
+      () => ({}),
+    );
+    await expect(backend.read('/ws')).resolves.toEqual({ apiKey: 'workspace-key' });
+    expect(roots).toEqual(['/ws']);
+  });
+
   it('写入走官方凭据域的 INFOWAY_API_KEY', async () => {
     const { seam, written } = seamOf(undefined);
     const backend = createProviderConfig(() => seam, () => ({}));
