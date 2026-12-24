@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { buildDockViews } from '../src/views.tsx';
 import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
 import { flush, HM, mount, sessionView, ticketFormFor } from './helpers.ts';
@@ -73,15 +73,18 @@ it('turns a position action into a seeded order ticket', async () => {
   };
   const ui = createSessionUiState({ executorIds: [HM] });
   const actions: string[] = [];
+  const onOpenInstrument = vi.fn();
   const views = buildDockViews({ loadOrderForm: ticketFormFor,
     view,
     ui,
     onSubmitTicket: () => {},
     onPositionAction: (position, action) => actions.push(`${position.instrument.ticker}:${action}`),
+    onOpenInstrument,
   });
   const shell = mount(<>{views.positions}</>);
   await flush(() => { (shell.query('[data-pos-action="close"]') as HTMLButtonElement).click(); });
   expect(actions).toEqual(['BTCUSDT:close']);
+  expect(onOpenInstrument).not.toHaveBeenCalled();
 
   const seeded = buildDockViews({ loadOrderForm: ticketFormFor,
     view: { ...view, approvals: [] },
