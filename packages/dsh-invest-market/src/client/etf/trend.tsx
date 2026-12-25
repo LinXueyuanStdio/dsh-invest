@@ -11,14 +11,12 @@ export function FlowTrend({ panel, category, t }: { panel: FlowPanel; category: 
   const [range, setRange] = useState<keyof typeof spans>('5y');
   const [cumulative, setCumulative] = useState(true);
   const [strict, setStrict] = useState(false);
-  const [grain, setGrain] = useState<'quarter' | 'sessions'>();
+  const [grain, setGrain] = useState<'quarter' | 'sessions'>('sessions');
   const [pick, setPick] = useState<{ category: string; ids: string[] | 'all' | 'in' | 'out' }>();
   const [prices, setPrices] = useState(benchmarks.map((id) => 'px-' + id));
   const [focus, setFocus] = useState('');
   const long = range.endsWith('y');
-  // 五年初段的深市换手率缺失时，默认比较两市都有披露的季末，仍可切回高频视图。
-  const preferQuarter = range === '5y' && panel.quarterly && panel.weekly.szCount?.some((n) => !n);
-  const quarterly = long && (strict || panel.step === 60 || (grain ? grain === 'quarter' : preferQuarter));
+  const quarterly = long && (panel.step === 60 || grain === 'quarter');
   const source = !long ? panel.daily : quarterly ? panel.quarterly ?? panel.weekly : panel.weekly;
   const data = windowOf(source, Date.parse(panel.date) - spans[range] * 86400000, strict, cumulative, t);
   const { flows, overlays } = data;
@@ -46,12 +44,14 @@ export function FlowTrend({ panel, category, t }: { panel: FlowPanel; category: 
       </button>
     );
   };
+  const completed = panel.loaded + (panel.szLoaded ?? 0) + (panel.navLoaded ?? 0);
+  const planned = panel.planned * (panel.szLoaded === undefined ? 1 : 2) + panel.navPlanned;
   const step = !long ? t('etf.flow.daily') : quarterly ? t('etf.flow.quarter') : t('etf.flow.weekly', { n: panel.step });
   return (
     <div className="etf-trend">
       <div className="etf-tools">
         <strong>{t('etf.flow.trend')}</strong>
-        {long && panel.step !== 60 && panel.quarterly && !strict ? (
+        {long && panel.step !== 60 && panel.quarterly ? (
           <div className="etf-choice">
             <button type="button" aria-pressed={quarterly} onClick={() => setGrain('quarter')}>{t('etf.flow.quarter')}</button>
             <button type="button" aria-pressed={!quarterly} onClick={() => setGrain('sessions')}>{t('etf.flow.weekly', { n: panel.step })}</button>
@@ -75,14 +75,15 @@ export function FlowTrend({ panel, category, t }: { panel: FlowPanel; category: 
       </div>
       <div className="etf-tools etf-sub">
         <span>{t('etf.flow.progress', { n: panel.loaded, total: panel.planned })}</span>
+        {panel.szLoaded !== undefined && <span>{t('etf.flow.szProgress', { n: panel.szLoaded, total: panel.planned })}</span>}
         {missingNav > 0 && <span>{t('etf.flow.missingNav', { n: missingNav })}</span>}
         {panel.navLoaded !== undefined && <span>{t('etf.flow.navProgress', { n: panel.navLoaded, total: panel.navPlanned })}</span>}
       </div>
-      {panel.updating && panel.navLoaded !== undefined && (panel.loaded < panel.planned || panel.navLoaded < panel.navPlanned) && (
+      {panel.updating && panel.navLoaded !== undefined && completed < planned && (
         <>
           <span className="etf-sub">{t('etf.flow.warming')}</span>
           <div className="etf-progress" aria-hidden="true">
-            <i style={{ transform: 'scaleX(' + (panel.navLoaded + panel.loaded) / (panel.planned + panel.navPlanned || 1) + ')' }} />
+            <i style={{ transform: 'scaleX(' + completed / planned + ')' }} />
           </div>
         </>
       )}

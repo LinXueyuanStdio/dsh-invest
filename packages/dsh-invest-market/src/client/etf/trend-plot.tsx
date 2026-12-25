@@ -81,7 +81,7 @@ export function TrendPlot({ lines, dates, coverage, focus, t, cumulative }: {
   return <>
     <div className="etf-tools etf-sub">
       <output style={{ color: current.color }}>{caption}</output>
-      <span>{t('etf.flow.breakdown', { ...sample, pct: sample.eligible ? (100 * sample.sz / sample.eligible).toFixed(0) + '%' : '—' })}</span>
+      <span>{t('etf.flow.breakdown', { ...sample, pct: sample.eligible ? Number((100 * sample.sz / sample.eligible).toFixed(2)) + '%' : '—' })}</span>
     </div>
     <div className="etf-chart" data-price={price}>
       <div className="etf-plot" style={{ height }} role="slider" tabIndex={0} aria-label={t('etf.flow.trend')}

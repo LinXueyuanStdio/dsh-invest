@@ -8,6 +8,8 @@ import type { History, Shenzhen } from './etf-calculate.ts';
  * 不保存上游响应或凭据。工作区隔离，缓存不可写时继续在内存计算。 */
 export class EtfHistory {
   readonly shares: History = new Map();
+  // 深市日表单独记账，不能把只有深市的日期当作已完成的上交所截面。
+  readonly szShares: History = new Map();
   readonly nav: History = new Map();
   readonly reports: History = new Map();
   readonly estimates: History = new Map();
@@ -38,6 +40,7 @@ export class EtfHistory {
           if (id === 'sh') this.sh = value;
           if (id === 'sz') this.sz = value;
           if (id.startsWith('d:')) this.shares.set(id.slice(2), new Map(value));
+          if (id.startsWith('z:')) this.szShares.set(id.slice(2), new Map(value));
           if (id.startsWith('n:')) this.nav.set(id.slice(2), new Map(value));
           if (id.startsWith('a:')) this.splits.set(id.slice(2), new Map(value));
           if (id.startsWith('r:')) this.reports.set(id.slice(2), new Map(value));
@@ -135,6 +138,16 @@ export class EtfHistory {
       this.splits.set(code, events);
       this.save('a:' + code, [...events]);
     }
+  }
+
+  addShenzhen(sheet: Shares, latest: boolean) {
+    const units = new Map(sheet.rows.map((r) => [r.code, r.shares10k / 10000]));
+    if (latest) {
+      this.sz = { sheet, source: 'szse' };
+      this.save('sz', this.sz);
+    }
+    this.szShares.set(sheet.date, units);
+    this.save('z:' + sheet.date, [...units]);
   }
 
   addShares(sheet: Shares, latest?: 'sh' | 'szse' | 'tencent') {

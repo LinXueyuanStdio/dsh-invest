@@ -33,6 +33,7 @@
      */
     "paths": {
       "dsh-invest": ["../../packages/dsh-invest/src/index.ts"],
+      "dsh-invest-shared": ["../../packages/dsh-invest-shared/src/index.ts"],
       "dsh-invest/testing": ["../../packages/dsh-invest/src/testing.ts"]
     }
   },

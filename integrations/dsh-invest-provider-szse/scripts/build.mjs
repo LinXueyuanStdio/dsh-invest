@@ -28,7 +28,7 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest'],
+  external: ['dsh-invest', 'dsh-invest-shared'],
   charset: 'utf8',
 });
 
@@ -94,5 +94,5 @@ if (problems.length > 0) {
   process.exitCode = 1;
 } else {
   const size = `${Math.round(Buffer.byteLength(indexJs) / 1024)}KB`;
-  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;零运行期依赖。`);
+  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;工作簿解析由 dsh-invest-shared 提供。`);
 }

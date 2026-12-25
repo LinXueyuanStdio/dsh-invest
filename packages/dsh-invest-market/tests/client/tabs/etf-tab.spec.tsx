@@ -144,7 +144,7 @@ describe('ETF 份额与成交', () => {
         daily: { dates: ['2026-12-22', '2026-12-24'], total: [2, -4], cats: {}, coverage: [1, 1] },
         weekly: {
           dates: ['2021-12-29', '2026-12-24'], total: [2, 1], cats: { broad: [4, 3], resources: [-2, -2] },
-          sh: [4, 3], sz: [-2, -2], szCount: [1, 1], szEligible: [1, 2], estimatedCount: [1, 1], coverage: [2, 2],
+          sh: [4, 3], sz: [-2, -2], szCount: [200, 1], szEligible: [201, 2], estimatedCount: [200, 1], coverage: [201, 2],
           reported: { broad: [4, 3] }, prices: { sh000001: [3100, 3410], sz399006: [2000, 2100] },
         },
       },
@@ -169,6 +169,7 @@ describe('ETF 份额与成交', () => {
     expect(view.text()).toContain('SZ 1/2 (50%)');
     await flush(() => { view.query('.etf-plot')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
     expect(view.query('.etf-pinned')?.textContent).toContain('2021-12-29');
+    expect(view.text()).toContain('SZ 200/201 (99.5%)');
     await click('All groups');
     expect(view.queryAll('.etf-values div')).toHaveLength(4);
     expect(view.query('.etf-pinned')?.textContent).toContain('2021-12-29');

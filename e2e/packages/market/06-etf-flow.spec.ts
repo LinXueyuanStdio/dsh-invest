@@ -27,10 +27,10 @@ test('未打开 ETF 时后台已回填，真实份额缺失时提供重试', asy
     } finally { db.close(); }
   };
   // 即使单一源失败，后台任务也应在当前工作区留下其它可用数据。
-  const hasReports = () => records().some(id => id.startsWith('r:15'));
+  const hasShenzhenHistory = () => records().some(id => id.startsWith('z:') || id.startsWith('r:'));
   await expect.poll(() => records().some(id => /^(sh$|i:|n:)/.test(id)), { timeout: 60_000 }).toBe(true);
-  // 先留出一轮无人订阅时的回填时间。缺少沪深截面时，后台不会请求深市季报。
-  const ready = await expect.poll(hasReports, { timeout: 45_000 }).toBe(true).then(() => true, () => false);
+  // 先留出一轮无人订阅时的回填时间。深市优先取交易所日表，未取到时可用季报。
+  const ready = await expect.poll(hasShenzhenHistory, { timeout: 45_000 }).toBe(true).then(() => true, () => false);
   if (!ready && records().includes('sz')) {
     const result = await page.evaluate(async () => {
       const params = encodeURIComponent(JSON.stringify({ ticker: '159915' }));
@@ -39,7 +39,7 @@ test('未打开 ETF 时后台已回填，真实份额缺失时提供重试', asy
       return { status: response.status, code: body.error?.code };
     });
     if (result.status === 200) {
-      await expect.poll(hasReports, { timeout: 20_000 }).toBe(true);
+      await expect.poll(hasShenzhenHistory, { timeout: 20_000 }).toBe(true);
     } else {
       expect([429, 502]).toContain(result.status);
       expect(result.code).toBe(result.status === 429 ? 'rate-limited' : 'upstream-error');
@@ -85,6 +85,8 @@ function flowSample() {
   const sheet = (code: string, name: string) => ({
     date: end, rows: [{ code, name, shares10k: shares.get(end)!.get(code)! * 10000 }],
   });
+  // 模拟最早一期缺少深市份额，仍应默认展示原五交易日序列。
+  shares.get(plan(dates, end).weekly[0]!)!.delete('159915');
   return calculate(sheet('510300', '沪深300ETF'), { sheet: sheet('159915', '创业板ETF'), source: 'szse' },
     shares, nav, plan(dates, end), false, { indices, reports: new Map(), estimates: new Map() });
 }
@@ -108,7 +110,10 @@ test('ETF 资金流趋势、下钻和导出共享披露日期', async ({ page },
   await flow.getByRole('slider').press('ArrowLeft');
   await expect(output).not.toHaveText(latest);
   await flow.locator('.etf-trend').getByRole('button', { name: /^(5 年|5Y)$/ }).click();
-  await expect(flow.locator('.etf-trend')).toContainText(/季末|Quarter ends|每 (5|20|60) 个交易日|(5|20|60)-session/);
+  const sessions = flow.getByRole('button', { name: /每 5 个交易日|5-session/ });
+  await expect(sessions).toHaveAttribute('aria-pressed', 'true');
+  await flow.getByRole('button', { name: /排除推算份额|Exclude inferred units/ }).click();
+  await expect(sessions).toHaveAttribute('aria-pressed', 'true');
   await flow.getByRole('slider').press('Escape');
   await flow.getByRole('slider').hover();
   await expect(flow.getByRole('tooltip')).toBeVisible();

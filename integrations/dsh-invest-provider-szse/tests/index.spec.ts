@@ -39,7 +39,7 @@ describe('apply', () => {
     expect(manifests).toHaveLength(1);
     expect(manifests[0]!.id).toBe('szse');
     expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'execution', 'history', 'lake', 'stream']);
-    expect(datasets).toEqual(['szse:etf-shares', 'szse:trading-calendar']);
+    expect(datasets).toEqual(['szse:etf-shares', 'szse:trading-calendar', 'szse:etf-share-history']);
 
     expect(scenes.get('market:etf-shares-sz')).toBe('szse:etf-shares');
     expect(scenes.get('market:trading-calendar')).toBe('szse:trading-calendar');

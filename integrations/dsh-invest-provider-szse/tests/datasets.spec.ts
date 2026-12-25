@@ -6,6 +6,7 @@ import {
   calendarUrl,
   daysInMonth,
   parseSharesPage,
+  parseShareHistory,
   sharesUrl,
   shanghaiToday,
   szseDatasets,
@@ -284,4 +285,45 @@ it('深交所 ETF 报表连接中断后复用可用站点，限流不重试', as
   let count = 0;
   expect(await codeOf(read(providerOf(), {}, async () => { count++; return { status: 429, body: null }; }))).toBe('rate-limited');
   expect(count).toBe(1);
+});
+
+describe('szse:etf-share-history', () => {
+  const provider = szseDatasets().find((item) => item.id === 'szse:etf-share-history')!;
+  const start = '2022-03-01', end = '2022-03-31';
+  const header = ['日期', '基金代码', '基金简称', '基金规模(份)'];
+  const first = [start, '159915', '创业板ETF', '6,611,454,936.00'];
+
+  it('逐日归集，保留原始份额的个位精度', () => {
+    expect(parseShareHistory([header, first, [end, '159915', '创业板ETF', '10001']], start, end))
+      .toEqual({ names: { '159915': '创业板ETF' }, days: {
+        [start]: { '159915': 661145.4936 }, [end]: { '159915': 1.0001 },
+      } });
+  });
+
+  it('错误单位、重复记录、越界日期和非整数份额不进入缓存', () => {
+    for (const rows of [
+      [[...header.slice(0, 3), '基金规模(万份)'], first], [header, first, first],
+      [header, ['2022-02-28', ...first.slice(1)]], [header, [...first.slice(0, 3), '12.5']],
+      [header, [...first.slice(0, 3), '1,23']],
+    ]) expect(() => parseShareHistory(rows, start, end)).toThrow(expect.objectContaining({ code: 'upstream-error' }));
+    expect(() => parseShareHistory([header], start, end)).toThrow(expect.objectContaining({ code: 'not-covered' }));
+  });
+
+  it('按月只请求 ETF 报表，区分限流和非工作簿响应', async () => {
+    const calls: string[] = [];
+    const fetchJson: EgressPort['fetchJson'] = async (url, options) => {
+      expect(options?.binary).toBe(true);
+      calls.push(url);
+      return { status: calls.length === 1 ? 429 : 200, body: null };
+    };
+    for (const params of [{ start, end: '2022-04-01' }, { start: end, end: start }, { start }]) {
+      expect(await codeOf(read(provider, params, fetchJson))).toBe('bad-args');
+    }
+    expect(calls).toHaveLength(0);
+    expect(await codeOf(read(provider, { start, end }, fetchJson))).toBe('rate-limited');
+    expect(await codeOf(read(provider, { start, end }, fetchJson))).toBe('upstream-error');
+    expect(Object.fromEntries(new URL(calls[0]!).searchParams)).toMatchObject({
+      SHOWTYPE: 'xlsx', CATALOGID: 'scsj_fund_jjgm', txtStart: start, txtEnd: end, jjlb: 'ETF',
+    });
+  });
 });

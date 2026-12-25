@@ -1668,6 +1668,10 @@ importers:
         version: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
 
   integrations/dsh-invest-provider-szse:
+    dependencies:
+      dsh-invest-shared:
+        specifier: workspace:^
+        version: link:../../packages/dsh-invest-shared
     devDependencies:
       '@types/node':
         specifier: ^26.6.12

@@ -1,7 +1,8 @@
 /**
  * 深交所 ETF 份额（万份）的 `dataset` 面。
  *
- * 上游是基金列表报表（`/api/report/ShowReport/data`）：响应是**数组**，`tab1`
+ * 历史份额来自基金规模日表（XLSX），基金列表报表只提供最新快照。
+ * 最新份额来自基金列表报表（`/api/report/ShowReport/data`）：响应是**数组**，`tab1`
  * 那一项的 `metadata` 带快照日期与总条数，`data` 里每行是带 HTML 的单元格。
  * 份额一天只发布一张最新快照 —— 请求的 `date` 与 `metadata.subname` 不符就是
  * `not-covered`，不能拿旧快照冒充当天的数据。
@@ -12,12 +13,14 @@
  * @module dsh-invest-provider-szse/host/datasets
  */
 
+import * as XLSX from 'dsh-invest-shared';
 import { SITE_BASE } from '../shared/descriptor.ts';
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
 import {
   CALENDAR_BASE,
   CALENDAR_MIN_INTERVAL_MS,
   ETF_SHARES_DATASET,
+  ETF_SHARE_HISTORY_DATASET,
   SHARES_BASE,
   SHARES_CATALOG_ID,
   SHARES_MIN_INTERVAL_MS,
@@ -201,6 +204,68 @@ function classifyDatasetError(error: unknown): 'rate-limited' | 'not-covered' | 
   return undefined;
 }
 
+/** 按日发布的全市场报表。列以原始“份”为单位，不同于基金列表的“万份”。
+ * 一个自然月共用一份简称表，避免让每个交易日都重复传输几百个简称。 */
+export function parseShareHistory(rows: readonly (readonly string[])[], start: string, end: string) {
+  const [header, ...body] = rows;
+  if (header?.slice(0, 4).join('|') !== '日期|基金代码|基金简称|基金规模(份)') {
+    throw failed('upstream-error', '深交所基金规模表的列名或单位发生变化。');
+  }
+  const names: Record<string, string> = {};
+  const days: Record<string, Record<string, number>> = {};
+  for (const [date, code, name, raw] of body) {
+    const units = Number(raw?.replaceAll(',', ''));
+    if (!date || !isDay(date) || date < start || date > end || !code || !/^\d{6}$/.test(code)
+      || !name?.trim() || !raw || !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.0+)?$/.test(raw.trim()) || !Number.isSafeInteger(units) || units < 0) {
+      throw failed('upstream-error', '深交所基金规模表存在异常日期、代码或份额。');
+    }
+    const day = days[date] ??= {};
+    if (day[code] !== undefined) throw failed('upstream-error', '深交所基金规模表同日代码重复。');
+    day[code] = units / 10000;
+    names[code] ??= name.trim();
+  }
+  if (!body.length) throw failed('not-covered', '深交所该区间没有基金规模记录。');
+  return { names, days };
+}
+
+const shareHistory: DatasetProvider = {
+  id: ETF_SHARE_HISTORY_DATASET,
+  title: { zh: '深交所 ETF 历史份额', en: 'SZSE historical ETF units' },
+  description: {
+    zh: '深交所基金规模日表，同一自然月内按日期、代码返回 ETF 份额（万份）',
+    en: 'Daily ETF units (10k) by date and ticker within a calendar month',
+  },
+  params: {
+    start: { type: 'string', description: '起始日期 YYYY-MM-DD' },
+    end: { type: 'string', description: '同月结束日期 YYYY-MM-DD，含当日' },
+  },
+  minIntervalMs: SHARES_MIN_INTERVAL_MS, cacheTtlMs: SHARES_MIN_INTERVAL_MS,
+  readTimeoutMs: 30000, maxBytes: 1024 * 1024, classifyError: classifyDatasetError,
+  async read(ctx) {
+    const start = dateParamOf(ctx.params.start), end = dateParamOf(ctx.params.end);
+    if (!start || !end || end < start || start.slice(0, 7) !== end.slice(0, 7)) {
+      throw failed('bad-args', 'start 与 end 必须是同一自然月内有序的起止日期。');
+    }
+    const params = new URLSearchParams({
+      SHOWTYPE: 'xlsx', CATALOGID: 'scsj_fund_jjgm', TABKEY: 'tab1', txtStart: start, txtEnd: end, jjlb: 'ETF',
+    });
+    const response = await ctx.port.fetchJson(SITE_BASE + '/api/report/ShowReport?' + params, {
+      binary: true, headers: { Referer: SITE_BASE + '/market/fund/volume/etf/index.html' },
+    });
+    ctx.signal.throwIfAborted();
+    if (response.status === 429) throw failed('rate-limited', '深交所历史份额被限流。');
+    if (response.status !== 200 || response.bytes?.[0] !== 0x50 || response.bytes[1] !== 0x4b) {
+      throw failed('upstream-error', '深交所没有返回基金规模工作簿。');
+    }
+    const book = XLSX.read(response.bytes, { type: 'array', sheets: 0 });
+    const sheet = book.Sheets[book.SheetNames[0] ?? ''];
+    if (!sheet) throw failed('upstream-error', '深交所基金规模工作表缺失。');
+    return parseShareHistory(XLSX.utils.sheet_to_json<string[]>(sheet, {
+      header: 1, raw: false, blankrows: false,
+    }), start, end);
+  },
+};
+
 /** 月历的端点；只有 `month` 一个查询参数。 */
 export function calendarUrl(month: string, base: string = CALENDAR_BASE): string {
   return `${base}/api/report/exchange/onepersistenthour/monthList?month=${month}`;
@@ -332,5 +397,5 @@ export function szseDatasets(options: { readonly now?: () => number } = {}): rea
     },
   };
 
-  return [etfShares, tradingCalendar];
+  return [etfShares, tradingCalendar, shareHistory];
 }

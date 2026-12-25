@@ -34,7 +34,7 @@ pnpm add dsh-invest-provider-szse
 | 周期 | `D / W / M`（上游只有日线；周/月按 ISO 周 / 自然月从日线聚合） |
 | 目录 | 深交所「ETF列表」（`CATALOGID=1945`），按 `type: etf` 上报 |
 | 推送 | 没有（未声明 `stream`，核心走 HTTP 轮询与落盘缓存） |
-| dataset | `szse:etf-shares`（最新 ETF 份额快照）；`szse:trading-calendar`（官方整月交易日历） |
+| dataset | `szse:etf-shares`（最新 ETF 份额快照）；`szse:etf-share-history`（逐日基金规模）；`szse:trading-calendar`（官方整月交易日历） |
 
 `szse:trading-calendar` 的参数只有 `month`（`YYYY-MM`，缺省北京时间当月）。载荷是
 逐日的 `isOpen`：上游 `jybz=1` 为开市。**空 `data` 是 `not-covered`**（未来月份尚未
@@ -45,6 +45,13 @@ pnpm add dsh-invest-provider-szse
 代码写法：裸 6 位（`159915`）或带前缀（`sz159915` / `SZ159915`）。只认深市 ETF
 代码段（`158` / `159`）—— 沪市股票（`600519`）、沪市 ETF（`510050`）、深市 LOF
 （`16xxxx`）在这里都是 `not-covered`，不打上游。
+
+## ETF 历史份额
+
+`szse:etf-share-history` 通过深交所报表服务读取 `scsj_fund_jjgm` 的 ETF 工作簿。
+`start` 和 `end` 均为同一自然月的 YYYY-MM-DD，含首尾两天。
+`days[日期][代码]` 为万份，与份额快照同单位，`names[代码]` 为简称。
+表头必须是基金规模（份）。跨区间、重复行或单位不符时拒绝整份结果。
 
 ## 数据完整性
 

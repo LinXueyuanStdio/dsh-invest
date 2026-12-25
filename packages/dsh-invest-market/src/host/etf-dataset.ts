@@ -6,6 +6,7 @@ import { validateShares, type Shares } from '../shared/etf-scenes.ts';
 import { isNumber, isRecord, isText } from '../shared/scene-validate.ts';
 import { alignQuotes, calculate, plan, shift } from './etf-calculate.ts';
 import { disclosureAt, nextDisclosure } from './etf-schedule.ts';
+import { shenzhenHistory, SZ_HISTORY } from './etf-shenzhen.ts';
 import { EtfHistory } from './etf-history.ts';
 
 // 首次启动时浏览器可能尚未初始化默认工作区。与核心的无会话解析一致，
@@ -51,6 +52,7 @@ class FlowReader {
     if (!h.sh) return;
     const panel = calculate(h.sh, h.sz, h.shares, h.nav, schedule, stale, h);
     panel.updating = updating;
+    panel.szLoaded = schedule.targets.filter((date) => h.szShares.has(date)).length;
     panel.navLoaded = panel.rows.filter((r) => themeOf(r.name) !== 'cash' && h.fetched.has('n:' + r.code)).length;
     this.last = panel;
     this.lastPublished = Date.now();
@@ -67,7 +69,7 @@ class FlowReader {
 
   async update(workspace: string | undefined, signal: AbortSignal, publication: number, manual: boolean) {
     const h = this.history;
-    if (!manual && h.completed >= publication && h.sh) return true;
+    const hasHistory = this.reads.hasDataset(SZ_HISTORY);
     const now = Date.now();
     const blocked = new Set<string>();
     let incomplete = false;
@@ -81,9 +83,24 @@ class FlowReader {
       signal.throwIfAborted();
       if (!result) return;
       if (!result.ok && result.code === 'rate-limited') blocked.add(id);
-      if (!result.ok && result.code === 'not-covered' && id === 'eastmoney:fund-units') return { rows: [] };
+      if (!result.ok && result.code === 'not-covered') {
+        if (id === 'eastmoney:fund-units') return { rows: [] };
+        if (id === SZ_HISTORY) return { days: {}, names: {} };
+      }
       return result.ok && !result.stale && isRecord(result.data) ? result.data : undefined;
     };
+    if (!manual && h.completed >= publication && h.sh) {
+      // 旧版本的完成记录只覆盖沪市截面。已有净值和日历时单独补深市，不重跑其它取数。
+      if (!hasHistory) return true;
+      const schedule = plan([...new Set([...this.calendar(), h.sh.date])].sort(), h.sh.date);
+      if (schedule.targets.every((d) => h.szShares.has(d))) return true;
+      const load = shenzhenHistory(h, get, h.sh.date);
+      const complete = await load(schedule.targets, () => {
+        if (this.listeners.size && Date.now() - this.lastPublished >= 5000) this.publish(schedule, false, true);
+      });
+      this.publish(schedule, !complete);
+      return complete;
+    }
     const fetchNav = async (ticker: string, days: number) => {
       const primary = await get('eastmoney:fund-net-value', { ticker, days });
       const data = primary ?? await get('lixinger:fund-net-value', { ticker, days: Math.min(250, days) });
@@ -105,9 +122,8 @@ class FlowReader {
       return data?.date === date && validateShares(data) === true && Array.isArray(data.rows) && data.rows.length
         ? { date, rows: data.rows } as Shares : undefined;
     };
-    const [fresh, official, quotes] = await Promise.all([
+    const [fresh, quotes] = await Promise.all([
       fetchNav(anchor, 1500),
-      get('szse:etf-shares', { date: 'latest' }, 18000),
       get('tencent:etf-shares', {}, 18000),
       ...['sh000001', 'sz399006'].map(async (symbol) => {
         const data = await get('tencent:etf-history', { symbol });
@@ -142,6 +158,9 @@ class FlowReader {
           r.quoteDate === quoteDay && isNumber(r.previousNav) && r.previousNav > 0 ? [[r.code, r.previousNav]] : []));
       }
     }
+    const loadShenzhen = shenzhenHistory(h, get, sh.date);
+    if (hasHistory) await loadShenzhen([sh.date]);
+    const official = h.szShares.has(sh.date) ? undefined : await get('szse:etf-shares', { date: 'latest' }, 18000);
     const sz = official && validateShares(official) === true && Array.isArray(official.rows) && official.rows.length
       ? official as unknown as Shares : undefined;
     if (sz && sz.date <= sh.date && (!h.sz || sz.date >= h.sz.sheet.date)) h.addShares(sz, 'szse');
@@ -173,37 +192,36 @@ class FlowReader {
     const szCodes = new Set(h.sz?.sheet.rows.map(row => row.code));
     const all = [...sh.rows, ...(h.sz?.sheet.rows ?? [])].filter((r) => themeOf(r.name) !== 'cash');
     const due = (id: string) => (h.fetched.get(id) ?? 0) < publication;
-    const needsNav = (code: string) => code !== anchor && (!h.fetched.has('n:' + code)
-      || h.needsSplits(code) || (!h.nav.get(code)?.has(sh.date) && due('n:' + code)));
-    const needsReports = (code: string) => this.reads.hasDataset('eastmoney:fund-units')
-      && (!h.fetched.has('r:' + code) || (due('r:' + code) && h.missingQuarter(code, schedule.quarters, sh.date)));
-    // 连续更新已有前一日实测份额，不再逐只重读五年换手率。
-    const prior = h.shares.get(schedule.since[0] ?? '');
-    const needsRates = (code: string) => this.reads.hasDataset('tencent:etf-history')
-      && (!h.estimates.has(code) || (!prior?.has(code) && due('e:' + code)));
-    const ranked = (sz: boolean) => all.filter(({ code }) => szCodes.has(code) === sz
-      && (needsNav(code) || (sz && (needsReports(code) || needsRates(code)))))
+    const ranked = (sz: boolean) => all.filter(({ code }) => szCodes.has(code) === sz)
       .sort((a, b) => b.shares10k * (h.nav.get(b.code)?.get(sh.date) ?? 1) - a.shares10k * (h.nav.get(a.code)?.get(sh.date) ?? 1));
     const left = ranked(false), right = ranked(true);
     const funds = Array.from({ length: Math.max(left.length, right.length) }, (_, i) => [right[i], left[i]]).flat();
-    const backfill = async (code: string) => {
-      const jobs: Promise<unknown>[] = [];
-      if (needsNav(code)) {
-        const previous = h.fetched.get('n:' + code);
-        const full = !previous || now - previous >= 15 * dayMs || h.needsSplits(code);
-        jobs.push(fetchNav(code, full ? 1500 : 20));
+    // 历史日表补完后再决定是否需要逐只查备用来源，避免最新一天尚未发布就重读五年换手率。
+    const fallback = async () => {
+      const gaps = new Set(schedule.targets.filter(d => d < sh.date && !h.szShares.has(d)));
+      if (!gaps.size) return;
+      const prior = schedule.since[0] ?? '';
+      const previous = h.szShares.get(prior) ?? h.shares.get(prior);
+      const quarters = new Map([...schedule.quarters].filter(([, day]) => gaps.has(day)));
+      for (const { code } of right) {
+        signal.throwIfAborted();
+        const jobs: Promise<unknown>[] = [];
+        if (quarters.size && this.reads.hasDataset('eastmoney:fund-units')
+          && (!h.fetched.has('r:' + code) || (due('r:' + code) && h.missingQuarter(code, quarters, sh.date)))) {
+          jobs.push(get('eastmoney:fund-units', { ticker: code }).then((data) => {
+            if (Array.isArray(data?.rows)) h.addSeries('r', code, numericRows(data, 'shares'));
+            else incomplete = true;
+          }));
+        }
+        if (this.reads.hasDataset('tencent:etf-history')
+          && (!h.estimates.has(code) || (!previous?.has(code) && due('e:' + code)))) {
+          jobs.push(get('tencent:etf-history', { symbol: 'sz' + code }).then((data) => {
+            if (Array.isArray(data?.rows)) h.addSeries('e', code, numericRows(data, 'estimatedShares', 'asOf'));
+            else incomplete = true;
+          }));
+        }
+        if (jobs.length) { await Promise.all(jobs); changed(); }
       }
-      if (szCodes.has(code)) {
-        if (needsReports(code)) jobs.push(get('eastmoney:fund-units', { ticker: code }).then((data) => {
-          if (Array.isArray(data?.rows)) h.addSeries('r', code, numericRows(data, 'shares'));
-          else incomplete = true;
-        }));
-        if (needsRates(code)) jobs.push(get('tencent:etf-history', { symbol: 'sz' + code }).then((data) => {
-          if (Array.isArray(data?.rows)) h.addSeries('e', code, numericRows(data, 'estimatedShares', 'asOf'));
-          else incomplete = true;
-        }));
-      }
-      await Promise.all(jobs);
     };
     this.publish(schedule, stale, true);
     // 只在写入后通知订阅者，不设刷新计时器。无订阅者时在完成时统一计算。
@@ -211,6 +229,13 @@ class FlowReader {
       if (this.listeners.size && Date.now() - this.lastPublished >= 5000) this.publish(schedule, stale, true);
     };
     await Promise.all([
+      (async () => {
+        if (hasHistory) {
+          if (await loadShenzhen(schedule.targets, changed)) return;
+          incomplete = true;
+        }
+        await fallback();
+      })(),
       (async () => {
         for (const date of missing) {
           signal.throwIfAborted();
@@ -222,7 +247,13 @@ class FlowReader {
       (async () => {
         for (const item of funds) {
           signal.throwIfAborted();
-          if (item) { await backfill(item.code); changed(); }
+          if (!item || item.code === anchor) continue;
+          const previous = h.fetched.get('n:' + item.code);
+          const splits = h.needsSplits(item.code);
+          if (previous && !splits && (h.nav.get(item.code)?.has(sh.date) || previous >= publication)) continue;
+          const full = !previous || now - previous >= 15 * dayMs || splits;
+          await fetchNav(item.code, full ? 1500 : 20);
+          changed();
         }
       })(),
     ]);
@@ -281,14 +312,15 @@ export function flowDataset(reads: DatasetReads, home?: string, warn: (message: 
         for (const [key, { history: h, last: panel }] of workspaces) {
           if (!h.sh) continue;
           const name = basename(key);
-          const dates = h.shares.size, funds = [...h.fetched.keys()].filter((id) => id.startsWith('n:')).length;
+          const dates = h.shares.size, szDates = h.szShares.size;
+          const funds = [...h.fetched.keys()].filter((id) => id.startsWith('n:')).length;
           children.push({
             id: String(children.length),
             title: { zh: name || '默认工作区', en: name || 'Default workspace' },
             status: paused ? 'paused' : panel?.stale && !panel.updating ? 'error' : 'active',
             detail: {
-              zh: h.sh.date + ' · 份额 ' + dates + ' 日 · 净值 ' + funds + ' 只',
-              en: h.sh.date + ' · ' + dates + ' share dates · NAV for ' + funds + ' funds',
+              zh: h.sh.date + ' · 沪市份额 ' + dates + ' 日 · 深市日表 ' + szDates + ' 日 · 净值 ' + funds + ' 只',
+              en: h.sh.date + ' · ' + dates + ' SSE dates · ' + szDates + ' SZSE dates · NAV for ' + funds + ' funds',
             },
           });
         }

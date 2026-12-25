@@ -156,7 +156,7 @@ it('未打开 ETF 页面也会回填、刷新和落盘，关闭后停止', async
     if (id === 'sse:etf-shares') return { ok: true, data: sh(String(params?.date)) };
     return { ok: true, data: {} };
   });
-  const reads = { dataset, hasDataset: () => true };
+  const reads = { dataset, hasDataset: (id: string) => id !== 'szse:etf-share-history' };
   let flow = flowDataset(reads, home);
   const scheduler = createInvestSchedule();
   const id = 'market:etf-flow';

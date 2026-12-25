@@ -1,11 +1,14 @@
 /**
- * `szse:etf-shares` 与 `szse:trading-calendar` 的身份、端点与载荷契约（纯常量与类型）。
+ * 深交所 ETF 份额、历史日表与交易日历 的身份、端点与载荷契约（纯常量与类型）。
  *
  * @module dsh-invest-provider-szse/shared/datasets
  */
 
 /** 深交所 ETF 份额（万份）。 */
 export const ETF_SHARES_DATASET = 'szse:etf-shares';
+
+/** 基金规模日表，返回同一自然月内按日期、代码索引的万份数。 */
+export const ETF_SHARE_HISTORY_DATASET = 'szse:etf-share-history';
 
 /** 深交所官方交易日历（整月，逐日 `isOpen`）。 */
 export const TRADING_CALENDAR_DATASET = 'szse:trading-calendar';

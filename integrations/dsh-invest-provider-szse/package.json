@@ -76,6 +76,9 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
+  "dependencies": {
+    "dsh-invest-shared": "workspace:^"
+  },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "dsh-invest": "workspace:*",

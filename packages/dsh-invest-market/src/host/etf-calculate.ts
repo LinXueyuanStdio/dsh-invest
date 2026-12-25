@@ -73,7 +73,7 @@ function adjustment(events: Panel | undefined, start: string, end: string) {
 }
 
 type Line = (number | null)[];
-type Extra = { reports: History; estimates: History; indices: History; splits?: History };
+type Extra = { reports: History; estimates: History; indices: History; splits?: History; szShares?: History };
 
 function series(days: string[], shares: History, nav: History, szCodes: ReadonlySet<string>, themes: Map<string, string>, estimated: History, indices: History, splits?: History): FlowSeries {
   const dates = days.slice(1);
@@ -150,11 +150,20 @@ export function calculate(
   const combined: History = new Map();
   const estimated: History = new Map();
   const indices = extra?.indices ?? new Map();
-  for (const day of targets) combined.set(day, new Map(shares.get(day)));
+  for (const day of targets) {
+    const panel = new Map(shares.get(day));
+    const official = extra?.szShares?.get(day);
+    if (official) {
+      // 完整日表优先于曾缓存的行情快照。上市前或未在当日表内的基金不填零。
+      for (const code of szCodes) panel.delete(code);
+      for (const [code, units] of official) panel.set(code, units);
+    }
+    combined.set(day, panel);
+  }
   for (const [code, history] of extra?.reports ?? []) {
     for (const [quarter, units] of history) {
       const day = schedule.quarters.get(quarter);
-      if (!day || quarter > sh.date || shift(quarter, -10) > day) continue;
+      if (!day || extra?.szShares?.has(day) || quarter > sh.date || shift(quarter, -10) > day) continue;
       const panel = combined.get(day);
       if (panel && !panel.has(code)) panel.set(code, units);
     }
@@ -162,7 +171,7 @@ export function calculate(
   for (const [code, history] of extra?.estimates ?? []) {
     for (const [date, panel] of combined) {
       const units = history.get(date);
-      if (units === undefined || panel.has(code) || date >= sh.date) continue;
+      if (extra?.szShares?.has(date) || units === undefined || panel.has(code) || date >= sh.date) continue;
       panel.set(code, units);
       const mask = estimated.get(date) ?? new Map<string, number>();
       mask.set(code, units);

@@ -61,6 +61,7 @@ export interface FlowPanel {
   /** 已有份额截面的日期数 / 计划回填日期数。 */
   loaded: number;
   planned: number;
+  szLoaded?: number;
   navLoaded?: number;
   navPlanned: number;
   updating?: boolean;
