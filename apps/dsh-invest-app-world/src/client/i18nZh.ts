@@ -17,6 +17,8 @@ export const DICT_ZH = {
   'header.random': '随机看看',
   'header.data': '数据',
   'header.openData': '打开数据面板',
+  'header.table': '表格',
+  'header.openTable': '打开国家数据表',
   'header.hideData': '收起数据面板',
   'panel.dismiss': '收起',
   'header.fullscreen': '全屏',
@@ -143,6 +145,13 @@ export const DICT_ZH = {
   'overview.aiHint': '把这张世界分布图交给 AI 继续读',
   'overview.dataGap': '没有观测的国家不着色',
   'overview.range': '{low} – {high}',
+
+  'table.title': '国家数据表',
+  'table.count': '{count} 个国家 / 地区',
+  'table.rank': '排名',
+  'table.country': '国家 / 地区',
+  'table.value': '指标值',
+  'table.change': '变化',
 
   'country.title': '国家档案',
   'country.subtitle': '发展状态与年度趋势',

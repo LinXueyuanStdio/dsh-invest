@@ -19,6 +19,8 @@ export const DICT_EN: Record<DictKey, string> = {
   'header.random': 'Surprise me',
   'header.data': 'Data',
   'header.openData': 'Open data panel',
+  'header.table': 'Table',
+  'header.openTable': 'Open country data table',
   'header.hideData': 'Hide data panel',
   'panel.dismiss': 'Dismiss',
   'header.fullscreen': 'Full screen',
@@ -145,6 +147,13 @@ export const DICT_EN: Record<DictKey, string> = {
   'overview.aiHint': 'Ask AI to read this world distribution',
   'overview.dataGap': 'Countries without observations stay uncoloured',
   'overview.range': '{low} – {high}',
+
+  'table.title': 'Country data table',
+  'table.count': '{count} countries / areas',
+  'table.rank': 'Rank',
+  'table.country': 'Country / area',
+  'table.value': 'Value',
+  'table.change': 'Change',
 
   'country.title': 'Country profile',
   'country.subtitle': 'Development status and annual trends',

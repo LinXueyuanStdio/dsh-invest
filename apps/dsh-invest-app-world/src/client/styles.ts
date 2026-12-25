@@ -671,6 +671,123 @@ export const WORLD_CSS = `
   background: var(--world-card-hover);
 }
 
+.dsh-invest-world-side[data-panel-kind='table'] {
+  overflow: hidden;
+}
+
+.dsh-invest-world-table-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px 12px 0;
+  border: 1px solid var(--world-border);
+  border-radius: 15px;
+  background: var(--world-sheet);
+  overflow: hidden;
+}
+
+.dsh-invest-world-table-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.dsh-invest-world-table-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 -4px;
+  padding-bottom: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--world-border);
+}
+
+.dsh-invest-world-country-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  color: var(--world-text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-world-country-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--world-border);
+  color: var(--world-muted);
+  background: var(--world-sheet);
+  font-size: 9px;
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-world-country-table thead th:nth-child(1),
+.dsh-invest-world-country-table td:nth-child(1) {
+  width: 32px;
+  padding-left: 6px;
+}
+
+.dsh-invest-world-country-table thead th:nth-child(2),
+.dsh-invest-world-country-table td:nth-child(2) {
+  text-align: left;
+}
+
+.dsh-invest-world-country-table thead th:nth-child(3),
+.dsh-invest-world-country-table td:nth-child(3) {
+  width: 88px;
+}
+
+.dsh-invest-world-country-table thead th:nth-child(4),
+.dsh-invest-world-country-table td:nth-child(4) {
+  width: 58px;
+  padding-right: 6px;
+}
+
+.dsh-invest-world-country-row {
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.dsh-invest-world-country-row td {
+  padding: 6px 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--world-border) 62%, transparent);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-world-country-row.is-active {
+  background: color-mix(in srgb, var(--world-accent) 12%, transparent);
+}
+
+.dsh-invest-world-country-row:focus-visible {
+  outline: 2px solid var(--world-accent);
+  outline-offset: -2px;
+}
+
+.dsh-invest-world-country-rank {
+  color: var(--world-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10px;
+}
+
+.dsh-invest-world-country-table td.dsh-invest-world-country-name {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.dsh-invest-world-country-change .dsh-invest-world-change {
+  font-size: 10px;
+}
+
 .dsh-invest-world-toolbar {
   position: relative;
   display: flex;
@@ -1138,7 +1255,7 @@ export const WORLD_CSS = `
   bottom: 12px;
   left: 12px;
   z-index: 5;
-  width: min(260px, calc(100% - 24px));
+  width: min(286px, calc(100% - 24px));
   padding: 7px 10px 6px;
   border: 1px solid var(--world-sheet-stroke);
   border-radius: 12px;
@@ -1172,7 +1289,7 @@ export const WORLD_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 5px;
+  padding: 2px 4px;
   border: 0;
   border-radius: 6px;
   color: var(--world-accent);
@@ -1183,6 +1300,13 @@ export const WORLD_CSS = `
 
 .dsh-invest-world-legend-data:hover {
   background: var(--world-card-hover);
+}
+
+.dsh-invest-world-legend-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
 }
 
 .dsh-invest-world-legend-scale {
@@ -1200,7 +1324,7 @@ export const WORLD_CSS = `
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 2px 8px;
+  gap: 2px 5px;
 }
 
 .dsh-invest-world-legend-nodata {
@@ -2536,7 +2660,7 @@ export const WORLD_CSS = `
   .dsh-invest-world-legend {
     bottom: 9px;
     left: 9px;
-    width: min(260px, calc(100% - 18px));
+    width: min(286px, calc(100% - 18px));
     padding: 6px 8px 5px;
   }
 
@@ -2649,7 +2773,7 @@ export const WORLD_CSS = `
   .dsh-invest-world-legend {
     bottom: 8px;
     left: 8px;
-    width: min(260px, calc(100% - 16px));
+    width: min(286px, calc(100% - 16px));
   }
 }
 

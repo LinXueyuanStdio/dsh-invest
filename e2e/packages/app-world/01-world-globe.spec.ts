@@ -160,6 +160,40 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
 
     await dismiss.click();
     await expect(root).toHaveAttribute('data-deck-open', 'false');
+    await root.getByTestId('world-table-toggle').click();
+    await expect(root).toHaveAttribute('data-deck-open', 'true');
+    await expect(root).toHaveAttribute('data-panel-kind', 'table');
+    await expect(root.getByTestId('world-table-panel')).toBeVisible();
+    await expect(root.getByTestId('world-table-panel')).toContainText(/国家数据表|Country data table/);
+    await expect(root.getByTestId('world-table-toggle')).toHaveCount(0);
+    await expect(root.getByTestId('world-table-row-USA')).toBeAttached();
+    await page.screenshot({ path: testInfo.outputPath('world-09-country-table.png'), fullPage: true });
+
+    const tableRow = root.getByTestId('world-table-row-USA');
+    await tableRow.hover();
+    await expect(root).toHaveAttribute('data-preview-country', 'USA', { timeout: 15_000 });
+    await expect(root.getByTestId('world-table-row-USA')).toHaveClass(/is-active/);
+    const tableHoverCard = root.getByTestId('world-hover-card');
+    await expect(tableHoverCard).toBeVisible();
+    await expect(tableHoverCard).toContainText(/美国|United States/);
+    await expect(tableHoverCard).toContainText(/发展画像|Development profile/);
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: testInfo.outputPath('world-10-table-hover.png'), fullPage: true });
+    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
+    await page.waitForTimeout(250);
+    await expect(tableHoverCard).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('world-11-table-hover-dark.png'), fullPage: true });
+    await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
+    await page.waitForTimeout(150);
+
+    await tableRow.click();
+    await expect(root).toHaveAttribute('data-selected-country', 'USA');
+    await expect(root).toHaveAttribute('data-panel-kind', 'data');
+    await expect(root.getByTestId('world-dossier')).toBeVisible();
+    await expect(root.getByTestId('world-table-panel')).toHaveCount(0);
+
+    await dismiss.click();
+    await expect(root).toHaveAttribute('data-deck-open', 'false');
     await page.waitForTimeout(350);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(450);
@@ -170,5 +204,14 @@ test.describe('US-41 世界：一颗可探索的发展地球', () => {
     await expect(root).toHaveAttribute('data-deck-open', 'true');
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('world-04-narrow-data.png'), fullPage: true });
+
+    await dismiss.click();
+    await expect(root).toHaveAttribute('data-deck-open', 'false');
+    await root.getByTestId('world-table-toggle').click();
+    await expect(root).toHaveAttribute('data-panel-kind', 'table');
+    await expect(root.getByTestId('world-table-panel')).toBeVisible();
+    expect(await root.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: testInfo.outputPath('world-04-narrow-table.png'), fullPage: true });
   });
 });

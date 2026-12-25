@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   MapPin,
-  PanelRight,
   Minus,
+  PanelRight,
   Pause,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
+  Table2,
 } from 'lucide-react';
 import type { LocaleId } from 'dsh-invest/client/service';
 import type {
@@ -78,9 +79,11 @@ export interface GlobeStageProps {
   readonly onAutoRotateChange: (next: boolean) => void;
   readonly onShowLabelsChange: (next: boolean) => void;
   readonly onInteract?: () => void;
-  readonly deckOpen: boolean;
+  readonly sidePanelOpen: boolean;
   readonly deckId: string;
   readonly onOpenData: () => void;
+  readonly onOpenTable: () => void;
+  readonly previewCountryId: string | null;
 }
 
 interface HoverState {
@@ -137,13 +140,15 @@ export function GlobeStage({
   onAutoRotateChange,
   onShowLabelsChange,
   onInteract,
-  deckOpen,
+  sidePanelOpen,
   deckId,
   onOpenData,
+  onOpenTable,
+  previewCountryId,
 }: GlobeStageProps) {
   const handleRef = useRef<GlobeHandle | null>(null);
   const stageRef = useRef<HTMLElement | null>(null);
-  const [hover, setHover] = useState<HoverState | null>(null);
+  const [pointerHover, setPointerHover] = useState<HoverState | null>(null);
   const countries = shapesState.value?.countries ?? [];
 
   const fills = useMemo(() => {
@@ -174,6 +179,14 @@ export function GlobeStage({
   const snapshotEmpty = snapshot === undefined && snapshotState.status === 'empty';
   const loadingSnapshot = !boundariesError && snapshot === undefined && !snapshotError && !snapshotEmpty;
   const stats = model?.stats;
+  const stageRect = stageRef.current?.getBoundingClientRect();
+  const stageTop = stageRect?.top ?? 0;
+  const stageWidth = stageRect?.width ?? 640;
+  const stageHeight = stageRect?.height ?? 0;
+  const previewHover: HoverState | null = previewCountryId === null
+    ? null
+    : { id: previewCountryId, x: 8, y: 0 };
+  const hover = pointerHover ?? previewHover;
   const hoverShape = hover === null ? undefined : shapeById.get(hover.id);
   const hoverInfo = hover === null ? undefined : countryById.get(hover.id);
   const hoverRow = hover === null ? undefined : snapshot?.rows.find((row) => row.id === hover.id);
@@ -187,10 +200,6 @@ export function GlobeStage({
   const hoverProfileLoading = hoverProfile === undefined
     || (hoverProfile.status === 'loading' && hoverProfile.readings.size === 0);
   const hoverProfileError = hoverProfile?.status === 'error' && hoverProfile.readings.size === 0;
-  const stageRect = stageRef.current?.getBoundingClientRect();
-  const stageTop = stageRect?.top ?? 0;
-  const stageWidth = stageRect?.width ?? 640;
-  const stageHeight = stageRect?.height ?? 0;
   const tooltipWidth = Math.min(310, Math.max(200, stageWidth - 16));
   let tooltipLeft = 8;
   if (hover !== null) {
@@ -222,11 +231,11 @@ export function GlobeStage({
 
   const onHoverFromCanvas = (id: string | null, x: number, y: number): void => {
     if (id === null) {
-      setHover(null);
+      setPointerHover(null);
       onHoverCountry(null);
       return;
     }
-    setHover({ id, x, y });
+    setPointerHover({ id, x, y });
     onHoverCountry(id);
   };
 
@@ -385,20 +394,35 @@ export function GlobeStage({
             <div className="dsh-invest-world-legend-foot">
               <span className="dsh-invest-world-legend-nodata"><i aria-hidden="true" />{t('globe.legend.noData')}</span>
               <span className="dsh-invest-world-legend-source">{t('source.worldbank')}</span>
-              {deckOpen ? null : (
-                <button
-                  type="button"
-                  className="dsh-invest-world-legend-data"
-                  data-testid="world-deck-toggle"
-                  aria-controls={deckId}
-                  aria-expanded="false"
-                  aria-label={t('header.openData')}
-                  title={t('header.openData')}
-                  onClick={onOpenData}
-                >
-                  <PanelRight size={13} aria-hidden="true" />
-                  <span>{t('header.data')}</span>
-                </button>
+              {sidePanelOpen ? null : (
+                <span className="dsh-invest-world-legend-actions">
+                  <button
+                    type="button"
+                    className="dsh-invest-world-legend-data"
+                    data-testid="world-deck-toggle"
+                    aria-controls={deckId}
+                    aria-expanded="false"
+                    aria-label={t('header.openData')}
+                    title={t('header.openData')}
+                    onClick={onOpenData}
+                  >
+                    <PanelRight size={13} aria-hidden="true" />
+                    <span>{t('header.data')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="dsh-invest-world-legend-data"
+                    data-testid="world-table-toggle"
+                    aria-controls={deckId}
+                    aria-expanded="false"
+                    aria-label={t('header.openTable')}
+                    title={t('header.openTable')}
+                    onClick={onOpenTable}
+                  >
+                    <Table2 size={13} aria-hidden="true" />
+                    <span>{t('header.table')}</span>
+                  </button>
+                </span>
               )}
             </div>
             {showEmptyChange ? <p className="dsh-invest-world-legend-note">{t('overview.noMovers')}</p> : null}

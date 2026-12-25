@@ -178,6 +178,52 @@ describe('WorldPage', () => {
     mounted.unmount();
   });
 
+  it('国家数据表：图例打开，悬停一行联动定位与悬停详情，点击进入国家档案', async () => {
+    const mounted = mount(
+      <WorldPage autoTour={false} data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,
+    );
+    await settle();
+    const page = byTestId(mounted.container, 'world-page')!;
+    expect(page.dataset['panelKind']).toBe('');
+    expect(byTestId(mounted.container, 'world-table-panel')).toBeNull();
+
+    act(() => { byTestId(mounted.container, 'world-table-toggle')!.click(); });
+    await settle();
+    expect(page.dataset['panelKind']).toBe('table');
+    expect(page.dataset['deckOpen']).toBe('true');
+    expect(byTestId(mounted.container, 'world-table-toggle')).toBeNull();
+    const panel = byTestId(mounted.container, 'world-table-panel')!;
+    expect(panel.textContent).toContain('国家数据表');
+    expect(panel.textContent).toContain('人均国内生产总值');
+    expect(panel.textContent).toContain('3 个国家 / 地区');
+
+    const rows = mounted.queryAll('[data-testid^="world-table-row-"]');
+    expect(rows.map((row) => row.getAttribute('data-country-id'))).toEqual(['USA', 'CHN', 'IND']);
+    expect(rows[0]?.textContent).toContain('美国');
+    expect(rows[0]?.textContent).toContain('$85,000');
+
+    const usa = byTestId(mounted.container, 'world-table-row-USA')!;
+    act(() => { usa.dispatchEvent(new MouseEvent('pointerover', { bubbles: true, relatedTarget: null })); });
+    await settle();
+    expect(page.dataset['previewCountry']).toBe('USA');
+    expect(usa.className).toContain('is-active');
+    expect(byTestId(mounted.container, 'world-hover-card')?.textContent).toContain('美国');
+    expect(byTestId(mounted.container, 'world-hover-card')?.textContent).toContain('发展画像');
+
+    const scroll = mounted.query('.dsh-invest-world-table-scroll')!;
+    act(() => { scroll.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body })); });
+    expect(page.dataset['previewCountry']).toBe('');
+    expect(byTestId(mounted.container, 'world-hover-card')).toBeNull();
+
+    act(() => { usa.click(); });
+    await settle();
+    expect(page.dataset['selectedCountry']).toBe('USA');
+    expect(page.dataset['panelKind']).toBe('data');
+    expect(byTestId(mounted.container, 'world-dossier')).not.toBeNull();
+    expect(byTestId(mounted.container, 'world-table-panel')).toBeNull();
+    mounted.unmount();
+  });
+
   it('默认自动播放：下一幕自动切换指标、国家和同国画像', async () => {
     const mounted = mount(
       <WorldPage data={worldData().api} t={translatorFor('zh')} locale="zh" storage={memoryStorage()} />,

@@ -70,6 +70,7 @@ import {
 } from './format.ts';
 import { GlobeStage } from './components/globe-stage.tsx';
 import { WorldToolbar } from './components/world-toolbar.tsx';
+import { WorldTable } from './components/world-table.tsx';
 import { WorldPulse } from './components/world-pulse.tsx';
 import { WorldOverview } from './components/world-overview.tsx';
 import { CountryDossier } from './components/country-dossier.tsx';
@@ -211,8 +212,10 @@ export function WorldPage({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [centerOn, setCenterOn] = useState<CenterRequest | null>(null);
   const [latestYearSeen, setLatestYearSeen] = useState<number | undefined>(undefined);
-  const [deckOpen, setDeckOpen] = useState(false);
+  const [sidePanel, setSidePanel] = useState<'data' | 'table' | null>(null);
+  const [tableHoverId, setTableHoverId] = useState<string | null>(null);
   const [activePicker, setActivePicker] = useState<'lens' | 'metric' | null>(null);
+  const tableOpen = sidePanel === 'table';
   const [isFullscreen, setIsFullscreen] = useState(false);
   const centerSeq = useRef(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -228,6 +231,7 @@ export function WorldPage({
   const [tourCardHover, setTourCardHover] = useState(false);
   // 指针扫过几十个国家时不要每个都发一条 12 指标的档案读；停稳 350ms 再取。
   const deferredHoveredId = useDebounced(hoveredId, 350);
+  const deferredTableHoverId = useDebounced(tableHoverId, 350);
 
   useEffect(() => {
     saveWorldPrefs(prefs, storage);
@@ -319,9 +323,9 @@ export function WorldPage({
   );
 
   const profileIds = useMemo(() => {
-    const ids = [selectedId, deferredHoveredId, ...compareIds].filter((id): id is string => id !== null && id !== undefined);
+    const ids = [selectedId, deferredHoveredId, deferredTableHoverId, ...compareIds].filter((id): id is string => id !== null && id !== undefined);
     return [...new Set(ids)];
-  }, [selectedId, deferredHoveredId, compareIds]);
+  }, [selectedId, deferredHoveredId, deferredTableHoverId, compareIds]);
   const profileStore = useCountryProfiles(data, profileIds, true);
   const selectedProfile = profileStore.viewOf(selectedId);
 
@@ -341,21 +345,32 @@ export function WorldPage({
   }, []);
   const stopTour = useCallback(() => { setTourMode('off'); }, []);
   const dismissPanels = useCallback(() => {
-    setDeckOpen(false);
+    setSidePanel(null);
     setActivePicker(null);
+    setTableHoverId(null);
   }, []);
   const openDeck = useCallback(() => {
     stopTour();
     setActivePicker(null);
-    setDeckOpen(true);
+    setTableHoverId(null);
+    setSidePanel('data');
+  }, [stopTour]);
+  const openTable = useCallback(() => {
+    stopTour();
+    setActivePicker(null);
+    setTableHoverId(null);
+    setSidePanel('table');
   }, [stopTour]);
   const changePicker = useCallback((next: 'lens' | 'metric' | null) => {
     setActivePicker(next);
-    if (next !== null) setDeckOpen(false);
+    if (next !== null) {
+      setSidePanel(null);
+      setTableHoverId(null);
+    }
   }, []);
 
   useEffect(() => {
-    if (!deckOpen) return undefined;
+    if (sidePanel === null) return undefined;
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -363,7 +378,7 @@ export function WorldPage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => { window.removeEventListener('keydown', onKeyDown); };
-  }, [deckOpen, dismissPanels]);
+  }, [sidePanel, dismissPanels]);
 
   const selectMetric = useCallback((id: string, name?: string) => {
     stopTour();
@@ -394,6 +409,15 @@ export function WorldPage({
     centerSeq.current += 1;
     setCenterOn({ ...point, seq: centerSeq.current });
   }, [countryById, shapeById]);
+  const previewTableRow = useCallback((id: string | null) => {
+    setTableHoverId(id);
+    if (id !== null) centerCountry(id);
+  }, [centerCountry]);
+
+  useEffect(() => {
+    if (sidePanel === 'table') return;
+    setTableHoverId(null);
+  }, [sidePanel]);
 
   const selectCountry = useCallback((id: string | null, center = true) => {
     stopTour();
@@ -577,8 +601,10 @@ export function WorldPage({
       data-indicator={prefs.indicator}
       data-mode={prefs.mode}
       data-selected-country={selectedId ?? ''}
+      data-panel-kind={sidePanel ?? ''}
+      data-preview-country={tableHoverId ?? ''}
       data-color-scheme={scheme}
-      data-deck-open={deckOpen}
+      data-deck-open={sidePanel !== null}
       data-fullscreen={isFullscreen}
       data-tour-active={tourActive}
       data-tour-mode={tourMode}
@@ -682,7 +708,7 @@ export function WorldPage({
           shapeById={shapeById}
           profileOf={profileStore.viewOf}
           centerOn={centerOn}
-          autoRotate={prefs.autoRotate}
+          autoRotate={prefs.autoRotate && tableHoverId === null}
           reducedMotion={reducedMotion}
           showLabels={prefs.showLabels}
           t={t}
@@ -692,9 +718,11 @@ export function WorldPage({
           onAutoRotateChange={(next) => { patchPrefs({ autoRotate: next }); }}
           onShowLabelsChange={(next) => { patchPrefs({ showLabels: next }); }}
           onInteract={stopTour}
-          deckOpen={deckOpen}
+          sidePanelOpen={sidePanel !== null}
           deckId={deckId}
           onOpenData={openDeck}
+          onOpenTable={openTable}
+          previewCountryId={tableOpen ? tableHoverId : null}
         />
         {tourActive ? (
           <div
@@ -734,8 +762,9 @@ export function WorldPage({
           id={deckId}
           className="dsh-invest-world-side"
           data-testid="world-side"
-          aria-label={t('header.data')}
-          aria-hidden={!deckOpen}
+          aria-label={tableOpen ? t('table.title') : t('header.data')}
+          data-panel-kind={sidePanel ?? 'closed'}
+          aria-hidden={sidePanel === null}
         >
           <div className="dsh-invest-world-side-bar">
             <button
@@ -743,87 +772,108 @@ export function WorldPage({
               className="dsh-invest-world-side-dismiss"
               data-testid="world-side-dismiss"
               onClick={dismissPanels}
-              title={t('header.hideData')}
+              title={t('panel.dismiss')}
             >
               <X size={14} aria-hidden="true" />
               <span>{t('panel.dismiss')}</span>
             </button>
           </div>
-          {compareIds.length > 0 ? (
-            <ComparePanel
-              ids={compareIds}
-              countryById={countryById}
-              shapeById={shapeById}
-              metric={effectiveMetric}
-              snapshot={currentSnapshot}
-              profileOf={profileStore.viewOf}
-              t={t}
-              locale={locale}
-              onRemove={removeCompare}
-              onClear={clearCompare}
-              onSelectCountry={(id) => { selectCountry(id, true); }}
-            />
-          ) : null}
-          {selectedInfo !== undefined ? (
-            <CountryDossier
-              data={data}
-              info={selectedInfo}
-              shape={selectedShape}
-              metric={effectiveMetric}
+          {tableOpen ? (
+            <WorldTable
               snapshot={snapshotForStage}
               model={model}
-              profile={selectedProfile}
-              snapshotStatus={snapshotState.status}
-              snapshotError={snapshotState.error}
-              snapshotRetry={snapshotState.retry}
-              inCompare={compareIds.includes(selectedInfo.id)}
-              compareFull={compareIds.length >= 3}
+              metric={effectiveMetric}
+              status={snapshotState.status}
+              stale={snapshotState.stale}
+              errorMessage={snapshotState.error?.message}
+              countryById={countryById}
+              shapeById={shapeById}
+              activeId={tableHoverId}
               t={t}
               locale={locale}
-              lastUpdated={lastUpdated}
-              aiPrompts={aiPrompts}
-              askAi={askAi}
-              onBack={() => { selectCountry(null); }}
-              onToggleCompare={toggleCompare}
-              onSelectMetric={(id) => { selectMetric(id); }}
+              onPreviewCountry={previewTableRow}
+              onSelectCountry={(id) => { selectCountry(id, true); }}
+              onRetry={snapshotState.retry}
             />
           ) : (
             <>
-              <WorldOverview
-                snapshot={snapshotForStage}
-                model={model}
-                metric={effectiveMetric}
-                mode={prefs.mode}
-                status={snapshotState.status}
-                stale={snapshotState.stale}
-                errorMessage={snapshotState.error?.message}
-                countries={usableCountries}
-                countryById={countryById}
-                shapeById={shapeById}
+              {compareIds.length > 0 ? (
+                <ComparePanel
+                  ids={compareIds}
+                  countryById={countryById}
+                  shapeById={shapeById}
+                  metric={effectiveMetric}
+                  snapshot={currentSnapshot}
+                  profileOf={profileStore.viewOf}
+                  t={t}
+                  locale={locale}
+                  onRemove={removeCompare}
+                  onClear={clearCompare}
+                  onSelectCountry={(id) => { selectCountry(id, true); }}
+                />
+              ) : null}
+              {selectedInfo !== undefined ? (
+                <CountryDossier
+                  data={data}
+                  info={selectedInfo}
+                  shape={selectedShape}
+                  metric={effectiveMetric}
+                  snapshot={snapshotForStage}
+                  model={model}
+                  profile={selectedProfile}
+                  snapshotStatus={snapshotState.status}
+                  snapshotError={snapshotState.error}
+                  snapshotRetry={snapshotState.retry}
+                  inCompare={compareIds.includes(selectedInfo.id)}
+                  compareFull={compareIds.length >= 3}
+                  t={t}
+                  locale={locale}
+                  lastUpdated={lastUpdated}
+                  aiPrompts={aiPrompts}
+                  askAi={askAi}
+                  onBack={() => { selectCountry(null); }}
+                  onToggleCompare={toggleCompare}
+                  onSelectMetric={(id) => { selectMetric(id); }}
+                />
+              ) : (
+                <>
+                  <WorldOverview
+                    snapshot={snapshotForStage}
+                    model={model}
+                    metric={effectiveMetric}
+                    mode={prefs.mode}
+                    status={snapshotState.status}
+                    stale={snapshotState.stale}
+                    errorMessage={snapshotState.error?.message}
+                    countries={usableCountries}
+                    countryById={countryById}
+                    shapeById={shapeById}
+                    t={t}
+                    locale={locale}
+                    onSelectCountry={(id) => { selectCountry(id, true); }}
+                    onRetry={snapshotState.retry}
+                  />
+                  <AiPrompts t={t} prompts={aiPrompts} askAi={askAi} />
+                </>
+              )}
+              <WorldPulse
+                state={pulseState}
                 t={t}
                 locale={locale}
-                onSelectCountry={(id) => { selectCountry(id, true); }}
-                onRetry={snapshotState.retry}
+                onSelectMetric={(id) => { selectMetric(id); }}
               />
-              <AiPrompts t={t} prompts={aiPrompts} askAi={askAi} />
+              <footer className="dsh-invest-world-foot">
+                <span>
+                  {t('source.data')}: <a href="https://data.worldbank.org/" target="_blank" rel="noreferrer">World Bank WDI</a>
+                  {wdiSource === undefined ? '' : ` · ${wdiSource.name}`}
+                  {wdiSource?.lastUpdated === null || wdiSource?.lastUpdated === undefined ? '' : ` · ${wdiSource.lastUpdated}`}
+                </span>
+                <span>
+                  {t('source.boundaries')}: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> · {t('source.license')}
+                </span>
+              </footer>
             </>
           )}
-          <WorldPulse
-            state={pulseState}
-            t={t}
-            locale={locale}
-            onSelectMetric={(id) => { selectMetric(id); }}
-          />
-          <footer className="dsh-invest-world-foot">
-            <span>
-              {t('source.data')}: <a href="https://data.worldbank.org/" target="_blank" rel="noreferrer">World Bank WDI</a>
-              {wdiSource === undefined ? '' : ` · ${wdiSource.name}`}
-              {wdiSource?.lastUpdated === null || wdiSource?.lastUpdated === undefined ? '' : ` · ${wdiSource.lastUpdated}`}
-            </span>
-            <span>
-              {t('source.boundaries')}: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a> · {t('source.license')}
-            </span>
-          </footer>
         </aside>
       </div>
     </div>
