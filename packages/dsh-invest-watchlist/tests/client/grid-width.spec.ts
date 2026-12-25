@@ -2,7 +2,7 @@
  * 表格宽度:列宽之和不足时由名称列吸收,不能把空白留在右侧。
  */
 import { describe, expect, it } from 'vitest';
-import { stretchColumnsToWidth } from '../../src/client/components/grid-table.tsx';
+import { fitColumnsToWidth, stretchColumnsToWidth } from '../../src/client/components/grid-table.tsx';
 import type { ResolvedColumn } from '../../src/client/columns.ts';
 
 function column(id: string, width: number): ResolvedColumn {
@@ -28,4 +28,10 @@ describe('stretchColumnsToWidth', () => {
     const columns = [column('name', 152), column('price', 92)];
     expect(stretchColumnsToWidth(columns, 100)).toBe(columns);
   });
+});
+
+it('按实际列宽保留走势，窄屏让出成交额，宽度足够后再显示', () => {
+  const columns = [column('name', 152), column('price', 92), column('amount', 92), column('spark', 84)];
+  expect(fitColumnsToWidth(columns, 390).map((one) => one.contribution.id)).toEqual(['name', 'price', 'spark']);
+  expect(fitColumnsToWidth(columns, 420)).toEqual(columns);
 });

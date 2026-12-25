@@ -123,7 +123,7 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     await expect(headers).toContainText(/名称|Name/);
     await expect(headers).toContainText(/Change \/ Price|最新价|Price/);
     await expect(headers).toContainText(/走势|Trend/);
-    await expect(headers).not.toContainText(/24H 成交额|24H VOL/);
+    await expect(headers).not.toContainText(/24H 成交额|24H VOL/i);
     // 表格横向滚动由 canvas 自己接管；面板本身不能被表格撑出横向溢出。
     const overflow = await panel.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(overflow).toBeLessThanOrEqual(2);

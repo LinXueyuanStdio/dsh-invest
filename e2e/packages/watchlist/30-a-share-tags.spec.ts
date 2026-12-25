@@ -42,27 +42,29 @@ test.describe('US-30 自选第一列的 A 股标签', () => {
     const main = await textOf(/贵州茅台/);
     expect(main).toContain('600519');
     expect(main).toContain('TENCENT');
-    expect(main).toContain('主板');
+    // 浏览器语言与 DSH 已保存的界面语言独立，三个标签须使用同一套词典。
+    const zh = main.includes('主板');
+    expect(main).toMatch(zh ? /主板/ : /\bMain\b/);
     expect(main).toContain('T+1');
 
     const chinext = await textOf(/宁德时代/);
     expect(chinext).toContain('300750');
-    expect(chinext).toContain('创业板');
+    expect(chinext).toContain(zh ? '创业板' : 'ChiNext');
     expect(chinext).toContain('T+1');
 
     const star = await textOf(/中芯国际/);
     expect(star).toContain('688981');
-    expect(star).toContain('科创板');
+    expect(star).toContain(zh ? '科创板' : 'STAR');
     expect(star).toContain('T+1');
 
     const etf = await textOf(/沪深300ETF/);
     expect(etf).toContain('510300');
     expect(etf).toContain('T+1');
-    expect(etf).not.toMatch(/主板|创业板|科创板/);
+    expect(etf).not.toMatch(/主板|创业板|科创板|\b(?:Main|ChiNext|STAR)\b/);
 
     const crypto = await textOf(/Bitcoin/);
     expect(crypto).toContain('BINANCE');
-    expect(crypto).not.toMatch(/主板|创业板|科创板|T\+0|T\+1/);
+    expect(crypto).not.toMatch(/主板|创业板|科创板|\b(?:Main|ChiNext|STAR)\b|T\+0|T\+1/);
 
     await page.screenshot({ path: testInfo.outputPath('us30-a-share-tags.png') });
   });

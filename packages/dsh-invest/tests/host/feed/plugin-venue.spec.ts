@@ -136,6 +136,15 @@ describe('SDK 型源的错误分类', () => {
       .rejects.toMatchObject({ code: 'upstream-error' });
   });
 
+  it('标的枚举保留出站守卫的退避码和重试时间', async () => {
+    const venue = {
+      ...sdkVenue('upstream-error'),
+      async symbols() { throw new FeedError('rate-limited', '退避', { retryAfterMs: 12_000 }); },
+    };
+    const feed = createHostFeed({ venues: [venue] });
+    await expect(feed.symbols('sdk')).rejects.toMatchObject({ code: 'rate-limited', retryAfterMs: 12_000 });
+  });
+
   it('标的枚举也走同一套分类', async () => {
     const feed = createHostFeed({ venues: [sdkVenue('not-covered')] });
     await expect(feed.symbols('sdk')).rejects.toMatchObject({ code: 'not-covered' });

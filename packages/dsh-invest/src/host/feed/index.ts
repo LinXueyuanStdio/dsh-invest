@@ -1367,6 +1367,8 @@ async function fetchSymbolsSdk(
   try {
     list = await symbols({ fetchJson });
   } catch (error) {
+    // 出站守卫已经给出退避时间，交给 SDK 再分类会丢掉 429 和重试提示。
+    if (error instanceof FeedError) throw error;
     const code = venue.classifyError?.(error) ?? 'upstream-error';
     throw new FeedError(code, `${venue.id} 取标的列表失败:${describeError(error)}`);
   }
