@@ -699,7 +699,7 @@ it('ETF 份额按万份返回，行情日期与前一日净值独立，拒绝把
   const { port } = fakePort((url) => ({ body: url.includes('getList')
     ? { code: 0, data: { total: 1, rank_list: [{ code: 'sz159915', name: '创业板ETF' }] } } : etf }));
   await expect(read(providerOf('tencent:etf-shares'), {}, port)).resolves.toEqual({
-    rows: [{ code: '159915', name: '创业板ETF', shares10k: 200.01, quoteDate: '2026-12-25', previousNav: 2.03 }],
+    rows: [{ exchange: 'szse', code: '159915', name: '创业板ETF', shares10k: 200.01, quoteDate: '2026-12-25', previousNav: 2.03 }],
   });
 });
 

@@ -965,6 +965,7 @@ const etfShares: DatasetProvider = {
         const previousNav = Number(fields[81]);
         rows.push({
           ...(Number.isFinite(previousNav) && previousNav > 0 ? { previousNav } : {}),
+          exchange: symbol.startsWith('sz') ? 'szse' : 'sse',
           code: symbol.slice(2), name: names.get(symbol) ?? symbol, shares10k: shares / 10000,
           quoteDate: day.slice(0, 4) + '-' + day.slice(4, 6) + '-' + day.slice(6),
         });
@@ -979,7 +980,7 @@ const etfShares: DatasetProvider = {
       batches.push(...await Promise.all(jobs));
     }
     const rows = batches.flat();
-    if (!rows.some((row) => row.code.startsWith('15'))) throw new DatasetError('upstream-error', '没有深市 ETF 份额。');
+    if (!rows.some((row) => row.exchange === 'szse')) throw new DatasetError('upstream-error', '没有深市 ETF 份额。');
     return { rows };
   },
 };

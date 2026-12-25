@@ -18,7 +18,7 @@ const sh = (date: string, units = 10000) => ({ date, rows: [
 ] });
 const tx = (date: string, units: number, sz: number) => [
   ...sh(date, units).rows, { code: '159915', name: '创业板ETF', shares10k: sz },
-].map((row) => ({ ...row, quoteDate: shift(date, 1), previousNav: 2 }));
+].map((row) => ({ ...row, exchange: row.code === '159915' ? 'szse' : 'sse', quoteDate: shift(date, 1), previousNav: 2 }));
 
 it('跨休市按交易日取基期，年度按周年回溯，次日沿用大部分五日采样点', () => {
   const dates = Array.from({ length: 2000 }, (_, i) => shift('2026-12-24', i - 1999))

@@ -45,7 +45,7 @@ export function plan(sessions: string[], end: string) {
 }
 
 /** 腾讯总份额可能比报价日期早一天。至少两个沪市对照品种同日吻合才收录。 */
-export function alignQuotes(sheet: Shares, quotes: (Shares['rows'][number] & { quoteDate: string })[]): Shares | undefined {
+export function alignQuotes(sheet: Shares, quotes: (Shares['rows'][number] & { quoteDate: string; exchange: string })[]): Shares | undefined {
   const byCode = new Map(sheet.rows.map((row) => [row.code, row.shares10k]));
   const matches = new Map<string, Set<string>>();
   const compared = new Set<string>();
@@ -60,7 +60,7 @@ export function alignQuotes(sheet: Shares, quotes: (Shares['rows'][number] & { q
   }
   const day = [...matches].find(([, codes]) => codes.size >= 2 && codes.size >= compared.size * 0.9)?.[0];
   if (!day) return;
-  const rows = quotes.filter((row) => row.quoteDate === day && row.code.startsWith('15') && row.shares10k > 0);
+  const rows = quotes.filter((row) => row.quoteDate === day && row.exchange === 'szse' && row.shares10k > 0);
   if (rows.length) return { date: sheet.date, rows };
 }
 
@@ -75,13 +75,13 @@ function adjustment(events: Panel | undefined, start: string, end: string) {
 type Line = (number | null)[];
 type Extra = { reports: History; estimates: History; indices: History; splits?: History };
 
-function series(days: string[], shares: History, nav: History, themes: Map<string, string>, estimated: History, indices: History, splits?: History): FlowSeries {
+function series(days: string[], shares: History, nav: History, szCodes: ReadonlySet<string>, themes: Map<string, string>, estimated: History, indices: History, splits?: History): FlowSeries {
   const dates = days.slice(1);
   const blank = () => Array<number | null>(dates.length).fill(null);
   const counts = () => Array<number>(dates.length).fill(0);
   const total = blank(), sh = blank(), sz = blank();
   const coverage = counts(), szCount = counts(), estimatedCount = counts(), szEligible = counts();
-  const szFunds = [...themes].filter(([code, key]) => code.startsWith('15') && key !== 'cash')
+  const szFunds = [...themes].filter(([code, key]) => szCodes.has(code) && key !== 'cash')
     .map(([code]) => nav.get(code)).filter((values): values is Panel => !!values);
   const cats: Record<string, Line> = {}, reported: Record<string, Line> = {}, prices: Record<string, Line> = {};
   const add = (line: Line, i: number, value: number) => { line[i] = (line[i] ?? 0) + value; };
@@ -105,7 +105,7 @@ function series(days: string[], shares: History, nav: History, themes: Map<strin
       const previous = values?.get(start);
       const factor = adjustment(splits?.get(code), start, end);
       const value = (units - old * factor) * price;
-      const isSz = code.startsWith('15');
+      const isSz = szCodes.has(code);
       add(cats[key] ??= blank(), i, value);
       add(total, i, value);
       add(isSz ? sz : sh, i, value);
@@ -144,6 +144,7 @@ export function calculate(
   const covered = (dates: string[]) => dates.filter((date) => shares.has(date)).length >= dates.length * 0.95;
   const step = covered(weekly) ? 5 : covered(medium) ? 20 : 60;
   const sampled = step === 5 ? weekly : step === 20 ? medium : coarse;
+  const szCodes = new Set(sz?.sheet.rows.map(row => row.code));
   const themes = new Map([...sh.rows, ...(sz?.sheet.rows ?? [])].map((r) => [r.code, themeOf(r.name)]));
   // 不将推算行写入交易所截面，否则补深市会把缺失的沪市日期误报为已完成。
   const combined: History = new Map();
@@ -188,11 +189,11 @@ export function calculate(
       });
     }
   }
-  const quarterly = series(coarse, combined, nav, themes, estimated, indices, extra?.splits);
+  const quarterly = series(coarse, combined, nav, szCodes, themes, estimated, indices, extra?.splits);
   return {
     date: sh.date, szDate: sz?.sheet.date ?? null, szSource: sz?.source ?? null, rows, since,
-    daily: series(daily, combined, nav, themes, estimated, indices, extra?.splits),
-    weekly: step === 60 ? quarterly : series(sampled, combined, nav, themes, estimated, indices, extra?.splits), step, quarterly,
+    daily: series(daily, combined, nav, szCodes, themes, estimated, indices, extra?.splits),
+    weekly: step === 60 ? quarterly : series(sampled, combined, nav, szCodes, themes, estimated, indices, extra?.splits), step, quarterly,
     navPlanned: [...themes.values()].filter((theme) => theme !== 'cash').length,
     loaded: targets.filter((d) => shares.has(d)).length, planned: targets.length, stale,
   };

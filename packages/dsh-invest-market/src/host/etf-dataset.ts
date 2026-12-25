@@ -20,7 +20,7 @@ function workspaceKey(path?: string) {
 const anchor = '510300';
 const dayMs = 86400000;
 type DatasetReads = Pick<InvestReadsService, 'dataset' | 'hasDataset'>;
-type Quote = Shares['rows'][number] & { quoteDate: string; previousNav?: number };
+type Quote = Shares['rows'][number] & { quoteDate: string; exchange: string; previousNav?: number };
 
 function numericRows(data: Record<string, unknown> | undefined, field: string, day = 'date'): [string, number][] {
   const points: [string, number][] = [];
@@ -131,7 +131,7 @@ class FlowReader {
     const sh = h.sh;
     if (!sh) throw new Error('没有可用的沪市 ETF 份额截面。');
     const rows: Quote[] = Array.isArray(quotes?.rows) ? quotes.rows.filter((r) => isRecord(r) && isText(r.code)
-      && isText(r.name) && isText(r.quoteDate) && isNumber(r.shares10k) && r.shares10k > 0) : [];
+      && isText(r.name) && (r.exchange === 'szse' || r.exchange === 'sse') && isText(r.quoteDate) && isNumber(r.shares10k) && r.shares10k > 0) : [];
     const aligned = alignQuotes(sh, rows);
     if (aligned) {
       const quoteDay = rows.find((r) => r.code === anchor)?.quoteDate;
@@ -170,6 +170,7 @@ class FlowReader {
     if (!dates.includes(sh.date)) dates.push(sh.date);
     const schedule = plan(dates.sort(), sh.date);
     const missing = schedule.targets.filter((d) => !h.shares.has(d));
+    const szCodes = new Set(h.sz?.sheet.rows.map(row => row.code));
     const all = [...sh.rows, ...(h.sz?.sheet.rows ?? [])].filter((r) => themeOf(r.name) !== 'cash');
     const due = (id: string) => (h.fetched.get(id) ?? 0) < publication;
     const needsNav = (code: string) => code !== anchor && (!h.fetched.has('n:' + code)
@@ -180,7 +181,7 @@ class FlowReader {
     const prior = h.shares.get(schedule.since[0] ?? '');
     const needsRates = (code: string) => this.reads.hasDataset('tencent:etf-history')
       && (!h.estimates.has(code) || (!prior?.has(code) && due('e:' + code)));
-    const ranked = (sz: boolean) => all.filter(({ code }) => code.startsWith('15') === sz
+    const ranked = (sz: boolean) => all.filter(({ code }) => szCodes.has(code) === sz
       && (needsNav(code) || (sz && (needsReports(code) || needsRates(code)))))
       .sort((a, b) => b.shares10k * (h.nav.get(b.code)?.get(sh.date) ?? 1) - a.shares10k * (h.nav.get(a.code)?.get(sh.date) ?? 1));
     const left = ranked(false), right = ranked(true);
@@ -192,7 +193,7 @@ class FlowReader {
         const full = !previous || now - previous >= 15 * dayMs || h.needsSplits(code);
         jobs.push(fetchNav(code, full ? 1500 : 20));
       }
-      if (code.startsWith('15')) {
+      if (szCodes.has(code)) {
         if (needsReports(code)) jobs.push(get('eastmoney:fund-units', { ticker: code }).then((data) => {
           if (Array.isArray(data?.rows)) h.addSeries('r', code, numericRows(data, 'shares'));
           else incomplete = true;
