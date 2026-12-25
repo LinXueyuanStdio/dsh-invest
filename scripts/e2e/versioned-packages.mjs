@@ -1,4 +1,4 @@
-/** 把当前源码打成下一补丁版本的工作台与核心包，供 Windows 安装验证使用。 */
+/** 把当前源码打成下一补丁版本的工作台与核心包，供三平台安装验证使用。 */
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';

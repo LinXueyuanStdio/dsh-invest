@@ -1,11 +1,12 @@
 /**
- * 把当前源码打成正式版本的工作台与核心，验证它们在 Windows 的干净 profile 里能安装并加载。
+ * 把当前源码打成正式版本的工作台与核心，验证它们在干净 profile 里能安装并加载。
  *
  * 运行器以 `DSH_E2E_INSTALL=versioned` 调用：工作台与核心分别加一个补丁版本后打成 tarball，
  * 再由 `dsh plugin add` 像普通包一样安装。这里不覆盖已发布的旧版本。
  */
 import { expect, test } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dshHome } from '../support/env.ts';
@@ -23,12 +24,11 @@ function installedVersion(home: string, name: string): string | undefined {
   }
 }
 
-test.describe('US-118 Windows 工作台版本安装', () => {
+test.describe('US-118 工作台版本安装', () => {
   test.describe.configure({ retries: 0 });
 
-  test('当前工作台打成下一补丁版本，能在 Windows 正式安装并加载', async ({ page }, testInfo) => {
-    test.skip(process.platform !== 'win32', '只在 Windows 上验证');
-    test.skip(process.env.DSH_E2E_INSTALL !== 'versioned', '需要 DSH_E2E_INSTALL=versioned');
+  test('当前工作台打成下一补丁版本，能正式安装并加载', async ({ page }, testInfo) => {
+    expect(process.env.DSH_E2E_INSTALL, '升级套件必须安装版本化打包产物').toBe('versioned');
     test.setTimeout(300_000);
 
     const home = dshHome();
@@ -64,15 +64,16 @@ test.describe('US-118 Windows 工作台版本安装', () => {
     await page.screenshot({ path: testInfo.outputPath('versioned-install-loaded.png'), timeout: 15_000 })
       .catch(() => {});
 
-    // 1.0.4 进程里再跑一次真实的 pnpm 包操作；bufferutil 没被加载时才能替换成功。
+    // 安装后的进程里再跑一次真实的 pnpm 包操作；bufferutil 没被加载时才能替换成功。
     const profile = join(home, 'profiles', 'web');
-    execFileSync(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['add', 'dsh-invest-workbench@1.0.3'], {
+    await promisify(execFile)(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['add', 'dsh-invest-workbench@1.0.3'], {
       cwd: profile,
+      timeout: 180_000,
       encoding: 'utf8',
       shell: process.platform === 'win32',
       maxBuffer: 32 * 1024 * 1024,
     });
-    expect(installedVersion(home, 'dsh-invest-workbench'), '运行中的 1.0.4 进程不应阻止后续 pnpm 包操作').toBe('1.0.3');
+    expect(installedVersion(home, 'dsh-invest-workbench'), '运行中的宿主不应阻止后续 pnpm 包操作').toBe('1.0.3');
 
     await testInfo.attach('versioned-install.json', {
       body: JSON.stringify({ workbench, core, health: health.body, followUp: 'pnpm add dsh-invest-workbench@1.0.3 → OK' }, null, 2),

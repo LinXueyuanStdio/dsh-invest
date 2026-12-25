@@ -171,10 +171,9 @@ jobs:
               // 国内用户身份:产品面(zh-CN / 红涨绿跌 / A 股)与装包来源(npmmirror)。
               { path: "e2e/domestic" },
               { path: "e2e/mirror", env: { DSH_E2E_INSTALL: "mirror" } },
-              // Windows 工作台版本化安装：当前源码打成下一补丁版本，正式安装到干净 profile。
+              // 工作台版本化安装：当前源码打成下一补丁版本，正式安装到干净 profile。
               {
                 path: "e2e/upgrade",
-                platforms: ["windows"],
                 env: { DSH_E2E_INSTALL: "versioned" },
               },
               // 跨平台烟测：各系统的 *.win.spec.ts / *.mac.spec.ts 也住这里。
