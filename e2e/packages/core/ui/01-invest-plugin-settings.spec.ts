@@ -34,19 +34,24 @@ test('投资插件详情页里的通用、回放、代理分组', async ({ page 
   await expect(channelRow).toBeVisible();
   await expect(channelRow.getByTestId('settings-channel-update')).toBeVisible();
   const channelMenu = channelRow.getByTestId('settings-channel-menu');
+  // 首次启动弹窗可能在切换后才出现。每次操作都走真实点击，并在重试时复原上次留下的通道。
+  async function selectChannel(channel: 'latest' | 'next'): Promise<void> {
+    await clickThroughGates(page, channelMenu);
+    await clickThroughGates(page, page.getByRole('menuitem', { name: channel, exact: true }));
+  }
+  if (testInfo.retry > 0) {
+    await expect(channelMenu).toHaveText(/latest|next/);
+    if ((await channelMenu.innerText()).includes('next')) await selectChannel('latest');
+  }
   await expect(channelMenu).toHaveText(/latest/);
-  // 宿主的首次启动门可能在设置页画出来后过一拍再挂上来。
-  await passModalGates(page);
-  await channelMenu.click();
-  await page.getByRole('menuitem', { name: 'next', exact: true }).click();
+  await selectChannel('next');
   await expect(channelMenu).toHaveText(/next/, { timeout: 30_000 });
   // 插件页是内部滚动容器:把这一行滚到视口中间再截图,别让它在底边被裁一半。
   await channelRow.evaluate((element) => { element.scrollIntoView({ block: 'center' }); });
   await page.waitForTimeout(400);
   await page.screenshot({ path: testInfo.outputPath('invest-plugin-settings-channel.png'), fullPage: true });
   // 收尾：切回 latest，别把通道留给后面的故事。
-  await channelMenu.click();
-  await page.getByRole('menuitem', { name: 'latest', exact: true }).click();
+  await selectChannel('latest');
   await expect(channelMenu).toHaveText(/latest/, { timeout: 30_000 });
   await expect(page.getByTestId('settings-proxy-url')).toBeVisible();
   await expect(page.getByTestId('settings-proxy-test')).toBeVisible();

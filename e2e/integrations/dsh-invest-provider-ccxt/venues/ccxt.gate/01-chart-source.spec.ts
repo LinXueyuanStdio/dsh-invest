@@ -38,11 +38,14 @@ test.describe('CCXT 长尾源图表', () => {
     expect(created.status, created.text).toBe(201);
 
     const barsResponse = page.waitForResponse((response) => {
-      if (!isBarsUrl(response.url()) || !response.url().includes('ccxt.gate')) return false;
-      if (response.request().method() !== 'GET') return false;
-      // 首帧会先发一次 partial=1（可能带空 bars），真正画图的是随后的完整请求。
-      const partial = new URL(response.url()).searchParams.get('partial');
-      return partial !== '1' && partial !== 'true';
+      if (!isBarsUrl(response.url()) || response.request().method() !== 'GET') return false;
+      const params = new URL(response.url()).searchParams;
+      // 只检查导入图表的完整历史。首帧预览和实时刷新（limit=2）都可能先返回。
+      return params.get('venue') === document.instrument.venue
+        && params.get('ticker') === document.instrument.ticker
+        && params.get('timeframe') === '4h'
+        && !['1', 'true'].includes(params.get('partial') ?? '')
+        && Number(params.get('limit')) > 10;
     }, { timeout: 60_000 });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await dismissStartupGates(page);
